@@ -1,7 +1,7 @@
 # 内建底座（`library/builtin/`）缺口台账（`BGxx`）
 
 > **定位：** 汇总并持续追踪推进标准库（`library/std/`）与真实编码过程中暴露的语言内建底座（`library/builtin/*.jni`、`compiler/runtime/jrt.ts` 及对应检查器/后端）能力缺口（编号前缀 `BGxx`），由 [`tools/preflight.ts`](../../tools/preflight.ts) 第 7 项自动守卫。
-> **单一真值源纪律：** 所有内建类型、方法、算符与自动标记均以 `library/builtin/*.jni` 与 [`10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md) 为真值源，落地缺口时须严格走 [`spec_change_sop.md`](../rules/spec_change_sop.md)（提案/拍板 → 规范与 `.jni` 真值 → `builtin-sync` → 检查器/`jrt`/语料同批切换），禁止直接手改 `*.gen.ts`。
+> **单一真值源纪律：** 所有内建类型、方法、算符与自动标记均以 `library/builtin/*.jni` 与 [`10_builtins_registry.md`](../design/specs/reference/17_builtins_registry.md) 为真值源，落地缺口时须严格走 [`spec_change_sop.md`](../rules/spec_change_sop.md)（提案/拍板 → 规范与 `.jni` 真值 → `builtin-sync` → 检查器/`jrt`/语料同批切换），禁止直接手改 `*.gen.ts`。
 > **跨条目统一签名铁律（2026-12-01 用户确认）：**
 > 1. **尺寸与下标全线统一 `isize`**：所有新增内建与标准库 API 的长度（`len`）、容量（`cap`）、下标（`idx` / `i` / `j`）、字节偏移与计数返回值一律采用有符号 **`isize`**（非负返回值配 `ensures result >= 0`，查找未命中返回 **`isize?`**，严禁 `-1` 魔数或 `usize` 无符号下溢回绕）；
 > 2. **`usize` 的唯一边界**：严格限制于底层 ABI / 内存物理布局查询（如 `sizeof<T>() -> usize`、`alignof<T>() -> usize`、原始地址位宽），绝不进入容器、切片或字符串接口。
@@ -31,9 +31,9 @@
 - **归属**：内建真值与运行时（`vec.jni`、`scalars.jni`、`sema/builtin_sync.ts`、`verify/ownership_checker.ts`、`runtime/jrt.ts`）
 - **阻塞范围**：`std.slice`（原地排序 `sort` / `sort_by`、原地反转 `reverse`、原地旋转 `rotate`、分区 `partition`）、`std.collections`（`BinaryHeap` 上下滤、原地洗牌）
 - **现状与死锁根因**：
-  1. **同根双可变借用死锁**：按 [`03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) §6.1 明文，调用 `std.mem.swap(mut seq[i], mut seq[j])` 因两个 `mut` 实参共享同一根变量 `seq`，会被借用检查器静态拒绝（报 **`E0106`**）；
+  1. **同根双可变借用死锁**：按 [`03_stdlib_surface.md`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md) §6.1 明文，调用 `std.mem.swap(mut seq[i], mut seq[j])` 因两个 `mut` 实参共享同一根变量 `seq`，会被借用检查器静态拒绝（报 **`E0106`**）；
   2. **`UniqueMove` 元素无法经临时变量中转**：当元素 `T: UniqueMove`（如 `Vec<heap Task>`、`Vec<Vec<u8>>`）时，写 `val tmp = seq[i]` 试图按值移出元素会静态报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**。两项叠加导致纯 Jenny 代码**无法在不搬空整个容器的前提下交换序列中任意两个元素**；
-  3. **可写切片借出通道缺失**：[`01_types.md`](../design/specs/core/01_types.md) §1.4 禁止 `Vec<T>` / `[N]T` 隐式转为 `[]T`；目前 `Vec<T>` 与 `[N]T` 仅声明了只读 `as_slice(self) -> []T`（且 `jrt.ts` 中 `demote` 对 `[N]T.as_slice()` 创建了独立快照单元而非共享原数组单元），缺少将 `var v: Vec<T>` 或 `var a: [N]T` 作为可写 `[]T` 传入原地切片算法（`fn sort<T: Ord>(mut s: []T)`）的合法借用入口（对比 [`arena.jni`](../../library/builtin/arena.jni) 已为 `ArenaMutSlice<T>` 提供 `get_mut(self) -> []T`）。
+  3. **可写切片借出通道缺失**：[`01_types.md`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.4 禁止 `Vec<T>` / `[N]T` 隐式转为 `[]T`；目前 `Vec<T>` 与 `[N]T` 仅声明了只读 `as_slice(self) -> []T`（且 `jrt.ts` 中 `demote` 对 `[N]T.as_slice()` 创建了独立快照单元而非共享原数组单元），缺少将 `var v: Vec<T>` 或 `var a: [N]T` 作为可写 `[]T` 传入原地切片算法（`fn sort<T: Ord>(mut s: []T)`）的合法借用入口（对比 [`arena.jni`](../../library/builtin/arena.jni) 已为 `ArenaMutSlice<T>` 提供 `get_mut(self) -> []T`）。
 - **拟补方案与关闭条件**：
   1. 为 `Vec<T>`、`[N]T`、`[]T` 补充内建方法 `pub fn swap(mut self, i: isize, j: isize)`（`@builtin(method_meta, drops = "none")`，契约 `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS` 故障，`i == j` 为安全空操作，不触发元素析构或拷贝）；
   2. 明确并补齐 `Vec<T>` 与 `[N]T` 借出可写 `[]T` 的统一入口（`as_mut_slice(mut self) -> []T`，`ret_view = "selfPlace"`：内联 `mut v.as_mut_slice()` 经 `rootPath` 穿透建立调用期独占预订，赋给局部绑定 `var s` 后宿主进入 `FrozenByView(s)` 且受 `elemFrozen` 双向冻结保护），并修正 `jrt.ts` 中 `[N]T` 可写切片单元的回写语义；
@@ -140,7 +140,7 @@
 - **归属**：内建真值与运行时（`arena.jni`、`vec.jni`、`sema/builtin_sync.ts`、`runtime/jrt.ts`）
 - **阻塞范围**：Arena 零拷贝解析器（切取子 `arena str` / `arena []T` 存入 Arena AST 节点）、`std.io` / `std.codec` 字节缓冲批量拼接
 - **现状与根因**：
-  1. 规范 [`04_arena.md`](../design/specs/next/04_arena.md) §6.5 设计了 `arena str` / `arena []T` 子区间切分能力（保持同代际胖指针 `{ idx, gen, ptr + off, sub_len }`，可继续作为非视图存入容器或 Arena 结构体），但 `arena.jni` 的 `ArenaStr`、`ArenaSlice<T>`、`ArenaMutSlice<T>` 尚未登记 `@builtin(builtin_op, op = "slice_range")`（目前只能先 `.get()?` 降级成栈视图 `str` / `[]T`，一旦变成栈视图即无法存入结构体字段）；
+  1. 规范 [`04_arena.md`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) §6.5 设计了 `arena str` / `arena []T` 子区间切分能力（保持同代际胖指针 `{ idx, gen, ptr + off, sub_len }`，可继续作为非视图存入容器或 Arena 结构体），但 `arena.jni` 的 `ArenaStr`、`ArenaSlice<T>`、`ArenaMutSlice<T>` 尚未登记 `@builtin(builtin_op, op = "slice_range")`（目前只能先 `.get()?` 降级成栈视图 `str` / `[]T`，一旦变成栈视图即无法存入结构体字段）；
   2. `Vec<T>` 目前只有单元素 `push(mut self, own item: T)`，没有 `extend_from_slice(mut self, src: []T)`（当 `T: Clone` 时一次性扩容并拷入整段切片），导致 `Vec<u8>` 追加缓冲区必须写手写循环逐字节 `push`。
 - **拟补方案与关闭条件**：
   1. 对齐 `04_arena.md` §6.5 在 `arena.jni` 与 `jrt.ts` 补齐 `arena str` / `arena []T` / `arena(mut) []T` 的子区间切分能力；

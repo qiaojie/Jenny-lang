@@ -13,7 +13,7 @@
 
 ## 1. 背景与规则设计初衷
 
-在 Jenny 现行规范 [`01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.1（包级孤儿规则与内建属主）与 [`10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md) 中，所有语言内建类型的属主统一归于虚拟内核包 `ownerPkg = "<builtin>"`，禁止任何外部包（含 `library/std` 与第三方用户包）为内建类型编写无 Trait 的固有实现（`impl BuiltinType { ... }`）。
+在 Jenny 现行规范 [`01_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md) §1.1（包级孤儿规则与内建属主）与 [`10_builtins_registry.md`](../design/specs/reference/17_builtins_registry.md) 中，所有语言内建类型的属主统一归于虚拟内核包 `ownerPkg = "<builtin>"`，禁止任何外部包（含 `library/std` 与第三方用户包）为内建类型编写无 Trait 的固有实现（`impl BuiltinType { ... }`）。
 
 该禁令承载三项核心工程价值：
 1. **全局方法唯一性（Coherence，防菱形冲突）**：若放开任意包对 `String` 或 `Vec<T>` 写固有 `impl`，一旦依赖图中的包 `pkg_a` 与包 `pkg_b` 同时定义了 `impl String { pub fn trim(self) -> str }`，下游工程合入两包时 `s.trim()` 将产生不可消解的二义性爆炸；
@@ -42,7 +42,7 @@
 
 评估“是否需要为内建类型提供标准库点号方法（`x.foo()`）”，不能只看个人编码偏好，还必须结合 Jenny 的两条核心设计约束：
 - **约束一（LLM 先验分布与首稿 `Pass@1`）**：在 Rust、TypeScript、Python、Kotlin、Swift 等主流语料中，字符串与序列操作（`line.trim().starts_with("#")`、`items.contains(x)`）以点号链式调用占绝对主导；
-- **约束二（`String ↛ str` 与 `Vec<T> ↛ []T` 严禁隐式转换）**：按 [`01_types.md`](../design/specs/core/01_types.md) §1.4，`String` 不会隐式退化为 `str`（须显式 `.as_str()`），`Vec<T>` 与 `[N]T` 也不会隐式退化为 `[]T`（须显式 `.as_slice()`）。
+- **约束二（`String ↛ str` 与 `Vec<T> ↛ []T` 严禁隐式转换）**：按 [`01_types.md`](../design/specs/reference/02_type_system.md) §1.4，`String` 不会隐式退化为 `str`（须显式 `.as_str()`），`Vec<T>` 与 `[N]T` 也不会隐式退化为 `[]T`（须显式 `.as_slice()`）。
 
 这两条约束叠加后，不同标准库领域的真实需求呈现出鲜明的两极分化：
 
@@ -176,7 +176,7 @@
 > **内建类型禁止外部固有 `impl` 对标准库点调用的影响评估与绕过/演进方案定案**
 
 - **来源**：2026-12-01 标准库接口与模块划分前置讨论（用户要求先记录现状与候选方案，经评审论证后再定案）
-- **归属**：语言规范（[`01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md)、[`03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md)）与标准库架构（`library/std/`、`library/builtin/`）
+- **归属**：语言规范（[`01_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md)、[`03_stdlib_surface.md`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)）与标准库架构（`library/std/`、`library/builtin/`）
 - **运行违例**：否（属标准库表面契约与语言人体工学架构议题）
 - **现象与核心矛盾**：
   - 现行规则禁止外部包对内建类型写固有 `impl`（名义内建报 `E0513`，标量与切片报 `E0105`），保证了多包全局一致性与编译器解耦；

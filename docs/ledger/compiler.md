@@ -2408,7 +2408,7 @@
 > **`mut dyn Trait` 独占锁只锁宿主不锁独占视图绑定自身（拍平 `Origin` + 按值转发），经派生只读视图、复制、返回、闭包捕获均可绕检触发 `[STALE_REF]`**
 
 - **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
-- **归属**：`compiler/src/verify/ownership_checker.ts`（`:2670` 标识符 `originOf` 将视图直接拍平为宿主 `Origin`、`:3462` `exclusiveHit` 仅按宿主命中、闭包捕获与 `FlowImpl` 映射均拍平）+ 规范 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md) 第 2 条（L123 规定源已是 `mut dyn` 时“按值转发胖指针，不叠加 `PlaceRoot(d)`”）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`:2670` 标识符 `originOf` 将视图直接拍平为宿主 `Origin`、`:3462` `exclusiveHit` 仅按宿主命中、闭包捕获与 `FlowImpl` 映射均拍平）+ 规范 [`core/03 §3.1`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 第 2 条（L123 规定源已是 `mut dyn` 时“按值转发胖指针，不叠加 `PlaceRoot(d)`”）
 - **运行违例**：**是（`violation [STALE_REF]`，4 个探针 `Q01`/`Q01c`/`Q04`/`Q05` 在无 `@safe`/`@unsafe` 的纯安全代码中零诊断过检后悬垂访问；`Q01d` 并发双独占写因无释放暂未被 `jrt` 检出）**
 - **现象**：以 `val d: mut dyn Tw = outer` 为起点的 5 条通道全部 `jenny check` 零诊断：
   1. `Q01c`（单独占视图派生只读视图后立即写）：`val ev = d.peek(); d.wipe(); ev[0]` → `[STALE_REF]`；
@@ -2428,7 +2428,7 @@
 > **`mut dyn Trait` 作为泛型实参代入只读泛型形参 `U` 时可被合法多用复制出并发独占视图，触发 `[STALE_REF]`**
 
 - **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
-- **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/specs/next/01_traits_and_generics.md) 泛型实参隐式约束
+- **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 泛型实参隐式约束
 - **运行违例**：**是（`violation [STALE_REF]`，探针 `Q02` 与 `Q11` 均在纯安全代码中零诊断过检后悬垂访问）**
 - **现象**：泛型函数体对不透明形参 `u: U` 按“只读借用任意多次皆合法”检查（如 `fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }` 或 `fn id<U>(x: U) -> U { return x }`）；而 `mut dyn Trait` 的写权随类型携带，实例化 `U = mut dyn Tw`（隐式推断或显式 `id<mut dyn Tm>(d)`，`Q08` 实测可解析并实例化）后，单次调用复制出两份并发可写的 `mut dyn Tw`：`both(a, b)` 内 `val ev = a.peek(); b.wipe(); ev[0]` 触发 `[STALE_REF]`。
 - **复现**：`bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .`（探针 `Q02_mutdyn_generic_dup.jn`、`Q08_generic_explicit_mut_arg.jn`、`Q11_generic_id_mutdyn.jn`）

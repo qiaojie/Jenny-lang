@@ -3,10 +3,10 @@
 > **定位**：面向人类工程师与 AI Coding Agents 的 Jenny 内存域架构选型手册。帮助开发者在面对具体业务与系统场景时，精准选择最匹配的存储类别（Memory Domain），写出零悬垂、低开销、高可维护性的地道 Jenny 代码。
 > **状态**：已对齐 2026-11-28 现行语法与阶段 `S2` 已拍板提案（`P-20` 主弱柄分离、`P-25` 显式视图转换、`P-28` 显式 `*` 解引用、`P-33` `NonView`/`Boxable`/`ArenaStorable`、`P-35` 无品牌 Arena 与 `@safe` 运行期校验直访、`P-04` `gc_policy`）。涉及 `v0.3`/`v0.4` 的特性（如 `HashMap`、`shared`、`FiberLocal`、`@tls`、`@repr(C)`、`P-21 丙` Arena 跨线程移交）在文中明确标注所属阶段。现行规则以规范卷为准，本指南不改变语言规则；下文的比例和性能描述均为目标值（待实测）。
 > **规范依据**：
-> - [`docs/design/specs/core/00_memory_model.md`](../specs/core/00_memory_model.md)（L0 内存模型总纲与公理 `A1`–`A16`）
-> - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md)（参数三态、显式 `*` 解引用与 `drop` 语句）
-> - [`docs/design/specs/core/05_storage_classes.md`](../specs/core/05_storage_classes.md)（九类存储与两类槽的定义语义卡片）
-> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../specs/next/02_concurrency_and_fiber.md) ～ [`07_stack_dynamic_alloc.md`](../specs/next/07_stack_dynamic_alloc.md)（各扩展存储域专卷）
+> - [`docs/design/specs/core/00_memory_model.md`](../specs/reference/06_memory_model_and_axioms.md)（L0 内存模型总纲与公理 `A1`–`A16`）
+> - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/reference/08_ownership_and_borrowing.md)（参数三态、显式 `*` 解引用与 `drop` 语句）
+> - [`docs/design/specs/core/05_storage_classes.md`](../specs/reference/07_storage_classes.md)（九类存储与两类槽的定义语义卡片）
+> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../specs/candidate/01_concurrency_and_fiber.md) ～ [`07_stack_dynamic_alloc.md`](../specs/reference/10_stack_dynamic_alloc.md)（各扩展存储域专卷）
 > - [`docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md`](../archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`：`handle(own) T` 唯一主柄与 `handle T` 弱柄分离）
 > - [`docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md`](../archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（`P-35`：废除 Arena 品牌系统与 `@safe` 运行期校验直访）
 
@@ -14,7 +14,7 @@
 
 ## 1. 核心理念：按“死亡确定性谱系”渐进选型
 
-与强制要求全局垃圾回收（Go / Java / C#）或强制要求全静态生命周期标注（Rust `&'a T`）的语言不同，Jenny 将内存管理设计为一条**“从左到右：死亡确定性递减、拓扑灵活性递增、运行期成本按需递增”**的谱系（[`core/00 §1`](../specs/core/00_memory_model.md)）：
+与强制要求全局垃圾回收（Go / Java / C#）或强制要求全静态生命周期标注（Rust `&'a T`）的语言不同，Jenny 将内存管理设计为一条**“从左到右：死亡确定性递减、拓扑灵活性递增、运行期成本按需递增”**的谱系（[`core/00 §1`](../specs/reference/06_memory_model_and_axioms.md)）：
 
 ```
 [最左端：默认首选，静态检查] ------------------------------------> [最右端：按需显式 Opt-in，运行期见证]
@@ -269,7 +269,7 @@ impl World {
 
 ### 场景 6：定容量高性能槽位池 $\longrightarrow$ `SlotBuf<T>` vs `handle(own) T` 怎么选？
 
-Jenny 内建了 `SlotBuf<T: NonView>`（[`surface/03 §3`](../specs/surface/03_stdlib_surface.md)）与 `handle(own) T` / `handle T`（[`next/05`](../specs/next/05_handle_and_runtime_borrow.md)），两者的分工非常明确：
+Jenny 内建了 `SlotBuf<T: NonView>`（[`surface/03 §3`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md)）与 `handle(own) T` / `handle T`（[`next/05`](../specs/reference/12_handle_and_runtime_borrow.md)），两者的分工非常明确：
 
 | 对比维度 | `SlotBuf<T>`（内建定容槽缓冲） | `handle(own) T` + `handle T`（域级统一句柄表） |
 | :--- | :--- | :--- |
@@ -300,7 +300,7 @@ Jenny 内建了 `SlotBuf<T: NonView>`（[`surface/03 §3`](../specs/surface/03_s
 
 1. **函数内临时缓冲区**：
    - 编译期长度固定（如 SHA-256 的 64 字节块、定长协议头）：直接用栈数组 **`var block = [64]u8 { fill: 0 }`**（注意：编译期常量长度若误用 `new stack [64]u8 { fill: 0 }` 会报警告 `W0303`）；
-   - 运行期长度才能确定，但只在当前函数帧内临时使用（如动态桶统计、短报文拼装）：用 **`var buf = new stack [n]u8 { fill: 0 }`**（[`next/07`](../specs/next/07_stack_dynamic_alloc.md)，`n: isize`、`T` 为平凡非视图类型），产出 `[]u8` 切片视图且在 `var` 绑定下支持原位 `buf[i] = v` 写入，在旁路帧栈上 $O(1)$ 分配、函数返回自动回拨，完全省去 `Vec<u8>` 堆分配开销！
+   - 运行期长度才能确定，但只在当前函数帧内临时使用（如动态桶统计、短报文拼装）：用 **`var buf = new stack [n]u8 { fill: 0 }`**（[`next/07`](../specs/reference/10_stack_dynamic_alloc.md)，`n: isize`、`T` 为平凡非视图类型），产出 `[]u8` 切片视图且在 `var` 绑定下支持原位 `buf[i] = v` 写入，在旁路帧栈上 $O(1)$ 分配、函数返回自动回拨，完全省去 `Vec<u8>` 堆分配开销！
 2. **C FFI 互操作（`v0.3`，[`P-02 v2`](../specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)）**：
    - 传给 C 函数的数据结构一律加 **`@repr(C)`**（仅限 `FfiSafe` 平凡值）；
    - `@repr(C)` 结构体本身是普通 `TrivialCopy` 值，在 Jenny 侧可以**自由放入栈、`heap T`、`Vec<T>`、`BumpArena`、`handle(own) T`、`gc T`、`shared(mode) T` 等任何内存域**；
@@ -351,7 +351,7 @@ pub struct IndexGraph {
 - `str` 是借用视图（`IsView = true`）：首先 `Vec<T: NonView>` 静态禁止装入视图元素（`E0515`）；其次含视图字段的 `struct` 整体染为视图，禁止携局部源作为函数返回值逃逸（`E0207` / `E0203`）。
 
 **两种标准解法**：
-1. **单并发域内零拷贝切分与返回：使用 `BumpArena` + `arena str` 同结构体封装（[`next/04 §6.5`](../specs/next/04_arena.md) + `P-35`）**：
+1. **单并发域内零拷贝切分与返回：使用 `BumpArena` + `arena str` 同结构体封装（[`next/04 §6.5`](../specs/reference/11_arena_domain.md) + `P-35`）**：
    - 将源串通过 `a.alloc_str(raw)` 拷入 Arena 一次，后续所有子串切分 `full[i..j]` 均产出同域 `arena str`（$O(1)$ 零拷贝，且 `ArenaStorable`、`¬IsView`！）；将 `pool: BumpArena`（`own a` 移入）与 `arena str` 字段装入同一 `Document` 结构体并标注 `@safe` 说明同寿关系即可从函数返回（若调用方提前移出并销毁 `pool`，后续对 `arena str` 的访问也会由代际号安全拦截而绝无 UAF）：
    ```jenny
    pub struct Document {
@@ -374,7 +374,7 @@ pub struct IndexGraph {
 
 ## 5. 跨域嵌套与承载红线速查表（什么能放进什么？）
 
-为了防止跨存储域组合引发悬垂视图、跨存储泄漏环或析构丢失，编译器通过内建自动标记特征（`NonView`、`Boxable`、`ArenaStorable`，`P-33`）与类型谓词封闭表（[`next/01 §4.3`](../specs/next/01_traits_and_generics.md)）执行静态门禁。编写复合类型时请遵守以下承载矩阵（注意：引用构造器禁止直接嵌套另一引用构造器或 `T?` `E0304`，跨域组合须经具名 `struct` 字段或 `Vec` 容器元素表达）：
+为了防止跨存储域组合引发悬垂视图、跨存储泄漏环或析构丢失，编译器通过内建自动标记特征（`NonView`、`Boxable`、`ArenaStorable`，`P-33`）与类型谓词封闭表（[`next/01 §4.3`](../specs/reference/03_traits_and_generics.md)）执行静态门禁。编写复合类型时请遵守以下承载矩阵（注意：引用构造器禁止直接嵌套另一引用构造器或 `T?` `E0304`，跨域组合须经具名 `struct` 字段或 `Vec` 容器元素表达）：
 
 | 外层宿主（容器/对象） \ 内层字段类型 | 标量 / 平凡 `struct` | `heap T` / `Vec<T>` / `String` | `handle(own) T` *(主柄)* | `handle T` *(弱柄)* / `gc(weak) T` | `arena T` / `arena str` / `arena []T` | `gc T` *(强引用)* | `borrow T` *(借用守卫)* | `str` / `[]T` *(借用视图)* |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

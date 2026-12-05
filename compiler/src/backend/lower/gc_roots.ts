@@ -3,7 +3,7 @@
 //
 // 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.2、§6 FC-4 / FC-7 / FC-8；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 3 条；
-//       docs/design/specs/next/03_gc_and_managed_heap.md §3.1 第 1～7 条、§3.2。
+//       docs/design/specs/reference/13_gc_and_managed_heap.md §3.1 第 1～7 条、§3.2。
 //
 // 铁律：
 //   - 零模块级可变状态（E37 安全）；

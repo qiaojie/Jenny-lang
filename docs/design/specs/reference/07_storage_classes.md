@@ -214,7 +214,7 @@
 
 | # | 卡片项 | 内容 | 出处 |
 | :-: | :--- | :--- | :--- |
-| 1 | 定位与所有者 | 三种：全局 `static`（编译期常量、`ThreadLocal<T>`，或并发下 `shared(mode) T` / `FiberLocal<T>`）、`literal` 只读驻留池、`@tls static`（每个堆域首次访问时懒初始化一个实例）。`ThreadLocal<T>` 的槽是可变全局根，单列于 §9.1 | `R01 §1`；[`R06 §6.2`](./06_memory_model_and_axioms.md)；[`C01 §5.2`](../candidate/01_concurrency_and_fiber.md) |
+| 1 | 定位与所有者 | 三种：全局 `static`（仅限 `ThreadLocal<T>`，或并发下 `shared(mode) T` / `FiberLocal<T>`；编译期常量一律用 `const`，不放 `static`）、`literal` 只读驻留池、`@tls static`（每个堆域首次访问时懒初始化一个实例）。`ThreadLocal<T>` 的槽是可变全局根，单列于 §9.1 | `R01 §1`；[`R06 §6.2`](./06_memory_model_and_axioms.md)；[`C01 §5.2`](../candidate/01_concurrency_and_fiber.md) |
 | 2 | 进入边与路径分类 | 按名字从任何代码可达，属**不可变全局根**：绑定只读，不可重赋值，也不可 `mut` 借用。可变状态只能经内部可变的类型表达（`shared` 的锁、`gc` 对象经访问登记、`FiberLocal` / `ThreadLocal`） | [`R06 §8.1`](./06_memory_model_and_axioms.md)；[`R08 §3.1`](./08_ownership_and_borrowing.md) 第 9 条 |
 | 3 | 创建与分配 | 全局 `static` 与 `literal` 在编译期或加载时就绪；`@tls static` 在本域首次访问时初始化 | `R13 §2.4` |
 | 4 | 逻辑死亡 | 全局 `static`：进程寿命。`@tls static`：域结束第 2.3 步按初始化逆序逐项先封闭、再析构；第 2 步开始后，从未初始化的项不得再懒初始化 | `R13 §10` |
@@ -224,7 +224,7 @@
 | 8 | 静态消除条件 | **证明不了时的去向**：编译期拒绝；`@tls` 在 `WorkStealing` 中访问由 `E0704` 拦截，在 `StrandSerial` 中随域迁移且在所有纤程终止（第 1 步）后才析构（第 2.3 步） | [`C01 §7.2`](../candidate/01_concurrency_and_fiber.md) |
 | 9 | 失效检出 | 第 4 步封闭后访问 `@tls` 即 `DOMAIN_SEALED_ACCESS`，拆除路径上为致命 | `R13 §10` |
 | 10 | 强持有位置与根 | `@tls static` 中的 `gc` 引用照常计数，并登记为复合根；全局 `static` 不能含 `gc` | `R13 §2.4`、`§3.2` |
-| 11 | 承载限制 | 非树宿主（`@tls static` 第 2.3 步析构晚于句柄表第 2.1 步）。全局 `static`：只允许常量、`ThreadLocal<T>`（`¬DomainBound`）或并发下 `shared(mode) T` / `FiberLocal<T>`（`E0704` / `E0713`）。`@tls static`：`¬TreeOnly`（`E0335`），可持 `BumpArena`、`arena T`。`ThreadLocal<T>` 见 §9.1 | [`R06 §6.2`](./06_memory_model_and_axioms.md)；[`C01 §5.2`](../candidate/01_concurrency_and_fiber.md)；`R12 §5` |
+| 11 | 承载限制 | 非树宿主（`@tls static` 第 2.3 步析构晚于句柄表第 2.1 步）。全局 `static`：仅允许 `ThreadLocal<T>`（`¬DomainBound`）或并发下 `shared(mode) T` / `FiberLocal<T>`（`E0704` / `E0713`；编译期常量一律用 `const`）。`@tls static`：`¬TreeOnly`（`E0335`），可持 `BumpArena`、`arena T`。`ThreadLocal<T>` 见 §9.1 | [`R06 §6.2`](./06_memory_model_and_axioms.md)；[`C01 §5.2`](../candidate/01_concurrency_and_fiber.md)；`R12 §5` |
 | 12 | 域与线程 | 全局 `static` 跨线程可见，内容只能满足跨域安全条件。`@tls static` 域局部，随 `StrandSerial` 迁移；在 `WorkStealing` 中访问产生 `AccessDomainLocal`，投递入口拦截（`E0704`）。`ThreadLocal<T>` 见 §9.1 | [`R06 §6`](./06_memory_model_and_axioms.md)；[`C01 §7.2`](../candidate/01_concurrency_and_fiber.md) |
 | 13 | 析构与钩子 | `@tls` 项析构可以运行用户钩子；钩子访问已封闭的项即 `DOMAIN_SEALED_ACCESS` | `R13 §10` |
 | 14 | 出口与拆除 | 域结束第 2.3 步；按三层续点逐项游标执行，首次故障继续其余项 | `R13 §10` |

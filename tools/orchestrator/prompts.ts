@@ -176,7 +176,7 @@ export function promptAcceptMergeConflict(
     "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测 regress --full --with-cli / --catalog / patch_census / impact_scan / fuzz，再续接本会话由你完成正式独立验收）：",
     "1. 在当前目录执行 `git merge --no-ff " + o.mergeTarget + "`（不要 rebase、不要 reset、不要 push，不要碰主工作区）；",
     "2. 逐个解决上述全部冲突：",
-    "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`next/10_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；带冲突标记的文件会让 `*-sync` 直接 SyntaxError，所以先清冲突标记（生成物用 `git checkout --theirs <生成物>` 取基准版本，或手工删掉 <<<<<<< / ======= / >>>>>>> 标记段；真值源本身冲突时先按代码冲突规则合好真值源），再重跑对应 `*-sync` 并 git add 生成结果，不要带着冲突标记直接跑；",
+    "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`reference/17_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；带冲突标记的文件会让 `*-sync` 直接 SyntaxError，所以先清冲突标记（生成物用 `git checkout --theirs <生成物>` 取基准版本，或手工删掉 <<<<<<< / ======= / >>>>>>> 标记段；真值源本身冲突时先按代码冲突规则合好真值源），再重跑对应 `*-sync` 并 git add 生成结果，不要带着冲突标记直接跑；",
     "   - 本批次 `plan.md`（docs/orchestrator/batches/" + c.batchId + "/plan.md）冲突：保留双方任务行的并集即可，ORCH 锚点块（<!-- ORCH:BEGIN:… --> … <!-- ORCH:END:… -->）之内由编排器 plan_sync 重写，不必逐字调和；",
     "   - 台账/语料/种子编号撞号时，保留基准条目并把本单新增条目顺延或用 `node tools/ledger_seq.ts alloc` 领新号；",
     "   - 代码或规范冲突时，合并保留双方语义；若存在无法自行取舍的规范矛盾或实质范围冲突，执行 `git merge --abort` 保持工作树干净并返回 `verdict = \"NEED_HUMAN\"` + 完整 `human_gate` 交用户裁定；",

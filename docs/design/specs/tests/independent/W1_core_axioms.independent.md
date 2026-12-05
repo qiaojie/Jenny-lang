@@ -28,7 +28,7 @@
 
 | # | 前态 | 操作 | 后态/结果 | 依据 |
 | :-: | :--- | :--- | :--- | :--- |
-| A01 | 未绑定 | `val/var x = ...` | `Alive` | [core/02 §3.1.1](../../core/02_ownership_and_borrowing.md) |
+| A01 | 未绑定 | `val/var x = ...` | `Alive` | [core/02 §3.1.1](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) |
 | A02 | `Alive` | 默认只读传参 | 调用期 `Borrowed`，返回 `Alive` | core/02 §2.1、§3.1.2 |
 | A03 | `Alive` | `f(mut x)` | 调用期 `MutBorrowed`，返回 `Alive` | core/02 §2.1、§3.1.3 |
 | A04 | `Alive` | `f(own x)` | `Moved`，根净数不变 | core/02 §2.2、§3.1.4 |
@@ -37,7 +37,7 @@
 | A07 | `Alive` | `Pair { a: own x }` | `x: Moved`，字段成新根 | core/02 §3.1.4 |
 | A08 | `Alive` | `x = rhs` | rhs 先求值；旧值恰好析构一次；`Alive` | core/02 §3.1.7 |
 | A09 | `Alive` | `drop x` | `Moved`，出口跳过 | core/02 §3.4.1–3 |
-| A10 | `Alive` | 创建/结束同源视图 | `FrozenByView` / 全部视图 Live 结束后 `Alive` | core/02 §3.1.8；[core/03 §3.2](../../core/03_views_and_origin.md) |
+| A10 | `Alive` | 创建/结束同源视图 | `FrozenByView` / 全部视图 Live 结束后 `Alive` | core/02 §3.1.8；[core/03 §3.2](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md) |
 | A11 | `FrozenByView` | 默认只读传参 | 临时 `Borrowed`，返回 `FrozenByView` | core/02 §2.1 |
 | A12 | `FrozenByView` | `mut` | 拒绝 `E0202` | core/02 §2.1、§3.1.8 |
 | A13 | `FrozenByView` | `own` / `drop` | 拒绝 `E0202` | core/02 §2.1、§3.4.3 |
@@ -60,7 +60,7 @@ val q: heap Node = own p
 ```
 
 - **逐语句状态**：第 1 句后 `σ(p)=Alive`，根 `{p}`；第 2 句是根易主，不做 `rc--/rc++`，随后 `σ(p)=Moved`、`σ(q)=Alive`，根 `{q}`，根数恒为 1；`p` 的死槽在移交点置 NULL。块出口只析构 `q`。
-- **条文**：[core/02 §2.2、§3.1.4、§3.2](../../core/02_ownership_and_borrowing.md)；[core/00 §2.2](../../core/00_memory_model.md)。
+- **条文**：[core/02 §2.2、§3.1.4、§3.2](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)；[core/00 §2.2](../../../archive/v0.2-working-specs/specs/core/00_memory_model.md)。
 - **结论**：✅ 无中间无根窗口，旧槽也不会残留可供追踪的指针；不会双重释放。
 
 ### S02：只读/可变借用的进入与恢复
@@ -104,7 +104,7 @@ s = rebuild(own s)
 ```
 
 - **逐语句状态**：第一句先以旧 `s` 为借用计算临时结果，返回时旧值仍 `Alive`；再析构旧值、写入临时结果并恢复 `Alive`。第二句 rhs 先把 `s` 置 `Moved` 并把所有权交给 `rebuild`；结果返回后第②步发现左值已 `Moved`，不得再 drop 旧槽；写入结果后 `Alive`。
-- **条文**：core/02 §3.1.7；String 释放见 [core/01 §3.2](../../core/01_types.md)。
+- **条文**：core/02 §3.1.7；String 释放见 [core/01 §3.2](../../../archive/v0.2-working-specs/specs/core/01_types.md)。
 - **结论**：✅ 第一条避免 rhs 读取已释放母串，第二条避免“rebuild 已消费、覆写又消费”的二次释放。
 
 ### S06：分支汇合与循环回边
@@ -134,7 +134,7 @@ match pkt {
 ```
 
 - **逐语句状态**：进入分支时 `payload` 为从 `pkt` 投影的借用绑定，`σ(payload)=Borrowed(pkt)`，`pkt` 锁定；`own payload` 试图制造第二个 owning 根，必须拒绝 `E0211` 绑定变体。
-- **条文**：core/02 §4.1–4.3；[next/00 §5.3](../../next/00_syntax_and_control_flow.md)。
+- **条文**：core/02 §4.1–4.3；[next/00 §5.3](../../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)。
 - **结论**：✅ 防止分支结束后 `pkt` 与新根各释放一次。
 
 ### S08：借用绑定第二禁忌——禁 `mut`
@@ -165,7 +165,7 @@ match msg {
 ```
 
 - **按 core/02 推演**：§4.1–4.3 不区分载荷特征，`ms`、`text` 都为 `Borrowed(host)`；`ms` 禁逃逸，`Origin(view)` 经 `text` 追溯到宿主。
-- **按 next/00 与 core/04 推演**：[next/00 §5.3](../../next/00_syntax_and_control_flow.md) 明定 `TrivialCopy` 载荷按值复制、`SharedValue` 载荷 retain 成独立新值；[core/04 §2.3](../../core/04_errors_and_effects.md) 对错误载荷也明确这样规定。因此 `ms` 是独立平凡值，`return ms` 安全；`text` 是独立 String 根，`Origin(text)={text}`，不是宿主。
+- **按 next/00 与 core/04 推演**：[next/00 §5.3](../../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 明定 `TrivialCopy` 载荷按值复制、`SharedValue` 载荷 retain 成独立新值；[core/04 §2.3](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) 对错误载荷也明确这样规定。因此 `ms` 是独立平凡值，`return ms` 安全；`text` 是独立 String 根，`Origin(text)={text}`，不是宿主。
 - **结论**：🟠 **IW1/D-1**。同一模式的 σ、宿主锁和 Origin 有互相排斥的现行答案。需统一 core/02 §4 与 next/00 §5.3/core/04 §2.3；不能把“禁逃逸”机械用于已经复制/retain 的独立绑定，也不能把独立 String 视图误溯源到枚举宿主。
 
 ### S10：迭代冻结与整消费 drain
@@ -197,7 +197,7 @@ val r2: str = a.as_str()
 ```
 
 - **逐语句状态**：`pick` 有两个视图源参数，故 `Origin(r)={a,b}`；`Origin(r2)={a}`，合并活跃冻结源为 `{a,b}`。`a`、`b` 都进入 `FrozenByView`，禁 `mut`/`own`/重赋值；即使某次运行只返回 `a`，也不能提前解冻 `b`。块出口先结束 `r`、`r2` 的 Live，再析构源。
-- **条文**：[core/03 §2、§3.2、§3.3.3](../../core/03_views_and_origin.md)；core/02 §3.1.8。
+- **条文**：[core/03 §2、§3.2、§3.3.3](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)；core/02 §3.1.8。
 - **结论**：✅ 保守并集可能误拒，但不漏冻结；多视图共源必须全部结束后才恢复 `Alive`。
 
 ### S12：路径级冻结与同源同点死亡
@@ -284,7 +284,7 @@ val boxed: heap HeaderView = new heap HeaderView { text: source.as_str() }
 ```
 
 - **逐语句状态**：`source` 是局部根，`boxed` 所指向的堆对象可活过当前帧；若允许，堆字段会保留指向已析构 source 的地址。构造必须报 `E0203`，不进入 owning 根图。
-- **条文**：core/03 §3.1；[core/00 §4.1 铁律 1](../../core/00_memory_model.md)。
+- **条文**：core/03 §3.1；[core/00 §4.1 铁律 1](../../../archive/v0.2-working-specs/specs/core/00_memory_model.md)。
 - **结论**：✅ 违反“视图不拥有且寿命严格小于源”的最小反例。
 
 ### S18：闭包构造点豁免与借用捕获逃逸
@@ -315,7 +315,7 @@ val f: Fiber<i64 ! AnyError> = work(own p, 7, "tag")
 ```
 
 - **逐语句状态**：`own p` 把 owning 根移入冷帧，`p` 在调用方 `Moved`；`n` 是 `TrivialCopy` 按位复制；`tag` 的 Origin 仅 `{Static}`。三者均不是借用实参，因此所得 Fiber 虽有 `IsView(Fiber)=true` 的类型层保守标记，却在构造点满足零借用豁免，可返回、存入或投递。
-- **条文**：[core/03 §1.1 Fiber (a)–(b)](../../core/03_views_and_origin.md)；[next/02 §1.1、§2.3](../../next/02_concurrency_and_fiber.md)。
+- **条文**：[core/03 §1.1 Fiber (a)–(b)](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)；[next/02 §1.1、§2.3](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 - **结论**：✅ 帧自含全部会活过调用方的数据，不把 `Send` 误当成生命期证明。
 
 ### S20：String、heap 与全部 `mut` 实参形成借用 Origin
@@ -327,7 +327,7 @@ drop f
 ```
 
 - **逐语句状态**：构造后 `Origin(f)={p,s,n}`：heap 默认只读传指针；String 虽按位搬入帧但调用方仍 owning；`mut n` 即使平凡也须在出口写回调用方位置。三个源冻结至 Fiber 被 `.await` 消费或析构。`drop f` 销毁尚未完成的帧并结束借用，源恢复 `Alive`；冷帧 `mut` 写回不会制造第二次析构。
-- **条文**：core/03 §1.1 Fiber 借用实参清单及 (b)；[next/02 §1.3–1.4](../../next/02_concurrency_and_fiber.md)。
+- **条文**：core/03 §1.1 Fiber 借用实参清单及 (b)；[next/02 §1.3–1.4](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 - **结论**：✅ 三类实参都不能因“按位复制”而绕过生命期冻结。
 
 ### S21：直接 `.await` 与非结构化投递的分界
@@ -388,7 +388,7 @@ async fn good(p: heap Node, s: str) -> str {
 | `0b01` RC 堆母串 | `rc: n→n+1`，两个独立共享根 | `rc` 不变，根易主 | `rc: n→n-1`；仅归零释放 |
 | `0b10` SSO | 复制 16B 位模式，无计数/析构义务 | 零计数移动 | 物理空操作，σ 仍置 Moved |
 
-依据：[core/01 §3.2](../../core/01_types.md)；core/02 §3.1.5、§3.4。三态均不会把普通赋值解释成隐式失效移动。
+依据：[core/01 §3.2](../../../archive/v0.2-working-specs/specs/core/01_types.md)；core/02 §3.1.5、§3.4。三态均不会把普通赋值解释成隐式失效移动。
 
 ### S24：RC 正常复制、移交与归零
 
@@ -414,7 +414,7 @@ drop b
 ```
 
 - **逐语句状态**：进入饱和区后记录 `REFCOUNT_SATURATED`；随后 retain/release 都不改计数。两个 drop 不会把计数降至零，母串不再释放，但任何存活 String 的字符内容、tag 与指针语义不变。
-- **条文**：core/01 §3.2“计数饱和”；[next/08 §4](../../next/08_diagnostics_registry.md) `REFCOUNT_SATURATED`。
+- **条文**：core/01 §3.2“计数饱和”；[next/08 §4](../../../archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `REFCOUNT_SATURATED`。
 - **结论**：✅ 防回绕保证无 UAF；注册级别为轻微。具体饱和阈值与并发余量是实现项，不在此虚构数值。其归级算法冲突另见 S37/IW1/D-2。
 
 ### S26：算术检查先于写回，显式变体不改故障通道
@@ -428,7 +428,7 @@ val w: i8? = x.try_as<i8>() catch null
 ```
 
 - **逐语句状态**：`x+1` 溢出产生 `INTEGER_OVERFLOW`，不是回绕成 -128；故障在结果写回前检测，恢复策略只能丢弃相应隔离单元，不能让调用方继续观察“半次赋值”。`checked_add` 以 `null` 表示失败；`.as` 按规则截断/ reinterpret，不产生故障；`.try_as` 失败走错误值通道。除零、MIN/-1 与非法移位分别按注册故障名处理。
-- **条文**：[core/01 §1.3](../../core/01_types.md)；[core/04 §7.1–7.3](../../core/04_errors_and_effects.md)。
+- **条文**：[core/01 §1.3](../../../archive/v0.2-working-specs/specs/core/01_types.md)；[core/04 §7.1–7.3](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)。
 - **结论**：✅ 开发/发布检测一致，checked/try/as 的语义边界明确；不把可处理错误与故障混为一谈。
 
 ### S27：错误载荷的编译期封锁
@@ -441,7 +441,7 @@ pub error BadHandle { Failed(handle Session) }
 ```
 
 - **逐语句状态**：声明即拒绝，不产生任何错误根或节点。兄弟标量总计 16B 超 Tier-1 限额，报 `E0217`；heap 非平凡，报 `E0217`；str 是视图，优先报 `E0203`；handle 虽 8B 且平凡却 `¬Send`，报 `E0217`。
-- **条文**：[core/04 §2.2–2.3](../../core/04_errors_and_effects.md)；core/00 §4.1 错误载荷行。
+- **条文**：[core/04 §2.2–2.3](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)；core/00 §4.1 错误载荷行。
 - **结论**：✅ 同时封住寄存器 ABI 超限、双重释放、跨帧悬垂与跨域句柄失效路径。
 
 ### S28：无节点错误是按位值，传播仍展开普通局部
@@ -565,7 +565,7 @@ if saved is some(own e) {
 | `REFCOUNT_SATURATED` | 轻微 | 轻微 | 记录，继续；可选严格模式升级 | 记录，继续 | ✅（但见 IW1/D-2） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | 致命 | 终止 | 终止 | ✅ |
 
-依据：[core/04 §7.2–7.5](../../core/04_errors_and_effects.md)、[next/08 §4](../../next/08_diagnostics_registry.md)、[next/02 §11](../../next/02_concurrency_and_fiber.md)。
+依据：[core/04 §7.2–7.5](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[next/08 §4](../../../archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[next/02 §11](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 ### S35：错误值可 `catch`，故障不可 `catch`
 

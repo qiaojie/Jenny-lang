@@ -248,7 +248,7 @@
 - 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)
 - 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)
 - 提案 P-21：[arena_cross_thread_transfer_and_global_table_proposal.md](../../../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md)
-- 目标规范卷 next/04：[04_arena.md](../../../design/specs/next/04_arena.md)
+- 目标规范卷 next/04：[04_arena.md](../../../design/archive/v0.2-working-specs/specs/next/04_arena.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

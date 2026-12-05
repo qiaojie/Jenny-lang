@@ -3,7 +3,7 @@
 > **日期**：2026-10-26
 > **状态**：独立评价（2026-10-26），已并入 [gc 批量裁定单](../archive/gc_batch_decisions.md)；§7 实测矩阵与验收指标是原型阶段（GC-24）的输入，移入 backlog。
 > **评价对象**：[gc 路线 C / D 实现方案展开](./gc_route_c_d_design.md)，包括 C 纯追踪、D 统一 RC 的 D-a / D-b 子方案、C′ 终结规则及统一尺寸分级分配器。
-> **关联材料**：[gc 决策缺口粗筛](../archive/gc_gap_screening.md)、[gc 结构路线分析](../archive/gc_structural_route_decision.md)、[next/03](../../design/specs/next/03_gc_and_managed_heap.md)、[GC 验证计划](./gc_redesign_validation_plan.md)。
+> **关联材料**：[gc 决策缺口粗筛](../archive/gc_gap_screening.md)、[gc 结构路线分析](../archive/gc_structural_route_decision.md)、[next/03](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)、[GC 验证计划](./gc_redesign_validation_plan.md)。
 > **证据边界**：本文中的性能比较是结构与成本来源分析，不是实测结论；所有吞吐、暂停、碎片和内存收益仍须由原型回填。
 
 ---

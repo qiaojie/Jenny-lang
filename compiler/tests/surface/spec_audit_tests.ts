@@ -8,12 +8,12 @@
 //   4. 非法/重复/冲突围栏属性与未闭合围栏失败关闭报 D3；
 //   5. `D5` 扩口正则（🔬 / 待拍板 / 待裁定 / 待 dry-run / 待用户裁定）；
 //   6. `ZERO_DEBT_VOLUMES` 硬门禁：无参入口与 `--json` 入口在违例副本上均退出码 1（且 `--json` stdout 保持合法 JSON，stderr 摘要不以 `- ` 开头）；
-//   7. 真实仓库无参 & `--json` 实跑退出码 0，且目标四卷（`next/07`、`05`、`04`、`03`）受控五维（D1/D2/D3/D3f/D5）全为 0 并全部在 `ZERO_DEBT_VOLUMES` 中。
+//   7. 真实仓库无参 & `--json` 实跑退出码 0，且全部 17 份正式章（`R01`–`R17`）受控五维（D1/D2/D3/D3f/D5）全为 0 并全部在 `ZERO_DEBT_VOLUMES` 中。
 // ============================================================================
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -223,8 +223,8 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
       symlinkSync(join(compilerDir, "node_modules"), join(tmp, "compiler", "node_modules"));
       cpSync(join(repoRoot, "docs", "design", "specs"), join(tmp, "docs", "design", "specs"), { recursive: true });
 
-      const next07 = join(tmp, "docs", "design", "specs", "next", "07_stack_dynamic_alloc.md");
-      writeFileSync(next07, "# 损坏的 07\n\n此处 🔬 待用户裁定。\n", "utf8");
+      const r10 = join(tmp, "docs", "design", "specs", "reference", "10_stack_dynamic_alloc.md");
+      writeFileSync(r10, "# 损坏的 R10\n\n此处 🔬 待用户裁定。\n", "utf8");
       const tmpScript = join(tmp, "compiler", "tools", "spec_audit.ts");
       const tmpCompiler = join(tmp, "compiler");
 
@@ -239,37 +239,83 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
       assert.equal(js.code, 1, "--json 入口在 ZERO_DEBT_VOLUMES 违例时必须退出 1");
       const parsed = JSON.parse(js.stdout) as Finding[];
       assert.ok(
-        parsed.some((f) => f.file === "docs/design/specs/next/07_stack_dynamic_alloc.md" && f.dim === "D5"),
-        "--json stdout 必须是合法 JSON 且含 next/07 D5 违例",
+        parsed.some((f) => f.file === "docs/design/specs/reference/10_stack_dynamic_alloc.md" && f.dim === "D5"),
+        "--json stdout 必须是合法 JSON 且含 R10 D5 违例",
       );
       assert.match(js.stderr, /\[ZERO_DEBT\]/);
 
-      // S2.8-4：恢复 next/07 后仅损坏 next/03，确认 next/03 已纳入 ZERO_DEBT_VOLUMES 硬门禁
-      cpSync(join(repoRoot, "docs", "design", "specs", "next", "07_stack_dynamic_alloc.md"), next07);
-      const next03 = join(tmp, "docs", "design", "specs", "next", "03_gc_and_managed_heap.md");
-      writeFileSync(next03, "# 损坏的 03\n\n此处【待 dry-run 裁定】。\n", "utf8");
-      const plain03 = runAudit([], tmpScript, tmpCompiler);
-      assert.equal(plain03.code, 1, "next/03 注入 D5 时无参入口必须退出 1");
-      assert.match(plain03.stderr, /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/);
-      const js03 = runAudit(["--json"], tmpScript, tmpCompiler);
-      assert.equal(js03.code, 1, "next/03 注入 D5 时 --json 入口必须退出 1");
-      assert.match(js03.stderr, /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/);
+      // 恢复 R10 后仅损坏 R13，确认 R13 已纳入 ZERO_DEBT_VOLUMES 硬门禁
+      cpSync(join(repoRoot, "docs", "design", "specs", "reference", "10_stack_dynamic_alloc.md"), r10);
+      const r13 = join(tmp, "docs", "design", "specs", "reference", "13_gc_and_managed_heap.md");
+      writeFileSync(r13, "# 损坏的 R13\n\n此处【待 dry-run 裁定】。\n", "utf8");
+      const plain13 = runAudit([], tmpScript, tmpCompiler);
+      assert.equal(plain13.code, 1, "R13 注入 D5 时无参入口必须退出 1");
+      assert.match(plain13.stderr, /\[ZERO_DEBT\].*13_gc_and_managed_heap\.md.*\[D5\]/);
+      const js13 = runAudit(["--json"], tmpScript, tmpCompiler);
+      assert.equal(js13.code, 1, "R13 注入 D5 时 --json 入口必须退出 1");
+      assert.match(js13.stderr, /\[ZERO_DEBT\].*13_gc_and_managed_heap\.md.*\[D5\]/);
+
+      // 恢复 R13 后向 R01 注入 D1 违例（失效跨章引用 R03 §99.9 与残留旧卷号 next/04 §1），验证硬门禁均能拦截
+      cpSync(join(repoRoot, "docs", "design", "specs", "reference", "13_gc_and_managed_heap.md"), r13);
+      const r01 = join(tmp, "docs", "design", "specs", "reference", "01_declarations_expressions_and_control_flow.md");
+      const r01Orig = readFileSync(r01, "utf8");
+      writeFileSync(r01, r01Orig + "\n\n见 R03 §99.9 与残留旧卷 next/04 §1。\n", "utf8");
+      const badD1 = runAudit(["--json"], tmpScript, tmpCompiler);
+      assert.equal(badD1.code, 1, "R01 注入 D1 失效跨章引用与旧卷号时必须退出 1");
+      const d1Findings = (JSON.parse(badD1.stdout) as Finding[]).filter(
+        (f) => f.file === "docs/design/specs/reference/01_declarations_expressions_and_control_flow.md" && f.dim === "D1",
+      );
+      assert.ok(d1Findings.some((f) => f.text.includes("R03 §99.9")), `应拦截 R03 §99.9：${JSON.stringify(d1Findings)}`);
+      assert.ok(d1Findings.some((f) => f.text.includes("next/04 §1")), `应拦截残留旧卷 next/04 §1：${JSON.stringify(d1Findings)}`);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  test("spec_audit：真实仓库无参 & --json 退出 0，且 next/07、next/05、next/04 与 next/03 四卷受控五维全为 0", () => {
+  test("spec_audit：--check-file 单文件模式下跨章合法引用 R03 §2.2 不误报，失效引用 R03 §99.9 与旧卷号 next/04 §1 均报 D1", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "jenny_spec_audit_d1_"));
+    try {
+      const okFile = join(tmp, "ok_xref.md");
+      writeFileSync(okFile, "# 单文件合法跨章引用\n\n详见 R03 §2.2 与 R08 §3.1。\n", "utf8");
+      const ok = runAudit(["--check-file", okFile, "--zero-debt", "--json"]);
+      assert.equal(ok.code, 0, `单文件合法跨章引用不得误报：\n${ok.stderr}\n${ok.stdout}`);
+
+      const badFile = join(tmp, "bad_xref.md");
+      writeFileSync(badFile, "# 单文件违例跨章引用\n\n详见 R03 §99.9 与 next/04 §1。\n", "utf8");
+      const bad = runAudit(["--check-file", badFile, "--zero-debt", "--json"]);
+      assert.equal(bad.code, 1, "单文件失效跨章引用与旧卷号必须退出 1");
+      const fs = JSON.parse(bad.stdout) as Finding[];
+      assert.ok(fs.some((f) => f.dim === "D1" && f.text.includes("R03 §99.9")), `缺 R03 §99.9：${JSON.stringify(fs)}`);
+      assert.ok(fs.some((f) => f.dim === "D1" && f.text.includes("next/04 §1")), `缺 next/04 §1：${JSON.stringify(fs)}`);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("spec_audit：真实仓库无参 & --json 退出 0，且全部 17 份正式章（R01–R17）受控五维全为 0", () => {
     const plain = runAudit([]);
     assert.equal(plain.code, 0, `真实仓库无参 spec_audit 应退出 0：\n${plain.stderr}`);
     const js = runAudit(["--json"]);
     assert.equal(js.code, 0, `真实仓库 --json spec_audit 应退出 0：\n${js.stderr}`);
     const all = JSON.parse(js.stdout) as Finding[];
     for (const vol of [
-      "docs/design/specs/next/07_stack_dynamic_alloc.md",
-      "docs/design/specs/next/05_handle_and_runtime_borrow.md",
-      "docs/design/specs/next/04_arena.md",
-      "docs/design/specs/next/03_gc_and_managed_heap.md",
+      "docs/design/specs/reference/01_declarations_expressions_and_control_flow.md",
+      "docs/design/specs/reference/02_type_system.md",
+      "docs/design/specs/reference/03_traits_and_generics.md",
+      "docs/design/specs/reference/04_errors_and_effects.md",
+      "docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md",
+      "docs/design/specs/reference/06_memory_model_and_axioms.md",
+      "docs/design/specs/reference/07_storage_classes.md",
+      "docs/design/specs/reference/08_ownership_and_borrowing.md",
+      "docs/design/specs/reference/09_views_and_origin.md",
+      "docs/design/specs/reference/10_stack_dynamic_alloc.md",
+      "docs/design/specs/reference/11_arena_domain.md",
+      "docs/design/specs/reference/12_handle_and_runtime_borrow.md",
+      "docs/design/specs/reference/13_gc_and_managed_heap.md",
+      "docs/design/specs/reference/14_grammar_reference.md",
+      "docs/design/specs/reference/15_diagnostics_registry.md",
+      "docs/design/specs/reference/16_attributes_registry.md",
+      "docs/design/specs/reference/17_builtins_registry.md",
     ]) {
       const bad = all.filter((f) => f.file === vol && ["D1", "D2", "D3", "D3f", "D5"].includes(f.dim));
       assert.deepEqual(bad, [], `${vol} 不得有受控维度违例：${JSON.stringify(bad)}`);

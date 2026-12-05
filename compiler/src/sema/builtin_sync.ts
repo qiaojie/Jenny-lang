@@ -4,7 +4,7 @@
 // 唯一手改真值源：library/builtin/{marker,scalars,string,vec,slots,domains}.jni
 // 生成物：
 //   1. compiler/src/sema/builtins.gen.ts（编译器静态检验表）
-//   2. docs/design/specs/next/10_builtins_registry.md（自动回填起止标记内的汇总表）
+//   2. docs/design/specs/reference/17_builtins_registry.md（自动回填起止标记内的汇总表）
 //
 // 子命令：
 //   node src/jenny.ts builtin-sync
@@ -22,7 +22,7 @@ import { lex } from "../frontend/lexer.ts";
 import { parseTokens, validateBuiltinAttrSchema } from "../frontend/rd_parser.ts";
 import type { Attribute, FnDecl, ModuleFile } from "../frontend/surface_ast.ts";
 
-export const BUILTIN_DOC_REL = "docs/design/specs/next/10_builtins_registry.md";
+export const BUILTIN_DOC_REL = "docs/design/specs/reference/17_builtins_registry.md";
 export const BUILTIN_GEN_REL = "compiler/src/sema/builtins.gen.ts";
 export const BUILTIN_AST_GEN_REL = "compiler/src/sema/builtins_ast.gen.ts";
 export const BUILTIN_JNI_DIR_REL = "library/builtin";
@@ -2326,7 +2326,7 @@ export function checkBuiltins(root: string): {
     }
   }
 
-  // 3. Check next/10_builtins_registry.md backfilled tables byte-for-byte
+  // 3. Check reference/17_builtins_registry.md backfilled tables byte-for-byte
   const docPath = join(root, BUILTIN_DOC_REL);
   if (!existsSync(docPath)) {
     problems.push(`缺少汇总文档 ${BUILTIN_DOC_REL}`);

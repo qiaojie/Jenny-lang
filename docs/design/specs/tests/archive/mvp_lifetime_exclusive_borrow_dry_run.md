@@ -1,6 +1,6 @@
 # MVP 对象生命期纸面推演：独占所有权、借用，以及何时必须托管
 
-> **对象**：[`../specs/core/02_ownership_and_borrowing.md`](../../core/02_ownership_and_borrowing.md)、[`../specs/core/03_views_and_origin.md`](../../core/03_views_and_origin.md)、[`../specs/core/01_types.md`](../../core/01_types.md) §2–§4、[`../specs/core/04_errors_and_effects.md`](../../core/04_errors_and_effects.md) §2.3、[`../specs/surface/01_syntax_control_flow.md`](../../surface/01_syntax_control_flow.md) §4。
+> **对象**：[`../specs/core/02_ownership_and_borrowing.md`](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`../specs/core/03_views_and_origin.md`](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`../specs/core/01_types.md`](../../../archive/v0.2-working-specs/specs/core/01_types.md) §2–§4、[`../specs/core/04_errors_and_effects.md`](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §2.3、[`../specs/surface/01_syntax_control_flow.md`](../../../archive/v0.2-working-specs/specs/surface/01_syntax_control_flow.md) §4。
 > **日期**：2026-10-22。方法是场景构造后对照上述条文走状态。本文件不改规范。
 > **编译器对照**：C2 已落地直线所有权、CFG 汇合、覆写三步和根绑定的 LIFO。视图、借用绑定、E0202 / E0203 / E0205 / E0207 / E0212 / E0216 都在 C3，今天的检查器还没拦住。
 
@@ -317,7 +317,7 @@ C2 的检查器已经覆盖第 1 节里不依赖视图的那些行：调用点�
 
 core/02 §2.1 的三态是意图。默认 `x: T` 是只读借用：被调方不产生所有者，不析构，调用后原绑定仍在。`mut x: T` 原地改调用方那一份。`own x: T` 把值移交走。表面不设「传引用」类型，默认不写关键字。这一层保持现状。
 
-机器上传地址还是传位模式，现行条文只写了两处。[`../specs/core/01_types.md`](../../core/01_types.md) §3.2：`s: String` 传只读指针，SSO 的栈地址在整个调用期间有效；`own` 与返回按 16B 进寄存器。[`../specs/core/02_ownership_and_borrowing.md`](../../core/02_ownership_and_borrowing.md) §2.5：`*T` 上的 `self` 传 8B 指针。其余值类型没有对应的一句。
+机器上传地址还是传位模式，现行条文只写了两处。[`../specs/core/01_types.md`](../../../archive/v0.2-working-specs/specs/core/01_types.md) §3.2：`s: String` 传只读指针，SSO 的栈地址在整个调用期间有效；`own` 与返回按 16B 进寄存器。[`../specs/core/02_ownership_and_borrowing.md`](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §2.5：`*T` 上的 `self` 传 8B 指针。其余值类型没有对应的一句。
 
 这一句不补，实现可以各自选择，下面三处会看出来：
 

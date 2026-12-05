@@ -2,7 +2,7 @@
 
 > **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 分块 `BumpArena` 与 Arena 校验表、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
 > **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../next/04_arena.md`](../next/04_arena.md)、[`../next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §5–§7
+> **关联语言规范**：[`../next/04_arena.md`](../reference/11_arena_domain.md)、[`../next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md)、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md) §5–§7
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### 1.1 数据结构设计（无独立堆控制块，8B 表项）
 
-对应 [`next/04_arena.md`](../next/04_arena.md) 拍板设计：Arena 元数据内嵌于首块（First Chunk）头部，域销毁后仅在当前执行载体的 `ArenaTable` 中保留 8 字节槽位 `{ gen: u32, readers: u32 }`：
+对应 [`next/04_arena.md`](../reference/11_arena_domain.md) 拍板设计：Arena 元数据内嵌于首块（First Chunk）头部，域销毁后仅在当前执行载体的 `ArenaTable` 中保留 8 字节槽位 `{ gen: u32, readers: u32 }`：
 
 ```c
 #define JN_GEN_SATURATED ((uint32_t)0xFFFFFFFEu) // 饱和退役水位（0xFFFFFFFF 留作 null 空位）
@@ -29,7 +29,7 @@ typedef struct jn_arena_chunk {
 } jn_arena_chunk_t;
 ```
 
-### 1.2 `arena T` 解引用校验与 `KR` 读者计数守卫（对应 [`core/05`](../core/05_storage_classes.md)）
+### 1.2 `arena T` 解引用校验与 `KR` 读者计数守卫（对应 [`core/05`](../reference/07_storage_classes.md)）
 
 1. **`arena T` 动态校验**（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌）：
    * 物理表示为 `{ idx: u32, gen: u32, obj: T* }`（64 位 16B / 32 位 12B；`idx == UINT32_MAX` 为 `null`）；`arena str` / `arena []T` / `arena(mut) []T` 为 `{ idx: u32, gen: u32, ptr, len }`（64 位 24B / 32 位 16B）；
@@ -45,7 +45,7 @@ typedef struct jn_arena_chunk {
 
 ## 2. `RT-07`：统一代际句柄表（`HandleTable`）与 `rcheck` 借用表
 
-### 2.1 每域统一 `HandleTable` 状态机（对应 [`next/05`](../next/05_handle_and_runtime_borrow.md)）
+### 2.1 每域统一 `HandleTable` 状态机（对应 [`next/05`](../reference/12_handle_and_runtime_borrow.md)）
 
 主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；2026-11-12 P-20 并入：主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察；`invalidate()` 已删除，销毁走主柄析构，见下）。每个执行域维护一张跨类型共享的 `HandleTable`：
 
@@ -77,7 +77,7 @@ typedef struct jn_handle_entry {
 
 ### 2.2 `rcheck(x) { ... }` 普通对象动态借用计数表与统一 `borrow T` 守卫设计
 
-对应 [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4–§7 的拍板规则：
+对应 [`next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) §4–§7 的拍板规则：
 * `rcheck(x, ...) { ... }` 只产生**只读借用守卫 `borrow T`**（写借用 `borrow(mut) T` 仅由句柄（主柄或弱柄）的 `get_mut()` 产生，`rcheck` 内写 `borrow(mut) T` 报 `E0326`）；
 * `rcheck` 产出的 `borrow T` **严禁逃逸出围栏块**（报 `E0227_RCHECK_GUARD_ESCAPES_FENCE`）；
 * 读者与读者之间绝不冲突；运行期唯一需要拦截的是：**在 `borrow T` 存活期间，通过静态无法判明别名的路径对被借根对象执行了析构（`drop`）、所有权移动（`own`）或可变修改（`mut`）**（触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`）。
@@ -133,7 +133,7 @@ typedef struct jn_borrow_guard {
 
 #### 2.2.2 域级稀疏动态借用侧表（`jn_rcheck_side_table_t`）的精确数据结构
 
-对于非纯局部栈槽（如 `heap T` 对象、容器内部缓冲区或经参数传入可能存在别名的根对象），每个执行载体（主线程、`SyncContext`、以及 `WorkStealing` 下的**每个 Worker 线程独立一张**，[`next/05`](../next/05_handle_and_runtime_borrow.md) §7 C-34）维护一张**单线程无锁开放寻址哈希表（Robin Hood Hashing）**：
+对于非纯局部栈槽（如 `heap T` 对象、容器内部缓冲区或经参数传入可能存在别名的根对象），每个执行载体（主线程、`SyncContext`、以及 `WorkStealing` 下的**每个 Worker 线程独立一张**，[`next/05`](../reference/12_handle_and_runtime_borrow.md) §7 C-34）维护一张**单线程无锁开放寻址哈希表（Robin Hood Hashing）**：
 
 ```c
 #define JN_BORROW_COUNT_MAX ((uint32_t)0xFFFFFFFEu) // 读者数上限，再递增报 BORROW_COUNT_OVERFLOW

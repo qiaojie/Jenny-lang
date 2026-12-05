@@ -58,7 +58,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
 const repo = join(compilerDir, "..");
 const corpusDir = join(compilerDir, "tests", "spec_corpus");
-const registryPath = join(repo, "docs", "design", "specs", "next", "08_diagnostics_registry.md");
+const registryPath = join(repo, "docs", "design", "specs", "reference", "15_diagnostics_registry.md");
 const exemptPath = join(corpusDir, "EXEMPT.md");
 /** Node 编译缓存目录（与 regress.ts 同一处，.jenny-cache/ 已在 .gitignore） */
 const compileCacheDir = join(compilerDir, ".jenny-cache", "node-compile");

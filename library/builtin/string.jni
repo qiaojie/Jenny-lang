@@ -1,83 +1,83 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: UTF-8 Strings, String Slices & Interned Literals (`string.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `core/01 §3`, `surface/03 §4`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R02 §3`, `R05 §7.3`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `String` | `现行` | 阶段 1 (MVP) | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
-| `str` | `现行` | 阶段 1 (MVP) | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
-| `literal` | `现行` | 阶段 1 (MVP) | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
+| `String` | `现行` | 阶段 1 (MVP) | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R02 §3.2`, `R05 §7.3` |
+| `str` | `现行` | 阶段 1 (MVP) | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `R02 §3.3`, `R09` |
+| `literal` | `现行` | 阶段 1 (MVP) | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `R02 §3.1` |
 
 ## 2. 错误文档表
 
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `StrError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
+| `StrError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R02 §3.2`, `R05 §7.3` |
 
 ## 3. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `String.from_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.from_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
-| `String.from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
-| `String.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
-| `String.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `String.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.sub_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.push_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.clear` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.hash` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.get_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.create_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `String.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `str.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.hash` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.get_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.create_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.to_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
-| `str.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
-| `str.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `literal.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `literal.enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.len` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.is_empty` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.hash` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 静态恒只读字节切片视图 `[]u8`（`Static`，写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3.1`, `surface/03 §4` |
-| `literal.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
-| `literal.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `String.from_str` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.from_utf8` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3.2`, `R05 §7.3` |
+| `String.from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3.2`, `R05 §7.3` |
+| `String.as_str` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `R02 §3`, `R05 §7.3` |
+| `String.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3`, `R05 §7.3` |
+| `String.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3`, `R05 §7.3` |
+| `String.trim` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `String.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `String.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `String.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `String.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `String.slice` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.sub_string` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.push_str` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.clear` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.is_empty` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.hash` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.get_literal` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.create_literal` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `String.eq` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `String.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
+| `str.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.is_empty` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.hash` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.slice` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.get_literal` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.create_literal` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.to_string` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.eq` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.as_str` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
+| `str.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `R02 §3`, `R05 §7.3` |
+| `str.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3`, `R05 §7.3` |
+| `str.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3`, `R05 §7.3` |
+| `str.trim` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `str.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `str.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `str.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `str.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
+| `str.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
+| `literal.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
+| `literal.enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `literal.len` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `literal.is_empty` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `literal.hash` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `literal.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `literal.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 静态恒只读字节切片视图 `[]u8`（`Static`，写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `R02 §3.1`, `R05 §7.3` |
+| `literal.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.trim` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
 
 ## 4. 声明蓝图
 

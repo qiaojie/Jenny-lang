@@ -6,13 +6,13 @@
 > **状态（2026-11-10 核对）**：甲（已并入 P-07 §3.3）、乙（全局 `ArenaTable` 表项结构）复审通过（附录 E），随批次 2B′ 在 S2.3 前合入，**尚未合入**，未见整案拍板记录；丙（跨线程移交、`Send`）方向成立，S3 合入前补推演。下一行是此前的状态记录。
 > **状态**：**v2.1 已完成二轮复审闭环**（2026-11-02：甲部分可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议已并入 [`P-07 §3.3.2`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；乙部分全局 `ArenaTable` 表项结构随 `S2.3` 实现；丙部分跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；复审问题逐项处置见附录 B、附录 D）
 > **关联规范卷**：
-> - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
-> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（§2.1 `WorkStealing` 投递入口检查、§5.1 `Send`/`Sync` 与 `DomainBound` 封闭判定表）
-> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§12 域退出第 7 步载体所属 Arena 链表清理）
-> - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
-> - [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md)（§7.1 域亲和条款、§11 公理 A9/A11/A15）
-> - [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§2.2 错误载荷 `E0217` 判据显式加入 `¬DomainBound`）
-> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§6 Arena 存储类卡片第 1、9、12 行）
+> - [`docs/design/specs/next/04_arena.md`](../reference/11_arena_domain.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
+> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md)（§2.1 `WorkStealing` 投递入口检查、§5.1 `Send`/`Sync` 与 `DomainBound` 封闭判定表）
+> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md)（§12 域退出第 7 步载体所属 Arena 链表清理）
+> - [`docs/design/specs/next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
+> - [`docs/design/specs/core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md)（§7.1 域亲和条款、§11 公理 A9/A11/A15）
+> - [`docs/design/specs/core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)（§2.2 错误载荷 `E0217` 判据显式加入 `¬DomainBound`）
+> - [`docs/design/specs/core/05_storage_classes.md`](../reference/07_storage_classes.md)（§6 Arena 存储类卡片第 1、9、12 行）
 > - [`docs/design/specs/runtime/03_arena_and_handle_rt.md`](../runtime/03_arena_and_handle_rt.md)（`ArenaTable` 运行期实现）
 > **优先级**：**P0（分阶段推进：甲并入 `P-07 §3.3` → 乙 `S2.3` 全局表结构 → 丙 `S3.x` 跨线程握手与 `Send`）**
 
@@ -22,7 +22,7 @@
 
 ### 1.1 现行限制与核心工程痛点
 
-在现行 [`next/04_arena.md`](../next/04_arena.md) §3.2 与 §7 中，`ArenaTable` 被设计为“每个执行载体（线程/并发域）私有的一张表”，导致 `BumpArena`、`BumpArena<'a>` 以及所有 `arena T` / `arena('a) T` / `arena str` / `arena []T` 均被硬编码为 **`DomainBound = true, Send = false, Sync = false`**（跨线程移交报 `E0704_CROSS_DOMAIN_SEND`）。
+在现行 [`next/04_arena.md`](../reference/11_arena_domain.md) §3.2 与 §7 中，`ArenaTable` 被设计为“每个执行载体（线程/并发域）私有的一张表”，导致 `BumpArena`、`BumpArena<'a>` 以及所有 `arena T` / `arena('a) T` / `arena str` / `arena []T` 均被硬编码为 **`DomainBound = true, Send = false, Sync = false`**（跨线程移交报 `E0704_CROSS_DOMAIN_SEND`）。
 
 这一限制阻碍了两类高频系统工程架构：
 
@@ -204,7 +204,7 @@ stateDiagram-v2
 
 ## 5. 类型谓词表（`next/01 §4.3` & `next/02 §5.1`）更新清单（阶段 3 `S3.x` 合入）
 
-在 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3、[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 与 `compiler/src/verify/predicates.ts` 中，保持 `DomainBound = true`，按 §2.4 封闭表更新 `Send`（`Sync` 保持 `false`）：
+在 [`next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §4.3、[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §5.1 与 `compiler/src/verify/predicates.ts` 中，保持 `DomainBound = true`，按 §2.4 封闭表更新 `Send`（`Sync` 保持 `false`）：
 
 | 类型构造器 | 所有权分类 | `NeedsDrop` | `IsView` | `TreeOnly` | `DomainBound` | `ContainsOwningArena` | `ArenaStorable` | `Send` *(阶段 3 `S3.x` 启用)* | `Sync` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

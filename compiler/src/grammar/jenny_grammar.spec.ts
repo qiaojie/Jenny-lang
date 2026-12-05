@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: f1dd2276a7b0）
+// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 8d1af59eaaad）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -94,21 +94,21 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 2,
     category: "一元前缀",
     associativity: "right" as Associativity,
-    note: "逻辑非、取负、按位取反、显式顶层解引用（P-28，`heap T` / `borrow T` 的整值位置；`*p.f` 解析为 `*(p.f)`，`(*p).f` 等价于 `p.f`；中缀位置的 `*` 仍是第 3 级乘法）；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b`",
+    note: "逻辑非、取负、按位取反、显式顶层解引用（`heap T` / `borrow T` 的整值位置；`*p.f` 解析为 `*(p.f)`，`(*p).f` 等价于 `p.f`；中缀位置的 `*` 仍是第 3 级乘法）；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b`",
     operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }, { token: "*", deferred: false }],
   },
   {
     level: 3,
     category: "乘除模",
     associativity: "left" as Associativity,
-    note: "整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3）",
+    note: "整数溢出、除零为故障，开发与发布构建一致（`R02 §1.3`）",
     operators: [{ token: "*", deferred: false }, { token: "/", deferred: false }, { token: "%", deferred: false }],
   },
   {
     level: 4,
     category: "加减",
     associativity: "left" as Associativity,
-    note: "算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 [next/01 §1.2](./01_traits_and_generics.md)",
+    note: "算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 `R03 §1.2`",
     operators: [{ token: "+", deferred: false }, { token: "-", deferred: false }],
   },
   {
@@ -129,7 +129,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 7,
     category: "按位异或 / 或",
     associativity: "left" as Associativity,
-    note: "两者同级、左结合（旧表原样保留）",
+    note: "两者同级、左结合",
     operators: [{ token: "^", deferred: false }, { token: "|", deferred: false }],
   },
   {
@@ -143,14 +143,14 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 9,
     category: "比较与模式测试",
     associativity: "none" as Associativity,
-    note: "`x is Pattern` 见 §5",
+    note: "`x is Pattern` 见 `R01 §4`",
     operators: [{ token: "==", deferred: false }, { token: "!=", deferred: false }, { token: "<", deferred: false }, { token: "<=", deferred: false }, { token: ">", deferred: false }, { token: ">=", deferred: false }, { token: "is", deferred: false }],
   },
   {
     level: 10,
     category: "逻辑与",
     associativity: "left" as Associativity,
-    note: "短路；`&&` 支持左侧 `x is P(v)` 向右侧传递绑定 `v`（`own` 绑定在右侧按只读借用，整条为真才移出，见 core/02 §4.3）",
+    note: "短路；`&&` 支持左侧 `x is P(v)` 向右侧传递绑定 `v`（`own` 绑定在右侧按只读借用，整条为真才移出，见 `R08 §4.3`）",
     operators: [{ token: "&&", deferred: false }],
   },
   {
@@ -164,7 +164,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 12,
     category: "空值合并",
     associativity: "left" as Associativity,
-    note: "`opt ?? def`，右操作数可提前中断（`return`/`break`/`continue`）",
+    note: "`opt ?? def`，右操作数可提前中断（`return` / `break` / `continue`）",
     operators: [{ token: "??", deferred: false }],
   },
   {

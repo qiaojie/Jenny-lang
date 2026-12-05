@@ -3,20 +3,20 @@
 > **状态**：待评审（v1，2026-10-30 起草）
 > **优先级**：**P2（并发与宿主系统库支撑项）**
 > **建议实施阶段**：**阶段 3（S3.3–S3.4，随 `next/02` 并发纤程与取消机制同步落地）**
-> **关联规范卷**：[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §3 / §6、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)
+> **关联规范卷**：[`../next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §3 / §6、[`../surface/03_stdlib_surface.md`](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)
 
 ---
 
 ## 1. 背景与动机
 
-[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) 定义了结构化并发作用域 `fiber.scope`、协作式取消检查 `fiber.check_alive()` 以及子任务首个错误胜出规则，但目前缺少**时间度量类型与作用域截止期（Deadline / Timeout）联动协议**：
+[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) 定义了结构化并发作用域 `fiber.scope`、协作式取消检查 `fiber.check_alive()` 以及子任务首个错误胜出规则，但目前缺少**时间度量类型与作用域截止期（Deadline / Timeout）联动协议**：
 
 1. **单调时钟与挂钟必须在类型层严格隔离**：
    * 若使用系统挂钟（Wall Clock，`gettimeofday` / `CLOCK_REALTIME`）计算超时或性能基准，NTP 校时或闰秒跳变会导致时间倒流或超时提前/无限挂起；
    * 必须在标准库类型层区分**单调时钟 `Instant`（只增不减，专用于耗时测量与超时截止期）**与**日历挂钟 `SystemTime`（专用于时间戳与日志）**。
 2. **结构化并发 `fiber.scope` 需要内建层级化截止期（Hierarchical Deadline）**：
    * 在网络 I/O、RPC 调用或并行计算中，“在 500ms 内完成整个子任务树，否则自动取消全部子纤程并回收资源”是最核心的并发模式；
-   * 需明确 `fiber.with_timeout` 如何与 [`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) 的结构化取消树、LIFO 析构等待及 `CancelError` / `TimeoutError` 衔接。
+   * 需明确 `fiber.with_timeout` 如何与 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) 的结构化取消树、LIFO 析构等待及 `CancelError` / `TimeoutError` 衔接。
 
 ---
 
@@ -102,7 +102,7 @@ pub async fn with_deadline<T, E>(
 
 ### 3.3 层级化截止期继承与“先取消、等析构、再返回”铁律（L0）
 
-`with_timeout` / `with_deadline` 严格遵守 [`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) 与 [`core/00_memory_model.md`](../core/00_memory_model.md) A13（子任务先于父作用域终止）的安全公理：
+`with_timeout` / `with_deadline` 严格遵守 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) 与 [`core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) A13（子任务先于父作用域终止）的安全公理：
 
 1. **截止期自动取交集（Deadline Inheritance）**：
    * 每个 `FiberScope` 控制块内维护一个可选的 `deadline: Instant?`；

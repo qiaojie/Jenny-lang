@@ -4,7 +4,7 @@
 > **关联提案与规划**：[`P-36`（标准库四层架构、Rust/C++ 映射总则与符号查询提案）](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`todo.md`](../../plan/todo.md) §4.5
 > **同级工具链设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)、[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)
 > **前置调研依据**：[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)
-> **闭环的历史挂账与台账**：规范盘点 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md)（隐式守卫与 `@safe` 审计报告格式未定义）、[`core/00`](../specs/core/00_memory_model.md) §2.3（用户担保区审计报告）、[`core/03`](../specs/core/03_views_and_origin.md) §3.6（未验证外部目标契约假设审计）、编译器台账 [`D130`](../../ledger/compiler.md#d130)（`.jnsum` 增量构建摘要差分 `W0202` 缺少 CLI 入口）。
+> **闭环的历史挂账与台账**：规范盘点 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md)（隐式守卫与 `@safe` 审计报告格式未定义）、[`core/00`](../specs/reference/06_memory_model_and_axioms.md) §2.3（用户担保区审计报告）、[`core/03`](../specs/reference/09_views_and_origin.md) §3.6（未验证外部目标契约假设审计）、编译器台账 [`D130`](../../ledger/compiler.md#d130)（`.jnsum` 增量构建摘要差分 `W0202` 缺少 CLI 入口）。
 
 ---
 
@@ -18,11 +18,11 @@
    - 为降低编码心智负担（保 A），Jenny 不要求手写 `#[derive(...)]`、不在函数签名书写 `'a` 生命周期或 `effects [...]` 子句，也不要求显式标注运行期隐式守卫；
    - 某个复杂泛型结构体是否满足 `ArenaStorable` / `Send` / `Eq` / `Hash`、某个跨模块函数调用是否会通过 `FlowImpl` 冻结实参或引入 `FileSystem` 效果、某处 `arena` 直访或切片下标是否已被静态证明消去运行期检查——这些真值**只存在于编译器语义与降级通道内部**，任何纯文本/纯语法树工具都看不见。
 2. **核心规范早已预设“安全与守卫审计报告”，但一直缺少统一工程载体**：
-   - [`core/00_memory_model.md`](../specs/core/00_memory_model.md) §2.3 规定 `uncheck`、`mask [Unsafe]`、FFI 裸指针属于“用户担保区，计入审计报告”；
-   - [`next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md) §5.2 与 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md) 要求调试构建导出全部隐式守卫点位（路径、能力、是否消除及关联 `@safe` 申明）；
+   - [`core/00_memory_model.md`](../specs/reference/06_memory_model_and_axioms.md) §2.3 规定 `uncheck`、`mask [Unsafe]`、FFI 裸指针属于“用户担保区，计入审计报告”；
+   - [`next/05_handle_and_runtime_borrow.md`](../specs/reference/12_handle_and_runtime_borrow.md) §5.2 与 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md) 要求调试构建导出全部隐式守卫点位（路径、能力、是否消除及关联 `@safe` 申明）；
    - 将**安全审计**与**性能审计**直接内建为编译器查询引擎的标准透视镜，无需另起炉灶即可一次性兑现上述规范承诺。
 3. **超大代码库下的冷启动雪崩风险**：
-   - 现行 [`compiler/src/sema/check.ts`](../../../compiler/src/sema/check.ts) 虽在内存里实现了跨模块 `FlowImpl` 与 `EffectSummary` 传递，但 [`surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md) §4.4 规划的 `.jnsum` 派生摘要尚未持久化落盘，每次调用都会递归重解析并重检依赖闭包内所有 `.jn` 实现文件；
+   - 现行 [`compiler/src/sema/check.ts`](../../../compiler/src/sema/check.ts) 虽在内存里实现了跨模块 `FlowImpl` 与 `EffectSummary` 传递，但 [`surface/02_modules_and_blueprint.md`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md) §4.4 规划的 `.jnsum` 派生摘要尚未持久化落盘，每次调用都会递归重解析并重检依赖闭包内所有 `.jn` 实现文件；
    - 当标准库与业务代码库扩展至数千模块时，必须在架构底层同步引入**模块级分片缓存、倒排索引与四级按需延迟计算**，使单次查询延迟与总仓库体积脱钩。
 
 ### 1.2 五条不可突破的设计铁律
@@ -187,9 +187,9 @@ flowchart LR
    - 组成：`hash(COMPILER_ABI_VER, effective_gc_policy, build_profile, allow_vnext, pkg_allow_effects_hash, sha256(M.jni), sha256(M.jn), [dep.interface_semantic_hash for dep in direct_deps(M)])`；
    - 若命中磁盘已有分片的 `fast_content_key`，连词法分析器都不启动，直接反序列化返回。
 2. **L2 无 Span 接口语义哈希（`interface_semantic_hash`）**：
-   - 当 `M.jni` 或 `M.jn` 字节改变导致 L1 未命中时，重跑单模块 `M` 的摘要提取，并在剥离所有 `SourceSpan`、注释与私有局部变量名后计算规范化 `interface_semantic_hash`（覆盖公开/包内类型布局与约束、函数签名、`FlowImpl` 边集、`EffectSummary`、`DropEff` 及被依赖 Trait 包的 `allow_effects` 指纹，严格对齐 [`surface/02`](../specs/surface/02_modules_and_blueprint.md) §4.4）；
+   - 当 `M.jni` 或 `M.jn` 字节改变导致 L1 未命中时，重跑单模块 `M` 的摘要提取，并在剥离所有 `SourceSpan`、注释与私有局部变量名后计算规范化 `interface_semantic_hash`（覆盖公开/包内类型布局与约束、函数签名、`FlowImpl` 边集、`EffectSummary`、`DropEff` 及被依赖 Trait 包的 `allow_effects` 指纹，严格对齐 [`surface/02`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md) §4.4）；
    - **提前截断（Early Cutoff）**：只要新算出的 `interface_semantic_hash` 与旧分片相等，下游模块的 L1 键中引用的 `[dep.interface_semantic_hash]` 就不变，下游缓存 **0 重算**；
-   - **顺带闭环台账 `D130`（`W0202` 增量告警）**：重算 `M` 时若检测到同一 `(gc_policy, build_profile)` 下某函数的 `FlowImpl` 边集较旧分片严格扩大，当场触发 [`W0202_FLOW_IMPL_WIDENED`](../specs/core/04_errors_and_effects.md) 提示可能影响下游视图判定。
+   - **顺带闭环台账 `D130`（`W0202` 增量告警）**：重算 `M` 时若检测到同一 `(gc_policy, build_profile)` 下某函数的 `FlowImpl` 边集较旧分片严格扩大，当场触发 [`W0202_FLOW_IMPL_WIDENED`](../specs/reference/04_errors_and_effects.md) 提示可能影响下游视图判定。
 
 ### 4.3 `builtin + std` 固化基底与无全局状态 `QuerySession`
 
@@ -243,7 +243,7 @@ flowchart LR
 | 编号 | 待论证议题 | 备选方案与推荐建议 |
 | :-: | :--- | :--- |
 | **`Q1`** | **CLI 入口命令组织形态** | (a) **单一主命令 + 视角切换（推荐）**：统一为 `jenny query [<target>] [--lens contract\|structure\|safety\|perf] [--search ...] [--ast] [--json]`，心智入口唯一，Agent 只需记住 `jenny query`；<br>(b) 拆分为多个顶层子命令（`jenny query`、`jenny audit-safety`、`jenny audit-perf`、`jenny codequality`）。 |
-| **`Q2`** | **`.jnsum` 落盘位置：仅放本地 `.jenny-cache/` 还是随包发布？** | [`surface/02`](../specs/surface/02_modules_and_blueprint.md) §4.4 原文提到源码包发布可携带预编译 `.jnsum`（入库时重推验真）。**推荐**：日常开发与本地构建一律写入未追踪目录 `.jenny-cache/`（零工作区污染）；仅未来 `Tapestry` 包打包归档时按需打入产物包。 |
+| **`Q2`** | **`.jnsum` 落盘位置：仅放本地 `.jenny-cache/` 还是随包发布？** | [`surface/02`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md) §4.4 原文提到源码包发布可携带预编译 `.jnsum`（入库时重推验真）。**推荐**：日常开发与本地构建一律写入未追踪目录 `.jenny-cache/`（零工作区污染）；仅未来 `Tapestry` 包打包归档时按需打入产物包。 |
 | **`Q3`** | **Rust / C / C++ `Crosswalk` 词表的维护真值源** | **推荐**：在 `compiler/src/query/crosswalk.json`（或 `.jni` 结构化表）集中维护，要求每条映射指向的目标模块/函数/关键字必须经单测向编译器真实符号表校验存在性，防止 `std` 演进后路标悬空。 |
 | **`Q4`** | **安全审计（`safety`）是否支持声明式准入门禁模式？** | 除交互式查询外，是否支持 `--deny-new-tcb <baseline.json>` 或 `--require-panic-free`（供核心安全库或第三方包 CI 机械拦截新增 `uncheck`/`mask`/`[ffi]` 或未消检运行期故障点）？**推荐在 Phase C 支持**。 |
 | **`Q5`** | **消检报告 `SiteReport` 的跨后端统一 Schema** | 目前 `arena_elide.ts` 位于 `backend/js/`，主线 `S2.6` 正在建设共用降级层 `backend/lower/`。**推荐**：将边界检查与各存储域守卫的 `SiteReport`（位点、守卫种类、`elided` 布尔值、未消检原因枚举码）统一定义在中立层 `core/` 或 `backend/lower/`，确保 `jrt` 与未来 C99 后端共享同一套消检审计口径。 |

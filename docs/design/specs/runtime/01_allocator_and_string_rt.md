@@ -2,7 +2,7 @@
 
 > **所属分卷**：`RT-Vol.1`（覆盖 `RT-01` 基础对齐分配器、`RT-02` 字符串与字面量池、`RT-05` 旁路可扩容帧栈）
 > **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../core/01_types.md`](../core/01_types.md) §3、[`../next/07_stack_dynamic_alloc.md`](../next/07_stack_dynamic_alloc.md)、[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（P-01）、[`../proposal/string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)（P-05）、[`../proposal/string_formatting_builder_and_literals_proposal.md`](../proposal/string_formatting_builder_and_literals_proposal.md)（P-06）
+> **关联语言规范**：[`../core/01_types.md`](../reference/02_type_system.md) §3、[`../next/07_stack_dynamic_alloc.md`](../reference/10_stack_dynamic_alloc.md)、[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（P-01）、[`../proposal/string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)（P-05）、[`../proposal/string_formatting_builder_and_literals_proposal.md`](../proposal/string_formatting_builder_and_literals_proposal.md)（P-06）
 
 ---
 
@@ -42,7 +42,7 @@ typedef struct jn_str_hdr {
 } jn_str_hdr_t;
 ```
 
-### 2.2 原子引用计数与 `REFCOUNT_OVERFLOW` 撤回协议（对应 [`core/00`](../core/00_memory_model.md) A16）
+### 2.2 原子引用计数与 `REFCOUNT_OVERFLOW` 撤回协议（对应 [`core/00`](../reference/06_memory_model_and_axioms.md) A16）
 
 ```c
 #define JN_STR_RC_LIMIT ((uint32_t)0x7FFFFFFFu) // 预留高半区作为并发递增撤回余量
@@ -84,7 +84,7 @@ static inline void __jn_str_release(uint8_t* ptr, uintptr_t meta) {
 
 ---
 
-## 3. `RT-05`：旁路可扩容帧栈（Frame Stack `local_arena`，对应 [`next/07`](../next/07_stack_dynamic_alloc.md)）
+## 3. `RT-05`：旁路可扩容帧栈（Frame Stack `local_arena`，对应 [`next/07`](../reference/10_stack_dynamic_alloc.md)）
 
 为支持 `new stack [n]T { fill: v }` 而不招致 OS 主调用栈溢出（Stack Overflow）：
 

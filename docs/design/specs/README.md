@@ -1,135 +1,86 @@
 # Jenny 语言规范总索引
 
-> **定位**：全部现行与候选规范卷的唯一入口（2026-10-25 [规范目录重组](../../plan/archive/spec_layout_reorg_proposal.md)，取代原 `docs/design/mvp/specs/README.md` 与 `docs/design/next/specs/README.md`）。
-> **目录不代表成熟度**：`core/`、`surface/`、`next/` 只是卷组名，卷号沿用（“core/02”“next/05”等引用全部有效）。成熟度看各卷页首与 §2；第一版编译器的实现范围看 §3。
-> **方法论**：誊写制——v2.0 全量规范冻结于 [`../archive/v2.0/`](../archive/v2.0/)（只读证据存档），各卷改写处加脚注“原设计／改写理由”。
-> **推演与核查报告**：[`tests/`](./tests/)；缺陷状态的唯一台账：[`tests/defect_ledger.md`](./tests/defect_ledger.md)。
+> **适用版本**：`v0.2` 同步语言基线（正式语言参考 4 篇 17 章 `R01`–`R17` + 远期候选 2 卷 `C01`–`C02`）。
+> **成熟度口径**：**现行**（`reference/`）= 编译器实现、回归语料与独立验收的权威依据；**候选 / 草案**（`candidate/`）= 面向 `v0.3` / `v0.4` 的评审对象，非现行实现依据（具体升格准出门禁见 [`vnext_domain_maturation_plan.md`](../../plan/vnext_domain_maturation_plan.md) §2）。
+> **历史底稿与归档查证入口（唯一）**：本索引为现行活规范中唯一指向只读历史归档的查证入口——`v0.2` 阶段带演进批注的工作底稿（原 `core/`、`surface/`、`next/` 目录及 20 份已完结/已撤回提案）冻结存档于 [`../archive/v0.2-working-specs/README.md`](../archive/v0.2-working-specs/README.md)（含完整旧目录与新章映射查证入口，另见 [`spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)）；早期 v2.0 规范快照冻结于 [`../archive/v2.0/README.md`](../archive/v2.0/README.md)。历史归档文件只读，不作现行规范引用（铁律 11）。
 
 ---
 
-## 1. 两个独立的标注
+## 1. 六区职责分工地图
 
-| 维度 | 记在哪里 | 取值 |
+| 目录 | 定位与内容 | 成熟度 / 维护纪律 |
 | :--- | :--- | :--- |
-| **成熟度** | 每卷页首“成熟度”行，汇总于 §2 | **现行**：已拍板、满足准出门禁（MVP 卷以 M0 冻结为准），是实现依据；**候选**：纸面推演已完成、尚有未决项，评审对象；**草案**：推演未完成或含大量 🔬 |
-| **实现范围** | 节级标注 `【MVP】` / `【vNext】` / `【deferred】`；文法产生式级 `tier: mvp \| vnext`；属性登记表“状态”列 | 第一版编译器只实现【MVP】部分，其余由门禁拦截（`E0109`）；汇总于 §3 |
+| [`reference/`](./reference/) | **正式语言参考（17 章 `R01`–`R17`）**：覆盖语法语义、所有权与内存公理、动态存储域与单线程 GC、四大机读真值源 | **现行**；全部 17 章纳入 `ZERO_DEBT_VOLUMES` 硬门禁（`D1/D2/D3/D3f/D5 = 0`） |
+| [`candidate/`](./candidate/) | **远期候选扩展卷（2 卷 `C01`–`C02`）**：并发与纤程（`v0.4`）、域际迁移与外来内存 C FFI（`v0.3`/`v0.4`） | **候选 / 草案**；评审对象，暂不纳入零债硬门禁 |
+| [`runtime/`](./runtime/README.md) | **运行期库设计专卷（7 卷）**：`libjenny_rt` 与 `jrt` 底层数据结构、状态机与 C99 导出原语（`__jn_*`） | **设计草案**；详见 [`runtime/README.md`](./runtime/README.md) |
+| [`proposal/`](./proposal/README.md) | **活跃语言特性设计提案**：尚未完结、分阶段推进或待评审的活跃提案（已完结提案统一归档） | 单一索引见 [`proposal/README.md`](./proposal/README.md) |
+| [`tests/`](./tests/) | **回测清单、公理语料、缺陷台账与纸面推演档案**：回归映射、35 号 K0 公理例集与历史推演报告 | 活门禁入口与历史证据共存，见 §4 |
+| [`../archive/`](../archive/) | **只读历史归档快照**：`v0.2-working-specs/` 工作底稿与提案快照、`v2.0/` 历史规范快照 | **永久只读**（铁律 11），仅作查证存档 |
 
-成熟度从候选升为现行，按 [vNext 存储域成熟化计划](../../plan/vnext_domain_maturation_plan.md) §2 的准出门禁判定，升级记入 §2。
+---
 
-## 2. 卷目与成熟度
+## 2. 正式语言参考目录（`reference/01`～`17`）
 
-### core/ —— L0 安全公理层
+### 第一篇：语言基础与模块表面（`R01`～`R05`）
 
-修改必须伴随纸面推演复审 + 编译器正反例测试。
+| 短代号 | 章名 | 覆盖范围 | 成熟度 |
+| :---: | :--- | :--- | :---: |
+| **`R01`** | [第 01 章：声明、表达式、控制流、模式与闭包](./reference/01_declarations_expressions_and_control_flow.md) | `val`/`var` 与声明处类型可见、显式 `return` 终止性、值表达式、`for`/`while`/`guard`、模式匹配与穷尽性、三轨闭包、`\|>` 管道与 `iter fn` 门禁边界 | 现行 |
+| **`R02`** | [第 02 章：类型系统、字面量定型与 ABI 布局](./reference/02_type_system.md) | 标量与数值转换、字面量约束定型与自然型兜底、序列三级、字符串三态、`struct`/`enum`/`T?`/元组、引用构造器良构与组合矩阵 | 现行 |
+| **`R03`** | [第 03 章：Trait、运算符重载、动态分发与泛型](./reference/03_traits_and_generics.md) | Trait 与约束别名、自动合成与 `@operator`、`impl` 目标模式与不相交特化、三态 `dyn` 与 `VTable`/类型查询、三位一体泛型、五特征推导与擦除谓词封闭表 | 现行 |
+| **`R04`** | [第 04 章：错误处理、故障分级与 Effect 能力体系](./reference/04_errors_and_effects.md) | 三层错误截断与 `pub error`、16B 同构错误 ABI 与 `parent` 链、向下还原、`raise`/`?`/`??`/`catch`、Effect 推导与双门禁授予、`uncheck` 围栏、故障三级分级 | 现行 |
+| **`R05`** | [第 05 章：模块、蓝图契约、包管理与内建 / 标准库表面](./reference/05_modules_blueprints_and_stdlib_surface.md) | `.jni`/`.jn` 双文件配对与三级可见性、契约两阶段验证、`Tapestry.toml` 与三平面契约、路径与名字解析、`new`/`drop` 统一入口、内建核心语义表面与 `std.mem` | 现行 |
 
-> **内存模型公理层**（2026-10-28 落地批次 B0–B7 完成：B1 写入 core/00、core/05，B2–B6 把规则落到 core/01–04 与 next/00–05，M-S06 暂缓）：基本概念与根公理、工作公理 `A1`–`A16`、规则归属、联合接口表见 [core/00](./core/00_memory_model.md) §10–§12 与附录 D，各类存储的定义语义（存储类别卡片）见 [core/05](./core/05_storage_classes.md)；公理层优先于专卷（core/00 §9.3）。其余拟议修改按[落地批次计划](../../plan/archive/k5_landing_batches_plan.md) B2–B7 写入各卷，落地前现行规范卷仍是实现依据。论证记录见 [`docs/design/memory/`](../memory/README.md)，工程架构选型手册见 **[《对象内存域选型与最佳实践指南》](../memory/memory_domains_best_practices.md)**。
+### 第二篇：所有权与内存模型（`R06`～`R09`）
 
-| 卷 | 内容 | 成熟度 |
-| :--- | :--- | :--- |
-| [core/00 内存模型](./core/00_memory_model.md) | 总纲与公理层：存储类别、统一生命周期、跨域引用矩阵、静 / 动态借用轨道、线程共享；根公理、工作公理 `A1`–`A16`、规则归属；附录 D 联合接口表 | 现行 |
-| [core/01 类型](./core/01_types.md) | 标量、序列三级、字符串两态、struct / enum / `T?` / 元组、字面量定型 | 现行 |
-| [core/02 所有权与借用](./core/02_ownership_and_borrowing.md) | 参数三态、σ 状态机、RAII、位置级立法、借用绑定演算、`drop x` | 现行 |
-| [core/03 视图与溯源](./core/03_views_and_origin.md) | `IsView`、Origin 演算、五条封锁公理 | 现行 |
-| [core/04 错误与 effect](./core/04_errors_and_effects.md) | 三层错误截断、平凡值载荷、parent 链、effect 推导 + 边界授予、`uncheck` 围栏 | 现行 |
-| [core/05 存储类别](./core/05_storage_classes.md) | 九类存储与两类槽的定义语义：每类一张 17 行卡片（所有者、逻辑死亡、回收、存活见证、静态消除条件、承载限制、出口、根公理守恒证明）；F-4 白盒写原语 | 现行 |
+> **公理层权威地位**：[`R06`](./reference/06_memory_model_and_axioms.md) §8–§10、附录 A 与 [`R07`](./reference/07_storage_classes.md) 存储类别卡片为内存模型权威法条，优先于各专卷；工程选型实践见 **[《对象内存域选型与最佳实践指南》](../memory/memory_domains_best_practices.md)**。
 
-### surface/ —— L1 语义表面层
+| 短代号 | 章名 | 覆盖范围 | 成熟度 |
+| :---: | :--- | :--- | :---: |
+| **`R06`** | [第 06 章：内存模型总纲、公理层与联合接口表](./reference/06_memory_model_and_axioms.md) | 九类存储全景、统一生命周期、特征与物理表示矩阵、跨域引用矩阵、同步 `Send`/`Sync` 与 `static`/`ThreadLocal` 分流、根公理 $\Omega_1$–$\Omega_4$、工作公理 `A1`–`A16`、规则归属与联合接口表 | 现行 |
+| **`R07`** | [第 07 章：存储类别定义语义卡片与白盒写原语](./reference/07_storage_classes.md) | 九类存储与两类可变全局槽的 17 行定义卡片、`F-4` 白盒写原语封闭清单、消除规则与 `std` 白盒足迹登记 | 现行 |
+| **`R08`** | [第 08 章：所有权、参数三态、σ 状态机与借用绑定演算](./reference/08_ownership_and_borrowing.md) | 特征四分法、参数三态与 `own` 易主、`*e` 显式解引用、方法接收者适配、σ 状态机、LIFO 析构、位置级规则 `E0214`、`drop x` 与借用绑定演算 | 现行 |
+| **`R09`** | [第 09 章：视图、Origin 溯源演算与两层视图流摘要](./reference/09_views_and_origin.md) | `IsView` 谓词、`Origin(e)` 与独占视图双轨溯源、五条静态封锁公理、两层视图流摘要（`FlowImpl` / `FlowContract`）与能力补救阶梯 | 现行 |
 
-允许跟随实现迭代，迭代后回填规范。
+### 第三篇：动态存储域与托管堆（`R10`～`R13`）
 
-| 卷 | 内容 | 成熟度 |
-| :--- | :--- | :--- |
-| [surface/01 语法与控制流](./surface/01_syntax_control_flow.md) | 词法、控制流、栈闭包、`\|>`（产生式以 next/00 为准） | 现行 |
-| [surface/02 模块与蓝图](./surface/02_modules_and_blueprint.md) | `.jni` / `.jn` 双平面、契约与两阶段验证、`allow_effects`、盲测隔离 | 现行 |
-| [surface/03 标准库表面](./surface/03_stdlib_surface.md) | `new` 表达式与释放、`Vec` / `String` / `Option` / `Result` 最小 API、`SlotBuf<T>` | 现行 |
+| 短代号 | 章名 | 覆盖范围 | 成熟度 |
+| :---: | :--- | :--- | :---: |
+| **`R10`** | [第 10 章：栈动态分配（`new stack`）](./reference/10_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }` → `mut []T` 契约、帧级 `save`/`restore` 织入、循环迭代折叠与 `Origin = {LocalFrame}` 视图公理覆盖 | 现行 |
+| **`R11`** | [第 11 章：Arena 批量分配域（`BumpArena` 与 `arena T`）](./reference/11_arena_domain.md) | 16B/24B 无品牌胖指针、延迟释放、全局分段 `ArenaTable`、双轨借用纪律与 `@safe` 直访、活跃读写侧表与 `KR`、Document 自引用、`ArenaStorable` 与 `arena str`/`arena []T` | 现行 |
+| **`R12`** | [第 12 章：句柄域与运行期借用（`handle` / `borrow` / `rcheck`）](./reference/12_handle_and_runtime_borrow.md) | 主柄 `handle(own) T` 与弱柄 `handle T` 分离、C15 规范化、每域统一句柄表与 `Deferred` 延迟析构、主柄位置锁、`borrow` 守卫、`rcheck` 与 `TreeOnly` 禁令 | 现行 |
+| **`R13`** | [第 13 章：托管堆与单线程 GC（`gc T` / `gc(weak) T` / `gc_policy`）](./reference/13_gc_and_managed_heap.md) | 8B 统一裸指针、`JnGcHeader` 与统一 `rc`、影子帧与五类复合根、立即析构与代际弱表、两遍清扫、`trace_fn` 合成、`E0215` 与 `KA`/`KB`、域结束 7 步序与 `gc_policy` 三档策略 | 现行（同步单线程主体；并发耦合随 `v0.4`） |
 
-### next/ —— 扩展卷组（源自 vNext，卷号沿用）
+### 第四篇：机读真值源与注册表（`R14`～`R17`）
 
-| 卷 | 内容 | 成熟度 |
-| :--- | :--- | :--- |
-| [next/00 语法与控制流（文法真值源）](./next/00_syntax_and_control_flow.md) | 关键字表、优先级表、附录 A EBNF（编译器语法表由此生成）、完整语法 | **现行**（单一真值源；vNext 产生式以 `tier` 区分） |
-| [next/01 Traits 与泛型](./next/01_traits_and_generics.md) | trait、关联类型、`dyn` 三态、三位一体泛型编译、谓词封闭表（擦除载体上的类型谓词，§4.3） | **现行**（2026-11-01 `S1.5` 升格） |
-| [next/02 并发与纤程](./next/02_concurrency_and_fiber.md) | Fiber、`fiber.scope`、`SyncContext`、Send / Sync 封闭判定、`shared(mode) T` | 候选 |
-| [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy` | 候选（同步单线程主体已完成，完整升格留 `v0.4`） |
-| [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、全局 `ArenaTable`、派生借用计数（隐式守卫 KR）、`arena []T` / `arena str`（`P-35` 已移除品牌系统） | **现行（v0.2 S2.8 升格）** |
-| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck`、`TreeOnly` 非树宿主禁令 | **现行（v0.2 S2.8 升格）** |
-| [next/06 域际边界](./next/06_domain_boundary.md) | 跨域迁移通道、外来内存 `raw T` | 草案 |
-| [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }`、可扩容帧栈 | **现行（v0.2 S2.8 升格）** |
-| [next/08 诊断码注册表](./next/08_diagnostics_registry.md) | 全语言诊断码与 panic 名（`diag-sync` / `diag-check`） | **现行**（单一真值源） |
-| [next/09 属性登记表](./next/09_attributes_registry.md) | 全语言属性名、附着位置、参数（`attr-sync` / `attr-check`） | **现行**（单一真值源） |
-| [next/10 内建类型与方法登记表](./next/10_builtins_registry.md) | 全语言内建类型、内建错误、标量关联常量与内建方法（`builtin-sync` / `builtin-check`） | **现行**（单一真值源） |
+> **单一真值源铁律**：以下四章（及 `library/builtin/*.jni`）为编译器语法、诊断、属性与内建表的唯一真值来源，对应生成物一律由 `*-sync` 生成、由 `*-check` 校零漂移，严禁手改。
 
-卷间依赖：next/00 是各卷的语法载体；next/01 是 next/02（`Send` / `SyncContext`）与 next/03（`GcTrace`）的概念上游；next/03 的推演是 next/02 帧根与取消语义的前置。
+| 短代号 | 章名 | 机读内容 | 同步与校验命令（`cd compiler`） |
+| :---: | :--- | :--- | :--- |
+| **`R14`** | [第 14 章：语法参考与完整 ISO EBNF](./reference/14_grammar_reference.md) | 源文件双平面、49 保留关键字表、禁用语法清单、ASI 规则、14 级运算符优先级表与附录 A 完整 144 条 ISO EBNF | `node src/jenny.ts grammar-sync` / `grammar-check` |
+| **`R15`** | [第 15 章：诊断码与运行期故障注册表](./reference/15_diagnostics_registry.md) | 全语言编译期诊断码（144 码）、变体名与退役名（28 项）、运行期故障名（27 项）与维护规则 | `node src/jenny.ts diag-sync` / `diag-check` |
+| **`R16`** | [第 16 章：属性登记表](./reference/16_attributes_registry.md) | 全语言属性名、状态、声明/实现分类、附着位置与参数形态（11 属性） | `node src/jenny.ts attr-sync` / `attr-check` |
+| **`R17`** | [第 17 章：内建类型与方法登记表](./reference/17_builtins_registry.md) | 内建类型、内建错误、标量关联常量与内建方法全量自动回填表（唯一手改真值源：`library/builtin/*.jni`） | `node src/jenny.ts builtin-sync` / `builtin-check` |
 
-### proposal/ —— 候选特性设计提案（评审中）
+---
 
-经深入探讨与设计推演的语言特性及标准库演进提案（完整优先级、依赖图与合入批次见 **[提案总索引 `./proposal/README.md`](./proposal/README.md)**）：
+## 3. 远期候选扩展目录（`candidate/01`～`02`）
 
-| 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
-| :--- | :--- | :---: | :--- | :--- | :--- |
-| **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | **已拍板并合入**；`v9` （P17-1..5 已落地） |
-| **P-20** | [`handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案](../archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) | **P0** | 阶段 2 (`S2.2` 前) | next/05, next/00, next/01, next/03, next/08, next/10, core/00, core/02, core/04, core/05 | **已拍板**（2026-11-11）；`v3.1` + 附录 F，**待 `S2.2-0` 合入**（`P20-R1`～`R11` 已裁定） |
-| **P-21** | [全局共享 `ArenaTable`、归属域迁移（`owner_domain`）与 Arena 跨线程所有权移交（`Send`）提案](./proposal/arena_cross_thread_transfer_and_global_table_proposal.md) | **P0** | 阶段 2 (`S2.3`) ～ 阶段 3 (`S3.x`) | next/04, next/02, next/03, next/01, core/00, core/04, core/05, runtime/03 | 甲、乙复审通过，**待合入**（S2.3 前）；`v2.1` （甲已并入 `P-07 §3.3`；丙随 `S3.x`，合入前补推演） |
-| **P-22** | [检查器默认拒绝与健全性矩阵提案](../archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md) | **P0** | 阶段 2 (`S2.1b`，`S2.2` 前) | core/01, core/03, surface/02, next/08 | **已拍板，实施中**；（b-0～b-4 完成，b-4 2026-11-10 准出；b-5 已派） |
-| **P-24** | [`impl` 目标模式与不相交特化提案](../archive/v0.2-working-specs/proposals/impl_target_patterns_and_disjoint_specialization_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` 返工同批) | next/01, next/08, next/10, core/02, surface/02 | **已拍板并落地**；`v1.2` （S2.1b-3；b-3 准出 2026-11-09 有条件通过） |
-| **P-25** | [取消视图隐式构造与统一栈 `dyn` 来源提案](../archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` R15 `S1`–`S5`) | core/01, core/03, next/01, next/08, next/10 | **已拍板并全部落地**；`v2.2` （组 1 随 S2，组 2、组 3 随 S3 / S5e；S5 验收带已知项通过） |
-| **P-23** | [`enumerate` 与 `iterate` 的内建声明及统一迭代协议提案](./proposal/builtin_iteration_declaration_proposal.md) | **P0** | 阶段 2 (内建部分 `S2.1b` / `S2.3` 联动 / `S2.7a–b` 标准库) | next/00, next/10, next/08, core/01, core/02, core/03, core/05, next/03, next/04, surface/01 | **已拍板（实施拆分）**；`v2.3` （第 1 步已落地；第 3 步 `yield` 开放范围待 S2.7a 前裁定） |
-| **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | **已拍板**（2026-11-10）；`v3`，待 S2.7b 合入；（批次 2D 第 2 步，S2.7b） |
-| **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审；`v1` （拆分成案，不进阶段 2） |
-| **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](../archive/v0.2-working-specs/proposals/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | **已拍板并合入**；`v5` （S1.4c-1 落地） |
-| **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](../archive/v0.2-working-specs/proposals/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | **已拍板并合入**；`v3` （S1.4c-2 落地） |
-| **P-16** | [编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./proposal/compile_time_reflection_and_meta_attributes_proposal.md) | **P1** | 阶段 2 / 阶段 3 | next/00, next/01, next/08–10, surface/02 | **退回**；移出阶段 2 |
-| **P-13** | [Jenny 包与模块系统（`Tapestry.toml` 统一索引、`mod.jni` 约定与三平面编译元数据）设计提案](../archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) | **P0** | 阶段 1 | surface/02, core/03, core/04, next/08 | **已拍板并合入**；`v1.3` （S1.4b 落地） |
-| **P-01** | [目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./proposal/target_abi_and_32_64_layout_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/01, core/04, next/00–05 | **§2–§3 已合入**；`v2`，§4 待 S4.0 |
-| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/00, next/08, next/09 | 待评审；`v2` |
-| **P-03** | [标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md) | **P0** | 阶段 1 末 / 阶段 2 | surface/03, core/01, core/02, next/01 | **Part A 已合入 (`S1.4c-3`）*；Part B **未拍板**，待修订到 `v4`；（批次 2D 第 5 步，S2.7b） |
-| **P-12** | [Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./proposal/runtime_library_architecture_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/00–05, next/01–07, [runtime/*](./runtime/README.md) | 待评审；`v1` |
-| **P-04** | [GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | **P1** | 阶段 2 (`S2.4` / `S2.7`) + `M0.2.3` | next/03, surface/02, next/08 | **第 1 步实施完成（`S2.4-1` + `S2.4-2`），待独立验收**（实施单 `T-20261128-s2-4-2-gc-policy`；第 2 步随 `S2.7`，第 3 步随 `M0.2.3`） |
-| **P-05** | [String 内部编码与 ASCII 快速路径提案](../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md) | **P1** | 阶段 2 / 阶段 4 | core/01, surface/03, next/06 | **§3.1 已合入**；§3.2.2 API **未拍板**，待修订到 `v3`（S2.7b）；`WCStr` 待 S4.1 |
-| **P-06** | [可变字符串构建器 `StringBuf`、类型安全格式化与多行/原始字符串提案](./proposal/string_formatting_builder_and_literals_proposal.md) | **P1** | 阶段 2 / 阶段 4 | surface/03, core/01, next/00, next/08 | **未拍板**，待修订到 `v2`；（批次 2D 第 1、4 步，S2.7b） |
-| **P-07** | [编译期元编程 `@spin` 语义边界与语法遗留项收口提案](../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) | **P1** | 阶段 2 (S2.3) | next/00, next/04, next/08, next/09 | **§2.3、§3.1、§3.2 已合入**；**§3.3 `arena []T` / `arena(mut) []T` 与 §3.4 语句级 `@safe` 已拍板（2026-11-17）**，待随 S2.3 前置合入；§2.1、§2.2 由 [`P-30`](./proposal/spin_metaprogramming_proposal.md) 接续 |
-| **P-30** | [`@spin` 编译期代码纺纱与 `const fn` / `const { ... }` 编译期求值完整提案](./proposal/spin_metaprogramming_proposal.md) | **P1** | 阶段 3 (`S3-Spin-1..4`) | next/11(拟建), next/00, next/01, next/08, next/09, surface/02, core/01–04 | **`v2` 修订完成，待复审**；`v2`（接续并取代 `P-07` §2.1–§2.2，`@spin dsl` 本版暂缓，关联台账 `D166`） |
-| **P-08** | [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | **P1** | 阶段 3 (S3.2–S3.3) | core/05, next/01, next/02 | 待评审；`v2` （已过评审修订） |
-| **P-09** | [时间原语（`Instant`/`Duration`）与结构化并发超时取消联动提案](./proposal/time_clock_and_fiber_timeout_proposal.md) | **P2** | 阶段 3 (S3.3–S3.4) | next/02, surface/03, core/04 | 待评审；`v1` |
-| **P-10** | [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | **P2** | 阶段 3 末 / 阶段 5 | core/01, core/02, next/02 | 待评审；`v2` （已过评审修订） |
-| **P-11** | [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | **P2** | 阶段 4 / 阶段 5 | core/01, core/04, surface/03 | 待评审；`v2` （已过评审修订） |
+以下分卷面向未来版本，用于设计推演与前置评审，**不构成 `v0.2` 实现义务**；升格为正式章前须满足 [`vnext_domain_maturation_plan.md`](../../plan/vnext_domain_maturation_plan.md) §2 的五条硬判据并清零未决项：
 
-### runtime/ —— 运行期库（`libjenny_rt` & `jrt`）模块化设计专卷
+| 短代号 | 卷名 | 目标版本 | 覆盖范围 | 成熟度 |
+| :---: | :--- | :---: | :--- | :---: |
+| **`C01`** | [候选卷 01：并发、纤程、结构化并发与同步共享](./candidate/01_concurrency_and_fiber.md) | `v0.4` | `async fn` 与地址恒定状态机帧（含异步帧 GC 根枚举耦合）、`SyncContext` 四模式、`CompletionSender`/`CompletionFuture`、`fiber.scope`、`Send`/`Sync` 并发扩展行、`shared(mode) T`、`FiberLocal`/`@tls`、三层同步诊断、故障隔离与监督 | 候选 |
+| **`C02`** | [候选卷 02：域际迁移通道与外来内存 `raw T`（C FFI 骨架）](./candidate/02_domain_boundary_and_ffi.md) | `v0.3` / `v0.4` | Part A 跨域迁移通道候选提案；Part B 外来内存 `raw T` 细则骨架、`mask [Unsafe]`、`Temp_ffi`、动态库边界与开放议题清单 | 草案 |
 
-将语言规范中的安全公理与 ABI 契约落地为运行期底层数据结构、状态机与 C99 导出原语（`__jn_*`），总索引见 **[`./runtime/README.md`](./runtime/README.md)**：
+---
 
-| 卷 | 内容 | 状态 |
-| :--- | :--- | :--- |
-| [runtime/01 对齐分配器、字符串 RC 头与旁路帧栈](./runtime/01_allocator_and_string_rt.md) | `__jn_alloc`/`try_alloc`、`ptr - 8` 字符串 RC 头与溢出撤回、`StringBuf` 零拷贝冻结、`local_arena` 旁路帧栈 | 草案 v1 |
-| [runtime/02 错误注册表、三级故障拆栈与自愈遥测](./runtime/02_error_fault_and_telemetry_rt.md) | `__jn_error_registry`、`ErrorNode` 链、`ErrorTrace`、`panic = contain` 隔离拆栈、`Heal@k` 遥测 JSON | 草案 v1 |
-| [runtime/03 分块 Arena、代际句柄表与运行期借用守卫](./runtime/03_arena_and_handle_rt.md) | `ArenaTable`（`{gen, readers}` + `KR` 守卫）、`HandleTable`（跨类型复用 + `gen` 饱和退役）、`rcheck` 借用表 | 草案 v1 |
-| [runtime/04 双模式托管堆 GC 引擎（`tracing` vs `rc_only`）](./runtime/04_gc_dual_mode_engine_rt.md) | `gc T` 头部、`KA`/`KB` 守卫、影子栈与两遍清扫、`rc_only` 第 5 步精确环检测与发布版裁剪 | 草案 v1 |
-| [runtime/05 结构化纤程调度器、地址恒定异步帧与拆除续点](./runtime/05_fiber_scheduler_and_teardown_rt.md) | 地址恒定异步帧、`Local`/`SyncContext`/`WorkPool` 调度器、分层时间轮、拆除续点屏障（守恒 A13） | 草案 v1 |
-| [runtime/06 同步原语、生产等待图死锁检测与双字无锁运行时](./runtime/06_sync_waitgraph_and_lockfree_rt.md) | `shared` 写锁故障中毒、Wait-For Graph 增量死锁环检测、`AtomicShared` 双字 CAS、`Faulted-Barrier` | 草案 v1 |
-| [runtime/07 C FFI 边界防火墙、跨平台异步 I/O 反应器与宿主 PAL](./runtime/07_ffi_firewall_and_os_pal_rt.md) | `@extern("C")` 回调故障防火墙、`io_uring`/`epoll`/`kqueue`/`IOCP` 反应器桥接、Windows `WCStr` 栈缓冲转换 | 草案 v1 |
+## 4. 运行期库、活跃提案与测试入口
 
-## 3. MVP 范围索引
-
-第一版编译器的实现义务（原 `docs/design/mvp/specs/` 目录拆除后，MVP 只在此处与各节标注中出现）：
-
-| 范围 | 内容 |
+| 入口 | 定位与说明 |
 | :--- | :--- |
-| 全卷 | core/00–04、surface/01–03 中标【MVP】的节（core/00 的【vNext】节除外） |
-| 文法 | next/00 附录 A 中 `tier: mvp` 的产生式；`vnext` 产生式由门禁报 `E0109` |
-| 诊断 | next/08 中状态为“现行”的码 |
-| 属性 | next/09 中状态为“现行”的属性（当前无；全部属性随 vNext） |
-| 不在 MVP | next/01–07 全部特性（`gc` / `handle` / `borrow` / `arena` / `shared` / `new stack` / `raw`、并发、traits）；deferred 总清单见 [MVP 计划 §3.2](../../plan/archive/mvp_minimal_verifiable_plan.md) |
-
-## 4. 旧路径映射
-
-2026-10-25 起旧路径失效，仓库内链接已全部改写；历史文档正文中的旧路径文字保留原样。
-
-| 旧路径 | 新路径 |
-| :--- | :--- |
-| `docs/design/mvp/specs/core/*` | `docs/design/specs/core/*` |
-| `docs/design/mvp/specs/surface/*` | `docs/design/specs/surface/*` |
-| `docs/design/next/specs/*` | `docs/design/specs/next/*` |
-| `docs/design/mvp/tests/*`、`docs/design/next/tests/*` | `docs/design/specs/tests/*` |
-| `docs/design/mvp/specs/README.md`、`docs/design/next/specs/README.md` | 本文件 |
-
-逐文件映射见 `compiler/tests/surface/reorg_rename_map.json`（迁移验证用）。
+| **[运行期库总索引 `runtime/README.md`](./runtime/README.md)** | `libjenny_rt` 与 `jrt` 7 卷模块化设计（分配器/字符串、错误与拆栈、Arena/句柄、双模式 GC、纤程调度、同步原语、FFI 与 PAL） |
+| **[活跃提案总索引 `proposal/README.md`](./proposal/README.md)** | 全部活跃语言特性与标准库演进提案的优先级、状态、依赖图与合入批次（单一索引，本文件不重复抄表） |
+| **[回归验证清单 `tests/regression_catalog.md`](./tests/regression_catalog.md)** | 改动位置 → 必跑回归套件与公理语料映射表（`node compiler/tools/regress.ts --catalog` 校验对象） |
+| **[K0 公理正反例语料 `tests/35_k0_axiom_examples.md`](./tests/35_k0_axiom_examples.md)** | `A1`–`A16` 与域结束拆除 `A13-R1`～`A13-R13` 机器可执行正反例集 |
+| **[对象内存域选型与最佳实践指南](../memory/memory_domains_best_practices.md)** | 工程场景下的存储域选型决策树与惯用法（配合 [`docs/design/memory/README.md`](../memory/README.md)） |

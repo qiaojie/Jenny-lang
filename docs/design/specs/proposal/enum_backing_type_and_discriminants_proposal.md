@@ -9,13 +9,13 @@
 > - **v3（2026-11-10，回应阶段 2 评审 §3.9 与 `T-20261110-p18-v3`）**：① 修复 §5.1 示例 `val status: HttpStatus = ...` 缺失显式类型标注问题（消除 `E0311_DECL_TYPE_NOT_VISIBLE`）；② 将 §2.2 示例 3 的 `Ordering` 改名为 `TaskState`（消除与 `next/10` 内建 `Ordering` 的 `E0317_DUPLICATE_NAME` 冲突）；③ 在 §3.1、§3.2、§8 补齐 `: isize` / `: usize` 随目标平台字长变化的可表示范围与 32 位目标平台越界报 `E0313_LITERAL_OUT_OF_RANGE` 规则；④ 移除正文与 §7 中未在 `next/08` 登记的私拟诊断码号，改为语义化诊断名描述（合入时统一分配码号）；⑤ 清理正文无实测支撑的绝对化与百分比表述；⑥ 在 §5.1 增补 `n.try_as<E>() -> E?` 与标量 `s.try_as<U>() -> U ! CastError`（`next/10` 表 4）的返回形态差异与设计理由说明，并在附录 A.7 附全代码块实机校验记录。
 > **优先级**：**P1（系统编程、网络协议与 C FFI 枚举映射核心增强）**
 > **建议实施阶段**：**阶段 2 入口 / 阶段 4 FFI 前置**（与 `P-17` CTFE 及 `P-02` C FFI 协同）
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A、[`../core/01_types.md`](../core/01_types.md) §1.3 & §5、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2、[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`./c_ffi_and_domain_boundary_completion_proposal.md`](./c_ffi_and_domain_boundary_completion_proposal.md)（`P-02 v2`）
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) 附录 A、[`../core/01_types.md`](../reference/02_type_system.md) §1.3 & §5、[`../next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §1.2、[`../next/06_domain_boundary.md`](../candidate/02_domain_boundary_and_ffi.md)、[`../next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md)、[`../next/10_builtins_registry.md`](../reference/17_builtins_registry.md)、[`./c_ffi_and_domain_boundary_completion_proposal.md`](./c_ffi_and_domain_boundary_completion_proposal.md)（`P-02 v2`）
 
 ---
 
 ## 1. 背景与动机
 
-在现行规范（[`core/01_types.md` §5](../core/01_types.md) 与 [`next/00` 附录 A](../next/00_syntax_and_control_flow.md)）中，Jenny 的 `enum` 仅支持编译器自动分配的连续无符号判别序号（`0 .. V-1`），判别式底层类型由编译器根据变体总数 $V$ 自动选定为 `u8`（$V \le 256$）、`u16`（$V \le 65536$）或 `u32`（$V > 65536$）。
+在现行规范（[`core/01_types.md` §5](../reference/02_type_system.md) 与 [`next/00` 附录 A](../reference/01_declarations_expressions_and_control_flow.md)）中，Jenny 的 `enum` 仅支持编译器自动分配的连续无符号判别序号（`0 .. V-1`），判别式底层类型由编译器根据变体总数 $V$ 自动选定为 `u8`（$V \le 256$）、`u16`（$V \le 65536$）或 `u32`（$V > 65536$）。
 
 这一规则对高层代数和类型（Tagged Union）非常理想，但在以下三类核心系统编程场景中存在明显缺口：
 
@@ -102,7 +102,7 @@ pub enum TlsRecordType {
    * 只有**全体变体均无载荷**的纯枚举，才允许声明 `: IntType` 或在变体上书写 `= Expr`；
    * 若带载荷代数枚举（如含 `Ping(u64)` 或 `Msg { ... }`）同时写了 `: IntType` 或 `= Expr`，编译期直接报 **`INVALID_ENUM_BACKING_TYPE`**（带载荷枚举的 `tag` 恒由编译器内部管理）。
 3. **默认底层类型推导（省略 `: IntType` 时）**：
-   * 若所有变体均未写 `= Expr`：判别值为 `0 .. V-1`，底层类型按 $V \le 256 \to \texttt{u8}$、$V \le 65536 \to \texttt{u16}$、$V > 65536 \to \texttt{u32}$ 确定（与现行 [`core/01_types.md` §5](../core/01_types.md) 规则一致）；
+   * 若所有变体均未写 `= Expr`：判别值为 `0 .. V-1`，底层类型按 $V \le 256 \to \texttt{u8}$、$V \le 65536 \to \texttt{u16}$、$V > 65536 \to \texttt{u32}$ 确定（与现行 [`core/01_types.md` §5](../reference/02_type_system.md) 规则一致）；
    * 若存在变体写了 `= Expr` 且省略了 `: IntType`：
      * 若所有变体判别值均 $\ge 0$，自动选取能容纳最大判别值 $\max(D_i)$ 的最小无符号定宽整数（$\le 255 \to \texttt{u8}$，$\le 65535 \to \texttt{u16}$，$\le 2^{32}-1 \to \texttt{u32}$，否则 $\texttt{u64}$）；
      * 若任何变体判别值 $< 0$，**强制要求显式写出有符号底层类型**（如 `: i8` / `: i16` / `: i32` / `: i64` / `: isize`），否则报 **`INVALID_ENUM_BACKING_TYPE`**（遵循“隐式不跨符号猜测”原则）。
@@ -144,12 +144,12 @@ pub enum TlsRecordType {
 
 | 转换方向 | 语法 | 签名与返回类型 | 语义与编译期/运行期行为 |
 | :--- | :--- | :--- | :--- |
-| **1. 枚举 $\to$ 整数**<br>*(同宽 / 拓宽 / 截断)* | `e.as<U>()` | `fn(self: E) -> U`<br>*(`U` 为任意定宽/平台整数)* | **编译期放行、不产生运行期转换故障**（分三档语义）：<br>① **同底层类型（`U == IntType`）**：位模式与数值均不变（零指令开销为实现期优化目标值（待实测））；<br>② **同符号无损拓宽（如 `: u8` 转 `u16`/`u64`，`: i16` 转 `i32`）**：按普通标量拓宽，数值保持不变；<br>③ **窄化或跨符号（如 `: i32` 转 `u8`）**：沿用 [`core/01_types.md` §1.3 第 7 条](../core/01_types.md) 标量 `.as<U>()` 的低位截断与二进制补码重解释规则（会改变高位或符号解释，不称作无损）。 |
+| **1. 枚举 $\to$ 整数**<br>*(同宽 / 拓宽 / 截断)* | `e.as<U>()` | `fn(self: E) -> U`<br>*(`U` 为任意定宽/平台整数)* | **编译期放行、不产生运行期转换故障**（分三档语义）：<br>① **同底层类型（`U == IntType`）**：位模式与数值均不变（零指令开销为实现期优化目标值（待实测））；<br>② **同符号无损拓宽（如 `: u8` 转 `u16`/`u64`，`: i16` 转 `i32`）**：按普通标量拓宽，数值保持不变；<br>③ **窄化或跨符号（如 `: i32` 转 `u8`）**：沿用 [`core/01_types.md` §1.3 第 7 条](../reference/02_type_system.md) 标量 `.as<U>()` 的低位截断与二进制补码重解释规则（会改变高位或符号解释，不称作无损）。 |
 | **2. 整数 $\to$ 枚举**<br>*(禁止免检强转)* | ~~`n.as<E>()`~~ | ❌ **编译期拒绝**<br>（报 **`UNCHECKED_ENUM_CAST`**） | **严禁使用 `.as<E>()` 将整数免检强转为枚举**！因为任意整数 `n` 未必对应合法变体，免检强转会制造非法枚举位模式，破坏 `match` 穷尽性。 |
 | **3. 整数 $\to$ 枚举**<br>*(返回可空 `E?`，免抛异常)* | `n.try_as<E>()` | **`fn(self: Int) -> E?`**<br>*(返回可空类型，无错误通道)* | **轻量受检转换（用户 2026-11-02 拍板）**：编译器自动生成判别值集合成员检查（连续区间编译为范围比较；稀疏集合编译为 `switch` 分支）。若 `n` 在目标枚举底层类型范围内且精确匹配某变体判别值，返回 `some(variant)`；**否则直接返回 `null`（不抛 `CastError` 异常，不污染调用方错误通道）**。 |
 
-> **与 [`next/10` 表 4](../next/10_builtins_registry.md) 标量 `s.try_as<U>() -> U ! CastError` 的重载分流及差异理由**：
-> 在现行 [`next/10_builtins_registry.md` §4 表 4（第 220 行）](../next/10_builtins_registry.md) 与 [`core/01_types.md` §1.3 第 8 条](../core/01_types.md) 中，标量间受检窄化定义为 `s.try_as<U>() -> U ! CastError`；而本提案按 2026-11-02 用户裁定，将整数转无载荷枚举定义为 `n.try_as<E>() -> E?`。两者通过目标类型参数 `Target` 的种类在编译期静态分流：
+> **与 [`next/10` 表 4](../reference/17_builtins_registry.md) 标量 `s.try_as<U>() -> U ! CastError` 的重载分流及差异理由**：
+> 在现行 [`next/10_builtins_registry.md` §4 表 4（第 220 行）](../reference/17_builtins_registry.md) 与 [`core/01_types.md` §1.3 第 8 条](../reference/02_type_system.md) 中，标量间受检窄化定义为 `s.try_as<U>() -> U ! CastError`；而本提案按 2026-11-02 用户裁定，将整数转无载荷枚举定义为 `n.try_as<E>() -> E?`。两者通过目标类型参数 `Target` 的种类在编译期静态分流：
 > * **当 `Target` 为数值标量 `U`**（如 `i64.try_as<i32>()`）时：返回 **`U ! CastError`**（保持 `core/01` §1.3 第 8 条与 `next/10` 表 4 既有规则不变）。标量窄化通常出现在算术流水线内部，溢出属于异常路径，适合沿 `?` 错误通道向上传播。
 > * **当 `Target` 为无载荷枚举 `E`**（如 `raw_code.try_as<HttpStatus>()`）时：返回可空类型 **`E?`**（`pure = yes, retView = no, error = —`，无错误通道）。**设计理由**：整数转枚举主要发生在协议解析、状态码分派与 C FFI 输入边界，收到未知/未定义枚举码属于常态分支而非算术异常；返回 `E?` 让调用方能直接用 `??` 提供回退或用 `if ... is some(v)` 分支处理，无需为外围解析函数强行附加 `! CastError` 错误签名。
 > * 对带载荷枚举调用 `.as<U>()` 或 `.try_as<E>()` 一律报 `UNCHECKED_ENUM_CAST`（合入时由 `next/08` 分配码号）。
@@ -179,11 +179,11 @@ pub fn parse_status(raw_code: u16) -> str {
 
 ### 5.2 `next/10` 内建登记与特征/布局语义矩阵（回应评审 M3）
 
-无载荷枚举 $E$（无论省略 `: IntType` 还是显式声明 `: IntType`）在 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md)、[`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) 与 [`core/01_types.md`](../core/01_types.md) 中的完整语义契约如下：
+无载荷枚举 $E$（无论省略 `: IntType` 还是显式声明 `: IntType`）在 [`next/10_builtins_registry.md`](../reference/17_builtins_registry.md)、[`next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) 与 [`core/01_types.md`](../reference/02_type_system.md) 中的完整语义契约如下：
 
 | 维度 | 规则定义 |
 | :--- | :--- |
-| **`next/10` 算符登记** | 在 [`next/10_builtins_registry.md` §4 表 4（第 219–220 行）](../next/10_builtins_registry.md)（内建伪方法 `.as<U>()` / `.try_as<U>()` 登记表）增补无载荷枚举重载条目：<br>• `Enum.as<Int>(self) -> Int`（`pure = yes, retView = no, error = —`）<br>• `Int.try_as<Enum>(self) -> Enum?`（`pure = yes, retView = no, error = —`） |
+| **`next/10` 算符登记** | 在 [`next/10_builtins_registry.md` §4 表 4（第 219–220 行）](../reference/17_builtins_registry.md)（内建伪方法 `.as<U>()` / `.try_as<U>()` 登记表）增补无载荷枚举重载条目：<br>• `Enum.as<Int>(self) -> Int`（`pure = yes, retView = no, error = —`）<br>• `Int.try_as<Enum>(self) -> Enum?`（`pure = yes, retView = no, error = —`） |
 | **所有权与并发谓词** | `TrivialCopy(E) = true`、`SharedValue(E) = false`、`UniqueMove(E) = false`、`NeedsDrop(E) = false`、`IsView(E) = false`、`TreeOnly(E) = false`、`DomainBound(E) = false`、`ArenaStorable(E) = true`、`Send(E) = true`、`Sync(E) = true` |
 | **`Clone` 与 `Default`** | • **`Clone`**：因 `TrivialCopy(E) = true`，编译器自动合成 `clone(self) -> E`（按位拷贝）；<br>• **`Default`**：**不自动合成 `Default`**（编译器不猜测首个变体或 `0` 值变体为默认值；若业务需要默认值，由用户显式 `impl Default for E`）。 |
 | **`Eq`、`Hash` 与 `Ord`** | • **`Eq`**：编译器自动合成（等价于底层整数判别值 `a.as<IntType>() == b.as<IntType>()`）；<br>• **`Hash`**：编译器自动合成（将判别值转为定宽无符号字节序列送入 32-bit FNV-1a 哈希通道并零扩展为非零 `u64`，对齐 `P-03` 名义枚举哈希规则）；<br>• **`Ord`**：不自动合成（若用户未显式 `impl Ord for E`，比较大小报 `E0515`）。 |
@@ -206,9 +206,9 @@ pub fn parse_status(raw_code: u16) -> str {
 
 ---
 
-## 7. 合入时须登记的诊断清单（[`next/08`](../next/08_diagnostics_registry.md)）
+## 7. 合入时须登记的诊断清单（[`next/08`](../reference/15_diagnostics_registry.md)）
 
-> **单一真值源说明**：遵循 `spec_change_sop.md` 铁律，未合入提案不预先绑定未登记的 `E06xx` 诊断码号；下表列出本提案进入正式规范（`S2.7b`）时须在 [`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) 登记并运行 `diag-sync` 生成的 3 项专用诊断：
+> **单一真值源说明**：遵循 `spec_change_sop.md` 铁律，未合入提案不预先绑定未登记的 `E06xx` 诊断码号；下表列出本提案进入正式规范（`S2.7b`）时须在 [`next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md) 登记并运行 `diag-sync` 生成的 3 项专用诊断：
 
 | 建议诊断名 | 级别 | 状态 | 触发条件与修复提示 |
 | :--- | :---: | :---: | :--- |
@@ -349,7 +349,7 @@ P-18 §6 称显式底层类型枚举“无需再叠加 `@repr(C)`”，但 P-02 
 
 #### 4. 关于 `.try_as<Target>()` 返回形态分流的补充说明（供复核参考）
 
-* 本版 `v3` 严格保持 2026-11-02 用户已拍板的裁定结论（`n.try_as<E>()` 返回可空类型 `E?`），并在 `§5.1` 与 `§5.2` 明确了它与 [`next/10` §4 表 4（第 220 行）](../next/10_builtins_registry.md) 标量 `s.try_as<U>() -> U ! CastError` 按目标类型种类（`Enum` vs `Scalar`）在编译期静态分流的规则与工程理由。
+* 本版 `v3` 严格保持 2026-11-02 用户已拍板的裁定结论（`n.try_as<E>()` 返回可空类型 `E?`），并在 `§5.1` 与 `§5.2` 明确了它与 [`next/10` §4 表 4（第 220 行）](../reference/17_builtins_registry.md) 标量 `s.try_as<U>() -> U ! CastError` 按目标类型种类（`Enum` vs `Scalar`）在编译期静态分流的规则与工程理由。
 * 若后续在 `S2.7b` 正式合入 `next/10` 前，用户希望进一步探讨是否保持同名 `.try_as<Target>()` 按目标类型分流返回 `E?` / `U ! CastError`，抑或为枚举引入独立命名，可在合入拍板时最终确认；当前提案文本不擅自改动已裁定的 `n.try_as<E>() -> E?` 设计。
 
 

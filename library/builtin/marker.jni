@@ -1,63 +1,63 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: Marker Traits, Core Comparison Contracts & Built-in Errors (`marker.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `core/01 §8`, `core/04 §1`, `next/01 §1`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R02 §9`, `R04 §1`, `R03 §1`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `NonView` | `现行` | 阶段 1 (MVP / `P-33`) | 非视图（`¬IsView`）自动标记，容器元素（`Vec`/`SlotBuf`/`SlotPut`）要求它；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `Boxable` | `现行` | 阶段 1 (MVP / `P-33`) | 可直接作引用构造器内层（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`，超特征 `: NonView`）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `core/01 §8`, `next/00 §1.7.1`, `next/01 §1.1` |
-| `ArenaStorable` | `现行` | 阶段 2 (`S2.3-1a` / `P-33 §9`) | 可存入 Arena 的自动标记（超特征 `: TrivialCopy`，经闭包自动蕴含 `TrivialCopy` 与 `NonView`；`P-33 §9`，2026-11-23 拍板，`S2.3-1a` 落地）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `next/04 §6.2`, `next/01 §1.1`, `next/01 §4.1` |
-| `TrivialCopy` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`，`G-32`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `SharedValue` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `UniqueMove` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `Send` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `Sync` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
-| `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `core/01 §8`, `next/01 §1.2` |
-| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `next/08 §4` 17 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`） | `core/04 §7.5`, `next/08 §4` |
-| `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
-| `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
-| `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
-| `Default` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
-| `Clone` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
-| `AnyError` | `现行` | 阶段 1 (MVP) | 万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `core/04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`） | `core/04 §1`, `core/04 §2.3` |
-| `ErrorValue` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `core/04 §1.1` |
-| `ChainedError` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `core/04 §1.1` |
-| `T ! E`, `Result<T, E>` | `现行` | 阶段 1 (MVP) | 错误结果构造器（内部关联非公开 `enum Result<T, E> { ok(T), err(E) }`；禁止写 `Result<T, E>`，报 `E0107`） | `core/04 §1`, `core/01 §8` |
-| `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 末 (`P-15` / `P-17`) | 特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`） | `next/01 §2.1` |
+| `NonView` | `现行` | 阶段 1 (MVP / `P-33`) | 非视图（`¬IsView`）自动标记，容器元素（`Vec`/`SlotBuf`/`SlotPut`）要求它；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `Boxable` | `现行` | 阶段 1 (MVP / `P-33`) | 可直接作引用构造器内层（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`，超特征 `: NonView`）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `R02 §9`, `R02 §8.2`, `R03 §1.1` |
+| `ArenaStorable` | `现行` | 阶段 2 (`S2.3-1a` / `P-33 §9`) | 可存入 Arena 的自动标记（超特征 `: TrivialCopy`，经闭包自动蕴含 `TrivialCopy` 与 `NonView`；`P-33 §9`，2026-11-23 拍板，`S2.3-1a` 落地）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `R11 §6.2`, `R03 §1.1`, `R03 §4.1` |
+| `TrivialCopy` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`，`G-32`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `SharedValue` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `UniqueMove` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `Send` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `Sync` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `R02 §9`, `R03 §1.2` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `R15 §4` 17 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`） | `R04 §6.5`, `R15 §4` |
+| `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `Default` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `Clone` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
+| `AnyError` | `现行` | 阶段 1 (MVP) | 万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `R04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`） | `R04 §1`, `R04 §2.3` |
+| `ErrorValue` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `R04 §1.1` |
+| `ChainedError` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `R04 §1.1` |
+| `T ! E`, `Result<T, E>` | `现行` | 阶段 1 (MVP) | 错误结果构造器（内部关联非公开 `enum Result<T, E> { ok(T), err(E) }`；禁止写 `Result<T, E>`，报 `E0107`） | `R04 §1`, `R02 §9` |
+| `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 末 (`P-15` / `P-17`) | 特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`） | `R03 §2.1` |
 
 ## 2. 错误文档表
 
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `BoundsError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §2` |
-| `CastError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §1.3` |
+| `BoundsError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R02 §2` |
+| `CastError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `R02 §1.3` |
 
 ## 3. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `FaultCode.name` | `现行` | 阶段 1 末 (`P-17`) | *(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `core/04 §7.5`, `next/08 §4` |
-| `Eq.eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | — | `core/01 §8`, `next/01 §1.2` |
-| `Ord.cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | — | `core/01 §8`, `next/01 §1.2` |
-| `Hash.hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §8`, `next/01 §1.2` |
-| `Default.default` | `现行` | 阶段 1 末 (`P-17`) | — | `next/01 §1.2` |
-| `Clone.clone` | `现行` | 阶段 1 末 (`P-17`) | — | `next/01 §1.2` |
-| `AnyError.error_code` | `现行` | 阶段 1 (MVP) | — | `core/04 §1.1` |
-| `AnyError.message` | `现行` | 阶段 1 (MVP) | — | `core/04 §1.1` |
-| `AnyError.format` | `现行` | 阶段 1 (MVP) | — | `core/04 §1.1` |
-| `ErrorValue.error_code` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| `ErrorValue.variant_name` | `现行` | 阶段 1 (MVP) | *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
-| `ErrorValue.message` | `现行` | 阶段 1 (MVP) | *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
-| `ErrorValue.declared_message` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| `ErrorValue.format` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| `ErrorValue.to_any_error` | `现行` | 阶段 1 (MVP) | *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
-| `ChainedError.into_parent` | `现行` | 阶段 1 (MVP) | *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
-| `dyn Trait.dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
-| `typeid` | `现行` | 阶段 1 末 (`P-15`) | — | `next/00 §1.5`, `next/01 §3.2.1` |
+| `FaultCode.name` | `现行` | 阶段 1 末 (`P-17`) | *(返回 `R15 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `R04 §6.5`, `R15 §4` |
+| `Eq.eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | — | `R02 §9`, `R03 §1.2` |
+| `Ord.cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | — | `R02 §9`, `R03 §1.2` |
+| `Hash.hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `R02 §9`, `R03 §1.2` |
+| `Default.default` | `现行` | 阶段 1 末 (`P-17`) | — | `R03 §1.2` |
+| `Clone.clone` | `现行` | 阶段 1 末 (`P-17`) | — | `R03 §1.2` |
+| `AnyError.error_code` | `现行` | 阶段 1 (MVP) | — | `R04 §1.1` |
+| `AnyError.message` | `现行` | 阶段 1 (MVP) | — | `R04 §1.1` |
+| `AnyError.format` | `现行` | 阶段 1 (MVP) | — | `R04 §1.1` |
+| `ErrorValue.error_code` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `R04 §1.1` |
+| `ErrorValue.variant_name` | `现行` | 阶段 1 (MVP) | *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `R04 §1.1` |
+| `ErrorValue.message` | `现行` | 阶段 1 (MVP) | *(允许用户 `impl` 覆写)* | `R04 §1.1`, `R04 §2.3` |
+| `ErrorValue.declared_message` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `R04 §1.1` |
+| `ErrorValue.format` | `现行` | 阶段 1 (MVP) | *(手写覆写报 `E0218`)* | `R04 §1.1` |
+| `ErrorValue.to_any_error` | `现行` | 阶段 1 (MVP) | *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `R04 §1.1`, `R04 §2.3` |
+| `ChainedError.into_parent` | `现行` | 阶段 1 (MVP) | *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `R04 §1.1`, `R04 §2.4` |
+| `dyn Trait.dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `R03 §2.2` |
+| `typeid` | `现行` | 阶段 1 末 (`P-15`) | — | `R14 §1.5`, `R03 §2.2` |
 
 ## 4. 声明蓝图
 

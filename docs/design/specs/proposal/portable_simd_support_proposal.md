@@ -3,7 +3,7 @@
 > **状态**：草案 v2（2026-10-30 根据首轮独立评审意见修订：删除不健全的自动 `ivdep` 注入、收窄 `restrict` 导出条件至纯所有权路径、修正 `SimdN.splat` 表达式位置语法、补齐移位/浮点树形归约/NaN/FMA 确定性语义与防溢出边界证明规则）
 > **提出日期**：2026-10-30
 > **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
-> **关联规范**：[`core/01_types.md`](../core/01_types.md) §1 / §2、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2、[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.3、[`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §2.2、[`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)
+> **关联规范**：[`core/01_types.md`](../reference/02_type_system.md) §1 / §2、[`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md) §2、[`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §5.3、[`next/00_syntax_and_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) §2.2、[`surface/03_stdlib_surface.md`](../reference/05_modules_blueprints_and_stdlib_surface.md)
 > **互补提案**：[`structured_data_parallelism_proposal.md`](./structured_data_parallelism_proposal.md)（多核分相数据并行 BSP；本提案负责单核指令级数据并行 SIMD，二者正交组合）
 
 ---
@@ -15,7 +15,7 @@
 2. **单核指令级数据并行（SIMD Vectorization）**：利用 CPU 的 128-bit（SSE / ARM NEON）、256-bit（AVX2）、512-bit（AVX-512）向量寄存器并行处理 2～64 个数据通道，广泛用于数值/科学计算、AI 算子/向量检索、图像/音频处理，以及高速文本处理（UTF-8 校验、`memchr`、JSON 解析、正则前缀过滤）。
 
 借鉴 **Zig `@Vector`、Swift `SIMD8<T>`、Rust `std::simd`、C++26 `std::simd`** 等现代语言的实践，同时吸取传统 C/C++ 硬件内建函数（Intrinsics，如 `_mm256_permute2x128_si256`）**不可移植、心智负担极高、大模型幻觉率（SHR）极高**的教训，Jenny 采用 **“两层可移植 SIMD 架构”**：
-- **第一层（隐式去别名辅助层）**：利用 Jenny L0 借用排他公理 `A3` 在纯所有权路径上为 `mut` 形参指针导出 C99 `restrict` / LLVM `noalias` 信息，配合现有的 `uncheck` 免检围栏（[`core/04 §5.3`](../core/04_errors_and_effects.md)）消除循环内越界分支，由后端编译器在自身循环依赖分析通过时完成自动向量化；
+- **第一层（隐式去别名辅助层）**：利用 Jenny L0 借用排他公理 `A3` 在纯所有权路径上为 `mut` 形参指针导出 C99 `restrict` / LLVM `noalias` 信息，配合现有的 `uncheck` 免检围栏（[`core/04 §5.3`](../reference/04_errors_and_effects.md)）消除循环内越界分支，由后端编译器在自身循环依赖分析通过时完成自动向量化；
 - **第二层（显式可移植向量层）**：在标准库 `std.simd` 提供跨架构可移植的定宽向量值类型 **`Simd2<T>` / `Simd4<T>` / `Simd8<T>` / `Simd16<T>` / `Simd32<T>` / `Simd64<T>`** 与向量掩码 **`SimdMask2`..`SimdMask64`**，**零 EBNF 文法改动、零 `unsafe` 裸指针、语义跨平台 100% 确定一致**。
 
 ---
@@ -23,7 +23,7 @@
 ## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
 
 - **A（编码心智负担与 AI 友好度）**：
-  - **零 EBNF 文法改动、零常量泛型（Const Generics）复杂度**：硬件 SIMD 的有效通道数只有 2 的幂次 `2, 4, 8, 16, 32, 64`（同 Swift `SIMD4<T>`..`SIMD64<T>`），直接以具名泛型类型 `Simd4<T>`..`Simd64<T>` 表达，完全复用现行 `TypePath` 文法（[`next/00` 附录 A.4](../next/00_syntax_and_control_flow.md)），表达式位置调用关联函数遵循 [`next/00 §2.2`](../next/00_syntax_and_control_flow.md) 不带类型实参（写 `Simd8.splat(...)`）；
+  - **零 EBNF 文法改动、零常量泛型（Const Generics）复杂度**：硬件 SIMD 的有效通道数只有 2 的幂次 `2, 4, 8, 16, 32, 64`（同 Swift `SIMD4<T>`..`SIMD64<T>`），直接以具名泛型类型 `Simd4<T>`..`Simd64<T>` 表达，完全复用现行 `TypePath` 文法（[`next/00` 附录 A.4](../reference/01_declarations_expressions_and_control_flow.md)），表达式位置调用关联函数遵循 [`next/00 §2.2`](../reference/01_declarations_expressions_and_control_flow.md) 不带类型实参（写 `Simd8.splat(...)`）；
   - **高 Token 压缩比（TCR）与低幻觉率（SHR）**：用统一的 `v1.wrapping_add(v2)`、`mask.select(a, b)`、`v.reduce_add()`、`mask.to_bitmask()` 替代上千个平台专属汇编内建名。
 - **B（编译期形式化安全与确定性语义）**：
   - **严格区分“跨参数无别名（`A3`）”与“循环无携带依赖”**：只从纯所有权路径的 `mut` 借用导出 `restrict`，**绝不自动注入 `#pragma GCC ivdep`**（防止含循环携带依赖的 `out[i] = out[i - 1] + x[i]` 被错误向量化）；
@@ -41,8 +41,8 @@
 在 C / C++ 中，标量循环自动向量化受阻的一大原因是编译器无法证明输出缓冲指针 `out` 与输入指针 `x`、`y` 不重叠。Jenny 在严格守住健全性的前提下，将 `A3` 静态排他证明导出给后端：
 
 1. **`restrict` 导出的严格充分条件（仅限纯所有权路径的 `mut` 形参）**：
-   - 当且仅当形参为**纯所有权路径上的独占可变容器或可变切片**（即 `mut out: []T` 或 `mut out: Vec<T>`，其借用源在调用点经 [`core/02 §2`](../core/02_ownership_and_borrowing.md) 静态借用检查器证明处于 `MutBorrowed` 状态，不穿过 `gc`、`shared`、`arena(mut)`、`handle` 等共享边）时：
-   - 根据 [`core/00 §11.1 A3`](../core/00_memory_model.md)，在被调函数执行期内，经 `out` 访问的目标内存区间与同一函数的**任何其他形参（包括其他 `mut` 形参和只读形参 `x: []T, y: []T`）以及外围捕获变量均 100% 静态不重叠**；
+   - 当且仅当形参为**纯所有权路径上的独占可变容器或可变切片**（即 `mut out: []T` 或 `mut out: Vec<T>`，其借用源在调用点经 [`core/02 §2`](../reference/08_ownership_and_borrowing.md) 静态借用检查器证明处于 `MutBorrowed` 状态，不穿过 `gc`、`shared`、`arena(mut)`、`handle` 等共享边）时：
+   - 根据 [`core/00 §11.1 A3`](../reference/06_memory_model_and_axioms.md)，在被调函数执行期内，经 `out` 访问的目标内存区间与同一函数的**任何其他形参（包括其他 `mut` 形参和只读形参 `x: []T, y: []T`）以及外围捕获变量均 100% 静态不重叠**；
    - 因此，C99 后端仅在该 `mut` 形参的数据指针上生成 `restrict` 限定符（注：**不对只读切片形参 `x: []T, y: []T` 生成 `restrict`**，因为两个只读切片之间允许合法指向同一数组！仅在 `mut out` 上标 `restrict` 已足以向 C/LLVM 证明“写 `out` 绝不会污染读 `x` 或 `y`”）。
 2. **严禁自动注入 `#pragma GCC ivdep`（回应评审 §7.2 阻断项）**：
    - `A3` 只能证明不同参数间（`out` 与 `x`）不重叠，**不能证明循环体内对同一个 `out` 的迭代间没有循环携带依赖（Loop-Carried Dependence，如 `out[i] = out[i - 1] + x[i]`）**；
@@ -83,7 +83,7 @@ pub fn saxpy(a_factor: f32, x: []f32, y: []f32, mut out: []f32) -> void {
 | `Simd32<T>` | `SimdMask32` | 32 | `Simd32<u8>` = 256-bit | **高速文本/UTF-8/正则/JSON 32 字节块扫描** |
 | `Simd64<T>` | `SimdMask64` | 64 | `Simd64<u8>` = 512-bit | 64B 缓存行整行字节扫描 |
 
-3. **类型谓词（接入 [`next/01 §4.3`](../next/01_traits_and_generics.md) 与 [`next/02 §5.1`](../next/02_concurrency_and_fiber.md)）**：
+3. **类型谓词（接入 [`next/01 §4.3`](../reference/03_traits_and_generics.md) 与 [`next/02 §5.1`](../candidate/01_concurrency_and_fiber.md)）**：
    - 所有 `SimdN<T>` 与 `SimdMaskN` 均满足：**`TrivialCopy ∧ Send ∧ Sync`**，且 `IsView = false`、`NeedsDrop = false`、`ArenaStorable = true`、`DomainBound = false`、`MayContainStrongGc = false`。
 
 ---
@@ -92,7 +92,7 @@ pub fn saxpy(a_factor: f32, x: []f32, y: []f32, mut out: []f32) -> void {
 
 ##### (1) 构造、切片加载与写出（防溢出边界校验 + `uncheck` 接入，回应评审 §7.3 第 2、5 条）
 
-> **调用语法提醒（[`next/00 §2.2`](../next/00_syntax_and_control_flow.md)）**：Jenny 表达式位置不写类型实参，静态关联方法一律写 `Simd8.splat(v)` / `Simd8.load(src, off)`，具体通道类型 `T` 由实参类型或绑定处的类型标注推导。
+> **调用语法提醒（[`next/00 §2.2`](../reference/01_declarations_expressions_and_control_flow.md)）**：Jenny 表达式位置不写类型实参，静态关联方法一律写 `Simd8.splat(v)` / `Simd8.load(src, off)`，具体通道类型 `T` 由实参类型或绑定处的类型标注推导。
 
 | 方法签名 | 语义与防溢出边界证明规则 |
 | :--- | :--- |
@@ -107,13 +107,13 @@ pub fn saxpy(a_factor: f32, x: []f32, y: []f32, mut out: []f32) -> void {
 ##### (2) 逐通道算术、位运算与移位确定性语义（回应评审 §7.3 第 4 条与 §7.4 Q2）
 
 1. **整数向量 `SimdN<i*/u*>`（采纳候选 A：显式 `wrapping_*` / `saturating_*`，不重载 `+ - *`）**：
-   - 与 [`core/01 §1.3`](../core/01_types.md) 标量整数溢出铁律保持一致，整数向量不重载默认带溢出故障语义的 `+`、`-`、`*`，而是提供零歧义的显式方法：
+   - 与 [`core/01 §1.3`](../reference/02_type_system.md) 标量整数溢出铁律保持一致，整数向量不重载默认带溢出故障语义的 `+`、`-`、`*`，而是提供零歧义的显式方法：
      - 按模回绕：`v.wrapping_add(other)`、`v.wrapping_sub(other)`、`v.wrapping_mul(other)`、`v.wrapping_neg()`；
      - 饱和算术：`v.saturating_add(other)`、`v.saturating_sub(other)`；
    - 按位运算：`v1 & v2`、`v1 | v2`、`v1 ^ v2`、`~v1`；
    - **确定性移位语义（消除 x86 与 ARM 硬件超界移位差异）**：
      - 提供 `v.wrapping_shl(bits: u32) -> SimdN<T>` 与 `v.wrapping_shr(bits: u32) -> SimdN<T>`（以及逐通道移位 `v.wrapping_shl_lanes(counts: SimdN<u32>)`）；
-     - 移位位数统一按通道位宽 $W \in \{8, 16, 32, 64\}$ 执行掩码归一化 **`effective_shift = bits & (W - 1)`**（与 [`core/01 §1.3`](../core/01_types.md) 标量 `wrapping_shl/shr` 完全一致）；`wrapping_shr` 对有符号 `i*` 执行算术右移、对无符号 `u*` 执行逻辑右移。
+     - 移位位数统一按通道位宽 $W \in \{8, 16, 32, 64\}$ 执行掩码归一化 **`effective_shift = bits & (W - 1)`**（与 [`core/01 §1.3`](../reference/02_type_system.md) 标量 `wrapping_shl/shr` 完全一致）；`wrapping_shr` 对有符号 `i*` 执行算术右移、对无符号 `u*` 执行逻辑右移。
 2. **浮点向量 `SimdN<f32/f64>`**：
    - 直接支持逐通道 `+`、`-`、`*`、`/` 与一元 `-`（遵循 IEEE-754 二进制浮点标准，不抛整数溢出故障）；
    - **融合乘加 `v.fma(mul: SimdN<T>, add: SimdN<T>) -> SimdN<T>`**：严格定义为每通道执行 IEEE-754 单次舍入融合乘加 $\text{round}(\text{self}[k] \times \text{mul}[k] + \text{add}[k])$（在无硬件 FMA 的目标上降级为标准库 `fmaf`/`fma` 以保证跨平台精度一致）。
@@ -214,9 +214,9 @@ pub fn parallel_simd_relu(input: []f32, mut output: Vec<f32>) -> void ! par.Para
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 类型与证明规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md)、[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) | • 明确仅在纯所有权路径的 `mut` 切片/容器形参数据指针上由 `A3` 导出 `restrict`（不自动注入 `ivdep`）；<br>• `core/04 §5.3` `uncheck` 围栏同步覆盖 `SimdN.load(seq, off)` 与 `v.store(mut seq, off)` 的防溢出区间证明 `0 <= off && off <= seq.len() - N` |
-| **vNext 谓词与并发规范** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)、[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | 登记 `Simd2<T>..Simd64<T>` 与 `SimdMask2..SimdMask64` 为 `TrivialCopy ∧ Send ∧ Sync` 值类型，以及内建约束 `SimdElement` |
-| **标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) | 登记 `std.simd` 模块 API 表面与移位/浮点成对归约/NaN/FMA 确定性规则 |
+| **L0 类型与证明规范** | [`docs/design/specs/core/01_types.md`](../reference/02_type_system.md)、[`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) | • 明确仅在纯所有权路径的 `mut` 切片/容器形参数据指针上由 `A3` 导出 `restrict`（不自动注入 `ivdep`）；<br>• `core/04 §5.3` `uncheck` 围栏同步覆盖 `SimdN.load(seq, off)` 与 `v.store(mut seq, off)` 的防溢出区间证明 `0 <= off && off <= seq.len() - N` |
+| **vNext 谓词与并发规范** | [`docs/design/specs/next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md)、[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) | 登记 `Simd2<T>..Simd64<T>` 与 `SimdMask2..SimdMask64` 为 `TrivialCopy ∧ Send ∧ Sync` 值类型，以及内建约束 `SimdElement` |
+| **标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../reference/05_modules_blueprints_and_stdlib_surface.md) | 登记 `std.simd` 模块 API 表面与移位/浮点成对归约/NaN/FMA 确定性规则 |
 | **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 在 `jrt` 中按确定性语义模拟 `SimdN<T>`；在阶段 4 S4.2 C99 后端中降级为平台向量指令与纯所有权路径 `restrict` |
 
 ---
@@ -255,7 +255,7 @@ out[i] = out[i - 1] + x[i]
 ### 7.3 需要收窄或补齐的内容（已在 v2 §2、§3.1、§3.2.2、§4 全部修正）
 
 1. `restrict` 只能由实际成立的借用证明导出，不能从“任何 `mut` 容器或切片” blanket 推出；A3 在全所有权路径上的静态独占与共享路径的运行期见证必须分开。
-2. `Simd32<u8>.splat(...)`、`Simd8<f32>.splat(...)` 违反 [next/00](../next/00_syntax_and_control_flow.md) §2.2“表达式位置不写类型实参”。应改成声明处标注类型，再写 `Simd32.splat(...)`。
+2. `Simd32<u8>.splat(...)`、`Simd8<f32>.splat(...)` 违反 [next/00](../reference/01_declarations_expressions_and_control_flow.md) §2.2“表达式位置不写类型实参”。应改成声明处标注类型，再写 `Simd32.splat(...)`。
 3. “单条指令”“100% 通用”应降为实现目标。掩码压缩、水平归约等并非在所有架构都有同构单指令。
 4. 移位数量、浮点归约顺序、NaN／有符号零、FMA 舍入等语义还需明确。
 5. `offset + N` 的边界证明应沿用现有溢出保守规则，避免先发生整数溢出再判断越界。

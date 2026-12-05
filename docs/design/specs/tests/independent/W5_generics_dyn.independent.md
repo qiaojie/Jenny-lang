@@ -36,7 +36,7 @@ fn duplicate<T>(x: T) -> (T, T) {
 - `val y = x`：按独占值处理，不能用 `own` 复制一个值；在 `E0211` 处停止，`y` 不诞生。
 - 该错误属于所有权操作，不能推迟到实例化；即使未来 `T := i64` 也不能回头放行定义。
 
-条文：[next/01 §4.1](../../next/01_traits_and_generics.md) L274–281；[core/02 §3.1](../../core/02_ownership_and_borrowing.md) L124–131。
+条文：[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L274–281；[core/02 §3.1](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L124–131。
 **结论**：✅ 保守假设在定义处覆盖全部实例，诊断时机正确。
 
 ### S02 — 无约束泛型的 `own` 恒等移交
@@ -53,7 +53,7 @@ fn identity<T>(own x: T) -> T {
 - `return y`：`y → Moved`，返回值成为新根；函数出口不再析构 `x/y`。
 - `T := String`、`gc Node`、`gc dyn D` 时同样不增减 `rc`；字典模式以 `copy_fn` 搬位模式，源槽由静态所有权失效，不多调 `retain_fn`。
 
-条文：[next/01 §3.2](../../next/01_traits_and_generics.md) L235–250；[core/02 §2.2](../../core/02_ownership_and_borrowing.md) L49–59；[next/03 §4.1](../../next/03_gc_and_managed_heap.md) L261–270。
+条文：[next/01 §3.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L235–250；[core/02 §2.2](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L49–59；[next/03 §4.1](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L261–270。
 **结论**：✅ 单态化与字典模式的 `own` 路径可逐指令等价。
 
 ### S03 — `discard<T>` 与 `drop` 的实例化诊断冲突（IW5/D-1）
@@ -73,7 +73,7 @@ fn concrete() {
 - 具体函数：`i64` 是 `TrivialCopy`，core/02 明确要求 `E0221_DROP_NOTHING_TO_RELEASE`。
 - 若 `discard<i64>(own n)` 在实例化点报 `E0221`，违反 next/01“所有权操作实例化处不新增诊断”；若不报，则“定义处已覆盖全部实例”为假，并制造与具体写法不同的 `drop` 语义。
 
-条文：[next/01 §4.1](../../next/01_traits_and_generics.md) L274–281；[core/02 §3.4](../../core/02_ownership_and_borrowing.md) L156–181；[next/08 诊断表](../../next/08_diagnostics_registry.md) E0221。
+条文：[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L274–281；[core/02 §3.4](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L156–181；[next/08 诊断表](../../../archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) E0221。
 **结论**：🟠 **IW5/D-1**。最小反义形态即上述 `discard<i64>`；需裁定泛型 `drop` 是定义处另加限制、实例化复检，还是对平凡类型规定统一的空操作语义。
 
 ### S04 — 容器 `push(own T)` 必须零计数（IW5/D-2）
@@ -92,7 +92,7 @@ fn append_gc(out: Vec<gc Node>, own x: gc Node) {
 - 元素槽成为新持有位置，旧局部不再是持有者；对 `gc Node` 必须 `rc` 净零，根从 `x` 的影子槽换成容器复合根内的元素槽。
 - next/01 的白盒片段却在同一 `push(mut self, own elem: T)` 下写“SharedValue 槽位写入 = `retain_fn` + 浅拷贝”。照此实现会 `rc +1` 且旧主已 `Moved`，容器销毁后仍多出一计数，破坏最后强引用消失时的立即析构。
 
-条文：[next/01 §4.2](../../next/01_traits_and_generics.md) L288–310；[next/03 §2.2](../../next/03_gc_and_managed_heap.md) L98–110；[next/03 §4.1](../../next/03_gc_and_managed_heap.md) L261–270。
+条文：[next/01 §4.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L288–310；[next/03 §2.2](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L98–110；[next/03 §4.1](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L261–270。
 **结论**：🟠 **IW5/D-2**。正确泛型分支应区分“自有源复制”（`retain` + 浅拷贝）与“`own` 移入”（只搬位模式，不 `retain`）。
 
 ### S05 — 下标返回按约束三分流
@@ -115,7 +115,7 @@ fn first_shared<T: SharedValue>(xs: Vec<T>, i: i64) -> T {
 - `first_copy`：`TrivialCopy` 元素按值复制，`rc` 与根均不变；越界仍由统一下标检查处理。
 - `first_shared`：返回独立共享值，元素提取 `retain`，如 `gc` 则 `rc +1` 并建立返回根；`own` 返回只移交该新根，不撤销既有 `retain`。
 
-条文：[core/01 §2](../../core/01_types.md) L72–86；[core/02 §4.1–4.3](../../core/02_ownership_and_borrowing.md) L191–218；[next/01 §4.1](../../next/01_traits_and_generics.md) L274–281。
+条文：[core/01 §2](../../../archive/v0.2-working-specs/specs/core/01_types.md) L72–86；[core/02 §4.1–4.3](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L191–218；[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L274–281。
 **结论**：✅ 定义处约束足以决定返回所有权；无约束版本保守误拒但不漏检。
 
 ### S06 — 高阶算法只经 `own` 交接值
@@ -131,7 +131,7 @@ fn transform<T, U>(own x: T, f: fn(own T) -> U) -> U {
 - 返回 `U`：由被调方按普通返回规则移交；无约束 `U` 不需要复制或 `Send`。
 - 即使 `U = gc dyn D`，也只是返回根的易主，不新增 `rc`；算法定义无需知道具体析构函数。
 
-条文：[core/02 §2.1–2.2](../../core/02_ownership_and_borrowing.md) L39–57；[core/03 §1.1](../../core/03_views_and_origin.md) L20–34；[next/01 §3.2](../../next/01_traits_and_generics.md) L235–250。
+条文：[core/02 §2.1–2.2](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L39–57；[core/03 §1.1](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md) L20–34；[next/01 §3.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L235–250。
 **结论**：✅ 保守算法不需要“可复制”或“可发送”假设，函数接口边界闭合。
 
 ---
@@ -155,7 +155,7 @@ fn post_copy<T: TrivialCopy>(own x: T) {
 - `post_copy` 定义处只有 `TrivialCopy`，仍按保守 `¬Send` 处理；`channel_send` 的跨域位置报 `E0704`。
 - `T := handle Node`、`arena Node`、`gc(weak) Node` 均可满足 `TrivialCopy`，但全部为域绑定 `¬Send ∧ ¬Sync`，证明不能把两约束合并。
 
-条文：[next/01 §1.1 / §4.1](../../next/01_traits_and_generics.md) L20–22、L274–281；[next/02 §5.1](../../next/02_concurrency_and_fiber.md) L302–338；[next/05 §1.1](../../next/05_handle_and_runtime_borrow.md) L59–66。
+条文：[next/01 §1.1 / §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L20–22、L274–281；[next/02 §5.1](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) L302–338；[next/05 §1.1](../../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) L59–66。
 **结论**：✅ 标记约束正交；`post_copy` 需另写 `T: Send`。
 
 ### S08 — `SharedValue` 放行 retain 复制，不放行跨域
@@ -171,7 +171,7 @@ fn duplicate_shared<T: SharedValue>(x: T) -> (T, T) {
 - 返回时两个根各自移交，不撤销复制时的 `rc +1`；调用方之后要销毁两个持有位置。
 - `T := gc Node` 或 `gc dyn D` 仍 `¬Send`；`T := String` 才可同时满足 `Send ∧ Sync`。
 
-条文：[next/01 §4.1](../../next/01_traits_and_generics.md) L262–280；[core/02 §3.1](../../core/02_ownership_and_borrowing.md) L128–131；[next/03 §2.2](../../next/03_gc_and_managed_heap.md) L98–110。
+条文：[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L262–280；[core/02 §3.1](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L128–131；[next/03 §2.2](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L98–110。
 **结论**：✅ 所有权特征与并发特征没有隐含包含关系。
 
 ### S09 — `Send` 与 `Sync` 分别约束、实例化复检
@@ -190,7 +190,7 @@ fn read_parallel<T: Sync>(x: T) {
 - `read_parallel`：只读共享要求 `Sync`，不推出 `Send`，也不改变 `x` 的只读借用状态。
 - `T := heap dyn D`：一般泛型实例化按默认 `¬Send ∧ ¬Sync` 拒绝；只有内建投递入口的擦除构造点可以逐个检查具体类型的 `Send`，不能把该例外传播成 `heap dyn D: Send` 的全局事实。
 
-条文：[next/02 §5.1](../../next/02_concurrency_and_fiber.md) L302–340；[next/01 §4.1](../../next/01_traits_and_generics.md) L274–281。
+条文：[next/02 §5.1](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) L302–340；[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L274–281。
 **结论**：✅ 泛型约束的静态执行点与 `heap dyn` 的局部例外边界清楚。
 
 ### S10 — `@spin if` 只收窄分支，字典操作保持等价
@@ -210,7 +210,7 @@ fn observe_copy<T>(x: T) {
 - `TrivialCopy` / 独占实例静态裁掉分支；单态化直接调用与字典模式间接调用都必须保持相同的 `retain/release/drop` 次数和顺序。
 - `MayContainStrongGc` 是另一正交维度；不能因走了 `SharedValue` 分支就省略 `trace_fn` / `detach_fn`。
 
-条文：[next/01 §3.2 / §4.1](../../next/01_traits_and_generics.md) L235–250、L274–310；[next/03 §7](../../next/03_gc_and_managed_heap.md) L461–480。
+条文：[next/01 §3.2 / §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L235–250、L274–310；[next/03 §7](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L461–480。
 **结论**：✅ 分支收窄与八元组字典足以表达该路径。
 
 ### 矩阵 M1 — 抽象形参操作（5 × 5 = 25 格）
@@ -248,7 +248,7 @@ fn boxed_frame<C: Codec>(own x: C.Frame) -> heap C.Frame {
 - 若 `C.Frame` 归一化为 `heap U`，`boxed_frame<C>` 同样在投影归一化后报 `E0305`，附定义、代入与实例化链。
 - 单态化、字典传递和指针擦除不得改变结论。
 
-条文：[next/00 §1.7.1](../../next/00_syntax_and_control_flow.md) L125–151；[next/01 §3](../../next/01_traits_and_generics.md) L215–230；[core/02 §2.2.1](../../core/02_ownership_and_borrowing.md) L61–69。
+条文：[next/00 §1.7.1](../../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) L125–151；[next/01 §3](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L215–230；[core/02 §2.2.1](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L61–69。
 **结论**：✅ 两条实例化路径均封闭，派生事实可进入蓝图摘要而不伪造手写约束。
 
 ### S12 — 泛型代入 `dyn` 与引用构造器的组合矩阵
@@ -264,7 +264,7 @@ fn wrap_handle<T>(own x: T) -> handle T { return new handle own x }
 - `T := dyn D` 时，`heap/gc` 两格分别归一为合法的 `heap dyn D` / `gc dyn D`；其余格按直接形态的同种禁止在实例化点报 `E0305`。
 - 直接源码写 `arena dyn D` / `shared(m) dyn D` 等仍报 `E0304`；`E0305` 是泛型实例化后的对应诊断，不混用时点。
 
-条文：[next/00 §1.7.1](../../next/00_syntax_and_control_flow.md) L129–150；[next/01 §2.1](../../next/01_traits_and_generics.md) L167–175。
+条文：[next/00 §1.7.1](../../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) L129–150；[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–175。
 **结论**：矩阵本身闭合；但见 M4 与 S26 对“包一层”修复建议的反例。
 
 ### 矩阵 M4 — 实例化外层 × 内层（7 × 2 = 14 格）
@@ -294,7 +294,7 @@ fn arena_put<T>(mut a: BumpArena<'a>, own x: T) -> arena('a) T {
 - `T := Vec<i32>`：普通堆缓冲区在创建时搬入 arena，原缓冲释放；结果只读，元素 `i32` 满足 `ArenaStorable`，无元素析构。
 - 两种实例的域表 `gen/borrow` 规则相同；泛型不改变品牌来源，也不把缓冲区错误留在原生堆。
 
-条文：[next/04 §4.1–4.2](../../next/04_arena.md) L276–372；[next/04 §6.2 / §8.2](../../next/04_arena.md) L531–546、L604–608。
+条文：[next/04 §4.1–4.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md) L276–372；[next/04 §6.2 / §8.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md) L531–546、L604–608。
 **结论**：✅ 定义处分流与实例化后谓词检查相容。
 
 ### S14 — 泛型 arena 的非法实例：资源与强 `gc`
@@ -314,7 +314,7 @@ fn arena_nodes<T>(mut a: BumpArena<'a>, own x: Vec<T>) -> arena('a) Vec<T> {
 - 同理 `T := heap U`、`shared(m) U` 均有析构义务，不能借“冻结 Vec”绕过元素检查。
 - 拒绝发生在类型层；不进入运行期域销毁，因此没有部分释放状态。
 
-条文：[next/04 §0.1 第 39–42 条 / §6.2](../../next/04_arena.md) L93–103、L531–546；[next/03 §3.2](../../next/03_gc_and_managed_heap.md) L197–220。
+条文：[next/04 §0.1 第 39–42 条 / §6.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md) L93–103、L531–546；[next/03 §3.2](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L197–220。
 **结论**：✅ `E0213` 与 arena 解耦没有被泛型重新打开。
 
 ### S15 — `gc(weak) T` 的 `ArenaStorable` 两个判据相冲突（IW5/D-3）
@@ -329,7 +329,7 @@ fn arena_weak<T>(mut a: BumpArena<'a>, w: gc(weak) T) -> arena('a) gc(weak) T {
 - 同节封闭结构归纳只列标量、`literal`、arena、`handle`、视图及递归形态，随后写“其余类型构造……不满足”；`gc(weak) T` 因而又得到 `false`。
 - 两条规则在同一实例上给出相反结论，无法决定 `arena_weak` 是否应 `E0327`。弱引用失效有侧表代际保护，但本推演不据此自行选择放行。
 
-条文：[next/04 §0.1 第 39 条 / §6.2](../../next/04_arena.md) L93–98、L531–546；[next/03 §5.1–5.3](../../next/03_gc_and_managed_heap.md) L336–380；[next/01 §4.1](../../next/01_traits_and_generics.md) L262–273。
+条文：[next/04 §0.1 第 39 条 / §6.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md) L93–98、L531–546；[next/03 §5.1–5.3](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L336–380；[next/01 §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L262–273。
 **结论**：🟠 **IW5/D-3**。这是谓词空白/冲突，不是实现待定；需明确弱 `gc` 与（阶段 4 外的）`raw` 是否属于封闭基例，或收窄等式。
 
 ### 矩阵 M2 — `ArenaStorable` 实例化（11 格）
@@ -369,7 +369,7 @@ impl<T> Hook<T> {
 - `Hook<gc Node>` / `Hook<Vec<gc Node>>`：含强 `gc`，实例化点 `E0213` 并指向泛型定义。
 - `Hook<heap dyn D>`：类型层保守 `MayContainStrongGc = true`，除非构造点能证明具体类型不含 `gc`；不能在字典模式偷偷改成恒 false。
 
-条文：[next/03 §11](../../next/03_gc_and_managed_heap.md) L569–581；[next/01 §2.1 / §4.1](../../next/01_traits_and_generics.md) L167–175、L274–281；[core/02 §3.2](../../core/02_ownership_and_borrowing.md) L139–144。
+条文：[next/03 §11](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L569–581；[next/01 §2.1 / §4.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–175、L274–281；[core/02 §3.2](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L139–144。
 **结论**：定义/实例化两层时机正确；`heap dyn` 的后续清扫问题另见 D-4。
 
 ### 矩阵 M3 — `E0213` 实例化（6 格）
@@ -407,7 +407,7 @@ fn call(btn: Button, heap_btn: heap Button) {
 - `render(heap_btn)`：调用期 `σ(heap_btn) = Borrowed(e)`，借用 pointee；调用方堆壳根覆盖整个调用，故无 UAF。
 - 两次调用都不运行 `drop_fn`，被调方也不拥有宿主。
 
-条文：[next/01 §2.1](../../next/01_traits_and_generics.md) L134–165；[core/03 §1.1 / §3](../../core/03_views_and_origin.md) L20–26、L61–100；[core/02 §2.5](../../core/02_ownership_and_borrowing.md) L89–103。
+条文：[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L134–165；[core/03 §1.1 / §3](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md) L20–26、L61–100；[core/02 §2.5](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L89–103。
 **结论**：✅ 栈与原生堆两入口的唯一词法宿主均可追踪。
 
 ### S18 — `gc T` 禁止擦除为栈 `dyn`
@@ -422,7 +422,7 @@ fn render_gc(btn: gc Button) {
 - 规范在擦除点直接 `E0215`，所以不进入运行期，也无需临时 `rc` 来“补救”视图寿命。
 - 合法替代是 `val d: gc dyn Drawable = btn`，保留强托管引用。
 
-条文：[next/01 §2.1](../../next/01_traits_and_generics.md) L140–165；[next/03 §8](../../next/03_gc_and_managed_heap.md) L484–532。
+条文：[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L140–165；[next/03 §8](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L484–532。
 **结论**：✅ 禁止理由是多别名绕过冻结，不是已删除的 GC 搬迁。
 
 ### S19 — `gc dyn` 复制、移交与最后释放
@@ -441,7 +441,7 @@ fn gc_dyn_lifecycle() {
 - `drop b`：`rc = 1`，`b = Moved` 且影子槽清空；对象不析构。
 - `drop d`：`rc = 0`，立即置 `DEAD`、弱项失效、经对象头 `type_idx` 找具体合成析构；**不得再经 VTable `drop_fn` 做一次用户/合成析构**。尸体只进待归还队列一次。
 
-条文：[next/01 §2.1](../../next/01_traits_and_generics.md) L167–188；[next/03 §2.2 / §4.2–4.3](../../next/03_gc_and_managed_heap.md) L98–110、L277–309。
+条文：[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–188；[next/03 §2.2 / §4.2–4.3](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L98–110、L277–309。
 **结论**：✅ `gc dyn` 的对象生命周期由托管对象头统一负责，VTable 不拥有第二个析构协议。
 
 ### S20 — `Vec<gc dyn>` 的根、追踪与拆边
@@ -458,7 +458,7 @@ fn collect(own d: gc dyn Drawable) {
 - 作用域出口：每个元素 `release`；归零者立即析构。若元素处于白集合，则由具体对象头描述符的 `detach_fn` 清边，不依赖 VTable。
 - 此场景与 S04 对照：`own` 推入绝不能额外 `retain`。
 
-条文：[next/01 §2.1 / §4.2](../../next/01_traits_and_generics.md) L167–175、L284–310；[next/03 §3.2 / §7](../../next/03_gc_and_managed_heap.md) L197–220、L461–480。
+条文：[next/01 §2.1 / §4.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–175、L284–310；[next/03 §3.2 / §7](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L197–220、L461–480。
 **结论**：✅ `gc dyn` 容器路径有完整计数、根与拆边载体。
 
 ### S21 — `gc dyn` 向下转型的直接源与投影源计数
@@ -481,7 +481,7 @@ fn inspect_projection(panel: gc Panel) {
 - `inspect_projection`：源经过 `gc` 对象字段，别名可覆写该字段；借用开始持临时强计数 `rc +1`，绑定结束 `rc -1`，防止源槽替换后提前析构。
 - 两处 `b` 都禁 `own` / `mut` / 逃逸；绑定结束后宿主解锁。该借用绑定不是 `IsView` 视图，不与 `E0215` 的“从 gc 创建视图”混同。
 
-条文：[next/01 §2.3](../../next/01_traits_and_generics.md) L190–211；[next/03 §2.2](../../next/03_gc_and_managed_heap.md) L98–110；[core/02 §4.1–4.3](../../core/02_ownership_and_borrowing.md) L191–222。
+条文：[next/01 §2.3](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L190–211；[next/03 §2.2](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L98–110；[core/02 §4.1–4.3](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L191–222。
 **结论**：✅ 两类源的计数区分能封住字段覆写窗口。
 
 ### S22 — `heap dyn` 的 `own`、精确析构与正向追踪
@@ -503,7 +503,7 @@ fn heap_dyn_with_gc(own next: gc Node) {
 - `drop d`：具体合成析构释放 `next` 的强引用，再释放 `Link` 堆壳；不能把原生堆地址传给只接受托管对象的 `visit`。
 - 正向路径完整，但后备追踪还需要可变拆边，见下一场景。
 
-条文：[next/01 §2.1–2.2](../../next/01_traits_and_generics.md) L132–188；[next/03 §7](../../next/03_gc_and_managed_heap.md) L461–480；[core/02 §3.4](../../core/02_ownership_and_borrowing.md) L156–175。
+条文：[next/01 §2.1–2.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L132–188；[next/03 §7](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L461–480；[core/02 §3.4](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L156–175。
 **结论**：普通移动/析构/追踪 ✅；不能据此推定清扫也闭合。
 
 ### S23 — 白对象经 `heap dyn` 指向存活对象：缺 `detach_fn`（IW5/D-4）
@@ -529,7 +529,7 @@ struct Outer {
 4. 现有固定 VTable 头只有 `type_id/drop_fn/size/align/trace_fn`，没有 `detach_fn`，next/03 的擦除类型规则也只给 `trace_fn`。运行时从 `{data_ptr, vtable_ptr}` 没有规范通道找到具体可变拆边器。
 5. 若跳过拆边，存活 `root` 计数无法按 §6.4 收敛；若用 `drop_fn` 冒充拆边，则会把“清扫拆边”与“对象析构/释放壳”混为一谈，并可能对其他白对象触发计数析构，破坏冻结白集合与恰好一次 teardown。
 
-条文：[next/01 §2.1–2.2 / §3.2](../../next/01_traits_and_generics.md) L167–188、L233–250；[next/03 §4.4 / §6.4 / §7 / §11](../../next/03_gc_and_managed_heap.md) L311–319、L433–446、L461–475、L569–574。
+条文：[next/01 §2.1–2.2 / §3.2](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–188、L233–250；[next/03 §4.4 / §6.4 / §7 / §11](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L311–319、L433–446、L461–475、L569–574。
 **结论**：🔴 **IW5/D-4**。这是合法类型组合下无可遵守实现的 L0 缺口。最小修复方向只能作为裁定材料：`heap dyn` 的擦除描述符必须与 `JnTypeDict` 一样携带具体 `detach_fn`，并明确清扫只拆边、不析构、不释放原生壳；本报告不自行改规范。
 
 ### S24 — `heap dyn` 的消费型虚调用与消费向下转型（IW5/D-5）
@@ -554,7 +554,7 @@ fn consume_dyn(x: heap dyn Drawable) {
 - 若方法槽直接调具体函数，签名 ABI 不匹配；若调用后复用 `drop_and_dealloc`，pointee 可能已按 `own self` 析构，造成双析构；若只 `free data_ptr`，又可能漏掉壳释放之外的必要状态，现行文本无法选择。
 - `consume_dyn`：next/01 明说 `heap dyn` 的消费绑定“接管堆所有权”，却未规定 `b` 是 `Button` 还是 `heap Button`、壳何时释放、宿主 `x` 的 Moved/空槽形态。它与上一问题共用同一缺失的消费 ABI，而非普通只读窄化可覆盖。
 
-条文：[next/01 §2.2–2.3](../../next/01_traits_and_generics.md) L177–211；[core/02 §2.5 / §4.3](../../core/02_ownership_and_borrowing.md) L89–103、L209–222；[next/03 §1.2](../../next/03_gc_and_managed_heap.md) L65–71。
+条文：[next/01 §2.2–2.3](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L177–211；[core/02 §2.5 / §4.3](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) L89–103、L209–222；[next/03 §1.2](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L65–71。
 **结论**：🔴 **IW5/D-5**。需裁定消费型 `heap dyn` 是否禁止；若允许，必须增加独立消费 thunk，写清 pointee 所有权、恰好一次析构和 `dealloc` 分工，不能用只读 `is` 绑定规则带过。
 
 ### S25 — 三种 `dyn` 的特征矩阵
@@ -569,7 +569,7 @@ fn send_gc(x: gc dyn D) { channel_send(own x) }
 - `send_heap`：一般泛型/通道约束按默认 `¬Send`；只有内建投递入口的擦除构造点可证明具体类型全 `Send` 后放行，`Sync` 仍恒否。
 - `send_gc`：无条件域绑定 `¬Send ∧ ¬Sync`，即使具体类型本身 `Send + Sync` 也不能跨域。
 
-条文：[next/01 §2.1](../../next/01_traits_and_generics.md) L167–175；[next/02 §5.1](../../next/02_concurrency_and_fiber.md) L312–340。
+条文：[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–175；[next/02 §5.1](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) L312–340。
 **结论**：见 M5；不存在用 trait 名称代替具体存储域判定的格子。
 
 ### 矩阵 M5 — 三种 `dyn` × 六项义务（3 × 6 = 18 格）
@@ -602,7 +602,7 @@ fn shared_box(own b: DynBox) -> shared(mutex) DynBox {
 - `shared_box`：`shared(mutex) U` 要求 `Send(U)`；`heap dyn` 默认 `¬Send`，所以 `DynBox` 也 `¬Send`，`new shared` 不是 next/02 所列“内建投递入口构造点”例外。`readonly/rwlock` 还要求 `Sync`，而 `heap dyn` 恒 `¬Sync`。
 - 因而 next/01 对四种不提供的 `dyn` 统一写“需要时用具名 trait 对象字段包一层”，以及 next/00 对 `shared dyn` 的同类提示，会把用户引向仍被其他公理拒绝的类型。具名包装只能改变直接构造器嵌套形态，不能重置特征。
 
-条文：[next/01 §2.1](../../next/01_traits_and_generics.md) L167–175；[next/00 §1.7.1](../../next/00_syntax_and_control_flow.md) L132–150；[next/04 §6.2](../../next/04_arena.md) L531–546；[next/02 §5.1](../../next/02_concurrency_and_fiber.md) L312–340。
+条文：[next/01 §2.1](../../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) L167–175；[next/00 §1.7.1](../../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) L132–150；[next/04 §6.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md) L531–546；[next/02 §5.1](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) L312–340。
 **结论**：🟠 **IW5/D-6**。修复提示必须按目标域分别给出可行条件；不能把“绕过直接嵌套诊断”写成“获得合法存储”。
 
 ---

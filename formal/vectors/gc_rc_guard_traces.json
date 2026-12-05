@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "model": "formal/tla/GcRcGuard.tla",
   "specRefs": [
-    "docs/design/specs/next/03_gc_and_managed_heap.md",
-    "docs/design/specs/core/02_ownership_and_borrowing.md#2.3.1",
-    "docs/design/specs/core/05_storage_classes.md#7",
+    "docs/design/specs/reference/13_gc_and_managed_heap.md",
+    "docs/design/specs/reference/08_ownership_and_borrowing.md#2.3.1",
+    "docs/design/specs/reference/07_storage_classes.md#7",
     "docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md"
   ],
   "smallWorld": {

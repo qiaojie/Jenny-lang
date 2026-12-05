@@ -3,7 +3,7 @@
 > **状态**：**§2–§3 已合入 core/01 §1.5、§3、§4、§6（v2，2026-11-02，S2.0）**；§4 调用约定待 S4.0；`@repr` 细则以 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
 > **建议实施阶段**：**阶段 4 前置（S4.0，C99 原生后端与 FFI 落地前冻结；规范参数化修订可在阶段 1/2 同步回填）**
-> **关联规范卷**：[`../core/01_types.md`](../core/01_types.md) §1–§6、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §2、[`../core/05_storage_classes.md`](../core/05_storage_classes.md)、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §6.3、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §3、[`../next/04_arena.md`](../next/04_arena.md) §2、[`../next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §2
+> **关联规范卷**：[`../core/01_types.md`](../reference/02_type_system.md) §1–§6、[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §2、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md)、[`../next/00_syntax_and_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) §6.3、[`../next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §3、[`../next/04_arena.md`](../reference/11_arena_domain.md) §2、[`../next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) §2
 
 ---
 
@@ -12,13 +12,13 @@
 检视现行规范（`core/01`、`core/04`、`next/00`–`next/07`）及已起草的特性提案，当前规范体系在**物理内存布局与目标平台 ABI** 上存在三处结构性缺口：
 
 1. **64 位尺寸硬编码与 32 位目标平台失配**：
-   * [`core/01_types.md`](../core/01_types.md) §1 定义了随指针字长变化的 `usize` / `isize`（“与指针等宽，专用于内存偏移”），但在 §2、§3、§6 中却将指针写死为 `8B`、切片 `[]T` 与 `String`/`str` 写死为 `16B { ptr, len: 62bit, tag: 2bit }`、`Vec<T>` 写死为 `24B`；
+   * [`core/01_types.md`](../reference/02_type_system.md) §1 定义了随指针字长变化的 `usize` / `isize`（“与指针等宽，专用于内存偏移”），但在 §2、§3、§6 中却将指针写死为 `8B`、切片 `[]T` 与 `String`/`str` 写死为 `16B { ptr, len: 62bit, tag: 2bit }`、`Vec<T>` 写死为 `24B`；
    * 在 32 位目标平台（如 `wasm32`、`armv7`、`riscv32`、`i686`）上，指针宽度为 32 位（4B），若缺乏统一的 32/64 位参数化数据模型，编译器前端与 C99 后端无法生成自洽的物理布局。
 2. **宿主平台调用约定（Calling Convention）混同**：
    * 规范多处直接将“16B 双寄存器传值（常驻 `RAX` + `RDX`）”写进语言级描述；
    * 然而在 **Windows x64 ABI (`LLP64`)** 下，C 编译器对 `> 8B` 的聚合体（如 16B 的 `str`、`String`、`[]T`、`AnyError`）默认采用**调用方栈分配 + 隐藏指针传递**，仅在 **System V AMD64 ABI**（Linux/macOS x86_64）、**ARM64 AAPCS64** 与 **RISC-V LP64** 下才原生拆入两个 64 位寄存器。必须将“语言抽象传值语义”与“目标平台物理调用约定”解耦。
 3. **结构体与枚举的字节级对齐/重排算法未形式化**：
-   * [`core/01_types.md`](../core/01_types.md) §4–§5 仅原则性提及“默认允许编译器重排字段消除对齐空洞”与“`enum` 布局为 `{ tag, payload union }`”，缺少确定性的字段重排规则、`sizeof`/`alignof` 计算公式及字节序（Endianness）前提。
+   * [`core/01_types.md`](../reference/02_type_system.md) §4–§5 仅原则性提及“默认允许编译器重排字段消除对齐空洞”与“`enum` 布局为 `{ tag, payload union }`”，缺少确定性的字段重排规则、`sizeof`/`alignof` 计算公式及字节序（Endianness）前提。
 
 ### A/B/C 三角取舍
 * **A（编码心智负担）**：**零增加**。`isize` / `usize` 正式定义为目标字长条件透明类型别名（64 位下为 `i64` / `u64`，32 位下为 `i32` / `u32`），所有序列的 `.len()` / `.cap()` 与下标验证域统一使用有符号 **`isize`**（配合 `core/01 §1` 同符号无损自动拓宽 `i8 → i16 → i32 → i64`），32 位与 64 位代码天然兼容且消除空容器无符号下溢陷阱。
@@ -83,7 +83,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
      * 32 位目标（$P = 4\text{B}$）下：`pub type isize = i32`、`pub type usize = u32`；
    * 二者作为透明类型别名，直接继承对应定宽标量的全部关联常量（`isize.MIN`/`MAX`/`BITS`）、内建方法与 Trait，使基础标量原语从 14 个收敛为 **12 个定宽原语**。
 2. **内部字段与表面 `.len()` / `.cap()` / 下标 100% 统一为有符号 `isize`**：
-   * 将 [`core/01_types.md`](../core/01_types.md) `S1-PATCH-1` 的有符号长度契约统一为 **`isize`**：
+   * 将 [`core/01_types.md`](../reference/02_type_system.md) `S1-PATCH-1` 的有符号长度契约统一为 **`isize`**：
      * 既完整保留有符号整数防空容器下溢（`0 .. v.len() - 1` 在 `v.len() == 0` 时为合法空区间 `0 .. -1`）的安全公理；
      * 又使 `Vec<T> { data: ptr<T>, len: isize, cap: isize }` 在 64 位下为 `24B`、32 位下自动收敛为 `12B`，且 `v.len() -> isize` / `v.cap() -> isize` 直接读取 `len`/`cap` 字段，在 32 位与 64 位 CPU 上均为原生单寄存器操作；
      * 配合 `core/01 §1` 的**同符号无损自动拓宽铁律（`i8 → i16 → i32 → i64`）**，`val n: i64 = v.len()` 与 `v[idx_i32]` 在 32 位与 64 位平台下均无需 `.as<...>()` 即可无损通过。
@@ -92,7 +92,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ### 2.5 错误 ABI（`16B` 同构错误）在 32 位下的零分歧规则
 
-[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §2 规定所有具名 `error` 与 `AnyError` 均为 `{ code: u64, payload: i64 }`（16B）：
+[`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §2 规定所有具名 `error` 与 `AnyError` 均为 `{ code: u64, payload: i64 }`（16B）：
 * 在 32 位平台上，**保持 `{ code: u64, payload: i64 }` 16B 不变**。理由：
   1. `ErrorCode64` 是高 32 位类型哈希 + 低 32 位变体哈希的 64 位固定复合码；
   2. Tier-1 错误变体允许打包 `≤ 8B` 的平凡标量载荷（如 `TimedOut(i64)` 或 `SyntaxError { line: i32, col: i32 }`），若在 32 位下缩为 4B 会导致合法的 Tier-1 错误在 32 位目标上编译失败（违反平台可移植性）；
@@ -147,7 +147,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 为消除规范中将“语言按值传递语义”与“特定 OS 寄存器分配”混为一谈的问题，明确划分两层 ABI：
 
 ### 4.1 Jenny 内部调用约定（Jenny Internal ABI）
-* **语言层不变量**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) 定义，**不绑定具体物理寄存器名**；
+* **语言层不变量**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md) 定义，**不绑定具体物理寄存器名**；
 * **物理传参准则**：
   * 标量、单指针（$1P$）及双字胖结构（$2P$，含 `str`、`String`、`[]T`、`dyn`、`AnyError`）在 Jenny 内部调用中一律按值传递（不额外产生调用方堆分配）；
   * `> 2P` 的大值结构体（如 `Vec<T>` 或大型用户 `struct`）的只读借用形参 `x: BigStruct`，编译器后端可在不改变语义的前提下传递只读栈地址（因借用冻结公理保证了被调函数执行期间源位置不可变且地址恒定）；
@@ -168,10 +168,10 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 ## 5. 规范回填触点清单
 
 本提案评审通过后，将同步回填以下规范章节：
-1. **[`core/01_types.md`](../core/01_types.md)**：
+1. **[`core/01_types.md`](../reference/02_type_system.md)**：
    * §2、§3：将 `16B` / `24B` / `62bit` 表述增补 $P = 8\text{B}$（64 位）与 $P = 4\text{B}$（32 位）双栏对照；
    * §6 空位表：补入 `char?`（`0x110000` 空位，4B）与 `String?`（M-S1 后 `ptr == 0x0` 空位，$2P$ 零膨胀），并将指针大小标为 $1P$（`8B` / `4B`）。
-2. **[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)**：
+2. **[`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)**：
    * §2.1：补充 `T ! E` 在 $\text{sizeof}(T) \le 8\text{B}$ 时复用 `{ code == 0, payload = bitcast(T) }` 的双字返回协议，以及 32 位下 `heap ErrorNode` 零扩展存入 `payload: i64` 的说明。
-3. **[`next/06_domain_boundary.md`](../next/06_domain_boundary.md)**：
+3. **[`next/06_domain_boundary.md`](../candidate/02_domain_boundary_and_ffi.md)**：
    * 对接 `@repr(C)` / `@repr(align(N))` / `@repr(packed)` 的精确布局与空结构体禁令 `E0602`。

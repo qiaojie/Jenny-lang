@@ -23,10 +23,10 @@
 
 | 内容 | 真值源 | 生成 | 校验 |
 | :--- | :--- | :--- | :--- |
-| 关键字、优先级、文法 | [`next/00`](../design/specs/next/00_syntax_and_control_flow.md) §1.2、§1.5、附录 A | `node src/jenny.ts grammar-sync` | `grammar-check` |
-| 诊断码 | [`next/08`](../design/specs/next/08_diagnostics_registry.md) | `diag-sync` | `diag-check` |
-| 属性 | [`next/09`](../design/specs/next/09_attributes_registry.md) | `attr-sync` | `attr-check` |
-| 内建类型、错误、常量、方法 | [`library/builtin/*.jni`](../../library/builtin/)（`next/10` 起止标记内汇总表与 `builtins.gen.ts` 为生成物） | `builtin-sync` | `builtin-check` |
+| 关键字、优先级、文法 | [`R14`（`reference/14`）](../design/specs/reference/14_grammar_reference.md) §1.2、§1.5、附录 A | `node src/jenny.ts grammar-sync` | `grammar-check` |
+| 诊断码 | [`R15`（`reference/15`）](../design/specs/reference/15_diagnostics_registry.md) | `diag-sync` | `diag-check` |
+| 属性 | [`R16`（`reference/16`）](../design/specs/reference/16_attributes_registry.md) | `attr-sync` | `attr-check` |
+| 内建类型、错误、常量、方法 | [`library/builtin/*.jni`](../../library/builtin/)（[`R17`](../design/specs/reference/17_builtins_registry.md) 起止标记内汇总表与 `builtins.gen.ts` 为生成物） | `builtin-sync` | `builtin-check` |
 
 ## 3. 流程
 

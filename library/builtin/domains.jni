@@ -1,46 +1,46 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: Storage Domain Handles, Guards & Domain Errors (`domains.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `next/03 §1–§5`, `next/04 §4.1`, `next/05 §1–§4`, `P-20`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R13 §1–§5`, `R11 §4.1`, `R12 §1–§4`, `P-20`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `handle(own) T`, `OwnedHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | 唯一所有权主柄，经 `new handle T { ... }` 创建（`new handle(own)` 报 `E0308`）；析构（出作用域、`drop`、覆写、容器移除）时 `gen++` 并销毁 `T`，有存活 guard 时 `Deferred` 延迟析构；可空形式 `handle(own)? T` 复用 `idx = u32::MAX` 空位；不自动脱壳（`E0339`）；`¬TreeOnly`、`¬ArenaStorable`（`E0327`）、`¬Send ∧ ¬Sync`、入 `DomainBound`；不实现 `Eq` / `Ord` / `Hash`；`handle(own) T?` 报 `E0304`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
-| `handle T`, `WeakHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | 默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
-| `borrow T`, `BorrowGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
-| `borrow(mut) T`, `BorrowMutGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
-| `gc T`, `GcRef<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆强引用（1P `ptr<T>`；`gc dyn` 2P、`gc fn` 3P；`SharedValue ∧ NeedsDrop`、`DomainBound`、`¬Send ∧ ¬Sync`、`¬ArenaStorable`、`MayContainStrongGc`）；无 `Boxable` 约束以兼容 `gc dyn` / `gc fn`（具体类型路径仍受 `E0304` 禁直接嵌套/可空内层）；可空写 `gc? T`（`0x0` 空位）；透明单层穿透读写并编织隐式 `KA`/`KB`（`own self` 报 `E0211`）；内建方法闭集 `{ weak, clone, eq, hash }` 遮蔽内层同名方法（冲突提示 `(*g).m(...)`）；`==`/`!=` 按指针身份比较，`Hash` 按指针地址散列（禁 `Ord`）；不得作 `impl` 目标（`E0516`） | `next/03 §1–§4`, `core/02 §2.3.1`, `core/02 §2.5`, `core/02 §3.5` |
-| `gc(weak) T`, `GcWeak<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆弱引用（8B `{ entry_idx, gen }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`）；只经 `g.weak()` 派生（`new gc(weak)` 报 `E0307`），要求 `T: Boxable`（禁 `gc(weak) dyn` / `gc(weak) fn`，`E0304`）；内建 `null`（`entry_idx = u32::MAX`，`Default = null`）与 C15 观测规范化，`gc(weak)? T` 报 `E0353`、`gc(weak) T?` 报 `E0304`；实现 C15 规范化 `Eq`（禁 `Hash`/`Ord`）；`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/03 §5`, `core/00 §8` |
+| `handle(own) T`, `OwnedHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | 唯一所有权主柄，经 `new handle T { ... }` 创建（`new handle(own)` 报 `E0308`）；析构（出作用域、`drop`、覆写、容器移除）时 `gen++` 并销毁 `T`，有存活 guard 时 `Deferred` 延迟析构；可空形式 `handle(own)? T` 复用 `idx = u32::MAX` 空位；不自动脱壳（`E0339`）；`¬TreeOnly`、`¬ArenaStorable`（`E0327`）、`¬Send ∧ ¬Sync`、入 `DomainBound`；不实现 `Eq` / `Ord` / `Hash`；`handle(own) T?` 报 `E0304`；不得作 `impl` 目标（`E0516`） | `R12 §1–§2`, `P-20` |
+| `handle T`, `WeakHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | 默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `R12 §1–§2`, `P-20` |
+| `borrow T`, `BorrowGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `R12 §4`, `P-20` |
+| `borrow(mut) T`, `BorrowMutGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `R12 §4`, `P-20` |
+| `gc T`, `GcRef<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆强引用（1P `ptr<T>`；`gc dyn` 2P、`gc fn` 3P；`SharedValue ∧ NeedsDrop`、`DomainBound`、`¬Send ∧ ¬Sync`、`¬ArenaStorable`、`MayContainStrongGc`）；无 `Boxable` 约束以兼容 `gc dyn` / `gc fn`（具体类型路径仍受 `E0304` 禁直接嵌套/可空内层）；可空写 `gc? T`（`0x0` 空位）；透明单层穿透读写并编织隐式 `KA`/`KB`（`own self` 报 `E0211`）；内建方法闭集 `{ weak, clone, eq, hash }` 遮蔽内层同名方法（冲突提示 `(*g).m(...)`）；`==`/`!=` 按指针身份比较，`Hash` 按指针地址散列（禁 `Ord`）；不得作 `impl` 目标（`E0516`） | `R13 §1–§4`, `R08 §2.3.1`, `R08 §2.5`, `R08 §3.5` |
+| `gc(weak) T`, `GcWeak<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆弱引用（8B `{ entry_idx, gen }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`）；只经 `g.weak()` 派生（`new gc(weak)` 报 `E0307`），要求 `T: Boxable`（禁 `gc(weak) dyn` / `gc(weak) fn`，`E0304`）；内建 `null`（`entry_idx = u32::MAX`，`Default = null`）与 C15 观测规范化，`gc(weak)? T` 报 `E0353`、`gc(weak) T?` 报 `E0304`；实现 C15 规范化 `Eq`（禁 `Hash`/`Ord`）；`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `R13 §5`, `R06 §7` |
 
 ## 2. 错误文档表
 
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `ArenaError` | `现行` | 阶段 2 (`S2.3-1a`) | — | `next/04 §4.1` |
-| `HandleError` | `现行` | 阶段 2 (`S2.2`) | — | `next/05 §3` |
+| `ArenaError` | `现行` | 阶段 2 (`S2.3-1a`) | — | `R11 §4.1` |
+| `HandleError` | `现行` | 阶段 2 (`S2.2`) | — | `R12 §3` |
 
 ## 3. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `handle(own) T.weak` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(只复制 `8B { idx, gen }`，不访问句柄表，不移动 `self`)* | `next/05 §1.1` |
-| `handle(own) T.get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(`retView` 为 `—`：不冻结持有主柄的容器，可同时借用不同实体)* | `next/05 §2.3` |
-| `handle(own) T.get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.3` |
-| `handle(own) T.is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.2` |
-| `handle T.get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.3` |
-| `handle T.get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.3` |
-| `handle T.is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.2` |
-| `handle T.eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
-| `gc T.weak` | `vnext` | 阶段 2 (`S2.4`) | *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `next/03 §5.1`, `next/03 §5.2` |
-| `gc T.clone` | `vnext` | 阶段 2 (`S2.4`) | *(递增对象头强引用计数 `rc++` 返回同对象 `gc T`；溢出报可恢复级 `REFCOUNT_OVERFLOW`)* | `next/03 §2.2`, `next/01 §1.2` |
-| `gc T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 8B 托管对象指针身份比较，不解引用内容；按值比较写 `*a == *b`)* | `next/03 §1`, `next/01 §1.2` |
-| `gc T.hash` | `vnext` | 阶段 2 (`S2.4`) | *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `next/03 §1`, `next/01 §1.2` |
-| `gc(weak) T.upgrade` | `vnext` | 阶段 2 (`S2.4`) | *(先判 `entry_idx == u32::MAX`，再查弱表项 `gen` 与 `DEAD` 标志；存活则 `rc++` 返回 `gc T`，失效按 C15 规范化槽位并返回 `null`；计数溢出报 `REFCOUNT_OVERFLOW`)* | `next/03 §5.2` |
-| `gc(weak) T.is_alive` | `vnext` | 阶段 2 (`S2.4`) | *(只读探测目标对象是否仍存活且未标 `DEAD`；空或失效按 C15 规范化为 `null` 并返回 `false`)* | `next/03 §5.2` |
-| `gc(weak) T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 C15 规范化后比较 `{ entry_idx, gen }`；空与失效恒相等)* | `next/03 §5.1`, `next/01 §1.2` |
+| `handle(own) T.weak` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(只复制 `8B { idx, gen }`，不访问句柄表，不移动 `self`)* | `R12 §1.1` |
+| `handle(own) T.get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(`retView` 为 `—`：不冻结持有主柄的容器，可同时借用不同实体)* | `R12 §2.3` |
+| `handle(own) T.get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `R12 §2.3` |
+| `handle(own) T.is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `R12 §2.2` |
+| `handle T.get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `R12 §2.3` |
+| `handle T.get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `R12 §2.3` |
+| `handle T.is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `R12 §2.2` |
+| `handle T.eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `R12 §1.2`, `R03 §1.2` |
+| `gc T.weak` | `vnext` | 阶段 2 (`S2.4`) | *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `R13 §5.1`, `R13 §5.2` |
+| `gc T.clone` | `vnext` | 阶段 2 (`S2.4`) | *(递增对象头强引用计数 `rc++` 返回同对象 `gc T`；溢出报可恢复级 `REFCOUNT_OVERFLOW`)* | `R13 §2.2`, `R03 §1.2` |
+| `gc T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 8B 托管对象指针身份比较，不解引用内容；按值比较写 `*a == *b`)* | `R13 §1`, `R03 §1.2` |
+| `gc T.hash` | `vnext` | 阶段 2 (`S2.4`) | *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `R13 §1`, `R03 §1.2` |
+| `gc(weak) T.upgrade` | `vnext` | 阶段 2 (`S2.4`) | *(先判 `entry_idx == u32::MAX`，再查弱表项 `gen` 与 `DEAD` 标志；存活则 `rc++` 返回 `gc T`，失效按 C15 规范化槽位并返回 `null`；计数溢出报 `REFCOUNT_OVERFLOW`)* | `R13 §5.2` |
+| `gc(weak) T.is_alive` | `vnext` | 阶段 2 (`S2.4`) | *(只读探测目标对象是否仍存活且未标 `DEAD`；空或失效按 C15 规范化为 `null` 并返回 `false`)* | `R13 §5.2` |
+| `gc(weak) T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 C15 规范化后比较 `{ entry_idx, gen }`；空与失效恒相等)* | `R13 §5.1`, `R03 §1.2` |
 
 ## 4. 声明蓝图
 

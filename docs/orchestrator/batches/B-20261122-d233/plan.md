@@ -67,7 +67,7 @@
 - 交接单：[T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 - 编译器台账（`D233`）：[docs/ledger/compiler.md](../../../ledger/compiler.md)
 - 复核探针：[2026-11-22_p07_d2_review_probes](../../../tests/2026-11-22_p07_d2_review_probes/results.txt)
-- 规范 core/02 位置表：[core/02_ownership_and_borrowing.md](../../../design/specs/core/02_ownership_and_borrowing.md)
+- 规范 core/02 位置表：[core/02_ownership_and_borrowing.md](../../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

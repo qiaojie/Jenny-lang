@@ -1,7 +1,7 @@
 # MVP 内存模型推演 · 第一轮评审与补充推演（review1）
 
 > **评审对象**：[`mvp_lifetime_exclusive_borrow_dry_run.md`](./mvp_lifetime_exclusive_borrow_dry_run.md)（下称"原文"）
-> **对照文本**：[`../specs/core/01_types.md`](../../core/01_types.md)、[`../specs/core/02_ownership_and_borrowing.md`](../../core/02_ownership_and_borrowing.md)、[`../specs/core/03_views_and_origin.md`](../../core/03_views_and_origin.md)、[`../specs/core/04_errors_and_effects.md`](../../core/04_errors_and_effects.md)、[`../specs/surface/01_syntax_control_flow.md`](../../surface/01_syntax_control_flow.md)、[`../specs/surface/03_stdlib_surface.md`](../../surface/03_stdlib_surface.md)
+> **对照文本**：[`../specs/core/01_types.md`](../../../archive/v0.2-working-specs/specs/core/01_types.md)、[`../specs/core/02_ownership_and_borrowing.md`](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`../specs/core/03_views_and_origin.md`](../../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`../specs/core/04_errors_and_effects.md`](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`../specs/surface/01_syntax_control_flow.md`](../../../archive/v0.2-working-specs/specs/surface/01_syntax_control_flow.md)、[`../specs/surface/03_stdlib_surface.md`](../../../archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)
 > **日期**：2026-10-22。本文件不改规范。
 
 ---

@@ -1,6 +1,6 @@
 // ============================================================================
 // type_id —— 编译期类型查询（sizeof / alignof / typeid）与 CanonicalTypeKey 计算
-// 规范依据：docs/design/specs/next/01_traits_and_generics.md §2.2、§3.2、§4.1
+// 规范依据：docs/design/specs/reference/03_traits_and_generics.md §2.2、§3.2、§4.1
 // ============================================================================
 
 import { nomName } from "./type_names.ts";

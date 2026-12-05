@@ -18,8 +18,8 @@
 
 | 文档 | 现状 | 与 Wave 2 的关系 |
 | :-- | :-- | :-- |
-| [next/03 GC 与托管堆](../design/specs/next/03_gc_and_managed_heap.md) | **候选**卷；回收策略 2026-10-26 已裁定（语义 D、首版 D-a，附录 C）；根枚举 R1～R7、终结规则 §11、域结束 §12、访问独占 §8.6 均已成文；升现行前须完成全量纸面推演（Wave 3 `S2.8`） | S2.4～S2.7 的主依据 |
-| [core/05 托管堆卡片](../design/specs/core/05_storage_classes.md) | 第 6、7 行定义 `KA`（保活）/ `KB`（访问登记）；第 16 行“未决”仍列 M-K3-06（窄化）为候选、D-a 待实测、本类别处于 G1 / G4 预警区 | S2.5 的语义依据 |
+| [next/03 GC 与托管堆](../design/specs/reference/13_gc_and_managed_heap.md) | **候选**卷；回收策略 2026-10-26 已裁定（语义 D、首版 D-a，附录 C）；根枚举 R1～R7、终结规则 §11、域结束 §12、访问独占 §8.6 均已成文；升现行前须完成全量纸面推演（Wave 3 `S2.8`） | S2.4～S2.7 的主依据 |
+| [core/05 托管堆卡片](../design/specs/reference/07_storage_classes.md) | 第 6、7 行定义 `KA`（保活）/ `KB`（访问登记）；第 16 行“未决”仍列 M-K3-06（窄化）为候选、D-a 待实测、本类别处于 G1 / G4 预警区 | S2.5 的语义依据 |
 | [P-04 `rc_only` 编译选项](../design/specs/proposal/gc_acyclic_compile_option_proposal.md) `v4` | 2026-11-23 拍板（附录 C：Q1～Q7 按推荐，Q8 跨界环所有档位都警告）；**正文未按 Q8 改写，规范卷未落卷**；落地分三步：S2.4、S2.7、`M0.2.3` | S2.4 第 1 步、S2.7 第 2 步 |
 | [runtime/04 双模式 GC 引擎](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) | 草案 v1（2026-10-30），口径落后（§3.3 第 1 条） | S2.6 `jrt` 审计模式、C99 原型的参照 |
 | [实施计划](./next_full_implementation_plan.md) S2.4～S2.7 四行 | 切片范围、护栏 G1（`jrt` 审计独立真值）、G2（v0.2 不做 GC 静态消除）有效；措辞多处落后（§3.3 第 2 条） | 交接单起草依据 |
@@ -42,7 +42,7 @@
 
 - 谓词：`verify/predicates.ts` 已有 `GcTrace`、`MayContainStrongGc`；`E0213`（含 `gc` 的类型不得有用户 `drop` 钩子）、`E0215`（托管对象禁创视图）、`E0208`（不得经 `gc` 路径单独移出字段）已有语料。
 - `sema/type_id.ts`、`dyn_downcast.ts`、`effect_inferencer.ts` 认得 `gc`；`decl_check` 多处注释写明“`gc` 宿主由 `E0109` 拦，放开时补规则”（`compat.ts`、`literals.ts`、`unprovable.ts`），这些就是 S2.4 要补的点。
-- 内建真值源：[`library/builtin/domains.jni`](../../library/builtin/domains.jni) 与 [next/10](../design/specs/next/10_builtins_registry.md) 登记了 `handle T`、`WeakHandle<T>`，**没有 `gc T`、`gc(weak) T`**；next/10 只在 `dyn_type_id` 一行提到 `gc dyn Trait`。
+- 内建真值源：[`library/builtin/domains.jni`](../../library/builtin/domains.jni) 与 [next/10](../design/specs/reference/17_builtins_registry.md) 登记了 `handle T`、`WeakHandle<T>`，**没有 `gc T`、`gc(weak) T`**；next/10 只在 `dyn_type_id` 一行提到 `gc dyn Trait`。
 
 ### 2.3 语料与 K0 公理用例
 
@@ -112,11 +112,11 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 
 | # | 事项 | 拍板结论 |
 | :-: | :--- | :--- |
-| **1** | **W2-1：v0.2 域结束触发点** | 单线程 v0.2 下，`main` 正常返回与错误返回（`! E`）走正常域结束（第 1 步退化为主帧 LIFO 析构），顶层未捕获的可恢复级故障按 [next/03 §12](../design/specs/next/03_gc_and_managed_heap.md) 转入同一域的故障拆除；`jrt` 每个 `test` 用例各自独立创建并销毁一个 `JnGcHeapDomain`。 |
-| **2** | **W2-2：`KA` 零计数与静态消除延后** | 严格对齐实施计划护栏 G2：v0.2 一律执行 `KA` retain/release 与 `KB` 访问登记（不做 `E-2` / `E-3` 静态消除，随静态消除推后至 v0.3）；在 [next/03 §2.2](../design/specs/next/03_gc_and_managed_heap.md) 第 3 条加注说明 `REFCOUNT_OVERFLOW` 边界差 1 次 `rc++` 的可观察差异。 |
-| **3** | **W2-3：M-K3-06 可空窄化确认** | 确认经 `gc` 路径的可空窄化登记 `KB` 为已定规则，删除 [core/05 §7](../design/specs/core/05_storage_classes.md) 第 16 行的“候选”字样。 |
-| **4** | **W2-4：影子帧两条待定回填** | 放进 `S2.4-0` 一次收口：① [next/03](../design/specs/next/03_gc_and_managed_heap.md) 附录 B 第 5 条（死槽置 `NULL` 边界）定 L0 语义下界为“`Moved` 死槽与离开词法生命期的槽位不晚于其后首个分配安全点置 `NULL`”；② 附录 B 第 6 条（借用形参免登记影子槽）写明属可选优化，v0.2（`S2.6` 首版）一律进本帧影子槽、不做豁免，消除 `jrt` 独立审计判漏根 / 悬根的歧义。 |
-| **5** | **立 `S2.4-0` 规范前置单 + 同步滞后文本** | 在 `S2.4` 前单立纯规范与真值源前置单 **`S2.4-0`**（只改规范与真值源、不放开 `E0109` 门禁，四个 `*-check` 零漂移）。`W2-6`（[P-04](../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 落卷）、`W2-8`～`W2-11` 与 §3.4（附录 B 页首注明实测档条目 v0.2 不依赖）一并随 `S2.4-0` 处理；其中 **`W2-8` [runtime/04](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 同步修订**，除统一 `tracing → cyclic`、`strong_rc → rc`、`W_RT_GC_CYCLE → GC_CYCLE_LEAK_DETECTED` 外，一并修正其 §1 / §2 将 `KA` 与 `KB` 职责写反的错误（统一对齐 [core/05 §7](../design/specs/core/05_storage_classes.md) 的“`KA` 保活、`KB` 访问登记”）。 |
+| **1** | **W2-1：v0.2 域结束触发点** | 单线程 v0.2 下，`main` 正常返回与错误返回（`! E`）走正常域结束（第 1 步退化为主帧 LIFO 析构），顶层未捕获的可恢复级故障按 [next/03 §12](../design/specs/reference/13_gc_and_managed_heap.md) 转入同一域的故障拆除；`jrt` 每个 `test` 用例各自独立创建并销毁一个 `JnGcHeapDomain`。 |
+| **2** | **W2-2：`KA` 零计数与静态消除延后** | 严格对齐实施计划护栏 G2：v0.2 一律执行 `KA` retain/release 与 `KB` 访问登记（不做 `E-2` / `E-3` 静态消除，随静态消除推后至 v0.3）；在 [next/03 §2.2](../design/specs/reference/13_gc_and_managed_heap.md) 第 3 条加注说明 `REFCOUNT_OVERFLOW` 边界差 1 次 `rc++` 的可观察差异。 |
+| **3** | **W2-3：M-K3-06 可空窄化确认** | 确认经 `gc` 路径的可空窄化登记 `KB` 为已定规则，删除 [core/05 §7](../design/specs/reference/07_storage_classes.md) 第 16 行的“候选”字样。 |
+| **4** | **W2-4：影子帧两条待定回填** | 放进 `S2.4-0` 一次收口：① [next/03](../design/specs/reference/13_gc_and_managed_heap.md) 附录 B 第 5 条（死槽置 `NULL` 边界）定 L0 语义下界为“`Moved` 死槽与离开词法生命期的槽位不晚于其后首个分配安全点置 `NULL`”；② 附录 B 第 6 条（借用形参免登记影子槽）写明属可选优化，v0.2（`S2.6` 首版）一律进本帧影子槽、不做豁免，消除 `jrt` 独立审计判漏根 / 悬根的歧义。 |
+| **5** | **立 `S2.4-0` 规范前置单 + 同步滞后文本** | 在 `S2.4` 前单立纯规范与真值源前置单 **`S2.4-0`**（只改规范与真值源、不放开 `E0109` 门禁，四个 `*-check` 零漂移）。`W2-6`（[P-04](../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 落卷）、`W2-8`～`W2-11` 与 §3.4（附录 B 页首注明实测档条目 v0.2 不依赖）一并随 `S2.4-0` 处理；其中 **`W2-8` [runtime/04](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 同步修订**，除统一 `tracing → cyclic`、`strong_rc → rc`、`W_RT_GC_CYCLE → GC_CYCLE_LEAK_DETECTED` 外，一并修正其 §1 / §2 将 `KA` 与 `KB` 职责写反的错误（统一对齐 [core/05 §7](../design/specs/reference/07_storage_classes.md) 的“`KA` 保活、`KB` 访问登记”）。 |
 
 ---
 
@@ -129,9 +129,9 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 #### `W2-12`：`gc T` 的“共享内部可变” vs `core/02` 根绑定写权限继承规则
 
 - **冲突现场**：
-  1. [next/03 §2.2](../design/specs/next/03_gc_and_managed_heap.md) 与 §8.3 将 `gc T` 定义为**可变共享引用**，且 [next/00 §1.7](../design/specs/next/00_syntax_and_control_flow.md) 禁止书写 `gc(mut) T`（报 `E0105`）。
+  1. [next/03 §2.2](../design/specs/reference/13_gc_and_managed_heap.md) 与 §8.3 将 `gc T` 定义为**可变共享引用**，且 [next/00 §1.7](../design/specs/reference/02_type_system.md) 禁止书写 `gc(mut) T`（报 `E0105`）。
   2. 规范与提案中的核心正例均直接经 **`val` 绑定**或**默认只读形参**修改 `gc` 对象内容：例如 [35 号](../design/specs/tests/35_k0_axiom_examples.md) `A16-P1`（`val root = new gc DomNode ...; root.children.push(own child)`）以及 [P-04 §3.3.3](../design/specs/proposal/gc_acyclic_compile_option_proposal.md)（只读形参 `c: gc Controller` 写 `c.on_event = ...`、`val n: gc Node` 写 `n.owned = ...`）。
-  3. 但 [core/02 §2.5](../design/specs/core/02_ownership_and_borrowing.md) 第 3 条（`P-28 Q2` / `D99`）与 §3.5 位置表只规定了 `heap T` 要求根绑定为 `var` / `mut` / `own`（否则报 `E0106`），未列 `gc T` 行；更直接的碰撞在刚随 `D245 Q5` 更新的 [core/02 §3.1](../design/specs/core/02_ownership_and_borrowing.md) 第 9 条：前文写 `@tls static` 字段赋值与调 `mut self` 报 `E0106`，末句却写“可变全局状态只经**内部可变的** `shared(mode) T`、**`gc` 对象**或 `FiberLocal` / `ThreadLocal` 槽表达”。
+  3. 但 [core/02 §2.5](../design/specs/reference/08_ownership_and_borrowing.md) 第 3 条（`P-28 Q2` / `D99`）与 §3.5 位置表只规定了 `heap T` 要求根绑定为 `var` / `mut` / `own`（否则报 `E0106`），未列 `gc T` 行；更直接的碰撞在刚随 `D245 Q5` 更新的 [core/02 §3.1](../design/specs/reference/08_ownership_and_borrowing.md) 第 9 条：前文写 `@tls static` 字段赋值与调 `mut self` 报 `E0106`，末句却写“可变全局状态只经**内部可变的** `shared(mode) T`、**`gc` 对象**或 `FiberLocal` / `ThreadLocal` 槽表达”。
 - **讨论选项（对应 `Q1`）**：
   - **方案 A（推荐：跨越 `gc` 共享边即获内部可变权限，由运行期 `KB` 把关）**：`val g: gc T`、默认只读形参 `g: gc T`、`@tls static G: gc T` 及只读容器元素持有的 `gc T`，均允许修改所指托管对象的字段（`g.f = v`）、调用 `mut self` 方法（`g.mut_m()`）与可变解引用（`bar(mut *g)`），动态别名冲突由 `KB` 检出 `RUNTIME_BORROW_VIOLATION`；`var g` / `mut g: gc T` 只约束重指向指针槽位自身（`g = other_gc`）。`S2.4-0` 同步回填 `core/02` §2.5、§3.1 第 9 条（明确 `@tls static` 的 `E0106` 仅拦静态绑定自身及其全所有权子路径，穿过 `gc` 共享边后按 `gc` 规则放行）与 §3.5 位置表。
   - **方案 B（沿用 `heap T` 的根绑定写权限继承）**：要求根绑定为 `var` / `mut` / `own` 才允许经 `gc T` 修改对象内容，`@tls static G: gc T` 完全只读。代价：须推翻并改写 `A16-P1`、`next/03 §5.4`、`P-04 §3.3.3` 示例及 `core/02 §3.1` 第 9 条末句，且函数参数若想改对象内容却不改调用方指针槽位将缺乏 `gc(mut) T` 语法表达。
@@ -139,8 +139,8 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 #### `W2-13`：显式解引用 `*g`（`P-28 §3.6` 遗留落卷）与 `gc dyn` / `gc fn` 借用边界
 
 - **缺口现场**：
-  - [core/02 §2.3.1](../design/specs/core/02_ownership_and_borrowing.md) 第 2 条明确 `*e` 现行规范范围只含 `heap` 与 `borrow`（“`arena` / `gc` / `raw` 随各自切片复核”）；同时 `D242 Q1`（`core/02 §2.3.1` 第 5 条）已定 `gc` 壳不自动脱壳匹配结构 / 变体模式（直接写 `if g is Pat` 报 `E0345`）。[P-28 §3.6](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) 仅有两行非规范方向注记（且残留已废止的“代际写屏障”表述）。
-  - [next/01 §2.1](../design/specs/next/01_traits_and_generics.md) 已规定具体 `gc T` 禁止擦除为栈借用 `dyn Trait`（报 `E0215`），但未明写已是胖指针的 `gc dyn Trait` 传给 `dyn Trait` 以及 `gc fn(...)` 写 `*f` 借出栈 `fn(...)` 的规则。
+  - [core/02 §2.3.1](../design/specs/reference/08_ownership_and_borrowing.md) 第 2 条明确 `*e` 现行规范范围只含 `heap` 与 `borrow`（“`arena` / `gc` / `raw` 随各自切片复核”）；同时 `D242 Q1`（`core/02 §2.3.1` 第 5 条）已定 `gc` 壳不自动脱壳匹配结构 / 变体模式（直接写 `if g is Pat` 报 `E0345`）。[P-28 §3.6](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) 仅有两行非规范方向注记（且残留已废止的“代际写屏障”表述）。
+  - [next/01 §2.1](../design/specs/reference/03_traits_and_generics.md) 已规定具体 `gc T` 禁止擦除为栈借用 `dyn Trait`（报 `E0215`），但未明写已是胖指针的 `gc dyn Trait` 传给 `dyn Trait` 以及 `gc fn(...)` 写 `*f` 借出栈 `fn(...)` 的规则。
 - **讨论选项**：
   - **`Q2`（非空 `g: gc T` 及窄化后 `gc? T` 的顶层 `*g` 矩阵）**：
     - **方案 A（推荐：完整对齐 `P-28` 六位置，支持原位整值覆写）**：`S2.4-0` 将 `gc T` 并入 `core/02 §2.3.1` 与 §3.5：① `foo(*g)` / `bar(mut *g)` 合法（织入 `KA + KB`，若被调摘要从该形参流出视图报 `E0215`）；② 受控模式匹配 `match *g` / `if *g is Pat` 合法（`UniqueMove` 载荷产受 `KA + KB` 保护的借用绑定，载荷标 `own` 报 `E0208`）；③ 消费拆盒 `own *g`（含 `for own x in own *g`）报 **`E0208`**，一般右值 `val x: T = *g` 中 `TrivialCopy` 按位复制、`SharedValue` retain、`UniqueMove` 报 **`E0208`**（与经 `gc` 路径移出字段同源）；④ **允许 `*g = rhs` / `*g op= rhs` 原位整值覆写**（保持托管对象地址、`rc` 与弱表项不变，按 `core/02 §3.1` 第 7 条先写后析构 + `KB` 写检查点执行，无写屏障）。
@@ -154,19 +154,19 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 `W2-5`（内建真值源登记）与 `W2-7`（`gc` 接收者方法解析）背后有 3 处必须先敲定的规则：
 
 1. **`gc` 族与 `gc(weak)` 的 `Eq` / `Hash`（对应 `Q4`）**：
-   - **跨卷冲突**：现行 [next/01 §1.2](../design/specs/next/01_traits_and_generics.md) 第 99 行仍将 `gc T` 列在**“严禁自动合成 `Eq`、`Ord` 或 `Hash`”**中（并注“`gc dyn` 随 `S2.4` 另行处理”）；而 2026-11-17 用户在 [P-07 附录 B.6](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 已确认总原则：**`gc T`（非移动回收，身份稳定）按指针身份满足 `Eq + Hash`**；同处第 100 行与 `P-07 B.6` 均将 **`gc(weak) T` 是否开放 `Eq`** 留至 `S2.4` 再定。
+   - **跨卷冲突**：现行 [next/01 §1.2](../design/specs/reference/03_traits_and_generics.md) 第 99 行仍将 `gc T` 列在**“严禁自动合成 `Eq`、`Ord` 或 `Hash`”**中（并注“`gc dyn` 随 `S2.4` 另行处理”）；而 2026-11-17 用户在 [P-07 附录 B.6](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 已确认总原则：**`gc T`（非移动回收，身份稳定）按指针身份满足 `Eq + Hash`**；同处第 100 行与 `P-07 B.6` 均将 **`gc(weak) T` 是否开放 `Eq`** 留至 `S2.4` 再定。
    - **选项**：
      - 强引用侧（推荐确认）：按 `P-07 B.6` 改写 `next/01 §1.2`——`gc T`（及对应 `gc? T`）、`gc dyn Trait`、`gc fn(...)` 统一按底层托管对象指针身份满足 **`Eq + Hash`**（禁 `Ord`；与值类型 `T` 混写 `==` / `!=` 报 `E0345`，提示写 `*a == *b`）。
      - 弱引用 `gc(weak) T` 侧二选一：
        - **子方案 A1（不开放 `Eq`，推荐）**：维持 `next/01 §1.2` 现文 `gc(weak) T` **不实现 `Eq` / `Ord` / `Hash`**——需判等时写 `w1.upgrade() == w2.upgrade()`（经强指针身份判等），优点是不再往 `Eq` 数学契约里增加第三类“失效后变相等”的单调跳变受控例外，也不与外层 `gc(weak)? T` 的 `null` 语义纠缠；
        - **子方案 A2（开放 C15 规范化 `Eq`）**：对齐弱柄 `handle T` 与 `arena T`，`gc(weak) T` 满足 C15 规范化 `Eq`（已死弱引用互判相等，禁 `Hash` / `Ord`），并并入 `next/01 §1.2` 单调跳变例外。
 2. **`gc(weak)` 的可空模型与内建声明约束（对应 `Q5`）**：
-   - 弱柄 `handle T` 与 `arena T` 采用“内建 `null`，外加 `?` 报 `E0301` / `E0331`”；而 [next/03 §5.1](../design/specs/next/03_gc_and_managed_heap.md)、§5.4 与 `A16-P1` 采用 **`gc(weak) T` 本身非空（仅 `.weak()` 产出），可空写 `gc(weak)? T`**（8B 空位优化）。
-   - **方案 A（推荐：维持 `next/03` 与 `A16-P1` 现稿）**：`gc(weak) T` 非空（不可赋 `null`、不可 `== null`，探活走 `w.is_alive()` / `w.upgrade()`），`gc(weak)? T` 为标准可空类型 `U?`（支持 `== null` / `is null` / `is some(w)`，不受 `G-40` 内建可空限制；在 [core/01 §6](../design/specs/core/01_types.md) 第 5 条、[next/00 §1.7.1](../design/specs/next/00_syntax_and_control_flow.md) 与 [bounds.ts](../../compiler/src/verify/decl_check/bounds.ts) 外层 `?` 白名单中明文包含 `gc(weak)? T`）。[domains.jni](../../library/builtin/domains.jni) 中 `GcRef<T>` 参照 [scalars.jni](../../library/builtin/scalars.jni) `HeapBox<T>` 声明以兼容 `gc dyn` / `gc fn`；`gc(weak) dyn` / `gc(weak) fn` 按组合矩阵（台账 `D126`）报 **`E0304`**（泛型别名展开报 `E0305`）。
+   - 弱柄 `handle T` 与 `arena T` 采用“内建 `null`，外加 `?` 报 `E0301` / `E0331`”；而 [next/03 §5.1](../design/specs/reference/13_gc_and_managed_heap.md)、§5.4 与 `A16-P1` 采用 **`gc(weak) T` 本身非空（仅 `.weak()` 产出），可空写 `gc(weak)? T`**（8B 空位优化）。
+   - **方案 A（推荐：维持 `next/03` 与 `A16-P1` 现稿）**：`gc(weak) T` 非空（不可赋 `null`、不可 `== null`，探活走 `w.is_alive()` / `w.upgrade()`），`gc(weak)? T` 为标准可空类型 `U?`（支持 `== null` / `is null` / `is some(w)`，不受 `G-40` 内建可空限制；在 [core/01 §6](../design/specs/reference/02_type_system.md) 第 5 条、[next/00 §1.7.1](../design/specs/reference/02_type_system.md) 与 [bounds.ts](../../compiler/src/verify/decl_check/bounds.ts) 外层 `?` 白名单中明文包含 `gc(weak)? T`）。[domains.jni](../../library/builtin/domains.jni) 中 `GcRef<T>` 参照 [scalars.jni](../../library/builtin/scalars.jni) `HeapBox<T>` 声明以兼容 `gc dyn` / `gc fn`；`gc(weak) dyn` / `gc(weak) fn` 按组合矩阵（台账 `D126`）报 **`E0304`**（泛型别名展开报 `E0305`）。
    - **方案 B（改为同 `handle T` 内建 `null`）**：`gc(weak) T` 内建 `null`、`gc(weak)? T` 报冗余可空错误，须改写 `next/03` 全卷与 `A16-P1`。
 3. **`W2-7` 方法遮蔽优先级、`own self` 诊断码与下标脱壳（对应 `Q6`）**：
    - `gc T` 同时具备内建方法（`weak`、`clone` 及 `eq` / `hash`）与对内层 `T` 方法的无 `@safe` 自动脱壳（注意：`g.clone()` 返回 `gc T` 仅递增 `rc`，`(*g).clone()` 才深拷贝内层 `T`）。
-   - **推荐规则**：① 对齐 `P-35`（`core/02 §2.3`），`g.m(...)` **优先匹配 `gc T` 内建方法闭集**，未命中时脱壳一层解析 `T` 的 `self` / `mut self` 方法，同名冲突报 `E0345` / `E0346` 时附 `(*g).m(...)` 改写提示；② 经 `g: gc T` 调用 `T` 的 **`own self` 消费方法**报 **`E0211`**（对齐 [next/01 §2.2](../design/specs/next/01_traits_and_generics.md) 第 359 行“`gc dyn` 上调用 `own self` 报 `E0211`”及 guard 规则；或改报 `E0208`，需统一一码）；③ 下标 `g[i]` / `g[i] = v`（[check.ts](../../compiler/src/verify/decl_check/check.ts) 现仅脱 `heap`）同 `heap` 自动穿透一层并织入 `KA + KB`。
+   - **推荐规则**：① 对齐 `P-35`（`core/02 §2.3`），`g.m(...)` **优先匹配 `gc T` 内建方法闭集**，未命中时脱壳一层解析 `T` 的 `self` / `mut self` 方法，同名冲突报 `E0345` / `E0346` 时附 `(*g).m(...)` 改写提示；② 经 `g: gc T` 调用 `T` 的 **`own self` 消费方法**报 **`E0211`**（对齐 [next/01 §2.2](../design/specs/reference/03_traits_and_generics.md) 第 359 行“`gc dyn` 上调用 `own self` 报 `E0211`”及 guard 规则；或改报 `E0208`，需统一一码）；③ 下标 `g[i]` / `g[i] = v`（[check.ts](../../compiler/src/verify/decl_check/check.ts) 现仅脱 `heap`）同 `heap` 自动穿透一层并织入 `KA + KB`。
 
 ---
 
@@ -174,7 +174,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 
 #### `W2-15`：`E0208` / `E0213` / `E0215` 零实现现状与 `for x in gc_obj.items` 脱糖（`next/03 §8.4`）排期
 
-- **核查事实**：`compiler/src/verify/` 中 `E0208`、`E0213`、`E0215` 目前均为 **0 行实现**（§2.2 所提语料均为 `mode: gap`）。其中 `E0215` 包含三处检查点（直接取视图、擦除进栈 `dyn`、[core/03 §3.7](../design/specs/core/03_views_and_origin.md) 同步调用 `Place(p) -> d` 调用点变体）。一旦 `S2.4` 实装 `E0215` 封死切片视图，若没有 [next/03 §8.4](../design/specs/next/03_gc_and_managed_heap.md) 的免视图槽位索引 `for` 脱糖，`for child in gc_obj.items` 将无法遍历。
+- **核查事实**：`compiler/src/verify/` 中 `E0208`、`E0213`、`E0215` 目前均为 **0 行实现**（§2.2 所提语料均为 `mode: gap`）。其中 `E0215` 包含三处检查点（直接取视图、擦除进栈 `dyn`、[core/03 §3.7](../design/specs/reference/09_views_and_origin.md) 同步调用 `Place(p) -> d` 调用点变体）。一旦 `S2.4` 实装 `E0215` 封死切片视图，若没有 [next/03 §8.4](../design/specs/reference/13_gc_and_managed_heap.md) 的免视图槽位索引 `for` 脱糖，`for child in gc_obj.items` 将无法遍历。
 - **讨论选项（对应 `Q7`）**：
   - **方案 A（推荐）**：`E0208`、`E0213`、`E0215`（全部三处）在 `S2.4` 放开门禁时同批完整落地；`next/03 §8.4` 槽位索引 `for` 脱糖在 `S2.4` 先落地 `TrivialCopy` / `SharedValue`（含 `gc U`）复制型元素遍历，在 `S2.5` 随 `KB` 补齐 `UniqueMove` 元素遍历的每轮 `KB` 读访问登记。
   - **方案 B**：`E0208`、`E0213`、`E0215` 放 `S2.4`，整条 `next/03 §8.4` `for` 脱糖统一放 `S2.5`（`S2.4` 语料先用 `while` 下标遍历）。
@@ -182,7 +182,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 #### `W2-16`：开放台账 `D127` / `D232`（泛型体实例化复查）与 `D289` / `D291`（闭包调用）排期
 
 - **碰撞现场**：
-  1. [next/03 §11](../design/specs/next/03_gc_and_managed_heap.md) 第 3 条（定义了 `drop` 钩子的泛型类型实例化后含 `gc` 报 `E0213`）、`E0335`（`TreeOnly` 进 `gc` 对象）、`E0305`（泛型嵌套引用构造器）在函数体局部类型上的拦截，直接依赖开放 Major 台账 [**`D127`** / **`D232`**](../ledger/compiler.md)（泛型实例化后不复查函数体内类型；[防坑指南](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4 坑 5 原标“必须在 `S2.4` 前关闭”）。
+  1. [next/03 §11](../design/specs/reference/13_gc_and_managed_heap.md) 第 3 条（定义了 `drop` 钩子的泛型类型实例化后含 `gc` 报 `E0213`）、`E0335`（`TreeOnly` 进 `gc` 对象）、`E0305`（泛型嵌套引用构造器）在函数体局部类型上的拦截，直接依赖开放 Major 台账 [**`D127`** / **`D232`**](../ledger/compiler.md)（泛型实例化后不复查函数体内类型；[防坑指南](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4 坑 5 原标“必须在 `S2.4` 前关闭”）。
   2. `S2.4` 落地 `P-04` 第 1 步需覆盖 `new gc fn[c]` 捕获边与 `gc dyn` 擦除边，而 `P-04` 头号示例 `Controller { pub on_event: gc? fn() -> void }` 在 `jrt` 调用字段闭包时直接撞上台账 [**`D289`**](../ledger/compiler.md)（结构体字段上的闭包调用在 `jrt` 报未定义方法，另有同类 `D291`）。
 - **讨论选项（对应 `Q8`）**：
   - **方案 A（推荐：前置一张轻量编译器清障单）**：在 `S2.4` 开工前（可与纯文档单 `S2.4-0` 在 Wave 1 出口后紧接或并行准备）单立一张清障单收掉 **`D127` + `D232` + `D289` + `D291`**；`S2.4` 本体专注 `gc` 静态规则、`gc_policy` 与 `jrt` 托管堆（含 `gc fn` / `gc dyn` 运行期及向下转型 retain）。
@@ -237,10 +237,10 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 ### 9.1 最后两项补充核查（`agy-design`，2026-11-27）
 
 1. **`W2-18`（对应 `Q10`）：`new gc fn[...]` 捕获写法与 `new heap fn` 对齐**
-   - **冲突现场**：现行编译器（[check.ts](../../compiler/src/verify/decl_check/check.ts) `E0205`）对 `new heap fn` 强制要求捕获项只许写 `[own x]` 或 `[copy x]`（裸写 `[s]` 即使 `s: String` 也按栈借用捕获报 `E0205`）；而 [next/00 §6.3](../design/specs/next/00_syntax_and_control_flow.md) 写了 `new gc fn[copy k, h]`、[next/01 §4.3](../design/specs/next/01_traits_and_generics.md) 写了“只收零捕获、`copy`、`gc` 引用捕获”、[P-04 §3.3.3](../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 示例写了裸 `new gc fn[c]()`，且漏列 `[own v]`。
+   - **冲突现场**：现行编译器（[check.ts](../../compiler/src/verify/decl_check/check.ts) `E0205`）对 `new heap fn` 强制要求捕获项只许写 `[own x]` 或 `[copy x]`（裸写 `[s]` 即使 `s: String` 也按栈借用捕获报 `E0205`）；而 [next/00 §6.3](../design/specs/reference/01_declarations_expressions_and_control_flow.md) 写了 `new gc fn[copy k, h]`、[next/01 §4.3](../design/specs/reference/03_traits_and_generics.md) 写了“只收零捕获、`copy`、`gc` 引用捕获”、[P-04 §3.3.3](../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 示例写了裸 `new gc fn[c]()`，且漏列 `[own v]`。
    - **另核实**：`next/00 §6.3` 第 447 行已明文规定“`gc fn(A) -> B` 保持托管类型传递，禁止脱壳擦除为栈接口”，直接印证 `Q3` 方案 A。
 2. **`W2-19`（对应 `Q11`）：`new <非 heap 头> own p`（`p: heap T`）旧“隐式消费式解壳”与 `P-28` / `P-33` 对齐**
-   - **冲突现场**：[core/02 §2.2.1](../design/specs/core/02_ownership_and_borrowing.md) 第 3 条（写于 `P-28` `*p` 诞生前）规定 `new gc own p` / `new handle own p`（`p: heap T`）隐式剥离一层 `heap`；而现行编译器（[synth.ts](../../compiler/src/verify/decl_check/synth.ts)、[check.ts](../../compiler/src/verify/decl_check/check.ts)）在 `S2.2`（Handle）与 `S2.3`（Arena）中均未做隐式剥壳，直接由 `P-33` 报 `E0515`（`heap T` 不满足 `Boxable`），显式跨壳移入统一写 `new <域头> own *p`。
+   - **冲突现场**：[core/02 §2.2.1](../design/specs/reference/08_ownership_and_borrowing.md) 第 3 条（写于 `P-28` `*p` 诞生前）规定 `new gc own p` / `new handle own p`（`p: heap T`）隐式剥离一层 `heap`；而现行编译器（[synth.ts](../../compiler/src/verify/decl_check/synth.ts)、[check.ts](../../compiler/src/verify/decl_check/check.ts)）在 `S2.2`（Handle）与 `S2.3`（Arena）中均未做隐式剥壳，直接由 `P-33` 报 `E0515`（`heap T` 不满足 `Boxable`），显式跨壳移入统一写 `new <域头> own *p`。
 
 ---
 
@@ -250,11 +250,11 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 
 | 编号 | 事项 | 最终拍板结论 | 落地切片 |
 | :-: | :--- | :--- | :-: |
-| **Q1** | `gc T` 内部可变性边界（`W2-12`） | **取 A**：跨越 `gc` 共享边即具内部写权限——`val g: gc T`、默认形参 `g: gc T`、`@tls static G: gc T` 及只读容器元素均可写对象字段、调 `mut self`、传 `bar(mut *g)`，动态别名冲突由运行期 `KB` 检出 `RUNTIME_BORROW_VIOLATION`；`var g` / `mut g: gc T` 只约束重指向指针槽位自身（`g = other`）。`S2.4-0` 回填 [core/02](../design/specs/core/02_ownership_and_borrowing.md) §2.5、§3.1 第 9 条、§3.5。 | `S2.4-0` / `S2.4` |
+| **Q1** | `gc T` 内部可变性边界（`W2-12`） | **取 A**：跨越 `gc` 共享边即具内部写权限——`val g: gc T`、默认形参 `g: gc T`、`@tls static G: gc T` 及只读容器元素均可写对象字段、调 `mut self`、传 `bar(mut *g)`，动态别名冲突由运行期 `KB` 检出 `RUNTIME_BORROW_VIOLATION`；`var g` / `mut g: gc T` 只约束重指向指针槽位自身（`g = other`）。`S2.4-0` 回填 [core/02](../design/specs/reference/08_ownership_and_borrowing.md) §2.5、§3.1 第 9 条、§3.5。 | `S2.4-0` / `S2.4` |
 | **Q2** | 顶层显式解引用 `*g` 矩阵（`W2-13`） | **取 A**：非空 `g: gc T`（及窄化后 `gc? T`）正式并入 `core/02 §2.3.1` / `§3.5`：① `foo(*g)` / `bar(mut *g)` 合法（织入 `KA + KB`，若被调摘要流出视图报 `E0215`）；② `match *g` / `if *g is Pat` 合法（借用绑定持 `KA + KB`，载荷标 `own` 报 `E0208`）；③ `own *g`（含 `for own x in own *g`）与一般右值读取 `UniqueMove` 统一报 **`E0208`**（`TrivialCopy` 按位复制、`SharedValue` retain）；④ **允许 `*g = rhs` / `*g op= rhs` 原位整值覆写**（保对象地址、`rc` 与弱表项，走先写后析构 + `KB` 写检查点，无写屏障）。 | `S2.4-0` / `S2.4` / `S2.5` |
 | **Q3** | `gc dyn` / `gc fn` 栈借用边界（`W2-13`） | **取 A**（与 `next/00 §6.3` 一致）：禁止跨 `gc` 产出栈视图载体——`gc dyn → dyn / mut dyn` 与 `*gc_fn → fn` 统一报 **`E0215`**；`*gc_dyn` 同 `heap dyn` 报 `E0345`。 | `S2.4-0` / `S2.4` |
-| **Q4** | `gc` 族与 `gc(weak)` 的 `Eq` / `Hash`（`W2-14`） | **强 `gc` 取推荐、`gc(weak) T` 联动 `Q5` 取 A2**：① 按 `P-07 B.6` 修订 [next/01 §1.2](../design/specs/next/01_traits_and_generics.md)，`gc T`（及 `gc? T`）、`gc dyn Trait`、`gc fn(...)` 按底层托管对象指针身份满足 **`Eq + Hash`**（禁 `Ord`；与值 `T` 混写 `==`/`!=` 报 `E0345` 提示 `*a == *b`）；② **`gc(weak) T` 对齐 `handle T` / `arena` 族开放 C15 规范化 `Eq`**（未绑定 `null` 与已失效弱引用互判相等，禁 `Hash` / `Ord`，并入 `next/01 §1.2` 单调跳变受控例外）。 | `S2.4-0` / `S2.4` |
-| **Q5** | `gc(weak)` 可空模型与构造约束（`W2-14`） | **取 B（与 `handle T` 一致）+ 专用冗余可空码**：① **`gc(weak) T` 内建 `null`（`entry_idx = u32::MAX`）**，满足 `Default`（默认 `null`），`w == null` / `w != null` 按 C15 规范化判空（不窄化，`w is null` 模式按 `G-40` 报 `E0345`），`w.upgrade() -> gc? T` 与 `w.is_alive() -> bool` 直接在 `gc(weak) T` 上调用；② **禁止外层可空 `gc(weak)? T`**：在 [next/08 §2](../design/specs/next/08_diagnostics_registry.md) 分配专用冗余可空码 **`E_REDUNDANT_GC_WEAK_NULLABLE`**（对齐 `E0301` / `E0331`，源码与单目标别名展开报该码，无约束泛型代入后报 `E0305`）；`S2.4-0` 同步改写 `next/03 §5`（关闭附录 B 第 9 条）、`35 号 A16-P1`、`P-04 §3.3` 示例与 `next/00 §1.7`；③ [domains.jni](../../library/builtin/domains.jni) 中 `GcRef<T>` 对齐 `HeapBox<T>` 兼容 `dyn`/`fn`，`gc(weak) dyn` / `gc(weak) fn` 按组合矩阵报 **`E0304`**（泛型别名展开报 `E0305`）。 | `S2.4-0` / `S2.4` |
+| **Q4** | `gc` 族与 `gc(weak)` 的 `Eq` / `Hash`（`W2-14`） | **强 `gc` 取推荐、`gc(weak) T` 联动 `Q5` 取 A2**：① 按 `P-07 B.6` 修订 [next/01 §1.2](../design/specs/reference/03_traits_and_generics.md)，`gc T`（及 `gc? T`）、`gc dyn Trait`、`gc fn(...)` 按底层托管对象指针身份满足 **`Eq + Hash`**（禁 `Ord`；与值 `T` 混写 `==`/`!=` 报 `E0345` 提示 `*a == *b`）；② **`gc(weak) T` 对齐 `handle T` / `arena` 族开放 C15 规范化 `Eq`**（未绑定 `null` 与已失效弱引用互判相等，禁 `Hash` / `Ord`，并入 `next/01 §1.2` 单调跳变受控例外）。 | `S2.4-0` / `S2.4` |
+| **Q5** | `gc(weak)` 可空模型与构造约束（`W2-14`） | **取 B（与 `handle T` 一致）+ 专用冗余可空码**：① **`gc(weak) T` 内建 `null`（`entry_idx = u32::MAX`）**，满足 `Default`（默认 `null`），`w == null` / `w != null` 按 C15 规范化判空（不窄化，`w is null` 模式按 `G-40` 报 `E0345`），`w.upgrade() -> gc? T` 与 `w.is_alive() -> bool` 直接在 `gc(weak) T` 上调用；② **禁止外层可空 `gc(weak)? T`**：在 [next/08 §2](../design/specs/reference/15_diagnostics_registry.md) 分配专用冗余可空码 **`E_REDUNDANT_GC_WEAK_NULLABLE`**（对齐 `E0301` / `E0331`，源码与单目标别名展开报该码，无约束泛型代入后报 `E0305`）；`S2.4-0` 同步改写 `next/03 §5`（关闭附录 B 第 9 条）、`35 号 A16-P1`、`P-04 §3.3` 示例与 `next/00 §1.7`；③ [domains.jni](../../library/builtin/domains.jni) 中 `GcRef<T>` 对齐 `HeapBox<T>` 兼容 `dyn`/`fn`，`gc(weak) dyn` / `gc(weak) fn` 按组合矩阵报 **`E0304`**（泛型别名展开报 `E0305`）。 | `S2.4-0` / `S2.4` |
 | **Q6** | `g.m()` 遮蔽优先级、`own self` 码与下标（`W2-14`） | **取 A**：`g.m(...)` 优先命中 `gc T` 内建闭集（`weak`、`clone`、`eq`、`hash`；`g.clone()` 返回 `gc T` 仅 `retain`，`(*g).clone()` 深拷贝内层 `T`），未命中时脱壳一层解析 `T` 的 `self` / `mut self` 方法，同名冲突报 `E0345` / `E0346` 时附 `(*g).m(...)` 提示；调 `own self` 统一报 **`E0211`**；下标 `g[i]` / `g[i] = v` 同 `heap` 穿透一层并织入 `KA + KB`。 | `S2.4-0` / `S2.4` |
 | **Q7** | `next/03 §8.4` `for` 槽位索引脱糖归属（`W2-15`） | **取 A**：`E0208`、`E0213`、`E0215`（全部三处检查点）随 `S2.4` 落地；`§8.4` 槽位索引 `for` 脱糖在 `S2.4` 先落地 `TrivialCopy` / `SharedValue`（含 `gc U`）复制型元素遍历，`S2.5` 补齐 `UniqueMove` 元素遍历的每轮 `KB` 读访问登记。 | `S2.4` / `S2.5` |
 | **Q8** | `D127` / `D232` 与 `D289` / `D291` 排期（`W2-16`） | **取 A**：在 `S2.4` 开工前单立一张轻量编译器清障单关闭 **`D127` + `D232` + `D289` + `D291`**，与 `S2.4` 主逻辑解耦；`S2.4` 完整支持 `gc fn` / `gc dyn`（含向下转型 retain）。 | `S2.4` 前 |

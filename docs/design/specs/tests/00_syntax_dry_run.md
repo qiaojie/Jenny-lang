@@ -1,8 +1,8 @@
 # vNext 00 卷纸面推演报告：语法与控制流完整版
 
-> **推演对象**：[`../specs/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（623 行，vNext 候选规范 00 卷）
+> **推演对象**：[`../specs/00_syntax_and_control_flow.md`](../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)（623 行，vNext 候选规范 00 卷）
 > **日期**：2026-10-22
-> **方法**：与项目既往 dry-run 一致——(1) 通读推演对象全文 + 接口相关的 MVP core/01–04 与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次裁定）；(2) 设计具体 jenny 代码场景做纸面执行（遵守 v2.0 语法铁律），逐条走规范规则验证能否得出确定结论；(3) 交叉核对编译器真值源闭环（`compiler/src/grammar/ebnf_sync.ts` 消费本卷 EBNF/关键字表/优先级表，`grammar-check` 实跑）与 `compiler/GRAMMAR_CHECKLIST.md` 状态；(4) 核对与 MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) 的切片关系（真子集 / 语义漂移）。
+> **方法**：与项目既往 dry-run 一致——(1) 通读推演对象全文 + 接口相关的 MVP core/01–04 与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次裁定）；(2) 设计具体 jenny 代码场景做纸面执行（遵守 v2.0 语法铁律），逐条走规范规则验证能否得出确定结论；(3) 交叉核对编译器真值源闭环（`compiler/src/grammar/ebnf_sync.ts` 消费本卷 EBNF/关键字表/优先级表，`grammar-check` 实跑）与 `compiler/GRAMMAR_CHECKLIST.md` 状态；(4) 核对与 MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../../archive/v0.2-working-specs/specs/surface/01_syntax_control_flow.md) 的切片关系（真子集 / 语义漂移）。
 > **覆盖范围**：卷首声明的三项待推演项——§7 生成器五问闭环、§6 三轨闭包 ABI、附录 A 全量文法；外加关键字三方一致、§1.5 优先级 14 级分层、`^fn` 记法裁定、deferred 门禁注释完备性、MVP 切片关系。
 
 ---
@@ -109,7 +109,7 @@ for line in reader.lines() {
 
 ### V12. deferred 门禁注释 ↔ ebnf_sync 白名单映射一致
 
-整体 deferred（`YieldStmt`、`DelegateClause`）与部分 deferred（`FnHeader` 的 `iter`、`BaseType` 的 `in(arena)`/`^T`/`weak`/`dyn`/`*fn`/`^fn`、`AllocLiteral` 的 `^`/`*in(...)`、`PostfixOp` 的 `.await`、`ClosureExpr` 的 `*`/`^`/`in(...)`、`ScalarType` 的 `i128`/`u128`/`f16`）均带行内注释且与白名单一一对应（白名单过期或新增未分诊都会使 check 报错，防 staleness 机制有效）。附录 B.3 衔接承诺指向的三卷（[`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)、[`../specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)）均存在。✓
+整体 deferred（`YieldStmt`、`DelegateClause`）与部分 deferred（`FnHeader` 的 `iter`、`BaseType` 的 `in(arena)`/`^T`/`weak`/`dyn`/`*fn`/`^fn`、`AllocLiteral` 的 `^`/`*in(...)`、`PostfixOp` 的 `.await`、`ClosureExpr` 的 `*`/`^`/`in(...)`、`ScalarType` 的 `i128`/`u128`/`f16`）均带行内注释且与白名单一一对应（白名单过期或新增未分诊都会使 check 报错，防 staleness 机制有效）。附录 B.3 衔接承诺指向的三卷（[`../specs/01_traits_and_generics.md`](../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`../specs/02_concurrency_and_fiber.md`](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)、[`../specs/03_gc_and_managed_heap.md`](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)）均存在。✓
 
 ### V13. `.as<T>()` / `.try_as<T>()` 与类型修饰符优先级
 
@@ -129,7 +129,7 @@ for line in reader.lines() {
 
 ### 🟠-1 `|>` 与 `??` 相对优先级：与 MVP surface/01 直接矛盾，且完整版将 MVP 合法程序判为语法错误
 
-**涉及条款**：本卷 §1.5（第 12 级 `??`、第 13 级 `|>`）+ 附录 A（`PipeExpr = NullCoalesceExpr { "|>" PipeRhs }`）；MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) §1.3。
+**涉及条款**：本卷 §1.5（第 12 级 `??`、第 13 级 `|>`）+ 附录 A（`PipeExpr = NullCoalesceExpr { "|>" PipeRhs }`）；MVP [`../../mvp/specs/surface/01_syntax_control_flow.md`](../../archive/v0.2-working-specs/specs/surface/01_syntax_control_flow.md) §1.3。
 
 **场景代码**：
 
@@ -170,7 +170,7 @@ val evens = c.iter()
 
 ### 🟠-3 `ForStmt` 四种 own 组合语义未立法：`for own x in c`（借源 + 消费绑定）是击穿 core/02 §3.3 位置立法的无裁定通道
 
-**涉及条款**：本卷附录 A `ForStmt`（`["own"] Ident` 与 `"in" ["own"] Expr` 两处 `own` 独立可选）+ §4.1；MVP [`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.5、§3.3（F1）。
+**涉及条款**：本卷附录 A `ForStmt`（`["own"] Ident` 与 `"in" ["own"] Expr` 两处 `own` 独立可选）+ §4.1；MVP [`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §4.5、§3.3（F1）。
 
 **场景代码**：
 

@@ -1,40 +1,40 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: `Vec<T>` Dynamic Contiguous Array (`vec.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `core/01 §2`, `surface/03 §2`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R02 §2`, `R05 §7.1`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `Vec<T>` | `现行` | 阶段 1 (MVP) | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`next/01 §1.2`） | `core/01 §2`, `surface/03 §2` |
+| `Vec<T>` | `现行` | 阶段 1 (MVP) | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`R03 §1.2`） | `R02 §2`, `R05 §7.1` |
 
 ## 2. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `Vec<T>.new` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.with_capacity` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.push` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.pop` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.cap` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.clear` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.reserve` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.truncate` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.insert` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.remove` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
-| `Vec<T>.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
-| `Vec<T>.as_slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
-| `Vec<T>.as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | 取独占可变切片视图 `mut []T`（`mut self`）；存活期独占锁定宿主 `v` | `surface/03 §2`, `core/03 §3.1` |
-| `Vec<T>.swap` | `现行` | 阶段 1 (`P-37`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §2` |
-| `Vec<T>.extend_from_slice` | `现行` | 阶段 1 (`P-37`) | 要求 `T: NonView + Clone`（`E0515`）；克隆中途可恢复故障时逆序析构本次已克隆临时元素，原 `Vec` 完好无损 | `surface/03 §2` |
-| `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
-| `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `Vec<T>.new` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.with_capacity` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.push` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.pop` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.cap` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.is_empty` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.clear` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.reserve` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.truncate` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.insert` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.remove` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.get` | `现行` | 阶段 1 (MVP) | — | `R02 §2` |
+| `Vec<T>.get_opt` | `现行` | 阶段 1 (MVP) | — | `R02 §2` |
+| `Vec<T>.as_slice` | `现行` | 阶段 1 (MVP) | — | `R05 §7.1` |
+| `Vec<T>.as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | 取独占可变切片视图 `mut []T`（`mut self`）；存活期独占锁定宿主 `v` | `R05 §7.1`, `R09 §3.1` |
+| `Vec<T>.swap` | `现行` | 阶段 1 (`P-37`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `R05 §7.1` |
+| `Vec<T>.extend_from_slice` | `现行` | 阶段 1 (`P-37`) | 要求 `T: NonView + Clone`（`E0515`）；克隆中途可恢复故障时逆序析构本次已克隆临时元素，原 `Vec` 完好无损 | `R05 §7.1` |
+| `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
+| `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `R01 §6.2.2` |
+| `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `R01 §6.2.2` |
 
 ## 3. 声明蓝图
 

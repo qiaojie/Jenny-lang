@@ -1,5 +1,5 @@
 // ============================================================================
-// registry_sync —— 诊断码注册表（next/08）的解析、生成与校验（表面统一 S2）
+// registry_sync —— 诊断码注册表（R15）的解析、生成与校验（表面统一 S2）
 // diag-sync：注册表三张表 → registry.gen.ts（幂等）。
 // diag-check：注册表自洽 + 生成物一致 + 编译器全名已登记 + 规范码与全名一致。
 // 规范与编译器源码的扫描函数接收文本输入，测试可直接喂篡改样本。
@@ -8,9 +8,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-export const REGISTRY_DOC_REL = "docs/design/specs/next/08_diagnostics_registry.md";
+export const REGISTRY_DOC_REL = "docs/design/specs/reference/15_diagnostics_registry.md";
 export const REGISTRY_GEN_REL = "compiler/src/diagnostics/registry.gen.ts";
-export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"] as const; // 2026-10-25 目录重组：只扫规范卷，不含 specs/tests
+export const SPEC_DIRS_REL = ["docs/design/specs/reference", "docs/design/specs/candidate"] as const; // 只扫正式章与候选卷，不含 specs/tests 与 runtime
 export const COMPILER_SRC_REL = "compiler/src";
 
 export const STATUSES = ["现行", "vnext", "已分配", "待重定", "预留", "退役"] as const;
@@ -173,7 +173,7 @@ const q = (s: string | null): string => (s === null ? "null" : JSON.stringify(s)
 export function generateRegistryTs(reg: Registry): string {
   const out: string[] = [
     "// ============================================================================",
-    "// registry.gen.ts —— 由 docs/design/next/specs/08_diagnostics_registry.md 生成，禁止手改",
+    "// registry.gen.ts —— 由 docs/design/specs/reference/15_diagnostics_registry.md 生成，禁止手改",
     "// 重新生成：cd compiler && node src/jenny.ts diag-sync",
     "// 校验漂移：cd compiler && node src/jenny.ts diag-check",
     "// ============================================================================",
