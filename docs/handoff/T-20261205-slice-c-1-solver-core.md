@@ -61,6 +61,18 @@
   5. 导出副本 `regress.ts` **46 / 47 通过**（仅 `E38 检查耗时守卫` 受 2 核宿主机同期多批次高负载 `load=5.55～6.45` 墙钟抖动影响，同负载下基准 `1182a735` 实测亦 2/3 超阈值，本单零改动既有检查器）、`E16x` 3,115 条 × 5 遍差异 0、`docs_audit --all` 退出码 `0`；
   6. **台账更新：** 无需更新台账（按交接单 §2 不关闭任何既有台账，不引入 `TEMP(Txx)`）。
 
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-12-05）；**验收对象：** `0ec626e5`；**报告：** [`2026-12-05_slice_c_1_solver_core_acceptance.md`](../tests/2026-12-05_slice_c_1_solver_core_acceptance.md)；**留出探针：** [`solver_probes.ts`](../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（13 格，符合 9，不符 4）
+- **门禁：** 主控 `regress --full --with-cli` 47/47、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `464971000` 缺陷 0/0；`M1-1`～`M1-3` 验收线复现变红，`solver_diff` 端到端注入（只改 `coerce`）变红，退出码 1
+- **退回原因（本单引入，局部修复）：**
+  1. **B1**：`int ⊔ int` / `int ⊔ float` / `float ⊔ float` 合并后，等价类没有记录全部数值叶子，再遇 `null` 时被链接的叶子漏掉 `NullLift`，提交成 `i64?`，结果随合流顺序变化（H01 / H02 / H09）
+  2. **B2**：`unifyFreeWithOther` 的 `InferNullable` 分支用已链接到自身根的 `numVars[0]` 作种子，把根绑定为 `InferNullable(自身)`，`commitSession` 栈溢出（H12）
+  3. **B3**：交换律 / 结合律单测只比较根类型，没有比较叶子注解；`applyCompat` want 侧 occurs check 漏测
+- **返工清单：** 见报告 §5 第 1～5 条
+
 ---
 
 ## 完成情况汇总（返工）
@@ -74,16 +86,3 @@
   3. **B3 / V6 & 项 4（根治）**：`applyCompat` want 侧 `occursIn` 提前至 `isFullyConcrete` 之前生效；删除 Phase 2b-2 死代码 `protectedNumVars`；`solver_tests.ts` 扩展至 **39 / 39 通过**（含 `commitSession` 逐叶子交换律/结合律比对、`H01`/`H02`/`H09`/`H12`/`H13` 与 want 侧循环约束）；
   4. **提交态全量验证（`87803a91` 导出副本）**：验收留出探针 `solver_probes.ts` **13 / 13 符合**；全量 `regress.ts` **47 / 47 全绿**（含 `E37` 一致、`E38` 3/3 全部在阈值内、`E47` 39/39）；`regress --catalog` **314 / 314 一致**；`solver_diff.ts` 全 6 集 **10,971 单元 / 306,516 Core 节点，预测外差异 0**；5 刀导出副本撤回变异 **`M1-1`～`M1-4` + `V6`** 全部精准变红；`patch_census` 保持仅 `G +1`；
   5. **台账更新：** 无需更新台账。
-
-
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线：** `claude-acceptance`（2026-12-05）；**验收对象：** `0ec626e5`；**报告：** [`2026-12-05_slice_c_1_solver_core_acceptance.md`](../tests/2026-12-05_slice_c_1_solver_core_acceptance.md)；**留出探针：** [`solver_probes.ts`](../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)（13 格，符合 9，不符 4）
-- **门禁：** 主控 `regress --full --with-cli` 47/47、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `464971000` 缺陷 0/0；`M1-1`～`M1-3` 验收线复现变红，`solver_diff` 端到端注入（只改 `coerce`）变红，退出码 1
-- **退回原因（本单引入，局部修复）：**
-  1. **B1**：`int ⊔ int` / `int ⊔ float` / `float ⊔ float` 合并后，等价类没有记录全部数值叶子，再遇 `null` 时被链接的叶子漏掉 `NullLift`，提交成 `i64?`，结果随合流顺序变化（H01 / H02 / H09）
-  2. **B2**：`unifyFreeWithOther` 的 `InferNullable` 分支用已链接到自身根的 `numVars[0]` 作种子，把根绑定为 `InferNullable(自身)`，`commitSession` 栈溢出（H12）
-  3. **B3**：交换律 / 结合律单测只比较根类型，没有比较叶子注解；`applyCompat` want 侧 occurs check 漏测
-- **返工清单：** 见报告 §5 第 1～5 条
