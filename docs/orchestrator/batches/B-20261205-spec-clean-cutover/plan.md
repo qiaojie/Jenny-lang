@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-spec-clean-cutover | Spec-Clean-Cutover：正式规范全仓切流、G-56～G-58 落地、17 章零债锁死与旧目录拆除 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261205-spec-clean-cutover | [交接单](../../../handoff/T-20261205-spec-clean-cutover.md) · [流水](runs/T-20261205-spec-clean-cutover.md) |
+| T-20261205-spec-clean-cutover | Spec-Clean-Cutover：正式规范全仓切流、G-56～G-58 落地、17 章零债锁死与旧目录拆除 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261205-spec-clean-cutover | [交接单](../../../handoff/T-20261205-spec-clean-cutover.md) · [流水](runs/T-20261205-spec-clean-cutover.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261205-spec-clean-cutover | 【流程摩擦·agy-code·编码与自检】regress.ts 的 E38（check_perf_guard.ts）使用固定墙钟秒数阈值（3s/2s/5s），在 | 低 | 待处理 | [issues/T-20261205-spec-clean-cutover.md](issues/T-20261205-spec-clean-cutover.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -51,7 +51,11 @@
 ### 附 2：逐单执行流水
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：编码与自检（2026-12-05 21:45:28 +09:00）
+
+- **做了什么**：正式规范全仓切流已经全部完成并自检通过：按拍板落定了三条规范小修订，把语法、诊断、属性和内建四大真值源与全部 17 章正式规范接入零债硬门禁，并同步刷新了全仓近八百处外部链接与形式化向量元数据后拆除了旧的三套目录。实跑回归时额外抓出一处未列在交接单里的旧诊断注册表路径引用并一并修齐，提交态全部九项预检、四大真值源校验、文档体检和形式化证明审计均一次通过。唯一需要留心的是，全量回归期间本机 2 核同时在跑另外两个并行批次，导致耗时守卫探针因 CPU 争用超了墙钟阈值，本单未改任何检查器逻辑，独立验收在单载环境复跑即可确认。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h47m · 测试耗时 0s · Token 584.5k（in 507.8k / out 76.7k / think 23.2k / cache 28.59M） · 1 轮
+- **相关产出**：提交 `8f6d73fa` · [docs/log/tasks/T-20261205-spec-clean-cutover.md](../../../log/tasks/T-20261205-spec-clean-cutover.md) · [docs/handoff/T-20261205-spec-clean-cutover.md](../../../handoff/T-20261205-spec-clean-cutover.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -59,9 +63,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-spec-clean-cutover · Spec-Clean-Cutover：正式规范全仓切流、G-56～G-58 落地、17 章零债锁死与旧目录拆除
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h47m（Agent 1h47m + 测试 0s）
+- **累计 Token 与费用**：agy 584.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-cutover.md) · [交接单](../../../handoff/T-20261205-spec-clean-cutover.md) · [详细流水](runs/T-20261205-spec-clean-cutover.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 同源补齐了交接单漏列的 compiler/tools/spec_corpus.ts:61 旧诊断注册表路径（修复删旧目录后 E16 报 ENOENT），并全仓扫描 .ts 确认无其余旧规范文件名残留，复跑 E16 全绿（3093/3093）。
+  - 同步更新了 formal/JennyCore/GcCycleAudit.lean:7677 的 specRef 并经 formal_check.ts sync --mode all 统一重导出全部 3 份形式化 JSON 向量（仅 specRef/specRefs 字符串刷新，逻辑向量 0 差异，preflight 第 9 项 X1–X6 全过）。
+  - E38（check_perf_guard.ts）在全量回归期间受 2 核并发宿主机多批次满载争用（load average 6.43～7.00）墙钟超阈，本单零改动检查器逻辑，留待验收线在单载环境复核。
+  - compiler/src/jenny.ts 中 builtin-check 的终端成功提示文案仍含“与 next/10 汇总表全部一致”旧称（实际读写已 100% 切至 reference/17_builtins_registry.md），本单未动 jenny.ts，留待后续顺手刷新。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】regress.ts 的 E38（check_perf_guard.ts）使用固定墙钟秒数阈值（3s/2s/5s），在 2 核宿主机与编排器其余并行批次共跑 fuzz/impact_scan（load average 6.43～7.00）时因 CPU 争用误报超时，本单未改检查器逻辑并在单测、全量预检与任务日志中如实记录负载留待单载复验。
 <!-- ORCH:END:human_summary -->
