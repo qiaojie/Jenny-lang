@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P02 | T-20261205-jrt-profiler-a2 | 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orch | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
-| P03 | T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并：本单 JrtProfiler 切片 A | 中 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P03 | T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并：本单 JrtProfiler 切片 A | 中 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
+| Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 已拍板 | 选 A：确认 E38 为三批并发墙钟抖动，验收期单载复测 | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -80,6 +80,12 @@
 - **做了什么**：JrtProfiler 切片 A2 的代码、22 条 E45 回归测试、3+1 刀撤回变异、impact_scan（8132 文件 0 意外变化）与新种子 fuzz（健全性缺陷 0/0）都已全部通过，工作区干净（最终提交 b6d513bd）。主控预检失败的唯一一项是检查耗时守卫 E38，这是因为当前 2 核机器上同时有三个编排批次在跑全量回归（load average 高达 7.46），连未改动的 develop 基线都在同一探针上超时，而我们的代码根本没碰检查器且用户态 CPU 耗时反而略快于基线。按规则不能改测试门禁脚本，在满载下硬重跑也会再次撞墙钟超时，因此停下请你决定直接放行进独立验收，还是等机器空闲后再重跑预检。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m59s · 测试耗时 0s · Token 45.6k（in 35.6k / out 10.0k / think 5.6k / cache 1.03M） · 3 轮
 - **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 6：人工决策 Q1（选 A）（2026-12-05 23:26:43 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：确认 E38 为三批并发墙钟抖动，验收期单载复测。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -87,7 +93,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：当前等待你拍板（运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h53m（Agent 1h21m + 测试 32m21s）
 - **累计 Token 与费用**：agy 943.6k · claude 3.17M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)

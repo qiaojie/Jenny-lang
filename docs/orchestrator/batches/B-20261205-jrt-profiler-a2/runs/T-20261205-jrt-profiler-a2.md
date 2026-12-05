@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：10d75c56
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：4b2e4e93
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
 - 耗时拆解：总 1h53m（Agent 1h21m + 测试 32m21s）；消耗：agy 943.6k · claude 3.17M ($2.10)
 
 ## 状态迁移
@@ -19,6 +19,7 @@
 | 2026-12-05 21:27:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0ab1c28c |
 | 2026-12-05 22:00:25 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-05 22:03:34 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md |
+| 2026-12-05 23:26:43 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；确认 E38 为三批并发墙钟抖动，验收期单载复测 |
 
 ## 主控实测
 

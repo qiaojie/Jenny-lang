@@ -92,3 +92,12 @@
   - 新种子 fuzz `seed=289949000` 健全性缺陷 `0/0`（发现的 1 条检查器已拒变异体 `[GC_AUDIT_MISSED_ROOT]` 经 `develop` 1:1 复现并登记为 `D384`）；
   - 详见任务日志 [`docs/log/tasks/T-20261205-jrt-profiler-a2.md`](../log/tasks/T-20261205-jrt-profiler-a2.md)。
 - **未做项**：按交接单明确不做切片 B（`tools/std_test.ts`、`check_file.ts`、`benchmarks/std_probes/`）；`docs/plan/todo.md` 对应待办行留待独立验收通过后勾选。
+
+---
+
+## 人工决策记录（Q1：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并）
+
+- **选择：** A（确认 E38 为宿主机并发墙钟抖动，直接放行进入独立验收（验收期低负载复测 E38））；动作：resume（→ ACCEPTING）
+- **说明：** 确认 E38 为三批并发墙钟抖动，验收期单载复测
+- **拍板人与时间：** human，2026-12-05 23:26:43 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md`
