@@ -1,0 +1,23 @@
+pub trait Drawable {
+    fn area(self) -> i64
+}
+
+pub struct Button {
+    pub width: i64,
+    pub tag: heap i64,
+}
+
+impl Drawable for Button {
+    pub fn area(self) -> i64 { return self.width }
+}
+
+pub fn sink_val(own b: Button) -> i64 {
+    return b.width
+}
+
+pub fn bad_move_downcast(elem: dyn Drawable) -> i64 {
+    if elem is Button(b) {
+        return b.width
+    }
+    return 0
+}

@@ -1,0 +1,26 @@
+pub struct Canvas {
+    pub drawn: i64,
+}
+
+pub trait Drawable {
+    fn draw(self, mut canvas: Canvas) -> i64
+}
+
+pub struct Button {
+    pub width: i64,
+}
+
+impl Drawable for Button {
+    pub fn draw(self, mut canvas: Canvas) -> i64 {
+        canvas.drawn += 1
+        return self.width
+    }
+}
+
+pub fn render_element(elem: dyn Drawable, mut canvas: Canvas) -> i64 {
+    return elem.draw(mut canvas)
+}
+
+pub fn bad(my_gc_btn: Button, mut canvas: Canvas) -> i64 {
+    return render_element(my_gc_btn, mut canvas)
+}

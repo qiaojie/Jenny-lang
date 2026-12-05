@@ -177,6 +177,8 @@
 | [**D379**](#d379) | 非 `drop` 钩子内对结构性 `SharedValue` 字段/元素（`own b.s`、`own a[0]`、`own w.c`，其中 `s: String`、`c: gc Ctrl`）执行 `own` 时，检查器按 `core/02 §3.3` 与 `E0214-P2` 放行并保持宿主 `Alive`，但 `gen.ts` `OwnExpr` 发射 `rt.take` 调用 `moveField` 将该字段/元素标为已移出：`check` 零诊断，`jrt` 后续读取触发 `[READ_MOVED]` | `T-20261204-wave3-final-red-majors` 第 0 步 `OwnExpr` 全分类审计（基线 `eb381c62` 实测，探针 [`step0_repro.jn`](../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`/`b`/`c`） | backend/js/gen.ts（`OwnExpr` 结构性 `SharedValue` 投影与 `drop` 钩子内 `self.f` 分流） | 🔴 Major | 已验收 | `T-20261204-wave3-final-red-majors` |
 | [**D380**](#d380) | `if` / `guard` / `match` 的被测宿主写 `own o`、同时载荷写 `own` 子绑定（`if (own o) is some(own x)`、`guard (own o) is some(own x) else`、`match own o { some(own x) -> … }`，`guard (own t) is (own c, d) else`）一律误报 `E0201`（“绑定 o 已移交，不能再 own”），与 `val (own c, d) = own tmp` 放行不一致；`D376` 新增的 `E0207` 修复建议“改用 `own x`”在 `guard (own o) is some(x)` 形态下因此走不通（可绕行写 `guard o is some(own x)`） | `T-20261204-wave3-final-red-majors` 独立验收留出探针 `A5`（[报告](../tests/2026-12-04_wave3_final_red_majors_acceptance.md)），merge-base 基线 `43f6fb8f` 1:1 复现 | verify/ownership_checker.ts（模式 `own` 子绑定经 `placeRoots` 剥离宿主 `own` 后对已移交宿主重复记移交）；规范 core/02 §4.x 未写明“宿主 `own` + 载荷 `own`”组合是否合法 | 🟡 Minor | 开放 | 待排期（基线既有误拒，不触发运行违例；与本单 `D372`～`D379` 根因独立；是否合法须先核规范，有歧义则请用户裁定） |
 | [**D381**](#d381) | `new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注的内层为视图结构体（如 `struct Box { s: []i64 }`）时漏报 `E0203`，视图经 `gc` 宿主逃逸，`jrt` 报 `[STALE_REF]` | `T-20261202-s2-8-z-promotion-closeout` 独立验收（`claude-acceptance`，2026-12-04） | decl_check 构造器组合矩阵（`new gc` / 局部类型标注） | 🔴 Major | 开放 | 待排期（随 `next/03` / `D126` ② 清障） |
+| [**D382**](#d382) | `catch err` 捕获错误联合返回值（`T ! (E1 | AnyError)`）并在处理块内使用 `err` 时，`check` 抛内部错误 `TyCoverageError`（`err` 的 `IdentExpr` 无类型）；单错误 `T ! E` 与全擦除 `T!` 正常 | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | sema `catch` 绑定定型（错误联合） | 🟡 Minor | 开放 | 待排期 |
+| [**D383**](#d383) | `uncheck(v) { … }` 围栏块尾表达式（无分号的最后一条，含其内嵌 `if` 块）不做序列结构冻结检查：`v.push(1)` / `v.clear()` 落在块尾时漏报 `E0202`（`bounds_prover.ts` `scanTop` 的 `UncheckStmt` 分支只遍历 `body.stmts`） | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | verify/bounds_prover.ts | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -2606,6 +2608,32 @@
 - **修法 / 关闭条件**：让 `new gc`（及 `gc?`）构造头与函数体内局部类型标注复用签名位已有的构造器组合矩阵检查（与 `new heap` 同一入口，不另写平行判定），内层 `IsView` 报 `E0203`；补 `E0203` 正反例语料（`new gc` 构造、局部 `gc` / `gc?` 标注、`new stack` 切片与 `Vec` 切片两种来源）与 `formal_diff` 矩阵 `gc` × 视图格，并复查 `D126` ② 其余 vNext 行在函数体内位置是否同样漏查
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-04 `claude-acceptance` 于 `T-20261202-s2-8-z-promotion-closeout` 独立验收检出；merge-base 基线 `87f14ba1` 1:1 复现，属基线既有、与本单根因独立，不计入本单健全性缺陷；归属 `gc` 域（`next/03` 维持候选），不影响 `next/07`·`05`·`04` 三卷五条升格硬判据；经 `ledger_seq.ts alloc D 1 --task T-20261202-s2-8-z-promotion-closeout` 领号）
+
+### D382
+
+> **`catch err` 捕获错误联合返回值时，处理块内使用 `err` 让 `check` 抛 `TyCoverageError`**
+
+- **来源**：2026-12-05 `agy-code` 于 `T-20261205-spec-clean-1-foundation` 誊写 `R04 §3` 示例时发现并在任务日志“需留意事项（告知）”第 1 条报告；`claude-acceptance` 独立验收复现（[报告](../tests/2026-12-05_spec_clean_1_foundation_acceptance.md) §5，探针 [`defect/D382_catch_union_err_ty_coverage.jn`](../tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn)）；merge-base 基线 `6e720213` 导出副本同样崩溃，属基线既有，与本单（只新建规范文档）无关
+- **归属**：`compiler/src/sema/`（`catch` 处理块绑定 `err` 的定型；错误联合 `T ! (E1 | AnyError)` 分支）
+- **运行违例**：否（检查器崩溃，程序不被接受，失败关闭）
+- **现象**：`fn authenticate(n: i64) -> i64 ! (AuthError | AnyError)`，调用方写 `authenticate(n) catch err { if err is AuthError.Denied { … } … }`，`check` 抛 `TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（IdentExpr …）`。把返回类型改成单错误 `i64 ! AuthError` 或全擦除 `i64!` 均零诊断通过。规范 `R04 §4`（源 `core/04 §4`）允许对任意错误通道 `catch`，处理块内 `err` 的类型应为该通道的错误类型（错误联合时为联合本身，可 `is` 向下还原）
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D382_catch_union_err_ty_coverage.jn`（期望零诊断，实测抛 `TyCoverageError`）
+- **修法 / 关闭条件**：`catch` 绑定按被捕获表达式的错误通道写入 `err` 类型（覆盖错误联合），与单错误 / 全擦除走同一入口；补错误联合 `catch err` + `is` 向下还原的正例语料；修好后可把 `R04 §3` 示例中为绕开本缺陷加的 `authenticate_any` 包装层还原为直接捕获（需走规范修订流程）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-05 `claude-acceptance` 于 `T-20261205-spec-clean-1-foundation` 独立验收复现；merge-base 基线 `6e720213` 1:1 复现，属基线既有、与本单根因独立，不计入本单缺陷；经 `ledger_seq.ts alloc D 2 --task T-20261205-spec-clean-1-foundation` 领号）
+
+### D383
+
+> **`uncheck` 围栏块尾表达式漏做序列结构冻结检查（漏报 `E0202`）**
+
+- **来源**：2026-12-05 `agy-code` 于 `T-20261205-spec-clean-1-foundation` 誊写 `R04 §7.9` 反例时发现并在任务日志“需留意事项（告知）”第 1 条报告；`claude-acceptance` 独立验收复现并扩充（[报告](../tests/2026-12-05_spec_clean_1_foundation_acceptance.md) §5，探针 [`defect/D383_*.jn`](../tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/)）；merge-base 基线 `6e720213` 导出副本结果一致，属基线既有
+- **归属**：`compiler/src/verify/bounds_prover.ts`（`scanTop` 的 `UncheckStmt` 分支只遍历 `s.body.stmts`，未对 `s.body.tail` 调用 `walkFreezeBlock`）
+- **运行违例**：验收线探针未构造出越界访问——块尾之后围栏内已无语句，且证明器在 `clear` / `pop` 后自行作废长度事实（`D383_control_nontail_if_reports.jn` 同类写法与先 `clear` 后下标的写法仍报 `E0711` / `E0202`），目前判为规则漏报（假接受），不是已证实的内存违例
+- **现象**：`R04 §5.3`（源 `core/04 §5.3`）规定 `uncheck(v)` 列出的序列在围栏内结构冻结，禁 `push` / `clear` 等改长度操作（`E0202`）。实测：① `uncheck(v) { v.push(1) }`、② `uncheck(v) { out = 1  v.clear() }`（`clear` 为块尾）、③ 块尾 `if v.len() > 0 { out = v[0]  v.clear() }` 均零诊断；同样的 `if c { v.clear() }` 放在非块尾位置正确报 `E0202`
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-05_spec_clean_1_foundation_acceptance_probes/defect/D383_uncheck_tail_push.jn`（及 `D383_uncheck_tail_clear.jn`、`D383_uncheck_tail_nested_if.jn`；期望各 1 处 `E0202`，实测零诊断）
+- **修法 / 关闭条件**：`UncheckStmt` 分支对整个 `body`（含 `tail`）走 `walkFreezeBlock`，与 `stmts` 同一入口；补块尾 `push` / `clear` / 块尾 `if` 内修改三种 `E0202` 反例语料；同时排查 `bounds_prover.ts` 其他只遍历 `stmts` 的块入口
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-05 `claude-acceptance` 于 `T-20261205-spec-clean-1-foundation` 独立验收复现；merge-base 基线 `6e720213` 1:1 复现，属基线既有、与本单根因独立，不计入本单缺陷；经 `ledger_seq.ts alloc D 2 --task T-20261205-spec-clean-1-foundation` 领号）
 
 ## 临时措施
 

@@ -1,0 +1,7 @@
+pub fn bad_mutate_in_uncheck(mut v: Vec<i64>) -> isize {
+    var total: isize = 0
+    uncheck(v) {
+        total = v.len()
+    }
+    return total
+}

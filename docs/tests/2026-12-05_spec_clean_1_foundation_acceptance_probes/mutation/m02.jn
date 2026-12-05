@@ -1,0 +1,11 @@
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+    fn step(self, o: i64) -> i64 { return self.x + o }
+}
+impl B {
+    fn step(self, o: i64) -> i64 { return self.x + o }
+}
+fn bad_param<T: A | B>(a: T) -> i64 {
+    return a.step(1)
+}

@@ -1,0 +1,7 @@
+pub fn bad_uncheck(buf: []u8, i: i64) -> u8 {
+    var out: u8 = 0
+    uncheck(buf) {
+        if i >= 0 && i < buf.len() { out = buf[i] }
+    }
+    return out
+}

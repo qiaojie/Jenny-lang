@@ -1,0 +1,18 @@
+pub error LowError {
+    Lost,
+}
+
+pub error OrderError {
+    Rejected { reason: i64, parent: AnyError },
+}
+
+pub fn fail_low() -> i64! {
+    raise LowError.Lost
+}
+
+pub fn bad_wrap() -> i64 ! OrderError {
+    val n: i64 = fail_low() catch err {
+        raise OrderError.Rejected { reason: 1, parent: own err }
+    }
+    return n
+}

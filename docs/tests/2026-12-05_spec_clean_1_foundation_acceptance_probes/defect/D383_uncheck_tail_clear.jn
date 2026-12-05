@@ -1,0 +1,8 @@
+pub fn bad(mut v: Vec<i64>) -> i64 {
+    var out: i64 = 0
+    uncheck(v) {
+        out = 1
+        v.clear()
+    }
+    return out
+}

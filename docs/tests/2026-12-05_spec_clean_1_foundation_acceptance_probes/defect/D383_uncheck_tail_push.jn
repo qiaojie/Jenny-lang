@@ -1,0 +1,6 @@
+pub fn bad(mut v: Vec<i64>) -> isize {
+    uncheck(v) {
+        v.push(1)
+    }
+    return v.len()
+}

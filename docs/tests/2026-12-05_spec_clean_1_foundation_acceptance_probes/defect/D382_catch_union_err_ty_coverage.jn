@@ -1,0 +1,12 @@
+pub error AuthError { Denied }
+pub fn authenticate(n: i64) -> i64 ! (AuthError | AnyError) {
+    if n < 0 { raise AuthError.Denied }
+    return n
+}
+pub fn login_handler(n: i64) -> i64 {
+    val r: i64 = authenticate(n) catch err {
+        if err is AuthError.Denied { return -1 }
+        return -2
+    }
+    return r
+}
