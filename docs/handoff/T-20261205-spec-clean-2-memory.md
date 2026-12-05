@@ -87,3 +87,17 @@
   - `node compiler/tools/docs_audit.ts --all`：退出码 `0`（核心文档 228 文件 `0` 失效链接，新建 4 章 `0` 失效链接）；
   - 实施期回归：`cd compiler && node tools/regress.ts` **`46 / 46` 通过**（483.3 秒），`--catalog` **314 / 314 一致**；
   - `node tools/preflight.ts --task T-20261205-spec-clean-2-memory --base develop`：随日志与汇总提交后在干净提交态复验确认退出码 `0`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`，报告 [`2026-12-05_spec_clean_2_memory_acceptance.md`](../tests/2026-12-05_spec_clean_2_memory_acceptance.md)（验收对象 `1a36afa5`）
+- **合格部分**：4 章 `--check-file --zero-debt` 复测均为 0；`A1`–`A16` 零重编；`R06 附录 A` 零漏行；`R07` 17 行行序与 `KA`/`KB` 次序正确；`R09 附录 A` 保留 `from` 第二动机；`R07 §6` 按已拍板的 `P-38` Q13 同步有依据；跨章引用补核 429 处，失效 0。
+- **返工清单**（均为本单范围内的局部文字修正）：
+  1. **`R06 §6.2` 全局共享 `static` 行照 `next/02 §5.2` 原义誊写**：只允许 `ThreadLocal<T>`（同步基线），并发下另允许 `shared(mode) T`、`FiberLocal<T>`；删去“与编译期常量静态”；括注恢复为“普通标量常量请改用 `const`”。编译器对 `static LIMIT: i64 = 10` 报 `E0704`。`R06 §1`/`§4.1`、`R07 §9` 里照抄的“常量”措辞**本轮不动**，留待新登记的 `G-56` 裁定。
+  2. **替换 `R09 §5.2.7` 的空洞反例**：现示例的 `E0202` 来自窄化锁（删掉视图 `sv` 后照样报 `__narrow_0` 冻结），没测到路径级视图冻结。改用不经窄化的写法（例如字段 `ptr: heap String`，`val sv: str = holder.ptr.as_str()` 后写 `holder.ptr = new heap String.from_str("x")`，再用 `sv`），并自验：删掉 `sv` 后零诊断。
+  3. **任务日志补披露**：在“需留意事项（告知）”逐条列出 `R08 §5` 改写的源示例（`p_opt ?? make_node()` 改 `.take() ??`、`s_opt ?? ""` 改 `enum` 的 `own` 模式、`vs.get(i)` 改 `vs[0]`、窄化区 `p_opt = null` 改赋新节点、去掉模式里的 `val`）和 `R07` 第 15 行增补的诊断码，引用 `G-56`/`G-57`；删除或更正“誊写期间未发现新的跨卷实质语义矛盾”。
+  4. （建议）`R06 §6.1` 泛型约束段“`E0704`（或对应泛型约束错 `E0515`）”这种两可写法，改成单一结论，或回到源卷“违反报在实例化点”的不点码写法（实测 `T: Send` 实例化违例报 `E0515`）。
+- **新登记台账**（基线既有，不计本单缺陷）：[`G-56`](../ledger/spec_gap_ledger.md)（全局 `static` 能否放常量：`core/00`/`core/05` 与 `next/02 §5.2` 及编译器矛盾）、[`G-57`](../ledger/spec_gap_ledger.md)（`heap? T ?? default` 空位特例编译器未实现；归 `Spec-Clean-1` 的 `R02 §6`）。
