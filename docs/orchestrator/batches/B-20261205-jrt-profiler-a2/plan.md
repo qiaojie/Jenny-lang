@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,9 @@
 | P04 | T-20261205-jrt-profiler-a2 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P05 | T-20261205-jrt-profiler-a2 | 验收线退回：E45 补锁 Runtime.exit() 入口的 onScopeExiting（撤回后必须变红）：函数先声明带用户 drop 的局部，drop 体 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P06 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
-| P07 | T-20261205-jrt-profiler-a2 | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261205-jrt-profiler | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P07 | T-20261205-jrt-profiler-a2 | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261205-jrt-profiler | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P08 | T-20261205-jrt-profiler-a2 | 【流程摩擦·agy-code·编码与自检】tools/orchestrator.ts 主控预检退回与无新提交熔断口径叠加：主控预检因环境瞬时负载波动（E38）打 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P09 | T-20261205-jrt-profiler-a2 | 已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ：返工轮全部 5 项清单已完成并提交（E | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -39,6 +41,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 已拍板 | 选 A：确认 E38 为三批并发墙钟抖动，验收期单载复测 | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
 | Q02 | T-20261205-jrt-profiler-a2 | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：先不用管E38了，等任务结束之后另行修复这个测试 | [decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md) |
+| Q03 | T-20261205-jrt-profiler-a2 | 运行异常：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4  | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q3.md](decisions/T-20261205-jrt-profiler-a2_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -120,6 +123,12 @@
 - **做了什么**：用户拍板选择 A（resume）：先不用管E38了，等任务结束之后另行修复这个测试。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md)
+
+#### 步骤 12：返工修改（第 1 轮）（待用户裁定）（2026-12-06 01:32:33 +09:00）
+
+- **做了什么**：已收到你 Q2“先不用管 E38 了”的拍板并补记到任务日志（提交 cd6adfe4），返工轮所有 E45 补锁（25/25）、四刀撤回变异全红、低负载 46/46 实测与 preflight 全项都早已就绪。因为 Q2 是“无新提交”自动熔断单，选 A 只是把我送回实施阶段而不是直接进验收，而眼下机器上还有别的任务在跑全量语料检查（load average 5.48），此刻回 PASS 会再次被主控预检的 E38 卡住白等十几分钟。这里提供一个直通独立验收的选项 A，你选 A 就能按 Q2 的意思立刻进入验收复核，不再被 E38 拦路。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m48s · 测试耗时 0s · Token 29.3k（in 22.4k / out 6.9k / think 3.6k / cache 1.21M） · 6 轮
+- **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -127,15 +136,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h32m（Agent 1h58m + 测试 1h34m）
-- **累计 Token 与费用**：agy 1.19M · claude 12.08M ($6.39)
+- **结论**：当前等待你拍板（运行异常：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ）。
+- **总耗时拆解**：总 3h34m（Agent 1h59m + 测试 1h34m）
+- **累计 Token 与费用**：agy 1.22M · claude 12.08M ($6.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
 - **需你留意的任务事项（共 3 项）**：
   - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
   - 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
   - 首轮实施期新种子 fuzz（seed=289949000）复现的基线既有检查器已拒强跑 GC 审计噪声已登记为 D384（🟡 Minor，docs/ledger/compiler.md，与本单无关），本返工轮无新增台账。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orchestrator.ts 并行批执行机制冲突：E38 要求单机 2 核空闲口径的固定墙钟阈值（add500 ≤ 2s、meth400 ≤ 5s）且主控预检强制 46/46 全绿，实际三组并行批次在 2 核宿主机同时跑 regress 使 load average 达 5.5–7.5，连未改动的 develop（1182a735）都稳定触发 E38 失败卡住流转；未越界修改测试基建，已补充 HEAD 与 develop 同负载 /usr/bin/time -p 对照证据并报 NEED_HUMAN（RUNTIME_ERROR）。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负载 2.3–3.4），验收线没有手段让机器降到单载；最后改为与基线交替各跑 6 轮、并补测 user CPU 时间来判断，没能拿到单载 46/46 的实测。
+  - 【流程摩擦·agy-code·编码与自检】tools/orchestrator.ts 主控预检退回与无新提交熔断口径叠加：主控预检因环境瞬时负载波动（E38）打回 IMPLEMENTING 时，实施线无须改代码，若不制造空提交直接回 PASS 会触发“实施线声称完成，但没有产生新提交”的 RUNTIME_ERROR 熔断（Q2），且该自动熔断单默认仅提供回到 IMPLEMENTING 的 resume 选项而无直通 ACCEPTING 的选项；已补记 Q2 文档提交（cd6adfe4）并通过 NEED_HUMAN 提供 next_stage: ACCEPTING 选项承接用户拍板。
 <!-- ORCH:END:human_summary -->

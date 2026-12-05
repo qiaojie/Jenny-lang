@@ -37,3 +37,13 @@
 - 发现于：IMPLEMENTING，2026-12-06 01:06:06 +09:00
 - 现象：实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261205-jrt-profiler-a2 上没有新提交。
 
+## P8：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-12-06 01:32:33 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】tools/orchestrator.ts 主控预检退回与无新提交熔断口径叠加：主控预检因环境瞬时负载波动（E38）打回 IMPLEMENTING 时，实施线无须改代码，若不制造空提交直接回 PASS 会触发“实施线声称完成，但没有产生新提交”的 RUNTIME_ERROR 熔断（Q2），且该自动熔断单默认仅提供回到 IMPLEMENTING 的 resume 选项而无直通 ACCEPTING 的选项；已补记 Q2 文档提交（cd6adfe4）并通过 NEED_HUMAN 提供 next_stage: ACCEPTING 选项承接用户拍板。
+
+## P9：运行异常
+
+- 发现于：IMPLEMENTING，2026-12-06 01:32:33 +09:00
+- 现象：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ：返工轮全部 5 项清单已完成并提交（E45 补锁 3 处至 25/25 提交 c45ff462、返工日志与交接汇总 afbef839、Q2 补记 cd6adfe4），且已在低负载（load average 1.43）下拿到 c45ff462
+
