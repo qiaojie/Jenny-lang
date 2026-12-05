@@ -327,8 +327,8 @@
 ## 需留意事项（告知）
 
 1. **新登记基线既有台账 `D384`（`🟡 Minor`，`docs/ledger/compiler.md`）**：实施期新种子差分模糊（`seed=289949000`）命中 `E0345/E0345-P105.jn` 经「去掉类型标注」变异后检查器已拒（`E0311`/`E0312`/`E0345`）、`fuzz.ts` 绕过检查器强跑触发 `[GC_AUDIT_MISSED_ROOT]`，在 `develop`（`1182a735`）导出副本 1:1 逐字复现（健全性缺陷 `0/0`），与本单 `JrtProfiler A2` 无关，已按 `ledger_seq.ts alloc D` 领号独立登记待排期。
-2. **宿主机并发负载导致 `E38` 墙钟超时波动**：全量 `regress.ts` 中 `E1`～`E37`、`E39`～`E46`（45/46）及 `--catalog`（314/314）全部通过；仅墙钟耗时守卫 `E38`（`check_perf_guard.ts`）因宿主机 2 核并发编排批次负载（`load average 5.47–6.08`）在待验分支与 `develop` 基线两侧均呈现 1:1 同幅超阈值（`2/3`），且本单未改动任何检查器代码，建议独立验收在低负载窗口复测 `E38`。
+2. **宿主机并发负载导致 `E38` 墙钟超时波动**：全量 `regress.ts` 中 `E1`～`E37`、`E39`～`E46`（45/46）及 `--catalog`（314/314）全部通过；仅墙钟耗时守卫 `E38`（`check_perf_guard.ts`）因宿主机 2 核并发编排批次负载（`load average 5.47–7.46`）在待验分支与 `develop` 基线两侧均呈现 1:1 同幅超阈值（主控预检第 1 次重试同样 `45/46`、仅 `E38` `1/3` 超阈值；补充 `/usr/bin/time -p` 实测 `meth400` 探针 `HEAD 0ab1c28c` 为 `real 8.24s / user 4.81s / sys 0.35s`，`develop 1182a735` 为 `real 7.72s / user 5.39s / sys 0.36s`，本单 `user` 耗时反而略低于基线且未改动任何检查器代码），建议在低负载窗口复测 `E38` 或直接放行进入独立验收。
 
 ## 流程摩擦
 
-无
+1. `compiler/tools/check_perf_guard.ts`（`regress E38`）与 `tools/orchestrator.ts` 并行批执行机制冲突：`E38` 要求在单机 2 核空闲口径下的固定墙钟阈值内通过（`add500 ≤ 2s`、`meth400 ≤ 5s`），且编排器主控预检在 `IMPLEMENTING → ACCEPTING` 间强制要求 `regress.ts` 46/46 全绿，实际多批次（`B-20261205-spec-clean-cutover`、`B-20261205-slice-c-solver`、`B-20261205-jrt-profiler-a2`）在 2 核宿主机上并发跑 `regress.ts` 使 `load average` 达 `5.5–7.5`，连未改动的 `develop`（`1182a735`）都稳定触发 `E38` 失败导致主控预检卡住；因严禁越界修改测试基建，已补充 `HEAD` 与 `develop` 同负载 `/usr/bin/time -p` 对照证据并通过 `NEED_HUMAN`（`RUNTIME_ERROR`）上报请用户裁定放行或错峰重跑。
