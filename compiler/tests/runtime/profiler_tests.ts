@@ -1433,8 +1433,7 @@ test "closure_depth_and_calls" {
   assert.equal(rep1.wholeTest.t1.byDomain.heapBoxes, 1);
   assert.equal(rep1.targetInclusive.t1.byDomain.heapBoxes, 0, "早退后 targetDepth 必须归 0，外层 heap 绝不污染 targetInclusive");
   assert.equal(rep1.targetInclusive.t1.traffic.userDropHooks, 1, "loop_early_return 内自有局部 Spy.drop 归 targetInclusive");
-  // loop_early_return 中循环外局部 _outer 的 Spy.drop 在块 exit 入口弹循环帧后执行，不计入循环内
-  assert.equal(rep1.targetInclusive.t1.inLoopSemanticAllocs, 0);
+  // 注：loop_early_return 中外层局部 drop 不误入 inLoopAbstractSteps / topLoops.steps 的精确断言由 10d 锁定（含 return/?/raise 三路径）
 
   const rep2 = o2.profile!;
   assert.equal(rep2.wholeTest.t2.closureCalls, 2, "两层嵌套闭包应计 closureCalls === 2");
@@ -1553,6 +1552,130 @@ test "t_clean_after_rec_viol" {
   assert.deepEqual(oCleanV.profile!.topFunctions, []);
   assert.deepEqual(oCleanV.profile!.topLoops, []);
   assert.equal(oCleanV.profile!.targetInclusive!.t2.abstractSteps, 0);
+});
+
+test("10d. Runtime.exit() 入口 onScopeExiting 精确锁：循环内 return/?/raise 早退时外层局部用户 drop 步数绝不误入被打断循环与 inLoop*（撤回 V3）", () => {
+  const spec = {
+    decl: `
+module a2.exit_drop_loop
+pub error Boom { Fail }
+pub struct StepDrop { pub seed: i64 }
+impl StepDrop {
+  pub fn drop(own self) -> void
+}
+pub fn always_fail() -> i64 ! Boom
+pub fn ret_in_loop_with_drop() -> i64
+pub fn try_in_loop_with_drop() -> i64 ! Boom
+pub fn raise_in_loop_with_drop() -> i64 ! Boom
+`,
+    impl: `
+module a2.exit_drop_loop
+
+impl StepDrop {
+  pub fn drop(own self) -> void {
+    // 含循环外算术 + 小循环，确保 drop 本身产生显著可计步数
+    var acc: i64 = self.seed + 1
+    var k: i64 = 0
+    while k < 3 {
+      acc = acc + k
+      k = k + 1
+    }
+    val _fin: i64 = acc + 2
+  }
+}
+
+pub fn always_fail() -> i64 ! Boom {
+  raise Boom.Fail
+}
+
+pub fn ret_in_loop_with_drop() -> i64 {
+  val _outer: StepDrop = StepDrop { seed: 10 }
+  var i: i64 = 0
+  while i < 5 {
+    if i == 1 {
+      return 42
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+pub fn try_in_loop_with_drop() -> i64 ! Boom {
+  val _outer: StepDrop = StepDrop { seed: 20 }
+  var i: i64 = 0
+  while i < 5 {
+    if i == 1 {
+      val _x: i64 = always_fail()?
+    }
+    i = i + 1
+  }
+  return 0
+}
+
+pub fn raise_in_loop_with_drop() -> i64 ! Boom {
+  val _outer: StepDrop = StepDrop { seed: 30 }
+  var i: i64 = 0
+  while i < 5 {
+    if i == 1 {
+      raise Boom.Fail
+    }
+    i = i + 1
+  }
+  return 0
+}
+`,
+    tests: `
+test "t_ret_in_loop_drop" {
+  val r: i64 = ret_in_loop_with_drop()
+  assert(r == 42)
+}
+
+test "t_try_in_loop_drop" {
+  val r: i64 = try_in_loop_with_drop() catch _ { -1 }
+  assert(r == -1)
+}
+
+test "t_raise_in_loop_drop" {
+  val r: i64 = raise_in_loop_with_drop() catch _ { -2 }
+  assert(r == -2)
+}
+`,
+  };
+  const ld = compileChecked(spec, { profile: true }, 1_000_000, { emitProfileHooks: true }, ["a2.exit_drop_loop"]);
+
+  const cases = [
+    { idx: 0, label: "return 早退", expOuterSteps: 6, expDropLoopSteps: 10, expInLoop: 16 },
+    { idx: 1, label: "? 早退", expOuterSteps: 7, expDropLoopSteps: 10, expInLoop: 17 },
+    { idx: 2, label: "raise 早退", expOuterSteps: 6, expDropLoopSteps: 10, expInLoop: 16 },
+  ];
+  for (const c of cases) {
+    const o = runSingleTest(ld, c.idx);
+    assert.equal(o.kind, "pass", `${c.label}: ${o.detail}`);
+    const rep = o.profile!;
+    assert.ok(rep.targetInclusive !== null);
+    assert.equal(rep.targetInclusive.t1.traffic.userDropHooks, 1, `${c.label}: userDropHooks 应为 1`);
+    // topLoops 有且仅有 2 条：被打断的 while 循环（trips === 2）与 StepDrop.drop 内循环（trips === 3）
+    assert.equal(rep.topLoops.length, 2, `${c.label}: 应有被打断循环与 drop 内部循环共 2 条`);
+    const outerLoop = rep.topLoops.find((l) => l.trips === 2);
+    const dropLoop = rep.topLoops.find((l) => l.trips === 3);
+    assert.ok(outerLoop !== undefined && dropLoop !== undefined, `${c.label}: topLoops=${JSON.stringify(rep.topLoops)}`);
+    assert.equal(
+      outerLoop.steps,
+      c.expOuterSteps,
+      `${c.label}: 被打断循环 steps 不得吸收外层 StepDrop.drop 步数（got=${outerLoop.steps}, dropLoop=${dropLoop.steps}, wholeInLoop=${rep.wholeTest.t2.inLoopAbstractSteps}, targetInLoop=${rep.targetInclusive.t2.inLoopAbstractSteps}）`,
+    );
+    assert.equal(dropLoop.steps, c.expDropLoopSteps, `${c.label}: StepDrop.drop 内循环 steps 应为 ${c.expDropLoopSteps}`);
+    assert.equal(
+      rep.wholeTest.t2.inLoopAbstractSteps,
+      c.expInLoop,
+      `${c.label}: wholeTest.inLoopAbstractSteps 应精确等于被打断循环与 drop 内循环之和（外层 drop 循环外步数不得误入）`,
+    );
+    assert.equal(
+      rep.targetInclusive.t2.inLoopAbstractSteps,
+      c.expInLoop,
+      `${c.label}: targetInclusive.inLoopAbstractSteps 应精确等于 ${c.expInLoop}`,
+    );
+  }
 });
 
 // ============================================================================
@@ -1740,6 +1863,68 @@ test "target_local_user_drop_attributed_to_target" {
   const oNoTarget = runSingleTest(ldNoTarget, 4);
   assert.equal(oNoTarget.kind, "pass");
   assert.equal(oNoTarget.profile!.targetInclusive, null, "未传 targetModKeys 时 targetInclusive 应为 null");
+});
+
+test("11b. 测试体 curModKey=\"<test>\" 精确锁：直接调用测试体闭包不计入 targetInclusive，作为回调传入目标函数时计入（撤回 V4）", () => {
+  const spec = {
+    decl: `
+module a2.test_closure_mod
+pub fn apply_cb(x: i64, f: fn(i64) -> i64) -> i64
+`,
+    impl: `
+module a2.test_closure_mod
+pub fn apply_cb(x: i64, f: fn(i64) -> i64) -> i64 {
+  return f(x) + 1
+}
+`,
+    tests: `
+test "t_closure_direct" {
+  val cb: fn(i64) -> i64 = fn(v: i64) -> i64 {
+    var s: i64 = v
+    var i: i64 = 0
+    while i < 3 {
+      s = s + i
+      i = i + 1
+    }
+    return s
+  }
+  val r: i64 = cb(10)
+  assert(r == 13)
+}
+
+test "t_closure_cb" {
+  val cb: fn(i64) -> i64 = fn(v: i64) -> i64 {
+    var s: i64 = v
+    var i: i64 = 0
+    while i < 3 {
+      s = s + i
+      i = i + 1
+    }
+    return s
+  }
+  val r: i64 = apply_cb(10, cb)
+  assert(r == 14)
+}
+`,
+  };
+  const ld = compileChecked(spec, { profile: true }, 1_000_000, { emitProfileHooks: true }, ["a2.test_closure_mod"]);
+
+  const oDirect = runSingleTest(ld, 0);
+  assert.equal(oDirect.kind, "pass", oDirect.detail);
+  const wDirect = oDirect.profile!.wholeTest;
+  const tDirect = oDirect.profile!.targetInclusive!;
+  assert.ok(wDirect.t2.abstractSteps > 0);
+  assert.equal(wDirect.t2.closureCalls, 1, "直接调用测试体闭包在 wholeTest 中应计 1 次闭包调用");
+  assert.equal(tDirect.t2.abstractSteps, 0, "测试体直接调用闭包不得被归入 targetInclusive.abstractSteps（curModKey 须为 <test>）");
+  assert.equal(tDirect.t2.totalCalls, 0, "测试体直接调用闭包不得被归入 targetInclusive.totalCalls");
+  assert.equal(tDirect.t2.closureCalls, 0, "测试体直接调用闭包不得被归入 targetInclusive.closureCalls");
+
+  const oCb = runSingleTest(ld, 1);
+  assert.equal(oCb.kind, "pass", oCb.detail);
+  const tCb = oCb.profile!.targetInclusive!;
+  assert.ok(tCb.t2.abstractSteps > 0, "测试体闭包作为回调传入目标函数时须计入 targetInclusive.abstractSteps");
+  assert.equal(tCb.t2.totalCalls, 2, "apply_cb + 回调闭包共 2 次调用计入 targetInclusive");
+  assert.equal(tCb.t2.closureCalls, 1, "回调闭包计入 targetInclusive.closureCalls === 1");
 });
 
 // ============================================================================
@@ -1963,6 +2148,93 @@ test "arena_elide_conservation" {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("12c. 热点榜次级排序键精确锁：topFunctions(inclusiveSteps↓) 与 topLoops(trips↓) 优先于 fnKey/site 字典序（撤回 V6 / V7）", () => {
+  const spec = {
+    decl: `
+module a2.hotspot_tiebreak
+pub fn fn_helper(x: i64) -> i64
+pub fn fn_a_leaf(x: i64) -> i64
+pub fn fn_z_caller(x: i64) -> i64
+pub fn loop_tie_steps() -> i64
+`,
+    impl: `
+module a2.hotspot_tiebreak
+
+pub fn fn_helper(x: i64) -> i64 {
+  var s: i64 = x
+  var i: i64 = 0
+  while i < 5 {
+    s = s + i
+    i = i + 1
+  }
+  return s
+}
+
+// 名称 fn_a_leaf 字典序排在 fn_z_caller 之前，且测试中先调用 fn_a_leaf；
+// 令两者 selfSteps 严格相等，而 fn_z_caller 因调用 fn_helper 具有更大 inclusiveSteps
+pub fn fn_a_leaf(x: i64) -> i64 {
+  return x + 1
+}
+
+pub fn fn_z_caller(x: i64) -> i64 {
+  return fn_helper(x)
+}
+
+pub fn loop_tie_steps() -> i64 {
+  var s: i64 = 0
+  // 第 1 个循环（行号更小、先执行）：trips=2，单轮 6 步（cond + 5 语句），总 steps = 2*6 + 1 = 13
+  var a: i64 = 0
+  while a < 2 {
+    s = s + a
+    s = s + 1
+    s = s + 2
+    s = s + 3
+    a = a + 1
+  }
+  // 第 2 个循环（行号更大、后执行）：trips=4，单轮 3 步（cond + 2 语句），总 steps = 4*3 + 1 = 13
+  var b: i64 = 0
+  while b < 4 {
+    s = s + b
+    b = b + 1
+  }
+  return s
+}
+`,
+    tests: `
+test "tiebreak_secondary_keys" {
+  val r1: i64 = fn_a_leaf(5)
+  val r2: i64 = fn_z_caller(5)
+  val r3: i64 = loop_tie_steps()
+  assert(r1 == 6 && r2 == 15 && r3 == 19)
+}
+`,
+  };
+  const ld = compileChecked(spec, { profile: true }, 1_000_000, { emitProfileHooks: true }, ["a2.hotspot_tiebreak"]);
+  const o = runSingleTest(ld, 0);
+  assert.equal(o.kind, "pass", o.detail);
+  const rep = o.profile!;
+
+  const fns = rep.topFunctions;
+  const idxZ = fns.findIndex((e) => e.fnKey === "fn_z_caller");
+  const idxA = fns.findIndex((e) => e.fnKey === "fn_a_leaf");
+  assert.ok(idxZ >= 0 && idxA >= 0, `topFunctions=${JSON.stringify(fns)}`);
+  const zE = fns[idxZ]!;
+  const aE = fns[idxA]!;
+  assert.equal(zE.selfSteps, aE.selfSteps, `fn_z_caller 与 fn_a_leaf 必须具有相同 selfSteps（z=${zE.selfSteps}, a=${aE.selfSteps}）`);
+  assert.ok(zE.inclusiveSteps > aE.inclusiveSteps, `fn_z_caller.inclusiveSteps(${zE.inclusiveSteps}) 须大于 fn_a_leaf(${aE.inclusiveSteps})`);
+  assert.ok(idxZ < idxA, `topFunctions 次级排序键 inclusiveSteps↓ 必须让 fn_z_caller 排在 fn_a_leaf 前（实际 idxZ=${idxZ}, idxA=${idxA}）`);
+
+  const loops = rep.topLoops.filter((l) => l.trips === 2 || l.trips === 4);
+  assert.equal(loops.length, 2, `topLoops=${JSON.stringify(rep.topLoops)}`);
+  const lLow = loops.find((l) => l.trips === 2)!;
+  const lHigh = loops.find((l) => l.trips === 4)!;
+  assert.equal(lHigh.steps, lLow.steps, `两个对比循环必须具有相同 steps（highTrips=${lHigh.steps}, lowTrips=${lLow.steps}）`);
+  assert.ok(lHigh.site > lLow.site, `高 trips 循环行号(${lHigh.site})须大于低 trips 循环(${lLow.site})以对抗 site 升序`);
+  const idxHigh = rep.topLoops.findIndex((l) => l.site === lHigh.site);
+  const idxLow = rep.topLoops.findIndex((l) => l.site === lLow.site);
+  assert.ok(idxHigh < idxLow, `topLoops 次级排序键 trips↓ 必须让高 trips 循环排在低 trips 循环前（实际 idxHigh=${idxHigh}, idxLow=${idxLow}）`);
 });
 
 console.log(`\nprofiler_tests：${passed} / ${passed} 通过。`);
