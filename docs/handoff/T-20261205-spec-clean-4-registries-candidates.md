@@ -108,3 +108,13 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-05 11:53:17 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方与日期：** claude-acceptance，2026-12-05；待验提交 `8e61fcaa`
+- **报告：** [`docs/tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md`](../tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md)
+- **独立复测：** `R14`–`R16` `--check-file --zero-debt` 退出码均为 0；`R17` 按 `Q1 = A` 验真（D3=D3f=D5=0，805 条 D1 全部位于 4 对 `BUILTIN_*` 标记内，标记外 0 条）；四套解析器对拍的机读字段 0 差异（49 / 14 / 144、144 / 28 / 27、11，`R17` 回填字节一致）；3 刀撤回变异全部被抓到；`scanSpecDocs` / `scanSpecAttributes` 0 问题；`docs_audit --all` 退出码 0；范围 0 越界。
+- **告知（切流单须知）：** 任务日志自报 `R14` 的“3 处 `note` / 14 处注释”不准，实测为 **7 级 `note`**（0 起下标 `[1,2,3,6,8,9,11]`）与 **46 条产生式注释**不同，都是体例卡要求的补丁标签清理与必要的引用修正，不改语法；`Spec-Clean-Cutover` 跑 `grammar-sync` 时，`jenny_grammar.spec.ts` 应出现 7 条 `note` 变化（已在临时副本预演）。`R14` `ScalarType` 注释“受 E0109 门禁”对应已拍板未落地的 `D161`；`C01 §5.1` 同步基例行须由 `Spec-Clean-2` 的 `R06 §6.1` 完整承接。详见报告“需留意事项（告知）”。
