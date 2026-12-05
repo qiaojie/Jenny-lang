@@ -1,0 +1,49 @@
+module m2
+
+impl Pt {
+  @operator("+")
+  pub fn add(self, o: Pt) -> Pt {
+    var s: i64 = 0
+    var i: i64 = 0
+    while i < 3 {
+      s = s + 1
+      i = i + 1
+    }
+    return Pt { x: self.x + o.x + s - 3 }
+  }
+  pub fn scan(self, n: i64) -> i64 ! Boom {
+    var i: i64 = 0
+    while i < 10 {
+      if i == n { raise Boom.Bad }
+      i = i + 1
+    }
+    return i
+  }
+}
+
+impl Spy {
+  pub fn drop(own self) -> void {
+    var i: i64 = 0
+    while i < 2 {
+      i = i + 1
+    }
+  }
+}
+
+pub fn apply(f: fn(i64) -> i64, n: i64) -> i64 {
+  return f(n)
+}
+
+pub fn after_try(n: i64) -> i64 {
+  val p: Pt = Pt { x: 0 }
+  val r: i64 = p.scan(n) catch _ { 3 }
+  return r
+}
+
+pub fn fill(mut v: Vec<i64>, n: i64) {
+  var i: i64 = 0
+  while i < n {
+    v.push(i)
+    i = i + 1
+  }
+}

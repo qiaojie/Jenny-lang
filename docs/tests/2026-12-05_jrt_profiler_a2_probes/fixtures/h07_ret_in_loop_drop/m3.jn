@@ -1,0 +1,20 @@
+module m3
+
+impl Spy {
+  pub fn drop(own self) -> void {
+    var i: i64 = 0
+    while i < 5 {
+      i = i + 1
+    }
+  }
+}
+
+pub fn ret_in_loop(n: i64) -> i64 {
+  val s: Spy = Spy { id: 1 }
+  var i: i64 = 0
+  while i < 10 {
+    if i == n { return i }
+    i = i + 1
+  }
+  return s.id
+}
