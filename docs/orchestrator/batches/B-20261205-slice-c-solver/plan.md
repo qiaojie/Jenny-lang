@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
+| T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
 | T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
@@ -54,7 +54,13 @@
 ### 附 2：逐单执行流水
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261205-slice-c-1-solver-core · 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts）
+
+#### 步骤 1：编码与自检（2026-12-05 21:51:56 +09:00）
+
+- **做了什么**：切片 C 的第一单底座已经搭好：新建了独立的局部双向约束求解器核心模块，暂时还没有接入现有编译器主流程，不会影响任何已有行为。同时配齐了 33 项专项单测（登记为新门禁 E47）和一套离线双树逐节点对拍工具，实测全仓近一万一千个测试单元、三十多万个语法树节点与基线完全零差异，四刀撤回变异也全部精准拦住。提交前自检和全仓影响面扫描全部通过；唯一需要说明的是，跑全量回归时机器同时跑着其他任务负载偏高，耗时守卫 E38 在基线和当前分支上都因墙钟抖动超时，验收线在空闲时复跑即可核实。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h42m · 测试耗时 0s · Token 595.9k（in 475.0k / out 120.9k / think 32.1k / cache 21.45M） · 1 轮
+- **相关产出**：提交 `118eb9c8` · [docs/log/tasks/T-20261205-slice-c-1-solver-core.md](../../../log/tasks/T-20261205-slice-c-1-solver-core.md) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -62,11 +68,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-slice-c-1-solver-core · 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h42m（Agent 1h42m + 测试 0s）
+- **累计 Token 与费用**：agy 595.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-1-solver-core.md) · [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [详细流水](runs/T-20261205-slice-c-1-solver-core.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 本单零修改既有生产检查器，但 G4 期间 2 核宿主机受并发批次高负载（load 5.55～9.07）影响，E38 检查耗时守卫在提交态（2.61s/3.48s/9.93s）与基准 1182a735（2.61s/4.34s/13.53s）均 2/3 超阈值，请验收线在低负载窗口复验 E38。
+  - 为保证 solver_diff.ts 矩阵与模糊输入同源，向 compiler/tools/soundness_matrix.ts 与 compiler/tools/fuzz.ts 各新增只读 --emit-units=<path> 选项，不影响任何既有 CLI 与门禁行为。
 
 #### T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
 
