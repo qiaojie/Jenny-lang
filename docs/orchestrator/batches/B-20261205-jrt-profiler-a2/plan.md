@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -135,6 +135,18 @@
 - **做了什么**：用户拍板选择 A（resume）：直接进入独立验收复核。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q3.md](decisions/T-20261205-jrt-profiler-a2_Q3.md)
+
+#### 步骤 14：独立返工复核（PASS_WITH_NOTES）（2026-12-06 02:11:50 +09:00）
+
+- **做了什么**：这轮返工只补了测试，没改实现：上次指出的三类没锁住的逻辑，现在都有专门的用例。分别是循环里提前退出时外层变量的析构归属、测试体里直接调用的闭包不算目标模块开销、热点榜的次级排序规则。我把这四处代码再逐个删掉试了一遍，新测试每次都准确报错，说明真的锁住了；上一轮已经在全语料上核对过实现正确，这次源码没动，结论照旧有效。主控的全量回归 46 项全过（包括之前因机器繁忙超时的 E38），所以给出“已验收”。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m35s · 测试耗时 35m6s · Token 1.84M（in 16 / out 9.0k / think 1.5k / cache 1.59M） · $2.38 · 9 轮
+- **相关产出**：提交 `6bfd41c9` · [docs/tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md](../../../tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 15：合入本地 develop 并关闭（2026-12-06 02:11:53 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（2bdbc13f，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `2bdbc13f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -142,14 +154,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h34m（Agent 1h59m + 测试 1h34m）
-- **累计 Token 与费用**：agy 1.22M · claude 12.08M ($6.39)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 4h11m（Agent 2h2m + 测试 2h9m）
+- **累计 Token 与费用**：agy 1.22M · claude 13.91M ($8.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
   - 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
   - 首轮实施期新种子 fuzz（seed=289949000）复现的基线既有检查器已拒强跑 GC 审计噪声已登记为 D384（🟡 Minor，docs/ledger/compiler.md，与本单无关），本返工轮无新增台账。
+  - 开 --profile 后宿主 JS 栈溢出前能递归的深度少约 3%（E0347-N3 的 stepCount 3788→3676，结论相同）；贴着栈上限的深递归程序可能出现加了 --profile 才溢出的情况，切片 B 需要知道。
+  - E38 的 meth400 在 2 核多批次并发时余量只有 0.1–0.7s，本轮主控实测虽然 46/46，但按用户 Q2 裁定，这个测试留待任务结束后另行修复，需要单独排期。
+  - 同一个包里有同名自由函数时，topFunctions.fnKey 显示的是生成器改名后的名字（如 work~case / work~case·a），归属正确，只是展示名不是源码写法。
+  - todo.md 只勾选了 §4.4 的“切片 A2”一行；§1 进行中列表里的 std 轨 B 切片 A2 那一行正文还串着切片 B 和 Pilot，勾选会被误读成后续也完成了，所以没勾，留给计划维护方在波次出口处理。
+  - D384（基线既有，🟡 Minor）仍开放，与本单无关。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orchestrator.ts 并行批执行机制冲突：E38 要求单机 2 核空闲口径的固定墙钟阈值（add500 ≤ 2s、meth400 ≤ 5s）且主控预检强制 46/46 全绿，实际三组并行批次在 2 核宿主机同时跑 regress 使 load average 达 5.5–7.5，连未改动的 develop（1182a735）都稳定触发 E38 失败卡住流转；未越界修改测试基建，已补充 HEAD 与 develop 同负载 /usr/bin/time -p 对照证据并报 NEED_HUMAN（RUNTIME_ERROR）。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负载 2.3–3.4），验收线没有手段让机器降到单载；最后改为与基线交替各跑 6 轮、并补测 user CPU 时间来判断，没能拿到单载 46/46 的实测。
