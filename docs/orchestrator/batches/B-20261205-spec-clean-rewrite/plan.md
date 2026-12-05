@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
+| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
@@ -35,7 +35,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261205-spec-clean-4-registries-candidates | 范围变更：开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实 | 待拍板 | — | [decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md](decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md) |
+| Q01 | T-20261205-spec-clean-4-registries-candidates | 范围变更：开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实 | 已拍板 | 选 A：按推荐 | [decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md](decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -70,6 +70,12 @@
 - **做了什么**：开工实测时发现交接单对第 17 章（内建登记表）定下了两条互相打架的硬门槛：一边要求严禁改动内建蓝图文件、表格内容必须与蓝图自动生成结果逐字一致，另一边又要求单文件零债工具对它返回 0 违例；但蓝图里目前还有 805 处旧规范编号，单文件模式下必然全部报错失败。为避免自行放宽门槛或擅自改源码，我保持工作区干净先停下来请您拍板口径，推荐按既定方案保留零改源码隔离，把第 17 章标记内表格的旧编号留到最终切流单统一刷新，本单只验标记外正文零债和回填逐字一致。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m6s · 测试耗时 0s · Token 182.5k（in 161.6k / out 21.0k / think 14.4k / cache 1.78M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261205-spec-clean-4-registries-candidates.md](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [docs/handoff/T-20261205-spec-clean-4-registries-candidates.md](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-05 11:53:17 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md](decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -77,7 +83,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-spec-clean-4-registries-candidates · Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写
 
-- **结论**：当前等待你拍板（范围变更：开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 4m6s（Agent 4m6s + 测试 0s）
 - **累计 Token 与费用**：agy 182.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [详细流水](runs/T-20261205-spec-clean-4-registries-candidates.md)

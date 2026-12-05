@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-spec-clean-4-registries-candidates.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-spec-clean-rewrite
-- 工作分支：orch/T-20261205-spec-clean-4-registries-candidates；最新提交：dfdaaa0b
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261205-spec-clean-4-registries-candidates；最新提交：35d8bbb4
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 4m6s（Agent 4m6s + 测试 0s）；消耗：agy 182.5k
 
 ## 状态迁移
@@ -15,6 +15,7 @@
 | 2026-12-05 11:42:00 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-05 11:42:01 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261205-spec-clean-4-registries-candidates 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-05 11:46:11 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md |
+| 2026-12-05 11:53:17 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 
 ## 主控实测
 

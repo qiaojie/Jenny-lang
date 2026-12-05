@@ -84,3 +84,12 @@
 - **机读对拍复测**：在导出副本独立重跑上述四套机读解析器对拍与 `--check-file --zero-debt`，确认 `R14`–`R17` 与旧真值源逻辑数据 0 差异；
 - **1:1 防漏条核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.11（§1.1–§1.6 & 附录 A）、§3.13、§3.14（§3.3）、§3.17、§3.19–§3.21，重点抽查 `R14 §1.4` ASI 块尾值规则、`R15`/`R16` 新短代号映射准确性、`C01 §1.6` 异步帧完整度与 `C01 §5`/`§7.2` 并发边界；
 - **范围检查**：确认旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码与 `library/` 严格零改动。
+
+---
+
+## 人工决策记录（Q1：开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实）
+
+- **选择：** A（(推荐) 维持 SC0-Q7=A 与零改源码/蓝图隔离，微调本单 R17 零债验真口径并明确 R14 说明/注释引文更新口径）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-05 11:53:17 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md`
