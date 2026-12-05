@@ -1,0 +1,47 @@
+# T-20261205-slice-c-1-solver-core：切片 C-1 —— 局部双向约束求解器底座（`solver.ts`）、单测（`E47`）与离线双树对拍工具（`solver_diff.ts`）
+
+- **来自 / 交给：** 用户拍板（2026-12-02 确认 `C-1`～`C-4` 四单串行拆法与 `Q1`/`Q2`/`Q3` 全选 A）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
+- **所属批次：** [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 1 / 4 单，串行，`step0_required: false`）
+- **分支和起点：** `orch/T-20261205-slice-c-1-solver-core`，起点 `origin/develop`
+- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d`，[复核报告 3](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
+- **落地的提案：** 无（不改语言语义的内部架构重构铺垫单）。
+- **关联台账：** 本单为底座铺垫，**不关闭任何台账**（`D41`/`D139`/`D308`/`D282`/`D331`/`D327`/`D347`/`D348`/`D349` 分别在 `C-2`/`C-3`/`C-4` 关闭）。
+
+---
+
+## 1. 要做什么
+
+1. **新建局部双向约束求解器模块 `compiler/src/verify/decl_check/solver.ts`**（本单暂不接入生产检查主流程，零既有行为变化）：
+   - 完整实现设计卡 §3.1–§3.2 数据结构与求解核：
+     - `InferTy`、`InferVarKind`（`int`、`float`、`null`、`opt_int`、`opt_float`、`general`）、`hasNaturalType(t)` 门控谓词；
+     - 封闭约束集 `Constraint`（`Equal`、`Compat`、`Join`、`PeerEq`、`Coalesce`、`Shift`、`InstCall`、`InstCtor`、`TypeSetLit`、`LiteralCheck`）；
+     - Union-Find 路径压缩、对称 `unifyJoin`（含表 1 全部组合与规则 N / 规则 P）、Phase 2a 定点求解 → Phase 2b 整侧 `hasNaturalType` 门控兜底 → Phase 2c 未解失败关闭（`E0312` / `E0345` / `E0518` 且 `errored = true` 不叠报）→ Phase 2d `zonk()` 消解；
+     - 严格守住设计卡 §4 防线：**`FC-1`**（`assertNoInferVar` 零 `InferVar` 泄露入 Core AST）、**`FC-3`**（`Fixed(Int) ⊔ Free(?float)` 直接 `E0313`，绝不宽化 `f64`）、**`FC-4`**（无自然型字面量必报 `E0312` 且与 `E0345` 零叠报）、**`FC-5`**（`?null`/`?opt_*` 禁绑 `generic_param`，按 `D122` 报 `E0345`）、**`FC-12`**（`SolveSession` 仅存于单次调用栈，严格零模块级可变状态，过 `E37`）。
+   - 关于会话内节点映射数据结构：按设计卡 §2.2 与 §5.3 如实选型并登记（若用 `Map<Expr, InferTy>` 在日志如实注明为单语句局部对象；若用线性数组 `slots` 须出于顺序回写性能考虑，严禁以规避 `patch_census` 为理由）。
+2. **新建求解器单元测试 `compiler/tests/sema/solver_tests.ts` 并顺延登记为 `E47`**：
+   - 覆盖并查集路径压缩、`unifyJoin` 交换律/结合律、容器嵌套递归合流、`hasNaturalType` 门控、`r01`～`r10` 与 `s01`～`s04` 全部 14 格约束模型（含 `s03` `E0313`、`s04` 保持 2 条 `E0345`、`D349` `?opt_float` 遇 `i64?` 报 `E0313`、`D347` `generic_param` 遇 `?null` 报 `E0345` 且不叠报 `E0312`）、`TypeSetLit`、`FC-1` 断言；
+   - 在 `compiler/tools/regress.ts` 顺延登记 **`E47`**（当前 `HEAD` 已用到 `E46`，见 `regress.ts:171`），并同步登记进 `docs/design/specs/tests/regression_catalog.md`（确保 `regress --catalog` 一致）。
+3. **新建离线双树逐节点对拍工具 `compiler/tools/solver_diff.ts`**（设计卡 §5.1）：
+   - 只读 CLI 工具：接收 `--base <ref>`（在临时 `git archive` 导出副本上运行基准树）与当前工作树，各自子进程逐单元、逐 Core 表达式节点比对规范化后的 `e.ty`、`e.coerce`、`e.inst`、`ForStmt.{iterFn,itemTy,secondTy}`、`CatchExpr.binderTy`、`PatternLiteral.ty` 与全部诊断多重集（码、位置、条数）；
+   - 覆盖全集：`spec_corpus`、35 号 K0 语料、`library/`、`benchmarks/`、`SH/` 88 格、`E28`/`E29`、`E32` 转换网格与可选 `--fuzz-seed <n>`；
+   - 支持白名单配置与精确退出码（白名单外任一差异返回退出码 `1`，零差异返回 `0`）；单测或自检须包含设计卡 `M1-4` 注入差异验红。
+
+---
+
+## 2. 不做什么
+
+1. 本单**不接入**现行 `verify/decl_check/check.ts`、`synth.ts`、`call_sig.ts` 主流程，不修改既有编译器检查行为；
+2. 不修改 `core/ast.ts` 或 `NON_CHILD_KEYS`；
+3. 不修改 `docs/design/specs/`（除 `docs/design/specs/tests/regression_catalog.md` 新增 `E47` 行外）、`library/`、`formal/`；
+4. 不关闭任何既有台账，不引入生产期 `JENNY_SOLVER_SHADOW` 双跑开关或 `TEMP(Txx)`。
+
+---
+
+## 3. 完成标准（提交态全绿）
+
+1. `cd compiler && node tests/sema/solver_tests.ts` 退出码 `0`；
+2. `cd compiler && node tools/solver_diff.ts --base <merge-base>`（与基线对拍自身）预测外差异 **0**，退出码 `0`；
+3. `cd compiler && node tools/regress.ts`（含新增 `E47` 与 `E37 state_guard`）全项通过；`node tools/regress.ts --catalog` 一致；
+4. 导出副本上执行设计卡 §5.4 `C-1` 全部 4 刀撤回变异 **`M1-1`～`M1-4`**，4 刀全部精准变红并记入任务日志；
+5. 任务日志逐号回填适用防线（`FC-1`/`FC-3`/`FC-4`/`FC-5`/`FC-12`）的 `文件:行号` 及 `patch_census.py` 实测；
+6. `node tools/preflight.ts --task T-20261205-slice-c-1-solver-core --base develop` 与 `node compiler/tools/docs_audit.ts --all` 均退出码 `0`。
