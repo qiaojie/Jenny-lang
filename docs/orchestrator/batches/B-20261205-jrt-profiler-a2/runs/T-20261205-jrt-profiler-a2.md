@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：55eef456
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 14m37s（Agent 14m37s + 测试 0s）；消耗：agy 378.1k · claude 3.17M ($2.10)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：ec3a2c09
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h18m（Agent 1h18m + 测试 0s）；消耗：agy 898.0k · claude 3.17M ($2.10)
 
 ## 状态迁移
 
@@ -16,7 +16,13 @@
 | 2026-12-05 20:08:57 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261205-jrt-profiler-a2 与独立 worktree，先做第 0 步 |
 | 2026-12-05 20:19:16 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 b0d62258 并推送 |
 | 2026-12-05 20:24:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-05 21:27:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0ab1c28c |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
+- 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
