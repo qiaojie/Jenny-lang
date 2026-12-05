@@ -84,3 +84,37 @@
 - **机读对拍复测**：在导出副本独立重跑上述四套机读解析器对拍与 `--check-file --zero-debt`，确认 `R14`–`R17` 与旧真值源逻辑数据 0 差异；
 - **1:1 防漏条核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.11（§1.1–§1.6 & 附录 A）、§3.13、§3.14（§3.3）、§3.17、§3.19–§3.21，重点抽查 `R14 §1.4` ASI 块尾值规则、`R15`/`R16` 新短代号映射准确性、`C01 §1.6` 异步帧完整度与 `C01 §5`/`§7.2` 并发边界；
 - **范围检查**：确认旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码与 `library/` 严格零改动。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-12-05）
+- **核心提交**：`ccd0d2f1`（新建 `docs/design/specs/reference/{14,15,16,17}_*.md` 与 `docs/design/specs/candidate/{01,02}_*.md`，共 6 文件 / 2,351 行 / 339,814 字节；旧规范、源码、生成物、`library/` 与台账严格零改动）
+- **决策记录**：[`Q1`（选 A）](../orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md)——维持 `SC0-Q7 = A` 与零改源码/蓝图隔离，`R17` 改验标记外 `D1=0`、`D3=D3f=D5=0` 与 `backfillNext10Doc` 字节级一致（805 处标记内旧卷 `spec` 留第 4 单统一刷新）；`R14` 允许同步更新 `§1.5` 说明列与附录 A 注释中的旧卷号为 `Rxx §y` / `C01 §y`
+- **自检实测**：
+  - 单章零债：`R14`、`R15`、`R16` 运行 `spec_audit.ts --check-file <章> --zero-debt` 均退出码 `0`（`D1=D3=D3f=D5=0`）；`R17` 按 `Q1 = A` 验真通过（`D3=D3f=D5=0`、标记外 `D1=0`、0 失效相对链接、805 处标记内旧卷引用）；`C01`/`C02` 相对链接 `D1=0`；
+  - 四套机读解析器对拍：`R14`（49 关键字 / 14 级 / 144 产生式，0 违规）、`R15`（144 码 / 28 别名 / 27 故障名，0 违规）、`R16`（11 属性，0 违规）、`R17`（`backfillNext10Doc` 字节级一致，72 类 / 5 错误 / 44 常量 / 551 方法，0 违规）全部 100% 逻辑等价；
+  - 诊断码与属性补盲：`scanSpecDocs` 与 `scanSpecAttributes` 扫检新建 6 文件均为 `0` 违例；
+  - 文档与回归：`docs_audit.ts --all` 退出码 `0`（核心 228 文件 0 失效链接，本单 6 文件 0 失效链接）；`regress.ts` `46 / 46` 通过（478.4s）；`regress.ts --catalog` `314 / 314` ID 一致；
+- **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-4-registries-candidates.md`](../log/tasks/T-20261205-spec-clean-4-registries-candidates.md)（含逐节 1:1 勾单、空 `impact-predict` 清单、需留意事项与流程摩擦）
+
+---
+
+## 人工决策记录（Q1：开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实）
+
+- **选择：** A（(推荐) 维持 SC0-Q7=A 与零改源码/蓝图隔离，微调本单 R17 零债验真口径并明确 R14 说明/注释引文更新口径）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-05 11:53:17 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方与日期：** claude-acceptance，2026-12-05；待验提交 `8e61fcaa`
+- **报告：** [`docs/tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md`](../tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md)
+- **独立复测：** `R14`–`R16` `--check-file --zero-debt` 退出码均为 0；`R17` 按 `Q1 = A` 验真（D3=D3f=D5=0，805 条 D1 全部位于 4 对 `BUILTIN_*` 标记内，标记外 0 条）；四套解析器对拍的机读字段 0 差异（49 / 14 / 144、144 / 28 / 27、11，`R17` 回填字节一致）；3 刀撤回变异全部被抓到；`scanSpecDocs` / `scanSpecAttributes` 0 问题；`docs_audit --all` 退出码 0；范围 0 越界。
+- **告知（切流单须知）：** 任务日志自报 `R14` 的“3 处 `note` / 14 处注释”不准，实测为 **7 级 `note`**（0 起下标 `[1,2,3,6,8,9,11]`）与 **46 条产生式注释**不同，都是体例卡要求的补丁标签清理与必要的引用修正，不改语法；`Spec-Clean-Cutover` 跑 `grammar-sync` 时，`jenny_grammar.spec.ts` 应出现 7 条 `note` 变化（已在临时副本预演）。`R14` `ScalarType` 注释“受 E0109 门禁”对应已拍板未落地的 `D161`；`C01 §5.1` 同步基例行须由 `Spec-Clean-2` 的 `R06 §6.1` 完整承接。详见报告“需留意事项（告知）”。
