@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -38,7 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 已拍板 | 选 A：确认 E38 为三批并发墙钟抖动，验收期单载复测 | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
-| Q02 | T-20261205-jrt-profiler-a2 | 运行异常：实施线声称完成，但没有产生新提交 | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md) |
+| Q02 | T-20261205-jrt-profiler-a2 | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：先不用管E38了，等任务结束之后另行修复这个测试 | [decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +114,12 @@
 - **做了什么**：返工轮的全部测试锁与文档收口（c45ff462、afbef839）无需再改，此前导出副本已在低负载（load average 1.43）下实测 E38 3/3 全绿与全量 regress 46/46 通过。本次主控预检第 1 次失败仍是 45/46、仅 E38 在瞬时并发任务（spec_corpus --fast）期间波动超阈值；目前该瞬时任务已结束，现直接提交 PASS 触发主控预检复跑以进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m21s · 测试耗时 0s · Token 22.3k（in 19.9k / out 2.5k / think 1.8k / cache 922.8k） · 5 轮
 - **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 11：人工决策 Q2（选 A）（2026-12-06 01:30:34 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：先不用管E38了，等任务结束之后另行修复这个测试。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -121,7 +127,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：当前等待你拍板（运行异常：实施线声称完成，但没有产生新提交）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 3h32m（Agent 1h58m + 测试 1h34m）
 - **累计 Token 与费用**：agy 1.19M · claude 12.08M ($6.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
