@@ -11,10 +11,10 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) |
-| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) |
-| T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) |
-| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) |
+| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
+| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
+| T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
+| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -62,5 +62,41 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
 <!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+#### T-20261205-spec-clean-4-registries-candidates · Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写
+
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [详细流水](runs/T-20261205-spec-clean-4-registries-candidates.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261205-spec-clean-2-memory · Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-2-memory.md) · [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [详细流水](runs/T-20261205-spec-clean-2-memory.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261205-spec-clean-1-foundation · Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-1-foundation.md) · [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [详细流水](runs/T-20261205-spec-clean-1-foundation.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261205-spec-clean-3-domains · Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-3-domains.md) · [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [详细流水](runs/T-20261205-spec-clean-3-domains.md)
+- **需你留意的任务事项**：无。
+<!-- ORCH:END:human_summary -->
