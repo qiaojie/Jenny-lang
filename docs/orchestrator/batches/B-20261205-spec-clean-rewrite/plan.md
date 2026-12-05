@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
+| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
@@ -26,7 +26,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261205-spec-clean-4-registries-candidates | 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
 | P02 | T-20261205-spec-clean-4-registries-candidates | 开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实：任务 T-20261205-spec- | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
-| P03 | T-20261205-spec-clean-4-registries-candidates | 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` | 低 | 待处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
+| P03 | T-20261205-spec-clean-4-registries-candidates | 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -83,6 +83,12 @@
 - **做了什么**：按您拍板的决策 A，已完成第四篇全部 4 份机读真值源章（语法、诊断码、属性、内建登记表）和 2 份远期候选卷（并发纤程、域际迁移与 FFI 草案）的净版誊写，彻底清除了旧版删除线和历史补丁，同时严守了旧规范、编译器源码、内建蓝图和台账零改动。四套机读解析器干跑对拍全部 0 违规且与旧真值源逻辑完全等价，前 3 份真值源章单文件零债全过，内建登记表满足标记外零债且与蓝图自动回填字节级一致。全量回归 46 项、文档链接审计和全仓 8112 个文件的影响扫描全部零异常通过，已提交日志与交接汇总，等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m46s · 测试耗时 0s · Token 343.4k（in 259.5k / out 83.9k / think 20.7k / cache 10.27M） · 2 轮
 - **相关产出**：提交 `c46a074a` · [docs/log/tasks/T-20261205-spec-clean-4-registries-candidates.md](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [docs/handoff/T-20261205-spec-clean-4-registries-candidates.md](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-05 12:26:11 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-4-registries-candidates。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m58s
+- **相关产出**：提交 `08bc6cd4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,8 +96,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-spec-clean-4-registries-candidates · Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 26m51s（Agent 26m51s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 36m49s（Agent 26m51s + 测试 9m58s）
 - **累计 Token 与费用**：agy 525.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [详细流水](runs/T-20261205-spec-clean-4-registries-candidates.md)
 - **需你留意的任务事项（共 2 项）**：
