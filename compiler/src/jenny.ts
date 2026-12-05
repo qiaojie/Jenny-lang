@@ -386,6 +386,37 @@ function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
     lines.push(
       `  ${o.name}${flagStr}: T1(allocs=${t1.totalSemanticAllocs}, clones=${t1.traffic.explicitClones}, checks=${t1.safetyChecks.handleGuardAcquires + t1.safetyChecks.arenaRtChecks + t1.safetyChecks.fenceBorrows + t1.safetyChecks.gcKaGuards + t1.safetyChecks.gcKbGuards + t1.safetyChecks.boundsChecks}, topo=${t1.topology.l1WindowOrSeqHits}/${t1.topology.l2ContigRandomJumps}/${t1.topology.l3SingleHopChases}/${t1.topology.l4DoubleHopHandleChases}) T2(steps=${t2.abstractSteps}, vecRealloc=${t2.simVecReallocs}, space=${sp}, locality=${loc})`,
     );
+    if (rep.targetInclusive !== null) {
+      const tt1 = rep.targetInclusive.t1;
+      const tt2 = rep.targetInclusive.t2;
+      const tmd = tt2.memoryDomain;
+      const tsp = tmd.spaceEfficiency === null ? "n/a" : tmd.spaceEfficiency.toFixed(3);
+      const tloc = tmd.localityScore === null ? "n/a" : tmd.localityScore.toFixed(3);
+      const tchecks =
+        tt1.safetyChecks.handleGuardAcquires +
+        tt1.safetyChecks.arenaRtChecks +
+        tt1.safetyChecks.fenceBorrows +
+        tt1.safetyChecks.gcKaGuards +
+        tt1.safetyChecks.gcKbGuards +
+        tt1.safetyChecks.boundsChecks;
+      lines.push(
+        `    target(allocs=${tt1.totalSemanticAllocs}, clones=${tt1.traffic.explicitClones}, checks=${tchecks}, elidedArena=${tt1.safetyChecks.arenaDynamicElidedHits}, steps=${tt2.abstractSteps}, calls=${tt2.totalCalls}, trips=${tt2.totalLoopTrips}, space=${tsp}, locality=${tloc})`,
+      );
+    }
+    if (rep.topFunctions.length > 0) {
+      const fnBrief = rep.topFunctions
+        .slice(0, 3)
+        .map((f) => `${f.fnKey}(self=${f.selfSteps},incl=${f.inclusiveSteps},calls=${f.calls})`)
+        .join(", ");
+      lines.push(`    topFns: ${fnBrief}`);
+    }
+    if (rep.topLoops.length > 0) {
+      const lpBrief = rep.topLoops
+        .slice(0, 3)
+        .map((l) => `${l.site}(steps=${l.steps},trips=${l.trips})`)
+        .join(", ");
+      lines.push(`    topLoops: ${lpBrief}`);
+    }
   }
   return lines.join("\n");
 }
@@ -478,8 +509,21 @@ function cmdRun(args: string[]): number {
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
       ...(profile ? { profile: true } : {}),
     },
-    { elideArenaChecks },
+    profile ? { elideArenaChecks, emitProfileHooks: true } : { elideArenaChecks },
   );
+  // 切片 A2（核对补充 4）：使用与 inputs[].file 完全一致的入口/配对路径从 ld.fileModKeys 构造去重 targetModKeys
+  let targetModKeys: string[] | undefined;
+  if (profile) {
+    const entryPaths = [file];
+    const sib = siblingPath(file);
+    if (sib !== null && existsSync(sib) && files.includes(sib)) entryPaths.push(sib);
+    const modSet = new Set<string>();
+    for (const ep of entryPaths) {
+      const mk = ld.fileModKeys[ep];
+      if (mk !== undefined) modSet.add(mk);
+    }
+    if (modSet.size > 0) targetModKeys = [...modSet];
+  }
   const decls = collectDecls(inputs.map((i) => i.ast));
   const outcomes: TestOutcome[] = [];
   if (fnName !== null) {
@@ -488,11 +532,11 @@ function cmdRun(args: string[]): number {
       console.error(`未找到自由函数 ${fnName}`);
       return 1;
     }
-    outcomes.push(drive(ld, d, decls));
+    outcomes.push(drive(ld, d, decls, 0, targetModKeys));
   } else if (args.includes("--all")) {
-    for (const d of decls.fns.values()) outcomes.push(drive(ld, d, decls));
+    for (const d of decls.fns.values()) outcomes.push(drive(ld, d, decls, 0, targetModKeys));
   } else {
-    for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn));
+    for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn, targetModKeys));
   }
   const bad = outcomes.filter((o) => RUN_NOT_PASS.includes(o.kind));
   const guardReport: GcGuardAuditReport = ld.gcGuardAuditReport ?? {

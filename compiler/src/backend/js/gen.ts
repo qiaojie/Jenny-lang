@@ -125,6 +125,8 @@ export interface GenOptions {
   readonly arenaElidePolicy?: ArenaElidePolicy;
   /** 设计卡 R3 一致性守卫观测钩子：记录生成器按借用位发射的 `get()` 源码 span（无模块级状态） */
   readonly onArenaBorrowGet?: (span: SourceSpan) => void;
+  /** JrtProfiler 切片 A2：是否发射函数/闭包帧、循环标签后退栈与 Arena 动态消检计数钩子（默认 false，关态逐字节 0 diff） */
+  readonly emitProfileHooks?: boolean;
 }
 
 export interface GenResult {
@@ -135,6 +137,8 @@ export interface GenResult {
   readonly typeQuery: RtTypeQuery;
   /** Arena 后端静态检查发射与消除统计 */
   readonly arenaStats: ArenaEmitterStats;
+  /** JrtProfiler 切片 A2：各输入文件（GenInput.file）经 stampInputs 后的精确模块键映射 */
+  readonly fileModKeys: Readonly<Record<string, string>>;
   /** next/03 §8.6 第 10 条：守卫点位调试审计报告（来自共用降级层 lower/gc_guards.ts） */
   readonly gcGuardAuditReport: GcGuardAuditReport;
   /** 共用降级层产物（供 run.ts 自动驱动查 typeIdx 与测试核对 typeTable） */
@@ -301,6 +305,8 @@ interface FnCtx {
   readonly d0: string;
   /** 帧入口的帧栈分配水位（S2.1：return / raise / ? 出口恢复，next/07 §3.1） */
   readonly smark: string;
+  /** JrtProfiler 切片 A2：当前函数/闭包帧标识变量名（仅 emitProfileHooks=true 且非测试壳时设置） */
+  readonly profFrameVar?: string;
   readonly ensures: readonly Expr[];
   readonly olds: Map<Expr, string>;
   readonly typeParams: readonly string[];
@@ -523,6 +529,10 @@ export class JsGen {
   private readonly unsupported: string[] = [];
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
+  /** JrtProfiler 切片 A2：是否发射旁路帧/循环/消检钩子（独立计数器防关态 tmpN 偏移） */
+  private readonly emitProfileHooks: boolean;
+  private profTmpN = 0;
+  private curModKey = "<main>";
   /** 本次生成的唯一谓词索引（gc 与非 gc 程序均构建，供 isViewExprType 共享检查器同一谓词；零模块级状态） */
   private predIndex: PredIndex | null = null;
   /** S2.6-3：本次生成的共用 GC 降级产物与默认方法展开上下文（零模块级状态） */
@@ -537,7 +547,8 @@ export class JsGen {
     const policy =
       opts.arenaElidePolicy ??
       (opts.elideArenaChecks === true ? createArenaElidePolicy() : NO_ELIDE_POLICY);
-    this.arenaEmit = new ArenaEmitter(policy);
+    this.emitProfileHooks = opts.emitProfileHooks === true;
+    this.arenaEmit = new ArenaEmitter(policy, this.emitProfileHooks);
     this.onArenaBorrowGet = opts.onArenaBorrowGet;
   }
 
@@ -571,6 +582,13 @@ export class JsGen {
     this.pkgRootId = inputs[0]?.ast.pkgId;
     // 第一个输入的模块键：无 `module` 头的输入（配对蓝图）与它同模块
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
+    const fileModKeys: Record<string, string> = {};
+    for (const inp of inputs) {
+      const mk = modKeyIn(inp.ast, modHead);
+      if (fileModKeys[inp.file] === undefined || inp.ast.module !== null) {
+        fileModKeys[inp.file] = mk;
+      }
+    }
     const genFiles = inputs.map((i) => i.ast);
     const genKeys = referencedKeys(genFiles);
     installNameTable(genFiles, genKeys);
@@ -650,6 +668,7 @@ export class JsGen {
     }
     for (const inp of inputs) {
       this.file = inp.file;
+      this.curModKey = modKeyIn(inp.ast, modHead);
       for (const it of inp.ast.items) {
         if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
         if (it.kind === "ImplDecl") this.emitImpl(it);
@@ -658,6 +677,7 @@ export class JsGen {
     const tests: string[] = [];
     for (const inp of inputs) {
       this.file = inp.file;
+      this.curModKey = "<test>";
       inp.ast.items.forEach((it, i) => {
         if (it.kind === "BlueprintTestBlock") tests.push(this.emitTest(it, `T_${tests.length}_${i}`));
         if (it.kind === "BlueprintAssert") tests.push(this.emitAssert(it, `A_${tests.length}_${i}`));
@@ -732,6 +752,7 @@ export class JsGen {
       unsupported: this.unsupported,
       typeQuery,
       arenaStats: this.arenaEmit.stats,
+      fileModKeys,
       gcGuardAuditReport: this.gcState.lower?.guardAuditReport ?? {
         schemaVersion: 1,
         entries: [],
@@ -2053,6 +2074,15 @@ export class JsGen {
       this.emit(`const ${d0} = rt.depth;`);
       this.emit(`const ${smark} = rt.stackMark();`);
       this.emit(`rt.enter(true);`);
+      const isTestShell = planKeyOverride !== undefined && planKeyOverride.kind === "BlueprintTestBlock";
+      let profFrameVar: string | undefined;
+      if (this.emitProfileHooks && !isTestShell) {
+        profFrameVar = "__pf";
+        const fnKey = owner !== null ? `${owner}.${d.name}` : dn;
+        this.emit(
+          `const ${profFrameVar} = rt.profEnter(${JSON.stringify(fnKey)}, ${JSON.stringify(this.curModKey)}, ${this.site(d.span)}, false);`,
+        );
+      }
       const sfVar = gcPlan !== null && gcPlan.needsShadowFrame && gcPlan.directSlots.length > 0 ? `$sf${this.tmpN++}` : null;
       if (sfVar !== null) {
         const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
@@ -2067,6 +2097,7 @@ export class JsGen {
         ...(isCurDropHook ? { isDropHook: true } : {}),
         d0,
         smark,
+        ...(profFrameVar !== undefined ? { profFrameVar } : {}),
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
         olds: new Map(),
         typeParams: tps.map((tp) => tp.name),
@@ -2125,7 +2156,7 @@ export class JsGen {
   private fallOffEnd(ret: ReturnSpec | null, span: SourceSpan): void {
     const t = ret?.type ?? null;
     const isVoid = t === null || (t.kind === "TypeName" && t.path.length === 1 && t.path[0] === "void");
-    if (isVoid) this.emitReturn(null, span);
+    if (isVoid) this.emitReturn(null, span, true);
     else this.emit(`throw new J.TypeConfusion("jrt：非 void 函数没有返回值就走到末尾 @" + ${this.site(span)});`);
   }
 
@@ -2508,6 +2539,14 @@ export class JsGen {
     this.emit(`const ${d0} = rt.depth;`);
     this.emit(`const ${smark} = rt.stackMark();`);
     this.emit(`rt.enter(true);`);
+    let profFrameVar: string | undefined;
+    if (this.emitProfileHooks) {
+      profFrameVar = "__pf";
+      const fnKey = `closure@${e.span.startLine}:${e.span.startCol}`;
+      this.emit(
+        `const ${profFrameVar} = rt.profEnter(${JSON.stringify(fnKey)}, ${JSON.stringify(this.curModKey)}, ${st}, true);`,
+      );
+    }
     const sfVar = clPlan !== null && clPlan.needsShadowFrame && clPlan.directSlots.length > 0 ? `$sf${this.tmpN++}` : null;
     if (sfVar !== null) {
       const slotNames = JSON.stringify(clPlan!.directSlots.map((s) => s.name));
@@ -2521,6 +2560,7 @@ export class JsGen {
       ret: clRet,
       d0,
       smark,
+      ...(profFrameVar !== undefined ? { profFrameVar } : {}),
       ensures: [],
       olds: new Map(),
       // R7-B2：闭包体继承外层函数的 __td 序——`fn f<T>(…){ fn[]…{ sz<T>() } }`
@@ -2543,9 +2583,9 @@ export class JsGen {
       const out = `$cr${this.tmpN++}`;
       this.emit(`let ${out};`);
       this.block(e.body, out);
-      this.emitReturnCode(e.body.tail !== null ? out : null, e.body.span);
+      this.emitReturnCode(e.body.tail !== null ? out : null, e.body.span, true);
     } else {
-      this.emitReturn(e.body, e.body.span);
+      this.emitReturn(e.body, e.body.span, true);
     }
     this.popScope();
     this.close(";");
@@ -2595,14 +2635,14 @@ export class JsGen {
     for (const e of es) walk(e);
   }
 
-  private emitReturn(value: Expr | null, span: SourceSpan): void {
+  private emitReturn(value: Expr | null, span: SourceSpan, isNormalTail = false): void {
     const f = this.fn;
     if (f === null) throw new Error("gen：return 不在函数内");
-    this.emitReturnCode(value !== null ? this.retValue(value, f.ret?.type ?? null) : null, span);
+    this.emitReturnCode(value !== null ? this.retValue(value, f.ret?.type ?? null) : null, span, isNormalTail);
   }
 
   /** 以已求值的值返回：定型、ensures、双轨返回中保根、退出作用域、弹出影子帧、包装 Result（设计卡 FC-9 / 机制 3） */
-  private emitReturnCode(code: string | null, span: SourceSpan): void {
+  private emitReturnCode(code: string | null, span: SourceSpan, isNormalTail = false): void {
     const f = this.fn;
     if (f === null) throw new Error("gen：return 不在函数内");
     const st = this.site(span);
@@ -2665,6 +2705,10 @@ export class JsGen {
     const retExpr = f.fallible
       ? `rt.retOk(${v}${retSlot !== null ? `, ${retSlot}, ${st}` : ""})`
       : v;
+    // 切片 A2（核对补充 6）：正常尾 profExit 放在 unwindTo/stackRestore 之后、return 紧前（幂等空操作，确保局部析构与用户 drop 计入本帧）
+    if (isNormalTail && f.profFrameVar !== undefined) {
+      this.emit(`rt.profExit(${f.profFrameVar});`);
+    }
     this.emit(`return ${retExpr};`);
   }
 
@@ -3269,11 +3313,38 @@ export class JsGen {
     return this.patNames(q.pattern).length > 0;
   }
 
+  private emitProfLoopEnter(st: string): string | null {
+    if (!this.emitProfileHooks) return null;
+    const v = `__pl${this.profTmpN++}`;
+    this.emit(`const ${v} = rt.profLoopEnter(${st});`);
+    return v;
+  }
+
+  private emitProfLoopIter(loopVar: string | null): void {
+    if (loopVar !== null) this.emit(`rt.profLoopIter(${loopVar});`);
+  }
+
+  private emitProfLoopExit(loopVar: string | null): void {
+    if (loopVar !== null) this.emit(`rt.profLoopExit(${loopVar});`);
+  }
+
   private whileStmt(s: Extract<Stmt, { kind: "WhileStmt" }>): void {
     const st = this.site(s.span);
     const lp = this.loopCtx(s.label);
+    const pl = this.emitProfLoopEnter(st);
     this.open(`${lp.js}: while (true)`);
     this.emit(`rt.tick();`);
+    this.whileStmtBody(s, st, lp, pl);
+    this.close();
+    this.emitProfLoopExit(pl);
+  }
+
+  private whileStmtBody(
+    s: Extract<Stmt, { kind: "WhileStmt" }>,
+    st: string,
+    lp: LoopCtx,
+    pl: string | null,
+  ): void {
     // while-is：模式匹配定出口，命中绑定逐迭代声明（与 if is 同一路径，E0347-P1）
     const cond = s.cond;
     if (cond.kind === "IsTestExpr") {
@@ -3286,11 +3357,11 @@ export class JsGen {
         const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
         this.emit(`rt.tend(${m}, ${st});`);
         this.emit(`if (${mm} === null) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+        this.emitProfLoopIter(pl);
         this.loops.push(lp);
         this.block(s.body, null);
         this.loops.pop();
         this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-        this.close();
         return;
       }
       // D373：引入绑定的 while-is 用两层作用域（外层托管条件临时宿主，内层持绑定与 GC 守卫），
@@ -3301,6 +3372,7 @@ export class JsGen {
       const p = anchored.place;
       const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
       this.emit(`if (${mm} === null) { rt.releaseTempExclFrom(${wMark}); rt.unwindTo(${lp.outer}, ${st}); rt.stackRestore(${lp.smark}, ${st}); break; }`);
+      this.emitProfLoopIter(pl);
       this.emit(`rt.enter();`);
       this.pushScope();
       this.emitGcPatGuardIfBorrowed(anchored.goVar, mm, cond.pattern, st, "all", cond);
@@ -3316,7 +3388,6 @@ export class JsGen {
       this.popScope();
       this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-      this.close();
       return;
     }
     if (cond.kind === "BinaryExpr" && cond.op === "&&") {
@@ -3328,13 +3399,13 @@ export class JsGen {
         this.pushScope();
         this.seqCond(cond, () => this.emit(`rt.tend(${m}, ${st}); rt.exit(${st}); rt.stackRestore(${lp.smark}, ${st}); break;`), st);
         this.emit(`rt.tend(${m}, ${st});`);
+        this.emitProfLoopIter(pl);
         this.loops.push(lp);
         this.loopBodyStmts(s.body);
         this.loops.pop();
         this.popScope();
         this.emit(`rt.exit(${st});`);
         this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-        this.close();
         return;
       }
       // D373：含绑定的 && 合取链逐项区分——引入绑定的 is 用独立外层临时作用域 + 内层绑定作用域，无绑定合取项立刻 tend
@@ -3345,13 +3416,13 @@ export class JsGen {
         st,
         true,
       );
+      this.emitProfLoopIter(pl);
       this.loops.push(lp);
       this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
       this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-      this.close();
       return;
     }
     const m = `$m${this.tmpN++}`;
@@ -3365,6 +3436,7 @@ export class JsGen {
       this.emit(`const ${hit} = (rt.val(${targetVal}, ${st}) !== null);`);
       this.emit(`rt.tend(${m}, ${st});`);
       this.emit(`if (!${hit}) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+      this.emitProfLoopIter(pl);
       this.emit(`rt.enter();`);
       this.pushScope();
       const ngCell = `$ng${this.tmpN++}`;
@@ -3376,7 +3448,6 @@ export class JsGen {
       this.popScope();
       this.emit(`rt.exit(${st});`);
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-      this.close();
       return;
     }
     const c = this.gp(s.cond).code;
@@ -3384,12 +3455,12 @@ export class JsGen {
     this.emit(`rt.tend(${m}, ${st});`);
     // S2.1：cond 也属迭代级折叠域（next/07 §4）——退出循环前恢复迭代水位
     this.emit(`if (!$c${this.tmpN++}) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+    this.emitProfLoopIter(pl);
     this.loops.push(lp);
     this.block(s.body, null);
     this.loops.pop();
     // 迭代回边：本次迭代的 new stack 分配至此失效
     this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
-    this.close();
   }
 
   private loopCtx(label: string | null): LoopCtx {
@@ -3435,9 +3506,11 @@ export class JsGen {
       const hi = this.tmp(this.coerce(hiRaw, rangeTy, itInner.right.span));
       const i = `$i${this.tmpN++}`;
       this.emit(`let ${i} = rt.val(${lo}, ${st});`);
+      const plRange = this.emitProfLoopEnter(st);
       this.open(`${lp.js}: for (;;)`);
       this.emit(`rt.tick();`);
       this.emit(`if (!rt.truth(rt.binop(${JSON.stringify(itInner.op === ".." ? "<" : "<=")}, ${i}, ${hi}, ${st}), ${st})) break;`);
+      this.emitProfLoopIter(plRange);
       this.emit(`rt.enter();`);
       this.pushScope();
       const js = this.bind(s.item ?? "_");
@@ -3463,6 +3536,7 @@ export class JsGen {
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
       this.emit(step);
       this.close();
+      this.emitProfLoopExit(plRange);
       return;
     }
     // 读借用入口 4：`@safe` 下 `for x in s`（s 为 `arena []T` / `arena(mut) []T` / `arena str`）：
@@ -3482,6 +3556,7 @@ export class JsGen {
       const isStr = this.tmp(`rt.isTextVal(${view}, ${st})`);
       const i = `$i${this.tmpN++}`;
       this.emit(`let ${i} = 0n;`);
+      const plArena = this.emitProfLoopEnter(st);
       this.open(`${lp2.js}: for (;;)`);
       this.emit(`rt.tick();`);
       this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
@@ -3499,6 +3574,7 @@ export class JsGen {
       this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
       this.emit(`${i} += 1n;`);
       this.close();
+      this.emitProfLoopIter(plArena);
       if (s.itemPattern !== null) {
         const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
         this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
@@ -3523,6 +3599,7 @@ export class JsGen {
       this.emit(`rt.exit(${st});`);
       this.emit(`rt.stackRestore(${lp2.smark}, ${st});`);
       this.close();
+      this.emitProfLoopExit(plArena);
       this.emit(`rt.exit(${st});`);
       return;
     }
@@ -3571,6 +3648,7 @@ export class JsGen {
       const lpGc = needOuterScope ? this.loopCtx(s.label) : lp;
       const i = `$i${this.tmpN++}`;
       this.emit(`let ${i} = 0n;`);
+      const plGc = this.emitProfLoopEnter(st);
       this.open(`${lpGc.js}: for (;;)`);
       this.emit(`rt.tick();`);
       this.emit(`rt.enter();`);
@@ -3604,6 +3682,7 @@ export class JsGen {
       this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
       this.emit(`${i} += 1n;`);
       this.close();
+      this.emitProfLoopIter(plGc);
       if (hasForGuard) {
         this.open(`if (rt.isUniqueAt(${elemPlace}, ${st}))`);
         const fgCell = `$fg${this.tmpN++}`;
@@ -3650,6 +3729,7 @@ export class JsGen {
       // S2.1：迭代回边恢复帧栈水位（next/07 §4）
       this.emit(`rt.stackRestore(${lpGc.smark}, ${st});`);
       this.close();
+      this.emitProfLoopExit(plGc);
       if (needOuterScope) this.emit(`rt.exit(${st});`);
       return;
     }
@@ -3662,6 +3742,7 @@ export class JsGen {
     const isStr = this.tmp(`rt.isTextVal(${view}, ${st})`);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
+    const plView = this.emitProfLoopEnter(st);
     this.open(`${lpV.js}: for (;;)`);
     this.emit(`rt.tick();`);
     this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
@@ -3680,6 +3761,7 @@ export class JsGen {
     this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
     this.emit(`${i} += 1n;`);
     this.close();
+    this.emitProfLoopIter(plView);
     if (s.itemPattern !== null) {
       const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
       this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
@@ -3719,6 +3801,7 @@ export class JsGen {
     // S2.1：迭代回边恢复帧栈水位（next/07 §4）
     this.emit(`rt.stackRestore(${lpV.smark}, ${st});`);
     this.close();
+    this.emitProfLoopExit(plView);
     this.emit(`rt.exit(${st});`);
   }
 
@@ -3741,9 +3824,11 @@ export class JsGen {
     const lp = this.loopCtx(s.label);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
+    const plOwn = this.emitProfLoopEnter(st);
     this.open(`${lp.js}: for (;;)`);
     this.emit(`rt.tick();`);
     this.emit(`if (${i} >= rt.len(rt.place(${box}, ${st}), ${st})) break;`);
+    this.emitProfLoopIter(plOwn);
     this.emit(`rt.enter();`);
     this.pushScope();
     if (s.itemPattern !== null) {
@@ -3778,6 +3863,7 @@ export class JsGen {
     // S2.1：迭代回边恢复帧栈水位（next/07 §4）
     this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
     this.close();
+    this.emitProfLoopExit(plOwn);
     // 容器残骸（含提前退出时未移出的元素）随这一层作用域析构
     this.emit(`rt.exit(${st});`);
   }
