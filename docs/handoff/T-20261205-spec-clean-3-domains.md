@@ -63,3 +63,17 @@
 
 - **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.14–§3.16、§3.18，重点核查：`G-55` 修正、`R11` 无品牌无冻结 `Vec` 且 `§7.2` 仅正面陈述不触碰 `in_finalizer`、`R12` `P-20`/`G-49`–`G-51`/`A15`/`C15` 与 L2“目标值（待实测）”保留、`R13` `G-43`/`G-48`/域结束 7 步序/`gc_policy` 与 L2 标注保留、`§3.3` 锚定 `C01 §1.6`；
 - **17 章全套收拢抽检**：在导出副本对 `R10`–`R13`（及抽检全套 `R01`–`R17`）跑 `--check-file --zero-debt` 与诊断/属性扫检，确认第 3 批正式规范主体 100% 达标，可直接解锁第 4 单 `Spec-Clean-Cutover`。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：`7e7db795`（新建 `R10`–`R13` 共 4 份第三篇正式章，1,707 行 / 180,136 字节）；任务日志与本汇总见紧随 `docs(tasks)` 提交
+- **产出**：新建 [`docs/design/specs/reference/10_stack_dynamic_alloc.md`](../design/specs/reference/10_stack_dynamic_alloc.md)（110 行 / 11,830 B，落实 `G-55` 修正）、[`11_arena_domain.md`](../design/specs/reference/11_arena_domain.md)（521 行 / 52,568 B，零品牌、零冻结 `Vec`、`§7.2` 正面陈述不触碰 `in_finalizer`）、[`12_handle_and_runtime_borrow.md`](../design/specs/reference/12_handle_and_runtime_borrow.md)（486 行 / 51,801 B，对齐 `gc(weak) T` C15 `Eq` 并保留 L2“目标值（待实测）”）与 [`13_gc_and_managed_heap.md`](../design/specs/reference/13_gc_and_managed_heap.md)（590 行 / 63,937 B，`§2.3` 锚定 `runtime/04`、`§3.3` 锚定 `C01 §1.6`、域结束 7 步序与 `gc_policy` 齐全、保留 L2“目标值（待实测）”）；旧目录、`archive/`、既有 `R01`–`R09`/`R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账严格零改动。
+- **实测验证**：
+  - `R10`–`R13` 单章 `spec_audit.ts --check-file --zero-debt`：4 / 4 退出码 `0`（均 `D1=D2=D3=D3f=D4=D5=0`）；
+  - 全套 17 章收拢复核：`R01`–`R16`（16 / 16）`--check-file --zero-debt` 退出码全 `0`；`R17` 按决策 `Q1 = A` 复核 `D2=D3=D3f=D5=0` 且标记外 `D1=0`（805 条标记内旧卷引用留第 4 单按 `SC0-Q7 = A` 刷新）；
+  - 跨章 `§` 节号存在性扫描：`R10`–`R13` 389 处 0 失效，全套 `R01`–`R17` 1,492 处 0 失效；`scanSpecDocs` / `scanSpecAttributes` 对 `R10`–`R13` 及全套 18 份新规范均 0 违规；
+  - `docs_audit.ts --all` 退出码 `0`（核心文档 228 文件 0 失效链接）；`regress.ts` `46 / 46` 通过（441.1s）；`regress.ts --catalog` `314 / 314` 一致；`preflight.ts --task T-20261205-spec-clean-3-domains --base develop` 于日志提交后干净提交态复验通过。
+- **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-3-domains.md`](../log/tasks/T-20261205-spec-clean-3-domains.md)
