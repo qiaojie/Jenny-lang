@@ -60,3 +60,15 @@
 4. `tools/impact_scan.ts` 预测外差异 **0**；
 5. `node tools/preflight.ts --task T-20261205-jrt-profiler-a2 --base develop` 退出码 `0`。
 6. **独立验收线收尾**：结论为“已验收”时，按新规则顺手勾选 [`docs/plan/todo.md`](../plan/todo.md) 中“轨 B 切片 `A2`”对应待办行。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-05）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 1（测试壳不建帧、curModKey="<test>"）：确认放行。补充：gen.ts:652 的函数/impl 发射循环里，必须逐个输入把 this.curModKey 设为 modKeyIn(inp.ast, modHead)，并在 gen.ts:660 的测试发射循环里切到 "<test>"，不能只靠默认值 "<main>"。emitConst（:1716）与 emitImplConst（:1680）生成的常量包装函数不发帧钩子，常量初值里调用的用户函数照常由被调函数自己的钩子记账。emitFn 用 planKeyOverride 是否为 BlueprintTestBlock 来判断是不是测试壳。
+- 确认项 2（Arena 唯一记账点）：确认放行。fullyElided 正是 arena_rt.ts:1059-1066 条件经德摩根律取反的结果；elideCheck/elideBorrow 以字面量 opts 静态发射，所以在发射期判定是等价的。补充：fullyElided 必须用 emitAccess 里经过 siteCollisions 回退之后的最终 elideCheck/elideBorrow 计算（arena_emit.ts:150-158），不能用策略的原始结论；E45 的守恒断言只针对能通过的程序。
+- 确认项 3（targetLoopDepth 与独立的局部性窗口）：确认放行，属于方案 §3.2 targetInclusive 口径的工程实现，不新增语义。
+- 确认项 4（modKey 精确匹配与 fileModKeys）：确认放行。补充：fileModKeys 以 GenInput.file 为键，jenny.ts 给入口文件和配对的 .jni/.jn 取键时，路径写法必须与传给 load() 的 inputs[].file 完全一致；E45 的 CLI 用例要覆盖“配对 .jni+.jn 时两个文件同一个模块键、targetModKeys 去重后非空”。
+- 确认项 5（exit() 两次弹栈与按码点排序）：确认放行。补充两点：① profLoopExit(id) 要把 id 及其上方所有残余循环帧一并弹出，id 已经弹出时不做任何事。这样带标签跨层 break 跳过内层 profLoopExit、或内层帧已在 onScopeExiting 中弹出时，都能正确平衡。profExit(id) 同理，连带弹出该帧 loopBase 之上的循环帧。② 循环帧的 scopeDepth 取 profLoopEnter 那一刻的 rt.depth；2b/2d/3a 三个分支，以及 2c 在 needOuterScope 时，profLoopEnter 必须放在外层 rt.enter() 之后、profLoopExit 放在外层 rt.exit() 之前；2c 在 !needOuterScope 时复用 forStmt 顶部的 lp，钩子放在 for 紧前。
+- profExit 的落点要写准：在 emitReturnCode 里放在 rt.unwindTo(f.d0)/rt.stackRestore 之后、return 语句紧前，不要放在 ensures/unwindTo 之前。否则被调函数局部变量的析构和用户 drop 钩子会记到调用方，从 targetInclusive 里漏掉。因为 unwindTo 已经通过 exit() 自动弹帧，这里的 profExit 实际上是一次幂等的空操作。为此 E45 要加一条断言：目标函数里有自有局部变量、带用户 drop 钩子时，它计入 targetInclusive.t1.traffic.userDropHooks。另外，撤回变异 ②（撤回 exit() 自动弹帧）必须用显式 return、? 早退或 raise 的路径来证明会变红，因为函数自然走到末尾还有 profExit 兜底。
+- 所有 prof* 钩子都不得调用 tick/tickBudgetOnly，不得推进 nextId，也不得新建任何 rt 资源或作用域（FC-A2-2 rawJrtBudgetSteps 全等即锁住这一点）。discardScopesAndTempsTo（run.ts:382/387/397）会静默弹出作用域、不经过 exit()，它只出现在 profEndTest 之前的测试收尾路径上，残余帧由 endTest 统一结算；E45 中“Fault/StepLimit 之后下一条测试全零”的用例要同时覆盖 unwindForFaultTeardown（可恢复 Fault）与 discardScopesAndTempsTo（Violation/StepLimit）这两条路径。
