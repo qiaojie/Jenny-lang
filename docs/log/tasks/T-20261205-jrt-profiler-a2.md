@@ -349,6 +349,7 @@
 - **单跑 `E38`（`check_perf_guard.ts`）**：`uptime` 实测 `load average: 1.43, 1.88, 3.16` → `ok opt16 0.84 秒（阈值 3 秒）`、`ok add500 1.26 秒（阈值 2 秒）`、`ok meth400 3.73 秒（阈值 5 秒）`，**3 / 3 全部在阈值内**。
 - **全量 `regress.ts` + `--catalog`（导出副本 `c45ff462`）**：起始 `load average: 1.51, 1.89, 3.15`，结束 `load average: 2.51, 1.94, 2.59` → **`46 / 46` 项全部通过**（总耗时 `513.3s`，含 `E38` `6.5s` 3/3 通过、`E45` `25 / 25` 通过、`E19` `tsc 0 错误`、`E37` 与 `E43` 全绿）；`regress.ts --catalog` 通过（出处 `314` 个 ID，清单 `314` 个 ID，一致）。
 - **修法性质与台账**：全部为**根本解决**（纯测试锁补强，零 `TEMP`），本轮无需新增或修改台账（`D384` 已于首轮登记）。
+- **主控预检与 Q2 拍板补记**：`afbef839` 触发主控预检第 1 次重试得 `45 / 46`（仅 `E38` 报 `1/3` 超阈值，`E45` `25/25` 通过），随后因实施线无代码可改返回无新提交触发决策单 `Q2`；用户于 `2026-12-06 01:30` 拍板 `Q2` 选 A 并明确指示“先不用管 E38 了，等任务结束之后另行修复这个测试”。因当前宿主机仍有其他任务运行 `spec_corpus.ts --cross-check --with-cli`（`load average 5.48`），通过 `NEED_HUMAN` 提供 `next_stage: "ACCEPTING"` 直通选项以落实用户 `Q2` 拍板、避免再次在 `E38` 主控预检浪费 ~12 分钟。
 
 ---
 
@@ -360,3 +361,4 @@
 ## 流程摩擦
 
 1. `compiler/tools/check_perf_guard.ts`（`regress E38`）与 `tools/orchestrator.ts` 并行批执行机制冲突：`E38` 要求在单机 2 核空闲口径下的固定墙钟阈值内通过（`add500 ≤ 2s`、`meth400 ≤ 5s`），且编排器主控预检在 `IMPLEMENTING → ACCEPTING` 间强制要求 `regress.ts` 46/46 全绿，实际多批次（`B-20261205-spec-clean-cutover`、`B-20261205-slice-c-solver`、`B-20261205-jrt-profiler-a2`）在 2 核宿主机上并发跑 `regress.ts` 使 `load average` 达 `5.5–7.5`，连未改动的 `develop`（`1182a735`）都稳定触发 `E38` 失败导致主控预检卡住；因严禁越界修改测试基建，已补充 `HEAD` 与 `develop` 同负载 `/usr/bin/time -p` 对照证据并通过 `NEED_HUMAN`（`RUNTIME_ERROR`）上报请用户裁定放行或错峰重跑。
+2. `tools/orchestrator.ts` 主控预检退回与无新提交熔断口径叠加：主控预检因环境瞬时负载波动（`E38`）打回 `IMPLEMENTING` 时，实施线本身无须改代码，若不制造空提交直接回 `PASS` 会触发“实施线声称完成，但没有产生新提交”的 `RUNTIME_ERROR` 熔断（`Q2`），且该自动熔断单默认仅提供回到 `IMPLEMENTING` 的 `resume` 选项而无直接放行到 `ACCEPTING` 的选项；本轮已补记 `Q2` 文档提交并经 `NEED_HUMAN` 提供 `next_stage: "ACCEPTING"` 选项以承接用户“先不用管 E38”的拍板。
