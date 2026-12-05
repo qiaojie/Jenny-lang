@@ -45,3 +45,19 @@
 4. 导出副本上执行设计卡 §5.4 `C-1` 全部 4 刀撤回变异 **`M1-1`～`M1-4`**，4 刀全部精准变红并记入任务日志；
 5. 任务日志逐号回填适用防线（`FC-1`/`FC-3`/`FC-4`/`FC-5`/`FC-12`）的 `文件:行号` 及 `patch_census.py` 实测；
 6. `node tools/preflight.ts --task T-20261205-slice-c-1-solver-core --base develop` 与 `node compiler/tools/docs_audit.ts --all` 均退出码 `0`。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实现提交：** `9482757a`（分支 `orch/T-20261205-slice-c-1-solver-core`，对照基准 `develop` @ `1182a735`）
+- **任务日志：** [`docs/log/tasks/T-20261205-slice-c-1-solver-core.md`](../log/tasks/T-20261205-slice-c-1-solver-core.md)
+- **核心交付与实测摘要：**
+  1. 新建局部双向约束求解器底座 `compiler/src/verify/decl_check/solver.ts`（不接入生产检查主流程，零模块级可变状态，紧凑 `slots` 数组顺序回写，`patch_census`：`S=0 / F=0 / T=0 / R=0 / W=0 / K=0 / G=1`）；
+  2. 新建单测 `compiler/tests/sema/solver_tests.ts`（**33 / 33 通过**），顺延登记为 `regress.ts` **`E47`** 并同步更新 `docs/design/specs/tests/regression_catalog.md`（`regress --catalog` 314 / 314 一致）；
+  3. 新建离线双树逐节点对拍工具 `compiler/tools/solver_diff.ts`（并向 `soundness_matrix.ts` / `fuzz.ts` 增只读 `--emit-units=` 选项）：对拍 `1182a735` 全 6 集 **10,971 单元、306,516 Core 节点，预测外差异 0**（退出码 `0`），`--fuzz-seed` 冒烟 14 单元 / 210 节点预测外差异 0；
+  4. 导出副本 4 刀撤回变异 **`M1-1`～`M1-4`** 全部精准变红；适用防线 `FC-1`/`FC-2`/`FC-3`/`FC-4`/`FC-5`/`FC-10`/`FC-12` 已逐号回填 `文件:行号`；
+  5. 导出副本 `regress.ts` **46 / 47 通过**（仅 `E38 检查耗时守卫` 受 2 核宿主机同期多批次高负载 `load=5.55～6.45` 墙钟抖动影响，同负载下基准 `1182a735` 实测亦 2/3 超阈值，本单零改动既有检查器）、`E16x` 3,115 条 × 5 遍差异 0、`docs_audit --all` 退出码 `0`；
+  6. **台账更新：** 无需更新台账（按交接单 §2 不关闭任何既有台账，不引入 `TEMP(Txx)`）。
+
