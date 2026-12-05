@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,8 @@
 | P03 | T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并：本单 JrtProfiler 切片 A | 中 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P04 | T-20261205-jrt-profiler-a2 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P05 | T-20261205-jrt-profiler-a2 | 验收线退回：E45 补锁 Runtime.exit() 入口的 onScopeExiting（撤回后必须变红）：函数先声明带用户 drop 的局部，drop 体 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
-| P06 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P06 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P07 | T-20261205-jrt-profiler-a2 | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261205-jrt-profiler | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -37,6 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 已拍板 | 选 A：确认 E38 为三批并发墙钟抖动，验收期单载复测 | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
+| Q02 | T-20261205-jrt-profiler-a2 | 运行异常：实施线声称完成，但没有产生新提交 | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -106,6 +108,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 0；regress 45/46），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15m6s
+
+#### 步骤 10：返工修改（第 1 轮）（无新提交）（2026-12-06 01:06:06 +09:00）
+
+- **做了什么**：返工轮的全部测试锁与文档收口（c45ff462、afbef839）无需再改，此前导出副本已在低负载（load average 1.43）下实测 E38 3/3 全绿与全量 regress 46/46 通过。本次主控预检第 1 次失败仍是 45/46、仅 E38 在瞬时并发任务（spec_corpus --fast）期间波动超阈值；目前该瞬时任务已结束，现直接提交 PASS 触发主控预检复跑以进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m21s · 测试耗时 0s · Token 22.3k（in 19.9k / out 2.5k / think 1.8k / cache 922.8k） · 5 轮
+- **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -113,9 +121,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h30m（Agent 1h56m + 测试 1h34m）
-- **累计 Token 与费用**：agy 1.17M · claude 12.08M ($6.39)
+- **结论**：当前等待你拍板（运行异常：实施线声称完成，但没有产生新提交）。
+- **总耗时拆解**：总 3h32m（Agent 1h58m + 测试 1h34m）
+- **累计 Token 与费用**：agy 1.19M · claude 12.08M ($6.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
 - **需你留意的任务事项（共 3 项）**：
   - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
