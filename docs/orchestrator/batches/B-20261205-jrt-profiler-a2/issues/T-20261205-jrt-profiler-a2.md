@@ -17,3 +17,13 @@
 - 发现于：IMPLEMENTING，2026-12-05 22:03:34 +09:00
 - 现象：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并：本单 JrtProfiler 切片 A2（核心实现 ae277352、收口文档 0ab1c28c、日志补记 b6d513bd）全部代码、测试（E45 22/22）、文档与台账均已完成且 preflight.ts 退出码 0（impact_s
 
+## P4：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-06 00:32:09 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负载 2.3–3.4），验收线没有手段让机器降到单载；最后改为与基线交替各跑 6 轮、并补测 user CPU 时间来判断，没能拿到单载 46/46 的实测。
+
+## P5：验收返工
+
+- 发现于：ACCEPTING，2026-12-06 00:32:10 +09:00
+- 现象：验收线退回：E45 补锁 Runtime.exit() 入口的 onScopeExiting（撤回后必须变红）：函数先声明带用户 drop 的局部，drop 体内要有可计步数（如小循环），再在 while 里 return（建议 ?、raise 早退各加一例）；断言被打断那个循环在 topLoops 里的 steps，以及 whole/target 的 inLoopAbstractSteps 精确值（参照报告 H07 实测：循环 steps=9、inLoop=20；撤回后变为 22/22）；不要用 inLoopSemanticAllocs，drop 不分配，这个断言是空转的。；E45 补锁测试体 curModKey="<test>"（撤回后必须变红）：在非空 targetModKeys 下，测试体里定义并直接调用的闭包，断言 targetInclusive 的 abstractSteps===0 且 totalCalls===0；同一闭包作为回调传给目标模块函数时，断言计入 target（参照 H06 的 t_closure_direct / t_closure_cb）。；E45 补锁热点榜次级排序键：构造 selfSteps 相同而 inclusiveSteps 不同的两个函数，以及 steps 相同而 trips 不同的两个循环，断言 topFunctions / topLoops 的精确顺序；删掉 inclusiveSteps 次键或 trips 次键都必须变红。；在任务日志里补记以上 3 项的撤回变异实测（变红的断言原文）。；返工提交后重跑 E45 与全量 regress；E38 请在宿主机负载较低时跑一次，并记录 load average。
+

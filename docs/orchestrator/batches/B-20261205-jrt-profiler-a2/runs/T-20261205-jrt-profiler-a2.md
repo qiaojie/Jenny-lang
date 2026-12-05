@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：4b2e4e93
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 1h53m（Agent 1h21m + 测试 32m21s）；消耗：agy 943.6k · claude 3.17M ($2.10)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：e70037e1
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h58m（Agent 1h39m + 测试 1h19m）；消耗：agy 943.6k · claude 12.08M ($6.39)
 
 ## 状态迁移
 
@@ -20,12 +20,18 @@
 | 2026-12-05 22:00:25 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-05 22:03:34 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md |
 | 2026-12-05 23:26:43 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；确认 E38 为三批并发墙钟抖动，验收期单载复测 |
+| 2026-12-06 00:32:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 7m51s · regress 24m30s；合计 32m21s
 - preflight：退出码 0；regress 45/46
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · regress --full --with-cli 42m54s · regress --catalog 0s · 导出基准树 2s · patch_census 0s · impact_scan 3m3s · fuzz 41s；合计 46m42s
+- regress --full --with-cli：45/46
+- patch_census：| 合计 | 78 | 28 | 9 | 264 | 128 | 47（+2） | 11 |
+- impact_scan：可比 8132 个，预测外 0 处
+- fuzz：种子 289949001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -35,3 +41,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orchestrator.ts 并行批执行机制冲突：E38 要求单机 2 核空闲口径的固定墙钟阈值（add500 ≤ 2s、meth400 ≤ 5s）且主控预检强制 46/46 全绿，实际三组并行批次在 2 核宿主机同时跑 regress 使 load average 达 5.5–7.5，连未改动的 develop（1182a735）都稳定触发 E38 失败卡住流转；未越界修改测试基建，已补充 HEAD 与 develop 同负载 /usr/bin/time -p 对照证据并报 NEED_HUMAN（RUNTIME_ERROR）。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】用户决策 Q1 要求“验收期低负载复测 E38”，但验收会话期间宿主机一直有其他批次在跑（负载 2.3–3.4），验收线没有手段让机器降到单载；最后改为与基线交替各跑 6 轮、并补测 user CPU 时间来判断，没能拿到单载 46/46 的实测。
