@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-1-solver-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-1-solver-core；最新提交：e69f2eda
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h9m（Agent 2h25m + 测试 44m29s）；消耗：agy 749.3k · claude 5.89M ($3.59)
+- 工作分支：orch/T-20261205-slice-c-1-solver-core；最新提交：1058105e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h23m（Agent 2h25m + 测试 57m43s）；消耗：agy 749.3k · claude 5.89M ($3.59)
 
 ## 状态迁移
 
@@ -18,12 +18,13 @@
 | 2026-12-05 22:12:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-1-solver-core |
 | 2026-12-05 22:47:26 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-05 23:19:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ab7ac37a |
+| 2026-12-05 23:33:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-1-solver-core |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 5m48s · regress 14m53s · regress --catalog 0s；合计 20m41s
+- 预检分步耗时：preflight 2m35s · regress 10m38s · regress --catalog 0s；合计 13m13s
 - preflight：退出码 0；regress 47/47；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 20m3s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · impact_scan 2m40s · fuzz 1m1s；合计 23m47s
 - regress --full --with-cli：47/47（42 项复用 PREFLIGHT 在 0624f371 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 78 | 28 | 9 | 264 | 128 | 45 | 12（+1） |
