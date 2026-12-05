@@ -45,3 +45,18 @@
   3. **`R3`（顺带小修，`H08`）**：`normalizeMarkdownLinkPaths` 保护正则补排除协议相对 URL `//...`（`/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i`）。
   4. **`R4`（顺带小修，`H18`）**：`todoCheckOnlyViolation` 匹配 `removed` 时改为优先精确匹配 / 按 `body.length` 降序匹配，消除前缀包含条目反序勾选时的贪心误拒，并在 `orchestrator_v1_1_test.ts` `[8]` 补 1 条回归断言。
 
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 返工自检通过，待独立复核（`agy-code`，2026-12-05，响应验收退回 `cd2735c9`）
+- **返工修复提交：** `8fdc643b`（`fix(tools)`，5 个文件 +44 / -12）与本返工日志/汇总提交（`docs(tasks)`）；未合入、未推送
+- **4 项返工闭环：**
+  1. **`R1`（必改，根本）**：`tools/orchestrator/accept_rules.ts` `checkStdFactoryTaskScope` 白名单同步放行 `docs/plan/todo.md`（仍严禁其他 `docs/plan/*.md`），并在 `tools/tests/orchestrator_std_factory_test.ts` `5.1` 补齐正反例断言（先红后绿）；
+  2. **`R2`（必改，测试锁）**：`tools/tests/preflight_hooks_tickets_test.ts` 将 `linkCardBase` 外链改为真正 Markdown 链接 `[外链](https://example.com/a)` 与 `[§1](#sec-1)`，补齐改外链 URL、相对改外链、纯 `#锚点` 改相对+锚点、协议相对 URL `//...` 4 条拦截断言；临时共享克隆内实跑 `M2` 撤回变异（删 `ledger_rules.ts:204`），`JENNY_PHT_ONLY=u` 精准 3 条外链/协议相对断言变红（退出码 `1`，纯 `#锚点` 另由第 207 行 `pathPart === ""` 双保险守卫）；
+  3. **`R3`（顺带，根本）**：`tools/lib/ledger_rules.ts` `normalizeMarkdownLinkPaths` 保护正则收紧为 `/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i`，由单元断言与真实 CLI `preflight.ts` 第 7 项共同锁定；
+  4. **`R4`（顺带，根本）**：`tools/orchestrator/accept_rules.ts` `todoCheckOnlyViolation` 按 `removed` 原正文长度降序匹配并优先精确匹配，消除前缀包含条目反序勾选贪心误拒，在 `tools/tests/orchestrator_v1_1_test.ts` `[8]` 组补齐回归断言。
+- **提交态实测（`8fdc643b`）：**
+  - `JENNY_PHT_ONLY=u node tools/tests/preflight_hooks_tickets_test.ts` **28 / 0**、`orchestrator_std_factory_test` **13 / 0**、`orch_std_1_schema_test` **49 / 0**、`tickets_parse_test` **17 / 0**、`ledger_seq_test` **14 / 0**、`context_packer_test` **64 / 0**、`orch_std_2b_loop_test` **77 / 0**；
+  - 临时共享克隆 `M2` 撤回变异（3 条精准变红退出码 `1`）、真实 `git commit` `pre-commit` 钩子（`todo.md` 放行 / 顶部行拒绝 / 其他 `docs/plan/*.md` 拒绝）、真实 CLI `preflight.ts` 第 7 项（仅改相对路径含中文锚点 PASS；协议相对 `//evil.example`、改 `#锚点`、改显示文字均 FAIL）及全仓 35 处台账模拟重定位（0 报错）全绿；
+  - `docs_audit.ts --all` 退出码 `0`（核心文档 0 失效链接）；`preflight.ts --task T-20261205-tools-ledger-relink-and-accept-todo --base develop` 退出码 `0`。
+- **任务日志：** [`docs/log/tasks/T-20261205-tools-ledger-relink-and-accept-todo.md`](../log/tasks/T-20261205-tools-ledger-relink-and-accept-todo.md)
