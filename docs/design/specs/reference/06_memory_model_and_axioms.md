@@ -248,7 +248,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 
 **泛型约束与静态执行点**：
 
-- `<T: Send>` / `<T: Sync>` 是编译器按本表推导的内建标记特征，用户不得实现或否定（`R03 §1`、`E0513`）；约束检查在泛型实例化点执行，不满足报 `E0704_CROSS_DOMAIN_SEND`（或对应泛型约束错 `E0515`）；
+- `<T: Send>` / `<T: Sync>` 是编译器按本表推导的内建标记特征，用户不得实现或否定（`R03 §1`、`E0513`）；约束检查在泛型实例化点执行，违反报在实例化点；
 - 函数接口类型不支持直接书写 `Send` 约束文法；跨线程派发闭包只经内建投递入口；
 - 数据竞争自由前提（`A14`）：本表与 [`C01 §5.1`](../candidate/01_concurrency_and_fiber.md) 扩展行合起来封闭；内建同步原语各自满足协议义务并登记在表；擦除点与帧构造点执行构造点证明。
 
@@ -259,7 +259,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 | 声明 | 允许内容 | 违者 |
 | :--- | :--- | :--- |
 | 编译期常量 `const` | 顶层 / `struct` / `impl` 编译期常量（`[pub \| pkg] const NAME: T = Expr`），编译期求值折叠、无运行期地址 | 非常量初值报 `E0344`；循环引用报 `E0342` |
-| 全局共享 `static` | 同步基线允许 `ThreadLocal<T>`（须满足 `¬DomainBound(T)`，见 §6.3）与编译期常量静态；并发下另允许满足 [`C01 §5.1`](../candidate/01_concurrency_and_fiber.md) 的 `shared(mode) T` 与 `FiberLocal<T>`（普通标量常量优先使用 `const`） | 不满足跨域共享条件报 `E0704`；`ThreadLocal<T>` 含域绑定类型报 `E0713` |
+| 全局共享 `static` | 同步基线仅允许 `ThreadLocal<T>`（须满足 `¬DomainBound(T)`，见 §6.3）；并发下另允许满足 [`C01 §5.1`](../candidate/01_concurrency_and_fiber.md) 的 `shared(mode) T` 与 `FiberLocal<T>` | `E0704` / `E0713`（普通标量常量请改用 `const`） |
 
 `static` 绑定在所有语境中均为**只读非拥有绑定**（[`R08 §3.1`](./08_ownership_and_borrowing.md) 第 9 条、[`R07 §9`](./07_storage_classes.md) 第 2 / 7 行）：对其重赋值或 `mut` 借用报 `E0106`，`own` / `drop` 报 `E0211`。
 

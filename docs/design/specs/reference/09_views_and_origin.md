@@ -362,17 +362,14 @@ fn bad_closure_escape() -> fn(i64) -> i64 {
 
 ```jenny expect=E0202
 struct BoxHolder {
-    ptr: heap? String,
+    ptr: heap String,
 }
 
 fn bad_path_freeze() -> i64 {
     var holder: BoxHolder = BoxHolder { ptr: new heap String.from_str("hi") }
-    if holder.ptr != null {
-        val sv: str = holder.ptr.as_str()
-        holder.ptr = null
-        return sv.len()
-    }
-    return 0
+    val sv: str = holder.ptr.as_str()
+    holder.ptr = new heap String.from_str("x")
+    return sv.len()
 }
 ```
 
