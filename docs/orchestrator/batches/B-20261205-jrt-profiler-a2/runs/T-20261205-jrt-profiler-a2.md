@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：ed1317fc
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 1h50m（Agent 1h18m + 测试 32m21s）；消耗：agy 898.0k · claude 3.17M ($2.10)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：10d75c56
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 1h53m（Agent 1h21m + 测试 32m21s）；消耗：agy 943.6k · claude 3.17M ($2.10)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-05 20:24:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-05 21:27:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0ab1c28c |
 | 2026-12-05 22:00:25 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-05 22:03:34 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md |
 
 ## 主控实测
 
@@ -29,3 +30,7 @@
 
 - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
 - 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
+
+## 流程摩擦
+
+- 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orchestrator.ts 并行批执行机制冲突：E38 要求单机 2 核空闲口径的固定墙钟阈值（add500 ≤ 2s、meth400 ≤ 5s）且主控预检强制 46/46 全绿，实际三组并行批次在 2 核宿主机同时跑 regress 使 load average 达 5.5–7.5，连未改动的 develop（1182a735）都稳定触发 E38 失败卡住流转；未越界修改测试基建，已补充 HEAD 与 develop 同负载 /usr/bin/time -p 对照证据并报 NEED_HUMAN（RUNTIME_ERROR）。

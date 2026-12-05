@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,9 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P01 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P02 | T-20261205-jrt-profiler-a2 | 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orch | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P03 | T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并：本单 JrtProfiler 切片 A | 中 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -72,6 +74,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 0；regress 45/46），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 32m21s
+
+#### 步骤 5：编码与自检（待用户裁定）（2026-12-05 22:03:34 +09:00）
+
+- **做了什么**：JrtProfiler 切片 A2 的代码、22 条 E45 回归测试、3+1 刀撤回变异、impact_scan（8132 文件 0 意外变化）与新种子 fuzz（健全性缺陷 0/0）都已全部通过，工作区干净（最终提交 b6d513bd）。主控预检失败的唯一一项是检查耗时守卫 E38，这是因为当前 2 核机器上同时有三个编排批次在跑全量回归（load average 高达 7.46），连未改动的 develop 基线都在同一探针上超时，而我们的代码根本没碰检查器且用户态 CPU 耗时反而略快于基线。按规则不能改测试门禁脚本，在满载下硬重跑也会再次撞墙钟超时，因此停下请你决定直接放行进独立验收，还是等机器空闲后再重跑预检。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m59s · 测试耗时 0s · Token 45.6k（in 35.6k / out 10.0k / think 5.6k / cache 1.03M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -79,11 +87,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h50m（Agent 1h18m + 测试 32m21s）
-- **累计 Token 与费用**：agy 898.0k · claude 3.17M ($2.10)
+- **结论**：当前等待你拍板（运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并）。
+- **总耗时拆解**：总 1h53m（Agent 1h21m + 测试 32m21s）
+- **累计 Token 与费用**：agy 943.6k · claude 3.17M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
 - **需你留意的任务事项（共 2 项）**：
   - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
   - 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】compiler/tools/check_perf_guard.ts（regress E38）与 tools/orchestrator.ts 并行批执行机制冲突：E38 要求单机 2 核空闲口径的固定墙钟阈值（add500 ≤ 2s、meth400 ≤ 5s）且主控预检强制 46/46 全绿，实际三组并行批次在 2 核宿主机同时跑 regress 使 load average 达 5.5–7.5，连未改动的 develop（1182a735）都稳定触发 E38 失败卡住流转；未越界修改测试基建，已补充 HEAD 与 develop 同负载 /usr/bin/time -p 对照证据并报 NEED_HUMAN（RUNTIME_ERROR）。
 <!-- ORCH:END:human_summary -->
