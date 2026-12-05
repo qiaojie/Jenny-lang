@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
-| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
+| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
@@ -135,6 +135,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-2-memory。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m5s
 - **相关产出**：提交 `e53ba400`
+
+#### 步骤 6：独立返工复核（PASS_WITH_NOTES）（2026-12-05 14:32:52 +09:00）
+
+- **做了什么**：内存模型 4 章新版规范的返工已经通过。上一轮退回的三件事都改好了：全局 static 的规则恢复成源卷和编译器一致的“普通常量要改用 const”；那个测错规则的反例换成了真正测视图冻结的写法，验收线把关键行删掉后报错随之消失，说明它测的就是这条规则；实施方也在日志里交代了改写过哪些示例。还剩两处旧规范本来就有的矛盾等您拍板：一是全局 static 能不能放常量，二是可空指针用 ?? 取值后原变量是否还能用。第二条要在下一单誊写类型章之前定下来。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m42s · 测试耗时 14m5s · Token 2.25M（in 18 / out 8.3k / think 988 / cache 2.20M） · $0.92 · 10 轮
+- **相关产出**：提交 `3ba6930c` · [docs/tests/2026-12-05_spec_clean_2_memory_acceptance_rework.md](../../../tests/2026-12-05_spec_clean_2_memory_acceptance_rework.md) · [docs/handoff/T-20261205-spec-clean-2-memory.md](../../../handoff/T-20261205-spec-clean-2-memory.md)
+
+#### 步骤 7：合入本地 develop 并关闭（2026-12-05 14:32:54 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（ace8b5cf，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ace8b5cf`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -162,15 +174,19 @@
 
 #### T-20261205-spec-clean-2-memory · Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h27m（Agent 52m34s + 测试 35m14s）
-- **累计 Token 与费用**：agy 678.9k · claude 9.30M ($4.44)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h43m（Agent 54m16s + 测试 49m20s）
+- **累计 Token 与费用**：agy 678.9k · claude 11.55M ($5.36)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-2-memory.md) · [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [详细流水](runs/T-20261205-spec-clean-2-memory.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - R07 §6 Arena 卡片已同步对齐 2026-12-04 已验收合入的 P-38 Q13 现行口径（四表侧表含 active_slice_muts 及 arena(mut) []T.get_mut()? 返回一等 mut []T、退役原整段 E0325 禁令），修复源卷 core/05 §6 的滞后措辞，确保与 R06/R08/R09/next/04 一致。
   - 并存期对尚未落盘的 R01–R05 与 R10–R13 统一按纯短代号文本引用（无悬空相对路径），待第 4 单全量 17 章齐备后视需统一核对链接形式。
   - 基线既有冲突 G-56（全局 static 能否放常量）与 G-57（heap? T ?? default 空位特例编译器未实现）已由验收线登记；本轮仅还原 R06 §6.2 原义，R06 §1/§4.1 与 R07 §9 照承源卷的常量措辞保持不动待 G-56 裁定，G-57 留待 Spec-Clean-1 处理。
   - 任务日志已逐条披露 R08 §5 拆清混写块时的 5 处源示例改写、R07 各卡片第 15 行增补的 7 处已登记诊断码、R07 §6 对齐 P-38 Q13 的四表侧表与一等 mut []T 口径，以及并存期未落盘章纯短代号引用形式。
+  - G-56 仍开放（基线既有）：全局 static 能否放常量，core/00、core/05 与 next/02 §5.2 及编译器说法不一；R06 §6.2 已与编译器一致，但 R06 §1/§4.1、R07 §9 仍是旧“常量”措辞，同一章前后不一致，须在第 4 单切流前裁定。
+  - G-57 仍开放（基线既有）：heap? T ?? default 的空位特例编译器没有实现，Spec-Clean-1 誊写 R02 §6 前须先裁定。
+  - G-05 只在状态列追加了 Spec-Clean-2 阶段已验收记录，整条仍待 Spec-Clean-1 拆清 core/04:348、第 4 单纳入 ZERO_DEBT_VOLUMES 后关闭。
+  - 门禁覆盖面：spec_audit 的 D1 在第 4 单适配前不识别 Rxx §y 新短代号，--zero-debt 也不查反例诊断是否来自声称的规则，后续誊写单的验收仍需人工或脚本补核。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·编码与自检】交接单 §4.3 要求对 preflight.ts 传 --base origin/develop，但编排模式仅合入本地 develop 而不推送远端，origin/develop 停留在第 1 单合入前，实操中改按提示词口径使用 --base develop 完成本单净差异预检。
 
