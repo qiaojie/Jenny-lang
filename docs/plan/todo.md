@@ -43,9 +43,9 @@
   - [x] **第 1 单**（升级归档只读守卫 + 冻结备份 `archive/v0.2-working-specs/specs/` + 迁入 **20 份**已完成提案至 `proposals/` + **全仓 850+ 处历史记录目录链接全部修复至归档路径**）：[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)（手动单） ✅ 2026-12-05 已验收 · 合入 `f0082f3d`（分支 `T-20261202-spec-archive-v02`，待验提交 `378a0dec`）· [验收报告](../tests/2026-12-05_spec_archive_v02_acceptance.md)（用户裁定：preflight 第 7 项本单一次性例外；底稿内部失效链接接受原样）
   - [ ] **小工具单（须在 `Spec-Clean-Cutover` 前完成）**：preflight 第 7 项“台账状态列只追加”对“只改链接路径、文字与锚点不变”的差异放行（用户 2026-12-05 裁定，来源 [`spec-archive-v02` 验收报告](../tests/2026-12-05_spec_archive_v02_acceptance.md) §5）
   - [ ] 基线既有：`tools/tests/orch_std_1_schema_test.ts` 2 败（用例假设 `ai_friction.md` 无 AF 条目，`AF1` 登记后过时），待领号登记台账并修用例（来源同上报告“需留意事项”第 1 条）
-  - [ ] **第 2 单 `Spec-Clean-0`**：设计摆脱 `core/surface/next` 历史三分法的正式规范新章节大纲（实测覆盖全部 20 份分卷：17 卷现行 + `next/03` 同步主体 + `next/02`、`06` 候选区）与《旧卷每节 → 新章每节 100% 映射表》：[交接单](../handoff/T-20261205-spec-clean-0-outline.md)（手动文档单，`agy-code` 实施 → `agy-acceptance` 复核）
-  - [ ] **第 3 批 `Spec-Clean-1`～`3`**：按新大纲分 3 单誊写干净正式规范并逐条独立验收零漏条（旧目录原位托底保门禁全绿）
-  - [ ] **第 4 单 `Spec-Clean-Cutover`**：切换编译器 6 处同步脚本路径与 `AGENTS.md`/`docs/rules/`/`regression_catalog.md` 等约 70 处活入口链接，随后 `git rm` 移除旧 `core/surface/next/`；切流前须裁定第 1 单未改链的约 320 处链接（`specs/tests/independent/` 202 处等，见第 1 单交接单汇总“没做的”与验收报告“需留意事项”第 4 条）
+  - [x] **第 2 单 `Spec-Clean-0`**：设计摆脱 `core/surface/next` 历史三分法的正式规范新章节大纲（实测覆盖全部 20 份分卷：17 卷现行 + `next/03` 同步主体 + `next/02`、`06` 候选区）与《旧卷每节 → 新章每节 100% 映射表》：[交接单](../handoff/T-20261205-spec-clean-0-outline.md)（手动文档单） ✅ 2026-12-05 已验收 · 合入 `9133f4bb` · [交付方案](./spec_clean_outline_and_mapping.md) · [验收报告](../tests/2026-12-05_spec_clean_0_outline_acceptance.md)（用户同日拍板 **`SC0-Q1`～`SC0-Q7` 全选 A**）
+  - [ ] **第 3 批 `Spec-Clean-1`～`4`**（按 `SC0-Q4=A` 拆 4 单，按 `4 → 2 → 1 → 3` 推进）：按新大纲誊写干净正式规范（`reference/01`～`17` + `candidate/01`～`02`）、拆清正式章剩余 3 处 `G-05` 混写块并逐章通过 `spec_audit --check-file --zero-debt`，逐条独立验收零漏条（旧目录原位托底保门禁全绿）
+  - [ ] **第 4 单 `Spec-Clean-Cutover`**（前置：上方 `preflight.ts` 第 7 项小工具单）：切换编译器 4 个 `*-sync`、`spec_audit.ts`（`R01`–`R17` 全入 `ZERO_DEBT_VOLUMES`）、3 个阻断单测、`library/builtin/*.jni` `spec` 元数据（`SC0-Q7=A`）与全仓 794 处外部旧链接（A 类 470 + B 类 324 按 `SC0-Q6=A` 精细分流），随后 `git rm` 移除旧 `core/surface/next/` 并关闭 `G-05` / `G-55`
 
 ## 4. AI 编码、`std_factory` 与 `std` 第一阶段任务线（与主线 Wave 2/3 并行）
 

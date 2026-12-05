@@ -51,10 +51,10 @@ flowchart LR
 
 | 阶段 | 任务单 | 执行方式 | 核心交付与验收护栏 |
 | :---: | :--- | :---: | :--- |
-| **第 1 单** | **[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)** | 手动单 | ① 落地 `SC-Q1=A` 升级 `pre-commit` / `preflight.ts` / `docs_links.ts`（对 `archive/` 已入库文件永久禁改删，允许 `docs(archive)` 新增子目录与 `--into-archive` 改链）；② 原样复制 `docs/design/specs/` 至 `archive/v0.2-working-specs/specs/`；③ 剥离 `P-03`/`P-05` 小尾巴并将 **20 份已完成提案**迁入 `proposals/`；④ **批量将全仓历史记录目录（`log`/`tests`/`memo`/`plan/archive`/已闭环 `handoff`/推演报告 `01`～`39`/`formal/docs`）的规范链接全部修复到 `archive/v0.2-working-specs/specs/`** |
-| **第 2 单** | **`Spec-Clean-0`**（大纲与映射表设计单） | 编排/手动纯文档 | 设计摆脱 `core/surface/next` 三分法的正式语言参考章节体系（涵盖现行 15 卷 + `next/03` 同步 GC 主体，将未落地的 M6 并发 `02` 与 FFI `06` 单独归入候选扩展卷区 `candidate/`），产出**《旧卷每节 → 新章每节 100% 覆盖映射表》**与净版写作体例卡 |
-| **第 3 批** | **`Spec-Clean-1` ～ `Spec-Clean-3`**（可并行） | 自动编排 | 按映射表分 3 单撰写干净正式规范（删光删除线、补丁墙与流水账括号，把括号内的有效边界规则扶正为一等条文，全部 `jenny` 示例块经 `spec_audit` 机检 0 意外诊断，4 个机读表完整迁入新注册表章）；独立验收逐条勾选映射表确认**零漏条、零改义** |
-| **第 4 单** | **`Spec-Clean-Cutover`**（切流收官单） | 编排/手动单 | 更新 `ebnf_sync.ts`、`registry_sync.ts`（诊断/属性）、`builtin_sync.ts`、`spec_audit.ts` 的规范路径常量（验证生成物 **0 字节变化**），同步改写 `AGENTS.md`、`MEMORY.md`、`docs/rules/`、`regression_catalog.md` 等约 70 处活入口链接，最后 `git rm` 移除旧 `core/`、`surface/`、`next/` 并跑通 `regress --full --with-cli` + `docs_audit --all` |
+| **第 1 单** | **[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)** ✅ `f0082f3d` | 手动单 | ① 落地 `SC-Q1=A` 升级 `pre-commit` / `preflight.ts` / `docs_links.ts`（对 `archive/` 已入库文件永久禁改删，允许 `docs(archive)` 新增子目录与 `--into-archive` 改链）；② 原样复制 `docs/design/specs/` 至 `archive/v0.2-working-specs/specs/`；③ 剥离 `P-03`/`P-05` 小尾巴并将 **20 份已完成提案**迁入 `proposals/`；④ **批量将全仓历史记录目录（`log`/`tests`/`memo`/`plan/archive`/已闭环 `handoff`/推演报告 `01`～`39`/`formal/docs`）的规范链接全部修复到 `archive/v0.2-working-specs/specs/`** |
+| **第 2 单** | **[`T-20261205-spec-clean-0-outline`](../handoff/T-20261205-spec-clean-0-outline.md)** ✅ `9133f4bb` | 手动纯文档 | 设计摆脱 `core/surface/next` 三分法的正式语言参考章节体系（实测覆盖全部 20 份源卷 + 总索引，确立 `reference/` 17 章 `R01`–`R17` + `candidate/` 2 卷 `C01`–`C02`），产出 [`spec_clean_outline_and_mapping.md`](./spec_clean_outline_and_mapping.md)（187 顶层节 + 44 展开子节 100% 映射表、写作体例卡与拆单方案），`SC0-Q1`～`SC0-Q7` 已全选 A 拍板 |
+| **第 3 批** | **`Spec-Clean-1` ～ `Spec-Clean-4`**（4 单，按 `4 → 2 → 1 → 3` 推进） | 自动编排 | 按 `SC0-Q4 = A` 分 4 单撰写干净正式规范（删光删除线、补丁墙与流水账括号，把括号内的有效边界规则扶正为一等条文，拆分剩余 3 处正式章 `G-05` 混写块并全部通过 `spec_audit --check-file --zero-debt`，4 个机读表完整迁入 `R14`–`R17`）；独立验收逐条勾选映射表确认**零漏条、零改义** |
+| **第 4 单** | **`Spec-Clean-Cutover`**（切流收官单，前置：`preflight.ts` 第 7 项小工具单） | 编排/手动单 | 更新 `ebnf_sync.ts`、`registry_sync.ts`（诊断/属性）、`builtin_sync.ts`、`spec_audit.ts`（将全部 `R01`–`R17` 纳入 `ZERO_DEBT_VOLUMES`）与阻断单测路径、`library/builtin/*.jni` `spec` 元数据，同步改写全仓 794 处外部旧链接（A 类 470 + B 类 324 按 `SC0-Q6=A` 分流），最后 `git rm` 移除旧 `core/`、`surface/`、`next/` 并跑通 `regress --full --with-cli` + `docs_audit --all` |
 
 ---
 
@@ -76,3 +76,7 @@ flowchart LR
 - **`SC-Q1` = A**：升级 `pre-commit` / `preflight.ts` / `docs_links.ts`，对 `docs/design/archive/` 已入库文件永久禁改删，仅对 `docs(archive)` 放行新增归档子目录与 `--into-archive` 改链，同步补注 `AGENTS.md` 铁律 11。
 - **`SC-Q2` = A**：剥离 `P-03`（`try_reserve` 入阶段 4 清单）与 `P-05`（`WCStr` 入 `P-02` 备忘）两条小尾巴，连同其余 18 份完结/撤回提案共 **20 份**一并归档至 `archive/v0.2-working-specs/proposals/`。
 - **`SC-Q3` = B + 四步重排路线**：涵盖现行 15 卷 + `next/03` 同步单线程 GC 主体，采用“先备份归档并把历史文档链接全部改指归档 → 定正式章节大纲 → 分批誊写净版 → 活入口与脚本切流并删旧目录”四步路线。
+
+### 5.1 2026-12-05 补充拍板（`Spec-Clean-0` §6 `SC0-Q1`～`SC0-Q7` 全按推荐选 A）
+
+- 详表见 [`spec_clean_outline_and_mapping.md`](./spec_clean_outline_and_mapping.md) §6–§7：`reference/`（17 正式章 `R01`–`R17`）+ `candidate/`（2 候选卷 `C01`–`C02`）；`next/02` 现行 `Send`/`Sync`/`E0704`/`ThreadLocal` `E0713` 迁入 `R06 §6`；`next/03` 异步帧移入 `C01 §1.6`、历史路线附录剥离；第 3 批按四大篇拆 **4 单**（`Spec-Clean-1`～`4`）；第 3 批清零正式章剩余 `G-05` 混写块并于第 4 单将全部 17 正式章纳入 `ZERO_DEBT_VOLUMES`；B 类 324 处遗留链接按目录性质精细分流；第 4 单同步刷新 `*-sync` 头注释与 `library/builtin/*.jni` `spec` 元数据。

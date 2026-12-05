@@ -1,6 +1,6 @@
 # `v0.2` 正式规范新章节大纲、100% 旧→新映射总表与净版拆单方案（`Spec-Clean-0`）
 
-- **状态**：🔎 自检通过，待独立验收与用户拍板 §6 裁定表（起草：`agy-code`，2026-12-05）
+- **状态**：✅ 已验收并由用户拍板定案（2026-12-05：**`SC0-Q1`～`SC0-Q7` 全按推荐选 A**；[验收报告](../tests/2026-12-05_spec_clean_0_outline_acceptance.md)，合入 `9133f4bb`；起草：`agy-code`，验收：`agy-acceptance`）
 - **实测基线**：`develop` @ `2188ae5b`（`2188ae5b1da9043cf6af0d746e93eee38eab8992`）
 - **所属方案**：[`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](./2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 2 单（承接已验收合入的第 1 单 [`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)，合入提交 `f0082f3d`）
 - **交接单与任务日志**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../handoff/T-20261205-spec-clean-0-outline.md) ↔ [`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)
@@ -19,7 +19,7 @@
 
 - **总规模**：20 份规范分卷合计 **9,692 行 / 1,415,664 字节（1,382.5 KB）**，另加总索引 `README.md` 136 行 / 19,473 字节（19.0 KB）；
 - **节结构总计（20 卷）**：**152 个 `##` 正文节 + 31 个 `## 附录` = 183 个顶层节**，**321 个 `###` 二级节**；
-- **代码块与历史债务（20 卷）**：**67 个 `jenny` 围栏块**（其中 `plain=29`、`expect=7`、`skip=1`、`fragment=30`）；**91 行删除线（`~~...~~`）**；`spec_audit` 现状合计 `D1=20 / D2=0 / D3=13 / D3f=26 / D4=68 / D5=49`（另 `README.md` 含 `D4=1 / D5=1`）。
+- **代码块与历史债务（20 卷）**：**67 个 `jenny` 围栏块**（其中 `plain=31`、`expect=7`、`skip=1`、`fragment=28`）；**91 行删除线（`~~...~~`）**；`spec_audit` 现状合计 `D1=20 / D2=0 / D3=13 / D3f=26 / D4=68 / D5=49`（另 `README.md` 含 `D4=1 / D5=1`）。
 
 | 源卷路径（`docs/design/specs/` 下） | 成熟度（卷首原文摘要） | 行数 | 字节数 | `##` 节 | 附录 | `###` 节 | `jenny` 块（p/e/s/f） | `D1/D2/D3/D3f/D4/D5` | 删除线行 | 补丁注记行 |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :---: | :---: | ---: | ---: |
@@ -44,7 +44,7 @@
 | `next/08_diagnostics_registry.md` | 现行（诊断真值源） | 259 | 73,393 | 5 | 0 | 0 | 0（0/0/0/0） | 4/0/0/0/1/0 | 0 | 154 |
 | `next/09_attributes_registry.md` | 现行（属性真值源） | 46 | 7,436 | 3 | 0 | 0 | 0（0/0/0/0） | 2/0/0/0/1/0 | 0 | 6 |
 | `next/10_builtins_registry.md` | 现行（内建汇总真值源） | 739 | 137,864 | 5 | 0 | 0 | 0（0/0/0/0） | 4/0/0/0/1/0 | 0 | 352 |
-| **20 卷合计（不含 `README.md`）** | **17 现行 + 1 半现行 + 2 远期** | **9,692** | **1,415,664** | **152** | **31** | **321** | **67（29/7/1/30）** | **20/0/13/26/68/49** | **91** | **1,737** |
+| **20 卷合计（不含 `README.md`）** | **17 现行 + 1 半现行 + 2 远期** | **9,692** | **1,415,664** | **152** | **31** | **321** | **67（31/7/1/28）** | **20/0/13/26/68/49** | **91** | **1,737** |
 
 > 注：“补丁注记行”统计匹配日期戳（`2026-xx-xx`）、提案号（`P-xx`）、切片/批次号（`S1.x`/`S2.x`/`B0`–`B7`/`R10`–`R15`）、台账号（`Dxx`/`G-xx`）、改写脚注（`原设计`/`改写理由`）及过渡标签（`【MVP】`/`【vNext】`/`【deferred】`）的非代码块正文行数，用于量化历史演进噪音密度；`next/04`（26 行删除线、161 行补丁注记）、`next/03`（17 行删除线、133 行补丁注记）、`core/00`（11 行删除线、115 行补丁注记）与 `next/00`（11 行删除线、102 行补丁注记）是噪音最高的重灾区。另 `next/04` 的 `## 附录：拍板与存续条目清单` 与 `next/07` 的 `## 附录：历史议题关闭记录` 因标题不含大写字母序号（`附录 A`），被上表计入 `##` 节列（二者合计 2 节，均在 §3 完整覆写）。
 
@@ -157,7 +157,7 @@ docs/design/specs/
 | 短代号 | 文件名（`docs/design/specs/reference/`） | 成熟度 | 定位与主要二级节大纲 | 主要来源旧卷 |
 | :---: | :--- | :---: | :--- | :--- |
 | **`R10`** | `10_stack_dynamic_alloc.md` | 现行 | **栈动态分配（`new stack`）**：§1 定位：栈域的动态尺寸扩展；§2 `new stack [n]T { fill: v }` → `mut []T` 契约（**顺手修正 `G-55` 第 4 条残留**）；§3 帧级 save/restore 织入与可扩容帧栈（含 `v0.4` `async fn` 挂起点前回拨注记）；§4 循环迭代级折叠；§5 `Origin = {LocalFrame}` 与视图公理覆盖（含 `v0.4` 跨 `.await` 直接规则）；§6 线程亲和。 | `next/07` 全卷 |
-| **`R11`** | `11_arena_domain.md` | 现行 | **Arena 批量分配域（`BumpArena` 与 `arena T`）**：§1 域定义、分配 API 与物理表示（16B 胖指针 / 24B 切片与串）；§2 域销毁与延迟释放语义；§3 域级元数据、首块头部与全局分段 `ArenaTable`；§4 双轨借用纪律（默认轨 `get`/`get_mut`、`@safe` 直访放行 `E0329`、活跃读写侧表与隐式守卫 `KR`、后端消除纯优化边界、必然失效 `E0322`）；§5 自引用结构 Document 模式；§6 引用规则与 `ArenaStorable`（含 `arena str`、`arena []T`/`arena(mut) []T`）；§7 线程亲和、与托管堆解耦（`in_finalizer`）及防线汇总。 | `next/04` 全卷（清洗废止节与历史流水账） |
+| **`R11`** | `11_arena_domain.md` | 现行 | **Arena 批量分配域（`BumpArena` 与 `arena T`）**：§1 域定义、分配 API 与物理表示（16B 胖指针 / 24B 切片与串）；§2 域销毁与延迟释放语义；§3 域级元数据、首块头部与全局分段 `ArenaTable`；§4 双轨借用纪律（默认轨 `get`/`get_mut`、`@safe` 直访放行 `E0329`、活跃读写侧表与隐式守卫 `KR`、后端消除纯优化边界、必然失效 `E0322`）；§5 自引用结构 Document 模式；§6 引用规则与 `ArenaStorable`（含 `arena str`、`arena []T`/`arena(mut) []T`）；§7 线程亲和、与托管堆解耦（域销毁不运行用户代码）及防线汇总。 | `next/04` 全卷（清洗废止节与历史流水账） |
 | **`R12`** | `12_handle_and_runtime_borrow.md` | 现行 | **句柄域与运行期借用（`handle` / `borrow` / `rcheck`）**：§1 句柄值语义：主柄 `handle(own) T`、弱柄 `handle T`、C15 规范化、`.weak()` 与 `handle(own)? T`；§2 每域统一句柄表与生命周期（`Live`/`Deferred`/`Destroying`/`Drained`、`get`/`get_mut` 与双窗口互补）；§3 读写借用锁、主柄位置锁（`A15`）与失败语义；§4 `borrow T` / `borrow(mut) T` 守卫与全出口解锁；§5 `rcheck` 显式声明制、`@safe` 逃逸告警与 `TreeOnly` 非树宿主禁令；§6 健全性五条件、计数位置三通道、`!Send` 线程规则与 L2 目标值。 | `next/05` 全卷 |
 | **`R13`** | `13_gc_and_managed_heap.md` | 现行（同步单线程主体；并发耦合留 `v0.4`） | **托管堆与单线程 GC（`gc T` / `gc(weak) T` / `gc_policy`）**：§1 统一 8B 裸指针表示与传参 ABI；§2 托管对象头 `JnGcHeader`、`rc` 语义不变式（`A16` + `REFCOUNT_OVERFLOW`）与逻辑堆域（分配器候选指回 `runtime/04`）；§3 精确根枚举协议（影子帧 `JnGcShadowFrame`、复合根 `JnGcCompositeRoot`、安全点活跃集、先析构后摘根；异步帧根耦合标注对接 `C01`）；§4 立即析构、尸体状态与待归还队列；§5 代际弱引用 `gc(weak) T` 按需侧表；§6 Mark-Sweep 后备追踪两遍清扫与 L2 目标值；§7 `trace_fn` 全类型合成法则；§8 `E0215` 禁创视图、槽位索引 `for` 脱糖与访问独占 `KA`/`KB`；§9 终结规则（`MayContainStrongGc`/`E0213`）；§10 域结束协议（7 步序与三层续点）；§11 编译策略 `gc_policy`（`cyclic`/`rc_only`/`forbid`、$G_S$ Tarjan SCC `W0308`、调试环检出与发布裁剪）；§12 防线与运行时协同总结。 | `next/03` 同步单线程主体（历史对照与路线比较剥离归档，异步帧细节锚定 `C01`） |
 
@@ -368,7 +368,7 @@ docs/design/specs/
 | `next/00` | `## 8. 管道操作符 \`\|>\`（L1）` | 迁入净版 | `R01 §6.1` | 完整保留 §8.1 脱糖规则、§8.2 示例（补桩清除 L541 `D3f`）、§8.3 急切/惰性裁定（吸收 `surface/01 §5`）。 |
 | `next/00` | `## 9. 语言铁律速查（违反即错）` | 迁入净版 | `R01 §7` | 精简清洗为全语言核心铁律一页速查表，每条附对应正式章与诊断码。 |
 | `next/00` | `## 附录 A：完整 ISO EBNF（S1-PATCH-14 + S2-PATCH-7 完整版落地）` | 机读表原样迁移 | `R14 附录 A` | **机读契约 MC-1**：保留 `## 附录 A` 标题与完整 ```` ```ebnf ```` 围栏块（144 条产生式、`(* === A.x === *)` 分节横幅、全部 `deferred` 注释严格原样迁移，零语义增删）。 |
-| `next/00` | `## 附录 B：PATCH 落地清单、待裁定清单与 deferred 衔接` | 剥离历史流水账（取代出处：`R14`、`spec_gap_ledger.md`、`proposal/README.md`） | —（历史存 `archive/v0.2-working-specs/`） | **防漏检查**：核实 `B.2` 第 7 条（`G-01` 条件位 `is TypePath {` 消歧规则 ①②）是否已完整写入 `R01 §4.4` 与 `R14 附录 A` 注释，确保规则本体迁入正文后再剥离附录 B（消除 `next/00` 3 处 D5）。 |
+| `next/00` | `## 附录 B：PATCH 落地清单、待裁定清单与 deferred 衔接` | 剥离历史流水账（取代出处：`R14`、`spec_gap_ledger.md`、`proposal/README.md`） | —（历史存 `archive/v0.2-working-specs/`） | **防漏检查（验收补记）**：核实 `B.2` 第 7 条（L843）全部 4 项生效解析消歧规则——① 条件位（`if`/`while`/`guard`/`for`/`match`/`@spin if`/契约子句）一律抑制构造表达式；② 裸 `Ident` 模式按绑定消歧；③ 块尾值 × ASI 按“显式 `;` 才贬为语句”解读；④ `is TypePath {` 字段模式消歧（S1-1）——均完整写入 `R01 §2`/`§4` 与 `R14 §1.4`/附录 A 正文后再剥离附录 B（消除 `next/00` 3 处 D5）。 |
 
 ### 3.12 `next/01_traits_and_generics.md`（5 节 + 2 附录）
 
@@ -458,7 +458,7 @@ docs/design/specs/
 | `next/04` | `## 8. 与托管堆的关系与容器冻结（L0）` | 按切分线拆入正式与候选 | `R11 §7.2`（见下方展开子节） | 保留有效条款并剥离已废止的 §8.2 容器冻结： |
 | `next/04` | `[展开子节] ### 8.1 arena 与 gc 解耦（第九轮第 41 条）` | 迁入净版 | `R11 §7.2` | 完整迁入 Arena 与托管堆完全解耦规则。 |
 | `next/04` | `[展开子节] ### 8.2 ~~容器冻结~~（2026-11-22 \`P-07 §3.3.3\` 废止）` | 剥离历史流水账（取代出处：`R11 §6.6`） | —（历史存 `archive/v0.2-working-specs/`） | `P-07 §3.3.3` 已废止 arena 冻结 `Vec`，改由 `arena []T` / `arena(mut) []T` 承载，剥离。 |
-| `next/04` | `[展开子节] ### 8.3 \`in_finalizer\` 守卫` | 迁入净版 | `R11 §7.2` | 完整迁入 `in_finalizer` 守卫联动规则。 |
+| `next/04` | `[展开子节] ### 8.3 \`in_finalizer\` 守卫` | 剥离历史流水账（取代出处：`R11 §7.2`） | `R11 §7.2` | 验收核实原文 L685 仅一行已废止说明（“第九轮第 40 条删除：域销毁不运行用户代码”）；`R11 §7.2` 仅正面陈述“域销毁不运行用户代码，不触碰托管堆析构与 `in_finalizer`”即可，勿误写为 Arena 现行守卫。 |
 | `next/04` | `## 9. 防线汇总：运行期轨 + 静态轨（L0）` | 迁入净版 | `R11 §7.3` | 完整迁入 §9.1 运行期轨与 §9.2 静态轨防线汇总表。 |
 | `next/04` | `## 附录：拍板与存续条目清单（2026-10-26 复审：B 表仅余第 3 条阶段 4 指针、第 5 与 22 条实测档）` | 剥离历史流水账（取代出处：`R11 §1`–`§7` & `archive/v0.2-working-specs/`） | —（历史存 `archive/v0.2-working-specs/`） | 含 `A` 已解决归档、`B` 历史议题（同步项已全闭，实测档移至 `runtime/03`）、`C` 迁至 `next/07` 指针、`D` 已随 `P-35` 整体废止的品牌参数提案（删除线），全部剥离归档。 |
 
@@ -693,5 +693,19 @@ docs/design/specs/
 | **`SC0-Q3`** | **`next/03` 并发异步帧（§3.3）、分配器候选（§2.3）及历史路线附录（附录 A–D）的切分与安置** | `SC-Q3 = B` 已定 `next/03` 同步单线程主体入正式规范；原卷夹杂 `§3.3` 异步帧根、`§2.3` Immix 实现候选与 14 KB 历史路线比较（附录 C 已于 2026-10-26 拍板收口） | **A**：同步单线程主体 100% 入 **`R13`**；`§3.3` 异步帧根协议移入 **`C01 §1.6`** 并在 `R13 §3.3` 留简明接口锚点；`§2.3` 精简为 L0 承诺 + 指回 `runtime/04`；附录 A–D 历史演进与已收口路线比较剥离（已在 `archive/v0.2-working-specs/` 与 `gc_redesign_validation_plan.md` 留存）；<br>**B**：在 `R13` 保留完整 `§3.3` 异步帧与完整附录 C 路线比较 | **推荐 A**。正式语言参考保持高信噪比，C99 后端与 AI 读取 `R13` 不再被已否决的路线 A/B/E 历史对比和 `v0.4` 纤程细节干扰；全部历史证据已在第 1 单冻结归档。 |
 | **`SC0-Q4`** | **第 3 批净版誊写拆单数量（4 单 vs 3 单）** | 20 份源卷实测总计 1,382.5 KB | **A**：按四大篇拆 **4 单**（`Spec-Clean-1`～`4`，每单 325–374 KB，文件 100% 互斥）；<br>**B**：合并为 **3 单**（每单 ~460–490 KB） | **推荐 A**。每单严格对齐一个篇组、体量均衡，显著降低单轮上下文压力并提升 1:1 防漏条独立验收质量。 |
 | **`SC0-Q5`** | **四卷外剩余 `G-05` 混写块与全部 17 正式章纳入 `ZERO_DEBT_VOLUMES`** | 实测进入正式规范的旧卷尚存 3 处 `✅`/`❌` 混写块（`core/02:430`、`core/03:247`、`core/04:348`）及 `D3=7, D3f=17` 示例债务；当前 `ZERO_DEBT_VOLUMES` 仅锁 4 卷 | **A**：第 3 批撰写时一并拆分这 3 处混写块、补桩清零全部正式章的 `D1/D3/D3f/D5`，第 4 单将**全部 17 份正式章（`R01`–`R17`）纳入 `ZERO_DEBT_VOLUMES`** 并正式关闭 `G-05`（`C01`/`C02` 候选卷暂不入硬门禁）；<br>**B**：仅保持原四卷（对应 `R10`–`R13`）在 `ZERO_DEBT_VOLUMES`，其余 13 正式章允许保留 `D3f` 债务 | **推荐 A**。正式规范既已全量重排，一次性把正式语言参考全部拉齐到零债标准并关闭长期开放的 `G-05`，性价比最高、避免以后二次返工。 |
-| **`SC0-Q6`** | **第 1 单遗留 B 类目录（324 处，含 3 处既有坏链）的链接分流策略** | 见 §5.2 B 表：`tests/independent` 等历史推演 224 处、`docs/design/memory/` 39 处、`docs/ledger/` 17 处、`docs/research/` 12 处等，删旧目录时会全部失效 | **A（按目录性质精细分流，推荐）**：<br>① 历史推演/旧底稿/历史调研/已完成批次/历史评审（共 286 处：`tests/{independent,archive,00_syntax_dry_run,axiom_r1}` 224 + `memory/` 7 份底稿 25 + `research/` 12 + `orchestrator/` 5 + `backlog/` 3 份历史稿 4 + `review/` 1 + `ledger/` 已关闭历史条目）→ **改指 `archive/v0.2-working-specs/specs/`**；<br>② 活指南/工具设计/哲学总纲/路线图/编译器 README/待办验证计划（共 35 处：`memory/{best_practices,README}` 14 + `design/tools/` 9 + `哲学与总纲` 6 + `roadmap_v0.4` 2 + `compiler/README` 1 + `backlog/gc_redesign_validation_plan` 1 + `ledger/` 开放条目与卷首）→ **切向新正式章 / 候选卷**；<br>③ 3 处起点即失效坏链维持原状；<br>**B**：B 类除 `docs/design/tools/` 与 `compiler/README.md` 外一律改指归档 | **推荐 A**。区分 `memory_domains_best_practices.md`、`哲学与总纲.md`、`roadmap_v0.4.md` 等活文档与纯历史推演底稿，既严守铁律 11（活文档不指归档），又完整保留历史推演的旧节号精确锚点。对 `docs/ledger/`（17 处）在 `preflight.ts` 第 7 项工具单合入后按“开放条目/卷首切新章、已关闭条目指归档”处理（也可批示整表统一指新章）。 |
+| **`SC0-Q6`** | **第 1 单遗留 B 类目录（324 处，含 3 处既有坏链）的链接分流策略** | 见 §5.2 B 表：`tests/independent` 等历史推演 224 处、`docs/design/memory/` 39 处、`docs/ledger/` 17 处、`docs/research/` 12 处等，删旧目录时会全部失效 | **A（按目录性质精细分流，推荐）**：<br>① 历史推演/旧底稿/历史调研/已完成批次/历史评审（不含 `ledger/` 计 271 处：`tests/{independent,archive,00_syntax_dry_run,axiom_r1}` 224 + `memory/` 7 份底稿 25 + `research/` 12 + `orchestrator/` 5 + `backlog/` 3 份历史稿 4 + `review/` 1）+ `ledger/` 已关闭历史条目 → **改指 `archive/v0.2-working-specs/specs/`**；<br>② 活指南/工具设计/哲学总纲/路线图/编译器 README/待办验证计划（不含 `ledger/` 计 33 处：`memory/{best_practices,README}` 14 + `design/tools/` 9 + `哲学与总纲` 6 + `roadmap_v0.4` 2 + `compiler/README` 1 + `backlog/gc_redesign_validation_plan` 1）+ `ledger/` 开放条目与卷首 → **切向新正式章 / 候选卷**；<br>③ `docs/ledger/` 17 处在 `preflight.ts` 第 7 项工具单合入后逐条核实归属；3 处起点即失效坏链维持原状（`271 + 33 + 17 + 3 = 324`）；<br>**B**：B 类除 `docs/design/tools/` 与 `compiler/README.md` 外一律改指归档 | **推荐 A**。区分 `memory_domains_best_practices.md`、`哲学与总纲.md`、`roadmap_v0.4.md` 等活文档与纯历史推演底稿，既严守铁律 11（活文档不指归档），又完整保留历史推演的旧节号精确锚点。对 `docs/ledger/`（17 处）在 `preflight.ts` 第 7 项工具单合入后按“开放条目/卷首切新章、已关闭条目指归档”逐条处理。 |
 | **`SC0-Q7`** | **第 4 单切流时生成物头注释与 `library/builtin/*.jni` `spec` 元数据更新口径** | ① `ebnf_sync`、`attributes/registry_sync` 头部注释动态带路径，`diagnostics/registry_sync:176` 硬编码旧路径 `docs/design/next/specs/08_diagnostics_registry.md`；<br>② `library/builtin/*.jni` 的 `spec = "..."` 元数据字段回填至 `R17` 表内“定义处”列（含 4 处触发 D1 的 `next/01 §3.2.1`） | **A（推荐）**：① 同步更新 `diagnostics/registry_sync.ts:176` 与其余 `*-sync` 的头部源路径注释为新 `reference/` 路径（生成物逻辑代码/数组 0 差异，仅头注释刷新）；② 在第 4 单一并更新 `library/builtin/*.jni` 中的 `spec = "..."` 溯源串为新短代号 `Rxx §y` 并跑 `builtin-sync`（同时清零 `R17` 4 处 D1 深层引用，编译器语义逻辑 0 变更）；<br>**B**：冻结 `library/builtin/*.jni` 不改，`builtins.gen.ts` 与 `builtins_ast.gen.ts` 严格 0 字节变化（`R17` 表格内“定义处”列暂留旧卷号，留待后续单再改） | **推荐 A**。切流一步到位清零 `R17` 的 4 处 D1 告警与所有过时路径注释；若偏保守希望切流单绝对不触碰 `library/builtin/*.jni`，则选 B 亦完全可行（切流时 `spec_audit.ts` 不再匹配旧 `next/01` 正则，不影响零债门禁，后续再择机刷新 `spec` 元数据）。 |
+
+---
+
+## 7. 用户拍板结论（2026-12-05）
+
+用户于 2026-12-05 明确拍板：**§6 全部 7 项裁定（`SC0-Q1`～`SC0-Q7`）均按推荐选 A**，方案已合入本地 `develop`（`9133f4bb`），正式解锁第 3 批净版誊写：
+
+- **`SC0-Q1 = A`**：采用 `docs/design/specs/reference/`（4 篇 17 正式章 `R01`–`R17`，含 4 份独立机读章 `R14`–`R17`）+ `docs/design/specs/candidate/`（2 远期候选卷 `C01`–`C02`）；
+- **`SC0-Q2 = A`**：从 `next/02` 提炼同步世界已落地的 `Send`/`Sync` 封闭判定、全局 `static` `E0704` 与 `ThreadLocal` `E0713` 迁入正式章 `R06 §6`，`C01` 仅保留并发类型扩展行；
+- **`SC0-Q3 = A`**：`next/03` 同步单线程主体 100% 迁入 `R13`，`§3.3` 异步帧根协议迁入 `C01 §1.6` 并在 `R13 §3.3` 留简明接口锚点，`§2.3` 精简为 L0 契约并指回 `runtime/04`，附录 A–D 历史路线对比剥离（已归档留存）；
+- **`SC0-Q4 = A`**：第 3 批按四大篇拆 **4 单**（`Spec-Clean-1`～`4`），按依赖友好序 **`Spec-Clean-4` → `Spec-Clean-2` → `Spec-Clean-1` → `Spec-Clean-3`** 推进，每单对尚未落盘的后续章统一写纯短代号（如 `` `R11 §6` ``），保障单章 `--check-file --zero-debt` 与 `docs_audit --all` 即时零失效链接；
+- **`SC0-Q5 = A`**：第 3 批顺手拆分正式章中剩余 3 处 `G-05` `✅`/`❌` 混写块并清零全部 17 份正式章的 `D1`/`D3`/`D3f`/`D5`，第 4 单将全部 `R01`–`R17` 纳入 `ZERO_DEBT_VOLUMES` 并正式关闭 `G-05`；
+- **`SC0-Q6 = A`**：第 4 单按目录性质精细分流 B 类 324 处遗留链接（历史推演/旧底稿等 271 处 + `ledger/` 已关闭历史条目指归档；活指南/工具设计/哲学总纲等 33 处 + `ledger/` 开放条目与卷首切新章；3 处既有坏链不动；另 A 类 `next_full_implementation_plan.md:115` 1 处既有坏链顺手修至 `R11`）；
+- **`SC0-Q7 = A`**：第 4 单同步更新四个 `*-sync` 头注释（含修复 `diagnostics/registry_sync.ts:176` 历史旧路径）并刷新 `library/builtin/*.jni` 的 `spec = "..."` 溯源串为新短代号后重跑 `builtin-sync`，一步清零 `R17` 的 4 处 D1 深层引用。
