@@ -67,17 +67,17 @@
 
 ---
 
-## 4. 失败关闭防线核对表（设计卡 §4，基于提交 `9482757a` 实测行号）
+## 4. 失败关闭防线核对表（设计卡 §4，基于返工提交 `87803a91` 实测行号）
 
 | 编号 | 适用范围 | 实现落点（`文件:行号`） | 核对结论 |
 | :-: | :--- | :--- | :--- |
-| **`FC-1`** | 零 `InferVar` 泄露入 Core AST | [`solver.ts:1838-1851`](../../../compiler/src/verify/decl_check/solver.ts)（`assertNoInferVar`）、`:1901-1905`（`zonk`）、`:1932-1942`（`commitSession` 写入前断言） | ✅ 命中任何内部推断构造器即抛内部错误 |
-| **`FC-2`** | 单节点单次提交冲突检测 | [`solver.ts:1944-1951`](../../../compiler/src/verify/decl_check/solver.ts)（`commitSession` 比较 `prev` 与 `tyEquals(prev, item.ty)`） | ✅ 写入不同规范化类型立即中止抛内部错误 |
-| **`FC-3`** | `Fixed(Int) ⊔ Free(?float)` 禁宽化 `f64` | [`solver.ts:618-623`](../../../compiler/src/verify/decl_check/solver.ts)（`bindNumericVarToFixed` 浮点遇 `INT_RANGES` 直报 `E0313`）、`:528-531`（类型集整型候选报 `E0313`） | ✅ 两序均直接报 `E0313`，绝不宽化 `f64` |
-| **`FC-4`** | 无自然型字面量必报 `E0312` 且零叠报 | [`solver.ts:459-470`](../../../compiler/src/verify/decl_check/solver.ts)（`hasNaturalType`）、`:1739-1776`（Phase 2b 门控绝不默认化无自然型侧与受保护 `opt_*` 成员）、`:1797-1820`（Phase 2c 仅对未置 `errored` 的残余无自然型叶子报 `E0312`） | ✅ `r04`～`r06` 精确 `E0312 ×2`，`r07`/`r08`/`s01`/`s02`/`D347` 零叠报 `E0312` |
-| **`FC-5`** | `?null`/`?opt_*` 禁绑 `generic_param`（含 `D347`） | [`solver.ts:791-798`](../../../compiler/src/verify/decl_check/solver.ts)（`unifyTwoFreeVars`）、`:1317-1330`（`stepInstCall`）、`:1473-1481`（`stepInstCtor`） | ✅ 禁止绑定/自绑定 `?T`，报 `E0345`（附 `NULL_ARG_FIX`）并置 `errored = true` |
-| **`FC-10`** | 多候选关联函数单趟失败关闭 | [`solver.ts:1224-1266`](../../../compiler/src/verify/decl_check/solver.ts)（`stepInstCall` 筛选唯一 `implId`，最终结算非重叠报 `E0518`，重叠不叠报） | ✅ 不依赖 `assocAmbig` 延迟表 |
-| **`FC-12`** | 零模块级可变状态 + 探阶段零副作用 | [`solver.ts:238-248`](../../../compiler/src/verify/decl_check/solver.ts)（`createSolveSession` 仅在调用栈分配）、`:1944`（经 `effect()` 唯一出口写入） | ✅ `E37 state_guard` 0 违规，`probeBegin()` 期间零 AST 写入 |
+| **`FC-1`** | 零 `InferVar` 泄露入 Core AST | [`solver.ts:1913-1926`](../../../compiler/src/verify/decl_check/solver.ts)（`assertNoInferVar`）、`:1976-1980`（`zonk`）、`:2007-2027`（`commitSession` 写入前断言） | ✅ 命中任何内部推断构造器即抛内部错误；`InferNullable` 解耦加双重 occurs check 根绝自引用栈溢出 |
+| **`FC-2`** | 单节点单次提交冲突检测 | [`solver.ts:2029-2037`](../../../compiler/src/verify/decl_check/solver.ts)（`commitSession` 比较 `prev` 与 `tyEquals(prev, item.ty)`） | ✅ 写入不同规范化类型立即中止抛内部错误 |
+| **`FC-3`** | `Fixed(Int) ⊔ Free(?float)` 禁宽化 `f64` | [`solver.ts:631-636`](../../../compiler/src/verify/decl_check/solver.ts)（`bindNumericVarToFixed` 浮点遇 `INT_RANGES` 直报 `E0313`）、`:540-544`（类型集整型候选报 `E0313`）、`:882-897`（`bindNumericClassToFixed` 逐叶子校验） | ✅ 两序均直接报 `E0313`，绝不宽化 `f64` |
+| **`FC-4`** | 无自然型字面量必报 `E0312` 且零叠报 | [`solver.ts:472-483`](../../../compiler/src/verify/decl_check/solver.ts)（`hasNaturalType`）、`:1821-1850`（Phase 2b 门控绝不默认化无自然型侧；已删除死代码 `protectedNumVars`）、`:1872-1895`（Phase 2c 仅对未置 `errored` 的残余无自然型叶子报 `E0312`） | ✅ `r04`～`r06` 精确 `E0312 ×2`，`r07`/`r08`/`s01`/`s02`/`D347` 零叠报 `E0312` |
+| **`FC-5`** | `?null`/`?opt_*` 禁绑 `generic_param`（含 `D347`） | [`solver.ts:804-812`](../../../compiler/src/verify/decl_check/solver.ts)（`unifyTwoFreeVars`）、`:1399-1411`（`stepInstCall`）、`:1555-1563`（`stepInstCtor`） | ✅ 禁止绑定/自绑定 `?T`，报 `E0345`（附 `NULL_ARG_FIX`）并置 `errored = true` |
+| **`FC-10`** | 多候选关联函数单趟失败关闭 | [`solver.ts:1306-1348`](../../../compiler/src/verify/decl_check/solver.ts)（`stepInstCall` 筛选唯一 `implId`，最终结算非重叠报 `E0518`，重叠不叠报） | ✅ 不依赖 `assocAmbig` 延迟表 |
+| **`FC-12`** | 零模块级可变状态 + 探阶段零副作用 | [`solver.ts:245-255`](../../../compiler/src/verify/decl_check/solver.ts)（`createSolveSession` 仅在调用栈分配）、`:2029`（经 `effect()` 唯一出口写入） | ✅ `E37 state_guard` 0 违规，`probeBegin()` 期间零 AST 写入 |
 
 注：`FC-6`、`FC-7`、`FC-8`、`FC-9`、`FC-11` 属生产接入阶段防线（`C-2` / `C-3`）。
 
@@ -125,8 +125,8 @@
 
 ## 6. 需留意事项（告知）
 
-1. **宿主机并行负载导致 `E38 检查耗时守卫` 墙钟超时（非本单退化）**：本单零修改既有编译器检查器（`solver.ts` 尚未被生产检查主流程 import），但执行 G4 期间本 2 核宿主机受并行编排任务影响持续高负载（`load average: 5.55～9.07`），导致 `E38` 在导出副本 `9482757a`（`2.61s / 3.48s / 9.93s`）与基准 `1182a735`（`2.61s / 4.34s / 13.53s`）上均 2/3 超阈值；验收线在低负载窗口复跑 `regress --full` 时可核实 `E38` 恢复全绿。
-2. **两处只读辅助工具选项新增**：为让 `solver_diff.ts` 与工作树矩阵/模糊生成源 100% 同源，在 `compiler/tools/soundness_matrix.ts` 与 `compiler/tools/fuzz.ts` 各自新增只读 `--emit-units=<path>` 选项，不影响任何既有 CLI 行为与门禁。
+1. **两处只读辅助工具选项新增**：为让 `solver_diff.ts` 与工作树矩阵/模糊生成源 100% 同源，在 `compiler/tools/soundness_matrix.ts` 与 `compiler/tools/fuzz.ts` 各自新增只读 `--emit-units=<path>` 选项，不影响任何既有 CLI 行为与门禁。
+2. **`?opt_int` / `?opt_float` 遇 `InferNullable(...)` 合流语义（H13）**：返工修复 B2 后，将 `?opt_int`/`?opt_float` 的数值叶子解耦进独立内层数值等价类再与 `InferNullable.inner` 合一，H13（`match { a -> (if c { null } else { 1 }), b -> InferNullable(?int 2) }`）自然零诊断收敛为外壳 `i64?`、`1: i64/NullLift`、`2: i64/-`、`null: i64?/-`；C-2 接入四壳时可沿用该一致口径。
 
 ---
 
@@ -138,11 +138,40 @@
 
 ## 8. 没做 / 交接
 
-- **提交号：** `9482757a`（实现 `feat(compiler)`），随后 `docs(tasks)` 补齐日志与交接汇总；
+- **提交号：** 首轮实现 `9482757a` + 首轮日志 `118eb9c8`；**返工实现 `87803a91`** + 本次返工 `docs(tasks)` 提交；
 - **达成的交接项：**
-  1. 新建 `compiler/src/verify/decl_check/solver.ts`（完整实现设计卡 §3.1–§3.2 局部双向约束求解器底座，零模块级状态，零接入生产主流程）；
-  2. 新建 `compiler/tests/sema/solver_tests.ts`（33 项单测全绿）并顺延登记为 `regress.ts` `E47` 与 `regression_catalog.md`；
-  3. 新建 `compiler/tools/solver_diff.ts`（全 6 集 10,971 单元 / 306,516 Core 节点对拍基准 `1182a735` 预测外差异 0；`--fuzz-seed` 路径冒烟 0 差异）；
-  4. 导出副本 4 刀撤回变异 `M1-1`～`M1-4` 全部精准变红；适用防线 `FC-1`/`FC-2`/`FC-3`/`FC-4`/`FC-5`/`FC-10`/`FC-12` 已逐号回填行号；
+  1. 新建并返工收口 `compiler/src/verify/decl_check/solver.ts`（完整实现设计卡 §3.1–§3.2 局部双向约束求解器底座，数值等价类全量记账、InferNullable 独立内层解耦防环、`applyCompat` want 侧 occurs check、删除死代码 `protectedNumVars`，零模块级状态，零接入生产主流程）；
+  2. 新建并加固 `compiler/tests/sema/solver_tests.ts`（**39 / 39 全绿**，登记为 `E47` 与 `regression_catalog.md`）；验收留出探针 `docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` **13 / 13 符合**；
+  3. 新建 `compiler/tools/solver_diff.ts`（提交态 `87803a91` 全 6 集 **10,971 单元 / 306,516 Core 节点**对拍基准 `1182a735` 预测外差异 **0**；端到端 `M1-4` 注入 `NullLift.to` 在 `grid` 3,143 单元精准检出 135 处差异，退出码 `1`）；
+  4. 导出副本全量 `regress.ts` **47 / 47 全绿**（含 `E37` 一致、`E38` 3/3 在阈值内、`E47` 39/39）、`regress --catalog` **314 / 314 一致**；5 刀撤回变异（`M1-1`～`M1-4` + `V6`）全部精准变红；
 - **未做内容（按交接单 §2 留归后续切片）：** 未接入生产检查主流程（`C-2`/`C-3`）、未修改 `core/ast.ts` 或 `NON_CHILD_KEYS`、未关闭任何既有台账、未引入 `TEMP(Txx)` 或生产期双跑开关；
-- **交接给独立验收（`claude-acceptance`）：** 重点核对 `solver.ts` 对称性/结合律/14 格约束语义与防线 `FC-1`/`FC-3`/`FC-4`/`FC-5`/`FC-12`、`solver_diff.ts` 逐节点与诊断多重集比对严格性，并在低负载下复验 `E38` 与 `regress --full`。
+- **交接给独立验收（`claude-acceptance`）：** 请复核返工提交 `87803a91` 对 B1/B2/B3、删除 `protectedNumVars` 与 `V6` 的修复。
+
+---
+
+## 9. 返工记录（对应验收报告 `2026-12-05_slice_c_1_solver_core_acceptance.md`）
+
+### 9.1 修复表（SOP §4 / §4.1）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例 | 结论 |
+| :--- | :--- | :--- | :--- | :---: | :--- | :---: |
+| **B1**（H01/H02/H09） | 数值等价类合流漏记子叶子 `VarId` | `unifyTwoFreeVars` 中 `int⊔int`/`int⊔float`/`float⊔float`，以及 `unifyFreeWithOther` / `applyCompat` 数值根绑定到 `Fixed` | `InferVarKind` 的 `int`/`float` 统一携带 `numVars?: readonly VarId[]`（`allocVar` 默认 `[id]`，`numVarsOf` 返回全集），三类合并统一保留并集；新增 `bindNumericClassToFixed` 对等价类内全部数值叶子统一执行 `bindNumericVarToFixed` | **根本**（单一定义处覆盖全部数值合流与下推路径，零特判） | `solver_tests.ts` 交换律/结合律 `commitSession` 逐叶子比对、`H01`/`H02`/`H09` 及无 `null` `[1,2]→i64?` | 关闭 |
+| **B2**（H12） | `unifyFreeWithOther` `InferNullable` 分支复用已链接到自身根 `r` 的 `numVars[0]` 致自引用成环与栈溢出 | `unifyFreeWithOther` `InferNullable` 分支（含 `null` / `int` / `float` / `opt_int` / `opt_float`）与 `commitSession` `NullLift` 回写 | 先跑 `occursIn(s, r, other)` 防环；为全部 `mVars` 新建独立内层自由数值等价类 `innerNumVar` 与 `other.inner` 合一，校验 `occursIn(s, r, wrapped)` 后再置 `curRoot = solved(wrapped)`，并将每个 `mv` 链接至 `innerNumVar` 且记录 `pendingNullLiftTo = wrapped`，`commitSession` 统一消解挂 `NullLift` | **根本**（彻底分离外层可空壳与内层数值等价类，绝不自引用或覆盖并查集链接） | `solver_tests.ts` `H12`、`H13`、`InferNullable` 自引用 occurs check | 关闭 |
+| **B3 / V6** | 交换律/结合律单测未检提交后叶子注解；`applyCompat` want 侧 occurs check 位于 `isFullyConcrete` 后不可达致 `V6` 漏测 | `applyCompat` want 侧自由 `general` 变量；`solver_tests.ts` 交换律/结合律/occurs check | 将 `applyCompat` want 侧 `occursIn(s, rW, act)` 提前至 `isFullyConcrete` 之前（发现循环即报 `E0345` + `markErrored`，不再死等）；单测补充 `commitSession` 逐叶子比对、`H01`/`H02`/`H09`/`H12`/`H13` 及 want 侧循环用例 | **根本** | `solver_tests.ts` 33 → 39 项；撤回 `V6` 实测变红 | 关闭 |
+| **项 4（V4）** | Phase 2b-2 `protectedNumVars` 死代码 | `solveSession` Phase 2b-2 | 直接删除 `protectedNumVars`（所有合入 `?opt_*` 的数值叶子均处于 `link` 态，首行 `state.tag !== "free"` 已跳过） | **根本**（删除死代码） | 全量 `solver_tests` 39/39 + 探针 13/13 | 关闭 |
+
+### 9.2 返工先红与提交态实测（提交 `87803a91` 导出副本）
+
+- **返工前先红基线：** `node docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts` → 13 格，符合 9，不符 4（`H01`/`H02`/`H09`/`H12`）。
+- **返工后导出副本实测（`87803a91`）：**
+  - `node docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts --compiler "$W/cur/compiler"`：**13 / 13 符合（0 不符）**，退出码 `0`；
+  - `cd compiler && node tests/sema/solver_tests.ts`：**39 / 39 通过**，退出码 `0`；
+  - `git archive HEAD` 导出副本 `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**47 / 47 项全通过**（`E19` `tsc 0 错误`、`E37` `src` 16/16 一致、`E38` 3/3 探针全部在阈值内、`E47` 39/39 通过；总耗时 780.3s）、`--catalog` **314 / 314 一致**，退出码 `0`；
+  - 导出副本 `solver_diff.ts --base "$W/base" --cur "$W/cur"`（全 6 集，vs `1182a735`）：**10,971 单元、306,516 Core 节点，白名单命中 0，预测外差异 0**（耗时 193.9s），退出码 `0`；
+  - `patch_census.py`（`87803a91` vs `1182a735`）：`verify/decl_check/solver.ts` 保持 `S=0 / F=0 / T=0 / R=0 / W=0 / K=0 / G=1(+1)`；全仓合计 `S=78 / F=28 / T=9 / R=264 / W=128 / K=45 / G=12(+1)`；
+  - **5 刀导出副本撤回变异实测（全红）：**
+    - `M1-1`（`Fixed(Int) ⊔ Free(?float)` 改宽化 `f64`）：退出码 **`1`**（`actual: []` vs `expected: [E0313]`）；
+    - `M1-2`（取消 `FC-5` `?null`/`?opt_*` 遇 `generic_param` 拦截）：退出码 **`1`**（叠报 `E0312`：`actual: 1` vs `expected: 0`）；
+    - `M1-3`（`hasNaturalType` 对 `opt_int` 改返回 `true`）：退出码 **`1`**（`actual: true` vs `expected: false`）；
+    - `V6`（撤回 `applyCompat` want 侧 `occursIn(s, rW, act)`）：退出码 **`1`**（`actual: 0` vs `expected: 1`）；
+    - `M1-4`（端到端修改 `compat.ts` `NullLift.to` 为 `want.inner`，跑 `solver_diff --sets grid`）：退出码 **`1`**（`grid` 3,143 单元精准检出 **135 条**预测外节点差异并打印精确路径如 `f0.items[16].body.stmts[5].value.left (IdentExpr)`）。

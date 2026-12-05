@@ -61,6 +61,21 @@
   5. 导出副本 `regress.ts` **46 / 47 通过**（仅 `E38 检查耗时守卫` 受 2 核宿主机同期多批次高负载 `load=5.55～6.45` 墙钟抖动影响，同负载下基准 `1182a735` 实测亦 2/3 超阈值，本单零改动既有检查器）、`E16x` 3,115 条 × 5 遍差异 0、`docs_audit --all` 退出码 `0`；
   6. **台账更新：** 无需更新台账（按交接单 §2 不关闭任何既有台账，不引入 `TEMP(Txx)`）。
 
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工实现提交：** `87803a91`（分支 `orch/T-20261205-slice-c-1-solver-core`，对照基准 `develop` @ `1182a735`）
+- **任务日志：** [`docs/log/tasks/T-20261205-slice-c-1-solver-core.md`](../log/tasks/T-20261205-slice-c-1-solver-core.md)（见 §4 更新行号与 §9 返工记录）
+- **返工修复与实测摘要：**
+  1. **B1（根治）**：`InferVarKind` 的 `int`/`float` 统一携带 `numVars`，`unifyTwoFreeVars` 三类数值合并保留全部数值叶子并集，新增 `bindNumericClassToFixed` 逐叶子下推定型与 `NullLift`，`H01`/`H02`/`H09` 任意合流顺序逐叶子注解完全一致；
+  2. **B2（根治）**：重写 `unifyFreeWithOther` 的 `InferNullable` 分支，先跑 occurs check、为等价类内全部数值叶子新建独立内层数值等价类再与 `other.inner` 合一，并将全部源叶子重挂至内层且记 `pendingNullLiftTo` 供 `commitSession` 挂 `NullLift`，`H12` 零诊断不崩溃且两数值叶子均为 `f64 + NullLift`，`H13` 零诊断外壳 `i64?`；
+  3. **B3 / V6 & 项 4（根治）**：`applyCompat` want 侧 `occursIn` 提前至 `isFullyConcrete` 之前生效；删除 Phase 2b-2 死代码 `protectedNumVars`；`solver_tests.ts` 扩展至 **39 / 39 通过**（含 `commitSession` 逐叶子交换律/结合律比对、`H01`/`H02`/`H09`/`H12`/`H13` 与 want 侧循环约束）；
+  4. **提交态全量验证（`87803a91` 导出副本）**：验收留出探针 `solver_probes.ts` **13 / 13 符合**；全量 `regress.ts` **47 / 47 全绿**（含 `E37` 一致、`E38` 3/3 全部在阈值内、`E47` 39/39）；`regress --catalog` **314 / 314 一致**；`solver_diff.ts` 全 6 集 **10,971 单元 / 306,516 Core 节点，预测外差异 0**；5 刀导出副本撤回变异 **`M1-1`～`M1-4` + `V6`** 全部精准变红；`patch_census` 保持仅 `G +1`；
+  5. **台账更新：** 无需更新台账。
+
+
 
 ## 验收结论
 
