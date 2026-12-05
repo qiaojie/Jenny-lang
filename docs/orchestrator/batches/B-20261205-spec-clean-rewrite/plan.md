@@ -14,7 +14,7 @@
 | T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
-| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
+| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,7 +31,7 @@
 | P05 | T-20261205-spec-clean-2-memory | 验收线退回：R06 §6.2 全局共享 static 行照 next/02 §5.2 原义誊写：同步基线只允许 ThreadLocal<T>，并发下另允许 sh | 低 | 已处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
 | P06 | T-20261205-spec-clean-1-foundation | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明运行 preflight.ts --base origin/develop，而本批前序单仅合入本 | 低 | 已处理 | [issues/T-20261205-spec-clean-1-foundation.md](issues/T-20261205-spec-clean-1-foundation.md) | — |
 | P07 | T-20261205-spec-clean-3-domains | 【流程摩擦·agy-code·编码与自检】交接单 §4.1 要求对全 17 章批量跑 --check-file --zero-debt，但未豁免同批第 1 单用 | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
-| P08 | T-20261205-spec-clean-3-domains | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明 preflight --base origin/develop，而本批前序单均按授权合入本地  | 低 | 待处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
+| P08 | T-20261205-spec-clean-3-domains | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明 preflight --base origin/develop，而本批前序单均按授权合入本地  | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -184,6 +184,12 @@
 - **做了什么**：本次完成了第三篇动态存储域与托管堆的全部 4 章净版正式规范（R10 栈动态分配、R11 Arena、R12 句柄与运行期借用、R13 托管堆与单线程 GC），在 R10 中落实了 G-55 措辞修正，并顺手对齐了 R12 中托管弱引用判等的最新口径。四份新章的零债审计、代码编译、诊断码与属性扫检、389 处引用检查以及编译器 46 项回归和预检全部一次通过；全套 17 份正式章除 R17 按既有决策 Q1 保留待第 4 单切流刷新的内建表旧引用外，其余 16 章全部达到零债绿灯，已具备进入独立验收和下一单切流的条件。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 26m · 测试耗时 0s · Token 508.0k（in 404.1k / out 103.8k / think 23.2k / cache 11.31M） · 1 轮
 - **相关产出**：提交 `217dbdd0` · [docs/log/tasks/T-20261205-spec-clean-3-domains.md](../../../log/tasks/T-20261205-spec-clean-3-domains.md) · [docs/handoff/T-20261205-spec-clean-3-domains.md](../../../handoff/T-20261205-spec-clean-3-domains.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-05 16:16:47 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-3-domains。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m15s
+- **相关产出**：提交 `22a30ba0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -249,8 +255,8 @@
 
 #### T-20261205-spec-clean-3-domains · Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 26m（Agent 26m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 35m15s（Agent 26m + 测试 9m15s）
 - **累计 Token 与费用**：agy 508.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-3-domains.md) · [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [详细流水](runs/T-20261205-spec-clean-3-domains.md)
 - **需你留意的任务事项（共 3 项）**：
