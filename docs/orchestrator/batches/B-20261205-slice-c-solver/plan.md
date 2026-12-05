@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
+| T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
 | T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
@@ -85,6 +85,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261205-slice-c-1-solver-core。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13m13s
 - **相关产出**：提交 `1058105e`
+
+#### 步骤 6：独立返工复核（PASS_WITH_NOTES）（2026-12-06 00:09:32 +09:00）
+
+- **做了什么**：上一轮退回的两个问题都修好了：数字和 null 混在分支里时，不管怎么排列顺序，标注结果都一致；之前会栈溢出的那种约束组合也不再崩溃。我补了 7 个专门针对修复代码的新探针，加上首轮 13 个，20 个全部通过；把修复逐处撤掉后，测试都能变红，说明这些修复确实被测试锁住了。全量回归和模糊测试都是零问题，所以通过。另有两点留给下一单 C-2 接入时注意，现在不影响任何正式功能。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m23s · 测试耗时 32m49s · Token 2.67M（in 22 / out 17.9k / think 4.5k / cache 2.41M） · $2.80 · 12 轮
+- **相关产出**：提交 `ec36fcff` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md) · [docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -92,15 +98,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-slice-c-1-solver-core · 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h23m（Agent 2h25m + 测试 57m43s）
-- **累计 Token 与费用**：agy 749.3k · claude 5.89M ($3.59)
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261205-slice-c-1-solver-core` 已推送，待合入 develop。
+- **总耗时拆解**：总 3h59m（Agent 2h28m + 测试 1h30m）
+- **累计 Token 与费用**：agy 749.3k · claude 8.56M ($6.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-1-solver-core.md) · [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [详细流水](runs/T-20261205-slice-c-1-solver-core.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 本单零修改既有生产检查器，但 G4 期间 2 核宿主机受并发批次高负载（load 5.55～9.07）影响，E38 检查耗时守卫在提交态（2.61s/3.48s/9.93s）与基准 1182a735（2.61s/4.34s/13.53s）均 2/3 超阈值，请验收线在低负载窗口复验 E38。
   - 为保证 solver_diff.ts 矩阵与模糊输入同源，向 compiler/tools/soundness_matrix.ts 与 compiler/tools/fuzz.ts 各新增只读 --emit-units=<path> 选项，不影响任何既有 CLI 与门禁行为。
   - 为保证 solver_diff.ts 矩阵与模糊输入同源，compiler/tools/soundness_matrix.ts 与 compiler/tools/fuzz.ts 保留只读 --emit-units=<path> 选项，不影响既有 CLI 与门禁行为。
   - 返工修复 B2 后，?opt_int / ?opt_float 遇 InferNullable(...)（H13）自然收敛为零诊断、外壳 i64?、内层数值叶子 i64+NullLift，供 C-2 接入四壳时沿用。
+  - 本单没有关闭也没有新登记任何台账；交接单没有点名台账或提案，todo.md 没有 C-1 单独的待办行，本轮不改。
+  - H13/H20（?opt_int 遇 InferNullable）的合流结果由首轮的“E0312，外壳 <opaque>?”变为“零诊断，外壳 i64?”；设计卡表 1 没有列出这一格，C-2 接入时要用 solver_diff 和基线对照确认这个口径。
+  - commitSession 先写 slot 的 coerce、后写 pendingCoerces，叶子既有 ToDyn 这类叶子级转换又走过 InferNullable 分支时，补挂的 NullLift 会被覆盖；目前没有构造出合法的触发程序，建议 C-2 接入时合并成一处写入。
+  - InferNullable 分支里第二道 occurs check 是冗余防御（R5 等价变异），保留无害。
+  - 首轮告知仍然成立：solver_diff 没覆盖 check.ts:2174 这条路径；fuzz.ts --emit-units 在 --gc-fault 档下生成的单元序列与真实运行不同。
 
 #### T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
 
