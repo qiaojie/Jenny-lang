@@ -76,3 +76,20 @@
 
 - **1:1 防漏核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.3、§3.6、§3.8–§3.12，重点核查：`next/00 附录 B.2 第 7 条` 4 项解析消歧规则全部入正文、`surface/01 §2.1` 终止性六条零丢失、`R02 §8` 引用构造器矩阵、`R03 §4` 修正编号倒挂与 L2“目标值（待实测）”保留、`R04` `K1`–`K5` 与 `core/04:348` 混写块拆清、`R05` `FV-1`–`FV-6` 与 `std.mem` 白盒原语；
 - **零债机检复测**：在导出副本对 `R01`–`R05` 逐章重跑 `--check-file --zero-debt` 与诊断/属性扫检，确认 5 章全部 `D1=D3=D3f=D5=0`。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（实施线，编码）
+- **核心提交**：`6ee6cd2f`（新建 `docs/design/specs/reference/01`–`05_*.md` 5 份正式章，共 2,754 行 / 296,655 字节；旧规范卷、`archive/`、已落地 `R06`–`R09`/`R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账严格零改动）
+- **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-1-foundation.md`](../log/tasks/T-20261205-spec-clean-1-foundation.md)
+- **自检实测**：
+  - 5 章单章零债机检（`spec_audit.ts --check-file <章> --zero-debt`）：**5 / 5 退出码 `0`**，全部 `D1=D2=D3=D3f=D4=D5=0`，0 删除线，0 `✅`/`❌` 代码混写块（正式章最后 1 处 `G-05` 混写块 `core/04:348` 已拆清为 2 正例 + 8 独立 `expect=` 反例 + 跨包 `E0204` 示意）；
+  - `scanSpecDocs` / `scanSpecAttributes` 补盲扫检（对照 `R15`/`R16` 与 `next/08`/`next/09`）：0 未登记码、0 错全名、0 未登记 `@属性`；
+  - 跨章节号校验（296 处带链接跨章引用）：失效 0；14 个 `expect=` 反例逐块实测精确命中声称规则；`R05 §5.2` 双文件 `ring_buffer.jni`/`.jn` 实测 `jenny check` 0 诊断、`jenny run` 2/2 通过；
+  - `node compiler/tools/docs_audit.ts --all`：退出码 `0`（核心文档 228 个文件 0 失效链接，本单 5 章 0 失效链接）；
+  - `cd compiler && node tools/regress.ts`：**`46 / 46` 项通过**（447.6s）；`--catalog`：`314 / 314` 一致；
+  - `node tools/preflight.ts --task T-20261205-spec-clean-1-foundation --base develop`：将在日志提交后于干净工作树复跑核实退出码 `0`。
+- **需留意与交接**：详见任务日志 `## 需留意事项（告知）`（含誊写示例实测中暴露的 2 处基线既有编译器缺陷：`catch err` 捕获错误联合 `T ! (E1 | AnyError)` 触发 `TyCoverageError`、`bounds_prover.ts:794` 漏检 `uncheck` 块尾 `tail` 冻结；以及全部源示例补桩改写披露与既有 `G-57` 保留原义说明）。
