@@ -34,3 +34,14 @@
   - 真实入口验证全绿（临时共享克隆中真实 `git commit` 触发 `pre-commit`：勾选 `todo.md` 放行、改顶部最后更新行拒绝、新建 `docs/plan/other_probe.md` 拒绝；真实 CLI `preflight.ts` 第 7 项：台账仅改相对链接路径含中文锚点 PASS、篡改锚点或链接文字 FAIL）；
   - `docs_audit.ts --all` 退出码 `0`（核心文档 0 失效链接）；`preflight.ts` 退出码 `0`。
 - **说明：** Windows 本机未安装 `compiler/node_modules/typescript` 且 `orchestrator_v1_1_test.ts` 中 32 条依赖 `/bin/bash` / Linux `tar` 的模拟用例受系统环境限制，请验收线（或在 Linux 环境）顺带复跑 `npm --prefix tools run typecheck` 与全套 `npm --prefix tools test`。
+
+## 验收结论
+
+- **结论：** 退回返工（2026-12-05，`agy-acceptance` 独立验收，待验提交 `16128d45`）
+- **验收报告：** [`docs/tests/2026-12-05_tools_ledger_relink_and_accept_todo_acceptance.md`](../tests/2026-12-05_tools_ledger_relink_and_accept_todo_acceptance.md)
+- **返工项汇总（修齐后提交复验）：**
+  1. **`R1`（必改，`std_factory` FC-5 冲突）**：`prompts.ts` 的 `promptStdAccepting` 主动要求标准库验收线勾选 `docs/plan/todo.md`，但同批 `accept_rules.ts` 的 `checkStdFactoryTaskScope` 漏放行 `docs/plan/todo.md`（留出探针 `H21` 实测触发 FC-5 硬红线，返工或合入冲突重验会卡死）。请同步更新 `checkStdFactoryTaskScope` 并在 `orchestrator_std_factory_test.ts` 补正反例断言。
+  2. **`R2`（必改，撤回变异 `M2` 逃逸）**：`preflight_hooks_tickets_test.ts:352-356` 外链用例写成裸 URL `https://example.com/a` 而非 Markdown 链接 `[...](https://...)`，删掉 `normalizeMarkdownLinkPaths` 外链/纯锚点保护整行后单测 25/25 照常通过。请改为真正的 Markdown 外链并补齐外链改动、相对改外链、纯 `#锚点` 与协议相对 URL 拦截断言。
+  3. **`R3`（顺带小修，`H08`）**：`normalizeMarkdownLinkPaths` 保护正则补排除协议相对 URL `//...`（`/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i`）。
+  4. **`R4`（顺带小修，`H18`）**：`todoCheckOnlyViolation` 匹配 `removed` 时改为优先精确匹配 / 按 `body.length` 降序匹配，消除前缀包含条目反序勾选时的贪心误拒，并在 `orchestrator_v1_1_test.ts` `[8]` 补 1 条回归断言。
+
