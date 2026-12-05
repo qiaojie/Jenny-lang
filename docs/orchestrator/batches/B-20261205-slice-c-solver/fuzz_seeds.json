@@ -11,6 +11,12 @@
       "task_id": "T-20261205-slice-c-1-solver-core",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-05T13:35:39.971Z"
+    },
+    {
+      "seed": 464971001,
+      "task_id": "T-20261205-slice-c-1-solver-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-05T15:04:33.201Z"
     }
   ]
 }
