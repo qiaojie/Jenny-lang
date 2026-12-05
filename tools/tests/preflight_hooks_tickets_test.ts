@@ -349,11 +349,17 @@ function unitTests(): void {
   expect("表格台账：改了链接显示文字 → 拦截", checkLedgerSetAppendOnly(linkTableBase, linkTableBadText).errors.length === 1);
   expect("表格台账：删去链接外壳 → 拦截", checkLedgerSetAppendOnly(linkTableBase, linkTableDropLink).errors.length === 1);
 
-  const linkCardBase = new Map([[A, "# 台账\n\n## 总览\n\n| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |\n| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**D61**](#d61) | 私有字段 | P-26 | sema | 🟡 Minor | 已验收 | wave1 |\n\n## 条目详情\n\n### D61\n> **私有字段**\n\n- **状态轨迹**：\n  - 开放（见 [`P-26`](../design/specs/proposal/p26.md#fv-1) 与 https://example.com/a）\n"]]);
+  const linkCardBase = new Map([[A, "# 台账\n\n## 总览\n\n| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |\n| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**D61**](#d61) | 私有字段 | P-26 | sema | 🟡 Minor | 已验收 | wave1 |\n\n## 条目详情\n\n### D61\n> **私有字段**\n\n- **状态轨迹**：\n  - 开放（见 [`P-26`](../design/specs/proposal/p26.md#fv-1)、[外链](https://example.com/a) 与 [§1](#sec-1)）\n"]]);
   const linkCardOk = new Map([[A, linkCardBase.get(A)!.replace("../design/specs/proposal/p26.md#fv-1", "../design/archive/v0.2-working-specs/proposals/p26.md#fv-1")]]);
   const linkCardBadExt = new Map([[A, linkCardBase.get(A)!.replace("https://example.com/a", "https://example.com/b")]]);
+  const linkCardRelToExt = new Map([[A, linkCardBase.get(A)!.replace("../design/specs/proposal/p26.md#fv-1", "https://evil.example/p26.md#fv-1")]]);
+  const linkCardPureAnchorToRel = new Map([[A, linkCardBase.get(A)!.replace("[§1](#sec-1)", "[§1](../a.md#sec-1)")]]);
+  const linkCardProtoRel = new Map([[A, linkCardBase.get(A)!.replace("../design/specs/proposal/p26.md#fv-1", "//evil.example/p26.md#fv-1")]]);
   expect("卡片台账：状态轨迹仅改相对链接路径（文字与 #锚点不变）→ 0 违规", checkLedgerSetAppendOnly(linkCardBase, linkCardOk).errors.length === 0, JSON.stringify(checkLedgerSetAppendOnly(linkCardBase, linkCardOk)));
-  expect("卡片台账：改动外部绝对 URL → 拦截（不归一化外链）", checkLedgerSetAppendOnly(linkCardBase, linkCardBadExt).errors.length === 1);
+  expect("卡片台账：改动 Markdown 外部绝对链接 URL → 拦截（不归一化外链）", checkLedgerSetAppendOnly(linkCardBase, linkCardBadExt).errors.length === 1);
+  expect("卡片台账：相对路径替换为外部绝对链接 → 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardRelToExt).errors.length === 1);
+  expect("卡片台账：纯 #锚点改为相对路径加 #锚点 → 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardPureAnchorToRel).errors.length === 1);
+  expect("卡片台账：相对路径替换为协议相对 URL（//...）→ 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardProtoRel).errors.length === 1);
 }
 
 function case0(): void {

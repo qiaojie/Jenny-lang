@@ -90,24 +90,31 @@ export function todoCheckOnlyViolation(oldText: string, newText: string): string
 
   const usedAdded = new Array<boolean>(added.length).fill(false);
   const TODO_ITEM_RE = /^([ \t]*)- \[([ x])\] (.+)$/;
+  const parsedRemoved: { raw: string; indent: string; body: string }[] = [];
   for (const r of removed) {
     const rm = TODO_ITEM_RE.exec(r);
     if (rm === null) return "不得改动或删除非待办行：" + r.slice(0, 80);
-    const indent = rm[1]!;
-    const body = rm[3]!.trimEnd();
+    parsedRemoved.push({ raw: r, indent: rm[1]!, body: rm[3]!.trimEnd() });
+  }
+  // 按原正文长度降序匹配，并优先精确匹配，消除前缀包含条目反序勾选时的贪心误拒
+  parsedRemoved.sort((a, b) => b.body.length - a.body.length);
+  for (const r of parsedRemoved) {
     let matched = -1;
     for (let i = 0; i < added.length; i++) {
       if (usedAdded[i]) continue;
       const am = TODO_ITEM_RE.exec(added[i]!);
       if (am === null) continue;
-      if (am[1] !== indent || am[2] !== "x") continue;
+      if (am[1] !== r.indent || am[2] !== "x") continue;
       const newBody = am[3]!.trimEnd();
-      if (newBody === body || newBody.startsWith(body)) {
+      if (newBody === r.body) {
         matched = i;
         break;
       }
+      if (matched === -1 && newBody.startsWith(r.body)) {
+        matched = i;
+      }
     }
-    if (matched === -1) return "不得删除、改回 [ ] 或改写既有待办行：" + r.slice(0, 80);
+    if (matched === -1) return "不得删除、改回 [ ] 或改写既有待办行：" + r.raw.slice(0, 80);
     usedAdded[matched] = true;
   }
 
@@ -367,8 +374,8 @@ const ORCH_BATCH_DIR_RE = /^docs\/orchestrator\/batches\/B-\d{8}-[a-z0-9-]+\//;
 /**
  * FC-5：std_factory 全任务改动范围守卫。
  * 校验任务分支相对 merge-base 的全部改动文件，仅放行目标模块 .jni/.jn、Tapestry.toml、CHECKLIST.md、
- * 本单交接单、本单任务日志、docs/tests/**、docs/ledger/*.md（不含 README.md）及编排器批次同步目录；
- * 任何触及 compiler/**、formal/**、docs/design/specs/** 或无关 library/std/ 模块的改动一律失败关闭拦截。
+ * 本单交接单、本单任务日志、docs/tests/**、docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 及编排器批次同步目录；
+ * 任何触及 compiler/**、formal/**、docs/design/specs/**、无关 docs/plan/*.md 或无关 library/std/ 模块的改动一律失败关闭拦截。
  */
 export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: StdFactoryScopeCtx): string[] {
   const targetJni = ctx.targetModule.replace(/\\/g, "/") + ".jni";
@@ -399,6 +406,7 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
       p === taskLog ||
       p.startsWith("docs/tests/") ||
       (LEDGER_RE.test(p) && p !== "docs/ledger/README.md") ||
+      p === "docs/plan/todo.md" ||
       (batchPrefix !== null ? p.startsWith(batchPrefix) : ORCH_BATCH_DIR_RE.test(p));
     if (!allowed) {
       if (p.startsWith("library/std/")) {

@@ -196,12 +196,12 @@ export function parseLedgerRows(text: string): Map<string, LedgerRow> {
 
 /**
  * 将相对 Markdown 链接 `[显示文字](路径#锚点)` 的路径部分归一为 `<PATH>`，保留显示文字与 `#锚点`；
- * 绝对外链（`http://`/`https://`/`mailto:` 等协议）与纯 `#锚点` 原样保留不做归一。
+ * 绝对外链（`http://`/`https://`/`mailto:` 等协议）、协议相对 URL（`//...`）与纯 `#锚点` 原样保留不做归一。
  * 用于第 7 项与验收线只追加校验放行“仅改链接路径、文字与锚点不变”的迁移差异（2026-12-05 用户裁定）。
  */
 export function normalizeMarkdownLinkPaths(s: string): string {
   return s.replace(/(?<!!)\[([^\]\n]+)\]\(([^)\s\n]+)\)/g, (full, text: string, url: string) => {
-    if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(url)) return full;
+    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(url)) return full;
     const hashIdx = url.indexOf("#");
     const pathPart = hashIdx === -1 ? url : url.slice(0, hashIdx);
     if (pathPart === "") return full;

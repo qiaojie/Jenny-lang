@@ -1033,13 +1033,26 @@ await check("4.1 rework_target=DESIGNING 回设计线，rework_target=IMPLEMENTI
 // ===========================================================================
 console.log("\n[5] FC-5 范围守卫（纯函数与 PREFLIGHT 实跑拦截 compiler/ 篡改）");
 
-await check("5.1 checkStdFactoryTaskScope 与 doStdPreflight 失败关闭拦截 compiler/ 改动", async () => {
+await check("5.1 checkStdFactoryTaskScope 与 doStdPreflight 失败关闭拦截 compiler/ 改动（含 todo.md 放行与无关 docs/plan 拦截）", async () => {
   const v = checkStdFactoryTaskScope(
     ["library/std/cmp/mod.jni", "library/std/cmp/mod.jn", "compiler/src/evil.ts"],
     { targetModule: "library/std/cmp/mod", taskId: "T-20261201-std-fc5", handoffRel: "docs/handoff/T-20261201-std-fc5.md" },
   );
   assert.equal(v.length, 1);
   assert.ok(v[0]!.includes("FC-5"));
+
+  // R1：std_factory 验收线允许勾选 docs/plan/todo.md（与 promptStdAccepting 保持闭环），但仍严禁修改其他 docs/plan/*.md
+  const vTodoOk = checkStdFactoryTaskScope(
+    ["library/std/cmp/mod.jni", "library/std/cmp/mod.jn", "docs/plan/todo.md"],
+    { targetModule: "library/std/cmp/mod", taskId: "T-20261201-std-fc5", handoffRel: "docs/handoff/T-20261201-std-fc5.md" },
+  );
+  assert.equal(vTodoOk.length, 0, "FC-5 应放行 docs/plan/todo.md：" + JSON.stringify(vTodoOk));
+  const vOtherPlanBad = checkStdFactoryTaskScope(
+    ["library/std/cmp/mod.jni", "docs/plan/other.md"],
+    { targetModule: "library/std/cmp/mod", taskId: "T-20261201-std-fc5", handoffRel: "docs/handoff/T-20261201-std-fc5.md" },
+  );
+  assert.equal(vOtherPlanBad.length, 1);
+  assert.ok(vOtherPlanBad[0]!.includes("FC-5"));
 
   const fx = createFixtureRepo("fc5_guard");
   const taskId = "T-20261201-std-fc5";

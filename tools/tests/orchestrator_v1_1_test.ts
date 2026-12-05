@@ -758,6 +758,11 @@ async function case8(): Promise<void> {
   expect("todo.md：勾选 - [ ]→- [x] 并末尾追加说明、已勾选行末尾补注、新增 - [ ] 待办行 → 放行",
     ok("docs/plan/todo.md", todoBase, todoCheckOk),
     why("docs/plan/todo.md", todoBase, todoCheckOk));
+  const todoPrefixBase = "- [ ] 切片甲\n- [ ] 切片甲（补充）\n";
+  const todoPrefixReverseChecked = "- [x] 切片甲（补充） ✅ 2026-12-05\n- [x] 切片甲 ✅ 2026-12-05\n";
+  expect("todo.md：前缀包含条目同时勾选且反序出现（R4 防贪心误拒）→ 放行",
+    ok("docs/plan/todo.md", todoPrefixBase, todoPrefixReverseChecked),
+    why("docs/plan/todo.md", todoPrefixBase, todoPrefixReverseChecked));
   expect("todo.md：严禁删除既有行、把 [x] 改回 [ ]、改写原条目正文、改顶部最后更新/标题、新增已勾选行、删除文件或改其他 docs/plan/*.md",
     why("docs/plan/todo.md", todoBase, todoBase.replace("- [ ] 切片甲（待做）\n", "")).includes("待办") &&
     why("docs/plan/todo.md", todoBase, todoBase.replace("- [x] 切片乙 ✅ 2026-12-04", "- [ ] 切片乙 ✅ 2026-12-04")).includes("待办") &&
