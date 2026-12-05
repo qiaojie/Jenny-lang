@@ -140,3 +140,10 @@
 - **说明：** 直接进入独立验收复核
 - **拍板人与时间：** human，2026-12-06 01:33:58 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q3.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-06；复核对象 `d8ddba43`；报告 [`2026-12-05_jrt_profiler_a2_acceptance_rework.md`](../tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md)
+- **复核要点**：返工轮只补了 `E45` 的 3 个用例（`10d`、`11b`、`12c`），编译器源码零改动。首轮存活的撤回变异 `V3`、`V4`、`V6`、`V7` 本轮全部精准变红。主控实测 `regress --full --with-cli` 46/46（含 `E38`），新种子 `289949002` 健全性缺陷 0/0，`impact_scan` 预测外变化 0。修法性质：**根本**。
+- **收尾**：交接单没有点名台账或提案；已勾选 `docs/plan/todo.md` §4.4 的“切片 `A2`”一行。`E38` 门禁的脆弱性按用户 Q2 裁定留待任务结束后另行修复。
