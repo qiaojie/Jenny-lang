@@ -1,0 +1,99 @@
+# T-20261205-regress-efficiency-batch1：回归与编排门禁提速第 1 批（含首轮验收返工与 E38 去墙钟改造）
+
+- **来自 / 交给：** claude-acceptance（按用户 2026-12-06 指示补写）→ agy-code（返工实施）→ claude-acceptance（复核）
+- **分支和起点：** `T-20261205-regress-efficiency-batch1`，本文档所在提交（首轮实现 `bcf7db39`、日志 `8443d1b0`、首轮验收 `00cf54fe`）
+- **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`
+- **必读：**
+  - 计划 [`2026-12-05_regress_efficiency_batch1_plan.md`](../plan/2026-12-05_regress_efficiency_batch1_plan.md)
+  - 任务日志 [`T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md)
+  - 首轮验收报告 [`2026-12-06_regress_efficiency_batch1_acceptance.md`](../tests/2026-12-06_regress_efficiency_batch1_acceptance.md) §3～§7
+  - 回测清单 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) E38 行
+  - `compiler/tools/check_perf_guard.ts` 文件头；台账 `D107`（[`compiler_archive.md`](../ledger/compiler_archive.md)）
+- **结构设计卡：** E38 改造需先在计划文档追加设计节（见“要做什么”B.1），写完再动代码；其余返工项不适用
+- **落地的提案：** 无
+
+## 用户已定（2026-12-06）
+
+1. 本单补交接单（即本文档），首轮报告的 R5（`preflight` 第 2 项缺交接单）由此解决。
+2. **E38 的修复并入本单：检查耗时守卫不再用墙钟时间做门禁。**
+
+## 要做什么
+
+### A. 首轮验收返工（报告 §6、§7）
+
+1. **R1** 验收事实块、`factsVerdict`、`measurements`、`plan_sync` 步骤名、`prompts.ts` 解冲突提示，按实际跑的档位（`--fast` / `--with-cli` / 跳过）写标签，不再写死 `--with-cli`。
+   - `AcceptanceFacts.regressFull` 记下实际档位；
+   - `measurements` 的键兼容旧值；
+   - 补断言：跑 `--fast` 时事实块写的是 `--fast`。
+2. **R2** 修复 E10 去重造成的覆盖缺口。推荐 E13 `seed()` 同时断言 stdout 含“零诊断通过”；也可以恢复 E10 里的 CLI 循环。改完按报告 §3 H10 的注入方式，在导出副本上验证会变红。
+3. **R3** 补测试锁：
+   - impact 复用的同提交判据：tip 上多出一个不在 `docs/orchestrator/` 下的提交时必须实跑；
+   - E38 独占收尾（若 B 改造后 E38 不再依赖墙钟，可以取消“独占收尾”，但要在日志里写明理由并同步计划；保留的话就要有测试锁）；
+   - `doPreflight` → `lastPreflightImpact` → `doAccepting` 的端到端复用；
+   - `doPreflight` / `doAccepting` 确实拿重型门禁锁。
+4. **R4** 同步规则与设计文档：
+   - `acceptance_sop.md` §2 编排模式提示、§2.2 分档表、§7 第 1 条（波次出口跑 `regress --full --with-cli`，落实 2026-12-02 拍板后半句）；
+   - `implementation_sop.md` §5；
+   - `agent_collaboration.md` L208；
+   - `agent_orchestrator_design.md` §1.2、§4.2 `ACCEPTING` 行与修订记录。
+
+   敏感入口清单写进 SOP，注明唯一定义在 `gates.ts` `E16X_FULL_CLI_TRIGGERS`。
+5. **R6（建议一并做）**
+   - 锁文件读不出来时，mtime 超过几秒才回收；回收前再核对 token，或改成先 rename 再校验；
+   - `JENNY_REGRESS_JOBS` 不挡 `--catalog`。
+
+### B. E38 去墙钟改造
+
+1. **先写设计节**（追加到计划文档，日志放双向链接）。设计节要写清：
+   - 用什么**确定性工作量计数**代替墙钟。候选：`typeOf` 求值次数（`synth.ts` `tyWriteAudit` 钩子）、检查器节点访问计数等，由实施方选定并说明理由。
+   - 判据：每个探针族至少两档规模（例如 n 与 2n），按**计数增长比**判超线性（线性约 2 倍，阈值留余量），同时打印绝对计数。
+2. **硬性要求：**
+   - **同一输入的计数与机器负载无关**：同机同时跑 2 个 `spec_corpus --strict` 时连续跑 3 次新 E38，计数逐字一致；
+   - **墙钟只打印、不判红**。保留 `opt16` / `add500` / `meth400` 三个探针名和墙钟输出，[切片 C-4 交接单](./T-20261205-slice-c-4-explicit-stack-perf.md) §1 第 3 条要用它们对比耗时；
+   - 计数点放在稳定边界，不要绑死切片 C 正在重写的内部函数（`solver.ts` `collect` 等）。新增模块级计数状态时，按 `state_reset.ts` 文件头接复位并登记（E37）；
+   - 检查没有零诊断通过，照旧判红。
+3. **撤回变异（导出副本，每刀只动一处）：**
+   - 在当前树上恢复 `D107` 的退化：`settleOptChains` 每次进入都遍历整棵操作数子树。新 E38 必须变红，并且落在 `opt16` 族；
+   - `add500`（左深二元树）、`meth400`（深方法链）各构造一刀超线性退化（例如每个节点重复遍历子树），必须分别变红；
+   - 每刀的变异内容和变红输出记入日志。
+4. 同步回测清单 `regression_catalog.md` 的 E38 行（口径、阈值、新基线、撤回变异结果；旧口径作为“此前”保留）和 `check_perf_guard.ts` 文件头；`regress.ts` 的 E38 项名可改为“检查工作量守卫”，并同步清单。
+
+### C. 闭环
+
+1. 计划文档的状态行和目标表追加 E38 项（原文不删，只追加）。
+2. 任务日志追加返工记录，每项修复标明是根本解决还是临时补丁（实施 SOP §4.1）。
+3. 在本文档末尾写 `## 返工完成情况汇总`。
+
+## 不做什么
+
+- 不改 `compiler/src/` 的语义检查、降级与运行时逻辑。如果为计数加钩子，只能是不影响结论的只读计数，并说明为什么零语义差异。
+- 不退役 E7 / E12，不改写 E9 / E20 内部单测，不处理 E31 重复扫描（留第 2 批）。
+- 不改其他门禁项的判据。
+
+## 待用户确认
+
+<!-- NEED_USER_CONFIRM -->
+- [ ] **卡死兜底**：新 E38 不再按耗时判红，但退化实现可能把回归拖住。默认方案：保留一个宽松超时（建议 120 秒，只在进程不结束时触发，报“疑似卡死”，不是性能阈值）。如果用户认为这也算墙钟门禁，就改成不设超时，靠 regress 外层处理。
+
+## 完成标准
+
+1. `tsc -p tools/tsconfig.json` 与 `npm --prefix compiler run typecheck` 都是 0 错误。
+2. `node tools/tests/regress_efficiency_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts` 全绿，新增断言覆盖 R1、R3。
+3. 首轮报告 §4 的 M4、M5 两刀，和本单 B.3 的三刀，在导出副本上都精准变红。
+4. 新 E38 的负载无关性实测（B.2 第 1 条）记入日志。
+5. **经真实入口跑一次**：`cd compiler && node tools/check_perf_guard.ts`，以及 `node tools/regress.ts --only E38`。
+6. `cd compiler && node tools/regress.ts` 全量全绿，`--catalog` 一致。本单改了 `regress.ts` / `spec_corpus.ts`，命中实施 SOP §5 例外，所以加跑 `node tools/regress.ts --full --with-cli`。
+7. `node tools/preflight.ts --task T-20261205-regress-efficiency-batch1 --base develop` 退出码 0（第 2 项要求本文档末尾有非空的返工完成情况汇总）。
+
+## 完成后
+
+1. 补全任务日志，在本文档末尾写 `## 返工完成情况汇总`，一起提交，都带 `Agent:`、`Task:` 标记。
+2. 告诉用户结果，交 claude-acceptance 复核。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-12-06
+- **依据：** [首轮验收报告](../tests/2026-12-06_regress_efficiency_batch1_acceptance.md) §6（R1～R5 必改、R6 建议），提交 `00cf54fe`。E38 当轮不计入结论，按用户指示并入本单返工（上文 B 节）。
