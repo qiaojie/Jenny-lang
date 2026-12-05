@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261205-jrt-profiler-a2",
-  "seed_range": [289949000, 289950000],
+  "seed_range": [
+    289949000,
+    289950000
+  ],
   "allocations": [
     {
       "seed": 289949000,
       "task_id": "T-20261205-jrt-profiler-a2",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-05T11:42:00Z"
+    },
+    {
+      "seed": 289949001,
+      "task_id": "T-20261205-jrt-profiler-a2",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-05T15:12:51.173Z"
     }
   ]
 }
