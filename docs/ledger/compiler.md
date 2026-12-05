@@ -179,6 +179,7 @@
 | [**D381**](#d381) | `new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注的内层为视图结构体（如 `struct Box { s: []i64 }`）时漏报 `E0203`，视图经 `gc` 宿主逃逸，`jrt` 报 `[STALE_REF]` | `T-20261202-s2-8-z-promotion-closeout` 独立验收（`claude-acceptance`，2026-12-04） | decl_check 构造器组合矩阵（`new gc` / 局部类型标注） | 🔴 Major | 开放 | 待排期（随 `next/03` / `D126` ② 清障） |
 | [**D382**](#d382) | `catch err` 捕获错误联合返回值（`T ! (E1 | AnyError)`）并在处理块内使用 `err` 时，`check` 抛内部错误 `TyCoverageError`（`err` 的 `IdentExpr` 无类型）；单错误 `T ! E` 与全擦除 `T!` 正常 | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | sema `catch` 绑定定型（错误联合） | 🟡 Minor | 开放 | 待排期 |
 | [**D383**](#d383) | `uncheck(v) { … }` 围栏块尾表达式（无分号的最后一条，含其内嵌 `if` 块）不做序列结构冻结检查：`v.push(1)` / `v.clear()` 落在块尾时漏报 `E0202`（`bounds_prover.ts` `scanTop` 的 `UncheckStmt` 分支只遍历 `body.stmts`） | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | verify/bounds_prover.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D384**](#d384) | 差分模糊检查器已拒变异体（`E0345/E0345-P105.jn` 经「去掉类型标注」删去 `: gc? Node` 后检查器报 `E0311`/`E0312`/`E0345`）在 `fuzz.ts` 绕过检查器强跑时，未定型局部槽 `o` 未登记影子根而实际接住 `own g`，后续 `new gc` 安全点审计报 `[GC_AUDIT_MISSED_ROOT]`（`develop` 基线 `1182a735` 1:1 复现） | `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz（`seed=289949000`） | backend/lower/gc_roots.ts + tools/fuzz.ts（绕过检查器强跑未定型局部槽） | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0311`/`E0312`/`E0345`，非健全性缺陷） |
 
 ## 条目详情
 
@@ -2634,6 +2635,19 @@
 - **修法 / 关闭条件**：`UncheckStmt` 分支对整个 `body`（含 `tail`）走 `walkFreezeBlock`，与 `stmts` 同一入口；补块尾 `push` / `clear` / 块尾 `if` 内修改三种 `E0202` 反例语料；同时排查 `bounds_prover.ts` 其他只遍历 `stmts` 的块入口
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-05 `claude-acceptance` 于 `T-20261205-spec-clean-1-foundation` 独立验收复现；merge-base 基线 `6e720213` 1:1 复现，属基线既有、与本单根因独立，不计入本单缺陷；经 `ledger_seq.ts alloc D 2 --task T-20261205-spec-clean-1-foundation` 领号）
+
+### D384
+
+> **检查器已拒变异体中删去 `: gc? Node` 标注的未定型局部槽在 `fuzz.ts` 绕过检查器强跑时接住 `own g`，触发 `[GC_AUDIT_MISSED_ROOT]`（基线既有）**
+
+- **来源**：2026-12-05 `agy-code` 于 `T-20261205-jrt-profiler-a2` 实施期新种子差分模糊（`node tools/fuzz.ts --n 3000 --seed 289949000 --show 0`；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261205-jrt-profiler-a2` 领号登记）
+- **归属**：`compiler/src/backend/lower/gc_roots.ts`（对无类型标注且 `if` 两臂类型不兼容的 `val o = if flag { null } else { own g }` 未能静态识别 `gc` 槽位，不分配影子根）与 `compiler/tools/fuzz.ts`（对检查器已按 `E0311`/`E0312`/`E0345` 拒绝的未定型变异体仍绕过检查器强跑 `jrt` 并开启 GC 安全点审计）
+- **运行违例**：否（检查器已按 `E0311`、`E0312`、`E0345` 拒绝该变异体，健全性缺陷 `0/0`；仅参考执行侧在绕过检查器强跑时触发 GC 审计误报，与 `D334` 属同类检查器已拒强跑噪声）
+- **现象**：种子 `E0345/E0345-P105.jn` 经「去掉类型标注」算子将 `val o: gc? Node = if flag { null } else { own g }` 变异为 `val o = if flag { null } else { own g }`；`jenny check` 报 3 条错误（`E0311`/`E0312`/`E0345`）。`fuzz.ts` 绕过检查器强跑并在 `flag=false` 分支将 `own g`（`Node#1`）写入未登记影子帧的局部槽 `scope[3].o`，紧接着 `new gc Node { x: 1 }` 触发安全点审计报 `[GC_AUDIT_MISSED_ROOT] 直接根对象 Node#1（分配于 <自动驱动>，真实持有槽 scope[3].o）未被影子帧或复合根登记 @E0345-P105.jn:20:26`。**基线对照复现证据**：在 `develop`（`1182a735`）导出副本上运行相同命令（`node tools/fuzz.ts --n 3000 --seed 289949000 --show 5`），报出完全逐字相同的审计缺陷 #1 与完全相同的 88644 步差分统计（变异体 2007，接受 300，拒绝 1706，健全性缺陷 0/0，审计缺陷 1）
+- **复现**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 289949000 --show 0`（`develop` `1182a735` 与待验分支 `ae277352` 导出副本 1:1 复现）
+- **修法 / 关闭条件**：对检查器已报类型错误（如 `E0311`/`E0312`/`E0345` 导致局部槽无类型）的拒绝态变异体在 `fuzz.ts` 强跑时跳过或按 illtyped 抑制未定型槽的 GC 影子根审计（或对无类型槽按保守兜底追踪），补回归用例后验证 `seed=289949000` 审计缺陷归 0
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-05 `agy-code` 于 `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz 发现并经 `develop` `1182a735` 导出副本 1:1 对照确认既有；与 `JrtProfiler A2` 根因完全独立，经 `ledger_seq.ts alloc D 1 --task T-20261205-jrt-profiler-a2` 领号独立登记待排期）
 
 ## 临时措施
 

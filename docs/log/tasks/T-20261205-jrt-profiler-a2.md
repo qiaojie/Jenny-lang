@@ -5,9 +5,9 @@
 - **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§3.1–§3.3、§3.6、§6.1 切片 `A2`、§6.3
 - **关联复核**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)
 - **工作分支**：`orch/T-20261205-jrt-profiler-a2`
-- **对照基准**：`develop`（`1182a735`）；本轮开工 `HEAD`：`3e290842`
-- **当前阶段**：第 0 步（触点扫描与设计卡，不写实现代码）
-- **状态**：📝 第 0 步设计卡待独立核对
+- **对照基准**：`develop`（`1182a735`）；本轮开工 `HEAD`：`3e290842`；第 0 步提交：`b0d62258`；功能实现提交：`ae277352`
+- **当前阶段**：实施与提交态自检完成（待独立验收）
+- **状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -225,9 +225,109 @@
 
 ---
 
+## 4. 实施详情与第 0 步核对补充落实（提交 `ae277352`）
+
+- **改动性质**：根本实现（无临时补丁，无需登记退役计划；旁路代价模型按方案 §6.3 定性为长期方案，不登记 `TEMP(Txx)`）。
+- **台账同步**：无需更新台账（本单不涉及既有 `D`/`T`/`G` 台账编号）。
+- **提案同步**：无（本单落地的是工程方案 `2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md` v3，非 `docs/design/specs/proposal/` 提案）。
+
+### 4.1 交付清单
+
+| 文件 | 变更 | 说明 |
+| :--- | :--- | :--- |
+| `compiler/src/backend/js/gen.ts` | 修改（+100 / -12） | 新增 `GenOptions.emitProfileHooks?: boolean`（默认 `false` 逐字节 `0 diff`）与 `GenResult.fileModKeys`；新增 `emitProfileHooks`、`profTmpN`、`curModKey`；在 `generate()` 中逐输入设 `curModKey = modKeyIn(inp.ast, modHead)`、测试循环切 `"<test>"`；`emitFn`（按 `planKeyOverride?.kind === "BlueprintTestBlock"` 排除测试壳）与 `closure` 在 `rt.enter(true)` 后发射 `rt.profEnter(...)`、正常尾（`fallOffEnd` 与闭包尾经 `emitReturnCode(..., true)`）在 `unwindTo`/`stackRestore` 之后、`return` 紧前发射 `rt.profExit(__pf)`；全部 11 条循环发射分支（`whileStmt` 6 分支、`forStmt` 4 分支、`forOwn` 1 分支）成对发射 `profLoopEnter` / `profLoopIter` / 标签块后 `profLoopExit` |
+| `compiler/src/backend/js/arena_emit.ts` | 修改（+16 / -2） | `ArenaEmitter` 构造新增可选 `emitProfileHooks = false`；作为 `rt.profArenaElided()` 唯一发射点，用经过 `siteCollisions` 回退后的最终 `elideCheck`/`elideBorrow` 按与 `arena_rt.ts:1059-1066` 严格互补条件包裹调用 |
+| `compiler/runtime/profiler.ts` | 修改（+732 / -280） | 抽离 `CounterBucket` 统一承载 `whole` 与可选 `target`（各持独立 8 槽 64B LRU 窗口与 4 槽连续流步进表）；实现 `onFnEnter`/`onFnExit`/`onLoopEnter`/`onLoopIter`/`onLoopExit`/`onScopeExiting`/`onScopeExited`/`onArenaElidedHit`、`targetDepth`/`targetCallDepth`/`targetLoopDepth`/`targetTempMarkBase`、`createdByTarget` 空间归属隔离（`upsertRes`/`rebindVecBuf`/`onGcAlloc` 全路径保留）、`addAbstractSteps` 统一收口 5 处步数累加、直接/互递归去重 `inclusiveSteps`（`activeFnCounts`/`activeLoopCounts`）及码点序（`cmpCodePoint`）稳定排序 `topFunctions`/`topLoops`；严守 `E37` 与 `E43` |
+| `compiler/runtime/jrt.ts` | 修改（+36 / -2） | 新增 `profEnter`/`profExit`/`profLoopEnter`/`profLoopIter`/`profLoopExit`/`profArenaElided`（全部 `this.prof === null` 零开销早退、零安全状态扰动）；扩展 `profBeginTest` 透传 `targetModKeys`；在 `Runtime.exit()` 入口调 `onScopeExiting(this.scopes.length)`、在 `finally` `this.scopes.pop()` 后调 `onScopeExited(this.scopes.length)` |
+| `compiler/src/backend/js/run.ts` | 修改（+56 / -13） | `Loaded` 新增 `emitProfileHooks`、`fileModKeys`、可选 `targetModKeys`；`load`/`runOne`/`drive`/`driveRet` 透传可选 `targetModKeys` 给 `rt.profBeginTest`（仅 `ld.emitProfileHooks && effTargets.length > 0` 时激活 `targetInclusive`） |
+| `compiler/src/jenny.ts` | 修改（+50 / -6） | `jenny run --profile` 时向 `load` 传 `emitProfileHooks: true` 并使用与 `inputs[].file` 完全一致的入口/配对路径从 `ld.fileModKeys` 构造去重 `targetModKeys`；`formatProfileSummary` 追加 `target(...)` 与前 3 项 `topFns`/`topLoops` 摘要；不传 `--profile` 输出逐字符零变化 |
+| `compiler/tests/runtime/profiler_tests.ts` | 修改（+953 / -27） | 保留全部 14 项 `A1` 用例，新增 8 项 `A2` 对抗锁（共 22 项，全部正例内置 `frontendRun` 零诊断前置校验） |
+| `docs/design/specs/tests/regression_catalog.md` | 修改（+1 / -1） | 同步更新 `E45` 说明、目标（`22 / 22`）与实测记录 |
+
+### 4.2 第 0 步核对补充逐项落实（`claude-acceptance` `55eef456`）
+
+1. **确认项 1（测试壳不建帧、`curModKey = "<test>"`）**：`gen.ts:660` 逐输入设置 `this.curModKey = modKeyIn(inp.ast, modHead)`，`gen.ts:670` 切到 `"<test>"`；`emitConst`/`emitImplConst` 未发帧钩子；`emitFn` 以 `planKeyOverride?.kind === "BlueprintTestBlock"` 判断测试壳。
+2. **确认项 2（Arena 唯一记账点）**：`arena_emit.ts:190-198` 在 `siteCollisions` 回退之后的最终 `elideCheck`/`elideBorrow` 上判定 `fullyElided`；`E45` 用例 `12b` 对可通过程序精确验证 `arenaRtChecks(on) + arenaDynamicElidedHits(on) === arenaRtChecks(off)`。
+3. **确认项 3（`targetLoopDepth` 与独立局部性窗口）**：`CounterBucket` 为 `whole` 与 `target` 各自维护独立 8 槽 LRU 窗口与 4 槽流步进表；`LoopFrame.inTarget` 与 `targetLoopDepth` 隔离外层测试循环（`E45` 用例 `11` 实测锁定）。
+4. **确认项 4（`modKey` 精确匹配与 `fileModKeys`）**：`gen.ts:585-591` 以 `inp.file` 为键生成 `fileModKeys`；`jenny.ts:515-525` 以与 `inputs[].file` 完全一致的路径取键去重；`E45` 用例 `12b` 实测配对 `arena_cli.jni` + `arena_cli.jn` 经 CLI `--json --profile` 产出非空 `targetInclusive` 并剥离外层 `heap` 噪声。
+5. **确认项 5（`exit()` 双重退栈与码点排序）**：`onLoopExit`/`onFnExit` 幂等弹出 `id` 及上方残余帧（`onFnExit` 连带弹出 `loopBase` 之上循环帧）；2b/2d/3a 与 2c `needOuterScope` 的 `profLoopEnter`/`profLoopExit` 严格位于外层 `rt.enter()` 后、`rt.exit()` 前，2c `!needOuterScope` 放在 `for` 紧前。
+6. **`profExit` 落点与目标局部 `drop` 归属**：`gen.ts:2709-2711` 置于 `rt.unwindTo`/`rt.stackRestore` 后、`return` 紧前；`E45` 用例 `11` 精确断言 `work_with_local_drop` 的自有局部 `GuardDrop.drop` 计入 `targetInclusive.t1.traffic.userDropHooks === 1`；撤回变异 #2 经显式 `return`/`?`/`raise` 路径精准变红。
+7. **零扰动与异常双路径覆盖**：全部 `prof*` 方法不调 `tick`/`tickBudgetOnly`、不推进 `nextId`、不新建资源或作用域；`E45` 用例 `10c` 同时覆盖 `unwindForFaultTeardown`（可恢复 `Fault`）与 `discardScopesAndTempsTo`（`Violation` 与 `StepLimit`）后紧接纯标量测试全零。
+
+---
+
+## 5. 失败关闭防线落点核对（`FC-A2-1`～`FC-A2-8`）
+
+| 编号 | 落点（`文件:行号`） | 核对结论 |
+| :-: | :--- | :--- |
+| **`FC-A2-1`** | `gen.ts:129,533,550-551,2079,2543,2709,3317-3329`；`arena_emit.ts:112,120-122,191`；`jenny.ts:512` | 关态不消耗 `tmpN`、不增删任何字符；`E45` 用例 `8` 断言 `emitProfileHooks: false` 与默认省略选项逐字节全等（含 `elideArenaChecks: true` 组合） |
+| **`FC-A2-2`** | `jrt.ts:1410-1449`（全部 `prof*` 零触碰 `steps`/`nextId`/`res`/`events`）；`profiler.ts` | `E45` 用例 `9` 断言开/关 `emitProfileHooks` 下 `TestOutcome`（除 `profile`）、`events`、`minorEvents`、`leaks`、`stepCount` 与 `rawJrtBudgetSteps` 逐项全等 |
+| **`FC-A2-3`** | `gen.ts:660-675,2077-2085,2541-2549,3316-3842`（3 入口 + 11 循环分支） | `loopCtx()` 零钩子发射；全部 11 循环分支成对发 `profLoopEnter`/`profLoopIter`/`profLoopExit`；`E45` 用例 `10a` 锁定 `break` 与带标签跨层 `break` 后同块语句零增 `inLoop*`；撤回变异 #1 / #1b 变红 |
+| **`FC-A2-4`** | `jrt.ts:4697,4784`；`profiler.ts:703-708,828-968` | `exit()` 入口 `onScopeExiting` + `finally` `onScopeExited` 自动平衡 `return`/`?`/`raise`；`endTest` 结算并彻底 `resetAll()`；`E45` 用例 `10b`、`10c` 覆盖双异常路径；撤回变异 #2 变红 |
+| **`FC-A2-5`** | `profiler.ts:43-46,271-599,620-624,1000-1035,1150-1157,1535-1567`；`run.ts:315-320` | `createdByTarget` 全路径（含 `Vec` 重分配迁移与 `gc`）严格保持、`targetLoopDepth` 隔离外层循环、`target` 独立 8 槽/4 槽窗口；`E45` 用例 `11` 全覆盖；撤回变异 #3 变红 |
+| **`FC-A2-6`** | `profiler.ts:243-245,711-740,845-866,920-938,972-990,1183-1274` | 5 处抽象步数统一经 `addAbstractSteps` 收口；直接/互递归去重 `inclusiveSteps`；码点序稳定排序；`E45` 用例 `12a` 断言连续两次运行 `JSON.stringify` 逐字全等 |
+| **`FC-A2-7`** | `arena_emit.ts:190-198`（唯一记账点，严格互补 `arena_rt.ts:1059-1066`） | `E45` 用例 `12b` 断言 `arenaDynamicElidedHits > 0` 且 `arenaRtChecks(on) + arenaDynamicElidedHits(on) === arenaRtChecks(off)`（`wholeTest` 与 `targetInclusive` 均成立） |
+| **`FC-A2-8`** | `profiler.ts`（零模块级可变状态、零 `src/` 与 `node:*` 导入）；`gen.ts`/`arena_emit.ts` | `E37` `state_guard`（`runtime` 0 项，自检 27/27）与 `E43` `lower_import_guard`（25 文件 0 违规，自检 30/30）全绿 |
+
+---
+
+## 6. 提交态实测与门禁验证（G2 / G4）
+
+以下均为导出副本 / 提交态 `ae277352` 的实测数字：
+
+### 6.1 G2 红灯复现（先写用例跑红）
+
+在未实现 `emitProfileHooks` 时先将 8 组 A2 新用例（`8`、`9`、`10a`、`10b`、`10c`、`11`、`12a`、`12b`，共 `22` 条）写入 `compiler/tests/runtime/profiler_tests.ts`，前置 `jenny check` 全部零诊断通过，于用例 `8` 精准变红：`AssertionError: emitProfileHooks: true 必须注入钩子`。
+
+### 6.2 单项门禁与全量回归（导出副本 `ae277352`）
+
+| 项目 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 类型检查（`E19`） | `cd compiler && npm run typecheck` | `tsc 0 错误` |
+| `JrtProfiler` 单测（`E45`） | `cd compiler && node tests/runtime/profiler_tests.ts` | **`22 / 22` 通过**（A1 原 14 条 + A2 新 8 条） |
+| 模块级状态守卫（`E37`） | `cd compiler && node tools/state_guard.ts` | `src 16/16`，`runtime 0/0`，规则自检 `27/27` 通过 |
+| 导入方向守卫（`E43`） | `cd compiler && node tools/lower_import_guard.ts` | `25` 文件 `0` 违规（白名单 `2/2`），规则自检 `30/30` 通过 |
+| Arena 消除差分（`E41`） | 包含于全量 `regress.ts` | `79` 例分歧 `0`，访问点 `150`，消除 ① `31` / ② `13`，碰撞 `0`，E-M1～E-M4 与 CLI 开关全通过 |
+| 全量回归（导出副本 `ae277352`） | `cd $D/compiler && node tools/regress.ts` | **`45 / 46` 通过**（`E1`～`E37`、`E39`～`E46` 全绿；仅墙钟耗时守卫 `E38` 因宿主机 2 核并发编排批次负载 `load average 5.47–6.08` 报 `2/3` 超阈值：`opt16 2.65s`、`add500 3.87s`、`meth400 10.73s`；同负载下 `develop` `1182a735` 导出副本 1:1 复现同样 `2/3` 超阈值：`opt16 2.42s`、`add500 3.72s`、`meth400 10.80s`，且本单未改动任何检查器路径） |
+| 回归目录一致性 | `cd compiler && node tools/regress.ts --catalog` | **通过**（出处 `314` 个 ID，清单 `314` 个 ID，一致） |
+| 补丁普查（`patch_census`） | `python3 docs/tests/patch_census.py compiler <develop>/compiler` | `S=78(+0), F=28(+0), T=9(+0), R=264(+0), W=128(+0), K=47(+2), G=11(+0)`（`K +2` 为 `gen.ts` 新增实例字段 `profTmpN` 与 `curModKey`，均按设计卡与第 0 步确认项 1 引入，零模块级可变状态） |
+
+### 6.3 导出副本撤回变异实测（3 刀 + 1 刀精细化，全红）
+
+在独立导出副本（`git archive ae277352`）上逐项撤回并实跑 `node tests/runtime/profiler_tests.ts`，变异均只作用于导出副本、未污染工作区：
+
+1. **撤回变异 #1（禁用 `emitProfLoopExit`）**：`gen.ts` `emitProfLoopExit` 置空 → 用例 `8` 立即变红：`AssertionError: emitProfileHooks: true 必须发射 profLoopExit`。
+2. **撤回变异 #1b（仅删除 `whileStmt` 的 `emitProfLoopExit`）**：绕开用例 `8` 源码串检测 → 用例 `10a` 精准变红：`AssertionError: 普通 break 后同块语句绝不计入 inLoopAbstractSteps`（`actual: 20, expected: 12`）。
+3. **撤回变异 #2（删除 `Runtime.exit()` 的 `onScopeExiting`/`onScopeExited`）**：`jrt.ts` `exit()` 移除自动弹帧钩子 → 用例 `10b` 精准变红：`AssertionError: 早退后帧必须弹净，最大调用深度应严格为 2`（`actual: 6, expected: 2`）。
+4. **撤回变异 #3（`createdByTarget` 去掉 `this.targetDepth > 0`）**：`profiler.ts` `createdByTarget` 恒为 `true` → 用例 `11` 精准变红：`AssertionError: 外层 heap/Vec 绝不污染 targetInclusive 空间占用`（`actual: 2600, expected: 0`）。
+
+### 6.4 新种子差分模糊实测（`seed=289949000`）
+
+- 批次号段：`[289949000, 289950000)`，已登记于 [`docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json`](../../orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json)（未触碰全局 `docs/tests/fuzz_seeds.json`）。
+- 导出副本 `ae277352` 实测（`node tools/fuzz.ts --n 3000 --seed 289949000 --show 0`）：
+  - 语料种子 `2705`，变异体 `2007`（跳过 `993`），参考执行累计 `88644` 步；
+  - `R5b = 0`；接受 `300`（干净 `218`、未验证 `82`、**健全性缺陷 `0`（内存）/ `0`（类型）**）；拒绝 `1706`；审计缺陷 `1`（种子 `E0345/E0345-P105.jn` 经「去掉类型标注」删去 `: gc? Node`，`jenny check` 已按 `E0311`/`E0312`/`E0345` 拒绝，绕过检查器强跑报 `[GC_AUDIT_MISSED_ROOT]`）。
+- **`develop`（`1182a735`）导出副本 1:1 基线对照**：运行同命令 `node tools/fuzz.ts --n 3000 --seed 289949000 --show 5`，产出完全逐字相同的 `88644` 步、变异体 `2007`、接受 `300`（健全性缺陷 `0/0`）、拒绝 `1706` 及同一条 `[GC_AUDIT_MISSED_ROOT]` 审计缺陷 #1。已通过 `node tools/ledger_seq.ts alloc D 1 --task T-20261205-jrt-profiler-a2` 领号并作为基线既有 `🟡 Minor` 登记于 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d384)（**`D384`**），与本单根因完全独立。
+
+---
+
+## 7. 收口汇总与交接
+
+- **本单提交**：
+  - `b0d62258`：第 0 步设计卡、触点扫描、`FC-A2-1`～`FC-A2-8` 与 `impact-predict`
+  - `55eef456`：独立验收第 0 步核对补充（`claude-acceptance`）
+  - `ae277352`：`JrtProfiler` 切片 A2 完整实现与 `E45` 22/22 回归锁（8 个文件）
+  - 后续收口提交：本任务日志、交接单完成汇总、批次 `fuzz_seeds.json` 与基线既有缺陷台账 `D384`
+- **修复/实现性质**：全部为**根本解决**，零 `TEMP(Txx)` 临时补丁，零 `runtime/` 模块级可变状态。
+- **台账更新说明**：本单无交接单点名的既有缺陷条目；因新种子 fuzz 检出基线既有检查器已拒强跑 GC 审计噪声，新增登记 `D384`（`🟡 Minor`）于 `docs/ledger/compiler.md`。
+- **已知未做 / 后续承接**：按交接单明确不做切片 B（`tools/std_test.ts`、`check_file.ts` 效应/`@safe` 导出、`benchmarks/std_probes/`），留待后续任务承接；`docs/plan/todo.md` 对应勾选由独立验收通过后统一执行。
+
+---
+
 ## 需留意事项（告知）
 
-无
+1. **新登记基线既有台账 `D384`（`🟡 Minor`，`docs/ledger/compiler.md`）**：实施期新种子差分模糊（`seed=289949000`）命中 `E0345/E0345-P105.jn` 经「去掉类型标注」变异后检查器已拒（`E0311`/`E0312`/`E0345`）、`fuzz.ts` 绕过检查器强跑触发 `[GC_AUDIT_MISSED_ROOT]`，在 `develop`（`1182a735`）导出副本 1:1 逐字复现（健全性缺陷 `0/0`），与本单 `JrtProfiler A2` 无关，已按 `ledger_seq.ts alloc D` 领号独立登记待排期。
+2. **宿主机并发负载导致 `E38` 墙钟超时波动**：全量 `regress.ts` 中 `E1`～`E37`、`E39`～`E46`（45/46）及 `--catalog`（314/314）全部通过；仅墙钟耗时守卫 `E38`（`check_perf_guard.ts`）因宿主机 2 核并发编排批次负载（`load average 5.47–6.08`）在待验分支与 `develop` 基线两侧均呈现 1:1 同幅超阈值（`2/3`），且本单未改动任何检查器代码，建议独立验收在低负载窗口复测 `E38`。
 
 ## 流程摩擦
 
