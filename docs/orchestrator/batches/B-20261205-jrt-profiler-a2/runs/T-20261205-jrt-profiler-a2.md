@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：e70037e1
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h58m（Agent 1h39m + 测试 1h19m）；消耗：agy 943.6k · claude 12.08M ($6.39)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：db8e7245
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h15m（Agent 1h56m + 测试 1h19m）；消耗：agy 1.17M · claude 12.08M ($6.39)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-05 22:03:34 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q1.md |
 | 2026-12-05 23:26:43 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；确认 E38 为三批并发墙钟抖动，验收期单载复测 |
 | 2026-12-06 00:32:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-06 00:49:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 afbef839 |
 
 ## 主控实测
 
@@ -37,6 +38,7 @@
 
 - 新登记基线既有台账 D384（🟡 Minor，docs/ledger/compiler.md）：实施期新种子差分模糊（seed=289949000，已登记至批次 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json）命中 E0345/E0345-P105.jn 经「去掉类型标注」变异后检查器已拒（E0311/E0312/E0345）、fuzz.ts 绕过检查器强跑触发 [GC_AUDIT_MISSED_ROOT]；在 develop（1182a735）导出副本 1:1 逐字复现（同样 88644 步、健全性缺陷 0/0），与本单 JrtProfiler A2 根因无关，已通过 ledger_seq.ts alloc D 领号独立登记待排期。
 - 宿主机 2 核并发编排负载导致墙钟耗时守卫 E38 波动：导出副本全量 regress.ts 中 E1～E37、E39～E46（45/46）与 --catalog（314/314）全绿，仅 E38（check_perf_guard.ts）在 2 核 load average 5.47–6.08 下报 2/3 超阈值（opt16 2.65s / add500 3.87s / meth400 10.73s）；同负载下 develop（1182a735）导出副本 1:1 复现同样 2/3 超阈值（opt16 2.42s / add500 3.72s / meth400 10.80s），且本单未改动任何 syntax/sema/verify 检查器代码，建议独立验收在低负载窗口复测 E38。
+- 首轮实施期新种子 fuzz（seed=289949000）复现的基线既有检查器已拒强跑 GC 审计噪声已登记为 D384（🟡 Minor，docs/ledger/compiler.md，与本单无关），本返工轮无新增台账。
 
 ## 流程摩擦
 
