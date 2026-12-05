@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-spec-clean-1-foundation.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-spec-clean-rewrite
-- 工作分支：orch/T-20261205-spec-clean-1-foundation；最新提交：8a5eae3f
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 34m56s（Agent 34m56s + 测试 0s）；消耗：agy 717.6k
+- 工作分支：orch/T-20261205-spec-clean-1-foundation；最新提交：c975d1be
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 44m1s（Agent 34m56s + 测试 9m5s）；消耗：agy 717.6k
 
 ## 状态迁移
 
@@ -15,10 +15,13 @@
 | 2026-12-05 14:33:01 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-05 14:33:02 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261205-spec-clean-1-foundation 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-05 15:08:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e1874a88 |
+| 2026-12-05 15:17:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-spec-clean-1-foundation |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 1m50s · regress 7m15s · regress --catalog 0s；合计 9m5s
+- preflight：退出码 0；regress 46/46；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
-| T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
+| T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
 
@@ -29,7 +29,7 @@
 | P03 | T-20261205-spec-clean-4-registries-candidates | 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
 | P04 | T-20261205-spec-clean-2-memory | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 要求对 preflight.ts 传 --base origin/develop，但编排模式仅合入本 | 低 | 已处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
 | P05 | T-20261205-spec-clean-2-memory | 验收线退回：R06 §6.2 全局共享 static 行照 next/02 §5.2 原义誊写：同步基线只允许 ThreadLocal<T>，并发下另允许 sh | 低 | 已处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
-| P06 | T-20261205-spec-clean-1-foundation | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明运行 preflight.ts --base origin/develop，而本批前序单仅合入本 | 低 | 待处理 | [issues/T-20261205-spec-clean-1-foundation.md](issues/T-20261205-spec-clean-1-foundation.md) | — |
+| P06 | T-20261205-spec-clean-1-foundation | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明运行 preflight.ts --base origin/develop，而本批前序单仅合入本 | 低 | 已处理 | [issues/T-20261205-spec-clean-1-foundation.md](issues/T-20261205-spec-clean-1-foundation.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -156,6 +156,12 @@
 - **做了什么**：已完成第一篇全部 5 份正式规范章（R01 至 R05）的净版重排，把旧卷分散的语法、类型、Trait、错误与模块内容合并去重，并彻底拆清了正式章里最后 1 处正反例混写块。全部 5 章均通过单章零债检查、诊断与属性扫检、全量回归及预检门禁，没有碰任何旧规范卷或编译器代码。在用真实编译器验证规范示例时顺带暴露出两处基线既有的编译器小缺陷（联合错误 catch 绑定缺类型、uncheck 单行尾表达式漏检冻结），已在任务日志中逐项写明留待后续单独排期修复，本单已自检通过、可以交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 34m56s · 测试耗时 0s · Token 717.6k（in 556.9k / out 160.8k / think 32.0k / cache 25.46M） · 1 轮
 - **相关产出**：提交 `e1874a88` · [docs/log/tasks/T-20261205-spec-clean-1-foundation.md](../../../log/tasks/T-20261205-spec-clean-1-foundation.md) · [docs/handoff/T-20261205-spec-clean-1-foundation.md](../../../handoff/T-20261205-spec-clean-1-foundation.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-05 15:17:13 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-1-foundation。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m5s
+- **相关产出**：提交 `c975d1be`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -201,8 +207,8 @@
 
 #### T-20261205-spec-clean-1-foundation · Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 34m56s（Agent 34m56s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 44m1s（Agent 34m56s + 测试 9m5s）
 - **累计 Token 与费用**：agy 717.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-1-foundation.md) · [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [详细流水](runs/T-20261205-spec-clean-1-foundation.md)
 - **需你留意的任务事项（共 3 项）**：
