@@ -14,7 +14,7 @@
 | T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
-| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
+| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,6 +32,8 @@
 | P06 | T-20261205-spec-clean-1-foundation | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明运行 preflight.ts --base origin/develop，而本批前序单仅合入本 | 低 | 已处理 | [issues/T-20261205-spec-clean-1-foundation.md](issues/T-20261205-spec-clean-1-foundation.md) | — |
 | P07 | T-20261205-spec-clean-3-domains | 【流程摩擦·agy-code·编码与自检】交接单 §4.1 要求对全 17 章批量跑 --check-file --zero-debt，但未豁免同批第 1 单用 | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
 | P08 | T-20261205-spec-clean-3-domains | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明 preflight --base origin/develop，而本批前序单均按授权合入本地  | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
+| P09 | T-20261205-spec-clean-3-domains | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求在交接单点名的台账条目末尾追加“已验收”，但交接单明写“本单不修改台账、G-5 | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
+| P10 | T-20261205-spec-clean-3-domains | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 五维留出探针和 §4 撤回变异是按检查器改动写的，对纯规范誊写任务没有给 | 低 | 已处理 | [issues/T-20261205-spec-clean-3-domains.md](issues/T-20261205-spec-clean-3-domains.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -190,6 +192,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-3-domains。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m15s
 - **相关产出**：提交 `22a30ba0`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-05 16:41:45 +09:00）
+
+- **做了什么**：这一单把旧版里栈动态分配、Arena、句柄、GC 四卷规范誊写成了新版正式章 R10–R13，只做了去噪和重排，另外按要求改正了 G-55 那一句旧措辞。我把新旧两版的诊断码和示例代码逐项比过，源卷有、新章没有的内容都属于本该剥离的历史记录或已退役的码，示例代码一个字没改；四章零债检查全部为 0，交叉引用也全部有效。有一处值得知道：R12 把“gc(weak) 不支持判等”这句旧话改成了“支持判等”。核实下来，这和 11-27 的拍板、内建蓝图以及编译器实际行为一致，属于修正过时的旧句，不是擅自改规则，所以判通过并附了几条提醒。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m26s · 测试耗时 17m26s · Token 7.14M（in 110 / out 35.0k / think 8.1k / cache 6.93M） · $3.47 · 57 轮
+- **相关产出**：提交 `4ec6511e` · [docs/tests/2026-12-05_spec_clean_3_domains_acceptance.md](../../../tests/2026-12-05_spec_clean_3_domains_acceptance.md) · [docs/tests/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn](../../../tests/2026-12-05_spec_clean_3_domains_probes/h05_gc_weak_eq.jn) · [docs/tests/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs](../../../tests/2026-12-05_spec_clean_3_domains_probes/xref_check.mjs) · [docs/handoff/T-20261205-spec-clean-3-domains.md](../../../handoff/T-20261205-spec-clean-3-domains.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-05 16:41:48 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a9aa7302，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a9aa7302`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -255,15 +269,22 @@
 
 #### T-20261205-spec-clean-3-domains · Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 35m15s（Agent 26m + 测试 9m15s）
-- **累计 Token 与费用**：agy 508.0k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h0m（Agent 33m25s + 测试 26m41s）
+- **累计 Token 与费用**：agy 508.0k · claude 7.14M ($3.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-3-domains.md) · [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [详细流水](runs/T-20261205-spec-clean-3-domains.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - R12 §1.2 第 8 条与 §1.3 表已同步对齐 2026-11-27 已拍板落地的 gc(weak) T C15 规范化 Eq 口径（与 R13 §5.1、R03 §1.2、R17 一致），消除源卷 next/05 L108/L118 滞后旧句。
   - R13 §3.2 剥离已废止的 BumpArena 删除线后将五类有效复合根顺排为 1–5 且保持“句柄表”为第 5 类，与已合入的 R06/R07/R12 跨章编号引用完全一致。
   - 全套 17 章收拢复核中 R01–R16 共 16 章零债全绿，R17 按同批决策 Q1=A 保留标记内 805 条源自未改动 library/builtin/*.jni 的旧卷引用（标记外 D1=0、D2=D3=D3f=D5=0），留第 4 单 Spec-Clean-Cutover 按 SC0-Q7=A 统一刷新。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+  - R12 §1.2 第 8 条和 §1.3 表已把 gc(weak) T 的 Eq 同步为已拍板的现行口径（2026-11-27 Q5、R03、R17、编译器实测都一致）；旧卷 next/05 里那两处陈旧句保持不动，随第 4 单删除旧目录一起消失。
+  - 门禁覆盖面提醒：当前 spec_audit 的 D1 不识别 Rxx §y / Cxx §y 写法，撤回变异证实删掉被引用的新章标题时门禁不报；第 4 单做完 D1 适配之前，跨章引用完整性要靠本单探针 xref_check.mjs 检查。
+  - R17 仍有 805 条 D1，全部在自动回填标记内，属于已拍板的 Q1=A 并存期边界；17 章全部零债要等第 4 单刷新 library/builtin/*.jni 之后才能达成。
+  - R13 §10 第 2.2 步省掉了源卷“不含 gc 的字段类型的钩子照常访问 @tls”一句，含义已被上下文覆盖、不改义，没有退回返工，建议以后改到该节时顺手补回。
+  - 按交接单口径没有改台账：G-55 仍为开放，留第 4 单 Spec-Clean-Cutover 关闭时引用本报告；本单没有新登记的台账条目。
+- **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·agy-code·编码与自检】交接单 §4.1 要求对全 17 章批量跑 --check-file --zero-debt，但未豁免同批第 1 单用户已拍板 Q1=A 的 R17（其 4 对自动回填标记内留有 805 条待第 4 单刷新 .jni 的旧卷引用）；本单对 R01–R16 逐章实跑 --zero-debt 全部 0 退出，对 R17 按 Q1=A 以 --check-file --json 复核确认 D2=D3=D3f=D5=0 且标记外 D1=0。
   - 【流程摩擦·agy-code·编码与自检】交接单 §4.3 写明 preflight --base origin/develop，而本批前序单均按授权合入本地 develop（1899a697）未推送远端（origin/develop 仍停在 20575544）；本单按提示词口径使用 --base develop 运行 preflight 并全部通过。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求在交接单点名的台账条目末尾追加“已验收”，但交接单明写“本单不修改台账、G-55 留第 4 单统一关闭”，两处口径冲突；按 SOP §6.1“更具体条文优先”执行交接单口径，没有追加 G-55 状态轨迹。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 五维留出探针和 §4 撤回变异是按检查器改动写的，对纯规范誊写任务没有给出映射口径；我自行映射为集合差、示例逐块 diff、引用存在性、跨卷口径、编译器行为五类，变异对象改成新章文本。
 <!-- ORCH:END:human_summary -->
