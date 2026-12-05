@@ -63,8 +63,13 @@ export interface GenericParamMeta {
 }
 
 export type InferVarKind =
-  | { readonly tag: "int"; readonly litExpr: Expr; readonly negLit?: { readonly negExpr: Expr; readonly digits: string } }
-  | { readonly tag: "float"; readonly litExpr: Expr }
+  | {
+      readonly tag: "int";
+      readonly litExpr: Expr;
+      readonly negLit?: { readonly negExpr: Expr; readonly digits: string };
+      readonly numVars?: readonly VarId[];
+    }
+  | { readonly tag: "float"; readonly litExpr: Expr; readonly numVars?: readonly VarId[] }
   | { readonly tag: "null"; readonly nullLeaves: readonly Expr[]; readonly nullVars?: readonly VarId[] }
   | {
       readonly tag: "opt_int" | "opt_float";
@@ -175,6 +180,8 @@ export interface VarNode {
   /** 数值字面量进可空位时保留内层标量定型（如 1 进 i64? 时叶子定型为 i64 + NullLift） */
   leafTy?: TypeExpr;
   leafCoerce?: readonly Coercion[];
+  /** 当数值等价类经 InferNullable 合一并解耦到内层时，记录外层可空目标以便提交时补挂 NullLift */
+  pendingNullLiftTo?: InferTy;
   /** 是否已完成过字面量范围/精度校验，防重复报 E0313 */
   litChecked: boolean;
 }
@@ -249,10 +256,16 @@ export function createSolveSession(dc: DeclCheckCtx): SolveSession {
 
 function allocVar(s: SolveSession, kind: InferVarKind): VarId {
   const id = s.vars.length;
-  const fullKind: InferVarKind =
-    kind.tag === "null" && kind.nullVars === undefined
-      ? { tag: "null", nullLeaves: kind.nullLeaves, nullVars: [id] }
-      : kind;
+  let fullKind: InferVarKind = kind;
+  if (kind.tag === "null" && kind.nullVars === undefined) {
+    fullKind = { tag: "null", nullLeaves: kind.nullLeaves, nullVars: [id] };
+  } else if (kind.tag === "int" && kind.numVars === undefined) {
+    fullKind = kind.negLit !== undefined
+      ? { tag: "int", litExpr: kind.litExpr, negLit: kind.negLit, numVars: [id] }
+      : { tag: "int", litExpr: kind.litExpr, numVars: [id] };
+  } else if (kind.tag === "float" && kind.numVars === undefined) {
+    fullKind = { tag: "float", litExpr: kind.litExpr, numVars: [id] };
+  }
   s.vars.push({ id, state: { tag: "free", kind: fullKind }, errored: false, initialKind: fullKind, litChecked: false });
   return id;
 }
@@ -375,7 +388,7 @@ function nullVarsOf(s: SolveSession, rootId: VarId, kind: InferVarKind): readonl
 }
 
 function numVarsOf(rootId: VarId, kind: InferVarKind): readonly VarId[] {
-  if (kind.tag === "int" || kind.tag === "float") return [rootId];
+  if (kind.tag === "int" || kind.tag === "float") return kind.numVars ?? [rootId];
   if (kind.tag === "opt_int" || kind.tag === "opt_float") return kind.numVars;
   return [];
 }
@@ -803,20 +816,38 @@ function unifyTwoFreeVars(s: SolveSession, rA: VarId, rB: VarId, ctx: JoinCtx): 
     return inferVar(rA);
   }
 
-  // 2) int ⊔ int → int（保持两方，合并成新等价类；源节点仍独立存 initialKind 供 LiteralCheck）
+  // 2) int ⊔ int → 合并全部数值叶子的 ?int 等价类（保证顺序无关的逐叶子记账）
   if (kA.tag === "int" && kB.tag === "int") {
-    s.vars[rB]!.state = { tag: "link", target: rA };
-    return inferVar(rA);
+    const merged = allocVar(s, {
+      tag: "int",
+      litExpr: kA.litExpr,
+      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+    });
+    s.vars[rA]!.state = { tag: "link", target: merged };
+    s.vars[rB]!.state = { tag: "link", target: merged };
+    return inferVar(merged);
   }
-  // 3) int ⊔ float → float（整数无损进浮点）
+  // 3) int ⊔ float → 合并全部数值叶子的 ?float 等价类（整数无损进浮点）
   if (kA.tag === "int" && kB.tag === "float") {
-    s.vars[rA]!.state = { tag: "link", target: rB };
-    return inferVar(rB);
+    const merged = allocVar(s, {
+      tag: "float",
+      litExpr: kB.litExpr,
+      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+    });
+    s.vars[rA]!.state = { tag: "link", target: merged };
+    s.vars[rB]!.state = { tag: "link", target: merged };
+    return inferVar(merged);
   }
-  // 4) float ⊔ float → float
+  // 4) float ⊔ float → 合并全部数值叶子的 ?float 等价类
   if (kA.tag === "float" && kB.tag === "float") {
-    s.vars[rB]!.state = { tag: "link", target: rA };
-    return inferVar(rA);
+    const merged = allocVar(s, {
+      tag: "float",
+      litExpr: kA.litExpr,
+      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+    });
+    s.vars[rA]!.state = { tag: "link", target: merged };
+    s.vars[rB]!.state = { tag: "link", target: merged };
+    return inferVar(merged);
   }
   // 5) null ⊔ null → 合并 nullLeaves 与 nullVars 的新 ?null
   if (kA.tag === "null" && kB.tag === "null") {
@@ -847,6 +878,28 @@ function unifyTwoFreeVars(s: SolveSession, rA: VarId, rB: VarId, ctx: JoinCtx): 
   return inferVar(merged);
 }
 
+/** 将整个数值等价类（?int / ?float，可能包含多个合并后的源数值叶子）统一绑定到具体类型 fixedS */
+function bindNumericClassToFixed(
+  s: SolveSession,
+  varRoot: VarId,
+  kind: Extract<InferVarKind, { tag: "int" | "float" }>,
+  fixedS0: TypeExpr,
+  ctx: JoinCtx,
+): InferTy | null {
+  const fixedS = expandTypeAlias(s.dc, fixedS0) ?? fixedS0;
+  const mVars = numVarsOf(varRoot, kind);
+  let allOk = true;
+  for (const mv of mVars) {
+    if (!bindNumericVarToFixed(s, mv, fixedS, ctx, false)) allOk = false;
+  }
+  if (!allOk) {
+    markErrored(s, [...mVars, varRoot]);
+    return null;
+  }
+  s.vars[varRoot]!.state = { tag: "solved", ty: fixedS };
+  return fixedS;
+}
+
 /** 将一个自由变量 r 与非自由 InferTy（可能含内层 InferVar 的结构或具体 Fixed）合一 */
 function unifyFreeWithOther(s: SolveSession, r: VarId, other: InferTy, ctx: JoinCtx): InferTy | null {
   const st = s.vars[r]!.state;
@@ -866,23 +919,45 @@ function unifyFreeWithOther(s: SolveSession, r: VarId, other: InferTy, ctx: Join
 
   // 若 other 本身是 InferNullable(inner)（非纯 TypeExpr）
   if (other.kind === "InferNullable") {
+    if (occursIn(s, r, other)) {
+      diag(s.dc, E0345, `${ctx.where}：出现循环类型约束`, ctx.span);
+      markErrored(s, [...nullVarsOf(s, r, k), ...numVarsOf(r, k), r]);
+      return null;
+    }
     if (k.tag === "null") {
       s.vars[r]!.state = { tag: "solved", ty: other };
       return other;
     }
     if (k.tag === "int" || k.tag === "float" || k.tag === "opt_int" || k.tag === "opt_float") {
-      // 递归将内层与数值变量合流
-      const numSeed: InferTy =
-        k.tag === "opt_int" || k.tag === "opt_float"
-          ? inferVar(k.numVars[0] ?? r)
-          : inferVar(r);
-      const innerJ = unifyJoin(s, numSeed, other.inner, ctx);
+      // 为等价类内的全部数值叶子新建独立的内层数值等价类（绝不拿已链接到 r 的叶子作种子，防止自引用成环与覆盖链接）
+      const mVars = numVarsOf(r, k);
+      const hasFloat = k.tag === "float" || k.tag === "opt_float";
+      const seedLit = litExprOfVar(s, mVars[0] ?? r) ?? ({ kind: "NullExpr", span: ctx.span } as Expr);
+      const innerNumVar = allocVar(
+        s,
+        hasFloat
+          ? { tag: "float", litExpr: seedLit, numVars: mVars }
+          : { tag: "int", litExpr: seedLit, numVars: mVars },
+      );
+      const innerJ = unifyJoin(s, inferVar(innerNumVar), other.inner, ctx);
       if (innerJ === null) {
-        markErrored(s, [...nullVarsOf(s, r, k), ...numVarsOf(r, k), r]);
+        markErrored(s, [...nullVarsOf(s, r, k), ...mVars, innerNumVar, r]);
         return null;
       }
       const wrapped = inferNullable(innerJ, other.span);
-      s.vars[r]!.state = { tag: "solved", ty: wrapped };
+      if (occursIn(s, r, wrapped)) {
+        diag(s.dc, E0345, `${ctx.where}：出现循环类型约束`, ctx.span);
+        markErrored(s, [...nullVarsOf(s, r, k), ...mVars, innerNumVar, r]);
+        return null;
+      }
+      // 仅当 r 仍处于原自由根（未被内层合一改写链接）时置为 solved(wrapped)
+      const curRoot = findRoot(s, r);
+      s.vars[curRoot]!.state = { tag: "solved", ty: wrapped };
+      // 将全部源数值叶子重挂到内层数值等价类，并登记外层可空目标供 commitSession 挂 NullLift
+      for (const mv of mVars) {
+        s.vars[mv]!.state = { tag: "link", target: innerNumVar };
+        s.vars[mv]!.pendingNullLiftTo = wrapped;
+      }
       return wrapped;
     }
   }
@@ -896,8 +971,7 @@ function unifyFreeWithOther(s: SolveSession, r: VarId, other: InferTy, ctx: Join
 
   // other 是具体 TypeExpr（Fixed(S)）
   if (k.tag === "int" || k.tag === "float") {
-    const ok = bindNumericVarToFixed(s, r, other, ctx, true);
-    return ok ? resolveTy(s, inferVar(r)) : null;
+    return bindNumericClassToFixed(s, r, k, other, ctx);
   }
   return bindNullOrOptToFixed(s, r, k, other, ctx);
 }
@@ -1008,13 +1082,21 @@ function applyCompat(s: SolveSession, want0: InferTy, act0: InferTy, leaf: Expr,
   const act = expandIfConcrete(s.dc, resolveTy(s, act0));
   if (isNeverTy(act)) return true;
 
-  // 若 want 仍是自由 InferVar：仅当 act 已具体或 want 是 general 时推进，否则等 want 收敛
+  // 若 want 仍是自由 InferVar：先检测 want 侧 occurs check（防循环约束），再仅当 act 已具体时推进
   if (want.kind === "InferVar") {
     const rW = findRoot(s, want.id);
+    if (act.kind === "InferVar" && findRoot(s, act.id) === rW) return true;
     const stW = s.vars[rW]!.state;
-    if (stW.tag === "free" && stW.kind.tag === "general" && isFullyConcrete(s, act)) {
-      if (!occursIn(s, rW, act)) s.vars[rW]!.state = { tag: "solved", ty: act };
-      return true;
+    if (stW.tag === "free" && stW.kind.tag === "general") {
+      if (occursIn(s, rW, act)) {
+        diag(s.dc, E0345, `${where}：出现循环类型约束`, leaf.span);
+        markErrored(s, [rW]);
+        return true;
+      }
+      if (isFullyConcrete(s, act)) {
+        s.vars[rW]!.state = { tag: "solved", ty: act };
+        return true;
+      }
     }
     return false;
   }
@@ -1041,7 +1123,7 @@ function applyCompat(s: SolveSession, want0: InferTy, act0: InferTy, leaf: Expr,
     }
     // want 是具体 TypeExpr：执行外部下推（规则 N / FC-3）
     if (stA.kind.tag === "int" || stA.kind.tag === "float") {
-      bindNumericVarToFixed(s, rA, want, { span: leaf.span, where }, true);
+      bindNumericClassToFixed(s, rA, stA.kind, want, { span: leaf.span, where });
       return true;
     }
     bindNullOrOptToFixed(s, rA, stA.kind, want, { span: leaf.span, where });
@@ -1752,18 +1834,11 @@ export function solveSession(s: SolveSession): void {
   }
   if (defaulted) runPhase2a(s);
 
-  // Phase 2b-2：对剩余独立且有自然型的自由 ?int / ?float 默认化（?opt_int / ?opt_float 根绝不默认化，其 numVars 仅在链接到 ?int/?float 根时才属独立）
+  // Phase 2b-2：对剩余独立且有自然型的自由 ?int / ?float 根默认化
+  // （合入 ?opt_int / ?opt_float 的源数值叶子均已处于 link 态，首行 state.tag !== "free" 自然跳过）
   let defaultedRest = false;
-  // 先收集所有属于无自然型根（?opt_int / ?opt_float）的 numVars，避免误默认化
-  const protectedNumVars = new Set<VarId>();
-  for (const v of s.vars) {
-    if (v.state.tag === "free" && (v.state.kind.tag === "opt_int" || v.state.kind.tag === "opt_float")) {
-      for (const mv of v.state.kind.numVars) protectedNumVars.add(mv);
-    }
-  }
   for (const v of s.vars) {
     if (v.state.tag !== "free" || v.errored) continue;
-    if (protectedNumVars.has(v.id)) continue;
     if (v.state.kind.tag === "int" || v.state.kind.tag === "float") {
       if (defaultNaturalVarsIn(s, inferVar(v.id))) defaultedRest = true;
     }
@@ -1915,10 +1990,19 @@ export function commitSession(s: SolveSession): void {
 
   for (const slot of s.slots) {
     let rawTy: TypeExpr | null = null;
+    let extraCoerce: readonly Coercion[] | undefined;
     if (slot.ty.kind === "InferVar") {
       const orig = s.vars[slot.ty.id]!;
       if (orig.leafTy !== undefined) {
         rawTy = orig.leafTy;
+      }
+      if (orig.pendingNullLiftTo !== undefined && !(orig.leafCoerce?.some((c) => c.kind === "NullLift") ?? false)) {
+        const optRaw = zonkInternal(s, orig.pendingNullLiftTo, false);
+        if (optRaw !== null) {
+          const optNorm = normalizeTy(s.dc, optRaw) ?? optRaw;
+          assertNoInferVar(optNorm);
+          extraCoerce = [...(orig.leafCoerce ?? []), { kind: "NullLift", to: optNorm }];
+        }
       }
     }
     if (rawTy === null) {
@@ -1928,12 +2012,13 @@ export function commitSession(s: SolveSession): void {
     if (rawTy === null) continue;
     const norm = normalizeTy(s.dc, rawTy) ?? rawTy;
     assertNoInferVar(norm);
-    if (slot.coerce !== undefined) assertNoInferVar(slot.coerce);
+    const mergedCoerce = slot.coerce !== undefined ? slot.coerce : extraCoerce;
+    if (mergedCoerce !== undefined) assertNoInferVar(mergedCoerce);
     if (slot.inst !== undefined) assertNoInferVar(slot.inst);
     resolvedSlots.push({
       expr: slot.expr,
       ty: norm,
-      ...(slot.coerce !== undefined ? { coerce: slot.coerce } : {}),
+      ...(mergedCoerce !== undefined ? { coerce: mergedCoerce } : {}),
       ...(slot.inst !== undefined ? { inst: slot.inst } : {}),
     });
   }

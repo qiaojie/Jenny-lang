@@ -159,39 +159,99 @@ test("并查集：多跳链接路径压缩到根且合并保持一致", () => {
   assert.deepEqual(codesOf(dc), []);
 });
 
-test("并查集：occurs check 阻止循环类型绑定并报 E0345", () => {
-  const dc = makeDc();
-  const s = createSolveSession(dc);
-  const v = freshGeneralVar(s, mkDummyExpr("rec"), "shell_result");
-  const cyc = inferTuple([inferVar(v), nameTy("i64", mkSpan())], mkSpan());
-  unifyJoin(s, inferVar(v), cyc, { span: mkSpan(), where: "occurs" });
-  assert.equal(countCode(dc, E0345), 1);
-  // 绝不能产生环导致 findRoot 无限递归
-  const root = findRoot(s, v);
-  assert.equal(s.vars[root]!.state.tag, "free");
+test("并查集：occurs check 阻止循环类型绑定并报 E0345（unifyJoin + applyCompat want 侧 + InferNullable 自引用）", () => {
+  // 1) unifyJoin / unifyFreeWithOther 侧 occurs check
+  {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const v = freshGeneralVar(s, mkDummyExpr("rec"), "shell_result");
+    const cyc = inferTuple([inferVar(v), nameTy("i64", mkSpan())], mkSpan());
+    unifyJoin(s, inferVar(v), cyc, { span: mkSpan(), where: "occurs" });
+    assert.equal(countCode(dc, E0345), 1);
+    const root = findRoot(s, v);
+    assert.equal(s.vars[root]!.state.tag, "free");
+  }
+  // 2) applyCompat want 侧 occurs check（锁定 V6）：want = ?v, act = (?v, i64)
+  {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const e = mkDummyExpr("compat_cyc");
+    const v = freshGeneralVar(s, e, "shell_result");
+    const cyc = inferTuple([inferVar(v), nameTy("i64", mkSpan())], mkSpan());
+    addConstraint(s, { kind: "Compat", want: inferVar(v), act: cyc, leaf: e, where: "compat_occurs" });
+    solveSession(s);
+    assert.equal(countCode(dc, E0345), 1);
+    assert.equal(s.vars[findRoot(s, v)]!.state.tag, "free");
+    assert.equal(s.vars[findRoot(s, v)]!.errored, true);
+  }
+  // 3) unifyFreeWithOther InferNullable 分支自引用 occurs check：vOpt = InferNullable(vOpt)
+  {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const vOpt = unifyJoin(s, inferVar(freshNullVar(s, mkNullLit())), inferVar(freshIntVar(s, mkIntLit("1"))), { span: mkSpan(), where: "opt" })!;
+    unifyJoin(s, vOpt, inferNullable(vOpt, mkSpan()), { span: mkSpan(), where: "opt_self_nullable" });
+    assert.equal(countCode(dc, E0345), 1);
+    // 绝不栈溢出
+    assert.doesNotThrow(() => solveSession(s));
+  }
 });
 
 // ============================================================================
-// 2. unifyJoin 交换律、结合律与表 1 全组合（含 FC-3）
+// 2. unifyJoin 交换律、结合律与表 1 全组合（含 FC-3 与 commitSession 逐叶子注解一致）
 // ============================================================================
 
-test("unifyJoin 交换律：表 1 全部自由/固定组合两序结果与诊断完全同构", () => {
+function leafAnnOf(dc: DeclCheckCtx, leaves: readonly { readonly tag: string; readonly expr: Expr }[]): string {
+  return leaves
+    .map((x) => `${x.tag}:${x.expr.ty === undefined ? "<无>" : showType(dc, x.expr.ty)}/${(x.expr.coerce ?? []).map((c) => c.kind).join("+") || "-"}`)
+    .sort()
+    .join(",");
+}
+
+test("unifyJoin 交换律：表 1 全部自由/固定组合两序结果、诊断与 commitSession 逐叶子注解完全同构", () => {
   type Spec = "int" | "float" | "null" | "opt_int" | "opt_float" | "gen" | "i64" | "f64" | "i64?" | "f64?" | "never";
   const all: readonly Spec[] = ["int", "float", "null", "opt_int", "opt_float", "gen", "i64", "f64", "i64?", "f64?", "never"];
-  const build = (s: SolveSession, sp: Spec): InferTy => {
+  const build = (s: SolveSession, sp: Spec, side: string, leaves: { tag: string; expr: Expr }[]): InferTy => {
     switch (sp) {
-      case "int": return inferVar(freshIntVar(s, mkIntLit("1")));
-      case "float": return inferVar(freshFloatVar(s, mkFloatLit("1.5")));
-      case "null": return inferVar(freshNullVar(s, mkNullLit()));
+      case "int": {
+        const e = mkIntLit("1");
+        const v = freshIntVar(s, e);
+        recordExprSlot(s, e, inferVar(v));
+        leaves.push({ tag: `${side}:int`, expr: e });
+        return inferVar(v);
+      }
+      case "float": {
+        const e = mkFloatLit("1.5");
+        const v = freshFloatVar(s, e);
+        recordExprSlot(s, e, inferVar(v));
+        leaves.push({ tag: `${side}:float`, expr: e });
+        return inferVar(v);
+      }
+      case "null": {
+        const e = mkNullLit();
+        const v = freshNullVar(s, e);
+        recordExprSlot(s, e, inferVar(v));
+        leaves.push({ tag: `${side}:null`, expr: e });
+        return inferVar(v);
+      }
       case "opt_int": {
-        const a = inferVar(freshNullVar(s, mkNullLit()));
-        const b = inferVar(freshIntVar(s, mkIntLit("1")));
-        return unifyJoin(s, a, b, { span: mkSpan(), where: "mk_opt_int" })!;
+        const en = mkNullLit();
+        const ei = mkIntLit("1");
+        const vn = freshNullVar(s, en);
+        const vi = freshIntVar(s, ei);
+        recordExprSlot(s, en, inferVar(vn));
+        recordExprSlot(s, ei, inferVar(vi));
+        leaves.push({ tag: `${side}:opt_n`, expr: en }, { tag: `${side}:opt_i`, expr: ei });
+        return unifyJoin(s, inferVar(vn), inferVar(vi), { span: mkSpan(), where: "mk_opt_int" })!;
       }
       case "opt_float": {
-        const a = inferVar(freshNullVar(s, mkNullLit()));
-        const b = inferVar(freshFloatVar(s, mkFloatLit("1.5")));
-        return unifyJoin(s, a, b, { span: mkSpan(), where: "mk_opt_float" })!;
+        const en = mkNullLit();
+        const ef = mkFloatLit("1.5");
+        const vn = freshNullVar(s, en);
+        const vf = freshFloatVar(s, ef);
+        recordExprSlot(s, en, inferVar(vn));
+        recordExprSlot(s, ef, inferVar(vf));
+        leaves.push({ tag: `${side}:opt_n`, expr: en }, { tag: `${side}:opt_f`, expr: ef });
+        return unifyJoin(s, inferVar(vn), inferVar(vf), { span: mkSpan(), where: "mk_opt_float" })!;
       }
       case "gen": return inferVar(freshGeneralVar(s, mkDummyExpr("g"), "shell_result"));
       case "i64": return nameTy("i64", mkSpan());
@@ -205,10 +265,14 @@ test("unifyJoin 交换律：表 1 全部自由/固定组合两序结果与诊断
     for (const b of all) {
       const dc1 = makeDc();
       const s1 = createSolveSession(dc1);
-      const r1 = unifyJoin(s1, build(s1, a), build(s1, b), { span: mkSpan(), where: "comm" });
+      const l1: { tag: string; expr: Expr }[] = [];
+      const r1 = unifyJoin(s1, build(s1, a, "A", l1), build(s1, b, "B", l1), { span: mkSpan(), where: "comm" });
+
       const dc2 = makeDc();
       const s2 = createSolveSession(dc2);
-      const r2 = unifyJoin(s2, build(s2, b), build(s2, a), { span: mkSpan(), where: "comm" });
+      const l2: { tag: string; expr: Expr }[] = [];
+      const r2 = unifyJoin(s2, build(s2, b, "B", l2), build(s2, a, "A", l2), { span: mkSpan(), where: "comm" });
+
       assert.deepEqual(
         codesOf(dc1).sort(),
         codesOf(dc2).sort(),
@@ -221,42 +285,87 @@ test("unifyJoin 交换律：表 1 全部自由/固定组合两序结果与诊断
           normShow(dc2, s2, r2),
           `交换律结果类型不一致：(${a}, ${b})=${normShow(dc1, s1, r1)} vs (${b}, ${a})=${normShow(dc2, s2, r2)}`,
         );
+        // 对可完全定型（hasNaturalType 或已具体）的组合执行 solveSession + commitSession，逐叶子比较 ty/coerce
+        if (hasNaturalType(s1, r1)) {
+          solveSession(s1);
+          solveSession(s2);
+          commitSession(s1);
+          commitSession(s2);
+          assert.equal(
+            leafAnnOf(dc1, l1),
+            leafAnnOf(dc2, l2),
+            `交换律逐叶子注解不一致：(${a}, ${b})=${leafAnnOf(dc1, l1)} vs (${b}, ${a})=${leafAnnOf(dc2, l2)}`,
+          );
+        }
       }
     }
   }
 });
 
-test("unifyJoin 结合律：(a ⊔ b) ⊔ c 与 a ⊔ (b ⊔ c) 结果一致", () => {
+test("unifyJoin 结合律：(a ⊔ b) ⊔ c 与 a ⊔ (b ⊔ c) 结果、诊断与 commitSession 逐叶子注解一致", () => {
   const triples: readonly (readonly [string, string, string])[] = [
     ["int", "float", "null"],
     ["int", "null", "i64?"],
+    ["int", "int", "i64?"],
+    ["int", "float", "f64?"],
     ["int", "u8", "null"],
     ["float", "null", "f64?"],
     ["never", "int", "float"],
     ["int", "int", "f32"],
   ];
-  const mk = (s: SolveSession, tag: string): InferTy => {
-    if (tag === "int") return inferVar(freshIntVar(s, mkIntLit("1")));
-    if (tag === "float") return inferVar(freshFloatVar(s, mkFloatLit("1.5")));
-    if (tag === "null") return inferVar(freshNullVar(s, mkNullLit()));
+  const mk = (s: SolveSession, tag: string, slotName: string, leaves: { tag: string; expr: Expr }[]): InferTy => {
+    if (tag === "int") {
+      const e = mkIntLit("1");
+      const v = freshIntVar(s, e);
+      recordExprSlot(s, e, inferVar(v));
+      leaves.push({ tag: slotName, expr: e });
+      return inferVar(v);
+    }
+    if (tag === "float") {
+      const e = mkFloatLit("1.5");
+      const v = freshFloatVar(s, e);
+      recordExprSlot(s, e, inferVar(v));
+      leaves.push({ tag: slotName, expr: e });
+      return inferVar(v);
+    }
+    if (tag === "null") {
+      const e = mkNullLit();
+      const v = freshNullVar(s, e);
+      recordExprSlot(s, e, inferVar(v));
+      leaves.push({ tag: slotName, expr: e });
+      return inferVar(v);
+    }
     if (tag.endsWith("?")) return tyNullable(nameTy(tag.slice(0, -1), mkSpan()));
     return nameTy(tag, mkSpan());
   };
   for (const [a, b, c] of triples) {
     const dcL = makeDc();
     const sL = createSolveSession(dcL);
-    const ab = unifyJoin(sL, mk(sL, a), mk(sL, b), { span: mkSpan(), where: "assocL1" });
-    const rL = ab === null ? null : unifyJoin(sL, ab, mk(sL, c), { span: mkSpan(), where: "assocL2" });
+    const leavesL: { tag: string; expr: Expr }[] = [];
+    const ab = unifyJoin(sL, mk(sL, a, "A", leavesL), mk(sL, b, "B", leavesL), { span: mkSpan(), where: "assocL1" });
+    const rL = ab === null ? null : unifyJoin(sL, ab, mk(sL, c, "C", leavesL), { span: mkSpan(), where: "assocL2" });
 
     const dcR = makeDc();
     const sR = createSolveSession(dcR);
-    const bc = unifyJoin(sR, mk(sR, b), mk(sR, c), { span: mkSpan(), where: "assocR1" });
-    const rR = bc === null ? null : unifyJoin(sR, mk(sR, a), bc, { span: mkSpan(), where: "assocR2" });
+    const leavesR: { tag: string; expr: Expr }[] = [];
+    const bc = unifyJoin(sR, mk(sR, b, "B", leavesR), mk(sR, c, "C", leavesR), { span: mkSpan(), where: "assocR1" });
+    const rR = bc === null ? null : unifyJoin(sR, mk(sR, a, "A", leavesR), bc, { span: mkSpan(), where: "assocR2" });
 
     assert.deepEqual(codesOf(dcL).sort(), codesOf(dcR).sort(), `结合律诊断不一致：(${a},${b},${c})`);
     if (codesOf(dcL).length === 0) {
       assert.ok(rL !== null && rR !== null);
       assert.equal(normShow(dcL, sL, rL), normShow(dcR, sR, rR), `结合律结果不一致：(${a},${b},${c})`);
+      if (hasNaturalType(sL, rL)) {
+        solveSession(sL);
+        solveSession(sR);
+        commitSession(sL);
+        commitSession(sR);
+        assert.equal(
+          leafAnnOf(dcL, leavesL),
+          leafAnnOf(dcR, leavesR),
+          `结合律逐叶子注解不一致：(${a},${b},${c}) 左=${leafAnnOf(dcL, leavesL)} 右=${leafAnnOf(dcR, leavesR)}`,
+        );
+      }
     }
   }
 });
@@ -1246,6 +1355,171 @@ test("solver_diff compareSnaps：零差异返回 null，注入 ty 差异精准�
   // 命中白名单后标记 whitelisted = true
   const d3 = compareSnaps(base, mutatedTy, [{ match: "E0313/demo.jn", kind: "node", reason: "预期修正" }]);
   assert.ok(d3 !== null && d3.whitelisted === true);
+});
+
+// ============================================================================
+// 9. 多数值叶子等价类顺序无关与 InferNullable 解耦（覆盖 H01/H02/H09/H12/H13）
+// ============================================================================
+
+function permsOf<T>(xs: readonly T[]): T[][] {
+  if (xs.length <= 1) return [xs.slice()];
+  const out: T[][] = [];
+  xs.forEach((x, i) => {
+    for (const p of permsOf([...xs.slice(0, i), ...xs.slice(i + 1)])) out.push([x, ...p]);
+  });
+  return out;
+}
+
+test("H01：[1, 2, null] 六种合流顺序进 i64? → 零诊断，全部整数叶子均 i64+NullLift、null 为 i64?", () => {
+  type Spec = { tag: "i" | "n"; val: string };
+  const items: Spec[] = [{ tag: "i", val: "1" }, { tag: "i", val: "2" }, { tag: "n", val: "" }];
+  for (const order of permsOf(items)) {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const sh = mkDummyExpr("match");
+    const leaves: { tag: string; expr: Expr }[] = [];
+    const members: InferTy[] = [];
+    for (const it of order) {
+      const e = it.tag === "i" ? mkIntLit(it.val) : mkNullLit();
+      const v = it.tag === "i" ? freshIntVar(s, e) : freshNullVar(s, e);
+      recordExprSlot(s, e, inferVar(v));
+      leaves.push({ tag: `${it.tag}${it.val}`, expr: e });
+      members.push(inferVar(v));
+    }
+    const vRes = freshGeneralVar(s, sh, "shell_result");
+    recordExprSlot(s, sh, inferVar(vRes));
+    addConstraint(s, { kind: "Join", res: vRes, members, shellForm: "match", hasOuterWant: false, span: sh.span, where: "match 分支" });
+    addConstraint(s, { kind: "Compat", want: tyNullable(nameTy("i64", mkSpan())), act: inferVar(vRes), leaf: sh, where: "val 标注" });
+    solveSession(s);
+    commitSession(s);
+    assert.deepEqual(codesOf(dc), []);
+    assert.equal(leafAnnOf(dc, leaves), "i1:i64/NullLift,i2:i64/NullLift,n:i64?/-");
+  }
+});
+
+test("H02：[1, 2.5, null] 六种合流顺序进 f64? → 零诊断，全部数值叶子均 f64+NullLift", () => {
+  type Spec = { tag: "i" | "f" | "n"; val: string };
+  const items: Spec[] = [{ tag: "i", val: "1" }, { tag: "f", val: "2.5" }, { tag: "n", val: "" }];
+  for (const order of permsOf(items)) {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const sh = mkDummyExpr("match");
+    const leaves: { tag: string; expr: Expr }[] = [];
+    const members: InferTy[] = [];
+    for (const it of order) {
+      const e = it.tag === "i" ? mkIntLit(it.val) : it.tag === "f" ? mkFloatLit(it.val) : mkNullLit();
+      const v = it.tag === "i" ? freshIntVar(s, e) : it.tag === "f" ? freshFloatVar(s, e) : freshNullVar(s, e);
+      recordExprSlot(s, e, inferVar(v));
+      leaves.push({ tag: `${it.tag}${it.val}`, expr: e });
+      members.push(inferVar(v));
+    }
+    const vRes = freshGeneralVar(s, sh, "shell_result");
+    recordExprSlot(s, sh, inferVar(vRes));
+    addConstraint(s, { kind: "Join", res: vRes, members, shellForm: "match", hasOuterWant: false, span: sh.span, where: "match 分支" });
+    addConstraint(s, { kind: "Compat", want: tyNullable(nameTy("f64", mkSpan())), act: inferVar(vRes), leaf: sh, where: "val 标注" });
+    solveSession(s);
+    commitSession(s);
+    assert.deepEqual(codesOf(dc), []);
+    assert.equal(leafAnnOf(dc, leaves), "f2.5:f64/NullLift,i1:f64/NullLift,n:f64?/-");
+  }
+});
+
+test("无 null 多数值叶子 [1, 2] 两序进 i64? → 两叶子均 i64+NullLift", () => {
+  for (const order of [["1", "2"], ["2", "1"]] as const) {
+    const dc = makeDc();
+    const s = createSolveSession(dc);
+    const sh = mkDummyExpr("if");
+    const e1 = mkIntLit(order[0]);
+    const e2 = mkIntLit(order[1]);
+    const v1 = freshIntVar(s, e1);
+    const v2 = freshIntVar(s, e2);
+    recordExprSlot(s, e1, inferVar(v1));
+    recordExprSlot(s, e2, inferVar(v2));
+    const vRes = freshGeneralVar(s, sh, "shell_result");
+    recordExprSlot(s, sh, inferVar(vRes));
+    addConstraint(s, { kind: "Join", res: vRes, members: [inferVar(v1), inferVar(v2)], shellForm: "if", hasOuterWant: false, span: sh.span, where: "if 分支" });
+    addConstraint(s, { kind: "Compat", want: tyNullable(nameTy("i64", mkSpan())), act: inferVar(vRes), leaf: sh, where: "val 标注" });
+    solveSession(s);
+    commitSession(s);
+    assert.deepEqual(codesOf(dc), []);
+    assert.equal(leafAnnOf(dc, [{ tag: `i${order[0]}`, expr: e1 }, { tag: `i${order[1]}`, expr: e2 }]), "i1:i64/NullLift,i2:i64/NullLift");
+  }
+});
+
+test("H09：嵌套壳 if c { if d { 1 } else { 2 } } else { null } 进 i64? → 1、2 均 i64+NullLift", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const n = mkNullLit();
+  const one = mkIntLit("1");
+  const two = mkIntLit("2");
+  const vn = freshNullVar(s, n);
+  const v1 = freshIntVar(s, one);
+  const v2 = freshIntVar(s, two);
+  recordExprSlot(s, n, inferVar(vn));
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, two, inferVar(v2));
+  const inner = mkDummyExpr("inner");
+  const outer = mkDummyExpr("outer");
+  const vi = freshGeneralVar(s, inner, "shell_result");
+  const vo = freshGeneralVar(s, outer, "shell_result");
+  addConstraint(s, { kind: "Join", res: vi, members: [inferVar(v1), inferVar(v2)], shellForm: "if", hasOuterWant: false, span: inner.span, where: "内层 if" });
+  addConstraint(s, { kind: "Join", res: vo, members: [inferVar(vi), inferVar(vn)], shellForm: "if", hasOuterWant: false, span: outer.span, where: "外层 if" });
+  addConstraint(s, { kind: "Compat", want: tyNullable(nameTy("i64", mkSpan())), act: inferVar(vo), leaf: outer, where: "val 标注" });
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(leafAnnOf(dc, [{ tag: "i1", expr: one }, { tag: "i2", expr: two }, { tag: "n", expr: n }]), "i1:i64/NullLift,i2:i64/NullLift,n:i64?/-");
+});
+
+test("H12：match { null, 1, 2.5 } 合流后经 Equal(InferNullable(?T)) 再进 f64? → 零诊断、不成环，两数值叶子均 f64+NullLift", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const n = mkNullLit();
+  const one = mkIntLit("1");
+  const flt = mkFloatLit("2.5");
+  const sh = mkDummyExpr("match");
+  const g = mkDummyExpr("g");
+  const vn = freshNullVar(s, n);
+  const v1 = freshIntVar(s, one);
+  const vf = freshFloatVar(s, flt);
+  recordExprSlot(s, n, inferVar(vn));
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, flt, inferVar(vf));
+  const vs = freshGeneralVar(s, sh, "shell_result");
+  const vg = freshGeneralVar(s, g, "shell_result");
+  addConstraint(s, { kind: "Join", res: vs, members: [inferVar(vn), inferVar(v1), inferVar(vf)], shellForm: "match", hasOuterWant: false, span: sh.span, where: "match 分支" });
+  addConstraint(s, { kind: "Equal", a: inferVar(vs), b: inferNullable(inferVar(vg), g.span), span: g.span, where: "结构等同" });
+  addConstraint(s, { kind: "Compat", want: tyNullable(nameTy("f64", mkSpan())), act: inferVar(vs), leaf: sh, where: "val 标注" });
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(leafAnnOf(dc, [{ tag: "i1", expr: one }, { tag: "f2.5", expr: flt }, { tag: "n", expr: n }]), "f2.5:f64/NullLift,i1:f64/NullLift,n:f64?/-");
+});
+
+test("H13：?opt_int 与 InferNullable(?int) 合流（无外部期望）→ 零诊断、不成环，外壳 i64?，内层 1 得 i64+NullLift", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const n = mkNullLit();
+  const one = mkIntLit("1");
+  const two = mkIntLit("2");
+  const sh = mkDummyExpr("if");
+  const outer = mkDummyExpr("match");
+  const vn = freshNullVar(s, n);
+  const v1 = freshIntVar(s, one);
+  const v2 = freshIntVar(s, two);
+  recordExprSlot(s, n, inferVar(vn));
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, two, inferVar(v2));
+  const vs = freshGeneralVar(s, sh, "shell_result");
+  const vo = freshGeneralVar(s, outer, "shell_result");
+  recordExprSlot(s, outer, inferVar(vo));
+  addConstraint(s, { kind: "Join", res: vs, members: [inferVar(vn), inferVar(v1)], shellForm: "if", hasOuterWant: false, span: sh.span, where: "if 分支" });
+  addConstraint(s, { kind: "Join", res: vo, members: [inferVar(vs), inferNullable(inferVar(v2), two.span)], shellForm: "match", hasOuterWant: false, span: outer.span, where: "match 分支" });
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(showType(dc, outer.ty!), "i64?");
+  assert.equal(leafAnnOf(dc, [{ tag: "i1", expr: one }, { tag: "i2", expr: two }, { tag: "n", expr: n }]), "i1:i64/NullLift,i2:i64/-,n:i64?/-");
 });
 
 console.log(`求解器底座单测：${passed} 项全部通过。`);
