@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-spec-clean-cutover.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-spec-clean-cutover
-- 工作分支：orch/T-20261205-spec-clean-cutover；最新提交：ceb75a31
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h47m（Agent 1h47m + 测试 0s）；消耗：agy 584.5k
+- 工作分支：orch/T-20261205-spec-clean-cutover；最新提交：6ee5336a
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h16m（Agent 1h47m + 测试 28m26s）；消耗：agy 584.5k
 
 ## 状态迁移
 
@@ -15,10 +15,13 @@
 | 2026-12-05 19:57:29 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-05 19:57:31 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261205-spec-clean-cutover 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-05 21:45:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8f6d73fa |
+| 2026-12-05 22:14:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-spec-clean-cutover |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 14m49s · regress 13m37s · regress --catalog 0s；合计 28m26s
+- preflight：退出码 0；regress 46/46；catalog 一致
+- formal：preflight 第 9 项（6ee5336a）：--mode all 通过（X1✅ X2✅ X3✅ X4✅ X5✅ X6✅）
 
 ## 任务告知与需留意事项
 
