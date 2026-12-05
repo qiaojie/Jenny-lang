@@ -27,3 +27,8 @@
 - 发现于：ACCEPTING，2026-12-06 00:32:10 +09:00
 - 现象：验收线退回：E45 补锁 Runtime.exit() 入口的 onScopeExiting（撤回后必须变红）：函数先声明带用户 drop 的局部，drop 体内要有可计步数（如小循环），再在 while 里 return（建议 ?、raise 早退各加一例）；断言被打断那个循环在 topLoops 里的 steps，以及 whole/target 的 inLoopAbstractSteps 精确值（参照报告 H07 实测：循环 steps=9、inLoop=20；撤回后变为 22/22）；不要用 inLoopSemanticAllocs，drop 不分配，这个断言是空转的。；E45 补锁测试体 curModKey="<test>"（撤回后必须变红）：在非空 targetModKeys 下，测试体里定义并直接调用的闭包，断言 targetInclusive 的 abstractSteps===0 且 totalCalls===0；同一闭包作为回调传给目标模块函数时，断言计入 target（参照 H06 的 t_closure_direct / t_closure_cb）。；E45 补锁热点榜次级排序键：构造 selfSteps 相同而 inclusiveSteps 不同的两个函数，以及 steps 相同而 trips 不同的两个循环，断言 topFunctions / topLoops 的精确顺序；删掉 inclusiveSteps 次键或 trips 次键都必须变红。；在任务日志里补记以上 3 项的撤回变异实测（变红的断言原文）。；返工提交后重跑 E45 与全量 regress；E38 请在宿主机负载较低时跑一次，并记录 load average。
 
+## P6：预检失败
+
+- 发现于：PREFLIGHT，2026-12-06 01:04:37 +09:00
+- 现象：regress 未全绿（退出码 1）： / | # | 项 | 结果 | 耗时 | 摘要 | / | :-: | :--- | :-: | --: | :--- | / | E1 | 文法真值源 | ✅ | 0.8s | grammar-check：四方一致（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物），注册表 covers 校验通过，零漂移。 | / | E2 | 诊断登记 | ✅ | 0.3s | diag-check：注册表 144 码 / 28 别名 / 27 panic 名，生成物、编译器与规范引用一致。 | / | E3 | 属性登记 | ✅ | 0.3s | attr-check：登记表 11 个属性，生成物与规范引用一致。 |
+

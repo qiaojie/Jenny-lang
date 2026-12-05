@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：db8e7245
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h15m（Agent 1h56m + 测试 1h19m）；消耗：agy 1.17M · claude 12.08M ($6.39)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：1fa7c574
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 3h30m（Agent 1h56m + 测试 1h34m）；消耗：agy 1.17M · claude 12.08M ($6.39)
 
 ## 状态迁移
 
@@ -22,10 +22,11 @@
 | 2026-12-05 23:26:43 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；确认 E38 为三批并发墙钟抖动，验收期单载复测 |
 | 2026-12-06 00:32:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-06 00:49:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 afbef839 |
+| 2026-12-06 01:04:37 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 7m51s · regress 24m30s；合计 32m21s
+- 预检分步耗时：preflight 2m26s · regress 12m40s；合计 15m6s
 - preflight：退出码 0；regress 45/46
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · regress --full --with-cli 42m54s · regress --catalog 0s · 导出基准树 2s · patch_census 0s · impact_scan 3m3s · fuzz 41s；合计 46m42s
