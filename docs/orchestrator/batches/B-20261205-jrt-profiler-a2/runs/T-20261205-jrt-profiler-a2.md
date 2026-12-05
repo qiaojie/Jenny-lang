@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：ec3a2c09
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h18m（Agent 1h18m + 测试 0s）；消耗：agy 898.0k · claude 3.17M ($2.10)
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：ed1317fc
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 1h50m（Agent 1h18m + 测试 32m21s）；消耗：agy 898.0k · claude 3.17M ($2.10)
 
 ## 状态迁移
 
@@ -17,10 +17,13 @@
 | 2026-12-05 20:19:16 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 b0d62258 并推送 |
 | 2026-12-05 20:24:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-05 21:27:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0ab1c28c |
+| 2026-12-05 22:00:25 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 7m51s · regress 24m30s；合计 32m21s
+- preflight：退出码 0；regress 45/46
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -67,6 +67,11 @@
 - **做了什么**：JrtProfiler 切片 A2 已全部完成并提交（核心实现 ae277352，文档与台账收口 0ab1c28c），已将 gen.ts 可选函数帧/11 条循环分支后退栈钩子、arena_emit.ts 唯一消检互补记账、profiler.ts/jrt.ts targetInclusive 归属剥离与热点榜、CLI --profile 摘要和 E45（22/22）全部落地。preflight.ts 全项通过（impact_scan 8132 文件 0 预测外变化，E37/E43 全绿），导出副本 3+1 刀撤回变异全红，新种子 fuzz 289949000 健全性缺陷 0/0。两项告知见 unexpected_notes：新种子 fuzz 复现一处 develop 基线既有检查器已拒强跑 GC 审计噪声已独立登记为 D384；全量 regress 中仅墙钟耗时门禁 E38 因宿主机 2 核并发负载（load average ~5.5）在双侧基线同幅波动，其余 45/46 项与 --catalog（314/314）全绿。状态已写为“自检通过，待独立验收”。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h3m · 测试耗时 0s · Token 519.9k（in 399.9k / out 120.0k / think 28.4k / cache 34.34M） · 2 轮
 - **相关产出**：提交 `0ab1c28c` · [docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 4：主控预检未通过（2026-12-05 22:00:25 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 0；regress 45/46），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 32m21s
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -74,8 +79,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h18m（Agent 1h18m + 测试 0s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h50m（Agent 1h18m + 测试 32m21s）
 - **累计 Token 与费用**：agy 898.0k · claude 3.17M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
 - **需你留意的任务事项（共 2 项）**：
