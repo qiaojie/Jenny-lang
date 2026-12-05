@@ -120,3 +120,13 @@
   - `node compiler/tools/docs_audit.ts --all`：退出码 `0`（核心文档 228 文件 `0` 失效链接）；
   - 实施期回归：`cd compiler && node tools/regress.ts` **`46 / 46` 通过**（470.8 秒），`--catalog` **314 / 314 一致**；
   - `node tools/preflight.ts --task T-20261205-spec-clean-2-memory --base develop`：随本汇总提交后在干净提交态复验确认退出码 `0`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`，报告 [`2026-12-05_spec_clean_2_memory_acceptance_rework.md`](../tests/2026-12-05_spec_clean_2_memory_acceptance_rework.md)（验收对象 `db69b112`，返工规范提交 `e916e42b`）
+- **返工核对**：4 项全部到位。① `R06 §6.2` 全局共享 `static` 行已照 `next/02 §5.2` 原义恢复，与编译器（`static` 标量报 `E0704`）一致；② `R09 §5.2.7` 换成不经窄化的路径冻结反例，报 `E0202`（被绑定 `sv` 冻结），删掉 `sv` 后零诊断；③ 任务日志已补披露 `R08 §5` 的 5 处示例改写、`R07` 第 15 行增补码与 `G-56`/`G-57`；④ `R06 §6.1` 泛型约束段已回到不点码写法。
+- **复测**：4 章 `--zero-debt` 全 0；主控 `regress --full --with-cli` 46/46，`impact_scan` 预测外变化 0。
+- **台账**：`G-05` 追加 `Spec-Clean-2` 阶段已验收记录（整条仍待 `Spec-Clean-1` 与第 4 单后关闭）；`G-56`、`G-57`（基线既有）仍开放待用户裁定，其中 `G-57` 须在 `Spec-Clean-1` 誊写 `R02 §6` 前裁定。
