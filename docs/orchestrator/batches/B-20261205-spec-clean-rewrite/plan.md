@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
+| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
 | T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
@@ -89,6 +89,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-4-registries-candidates。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m58s
 - **相关产出**：提交 `08bc6cd4`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-05 12:48:31 +09:00）
+
+- **做了什么**：这一单新建了 4 份机读真值源章（文法、诊断码、属性、内建表）和 2 份远期候选卷，旧规范、编译器、标准库一个字节都没动。我自己重跑了零债检查和四套解析器对拍：关键字、优先级、产生式、诊断码、属性、内建表的机读数据与旧卷完全一致；我故意改坏三处，对拍都能抓到，所以“0 差异”是真的。可以通过，有两件事请知悉：一是实施方写“只改了 3 处优先级说明、14 处 EBNF 注释”，实测是 7 处和 46 处，多出来的都是按体例清理补丁标签，不改语法，但后面切流单要按 7 处来核对生成物；二是新文法注释写 i128 受 E0109 门禁，编译器其实还没拦，对应台账 D161，已拍板、尚未落地。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m46s · 测试耗时 14m27s · Token 7.24M（in 110 / out 40.1k / think 12.8k / cache 6.99M） · $3.92 · 58 轮
+- **相关产出**：提交 `70af9f42` · [docs/tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md](../../../tests/2026-12-05_spec_clean_4_registries_candidates_acceptance.md) · [docs/handoff/T-20261205-spec-clean-4-registries-candidates.md](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-05 12:48:33 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（7220c48a，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `7220c48a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -96,13 +108,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-spec-clean-4-registries-candidates · Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 36m49s（Agent 26m51s + 测试 9m58s）
-- **累计 Token 与费用**：agy 525.9k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 59m3s（Agent 34m38s + 测试 24m25s）
+- **累计 Token 与费用**：agy 525.9k · claude 7.24M ($3.92)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-4-registries-candidates.md) · [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [详细流水](runs/T-20261205-spec-clean-4-registries-candidates.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 按决策 Q1=A，R17 四对自动回填标记内当前保留未改动 `library/builtin/*.jni` 生成的 805 处旧卷 `spec` 引用（标记外 D1=0、D3=D3f=D5=0 且 `backfillNext10Doc` 字节级一致），留第 4 单 `Spec-Clean-Cutover` 按 SC0-Q7=A 统一刷新；R14 同步更新了 §1.5 说明列（3 处）与附录 A 注释（14 处）的旧卷引用为新短代号（语法逻辑零变化）。
   - `ebnf_sync.ts` 使用无行首锚定的 `indexOf("### 1.2")` / `indexOf("### 1.5")` / `indexOf("## 附录 A")` 定位机读小节，R14 卷首引文已避免书写带 `#` 的字面标题前缀，后续维护需保持该约定以防抢占匹配。
+  - R17 四对自动回填标记内保留 805 条旧卷 spec 引用（标记外 D1=0），按用户 Q1=A 留给 Spec-Clean-Cutover 刷新 library/builtin/*.jni 后清零。
+  - 任务日志自报 R14「3 处 note / 14 处注释」不准：实测优先级 note 有 7 级不同（0 起下标 [1,2,3,6,8,9,11]），产生式注释有 46 条不同，都是体例卡要求的补丁标签清理与引用修正，语法与 deferredAnnotated 零变化；切流单跑 grammar-sync 时 jenny_grammar.spec.ts 应出现 7 条 note 变化（已在临时副本预演）。
+  - R14 ScalarType 注释写 i128/u128/f16「受 E0109 门禁」，编译器实测并不拦截（零诊断通过），对应已登记、已拍板、尚未落地的 D161，非本单引入，未重复登记。
+  - R14 仍有少量过时 deferred 注释（如 BaseType「栈借用 dyn / mut dyn：deferred」，实测 dyn 已放开），与 §1.2 正文不一致，建议 D162 落地时改以 R14 为对象。
+  - C02 把待拍板项中的 `raw T?` 改写为 `raw? T`，与 P-27 拼写口径及 P-02 用法一致，原意（可空裸指针）不变，仍属 🔬 待拍板。
+  - C01 §5.1 只保留并发扩展行，同步 Send/Sync 基例（旧表第 1–6、8、9、11、12 行）指向尚未落盘的 R06 §6.1，须由 Spec-Clean-2 完整承接。
+  - R15/R16 中指向 R01–R13 的二级节号（如 R11 §4.2、R12 §5.3）目前无法验真，要等后续三单落盘后由全仓 D1 校验兜底。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` 退出码 0）与 §2.4/§3/§4.2（禁止改动 `library/builtin/*.jni` 与 `compiler/tools/spec_audit.ts` 且 R17 标记内表格须与 `backfillNext10Doc` 字节级一致）互相冲突，实测当前蓝图回填的 805 处旧卷引用在单文件模式下必报 D1 导致退出码 1，已保持工作区干净并提请 NEED_HUMAN 裁定口径。
   - 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` 退出码 0）与 §2.4/§3/§4.2（禁改 `library/builtin/*.jni` 与 `compiler/` 且 R17 须与 `backfillNext10Doc` 字节级一致）存在口径互斥，经提请 NEED_HUMAN 由用户拍板 Q1=A 明确并存期验真口径后完成。
