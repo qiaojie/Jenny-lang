@@ -2172,6 +2172,9 @@ function main(argv: readonly string[]): number {
   const arenaOnly = argv.includes("--arena-only");
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   const dump: string[] | null = dumpPath !== undefined ? [] : null;
+  // 切片 C 离线双树逐节点对拍（tools/solver_diff.ts）：只读写出确定性生成的变异体源码 JSONL（不跑 jrt）
+  const emitUnitsPath = argv.find((a) => a.startsWith("--emit-units="))?.slice("--emit-units=".length);
+  const emitUnits: string[] | null = emitUnitsPath !== undefined ? [] : null;
 
   // 种子：默认档与 --legacy-ops 保持 100% 原样（FC-6）；--ops=gc/fault/--gc-fault 聚焦 accepted 相关种子 + 7 个已验收 Wave 2 探针目录（Q1=A）
   const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
@@ -2271,6 +2274,10 @@ function main(argv: readonly string[]): number {
       continue;
     }
     const mu = withMain(sd.unit, sd.main, text);
+    if (emitUnits !== null) {
+      emitUnits.push(JSON.stringify({ id: `fuzz/${String(i).padStart(5, "0")}`, files: mu.files }));
+      continue;
+    }
     // Q3 校准方案：仅在选开档下，对含 gc 语法的变异体按 30% 比例启用 rc_only + strictGcCycles 评估（默认档不消耗 rng，保证 FC-6）
     const useRcOnly = isGcFaultMode && GC_SYNTAX_RE.test(text) && rng() < 0.3;
     if (useRcOnly) stat.rcOnlyRuns += 1;
@@ -2370,6 +2377,10 @@ function main(argv: readonly string[]): number {
     }
   }
 
+  if (emitUnitsPath !== undefined && emitUnits !== null) {
+    writeFileSync(emitUnitsPath, emitUnits.join("\n") + "\n");
+    return 0;
+  }
   if (dumpPath !== undefined && dump !== null) writeFileSync(dumpPath, dump.join("\n") + "\n");
   const outIdx = argv.indexOf("--out");
   const outDir = outIdx >= 0 ? (argv[outIdx + 1] ?? null) : null;
