@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-spec-clean-2-memory.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-spec-clean-rewrite
-- 工作分支：orch/T-20261205-spec-clean-2-memory；最新提交：b79f0822
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 29m2s（Agent 29m2s + 测试 0s）；消耗：agy 565.7k
+- 工作分支：orch/T-20261205-spec-clean-2-memory；最新提交：ef830a82
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 38m45s（Agent 29m2s + 测试 9m43s）；消耗：agy 565.7k
 
 ## 状态迁移
 
@@ -15,10 +15,13 @@
 | 2026-12-05 12:48:39 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-05 12:48:41 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261205-spec-clean-2-memory 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-05 13:17:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b0d6233c |
+| 2026-12-05 13:27:36 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-spec-clean-2-memory |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 1m59s · regress 7m44s · regress --catalog 0s；合计 9m43s
+- preflight：退出码 0；regress 46/46；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
