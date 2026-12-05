@@ -1,0 +1,14 @@
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+    fn bump(mut self) -> i64 {
+        self.x = self.x + 1
+        return self.x
+    }
+}
+impl B {
+    fn bump(mut self) -> i64 { return self.x }
+}
+fn bad_self<T: A | B>(mut a: T) -> i64 {
+    return a.bump()
+}

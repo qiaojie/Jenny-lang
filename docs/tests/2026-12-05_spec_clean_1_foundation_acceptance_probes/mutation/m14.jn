@@ -1,0 +1,3 @@
+pub error Bad3 {
+    Failed { parent: AnyError },
+}

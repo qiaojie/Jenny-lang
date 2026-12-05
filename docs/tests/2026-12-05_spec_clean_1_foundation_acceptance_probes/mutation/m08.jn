@@ -1,0 +1,3 @@
+pub error Bad2 {
+    Failed { snippet: i64 },
+}

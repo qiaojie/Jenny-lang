@@ -1,0 +1,7 @@
+pub struct Session {
+    pub id: i64,
+}
+
+pub error Bad5 {
+    Stale(i64),
+}

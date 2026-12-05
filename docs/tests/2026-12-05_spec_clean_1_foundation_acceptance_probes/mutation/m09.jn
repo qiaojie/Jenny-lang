@@ -1,0 +1,7 @@
+pub struct Packet {
+    pub len: i64,
+}
+
+pub error Bad4 {
+    Failed(i64),
+}

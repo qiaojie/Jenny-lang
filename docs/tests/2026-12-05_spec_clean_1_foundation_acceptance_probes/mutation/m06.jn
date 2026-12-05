@@ -1,0 +1,16 @@
+pub trait Validator {
+    fn check(self, x: i64) -> bool
+        requires x >= 0
+}
+
+pub struct StrictValidator {
+    pub tag: i64,
+}
+
+impl Validator for StrictValidator {
+    pub fn check(self, x: i64) -> bool
+        requires x >= 0
+    {
+        return x > 0
+    }
+}

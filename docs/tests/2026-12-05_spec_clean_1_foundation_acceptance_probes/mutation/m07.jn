@@ -1,0 +1,3 @@
+pub error Bad1 {
+    Context { buf: i64 },
+}

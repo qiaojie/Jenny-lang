@@ -1,0 +1,16 @@
+pub trait Drawable {
+    fn area(self) -> i64
+}
+
+pub struct PlainBox {
+    pub width: i64,
+}
+
+pub fn use_drawable(d: dyn Drawable) -> i64 {
+    return d.area()
+}
+
+impl Drawable for PlainBox { pub fn area(self) -> i64 { return self.width } }
+pub fn bad_erase(p: PlainBox) -> i64 {
+    return use_drawable(p)
+}
