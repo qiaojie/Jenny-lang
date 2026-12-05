@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261205-spec-clean-cutover",
+  "seed_range": [
+    409321000,
+    409322000
+  ],
+  "allocations": [
+    {
+      "seed": 409321000,
+      "task_id": "T-20261205-spec-clean-cutover",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-05T13:51:31.236Z"
+    }
+  ]
+}
