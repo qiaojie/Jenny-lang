@@ -15,7 +15,7 @@ import { git } from "../lib/git_exec.ts";
 import { checkLedgerAppendOnly } from "../lib/ledger_rules.ts";
 
 export interface AcceptWriteRule {
-  readonly id: "tests" | "own-handoff" | "new-handoff" | "ledger" | "proposal";
+  readonly id: "tests" | "own-handoff" | "new-handoff" | "ledger" | "proposal" | "todo";
   /** 路径范围（人话，{handoff} 渲染时替换为本单交接单路径） */
   readonly scope: string;
   /** 允许怎么改 */
@@ -29,6 +29,7 @@ export const ACCEPT_WRITE_RULES: readonly AcceptWriteRule[] = [
   { id: "new-handoff", scope: "docs/handoff/T-<日期>-<名称>.md（新建）", how: "可新建后续交接单；不得修改或删除其他既有交接单" },
   { id: "ledger", scope: "docs/ledger/*.md（不含 README.md）", how: "只许追加：卡片式台账可更新总览表短状态、在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写、删除既有内容，不得删除台账文件" },
   { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首“> **状态”行与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
+  { id: "todo", scope: "docs/plan/todo.md", how: "只许勾选既有 `- [ ]` 待办为 `- [x]` 并在原条目末尾追加验收结论/报告链接、在既有 `- [x]` 行末尾补注，或新增 `- [ ]` 后续待办行；严禁删除既有条目、改回 `[ ]`、改写原正文、改标题/普通说明/顶部 `> **最后更新：**` 行，不得触碰 `docs/plan/` 下其他文件" },
 ];
 
 export interface AcceptCheckCtx {
@@ -61,6 +62,62 @@ export function classifyAcceptPath(path: string, ctx: AcceptCheckCtx): AcceptWri
   if (NEW_HANDOFF_RE.test(path)) return "new-handoff";
   if (LEDGER_RE.test(path) && path !== "docs/ledger/README.md") return "ledger";
   if (PROPOSAL_DOC_RE.test(path)) return "proposal";
+  if (path === "docs/plan/todo.md") return "todo";
+  return null;
+}
+
+/**
+ * docs/plan/todo.md 的改动守卫：
+ * - 禁止改动或删除任何非待办行（含标题、说明与顶部 `> **最后更新：**` 行，防止并行批次冲突）；
+ * - 既有 `- [ ] <body>` 行只许改为同缩进的 `- [x] <body>`（可在原正文末尾追加结论/报告链接）；
+ * - 既有 `- [x] <body>` 行只许在原正文末尾追加补注（严禁改回 `- [ ]` 或删改正文）；
+ * - 纯新增行只许以 `^\s*- \[ \] \S` 开头（新增未勾选后续待办）。
+ * 合法返回 null，否则返回第一条越界原因。
+ */
+export function todoCheckOnlyViolation(oldText: string, newText: string): string | null {
+  const oldLines = oldText.replace(/\r\n/g, "\n").split("\n");
+  const newLines = newText.replace(/\r\n/g, "\n").split("\n");
+  const oldCount = new Map<string, number>();
+  for (const l of oldLines) oldCount.set(l, (oldCount.get(l) ?? 0) + 1);
+  const added: string[] = [];
+  for (const l of newLines) {
+    const c = oldCount.get(l) ?? 0;
+    if (c > 0) oldCount.set(l, c - 1);
+    else added.push(l);
+  }
+  const removed: string[] = [];
+  for (const [l, c] of oldCount) for (let i = 0; i < c; i++) removed.push(l);
+
+  const usedAdded = new Array<boolean>(added.length).fill(false);
+  const TODO_ITEM_RE = /^([ \t]*)- \[([ x])\] (.+)$/;
+  for (const r of removed) {
+    const rm = TODO_ITEM_RE.exec(r);
+    if (rm === null) return "不得改动或删除非待办行：" + r.slice(0, 80);
+    const indent = rm[1]!;
+    const body = rm[3]!.trimEnd();
+    let matched = -1;
+    for (let i = 0; i < added.length; i++) {
+      if (usedAdded[i]) continue;
+      const am = TODO_ITEM_RE.exec(added[i]!);
+      if (am === null) continue;
+      if (am[1] !== indent || am[2] !== "x") continue;
+      const newBody = am[3]!.trimEnd();
+      if (newBody === body || newBody.startsWith(body)) {
+        matched = i;
+        break;
+      }
+    }
+    if (matched === -1) return "不得删除、改回 [ ] 或改写既有待办行：" + r.slice(0, 80);
+    usedAdded[matched] = true;
+  }
+
+  for (let i = 0; i < added.length; i++) {
+    if (usedAdded[i]) continue;
+    const a = added[i]!;
+    if (!/^[ \t]*- \[ \] \S/.test(a)) {
+      return "仅允许勾选既有待办行并末尾追加说明，或新增 - [ ] 待办行；越界新增：" + a.slice(0, 80);
+    }
+  }
   return null;
 }
 
@@ -124,6 +181,12 @@ export function checkAcceptanceChange(path: string, oldText: string | null, newT
       if (oldText === null) return "不得新建提案文档";
       const bad = proposalStatusOnlyViolation(oldText, newText, path.endsWith("/README.md"));
       return bad === null ? null : "提案只许改状态行，越界：" + bad.slice(0, 80);
+    }
+    case "todo": {
+      if (newText === null) return "不得删除待办总表 docs/plan/todo.md";
+      if (oldText === null) return "不得新建 docs/plan/todo.md";
+      const bad = todoCheckOnlyViolation(oldText, newText);
+      return bad === null ? null : "todo.md 越界：" + bad;
     }
     default:
       return "不在验收线可写范围内";

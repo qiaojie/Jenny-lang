@@ -566,26 +566,29 @@ function main(): void {
       const structErrs = checkLedgerStructure(afText, "docs/ledger/ai_friction.md");
       const phInInit = findLedgerPlaceholders([afText]);
       const localMax = scanLocalMaxIds(REPO_ROOT);
+      const afMax = localMax["AF"] ?? 0;
       expect(
-        "新建的 docs/ledger/ai_friction.md 结构 0 错误、卷首无占位符误匹配、初始 AF 计数为 0",
-        structErrs.length === 0 && phInInit.size === 0 && (localMax["AF"] ?? 0) === 0,
-        JSON.stringify({ structErrs, phInInit: [...phInInit.entries()], afMax: localMax["AF"] }),
+        "docs/ledger/ai_friction.md 结构 0 错误、卷首无占位符误匹配、AF 计数非负",
+        structErrs.length === 0 && phInInit.size === 0 && afMax >= 0,
+        JSON.stringify({ structErrs, phInInit: [...phInInit.entries()], afMax }),
       );
 
       const accCtx = { handoffRel: "docs/handoff/T-20261201-std-cmp.md" };
-      const withAf1 = afText
+      const nextAfId = `AF${afMax + 1}`;
+      const nextAfAnchor = nextAfId.toLowerCase();
+      const withNextAf = afText
         .replace(
           "| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n",
-          "| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**AF1**](#af1) | 切片转换语法直觉摩擦 | `T-20261201-std-cmp` | `SKILL.md` | 🟡 Minor | 开放 | 待收敛 |\n",
+          `| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**${nextAfId}**](#${nextAfAnchor}) | 切片转换语法直觉摩擦 | \`T-20261201-std-cmp\` | \`SKILL.md\` | 🟡 Minor | 开放 | 待收敛 |\n`,
         ) +
-        "\n### AF1\n\n- **来源**：`T-20261201-std-cmp`\n- **状态轨迹**：\n  - 开放（2026-12-01，验收登记）\n";
+        `\n### ${nextAfId}\n\n- **来源**：\`T-20261201-std-cmp\`\n- **状态轨迹**：\n  - 开放（2026-12-01，验收登记）\n`;
 
       expect(
-        "模拟追加 AF1 通过 checkLedgerStructure、checkLedgerAppendOnly 与 checkAcceptanceChange",
-        checkLedgerStructure(withAf1).length === 0 &&
-          checkLedgerAppendOnly(afText, withAf1).length === 0 &&
-          checkAcceptanceChange("docs/ledger/ai_friction.md", afText, withAf1, accCtx) === null,
-        String(checkAcceptanceChange("docs/ledger/ai_friction.md", afText, withAf1, accCtx)),
+        `模拟追加 ${nextAfId} 通过 checkLedgerStructure、checkLedgerAppendOnly 与 checkAcceptanceChange`,
+        checkLedgerStructure(withNextAf).length === 0 &&
+          checkLedgerAppendOnly(afText, withNextAf).length === 0 &&
+          checkAcceptanceChange("docs/ledger/ai_friction.md", afText, withNextAf, accCtx) === null,
+        String(checkAcceptanceChange("docs/ledger/ai_friction.md", afText, withNextAf, accCtx)),
       );
 
       const withPlaceholder = afText
@@ -601,10 +604,10 @@ function main(): void {
         String(checkAcceptanceChange("docs/ledger/ai_friction.md", afText, withPlaceholder, accCtx)),
       );
 
-      const mutatedAf1 = withAf1.replace("开放（2026-12-01，验收登记）", "已改写历史");
+      const mutatedNextAf = withNextAf.replace("开放（2026-12-01，验收登记）", "已改写历史");
       expect(
-        "改写既有 AF1 状态轨迹被 checkAcceptanceChange 拦截",
-        checkAcceptanceChange("docs/ledger/ai_friction.md", withAf1, mutatedAf1, accCtx) !== null,
+        `改写既有 ${nextAfId} 状态轨迹被 checkAcceptanceChange 拦截`,
+        checkAcceptanceChange("docs/ledger/ai_friction.md", withNextAf, mutatedNextAf, accCtx) !== null,
       );
     }
 

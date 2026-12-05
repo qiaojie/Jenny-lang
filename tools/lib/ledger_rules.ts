@@ -194,9 +194,25 @@ export function parseLedgerRows(text: string): Map<string, LedgerRow> {
   return parseLedgerDocument(text).rows;
 }
 
-/** 去掉粗体符号、统一箭头两侧空白并压缩空白，供状态列 / 状态轨迹“原文是否保留为前缀”的比较 */
+/**
+ * 将相对 Markdown 链接 `[显示文字](路径#锚点)` 的路径部分归一为 `<PATH>`，保留显示文字与 `#锚点`；
+ * 绝对外链（`http://`/`https://`/`mailto:` 等协议）与纯 `#锚点` 原样保留不做归一。
+ * 用于第 7 项与验收线只追加校验放行“仅改链接路径、文字与锚点不变”的迁移差异（2026-12-05 用户裁定）。
+ */
+export function normalizeMarkdownLinkPaths(s: string): string {
+  return s.replace(/(?<!!)\[([^\]\n]+)\]\(([^)\s\n]+)\)/g, (full, text: string, url: string) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(url)) return full;
+    const hashIdx = url.indexOf("#");
+    const pathPart = hashIdx === -1 ? url : url.slice(0, hashIdx);
+    if (pathPart === "") return full;
+    const anchorPart = hashIdx === -1 ? "" : url.slice(hashIdx);
+    return `[${text}](<PATH>${anchorPart})`;
+  });
+}
+
+/** 去掉粗体符号、归一相对 Markdown 链接路径（保留文字与锚点）、统一箭头两侧空白并压缩空白，供状态列 / 状态轨迹“原文是否保留为前缀”的比较 */
 export function normStatus(s: string): string {
-  return s.replace(/\*\*/g, "").replace(/\s*→\s*/g, " → ").replace(/\s+/g, " ").trim();
+  return normalizeMarkdownLinkPaths(s.replace(/\*\*/g, "")).replace(/\s*→\s*/g, " → ").replace(/\s+/g, " ").trim();
 }
 
 /** 第 7 项核心：台账状态列 / 卡片状态轨迹只许追加。返回违规描述（含 HEAD 里的行号） */

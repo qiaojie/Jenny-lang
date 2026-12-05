@@ -337,6 +337,23 @@ function unitTests(): void {
   const legacyToCardHead = new Map([[A, "# 台账\n\n## 总览\n\n| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |\n| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**D1**](#d1) | 甲 | 测试 | sema | 🟡 Minor | 已排单 | wave1b |\n\n## 条目详情\n\n### D1\n> **甲**\n\n- **状态轨迹**：\n  - 开放\n  - → 2026-11-25：已排单\n"]]);
   const cMig = checkLedgerSetAppendOnly(legacyToCardBase, legacyToCardHead);
   expect("旧表格行迁入卡片模式（轨迹按 → 分项保留原文）→ 0 违规", cMig.errors.length === 0, JSON.stringify(cMig));
+
+  // 链接路径改写放行（Spec-Clean-Cutover 前置裁定：仅改 Markdown 链接目标相对路径、显示文字与 #锚点不变 → 放行；改文字/锚点/外链/删链接壳 → 拦截）
+  const linkTableBase = new Map([[A, "| **BG1** | 内建缺口 | 开放 → 见 [`P-37`](../design/specs/proposal/p37.md#sec-1) 与 [01_types.md](../design/specs/core/01_types.md) |\n"]]);
+  const linkTableRelinkOk = new Map([[A, "| **BG1** | 内建缺口 | 开放 → 见 [`P-37`](../design/archive/v0.2-working-specs/proposals/p37.md#sec-1) 与 [01_types.md](../design/specs/reference/02_type_system.md) → **已验收** |\n"]]);
+  const linkTableBadAnchor = new Map([[A, "| **BG1** | 内建缺口 | 开放 → 见 [`P-37`](../design/archive/v0.2-working-specs/proposals/p37.md#sec-2) 与 [01_types.md](../design/specs/reference/02_type_system.md) |\n"]]);
+  const linkTableBadText = new Map([[A, "| **BG1** | 内建缺口 | 开放 → 见 [`P-38`](../design/archive/v0.2-working-specs/proposals/p37.md#sec-1) 与 [01_types.md](../design/specs/reference/02_type_system.md) |\n"]]);
+  const linkTableDropLink = new Map([[A, "| **BG1** | 内建缺口 | 开放 → 见 `P-37` 与 [01_types.md](../design/specs/core/01_types.md) |\n"]]);
+  expect("表格台账：状态列仅改相对链接路径（文字与 #锚点不变）+ 追加 → 0 违规", checkLedgerSetAppendOnly(linkTableBase, linkTableRelinkOk).errors.length === 0, JSON.stringify(checkLedgerSetAppendOnly(linkTableBase, linkTableRelinkOk)));
+  expect("表格台账：改了链接 #锚点 → 拦截", checkLedgerSetAppendOnly(linkTableBase, linkTableBadAnchor).errors.length === 1);
+  expect("表格台账：改了链接显示文字 → 拦截", checkLedgerSetAppendOnly(linkTableBase, linkTableBadText).errors.length === 1);
+  expect("表格台账：删去链接外壳 → 拦截", checkLedgerSetAppendOnly(linkTableBase, linkTableDropLink).errors.length === 1);
+
+  const linkCardBase = new Map([[A, "# 台账\n\n## 总览\n\n| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |\n| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**D61**](#d61) | 私有字段 | P-26 | sema | 🟡 Minor | 已验收 | wave1 |\n\n## 条目详情\n\n### D61\n> **私有字段**\n\n- **状态轨迹**：\n  - 开放（见 [`P-26`](../design/specs/proposal/p26.md#fv-1) 与 https://example.com/a）\n"]]);
+  const linkCardOk = new Map([[A, linkCardBase.get(A)!.replace("../design/specs/proposal/p26.md#fv-1", "../design/archive/v0.2-working-specs/proposals/p26.md#fv-1")]]);
+  const linkCardBadExt = new Map([[A, linkCardBase.get(A)!.replace("https://example.com/a", "https://example.com/b")]]);
+  expect("卡片台账：状态轨迹仅改相对链接路径（文字与 #锚点不变）→ 0 违规", checkLedgerSetAppendOnly(linkCardBase, linkCardOk).errors.length === 0, JSON.stringify(checkLedgerSetAppendOnly(linkCardBase, linkCardOk)));
+  expect("卡片台账：改动外部绝对 URL → 拦截（不归一化外链）", checkLedgerSetAppendOnly(linkCardBase, linkCardBadExt).errors.length === 1);
 }
 
 function case0(): void {

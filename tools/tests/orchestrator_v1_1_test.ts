@@ -737,6 +737,36 @@ async function case8(): Promise<void> {
     ok("docs/design/specs/proposal/p99.md", prop, propOk) && ok("docs/design/specs/proposal/README.md", rd, rd.replace("已拍板，待开实施单 |", "已落地 → **已验收（报告 x）** |")) &&
     why("docs/design/specs/proposal/p99.md", propOk, propOk.replace("规则甲。", "规则乙。")).includes("只许改状态行") &&
     why("docs/design/specs/proposal/p99.md", null, prop).includes("不得新建") && why("docs/design/specs/proposal/p99.md", prop, null).includes("不得删除"));
+  // 待办总表 docs/plan/todo.md（仅放开单文件，精准守卫勾选与新增 - [ ] 行）
+  const todoBase = [
+    "# 待办总表",
+    "",
+    "> **最后更新：** 2026-12-05",
+    "",
+    "## 1. 马上要做",
+    "",
+    "- [ ] 切片甲（待做）",
+    "  - [ ] 子项甲一",
+    "- [x] 切片乙 ✅ 2026-12-04",
+    "",
+  ].join("\n");
+  const todoCheckOk = todoBase
+    .replace("- [ ] 切片甲（待做）", "- [x] 切片甲（待做） ✅ 2026-12-05 · 已验收（报告 x.md）")
+    .replace("  - [ ] 子项甲一", "  - [x] 子项甲一 ✅ 2026-12-05")
+    .replace("- [x] 切片乙 ✅ 2026-12-04", "- [x] 切片乙 ✅ 2026-12-04 · 补记报告")
+    + "- [ ] 验收新发现小单\n";
+  expect("todo.md：勾选 - [ ]→- [x] 并末尾追加说明、已勾选行末尾补注、新增 - [ ] 待办行 → 放行",
+    ok("docs/plan/todo.md", todoBase, todoCheckOk),
+    why("docs/plan/todo.md", todoBase, todoCheckOk));
+  expect("todo.md：严禁删除既有行、把 [x] 改回 [ ]、改写原条目正文、改顶部最后更新/标题、新增已勾选行、删除文件或改其他 docs/plan/*.md",
+    why("docs/plan/todo.md", todoBase, todoBase.replace("- [ ] 切片甲（待做）\n", "")).includes("待办") &&
+    why("docs/plan/todo.md", todoBase, todoBase.replace("- [x] 切片乙 ✅ 2026-12-04", "- [ ] 切片乙 ✅ 2026-12-04")).includes("待办") &&
+    why("docs/plan/todo.md", todoBase, todoBase.replace("- [ ] 切片甲（待做）", "- [x] 切片甲（被篡改）")).includes("待办") &&
+    why("docs/plan/todo.md", todoBase, todoBase.replace("> **最后更新：** 2026-12-05", "> **最后更新：** 2026-12-06")).includes("非待办行") &&
+    why("docs/plan/todo.md", todoBase, todoBase.replace("## 1. 马上要做", "## 1. 改标题")).includes("非待办行") &&
+    why("docs/plan/todo.md", todoBase, todoBase + "- [x] 凭空勾完\n").includes("新增") &&
+    why("docs/plan/todo.md", todoBase, null).includes("不得删除") &&
+    why("docs/plan/other_plan.md", "# 计划\n", "# 改计划\n").includes("不在验收线可写范围内"));
 
   // 8h. pre-commit 钩子：只在 orch/<TaskID>-acc 分支上按同一规则当场拒绝，对照基准是验收起点（不是 HEAD）
   const hr = join(tmp, "c8_hook");
@@ -744,6 +774,7 @@ async function case8(): Promise<void> {
   G(hr, ["init", "-q", "-b", "develop"]);
   put(hr, H, "# h\n\n正文\n");
   put(hr, "docs/ledger/compiler.md", ledgerBase);
+  put(hr, "docs/plan/todo.md", todoBase);
   put(hr, "docs/handoff/T-20261120-other.md", "# other\n");
   G(hr, ["add", "-A"]);
   G(hr, ["commit", "-q", "-m", "base"]);
@@ -783,6 +814,12 @@ async function case8(): Promise<void> {
   expect("钩子：改写本单交接单前文 → 拒绝", h5.code === 1 && h5.out.includes(H + "：本单交接单只许在末尾追加"), h5.out);
   const h6 = await tryStage("docs/handoff/T-20261120-other.md", "# 篡改\n");
   expect("钩子：修改其他既有交接单 → 拒绝", h6.code === 1 && h6.out.includes("T-20261120-other.md：不得修改其他既有交接单"), h6.out);
+  const ht1 = await tryStage("docs/plan/todo.md", todoBase.replace("- [ ] 切片甲（待做）", "- [x] 切片甲（待做） ✅ 2026-12-05"));
+  expect("钩子：验收分支勾选 docs/plan/todo.md 待办行 → 放行", ht1.code === 0, ht1.out);
+  const ht2 = await tryStage("docs/plan/todo.md", todoBase.replace("> **最后更新：** 2026-12-05", "> **最后更新：** 2026-12-06"));
+  expect("钩子：验收分支改 docs/plan/todo.md 顶部最后更新行 → 拒绝", ht2.code === 1 && ht2.out.includes("docs/plan/todo.md"), ht2.out);
+  const ht3 = await tryStage("docs/plan/other.md", "# 越界\n");
+  expect("钩子：验收分支新增其他 docs/plan/*.md → 拒绝", ht3.code === 1 && ht3.out.includes("docs/plan/other.md：不在验收线可写范围内"), ht3.out);
   G(hr, ["checkout", "-q", "orch/T-20261122-sb"]);
   const h7 = await tryStage("lib/x.txt", "x\n");
   expect("钩子：非验收分支不套用验收规则（同样的越界路径放行）", h7.code === 0, h7.out);
