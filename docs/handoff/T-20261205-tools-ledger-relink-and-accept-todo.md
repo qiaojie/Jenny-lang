@@ -60,3 +60,10 @@
   - 临时共享克隆 `M2` 撤回变异（3 条精准变红退出码 `1`）、真实 `git commit` `pre-commit` 钩子（`todo.md` 放行 / 顶部行拒绝 / 其他 `docs/plan/*.md` 拒绝）、真实 CLI `preflight.ts` 第 7 项（仅改相对路径含中文锚点 PASS；协议相对 `//evil.example`、改 `#锚点`、改显示文字均 FAIL）及全仓 35 处台账模拟重定位（0 报错）全绿；
   - `docs_audit.ts --all` 退出码 `0`（核心文档 0 失效链接）；`preflight.ts --task T-20261205-tools-ledger-relink-and-accept-todo --base develop` 退出码 `0`。
 - **任务日志：** [`docs/log/tasks/T-20261205-tools-ledger-relink-and-accept-todo.md`](../log/tasks/T-20261205-tools-ledger-relink-and-accept-todo.md)
+
+## 复核结论
+
+- **结论：** 已验收（2026-12-05，`agy-acceptance` 独立复核，待验提交 `47340a58`）
+- **复核报告：** [`docs/tests/2026-12-05_tools_ledger_relink_and_accept_todo_acceptance_rework.md`](../tests/2026-12-05_tools_ledger_relink_and_accept_todo_acceptance_rework.md)
+- **要点：** 首轮 4 项返工（`R1` `checkStdFactoryTaskScope` 放行 `docs/plan/todo.md`、`R2` Markdown 外链与纯 `#锚点` 单测锁、`R3` 协议相对 URL `//...` 拦截、`R4` `todoCheckOnlyViolation` 降序+精确匹配）全部根本闭环；临时共享克隆中 `preflight.ts`、`docs_audit.ts --all`、7 套受影响单测、`H01`–`H21`（19/19 通过 + 2 已知边界观察）、真实 CLI `E01`–`E02c`（4/4 通过）及 6 刀撤回变异 `M1`–`M6`（6/6 精准变红，首轮逃逸 `M2` 已彻底封堵）全部通过。已按本单新规则顺手勾选 [`docs/plan/todo.md`](../plan/todo.md) 对应 3 条待办行；未推送、未合入 `develop`，待用户合入。
+
