@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -29,7 +29,7 @@
 | P06 | T-20261205-jrt-profiler-a2 | regress 未全绿（退出码 1）： / \| # \| 项 \| 结果 \| 耗时 \| 摘要 \| / \| :-: \| :--- \| :-: \|  | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P07 | T-20261205-jrt-profiler-a2 | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261205-jrt-profiler | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 | P08 | T-20261205-jrt-profiler-a2 | 【流程摩擦·agy-code·编码与自检】tools/orchestrator.ts 主控预检退回与无新提交熔断口径叠加：主控预检因环境瞬时负载波动（E38）打 | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
-| P09 | T-20261205-jrt-profiler-a2 | 已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ：返工轮全部 5 项清单已完成并提交（E | 低 | 待处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
+| P09 | T-20261205-jrt-profiler-a2 | 已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ：返工轮全部 5 项清单已完成并提交（E | 低 | 已处理 | [issues/T-20261205-jrt-profiler-a2.md](issues/T-20261205-jrt-profiler-a2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -41,7 +41,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261205-jrt-profiler-a2 | 运行异常：JrtProfiler 切片 A2 实现与除 E38 外的全部门禁均已通过（b6d513bd），因 2 核宿主机三批次并 | 已拍板 | 选 A：确认 E38 为三批并发墙钟抖动，验收期单载复测 | [decisions/T-20261205-jrt-profiler-a2_Q1.md](decisions/T-20261205-jrt-profiler-a2_Q1.md) |
 | Q02 | T-20261205-jrt-profiler-a2 | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：先不用管E38了，等任务结束之后另行修复这个测试 | [decisions/T-20261205-jrt-profiler-a2_Q2.md](decisions/T-20261205-jrt-profiler-a2_Q2.md) |
-| Q03 | T-20261205-jrt-profiler-a2 | 运行异常：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4  | 待拍板 | — | [decisions/T-20261205-jrt-profiler-a2_Q3.md](decisions/T-20261205-jrt-profiler-a2_Q3.md) |
+| Q03 | T-20261205-jrt-profiler-a2 | 运行异常：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4  | 已拍板 | 选 A：直接进入独立验收复核 | [decisions/T-20261205-jrt-profiler-a2_Q3.md](decisions/T-20261205-jrt-profiler-a2_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -129,6 +129,12 @@
 - **做了什么**：已收到你 Q2“先不用管 E38 了”的拍板并补记到任务日志（提交 cd6adfe4），返工轮所有 E45 补锁（25/25）、四刀撤回变异全红、低负载 46/46 实测与 preflight 全项都早已就绪。因为 Q2 是“无新提交”自动熔断单，选 A 只是把我送回实施阶段而不是直接进验收，而眼下机器上还有别的任务在跑全量语料检查（load average 5.48），此刻回 PASS 会再次被主控预检的 E38 卡住白等十几分钟。这里提供一个直通独立验收的选项 A，你选 A 就能按 Q2 的意思立刻进入验收复核，不再被 E38 拦路。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m48s · 测试耗时 0s · Token 29.3k（in 22.4k / out 6.9k / think 3.6k / cache 1.21M） · 6 轮
 - **相关产出**：[docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 13：人工决策 Q3（选 A）（2026-12-06 01:33:58 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：直接进入独立验收复核。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q3.md](decisions/T-20261205-jrt-profiler-a2_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -136,7 +142,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：当前等待你拍板（运行异常：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 3h34m（Agent 1h59m + 测试 1h34m）
 - **累计 Token 与费用**：agy 1.22M · claude 12.08M ($6.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)

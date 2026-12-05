@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-jrt-profiler-a2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-jrt-profiler-a2
-- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：f1ed69d6
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261205-jrt-profiler-a2；最新提交：a10481f6
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
 - 耗时拆解：总 3h34m（Agent 1h59m + 测试 1h34m）；消耗：agy 1.22M · claude 12.08M ($6.39)
 
 ## 状态迁移
@@ -26,6 +26,7 @@
 | 2026-12-06 01:06:06 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 回执与 git 事实不符；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q2.md |
 | 2026-12-06 01:30:34 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；先不用管E38了，等任务结束之后另行修复这个测试 |
 | 2026-12-06 01:32:33 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（RUNTIME_ERROR）；决策单 docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q3.md |
+| 2026-12-06 01:33:58 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q3：选 A，续跑（→ ACCEPTING）；直接进入独立验收复核 |
 
 ## 主控实测
 

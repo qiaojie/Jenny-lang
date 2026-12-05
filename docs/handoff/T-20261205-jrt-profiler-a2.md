@@ -131,3 +131,12 @@
 - **说明：** 先不用管E38了，等任务结束之后另行修复这个测试
 - **拍板人与时间：** human，2026-12-06 01:30:34 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q2.md`
+
+---
+
+## 人工决策记录（Q3：已补记用户 Q2 拍板（cd6adfe4）；因返工轮 c45ff462/afbef839 已实测低负载 46/46、4 ）
+
+- **选择：** A（按 Q2 拍板跳过高负载下 E38 主控预检，直接进入独立验收复核（推荐））；动作：resume（→ ACCEPTING）
+- **说明：** 直接进入独立验收复核
+- **拍板人与时间：** human，2026-12-06 01:33:58 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261205-jrt-profiler-a2/decisions/T-20261205-jrt-profiler-a2_Q3.md`
