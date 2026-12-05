@@ -1,0 +1,234 @@
+# 任务日志：T-20261205-jrt-profiler-a2
+
+- **任务**：`JrtProfiler` 切片 A2 —— `gen.ts` 可选函数帧/循环标签后退栈钩子、`targetInclusive` 归属剥离与热点榜
+- **交接单**：[`docs/handoff/T-20261205-jrt-profiler-a2.md`](../../handoff/T-20261205-jrt-profiler-a2.md)
+- **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§3.1–§3.3、§3.6、§6.1 切片 `A2`、§6.3
+- **关联复核**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)
+- **工作分支**：`orch/T-20261205-jrt-profiler-a2`
+- **对照基准**：`develop`（`1182a735`）；本轮开工 `HEAD`：`3e290842`
+- **当前阶段**：第 0 步（触点扫描与设计卡，不写实现代码）
+- **状态**：📝 第 0 步设计卡待独立核对
+
+---
+
+## 1. 第 0 步实测基线与触点扫描
+
+### 1.1 开工实测基线（`HEAD` @ `3e290842`）
+
+- `cd compiler && node tests/runtime/profiler_tests.ts`（`E45`）：✅ **`14 / 14` 通过**
+- `cd compiler && node tools/state_guard.ts`（`E37`）：✅ `src` 扫描 `16` 项（登记 `16` 项：复位 `13`、豁免 `3`），`runtime` 扫描 `0` 项（豁免 `0` 项），一致；`self-test` `27 / 27` 通过
+- `cd compiler && node tools/lower_import_guard.ts`（`E43`）：✅ 扫描 `25` 个文件，0 处导入方向违规（白名单 `2` 项，命中 `2` 处）；规则自检 `30 / 30` 通过
+
+### 1.2 逐阶段流水线触点与平行状态表核查（对照 `compiler_architecture_guide.md` §1）
+
+| 编译器阶段 / 模块 | 本单是否触及 | 核查结论与平行状态表确认 |
+| :--- | :-: | :--- |
+| 前端（`frontend/`、`grammar/`、`syntax/`） | 否 | 零改动 |
+| 规范与四大真值源生成物（`E1`/`E2`/`E3`/`E26`） | 否 | 零改动（仅实施阶段同步更新 `docs/design/specs/tests/regression_catalog.md` 的 `E45` 实测行） |
+| `core/`、`resolve/`、`sema/`、`verify/`、`module/` | 否 | 零改动（与切片 `C` `verify/decl_check/` 100% 零重叠）；`impact-predict` 三列表为空 |
+| `backend/lower/`、`formal/`、`library/` | 否 | 零改动 |
+| `backend/js/gen.ts` | 是 | 新增 `GenOptions.emitProfileHooks?: boolean`（默认 `false` 逐字节 `0 diff`）与 `GenResult.fileModKeys`；仅在 `emitProfileHooks === true` 时发射函数/方法/算符/闭包帧钩子与循环标签后退栈钩子；模块键复用既有单一入口 `modKeyIn(inp.ast, modHead)`，不新增模块级或平行声明表 |
+| `backend/js/arena_emit.ts` | 是 | `ArenaEmitter` 构造新增可选 `emitProfileHooks = false`；作为 `rt.profArenaElided()` 唯一发射点，在 `emitProfileHooks === true` 且满足与 `arena_rt.ts:1059-1066` 严格互补的消除条件时包裹调用；关态逐字节 `0 diff` |
+| `runtime/profiler.ts` | 是 | 将 `whole` 与 `target` 收口至统一 `CounterBucket` 抽象（无平行计数代码）；维护函数栈 `fnStack`、循环栈 `loopStack`、重入计数 `activeFnCounts`/`activeLoopCounts`、资源 `createdByTarget` 标记与稳定排序热点榜；严守 `E37`（零模块级可变状态）与 `E43`（零 `src/` 导入、零 `node:*` 值导入） |
+| `runtime/jrt.ts` | 是 | 新增 `profEnter` / `profExit` / `profLoopEnter` / `profLoopIter` / `profLoopExit` / `profArenaElided`（全部在 `this.prof === null` 时零开销早退）；扩展 `profBeginTest` 接收可选 `targetModKeys`；在 `Runtime.exit()` 挂载作用域退栈自动弹帧钩子；不改 `arena_rt.ts`/`gc_rt.ts` 及任何既有安全语义 |
+| `backend/js/run.ts` | 是 | `Loaded` 暴露 `emitProfileHooks`、`fileModKeys`、可选 `targetModKeys`；`load` / `runOne` / `drive` / `driveRet` 透传可选 `targetModKeys` 给 `rt.profBeginTest`（仅 `ld.emitProfileHooks === true` 且非空时激活 `targetInclusive`） |
+| `src/jenny.ts` | 是 | `jenny run --profile` 时传 `emitProfileHooks: true` 并基于 `ld.fileModKeys` 构造入口文件（含配对 `.jni`/`.jn`）的 `targetModKeys`；`formatProfileSummary` 精简追加 `targetInclusive` 与前 3 项热点摘要；不传 `--profile` 逐字符零变化 |
+| `tests/runtime/profiler_tests.ts`（`E45`） | 是 | 扩充 5 组 A2 常驻回归锁（正例均经 `frontendRun` 零诊断前置校验） |
+
+### 1.3 `HEAD`（`3e290842`）精确发射点与调用点全量清单
+
+检索目录与关键词/正则：
+- 目录：`compiler/src/backend/js/`、`compiler/runtime/`、`compiler/src/jenny.ts`、`compiler/tools/`、`compiler/tests/`
+- 检索正则：
+  1. 函数/闭包/测试根作用域入口：`rt\.enter\(true\)`（`gen.ts` 全文共命中 **3 处**）
+  2. 函数退出退栈出口：`emitFnExitUnwind|unwindToWithHeld|emitReturn|return rt\.err`
+  3. 循环语句发射点：`whileStmt|forStmt|forOwn|loopCtx|BreakStmt|ContinueStmt`
+  4. Arena 访问发射点：`arenaEmit\.emitAccess`（`gen.ts` 全文共命中 **20 处**，全部经单一出口 `ArenaEmitter.emitAccess`）
+  5. `ArenaEmitter` / `profBeginTest` / `profEndTest` / `load(` / `runOne(` 全仓消费点
+
+#### (A) 函数 / 方法 / `@operator` / 闭包 / 蓝图测试发射点全集（`gen.ts` 共 3 处 `rt.enter(true)`）
+
+| 入口 | `gen.ts` 精确位置 | 覆盖语法构造 | 帧钩子策略（仅 `emitProfileHooks === true`） |
+| :--- | :--- | :--- | :--- |
+| `emitFn`（普通函数与方法路径） | `:2020`, `rt.enter(true)` @ `:2055`; 调用点 `:654`（自由函数）、`:1928`（`emitMethodAndOp`，含固有方法、trait 方法、用户 `drop` 钩子、`@operator` 算符、`:2012` trait 默认方法展开） | 自由函数、固有/trait 方法、`@operator`（复用 `emitFn` 函数体，不在 `defineOperator` 另包防双计）、用户 `drop` 钩子、trait 默认方法 | `rt.enter(true)` 后发射 `const __pf = rt.profEnter(fnKey, modKey, site, false);`；正常尾（`fallOffEnd` `:2128` 经 `emitReturnCode(..., true)`）在 `return` 前发 `rt.profExit(__pf);`；显式 `return` / `?` / `raise` / `requires else` 走 `rt.unwindTo(f.d0)` 由 `Runtime.exit()` 自动弹帧 |
+| `emitFn`（`emitTest` 路径） | `:2673` `emitTest` → `:2692` `this.emitFn(fake, null, t)` | 蓝图 `test "..." { ... }` 块 | **包装壳本身不发 `profEnter`/`profExit`**（避免污染 `totalCalls`/`topFunctions` 及误触 `targetDepth`）；在 `:660` 置 `this.curModKey = "<test>"` 供测试体内闭包继承 |
+| `closure` | `:2391`, `rt.enter(true)` @ `:2510` | 栈闭包（`boxed = false`）、堆闭包 `new heap fn` / `gc fn`（`boxed = true`） | `rt.enter(true)` 后发射 `const __pf = rt.profEnter("closure@L:C", curModKey, st, true);`；闭合尾 `:2546` / `:2548` 经 `emitReturnCode(..., true)` 发 `rt.profExit(__pf);`；内部显式 `return` / `?` / `raise` 经 `Runtime.exit()` 自动弹帧 |
+| `emitAssert` | `:2697`, `rt.enter(true)` @ `:2711` | 蓝图顶层 `assert(...)` | 同 `emitTest`，**包装壳本身不发 `profEnter`/`profExit`**，`curModKey = "<test>"` |
+
+#### (B) 循环发射点全集（`gen.ts` 共 3 个方法、11 条循环发射分支）
+
+> **关键避坑点**：`forStmt`（`:3407`）顶部无条件调用 `const lp = this.loopCtx(s.label);`，但分支 2b（`:3480` `lp2`）和分支 2d（`:3660` `lpV`）会重新建内层 `loopCtx`。因此**严禁在 `loopCtx()` 中发射 `profLoopEnter`**，必须在每条分支实际 `this.open(`${actualLp.js}: ...`)` 紧前方成对发射 `profLoopEnter`，在其 `this.close()` 紧后方成对发射 `profLoopExit`！
+
+| 方法 | 分支 | `gen.ts` 行号 | `profLoopEnter` 落点 | `profLoopIter` 落点（入口退出判定通过后） | `profLoopExit` 落点 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `whileStmt` | 1a. `IsTestExpr` 无绑定 | `:3280–3294` | `:3275` `while (true)` 紧前 | `:3288` `if (mm === null) ... break;` 之后 | `:3293` `close()` 紧后 |
+| `whileStmt` | 1b. `IsTestExpr` 有绑定 | `:3296–3320` | 同上（共享 `:3275`） | `:3303` `if (mm === null) ... break;` 之后 | `:3319` `close()` 紧后 |
+| `whileStmt` | 1c. `&&` 无绑定合取链 | `:3324–3338` | 同上 | `:3330` `seqCond` + `tend` 之后 | `:3337` `close()` 紧后 |
+| `whileStmt` | 1d. `&&` 有绑定合取链 | `:3340–3355` | 同上 | `:3347` `seqCond` 之后 | `:3354` `close()` 紧后 |
+| `whileStmt` | 1e. `gc` `nullable_narrow` | `:3360–3380` | 同上 | `:3367` `if (!hit) ... break;` 之后 | `:3379` `close()` 紧后 |
+| `whileStmt` | 1f. 普通 `while cond` | `:3382–3392` | 同上 | `:3386` `if (!$c...) ... break;` 之后 | `:3392` `close()` 紧后 |
+| `forStmt` | 2a. 区间 `..` / `..=` | `:3420–3466` | `:3438` `for (;;)` 紧前 | `:3440` 边界 `break` 之后 | `:3465` `close()` 紧后 |
+| `forStmt` | 2b. `arena` 切片/串 | `:3471–3528` | `:3485` `for (;;)` 紧前（外层 `rt.enter()` 后） | `:3501` 长度与 `strNextChar` 退出检查之后 | `:3525` `close()` 紧后、`:3526` 外层 `rt.exit` 之前 |
+| `forStmt` | 2c. `gc` 路径遍历 | `:3535–3655` | `:3574` `for (;;)` 紧前（`needOuterScope` 外层 `rt.enter()` 后） | `:3606` 长度与 `strNextChar` 退出检查之后 | `:3652` `close()` 紧后、`:3653` 外层 `rt.exit` 之前 |
+| `forStmt` | 2d. 普通容器/视图/串 | `:3656–3723` | `:3665` `for (;;)` 紧前（外层 `rt.enter()` 后） | `:3682` 长度与 `strNextChar` 退出检查之后 | `:3721` `close()` 紧后、`:3722` 外层 `rt.exit` 之前 |
+| `forOwn` | 3a. `for own x in own c` | `:3726–3783` | `:3744` `for (;;)` 紧前（外层 `rt.enter()` 后） | `:3746` `if (i >= len) break;` 之后 | `:3780` `close()` 紧后、`:3782` 外层 `rt.exit` 之前 |
+
+> 注：`whileStmt` 6 条分支可由外层小包装函数统一在 `while (true)` 前发 `profLoopEnter`、返回前统一发 `profLoopExit`，从结构上杜绝任意分支漏发。
+
+#### (C) Arena 动态消检唯一记账点与精确互补校验
+
+- 全 `gen.ts` 共 20 处静态 `arena` 访问（`:3060, 3071, 3083, 3126, 3474, 4424, 4474, 4490, 4539, 5932, 5969, 5983, 6250, 6264, 6296, 6747, 6804, 6989, 7033, 7045`），全部经单一出口 `ArenaEmitter.emitAccess`（`arena_emit.ts:144`）发射。
+- 现有 `arena_rt.ts:1059-1066` 记账规则：
+  ```ts
+  if (
+    opts.elideCheck !== true ||
+    (opts.elideBorrow !== true && op !== "read_field") ||
+    op === "read_copy" ||
+    op === "write_single"
+  ) {
+    host.onProfArenaCheck?.();
+  }
+  ```
+- **唯一记账点定案**：由 `ArenaEmitter.emitAccess`（`arena_emit.ts:184-185`）作为唯一记账点（`arena_rt.ts` / `jrt.ts` 内部绝不重复记账）。当 `this.emitProfileHooks === true` 且满足严格互补条件：
+  ```ts
+  const fullyElided =
+    elideCheck &&
+    (elideBorrow || req.op === "read_field") &&
+    req.op !== "read_copy" &&
+    req.op !== "write_single";
+  ```
+  时，发射 `(rt.profArenaElided(), rt.arenaAccess(...))`；否则原样发射 `rt.arenaAccess(...)`。
+- **守恒性质**：对任意合法程序恒有 `arenaRtChecks(elide=true) + arenaDynamicElidedHits(elide=true) === arenaRtChecks(elide=false)`（`elide=false` 时 `arenaDynamicElidedHits === 0`；半消除点仍计入 `arenaRtChecks`、不重计 `arenaDynamicElidedHits`）。
+
+#### (D) `Runtime` 退栈与 `Vec` 抽象步数收口点
+
+- `compiler/runtime/jrt.ts`：
+  - `Runtime.exit(site)`（`:4662`）：
+    1. 入口（`:4664` 后、`try` 之前）：若 `this.prof !== null`，调 `this.prof.onScopeExiting(this.scopes.length)`，弹出所有 `loop.scopeDepth >= exitingDepth` 的循环帧（防止循环所在块开始析构同块循环外局部时误计 `inLoop*`）；
+    2. `finally` 块 `this.scopes.pop()`（`:4750`）之后：若 `this.prof !== null`，调 `this.prof.onScopeExited(this.scopes.length)`，弹出所有 `loop.scopeDepth > newDepth` 的循环帧与 `frame.scopeDepth > newDepth` 的函数帧（并连带弹出该帧 `loopBase` 之上的残余循环帧）。
+  - `unwindTo`（`:4763`）、`unwindToWithHeld`（`:3623`）、`unwindForFaultTeardown`（`:4772`）全部经由 `this.exit(site)` 逐层退栈，自动覆盖 `return`、`?` 错误传播、`raise`、`requires else` 及可恢复故障第 1 步展开。
+- `compiler/runtime/profiler.ts` 步数单一收口点：
+  - 核查发现 `A1` 中 `this.abstractSteps` 在 5 处累加：`onAbstractStepOnly`（`:491`）、`onVecPush`（`:676, 678`）、`onVecReserve`（`:704`）、`onVecExtend`（`:727`）、`onVecInsert`（`:759, 761`）。
+  - `A2` 统一收口至单一私有方法 `addAbstractSteps(cost)`，确保循环内与目标帧内的 `Vec` 操作步数绝不漏计 `inLoopAbstractSteps`、`targetInclusive.t2.abstractSteps` 与热点榜。
+
+---
+
+## 2. 设计卡（改什么 / 不改什么 / 失败关闭防线 / 探针维度）
+
+### 2.1 改什么
+
+1. **`compiler/src/backend/js/gen.ts` 与 `compiler/src/backend/js/arena_emit.ts`**：
+   - `GenOptions` 新增 `readonly emitProfileHooks?: boolean`（默认 `false`）；`GenResult` 新增 `readonly fileModKeys: Readonly<Record<string, string>>`（在 `generate()` 中 `stampInputs` 之后，用单一真值源 `modKeyIn(inp.ast, modHead)` 为每个输入文件记录精确模块键）。
+   - `JsGen` 新增 `private readonly emitProfileHooks: boolean`、`private profTmpN = 0`（独立于 `tmpN`，防任何变量编号漂移）、`private curModKey = "<main>"`。
+   - `ArenaEmitter` 构造新增可选第二参数 `emitProfileHooks = false`（兼容既有调用点 `jrt_tests.ts:2333`）；开启且满足互补 `fullyElided` 条件时返回 `(rt.profArenaElided(), rt.arenaAccess(...))`。
+   - 仅当 `this.emitProfileHooks === true` 时：
+     - `emitFn`（非 `BlueprintTestBlock`）与 `closure` 在 `rt.enter(true);` 后发射 `const __pf = rt.profEnter(fnKey, modKey, site, isClosure);`（其中自由函数 `fnKey = dn`，方法/算符/用户 `drop` `fnKey = `${owner}.${d.name}``，闭包 `fnKey = `closure@${e.span.startLine}:${e.span.startCol}``）；正常函数/闭包尾（`fallOffEnd` 与 `closure` 尾经 `emitReturnCode(..., true)`）在 `return` 前发射 `rt.profExit(__pf);`。
+     - 全部 11 条循环发射分支（`whileStmt` 6 分支、`forStmt` 4 分支、`forOwn` 1 分支）在标签块紧前发射 `const __plN = rt.profLoopEnter(st);`，入口退出判定后发射 `rt.profLoopIter(__plN);`，标签块紧后显式发射 `rt.profLoopExit(__plN);`。
+     - 关态 `emitProfileHooks !== true` 时不消耗 `tmpN`、不改变任何发射字符，与 `HEAD` 逐字节 `0 diff`。
+2. **`compiler/runtime/profiler.ts`**：
+   - 抽离 `CounterBucket`（复用同一套计数与 8 槽 LRU / 4 槽流表逻辑）同时承载 `whole` 与可选 `target`（`targetBucket: CounterBucket | null`）：
+     - `beginTest(name, tempMark0, targetModKeys?)`：复位全部状态；仅当 `targetModKeys !== undefined && targetModKeys.length > 0` 时建 `targetModKeySet` 与 `targetBucket`，否则 `targetBucket = null`（产 `targetInclusive: null`）。
+     - 维护 `fnStack: ActiveFnFrame[]`、`loopStack: ActiveLoopFrame[]`、`activeFnCounts: Map<string, number>`、`activeLoopCounts: Map<string, number>`、`fnHotspots: Map<string, FnHotspotAcc>`、`loopHotspots: Map<string, LoopHotspotAcc>`，以及 `targetDepth`、`targetCallDepth`、`targetLoopDepth`、`targetTempMarkBase`。
+     - `liveRes` / `liveGcObjs` 条目携带 `readonly createdByTarget: boolean`（`upsertRes` 与 `rebindVecBuf` 严格保留原 `createdByTarget`，绝不因外层传入的 `Vec` 在目标函数内扩容而误污染 `target` 空间效率）。
+     - 统一方法 `addAbstractSteps`、语义分配与 `inLoop*` 记账（`whole` 按 `loopStack.length > 0`，`target` 按 `targetDepth > 0 && targetLoopDepth > 0`）、`onArenaElidedHit`、`onFnEnter`/`onFnExit`/`onLoopEnter`/`onLoopIter`/`onLoopExit`/`onScopeExiting`/`onScopeExited`。
+     - `endTest` 先逐帧弹出并结算所有残余循环帧与函数帧（使异常/超时中断仍保留热点线索），按码点序（`<` / `>`，禁 `localeCompare`）稳定排序产 `topFunctions`（`selfSteps↓ → inclusiveSteps↓ → fnKey↑ → site↑ → modKey↑`）与 `topLoops`（`steps↓ → trips↓ → site↑`），再彻底 `resetAll()` 清栈复位。
+   - 严守 `E37`（零模块级可变状态）与 `E43`（零 `src/` 导入、零 `node:*` 值导入）。
+3. **`compiler/runtime/jrt.ts`**：
+   - `profBeginTest(name, tempMark0 = this.temps.length, targetModKeys?: readonly string[])` 透传 `targetModKeys`；
+   - 新增 6 个公开方法 `profEnter`、`profExit`、`profLoopEnter`、`profLoopIter`、`profLoopExit`、`profArenaElided`（全部在 `this.prof === null` 时零开销早退）；
+   - 在 `Runtime.exit()` 入口调 `onScopeExiting(this.scopes.length)`、在 `finally` 中 `this.scopes.pop()` 后调 `onScopeExited(this.scopes.length)`。
+4. **`compiler/src/backend/js/run.ts` 与 `compiler/src/jenny.ts`**：
+   - `Loaded` 新增 `emitProfileHooks: boolean`、`fileModKeys: Readonly<Record<string, string>>`、`targetModKeys?: readonly string[]`；
+   - `load`、`runOne`、`drive`、`driveRet` 均新增可选末参 `targetModKeys?: readonly string[]`（完全向后兼容）；`runOneInner` 仅在 `ld.emitProfileHooks === true` 且有效 `targetModKeys` 非空时传给 `rt.profBeginTest`；
+   - `jenny.ts` `cmdRun` 在 `profile === true` 时传 `emitProfileHooks: true` 并用入口文件（含配对文件）在 `ld.fileModKeys` 里的去重模块键作为 `targetModKeys`；`formatProfileSummary` 同步精简展示 `targetInclusive` 与前 3 项热点函数/循环摘要；不传 `--profile` 时保持 `emitProfileHooks: false`，输出逐字符零变化。
+5. **`compiler/tests/runtime/profiler_tests.ts`（`E45`）与 `docs/design/specs/tests/regression_catalog.md`**：
+   - 保留既有 14 项 `A1` 断言（验证未开 `emitProfileHooks` 时 `targetInclusive === null`、向后兼容），新增 5 大维度 `A2` 常驻回归锁，并在 `regression_catalog.md` 更新 `E45` 实测。
+
+### 2.2 不改什么
+
+1. **不实现** `tools/std_test.ts`、`check_file.ts` 效果/`@safe` 摘要导出或 `benchmarks/std_probes/`（均留待切片 `B`）；
+2. **绝不修改 `jrt` 任何既有运行期安全语义**（`Vec` 最坏情况重分配、`this.steps` 预算、`nextId`/`gen`、故障/违例判定 100% 保持原样）；
+3. 不修改 `compiler/runtime/arena_rt.ts`、`compiler/runtime/gc_rt.ts`、`compiler/src/verify/`、`compiler/src/core/`、`compiler/src/sema/`、`compiler/src/resolve/`、`library/`、`formal/` 及现行语言规范（除 `regression_catalog.md` 的 `E45` 行）；
+4. 不修改全局 `docs/tests/fuzz_seeds.json`；不新增 `TEMP(Txx)` 或任何模块级可变状态。
+
+### 2.3 必做失败关闭防线清单（Fail-Closed Checklist，按 AST / 代码发射 / 运行期消费点系统清点）
+
+| 编号 | 防线名称 | 覆盖消费点全集 | 失败关闭判定与验证方式 |
+| :-: | :--- | :--- | :--- |
+| **`FC-A2-1`** | 关态零字节差异铁律 | `gen.ts` 全部 `emitProfileHooks` 分支、`arena_emit.ts` `emitAccess`、`jenny.ts` 不传 `--profile` | `emitProfileHooks !== true` 时不消耗 `tmpN`、不增删任何字符；对含函数/方法/算符/闭包/6 类 `while`/5 类 `for`/Arena 的综合程序断言 `generateJs(..., { emitProfileHooks: false }).code === generateJs(...).code` 且与基线一致；`E41 arena_elide_diff` 零分歧 |
+| **`FC-A2-2`** | 开/关态运行期语义零差异 | `emitProfileHooks: false` vs `true` 下的全部 `TestOutcome`、`events`、`minorEvents`、`leaks`、`stepCount` | 同一批程序（正常返回、`?`、循环、`break`、带标签 `break`、闭包、递归、Arena 消检、异常中断）开/关钩子运行，`TestOutcome`（除 `profile`）、`events`、`minorEvents`、`leaks`、`rawJrtBudgetSteps` 逐项全等 |
+| **`FC-A2-3`** | 全部函数与循环发射路径零漏钩子 / 零幽灵钩子 | `emitFn`（自由函数/方法/`@operator`/用户 `drop`/trait 默认方法）、`closure`（栈/堆）、`emitTest`/`emitAssert`（不发壳帧且 `curModKey="<test>"`）、`whileStmt` 6 分支 + `forStmt` 4 分支 + `forOwn` 1 分支 | `loopCtx()` 绝不发射 `profLoopEnter`；每条循环分支 `open` 前与 `close` 后严格成对；`break` / 带标签跨层 `break` 后同块语句 `inLoop*` 增量为 `0`；撤回变异 #1（撤循环后 `profLoopExit`）`E45` 必红 |
+| **`FC-A2-4`** | `Runtime.exit()` 双重自动弹帧与异常清栈 | `return`、`?`（4 处）、`raise`、`requires else`、`unwindForFaultTeardown`、`Fault`/`Violation`/`StepLimit` 异常中断 | `exit()` 入口先弹 `loop.scopeDepth >= exitingDepth`，`finally` 弹栈后弹 `frame.scopeDepth > newDepth`（连带清该帧未退循环）；`profExit`/`profLoopExit` 均按帧 `id` 幂等定位；异常中断后 `endTest` 结算并彻底 `resetAll()`，紧接空测全零；撤回变异 #2（撤 `exit()` 的 `scopeDepth` 自动弹帧）`E45` 必红 |
+| **`FC-A2-5`** | `targetInclusive` 全维度噪声隔离（`createdByTarget` + `targetLoopDepth` + 独立局部性窗口） | `liveRes`、`liveGcObjs`、`upsertRes`、`rebindVecBuf`、8 槽/4 槽局部性窗口、`inLoop*`、`peakTempCells`、`maxCallDepth` | 仅 `emitProfileHooks === true && targetModKeys.length > 0` 时产出非空 `targetInclusive`；外层 `test` 体构造并传入目标模块的 `heap`/`Vec`/`handle` 标 `createdByTarget = false`（含扩容迁移保留），绝不污染 `targetInclusive.t2.memoryDomain`；外层 `test` 循环不污染 `targetLoopDepth`；外层 `test` 访存不污染 `target` 局部性窗口；撤回变异 #3（撤 `createdByTarget` 过滤）`E45` 必红 |
+| **`FC-A2-6`** | `Vec` 旁路步数统一收口与递归热点去重 | `onAbstractStepOnly` + `onVecPush`/`onVecReserve`/`onVecExtend`/`onVecInsert` 5 处；`activeFnCounts` / `activeLoopCounts`；热点榜排序比较器 | 全部抽象步数统一走 `addAbstractSteps`；直接递归与互递归仅在最外层同名帧退出时计入 `inclusiveSteps`（循环同理防递归同 `site` 双计 `steps`）；热点榜用码点比较（禁 `localeCompare`），连续独立运行 `JSON.stringify` 逐字符全等 |
+| **`FC-A2-7`** | Arena 动态消检唯一记账点与精确守恒 | `ArenaEmitter.emitAccess`（唯一发射点）与 `arena_rt.ts:1059-1066` 严格互补；`arena_rt.ts`/`jrt.ts` 不重复记账 | `elideArenaChecks: true` + `emitProfileHooks: true` 下 `arenaDynamicElidedHits > 0` 且精确满足 `arenaDynamicElidedHits === arenaRtChecks(off) - arenaRtChecks(on)` |
+| **`FC-A2-8`** | `E37` + `E43` 守卫零违规 | `compiler/runtime/profiler.ts`、`jrt.ts`、`src/backend/js/{gen,arena_emit,run}.ts` | `runtime/` 0 模块级可变状态；`profiler.ts` 0 `src/` 导入与 0 `node:*` 值导入；`gen.ts`/`arena_emit.ts` 不新增任何白名单或 `verify/` 导入 |
+
+### 2.4 探针维度、门禁与撤回变异计划
+
+1. **`compiler/tests/runtime/profiler_tests.ts`（`E45`）新增 5 组对抗测试（全部正例内置 `jenny check` 零诊断前置校验）**：
+   - **维度 A（关态逐字节 `0 diff` 锁）**：含自由函数、方法、`@operator`、栈/堆闭包、多形态 `while`/`for`、Arena 检查消除的综合单元，断言 `generateJs(..., { emitProfileHooks: false }).code === generateJs(...).code`（含 `elideArenaChecks: true` 组合下仍逐字节全等）。
+   - **维度 B（开/关态语义零差异锁）**：同一组程序（正常返回、`?` 传播、`raise`、嵌套循环、`break`、带标签跨层 `break`、闭包、递归、Arena 检查消除、`Fault`/`Violation`/`StepLimit` 异常中断）分别以 `emitProfileHooks: false` 与 `true` 运行，断言全部 `TestOutcome`（除 `profile`）、`events`、`minorEvents`、`leaks`、`rawJrtBudgetSteps` 逐项全等。
+   - **维度 C（栈平衡对抗锁）**：
+     - 普通 `break`、带标签跨层 `break`、`for ..`、`for x in xs`、`while` 条件自然结束之后同块立即执行步数/分配/显式 `.clone()`/句柄守卫，精确断言循环后语句**零增 `inLoopAbstractSteps`/`inLoopSemanticAllocs`/`inLoopClones`/`inLoopHandleGuards`**；
+     - 显式 `return`、`?` 错误早退、`raise`、递归、嵌套闭包（含 `closureCalls` 校验）与循环内 `return`/`?` 早退，断言退栈后 `maxCallDepth`、`targetDepth`、同块循环外局部 `drop` 钩子归属精确平衡；
+     - `Fault` / `StepLimit` 在深递归循环内中断后，紧接同一 `Loaded` 上下一条纯标量测试全零且 `topFunctions === []`、`topLoops === []`。
+   - **维度 D（`targetInclusive` 全维度隔离锁）**：
+     - 外层 `test` 体构造大 `heap` 链表与大 `Vec`（含循环构造与遍历预热），将其传入目标模块（跨模块或配对 `.jni`/`.jn`）纯计算函数（内部零分配），断言 `wholeTest` 含外层高分配与低空间效率，而 `targetInclusive` 精确剥离外层构造噪声（`totalSemanticAllocs === 0`、`simPeakFootprintBytes === 0`、`spaceEfficiency === null`、`inLoop* === 0`）；
+     - 进一步验证目标函数内部主动分配 `Vec`/`heap` 时 `targetInclusive.t2.memoryDomain` 仅反映目标内部分配（不含外层传入的 `heap`/`Vec`），以及外层 `test` 体对目标函数传入 `mut Vec` 并 `push` 时不把外层 `Vec` 物理字节计入 `targetInclusive.t2.memoryDomain`；
+     - 验证外层 `test` 体循环内调用无循环目标函数时 `targetInclusive.t2.inLoopAbstractSteps === 0`、`targetInclusive.t2.totalLoopTrips === 0`；
+     - 验证未传 `targetModKeys` 或未开 `emitProfileHooks` 时 `targetInclusive === null`。
+   - **维度 E（热点榜 + 动态 Arena 消检 + CLI 端到端锁）**：
+     - `topFunctions`：验证 `selfSteps` / `inclusiveSteps` 精确性、直接递归与互递归不双计 `inclusiveSteps`、同步数按 `fnKey` / `site` 码点序稳定 tie-break，以及连续两次运行 `JSON.stringify` 逐字全等；
+     - `topLoops`：验证嵌套循环与多循环 `steps↓ → trips↓ → site↑` 稳定排序与 0 迭代循环 `trips === 0`；
+     - 动态 Arena 消检：在包含可消除 `@safe` Arena 访问（`read_field` 与可消除 `borrow_read_obj`）及不可消除访问的程序上，对照 `(elideArenaChecks: false, emitProfileHooks: true)` vs `(elideArenaChecks: true, emitProfileHooks: true)`，断言 `arenaDynamicElidedHits > 0` 且精确等于 `arenaRtChecks(off) - arenaRtChecks(on)`，且 `targetInclusive` 同步记录；
+     - 真实 CLI 子进程：`jenny run file.jni --json --profile` 产出非空 `targetInclusive`、`topFunctions`、`topLoops`；不带 `--profile` 输出逐字符零变化；文本模式 `--profile` 含 `target` 与热点摘要且前置保留原汇总输出。
+2. **提交态验证与门禁（实施阶段）**：
+   - `cd compiler && node tests/runtime/profiler_tests.ts`（`E45`）；
+   - 导出副本上执行 `node tools/regress.ts`（含 `E19`、`E37`、`E41`、`E43`、`E45` 等全部 46 项）与 `node tools/regress.ts --catalog`；
+   - `node tools/impact_scan.ts` 预测外差异 `0`；
+   - `python3 docs/tests/patch_census.py` 记录补丁指标增减；
+   - 新种子 fuzz（按实施 SOP §5 涉及 `jrt` 改动）：已核实种子 `289949000` 在全局 `docs/tests/fuzz_seeds.json` 未使用且落在本批次号段 `[289949000, 289950000)` 内，实施阶段运行 `node tools/fuzz.ts --n 3000 --seed 289949000 --show 0` 并登记至 `docs/orchestrator/batches/B-20261205-jrt-profiler-a2/fuzz_seeds.json`（`phase: "IMPLEMENTING"`）；
+   - 导出副本上执行 **3 刀撤回变异**：
+     1. 撤回循环后显式 `profLoopExit` → `break` 后循环外语句误入 `inLoop*`，`E45` 变红；
+     2. 撤回 `Runtime.exit()` 的 `scopeDepth` 自动弹帧 → `return`/`?` 早退泄漏帧，`E45` 变红；
+     3. 撤回 `createdByTarget` 过滤 → 外层 `test` 体 `heap`/`Vec` 对象污染 `targetInclusive.t2.memoryDomain`，`E45` 变红；
+   - `node tools/preflight.ts --task T-20261205-jrt-profiler-a2 --base develop` 退出码 `0`。
+
+---
+
+## 3. 影响面预测（`impact-predict`）
+
+```json impact-predict
+{
+  "expected_new_reject": [],
+  "expected_new_accept": [],
+  "expected_other_change": []
+}
+```
+
+---
+
+## 待用户裁定项
+
+无
+
+---
+
+## 请验收线确认项
+
+1. **`BlueprintTestBlock` / `BlueprintAssert` 包装壳不发 `profEnter` 且 `curModKey = "<test>"`**（依据：方案 `v3` §3.2 第 2 节与交接单 §1.2 剥离 `test` 体构造噪声）：`emitTest`（调 `emitFn(fake, ...)`）与 `emitAssert` 的包装壳本身不发射 `profEnter`/`profExit`，避免将内部测试壳 `T_0_0` 计入 `totalCalls`/`maxCallDepth`/`topFunctions` 或在同模块 `.jni` 测试体进入瞬间误将 `targetDepth` 置 `1`；同时将 `curModKey` 置为 `"<test>"`，使测试体内闭包直接调用不触发 `targetDepth`、但作为回调传给目标模块函数时自然计入 `targetInclusive`，而测试体内循环照常发循环钩子计入 `wholeTest` 和 `topLoops`。请确认。
+2. **`arenaDynamicElidedHits` 唯一记账点与严格互补条件**（依据：交接单 §1.1.3“避免双处重复记账；第 0 步明确唯一记账点”、§1.4 第 5 条“与 `elideArenaChecks: false` 的 `arenaRtChecks` 差值精确吻合”，及既有 `arena_rt.ts:1059-1066`）：拟将 `ArenaEmitter.emitAccess` 作为唯一记账点（`arena_rt.ts`/`jrt.ts` 不重复记账），在 `emitProfileHooks === true` 且满足与 `arena_rt.ts:1059-1066` 严格互补条件 `elideCheck && (elideBorrow || req.op === "read_field") && req.op !== "read_copy" && req.op !== "write_single"` 时发射 `(rt.profArenaElided(), rt.arenaAccess(...))`，确保恒等式 `arenaRtChecks(elide=true) + arenaDynamicElidedHits(elide=true) === arenaRtChecks(elide=false)` 精确成立（仅消域校验但保留侧表借用校验的半消除点仍归 `arenaRtChecks`、不重复计入 `arenaDynamicElidedHits`）。请确认。
+3. **`targetInclusive` 的 `targetLoopDepth` 与独立局部性窗口隔离**（依据：方案 `v3` §3.2、交接单 §1.2）：① 每个循环帧记录 `inTarget = (targetDepth > 0)` 并维护 `targetLoopDepth`，使外层 `test` 体循环调用无循环目标函数时不会污染 `targetInclusive` 的 `inLoop*` 与 `totalLoopTrips`；② `target` 桶持独立 8 槽 64B LRU 窗口与 4 槽流步进表，避免外层 `test` 体预热/驱逐扭曲 `targetInclusive.t2.memoryDomain.localityScore`。请确认。
+4. **`modKey` 精确匹配与 `GenResult.fileModKeys` 透传**（依据：架构指南 §2.1 `D56`/`D60`、`gen.ts:573` `modKeyIn`）：`gen.ts` 发射的 `modKey` 直接复用 `stampInputs` 后的单一真值源 `modKeyIn(inp.ast, modHead)`（有包时含 `<pkgId>::` 前缀），`GenResult`/`Loaded` 暴露 `fileModKeys` 供 `jenny.ts` 为入口文件（含配对 `.jni`/`.jn`）无损构造 `targetModKeys`；`JrtProfiler` 做严格精确集合匹配（不做裸名后缀剥离，防跨包同名模块串扰）。请确认。
+5. **`Runtime.exit()` 双重退栈与热点榜去重/码点排序口径**（依据：交接单 §1.2）：① `exit()` 入口先弹 `loop.scopeDepth >= exitingDepth` 的循环帧（防同块循环外局部析构误入 `inLoop*`），`finally` 弹栈后再弹 `frame.scopeDepth > newDepth` 的函数帧及帧内残余循环帧；② `topFunctions` / `topLoops` 使用码点比较（禁 `localeCompare`）确保跨平台逐比特确定性，并分别经 `activeFnCounts` / `activeLoopCounts` 防止直接/互递归双计 `inclusiveSteps` 与同循环位点 `steps`。请确认。
+
+---
+
+## 需留意事项（告知）
+
+无
+
+## 流程摩擦
+
+无
