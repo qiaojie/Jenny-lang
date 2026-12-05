@@ -223,6 +223,75 @@ const nul = (s: any) => { const e = nulL(); return { e, ty: S.inferVar(S.freshNu
   check("H13", "match { a -> (if c {null} else {1}), b -> <InferNullable(?int 2)> }：不崩溃、不成环（语义结果仅记录）", err === "", `${c}|外壳=${t}${err ? "|异常:" + err : ""}`);
 }
 
+// ======================= 返工复核轮新增（2026-12-06）=======================
+// 针对返工新增的合成合并变量（int⊔int / int⊔float / float⊔float 新分配根、InferNullable 分支内层数值类）与 pendingNullLiftTo 补挂路径
+function nonNullShell(order: readonly Leaf[], want: unknown) {
+  const dc = mkDc(); const s = S.createSolveSession(dc); const sh = dum("if");
+  const leaves = order.map((l) => { const e: any = l.tag === "i" ? intL(l.v) : fltL(l.v);
+    const v = l.tag === "i" ? S.freshIntVar(s, e) : S.freshFloatVar(s, e); S.recordExprSlot(s, e, S.inferVar(v)); return { l, e, v }; });
+  const vr = S.freshGeneralVar(s, sh, "shell_result");
+  S.addConstraint(s, { kind: "Join", res: vr, members: leaves.map((x) => S.inferVar(x.v)), shellForm: "match", hasOuterWant: false, span: sh.span, where: "match 分支" });
+  S.addConstraint(s, { kind: "Compat", want, act: S.inferVar(vr), leaf: sh, where: "val 标注" });
+  S.solveSession(s); let err = ""; try { S.commitSession(s); } catch (e) { err = (e as Error).message.slice(0, 60); }
+  return { codes: codesOf(dc).join("+") || "∅", ann: leaves.map((x) => `${x.l.tag}${x.l.v}:${show(dc, x.e.ty)}/${coShow(x.e)}`).sort().join(","), err };
+}
+// H14：四叶子 [300, 1, 2, null] 24 种顺序进 u8?：合成合并根不得对首个字面量重复做 LiteralCheck（E0313 恒 ×1）
+{
+  const base: Leaf[] = [{ tag: "i", v: "300" }, { tag: "i", v: "1" }, { tag: "i", v: "2" }, { tag: "n", v: "" }];
+  const res = perms(base).map((o) => ({ o: o.map((x) => x.tag + x.v).join(" "), r: shellIntoWant(o, () => opt(nm("u8"))) }));
+  const sigs = new Set(res.map((x) => x.r.codes));
+  check("H14", "[300, 1, 2, null] 24 种顺序进 u8?：E0313 恒 ×1（合成合并根不重复校验）", sigs.size === 1 && [...sigs][0] === E0313,
+    [...new Set(res.map((x) => x.r.codes))].join(" / ") + `（${res.length} 序）`);
+}
+// H15：无 null 的 [300, 1, 2] 六种顺序进 u8：E0313 恒 ×1，1、2 叶子 u8
+{
+  const base: Leaf[] = [{ tag: "i", v: "300" }, { tag: "i", v: "1" }, { tag: "i", v: "2" }];
+  const res = perms(base).map((o) => nonNullShell(o, nm("u8")));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.ann}`));
+  check("H15", "[300, 1, 2] 六种顺序进 u8：E0313 恒 ×1，注解顺序无关", sigs.size === 1 && [...sigs][0]!.startsWith(E0313 + "|"), [...sigs].join(" / "));
+}
+// H16：[1, 2.5, 3] 六种顺序进 f32：零诊断，三叶子均 f32（int⊔float 合成根）
+{
+  const base: Leaf[] = [{ tag: "i", v: "1" }, { tag: "f", v: "2.5" }, { tag: "i", v: "3" }];
+  const res = perms(base).map((o) => nonNullShell(o, nm("f32")));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.ann}|${r.err}`));
+  check("H16", "[1, 2.5, 3] 六种顺序进 f32：零诊断，三叶子均 f32、无 NullLift", sigs.size === 1 && [...sigs][0] === "∅|f2.5:f32/-,i1:f32/-,i3:f32/-|", [...sigs].join(" / "));
+}
+// H17～H19：非可空数值类（无 null）经 InferNullable(?T) 后再定型
+function viaInferNullable(order: readonly Leaf[], want: unknown) {
+  const dc = mkDc(); const s = S.createSolveSession(dc); const sh = dum("if"); const g = dum("g");
+  const leaves = order.map((l) => { const e: any = l.tag === "i" ? intL(l.v) : l.tag === "f" ? fltL(l.v) : nulL();
+    const v = l.tag === "i" ? S.freshIntVar(s, e) : l.tag === "f" ? S.freshFloatVar(s, e) : S.freshNullVar(s, e); S.recordExprSlot(s, e, S.inferVar(v)); return { l, e, v }; });
+  const vr = S.freshGeneralVar(s, sh, "shell_result");
+  S.addConstraint(s, { kind: "Join", res: vr, members: leaves.map((x) => S.inferVar(x.v)), shellForm: "match", hasOuterWant: false, span: sh.span, where: "match 分支" });
+  const vg = S.freshGeneralVar(s, g, "shell_result");
+  S.addConstraint(s, { kind: "Equal", a: S.inferVar(vr), b: S.inferNullable(S.inferVar(vg), g.span), span: g.span, where: "结构等同" });
+  if (want !== null) S.addConstraint(s, { kind: "Compat", want, act: S.inferVar(vr), leaf: sh, where: "val 标注" });
+  let err = ""; try { S.solveSession(s); S.commitSession(s); } catch (e) { err = (e as Error).message.slice(0, 60); }
+  return { codes: codesOf(dc).join("+") || "∅", ann: leaves.map((x) => `${x.l.tag}${x.l.v}:${show(dc, x.e.ty)}/${coShow(x.e)}`).sort().join(","), err };
+}
+{
+  const res = perms<Leaf>([{ tag: "i", v: "1" }, { tag: "i", v: "2" }]).map((o) => viaInferNullable(o, opt(nm("i64"))));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.ann}|${r.err}`));
+  check("H17", "[1, 2] ⊔ InferNullable(?T) 再进 i64?（两序）：零诊断，两叶子均 i64+NullLift", sigs.size === 1 && [...sigs][0] === "∅|i1:i64/NullLift,i2:i64/NullLift|", [...sigs].join(" / "));
+}
+{
+  const res = perms<Leaf>([{ tag: "i", v: "1" }, { tag: "f", v: "2.5" }, { tag: "n", v: "" }]).map((o) => viaInferNullable(o, opt(nm("i64"))));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.err}`));
+  check("H18", "[1, 2.5, null] ⊔ InferNullable(?T) 再进 i64?（六序）：E0313 恒 ×1（2.5），无 E0312、不崩溃", sigs.size === 1 && [...sigs][0] === `${E0313}|`, [...sigs].join(" / "));
+}
+{
+  const res = perms<Leaf>([{ tag: "i", v: "300" }, { tag: "i", v: "1" }, { tag: "n", v: "" }]).map((o) => viaInferNullable(o, opt(nm("u8"))));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.err}`));
+  check("H19", "[300, 1, null] ⊔ InferNullable(?T) 再进 u8?（六序）：E0313 恒 ×1，不崩溃", sigs.size === 1 && [...sigs][0] === `${E0313}|`, [...sigs].join(" / "));
+}
+// H20：无外部期望的 [1, null] ⊔ InferNullable(?T)：不崩溃、顺序无关（语义结果仅记录，同 H13 口径）
+{
+  const res = perms<Leaf>([{ tag: "i", v: "1" }, { tag: "n", v: "" }]).map((o) => viaInferNullable(o, null));
+  const sigs = new Set(res.map((r) => `${r.codes}|${r.ann}|${r.err}`));
+  check("H20", "无外部期望 [1, null] ⊔ InferNullable(?T)（两序）：不崩溃、两序一致（语义仅记录）", sigs.size === 1 && [...sigs][0]!.endsWith("|"), [...sigs].join(" / "));
+}
+
 for (const r of rows) console.log(r);
 console.log(`留出探针：${rows.length} 格，符合 ${rows.length - bad}，不符 ${bad}`);
 process.exit(bad === 0 ? 0 : 1);

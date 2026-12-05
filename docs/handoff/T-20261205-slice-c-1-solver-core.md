@@ -86,3 +86,12 @@
   3. **B3 / V6 & 项 4（根治）**：`applyCompat` want 侧 `occursIn` 提前至 `isFullyConcrete` 之前生效；删除 Phase 2b-2 死代码 `protectedNumVars`；`solver_tests.ts` 扩展至 **39 / 39 通过**（含 `commitSession` 逐叶子交换律/结合律比对、`H01`/`H02`/`H09`/`H12`/`H13` 与 want 侧循环约束）；
   4. **提交态全量验证（`87803a91` 导出副本）**：验收留出探针 `solver_probes.ts` **13 / 13 符合**；全量 `regress.ts` **47 / 47 全绿**（含 `E37` 一致、`E38` 3/3 全部在阈值内、`E47` 39/39）；`regress --catalog` **314 / 314 一致**；`solver_diff.ts` 全 6 集 **10,971 单元 / 306,516 Core 节点，预测外差异 0**；5 刀导出副本撤回变异 **`M1-1`～`M1-4` + `V6`** 全部精准变红；`patch_census` 保持仅 `G +1`；
   5. **台账更新：** 无需更新台账。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-06）；**验收对象：** `4102edc4`（返工实现 `87803a91`）；**报告：** [`2026-12-05_slice_c_1_solver_core_acceptance_rework.md`](../tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md)
+- **修法性质：** B1（等价类记录全部数值叶子）、B2（`InferNullable` 分支新建独立内层数值类，并加 occurs check）、V6（want 侧 occurs check）都是根本修法；删除死代码 `protectedNumVars`；`patch_census` 仍只有 `G +1`
+- **实测：** 主控 `regress --full --with-cli` 47/47（`E47` 39/39）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `464971001` 缺陷 0/0；留出探针 20/20 符合（复核轮新增 `H14`～`H20`）；撤回变异 R1～R4 和 `M1-1`～`M1-3` 都变红，R5 为等价变异
+- **台账 / 提案 / 待办：** 交接单没有点名台账或提案，`todo.md` 没有 C-1 单独的待办行，本轮不改
+- **告知：** H13 / H20 的合流口径要在 C-2 用 `solver_diff` 核对；`commitSession` 写 `pendingCoerces` 会覆盖补挂的 `NullLift`（目前没有构造出合法的触发程序），建议 C-2 接入时合并成一处写入
