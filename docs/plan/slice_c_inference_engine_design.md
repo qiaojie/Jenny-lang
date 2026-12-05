@@ -1,11 +1,11 @@
 # 切片 C 结构设计卡：`D41` 局部双向约束求解器重构
 
-> **状态：** v3（`agy-code`，2026-12-02 第 2 轮返工修订，按用户决策 **`Q2` 选 A** 与[复核报告](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)修订：按 `HEAD` 与 `core/01 §1.1` 重写 `?null ⊔ ?int/?float` 为无自然型的“可空待定数值”`?opt_int`/`?opt_float` 并逐格手推 `rework/r01`～`r10` 与 `s01`～`s04`、删除未经批准的 S-4 条数收敛以保持 `s04` 现行 2 条 `E0345`、修正 `d348_shell_cast_recv.jn` 探针名与 `D318` 描述），**待独立复核**（`claude-acceptance` `opus-high` 按[实施 SOP](../rules/implementation_sop.md) §4.2 对照 `HEAD` 复核）。评审通过并经用户确认拆单与实施窗口后，另行起草切片 C 各实施单。
+> **状态：** ✅ 已验收定案 `v3`（`0c416d2d`，2026-12-02 `claude-acceptance` 第 3 轮复核通过，[复核报告 3](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)；用户决策 `Q1=A`、`Q2=A`、`Q3=A` 全部拍板；2026-12-05 起草 `C-1`～`C-4` 实施批次 [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md) 时按 `Q3=A` 将 `D349` 同步补入 §3.5 封闭清单与 §5.1 `C-2` 白名单，关闭台账共计 **9 条**）。
 > **基准 `HEAD`：** `b0381a12`（完整 `b0381a12deeb99791eb7a504e5b04dd0a287b5ee`，分支 `orch/T-20261202-slice-c-solver-design`，对照基准 `origin/develop` @ `699aaf6a`；本单未改任何源码，所有代码 `文件:行号` 断言与实测数字均基于 `b0381a12`）。
-> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md) / [`Q2`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)。
+> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md) / [`Q2`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md) / [`Q3`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md)。
 > **规范与政策依据：** [`core/01`](../design/specs/reference/02_type_system.md) §1.1 & §1.4（`G-41` 落地后现行文本）、[`next/01`](../design/specs/reference/03_traits_and_generics.md)（§1.1、§1.2、§1.5 IT-2/IT-5、§2.1、§3.3～§3.5）、[`next/00`](../design/specs/reference/01_declarations_expressions_and_control_flow.md) §2.1 & §3.8、[`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-41`。
 > **上级计划与先例：** [Wave 1 尾部加固方案](./2026-11-27_wave1_tail_hardening_plan.md)（§1、§2 切片 C、§3）、[`S2.8` 升格盘点与拆单方案](./s2_8_promotion_plan.md)、[`S2.6` 结构设计卡](./s2_6_lower_layer_design.md)、[R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §6 & §11.5～§12、[B2a 验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)、[编译器架构指南](../rules/compiler_architecture_guide.md)。
-> **定位铁律：** 本重构定位为**不改语言语义的编译器内部架构重构 + 用户决策 `Q1` 选 A 批准的两项按规范与一致性改正**——除①用户 `Q1` 选 A 明确批准的两项改动（S-3 壳内含字面量元组与浮点字面量合流统一报 `E0313`；S-5 / `D347` 比较位泛型 `null` 实参按 `D122` 报 `E0345`）、②消除 4 处未捕获 `TyCoverageError` 内部崩溃（`D282`/`D331`/`D327`/`D348`）与③修正 `D308` 内部 AST 注解 `e.ty` 落点外，语言接受/拒绝集合与诊断码、位置、条数 **100% 保持不变**（含 `s04` 保持现行 2 条 `E0345`，不扩大改动范围）。切片 C 必须在 `M0.2.3` `C99-0` 开工前合入 `develop`。
+> **定位铁律：** 本重构定位为**不改语言语义的编译器内部架构重构 + 用户决策 `Q1`/`Q3` 选 A 批准的三项按规范与一致性改正**——除①用户 `Q1`/`Q3` 选 A 明确批准的三项改动（S-3 壳内含字面量元组与浮点字面量合流统一报 `E0313`；S-5 / `D347` 比较位泛型 `null` 实参按 `D122` 报 `E0345`；`D349` `null` 与浮点字面量同壳合流进入可空整数去向按规范报 `E0313`）、②消除 4 处未捕获 `TyCoverageError` 内部崩溃（`D282`/`D331`/`D327`/`D348`）与③修正 `D308` 内部 AST 注解 `e.ty` 落点外，语言接受/拒绝集合与诊断码、位置、条数 **100% 保持不变**（含 `s04` 保持现行 2 条 `E0345`，不扩大改动范围；级联条数细节如 `a3` 由 `solver_diff` 兜底对齐 `HEAD`）。切片 C 必须在 `M0.2.3` `C99-0` 开工前合入 `develop`。
 
 ---
 
@@ -469,13 +469,14 @@ export type Constraint =
 - 所有非白名单程序的诊断码、Span 位置与**条数**均须与 `HEAD` 100% 一致：`r04`～`r06` 各报 `E0312 ×2`、`r07`/`r08`/`s01` 各报 `E0345 ×1`、`s02` 报 `E0345 ×2`、`eqq(null, null)` 报 `E0345 ×1`；
 - 对 **`s04`**（`(if c { null } else { x }) == 1`，`x: i64`）：按 §3.1.3 规则 N.2，无外层 `want` 的 `if` 壳在 `Free(?null) ⊔ Fixed(i64)` 时于壳 span（`3:47`）报第 1 条 `E0345`（`if 两臂类型 i64 与 null 不相同`）且不置 `null` 叶子 `errored`，待 `PeerEq` 下推右侧 `i64` 至 `null` 臂时再于 `null` span（`3:54`）报第 2 条 `E0345`（`if 分支：null 不能进入 i64 位置`）——**精确保持现行 2 条 `E0345`，不引入任何未经批准的条数收敛**。
 
-**本切片全部预期诊断/行为差异封闭清单（仅 5 项 + 1 项非关闭预警，清单外差异必须为 0）**：
+**本切片全部预期诊断/行为差异封闭清单（仅 6 项 + 1 项非关闭预警，清单外差异必须为 0；2026-12-05 按 `Q3=A` 补入第 6 项 `D349`）**：
 1. **S-3（`Q1` 选 A，`C-2`）**：壳内含字面量元组与浮点字面量合流（`s03_tuple_lit_float_join.jn`）由 `E0345` → 统一报 `E0313`；
-2. **S-5 / `D347`（`Q1` 选 A，`C-3`）**：比较位泛型 `null` 实参（`d347_generic_null_cmp.jn` `f1`～`f3`）由零诊断误收 → 报 `E0345`；
-3. **`D327`（`C-2`）**：`*2` 由内部崩溃 `TyCoverageError` → 稳定报 `E0345`；
-4. **`D348`（`C-2`）**：四壳作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过；
-5. **`D282` / `D331` / `D308`（`C-3`）**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过；`D308` 仅修正类型集泛型体内字面量内部注解 `e.ty`（`i64` → `T`，外部诊断 0 变化）；
-- **非关闭预警项（`C-3`）**：不同根的 **`D318`**（类型集形参上的用户 `impl` 关联函数 `T.mk(...)`）在语句位若命中，可能由 `TyCoverageError` 转为失败关闭 `E0348`（全仓 6,938 文件若零命中则实际差异 0；命中须在 `C-3` 日志单独核对，不关闭 `D318`）。
+2. **`D349`（`Q3` 选 A，`C-2`）**：`null` 与浮点字面量同壳合流进入可空整数去向（`d349_null_float_into_nullable_int.jn` `f1`～`f3`：`val r: i64? = if c { null } else { 1.5 }`、`return (if c { null } else { 1.5 }) ?? 2`、`match` 臂同形）由基线零诊断误收（`jrt` `illtyped`）→ 按规范规则 N.1 对浮点叶子报 **`E0313`**；
+3. **S-5 / `D347`（`Q1` 选 A，`C-3`）**：比较位泛型 `null` 实参（`d347_generic_null_cmp.jn` `f1`～`f3`）由零诊断误收 → 报 `E0345`；
+4. **`D327`（`C-2`）**：`*2` 由内部崩溃 `TyCoverageError` → 稳定报 `E0345`；
+5. **`D348`（`C-2`）**：四壳作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过；
+6. **`D282` / `D331` / `D308`（`C-3`）**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过；`D308` 仅修正类型集泛型体内字面量内部注解 `e.ty`（`i64` → `T`，外部诊断 0 变化）；
+- **非关闭预警项（`C-3`）**：不同根的 **`D318`**（类型集形参上的用户 `impl` 关联函数 `T.mk(...)`）在语句位若命中，可能由 `TyCoverageError` 转为失败关闭 `E0348`（全仓可比文件若零命中则实际差异 0；命中须在 `C-3` 日志单独核对，不关闭 `D318`）。
 
 ---
 
@@ -546,11 +547,12 @@ export type Constraint =
 5. `E32` 转换网格 v2（3,143 格）；
 6. 至少 1 个新随机种子 `fuzz.ts --n 3000` 生成的全部程序。
 
-**允许差异白名单口径（已纳入 `Q1` / `Q2` 选 A 裁定的封闭列表）**：
-- **`C-2` 白名单（仅 3 项）**：
+**允许差异白名单口径（已纳入 `Q1` / `Q2` / `Q3` 选 A 裁定的封闭列表）**：
+- **`C-2` 白名单（仅 4 项）**：
   1. **S-3（`Q1` 选 A）**：壳内含字面量元组与浮点字面量合流（如 `s03_tuple_lit_float_join.jn` `(if c { (x, 1) } else { (2.5, 3) }).p1`）由现行 `E0345` → 统一报 **`E0313`**（与 `SH/if/noexp/mix_cont_bad_f` 对齐）；
-  2. **`D327`**：非引用解引用字面量 `*2` 由内部崩溃 `TyCoverageError` → 稳定报 **`E0345`**；
-  3. **`D348`**：四壳（`if`/`match`/`catch`/`??`）作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过且接收者/转换节点 `e.ty` 落定。
+  2. **`D349`（`Q3` 选 A）**：`null` 与浮点字面量同壳合流进入可空整数去向（`d349_null_float_into_nullable_int.jn` `f1`～`f3`）由现行零诊断误收（`jrt` 运行期 `illtyped`）→ 按规则 N.1 对浮点叶子报 **`E0313`**；
+  3. **`D327`**：非引用解引用字面量 `*2` 由内部崩溃 `TyCoverageError` → 稳定报 **`E0345`**；
+  4. **`D348`**：四壳（`if`/`match`/`catch`/`??`）作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过且接收者/转换节点 `e.ty` 落定。
 - **`C-3` 白名单（仅 3 项 + 1 项非关闭预警）**：
   1. **S-5 / `D347`（`Q1` 选 A）**：比较运算位泛型 `null` 实参（`d347_generic_null_cmp.jn` `f1`～`f3`：`id(null) == null / 5 / o`）由现行零诊断误收 → 按 `next/01 §3.5`（`D122`）报 **`E0345`**（且不叠报 `E0312`）；
   2. **`D282` / `D331`**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过且 `e.ty` / `e.inst.ctor` 落定；
@@ -608,7 +610,7 @@ export type Constraint =
 | 切片 ID | 范围与核心交付物 | 文件归属 | 依赖与并行性 | 预计规模（目标值，待实测） | 本单关闭台账 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`C-1`**<br>求解器底座 + 离线双树对拍工具 | ① 新建 `verify/decl_check/solver.ts`（`InferTy`、`InferVar` 含 `?opt_int`/`?opt_float`、`hasNaturalType`、Union-Find、封闭约束集、对称 `unifyJoin`、`PeerEq`/`Coalesce`、定点求解、门控残余默认化、`zonk` 与 `FC-1`/`FC-3`/`FC-4`/`FC-5` 断言），不接入主流程；<br>② 补齐求解器独立单元测试 `tests/sema/solver_tests.ts`（覆盖格律交换律/结合律、`r01`～`r10` 与 `s01`～`s04` 14 格约束模型、容器嵌套、类型集、`D116`/`D122`）；<br>③ 新建只读离线对拍工具 `compiler/tools/solver_diff.ts`（覆盖 `spec_corpus`/35 号/`library`/`benchmarks`/`SH/`/网格/`fuzz`） | 新建：`verify/decl_check/solver.ts`、`tests/sema/solver_tests.ts`、`tools/solver_diff.ts`；微改：`tools/regress.ts`（接入求解器单测） | **前置首单**（与现行检查器零侵入，零行为变化） | 约 4 文件，~700 行（目标值，待实测） | —（铺垫） |
-| **`C-2`**<br>字面量、容器与控制流四壳统一迁移 + 退役 `FlexMask` | ① 将标量/负号字面量、二元/移位/比较/区间、元组/数组字面量、`UnaryExpr("*")`（关 `D327`）、`CastExpr` 壳接收者（关 `D348`）与四壳（`if`/`match`/`catch`/`??` 统一 `ShellContext`）切入 `solver.ts`；<br>② 落实 **`Q1` 选 A（S-3）**：壳内含字面量元组与浮点字面量合流统一报 `E0313`；<br>③ 彻底删除 `FlexMask`/`FlexType`/`fixedFlex`/`joinFlexFallbackTy`/`unifyFlexForParam`/`resolveExprTypeFlex`（132 处清零）；<br>④ 全量跑 `solver_diff.ts` + `impact_scan.ts` + `SH/` 88 格，补齐 `D327` / `s03` 反例与 `D348` 正例语料 | `verify/decl_check/{solver,check,synth,compat,literals,operators,call_sig,unprovable}.ts`、`tests/spec_corpus/{E0313,E0345,pass}/` | 依赖 **`C-1`** | 约 9 文件，净变动约 -350 行（删旧补丁 > 新增，目标值，待实测） | **`D327`**、**`D348`** |
+| **`C-2`**<br>字面量、容器与控制流四壳统一迁移 + 退役 `FlexMask` | ① 将标量/负号字面量、二元/移位/比较/区间、元组/数组字面量、`UnaryExpr("*")`（关 `D327`）、`CastExpr` 壳接收者（关 `D348`）与四壳（`if`/`match`/`catch`/`??` 统一 `ShellContext`）切入 `solver.ts`；<br>② 落实 **`Q1` 选 A（S-3）** 与 **`Q3` 选 A（`D349`）**：壳内含字面量元组与浮点合流统一报 `E0313`、`null` 与浮点同壳入可空整数去向报 `E0313`；<br>③ 彻底删除 `FlexMask`/`FlexType`/`fixedFlex`/`joinFlexFallbackTy`/`unifyFlexForParam`/`resolveExprTypeFlex`（132 处清零）；<br>④ 全量跑 `solver_diff.ts` + `impact_scan.ts` + `SH/` 88 格，补齐 `D327` / `s03` / `D349` 反例与 `D348` 正例语料 | `verify/decl_check/{solver,check,synth,compat,literals,operators,call_sig,unprovable}.ts`、`tests/spec_corpus/{E0313,E0345,pass}/` | 依赖 **`C-1`** | 约 9 文件，净变动约 -350 行（删旧补丁 > 新增，目标值，待实测） | **`D327`**、**`D348`**、**`D349`** |
 | **`C-3`**<br>单趟实例化、退役 `D41` 四表 + 关 `D308`/`D282`/`D331`/`D347` | ① 将 `CallExpr`、`ConstructExpr`、`NewExpr`、单元变体 `FieldExpr`、泛型函数名作值 `IdentExpr` 切入单趟 `InstCall`/`InstCtor`；<br>② 落实 **`Q1` 选 A（S-5 / `D347`）**：比较位泛型 `null` 实参（`id(null) == null/5/o`）按 `D122` 报 `E0345` 且不叠报 `E0312`；<br>③ 彻底删除 `callInst`/`ctorInst`/`assocAmbig`/`assocOverlap` 四张记账表及 `noteCall`/`noteCtor`/`mergeArgs`/`NotePrio` 与 `decl_rules.ts:874-923` 延后结算；<br>④ `post_inst.ts` 改为直接遍历 Core AST `e.inst`；<br>⑤ 落地 `TypeSetLit` 将类型集泛型体内字面量 `e.ty` 提交为 `T`（关 `D308`）并核验 `gen.ts`；<br>⑥ 补 `D282`/`D331`/`D308` 正例与 `D347` 反例语料（一分支一文件）及 AST 断言单测 | `verify/decl_check/{solver,context,call_sig,operators,check,decl_rules,post_inst,probe_guard,unprovable}.ts`、`tests/spec_corpus/`、`tests/sema/` | 依赖 **`C-2`** | 约 11 文件，净变动约 -250 行（`D41` 四表 `4 → 0`，目标值，待实测） | **`D41`**、**`D308`**、**`D282`**、**`D331`**、**`D347`** |
 | **`C-4`**<br>显式工作栈根治 `D139` + 性能实测与收尾 | ① 将 `solver.ts` `collect` 主循环（二元链/字段链/方法链）、`settleOptChains`、`post_inst.ts` 遍历改为显式堆工作栈；<br>② 实测 `D139` 栈深极限（目标 `decl_check` ≥ 2,000 项）并补专项单测；<br>③ 实测 B.7 耗时/内存对照与 C.3 最终 `patch_census`；<br>④ 全量清理残留无用辅助函数与注释 | `verify/decl_check/{solver,synth,literals,post_inst}.ts`、`tests/sema/` | 依赖 **`C-3`** | 约 5 文件，~250 行（目标值，待实测） | **`D139`** |
 
