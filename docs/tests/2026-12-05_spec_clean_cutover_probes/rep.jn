@@ -1,0 +1,9 @@
+module rep
+
+import std.mem.{replace}
+
+pub fn good() -> i64 {
+    var a: i64 = 10
+    val prev: i64 = replace(mut a)
+    return a + prev
+}

@@ -157,3 +157,14 @@
   4. **总索引重写、外链分流与拆除旧目录**：重写 `docs/design/specs/README.md`；按 `SC0-Q6=A` 改写 75 份外部文档 778 处旧链接（498 处切新章、280 处指归档，全仓旧三目录有效外链归零）；`git rm` 移除旧三目录，`docs/design/archive/` 零改动。
   5. **台账与状态同步**：在 `spec_gap_ledger.md` 为 `G-05`、`G-55`、`G-56`、`G-57`、`G-58` 只追加待验收关闭状态，刷新重排计划、`s2_closure_execution_plan.md`、`s2_8_promotion_plan.md` 与 `MEMORY.md` §1（未动 `todo.md`）。
 - **验证实测**：四大 `*-check` 0 漂移；`spec_audit` 17 章 `D1/D2/D3/D3f/D5 = 0`；`regress --catalog` 314/314；`regress --full --with-cli` 44/46 + `E16x`（3115×6 遍 0 差异）+ `E42` 全过，修复同源漏点 `spec_corpus.ts:61` 后 `E16` 复跑 3093/3093 过（`E38` 因 2 核并发 `load 6.43～7.00` 受邻近批次 CPU 争用超墙钟阈值）；工具类型检查与单测全过（49/49、13/13）；`docs_audit --all` 与 `preflight` 见任务日志提交态实测记录。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收人 / 日期：** `claude-acceptance` / 2026-12-05
+- **验收对象：** `b5ad197a`（实施 `5e8561c8` + 日志 `8f6d73fa` + 合入 `develop@1182a735` 的合并提交）
+- **验收报告：** [`2026-12-05_spec_clean_cutover_acceptance.md`](../tests/2026-12-05_spec_clean_cutover_acceptance.md)（`PASS_WITH_NOTES`）
+- **要点：** 六块交付全部合格。生成物零语义漂移：`.jni` 声明围栏 7/7 份逐字相同，`builtins_ast.gen.ts` 0 字节差异，`builtins.gen.ts` 只改了 `specRef`，语法规格只有 7 处 `note`。`G-56`/`G-57`/`G-58` 的规范新措辞经探针确认与编译器一致。17 章零债锁死，D1 撤回变异按预期变红。旧三目录的有效外链为 0，`archive/` 零改动，全仓失效链接 179 → 178。台账只追加。修法全部为根本修复，`patch_census` 增减 0，`impact_scan` 预测外变化 0；fuzz 那条缺陷是基线既有的 `D364`。
+- **收尾：** 已在 `spec_gap_ledger.md` 的 `G-05`/`G-55`/`G-56`/`G-57`/`G-58` 追加“已验收（根本）”；`todo.md` 勾选 Step B 与第 4 单，并新增 2 条后续待办：①零债清单成员测试锁与全角括号卷号正则；②诊断文案、注释、规则文档中的旧卷号文字标签。
