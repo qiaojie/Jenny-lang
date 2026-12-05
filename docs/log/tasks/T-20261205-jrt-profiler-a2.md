@@ -324,6 +324,34 @@
 
 ---
 
+## 8. 返工轮 R1（补锁 `E45` 3 处、4 刀撤回变异实测与低负载 `46/46` 回归）
+
+针对独立验收报告 [`2026-12-05_jrt_profiler_a2_acceptance.md`](../../tests/2026-12-05_jrt_profiler_a2_acceptance.md) §6 的 5 条返工清单，本轮仅补测试锁，未修改任何编译器/运行时实现代码（`c45ff462`）：
+
+### 8.1 新增 `E45` 用例与变更（`22/22 → 25/25`）
+
+1. **`10d`（补锁 `Runtime.exit()` 入口 `onScopeExiting`，撤回 `V3`）**：构造带用户 `drop` 局部（`StepDrop.drop` 内含循环外算术与 3 轮小循环），并在 `while` 循环内分别以 `return`、`?`、`raise` 三种路径早退；逐一精确断言被打断循环在 `topLoops` 中的 `steps`（`return` `6`、`?` `7`、`raise` `6`）、`StepDrop.drop` 内部循环 `steps`（`10`）以及 `wholeTest.t2.inLoopAbstractSteps` 与 `targetInclusive.t2.inLoopAbstractSteps` 精确值（`16` / `17` / `16`）；同时移除 `10b` 中原先对不分配 `drop` 的空转 `inLoopSemanticAllocs` 断言。
+2. **`11b`（补锁测试体 `curModKey = "<test>"`，撤回 `V4`）**：在非空 `targetModKeys = ["a2.test_closure_mod"]` 下，`t_closure_direct` 定义并直接调用测试体闭包，断言 `wholeTest.t2.closureCalls === 1` 而 `targetInclusive.t2.abstractSteps === 0`、`totalCalls === 0`、`closureCalls === 0`；`t_closure_cb` 将同一闭包作为回调传入目标函数 `apply_cb`，断言 `targetInclusive.t2.abstractSteps > 0`、`totalCalls === 2`、`closureCalls === 1`。
+3. **`12c`（补锁热点榜次级排序键，撤回 `V6` / `V7`）**：构造 `selfSteps` 严格相等、字典序靠后且后调用但 `inclusiveSteps` 更大的 `fn_z_caller` 对照 `fn_a_leaf`，断言 `idxZ < idxA`；构造 `steps` 同为 `13`、行号更大且后执行但 `trips` 更高（`4 > 2`）的循环对照低 `trips` 循环，断言 `idxHigh < idxLow`。
+4. 同步更新 [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) `E45` 行至 `25 / 25`。
+
+### 8.2 返工轮 4 刀撤回变异实测（导出副本 `c45ff462`，全红）
+
+| 刀 | 撤回内容 | 变红断言原文（实测） |
+| :-: | :--- | :--- |
+| **`V3`** | `compiler/runtime/jrt.ts:4697` 删除 `if (this.prof !== null) this.prof.onScopeExiting(this.scopes.length);` | `AssertionError [ERR_ASSERTION]: return 早退: 被打断循环 steps 不得吸收外层 StepDrop.drop 步数（got=20, dropLoop=10, wholeInLoop=20, targetInLoop=20）`（`20 !== 6`） |
+| **`V4`** | `compiler/src/backend/js/gen.ts:680` 删除 `this.curModKey = "<test>";` | `AssertionError [ERR_ASSERTION]: 测试体直接调用闭包不得被归入 targetInclusive.abstractSteps（curModKey 须为 <test>）`（`14 !== 0`） |
+| **`V6`** | `compiler/runtime/profiler.ts:734` 删除 `b.trips - a.trips \|\|` | `AssertionError [ERR_ASSERTION]: topLoops 次级排序键 trips↓ 必须让高 trips 循环排在低 trips 循环前（实际 idxHigh=2, idxLow=1）` |
+| **`V7`** | `compiler/runtime/profiler.ts:718` 删除 `b.inclusiveSteps - a.inclusiveSteps \|\|` | `AssertionError [ERR_ASSERTION]: topFunctions 次级排序键 inclusiveSteps↓ 必须让 fn_z_caller 排在 fn_a_leaf 前（实际 idxZ=3, idxA=2）` |
+
+### 8.3 低负载 `E38` 与全量回归实测（导出副本 `c45ff462`）
+
+- **单跑 `E38`（`check_perf_guard.ts`）**：`uptime` 实测 `load average: 1.43, 1.88, 3.16` → `ok opt16 0.84 秒（阈值 3 秒）`、`ok add500 1.26 秒（阈值 2 秒）`、`ok meth400 3.73 秒（阈值 5 秒）`，**3 / 3 全部在阈值内**。
+- **全量 `regress.ts` + `--catalog`（导出副本 `c45ff462`）**：起始 `load average: 1.51, 1.89, 3.15`，结束 `load average: 2.51, 1.94, 2.59` → **`46 / 46` 项全部通过**（总耗时 `513.3s`，含 `E38` `6.5s` 3/3 通过、`E45` `25 / 25` 通过、`E19` `tsc 0 错误`、`E37` 与 `E43` 全绿）；`regress.ts --catalog` 通过（出处 `314` 个 ID，清单 `314` 个 ID，一致）。
+- **修法性质与台账**：全部为**根本解决**（纯测试锁补强，零 `TEMP`），本轮无需新增或修改台账（`D384` 已于首轮登记）。
+
+---
+
 ## 需留意事项（告知）
 
 1. **新登记基线既有台账 `D384`（`🟡 Minor`，`docs/ledger/compiler.md`）**：实施期新种子差分模糊（`seed=289949000`）命中 `E0345/E0345-P105.jn` 经「去掉类型标注」变异后检查器已拒（`E0311`/`E0312`/`E0345`）、`fuzz.ts` 绕过检查器强跑触发 `[GC_AUDIT_MISSED_ROOT]`，在 `develop`（`1182a735`）导出副本 1:1 逐字复现（健全性缺陷 `0/0`），与本单 `JrtProfiler A2` 无关，已按 `ledger_seq.ts alloc D` 领号独立登记待排期。
