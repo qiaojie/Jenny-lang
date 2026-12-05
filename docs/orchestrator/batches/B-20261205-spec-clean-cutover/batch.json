@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261205-spec-clean-cutover",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261205-spec-clean-cutover",
+      "title": "Spec-Clean-Cutover：正式规范全仓切流、G-56～G-58 落地、17 章零债锁死与旧目录拆除",
+      "handoff_path": "docs/handoff/T-20261205-spec-clean-cutover.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}
