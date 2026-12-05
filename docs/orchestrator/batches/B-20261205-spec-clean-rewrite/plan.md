@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) · [流水](runs/T-20261205-spec-clean-4-registries-candidates.md) |
-| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
+| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [流水](runs/T-20261205-spec-clean-2-memory.md) |
 | T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) · [流水](runs/T-20261205-spec-clean-1-foundation.md) |
 | T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) · [流水](runs/T-20261205-spec-clean-3-domains.md) |
 <!-- ORCH:END:tasks -->
@@ -28,7 +28,7 @@
 | P02 | T-20261205-spec-clean-4-registries-candidates | 开工核查发现交接单对 R17 的单文件零债门禁与不改 library/builtin/*.jni 字节级回填要求互斥（实：任务 T-20261205-spec- | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
 | P03 | T-20261205-spec-clean-4-registries-candidates | 【流程摩擦·agy-code·编码与自检】交接单 §4.1（要求 R17 通过 `spec_audit.ts --check-file --zero-debt` | 低 | 已处理 | [issues/T-20261205-spec-clean-4-registries-candidates.md](issues/T-20261205-spec-clean-4-registries-candidates.md) | — |
 | P04 | T-20261205-spec-clean-2-memory | 【流程摩擦·agy-code·编码与自检】交接单 §4.3 要求对 preflight.ts 传 --base origin/develop，但编排模式仅合入本 | 低 | 已处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
-| P05 | T-20261205-spec-clean-2-memory | 验收线退回：R06 §6.2 全局共享 static 行照 next/02 §5.2 原义誊写：同步基线只允许 ThreadLocal<T>，并发下另允许 sh | 低 | 待处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
+| P05 | T-20261205-spec-clean-2-memory | 验收线退回：R06 §6.2 全局共享 static 行照 next/02 §5.2 原义誊写：同步基线只允许 ThreadLocal<T>，并发下另允许 sh | 低 | 已处理 | [issues/T-20261205-spec-clean-2-memory.md](issues/T-20261205-spec-clean-2-memory.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -129,6 +129,12 @@
 - **做了什么**：验收退回的 4 项问题已全部修好并复验通过：一是把 R06 里全局静态声明的分流表严格还原为只允许线程局部及并发共享类型、普通常量请用 const 的原义，同时把泛型约束违例改回源卷不点码的表述；二是把 R09 里被窄化锁抢答的路径冻结反例换成了不经窄化的纯路径冻结写法，并验证删掉视图绑定后编译零报错；三是在任务日志里把 R08 改写的 5 处源示例、R07 补齐的诊断码以及基线既有的 G-56 和 G-57 两处矛盾逐条写清楚了。重跑 4 章零债检查、全仓 46 项回归和预检全部通过，可以交回独立验收复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m39s · 测试耗时 0s · Token 113.2k（in 96.0k / out 17.2k / think 3.1k / cache 7.80M） · 2 轮
 - **相关产出**：提交 `058162c9` · [docs/log/tasks/T-20261205-spec-clean-2-memory.md](../../../log/tasks/T-20261205-spec-clean-2-memory.md) · [docs/handoff/T-20261205-spec-clean-2-memory.md](../../../handoff/T-20261205-spec-clean-2-memory.md)
+
+#### 步骤 5：主控预检与全量回归（2026-12-05 14:16:57 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261205-spec-clean-2-memory。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m5s
+- **相关产出**：提交 `e53ba400`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -156,8 +162,8 @@
 
 #### T-20261205-spec-clean-2-memory · Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h16m（Agent 52m34s + 测试 24m10s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h27m（Agent 52m34s + 测试 35m14s）
 - **累计 Token 与费用**：agy 678.9k · claude 9.30M ($4.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-spec-clean-2-memory.md) · [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) · [详细流水](runs/T-20261205-spec-clean-2-memory.md)
 - **需你留意的任务事项（共 4 项）**：

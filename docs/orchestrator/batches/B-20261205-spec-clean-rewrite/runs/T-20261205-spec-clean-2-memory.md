@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-spec-clean-2-memory.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-spec-clean-rewrite
-- 工作分支：orch/T-20261205-spec-clean-2-memory；最新提交：6b838f93
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h16m（Agent 52m34s + 测试 24m10s）；消耗：agy 678.9k · claude 9.30M ($4.44)
+- 工作分支：orch/T-20261205-spec-clean-2-memory；最新提交：e53ba400
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h27m（Agent 52m34s + 测试 35m14s）；消耗：agy 678.9k · claude 9.30M ($4.44)
 
 ## 状态迁移
 
@@ -18,12 +18,13 @@
 | 2026-12-05 13:27:36 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-spec-clean-2-memory |
 | 2026-12-05 13:52:02 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-05 14:05:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 058162c9 |
+| 2026-12-05 14:16:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-spec-clean-2-memory |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m59s · regress 7m44s · regress --catalog 0s；合计 9m43s
+- 预检分步耗时：preflight 1m54s · regress 9m11s · regress --catalog 0s；合计 11m4s
 - preflight：退出码 0；regress 46/46；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 12m32s · regress --catalog 0s · 导出基准树 1s · impact_scan 1m52s；合计 14m26s
 - regress --full --with-cli：46/46（42 项复用 PREFLIGHT 在 ef830a82 上的实测；E16x 本次实跑通过）
 - impact_scan：可比 8112 个，预测外 0 处
