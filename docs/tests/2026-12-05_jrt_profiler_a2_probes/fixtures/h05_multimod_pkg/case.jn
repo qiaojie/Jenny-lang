@@ -1,0 +1,56 @@
+module case
+import case.a
+import case.a.{helper}
+
+pub fn work(n: i64) -> i64 {
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < n {
+    s = s + i
+    i = i + 1
+  }
+  return s
+}
+
+pub fn calls_imported(n: i64) -> i64 {
+  return helper(n) + a.work(n)
+}
+
+pub fn rec(n: i64) -> i64 {
+  if n == 0 { return 0 }
+  return n + rec(n - 1)
+}
+
+pub fn nested_continue(n: i64) -> i64 {
+  var hits: i64 = 0
+  var o: i64 = 0
+  :outer while o < n {
+    o = o + 1
+    var j: i64 = 0
+    while j < 10 {
+      j = j + 1
+      if j == 1 {
+        hits = hits + 1
+        continue :outer
+      }
+    }
+  }
+  return hits
+}
+
+pub fn nested_break(n: i64) -> i64 {
+  var hits: i64 = 0
+  var o: i64 = 0
+  while o < n {
+    o = o + 1
+    var j: i64 = 0
+    while j < 10 {
+      j = j + 1
+      if j == 1 {
+        hits = hits + 1
+        break
+      }
+    }
+  }
+  return hits
+}

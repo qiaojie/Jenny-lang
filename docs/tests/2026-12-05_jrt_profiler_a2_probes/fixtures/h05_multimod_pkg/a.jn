@@ -1,0 +1,19 @@
+module case.a
+
+pub fn work(n: i64) -> i64 {
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < n {
+    s = s + i * 2
+    i = i + 1
+  }
+  return s
+}
+
+pub fn helper(n: i64) -> i64 {
+  var s: i64 = 0
+  for k in 0..n {
+    s = s + k
+  }
+  return s
+}

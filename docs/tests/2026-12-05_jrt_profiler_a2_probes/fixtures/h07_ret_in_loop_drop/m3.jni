@@ -1,0 +1,15 @@
+```jenny_decl
+module m3
+
+pub struct Spy { pub id: i64 }
+impl Spy {
+  pub fn drop(own self) -> void
+}
+pub fn ret_in_loop(n: i64) -> i64
+```
+
+```jenny_test
+test "t_ret_in_loop" {
+  assert(ret_in_loop(2) == 2)
+}
+```

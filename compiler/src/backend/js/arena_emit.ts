@@ -109,6 +109,7 @@ export class ArenaEmitter {
   private readonly scopesByFile = new Map<string, readonly SafeScopeInfo[]>();
   private readonly emittedDecisions = new Map<string, { readonly astNode: Expr | Stmt; readonly elideCheck: boolean; readonly elideBorrow: boolean }>();
   private readonly policy: ArenaElidePolicy;
+  private readonly emitProfileHooks: boolean;
   readonly stats: ArenaEmitterStats = {
     totalChecks: 0,
     elidedDomainChecks: 0,
@@ -116,8 +117,9 @@ export class ArenaEmitter {
     siteCollisions: 0,
   };
 
-  constructor(policy: ArenaElidePolicy = NO_ELIDE_POLICY) {
+  constructor(policy: ArenaElidePolicy = NO_ELIDE_POLICY, emitProfileHooks = false) {
     this.policy = policy;
+    this.emitProfileHooks = emitProfileHooks;
   }
 
   registerFile(file: string, ast: CoreModuleFile): void {
@@ -182,6 +184,18 @@ export class ArenaEmitter {
     if (elideBorrow) optsParts.push(`elideBorrow: true`);
 
     const optsLiteral = optsParts.length === 0 ? "{}" : `{ ${optsParts.join(", ")} }`;
-    return `rt.arenaAccess(${JSON.stringify(req.op)}, ${JSON.stringify(req.track)}, ${req.ptrCode}, ${optsLiteral}, ${siteCode})`;
+    const callCode = `rt.arenaAccess(${JSON.stringify(req.op)}, ${JSON.stringify(req.track)}, ${req.ptrCode}, ${optsLiteral}, ${siteCode})`;
+    // 切片 A2（设计卡 FC-A2-7）：唯一动态消检记账点，用经过 siteCollisions 回退后的最终 elideCheck/elideBorrow
+    // 与 arena_rt.ts 严格互补判定，确保 arenaRtChecks(on) + arenaDynamicElidedHits(on) === arenaRtChecks(off)
+    if (
+      this.emitProfileHooks &&
+      elideCheck &&
+      (elideBorrow || req.op === "read_field") &&
+      req.op !== "read_copy" &&
+      req.op !== "write_single"
+    ) {
+      return `(rt.profArenaElided(), ${callCode})`;
+    }
+    return callCode;
   }
 }

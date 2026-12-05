@@ -1407,13 +1407,45 @@ export class Runtime {
   }
 
   /** JrtProfiler 单测级显式开始入口（由 run.ts runOneInner 调用） */
-  profBeginTest(name: string, tempMark0 = this.temps.length): void {
-    if (this.prof !== null) this.prof.beginTest(name, tempMark0);
+  profBeginTest(name: string, tempMark0 = this.temps.length, targetModKeys?: readonly string[]): void {
+    if (this.prof !== null) this.prof.beginTest(name, tempMark0, targetModKeys);
   }
 
   /** JrtProfiler 单测级显式结算与清栈入口（单次测试最多结算一次） */
   profEndTest(outcomeKind: ProfileOutcomeKind, externCalls: number): TestProfileReport | null {
     return this.prof !== null ? this.prof.endTest(outcomeKind, externCalls) : null;
+  }
+
+  /** JrtProfiler 切片 A2：函数/方法/算符/闭包帧进入钩子（零安全状态扰动） */
+  profEnter(fnKey: string, modKey: string, site: string, isClosure = false): number {
+    if (this.prof === null) return 0;
+    return this.prof.onFnEnter(fnKey, modKey, site, isClosure, this.scopes.length, this.temps.length);
+  }
+
+  /** JrtProfiler 切片 A2：函数/闭包正常尾退出钩子（幂等） */
+  profExit(frameId: number): void {
+    if (this.prof !== null) this.prof.onFnExit(frameId);
+  }
+
+  /** JrtProfiler 切片 A2：循环帧进入钩子（记录进入时刻作用域深度） */
+  profLoopEnter(site: string): number {
+    if (this.prof === null) return 0;
+    return this.prof.onLoopEnter(site, this.scopes.length);
+  }
+
+  /** JrtProfiler 切片 A2：循环单轮迭代钩子 */
+  profLoopIter(loopId: number): void {
+    if (this.prof !== null) this.prof.onLoopIter(loopId);
+  }
+
+  /** JrtProfiler 切片 A2：循环标签块紧后方显式退栈钩子（幂等，连带弹出内层循环） */
+  profLoopExit(loopId: number): void {
+    if (this.prof !== null) this.prof.onLoopExit(loopId);
+  }
+
+  /** JrtProfiler 切片 A2：被消除 Arena 检查点动态命中钩子（唯一记账点由 arena_emit.ts 发射） */
+  profArenaElided(): void {
+    if (this.prof !== null) this.prof.onArenaElidedHit();
   }
 
   /** 显式 .clone() 唯一计数汇入入口（绝不与隐式 copy() 共用） */
@@ -4662,6 +4694,7 @@ export class Runtime {
   exit(site: string): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
+    if (this.prof !== null) this.prof.onScopeExiting(this.scopes.length);
     let firstFault: Fault | null = null;
     try {
       try {
@@ -4748,6 +4781,7 @@ export class Runtime {
       // 若内层因致命故障或非可恢复异常中止导致内层作用域仍压在 top 之上，不越序摘除或弹栈，交由 discardScopesAndTempsTo 严格 LIFO 清理
       if (this.scopes[this.scopes.length - 1] === top) {
         this.scopes.pop();
+        if (this.prof !== null) this.prof.onScopeExited(this.scopes.length);
         if (top.stackMark !== undefined) {
           this.stackRestore(top.stackMark, site);
         }

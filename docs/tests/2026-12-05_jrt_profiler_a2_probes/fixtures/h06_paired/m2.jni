@@ -1,0 +1,70 @@
+```jenny_decl
+module m2
+
+pub error Boom { Bad }
+pub struct Pt { pub x: i64 }
+impl Pt {
+  @operator("+")
+  pub fn add(self, o: Pt) -> Pt
+  pub fn scan(self, n: i64) -> i64 ! Boom
+}
+pub struct Spy { pub id: i64 }
+impl Spy {
+  pub fn drop(own self) -> void
+}
+pub fn apply(f: fn(i64) -> i64, n: i64) -> i64
+pub fn after_try(n: i64) -> i64
+pub fn fill(mut v: Vec<i64>, n: i64)
+```
+
+```jenny_test
+test "t_op" {
+  val a: Pt = Pt { x: 1 }
+  val b: Pt = Pt { x: 2 }
+  val c: Pt = a + b
+  assert(c.x == 3)
+}
+
+test "t_closure_cb" {
+  val k: i64 = 3
+  val g: fn(i64) -> i64 = fn[copy k](x: i64) -> i64 {
+    var s: i64 = 0
+    var i: i64 = 0
+    while i < x {
+      s = s + k
+      i = i + 1
+    }
+    return s
+  }
+  assert(apply(g, 4) == 12)
+}
+
+test "t_closure_direct" {
+  val g: fn(i64) -> i64 = fn(x: i64) -> i64 {
+    var s: i64 = 0
+    var i: i64 = 0
+    while i < x {
+      s = s + 1
+      i = i + 1
+    }
+    return s
+  }
+  assert(g(4) == 4)
+}
+
+test "t_try_in_loop" {
+  assert(after_try(5) == 3)
+}
+
+test "t_drop_outer" {
+  val s: Spy = Spy { id: 9 }
+  assert(s.id == 9)
+}
+
+test "t_outer_vec" {
+  var v: Vec<i64> = Vec.with_capacity(256)
+  v.push(1)
+  fill(mut v, 3)
+  assert(v.len() == 4)
+}
+```

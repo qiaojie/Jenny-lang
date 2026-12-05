@@ -1,0 +1,43 @@
+```jenny_decl
+module case
+import case.a
+import case.a.{helper}
+
+pub fn work(n: i64) -> i64
+pub fn calls_imported(n: i64) -> i64
+pub fn rec(n: i64) -> i64
+pub fn nested_continue(n: i64) -> i64
+pub fn nested_break(n: i64) -> i64
+```
+
+```jenny_test
+test "t_local" {
+  assert(work(10) == 45)
+}
+
+test "t_imported_direct" {
+  assert(helper(5) == 10)
+  assert(a.work(5) == 20)
+}
+
+test "t_imported_via_target" {
+  assert(calls_imported(5) == 30)
+}
+
+test "t_same_name" {
+  assert(work(10) == 45)
+  assert(a.work(10) == 90)
+}
+
+test "t_rec" {
+  assert(rec(6) == 21)
+}
+
+test "t_continue_outer" {
+  assert(nested_continue(4) == 4)
+}
+
+test "t_break_inner" {
+  assert(nested_break(4) == 4)
+}
+```

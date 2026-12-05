@@ -237,6 +237,12 @@ export interface Loaded {
   readonly allDecls?: Decls;
   /** Arena 后端静态检查发射与消除统计（默认不消除时 elided 均为 0） */
   readonly arenaStats: ArenaEmitterStats;
+  /** JrtProfiler 切片 A2：本次装载是否启用了 gen.ts 帧/循环/消检旁路钩子 */
+  readonly emitProfileHooks: boolean;
+  /** JrtProfiler 切片 A2：各输入文件（GenInput.file）经 stampInputs 后的精确模块键映射 */
+  readonly fileModKeys: Readonly<Record<string, string>>;
+  /** JrtProfiler 切片 A2：load 时绑定的默认目标模块键列表（可被 runOne 覆盖） */
+  readonly targetModKeys?: readonly string[];
   /** S2.6-3：GC 隐式守卫静态审计报告（供 --gc-guard-audit 与 U5 门禁消费） */
   readonly gcGuardAuditReport?: GcGuardAuditReport;
   /** S2.6-3：共用 GC 降级产物（供驱动 D330 根登记与 U8 校验） */
@@ -249,8 +255,9 @@ export function load(
   pkg: LoadedPackage | null = null,
   opts: RuntimeOptions = {},
   genOpts: GenOptions = {},
+  targetModKeys?: readonly string[],
 ): Loaded {
-  const { code, unsupported, typeQuery, arenaStats, gcGuardAuditReport, gcLower } = generateJs(inputs, pkg, genOpts);
+  const { code, unsupported, typeQuery, arenaStats, fileModKeys, gcGuardAuditReport, gcLower } = generateJs(inputs, pkg, genOpts);
   const allDecls = collectDecls(inputs.map((i) => i.ast));
   const install = runInNewContext(`(function () {\n${code}\n})()`, {}) as (
     rt: Runtime,
@@ -270,20 +277,33 @@ export function load(
     unsupported,
     allDecls,
     arenaStats,
+    emitProfileHooks: genOpts.emitProfileHooks === true,
+    fileModKeys,
+    ...(targetModKeys !== undefined ? { targetModKeys } : {}),
     gcGuardAuditReport,
     ...(gcLower !== null && gcLower !== undefined ? { gcLower } : {}),
   };
 }
 
 /** 执行一个零参函数并归类（蓝图测试与驱动共用）；本次运行记录的轻微级事件条数附在结果里（J2） */
-export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
+export function runOne(
+  ld: Loaded,
+  name: string,
+  fn: () => Value,
+  targetModKeys?: readonly string[],
+): TestOutcome {
   const before = ld.rt.minorEvents.length;
-  const o = runOneInner(ld, name, fn);
+  const o = runOneInner(ld, name, fn, targetModKeys);
   const minor = ld.rt.minorEvents.length - before;
   return minor > 0 ? { ...o, minor } : o;
 }
 
-function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
+function runOneInner(
+  ld: Loaded,
+  name: string,
+  fn: () => Value,
+  targetModKeys?: readonly string[],
+): TestOutcome {
   const rt = ld.rt;
   const mark = rt.mark();
   const externBefore = rt.externCalls;
@@ -292,7 +312,12 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const stackMark0 = rt.stackMark();
   const exclMark0 = rt.exclWatermark();
   rt.beginGcDomain();
-  rt.profBeginTest(name, tempMark0);
+  const effTargets = targetModKeys ?? ld.targetModKeys;
+  const activeTargets =
+    ld.emitProfileHooks && effTargets !== undefined && effTargets.length > 0
+      ? effTargets
+      : undefined;
+  rt.profBeginTest(name, tempMark0, activeTargets);
 
   let profFinalized = false;
   const finish = (outcome: TestOutcome): TestOutcome => {
@@ -980,16 +1005,34 @@ export function sampleValue(
  * 自动驱动一个自由函数：own 形参直接传值；只读与 mut 形参由驱动持有、借出位置——
  * 调用返回后驱动作用域退出，与“调用方仍是所有者”的真实执行一致
  */
-export function drive(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): TestOutcome {
-  return driveEx(ld, decl, d, variant).outcome;
+export function drive(
+  ld: Loaded,
+  decl: FnDecl,
+  d: Decls,
+  variant = 0,
+  targetModKeys?: readonly string[],
+): TestOutcome {
+  return driveEx(ld, decl, d, variant, targetModKeys).outcome;
 }
 
 /** 同 drive，另把返回值经 rt.val 压平成字符串——供矩阵 expectRet 断言返回值（R6：wrong-code 探针） */
-export function driveRet(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: TestOutcome; value: string | undefined } {
-  return driveEx(ld, decl, d, variant);
+export function driveRet(
+  ld: Loaded,
+  decl: FnDecl,
+  d: Decls,
+  variant = 0,
+  targetModKeys?: readonly string[],
+): { outcome: TestOutcome; value: string | undefined } {
+  return driveEx(ld, decl, d, variant, targetModKeys);
 }
 
-function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: TestOutcome; value: string | undefined } {
+function driveEx(
+  ld: Loaded,
+  decl: FnDecl,
+  d: Decls,
+  variant = 0,
+  targetModKeys?: readonly string[],
+): { outcome: TestOutcome; value: string | undefined } {
   const f = ld.fns[`@${decl.span.file}:${decl.span.startLine}:${decl.span.startCol}`] ?? ld.fns[decl.name];
   if (f === undefined) return { outcome: { name: decl.name, kind: "unrunnable", detail: "未生成" }, value: undefined };
   if (decl.typeParams.length > 0) return { outcome: { name: decl.name, kind: "unrunnable", detail: "泛型函数" }, value: undefined };
@@ -1052,7 +1095,7 @@ function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: Te
     });
     rt.exit(DS);
     return undefined;
-  });
+  }, targetModKeys);
   return { outcome, value: captured };
 }
 
