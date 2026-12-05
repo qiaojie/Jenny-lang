@@ -71,3 +71,19 @@
 
 - **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.2、§3.4、§3.5、§3.7 及 §3.13（`§5`/`§7.2`），重点核查：`A1`–`A16` 零重编、`R06 附录 A` 零漏行、`R07` 17 行卡片行序与 `KA`/`KB` 不写反、`core/00 §7.1`/`§7.2` 与 `next/02 §5`/`§7.2` 融合完整性、`R09 附录 A` 保留 `from` 第二动机判据；
 - **零债与示例核查**：在导出副本对 `R06`–`R09` 逐章重跑 `--check-file --zero-debt` 及诊断/属性扫检，确认原 `core/02:430` 与 `core/03:247` 混写块拆清且反例块 `expect=` 精准覆盖原规则。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（实施线，编码）
+- **规范提交**：`abae72aa`（新建 `docs/design/specs/reference/06`–`09_*.md` 4 份正式章，2,406 行 / 301,527 字节；旧规范卷、`R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账严格零改动）
+- **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-2-memory.md`](../log/tasks/T-20261205-spec-clean-2-memory.md)
+- **自检实测**：
+  - 单章零债机检（`R06`–`R09` 逐章 `--check-file --zero-debt`）：**4 / 4 退出码 `0`**，每章均为 `D1=0, D2=0, D3=0, D3f=0, D4=0, D5=0`；`R08` 拆清原 `core/02:430` 混写块与 `§4.5` 为 2 正例 + 16 独立 `expect=` 反例，`R09` 拆清原 `core/03:247` 混写块为 1 正例 + 8 独立 `expect=` 反例；
+  - 诊断码与 `@属性` 补盲扫检（`scanSpecDocs` / `scanSpecAttributes` 对照新 `R15`/`R16` 与旧 `next/08`/`next/09`）：**0 未登记诊断码、0 错全名、0 未登记 `@属性`**；
+  - 卫生与红线核对：0 删除线、0 混写块、0 处回链 `archive/` 或 `memory/draft/`、`A1`–`A16` 零重编、`R06 附录 A` `A.0`–`A.6` 零漏行、`R07` 17 行卡片行序完整且 `§7` 第 6 行 `KA` / 第 7 行 `KB` 准确；
+  - `node compiler/tools/docs_audit.ts --all`：退出码 `0`（核心文档 228 文件 `0` 失效链接，新建 4 章 `0` 失效链接）；
+  - 实施期回归：`cd compiler && node tools/regress.ts` **`46 / 46` 通过**（483.3 秒），`--catalog` **314 / 314 一致**；
+  - `node tools/preflight.ts --task T-20261205-spec-clean-2-memory --base develop`：随日志与汇总提交后在干净提交态复验确认退出码 `0`。
