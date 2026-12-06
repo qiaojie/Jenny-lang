@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
+| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -98,6 +98,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261206-std-lightweight-runner。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m38s
 - **相关产出**：提交 `f9de48bf`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-06 19:58:09 +09:00）
+
+- **做了什么**：上一轮退回，是因为自测有两处锁不住交接单要求的行为：规模探针每个点要单独装载，反向依赖要查到间接下游。这一轮实施方没有改实现，只补了三条测试，把我上轮的建议项也一并补上了。我把这三处故意改坏，每次都只有对应的新测试变红；全部 26 项自测和我上轮写的 13 条对抗探针都通过，所以判为已验收。唯一提醒：效果门禁只管被测模块本身的代码，测试代码里的打印等宿主操作不在拦截范围内，后续 Pilot 接线时要知道这一点。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m34s · 测试耗时 3m14s · Token 1.58M（in 18 / out 7.1k / think 632 / cache 1.54M） · $0.68 · 10 轮
+- **相关产出**：提交 `13de8ec8` · [docs/tests/2026-12-06_std_lightweight_runner_acceptance_rework.md](../../../tests/2026-12-06_std_lightweight_runner_acceptance_rework.md) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-06 19:58:11 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（3a487c05，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `3a487c05`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -105,16 +117,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261206-std-lightweight-runner · 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h54m（Agent 1h18m + 测试 36m31s）
-- **累计 Token 与费用**：agy 877.8k · claude 8.22M ($4.86)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h3m（Agent 1h23m + 测试 39m44s）
+- **累计 Token 与费用**：agy 877.8k · claude 9.80M ($5.54)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [详细流水](runs/T-20261206-std-lightweight-runner.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 本单同时修改了 compiler/src/check_file.ts 与 compiler/src/jenny_cli.ts（均属 E16X_FULL_TRIGGERS 敏感入口），实施期已补跑导出副本 spec_corpus --cross-check（3115×5 遍 + 16 条 CLI 抽检 0 差异），验收将自动触发 regress --full。
   - 保留了 compiler/src/check_file.ts:494 export function checkFile(...) 既有锚点，兼容 preflight_hooks_tickets_test.ts 的正则注入锁。
   - 现行 v0.2 属性登记表（R16）未登记 @unsafe，unsafe_sites 属工具层全 AST 纵深计数（与 --allow-effects Unsafe 分立，--allow-unsafe 不放行 E0112），已在 tools/README.md 明确标定。
   - 新增最小示范规模探针 benchmarks/std_probes/math_scale.jni 使全仓检查单元数增至 7706（ty_audit 0 冲突、regress 47/47 与 impact_scan 0 预测外变化均已实测通过）。
   - 本轮返工仅补齐 tools/tests/std_test_test.ts 三条测试锁（2k/2l/4e，同步收口阻断项 V4/V5 与建议项 V6），零实现代码改动；累计 7 刀撤回变异（M1～M4 + V4～V6）全部击杀。
+  - C1 效果门禁只统计目标模块函数与目标类型析构推导出的能力；只写在 jenny_test 测试体里的宿主效果不拦截（首轮探针 H12）。Orch-Std-4 接线时要知道这个口径。
+  - 首轮引用的既有 GC 审计缺陷 D384 仍开放，不计入本单；本轮新种子 640635001 没有任何缺陷。
+  - orchestrator_std_factory_test 用例 2.1 依赖真实 git 钩子，验收环境里和基线一样失败（首轮已报）；本轮编排器代码没有改动，未重跑。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §3 第 3 条要求受影响工具单测全绿。但 orchestrator_std_factory_test 的 2.1 依赖真实 git 钩子，在无 .git 的导出副本、基线副本和 -acc 验收 worktree 里都因钩子没有生效而失败，验收线复现不了实施方的 13/13。处理：只能对照基线确认两侧同样失败，判为环境因素，不退回。
 <!-- ORCH:END:human_summary -->
