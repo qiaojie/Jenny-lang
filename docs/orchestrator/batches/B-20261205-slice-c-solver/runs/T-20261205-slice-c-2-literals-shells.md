@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6796ee4b
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h50m（Agent 2h1m + 测试 48m39s）；消耗：agy 1.87M · claude 9.28M ($5.48)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6243407b
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h4m（Agent 2h14m + 测试 49m48s）；消耗：agy 1.87M · claude 14.22M ($7.51)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-06 20:10:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-06 20:36:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5c11fcfe |
 | 2026-12-06 20:43:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-2-literals-shells |
+| 2026-12-06 20:57:25 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261205-slice-c-solver/decisions/T-20261205-slice-c-2-literals-shells_Q1.md |
 
 ## 主控实测
 
@@ -28,12 +29,12 @@
 - verify：通过 @45ae3d1c（第 2 次，360.2s；regress 47/47）
 - 预检分步耗时：preflight 3m2s · regress 3m54s · regress --catalog 0s；合计 6m56s
 - preflight：退出码 0；regress 47/47；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 39s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 29s；合计 1m11s
-- regress --full --fast：47/47（全量复用 PREFLIGHT 在 190e7783 上的实测；E16x --full --fast 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 38s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 29s；合计 1m9s
 - patch_census：| 合计 | 78 | 29（+1） | 9 | 262（-2） | 127（-1） | 47 | 12 |
-- impact_scan：可比 8142 个，预测外 0 处
-- fuzz：种子 464971003，健全性缺陷 0/0
+- impact_scan：可比 8143 个，预测外 0 处
+- fuzz：种子 464971004，健全性缺陷 0/0
+- regress --full --fast：47/47（全量复用 PREFLIGHT 在 6796ee4b 上的实测；E16x --full --fast 本次实跑通过）
 
 ## 任务告知与需留意事项
 
