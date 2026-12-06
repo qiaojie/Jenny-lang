@@ -141,33 +141,41 @@ try {
     JSON.stringify(argsDual));
 
   // -------------------------------------------------------------------------
-  // [2] impact_scan.ts：双树缓存 + 2 核分片确定性
+  // [2] impact_scan.ts：双树缓存 + 2 核分片确定性（选 ≥ 32 文件的目录，真正命中 2 路分片路径）
   // -------------------------------------------------------------------------
-  console.log("\n[2] impact_scan.ts：双树缓存 + 2 核分片确定性");
+  console.log("\n[2] impact_scan.ts：双树缓存 + 2 核分片确定性（120 文件真实分片）");
   const cacheDir = join(tmp, "impact_cache");
   const jsonJ1 = join(tmp, "imp_j1.json");
-  const jsonJ2 = join(tmp, "imp_j2.json");
+  const jsonBaseWarm = join(tmp, "imp_warm.json");
+  const jsonSharded = join(tmp, "imp_sharded.json");
   const jsonHit = join(tmp, "imp_hit.json");
   const jsonRev = join(tmp, "imp_rev.json");
   const impScript = join(REPO, "compiler", "tools", "impact_scan.ts");
   const runImp = (extra: string[]): ReturnType<typeof spawnSync> =>
-    spawnSync(process.execPath, [impScript, REPO, REPO, "--filter", "compiler/tests/lexer", "--report-only", ...extra], { cwd: REPO, encoding: "utf8" });
+    spawnSync(process.execPath, [impScript, REPO, REPO, "--filter", "docs/tests/2026-11-14_s2_2_2_batch2_probes", "--report-only", ...extra], { cwd: REPO, encoding: "utf8" });
 
+  // 1) 单核基线；2) 预热基准缓存；3) 基准全命中 + 当前 2 核真分片（120 文件 >= 32 门槛，curWorkers=2）；4) 双树全命中；5) 倒序
   const rJ1 = runImp(["--jobs", "1", "--json", jsonJ1]);
-  const rJ2 = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonJ2]);
+  const rWarm = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--json", jsonBaseWarm]);
+  const rSharded = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonSharded]);
   const rHit = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonHit]);
   const rRev = runImp(["--jobs", "2", "--reverse", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonRev]);
   const rBad = runImp(["--cur-cache", cacheDir]);
 
   const resJ1 = rJ1.status === 0 ? JSON.parse(readFileSync(jsonJ1, "utf8")) : null;
-  const resJ2 = rJ2.status === 0 ? JSON.parse(readFileSync(jsonJ2, "utf8")) : null;
+  const resWarm = rWarm.status === 0 ? JSON.parse(readFileSync(jsonBaseWarm, "utf8")) : null;
+  const resSharded = rSharded.status === 0 ? JSON.parse(readFileSync(jsonSharded, "utf8")) : null;
   const resHit = rHit.status === 0 ? JSON.parse(readFileSync(jsonHit, "utf8")) : null;
   const resRev = rRev.status === 0 ? JSON.parse(readFileSync(jsonRev, "utf8")) : null;
-  expect("impact_scan --jobs 1 与 --jobs 2 输出 results 字节级完全一致",
-    rJ1.status === 0 && rJ2.status === 0 && resJ1 !== null && resJ1.comparable > 0 &&
-    JSON.stringify(resJ1.results) === JSON.stringify(resJ2.results),
-    "j1=" + rJ1.status + " j2=" + rJ2.status + " stderr=" + rJ2.stderr);
-  expect("impact_scan 第二次调用同时命中基准缓存与当前缓存（0 文件重检）且结果一致",
+  expect("impact_scan 可比文件数 >= 32（确保真正进入 2 核分片），且 --jobs 1 / 双树冷跑 / 基准命中+当前2核分片三份 results 字节级完全一致",
+    rJ1.status === 0 && rWarm.status === 0 && rSharded.status === 0 &&
+    resJ1 !== null && resJ1.comparable >= 32 &&
+    JSON.stringify(resJ1.results) === JSON.stringify(resWarm.results) &&
+    JSON.stringify(resJ1.results) === JSON.stringify(resSharded.results) &&
+    String(rSharded.stdout).includes("基准缓存命中 " + resSharded.comparable + " / " + resSharded.comparable) &&
+    String(rSharded.stdout).includes("当前缓存命中 0 / " + resSharded.comparable),
+    "comparable=" + resJ1?.comparable + " j1=" + rJ1.status + " sharded=" + rSharded.status + " stdout=" + String(rSharded.stdout).slice(-300));
+  expect("impact_scan 双树缓存全命中（0 文件重检）且结果一致",
     rHit.status === 0 && resHit !== null &&
     JSON.stringify(resHit.results) === JSON.stringify(resJ1.results) &&
     String(rHit.stdout).includes("当前缓存命中 " + resHit.comparable + " / " + resHit.comparable) &&
@@ -312,6 +320,32 @@ try {
   expect("编排会话外调用 orchestrator.ts verify 退出码 1 并提示仅在 IMPLEMENTING 会话内可用",
     codeNoEnv === 1 && outNoEnv.join("\n").includes("IMPLEMENTING"),
     outNoEnv.join("\n"));
+
+  // close() 等待在途处理器结束，且处理器内 req.isClosed() 变为 true（防孤儿 verify 跨阶段写状态）
+  let releaseLate!: () => void;
+  let lateStartedResolve!: () => void;
+  const lateStarted = new Promise<void>((r) => { lateStartedResolve = r; });
+  let sawClosedInHandler = false;
+  let handlerFinishedBeforeCloseResolved = false;
+  let closeResolved = false;
+  const srvClose = await startVerifyServer(async (req) => {
+    lateStartedResolve();
+    await new Promise<void>((r) => { releaseLate = r; });
+    sawClosedInHandler = req.isClosed();
+    handlerFinishedBeforeCloseResolved = !closeResolved;
+    return { ok: false, outcome: "fail", exitCode: 1, output: "discarded" };
+  });
+  const lateCall = runVerifyClient({ env: srvClose.env });
+  await lateStarted;
+  const closeP = srvClose.close().then(() => { closeResolved = true; });
+  // 等一个事件循环确认 close() 没有抢在 handler 结束前返回
+  await new Promise((r) => setTimeout(r, 30));
+  const stillWaitingBeforeRelease = !closeResolved && srvClose.isClosed();
+  releaseLate();
+  await Promise.all([closeP, lateCall]);
+  expect("verify_rpc close()：标记已关闭并等待在途 handler 结束后才返回，handler 内 req.isClosed() 为 true",
+    stillWaitingBeforeRelease && sawClosedInHandler && handlerFinishedBeforeCloseResolved && closeResolved,
+    JSON.stringify({ stillWaitingBeforeRelease, sawClosedInHandler, handlerFinishedBeforeCloseResolved, closeResolved }));
 
   // -------------------------------------------------------------------------
   // [6] 端到端：IMPLEMENTING 调 verify（脏→失败→修好通过→写日志）→ PREFLIGHT 秒级复用 → ACCEPTING 复用
@@ -537,9 +571,193 @@ try {
     JSON.stringify({ fcGate, fcRegress, fcPreflightHadSkipFormal }));
 
   // -------------------------------------------------------------------------
-  // [8] prompts.ts：实施提示词引导 node tools/orchestrator.ts verify 且保留既有口径
+  // [7b] 阻断缺陷回归锁：verify / regress 期间 HEAD 漂移或工作区变脏必须失败关闭且不返回任何缓存
   // -------------------------------------------------------------------------
-  console.log("\n[8] prompts.ts：实施提示词引导 verify 且保留“默认不跑 --full”");
+  console.log("\n[7b] 头部漂移与脏工作区回归锁：自检期间提交或改文件必须作废且不入账");
+  const rDrift = join(tmp, "drift_repo");
+  initGitRepo(rDrift);
+  put(rDrift, "compiler/src/d.ts", "export const d = 1;\n");
+  G(rDrift, ["add", "-A"]);
+  G(rDrift, ["commit", "-q", "-m", "base"]);
+  const dBase = G(rDrift, ["rev-parse", "HEAD"]).trim();
+  put(rDrift, "compiler/src/d.ts", "export const d = 2;\n");
+  G(rDrift, ["add", "-A"]);
+  G(rDrift, ["commit", "-q", "-m", "c1"]);
+  const dC1 = G(rDrift, ["rev-parse", "HEAD"]).trim();
+
+  // P1a：regress 期间在工作区提交新 commit C1b → runPreflightGate 必须判 fail 且不返回 regressCache / impact / formal
+  const driftCommitEnv: GateEnv = {
+    repoRoot: rDrift,
+    runner: {
+      ...mockRunner,
+      async runCommand(cwd, cmd) {
+        if (cmd.includes("tools/preflight.ts")) {
+          const m = /--json\s+'([^']+)'/.exec(cmd);
+          if (m !== null) {
+            writeFileSync(m[1]!, JSON.stringify({
+              task: "T-20261206-drift", base: dBase, mergeBase: dBase, head: dC1, exitCode: 0,
+              checks: [{ id: 6, name: "impact_scan 预测比对", status: "pass", lines: ["预测清单来自 docs/log/tasks/T-20261206-drift.md 的 impact-predict 代码块"], durationMs: 10 }],
+              impact: { compared: 100, unexpected: [], predictedButUnchanged: [] },
+              formal: { mode: "lean", status: "pass", triggeredBy: ["formal/x.lean"], exitCode: 0, checks: [{ id: "X1", status: "pass" }], envMissing: [], durationMs: 10 },
+            }));
+          }
+          return { code: 0, stdout: "ok", stderr: "" };
+        }
+        if (cmd.includes("node tools/regress.ts --catalog")) return { code: 0, stdout: "ok", stderr: "" };
+        if (cmd.includes("node tools/regress.ts")) {
+          // 模拟 Agent 在 regress 执行期间又提交了未测代码 C1b
+          put(rDrift, "compiler/src/d.ts", "export const d = 999;\n");
+          G(rDrift, ["add", "-A"]);
+          G(rDrift, ["commit", "-q", "-m", "untested c1b during regress"]);
+          return { code: 0, stdout: "| E1 | a | ✅ | 0.1s | ok |\n47 / 47 项通过\n", stderr: "" };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const gDriftCommit = await runPreflightGate(driftCommitEnv, { worktree: rDrift, taskId: "T-20261206-drift", baseRef: dBase, skipClosure: true });
+  expect("P1a：regress 期间发生新提交（HEAD 漂移）→ 失败关闭，不返回 regressCache / impact / formal",
+    gDriftCommit.outcome === "fail" &&
+    gDriftCommit.regressCache === undefined &&
+    gDriftCommit.impact === undefined &&
+    gDriftCommit.formal === undefined &&
+    gDriftCommit.tail.includes("HEAD"),
+    JSON.stringify(gDriftCommit));
+
+  // P1b：regress 期间工作区出现未提交脏改动 → 同样失败关闭且不返回任何缓存
+  const dC1b = G(rDrift, ["rev-parse", "HEAD"]).trim();
+  const driftDirtyEnv: GateEnv = {
+    repoRoot: rDrift,
+    runner: {
+      ...mockRunner,
+      async runCommand(_cwd, cmd) {
+        if (cmd.includes("tools/preflight.ts")) {
+          const m = /--json\s+'([^']+)'/.exec(cmd);
+          if (m !== null) {
+            writeFileSync(m[1]!, JSON.stringify({
+              task: "T-20261206-drift", base: dBase, mergeBase: dBase, head: dC1b, exitCode: 0,
+              checks: [],
+              formal: { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 },
+            }));
+          }
+          return { code: 0, stdout: "ok", stderr: "" };
+        }
+        if (cmd.includes("node tools/regress.ts --catalog")) return { code: 0, stdout: "ok", stderr: "" };
+        if (cmd.includes("node tools/regress.ts")) {
+          put(rDrift, "compiler/src/d.ts", "export const d = 1000;\n");
+          return { code: 0, stdout: "| E1 | a | ✅ | 0.1s | ok |\n47 / 47 项通过\n", stderr: "" };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const gDriftDirty = await runPreflightGate(driftDirtyEnv, { worktree: rDrift, taskId: "T-20261206-drift", baseRef: dBase, skipClosure: true });
+  expect("P1b：regress 期间工作区产生未提交脏改动 → 失败关闭，不返回 regressCache / impact / formal",
+    gDriftDirty.outcome === "fail" &&
+    gDriftDirty.regressCache === undefined &&
+    gDriftDirty.impact === undefined &&
+    gDriftDirty.formal === undefined &&
+    gDriftDirty.tail.includes("未提交改动"),
+    JSON.stringify(gDriftDirty));
+
+  // P1c：端到端验证“会话已退出但 verify 仍在途”→ close() 等其收尾，迟到结果被丢弃且不入账，PREFLIGHT 照常实跑 regress
+  const lateRoot = join(tmp, "late_repo");
+  const lateBare = join(tmp, "late_bare.git");
+  const lateWts = join(tmp, "late_wts");
+  initGitRepo(lateRoot);
+  put(lateRoot, "compiler/src/z.ts", "export const z = 1;\n");
+  put(lateRoot, "docs/handoff/T-20261206-late.md", "# T-20261206-late\n\n## 任务内容\n验证迟到 verify 不写状态。\n");
+  put(lateRoot, "docs/orchestrator/batches/B-20261206-late/batch.json", JSON.stringify({
+    schema_version: 1,
+    batch_id: "B-20261206-late",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "agy", impl_agent_id: "agy-code",
+      accept_cli: "claude", accept_agent_id: "claude-acceptance",
+      max_preflight_retries: 2, max_auto_rework: 1,
+      impl_timeout_sec: 120, accept_timeout_sec: 120,
+    },
+    tasks: [{ id: "T-20261206-late", title: "迟到 verify 拦截", handoff_path: "docs/handoff/T-20261206-late.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(lateRoot, "docs/orchestrator/batches/B-20261206-late/plan.md", "# B-20261206-late\n\n- T-20261206-late\n");
+  G(lateRoot, ["add", "-A"]);
+  G(lateRoot, ["commit", "-q", "-m", "init"]);
+  G(tmp, ["clone", "-q", "--bare", lateRoot, lateBare]);
+  G(lateRoot, ["remote", "add", "origin", lateBare]);
+  G(lateRoot, ["fetch", "-q", "origin"]);
+
+  let lateRegressStartedResolve!: () => void;
+  const lateRegressStarted = new Promise<void>((r) => { lateRegressStartedResolve = r; });
+  let lateRegressCalls = 0;
+  const lateClientHolder: { p: Promise<{ exitCode: number; output: string }> | null } = { p: null };
+  const lateRunner: WorkerRunner = {
+    ...mockRunner,
+    async prepareWorkspace(taskId, baseRef): Promise<PrepareResult> {
+      const wt = join(lateWts, "orch-" + taskId);
+      const branch = "orch/" + taskId;
+      mkdirSync(lateWts, { recursive: true });
+      G(lateRoot, ["worktree", "add", "--no-track", "-b", branch, wt, baseRef]);
+      return { worktreePath: wt, branch, reused: false };
+    },
+    async runCommand(cwd, cmd) {
+      if (cmd.includes("node tools/regress.ts --catalog")) return { code: 0, stdout: "catalog 一致\n", stderr: "" };
+      if (cmd.includes("node tools/regress.ts")) {
+        lateRegressCalls++;
+        if (lateRegressCalls === 1) {
+          lateRegressStartedResolve();
+          // 等待足够久，让 Agent 先退出、doImplementing 进入 finally 调 verifySrv.close()
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        return { code: 0, stdout: "| E1 | a | ✅ | 0.1s | ok |\n47 / 47 项通过\n", stderr: "" };
+      }
+      return mockRunner.runCommand(cwd, cmd, 60);
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "";
+      if (stage === "IMPLEMENTING") {
+        put(opts.cwd, "compiler/src/z.ts", "export const z = 2;\n");
+        put(opts.cwd, "docs/log/tasks/T-20261206-late.md", "# 日志\n");
+        put(opts.cwd, "docs/handoff/T-20261206-late.md", "# T-20261206-late\n\n## 任务内容\n验证。\n\n## 完成情况汇总\n完成。\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] feat(compiler): z=2\n\nAgent: agy-code\nTask: T-20261206-late\n"]);
+        // 发起 verify 但不等其结束，直接返回 PASS（模拟客户端超时后会话结束）
+        lateClientHolder.p = runVerifyClient({ env: opts.env });
+        await lateRegressStarted;
+        const sha = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+        return { code: 0, receipt: { verdict: "PASS", summary: "直接返回", commit: sha, unexpected_notes: [] }, sessionId: "late-s1", rawLogPath: "" };
+      }
+      if (stage === "ACCEPTING") {
+        put(opts.cwd, "docs/tests/2026-12-06_late_acceptance.md", "# 报告\n");
+        put(opts.cwd, "docs/handoff/T-20261206-late.md", readFileSync(join(opts.cwd, "docs/handoff/T-20261206-late.md"), "utf8") + "\n## 验收结论\n- **结论：** 已验收\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[claude-acceptance] docs(tests): 验收\n\nAgent: claude-acceptance\nTask: T-20261206-late\n"]);
+        const sha = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+        return { code: 0, receipt: { verdict: "PASS", summary: "已验收", commit: sha, unexpected_notes: [] }, sessionId: "late-acc", rawLogPath: "" };
+      }
+      return { code: 1, error: "unexpected stage " + stage, rawLogPath: "" };
+    },
+  };
+  const lateLogs: string[] = [];
+  const lateCtx = createContext({ root: lateRoot, batchId: "B-20261206-late", runner: lateRunner, notifier: noopNotifier, opts: { log: (s) => lateLogs.push(s) } });
+  await runBatch(lateCtx);
+  const lateClientRes = lateClientHolder.p === null ? null : await lateClientHolder.p;
+  const tLate = lateCtx.state.tasks["T-20261206-late"]!;
+  expect("P1c：实施会话提前结束后，在途 verify 结果被丢弃且不写状态，PREFLIGHT 重新实跑 regress（总 regressCalls === 2）",
+    lateClientRes !== null && lateClientRes.exitCode === 1 && lateClientRes.output.includes("已丢弃") &&
+    lateLogs.some((l) => l.includes("丢弃在途 verify")) &&
+    lateRegressCalls === 2 &&
+    !(tLate.measurements["preflight"] ?? "").includes("复用") &&
+    tLate.state === "READY_TO_MERGE",
+    JSON.stringify({ lateClientRes, lateRegressCalls, preflight: tLate.measurements["preflight"], state: tLate.state }));
+
+  // -------------------------------------------------------------------------
+  // [8] prompts.ts：实施提示词引导 verify、交代超时与静止要求，且保留“默认不跑 --full”
+  // -------------------------------------------------------------------------
+  console.log("\n[8] prompts.ts：实施提示词引导 verify、交代超时/不后台化/不改工作区且保留“默认不跑 --full”");
   const pImpl = promptImplementing({
     batchId: "B-20261206-p",
     task: { id: "T-20261206-p", title: "提示词", handoff_path: "docs/handoff/T-20261206-p.md", step0_required: false, depends_on: [] },
@@ -549,11 +767,15 @@ try {
     baseRef: "origin/develop",
     agentId: "agy-code",
   }, { rework: false });
-  expect("promptImplementing 引导 node tools/orchestrator.ts verify 且保留“默认不跑 --full”与 fuzz_seeds.json 规则",
+  expect("promptImplementing 引导 node tools/orchestrator.ts verify、写明 5～10 分钟与 ≥ 15 分钟超时/不要后台化/返回前不要改动工作区，并保留“默认不跑 --full”与 fuzz_seeds.json 规则",
     pImpl.includes("node tools/orchestrator.ts verify") &&
+    pImpl.includes("5～10 分钟") &&
+    pImpl.includes("≥ 15 分钟") &&
+    pImpl.includes("不要后台化") &&
+    pImpl.includes("返回前不要改动或提交工作区") &&
     pImpl.includes("默认不跑 --full") &&
     pImpl.includes("docs/orchestrator/batches/B-20261206-p/fuzz_seeds.json"),
-    pImpl.slice(pImpl.indexOf("收尾必做"), pImpl.indexOf("收尾必做") + 1200));
+    pImpl.slice(pImpl.indexOf("收尾必做"), pImpl.indexOf("收尾必做") + 1400));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

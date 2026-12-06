@@ -24,7 +24,7 @@ import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../prefli
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, withHeavyGateLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { runPackedModuleCodingLoop, type CompilerRunnerFn, type SessionFactoryFn } from "./compiler_loop.ts";
-import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, regressModeLabel, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
+import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, listWorktreeDirty, regressModeLabel, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderRateLimitCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStdAccepting, promptStdDesigning, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
@@ -1353,11 +1353,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   let verifyMsInTurn = 0;
   // 会话级临时 Verify RPC：仅绑定 127.0.0.1 + 随机 256-bit Token，由主控亲自抢锁跑门禁并入账（不可伪造）
   const verifySrv = await startVerifyServer(async (req): Promise<VerifyResponse> => {
-    const st = git(wt, ["status", "--porcelain"]);
-    const dirty = st.out.split("\n").filter((l) => l.trim() !== "").filter((l) => {
-      const p = l.slice(3);
-      return p !== "jenny.code-workspace" && !p.startsWith(".orchestrator/");
-    });
+    const dirty = listWorktreeDirty(wt);
     if (dirty.length > 0) {
       return {
         ok: false,
@@ -1391,11 +1387,22 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
       { onWait: (h, ms) => { log(ctx, t.id + "：[实施自检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
     );
     const elapsedMs = Math.max(0, nowOf(ctx).getTime() - t0);
-    verifyMsInTurn += elapsedMs;
-    t.testMsTotal = (t.testMsTotal ?? 0) + elapsedMs;
     const elapsedText = (elapsedMs / 1000).toFixed(1) + "s";
 
-    if (g.outcome === "pass") {
+    // 会话关闭防线：会话已关闭时绝对不改写任务状态或落盘，丢弃迟到结果
+    if (req.isClosed()) {
+      log(ctx, t.id + "：[实施自检] ⚠ 实施会话已结束，丢弃在途 verify（@" + shortSha + "）的结果且不入账");
+      return { ok: false, outcome: "fail", exitCode: 1, output: "verify：实施会话已结束，本次结果已丢弃不入账。" };
+    }
+
+    verifyMsInTurn += elapsedMs;
+    t.testMsTotal = (t.testMsTotal ?? 0) + elapsedMs;
+
+    // 提交漂移双保险防线：结束时再次比对 HEAD 与工作区洁净，任何漂移或脏改动均失败关闭、不入账
+    const headNow = headOf(wt);
+    const dirtyNow = listWorktreeDirty(wt);
+    const drifted = headNow !== headSha || dirtyNow.length > 0;
+    if (g.outcome === "pass" && !drifted) {
       if (g.regressCache !== undefined) t.lastPreflightRegress = g.regressCache;
       else delete t.lastPreflightRegress;
       if (g.formal !== undefined && g.formal.status !== "fail") t.lastPreflightFormal = g.formal;
@@ -1417,15 +1424,18 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
       return { ok: true, outcome: "pass", exitCode: 0, output: outLines.join("\n") };
     }
 
-    // 失败关闭：未通过时清掉过期的通过缓存，避免后续 PREFLIGHT 误复用旧提交
+    // 失败关闭：未通过或自检期间工作区/HEAD 变化时清掉过期的通过缓存，避免后续 PREFLIGHT 误复用旧提交
     delete t.lastPreflightRegress;
     delete t.lastPreflightImpact;
-    if (g.formal !== undefined && g.formal.status === "pass") t.lastPreflightFormal = g.formal;
+    if (!drifted && g.formal !== undefined && g.formal.status === "pass") t.lastPreflightFormal = g.formal;
     else delete t.lastPreflightFormal;
-    t.measurements["verify"] = (g.outcome === "impact2" ? "预测外影响(exit 2)" : "未通过") + " @" + shortSha + "（第 " + verifyAttempts + " 次，" + elapsedText + "）";
+    const driftReason = drifted
+      ? "自检期间工作区或 HEAD 发生变化（起始 " + shortSha + " → 当前 " + shortOf(headNow) + "，脏改动 " + dirtyNow.length + " 处），本次结果作废不入账"
+      : "";
+    t.measurements["verify"] = (drifted ? "工作区漂移作废" : g.outcome === "impact2" ? "预测外影响(exit 2)" : "未通过") + " @" + shortSha + "（第 " + verifyAttempts + " 次，" + elapsedText + "）";
     save(ctx, t);
 
-    if (g.outcome === "impact2") {
+    if (!drifted && g.outcome === "impact2") {
       return {
         ok: false,
         outcome: "impact2",
@@ -1445,9 +1455,9 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
       exitCode: 1,
       output: [
         "❌ verify 未通过（提交 " + shortSha + "，耗时 " + elapsedText + (g.regress === undefined ? "" : "；regress " + g.regress) + "）：",
-        g.tail,
+        drifted ? driftReason : g.tail,
         "",
-        "请在当前会话直接修复、提交后重跑 `node tools/orchestrator.ts verify`。",
+        "请保持工作区干净静止后修复、提交并重跑 `node tools/orchestrator.ts verify`。",
       ].join("\n"),
     };
   });

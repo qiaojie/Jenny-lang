@@ -16,6 +16,8 @@ export const VERIFY_TOKEN_ENV = "JENNY_ORCH_VERIFY_TOKEN";
 
 export interface VerifyRequest {
   readonly fullPreflight: boolean;
+  /** 供处理器在写回主控状态前检查当前会话是否已关闭（已关闭须丢弃结果，防止孤儿 verify 污染下一阶段状态） */
+  readonly isClosed: () => boolean;
 }
 
 export interface VerifyResponse {
@@ -29,6 +31,8 @@ export interface VerifyServer {
   readonly url: string;
   readonly token: string;
   readonly env: Record<string, string>;
+  isClosed(): boolean;
+  /** 标记关闭、停止接收新请求并等待在途处理器执行完毕后再返回（不留孤儿 verify 跨阶段改写状态） */
   close(): Promise<void>;
 }
 
@@ -57,6 +61,10 @@ export async function startVerifyServer(
 ): Promise<VerifyServer> {
   const token = randomBytes(32).toString("hex");
   let busy = false;
+  let closed = false;
+  let inFlight: Promise<void> | null = null;
+
+  const isClosed = (): boolean => closed;
 
   const server = http.createServer((req, res) => {
     const method = req.method ?? "";
@@ -69,6 +77,15 @@ export async function startVerifyServer(
     const prefix = "Bearer ";
     if (!auth.startsWith(prefix) || !tokenMatches(auth.slice(prefix.length), token)) {
       sendJson(res, 403, { error: "forbidden" });
+      return;
+    }
+    if (closed) {
+      sendJson(res, 503, {
+        ok: false,
+        outcome: "fail",
+        exitCode: 1,
+        output: "verify：本次实施会话已关闭，拒绝新请求。",
+      } satisfies VerifyResponse);
       return;
     }
     if (busy) {
@@ -86,6 +103,15 @@ export async function startVerifyServer(
       if (raw.length < 65536) raw += chunk;
     });
     req.on("end", () => {
+      if (closed) {
+        sendJson(res, 503, {
+          ok: false,
+          outcome: "fail",
+          exitCode: 1,
+          output: "verify：本次实施会话已关闭，拒绝新请求。",
+        } satisfies VerifyResponse);
+        return;
+      }
       if (busy) {
         sendJson(res, 409, {
           ok: false,
@@ -106,22 +132,26 @@ export async function startVerifyServer(
         }
       }
       busy = true;
-      handler({ fullPreflight })
+      const run = handler({ fullPreflight, isClosed })
         .then((result) => {
-          sendJson(res, 200, result);
+          if (!res.writableEnded) sendJson(res, 200, result);
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
-          sendJson(res, 500, {
-            ok: false,
-            outcome: "fail",
-            exitCode: 1,
-            output: "verify：主控执行异常：" + msg,
-          } satisfies VerifyResponse);
+          if (!res.writableEnded) {
+            sendJson(res, 500, {
+              ok: false,
+              outcome: "fail",
+              exitCode: 1,
+              output: "verify：主控执行异常：" + msg,
+            } satisfies VerifyResponse);
+          }
         })
         .finally(() => {
           busy = false;
+          if (inFlight === run) inFlight = null;
         });
+      inFlight = run;
     });
   });
 
@@ -148,11 +178,18 @@ export async function startVerifyServer(
     url,
     token,
     env: { [VERIFY_URL_ENV]: url, [VERIFY_TOKEN_ENV]: token },
-    close(): Promise<void> {
-      return new Promise((resolve) => {
+    isClosed,
+    async close(): Promise<void> {
+      closed = true;
+      // 先停止接收新连接；等待在途 handler 结束后再关连接，确保不留孤儿 verify 跨阶段写状态
+      const closing = new Promise<void>((resolve) => {
         server.close(() => resolve());
-        if (typeof server.closeAllConnections === "function") server.closeAllConnections();
       });
+      if (inFlight !== null) {
+        try { await inFlight; } catch { /* 已在 run 内部捕获 */ }
+      }
+      if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+      await closing;
     },
   };
 }

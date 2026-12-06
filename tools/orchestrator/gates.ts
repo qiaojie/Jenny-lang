@@ -265,6 +265,32 @@ function readJsonFile(p: string): unknown {
   try { return JSON.parse(readFileSync(p, "utf8")) as unknown; } catch { return undefined; }
 }
 
+/** 查工作区是否有未提交改动或未忽略的未追踪文件（排除 jenny.code-workspace 与 .orchestrator/；git 失败时失败关闭） */
+export function listWorktreeDirty(wt: string): string[] {
+  const st = git(wt, ["status", "--porcelain"]);
+  if (st.code !== 0) return ["（git status 失败：" + st.err.trim() + "）"];
+  return st.out.split("\n").filter((l) => l.trim() !== "").filter((l) => {
+    const p = l.slice(3);
+    return p !== "jenny.code-workspace" && !p.startsWith(".orchestrator/");
+  });
+}
+
+/** 检查自检开始时的被测提交 headBefore 是否在执行期间发生漂移或产生未提交脏改动；有变化时返回失败关闭说明 */
+function checkWorktreeDrift(wt: string, headBefore: string): string | null {
+  if (!/^[0-9a-f]{40}$/.test(headBefore)) {
+    return "自检期间无法解析起始 HEAD（非 40 位提交号），本次结果作废，不入账。";
+  }
+  const headAfter = git(wt, ["rev-parse", "HEAD"]).out.trim();
+  const dirtyAfter = listWorktreeDirty(wt);
+  if (headAfter !== headBefore || dirtyAfter.length > 0) {
+    const reasons: string[] = [];
+    if (headAfter !== headBefore) reasons.push("HEAD 从 " + headBefore.slice(0, 8) + " 变为 " + (headAfter === "" ? "<空>" : headAfter.slice(0, 8)));
+    if (dirtyAfter.length > 0) reasons.push("工作区出现 " + dirtyAfter.length + " 处未提交改动：" + dirtyAfter.slice(0, 5).join("；"));
+    return "自检期间工作区或 HEAD 发生变化（" + reasons.join("；") + "），本次结果作废且不入账；请保持工作区静止后重试。";
+  }
+  return null;
+}
+
 export async function runPreflightGate(env0: GateEnv, o: {
   worktree: string;
   taskId: string;
@@ -316,24 +342,35 @@ export async function runPreflightGate(env0: GateEnv, o: {
     const fm = formal === null ? {} : { formal };
     const impact = pf.code === 0 ? readPreflightImpact(pfReport) : null;
     const im = impact === null ? {} : { impact };
-    if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
-    if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
+    if (pf.code === 2) {
+      const drift = checkWorktreeDrift(o.worktree, headBefore);
+      if (drift !== null) return { outcome: "fail", preflightCode: 2, tail: drift, ...voidNote };
+      return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
+    }
+    if (pf.code !== 0) {
+      const drift = checkWorktreeDrift(o.worktree, headBefore);
+      if (drift !== null) return { outcome: "fail", preflightCode: pf.code, tail: drift, ...voidNote };
+      return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
+    }
     if (sw.skip) {
       env.log?.("⏭ regress：按批次开关 skip_regress 跳过（改动 " + changedCount + " 个文件都不在回归输入范围）");
       const cat0 = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
+      const drift0 = checkWorktreeDrift(o.worktree, headBefore);
+      if (drift0 !== null) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", tail: drift0, ...voidNote };
       if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm, ...im, ...pfs };
       return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm, ...im, ...pfs };
     }
     // 上一轮全绿的 47 项能否沿用：那棵树与当前树之间只差回归中性路径（verify 后补写日志、返工只改文档、对齐基准只带来文档）
     const prev = o.previousRegress;
     if (prev !== undefined && prev.suites.length > 0 && prev.suites.every((s) => s.ok)) {
-      const head0 = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
-      const ru = regressReusable(o.worktree, prev.headCommit, head0);
-      if (ru.ok && /^[0-9a-f]{40}$/.test(head0)) {
+      const ru = regressReusable(o.worktree, prev.headCommit, headBefore);
+      if (ru.ok && /^[0-9a-f]{40}$/.test(headBefore)) {
         const short = prev.headCommit.slice(0, 8);
         env.log?.("♻ regress：复用 " + short + " 的全绿结果（其后改动 " + ru.files.length + " 个文件都不在回归输入范围）");
         const catR = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
         const text = prev.summary + "（复用 " + short + "）";
+        const driftR = checkWorktreeDrift(o.worktree, headBefore);
+        if (driftR !== null) return { outcome: "fail", preflightCode: 0, regress: text, tail: driftR, ...voidNote };
         if (catR.code !== 0) return { outcome: "fail", preflightCode: 0, regress: text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catR.stdout + "\n" + catR.stderr, 30), ...fm, ...im, ...pfs, ...voidNote };
         return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...im, ...pfs, ...voidNote };
       }
@@ -342,12 +379,16 @@ export async function runPreflightGate(env0: GateEnv, o: {
     const slow = slowestRegressSuites(rg.stdout);
     if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
+    const driftRg = checkWorktreeDrift(o.worktree, headBefore);
+    if (driftRg !== null) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: driftRg, ...voidNote };
     if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...pfs, ...voidNote };
     const cat = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
+    const driftCat = checkWorktreeDrift(o.worktree, headBefore);
+    if (driftCat !== null) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: driftCat, ...voidNote };
     if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm, ...im, ...pfs, ...voidNote };
-    const head = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
     const suites = parseRegressSuites(rg.stdout);
-    const rc = /^[0-9a-f]{40}$/.test(head) && suites.length > 0 && suites.every((s) => s.ok) ? { regressCache: { headCommit: head, summary: rs.text, suites } } : {};
+    // 严格钉死在开始时的被测提交 headBefore，绝不把回归结束后漂移到的新 HEAD 记成全绿
+    const rc = /^[0-9a-f]{40}$/.test(headBefore) && suites.length > 0 && suites.every((s) => s.ok) ? { regressCache: { headCommit: headBefore, summary: rs.text, suites } } : {};
     return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...im, ...rc, ...pfs, ...voidNote };
   } finally {
     rmSync(join(report, ".."), { recursive: true, force: true });
