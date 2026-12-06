@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 392,
+    "D": 393,
     "T": 19,
     "G": 59,
     "AF": 1,
@@ -811,6 +811,14 @@
       ],
       "task": "T-20261205-slice-c-3-single-pass-inst",
       "at": "2026-12-06T16:23:55.663Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D393"
+      ],
+      "task": "T-20261205-slice-c-4-explicit-stack-perf",
+      "at": "2026-12-06T19:16:02.105Z"
     }
   ]
 }
