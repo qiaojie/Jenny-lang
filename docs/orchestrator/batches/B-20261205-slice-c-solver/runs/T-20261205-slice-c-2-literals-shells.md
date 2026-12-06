@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6243407b
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6358b028
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 3h4m（Agent 2h14m + 测试 49m48s）；消耗：agy 1.87M · claude 14.22M ($7.51)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-12-06 20:36:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5c11fcfe |
 | 2026-12-06 20:43:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-2-literals-shells |
 | 2026-12-06 20:57:25 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261205-slice-c-solver/decisions/T-20261205-slice-c-2-literals-shells_Q1.md |
+| 2026-12-06 20:59:53 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按建议 |
 
 ## 主控实测
 
