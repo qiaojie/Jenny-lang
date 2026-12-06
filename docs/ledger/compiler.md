@@ -183,6 +183,8 @@
 | [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 开放 | `S4.1a` 关闭（默认模式由 `E0109` 门禁阻断） |
 | [**D386**](#d386) | 用户常量泛型结构体 `struct S<T, const N: isize>` 的 `impl<T, const N: isize> S<T, N>` 实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self`/`own self`/`FlowImpl`（`E0106`/`E0211`/`E0201`/`E0202`），默认模式零诊断放行，`jrt` 报 `[STALE_REF]` / `[READ_MOVED]` | `P-39 v1.1` `SmallVec<T, const N: isize>` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | verify/borrow_cfg/types.ts `selectMethodSig` / `matchCorePattern`（常量泛型形参绑定） | 🔴 Major | 开放 | 待排期（`C99-0` 及 `P39-1` 前清零） |
 | [**D387**](#d387) | 返回独占视图（`mut []T` / `mut dyn`）的函数带有 `ensures` 后置契约子句时，`gen.ts` / `jrt` 在退出后置契约作用域（`rt.exit`）时提前弹出返回切片的独占借用标签，`check` 零诊断，`jrt` 调用方读写该切片误报 `EXCLUSIVE_VIOLATION: 经已释放的独占借用标签` | `P-39 v1.1` `SmallVec` `as_mut_slice` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | backend/js/gen.ts（`ensures` 包装返回值）+ runtime/jrt.ts `exit` 独占标签生命周期 | 🟡 Minor | 开放 | 待排期（假故障，无内存损坏） |
+| [**D388**](#d388) | `??` 左侧是全字面量的二元算术（非可空，如 `(1 + 1) ?? 2.5`、`(1 << 1) ?? 2.5`）、右侧是浮点字面量、整体进 `f64` 去向时 `check` 零诊断，`jrt` 运行期 `illtyped`“int 不能定型为 f64”；`1 ?? 2.5`、`x ?? 2.5`（`x: i64`，报 `E0345`）表现正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V01_coalesce_lit_binary_float`；merge-base `23dbe008` 基线同样复现） | decl_check `??` 壳左侧字面量算术定型 / 右侧合流 | 🟡 Minor | 开放 | 待排期（基线既有，与切片 C-2 移位根因独立；建议随切片 C 后续单） |
+| [**D389**](#d389) | 字面量左操作数、非字面量移位量的移位（`1 << x`，`x: i64`）放在无期望元组分量 / 数组元素里（`(1 << x, 2).p0`、`[1 << x][0]`）时误报 `E0348` 能力缺口；`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V02_shift_var_amount_tuple`；merge-base `23dbe008` 基线同样复现） | decl_check 字面量容器定型（`solver.ts` 只读求解 / `synth` 元组与数组） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随切片 C 后续单） |
 
 ## 条目详情
 
@@ -2693,6 +2695,32 @@
 - **修法 / 关闭条件**：在 `gen.ts` / `jrt.ts` 处理带 `ensures` 函数的返回路径时，与普通无 `ensures` 函数返回路径保持一致，保留返回独占视图所携带的活跃借用标签并移交给调用方接收槽；补 `ensures` + `mut []T` / `mut dyn` 返回值读写正例回归后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 实测发现，`develop` `2fac4229` 基线复现）
+
+### D388
+
+> **`??` 左侧为全字面量二元算术、右侧为浮点字面量时进 `f64` 去向零诊断放行，`jrt` illtyped**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-2-literals-shells` 返工复核检出（报告 [`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/V01_coalesce_lit_binary_float.jn`）
+- **归属**：`compiler/src/verify/decl_check/`（`??` 壳：左侧非可空字面量算术的定型与右侧浮点合流）
+- **运行违例**：是（类型层：`check` 接受、`jrt` 报 `illtyped`）
+- **现象**：`fn h() -> f64 { return (1 + 1) ?? 2.5 }` 与 `return (1 << 1) ?? 2.5` 零诊断，`jenny run` 报 `illtyped  jrt：int 不能定型为 f64`；`return 1 ?? 2.5`、`return (if true { 1 } else { 2 }) ?? 2.5` 可执行通过；`return x ?? 2.5`（`x: i64`）报 `E0345`
+- **复现**：merge-base `23dbe008` 与 `T-20261205-slice-c-2-literals-shells` 待验树 `d01a29f7` 两侧相同
+- **修法 / 关闭条件**：`??` 左侧算术结果与整体去向的定型须一致（左侧字面量算术若定型为整数，则整体与右侧浮点按 `R02 §1.1` 合流规则拒绝；若随期望定型为 `f64`，则写入 Core 的类型须同为 `f64`），补 `check` 反例或可执行正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 返工复核检出；基线既有，与切片 C-2 移位根因独立，不计入本单 `soundness_defects`）
+
+### D389
+
+> **字面量移位 `1 << x`（`x` 非字面量）在无期望元组分量 / 数组元素位误报 `E0348`**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-2-literals-shells` 返工复核检出（报告 [`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/V02_shift_var_amount_tuple.jn`）
+- **归属**：`compiler/src/verify/decl_check/`（无期望容器字面量里的移位定型）
+- **运行违例**：否（合法程序被拒，能力缺口）
+- **现象**：`return (1 << x, 2).p0`、`return [1 << x][0]`（`x: i64`）报 `E0348_TYPE_NOT_PROVABLE`；`(1 << 3, 2).p0`、`(x << 1, 1 << 1).p1`、`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 均正常
+- **复现**：merge-base `23dbe008` 与待验树 `d01a29f7` 两侧相同（`(1 << x).as<i64>()` 在基线也报 `E0348`，待验树已通过）
+- **修法 / 关闭条件**：无期望元组 / 数组元素位的字面量左操作数移位按左操作数自然型定型，补正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 返工复核检出；基线既有误拒，不计入本单 `soundness_defects`）
 
 ## 临时措施
 

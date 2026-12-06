@@ -5,7 +5,7 @@ ROOT="${1:?}"; shift
 DIR="$(cd "$(dirname "$0")" && pwd)"
 J="$ROOT/compiler/src/jenny.ts"
 fail=0
-targets=("$@"); [ ${#targets[@]} -eq 0 ] && targets=("$DIR"/local/H*.jn "$DIR"/mod/M* "$DIR"/regress/R*.jn "$DIR"/rework/S*)
+targets=("$@"); [ ${#targets[@]} -eq 0 ] && targets=("$DIR"/local/H*.jn "$DIR"/mod/M* "$DIR"/regress/R*.jn "$DIR"/rework/S* "$DIR"/rework2/*.jn)
 for f in "${targets[@]}"; do
   src="$f"; ent="$f"
   if [ -d "$f" ]; then src="$f/case.jn"; ent="$src"; [ -f "$f/case.jni" ] && ent="$f/case.jni"; fi
