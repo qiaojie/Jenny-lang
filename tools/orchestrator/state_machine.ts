@@ -1386,6 +1386,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
         baseRef: effectiveBaseRef(ctx),
         skipRegress: d.skip_regress === true,
         skipClosure: !req.fullPreflight,
+        ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
         ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
         ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
       }),
@@ -1566,6 +1567,7 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     { batch: ctx.spec.batch_id, task: t.id, phase: "PREFLIGHT" },
     () => runPreflightGate(env, {
       worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true,
+      ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
       ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
       ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
     }),
@@ -2024,7 +2026,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       const facts = await withHeavyGateLock(
         ctx.root,
         { batch: ctx.spec.batch_id, task: t.id, phase: "ACCEPTING" },
-        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true }),
+        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }) }),
         { onWait: (h, ms) => { log(ctx, t.id + "：[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
       );
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);

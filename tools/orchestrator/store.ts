@@ -532,7 +532,18 @@ export function validateBatchWarnings(root: string, batchId: string): string[] {
   const { spec } = loadBatch(root, batchId);
   if (spec === undefined) return [];
   const warnings: string[] = [];
+  const checkAffectingPathsWarn = (label: string, paths: readonly string[] | undefined): void => {
+    if (paths === undefined) return;
+    const missing = (["compiler/", "library/"] as const).filter((core) => !paths.some((p) => p === core || core.startsWith(p)));
+    if (missing.length > 0) {
+      warnings.push(label + "：自定义 regress_affecting_paths 未覆盖核心目录 " + missing.join("、") + "，改动这些目录时可能跳过或错误复用回归，请确认是否有意为之");
+    }
+  };
+  checkAffectingPathsWarn("defaults", spec.defaults.regress_affecting_paths);
   for (const t of spec.tasks) {
+    if (t.override?.regress_affecting_paths !== undefined) {
+      checkAffectingPathsWarn(t.id + ".override", t.override.regress_affecting_paths);
+    }
     if (t.handoff_path !== "") {
       const p = join(root, t.handoff_path);
       if (existsSync(p)) {

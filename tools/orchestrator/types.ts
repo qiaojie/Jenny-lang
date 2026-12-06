@@ -114,6 +114,13 @@ export interface BatchDefaults {
    * 失败关闭：任务改动里只要有一个文件不在回归中性路径内（gates.isRegressNeutralPath），开关自动失效、照常全量。可用 override 按任务设置。
    */
   skip_regress?: boolean;
+  /**
+   * 影响回归/门禁测试的路径白名单（可选，支持在 batch.json defaults 或单任务 override 中配置）：
+   * - 以 `/` 结尾按目录前缀匹配（如 `"compiler/"`），不以 `/` 结尾按精确路径匹配（如 `"docs/design/specs/README.md"`）；
+   * - 未配置时走 `tools/lib/neutral_paths.ts` 的失败关闭默认口径（`docs/design/specs/proposal/*.md` 默认中性）；
+   * - 配置时按纯白名单覆写（`validate` 若发现未覆盖 `compiler/` 或 `library/` 仅报预警不阻塞）。
+   */
+  regress_affecting_paths?: string[];
   // ---- 以下为 workflow === "std_factory" 扩展字段（compiler 工作流下不使用） ----
   design_cli?: "agy" | "claude";
   design_agent_id?: string;
@@ -393,6 +400,28 @@ function validateShadowMatrix(
   return out;
 }
 
+function validateRegressAffectingPaths(raw: unknown, field: string, errors: string[]): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    errors.push(field + " 必须是非空字符串数组（目录前缀以 / 结尾，或精确文件路径）");
+    return undefined;
+  }
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== "string" || item.trim() === "") {
+      errors.push(field + "[" + i + "] 必须是非空字符串");
+      continue;
+    }
+    const norm = item.trim().replace(/\\/g, "/");
+    if (norm.startsWith("/") || norm.split("/").includes("..")) {
+      errors.push(field + "[" + i + "] 必须是仓库相对路径且不得包含 ..：" + JSON.stringify(item));
+      continue;
+    }
+    out.push(norm);
+  }
+  return out.length === raw.length ? out : undefined;
+}
+
 /**
  * 校验并规整 batch.json 的内容。返回 errors（空 = 通过）与补全默认值后的 spec。
  * 运行时锁：auto_push_develop 必须恒为 false，auto_push_work_branch 必须为 true，mode 必须是 serial；
@@ -470,6 +499,10 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
     if (dIn["skip_regress"] !== undefined) {
       if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
       else defaults.skip_regress = dIn["skip_regress"];
+    }
+    if (dIn["regress_affecting_paths"] !== undefined) {
+      const rap = validateRegressAffectingPaths(dIn["regress_affecting_paths"], "defaults.regress_affecting_paths", errors);
+      if (rap !== undefined) defaults.regress_affecting_paths = rap;
     }
     if (dIn["accept_cli"] !== undefined) {
       if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
@@ -650,6 +683,9 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           }
         }
         if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
+        const ovRap = ov["regress_affecting_paths"] === undefined
+          ? undefined
+          : validateRegressAffectingPaths(ov["regress_affecting_paths"], id + ".override.regress_affecting_paths", errors);
         if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
           errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
         }
@@ -695,7 +731,9 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           validateEnvNameField(ov["impl_api_key_env"], id + ".override.impl_api_key_env", errors);
           validateShadowMatrix(ov["impl_matrix"], id + ".override.impl_matrix", allowedHosts, errors);
         }
-        spec.override = ov as Partial<BatchDefaults>;
+        spec.override = ovRap === undefined
+          ? (ov as Partial<BatchDefaults>)
+          : ({ ...ov, regress_affecting_paths: ovRap } as Partial<BatchDefaults>);
       }
       tasks.push(spec);
     });

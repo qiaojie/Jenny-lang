@@ -239,10 +239,10 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
 // ---------------------------------------------------------------------------
 
 /** `run` 的结果里不算通过的种类：除 `pass` 外全部（台账 D59：故障、超时、不可执行、类型混淆此前不计入，命令行把它们报成成功） */
-const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
+export const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
 
 /** 收集 jenny run 要装进 VM 的全部文件（入口、配对、导入闭包内全部可达模块及其配对），供前置 check 与装载共用（台账 D324，设计卡 FC-6） */
-function collectRunFiles(entryFile: string): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
+export function collectRunFiles(entryFile: string): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
   const files: string[] = [];
   const seen = new Set<string>();
   const add = (p: string | null | undefined): void => {

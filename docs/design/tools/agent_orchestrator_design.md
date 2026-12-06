@@ -226,6 +226,8 @@ export interface BatchDefaults {
   rate_limit_max_wait_sec?: number; // 默认 28800（8 小时）：单次需要等待的最长时长；超出（如周额度）不等、直接熔断
   skip_regress?: boolean;          // 默认 false。true 时主控不跑全量 regress / regress --full / --fast（文档设计类任务用，可 override 按单开）；
                                    // 改动有任一文件不在 isRegressNeutralPath 范围内时失败关闭、照常全量；需要额外测试由验收线自行判断（验收 SOP §2.2）
+  regress_affecting_paths?: string[]; // 可选（可 override 按单配）。显式指定影响回归/门禁测试的路径白名单（目录以 / 结尾按前缀，其余按精确路径；纯白名单覆写，
+                                   // validate 仅在未覆盖 compiler/ 或 library/ 时报预警不阻塞）；缺省走 neutral_paths.ts 默认规则（docs/design/specs/proposal/*.md 默认中性）
 }
 
 export interface TaskSpec {

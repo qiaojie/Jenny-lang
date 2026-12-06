@@ -8,27 +8,52 @@ import { createHash } from "node:crypto";
 import { git } from "./git_exec.ts";
 
 /**
- * 回归（regress 与 E16x 交叉校验）不读的路径。2026-11-30 逐项核对 regress.ts、spec_corpus.ts 与各项脚本的读入：
- * 会读的 docs/ 子树是 docs/design/specs/（规范语料、审计、清单）、docs/design/memory/（--catalog 读 draft/）、docs/ledger/（E42）、
- * docs/tests/ 下的 .cases / .py / .ts 与 *_probes/ 目录（E20、E28、E32、E33、E36）；其余 docs/ 与根目录 MEMORY.md 不进任何一项。
- * 新增回归项读入新的文档路径时须同步收紧本函数（regress 读入的变化即本表的变化）。
+ * 判断仓库相对路径 p 是否命中一条“影响测试的路径规则”：
+ * - 以 `/` 结尾按目录前缀匹配（如 `"compiler/"`）；
+ * - 不以 `/` 结尾按精确路径匹配（如 `"docs/design/specs/README.md"`）。
  */
-export function isRegressNeutralPath(p: string): boolean {
+export function matchesAffectingPath(p: string, pattern: string): boolean {
+  return pattern.endsWith("/") ? p.startsWith(pattern) : p === pattern;
+}
+
+/**
+ * 回归（regress 与 E16x 交叉校验）不读的路径。
+ * - 若调用方传入 batch.json 配置的 affectingPaths（纯白名单覆写）：只要路径命中其中任一条即判非中性（影响测试），其余均为中性；
+ * - 未传（缺省）时走仓库级失败关闭默认口径：
+ *   除 `docs/` 与根目录 `MEMORY.md` 以外的所有路径一律影响测试；
+ *   `docs/` 下仅 `docs/design/specs/`（排除 `docs/design/specs/proposal/*.md`，没有任何回归或 spec_audit 读提案草稿）、
+ *   `docs/design/memory/`、`docs/design/archive/`、`docs/ledger/`、以及 `docs/tests/` 下的子目录/非顶层 `.md` 影响测试。
+ */
+export function isRegressNeutralPathWith(p: string, affectingPaths?: readonly string[]): boolean {
+  if (affectingPaths !== undefined) {
+    return !affectingPaths.some((pat) => matchesAffectingPath(p, pat));
+  }
   if (p === "MEMORY.md") return true;
   if (!p.startsWith("docs/")) return false;
+  if (p.startsWith("docs/design/specs/proposal/") && p.endsWith(".md")) return true;
   if (["docs/design/specs/", "docs/design/memory/", "docs/design/archive/", "docs/ledger/"].some((d) => p.startsWith(d))) return false;
   if (p.startsWith("docs/tests/")) return /^docs\/tests\/[^/]+\.md$/.test(p);
   return true;
 }
 
+/** 单参版（可安全直接传给 Array.every / Array.filter），按仓库级默认口径判断 */
+export function isRegressNeutralPath(p: string): boolean {
+  return isRegressNeutralPathWith(p);
+}
+
 /**
- * impact_scan 与 formal_check 中性路径：比 isRegressNeutralPath 更严，
- * 排除任何 .jn / .jni / .toml（即便放在 docs/log/ 下也会被 impact_scan 扫描，绝不忽略）。
+ * impact_scan 与 formal_check 中性路径：比 isRegressNeutralPathWith 更严，
+ * 排除任何 .jn / .jni / .toml（即便放在中性目录或不在自定义白名单内，也会被 impact_scan 扫描，绝不忽略）。
  */
-export function isImpactNeutralPath(p: string): boolean {
-  if (!isRegressNeutralPath(p)) return false;
+export function isImpactNeutralPathWith(p: string, affectingPaths?: readonly string[]): boolean {
+  if (!isRegressNeutralPathWith(p, affectingPaths)) return false;
   if (p.endsWith(".jn") || p.endsWith(".jni") || p.endsWith(".toml")) return false;
   return true;
+}
+
+/** 单参版（可安全直接传给 Array.every / Array.filter），按仓库级默认口径判断 */
+export function isImpactNeutralPath(p: string): boolean {
+  return isImpactNeutralPathWith(p);
 }
 
 /**
