@@ -1,0 +1,5 @@
+// H10_cast_shell_null FC-11 + FC-4：(if c { null } else { 1 }).as<i64>() 无自然型报 E0312
+// expect: E0312
+fn bad(c: bool) -> i64 {
+  return (if c { null } else { 1 }).as<i64>()
+}

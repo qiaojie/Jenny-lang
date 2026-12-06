@@ -1,0 +1,6 @@
+// H32_shell_discard_mix FC-6：丢弃位 if c { 1 } else { 2.5 } 不报
+// expect: -
+fn ok1(c: bool) -> i64 {
+  if c { 1 } else { 2.5 }
+  return 0
+}

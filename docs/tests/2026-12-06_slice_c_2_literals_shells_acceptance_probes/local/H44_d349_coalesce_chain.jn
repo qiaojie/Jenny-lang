@@ -1,0 +1,5 @@
+// H44_d349_coalesce_chain D349：?? 链中壳 1.5 进 i64
+// expect: E0313
+fn bad(o: i64?) -> i64 {
+  return o ?? (if true { null } else { 1.5 }) ?? 3
+}

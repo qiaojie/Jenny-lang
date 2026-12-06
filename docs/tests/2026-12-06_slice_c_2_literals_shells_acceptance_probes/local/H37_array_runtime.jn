@@ -1,0 +1,11 @@
+// H37_array_runtime 数组字面量与 -(128) 实跑
+// expect: -
+// run: test=：pass
+fn sum3() -> i64 {
+  val a: [3]i64 = [1, 2, 3]
+  val b: [3]i64 = [a[0] + 10, -(128), 5]
+  return b[0] + b[1] + b[2] + [7, 8][1]
+}
+test "t" {
+  assert(sum3() == -104)
+}

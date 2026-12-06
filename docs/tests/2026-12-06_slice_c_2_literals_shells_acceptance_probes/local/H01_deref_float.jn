@@ -1,0 +1,5 @@
+// H01_deref_float FC-9 / D327：*1.5（非引用浮点字面量）报 E0345，零 TyCoverageError
+// expect: E0345
+fn bad() -> f64 {
+  return 1.0 +* 1.5
+}

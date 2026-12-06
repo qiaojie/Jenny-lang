@@ -1,0 +1,5 @@
+// H38_cast_u8_overflow_shell (if c { 300 } else { 2 }).as<u8>()（壳先按 i64 定型再显式转换）
+// expect: -
+fn ok1(c: bool) -> u8 {
+  return (if c { 300 } else { 2 }).as<u8>()
+}

@@ -72,8 +72,16 @@ export function literalCompat(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNullabl
  * **独立成函数而不是写在 `checkRulesAt` 的 case 里：** `checkRulesAt` 沿左深二元树递归，帧上的局部变量每多一个，
  * 500 项加法（E38 `add500`）就离栈溢出近一步——在 case 里直接写这段循环曾让它溢出。
  */
+/** 剥去外层 ! E / ? 取底层期望标量类型（与 literalTyOf 同口径，覆盖可空整数位 D349） */
+function unwrapLitTarget(dc: DeclCheckCtx, expected: TypeExpr): TypeExpr | null {
+  let w: TypeExpr | null = expandTypeAlias(dc, expected) ?? expected;
+  if (w !== null && w.kind === "TypeResult") w = expandTypeAlias(dc, w.ok) ?? w.ok;
+  if (w !== null && w.kind === "TypeNullable") w = expandTypeAlias(dc, w.inner) ?? w.inner;
+  return w;
+}
+
 export function litRangeCheck(dc: DeclCheckCtx, e: Extract<Expr, { kind: "LiteralExpr" }>, expected: TypeExpr): void {
-  const sn0 = scalarOf(expected);
+  const sn0 = scalarOf(unwrapLitTarget(dc, expected));
   if (sn0 === null) return;
   for (const [sn, via] of litTargets(dc, sn0)) {
       if (e.litKind === "float") {
@@ -93,7 +101,7 @@ export function litRangeCheck(dc: DeclCheckCtx, e: Extract<Expr, { kind: "Litera
 
 /** 负整数字面量 `-N` 的同一检查（`span` 取整个一元表达式） */
 export function negLitRangeCheck(dc: DeclCheckCtx, e: Expr, digits: string, expected: TypeExpr): void {
-  const sn0 = scalarOf(expected);
+  const sn0 = scalarOf(unwrapLitTarget(dc, expected));
   const v0 = intLitValue(digits);
   if (sn0 === null || v0 === null) return;
   const v = -v0;

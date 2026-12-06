@@ -1,0 +1,5 @@
+// H24_s3_match S-3（Q1=A）：match 壳内 (x, 1) ⊔ (2.5, 3) 报 E0313（基线 E0345）
+// expect: E0313
+fn bad(k: i64, x: i64) -> i64 {
+  return (match k { 0 -> { (x, 1) } _ -> { (2.5, 3) } }).p1
+}

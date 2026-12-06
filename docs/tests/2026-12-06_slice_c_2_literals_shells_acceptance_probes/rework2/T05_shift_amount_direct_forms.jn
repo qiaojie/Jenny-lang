@@ -1,0 +1,7 @@
+// T05 对照：直接浮点移位量（含负号、括号、?? 右侧）均报 E0313（返工 2 已恢复）
+// expect: E0313
+fn a() -> i64 { return 1 << 2.5 }
+fn b() -> i64 { return 1 << -2.5 }
+fn c() -> i64 { return 1 << (2.5) }
+fn d(o: i64?) -> i64 { return 1 << (o ?? 2.5) }
+fn e(x: i64) -> i64 { return x << 2.5 }

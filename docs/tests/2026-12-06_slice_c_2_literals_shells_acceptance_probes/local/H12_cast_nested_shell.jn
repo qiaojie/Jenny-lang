@@ -1,0 +1,5 @@
+// H12_cast_nested_shell FC-11：嵌套 if/match 壳作 .as 接收者（基线 TyCoverageError）
+// expect: -
+fn ok1(c: bool, d: bool) -> i64 {
+  return (if c { (match d { true -> { 1 } false -> { 2 } }) } else { 3 }).as<i64>()
+}

@@ -1,0 +1,9 @@
+// case: E0313-N35
+// spec: R02 §1.1 第 4 条与 S-3（Q1=A，s03_tuple_lit_float_join）：if 壳内含字面量元组 (x, 1) 与浮点字面量元组 (2.5, 3) 合流（访问 .p1），分量 0 精准报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, x: i64) -> i64 {
+  return (if c { (x, 1) } else { (2.5, 3) }).p1
+}

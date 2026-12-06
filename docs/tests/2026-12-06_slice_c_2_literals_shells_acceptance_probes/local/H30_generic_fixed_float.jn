@@ -1,0 +1,6 @@
+// H30_generic_fixed_float 确认项 2：id2(x, 2.5) 报 E0313
+// expect: E0313
+fn id2<T>(a: T, b: T) -> T { return a }
+fn bad(x: i64) -> i64 {
+  return id2(x, 2.5).as<i64>()
+}

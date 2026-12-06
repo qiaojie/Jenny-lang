@@ -1,0 +1,8 @@
+// R09_shift_tuple_u8 对照（码变化）：(1 << 2, 3).p0 进 u8，基线 E0345（元组按 i64 定型后 i64 进 u8），待验树 E0348
+// expect: E0345
+fn id<T>(x: T) -> T { return x }
+fn f(x: i64) -> i64 {
+  val u: u8 = (1 << 2, 3).p0
+  return u.as<i64>()
+}
+test "t" { assert(f(1) == 4) }

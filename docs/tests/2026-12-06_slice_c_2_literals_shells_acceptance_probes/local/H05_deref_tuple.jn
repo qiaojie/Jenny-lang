@@ -1,0 +1,6 @@
+// H05_deref_tuple FC-9：*(1, 2) 元组字面量报 E0345（基线 TyCoverageError）
+// expect: E0345
+fn bad() -> i64 {
+  val t: (i64, i64) = *(1, 2)
+  return t.p0
+}

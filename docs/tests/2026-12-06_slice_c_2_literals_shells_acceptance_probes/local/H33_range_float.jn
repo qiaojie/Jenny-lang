@@ -1,0 +1,6 @@
+// H33_range_float 区间浮点端点 E0515
+// expect: E0515
+fn bad() -> i64 {
+  for i in 0..2.5 { }
+  return 0
+}

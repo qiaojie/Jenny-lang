@@ -122,7 +122,7 @@
 | [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 已验收 | `T-20261129-d324-check-scope`（`1987d235`，根本解决；用户定范围 B） |
 | [**D325**](#d325) | `jenny check <目录>`（及 `parse` / `run`）未先判定目录路径，直接 `readFileSync` 抛未捕获 `EISDIR` 崩溃 | `T-20261129-d324-check-scope` 交接单起草与第 0 步基线复现（`a01b794e`） | check_file.ts `loadFile` / jenny.ts CLI 路径校验 | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
-| [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
+| [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 已验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `FC-9` 根本修复，待独立验收） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
@@ -143,8 +143,8 @@
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
-| [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
-| [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
+| [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 已验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `FC-11` 根本修复，待独立验收） |
+| [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 已验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `Q3=A` 根本修复，待独立验收） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
 | [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 开放 | `Builtin-Prep-3`（随 `D341` 内建扩展 Trait 分派同批） |
 | [**D352**](#d352) | 故障退栈期外层函数 `try/finally` 已弹影子帧（`gcShadowPop`），但外层 `rt.scopes` 里的 `gc` 局部槽尚未由 `unwindForFaultTeardown` 析构；后续析构钩子内 `new gc` 触发安全点审计时，报 `[GC_AUDIT_MISSED_ROOT]`（真实追踪式 GC 下会误回收外层存活 `gc` 对象导致 UAF） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（16 次命中，如 `x1_hook_fault_epilogue` / `p7` / `h07_lwrite_field` / `h02_handle_hook`；`develop` 基线既有） | backend/js/gen.ts 异常出口弹帧时机与 `run.ts`/`jrt.ts` 故障退栈次序 | 🔴 Major | 已验收 | `T-20261203-jrt-fault-teardown-fixes` |
@@ -183,6 +183,9 @@
 | [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 开放 | `S4.1a` 关闭（默认模式由 `E0109` 门禁阻断） |
 | [**D386**](#d386) | 用户常量泛型结构体 `struct S<T, const N: isize>` 的 `impl<T, const N: isize> S<T, N>` 实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self`/`own self`/`FlowImpl`（`E0106`/`E0211`/`E0201`/`E0202`），默认模式零诊断放行，`jrt` 报 `[STALE_REF]` / `[READ_MOVED]` | `P-39 v1.1` `SmallVec<T, const N: isize>` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | verify/borrow_cfg/types.ts `selectMethodSig` / `matchCorePattern`（常量泛型形参绑定） | 🔴 Major | 开放 | 待排期（`C99-0` 及 `P39-1` 前清零） |
 | [**D387**](#d387) | 返回独占视图（`mut []T` / `mut dyn`）的函数带有 `ensures` 后置契约子句时，`gen.ts` / `jrt` 在退出后置契约作用域（`rt.exit`）时提前弹出返回切片的独占借用标签，`check` 零诊断，`jrt` 调用方读写该切片误报 `EXCLUSIVE_VIOLATION: 经已释放的独占借用标签` | `P-39 v1.1` `SmallVec` `as_mut_slice` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | backend/js/gen.ts（`ensures` 包装返回值）+ runtime/jrt.ts `exit` 独占标签生命周期 | 🟡 Minor | 开放 | 待排期（假故障，无内存损坏） |
+| [**D388**](#d388) | `??` 左侧是全字面量的二元算术（非可空，如 `(1 + 1) ?? 2.5`、`(1 << 1) ?? 2.5`）、右侧是浮点字面量、整体进 `f64` 去向时 `check` 零诊断，`jrt` 运行期 `illtyped`“int 不能定型为 f64”；`1 ?? 2.5`、`x ?? 2.5`（`x: i64`，报 `E0345`）表现正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V01_coalesce_lit_binary_float`；merge-base `23dbe008` 基线同样复现） | decl_check `??` 壳左侧字面量算术定型 / 右侧合流 | 🟡 Minor | 开放 | 待排期（基线既有，与切片 C-2 移位根因独立；建议随切片 C 后续单） |
+| [**D389**](#d389) | 字面量左操作数、非字面量移位量的移位（`1 << x`，`x: i64`）放在无期望元组分量 / 数组元素里（`(1 << x, 2).p0`、`[1 << x][0]`）时误报 `E0348` 能力缺口；`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V02_shift_var_amount_tuple`；merge-base `23dbe008` 基线同样复现） | decl_check 字面量容器定型（`solver.ts` 只读求解 / `synth` 元组与数组） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随切片 C 后续单） |
+| [**D390**](#d390) | 移位量是含浮点字面量的 `if`/`match` 壳（`1 << (if c { 2.5 } else { 1.5 })`、`x << (if c { 2.5 } else { 1 })`）时报 `E0345`“右操作数须为整数类型，实得 `f64`”，基线按 `R02 §1.1` 第 4 条对每个浮点字面量叶子报 `E0313`；仍拒绝，仅诊断码漂移 | `T-20261205-slice-c-2-literals-shells` 二轮复核（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/T01`–`T04`；用户决策 Q2 选 A 登记留后续单） | decl_check `solver.ts` `solveBinaryOperandsInfer` 移位量期望下推 | 🟡 Minor | 开放 | 切片 C 后续单（`C-3`/`C-4`，本单引入、经用户同意缩小范围） |
 
 ## 条目详情
 
@@ -1789,6 +1792,8 @@
 - **修法 / 关闭条件**：在 `decl_check` 的一元 `*` 解引用检查处对非引用/不可解引用操作数稳定发射类型诊断（如 `E0345` / 既有解引用诊断）并填 `OPAQUE` 哨兵，消除 `TyCoverageError`；补反例语料
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 不修，待排期）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`check.ts` `UnaryExpr("*")` 落实设计卡 `FC-9`，移除 `literalOnly` 静默早退，任意非引用标量经 `derefOf` 稳定报 `E0345` 并落哨兵，零 `TyCoverageError`；补单分支语料 `E0345-N431.jn`；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-06_slice_c_2_literals_shells_acceptance_rework3.md）**（2026-12-06 `claude-acceptance`，`T-20261205-slice-c-2-literals-shells` 第 3 轮复核；用户决策 Q2 选 A 收尾）
 
 ### D328
 
@@ -2049,6 +2054,8 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已排期（2026-12-02 设计卡 v2 归入切片 C `C-2` 同根关闭清单，设计卡待复核通过；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`check.ts` 新增显式 `CastExpr` 分支落实设计卡 `FC-11`，经求解器以 `ShellContext = value` 收集任意接收者（含四壳 `if`/`match`/`catch`/`??`）并提交自身与接收者 `ty`，`d348_shell_cast_recv.jn` 零诊断过检且可运行；补正例语料 `E0345-P117.jn`；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-06_slice_c_2_literals_shells_acceptance_rework3.md）**（2026-12-06 `claude-acceptance`，`T-20261205-slice-c-2-literals-shells` 第 3 轮复核；用户决策 Q2 选 A 收尾）
 
 ### D349
 
@@ -2063,6 +2070,8 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡 v3 复核检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已裁定排期（2026-12-02 用户决策 `Q3` 选 A：按规范改正为报 `E0313`，列入切片 C `C-2` 预期差异白名单并随 `C-2` 关闭；`claude-acceptance` 补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`literals.ts` `litRangeCheck`/`negLitRangeCheck` 经 `unwrapLitTarget` 对齐 `literalTyOf` 解包 `TypeResult`/`TypeNullable`，配合 `solver.ts` 规则 N.1 对可空整数去向中的浮点字面量稳定报 `E0313`；`d349_null_float_into_nullable_int.jn` 精确报 3 条 `E0313`；补单分支反例 `E0313-N36`～`N38`；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-06_slice_c_2_literals_shells_acceptance_rework3.md）**（2026-12-06 `claude-acceptance`，`T-20261205-slice-c-2-literals-shells` 第 3 轮复核；用户决策 Q2 选 A 收尾）
 
 ### D342
 
@@ -2690,6 +2699,45 @@
 - **修法 / 关闭条件**：在 `gen.ts` / `jrt.ts` 处理带 `ensures` 函数的返回路径时，与普通无 `ensures` 函数返回路径保持一致，保留返回独占视图所携带的活跃借用标签并移交给调用方接收槽；补 `ensures` + `mut []T` / `mut dyn` 返回值读写正例回归后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 实测发现，`develop` `2fac4229` 基线复现）
+
+### D388
+
+> **`??` 左侧为全字面量二元算术、右侧为浮点字面量时进 `f64` 去向零诊断放行，`jrt` illtyped**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-2-literals-shells` 返工复核检出（报告 [`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/V01_coalesce_lit_binary_float.jn`）
+- **归属**：`compiler/src/verify/decl_check/`（`??` 壳：左侧非可空字面量算术的定型与右侧浮点合流）
+- **运行违例**：是（类型层：`check` 接受、`jrt` 报 `illtyped`）
+- **现象**：`fn h() -> f64 { return (1 + 1) ?? 2.5 }` 与 `return (1 << 1) ?? 2.5` 零诊断，`jenny run` 报 `illtyped  jrt：int 不能定型为 f64`；`return 1 ?? 2.5`、`return (if true { 1 } else { 2 }) ?? 2.5` 可执行通过；`return x ?? 2.5`（`x: i64`）报 `E0345`
+- **复现**：merge-base `23dbe008` 与 `T-20261205-slice-c-2-literals-shells` 待验树 `d01a29f7` 两侧相同
+- **修法 / 关闭条件**：`??` 左侧算术结果与整体去向的定型须一致（左侧字面量算术若定型为整数，则整体与右侧浮点按 `R02 §1.1` 合流规则拒绝；若随期望定型为 `f64`，则写入 Core 的类型须同为 `f64`），补 `check` 反例或可执行正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 返工复核检出；基线既有，与切片 C-2 移位根因独立，不计入本单 `soundness_defects`）
+
+### D389
+
+> **字面量移位 `1 << x`（`x` 非字面量）在无期望元组分量 / 数组元素位误报 `E0348`**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-2-literals-shells` 返工复核检出（报告 [`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/V02_shift_var_amount_tuple.jn`）
+- **归属**：`compiler/src/verify/decl_check/`（无期望容器字面量里的移位定型）
+- **运行违例**：否（合法程序被拒，能力缺口）
+- **现象**：`return (1 << x, 2).p0`、`return [1 << x][0]`（`x: i64`）报 `E0348_TYPE_NOT_PROVABLE`；`(1 << 3, 2).p0`、`(x << 1, 1 << 1).p1`、`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 均正常
+- **复现**：merge-base `23dbe008` 与待验树 `d01a29f7` 两侧相同（`(1 << x).as<i64>()` 在基线也报 `E0348`，待验树已通过）
+- **修法 / 关闭条件**：无期望元组 / 数组元素位的字面量左操作数移位按左操作数自然型定型，补正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 返工复核检出；基线既有误拒，不计入本单 `soundness_defects`）
+
+### D390
+
+> **移位量为含浮点字面量的 `if`/`match` 壳时报 `E0345` 而非 `E0313`（诊断码漂移）**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-2-literals-shells` 二轮复核检出（报告 [`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T01`–`T04`）；用户决策 Q2 选 A：本单收尾，登记留切片 C 后续单
+- **归属**：`compiler/src/verify/decl_check/solver.ts` `solveBinaryOperandsInfer`（移位量只在右操作数直接是浮点字面量时留空交 `litRangeCheck` 报 `E0313`，按 `literalFamily` 语法形状判断，壳包起来不生效）
+- **运行违例**：否（程序仍被拒，仅诊断码与条数不同）
+- **现象**：`return 1 << (if x > 0 { 2.5 } else { 1.5 })`、`1 << (match …)`、`x << (if … { 2.5 } else { 1 })`、`(1 << (if …), 1).p1` 报 1 条 `E0345`；merge-base `23dbe008` 对每个浮点字面量叶子各报 1 条 `E0313`。直接写法 `1 << 2.5`、`1 << -2.5`、`1 << (2.5)`、`1 << (o ?? 2.5)`、`x << 2.5` 已报 `E0313`
+- **复现**：`bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh <仓库根> docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/rework2/T0[1-4]*.jn`（切片 C-2 首轮 `d7848fb8` 起即如此）
+- **修法 / 关闭条件**：不论右操作数语法形状，统一把整数期望下推给移位量（与基线一致），由浮点字面量叶子按 `R02 §1.1` 第 4 条报 `E0313`，去掉按 `literalFamily` 判断的形状补丁；补 `if`/`match` 壳移位量语料锁，探针 `T01`–`T04` 符合后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 登记；本单引入的非健全性码漂移，用户决策 Q2 选 A 同意本单收尾、留切片 C 后续单）
 
 ## 临时措施
 

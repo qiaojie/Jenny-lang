@@ -1,0 +1,8 @@
+// H41_neg_ok -128 进 i8 合法
+// expect: -
+// run: test=：pass
+fn ok1() -> i8 {
+  val a: i8 = -128
+  return a
+}
+test "t" { assert(ok1() == -128) }

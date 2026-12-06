@@ -26,7 +26,7 @@ import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf
 import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
 import { expandTypeAlias, diag, knownName, effect, noteCall, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { type FlexMask, type FlexType, joinFlexFallbackTy } from "./compat.ts";
+import { type InferTy, type ProbeInferPack, solveParamFallbackInfer, unifyInferForParam } from "./solver.ts";
 import {
   abstractBoundsOf,
   extractCandidateSets,
@@ -99,37 +99,6 @@ export const unifyForParam = (dc: DeclCheckCtx, pt: TypeExpr, at: TypeExpr | nul
   return null;
 };
 
-/** G-41（Q3 结构方案）：带来源掩码的泛型形参结构合一，保留实参子位置的 FlexMask */
-export const unifyFlexForParam = (
-  dc: DeclCheckCtx,
-  pt: TypeExpr,
-  af: FlexType | null,
-  tp: TypeParam,
-  span: SourceSpan,
-): FlexType | null => {
-  if (af === null) return null;
-  const ty = unifyForParam(dc, pt, af.ty, tp, span);
-  if (ty === null) return null;
-  if (tp.isConst) return { ty, mask: "fixed" };
-  const findMask = (p: TypeExpr, a: TypeExpr, m: FlexMask): FlexMask => {
-    const pe = expandTypeAlias(dc, p) ?? p;
-    const ae = expandTypeAlias(dc, a) ?? a;
-    if (pe.kind === "TypeName" && pe.path.length === 1 && (pe.segArgs[0]?.length ?? 0) === 0 && pe.path[0] === tp.name) return m;
-    if (pe.kind === "TypeArray" && ae.kind === "TypeArray") {
-      return findMask(pe.elem, ae.elem, typeof m === "object" && m.kind === "array" ? m.elem : "fixed");
-    }
-    if (pe.kind === "TypeTuple" && ae.kind === "TypeTuple") {
-      for (let i = 0; i < pe.items.length && i < ae.items.length; i++) {
-        if (unifyForParam(dc, pe.items[i]!, ae.items[i]!, tp, span) !== null) {
-          return findMask(pe.items[i]!, ae.items[i]!, typeof m === "object" && m.kind === "tuple" ? (m.items[i] ?? "fixed") : "fixed");
-        }
-      }
-    }
-    return "fixed";
-  };
-  return { ty, mask: findMask(pt, af.ty, af.mask) };
-};
-
 export const instantiateSig = (dc: DeclCheckCtx, 
   span: SourceSpan,
   label: string,
@@ -141,7 +110,7 @@ export const instantiateSig = (dc: DeclCheckCtx,
   expected: TypeExpr | null,
   argHard?: readonly boolean[],
   argFromCall?: readonly boolean[],
-  fallbackArgTys?: readonly (FlexType | null)[],
+  fallbackArgTys?: ProbeInferPack,
 ): readonly TypeExpr[] => {
   const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
   /** 显式给出的类型实参位：已定，不再与实参推断合一（D81）；实参按兼容判定进代换后的形参位置（含可空提升） */
@@ -229,26 +198,20 @@ export const instantiateSig = (dc: DeclCheckCtx,
       if (f !== null) out[i] = f;
     }
   }
-  // 3b) G-41（设计卡 §3.1 + Q3 来源感知格）：全部约束来源求解完毕后，仍未绑定的形参按带来源掩码的兜底候选统一合并，
-  // 自然覆盖局部含约束容器（如 `(1, x)` 与 `(2, 3)` → `(i64, u8)`）及整浮混合（`1` 与 `2.5` → `f64`），同时阻止已定型 i64 并入 f64
+  // 3b) 切片 C-2（确认项 2，过渡至 C-3 单趟实例化）：经 solver.ts 探阶段 InferTy + unifyJoin 合并无约束兜底候选
   if (fallbackArgTys !== undefined) {
     for (let i = 0; i < typeParams.length; i++) {
       if (out[i] !== undefined) continue;
       const tp = typeParams[i]!;
-      let chosen: FlexType | null = null;
+      const cands: InferTy[] = [];
       for (let pi = 0; pi < paramPats.length; pi++) {
-        const pt = paramPats[pi], at = fallbackArgTys[pi];
+        const pt = paramPats[pi], at = fallbackArgTys.tys[pi];
         if (pt === null || pt === undefined || at === null || at === undefined) continue;
-        const f = unifyFlexForParam(dc, pt, at, tp, span);
-        if (f === null) continue;
-        if (chosen === null) {
-          chosen = f;
-        } else {
-          const joined = joinFlexFallbackTy(dc, chosen, f);
-          if (joined !== null) chosen = joined;
-        }
+        const f = unifyInferForParam(fallbackArgTys.session, pt, at, tp, span);
+        if (f !== null) cands.push(f);
       }
-      if (chosen !== null) out[i] = chosen.ty;
+      const chosen = solveParamFallbackInfer(fallbackArgTys, cands, span);
+      if (chosen !== null) out[i] = chosen;
     }
   }
   // 4) 约束校验：代入实参须满足形参 bound / 类型集（含显式实参——`g<i64>` 对 `T: Tr` 也拒）
@@ -302,7 +265,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
     node: Expr | null;
     typeArgs: readonly TypeExpr[] | undefined;
     argTys: () => readonly (TypeExpr | null)[];
-    fallbackArgTys?: () => readonly (FlexType | null)[];
+    fallbackArgTys?: () => ProbeInferPack;
     expected: TypeExpr | null;
   },
   span: SourceSpan,

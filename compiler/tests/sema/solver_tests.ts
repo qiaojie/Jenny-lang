@@ -1522,4 +1522,92 @@ test("H13：?opt_int 与 InferNullable(?int) 合流（无外部期望）→ 零�
   assert.equal(leafAnnOf(dc, [{ tag: "i1", expr: one }, { tag: "i2", expr: two }, { tag: "n", expr: n }]), "i1:i64/NullLift,i2:i64/-,n:i64?/-");
 });
 
+test("C-2 确认项 3：同一叶子同时有 ToDyn（pendingCoerces）与 InferNullable/NullLift（slot）→ 合并单次写入、无覆写、FC-2 不误报", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const n = mkNullLit();
+  const one = mkIntLit("1");
+  const two = mkIntLit("2");
+  const sh = mkDummyExpr("if");
+  const outer = mkDummyExpr("match");
+
+  let coerceWrites = 0;
+  let storedCoerce: unknown;
+  Object.defineProperty(one, "coerce", {
+    configurable: true,
+    enumerable: true,
+    get() { return storedCoerce; },
+    set(v: unknown) { coerceWrites += 1; storedCoerce = v; },
+  });
+
+  const vn = freshNullVar(s, n);
+  const v1 = freshIntVar(s, one);
+  const v2 = freshIntVar(s, two);
+  recordExprSlot(s, n, inferVar(vn));
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, two, inferVar(v2));
+  const vs = freshGeneralVar(s, sh, "shell_result");
+  const vo = freshGeneralVar(s, outer, "shell_result");
+  recordExprSlot(s, outer, inferVar(vo));
+  addConstraint(s, { kind: "Join", res: vs, members: [inferVar(vn), inferVar(v1)], shellForm: "if", hasOuterWant: false, span: sh.span, where: "if 分支" });
+  addConstraint(s, { kind: "Join", res: vo, members: [inferVar(vs), inferNullable(inferVar(v2), two.span)], shellForm: "match", hasOuterWant: false, span: outer.span, where: "match 分支" });
+  // 模拟同一叶子在 pendingCoerces 挂有叶子级 ToDyn 转换，同时经 InferNullable 需补挂 NullLift
+  const showName = nameTy("Show", mkSpan()) as TypeName;
+  const dynTy = { kind: "TypeDyn", target: showName, mode: null, span: mkSpan() } as unknown as TypeExpr;
+  s.pendingCoerces.push({
+    expr: one,
+    coerce: [{ kind: "ToDyn", trait: showName, mut: false, eraseTy: nameTy("i64", mkSpan()), to: dynTy }],
+  });
+
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(coerceWrites, 1, "同一叶子 coerce 只能写入一次，不得先后二次覆写");
+  assert.deepEqual(
+    (one.coerce ?? []).map((c) => c.kind),
+    ["ToDyn", "NullLift"],
+    "合并写入须同时保留 ToDyn 与 NullLift，不得丢弃前者或被后者覆盖",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 41) C-2 二轮返工：Shift 数值期望下推（含浮点期望 f64/f32 不可静默丢弃）与结果/左操作数同型
+// ---------------------------------------------------------------------------
+
+test("C-2 二轮返工：Shift 遇浮点期望 f64 下推至左操作数并同步定型 res，不静默回落 i64", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const one = mkIntLit("1");
+  const amt = mkIntLit("1");
+  const sh = mkDummyExpr("sh_f64");
+  const v1 = freshIntVar(s, one);
+  const vAmt = freshIntVar(s, amt);
+  const vRes = freshGeneralVar(s, sh, "container_elem");
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, sh, inferVar(vRes));
+  addConstraint(s, { kind: "Shift", res: vRes, lhs: inferVar(v1), rhs: inferVar(vAmt), optWant: nameTy("f64", mkSpan()), span: mkSpan() });
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(showType(dc, one.ty!), "f64", "浮点期望须下推至移位左操作数，以便 check.ts 按 R03 §1.2 报 E0339");
+  assert.equal(showType(dc, sh.ty!), "f64", "移位结果类型须与左操作数一致");
+
+  const dc2 = makeDc();
+  const s2 = createSolveSession(dc2);
+  const a1 = mkIntLit("1");
+  const a2 = mkIntLit("3");
+  const sh2 = mkDummyExpr("sh_u8");
+  const va1 = freshIntVar(s2, a1);
+  const va2 = freshIntVar(s2, a2);
+  const vr2 = freshGeneralVar(s2, sh2, "container_elem");
+  recordExprSlot(s2, a1, inferVar(va1));
+  recordExprSlot(s2, sh2, inferVar(vr2));
+  addConstraint(s2, { kind: "Shift", res: vr2, lhs: inferVar(va1), rhs: inferVar(va2), optWant: nameTy("u8", mkSpan()), span: mkSpan() });
+  solveSession(s2);
+  commitSession(s2);
+  assert.deepEqual(codesOf(dc2), []);
+  assert.equal(showType(dc2, a1.ty!), "u8");
+  assert.equal(showType(dc2, sh2.ty!), "u8");
+});
+
 console.log(`求解器底座单测：${passed} 项全部通过。`);

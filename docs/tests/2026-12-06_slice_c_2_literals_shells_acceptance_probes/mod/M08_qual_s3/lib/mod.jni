@@ -1,0 +1,11 @@
+# lib
+
+```jenny_decl
+module lib
+
+pub const K: i64 = 3
+pub fn id2<T>(a: T, b: T) -> T
+pub fn opt(c: bool) -> i64?
+pub error E { Boom }
+pub fn may(b: bool) -> i64 ! E
+```

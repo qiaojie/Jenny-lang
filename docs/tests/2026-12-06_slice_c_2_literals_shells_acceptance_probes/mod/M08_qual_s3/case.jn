@@ -1,0 +1,8 @@
+// M08 模块限定 S-3：(if c { (lib.K, 1) } else { (2.5, 3) }).p1 分量 0 报 E0313（Q1=A）
+// expect: E0313
+module case
+import lib
+
+fn bad(c: bool) -> i64 {
+  return (if c { (lib.K, 1) } else { (2.5, 3) }).p1
+}

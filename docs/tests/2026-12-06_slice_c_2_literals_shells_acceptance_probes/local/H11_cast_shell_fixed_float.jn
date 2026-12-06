@@ -1,0 +1,5 @@
+// H11_cast_shell_fixed_float FC-11 + FC-3：(if c { x } else { 2.5 }).as<i64>() 报 E0313
+// expect: E0313
+fn bad(c: bool, x: i64) -> i64 {
+  return (if c { x } else { 2.5 }).as<i64>()
+}

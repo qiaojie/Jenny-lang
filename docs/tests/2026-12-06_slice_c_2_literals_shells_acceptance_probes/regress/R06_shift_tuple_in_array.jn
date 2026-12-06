@@ -1,0 +1,8 @@
+// R06_shift_tuple_in_array 【本单回归】[(1 << 1, 2)][0].p0；基线零诊断，待验树误报 E0348
+// expect: -
+// run: test=：pass
+fn id<T>(x: T) -> T { return x }
+fn f(x: i64) -> i64 {
+  return [(1 << 1, 2)][0].p0
+}
+test "t" { assert(f(1) == 2) }

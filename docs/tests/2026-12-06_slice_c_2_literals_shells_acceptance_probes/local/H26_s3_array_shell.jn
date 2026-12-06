@@ -1,0 +1,5 @@
+// H26_s3_array_shell FC-3：[if c { x } else { 1 }, 2.5] 报 E0313
+// expect: E0313
+fn bad(c: bool, x: i64) -> i64 {
+  return [if c { x } else { 1 }, 2.5][0]
+}

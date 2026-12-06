@@ -1,0 +1,6 @@
+// H19_d349_array D349：[2]i64? 数组字面量元素 1.5
+// expect: E0313,W0304
+fn bad() -> i64 {
+  val a: [2]i64? = [null, 1.5]
+  return a[0] ?? 0
+}

@@ -1,0 +1,6 @@
+// H40_neg_paren -(128) 括号透明进 i8 越界
+// expect: E0313
+fn bad() -> i8 {
+  val a: i8 = -(128)
+  return a
+}

@@ -1,0 +1,8 @@
+// M10 配对 .jni/.jn（以 .jni 为入口）：.jn 体 (1 << 3).as<i64>()（字面量移位作 .as 接收者）须零诊断，不得 TyCoverageError
+// expect: -
+module case
+
+pub fn pick(c: bool) -> i64? {
+  val v: i64 = (1 << 3).as<i64>()
+  return v
+}

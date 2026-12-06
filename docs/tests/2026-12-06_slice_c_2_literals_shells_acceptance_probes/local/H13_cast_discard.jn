@@ -1,0 +1,6 @@
+// H13_cast_discard FC-11 + FC-6：丢弃位 (if ...).as<u8>()（基线 TyCoverageError）
+// expect: -
+fn ok1(c: bool) -> i64 {
+  (if c { 1 } else { 2 }).as<u8>()
+  return 0
+}
