@@ -972,31 +972,57 @@ type CheckWorkItem =
       readonly env: Map<string, TypeExpr>;
       readonly where: string;
       readonly discarded: boolean;
+      readonly wrapPending: boolean;
     }
   | { readonly kind: "post"; readonly run: () => void };
 
 function runCheckStack(dc: DeclCheckCtx, initial: CheckWorkItem[]): void {
   const stack = initial;
-  while (stack.length > 0) {
-    const item = stack.pop()!;
-    if (item.kind === "post") {
-      item.run();
-      continue;
+  const savedPendings: (({ msg: string; span: SourceSpan }[]) | null)[] = [];
+  try {
+    while (stack.length > 0) {
+      const item = stack.pop()!;
+      if (item.kind === "post") {
+        item.run();
+        continue;
+      }
+      if (item.kind === "check") {
+        const { e, want, env, where, discarded, wrapPending } = item;
+        if (wrapPending) {
+          if (probeInvariantCheck.on && !probing()) {
+            probeGuard(dc, e, () => checkNode(dc, e, want, new Map(env), where, discarded));
+          }
+          savedPendings.push(dc.state.pendingUnprovable);
+          const pending: { msg: string; span: SourceSpan }[] = [];
+          dc.state.pendingUnprovable = pending;
+          stack.push({
+            kind: "post",
+            run: () => {
+              dc.state.pendingUnprovable = savedPendings.pop()!;
+              fillExtOpaque(dc, e, env);
+              for (const p of pending) {
+                if (errReportedAt(dc, p.span)) skip("E0348", "reported", siteOf(p.span));
+                else diag(dc, E0348, p.msg, p.span);
+              }
+            },
+          });
+        }
+        checkNodeStep(dc, e, want, env, where, discarded, stack);
+        continue;
+      }
+      const { e, expected0, env, discarded, preSig } = item;
+      settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
+      if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") {
+        stack.push({ kind: "post", run: () => fillExtOpaque(dc, e, env) });
+      }
+      if (e.kind === "BinaryExpr" && shellOf(e) === null) {
+        checkBinaryExprRules(dc, e, okWant(dc, expected0), env, stack);
+      } else {
+        checkRulesAt(dc, e, expected0, env, discarded, preSig, stack);
+      }
     }
-    if (item.kind === "check") {
-      checkNodeStep(dc, item.e, item.want, item.env, item.where, item.discarded, stack);
-      continue;
-    }
-    const { e, expected0, env, discarded, preSig } = item;
-    settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") {
-      stack.push({ kind: "post", run: () => fillExtOpaque(dc, e, env) });
-    }
-    if (e.kind === "BinaryExpr" && shellOf(e) === null) {
-      checkBinaryExprRules(dc, e, okWant(dc, expected0), env, stack);
-    } else {
-      checkRulesAt(dc, e, expected0, env, discarded, preSig, stack);
-    }
+  } finally {
+    if (savedPendings.length > 0) dc.state.pendingUnprovable = savedPendings[0]!;
   }
 }
 
@@ -1013,30 +1039,6 @@ function scheduleRules(
     stack.push({ kind: "rules", e, expected0, env, discarded, preSig });
   } else {
     checkRules(dc, e, expected0, env, discarded, preSig);
-  }
-}
-
-function scheduleCheck(
-  dc: DeclCheckCtx,
-  stack: CheckWorkItem[] | undefined,
-  e: Expr,
-  want: TypeExpr | null,
-  env: Map<string, TypeExpr>,
-  where: string,
-  discarded = false,
-): void {
-  if (stack !== undefined) {
-    stack.push({ kind: "check", e, want, env, where, discarded });
-  } else {
-    checkWithDiscard(dc, e, want, env, where, discarded);
-  }
-}
-
-function schedulePost(stack: CheckWorkItem[] | undefined, run: () => void): void {
-  if (stack !== undefined) {
-    stack.push({ kind: "post", run });
-  } else {
-    run();
   }
 }
 
@@ -1088,10 +1090,10 @@ function checkBinaryExprRules(
           const renv = new Map(env);
           if (e.op === "&&") bindCond(dc, e.left, renv);
           workStack.push({ kind: "post", run: () => commitTy(dc, e, BOOL) });
-          workStack.push({ kind: "check", e: e.right, want: BOOL, env: renv, where: `\`${e.op}\` 右操作数`, discarded: false });
+          workStack.push({ kind: "check", e: e.right, want: BOOL, env: renv, where: `\`${e.op}\` 右操作数`, discarded: false, wrapPending: true });
         },
       });
-      workStack.push({ kind: "check", e: e.left, want: BOOL, env, where: `\`${e.op}\` 左操作数`, discarded: false });
+      workStack.push({ kind: "check", e: e.left, want: BOOL, env, where: `\`${e.op}\` 左操作数`, discarded: false, wrapPending: true });
     } else {
       check(dc, e.left, BOOL, env, `\`${e.op}\` 左操作数`);
       const renv = new Map(env);
@@ -1593,7 +1595,7 @@ export function checkRulesAt(
         // `!` 不在 @operator 白名单（声明处 E0112），没有用户算符分支
         if (workStack !== undefined) {
           workStack.push({ kind: "post", run: () => commitTy(dc, e, BOOL) });
-          workStack.push({ kind: "check", e: e.operand, want: BOOL, env, where: "`!` 操作数", discarded: false });
+          workStack.push({ kind: "check", e: e.operand, want: BOOL, env, where: "`!` 操作数", discarded: false, wrapPending: true });
         } else {
           check(dc, e.operand, BOOL, env, "`!` 操作数");
           commitTy(dc, e, BOOL);
@@ -2482,7 +2484,7 @@ function checkNodeStep(
     };
     if (workStack !== undefined) {
       workStack.push({ kind: "post", run: postOwn });
-      workStack.push({ kind: "check", e: e.inner, want, env, where, discarded });
+      workStack.push({ kind: "check", e: e.inner, want, env, where, discarded, wrapPending: false });
     } else {
       checkNode(dc, e.inner, want, env, where, discarded);
       postOwn();
@@ -2545,7 +2547,7 @@ function checkNodeStep(
  */
 export function checkNode(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string, discarded = false): void {
   const run = (): void => {
-    runCheckStack(dc, [{ kind: "check", e, want, env, where, discarded }]);
+    runCheckStack(dc, [{ kind: "check", e, want, env, where, discarded, wrapPending: false }]);
   };
   if (dc.state.settleCover !== null) run();
   else inSettleExtent(dc, run);
