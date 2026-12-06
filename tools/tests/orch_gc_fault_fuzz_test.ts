@@ -251,6 +251,10 @@ console.log("\n[4] computeAcceptanceFacts / factsVerdict / renderFacts：端到�
     const tipSha = gitExec(["rev-parse", "HEAD"]);
 
     const makeRunner = (cmds: string[], gcFaultStdout?: string, gcFaultCode = 0): WorkerRunner => ({
+      name: "mock",
+      prepareWorkspace: async () => { throw new Error("not used"); },
+      pushWorkBranch: async () => {},
+      cleanupWorkspace: async () => {},
       runCommand: async (_cwd, cmd) => {
         cmds.push(cmd);
         if (cmd.includes("regress.ts --catalog")) return { code: 0, stdout: "目录校验通过\n", stderr: "", timedOut: false };
