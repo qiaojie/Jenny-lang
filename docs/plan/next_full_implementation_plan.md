@@ -126,7 +126,7 @@
 
 ### 4.2 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接）
 
-**开工前置**：`S2.8` 独立复验通过（✅ 已完成），推导引擎重构（切片 C，`D41`）已合入，两项基线红牌 **`D381` + `D386`** 清零单已完成（见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) §2），且文档前置 [`P-12 v2.1`](../design/specs/proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（含 [`RT-Vol.1`～`04`](../design/specs/runtime/README.md)）与 [`P-01 v2.2` §4](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md#4-调用约定分层jenny-内部-abi-vs-宿主-c-abi) 已完成评审拍板（✅ 2026-12-06）。
+**开工前置**：`S2.8` 独立复验通过（✅ 已完成），推导引擎重构（切片 C，`D41`）已合入，两项基线红牌 **`D381` + `D386`** 清零单（`T-20261207-pre-c99-red-majors`）与已拍板 [`P-40 v1.1`](../design/specs/proposal/u32_hash_contract_proposal.md) 切流单（关 `D143`）已完成，且文档前置 [`P-12 v2.1`](../design/specs/proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（含 [`RT-Vol.1`～`04`](../design/specs/runtime/README.md)）与 [`P-01 v2.2` §4](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md#4-调用约定分层jenny-内部-abi-vs-宿主-c-abi) 已完成评审拍板（✅ 2026-12-06）。详细切片拆分、三车道并行排期与 `C99-Q1`～`Q4` 待裁定项见专项实施计划 **[`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md)**。
 
 在 `S2.8` 独立复验通过后另立细化实施计划（覆盖全量已放开同步语言子集，不含 `async` / `Fiber` / `shared` / 多线程），按四段推进：
 
@@ -192,6 +192,7 @@ flowchart TD
 | 类别 | 文档 | 职责 |
 | :--- | :--- | :--- |
 | **现行收官计划** | [`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) | 阶段 `S2` 剩余收官四波次执行计划（Wave 0 清障与规范卡口 → Wave 1 `S2.3`+`P-26`+`P-29` → Wave 2 `S2.4`–`S2.7` → Wave 3 `S2.8`） |
+| **现行 C99 专项计划** | [`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md) | `M0.2.3` 第一版 C99 原生后端与单线程同步运行时（`libjenny_rt v1`）详细开发计划（前置 `P40-Land` + 6 切片 `C99-1a/1b/0/2a/2b/3` + `E48`～`E50` + `C99-Q1`～`Q4`） |
 | **现行衔接排期** | [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) | `C99-0` 前红牌清零（`D381`+`D386`）与 `v0.3` 入口 `M0.3.1` 集中落地 `P-02 v3.2` / `P-39 v1.2` 六切片排期计划 |
 | **现行配套计划** | [`stage2_proposal_integration_plan.md`](./stage2_proposal_integration_plan.md) | 阶段 2 提案分批并入细则（批次 2B′ `P-07 §3.3/§3.4`、批次 2C `P-04 v4` 仍用于 `S2.3`–`S2.7`） |
 | **现行配套计划** | [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) | `next/02`–`05` 全卷复审与跨卷一致性成熟化门槛 |
