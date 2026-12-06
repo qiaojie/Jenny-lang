@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
+| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -67,6 +67,12 @@
 - **做了什么**：标准库轻量测试运行器和编译器只读静态摘要已经全部编码落地，并逐条落实了第 0 步核对线的 13 条补充要求。新工具把功能与内存安全作为硬门禁，把抽象机操作计数、九类参考异味标签和多规模复杂度拟合做成纯记录零拦截，并从工具层物理堵死了编码阶段误挂留出探针的泄题风险。全量回归 47 项、敏感入口 5 遍交叉校验、全套 23 项跨平台对抗自测（含无 git 目录的导出副本）以及 4 刀撤回变异已全部实测通过，现已封包提交等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m40s · 测试耗时 15m16s · Token 371.6k（in 275.7k / out 95.9k / think 21.2k / cache 26.54M） · 2 轮
 - **相关产出**：提交 `861c848b` · [docs/log/tasks/T-20261206-std-lightweight-runner.md](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-06 18:50:30 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 fe753d2b 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261206-std-lightweight-runner。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 40s
+- **相关产出**：提交 `170d51ed`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -74,8 +80,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261206-std-lightweight-runner · 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 56m2s（Agent 40m46s + 测试 15m16s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 56m42s（Agent 40m46s + 测试 15m56s）
 - **累计 Token 与费用**：agy 774.6k · claude 3.19M ($2.02)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [详细流水](runs/T-20261206-std-lightweight-runner.md)
 - **需你留意的任务事项（共 4 项）**：

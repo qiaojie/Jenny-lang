@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261206-std-lightweight-runner.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261206-std-lightweight-runner
-- 工作分支：orch/T-20261206-std-lightweight-runner；最新提交：cf6e3bc9
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 56m2s（Agent 40m46s + 测试 15m16s）；消耗：agy 774.6k · claude 3.19M ($2.02)
+- 工作分支：orch/T-20261206-std-lightweight-runner；最新提交：170d51ed
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 56m42s（Agent 40m46s + 测试 15m56s）；消耗：agy 774.6k · claude 3.19M ($2.02)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-06 18:04:40 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 dd610681 并推送 |
 | 2026-12-06 18:09:43 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-06 18:49:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 861c848b |
+| 2026-12-06 18:50:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261206-std-lightweight-runner |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m9s · regress 4m27s · regress --catalog 0s；合计 6m37s
 - verify：通过 @fe753d2b（第 2 次，397.2s；regress 47/47）
+- 预检分步耗时：preflight 39s · regress --catalog 0s；合计 40s
+- preflight：退出码 0；regress 47/47（复用 fe753d2b）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
