@@ -57,3 +57,17 @@
   - 全量 `node tools/regress.ts --full`：**47 / 47 + `E16x --full`（3115×5 + CLI 壳 16 条差异 0）✅，336.1 秒**（对比基线 `420.9s` 净提速 **84.8s / -20.1%**）。
 - **任务日志**：[`docs/log/tasks/T-20261206-regress-efficiency-batch2.md`](../log/tasks/T-20261206-regress-efficiency-batch2.md)
 
+## 验收结论
+
+- **结论：** 需返工（1 项阻塞）
+- **验收线与日期：** `claude-acceptance`，2026-12-06；报告 [`docs/tests/2026-12-06_regress_efficiency_batch2_acceptance.md`](../tests/2026-12-06_regress_efficiency_batch2_acceptance.md)
+- **已核实：**
+  - tsc 与 typecheck 0 错误；单测 32 / 305 / 242；
+  - `regress` 47/47（240.4 秒），`--full` 47/47 + E16x（316.4 秒），`--catalog` 314，preflight 退出码 0；
+  - 六项摘要三方逐字一致：基线独立跑、共享束、`--no-bundle`；
+  - 验收线 5 刀变异中 4 刀符合预期。
+- **返工项：**
+  - **R1（阻塞）** `corpus_bundle.ts` Pass 1 吞掉检查器异常。抛了异常的单元既不喂给 E23 / E34，也不判红；独立跑时进程会崩溃判红。验收线变异 X1（35 号 `A1-P1` 抛异常）下，共享束 6/6 全绿，`--no-bundle` 下 E23、E34 都是 ❌。
+  - **修法：** 最终仍抛异常的单元一律判 E23、E34 失败，不论 E31 选没选，并补测试锁。
+  - **复核方式：** 重放 X1。
+- **顺手处理（不阻塞）：** 报告 §5 的 N1～N5，即共享束耗时列的意思、E32 分类逻辑是复制的、`exec_tests` 丢了单条超时、D33 重试时 E36 重复计数、设计卡状态。
