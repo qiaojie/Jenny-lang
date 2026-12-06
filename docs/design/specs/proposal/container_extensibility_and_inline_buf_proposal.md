@@ -347,3 +347,41 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 | **`P39-Q5`** | 消费式迭代协议方法命名与绑定范围 | **A. `pub iter fn into_iterate(own self) -> Elem`**，统一承接 `for own x in own c` 与元组解构 `for own (k, v) in own c`<br>**B. 复用同名重载 `pub iter fn iterate(own self)`** | **推荐 A（`into_iterate`）**：Jenny 不支持按接收者模式 `self` vs `own self` 重载同名方法（`E0317`），独立命名 `into_iterate` 与 Rust `IntoIterator` 直觉对齐且与 `iterate(self)` 零冲突 |
 | **`P39-Q6`** | `Phantom<T>` 的类型形参约束范围 | **A. 无约束 `Phantom<T>`**（允许 `T` 为任意类型含视图与引用构造器，所有谓词 1:1 原样传导，仅禁 `void`/`never`）<br>**B. 限定 `Phantom<T: NonView>`** | **推荐 A（无约束 `Phantom<T>`）**：允许未来在安全封装层表达“逻辑上借用视图或持有特定构造器”的不变式，且 `IsView(T)` 自动传导，不会造成视图逃逸 |
 | **`P39-Q7`** | `Phantom<T>` 的归属层级 | **A. 归属第 0 层 `builtin`（`marker.jni`）**，免导入全局可用（或由 `std.mem` 重导出别名）<br>**B. 仅放 `std.mem`（仍标白盒属性）** | **推荐 A**：`Phantom<T>` 的全谓词透明归纳与 `0B` 布局属于类型系统原语，放在 `marker.jni` 与 `NonView` / `Boxable` 同层最正交，不引入额外 `WHITE_BOX` 特判表 |
+
+---
+
+## 附录 A：独立评审（claude-acceptance，2026-12-06）
+
+> 评审对象：`v1`（提交 `c907221c`）。按[规范变更 SOP](../../../rules/spec_change_sop.md) 第 2 步第 1 条，对现状断言做了实测。**结论：方向成立，但核心示例和 `Phantom<T>` 的安全论证须修订，修订到 `v1.1` 后复审。** 共 Blocker 0 项、Major 3 项、Minor 4 项。
+
+### A.1 已核实无误的部分
+
+- §1.2 探针在当前 `develop`（`1d76f7cf`）上重跑，结果一致：探针 2 `@operator("[]")` 返回 `heap Boxed` 报 `E0112`；探针 3 `[4]heap Node { fill: … }` 报 `E0352`；探针 4 `run` 实测 `sizeof<[8](i64?)>() == 128`、`sizeof<[8]i64>() == 64`；探针 5 `for own x in own bag` 报 `E0345`，提示文案与提案相同。
+- §3.1.1 “`InlineBuf` 恒为 `UniqueMove`”的推演成立：实测 `struct W { a: [8]i64 }` 的 `fn s(self) -> []i64 { return self.a[0..8] }` 报 `E0207`（`place:self` 不在 `Legal(ret)` 中），与 `R09 §3.3` 第 3 条、`R08 §2.6` 一致。
+- 用户结构体的常量泛型 `struct A<const N: isize> { a: [N]i64 }` 现行可用；`R06 §6.1` 第 7 行（白盒容器）、`R08 §4.5`（消费式遍历）、`R05 §7.2`/`§8.1` 引用准确；`E0213` 登记含“泛型实例化后满足”。
+
+### A.2 Major
+
+**M-1　§3.1.3 的 `SmallVec` 示例在现行语言里编不过，P3 的“0 诊断”期望不成立**
+`match self.repr { SmallRepr.Inline(b) -> b.as_mut_slice() … }` 中，`b` 是借用绑定，按 `R08 §4.2` 第 2 条，借用绑定禁 `mut`。实测同构写法（`enum Repr { A(Vec<i64>), B(Vec<i64>) }`，`as_mut_slice(mut self)` 里 `match self.r { Repr.A(v) -> v.as_mut_slice() … }`）报两条 `E0106`（“mut self 方法需要 var 或 mut 绑定”）；`Repr.A(mut v)` 解析报 `E0105`；改用 `if self.r is Repr.A(v)` 同样报 `E0106`。也就是说，用 `enum` 双分支做 `SmallVec` 时，`as_mut_slice`、`push`、溢出升级都没法写。只读的 `as_slice` 不受影响。
+**建议**：示例改成能通过的结构体布局，例如 `struct SmallVec<T, const N> { inline: InlineBuf<T, N>, heap: Vec<T>, spilled: bool }`，经 `mut self` 的字段访问可写，写完实测一遍再填 P3。如果确实需要“经 `enum` 载荷可变借用”，那是另一项语言变更，应单独立案，不要在本提案里默认它已存在。
+
+**M-2　`Phantom<T>` 的 GC 健全性论证说过头，N4 的期望码也不对（§3.3.2、§4 N4）**
+1. 封锁靠约定：作者不写 `_marker: Phantom<T>` 时，`RawBuf<S>`（`S` 含 `gc` 字段）照样可以定义 `drop` 并把托管引用藏进裸内存。正文却说“从结构上保证没有任何自定义裸指针容器能……”“零特判堵死”。
+2. N4 写的是 `struct RawVec<T: NonView> { ptr: raw(mut) T, … }`，期望 `RawVec<gc Node>` 报 `E0213`。但按 `P-02 v3` §3.2，`raw` 内层要 `Boxable`，定义处就报 `E0515`；改成 `T: Boxable` 后，`gc Node` 不满足 `Boxable`（实测 `G<gc Node>` 报 `E0515`），实例化点先报 `E0515`，走不到 `E0213`。`E0213` 只会在 `T` 是“含 `gc` 字段的值类型”时触发。这一条和 `P-02` 附录 B 的 B-1 同根：两份提案对 `raw` 内层的假设不一致。
+**建议**：(a) 去掉“结构上保证”一类的说法，改成“写了 `Phantom<T>` 就自动受约束”，并补一条强制手段供裁定，例如“泛型 `struct` 有 `raw(mut) T` 字段（`T` 是类型形参）却没有 `Phantom<T>` 时报诊断”，或在 `std.ffi.ptr_write_own<T>` 上要求 `¬MayContainStrongGc(T)`，除非宿主登记为复合根；(b) N4 改成 `T` 为含 `gc` 字段的 `struct`，并等 `P-02` 定下 `raw` 内层规则后再定期望码；(c) 与 `P-02` §8.5 的预言机配套，增加 `jrt` 对“裸内存中有未追踪托管引用”的检出。
+
+**M-3　`push`/`insert` 返回 `T?` 时，丢弃返回值会悄悄析构元素（§3.1.2、`P39-Q2`）**
+实测把返回 `i64?` 的调用当语句写（`fn f() { g() }`）是 0 诊断。`Vec.push` 返回 `void`，用户自然会照写 `b.push(own x)`；满容时，退回的 `T?` 作为语句临时值在出口被析构，“无损交回”就变成了无声丢数据。另外，`T` 本身可空时（如 `InlineBuf<i64?, 4>`），返回 `(i64?)?` 能否区分“接纳成功”与“满容退回了一个 `null`”，要看嵌套可空的表示，现行 R02 没有写。
+**建议**：在 `Q2` 中加一项可选方案并给出推荐：例如推荐 B（`InlinePut<T>` 专用枚举）加“丢弃返回值告警”，或把会退回元素的方法命名为 `try_push`，`push` 满容时报故障。同时写明 `T` 可空时的语义。
+
+### A.3 Minor
+
+1. `P39-Q6` 推荐 A（无约束、`IsView(T)` 传导）的理由是“表达逻辑借用视图”，但 0 字节的 `Phantom<str> {}` 没有任何途径挂上来源，传导出来的只是一个来源为空的“视图”。建议 `v1` 先采用 B（`T: NonView`），等有具体用例再放开。
+2. §3.3.2 的 `DropEff` 行与 `P-02` §4.3 `ffi.drop_in_place`（`drops = "T"`）是两条通路，写明以哪条为准，以及两条同时存在时会不会重复计入。
+3. §3.2.1 第 2 条“当 `Elem` 为 `TrivialCopy` 时按 `W0203` 规则免写或允许省略 `own`”表述不清：`W0203` 是“多写 `own`”的告警。建议直接写：`TrivialCopy` 元素写 `yield own` 报 `W0203`；`SharedValue`/`UniqueMove` 元素必须写 `own`，缺写时报哪个码也一并写明。
+4. `insert` 同时满容且越界时，先报故障还是先退回元素，没有规定。
+
+### A.4 复审要求
+
+`v1.1` 请附对账表，逐项说明 M-1～M-3 的处理。M-2 要等 `P-02` 附录 B 的 B-1（`raw` 内层规则）定下来，两份提案按同一规则同步修订。
