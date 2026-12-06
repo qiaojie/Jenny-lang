@@ -16,9 +16,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isImpactNeutralPath, isRegressNeutralPath, impactTreeKey } from "../lib/neutral_paths.ts";
+import { isImpactNeutralPath, isImpactNeutralPathWith, isRegressNeutralPath, isRegressNeutralPathWith, impactTreeKey } from "../lib/neutral_paths.ts";
 import { impactCacheArgs, runPreflight } from "../preflight.ts";
-import { extractRegressTimingBody, formalCacheUsable, impactCacheUsable, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
+import { extractRegressTimingBody, formalCacheUsable, impactCacheUsable, regressReusable, regressSkipDecision, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
+import { validateBatchWarnings } from "../orchestrator/store.ts";
+import { validateBatchSpec } from "../orchestrator/types.ts";
 import { startVerifyServer, runVerifyClient, VERIFY_TOKEN_ENV, VERIFY_URL_ENV } from "../orchestrator/verify_rpc.ts";
 import { promptImplementing } from "../orchestrator/prompts.ts";
 import { createContext, runBatch } from "../orchestrator/state_machine.ts";
@@ -92,16 +94,23 @@ try {
   // [1] neutral_paths.ts：单一真值源与 impactTreeKey
   // -------------------------------------------------------------------------
   console.log("\n[1] neutral_paths：isRegressNeutralPath / isImpactNeutralPath / impactTreeKey");
-  expect("docs/log/*.md 与 docs/handoff/*.md、MEMORY.md、plan.md 均为 regress/impact 双中性",
+  expect("docs/log/*.md 与 docs/handoff/*.md、MEMORY.md、plan.md、docs/design/specs/proposal/*.md 均为 regress/impact 双中性",
     isRegressNeutralPath("docs/log/tasks/T-1.md") && isImpactNeutralPath("docs/log/tasks/T-1.md") &&
     isRegressNeutralPath("docs/handoff/T-1.md") && isImpactNeutralPath("docs/handoff/T-1.md") &&
     isRegressNeutralPath("docs/orchestrator/batches/B/plan.md") && isImpactNeutralPath("docs/orchestrator/batches/B/plan.md") &&
     isRegressNeutralPath("MEMORY.md") && isImpactNeutralPath("MEMORY.md") &&
-    isRegressNeutralPath("docs/tests/2026-12-06_report.md") && isImpactNeutralPath("docs/tests/2026-12-06_report.md"));
-  expect("compiler/、formal/、docs/design/specs/、docs/ledger/ 与嵌套 docs/tests/probes/ 均非中性",
+    isRegressNeutralPath("docs/tests/2026-12-06_report.md") && isImpactNeutralPath("docs/tests/2026-12-06_report.md") &&
+    isRegressNeutralPath("docs/design/specs/proposal/README.md") && isImpactNeutralPath("docs/design/specs/proposal/README.md") &&
+    isRegressNeutralPath("docs/design/specs/proposal/p39.md") && isImpactNeutralPath("docs/design/specs/proposal/p39.md"));
+  expect("compiler/、formal/、docs/design/specs/reference|candidate|tests|README.md、proposal/*.jn、docs/ledger/ 与嵌套 docs/tests/probes/ 均非中性",
     !isImpactNeutralPath("compiler/src/check_file.ts") &&
     !isImpactNeutralPath("formal/JennyCore/Basic.lean") &&
     !isImpactNeutralPath("docs/design/specs/reference/01_syntax.md") &&
+    !isImpactNeutralPath("docs/design/specs/candidate/01_concurrency.md") &&
+    !isImpactNeutralPath("docs/design/specs/tests/35_k0_axiom_examples.md") &&
+    !isImpactNeutralPath("docs/design/specs/README.md") &&
+    !isRegressNeutralPath("docs/design/specs/proposal/sample.jn") &&
+    !isImpactNeutralPath("docs/design/specs/proposal/sample.jn") &&
     !isImpactNeutralPath("docs/ledger/compiler.md") &&
     !isImpactNeutralPath("docs/tests/foo_probes/a.jn"));
   expect("即使放在 docs/log/ 下的 .jn / .jni / .toml 也不算 impact 中性（防漏扫）",
@@ -810,6 +819,93 @@ try {
     logs.some((l) => l.includes("回归耗时明细：.orchestrator/logs/B-20261206-v/regress_timings.log")) &&
     (tv.measurements["自检分步耗时"] ?? "").includes("regress"),
     timingLogText + "\n---\n" + JSON.stringify(tv.measurements));
+
+  // -------------------------------------------------------------------------
+  // [10] batch.json 配置项 regress_affecting_paths（纯白名单覆写 + validate 预警不阻塞）
+  // -------------------------------------------------------------------------
+  console.log("\n[10] batch.json 配置项 regress_affecting_paths（校验、预警与门禁复用）");
+  const baseBatch = {
+    schema_version: 1,
+    batch_id: "B-20261206-rap",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "agy", impl_agent_id: "agy-code",
+      accept_cli: "claude", accept_agent_id: "claude-acceptance",
+      max_preflight_retries: 2, max_auto_rework: 1,
+      impl_timeout_sec: 120, accept_timeout_sec: 120,
+      regress_affecting_paths: ["tools/", "docs/design/specs/README.md"],
+    },
+    tasks: [{
+      id: "T-20261206-rap",
+      title: "自定义影响目录",
+      handoff_path: "docs/handoff/T-20261206-rap.md",
+      step0_required: false,
+      depends_on: [],
+      override: { regress_affecting_paths: ["compiler/", "library/", "tools/"] },
+    }],
+  };
+  const vOk = validateBatchSpec(baseBatch);
+  const vBadEmpty = validateBatchSpec({ ...baseBatch, defaults: { ...baseBatch.defaults, regress_affecting_paths: [] } });
+  const vBadTrav = validateBatchSpec({ ...baseBatch, defaults: { ...baseBatch.defaults, regress_affecting_paths: ["../etc/"] } });
+  const vBadAbs = validateBatchSpec({ ...baseBatch, defaults: { ...baseBatch.defaults, regress_affecting_paths: ["/compiler/"] } });
+  expect("validateBatchSpec：合法 regress_affecting_paths（defaults + override）通过；空数组、.. 越界、绝对路径拒绝",
+    vOk.errors.length === 0 &&
+    vOk.spec?.defaults.regress_affecting_paths?.join(",") === "tools/,docs/design/specs/README.md" &&
+    vOk.spec?.tasks[0]?.override?.regress_affecting_paths?.join(",") === "compiler/,library/,tools/" &&
+    vBadEmpty.errors.length > 0 && vBadTrav.errors.length > 0 && vBadAbs.errors.length > 0,
+    JSON.stringify({ ok: vOk.errors, empty: vBadEmpty.errors, trav: vBadTrav.errors, abs: vBadAbs.errors }));
+
+  // validateBatchWarnings：选 B 仅预警不阻塞（defaults 缺 compiler/、library/ 报预警；override 齐全不报）
+  const rWarn = join(tmp, "rap_warn_repo");
+  initGitRepo(rWarn);
+  put(rWarn, "docs/handoff/T-20261206-rap.md", "# T-20261206-rap\n");
+  put(rWarn, "docs/orchestrator/batches/B-20261206-rap/batch.json", JSON.stringify(baseBatch, null, 2));
+  const warns = validateBatchWarnings(rWarn, "B-20261206-rap");
+  expect("validateBatchWarnings（选项 B）：defaults 未覆盖 compiler/、library/ 时发预警不阻塞，override 已覆盖时不误报",
+    warns.length === 1 && warns[0]!.includes("defaults") && warns[0]!.includes("compiler/") && warns[0]!.includes("library/"),
+    JSON.stringify(warns));
+
+  // 纯白名单覆写行为：仅配置的目录/精确文件判为影响测试，其余均中性；impact 仍强制拦 .jn/.jni/.toml
+  const customPaths = ["tools/", "docs/design/specs/README.md"];
+  expect("自定义 regress_affecting_paths：前缀与精确路径命中非中性，未命中路径（含 compiler/）按纯白名单放行；impact 仍拦 .jn",
+    !isRegressNeutralPathWith("tools/preflight.ts", customPaths) &&
+    !isRegressNeutralPathWith("docs/design/specs/README.md", customPaths) &&
+    isRegressNeutralPathWith("docs/design/specs/reference/01_syntax.md", customPaths) &&
+    isRegressNeutralPathWith("compiler/src/a.ts", customPaths) &&
+    !isImpactNeutralPathWith("compiler/tests/a.jn", customPaths) &&
+    regressSkipDecision(true, ["docs/design/specs/proposal/p39.md", "compiler/src/a.ts"], customPaths).skip === true &&
+    regressSkipDecision(true, ["tools/preflight.ts"], customPaths).skip === false);
+
+  // 真实 git 树校验：proposal/*.md 合并进分支后，默认规则下 regressReusable 与 formalCacheUsable 均保持可复用
+  const rProp = join(tmp, "prop_reuse_repo");
+  initGitRepo(rProp);
+  put(rProp, "compiler/src/a.ts", "export const a = 1;\n");
+  G(rProp, ["add", "-A"]);
+  G(rProp, ["commit", "-q", "-m", "base"]);
+  const pC1 = G(rProp, ["rev-parse", "HEAD"]).trim();
+  const pK1 = impactTreeKey(rProp, pC1);
+  put(rProp, "docs/design/specs/proposal/README.md", "# proposals\n");
+  put(rProp, "docs/design/specs/proposal/p39.md", "# P-39\n");
+  G(rProp, ["add", "-A"]);
+  G(rProp, ["commit", "-q", "-m", "add proposal drafts"]);
+  const pC2 = G(rProp, ["rev-parse", "HEAD"]).trim();
+  const pK2 = impactTreeKey(rProp, pC2);
+  put(rProp, "tools/x.ts", "export const x = 1;\n");
+  G(rProp, ["add", "-A"]);
+  G(rProp, ["commit", "-q", "-m", "touch tools"]);
+  const pC3 = G(rProp, ["rev-parse", "HEAD"]).trim();
+  expect("默认规则：合入 docs/design/specs/proposal/*.md 不打穿 regressReusable / formalCacheUsable / impactTreeKey；自定义白名单 ['compiler/'] 下改 tools/x.ts 仍可复用，['tools/'] 下失效",
+    regressReusable(rProp, pC1, pC2).ok === true &&
+    formalCacheUsable(rProp, pC1, pC2) === true &&
+    pK1 !== null && pK1 === pK2 &&
+    regressReusable(rProp, pC2, pC3).ok === false &&
+    regressReusable(rProp, pC2, pC3, ["compiler/"]).ok === true &&
+    regressReusable(rProp, pC2, pC3, ["tools/"]).ok === false,
+    JSON.stringify({ pK1, pK2 }));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
