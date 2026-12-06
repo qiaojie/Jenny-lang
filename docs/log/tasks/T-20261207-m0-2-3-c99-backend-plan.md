@@ -1,8 +1,8 @@
 # 任务日志：T-20261207-m0-2-3-c99-backend-plan
 
 > **任务**：在 `P-12 v2.1`（`019fed60`）与 `P-40 v1.1`（`e5a752f3`）均已整案拍板后，起草 **`M0.2.3` 第一版 C99 原生后端与单线程同步运行时（`libjenny_rt v1`）详细开发计划**
-> **分支与提交**：`develop`（计划与索引同步提交 `92e00418`）
-> **状态**：📋 **计划草案完成，待用户评审与拍板 `C99-Q1`～`Q4`**（纯规划文档，未修改现行规范卷或编译器代码）
+> **分支与提交**：`develop`（`v1` 初稿 `92e00418`，`v1.1` 拍板定案与增补 `7633a8c6`）
+> **状态**：✅ **已拍板定案（`v1.1`，2026-12-07）**——用户确认 `C99-Q1`～`Q4` 全选推荐方案 `A`，已增补 §5.2 四层联动诊断排障模式与 §5.3 32 位原生程序支持口径（纯规划文档，未修改现行规范卷或编译器代码）
 
 ---
 
@@ -20,7 +20,7 @@
 
 | 检查项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
-| Windows 主机 C 工具链核验 | `Get-Command clang, gcc` + `clang --version` | `C:\Tools\LLVM\bin\clang.exe`（**Clang 18.1.8** `x86_64-pc-windows-msvc`）与 `C:\Tools\msys2\ucrt64\bin\gcc.exe` 均就绪 |
+| Windows 主机 C 工具链核验（64/32 位） | `Get-Command clang, gcc` + `clang --target=i686-pc-windows-msvc -std=c11` 编链运行实测 | 64 位 `clang 18.1.8` + `ucrt64 gcc` 就绪；**32 位 `i686-pc-windows-msvc` 实测直接编译、链接并运行真 32 位 `.exe` 退出码 `0`**，`i686-unknown-linux-gnu` `sizeof(void*)==4` 语法核验退出码 `0` |
 | 现有降级层与运行时清点 | `Get-ChildItem compiler/src/backend, compiler/runtime` | `backend/lower/` 共 4 文件约 179 KB（已过 `E43`/`E44`），`golden_stream.ts` 13 类封闭事件已冻结 |
 | 核心文档链接与体积审计 | `node compiler/tools/docs_audit.ts` | 退出码 `0`（核心文档 240 个文件失效链接 `0` 个） |
 
@@ -30,5 +30,6 @@
 
 ## 3. 下一步
 
-- 请用户审阅 [`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) 并对 **`C99-Q1`～`Q4`** 拍板；
-- 拍板后立即起草首批交接单与编排批次：`T-20261207-p40-u32-hash`（前置 C）及（若 `C99-Q3 = A`）并行纯 C 批次 `C99-1a`/`C99-1b`（本地 `develop` 提交未推送远端）。
+- 计划已拍板定案（`C99-Q1`～`Q4` 全选 `A`），下一步按三车道拓扑起草首批交接单与编排批次：
+  1. 车道 1 前置 C：`T-20261207-p40-u32-hash`（单一切片落地 `P-40 v1.1` 并关闭 `D143`）；
+  2. 车道 2 并行纯 C 运行时：`T-20261207-c99-1a-rt-core` 与 `T-20261207-c99-1b-rt-gc`（本地 `develop` 提交未推送远端）。
