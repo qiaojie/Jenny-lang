@@ -58,3 +58,23 @@
 - 【确认项 3 答复：放行】commitSession 把 slot.coerce 与 pendingCoerces 合并成每个节点只写一次。请在 solver_tests（E47）补 1 条单元用例：同一叶子同时有 ToDyn 与 InferNullable/NullLift，断言只写入一次、无覆写，且 FC-2 不误报；任务日志单列 H13/H20 在 solver_diff 下的逐节点对拍结论。
 - 【撤回变异补充】M2-6（D349 撤回刀）须同时令 if（f1）、if+??（f2）、match+??（f3）三条单分支语料全部变红。M2-4 的两种撤回方式（宽化为 f64、退回 E0345）各实施一次并分别记录，宽化那种还须令迁移后的 E0313-N31/N32（数组孪生）变红。
 - 【交接单条款裁断】交接单 §2 第 3 条“不修改 docs/design/specs/”指规范卷正文。如果 regress --catalog 一致性检查要求同步，允许在 docs/design/specs/tests/regression_catalog.md 只更新 E16 一行的语料计数与说明（属 docs(regress) 范畴），不改该目录下任何规范正文与历史记录。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施者 / 日期：** `agy-code`，2026-12-06
+- **提交记录：** 第 0 步 `c0b7f72f`；实施主体 `31a822b4`；`impact_scan` 算术可空修复与 `impact-predict` 补齐 `9faf207f`；收尾文档提交见本分支最新提交。
+- **核心交付：**
+  1. 字面量、容器、二元/移位/比较/区间与控制流四壳（`if`/`match`/`catch`/`??`）全面迁入 `solver.ts` 与统一三态 `collectShell(ShellContext)`，守住 `FC-1`～`FC-4`、`FC-6`～`FC-9`、`FC-11`（`CastExpr`）、`FC-12`（逐号 `文件:行号` 见[任务日志](../log/tasks/T-20261205-slice-c-2-literals-shells.md) §6.4）；
+  2. 彻底退役 `FlexMask`/`FlexType`/`fixedFlex`/`joinFlexFallbackTy`/`unifyFlexForParam`/`resolveExprTypeFlex`（`compiler/src/` 命中 **132 → 0**）；
+  3. 落实 `Q1=A`（`S-3` 统一报 `E0313`，迁移 `E0345-N376`～`N379` → `E0313-N31`～`N34`，新增 `E0313-N35`）与 `Q3=A`（`D349` `unwrapLitTarget` + 规则 N.1 报 `E0313`，新增单分支语料 `E0313-N36`～`N38`）；关闭 `D327`（`E0345-N431`）与 `D348`（`E0345-P117`）；`commitSession` 合并同节点 `coerce` 单次写入（`E47` #40）；
+  4. 更新 [`docs/ledger/compiler.md`](../ledger/compiler.md) `D327`/`D348`/`D349` 状态轨迹为“已修，待独立验收”；登记本批次 fuzz 种子 `464971002`（未修改 `docs/design/specs/` 与全局 `fuzz_seeds.json`）。
+- **提交态实测（`9faf207f`）：**
+  - `node tools/orchestrator.ts verify`：**✅ 通过**（`regress` **47/47**、`regress --catalog` 一致、`preflight` 通过、`impact_scan` 预测外 **0**、`patch_census` `S=78 F=29(+1) T=9 R=262(-2) W=127(-1) K=47 G=12`，`decl_check/` `T=4 K=0`）；
+  - `node tools/solver_diff.ts --base 54ba2fed`：**10,967 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**（含 `E0312-P11`、`E0339-N191`；另实测 `G-41 H06 gen_l/gen_r` 与 `H13`/`H20` 逐节点 0 差异）；
+  - `node tools/ty_audit.ts --gate`（含于 `E36`）：覆盖率 **100.0%**，7,711 单元 / 772,144 次求值，写入冲突 **0**；
+  - `node tools/fuzz.ts --n 3000 --seed 464971002 --show 0`：2,044 变异体，接受 301，拒绝 1,743，健全性缺陷 **0 / 0**，审计缺陷 **0**；
+  - 导出副本 7 刀撤回变异（`M2-1`～`M2-5` 含 `M2-4` 双变体 + `M2-6` `D349` 三条单分支同红）：**7 / 7 精准变红**。
+- **未做 / 交接：** `D41` 四张归并表与 `callArgTys`/`instantiateSig` 3b/`inferCtorFieldArg`/变体 `ConstructExpr` 探阶段衔接、以及 `D41`/`D308`/`D282`/`D331`/`D347`/`D139` 留待 `C-3`/`C-4`。

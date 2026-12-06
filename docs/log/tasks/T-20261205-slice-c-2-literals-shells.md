@@ -4,8 +4,8 @@
 - **权威共用结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-2` 落地设计卡摘要）
 - **所属批次：** [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 2 / 4 单，串行，依赖 `C-1`，`step0_required: true`）
 - **工作分支与基线：** `orch/T-20261205-slice-c-2-literals-shells`；第 0 步基准 `HEAD` = `cb29a8e5`（`merge-base HEAD develop` = `54ba2fed`；`node --version` = `v26.12.1`；工作区洁净）
-- **当前状态：** 第 0 步完成，待独立核对
-- **关联台账（本单计划关闭 3 条）：** [`docs/ledger/compiler.md`](../../ledger/compiler.md) 中的 **`D327`**、**`D348`**、**`D349`**（实施阶段末尾追加“已修，待独立验收”；本步未新登记台账）
+- **当前状态：** 🔎 自检通过，待独立验收（代码提交 `31a822b4`、`9faf207f`；`orchestrator.ts verify` 全绿入账；待独立验收）
+- **关联台账（本单关闭 3 条）：** [`docs/ledger/compiler.md`](../../ledger/compiler.md) 中的 **`D327`**、**`D348`**、**`D349`**（均已更新总览表并向状态轨迹追加“已修，待独立验收”；本单未新登记台账）
 - **落地的提案：** 无（落地用户决策 `Q1=A` [`S-3`] 与 `Q3=A` [`D349`] 两项已拍板按规范改正）
 
 ---
@@ -225,11 +225,88 @@
 
 ---
 
+## 6. 实施记录与提交态实测验证（G2 先红后绿 → G4 提交态全绿）
+
+### 6.1 提交记录
+
+| 提交 | 内容 | 修复性质 |
+| :--- | :--- | :--- |
+| `c0b7f72f` | 第 0 步触点扫描、设计卡摘要与 `impact-predict` | 规划文档 |
+| `31a822b4` | 切片 C-2 实施主体：字面量/容器/二元/移位/比较/区间与控制流四壳统一迁入 `solver.ts`、`collectShell` 三态 `ShellContext` 收口、彻底退役 `FlexMask`（132 → 0）、`FC-9` 关 `D327`、`FC-11` 关 `D348`、`literals.ts` `unwrapLitTarget` + 规则 N.1 关 `D349`、`Q1=A` `S-3` 报 `E0313`、`commitSession` 单节点多路 `coerce` 合并单次写入、语料迁移与新增、批次 fuzz 种子 `464971002` 与 `docs/ledger/compiler.md` 状态轨迹更新 | 根本解决（主迁移） + 过渡衔接（`callArgTys`/`instantiateSig` 3b/`inferCtorFieldArg`/变体 `ConstructExpr` 经 `solver.ts` 只读探阶段 `SolveSession`+`InferTy` 衔接，零 `FlexMask`/零新旁注表，随 `C-3` 单趟实例化自然退场） |
+| `9faf207f` | 算术/位运算禁止隐式提升字面量至 `TypeNullable`/`TypeResult`（修复 `impact_scan` 检出的 `e9_lit_plus_nullable.jn`）并补齐与 `D349` 同根的 `u15_nullable_slot_float.jn` 至 `impact-predict` | 根本解决 |
+
+### 6.2 G2 先红后绿记录（编码前基线 `a39e0691` 实测）
+
+1. **语料锁 10 条（先红 0/10 → 实施后全绿 10/10）**：
+   - 迁移 4 条（删除 `E0345-N376`～`N379`，迁至 `E0313-N31`～`N34`，`spec` 改引 `R02 §1.1 第 4 条与 S-3（Q1=A）`，`expect: E0313`）：基线均报 `E0345`（红）→ 提交态全报 `E0313`（绿）；
+   - 新增单分支反例 5 条：`E0313-N35.jn`（`s03`，基线报 `E0345` 红 → 提交态 `E0313` 绿）、`E0313-N36.jn`（`D349` f1 `if`→`i64?`，基线 `-` 红 → `E0313` 绿）、`E0313-N37.jn`（`D349` f2 `if ?? 2`，基线 `-` 红 → `E0313` 绿）、`E0313-N38.jn`（`D349` f3 `match ?? 2`，基线 `-` 红 → `E0313` 绿）、`E0345-N431.jn`（`D327` `1 +* 2`，基线抛 `TyCoverageError` 红 → `E0345` 绿）；
+   - 新增正例 1 条：`E0345-P117.jn`（`D348` 四壳 `if`/`match`/`catch`/`??` 直接作 `.as<T>()` 接收者，含 `test` 实跑断言；基线抛 `TyCoverageError` 红 → 提交态零诊断且 `jrt` 跑通绿）。
+2. **`E47` 单测新增 #40（确认项 3）**：在 `compiler/tests/sema/solver_tests.ts` 新增“同一叶子同时有 `ToDyn`（`pendingCoerces`）与 `InferNullable`/`NullLift`（`slot`）→ 断言 `Object.defineProperty` 写入计数 = 1、无覆写、`FC-2` 不误报”：修复前实测写入次数 `2 !== 1`（红）→ 修复后 `1 === 1`（绿，40/40 通过）。
+
+### 6.3 G4 提交态实测结果（基于代码提交 `9faf207f`）
+
+| 门禁 / 验证项 | 实测命令 | 提交态实测结果 |
+| :--- | :--- | :--- |
+| **`FlexMask` 清零核查** | `git grep -nE 'FlexMask\|FlexType\|fixedFlex\|joinFlexFallbackTy\|unifyFlexForParam\|resolveExprTypeFlex' compiler/src/` | **0 处命中**（从 132 清零） |
+| **TypeScript 类型检查** | `cd compiler && npm run typecheck` | **0 错误** |
+| **主控统一自检** | `node tools/orchestrator.ts verify` | **✅ 通过（提交 `9faf207f`，耗时 604.0s，已由主控入账）** |
+| **全量回归（47 项）** | `cd compiler && node tools/regress.ts`（经 `verify`） | **47 / 47 全部通过**（含 `E16` 3,099/3,099、`E27`、`E28` 3,601/3,601 含 `SH/` 88/88、`E29`、`E32`、`E36` `ty_audit --gate` 7,711 单元 / 772,144 次求值 / 写入冲突 **0** / 覆盖率 **100.0%**、`E37` `state_guard` 0 违规、`E38`、`E47` 40/40） |
+| **回归目录一致性** | `cd compiler && node tools/regress.ts --catalog`（经 `verify`） | **一致**（314 / 314 ID，零改动 `docs/design/specs/`） |
+| **全仓影响扫描** | `impact_scan`（经 `verify`） | **预测外变化 0 处**（精确命中 `impact-predict` 8 文件：`expected_new_reject` 2 + `expected_new_accept` 1 + `expected_other_change` 5） |
+| **离线双树全量逐节点对拍** | `cd compiler && node tools/solver_diff.ts --base 54ba2fed` | **10,967 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**（`spec_corpus` 3,111 / `k0` 79 / `library` 23 / `benchmarks` 50 / `matrix` 4,561 / `grid` 3,143 全部 0 差异；含 `E0312-P11`、`E0339-N191` 0 差异） |
+| **确认项 2/3 定向逐节点对拍（`H06`、`H13`/`H20`）** | `54ba2fed` vs `9faf207f` 逐节点比对脚本（`coreOf` + 全量 `ty`/`coerce`/`inst` + 诊断） | **`G-41 H06 gen_l`（7/7 节点、0/0 诊断）、`gen_r`（7/7 节点、0/0 诊断）100% 零差异**；**`H13`/`H20` 场景（`match`/`if` 含 `?opt_int` 臂与 `o: i64?`、`[if c { null } else { 1 }, o]` 两序，30/30 节点、6/6 诊断）100% 零差异**；`C-1` 探针脚本 `solver_probes.ts` 20/20 符合（含 `H13`/`H20`） |
+| **设计卡与 G-41 62 探针** | 逐文件 `jenny check` | `r01`～`r03` OK、`r04`～`r06` `E0312 ×2`、`r07`～`r08` `E0345 ×1`、`r09`～`r10` OK、`s01` `E0345 ×1`、`s02` `E0345 ×2`、`s03` `E0313 ×1`、`s04` `E0345 ×2`、`a3` `E0345 ×1`、`a8` OK、`d348` OK、`d349` `E0313 ×3`、`q05` `E0345,E0105`、`H11 s2a/s2b/s2c` `E0313 ×1`、`H06 gen_l/gen_r` OK |
+| **本批次新种子 Fuzz** | `cd compiler && node tools/fuzz.ts --n 3000 --seed 464971002 --show 0` | 变异体 2,044（跳过 956），接受 301（干净 222，未验证 79），拒绝 1,743，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0，R5b = 0，参考执行 240,771 步（已登记至本批次 `fuzz_seeds.json`） |
+
+### 6.4 失败关闭防线回填（`9faf207f` 精确 `文件:行号`）
+
+| 编号 | 防线名称 | 提交态 `文件:行号` |
+| :-: | :--- | :--- |
+| **`FC-1`** | 零 `InferVar` 泄露入 Core AST | [`solver.ts:1921`](../../../compiler/src/verify/decl_check/solver.ts#L1921)（`assertNoInferVar`）、[`solver.ts:1986,2027,2038-2041,2064,2079`](../../../compiler/src/verify/decl_check/solver.ts#L2027-L2079) |
+| **`FC-2`** | 单节点单次提交冲突检测与 `coerce` 合并单写 | [`solver.ts:1991`](../../../compiler/src/verify/decl_check/solver.ts#L1991)（`combineCoerces`）、[`solver.ts:2012-2078`](../../../compiler/src/verify/decl_check/solver.ts#L2012-L2078)（`commitSession`）；`E47` #40 锁死 |
+| **`FC-3`** | `Fixed(Int) ⊔ Free(?float)` 禁宽化 `f64` 稳定报 `E0313` | [`solver.ts:640-645`](../../../compiler/src/verify/decl_check/solver.ts#L640-L645)（`bindNumericVarToFixed`）、[`solver.ts:896-906`](../../../compiler/src/verify/decl_check/solver.ts#L896-L906)（`bindNumericClassToFixed`） |
+| **`FC-4`** | 无自然型字面量必报 `E0312` 且零叠报 | [`solver.ts:480-492`](../../../compiler/src/verify/decl_check/solver.ts#L480-L492)（`hasNaturalType`）、[`solver.ts:1824-1870`](../../../compiler/src/verify/decl_check/solver.ts#L1824-L1870)（Phase 2b/2c） |
+| **`FC-6`** | 丢弃位严格复位防漏检 | [`check.ts:1910-2020`](../../../compiler/src/verify/decl_check/check.ts#L1910-L2020)（`collectShell` 三态 `ShellContext`，条件/被测式/守卫/`catch`/`??` 左侧复位 `false`）、[`check.ts:1858-1872`](../../../compiler/src/verify/decl_check/check.ts#L1858-L1872)（`CastExpr` 复位 `false`） |
+| **`FC-7`** | 转换链 `coerce` 仅挂叶子，不挂壳节点 | [`check.ts:1910-2020`](../../../compiler/src/verify/decl_check/check.ts#L1910-L2020)（`collectShell`）、[`check.ts:2087`](../../../compiler/src/verify/decl_check/check.ts#L2087)（`checkNode` 下推至臂叶子） |
+| **`FC-8`** | `MatchExpr` 穷尽与 `never` 分离；`CatchExpr` 取成功解包型 | [`patterns.ts:539`](../../../compiler/src/verify/decl_check/patterns.ts#L539)（`checkExhaustive`）、[`synth.ts:393-396,896-915`](../../../compiler/src/verify/decl_check/synth.ts#L393-L396)、[`check.ts:1928,1948-1958`](../../../compiler/src/verify/decl_check/check.ts#L1928-L1958) |
+| **`FC-9`** | 非引用一元 `*` 强制失败关闭（关 `D327`） | [`check.ts:1044-1068`](../../../compiler/src/verify/decl_check/check.ts#L1044-L1068)（移除 `literalOnly` 静默早退，统一经 [`compat.ts:565`](../../../compiler/src/verify/decl_check/compat.ts#L565) `derefOf` 报 `E0345`） |
+| **`FC-11`** | `CastExpr` 壳接收者覆盖（前半，关 `D348`） | [`check.ts:1858-1872`](../../../compiler/src/verify/decl_check/check.ts#L1858-L1872)、[`synth.ts:562-567`](../../../compiler/src/verify/decl_check/synth.ts#L562-L567)、[`solver.ts:2299-2304`](../../../compiler/src/verify/decl_check/solver.ts#L2299-L2304) |
+| **`FC-12`** | 零模块级可变状态与探阶段零副作用 | [`solver.ts:253`](../../../compiler/src/verify/decl_check/solver.ts#L253)（`createSolveSession` 栈上分配）、[`solver.ts:2154-2162`](../../../compiler/src/verify/decl_check/solver.ts#L2154-L2162)（`withProbe`）、`E37 state_guard` 0 违规 |
+| **`D349`（`Q3=A`）** | 可空整型去向中浮点字面量报 `E0313` | [`literals.ts:76-85,103-105`](../../../compiler/src/verify/decl_check/literals.ts#L76-L85)（`unwrapLitTarget` 解包 `TypeResult`/`TypeNullable`）+ [`solver.ts:640-645,741-752`](../../../compiler/src/verify/decl_check/solver.ts#L741-L752)（规则 N.1） |
+
+### 6.5 导出副本撤回变异实测（7 刀，全部在 `git archive 9faf207f` 临时副本执行并清理）
+
+| 变异编号 | 撤回内容 | 实测变红结果 |
+| :-: | :--- | :--- |
+| **`M2-1`** | 撤回 `collectShell` 中 `discarded` 透传（置 `discarded = false` / `blockLits(..., false)`） | **`SH/` `E28` exit=1 变红**：`SH/if/top_disc/cross_fam`、`SH/if/nest_disc/cross_fam`、`SH/match/top_disc/cross_fam`、`SH/match/nest_disc/cross_fam`、`SH/catch/top_disc/cross_fam`、`SH/catch/nest_disc/cross_fam` 6 格（仅撤回块透传时 3 个 `nest_disc/cross_fam` 格）均误报 `E0345` |
+| **`M2-2`** | 撤回 Phase 2b `defaultNaturalVarsIn` 自然型默认化（首行 `return false`） | **`E0312-P11.jn` 变红**（原 OK → 报 10 条 `E0313`），**`SH/` exit=1 变红** |
+| **`M2-3`** | 撤回 `FC-9`（恢复 `UnaryExpr("*")` `literalOnly` 早退不调 `derefOf`） | **`E0345-N431.jn`（`D327`）变红**：退出码 1，零诊断且抛 **`TyCoverageError`** |
+| **`M2-4a`** | 撤回 `FC-3` 变体 ①：`bindNumericClassToFixed` 中 `Fixed(Int) ⊔ Free(?float)` 宽化返回 `f64` | **迁移语料 `E0313-N31.jn`、`E0313-N32.jn`（数组孪生）、`E0313-N33.jn` 与 `E0313-N35.jn`（`s03`）全部变红**（期望 `E0313`，实得 `E0345`；`spec_corpus` 判定全部失败） |
+| **`M2-4b`** | 撤回 `FC-3` 变体 ②：`bindNumericVarToFixed` 中 `Fixed(Int) ⊔ Free(?float)` 退回发射 `E0345` | **`E0313-N31.jn`、`E0313-N33.jn` 与 `E0313-N35.jn`（`s03`）全部变红**（期望 `E0313`，实得 `E0345`） |
+| **`M2-5`** | 撤回 `FC-11`（移除 `CastExpr` 显式分支与 `synthRaw` `CastExpr` `resolveExprType` 兜底） | **`E0345-P117.jn`（`D348`）变红**：退出码 1，零诊断且抛 **`TyCoverageError`** |
+| **`M2-6`** | `D349` 撤回刀：撤回 `literals.ts` `unwrapLitTarget` 对 `TypeNullable` 的解包 | **`E0313-N36.jn`（f1 `if`→`i64?`）、`E0313-N37.jn`（f2 `if ?? 2`）、`E0313-N38.jn`（f3 `match ?? 2`）三条单分支语料全部同时变红**（均退化为退出码 0、零诊断误收） |
+
+### 6.6 `patch_census.py` 提交态对比（`9faf207f` vs `54ba2fed`）
+
+- **全仓合计**：`S=78 (+0) / F=29 (+1) / T=9 (+0) / R=262 (-2) / W=127 (-1) / K=47 (+0) / G=12 (+0)`
+- **`decl_check/` 关键变化**：
+  - `check.ts`: `R=36 (-1)`；`synth.ts`: `S=3 (-1) / R=9 (-1) / W=3 (-1)`；
+  - `solver.ts`: `S=1 (+1) / F=1 (+1)`（来自四壳收口对 `sh.form === "coalesce"` 的结构分派，同时 `synth.ts` 同步 `S -1`）；
+  - `decl_check/` 合计 `T=4 (+0)`（`context.ts` 既有 `D41` 四表留给 `C-3`）、`K=0 (+0)`，完全满足确认项 2 条件 ①。
+
+### 6.7 没做 / 交接给后续切片
+
+1. `D41` 四张归并表（`callInst`/`ctorInst`/`assocAmbig`/`assocOverlap`）及 `callArgTys`/`instantiateSig` 步骤 `3b`/`inferCtorFieldArg`/变体 `ConstructExpr` 的只读探阶段衔接保留至 **`C-3`** 整体切入单趟 `InstCall`/`InstCtor` 并同步清零 `T=4 → 0`；
+2. `D41`/`D308`/`D282`/`D331`/`D347`/`D139` 留待 **`C-3`/`C-4`** 关闭，本单未触碰。
+
+---
+
 ## 需留意事项（告知）
 
-1. **发现 4 条受 `Q1=A`（`S-3`）直接影响的既有 `spec_corpus` 语料与 3 条历史探针**：`E0345-N376`～`N379`（`G-41` 时期为 `FlexMask` 编写的 `[(x, 1), (2.5, 2)]` 与 `if c { (x, 1) } else { (2.5, 2) }` 正反序）及 `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/{s2a,s2b,s2c}.jn` 在 `FC-3` 落地后将由 `E0345` 统一改报 `E0313`，已纳入“请验收线确认项”第 1 条与 `impact-predict` 清单，避免实施期或 `PREFLIGHT` 意外触发退出码 2。
-2. **`b0381a12..HEAD` 增量保护点已识别并锁入设计卡**：`D133` 返工新增的 `e.inst.opCall`（`opCallOf`/`unaryOp` 的 `{ node: e }` 参数）、`P-37` 的 `ForStmt` `checkBuiltinSigBounds` 与 `checkWritableIndexChain` 对 `resolveExprType` 的消费、以及 `P-38` 的 `degradeMutSliceForCmp` 与 `mut []T ⪯ []T` 均已逐条核实并列入 `C-2` 保护清单；`FlexMask` 精准命中仍为 **132 处**（0 增量漂移）。
-3. **本批次 Fuzz 种子规划**：已核查 `B-20261205-slice-c-solver/fuzz_seeds.json`（已用 `464971000`、`464971001`），规划 `C-2` `IMPLEMENTING` 阶段顺序取号 **`464971002`** 追加至本批次表（不改全局 `docs/tests/fuzz_seeds.json`）。
+1. **`E0345-N376`～`N379` 历史口径说明（确认项 1）**：这 4 条用例在 `G-41` 时期写成 `expect: E0345` 是旧 `FlexMask` 实现的兜底产物，并非用户裁定的结果；按现行规范 `R02 §1.1 第 4 条`与用户决策 `Q1=A`（`S-3`），本单已将其迁至 `E0313-N31`～`N34`（删除旧文件），并将 `H11_tuple_i64_to_f64/{s2a,s2b,s2c}.jn` 纳入 `impact-predict`（`solver_diff` 6 集内白名单外差异已清零至 0）。
+2. **`impact_scan` 检出同根 `D349` 探针 `unchk/u15_nullable_slot_float.jn`**：`docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn`（`var o: i64? = null; o = 2.5`）与 `D349` 属同一根因（`literals.ts` `litRangeCheck` 原漏解包 `TypeNullable`，导致基线零诊断放行、`jrt` 触发 `illtyped`）；本单统一用 `unwrapLitTarget` 修复后，该文件稳定报 `E0313@3:7`，已补入 `impact-predict` `expected_new_reject` 并经 `orchestrator.ts verify` 全绿通过。
+3. **`M2-4a` 与 `SH/if/noexp/mix_cont_bad_f` 的门禁口径提醒**：`soundness_matrix.ts` 中 `SH/if/noexp/mix_cont_bad_f` 仅校验 `expect: "reject"`（未锁死必须为 `E0313` 而非 `E0345`），故 `M2-4a`/`M2-4b` 下 `SH/` 仍拒，实际由 `spec_corpus` 新增/迁移单分支语料 `E0313-N31`～`N35` 精准锁死必须报 `E0313`（均精准变红）。
+4. **台账更新**：`docs/ledger/compiler.md` 中 `D327`、`D348`、`D349` 三条已更新总览状态与状态轨迹为“已修，待独立验收”，待验收线核验关闭；批次 `B-20261205-slice-c-solver/fuzz_seeds.json` 已登记新种子 `464971002`（未改全局 `docs/tests/fuzz_seeds.json`）。
 
 ---
 
