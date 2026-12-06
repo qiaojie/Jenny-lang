@@ -27,7 +27,16 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type DefectKind = "memory" | "type" | "audit";
-export interface ReplayDefect { readonly id: string; readonly kind: DefectKind | "any"; readonly files: readonly { name: string; text: string }[] }
+export type ReplayGcPolicy = "cyclic" | "rc_only" | "forbid";
+const REPLAY_GC_POLICIES: readonly string[] = ["cyclic", "rc_only", "forbid"];
+export interface ReplayDefect {
+  readonly id: string;
+  readonly kind: DefectKind | "any";
+  readonly files: readonly { name: string; text: string }[];
+  /** FC-7：产自 rc_only / forbid 等非默认策略的缺陷保留原策略供忠实重放 */
+  readonly gcPolicy?: ReplayGcPolicy;
+  readonly strictGcCycles?: boolean;
+}
 export interface ReplayResult {
   readonly id: string;
   readonly kind: DefectKind | "any";
@@ -52,10 +61,10 @@ function argList(argv: readonly string[], name: string): string[] {
 
 type AnyFn = (...a: never[]) => unknown;
 interface TreeApi {
-  checkerVerdict: (u: unknown) => { verdict: string; codes: string[]; asts: { span: { file: string } }[] };
+  checkerVerdict: (u: unknown, opts?: { gcPolicy?: string }) => { verdict: string; codes: string[]; asts: { span: { file: string } }[] };
   unitOutcome: (o: readonly unknown[]) => string;
   isBad: (o: unknown) => boolean;
-  load: (inputs: unknown[], budget: number, ext?: unknown, opts?: { gcAuditMode?: string }) => { tests: { name: string; fn: unknown }[] };
+  load: (inputs: unknown[], budget: number, ext?: unknown, opts?: { gcAuditMode?: string; gcPolicy?: string; strictGcCycles?: boolean }) => { tests: { name: string; fn: unknown }[] };
   collectDecls: (asts: unknown[]) => { fns: Map<string, unknown> };
   drive: (ld: unknown, decl: unknown, d: unknown, k: number) => { kind: string; detail: string };
   runOne: (ld: unknown, name: string, fn: unknown) => { kind: string; detail: string };
@@ -91,10 +100,15 @@ function judgeAudit(api: TreeApi, d: ReplayDefect, gcAuditMode: string | undefin
   if (isAudit === undefined) return { ...base, verdict: "error", outcome: "error", detail: "树的 corpus.ts 没有 isGcAuditViolation 导出，无法判定 GC 审计缺陷" };
   try {
     const unit = { id: "replay/" + d.id, corpus: "spec_corpus", files: d.files.map((f) => ({ name: f.name, text: f.text })), knownGap: false };
-    const cv = api.checkerVerdict(unit);
+    const cv = d.gcPolicy !== undefined ? api.checkerVerdict(unit, { gcPolicy: d.gcPolicy }) : api.checkerVerdict(unit);
     if (cv.verdict !== "accepted" && cv.verdict !== "rejected") return { ...base, verdict: "not_reproduced", outcome: cv.verdict, detail: "检查器结论 " + cv.verdict + "（fuzz 记跳过）" };
     const asts = cv.asts;
-    const ld = api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET, null, gcAuditMode !== undefined ? { gcAuditMode } : {});
+    const loadOpts: { gcAuditMode?: string; gcPolicy?: string; strictGcCycles?: boolean } = {
+      ...(gcAuditMode !== undefined ? { gcAuditMode } : {}),
+      ...(d.gcPolicy !== undefined ? { gcPolicy: d.gcPolicy } : {}),
+      ...(d.strictGcCycles === true ? { strictGcCycles: true } : {}),
+    };
+    const ld = api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET, null, loadOpts);
     if (!Array.isArray(ld.tests)) throw new Error("load() 结果没有 tests 数组，与 fuzz 口径不符");
     const decls = api.collectDecls(asts);
     const check = (o: { kind: string; detail: string }): ReplayResult | "bad" | null => {
@@ -126,10 +140,16 @@ export function judgeOne(api: TreeApi, d: ReplayDefect, o: { gcAuditMode?: strin
   try {
     // 内存单元：不带 src（fuzz withMain 去掉磁盘位置，checkerVerdict 以 pkg = null 运行）
     const unit = { id: "replay/" + d.id, corpus: "spec_corpus", files: d.files.map((f) => ({ name: f.name, text: f.text })), knownGap: false };
-    const cv = api.checkerVerdict(unit);
+    const cv = d.gcPolicy !== undefined ? api.checkerVerdict(unit, { gcPolicy: d.gcPolicy }) : api.checkerVerdict(unit);
     if (cv.verdict !== "accepted") return { ...base, verdict: "not_reproduced", outcome: cv.verdict, detail: "检查器未接受（" + cv.verdict + (cv.codes.length > 0 ? "：" + [...new Set(cv.codes.map((c) => c.slice(0, 5)))].join(",") : "") + "）" };
     const asts = cv.asts;
-    const ld = api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET);
+    const loadOpts: { gcPolicy?: string; strictGcCycles?: boolean } = {
+      ...(d.gcPolicy !== undefined ? { gcPolicy: d.gcPolicy } : {}),
+      ...(d.strictGcCycles === true ? { strictGcCycles: true } : {}),
+    };
+    const ld = Object.keys(loadOpts).length > 0
+      ? api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET, null, loadOpts)
+      : api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET);
     if (!Array.isArray(ld.tests)) throw new Error("load() 结果没有 tests 数组，与 fuzz 口径不符");
     const decls = api.collectDecls(asts);
     const outcomes: { kind: string; detail: string }[] = [];
@@ -160,7 +180,7 @@ export function judgeOne(api: TreeApi, d: ReplayDefect, o: { gcAuditMode?: strin
 }
 
 export function readManifest(path: string, kinds: "soundness" | "audit" = "soundness"): ReplayDefect[] {
-  type Row = { id?: unknown; kind?: unknown; files?: unknown };
+  type Row = { id?: unknown; kind?: unknown; files?: unknown; gcPolicy?: unknown; strictGcCycles?: unknown };
   const m = JSON.parse(readFileSync(path, "utf8")) as { defects?: Row[]; auditDefects?: Row[] };
   if (!Array.isArray(m.defects)) throw new Error("清单缺少 defects 数组：" + path);
   // 零审计缺陷时 fuzz 不写 auditDefects 字段，按空表
@@ -168,8 +188,25 @@ export function readManifest(path: string, kinds: "soundness" | "audit" = "sound
   if (!Array.isArray(rows)) throw new Error("清单 auditDefects 不是数组：" + path);
   const okKind = (k: unknown): k is DefectKind => (kinds === "audit" ? k === "audit" : k === "memory" || k === "type");
   return rows.map((x, i) => {
-    if (typeof x.id !== "string" || !okKind(x.kind) || !Array.isArray(x.files)) throw new Error("清单" + (kinds === "audit" ? " auditDefects" : "") + "第 " + (i + 1) + " 条格式不对（要 id / kind / files）");
-    return { id: x.id, kind: x.kind, files: (x.files as { name: string; text: string }[]).map((f) => ({ name: String(f.name), text: String(f.text) })) };
+    const label = "清单" + (kinds === "audit" ? " auditDefects" : "") + "第 " + (i + 1) + " 条";
+    if (typeof x.id !== "string" || !okKind(x.kind) || !Array.isArray(x.files)) throw new Error(label + "格式不对（要 id / kind / files）");
+    let gcPolicy: ReplayGcPolicy | undefined;
+    if (x.gcPolicy !== undefined) {
+      if (typeof x.gcPolicy !== "string" || !REPLAY_GC_POLICIES.includes(x.gcPolicy)) throw new Error(label + " gcPolicy 非法：" + JSON.stringify(x.gcPolicy));
+      gcPolicy = x.gcPolicy as ReplayGcPolicy;
+    }
+    let strictGcCycles: boolean | undefined;
+    if (x.strictGcCycles !== undefined) {
+      if (typeof x.strictGcCycles !== "boolean") throw new Error(label + " strictGcCycles 必须是布尔值");
+      strictGcCycles = x.strictGcCycles;
+    }
+    return {
+      id: x.id,
+      kind: x.kind,
+      files: (x.files as { name: string; text: string }[]).map((f) => ({ name: String(f.name), text: String(f.text) })),
+      ...(gcPolicy === undefined ? {} : { gcPolicy }),
+      ...(strictGcCycles === undefined ? {} : { strictGcCycles }),
+    };
   });
 }
 

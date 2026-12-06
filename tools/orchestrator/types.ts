@@ -128,6 +128,15 @@ export interface BatchDefaults {
    * - 配置时按纯白名单覆写（`validate` 若发现未覆盖 `compiler/` 或 `library/` 仅报预警不阻塞）。
    */
   regress_affecting_paths?: string[];
+  /**
+   * ACCEPTING 阶段是否加跑 GC/故障注入选开档 `fuzz.ts --gc-fault`（T-20261207-orch-gc-fault-fuzz）：
+   * - `"auto"`（缺省）：改动触及 `GC_FAULT_FUZZ_PATHS`（`compiler/runtime/`、`compiler/src/backend/lower/`、`compiler/src/backend/js/`、`compiler/tools/fuzz.ts`）时自动加跑；
+   * - `"on"`：改动触及 `FUZZ_DIRS` 或 `GC_FAULT_FUZZ_PATHS` 即强制加跑；
+   * - `"off"`：显式关闭 `--gc-fault` 选开档（仍照常跑常规默认档 fuzz）。
+   */
+  fuzz_gc_fault?: "auto" | "on" | "off";
+  /** `--gc-fault` 选开档变异体数（缺省 1000，正整数，上限 20000） */
+  fuzz_gc_fault_n?: number;
   // ---- 以下为 workflow === "std_factory" 扩展字段（compiler 工作流下不使用） ----
   design_cli?: "agy" | "claude";
   design_agent_id?: string;
@@ -407,6 +416,24 @@ function validateShadowMatrix(
   return out;
 }
 
+const FUZZ_GC_FAULT_MODES: readonly string[] = ["auto", "on", "off"];
+
+function validateFuzzGcFault(raw: unknown, field: string, errors: string[]): "auto" | "on" | "off" | undefined {
+  if (typeof raw !== "string" || !FUZZ_GC_FAULT_MODES.includes(raw)) {
+    errors.push(field + ' 必须为 "auto" | "on" | "off"，实得 ' + JSON.stringify(raw));
+    return undefined;
+  }
+  return raw as "auto" | "on" | "off";
+}
+
+function validateFuzzGcFaultN(raw: unknown, field: string, errors: string[]): number | undefined {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 20000) {
+    errors.push(field + " 必须是 [1, 20000] 范围内的正整数，实得 " + JSON.stringify(raw));
+    return undefined;
+  }
+  return raw;
+}
+
 function validateRegressOnly(raw: unknown, field: string, errors: string[]): string[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
     errors.push(field + " 必须是非空字符串数组（每项形如 E19、E48）");
@@ -541,6 +568,14 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
     if (dIn["regress_affecting_paths"] !== undefined) {
       const rap = validateRegressAffectingPaths(dIn["regress_affecting_paths"], "defaults.regress_affecting_paths", errors);
       if (rap !== undefined) defaults.regress_affecting_paths = rap;
+    }
+    if (dIn["fuzz_gc_fault"] !== undefined) {
+      const fgf = validateFuzzGcFault(dIn["fuzz_gc_fault"], "defaults.fuzz_gc_fault", errors);
+      if (fgf !== undefined) defaults.fuzz_gc_fault = fgf;
+    }
+    if (dIn["fuzz_gc_fault_n"] !== undefined) {
+      const fgfn = validateFuzzGcFaultN(dIn["fuzz_gc_fault_n"], "defaults.fuzz_gc_fault_n", errors);
+      if (fgfn !== undefined) defaults.fuzz_gc_fault_n = fgfn;
     }
     if (dIn["accept_cli"] !== undefined) {
       if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
@@ -732,6 +767,8 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
         const ovRap = ov["regress_affecting_paths"] === undefined
           ? undefined
           : validateRegressAffectingPaths(ov["regress_affecting_paths"], id + ".override.regress_affecting_paths", errors);
+        if (ov["fuzz_gc_fault"] !== undefined) validateFuzzGcFault(ov["fuzz_gc_fault"], id + ".override.fuzz_gc_fault", errors);
+        if (ov["fuzz_gc_fault_n"] !== undefined) validateFuzzGcFaultN(ov["fuzz_gc_fault_n"], id + ".override.fuzz_gc_fault_n", errors);
         if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
           errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
         }

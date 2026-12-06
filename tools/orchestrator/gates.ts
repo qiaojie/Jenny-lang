@@ -15,7 +15,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isImpactNeutralPath, isImpactNeutralPathWith, isRegressNeutralPath, isRegressNeutralPathWith } from "../lib/neutral_paths.ts";
+import { isImpactNeutralPath, isImpactNeutralPathWith, isRegressNeutralPath, isRegressNeutralPathWith, matchesAffectingPath } from "../lib/neutral_paths.ts";
 import { formalModeFor, git, impactCacheArgs, parsePredict, type Predict } from "../preflight.ts";
 import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.ts";
 import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
@@ -28,6 +28,29 @@ export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.emai
 /** 受影响目录：改动触到这些路径才跑 impact_scan / fuzz */
 const IMPACT_DIRS = ["compiler/src/", "library/", "docs/design/specs/"];
 const FUZZ_DIRS = ["compiler/src/", "compiler/runtime/", "library/"];
+/** 触及 GC / 故障拆除 / 运行时 / 降级层或 fuzz 自身时，`auto` 模式下自动加跑 `--gc-fault` 选开档（单一真值源） */
+export const GC_FAULT_FUZZ_PATHS = [
+  "compiler/runtime/",
+  "compiler/src/backend/lower/",
+  "compiler/src/backend/js/",
+  "compiler/tools/fuzz.ts",
+] as const;
+export const DEFAULT_GC_FAULT_FUZZ_N = 1000;
+
+export function shouldRunGcFaultFuzz(
+  changed: readonly string[],
+  mode: "auto" | "on" | "off" = "auto",
+): { readonly run: boolean; readonly reason: string; readonly matched: readonly string[] } {
+  if (mode === "off") return { run: false, reason: "批次配置 fuzz_gc_fault=off", matched: [] };
+  const gcMatched = changed.filter((f) => GC_FAULT_FUZZ_PATHS.some((p) => matchesAffectingPath(f, p)));
+  if (mode === "on") {
+    const anyFuzz = changed.filter((f) => FUZZ_DIRS.some((d) => f.startsWith(d)) || GC_FAULT_FUZZ_PATHS.some((p) => matchesAffectingPath(f, p)));
+    if (anyFuzz.length > 0) return { run: true, reason: "批次配置 fuzz_gc_fault=on", matched: anyFuzz };
+    return { run: false, reason: "改动未触及 compiler/src、compiler/runtime、library 或 fuzz.ts", matched: [] };
+  }
+  if (gcMatched.length > 0) return { run: true, reason: "改动触及 GC/故障敏感路径", matched: gcMatched };
+  return { run: false, reason: "改动未触及 GC/故障敏感路径（compiler/runtime、backend/lower、backend/js、fuzz.ts）", matched: [] };
+}
 
 export function shq(s: string): string {
   return "'" + s.replace(/'/g, "'\\''") + "'";
@@ -547,6 +570,26 @@ export function regressModeLabel(mode?: RegressFullMode | string): string {
   return mode === "only" ? "regress --only" : mode === "fast" ? "regress --full --fast" : "regress --full";
 }
 
+export interface FuzzFacts {
+  ran: boolean;
+  seed?: number;
+  code?: number;
+  memoryDefects?: number;
+  typeDefects?: number;
+  /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */
+  deadIntroduced?: number;
+  /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */
+  defects?: string;
+  /** 有健全性缺陷时主控在基线与待验两侧重放缺陷程序的分流结论（A-gate） */
+  triage?: FuzzTriage;
+  /** GC 审计缺陷数（fuzz 汇总行“审计缺陷 N。”；旧版 fuzz 无此行时缺省） */
+  auditDefects?: number;
+  /** 有 GC 审计缺陷时单独的基线重放分流结论（与健全性缺陷的 triage 互不影响） */
+  auditTriage?: FuzzTriage;
+  /** 未运行时的简短说明（用于 --gc-fault 选开档） */
+  skipReason?: string;
+}
+
 export interface AcceptanceFacts {
   tip: string;
   mergeBase: string;
@@ -559,7 +602,9 @@ export interface AcceptanceFacts {
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
-  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number; /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */ defects?: string; /** 有健全性缺陷时主控在基线与待验两侧重放缺陷程序的分流结论（A-gate） */ triage?: FuzzTriage; /** GC 审计缺陷数（fuzz 汇总行“审计缺陷 N。”；旧版 fuzz 无此行时缺省） */ auditDefects?: number; /** 有 GC 审计缺陷时单独的基线重放分流结论（与健全性缺陷的 triage 互不影响） */ auditTriage?: FuzzTriage };
+  fuzz: FuzzFacts;
+  /** GC/故障注入选开档 `fuzz.ts --gc-fault` 事实（可选，兼容既有测试字面量） */
+  gcFaultFuzz?: FuzzFacts;
   probes: { ran: boolean; script?: string; code?: number; tail?: string };
   /** formal_check（X1–X6）事实；computeAcceptanceFacts 一定会填，可选只为兼容字面量构造 */
   formal?: AcceptanceFormalFacts;
@@ -823,9 +868,58 @@ function gitCommonDir(repoRoot: string): string {
   return r !== "" ? r : join(repoRoot, ".git");
 }
 
+/** 单轮 fuzz 执行与基线重放分流（常规默认档与 `--gc-fault` 选开档共用唯一实现） */
+async function runOneFuzzPass(
+  env: TimedEnv,
+  o: { compilerDir: string; exportDir: string; baseDir: string; seed: number; n: number; extraArgs: string; label: string; timeoutSec: number; notes: string[] },
+): Promise<FuzzFacts> {
+  const defectsDir = mkdtempSync(join(tmpdir(), "jenny_orch_fuzzout_"));
+  try {
+    const cmd = "node tools/fuzz.ts " + (o.extraArgs === "" ? "" : o.extraArgs + " ") + "--n " + o.n + " --seed " + o.seed + " --show 3 --out " + shq(defectsDir);
+    const f = await timedCmd(env, o.label, o.compilerDir, cmd, o.timeoutSec);
+    const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
+    const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
+    const au = /审计缺陷\s*(\d+)。/.exec(f.stdout);
+    const res: FuzzFacts = { ran: true, seed: o.seed, code: f.code };
+    if (r5b !== null) res.deadIntroduced = Number(r5b[1]);
+    if (au !== null) res.auditDefects = Number(au[1]);
+    const nAudit = res.auditDefects ?? 0;
+    if (m !== null) {
+      res.memoryDefects = Number(m[1]);
+      res.typeDefects = Number(m[2]);
+      if (Number(m[1]) + Number(m[2]) + nAudit > 0) {
+        const det = extractFuzzDefects(f.stdout);
+        if (det !== "") res.defects = det;
+      }
+      if (f.code !== 0 && Number(m[1]) + Number(m[2]) + nAudit === 0) {
+        o.notes.push(o.label + " 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
+      }
+    } else if (f.code !== 0) {
+      res.memoryDefects = 1;
+      res.typeDefects = 0;
+      o.notes.push(o.label + " 退出码 " + f.code + " 且无法解析缺陷数，按健全性缺陷 ≥ 1 处理：" + tail(f.stdout + f.stderr, 4));
+    } else {
+      res.memoryDefects = 0;
+      res.typeDefects = 0;
+    }
+    const sound = (res.memoryDefects ?? 0) + (res.typeDefects ?? 0);
+    if (sound > 0) {
+      linkNodeModules(env.repoRoot, o.exportDir);
+      res.triage = await triageFuzzDefects(env, { exportDir: o.exportDir, baseDir: o.baseDir, defectsDir, expected: { memory: res.memoryDefects ?? 0, type: res.typeDefects ?? 0 }, timeoutSec: o.timeoutSec });
+    }
+    if (nAudit > 0) {
+      linkNodeModules(env.repoRoot, o.exportDir);
+      res.auditTriage = await triageFuzzDefects(env, { exportDir: o.exportDir, baseDir: o.baseDir, defectsDir, expected: { memory: 0, type: 0, audit: nAudit }, kinds: "audit", timeoutSec: o.timeoutSec });
+    }
+    return res;
+  } finally {
+    rmSync(defectsDir, { recursive: true, force: true });
+  }
+}
+
 export async function computeAcceptanceFacts(
   env0: GateEnv,
-  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; preflightImpact?: PreflightImpactSummary; skipRegress?: boolean; regressOnly?: readonly string[]; affectingPaths?: readonly string[] },
+  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; preflightImpact?: PreflightImpactSummary; skipRegress?: boolean; regressOnly?: readonly string[]; affectingPaths?: readonly string[]; fuzzGcFault?: "auto" | "on" | "off"; fuzzGcFaultN?: number },
 ): Promise<AcceptanceFacts> {
   const env = withTimings(env0);
   const t = o.timeoutSec ?? 1800;
@@ -969,40 +1063,16 @@ export async function computeAcceptanceFacts(
         } finally { rmSync(jsonDir, { recursive: true, force: true }); }
       }
     }
-    // 3 新种子 fuzz（改动触及检查器 / 运行时 / 库）
+    // 3 新种子 fuzz（改动触及检查器 / 运行时 / 库）与 GC/故障选开档 `--gc-fault`
     if (changed.some((f) => FUZZ_DIRS.some((d) => f.startsWith(d)))) {
-      const seed = o.allocateSeed();
-      // --out：fuzz 写出全部缺陷的最小化程序与清单 defects.json，有健全性缺陷时据此在两侧重放（A-gate）
-      const defectsDir = mkdtempSync(join(tmpdir(), "jenny_orch_fuzzout_"));
-      try {
-        const f = await timedCmd(env, "fuzz", compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3 --out " + shq(defectsDir), t);
-        const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
-        const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
-        const au = /审计缺陷\s*(\d+)。/.exec(f.stdout);
-        facts.fuzz = { ran: true, seed, code: f.code };
-        if (r5b !== null) facts.fuzz.deadIntroduced = Number(r5b[1]);
-        if (au !== null) facts.fuzz.auditDefects = Number(au[1]);
-        const nAudit = facts.fuzz.auditDefects ?? 0;
-        if (m !== null) {
-          facts.fuzz.memoryDefects = Number(m[1]);
-          facts.fuzz.typeDefects = Number(m[2]);
-          if (Number(m[1]) + Number(m[2]) + nAudit > 0) { const det = extractFuzzDefects(f.stdout); if (det !== "") facts.fuzz.defects = det; }
-          // 健全性缺陷与审计缺陷都是 0 但 fuzz 非零退出（如 R5b 不可达语句增加）：不当成通过，factsVerdict 会判不达标
-          if (f.code !== 0 && Number(m[1]) + Number(m[2]) + nAudit === 0) notes.push("fuzz 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
-        }
-        else if (f.code !== 0) { facts.fuzz.memoryDefects = 1; facts.fuzz.typeDefects = 0; notes.push("fuzz 退出码 " + f.code + " 且无法解析缺陷数，按健全性缺陷 ≥ 1 处理：" + tail(f.stdout + f.stderr, 4)); }
-        else { facts.fuzz.memoryDefects = 0; facts.fuzz.typeDefects = 0; }
-        const sound = (facts.fuzz.memoryDefects ?? 0) + (facts.fuzz.typeDefects ?? 0);
-        if (sound > 0) {
-          linkNodeModules(env.repoRoot, exportDir);
-          facts.fuzz.triage = await triageFuzzDefects(env, { exportDir, baseDir, defectsDir, expected: { memory: facts.fuzz.memoryDefects ?? 0, type: facts.fuzz.typeDefects ?? 0 }, timeoutSec: t });
-        }
-        // GC 审计缺陷单独分流（可来自被检查器拒绝的程序，如 D334；不与健全性缺陷混算）
-        if (nAudit > 0) {
-          linkNodeModules(env.repoRoot, exportDir);
-          facts.fuzz.auditTriage = await triageFuzzDefects(env, { exportDir, baseDir, defectsDir, expected: { memory: 0, type: 0, audit: nAudit }, kinds: "audit", timeoutSec: t });
-        }
-      } finally { rmSync(defectsDir, { recursive: true, force: true }); }
+      facts.fuzz = await runOneFuzzPass(env, { compilerDir, exportDir, baseDir, seed: o.allocateSeed(), n: 3000, extraArgs: "", label: "fuzz", timeoutSec: t, notes });
+    }
+    const gcFaultDec = shouldRunGcFaultFuzz(changed, o.fuzzGcFault ?? "auto");
+    if (gcFaultDec.run) {
+      const nGcFault = o.fuzzGcFaultN ?? DEFAULT_GC_FAULT_FUZZ_N;
+      facts.gcFaultFuzz = await runOneFuzzPass(env, { compilerDir, exportDir, baseDir, seed: o.allocateSeed(), n: nGcFault, extraArgs: "--gc-fault", label: "fuzz --gc-fault", timeoutSec: t, notes });
+    } else {
+      facts.gcFaultFuzz = { ran: false, skipReason: gcFaultDec.reason };
     }
     // 4 probes_script：在导出副本里跑，带 GIT_DIR 指向主仓 .git（导出副本没有 .git）
     if (o.task.probes_script !== undefined) {
@@ -1027,6 +1097,32 @@ export async function computeAcceptanceFacts(
   return facts;
 }
 
+function evalFuzzVerdict(
+  fz: FuzzFacts | undefined,
+  label: string,
+  items: string[],
+  hardBlockers: string[],
+): number {
+  if (fz === undefined) return 0;
+  const soundness = (fz.memoryDefects ?? 0) + (fz.typeDefects ?? 0);
+  if (soundness > 0 && fz.triage?.outcome !== "all_baseline") {
+    const tri = fz.triage === undefined ? "" : "，" + triageCounts(fz.triage);
+    hardBlockers.push(label + " 存在未确认基线既有的健全性缺陷（种子 " + fz.seed + "，内存 " + (fz.memoryDefects ?? 0) + " / 类型 " + (fz.typeDefects ?? 0) + tri + "）");
+  }
+  const audit = fz.auditDefects ?? 0;
+  if (fz.ran && audit > 0 && fz.auditTriage?.outcome !== "all_baseline") {
+    const tri = fz.auditTriage === undefined ? "" : "，" + triageCounts(fz.auditTriage);
+    items.push(label + " 存在未确认基线既有的 GC 审计缺陷（种子 " + fz.seed + "，审计缺陷 " + audit + tri + "）");
+  }
+  if (fz.ran && fz.code !== 0 && soundness === 0 && audit === 0) {
+    items.push(label + " 未通过（种子 " + fz.seed + "，退出码 " + fz.code + "，健全性缺陷 0 / 0，R5b 变异后不可达语句变多的变异体 " + (fz.deadIntroduced ?? "未解析到") + "，须为 0）");
+  }
+  if (fz.ran && soundness + audit > 0 && (fz.deadIntroduced ?? 0) > 0) {
+    items.push(label + " R5b 未通过（种子 " + fz.seed + "，变异后不可达语句变多的变异体 " + fz.deadIntroduced + "，须为 0）");
+  }
+  return soundness;
+}
+
 /** 事实里的异常项：reworkItems（全部非健全性异常，交给验收线判断）、hardBlockers（绝对不可带病 PASS 的硬红线）与健全性缺陷数 */
 export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; hardBlockers: string[]; soundness: number } {
   const items: string[] = [];
@@ -1039,25 +1135,9 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; hardB
   if (f.catalog.code !== 0) items.push("regress --catalog 与清单不一致");
   if (f.impact.unexpected.length > 0) items.push("impact_scan 出现预测清单之外的变化 " + f.impact.unexpected.length + " 处：" + f.impact.unexpected.slice(0, 5).join("、"));
   if (f.probes.ran && f.probes.code !== 0) items.push("probes_script " + f.probes.script + " 退出码 " + f.probes.code);
-  const soundness = (f.fuzz.memoryDefects ?? 0) + (f.fuzz.typeDefects ?? 0);
-  if (soundness > 0 && f.fuzz.triage?.outcome !== "all_baseline") {
-    const tri = f.fuzz.triage === undefined ? "" : "，" + triageCounts(f.fuzz.triage);
-    hardBlockers.push("新种子 fuzz 存在未确认基线既有的健全性缺陷（种子 " + f.fuzz.seed + "，内存 " + (f.fuzz.memoryDefects ?? 0) + " / 类型 " + (f.fuzz.typeDefects ?? 0) + tri + "）");
-  }
-  // GC 审计缺陷：未全部确认为基线既有 → 异常项交验收线判断（不进 hardBlockers：审计缺陷可来自被检查器拒绝的程序，是否本单引入要结合基线判断）
-  const audit = f.fuzz.auditDefects ?? 0;
-  if (f.fuzz.ran && audit > 0 && f.fuzz.auditTriage?.outcome !== "all_baseline") {
-    const tri = f.fuzz.auditTriage === undefined ? "" : "，" + triageCounts(f.fuzz.auditTriage);
-    items.push("新种子 fuzz 存在未确认基线既有的 GC 审计缺陷（种子 " + f.fuzz.seed + "，审计缺陷 " + audit + tri + "）");
-  }
-  // 失败关闭：fuzz 非零退出绝不当成通过（健全性缺陷与审计缺陷都为 0 时多半是 R5b 不可达语句增加）
-  if (f.fuzz.ran && f.fuzz.code !== 0 && soundness === 0 && audit === 0) {
-    items.push("新种子 fuzz 未通过（种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 0 / 0，R5b 变异后不可达语句变多的变异体 " + (f.fuzz.deadIntroduced ?? "未解析到") + "，须为 0）");
-  }
-  // 健全性 / 审计缺陷经基线分流放行（A-gate）后不能漏掉 R5b：有缺陷且不可达语句变多同样列异常项
-  if (f.fuzz.ran && soundness + audit > 0 && (f.fuzz.deadIntroduced ?? 0) > 0) {
-    items.push("新种子 fuzz R5b 未通过（种子 " + f.fuzz.seed + "，变异后不可达语句变多的变异体 " + f.fuzz.deadIntroduced + "，须为 0）");
-  }
+  const soundness =
+    evalFuzzVerdict(f.fuzz, "新种子 fuzz", items, hardBlockers) +
+    evalFuzzVerdict(f.gcFaultFuzz, "新种子 fuzz（--gc-fault）", items, hardBlockers);
   if (f.formal?.status === "fail") {
     const fails = f.formal.checks.filter((c) => c.status === "fail").map((c) => c.id);
     const msg = "formal_check 未通过（" + FORMAL_SOURCE_LABEL[f.formal.source] + "，--mode " + f.formal.mode + (fails.length > 0 ? "；失败项 " + fails.join("、") : "") + (f.formal.envMissing.length > 0 ? "；缺工具 " + f.formal.envMissing.join("、") : "") + (f.formal.code === undefined ? "" : "；退出码 " + f.formal.code) + "）";
@@ -1091,16 +1171,45 @@ export function renderFormalLine(fm: AcceptanceFormalFacts | undefined): string 
   return fm.status === "fail" && fm.tail !== undefined && fm.tail !== "" ? L + "\n```\n" + fm.tail + "\n```" : L;
 }
 
+function renderFuzzSummaryLine(fz: FuzzFacts, label: string, defaultSkip: string): string {
+  return "- " + label + "：" + (fz.ran
+    ? "种子 " + fz.seed + "，退出码 " + fz.code + "，健全性缺陷 " + (fz.memoryDefects ?? 0) + "（内存）/ " + (fz.typeDefects ?? 0) + "（类型）" +
+      (fz.auditDefects === undefined ? "" : "，GC 审计缺陷 " + fz.auditDefects) +
+      (fz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + fz.deadIntroduced)
+    : "未跑（" + (fz.skipReason ?? defaultSkip) + "）");
+}
+
+function renderFuzzEvidence(L: string[], fz: FuzzFacts | undefined, tag: string): void {
+  if (fz === undefined) return;
+  if (fz.defects !== undefined && fz.defects !== "") L.push("- " + tag + " 缺陷详情（种子 " + fz.seed + "，--show 3，含最小化程序）：\n```\n" + fz.defects + "\n```");
+  if (fz.triage !== undefined) {
+    L.push("- " + renderTriage(fz.triage, { programs: true }));
+    if (fz.triage.outcome === "all_baseline") {
+      L.push("  （以上缺陷经主控重放确认基线既有，主控未退回返工、未计返工轮次。验收线按既有口径处理：不计入 metrics.soundness_defects；先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；无法判断是否与本单同根因时发轻量 NEED_HUMAN。不必重跑 fuzz 复现。）");
+    } else {
+      const baseIds = fz.triage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
+      L.push("  （以上 " + tag + " 缺陷未能全部确认为基线既有——" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，无需本单处理（由验收线登记台账），" : "") + "请验收线结合最小化程序与基线副本定位其余缺陷根因：属本单引入的退回 REWORK 并照实填 metrics.soundness_defects 与 rework_assessment，属规范/范围裁定的发 NEED_HUMAN；严禁带未清零的本单健全性缺陷直接给 PASS。）");
+    }
+  }
+  if (fz.auditTriage !== undefined) {
+    L.push("- " + renderTriage(fz.auditTriage, { programs: true, audit: true }));
+    if (fz.auditTriage.outcome === "all_baseline") {
+      L.push("  （以上 GC 审计缺陷经主控重放确认基线既有，主控未列异常项。验收线先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；不计入 metrics.soundness_defects；不必重跑 fuzz 复现。）");
+    } else {
+      const baseIds = fz.auditTriage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
+      L.push("  （以上 GC 审计缺陷未能全部确认为基线既有——" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，由验收线登记台账，" : "") + "请验收线结合触发程序与基线副本定位其余缺陷根因：审计缺陷说明编译器或运行时的 GC 不变量被破坏，触发程序可能被检查器拒绝（拒绝不等于无害）；属本单引入的退回 REWORK 并填 rework_assessment，属基线既有但重放不稳定的说明依据后登记台账，存疑发 NEED_HUMAN。）");
+    }
+  }
+}
+
 /** 事实块：注入验收线提示词；明确这些数字由主控实测，验收线不必重跑、也不得改写 */
 export function renderFacts(f: AcceptanceFacts): string {
   const L: string[] = [];
   const fv = factsVerdict(f);
-  const nonBaseSound = fv.soundness > 0 && f.fuzz.triage?.outcome !== "all_baseline";
+  const soundBlockers = fv.hardBlockers.filter((h) => h.includes("健全性缺陷"));
   const hardSet = new Set(fv.hardBlockers);
   const anomalies: string[] = [];
-  if (nonBaseSound) {
-    for (const h of fv.hardBlockers) if (h.includes("健全性缺陷")) anomalies.push("【硬红线】" + h);
-  }
+  for (const h of soundBlockers) anomalies.push("【硬红线】" + h);
   for (const it of fv.reworkItems) anomalies.push((hardSet.has(it) ? "【硬红线】" : "") + it);
   L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，改动 " + f.changedFiles.length + " 个文件）");
   if (anomalies.length > 0) {
@@ -1113,28 +1222,14 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- regress --catalog：" + (f.catalog.code === 0 ? "一致" : "不一致（退出码 " + f.catalog.code + "）"));
   L.push("- patch_census：" + (f.census.ran ? (f.census.total ?? "（无合计行）") : "未跑（改动未触及 compiler/）"));
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
-  L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" + (f.fuzz.auditDefects === undefined ? "" : "，GC 审计缺陷 " + f.fuzz.auditDefects) + (f.fuzz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + f.fuzz.deadIntroduced) : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
+  L.push(renderFuzzSummaryLine(f.fuzz, "新种子 fuzz", "改动未触及 compiler/src、compiler/runtime、library"));
+  if (f.gcFaultFuzz !== undefined) {
+    L.push(renderFuzzSummaryLine(f.gcFaultFuzz, "新种子 fuzz（--gc-fault）", "改动未触及 GC/故障敏感路径"));
+  }
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
   L.push(renderFormalLine(f.formal));
-  if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
-  if (f.fuzz.triage !== undefined) {
-    L.push("- " + renderTriage(f.fuzz.triage, { programs: true }));
-    if (f.fuzz.triage.outcome === "all_baseline") {
-      L.push("  （以上缺陷经主控重放确认基线既有，主控未退回返工、未计返工轮次。验收线按既有口径处理：不计入 metrics.soundness_defects；先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；无法判断是否与本单同根因时发轻量 NEED_HUMAN。不必重跑 fuzz 复现。）");
-    } else {
-      const baseIds = f.fuzz.triage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
-      L.push("  （以上 fuzz 缺陷未能全部确认为基线既有——" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，无需本单处理（由验收线登记台账），" : "") + "请验收线结合最小化程序与基线副本定位其余缺陷根因：属本单引入的退回 REWORK 并照实填 metrics.soundness_defects 与 rework_assessment，属规范/范围裁定的发 NEED_HUMAN；严禁带未清零的本单健全性缺陷直接给 PASS。）");
-    }
-  }
-  if (f.fuzz.auditTriage !== undefined) {
-    L.push("- " + renderTriage(f.fuzz.auditTriage, { programs: true, audit: true }));
-    if (f.fuzz.auditTriage.outcome === "all_baseline") {
-      L.push("  （以上 GC 审计缺陷经主控重放确认基线既有，主控未列异常项。验收线先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；不计入 metrics.soundness_defects；不必重跑 fuzz 复现。）");
-    } else {
-      const baseIds = f.fuzz.auditTriage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
-      L.push("  （以上 GC 审计缺陷未能全部确认为基线既有——" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，由验收线登记台账，" : "") + "请验收线结合触发程序与基线副本定位其余缺陷根因：审计缺陷说明编译器或运行时的 GC 不变量被破坏，触发程序可能被检查器拒绝（拒绝不等于无害）；属本单引入的退回 REWORK 并填 rework_assessment，属基线既有但重放不稳定的说明依据后登记台账，存疑发 NEED_HUMAN。）");
-    }
-  }
+  renderFuzzEvidence(L, f.fuzz, "fuzz");
+  renderFuzzEvidence(L, f.gcFaultFuzz, "fuzz --gc-fault");
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
     L.push("- " + rLabel + " 分项（主控实测，核对实施方单项数字时直接采用）：");
     for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));

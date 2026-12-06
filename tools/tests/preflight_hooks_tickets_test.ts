@@ -587,28 +587,60 @@ function case6(): void {
 
 function case7(): void {
   console.log("\n[7] 台账状态列只追加");
-  for (const id of ["D205", "D213", "D225"]) {
-    const { line } = ledgerRow(id);
-    expect(`（前置）${id} 行含转义竖线 \\|`, line.includes("\\|"));
-    const attempt = (name: string, f: (s: string) => string, want: number): void => {
-      const t = goodBranch();
-      rewriteStatus(id, f);
-      commitAll(`[claude-code] test: ${id} ${name}`, "claude-code", t);
-      const r = pf(t);
-      expect(`${id} ${name} → ${want}`, r.code === want && (want === 0 ? checkLine(r.out, 7, "PASS") : checkLine(r.out, 7, "FAIL") && r.out.includes(id) && r.out.includes("行")), r.out);
-    };
-    attempt("状态整体改写", () => "已修", 1);
-    attempt("状态被删减一半", (s) => s.slice(0, Math.floor(s.length / 2)), 1);
-    attempt("原状态去掉 ** 后原样保留并在末尾追加", (s) => s.replace(/\*\*/g, "") + " → **已修，待独立验收**", 0);
-    attempt("原状态原样保留（含粗体）并在末尾追加", (s) => s + " → **已修，待独立验收**", 0);
+  // 表格模式含转义竖线 \| 的只追加校验：T11 在临时措施表格中含转义竖线 \|；同时对 D205/D213/D225 兼容卡片与表格双形态
+  for (const id of ["T11", "D205", "D213", "D225"]) {
+    const isCardInArch = /^##\s+条目详情/m.test(get(LEDGER_ARCHIVE)) && id.startsWith("D");
+    if (!isCardInArch) {
+      const { line } = ledgerRow(id);
+      expect(`（前置）${id} 行含转义竖线 \\|`, line.includes("\\|"));
+      const attempt = (name: string, f: (s: string) => string, want: number): void => {
+        const t = goodBranch();
+        rewriteStatus(id, f);
+        commitAll(`[claude-code] test: ${id} ${name}`, "claude-code", t);
+        const r = pf(t);
+        expect(`${id} ${name} → ${want}`, r.code === want && (want === 0 ? checkLine(r.out, 7, "PASS") : checkLine(r.out, 7, "FAIL") && r.out.includes(id) && r.out.includes("行")), r.out);
+      };
+      attempt("状态整体改写", () => "已修", 1);
+      attempt("状态被删减一半", (s) => s.slice(0, Math.floor(s.length / 2)), 1);
+      attempt("原状态去掉 ** 后原样保留并在末尾追加", (s) => s.replace(/\*\*/g, "") + " → **已修，待独立验收**", 0);
+      attempt("原状态原样保留（含粗体）并在末尾追加", (s) => s + " → **已修，待独立验收**", 0);
+    } else {
+      const attemptCard = (name: string, mutateTrace: (traceLines: string[]) => string[], want: number): void => {
+        const t = goodBranch();
+        const sp = ledgerCardSpan(get(LEDGER_ARCHIVE), id);
+        const card = sp.lines.slice(sp.cardStart, sp.cardEnd);
+        const traceIdx = card.findIndex((l) => /^-\s+\*\*状态轨迹\*\*/.test(l));
+        const headPart = card.slice(0, traceIdx + 1);
+        const tailPart = card.slice(traceIdx + 1);
+        const traceItems = tailPart.filter((l) => l.trim() !== "");
+        const updatedCard = [...headPart, ...mutateTrace(traceItems), ""];
+        const next = [...sp.lines.slice(0, sp.cardStart), ...updatedCard, ...sp.lines.slice(sp.cardEnd)];
+        put(LEDGER_ARCHIVE, next.join("\n"));
+        commitAll(`[claude-code] test: ${id} ${name}`, "claude-code", t);
+        const r = pf(t);
+        expect(`${id}（归档卡片）${name} → ${want}`, r.code === want && (want === 0 ? checkLine(r.out, 7, "PASS") : checkLine(r.out, 7, "FAIL") && r.out.includes(id) && r.out.includes("行")), r.out);
+      };
+      attemptCard("状态整体改写", () => ["  - 已修"], 1);
+      attemptCard("状态被删减一半", (ts) => [ts[0]!.slice(0, Math.floor(ts[0]!.length / 2))], 1);
+      attemptCard("原状态去掉 ** 后原样保留并在末尾追加", (ts) => [...ts.map((l) => l.replace(/\*\*/g, "")), "  - → **已修，待独立验收**"], 0);
+      attemptCard("原状态原样保留（含粗体）并在末尾追加", (ts) => [...ts, "  - → **已修，待独立验收**"], 0);
+    }
   }
   const t = goodBranch();
-  const { lines, idx, file: d1File } = ledgerRow("D1");
-  lines.splice(idx, 1);
-  put(d1File, lines.join("\n"));
-  commitAll("[claude-code] test: 删除 D1 整行", "claude-code", t);
+  if (/^##\s+条目详情/m.test(get(LEDGER_ARCHIVE))) {
+    const sp = ledgerCardSpan(get(LEDGER_ARCHIVE), "D1");
+    const next = [...sp.lines];
+    next.splice(sp.cardStart, sp.cardEnd - sp.cardStart);
+    if (sp.summaryIdx >= 0) next.splice(sp.summaryIdx, 1);
+    put(LEDGER_ARCHIVE, next.join("\n"));
+  } else {
+    const { lines, idx, file: d1File } = ledgerRow("D1");
+    lines.splice(idx, 1);
+    put(d1File, lines.join("\n"));
+  }
+  commitAll("[claude-code] test: 删除 D1 整条", "claude-code", t);
   const r = pf(t);
-  expect("删除既有条目整行 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
+  expect("删除既有条目整行/整卡 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
 
   // 跨文件移动（2026-11-26 台账拆分与卡片化）：已关闭条目从 compiler.md 移到 compiler_archive.md，状态轨迹只追加 → 放行；
   // 移动时改写状态、复制成两份 → 拦截；在现行卡片台账改总览短状态 + 追加轨迹 → 放行
@@ -631,6 +663,7 @@ function case7(): void {
     const moveCard = (name: string, transformCard: (cardLines: string[]) => string[], keepSource: boolean, want: number, mustSay: string): void => {
       const tm = goodBranch();
       const sp = ledgerCardSpan(get(LEDGER), mv);
+      const summaryLine = sp.summaryIdx >= 0 ? sp.lines[sp.summaryIdx]! : "";
       const cardSlice = transformCard(sp.lines.slice(sp.cardStart, sp.cardEnd));
       if (!keepSource) {
         const next = [...sp.lines];
@@ -639,7 +672,20 @@ function case7(): void {
         put(LEDGER, next.join("\n"));
       }
       const arch = existsSync(join(repo, LEDGER_ARCHIVE)) ? get(LEDGER_ARCHIVE) : "# 归档\n";
-      put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n\n") + "## 条目详情（已关闭）\n\n" + cardSlice.join("\n").replace(/\n*$/, "\n"));
+      if (/^##\s+总览/m.test(arch) && /^##\s+条目详情/m.test(arch)) {
+        const archLines = arch.split("\n");
+        const detailIdx = archLines.findIndex((l) => /^##\s+条目详情/.test(l));
+        const tempIdx = archLines.findIndex((l, i) => i > detailIdx && /^##\s+/.test(l));
+        const cardInsert = tempIdx >= 0 ? tempIdx : archLines.length;
+        // 先插卡片（靠后），再插总览行（靠前，位于 ## 条目详情 之前）
+        archLines.splice(cardInsert, 0, "", ...cardSlice.join("\n").replace(/\n+$/, "").split("\n"), "");
+        let sumInsert = detailIdx;
+        while (sumInsert > 0 && archLines[sumInsert - 1]!.trim() === "") sumInsert--;
+        if (summaryLine !== "") archLines.splice(sumInsert, 0, summaryLine);
+        put(LEDGER_ARCHIVE, archLines.join("\n"));
+      } else {
+        put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n\n") + "## 条目详情（已关闭）\n\n" + cardSlice.join("\n").replace(/\n*$/, "\n"));
+      }
       commitAll(`[claude-code] test: ${mv} ${name}`, "claude-code", tm);
       const rm = pf(tm);
       expect(`跨文件移动 ${mv}：${name} → ${want}`, rm.code === want && checkLine(rm.out, 7, want === 0 ? "PASS" : "FAIL") && rm.out.includes(mustSay), rm.out);
