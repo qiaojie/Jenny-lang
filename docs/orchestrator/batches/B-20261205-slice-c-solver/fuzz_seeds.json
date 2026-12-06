@@ -53,6 +53,12 @@
       "task_id": "T-20261205-slice-c-3-single-pass-inst",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-06T15:01:33.677Z"
+    },
+    {
+      "seed": 464971008,
+      "task_id": "T-20261205-slice-c-3-single-pass-inst",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T16:17:19.734Z"
     }
   ]
 }
