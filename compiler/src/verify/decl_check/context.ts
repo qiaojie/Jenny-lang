@@ -318,12 +318,30 @@ export const reportUndetInst = (dc: DeclCheckCtx, e: Expr, undet: readonly boole
   return true;
 };
 
-/** 判断类型表达式是否为来自被调函数（非当前外层泛型形参、非已知类型名）的未替换占位形参名 */
+/** 判断类型表达式是否为来自被调函数的顶层裸未替换占位形参名（如 id(null) 的 T） */
 export const isForeignPlaceholder = (dc: DeclCheckCtx, t: TypeExpr): boolean => {
   const r = expandTypeAlias(dc, t) ?? t;
   if (r.kind !== "TypeName" || r.path.length !== 1 || (r.segArgs[0]?.length ?? 0) !== 0) return false;
   const n = r.path[0]!;
   return !dc.state.ctx.typeParams.has(n) && !dc.state.ctx.constParams.has(n) && !knownName(dc, n);
+};
+
+/** 递归判断类型表达式（含嵌套类型实参，如 SlotPut<T>）是否包含未替换的外域占位形参名 */
+export const hasForeignPlaceholder = (dc: DeclCheckCtx, t: TypeExpr): boolean => {
+  const r = expandTypeAlias(dc, t) ?? t;
+  if (r.kind === "TypeName") {
+    if (r.path.length === 1 && (r.segArgs[0]?.length ?? 0) === 0) {
+      const n = r.path[0]!;
+      return !dc.state.ctx.typeParams.has(n) && !dc.state.ctx.constParams.has(n) && !knownName(dc, n);
+    }
+    return r.segArgs.some((seg) => seg.some((a) => hasForeignPlaceholder(dc, a)));
+  }
+  if (r.kind === "TypeArray" || r.kind === "TypeSlice") return hasForeignPlaceholder(dc, r.elem);
+  if (r.kind === "TypeNullable" || r.kind === "TypeRef") return hasForeignPlaceholder(dc, r.inner);
+  if (r.kind === "TypeTuple") return r.items.some((it) => hasForeignPlaceholder(dc, it));
+  if (r.kind === "TypeResult") return hasForeignPlaceholder(dc, r.ok);
+  if (r.kind === "TypeFn") return r.params.some((p) => hasForeignPlaceholder(dc, p)) || hasForeignPlaceholder(dc, r.ret.type);
+  return false;
 };
 
 /** 占位判定（仅用于从类型数组识别未定形参，不含跨趟记账） */

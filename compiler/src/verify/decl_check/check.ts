@@ -106,6 +106,7 @@ import {
   reportUndetInst,
   undetMaskOf,
   isForeignPlaceholder,
+  hasForeignPlaceholder,
   putCallParamModes,
   resolveTypeName,
   unknownTypeName,
@@ -710,9 +711,16 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
       diag(dc, E0345, `\`${e.op}\` 的操作数须为数值类型，实得 \`${showType(dc, bad)}\``, e.span);
     return bad.kind === "TypeName" && nomName(bad) === "null" ? "badNull" : "badLit";
   }
-  // 字面量侧经统一入口补位（`s & 3`、`1 + true` 不能再静默）
-  const ltF = lt ?? resolveExprType(dc, e.left, env, { allowFallback: true });
-  const rtF = rt ?? resolveExprType(dc, e.right, env, { allowFallback: true });
+  // 字面量侧经统一入口补位（`s & 3`、`1 + true` 不能再静默）；另一侧已有确定类型时，含外域占位的调用侧借对侧作期望试探（如 `sp == SlotPut.Placed(0)`）
+  const peerCallTy = (x: Expr, cur: TypeExpr | null, peer: TypeExpr | null): TypeExpr | null => {
+    if (x.kind !== "CallExpr" || peer === null || hasForeignPlaceholder(dc, peer)) return cur;
+    if (cur !== null && !hasForeignPlaceholder(dc, cur)) return cur;
+    const sg = sigOf(dc, x, env, peer);
+    if (sg === null || sg.ret === null || (sg.hasUndet === true && hasForeignPlaceholder(dc, sg.ret))) return cur;
+    return expandTypeAlias(dc, sg.ret) ?? sg.ret;
+  };
+  const ltF = peerCallTy(e.left, lt ?? resolveExprType(dc, e.left, env, { allowFallback: true }), rt);
+  const rtF = peerCallTy(e.right, rt ?? resolveExprType(dc, e.right, env, { allowFallback: true }), lt);
   // 二次复验 R-B3/R-B4：两侧操作数都须可证——`v.foo + n`、`if c { } else { 1 }` 不能取已知一侧放行
   if (ltF === null) assertProvableOperand(dc, e.left, env, `\`${e.op}\` 左操作数`);
   if (rtF === null) assertProvableOperand(dc, e.right, env, `\`${e.op}\` 右操作数`);
@@ -1422,17 +1430,19 @@ export function checkRulesAt(
         }
         return;
       }
-      // 同上：一侧已报错，字面量对侧不再报 E0312（台账 D34）
-      const operand = lt ?? rt ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
+      // 同上：一侧已报错，字面量对侧不再报 E0312（台账 D34）；含外域占位的操作数不抢占对侧具体期望（如 sp == SlotPut.Placed(0)）
+      const ltEff = lt !== null && !hasForeignPlaceholder(dc, lt) ? lt : null;
+      const rtEff = rt !== null && !hasForeignPlaceholder(dc, rt) ? rt : null;
+      const operand = ltEff ?? rtEff ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
       // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
       const defScalar = scalarOf(operand);
       if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
-      checkRules(dc, e.left, ltC === null && rtC !== null && scalarLiteralOnly(e.left) ? rtC : (lt ?? operand), env);
+      checkRules(dc, e.left, ltC === null && rtC !== null && scalarLiteralOnly(e.left) ? rtC : (ltEff ?? operand), env);
       // 台账 D34 / 设计卡 FC-5：若左操作数在单趟规则检查中刚报了非 E0312 的实体级错误（如 D347 的 id(null) 报 E0345），右侧字面量（如 null）不再级联 E0312；
       // 若左侧自身报的是 E0312（如 null == null），右侧仍照常独立报 E0312
       const leftNonLitErr = dc.ledger.out.some((d) => !d.code.startsWith("W") && d.code !== E0312 && spanWithin(d.span, e.left.span));
       const rOperand = operand ?? (leftNonLitErr ? OPAQUE : null);
-      checkRules(dc, e.right, rtC === null && ltC !== null && scalarLiteralOnly(e.right) ? ltC : (rt ?? rOperand), env);
+      checkRules(dc, e.right, rtC === null && ltC !== null && scalarLiteralOnly(e.right) ? ltC : (rtEff ?? rOperand), env);
       return;
     }
     case "CallExpr": {
