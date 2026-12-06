@@ -124,3 +124,38 @@ B.3 撤回变异（三刀都必须按 CPU 时间判红）、B.4 回测清单与�
 卡死兜底建议同样改用 CPU 时间上限：子进程设 `RLIMIT_CPU`（例如 60 秒），超限被杀时报“疑似卡死”，不另设墙钟超时。用户确认前，按上文“待用户确认”处理。
 
 → 2026-12-06 用户已同意：卡死兜底用 CPU 时间上限，已落到上文“用户已定”第 3 条，并勾选“待用户确认”一项。
+
+---
+
+## 返工完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立复核
+- **执行方与日期：** `agy-code`，2026-12-06
+- **分支与提交：** `T-20261205-regress-efficiency-batch1`（worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`），返工代码/测试/文档提交 **`50acc4a1`**（任务日志与本汇总随后续 `docs(tasks)` 提交）
+- **详细记录：** [`docs/log/tasks/T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md) §6 与设计节 [`docs/plan/2026-12-05_regress_efficiency_batch1_plan.md`](../plan/2026-12-05_regress_efficiency_batch1_plan.md) §3
+
+### 逐项落实情况
+
+1. **R1（事实块/判定/实测/清单/提示词按实际档位输出，根本解决）：** `gates.ts` 新增 `RegressFullMode` 与 `regressModeLabel` 唯一定义，`AcceptanceFacts.regressFull.mode`、`renderFacts`、`factsVerdict`、`state_machine.ts` `measurements`（`sendDoneCard` 兼容旧键）、`plan_sync.ts` 步骤名、`prompts.ts` 解冲突提示全部同步，不再写死 `--with-cli`；`orchestrator_v1_test.ts` `case16` 锁定 `--fast` 与 `--with-cli` 双向文案与 `measurements` 键。
+2. **R2（关闭 E10/E13 警告覆盖缺口，根本解决）：** `regress.ts` `E13` `seed()` 同步断言 `r.code === 0` 与 `r.out.includes("零诊断通过")`；导出副本 H10 注入 `W0203` 实测 `E13` 精准报红（`10 / 20` 失败，exit 1）。
+3. **R3（补齐四组测试锁，根本解决）：**
+   - M4 锁：`orchestrator_v1_test.ts` `case16(d)` 锁定同 `mergeBase` 下新增非 `docs/orchestrator/` 提交必须退回实跑 `impact_scan.ts`（导出副本 M4 变异精准变红：304 通过、1 失败）；
+   - M5 锁：保留 `E38` 独占串行收尾（保障切片 C-4 对比所需干净墙钟输出，理由已入日志），`regress_efficiency_test.ts` `2k` 锁死 `SERIAL_TAIL_IDS` 与 `scheduleRegressIds`（导出副本 M5 变异精准变红：21 通过、1 失败）；
+   - 端到端链路锁：`orchestrator_v1_test.ts` `case16(e)` 锁死 `doPreflight → lastPreflightImpact → doAccepting` 复用零二次 `impact_scan`；`case16(f)` 锁死 `doPreflight` 与 `doAccepting` 均经 `withHeavyGateLock` 排队并输出等待日志。
+4. **R4（规范与设计文档同步，根本解决）：** 已同步 `acceptance_sop.md`（§2 编排提示、§2.2 三档分流表与敏感入口清单、`§7` 波次出口统跑 `regress --full --with-cli`）、`implementation_sop.md`（§5 / §6）、`agent_collaboration.md`（L208）、`agent_orchestrator_design.md`（§1.2 / §4.1 / §4.2 / 修改日志）与 `regression_catalog.md`（E13 / E38 / E16x），并均注明敏感入口唯一定义在 `tools/orchestrator/gates.ts` `E16X_FULL_CLI_TRIGGERS`。
+5. **R5（交接单闭环）：** 已在本交接单末尾补齐返工完成情况汇总。
+6. **R6（锁文件竞态与 `--catalog` 免挡，根本解决）：** `store.ts` `withHeavyGateLock` 增加 `corruptGraceMs`（默认 `3000ms`）与原子 `renameSync` 抢占回收，复跑验收留出探针 `lock_probe.ts` 确认 `H05 overlap: false`、`H04a waitedMs: 3036`、`H04b waitedMs: 3049`；`regress.ts` 将 `JENNY_REGRESS_JOBS` 移至 `--catalog` 分支之后，`regress_efficiency_test.ts` `2i`/`2j` 锁定。
+7. **B 节（E38 进程 CPU 计时 + `RLIMIT_CPU=60s` 改造，按 2026-12-06 勘误，根本解决）：**
+   - 先在计划文档补齐 §3 设计节（度量选型、GC/辅助线程 CPU 归因、阈值标定与 `RLIMIT_CPU` 卡死兜底），再改造 `compiler/tools/check_perf_guard.ts`（零改动 `compiler/src/`），保留 `opt16` / `add500` / `meth400` 探针名与墙钟打印，CPU 阈值定为 `5.0s / 6.0s / 12.0s`；
+   - 抗负载实测：同机并行跑 2 个 `spec_corpus --strict` 期间连跑 3 次 `check_perf_guard.ts` 全部通过（`opt16` CPU `1.37–1.47s`、`add500` `2.25–2.39s`、`meth400` `5.61–7.27s`，期间墙钟最高飙至 `13.67s`）；
+   - 导出副本 B.3 三刀撤回变异全红：`opt16`（恢复 D107）触发 `RLIMIT_CPU 60s SIGXCPU` 疑似卡死、`add500`（$O(n^2)$ 左脊柱重扫）`CPU 15.89s > 6.0s` 单项报红、`meth400`（链式接收者重复定型）触发 `RLIMIT_CPU 60s SIGXCPU` 单项报红。
+
+### 完成标准核对
+
+1. 双类型检查：`npm --prefix tools run typecheck && npm --prefix compiler run typecheck` — **0 错误**。
+2. 三套单测：`regress_efficiency_test.ts` **22 / 22**、`orchestrator_v1_test.ts` **305 / 305**、`orchestrator_v1_1_test.ts` **242 / 242**。
+3. 导出副本撤回变异：H10、M4、M5、B3-1、B3-2、B3-3 共 **6 / 6 精准变红**。
+4. E38 抗负载实测：2× `spec_corpus --strict` 并发下连续 3 次 **3 / 3 通过**，数据已入日志 §6.2。
+5. 真实入口实测：`cd compiler && node tools/check_perf_guard.ts`（3/3 通过）与 `node tools/regress.ts --only E38`（✅ 6.3s）。
+6. 全量门禁：`regress.ts --catalog` **314 / 314 一致**；`regress.ts` **46 / 46 通过**（457.8s）；`regress.ts --full --with-cli` **46 / 46 通过 + `E16x --with-cli` 3115 × 6 遍差异 0**（1100.5s）。
+7. `preflight.ts --task T-20261205-regress-efficiency-batch1 --base develop`：随本日志与汇总提交后复核退出码 0。

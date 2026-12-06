@@ -1,8 +1,8 @@
 # T-20261205-regress-efficiency-batch1 任务日志
 
 - **Agent：** agy-code
-- **状态：** 🔎 自检通过，待独立验收
-- **分支：** `T-20261205-regress-efficiency-batch1`（独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`，起点 `develop` `1182a735`；计划提交 `1fd8a565`，实现提交 `bcf7db39`）
+- **状态：** 🔎 自检通过，待独立复核（首轮退回后已完成 R1～R6 与 E38 去墙钟改造返工）
+- **分支：** `T-20261205-regress-efficiency-batch1`（独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`，起点 `develop` `1182a735`；计划 `1fd8a565`，首轮实现 `bcf7db39`、日志 `8443d1b0`、首轮验收 `00cf54fe`、交接单与勘误 `8ddd8f0d`..`ee15abae`；**返工实现 `50acc4a1`**）
 - **计划：** [`2026-12-05_regress_efficiency_batch1_plan.md`](../../plan/2026-12-05_regress_efficiency_batch1_plan.md)
 - **性质：** 纯工具与测试执行层提速；不改语言规则、不改 `compiler/src/` 语义通道、不改语料与期望码。
 
@@ -53,4 +53,72 @@
 
 - **修法性质：** 全部 5 项均为**根本解决**（去掉重复计算、消除跨批次无锁争抢、建立确定性 CLI 壳层抽样与敏感入口自动升级规则），无临时补丁，未触及 `compiler/src/` 语义通道。
 - **新发现的后续提速点（供第 2/3 批）**：全量分项表暴露 `E31`（`tests/core/typed_core_tests.ts`，60.0s）内部第 299 行同样全量重扫了一遍 `specCorpus()`（3115 条），后续可与 `E23`/`E34`/`E36` 一并收敛重复全仓检查。
-- **当前状态：** 计划 `1fd8a565`、实现 `bcf7db39` 与本日志均已提交至独立 worktree 分支 `T-20261205-regress-efficiency-batch1`（未推送，未合入 `develop`），待独立验收与合入。
+- **当前状态：** 首轮已提交并经独立验收退回返工（`00cf54fe`）；下节记录返工实施与实测。
+
+---
+
+## 6. 首轮验收返工（R1～R6）与 E38 去墙钟改造（提交 `50acc4a1`）
+
+依据交接单 [`T-20261205-regress-efficiency-batch1.md`](../../handoff/T-20261205-regress-efficiency-batch1.md)（含 2026-12-06 勘误与 `RLIMIT_CPU` 拍板）及先写的设计节 [`2026-12-05_regress_efficiency_batch1_plan.md` §3](../../plan/2026-12-05_regress_efficiency_batch1_plan.md)（双向链接），本轮完整关闭 R1～R6 与 E38 进程 CPU 计时改造。
+
+### 6.1 逐项修复与修法性质汇总（实施 SOP §4.1）
+
+| 项目 | 改动文件与唯一定义处 | 改动要点 | 修法性质 |
+| :--- | :--- | :--- | :---: |
+| **R1 实际档位标签** | `tools/orchestrator/gates.ts`（`RegressFullMode` / `regressModeLabel` 唯一定义）、`state_machine.ts`、`plan_sync.ts`、`prompts.ts`、`orchestrator_v1_test.ts` | `AcceptanceFacts.regressFull.mode` 记录实际执行的 `"fast" \| "with-cli" \| "full"`；`renderFacts` / `factsVerdict` / `measurements`（`sendDoneCard` 兼容旧键）按 `regressModeLabel` 如实输出；`plan_sync.ts` `CHECKLIST.accept` 改为“独立验收（含对齐基准与全量回归）”；`prompts.ts` 解冲突提示同步为 `--full --fast` / 敏感入口 `--full --with-cli`。 | **根本解决** |
+| **R2 E10/E13 零警告覆盖闭环** | `compiler/tools/regress.ts`（`seed()`）、`docs/design/specs/tests/regression_catalog.md` | `E13` `seed()` 同时断言 `r.code === 0` 与 `r.out.includes("零诊断通过")`，摘要升级为 `20 / 20 零诊断退出码 0`，补回 `E10` 去重删除 20 次 CLI 循环前的配对 CLI 警告通道覆盖。 | **根本解决** |
+| **R3 补齐四组门禁测试锁** | `compiler/tools/regress.ts`（导出 `SERIAL_TAIL_IDS` / `scheduleRegressIds` + `isMain` 保护）、`tools/tests/regress_efficiency_test.ts`、`tools/tests/orchestrator_v1_test.ts` | ① M4 锁：`case16(d)` 构造同 `mergeBase` 下新增非 `docs/orchestrator/` 文件提交，断言禁止复用 `impact_scan` 并退回实跑；② M5 锁：保留 `E38` 独占串行收尾（理由：切片 C-4 仍用 `E38` 打印的墙钟对比性能，独占收尾让墙钟读数干净且避免并发期额外内存/GC 峰值），并在 `2k` 直接锁死 `SERIAL_TAIL_IDS` 与 `scheduleRegressIds`；③ 端到端 `case16(e)` 锁死 `doPreflight → lastPreflightImpact → doAccepting` 复用且零二次 `impact_scan`；④ 端到端 `case16(f)` 锁死 `doPreflight` 与 `doAccepting` 均经 `withHeavyGateLock` 错峰排队并打印等待日志。 | **根本解决** |
+| **R4 规则与设计文档同步** | `docs/rules/acceptance_sop.md`、`implementation_sop.md`、`agent_collaboration.md`、`docs/design/tools/agent_orchestrator_design.md`、`docs/design/specs/tests/regression_catalog.md` | 同步常规 `--full --fast` / 敏感入口 `--full --with-cli`（注明唯一触发定义在 `tools/orchestrator/gates.ts` `E16X_FULL_CLI_TRIGGERS`）/ **波次出口 §7 统跑 `regress --full --with-cli`**、`withHeavyGateLock`（`.orchestrator/locks/heavy-gate.lock`）与 `lastPreflightImpact` 复用口径，并登记 `agent_orchestrator_design.md` 修改日志与 `regression_catalog.md` E13/E38/E16x 行。 | **根本解决** |
+| **R5 交接单闭环** | `docs/handoff/T-20261205-regress-efficiency-batch1.md` | 交接单已由验收线补齐（`8ddd8f0d`..`ee15abae`），本轮文末补写 `## 返工完成情况汇总` 通过 `preflight.ts` 第 2 项。 | **根本解决** |
+| **R6 锁竞态加固与 `--catalog` 免挡** | `tools/orchestrator/store.ts`、`compiler/tools/regress.ts`、`tools/tests/regress_efficiency_test.ts` | `withHeavyGateLock` 新增 `inspectHeavyGateLock` 与 `corruptGraceMs`（默认 `3000ms`），空文件/半写截断 JSON 锁文件宽限期内绝不立刻抢删；僵死/超期坏锁采用原子 `renameSync` 抢占后二次核对 token/PID 再 `rmSync`，消除多等待者误删竞态。`JENNY_REGRESS_JOBS` 移至 `wantCatalog` 之后解析，环境变量非法值不再阻断只读 `--catalog`（显式 `--jobs=0 --catalog` 仍报用法错误退出 2）。 | **根本解决** |
+| **E38 进程 CPU 计时 + `RLIMIT_CPU` 卡死兜底** | `compiler/tools/check_perf_guard.ts`、`docs/plan/2026-12-05_regress_efficiency_batch1_plan.md` §3、`regression_catalog.md` | 零改动 `compiler/src/`；每个探针独立起 `node --import <preload.mjs> src/jenny.ts check <file>` 子进程，在 `exit` 回调读取 `process.resourceUsage()`（`getrusage(RUSAGE_SELF)` 的 `userCPUTime + systemCPUTime`，含 V8 GC 与后台编译/辅助线程 CPU）写私有临时文件；POSIX 下经 `sh -c 'ulimit -c 0; ulimit -S -t 60; ulimit -H -t 62; exec "$@"'` 设纯 CPU 卡死上限（不设墙钟超时），识别 `SIGXCPU`（152）/ `SIGKILL`（137）并报“疑似卡死（CPU 超 60 秒上限）”；阈值按无编译缓存冷启与三刀退化实测标定为 **`opt16: 5.0s` / `add500: 6.0s` / `meth400: 12.0s`**（超阈值重跑 1 次取较小 CPU 值）；保留 `opt16`/`add500`/`meth400` 探针名并照常打印墙钟供切片 C-4 使用。 | **根本解决** |
+
+本单全部 7 项均为**根本解决**，零临时补丁（0 个 `// TEMP(`），未触及 `compiler/src/` 语义、降级与运行时逻辑。
+
+### 6.2 E38 阈值标定与抗负载实测（勘误 B.2 第 2～3 条）
+
+同机无编译缓存直跑 `cd compiler && node tools/check_perf_guard.ts`（阈值 `5.0s / 6.0s / 12.0s`），对比空闲态与并发运行 **2 个 `node tools/spec_corpus.ts --strict`**（全程验证 `P1_UP P2_UP` 存活）期间连续 3 跑：
+
+| 场景 | `opt16` CPU（墙钟） | `add500` CPU（墙钟） | `meth400` CPU（墙钟） | 退出码 |
+| :--- | :---: | :---: | :---: | :---: |
+| 空闲（无编译缓存直跑） | **1.42s**（1.22s） | **2.26s**（1.92s） | **6.26s**（7.34s） | `0` ✅ |
+| 2× `spec_corpus --strict` 负载 · 第 1 跑 | **1.37s**（1.98s） | **2.25s**（4.05s） | **5.61s**（10.64s） | `0` ✅ |
+| 2× `spec_corpus --strict` 负载 · 第 2 跑 | **1.47s**（2.14s） | **2.39s**（4.34s） | **6.32s**（10.81s） | `0` ✅ |
+| 2× `spec_corpus --strict` 负载 · 第 3 跑 | **1.45s**（1.92s） | **2.32s**（3.87s） | **7.27s**（13.67s） | `0` ✅ |
+| 负载期墙钟放大 vs CPU 波动 | 墙钟 1.6×～1.8×；CPU 仅 `1.37–1.47s`（Δ0.10s） | 墙钟 2.0×～2.3×；CPU 仅 `2.25–2.39s`（Δ0.14s） | 墙钟最高 **13.67s**（早先一轮曾飙至 **21.26s**，旧 5s 墙钟必红）；CPU 仅 `5.61–7.27s`（均远低于 12.0s） | **3 / 3 全通过** |
+
+经 `regress.ts --only E38`（继承 `NODE_COMPILE_CACHE`）实测整体仅 **4.5s～6.3s**，3 探针全部在 CPU 阈值内。关于 V8 GC / 辅助线程 CPU 计入影响分析见计划文档 §3.1。
+
+### 6.3 导出副本撤回变异实测（6 / 6 精准变红，全部在 `/tmp` 独立副本执行并销毁）
+
+| 变异编号 | 目标与改动内容（每次仅改一处） | 运行命令 | 退出码与变红输出 |
+| :--- | :--- | :--- | :--- |
+| **H10（R2）** | `compiler/src/check_file.ts` 在 `checkMissingEnsures` 前对配对侧注入一条 `W0203` 警告 | `node tools/regress.ts --only E13` | `exit=1`：`E13 ❌ 10 / 20 零诊断退出码 0`（精准拦截全部 10 个配对 `.jni` 文件） |
+| **M4（R3）** | `tools/orchestrator/gates.ts` 将 `impact_scan` 复用条件的 `formalCacheUsable(o.worktree, pfi.headCommit, o.tip)` 改为 `true` | `node tools/tests/orchestrator_v1_test.ts` | `exit=1`：`FAIL M4：同 mergeBase 下若 headCommit→tip 有非 docs/orchestrator/ 改动，则禁止复用 impact_scan 缓存并退回实跑`（304 通过，1 失败） |
+| **M5（R3）** | `compiler/tools/regress.ts` 将 `SERIAL_TAIL_IDS` 置为空集 `new Set()` | `node tools/tests/regress_efficiency_test.ts` | `exit=1`：`FAIL 2k scheduleRegressIds 将 E38 划入 serialTail 且排除出并发池`（21 通过，1 失败） |
+| **B3-1（`opt16` / D107）** | `compiler/src/verify/decl_check/synth.ts` `settleOptChains` 去掉 `\|\| cover.has(ex)`（恢复 D107 重复遍历操作数子树） | `node tools/check_perf_guard.ts` | `exit=1`：`FAIL opt16 CPU 60.00s（阈值 5.0s；墙钟 68.11s）疑似卡死（CPU 超 60 秒上限，SIGXCPU）`（同时 `add500` `8.56s > 6.0s`、`meth400` `40.84s > 12.0s`） |
+| **B3-2（`add500`）** | `compiler/src/verify/decl_check/synth.ts` `case "BinaryExpr":` 在定型左操作数前加入 $O(n^2)$ 左脊柱重扫 `for (let q = e.left; q.kind === "BinaryExpr"; q = q.left) synth(dc, q.right, env)` | `node tools/check_perf_guard.ts` | `exit=1`：`ok opt16 1.32s` / **`FAIL add500 CPU 15.89s（user 15.46s + sys 0.43s，阈值 6.0s；墙钟 15.53s）`** / `ok meth400 5.87s`（精准 1/3 单项按 CPU 阈值变红） |
+| **B3-3（`meth400`）** | `compiler/src/verify/decl_check/synth.ts` `case "CallExpr":` 对链式接收者多做一次 `sigOf(dc, e.callee.target, env)` | `node tools/check_perf_guard.ts` | `exit=1`：`ok opt16 1.40s` / `ok add500 2.06s` / **`FAIL meth400 CPU 60.00s（阈值 12.0s；墙钟 70.13s）疑似卡死（CPU 超 60 秒上限，SIGXCPU）`**（精准 1/3 单项触发 CPU 上限变红） |
+
+### 6.4 返工最终门禁与单测实测
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 双类型检查 | `npm --prefix tools run typecheck && npm --prefix compiler run typecheck` | **0 错误** |
+| 专项单测 | `node tools/tests/regress_efficiency_test.ts` | **22 / 22 通过**（含 R6 宽限期 / `--catalog`、M5） |
+| 编排器 V1 单测 | `node tools/tests/orchestrator_v1_test.ts` | **305 / 305 通过**（含 R1 模式标签、M4、`doPreflight→doAccepting` 复用与门禁锁端到端） |
+| 编排器 V1.1 单测 | `node tools/tests/orchestrator_v1_1_test.ts` | **242 / 242 通过** |
+| 验收留出探针复跑 | `node docs/tests/2026-12-06_regress_efficiency_batch1_probes/lock_probe.ts main /tmp/lockprobe_recheck` | `H05` `overlap: false` / `lockLeft: false`、`H04a` `waitedMs: 3036`、`H04b` `waitedMs: 3049` |
+| E38 真实入口 | `cd compiler && node tools/check_perf_guard.ts && node tools/regress.ts --only E38` | `check_perf_guard.ts` 3/3 通过；`regress --only E38` ✅ `6.3s` |
+| 覆盖校验 | `cd compiler && node tools/regress.ts --catalog` | **314 / 314 一致** |
+| 全量默认回归 | `cd compiler && node tools/regress.ts` | **46 / 46 项通过**（`E13` `20 / 20 零诊断退出码 0`、`E38` `5.8s`），总耗时 `457.8s`（并发 2） |
+| SOP §5 敏感入口兜底全量 | `cd compiler && node tools/regress.ts --full --with-cli` | **46 / 46 项通过 + `E16x --with-cli` ✅**（`3115 条 × 6 遍` 含逐条起进程**差异 0**，`747.3s`；46 项 `353.2s`，`E38` `4.5s`；总计 `1100.5s`，并发 2） |
+
+## 7. 需留意事项（告知）
+
+- 本单按验收 SOP §2.2 与 §7 同步了“单单常规验收默认 `--full --fast`、敏感入口自动 `--full --with-cli`、波次出口统跑 `regress --full --with-cli`”规则，唯一敏感触发列表在 `tools/orchestrator/gates.ts` 的 `E16X_FULL_CLI_TRIGGERS`。
+- `E38` 现已彻底脱离墙钟判红（改按子进程自有 CPU 时间 `user + sys`，阈值 `5.0s / 6.0s / 12.0s`，`RLIMIT_CPU=60s` 兜底），但保留了 `regress.ts` 的独占收尾与墙钟打印，确保切片 C-4 等性能对比仍能拿到干净墙钟基线。
+
+## 8. 流程摩擦
+
+- 无新增流程摩擦（首轮验收指出的文档滞后、缺少交接单与 `E38` 墙钟误红均已在本轮闭环）。
