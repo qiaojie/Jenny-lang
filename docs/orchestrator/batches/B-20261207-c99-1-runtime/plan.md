@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,7 @@
 | P04 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P05 | T-20261207-c99-1a-rt-core | 验收线退回：F2：compiler/tests/c99_rt/run_tests.ts 的消毒器档加 -fno-sanitize-recover=all，建议驱 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P06 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在交接单点名、且由本单落地的提案上追加“已验收”状态，但 P-12 v2.1 只被 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P07 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base 1df710c1）→ HEAD ec7fd | 中 | 待处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -158,6 +159,17 @@
 - **做了什么**：已完成 C99-1b 的双模式托管堆 GC 引擎（四档物理裁剪、引用计数、非递归销毁、按需弱侧表、借用守卫与 32 位身份哈希、cyclic 标记清扫与三层续点域退出、rc_only 环漏检测以及独立真值审计）和 13 类黄金事件流发射器，并按第 0 步全部 10 条核对补充逐项对齐。已在 Clang 与 GCC 上跑通全部 16 组 64/32 位、裁剪校验、黄金流逐字节对拍和不可恢复内存/未定义行为检查，主控自检 4/4 通过且 5 刀撤回变异全部精准变红，现待独立验收。Windows 32 位目标因当前为 Linux 编排机尚未实测，留待 Windows 主机复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m42s · 测试耗时 2m24s · Token 388.9k（in 242.3k / out 146.6k / think 22.4k / cache 15.58M） · 2 轮
 - **相关产出**：提交 `b4a9887b` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-07 04:30:49 +09:00）
+
+- **做了什么**：最新基准 develop（1df710c1）已无冲突并入任务分支（ec7fd2a0），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ec7fd2a0`
+
+#### 步骤 5：主控预检未通过（2026-12-07 05:00:49 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 124），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 30m
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -188,8 +200,8 @@
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 36m34s（Agent 34m10s + 测试 2m24s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h6m（Agent 34m10s + 测试 32m24s）
 - **累计 Token 与费用**：agy 791.4k · claude 2.57M ($1.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
 - **需你留意的任务事项（共 2 项）**：
