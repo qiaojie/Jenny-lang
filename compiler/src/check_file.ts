@@ -14,10 +14,15 @@ import { segBlueprints } from "./frontend/module_scope.ts";
 import { lex } from "./frontend/lexer.ts";
 import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
-import { type ModuleFile } from "./frontend/surface_ast.ts";
+import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
+import { coreOf } from "./core/lower.ts";
+import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
+import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
+import { declKeyOfDecl } from "./sema/type_names.ts";
+import { CAP_TAGS, type EffectReport } from "./verify/effect_inferencer.ts";
 import { importedParseDiagnostics, loadPackage, type LoadedPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
 
@@ -177,14 +182,25 @@ function fileClean(loaded: LoadedFile): boolean {
   return loaded.fenceDiags.length === 0 && loaded.segs.every((s) => !s.diagnostics.some((d) => blocksSema(d.code)));
 }
 
-/** 原 cmdFrontend 检查内核：runSema=false 等价 parse 子命令，true 等价 check；`pkgAnchor` 非空时以锚点文件全新装载包图并切换 `entry` 到目标模块（台账 D324）。 */
-export function frontendRun(
+/** 仅在 runFrontendCore 内部按需收集的只读上下文（不泄露至 frontendRun 返回值） */
+interface FrontendCoreExtra {
+  readonly pkg: LoadedPackage | null;
+  readonly jniSide: LoadedFile | null;
+  readonly jnSide: LoadedFile | null;
+  readonly jniFileAsts: readonly ModuleFile[];
+  readonly jnFileAsts: readonly ModuleFile[];
+  readonly effectReports: readonly EffectReport[];
+}
+
+/** 原 cmdFrontend 检查内核共享实现：runSema=false 等价 parse，true 等价 check；`pkgAnchor` 非空时切换 entry 视图（台账 D324）。 */
+function runFrontendCore(
   file: string,
   runSema: boolean,
   allowVnext: boolean,
-  gcOpts?: GcPolicyOptions,
-  pkgAnchor?: string,
-): FrontendResult {
+  gcOpts: GcPolicyOptions | undefined,
+  pkgAnchor: string | undefined,
+  captureExtra: boolean,
+): { readonly result: FrontendResult; readonly extra?: FrontendCoreExtra } {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
   const current = loadFile(file, allowVnext);
@@ -194,6 +210,10 @@ export function frontendRun(
   const jnSide = file.endsWith(".jn") ? current : sibling;
   const pairOk = sibling !== null && jniSide !== null && jnSide !== null && fileClean(jniSide) && fileClean(jnSide);
   const paired: MappedDiag[] = [];
+  let capturedPkg: LoadedPackage | null = null;
+  let capturedJniAsts: readonly ModuleFile[] = [];
+  let capturedJnAsts: readonly ModuleFile[] = [];
+  const effectReports: EffectReport[] = [];
 
   if (runSema) {
     // 语义检查阶段统一使用物理文件坐标 AST（与 package.ts:parseRawModuleFile 同源），
@@ -205,6 +225,8 @@ export function frontendRun(
     const jnFileAsts = jnSide === null
       ? []
       : (jnSide === current ? currentFileAsts : jnSide.segs.map((s) => segmentFileAst(s, jnSide.file)));
+    capturedJniAsts = jniFileAsts;
+    capturedJnAsts = jnFileAsts;
     const jniBlueprintFileAsts = jniSide !== null
       ? jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []))
       : [];
@@ -226,6 +248,7 @@ export function frontendRun(
       );
       return matched !== undefined ? { ...anchored, entry: matched } : loadPackage(file);
     })();
+    capturedPkg = pkg;
     const seen = new Set<string>();
     const linesByFile = new Map<string, readonly string[]>([[file, current.lines]]);
     if (sibling !== null) linesByFile.set(sibling.file, sibling.lines);
@@ -280,7 +303,9 @@ export function frontendRun(
         const segAst = sideAsts[i]!;
         // 共用 segBlueprints（设计卡 FC-4）：.jni 测试区仅看同文件 jenny_decl，绝不暴露 .jn 私有项；.jn 侧取配对 jniBlueprintFileAsts
         const segBps = segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts);
-        for (const s of checkModule(segAst, segBps, fileStem, pkg, allowVnext, gcOpts)) {
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts);
+        if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
+        for (const s of rep.diagnostics) {
           recordSemaDiag(s, null);
         }
       }
@@ -311,7 +336,9 @@ export function frontendRun(
         const segAst = currentFileAsts[i]!;
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
-        for (const s of checkModule(segAst, segBps, fileStem, pkg, allowVnext, gcOpts)) {
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts);
+        if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
+        for (const s of rep.diagnostics) {
           recordSemaDiag(s, seg);
         }
       }
@@ -437,7 +464,30 @@ export function frontendRun(
     current.segs.reduce((n, o) => n + o.diagnostics.filter((d) => isWarningCode(d.code)).length, 0) +
     paired.filter((p) => isWarningCode(p.diag.code)).length;
   const errors = totalDiags - warnings;
-  return { file, runSema, current, paired, totalDiags, warnings, errors };
+  const result: FrontendResult = { file, runSema, current, paired, totalDiags, warnings, errors };
+  if (!captureExtra) return { result };
+  return {
+    result,
+    extra: {
+      pkg: capturedPkg,
+      jniSide,
+      jnSide,
+      jniFileAsts: capturedJniAsts,
+      jnFileAsts: capturedJnAsts,
+      effectReports,
+    },
+  };
+}
+
+/** 原 cmdFrontend 检查内核：runSema=false 等价 parse 子命令，true 等价 check；`pkgAnchor` 非空时以锚点文件全新装载包图并切换 `entry` 到目标模块（台账 D324）。 */
+export function frontendRun(
+  file: string,
+  runSema: boolean,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+  pkgAnchor?: string,
+): FrontendResult {
+  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false).result;
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
@@ -505,4 +555,461 @@ export function frontendRunAll(
 
 export function checkFiles(files: readonly string[], allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult[] {
   return frontendRunAll(files, true, allowVnext, gcOpts);
+}
+
+// ============================================================================
+// 只读静态摘要导出（轨 B 切片 B：供 tools/std_test.ts 的 C1 与 M3 进程内单一真值源消费）
+// ============================================================================
+
+/** Wave 1A 纯计算默认禁止的六项宿主/非安全能力标签（交接单 §1.1 第 2 条；Lock 仅记入 inferredEffects 不拦截） */
+export const DISALLOWED_GATE_EFFECTS: ReadonlySet<string> = new Set([
+  "IO",
+  "FileSystem",
+  "Net",
+  "Env",
+  "Process",
+  "Unsafe",
+]);
+
+const PURE_SCALAR_OR_VIEW_NAMES: ReadonlySet<string> = new Set([
+  "i8",
+  "i16",
+  "i32",
+  "i64",
+  "isize",
+  "u8",
+  "u16",
+  "u32",
+  "u64",
+  "usize",
+  "f32",
+  "f64",
+  "bool",
+  "char",
+  "void",
+  "str",
+  "literal",
+]);
+
+export interface StaticSummaryOptions {
+  readonly allowVnext?: boolean;
+  /** 默认 `{ gcPolicy: "forbid" }` */
+  readonly gcOpts?: GcPolicyOptions;
+  /** 允许通过 C1 效果门禁的能力集合，默认空集（Wave 1A 纯计算模块零宿主效果） */
+  readonly allowedEffects?: readonly string[];
+  readonly pkgAnchor?: string;
+}
+
+export interface SafeSiteSummary {
+  readonly kind: "fn" | "stmt";
+  readonly file: string;
+  readonly line: number;
+  readonly col: number;
+  readonly reason: string;
+}
+
+export interface UnsafeSiteSummary {
+  readonly position: string;
+  readonly file: string;
+  readonly line: number;
+  readonly col: number;
+}
+
+export interface FnSignatureSummary {
+  /** 自由函数名（如 `sum_to`）或 `impl` 方法名（如 `Calc.add_alloc`） */
+  readonly name: string;
+  /** 全部形参只读且形参/返回类型仅含标量或只读视图（用于 PERF_ALLOC_IN_PURE_VIEW） */
+  readonly pureView: boolean;
+}
+
+export interface ModuleStaticSummary {
+  readonly file: string;
+  readonly jniPath: string | null;
+  readonly jnPath: string | null;
+  readonly frontend: FrontendResult;
+  readonly errors: number;
+  readonly warnings: number;
+  readonly diagCodes: readonly string[];
+  readonly gcForbidOk: boolean;
+  /** 目标模块（pkg.entry）推导出的全部能力标签（排序去重） */
+  readonly inferredEffects: readonly string[];
+  /** `inferredEffects ∩ DISALLOWED_GATE_EFFECTS \ allowedEffects`（排序去重） */
+  readonly disallowedEffects: readonly string[];
+  readonly safeSites: readonly SafeSiteSummary[];
+  readonly unsafeSites: readonly UnsafeSiteSummary[];
+  readonly jniDeclLoc: number;
+  readonly jnLoc: number;
+  readonly jniDeclAstNodes: number;
+  readonly jnAstNodes: number;
+  readonly implBloatRatio: number | null;
+  readonly fnSignatures: readonly FnSignatureSummary[];
+}
+
+function cmpCodePoint(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 统计源码有效行数：剥离单行 // 与可嵌套块注释 /* ... *\/（保护字符串与字符字面量）后统计非空白行 */
+function countEffectiveLoc(code: string): number {
+  let blockDepth = 0;
+  let inString = false;
+  let inChar = false;
+  let escaped = false;
+  let lineHasCode = false;
+  let count = 0;
+  const len = code.length;
+  for (let i = 0; i < len; i += 1) {
+    const ch = code[i]!;
+    const next = i + 1 < len ? code[i + 1]! : "";
+    if (ch === "\n") {
+      if (lineHasCode) count += 1;
+      lineHasCode = false;
+      inString = false;
+      inChar = false;
+      escaped = false;
+      continue;
+    }
+    if (blockDepth > 0) {
+      if (ch === "/" && next === "*") {
+        blockDepth += 1;
+        i += 1;
+      } else if (ch === "*" && next === "/") {
+        blockDepth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (inString) {
+      lineHasCode = true;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === "\"") inString = false;
+      continue;
+    }
+    if (inChar) {
+      lineHasCode = true;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === "'") inChar = false;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      // 跳过行尾注释直至换行
+      while (i + 1 < len && code[i + 1] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      blockDepth = 1;
+      i += 1;
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      lineHasCode = true;
+      continue;
+    }
+    if (ch === "'") {
+      inChar = true;
+      lineHasCode = true;
+      continue;
+    }
+    if (ch !== " " && ch !== "\t" && ch !== "\r") {
+      lineHasCode = true;
+    }
+  }
+  if (lineHasCode) count += 1;
+  return count;
+}
+
+function sumAstNodes(ast: ModuleFile): number {
+  let total = 0;
+  for (const n of countNodeKinds(ast).values()) total += n;
+  return total;
+}
+
+/** 递归扫描 AST 中所有 Attribute(name === "unsafe") 位点（覆盖全部声明、成员与 AnnotatedStmt） */
+function collectUnsafeAttrSites(root: unknown, out: UnsafeSiteSummary[]): void {
+  const seen = new Set<object>();
+  const record = (a: Attribute, position: string): void => {
+    if (a.name === "unsafe") {
+      out.push({
+        position,
+        file: a.span.file,
+        line: a.span.startLine,
+        col: a.span.startCol,
+      });
+    }
+  };
+  const walk = (v: unknown): void => {
+    if (v === null || v === undefined || typeof v !== "object") return;
+    if (seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const item of v) walk(item);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    const kind = typeof rec.kind === "string" ? rec.kind : "Node";
+    if (kind === "AnnotatedStmt" && rec.attr && typeof rec.attr === "object") {
+      record(rec.attr as Attribute, "Stmt");
+    }
+    if (Array.isArray(rec.attrs)) {
+      for (const a of rec.attrs) {
+        if (a && typeof a === "object" && (a as { kind?: unknown }).kind === "Attribute") {
+          record(a as Attribute, kind);
+        }
+      }
+    }
+    for (const [k, val] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k) || k === "attrs" || (kind === "AnnotatedStmt" && k === "attr")) continue;
+      walk(val);
+    }
+  };
+  walk(root);
+}
+
+function isPureViewType(t: CoreTypeExpr): boolean {
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.segArgs.some((args) => args.length > 0)) return false;
+      const last = t.path[t.path.length - 1] ?? "";
+      return PURE_SCALAR_OR_VIEW_NAMES.has(last);
+    }
+    case "TypeSlice":
+      return t.mutable !== true && isPureViewType(t.elem);
+    case "TypeNullable":
+      return isPureViewType(t.inner);
+    case "TypeTuple":
+      return t.items.every((item) => isPureViewType(item));
+    case "TypeResult":
+      return isPureViewType(t.ok);
+    case "TypeRef":
+    case "TypeArray":
+    case "TypeDyn":
+    case "TypeFn":
+    case "TypeConstArg":
+      return false;
+  }
+}
+
+function isPureViewFn(fn: CoreFnDecl, receiverType: CoreTypeExpr | null): boolean {
+  if (fn.variadic !== null) return false;
+  for (const p of fn.params) {
+    if (p.mode !== null) return false;
+    if (p.isSelf) {
+      if (receiverType === null || !isPureViewType(receiverType)) return false;
+      continue;
+    }
+    if (p.type === null || !isPureViewType(p.type)) return false;
+  }
+  if (fn.ret !== null && !isPureViewType(fn.ret.type)) return false;
+  return true;
+}
+
+function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSummary[] {
+  const byName = new Map<string, boolean>();
+  const record = (name: string, pureView: boolean): void => {
+    const prev = byName.get(name);
+    byName.set(name, prev === undefined ? pureView : (prev && pureView));
+  };
+  for (const core of cores) {
+    for (const it of core.items) {
+      if (it.kind === "FnDecl") {
+        record(it.name, isPureViewFn(it, null));
+      } else if (it.kind === "ImplDecl") {
+        const ownerTy = it.forType ?? it.target;
+        const ownerName =
+          ownerTy.kind === "TypeName"
+            ? (ownerTy.path[ownerTy.path.length - 1] ?? "")
+            : "";
+        if (ownerName === "") continue;
+        for (const m of it.members) {
+          if (m.kind === "FnDecl") {
+            record(`${ownerName}.${m.name}`, isPureViewFn(m, ownerTy));
+          }
+        }
+      }
+    }
+  }
+  return [...byName.entries()]
+    .sort(([a], [b]) => cmpCodePoint(a, b))
+    .map(([name, pureView]) => ({ name, pureView }));
+}
+
+function collectTargetEffects(pkg: LoadedPackage | null, reports: readonly EffectReport[]): string[] {
+  if (pkg === null || pkg.entry === null || reports.length === 0) return [];
+  const entryCore = coreOf(pkg.entry.file);
+  const targetFns = new Set<CoreFnDecl>();
+  const targetTypeKeys = new Set<string>();
+  const modKey = moduleKeyOf(entryCore);
+  for (const it of entryCore.items) {
+    if (it.kind === "FnDecl") {
+      targetFns.add(it);
+    } else if (it.kind === "ImplDecl" || it.kind === "TraitDecl") {
+      for (const m of it.members) {
+        if (m.kind === "FnDecl") targetFns.add(m);
+      }
+    } else if (it.kind === "StructDecl" || it.kind === "EnumDecl") {
+      targetTypeKeys.add(declKeyOfDecl(modKey, it.name));
+    }
+  }
+  const caps = new Set<string>();
+  for (const rep of reports) {
+    for (const fn of targetFns) {
+      const s = rep.sets.get(fn);
+      if (s === undefined) continue;
+      for (const tag of s) {
+        if (CAP_TAGS.has(tag)) caps.add(tag);
+      }
+    }
+    for (const tk of targetTypeKeys) {
+      const ts = rep.typeDropEff.get(tk);
+      if (ts === undefined) continue;
+      for (const tag of ts) {
+        if (CAP_TAGS.has(tag)) caps.add(tag);
+      }
+    }
+  }
+  return [...caps].sort(cmpCodePoint);
+}
+
+/**
+ * 只读静态摘要提取入口（零副作用、零模块级可变状态、入口经 runFrontendCore 复位编译器状态）。
+ * 一次检查同时返回：配对诊断与 --gc-policy=forbid 结果、目标模块推导效果、@safe/@unsafe 位点、
+ * 有效 LOC / countNodeKinds AST 节点数与函数纯视图签名摘要。
+ */
+export function inspectModuleStaticSummary(
+  filePath: string,
+  opts: StaticSummaryOptions = {},
+): ModuleStaticSummary {
+  const allowVnext = opts.allowVnext ?? false;
+  const gcOpts: GcPolicyOptions = opts.gcOpts ?? { gcPolicy: "forbid" };
+  const { result: frontend, extra } = runFrontendCore(filePath, true, allowVnext, gcOpts, opts.pkgAnchor, true);
+
+  const diagCodes: string[] = [];
+  const e0112Spans: SourceSpan[] = [];
+  for (const _fd of frontend.current.fenceDiags) {
+    diagCodes.push(parseErrorCode(frontend.file));
+  }
+  for (const seg of frontend.current.segs) {
+    for (const d of seg.diagnostics) {
+      if (d.code !== null) {
+        diagCodes.push(d.code);
+        if (d.code.startsWith("E0112")) e0112Spans.push(toFileSpan(d.span, seg.segment));
+      }
+    }
+  }
+  for (const p of frontend.paired) {
+    if (p.diag.code !== null) {
+      diagCodes.push(p.diag.code);
+      if (p.diag.code.startsWith("E0112")) e0112Spans.push(p.diag.span);
+    }
+  }
+  const gcForbidOk = !diagCodes.some((c) => c.startsWith("E0520"));
+
+  const jniSide = extra?.jniSide ?? null;
+  const jnSide = extra?.jnSide ?? null;
+  const jniFileAsts = extra?.jniFileAsts ?? [];
+  const jnFileAsts = extra?.jnFileAsts ?? [];
+
+  const inferredEffects = collectTargetEffects(extra?.pkg ?? null, extra?.effectReports ?? []);
+  const allowedSet = new Set(opts.allowedEffects ?? []);
+  const disallowedEffects = inferredEffects
+    .filter((tag) => DISALLOWED_GATE_EFFECTS.has(tag) && !allowedSet.has(tag))
+    .sort(cmpCodePoint);
+
+  // @safe 位点：复用 core/safe_scope.ts collectSafeScopes，并过滤已被 E0112 拒绝的非法 @safe
+  const rawSafe: SafeSiteSummary[] = [];
+  const safeSeen = new Set<string>();
+  const allFileAsts: readonly ModuleFile[] = [...jniFileAsts, ...jnFileAsts];
+  for (const ast of allFileAsts) {
+    const core = coreOf(ast);
+    for (const sc of collectSafeScopes(core, true)) {
+      if (e0112Spans.some((es) => spanContains(es, sc.attrSpan) || spanContains(sc.attrSpan, es))) continue;
+      const key = `${resolve(sc.attrSpan.file)}:${sc.attrSpan.startLine}:${sc.attrSpan.startCol}`;
+      if (safeSeen.has(key)) continue;
+      safeSeen.add(key);
+      rawSafe.push({
+        kind: sc.kind,
+        file: sc.attrSpan.file,
+        line: sc.attrSpan.startLine,
+        col: sc.attrSpan.startCol,
+        reason: sc.reason,
+      });
+    }
+  }
+  rawSafe.sort(
+    (a, b) =>
+      cmpCodePoint(resolve(a.file), resolve(b.file)) ||
+      a.line - b.line ||
+      a.col - b.col,
+  );
+
+  // @unsafe 位点：全 AST 扫描所有 Attribute(name === "unsafe")（工具层纵深防线）
+  const rawUnsafeAll: UnsafeSiteSummary[] = [];
+  for (const ast of allFileAsts) collectUnsafeAttrSites(ast, rawUnsafeAll);
+  const unsafeSeen = new Set<string>();
+  const unsafeSites: UnsafeSiteSummary[] = [];
+  for (const u of rawUnsafeAll) {
+    const key = `${resolve(u.file)}:${u.line}:${u.col}`;
+    if (unsafeSeen.has(key)) continue;
+    unsafeSeen.add(key);
+    unsafeSites.push(u);
+  }
+  unsafeSites.sort(
+    (a, b) =>
+      cmpCodePoint(resolve(a.file), resolve(b.file)) ||
+      a.line - b.line ||
+      a.col - b.col,
+  );
+
+  // 有效 LOC 与 AST 节点计数（.jni 仅计 jenny_decl 声明段，.jn 计全部实现段）
+  let jniDeclLoc = 0;
+  let jniDeclAstNodes = 0;
+  const sigCores: CoreModuleFile[] = [];
+  if (jniSide !== null) {
+    for (let i = 0; i < jniSide.segs.length; i += 1) {
+      const seg = jniSide.segs[i]!;
+      if (!isBlueprintFence(seg.segment.fenceKind)) continue;
+      jniDeclLoc += countEffectiveLoc(seg.segment.code);
+      jniDeclAstNodes += sumAstNodes(seg.ast);
+      const fileAst = jniFileAsts[i];
+      if (fileAst !== undefined) sigCores.push(coreOf(fileAst));
+    }
+  }
+  let jnLoc = 0;
+  let jnAstNodes = 0;
+  if (jnSide !== null) {
+    for (let i = 0; i < jnSide.segs.length; i += 1) {
+      const seg = jnSide.segs[i]!;
+      if (seg.segment.fenceKind !== "jn") continue;
+      jnLoc += countEffectiveLoc(seg.segment.code);
+      jnAstNodes += sumAstNodes(seg.ast);
+      const fileAst = jnFileAsts[i];
+      if (fileAst !== undefined) sigCores.push(coreOf(fileAst));
+    }
+  }
+  const implBloatRatio = jniDeclLoc > 0 ? jnLoc / jniDeclLoc : null;
+  const fnSignatures = collectFnSignatures(sigCores);
+
+  return {
+    file: frontend.file,
+    jniPath: jniSide !== null ? jniSide.file : null,
+    jnPath: jnSide !== null ? jnSide.file : null,
+    frontend,
+    errors: frontend.errors,
+    warnings: frontend.warnings,
+    diagCodes,
+    gcForbidOk,
+    inferredEffects,
+    disallowedEffects,
+    safeSites: rawSafe,
+    unsafeSites,
+    jniDeclLoc,
+    jnLoc,
+    jniDeclAstNodes,
+    jnAstNodes,
+    implBloatRatio,
+    fnSignatures,
+  };
 }

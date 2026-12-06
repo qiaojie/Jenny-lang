@@ -1,0 +1,46 @@
+# `std.math` 最小示范规模探针（`scale_math_clamp`）
+
+> 遵循 [`README.md`](./README.md) 与 [`tools/README.md`](../../tools/README.md) `std_test.ts` 节约定：
+> 3 个递增 `@N=` 规模点（`64`、`256`、`1024`），仅测量 `std.math` 内部调用的 `targetInclusive` 抽象步数渐近阶。
+
+```jenny_decl
+import std.math
+```
+
+```jenny_test
+test "scale_math_clamp@N=64" {
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 64 {
+    val a: i64 = math.abs_i64(i - 32)
+    val c: i64 = math.clamp_i64(a, 0, 100)
+    acc = acc + c
+    i = i + 1
+  }
+  assert(acc > 0)
+}
+
+test "scale_math_clamp@N=256" {
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 256 {
+    val a: i64 = math.abs_i64(i - 128)
+    val c: i64 = math.clamp_i64(a, 0, 100)
+    acc = acc + c
+    i = i + 1
+  }
+  assert(acc > 0)
+}
+
+test "scale_math_clamp@N=1024" {
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 1024 {
+    val a: i64 = math.abs_i64(i - 512)
+    val c: i64 = math.clamp_i64(a, 0, 100)
+    acc = acc + c
+    i = i + 1
+  }
+  assert(acc > 0)
+}
+```
