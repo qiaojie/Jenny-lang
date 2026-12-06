@@ -39,7 +39,7 @@
 
 ## 3. 工具与规范小单（随时可插队）
 
-- [ ] **编排器 `tools/orchestrator/gates.ts` 接入 `--gc-fault` 选开档**（手动小单，前置已满足 ✅，可顺带加任务 `MERGED` 后自动归档 `agy` 会话）
+- [x] **编排器 `tools/orchestrator/gates.ts` 接入 `--gc-fault` 选开档**（含 `fuzz_replay.ts` 透传 `gcPolicy` / `strictGcCycles`、`batch.json` `fuzz_gc_fault: "auto" | "on" | "off"` 与 `fuzz_gc_fault_n` 配置，自检 17/17 通过，见 [`T-20261207-orch-gc-fault-fuzz`](../log/tasks/T-20261207-orch-gc-fault-fuzz.md)；附带可选“任务 `MERGED` 后自动归档 `agy` 会话”未并入，按需另开） ✅ 2026-12-07 · 自检通过
 - [ ] **`Spec-Clean-Cutover` 验收后续 ①**（来源[验收报告](../tests/2026-12-05_spec_clean_cutover_acceptance.md) §8 第 1、2 条）：`spec_audit_tests.ts` 第 7 条补断言 `ZERO_DEBT_VOLUMES` 逐章包含 `R01`–`R17` 并修注释；`d1()` 卷号正则补认全角左括号写法 `Rxx（§y）` / `core/0x（§y）`
 - [ ] **`Spec-Clean-Cutover` 验收后续 ②**（来源同上报告 §8 第 3、4 条）：清理编译器诊断文案、`jenny.ts` 帮助 / `builtin-check` 提示、源码注释与 `docs/rules/{design_principles,compiler_architecture_guide,spec_change_sop}.md` 中残留旧卷号标签为新短代号 `Rxx §y`（改诊断文案须同步快照与语料）
 

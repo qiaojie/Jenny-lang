@@ -2032,7 +2032,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       const facts = await withHeavyGateLock(
         ctx.root,
         { batch: ctx.spec.batch_id, task: t.id, phase: "ACCEPTING" },
-        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }), ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }) }),
+        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }), ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }), ...(d.fuzz_gc_fault === undefined ? {} : { fuzzGcFault: d.fuzz_gc_fault }), ...(d.fuzz_gc_fault_n === undefined ? {} : { fuzzGcFaultN: d.fuzz_gc_fault_n }) }),
         { onWait: (h, ms) => { log(ctx, t.id + "：[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
       );
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
@@ -2040,6 +2040,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       exportDir = facts.exportDir;
       baseDir = facts.baseDir ?? "";
       if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
+      else if (facts.gcFaultFuzz?.seed !== undefined) t.fuzzSeed = facts.gcFaultFuzz.seed;
       if (factTimings.length > 0) t.measurements["验收事实分步耗时"] = renderTimings(factTimings);
       const rLabel = regressModeLabel(facts.regressFull.mode);
       delete t.measurements["regress --only"];
@@ -2049,30 +2050,38 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       t.measurements[rLabel] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
-      if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）") +
-        (facts.fuzz.auditDefects === undefined || facts.fuzz.auditDefects === 0 ? "" : "，GC 审计缺陷 " + facts.fuzz.auditDefects + (facts.fuzz.auditTriage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.auditTriage) + "）"));
+      const fmtFuzzMeasure = (fz: typeof facts.fuzz) =>
+        "种子 " + fz.seed + "，健全性缺陷 " + (fz.memoryDefects ?? 0) + "/" + (fz.typeDefects ?? 0) + (fz.triage === undefined ? "" : "（基线重放：" + triageCounts(fz.triage) + "）") +
+        (fz.auditDefects === undefined || fz.auditDefects === 0 ? "" : "，GC 审计缺陷 " + fz.auditDefects + (fz.auditTriage === undefined ? "" : "（基线重放：" + triageCounts(fz.auditTriage) + "）"));
+      if (facts.fuzz.ran) t.measurements["fuzz"] = fmtFuzzMeasure(facts.fuzz);
+      if (facts.gcFaultFuzz?.ran) t.measurements["fuzz_gc_fault"] = fmtFuzzMeasure(facts.gcFaultFuzz);
+      else delete t.measurements["fuzz_gc_fault"];
       if (facts.formal !== undefined && facts.formal.source !== "skipped") t.measurements["formal"] = formalMeasurement(facts.formal);
       save(ctx, t);
-      if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [seedRel]);
+      const fuzzSeeds = [facts.fuzz.seed, facts.gcFaultFuzz?.seed].filter((s): s is number => s !== undefined);
+      if (fuzzSeeds.length > 0) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + fuzzSeeds.join(" / "), [seedRel]);
       const fv = factsVerdict(facts);
       const baseFactsText = renderFacts(facts);
-      const triage = facts.fuzz.triage;
-      const nonBaselineSoundness = fv.soundness > 0 && triage?.outcome !== "all_baseline";
+      const soundBlockers = fv.hardBlockers.filter((h) => h.includes("健全性缺陷"));
+      const nonBaselineSoundness = soundBlockers.length > 0;
       const hasAnomalies = fv.reworkItems.length > 0 || nonBaselineSoundness;
-      if (fv.soundness > 0 && triage?.outcome === "all_baseline") {
-        // A-gate：全部缺陷经主控在 merge-base 基线副本上重放确认既有 → 记基线分流，不计返工，交验收线查台账登记
-        t.baselineTriageRounds = (t.baselineTriageRounds ?? 0) + 1;
-        const ids = triage.items.map((x) => x.id + "（" + x.unit + "）").join("、");
-        addIssue(ctx, t, "主控 fuzz 基线分流", "种子 " + facts.fuzz.seed + " 的健全性缺陷 内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + " 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 " + t.baselineTriageRounds + " 次基线分流），交验收线查台账登记：" + ids);
-        addStepLog(t, {
-          at: iso(ctx), stage: "ACCEPTING", title: "主控 fuzz 缺陷基线分流（全部基线既有，不返工）", actor: "orchestrator", agentMs: 0, testMs: 0,
-          humanNote: "新种子 " + facts.fuzz.seed + " 报出的 " + triage.items.length + " 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。",
-          links: [],
-        });
-        log(ctx, t.id + " 主控 fuzz 缺陷全部为基线既有（" + ids + "），不返工，进入验收线");
-      } else if (hasAnomalies) {
+      for (const [label, fz] of [["fuzz", facts.fuzz], ["fuzz --gc-fault", facts.gcFaultFuzz]] as const) {
+        const sCnt = (fz?.memoryDefects ?? 0) + (fz?.typeDefects ?? 0);
+        if (sCnt > 0 && fz?.triage?.outcome === "all_baseline") {
+          t.baselineTriageRounds = (t.baselineTriageRounds ?? 0) + 1;
+          const ids = fz.triage.items.map((x) => x.id + "（" + x.unit + "）").join("、");
+          addIssue(ctx, t, "主控 " + label + " 基线分流", "种子 " + fz.seed + " 的健全性缺陷 内存 " + (fz.memoryDefects ?? 0) + " / 类型 " + (fz.typeDefects ?? 0) + " 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 " + t.baselineTriageRounds + " 次基线分流），交验收线查台账登记：" + ids);
+          addStepLog(t, {
+            at: iso(ctx), stage: "ACCEPTING", title: "主控 " + label + " 缺陷基线分流（全部基线既有，不返工）", actor: "orchestrator", agentMs: 0, testMs: 0,
+            humanNote: "新种子 " + fz.seed + " 报出的 " + fz.triage.items.length + " 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。",
+            links: [],
+          });
+          log(ctx, t.id + " 主控 " + label + " 缺陷全部为基线既有（" + ids + "），不返工，进入验收线");
+        }
+      }
+      if (hasAnomalies) {
         // 进验收前不硬拦截：所有主控实测异常项均随事实块交给验收线结合代码与基线副本判断，由验收线给清晰理由与 rework_assessment（收单处保留硬红线防呆）
-        const anomalyList = [...(nonBaselineSoundness ? fv.hardBlockers.filter((x) => x.includes("健全性缺陷")) : []), ...fv.reworkItems];
+        const anomalyList = [...soundBlockers, ...fv.reworkItems];
         log(ctx, t.id + " 主控实测发现异常项（" + anomalyList.join("；") + "），不硬拦截，交验收线判断");
       }
       t.lastAcceptedTip = tip;
