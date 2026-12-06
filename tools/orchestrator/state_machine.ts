@@ -1385,6 +1385,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
         taskId: t.id,
         baseRef: effectiveBaseRef(ctx),
         skipRegress: d.skip_regress === true,
+        ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
         skipClosure: !req.fullPreflight,
         ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
         ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
@@ -1567,6 +1568,7 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     { batch: ctx.spec.batch_id, task: t.id, phase: "PREFLIGHT" },
     () => runPreflightGate(env, {
       worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true,
+      ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }),
       ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }),
       ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
       ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
@@ -1578,7 +1580,8 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   if (timings.length > 0) t.measurements["预检分步耗时"] = renderTimings(timings);
   if (g.regressSwitchVoid !== undefined) t.measurements["skip_regress"] = "开关失效：" + g.regressSwitchVoid;
   else if (g.regressSkipped === true) t.measurements["skip_regress"] = "生效：纯文档改动，主控未跑全量 regress";
-  else delete t.measurements["skip_regress"];
+  else if (g.regressOnly !== undefined) t.measurements["regress_only"] = "生效：定向回归 --only " + g.regressOnly.join(",");
+  else { delete t.measurements["skip_regress"]; delete t.measurements["regress_only"]; }
   t.measurements["preflight"] = "退出码 " + g.preflightCode + (g.regress === undefined ? "" : "；regress " + g.regress) + (g.catalogOk === undefined ? "" : "；catalog " + (g.catalogOk ? "一致" : "不一致"));
   // preflight 第 9 项 formal_check 摘要连同报告 head 持久化，ACCEPTING 同提交直接复用；本轮报告读不到时清掉旧缓存（失败关闭：验收时按触点重跑）
   if (g.formal !== undefined) {
@@ -1599,19 +1602,22 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     const pe = await tryPush(ctx, t);
     if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "PREFLIGHT", background: "预检通过后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
     const skipped = g.regressSkipped === true;
+    const onlySuites = g.regressOnly;
     const reused = g.regressReusedFrom;
     addStepLog(t, {
-      at: iso(ctx), stage: "PREFLIGHT", title: skipped ? "主控预检（按批次开关跳过回归）" : reused !== undefined ? "主控预检（复用上一轮回归结果）" : "主控预检与全量回归", actor: "orchestrator",
+      at: iso(ctx), stage: "PREFLIGHT", title: skipped ? "主控预检（按批次开关跳过回归）" : onlySuites !== undefined ? "主控预检与定向回归（--only " + onlySuites.join(",") + "）" : reused !== undefined ? "主控预检（复用上一轮回归结果）" : "主控预检与全量回归", actor: "orchestrator",
       agentMs: 0, testMs, humanNote: skipped
         ? "主控预检通过；本单改动都是回归不读的文档，按批次开关 skip_regress 跳过全量 regress，已推送工作分支 " + (t.branch ?? "") + "。"
-        : reused !== undefined
-          ? "主控预检通过；全量 regress 复用上一轮在 " + reused.slice(0, 8) + " 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 " + (t.branch ?? "") + "。"
-          : "主控预检与全量 regress 全部通过（" + (g.regress ?? "通过") + "），已推送工作分支 " + (t.branch ?? "") + "。",
+        : onlySuites !== undefined
+          ? "主控预检与定向回归（" + (g.regress ?? "通过") + "）全部通过，已推送工作分支 " + (t.branch ?? "") + "。"
+          : reused !== undefined
+            ? "主控预检通过；全量 regress 复用上一轮在 " + reused.slice(0, 8) + " 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 " + (t.branch ?? "") + "。"
+            : "主控预检与全量 regress 全部通过（" + (g.regress ?? "通过") + "），已推送工作分支 " + (t.branch ?? "") + "。",
       ...(t.lastCommit === null ? {} : { commit: t.lastCommit }),
       links: [],
     });
     markStep(ctx, t, "preflight", { commit: t.lastCommit ?? undefined, note: t.measurements["preflight"] ?? "" });
-    transition(ctx, t, "ACCEPTING", (skipped ? "preflight 通过（按批次开关跳过全量 regress）" : reused !== undefined ? "preflight 通过（复用上一轮全量 regress 结果）" : "preflight 与全量 regress 全绿") + "，已推送 " + t.branch);
+    transition(ctx, t, "ACCEPTING", (skipped ? "preflight 通过（按批次开关跳过全量 regress）" : onlySuites !== undefined ? "preflight 与定向回归（--only " + onlySuites.join(",") + "）全绿" : reused !== undefined ? "preflight 通过（复用上一轮全量 regress 结果）" : "preflight 与全量 regress 全绿") + "，已推送 " + t.branch);
     return "continue";
   }
   if (g.outcome === "impact2") {
@@ -2026,7 +2032,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       const facts = await withHeavyGateLock(
         ctx.root,
         { batch: ctx.spec.batch_id, task: t.id, phase: "ACCEPTING" },
-        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }) }),
+        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true, ...(d.regress_only === undefined ? {} : { regressOnly: d.regress_only }), ...(d.regress_affecting_paths === undefined ? {} : { affectingPaths: d.regress_affecting_paths }) }),
         { onWait: (h, ms) => { log(ctx, t.id + "：[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
       );
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
@@ -2036,6 +2042,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
       if (factTimings.length > 0) t.measurements["验收事实分步耗时"] = renderTimings(factTimings);
       const rLabel = regressModeLabel(facts.regressFull.mode);
+      delete t.measurements["regress --only"];
       delete t.measurements["regress --full --fast"];
       delete t.measurements["regress --full --with-cli"];
       delete t.measurements["regress --full"];

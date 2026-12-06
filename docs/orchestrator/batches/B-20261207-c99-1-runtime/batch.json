@@ -15,7 +15,18 @@
     "max_preflight_retries": 2,
     "max_auto_rework": 1,
     "impl_timeout_sec": 7200,
-    "accept_timeout_sec": 5400
+    "accept_timeout_sec": 5400,
+    "regress_only": [
+      "E19",
+      "E37",
+      "E43",
+      "E48"
+    ],
+    "regress_affecting_paths": [
+      "compiler/src/",
+      "library/",
+      "docs/design/specs/reference/"
+    ]
   },
   "tasks": [
     {

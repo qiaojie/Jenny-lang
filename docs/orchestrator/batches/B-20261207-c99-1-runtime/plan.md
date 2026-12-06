@@ -41,10 +41,10 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：按已拍板定案的 [`M0.2.3` C99 开发计划 `v1.1`](../../../plan/2026-12-07_m0_2_3_c99_backend_plan.md)（`C99-Q1`～`Q4` 全选 `A`），本批次在对接编译器代码生成器之前，先在新建纯 C 目录 `compiler/runtime/c99/` 中独立实现并验真整套单线程同步运行时 **`libjenny_rt v1`**（`L0 + L1 + RT-12a` + 黄金事件流）：
+- **背景与目标**：按已拍板定案的 [`M0.2.3` C99 开发计划 `v1.1`](../../../plan/2026-12-07_m0_2_3_c99_backend_plan.md)（`C99-Q1`～`Q4` 全选 `A`），本批次在对接编译器代码生成器之前，先在顶层独立纯 C 目录 **`runtime/c99/`**（与 `compiler/`、`library/`、`formal/` 平级）中独立实现并验真整套单线程同步运行时 **`libjenny_rt v1`**（`L0 + L1 + RT-12a` + 黄金事件流）：
   1. **`C99-1a`（`T-20261207-c99-1a-rt-core`）**：实现 `RT-01`（对齐分配器 + `JENNY_RT_AUDIT_ALLOC` 跨平台零泄漏站位追踪 + 算术/边界故障桩）、`RT-02`（`ptr - 8` 字符串 RC 头、`P-40` 方案 `1a` `__jn_str_hash32_nonzero` 缓存前终混、UTF-8 校验与动态字面量池）、`RT-03`/`RT-12a`（16B 错误注册表、清理帧链、`FAULT_DURING_TEARDOWN` 升格、契约遥测）、`RT-04`（6 槽 `jn_vtable_hdr_t` 对齐 `R03 §2.2` 并留痕同步 `RT-Vol.2`、10 槽 `jn_type_dict_t`）、`RT-05`（64 位虚存/32 位分块旁路帧栈）、`RT-06`（全局分段 `JnArenaTable` + 四借用表 + `pending` 延迟释放）、`RT-07`（`HandleTable` + `Deferred` + `$2P$` 四标签 `borrow`/`rcheck`），并建立 64/32 位双跑纯 C 回归门禁 **`E48`**；
   2. **`C99-1b`（`T-20261207-c99-1b-rt-gc`）**：实现 `RT-08` 双模式托管堆 GC 引擎（`cyclic` 影子栈/复合根双链表/`KA`/`KB`/两遍清扫/7 步续点域退出 + `rc_only` Debug 非递归 Tarjan SCC `GC_CYCLE_LEAK_DETECTED` + Release/无 GC 物理裁剪符号门禁）与 `rt_golden.{h,c}`（`schema_version: 1` 13 类零裸地址 NDJSON 发射器 + 四项安全点独立审计），直接用 `compiler/runtime/golden_stream.ts` 严格校验器交叉验证。
-- **开跑时机与并发防撞**：本批次全部实现位于新建目录 `compiler/runtime/c99/` 与 `compiler/tests/c99_rt/`，与正在推进的前端车道（`B-20261205-slice-c-solver`、`B-20261207-pre-c99-red-majors`、`B-20261207-p40-u32-hash`）及 `library/std/` Wave 1A **核心代码零冲突**（仅 `C99-1a` 在 `regress.ts` / `regression_catalog.md` 末尾追加一行 `E48`），推上 `origin/develop` 后**立即可并行启动 `node tools/orchestrator.ts run B-20261207-c99-1-runtime`**。
+- **开跑时机、定向门禁与并发防撞**：本批次全部实现位于顶层 `runtime/c99/` 与 `compiler/tests/c99_rt/`，与正在推进的前端车道（`B-20261205-slice-c-solver`、`B-20261207-pre-c99-red-majors`、`B-20261207-p40-u32-hash`）及 `library/std/` Wave 1A **核心代码零冲突**；且因不触及 `compiler/src/`、`compiler/runtime/`、`library/` 或 `docs/design/specs/reference/`，批次已开启失败关闭定向门禁 **`regress_only = ["E19", "E37", "E43", "E48"]`**（同时自动跳过无关的 TS `jrt` `fuzz`；一旦误改前端/标准库/规范将自动回退全量回归），推上 `origin/develop` 后**立即可并行启动 `node tools/orchestrator.ts run B-20261207-c99-1-runtime`**。
 
 ### 附 2：任务实施记录
 
