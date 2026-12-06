@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isImpactNeutralPath, isImpactNeutralPathWith, isRegressNeutralPath, isRegressNeutralPathWith, impactTreeKey } from "../lib/neutral_paths.ts";
+import { isImpactNeutralPath, isImpactNeutralPathWith, isImpactScanExcludedPath, isImpactTreeInputPath, isRegressNeutralPath, isRegressNeutralPathWith, impactTreeKey } from "../lib/neutral_paths.ts";
 import { impactCacheArgs, runPreflight } from "../preflight.ts";
 import { extractRegressTimingBody, formalCacheUsable, impactCacheUsable, regressReusable, regressSkipDecision, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
 import { validateBatchWarnings } from "../orchestrator/store.ts";
@@ -906,6 +906,78 @@ try {
     regressReusable(rProp, pC2, pC3, ["compiler/"]).ok === true &&
     regressReusable(rProp, pC2, pC3, ["tools/"]).ok === false,
     JSON.stringify({ pK1, pK2 }));
+
+  // -------------------------------------------------------------------------
+  // [9] impactTreeKey 收窄（runtime/c99、regression_catalog、TS 单测不打穿缓存）+ perf_probes 排除 + 同键去重
+  // -------------------------------------------------------------------------
+  console.log("\n[9] impactTreeKey 收窄 + perf_probes 排除 + impact_scan 双树同键复用");
+  expect("isImpactScanExcludedPath / isImpactTreeInputPath 语义精确",
+    isImpactScanExcludedPath("docs/design/archive/a.jn") &&
+    isImpactScanExcludedPath("docs/tests/c4_probes/perf_probes/d02_900.jn") &&
+    isImpactScanExcludedPath("perf_probes/heavy.jn") &&
+    !isImpactScanExcludedPath("docs/tests/c4_probes/m01.jn") &&
+    isImpactTreeInputPath("compiler/src/check_file.ts") &&
+    isImpactTreeInputPath("library/std/core.jni") &&
+    isImpactTreeInputPath("docs/tests/c4_probes/m01.jn") &&
+    isImpactTreeInputPath("docs/log/stray.jn") &&
+    !isImpactTreeInputPath("docs/tests/c4_probes/perf_probes/d02_900.jn") &&
+    !isImpactTreeInputPath("runtime/c99/jenny_rt.c") &&
+    !isImpactTreeInputPath("compiler/tests/c99_rt/run_tests.ts") &&
+    !isImpactTreeInputPath("compiler/tools/regress.ts") &&
+    !isImpactTreeInputPath("docs/design/specs/tests/regression_catalog.md"));
+
+  const rNarrow = join(tmp, "narrow_treekey_repo");
+  initGitRepo(rNarrow);
+  put(rNarrow, "compiler/src/check_file.ts", "export const v = 1;\n");
+  put(rNarrow, "docs/tests/demo_probes/m01.jn", "fn f() -> i64 { return 1 }\n");
+  G(rNarrow, ["add", "-A"]);
+  G(rNarrow, ["commit", "-q", "-m", "base"]);
+  const nC0 = G(rNarrow, ["rev-parse", "HEAD"]).trim();
+  const nK0 = impactTreeKey(rNarrow, nC0);
+  put(rNarrow, "runtime/c99/jenny_gc.c", "int x = 1;\n");
+  put(rNarrow, "compiler/tests/c99_rt/run_tests.ts", "export {};\n");
+  put(rNarrow, "compiler/tools/regress.ts", "export {};\n");
+  put(rNarrow, "docs/design/specs/tests/regression_catalog.md", "# cat\n");
+  put(rNarrow, "docs/tests/demo_probes/perf_probes/heavy_900.jn", "fn f() -> i64 { return 1 }\n");
+  G(rNarrow, ["add", "-A"]);
+  G(rNarrow, ["commit", "-q", "-m", "non-check files and perf_probes"]);
+  const nC1 = G(rNarrow, ["rev-parse", "HEAD"]).trim();
+  const nK1 = impactTreeKey(rNarrow, nC1);
+  put(rNarrow, "docs/tests/demo_probes/m02.jn", "fn g() -> i64 { return 2 }\n");
+  G(rNarrow, ["add", "-A"]);
+  G(rNarrow, ["commit", "-q", "-m", "normal probe"]);
+  const nC2 = G(rNarrow, ["rev-parse", "HEAD"]).trim();
+  const nK2 = impactTreeKey(rNarrow, nC2);
+  expect("impactTreeKey：仅改 runtime/c99、c99_rt 单测、regress.ts、regression_catalog.md 与 perf_probes/*.jn 时键不变；新增常规探针立刻换键",
+    nK0 !== null && nK0 === nK1 && nK2 !== null && nK2 !== nK1,
+    JSON.stringify({ nK0, nK1, nK2 }));
+
+  // impact_scan：排除 perf_probes/ 目录 + 冷缓存双树同键只跑单侧并复用
+  const rSameTree = join(tmp, "impact_same_key_tree");
+  mkdirSync(join(rSameTree, "compiler"), { recursive: true });
+  // 通过软链复用真实编译器源码与标准库，只放自定义探针目录测试过滤与同键去重
+  G(REPO, ["rev-parse", "HEAD"]);
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(join(REPO, "compiler", "src"), join(rSameTree, "compiler", "src"));
+  symlinkSync(join(REPO, "compiler", "node_modules"), join(rSameTree, "compiler", "node_modules"));
+  symlinkSync(join(REPO, "library"), join(rSameTree, "library"));
+  put(rSameTree, "docs/tests/demo_probes/normal.jn", "fn main() -> i64 { return 42 }\n");
+  put(rSameTree, "docs/tests/demo_probes/perf_probes/skipped_900.jn", "this is invalid syntax that would fail if scanned\n");
+  const sameCache = join(tmp, "same_key_cache");
+  const sameJson = join(tmp, "same_key.json");
+  const rSame = spawnSync(
+    process.execPath,
+    [impScript, rSameTree, rSameTree, "--filter", "docs/tests/demo_probes", "--report-only", "--jobs", "2", "--base-cache", sameCache, "--base-key", "ksame", "--cur-cache", sameCache, "--cur-key", "ksame", "--json", sameJson],
+    { cwd: REPO, encoding: "utf8" },
+  );
+  const resSame = rSame.status === 0 ? JSON.parse(readFileSync(sameJson, "utf8")) : null;
+  expect("impact_scan 自动排除 perf_probes/（仅扫 normal.jn）且双树同键冷跑时只检单侧并输出双树同键复用",
+    rSame.status === 0 && resSame !== null &&
+    resSame.comparable === 1 &&
+    resSame.results.length === 1 &&
+    resSame.results[0].file === "docs/tests/demo_probes/normal.jn" &&
+    String(rSame.stdout).includes("当前检查 0.0 秒，双树同键复用"),
+    "status=" + rSame.status + " stdout=" + String(rSame.stdout) + " stderr=" + String(rSame.stderr));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

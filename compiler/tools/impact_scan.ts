@@ -19,7 +19,7 @@
 //     --jobs <正整数> 子进程并发上限（默认 min(2, availableParallelism())）；单侧全命中时把全部并发配额给另一侧按轮转分片检查。
 //
 // 做法：
-//   · 文件清单取“当前”树里全部 .jn / .jni，排除 docs/design/archive/、node_modules/、.git/；
+//   · 文件清单取“当前”树里全部 .jn / .jni，排除 docs/design/archive/、perf_probes/、node_modules/、.git/；
 //     每个文件都当作 `jenny check` 的入口文件来检查（包形态的语料也是如此：包与依赖闭包由入口文件经 loadPackage 装载）。
 //   · 只在两棵树里都有且内容相同（sha256）的文件上比较；只在一边有、内容不同的文件另列，不参与比较。
 //   · 每棵树各起**一个**子进程（两个并发），子进程动态加载那棵树自己的 `compiler/src/check_file.ts`，循环调
@@ -207,9 +207,9 @@ function parseArgs(argv: readonly string[]): Args {
   };
 }
 
-const SKIP_DIRS = new Set(["node_modules", ".git"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", "perf_probes"]);
 
-/** 树里全部 .jn / .jni 的相对路径（正斜杠、已排序）；排除 docs/design/archive/、node_modules/、.git/ */
+/** 树里全部 .jn / .jni 的相对路径（正斜杠、已排序）；排除 docs/design/archive/、perf_probes/、node_modules/、.git/ */
 function listSources(root: string): string[] {
   const out: string[] = [];
   const archive = join(root, "docs", "design", "archive");
@@ -388,13 +388,14 @@ async function main(argv: readonly string[]): Promise<number> {
   // 双树逐文件结果缓存（--base-cache/--base-key 与 --cur-cache/--cur-key）：命中的不再检查，只补查缺的
   const baseCacheFile = a.baseCache !== null && a.baseKey !== null && !a.reverse ? treeCachePath(a.baseCache, a.baseKey, a.allowVnext) : null;
   const curCacheFile = a.curCache !== null && a.curKey !== null && !a.reverse ? treeCachePath(a.curCache, a.curKey, a.allowVnext) : null;
+  const sameTreeKey = baseCacheFile !== null && curCacheFile !== null && baseCacheFile === curCacheFile;
   const baseCached = baseCacheFile === null ? {} : loadTreeCache(baseCacheFile);
-  const curCached = curCacheFile === null ? {} : loadTreeCache(curCacheFile);
+  const curCached = sameTreeKey ? baseCached : (curCacheFile === null ? {} : loadTreeCache(curCacheFile));
   const baseMissing = comparable.filter((f) => baseCached[f] === undefined);
-  const curMissing = comparable.filter((f) => curCached[f] === undefined);
+  const curMissing = sameTreeKey ? [] : comparable.filter((f) => curCached[f] === undefined);
   const baseHit = comparable.length - baseMissing.length;
-  const curHit = comparable.length - curMissing.length;
-  // 并发预算分配：两边都要跑时平分，单侧全命中时把全部 jobs 给另一侧做轮转分片
+  const curHit = sameTreeKey ? baseHit : comparable.length - curMissing.length;
+  // 并发预算分配：两边都要跑时平分，单侧全命中或双树同键时把全部 jobs 给需要跑的那一侧做轮转分片
   let baseWorkers = 0;
   let curWorkers = 0;
   if (baseMissing.length > 0 && curMissing.length > 0) {
@@ -411,9 +412,11 @@ async function main(argv: readonly string[]): Promise<number> {
       runTreeSharded(a.cur, curMissing, tmp, "cur", curWorkers, a),
     ]);
     baseRes = { root: baseFresh.root, ms: baseFresh.ms, files: { ...baseCached, ...baseFresh.files } };
-    curRes = { root: curFresh.root, ms: curFresh.ms, files: { ...curCached, ...curFresh.files } };
+    curRes = sameTreeKey
+      ? { root: a.cur, ms: 0, files: baseRes.files }
+      : { root: curFresh.root, ms: curFresh.ms, files: { ...curCached, ...curFresh.files } };
     if (baseCacheFile !== null && baseMissing.length > 0) saveTreeCache(baseCacheFile, baseRes.files);
-    if (curCacheFile !== null && curMissing.length > 0) saveTreeCache(curCacheFile, curRes.files);
+    if (!sameTreeKey && curCacheFile !== null && curMissing.length > 0) saveTreeCache(curCacheFile, curRes.files);
   } catch (e) {
     console.error(`impact_scan：${(e as Error).message}`);
     return 2;
@@ -459,7 +462,9 @@ async function main(argv: readonly string[]): Promise<number> {
   list("两边内容不同（未比较）", contentDiffers);
 
   console.log(
-    `\n耗时：总 ${((Date.now() - t0) / 1000).toFixed(1)} 秒（并发 jobs=${a.jobs}；基准检查 ${(baseRes.ms / 1000).toFixed(1)} 秒，当前检查 ${(curRes.ms / 1000).toFixed(1)} 秒）` +
+    `\n耗时：总 ${((Date.now() - t0) / 1000).toFixed(1)} 秒（并发 jobs=${a.jobs}；基准检查 ${(baseRes.ms / 1000).toFixed(1)} 秒，当前检查 ${(curRes.ms / 1000).toFixed(1)} 秒` +
+      (sameTreeKey ? "，双树同键复用" : "") +
+      "）" +
       (baseCacheFile === null ? "" : `；基准缓存命中 ${baseHit} / ${comparable.length}`) +
       (curCacheFile === null ? "" : `；当前缓存命中 ${curHit} / ${comparable.length}`),
   );

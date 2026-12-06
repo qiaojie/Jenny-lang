@@ -312,7 +312,7 @@
 
 - **做了什么**：这一单把类型检查里处理很长表达式（比如几千项相加、很长的方法链）的递归改成了循环。检查器自身不再因为表达式太深而爆栈，可检上限从 544 项提到了 2,905 项，常规耗时守卫也明显变快。我复现了实施方报的上限数字，回退两处关键改动后测试都会按预期报错；按五个维度写的深链探针两侧结论一致，剩下的爆栈都出在下游所有权检查，那部分本来就不在本单范围内，基线上也一样。另外发现一个性能问题：全是字面量的超长链和带报错的超长链检查起来特别慢，900 项要几分钟，基线只要几秒。查下来根子是之前切片就有的“每层都重算一遍”结构，以前被深度截断掩盖了（截断又快又会误报），检查结论本身没有错，所以登记为结构债 D393 留给后续处理，不挡本单通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1h4m · 测试耗时 1m54s · Token 10.65M（in 142 / out 63.1k / think 24.7k / cache 10.46M） · $4.41 · 73 轮
-- **相关产出**：提交 `eb555306` · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/d01_add_str_leaf_300.jn](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/d01_add_str_leaf_300.jn)（共 58 个探针文件） · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
+- **相关产出**：提交 `eb555306` · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/gen_probes.mjs)（手写小探针 + 按需生成器；原 42 个静态生成压测大文件已移出追踪，见同目录 `README.md`） · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
 
 #### 步骤 6：合入本地 develop 并关闭（2026-12-07 04:18:22 +09:00）
 

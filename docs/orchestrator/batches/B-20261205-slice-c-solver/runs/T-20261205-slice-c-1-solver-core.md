@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-1-solver-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-1-solver-core；最新提交：ec36fcff
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261205-slice-c-1-solver-core；最新提交：a5e9f70d
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 3h59m（Agent 2h28m + 测试 1h30m）；消耗：agy 749.3k · claude 8.56M ($6.39)
 
 ## 状态迁移
@@ -20,6 +20,7 @@
 | 2026-12-05 23:19:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ab7ac37a |
 | 2026-12-05 23:33:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-1-solver-core |
 | 2026-12-06 00:09:35 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），主检出暂不满足自动合入本地 develop 条件，终态已推送 orch/T-20261205-slice-c-1-solver-core |
+| 2026-12-06 11:59:20 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
