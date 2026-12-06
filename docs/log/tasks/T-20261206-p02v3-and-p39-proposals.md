@@ -1,7 +1,7 @@
 # 任务日志：T-20261206-p02v3-and-p39-proposals
 
 > **任务**：起草自定义容器扩展底座提案 `P-39 v1`，并对 C FFI 与域际边界提案 `P-02` 做全量规范对齐复盘与升级至 `v3`
-> **分支与提交**：`develop`（首轮提案 `c907221c`，独立评审 `2fac4229`，首轮修订 `9407bd34`，定点复核 `23dbe008`，最终定稿与整案拍板落锤 `a92a9894`）
+> **分支与提交**：`develop`（首轮提案 `c907221c`，独立评审 `2fac4229`，首轮修订 `9407bd34`，定点复核 `23dbe008`，最终定稿与整案拍板 `a92a9894`，分阶段落地排期计划 `55072b1c`）
 > **状态**：✅ **已完成闭环**——`P-02 v3.2`（`P02-Q1`～`Q15` 含 `R-1`～`R-5`、`R-2b=A`、`R-2c=(a)`）与 `P-39 v1.2`（`P39-Q1`～`Q7`）均已完成定点复核修订并经用户整案拍板定案，待对应阶段分步实施落地
 > **台账**：本单为规范提案起草与修订（拍板前不改现行规范、真值源或编译器实现）；基线探针与修订实测发现的 3 项既有编译器缺陷已正式登记进 [`docs/ledger/compiler.md`](../../ledger/compiler.md)：`D385`（🟡 Minor，`FFI-P6` `--allow-vnext` 下 `raw Node` 成员访问 `p.x` 零诊断穿透，`S4.1a` 关闭）、`D386`（🔴 Major，用户 `const N` 泛型结构体实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑 `const N` 返回 `null` 致全量漏检 `mut self`/`own self`/`FlowImpl`，`jrt` 报 `[STALE_REF]`/`[READ_MOVED]`，须在 `C99-0` 及 `P39-1` 前清零）、`D387`（🟡 Minor，返回 `mut []T` 的函数带 `ensures` 时退出契约作用域提前弹出独占借用标签误报 `EXCLUSIVE_VIOLATION`）
 
@@ -15,6 +15,7 @@
 | [`docs/design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md`](../../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) | 修订（`P-02 v2 → v3`） | 对齐 `R01`–`R17` 净版规范升级：合并 `ptr<T>` 入 `RawPtr<T>`/`RawMutPtr<T>`，全文切至 `mask [Unsafe]`，拆分 `FfiLoan(root)` 与无源外源句柄指针，新增 `std.ffi.{borrow_slice, drop_in_place}` + `Unsafe` 门禁下的 `@safe_send`/`@safe_sync` 让 C 对象零 `@builtin` 融入内存模型，补齐 `CStr`/`WCStr`/`WCString`、`c_*` 透明别名、`extern struct`、`extern("C") fn` 异源线程隔离 `E0609`、SOP 四张零空白格微矩阵与 `jrt` `ForeignShadowArena` 预言机；列 `P02-Q1`～`Q13` 与附录 A 16 项对账 |
 | [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) | 修改 | 登记 `P-39` 行（活跃提案 19 份 / 总计 39 份），同步刷新 `P-02` 行至 `v3` |
 | [`docs/plan/todo.md`](../../plan/todo.md) | 修改 | 在 §5 文档线登记 `P-02 v3.1` 与 `P-39 v1.1` 待定点复核及新登基线台账 `D385`～`D387` |
+| [`docs/plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md) | 新建（`55072b1c`） | 按用户确认节奏制定 `P-02 v3.2` 与 `P-39 v1.2` 分阶段落地排期：`Slice C` 后、`C99-0` 前先清零 🔴 `D381` + 🔴 `D386`（顺带 `D387`），`M0.2.3` C99 v1 准出后在 `v0.3` 入口 `M0.3.1` 按 `FFI-1`～`4` + `P39-1`～`2` 共 6 切片集中落地，并同步 `roadmap_v0.3.md`、`next_full_implementation_plan.md`、`todo.md` 与 `MEMORY.md` §1 |
 | [`docs/ledger/compiler.md`](../../ledger/compiler.md) | 修改（`9407bd34`） | 核对当前最大号（`D384`）后新增 `D385`（`FFI-P6`）、`D386`（`const N` 实例方法漏检 🔴 Major）与 `D387`（`ensures` + `mut []T` 提前弹标签 🟡 Minor） |
 
 ### 1.2 第二轮：独立评审（`2fac4229`）处置与用户 `R-1`～`R-6` 裁定闭环（`9407bd34`）
@@ -51,4 +52,4 @@
 
 ## 3. 下一步
 
-- `P-39 v1.2` 按 §6 拆分为 `P39-1`～`P39-3` 三切片推进（`P39-1` 前先关闭基线 🔴 `D386` 与 🔴 `D381`）；`P-02 v3.2` 在阶段 4 按 §11 拆分为 `S4.1a`～`c` + `S4.2` 四切片将规范（`C02 → R18`）、真值源、编译器与 `jrt`/`C99` 同批落地（按宪章铁律 10，本地 `develop` 提交未推送远端）。
+- 按已落盘的 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md) 执行：① 当前继续推进 `Slice C-2`～`C-4` $\rightarrow$ `C99-0` 前红牌清零单（关 🔴 `D381` + 🔴 `D386` + 🟡 `D387`） $\rightarrow$ `M0.2.3` C99 v1，并行推进 `Orch-Std-4` Pilot $\rightarrow$ `Wave 1A`；② 在 `v0.3` 入口 `M0.3.1` 按 `FFI-1`～`4` + `P39-1`～`2` 六切片集中落地并升格 `C02 → R18`（按宪章铁律 10，本地 `develop` 提交未推送远端）。
