@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 4/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 4/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,7 +28,9 @@
 | P04 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P05 | T-20261207-c99-1a-rt-core | 验收线退回：F2：compiler/tests/c99_rt/run_tests.ts 的消毒器档加 -fno-sanitize-recover=all，建议驱 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P06 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在交接单点名、且由本单落地的提案上追加“已验收”状态，但 P-12 v2.1 只被 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
-| P07 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base 1df710c1）→ HEAD ec7fd | 中 | 待处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P07 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base 1df710c1）→ HEAD ec7fd | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P08 | T-20261207-c99-1b-rt-gc | 【流程摩擦·agy-code·编码与自检】compiler/tools/impact_scan.ts 与 tools/preflight.ts + tools/ | 低 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P09 | T-20261207-c99-1b-rt-gc | 定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针：任务 T-20261207-c99-1 | 中 | 待处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -39,6 +41,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261207-c99-1a-rt-core | 运行异常：完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux  | 已拍板 | 选 A：宿主机已装好 clang/gcc/32位库，且工作分支已合入最新 develop（libjenny_rt 目录迁至顶层  | [decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md) |
+| Q02 | T-20261207-c99-1b-rt-gc | 运行异常：定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针 | 待拍板 | — | [decisions/T-20261207-c99-1b-rt-gc_Q1.md](decisions/T-20261207-c99-1b-rt-gc_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -170,6 +173,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 124），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 30m
+
+#### 步骤 6：编码与自检（待用户裁定）（2026-12-07 05:05:24 +09:00）
+
+- **做了什么**：主控预检在 1800 秒被杀并非本单代码导致，而是因为预检前刚并入的切片 C-4 验收提交把一批触发已知三次方性能债 D393 的 900 层深链静态探针留在了仓库里，光扫这几个文件单树就要约 25 分钟。本单连编译器前端源码都没动，却因为缓存键受运行时新文件影响导致基准和当前两棵树都从零重扫、双核争抢下直接撞破 30 分钟超时线，且后续所有任务都会踩到同一个坑。由于探针目录、影响面扫描脚本和编译器推导引擎都在本单范围之外，我不能越界改动，现停下请你拍板先在主干侧怎么解除这个全仓阻塞。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m32s · 测试耗时 0s · Token 123.6k（in 107.0k / out 16.6k / think 10.9k / cache 1.79M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -200,11 +209,13 @@
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h6m（Agent 34m10s + 测试 32m24s）
-- **累计 Token 与费用**：agy 791.4k · claude 2.57M ($1.99)
+- **结论**：当前等待你拍板（运行异常：定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针）。
+- **总耗时拆解**：总 1h11m（Agent 38m42s + 测试 32m24s）
+- **累计 Token 与费用**：agy 914.9k · claude 2.57M ($1.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
 - **需你留意的任务事项（共 2 项）**：
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（Linux clang/gcc -m32 已全绿，Windows 32 位待 Windows 宿主复验）。
   - 按第 0 步核对补充在 __jn_gc_release 归零路径补入 RT-Vol.4 §2.2 活跃 KB 检出后，M1 撤回变异先由 rc 断言命中变红（跳过该断言亦会被活跃 KB 保护报 RUNTIME_BORROW_VIOLATION 拦停）。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】compiler/tools/impact_scan.ts 与 tools/preflight.ts + tools/orchestrator/gates.ts / PREFLIGHT 要求 1800 秒内完成双树全仓 impact_scan，但 impact_scan 会扫描 ACCEPTING 阶段入库的 docs/tests/*_acceptance_probes/*.jn（含切片 C-4 触发 D393 的 900 档探针，单树约 25 分钟），且仅改 runtime/c99/ 与 regression_catalog.md 也会因 impactTreeKey 变键触发双树冷扫 / 实际撞破 1800 秒硬超时且无法落盘缓存，本单无权越界修改工具或历史探针，已按规范挂起 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
