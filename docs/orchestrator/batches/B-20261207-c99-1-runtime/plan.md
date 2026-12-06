@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261207-c99-1a-rt-core | 运行异常：完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux  | 待拍板 | — | [decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md) |
+| Q01 | T-20261207-c99-1a-rt-core | 运行异常：完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux  | 已拍板 | 选 C：暂挂本单（HOLD），待环境准备妥当后再恢复 | [decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -62,6 +62,12 @@
 - **做了什么**：本单第 0 步的设计卡已经写完并提交，把全部 32/64 位结构体布局、6 槽虚表头修正、16 条失败关闭防线和回归测试方案都梳理清楚了。但在检查运行环境时发现，当前执行任务的 Linux 宿主机没有装系统版 clang 或 gcc，也没有 32 位运行库和内存消毒器库，只有 Lean 4 自带的精简 clang，没法直接满足 32 位原生测试和消毒器要求。建议你先在这台机器装好 clang、gcc 和 32 位 multilib 库再放行，这样后面整条 C99 后端流水线都能一次跑通。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m40s · 测试耗时 0s · Token 442.3k（in 390.6k / out 51.7k / think 30.0k / cache 6.25M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 2：人工决策 Q1（选 C）（2026-12-07 01:49:51 +09:00）
+
+- **做了什么**：用户拍板选择 C（hold）：暂挂本单（HOLD），待环境准备妥当后再恢复。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
