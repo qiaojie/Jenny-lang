@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：83e0d9e0
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h17m（Agent 1h48m + 测试 29m15s）；消耗：agy 1.72M · claude 9.28M ($5.48)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：a277d7b3
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h43m（Agent 2h1m + 测试 41m42s）；消耗：agy 1.87M · claude 9.28M ($5.48)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-06 19:33:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2023cf66 |
 | 2026-12-06 19:42:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-2-literals-shells |
 | 2026-12-06 20:10:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-06 20:36:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5c11fcfe |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m56s · regress 7m7s · regress --catalog 0s；合计 10m4s
-- verify：通过 @9faf207f（第 2 次，604.0s；regress 47/47）
+- 自检分步耗时：preflight 1m53s · regress 4m7s · regress --catalog 0s；合计 6m
+- verify：通过 @45ae3d1c（第 2 次，360.2s；regress 47/47）
 - 预检分步耗时：preflight 3m7s · regress 3m57s · regress --catalog 0s；合计 7m4s
 - preflight：退出码 0；regress 47/47；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -39,6 +40,7 @@
 - impact_scan 检出历史探针 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn（var o: i64? = null; o = 2.5）与 D349 同根（原 litRangeCheck 漏解包 TypeNullable 致基线零诊断放行并在 jrt 报 illtyped），现由 unwrapLitTarget 统一稳定报 E0313@3:7，已补入 impact-predict expected_new_reject 并经 verify 通过。
 - soundness_matrix.ts 中 SH/if/noexp/mix_cont_bad_f 仅校验 expect: reject（未锁死必须为 E0313 而非 E0345），故 M2-4a/M2-4b 撤回变异由 spec_corpus 单分支语料 E0313-N31～N35 精准锁死并变红。
 - docs/ledger/compiler.md 已为 D327、D348、D349 追加“已修，待独立验收”轨迹；批次 fuzz_seeds.json 已登记新种子 464971002（未改全局 docs/tests/fuzz_seeds.json 与 docs/design/specs/）。
+- 返工单测与语料锁均在 solver.ts 根因处闭环，未改动首轮台账状态（D327/D348/D349 保持“已修，待独立验收”）且未引入额外补丁指标增长（patch_census 与首轮持平）。
 
 ## 流程摩擦
 

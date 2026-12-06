@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
-| T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
+| T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
 | T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
@@ -131,6 +131,12 @@
 - **做了什么**：这一单把字面量和 if、match、catch、?? 四种控制流的类型推导搬进了新求解器，删掉了旧的 FlexMask 补丁。原先 `*2` 这类写法会让检查器崩溃，控制流结果直接 `.as<T>()` 也会崩，null 和小数混在一起赋给可空整数会被放过——这几项都修好了，换模块、换导入方式也查过，结果都对。退回是因为带进来一个新问题：像 `(1 << 3).as<i64>()`、`(1 << 3, 2).p0` 这类“字面量移位放进转换、元组、数组或泛型参数”的合法写法，新版要么让检查器内部崩溃，要么误报“类型推不出”，旧版都能正常通过。根因在求解器里一个缺口，改起来是局部修复，已列明返工条目，可以直接交回实施线。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m6s · 测试耗时 7m27s · Token 7.43M（in 110 / out 56.8k / think 13.0k / cache 7.19M） · $4.07 · 55 轮
 - **相关产出**：提交 `83e0d9e0` · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md) · [docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn](../../../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/local/H01_deref_float.jn)（共 100 个探针文件） · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-06 20:36:42 +09:00）
+
+- **做了什么**：已按首轮独立验收的 4 条返工项在求解器根因处完成修复：让自然型判定与默认化逻辑统一看穿挂起的移位约束左操作数，并同步修复泛型兜底克隆，零语法形状特判。同时补齐了 4 条带实跑断言的移位正例语料、1 条算术不提升可空反例语料及求解器单测，验收留出探针 79 项全部转绿，全量 47 项回归、30.6 万节点双树对拍和两刀撤回变异均通过，可交回独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m32s · 测试耗时 12m27s · Token 153.3k（in 116.2k / out 37.1k / think 15.7k / cache 13.03M） · 3 轮
+- **相关产出**：提交 `5c11fcfe` · [docs/log/tasks/T-20261205-slice-c-2-literals-shells.md](../../../log/tasks/T-20261205-slice-c-2-literals-shells.md) · [docs/handoff/T-20261205-slice-c-2-literals-shells.md](../../../handoff/T-20261205-slice-c-2-literals-shells.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -155,15 +161,16 @@
 
 #### T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h17m（Agent 1h48m + 测试 29m15s）
-- **累计 Token 与费用**：agy 1.72M · claude 9.28M ($5.48)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h43m（Agent 2h1m + 测试 41m42s）
+- **累计 Token 与费用**：agy 1.87M · claude 9.28M ($5.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-2-literals-shells.md) · [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [详细流水](runs/T-20261205-slice-c-2-literals-shells.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 5 项）**：
   - 既有语料 E0345-N376～N379 在 G-41 时期写成 expect: E0345 属旧 FlexMask 实现兜底产物、非用户裁定结果；本单按 R02 §1.1 第 4 条与 Q1=A（S-3）已迁至 E0313-N31～N34（删除旧文件），并将 H11_tuple_i64_to_f64/{s2a,s2b,s2c}.jn 纳入 impact-predict。
   - impact_scan 检出历史探针 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn（var o: i64? = null; o = 2.5）与 D349 同根（原 litRangeCheck 漏解包 TypeNullable 致基线零诊断放行并在 jrt 报 illtyped），现由 unwrapLitTarget 统一稳定报 E0313@3:7，已补入 impact-predict expected_new_reject 并经 verify 通过。
   - soundness_matrix.ts 中 SH/if/noexp/mix_cont_bad_f 仅校验 expect: reject（未锁死必须为 E0313 而非 E0345），故 M2-4a/M2-4b 撤回变异由 spec_corpus 单分支语料 E0313-N31～N35 精准锁死并变红。
   - docs/ledger/compiler.md 已为 D327、D348、D349 追加“已修，待独立验收”轨迹；批次 fuzz_seeds.json 已登记新种子 464971002（未改全局 docs/tests/fuzz_seeds.json 与 docs/design/specs/）。
+  - 返工单测与语料锁均在 solver.ts 根因处闭环，未改动首轮台账状态（D327/D348/D349 保持“已修，待独立验收”）且未引入额外补丁指标增长（patch_census 与首轮持平）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2 第 3 条写“不修改 docs/design/specs/”，但回测清单 regression_catalog.md 也放在 docs/design/specs/tests/ 下，按惯例新增语料后要更新 E16 行；交接单没说这个目录是否算在禁改范围内。已在 step0_notes 第 5 条按条文本意裁断：禁改指规范卷正文，可以只更新 E16 计数行。
 
