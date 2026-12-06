@@ -1,0 +1,47 @@
+// case: E0345-P117
+// spec: R02 §1.1（台账 D348，设计卡 FC-11）：四壳（if / match / catch / ??）直接作 .as<T>() 接收者时按无期望值位兜底定型并提交 ty，零诊断且实跑结果准确
+// expect: -
+// mode: run
+// milestone: M5
+
+error E { Boom }
+
+fn may_fail(b: bool) -> i64 ! E {
+  if b { raise E.Boom }
+  return 9
+}
+
+fn c_if(c: bool) -> i64 {
+  return (if c { 1 } else { 2 }).as<i64>()
+}
+
+fn c_if_flt(c: bool) -> i64 {
+  return (if c { 1 } else { 2.5 }).as<i64>()
+}
+
+fn c_match(k: i64) -> i64 {
+  return (match k { 0 -> { 10 } _ -> { 20 } }).as<i64>()
+}
+
+fn c_catch(b: bool) -> i64 {
+  return (may_fail(b) catch 4).as<i64>()
+}
+
+fn c_coal(o: i64?) -> i64 {
+  return (o ?? 7).as<i64>()
+}
+
+test "d348_shells_as_cast" {
+  assert(c_if(true) == 1)
+  assert(c_if(false) == 2)
+  assert(c_if_flt(true) == 1)
+  assert(c_if_flt(false) == 2)
+  assert(c_match(0) == 10)
+  assert(c_match(1) == 20)
+  assert(c_catch(false) == 9)
+  assert(c_catch(true) == 4)
+  val none_v: i64? = null
+  val some_v: i64? = 3
+  assert(c_coal(none_v) == 7)
+  assert(c_coal(some_v) == 3)
+}

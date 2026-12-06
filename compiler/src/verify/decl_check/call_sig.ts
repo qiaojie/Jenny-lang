@@ -48,9 +48,10 @@ import { expandTypeAlias, knownName, noteCall, modFnOf, diag, typeHostNameOf, re
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
-import { checkErrorChannel, derefOf, errorSpecSame, typeSame, type FlexType } from "./compat.ts";
+import { checkErrorChannel, derefOf, errorSpecSame, typeSame } from "./compat.ts";
+import { type ProbeInferPack } from "./solver.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
-import { synth, resolveExprType, resolveExprTypeFlex, shellArmEnv } from "./synth.ts";
+import { synth, resolveExprType, collectArgInfers, shellArmEnv } from "./synth.ts";
 import {
   arenaBuiltinMethodSig,
   arenaPlaceCallType,
@@ -61,17 +62,14 @@ import {
 } from "../arena/index.ts";
 import { gcBuiltinMethodSig } from "../gc/index.ts";
 
-/** G-41（设计卡 §3.1 + Q3 来源感知格）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 携带来源掩码供无约束形参最后合并 */
+/** 切片 C-2（确认项 2）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 为 solver.ts 探阶段 InferTy 收集包 */
 const callArgTys = (
   dc: DeclCheckCtx,
   args: readonly { readonly value: Expr }[],
   env: ReadonlyMap<string, TypeExpr>,
-): { constrained: (TypeExpr | null)[]; fallback: (FlexType | null)[] } => ({
+): { constrained: (TypeExpr | null)[]; fallback: ProbeInferPack } => ({
   constrained: args.map((a) => expandTypeAlias(dc, resolveExprType(dc, a.value, env, { allowFallback: false })) ?? null),
-  fallback: args.map((a) => {
-    const r = resolveExprTypeFlex(dc, a.value, env, { allowFallback: true });
-    return r === null ? null : { ty: expandTypeAlias(dc, r.ty) ?? r.ty, mask: r.mask };
-  }),
+  fallback: collectArgInfers(dc, args.map((a) => a.value), env),
 });
 
 export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {

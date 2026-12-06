@@ -1522,4 +1522,52 @@ test("H13：?opt_int 与 InferNullable(?int) 合流（无外部期望）→ 零�
   assert.equal(leafAnnOf(dc, [{ tag: "i1", expr: one }, { tag: "i2", expr: two }, { tag: "n", expr: n }]), "i1:i64/NullLift,i2:i64/-,n:i64?/-");
 });
 
+test("C-2 确认项 3：同一叶子同时有 ToDyn（pendingCoerces）与 InferNullable/NullLift（slot）→ 合并单次写入、无覆写、FC-2 不误报", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const n = mkNullLit();
+  const one = mkIntLit("1");
+  const two = mkIntLit("2");
+  const sh = mkDummyExpr("if");
+  const outer = mkDummyExpr("match");
+
+  let coerceWrites = 0;
+  let storedCoerce: unknown;
+  Object.defineProperty(one, "coerce", {
+    configurable: true,
+    enumerable: true,
+    get() { return storedCoerce; },
+    set(v: unknown) { coerceWrites += 1; storedCoerce = v; },
+  });
+
+  const vn = freshNullVar(s, n);
+  const v1 = freshIntVar(s, one);
+  const v2 = freshIntVar(s, two);
+  recordExprSlot(s, n, inferVar(vn));
+  recordExprSlot(s, one, inferVar(v1));
+  recordExprSlot(s, two, inferVar(v2));
+  const vs = freshGeneralVar(s, sh, "shell_result");
+  const vo = freshGeneralVar(s, outer, "shell_result");
+  recordExprSlot(s, outer, inferVar(vo));
+  addConstraint(s, { kind: "Join", res: vs, members: [inferVar(vn), inferVar(v1)], shellForm: "if", hasOuterWant: false, span: sh.span, where: "if 分支" });
+  addConstraint(s, { kind: "Join", res: vo, members: [inferVar(vs), inferNullable(inferVar(v2), two.span)], shellForm: "match", hasOuterWant: false, span: outer.span, where: "match 分支" });
+  // 模拟同一叶子在 pendingCoerces 挂有叶子级 ToDyn 转换，同时经 InferNullable 需补挂 NullLift
+  const showName = nameTy("Show", mkSpan()) as TypeName;
+  const dynTy = { kind: "TypeDyn", target: showName, mode: null, span: mkSpan() } as unknown as TypeExpr;
+  s.pendingCoerces.push({
+    expr: one,
+    coerce: [{ kind: "ToDyn", trait: showName, mut: false, eraseTy: nameTy("i64", mkSpan()), to: dynTy }],
+  });
+
+  solveSession(s);
+  commitSession(s);
+  assert.deepEqual(codesOf(dc), []);
+  assert.equal(coerceWrites, 1, "同一叶子 coerce 只能写入一次，不得先后二次覆写");
+  assert.deepEqual(
+    (one.coerce ?? []).map((c) => c.kind),
+    ["ToDyn", "NullLift"],
+    "合并写入须同时保留 ToDyn 与 NullLift，不得丢弃前者或被后者覆盖",
+  );
+});
+
 console.log(`求解器底座单测：${passed} 项全部通过。`);

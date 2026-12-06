@@ -143,9 +143,14 @@ import {
   nullableRetOf,
   checkErrorChannel,
   raiseSourceNames,
-  joinFlexFallbackTy,
-  type FlexType,
 } from "./compat.ts";
+import {
+  type ShellContext,
+  solveArrayLitInfer,
+  solveBinaryOperandsInfer,
+  solveRangeEndpointsInfer,
+  solveShellValueJoin,
+} from "./solver.ts";
 import { instantiateSig, unaryOp, opCallOf, missingOpMsg, candOk } from "./operators.ts";
 import {
   containsIterCall,
@@ -167,7 +172,8 @@ import {
 import {
   synth,
   resolveExprType,
-  resolveExprTypeFlex,
+  collectArgInfers,
+  SOLVER_EXPR_HOOKS,
   inferCtorFieldArg,
   inSettleExtent,
   settleOptChains,
@@ -550,45 +556,14 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
   if (tyHasOpaque(act)) commitTy(dc, e, actInst);
 }
 
-/** G-41 / D288 / D295（设计卡 §3.1）：二元运算操作数两阶段定型（独立成函，避免扩大 checkRulesAt 递归栈帧导致 E38 add500 栈溢出） */
+/** 切片 C-2：二元运算操作数统一由 solver.ts 单一会话求解 */
 function resolveBinaryOperands(
   dc: DeclCheckCtx,
   e: Extract<Expr, { kind: "BinaryExpr" }>,
   expected: TypeExpr | null,
   env: ReadonlyMap<string, TypeExpr>,
 ): { lt0: TypeExpr | null; ltC: TypeExpr | null; rtC: TypeExpr | null; lt1: TypeExpr | null; rt1: TypeExpr | null } {
-  const isCmpOp = e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=";
-  const isShiftOp = e.op === "<<" || e.op === ">>";
-  const lt0 = synth(dc, e.left, env);
-  const rt0 = synth(dc, e.right, env);
-  // 仅数值期望（core/01 §1.1）向算术/位/移位操作数下传；非数值期望（如 `val t: String = "a" + "b"`）不得把 `literal` 提升成 `String`
-  const expSn = expected !== null ? scalarOf(expected) : null;
-  const expHint = !isCmpOp && expSn !== null && (expSn in INT_RANGES || FLOATS.has(expSn)) ? expected : null;
-  const ltC = lt0 ?? resolveExprType(dc, e.left, env, { allowFallback: false });
-  const rtC = rt0 ?? resolveExprType(dc, e.right, env, { allowFallback: false });
-  const ltP = ltC ?? resolveExprType(dc, e.left, env, { hint: isShiftOp ? expHint : (rtC ?? expHint), peer: isShiftOp ? null : e.right, allowFallback: false });
-  const rtP = rtC ?? resolveExprType(dc, e.right, env, { hint: ltP ?? expHint, peer: isShiftOp ? null : e.left, allowFallback: false });
-  let lt1 = ltP;
-  let rt1 = rtP;
-  if (isShiftOp) {
-    lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: expHint, allowFallback: true });
-    rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, allowFallback: true });
-  } else if (ltP === null && rtP === null) {
-    const lFb = resolveExprTypeFlex(dc, e.left, env, { hint: expHint, peer: e.right, allowFallback: true });
-    const rFb = resolveExprTypeFlex(dc, e.right, env, { hint: expHint, peer: e.left, allowFallback: true });
-    const common = lFb !== null && rFb !== null ? joinFlexFallbackTy(dc, lFb, rFb) : null;
-    if (common !== null) {
-      lt1 = common.ty;
-      rt1 = common.ty;
-    } else {
-      lt1 = lFb?.ty ?? (rFb !== null ? resolveExprType(dc, e.left, env, { hint: rFb.ty, peer: e.right, allowFallback: true }) : null);
-      rt1 = rFb?.ty ?? (lFb !== null ? resolveExprType(dc, e.right, env, { hint: lFb.ty, peer: e.left, allowFallback: true }) : null);
-    }
-  } else {
-    lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: rtP ?? expHint, peer: e.right, allowFallback: true });
-    rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, peer: e.left, allowFallback: true });
-  }
-  return { lt0, ltC, rtC, lt1, rt1 };
+  return solveBinaryOperandsInfer(dc, e, expected, env, SOLVER_EXPR_HOOKS);
 }
 
 /** G-41（Q3 结构方案）：判断同一精确 span 上是否已有非警告级错误，避免重复叠报 */
@@ -623,26 +598,13 @@ function checkLitContainer(
     commitValueTy(dc, e, emptyEff, env);
     return;
   }
-  const eff = shaped ? expected : resolveExprType(dc, e, env, { hint: expected, allowFallback: true });
+  const eff = shaped
+    ? expected
+    : e.kind === "ArrayLitExpr"
+      ? solveArrayLitInfer(dc, e, expected, env, SOLVER_EXPR_HOOKS)
+      : resolveExprType(dc, e, env, { hint: expected, allowFallback: true });
   commitValueTy(dc, e, eff, env);
-  if (e.kind === "ArrayLitExpr" && eff === null) {
-    // Q3 失败关闭（C1 / S2）：若所有元素均可独立定型而合并失败，说明元素间类型不兼容（如 [1, true]、[(x, 1), (2.5, 2)]），在此报 E0345
-    const itemRes = e.items.map((it) => resolveExprTypeFlex(dc, it, env, { allowFallback: true }));
-    if (itemRes.every((r): r is FlexType => r !== null)) {
-      let acc: FlexType = itemRes[0]!;
-      for (let i = 1; i < itemRes.length; i++) {
-        const cur = itemRes[i]!;
-        const j = joinFlexFallbackTy(dc, acc, cur);
-        if (j === null) {
-          if (!errAtExactSpan(dc, e.items[i]!.span)) {
-            diag(dc, E0345, `数组字面量元素类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.items[i]!.span);
-          }
-          break;
-        }
-        acc = j;
-      }
-    }
-  } else if (
+  if (
     expected !== null &&
     expected !== OPAQUE &&
     !(expected.kind === "TypeName" && nomName(expected) === "<opaque>") &&
@@ -1079,17 +1041,22 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         return;
       }
       if (e.op === "*") {
-        // P-28（core/02 §2.3、§3.5）：显式顶层解引用。操作数先按位置求值（不加期望类型，也不触发 heap → T 的隐式脱壳判定），再由 derefOf 一处判可解引用性；
-        // 节点的 ty 取内层 T，叶子上的兼容判定按 T 比较
-        const ot = synth(dc, e.operand, env);
-        checkRules(dc, e.operand, null, env);
+        // 设计卡 FC-9（关闭 D327）：显式顶层解引用。移除 literalOnly 早退，非引用标量（含 *2）统一经 derefOf 稳定报 E0345 并落哨兵
+        const ot0 = synth(dc, e.operand, env);
+        const ot = ot0 ?? resolveExprType(dc, e.operand, env, { allowFallback: true });
+        checkRules(dc, e.operand, ot0 !== null ? null : ot, env);
         // `*own p` 解析为 `*(own p)`：`own p` 是消费右值而不是位置，拆盒写 `own *p`（提案 §3.1）
         if (e.operand.kind === "OwnExpr") {
             diag(dc, E0211, "`*own p` 的操作数 `own p` 是消费右值，不是位置；拆盒写 `own *p`", e.span);
           return;
         }
         if (ot === null) {
-          if (!literalOnly(e.operand)) reportUnprovable(dc, null, e.operand, env, "`*` 操作数");
+          if (!literalOnly(e.operand)) {
+            reportUnprovable(dc, null, e.operand, env, "`*` 操作数");
+          } else {
+            // 无自然型字面量（如 *null）强制经 derefOf 报 E0345，绝不静默跳过
+            derefOf(dc, nameTy("null", e.operand.span), e.span, true);
+          }
           return;
         }
         const dr = derefOf(dc, ot, e.span, true);
@@ -1146,19 +1113,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         const elemExpected = expected !== null && expected.kind === "TypeName" && (nomName(expected) === "Range" || nomName(expected) === "RangeInclusive")
           ? (expected.segArgs[expected.segArgs.length - 1]?.[0] ?? null)
           : expected;
-        const l0 = synth(dc, e.left, env);
-        const r0 = synth(dc, e.right, env);
-        const epC =
-          l0 ?? r0 ??
-          resolveExprType(dc, e.left, env, { allowFallback: false }) ??
-          resolveExprType(dc, e.right, env, { allowFallback: false }) ??
-          elemExpected;
-        let epWant = epC;
-        if (epWant === null) {
-          const lFb = resolveExprTypeFlex(dc, e.left, env, { allowFallback: true });
-          const rFb = resolveExprTypeFlex(dc, e.right, env, { allowFallback: true });
-          epWant = lFb !== null && rFb !== null ? (joinFlexFallbackTy(dc, lFb, rFb)?.ty ?? lFb.ty) : (lFb?.ty ?? rFb?.ty ?? null);
-        }
+        const epWant = solveRangeEndpointsInfer(dc, e.left, e.right, elemExpected, env, SOLVER_EXPR_HOOKS);
         if (epWant !== null) {
           commitTy(dc, e, { kind: "TypeName", path: [e.op === "..=" ? "RangeInclusive" : "Range"], segArgs: [[epWant]], span: e.span } as TypeExpr);
         }
@@ -1647,11 +1602,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               : null),
             ownerPat, expected,
             undefined, undefined,
-            fieldExprs.map((fi) => {
-              if (fi.value === null) return null;
-              const rf = resolveExprTypeFlex(dc, fi.value, env, { allowFallback: true });
-              return rf === null ? null : { ty: expandTypeAlias(dc, rf.ty) ?? rf.ty, mask: rf.mask };
-            }),
+            collectArgInfers(dc, fieldExprs.map((fi) => fi.value), env),
           );
         })();
         // R7-B2：泛型构造的属主实参 → 值的实例字典（rt.rec/rt.enumv）
@@ -1901,9 +1852,24 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         }
       return;
       }
-      case "TupleExpr": case "ArrayLitExpr":
+    case "TupleExpr": case "ArrayLitExpr":
       checkLitContainer(dc, e, expected, env);
       return;
+    case "CastExpr": {
+      // 设计卡 FC-11（关闭 D348）与 FC-6：.as<T>() 接收者恒为值位（强制复位 discard），经求解器收集任意接收者（含四壳）并提交 ty
+      const ttSyn = synth(dc, e.target, env);
+      const tt = ttSyn ?? resolveExprType(dc, e.target, env, { allowFallback: true });
+      if (shellOf(e.target) !== null) {
+        checkNode(dc, e.target, null, env, "as 转换接收者", false);
+      } else {
+        checkRules(dc, e.target, ttSyn !== null ? null : tt, env, false);
+      }
+      if (tt !== null) {
+        const toResolved = expandTypeAlias(dc, e.toType) ?? e.toType;
+        commitTy(dc, e, e.checked ? SOLVER_EXPR_HOOKS.wrapCastChecked(toResolved, e.span) : toResolved);
+      }
+      return;
+    }
     case "AwaitExpr": checkRules(dc, e.inner, null, env); return;
     default: {
       for (const [key, val] of Object.entries(e as unknown as Record<string, unknown>)) {
@@ -1936,18 +1902,17 @@ export function unwrapCompat(dc: DeclCheckCtx, x: Expr, form: Shell["form"], wan
 }
 
 /**
- * S5b3-2：壳的规则检查（S5e 起也是 check 的壳分支：兼容位上各臂走 checkNode）。头部按构造各自的去向：`if` 的条件进 `bool`；
- * `match` 的被匹配值不给期望类型（core/01 §1.1 第 ⑦ 条：模式受被测式类型约束），另查穷尽与模式形状；
- * `catch` 的被检式按期望类型定型；`??` 的左侧是“可空的 want”（`null ?? p` 合法），没有 want 时取左侧自身类型。
- * 各臂按臂的作用域（条件窄化、模式绑定、catch 绑定名）检查，块臂的语句在真实作用域里逐条检查。
+ * 设计卡 §3.3：控制流四壳统一收口入口 `collectShell`，按三态 `ShellContext`（expected / value / discard）驱动：
+ * - 守住 FC-6（discard 仅沿壳值臂透传，条件/被测式/守卫/值操作数强制复位为 value）；
+ * - 守住 FC-7（coerce 仅挂各臂叶子，绝不挂在壳节点自身）；
+ * - 守住 FC-8（MatchExpr 穷尽与 never 分离；CatchExpr 值类型恒取成功侧解包型）。
  */
-export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0: TypeExpr | null, env: Map<string, TypeExpr>, where?: string, discarded = false): void {
-  // S5e（单趟 check）：从 check 进入时带 `where`，`expected0` 是原始去向（可能是 `T ! E`）；规则一侧与 checkRules 入口同口径剥 `! E`。
-  // D306：四壳（if / match / catch / ??）统一读显式布尔参数 `discarded`，不再比对 `where` 字符串；
-  // 丢弃位上跳过合流失败关闭与 armWant 下推，并沿壳的块臂尾与表达式臂继续向下传递。
-  const want = where !== undefined ? expected0 : null;
-  const expected = where !== undefined ? okWant(dc, expected0) : expected0;
-  const unified = where !== undefined && compatOn(dc, want, e, env);
+export function collectShell(dc: DeclCheckCtx, e: Expr, sh: Shell, ctx: ShellContext, env: Map<string, TypeExpr>): void {
+  const discarded = ctx.kind === "discard";
+  const want = ctx.kind === "expected" ? ctx.want : null;
+  const where = ctx.kind === "expected" ? ctx.where : ctx.kind === "value" ? ctx.where : undefined;
+  const expected = want !== null ? okWant(dc, want) : null;
+  const unified = ctx.kind === "expected" && where !== undefined && compatOn(dc, want, e, env);
   const voidOk = (w: TypeExpr | null): boolean => {
     const x = expandTypeAlias(dc, w);
     return x !== null && x.kind === "TypeName" && (nomName(x) === "void" || nomName(x) === "<opaque>");
@@ -1956,55 +1921,19 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
   let st: TypeExpr = OPAQUE;
   let armWant: TypeExpr | null = expected;
   if (sh.scrutinee !== null) {
+    // 设计卡 FC-6：match 被匹配值强制复位为值位（非丢弃）
     const stSyn = synth(dc, sh.scrutinee, env);
     const st0 = stSyn ?? resolveExprType(dc, sh.scrutinee, env, { allowFallback: true });
-    checkRules(dc, sh.scrutinee, stSyn !== null ? null : st0, env);
+    checkRules(dc, sh.scrutinee, stSyn !== null ? null : st0, env, false);
     checkExhaustive(dc, e as MatchExpr, env);
     if (st0 === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, "match 被匹配值");
     st = st0 ?? OPAQUE;
   }
   if (!unified && !discarded && expected === null && (sh.form === "if" || sh.form === "match")) {
-    const merged = resolveExprTypeFlex(dc, e, env, { allowFallback: true });
-    if (merged !== null && !isNeverTy(merged.ty) && !voidOk(merged.ty)) {
-      // Q4（S3 根治）：壳已合流出非 void/never 类型时，即使外壳处于无期望位置（如字段访问/下标目标），各值臂也按合流类型下推 checkNode 校验
-      armWant = merged.ty;
-    } else if (merged === null && sh.arms.length > 1 && sh.arms.every((a) => a.kind !== "missing") && !errReportedAt(dc, e.span)) {
-      // Q3 失败关闭（S2 / S1 无期望值壳）：全部非发散臂均为值表达式且各自可定型但合并失败时，在此报 E0345
-      const armRes: FlexType[] = [];
-      let allVal = true;
-      for (const a of sh.arms) {
-        if (a.kind !== "block" && a.kind !== "expr") { allVal = false; break; }
-        const aenv = new Map(env);
-        if (a.scope.kind === "cond") bindCond(dc, a.scope.cond, aenv);
-        else if (a.scope.kind === "pattern") bindPattern(dc, a.scope.pattern, st, aenv);
-        const uenv = a.scope.kind === "outer" ? env : aenv;
-        if (a.kind === "block") {
-          if (a.block.tail !== null) {
-            const r = resolveExprTypeFlex(dc, a.block.tail, uenv, { allowFallback: true });
-            if (r === null) { allVal = false; break; }
-            armRes.push(r);
-          } else if (!blockDiverges(dc, a.block, uenv)) {
-            allVal = false;
-            break;
-          }
-        } else {
-          const r = resolveExprTypeFlex(dc, a.expr, uenv, { allowFallback: true });
-          if (r === null) { allVal = false; break; }
-          armRes.push(r);
-        }
-      }
-      if (allVal && armRes.length > 1) {
-        let acc = armRes[0]!;
-        for (let i = 1; i < armRes.length; i++) {
-          const cur = armRes[i]!;
-          const j = joinFlexFallbackTy(dc, acc, cur);
-          if (j === null) {
-            diag(dc, E0345, `${sh.form} 分支类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.span);
-            break;
-          }
-          acc = j;
-        }
-      }
+    const merged = solveShellValueJoin(dc, e, sh, env, SOLVER_EXPR_HOOKS);
+    if (merged !== null && !isNeverTy(merged) && !voidOk(merged)) {
+      armWant = merged;
+      commitValueTy(dc, e, merged, env);
     }
   }
   for (const a of sh.arms) {
@@ -2017,52 +1946,46 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
     if (a.kind === "unwrap") {
       if (unified) unwrapCompat(dc, a.expr, sh.form, want!, env, where!);
       if (sh.form === "catch") {
-        checkRules(dc, a.expr, expected, env);
+        // 设计卡 FC-6：catch 被检式恒为值位（非丢弃）
+        checkRules(dc, a.expr, expected, env, false);
         if (expected === null) {
-          // D306：非丢弃位（值被使用）的无期望 catch 壳按被检式成功类型校验恢复臂；丢弃位（含顶层语句、函数体尾与嵌套臂尾）跳过下推
           if (!discarded) {
             const lt = expandTypeAlias(dc, synth(dc, a.expr, env));
             const okTy = lt?.kind === "TypeResult" ? lt.ok : lt?.kind === "TypeNullable" ? lt.inner : lt;
             if (okTy !== null && okTy !== undefined && !isNeverTy(okTy) && !voidOk(okTy)) armWant = okTy;
           }
-          // S5e（覆盖不变式）：值被丢弃的 catch（语句位）——被检式按值被丢弃的位置定型
           if (!probing()) commitDiscardedTy(dc, a.expr, env);
         }
       } else {
-        // S2.1b-3 复验 + D306：`a ?? b` 的左位是「可空的 want」、右位在值位取 want 或左侧解包型、丢弃位不下推
+        // ?? 左侧恒为值位（非丢弃），右侧在值位取 want 或左侧解包型、丢弃位不下推
         const lt = synth(dc, a.expr, env);
         const nullWant: TypeExpr | null =
           expected !== null
             ? ({ kind: "TypeNullable", inner: expected, span: a.expr.span } as TypeExpr)
             : (lt !== null && lt !== undefined ? lt : null);
-        checkRules(dc, a.expr, nullWant, env);
+        checkRules(dc, a.expr, nullWant, env, false);
         armWant = discarded ? null : (expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt));
       }
       continue;
     }
     const aenv = new Map(env);
     if (a.scope.kind === "cond") {
-      // S5b1-5（第 11 类值位置）：if 的条件位，去向 bool；then 臂在条件窄化后的作用域里
-        check(dc, a.scope.cond, BOOL, env, "if 条件");
+      // 设计卡 FC-6：if 条件恒复位为值位（bool）
+      check(dc, a.scope.cond, BOOL, env, "if 条件");
       bindCond(dc, a.scope.cond, aenv);
-      }
-    else if (a.scope.kind === "pattern") {
+    } else if (a.scope.kind === "pattern") {
       checkPattern(dc, a.scope.pattern, st);
       checkPatternShape(dc, a.scope.pattern, st, 0, sh.form === "match");
       bindPattern(dc, a.scope.pattern, st, aenv);
     } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
-      // S5e：catch 绑定名的类型与 armScopeEnv 同一个求法（catchBinderTy），兼容判定与规则检查看到同一个错误类型
       const bt = catchBinderTy(dc, a.scope.inner, env, e.span);
       aenv.set(a.scope.binder, bt);
-      // S2.1b-4 第 2 步（台账 D44）：绑定名类型写到 Core 节点，借用检查读它
       const catchNode = a.scope.node;
       effect(() => { (catchNode as { binderTy?: TypeExpr }).binderTy = normalizeTy(dc, bt) ?? bt; });
     }
-    // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
+    // 设计卡 FC-6：match 守卫恒复位为值位（bool）
     if (a.scope.kind === "pattern" && a.scope.guard !== null) check(dc, a.scope.guard, BOOL, aenv, "match 守卫");
-    // 作用域照原 checkRules：外层作用域的臂（if 的 else、`??` 右侧）与无绑定名的 catch 体直接用外层 env，其余用副本
     const useEnv0 = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
-    // D105：块臂的块内绑定写进副本（外层作用域的臂——if 的 else、无绑定名的 catch 体——此前直接用外层 env）
     const useEnv = a.kind === "block" ? new Map(useEnv0) : useEnv0;
     if (unified) {
       if (a.kind === "block") {
@@ -2075,7 +1998,6 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
       continue;
     }
     if (!unified && !discarded && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match" || sh.form === "catch")) {
-      // Q3 / Q4 失败关闭（S1 / S3）：非 unified 值位路径有明确非 void 合流/期望类型时，对值臂同步跑 checkNode 校验兼容与字面量范围
       if (a.kind === "block") {
         for (const st of a.block.stmts) stmtCheck(dc, st, useEnv);
         if (a.block.tail !== null) {
@@ -2089,13 +2011,22 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
     if (a.kind === "block") blockLits(dc, a.block, armWant, useEnv, discarded);
     else {
       checkRules(dc, a.expr, armWant, useEnv, discarded);
-      // S5e（覆盖不变式）+ D306：丢弃位壳的表达式臂（`match x { P -> f(y) }`）与无期望臂定型一致，仅丢弃位发 W0305
       if (!probing()) {
         if (discarded || armWant === null) commitDiscardedTy(dc, a.expr, useEnv);
         if (discarded) warnDiscardedDeref(dc, a.expr);
       }
     }
   }
+}
+
+/** 薄兼容桥接：将既有 checkShellRules 调用统一转换为三态 ShellContext 交由 collectShell */
+export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0: TypeExpr | null, env: Map<string, TypeExpr>, where?: string, discarded = false): void {
+  const ctx: ShellContext = discarded
+    ? { kind: "discard" }
+    : expected0 !== null
+      ? { kind: "expected", want: expected0, ...(where !== undefined ? { where } : {}) }
+      : { kind: "value", ...(where !== undefined ? { where } : {}) };
+  collectShell(dc, e, sh, ctx, env);
 }
 
 export const blockLits = (dc: DeclCheckCtx, b: Block, tailExpected: TypeExpr | null, env0: Map<string, TypeExpr>, discarded = tailExpected === null): void => {
@@ -2516,19 +2447,8 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         const anyOwn = s.itemMode === "own" || s.secondMode === "own" || s.iterMode === "own";
       // `for i in (0..3)` 与不加括号同样是语法区间（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
       if (iter.kind === "BinaryExpr" && (iter.op === ".." || iter.op === "..=")) {
-        // G-41：先取两端点中的已约束类型（顺序无关：`0..n` 与 `n..5` 同定型为 n 的类型），全无约束时再回退自然型 i64
-        const l0 = synth(dc, iter.left, env);
-        const r0 = synth(dc, iter.right, env);
-        const otherC =
-          l0 ?? r0 ??
-          resolveExprType(dc, iter.left, env, { allowFallback: false }) ??
-          resolveExprType(dc, iter.right, env, { allowFallback: false });
-        let other = otherC;
-        if (other === null) {
-          const lFb = resolveExprTypeFlex(dc, iter.left, env, { allowFallback: true });
-          const rFb = resolveExprTypeFlex(dc, iter.right, env, { allowFallback: true });
-          other = lFb !== null && rFb !== null ? (joinFlexFallbackTy(dc, lFb, rFb)?.ty ?? lFb.ty) : (lFb?.ty ?? rFb?.ty ?? null);
-        }
+        // 切片 C-2：区间端点经 solver.ts 统一合流（顺序无关，全无约束回退自然型）
+        const other = solveRangeEndpointsInfer(dc, iter.left, iter.right, null, env, SOLVER_EXPR_HOOKS);
         // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
         const want = (s.second === null ? s.itemType : null) ?? other;
         // S5b1-6：for 区间端点走 check——现行无 compat（gate=false，Int 约束由下方 P-23 判）

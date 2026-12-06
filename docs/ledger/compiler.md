@@ -122,7 +122,7 @@
 | [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 已验收 | `T-20261129-d324-check-scope`（`1987d235`，根本解决；用户定范围 B） |
 | [**D325**](#d325) | `jenny check <目录>`（及 `parse` / `run`）未先判定目录路径，直接 `readFileSync` 抛未捕获 `EISDIR` 崩溃 | `T-20261129-d324-check-scope` 交接单起草与第 0 步基线复现（`a01b794e`） | check_file.ts `loadFile` / jenny.ts CLI 路径校验 | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
-| [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
+| [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 已修，待独立验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `FC-9` 根本修复，待独立验收） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
@@ -143,8 +143,8 @@
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
-| [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
-| [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
+| [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 已修，待独立验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `FC-11` 根本修复，待独立验收） |
+| [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 已修，待独立验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `Q3=A` 根本修复，待独立验收） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
 | [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 开放 | `Builtin-Prep-3`（随 `D341` 内建扩展 Trait 分派同批） |
 | [**D352**](#d352) | 故障退栈期外层函数 `try/finally` 已弹影子帧（`gcShadowPop`），但外层 `rt.scopes` 里的 `gc` 局部槽尚未由 `unwindForFaultTeardown` 析构；后续析构钩子内 `new gc` 触发安全点审计时，报 `[GC_AUDIT_MISSED_ROOT]`（真实追踪式 GC 下会误回收外层存活 `gc` 对象导致 UAF） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（16 次命中，如 `x1_hook_fault_epilogue` / `p7` / `h07_lwrite_field` / `h02_handle_hook`；`develop` 基线既有） | backend/js/gen.ts 异常出口弹帧时机与 `run.ts`/`jrt.ts` 故障退栈次序 | 🔴 Major | 已验收 | `T-20261203-jrt-fault-teardown-fixes` |
@@ -1786,6 +1786,7 @@
 - **修法 / 关闭条件**：在 `decl_check` 的一元 `*` 解引用检查处对非引用/不可解引用操作数稳定发射类型诊断（如 `E0345` / 既有解引用诊断）并填 `OPAQUE` 哨兵，消除 `TyCoverageError`；补反例语料
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 不修，待排期）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`check.ts` `UnaryExpr("*")` 落实设计卡 `FC-9`，移除 `literalOnly` 静默早退，任意非引用标量经 `derefOf` 稳定报 `E0345` 并落哨兵，零 `TyCoverageError`；补单分支语料 `E0345-N431.jn`；自检通过，待独立验收）
 
 ### D328
 
@@ -2046,6 +2047,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已排期（2026-12-02 设计卡 v2 归入切片 C `C-2` 同根关闭清单，设计卡待复核通过；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`check.ts` 新增显式 `CastExpr` 分支落实设计卡 `FC-11`，经求解器以 `ShellContext = value` 收集任意接收者（含四壳 `if`/`match`/`catch`/`??`）并提交自身与接收者 `ty`，`d348_shell_cast_recv.jn` 零诊断过检且可运行；补正例语料 `E0345-P117.jn`；自检通过，待独立验收）
 
 ### D349
 
@@ -2060,6 +2062,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡 v3 复核检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已裁定排期（2026-12-02 用户决策 `Q3` 选 A：按规范改正为报 `E0313`，列入切片 C `C-2` 预期差异白名单并随 `C-2` 关闭；`claude-acceptance` 补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
+  - → 已修，待独立验收（2026-12-06 `agy-code`，`T-20261205-slice-c-2-literals-shells`：`literals.ts` `litRangeCheck`/`negLitRangeCheck` 经 `unwrapLitTarget` 对齐 `literalTyOf` 解包 `TypeResult`/`TypeNullable`，配合 `solver.ts` 规则 N.1 对可空整数去向中的浮点字面量稳定报 `E0313`；`d349_null_float_into_nullable_int.jn` 精确报 3 条 `E0313`；补单分支反例 `E0313-N36`～`N38`；自检通过，待独立验收）
 
 ### D342
 

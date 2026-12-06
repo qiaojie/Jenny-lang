@@ -1,0 +1,9 @@
+// case: E0313-N37
+// spec: R02 §1.1 第 4 条与 Q3=A（台账 D349 f2）：null 与浮点字面量同 if 壳合流经 ?? 进整型去向 i64，浮点叶子报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(c: bool) -> i64 {
+  return (if c { null } else { 1.5 }) ?? 2
+}

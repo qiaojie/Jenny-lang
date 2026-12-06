@@ -1,0 +1,9 @@
+// case: E0313-N34
+// spec: R02 §1.1 第 4 条与 S-3（Q1=A，由原 E0345-N379 迁移，反序）：if 壳合流中浮点字面量元组臂在左、已定型 i64 元组臂在右，按 FC-3 同样报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, x: i64) -> f64 {
+  return (if c { (2.5, 2) } else { (x, 1) }).p0
+}
