@@ -1,0 +1,7 @@
+# case
+
+```jenny_decl
+module case
+
+pub fn h() -> f64
+```

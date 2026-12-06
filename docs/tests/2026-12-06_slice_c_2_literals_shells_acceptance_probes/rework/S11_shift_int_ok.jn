@@ -1,0 +1,14 @@
+// S11 对照：整数去向的字面量移位（含 u8 去向、与 u8 值同数组合流）合法，实跑值准确
+// expect: -
+// run: test=：pass
+fn a() -> u8 {
+  val x: u8 = 1 << 3
+  return x
+}
+fn b(u: u8) -> i64 {
+  return [1 << 2, u][0].as<i64>()
+}
+test "t" {
+  assert(a() == 8)
+  assert(b(9) == 4)
+}

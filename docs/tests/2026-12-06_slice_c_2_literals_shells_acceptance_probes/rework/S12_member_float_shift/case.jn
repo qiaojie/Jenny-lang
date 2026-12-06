@@ -1,0 +1,6 @@
+// S12 【健全性·成员导入】takef(1 << 1)，takef(x: f64)：整数字面量移位进 f64 形参须拒绝（基线 E0339）
+// expect: REJECT
+module case
+import lib.{takef}
+
+fn f() -> f64 { return takef(1 << 1) }
