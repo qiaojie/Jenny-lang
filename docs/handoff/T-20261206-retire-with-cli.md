@@ -108,3 +108,13 @@
 - **D. 单测与实测**：双类型检查 0 错误；`regress_efficiency_test.ts` **26 / 26**、`orchestrator_v1_test.ts` **305 / 305**、`orchestrator_v1_1_test.ts` **242 / 242**；`regress.ts --catalog` **314 / 314 一致**；`regress.ts` **47 / 47**（364.9s）；`regress.ts --full` **47 / 47 + `E16x --full` 3115 × 5 遍 + CLI 16 条抽检差异 0**（`E16x` **70.2s** vs 退役前同机 `--with-cli` 788s，下降 91.1%；整轮 420.9s）；双 CLI 传 `--with-cli` 均退出 2。
 - **E. 文档同步**：同步 `acceptance_sop.md`、`implementation_sop.md`、`agent_collaboration.md`、`agent_orchestrator_design.md`、`regression_catalog.md`、`tools/README.md` 与 `docs/plan/todo.md`，`--with-cli` 全局检索仅剩退役提示、旧键兼容与历史修改记录。
 - **`preflight.ts`**：随本汇总提交后核验退出码 0。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-06；报告 [`docs/tests/2026-12-06_retire_with_cli_acceptance.md`](../tests/2026-12-06_retire_with_cli_acceptance.md)
+- **核对结果：**
+  - A～E 与 F1～F3 全部落实；
+  - 4 刀撤回变异（MA～MD）精准变红；
+  - `regress --full` 47/47，E16x 74.5 秒（退役前 `--with-cli` 788 秒），`--catalog` 314/314，preflight 退出码 0；
+  - 修法判定为根本。F2 还剩一个可忽略的理论窗口，记为告知。
