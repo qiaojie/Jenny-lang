@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：a39e0691
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h41m（Agent 1h28m + 测试 12m50s）；消耗：agy 1.72M · claude 1.85M ($1.41)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：190e7783
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h50m（Agent 1h28m + 测试 21m49s）；消耗：agy 1.72M · claude 1.85M ($1.41)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-06 18:01:49 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 c0b7f72f 并推送 |
 | 2026-12-06 18:04:34 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-06 19:33:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2023cf66 |
+| 2026-12-06 19:42:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-2-literals-shells |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m56s · regress 7m7s · regress --catalog 0s；合计 10m4s
 - verify：通过 @9faf207f（第 2 次，604.0s；regress 47/47）
+- 预检分步耗时：preflight 3m7s · regress 3m57s · regress --catalog 0s；合计 7m4s
+- preflight：退出码 0；regress 47/47；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
