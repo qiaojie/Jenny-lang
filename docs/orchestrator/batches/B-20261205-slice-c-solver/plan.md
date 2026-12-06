@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
-| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
+| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
@@ -263,6 +263,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261205-slice-c-3-single-pass-inst。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m33s
 - **相关产出**：提交 `99dd774b`
+
+#### 步骤 10：验收前自动对齐最新基准（零冲突）（2026-12-07 01:09:56 +09:00）
+
+- **做了什么**：最新基准 develop（e5a752f3）已无冲突并入任务分支（ef599791）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ef599791`
+
+#### 步骤 11：独立返工复核（PASS_WITH_NOTES）（2026-12-07 01:26:07 +09:00）
+
+- **做了什么**：这一轮实施方把首轮退回的三处都改好了。判断“泛型参数有没有推出来”改成看推导结果本身，不再看名字，所以外层函数也叫 T 时不会再误放行。泛型函数名当值用的报错补上了测试。`null == id(null)` 也不再多报一条无关错误。我逐一撤回关键代码，相应测试都会变红，说明这些修复都有测试锁住，所以这一单按已验收收尾。复核中还发现一个老问题：给 `T?` 参数传非空值、又没有类型标注时推不出 T（如 `wrap(3) == null`）。基线其实是靠漏洞蒙混过关，真用到 T 时运行期会失败；现在改成编译期直接报错。仓库现有代码都没用到这种写法，已登记 D392 留后续修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m15s · 测试耗时 7m52s · Token 11.28M（in 76 / out 30.5k / think 9.0k / cache 11.15M） · $3.63 · 40 轮
+- **相关产出**：提交 `5e5312fc` · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/r01_undet_recv_method.jn)（共 8 个探针文件） · [docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md](../../../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+
+#### 步骤 12：合入本地 develop 并关闭（2026-12-07 01:26:09 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（169608da，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `169608da`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -309,11 +327,11 @@
 
 #### T-20261205-slice-c-3-single-pass-inst · 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h50m（Agent 1h58m + 测试 52m34s）
-- **累计 Token 与费用**：agy 1.92M · claude 13.34M ($6.65)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h6m（Agent 2h6m + 测试 1h0m）
+- **累计 Token 与费用**：agy 1.92M · claude 24.62M ($10.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [详细流水](runs/T-20261205-slice-c-3-single-pass-inst.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - compiler/tests/builtins/run_tests.ts:1385（P31-2 T26）原写 assert(SlotPut.Placed(0) == SlotPut.Placed(0)) 依赖与 D347 同源的比较位外域占位 T:=T 自绑定漏洞；修复 D347 后按 R03 §3.5 拒绝未定 T，已对齐为与 E0339-P42.jn 一致的 val sp: SlotPut<i64> = SlotPut.Placed(0); assert(sp == SlotPut.Placed(0))。
   - solver_diff（base 91dd994c，12,985 单元 / 339,818 节点）除白名单 D308（17 处）、D282/D331（4 处）、D347（4 处）外，存在 143 处零诊断差异的纯节点净化：单趟 CallExpr.ty 消除旧两趟无期望 synth 残留的未替换占位 T/K/V（81 处），以及退役 D41 四表后已报 E0345 未定反例不再向 e.inst 写入未定占位 [T]（62 处）；全部 12,985 单元诊断差异仅含白名单新增 D282/D347 语料变异体 5 条（spec_corpus/matrix/k0/library/benchmarks/grid 均 0 诊断差异）。
   - D318 语句位 3 个历史探针（d318b_assoc_stmt.jn、d318_check/bad_stmt.jn、d318_check/ok_stmt.jn）实测均保持原状（TyCoverageError），严格遵守第 0 步核对红线，未关闭 D318。
@@ -322,6 +340,11 @@
   - 语句位模块限定泛型函数名作值（a13：`std.mem.replace`）按 R03 §3.4 / D341 裁定现被正确拒绝（E0345），已新增单分支反例 E0345-N440.jn 与可运行正例 E0345-P125.jn 锁死（ME2 撤回变异实测变红）。
   - 将 BinaryExpr 规则检查从 checkRulesAt 抽离为独立函数 checkBinaryExprRules 并在 checkRules 中经 shellOf(e) === null 守卫直分派，消除左深 500 层二元树沿巨栈帧递归引发的 V8 栈溢出（E38 add500 CPU 2.05s / 阈值 6.0s），patch_census 零增。
   - docs/ledger/compiler.md 已按只追加规则在 D347 状态轨迹末尾补记本次返工说明（状态保持待验收）。
+  - 新登记 D392（🟡 Minor，基线既有）：非可空实参进泛型 T? 形参、又没有期望类型时推不出 T。本单起 `wrap(q) == null`、`wrap(q) ?? 0` 一类写法由“检查放行、被调体用 T 字典时运行期 unrunnable”改为编译期 E0345/E0348；impact_scan 预测外 0，现有代码不受影响。
+  - D391（Opt.N == Opt.N 零诊断放行）仍开放，本单未处理；docs/plan/todo.md 已新增 D391/D392 后续待办。
+  - BinaryExpr 规则检查已抽成独立函数 checkBinaryExprRules（为避开 E38 左深二元树的栈溢出），经逐行对照语义不变；后续改比较/算术规则须改这个函数。
+  - BumpArena 泛型方法分支仍不产出未定掩码（与 merge-base 一致），这条路径上的未定 T 不经 D347 防线，暂无探针命中。
+  - D41/D282/D308/D331/D347 总览状态已改为已验收，详情卡片已追加“已验收（根本）”。
 
 #### T-20261205-slice-c-4-explicit-stack-perf · 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官
 
