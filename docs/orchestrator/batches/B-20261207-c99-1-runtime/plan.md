@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
+| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
 | T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
@@ -74,6 +74,12 @@
 - **做了什么**：用户拍板选择 A（resume）：宿主机已装好 clang/gcc/32位库，且工作分支已合入最新 develop（libjenny_rt 目录迁至顶层 runtime/c99/ 并启用 regress_only），请按最新交接单同步更新第 0 步设计卡中的路径后继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md)
+
+#### 步骤 4：第 0 步：触点扫描与设计卡（2026-12-07 02:07:53 +09:00）
+
+- **做了什么**：按 Q1 拍板结果，已在这台 Linux 宿主机上实测验证新装好的 clang 18、gcc 13、32 位原生编译和全套内存消毒器全部能正常编译运行。同时已把第 0 步设计卡里的目录全部同步迁到顶层 runtime/c99，并对齐了新的定向回归开关和全部 32/64 位结构体布局防线。现在没有任何待用户裁定项，已提交最新设计卡，可直接交给验收线做第 0 步核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m45s · 测试耗时 0s · Token 67.9k（in 50.4k / out 17.5k / think 2.4k / cache 1.98M） · 2 轮
+- **相关产出**：提交 `f354ff01` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,9 +87,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 9m40s（Agent 9m40s + 测试 0s）
-- **累计 Token 与费用**：agy 442.3k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 12m25s（Agent 12m25s + 测试 0s）
+- **累计 Token 与费用**：agy 510.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
 - **需你留意的任务事项**：无。
 
