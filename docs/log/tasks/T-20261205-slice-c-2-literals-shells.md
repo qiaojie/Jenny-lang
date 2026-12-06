@@ -4,7 +4,7 @@
 - **权威共用结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-2` 落地设计卡摘要）
 - **所属批次：** [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 2 / 4 单，串行，依赖 `C-1`，`step0_required: true`）
 - **工作分支与基线：** `orch/T-20261205-slice-c-2-literals-shells`；第 0 步基准 `HEAD` = `cb29a8e5`（`merge-base HEAD develop` = `54ba2fed`；`node --version` = `v26.12.1`；工作区洁净）
-- **当前状态：** 🔎 自检通过，待独立验收（代码提交 `31a822b4`、`9faf207f`；`orchestrator.ts verify` 全绿入账；待独立验收）
+- **当前状态：** 🔎 自检通过，待独立验收（首轮代码提交 `31a822b4`/`9faf207f`，返工代码提交 `39f7ee6b`/`45ae3d1c`；`orchestrator.ts verify` 全绿入账；待独立验收复核）
 - **关联台账（本单关闭 3 条）：** [`docs/ledger/compiler.md`](../../ledger/compiler.md) 中的 **`D327`**、**`D348`**、**`D349`**（均已更新总览表并向状态轨迹追加“已修，待独立验收”；本单未新登记台账）
 - **落地的提案：** 无（落地用户决策 `Q1=A` [`S-3`] 与 `Q3=A` [`D349`] 两项已拍板按规范改正）
 
@@ -298,6 +298,46 @@
 
 1. `D41` 四张归并表（`callInst`/`ctorInst`/`assocAmbig`/`assocOverlap`）及 `callArgTys`/`instantiateSig` 步骤 `3b`/`inferCtorFieldArg`/变体 `ConstructExpr` 的只读探阶段衔接保留至 **`C-3`** 整体切入单趟 `InstCall`/`InstCtor` 并同步清零 `T=4 → 0`；
 2. `D41`/`D308`/`D282`/`D331`/`D347`/`D139` 留待 **`C-3`/`C-4`** 关闭，本单未触碰。
+
+---
+
+## 7. 返工记录与提交态实测验证（针对首轮独立验收 `83e0d9e0`）
+
+> 对应验收报告 [`2026-12-06_slice_c_2_literals_shells_acceptance.md`](../../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md) §7 的 4 条返工项，均在 `solver.ts` 根因处根本修复，零语法形状特判。
+
+### 7.1 返工提交与修复性质
+
+| 提交 | 内容 | 修复性质 |
+| :--- | :--- | :--- |
+| `39f7ee6b` | `solver.ts` 新增 `pendingShiftsForRoot`（`:480-488`），使 `hasNaturalType`（`:490-516`）与 `defaultNaturalVarsIn`（`:1650-1695`）统一看穿挂起 `Shift` 约束的左操作数自然型（支持嵌套移位并排斥 `?float` / `?opt_int`）；`runPhase2a` `Shift`（`:1791-1799`）支持由 `Shift.res` 反向传播具体整型至 `lhs`；`cloneInferInto`（`:2664-2677`）在克隆 `general` 变量时同步克隆挂起 `Shift` 约束，从而一次性修通 `solveInferExpr`、`solveArrayLitInfer`、`solveShellValueJoin`、`solveParamFallbackInfer` 与 `solveSession`；`solver_tests.ts` 补单测 #41；`spec_corpus/E0345/` 新增 `E0345-P118`～`P121`（4 条带 `test` 实跑断言的单分支正例）与 `E0345-N432`（`9faf207f` 算术不提升可空守卫反例锁） | 根本解决（条目 1）；测试锁（条目 2、3） |
+| `45ae3d1c` | 为 `E0345-P121.jn` 泛型辅助函数 `id<T>` 补齐 `// exec: driver` 标注（同 `E0312-P11.jn` 惯例，`test` 仍实跑） | 语料标注修正 |
+
+### 7.2 返工 G2 先红后绿（在修改 `solver.ts` 前的 `a277d7b3` 实测）
+
+- `E0345-P118.jn`（`.as<T>()` 接收者：`(1 << 3).as<i64>()`、链式 `.as<f64>().as<i64>()`、`(-(1 << 2)).as<i64>()`）：基线抛 **`TyCoverageError`**（3 个 `CastExpr` 缺 `ty`）→ 修复后零诊断、`test` 实跑通过；
+- `E0345-P119.jn`（元组分量：`(1 << 3, 2).p0`、`(x << 1, 1 << 1).p1`）：基线误报 **`E0348 ×2`** → 修复后零诊断、`test` 实跑通过；
+- `E0345-P120.jn`（双移位数组字面量：`[1 << 1, 2 << 1][0/1]`、`[(1 << 1, 2)][0].p0`）：基线误报 **`E0348 ×3`** → 修复后零诊断、`test` 实跑通过；
+- `E0345-P121.jn`（泛型实参元组：`id((1 << 3, 2)).p0`）：基线误报 **`E0348 + E0345`** → 修复后零诊断、`test` 实跑通过；
+- `E0345-N432.jn`（`val c: i64? = 1 + a`，`a: i64?`）：基线报 `E0345 ×1`，撤回守卫变异 `M2-R2` 精准转红（`E0339`）。
+
+### 7.3 返工提交态实测（基于代码提交 `45ae3d1c`，merge-base `2fac4229`）
+
+| 验证项 | 实测命令 | 提交态实测结果 |
+| :--- | :--- | :--- |
+| **主控统一自检** | `node tools/orchestrator.ts verify` | **✅ 通过（提交 `45ae3d1c`，耗时 360.2s，已由主控入账）** |
+| **全量回归（47 项）** | `cd compiler && node tools/regress.ts`（经 `verify`） | **47 / 47 全部通过**（`E16` 3,126 条、run **3,104 / 3,104** 通过；`E36` 7,716 单元 / 772,379 次求值 / 写入冲突 **0**；`E47` **41 / 41** 通过） |
+| **回归目录一致性** | `cd compiler && node tools/regress.ts --catalog`（经 `verify`） | **一致** |
+| **全仓影响扫描** | `impact_scan`（经 `verify`） | **预测外变化 0 处** |
+| **`patch_census` 实测** | `verify` 第 8 项（`45ae3d1c` vs `2fac4229`） | **`S=78 F=29(+1) T=9 R=262(-2) W=127(-1) K=47 G=12`**（与首轮持平，零补丁增长） |
+| **离线双树全量逐节点对拍** | `cd compiler && node tools/solver_diff.ts --base 2fac4229` | **10,967 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**（6 集全 0，耗时 133.0s） |
+| **验收留出探针全集** | `bash docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/run.sh "$(pwd)"` | **退出码 0，79 / 79 全部 OK**（`H34`、`M07`、`M10`、`R01`～`R09` 全绿，`R09` 恢复精确报 `E0345`） |
+
+### 7.4 返工撤回变异实测（`git archive 45ae3d1c` 临时导出副本，测完已清理）
+
+| 变异编号 | 撤回内容 | 实测变红结果 |
+| :-: | :--- | :--- |
+| **`M2-R1`** | 撤回条目 1：`solver.ts` `pendingShiftsForRoot` 首行 `return []` | **`E0345-P118` 抛 `TyCoverageError`、`E0345-P119` 报 `E0348 ×2`、`E0345-P120` 报 `E0348 ×3`、`E0345-P121` 报 `E0348+E0345`、`E47`（`solver_tests.ts`）exit=1 —— 全部精准变红** |
+| **`M2-R2`** | 撤回 `9faf207f` 算术不提升可空守卫（`solveBinaryOperandsInfer` 去掉 `resExp.kind !== "TypeNullable" && resExp.kind !== "TypeResult"`） | **`E0345-N432.jn` 从 `E0345` 退化为 `E0339`，`spec_corpus --only E0345-N432` exit=1 精准变红** |
 
 ---
 
