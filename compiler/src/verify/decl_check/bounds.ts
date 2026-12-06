@@ -1075,46 +1075,69 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       ? substTypeParams(ty, [{ kind: "TypeParam", name: "Self", bounds: null, span: OPAQUE_SPAN }], [selfTy])
       : ty;
 
-  const walkTypes = (
-    v: unknown,
-    tpBounds: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-    tpSets: ReadonlyMap<string, CandSet> = new Map(),
-    constParams: ReadonlyMap<string, TypeExpr> = new Map(),
-    inBoundOrAliasDef = false,
-    inTraitPos = false,
-    inImplTraitTarget = false,
-    inDynTarget = false,
-    inGenericAliasBody = false,
-    inFnWithBody = false,
-    curSelfType: TypeExpr | null = null,
-    spanOverride: SourceSpan | null = null,
-  ): void => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const i of v) {
-        walkTypes(
-          i,
-          tpBounds,
-          tpSets,
-          constParams,
-          inBoundOrAliasDef,
-          inTraitPos,
-          inImplTraitTarget,
-          inDynTarget,
-          inGenericAliasBody,
-          inFnWithBody,
-          curSelfType,
-          spanOverride,
-        );
+  interface WalkFrame {
+    readonly v: unknown;
+    readonly tpBounds: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly tpSets: ReadonlyMap<string, CandSet>;
+    readonly constParams: ReadonlyMap<string, TypeExpr>;
+    readonly inBoundOrAliasDef: boolean;
+    readonly inTraitPos: boolean;
+    readonly inImplTraitTarget: boolean;
+    readonly inDynTarget: boolean;
+    readonly inGenericAliasBody: boolean;
+    readonly inFnWithBody: boolean;
+    readonly curSelfType: TypeExpr | null;
+    readonly spanOverride: SourceSpan | null;
+  }
+
+  // 设计卡 §3.6（D139）：显式栈前序遍历整棵文件 AST，消除深层表达式树导致的 JS 调用栈溢出
+  const walkTypes = (root: unknown): void => {
+    const stack: WalkFrame[] = [
+      {
+        v: root,
+        tpBounds: new Map(),
+        tpSets: new Map(),
+        constParams: new Map(),
+        inBoundOrAliasDef: false,
+        inTraitPos: false,
+        inImplTraitTarget: false,
+        inDynTarget: false,
+        inGenericAliasBody: false,
+        inFnWithBody: false,
+        curSelfType: null,
+        spanOverride: null,
+      },
+    ];
+    while (stack.length > 0) {
+      const frame = stack.pop()!;
+      const {
+        v,
+        tpBounds,
+        tpSets,
+        constParams,
+        inBoundOrAliasDef,
+        inTraitPos,
+        inImplTraitTarget,
+        inDynTarget,
+        inGenericAliasBody,
+        inFnWithBody,
+        curSelfType,
+        spanOverride,
+      } = frame;
+      if (v === null || typeof v !== "object" || seen.has(v)) continue;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (let idx = v.length - 1; idx >= 0; idx--) {
+          stack.push({ ...frame, v: v[idx] });
+        }
+        continue;
       }
-      return;
-    }
     const rec = v as Record<string, unknown>;
     let curBounds = tpBounds;
     let curSets = tpSets;
     let curConstParams = constParams;
     let nextSelfType = curSelfType;
+    let expandedAliasToWalk: { readonly node: TypeExpr; readonly span: SourceSpan } | null = null;
     if (
       Array.isArray(rec.typeParams) &&
       rec.typeParams.length > 0 &&
@@ -1261,20 +1284,20 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (t.lenExpr !== undefined) {
           if (t.lenExpr.kind === "TypeQueryExpr") {
             // D301（设计卡 FC-2）：定长数组长度表达式内 `sizeof<...>` / `alignof<...>` / `typeid<...>` 的目标类型同样走 walkTypes
-            walkTypes(
-              t.lenExpr.targetType,
-              curBounds,
-              curSets,
-              curConstParams,
+            stack.push({
+              v: t.lenExpr.targetType,
+              tpBounds: curBounds,
+              tpSets: curSets,
+              constParams: curConstParams,
               inBoundOrAliasDef,
               inTraitPos,
               inImplTraitTarget,
               inDynTarget,
               inGenericAliasBody,
               inFnWithBody,
-              nextSelfType,
+              curSelfType: nextSelfType,
               spanOverride,
-            );
+            });
             if (evalArrayLen(t, dc.in.idx.typeQueryContext, new Set(curBounds.keys())) === null) {
               diag(dc, E0340, `定长数组长度 \`${t.len}\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或开放泛型类型形参）`, t.lenExpr.span);
             }
@@ -1475,22 +1498,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         // P-33 §3.4 #4（第 0 步核对补充 #7）：泛型值类型别名在使用点复用 expandTypeAlias 展开后复走 walkTypes 全检
         if (!inGenericAliasBody && !reportedE0305 && isGenericValueAlias && args.length === decl.typeParams.length) {
           const expanded = expandTypeAlias(dc, t);
-          if (expanded !== null && expanded !== t) {
-            walkTypes(
-              expanded,
-              curBounds,
-              curSets,
-              curConstParams,
-              inBoundOrAliasDef,
-              inTraitPos,
-              inImplTraitTarget,
-              inDynTarget,
-              false,
-              inFnWithBody,
-              nextSelfType,
-              tSpan,
-            );
-          }
+          if (expanded !== null && expanded !== t) expandedAliasToWalk = { node: expanded, span: tSpan };
         }
       }
     }
@@ -1501,7 +1509,9 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       rec.kind === "StructDecl" || rec.kind === "EnumDecl"
         ? false
         : inFnWithBody || (rec.kind === "FnDecl" && rec.body !== null);
-    for (const [k, val] of Object.entries(rec)) {
+    const entries = Object.entries(rec);
+    for (let idx = entries.length - 1; idx >= 0; idx--) {
+      const [k, val] = entries[idx]!;
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
       // 豁免（bound_entry_guard）：walkTypes 按 AST 键名区分约束位与值位，不求约束语义集合
       const childInBoundOrAlias =
@@ -1525,20 +1535,37 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       const childInGenericAliasBody =
         inGenericAliasBody ||
         (isAliasDecl && Array.isArray(rec.typeParams) && rec.typeParams.length > 0 && k === "targets");
-      walkTypes(
-        val,
-        curBounds,
-        curSets,
-        curConstParams,
-        childInBoundOrAlias,
-        childInTraitPos,
-        childInImplTraitTarget,
-        childInDynTarget,
-        childInGenericAliasBody,
-        childBaseInFnWithBody,
-        nextSelfType,
+      stack.push({
+        v: val,
+        tpBounds: curBounds,
+        tpSets: curSets,
+        constParams: curConstParams,
+        inBoundOrAliasDef: childInBoundOrAlias,
+        inTraitPos: childInTraitPos,
+        inImplTraitTarget: childInImplTraitTarget,
+        inDynTarget: childInDynTarget,
+        inGenericAliasBody: childInGenericAliasBody,
+        inFnWithBody: childBaseInFnWithBody,
+        curSelfType: nextSelfType,
         spanOverride,
-      );
+      });
+    }
+    if (expandedAliasToWalk !== null) {
+      stack.push({
+        v: expandedAliasToWalk.node,
+        tpBounds: curBounds,
+        tpSets: curSets,
+        constParams: curConstParams,
+        inBoundOrAliasDef,
+        inTraitPos,
+        inImplTraitTarget,
+        inDynTarget,
+        inGenericAliasBody: false,
+        inFnWithBody,
+        curSelfType: nextSelfType,
+        spanOverride: expandedAliasToWalk.span,
+      });
+    }
     }
   };
 

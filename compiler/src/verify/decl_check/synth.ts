@@ -43,7 +43,7 @@ import {
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup } from "./decl_index.ts";
-import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
@@ -198,30 +198,120 @@ export const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x
 export function inSettleExtent<R>(dc: DeclCheckCtx, f: () => R): R {
   if (dc.state.settleCover !== null) return f();
   dc.state.settleCover = new Set();
-  try { return f(); } finally { dc.state.settleCover = null; }
+  dc.state.synthMemo = new Map();
+  try { return f(); } finally {
+    dc.state.settleCover = null;
+    dc.state.synthMemo = null;
+  }
 }
 
+/** 设计卡 §3.6（D139）：显式堆工作栈严格后序遍历，消除深链表达式在 ?. 去糖时的 JS 栈溢出 */
 export function settleOptChains(dc: DeclCheckCtx, root: Expr, env: ReadonlyMap<string, TypeExpr>): void {
   if (probing()) return;
   const cover = dc.state.settleCover;
   if (cover === null) throw new Error("内部错误：settleOptChains 必须在 inSettleExtent 内调用");
-  const visit = (x: unknown): void => {
-    if (x === null || typeof x !== "object") return;
-    if (Array.isArray(x)) { for (const y of x) visit(y); return; }
+  type SettleFrame =
+    | { readonly post: false; readonly val: unknown }
+    | { readonly post: true; readonly opt: Extract<Expr, { kind: "OptChainExpr" }> };
+  const stack: SettleFrame[] = [{ post: false, val: root }];
+  while (stack.length > 0) {
+    const top = stack.pop()!;
+    if (top.post) {
+      rewriteOptChain(dc, top.opt, env);
+      continue;
+    }
+    const x = top.val;
+    if (x === null || typeof x !== "object") continue;
+    if (Array.isArray(x)) {
+      for (let i = x.length - 1; i >= 0; i--) stack.push({ post: false, val: x[i] });
+      continue;
+    }
     const o = x as { kind?: unknown };
     if (typeof o.kind === "string") {
-      if (!EXPR_KINDS.has(o.kind)) return; // 类型、模式、语句：不是操作数
+      if (!EXPR_KINDS.has(o.kind)) continue; // 类型、模式、语句：不是操作数
       const ex = x as Expr;
-      if (bindsOwnScope(ex) || cover.has(ex)) return;
+      if (bindsOwnScope(ex) || cover.has(ex)) continue;
       cover.add(ex);
-      for (const k in ex) if (!NON_CHILD_KEYS.has(k)) visit((ex as unknown as Record<string, unknown>)[k]);
-        if (ex.kind === "OptChainExpr") rewriteOptChain(dc, ex, env);
-      return;
+      if (ex.kind === "OptChainExpr") stack.push({ post: true, opt: ex });
+      const rec = ex as unknown as Record<string, unknown>;
+      const keys: string[] = [];
+      for (const k in rec) if (!NON_CHILD_KEYS.has(k)) keys.push(k);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push({ post: false, val: rec[keys[i]!] });
+      continue;
     }
     // 没有 kind 的容器（实参项 `{ value }`、字段初值 `{ name, value }` 等）：继续往里找
-    for (const k in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(k)) visit((x as Record<string, unknown>)[k]);
-  };
-  visit(root);
+    const rec = x as Record<string, unknown>;
+    const keys: string[] = [];
+    for (const k in rec) if (!NON_CHILD_KEYS.has(k)) keys.push(k);
+    for (let i = keys.length - 1; i >= 0; i--) stack.push({ post: false, val: rec[keys[i]!] });
+  }
+}
+
+/** 当前作用域 env 中是否含路径窄化键（带 `.`），无路径窄化时 O(1) 跳过深字段链的 placeKey 拼接 */
+function hasNarrowedPath(env: ReadonlyMap<string, TypeExpr>): boolean {
+  for (const k of env.keys()) if (k.includes(".")) return true;
+  return false;
+}
+
+/** 识别可形成左深链且 synthRaw 首个求值其直接左子的节点，用于显式栈自底向上预热（D139） */
+function synthSpineChild(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): Expr | null {
+  if (shellOf(e) !== null) return null;
+  if (e.kind === "BinaryExpr") return e.left;
+  if (e.kind === "FieldExpr") {
+    const mr = dc.in.declRefs.get(e);
+    if (mr !== undefined && mr.rest.length === 0) return null;
+    if (typeHostNameOf(dc, e.target, env) !== null) return null;
+    if (hasNarrowedPath(env) && (e.target.kind === "IdentExpr" || e.target.kind === "SelfExpr" || e.target.kind === "FieldExpr")) {
+      const narrowed = placeKey(e);
+      if (narrowed !== null && env.has(narrowed)) return null;
+    }
+    return e.target;
+  }
+  if (e.kind === "OptChainExpr") return e.target;
+  if (e.kind === "CallExpr") {
+    if (e.callee.kind === "FieldExpr" && modFnOf(dc, e.callee) === null && typeHostNameOf(dc, e.callee.target, env) === null) {
+      return e.callee.target;
+    }
+    return null;
+  }
+  if (e.kind === "IndexExpr") return e.target;
+  if (e.kind === "UnaryExpr") {
+    return e.op === "!" || e.op === "-" || e.op === "~" || e.op === "*" ? e.operand : null;
+  }
+  if (e.kind === "CastExpr") return e.target;
+  if (e.kind === "OwnExpr" || e.kind === "OldExpr" || e.kind === "PropagateExpr") return e.inner;
+  return null;
+}
+
+const SYNTH_MEMO_KINDS: ReadonlySet<string> = new Set([
+  "BinaryExpr", "CallExpr", "FieldExpr", "OptChainExpr", "IndexExpr",
+  "UnaryExpr", "CastExpr", "IdentExpr", "SelfExpr", "OwnExpr", "OldExpr", "PropagateExpr",
+]);
+
+function synthOneNode(
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  localSpineMemo: Map<object, SynthMemoEntry> | null,
+): TypeExpr | null {
+  const isProbe = probing();
+  const diagBefore = dc.ledger.out.length;
+  const t = synthRaw(dc, e, env);
+  effect(() => {
+    tyWriteAudit.cb?.(e, e.ty, t);
+    // S5b0：节点上写规范化后的 `Ty`（S5 设计 §3.2）；返回值仍是原样，诊断文案不变
+    // S5e（台账 D37）：已由期望类型定下的类型实参不被含 OPAQUE 的自下而上结果覆盖回去
+    if (t !== null && !(tyHasOpaque(t) && e.ty !== undefined && !tyHasOpaque(e.ty))) {
+      (e as { ty?: TypeExpr }).ty = normalizeTy(dc, t) ?? t;
+    }
+  });
+  if (!isProbe && dc.state.synthMemo !== null && dc.ledger.out.length === diagBefore && t !== null && !tyHasOpaque(t) && SYNTH_MEMO_KINDS.has(e.kind)) {
+    dc.state.synthMemo.set(e, { env, envSize: env.size, ty: t });
+  }
+  if (localSpineMemo !== null) {
+    localSpineMemo.set(e, { env, envSize: env.size, ty: t });
+  }
+  return t;
 }
 
 export function synth(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
@@ -232,16 +322,45 @@ export function synth(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
 export function synthSettled(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
   // D96：入口先去糖（见 settleOptChains 的不变式）
   settleOptChains(dc, e, env);
-  const t = synthRaw(dc, e, env);
-  effect(() => {
-    tyWriteAudit.cb?.(e, e.ty, t);
-    // S5b0：节点上写规范化后的 `Ty`（S5 设计 §3.2）；返回值仍是原样，诊断文案不变
-    // S5e（台账 D37）：已由期望类型定下的类型实参不被含 OPAQUE 的自下而上结果覆盖回去
-    if (t !== null && !(tyHasOpaque(t) && e.ty !== undefined && !tyHasOpaque(e.ty))) {
-      (e as { ty?: TypeExpr }).ty = normalizeTy(dc, t) ?? t;
+  const memo = dc.state.synthMemo;
+  if (memo !== null) {
+    const hit = memo.get(e);
+    if (hit !== undefined && hit.env === env && hit.envSize === env.size) return hit.ty;
+  }
+  const activeSpineMemo = dc.state.probeSpineMemo;
+  if (activeSpineMemo !== null) {
+    const hit = activeSpineMemo.get(e);
+    if (hit !== undefined && hit.env === env && hit.envSize === env.size) return hit.ty;
+  }
+  // 设计卡 §3.6（D139）：沿左脊迭代收集未缓存前驱并自底向上求值，使深链 synth JS 调用栈深度恒为 O(1)
+  const firstChild = synthSpineChild(dc, e, env);
+  if (firstChild !== null) {
+    const spine: Expr[] = [];
+    let cur: Expr | null = firstChild;
+    while (cur !== null) {
+      const mHit = memo?.get(cur);
+      if (mHit !== undefined && mHit.env === env && mHit.envSize === env.size) break;
+      const pHit = activeSpineMemo?.get(cur);
+      if (pHit !== undefined && pHit.env === env && pHit.envSize === env.size) break;
+      spine.push(cur);
+      cur = synthSpineChild(dc, cur, env);
     }
-  });
-  return t;
+    if (spine.length >= 2) {
+      // 单次左脊求值局部记忆（含 null/OPAQUE 中间结果防纯字面量深链 2^N 退化，退出即刻丢弃绝不跨调用存活）
+      const ownMemo = activeSpineMemo === null;
+      const localMemo = ownMemo ? new Map<object, SynthMemoEntry>() : activeSpineMemo;
+      if (ownMemo) dc.state.probeSpineMemo = localMemo;
+      try {
+        for (let i = spine.length - 1; i >= 0; i--) {
+          synthOneNode(dc, spine[i]!, env, localMemo);
+        }
+        return synthOneNode(dc, e, env, localMemo);
+      } finally {
+        if (ownMemo) dc.state.probeSpineMemo = null;
+      }
+    }
+  }
+  return synthOneNode(dc, e, env, activeSpineMemo);
 }
 
 /**
@@ -333,20 +452,30 @@ export function inferCtorFieldArg(
   return solveParamFallbackInfer(pack, cands, fieldPairs[0]!.val.span);
 }
 
-/** 表达式是否可作为未约束字面量延迟到对侧/回退定型（排除未声明名、坏字段访问等不可证非字面量） */
-const isDeferrableLitExpr = (e: Expr, d = 0): boolean => {
-  if (d > 24) return false;
-  if (e.kind === "OwnExpr") return isDeferrableLitExpr(e.inner, d + 1);
-  if (literalOnly(e)) return true;
-  if (e.kind === "TupleExpr") return e.items.some((x) => isDeferrableLitExpr(x, d + 1));
-  if (e.kind === "ArrayLitExpr") return e.items.length === 0 || e.items.some((x) => isDeferrableLitExpr(x, d + 1));
-  const sh = shellOf(e);
-  if (sh !== null) {
-    return sh.arms.some((a) =>
-      a.kind === "block" ? (a.block.tail !== null && isDeferrableLitExpr(a.block.tail, d + 1))
-      : a.kind === "expr" ? isDeferrableLitExpr(a.expr, d + 1)
-      : false,
-    );
+/** 表达式是否可作为未约束字面量延迟到对侧/回退定型（设计卡 §3.6 显式栈迭代，去除 d > 24 截断） */
+const isDeferrableLitExpr = (root: Expr): boolean => {
+  const stack: Expr[] = [root];
+  while (stack.length > 0) {
+    const e = stack.pop()!;
+    if (e.kind === "OwnExpr") { stack.push(e.inner); continue; }
+    if (literalOnly(e)) return true;
+    if (e.kind === "TupleExpr") {
+      for (let i = e.items.length - 1; i >= 0; i--) stack.push(e.items[i]!);
+      continue;
+    }
+    if (e.kind === "ArrayLitExpr") {
+      if (e.items.length === 0) return true;
+      for (let i = e.items.length - 1; i >= 0; i--) stack.push(e.items[i]!);
+      continue;
+    }
+    const sh = shellOf(e);
+    if (sh !== null) {
+      for (let i = sh.arms.length - 1; i >= 0; i--) {
+        const a = sh.arms[i]!;
+        if (a.kind === "block" && a.block.tail !== null) stack.push(a.block.tail);
+        else if (a.kind === "expr") stack.push(a.expr);
+      }
+    }
   }
   return false;
 };
@@ -593,7 +722,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           return null;
         }
       }
-        const narrowed = e.target.kind === "IdentExpr" || e.target.kind === "SelfExpr" || e.target.kind === "FieldExpr" ? placeKey(e) : null;
+        const narrowed = hasNarrowedPath(env) && (e.target.kind === "IdentExpr" || e.target.kind === "SelfExpr" || e.target.kind === "FieldExpr") ? placeKey(e) : null;
       if (narrowed !== null && env.has(narrowed)) return expandTypeAlias(dc, env.get(narrowed)!);
       const hostName1 = typeHostNameOf(dc, e.target, env);
       if (hostName1 !== null) {
@@ -894,16 +1023,22 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
   }
 };
 
-/** `&&` 链上的 is 测试绑定入 env：if/while/guard 条件成立位可见（`||` 不保证成立不绑） */
-export const bindCond = (dc: DeclCheckCtx, e: Expr, env: Map<string, TypeExpr>): void => {
-    if (e.kind === "IsTestExpr") bindPattern(dc, e.pattern, resolveExprType(dc, e.target, env, { allowFallback: true }) ?? OPAQUE, env);
-    else if (e.kind === "BinaryExpr" && e.op === "&&") { bindCond(dc, e.left, env); bindCond(dc, e.right, env); }
-  else if (e.kind === "BinaryExpr" && e.op === "!=" && (e.right.kind === "NullExpr" || (e.right.kind === "LiteralExpr" && (e.right.litKind as string) === "null"))) {
-    // S1.6 B2：可空窄化（core/02 §2.2、§4.3）：`p != null` 成立的区域内 p 取非空类型；next/04 §4.2：经 arena 胖指针字段路径不窄化
-    const key = placeKey(e.left);
-    if (key !== null && !hasArenaPrefixInExpr(dc, e.left, (x) => synth(dc, x, env))) {
-      const t = synth(dc, e.left, env);
-      if (t?.kind === "TypeNullable") env.set(key, t.inner);
+/** `&&` 链上的 is 测试绑定入 env：if/while/guard 条件成立位可见（设计卡 §3.6 显式栈迭代防深 && 链爆栈） */
+export const bindCond = (dc: DeclCheckCtx, root: Expr, env: Map<string, TypeExpr>): void => {
+  const stack: Expr[] = [root];
+  while (stack.length > 0) {
+    const e = stack.pop()!;
+    if (e.kind === "IsTestExpr") {
+      bindPattern(dc, e.pattern, resolveExprType(dc, e.target, env, { allowFallback: true }) ?? OPAQUE, env);
+    } else if (e.kind === "BinaryExpr" && e.op === "&&") {
+      stack.push(e.right, e.left);
+    } else if (e.kind === "BinaryExpr" && e.op === "!=" && (e.right.kind === "NullExpr" || (e.right.kind === "LiteralExpr" && (e.right.litKind as string) === "null"))) {
+      // S1.6 B2：可空窄化（core/02 §2.2、§4.3）：`p != null` 成立的区域内 p 取非空类型；next/04 §4.2：经 arena 胖指针字段路径不窄化
+      const key = placeKey(e.left);
+      if (key !== null && !hasArenaPrefixInExpr(dc, e.left, (x) => synth(dc, x, env))) {
+        const t = synth(dc, e.left, env);
+        if (t?.kind === "TypeNullable") env.set(key, t.inner);
+      }
     }
   }
 };

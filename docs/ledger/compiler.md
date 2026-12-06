@@ -30,7 +30,7 @@
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
 | [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 已验收 | `T-20261112-dropeff-inference` |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
+| [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 已修待验 | `T-20261205-slice-c-4-explicit-stack-perf`（切片 C-4） |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已拍板待落地 | P-40（C99-0 与 std 1A-4 前落地） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
@@ -448,6 +448,7 @@
 - **修法 / 关闭条件**：改为不依赖调用栈深度；在此之前改这条路径的单在日志里写新极限（Batch 2 后可检的最大项数：起点 `f5ddd59c` 519，终态 526，同一台机器同一口径实测）
 - **状态轨迹**：
   - 开放（待办）
+  - → **已修，待独立验收**（2026-12-07，`T-20261205-slice-c-4-explicit-stack-perf`：`solver.ts` `collectIter`、`synth.ts` `settleOptChains`/`synthSettled`/`isDeferrableLitExpr`/`bindCond`、`check.ts` `runCheckStack`/`checkBinaryExprRules`/`checkRulesAt`/`litFits`、`bounds.ts` `walkTypes`、`post_inst.ts` `walkInstAndOps`、`literals.ts`、`type_utils.ts` `placeKey`、`unprovable.ts` `probeRef` 全面改显式堆工作栈迭代；`decl_check` 左深加法链实测可检上限 2,905 项〔经 `coreOf`〕/ 5,000+ 项〔直造 Core AST〕，端到端 CLI 上限 946 项〔受下游 `ownership_checker.ts:3577` 限制〕；`E47` #45/#46 锁死）
 
 ### D143
 

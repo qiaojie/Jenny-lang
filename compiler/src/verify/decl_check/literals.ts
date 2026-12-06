@@ -215,45 +215,55 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   }
 }
 
-/** S2.1b-3 复验 B1：整棵表达式全是字面量叶子（无 ident/field/call 等引用） */
-export const literalOnly = (x: Expr, d = 0): boolean => {
-  if (d > 24) return false;
-  switch (x.kind) {
-    case "LiteralExpr": case "NullExpr": return true;
-    case "UnaryExpr": return literalOnly(x.operand, d + 1);
-    case "BinaryExpr": return literalOnly(x.left, d + 1) && literalOnly(x.right, d + 1);
-    case "TupleExpr": return x.items.every((i) => literalOnly(i, d + 1));
-    case "ArrayLitExpr": return x.items.every((i) => literalOnly(i, d + 1));
-    case "CastExpr": return literalOnly(x.target, d + 1);
-    default: return false;
+/** 整棵表达式全是字面量叶子（无 ident/field/call 等引用；设计卡 §3.6 显式栈迭代，避免深树 d > 24 截断） */
+export const literalOnly = (root: Expr): boolean => {
+  const stack: Expr[] = [root];
+  while (stack.length > 0) {
+    const x = stack.pop()!;
+    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
+    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
+    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
+    if (x.kind === "TupleExpr" || x.kind === "ArrayLitExpr") {
+      for (let i = x.items.length - 1; i >= 0; i--) stack.push(x.items[i]!);
+      continue;
+    }
+    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
+    return false;
   }
+  return true;
 };
 
-/** S2.1b-3 复验：表达式值由字面量叶子决定（含全字面量臂的 if/match/复合式）——checkRules 可将其整体定向到期望类型 */
-export const literalValued = (x: Expr, d = 0): boolean => {
-  if (scalarLiteralOnly(x)) return true;
-  if (d > 24) return false;
-  switch (x.kind) {
-    case "UnaryExpr": return literalValued(x.operand, d + 1);
-    case "BinaryExpr": return literalValued(x.left, d + 1) && literalValued(x.right, d + 1);
-    case "CastExpr": return literalValued(x.target, d + 1);
-    default: {
-      // S5b2：if / match 经通用壳拆解，各臂值都是字面量值才算；catch、`??` 的成功侧不是字面量
-      const sh = shellOf(x);
-      if (sh === null || sh.form === "catch" || sh.form === "coalesce") return false;
-      return sh.arms.every((a) => { const v = armValue(a); return v !== null && literalValued(v, d + 1); });
+/** 表达式值由字面量叶子决定（含全字面量臂的 if/match/复合式；设计卡 §3.6 显式栈迭代，避免深树 d > 24 截断） */
+export const literalValued = (root: Expr): boolean => {
+  const stack: Expr[] = [root];
+  while (stack.length > 0) {
+    const x = stack.pop()!;
+    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
+    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
+    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
+    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
+    // if / match 经通用壳拆解，各臂值都是字面量值才算；catch、`??` 的成功侧不是字面量
+    const sh = shellOf(x);
+    if (sh === null || sh.form === "catch" || sh.form === "coalesce") return false;
+    for (let i = sh.arms.length - 1; i >= 0; i--) {
+      const v = armValue(sh.arms[i]!);
+      if (v === null) return false;
+      stack.push(v);
     }
   }
+  return true;
 };
 
-/** 标量字面量态：与 literalOnly 同构但不含容器字面量——`[1,2]` 不能定向为 isize/u8 等标量位 */
-export const scalarLiteralOnly = (x: Expr, d = 0): boolean => {
-  if (d > 24) return false;
-  switch (x.kind) {
-    case "LiteralExpr": case "NullExpr": return true;
-    case "UnaryExpr": return scalarLiteralOnly(x.operand, d + 1);
-    case "BinaryExpr": return scalarLiteralOnly(x.left, d + 1) && scalarLiteralOnly(x.right, d + 1);
-    case "CastExpr": return scalarLiteralOnly(x.target, d + 1);
-    default: return false;
+/** 标量字面量态：与 literalOnly 同构但不含容器字面量（设计卡 §3.6 显式栈迭代） */
+export const scalarLiteralOnly = (root: Expr): boolean => {
+  const stack: Expr[] = [root];
+  while (stack.length > 0) {
+    const x = stack.pop()!;
+    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
+    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
+    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
+    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
+    return false;
   }
+  return true;
 };
