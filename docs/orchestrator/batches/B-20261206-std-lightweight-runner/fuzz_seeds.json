@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261206-std-lightweight-runner",
+  "seed_range": [
+    640635000,
+    640636000
+  ],
+  "allocations": [
+    {
+      "seed": 640635000,
+      "task_id": "T-20261206-std-lightweight-runner",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T09:52:38.363Z"
+    }
+  ]
+}
