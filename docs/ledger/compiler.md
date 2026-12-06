@@ -180,6 +180,9 @@
 | [**D382**](#d382) | `catch err` 捕获错误联合返回值（`T ! (E1 | AnyError)`）并在处理块内使用 `err` 时，`check` 抛内部错误 `TyCoverageError`（`err` 的 `IdentExpr` 无类型）；单错误 `T ! E` 与全擦除 `T!` 正常 | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | sema `catch` 绑定定型（错误联合） | 🟡 Minor | 开放 | 待排期 |
 | [**D383**](#d383) | `uncheck(v) { … }` 围栏块尾表达式（无分号的最后一条，含其内嵌 `if` 块）不做序列结构冻结检查：`v.push(1)` / `v.clear()` 落在块尾时漏报 `E0202`（`bounds_prover.ts` `scanTop` 的 `UncheckStmt` 分支只遍历 `body.stmts`） | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | verify/bounds_prover.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D384**](#d384) | 差分模糊检查器已拒变异体（`E0345/E0345-P105.jn` 经「去掉类型标注」删去 `: gc? Node` 后检查器报 `E0311`/`E0312`/`E0345`）在 `fuzz.ts` 绕过检查器强跑时，未定型局部槽 `o` 未登记影子根而实际接住 `own g`，后续 `new gc` 安全点审计报 `[GC_AUDIT_MISSED_ROOT]`（`develop` 基线 `1182a735` 1:1 复现） | `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz（`seed=289949000`） | backend/lower/gc_roots.ts + tools/fuzz.ts（绕过检查器强跑未定型局部槽） | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0311`/`E0312`/`E0345`，非健全性缺陷） |
+| [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 开放 | `S4.1a` 关闭（默认模式由 `E0109` 门禁阻断） |
+| [**D386**](#d386) | 用户常量泛型结构体 `struct S<T, const N: isize>` 的 `impl<T, const N: isize> S<T, N>` 实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self`/`own self`/`FlowImpl`（`E0106`/`E0211`/`E0201`/`E0202`），默认模式零诊断放行，`jrt` 报 `[STALE_REF]` / `[READ_MOVED]` | `P-39 v1.1` `SmallVec<T, const N: isize>` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | verify/borrow_cfg/types.ts `selectMethodSig` / `matchCorePattern`（常量泛型形参绑定） | 🔴 Major | 开放 | 待排期（`C99-0` 及 `P39-1` 前清零） |
+| [**D387**](#d387) | 返回独占视图（`mut []T` / `mut dyn`）的函数带有 `ensures` 后置契约子句时，`gen.ts` / `jrt` 在退出后置契约作用域（`rt.exit`）时提前弹出返回切片的独占借用标签，`check` 零诊断，`jrt` 调用方读写该切片误报 `EXCLUSIVE_VIOLATION: 经已释放的独占借用标签` | `P-39 v1.1` `SmallVec` `as_mut_slice` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | backend/js/gen.ts（`ensures` 包装返回值）+ runtime/jrt.ts `exit` 独占标签生命周期 | 🟡 Minor | 开放 | 待排期（假故障，无内存损坏） |
 
 ## 条目详情
 
@@ -2648,6 +2651,45 @@
 - **修法 / 关闭条件**：对检查器已报类型错误（如 `E0311`/`E0312`/`E0345` 导致局部槽无类型）的拒绝态变异体在 `fuzz.ts` 强跑时跳过或按 illtyped 抑制未定型槽的 GC 影子根审计（或对无类型槽按保守兜底追踪），补回归用例后验证 `seed=289949000` 审计缺陷归 0
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-05 `agy-code` 于 `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz 发现并经 `develop` `1182a735` 导出副本 1:1 对照确认既有；与 `JrtProfiler A2` 根因完全独立，经 `ledger_seq.ts alloc D 1 --task T-20261205-jrt-profiler-a2` 领号独立登记待排期）
+
+### D385
+
+> **`--allow-vnext` 下对 `raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默穿透（`FFI-P6`）**
+
+- **来源**：2026-12-06 `agy-code` 起草 [`P-02 v3`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) §1.2 基线探针 `FFI-P6` 实测发现，`claude-acceptance` 于独立评审（附录 B Minor 5）复核确认并要求登记台账（核对本地及 `github/meta/ledger-seq` 最大号 `D384` 后顺延登记）
+- **归属**：`compiler/src/verify/decl_check/member_access.ts`（`TypeRef` 成员访问未将 `raw` / `raw(mut)` 与 `handle` 同等排除出自动脱壳分支）
+- **运行违例**：默认编译模式否（默认模式下 `raw` 与 `@repr` 被 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 门禁拦截）；仅 `--allow-vnext` 下漏放
+- **现象**：`@repr(C) pub struct Node { pub x: i32 }` 配无 `mask [Unsafe]` 的纯函数 `pub fn f(p: raw Node) -> i32 { return p.x }`，在 `node compiler/src/jenny.ts check --allow-vnext` 下以 0 诊断通过。按 [`P-02 v3.1`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) §3.3 与 `R08 §2.5`，`raw T` / `raw(mut) T` 严禁自动脱壳，成员访问只认内建方法闭集，直接写 `p.x` 须报 `E0339_UNKNOWN_MEMBER_OR_METHOD`
+- **复现**：对含 `@repr(C) pub struct Node { pub x: i32 }` 与 `pub fn f(p: raw Node) -> i32 { return p.x }` 的单文件执行 `node compiler/src/jenny.ts check --allow-vnext <file.jn>`（期望报 `E0339`，`develop` `2fac4229` 实测 0 诊断）
+- **修法 / 关闭条件**：`S4.1a` 放开 `raw` / `raw(mut)` 门禁前，在 `member_access.ts` 将 `raw` / `raw(mut)` 纳入不自动脱壳构造器集合（仅查 `RawPtr` / `RawMutPtr` 内建方法闭集，内层成员一律报 `E0339` 并提示在 `mask [Unsafe]` 内使用 `p.read()`），补静态正反例语料后关闭（退役条件：`S4.1a` 关闭）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `T-20261206-p02v3-and-p39-proposals` 按 `P-02` 独立评审 Minor 5 核对最大号 `D384` 后登记；退役条件：`S4.1a` 关闭）
+
+### D386
+
+> **用户常量泛型结构体 `impl<T, const N: isize> S<T, N>` 实例方法在 `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self` / `own self` / `FlowImpl`，`jrt` 触发 `[STALE_REF]` 与 `[READ_MOVED]`**
+
+- **来源**：2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 按 [`P-39`](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md) 独立评审 `M-1` 实测验证结构体版 `SmallVec<T, const N: isize>` 反例探针时在 `develop`（`2fac4229`）基线检出（核对最大号后登记）
+- **归属**：`compiler/src/verify/borrow_cfg/types.ts`（`:1113` `selectMethodSig` 调用 `matchCorePattern(ms.target, new Set(ms.implTps), targetTy)` 时未覆盖 `const N` 常量泛型形参模式匹配，导致具体实例 `ConstBuf<i64, 4>` 对模式 `ConstBuf<T, N>` 匹配失败返回 `null`）与 `compiler/src/verify/ownership_checker.ts` `callApply`
+- **运行违例**：是（默认模式 `jenny check` 0 诊断接受，`jenny run` 触发 `violation [STALE_REF]` 与 `violation [READ_MOVED]`）
+- **现象**：定义 `pub struct ConstBuf<T: NonView, const N: isize> { backing: Vec<T> }` 及 `impl<T: NonView, const N: isize> ConstBuf<T, N>`（含 `clear(mut self)`、`consume(own self)`、`as_slice(self) -> []T { return self.backing.as_slice() }`）：① 对只读绑定 `val ro: ConstBuf<heap i64, 4>` 调 `ro.clear()` 漏报 `E0106`；② 连续两次调 `ro.consume(); ro.consume()` 漏报 `E0211` 与 `E0201`，`jrt` 报 `[READ_MOVED] 槽 ro 已移交`；③ 活跃切片 `val s = b.as_slice()` 期间调 `b.clear()` 再读 `*s[0]` 漏报 `E0202`（`FlowImpl` 因 `calleeKey`/`selectMethodSig` 为 `null` 未命中），`jrt` 报 `[STALE_REF] 切片视图的缓冲区已重新分配或释放`。去掉 `const N: isize` 后上述三类违例均准确静态报错
+- **复现**：对上述最小 `ConstBuf<heap i64, 4>` 探针运行 `node compiler/src/jenny.ts check`（实测 0 诊断）与 `node compiler/src/jenny.ts run`（`develop` `2fac4229` 实测触发 `violation [STALE_REF]` / `violation [READ_MOVED]`）
+- **修法 / 关闭条件**：在 `borrow_cfg` 的 `MethodSig` / `matchCorePattern` 中将 `impl` 的 `const` 泛型形参一并纳入模式匹配绑定（并排查 `borrow_cfg` / `ownership_checker` / `effect_inferencer` 其余查 `implTps` 的入口），补齐常量泛型结构体上 `mut self`（`E0106`）、`own self`（`E0211`/`E0201`）与返回视图冻结（`E0202`）的正反例与执行测试，在 `C99-0` 及 `P39-1` 前清零
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 修订 `P-39 v1.1` 反例探针实测发现，`develop` `2fac4229` 基线复现；须在 `C99-0` 及 `P39-1` 前清零）
+
+### D387
+
+> **返回独占视图（`mut []T` / `mut dyn`）的函数带 `ensures` 后置契约子句时，`jrt` 在退出契约作用域时提前弹出返回切片的独占借用标签，误报 `EXCLUSIVE_VIOLATION`**
+
+- **来源**：2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 实测 `SmallVec` `pub fn as_mut_slice(mut self) -> mut []T ensures true` 探针时在 `develop`（`2fac4229`）基线检出
+- **归属**：`compiler/src/backend/js/gen.ts`（带 `ensures` 函数的返回值临时作用域封装）与 `compiler/runtime/jrt.ts`（`exit` 对返回值携带的独占借用标签未豁免弹出）
+- **运行违例**：否（合法程序在 `jrt` 误触发假故障 `EXCLUSIVE_VIOLATION`，无内存损坏；去掉 `ensures` 子句后 `check` 与 `run` 均通过）
+- **现象**：`pub fn as_mut_slice(mut self) -> mut []T ensures true { return self.backing.as_mut_slice() }` 通过 `jenny check`（0 诊断），但调用方写 `val ms: mut []i64 = b.as_mut_slice(); ms[0] = 99` 时，`jenny run` 在 `ms[0] = 99` 处报 `fault EXCLUSIVE_VIOLATION: 经已释放的独占借用标签 #1 执行读访问`——`ensures` 包装块退出时将刚赋给返回值的独占标签提前释放了
+- **复现**：对含 `pub fn as_mut_slice(mut self) -> mut []T ensures true { return self.v.as_mut_slice() }` 的结构体调用 `val ms = x.as_mut_slice(); ms[0] = 1` 执行 `node compiler/src/jenny.ts run`（期望 `pass`，`develop` `2fac4229` 实测报 `EXCLUSIVE_VIOLATION`）
+- **修法 / 关闭条件**：在 `gen.ts` / `jrt.ts` 处理带 `ensures` 函数的返回路径时，与普通无 `ensures` 函数返回路径保持一致，保留返回独占视图所携带的活跃借用标签并移交给调用方接收槽；补 `ensures` + `mut []T` / `mut dyn` 返回值读写正例回归后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 实测发现，`develop` `2fac4229` 基线复现）
 
 ## 临时措施
 
