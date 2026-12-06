@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
-| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
+| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
@@ -214,6 +214,12 @@
 - **做了什么**：这一步只做开工前的摸底和设计卡，还没有改编译器代码。摸底确认，把泛型实例化改成单趟后要拆掉的旧四张归并表一共 59 处，而且后端对类型集字面量的新注解本来就完全兼容、不用动后端代码；同时也把上次重构后主线新加的独占视图、容器构造和模块函数等保护点，以及预计会受影响的 6 个历史测试文件全部提前锁定。本单没有需要您重新拍板的规范分歧，提交设计卡给核对线复核通过后就可以正式进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m24s · 测试耗时 0s · Token 367.0k（in 318.4k / out 48.5k / think 24.1k / cache 5.44M） · 1 轮
 - **相关产出**：提交 `530697ce` · [docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-06 22:34:01 +09:00）
+
+- **做了什么**：这一步只核对 C-3 的施工方案，代码一行没动。我按门禁的检索写法自己数了一遍，四张旧的跨趟记录表在 10 个文件里共有 59 处引用，和实施方列的清单逐文件对得上；12 道失败关闭防线、5 刀撤回变异、语料编号也都和权威设计卡一致，方案里没有偷加新的记录表。我用当前编译器把全仓 8279 个文件过了一遍，发现有个探针 b05_generic_struct_vec.jn 和 D331 是同一个毛病，修好后它的结果会变，但没写进预测清单，不补的话合入前的预检会把它当成意外拦下。这算小漏项，所以给了“带补充意见通过”，让实施方编码时顺手补上，不用打回重写方案。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m58s · 测试耗时 0s · Token 1.65M（in 46 / out 11.8k / think 3.4k / cache 1.55M） · $1.30 · 25 轮
+- **相关产出**：提交 `2859e579` · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -260,9 +266,9 @@
 
 #### T-20261205-slice-c-3-single-pass-inst · 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 9m24s（Agent 9m24s + 测试 0s）
-- **累计 Token 与费用**：agy 367.0k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 15m22s（Agent 15m22s + 测试 0s）
+- **累计 Token 与费用**：agy 367.0k · claude 1.65M ($1.30)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [详细流水](runs/T-20261205-slice-c-3-single-pass-inst.md)
 - **需你留意的任务事项**：无。
 
