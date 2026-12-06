@@ -638,17 +638,6 @@ export function resolveAssocBindingResult(
   return { kind: "missing" };
 }
 
-/** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
-export function resolveAssocBinding(
-  idx: DeclIndex,
-  hostTy: TypeExpr,
-  assocName: string,
-  traitKey?: string,
-): TypeExpr | null {
-  const r = resolveAssocBindingResult(idx, hostTy, assocName, traitKey);
-  return r.kind === "ok" ? r.type : null;
-}
-
 /** 连续解析多段关联类型投影链（三态返回，供 decl_check / bounds / borrow_cfg / blueprint_signature 共用，唯一真值源） */
 export function resolveAssocChainResult(
   idx: DeclIndex,

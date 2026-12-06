@@ -960,43 +960,50 @@ export function settlePostInstantiations(dc: DeclCheckCtx, isBoxable: (ty: TypeE
       isBoxable,
     );
   };
-  const walkInstAndOps = (node: unknown): void => {
-    if (node === null || node === undefined || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      for (const it of node) walkInstAndOps(it);
-      return;
-    }
-    const rec = node as Record<string, unknown>;
-    if (typeof rec.kind === "string" && rec.kind.endsWith("Expr")) {
-      const expr = node as Expr;
-      // 1) 调用 / 泛型函数作值实例化（未定节点在单趟期已报 E0345 且不写入 e.inst，天然零占位）
-      if (expr.inst?.call !== undefined) {
-        const target = resolveCallTargetForInst(dc, expr, expr.inst.call, (t) => t);
-        if (target !== null) {
-          checkPostInstantiation(dc, target, expr.span, undefined, isBoxable);
+  // 设计卡 §3.6（D139）：显式堆工作栈前序遍历 AST，消除深层表达式树的 JS 栈溢出
+  const walkInstAndOps = (root: unknown): void => {
+    const stack: unknown[] = [root];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node === null || node === undefined || typeof node !== "object") continue;
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.kind === "string" && rec.kind.endsWith("Expr")) {
+        const expr = node as Expr;
+        // 1) 调用 / 泛型函数作值实例化（未定节点在单趟期已报 E0345 且不写入 e.inst，天然零占位）
+        if (expr.inst?.call !== undefined) {
+          const target = resolveCallTargetForInst(dc, expr, expr.inst.call, (t) => t);
+          if (target !== null) {
+            checkPostInstantiation(dc, target, expr.span, undefined, isBoxable);
+          }
+        }
+        // 2) 推断实参的泛型构造 / 变体构造实例化
+        if (expr.inst?.ctor !== undefined && expr.inst.ctor.length > 0) {
+          const ctorTy = resolveCtorInstType(dc, expr, expr.inst.ctor);
+          if (ctorTy !== null) {
+            checkPostInstantiation(dc, { kind: "type", type: ctorTy }, expr.span, undefined, isBoxable);
+          }
+        }
+        // 3) 泛型 impl 上的用户算符（BinaryExpr / UnaryExpr / IndexExpr，设计卡 FC-8）
+        if (rec.kind === "BinaryExpr") {
+          const be = node as Extract<Expr, { kind: "BinaryExpr" }>;
+          checkOpRecv(be.left.ty, be.op, 2, be.span);
+        } else if (rec.kind === "UnaryExpr") {
+          const ue = node as Extract<Expr, { kind: "UnaryExpr" }>;
+          if (ue.op === "-" || ue.op === "~") checkOpRecv(ue.operand.ty, ue.op, 1, ue.span);
+        } else if (rec.kind === "IndexExpr") {
+          const ie = node as Extract<Expr, { kind: "IndexExpr" }>;
+          checkOpRecv(ie.target.ty, "[]", 2, ie.span);
         }
       }
-      // 2) 推断实参的泛型构造 / 变体构造实例化
-      if (expr.inst?.ctor !== undefined && expr.inst.ctor.length > 0) {
-        const ctorTy = resolveCtorInstType(dc, expr, expr.inst.ctor);
-        if (ctorTy !== null) {
-          checkPostInstantiation(dc, { kind: "type", type: ctorTy }, expr.span, undefined, isBoxable);
-        }
+      const entries = Object.entries(rec);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [k, val] = entries[i]!;
+        if (!NON_CHILD_KEYS.has(k)) stack.push(val);
       }
-      // 3) 泛型 impl 上的用户算符（BinaryExpr / UnaryExpr / IndexExpr，设计卡 FC-8）
-      if (rec.kind === "BinaryExpr") {
-        const be = node as Extract<Expr, { kind: "BinaryExpr" }>;
-        checkOpRecv(be.left.ty, be.op, 2, be.span);
-      } else if (rec.kind === "UnaryExpr") {
-        const ue = node as Extract<Expr, { kind: "UnaryExpr" }>;
-        if (ue.op === "-" || ue.op === "~") checkOpRecv(ue.operand.ty, ue.op, 1, ue.span);
-      } else if (rec.kind === "IndexExpr") {
-        const ie = node as Extract<Expr, { kind: "IndexExpr" }>;
-        checkOpRecv(ie.target.ty, "[]", 2, ie.span);
-      }
-    }
-    for (const [k, val] of Object.entries(rec)) {
-      if (!NON_CHILD_KEYS.has(k)) walkInstAndOps(val);
     }
   };
   walkInstAndOps(dc.in.file.items);

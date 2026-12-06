@@ -12,9 +12,12 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { type SourceSpan } from "../../src/frontend/span.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
+import { checkDeclRules } from "../../src/verify/decl_check.ts";
+import { resetCompilerState } from "../../src/state_reset.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 import { probeBegin, probeEnd } from "../../src/verify/skip_audit.ts";
 import { createDeclCheckCtx, type DeclCheckCtx } from "../../src/verify/decl_check/context.ts";
+import { inSettleExtent, settleOptChains } from "../../src/verify/decl_check/synth.ts";
 import { E0312, E0313, E0345, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
 import { showType } from "../../src/verify/decl_check/ctfe.ts";
 import { patOfType } from "../../src/verify/decl_check/impl_pat.ts";
@@ -1741,6 +1744,75 @@ test("C-3 返工：同名形参 D347（c12/c13/c14/c15/c16）与 FC-4 顺序对�
     const rep = checkModuleReport(parsed.inputs[0]!.ast);
     assert.deepEqual(rep.diagnostics.map((d) => d.code), [], `okCase ${i} 应零诊断`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 45–46) 切片 C-4 D139 显式工作栈深度单测（锁 M4-1、M4-2 与去 d > 24 截断）
+// ---------------------------------------------------------------------------
+
+function checkDeclOnly(src: string, filename: string): { diags: string[]; core: CoreFile } {
+  resetCompilerState();
+  const lx = lex(src, filename);
+  assert.equal(lx.diagnostics.length, 0, `${filename} lex errors: ${lx.diagnostics.map((e) => e.message).join("; ")}`);
+  const pr = parseTokens(lx.tokens, filename);
+  assert.equal(pr.diagnostics.length, 0, `${filename} parse errors: ${pr.diagnostics.map((e) => e.message).join("; ")}`);
+  const core = coreOf(pr.file);
+  const diags = checkDeclRules(core, []);
+  return { diags: diags.map((d) => `${d.code}:${d.message}`), core };
+}
+
+test("C-4 D139（M4-1 锁）：左深加法链 2000 项、纯字面量加法链 120 项与逻辑链 1500 项在 decl_check 不爆栈且零诊断", () => {
+  const add2000 = `fn f(a: i64) -> i64 { return ${Array(2000).fill("a").join(" + ")} }\nfn main() -> i64 { return 0 }\n`;
+  const r1 = checkDeclOnly(add2000, "d139_add2000.jn");
+  assert.deepEqual(r1.diags, [], "2000 项左深加法链应零诊断且不爆栈");
+
+  const lit120 = `fn f() -> i64 { return ${Array(120).fill("1").join(" + ")} }\nfn main() -> i64 { return 0 }\n`;
+  const r2 = checkDeclOnly(lit120, "d139_lit120.jn");
+  assert.deepEqual(r2.diags, [], "120 项纯字面量左深加法链不得因 d > 24 截断误报 E0348");
+
+  const and1500 = `fn f(b: bool) -> bool { return ${Array(1500).fill("b").join(" && ")} }\nfn main() -> i64 { return 0 }\n`;
+  const r3 = checkDeclOnly(and1500, "d139_and1500.jn");
+  assert.deepEqual(r3.diags, [], "1500 项左深逻辑链应零诊断且不爆栈");
+});
+
+test("C-4 D139（M4-2 锁）：深层方法链 1000 层、字段链 2000 层与可空/传播链 1200 层在 decl_check 不爆栈且零诊断", () => {
+  const meth1000 =
+    `struct S { x: i64 }\nimpl S { fn inc(self) -> S { return S { x: self.x + 1 } } }\n` +
+    `fn f(s: S) -> S { return s${".inc()".repeat(1000)} }\nfn main() -> i64 { return 0 }\n`;
+  const r1 = checkDeclOnly(meth1000, "d139_meth1000.jn");
+  assert.deepEqual(r1.diags, [], "1000 层方法链应零诊断且不爆栈");
+
+  const field2000 =
+    `struct N { next: N }\nfn f(n: N) -> N { return n${".next".repeat(2000)} }\nfn main() -> i64 { return 0 }\n`;
+  const r2 = checkDeclOnly(field2000, "d139_field2000.jn");
+  assert.deepEqual(r2.diags, [], "2000 层字段链应零诊断且不爆栈");
+
+  const opt1200 =
+    `struct N { next: N?, v: i64 }\nfn f(n: N?) -> i64? { return n${"?.next".repeat(1200)}?.v }\nfn main() -> i64 { return 0 }\n`;
+  const r3 = checkDeclOnly(opt1200, "d139_opt1200.jn");
+  assert.deepEqual(r3.diags, [], "1200 层可空链（含 settleOptChains 遍历）应零诊断且不爆栈");
+
+  const resOpt1200 =
+    `error E { Fail }\nstruct R { next: R, v: i64 }\nimpl R { fn get(self) -> R ! E { return self } }\n` +
+    `fn f(r: R) -> i64 ! E { return r${".get()?.next".repeat(800)}.v }\nfn main() -> i64 { return 0 }\n`;
+  const r4 = checkDeclOnly(resOpt1200, "d139_res_opt800.jn");
+  assert.deepEqual(r4.diags, [], "800 层 T ! E 传播可空链（settleOptChains 改写）应零诊断且不爆栈");
+
+  // 直接锁死 settleOptChains 显式栈（12000 层深链，切回递归 visit 必爆 RangeError，对应撤回刀 M4-2）
+  const baseOpt = coreOf(
+    parseTokens(lex("struct N { next: N?, v: i64 }\nfn f(n: N?) -> i64? { return n?.v }\n", "d139_settle_12k.jn").tokens, "d139_settle_12k.jn").file,
+  );
+  const dcOpt = createDeclCheckCtx(baseOpt, [], [], new Map());
+  const fnOpt = baseOpt.items[1] as Extract<(typeof baseOpt.items)[number], { kind: "FnDecl" }>;
+  const retOpt = fnOpt.body!.stmts[0] as Extract<NonNullable<typeof fnOpt.body>["stmts"][number], { kind: "ReturnStmt" }>;
+  const outerOpt = retOpt.value as Extract<Expr, { kind: "OptChainExpr" }>;
+  let curOpt: Expr = outerOpt.target;
+  for (let i = 0; i < 12000; i++) {
+    curOpt = { kind: "OptChainExpr", target: curOpt, name: "next", span: curOpt.span } as Expr;
+  }
+  (outerOpt as { target: Expr }).target = curOpt;
+  const optEnv = new Map<string, TypeExpr>([["n", fnOpt.params[0]!.type!]]);
+  inSettleExtent(dcOpt, () => settleOptChains(dcOpt, outerOpt, optEnv));
 });
 
 console.log(`求解器底座单测：${passed} 项全部通过。`);

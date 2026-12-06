@@ -1,0 +1,6 @@
+// M07：guard 之前的使用未窄化 → 必须拒绝（记忆不得把窄化后的类型倒灌给 guard 之前的节点）
+fn f(p: i64?) -> i64 {
+  val before: i64 = p + 1
+  guard p != null else { return 0 }
+  return before + p
+}

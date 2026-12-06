@@ -1,0 +1,9 @@
+// M10：if 臂块内 guard 窄化后块尾使用 → 接受（实跑：返回 7）
+fn f(c: bool, p: i64?) -> i64 {
+  val v: i64 = if c {
+    guard p != null else { return 0 }
+    p + 1
+  } else { 0 }
+  return v
+}
+fn run() -> i64 { return f(true, 6) }
