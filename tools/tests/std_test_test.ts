@@ -1051,11 +1051,15 @@ runCase("6b. 真实仓库 library/std/mem/mod 端到端", () => {
   });
 });
 
-runCase("6c. 无 .git 导出目录 resolveCompilerCommit 安全回退 \"unknown\"", () => {
+runCase("6c. 无 .git 导出目录 resolveCompilerCommit 安全回退 \"unknown\"，git 仓库返回短哈希", () => {
   withTempDir("jenny-stdtest-6c-", (dir) => {
     assert.equal(resolveCompilerCommit(dir), "unknown");
     const cur = resolveCompilerCommit(repoRoot);
-    assert.ok(cur !== "unknown" && /^[0-9a-f]{7,}$/.test(cur), `仓库内应读到短哈希，实得 ${cur}`);
+    if (existsSync(join(repoRoot, ".git"))) {
+      assert.ok(cur !== "unknown" && /^[0-9a-f]{7,}$/.test(cur), `仓库内应读到短哈希，实得 ${cur}`);
+    } else {
+      assert.equal(cur, "unknown", "无 .git 导出副本的仓库根应回退 \"unknown\"");
+    }
   });
 });
 
