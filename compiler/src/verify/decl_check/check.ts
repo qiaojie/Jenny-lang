@@ -1444,7 +1444,10 @@ export function checkRulesAt(
         const left = e.args[pipe.leftIndex]!.value;
           if (!left.grouped && iterCallInfo(dc, left, env) !== null) {
           diag(dc, E0109, `\`iter fn\` 调用作 \`|>\` 惰性管道左端流源尚未解禁（deferred）`, left.span);
-          checkRules(dc, e.callee, null, env);
+          const isStaticFnCallee =
+            (e.callee.kind === "IdentExpr" && !env.has(e.callee.name) && dc.in.idx.fns.has(identName(e.callee))) ||
+            (e.callee.kind === "FieldExpr" && modFnOf(dc, e.callee) !== null);
+          if (!isStaticFnCallee) checkRules(dc, e.callee, null, env);
           for (const [i, a] of e.args.entries()) if (i !== pipe.leftIndex) checkRules(dc, a.value, null, env);
           return;
         }
