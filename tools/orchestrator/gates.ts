@@ -15,7 +15,8 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { formalModeFor, git, impactBaseCacheArgs, parsePredict, type Predict } from "../preflight.ts";
+import { isImpactNeutralPath, isRegressNeutralPath } from "../lib/neutral_paths.ts";
+import { formalModeFor, git, impactCacheArgs, parsePredict, type Predict } from "../preflight.ts";
 import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.ts";
 import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
 import { formatDurationMs } from "./plan_sync.ts";
@@ -125,19 +126,8 @@ const tail = (s: string, n = 40): string => {
 // 回归开关 skip_regress（T-20261130-skip-regress-switch）：纯文档任务不跑主控回归；改动触及回归输入时失败关闭、照常全量
 // ---------------------------------------------------------------------------
 
-/**
- * 回归（regress 42 项与 E16x 交叉校验）不读的路径。2026-11-30 逐项核对 regress.ts、spec_corpus.ts 与各项脚本的读入：
- * 会读的 docs/ 子树是 docs/design/specs/（规范语料、审计、清单）、docs/design/memory/（--catalog 读 draft/）、docs/ledger/（E42）、
- * docs/tests/ 下的 .cases / .py / .ts 与 *_probes/ 目录（E20、E28、E32、E33、E36）；其余 docs/ 与根目录 MEMORY.md 不进任何一项。
- * 新增回归项读入新的文档路径时须同步收紧本函数（regress 读入的变化即本表的变化）。
- */
-export function isRegressNeutralPath(p: string): boolean {
-  if (p === "MEMORY.md") return true;
-  if (!p.startsWith("docs/")) return false;
-  if (["docs/design/specs/", "docs/design/memory/", "docs/design/archive/", "docs/ledger/"].some((d) => p.startsWith(d))) return false;
-  if (p.startsWith("docs/tests/")) return /^docs\/tests\/[^/]+\.md$/.test(p);
-  return true;
-}
+// 回归与 impact 中性路径判据（单一真值源在 tools/lib/neutral_paths.ts，原样再导出保持兼容）
+export { isImpactNeutralPath, isRegressNeutralPath };
 
 /** skip_regress 打开时的判定：改动非空且全部中性才跳过；否则返回触及回归输入的文件（失败关闭） */
 export function regressSkipDecision(requested: boolean, changed: readonly string[]): { skip: boolean; blocking: string[] } {
@@ -209,6 +199,31 @@ export interface PreflightGateResult {
   regressReusedFrom?: string;
   /** skip_regress 打开但改动触及回归输入、开关失效时的说明 */
   regressSwitchVoid?: string;
+  /** 从 preflight --json 报告抽取的关键实测行（patch_census 合计、impact_scan 可比文件数、formal_check 结论），供 verify 回传实施线写日志 */
+  preflightSummary?: string;
+}
+
+/** 从 preflight --json 报告提取关键实测摘要行（第 6 / 8 / 9 项），供 verify 回传给实施线 */
+function summarizePreflightReport(report: unknown): string {
+  if (typeof report !== "object" || report === null || Array.isArray(report)) return "";
+  const checks = (report as Record<string, unknown>)["checks"];
+  if (!Array.isArray(checks)) return "";
+  const lines: string[] = [];
+  for (const raw of checks) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const c = raw as Record<string, unknown>;
+    const id = c["id"];
+    const name = typeof c["name"] === "string" ? c["name"] : "";
+    const status = typeof c["status"] === "string" ? c["status"] : "";
+    const cLines = Array.isArray(c["lines"]) ? (c["lines"] as unknown[]).filter((s): s is string => typeof s === "string") : [];
+    if (id === 6 || id === 8 || id === 9) {
+      const pick = id === 8
+        ? cLines.find((l) => l.startsWith("实测输出")) ?? cLines[0] ?? status
+        : cLines[0] ?? status;
+      lines.push(`  - [${status.toUpperCase()}] ${id} ${name}：${pick}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 /** 读 preflight --json 报告的第 6 项 impact_scan 摘要；仅第 6 项 pass 且 unexpected 为空、head/mergeBase 均为 40 位哈希时返回摘要（失败关闭） */
@@ -250,7 +265,17 @@ function readJsonFile(p: string): unknown {
   try { return JSON.parse(readFileSync(p, "utf8")) as unknown; } catch { return undefined; }
 }
 
-export async function runPreflightGate(env0: GateEnv, o: { worktree: string; taskId: string; baseRef: string; timeoutSec?: number; skipRegress?: boolean; previousRegress?: PreflightRegressSummary }): Promise<PreflightGateResult> {
+export async function runPreflightGate(env0: GateEnv, o: {
+  worktree: string;
+  taskId: string;
+  baseRef: string;
+  timeoutSec?: number;
+  skipRegress?: boolean;
+  /** 跳过 preflight 第 2 项三件套闭环核对（供实施期 verify 在写日志/交接单前跑代码门禁） */
+  skipClosure?: boolean;
+  previousRegress?: PreflightRegressSummary;
+  previousFormal?: PreflightFormalSummary;
+}): Promise<PreflightGateResult> {
   const env = withTimings(env0);
   let sw: { skip: boolean; blocking: string[] } = { skip: false, blocking: [] };
   let changedCount = 0;
@@ -263,27 +288,43 @@ export async function runPreflightGate(env0: GateEnv, o: { worktree: string; tas
   }
   const voidNote = o.skipRegress === true && !sw.skip ? { regressSwitchVoid: regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]) } : {};
   const t = o.timeoutSec ?? 1800;
+  const headBefore = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
+  const prevFormal = o.previousFormal;
+  const canReuseFormal = prevFormal !== undefined && prevFormal.status === "pass" &&
+    /^[0-9a-f]{40}$/.test(headBefore) && formalCacheUsable(o.worktree, prevFormal.headCommit, headBefore);
   const report = join(mkdtempSync(join(tmpdir(), "jenny_orch_pf_")), "preflight.json");
   try {
-    const pf = await timedCmd(env, "preflight", o.worktree, "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
+    const pfCmd = "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) +
+      (o.skipClosure === true ? " --skip-closure" : "") +
+      (canReuseFormal ? " --skip-formal" : "") +
+      " --json " + shq(report);
+    const pf = await timedCmd(env, "preflight", o.worktree, pfCmd, t);
     const pfOut = pf.stdout + (pf.stderr === "" ? "" : "\n" + pf.stderr);
-    // 第 9 项摘要：退出码 0 / 1 / 2 都尽量读（报告在 finally 里随临时目录删除）
+    // 第 9 项摘要：退出码 0 / 1 / 2 都尽量读（报告在 finally 里随临时目录删除）；复用通过缓存时保留原实测摘要
     const pfReport = readJsonFile(report);
     const items = preflightItemTimes(pfReport);
     if (items !== "") env.log?.("↳ preflight 分项耗时：" + items);
-    const formal = readPreflightFormal(pfReport);
+    const pfSummaryText = summarizePreflightReport(pfReport);
+    const pfs = pfSummaryText === "" ? {} : { preflightSummary: pfSummaryText };
+    let formal: PreflightFormalSummary | null;
+    if (canReuseFormal && prevFormal !== undefined) {
+      env.log?.("♻ formal_check：复用 " + prevFormal.headCommit.slice(0, 8) + " 的通过结果（其后改动均为中性文档）");
+      formal = { ...prevFormal, checks: prevFormal.checks.map((c) => ({ ...c })), envMissing: [...prevFormal.envMissing] };
+    } else {
+      formal = readPreflightFormal(pfReport);
+    }
     const fm = formal === null ? {} : { formal };
     const impact = pf.code === 0 ? readPreflightImpact(pfReport) : null;
     const im = impact === null ? {} : { impact };
-    if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...voidNote };
-    if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm, ...voidNote };
+    if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
+    if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm, ...pfs, ...voidNote };
     if (sw.skip) {
       env.log?.("⏭ regress：按批次开关 skip_regress 跳过（改动 " + changedCount + " 个文件都不在回归输入范围）");
       const cat0 = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
-      if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm, ...im };
-      return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm, ...im };
+      if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm, ...im, ...pfs };
+      return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm, ...im, ...pfs };
     }
-    // 上一轮全绿的 42 项能否沿用：那棵树与当前树之间只差回归中性路径（返工只改文档、对齐基准只带来文档）
+    // 上一轮全绿的 47 项能否沿用：那棵树与当前树之间只差回归中性路径（verify 后补写日志、返工只改文档、对齐基准只带来文档）
     const prev = o.previousRegress;
     if (prev !== undefined && prev.suites.length > 0 && prev.suites.every((s) => s.ok)) {
       const head0 = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
@@ -293,21 +334,21 @@ export async function runPreflightGate(env0: GateEnv, o: { worktree: string; tas
         env.log?.("♻ regress：复用 " + short + " 的全绿结果（其后改动 " + ru.files.length + " 个文件都不在回归输入范围）");
         const catR = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
         const text = prev.summary + "（复用 " + short + "）";
-        if (catR.code !== 0) return { outcome: "fail", preflightCode: 0, regress: text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catR.stdout + "\n" + catR.stderr, 30), ...fm, ...im, ...voidNote };
-        return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...im, ...voidNote };
+        if (catR.code !== 0) return { outcome: "fail", preflightCode: 0, regress: text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catR.stdout + "\n" + catR.stderr, 30), ...fm, ...im, ...pfs, ...voidNote };
+        return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...im, ...pfs, ...voidNote };
       }
     }
     const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts", t);
     const slow = slowestRegressSuites(rg.stdout);
     if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
-    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...voidNote };
+    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...pfs, ...voidNote };
     const cat = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
-    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm, ...im, ...voidNote };
+    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm, ...im, ...pfs, ...voidNote };
     const head = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
     const suites = parseRegressSuites(rg.stdout);
     const rc = /^[0-9a-f]{40}$/.test(head) && suites.length > 0 && suites.every((s) => s.ok) ? { regressCache: { headCommit: head, summary: rs.text, suites } } : {};
-    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...im, ...rc, ...voidNote };
+    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...im, ...rc, ...pfs, ...voidNote };
   } finally {
     rmSync(join(report, ".."), { recursive: true, force: true });
     if (env.timings.length > 0) env.log?.("分步耗时：" + renderTimings(env.timings));
@@ -381,21 +422,32 @@ export interface AcceptanceFormalFacts {
   tail?: string;
 }
 
-/** 编排器自己的 plan.md / runs/ 同步提交只改这里；PREFLIGHT 之后只有这类提交时仍算“同提交”（formal 结果与它们无关） */
-const ORCH_SYNC_PREFIX = "docs/orchestrator/";
-
 /**
- * PREFLIGHT 的 formal 摘要能否用于验收对象 tip：headCommit === tip；或 headCommit 是 tip 的祖先、其间没有合并提交、
- * 且其间改动全在 docs/orchestrator/ 下（迁移 PREFLIGHT → ACCEPTING 时编排器提交的 plan.md 同步）。
- * 验收前合并对齐产生的新合并提交一律不算，按触点重跑。
+ * 前序 formal_check（与树内容等价类）摘要能否用于目标提交 tip（T-20261206-orch-verify-and-cache）：
+ * 只看两棵树的净差异——若全部差异路径均满足 isImpactNeutralPath（既不触及 formal/、compiler/、library/、
+ * docs/design/specs/、docs/ledger/、docs/tests/ 子目录，也不含任何 .jn / .jni / .toml），则允许沿用（支持 verify 后补日志
+ * 与仅带入中性文档的基准合并提交）；触及任意非中性文件或 git 出错一律失败关闭返回 false。
  */
 export function formalCacheUsable(wt: string, headCommit: string, tip: string): boolean {
   if (headCommit === tip) return true;
-  if (git(wt, ["merge-base", "--is-ancestor", headCommit, tip]).code !== 0) return false;
-  if (git(wt, ["rev-list", "--merges", headCommit + ".." + tip]).out.trim() !== "") return false;
   const d = git(wt, ["diff", "--name-only", "--no-renames", headCommit, tip]);
   if (d.code !== 0) return false;
-  return d.out.split("\n").map((s) => s.trim()).filter((s) => s !== "").every((f) => f.startsWith(ORCH_SYNC_PREFIX));
+  const files = d.out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+  return files.every(isImpactNeutralPath);
+}
+
+/**
+ * PREFLIGHT 的 impact_scan 摘要能否用于验收对象 tip：
+ * 除满足 formalCacheUsable（树内容等价）外，还要求本单任务日志 docs/log/tasks/<taskId>.md 未发生变动
+ * （防止 impact-predict 代码块变动后绕过重新核对）。git 出错时失败关闭。
+ */
+export function impactCacheUsable(wt: string, headCommit: string, tip: string, taskId: string): boolean {
+  if (headCommit === tip) return true;
+  const d = git(wt, ["diff", "--name-only", "--no-renames", headCommit, tip]);
+  if (d.code !== 0) return false;
+  const files = d.out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+  const taskLog = "docs/log/tasks/" + taskId + ".md";
+  return files.every((f) => isImpactNeutralPath(f) && f !== taskLog);
 }
 
 /** 在导出副本跑一次 formal_check（不抛异常；报告缺失或无法解析判 fail 并记 note） */
@@ -690,8 +742,13 @@ export async function computeAcceptanceFacts(
     }
     if (touchesImpact || pm !== null) {
       const pfi = o.preflightImpact;
-      if (pfi !== undefined && pfi.mergeBase === mb && pfi.unexpected.length === 0 && formalCacheUsable(o.worktree, pfi.headCommit, o.tip)) {
-        env.log?.("♻ impact_scan：复用 PREFLIGHT 在 " + pfi.headCommit.slice(0, 8) + " 的实测（merge-base 未变，可比 " + pfi.compared + " 个文件，预测外 0 处）");
+      if (
+        pfi !== undefined &&
+        (pfi.mergeBase === mb || formalCacheUsable(o.worktree, pfi.mergeBase, mb)) &&
+        pfi.unexpected.length === 0 &&
+        impactCacheUsable(o.worktree, pfi.headCommit, o.tip, o.task.id)
+      ) {
+        env.log?.("♻ impact_scan：复用 PREFLIGHT 在 " + pfi.headCommit.slice(0, 8) + " 的实测（基准树等价，可比 " + pfi.compared + " 个文件，预测外 0 处）");
         facts.impact = {
           ran: true, code: 0, compared: pfi.compared, unexpected: [],
           predictSource: pfi.predictSource + "（复用 PREFLIGHT " + pfi.headCommit.slice(0, 8) + " 实测）",
@@ -700,8 +757,8 @@ export async function computeAcceptanceFacts(
         const jsonDir = mkdtempSync(join(tmpdir(), "jenny_orch_impact_"));
         try {
           const out = join(jsonDir, "impact.json");
-          // 参数顺序：前者是基准树根，后者是当前树根
-          const cacheArgs = impactBaseCacheArgs(env.repoRoot, mb).map(shq).join(" ");
+          // 参数顺序：前者是基准树根，后者是当前树根；同时携带基准与当前树缓存键
+          const cacheArgs = impactCacheArgs(o.worktree, mb, o.tip).map(shq).join(" ");
           const r = await timedCmd(env, "impact_scan", exportDir, "node compiler/tools/impact_scan.ts " + shq(baseDir) + " " + shq(exportDir) + " --report-only --json " + shq(out) + (cacheArgs === "" ? "" : " " + cacheArgs), t);
           facts.impact = { ran: true, code: r.code, unexpected: [] };
           if (r.code !== 0 || !existsSync(out)) notes.push("impact_scan 自身失败（退出码 " + r.code + "）：" + tail(r.stdout + r.stderr, 4));

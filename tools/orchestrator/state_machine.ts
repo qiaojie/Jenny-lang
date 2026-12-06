@@ -31,6 +31,7 @@ import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promp
 import { BatchCostTracker, EndpointSerialQueue, extractBatchAllowedApiHosts } from "./runner_chat.ts";
 import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
 import { appendAcceptanceFrictions, exportBatchCorpus, readTaskAttempts, type CoderMetricsSummary } from "./std_telemetry.ts";
+import { startVerifyServer, type VerifyResponse } from "./verify_rpc.ts";
 import {
   DEFAULT_STD_DESIGN_TIMEOUT_SEC, DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS, DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS, DEFAULT_STD_PREFIX_TIER,
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
@@ -1344,25 +1345,141 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
 
 async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
-  ensureStageStartHead(ctx, t, wtOf(t));
-  const before = headOf(wtOf(t));
+  const wt = wtOf(t);
+  ensureStageStartHead(ctx, t, wt);
+  const before = headOf(wt);
   const notes = [...t.pendingNotes];
-  const call = await callAgent(ctx, t, {
-    cli: d.impl_cli, cwd: wtOf(t), prompt: promptImplementing(promptCtx(ctx, t, d.impl_agent_id, notes), { rework: t.reworkCount > 0 }),
-    timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "IMPLEMENTING",
-    ...(d.impl_model === undefined ? {} : { model: d.impl_model }),
-    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+  let verifyAttempts = 0;
+  let verifyMsInTurn = 0;
+  // 会话级临时 Verify RPC：仅绑定 127.0.0.1 + 随机 256-bit Token，由主控亲自抢锁跑门禁并入账（不可伪造）
+  const verifySrv = await startVerifyServer(async (req): Promise<VerifyResponse> => {
+    const st = git(wt, ["status", "--porcelain"]);
+    const dirty = st.out.split("\n").filter((l) => l.trim() !== "").filter((l) => {
+      const p = l.slice(3);
+      return p !== "jenny.code-workspace" && !p.startsWith(".orchestrator/");
+    });
+    if (dirty.length > 0) {
+      return {
+        ok: false,
+        outcome: "dirty",
+        exitCode: 1,
+        output: [
+          "❌ verify 拒绝执行：工作树不是干净的提交态（请先 git add && git commit 再运行 verify）：",
+          ...dirty.slice(0, 20).map((l) => "  " + l),
+          ...(dirty.length > 20 ? ["  …（共 " + dirty.length + " 项）"] : []),
+        ].join("\n"),
+      };
+    }
+    verifyAttempts++;
+    const headSha = headOf(wt);
+    const shortSha = shortOf(headSha);
+    const timings: GateTiming[] = [];
+    const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[实施自检] " + s), timings };
+    const t0 = nowOf(ctx).getTime();
+    const g = await withHeavyGateLock(
+      ctx.root,
+      { batch: ctx.spec.batch_id, task: t.id, phase: "VERIFY" },
+      () => runPreflightGate(env, {
+        worktree: wt,
+        taskId: t.id,
+        baseRef: effectiveBaseRef(ctx),
+        skipRegress: d.skip_regress === true,
+        skipClosure: !req.fullPreflight,
+        ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
+        ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
+      }),
+      { onWait: (h, ms) => { log(ctx, t.id + "：[实施自检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
+    );
+    const elapsedMs = Math.max(0, nowOf(ctx).getTime() - t0);
+    verifyMsInTurn += elapsedMs;
+    t.testMsTotal = (t.testMsTotal ?? 0) + elapsedMs;
+    const elapsedText = (elapsedMs / 1000).toFixed(1) + "s";
+
+    if (g.outcome === "pass") {
+      if (g.regressCache !== undefined) t.lastPreflightRegress = g.regressCache;
+      else delete t.lastPreflightRegress;
+      if (g.formal !== undefined && g.formal.status !== "fail") t.lastPreflightFormal = g.formal;
+      else delete t.lastPreflightFormal;
+      if (g.impact !== undefined) t.lastPreflightImpact = g.impact;
+      else delete t.lastPreflightImpact;
+      t.measurements["verify"] = "通过 @" + shortSha + "（第 " + verifyAttempts + " 次，" + elapsedText + (g.regress === undefined ? "" : "；regress " + g.regress) + "）";
+      save(ctx, t);
+      const outLines = [
+        "✅ verify 通过（提交 " + shortSha + "，耗时 " + elapsedText + "，已由主控入账）",
+        "  - preflight：" + (req.fullPreflight ? "全项通过" : "通过（已跳过第 2 项三件套闭环，留待 PREFLIGHT 核对）"),
+        ...(g.preflightSummary === undefined || g.preflightSummary === "" ? [] : [g.preflightSummary]),
+        "  - regress：" + (g.regress ?? "通过"),
+        "  - regress --catalog：" + (g.catalogOk === true ? "一致" : "未核对"),
+        ...(req.fullPreflight
+          ? ["下一步：可直接回执 PASS，PREFLIGHT 将复用本次实测结果。"]
+          : ["下一步：把上述实测数字写入任务日志与交接单完成情况汇总并仅提交文档改动；随后回执 PASS，PREFLIGHT 将自动复用本次回归与检查结果。"]),
+      ];
+      return { ok: true, outcome: "pass", exitCode: 0, output: outLines.join("\n") };
+    }
+
+    // 失败关闭：未通过时清掉过期的通过缓存，避免后续 PREFLIGHT 误复用旧提交
+    delete t.lastPreflightRegress;
+    delete t.lastPreflightImpact;
+    if (g.formal !== undefined && g.formal.status === "pass") t.lastPreflightFormal = g.formal;
+    else delete t.lastPreflightFormal;
+    t.measurements["verify"] = (g.outcome === "impact2" ? "预测外影响(exit 2)" : "未通过") + " @" + shortSha + "（第 " + verifyAttempts + " 次，" + elapsedText + "）";
+    save(ctx, t);
+
+    if (g.outcome === "impact2") {
+      return {
+        ok: false,
+        outcome: "impact2",
+        exitCode: 2,
+        output: [
+          "⚠ verify 拦截（提交 " + shortSha + "，退出码 2，耗时 " + elapsedText + "）：impact_scan 发现预测清单之外的诊断变化。",
+          g.tail,
+          "",
+          "处理建议：若属代码 bug 引起的非预期回归，请在当前会话直接修复、提交后重跑 `node tools/orchestrator.ts verify`；若确属预期内影响，请核对设计卡/任务日志 `impact-predict` 后再跑（最终 PREFLIGHT 仍会严格比对，不匹配将进人工决策门）。",
+        ].join("\n"),
+      };
+    }
+
+    return {
+      ok: false,
+      outcome: "fail",
+      exitCode: 1,
+      output: [
+        "❌ verify 未通过（提交 " + shortSha + "，耗时 " + elapsedText + (g.regress === undefined ? "" : "；regress " + g.regress) + "）：",
+        g.tail,
+        "",
+        "请在当前会话直接修复、提交后重跑 `node tools/orchestrator.ts verify`。",
+      ].join("\n"),
+    };
   });
+
+  let call: CallAgentOutcome | null;
+  try {
+    call = await callAgent(ctx, t, {
+      cli: d.impl_cli, cwd: wt, prompt: promptImplementing(promptCtx(ctx, t, d.impl_agent_id, notes), { rework: t.reworkCount > 0 }),
+      timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "IMPLEMENTING",
+      env: verifySrv.env,
+      ...(d.impl_model === undefined ? {} : { model: d.impl_model }),
+      ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+    });
+  } finally {
+    await verifySrv.close();
+  }
+  if (verifyMsInTurn > 0 && t.agentMsTotal !== undefined) {
+    // verify 耗时已单列计入 testMsTotal，避免把等待主控回归的时间重复算进 agentMsTotal
+    t.agentMsTotal = Math.max(0, t.agentMsTotal - verifyMsInTurn);
+    save(ctx, t);
+  }
   if (call === null) return "stop";
   const r = call.receipt;
   const implBaseTitle = t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检";
+  const implAgentMs = Math.max(0, call.agentMs - verifyMsInTurn);
   const recordImpl = (suffix?: string, commit?: string): void => {
     addStepLog(t, {
       at: iso(ctx), stage: "IMPLEMENTING", title: implBaseTitle + (suffix ?? ""),
       actor: d.impl_agent_id,
       ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
       ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
-      agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary,
+      agentMs: implAgentMs, testMs: verifyMsInTurn, humanNote: r.human_note ?? r.summary,
       ...(commit === undefined ? {} : { commit }),
       links: [logRel(t.id), taskSpec(ctx, t.id).handoff_path],
       ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
@@ -1431,7 +1548,11 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const g = await withHeavyGateLock(
     ctx.root,
     { batch: ctx.spec.batch_id, task: t.id, phase: "PREFLIGHT" },
-    () => runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true, ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }) }),
+    () => runPreflightGate(env, {
+      worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true,
+      ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }),
+      ...(t.lastPreflightFormal === undefined ? {} : { previousFormal: t.lastPreflightFormal }),
+    }),
     { onWait: (h, ms) => { log(ctx, t.id + "：[预检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
   );
   const testMs = Math.max(0, nowOf(ctx).getTime() - t0);

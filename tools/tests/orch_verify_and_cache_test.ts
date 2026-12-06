@@ -1,0 +1,562 @@
+// ============================================================================
+// T-20261206-orch-verify-and-cache 专项测试：
+//   1. tools/lib/neutral_paths.ts：isRegressNeutralPath / isImpactNeutralPath / impactTreeKey
+//   2. compiler/tools/impact_scan.ts：双树缓存（--cur-cache / --cur-key）与 2 核分片（--jobs）确定性
+//   3. tools/preflight.ts：--skip-closure / --skip-formal 与双树缓存参数 impactCacheArgs
+//   4. tools/orchestrator/gates.ts：formalCacheUsable / impactCacheUsable 中性合入保活与失败关闭
+//   5. tools/orchestrator/verify_rpc.ts + tools/orchestrator.ts verify + state_machine.ts 端到端链路
+//
+// 运行：node tools/tests/orch_verify_and_cache_test.ts
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { isImpactNeutralPath, isRegressNeutralPath, impactTreeKey } from "../lib/neutral_paths.ts";
+import { impactCacheArgs, runPreflight } from "../preflight.ts";
+import { formalCacheUsable, impactCacheUsable, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
+import { startVerifyServer, runVerifyClient, VERIFY_TOKEN_ENV, VERIFY_URL_ENV } from "../orchestrator/verify_rpc.ts";
+import { promptImplementing } from "../orchestrator/prompts.ts";
+import { createContext, runBatch } from "../orchestrator/state_machine.ts";
+import { main as orchMain } from "../orchestrator.ts";
+import type {
+  AgentReceipt, LarkMessage, Notifier, PrepareResult, RunAgentOpts, RunAgentResult,
+  WorkerRunner,
+} from "../orchestrator/types.ts";
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+let passed = 0;
+let failed = 0;
+
+function expect(name: string, ok: boolean, detail = ""): void {
+  if (ok) {
+    passed++;
+    console.log("  ✅ " + name);
+  } else {
+    failed++;
+    console.error("  ❌ " + name + (detail === "" ? "" : "\n     " + detail));
+  }
+}
+
+function G(cwd: string, args: string[]): string {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error("git " + args.join(" ") + " failed: " + r.stderr + r.stdout);
+  return r.stdout;
+}
+
+function put(root: string, rel: string, content: string): void {
+  const p = join(root, rel);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, content);
+}
+
+function initGitRepo(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  G(dir, ["init", "-q", "-b", "develop"]);
+  G(dir, ["config", "user.name", "test"]);
+  G(dir, ["config", "user.email", "test@jenny.invalid"]);
+}
+
+function httpRaw(url: string, opts: { method?: string; token?: string; body?: string }): Promise<{ status: number; body: string }> {
+  return new Promise((res, rej) => {
+    const u = new URL(url);
+    const req = http.request({
+      hostname: u.hostname,
+      port: Number(u.port),
+      path: u.pathname,
+      method: opts.method ?? "POST",
+      headers: {
+        ...(opts.token === undefined ? {} : { Authorization: "Bearer " + opts.token }),
+        "Content-Type": "application/json",
+      },
+    }, (r) => {
+      let data = "";
+      r.on("data", (c) => { data += String(c); });
+      r.on("end", () => res({ status: r.statusCode ?? 0, body: data }));
+    });
+    req.on("error", rej);
+    if (opts.body !== undefined) req.write(opts.body);
+    req.end();
+  });
+}
+
+const tmp = mkdtempSync(join(tmpdir(), "jenny_orch_verify_test_"));
+
+try {
+  // -------------------------------------------------------------------------
+  // [1] neutral_paths.ts：单一真值源与 impactTreeKey
+  // -------------------------------------------------------------------------
+  console.log("\n[1] neutral_paths：isRegressNeutralPath / isImpactNeutralPath / impactTreeKey");
+  expect("docs/log/*.md 与 docs/handoff/*.md、MEMORY.md、plan.md 均为 regress/impact 双中性",
+    isRegressNeutralPath("docs/log/tasks/T-1.md") && isImpactNeutralPath("docs/log/tasks/T-1.md") &&
+    isRegressNeutralPath("docs/handoff/T-1.md") && isImpactNeutralPath("docs/handoff/T-1.md") &&
+    isRegressNeutralPath("docs/orchestrator/batches/B/plan.md") && isImpactNeutralPath("docs/orchestrator/batches/B/plan.md") &&
+    isRegressNeutralPath("MEMORY.md") && isImpactNeutralPath("MEMORY.md") &&
+    isRegressNeutralPath("docs/tests/2026-12-06_report.md") && isImpactNeutralPath("docs/tests/2026-12-06_report.md"));
+  expect("compiler/、formal/、docs/design/specs/、docs/ledger/ 与嵌套 docs/tests/probes/ 均非中性",
+    !isImpactNeutralPath("compiler/src/check_file.ts") &&
+    !isImpactNeutralPath("formal/JennyCore/Basic.lean") &&
+    !isImpactNeutralPath("docs/design/specs/reference/01_syntax.md") &&
+    !isImpactNeutralPath("docs/ledger/compiler.md") &&
+    !isImpactNeutralPath("docs/tests/foo_probes/a.jn"));
+  expect("即使放在 docs/log/ 下的 .jn / .jni / .toml 也不算 impact 中性（防漏扫）",
+    isRegressNeutralPath("docs/log/snippet.jn") &&
+    !isImpactNeutralPath("docs/log/snippet.jn") &&
+    !isImpactNeutralPath("docs/log/snippet.jni") &&
+    !isImpactNeutralPath("docs/log/jenny.toml"));
+
+  const r1 = join(tmp, "treekey_repo");
+  initGitRepo(r1);
+  put(r1, "compiler/src/a.ts", "export const a = 1;\n");
+  put(r1, "library/x.jni", "pub fn f() -> void\n");
+  G(r1, ["add", "-A"]);
+  G(r1, ["commit", "-q", "-m", "base"]);
+  const c0 = G(r1, ["rev-parse", "HEAD"]).trim();
+  const k0 = impactTreeKey(r1, c0);
+  put(r1, "docs/log/tasks/T-20261206-x.md", "# log\n");
+  put(r1, "docs/handoff/T-20261206-x.md", "## 完成情况汇总\n");
+  G(r1, ["add", "-A"]);
+  G(r1, ["commit", "-q", "-m", "neutral docs"]);
+  const c1 = G(r1, ["rev-parse", "HEAD"]).trim();
+  const k1 = impactTreeKey(r1, c1);
+  put(r1, "docs/log/stray.jn", "fn main() {}\n");
+  G(r1, ["add", "-A"]);
+  G(r1, ["commit", "-q", "-m", "stray jn in docs/log"]);
+  const c2 = G(r1, ["rev-parse", "HEAD"]).trim();
+  const k2 = impactTreeKey(r1, c2);
+  expect("impactTreeKey：仅增改 docs/log/*.md 与 docs/handoff/*.md 时键完全不变；新增任意 .jn 时键立即变化",
+    k0 !== null && k0.startsWith("tree-") && k0 === k1 && k2 !== null && k2 !== k1,
+    JSON.stringify({ k0, k1, k2 }));
+
+  const argsDual = impactCacheArgs(r1, c0, c1);
+  expect("impactCacheArgs 同时携带 --base-cache/--base-key 与 --cur-cache/--cur-key 且两键相等（中性提交）",
+    argsDual.includes("--base-cache") && argsDual.includes("--base-key") &&
+    argsDual.includes("--cur-cache") && argsDual.includes("--cur-key") &&
+    argsDual[argsDual.indexOf("--base-key") + 1] === argsDual[argsDual.indexOf("--cur-key") + 1],
+    JSON.stringify(argsDual));
+
+  // -------------------------------------------------------------------------
+  // [2] impact_scan.ts：双树缓存 + 2 核分片确定性
+  // -------------------------------------------------------------------------
+  console.log("\n[2] impact_scan.ts：双树缓存 + 2 核分片确定性");
+  const cacheDir = join(tmp, "impact_cache");
+  const jsonJ1 = join(tmp, "imp_j1.json");
+  const jsonJ2 = join(tmp, "imp_j2.json");
+  const jsonHit = join(tmp, "imp_hit.json");
+  const jsonRev = join(tmp, "imp_rev.json");
+  const impScript = join(REPO, "compiler", "tools", "impact_scan.ts");
+  const runImp = (extra: string[]): ReturnType<typeof spawnSync> =>
+    spawnSync(process.execPath, [impScript, REPO, REPO, "--filter", "compiler/tests/lexer", "--report-only", ...extra], { cwd: REPO, encoding: "utf8" });
+
+  const rJ1 = runImp(["--jobs", "1", "--json", jsonJ1]);
+  const rJ2 = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonJ2]);
+  const rHit = runImp(["--jobs", "2", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonHit]);
+  const rRev = runImp(["--jobs", "2", "--reverse", "--base-cache", cacheDir, "--base-key", "kbase", "--cur-cache", cacheDir, "--cur-key", "kcur", "--json", jsonRev]);
+  const rBad = runImp(["--cur-cache", cacheDir]);
+
+  const resJ1 = rJ1.status === 0 ? JSON.parse(readFileSync(jsonJ1, "utf8")) : null;
+  const resJ2 = rJ2.status === 0 ? JSON.parse(readFileSync(jsonJ2, "utf8")) : null;
+  const resHit = rHit.status === 0 ? JSON.parse(readFileSync(jsonHit, "utf8")) : null;
+  const resRev = rRev.status === 0 ? JSON.parse(readFileSync(jsonRev, "utf8")) : null;
+  expect("impact_scan --jobs 1 与 --jobs 2 输出 results 字节级完全一致",
+    rJ1.status === 0 && rJ2.status === 0 && resJ1 !== null && resJ1.comparable > 0 &&
+    JSON.stringify(resJ1.results) === JSON.stringify(resJ2.results),
+    "j1=" + rJ1.status + " j2=" + rJ2.status + " stderr=" + rJ2.stderr);
+  expect("impact_scan 第二次调用同时命中基准缓存与当前缓存（0 文件重检）且结果一致",
+    rHit.status === 0 && resHit !== null &&
+    JSON.stringify(resHit.results) === JSON.stringify(resJ1.results) &&
+    String(rHit.stdout).includes("当前缓存命中 " + resHit.comparable + " / " + resHit.comparable) &&
+    String(rHit.stdout).includes("基准缓存命中 " + resHit.comparable + " / " + resHit.comparable),
+    String(rHit.stdout).slice(-400));
+  expect("impact_scan --reverse 与正序结果完全一致且不报缓存命中",
+    rRev.status === 0 && resRev !== null && JSON.stringify(resRev.results) === JSON.stringify(resJ1.results) &&
+    !String(rRev.stdout).includes("当前缓存命中"),
+    String(rRev.stdout).slice(-300));
+  expect("impact_scan 只给 --cur-cache 不给 --cur-key 时退出码 2", rBad.status === 2, "status=" + rBad.status);
+
+  // -------------------------------------------------------------------------
+  // [3] gates.ts：formalCacheUsable / impactCacheUsable 中性合入保活与失败关闭
+  // -------------------------------------------------------------------------
+  console.log("\n[3] gates.ts：formalCacheUsable / impactCacheUsable 中性合入保活与失败关闭");
+  const r2 = join(tmp, "neutral_merge_repo");
+  initGitRepo(r2);
+  put(r2, "compiler/src/x.ts", "export const x = 1;\n");
+  put(r2, "docs/log/tasks/T-20261206-a.md", "# a\n");
+  G(r2, ["add", "-A"]);
+  G(r2, ["commit", "-q", "-m", "base"]);
+  G(r2, ["checkout", "-q", "-b", "orch/T-20261206-a"]);
+  put(r2, "compiler/src/x.ts", "export const x = 2;\n");
+  G(r2, ["add", "-A"]);
+  G(r2, ["commit", "-q", "-m", "impl code"]);
+  const implSha = G(r2, ["rev-parse", "HEAD"]).trim();
+
+  // 线性中性文档提交（模拟 verify 后写日志/交接单）
+  put(r2, "docs/log/tasks/T-20261206-a.md", "# a\n实测 47/47\n");
+  put(r2, "docs/handoff/T-20261206-a.md", "## 完成情况汇总\n");
+  G(r2, ["add", "-A"]);
+  G(r2, ["commit", "-q", "-m", "docs log"]);
+  const logSha = G(r2, ["rev-parse", "HEAD"]).trim();
+
+  // develop 上合入他人纯文档提交，再 merge 进分支
+  G(r2, ["checkout", "-q", "develop"]);
+  put(r2, "docs/log/tasks/T-20261206-other.md", "# other\n");
+  put(r2, "docs/orchestrator/batches/B1/plan.md", "# plan\n");
+  G(r2, ["add", "-A"]);
+  G(r2, ["commit", "-q", "-m", "other docs on develop"]);
+  const devNeutralSha = G(r2, ["rev-parse", "HEAD"]).trim();
+  G(r2, ["checkout", "-q", "orch/T-20261206-a"]);
+  G(r2, ["merge", "-q", "--no-ff", "--no-edit", devNeutralSha]);
+  const mergeNeutralSha = G(r2, ["rev-parse", "HEAD"]).trim();
+
+  // develop 上合入代码改动，再 merge 进分支
+  G(r2, ["checkout", "-q", "develop"]);
+  put(r2, "lib/dev_moved.txt", "code\n");
+  G(r2, ["add", "-A"]);
+  G(r2, ["commit", "-q", "-m", "code on develop"]);
+  const devCodeSha = G(r2, ["rev-parse", "HEAD"]).trim();
+  G(r2, ["checkout", "-q", "orch/T-20261206-a"]);
+  G(r2, ["merge", "-q", "--no-ff", "--no-edit", devCodeSha]);
+  const mergeCodeSha = G(r2, ["rev-parse", "HEAD"]).trim();
+
+  expect("formalCacheUsable：线性中性文档提交与纯文档合并提交均返回 true",
+    formalCacheUsable(r2, implSha, logSha) === true &&
+    formalCacheUsable(r2, logSha, mergeNeutralSha) === true &&
+    formalCacheUsable(r2, implSha, mergeNeutralSha) === true);
+  expect("formalCacheUsable：合并带入非中性文件（lib/dev_moved.txt）或非法 SHA 一律返回 false（失败关闭）",
+    formalCacheUsable(r2, logSha, mergeCodeSha) === false &&
+    formalCacheUsable(r2, "0".repeat(40), mergeNeutralSha) === false);
+  expect("impactCacheUsable：logSha → mergeNeutralSha（未改本单任务日志）可复用；implSha → logSha（改了本单任务日志）必须重核 impact-predict",
+    impactCacheUsable(r2, logSha, mergeNeutralSha, "T-20261206-a") === true &&
+    impactCacheUsable(r2, implSha, logSha, "T-20261206-a") === false &&
+    impactCacheUsable(r2, logSha, mergeCodeSha, "T-20261206-a") === false);
+
+  // -------------------------------------------------------------------------
+  // [4] preflight.ts --skip-closure 与 --skip-formal
+  // -------------------------------------------------------------------------
+  console.log("\n[4] preflight.ts：--skip-closure 跳过第 2 项、--skip-formal 跳过第 9 项");
+  const rPf = join(tmp, "pf_repo");
+  initGitRepo(rPf);
+  put(rPf, "docs/rules/agent_collaboration.md", "# 协作\n\n## 1. Agent 表\n\n| 标识 | 说明 |\n| :--- | :--- |\n| `agy-code` | code |\n");
+  put(rPf, "compiler/src/jenny.ts", "process.exit(0);\n");
+  G(rPf, ["add", "-A"]);
+  G(rPf, ["commit", "-q", "-m", "base"]);
+  G(rPf, ["checkout", "-q", "-b", "orch/T-20261206-pf"]);
+  put(rPf, "formal/JennyCore/Test.lean", "-- lean\n");
+  G(rPf, ["add", "-A"]);
+  G(rPf, ["commit", "-q", "-m", "[agy-code] feat(formal): test\n\nAgent: agy-code\nTask: T-20261206-pf\n"]);
+  const pfJson = join(tmp, "pf_skip.json");
+  const pfCode = await runPreflight(rPf, {
+    task: "T-20261206-pf", base: "develop", predict: null,
+    skipImpact: true, skipCensus: true, skipClosure: true, skipFormal: true,
+    impactFilters: [], json: pfJson,
+  });
+  const pfRep = JSON.parse(readFileSync(pfJson, "utf8")) as { checks: { id: number; status: string }[] };
+  const c2Status = pfRep.checks.find((c) => c.id === 2)?.status;
+  const c9Status = pfRep.checks.find((c) => c.id === 9)?.status;
+  expect("preflight --skip-closure --skip-formal 跳过第 2 项与第 9 项并返回退出码 0",
+    pfCode === 0 && c2Status === "skip" && c9Status === "skip",
+    JSON.stringify({ pfCode, c2Status, c9Status, checks: pfRep.checks }));
+
+  // 不带 --skip-closure 时，缺少任务日志与交接单的第 2 项必须失败
+  const pfFailCode = await runPreflight(rPf, {
+    task: "T-20261206-pf", base: "develop", predict: null,
+    skipImpact: true, skipCensus: true, skipFormal: true,
+    impactFilters: [], json: null,
+  });
+  expect("不带 --skip-closure 时，缺少任务日志/交接单照常拦截（退出码 1）", pfFailCode === 1, "code=" + pfFailCode);
+
+  // -------------------------------------------------------------------------
+  // [5] verify_rpc.ts：鉴权、单飞并发拦截与未在编排会话内提示
+  // -------------------------------------------------------------------------
+  console.log("\n[5] verify_rpc.ts：Bearer 鉴权、防并发、无环境变量提示");
+  let releaseFirst!: () => void;
+  const firstStarted = new Promise<void>((r) => { /* resolved inside handler */ void r; });
+  void firstStarted;
+  let startedResolve!: () => void;
+  const startedP = new Promise<void>((r) => { startedResolve = r; });
+  const srv = await startVerifyServer(async (req) => {
+    startedResolve();
+    await new Promise<void>((r) => { releaseFirst = r; });
+    return { ok: true, outcome: "pass", exitCode: 0, output: "verified full=" + String(req.fullPreflight) };
+  });
+  try {
+    const r403 = await httpRaw(srv.url, { token: "wrong-token", body: "{}" });
+    const rNoTok = await httpRaw(srv.url, { body: "{}" });
+    const r404 = await httpRaw(srv.url.replace("/verify", "/other"), { token: srv.token, body: "{}" });
+    expect("verify RPC 鉴权与路由拦截：错 Token / 无 Token 403、错路径 404",
+      r403.status === 403 && rNoTok.status === 403 && r404.status === 404,
+      JSON.stringify({ r403: r403.status, rNoTok: rNoTok.status, r404: r404.status }));
+
+    // 并发单飞锁测试
+    const p1 = runVerifyClient({ env: { [VERIFY_URL_ENV]: srv.url, [VERIFY_TOKEN_ENV]: srv.token }, fullPreflight: true });
+    await startedP;
+    const p2 = await runVerifyClient({ env: { [VERIFY_URL_ENV]: srv.url, [VERIFY_TOKEN_ENV]: srv.token } });
+    releaseFirst();
+    const res1 = await p1;
+    expect("verify RPC 并发拦截：第二路并发请求被拒（exitCode 1），第一路正常返回 exitCode 0",
+      res1.exitCode === 0 && res1.output.includes("verified full=true") &&
+      p2.exitCode === 1 && p2.output.includes("仍在执行中"),
+      JSON.stringify({ res1, p2 }));
+  } finally {
+    await srv.close();
+  }
+
+  // 会话外运行 orchestrator.ts verify
+  const outNoEnv: string[] = [];
+  const codeNoEnv = await orchMain(["verify"], { cwd: REPO, out: (s) => outNoEnv.push(s) });
+  expect("编排会话外调用 orchestrator.ts verify 退出码 1 并提示仅在 IMPLEMENTING 会话内可用",
+    codeNoEnv === 1 && outNoEnv.join("\n").includes("IMPLEMENTING"),
+    outNoEnv.join("\n"));
+
+  // -------------------------------------------------------------------------
+  // [6] 端到端：IMPLEMENTING 调 verify（脏→失败→修好通过→写日志）→ PREFLIGHT 秒级复用 → ACCEPTING 复用
+  // -------------------------------------------------------------------------
+  console.log("\n[6] 端到端：IMPLEMENTING verify 入账 → PREFLIGHT 零重跑 regress/formal → ACCEPTING 复用");
+  const e2eRoot = join(tmp, "e2e_repo");
+  const e2eBare = join(tmp, "e2e_bare.git");
+  const e2eWts = join(tmp, "e2e_wts");
+  initGitRepo(e2eRoot);
+  put(e2eRoot, "compiler/src/a.ts", "export const v = 1;\n");
+  put(e2eRoot, "docs/handoff/T-20261206-v.md", "# T-20261206-v\n\n## 任务内容\n验证 verify RPC。\n");
+  put(e2eRoot, "docs/orchestrator/batches/B-20261206-v/batch.json", JSON.stringify({
+    schema_version: 1,
+    batch_id: "B-20261206-v",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "agy", impl_agent_id: "agy-code",
+      accept_cli: "claude", accept_agent_id: "claude-acceptance",
+      max_preflight_retries: 2, max_auto_rework: 1,
+      impl_timeout_sec: 120, accept_timeout_sec: 120,
+    },
+    tasks: [{ id: "T-20261206-v", title: "verify 端到端", handoff_path: "docs/handoff/T-20261206-v.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(e2eRoot, "docs/orchestrator/batches/B-20261206-v/plan.md", "# B-20261206-v\n\n- T-20261206-v\n");
+  G(e2eRoot, ["add", "-A"]);
+  G(e2eRoot, ["commit", "-q", "-m", "init"]);
+  G(tmp, ["clone", "-q", "--bare", e2eRoot, e2eBare]);
+  G(e2eRoot, ["remote", "add", "origin", e2eBare]);
+  G(e2eRoot, ["fetch", "-q", "origin"]);
+
+  const cmdLog: string[] = [];
+  let regressCalls = 0;
+  let formalPreflightSkipCalls = 0;
+  let verifyResults: { tag: string; code: number; out: string }[] = [];
+  let buggy = true;
+
+  const mockRunner: WorkerRunner = {
+    name: "mock-e2e",
+    async prepareWorkspace(taskId, baseRef): Promise<PrepareResult> {
+      const wt = join(e2eWts, "orch-" + taskId);
+      const branch = "orch/" + taskId;
+      mkdirSync(e2eWts, { recursive: true });
+      G(e2eRoot, ["worktree", "add", "--no-track", "-b", branch, wt, baseRef]);
+      return { worktreePath: wt, branch, reused: false };
+    },
+    async pushWorkBranch(wt: string, branch: string): Promise<void> {
+      G(wt, ["push", "-q", "origin", "refs/heads/" + branch + ":refs/heads/" + branch]);
+    },
+    async cleanupWorkspace(): Promise<void> {},
+    async exportArchive(wt, commit): Promise<string> {
+      const dst = mkdtempSync(join(tmp, "e2e_exp_"));
+      const r = spawnSync("bash", ["-lc", "git archive " + commit + " | tar -x -C " + JSON.stringify(dst)], { cwd: wt, encoding: "utf8" });
+      if (r.status !== 0) throw new Error("archive failed: " + r.stderr);
+      return dst;
+    },
+    async runCommand(cwd, cmd): Promise<{ code: number; stdout: string; stderr: string }> {
+      cmdLog.push(cmd);
+      if (cmd.includes("tools/preflight.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+        const mb = G(cwd, ["merge-base", "origin/develop", "HEAD"]).trim();
+        const skipClosure = cmd.includes("--skip-closure");
+        const skipFormal = cmd.includes("--skip-formal");
+        if (skipFormal) formalPreflightSkipCalls++;
+        if (m !== null) {
+          writeFileSync(m[1]!, JSON.stringify({
+            task: "T-20261206-v", base: "origin/develop", mergeBase: mb, head, exitCode: 0,
+            checks: [
+              { id: 1, name: "四大真值源零漂移", status: "pass", lines: [], durationMs: 100 },
+              { id: 2, name: "三件套闭环核对", status: skipClosure ? "skip" : "pass", lines: [], durationMs: 50 },
+              { id: 6, name: "impact_scan 预测比对", status: "pass", lines: ["预测清单来自 docs/log/tasks/T-20261206-v.md 的 impact-predict 代码块"], durationMs: 200 },
+              { id: 8, name: "patch_census 自动实跑", status: "pass", lines: ["实测输出（当前树 vs 基准树，合计）：S=10 F=2 T=0 R=0 W=1 K=0 G=0"], durationMs: 80 },
+            ],
+            impact: { compared: 8146, unexpected: [], predictedButUnchanged: [] },
+            formal: skipFormal
+              ? { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 }
+              : { mode: "lean", status: "pass", triggeredBy: ["formal/x.lean"], exitCode: 0, checks: [{ id: "X1", status: "pass" }], envMissing: [], durationMs: 500 },
+          }));
+        }
+        return { code: 0, stdout: "preflight 结果：全部通过\n", stderr: "" };
+      }
+      if (cmd.includes("node tools/regress.ts --catalog")) {
+        return { code: 0, stdout: "catalog 一致\n", stderr: "" };
+      }
+      if (cmd.includes("node tools/regress.ts")) {
+        regressCalls++;
+        if (buggy) {
+          return { code: 1, stdout: "| E20 | 诊断回归 | ❌ | 1.0s | 1 failed |\n46 / 47 项通过\n", stderr: "" };
+        }
+        return { code: 0, stdout: "| E1 | 词法 | ✅ | 0.1s | 10 passed |\n47 / 47 项通过\n", stderr: "" };
+      }
+      if (cmd.includes("spec_corpus.ts --cross-check")) {
+        return { code: 0, stdout: "交叉校验 100% 一致\n", stderr: "" };
+      }
+      if (cmd.includes("patch_census.py")) {
+        return { code: 0, stdout: "| **合计** | 10 | 2 | 0 | 0 | 1 | 0 | 0 |\n", stderr: "" };
+      }
+      if (cmd.includes("fuzz.ts")) {
+        return { code: 0, stdout: "健全性缺陷 0（内存）/ 0（类型）\n审计缺陷 0。\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "";
+      if (stage === "IMPLEMENTING") {
+        // 1) 未提交脏工作区调 verify → 应直接被拒（exit 1）
+        put(opts.cwd, "compiler/src/a.ts", "export const v = 999;\n");
+        const vDirty = await runVerifyClient({ env: opts.env });
+        verifyResults.push({ tag: "dirty", code: vDirty.exitCode, out: vDirty.output });
+
+        // 2) 提交有 bug 代码 C1 调 verify → regress 失败（exit 1），原地修复不走预检返工
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] feat(compiler): buggy v1\n\nAgent: agy-code\nTask: T-20261206-v\n"]);
+        const vFail = await runVerifyClient({ env: opts.env });
+        verifyResults.push({ tag: "fail", code: vFail.exitCode, out: vFail.output });
+
+        // 3) 原地修复并提交 C2 调 verify → 通过（exit 0），主控入账
+        buggy = false;
+        put(opts.cwd, "compiler/src/a.ts", "export const v = 2;\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] feat(compiler): fixed v2\n\nAgent: agy-code\nTask: T-20261206-v\n"]);
+        const vPass = await runVerifyClient({ env: opts.env });
+        verifyResults.push({ tag: "pass", code: vPass.exitCode, out: vPass.output });
+
+        // 4) 写任务日志与交接单并提交 C3（仅中性文档）
+        put(opts.cwd, "docs/log/tasks/T-20261206-v.md", "# 日志\n47/47 通过\n");
+        put(opts.cwd, "docs/handoff/T-20261206-v.md", "# T-20261206-v\n\n## 任务内容\n验证。\n\n## 完成情况汇总\n自检通过，待独立验收。\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[agy-code] docs(tasks): 补日志与交接单\n\nAgent: agy-code\nTask: T-20261206-v\n"]);
+        const sha = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+        const receipt: AgentReceipt = {
+          verdict: "PASS", summary: "实施与 verify 全部通过", commit: sha,
+          unexpected_notes: [],
+        };
+        return { code: 0, receipt, sessionId: "impl-s1", rawLogPath: "" };
+      }
+      if (stage === "ACCEPTING") {
+        put(opts.cwd, "docs/tests/2026-12-06_v_acceptance.md", "# 验收报告\n已验收。\n");
+        put(opts.cwd, "docs/handoff/T-20261206-v.md", readFileSync(join(opts.cwd, "docs/handoff/T-20261206-v.md"), "utf8") + "\n## 验收结论\n- **结论：** 已验收\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "-m", "[claude-acceptance] docs(tests): 验收通过\n\nAgent: claude-acceptance\nTask: T-20261206-v\n"]);
+        const sha = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+        const receipt: AgentReceipt = {
+          verdict: "PASS", summary: "已验收", commit: sha,
+          unexpected_notes: [],
+        };
+        return { code: 0, receipt, sessionId: "acc-s1", rawLogPath: "" };
+      }
+      return { code: 1, error: "unexpected stage " + stage, rawLogPath: "" };
+    },
+  };
+
+  const noopNotifier: Notifier = { async send(_e: LarkMessage): Promise<{ ok: boolean }> { return { ok: true }; } };
+  const logs: string[] = [];
+  const ctx = createContext({ root: e2eRoot, batchId: "B-20261206-v", runner: mockRunner, notifier: noopNotifier, opts: { log: (s) => logs.push(s) } });
+  const batchRes = await runBatch(ctx);
+  const tv = ctx.state.tasks["T-20261206-v"]!;
+
+  const rDirty = verifyResults.find((x) => x.tag === "dirty");
+  const rFail = verifyResults.find((x) => x.tag === "fail");
+  const rPass = verifyResults.find((x) => x.tag === "pass");
+  expect("verify 脏工作区拦截（exit 1 且提示先提交）",
+    rDirty !== undefined && rDirty.code === 1 && rDirty.out.includes("工作树"),
+    JSON.stringify(rDirty));
+  expect("verify 回归失败原地返回 E20 尾部（exit 1），不触发 PREFLIGHT 退回",
+    rFail !== undefined && rFail.code === 1 && rFail.out.includes("E20"),
+    JSON.stringify(rFail));
+  expect("verify 修好后通过（exit 0）并回传实测数字（47/47 与 patch_census）",
+    rPass !== undefined && rPass.code === 0 && rPass.out.includes("47/47") && rPass.out.includes("S=10"),
+    JSON.stringify(rPass));
+  expect("端到端零返工到达 READY_TO_MERGE，PREFLIGHT 零重跑 regress（总 regressCalls === 2：verify 失败 1 + verify 通过 1）且跳过 formal 重跑",
+    tv.state === "READY_TO_MERGE" && tv.reworkCount === 0 && tv.preflightRetries === 0 &&
+    regressCalls === 2 && formalPreflightSkipCalls === 1 &&
+    (tv.measurements["preflight"] ?? "").includes("复用") &&
+    tv.lastPreflightFormal?.mode === "lean" && tv.lastPreflightFormal?.status === "pass" &&
+    (batchRes.at === null || batchRes.at?.state === "READY_TO_MERGE"),
+    JSON.stringify({ state: tv.state, rework: tv.reworkCount, pfRetries: tv.preflightRetries, regressCalls, formalPreflightSkipCalls, measurements: tv.measurements, formal: tv.lastPreflightFormal }));
+
+  // -------------------------------------------------------------------------
+  // [7] 失败关闭：verify 通过后若实施方又改了非中性代码文件，PREFLIGHT 必须失效重跑 regress
+  // -------------------------------------------------------------------------
+  console.log("\n[7] 失败关闭：verify 通过后改动代码文件，PREFLIGHT 自动失效重跑 regress");
+  const rFc = join(tmp, "fc_repo");
+  initGitRepo(rFc);
+  put(rFc, "compiler/src/m.ts", "export const m = 1;\n");
+  G(rFc, ["add", "-A"]);
+  G(rFc, ["commit", "-q", "-m", "base"]);
+  const cBase = G(rFc, ["rev-parse", "HEAD"]).trim();
+  put(rFc, "compiler/src/m.ts", "export const m = 2;\n");
+  G(rFc, ["add", "-A"]);
+  G(rFc, ["commit", "-q", "-m", "after verify code edit"]);
+  let fcRegress = 0;
+  let fcPreflightHadSkipFormal = false;
+  const fcEnv: GateEnv = {
+    repoRoot: rFc,
+    runner: {
+      ...mockRunner,
+      async runCommand(cwd, cmd) {
+        if (cmd.includes("tools/preflight.ts")) {
+          if (cmd.includes("--skip-formal")) fcPreflightHadSkipFormal = true;
+          const m = /--json\s+'([^']+)'/.exec(cmd);
+          const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+          if (m !== null) writeFileSync(m[1]!, JSON.stringify({ task: "T-20261206-fc", base: cBase, mergeBase: cBase, head, exitCode: 0, checks: [], formal: { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 } }));
+          return { code: 0, stdout: "ok", stderr: "" };
+        }
+        if (cmd.includes("node tools/regress.ts --catalog")) return { code: 0, stdout: "ok", stderr: "" };
+        if (cmd.includes("node tools/regress.ts")) { fcRegress++; return { code: 0, stdout: "| E1 | a | ✅ | 0.1s | ok |\n47 / 47 项通过\n", stderr: "" }; }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    },
+  };
+  const fcGate = await runPreflightGate(fcEnv, {
+    worktree: rFc, taskId: "T-20261206-fc", baseRef: cBase,
+    previousRegress: { headCommit: cBase, summary: "47/47", suites: [{ id: "E1", name: "a", ok: true, detail: "ok" }] },
+    previousFormal: { headCommit: cBase, mode: "lean", status: "pass", checks: [{ id: "X1", status: "pass" }], envMissing: [] },
+  });
+  expect("代码改动导致 previousRegress 与 previousFormal 双失效：重新实跑 regress 且不传 --skip-formal",
+    fcGate.outcome === "pass" && fcRegress === 1 && !fcPreflightHadSkipFormal && fcGate.regressReusedFrom === undefined,
+    JSON.stringify({ fcGate, fcRegress, fcPreflightHadSkipFormal }));
+
+  // -------------------------------------------------------------------------
+  // [8] prompts.ts：实施提示词引导 node tools/orchestrator.ts verify 且保留既有口径
+  // -------------------------------------------------------------------------
+  console.log("\n[8] prompts.ts：实施提示词引导 verify 且保留“默认不跑 --full”");
+  const pImpl = promptImplementing({
+    batchId: "B-20261206-p",
+    task: { id: "T-20261206-p", title: "提示词", handoff_path: "docs/handoff/T-20261206-p.md", step0_required: false, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261206-p.md",
+    logPath: "docs/log/tasks/T-20261206-p.md",
+    branch: "orch/T-20261206-p",
+    baseRef: "origin/develop",
+    agentId: "agy-code",
+  }, { rework: false });
+  expect("promptImplementing 引导 node tools/orchestrator.ts verify 且保留“默认不跑 --full”与 fuzz_seeds.json 规则",
+    pImpl.includes("node tools/orchestrator.ts verify") &&
+    pImpl.includes("默认不跑 --full") &&
+    pImpl.includes("docs/orchestrator/batches/B-20261206-p/fuzz_seeds.json"),
+    pImpl.slice(pImpl.indexOf("收尾必做"), pImpl.indexOf("收尾必做") + 1200));
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log("\n结果：" + passed + " 通过，" + failed + " 失败");
+if (failed > 0) process.exit(1);

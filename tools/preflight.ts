@@ -51,6 +51,7 @@ import { checkPlanConsistency } from "./tickets.ts";
 import { git, repoRootOf, showAt, type GitResult } from "./lib/git_exec.ts";
 import { FENCE_RE, checkLedgerAppendOnly, checkLedgerSetAppendOnly, checkLedgerStructure, normStatus, parseLedgerRows, splitRow, type LedgerRow, type LedgerSetCheck } from "./lib/ledger_rules.ts";
 import { LEAN_VECTOR_EXPORTS } from "./lib/formal_vectors.ts";
+import { impactTreeKey } from "./lib/neutral_paths.ts";
 import {
   acceptanceStagedViolations,
   readAcceptContext,
@@ -525,14 +526,28 @@ const LEAN_VECTOR_SET: ReadonlySet<string> = new Set(LEAN_VECTOR_EXPORTS.map((x)
 export const FORMAL_CHECK_REL = "tools/formal_check.ts";
 
 /**
- * impact_scan 的基准树结果缓存参数（T-20261130-regress-speedup）：缓存放在 git 公共目录下（主工作区与各 worktree 共用），
- * 键用 merge-base 完整提交号（基准树内容由它唯一确定）；取不到公共目录或提交号时不启用缓存
+ * impact_scan 的双树结果缓存参数（T-20261130-regress-speedup / T-20261206-orch-verify-and-cache）：
+ * 缓存放在 git 公共目录下（主工作区与各 worktree 共用）；
+ * 键用 impactTreeKey（过滤掉中性文档后的 git ls-tree SHA-256，纯日志/交接单改动或纯文档基准合入均命中同一缓存键）；
+ * 取不到公共目录或修订无效时不启用对应侧缓存。
  */
-export function impactBaseCacheArgs(root: string, mergeBase: string): string[] {
-  if (!/^[0-9a-f]{40}$/.test(mergeBase)) return [];
+export function impactCacheArgs(root: string, mergeBase: string, headRef?: string): string[] {
   const r = git(root, ["rev-parse", "--git-common-dir"]);
   if (r.code !== 0 || r.out.trim() === "") return [];
-  return ["--base-cache", join(resolve(root, r.out.trim()), "jenny-cache", "impact"), "--base-key", mergeBase];
+  const dir = join(resolve(root, r.out.trim()), "jenny-cache", "impact");
+  const args: string[] = [];
+  const baseKey = impactTreeKey(root, mergeBase);
+  if (baseKey !== null) args.push("--base-cache", dir, "--base-key", baseKey);
+  if (headRef !== undefined && headRef !== "") {
+    const curKey = impactTreeKey(root, headRef);
+    if (curKey !== null) args.push("--cur-cache", dir, "--cur-key", curKey);
+  }
+  return args;
+}
+
+/** 兼容旧调用方：只传 mergeBase 时生成基准侧缓存参数 */
+export function impactBaseCacheArgs(root: string, mergeBase: string): string[] {
+  return impactCacheArgs(root, mergeBase);
 }
 
 export type FormalTrigger = "skip" | "lean" | "tla" | "all";
@@ -677,6 +692,10 @@ export interface PreflightOpts {
   readonly predict: string | null;
   readonly skipImpact: boolean;
   readonly skipCensus: boolean;
+  /** 跳过第 2 项三件套闭环核对（供实施期 `orchestrator.ts verify` 在写日志/交接单前跑代码门禁） */
+  readonly skipClosure?: boolean;
+  /** 跳过第 9 项 formal_check（仅在主控已验证前序 formal 缓存对当前树有效时透传） */
+  readonly skipFormal?: boolean;
   readonly impactFilters: readonly string[];
   readonly json: string | null;
 }
@@ -788,6 +807,10 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   // 2 三件套闭环
   {
     const r = mk(2, "三件套闭环核对");
+    if (o.skipClosure === true) {
+      r.status = "skip";
+      r.lines.push("--skip-closure：已跳过三件套闭环核对（留待 PREFLIGHT 核对）");
+    } else {
     const logText = fileText(logRel);
     if (logText === null || logText.trim() === "") r.lines.push(`缺任务日志或为空：${logRel}`);
     else if (!files.includes(logRel)) r.lines.push(`任务日志 ${logRel} 没有出现在 ${o.base}..HEAD 的改动里`);
@@ -828,6 +851,7 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       }
     }
     if (r.lines.length > 0) r.status = "fail";
+    }
   }
 
   // 3 工作区洁净与防越界
@@ -916,10 +940,10 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
         r.lines.push(predict === null ? "未提供预测清单，改动触及受影响目录：按全空预测清单比对" : `预测清单来自 ${source}`);
         const t = getTrees();
         const jsonOut = join(t.tmp, "impact.json");
-        // 参数顺序：前者是基准树根，后者是当前树根
-        const args = [join(root, "compiler", "tools", "impact_scan.ts"), t.baseDir, t.headDir, "--report-only", "--json", jsonOut, ...impactBaseCacheArgs(root, mb)];
+        // 参数顺序：前者是基准树根，后者是当前树根；同时携带基准与当前树缓存键（双树全命中时秒过）
+        const args = [join(root, "compiler", "tools", "impact_scan.ts"), t.baseDir, t.headDir, "--report-only", "--json", jsonOut, ...impactCacheArgs(root, mb, head)];
         for (const f of o.impactFilters) args.push("--filter", f);
-        log("  运行 impact_scan（全仓两棵树约 2～3 分钟；同一基准的缓存命中时约减半）…");
+        log("  运行 impact_scan（双树缓存 + 2 核分片；双树命中时秒过）…");
         const run = await runAsync(process.execPath, args, root);
         if (run.code !== 0 || !existsSync(jsonOut)) {
           r.status = "fail";
@@ -1012,12 +1036,13 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     if (t !== null) rmSync(t.tmp, { recursive: true, force: true });
   }
 
-  // 9 形式化证明与向量同步门禁（未触及 formal/ 触发路径时零开销跳过，不起子进程）
+  // 9 形式化证明与向量同步门禁（未触及 formal/ 触发路径或主控复用缓存时零开销跳过，不起子进程）
   let formalRep: PreflightFormalReport = { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 };
   {
     const r = mk(9, "形式化证明与向量同步门禁");
     const mode = formalModeFor(files);
-    if (mode === "skip") { r.status = "skip"; r.lines.push(FORMAL_SKIP_LINE); }
+    if (o.skipFormal === true) { r.status = "skip"; r.lines.push("--skip-formal：主控已复用前序 formal_check 通过缓存，跳过重跑"); }
+    else if (mode === "skip") { r.status = "skip"; r.lines.push(FORMAL_SKIP_LINE); }
     else {
       const c = classifyFormalPaths(files);
       const hits = [...new Set([...c.leanSrc, ...c.leanVec, ...c.tlaSrc, ...c.tlaVec])];
@@ -1165,7 +1190,7 @@ export function hookCommitMsg(root: string, msgFile: string): number {
 // ---------------------------------------------------------------------------
 
 function usage(): never {
-  console.error("用法：node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census] [--impact-filter <子串>]... [--json <out>]\n      node tools/preflight.ts --hook pre-commit | --hook commit-msg <文件>");
+  console.error("用法：node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census] [--skip-closure] [--skip-formal] [--impact-filter <子串>]... [--json <out>]\n      node tools/preflight.ts --hook pre-commit | --hook commit-msg <文件>");
   process.exit(1);
 }
 
@@ -1176,6 +1201,8 @@ async function main(argv: string[]): Promise<number> {
   let json: string | null = null;
   let skipImpact = false;
   let skipCensus = false;
+  let skipClosure = false;
+  let skipFormal = false;
   let hook: string | null = null;
   let hookArg = "";
   const impactFilters: string[] = [];
@@ -1189,6 +1216,8 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--impact-filter") impactFilters.push(val(++i));
     else if (a === "--skip-impact") skipImpact = true;
     else if (a === "--skip-census") skipCensus = true;
+    else if (a === "--skip-closure") skipClosure = true;
+    else if (a === "--skip-formal") skipFormal = true;
     else if (a === "--hook") { hook = val(++i); if (hook === "commit-msg") hookArg = val(++i); }
     else usage();
   }
@@ -1198,7 +1227,7 @@ async function main(argv: string[]): Promise<number> {
   if (hook === "commit-msg") return hookCommitMsg(root, hookArg);
   if (hook !== null) usage();
   if (task === "") usage();
-  return runPreflight(root, { task, base, predict, skipImpact, skipCensus, impactFilters, json });
+  return runPreflight(root, { task, base, predict, skipImpact, skipCensus, skipClosure, skipFormal, impactFilters, json });
 }
 
 if (import.meta.main) {

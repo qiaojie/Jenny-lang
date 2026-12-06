@@ -41,6 +41,7 @@ import {
 } from "./orchestrator/state_machine.ts";
 import { exportBatchCorpus } from "./orchestrator/std_telemetry.ts";
 import { Store, batchDir, loadBatch, validateBatchDir, validateBatchWarnings, writeTimeoutAction } from "./orchestrator/store.ts";
+import { runVerifyClient } from "./orchestrator/verify_rpc.ts";
 import { DEFAULT_TIMEOUT_GRACE_SEC, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
 
 export interface CliDeps {
@@ -66,6 +67,7 @@ const USAGE = [
   '  abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]',
   "  timeout <task-id> (--kill | --extend [1800])",
   "  watch [--stale-sec 900]",
+  "  verify [--full-preflight]",
   "  export-corpus <batch-id> [--out <dir>]",
   "",
   "看门狗 crontab 示例（每 5 分钟巡检一次）：",
@@ -84,7 +86,7 @@ function parseArgs(argv: readonly string[]): Parsed | string {
   const pos: string[] = [];
   const flags = new Map<string, string | true>();
   const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec", "--extend", "--out"]);
-  const bool = new Set(["--no-run", "--cleanup", "--fg", "--all", "--kill"]);
+  const bool = new Set(["--no-run", "--cleanup", "--fg", "--all", "--kill", "--full-preflight"]);
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--extend") {
@@ -129,6 +131,12 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   const common = git(top.out.trim(), ["rev-parse", "--path-format=absolute", "--git-common-dir"]).out.trim();
   const root = common.endsWith("/.git") ? common.slice(0, -"/.git".length) : top.out.trim();
   const { cmd, pos, flags } = parsed;
+
+  if (cmd === "verify") {
+    const r = await runVerifyClient({ fullPreflight: flags.get("--full-preflight") === true });
+    out(r.output);
+    return r.exitCode;
+  }
 
   if (cmd === "validate") {
     const id = pos[0];
