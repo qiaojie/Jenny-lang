@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
+| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -80,6 +80,12 @@
 - **做了什么**：这一单做了标准库轻量测试工具 std_test，并给编译器加了一个只读的静态摘要接口。门禁全绿，我写的 13 条对抗探针也全部通过，实现本身没发现问题。退回是因为有两项交接单明确要求的行为，自测其实锁不住：一是规模探针每个点必须单独装载，避免一个点超时连累其他点；二是反向依赖要查到间接下游，不能只查直接下游。我把这两处故意改坏后自测仍然全绿，所以退回让实施方补两条测试，不用改实现代码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 27m54s · 测试耗时 2m52s · Token 5.03M（in 90 / out 32.9k / think 8.3k / cache 4.84M） · $2.85 · 47 轮
 - **相关产出**：提交 `b691eaac` · [docs/tests/2026-12-06_std_lightweight_runner_acceptance.md](../../../tests/2026-12-06_std_lightweight_runner_acceptance.md) · [docs/tests/2026-12-06_std_lightweight_runner_probes/h13_scale_isolation.ts](../../../tests/2026-12-06_std_lightweight_runner_probes/h13_scale_isolation.ts) · [docs/tests/2026-12-06_std_lightweight_runner_probes/holdout_probes.ts](../../../tests/2026-12-06_std_lightweight_runner_probes/holdout_probes.ts) · [docs/tests/2026-12-06_std_lightweight_runner_probes/withdrawal_mutations.sh](../../../tests/2026-12-06_std_lightweight_runner_probes/withdrawal_mutations.sh) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-06 19:38:22 +09:00）
+
+- **做了什么**：本轮返工按独立验收报告的清单，在不改动任何实现代码的前提下，为轻量测试运行器的自测套补齐了三条针对性锁：非末位规模点超时隔离锁、两跳包内反向传递闭包锁，以及建议项中的目标类型析构效果传导锁。补锁后自测套件在仓库和干净导出副本上均达到 26/26 全绿，三项对应的撤回变异实验也全部在导出副本上被精准抓出，全量回归（47/47）与影响扫描同样零异常通过。所有日志与交接汇总已同步落盘提交，已准备好交回独立验收线做最终复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m35s · 测试耗时 7m4s · Token 103.3k（in 84.3k / out 19.0k / think 3.5k / cache 7.01M） · 3 轮
+- **相关产出**：提交 `2dbd3768` · [docs/log/tasks/T-20261206-std-lightweight-runner.md](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -87,15 +93,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261206-std-lightweight-runner · 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h27m（Agent 1h8m + 测试 18m48s）
-- **累计 Token 与费用**：agy 774.6k · claude 8.22M ($4.86)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h44m（Agent 1h18m + 测试 25m52s）
+- **累计 Token 与费用**：agy 877.8k · claude 8.22M ($4.86)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [详细流水](runs/T-20261206-std-lightweight-runner.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 5 项）**：
   - 本单同时修改了 compiler/src/check_file.ts 与 compiler/src/jenny_cli.ts（均属 E16X_FULL_TRIGGERS 敏感入口），实施期已补跑导出副本 spec_corpus --cross-check（3115×5 遍 + 16 条 CLI 抽检 0 差异），验收将自动触发 regress --full。
   - 保留了 compiler/src/check_file.ts:494 export function checkFile(...) 既有锚点，兼容 preflight_hooks_tickets_test.ts 的正则注入锁。
   - 现行 v0.2 属性登记表（R16）未登记 @unsafe，unsafe_sites 属工具层全 AST 纵深计数（与 --allow-effects Unsafe 分立，--allow-unsafe 不放行 E0112），已在 tools/README.md 明确标定。
   - 新增最小示范规模探针 benchmarks/std_probes/math_scale.jni 使全仓检查单元数增至 7706（ty_audit 0 冲突、regress 47/47 与 impact_scan 0 预测外变化均已实测通过）。
+  - 本轮返工仅补齐 tools/tests/std_test_test.ts 三条测试锁（2k/2l/4e，同步收口阻断项 V4/V5 与建议项 V6），零实现代码改动；累计 7 刀撤回变异（M1～M4 + V4～V6）全部击杀。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §3 第 3 条要求受影响工具单测全绿。但 orchestrator_std_factory_test 的 2.1 依赖真实 git 钩子，在无 .git 的导出副本、基线副本和 -acc 验收 worktree 里都因钩子没有生效而失败，验收线复现不了实施方的 13/13。处理：只能对照基线确认两侧同样失败，判为环境因素，不退回。
 <!-- ORCH:END:human_summary -->
