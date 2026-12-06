@@ -89,3 +89,19 @@
 - 【D381 语料构造】分支位反例不要用无标注绑定接 if 表达式（基线触发 E0311 噪声，见 d381_local_and_expr_gc_view.jn:13），改用实参直传 `take_gc(if flag { new gc Box {…} } else { new gc Box {…} })` 或 match 尾值等形态，保证每个反例文件只出现预期的 E0203。
 - 【D387 补充】E20 正例里除 mut []T / mut dyn / mut []T ! E 外，补一例 ensures 引用 `result` 并在 ensures 表达式内对 result 做只读重借（如 `result[0] >= 0`）后，调用方仍能写入并在作用域出口后再次独占借用成功；另补一个反向对照：普通 `mut` 形参 / 闭包借用捕获槽（owned=false 但 preserveExcl=false）离开作用域后标签仍按原样释放（防 preserveExcl 误扩散）。M3 撤回变异按交接单执行。
 - 【撤回变异补点】M1 除还原 inFnWithBody 分支外，再单独撤回 checkNewExprRules 对 checkRefCtorInnerBoxable 的调用一刀，确认 new gc / new heap 表达式位反例（含上述推断泛型 a/b）变红；M2 除还原 !tp.isConst 过滤外，再单独撤回 1680 的 suffix 一刀，确认带约束常量泛型 impl 的 FlowImpl 冻结用例（E0202）变红。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：`001c25e1`（第 0 步设计卡与探针）、`c5a5deb9`（`D381`/`D386`/`D387` 根本修复、25 条语料与单测/执行测试、台账与批次 `fuzz_seeds.json`）、`eeb03cf4`（对齐 `syntax_tests.ts` `E0302` 断言至 `D381` 与 Lean 4 口径），及随后纯文档收口提交。
+- **修复概要（全部为根本解决，0 临时补丁、0 新平行表）**：
+  - **`D381`**：删除 `decl_check/bounds.ts` `inFnWithBody` 分流与 `ownership_checker.ts` `checkViewContainer`/`alloc:5780` 平行实现，统一归口 `checkRefCtorInnerBoxable` + `walkTypes` + `checkNewExprRules`（`dedupSameLine` 防叠报）；补齐 `E0203-N69`～`N84` / `P17`（覆盖推断泛型 `new heap/gc W`、跨模块别名、具体关联投影、impl 内 `Self`、闭包参数位、`new stack` 切片、分支壳、`gc(weak)` 与 `gc dyn/fn` 正例），同步 `E0302-N1.jn`、`E0515-N40.jn` 与 `syntax_tests.ts:579`。
+  - **`D386`**：`core/types.ts` 新增 `CoreType { kind: "const" }`；`borrow_cfg/build.ts` 保留 `TypeConstArg` 与 `isConst` 位置对齐（`FnSig`/`BcFn.typeParams` 仍按 FC-7 过滤），统一 Pass 1/2 `coreImplId` 约束后缀；`effect_inferencer.ts` 同步位置对齐与 `unifyImplTarget` 常量匹配；补齐 `E0106-N104/N105/P30`、`E0201-N86`、`E0202-N155/N156/N157/P33`、`flow_summary_tests` `T63` 与 `exec_tests` #199。
+  - **`D387`**：`jrt.ts` `Cell` 增 `preserveExcl` 只读标志（默认 `false`），`gen.ts:2683` 仅为 `ensures` `"result"` 槽透传 `true`（失败拆栈仍由 `abortReturnOnFault` 释放）；补齐 `exec_tests` #200（含 `result` 只读重借、`old`、`mut dyn`、`mut []i64 ! E`、元组、普通 `mut` 形参/闭包借用捕获反向对照、`CONTRACT_VIOLATION` 零泄漏与 `--unchecked` 双独占冲突）与 `jrt_tests` #145。
+- **提交态实测验证（`eeb03cf4`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 253.1s；`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **48/48**、`regress --catalog` 一致、`skip_gate` `capability = 0`、`formal_diff` `133/133` + `238/238`）。
+  - `patch_census.py`（`HEAD` vs `develop`）：`S=78 (+0) F=29 (+0) T=5 (+0) R=237 (+0) W=123 (+0) K=47 (+0) G=12 (+0)`。
+  - 新种子模糊（`seed=618269000`, `n=3000`，登记于批次 `fuzz_seeds.json`）：常规档与 `--gc-audit=stress` 档均 2052 变异体、455,706 步、R5b **0**、健全性缺陷 **0/0**、审计缺陷 **0**。
+  - 5 项导出副本撤回变异：`M1a`（杀 17 例）、`M1b`（杀 7 例）、`M2a`（杀 5 例）、`M2b`（杀 `E0202-P33` + `flow_summary_tests` T63）、`M3`（杀 `exec_tests` #200）全部精准杀伤。
+- **台账更新**：`docs/ledger/compiler.md` 中 `D381`、`D386`、`D387` 已更新为“待验收”并追加状态轨迹。
+- **详见任务日志**：[`docs/log/tasks/T-20261207-pre-c99-red-majors.md`](../log/tasks/T-20261207-pre-c99-red-majors.md)。
