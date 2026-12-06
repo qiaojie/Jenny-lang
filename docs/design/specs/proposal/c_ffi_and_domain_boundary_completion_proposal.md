@@ -581,3 +581,66 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 | **Minor 4** | Minor | §8.5 `ForeignShadowArena` 缺少对未追踪裸内存藏入 `gc` 引用的检出 | 按 `R-5 = A`，在 §4.3 增加 `ptr_write_own`/`ptr_read_own` 的 `¬MayContainStrongGc(T)` 静态门禁（`E0613`），并在 §8.5 增补 `jrt` **`[FFI_UNTRACED_GC_REF]`** 预言机。 |
 | **Minor 5** | Minor | `FFI-P6` 真实检查器漏洞未登记进 `docs/ledger/compiler.md` | 核对当前最大号（`D384`）后，已将 `FFI-P6` 正式登记入 [`docs/ledger/compiler.md`](../../../ledger/compiler.md#d385) 为 **`D385`**（退役条件：`S4.1a` 关闭），并在 §1.2 / §10.3 回链。 |
 | **Minor 6** | Minor | §1.1 第 2 条繁体“雙轨”错别字；§9 N1 期望码前提不清 | §1.1 修正为“双轨”；§9 N1 更新为无词法 `mask [Unsafe]` 一律报 `E0611`（包未授权写 `mask` 报 `E0204`）。 |
+
+---
+
+## 附录 D：`v3.1` 定点复核（claude-acceptance，2026-12-06）
+
+> 复核对象：`9407bd34`。逐项核对附录 C 的对账表与正文改动，并做实测。**结论：附录 B 的 13 项中 12 项已闭合，B-2 只闭合了一部分；复核新发现 Major 1 项、Minor 2 项，另新增待裁定项 `R-2b`/`R-2c`（D.6）。修订到 `v3.2` 后，整案即可交用户拍板。** 附录 C.1 记录的 `R-1`～`R-6` 用户裁定，已由用户于 2026-12-06 向复核线直接确认。
+
+### D.1 已闭合
+
+- **B-1**：§3.1、§3.2、§3.3、§8.2、§8.4、`Q3` 已统一为 `NonView` 内层规则，与 `P-39 v1.1` 一致；`W0304` 已在 R15 登记，复用合理。
+- **M-1、M-3、M-4、M-5** 及 Minor 1～6：均按对账表落实。`borrow_slice<H, …>` 删掉约束后与 `R08 §2.6` 一致；`E0610`～`E0613` 不撞号；`D385` 已登记，`FFI-P6` 复现描述准确。
+- **M-2**：§10.3 已逐句写出 `R04 §5.2`、`§5.3` 的改写文本。
+- **B-2（`CStr`/`WCStr` 部分）**：改为持 `[]u8` / `[]u16` 后，按结构归纳成立。
+
+### D.2 B-2 遗留（Major）：`std.ffi` 里的 `CString`/`CStr`/`WCString`/`WCStr.as_ptr` 仍然写不出来
+
+`v3.1` 去掉了函数头 `mask`，改为“调用点须在 `mask [Unsafe]` 块内，与 `Vec.as_ptr` 同机制”。但 `Vec.as_ptr` 是内建方法，`CString` 等是 `std.ffi` 里用 `.jn` 实现的普通类型：
+
+1. 方法体只能写成 `mask [Unsafe] { return self.buf.as_ptr() }`，而按 §4.1 第 3 条，带 `FfiLoan` 的裸指针经 `return` 逃出 `mask` 块要报 `E0207`；
+2. 按 `R-2`，`Unsafe` 在最近的 `mask` 块出口就被消解，语言里也没有“调用方必须处在 `mask` 内”的函数级标记（没有 `unsafe fn`，函数头 `mask` 也已禁止），`E0611` 无法知道调用 `CString.as_ptr` 属于不安全操作。
+
+**建议**：二选一。(a) 把这四个 `as_ptr` 连同 `std.ffi` 的受控原语登记为编译器白盒内建（写明登记位置，例如 `R17` 或 `WHITE_BOX` 清单，以及 `E0611` 依据哪张表判定），与 `Vec.as_ptr` 同表；(b) 规定这类 `std` 包装方法返回不带 `FfiLoan` 的指针，由使用方在解引用时自行担保（`A0`），同时去掉“调用点须在 `mask` 内”的要求。不论选哪种，§10.1 `E0611` 的触发条件都要写明“受控原语”的判定来源。另见 D.6 `R-2b`：引入声明级不安全 API 标记后，可以用普通 `std` 代码闭合本条，不必走 (a) 或 (b)。
+
+### D.3 新发现（Major）：`R-5` 的 GC 门禁可以经视图投影绕过
+
+`E0613` 只加在 `ptr_write_own` / `ptr_read_own` 上。§4.2 的 `ffi.mut_slice_from<T: NonView>(p: raw(mut) T, len) -> mut []T`、`borrow_mut_slice` 取 `T = gc Node`（或含 `gc` 字段的值类型）时，得到的 `mut []gc Node` 可以经普通下标赋值 `s[i] = g` 把强引用写进 GC 看不见的外源内存；只读的 `slice_from` / `borrow_slice` 也能把未追踪内存里的 `gc` 引用读出来再 `clone`。这与 §3.3、`P-39` §3.3.2 所说的“即使作者漏写 `Phantom<T>` 也在写入点静态拦死”不符。
+
+**建议**：把 `¬MayContainStrongGc(T)`（`E0613`）扩展到全部“裸指针 → 视图”投影原语（`slice_from`、`mut_slice_from`、`borrow_slice`、`borrow_mut_slice`），`[FFI_UNTRACED_GC_REF]` 也覆盖经视图的写入；并在 §4.3 列明这一门禁覆盖的完整原语清单。
+
+### D.4 Minor
+
+1. **文法触点缺项**：`R-2` 禁止函数头 `mask [Unsafe]`，但现行 `R14` 有 `MaskClause` 产生式（`FnDecl` 头部，编译器 `production_probes.ts`、`fn_contract` 都在用）。§10.3 的文法条目没有列出它要删除还是只限制 `Unsafe`；若保留产生式，也要写明函数头 `mask` 写其他标签时怎么处理。
+2. **诊断登记文字**：放开 `raw heap U`、`raw (U?)`、`raw raw? U` 之后，R15 `E0304`/`E0305` 的触发条件（“引用构造器直接嵌套 / 直接内层为 `T?`”）要写出 `raw` 例外，§10.3 目前只提到 `R02 §8.2` 的矩阵。
+
+### D.5 实测记录
+
+- `D386` 已复现：`ConstBuf<i64, 4>` 在只读绑定上调 `clear()`、在活跃切片期间调 `clear()`，`check` 均 0 诊断，`run` 报 `[STALE_REF]`；去掉 `const N` 并补全字面量泛型实参后，同一程序准确报 `E0202` 与 `E0106`。台账定为 🔴 Major 合理。
+- `D387` 已复现：带 `ensures true` 的 `as_mut_slice`，`check` 0 诊断，`run` 报 `EXCLUSIVE_VIOLATION`。
+- 附带：去掉 `const N` 而字面量不写泛型实参（`ConstBuf { backing: Vec.new() }`）时，`check` 抛 `TyCoverageError`，属于已开放的 `D331`，不另登记。
+
+### D.6 新增待裁定项 `R-2b`：声明级不安全 API 标记（用户 2026-12-06 同意列入 `v3.2`）
+
+**背景**：`R-2 = A` 规定不安全操作必须写在块级 `mask [Unsafe]` 内，禁止函数头 `mask`，`Unsafe` 不再沿调用链上传。由此产生的后果是：一个函数只要把自己的不安全操作都包进 `mask` 块，对调用方而言就是安全函数，语言没有办法表达“本函数有前置条件，调用方须自行担保”（相当于 Rust 的 `unsafe fn`）。例如：
+
+```jenny fragment
+// R-2 = A 下这是“安全”函数，任何纯安全包都能调用；i 越界即未定义行为，调用点没有任何标记
+pub fn byte_at(p: raw u8, i: isize) -> u8 {
+    mask [Unsafe] { return p.byte_offset(i).read() }
+}
+```
+
+D.2 中 B-2 的遗留问题（`CString`/`CStr`/`WCString`/`WCStr.as_ptr` 无法要求调用方位于 `mask` 块内）也出自这里。
+
+| 选项 | 内容 | 代价 |
+| :---: | :--- | :--- |
+| **A（推荐）** | 新增声明属性 `@unsafe_api("前置条件说明")`：附着在 `FnDecl` 上，`.jni` 必写（`.jn` 可省略沿用，两侧都写须一致，`E0114`），理由必填且非空（否则 `E0112`），汇入 `spindle audit`。① 调用带 `@unsafe_api` 的函数或方法本身算一次不安全操作，受 `E0611` 约束（调用点须位于词法 `mask [Unsafe]` 块内）；② 函数体内的不安全操作仍须写在块级 `mask` 中，与 `R-2 = A` 不冲突，不恢复函数头 `mask`；③ 带 `@unsafe_api` 的方法可以把体内产生的 `FfiLoan` 经返回值交给调用方所在的 `mask` 块（借用流向按 `Place(self) -> ret` / `In(p) -> ret` 记入 `FlowImpl`），调用方块出口照常拦截逃逸；④ 所在包须授予 `"Unsafe"`（同 `E0612` 口径）。 | 新增一项属性（`R16`）与相应检查；`E0611` 的触发条件扩展为“受控原语 ∪ 带 `@unsafe_api` 的函数” |
+| **B** | 不新增标记，B-2 采用 D.2 方案 (b)：`std` 包装方法返回不带 `FfiLoan` 的指针，前置条件只写在文档中 | 有前置条件的函数在语言层没有任何标记，审计只能逐个检查 `mask` 块 |
+
+**采用 A 后的直接收益**：`CString.as_ptr` 等可以写成普通 `std` 代码（`@unsafe_api` + 体内 `mask` 块 + 借用交给调用方），D.2 的遗留问题随之闭合，无须把它们登记为编译器内建。该属性与“签名不写效果”的原则不冲突：它是与 `@safe` 同类的审计担保属性，不是效果声明。
+
+**附带子问题 `R-2c`**：`R-2` 只禁止函数头 `mask [Unsafe]`，而现行 `R14` `MaskClause` 是通用产生式，`C01 §8.2` 的 `mask [Lock]` 也允许写在函数头。须裁定 (a) 只禁 `Unsafe`、`mask [Lock]` 照旧；还是 (b) 统一只允许块级 `mask`。复核线倾向 (a)（改动面小，`Lock` 的取舍留给 `C01` 评审），但无论选哪种，都要在 §10.3 的文法触点中写明。
+
+**修订要求**：`v3.2` 将 `R-2b`、`R-2c` 列入 §12 待裁定项（给出推荐），拍板后再同步 §4.1、§5.3、§5.4、§10.1（`E0611` 触发条件）、§10.2（`R16` 登记）与 §10.3。

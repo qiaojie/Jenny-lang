@@ -438,3 +438,21 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 | **Minor 2** | Minor | §3.3.2 `DropEff` 与 `P-02` `ffi.drop_in_place`（`drops = "T"`）两条通路关系及是否重计未写明 | 在 §3.3.2 第 1 条明确 `DropEff` 为集合并集（$A \cup A = A$ 幂等绝不重计），`Phantom<T>` 保作用域出口析构效果（含调外部 C 释放函数场景），`drop_in_place` 覆盖 `clear`/`truncate` 等普通方法。 |
 | **Minor 3** | Minor | §3.2.1 第 2 条对 `W0203` 措辞不清，且未写明漏写 `own` 报哪个码 | 在 §3.2.1 第 2 条精确写明：`UniqueMove`/`SharedValue`/未定泛型 `T` 必须写 `yield own expr`（漏写报 `E0211_IMPLICIT_MOVE_FORBIDDEN`）；具体 `TrivialCopy` 直接写 `yield expr`，具名位置多写 `own` 报 `W0203_REDUNDANT_OWN`。 |
 | **Minor 4** | Minor | `insert` 同时满容且越界时的检查先后顺序未规定 | 在 §3.1.2 与 `P39-Q2` 明确规定：`insert` 与 `try_insert` 均**先校验 `0 <= index <= self.len()` 越界报 `INDEX_OUT_OF_BOUNDS`**，下标合法后再判满容。 |
+
+---
+
+## 附录 C：`v1.1` 定点复核（claude-acceptance，2026-12-06）
+
+> 复核对象：`9407bd34`。**结论：附录 A 的 M-1～M-3 与 Minor 1～4 全部闭合；剩余 1 项须随 `P-02 v3.2` 同步修订，另有 1 处文字小问题。** 附录 B.1 记录的 `R-1`/`R-5`/`R-6` 用户裁定，已由用户于 2026-12-06 向复核线直接确认。
+
+### C.1 已闭合
+
+- **M-1**：§3.1.3 改为 `{ inline_buf, heap_buf, spilled }` 结构体布局，只经 `mut self` 字段访问，符合 `R08 §4.2`；探针 6 和 P3 都写明了“修好 `D386` 之后”这个前提。复核线实测 `D386` 属实（见 `P-02` 附录 D.5），把它列为 `P39-1` 的前置条件是正确的。
+- **M-2**：去掉了“结构上保证”一类的说法，N4 期望码与 `R-1` 一致。
+- **M-3**：`push`/`insert -> void` 满容报故障，`try_push`/`try_insert` 返回现行 `SlotPut<T>`（`Placed(isize)` / `Full(T)`，已核对 `slots.jni`），对可空的 `T` 没有歧义。
+- **Minor 1～4**：`Phantom<T: NonView>`、`DropEff` 集合幂等、`yield own` 规则、`insert` 先查下标再查容量，均已写明。
+
+### C.2 须同步修订
+
+1. §3.3.2 第 2 条说“即使作者漏写 `Phantom<T>`，也会在调用写入原语处被静态拦截”。`P-02` 附录 D.3 指出，这条门禁能经 `mut_slice_from` / `borrow_mut_slice` 视图投影绕过；请随 `P-02 v3.2` 补全门禁覆盖的原语后，再保留这句话。
+2. 文字：§3.1.3 `SmallVec.push` 上的 `ensures self.spilled || !self.spilled` 是恒真式，没有约束作用（像是排查 `D387` 时留下的），建议删掉。溢出搬迁循环反复调用 `remove(0)`，复杂度是 O(N²)，示例可以改成按顺序整体搬移，或注明这只是示意写法。
