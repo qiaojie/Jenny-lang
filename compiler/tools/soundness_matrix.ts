@@ -5726,6 +5726,21 @@ function main(argv: readonly string[]): number {
     }
     return 0;
   }
+  // 切片 C 离线双树逐节点对拍（tools/solver_diff.ts）：只读写出全部矩阵单元源码 JSONL（含 SH/ 88 格 + E28 + E29）
+  const emitUnitsPath = argv.find((a) => a.startsWith("--emit-units="))?.slice("--emit-units=".length);
+  if (emitUnitsPath !== undefined) {
+    const typeEntries = [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...shellTypeCells(), ...slotWriteTypeCells(), ...handleMoveViewCells(), ...arenaTypeCells()];
+    const ruleEntries = [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...arenaRuleCells(), ...tupleRuleCells()];
+    const lines: string[] = [];
+    for (const { cell, unit } of typeEntries) {
+      lines.push(JSON.stringify({ id: `matrix/type/${cell.id}`, files: unit.files }));
+    }
+    for (const { cell, unit } of ruleEntries) {
+      lines.push(JSON.stringify({ id: `matrix/rule/${cell.id}`, files: unit.files }));
+    }
+    fsWrite(emitUnitsPath, lines.join("\n") + "\n");
+    return 0;
+  }
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells(), ...arenaViewCells()], verbose) : empty;
   const type = only === undefined || only === "type"
