@@ -71,3 +71,15 @@
   - **修法：** 最终仍抛异常的单元一律判 E23、E34 失败，不论 E31 选没选，并补测试锁。
   - **复核方式：** 重放 X1。
 - **顺手处理（不阻塞）：** 报告 §5 的 N1～N5，即共享束耗时列的意思、E32 分类逻辑是复制的、`exec_tests` 丢了单条超时、D33 重试时 E36 重复计数、设计卡状态。
+
+### 返工修复汇总（2026-12-06，`agy-code`）
+
+- **状态**：🔎 返工修复自检通过（按用户指示仅跑定向单测与双向 `tsc`，未重跑全量回归）
+- **修复内容**：
+  - **R1（根本解决）**：拆分无副作用 `compiler/tools/corpus_bundle_lib.ts`（`runSharedCorpusPass` 纯函数）+ 薄入口 `corpus_bundle.ts`（并同步将 `corpus_bundle_lib.ts` 纳入 `E16X_FULL_TRIGGERS`）；Pass 1 中无论是否选中 `E31`，最终仍抛异常的单元一律令 `E23`、`E34`（及规范语料崩时的 `E31`）判红并输出 `检查器抛异常 N 个单元：<首个 id>…`，不再误标为 `D33 失败`。
+  - **N4（根本解决）**：`ty_audit_lib.ts` 新增 `discardUnit()`，D33 探阶段抛错后重试前撤回未定论的单元与写入计数，彻底消除 `E36` 重复计数。
+  - **N1 / N2 / N5**：`regression_catalog.md` 补注共享束耗时列语义；`classifyGridCase` 补注 `2026-11-06_conversion_grid_v2_run.ts` 出处与同步义务；设计卡卷首状态已更新。
+- **定向验证**：
+  - `node tools/tests/corpus_bundle_test.ts`：**4 / 4 通过**（锁定 `R1a` X1 同构、`R1b` 无 `E31` 组合、`R1c` 检查器真崩、`N4` D33 重试去重；已同步接入 `regress_efficiency_test.ts` `4g`）；
+  - `npx --prefix compiler tsc -p tools/tsconfig.json` & `npm --prefix compiler run typecheck`：**0 错误**。
+

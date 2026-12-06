@@ -180,6 +180,7 @@ export const E16X_FULL_TRIGGERS: readonly string[] = [
   "compiler/tools/spec_corpus.ts",
   "compiler/tools/regress.ts",
   "compiler/tools/corpus_bundle.ts",
+  "compiler/tools/corpus_bundle_lib.ts",
   "compiler/tools/state_scan.ts",
   "compiler/tools/state_guard.ts",
 ];

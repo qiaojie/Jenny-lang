@@ -82,3 +82,22 @@ Error [ERR_MODULE_NOT_FOUND]: Cannot find module '.../compiler/tests/cli_inproc.
 ## 6. 流程摩擦
 
 - 无阻塞性摩擦。执行 Mut 2 时首跑因 `skip(rule, category, site)` 参数顺序写反导致未触发 `E34`，核对 `skip_audit.ts` 签名更正后重跑立即精准拦截（15789 条新发现）。
+
+## 7. 验收返工修复记录（2026-12-06，针对 `2e183ae4` 验收报告）
+
+针对 [`2026-12-06_regress_efficiency_batch2_acceptance.md`](../../tests/2026-12-06_regress_efficiency_batch2_acceptance.md) 提出的 R1 与 N1/N2/N4/N5 完成修复（均为**根本解决**）：
+
+1. **R1（阻塞，共享束绝不吞异常）**：
+   - 将 `corpus_bundle.ts` 拆为无副作用纯逻辑模块 [`compiler/tools/corpus_bundle_lib.ts`](../../../compiler/tools/corpus_bundle_lib.ts) + 3 行无条件薄入口 [`compiler/tools/corpus_bundle.ts`](../../../compiler/tools/corpus_bundle.ts)（同时将 `corpus_bundle_lib.ts` 补入 `E16X_FULL_TRIGGERS`）。
+   - Pass 1 抽为纯函数 `runSharedCorpusPass(selected, batches, tyGate, checkFn)`（生产代码零测试开关）：无论是否选中 `E31`，凡最终仍抛异常的单元（含 D33 关闭后重试仍抛错者）一律记入 `pass1Crashes` 并令 `E23`、`E34`（及规范语料崩时的 `E31`）判红，摘要统一输出 `检查器抛异常 N 个单元：<首个 id>…`（不再将检查器真崩误报为 `D33 失败`）。
+2. **N4（D33 重试不重复计 `E36`）**：
+   - 在 [`compiler/tools/ty_audit_lib.ts`](../../../compiler/tools/ty_audit_lib.ts) 新增 `discardUnit()`，在 D33 首次抛错后重试前撤回该次未定论的单元与写入计数，保证 `E36` 单元数与写入数严格只计一次。
+3. **N1 / N2 / N5**：
+   - N1：[`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) 卷首注明共享束模式下 `E23`/`E31`/`E34` 显示 Pass 1 墙钟、`E36` 显示共享束总时长（耗时重叠不可加，需独立耗时传 `--no-bundle`）。
+   - N2：`corpus_bundle_lib.ts` `classifyGridCase` 函数头注明对齐 `docs/tests/2026-11-06_conversion_grid_v2_run.ts` 与同步义务。
+   - N5：[`docs/plan/2026-12-06_regress_efficiency_batch2_plan.md`](../../plan/2026-12-06_regress_efficiency_batch2_plan.md) 卷首状态更新为待验收复核。
+   - N3（`exec_tests` 进程内调用无单条 `timeout: 60_000`）：进程内执行本质无子进程超时，保持现行设计（已由上层测试进程超时与 E38 兜底）。
+4. **定向验证（按用户要求不重跑全量回归）**：
+   - 新增 [`tools/tests/corpus_bundle_test.ts`](../../../tools/tests/corpus_bundle_test.ts)（并挂载至 `regress_efficiency_test.ts` `4g`）：**4 / 4 通过**（锁定 `R1a` X1 同构、`R1b` 无 `E31` 组合、`R1c` 检查器真崩不误标 D33、`N4` D33 重试零重复计数）；
+   - `npx --prefix compiler tsc -p tools/tsconfig.json` & `npm --prefix compiler run typecheck`：**0 错误**。
+

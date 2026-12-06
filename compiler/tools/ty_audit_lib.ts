@@ -77,12 +77,14 @@ export function createTyGateAccumulator() {
   const conflictSites: string[] = [];
   const flipSites: string[] = [];
   let curWrites = new Map<Expr, (TypeExpr | null)[]>();
+  let curWritesCount = 0;
 
   const site = (unitId: string, e: { span: { startLine: number; startCol: number } }): string =>
     `${unitId}:${e.span.startLine}:${e.span.startCol}`;
 
   const hook = (e: Expr, _prev: TypeExpr | undefined, next: TypeExpr | null): void => {
     writesTotal += 1;
+    curWritesCount += 1;
     const arr = curWrites.get(e);
     if (arr === undefined) curWrites.set(e, [next]);
     else arr.push(next);
@@ -91,8 +93,17 @@ export function createTyGateAccumulator() {
   return {
     beginUnit(): void {
       curWrites = new Map();
+      curWritesCount = 0;
       unitsTotal += 1;
       tyWriteAudit.cb = hook;
+    },
+    /** 撤回当前尚未结束的单元计数（供 D33 探阶段抛错后关闭探针重跑同一单元时去重，避免 N4 重复计单元/写入） */
+    discardUnit(): void {
+      tyWriteAudit.cb = null;
+      unitsTotal -= 1;
+      writesTotal -= curWritesCount;
+      curWrites = new Map();
+      curWritesCount = 0;
     },
     endUnit(unitId: string, checkerThrew = false): void {
       tyWriteAudit.cb = null;

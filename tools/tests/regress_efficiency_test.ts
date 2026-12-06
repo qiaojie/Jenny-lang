@@ -18,6 +18,7 @@ import { heavyGateLockPath, readHeavyGateLock, restoreReclaimedLock, withHeavyGa
 import { E16X_FULL_TRIGGERS, needsFullCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
 import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress_schedule.ts";
 import { runJennyInProcess } from "../../compiler/tests/cli_inproc.ts";
+import { runCorpusBundleUnitTests } from "./corpus_bundle_test.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -140,11 +141,12 @@ function caseCliFlagsAndTriggers(): void {
     "compiler/tools/spec_corpus.ts",
     "compiler/tools/regress.ts",
     "compiler/tools/corpus_bundle.ts",
+    "compiler/tools/corpus_bundle_lib.ts",
     "compiler/tools/state_scan.ts",
     "compiler/tools/state_guard.ts",
   ];
-  expect("2b E16X_FULL_TRIGGERS 名单恰好为 9 个敏感入口且逐一触发 needsFullCrossCheck",
-    E16X_FULL_TRIGGERS.length === 9 &&
+  expect("2b E16X_FULL_TRIGGERS 名单恰好为 10 个敏感入口且逐一触发 needsFullCrossCheck",
+    E16X_FULL_TRIGGERS.length === 10 &&
     expectedTriggers.every((p) => E16X_FULL_TRIGGERS.includes(p) && needsFullCrossCheck([p])),
     JSON.stringify(E16X_FULL_TRIGGERS));
 
@@ -290,6 +292,10 @@ function caseBatch2InProcAndBundleParity(): void {
     rgBundled.status === 0 && rgPlain.status === 0 && diffs.length === 0,
     `bundled=${rgBundled.status} plain=${rgPlain.status} diffs=${diffs.join("; ")}`,
   );
+
+  // 4g R1 异常传播与 N4 重试去重纯函数单测
+  const { passed: cbPassed } = runCorpusBundleUnitTests();
+  expect("4g corpus_bundle R1 异常传播与 N4 重试去重 4 条断言全部通过", cbPassed === 4, `cbPassed=${cbPassed}`);
 }
 
 try {

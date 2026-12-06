@@ -2,7 +2,7 @@
 
 > **状态**：现行（2026-10-28 建立，[计划](../../../plan/archive/regression_catalog_plan.md)）。
 > **定位**：改动或新增规范时的回测入口。**只做索引**：用例的程序形态、期望与推导链都留在原出处，本清单只写 ID、出处与归属，不复制内容。
-> **运行**：`node compiler/tools/regress.ts` 跑 §1 全部可执行项并与基线对比（命中 `{E23, E31, E32, E33, E34, E36}` 中 ≥2 项时默认启用 `tools/corpus_bundle.ts` 共享全语料检查束，传 `--no-bundle` 可逐项独立运行对照）；`node compiler/tools/regress.ts --catalog` 校验 §5 各出处的用例 ID 都已在 §3 或 §4 登记。
+> **运行**：`node compiler/tools/regress.ts` 跑 §1 全部可执行项并与基线对比（命中 `{E23, E31, E32, E33, E34, E36}` 中 ≥2 项时默认启用 `tools/corpus_bundle.ts` 共享全语料检查束，此时表格中 E23/E31/E34 耗时列为共享束 Pass 1 墙钟、E36 为共享束总时长，各项耗时重叠而非可加；传 `--no-bundle` 可逐项独立运行对照并获取单套件耗时）；`node compiler/tools/regress.ts --catalog` 校验 §5 各出处的用例 ID 都已在 §3 或 §4 登记。
 > **纪律**：见 [AGENTS.md](../../../../AGENTS.md) §3.3 第 4 条。
 
 ---
