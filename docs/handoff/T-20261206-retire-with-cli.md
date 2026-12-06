@@ -90,3 +90,21 @@
 
 1. 写任务日志 `docs/log/tasks/T-20261206-retire-with-cli.md`，每项修复标明是根本解决还是临时补丁；在本文末写 `## 完成情况汇总`。提交带 `Agent:`、`Task:` 标记。
 2. 告诉用户结果，交 claude-acceptance 独立验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-12-06
+- **分支与提交：** `T-20261206-retire-with-cli`（worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261206-retire-with-cli`），实现提交 **`8f68b9bc`**（任务日志与本汇总随后续 `docs(tasks)` 提交）
+- **详细记录：** [`docs/log/tasks/T-20261206-retire-with-cli.md`](../log/tasks/T-20261206-retire-with-cli.md)
+
+### 逐项交付（全部为根本解决，零临时补丁）
+
+- **A. `spec_corpus.ts`**：删除 `--with-cli` 模式与全量逐条起进程一遍；`crossCheck` 收敛为 `"full" | "fast"`，两档均跑 16 条 CLI 壳抽检，汇总行统一为 `N 条 × K 遍（…）+ CLI 壳抽检 16 条差异 0`；`--dump` 移除 `cli` 字段；传入 `--with-cli` 报退役提示退出 2。
+- **B. `regress.ts` + F1**：删除 `--with-cli`（传入报退役提示退出 2）；将 `SERIAL_TAIL_IDS` / `scheduleRegressIds` 抽至独立叶子模块 `compiler/tools/regress_schedule.ts`，`regress.ts` 移除路径比较守卫恢复无条件 `await main()`，软链接绝对路径调用 `regress.ts --only E3` 实测正常输出并退出 0。
+- **C. 编排器 + F2 / F3**：`gates.ts` 更名 `E16X_FULL_TRIGGERS` / `needsFullCrossCheck`，敏感入口升 `--full`，`RegressFullMode` 收敛为 `"fast" | "full"`，`regressModeLabel` 兼容旧值 `"with-cli"` 映射为 `regress --full`；`state_machine.ts` 保留读旧键兼容、不再写旧键；`store.ts` F2 归还分支改用 `linkSync`（`restoreReclaimedLock`）并在 rename 前二次校验 token；F3 对齐 `prompts.ts`（完整 7 个入口）与其余旧注释。
+- **D. 单测与实测**：双类型检查 0 错误；`regress_efficiency_test.ts` **26 / 26**、`orchestrator_v1_test.ts` **305 / 305**、`orchestrator_v1_1_test.ts` **242 / 242**；`regress.ts --catalog` **314 / 314 一致**；`regress.ts` **47 / 47**（364.9s）；`regress.ts --full` **47 / 47 + `E16x --full` 3115 × 5 遍 + CLI 16 条抽检差异 0**（`E16x` **70.2s** vs 退役前同机 `--with-cli` 788s，下降 91.1%；整轮 420.9s）；双 CLI 传 `--with-cli` 均退出 2。
+- **E. 文档同步**：同步 `acceptance_sop.md`、`implementation_sop.md`、`agent_collaboration.md`、`agent_orchestrator_design.md`、`regression_catalog.md`、`tools/README.md` 与 `docs/plan/todo.md`，`--with-cli` 全局检索仅剩退役提示、旧键兼容与历史修改记录。
+- **`preflight.ts`**：随本汇总提交后核验退出码 0。
