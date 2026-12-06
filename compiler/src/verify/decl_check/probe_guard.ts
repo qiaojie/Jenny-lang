@@ -44,10 +44,9 @@ export const probeGuard = (dc: DeclCheckCtx, e: Expr, run: () => void): void => 
   count(dc.ledger.out, ARR);
   count(dc.ledger.typeIdEntries, ARR);
   count(dc.ledger.gatedPending, ARR);
-  for (const m of [dc.ledger.callInst, dc.ledger.ctorInst, dc.ledger.assocAmbig]) count(m, ["set", "delete"]);
-  for (const m of [dc.ledger.assocOverlap, dc.ledger.reportedConstCycles]) count(m, ["add", "delete", "clear"]);
+  count(dc.ledger.reportedConstCycles, ["add", "delete", "clear"]);
   const fields = all.map((x) => [x.ty, x.coerce, x.inst] as const);
-  const sk0 = skipEvents().length, iu0 = dc.ledger.instUndet, ns0 = dc.state.newStackOperand;
+  const sk0 = skipEvents().length, ns0 = dc.state.newStackOperand;
   probeBegin();
   try {
     run();
@@ -56,9 +55,9 @@ export const probeGuard = (dc: DeclCheckCtx, e: Expr, run: () => void): void => 
     for (const r of restores) r();
   }
   const bad = all.findIndex((x, i) => x.ty !== fields[i]![0] || x.coerce !== fields[i]![1] || x.inst !== fields[i]![2]);
-  if (writes !== 0 || skipEvents().length !== sk0 || dc.ledger.instUndet !== iu0 || dc.state.newStackOperand !== ns0 || bad >= 0) {
+  if (writes !== 0 || skipEvents().length !== sk0 || dc.state.newStackOperand !== ns0 || bad >= 0) {
     const at = bad >= 0 ? `；字段被改：${all[bad]!.kind}（${all[bad]!.span.file}:${all[bad]!.span.startLine}）` : "";
-      throw new Error(`内部错误：探阶段在 ${e.kind}（${e.span.file}:${e.span.startLine}）产生效应（写入 ${writes} 次、skip ${skipEvents().length - sk0} 次${dc.ledger.instUndet !== iu0 ? "、instUndet 被改" : ""}${at}）`);
+      throw new Error(`内部错误：探阶段在 ${e.kind}（${e.span.file}:${e.span.startLine}）产生效应（写入 ${writes} 次、skip ${skipEvents().length - sk0} 次${at}）`);
   }
 };
 

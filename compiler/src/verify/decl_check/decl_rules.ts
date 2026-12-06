@@ -857,70 +857,8 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
     }
   }
 
-  // R8：泛型实例化结算——多趟归并后仍是占位（合一始终落空）的实参槽不可运行，
-  // 按 §10.7 第 2 项以 E0345 收口（`nn()`、`p.mm<T>()`、`W.az()` 未定向 T）
-  const undetSeen = new Set<string>();
-
-  const reportUndet = (e: Expr, ph: readonly boolean[] | undefined): void => {
-    if (ph === undefined || !ph.some((x) => x)) return;
-    const key = `${e.span.file}:${e.span.startLine}:${e.span.startCol}:${e.kind}`;
-    if (undetSeen.has(key)) return;
-    undetSeen.add(key);
-    diag(dc, E0345, "调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）", e.span);
-  };
-
-  // ph 对齐 [implArgs, dictArgs]——impl 层占位只在「形参是目标模式变量且匹配未绑定」
-  // 时记入（`W.az()` 的 T 无来源）；具体 impl 的 tpPos 回退槽不记
-  for (const [e, n] of dc.ledger.callInst) reportUndet(e, n.ph);
-
-  for (const [e, n] of dc.ledger.ctorInst) reportUndet(e, n.ph);
-
-  // 台账 D127 + D232（设计卡 FC-1）：全部调用、构造、泛型函数作值与泛型算符的实例化后复查统一收口到唯一入口
+  // 台账 D127 + D232（设计卡 FC-1）：全部调用、构造、泛型函数作值与泛型算符的实例化后复查统一收口到唯一入口（直接读 Core AST e.inst，退役 D41 四表）
   settlePostInstantiations(dc, (ty) => satisfiesTrait(dc, ty, "Boxable", new Map(), new Map()));
-
-  for (const [e, msg] of dc.ledger.assocAmbig) {
-    if (dc.ledger.assocOverlap.has(e)) continue;
-    if (dc.ledger.callInst.get(e)?.v.implId === undefined) diag(dc, E0518, msg, e.kind === "CallExpr" ? e.callee.span : e.span);
-  }
-
-  // R9-M5（next/01 §3.4）：泛型函数名作值而没有经 fn 期望类型实例化（无注解）——前导无从补，拒绝
-  {
-    const genericFns = new Set([...dc.in.idx.fns.values()].filter((f) => f.typeParams.length > 0).map((f) => f.name));
-    const scan = (body: unknown, bound: ReadonlySet<string>): void => {
-      const walk = (x: unknown, calleeSkip: unknown): void => {
-        if (Array.isArray(x)) { for (const y of x) walk(y, calleeSkip); return; }
-        if (x === null || typeof x !== "object") return;
-        const o = x as Record<string, unknown>;
-        if (o.kind === "IdentExpr" && x !== calleeSkip && typeof o.name === "string" && genericFns.has(o.name) && !bound.has(o.name)) {
-          if (!dc.ledger.callInst.has(x as Expr) && !errReportedAt(dc, (x as Expr).span)) {
-            diag(dc, E0345, `泛型函数 \`${o.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, (x as Expr).span);
-          }
-          return;
-        }
-        for (const k of Object.keys(o)) {
-          if (NON_CHILD_KEYS.has(k)) continue;
-          walk(o[k], o.kind === "CallExpr" ? o.callee : null);
-        }
-      };
-      walk(body, null);
-    };
-    const boundNames = (fn: FnDecl): Set<string> => {
-      const s = new Set<string>(fn.params.map((p) => p.name));
-      const col = (x: unknown): void => {
-        if (Array.isArray(x)) { for (const y of x) col(y); return; }
-        if (x === null || typeof x !== "object") return;
-        const o = x as Record<string, unknown>;
-        if ((o.kind === "VarStmt" || (typeof o.kind === "string" && (o.kind.endsWith("Pattern") || o.kind === "ClosureParam"))) && typeof o.name === "string") s.add(o.name);
-        for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) col(o[k]);
-      };
-      col(fn.body);
-      return s;
-    };
-    for (const it of dc.in.file.items) {
-      if (it.kind === "FnDecl" && it.body !== null) scan(it.body, boundNames(it));
-      if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) scan(m.body, boundNames(m));
-    }
-  }
 
   // S5e（覆盖不变式，S5 设计 §4 表第 10 类）：类型里内嵌的常量表达式（数组长度 `[N]T`、`[1 + 2]T`、`[sizeof<U>()]T`，
   // 常量实参 `W<(2 + 2)>`）也是值位置，期望类型为 `isize` 或对应常量形参的类型。它们的取值规则（E0344 等）由常量求值

@@ -14,6 +14,7 @@ import {
   type Inst,
   moduleKeyOf,
   NON_CHILD_KEYS,
+  typeChildren,
   type ModuleFile,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -54,14 +55,9 @@ export interface DeclCheckInputs {
 /** 效应账本：只经 effect(dc, …) 写入；每一项都受 probeGuard 监控 */
 export interface DeclCheckLedger {
   readonly out: SemaDiagnostic[];
-  readonly callInst: Map<Expr, Noted<CallInstNote>>;
-  readonly ctorInst: Map<Expr, Noted<readonly TypeExpr[]>>;
-  readonly assocAmbig: Map<Expr, string>;
-  readonly assocOverlap: Set<Expr>;
   readonly typeIdEntries: TypeIdEntry[];
   readonly gatedPending: { readonly span: SourceSpan; readonly where: string }[];
   readonly reportedConstCycles: Set<string>;
-  instUndet: readonly boolean[];
 }
 
 /** 栈式动态遍历状态：进入作用域前保存、退出时（含 try/finally）成对恢复 */
@@ -98,12 +94,6 @@ export function createDeclCheckCtx(
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
-// S5c-3：实例化的归并记账（检查器私有）；下游只读节点字段 `inst` / `coerce` / `iterFn`
-const notes = {
-  callInst: new Map<Expr, Noted<CallInstNote>>(),
-  ctorInst: new Map<Expr, Noted<readonly TypeExpr[]>>(),
-};
-
 const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
@@ -135,19 +125,6 @@ const typeIdEntries: TypeIdEntry[] = [];
 
 const ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
-/** §10.7 第 2 项：泛型实例化统一路径——显式实参 > 期望类型（对返回模式合一）> 按实参合一；
-    显式实参逐位校验种类（E0345）/未知名（E0347）；代入实参满足形参 bound / 类型集约束（E0515）。
-    返回各形参的代入实参（未代入位为占位形参名，后续按能力域/实参校验收口）。 */
-/** R8：最近一次 instantiateSig 的未定槽掩码——占位名与「绑定到同名类型」在结果里不可区分，
-    真正的判定要看合一是否落空（`nn()` 的 T 未定向是 E0345；`o<T>` 里 `id<T>(x)` 转发是合法） */
-const instUndet: readonly boolean[] = [];
-
-/** R9-M1（IT-5 第 2 条）：多候选关联函数调用点——任何一趟按期望类型选定（注解带 implId）即消解 */
-const assocAmbig = new Map<Expr, string>();
-
-/** 本调用的全部提供者目标两两重叠（已报 E0317）时不再另报 E0518。 */
-const assocOverlap = new Set<Expr>();
-
 /**
  * D107：去糖的遍历只做一次——按最外层入口（`synth` / `checkRules`）的动态范围记“这些节点本范围内已经遍历并去糖过”。
  * 嵌套进入（`synthRaw` 对子表达式的递归、`classifyOptChain` 给左侧定型）时，已遍历过的子树整棵跳过；没遍历过的只有另起绑定域的壳 / 闭包体，
@@ -161,7 +138,7 @@ const settleCover: Set<object> | null = null;
  * - **写入计数：** 全部效应表（诊断、五张注解表、模块级记账）的写方法在自检期间换成计数版，
  *   探阶段任何一次写入都算违例——覆写已有键、写入相同值也抓得到；
  * - **字段快照：** 文件内全部 Expr 节点的 `ty` / `coerce` / `inst` 按对象身份取快照，
- *   探后逐个比较（子节点、兄弟节点上的写入同样抓得到）；`instUndet` 按身份比较。
+ *   探后逐个比较（子节点、兄弟节点上的写入同样抓得到）。
  * 探阶段以空 env 求值——纯性不依赖 env，只验证“零效应”边界。
  */
 const probeAll: Expr[] | null = null;
@@ -248,14 +225,9 @@ const newStackOperand: Expr | null = null;
     },
     ledger: {
       out,
-      callInst: notes.callInst,
-      ctorInst: notes.ctorInst,
-      assocAmbig,
-      assocOverlap,
       typeIdEntries,
       gatedPending,
       reportedConstCycles,
-      instUndet,
     },
     state: {
       ctx,
@@ -269,13 +241,6 @@ const newStackOperand: Expr | null = null;
       probeAll,
     },
   };
-}
-
-/** 检查器内部：调用点 / 构造点实例化的归并记账（优先级与占位掩码），只给多趟求值的归并用；下游读节点的 `inst` */
-export interface Noted<T> {
-  readonly v: T;
-  readonly prio: number;
-  readonly ph?: readonly boolean[];
 }
 
 export const uOf = (dc: DeclCheckCtx, name: string): string => unameOfKey(declKeyOfDecl(dc.in.curModKey, name));
@@ -324,104 +289,75 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
   }
 };
 
-export const notePrio = (e: Expr, expected: TypeExpr | null): number =>
-  expected !== null || (e.kind === "CallExpr" && (e.typeArgs?.length ?? 0) > 0) ? 2 : 1;
-
-/** 占位掩码：实例化失败的槽回落为裸形参名（`args[i]` 为 `TypeName tps[i].name`）——
- *  多趟求值里推断信息不全的一趟产生占位，归并时让位给实解 */
-export const notePh = (dc: DeclCheckCtx, args: readonly TypeExpr[], tps: readonly { name: string }[]): boolean[] =>
-  args.map((a, i) =>
-      a.kind === "TypeName" && a.path.length === 1 && (a.segArgs[0]?.length ?? 0) === 0
-      && a.path[0] === tps[i]?.name && !dc.state.ctx.typeParams.has(a.path[0] ?? ""));
-
-/** 同优先级逐槽归并：占位槽让位给实解；两侧皆实解而不同 → 内部错误（返回 null） */
-export const mergeArgs = (dc: DeclCheckCtx, 
-  prev: readonly TypeExpr[], prevPh: readonly boolean[] | undefined,
-  nxt: readonly TypeExpr[], nxtPh: readonly boolean[] | undefined,
-  label: string, span: SourceSpan,
-): { args: TypeExpr[]; ph: boolean[] } | null => {
-  if (prev.length !== nxt.length) {
-      diag(dc, E0345, `内部错误：同一${label}的泛型实例化注解冲突（元数 ${prev.length} / ${nxt.length}）`, span);
-    return null;
-  }
-  const args = [...prev];
-  const ph = args.map((_, i) => (prevPh?.[i] ?? false) && (nxtPh?.[i] ?? false));
-  for (let i = 0; i < args.length; i++) {
-    if (tyNoteKey(prev[i]!) === tyNoteKey(nxt[i]!)) {
-      ph[i] = (prevPh?.[i] ?? false) && (nxtPh?.[i] ?? false);
-      continue;
-    }
-    if (nxtPh?.[i] === true && prevPh?.[i] !== true) continue;
-    if (prevPh?.[i] === true && nxtPh?.[i] !== true) {
-      args[i] = nxt[i]!;
-      ph[i] = false;
-      continue;
-    }
-    const cur = prev.map(tyNoteKey).join("|");
-    const nxtK = nxt.map(tyNoteKey).join("|");
-      diag(dc, E0345, `内部错误：同一${label}的泛型实例化注解冲突（${cur} / ${nxtK}）`, span);
-    return null;
-  }
-  return { args, ph };
-};
-
-// 调用点 / 构造点实例化写到 Core 节点的 `inst`（S5 设计 §3.1）；notes 只是检查器内部的归并记账
-export const putCallInst = (dc: DeclCheckCtx, e: Expr, n: Noted<CallInstNote>): void => effect(() => {
-  dc.ledger.callInst.set(e, n);
-  (e as { inst?: Inst }).inst = { ...e.inst, call: n.v };
+/** 单趟实例化直接写 Core AST `e.inst.call`（设计卡 §3.4，退役 D41 四表，受 probing 屏蔽） */
+export const writeCallInst = (e: Expr, note: CallInstNote): void => effect(() => {
+  (e as { inst?: Inst }).inst = { ...e.inst, call: note };
 });
 
-export const putCtorInst = (dc: DeclCheckCtx, e: Expr, n: Noted<readonly TypeExpr[]>): void => effect(() => {
-  dc.ledger.ctorInst.set(e, n);
-  (e as { inst?: Inst }).inst = { ...e.inst, ctor: n.v };
+/** 单趟实例化直接写 Core AST `e.inst.ctor`（设计卡 §3.4，退役 D41 四表，受 probing 屏蔽） */
+export const writeCtorInst = (e: Expr, args: readonly TypeExpr[]): void => effect(() => {
+  (e as { inst?: Inst }).inst = { ...e.inst, ctor: args };
 });
 
 export const putCallParamModes = (e: Expr, modes: readonly ("mut" | "own" | null)[]): void => effect(() => {
   (e as { inst?: Inst }).inst = { ...e.inst, callParamModes: modes };
 });
 
-export const noteCall = (dc: DeclCheckCtx, e: Expr, note: CallInstNote, ph: readonly boolean[], expected: TypeExpr | null): void => {
-  const prio = notePrio(e, expected);
-  const prev = dc.ledger.callInst.get(e);
-  if (prev === undefined || prio > prev.prio) {
-    putCallInst(dc, e, { v: note, prio, ph });
-    return;
+/** 单趟实例化未定形参失败关闭：存在未定槽时当场报 E0345（同起点去重，与原 D41 结算口径一致），不写入含占位的 e.inst */
+export const reportUndetInst = (dc: DeclCheckCtx, e: Expr, undet: readonly boolean[]): boolean => {
+  if (!undet.some((x) => x)) return false;
+  const dup = dc.ledger.out.some(
+    (d) =>
+      d.code === E0345 &&
+      d.span.file === e.span.file &&
+      d.span.startLine === e.span.startLine &&
+      d.span.startCol === e.span.startCol,
+  );
+  if (!dup) {
+    diag(dc, E0345, "调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）", e.span);
   }
-  if (prio < prev.prio) return;
-  const iLen = note.implArgs.length;
-  const prevAll = [...prev.v.implArgs, ...prev.v.dictArgs];
-  const nxtAll = [...note.implArgs, ...note.dictArgs];
-  const merged = mergeArgs(dc, prevAll, prev.ph, nxtAll, ph, "调用点", e.span);
-  if (merged === null) return;
-  if (prev.v.recvDicts !== note.recvDicts) {
-      diag(dc, E0345, `内部错误：同一调用点的分派形态注解冲突（recvDicts ${prev.v.recvDicts} / ${note.recvDicts}）`, e.span);
-    return;
-  }
-  putCallInst(dc, e, {
-    v: {
-      recvTy: prev.v.recvTy ?? note.recvTy,
-      implArgs: merged.args.slice(0, iLen),
-      dictArgs: merged.args.slice(iLen),
-      recvDicts: prev.v.recvDicts,
-      implId: prev.v.implId ?? note.implId,
-    },
-    prio,
-    ph: merged.ph,
-  });
+  return true;
 };
 
-export const noteCtor = (dc: DeclCheckCtx, e: Expr, args: readonly TypeExpr[], ph: readonly boolean[], expected: TypeExpr | null): void => {
-  const prio = notePrio(e, expected);
-  const prev = dc.ledger.ctorInst.get(e);
-  if (prev === undefined || prio > prev.prio) {
-    putCtorInst(dc, e, { v: args, prio, ph });
-    return;
-  }
-  if (prio < prev.prio) return;
-  const merged = mergeArgs(dc, prev.v, prev.ph, args, ph, "构造点", e.span);
-  if (merged === null) return;
-  putCtorInst(dc, e, { v: merged.args, prio, ph: merged.ph });
+/** 判断形参类型是否为未定裸形参（undet[i] === true）；若是则不向调用方作用域泄露未替换的被调形参名 */
+export const isBareUndetParam = (
+  pt: TypeExpr | null,
+  tps: readonly { readonly name: string }[],
+  undet: readonly boolean[],
+): boolean => {
+  if (pt === null || pt.kind !== "TypeName" || pt.path.length !== 1 || (pt.segArgs[0]?.length ?? 0) !== 0) return false;
+  const idx = tps.findIndex((tp) => tp.name === pt.path[0]);
+  return idx >= 0 && undet[idx] === true;
 };
+
+/** 基于 instantiateSig 返回的 undet 掩码判定替换前返回模式是否引用了任意未定形参（含 T.Item 投影；不按名字猜测，同名形参安全） */
+export const retUsesUndet = (
+  retPat: TypeExpr | null,
+  tps: readonly { readonly name: string }[],
+  undet: readonly boolean[],
+): boolean => {
+  if (retPat === null) return false;
+  const names = new Set<string>();
+  for (let i = 0; i < Math.min(tps.length, undet.length); i++) {
+    if (undet[i]) names.add(tps[i]!.name);
+  }
+  if (names.size === 0) return false;
+  const has = (t: TypeExpr): boolean => {
+    if (t.kind === "TypeName") {
+      if ((t.segArgs[0]?.length ?? 0) === 0 && names.has(t.path[0] ?? "")) return true;
+      return t.segArgs.some((seg) => seg.some(has));
+    }
+    if (t.kind === "TypeDyn") return t.target.segArgs.some((seg) => seg.some(has));
+    return typeChildren(t).some(has);
+  };
+  return has(retPat);
+};
+
+/** 占位判定（仅用于从类型数组识别未定形参，不含跨趟记账） */
+export const undetMaskOf = (dc: DeclCheckCtx, args: readonly TypeExpr[], tps: readonly { name: string }[]): boolean[] =>
+  args.map((a, i) =>
+    a.kind === "TypeName" && a.path.length === 1 && (a.segArgs[0]?.length ?? 0) === 0
+    && a.path[0] === tps[i]?.name && !dc.state.ctx.typeParams.has(a.path[0] ?? ""));
 
 export const expandTypeAlias = (dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | null => {
   if (t === null) return null;

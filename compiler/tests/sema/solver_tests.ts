@@ -7,10 +7,12 @@
 
 import assert from "node:assert/strict";
 import { coreOf } from "../../src/core/lower.ts";
-import { type Expr, type ModuleFile as CoreFile, type TypeExpr, type TypeName, type TypeParam } from "../../src/core/ast.ts";
+import { NON_CHILD_KEYS, type Expr, type ModuleFile as CoreFile, type TypeExpr, type TypeName, type TypeParam } from "../../src/core/ast.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { type SourceSpan } from "../../src/frontend/span.ts";
+import { checkModuleReport } from "../../src/sema/check.ts";
+import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 import { probeBegin, probeEnd } from "../../src/verify/skip_audit.ts";
 import { createDeclCheckCtx, type DeclCheckCtx } from "../../src/verify/decl_check/context.ts";
 import { E0312, E0313, E0345, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
@@ -1608,6 +1610,137 @@ test("C-2 二轮返工：Shift 遇浮点期望 f64 下推至左操作数并同�
   assert.deepEqual(codesOf(dc2), []);
   assert.equal(showType(dc2, a1.ty!), "u8");
   assert.equal(showType(dc2, sh2.ty!), "u8");
+});
+
+// ---------------------------------------------------------------------------
+// 42) 切片 C-3 端到端 AST 断言与 jrt 实跑：D308（TypeSetLit -> e.ty = T）
+// ---------------------------------------------------------------------------
+
+test("C-3 D308：类型集泛型体内字面量 e.ty 精确落为 TypeName(T)（含 x+1 / x==1 / x.total_cmp(1) / -1 / [1,x] / if）且 jrt 实跑通过", () => {
+  const src = [
+    "type SF = i64 | f64",
+    "fn generic_numeric<T: Numeric>(x: T) -> T {",
+    "  val y: T = x + 1",
+    "  if x == 1 { return y }",
+    "  if x < 2 { return y }",
+    "  return x",
+    "}",
+    "fn generic_float<T: Float>(x: T) -> T {",
+    "  val y: T = x + 1",
+    "  if x == 1 { return y }",
+    "  assert(x.total_cmp(1) == Ordering.Greater)",
+    "  return y",
+    "}",
+    "fn generic_sf<T: SF>(x: T, c: bool) -> T {",
+    "  val neg: T = -1",
+    "  val arr: [2]T = [1, x]",
+    "  val sh: T = if c { 1 } else { x }",
+    "  return arr[0] + sh + neg",
+    "}",
+    "fn run_d308() -> i64 {",
+    "  assert(generic_numeric(1) == 2)",
+    "  assert(generic_numeric(1.as<u8>()) == 2)",
+    "  assert(generic_numeric(1.0) == 2.0)",
+    "  assert(generic_float(2.5.as<f32>()) == 3.5)",
+    "  assert(generic_float(2.5) == 3.5)",
+    "  assert(generic_sf(2.5, false) == 2.5)",
+    "  assert(generic_sf(2.5, true) == 1.0)",
+    "  assert(generic_sf(5, false) == 5)",
+    "  assert(generic_sf(5, true) == 1)",
+    "  return 42",
+    "}",
+    "",
+  ].join("\n");
+  const parsed = parseSource(src, "d308_ast_test.jn");
+  assert.equal(parsed.parseErrors.length, 0, parsed.parseErrors.join("\n"));
+  const ast = parsed.inputs[0]!.ast;
+  const rep = checkModuleReport(ast);
+  assert.deepEqual(rep.diagnostics.map((d) => `${d.code}:${d.message}`), [], "D308 端到端检查应零诊断");
+
+  const core = coreOf(ast);
+  const targetFns = new Set(["generic_numeric", "generic_float", "generic_sf"]);
+  const litTys: { fn: string; raw: string; ty: string }[] = [];
+  const walk = (fnName: string, node: unknown): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) { for (const x of node) walk(fnName, x); return; }
+    const o = node as Record<string, unknown>;
+    if (o.kind === "TypeArray" || o.kind === "IndexExpr") {
+      if (o.kind === "IndexExpr") walk(fnName, o.target);
+      return;
+    }
+    if (o.kind === "LiteralExpr" && (o.litKind === "int" || o.litKind === "float")) {
+      const ty = o.ty as TypeExpr | undefined;
+      const tyStr = ty?.kind === "TypeName" ? ty.path.join(".") : String(ty?.kind);
+      litTys.push({ fn: fnName, raw: String(o.value), ty: tyStr });
+    }
+    for (const [k, v] of Object.entries(o)) {
+      if (!NON_CHILD_KEYS.has(k)) walk(fnName, v);
+    }
+  };
+  for (const item of core.items) {
+    if (item.kind === "FnDecl" && targetFns.has(item.name) && item.body !== null) {
+      walk(item.name, item.body);
+    }
+  }
+  assert.equal(litTys.length, 9, `应采集到 9 个受 T 约束的数值字面量，实得 ${JSON.stringify(litTys)}`);
+  for (const entry of litTys) {
+    assert.equal(entry.ty, "T", `D308 断言失败：${entry.fn} 中的字面量 ${entry.raw} 的 e.ty 应为 T，实得 ${entry.ty}`);
+  }
+
+  const ld = load(parsed.inputs);
+  const out = runOne(ld, "run_d308", () => ld.fns.run_d308!());
+  assert.equal(out.kind, "pass", `D308 jrt 实跑失败：${JSON.stringify(out)}`);
+});
+
+test("C-3 D347 端到端：比较位泛型 null 实参（f1/f2/f3）各报 E0345 且零叠报 E0312", () => {
+  const cases = [
+    "fn id<T>(x: T) -> T { return x }\nfn f() -> i64 { val b: bool = id(null) == null\n return 0 }\n",
+    "fn id<T>(x: T) -> T { return x }\nfn f() -> i64 { val b: bool = id(null) == 5\n return 0 }\n",
+    "fn id<T>(x: T) -> T { return x }\nfn f(o: i64?) -> i64 { val b: bool = id(null) == o\n return 0 }\n",
+  ];
+  for (let i = 0; i < cases.length; i++) {
+    const parsed = parseSource(cases[i]!, `d347_f${i + 1}.jn`);
+    assert.equal(parsed.parseErrors.length, 0);
+    const rep = checkModuleReport(parsed.inputs[0]!.ast);
+    const codes = rep.diagnostics.map((d) => d.code);
+    assert.ok(codes.includes(E0345), `f${i + 1} 应报 E0345，实得 ${codes.join(",")}`);
+    assert.equal(codes.includes(E0312), false, `f${i + 1} 不应叠报 E0312，实得 ${codes.join(",")}`);
+  }
+});
+
+test("C-3 返工：同名形参 D347（c12/c13/c14/c15/c16）与 FC-4 顺序对称（null == id(null) 精确 1 条 E0345）", () => {
+  const rejectCases: { name: string; src: string; exactCount?: number }[] = [
+    { name: "c12", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<T>(a: T) -> bool { return wrap(null) == null }\n", exactCount: 1 },
+    { name: "c13", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<K>(a: K) -> bool { return wrap(null) == null }\n", exactCount: 1 },
+    { name: "c14", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<T>(a: T) -> bool { return wrap(null) == wrap(null) }\n", exactCount: 2 },
+    { name: "c15", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<K>(a: K) -> bool { return wrap(null) == wrap(null) }\n", exactCount: 2 },
+    { name: "c16_f1", src: "fn id<T>(x: T) -> T { return x }\nfn f1<T>(a: T) -> i64 { val b: bool = id(null) == null\n return 0 }\n", exactCount: 1 },
+    { name: "c16_f2", src: "fn id<T>(x: T) -> T { return x }\nfn f2<T>(a: T) -> i64 { val b: bool = id(null) == 5\n return 0 }\n", exactCount: 1 },
+    { name: "c16_f3", src: "fn id<T>(x: T) -> T { return x }\nfn f3<T>(a: T, o: i64?) -> i64 { val b: bool = id(null) == o\n return 0 }\n", exactCount: 1 },
+    { name: "c01_f1", src: "fn id<T>(x: T) -> T { return x }\nfn f1() -> i64 { val b: bool = null == id(null)\n return 0 }\n", exactCount: 1 },
+    { name: "c01_f2", src: "fn id<T>(x: T) -> T { return x }\nfn f2() -> i64 { val b: bool = 5 != id(null)\n return 0 }\n", exactCount: 1 },
+  ];
+  for (const tc of rejectCases) {
+    const parsed = parseSource(tc.src, `${tc.name}.jn`);
+    assert.equal(parsed.parseErrors.length, 0, `${tc.name} parse error`);
+    const rep = checkModuleReport(parsed.inputs[0]!.ast);
+    const codes = rep.diagnostics.map((d) => d.code);
+    assert.ok(codes.length > 0 && codes.every((c) => c === E0345), `${tc.name} 应只报 E0345，实得 ${codes.join(",")}`);
+    if (tc.exactCount !== undefined) {
+      assert.equal(codes.length, tc.exactCount, `${tc.name} 应精确报 ${tc.exactCount} 条 E0345，实得 ${codes.length}: ${rep.diagnostics.map((d) => d.message).join(" | ")}`);
+    }
+  }
+  const okCases = [
+    `fn id<T>(x: T) -> T { return x }\nfn run() -> i64 {\n  val o: i64? = null\n  assert(id<i64?>(null) == null)\n  assert(id(o) == null)\n  assert(id(5) == 5)\n  val p: i64? = 7\n  assert(id(p) != null)\n  return 0\n}\n`,
+    `enum Opt<T> { S(T), N }\nfn run() -> i64 {\n  assert(Opt.S(1) == Opt.S(1))\n  assert(Opt.S(1) != Opt.S(2))\n  return 0\n}\n`,
+    `fn id<T>(x: T) -> T { return x }\nfn run() -> i64 {\n  assert(id(1) == id(1))\n  assert(id(1) == 1)\n  assert(1 == id(1))\n  return 0\n}\n`,
+  ];
+  for (let i = 0; i < okCases.length; i++) {
+    const parsed = parseSource(okCases[i]!, `c_ok_${i}.jn`);
+    assert.equal(parsed.parseErrors.length, 0);
+    const rep = checkModuleReport(parsed.inputs[0]!.ast);
+    assert.deepEqual(rep.diagnostics.map((d) => d.code), [], `okCase ${i} 应零诊断`);
+  }
 });
 
 console.log(`求解器底座单测：${passed} 项全部通过。`);

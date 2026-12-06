@@ -1,0 +1,38 @@
+// case: E0345-P123
+// spec: R03 §3.5（台账 D331 / 切片 C-3 FC-11）：泛型结构体与泛型枚举记录变体字段初值写 `Vec.new()`（含嵌套与 `new heap` 包装），单趟提交构造节点 `e.ty` 与 `e.inst.ctor` 并下推字段期望
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Bag<T: NonView> {
+  items: Vec<T>,
+  n: i64,
+}
+
+struct Outer<T: NonView> {
+  inner: Bag<T>,
+}
+
+enum Holder<T: NonView> {
+  Empty,
+  Full { items: Vec<T>, tag: i64 },
+}
+
+fn check_generic_ctor_vec() -> i64 {
+  var b: Bag<i64> = Bag { items: Vec.new(), n: 1 }
+  b.items.push(11)
+  var o: Outer<i64> = Outer { inner: Bag { items: Vec.new(), n: 2 } }
+  o.inner.items.push(22)
+  var h: heap Bag<i64> = new heap Bag { items: Vec.new(), n: 3 }
+  h.items.push(33)
+  val e: Holder<i64> = Holder.Full { items: Vec.new(), tag: 4 }
+  val et: i64 = match e {
+    Holder.Empty -> 0
+    Holder.Full { items, tag } -> tag + items.len().as<i64>()
+  }
+  return b.items[0] + o.inner.items[0] + h.items[0] + b.n + o.inner.n + h.n + et
+}
+
+test "D331 generic struct and enum record variant with Vec.new field" {
+  assert(check_generic_ctor_vec() == 76)
+}

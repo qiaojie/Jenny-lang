@@ -1,0 +1,6 @@
+// A07：泛型函数名作值直接作 fn 形参实参（单趟按形参 fn 类型实例化）→ 合法并实跑
+fn gid<T>(a: T) -> T { return a }
+fn use1(g: fn(i64) -> i64) -> i64 { return g(9) }
+fn run() {
+  assert(use1(gid) == 9)
+}

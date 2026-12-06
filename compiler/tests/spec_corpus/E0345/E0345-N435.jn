@@ -1,0 +1,14 @@
+// case: E0345-N435
+// spec: R03 §3.5（台账 D347 / D122 / Q1=A，切片 C-3 FC-5 分支 3）：比较运算位 `id(null) == o`（`o: i64?`）中 `null` 落在裸泛型形参位，禁自绑定且不叠报 E0312，稳定报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn id<T>(x: T) -> T {
+  return x
+}
+
+fn bad_cmp_opt(o: i64?) -> i64 {
+  val b: bool = id(null) == o
+  return 0
+}

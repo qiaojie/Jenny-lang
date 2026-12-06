@@ -1,0 +1,4 @@
+// R01：未定泛型调用作方法接收者（mk(null).len()，返回 Vec<T>，T 无来源）——本单 synth 对具名头返回以 OPAQUE 占位实参；须仍报 E0345，不得经 OPAQUE 静默放行
+fn mk<T: NonView>(x: T?) -> Vec<T> { return Vec.new() }
+fn f() -> usize { return mk(null).len() }
+fn g<T>(a: T) -> usize { return mk(null).len() }

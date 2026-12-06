@@ -1,0 +1,4 @@
+// C04：泛型方法 s.idm(null) == null → T 无来源应报 E0345
+struct S { n: i64 }
+impl S { pub fn idm<T>(self, x: T) -> T { return x } }
+fn f(s: S) -> i64 { val b: bool = s.idm(null) == null  return 0 }

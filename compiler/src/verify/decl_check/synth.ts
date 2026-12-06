@@ -43,7 +43,7 @@ import {
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup } from "./decl_index.ts";
-import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
@@ -260,7 +260,8 @@ export const commitValueTy = (dc: DeclCheckCtx, e: Expr, expected: TypeExpr | nu
 /**
  * S5b1-1：探阶段入口（S5 设计 §4.1）。与 synth 走同一推导路径，但所有效应
  * 被 probing() 屏蔽：不写 ty/coerce/inst，不报诊断，不写五张注解表，不动
- * instUndet/assocAmbig/assocOverlap/typeIdEntries/gatedPending/reportedConstCycles，
+ * 探阶段零效应入口：所有写入经 effect() 受 probing() 屏蔽，
+ * 监控诊断表、typeIdEntries/gatedPending/reportedConstCycles 及全文件节点 ty/coerce/inst。
  * 不计 skip。用于 check() 需要先知道结果类型再决定期望类型下传的两阶段场景。
  */
 export function probeType(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
@@ -629,7 +630,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           }
           if (kc.length === 1 && kc[0]!.entity.tps.length === 0) {
             const cp = kc[0]!;
-            noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [], recvDicts: false, implId: implIdOf(cp.entity) }, [], null);
+            writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [], recvDicts: false, implId: implIdOf(cp.entity) });
             return expandTypeAlias(dc, cp.decl.type);
             }
           }
@@ -646,9 +647,21 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       }
       return memberTyOf(dc, bt, e.name);
     }
-    case "CallExpr":
-      // S5d（台账 T5）：管道去糖后的调用与直接调用同一条定型规则
-        return expandTypeAlias(dc, sigOf(dc, e, env)?.ret ?? null);
+    case "CallExpr": {
+      // 管道去糖后的调用与直接调用同一条定型规则；只读探阶段不提交 e.inst。
+      // 设计卡 FC-5：基于 instantiateSig 返回的 undet 掩码（retHasUndet）识别未定返回类型，不按名字猜测（同名形参安全）；
+      // 具名头泛型构造（如 Boxy.new()）以 OPAQUE 占位实参保留头名供非泛型字段访问，其余一律返回 null
+      const sg = sigOf(dc, e, env);
+      if (sg === null || sg.ret === null) return null;
+      const r = expandTypeAlias(dc, sg.ret) ?? sg.ret;
+      if (sg.retHasUndet === true) {
+        if (r.kind === "TypeName" && r.segArgs.some((s) => s.length > 0)) {
+          return { ...r, segArgs: r.segArgs.map((seg) => seg.map(() => OPAQUE)) };
+        }
+        return null;
+      }
+      return r;
+    }
     case "OptChainExpr": {
       // S2.1b-3：`a?.m` 定型为成员类型的可空包（`T?` 上字段访问 → `M?`）
       // 三次复验 R3-B4：成员本身可空时压平——`a?.b`（`b: B?`）是 `B?` 不是 `B??`（core/01 `p == null` 整体 null）
@@ -703,7 +716,10 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         }
         return null;
       }
-      const inner = synth(dc, e.operand, env);
+      const inner =
+        !literalOnly(e.operand) && e.operand.ty !== undefined && !tyHasOpaque(e.operand.ty)
+          ? e.operand.ty
+          : synth(dc, e.operand, env);
       // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
       if (inner !== null) {
         // S5b0（S5 设计 §3.2“还要一起修的三处”第 1 条）：保留 `shared(mutex)` 等模式参数

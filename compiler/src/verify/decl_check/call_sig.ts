@@ -19,7 +19,7 @@ import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { E0339, E0345, E0348, E0106 } from "./codes.ts";
+import { E0339, E0345, E0348, E0106, E0518 } from "./codes.ts";
 import {
   type CandSet,
   fullRet,
@@ -44,7 +44,7 @@ import {
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
-import { expandTypeAlias, knownName, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
@@ -211,13 +211,28 @@ export const errorSynthMethod = (dc: DeclCheckCtx, host: string, name: string): 
   return hasParent ? BUILTIN_METHODS.get(`<error_parent>.${name}`) : undefined;
 };
 
-export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; paramModes?: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null } | null => {
+export interface SigResult {
+  readonly params: readonly (TypeExpr | null)[];
+  readonly paramModes?: readonly ("mut" | "own" | null)[];
+  readonly ret: TypeExpr | null;
+  readonly hasUndet?: boolean;
+  readonly retHasUndet?: boolean;
+  readonly overlappingProviders?: boolean;
+}
+
+export const sigOf = (
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  expected: TypeExpr | null = null,
+  commit = false,
+): SigResult | null => {
     if (e.kind !== "CallExpr") return null;
   const mk = memCallKind(dc, e);
   if (mk !== null) {
     const t0 = e.args[0]?.value ? synth(dc, e.args[0].value, env) : null;
     if (mk === "swap") {
-      if (t0 !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false }, [], expected);
+      if (commit && t0 !== null) writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false });
       return {
         params: [t0, t0],
         paramModes: ["mut", "mut"],
@@ -225,13 +240,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       };
     }
     if (mk === "replace") {
-      if (t0 !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false }, [], expected);
+      if (commit && t0 !== null) writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false });
       return { params: [t0, t0], paramModes: ["mut", "own"], ret: t0 };
     }
     if (t0 !== null) {
       const exp = expandTypeAlias(dc, t0) ?? t0;
       const inner = exp.kind === "TypeNullable" ? exp.inner : null;
-      if (inner !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [inner], recvDicts: false }, [], expected);
+      if (commit && inner !== null) writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: [inner], recvDicts: false });
     }
     return { params: [t0], paramModes: ["mut"], ret: t0 };
   }
@@ -248,7 +263,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (d.typeParams.length > 0) {
         // §10.7 第 2 项 + G-41：两阶段统一实例化——显式实参 > 期望类型 > 约束实参合一 > D116 可空回退 > 自然型回退
         const argInfo = callArgTys(dc, e.args, env);
-        const inferredArgs = instantiateSig(dc, 
+        const inst = instantiateSig(dc, 
           e.span, c.name, d.typeParams, e.typeArgs,
           d.params.map((p) => p.type),
           argInfo.constrained,
@@ -260,12 +275,19 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           }),
           argInfo.fallback,
         );
-        noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
+        const inferredArgs = inst.args;
+        const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(d.ret?.type ?? null, d.typeParams, inst.undet);
+        if (commit && !reportUndetInst(dc, e, inst.undet)) {
+          writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false });
+        }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs, projLookup) : null)),
+          params: d.params.map((p) => (p.type ? (isBareUndetParam(p.type, d.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, d.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: dModes,
           ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs, projLookup) } : null, e.span),
+          ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       return { params: d.params.map((p) => p.type), paramModes: dModes, ret: fullRet(d.ret, e.span) };
@@ -299,7 +321,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       const mfModes = mf.params.map((p) => p.mode);
       if (mf.typeParams.length > 0) {
         const argInfo = callArgTys(dc, e.args, env);
-        const inferredArgs = instantiateSig(dc, 
+        const inst = instantiateSig(dc, 
           e.span, c.name, mf.typeParams, e.typeArgs,
           mf.params.map((p) => p.type),
           argInfo.constrained,
@@ -311,12 +333,19 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           }),
           argInfo.fallback,
         );
-        noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
+        const inferredArgs = inst.args;
+        const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(mf.ret?.type ?? null, mf.typeParams, inst.undet);
+        if (commit && !reportUndetInst(dc, e, inst.undet)) {
+          writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false });
+        }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup) : null)),
+          params: mf.params.map((p) => (p.type ? (isBareUndetParam(p.type, mf.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: mfModes,
           ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs, projLookup) } : null, e.span),
+          ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       return { params: mf.params.map((p) => p.type), paramModes: mfModes, ret: fullRet(mf.ret, e.span) };
@@ -368,7 +397,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             undefined,
             undefined,
             argInfo.fallback,
-          );
+          ).args;
           if (mArgs.length > 0 && mArgs[0] !== undefined) {
             checkArenaStorableArg(
               dc,
@@ -418,22 +447,29 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const subbedP = tmNonSelf.map((p) => p.type);
           const subbedR = tm.ret?.type ?? null;
           const argInfo = callArgTys(dc, e.args, env);
-          const mArgs = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
+          const mInst = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
             argInfo.constrained,
             subbedR, expected, undefined, undefined, argInfo.fallback);
-          noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+          const mArgs = mInst.args;
+          const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(subbedR, tm.typeParams, mInst.undet);
+          if (commit && !reportUndetInst(dc, e, mInst.undet)) {
+            writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true });
+          }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
+            ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
-        // R10-M1：非泛型 dyn 方法同样记注解——钩子禁令的动态分派闭包按 note 收集（发射不变：dictArgs 空）
-        noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
+        // 非泛型 dyn 方法单趟直接写注解（dictArgs 空）
+        if (commit) writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true });
         return { params: tmNonSelf.map((p) => p.type), paramModes: tmModes, ret: fullRet(tm.ret, e.span) };
       }
     }
@@ -449,25 +485,32 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
         if (tm.typeParams.length > 0) {
           const argInfo = callArgTys(dc, e.args, env);
-          const mArgs = instantiateSig(dc, e.span, `${recvLabel}.${c.name}`, tm.typeParams, e.typeArgs,
+          const mInst = instantiateSig(dc, e.span, `${recvLabel}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
             argInfo.constrained,
             okRet, expected, undefined, undefined, argInfo.fallback);
-          noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+          const mArgs = mInst.args;
+          const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(okRet, tm.typeParams, mInst.undet);
+          if (commit && !reportUndetInst(dc, e, mInst.undet)) {
+            writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true });
+          }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
+            ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         const ret = tm.ret?.error && okRet
           ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
           : okRet;
-        // R10-M1：非泛型 bound 方法同样记注解（发射不变：dictArgs 空）
-        noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
+        // 非泛型 bound 方法单趟直接写注解（dictArgs 空）
+        if (commit) writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true });
         return {
           params: subbedP,
           paramModes: tmModes,
@@ -476,7 +519,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       }
       const cs = !absRecv.isProj && recvKey !== null ? dc.state.ctx.typeParamSets.get(recvKey) : undefined;
       if (cs !== undefined && cs.size > 0) {
-        const tsRes = typeSetMethodSig(dc, e, c.name, recvKey!, cs, bt0, env, expected);
+        const tsRes = typeSetMethodSig(dc, e, c.name, recvKey!, cs, bt0, env, expected, commit);
         if (tsRes.hit) return tsRes.sig;
       }
     }
@@ -494,6 +537,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             argTys: () => callArgTys(dc, e.args, env).constrained,
             fallbackArgTys: () => callArgTys(dc, e.args, env).fallback,
             expected,
+            commit,
           },
           e.span, true)!;
       }
@@ -554,7 +598,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           // impl 层由运行期从 td.instanceDicts 恢复（recvDicts）
           const patParams = tm.params.map((p) => substSelf(p.type, tpTy, tmHit.traitKey));
           const retPat = substSelf(tm.ret?.type ?? null, tpTy, tmHit.traitKey);
-          const mArgs = tm.typeParams.length > 0
+          const mInst = tm.typeParams.length > 0
             ? (() => {
                 const argInfo = callArgTys(dc, e.args, env);
                 return instantiateSig(dc, 
@@ -563,8 +607,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                   argInfo.constrained,
                   retPat, expected, undefined, undefined, argInfo.fallback);
               })()
-            : [];
-          noteCall(dc, e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true }, mArgs.length > 0 ? [...dc.ledger.instUndet] : [], expected);
+            : { args: [] as readonly TypeExpr[], undet: [] as readonly boolean[] };
+          const mArgs = mInst.args;
+          const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(retPat, tm.typeParams, mInst.undet);
+          if (commit && !reportUndetInst(dc, e, mInst.undet)) {
+            writeCallInst(e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true });
+          }
           const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs, projLookup) : null;
           const okRet = tm.ret !== null && retPat !== null && okRet0 === null
             ? substSelf(tm.ret.type ?? null, tpTy, tmHit.traitKey)
@@ -573,9 +622,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
             : okRet;
           return {
-            params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: patParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret,
+            ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         const csAssoc = dc.state.ctx.typeParamSets.get(host);
@@ -602,18 +653,25 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           span: e.span,
         } as TypeExpr;
           const argInfo = callArgTys(dc, e.args, env);
-          const resolved = instantiateSig(dc, 
+          const inst = instantiateSig(dc, 
             e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
             payload,
             argInfo.constrained,
             ownerPat, expected, undefined, undefined, argInfo.fallback,
           );
-        // R7-B2：元组变体构造的属主实参 → EnumV 实例字典
-        noteCtor(dc, e, resolved, [...dc.ledger.instUndet], expected);
+        const resolved = inst.args;
+        const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(ownerPat, ownerTps, inst.undet);
+        // 元组变体构造的属主实参单趟直接写入 e.inst.ctor
+        if (commit && !reportUndetInst(dc, e, inst.undet)) {
+          writeCtorInst(e, resolved);
+        }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: payload.map((p) => substTypeParams(p, ownerTps, resolved, projLookup)),
+          params: payload.map((p) => (isBareUndetParam(p, ownerTps, inst.undet) ? OPAQUE : substTypeParams(p, ownerTps, resolved, projLookup))),
           ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[...resolved]], span: e.span } as TypeExpr,
+          ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名；typeHostNameOf 已排除值标识）
@@ -644,9 +702,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
               if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases), expE, theta, tpSet, dc.in.idx.typeAliases)) fitting.push({ prov, theta });
             }
             if (fitting.length !== 1) {
-              // 多趟求值：无期望类型的一趟选不中不算数，结算时仍无任何一趟选定才报（见文末 assocAmbig）。
-              // 返回 null 而不是空签名：空签名会让有实参的调用再报一次 E0346。
-                if (!dc.ledger.assocAmbig.has(e)) effect(() => dc.ledger.assocAmbig.set(e, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`));
+              // 设计卡 FC-10（单趟多候选关联函数失败关闭）：期望收敛后不唯一，非两两重叠当场报 E0518，重叠不叠报
               const ents = dist.map((id) => provs.find((p) => p.entity.id === id)!.entity);
               let overlap = ents.length >= 2;
               for (let i = 0; overlap && i < ents.length; i++) {
@@ -657,7 +713,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                   }
                 }
               }
-              if (overlap) effect(() => dc.ledger.assocOverlap.add(e));
+              if (commit) {
+                if (!overlap) {
+                  diag(dc, E0518, `经类型头 \`${host}\` 调用关联函数 \`${c.name}\` 时有 ${dist.length} 个 impl 目标可匹配，期望类型与返回类型不能唯一选定其中一个`, e.callee.span);
+                } else {
+                  return { params: [], ret: null, overlappingProviders: true };
+                }
+              }
               return null;
             }
             selProv = fitting[0]!;
@@ -703,7 +765,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
               : [...(entity.forType.kind === "TypeName" ? lastTypeArgs(entity.forType) : [])];
             const subI = (pt: TypeExpr | null): TypeExpr | null =>
               pt !== null ? substTypeParams(pt, eTps, iArgs, projLookup) : pt;
-            const mArgs = am.typeParams.length > 0
+            const mInst = am.typeParams.length > 0
               ? (() => {
                   const argInfo = callArgTys(dc, e.args, env);
                   return instantiateSig(dc, 
@@ -712,50 +774,66 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                     argInfo.constrained,
                     subI(retPat), expected, undefined, undefined, argInfo.fallback);
                 })()
-              : [];
-            noteCall(dc, e, {
-              recvTy: null, implArgs: iArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(entity),
-            }, [
-              // impl 层未定判定同方法路径：形参是模式变量且 theta 未绑才记占位（`W.az()` 的 T）；
-              // `impl W<i32>` 派生名不在模式中，走 tpPos 回退不记
-              ...(eTps.length > 0
-                ? eTps.map((tp) => selProv.theta.get(tp.name) === undefined && patVarsOf(entity.target).has(tp.name))
-                : iArgs.map(() => false)),
-              ...(mArgs.length > 0 ? [...dc.ledger.instUndet] : []),
-            ], expected);
+              : { args: [] as readonly TypeExpr[], undet: [] as readonly boolean[] };
+            const mArgs = mInst.args;
+            const implPh = eTps.length > 0
+              ? eTps.map((tp) => selProv.theta.get(tp.name) === undefined && patVarsOf(entity.target).has(tp.name))
+              : iArgs.map(() => false);
+            const phAll = [
+              ...implPh,
+              ...mInst.undet,
+            ];
+            const hasUndet = phAll.some((x) => x);
+            const retHasUndet =
+              retUsesUndet(subI(retPat), am.typeParams, mInst.undet) ||
+              (eTps.length > 0 && retUsesUndet(retPat, eTps, implPh));
+            if (commit && !reportUndetInst(dc, e, phAll)) {
+              writeCallInst(e, {
+                recvTy: null, implArgs: iArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(entity),
+              });
+            }
             return {
               params: patParams.map((pt) => {
                 const s = subI(pt);
-                return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : null;
+                return s !== null ? (isBareUndetParam(s, am.typeParams, mInst.undet) ? OPAQUE : substTypeParams(s, am.typeParams, mArgs, projLookup)) : null;
               }),
               paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : am.ret.type; })() }
                 : null, e.span),
+              ...(hasUndet ? { hasUndet: true } : {}),
+              ...(retHasUndet ? { retHasUndet: true } : {}),
             };
           }
           if (combined.length > 0) {
             const argInfo = callArgTys(dc, e.args, env);
-            const resolved = instantiateSig(dc, 
+            const inst = instantiateSig(dc, 
               e.span, `${host}.${c.name}`, combined, e.typeArgs,
               patParams,
               argInfo.constrained,
               retPat, expected, undefined, undefined, argInfo.fallback,
             );
-            // R7-B2：关联函数的 combined 序是 [方法形参, impl 形参]——注解按 __td 序重排为 impl 在前
-            const phC = [...dc.ledger.instUndet];
-            noteCall(dc, e, {
-              recvTy: null,
-              implArgs: resolved.slice(am.typeParams.length),
-              dictArgs: resolved.slice(0, am.typeParams.length),
-              recvDicts: false,
-            }, [...phC.slice(am.typeParams.length), ...phC.slice(0, am.typeParams.length)], expected);
+            const resolved = inst.args;
+            // 关联函数的 combined 序是 [方法形参, impl 形参]——注解按 __td 序重排为 impl 在前
+            const phAll = [...inst.undet.slice(am.typeParams.length), ...inst.undet.slice(0, am.typeParams.length)];
+            const hasUndet = phAll.some((x) => x);
+            const retHasUndet = retUsesUndet(retPat, combined, inst.undet);
+            if (commit && !reportUndetInst(dc, e, phAll)) {
+              writeCallInst(e, {
+                recvTy: null,
+                implArgs: resolved.slice(am.typeParams.length),
+                dictArgs: resolved.slice(0, am.typeParams.length),
+                recvDicts: false,
+              });
+            }
             return {
-              params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, combined, resolved, projLookup) : null)),
+              params: patParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, combined, inst.undet) ? OPAQUE : substTypeParams(pt, combined, resolved, projLookup)) : null)),
               paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved, projLookup) : am.ret.type }
                 : null, e.span),
+              ...(hasUndet ? { hasUndet: true } : {}),
+              ...(retHasUndet ? { retHasUndet: true } : {}),
             };
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
@@ -775,9 +853,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       const b = BUILTIN_FUNCS.get(`${host}.${c.name}`);
       if (b) {
         let assocTargs: readonly TypeExpr[] = e.typeArgs ?? [];
-        // R7-B2/R7-B5：Vec.new / Vec.with_capacity / SlotBuf.new 是泛型构造——元素实参记 ctorInst，
-        // 显式 `Vec.new<i32>()` 或期望类型 `val v: Vec<i32>` 定向，否则不记（gen 侧 fail-closed）
-          if ((host === "Vec" || host === "SlotBuf") && (c.name === "new" || c.name === "with_capacity")) {
+        let ctorElem: TypeExpr | null = null;
+        // 设计卡 FC-11（D282 / D331）：Vec.new / Vec.with_capacity / SlotBuf.new 是泛型构造，
+        // 显式实参或期望类型单趟定向，直接写入 e.inst.ctor 并构造精确返回类型 Vec<T> / SlotBuf<T>
+        if ((host === "Vec" || host === "SlotBuf") && (c.name === "new" || c.name === "with_capacity")) {
           const ea = e.typeArgs?.[0];
           const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
           const expArg = expE?.kind === "TypeName" && nomName(expE) === host
@@ -785,12 +864,15 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             : null;
           const elem = ea ?? expArg;
           if (elem !== undefined && elem !== null) {
-            noteCtor(dc, e, [elem], [false], expected);
+            if (commit) writeCtorInst(e, [elem]);
             assocTargs = [elem];
+            ctorElem = elem;
           }
         }
         checkBuiltinSigBounds(dc, b, host, host, c.name, assocTargs, e.span, true);
-        const okRet = coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
+        const okRet = ctorElem !== null
+          ? ({ kind: "TypeName", path: [host], segArgs: [[ctorElem]], span: e.span } as TypeExpr)
+          : coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
         const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
           params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
@@ -808,7 +890,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             : null;
           const elem = ea ?? expArg;
           if (elem !== undefined && elem !== null) {
-            noteCtor(dc, e, [elem], [false], expected);
+            if (commit) writeCtorInst(e, [elem]);
             return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
           }
         }
@@ -1289,7 +1371,7 @@ export function resolveTypeSetField(dc: DeclCheckCtx, cands: CandSet, tpTy: Type
 
 type TypeSetSigResult =
   | { readonly hit: false }
-  | { readonly hit: true; readonly sig: { readonly params: (TypeExpr | null)[]; readonly paramModes: readonly ("mut" | "own" | null)[]; readonly ret: TypeExpr | null } | null };
+  | { readonly hit: true; readonly sig: SigResult | null };
 
 /** 类型集跨候选实例方法签名校验与统一（D296；独立成函避免扩大 `sigOf` 递归栈帧） */
 function typeSetMethodSig(
@@ -1301,6 +1383,7 @@ function typeSetMethodSig(
   bt0: TypeExpr,
   env: ReadonlyMap<string, TypeExpr>,
   expected: TypeExpr | null,
+  commit: boolean,
 ): TypeSetSigResult {
   const cts = candTypes(cs);
   const cand0 = cts[0]!;
@@ -1451,30 +1534,37 @@ function typeSetMethodSig(
   }
   const rawRet0 = instRaw(0, m0.ret?.type ?? null);
   const okRet = uRet.mode === "self" ? substCand(dc, rawRet0, cand0, bt0) : substSelf(rawRet0, cand0);
-  // 泛型方法同样实例化记注解（impl 字典取自接收者值）
+  // 泛型方法同样单趟实例化并直接写注解（impl 字典取自接收者值）
   if (m0.typeParams.length > 0) {
     const argInfo = callArgTys(dc, e.args, env);
-    const mArgs = instantiateSig(dc, e.span, `${head0}.${methodName}`, m0.typeParams, e.typeArgs,
+    const mInst = instantiateSig(dc, e.span, `${head0}.${methodName}`, m0.typeParams, e.typeArgs,
       subbedP,
       argInfo.constrained,
       okRet, expected, undefined, undefined, argInfo.fallback);
-    noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+    const mArgs = mInst.args;
+    const hasUndet = mInst.undet.some((x) => x);
+    const retHasUndet = retUsesUndet(okRet, m0.typeParams, mInst.undet);
+    if (commit && !reportUndetInst(dc, e, mInst.undet)) {
+      writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true });
+    }
     return {
       hit: true,
       sig: {
-        params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
+        params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, m0.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, m0.typeParams, mArgs, projLookup)) : null)),
         paramModes: m0NonSelf.map((p) => p.mode),
         ret: fullRet(m0.ret !== null
           ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
           : null, e.span),
+        ...(hasUndet ? { hasUndet: true } : {}),
+        ...(retHasUndet ? { retHasUndet: true } : {}),
       },
     };
   }
   const ret = m0.ret?.error && okRet
     ? ({ kind: "TypeResult", ok: okRet, error: m0.ret.error, span: e.span } as TypeExpr)
     : okRet;
-  // 非泛型类型集分派方法同样记注解（发射不变：dictArgs 空）
-  noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
+  // 非泛型类型集分派方法单趟直接写注解（dictArgs 空）
+  if (commit) writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true });
   return {
     hit: true,
     sig: {

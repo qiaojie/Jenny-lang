@@ -1,0 +1,5 @@
+// A12：泛型函数名作值作比较操作数 → 应拒绝
+fn gid<T>(a: T) -> T { return a }
+fn f() -> bool {
+  return gid == gid
+}

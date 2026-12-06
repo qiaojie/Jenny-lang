@@ -1,0 +1,5 @@
+// R06：调用方形参 T 的值传入被调 T? 形参（mk(own a)，a: T）→ T 由实参定为调用方 T，应零诊断（对照基线）
+struct B<T> { v: i64, w: T? }
+fn mk<T>(own x: T?) -> B<T> { return B { v: 1, w: own x } }
+fn fv<T>(own a: T) -> i64 { return mk(own a).v }
+fn fk<K>(own a: K) -> i64 { return mk(own a).v }

@@ -1,0 +1,3 @@
+// C09：条件位（无绑定期望）if id(null) == null → 应报 E0345
+fn id<T>(x: T) -> T { return x }
+fn f() -> i64 { if id(null) == null { return 1 }  return 0 }

@@ -1,0 +1,20 @@
+// case: E0345-P125
+// spec: R03 §3.4（切片 C-3 返工第 2 项，A14 正例对照）：模块限定泛型函数名 `std.mem.replace` 进入 fn 期望位单趟实例化并可正确实跑
+// expect: -
+// mode: run
+// milestone: M5
+
+import std.mem
+
+fn run_modfn_val() -> i64 {
+  val g: fn(mut i64, own i64) -> i64 = std.mem.replace
+  var a: i64 = 1
+  val prev: i64 = g(mut a, 2)
+  assert(prev == 1)
+  assert(a == 2)
+  return prev + a
+}
+
+test "modfn_value_std_mem_replace" {
+  assert(run_modfn_val() == 3)
+}

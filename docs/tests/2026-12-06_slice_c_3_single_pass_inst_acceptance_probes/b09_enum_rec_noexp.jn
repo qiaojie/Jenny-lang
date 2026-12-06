@@ -1,0 +1,6 @@
+// B09：泛型枚举记录变体 Holder.Full { items: Vec.new() } 无期望 → 应报 E0345
+enum Holder<T: NonView> { Empty, Full { items: Vec<T>, tag: i64 } }
+fn f() -> i64 {
+  val h = Holder.Full { items: Vec.new(), tag: 1 }
+  return 0
+}

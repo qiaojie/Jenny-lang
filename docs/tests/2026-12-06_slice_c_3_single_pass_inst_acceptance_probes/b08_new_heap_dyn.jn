@@ -1,0 +1,5 @@
+// B08：new heap Vec.new() 进 heap? 期望但内层类型与域不同（gc 期望 vs heap 构造）→ 应拒绝
+fn f() -> i64 {
+  val h: gc Vec<i64> = new heap Vec.new()
+  return 0
+}

@@ -1,0 +1,6 @@
+// A11：泛型函数名作值传给泛型高阶函数、T 无任何来源 → 应报 E0345
+fn gid<T>(a: T) -> T { return a }
+fn ap1<T>(g: fn(T) -> T) -> i64 { return 0 }
+fn f() -> i64 {
+  return ap1(gid)
+}

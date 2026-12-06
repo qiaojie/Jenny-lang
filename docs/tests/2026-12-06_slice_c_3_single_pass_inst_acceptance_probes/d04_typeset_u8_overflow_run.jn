@@ -1,0 +1,6 @@
+// D04：类型集 <T: u8 | i64> 体内 x + 1，T=u8 且 x=255 → （实跑）应触发 u8 溢出故障（字面量按 T 定型，不按 i64 宽算后截断）
+fn inc<T: u8 | i64>(x: T) -> T { return x + 1 }
+fn run() {
+  val a: u8 = 255
+  val b: u8 = inc(a)
+}

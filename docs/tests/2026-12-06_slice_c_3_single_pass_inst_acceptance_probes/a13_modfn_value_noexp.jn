@@ -1,0 +1,6 @@
+// A13：模块限定泛型函数名作值、无 fn 期望（std.mem.replace 作语句 / 无标注绑定）→ 规范 R03 §3.4 应报 E0345
+import std.mem
+fn f() -> i64 {
+  std.mem.replace
+  return 0
+}
