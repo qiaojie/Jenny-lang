@@ -318,6 +318,59 @@
 
 ---
 
+## 7. 返工记录与提交态实测验证（返工 1 → G4 提交态全绿）
+
+### 7.1 返工提交记录与修复性质
+
+| 提交 | 内容 | 修复性质 |
+| :--- | :--- | :--- |
+| `de5e3827` | 彻底删除基于名字猜测的 `isForeignPlaceholder`/`hasForeignPlaceholder`，改为由 `instantiateSig` 返回的 `undet` 掩码（`context.ts` `retUsesUndet` + `isBareUndetParam`）在 `call_sig.ts`/`operators.ts` 精确标出 `SigResult.retHasUndet` 并屏蔽裸未定形参向调用方作用域泄露；`synth.ts`/`check.ts` 统一按 `retHasUndet` / `isUndetCall` 拦截同名调用方类型形参自绑定（修复 `c12`、`c14`、`c16`）；`check.ts` 对称免除 `null == id(null)` 左侧 `E0312` 叠报（`FC-4` 顺序对称）；新增单分支语料 7 条（`E0345-N436`～`N441`、`E0345-P125`）与 `E47` #44 | 根本解决 |
+| `bd30abe1` | 恢复 `call_sig.ts` `BumpArena` 泛型方法分支免标 `retHasUndet`（修复 `impact_scan` 检出的 `h02_slice.jn` 与 `h06_arena.jn` 两处 `empty_slice()` 回归）并向 `docs/ledger/compiler.md` `D347` 追加返工轨迹 | 根本解决 |
+| `9d84a6fb` | 将 `BinaryExpr` 规则检查抽离为独立函数 `checkBinaryExprRules` 并在 `checkRules` 中直接分派（修复 `E38` `add500` 左深 500 层二元树沿 1,800 行 `checkRulesAt` 巨栈帧递归触发的 V8 栈溢出） | 根本解决 |
+| `3b11b41f` | 为 `checkRules` 中的 `BinaryExpr` 直分派补齐 `shellOf(e) === null` 守卫以保留 `??` 控制流壳路径（修复 `impact_scan` 检出的 4 处 `??` 探针回归） | 根本解决 |
+
+### 7.2 返工 G2 先红后绿记录（返工前提交 `78143758` 实测）
+
+1. **新增单分支 `spec_corpus` 语料锁 7 条（先红 → 提交态全绿 7/7）**：
+   - `compiler/tests/spec_corpus/E0345/E0345-N436.jn`（`c12` 同名 `<T>` 调用方内 `wrap(null) == null`，`expect: E0345`）：返工前零诊断误收（红）→ 提交态精确 1 条 `E0345`（绿）；
+   - `compiler/tests/spec_corpus/E0345/E0345-N437.jn`（`c14` 同名 `<T>` 调用方内 `wrap(null) == wrap(null)`，`expect: E0345`）：返工前误报 `E0339` 漏 `E0345`（红）→ 提交态精确 2 条 `E0345`、0 `E0339`（绿）；
+   - `compiler/tests/spec_corpus/E0345/E0345-N438.jn`（`a02` 语句位裸泛型函数名 `gid`，`expect: E0345`，锁 `ME1`）：提交态精确 `E0345`，撤回 `ME1` 即退化为 `OK`（红）；
+   - `compiler/tests/spec_corpus/E0345/E0345-N439.jn`（`a01` 无标注 `val g = gid`，`expect: E0311, E0345`，锁 `ME1`）：提交态精确 `E0311, E0345`，撤回 `ME1` 即缺 `E0345`（红）；
+   - `compiler/tests/spec_corpus/E0345/E0345-N440.jn`（`a13` 语句位模块限定泛型函数名 `std.mem.replace`，`expect: E0345`，锁 `ME2`）：提交态精确 `E0345`，撤回 `ME2` 即退化为 `OK`（红）；
+   - `compiler/tests/spec_corpus/E0345/E0345-N441.jn`（`c01 f1` `null == id(null)`，`expect: E0345`）：返工前叠报 `E0312, E0345`（红）→ 提交态精确 1 条 `E0345`、0 `E0312`（绿）；
+   - `compiler/tests/spec_corpus/E0345/E0345-P125.jn`（`a14` `val g: fn(mut i64, own i64) -> i64 = std.mem.replace` + 可运行 `test`）：提交态零诊断且 `jrt` 跑通（绿）。
+2. **`E47` 单测新增 #44（`compiler/tests/sema/solver_tests.ts`，先红 → 44/44 绿）**：
+   - 精确断言 `c12`（1× `E0345`）、`c13`（1× `E0345`）、`c14`（2× `E0345`/0 `E0339`）、`c15`（2× `E0345`/0 `E0339`）、`c16` `f1`～`f3`（各 1× `E0345`/0 `E0312`/0 `E0339`）、`c01` `f1`/`f2`（各 1× `E0345`/0 `E0312`）及 `c07`/`c17`/`c19`（0 诊断）；返工前 `c12` 0 诊断失败（红）→ 提交态 44/44 全绿。
+
+### 7.3 返工 G4 提交态实测结果（基于已入账代码提交 `3b11b41f`）
+
+| 门禁 / 验证项 | 实测命令 | 提交态实测结果 |
+| :--- | :--- | :--- |
+| **`D41` 四表与名字猜测清零** | `git grep -nE 'callInst\|ctorInst\|assocAmbig\|assocOverlap\|noteCall\(\|noteCtor\(' compiler/src/verify/decl_check/` 及 `git grep -nE 'isForeignPlaceholder\|hasForeignPlaceholder' compiler/src/` | **全部 0 处命中** |
+| **主控统一自检** | `node tools/orchestrator.ts verify` | **✅ 通过（提交 `3b11b41f`，耗时 394.4s，已由主控入账）** |
+| **全量回归（47 项）** | `cd compiler && node tools/regress.ts`（经 `verify`） | **47 / 47 全部通过**（含 `E16` 3,127/3,127、`E19` `tsc` 0 错误、`E23`/`E24` 健全性 0/0、`E36` 写入冲突 0、`E37` 16/16、`E38` 3/3 全部在 CPU 阈值内、`E47` 44/44） |
+| **回归目录一致性** | `cd compiler && node tools/regress.ts --catalog`（经 `verify`） | **一致** |
+| **全仓影响扫描** | `impact_scan`（经 `verify`） | **✅ PASS，预测外变化 0 处** |
+| **`patch_census` 自动实跑** | `python3 docs/tests/patch_census.py compiler`（经 `verify`） | **全仓 `S=78 F=29 T=5(-4) R=243(-19) W=127 K=47 G=12`**（`decl_check*` `T=0`、`R -19`，返工零新增补丁） |
+| **关键验收探针复测（13 文件）** | `node compiler/src/jenny.ts check docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/<probe>` | `c01`: 2× `E0345`（0 `E0312`）；`c12`/`c13`: 1× `E0345`；`c14`/`c15`: 2× `E0345`（0 `E0339`）；`c16`: 3× `E0345`（0 `E0312`/0 `E0339`）；`c07`/`c17`/`c19`/`a14`: **0 诊断通过**；`a01`: `E0311` + `E0345`；`a02`: 1× `E0345`；`a13`: 1× `E0345` |
+
+### 7.4 返工导出副本 4 刀撤回变异实测（在 `git archive 3b11b41f` 临时副本执行并清理）
+
+| 变异编号 | 撤回内容 | 实测变红结果 |
+| :-: | :--- | :--- |
+| **`ME1`** | 撤回 `check.ts:1957` `IdentExpr` 无期望泛型函数名作值报 `E0345` | **`E0345-N438.jn` 退化为 `OK`、`E0345-N439.jn` 退化为 `E0311`（缺 `E0345`），双双变红** |
+| **`ME2`** | 撤回 `check.ts:1931` `FieldExpr` 模块限定泛型函数名作值报 `E0345` | **`E0345-N440.jn` 退化为 `OK`（缺 `E0345`），立即变红** |
+| **`MR1`** | 撤回 `context.ts:339` `retUsesUndet` 掩码判定（恒返回 `false`） | **`E0345-N436.jn` 退化为 `OK`（误收）、`E0345-N437.jn` 退化为 `E0339`（漏 `E0345`）、`E47` #44 变红** |
+| **`MR2`** | 撤回 `check.ts:1222` `lOperand` 对称免报 `E0312`（改为 `operand`） | **`E0345-N441.jn` 退化为 `E0312,E0345`（左侧叠报 `E0312`）、`E47` #44 变红** |
+
+### 7.5 返工涉及的 FC 防线更新行号（`3b11b41f`）
+
+- **`FC-1`**：[`context.ts:323-354`](../../../compiler/src/verify/decl_check/context.ts#L323-L354)（`isBareUndetParam` / `retUsesUndet`，彻底取代原按名猜测 `isForeignPlaceholder`/`hasForeignPlaceholder`）
+- **`FC-4`**：[`check.ts:1222-1228`](../../../compiler/src/verify/decl_check/check.ts#L1222-L1228)（`lOperand`/`rOperand` 两侧对称：任一侧为未定泛型调用时，对侧字面量均免叠报 `E0312`）
+- **`FC-5`**：[`operators.ts`](../../../compiler/src/verify/decl_check/operators.ts)（`instantiateSig` 返回 `undet` 掩码 + `memberCallSig` 产出 `retHasUndet`）、[`call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts)（各泛型调用分支按 `retUsesUndet`/`isBareUndetParam` 产出 `retHasUndet` 并屏蔽裸未定形参）、[`synth.ts:652-667`](../../../compiler/src/verify/decl_check/synth.ts#L652-L667)（按 `sg.retHasUndet` 拦截未定返回）、[`check.ts:507,669-670,717-734,956,1241,1248,1538,1931,1957`](../../../compiler/src/verify/decl_check/check.ts#L669-L670)
+
+---
+
 ## 需留意事项（告知）
 
 1. **`compiler/tests/builtins/run_tests.ts:1385`（P31-2 T26）测试样本对齐**：原测试第 1385 行写有 `assert(SlotPut.Placed(0) == SlotPut.Placed(0))`，该写法对泛型枚举 `SlotPut<T>` 的类型形参 `T` 无任何实参或期望来源，基线仅因与 `D347` 同源的比较位外域占位自绑定漏洞（`T := T`）才侥幸通过。修复 `D347` 后按 `R03 §3.5` 正确拒绝未定 `T`，本单已将该行对齐为与既有语料 `E0339-P42.jn` 一致的 `val sp: SlotPut<i64> = SlotPut.Placed(0); assert(sp == SlotPut.Placed(0))`（保留全部 2A 隔离目录与 `SlotPut` `Eq` 校验，并额外验证了右侧由左侧推断 `T = i64`）。
@@ -326,6 +379,8 @@
 4. **`b05_generic_struct_vec.jn`（`D331` 同根）实测 0 诊断通过**：已按第 0 步核对补充纳入 `impact-predict` 的 `expected_new_accept`，`impact_scan` 实测精确命中且 0 预测外变化。
 5. **`backend/js/gen.ts` 对 `D308` 零改动验证通过**：`E47` #42 与 `E0345-P124.jn` 均证实 `gen.ts` `literal()` 对 `e.ty = TypeName("T")` 原生兼容，本单未触碰 `backend/` 与 `runtime/`。
 6. **本批次 Fuzz 新种子已登记**：`464971006` 已追加至 `docs/orchestrator/batches/B-20261205-slice-c-solver/fuzz_seeds.json`（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`。
+7. **语句位模块限定泛型函数名作值（`a13`：`std.mem.replace`）新拒绝行为说明**：单趟化补齐 `FieldExpr`（`modFnOf`）泛型函数名作值无 `fn` 期望时的 `E0345` 检查（符合 `R03 §3.4` 与用户 2026-11-30 `D341` 裁定），返工已新增单分支反例 `E0345-N440.jn` 与可运行正例 `E0345-P125.jn` 锁死该分支（撤回变异 `ME2` 实测变红）。
+8. **`BinaryExpr` 规则检查独立抽离防栈溢出（`checkBinaryExprRules`）**：将 `BinaryExpr` 从 1,800 行 `checkRulesAt` 抽离并在 `checkRules` 中以 `e.kind === "BinaryExpr" && shellOf(e) === null` 直分派（保留 `??` 控制流壳路径），消除左深 500 层二元树沿巨栈帧递归引发的 V8 栈溢出风险（`E38 add500` 实测 CPU 2.05s / 阈值 6.0s），`patch_census` 零增。
 
 ## 流程摩擦
 

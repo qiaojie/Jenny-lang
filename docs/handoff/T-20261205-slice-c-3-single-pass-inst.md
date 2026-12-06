@@ -91,3 +91,19 @@
   2. 泛型函数名作值的 `IdentExpr` / `FieldExpr`（`modFnOf`）两条当场报 `E0345` 分支撤回后全部门禁仍绿（语句位 `gid` 被静默放行），补 `spec_corpus` 反例 / 正例锁（`a02`、`a01`、`a13`、`a14` 形态）。
   3. `null == id(null)` 左侧 `null` 叠报 `E0312`（`c01`），`FC-4` 零叠报应与操作数顺序无关，两侧对称免报并补反例。
 - **新登记台账：** `D391`（`Opt.N == Opt.N` 零诊断放行，基线既有，不计入本单）。
+
+---
+
+## 完成情况汇总（返工 1）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方 / 日期**：`agy-code` / 2026-12-06
+- **返工提交**：`de5e3827`（按 `undet` 掩码彻底替换按名猜测、对称消除 `null == id(null)` `E0312` 叠报、新增 7 条语料 + `E47` #44）、`bd30abe1`（恢复 `BumpArena` 分支免标 `retHasUndet` 并补记 `D347` 返工轨迹）、`9d84a6fb`（抽离 `checkBinaryExprRules` 消除 `E38 add500` 栈溢出）、`3b11b41f`（补齐 `shellOf(e) === null` 守卫保留 `??` 控制流壳路径）
+- **返工 3 项闭环**：
+  1. **`D347` 同名外层类型形参根治**：全仓彻底删除 `isForeignPlaceholder`/`hasForeignPlaceholder`（`git grep` 0 命中），由 `instantiateSig` 产出的 `undet` 掩码经 `retUsesUndet` + `isBareUndetParam` 精确标出 `SigResult.retHasUndet` 并屏蔽裸未定形参；探针 `c12`/`c13` 均精确 1× `E0345`，`c14`/`c15` 精确 2× `E0345`（0 `E0339`），`c16` 精确 3× `E0345`（0 `E0312`/0 `E0339`），`c07`/`c17`/`c19` 零诊断通过；补语料 `E0345-N436.jn`、`E0345-N437.jn` 与 `E47` #44。
+  2. **泛型函数名作值 `ME1`/`ME2` 测试锁补齐**：新增单分支反例 `E0345-N438.jn`（`a02`）、`E0345-N439.jn`（`a01`）、`E0345-N440.jn`（`a13` 语句位 `std.mem.replace`，按 `R03 §3.4` 新拒并在日志告知）与可运行正例 `E0345-P125.jn`（`a14`）；导出副本 `3b11b41f` 上 `ME1`/`ME2` 撤回变异均实测变红。
+  3. **`FC-4` 顺序对称零叠报**：`checkBinaryExprRules` 两侧按 `leftUndetCall`/`rightUndetCall` 对称传递 `OPAQUE` 抑制对侧字面量 `E0312`，`c01`（`null == id(null)` 与 `id(null) == null`）精确 2× `E0345`、0 `E0312`；补反例 `E0345-N441.jn` 与 `E47` #44，撤回变异 `MR2` 实测变红。
+- **提交态实测（`3b11b41f`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过（耗时 394.4s，已由主控入账）**——`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **47/47**（含 `E16` 3,127/3,127、`E38` 3/3、`E47` 44/44）、`regress --catalog` 一致、`patch_census` **`S=78 F=29 T=5(-4) R=243(-19) W=127 K=47 G=12`**（`decl_check*` `T=0`，零新增补丁）；
+  - 导出副本 4 刀撤回变异 `ME1`/`ME2`/`MR1`/`MR2` 全部实测变红。
+- **详细记录**：见 [`docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md`](../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) §7。
