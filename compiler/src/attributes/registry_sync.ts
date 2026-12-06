@@ -1,5 +1,5 @@
 // ============================================================================
-// attributes/registry_sync —— 属性登记表（next/09）的解析、生成与校验
+// attributes/registry_sync —— 属性登记表（R16）的解析、生成与校验
 // （2026-10-25 文法缺口提案 G4；结构同 diagnostics/registry_sync）
 // attr-sync：登记表 §2 → registry.gen.ts（幂等）。
 // attr-check：登记表自洽 + 生成物一致 + 规范代码块中的 `@名字` 均已登记。
@@ -8,9 +8,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-export const ATTR_DOC_REL = "docs/design/specs/next/09_attributes_registry.md";
+export const ATTR_DOC_REL = "docs/design/specs/reference/16_attributes_registry.md";
 export const ATTR_GEN_REL = "compiler/src/attributes/registry.gen.ts";
-export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"] as const; // 2026-10-25 目录重组：只扫规范卷，不含 specs/tests
+export const SPEC_DIRS_REL = ["docs/design/specs/reference", "docs/design/specs/candidate"] as const; // 只扫正式章与候选卷，不含 specs/tests 与 runtime
 
 export const ATTR_STATUSES = ["现行", "vnext", "预留", "退役", "保留名"] as const;
 export type AttrStatus = (typeof ATTR_STATUSES)[number];

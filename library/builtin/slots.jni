@@ -1,29 +1,29 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: `SlotBuf<T>` & `SlotPut<T>` Fixed-Capacity Slot Buffer (`slots.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `surface/03 §3`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R05 §7.2`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `SlotPut<T>` | `现行` | 阶段 1 (MVP) | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
-| `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
+| `SlotPut<T>` | `现行` | 阶段 1 (MVP) | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
+| `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
 
 ## 2. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `SlotBuf<T>.new` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
-| `SlotBuf<T>.put` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
-| `SlotBuf<T>.take` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
-| `SlotBuf<T>.set` | `现行` | 阶段 1 (`P-37`) | 按槽下标直接写入 `own item` 并返回该槽原值 `T?`（原空则 `len + 1` 返回 `null`，原满则 `len` 不变返回旧值）；`idx` 越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
-| `SlotBuf<T>.swap_slots` | `现行` | 阶段 1 (`P-37`) | 交换两槽位（占/空组合均合法，`i == j` 无操作，`len` 不变，占位位图随值同步交换）；越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
-| `SlotBuf<T>.clear` | `现行` | 阶段 1 (`P-37`) | 释放所有已占用槽并清零位图与 `len`，保留原 `cap` | `surface/03 §3` |
-| `SlotBuf<T>.is_occupied` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
-| `SlotBuf<T>.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
-| `SlotBuf<T>.cap` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.new` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `SlotBuf<T>.put` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `SlotBuf<T>.take` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `SlotBuf<T>.set` | `现行` | 阶段 1 (`P-37`) | 按槽下标直接写入 `own item` 并返回该槽原值 `T?`（原空则 `len + 1` 返回 `null`，原满则 `len` 不变返回旧值）；`idx` 越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `R05 §7.2` |
+| `SlotBuf<T>.swap_slots` | `现行` | 阶段 1 (`P-37`) | 交换两槽位（占/空组合均合法，`i == j` 无操作，`len` 不变，占位位图随值同步交换）；越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `R05 §7.2` |
+| `SlotBuf<T>.clear` | `现行` | 阶段 1 (`P-37`) | 释放所有已占用槽并清零位图与 `len`，保留原 `cap` | `R05 §7.2` |
+| `SlotBuf<T>.is_occupied` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `SlotBuf<T>.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `SlotBuf<T>.cap` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
 
 ## 3. 声明蓝图
 

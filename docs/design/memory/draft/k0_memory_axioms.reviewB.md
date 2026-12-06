@@ -48,7 +48,7 @@
      - **句柄（`handle T`）**：统一句柄表项存有 `type_id`，`get()` / `get_mut()` 同时校验 `gen` 与 `type_id`（[句柄卡片第 9 行](../storage_class_cards.md)），故回绕只可能命中**同类型**存活对象，安全落在 `§3.3` 策略内；
      - **托管堆弱引用（`gc(weak) T`）**：
        - **卡片与策略表未同步**：[托管堆卡片 §4 第 9 行](../storage_class_cards.md) 仍写“弱表 `gen` 32 位回绕是已接受边界（A11 条款 (ii)）”（悬空引用了已从 `A11` 删除的条款），而第 17 行却写“豁免与策略：无”，[K0 第 4 版 §3.3](../k0_memory_axioms.md) 也未列入 `gc(weak) T`；
-       - **同类型前提核查**：[next/03 §5.1–§5.2](../../specs/next/03_gc_and_managed_heap.md) 的 `JnGcWeakTable` 是域内跨类型复用的 freelist，但 `jn_gc_upgrade_weak` 目前只检查 `e->gen == w.gen && e->obj_ptr != NULL`，未检查目标对象头 `jn_gc_hdr(e->obj_ptr)->type_idx`（8B `JnGcHeader` 中本来就有 `uint16_t type_idx`），也未在 `gen` 饱和时退役表项。若弱表项跨类型复用并在 $2^{32}$ 周期后回绕，`w.upgrade()` 会把存活的 `gc U` 当作 `gc T` 返回（类型混淆，违反 $\Omega_1$）。
+       - **同类型前提核查**：[next/03 §5.1–§5.2](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 的 `JnGcWeakTable` 是域内跨类型复用的 freelist，但 `jn_gc_upgrade_weak` 目前只检查 `e->gen == w.gen && e->obj_ptr != NULL`，未检查目标对象头 `jn_gc_hdr(e->obj_ptr)->type_idx`（8B `JnGcHeader` 中本来就有 `uint16_t type_idx`），也未在 `gen` 饱和时退役表项。若弱表项跨类型复用并在 $2^{32}$ 周期后回绕，`w.upgrade()` 会把存活的 `gc U` 当作 `gc T` 返回（类型混淆，违反 $\Omega_1$）。
 - **处置建议**（见 §6 `RV2-B1`）：在 `w.upgrade()` / `w.is_alive()` 中补校验 `jn_gc_hdr(e->obj_ptr)->type_idx`（零空间开销）或規定弱表项 `gen` 饱和即退役，并将 `gc(weak) T` 同步记入 [K0 §3.3](../k0_memory_axioms.md) 与 [托管堆卡片第 9、17 行](../storage_class_cards.md)。
 
 ### 2.3 待核项 3：`A12` 受限宿主保留原则 + 实例表，而不强压为单一谓词

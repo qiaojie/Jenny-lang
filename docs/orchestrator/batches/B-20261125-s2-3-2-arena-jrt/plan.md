@@ -101,7 +101,7 @@
 #### 详细文档链接
 - 交接单：[T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 - 基线探针：[docs/tests/2026-11-25_s2_3_2_baseline/](../../../tests/2026-11-25_s2_3_2_baseline/README.md)
-- 依据：[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步、附录 B；[next/04](../../../design/specs/next/04_arena.md) §2～§4、§9
+- 依据：[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步、附录 B；[next/04](../../../design/archive/v0.2-working-specs/specs/next/04_arena.md) §2～§4、§9
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

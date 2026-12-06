@@ -68,7 +68,7 @@
 #### 详细文档链接
 - 交接单：[T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
 - 台账：[`D332`](../../../ledger/compiler.md#d332)
-- 规范：[`next/03 §4.2`](../../../design/specs/next/03_gc_and_managed_heap.md)、[`core/04 §7.6`](../../../design/specs/core/04_errors_and_effects.md)
+- 规范：[`next/03 §4.2`](../../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)、[`core/04 §7.6`](../../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

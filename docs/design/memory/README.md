@@ -8,9 +8,9 @@
 
 | 文档 | 地位 |
 | :--- | :--- |
-| [K0 第 4 版：内存模型公理](./k0_memory_axioms.md) | **已落地 [core/00](../specs/core/00_memory_model.md) §10–§12**（2026-10-28），§2–§6 已改为指针，保留判据、待办与评审处置记录；原为公理的唯一出处：根公理 Ω1–Ω4、两条元规则、逻辑一致性策略、工作公理 A1–A16、规则归属 |
-| [存储类别卡片](./storage_class_cards.md) | **已落地 [core/05](../specs/core/05_storage_classes.md)**（2026-10-28），本文只留起草记录与落点对照表；原为各类存储细则的唯一出处：九类存储与 `FiberLocal`、`ThreadLocal` 两类槽，每张 17 行（第 17 行为根公理守恒证明） |
-| [K5 联合接口表](./k5_interface_table.md) | **已落地 [core/00](../specs/core/00_memory_model.md) 附录 D**（2026-10-28），本文已改为指针；原跨机制接口概念（来源、执行期借用、见证、擦除事实、出口、位置与区间事件）的定义位置与生产 / 消费关系；跨机制接口概念的唯一出处 |
+| [K0 第 4 版：内存模型公理](./k0_memory_axioms.md) | **已落地 [core/00](../specs/reference/06_memory_model_and_axioms.md) §10–§12**（2026-10-28），§2–§6 已改为指针，保留判据、待办与评审处置记录；原为公理的唯一出处：根公理 Ω1–Ω4、两条元规则、逻辑一致性策略、工作公理 A1–A16、规则归属 |
+| [存储类别卡片](./storage_class_cards.md) | **已落地 [core/05](../specs/reference/07_storage_classes.md)**（2026-10-28），本文只留起草记录与落点对照表；原为各类存储细则的唯一出处：九类存储与 `FiberLocal`、`ThreadLocal` 两类槽，每张 17 行（第 17 行为根公理守恒证明） |
+| [K5 联合接口表](./k5_interface_table.md) | **已落地 [core/00](../specs/reference/06_memory_model_and_axioms.md) 附录 D**（2026-10-28），本文已改为指针；原跨机制接口概念（来源、执行期借用、见证、擦除事实、出口、位置与区间事件）的定义位置与生产 / 消费关系；跨机制接口概念的唯一出处 |
 | **[对象内存域选型与最佳实践指南](./memory_domains_best_practices.md)** | **工程架构选型手册**（2026-11-02）：按死亡确定性谱系、选型决策树、10 维横向对比表、八大典型工程场景（含 `P-20` `handle(own) T` + `handle T`）与跨域承载矩阵指导内存域选型 |
 
 - **冻结**：上述两份的公理与卡片内容已冻结（C1–C4 通过）。修改须走提案流程：在 `docs/plan/` 写提案并登记到[修改清单](../../plan/archive/reverify_fix_change_ledger.md) → 纸面推演 → 用户裁定。

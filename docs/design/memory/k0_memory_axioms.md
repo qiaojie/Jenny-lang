@@ -1,6 +1,6 @@
 # K0 第 4 版：Jenny 内存模型公理
 
-> **已落地**（2026-10-28，[落地批次](../../plan/archive/k5_landing_batches_plan.md) B1）：§2–§6 已写入 [core/00](../specs/core/00_memory_model.md) §10–§12，本文对应各节改为指针，原文见 git tag `pre-memory-stub`。本文保留完备性判据（§1）、待办（§7）与附录 A–C 的论证与处置记录。
+> **已落地**（2026-10-28，[落地批次](../../plan/archive/k5_landing_batches_plan.md) B1）：§2–§6 已写入 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §10–§12，本文对应各节改为指针，原文见 git tag `pre-memory-stub`。本文保留完备性判据（§1）、待办（§7）与附录 A–C 的论证与处置记录。
 > **状态**：**公理层已冻结**（2026-10-27，用户裁定；C1–C4 判通过；C5 映射完成于 2026-10-28 判定；K5 联合核对于 2026-10-28 通过，C3 的全量历史反例回放随之完成）。冻结范围：§2 基本概念、§3 根公理与策略、§5 工作公理 A1–A16，以及[存储类别卡片](./storage_class_cards.md)；目录说明见 [README](./README.md)。此后修改须走完整提案流程（提案 → 推演 → 用户裁定）。第 1 次修订的评审处置见附录 C。K5 联合核对通过之前，不改规范与编译器。
 > **定位**：落地前（2026-10-27 至 10-28）本文是内存模型公理的唯一出处；落地后公理以 core/00 为准。
 > **落地后修订**（2026-10-30，内存简化 M-S1，[合并提案](../../plan/archive/string_two_state_simplification_proposal.md)）：A7 改为“一切存储单元地址恒定”，“可搬移存储与固定区间”与出借帧固定删除，`E0712` 退役。本文 §2、§5、附录 A–C 中有关可搬移存储、固定区间与 `E0712` 的叙述保留为历史记录，现行条文见 core/00 §10.1、§11.1 A7。
@@ -31,23 +31,23 @@ C1 与 C2 合起来即**充分性与覆盖性**：每个象限内适用的工作
 
 ## 2. 基本概念
 
-已落地至 [core/00](../specs/core/00_memory_model.md) §10.1，以规范卷为准。原文见 git tag `pre-memory-stub`。
+已落地至 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §10.1，以规范卷为准。原文见 git tag `pre-memory-stub`。
 
 ## 3. 根公理
 
-已落地至 [core/00](../specs/core/00_memory_model.md) §10.2（根公理）、§10.3（元规则）、§10.4（逻辑一致性策略）。原文见 git tag `pre-memory-stub`。
+已落地至 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §10.2（根公理）、§10.3（元规则）、§10.4（逻辑一致性策略）。原文见 git tag `pre-memory-stub`。
 
 ## 4. 存储的象限
 
-已落地至 [core/00](../specs/core/00_memory_model.md) §10.5。原文见 git tag `pre-memory-stub`。
+已落地至 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §10.5。原文见 git tag `pre-memory-stub`。
 
 ## 5. 工作公理
 
-已落地至 [core/00](../specs/core/00_memory_model.md) §11（§5.1–§5.5 对应 §11.1–§11.5，公理编号 `A1`–`A16` 不变）。原文见 git tag `pre-memory-stub`。
+已落地至 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §11（§5.1–§5.5 对应 §11.1–§11.5，公理编号 `A1`–`A16` 不变）。原文见 git tag `pre-memory-stub`。
 
 ## 6. 规则归属（C1）
 
-已落地至 [core/00](../specs/core/00_memory_model.md) §12（§6.1–§6.3 对应 §12.1–§12.3）。原文见 git tag `pre-memory-stub`。
+已落地至 [core/00](../archive/v0.2-working-specs/specs/core/00_memory_model.md) §12（§6.1–§6.3 对应 §12.1–§12.3）。原文见 git tag `pre-memory-stub`。
 
 ## 7. 待办
 

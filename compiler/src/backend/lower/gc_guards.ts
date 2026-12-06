@@ -3,7 +3,7 @@
 //
 // 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.5 第 5 条、§4.5；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 4 条、§2.2；
-//       docs/design/specs/next/03_gc_and_managed_heap.md §8.4、§8.6 第 1/10 条。
+//       docs/design/specs/reference/13_gc_and_managed_heap.md §8.3、§8.5 第 1/10 条。
 //
 // 迁移自 backend/js/gen.ts 的 11 个纯分析函数（保持判定分支逐条一致，仅将 this.xxx 改为 ctx 参数）：
 //   1. asStrongGcForProjection     (gen.ts:5218)

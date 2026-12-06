@@ -39,7 +39,7 @@ node tools/formal_check.ts sync --mode tla
 
 ### 2.1 模型覆盖范围与小世界边界
 
-对标规范：[`next/03`](../../docs/design/specs/next/03_gc_and_managed_heap.md)（§1、§2、§4、§5、§8.4、§8.6）、[`core/02 §2.3.1 / §3.1 #7`](../../docs/design/specs/core/02_ownership_and_borrowing.md)、[`core/05 §7`](../../docs/design/specs/core/05_storage_classes.md)、[`runtime/04 §2`](../../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与两批排雷拍板（`W2-2`、`W2-3`、`Q1`–`Q7`）。
+对标规范：[`next/03`](../../docs/design/specs/reference/13_gc_and_managed_heap.md)（§1、§2、§4、§5、§8.4、§8.6）、[`core/02 §2.3.1 / §3.1 #7`](../../docs/design/specs/reference/08_ownership_and_borrowing.md)、[`core/05 §7`](../../docs/design/specs/reference/07_storage_classes.md)、[`runtime/04 §2`](../../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与两批排雷拍板（`W2-2`、`W2-3`、`Q1`–`Q7`）。
 
 | 常量 | 值 | 覆盖意义 |
 | :--- | :-: | :--- |
@@ -117,7 +117,7 @@ node tools/formal_check.ts sync --mode tla
 
 ### 4.1 模型覆盖范围与小世界边界
 
-对标现行规范：[`next/03`](../../docs/design/specs/next/03_gc_and_managed_heap.md)（§6.2–§6.4、§11、§12、§13.4–§13.5）、[`next/05 §2.2.1`](../../docs/design/specs/next/05_handle_and_runtime_borrow.md)、[`next/02 §11.3`](../../docs/design/specs/next/02_concurrency_and_fiber.md)、[`core/04 §7.5–§7.6`](../../docs/design/specs/core/04_errors_and_effects.md)、[`runtime/04 §3–§4`](../../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与 [35 号 `A13-R` 表](../../docs/design/specs/tests/35_k0_axiom_examples.md)（`M5` 8 条：`R2, R3, R5, R6, R7, R9, R10, R11`）。
+对标现行规范：[`next/03`](../../docs/design/specs/reference/13_gc_and_managed_heap.md)（§6.2–§6.4、§11、§12、§13.4–§13.5）、[`next/05 §2.2.1`](../../docs/design/specs/reference/12_handle_and_runtime_borrow.md)、[`next/02 §11.3`](../../docs/design/specs/candidate/01_concurrency_and_fiber.md)、[`core/04 §7.5–§7.6`](../../docs/design/specs/reference/04_errors_and_effects.md)、[`runtime/04 §3–§4`](../../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与 [35 号 `A13-R` 表](../../docs/design/specs/tests/35_k0_axiom_examples.md)（`M5` 8 条：`R2, R3, R5, R6, R7, R9, R10, R11`）。
 
 | 维度 / 常量 | 值 | 覆盖意义 |
 | :--- | :--- | :--- |
@@ -130,7 +130,7 @@ node tools/formal_check.ts sync --mode tla
 
 ### 4.2 建模口径与边界说明
 
-1. **清扫置 `DEAD` 时机与两遍顺序**：模型严格依现行主规范 [`next/03 §6.4`](../../docs/design/specs/next/03_gc_and_managed_heap.md) + `K7 §5.1–§5.2` 实现——先对白集合 `W` 批量失效弱项、再逐对象逐边拆边、最后逐对象逐字段原生 teardown 并在对象提交入 `pending_free` 时置 `DEAD`（两遍处理）。`S2.7` 实现若参考 `runtime/04 §3.2` 在第 1 阶段提前置对象头 `JN_GC_FLAG_DEAD` 作逻辑死亡位，须与“已完成原生 teardown 提交（入 `pending_free`）”独立区分，避免二次故障致命终止时误判；且 `S2.7` 回放需支持两遍拆边→teardown 顺序。
+1. **清扫置 `DEAD` 时机与两遍顺序**：模型严格依现行主规范 [`next/03 §6.4`](../../docs/design/specs/reference/13_gc_and_managed_heap.md) + `K7 §5.1–§5.2` 实现——先对白集合 `W` 批量失效弱项、再逐对象逐边拆边、最后逐对象逐字段原生 teardown 并在对象提交入 `pending_free` 时置 `DEAD`（两遍处理）。`S2.7` 实现若参考 `runtime/04 §3.2` 在第 1 阶段提前置对象头 `JN_GC_FLAG_DEAD` 作逻辑死亡位，须与“已完成原生 teardown 提交（入 `pending_free`）”独立区分，避免二次故障致命终止时误判；且 `S2.7` 回放需支持两遍拆边→teardown 顺序。
 2. **`gcAlive` 与 `gcDead` 向量断言边界**：导出向量中的 `gcAlive` 明确定义为“尚未逐对象提交（等于 `gcObjs − gcCommitted`，即尚未完成原生 teardown 并入 `pending_free`）”，**不对应对象头 `DEAD` 位**（清扫中途与 `Fatal` 终态切勿将 `gcAlive` 读作 `¬DEAD`）；导出向量在清扫中途与 `Fatal` 终态仅以 `gcCommitted` / `gcTeardownCounts` 断言逐对象提交进度，仅在两种读法完全一致的非 `Fatal` 清扫结束检查点（`sweepCleanDeadObjs`）与 `Done` 终态断言 `gcDead`。
 3. **`GC_CYCLE_LEAK_DETECTED` 抽象条数**：`next/03 §13.4` 未限定按域报一次还是按 SCC 各报一次；模型内部采用“每类至多记录 1 次”抽象，`S2.7` 回放 `K7-V15` 时应断言 `GC_CYCLE_LEAK_DETECTED` **至少出现 1 次且早于第 5 步拆边**，不得把条数写死为 1。
 4. **`claimedFullCleanup` 公开语义**：为 `true` 当且仅当非 `Fatal` 抵达 `Done`、无防御保留表项且无残余未析构强环（`Fatal`、存在 `Retained` 项或 `rc_only` Release 留存 A10 强环时均为 `false`）。

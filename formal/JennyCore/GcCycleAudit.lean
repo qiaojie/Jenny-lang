@@ -7674,7 +7674,7 @@ def dumpGcCycleAuditCasesJson : String :=
     [ "{"
     , "  \"schemaVersion\": 1,"
     , "  \"source\": \"formal/JennyCore/GcCycleAudit.lean\","
-    , "  \"specRef\": \"docs/design/specs/next/03_gc_and_managed_heap.md#S2.6\","
+    , "  \"specRef\": \"docs/design/specs/reference/13_gc_and_managed_heap.md#S2.6\","
     , "  \"verdictRules\": {"
     , "    \"AUDIT_IMBALANCE_DETECTED\": \"allBalanced == false || (allMarkedReachable == true && unreachableClean == false)\","
     , "    \"OVERMARK_MASKED_CYCLE\": \"allBalanced == true && allMarkedReachable == false\","

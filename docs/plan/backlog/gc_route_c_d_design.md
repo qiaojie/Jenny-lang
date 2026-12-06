@@ -1,7 +1,7 @@
 # gc 路线 C / D 实现方案展开
 
 > **状态**：**已裁定**（2026-10-26）：主线采用 D-a（[gc 批量裁定单](../archive/gc_batch_decisions.md)）；本文保留为原型阶段的输入——D-b 试删除设计、E / A′ 变体与分配器统一分析（§3A），移入 backlog。
-> **上游**：[gc 决策缺口粗筛](../archive/gc_gap_screening.md)（G1 两大候选 C、D；G2 推荐 C′）；[gc 结构路线分析](../archive/gc_structural_route_decision.md)；现行 [next/03](../../design/specs/next/03_gc_and_managed_heap.md)。
+> **上游**：[gc 决策缺口粗筛](../archive/gc_gap_screening.md)（G1 两大候选 C、D；G2 推荐 C′）；[gc 结构路线分析](../archive/gc_structural_route_decision.md)；现行 [next/03](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)。
 > **术语**：**规范语义**指对用户的承诺；**实现**指满足该承诺的运行时做法。C 语义：不可达对象最终在某次收集时析构，时刻不定。D 语义：无环对象在最后一个强引用消失时立即析构，环在收集时析构。D 满足 C；E、A′ 只满足 C（[粗筛](../archive/gc_gap_screening.md) §2 的澄清）。
 
 ---

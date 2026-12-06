@@ -6,7 +6,7 @@
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：新语法（`...T`、元组模式）、新语义（元组有字段 `p0`、`p1`……）、新诊断码。
 > **来源**：[编译器台账](../../../ledger/compiler.md) `D134`、`D153`（二者随第一步关闭），关联前置 `D147`、`D165`、`D167` 与在用临时措施 `T12`，顺带发现 `D164`；[决策单](../../../plan/archive/census_rulings_decision_sheet.md)第 3 项（用户 2026-11-16 裁定：3a 选 `t.p0`，3b 选 A，3c 改用 `...T`，3d 选 A，`()` 报错并提示 `void`）；[S2 收官计划](../../../plan/s2_closure_execution_plan.md)（用户 2026-11-22 确认四波次排期，P-29 归入 Wave 1 末）；[清点报告](../../../tests/2026-11-15_spec_pending_markers_census.md) §2.11；[清点验收报告](../../../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 3 条。
 > **交接**：`v1` [`T-20261116-p29-variadic-type-params-proposal`](../../../handoff/T-20261116-p29-variadic-type-params-proposal.md)（[日志](../../../log/tasks/T-20261116-p29-variadic-type-params-proposal.md)）；`v2` [`T-20261123-p29-v2-revision`](../../../handoff/T-20261123-p29-v2-revision.md)（[日志](../../../log/tasks/T-20261123-p29-v2-revision.md)）。
-> **影响的规范卷**：[`next/00`](../next/00_syntax_and_control_flow.md) 附录 A（`GenericParam`、`FieldDecl`、`BaseType` 元组产生式、`Pattern`、`ForStmt`）、§2.1（`val` 解构）、§5（模式）；[`core/01`](../core/01_types.md) §7、§1.4、§3；[`core/02`](../core/02_ownership_and_borrowing.md) §3.3、§4.1、§4.3、F1 示例（部分移出、解构）；[`next/01`](../next/01_traits_and_generics.md) §1.2；[`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni)（P-31 后内建蓝图为唯一手改真值源，`builtin-sync` 自动回填 [`next/10`](../next/10_builtins_registry.md) 表 1）；[`next/08`](../next/08_diagnostics_registry.md)（新增 2 个码：`E0116`、`E0117`）。
+> **影响的规范卷**：[`next/00`](../reference/01_declarations_expressions_and_control_flow.md) 附录 A（`GenericParam`、`FieldDecl`、`BaseType` 元组产生式、`Pattern`、`ForStmt`）、§2.1（`val` 解构）、§5（模式）；[`core/01`](../reference/02_type_system.md) §7、§1.4、§3；[`core/02`](../reference/08_ownership_and_borrowing.md) §3.3、§4.1、§4.3、F1 示例（部分移出、解构）；[`next/01`](../reference/03_traits_and_generics.md) §1.2；[`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni)（P-31 后内建蓝图为唯一手改真值源，`builtin-sync` 自动回填 [`next/10`](../reference/17_builtins_registry.md) 表 1）；[`next/08`](../reference/15_diagnostics_registry.md)（新增 2 个码：`E0116`、`E0117`）。
 > **影响的编译器**：`frontend/rd_parser.ts`、`syntax/expr_core`、`frontend/surface_ast.ts` 与 `core/ast.ts`（新 `PatternTuple`）、`sema/builtin_sync.ts`、`verify/decl_check/`（已拆为 18 模块：`member_access.ts`、`patterns.ts`、`bounds.ts` 的 8 元上限与 `TEMP(T12)`、`decl_rules.ts`、`type_utils.ts`、`check.ts`）、`verify/borrow_cfg/build.ts`、`verify/ownership_checker.ts`、`backend/js/gen.ts`、`runtime/jrt.ts`（`val` 解构）、`tools/fuzz.ts`、`tools/soundness_matrix.ts`。
 > **实测基线**：`v2` 重测基线 `develop` `ac8d0abe`（工作树分支 `P29-v2`；原 `v1` 基线 `S2.2` `5ca82b00`）；探针与脚本在 [`docs/tests/2026-11-17_p29_probes/`](../../../tests/2026-11-17_p29_probes/README.md)（附录 A），全部 85 个作者探针 + 3 个评审留出探针 + 6 个 `v2` 新增探针的实测输出已完整收拢在 [`results_current.txt`](../../../tests/2026-11-17_p29_probes/results_current.txt) 与 [`messages.txt`](../../../tests/2026-11-17_p29_probes/messages.txt)。**本提案没有改任何现行规范、编译器、语料**；文法层原型只在导出副本上做，补丁入探针目录（§1.6）。
 
@@ -39,10 +39,10 @@
 
 ### 1.1 规范现状
 
-- [`core/01`](../core/01_types.md) §7：匿名积类型 `(T1, T2, ...)`，至少两项，单元素圆括号是分组；“`.0` / `.1` 访问，`val (a, b) = pair` 解构，多返回值载体”；所有权按 `Structural(T1, T2, ...)` 归纳，具备 `Eq` / `Ord` / `Hash`。§1.4 第 81 行：元组逐分量兼容。§3 默认布局：“元组与枚举变体载荷同规则”。
-- [`next/00`](../next/00_syntax_and_control_flow.md) 附录 A：`BaseType` 的 `"(" , [ TypeExpr , { "," , TypeExpr } ] , ")"`（方括号可省，允许 `()`）；`PostfixOp` 与 `LValue` 只有 `"." , Ident`；`Pattern` 没有元组产生式；`VariadicParam = "..." , Ident , ":" , TypeExpr`（值层变参）；`ForStmt = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block`。§2.1（第 211、213 行）把“元组解构”列为 `val` 可用的不可反驳模式，并写明“解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 `core/02 §4.6`）”。
-- [`core/02`](../core/02_ownership_and_borrowing.md) §3.3 把“元组组件”列为结构性活位置（禁止单独 `own`，`E0214`）；§4.1（现行第 297 行，原附录 B 引用旧基线第 279 行）“模式载荷按特征四分流”与 §4.3（现行第 326～350 行，原附录 B 引用旧基线第 327 行）“`own` 标记的消费型模式绑定”条文只点名 `match` / `if is` / `guard is` 与 `for`，漏列 `val` 解构；第 503～504 行（原附录 B 引用旧基线第 483～484 行）F1 示例写 `val (fa, fb) = pair_val  // 组件各成新根，宿主整体 Moved`。
-- [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni) 与 [`next/10`](../next/10_builtins_registry.md)（P-31 落地后已倒转为 `library/builtin/*.jni` 手改真值源 → `builtin-sync` 回填 `next/10` 表 1）：`scalars.jni` 类型文档表第 12 行与 `next/10` 表 1 第 35 行有 `(T1, T2, ...)` 一行（`type_ctor`，`Structural(T1, T2, ...)`，布局“栈内联积类型”），但与 `[]T` → `Slice<T>`、`[N]T` → `Array<T, const N: isize>`、`T?` → `Nullable<T>` 不同，**`scalars.jni` 声明蓝图中没有 `StructDecl` 也没有内部关联名**，由 `builtin_sync.ts` 第 1225～1238 行硬编码登记。
+- [`core/01`](../reference/02_type_system.md) §7：匿名积类型 `(T1, T2, ...)`，至少两项，单元素圆括号是分组；“`.0` / `.1` 访问，`val (a, b) = pair` 解构，多返回值载体”；所有权按 `Structural(T1, T2, ...)` 归纳，具备 `Eq` / `Ord` / `Hash`。§1.4 第 81 行：元组逐分量兼容。§3 默认布局：“元组与枚举变体载荷同规则”。
+- [`next/00`](../reference/01_declarations_expressions_and_control_flow.md) 附录 A：`BaseType` 的 `"(" , [ TypeExpr , { "," , TypeExpr } ] , ")"`（方括号可省，允许 `()`）；`PostfixOp` 与 `LValue` 只有 `"." , Ident`；`Pattern` 没有元组产生式；`VariadicParam = "..." , Ident , ":" , TypeExpr`（值层变参）；`ForStmt = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block`。§2.1（第 211、213 行）把“元组解构”列为 `val` 可用的不可反驳模式，并写明“解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 `core/02 §4.6`）”。
+- [`core/02`](../reference/08_ownership_and_borrowing.md) §3.3 把“元组组件”列为结构性活位置（禁止单独 `own`，`E0214`）；§4.1（现行第 297 行，原附录 B 引用旧基线第 279 行）“模式载荷按特征四分流”与 §4.3（现行第 326～350 行，原附录 B 引用旧基线第 327 行）“`own` 标记的消费型模式绑定”条文只点名 `match` / `if is` / `guard is` 与 `for`，漏列 `val` 解构；第 503～504 行（原附录 B 引用旧基线第 483～484 行）F1 示例写 `val (fa, fb) = pair_val  // 组件各成新根，宿主整体 Moved`。
+- [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni) 与 [`next/10`](../reference/17_builtins_registry.md)（P-31 落地后已倒转为 `library/builtin/*.jni` 手改真值源 → `builtin-sync` 回填 `next/10` 表 1）：`scalars.jni` 类型文档表第 12 行与 `next/10` 表 1 第 35 行有 `(T1, T2, ...)` 一行（`type_ctor`，`Structural(T1, T2, ...)`，布局“栈内联积类型”），但与 `[]T` → `Slice<T>`、`[N]T` → `Array<T, const N: isize>`、`T?` → `Nullable<T>` 不同，**`scalars.jni` 声明蓝图中没有 `StructDecl` 也没有内部关联名**，由 `builtin_sync.ts` 第 1225～1238 行硬编码登记。
 
 所以规范正文写了读法，文法没有；规范说有解构，附录 A 没有，且 `core/02 §4` 对 `val` 解构的所有权规则存在缺口（M1）；元组没有声明，所以检查器也没有“分量”这个概念。
 
@@ -193,7 +193,7 @@
 
 ### 3.1 增量产生式
 
-只列改动处，其余沿用 [`next/00`](../next/00_syntax_and_control_flow.md) 附录 A：
+只列改动处，其余沿用 [`next/00`](../reference/14_grammar_reference.md) 附录 A：
 
 ```text
 (* A.4 类型形参：新增参数包形参 *)

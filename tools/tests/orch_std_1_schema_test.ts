@@ -540,7 +540,7 @@ function main(): void {
         "library/std/math/mod.jni",
         "compiler/src/ast.ts",
         "formal/JennyCore/Predicates.lean",
-        "docs/design/specs/core/01_types.md",
+        "docs/design/specs/reference/02_type_system.md",
         "docs/log/tasks/T-20261201-other.md",
         "library/std/../compiler/x.jni",
       ];

@@ -1,0 +1,7 @@
+module g56a
+
+static LIMIT: i64 = 10
+
+pub fn main() -> i64 {
+    return LIMIT
+}

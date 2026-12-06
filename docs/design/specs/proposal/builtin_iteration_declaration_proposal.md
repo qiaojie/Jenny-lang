@@ -5,16 +5,16 @@
 > **状态**：**定点复核通过，可以合入**（`v2.3`，2026-11-03，[结论见附录 C.7](#c7-v23-定点复核结论2026-11-03)；修订对账见[附录 A.7](#a7-v21-逐项修订闭环对账表)、[B.6](#b6-v22-逐项修订闭环对账表)与 [C.6](#c6-v23-定点修订闭环对账表)）；同日拍板实施拆分，内建部分不依赖 `yield`，先行落地，见 [§8.0](#80-实施拆分2026-11-03-拍板)。
 > **来源**：用户 2026-11-03 要求 `enumerate`、`iterate` 在 `builtin` 中显式声明并统一规范；S2.1b-3 验收报告（`docs/tests/2026-11-03_s2_1b_3_acceptance.md`，在 `S2.1` 分支）§10 的 R5-B9、R5-B11、R5-M4、J8。
 > **影响的规范卷**：
-> - [`next/00 §4.1、§7、§8.3、附录 A`](../next/00_syntax_and_control_flow.md)
-> - [`next/10 表 1、表 4`](../next/10_builtins_registry.md)
-> - [`next/08`](../next/08_diagnostics_registry.md)
-> - [`core/01 §1.1 第 ⑬ 项、§1.4`](../core/01_types.md)（改写 `:74` 中“`String` 不直接可迭代”与“类型形参与未知名按能力域不拦”；补 `.iterate()` 区间字面量定型传递）
-> - [`core/02 §4.5`](../core/02_ownership_and_borrowing.md)（D9 收紧，L0 增量推演见 §3.4）
-> - [`core/03 §3.4`](../core/03_views_and_origin.md)（补 `for` 头部迭代源临时值保活至循环结束）
-> - [`core/05 §12.3`](../core/05_storage_classes.md)（槽位脱糖只服务 `next/03 §8.4` 的 `gc` 路径，不使裸 `SlotBuf<T>` 可遍历）
-> - [`next/03 §8.4`](../next/03_gc_and_managed_heap.md)（`gc` 路径独立脱糖边界与 `for k, v in` 语法修正）
-> - [`next/04 附录 D`](../next/04_arena.md)（将 `c.iter()` 改为 `c`）
-> - [`surface/01 §3.1`](../surface/01_syntax_control_flow.md)（补充 `for ... in c` 脱糖为 `c.iterate()` 说明）
+> - [`next/00 §4.1、§7、§8.3、附录 A`](../reference/01_declarations_expressions_and_control_flow.md)
+> - [`next/10 表 1、表 4`](../reference/17_builtins_registry.md)
+> - [`next/08`](../reference/15_diagnostics_registry.md)
+> - [`core/01 §1.1 第 ⑬ 项、§1.4`](../reference/02_type_system.md)（改写 `:74` 中“`String` 不直接可迭代”与“类型形参与未知名按能力域不拦”；补 `.iterate()` 区间字面量定型传递）
+> - [`core/02 §4.5`](../reference/08_ownership_and_borrowing.md)（D9 收紧，L0 增量推演见 §3.4）
+> - [`core/03 §3.4`](../reference/09_views_and_origin.md)（补 `for` 头部迭代源临时值保活至循环结束）
+> - [`core/05 §12.3`](../reference/07_storage_classes.md)（槽位脱糖只服务 `next/03 §8.4` 的 `gc` 路径，不使裸 `SlotBuf<T>` 可遍历）
+> - [`next/03 §8.4`](../reference/13_gc_and_managed_heap.md)（`gc` 路径独立脱糖边界与 `for k, v in` 语法修正）
+> - [`next/04 附录 D`](../reference/11_arena_domain.md)（将 `c.iter()` 改为 `c`）
+> - [`surface/01 §3.1`](../reference/01_declarations_expressions_and_control_flow.md)（补充 `for ... in c` 脱糖为 `c.iterate()` 说明）
 > - [`P-17 §2.1、§2.2、§2.3、§2.4、§2.5、§4`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)（全文 `grep "iter_elem"` 清零；删除 `:176` 的 `Iterable<T>` / `SlotBuf` 遍历表述；§2.4 注明 `-> Pair` 二元判别受控例外）
 > - [`P-03 §3.1、§3.2`](../../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)（`HashMap`、`HashSet`、`VecDeque`，随 §8.0 第 4 步落地）
 > **影响的编译器消费者**：`compiler/src/frontend/rd_parser.ts`、`compiler/src/sema/builtin_sync.ts`、`compiler/src/sema/builtins.ts`、`compiler/src/verify/predicates.ts`、`compiler/src/verify/decl_check.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/src/hir/desugar.ts`、`compiler/src/backend/js/gen.ts`、`compiler/runtime/jrt.ts`、`compiler/tools/soundness_matrix.ts`（另核查 `feature_gate.ts`、`resolver.ts`、`bounds_prover.ts`、`effect_inferencer.ts` 见 §8.2）。
@@ -28,12 +28,12 @@
 
 | # | 出处 | 现行说法 | 核心问题 |
 | :-: | :--- | :--- | :--- |
-| 1 | [`next/00 §7.2`](../next/00_syntax_and_control_flow.md) | `enumerate()` 是 `iter fn`，调用**不是值、无类型** | `next/10` 曾将其登记为返回 `Vec` 的普通方法 |
+| 1 | [`next/00 §7.2`](../reference/01_declarations_expressions_and_control_flow.md) | `enumerate()` 是 `iter fn`，调用**不是值、无类型** | `next/10` 曾将其登记为返回 `Vec` 的普通方法 |
 | 2 | `next/10` 表 4（`S2.1` `39daae9`） | `pub fn enumerate(self) -> Vec<(isize, T)>` | `val e = v.enumerate()` 骗过静态检查，到 `jrt` 触发 illtyped |
 | 3 | [`P-17 §2.3`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) | `for x in c` 对应 `marker.jni` 里的内部协议 Trait `Iterable<T>` | 未落地，且在无 `&'a T` 的 Jenny 中普通 Trait 方法无法返回 `UniqueMove` 元素的借用绑定 |
 | 4 | `builtin_sync.ts` 与 `P-17 §2.1/§2.2/§4` | 蓝图属性 `@builtin(..., iter_elem = "T")` | 不来自 `next/10` 真值源，检查器和 `jrt` 均不读取，且 `P-17 §2.3` 误将不可顺序遍历的 `SlotBuf<T>` 列为可迭代 |
 | 5 | `decl_check.ts` 的 `elemOf` 与 `core/01 §1.4` | 手写的可迭代类型白名单；类型形参 `T` 按能力域不拦 | 与第 4 项不一致；泛型类型形参 `fn g<T>(c: T) { for x in c {} }`（含 `T: Vec<i64> \| i64`）与非整数区间 `for x in 'a'..'c'` 静态放行，到 `jrt` 触发 illtyped |
-| 6 | [`core/02 §4.5`](../core/02_ownership_and_borrowing.md)、`next/00` `ForBinding` 注释 | 称双绑定末位可带 `own`（如 `for i, own x in own c.enumerate()`） | 与 `next/00 §7.3`（禁止 `yield own`，消费式移交唯一合法形态为 `for own x in own c`）自相矛盾，且 `own c.enumerate()` 在语法上解析为对无类型调用结果取 `own` |
+| 6 | [`core/02 §4.5`](../reference/08_ownership_and_borrowing.md)、`next/00` `ForBinding` 注释 | 称双绑定末位可带 `own`（如 `for i, own x in own c.enumerate()`） | 与 `next/00 §7.3`（禁止 `yield own`，消费式移交唯一合法形态为 `for own x in own c`）自相矛盾，且 `own c.enumerate()` 在语法上解析为对无类型调用结果取 `own` |
 
 此外，`next/04` 附录 D 与 `00 号推演` Q5 写了 `c.iter()`，但 `iter` 是全局保留关键字（报 `E0105`）；`next/00 §7.1` 示例又写成 `items`；`next/03 §8.4` 写了不合文法的 `for (k, v) in`。全仓库此前没有一个迭代方法名在 `builtin` 真值源中真正完成规范声明。
 
@@ -44,18 +44,18 @@
 ### 2.1 架构总则与三条 `for` 迭代路径边界
 
 1. **在无 `&'a T` 的 Jenny 中，`iter fn`（原位展开）是容器产出借用绑定的唯一自洽底座**：
-   - Jenny 不设带生命周期的引用类型 `&'a T`；借用绑定（`Borrowed(host)`，[`core/02 §4.6`](../core/02_ownership_and_borrowing.md)）仅存在于局部语法绑定点（`for`、`match`、`if is`），不能作为普通函数 `fn next(mut self) -> T?` 的返回值（否则当 `T` 为 `UniqueMove` 时变成移出消费）；
-   - 只有通过 `iter fn` 的**编译期原位展开**（[`next/00 §7.2`](../next/00_syntax_and_control_flow.md)），才能让内建容器、标准库容器（`HashMap`、`HashSet`、`VecDeque`）以及未来的用户自定义容器（如 `RingBuf<heap Node>`、`BinaryTree`）在不引入任何 `'a` 生命周期和手写迭代器状态机的前提下，安全产出 `UniqueMove` 元素的只读借用绑定并自动冻结宿主结构。
+   - Jenny 不设带生命周期的引用类型 `&'a T`；借用绑定（`Borrowed(host)`，[`core/02 §4.6`](../reference/08_ownership_and_borrowing.md)）仅存在于局部语法绑定点（`for`、`match`、`if is`），不能作为普通函数 `fn next(mut self) -> T?` 的返回值（否则当 `T` 为 `UniqueMove` 时变成移出消费）；
+   - 只有通过 `iter fn` 的**编译期原位展开**（[`next/00 §7.2`](../reference/01_declarations_expressions_and_control_flow.md)），才能让内建容器、标准库容器（`HashMap`、`HashSet`、`VecDeque`）以及未来的用户自定义容器（如 `RingBuf<heap Node>`、`BinaryTree`）在不引入任何 `'a` 生命周期和手写迭代器状态机的前提下，安全产出 `UniqueMove` 元素的只读借用绑定并自动冻结宿主结构。
 2. **明确划分 `for` 循环的三条语义路径（消除 B1“恒定义”与消费式遍历、`gc` 路径的边界混淆）**：
    - **路径一：借用遍历（`for x in c` / `for a, b in c`，绑定与迭代源均不带 `own`）**：
      - **约定 `iterate` 为全语言默认借用迭代协议方法名**：当借用遍历 `for ... in c` 的迭代源 `c` 不是一个显式 `iter fn` 调用，且不是 `a..b` / `a..=b` 区间字面量时，**在类型与绑定元数检查层恒定义为 `for ... in c.iterate()` 的语法糖**；
      - **判断任意已知具体类型 `C` 能否直接用于借用遍历 `for ... in c`，充要条件是 `C` 拥有 `iter fn iterate(self)` 方法**；
      - **降级分流**：
-       1. **非 `gc` 路径（栈值、独占 `heap`、带品牌 `arena` 视图、切片/字符串视图）**：按 §3.1 展开为对宿主容器的只读冻结遍历（[`core/02 §4.4`](../core/02_ownership_and_borrowing.md)）；
-       2. **穿过 `gc` 边的路径（[`next/03 §8.4`](../next/03_gc_and_managed_heap.md)）**：元素类型与单/双绑定元数仍由容器的 `iterate(self)` 签名决定，但 `SurfaceAST -> CoreAST` 降级执行 `next/03 §8.4` 规定的**免视图、每轮重读 `len()` / `__slot_cap()` 的槽位索引脱糖**（不依赖名义绑定冻结）。
+       1. **非 `gc` 路径（栈值、独占 `heap`、带品牌 `arena` 视图、切片/字符串视图）**：按 §3.1 展开为对宿主容器的只读冻结遍历（[`core/02 §4.4`](../reference/08_ownership_and_borrowing.md)）；
+       2. **穿过 `gc` 边的路径（[`next/03 §8.4`](../reference/13_gc_and_managed_heap.md)）**：元素类型与单/双绑定元数仍由容器的 `iterate(self)` 签名决定，但 `SurfaceAST -> CoreAST` 降级执行 `next/03 §8.4` 规定的**免视图、每轮重读 `len()` / `__slot_cap()` 的槽位索引脱糖**（不依赖名义绑定冻结）。
    - **路径二：消费式移交遍历（`for own x in own c`，单绑定与源同时带 `own`）**：
-     - 独立的所有权移交构造（[`core/02 §4.5`](../core/02_ownership_and_borrowing.md)），**不经过 `c.iterate()`**；
-     - **适用类型（Q3）**：经 [`core/02 §2.5`](../core/02_ownership_and_borrowing.md) 至多一层 `heap` 透明解壳后为拥有型连续序列容器 **`Vec<T>` 或 `[N]T`**（即支持 `Vec<T>`、`[N]T`、`heap Vec<T>`、`heap [N]T`）。
+     - 独立的所有权移交构造（[`core/02 §4.5`](../reference/08_ownership_and_borrowing.md)），**不经过 `c.iterate()`**；
+     - **适用类型（Q3）**：经 [`core/02 §2.5`](../reference/08_ownership_and_borrowing.md) 至多一层 `heap` 透明解壳后为拥有型连续序列容器 **`Vec<T>` 或 `[N]T`**（即支持 `Vec<T>`、`[N]T`、`heap Vec<T>`、`heap [N]T`）。
    - **路径三：区间字面量直遍历（`for x in a..b` / `for x in a..=b`）**：
      - 与对同类型 `Range<T>` / `RangeInclusive<T>` 调用 `.iterate()` 共享完全相同的 `T: Int` 约束与 §3.1 整数步进展开。
 3. **`iterate` 与 `enumerate` 的职责分工**：
@@ -63,10 +63,10 @@
    - **`enumerate(self) -> (isize, T)`**：建立在 `iterate` 之上、顺带维护从 `0` 递增的 `isize` 序号的**带下标生成器**，支撑 `for i, x in c.enumerate()`（元组类型声明见 [`P-29`](./variadic_type_params_and_tuple_declaration_proposal.md)）。
 4. **`现行` 与 `deferred` 的严格边界（回应 M2、Q5 & R-M1）**：
    - **内建 `iter fn`（`<builtin>`）**：状态为 **`现行`**，在 `library/builtin/*.jni` 中仅声明签名、无 `yield` 函数体，由编译器按 §3.1–§3.2 固定规则直接降级（`featureGate(root)` 仅在用户源码编译链调用，`builtin-check` 不经过 `featureGate`，故内建蓝图天然不受 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 门禁拦截）；
-   - **用户自定义 `iter fn` 与 `yield` 语句体**：状态维持 **`deferred`（报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）**，[`next/00 §7`](../next/00_syntax_and_control_flow.md) 头部注记的 vNext 纸面推演前置条件仅约束此类含 `yield` 体的生成器；
+   - **用户自定义 `iter fn` 与 `yield` 语句体**：状态维持 **`deferred`（报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）**，[`next/00 §7`](../reference/01_declarations_expressions_and_control_flow.md) 头部注记的 vNext 纸面推演前置条件仅约束此类含 `yield` 体的生成器；
    - **标准库容器（`P-03` 的 `HashMap<K, V>`、`HashSet<T>`、`VecDeque<T>`）**：**不使用 `@builtin`，也不由编译器固定降级**，是在 `.jn` 中实现的普通库代码。其迭代方法待 `yield` 落地（§8.0 第 3 步，`S2.7a`）后以带 `yield` 体的 `pub iter fn iterate(self)`（及 `keys(self)`、`values(self)`）实现（§8.0 第 4 步，`S2.7b`）；在此之前这些容器不进入本提案的落地范围。
 
-### 2.2 内建声明与 [`next/10`](../next/10_builtins_registry.md) 登记表规则
+### 2.2 内建声明与 [`next/10`](../reference/17_builtins_registry.md) 登记表规则
 
 1. **`next/10` 表 4 新增一列“形态（`kind`）”**：
    - 普通方法/关联函数填 `—`，内建生成器填 **`iter`**（写法与现有 `retView` 列一致）；
@@ -98,7 +98,7 @@
 | **`arena('a) str`** | `iterate` | `vnext` | 阶段 2 (`S2.3`) | *(阶段 2 `domains.jni`)* | `iter` | `—` | `(self)` | `char` | 随 `P-07 §3.3.2` 合入，按 UTF-8 标量值顺序产出 `char` |
 
 > **显式不登记 `iterate` 的类型**：
-> - **`SlotBuf<T>`**：带空槽的固定容量底层槽位池（[`surface/03 §3`](../surface/03_stdlib_surface.md)），仅支持按槽位号 `is_occupied(idx)` / `take(idx)` 访问，**不登记 `iterate` 也不登记 `enumerate`**，直接写 `for x in slot_buf` 静态报 `E0345_TYPE_MISMATCH`（[`core/05 §12.3`](../core/05_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied` 槽位脱糖只服务 [`next/03 §8.4`](../next/03_gc_and_managed_heap.md) 的 `gc` 路径）；
+> - **`SlotBuf<T>`**：带空槽的固定容量底层槽位池（[`surface/03 §3`](../reference/05_modules_blueprints_and_stdlib_surface.md)），仅支持按槽位号 `is_occupied(idx)` / `take(idx)` 访问，**不登记 `iterate` 也不登记 `enumerate`**，直接写 `for x in slot_buf` 静态报 `E0345_TYPE_MISMATCH`（[`core/05 §12.3`](../reference/07_storage_classes.md) 的 `__slot_cap` / `__is_slot_occupied` 槽位脱糖只服务 [`next/03 §8.4`](../reference/13_gc_and_managed_heap.md) 的 `gc` 路径）；
 > - **无品牌 `arena []T`、`arena(mut) []T`、`arena str`**：不登记 `iterate`，必须先调用 `.get()?` 取得局部切片/字符串视图再遍历；若直接写在 `for x in a_slice` 中，优先按 `P-07 §3.3.2` 报 **`E0329`**（不落入普通“无 `iterate`”的 `E0345`）；
 > - **标量（`i64` 等）、无 `iterate` 的结构体、以及任意泛型类型形参 `T`（含带类型集约束的 `T`，Q6）**：因无 `iter fn iterate(self)`，写 `for x in c` 一律静态报 **`E0345_TYPE_MISMATCH`**。
 
@@ -108,7 +108,7 @@
    - 用户代码手写 `iter fn` 声明或 `yield` 语句由 `feature_gate.ts` 报 **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**（待 §8.0 第 3/5 步放开）；
    - `library/builtin/*.jni` 在 `builtin-check` 与预加载时不经过 `featureGate(root)`，故内建 `iter fn` 声明无需修改 `feature_gate.ts`。
 2. **调用位置唯一性与 `|>` 惰性流源（D7-A、D8-A、Q2 & R-M1）**：
-   - 按 [`next/00 §7.2`](../next/00_syntax_and_control_flow.md) 与 [`§8.3`](../next/00_syntax_and_control_flow.md)，`iter fn` 调用表达式**不是值、无类型**，仅有两个合法语法位置：
+   - 按 [`next/00 §7.2`](../reference/01_declarations_expressions_and_control_flow.md) 与 [`§8.3`](../reference/01_declarations_expressions_and_control_flow.md)，`iter fn` 调用表达式**不是值、无类型**，仅有两个合法语法位置：
      1. **直接**作为借用 `for ... in <iter-call>` 的迭代源（不得带 `own`，不得加括号 `(v.enumerate())`，不得包裹在 `if` / `match` 分支内）；
      2. 作为 `|>` 惰性管道的左端流源（`<iter-call> |> ...`）：在 `decl_check.ts` 中按接收者静态类型解析方法条目，若解析到 `FnDecl.isIter === true`，则在 `|>` 惰性流管道尚未解禁前静态报 **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**（Q2 & R-M1；若解析为普通非 `iter` 方法如 `q.enumerate() |> g()`，则按普通值管道正常放行）；
    - 出现在任何其他位置——包括赋给局部变量（`val e = v.enumerate()`）、裸表达式语句（`v.enumerate();`）、函数调用实参（`g(v.enumerate())`）、继续链式调用（`v.enumerate().len()`）、括号表达式包裹（`for i, x in (v.enumerate())`）或条件分支包裹（`for i, x in if c { v.enumerate() } else { w.enumerate() }`）——由 `decl_check.ts` 静态报新增专用诊断码（合入时由 `next/08` 分配，下称 **`E_ITER_CALL_NOT_VALUE`**）；
@@ -125,7 +125,7 @@
    - **唯一合法形态**：单绑定直遍历 `for own x in own c`，要求：
      1. `own` 在绑定与迭代源两处同时出现（仅一处出现报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
      2. 迭代源 `c` 不是 `iter fn` 调用；
-     3. `c` 的静态类型经至多一层 `heap` 透明解壳（[`core/02 §2.5`](../core/02_ownership_and_borrowing.md)）后为 **`Vec<T>` 或 `[N]T`**（即支持 `Vec<T>`、`[N]T`、`heap Vec<T>`、`heap [N]T`，Q3）。
+     3. `c` 的静态类型经至多一层 `heap` 透明解壳（[`core/02 §2.5`](../reference/08_ownership_and_borrowing.md)）后为 **`Vec<T>` 或 `[N]T`**（即支持 `Vec<T>`、`[N]T`、`heap Vec<T>`、`heap [N]T`，Q3）。
    - **非法消费式遍历的确定性诊断码与分类修复提示（回应 R-m8 & R2-m5）**：
      - 双绑定带 `own`（`for own i, x in ...`、`for i, own x in own v.enumerate()`、`for i, own x in v.enumerate()`、`for i, own x in own v`、`for own k, v in own map`）或对单绑定 `iter fn` 调用带 `own`（`for own x in own v.iterate()`）：统一报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**。其中对序列容器带下标消费，修复提示引导改写为防 `continue` 漏加的显式计数器循环（`var n: isize = 0; for own x in own c { val i: isize = n; n = n + 1; ... }`）；对 `HashMap<K, V>` 等关联容器，不提供 `for own` 消费式迭代（按 `P-03 §3.1` 已知键时使用 `.remove(k)` 或 `.clear()`；对未知全部键时排空移出 `HashMap<K, V>` 全部 `(K, V)` 项的需求，记入 `P-03 v4` 随 §8.0 第 4 步 `S2.7b` 评估）；
      - 单绑定 `for own x in own s`，当 `s` 为借用视图（`[]T`、`str`、`literal`、`arena('a) []T`、`arena(mut, 'a) []T`、`arena('a) str`）时：报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**（禁止从借用视图移出元素）；
@@ -140,10 +140,10 @@
    - 用户在自定义结构体 `MyType` 上定义普通方法 `pub fn enumerate(self) -> [2]i64` 或 `pub fn iterate(self) -> [2]i64` 时：
      - 显式调用 `for x in q.enumerate()` 或 `for x in q.iterate()`：内层调用按普通方法求值返回 `[2]i64`，外层 `for` 再按 `[2]i64` 的内建 `iterate()` 正常遍历两个 `i64` 元素；
      - 隐式写 `for x in q`：因 `MyType` 上的 `iterate` 不是 `iter fn`，按规则 5 静态报 **`E0345_TYPE_MISMATCH`**。
-7. **自动脱壳一层的接收者适配、类型集 `TrivialCopy` 推导与区间字面量类型提示穿透（[`core/02 §2.5`](../core/02_ownership_and_borrowing.md)、[`core/01 §1.1` 第 ⑬ 项](../core/01_types.md)、[`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)，回应 R-m6、R2-M2、R2-m1）**：
+7. **自动脱壳一层的接收者适配、类型集 `TrivialCopy` 推导与区间字面量类型提示穿透（[`core/02 §2.5`](../reference/08_ownership_and_borrowing.md)、[`core/01 §1.1` 第 ⑬ 项](../reference/02_type_system.md)、[`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)，回应 R-m6、R2-M2、R2-m1）**：
    - 借用遍历 `for x in c` 调用 `c.iterate()`（只读 `self` 方法），当 `c` 为 `heap Vec<T>` 或 `heap [N]T` 时，沿用方法调用接收者自动脱壳一层的既定规则，直接支持 `for x in boxed_vec` 与 `for i, x in boxed_vec.enumerate()`；
    - 按 [`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)，当泛型类型形参 `T` 的类型集约束全部候选类型均满足 `TrivialCopy`（及 `¬IsView`，如 `T: Int`、`T: Numeric`，或显式 `T: TrivialCopy`）时，函数体内 `T` 按 `TrivialCopy`（且非视图）推导：不仅构造区间 `a..b` / `a..=b` 端点按值复制不报 `E0211`，循环体内或函数体内对 `T` 绑定按值复制（如 `val y: T = x`）及有非视图约束的 `Vec<T>` 形参（`R5-M4`）均合法通过；
-   - 在 `for x: IntType in (a..b).iterate()`（及 `(a..=b).iterate()`）中，循环绑定标注 `IntType` 穿透一层 `.iterate()` 调用向接收者区间字面量传递期望类型提示（补入 [`core/01 §1.1` 第 ⑬ 项](../core/01_types.md)），使 `for x: i64 in (0..3).iterate()` 与 `for x: i64 in 0..3` 完全等价。
+   - 在 `for x: IntType in (a..b).iterate()`（及 `(a..=b).iterate()`）中，循环绑定标注 `IntType` 穿透一层 `.iterate()` 调用向接收者区间字面量传递期望类型提示（补入 [`core/01 §1.1` 第 ⑬ 项](../reference/02_type_system.md)），使 `for x: i64 in (0..3).iterate()` 与 `for x: i64 in 0..3` 完全等价。
 
 ---
 
@@ -151,7 +151,7 @@
 
 ### 3.1 `iterate` 的等价展开（非 `gc` 借用遍历与整数区间遍历）
 
-当借用 `for` 语句（无 `own`）的迭代源 `c` 不是显式 `iter fn` 调用、非 `gc` 路径（[`next/03 §8.4`](../next/03_gc_and_managed_heap.md)）且非区间字面量时：
+当借用 `for` 语句（无 `own`）的迭代源 `c` 不是显式 `iter fn` 调用、非 `gc` 路径（[`next/03 §8.4`](../reference/13_gc_and_managed_heap.md)）且非区间字面量时：
 
 ```jenny fragment
 for x in c { body }
@@ -162,7 +162,7 @@ for x in c.iterate() { body }
 各内建类型的 `for x in c.iterate() { body }` 展开语义如下：
 
 1. **内建连续序列（`Vec<T>`、`[]T`、`[N]T`、`arena('a) []T`、`arena(mut, 'a) []T`）**：
-   展开为对宿主 `c` 的只读冻结遍历（[`core/02 §4.4`](../core/02_ownership_and_borrowing.md)），每轮将 `x` 按 [`core/02 §4.1` 四分流](../core/02_ownership_and_borrowing.md)绑定到第 `$idx` 个元素位置（`0 <= $idx < c.len()`）。
+   展开为对宿主 `c` 的只读冻结遍历（[`core/02 §4.4`](../reference/08_ownership_and_borrowing.md)），每轮将 `x` 按 [`core/02 §4.1` 四分流](../reference/08_ownership_and_borrowing.md)绑定到第 `$idx` 个元素位置（`0 <= $idx < c.len()`）。
 2. **字符串三族与 Arena 字符串（`String`、`str`、`literal`、`arena('a) str`）**：
    冻结宿主 `c`，按 UTF-8 字节流顺序解码产出 Unicode 标量值 `x: char`。
 3. **半开整数区间 `Range<T>`（`a..b`，其中 `T: Int`）**：
@@ -215,7 +215,7 @@ for x in c.iterate() {
 
 | 性质 | 推导依据 | 实测验证 |
 | :--- | :--- | :--- |
-| 循环期容器结构冻结 | 外层即 `for x in c.iterate()`，[`core/02 §4.4`](../core/02_ownership_and_borrowing.md) 直接适用 | 循环内 `v.clear()` 报 `E0202` ✅ |
+| 循环期容器结构冻结 | 外层即 `for x in c.iterate()`，[`core/02 §4.4`](../reference/08_ownership_and_borrowing.md) 直接适用 | 循环内 `v.clear()` 报 `E0202` ✅ |
 | `x` 为借用绑定，三禁忌适用 | 同上，`core/02 §4.2–§4.3` 直接适用 | 循环内 `w.push(own x)` 报 `E0211` ✅ |
 | `i` 为只读 `isize`（64 位下为 `i64`） | 展开式内 `val i: isize = $n` | 循环内 `i = 3` 报 `E0106` ✅ |
 | `UniqueMove` 元素零移动、零拷贝 | 直接解构为两个独立绑定 `i` 与 `x`，不构造 `(isize, T)` 元组值 | `Vec<Vec<i64>>`、`Vec<heap Node>` 可直接 `enumerate()` ✅ |
@@ -317,8 +317,8 @@ impl<T> RingBuf<T> {
 
 1. **收紧方向（D9-A 禁止 `enumerate` / 双绑定消费式遍历、Q1 收窄 `Range.iterate` 为 `T: Int`、D4-C & Q6 禁止类型形参 `T` 与 `SlotBuf` 遍历）**：
    - **规范修订点**：
-     1. [`core/02 §4.5`](../core/02_ownership_and_borrowing.md) 第 332 行：删去“双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定”，改为“消费式遍历仅限单绑定容器直遍历 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`）；双绑定与 `iter fn` 调用严禁携带 `own`（报 `E0211`）”；
-     2. [`next/00` 附录 A `ForBinding`](../next/00_syntax_and_control_flow.md) 注释、[`core/01 §1.4`](../core/01_types.md) 第 74 行及 `next/10` 表 1 同步更新。
+     1. [`core/02 §4.5`](../reference/08_ownership_and_borrowing.md) 第 332 行：删去“双绑定（`for i, x in c.enumerate()`）只有最后一个绑定可以带 `own`，下标恒为按值绑定”，改为“消费式遍历仅限单绑定容器直遍历 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`）；双绑定与 `iter fn` 调用严禁携带 `own`（报 `E0211`）”；
+     2. [`next/00` 附录 A `ForBinding`](../reference/14_grammar_reference.md) 注释、[`core/01 §1.4`](../reference/02_type_system.md) 第 74 行及 `next/10` 表 1 同步更新。
    - **安全性推导**：上述改动全部将原本静态放行但运行期未实现或报 illtyped 的写法改为**编译期静态拒绝**（`E0211` / `E0345` / `E0515`），被接受程序集收缩，不引入任何违反 $\Omega_1\text{–}\Omega_4$ 或 `A1`–`A16` 的路径。
    - **序列容器消费遍历的表达力等价性（防 `continue` 漏加写法，回应 Minor 5）**：需要消费序列元素并同时获取序号的用户代码，可写为步进在前的显式计数器循环：
      ```jenny fragment
@@ -336,12 +336,12 @@ impl<T> RingBuf<T> {
 2. **放宽方向一（D5-A 允许 `String` 直接借用遍历 `for ch in s`）**：
    - **涉及公理**：`A3`（借用状态）、`A5`（冻结）、`A6`（寿命）。
    - **推导链**：
-     1. `String` 的所有权类别为 `SharedValue ∧ NeedsDrop`，其底层 UTF-8 字节缓冲区为只读不可变（[`surface/03 §4`](../surface/03_stdlib_surface.md) 规定 `String` 底层块不可原地修改，`push_str`、`clear` 只让接收者改指新块）；
-     2. 当 `for ch in s` 展开为 `for ch in s.iterate()` 时，若 `s` 为具名位置，按 [`core/02 §4.4`](../core/02_ownership_and_borrowing.md) 在整个循环体内冻结 `s`（禁止 `s = other` 覆写或 `own s` 移出，守恒 `A3`/`A5`）；若 `s` 为临时表达式（如 `for ch in get_string()`），按 [`core/03 §3.4`](../core/03_views_and_origin.md)（本提案同步补入“`for` 头部迭代源临时值保活至整个循环结束”条款，见 §8.1 第 5 项）保活至循环结束再 `drop`（守恒 `A6`）；
+     1. `String` 的所有权类别为 `SharedValue ∧ NeedsDrop`，其底层 UTF-8 字节缓冲区为只读不可变（[`surface/03 §4`](../reference/05_modules_blueprints_and_stdlib_surface.md) 规定 `String` 底层块不可原地修改，`push_str`、`clear` 只让接收者改指新块）；
+     2. 当 `for ch in s` 展开为 `for ch in s.iterate()` 时，若 `s` 为具名位置，按 [`core/02 §4.4`](../reference/08_ownership_and_borrowing.md) 在整个循环体内冻结 `s`（禁止 `s = other` 覆写或 `own s` 移出，守恒 `A3`/`A5`）；若 `s` 为临时表达式（如 `for ch in get_string()`），按 [`core/03 §3.4`](../reference/09_views_and_origin.md)（本提案同步补入“`for` 头部迭代源临时值保活至整个循环结束”条款，见 §8.1 第 5 项）保活至循环结束再 `drop`（守恒 `A6`）；
      3. 每轮迭代解码产出的 `ch: char` 是 `TrivialCopy` 标量值（`¬IsView`），不持有指向 `s` 缓冲区的指针或视图令牌，即使 `s` 存在其他 `SharedValue` 别名副本，由于 `String` 底层块不可变，别名副本亦无法篡改或释放正在遍历的字节缓冲。故 $\Omega_1\text{–}\Omega_3$ 恒成立。
 3. **放宽方向二（第 19/20 行：普通方法 `fn enumerate(self) -> [2]i64` / `fn iterate(self) -> [2]i64` 显式调用后的遍历）**：
    - **涉及公理**：`A4`（来源）、`A6`（寿命）。
-   - **推导链**：当 `MyType` 上的 `enumerate` 是普通方法 `pub fn enumerate(self) -> [2]i64` 时，`for x in q.enumerate()` 的迭代源 `q.enumerate()` 不是 `iter fn` 调用，因此按 §2.1 脱糖为 `for x in (q.enumerate()).iterate()`。内层 `q.enumerate()` 求值产生类型为 `[2]i64` 的临时右值，按补齐后的 [`core/03 §3.4`](../core/03_views_and_origin.md) `for` 头部临时值寿命延伸规则保活覆盖整个 `for` 语句，外层对其执行 `[2]i64.iterate()` 只读遍历，循环退出时逆序析构临时值，满足 `A4` 与 `A6`。
+   - **推导链**：当 `MyType` 上的 `enumerate` 是普通方法 `pub fn enumerate(self) -> [2]i64` 时，`for x in q.enumerate()` 的迭代源 `q.enumerate()` 不是 `iter fn` 调用，因此按 §2.1 脱糖为 `for x in (q.enumerate()).iterate()`。内层 `q.enumerate()` 求值产生类型为 `[2]i64` 的临时右值，按补齐后的 [`core/03 §3.4`](../reference/09_views_and_origin.md) `for` 头部临时值寿命延伸规则保活覆盖整个 `for` 语句，外层对其执行 `[2]i64.iterate()` 只读遍历，循环退出时逆序析构临时值，满足 `A4` 与 `A6`。
 
 ---
 
@@ -380,7 +380,7 @@ impl<T> RingBuf<T> {
    - **泛型序列遍历的合法形参写法（回应 R2-M2 & C.5）**：
      - 当 `T` 无约束时，因 `T` 可能被实例化为视图类型（涉及 `core/03 §1.3` 的 deferred 规则），`c: Vec<T>` 形参保持静态拒绝（`E0203`），无约束泛型序列遍历形参统一写为切片视图 **`c: []T`**（调用方传 `v.as_slice()`，或在泛型结构体方法内遍历字段 `self.d: Vec<T>`）；
      - 当 `T` 带有非视图约束（如 `T: Int`、`T: Numeric`、`T: TrivialCopy`）时，此前检查器 `checkViewContainer` 误将 `T` 当作潜在视图对 `c: Vec<T>` 误报 `E0203`（`R5-M4`），按 [C.5 裁定](#c5-裁定2026-11-03)并入 `S2.1b`（§8.0 第 1 步）修复，修复后 `fn g<T: Int>(c: Vec<T>) { for x in c {} }` 直接合法可用；
-   - 本提案同步改写 [`core/01 §1.4`](../core/01_types.md) 第 74 行及 `compiler/tools/soundness_matrix.ts:591`；
+   - 本提案同步改写 [`core/01 §1.4`](../reference/02_type_system.md) 第 74 行及 `compiler/tools/soundness_matrix.ts:591`；
    - 对 `P-17 §2.3` 中提及的 `Iterable<T>` 与 `SlotBuf<T>`：删除 `Iterable<T>` 与 `SlotBuf<T>` 可迭代的表述，统一为由 `next/10` 表 4 的 `iter fn iterate(self)` 承载。
 4. **`iter fn` 进内建蓝图零冲突说明（回应 R-M1）**：
    - `library/builtin/*.jni` 在 `builtin-check` 与编译器内建表加载中不经过 `featureGate(root)`，故无需在 `feature_gate.ts` 中增加特判。
@@ -458,29 +458,29 @@ impl<T> RingBuf<T> {
 
 ### 8.1 规范卷与提案文档触点
 
-1. **[`next/10_builtins_registry.md`](../next/10_builtins_registry.md)**：
+1. **[`next/10_builtins_registry.md`](../reference/17_builtins_registry.md)**：
    - 表 1：将 `Range<T>`、`RangeInclusive<T>` 的说明拆分为“构造与 `.is_empty()`/`.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`”；
    - 表 4：增加“形态”列（`—` / `iter`），按 §2.2 的 11 行现行条目（`Vec<T>`、`[]T`、`[N]T` 的 `iterate` 与 `enumerate`；`Range<T>`、`RangeInclusive<T>`、`String`、`str`、`literal` 的 `iterate`）逐行展开登记。
-2. **[`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)**：
+2. **[`next/00_syntax_and_control_flow.md`](../reference/14_grammar_reference.md)**：
    - §4.1、§7.2–§7.3、§8.3 与附录 A `ForBinding` 注释：写入三条 `for` 路径边界、声明处泛型代入前的二元负载 `-> (A, B)` 配对与 `yield (e1, e2)` 规则、禁递归展开、直接调用位置限制（含 `|>` 流源报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）与禁止 `iter fn` 消费式遍历；注明内建 `iter fn` 为 `现行`，用户 `iter fn` 与 `yield` 体仍为 `deferred`。
-3. **[`core/01_types.md`](../core/01_types.md)**（回应 R-m6 & R2-m2）：
+3. **[`core/01_types.md`](../reference/02_type_system.md)**（回应 R-m6 & R2-m2）：
    - §1.1 第 ⑬ 项：补充当 `for` 迭代源为 `(a..b).iterate()` 或 `(a..=b).iterate()` 时，循环变量类型标注同样向内层区间端点字面量传递期望类型；
    - §1.4 第 74 行：改写“`String` 不直接可迭代，先经 `.as_str()`”与“类型形参与未知名按能力域不拦”，改为“`String`、`str`、`literal` 均通过 `iterate(self) -> char` 直接支持 `for ch in s`；类型形参 `T`（含类型集约束）直接作迭代源一律报 `E0345`，未知名类型报 `E0348`”。
-4. **[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)**：
+4. **[`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md)**：
    - §4.5 第 332 行：删去双绑定末位可带 `own` 的表述，明确消费式遍历仅限单绑定 `for own x in own c`（`c` 经至多一层 `heap` 解壳后为 `Vec<T>` 或 `[N]T`）。
-5. **[`core/03_views_and_origin.md`](../core/03_views_and_origin.md)**（回应 R-m4）：
+5. **[`core/03_views_and_origin.md`](../reference/09_views_and_origin.md)**（回应 R-m4）：
    - §3.4：补充明确“`for` 语句头部迭代源表达式求值产生的临时值，其生命周期延伸覆盖整个 `for` 循环，在循环退出时按逆序销毁”。
-6. **[`core/05_storage_classes.md`](../core/05_storage_classes.md)**：
+6. **[`core/05_storage_classes.md`](../reference/07_storage_classes.md)**：
    - §12.3 第 329 行：明确 `__slot_cap` / `__is_slot_occupied` 等 `for` 脱糖内建只服务 `next/03 §8.4` 的 `gc` 路径，裸 `SlotBuf<T>` 不直接支持 `for` 遍历。
-7. **[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)**：
+7. **[`next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md)**：
    - §8.4 第 531 行：将不合文法的 `for (k, v) in gc_obj.table` 修正为 `for k, v in gc_obj.table`，并说明 `gc` 路径的 `for` 循环在类型层同样解析 `iterate(self)` 签名，在降级层执行本节免视图槽位索引脱糖。
-8. **[`next/04_arena.md`](../next/04_arena.md) 附录 D 与 [`surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) §3.1**（回应 R-m3）：
+8. **[`next/04_arena.md`](../reference/11_arena_domain.md) 附录 D 与 [`surface/01_syntax_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) §3.1**（回应 R-m3）：
    - `next/04` 附录 D：将历史误写的 `c.iter()` 修正为 `c`；
    - `surface/01 §3.1`：补充借用遍历 `for ... in c` 脱糖为 `for ... in c.iterate()` 及带序号遍历 `for i, x in c.enumerate()` 的说明。
 9. **[`P-17`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 与 [`P-03`](../../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)**（回应 R-m2、R-m7 & R2-m5）：
    - `P-17`：删除全文所有 `iter_elem` 属性（覆盖 §2.1、§2.2、§2.5 与 §4 正文，以 `grep "iter_elem"` 清零为准），修订 §2.3（`:176`）删除 `Iterable<T>` 与 `SlotBuf<T>` 槽位遍历表述，并在 §2.4 补充 `iter fn` 返回位置顶层 `-> (A, B)` 按展开前语法判别二元负载（`-> Pair` 别名按一元处理）的受控例外说明；
    - `P-03`（§8.0 第 4 步）：§3.1（`HashMap`）、§3.2（`HashSet`、`VecDeque`）对齐在 `.jn` 中实现的 `pub iter fn iterate(self)` 与无括号双绑定 `for k, v in map`、单绑定 `for x in set`，注明依赖 `S2.7a`，并将“未知全部键时消费/排空移出 `HashMap<K, V>` 全部 `(K, V)` 项”的需求记入 `P-03 v4` 一并设计。
-10. **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
+10. **[`next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md)**：
     - 分配并登记 `iter fn` 非法位置调用诊断码（`E_ITER_CALL_NOT_VALUE`）。
 
 ### 8.2 生成物与编译器触点（回应 R-M1、R-M2、R-m5、R2-M1、R2-M2、R2-m1）

@@ -899,7 +899,7 @@ enum E { P(u8, u64, u8), Q }
 });
 
 test("P-20 §3.4 drops 契约标记：Vec<T> / SlotBuf<T> / T? 的每个 mut self 方法必须恰有一个 drops(T) 或 drops(—)，漏写、写错、重复都被拒绝", () => {
-  const md = readFileSync(join(root, "docs", "design", "specs", "next", "10_builtins_registry.md"), "utf8");
+  const md = readFileSync(join(root, "docs", "design", "specs", "reference", "17_builtins_registry.md"), "utf8");
   assert.deepEqual(parseBuiltinRegistry(md).violations, [], "现行登记表应零违例");
   const clearRow = "| `Vec<T>` | `clear` |";
   assert.ok(md.includes(clearRow));
@@ -921,7 +921,7 @@ test("P-20 §3.4 drops 契约标记：Vec<T> / SlotBuf<T> / T? 的每个 mut sel
 });
 
 test("S2.2-1 返工 m1：句柄内建方法闭集由 builtin-sync 从 next/10 表 4 阶段 2 行导出（生成物 STAGE2_HANDLE_METHODS），检查器不手写；已放开的阶段 2 内建错误 HandleError 的变体与表 2 一致", () => {
-  const md = readFileSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), "utf8");
+  const md = readFileSync(join(root, "docs/design/specs/reference/17_builtins_registry.md"), "utf8");
   const reg = parseBuiltinRegistry(md);
   // 表里每个阶段 2 句柄方法都在两张分桶表里（名字、返回形态、实参），反过来也一样
   const fromReg = handleMethodEntries(reg).map((m) => `${m.host}.${m.name}:${m.ret}:${m.otherArg}`).sort();
@@ -1078,7 +1078,7 @@ test("P31-1 T23（第 3 步 E26 三类完整性校验 + 2A AST 篡改检测）�
     cpSync(join(root, "library/builtin"), join(dir, "library/builtin"), { recursive: true });
     cpSync(join(root, "compiler/src/sema/builtins.gen.ts"), join(dir, "compiler/src/sema/builtins.gen.ts"));
     cpSync(join(root, "compiler/src/sema/builtins_ast.gen.ts"), join(dir, "compiler/src/sema/builtins_ast.gen.ts"));
-    cpSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), join(dir, "docs/design/specs/next/10_builtins_registry.md"));
+    cpSync(join(root, "docs/design/specs/reference/17_builtins_registry.md"), join(dir, "docs/design/specs/reference/17_builtins_registry.md"));
     return dir;
   };
   // 1) builtin_op 必填键缺失 + View 互斥
@@ -1148,7 +1148,7 @@ test("T24: P-31 #17 — .jni 文档表 1:1 校验、状态与 stage 一致、禁
     cpSync(join(root, "library/builtin"), join(dir, "library/builtin"), { recursive: true });
     cpSync(join(root, "compiler/src/sema/builtins.gen.ts"), join(dir, "compiler/src/sema/builtins.gen.ts"));
     cpSync(join(root, "compiler/src/sema/builtins_ast.gen.ts"), join(dir, "compiler/src/sema/builtins_ast.gen.ts"));
-    cpSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), join(dir, "docs/design/specs/next/10_builtins_registry.md"));
+    cpSync(join(root, "docs/design/specs/reference/17_builtins_registry.md"), join(dir, "docs/design/specs/reference/17_builtins_registry.md"));
     return dir;
   };
   // 1) 缺行：删去 Vec<T>.push 文档表行

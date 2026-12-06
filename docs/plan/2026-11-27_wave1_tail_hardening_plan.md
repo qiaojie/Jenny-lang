@@ -113,7 +113,7 @@
 
 ### 切片 C（中长期架构立项）：`D41` 局部双向约束求解器重构
 
-- **定位与语义基线**：严格定位为**不改语言语义的编译器内部重构**，所有规范语义以 `G-41` 落地后的 [`docs/design/specs/core/01_types.md`](../design/specs/core/01_types.md) §1.1 为准。
+- **定位与语义基线**：严格定位为**不改语言语义的编译器内部重构**，所有规范语义以 `G-41` 落地后的 [`docs/design/specs/core/01_types.md`](../design/specs/reference/02_type_system.md) §1.1 为准。
 - **准入条件**：切片 **B2a** 的 E28 `SH/` 壳矩阵（含顶层与嵌套丢弃位）100% 全绿，作为重构全过程的不可退化回归基线。
 - **排期**：记入 [`todo.md`](./todo.md) 与 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md)，**排在 Wave 2（`S2.4`～`S2.7` GC）阶段性稳定后、C99 后端前单独立项**，不与 GC 主线混做。
 - **核心架构目标**：

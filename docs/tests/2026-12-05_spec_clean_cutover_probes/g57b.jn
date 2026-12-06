@@ -1,0 +1,10 @@
+module g57b
+
+pub struct Box1 { pub v: i64 }
+
+pub fn f(own h: heap? Box1) -> i64 {
+    val d: heap Box1 = new heap Box1 { v: 0 }
+    val b: heap Box1 = own h ?? own d
+    val c: heap? Box1 = own h
+    return b.v
+}

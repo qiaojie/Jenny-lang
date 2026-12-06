@@ -4,20 +4,20 @@
 > **状态**：待评审（v1，2026-10-30 起草）
 > **优先级**：**P1（高频开发体验与字符串性能核心项）**
 > **建议实施阶段**：**阶段 2 / 阶段 4（多行/原始字符串文法随阶段 2 回填；`StringBuf` 与 `Format` 随标准库及阶段 4 C99 运行时落地）**
-> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4、[`../core/01_types.md`](../core/01_types.md) §3、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.6 / 附录 B.2 #5、[`./string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)
+> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../reference/05_modules_blueprints_and_stdlib_surface.md) §4、[`../core/01_types.md`](../reference/02_type_system.md) §3、[`../next/00_syntax_and_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) §1.6 / 附录 B.2 #5、[`./string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)
 
 ---
 
 ## 1. 背景与动机
 
-在 [`core/01_types.md`](../core/01_types.md) §3 与 [`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4 中，`String` 被定义为不可变共享字符串（`SharedValue`，两态：`0b00` 字面量与 `0b01` RC 堆串）。这一设计极大简化了字符串的借用与跨线程共享，但留下了三个必须配套解决的工程问题：
+在 [`core/01_types.md`](../reference/02_type_system.md) §3 与 [`surface/03_stdlib_surface.md`](../reference/05_modules_blueprints_and_stdlib_surface.md) §4 中，`String` 被定义为不可变共享字符串（`SharedValue`，两态：`0b00` 字面量与 `0b01` RC 堆串）。这一设计极大简化了字符串的借用与跨线程共享，但留下了三个必须配套解决的工程问题：
 
 1. **循环拼接的 $O(N^2)$ 分配问题**：
    * 若仅靠 `s1 + s2` 拼接，循环构造 JSON、日志、SQL 或编译器诊断信息时每次都会分配新的 RC 堆块并拷贝前缀；
    * 亟需一个独占可变构建器 **`StringBuf`（`UniqueMove`）**，且在构建完成后能够**零字节拷贝（$O(1)$）直接冻结转换为不可变 `String`**。
 2. **结构化格式化与数值格式控制缺失**：
    * 现行 `surface/03 §4` 仅有无参数的标量 `.to_string()`，缺少十六进制（`{:x}`）、零填充宽度（`{:08}`）、浮点小数精度（`{:.2}`）以及自定义结构体的统一格式化契约。
-3. **多行字符串与免转义原始字符串字面量挂账（[`next/00`](../next/00_syntax_and_control_flow.md) 附录 B.2 #5）**：
+3. **多行字符串与免转义原始字符串字面量挂账（[`next/00`](../reference/14_grammar_reference.md) 附录 B.2 #5）**：
    * 在编写正则表达式、Windows 路径、内嵌 SQL/HTML 或 `.jni` 文学化蓝图的多行黄金测试断言时，单行转义字符串 `"a\\nb\\tc"` 可读性差且极易引发大模型转义斜杠计数幻觉。
 
 ---
@@ -117,7 +117,7 @@ val msg: String = str.fmt("User {} (id={:06x}) score={:.2}", name, user_id, scor
 
 ---
 
-## 4. 多行字符串字面量与原始字符串字面量（销项 [`next/00`](../next/00_syntax_and_control_flow.md) 附录 B.2 #5）
+## 4. 多行字符串字面量与原始字符串字面量（销项 [`next/00`](../reference/14_grammar_reference.md) 附录 B.2 #5）
 
 ### 4.1 三引号多行字符串（`""" ... """`）
 
@@ -150,7 +150,7 @@ val msg: String = str.fmt("User {} (id={:06x}) score={:.2}", name, user_id, scor
 
 ---
 
-## 5. 新增诊断码登记预览（[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)）
+## 5. 新增诊断码登记预览（[`next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md)）
 
 | 诊断码 | 名称 | 触发条件 |
 | :--- | :--- | :--- |

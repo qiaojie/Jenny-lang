@@ -3,7 +3,7 @@
 > **状态**：待评审（v1，2026-10-30 起草）
 > **优先级**：**P0（编译器后端降级与运行期支撑总纲）**
 > **建议实施阶段**：**阶段 1–4 贯穿（阶段 1–3 指导 `jrt` 审计运行时扩建；阶段 4 指导 C99 原生运行时 `libjenny_rt` 落地）**
-> **关联规范卷**：[`../core/00_memory_model.md`](../core/00_memory_model.md)、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)、[`../core/05_storage_classes.md`](../core/05_storage_classes.md)、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)～[`../next/07_stack_dynamic_alloc.md`](../next/07_stack_dynamic_alloc.md)
+> **关联规范卷**：[`../core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md)、[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md)、[`../next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md)～[`../next/07_stack_dynamic_alloc.md`](../reference/10_stack_dynamic_alloc.md)
 
 ---
 

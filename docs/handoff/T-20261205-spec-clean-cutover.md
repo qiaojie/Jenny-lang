@@ -141,3 +141,30 @@
 3. **17 章零债与 `spec_audit.ts` D1 撤回变异**：在临时副本上验证 ① 破坏某正式章 `Rxx §99.9` 跨章引用时 `spec_audit.ts` 报 D1 退出码 1；② 注入残留旧卷号 `next/04 §1` 时 `spec_audit.ts` 报 D1 退出码 1；③ `ZERO_DEBT_VOLUMES` 确含全部 17 章；
 4. **全仓旧目录零残留与零新增失效链接**：确认 `docs/design/specs/{core,surface,next}` 已完全移除，`docs/design/archive/` 零改动，全仓外部有效链接无指向旧目录残留，且活入口（`AGENTS.md`/`MEMORY.md`/`docs/rules/`/`reference/`/`proposal/`/`runtime/`/`formal/README.md`）严守铁律 11 不回链 `archive/`；
 5. **台账与待办总表收尾**：验收结论为“已验收”时，按规则在 `docs/ledger/spec_gap_ledger.md` 为 `G-05`、`G-55`、`G-56`、`G-57`、`G-58` 末尾追加“已验收”，并顺手勾选 `docs/plan/todo.md` 中的 **Step B** 与 **第 4 单 `Spec-Clean-Cutover`** 待办行。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施人 / 日期**：`agy-code` / 2026-12-05
+- **实现提交**：`5e8561c8`（143 文件变更，含移除旧三目录 `core/`、`surface/`、`next/` 共 20 份旧卷）
+- **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-cutover.md`](../log/tasks/T-20261205-spec-clean-cutover.md)
+- **交付摘要**：
+  1. **已拍板修订落地（`G-56`–`G-58` 全选 A）**：清理 `R06`/`R07` 全局 `static` 常量旧措辞；修订 `R02 §6` 第 5 条明确 `??` 不做空位特例；更正 `R14`/`R15`/`C02` 4 处 `R03 §3.2 → R03 §2.2` 与映射备忘。
+  2. **真值源与 17 章零债锁死**：四大 `*-sync`、`library/builtin/*.jni`（7 份）、`spec_audit.ts`（全部 17 章 `R01`–`R17` 纳入 `ZERO_DEBT_VOLUMES` + 新旧引用双检）、同源 `spec_corpus.ts:61`、3 份阻断单测（含新增 D1 拦截锁，先红后绿）与 3 份工具/提示词路径全部切流；生成物经 `*-sync` 重生成并核对零语义漂移。
+  3. **形式化向量刷新**：更新 `GcCycleAudit.lean:7677`、`export_teardown_vectors.ts`、`export_traces.ts` 后经 `formal_check.ts sync --mode all` 重导出三份 JSON，仅 `specRef` / `specRefs` 变化，`E42` 绿灯。
+  4. **总索引重写、外链分流与拆除旧目录**：重写 `docs/design/specs/README.md`；按 `SC0-Q6=A` 改写 75 份外部文档 778 处旧链接（498 处切新章、280 处指归档，全仓旧三目录有效外链归零）；`git rm` 移除旧三目录，`docs/design/archive/` 零改动。
+  5. **台账与状态同步**：在 `spec_gap_ledger.md` 为 `G-05`、`G-55`、`G-56`、`G-57`、`G-58` 只追加待验收关闭状态，刷新重排计划、`s2_closure_execution_plan.md`、`s2_8_promotion_plan.md` 与 `MEMORY.md` §1（未动 `todo.md`）。
+- **验证实测**：四大 `*-check` 0 漂移；`spec_audit` 17 章 `D1/D2/D3/D3f/D5 = 0`；`regress --catalog` 314/314；`regress --full --with-cli` 44/46 + `E16x`（3115×6 遍 0 差异）+ `E42` 全过，修复同源漏点 `spec_corpus.ts:61` 后 `E16` 复跑 3093/3093 过（`E38` 因 2 核并发 `load 6.43～7.00` 受邻近批次 CPU 争用超墙钟阈值）；工具类型检查与单测全过（49/49、13/13）；`docs_audit --all` 与 `preflight` 见任务日志提交态实测记录。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收人 / 日期：** `claude-acceptance` / 2026-12-05
+- **验收对象：** `b5ad197a`（实施 `5e8561c8` + 日志 `8f6d73fa` + 合入 `develop@1182a735` 的合并提交）
+- **验收报告：** [`2026-12-05_spec_clean_cutover_acceptance.md`](../tests/2026-12-05_spec_clean_cutover_acceptance.md)（`PASS_WITH_NOTES`）
+- **要点：** 六块交付全部合格。生成物零语义漂移：`.jni` 声明围栏 7/7 份逐字相同，`builtins_ast.gen.ts` 0 字节差异，`builtins.gen.ts` 只改了 `specRef`，语法规格只有 7 处 `note`。`G-56`/`G-57`/`G-58` 的规范新措辞经探针确认与编译器一致。17 章零债锁死，D1 撤回变异按预期变红。旧三目录的有效外链为 0，`archive/` 零改动，全仓失效链接 179 → 178。台账只追加。修法全部为根本修复，`patch_census` 增减 0，`impact_scan` 预测外变化 0；fuzz 那条缺陷是基线既有的 `D364`。
+- **收尾：** 已在 `spec_gap_ledger.md` 的 `G-05`/`G-55`/`G-56`/`G-57`/`G-58` 追加“已验收（根本）”；`todo.md` 勾选 Step B 与第 4 单，并新增 2 条后续待办：①零债清单成员测试锁与全角括号卷号正则；②诊断文案、注释、规则文档中的旧卷号文字标签。

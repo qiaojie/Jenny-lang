@@ -1,53 +1,53 @@
-<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/reference/17_builtins_registry.md` tables. -->
 # Built-in Blueprint: Arena Allocator & Fat Pointers (`arena.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required; `ArenaError` 保留在 `domains.jni`)
-> **Spec Reference**: `next/04 §1–§6`, `P-07 §3.3`, `P-21 乙`, `next/10_builtins_registry.md`
+> **Spec Reference**: `R11 §1–§6`, `P-07 §3.3`, `P-21 乙`, `R17`
 
 ## 1. 类型文档表
 
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `BumpArena` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | 单所有者批量分配域句柄（`UniqueMove ∧ NeedsDrop`、`¬Send ∧ ¬Sync`、`DomainBound`）；`alloc_str` / `alloc_slice` / `alloc_slice_fill` / `alloc_slice_mut` / `empty_slice` 返回对应的 `arena` 切片/字符串胖指针；块与首块头部地址终身稳定，表项位于全局 `ArenaTable`（S2 单线程下 `owner_domain == current_domain` 恒成立） | `next/04 §1`, `next/04 §3` |
-| `arena T`, `ArenaRef<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | 只读 Arena 单对象胖指针（16B `{ idx, gen, obj }`，32 位 12B；`TrivialCopy`、`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；内建 `null`（`arena? T` 报 `E0331`），满足 C15 规范化指针级 `Eq`、禁 `Hash`/`Ord` | `next/04 §1.2`, `next/04 §4.1` |
-| `arena(mut) T`, `ArenaMutRef<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | 可写 Arena 单对象胖指针（16B `{ idx, gen, obj }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`）；`T` 须满足 `ArenaStorable`（`next/04 §6.2`）；内建 `null`（`arena(mut)? T` 报 `E0331`）；默认轨写经 `get_mut()`/`set()`（冲突返回 `ArenaError.Borrowed`），`@safe` 直访支持字段赋值、`*x = v` 与单对象 `mut self`/`mut` 实参（首块头部 `active_reads`/`active_muts` 侧表写独占，冲突报 `RUNTIME_BORROW_VIOLATION`，失效报 `ARENA_STALE_ACCESS`）；可隐式降级为 `arena T` | `next/04 §4.2`, `P-07 §3.3.1`, `P-35` |
-| `arena str`, `ArenaStr` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | Arena 只读字符串胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；`arena(mut) str` 报 `E0323`；`s[i..j]` 同域零拷贝子串；`==` 按 C15 规范化胖指针身份比较（与 `str`/字面量混写报 `E0345`，按内容比较写 `p.get()? == t.get()?` / `*p == *t`），禁 `Hash`/`Ord` | `next/04 §6.5`, `P-07 §3.3.2` |
-| `arena []T`, `ArenaSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | Arena 只读动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；经 `s.get()?` / `*s` 借出 `[]T` 视图持 `KR` 且零警告；`s[i..j]` 零拷贝子切片 | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena(mut) []T`, `ArenaMutSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`/`P-38`) | Arena 可写动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；`s.get_mut()?` 整段登记 `active_slice_muts` 并返回一等独占切片 `mut []T`（免逐元素检查点，全入口反向求交 `active_slice_muts`）；窄化为 `arena []T` 或借出只读 `[]T` 报 `W0306`（可用 `@safe` 消除） | `next/04 §6.6`, `P-07 §3.3.2`, `P-38` |
+| `BumpArena` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | 单所有者批量分配域句柄（`UniqueMove ∧ NeedsDrop`、`¬Send ∧ ¬Sync`、`DomainBound`）；`alloc_str` / `alloc_slice` / `alloc_slice_fill` / `alloc_slice_mut` / `empty_slice` 返回对应的 `arena` 切片/字符串胖指针；块与首块头部地址终身稳定，表项位于全局 `ArenaTable`（S2 单线程下 `owner_domain == current_domain` 恒成立） | `R11 §1`, `R11 §3` |
+| `arena T`, `ArenaRef<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | 只读 Arena 单对象胖指针（16B `{ idx, gen, obj }`，32 位 12B；`TrivialCopy`、`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`）；元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`，`E0327`）；内建 `null`（`arena? T` 报 `E0331`），满足 C15 规范化指针级 `Eq`、禁 `Hash`/`Ord` | `R11 §1.2`, `R11 §4.1` |
+| `arena(mut) T`, `ArenaMutRef<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | 可写 Arena 单对象胖指针（16B `{ idx, gen, obj }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`）；`T` 须满足 `ArenaStorable`（`R11 §6.2`）；内建 `null`（`arena(mut)? T` 报 `E0331`）；默认轨写经 `get_mut()`/`set()`（冲突返回 `ArenaError.Borrowed`），`@safe` 直访支持字段赋值、`*x = v` 与单对象 `mut self`/`mut` 实参（首块头部 `active_reads`/`active_muts` 侧表写独占，冲突报 `RUNTIME_BORROW_VIOLATION`，失效报 `ARENA_STALE_ACCESS`）；可隐式降级为 `arena T` | `R11 §4.2`, `P-07 §3.3.1`, `P-35` |
+| `arena str`, `ArenaStr` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | Arena 只读字符串胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；`arena(mut) str` 报 `E0323`；`s[i..j]` 同域零拷贝子串；`==` 按 C15 规范化胖指针身份比较（与 `str`/字面量混写报 `E0345`，按内容比较写 `p.get()? == t.get()?` / `*p == *t`），禁 `Hash`/`Ord` | `R11 §6.5`, `P-07 §3.3.2` |
+| `arena []T`, `ArenaSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | Arena 只读动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`，`E0327`）；经 `s.get()?` / `*s` 借出 `[]T` 视图持 `KR` 且零警告；`s[i..j]` 零拷贝子切片 | `R11 §6.6`, `P-07 §3.3.2` |
+| `arena(mut) []T`, `ArenaMutSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`/`P-38`) | Arena 可写动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`，`E0327`）；`s.get_mut()?` 整段登记 `active_slice_muts` 并返回一等独占切片 `mut []T`（免逐元素检查点，全入口反向求交 `active_slice_muts`）；窄化为 `arena []T` 或借出只读 `[]T` 报 `W0306`（可用 `@safe` 消除） | `R11 §6.6`, `P-07 §3.3.2`, `P-38` |
 
 ## 2. 方法文档表
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `BumpArena.new` | `vnext` | 阶段 2 (`S2.3`, `P-21 乙`/`P-35`) | *(首块容量 `cap`，`cap < 0` 或超单次分配上限报可恢复级故障 `BAD_LENGTH`，内存不足报致命级 `OUT_OF_MEMORY`)* | `next/04 §1.3`, `next/04 §3.4` |
-| `BumpArena.alloc_str` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，按字节复制到域内，返回 `arena str`)* | `next/04 §6.5` |
-| `BumpArena.alloc_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；空切片保留所属域 `{ idx, gen }`，返回 `arena []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `BumpArena.alloc_slice_fill` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；`n < 0` 或超单次上限/溢出触发可恢复故障 `BAD_LENGTH`，返回 `arena(mut) []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `BumpArena.alloc_slice_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`），返回 `arena(mut) []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `BumpArena.empty_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；返回保留 `{ idx, gen }` 的零长非空切片 `arena(mut) []T`，调用点写 `a.empty_slice()`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(校验空值、`owner_domain == current_domain` 与 `gen` 并查 `active_muts` 冲突；失配返回 `ArenaError.Invalid`，冲突返回 `ArenaError.Borrowed`；直接局部绑定 `val r = p.get()?`、只读实参 `foo(p.get()?)` 与方法接收者 `p.get()?.m(...)` 为原地只读借用并登记 `active_reads` + `KR`，其余值槽位按位复制 `T`)* | `next/04 §4.1`, `next/04 §4.2`, `P-35` |
-| `arena T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `get`，失配或借用冲突均返回 `null`)* | `next/04 §4.1`, `P-35` |
-| `arena T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, obj }`，不读块内存；按内容比较写 `p.get()? == t.get()?` / `*p == *t`)* | `next/04 §4.2`, `next/01 §1.2` |
-| `arena(mut) T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `arena T.get`：借用位置原地只读借用并登记 `active_reads` + `KR`，复制位置按位复制 `T`；冲突返回 `ArenaError.Borrowed`)* | `next/04 §4.1`, `next/04 §4.2`, `P-35` |
-| `arena(mut) T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `get`，失配或借用冲突均返回 `null`)* | `next/04 §4.1`, `P-35` |
-| `arena(mut) T.get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(校验后产出局部可写借用绑定，单对象绑定登记入首块头部 `active_muts` 并持 `KR`；失配返回 `ArenaError.Invalid`，与活跃读/写冲突返回 `ArenaError.Borrowed`)* | `next/04 §4.1`, `next/04 §4.2`, `P-35` |
-| `arena(mut) T.set` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验并过 `active_reads`/`active_muts` 写检查点后整值覆写，失配返回 `ArenaError.Invalid`，冲突返回 `ArenaError.Borrowed`)* | `next/04 §4.2`, `P-07 §3.3.1`, `P-35` |
-| `arena(mut) T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, obj }`)* | `next/04 §4.2`, `next/01 §1.2` |
-| `arena str.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出 `str` 视图并持域读者计数 `KR`，派生视图逃出函数报 `E0328`)* | `next/04 §6.5` |
-| `arena str.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `next/04 §6.5` |
-| `arena str.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `next/04 §6.5` |
-| `arena str.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`，不读字节；按内容比较写 `p.get()? == t.get()?` / `*p == *t`)* | `next/04 §6.5`, `next/01 §1.2` |
-| `arena []T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出只读 `[]T` 视图并持域读者计数 `KR`，零警告；派生视图逃出函数报 `E0328`)* | `next/04 §6.6` |
-| `arena []T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `next/04 §6.6` |
-| `arena []T.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `next/04 §6.6` |
-| `arena []T.at` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验 `0 <= i < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS`，零拷贝返回第 `i` 个元素的单对象胖指针 `arena T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena []T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `next/04 §6.6`, `next/01 §1.2` |
-| `arena(mut) []T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出只读 `[]T` 视图并持 `KR`，触发窄化默认警告 `W0306`、可用 `@safe` 消除)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena(mut) []T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `next/04 §6.6` |
-| `arena(mut) []T.get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-38`) | *(校验四表无字节区间重叠后整段登记 `active_slice_muts` 并持 `KR`，返回一等独占可变切片 `mut []T`、`Origin = {arena_local:m@seq}`，原整段 `E0325` 禁令退役，自身写免逐元素检查点)* | `next/04 §6.6`, `P-07 §3.3.2`, `P-38` |
-| `arena(mut) []T.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `next/04 §6.6` |
-| `arena(mut) []T.at` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验 `0 <= i < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS`，零拷贝返回第 `i` 个元素的可写单对象胖指针 `arena(mut) T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena(mut) []T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `next/04 §6.6`, `next/01 §1.2` |
+| `BumpArena.new` | `vnext` | 阶段 2 (`S2.3`, `P-21 乙`/`P-35`) | *(首块容量 `cap`，`cap < 0` 或超单次分配上限报可恢复级故障 `BAD_LENGTH`，内存不足报致命级 `OUT_OF_MEMORY`)* | `R11 §1.3`, `R11 §3.4` |
+| `BumpArena.alloc_str` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，按字节复制到域内，返回 `arena str`)* | `R11 §6.5` |
+| `BumpArena.alloc_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`）；空切片保留所属域 `{ idx, gen }`，返回 `arena []T`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `BumpArena.alloc_slice_fill` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`）；`n < 0` 或超单次上限/溢出触发可恢复故障 `BAD_LENGTH`，返回 `arena(mut) []T`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `BumpArena.alloc_slice_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`），返回 `arena(mut) []T`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `BumpArena.empty_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`R11 §6.2`）；返回保留 `{ idx, gen }` 的零长非空切片 `arena(mut) []T`，调用点写 `a.empty_slice()`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `arena T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(校验空值、`owner_domain == current_domain` 与 `gen` 并查 `active_muts` 冲突；失配返回 `ArenaError.Invalid`，冲突返回 `ArenaError.Borrowed`；直接局部绑定 `val r = p.get()?`、只读实参 `foo(p.get()?)` 与方法接收者 `p.get()?.m(...)` 为原地只读借用并登记 `active_reads` + `KR`，其余值槽位按位复制 `T`)* | `R11 §4.1`, `R11 §4.2`, `P-35` |
+| `arena T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `get`，失配或借用冲突均返回 `null`)* | `R11 §4.1`, `P-35` |
+| `arena T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, obj }`，不读块内存；按内容比较写 `p.get()? == t.get()?` / `*p == *t`)* | `R11 §4.2`, `R03 §1.2` |
+| `arena(mut) T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `arena T.get`：借用位置原地只读借用并登记 `active_reads` + `KR`，复制位置按位复制 `T`；冲突返回 `ArenaError.Borrowed`)* | `R11 §4.1`, `R11 §4.2`, `P-35` |
+| `arena(mut) T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(同 `get`，失配或借用冲突均返回 `null`)* | `R11 §4.1`, `P-35` |
+| `arena(mut) T.get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(校验后产出局部可写借用绑定，单对象绑定登记入首块头部 `active_muts` 并持 `KR`；失配返回 `ArenaError.Invalid`，与活跃读/写冲突返回 `ArenaError.Borrowed`)* | `R11 §4.1`, `R11 §4.2`, `P-35` |
+| `arena(mut) T.set` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验并过 `active_reads`/`active_muts` 写检查点后整值覆写，失配返回 `ArenaError.Invalid`，冲突返回 `ArenaError.Borrowed`)* | `R11 §4.2`, `P-07 §3.3.1`, `P-35` |
+| `arena(mut) T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, obj }`)* | `R11 §4.2`, `R03 §1.2` |
+| `arena str.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出 `str` 视图并持域读者计数 `KR`，派生视图逃出函数报 `E0328`)* | `R11 §6.5` |
+| `arena str.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `R11 §6.5` |
+| `arena str.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `R11 §6.5` |
+| `arena str.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`，不读字节；按内容比较写 `p.get()? == t.get()?` / `*p == *t`)* | `R11 §6.5`, `R03 §1.2` |
+| `arena []T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出只读 `[]T` 视图并持域读者计数 `KR`，零警告；派生视图逃出函数报 `E0328`)* | `R11 §6.6` |
+| `arena []T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `R11 §6.6` |
+| `arena []T.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `R11 §6.6` |
+| `arena []T.at` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验 `0 <= i < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS`，零拷贝返回第 `i` 个元素的单对象胖指针 `arena T`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `arena []T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `R11 §6.6`, `R03 §1.2` |
+| `arena(mut) []T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(校验后借出只读 `[]T` 视图并持 `KR`，触发窄化默认警告 `W0306`、可用 `@safe` 消除)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `arena(mut) []T.get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | *(同 `get`，失配返回 `null`)* | `R11 §6.6` |
+| `arena(mut) []T.get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-38`) | *(校验四表无字节区间重叠后整段登记 `active_slice_muts` 并持 `KR`，返回一等独占可变切片 `mut []T`、`Origin = {arena_local:m@seq}`，原整段 `E0325` 禁令退役，自身写免逐元素检查点)* | `R11 §6.6`, `P-07 §3.3.2`, `P-38` |
+| `arena(mut) []T.len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `R11 §6.6` |
+| `arena(mut) []T.at` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(校验 `0 <= i < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS`，零拷贝返回第 `i` 个元素的可写单对象胖指针 `arena(mut) T`)* | `R11 §6.6`, `P-07 §3.3.2` |
+| `arena(mut) []T.eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `R11 §6.6`, `R03 §1.2` |
 
 ## 3. 声明蓝图
 

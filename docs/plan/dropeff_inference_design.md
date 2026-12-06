@@ -3,7 +3,7 @@
 > **状态：** v2（`claude-code`，2026-12-02）。v1 经验收线第 0 步核对（[核对报告](../tests/2026-12-02_dropeff_inference_step0_check.md)，大方向通过）；用户 2026-12-02 回复“已验收”，两项待裁定按建议执行（§10.1）；本版按核对报告补齐 `R1`～`R6`（§10.2～§10.7），据此直接编码。**v1 正文（§0～§9）保留原文，与 §10 冲突处以 §10 为准。**
 > **基准 `HEAD`：** `cfec213f`（`develop`）。工作分支 `DropEff`，并行小单，在 worktree `/home/ubuntu/workspace/.worktrees/jenny/DropEff` 上做（主线 `S2.7` 在编排器工作树里跑，互不占用主工作区）。本卡只加文档与基线探针，代码相对 `cfec213f` 零变动。
 > **交接与日志：** [交接单](../handoff/T-20261112-dropeff-inference.md) · [任务日志](../log/tasks/T-20261112-dropeff-inference.md)。
-> **规范依据：** [`core/04`](../design/specs/core/04_errors_and_effects.md) §5.1（推导制、两道门禁、`boundCalls` / `setCalls`）、§5.4（`DropEff` 全规则，本卡的唯一规则来源）、§2.3（错误载荷）、§7（故障路径不计入）；[`next/10`](../design/specs/next/10_builtins_registry.md) 的 `drops(T)` / `drops(—)` 契约标记。
+> **规范依据：** [`core/04`](../design/specs/reference/04_errors_and_effects.md) §5.1（推导制、两道门禁、`boundCalls` / `setCalls`）、§5.4（`DropEff` 全规则，本卡的唯一规则来源）、§2.3（错误载荷）、§7（故障路径不计入）；[`next/10`](../design/specs/reference/17_builtins_registry.md) 的 `drops(T)` / `drops(—)` 契约标记。
 > **触发 §4.2 的理由：** 交接单写明的第 2 种——效果推导要用所有权检查的 σ（`Moved`），把两套分析接起来。
 
 ---

@@ -202,7 +202,7 @@ fn bad_escape(p: raw CBuf) -> raw u8 {
 | 10 | §B.3 (c) | `CStr` / `Temp_ffi` 溯源细则 | [`P-02`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md) / `R09 §2` |
 | 11 | §B.4 | `raw T` 显式担保跨线程豁免机制（默认 `¬Send ∧ ¬Sync` 已定） | [`P-02`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md) / `R06 §6.1` |
 | 12 | Part B 全节 | FFI 白盒桥接 `E0505` / `E0510`、`bindgen-c`、`@repr(C)` 细则 | [`P-02`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md) / [`R16 §2`](../reference/16_attributes_registry.md) |
-| 13 | §B.5 | 跨动态库共享句柄表 / 运行时域时 `type_id` 全局唯一协议（全局注册、保留段或碰撞检测） | `R12 §2` / `R03 §3.2` |
+| 13 | §B.5 | 跨动态库共享句柄表 / 运行时域时 `type_id` 全局唯一协议（全局注册、保留段或碰撞检测） | `R12 §2` / `R03 §2.2` |
 
 ---
 

@@ -116,10 +116,10 @@ test("编译器全部全名已登记（现有 88 个名字全覆盖，R15 S6-4 �
   assert.equal(used.size, 119); // 2026-11-28 S2.4-2 增 E0520 / W0308（117 → 119）；此前 117：2026-11-28 S2.4-1 增 E0208 / E0213 / E0215 / E0353（113 → 117）；此前 113：2026-11-26 P-29 增 E0116 / E0117（111 → 113）；此前 111：P-26 / 台账 D61、D77 增 E0118 / E0519（109 → 111）；此前 109：2026-11-24 S2.3-1b / P-35 退役 E0303（110 → 109）；此前 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
 });
 
-test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {
+test("规范正文全部码与全名一致（扫描覆盖 reference 与 candidate 两目录）", () => {
   const docs = loadSpecDocs(root);
-  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/core/")));
-  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/next/")));
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/reference/")));
+  assert.ok(docs.some((d) => d.path.startsWith("docs/design/specs/candidate/")));
   assert.ok(!docs.some((d) => d.path.startsWith("docs/design/specs/tests/")), "推演报告不属规范正文");
   assert.ok(!docs.some((d) => d.path === REGISTRY_DOC_REL), "注册表自身不参与扫描");
   assert.ok(docs.every((d) => !d.path.includes("\\")));

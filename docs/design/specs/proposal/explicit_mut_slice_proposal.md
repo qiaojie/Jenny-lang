@@ -8,7 +8,7 @@
 - **级别：** **A 级语言变更**（新增独占可变切片视图类型构造器 `mut []T`；收紧 `[]T` 为恒只读共享切片；确立存储 `Origin` + 借链令牌 `loan:x@seq` 双轨独占视图模型并同批修补 `mut dyn` 基线漏洞；废止 `[]T` 隐式权限跟随、`!ro` 只读传染与跨切片 `elemFrozen` 隐式追踪）
 - **来源：** 2026-12-03 台账 [`D367`](../../../ledger/compiler.md#d367)（同源双切片 `g(r, mut s)` 触发 `[STALE_REF]`）根因复盘与“消除隐式暗箱、显式优先”原则复审（同步回应观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 与 `D233`/`D335`/`D337`/`D367` 连环复发，以及 `v1` 红队评审实测检出的基线既有 `mut dyn` 漏洞 [`D369`](../../../ledger/compiler.md#d369)、[`D370`](../../../ledger/compiler.md#d370)，符合 AGENTS.md 铁律 5 结构方案要求）
 - **协同与承接关系：**
-  - 统一全语言全部 5 类视图/引用窗口的显式读写分离范式：`str`（恒只读）、`[]T` / **`mut []T`**、`dyn Trait` / **`mut dyn Trait`**（[core/03 §3.1](../core/03_views_and_origin.md) 同批由“按值转发”升格为借链令牌独占重借）、`borrow T` / **`borrow(mut) T`**（[next/05](../next/05_handle_and_runtime_borrow.md)）、`arena []T` / **`arena(mut) []T`**（[next/04 §6.6](../next/04_arena.md)）；
+  - 统一全语言全部 5 类视图/引用窗口的显式读写分离范式：`str`（恒只读）、`[]T` / **`mut []T`**、`dyn Trait` / **`mut dyn Trait`**（[core/03 §3.1](../reference/09_views_and_origin.md) 同批由“按值转发”升格为借链令牌独占重借）、`borrow T` / **`borrow(mut) T`**（[next/05](../reference/12_handle_and_runtime_borrow.md)）、`arena []T` / **`arena(mut) []T`**（[next/04 §6.6](../reference/11_arena_domain.md)）；
   - 承接并大幅简化 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `BG1` / `D335` / `D337` / `AF1` 与 `D233` 的隐式追踪机制，在 **`S2.8-Z` 同步卷升格、`v0.2` 净版规范 `Spec-Clean`、`library/std` Wave 1A（25 单元）与 C99 后端开工前的最后低成本窗口**收口切片与独占视图语义；
   - **拍板前纪律**：不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、生成物、编译器源码或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
@@ -157,7 +157,7 @@ BaseType        = ScalarType
   1. `v.as_mut_slice()`（`v: Vec<T>`）与 `a.as_mut_slice()`（`a: [N]T`）：接收者 `mut self`（宿主须可写且 `Alive`，否则 `E0106`/`E0202`），返回 `mut []T`，`Origin = PlaceRoot(self)`，`Loan = ∅`；
   2. `new stack [n]T { fill: v }`（`next/07`）：直接返回 `mut []T`，`Origin = {LocalFrame}`，`Loan = ∅`；
   3. **`arena(mut) []T.get_mut()?`（`next/04 §6.6`，见 `Q13`，闭环 C-M2 / C-m3）**：
-     - **推荐方案 A（一等 `mut []T` + 全入口双向查 `active_slice_muts`）**：经核查 [`next/04 §3.1`](../next/04_arena.md#L250-L260)，`JnArenaHeader` 已内建只读切片区间表 `slice_read_count` + `active_slice_reads: (ptr, byte_len)`；对称增补 `slice_mut_count` + `active_slice_muts: (ptr, byte_len)`（0 时零开销）：
+     - **推荐方案 A（一等 `mut []T` + 全入口双向查 `active_slice_muts`）**：经核查 [`next/04 §3.1`](../reference/11_arena_domain.md#L250-L260)，`JnArenaHeader` 已内建只读切片区间表 `slice_read_count` + `active_slice_reads: (ptr, byte_len)`；对称增补 `slice_mut_count` + `active_slice_muts: (ptr, byte_len)`（0 时零开销）：
        - **正向创建登记**：`arena(mut) []T.get_mut()?` 在取得 `KR` 的同时检查 `(ptr, byte_len)` 与 `active_reads` / `active_slice_reads` / `active_muts` / `active_slice_muts` 无字节重叠（冲突返 `ArenaError.Borrowed`），随后整段登记入 `active_slice_muts`（绑定销毁时反登记并递减 `KR`），返回**真正一等的 `mut []T`**（`Origin = {arena_local:m@seq}`，受 `E0203` / `E0207` 块寿命与 `E0328` 防逃逸约束，可合法传给 `sort(m)` / `m.split_at_mut(k)`，在此路径上**正式退役 `E0325`**）；
        - **全入口反向检查（闭环 C-M2）**：同步修订 `next/04 §4.1` / `§4.2`——**全部只读入口①–④（`get`/`get_opt`/`for` 等）、单元素写入口第 1～4 类、第 6 类写检查点（`set` 等）以及 `@safe` 直访，一律在进入前按目标字节区间与 `active_slice_muts` 求交**；若命中重叠，按各自通道分流（默认轨返回 `ArenaError.Borrowed`，`@safe` 报 `RUNTIME_BORROW_VIOLATION`）；
        - **免逐元素检查点**：经该一等 `mut []T` 自身执行元素写（`m[i] = v`、`sort(m)`）不再需要逐元素写检查点（整段 `active_slice_muts` 登记已完全覆盖）；
@@ -445,7 +445,7 @@ pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
 **机制证据。**
 
 - `ownership_checker.ts:2670`：标识符的来源直接拍平为绑定的 `Origin`（`for (const t of b.origin) out.add(t)`）。从视图 `x` 再派生的视图，`Origin` 里只有宿主令牌，**没有 `x` 本身**。
-- [core/03 §3.1](../core/03_views_and_origin.md) 第 2 条（L123）明文规定：源表达式已是 `dyn` / `mut dyn` 时“按值转发其胖指针（`Origin(d)` 保持不变，不叠加 `PlaceRoot(d)`）”。规范本身就允许 `mut dyn` 被复制。
+- [core/03 §3.1](../reference/09_views_and_origin.md) 第 2 条（L123）明文规定：源表达式已是 `dyn` / `mut dyn` 时“按值转发其胖指针（`Origin(d)` 保持不变，不叠加 `PlaceRoot(d)`）”。规范本身就允许 `mut dyn` 被复制。
 - `exclusiveHit`（`:3462`）只检查“当前访问的绑定是否被某个 `mut dyn` 的 `Origin` 点名”。宿主被点名，独占视图绑定本身从不被点名。
 
 **实测（全部 `check` 零诊断）：**
@@ -523,7 +523,7 @@ pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
 
 #### M5：词法寿命锁 + `drop` 不可用 → 摩擦显著上升，提案未量化
 
-[core/02 附录 A](../core/02_ownership_and_borrowing.md)“借用终点”一行：规范基线是词法作用域，放宽到末次使用须走规范追认。`E0106-N4` 实测证实 `mut dyn` 锁是词法的。`drop m` 也用不了：按 `drop` 提案，对无可释放内容的值报错。于是 `val m = v.as_mut_slice(); sort(m); v.push(1)` 在整个块内被拒，只能套内层块；而现行 `E0106-P26` 的同类写法是放行的。`as_mut_slice` 绑定是 P-38 的主力新写法，这是 A 维度的主要代价，§2 只提到“须写 `m.len()`”。建议在 `Q14` 里拍板寿命口径，并要求 `P38-1` 在语料迁移时统计被迫加内层块的处数，作为是否追认末次使用的实测依据。
+[core/02 附录 A](../reference/08_ownership_and_borrowing.md)“借用终点”一行：规范基线是词法作用域，放宽到末次使用须走规范追认。`E0106-N4` 实测证实 `mut dyn` 锁是词法的。`drop m` 也用不了：按 `drop` 提案，对无可释放内容的值报错。于是 `val m = v.as_mut_slice(); sort(m); v.push(1)` 在整个块内被拒，只能套内层块；而现行 `E0106-P26` 的同类写法是放行的。`as_mut_slice` 绑定是 P-38 的主力新写法，这是 A 维度的主要代价，§2 只提到“须写 `m.len()`”。建议在 `Q14` 里拍板寿命口径，并要求 `P38-1` 在语料迁移时统计被迫加内层块的处数，作为是否追认末次使用的实测依据。
 
 #### M6：`jrt` 无法独立检出独占违例，SOP“每类违例 `jrt` 独立检出”未满足
 
@@ -717,7 +717,7 @@ return ev[0]                      // 悬垂：ev 指向的元素已被析构（[
 
 #### C-M2：`Q13=A` 只写了 `get_mut` 创建时的重叠检查，现有读写入口不查 `active_slice_muts`，安全性比现状倒退
 
-- **现状**（[next/04](../next/04_arena.md) §4.1 / §4.2 L366–L375）：只读入口①–④“进入仅查 `active_muts`”；整段 `val m = s.get_mut()?` 属第 5 类，“不入 `active_muts`”，靠 **`m[i] = v` 每次写入过 `&m.ptr[i]` 写检查点**（查 `active_reads` / `active_slice_reads`）兜底。所以现状下 `val r = s.get()?` 与 `m` 并存时，`m` 的写入会在检查点上报 `ArenaError.Borrowed` / `RUNTIME_BORROW_VIOLATION`。
+- **现状**（[next/04](../reference/11_arena_domain.md) §4.1 / §4.2 L366–L375）：只读入口①–④“进入仅查 `active_muts`”；整段 `val m = s.get_mut()?` 属第 5 类，“不入 `active_muts`”，靠 **`m[i] = v` 每次写入过 `&m.ptr[i]` 写检查点**（查 `active_reads` / `active_slice_reads`）兜底。所以现状下 `val r = s.get()?` 与 `m` 并存时，`m` 的写入会在检查点上报 `ArenaError.Borrowed` / `RUNTIME_BORROW_VIOLATION`。
 - **`Q13=A` 之后：** `m` 是一等 `mut []T`，传进 `sort(m)` 后，被调方的写入是普通切片写，**不再经过逐元素检查点**；而方案只规定 `get_mut` 创建时与四张表比对，没有规定**其余入口反过来查 `active_slice_muts`**。反例：
   - `val m = s.get_mut()?; val r: []i64 = s.get()?; sort(m); r[0]`：`s.get()?` 只查 `active_muts`，放行；`sort` 在 `r` 存活期改写同一区间，违反 `I-MutSlice` 第 1 条，C99 `restrict` 前提失效；
   - `val m = s.get_mut()?; s.at(0).set(5)?; m[0]`：`set` 走第 6 类检查点，只查 `active_muts` 与 `active_reads` / `active_slice_reads`，放行，形成两条写路径；

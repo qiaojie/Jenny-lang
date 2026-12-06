@@ -2,7 +2,7 @@
 
 > **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障引擎、`RT-04` 类型描述符与虚表、`RT-12` 契约自愈遥测）
 > **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1–§7、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §3–§4、[`../next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §11、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
+> **关联语言规范**：[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §1–§7、[`../next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §3–§4、[`../next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §11、[`../next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md)
 
 ---
 
@@ -44,7 +44,7 @@ typedef struct jn_error_variant_desc {
 
 ## 2. `RT-03b`：三级故障（Fault）处置与隔离单元拆栈引擎
 
-对应 [`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §7 与 [`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §11：
+对应 [`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §7 与 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §11：
 
 ### 2.1 故障三级分类与行为矩阵
 

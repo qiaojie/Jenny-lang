@@ -4,13 +4,13 @@
 > **第 2 版**（2026-10-27）：按附录 A、附录 B 两份评审修订（处置见附录 C）；按用户要求新增 §7，把借用规则与存储类别通盘梳理。§7 的候选 B1–B5 尚未裁定。
 > **起因**：用户要求在推进 K1–K5 之前，对现有七个存储域做一次全面梳理，重新确定各自边界，判断是否需要调整。
 > **与[问题拆解](../../../plan/archive/reverify_problem_breakdown.md)的关系**：K0（附录 A）给出统一生命期安全目标，本文检查承载这些目标的“域”本身是否划分得当。发现的分类缺口会直接影响 K2（异步帧）、K3（运行期见证）、K4（宿主与载体）与 K5（接口表）的边界。
-> **依据**：[core/00](../../specs/core/00_memory_model.md) §1、§2.3、§4.1、§6；next/02、03、04、05、06、07 各卷相关节（逐条引用见正文）。
+> **依据**：[core/00](../../archive/v0.2-working-specs/specs/core/00_memory_model.md) §1、§2.3、§4.1、§6；next/02、03、04、05、06、07 各卷相关节（逐条引用见正文）。
 
 ---
 
 ## 1. 现行七域速览
 
-[core/00 §1](../../specs/core/00_memory_model.md) 的域表共七行：栈、原生独占堆、Arena、托管堆、外来内存、静态区、池化子结构。按同一组属性重新整理如下（“存活证明”指证明访问时目标仍在的手段，“内容稳定”指借用期间防止别名改写的手段）：
+[core/00 §1](../../archive/v0.2-working-specs/specs/core/00_memory_model.md) 的域表共七行：栈、原生独占堆、Arena、托管堆、外来内存、静态区、池化子结构。按同一组属性重新整理如下（“存活证明”指证明访问时目标仍在的手段，“内容稳定”指借用期间防止别名改写的手段）：
 
 | 域 | 所有者 | 死亡触发 | 存活证明 | 内容稳定 | 线程亲和 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -532,7 +532,7 @@ D1–D4 的分类主线继续成立：分轴、异步帧补入、逻辑死亡与
 
 - **问题**：
   §6 将 D6-a 简化为“作为 K1 源表的输入……arena 派生视图在 K1 中是不可流出的源”，而 [K1 论证稿](./k1_view_flow_draft.md) §3 S9 只将 **`arena T` / `arena str` 形参**列为 ❌。
-  但在现行 [next/04 §4.1](../../specs/next/04_arena.md) 中，`val b = x.get()?` 产出的借用绑定规定为 `Origin(b) = Origin(x)`（变量根）：
+  但在现行 [next/04 §4.1](../../archive/v0.2-working-specs/specs/next/04_arena.md) 中，`val b = x.get()?` 产出的借用绑定规定为 `Origin(b) = Origin(x)`（变量根）：
   ```jenny fragment
   struct PtrBox { n: arena Node }
   fn leak_arena(box: heap PtrBox) -> str ! ArenaError {
@@ -551,12 +551,12 @@ D1–D4 的分类主线继续成立：分轴、异步帧补入、逻辑死亡与
 - **问题**：
   §3 D1 写明“`WorkStealing` worker 只挂 arena 表与借用侧表”。但 `WorkStealing` 上的纤程在 `.await` 前后可能迁移到不同 worker 线程；若 `BumpArena`、`arena T` 或 `rcheck` 产出的 `borrow T` 跨越 `.await`，在 worker 1 的表上登记、到 worker 2 的表上校验/释放即会发生跨表错乱。
 - **修正建议**：
-  在 D1 / D3 中显式写明两者的闭合关系：因为 `BumpArena`、`arena T`、`borrow T` 均属于域绑定类型（`!Send`，[next/02 §5.1](../../specs/next/02_concurrency_and_fiber.md)），而 `WorkStealing` 投递要求帧 `<Fn>_Frame: Send`（跨 `.await` 存活的局部均入帧），所以这三者在 `WorkStealing` 任务中**静态不可能跨越 `.await`**，其生命期严格落在单次 `step` 的同一个 worker 线程内。把这一不变式写进 D1，可避免 K2 / K3 复审时产生“worker 局部表被跨 `.await` 迁移击穿”的疑问。
+  在 D1 / D3 中显式写明两者的闭合关系：因为 `BumpArena`、`arena T`、`borrow T` 均属于域绑定类型（`!Send`，[next/02 §5.1](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)），而 `WorkStealing` 投递要求帧 `<Fn>_Frame: Send`（跨 `.await` 存活的局部均入帧），所以这三者在 `WorkStealing` 任务中**静态不可能跨越 `.await`**，其生命期严格落在单次 `step` 的同一个 worker 线程内。把这一不变式写进 D1，可避免 K2 / K3 复审时产生“worker 局部表被跨 `.await` 迁移击穿”的疑问。
 
 ### SD-3（🟡 中低危，涉 §2 F5、§3 D2-a）：见证表漏项与栈/异步帧分界说明
 
 1. §2 F5 标题写“运行期见证机制有五套”，表内实列 6 行，且漏掉了 D2-a 第 4 类新增的 **`shared(mode[, weak]) T`（`strong_rc` / `weak_rc` 原子计数 + `sync_word` 锁/等待图）** 及 `String` `0b01` 原子 `rc`；
-2. D2-a 将“1 栈（含 `new stack`）”与“2 异步帧”分列后，宜附注一句：`async fn` 中不跨 `.await` 的寄存器局部与 `new stack`（在挂起点前回拨 `local_arena`，[next/07 §3](../../specs/next/07_stack_dynamic_alloc.md)）属于类别 1，跨 `.await` 打包进 `<Fn>_Frame` 的状态属于类别 2。
+2. D2-a 将“1 栈（含 `new stack`）”与“2 异步帧”分列后，宜附注一句：`async fn` 中不跨 `.await` 的寄存器局部与 `new stack`（在挂起点前回拨 `local_arena`，[next/07 §3](../../archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)）属于类别 1，跨 `.await` 打包进 `<Fn>_Frame` 的状态属于类别 2。
 
 ---
 

@@ -47,10 +47,10 @@
 | 进行中的语言变更 | [提案总表](../design/specs/proposal/README.md)和 `docs/plan/` 下已拍板或进行中的计划，以各自的“拍板结论”为准 |
 | MVP 实施计划 | [`mvp_minimal_verifiable_plan.md`](../plan/archive/mvp_minimal_verifiable_plan.md) |
 | 演进阶段和里程碑 | [`ROADMAP.md`](../../ROADMAP.md) 与 [`docs/roadmap/`](../roadmap/)（切片实时进度以 `MEMORY.md` §1 为准）；最小验证集方法论见[`演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)，严禁跨阶段过度工程化 |
-| 关键字、优先级、文法 | [`next/00`](../design/specs/next/00_syntax_and_control_flow.md) §1.2、§1.5、附录 A |
-| 诊断码 | [`next/08`](../design/specs/next/08_diagnostics_registry.md) |
-| 属性 | [`next/09`](../design/specs/next/09_attributes_registry.md) |
-| 内建类型与方法 | [`next/10`](../design/specs/next/10_builtins_registry.md) |
+| 关键字、优先级、文法 | [`R14`（`reference/14`）](../design/specs/reference/14_grammar_reference.md) §1.2、§1.5、附录 A |
+| 诊断码 | [`R15`（`reference/15`）](../design/specs/reference/15_diagnostics_registry.md) |
+| 属性 | [`R16`（`reference/16`）](../design/specs/reference/16_attributes_registry.md) |
+| 内建类型与方法 | [`R17`（`reference/17`）](../design/specs/reference/17_builtins_registry.md) |
 | 回归基线 | [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) |
 | 差分模糊种子登记 | [`fuzz_seeds.json`](../tests/fuzz_seeds.json) |
 | 路线和切片 | [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) |

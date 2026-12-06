@@ -517,7 +517,7 @@ impl FiberWrapper {
 - **逐语句状态**：
   1. 看 **K4 §3.2 第 3 行与 §4.3**（[`k4_opaque_carrier_draft.md`](../../../../memory/draft/k4_opaque_carrier_draft.md) 第 80、135–143 行）：
      - K4 规定：`MayContainStrongGc(冷 Fiber)` **在类型层取假（`false`）**！理由是“冷帧作为根自己负责其内容的可达性，持有它的容器不必为它生成 `trace_fn`”；
-  2. 再看 **next/03 §11 第 1–2 条**（[`03_gc_and_managed_heap.md`](../../../next/03_gc_and_managed_heap.md) 第 625–626 行）：
+  2. 再看 **next/03 §11 第 1–2 条**（[`03_gc_and_managed_heap.md`](../../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 第 625–626 行）：
      - “**同一谓词 `MayContainStrongGc(T)` 决定是否生成 `trace_fn` / `detach_fn`、是否登记复合根、是否适用第 2 条（钩子禁令 `E0213`）**”！
   3. **跨卷冲突浮现**：
      - K4 为了让 `Vec<Fiber>` 不生成 `trace_fn`，把 `MayContainStrongGc(Fiber)` 设为 `false`；

@@ -3,7 +3,7 @@
 > **状态**：草案 v2（2026-10-30 根据首轮独立评审意见修订：补齐白盒不相交分块形式化规则、结构化相位 Barrier 故障/取消退出协议、消除 `ping_pong` 奇数步与零拷贝冲突、收紧 `reduce` 的 `R: Send + Sync` 约束）
 > **提出日期**：2026-10-30
 > **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
-> **关联规范**：[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §4 / §5.1 / §7.1、[`core/01_types.md`](../core/01_types.md) §2、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2 / §3.5、[`core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`core/00_memory_model.md`](../core/00_memory_model.md) §11（`A3`、`A5`、`A6`、`A7`、`A13`、`A14`）
+> **关联规范**：[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §4 / §5.1 / §7.1、[`core/01_types.md`](../reference/02_type_system.md) §2、[`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md) §2 / §3.5、[`core/03_views_and_origin.md`](../reference/09_views_and_origin.md)、[`core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) §11（`A3`、`A5`、`A6`、`A7`、`A13`、`A14`）
 
 ---
 
@@ -17,10 +17,10 @@
 ### 1.1 现行规范的三个卡点
 
 1. **卡点一：结构化并行作用域禁止只读捕获切片视图 `[]T` 与 `str`**
-   - [`next/02 §5.1` 第 2 行](../next/02_concurrency_and_fiber.md) 为防止视图跨非结构化通道逃逸，将 `[]T` 与 `str` 标为全局 `¬Send ∧ ¬Sync`；
-   - 连带导致 [`next/02 §4` 规则 5.2](../next/02_concurrency_and_fiber.md) 的结构化并行闭包（其生命周期明明受作用域汇合点严格包裹）也无法只读借用捕获外围的 `[]T` 切片或 `str`。
+   - [`next/02 §5.1` 第 2 行](../candidate/01_concurrency_and_fiber.md) 为防止视图跨非结构化通道逃逸，将 `[]T` 与 `str` 标为全局 `¬Send ∧ ¬Sync`；
+   - 连带导致 [`next/02 §4` 规则 5.2](../candidate/01_concurrency_and_fiber.md) 的结构化并行闭包（其生命周期明明受作用域汇合点严格包裹）也无法只读借用捕获外围的 `[]T` 切片或 `str`。
 2. **卡点二：缺少可变切片形参模式 `mut s: []T` 的元素写入规则与白盒不相交分块形式化定义**
-   - [`core/01 §2`](../core/01_types.md) 的切片视图 `[]T` 目前仅作为只读视图使用；缺少将 `mut Vec<T>` 或 `mut [N]T` 交由白盒并行原语切分为多个不相交可写子切片 `mut tile: []T` 的形式化规则。
+   - [`core/01 §2`](../reference/02_type_system.md) 的切片视图 `[]T` 目前仅作为只读视图使用；缺少将 `mut Vec<T>` 或 `mut [N]T` 交由白盒并行原语切分为多个不相交可写子切片 `mut tile: []T` 的形式化规则。
 3. **卡点三：缺少防分支死锁、带结构化故障退出协议的“相位同步点（Phase Barrier）”**
    - 若直接向用户暴露非结构化的裸 `barrier.wait()`，既无法在编译期阻止同步点前跨分块偷读正在修改的缓冲（违反 `A14`），也容易因条件分支不一致引发 Divergent Barrier 死锁，或因单个工作线程发生可恢复故障而导致其余线程在 Barrier 处永久挂起。
 
@@ -45,7 +45,7 @@
 
 ### 3.1 规则一：调用期可变切片形参模式 `mut s: []T` 与白盒不相交分块公理（回应评审 §7.3 第 4 条）
 
-#### 3.1.1 调用期可变切片形参模式 `mut s: []T`（[`core/01 §2`](../core/01_types.md)、[`core/02 §2`](../core/02_ownership_and_borrowing.md)）
+#### 3.1.1 调用期可变切片形参模式 `mut s: []T`（[`core/01 §2`](../reference/02_type_system.md)、[`core/02 §2`](../reference/08_ownership_and_borrowing.md)）
 
 1. **只读切片 vs 可变切片形参**：
    - 类型名统一为 `[]T`（16B `{ ptr: *T, len: 62bit, tag: 2bit = 0b00 }`），不新增类型构造器；
@@ -75,9 +75,9 @@
 
 ### 3.2 规则二：结构化并行闭包捕获点允许只读捕获 `[]T`（`T: Sync`）与 `str`（回应评审 §7.2）
 
-> **重要原则**：**不修改 [`next/02 §5.1`](../next/02_concurrency_and_fiber.md) 的全局 `Send` / `Sync` 封闭判定表**——`[]T` 与 `str` 在全局类型系统中仍然保持 `¬Send ∧ ¬Sync`（防止放入 `shared`、全局 `static` 或跨非结构化通道发送）。
+> **重要原则**：**不修改 [`next/02 §5.1`](../candidate/01_concurrency_and_fiber.md) 的全局 `Send` / `Sync` 封闭判定表**——`[]T` 与 `str` 在全局类型系统中仍然保持 `¬Send ∧ ¬Sync`（防止放入 `shared`、全局 `static` 或跨非结构化通道发送）。
 
-仅在 [`next/02 §4` 规则 5.2](../next/02_concurrency_and_fiber.md)（`FiberScope.spawn_parallel` 及 `std.fiber.parallel` 各算子的闭包字面量捕获检查）中，增加一条**捕获点受控例外**：
+仅在 [`next/02 §4` 规则 5.2](../candidate/01_concurrency_and_fiber.md)（`FiberScope.spawn_parallel` 及 `std.fiber.parallel` 各算子的闭包字面量捕获检查）中，增加一条**捕获点受控例外**：
 - 允许结构化并行闭包只读借用捕获 `str` 以及满足 `Sync(T)` 的切片 `[]T`，当且仅当：
   1. 被捕获切片的 **`Origin` 全部位于该结构化并行作用域之外**（违者报 `E0205`）；
   2. 在整个并行作用域（或相位）执行期间，源容器处于 `FrozenByView`（`A5`）只读冻结状态。
@@ -136,7 +136,7 @@ impl ParRegion {
    - 在 `phase_chunks_mut` 中，工作线程每领取下一个分块前先检查 `faulted` 标志；一旦发现 `faulted == true`，立即停止领取后续分块，直接进入 `barrier.arrive_and_wait()`；
    - **硬性汇合铁律（守恒 `A6` 与 `A13 (a′)`）**：即便 `faulted == true`，主线程也**必须等待全部 $W$ 个工作线程都到达 Barrier（`arrived == expected`，即所有工作线程均已退出 `f`、不再触碰 `dst` 或只读捕获切片）**后，才结束本次 `phase_mut` 调用！
 4. **错误向上传播与域拆除衔接**：
-   - 当全部 $W$ 个工作线程汇合完毕且 `faulted == true` 时，`phase_mut` 将 `ParRegion` 标记为 `Poisoned` 并向上抛出 `ParallelError.WorkerFaulted`（将首个工作线程的故障挂载为 `parent` 错误链，[`core/04 §3`](../core/04_errors_and_effects.md)），触发 `par.region` 正常展开退出。
+   - 当全部 $W$ 个工作线程汇合完毕且 `faulted == true` 时，`phase_mut` 将 `ParRegion` 标记为 `Poisoned` 并向上抛出 `ParallelError.WorkerFaulted`（将首个工作线程的故障挂载为 `parent` 错误链，[`core/04 §3`](../reference/04_errors_and_effects.md)），触发 `par.region` 正常展开退出。
 
 ---
 
@@ -251,8 +251,8 @@ par.region(fn[mut buf](mut r: par.ParRegion) -> void ! par.ParallelError {
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 类型与借用规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md)、[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) | 明确切片形参 `mut s: []T` 允许原地修改元素（`s[i] = v`），实参容器在调用期进入 `MutBorrowed`（`A3`），局部/返回切片视图保持只读；登记白盒不相交分块四条不变式 |
-| **vNext 并发与数据并行规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | • §4 规则 5.2：在保持全局 `[]T`/`str` 为 `¬Send ∧ ¬Sync` 的前提下，允许结构化并行闭包捕获点作为受控例外只读捕获 Origin 在作用域外的 `str` 与 `[]T`（`T: Sync`）；<br>• §7.1 `std.fiber.parallel`：展开 `ParRegion`、相位 Barrier 故障退出协议、`ping_pong`（$O(1)$ `Vec` 头交换）与 `reduce`（`R: TrivialCopy + Send + Sync`） |
+| **L0 类型与借用规范** | [`docs/design/specs/core/01_types.md`](../reference/02_type_system.md)、[`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md) | 明确切片形参 `mut s: []T` 允许原地修改元素（`s[i] = v`），实参容器在调用期进入 `MutBorrowed`（`A3`），局部/返回切片视图保持只读；登记白盒不相交分块四条不变式 |
+| **vNext 并发与数据并行规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) | • §4 规则 5.2：在保持全局 `[]T`/`str` 为 `¬Send ∧ ¬Sync` 的前提下，允许结构化并行闭包捕获点作为受控例外只读捕获 Origin 在作用域外的 `str` 与 `[]T`（`T: Sync`）；<br>• §7.1 `std.fiber.parallel`：展开 `ParRegion`、相位 Barrier 故障退出协议、`ping_pong`（$O(1)$ `Vec` 头交换）与 `reduce`（`R: TrivialCopy + Send + Sync`） |
 | **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 阶段 3 S3.3 纳入 `mut []T` 形参元素写检查与 `std.fiber.parallel` 原语的检查器及 `jrt` 验证 |
 
 ---

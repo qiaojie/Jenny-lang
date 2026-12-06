@@ -3,13 +3,13 @@
 > **状态**：草案 v2（2026-10-30 根据首轮独立评审意见重构：拆分为 Part A `AtomicHeap<T>` 与 Part B `AtomicShared<T>` 独立评审；补齐全局 `static` 规则、CAS 成功/失败双内存序、Split-RC 差分引用计数完整协议、修正 Treiber 栈推演与 ABA 边界）
 > **提出日期**：2026-10-30
 > **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺、第 7 条 L0 推演）
-> **关联规范**：[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 / §5.2 / §6 / §7.1、[`core/00_memory_model.md`](../core/00_memory_model.md) §11（`A1`、`A14`、`A16`）、[`core/05_storage_classes.md`](../core/05_storage_classes.md) §4 / §5 / §9、[`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.7.1
+> **关联规范**：[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §5.1 / §5.2 / §6 / §7.1、[`core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) §11（`A1`、`A14`、`A16`）、[`core/05_storage_classes.md`](../reference/07_storage_classes.md) §4 / §5 / §9、[`next/00_syntax_and_control_flow.md`](../reference/02_type_system.md) §1.7.1
 
 ---
 
 ## 1. 背景与拆分评审结构
 
-在现行 [`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 第 7″ 行与 [`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md) 中，`Atomic<F>`（及 `shared(atomic) U`）的内层类型 `F` **仅限标量类型**（整数、`bool`）。这使动态堆节点指针的无锁交换与 CAS（单次移交信箱、RCU 无锁配置热替换、Treiber 无锁栈等）在安全代码中无法表达。
+在现行 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §5.1 第 7″ 行与 [`next/00 §1.7.1`](../reference/02_type_system.md) 中，`Atomic<F>`（及 `shared(atomic) U`）的内层类型 `F` **仅限标量类型**（整数、`bool`）。这使动态堆节点指针的无锁交换与 CAS（单次移交信箱、RCU 无锁配置热替换、Treiber 无锁栈等）在安全代码中无法表达。
 
 根据首轮独立评审建议（见文末 §7），本提案 v2 将两类复杂度与证明义务截然不同的原语**拆分为两个独立部分（可分别拍板落地）**：
 - **Part A：`AtomicHeap<T>`（独占所有权无锁移交槽，守恒公理 `A1`）** —— 8B 零额外开销，严禁 `load()` 共享读取，仅支持线性所有权交换（`take` / `swap` / `store` / `try_put`）；
@@ -19,13 +19,13 @@
 
 ## 2. 公共基础规则补齐（回应评审 §7.2 第 1、2 条）
 
-### 2.1 全局 `static` 承载原子类型的显式扩展（[`next/02 §5.2`](../next/02_concurrency_and_fiber.md)、[`core/05 §9`](../core/05_storage_classes.md)）
+### 2.1 全局 `static` 承载原子类型的显式扩展（[`next/02 §5.2`](../candidate/01_concurrency_and_fiber.md)、[`core/05 §9`](../reference/07_storage_classes.md)）
 
-现行 [`next/02 §5.2`](../next/02_concurrency_and_fiber.md) 与 [`core/05 §9`](../core/05_storage_classes.md) 第 11 行规定全局 `static` 仅允许“编译期常量或 `shared(mode) T`”。为允许无锁状态槽直接作为进程级全局静态对象（无需再套一层 `shared` 堆分配壳），显式扩展该规则：
+现行 [`next/02 §5.2`](../candidate/01_concurrency_and_fiber.md) 与 [`core/05 §9`](../reference/07_storage_classes.md) 第 11 行规定全局 `static` 仅允许“编译期常量或 `shared(mode) T`”。为允许无锁状态槽直接作为进程级全局静态对象（无需再套一层 `shared` 堆分配壳），显式扩展该规则：
 1. **准入类型扩展**：全局 `static` 允许存放 `Atomic<F>`、`AtomicHeap<T>`（要求 `Send(T)`）与 `AtomicShared<T>`（要求 `Send(T) ∧ Sync(T)`），其初始值表达式必须为编译期可求值的空槽或常量初始化器（如 `AtomicHeap.new(null)`、`AtomicShared.new(null)`、`Atomic.new(0)`）；
 2. **绑定只读与生命周期（对齐 `core/05 §9` `CARD-8` / `CARD-9`）**：
    - 全局 `static` 绑定本身只读，不可重赋值、不可对其取 `mut` 借用（`E0106`），原子槽的所有操作方法均以只读 `self` 接收者调用；
-   - 全局 `static` 的生命期为整个进程，进程正常退出时**不运行全局 `static` 的析构函数**（[`core/05 §9` 第 5 行 `CARD-8`](../core/05_storage_classes.md)）。若需在退出前显式清理槽内对象，由用户代码调用 `SLOT.take()` 或 `SLOT.store(null)`。
+   - 全局 `static` 的生命期为整个进程，进程正常退出时**不运行全局 `static` 的析构函数**（[`core/05 §9` 第 5 行 `CARD-8`](../reference/07_storage_classes.md)）。若需在退出前显式清理槽内对象，由用户代码调用 `SLOT.take()` 或 `SLOT.store(null)`。
 
 ### 2.2 CAS 操作的成功 / 失败双内存序规则（`success_order` / `fail_order`）
 
@@ -42,7 +42,7 @@
 
 ### 3.1 定位、表示与类型约束
 - **适用场景**：无锁单次投递信箱（Mailbox）、MPSC 单槽交换、一次性接管槽、工作窃取单槽；
-- **类型要求**：内层 `T` 必须满足 **`Send(T)`**（因 `heap T` 经原子槽跨线程移交所有权，违反报 `E0704`）且不得为引用构造器类型（遵守 [`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md) 组合矩阵 `E0304`/`E0305`）；
+- **类型要求**：内层 `T` 必须满足 **`Send(T)`**（因 `heap T` 经原子槽跨线程移交所有权，违反报 `E0704`）且不得为引用构造器类型（遵守 [`next/00 §1.7.1`](../reference/02_type_system.md) 组合矩阵 `E0304`/`E0305`）；
 - **自身特征**：`UniqueMove(AtomicHeap<T>)`；当 `Send(T)` 时满足 `Send(AtomicHeap<T>) ∧ Sync(AtomicHeap<T>)`；
 - **物理表示**：8B 原子指针（与 `heap? T` 同构，`0x0` 编码 `null`，零额外元数据）。
 
@@ -66,7 +66,7 @@
 
 ### 4.1 为什么普通 `shared T` 不能直接做无锁 `load()`？（回应评审 §7.3 第 1 条）
 
-普通 `shared T`（[`core/05 §5`](../core/05_storage_classes.md)）的强引用计数 `global_rc` 存放在堆控制块 `SharedCtrl<T>` 内。若槽内只存 8B 指针 `ptr`：
+普通 `shared T`（[`core/05 §5`](../reference/07_storage_classes.md)）的强引用计数 `global_rc` 存放在堆控制块 `SharedCtrl<T>` 内。若槽内只存 8B 指针 `ptr`：
 - 当读者线程 A 执行第 1 步 `p = atomic_load(&slot)` 后、第 2 步 `atomic_fetch_add(&p->global_rc, 1)` 前；
 - 写者线程 B 执行 `slot.store(null)` 将 `p->global_rc` 减至 `0` 并释放 `p`；
 - 线程 A 随即在第 2 步对已释放内存执行 `fetch_add`，触发 **Read-vs-Free UAF**！
@@ -203,9 +203,9 @@ pub struct UniqueNode<T: Send> {
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 存储类别卡片** | [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md) | • §5（原生引用计数堆卡片）：补充当 `shared T` 与 `AtomicShared<T>` 交互时的 Split-RC 差分守恒公式；<br>• §9（静态区卡片）第 11 行：全局 `static` 准入类型补入 `Atomic<F>`、`AtomicHeap<T>`、`AtomicShared<T>` |
-| **vNext 并发与纤程规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) | • §5.1 判定表第 16 行：登记 `AtomicHeap<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T)$）与 `AtomicShared<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T) \land \text{Sync}(T)$）；<br>• §5.2：全局 `static` 允许原子槽类型；<br>• §7.1：补充 `AtomicHeap<T>` 与 `AtomicShared<T>` 的双内存序 API 与 Split-RC 线性化契约 |
-| **vNext 谓词封闭表** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §4.3 六大类型谓词表补入 `AtomicHeap<T>` / `AtomicShared<T>` 行（`NeedsDrop = true`，`IsView = false`，`DomainBound = false`，`MayContainStrongGc = false`） |
+| **L0 存储类别卡片** | [`docs/design/specs/core/05_storage_classes.md`](../reference/07_storage_classes.md) | • §5（原生引用计数堆卡片）：补充当 `shared T` 与 `AtomicShared<T>` 交互时的 Split-RC 差分守恒公式；<br>• §9（静态区卡片）第 11 行：全局 `static` 准入类型补入 `Atomic<F>`、`AtomicHeap<T>`、`AtomicShared<T>` |
+| **vNext 并发与纤程规范** | [`docs/design/specs/next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) | • §5.1 判定表第 16 行：登记 `AtomicHeap<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T)$）与 `AtomicShared<T>`（$\text{Send} \land \text{Sync} \iff \text{Send}(T) \land \text{Sync}(T)$）；<br>• §5.2：全局 `static` 允许原子槽类型；<br>• §7.1：补充 `AtomicHeap<T>` 与 `AtomicShared<T>` 的双内存序 API 与 Split-RC 线性化契约 |
+| **vNext 谓词封闭表** | [`docs/design/specs/next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) | §4.3 六大类型谓词表补入 `AtomicHeap<T>` / `AtomicShared<T>` 行（`NeedsDrop = true`，`IsView = false`，`DomainBound = false`，`MayContainStrongGc = false`） |
 | **全量实现规划** | [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) | 阶段 3 S3.3（同步原语实现）纳入 `AtomicHeap<T>` 与 `AtomicShared<T>` |
 
 ---
@@ -233,7 +233,7 @@ pub struct UniqueNode<T: Send> {
 
 不提供 `load()`、只允许所有权交换，确实能避免共享读取导致的 UAF，API 边界清晰，但需补两项：
 
-1. 提案称可放入全局 `static`，现行 [next/02](../next/02_concurrency_and_fiber.md) §5.2 却只允许编译期常量或 `shared(mode) T`。若允许原子槽作为永不析构的全局静态对象，必须显式扩展该规则。
+1. 提案称可放入全局 `static`，现行 [next/02](../candidate/01_concurrency_and_fiber.md) §5.2 却只允许编译期常量或 `shared(mode) T`。若允许原子槽作为永不析构的全局静态对象，必须显式扩展该规则。
 2. CAS 需要区分成功 / 失败内存序；单个 `AcqRel` 或 `Release` 参数不能直接映射到所有硬件原子 API 的失败路径。
 
 ### 7.3 `AtomicShared<T>`（已在 v2 §4.1–§4.3 补齐与修正）

@@ -28,12 +28,12 @@
 
 共同依据：
 
-1. guard 为 `UniqueMove`、`NeedsDrop`，移动净零、析构恰好解锁一次（[next/05 §4.1–4.2](../../next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:224-255`；[core/02 §2.2、§3.1–3.4](../../core/02_ownership_and_borrowing.md)，`core/02_ownership_and_borrowing.md:49-59,114-181`）。
-2. handle 的 `get/get_mut/invalidate` 先校验再改状态；读共享、写独占（[next/05 §2.2–3.1](../../next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:128-140,160-200`）。
-3. 句柄表是 GC 复合根，载荷里的 `gc` 边照常计数（[next/03 §3.2、§4.1](../../next/03_gc_and_managed_heap.md)，`next/03_gc_and_managed_heap.md:197-220,259-275`）。
-4. 域结束先终止纤程，再析构 `@tls static` / FiberLocal / 句柄表，再撤根、封闭入口、最终清扫；被保留句柄对象及其可达对象不清扫（[next/03 §12](../../next/03_gc_and_managed_heap.md)，`next/03_gc_and_managed_heap.md:583-593`）。
-5. 非零借用表项在句柄表处理时 `gen++`、跳过、不析构、不补做；有跳过项则整表保留到进程结束（[next/05 §2.2.1](../../next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:142-156`）。
-6. 轻微级的定义是只损失资源、不影响任何存活值语义（[core/04 §7.2–7.3](../../core/04_errors_and_effects.md)，`core/04_errors_and_effects.md:358-374`）。
+1. guard 为 `UniqueMove`、`NeedsDrop`，移动净零、析构恰好解锁一次（[next/05 §4.1–4.2](../../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:224-255`；[core/02 §2.2、§3.1–3.4](../../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)，`core/02_ownership_and_borrowing.md:49-59,114-181`）。
+2. handle 的 `get/get_mut/invalidate` 先校验再改状态；读共享、写独占（[next/05 §2.2–3.1](../../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:128-140,160-200`）。
+3. 句柄表是 GC 复合根，载荷里的 `gc` 边照常计数（[next/03 §3.2、§4.1](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)，`next/03_gc_and_managed_heap.md:197-220,259-275`）。
+4. 域结束先终止纤程，再析构 `@tls static` / FiberLocal / 句柄表，再撤根、封闭入口、最终清扫；被保留句柄对象及其可达对象不清扫（[next/03 §12](../../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)，`next/03_gc_and_managed_heap.md:583-593`）。
+5. 非零借用表项在句柄表处理时 `gen++`、跳过、不析构、不补做；有跳过项则整表保留到进程结束（[next/05 §2.2.1](../../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)，`next/05_handle_and_runtime_borrow.md:142-156`）。
+6. 轻微级的定义是只损失资源、不影响任何存活值语义（[core/04 §7.2–7.3](../../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)，`core/04_errors_and_effects.md:358-374`）。
 
 ## 2. 场景推演
 
@@ -404,7 +404,7 @@ fn explicit_break_ordered() -> void ! HandleError {
 | arena 对象 | 不可：`ArenaStorable` 排除 `borrow` | next/04 §6.2 | 无 guard 解锁义务 | 已有同族结构禁令 |
 | 全局 `static` | 不可：guard 非常量且非 `shared` | next/02 §5.2 | 无合法运行态 | 不属缺口 |
 
-依据：场景 S3–S11；arena 见 [next/04 §6.2](../../next/04_arena.md)（`next/04_arena.md:531-546`）；全局 static 见 [next/02 §5.2](../../next/02_concurrency_and_fiber.md)（`next/02_concurrency_and_fiber.md:342-352`）。
+依据：场景 S3–S11；arena 见 [next/04 §6.2](../../../archive/v0.2-working-specs/specs/next/04_arena.md)（`next/04_arena.md:531-546`）；全局 static 见 [next/02 §5.2](../../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)（`next/02_concurrency_and_fiber.md:342-352`）。
 
 ## 4. 矩阵 M2：现行轻微级泄漏与结构修复对照
 

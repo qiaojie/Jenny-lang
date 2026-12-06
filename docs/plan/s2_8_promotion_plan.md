@@ -1,6 +1,6 @@
 # `S2.8` 升格现状盘点与拆单方案（`next/07`、`next/05`、`next/04` 升格现行 + `next/03` 同步主体闭环）
 
-- **状态**：🔎 **`S2.8-1`～`S2.8-4` 已全部验收合入，`S2.8-Z` 自检通过，待独立验收**（2026-12-02 拍板拆单，2026-12-03 完成准备批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 四单 [`S2.8-1`](../handoff/T-20261202-s2-8-1-audit-next07.md)～[`S2.8-4`](../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)，2026-12-04 推进汇合收官批次 [`B-20261202-s2-8-z-closeout`](../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md) [`S2.8-Z`](../handoff/T-20261202-s2-8-z-promotion-closeout.md) 并完成 `next/08` 19 项状态翻转与三卷成熟度升格，待独立验收线签发终验印章后翻为 `✅ 已验收`）
+- **状态**：✅ **已验收（`S2.8-0`～`S2.8-4` 与汇合收官单 `S2.8-Z` 全部验收合入）**（2026-12-02 拍板拆单，2026-12-03 完成准备批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 四单 [`S2.8-1`](../handoff/T-20261202-s2-8-1-audit-next07.md)～[`S2.8-4`](../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)，2026-12-04 汇合收官批次 [`B-20261202-s2-8-z-closeout`](../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md) [`S2.8-Z`](../handoff/T-20261202-s2-8-z-promotion-closeout.md) 已独立验收合入 `30396c27`［[验收报告](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md)］，完成 19 项状态翻转与三卷升格现行，后续已承接并重排入正式语言参考 `R10`–`R13`）
 - **任务单**：[`T-20261202-s2-8-0-inventory`](../handoff/T-20261202-s2-8-0-inventory.md)（任务日志：[`T-20261202-s2-8-0-inventory.md`](../log/tasks/T-20261202-s2-8-0-inventory.md)）
 - **所属波次**：[`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) Wave 3 `S2.8` 第 0 步；硬判据依据 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §3.3、§3.4、§4
 - **实测基线**：`origin/develop` 提交 **`3ef12c27`**（2026-12-02；工作树干净，不含任何未提交改动）
@@ -15,7 +15,7 @@
 ### 1.1 口径说明（两种口径并列报告处）
 
 1. **未决标记（判据 1）**：`compiler/tools/spec_audit.ts` 的 `D5` 正则仅匹配 `/🔬|待拍板|待裁定/`，会漏掉 `next/03` 中的 `【待 dry-run 裁定】` 与 `next/05` 中的 `待用户裁定`（含“用户”二字）。下文同时报告 **① `spec_audit` D5 实测值** 与 **② 人工扩口正则 `/🔬|待拍板|待裁定|待\s*dry-run|待用户裁定|待定/` 实测值**，并逐行归入三类（① 已解决、仅标记/旧措辞未撤；② 语义未决、须用户裁定；③ L2 布局 / 性能数字，入实测档）。
-2. **诊断码归属（判据 2）**：按 [`next/08`](../design/specs/next/08_diagnostics_registry.md) 的主归属表区分“**本卷主归属码**（含故障名）”与“**跨卷共享/联动码**”。`spec_corpus` 统计直接按 `compiler/tests/spec_corpus/<CODE>/` 下的用例数（单文件与多文件目录均按一条用例计，与 `spec_corpus.ts --strict` 一致）。
+2. **诊断码归属（判据 2）**：按 [`next/08`](../design/specs/reference/15_diagnostics_registry.md) 的主归属表区分“**本卷主归属码**（含故障名）”与“**跨卷共享/联动码**”。`spec_corpus` 统计直接按 `compiler/tests/spec_corpus/<CODE>/` 下的用例数（单文件与多文件目录均按一条用例计，与 `spec_corpus.ts --strict` 一致）。
 3. **35 号公理语料（判据 3）**：按 [`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md) 统计“同步单线程归属条目”与“M6 并发依赖条目（`mode: parse`）”，并单列 §4 `A13-R1`～`A13-R13` 域结束拆除运行期故障注入用例。
 4. **示例即规范 `G-05`（判据 4）**：同时统计 ① 该卷内全部 `jenny` / `jenny_decl` 代码块总数；② 混写多条 `✅`/`❌` 或同时含合法与报错分支、无法按块标单一期望码的块数；③ `spec_audit.ts` `D3`（正式示例诊断）与 `D3f`（`fragment` 诊断）明细。
 
@@ -46,7 +46,7 @@
 
 ---
 
-### 2.1 `next/07`（[`07_stack_dynamic_alloc.md`](../design/specs/next/07_stack_dynamic_alloc.md)，栈动态分配）盘点表
+### 2.1 `next/07`（[`07_stack_dynamic_alloc.md`](../design/specs/reference/10_stack_dynamic_alloc.md)，栈动态分配）盘点表
 
 | 硬判据 | 现状实测（基线 `3ef12c27`） | 缺口明细与了结动作 |
 | :--- | :--- | :--- |
@@ -58,7 +58,7 @@
 
 ---
 
-### 2.2 `next/05`（[`05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md)，Handle 与运行期借用）盘点表
+### 2.2 `next/05`（[`05_handle_and_runtime_borrow.md`](../design/specs/reference/12_handle_and_runtime_borrow.md)，Handle 与运行期借用）盘点表
 
 | 硬判据 | 现状实测（基线 `3ef12c27`） | 缺口明细与了结动作 |
 | :--- | :--- | :--- |
@@ -70,7 +70,7 @@
 
 ---
 
-### 2.3 `next/04`（[`04_arena.md`](../design/specs/next/04_arena.md)，Arena）盘点表
+### 2.3 `next/04`（[`04_arena.md`](../design/specs/reference/11_arena_domain.md)，Arena）盘点表
 
 | 硬判据 | 现状实测（基线 `3ef12c27`） | 缺口明细与了结动作 |
 | :--- | :--- | :--- |
@@ -82,7 +82,7 @@
 
 ---
 
-### 2.4 `next/03`（[`03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md)，GC 与托管堆）同步主体闭环表
+### 2.4 `next/03`（[`03_gc_and_managed_heap.md`](../design/specs/reference/13_gc_and_managed_heap.md)，GC 与托管堆）同步主体闭环表
 
 > **定位区分**：按 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §3.4 与 [`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) §6，`next/03` **不在 `S2.8` 升格现行**（完整升格在 `v0.4`，待 M6 异步帧 / `FiberLocal` / `@tls` + C99 后端原形实测完毕）；`S2.8` 要求的是**同步单线程主体闭环**（`S2.4`–`S2.7` + `D332` 已全部合入基线 `3ef12c27`）。
 
@@ -100,10 +100,10 @@
 
 | 核对对象 | 实测现状（基线 `3ef12c27`） | 发现的滞后 / 矛盾与处置建议 |
 | :--- | :--- | :--- |
-| **`core/00` §4.1 持有矩阵**（[`00_memory_model.md`](../design/specs/core/00_memory_model.md) L110–L135） | • 涉及 `arena` / `handle` / `borrow` / `new stack` / `gc` 的全部格均 **0 个 `🔬`**（仅 `raw U` 列保留 `【阶段 4】` 标记）。 | **发现 3 处滞后/矛盾（已登记 `G-52`）**：<br>1) **L115（Arena 对象字段 × `String`/`Vec`）** 仍写 **`Vec` 冻结只读（元素须 `ArenaStorable`）**，与 `next/04 §6.2`/`§8.2` 及 `next/00 §1.7.1` L175（`Vec<U>` ❌ `E0327`，`P-07 §3.3.3` 废止冻结 `Vec`）**直接矛盾**；<br>2) **L113/L114/L117/L119/L127/L128/L131/L133**（长寿宿主 × `arena T` / `arena str`）仍标 `⚠️（长寿宿主逃逸按 next/04 §4.7）`；且 **§1 L22** 与 **§3.2 L92** 仍写“逃逸当前报 `W0204`（`@safe` 消警）”，滞后于 `P-35`（`W0204` 已退役）；<br>3) **§7.2 L182、§12 L503、L580** 仍将已随 `G-04`（2026-11-22）退役的 `E0706` 作为现行诊断码引用。 |
+| **`core/00` §4.1 持有矩阵**（[`00_memory_model.md`](../design/specs/reference/06_memory_model_and_axioms.md) L110–L135） | • 涉及 `arena` / `handle` / `borrow` / `new stack` / `gc` 的全部格均 **0 个 `🔬`**（仅 `raw U` 列保留 `【阶段 4】` 标记）。 | **发现 3 处滞后/矛盾（已登记 `G-52`）**：<br>1) **L115（Arena 对象字段 × `String`/`Vec`）** 仍写 **`Vec` 冻结只读（元素须 `ArenaStorable`）**，与 `next/04 §6.2`/`§8.2` 及 `next/00 §1.7.1` L175（`Vec<U>` ❌ `E0327`，`P-07 §3.3.3` 废止冻结 `Vec`）**直接矛盾**；<br>2) **L113/L114/L117/L119/L127/L128/L131/L133**（长寿宿主 × `arena T` / `arena str`）仍标 `⚠️（长寿宿主逃逸按 next/04 §4.7）`；且 **§1 L22** 与 **§3.2 L92** 仍写“逃逸当前报 `W0204`（`@safe` 消警）”，滞后于 `P-35`（`W0204` 已退役）；<br>3) **§7.2 L182、§12 L503、L580** 仍将已随 `G-04`（2026-11-22）退役的 `E0706` 作为现行诊断码引用。 |
 | **`core/00` 附录 B**（8 条未决总表） | • **6/8 条已关闭**：#2（`String` RC）、#3（Arena/`new stack`）、#4（对象元数据）、#6（`03/F-1`–`F-3`）、#7（`02/F-01/F-02`）、#8（Handle）。<br>• **2/8 条属阶段 4（v0.3）**：#1（跨域迁移 → `next/06`）、#5（`raw T` FFI → `next/06`）。 | **与 `S2.8` 目标完全对齐（0 个同步未决项）**；仅可顺手在 #3/#8 备注补齐 `S2.1`–`S2.3`/`P-35` 落地注记。 |
-| **`next/00` §1.7.1 组合矩阵**（[`00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) L165–L192） | • 涉及 `arena` / `handle` / `borrow` / `new stack` / `gc` 的全部格均 **0 个 `🔬`**（仅 `raw` 保留 3 格 `【阶段 4】`），与 `next/04`、`next/05`、`next/03`、`G-45`、`FM01`（`formal_lags = 0`）**100% 一致**。 | **发现 1 处卷内矛盾（已登记 `G-52` / `Q5`）**：同卷 **§6.1 L432** 闭包捕获表仍写 `arena fn（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5）`，与 §1.7.1 L175–L176（`arena × fn = ❌ E0304`，31 号 `C-71` 已点名）矛盾；须经 **`Q5`** 确认后删去。 |
-| **`core/05` 存储类卡片**（[`05_storage_classes.md`](../design/specs/core/05_storage_classes.md) L152） | • 17 行卡片主体已随 `P-07 §3.3`、`P-21 乙`、`P-35` 更新。 | **发现 1 处滞后（已登记 `G-52`）**：Arena 卡片第 16 行（L152）末尾仍写“`ArenaStorable` 泛型检查是否转为签名标记特征待用户裁定”，该项已于 `P-33 §9` / `S2.3-1a`（2026-11-23）拍板并落地，须同步改为已关闭。 |
+| **`next/00` §1.7.1 组合矩阵**（[`00_syntax_and_control_flow.md`](../design/specs/reference/02_type_system.md) L165–L192） | • 涉及 `arena` / `handle` / `borrow` / `new stack` / `gc` 的全部格均 **0 个 `🔬`**（仅 `raw` 保留 3 格 `【阶段 4】`），与 `next/04`、`next/05`、`next/03`、`G-45`、`FM01`（`formal_lags = 0`）**100% 一致**。 | **发现 1 处卷内矛盾（已登记 `G-52` / `Q5`）**：同卷 **§6.1 L432** 闭包捕获表仍写 `arena fn（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5）`，与 §1.7.1 L175–L176（`arena × fn = ❌ E0304`，31 号 `C-71` 已点名）矛盾；须经 **`Q5`** 确认后删去。 |
+| **`core/05` 存储类卡片**（[`05_storage_classes.md`](../design/specs/reference/07_storage_classes.md) L152） | • 17 行卡片主体已随 `P-07 §3.3`、`P-21 乙`、`P-35` 更新。 | **发现 1 处滞后（已登记 `G-52`）**：Arena 卡片第 16 行（L152）末尾仍写“`ArenaStorable` 泛型检查是否转为签名标记特征待用户裁定”，该项已于 `P-33 §9` / `S2.3-1a`（2026-11-23）拍板并落地，须同步改为已关闭。 |
 | **`E0109` 门禁实测**（`compiler/src/syntax/index.gen.ts` + 命令 `C6`） | • 当前编译器活跃 `E0109` 门禁仅余 **9 条非同步规则**：`yield`、`iter fn`、`async fn`、`.await`、vnext `@` 属性（`@tls`/`@extern`/`@repr` 等）、`delegate`、非法 `new` 头（`weak`/`borrow`/`raw`）、`new shared`、`raw`/`shared` 类型引用。<br>• 命令 `C6` 实测 5 组同步构造（`new stack`；`handle(own)`/`handle`/`borrow`/`PlaceCall`；`rcheck`；`BumpArena`/`arena`/`arena(mut)`/`arena str`/`arena []T`/`@safe`；`gc`/`gc?`/`gc(weak)`/`new gc`/`gc dyn`/`gc fn`/`new gc fn`）：**全部 `e109 = 0, total_diags = 0`**。 | **已全部放开门禁（0 遗留 `E0109`）**。 |
 
 ---
@@ -174,12 +174,12 @@ flowchart LR
 
 | 编号 | 归属 / 台账 | 出处与现状（基线 `3ef12c27`） | 候选方案 | 推荐与理由 |
 | :-: | :--- | :--- | :--- | :--- |
-| **`Q1`** | `next/05` / **`G-49`** | [`next/05 §5.1`](../design/specs/next/05_handle_and_runtime_borrow.md) L401 写 `rcheck(x) { ... }` 内“对清单内对象的下标、字段访问与**只读方法调用**”进入 `borrow T` 位产生读借用，但 L402 与卷首 L16 明文标注“只读方法调用规范未定义返回类型如何变 guard，检查器不识别、落 `E0345`——待用户裁定”。 | **A.** 删去“只读方法调用”，将 `rcheck` 隐式取读 guard 明确限定为清单对象的**下标与字段路径**（`v[i]`、`v.f`、`v.f[i].g`）；<br>**B.** 保留并补全语义（如仅限返回 `&`/视图或对返回类型做隐式 guard 包装）并同步修改编译器与 `jrt`。 | **推荐 A**。只读方法可返回任意新构造值（非指向宿主槽位的位置），强行包装为 `borrow T` 缺乏清晰锚定语义且引入新隐式魔法；选 A 与现行已验收实现一致，零编译器语义风险。 |
-| **`Q2`** | `next/05` & `core/02` / **`G-50`** | [`core/02 §3.5`](../design/specs/core/02_ownership_and_borrowing.md) L297 与 [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md) L16 规定 `PlaceCall` 位置调用前缀仅允许内建白名单（`handle` / `arena(mut)` 的 `get_mut()?`），未写明非白名单内建方法（如 `weak()`、`is_borrowed()`）或非句柄/非 Arena 接收者作左值前缀时应报何码；现行检查器失败关闭报 `E0348` 并标“待用户裁定”。 | **A.** 追认现行 **`E0348_INVALID_LVALUE`**，写入 `core/02 §3.5` 与 `next/08` `E0348` 触发条件，并补正反例语料；<br>**B.** 为非白名单 `PlaceCall` 另设专用诊断码并在检查器区分。 | **推荐 A**。非白名单方法调用本质上不是可赋值左值位置，归入 `E0348_INVALID_LVALUE` 概念最直观、无需膨胀诊断码表，且与现行编译器零偏差。 |
-| **`Q3`** | `next/05` / **`G-51`** | [`next/05 §4.1`](../design/specs/next/05_handle_and_runtime_borrow.md) L344 写“只读借入写 guard（`g: borrow(mut) T`）而从未写入给出警告……警告码随 vNext 警告码族编号定”；`next/08` 从未分配该码，检查器未实现。 | **A.** 从现行规范删去该强制警告承诺（或改记为未来可选 lint 建议，不作升格前置）；<br>**B.** 在 `next/08` 分配新 `W` 码并在 `S2.8-2` 同批实现“未写 `borrow(mut)`”数据流检测与正反例语料。 | **推荐 A**。按 `S2.8`“只修复验问题、不夹带新特性”原则，此项属代码风格 lint 而非内存安全规则；选 A 避免规范带未落地承诺升格，未来若需可随统一 lint 提案立项。 |
-| **`Q4`** | `next/05` / **`G-51`** | [`next/05 §5.2`](../design/specs/next/05_handle_and_runtime_borrow.md) L421 写“另设禁 fallback 标注供性能关键区强制静态”；`next/09` 未登记、无语法设计与语义规则。 | **A.** 撤出该句（或移入未来提案候补注记，不作为现行卷承诺）；<br>**B.** 暂缓 `next/05` 升格，先立 A 级提案设计与实现该属性。 | **推荐 A**。`rcheck` 已是显式 opt-in 围栏，未写 `rcheck` 本身就强制静态检查；“禁 fallback 标注”目前零刚需且无设计，撤出即可消除空头承诺。 |
-| **`Q5`** | `next/00` / **`G-52`** | [`next/00 §6.1`](../design/specs/next/00_syntax_and_control_flow.md) L432 闭包捕获表仍写 `arena fn（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5）`，与同卷 §1.7.1 L175–L176（`arena × fn = ❌ E0304`，31 号 `C-71` 已点名）直接矛盾。 | **A.** 删去 §6.1 L432 中的 `arena fn（🔬…）`，统一以 §1.7.1 `arena × fn = ❌ E0304` 为准；<br>**B.** 保留 `arena fn` 为未来单独立项特性并在 §1.7.1 加注说明。 | **推荐 A**。`P-07 §3.3.3` 后 `ArenaStorable` 要求平凡无析构，`arena fn` 在 §1.7.1 与编译器/Lean 形式化模型 `FM01` 中均已明确为 `E0304`；删去 L432 残留可一次性闭环跨卷一致性。 |
-| **`Q6`** | `next/07` 门槛 | [`next/07`](../design/specs/next/07_stack_dynamic_alloc.md) 同步子集（`new stack [n]T { fill: v }`、动态可扩容帧栈、`E0309`/`E0310`/`W0303`/`BAD_LENGTH`）已全落地，但 §3.1 #4 / §5.1 跨 `.await` 条款及 35 号 `A7-N4` 依赖 M6 `async fn`（`E0109` 门禁内，v0.4 才放开）。 | **A.** 允许 `next/07` 升格“现行”，并在 §3.1 #4、§5.1 及卷首明确标注“跨 `.await` 条款随 M6 `async fn` 放开生效（当前处于 `E0109` 门禁内）”，35 号 `A7-N4` 维持 `parse` 至 M6；<br>**B.** 同步在 35 号补 1 条同步 `new stack` 逃逸用例（`run`）后再按 A 升格；<br>**C.** 等 v0.4 M6 放开 `async fn` 后再升格 `next/07`。 | **推荐 B**（含 A 的 M6 标注）。与 `next/05`（`A14-N1`/`W0201-P2/P3`）、`next/04`（`A14-N3/N4`）同口径：M6 并发耦合条款加注 `【v0.4/M6 生效】` 不阻塞 v0.2 同步升格；顺手补 1 条同步 `new stack` 公理例进 35 号成本极低且让判据 3 在 `next/07` 上不再只有 M6 条目。 |
+| **`Q1`** | `next/05` / **`G-49`** | [`next/05 §5.1`](../design/specs/reference/12_handle_and_runtime_borrow.md) L401 写 `rcheck(x) { ... }` 内“对清单内对象的下标、字段访问与**只读方法调用**”进入 `borrow T` 位产生读借用，但 L402 与卷首 L16 明文标注“只读方法调用规范未定义返回类型如何变 guard，检查器不识别、落 `E0345`——待用户裁定”。 | **A.** 删去“只读方法调用”，将 `rcheck` 隐式取读 guard 明确限定为清单对象的**下标与字段路径**（`v[i]`、`v.f`、`v.f[i].g`）；<br>**B.** 保留并补全语义（如仅限返回 `&`/视图或对返回类型做隐式 guard 包装）并同步修改编译器与 `jrt`。 | **推荐 A**。只读方法可返回任意新构造值（非指向宿主槽位的位置），强行包装为 `borrow T` 缺乏清晰锚定语义且引入新隐式魔法；选 A 与现行已验收实现一致，零编译器语义风险。 |
+| **`Q2`** | `next/05` & `core/02` / **`G-50`** | [`core/02 §3.5`](../design/specs/reference/08_ownership_and_borrowing.md) L297 与 [`next/05`](../design/specs/reference/12_handle_and_runtime_borrow.md) L16 规定 `PlaceCall` 位置调用前缀仅允许内建白名单（`handle` / `arena(mut)` 的 `get_mut()?`），未写明非白名单内建方法（如 `weak()`、`is_borrowed()`）或非句柄/非 Arena 接收者作左值前缀时应报何码；现行检查器失败关闭报 `E0348` 并标“待用户裁定”。 | **A.** 追认现行 **`E0348_INVALID_LVALUE`**，写入 `core/02 §3.5` 与 `next/08` `E0348` 触发条件，并补正反例语料；<br>**B.** 为非白名单 `PlaceCall` 另设专用诊断码并在检查器区分。 | **推荐 A**。非白名单方法调用本质上不是可赋值左值位置，归入 `E0348_INVALID_LVALUE` 概念最直观、无需膨胀诊断码表，且与现行编译器零偏差。 |
+| **`Q3`** | `next/05` / **`G-51`** | [`next/05 §4.1`](../design/specs/reference/12_handle_and_runtime_borrow.md) L344 写“只读借入写 guard（`g: borrow(mut) T`）而从未写入给出警告……警告码随 vNext 警告码族编号定”；`next/08` 从未分配该码，检查器未实现。 | **A.** 从现行规范删去该强制警告承诺（或改记为未来可选 lint 建议，不作升格前置）；<br>**B.** 在 `next/08` 分配新 `W` 码并在 `S2.8-2` 同批实现“未写 `borrow(mut)`”数据流检测与正反例语料。 | **推荐 A**。按 `S2.8`“只修复验问题、不夹带新特性”原则，此项属代码风格 lint 而非内存安全规则；选 A 避免规范带未落地承诺升格，未来若需可随统一 lint 提案立项。 |
+| **`Q4`** | `next/05` / **`G-51`** | [`next/05 §5.2`](../design/specs/reference/12_handle_and_runtime_borrow.md) L421 写“另设禁 fallback 标注供性能关键区强制静态”；`next/09` 未登记、无语法设计与语义规则。 | **A.** 撤出该句（或移入未来提案候补注记，不作为现行卷承诺）；<br>**B.** 暂缓 `next/05` 升格，先立 A 级提案设计与实现该属性。 | **推荐 A**。`rcheck` 已是显式 opt-in 围栏，未写 `rcheck` 本身就强制静态检查；“禁 fallback 标注”目前零刚需且无设计，撤出即可消除空头承诺。 |
+| **`Q5`** | `next/00` / **`G-52`** | [`next/00 §6.1`](../design/specs/reference/02_type_system.md) L432 闭包捕获表仍写 `arena fn（🔬 闭包 × Arena 语义单独立项，命名提案 §4.5）`，与同卷 §1.7.1 L175–L176（`arena × fn = ❌ E0304`，31 号 `C-71` 已点名）直接矛盾。 | **A.** 删去 §6.1 L432 中的 `arena fn（🔬…）`，统一以 §1.7.1 `arena × fn = ❌ E0304` 为准；<br>**B.** 保留 `arena fn` 为未来单独立项特性并在 §1.7.1 加注说明。 | **推荐 A**。`P-07 §3.3.3` 后 `ArenaStorable` 要求平凡无析构，`arena fn` 在 §1.7.1 与编译器/Lean 形式化模型 `FM01` 中均已明确为 `E0304`；删去 L432 残留可一次性闭环跨卷一致性。 |
+| **`Q6`** | `next/07` 门槛 | [`next/07`](../design/specs/reference/10_stack_dynamic_alloc.md) 同步子集（`new stack [n]T { fill: v }`、动态可扩容帧栈、`E0309`/`E0310`/`W0303`/`BAD_LENGTH`）已全落地，但 §3.1 #4 / §5.1 跨 `.await` 条款及 35 号 `A7-N4` 依赖 M6 `async fn`（`E0109` 门禁内，v0.4 才放开）。 | **A.** 允许 `next/07` 升格“现行”，并在 §3.1 #4、§5.1 及卷首明确标注“跨 `.await` 条款随 M6 `async fn` 放开生效（当前处于 `E0109` 门禁内）”，35 号 `A7-N4` 维持 `parse` 至 M6；<br>**B.** 同步在 35 号补 1 条同步 `new stack` 逃逸用例（`run`）后再按 A 升格；<br>**C.** 等 v0.4 M6 放开 `async fn` 后再升格 `next/07`。 | **推荐 B**（含 A 的 M6 标注）。与 `next/05`（`A14-N1`/`W0201-P2/P3`）、`next/04`（`A14-N3/N4`）同口径：M6 并发耦合条款加注 `【v0.4/M6 生效】` 不阻塞 v0.2 同步升格；顺手补 1 条同步 `new stack` 公理例进 35 号成本极低且让判据 3 在 `next/07` 上不再只有 M6 条目。 |
 | **`Q7`** | `next/08` 状态翻转口径 | `next/07`、`next/05`、`next/04` 升格现行后，其独有码（`E0227`/`E0326`/`W0201`、`E0322`–`E0329`/`E0331`/`W0306` 及句柄独有故障）应从 `vnext` 转“现行”；但有 4 个**跨卷共享码/故障**同时归属仍在“候选”的 `next/03` 或 `next/02`：`E0335`（`05`+`02`+`01`）、`W0308`（`05`+`03`）、`RUNTIME_BORROW_VIOLATION`（`05`+`04`+`03`）、`BORROW_COUNT_OVERFLOW`（`05`+`04`+`03`）。 | **A.** 凡**任一现行宿主卷**引用且同步路径已放开实装的共享码/故障，在 `S2.8-Z` 统一翻为“**现行**”（并在触发条件中注明 `next/03`/`next/02` 侧子分支随相应卷状态）；<br>**B.** 共享码维持 `vnext` 直到全部引用卷均升格现行（即等 v0.4）。 | **推荐 A**。编译器在现行代码下已实际触发 `E0335`/`W0308`/`RUNTIME_BORROW_VIOLATION`/`BORROW_COUNT_OVERFLOW`（例如仅使用现行 `next/05` + `next/04` 就会触发全部 4 项），翻为“现行”才符合 `next/08` 反映现行语言面貌的真值源定位。 |
 | **`Q8`** | `G-05` / `spec_audit.ts` 工具口径 | `spec_audit.ts` 当前不解析围栏块上的期望诊断声明，导致规范正文中任何合法拆出的负例块（如 `next/04` 段#4 `E0322`、段#8 `W0306`、`next/05` 段#6 `E0112`）都会被计为 `D3`，无法达成判据 4“按块标期望码、`spec_audit` 零意外诊断”。 | **A.** 在 `S2.8-1` 扩展 `spec_audit.ts`：识别围栏属性 `jenny expect=E0322`（或逗号分隔多码）与 `jenny skip=m6`（仅检查解析、跳过 M6 门禁语义），断言实际诊断码集合与 `expect` 一致——一致则 0 诊断，不一致/缺码/多码才报 `D3`；同时扩展 `D5` 正则覆盖 `待\s*dry-run` 与 `待用户裁定`；<br>**B.** 不改 `spec_audit.ts`，把负例块一律写成 `jenny fragment` 或 `text` 规避 `D3`。 | **推荐 A**。方案 B 会让负例彻底脱离编译器机检，违背 `G-05`“示例即规范”初衷；方案 A 改动极小（~80 行），与 `k0_axiom_examples.ts` 既有的 `expect=` 风格一致，且能一劳永逸把 `G-05` 纳入 `E15` 常驻回归门禁。 |
 | **`Q9`** | `S2.8-Z` 门禁与红队缺陷 `D335`/`D337`/`D338`/`D339` 的关系 | 2026-12-02 红队评审新登记 4 条 🔴 Major（[`compiler.md`](../ledger/compiler.md) `D335`/`D337`/`D338`/`D339`），已排入 `std` Phase 1.1 前置切片；其中 `D335`/`D337` 涉及可变切片 `[]T` 的元素冻结健全性（`new stack [n]T` 产出 `[]T`），`D339` 涉及 `handle(own)` 在 `WHITE_BOX` 容器中的 `Send` 判定。 | **A.** 保持现状：`D335`/`D337`/`D338`/`D339` 走既定 `std` Phase 1.1 前置切片，`S2.8` 不等待它们，但在 `S2.8-Z` 升格报告中明文列为“已知开放健全性台账，须在 `M0.2.3` C99 后端开工前清零”；<br>**B.** 把 `D335`/`D337`（可变切片冻结）设为 `S2.8-Z` 升格门禁前置，须先合并 `Builtin-Prep-3` 再出 `S2.8-Z` 复验报告。 | **推荐 B**（或若 `Builtin-Prep-3` 排期紧接在 `S2.8-1`–`S2.8-4` 并行窗口内，可直接同批收口）。`next/07` 升格现行后 `new stack` 返回的就是可变切片 `[]T`，在 `S2.8-Z` 全量留出探针前先合入 `D335`/`D337` 可避免“刚升格就带已知 `[STALE_REF]`/`[UAF]` 开放单”。若用户希望 `S2.8` 严格独立于 `P-37`，选 A 亦清晰可控。 |

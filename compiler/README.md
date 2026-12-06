@@ -2,7 +2,7 @@
 
 > **地位**：编译器工程的唯一权威文档（贡献者与 AI Agent 必读）。
 > **立项计划**：[`docs/plan/archive/compiler_rearchitecture_plan.md`](../docs/plan/archive/compiler_rearchitecture_plan.md)（评估结论、里程碑 C1–C5、准出红线）。
-> **语言规范真值源**：语法 = [`docs/design/specs/next/00_syntax_and_control_flow.md`](../docs/design/specs/next/00_syntax_and_control_flow.md) 附录 A（ISO EBNF）；语义公理 = [`docs/design/specs/`](../docs/design/specs/)。
+> **语言规范真值源**：语法 = [`docs/design/specs/reference/14_grammar_reference.md`](../docs/design/specs/reference/14_grammar_reference.md) 附录 A（ISO EBNF）；语义公理 = [`docs/design/specs/`](../docs/design/specs/)。
 > **运行环境**：Node ≥ v24.15.0 原生 TypeScript，零外部依赖；入口 `node compiler/src/jenny.ts`。
 
 ---

@@ -1,5 +1,5 @@
 // ============================================================================
-// registry.gen.ts —— 由 docs/design/specs/next/09_attributes_registry.md 生成，禁止手改
+// registry.gen.ts —— 由 docs/design/specs/reference/16_attributes_registry.md 生成，禁止手改
 // 重新生成：cd compiler && node src/jenny.ts attr-sync
 // 校验漂移：cd compiler && node src/jenny.ts attr-check
 // ============================================================================

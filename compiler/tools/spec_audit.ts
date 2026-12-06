@@ -4,7 +4,7 @@
 // 依据：docs/plan/spec_consistency_audit_plan.md §2。只读，不改规范。
 // 运行：node tools/spec_audit.ts [--json] [--check-file <md> [--zero-debt]]   （cwd = compiler/）
 //   D1 交叉引用：卷限定的 §x.y 引用是否命中目标卷标题；仓库内相对链接是否存在
-//   D2 诊断码：以注册表 next/08 为真值源——注册表自洽、规范与编译器引用的码和全名均已登记且一致
+//   D2 诊断码：以注册表 R15（reference/15_diagnostics_registry.md）为真值源——注册表自洽、规范与编译器引用的码和全名均已登记且一致
 //   D3 示例代码：jenny 围栏解析诊断数；干净段再跑语义检查与良构检查；
 //                支持 `expect=CODE[,CODE]` / `expect=-` 严格集合断言与 `skip=m6`（仅解析 + 确认命中 E0109）
 //   D4 残留：已删除 / 已改判机制关键词命中行（人工判定是否历史语境）
@@ -26,12 +26,25 @@ import { checkModule, blocksSema, moduleGateDiags } from "../src/sema/check.ts";
 import { resetCompilerState } from "../src/state_reset.ts";
 import { loadRegistry, referenceProblems } from "../src/diagnostics/registry_sync.ts";
 
-/** S2.8-1 / S2.8-2 / S2.8-3 / S2.8-4：受控清零规范卷清单（目标四卷全锁） */
+/** 全部 17 份正式语言参考章（R01–R17）受控零债清零清单；candidate/ 2 卷暂不纳入 */
 export const ZERO_DEBT_VOLUMES: ReadonlySet<string> = new Set([
-  "docs/design/specs/next/07_stack_dynamic_alloc.md",
-  "docs/design/specs/next/05_handle_and_runtime_borrow.md",
-  "docs/design/specs/next/04_arena.md",
-  "docs/design/specs/next/03_gc_and_managed_heap.md",
+  "docs/design/specs/reference/01_declarations_expressions_and_control_flow.md",
+  "docs/design/specs/reference/02_type_system.md",
+  "docs/design/specs/reference/03_traits_and_generics.md",
+  "docs/design/specs/reference/04_errors_and_effects.md",
+  "docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md",
+  "docs/design/specs/reference/06_memory_model_and_axioms.md",
+  "docs/design/specs/reference/07_storage_classes.md",
+  "docs/design/specs/reference/08_ownership_and_borrowing.md",
+  "docs/design/specs/reference/09_views_and_origin.md",
+  "docs/design/specs/reference/10_stack_dynamic_alloc.md",
+  "docs/design/specs/reference/11_arena_domain.md",
+  "docs/design/specs/reference/12_handle_and_runtime_borrow.md",
+  "docs/design/specs/reference/13_gc_and_managed_heap.md",
+  "docs/design/specs/reference/14_grammar_reference.md",
+  "docs/design/specs/reference/15_diagnostics_registry.md",
+  "docs/design/specs/reference/16_attributes_registry.md",
+  "docs/design/specs/reference/17_builtins_registry.md",
 ]);
 
 /** S2.8-1：零债门禁受控维度（D4 为历史关键词审计，不入硬门禁） */
@@ -47,23 +60,27 @@ function normRel(p: string): string {
 interface Doc {
   readonly rel: string; // 相对仓库根（或夹具路径）
   readonly abs: string; // 绝对路径，供 D1 相对链接解析
-  readonly key: string; // core/02、surface/01、next/04、README（总索引）
+  readonly key: string; // R01..R17、C01..C02、README（总索引）
   readonly lines: readonly string[];
   readonly sections: ReadonlySet<string>; // "3"、"3.1"、"A"、"B"
 }
 
 function listSpecs(): string[] {
   const out: string[] = [];
-  for (const d of ["docs/design/specs", "docs/design/specs/core", "docs/design/specs/surface", "docs/design/specs/next"]) {
-    for (const f of readdirSync(join(root, d))) if (f.endsWith(".md")) out.push(`${d}/${f}`);
+  for (const d of ["docs/design/specs", "docs/design/specs/reference", "docs/design/specs/candidate"]) {
+    const absDir = join(root, d);
+    if (!existsSync(absDir)) continue;
+    for (const f of readdirSync(absDir)) if (f.endsWith(".md")) out.push(`${d}/${f}`);
   }
   return out.sort();
 }
 
 function keyOf(rel: string): string {
-  // 2026-10-25 目录重组：docs/design/specs/{core,surface,next}/NN_*.md，卷号即 卷组/NN
-  const m = /specs\/(core|surface|next)\/(\d\d)_/.exec(rel);
-  return m === null ? "README" : `${m[1]}/${m[2]}`;
+  const refM = /specs\/reference\/(\d\d)_/.exec(rel);
+  if (refM !== null) return `R${refM[1]}`;
+  const candM = /specs\/candidate\/(\d\d)_/.exec(rel);
+  if (candM !== null) return `C${candM[1]}`;
+  return "README";
 }
 
 function sectionsOf(lines: readonly string[]): Set<string> {
@@ -106,28 +123,32 @@ interface Finding {
   readonly text: string;
 }
 
-function d1(docs: readonly Doc[]): Finding[] {
+function d1(docs: readonly Doc[], lookupDocs?: readonly Doc[]): Finding[] {
   const out: Finding[] = [];
-  const byKey = new Map(docs.map((d) => [d.key, d]));
+  const byKey = new Map((lookupDocs ?? docs).map((d) => [d.key, d]));
   for (const d of docs) {
     d.lines.forEach((l, i) => {
-      // 卷限定引用：core/02 §3.1、next/04 §4.5、surface/02 §2（允许中间夹括号或空格）
-      for (const m of l.matchAll(/\b((?:core|surface)\/0\d|next\/\d\d)\s*(?:\)|）|卷)?\s*§\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)?)/g)) {
-        const target = byKey.get(m[1]);
+      // 新版卷限定引用：R08 §3.1、C01 §4、R06 §A.2（允许中间夹括号、章/卷字或空格）
+      for (const m of l.matchAll(/\b([RC]\d\d)\s*(?:\)|）|章|卷)?\s*§\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)?)/g)) {
+        const target = byKey.get(m[1]!);
         if (target === undefined) {
           out.push({ dim: "D1", file: d.rel, line: i + 1, what: `引用不存在的卷 ${m[1]}`, text: m[0] });
           continue;
         }
-        const sec = m[2];
+        const sec = m[2]!;
         if (target.sections.has(sec)) continue;
         const parts = sec.split(".");
         const prefix = parts.slice(0, -1).join(".");
         const kind = prefix !== "" && target.sections.has(prefix) ? "深层引用（父节存在，可能指列表项）" : "目标章节不存在";
         out.push({ dim: "D1", file: d.rel, line: i + 1, what: `${kind}：${m[1]} §${sec}`, text: m[0] });
       }
+      // 防旧卷号回流：扫描已拆除旧卷引用（core/0x、surface/0x、next/xx §...）
+      for (const m of l.matchAll(/\b((?:core|surface)\/0\d|next\/\d\d)\s*(?:\)|）|卷)?\s*§\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)?)/g)) {
+        out.push({ dim: "D1", file: d.rel, line: i + 1, what: `引用已拆除的旧卷 ${m[1]} §${m[2]}`, text: m[0] });
+      }
       // 仓库内相对链接
       for (const m of l.matchAll(/\]\((\.{1,2}\/[^)#\s]+)(?:#[^)]*)?\)/g)) {
-        const p = resolve(dirname(d.abs), m[1]);
+        const p = resolve(dirname(d.abs), m[1]!);
         if (!existsSync(p)) out.push({ dim: "D1", file: d.rel, line: i + 1, what: `失效链接 ${m[1]}`, text: relative(root, p) });
       }
     });
@@ -140,13 +161,13 @@ function d1(docs: readonly Doc[]): Finding[] {
 // ---------------------------------------------------------------------------
 
 function d2(_docs: readonly Doc[]): Finding[] {
-  // 以诊断码注册表（next/08）为真值源：注册表自洽 + 规范 / 编译器引用一致（与 diag-check 同一实现）
+  // 以诊断码注册表（R15）为真值源：注册表自洽 + 规范 / 编译器引用一致（与 diag-check 同一实现）
   const reg = loadRegistry(root);
   return [...reg.violations, ...referenceProblems(root, reg)].map((what) => {
     const m = /^(\S+):(\d+) (.*)$/.exec(what);
     return m
-      ? { dim: "D2", file: m[1], line: Number(m[2]), what: m[3], text: "" }
-      : { dim: "D2", file: "docs/design/specs/next/08_diagnostics_registry.md", line: 0, what, text: "" };
+      ? { dim: "D2", file: m[1]!, line: Number(m[2]), what: m[3]!, text: "" }
+      : { dim: "D2", file: "docs/design/specs/reference/15_diagnostics_registry.md", line: 0, what, text: "" };
   });
 }
 
@@ -369,8 +390,17 @@ function checkZeroDebt(
 
 const opts = parseCliArgs(process.argv.slice(2));
 const docs = opts.checkFile !== null ? [loadSingleDoc(opts.checkFile)] : loadDocs();
+let lookupDocs: readonly Doc[] = docs;
+if (opts.checkFile !== null) {
+  const byKey = new Map(loadDocs().map((d) => [d.key, d]));
+  const single = docs[0]!;
+  if (single.key !== "README" || single.rel === "docs/design/specs/README.md") {
+    byKey.set(single.key, single);
+  }
+  lookupDocs = [...byKey.values()];
+}
 const all = opts.checkFile !== null
-  ? [...d1(docs), ...d3(docs), ...d4(docs), ...d5(docs)]
+  ? [...d1(docs, lookupDocs), ...d3(docs), ...d4(docs), ...d5(docs)]
   : [...d1(docs), ...d2(docs), ...d3(docs), ...d4(docs), ...d5(docs)];
 
 if (opts.json) {

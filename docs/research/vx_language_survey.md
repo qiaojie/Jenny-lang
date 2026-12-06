@@ -2,7 +2,7 @@
 
 > **调研日期**：2026-11-27
 > **调研对象**：Vx `v0.0.5`（上游仓库 `https://github.com/vx-lang/Vx`，本地分析提交 `c1bf025e`，2026-11-26）
-> **对照基线**：Jenny 现行核心规范（[`core/02`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../design/specs/core/03_views_and_origin.md)）与 [`MEMORY.md`](../../MEMORY.md)
+> **对照基线**：Jenny 现行核心规范（[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)）与 [`MEMORY.md`](../../MEMORY.md)
 > **定位**：外部参考语言技术调研，不构成 Jenny 语言规范或实施裁定。
 
 ---
@@ -93,7 +93,7 @@ Vx 与 Jenny 面对的是同一个核心命题：**如何在消除 Rust `<'a>` �
 
 ### 4.1 顶层设计全景对照表
 
-| 对比维度 | Vx（`v0.0.5`） | Jenny（[`core/02`](../design/specs/core/02_ownership_and_borrowing.md) / [`core/03`](../design/specs/core/03_views_and_origin.md) + `vNext`） | 参照：Rust |
+| 对比维度 | Vx（`v0.0.5`） | Jenny（[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) / [`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) + `vNext`） | 参照：Rust |
 | :--- | :--- | :--- | :--- |
 | **通用引用类型** | **保留** `&T` / `&mut T`，只去掉 `<'a>` | **彻底废除** `&T` / `&mut T` 与 `<'a>` | `&'a T` / `&'a mut T` |
 | **借用表达方式** | 类型层：`&T` / `&mut T` + 张量隐式 View | 参数意图三态（只读 / `mut` / `own`）+ 值层一等视图谓词 `IsView`（`str`/`[]T`/`fn`/`dyn`/传染结构体） | 显式引用与生命周期参数 |
@@ -110,7 +110,7 @@ Vx 与 Jenny 面对的是同一个核心命题：**如何在消除 Rust `<'a>` �
 
 两套系统独立收敛到了完全同构的二元区分：
 
-| 语义问题 | Vx 的建模（`src/hir/provenance.rs`） | Jenny 的建模（[`core/03 §2`](../design/specs/core/03_views_and_origin.md#2-origine-%E6%BA%AF%E6%BA%90%E6%BC%94%E7%AE%97)） | 典型用例 |
+| 语义问题 | Vx 的建模（`src/hir/provenance.rs`） | Jenny 的建模（[`core/03 §2`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#2-origine-%E6%BA%AF%E6%BA%90%E6%BC%94%E7%AE%97)） | 典型用例 |
 | :--- | :--- | :--- | :--- |
 | **借自参数自身存储** | `into` 位图 / `points_into(return, *p)`（含 `*p` 自身及其 `&mut`/裸指针字段所指内存） | **`Place(p)`**（沿所有权边到达，仅形参落点为调用方位置时可流出） | `fn first(v: Vec<String>) -> str` 返回切片，锁住调用方 `v` |
 | **继承参数携带的外部借用** | `held` 位图 / `reaches(return, *p)`（经 `&` 字段可达的外部内存） | **`In(p)`**（沿视图边到达，指向调用方既有外部存储） | `VecIter::next(&mut self)` 返回元素引用：只占 `held`/`In(self)`、不占 `into`/`Place(self)`，**不锁死迭代器 `self`**，两次 `next()` 结果可同时存活 |
@@ -124,7 +124,7 @@ Vx 与 Jenny 面对的是同一个核心命题：**如何在消除 Rust `<'a>` �
     - `ensures !reaches(return, *p)`（与 `*p` 及其可达存储完全无关）
     - `ensures !keeps(p)`（不会将 `p` 存入任何 `&mut` 参数带出）
     - 这些子句在**类型检查后**校验（此时方法调用已解析、递归可按自身契约检验），可声明在 `trait` 方法签名上并自动按参数位重命名约束所有 `impl`；同时提供 `vxc --print-borrow-clauses` 辅助开发者将编译器可证子句固化进签名。
-- **Jenny 的设计（[`core/03 §3.6–§3.7`](../design/specs/core/03_views_and_origin.md#36-%E4%B8%A4%E5%B1%82%E6%91%98%E8%A6%81flowimpl-%E4%B8%8E-flowcontract2026-10-28-%E8%90%BD%E5%9C%B0m-k1-06)）**：
+- **Jenny 的设计（[`core/03 §3.6–§3.7`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#36-%E4%B8%A4%E5%B1%82%E6%91%98%E8%A6%81flowimpl-%E4%B8%8E-flowcontract2026-10-28-%E8%90%BD%E5%9C%B0m-k1-06)）**：
   - **`FlowImpl(f)`**：在脱糖后的**带类型 CoreIR** 上做数据流分析，在调用图强连通分量（SCC）上求最小不动点，原生支持方法调用与递归，并沿包模块图拓扑序跨模块传播。因此直接调用与源码可见的跨模块调用无需任何签名标注即可精确求解。
   - **`FlowContract(sig)`**：仅在调用目标不唯一或无源码时（`dyn Trait`、函数值 `fn`、泛型约束 `T: Trait`、无 `.jn` 实现的外部 `.jni`）回退到签名最大合法边集；定理 `K1-T1` 保证任何合法实现满足 $\text{FlowImpl}(f) \subseteq \text{FlowContract}(sig)$。
   - **显式收窄标注（`R2: -> str from x`）**：目前保持 deferred，待实测 `FlowContract` 在抽象接口上的真实误拒频率后再决策是否启用。
@@ -137,7 +137,7 @@ Vx 与 Jenny 面对的是同一个核心命题：**如何在消除 Rust `<'a>` �
 - **Vx（悲观 Store Rule + `!keeps`）**：
   - 允许 `fn set(h: &mut Holder, x: &i64)` 直接将 `x` 存入 `h`。
   - 默认启用 **Store Rule**：只要同时传入引用 `x` 和可容纳引用的 `&mut out`，就默认假设 `x` 被存进了 `out`（即便函数体只读了 `out.len()`，传入局部 `&local` 也会触发 `E4005`）。需通过自动固定点推导 `infer_not_kept_all` 或显式 `ensures !keeps(x)` 解除。
-- **Jenny（`mut` 去向令牌规则 [`core/03 §3.3a`](../design/specs/core/03_views_and_origin.md#33a-%E5%86%99%E5%85%A5-mut-%E4%BD%8D%E7%BD%AE%E7%9A%84%E8%A7%86%E5%9B%BE2026-10-28-%E6%8C%89%E4%BB%A4%E7%89%8C%E6%94%B9%E5%86%99)）**：
+- **Jenny（`mut` 去向令牌规则 [`core/03 §3.3a`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#33a-%E5%86%99%E5%85%A5-mut-%E4%BD%8D%E7%BD%AE%E7%9A%84%E8%A7%86%E5%9B%BE2026-10-28-%E6%8C%89%E4%BB%A4%E7%89%8C%E6%94%B9%E5%86%99)）**：
   - 直接将 `mut` 形参和 `mut self` 建模为去向 `d`，在摘要中精确记录 `t → d` 边（精确到具体哪一个 `mut` 参数吸收了哪个实参的 `Origin`）。
   - **额外硬约束**：`mut` 去向只允许接收 `In(p)` 与 `Static`，**严禁 `Place(p)` 流入 `mut` 去向**（`E0203`），直接从规则层封死自引用结构（如 `x.slice = x.buf.as_slice()`）和借用参数自身存储写入外部宿主。
 
@@ -146,7 +146,7 @@ Vx 与 Jenny 面对的是同一个核心命题：**如何在消除 Rust `<'a>` �
 | 细则主题 | Vx 的处理 | Jenny 的处理 | 比较分析 |
 | :--- | :--- | :--- | :--- |
 | **视图与切片类型** | 张量切片 `q[1]` / `q.reshape(...)` 仍复用 `Tensor` 类型名，由检查器在 `BorrowCx.views` 中按表达式来源暗中标记为 View 并禁止按值返回/存储/传参（`E4011`）；官方已注明计划在 `#400` 拆出独立 View 类型 | `IsView` 是一等静态类型谓词（`str`/`[]T`/栈闭包/栈 `dyn`/传染结构体与枚举），五条静态封锁公理统一约束；`P-25` 废除容器到切片隐式转换，强制 `.as_slice()` / `.as_str()` | Jenny 的视图语义完全显式且与类型对齐，无“同名异义”和隐式状态表负担 |
-| **多借用字段结构体（`Pair<'a,'b>`）** | 结构体共享单一借用集，不支持字段级独立借用与 `*c.data` 形式子句（`borrow_clauses.rs` 明确拒绝） | 结构体 `Origin` 同样是根级并集，整体冻结到最短源（[`core/03` 附录 B′](../design/specs/core/03_views_and_origin.md#b1-%E4%B8%8E-rust-%E6%98%BE%E5%BC%8F%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9Fa%E7%9A%84%E4%B8%83%E9%A1%B9%E8%83%BD%E5%8A%9B%E5%AF%B9%E7%85%A7%E5%9F%BA%E4%BA%8E-flowimpl--flowcontract)） | 两者静态边界一致；Jenny 额外以 **Arena 品牌化**（`BumpArena<'a>`）作为结构性补救阶梯 |
+| **多借用字段结构体（`Pair<'a,'b>`）** | 结构体共享单一借用集，不支持字段级独立借用与 `*c.data` 形式子句（`borrow_clauses.rs` 明确拒绝） | 结构体 `Origin` 同样是根级并集，整体冻结到最短源（[`core/03` 附录 B′](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#b1-%E4%B8%8E-rust-%E6%98%BE%E5%BC%8F%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9Fa%E7%9A%84%E4%B8%83%E9%A1%B9%E8%83%BD%E5%8A%9B%E5%AF%B9%E7%85%A7%E5%9F%BA%E4%BA%8E-flowimpl--flowcontract)） | 两者静态边界一致；Jenny 额外以 **Arena 品牌化**（`BumpArena<'a>`）作为结构性补救阶梯 |
 | **部分移出与析构时机** | 允许从无自定义 `Drop` 的 struct 移出字段；**双轨析构时机**：纯内存对象（如 `Tensor`/`Vec<i32>`）在**末次使用后即释放**，实现 `Drop` 的类型在块末逆序析构；`let _ = x` 视为普通绑定（会 move 且块末析构） | **位置级立法（`E0214`）**：全面禁止在 `drop` 钩子外从结构性活位置（字段/元组/`[N]T`）单独 `own`（无论有无自定义 `drop`），空洞须由 `T?`/`heap? T` `.take()` 或 `SlotBuf<T>` 表达；**统一块末 LIFO RAII** + 覆写“先写后析构”完整性公理 | Jenny 规则更统一、无“同作用域两套析构时机”的心智分裂；Vx 的 `let _ = x` 与 `match` 通配符统一消费设计规避了 Rust 锁立即释放陷阱 |
 | **字段拆分借用与重借用** | 支持 Rust 式字段拆分借用（`&mut p.a` 与 `&mut p.b` 并存）及 `&mut *m` 重借用 | 同调用多实参按根级冲突判定（求值即进入 + 入口激活），路径级冻结（`F8`）锁定到根及根下写入路径；复杂独立可变借用交由 `handle` / `rcheck` | Vx 贴近 Rust 细粒度静态借用；Jenny 刻意牺牲极细粒度多字段 `&mut` 并发以换取规则简洁与低心智负担 |
 | **并发 / 异步 / 硬件借用** | CPU 无 `async`，`tasks` 块内 `spawn` 借用锁定至 `join()`（`running_tasks`）；`transfer` 对独占张量线性消费；GPU `lanes::copy_async` 返回的同步 token 持有 tile 借用直到 `.wait()`（忘 wait 报 `E6036`） | 有 `async fn` / `Fiber`：冷 `Fiber` 纳入 `IsView` 两分模型，经 `FrameBorrows` 追踪借用；`async` 的 `mut` 实参为地址恒定的原地借用，独占至 `Fiber` 消费或析构；并发按域分流（`spawn_local` / `SyncContext` / `WorkPool`） | 两者均用借用系统统一管住了异步任务/硬件操作与宿主内存的生命周期一致性 |
@@ -221,7 +221,7 @@ Vx 摒弃了 CUDA/Metal 的单线程 SPMD 视角（`threadIdx.x` + 手动 `__syn
 1. **明确避坑：不在通用系统语言内硬塞“串行等价 GPU 核函数 DSL”**：
    Vx 的实证案例表明，为了静态可证明性而牺牲底层 Warp 分工与寄存器/流水细粒度控制，会导致 GPU 核心算子无法吃满算力，最终退化为外调厂商库或手写 IR 逃生块。Jenny 若未来涉及 GPU/异构生态，应优先把精力放在 **Host 侧高可靠编排、清晰零拷贝 FFI / 插件 ABI 边界**，与成熟内核栈（CUDA / CuteDSL / Triton / 厂商 BLAS）协作，而非重复建设夹心层 GPU 核函数抽象。
 2. **提前看清 `FlowContract` 边界的真实痛点，为 `R2`（`from` 标注）提供精准参照**：
-   Vx 引入 `ensures !points_into(return, *self)` 的第一驱动力就是 **`Iterator::next`**（连续两次 `next()` 结果互不锁死 `self`）与多参查找函数 `find(v, key)`。Jenny 的 `FlowImpl` 已经解决了直接调用与跨模块调用场景，但在 **`trait` 方法（如 `P-23` 迭代协议）、`dyn Trait`、无源码 `.jni`** 走 `FlowContract` 时会遇到完全相同的保守锁死问题。未来 Jenny 按 [`core/03` 附录 B′.3](../design/specs/core/03_views_and_origin.md#b3-m4-%E5%90%AF%E7%94%A8-r2from-%E6%A0%87%E6%B3%A8%E7%9A%84%E4%BF%AE%E8%AE%A2%E7%89%88%E5%88%A4%E6%8D%AE) 评估是否启用 `R2` 时，**是否需要同时区分“允许 `In(self) → ret` 但禁用 `Place(self) → ret`”**（对应 Vx 的 `!points_into` vs `!reaches`）是值得重点验证的维度。
+   Vx 引入 `ensures !points_into(return, *self)` 的第一驱动力就是 **`Iterator::next`**（连续两次 `next()` 结果互不锁死 `self`）与多参查找函数 `find(v, key)`。Jenny 的 `FlowImpl` 已经解决了直接调用与跨模块调用场景，但在 **`trait` 方法（如 `P-23` 迭代协议）、`dyn Trait`、无源码 `.jni`** 走 `FlowContract` 时会遇到完全相同的保守锁死问题。未来 Jenny 按 [`core/03` 附录 B′.3](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md#b3-m4-%E5%90%AF%E7%94%A8-r2from-%E6%A0%87%E6%B3%A8%E7%9A%84%E4%BF%AE%E8%AE%A2%E7%89%88%E5%88%A4%E6%8D%AE) 评估是否启用 `R2` 时，**是否需要同时区分“允许 `In(self) → ret` 但禁用 `Place(self) → ret`”**（对应 Vx 的 `!points_into` vs `!reaches`）是值得重点验证的维度。
 3. **“编译器推导 + 一键导出契约”的工作流契合 `.jni` 与 AI 编码**：
    Vx 的 `vxc --print-borrow-clauses` 能把编译器对函数体可证明的收窄子句直接打印为源码片段，供开发者或 AI 复制进函数/trait 签名以固化接口契约。若 Jenny 未来在 `.jni` 或 `trait` 上开放 `from` 收窄，同类工具链输出（例如集成进 `--ai-json` 与诊断 fix_recipe）能大幅降低人工和 AI 书写接口契约的成本。
 4. **反向印证 Jenny “废除 `&T`/`&mut T` + `IsView` 一等类型化 + 显式 `own`” 的架构收益**：
@@ -242,6 +242,6 @@ Vx 摒弃了 CUDA/Metal 的单线程 SPMD 视角（`threadIdx.x` + 手动 `__syn
 
 ### 本仓库（Jenny 对照基线）
 - [MEMORY.md](../../MEMORY.md)
-- [core/02 所有权与借用](../design/specs/core/02_ownership_and_borrowing.md)
-- [core/03 视图与溯源](../design/specs/core/03_views_and_origin.md)
+- [core/02 所有权与借用](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)
+- [core/03 视图与溯源](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)
 - [规范总索引](../design/specs/README.md)

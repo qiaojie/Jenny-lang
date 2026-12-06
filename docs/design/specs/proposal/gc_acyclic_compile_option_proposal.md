@@ -10,7 +10,7 @@
 > **规范变更级别**：A（含 L0 `core/00` A10 受控例外登记）。**本轮为提案修订阶段**：不修改 `compiler/`、现行规范卷、语料与生成物。
 > **现状核对基线**：`develop` `d77dd415`（2026-11-23）。下文严格区分**实测**与**推导**：`gc` 构造器仍在 `E0109` 门禁内，凡清单解析、属性校验、门禁与名字解析类断言均给出基线实测命令与输出；`gc` 运行期语义与未实现机制均标明“推导”。
 > **遵循规则**：[`AGENTS.md`](../../../../AGENTS.md) §3 铁律 1–4、7、[`spec_change_sop.md`](../../../rules/spec_change_sop.md)、[`lessons.md`](../../../rules/lessons.md)（先取舍再设计、不做过度承诺）。
-> **关联规范**：[`core/00_memory_model.md`](../core/00_memory_model.md) §1 / §2.2 / §11.2（A10、A16）/ §11.3（A13）、[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §7.2 / §7.5、[`core/05_storage_classes.md`](../core/05_storage_classes.md) §7、[`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §2 / §3 / §4 / §6 / §7 / §11 / §12、[`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §2.2.1 / §5.3、[`surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) §2 / §4、[`next/09_attributes_registry.md`](../next/09_attributes_registry.md) §2、[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni)（[`next/10`](../next/10_builtins_registry.md)）、[`runtime/04_gc_dual_mode_engine_rt.md`](../runtime/04_gc_dual_mode_engine_rt.md)
+> **关联规范**：[`core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) §1 / §2.2 / §11.2（A10、A16）/ §11.3（A13）、[`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §7.2 / §7.5、[`core/05_storage_classes.md`](../reference/07_storage_classes.md) §7、[`next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md) §2 / §3 / §4 / §6 / §7 / §11 / §12、[`next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) §2.2.1 / §5.3、[`surface/02_modules_and_blueprint.md`](../reference/05_modules_blueprints_and_stdlib_surface.md) §4、[`next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md) §2 / §4、[`next/09_attributes_registry.md`](../reference/16_attributes_registry.md) §2、[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni)（[`next/10`](../reference/17_builtins_registry.md)）、[`runtime/04_gc_dual_mode_engine_rt.md`](../runtime/04_gc_dual_mode_engine_rt.md)
 
 ---
 
@@ -21,7 +21,7 @@
 在系统编程与应用开发中，开发者对 `gc T` 托管堆的需求分为两类典型场景：
 
 1. **高生产力业务 / 复杂图开发（对标 Go / TypeScript / C#）**：
-   - 允许任意构建双向关联与强引用环，由 [`next/03`](../next/03_gc_and_managed_heap.md) 的“**统一引用计数（无环立即析构）+ 后备标记-清扫回收环**”自动兜底。
+   - 允许任意构建双向关联与强引用环，由 [`next/03`](../reference/13_gc_and_managed_heap.md) 的“**统一引用计数（无环立即析构）+ 后备标记-清扫回收环**”自动兜底。
 2. **底层系统 / 游戏引擎 / 实时控制开发（对标 Swift ARC / Rust `Rc`）**：
    - 希望在生产发布版中**彻底关闭后备追踪收集器、影子栈根枚举与复合根链表（0 Tracing GC）**，只保留确定性的引用计数（无环对象在 `rc == 0` 时当场析构）；
    - 同时希望工具链在编译期与开发测试期协助发现强引用环，降低发布版发生静默强环泄漏的风险。
@@ -34,7 +34,7 @@
 
 因此本提案将 `gc_policy = "rc_only"` 设计为清晰的**编译期 + 调试运行期 + 发布运行期**三步闭环：
 1. **编译期（静态强引用类型图扫描 $\rightarrow$ 非阻断警告 `W_GC_POTENTIAL_STRONG_CYCLE`）**：在强引用类型有向图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$（含 `handle(own)` / `handle(own)?` 强所有权边与四类擦除载体）上做静态 SCC 检查，对潜在成环写法给出分级**编译期警告**（不阻断编译），既提醒开发者改用 `gc(weak)` 或显式拆边，又**不误杀同构树/链表/DAG 与 `mut self` 方法**；
-2. **开发调试期（Debug / `spindle test` $\rightarrow$ 域结束第 5 步残余强环检出）**：利用 [`next/03 §4.2`](../next/03_gc_and_managed_heap.md)“无环对象必在 `rc == 0` 立即析构”的性质，在调试版域结束走完第 1–4 步（且跳过第 2.2 步封闭前后备追踪）后，对残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 对象子图运行 SCC 分析，输出包含类型名、引用链与分配位置的运行期诊断事件 **`GC_CYCLE_LEAK_DETECTED`**（严格模式可升级为测试失败）；
+2. **开发调试期（Debug / `spindle test` $\rightarrow$ 域结束第 5 步残余强环检出）**：利用 [`next/03 §4.2`](../reference/13_gc_and_managed_heap.md)“无环对象必在 `rc == 0` 立即析构”的性质，在调试版域结束走完第 1–4 步（且跳过第 2.2 步封闭前后备追踪）后，对残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 对象子图运行 SCC 分析，输出包含类型名、引用链与分配位置的运行期诊断事件 **`GC_CYCLE_LEAK_DETECTED`**（严格模式可升级为测试失败）；
 3. **生产发布期（Release $\rightarrow$ 关闭后备追踪与成环检测）**：发布版完全关闭运行期成环检测、后备标记-清扫收集器、影子栈帧登记、`composite_roots` 链表与 `trace_fn`/`detach_fn` 生成，只保留确定性 RC、按需弱表与 `KA`/`KB` 访问守卫；若运行期仍残留强引用环，其对象永不析构（登记为 `core/00` A10 受控例外，见 §2.2）。
 
 ### 1.3 基线现状实测与推导界定（`develop` `d77dd415`）
@@ -46,15 +46,15 @@
 | **P1** | `Tapestry.toml` 写 `[build]` 与 `gc_policy = "rc_only"`；`jenny check mod.jn` | 退出码 `1`，报 `E0514_INVALID_PACKAGE_MANIFEST`：`未知清单表 [build]（仅支持 [package]、[modules]、[dependencies]、[ffi]）`（对应 `compiler/src/module/package.ts:238` `ALLOWED_SECTIONS`） | **实测** |
 | **P2** | `Tapestry.toml` 在 `[package]` 下写 `gc_policy = "rc_only"`；`jenny check mod.jn` | 退出码 `1`，报 `E0514_INVALID_PACKAGE_MANIFEST`：`[package] 含未知键 gc_policy`（对应 `package.ts:237` `ALLOWED_PKG_KEYS`） | **实测** |
 | **P3a / P3b** | 源码含 `gc? fn() -> void`、`gc Controller`、`new gc fn[c]()`；分别跑 `jenny check` 与 `jenny parse --allow-vnext` | `jenny check` 退出码 `1`，三处分别报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（`RefCtor` 于 `syntax/types/index.ts:24`、`NewHead` 于 `syntax/new_expr/index.ts:122`）；`jenny parse --allow-vnext` 退出码 `0`（零诊断通过，文法与 AST 已就绪） | **实测** |
-| **P4** | 函数体内调用 `gc.debug_check_cycles()`；`jenny check` | 退出码 `1`，报 `E0347_UNDECLARED_NAME`（`名字 gc 未声明`）。实证 `gc` 按 [`next/00 §1.2`](../next/00_syntax_and_control_flow.md) 与 [`surface/02 §7`](../surface/02_modules_and_blueprint.md) 第 8 条是**类型上下文关键字**而非全局保留字，值位置按普通标识符解析 | **实测** |
+| **P4** | 函数体内调用 `gc.debug_check_cycles()`；`jenny check` | 退出码 `1`，报 `E0347_UNDECLARED_NAME`（`名字 gc 未声明`）。实证 `gc` 按 [`next/00 §1.2`](../reference/01_declarations_expressions_and_control_flow.md) 与 [`surface/02 §7`](../reference/05_modules_blueprints_and_stdlib_surface.md) 第 8 条是**类型上下文关键字**而非全局保留字，值位置按普通标识符解析 | **实测** |
 | **P5** | `import std.gc`；`jenny check` | 退出码 `1`，报 `E0347_UNDECLARED_NAME`（`包 std 里没有模块 gc`）。当前 `library/std/` 仅含 `env`、`fs`、`io`、`math`、`mem`、`net`、`process` 七个子模块 | **实测** |
-| **P6** | 在 `pub struct Node` 上标注 `@safe("unidirectional tree")`；`jenny check` | 退出码 `1`，报 `E0112_UNKNOWN_ATTRIBUTE`（`属性 @safe 不能附着在此处（登记位置：FnDecl）`）。同时按 [`next/09 §2`](../next/09_attributes_registry.md) 与 2026-11-19 U1 裁定，`@safe` 属“实现”类属性，禁止写入 `.jni` 蓝图 | **实测** |
+| **P6** | 在 `pub struct Node` 上标注 `@safe("unidirectional tree")`；`jenny check` | 退出码 `1`，报 `E0112_UNKNOWN_ATTRIBUTE`（`属性 @safe 不能附着在此处（登记位置：FnDecl）`）。同时按 [`next/09 §2`](../reference/16_attributes_registry.md) 与 2026-11-19 U1 裁定，`@safe` 属“实现”类属性，禁止写入 `.jni` 蓝图 | **实测** |
 | **P7** | `jenny check --gc-policy=rc_only mod.jn` | CLI 未解析 `--gc-policy` 参数（`compiler/src/jenny.ts:99-103` 仅消费 `--ai-json` 与 `--allow-vnext`，未知 `--*` 参数被过滤忽略） | **实测** |
 | **P8 / P8b** | `struct Boxed { pub back: gc? Node }` 与 `struct Node { pub h: handle(own) Boxed }`；`jenny check` 与 `jenny parse --allow-vnext` | `jenny check` 仅对 `gc? Node` 报 `E0109`（`handle(own) Boxed` 已于 `S2.2` 放开门禁并正常解析检查）；`jenny parse --allow-vnext` 零诊断通过。另核对 `compiler/src/verify/predicates.ts:443` 确认 `MayContainStrongGc(handle(own) T) = NO` | **实测** |
 | **其余** | `gc` 运行期 `rc`、后备追踪、域结束第 1–7 步与 `rc_only` 裁剪行为 | `gc` 尚未进入 `S2.4`–`S2.7` 实现与 `jrt` 建模，相关分析基于现行 `core/00`、`core/05`、`next/03`、`next/05` 规范条文 | **推导** |
 
 同时核对诊断码与内建真值源（`d77dd415` 源码核实）：
-- **`W0301` 已退役永不复用**：[`next/08`](../next/08_diagnostics_registry.md) §2 第 160 行显示 `W0301`（原 `W0301_BOXED_OPTION_SUSPECT`）已于 2026-11-09 随 R15 台账 `D25` 退役；`W03xx` 现行已分配至 `W0305_UNUSED_VALUE`。
+- **`W0301` 已退役永不复用**：[`next/08`](../reference/15_diagnostics_registry.md) §2 第 160 行显示 `W0301`（原 `W0301_BOXED_OPTION_SUSPECT`）已于 2026-11-09 随 R15 台账 `D25` 退役；`W03xx` 现行已分配至 `W0305_UNUSED_VALUE`。
 - **`FaultCode` 与 `next/08 §4` 1:1 映射**：[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) 第 98–113 行（`P-31` 手改真值源）登记 14 个非退役故障名，经 `builtin-check` 校验一致。
 
 ---
@@ -69,25 +69,25 @@
   - 编译期警告捕获显式强环（包括闭包强捕获宿主、`gc ↔ handle(own)` 跨界环），调试期域退出检测捕获测试路径上存活至域结束的真实强环。
 - **B（形式化安全与显式 L0 边界——关闭评审 B1、M1）**：
   - **语法与静态规则正交**：不修改 `FieldDecl` 文法、不修改 `core/05 §7` 写检查点封闭集、不侵入 `next/01` 泛型定义处检查机制（与 `P-33` `NonView`/`Boxable` 完全正交）；
-  - **显式 L0 受控例外（非“L0 公理零侵入”）**：按**2026-11-02 用户裁定 4**，`rc_only` 发布版因关闭后备追踪与域结束第 2.2 / 5 步清扫，导致运行期残留强引用环对象（及其持有的 `heap`/`Vec`/`String` RC 份额/`handle(own)`/`BumpArena`/非 `gc` 资源钩子）永不析构，**正式登记为 [`core/00`](../core/00_memory_model.md) §11.2 `A10` 的受控例外**（完整推演见 §2.2）；核心内存安全（无 UAF / 无双重释放 / 无数据竞争，$\Omega_1 \sim \Omega_4$）不受破坏；
+  - **显式 L0 受控例外（非“L0 公理零侵入”）**：按**2026-11-02 用户裁定 4**，`rc_only` 发布版因关闭后备追踪与域结束第 2.2 / 5 步清扫，导致运行期残留强引用环对象（及其持有的 `heap`/`Vec`/`String` RC 份额/`handle(own)`/`BumpArena`/非 `gc` 资源钩子）永不析构，**正式登记为 [`core/00`](../reference/06_memory_model_and_axioms.md) §11.2 `A10` 的受控例外**（完整推演见 §2.2）；核心内存安全（无 UAF / 无双重释放 / 无数据竞争，$\Omega_1 \sim \Omega_4$）不受破坏；
   - **调试期环检出边界（修正原“100% 精确 / 零漏报”口径）**：仅对**执行路径已触达、且所属堆域完整走完 `next/03 §12` 第 1–4 步**（且在 `rc_only` 调试模式下跳过第 2.2 步封闭前后备追踪、排除防御分支保留句柄表闭包）后的残余强环对象**无假阳性**；对**未覆盖代码路径**、**长期运行不结束的域**以及**已被第 2.1 步句柄表拆除顺手解开的 `gc ↔ handle(own)` 环**，域结束检出无法捕获（不承诺零漏报，详见 §3.4.1）。
 - **C（实现期优化目标，遵循实测纪律）**：
   - 在 `rc_only` 的 Release 构建中，物理裁除影子栈帧压栈/出栈、`composite_roots` 双链表插拔、`trace_fn` / `detach_fn` 描述符生成与后备标记-清扫收集器；
-  - 仍保留 `rc` 计数、按需弱表（`JnGcWeakTable`）与 `KA`/`KB` 隐式守卫（[`next/03 §8.6`](../next/03_gc_and_managed_heap.md)）；
+  - 仍保留 `rc` 计数、按需弱表（`JnGcWeakTable`）与 `KA`/`KB` 隐式守卫（[`next/03 §8.6`](../reference/13_gc_and_managed_heap.md)）；
   - 具体吞吐提升、暂停消除与二进制体积收益均为**目标值（待实测，随 `M0.2.3` `C99-3` 回填）**。
 
 ### 2.2 L0 受控例外与根公理纸面推演（`spec_change_sop.md` §3 第 1 步，推导）
 
 > **用户已定（2026-11-02 裁定 4）**：`gc_policy = "rc_only"` 发布版因关闭第 5 步追踪而产生的强引用环对象不析构，登记为 `core/00` A10 受控例外。
 
-本节按 [`core/00 §10–§11`](../core/00_memory_model.md) 逐条核对受影响的公理与根公理（均为基于现行规范条文的**纸面推导**）：
+本节按 [`core/00 §10–§11`](../reference/06_memory_model_and_axioms.md) 逐条核对受影响的公理与根公理（均为基于现行规范条文的**纸面推导**）：
 
 | 公理 | 常规 `cyclic` 要求 | `rc_only` 发布版影响与守恒结论 | 回填触点 |
 | :--- | :--- | :--- | :--- |
-| **`A10`（见证持有）** | 见证由 σ 跟踪的树形持有者持有，在持有者每个运行析构的出口恰好释放一次 | **登记为显式受控例外**：处于不可达强引用环中（或被其下游保活）的 `gc` 对象在 `rc_only` 发布版下永不进入析构出口，其内部持有的 `heap` / `Vec` / `String` 计数份额 / `handle(own)` / `BumpArena` 及非 `gc` 包装字段随之滞留至进程结束。注：按 `A12` / `E0335`，`TreeOnly` 显式 guard（`borrow T`）与冷 `Fiber` 仍被静态禁止存入 `gc` 对象或句柄载荷，隐式守卫 `KA`/`KB` 仅位于帧局部并在第 1 步随纤程终止全部释放，因此**绝不会滞留活跃借用锁或造成悬垂见证**，例外仅限于资源释放义务 | [`core/00 §11.2`](../core/00_memory_model.md) `A10`、[`core/05 §7`](../core/05_storage_classes.md) 第 17 行 |
-| **`A13`（出口）** | 域结束按 `next/03 §12` 七步推进，第 2.2 步与第 5 步回收不可达环 | 同步域结束第 1、2.1、2.3、3、4、6、7 步照常执行；**第 2.2 步（封闭前后备追踪）与第 5 步（最终清扫）在 `rc_only` 发布版置为空操作**；环对象及其下游按“生命期未结束”保留（与 `A13` 推论中致命终止保留未完成项的语义同口径，不伪称已清理） | [`core/00 §11.3`](../core/00_memory_model.md) `A13`、[`next/03 §12`](../next/03_gc_and_managed_heap.md)、[`core/05 §7`](../core/05_storage_classes.md) 第 14 行 |
-| **`A16`（强共享边守恒）** | 活对象的 `rc` 精确等于存活强持有位置数；追踪兜底的存储须保证跨安全点根可达 | `rc` 精确增减、溢出报 `REFCOUNT_OVERFLOW` 与 `rc == 0` 立即析构全部保持不变；因关闭后备追踪，不再需要影子帧与 `composite_roots` 根枚举义务；不可达强环对象永不拆边，`rc > 0` 维持不变，不破坏任何存活对象的等式 | [`core/00 §11.2`](../core/00_memory_model.md) `A16`、[`core/05 §7`](../core/05_storage_classes.md) 第 10 行 |
-| **$\Omega_1$（生命周期完整）** | 无 UAF、无双重释放、类型完整 | **成立**：无环对象由精确 `rc` 保证回收不早于最后强引用；环对象永不析构、永不入 `pending_free`、地址永不复用；若仍有外部弱引用指向环对象，`upgrade()` 返回的是尚未析构的完整存活对象，无 UAF | [`core/05 §7`](../core/05_storage_classes.md) 第 17 行 |
+| **`A10`（见证持有）** | 见证由 σ 跟踪的树形持有者持有，在持有者每个运行析构的出口恰好释放一次 | **登记为显式受控例外**：处于不可达强引用环中（或被其下游保活）的 `gc` 对象在 `rc_only` 发布版下永不进入析构出口，其内部持有的 `heap` / `Vec` / `String` 计数份额 / `handle(own)` / `BumpArena` 及非 `gc` 包装字段随之滞留至进程结束。注：按 `A12` / `E0335`，`TreeOnly` 显式 guard（`borrow T`）与冷 `Fiber` 仍被静态禁止存入 `gc` 对象或句柄载荷，隐式守卫 `KA`/`KB` 仅位于帧局部并在第 1 步随纤程终止全部释放，因此**绝不会滞留活跃借用锁或造成悬垂见证**，例外仅限于资源释放义务 | [`core/00 §11.2`](../reference/06_memory_model_and_axioms.md) `A10`、[`core/05 §7`](../reference/07_storage_classes.md) 第 17 行 |
+| **`A13`（出口）** | 域结束按 `next/03 §12` 七步推进，第 2.2 步与第 5 步回收不可达环 | 同步域结束第 1、2.1、2.3、3、4、6、7 步照常执行；**第 2.2 步（封闭前后备追踪）与第 5 步（最终清扫）在 `rc_only` 发布版置为空操作**；环对象及其下游按“生命期未结束”保留（与 `A13` 推论中致命终止保留未完成项的语义同口径，不伪称已清理） | [`core/00 §11.3`](../reference/06_memory_model_and_axioms.md) `A13`、[`next/03 §12`](../reference/13_gc_and_managed_heap.md)、[`core/05 §7`](../reference/07_storage_classes.md) 第 14 行 |
+| **`A16`（强共享边守恒）** | 活对象的 `rc` 精确等于存活强持有位置数；追踪兜底的存储须保证跨安全点根可达 | `rc` 精确增减、溢出报 `REFCOUNT_OVERFLOW` 与 `rc == 0` 立即析构全部保持不变；因关闭后备追踪，不再需要影子帧与 `composite_roots` 根枚举义务；不可达强环对象永不拆边，`rc > 0` 维持不变，不破坏任何存活对象的等式 | [`core/00 §11.2`](../reference/06_memory_model_and_axioms.md) `A16`、[`core/05 §7`](../reference/07_storage_classes.md) 第 10 行 |
+| **$\Omega_1$（生命周期完整）** | 无 UAF、无双重释放、类型完整 | **成立**：无环对象由精确 `rc` 保证回收不早于最后强引用；环对象永不析构、永不入 `pending_free`、地址永不复用；若仍有外部弱引用指向环对象，`upgrade()` 返回的是尚未析构的完整存活对象，无 UAF | [`core/05 §7`](../reference/07_storage_classes.md) 第 17 行 |
 | **$\Omega_2$（内容稳定）** | 借用期间内容不被别名破坏 | **成立**：`KA`/`KB` 隐式守卫、写检查点 E-1 与 `RUNTIME_BORROW_VIOLATION` 原样保留，不因 `rc_only` 裁剪 | 同上 |
 | **$\Omega_3$（地址与视图）** | 地址稳定、视图有效 | **成立**：非移动地址恒定与 `E0215` 禁创视图均不变 | 同上 |
 | **$\Omega_4$（数据竞争自由）** | 域绑定不跨线程 | **成立**：`gc` 一族仍无条件 `¬Send ∧ ¬Sync`（`E0704`），域隔离不变 | 同上 |
@@ -111,10 +111,10 @@
 | **`forbid`** | **任何 `gc` 构造器类型（`gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn`）或 `new gc` 表达式直接报编译错误 `E0520_GC_FORBIDDEN_BY_POLICY`** | 无 `gc` 运行时 | **0 Managed Heap**：裁除全部 `gc` 运行时（含 `rc`、弱表、`KA`/`KB`） | Rust `no_std` / 硬实时 / 内核模块 |
 
 > **术语与生命周期边界说明**：
-> 1. **`rc_only` 发布版是“0 Tracing GC”，而非“0 GC 域运行时开销”**：`rc_only` 发布版仍保留 `gc T` 的引用计数 `rc`、按需弱引用侧表（`JnGcWeakTable`）以及经 `gc` 路径借用时的隐式守卫 `KA`/`KB`（[`next/03 §8.6`](../next/03_gc_and_managed_heap.md)）；若需将上述开销全部清零，须使用 `forbid`；
-> 2. **立即析构 vs 物理内存归还时机**：`rc_only` 下所有无环对象在最后一个强引用消失（`rc == 0`）时**当场确定性析构**（置 `DEAD`、失效弱表项、运行合成析构、推入 `pending_free` 待归还队列，[`next/03 §4.2`](../next/03_gc_and_managed_heap.md)）；物理内存归还时机仍遵循 [`next/03 §4.3`](../next/03_gc_and_managed_heap.md)（分配失败前与域结束第 6 步必排空）。
+> 1. **`rc_only` 发布版是“0 Tracing GC”，而非“0 GC 域运行时开销”**：`rc_only` 发布版仍保留 `gc T` 的引用计数 `rc`、按需弱引用侧表（`JnGcWeakTable`）以及经 `gc` 路径借用时的隐式守卫 `KA`/`KB`（[`next/03 §8.6`](../reference/13_gc_and_managed_heap.md)）；若需将上述开销全部清零，须使用 `forbid`；
+> 2. **立即析构 vs 物理内存归还时机**：`rc_only` 下所有无环对象在最后一个强引用消失（`rc == 0`）时**当场确定性析构**（置 `DEAD`、失效弱表项、运行合成析构、推入 `pending_free` 待归还队列，[`next/03 §4.2`](../reference/13_gc_and_managed_heap.md)）；物理内存归还时机仍遵循 [`next/03 §4.3`](../reference/13_gc_and_managed_heap.md)（分配失败前与域结束第 6 步必排空）。
 
-#### 3.1.2 `Tapestry.toml` `[build]` 表 Schema 与 `E0514` 校验（回填 [`surface/02 §4.3`](../surface/02_modules_and_blueprint.md)）
+#### 3.1.2 `Tapestry.toml` `[build]` 表 Schema 与 `E0514` 校验（回填 [`surface/02 §4.3`](../reference/05_modules_blueprints_and_stdlib_surface.md)）
 
 现行 `surface/02 §4.3` 仅定义 `[package]`、`[modules]`、`[dependencies]`、`[ffi]` 四张表（实测 P1 显示写 `[build]` 当前报 `E0514`）。本提案在 `surface/02 §4.3` 增补可选顶层表 **`[build]`**：
 
@@ -241,16 +241,16 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
   // 而 `Boxed` 的主柄 `h` 藏在 `n.owned` 中，唯有 `n` 析构才会释放 `h` —— 双方互锁！
 ```
 
-**`gc ↔ handle(own)` 跨界环的泄漏边界说明（须同步回填 [`next/05`](../next/05_handle_and_runtime_borrow.md) 与 [`next/03`](../next/03_gc_and_managed_heap.md)，推导）**：
-1. **域存续期间（`cyclic` 与 `rc_only` 均无法自动回收）**：按 [`next/03 §3.2`](../next/03_gc_and_managed_heap.md) 第 5 类，整张句柄表在域存续期间作为复合根，因此即使在默认 `cyclic` 模式下，常规运行期后备追踪也会将 `Boxed` 视为根、继而标记 `n` 为存活，该环在域存续期间永不被回收；在 `rc_only` 下同样持续泄漏；
-2. **域结束阶段（第 2.1 步意外拆开）**：域进入 [`next/03 §12`](../next/03_gc_and_managed_heap.md) 第 2.1 步时，句柄表进入 `Destroying` 并按表项序号析构 `Boxed`，从而执行 `Boxed.back` 的 `release`，使 `n.rc` 归零并当场析构（其合成析构再触碰 `n.owned` 时因该表项已处理而静默忽略，见 `next/05 §2.2.1` 第 4 条）；
+**`gc ↔ handle(own)` 跨界环的泄漏边界说明（须同步回填 [`next/05`](../reference/12_handle_and_runtime_borrow.md) 与 [`next/03`](../reference/13_gc_and_managed_heap.md)，推导）**：
+1. **域存续期间（`cyclic` 与 `rc_only` 均无法自动回收）**：按 [`next/03 §3.2`](../reference/13_gc_and_managed_heap.md) 第 5 类，整张句柄表在域存续期间作为复合根，因此即使在默认 `cyclic` 模式下，常规运行期后备追踪也会将 `Boxed` 视为根、继而标记 `n` 为存活，该环在域存续期间永不被回收；在 `rc_only` 下同样持续泄漏；
+2. **域结束阶段（第 2.1 步意外拆开）**：域进入 [`next/03 §12`](../reference/13_gc_and_managed_heap.md) 第 2.1 步时，句柄表进入 `Destroying` 并按表项序号析构 `Boxed`，从而执行 `Boxed.back` 的 `release`，使 `n.rc` 归零并当场析构（其合成析构再触碰 `n.owned` 时因该表项已处理而静默忽略，见 `next/05 §2.2.1` 第 4 条）；
 3. **关键推论**：因为 `gc ↔ handle(own)` 环已在第 2.1 步被句柄表拆除顺手打破，它**不会残留在第 5 步的 `debug_live_list` 中**，调试期第 5 步域退出检测抓不到它！这正是静态图 $G_S$ 必须把 `handle(own) U` / `handle(own)? U` 纳入 $E_{\text{own}}$ 并由编译期 `W_GC_POTENTIAL_STRONG_CYCLE` 提前拦截的根本原因。
 
-#### 3.3.4 同构自递归提示的抑制方式（对齐 [`next/09`](../next/09_attributes_registry.md) 单一真值源，关闭评审 Minor ②）
+#### 3.3.4 同构自递归提示的抑制方式（对齐 [`next/09`](../reference/16_attributes_registry.md) 单一真值源，关闭评审 Minor ②）
 
 `v3` 曾含糊提到“可在结构体上标注属性静默同构自环提示”，但经 `d77dd415` 核对存在两项硬约束：
-- **实测（P6）**：现行 [`next/09 §2`](../next/09_attributes_registry.md) 中 `@safe` 的登记位置仅限 `FnDecl`（`P-07 §3.4` 拍板后扩至 `Stmt`，仍不含 `StructDecl`/`EnumDecl`），标注在 `struct` 上直接报 `E0112_UNKNOWN_ATTRIBUTE`；
-- **规范约束（2026-11-19 U1 裁定，[`surface/02 §1`](../surface/02_modules_and_blueprint.md)、[`next/09 §3`](../next/09_attributes_registry.md) 第 6 条）**：`@safe` 属于**实现属性**，禁止出现在 `.jni` 蓝图上（报 `E0112`），而 `pub struct` 的权威声明恰恰位于 `.jni` 蓝图。
+- **实测（P6）**：现行 [`next/09 §2`](../reference/16_attributes_registry.md) 中 `@safe` 的登记位置仅限 `FnDecl`（`P-07 §3.4` 拍板后扩至 `Stmt`，仍不含 `StructDecl`/`EnumDecl`），标注在 `struct` 上直接报 `E0112_UNKNOWN_ATTRIBUTE`；
+- **规范约束（2026-11-19 U1 裁定，[`surface/02 §1`](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`next/09 §3`](../reference/16_attributes_registry.md) 第 6 条）**：`@safe` 属于**实现属性**，禁止出现在 `.jni` 蓝图上（报 `E0112`），而 `pub struct` 的权威声明恰恰位于 `.jni` 蓝图。
 
 因此本版给出明确方案（入 §5.2 Q4 待拍板）：
 - **方案 A（推荐：不新增属性、不修改 `next/09`，零源码侵入）**：
@@ -269,9 +269,9 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 #### 3.4.1 域退出第 5 步无假阳性的前提与盲区边界（关闭评审 M1、X6，推导）
 
-根据 [`next/03 §4.2`](../next/03_gc_and_managed_heap.md) 与 [`core/00 A16`](../core/00_memory_model.md)：
+根据 [`next/03 §4.2`](../reference/13_gc_and_managed_heap.md) 与 [`core/00 A16`](../reference/06_memory_model_and_axioms.md)：
 - 凡未参与强引用环的 `gc` 对象，在最后一个外部强持有位置消失时 `rc` 立即归零并当场执行析构（置 `JN_GC_FLAG_DEAD`、从 `debug_live_list` 摘除、进入 `pending_free`）；
-- 在 `rc_only` 调试模式下，堆域按 [`next/03 §12`](../next/03_gc_and_managed_heap.md) 执行域结束协议时，**必须跳过第 2.2 步（封闭前后备追踪）**（否则第 2.2 步会提前回收常规强环，导致第 5 步漏检）；
+- 在 `rc_only` 调试模式下，堆域按 [`next/03 §12`](../reference/13_gc_and_managed_heap.md) 执行域结束协议时，**必须跳过第 2.2 步（封闭前后备追踪）**（否则第 2.2 步会提前回收常规强环，导致第 5 步漏检）；
 - 当且仅当域完整跑完第 1 步（终止全部纤程与 `FiberLocal`）、第 2.1 步（句柄表进入 `Drained`）、第 2.3 步（析构 `@tls static`）、第 3 步（撤销根登记）、第 4 步（封闭域入口）进入**第 5 步**，且排除第 2.1 步极罕见防御分支可能保留的句柄表复合根闭包 $R_{\text{kept}}$（合法程序中 $R_{\text{kept}} = \emptyset$）之后：
   $$\forall o \notin R_{\text{kept}}:\quad \neg\texttt{DEAD}(o) \land \text{rc}(o) > 0 \;\Longleftrightarrow\; o \text{ 属于本次运行中存活至域结束的不可达强引用环（或其强引用下游）}$$
   在此前提下，第 5 步的检出结果**无假阳性**。
@@ -283,21 +283,21 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 #### 3.4.2 调试元数据、诊断事件规范与严格模式（关闭评审 Minor ①）
 
-原 `v3` 使用的 `W_RT_GC_CYCLE` 不符合 [`next/08`](../next/08_diagnostics_registry.md) 的码名体系（`W0xxx` 仅限编译期警告；运行期故障与诊断事件统一登记在 `next/08 §4`，采用无前缀的大写蛇形名，如 `HANDLE_DESTROY_WITH_LIVE_GUARD`，级别按 [`core/04 §7.2`](../core/04_errors_and_effects.md) 分为致命 / 可恢复 / **轻微**）。
+原 `v3` 使用的 `W_RT_GC_CYCLE` 不符合 [`next/08`](../reference/15_diagnostics_registry.md) 的码名体系（`W0xxx` 仅限编译期警告；运行期故障与诊断事件统一登记在 `next/08 §4`，采用无前缀的大写蛇形名，如 `HANDLE_DESTROY_WITH_LIVE_GUARD`，级别按 [`core/04 §7.2`](../reference/04_errors_and_effects.md) 分为致命 / 可恢复 / **轻微**）。
 
 本版将其规范化为 **`GC_CYCLE_LEAK_DETECTED`**：
 
 | 字段 | 登记内容（方案 A，推荐；入 §5.2 Q5 待拍板） |
 | :--- | :--- |
-| **运行期名** | `GC_CYCLE_LEAK_DETECTED`（登记于 [`next/08 §4`](../next/08_diagnostics_registry.md)，取代原 `W_RT_GC_CYCLE`） |
-| **级别** | **`轻微`**（对齐 [`core/04 §7.2`](../core/04_errors_and_effects.md)：“只损失资源，不影响任何存活值的语义”；与 `HANDLE_DESTROY_WITH_LIVE_GUARD` 完全同级） |
+| **运行期名** | `GC_CYCLE_LEAK_DETECTED`（登记于 [`next/08 §4`](../reference/15_diagnostics_registry.md)，取代原 `W_RT_GC_CYCLE`） |
+| **级别** | **`轻微`**（对齐 [`core/04 §7.2`](../reference/04_errors_and_effects.md)：“只损失资源，不影响任何存活值的语义”；与 `HANDLE_DESTROY_WITH_LIVE_GUARD` 完全同级） |
 | **状态 / 定义处** | `vnext`（随 `S2.7` 落地）/ `next/03 §12`（及新增 `gc_policy` 节） |
-| **`FaultCode` 联动（`P-31`）** | 按 [`core/04 §7.5`](../core/04_errors_and_effects.md) 第 490 行，`FaultCode` 与 `next/08 §4` 非退役故障名 1:1 对应；若采用方案 A，须在 [`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) `pub enum FaultCode` 同步新增 `GcCycleLeakDetected` 并跑 `builtin-sync` |
+| **`FaultCode` 联动（`P-31`）** | 按 [`core/04 §7.5`](../reference/04_errors_and_effects.md) 第 490 行，`FaultCode` 与 `next/08 §4` 非退役故障名 1:1 对应；若采用方案 A，须在 [`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) `pub enum FaultCode` 同步新增 `GcCycleLeakDetected` 并跑 `builtin-sync` |
 | **触发条件** | `gc_policy = "rc_only"` 的 Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）`debug_live_list` 非空 |
 
 **调试期检测流程与输出格式（推导）**：
 1. **调试分配元数据（仅 Debug / `jrt` 存在，Release 构建 0 字节）**：每个存活 `gc` 对象关联 `{ alloc_file, alloc_line, alloc_col, debug_next, debug_prev }`，挂入 `JnGcHeapDomain` 的 `debug_live_list` 双链表；`rc == 0` 置 `DEAD` 时 O(1) 摘除；Debug 构建保留类型只读 `trace_fn` 与 `detach_fn` 供诊断与干净退出；
-2. **第 5 步成环分析与输出**：若排除防御分支保留闭包后 `debug_live_list` 非空，运行时在该子图上沿 `trace_fn` 运行 Tarjan SCC，找出所有核心环分量（$|\text{SCC}| \ge 2$ 或带自环 $|\text{SCC}| = 1$）及其保活下游数量，按 [`core/04 §7.2`](../core/04_errors_and_effects.md) 要求只输出逻辑源码点位（不使用裸地址）：
+2. **第 5 步成环分析与输出**：若排除防御分支保留闭包后 `debug_live_list` 非空，运行时在该子图上沿 `trace_fn` 运行 Tarjan SCC，找出所有核心环分量（$|\text{SCC}| \ge 2$ 或带自环 $|\text{SCC}| = 1$）及其保活下游数量，按 [`core/04 §7.2`](../reference/04_errors_and_effects.md) 要求只输出逻辑源码点位（不使用裸地址）：
    ```text
    fault[minor: GC_CYCLE_LEAK_DETECTED]: runtime strong reference cycle remained at domain exit in `rc_only` debug mode (2 objects in 1 cycle, 0 downstream):
      cycle #1:
@@ -340,7 +340,7 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 #### 3.5.2 调试版 vs 发布版可观察行为差异契约（关闭评审 M2）
 
-以下行为差异必须写入 [`next/03`](../next/03_gc_and_managed_heap.md) 作为启用 `gc_policy = "rc_only"` 时的**显式接受契约**：
+以下行为差异必须写入 [`next/03`](../reference/13_gc_and_managed_heap.md) 作为启用 `gc_policy = "rc_only"` 时的**显式接受契约**：
 
 | 运行期情形 | `rc_only` 调试版（Debug / `spindle test`） | `rc_only` 发布版（Release） | 差异定性 |
 | :--- | :--- | :--- | :--- |
@@ -391,15 +391,15 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 | 类别 | 文件 | 修改内容 | 落地步骤 |
 | :--- | :--- | :--- | :---: |
-| **L0 内存模型总纲** | [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md) | §11.2 `A10` 增补 `rc_only` 发布版强环不析构受控例外（2026-11-02 裁定 4）；§11.3 `A13`、§1 域表与 §2.2 衔接域结束第 2.2 / 5 步空操作说明 | `S2.4` |
-| **存储类别卡片** | [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md) | §7 托管堆卡片第 4、5、14、17 行（第 17 行“豁免与策略”登记 `rc_only` 发布版 `A10` 受控例外） | `S2.4` |
-| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) | 新增 `gc_policy` 专节（三档策略、跨包 ABI 与缓存键铁律、$G_S$ 类型图含 `handle(own)`、Debug 第 5 步环检出、Release 裁剪与调试/发布可观察差异契约）；更新 §12 第 2.2 步与第 5 步衔接 | `S2.4` / `S2.7` |
-| **Handle 规范** | [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) | §2.2.1 / §5.3 补充 `gc O → handle(own) T → T → gc O` 跨界强环的域存续期泄漏边界与第 2.1 步兜底说明（X3 联动） | `S2.4` |
-| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) | §4.3 增补 `[build]` 表 Schema（`gc_policy`）、非法配置报 `E0514` 与跨包生效规则；附录 A 更新 `E0514` 触发说明 | `S2.4` |
-| **故障分级规范** | [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) | §7.5（若 Q5 取方案 A）在 `FaultCode` 枚举列举中同步加入 `GcCycleLeakDetected` | `S2.7` |
-| **诊断码真值源** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) + `diag-sync` | `S2.4` 分配并登记 `E_GC_FORBIDDEN_BY_POLICY`、`W_GC_POTENTIAL_STRONG_CYCLE`（不复用 `W0301`）与 `E0514` 扩触发；`S2.7` §4 登记 `GC_CYCLE_LEAK_DETECTED`（`轻微`） | `S2.4` / `S2.7` |
-| **内建蓝图真值源** | [`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) + `builtin-sync` | （若 Q5 取方案 A）`pub enum FaultCode` 新增 `GcCycleLeakDetected` 并同步生成 `builtins.gen.ts`、`builtins_ast.gen.ts` 与 [`next/10`](../next/10_builtins_registry.md) | `S2.7` |
-| **属性真值源** | [`docs/design/specs/next/09_attributes_registry.md`](../next/09_attributes_registry.md) | 若 Q4 取推荐方案 A：**零改动**；若 Q4 取方案 B：扩 `@safe` 附着位置、修订 U1 规则并跑 `attr-sync` | 条件触发 |
+| **L0 内存模型总纲** | [`docs/design/specs/core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) | §11.2 `A10` 增补 `rc_only` 发布版强环不析构受控例外（2026-11-02 裁定 4）；§11.3 `A13`、§1 域表与 §2.2 衔接域结束第 2.2 / 5 步空操作说明 | `S2.4` |
+| **存储类别卡片** | [`docs/design/specs/core/05_storage_classes.md`](../reference/07_storage_classes.md) | §7 托管堆卡片第 4、5、14、17 行（第 17 行“豁免与策略”登记 `rc_only` 发布版 `A10` 受控例外） | `S2.4` |
+| **vNext 托管堆规范** | [`docs/design/specs/next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md) | 新增 `gc_policy` 专节（三档策略、跨包 ABI 与缓存键铁律、$G_S$ 类型图含 `handle(own)`、Debug 第 5 步环检出、Release 裁剪与调试/发布可观察差异契约）；更新 §12 第 2.2 步与第 5 步衔接 | `S2.4` / `S2.7` |
+| **Handle 规范** | [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) | §2.2.1 / §5.3 补充 `gc O → handle(own) T → T → gc O` 跨界强环的域存续期泄漏边界与第 2.1 步兜底说明（X3 联动） | `S2.4` |
+| **模块与包配置** | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../reference/05_modules_blueprints_and_stdlib_surface.md) | §4.3 增补 `[build]` 表 Schema（`gc_policy`）、非法配置报 `E0514` 与跨包生效规则；附录 A 更新 `E0514` 触发说明 | `S2.4` |
+| **故障分级规范** | [`docs/design/specs/core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) | §7.5（若 Q5 取方案 A）在 `FaultCode` 枚举列举中同步加入 `GcCycleLeakDetected` | `S2.7` |
+| **诊断码真值源** | [`docs/design/specs/next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md) + `diag-sync` | `S2.4` 分配并登记 `E_GC_FORBIDDEN_BY_POLICY`、`W_GC_POTENTIAL_STRONG_CYCLE`（不复用 `W0301`）与 `E0514` 扩触发；`S2.7` §4 登记 `GC_CYCLE_LEAK_DETECTED`（`轻微`） | `S2.4` / `S2.7` |
+| **内建蓝图真值源** | [`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) + `builtin-sync` | （若 Q5 取方案 A）`pub enum FaultCode` 新增 `GcCycleLeakDetected` 并同步生成 `builtins.gen.ts`、`builtins_ast.gen.ts` 与 [`next/10`](../reference/17_builtins_registry.md) | `S2.7` |
+| **属性真值源** | [`docs/design/specs/next/09_attributes_registry.md`](../reference/16_attributes_registry.md) | 若 Q4 取推荐方案 A：**零改动**；若 Q4 取方案 B：扩 `@safe` 附着位置、修订 U1 规则并跑 `attr-sync` | 条件触发 |
 | **运行期专卷** | [`docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md`](../runtime/04_gc_dual_mode_engine_rt.md) | 修正历史漂移：`gc_policy = "tracing"` → `"cyclic"`、`W_RT_GC_CYCLE` → `GC_CYCLE_LEAK_DETECTED`、§4 域退出七步序对齐 `next/03 §12` | `C99-1` |
 | **编译器与运行时** | `compiler/src/module/package.ts`、`jenny.ts`、`verify/`、`backend/lower/`、`runtime/jrt.ts` | `[build]` 解析与 `E0514`、`--gc-policy`、`forbid` 拦截、$G_S$ Tarjan SCC 警告；`jrt` `debug_live_list` 与第 5 步检出 + `--strict-gc-cycles` | `S2.4` / `S2.7` |
 | **语料与回测清单** | `compiler/tests/spec_corpus/`、[`docs/design/specs/tests/regression_catalog.md`](../tests/regression_catalog.md) | 补齐 §4.1 全部正反例并纳入 `spec_corpus --strict` 与 `regress.ts --catalog` | `S2.4` / `S2.7` |
@@ -455,9 +455,9 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 **配置方向可以保留，但核心静态判据不成立，现稿不能拍板。**
 
 #### 6.2.2 阻断问题：不可变边分类不符合 Jenny 语义（已在 v3 通过改为非阻断编译警告 + 调试运行期检测彻底消除）
-提案以 `val` 字段不可变、`var` 字段可变为基础构造类型图，但现行 [next/00](../next/00_syntax_and_control_flow.md) §附录 A 的 `FieldDecl` 没有 `val` / `var` 修饰，示例中的 `pub var children` 不是合法字段声明。
+提案以 `val` 字段不可变、`var` 字段可变为基础构造类型图，但现行 [next/00](../reference/14_grammar_reference.md) §附录 A 的 `FieldDecl` 没有 `val` / `var` 修饰，示例中的 `pub var children` 不是合法字段声明。
 
-更重要的是，`gc` 对象是可变共享对象，字段可以经其他别名改写（[next/03](../next/03_gc_and_managed_heap.md) §2.2、§8.2）。构造事务只能证明构造完成前没有半初始化对象，不能证明构造后字段永不改变。因此，“只读类型边 ⇒ 目标对象必然更老”的推导不成立，“SCC 中含一条 `var` 边才拒绝”也不是健全判据。
+更重要的是，`gc` 对象是可变共享对象，字段可以经其他别名改写（[next/03](../reference/13_gc_and_managed_heap.md) §2.2、§8.2）。构造事务只能证明构造完成前没有半初始化对象，不能证明构造后字段永不改变。因此，“只读类型边 ⇒ 目标对象必然更老”的推导不成立，“SCC 中含一条 `var` 边才拒绝”也不是健全判据。
 
 按现行规则，类型级保守方案只能把可改写的 `gc` 字段都视为可变边；若要保留不可变 AST / DAG 快路径，必须另行定义真正的构造后不可变存储或值级冻结证明。
 

@@ -5,7 +5,7 @@
 > **状态**：待评审（v1，2026-11-02 起草，供设计参考与分批选型）
 > **优先级**：**P2（数据导向编程体验、零越界枚举查表、位集合与 FFI 清理增强）**
 > **建议实施阶段**：**阶段 2 ～ 阶段 5 按特性分批合入**
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)、[`../core/01_types.md`](../core/01_types.md)、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../reference/14_grammar_reference.md)、[`../core/01_types.md`](../reference/02_type_system.md)、[`../core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md)、[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)、[`../next/10_builtins_registry.md`](../reference/17_builtins_registry.md)
 
 ---
 
@@ -75,7 +75,7 @@ const FAULT_IS_FATAL = [FaultCode]bool {
 在权限控制、文件打开标志（`O_RDONLY | O_CREAT`）、epoll 事件掩码、AST 节点属性标记中，C 风格做法是手写一堆 `const FLAG_A: u32 = 1 << 0; const FLAG_B: u32 = 1 << 1;`，不仅容易写错移位序号，而且函数参数类型只是裸 `u32`，把完全无关的掩码传进去编译器也无法拦截。
 
 ### 3.2 Odin 启发的设计：内建类型构造器 `bitset<E[, U]>`
-吸收 Odin 的 `bit_set[Enum; Underlying]`，在 [`next/10`](../next/10_builtins_registry.md) 提供零开销内建泛型值类型 **`bitset<E, U = auto>`**：
+吸收 Odin 的 `bit_set[Enum; Underlying]`，在 [`next/10`](../reference/17_builtins_registry.md) 提供零开销内建泛型值类型 **`bitset<E, U = auto>`**：
 
 ```jenny
 // 1. 声明普通的无载荷枚举（变体序号为位偏移 0..N-1，要求 0 <= D_i < bitwidth(U)）
@@ -177,7 +177,7 @@ Odin 中有几个高频控制流特性，在 Jenny 现行语法中**已经有同
 | :--- | :--- | :--- | :--- |
 | **`or_return`**<br>*(错误/空值提前返回)* | `v := foo() or_return` | • 错误通道 `T ! E`：**`val v = foo()?`**<br>• 可空类型 `T?`：**`val v = opt ?? return null`** | ✅ **Jenny 已原生具备**，且 `?` 与 `?? return` 明确区分了错误通道与可空值。 |
 | **`or_break` / `or_continue`** | `v := opt or_break` | **`val v = opt ?? break`** / **`val v = opt ?? continue`** | ✅ **Jenny 已原生具备**（见 `next/00` `CoalesceRhs` 产生式）。 |
-| **双绑定 `for` 循环**<br>*(元素 + 索引)* | `for elem, idx in slice` | **`for elem, idx in slice { ... }`** | ✅ **Jenny 文法已支持双绑定 `ForStmt`**（[`next/00` 附录 A.5](../next/00_syntax_and_control_flow.md) `for ForBinding , [ "," , ForBinding ] in Expr`），在阶段 2/3 可进一步覆盖 `[Enum]T`（`for val, key in enum_arr`，其中 `key` 自动定型为 `Enum`！）。 |
+| **双绑定 `for` 循环**<br>*(元素 + 索引)* | `for elem, idx in slice` | **`for elem, idx in slice { ... }`** | ✅ **Jenny 文法已支持双绑定 `ForStmt`**（[`next/00` 附录 A.5](../reference/14_grammar_reference.md) `for ForBinding , [ "," , ForBinding ] in Expr`），在阶段 2/3 可进一步覆盖 `[Enum]T`（`for val, key in enum_arr`，其中 `key` 自动定型为 `Enum`！）。 |
 | **`#soa` 结构数组转换** | `#soa[]Particle` | 规划于 **`P-16`（`@spin for` 静态反射）+ `P-10`/`P-11`（数据并行与 SIMD）** | 🔄 可在阶段 4/5 通过 `@spin` 编译期反射或标准库 `SoaVec<T>` 实现，无需在核心类型系统增加 `#soa` 指针分类。 |
 
 ---

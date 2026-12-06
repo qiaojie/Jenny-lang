@@ -2080,7 +2080,7 @@ async function case13(): Promise<void> {
   console.log("\n[13] 批次开关 skip_regress：纯文档任务主控不跑全量回归；改动触及回归输入时开关失效（T-20261130-skip-regress-switch）");
   // 路径判定：回归（42 项与 E16x）不读的路径才算中性
   const neutral = ["docs/plan/x.md", "docs/handoff/T-1.md", "docs/log/tasks/T-1.md", "docs/orchestrator/batches/B/plan.md", "docs/memo/a.md", "docs/rules/x.md", "docs/design/tools/a.md", "docs/tests/2026-11-30_x_acceptance.md", "MEMORY.md"];
-  const inputs = ["compiler/src/a.ts", "lib/x.txt", "library/a.jni", "tools/x.ts", "formal/A.lean", "docs/design/specs/core/01.md", "docs/design/memory/draft/k5.md", "docs/ledger/compiler.md", "docs/tests/a.cases", "docs/tests/x_probes/a.jn", "docs/tests/grid.py", "AGENTS.md"];
+  const inputs = ["compiler/src/a.ts", "lib/x.txt", "library/a.jni", "tools/x.ts", "formal/A.lean", "docs/design/specs/reference/02_type_system.md", "docs/design/memory/draft/k5.md", "docs/ledger/compiler.md", "docs/tests/a.cases", "docs/tests/x_probes/a.jn", "docs/tests/grid.py", "AGENTS.md"];
   expect("isRegressNeutralPath：docs/ 下回归不读的目录与 docs/tests 顶层 .md、MEMORY.md 为中性", neutral.every(isRegressNeutralPath), neutral.filter((p) => !isRegressNeutralPath(p)).join(","));
   expect("isRegressNeutralPath：代码、规范、记忆草案、台账、探针语料与脚本、docs/ 以外的文件都不是中性", inputs.every((p) => !isRegressNeutralPath(p)), inputs.filter(isRegressNeutralPath).join(","));
   // validate：skip_regress 必须是布尔值（defaults 与 override 都查）
