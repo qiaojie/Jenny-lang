@@ -2774,18 +2774,24 @@ export function solveBinaryOperandsInfer(
         runPhase2a(s);
       }
       const resZ = !isSlotErrored(s, inferVar(resVar)) ? zonkInternal(s, inferVar(resVar), false) : null;
-      if (resZ !== null) {
+      const resExp = resZ !== null ? (expandTypeAlias(dc, resZ) ?? resZ) : null;
+      // 算术/位运算不允许把字面量隐式提升到 TypeNullable / TypeResult（如 `1 + a` 中 `a: i64?` 不得将 `1` 提升为 `i64?`）
+      if (resZ !== null && resExp !== null && resExp.kind !== "TypeNullable" && resExp.kind !== "TypeResult") {
         return { lt0, ltC, rtC, lt1: ltC ?? resZ, rt1: rtC ?? resZ };
       }
     }
+    const arithPeer = (t: TypeExpr | null): TypeExpr | null => {
+      const e0 = t !== null ? (expandTypeAlias(dc, t) ?? t) : null;
+      return e0 !== null && (e0.kind === "TypeNullable" || e0.kind === "TypeResult") ? null : t;
+    };
     // 两侧不兼容或一侧缺失时，各自在剩余约束下独立求解（优先对侧无回退定型，不兼容时退回自身 expHint 与自然型）
     const ltIndep =
       ltC ??
-      solveInferExpr(dc, e.left, env, hooks, { hint: rtC ?? expHint, allowFallback: false }) ??
+      solveInferExpr(dc, e.left, env, hooks, { hint: arithPeer(rtC) ?? expHint, allowFallback: false }) ??
       solveInferExpr(dc, e.left, env, hooks, { hint: expHint, allowFallback: true });
     const rtIndep =
       rtC ??
-      solveInferExpr(dc, e.right, env, hooks, { hint: ltIndep ?? expHint, allowFallback: false }) ??
+      solveInferExpr(dc, e.right, env, hooks, { hint: arithPeer(ltIndep) ?? expHint, allowFallback: false }) ??
       solveInferExpr(dc, e.right, env, hooks, { hint: expHint, allowFallback: true });
     return { lt0, ltC, rtC, lt1: ltIndep, rt1: rtIndep };
   });

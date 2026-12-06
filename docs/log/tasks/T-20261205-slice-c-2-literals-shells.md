@@ -171,8 +171,9 @@
 
 > **说明**：基于 `HEAD = cb29a8e5` 全仓 `.jn`/`.jni` 实测检索。`expected_*` 仅列两棵树路径与内容均相同的可比文件；拟在 `C-2` 中从 `E0345/` 迁至 `E0313/` 的 4 条既有语料（`E0345-N376`～`N379`）因路径/内容变更会被 `impact_scan` 归入“只在一边有”而非可比集合，不列于下表（若核对线要求原地保留 `E0345-N376..N379` 仅改 `expect`，同样归“内容不同”跳过比较）。
 
-- **`expected_new_reject`（1 文件）**：
-  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn`：基线零诊断（`jrt` `illtyped`）→ 按 `Q3=A`（`D349`）报 3 条 `E0313`。
+- **`expected_new_reject`（2 文件）**：
+  - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn`：基线零诊断（`jrt` `illtyped`）→ 按 `Q3=A`（`D349`）报 3 条 `E0313`；
+  - `docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn`：`var o: i64? = null; o = 2.5`，与 `D349` 同根（`litRangeCheck` 原漏解包 `TypeNullable`，基线零诊断并在 `jrt` 触发 `illtyped`）→ 按 `Q3=A`（`D349`）稳定报 1 条 `E0313`。
 - **`expected_new_accept`（1 文件）**：
   - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn`：基线抛 `TyCoverageError`（`errors = 1`）→ 按 `FC-11`（`D348`）零诊断通过。
 - **`expected_other_change`（5 文件）**：
@@ -185,6 +186,7 @@
 ```json impact-predict
 {
   "expected_new_reject": [
+    "docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn",
     "docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn"
   ],
   "expected_new_accept": [
