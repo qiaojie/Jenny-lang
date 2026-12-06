@@ -40,3 +40,20 @@
 
 1. 补全任务日志 `docs/log/tasks/T-20261206-regress-efficiency-batch2.md`（每项标明修法性质），在本文末追加 `## 完成情况汇总`，提交并带 `Agent:`、`Task:` 标记。
 2. 汇报实测结果，交 `claude-acceptance` 独立验收。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：计划交接 `1922fc45`；实现与测试 `1dde649c`；任务日志与交接汇总（随本提交入库）
+- **交付摘要**：
+  - 方向 A：抽离零副作用 `compiler/src/jenny_cli.ts`、`compiler/tools/spec_audit_lib.ts` 与 `compiler/tests/cli_inproc.ts`，迁移 `E9`/`E12`/`E20`/`E35` 重复子进程调用（每套均保留真实 CLI 子进程冒烟），`E13` 保持 20 次真实 CLI 子进程并发执行；`E37` 保持 `src 16 / runtime 0`。
+  - 方向 B：抽离 `ref_exec_lib` / `skip_gate_lib` / `probe_conform_lib` / `ty_audit_lib` 单一真值模块，新增只读 `compiler/tools/corpus_bundle.ts` 单遍共享 `{E23,E31,E32,E33,E34,E36}` 检查结果；`regress.ts` 默认启用并支持 `--no-bundle`；`compiler/src/jenny_cli.ts` 与 `compiler/tools/corpus_bundle.ts` 已补入 `E16X_FULL_TRIGGERS`；未修改只读 `docs/tests/2026-11-06_conversion_grid_v2_run.ts` 与 `.cases`。
+- **实测结果**：
+  - `tsc -p tools/tsconfig.json` & `npm --prefix compiler run typecheck`：0 错误；
+  - `tools/tests/regress_efficiency_test.ts`：32 / 32 通过（含进程内 CLI 逐字节对拍 + 共享检查束 vs `--no-bundle` 6/6 项逐字符一致）；
+  - `tools/tests/orchestrator_v1_test.ts` & `orchestrator_v1_1_test.ts`（242/242）全绿；`regress.ts --catalog` 314 / 314 一致；
+  - 导出副本 4 刀撤回变异（`E36` 冲突、`E34` 能力跳过、`E31` D33 探阶段效应、`jenny_cli` 退出码破坏）4 / 4 精准拦截；
+  - 全量 `node tools/regress.ts`：**47 / 47 ✅，245.8 秒**（对比基线 `364.9s` 净提速 **119.1s / -32.6%**）；
+  - 全量 `node tools/regress.ts --full`：**47 / 47 + `E16x --full`（3115×5 + CLI 壳 16 条差异 0）✅，336.1 秒**（对比基线 `420.9s` 净提速 **84.8s / -20.1%**）。
+- **任务日志**：[`docs/log/tasks/T-20261206-regress-efficiency-batch2.md`](../log/tasks/T-20261206-regress-efficiency-batch2.md)
+
