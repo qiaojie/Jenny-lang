@@ -594,6 +594,143 @@ pub fn double_val(x: i64) -> i64 {
   });
 });
 
+runCase("2k. C4 反向传递闭包两跳锁（c -> b -> a）：仅传递下游 c 失败，b 仍通过（击杀撤回变异 V5）", () => {
+  withTempDir("jenny-stdtest-2k-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]
+name = "transpkg"
+version = "0.1.0"
+edition = "2026"
+
+[modules]
+a = { vis = "pub" }
+b = { vis = "pub" }
+c = { vis = "pub" }
+`,
+      "a/mod.jni": `\`\`\`jenny_decl
+module transpkg.a
+pub fn dbl(x: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "a small" { assert(dbl(3) == 6) }
+\`\`\`
+`,
+      "a/mod.jn": `module transpkg.a
+pub fn dbl(x: i64) -> i64 {
+  if x > 100 {
+    return x
+  }
+  return x * 2
+}
+`,
+      "b/mod.jni": `\`\`\`jenny_decl
+module transpkg.b
+import transpkg.a
+pub fn quad(x: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "b small" { assert(quad(2) == 8) }
+\`\`\`
+`,
+      "b/mod.jn": `module transpkg.b
+import transpkg.a
+pub fn quad(x: i64) -> i64 {
+  return a.dbl(a.dbl(x))
+}
+`,
+      "c/mod.jni": `\`\`\`jenny_decl
+module transpkg.c
+import transpkg.b
+pub fn oct(x: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "c large" { assert(oct(1000) == 8000) }
+\`\`\`
+`,
+      "c/mod.jn": `module transpkg.c
+import transpkg.b
+pub fn oct(x: i64) -> i64 {
+  return b.quad(x) * 2
+}
+`,
+    });
+    const rep = join(dir, "r.json");
+    const r = runStdTestCli([join(dir, "a", "mod"), "--stage", "preflight", "--report-out", rep]);
+    assert.equal(r.code, 1, `传递下游 c 失败必须返回退出码 1，实得 ${r.code}:\n${r.out}`);
+    const j = readReport(rep);
+    assert.equal(j.c2_correctness.blueprint_passed, 1, "上游 a 自身蓝图应通过");
+    assert.equal(j.c4_revdeps.ran, true);
+    assert.equal(j.c4_revdeps.checked, 2, "必须检出直接下游 b 与传递下游 c 共 2 个模块");
+    assert.equal(j.c4_revdeps.passed, 1, "直接下游 b 应通过");
+    assert.equal(j.c4_revdeps.failed, 1, "仅传递下游 c 应失败");
+    assert.equal(j.c4_revdeps.all_passed, false);
+    assert.ok(j.c4_revdeps.checked_modules.some((m) => m.includes("c/mod")), `checked_modules 应含 c，实得 ${JSON.stringify(j.c4_revdeps.checked_modules)}`);
+    assert.equal(j.c4_revdeps.failed_modules.length, 1);
+    assert.ok(j.c4_revdeps.failed_modules[0]!.module_path.includes("c/mod"), `failed_modules 应仅含 c，实得 ${JSON.stringify(j.c4_revdeps.failed_modules)}`);
+  });
+});
+
+runCase("2l. C1 目标类型析构效果 typeDropEff 拦截锁（无函数直接调 IO，仅结构体字段析构引入 IO，击杀撤回变异 V6）", () => {
+  withTempDir("jenny-stdtest-2l-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]
+name = "droppkg"
+version = "0.1.0"
+edition = "2026"
+allow_effects = ["IO"]
+
+[modules]
+dep = { vis = "pub" }
+m = { vis = "pub" }
+`,
+      "dep/mod.jni": `\`\`\`jenny_decl
+module droppkg.dep
+pub struct Res { pub fd: i64 }
+impl Res {
+  pub fn drop(own self) -> void
+}
+\`\`\`
+`,
+      "dep/mod.jn": `module droppkg.dep
+import std.io
+pub struct Res { pub fd: i64 }
+impl Res {
+  pub fn drop(own self) -> void {
+    io.println("drop")
+  }
+}
+`,
+      "m/mod.jni": `\`\`\`jenny_decl
+module droppkg.m
+import droppkg.dep
+pub struct Wrapper { pub r: dep.Res }
+pub fn noop() -> i64
+\`\`\`
+\`\`\`jenny_test
+test "noop" { assert(noop() == 1) }
+\`\`\`
+`,
+      "m/mod.jn": `module droppkg.m
+import droppkg.dep
+pub struct Wrapper { pub r: dep.Res }
+pub fn noop() -> i64 {
+  return 1
+}
+`,
+    });
+    const rep1 = join(dir, "r1.json");
+    const r1 = runStdTestCli([join(dir, "m", "mod"), "--stage", "preflight", "--no-revdeps", "--report-out", rep1]);
+    assert.equal(r1.code, 1, `目标类型析构引入 IO 必须被 C1 拦截，实得 ${r1.code}:\n${r1.out}`);
+    const j1 = readReport(rep1);
+    assert.ok(j1.c1_static.inferred_effects.includes("IO"), `inferred_effects 应含 IO，实得 ${JSON.stringify(j1.c1_static.inferred_effects)}`);
+    assert.ok(j1.c1_static.disallowed_effects.includes("IO"), `disallowed_effects 应含 IO，实得 ${JSON.stringify(j1.c1_static.disallowed_effects)}`);
+
+    const rep2 = join(dir, "r2.json");
+    const r2 = runStdTestCli([join(dir, "m", "mod"), "--stage", "preflight", "--no-revdeps", "--allow-effects", "IO", "--report-out", rep2]);
+    assert.equal(r2.code, 0, `--allow-effects IO 应放行，实得 ${r2.code}:\n${r2.out}`);
+  });
+});
+
 console.log("\n[3] 防泄题硬隔离与参数校验锁（Q3 / FC-3）");
 
 runCase("3a. --stage coding 与 --stage preflight 传 --holdout 均当场报错拒绝（退出码 1）", () => {
@@ -940,6 +1077,74 @@ test "scale_bad@N=256" { assert(a.sum_to(256) == 999999) }
     assert.equal(sg.point_results.find((p) => p.n === 256)?.kind, "fail");
     assert.equal(sg.scale_class, "unclassified", "有效通过点仅剩 2 个 (<3)，必须归类为 unclassified");
     assert.equal(sg.aborted_timeout, false);
+  });
+});
+
+runCase("4e. 规模点逐点独立 load() 锁：超预算大点排首位，后续小点全部 pass 不被连坐（击杀撤回变异 V4）", () => {
+  withTempDir("jenny-stdtest-4e-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "isopkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "q.jni": `\`\`\`jenny_decl
+module isopkg.q
+pub fn quad(n: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "q small" { assert(quad(2) == 4) }
+\`\`\`
+`,
+      "q.jn": `module isopkg.q
+pub fn quad(n: i64) -> i64 {
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < n {
+    var j: i64 = 0
+    while j < n {
+      acc = acc + 1
+      j = j + 1
+    }
+    i = i + 1
+  }
+  return acc
+}
+`,
+    });
+    const probePath = join(dir, "probes", "iso_scale.jni");
+    writeFiles(dir, {
+      "probes/iso_scale.jni": `\`\`\`jenny_decl
+import isopkg.q
+\`\`\`
+\`\`\`jenny_test
+test "scale_iso@N=32" { assert(q.quad(32) == 1024) }
+test "scale_iso@N=4" { assert(q.quad(4) == 16) }
+test "scale_iso@N=6" { assert(q.quad(6) == 36) }
+test "scale_iso@N=8" { assert(q.quad(8) == 64) }
+\`\`\`
+`,
+    });
+    const rep = join(dir, "iso.json");
+    const r = runStdTestCli([
+      join(dir, "q"),
+      "--stage", "accepting",
+      "--no-revdeps",
+      "--scale-probe", probePath,
+      "--scale-budget", "500",
+      "--report-out", rep,
+    ]);
+    assert.equal(r.code, 0, `规模点首位超时绝不可阻断退出码，实得 ${r.code}:\n${r.out}`);
+    const j = readReport(rep);
+    const sg = j.c5_profile.scaling_groups[0]!;
+    assert.equal(sg.aborted_timeout, true);
+    assert.ok(j.c5_profile.perf_notes.includes("PERF_STEP_BUDGET_EXCEEDED"));
+    const p32 = sg.point_results.find((p) => p.n === 32);
+    const p4 = sg.point_results.find((p) => p.n === 4);
+    const p6 = sg.point_results.find((p) => p.n === 6);
+    const p8 = sg.point_results.find((p) => p.n === 8);
+    assert.equal(p32?.kind, "timeout");
+    assert.equal(p32?.aborted_timeout, true);
+    for (const [label, pt] of [["N=4", p4], ["N=6", p6], ["N=8", p8]] as const) {
+      assert.equal(pt?.kind, "pass", `排在超时点之后的 ${label} 必须独立通过不被连坐，实得 ${pt?.kind}`);
+      assert.equal(pt?.aborted_timeout, false);
+    }
   });
 });
 
