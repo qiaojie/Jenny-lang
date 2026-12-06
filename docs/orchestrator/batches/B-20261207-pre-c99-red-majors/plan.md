@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
+| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -68,6 +68,12 @@
 - **做了什么**：这一步只审实施方的修复方案，没有改代码。三个问题的根因都找对了：D381 是函数体内外两套判定各管一半导致漏报，方案是把规则收回一处统一检查，这和规范 R02 §8.2 的矩阵一致；D386 是常量泛型参数被过滤掉导致方法匹配失败；D387 是后置契约作用域退出时误释放了返回值的独占标签。我实测确认三处基线问题都能复现，并额外发现“new gc W { x: 切片 }”这种由推断得出视图类型实参的写法基线同样漏报，所以要求实施方一并补用例；另外提醒 implId 那处顺手修复其实会影响所有带约束的固有 impl，不止常量泛型，需要补探针确认没有新放行。方向和结构都对，按“带补充点放行”进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m10s · 测试耗时 0s · Token 2.06M（in 48 / out 17.8k / think 9.7k / cache 1.93M） · $1.64 · 26 轮
 - **相关产出**：提交 `c6e928c2` · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
+
+#### 步骤 3：编码与自检（2026-12-07 08:54:09 +09:00）
+
+- **做了什么**：已完成 C99 后端开工前的最后两项严重内存安全缺陷（视图逃逸进堆上 GC 对象、常量泛型结构体上的方法所有权与借用检查失效）及后置条件返回可变视图时锁被提前释放的问题，三处均为根本修复，没有引入任何临时补丁或平行判定表。全部 48 项编译器全量回归、3000 轮新种子常规与高压模糊测试、以及 5 项撤回变异自检均已实测通过且零健全性缺陷，现已移交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m35s · 测试耗时 11m9s · Token 401.0k（in 320.0k / out 81.1k / think 19.3k / cache 15.89M） · 2 轮
+- **相关产出**：提交 `01f4d5a1` · [docs/log/tasks/T-20261207-pre-c99-red-majors.md](../../../log/tasks/T-20261207-pre-c99-red-majors.md) · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -75,9 +81,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-pre-c99-red-majors · C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 26m38s（Agent 26m38s + 测试 0s）
-- **累计 Token 与费用**：agy 611.3k · claude 2.06M ($1.64)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 58m23s（Agent 47m13s + 测试 11m9s）
+- **累计 Token 与费用**：agy 1.01M · claude 2.06M ($1.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-pre-c99-red-majors.md) · [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [详细流水](runs/T-20261207-pre-c99-red-majors.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 连带修复 borrow_cfg/build.ts:1697（Pass 2 coreImplId 补齐 canonImplBoundsSuffix）作用于所有 forType 为空且带泛型约束的固有 impl（不止常量泛型），已补非常量泛型反例 E0202-N157 与正例 E0202-P33 验证且全仓 8367 文件 impact_scan 新增接受为 0。
+  - 移除 D381 的 inFnWithBody 平行分流后，有体函数签名位与 .jni 及 Lean 4 预言机 mat.heap.opt.dyn 口径完全一致，已同步更新 E0302-N1.jn、E0515-N40.jn（impact_scan 归入内容不同）及 compiler/tests/sema/syntax_tests.ts:579 的断言；skip_gate 原 E0203-container 能力计数随删除 checkViewContainer 归零。
+  - D386 同步覆盖 effect_inferencer.ts 常量泛型形参位置对齐与 unifyImplTarget 常量匹配，顺手修复了跨包 ConstRes<4, i64>.drop 效果传导漏报 E0204 的同源缺陷（已由 flow_summary_tests T63 锁定）。
+  - 编码期观察到一处与本单无关的既有基线现象：在 trait 默认方法体中调用返回 void 的同 trait 方法（如 fn reset(mut self)）时，decl_check/unprovable.ts 的 fillExtOpaque 会在已接受单文件上触发 E0345/external-without-unloaded-import 跳过（返回非 void 如 i64 则正常），特此告知留待后续 decl_check 排期关注。
 <!-- ORCH:END:human_summary -->
