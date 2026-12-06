@@ -562,6 +562,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
 
 // ---- 命名统一 N2.5：存储/引用构造器结构良构（next/00 §1.7）---------------------
 {
+  const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
   const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
   const E0302 = "E0302_NULLABLE_DYN";
   const E0304 = "E0304_NESTED_REF_CTOR";
@@ -574,7 +575,8 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   expectCodes("E0304 反例：handle T? 同样禁止（2026-11-12 S2.2-1：handle 放开，不再叠报 E0109）", "fn f(a: handle Node?) {}\n", [E0304]);
   expectCodes("E0301 反例：handle? T 冗余可空", "fn f(a: handle? Node) {}\n", [E0301]);
   expectCodes("E0301 近邻：handle T 不报", "fn f(a: handle Node) {}\n", []);
-  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [E0302]); // `heap dyn` 已不在 E0109 门禁内
+  // D381 统一移除 inFnWithBody 后，.jn 与 .jni / Lean 4 mat.heap.opt.dyn 口径一致：heap dyn Show? 报 E0302 + E0203，仍不叠加 E0304
+  expectCodes("E0302 反例：heap dyn P? 报 E0302 + E0203，不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [E0302, E0203]); // `heap dyn` 已不在 E0109 门禁内
   expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", []);
   expectCodes("P-35 品牌移除：Vec<'a> / BumpArena<'a> / arena('a) 均在词法层报 E0105_JN_PARSE_ERROR（原 E0303 已退役）", "fn f(a: Vec<'a>) {}\n", [E0105_JN]);
   expectCodes("P-35 品牌移除：BumpArena 与 arena T 合法零诊断", "fn f(mut a: BumpArena, n: arena Node) {}\n", []);
