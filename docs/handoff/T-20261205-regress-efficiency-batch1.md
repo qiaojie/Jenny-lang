@@ -159,3 +159,18 @@ B.3 撤回变异（三刀都必须按 CPU 时间判红）、B.4 回测清单与�
 5. 真实入口实测：`cd compiler && node tools/check_perf_guard.ts`（3/3 通过）与 `node tools/regress.ts --only E38`（✅ 6.3s）。
 6. 全量门禁：`regress.ts --catalog` **314 / 314 一致**；`regress.ts` **46 / 46 通过**（457.8s）；`regress.ts --full --with-cli` **46 / 46 通过 + `E16x --with-cli` 3115 × 6 遍差异 0**（1100.5s）。
 7. `preflight.ts --task T-20261205-regress-efficiency-batch1 --base develop`：随本日志与汇总提交后复核退出码 0。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-06；报告 [`docs/tests/2026-12-06_regress_efficiency_batch1_acceptance_rework.md`](../tests/2026-12-06_regress_efficiency_batch1_acceptance_rework.md)
+- **核对结果：**
+  - R1～R6 与 B、C 节全部落实；
+  - 验收线在导出副本上独立复现 6 刀撤回变异（H10、M4、M5、B3-1～B3-3），全部精准变红，B3-2、B3-3 只红在目标探针上；
+  - 新 E38 在 2 个 `spec_corpus --strict` 负载下 3/3 通过：墙钟放大到 2.4 倍，CPU 时间与空闲态差别在 ±15% 以内；
+  - `regress --full --with-cli` 46/46，`E16x` 3115 × 6 差异 0；`--catalog` 314/314；preflight 退出码 0；
+  - `compiler/src/` 零改动，`patch_census` 增减 0；修法判定为根本，R6 的锁“归还”分支是局部修复。
+- **后续（非阻塞，已记入 `docs/plan/todo.md` §5）：**
+  - F1：`regress.ts` 入口守卫在软链接绝对路径下静默以退出码 0 结束；
+  - F2：锁回收“归还”分支用 `renameSync`，会覆盖他人新锁；
+  - F3：几处注释与提示词残留旧口径。
