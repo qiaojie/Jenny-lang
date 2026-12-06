@@ -19,11 +19,11 @@
 // ============================================================================
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scheduleRegressIds } from "./regress_schedule.ts";
+import { BUNDLE_IDS, scheduleRegressIds } from "./regress_schedule.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -100,14 +100,25 @@ function seedFiles(dir: string): string[] {
   return out;
 }
 
-async function seed(): Promise<Run> {
+async function seed(jobs = 1): Promise<Run> {
   const files = seedFiles(join(repo, "benchmarks", "seed_10"));
-  const bad: string[] = [];
-  for (const f of files) {
-    const r = await node(["src/jenny.ts", "check", f]);
-    // R2：同时断言退出码 0 与 stdout 含“零诊断通过”，守住 CLI 全管线零警告（承接原 E10 CLI 循环职责）
-    if (r.code !== 0 || !r.out.includes("零诊断通过")) bad.push(f);
-  }
+  const okFlags = new Array<boolean>(files.length).fill(false);
+  let nextIdx = 0;
+  const workers = Math.max(1, Math.min(jobs, 2, files.length));
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      for (;;) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        if (idx >= files.length) return;
+        const f = files[idx]!;
+        const r = await node(["src/jenny.ts", "check", f]);
+        // R2：同时断言退出码 0 与 stdout 含“零诊断通过”，守住 CLI 全管线零警告（承接原 E10 CLI 循环职责）
+        okFlags[idx] = r.code === 0 && r.out.includes("零诊断通过");
+      }
+    }),
+  );
+  const bad = files.filter((_, i) => !okFlags[i]);
   return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 零诊断退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
 }
 
@@ -284,8 +295,9 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E47，默认并发跑，E38 独占收尾）
+  node tools/regress.ts                  全量门禁（E1–E47，默认并发 + 共享检查束，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
+  node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑档）
   node tools/regress.ts --full --fast    全量 + spec_corpus --cross-check --fast（进程内 2 遍 + CLI 壳 16 条抽检；常规单次验收档）
@@ -297,12 +309,35 @@ function usageError(msg: string): never {
   process.exit(2);
 }
 
+interface BundleJsonPayload {
+  readonly results: Record<string, { readonly ok: boolean; readonly summary: string; readonly secs: number }>;
+  readonly totalSecs: number;
+}
+
+async function runCorpusBundle(bundledIds: readonly string[]): Promise<{ ok: boolean; payload: BundleJsonPayload | null; err: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "jenny_regress_bundle_"));
+  const outPath = join(dir, "bundle.json");
+  try {
+    const r = await node(["tools/corpus_bundle.ts", "--items", bundledIds.join(","), "--json", outPath]);
+    if (r.code !== 0 || !existsSync(outPath)) {
+      return { ok: false, payload: null, err: `corpus_bundle 退出 ${r.code}：${lastLine(r.out).slice(0, 180)}` };
+    }
+    const payload = JSON.parse(readFileSync(outPath, "utf8")) as BundleJsonPayload;
+    return { ok: true, payload, err: "" };
+  } catch (e) {
+    return { ok: false, payload: null, err: `corpus_bundle 解析失败：${(e as Error).message}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
   let wantCatalog = false;
   let wantFull = false;
   let wantFast = false;
+  let wantNoBundle = false;
   let onlyIds: Set<string> | null = null;
   let jobsArg: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
@@ -311,6 +346,7 @@ async function main(): Promise<void> {
     else if (a === "--full") wantFull = true;
     else if (a === "--with-cli") usageError("`--with-cli` 已于 2026-12-06 退役，用 `--full`");
     else if (a === "--fast") wantFast = true;
+    else if (a === "--no-bundle") wantNoBundle = true;
     else if (a === "--help" || a === "-h") {
       console.log(REGRESS_USAGE);
       process.exit(0);
@@ -359,18 +395,45 @@ async function main(): Promise<void> {
 
   const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
   const idToIdx = new Map(selected.map(([id], idx) => [id, idx]));
-  const plan = scheduleRegressIds(selected.map(([id]) => id), jobs);
+  const bundledIds = wantNoBundle ? [] : selected.map(([id]) => id).filter((id) => BUNDLE_IDS.has(id));
+  const useBundle = bundledIds.length >= 2;
+  const bundledSet = new Set(useBundle ? bundledIds : []);
+
+  const taskIds: string[] = [];
+  if (useBundle) taskIds.push("BUNDLE");
+  for (const [id] of selected) {
+    if (!bundledSet.has(id)) taskIds.push(id);
+    else if (id === "E31") taskIds.push("E31_FAST");
+  }
+  const plan = scheduleRegressIds(taskIds, jobs);
   const results: { row: string; ok: boolean }[] = new Array(selected.length);
   let failed = 0;
   const tStart = performance.now();
 
-  const runOneAt = async (idx: number): Promise<void> => {
+  let bundleOut: { ok: boolean; payload: BundleJsonPayload | null; err: string } | null = null;
+  let e31FastOut: { ok: boolean; summary: string; secs: number } | null = null;
+
+  const runItemAt = async (idx: number): Promise<void> => {
     const [id, name, run] = selected[idx]!;
     const t0 = performance.now();
-    const r = await run();
+    const r = id === "E13" ? await seed(jobs) : await run();
     const secs = (performance.now() - t0) / 1000;
     if (!r.ok) failed += 1;
     results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |` };
+  };
+
+  const runTask = async (taskId: string): Promise<void> => {
+    if (taskId === "BUNDLE") {
+      bundleOut = await runCorpusBundle(bundledIds);
+      return;
+    }
+    if (taskId === "E31_FAST") {
+      const t0 = performance.now();
+      const r = await simple(["tests/core/typed_core_tests.ts", "--skip-corpus-d33"]);
+      e31FastOut = { ok: r.ok, summary: r.summary, secs: (performance.now() - t0) / 1000 };
+      return;
+    }
+    await runItemAt(idToIdx.get(taskId)!);
   };
 
   let cursor = 0;
@@ -381,12 +444,55 @@ async function main(): Promise<void> {
         const k = cursor;
         cursor += 1;
         if (k >= plan.parallel.length) return;
-        await runOneAt(idToIdx.get(plan.parallel[k]!)!);
+        await runTask(plan.parallel[k]!);
       }
     }),
   );
+
+  // 回填共享检查束成员结果（严格保持 E1–E47 原表格行序）
+  if (useBundle) {
+    const bOut = bundleOut as { ok: boolean; payload: BundleJsonPayload | null; err: string } | null;
+    for (const id of bundledIds) {
+      const idx = idToIdx.get(id)!;
+      const [, name] = selected[idx]!;
+      if (bOut === null || !bOut.ok || bOut.payload === null || bOut.payload.results[id] === undefined) {
+        const msg = bOut?.err || `corpus_bundle 缺少 ${id} 结果`;
+        failed += 1;
+        results[idx] = { ok: false, row: `| ${id} | ${name} | ❌ | 0.0s | ${msg} |` };
+        continue;
+      }
+      const itemRes = bOut.payload.results[id]!;
+      if (id === "E31") {
+        const fast = e31FastOut as { ok: boolean; summary: string; secs: number } | null;
+        let ok = false;
+        let summary = "";
+        let secs = itemRes.secs + (fast?.secs ?? 0);
+        if (fast === null) {
+          summary = "E31_FAST 未执行";
+        } else if (!fast.ok) {
+          summary = fast.summary;
+        } else if (!itemRes.ok) {
+          summary = itemRes.summary;
+        } else {
+          const m = /^(\d+) passed \(D33 delegated\)$/.exec(fast.summary);
+          if (m !== null) {
+            ok = true;
+            summary = `${Number(m[1]) + 1} passed`;
+          } else {
+            summary = `E31_FAST 摘要格式异常：${fast.summary}`;
+          }
+        }
+        if (!ok) failed += 1;
+        results[idx] = { ok, row: `| ${id} | ${name} | ${ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${summary} |` };
+        continue;
+      }
+      if (!itemRes.ok) failed += 1;
+      results[idx] = { ok: itemRes.ok, row: `| ${id} | ${name} | ${itemRes.ok ? "✅" : "❌"} | ${itemRes.secs.toFixed(1)}s | ${itemRes.summary} |` };
+    }
+  }
+
   // 独占收尾（E38）等并发池清空后串行执行
-  for (const id of plan.serialTail) await runOneAt(idToIdx.get(id)!);
+  for (const id of plan.serialTail) await runItemAt(idToIdx.get(id)!);
 
   const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
   // --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）

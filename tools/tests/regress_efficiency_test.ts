@@ -1,11 +1,12 @@
 // ============================================================================
-// regress_efficiency_test —— T-20261205-regress-efficiency-batch1 & T-20261206-retire-with-cli 专项单测
+// regress_efficiency_test —— T-20261205-regress-efficiency-batch1 / T-20261206-retire-with-cli / Batch2 专项单测
 //
 // 覆盖：
 //   1. 全局重型门禁互斥锁（withHeavyGateLock：正常加解锁 / 异常释放 / 僵死 PID 回收 / 活 PID 排队等待 / F2 linkSync 归还不覆盖新锁）
-//   2. E16x 两档触发判据（needsFullCrossCheck）与 CLI 参数校验（--with-cli 退役退出 2 / --fast / --jobs / --full 含 CLI 壳抽检 16 条）
+//   2. E16x 两档触发判据（needsFullCrossCheck）与 CLI 参数校验（--with-cli 退役退出 2 / --fast / --jobs / --no-bundle / --full 含 CLI 壳抽检 16 条）
 //   3. regress.ts 并发调度（--jobs=2 输出严格保序、软链接绝对路径调用 F1、独立模块 regress_schedule.ts 的 E38 独占收尾）
 //   4. 编排器 PREFLIGHT impact_scan 摘要提取与 ACCEPTING 同提交复用 / 基准变化失效关闭
+//   5. Batch 2：runJennyInProcess 与真实子进程 CLI 逐字符对拍；共享检查束与 --no-bundle 6/6 汇总逐字符一致
 // ============================================================================
 
 import { spawn, spawnSync } from "node:child_process";
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { heavyGateLockPath, readHeavyGateLock, restoreReclaimedLock, withHeavyGateLock } from "../orchestrator/store.ts";
 import { E16X_FULL_TRIGGERS, needsFullCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
 import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress_schedule.ts";
+import { runJennyInProcess } from "../../compiler/tests/cli_inproc.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -132,15 +134,17 @@ function caseCliFlagsAndTriggers(): void {
     !needsFullCrossCheck(["compiler/runtime/jrt.ts", "compiler/src/backend/js/gen.ts"]));
   const expectedTriggers = [
     "compiler/src/jenny.ts",
+    "compiler/src/jenny_cli.ts",
     "compiler/src/check_file.ts",
     "compiler/src/state_reset.ts",
     "compiler/tools/spec_corpus.ts",
     "compiler/tools/regress.ts",
+    "compiler/tools/corpus_bundle.ts",
     "compiler/tools/state_scan.ts",
     "compiler/tools/state_guard.ts",
   ];
-  expect("2b E16X_FULL_TRIGGERS 名单恰好为 7 个敏感入口且逐一触发 needsFullCrossCheck",
-    E16X_FULL_TRIGGERS.length === 7 &&
+  expect("2b E16X_FULL_TRIGGERS 名单恰好为 9 个敏感入口且逐一触发 needsFullCrossCheck",
+    E16X_FULL_TRIGGERS.length === 9 &&
     expectedTriggers.every((p) => E16X_FULL_TRIGGERS.includes(p) && needsFullCrossCheck([p])),
     JSON.stringify(E16X_FULL_TRIGGERS));
 
@@ -223,10 +227,76 @@ function casePreflightImpactExtract(): void {
   expect("3d mergeBase 非 40 位哈希时返回 null（失败关闭）", readPreflightImpact(badHash) === null);
 }
 
+function parseRegressTable(stdout: string): Map<string, { verdict: string; summary: string }> {
+  const out = new Map<string, { verdict: string; summary: string }>();
+  for (const line of stdout.split("\n")) {
+    const m = /^\|\s*(E\d+)\s*\|\s*[^|]+?\s*\|\s*(✅|❌)\s*\|\s*[^|]+?\s*\|\s*(.+?)\s*\|$/.exec(line);
+    if (m) out.set(m[1]!, { verdict: m[2]!, summary: m[3]! });
+  }
+  return out;
+}
+
+function caseBatch2InProcAndBundleParity(): void {
+  console.log("\n[4] Batch 2：进程内 CLI 对拍与共享检查束 vs --no-bundle 逐项对拍");
+  const sampleDir = join(tmp, "batch2_cli");
+  mkdirSync(sampleDir, { recursive: true });
+  const okFile = join(sampleDir, "ok.jn");
+  writeFileSync(okFile, "fn main() -> i64 {\n  return 42\n}\n");
+  const badFile = join(sampleDir, "bad.jn");
+  writeFileSync(badFile, 'fn main() -> i64 {\n  return "oops"\n}\n');
+  const exitFile = join(sampleDir, "fail_run.jn");
+  writeFileSync(exitFile, "fn main() -> i64 {\n  assert(1 == 2)\n  return 0\n}\n");
+
+  const cliCases: Array<{ label: string; args: string[] }> = [
+    { label: "4a check 正常文件", args: ["check", okFile] },
+    { label: "4b check 类型报错", args: ["check", badFile] },
+    { label: "4c check --ai-json 报错", args: ["check", "--ai-json", badFile] },
+    { label: "4d run --fn main --json 正常退出", args: ["run", "--fn", "main", "--json", okFile] },
+    { label: "4e run --fn main 非零退出（assert 失败）", args: ["run", "--fn", "main", exitFile] },
+  ];
+  for (const tc of cliCases) {
+    const sub = spawnSync(process.execPath, ["src/jenny.ts", ...tc.args], { cwd: compilerDir, encoding: "utf8" });
+    const inp = runJennyInProcess(tc.args, { cwd: compilerDir });
+    const same = sub.status === inp.status && sub.stdout === inp.stdout && sub.stderr === inp.stderr;
+    expect(
+      `${tc.label}：runJennyInProcess 与真实 CLI 退出码/stdout/stderr 逐字节一致`,
+      same,
+      `sub=(${sub.status}, out=${JSON.stringify(sub.stdout.slice(0, 120))}, err=${JSON.stringify(sub.stderr.slice(0, 120))}) vs inp=(${inp.status}, out=${JSON.stringify(inp.stdout.slice(0, 120))}, err=${JSON.stringify(inp.stderr.slice(0, 120))})`,
+    );
+  }
+
+  // 4f 共享检查束 vs --no-bundle 6/6 项对拍
+  const bundleIds = ["E23", "E31", "E32", "E33", "E34", "E36"];
+  const rgBundled = spawnSync(process.execPath, ["tools/regress.ts", "--only", bundleIds.join(","), "--jobs=2"], {
+    cwd: compilerDir,
+    encoding: "utf8",
+  });
+  const rgPlain = spawnSync(process.execPath, ["tools/regress.ts", "--no-bundle", "--only", bundleIds.join(","), "--jobs=2"], {
+    cwd: compilerDir,
+    encoding: "utf8",
+  });
+  const tB = parseRegressTable(rgBundled.stdout);
+  const tP = parseRegressTable(rgPlain.stdout);
+  const diffs: string[] = [];
+  for (const id of bundleIds) {
+    const rb = tB.get(id);
+    const rp = tP.get(id);
+    if (!rb || !rp || rb.verdict !== rp.verdict || rb.summary !== rp.summary) {
+      diffs.push(`${id}: bundled=${JSON.stringify(rb)} vs no-bundle=${JSON.stringify(rp)}`);
+    }
+  }
+  expect(
+    "4f 共享检查束（E23/E31/E32/E33/E34/E36）与 --no-bundle 退出码及 6/6 汇总逐字符一致",
+    rgBundled.status === 0 && rgPlain.status === 0 && diffs.length === 0,
+    `bundled=${rgBundled.status} plain=${rgPlain.status} diffs=${diffs.join("; ")}`,
+  );
+}
+
 try {
   await caseHeavyGateLock();
   caseCliFlagsAndTriggers();
   casePreflightImpactExtract();
+  caseBatch2InProcAndBundleParity();
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

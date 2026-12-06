@@ -28,6 +28,7 @@ import { checkModule } from "../../src/sema/check.ts";
 import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/sema/type_id.ts";
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/sema/predicates.ts";
 import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
@@ -1333,7 +1334,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
   const tmpFile = join(tmpdir(), `jenny-p31-t25-${Date.now()}.jn`);
   try {
     writeFileSync(tmpFile, prog);
-    const res = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "run", "--fn", "main", tmpFile], { encoding: "utf8" });
+    const res = runJennyInProcess(["run", "--fn", "main", tmpFile]);
     assert.equal(res.status, 0, `T25 执行失败：\n${res.stdout}\n${res.stderr}`);
   } finally {
     rmSync(tmpFile, { force: true });
@@ -1354,7 +1355,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     const f = join(tmpdir(), `jenny-p31-t25-neg-${Date.now()}-${Math.random().toString(36).slice(2)}.jn`);
     try {
       writeFileSync(f, nc.code);
-      const r = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", f], { encoding: "utf8" });
+      const r = runJennyInProcess(["check", f]);
       assert.notEqual(r.status, 0, `${nc.label} 应被检查器拒绝`);
       assert.ok((r.stdout + r.stderr).includes("E0515"), `${nc.label} 应报 E0515，实得：${r.stdout}\n${r.stderr}`);
     } finally {
@@ -1431,7 +1432,7 @@ test("P31-2 T27（#19 + D227）：内建 @operator / builtin_op 无名化、按 
     const f = join(tmpdir(), `jenny-p31-t27-${Date.now()}-${Math.random().toString(36).slice(2)}.jn`);
     try {
       writeFileSync(f, c.code);
-      const r = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", f], { encoding: "utf8" });
+      const r = runJennyInProcess(["check", f]);
       assert.notEqual(r.status, 0, `${c.label} 应被拒绝`);
       assert.ok((r.stdout + r.stderr).includes(c.expectCode), `${c.label} 应报 ${c.expectCode}，实得：${r.stdout}\n${r.stderr}`);
     } finally {
@@ -1470,9 +1471,9 @@ test("P32-1 T28（跨子系统集成 + r2_05 segArgs 保留）：type CopyHash =
   const tmpFile = join(tmpdir(), `jenny-p32-t28-${Date.now()}.jn`);
   try {
     writeFileSync(tmpFile, src);
-    const rCheck = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", tmpFile], { encoding: "utf8" });
+    const rCheck = runJennyInProcess(["check", tmpFile]);
     assert.equal(rCheck.status, 0, `T28 check 失败：${rCheck.stdout}\n${rCheck.stderr}`);
-    const rRun = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "run", "--fn", "good", tmpFile], { encoding: "utf8" });
+    const rRun = runJennyInProcess(["run", "--fn", "good", tmpFile]);
     assert.equal(rRun.status, 0, `T28 run 失败：${rRun.stdout}\n${rRun.stderr}`);
   } finally {
     rmSync(tmpFile, { force: true });

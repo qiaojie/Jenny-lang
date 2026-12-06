@@ -27,6 +27,7 @@ import {
 } from "../../src/backend/js/corpus.ts";
 import { Runtime, type RuntimeOptions, type Value } from "../../runtime/jrt.ts";
 import { validateGoldenEvent, validateGoldenHeader, type GoldenStreamHeader } from "../../runtime/golden_stream.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -1160,10 +1161,10 @@ function jennyRunCli(src: string, args: readonly string[]): { code: number; out:
   const file = join(dir, "t.jn");
   writeFileSync(file, src);
   try {
-    const r = spawnSync(process.execPath, ["src/jenny.ts", "run", file, ...args], { cwd: compilerDir, encoding: "utf8" });
+    const r = runJennyInProcess(["run", file, ...args], { cwd: compilerDir });
     let json = null;
     if (args.includes("--json")) json = JSON.parse(r.stdout) as NonNullable<ReturnType<typeof jennyRunCli>["json"]>;
-    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, json };
+    return { code: r.status, out: `${r.stdout}${r.stderr}`, json };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -4351,14 +4352,13 @@ test("D291 模块限定被调临时：a.mk(k)() 在多模块包下运行返回�
   const dir = mkdtempSync(join(tmpdir(), "jenny-d291-mod-"));
   try {
     const aDir = join(dir, "a");
-    spawnSync("mkdir", ["-p", aDir]);
+    mkdirSync(aDir, { recursive: true });
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[dependencies]\na = { path = "a" }\n`);
     writeFileSync(join(aDir, "pkg.jni"), "```jenny_decl\nmodule a\npub fn mk(k: i64) -> heap fn() -> i64\n```\n");
     writeFileSync(join(aDir, "pkg.jn"), "module a\npub fn mk(k: i64) -> heap fn() -> i64 {\n  return new heap fn[copy k]() -> i64 { return k + 1 }\n}\n");
     const mainPath = join(dir, "main.jn");
     writeFileSync(mainPath, "import a\nfn run_mod(k: i64) -> i64 { return a.mk(k)() }\ntest \"mod temp callee\" { assert(run_mod(4) == 5) }\n");
-    const jennyBin = join(dirname(fileURLToPath(import.meta.url)), "../../src/jenny.ts");
-    const res = spawnSync(process.execPath, [jennyBin, "run", mainPath], { encoding: "utf8" });
+    const res = runJennyInProcess(["run", mainPath]);
     assert.equal(res.status, 0, `a.mk(4)() 应零泄漏通过，实际输出：\n${res.stdout}\n${res.stderr}`);
     assert.match(res.stdout, /通过 1，未通过 0/);
     // D305 + D299 静态诊断列扩展：模块限定返回闭包多传/少传报 E0346，可空未窄化报 E0345
@@ -4372,7 +4372,7 @@ test("D291 模块限定被调临时：a.mk(k)() 在多模块包下运行返回�
       ["opt_narrow", "val g: heap? fn(i64) -> i64 = a.mko(1)\n  if g != null { return g(1) }\n  return 0", "ACCEPT"],
     ] as const) {
       writeFileSync(mainPath, `import a\nfn chk() -> i64 {\n  ${body}\n}\n`);
-      const ck = spawnSync(process.execPath, [jennyBin, "check", mainPath], { encoding: "utf8" });
+      const ck = runJennyInProcess(["check", mainPath]);
       if (expectCode === "ACCEPT") {
         assert.equal(ck.status, 0, `a.mk ${tag} 应通过，实际：\n${ck.stdout}\n${ck.stderr}`);
       } else {
@@ -5073,9 +5073,9 @@ fn main() -> i64 {
 
   // 4) 跨模块限定泛型别名（mod/case.jn:qualified_generic_alias）与配对 .jni/.jn（pair/，含 D314 galias）
   const accBase = resolve(import.meta.dirname, "../../../docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes");
-  const modRun = spawnSync(process.execPath, [join(compilerDir, "src/jenny.ts"), "run", join(accBase, "mod/case.jn"), "--fn", "qualified_generic_alias"], { encoding: "utf8" });
+  const modRun = runJennyInProcess(["run", join(accBase, "mod/case.jn"), "--fn", "qualified_generic_alias"]);
   assert.equal(modRun.status, 0, `mod/case.jn:qualified_generic_alias 应 pass：${modRun.stdout}\n${modRun.stderr}`);
-  const pairRun = spawnSync(process.execPath, [join(compilerDir, "src/jenny.ts"), "run", join(accBase, "pair/case.jni")], { encoding: "utf8" });
+  const pairRun = runJennyInProcess(["run", join(accBase, "pair/case.jni")]);
   assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
 });
 
@@ -6430,11 +6430,7 @@ test("D290 + D320 无 self 关联函数：单文件 / 配对 .jn / 配对 jenny_
     const abs = join(corpusRoot, rel);
     const chk = checkFile(abs, false);
     assert.equal(chk.errors, 0, `${rel} 须零错误通过 check，实得 errors=${chk.errors}`);
-    const r = spawnSync(process.execPath, ["src/jenny.ts", "run", abs, "--json", ...extraArgs], {
-      cwd: compilerDir,
-      encoding: "utf8",
-      timeout: 60_000,
-    });
+    const r = runJennyInProcess(["run", abs, "--json", ...extraArgs], { cwd: compilerDir });
     assert.equal(r.status, 0, `${rel} jenny run 退出非零：${r.stdout}${r.stderr}`);
     const json = JSON.parse(r.stdout) as { check?: string; outcomes: { name: string; kind: string; detail: string }[] };
     assert.equal(json.check, "passed", `${rel} check 状态须 passed`);
@@ -6907,7 +6903,7 @@ pub fn mk_owned_str() -> String {
     // 2) 跨模块包探针：验证 variantPathOf 带 declSegs 的 => err(sub.SubErr) 与 => err(sub.SubErr.Oops) 命中/不命中
     const pkgDir = join(dir, "pkg");
     const srcDir = join(pkgDir, "src");
-    spawnSync("mkdir", ["-p", srcDir]);
+    mkdirSync(srcDir, { recursive: true });
     writeFileSync(join(pkgDir, "Tapestry.toml"), `[package]\nname = "d323_pkg"\nversion = "0.1.0"\n`);
     writeFileSync(join(srcDir, "sub.jni"), `\`\`\`jenny_decl\nmodule sub\npub error SubErr { Oops, Other }\npub fn boom() -> i64 ! SubErr\n\`\`\`\n`);
     writeFileSync(join(srcDir, "sub.jn"), `module sub\npub fn boom() -> i64 ! SubErr { raise SubErr.Oops }\n`);
@@ -6935,7 +6931,7 @@ pub fn call_sub() -> i64 ! sub.SubErr { return sub.boom() }
     assert.equal(chkPkgJn.totalDiags, 0, `跨模块 main.jn 应零诊断，实得 errors=${chkPkgJn.errors} warnings=${chkPkgJn.warnings}`);
     const chkSubJn = checkFile(join(srcDir, "sub.jn"), false);
     assert.equal(chkSubJn.totalDiags, 0, `跨模块 sub.jn 应零诊断，实得 errors=${chkSubJn.errors} warnings=${chkSubJn.warnings}`);
-    const runPkg = spawnSync("node", [join(compilerDir, "src/jenny.ts"), "run", mainJni], { encoding: "utf8" });
+    const runPkg = runJennyInProcess(["run", mainJni]);
     const outLines = (runPkg.stdout + runPkg.stderr).trim().split("\n").filter((l) => l.includes("main.jni:"));
     assert.equal(outLines.length, 3, `应有 3 条跨模块断言输出，实得：\n${runPkg.stdout}${runPkg.stderr}`);
     assert.match(outLines[0]!, /pass/, `err(sub.SubErr) 应 pass：${outLines[0]}`);
@@ -6947,10 +6943,9 @@ pub fn call_sub() -> i64 ! sub.SubErr { return sub.boom() }
 });
 
 test("D324 单模块配对 CLI：check .jni 检查配对 .jn、run 拒绝执行、--json 计数与去重、--unchecked 保持放行", () => {
-  const jennyCli = join(compilerDir, "src/jenny.ts");
   const cli = (args: readonly string[]) => {
-    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
-    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    const r = runJennyInProcess(args, { cwd: compilerDir });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: `${r.stdout}${r.stderr}` };
   };
   type RunJson = {
     files: string[];
@@ -7097,10 +7092,9 @@ test("D324 单模块配对 CLI：check .jni 检查配对 .jn、run 拒绝执行�
 });
 
 test("D324 导入闭包与根包锚点 CLI：同包/跨包/依赖测试区拦截、依赖 forbid 与 allow_effects 边界、正例与 pkgAnchor 回退", () => {
-  const jennyCli = join(compilerDir, "src/jenny.ts");
   const cli = (args: readonly string[]) => {
-    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
-    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    const r = runJennyInProcess(args, { cwd: compilerDir });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: `${r.stdout}${r.stderr}` };
   };
   type RunJson = {
     files: string[];
@@ -8230,10 +8224,7 @@ fn make_cycle() -> i64 {
 test("S2.6-3 CLI 开关：--gc-audit / --gc-guard-audit / --golden-events（含 --json 与非法参数拒绝）", () => {
   const fixture = "tests/golden_events/gc/03_guard_ka_kb.jn";
   const runCli = (extra: readonly string[]) =>
-    spawnSync(process.execPath, ["src/jenny.ts", "run", fixture, ...extra], {
-      cwd: compilerDir,
-      encoding: "utf8",
-    });
+    runJennyInProcess(["run", fixture, ...extra], { cwd: compilerDir });
 
   // 1) --gc-audit=off / normal / stress 均退出 0
   for (const mode of ["off", "normal", "stress"] as const) {
@@ -8604,11 +8595,7 @@ fn all() -> i64 {
     const mainPath = join(tmpDir, "main.jn");
     for (const fnName of ["qual", "assoc", "loc", "all"]) {
       for (const mode of ["normal", "stress"] as const) {
-        const res = spawnSync(
-          process.execPath,
-          ["src/jenny.ts", "run", mainPath, "--fn", fnName, `--gc-audit=${mode}`],
-          { cwd: compilerDir, encoding: "utf8" },
-        );
+        const res = runJennyInProcess(["run", mainPath, "--fn", fnName, `--gc-audit=${mode}`], { cwd: compilerDir });
         assert.equal(
           res.status,
           0,
@@ -8861,11 +8848,7 @@ fn acyclic_ok() -> i64 {
     );
     const mainPath = join(tmpDir, "main.jn");
     // 1) --golden-events 流头 gc_policy 须取自 resolveEffectiveGcPolicy（即 Tapestry.toml 的 "rc_only"）
-    const rGold = spawnSync(
-      process.execPath,
-      ["src/jenny.ts", "run", mainPath, "--fn", "acyclic_ok", "--golden-events"],
-      { cwd: compilerDir, encoding: "utf8" },
-    );
+    const rGold = runJennyInProcess(["run", mainPath, "--fn", "acyclic_ok", "--golden-events"], { cwd: compilerDir });
     assert.equal(rGold.status, 0, `rc_only 无环程序应退出 0，stderr=${rGold.stderr}`);
     const headerLine = rGold.stdout.trim().split("\n")[0];
     assert.ok(headerLine !== undefined, "应输出流头");
@@ -8873,22 +8856,14 @@ fn acyclic_ok() -> i64 {
     assert.equal(hdr.gc_policy, "rc_only", `黄金事件流流头 gc_policy 须为 "rc_only"，实得 ${String(hdr.gc_policy)}`);
 
     // 2) rc_only 下带自环与 64 次分配的程序运行中途不收集：assert(w.is_alive()) 通过，域结束第 5 步报轻微级 GC_CYCLE_LEAK_DETECTED 并清理
-    const rCyc = spawnSync(
-      process.execPath,
-      ["src/jenny.ts", "run", mainPath, "--fn", "probe_no_collect", "--json"],
-      { cwd: compilerDir, encoding: "utf8" },
-    );
+    const rCyc = runJennyInProcess(["run", mainPath, "--fn", "probe_no_collect", "--json"], { cwd: compilerDir });
     assert.equal(rCyc.status, 0, `rc_only 默认遇强环应记录轻微事件后清理并退出 0，stdout=${rCyc.stdout} stderr=${rCyc.stderr}`);
     const parsed = JSON.parse(rCyc.stdout) as { outcomes: TestOutcome[] };
     assert.equal(parsed.outcomes[0]?.kind, "pass");
     assert.ok((parsed.outcomes[0]?.minor ?? 0) >= 1, "rc_only 域结束第 5 步须至少记录 1 条 GC_CYCLE_LEAK_DETECTED");
 
     // 3) 加 --strict-gc-cycles 后同一程序清理完成并判 fail（退出码 1）
-    const rCycStrict = spawnSync(
-      process.execPath,
-      ["src/jenny.ts", "run", mainPath, "--fn", "probe_no_collect", "--strict-gc-cycles", "--json"],
-      { cwd: compilerDir, encoding: "utf8" },
-    );
+    const rCycStrict = runJennyInProcess(["run", mainPath, "--fn", "probe_no_collect", "--strict-gc-cycles", "--json"], { cwd: compilerDir });
     assert.equal(rCycStrict.status, 1, "rc_only + --strict-gc-cycles 遇残余强环须退出 1");
     const parsedStrict = JSON.parse(rCycStrict.stdout) as { outcomes: TestOutcome[] };
     assert.equal(parsedStrict.outcomes[0]?.kind, "fail");
@@ -9006,21 +8981,13 @@ fn leak_ring() -> i64 {
 `,
     );
     const mainPath = join(tmpDir, "main.jn");
-    const rDefault = spawnSync(
-      process.execPath,
-      ["src/jenny.ts", "run", mainPath, "--fn", "leak_ring", "--json"],
-      { cwd: compilerDir, encoding: "utf8" },
-    );
+    const rDefault = runJennyInProcess(["run", mainPath, "--fn", "leak_ring", "--json"], { cwd: compilerDir });
     assert.equal(rDefault.status, 0, `rc_only 默认应退出 0，stderr=${rDefault.stderr} stdout=${rDefault.stdout}`);
     const jDefault = JSON.parse(rDefault.stdout) as { outcomes: TestOutcome[] };
     assert.equal(jDefault.outcomes[0]?.kind, "pass");
     assert.ok((jDefault.outcomes[0]?.minor ?? 0) >= 1, "默认 rc_only 须记录 minor >= 1");
 
-    const rStrict = spawnSync(
-      process.execPath,
-      ["src/jenny.ts", "run", mainPath, "--fn", "leak_ring", "--strict-gc-cycles", "--json"],
-      { cwd: compilerDir, encoding: "utf8" },
-    );
+    const rStrict = runJennyInProcess(["run", mainPath, "--fn", "leak_ring", "--strict-gc-cycles", "--json"], { cwd: compilerDir });
     assert.equal(rStrict.status, 1, `--strict-gc-cycles 遇残余强环须退出 1，stdout=${rStrict.stdout} stderr=${rStrict.stderr}`);
     const jStrict = JSON.parse(rStrict.stdout) as { outcomes: TestOutcome[] };
     assert.equal(jStrict.outcomes[0]?.kind, "fail");
@@ -9498,11 +9465,10 @@ fn hash_gc_stress() -> i64 {
 });
 
 test("D340 #3 std.mem CLI：library/std/mem/mod.jni 直跑 check 0 警告且 run 全 pass，下游包 import std.mem run 全 pass", () => {
-  const jennyCli = join(compilerDir, "src/jenny.ts");
   const stdMemJni = resolve(compilerDir, "..", "library/std/mem/mod.jni");
   const cli = (args: readonly string[]) => {
-    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
-    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+    const r = runJennyInProcess(args, { cwd: compilerDir });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: `${r.stdout}${r.stderr}` };
   };
   const chk = cli(["check", stdMemJni]);
   assert.equal(chk.status, 0, chk.out);

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { computeTypeId64, fnv1a32 } from "../../src/sema/type_id.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 
 const COMPILER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -40,8 +41,8 @@ function withProject(files: Record<string, string>, fn: (dir: string) => void): 
 }
 
 function jenny(args: string[]): { status: number; out: string } {
-  const r = spawnSync(process.execPath, ["src/jenny.ts", ...args], { cwd: COMPILER_DIR, encoding: "utf8", timeout: 60_000 });
-  return { status: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+  const r = runJennyInProcess(args, { cwd: COMPILER_DIR });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
 /** `jenny check` 的错误码集合（去重、排序） */
@@ -673,5 +674,19 @@ test("T6 D90：测试块里 `?` 作用于 T ! E 合法（AnyError 通道），�
   });
   withProject({ "tb.jni": decl("    val b: i64 = opt(1)?\n    assert(b == b)\n"), "tb.jn": "module tb\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
     assert.deepEqual(checkCodes(join(dir, "tb.jni")).codes, ["E0345"]);
+  });
+});
+
+test("CLI 真实子进程冒烟：跨包 check 与 run --fn main 经 node src/jenny.ts 端到端通过", () => {
+  withProject({
+    "Tapestry.toml": toml("@test/smoke", { acme_json: "./deps/acme" }),
+    "deps/acme/Tapestry.toml": toml("@acme/json"),
+    "deps/acme/mod.jn": ACME,
+    "mod.jn": `module app\nimport acme_json\npub fn main() -> i64 {\n  val v: acme_json.Value = acme_json.parse()\n  assert(acme_json.consume(v) == 42)\n  return 0\n}\n`,
+  }, (dir) => {
+    const entry = join(dir, "mod.jn");
+    const r = spawnSync(process.execPath, ["src/jenny.ts", "run", entry, "--fn", "main"], { cwd: COMPILER_DIR, encoding: "utf8", timeout: 60_000 });
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /✓ main：pass/);
   });
 });

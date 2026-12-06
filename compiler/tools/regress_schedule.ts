@@ -7,8 +7,12 @@
 
 /** 重项优先调度表（LPT）：让最慢项尽早启动，减少 2 核并发尾部拖尾；E38 永远单独串行收尾（保留干净墙钟供性能对比参考） */
 const HEAVY_RANK: Readonly<Record<string, number>> = {
+  BUNDLE: 0,
   E9: 1, E20: 2, E36: 3, E23: 4, E28: 5, E16: 6, E32: 7, E19: 8, E34: 9, E24: 10, E33: 11, E27: 12, E29: 13, E13: 14, E41: 15,
 };
+
+/** 共享全语料检查束成员（Batch 2 方向 B）：同时选中 >= 2 项且未传 --no-bundle 时由 corpus_bundle.ts 单遍复用检查 */
+export const BUNDLE_IDS: ReadonlySet<string> = new Set(["E23", "E31", "E32", "E33", "E34", "E36"]);
 
 export const SERIAL_TAIL_IDS: ReadonlySet<string> = new Set(["E38"]);
 

@@ -17,11 +17,14 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runSpecAudit } from "../../tools/spec_audit_lib.ts";
+import { captureProcessIO } from "../cli_inproc.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = resolve(here, "..", "..");
 const repoRoot = resolve(compilerDir, "..");
 const specAuditScript = join(compilerDir, "tools", "spec_audit.ts");
+const specAuditLibScript = join(compilerDir, "tools", "spec_audit_lib.ts");
 
 interface CliOut {
   readonly code: number;
@@ -29,7 +32,7 @@ interface CliOut {
   readonly stderr: string;
 }
 
-function runAudit(args: readonly string[], scriptPath = specAuditScript, cwd = compilerDir): CliOut {
+function runAuditSubprocess(args: readonly string[], scriptPath = specAuditScript, cwd = compilerDir): CliOut {
   const r = spawnSync(process.execPath, [scriptPath, ...args], {
     cwd,
     encoding: "utf8",
@@ -40,6 +43,14 @@ function runAudit(args: readonly string[], scriptPath = specAuditScript, cwd = c
     stdout: r.stdout ?? "",
     stderr: r.stderr ?? "",
   };
+}
+
+function runAudit(args: readonly string[], scriptPath = specAuditScript, cwd = compilerDir): CliOut {
+  if (scriptPath !== specAuditScript || cwd !== compilerDir) {
+    return runAuditSubprocess(args, scriptPath, cwd);
+  }
+  const { value, stdout, stderr } = captureProcessIO(() => runSpecAudit(args), { cwd });
+  return { code: value, stdout, stderr };
 }
 
 interface Finding {
@@ -219,6 +230,7 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
     try {
       mkdirSync(join(tmp, "compiler", "tools"), { recursive: true });
       cpSync(specAuditScript, join(tmp, "compiler", "tools", "spec_audit.ts"));
+      cpSync(specAuditLibScript, join(tmp, "compiler", "tools", "spec_audit_lib.ts"));
       symlinkSync(join(compilerDir, "src"), join(tmp, "compiler", "src"));
       symlinkSync(join(compilerDir, "node_modules"), join(tmp, "compiler", "node_modules"));
       cpSync(join(repoRoot, "docs", "design", "specs"), join(tmp, "docs", "design", "specs"), { recursive: true });
@@ -292,8 +304,8 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
     }
   });
 
-  test("spec_audit：真实仓库无参 & --json 退出 0，且全部 17 份正式章（R01–R17）受控五维全为 0", () => {
-    const plain = runAudit([]);
+  test("spec_audit：真实仓库无参（真实子进程冒烟）& --json 退出 0，且全部 17 份正式章（R01–R17）受控五维全为 0", () => {
+    const plain = runAuditSubprocess([]);
     assert.equal(plain.code, 0, `真实仓库无参 spec_audit 应退出 0：\n${plain.stderr}`);
     const js = runAudit(["--json"]);
     assert.equal(js.code, 0, `真实仓库 --json spec_audit 应退出 0：\n${js.stderr}`);
