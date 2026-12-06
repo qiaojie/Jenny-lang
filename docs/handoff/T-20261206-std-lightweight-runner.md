@@ -137,3 +137,18 @@
   - `node compiler/tools/docs_audit.ts --all`：✅ 退出码 `0`。
 - **任务日志**：[`docs/log/tasks/T-20261206-std-lightweight-runner.md`](../log/tasks/T-20261206-std-lightweight-runner.md)
 - **台账与未做**：无需更新台账；不改 `tools/orchestrator/state_machine.ts` / `std_telemetry.ts`；`docs/plan/todo.md` §4.4 切片 `B` 勾选留待独立验收线收尾。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-06；验收对象 `9b49d6f8`；报告 [`2026-12-06_std_lightweight_runner_acceptance.md`](../tests/2026-12-06_std_lightweight_runner_acceptance.md)
+- **实测：** 主控事实块 `regress --full` 47/47（`E16x` 5 遍 0 差异）、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `640635000` 健全性 0/0（GC 审计 1 条为既有 `D384`）；验收线导出副本 `std_test_test` 23/23、`tools` 类型检查 0 错误；13 条留出探针（H01–H13）全部符合；未发现本单健全性缺陷。
+- **退回原因（漏测，`test_gap`）：** 撤回变异 V4（规模点不再逐点独立 `load()`，改为共享同一个 `Loaded`）和 V5（C4 反向传递闭包退化为只取直接下游）下，`std_test_test.ts` 仍 23/23 全绿。两项都是交接单明文要求的行为（前序复核告知第 1 条与 §1.4 第 4 条；§1.2 第 2 条 Step 4）。实现本身经留出探针 H13、H08 核对正确。
+- **返工清单：**
+  1. `std_test_test.ts` 补规模点隔离锁：超预算点放在非末位（如首位），断言其余点全部 `pass`、只有该点 `aborted_timeout`、退出 0；要求 V4 变异下变红（参照探针 H13）。
+  2. `std_test_test.ts` 补两跳下游锁（`c → b → a`，只有 `c` 能抓到 `a` 的改坏），断言 `checked_modules` 含 `c`、`failed_modules` 只有 `c`、退出 1；要求 V5 变异下变红（参照探针 H08）。
+  3. 在导出副本上复跑 V4、V5 两刀并记入任务日志 §5.2，同时更新 `std_test_test` 通过数。
+  4. （建议）V6：目标类型析构效果（`typeDropEff`）路径若可构造则补锁，不可构造在日志注明。
+- **无需改实现代码；** `docs/plan/todo.md` 切片 `B` 待办留待复核轮通过后再勾选。
