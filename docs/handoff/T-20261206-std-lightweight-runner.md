@@ -92,7 +92,7 @@
 1. `node tools/tests/std_test_test.ts` 全部正反例通过（退出码 `0`）；
 2. `npm --prefix tools run typecheck`（Linux/装有 `typescript` 环境）及 `npm --prefix compiler run typecheck` 退出码 `0`；
 3. 受影响工具单测（`orch_std_1_schema_test`、`orchestrator_std_factory_test`、`orch_std_2b_loop_test`）全绿；
-4. `cd compiler && node tools/regress.ts`（含 `E37 state_guard` 与 `E43`）全项通过；`tools/impact_scan.ts` 预测外变化 **0**（`check_file.ts` 零既有行为变化）；
+4. `cd compiler && node tools/regress.ts --full`（本单修改敏感入口 `compiler/src/check_file.ts`〔`E16X_FULL_TRIGGERS`〕，按实施 SOP §5 实施期 G4 与验收期均须跑 `--full`；含 `E37 state_guard` 与 `E43`）与 `node tools/regress.ts --catalog` 全项通过；`tools/impact_scan.ts` 预测外变化 **0**（`check_file.ts` 零既有行为变化）；
 5. 导出副本上执行至少 **3 刀撤回变异**并记入任务日志：① 撤回非 `accepting` 禁挂 `--holdout` 门控（`std_test_test.ts` 变红）；② 撤回规模探针 `StepLimit` 不阻断退出码（改为返 `1`，`std_test_test.ts` 变红）；③ 撤回 `C4` 反向依赖联调（下游破损仍返 `0`，`std_test_test.ts` 变红）；
 6. `node compiler/tools/docs_audit.ts --all` 与 `node tools/preflight.ts --task T-20261206-std-lightweight-runner --base develop` 均退出码 `0`。
 7. **独立验收线收尾**：结论为“已验收”时，按新规则顺手勾选 [`docs/plan/todo.md`](../plan/todo.md) §4.4 中的“切片 `B`”对应待办行。

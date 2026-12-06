@@ -19,7 +19,7 @@
 3. **清理与全切片收敛验证（设计卡 §3.7 B.7 与 §5.3 C.3）**：
    - 清理 `verify/decl_check/` 中已无调用方的死代码与旧补丁注释；
    - 在两个独立 `git archive` 导出副本（切片 C 前基线 vs `C-4` 提交态）上同机串行实测并回填任务日志：
-     1. `cd compiler && node tools/check_perf_guard.ts`（3 次取中位数，对比 `opt16` / `add500` / `meth400`）；
+     1. `cd compiler && node tools/check_perf_guard.ts`（`E38` 已输出进程自身 CPU 时间与墙钟时间双列；各跑 3 次取中位数，同时对比 `opt16` / `add500` / `meth400` 的 CPU 时间与墙钟时间）；
      2. `node tools/spec_corpus.ts --strict`（对比墙钟耗时与进程峰值内存）；
      3. `node tools/ty_audit.ts`（对比总耗时、节点 `typeOf` 求值次数与“时而推不出、时而推得出”计数）；
      4. `python3 docs/tests/patch_census.py compiler <r15-s4-accepted 导出副本>/compiler`（对照设计卡 §5.3 表逐项核实 `T`/`S`/`F`/`W`/`K`/`G` 目标达成情况）。

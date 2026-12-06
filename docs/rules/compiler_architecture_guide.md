@@ -37,7 +37,7 @@ flowchart TD
 ```
 
 ### 关键调度入口
-- **CLI 总入口：** [`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)
+- **CLI 总入口：** [`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)（无条件薄入口）→ [`compiler/src/jenny_cli.ts`](../../compiler/src/jenny_cli.ts)（零副作用主体实现，`runJennySync` / `runJennyCli`；单元测试进程内隔离调用辅助见 [`compiler/tests/cli_inproc.ts`](../../compiler/tests/cli_inproc.ts)）
 - **单文件前端 + 配对 `.jni`/`.jn` 调度：** [`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)（`loadFile` `:88`、`frontendRun` `:123`）
 - **模块语义主干（必读，149 行）：** [`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts)（`checkModuleReport` `:52`）
 - **包与多模块依赖装载：** [`compiler/src/module/package.ts`](../../compiler/src/module/package.ts)（`loadPackage` `:530`、`checkOrphanImpls` `:857`、`checkModuleGraph` `:1011`）
@@ -58,8 +58,8 @@ flowchart TD
 | **`DeclKey` 声明身份键**（[`core/ast.ts`](../../compiler/src/core/ast.ts)、[`sema/type_names.ts`](../../compiler/src/sema/type_names.ts)） | — | S2.1b-4 `D56`（`S2.6-1` 下沉至 `sema/`）。类型 / 值声明的身份是 `<模块键>:<声明名>`：唯一拼法 `declKeyOf` (`ast.ts:170`)，模块键 `moduleKeyOf` (`:175`，无 `module` 头取 `<main>`)，取键唯一入口 `keyOf` (`:183`)，唯一写入点 `stampDeclKey` (`:188`，只由名字解析调用)。检查器内的字符串索引表经 `sema/type_names.ts` 换成“唯一名”：`declKeyOfDecl` (`:44`)、`unameOfKey` (`:39`)，同名异源的唯一名带模块（`Msg~lib·a`）。**约定：** 新建任何按类型 / 声明索引的表都用这两层入口，不按末段裸名（`lastSeg`）建表、也不做路径改写（[`lessons.md`](./lessons.md) 第 13 条）。键里还不含 `pkg_id`（台账 `D60`，S2.1c T3 承接；`declKeyOf` 的注释写明只改这一处） |
 | 中立纯语义层（[`core/gc_type.ts`](../../compiler/src/core/gc_type.ts)、[`sema/type_names.ts`](../../compiler/src/sema/type_names.ts)、[`sema/bound_alias.ts`](../../compiler/src/sema/bound_alias.ts)、[`sema/predicates.ts`](../../compiler/src/sema/predicates.ts)、[`sema/type_subst.ts`](../../compiler/src/sema/type_subst.ts)） | — | `S2.6-1` 下沉，零 `verify/` 检查器依赖，供前端、检查器、降级层 `backend/lower/` 与后端共用；导入方向由 `tools/lower_import_guard.ts`（`E43`）常驻守卫 |
 | [`resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts) | 262 | S2.1b-4 `D48`。**模块路径的单一解析入口** `ModulePaths` (`:49`)：模块限定路径、成员导入名、`import` 本身都在这里逐段解析到蓝图声明，结果只有 `unloaded`（蓝图不可用，外部成员）、`module`、`member`、`missing` 四种；resolver 用它报 `E0347` / `E0350`，把 `DeclRef` 交给 `decl_check`，**`decl_check` 不再自己解析路径**。可见性（`D57`）也在这里判（`pub` / `pkg` / 模块私有） |
-| [`diagnostics/registry.gen.ts`](../../compiler/src/diagnostics/registry.gen.ts) | 生成物 | 全部诊断码真值源（由 `next/08` 经 `registry_sync.ts` 生成，**禁手改**） |
-| [`sema/builtins.gen.ts`](../../compiler/src/sema/builtins.gen.ts) | 生成物 | 内建类型、方法、关联常量真值源（由 `next/10` 经 `builtin_sync.ts` 生成，**禁手改**） |
+| [`diagnostics/registry.gen.ts`](../../compiler/src/diagnostics/registry.gen.ts) | 生成物 | 全部诊断码真值源（由 `R15` 经 `registry_sync.ts` 生成，**禁手改**） |
+| [`sema/builtins.gen.ts`](../../compiler/src/sema/builtins.gen.ts) | 生成物 | 内建类型、方法、关联常量真值源（由 `library/builtin/*.jni` 经 `builtin_sync.ts` 生成并回填 `R17`，**禁手改**） |
 
 ### 2.2 [`frontend/rd_parser.ts`](../../compiler/src/frontend/rd_parser.ts)（1,622 行）行号地标
 
