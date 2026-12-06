@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：008546b5
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h40m（Agent 2h43m + 测试 57m28s）；消耗：agy 2.04M · claude 20.16M ($9.91)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：593e09bf
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h44m（Agent 2h46m + 测试 57m28s）；消耗：agy 2.04M · claude 23.32M ($10.99)
 
 ## 状态迁移
 
@@ -27,6 +27,7 @@
 | 2026-12-06 21:21:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261205-slice-c-2-literals-shells |
 | 2026-12-06 21:36:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261205-slice-c-solver/decisions/T-20261205-slice-c-2-literals-shells_Q2.md |
 | 2026-12-06 21:38:07 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；按推荐收尾 |
+| 2026-12-06 22:18:19 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（4dda8c4b，未推送） |
 
 ## 主控实测
 
@@ -50,6 +51,11 @@
 - 返工单测与语料锁均在 solver.ts 根因处闭环，未改动首轮台账状态（D327/D348/D349 保持“已修，待独立验收”）且未引入额外补丁指标增长（patch_census 与首轮持平）。
 - 按权威设计卡 §3.1.4（数值期望下推 lhs）、R03 §1.2 第三类（同 val a: f64 = 1 & 2）及基线零漂移原则，整数字面量移位进浮点去向（含与 2.5 在数组/壳内合流）统一报 E0339，可空浮点位 val a: f64? = 1 << 1 报 E0345，浮点字面量移位量 1 << 2.5 恢复报 E0313（详见任务日志 §8.1 真值表）。
 - 本轮结构重构净删 solver.ts 47 行，patch_census 与首轮持平无补丁增长；docs/ledger/compiler.md 中 D327/D348/D349 保持“已修，待独立验收”待复核关闭。
+- 新登记 D390（本单引入，经用户 Q2=A 同意留后续单）：移位量是含浮点字面量的 if/match 壳时报 E0345，基线报 E0313；程序仍被拒，不是健全性问题。
+- 基线既有台账仍开放：D388（(1 + 1) ?? 2.5 进 f64 放行、jrt illtyped）与 D389（(1 << x, 2).p0 误报 E0348），建议随切片 C 后续单处理。
+- D327、D348、D349 已追加“已验收（根本）”，总览状态改为“已验收”；docs/plan/todo.md 里没有本单单独的待办行，批次行等 C-3/C-4 完成再勾。
+- 两处补丁性质的修法留档：算术不提升可空守卫（已有语料锁 E0345-N432），以及浮点移位量按语法形状判断（D390），C-3/C-4 改写求解器时应顺带收口。
+- 门禁覆盖面：回归、solver_diff、差分和 fuzz 都没有“移位 × 浮点”和“?? 左侧字面量算术 × 浮点”这两种写法，建议在 E32 转换网格或 fuzz 算子里补上。
 
 ## 流程摩擦
 
