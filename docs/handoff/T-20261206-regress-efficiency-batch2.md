@@ -1,0 +1,42 @@
+# T-20261206-regress-efficiency-batch2：回归效率优化第 2 批（去单测子进程冷启 + 全仓共享检查束）
+
+- **来自 / 交给：** 用户 2026-12-06 拍板合并方向 A 与方向 B 为一单推进 → `agy-code`（实施）→ `claude-acceptance`（独立验收）
+- **分支和起点：** `T-20261206-regress-efficiency-batch2`，起点 `develop` `8ddf1be3`
+- **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261206-regress-efficiency-batch2`（已补链 `compiler/node_modules`）
+- **结构设计卡：** [`docs/plan/2026-12-06_regress_efficiency_batch2_plan.md`](../plan/2026-12-06_regress_efficiency_batch2_plan.md)
+- **落地的提案：** 无
+
+## 要做什么
+
+1. **方向 A（消除单测冗余子进程冷启）**：
+   - 将 `compiler/src/jenny.ts` 拆出无副作用模块 `compiler/src/jenny_cli.ts`（导出 `runJennySync` / `runJennyCli`，零新增模块级可变状态，保持 `E37` 16/16 不变），`jenny.ts` 保持无条件 CLI 入口；
+   - 新增进程内测试捕获辅助 `compiler/tests/cli_inproc.ts` 与 `compiler/tools/spec_audit_lib.ts`；
+   - 将 `E9`（`pkg_identity_tests` / `type_identity_tests` / `gc_policy_tests` / `builtins/run_tests`）、`E20`（`exec_tests`）、`E12`（`spec_audit_tests`）、`E35`（`syntax_tests`）中重复测试语义/运行/审计逻辑的 `spawnSync` / `execFileSync` 改为进程内调用，**每套套件保留 1～2 条真实 CLI 子进程冒烟用例**；
+   - `E13`（`regress.ts` `seed()`）保留全部 20 次真实 `jenny check` 子进程，改为 `Math.min(jobs, 2)` 并发执行。
+2. **方向 B（全仓共享检查束，落实 `todo.md` §5 第 2 条）**：
+   - 新增只读组合运行器 `compiler/tools/corpus_bundle.ts`，一次遍历 3204 共享单元（`E23` / `E31` D33 / `E34` / `E36`）、17 份 `docs/tests/*.cases` 探针（`E33` / `E36`，精确处理 `stripModule`）、3143 格转换网格 v2（`E32` / `E36`）以及剩余 `library`/`benchmarks`（`E36`）；
+   - `regress.ts` 在命中 ≥2 个共享项时默认启用共享束并按原序输出 E1–E47 表行，同时支持 `--no-bundle` 强制独立运行对照；
+   - 所有独立脚本保持单跑能力与原有摘要零变化。
+3. **测试、文档与零差异锁**：
+   - 补齐 `regress_efficiency_test.ts` 专项测试锁（进程内 CLI 与真实 CLI 一致性、共享束 vs `--no-bundle` 逐字零差异、`--no-bundle` 参数解析）；
+   - 同步 `docs/design/specs/tests/regression_catalog.md` 与 `docs/plan/todo.md`（不越权勾选 `- [x]`）；
+   - 完成导出副本 3 刀撤回变异验证、全量门禁与 `preflight.ts`。
+
+## 不做什么
+
+- 不改 `compiler/src/` 的语义检查、降级与运行时逻辑，不新增任何模块级可变状态。
+- 不修改验收线维护的只读脚本 `docs/tests/2026-11-06_conversion_grid_v2_run.ts` 与 `.cases` 探针文件。
+- 不改变任何 E1–E47 门禁项的判定标准与摘要口径。
+
+## 完成标准
+
+1. `npx --prefix compiler tsc -p tools/tsconfig.json` 与 `npm --prefix compiler run typecheck` 均为 0 错误。
+2. `node tools/tests/regress_efficiency_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts` 全绿；`regress.ts --only E23,E31,E32,E33,E34,E36` 与 `--no-bundle` 6 项摘要逐字一致。
+3. 导出副本 3 刀撤回变异（`E36` 冲突、`E34` capability skip、`E31` 探阶段副作用）在共享束路径下精准变红。
+4. `cd compiler && node tools/regress.ts --catalog` 一致，`node tools/regress.ts` 47/47 全绿，`node tools/regress.ts --full`（命中 `src/jenny.ts` / `tools/regress.ts` 敏感入口例外）47/47 + `E16x --full` 全绿，并记录实测提速对照。
+5. `node tools/preflight.ts --task T-20261206-regress-efficiency-batch2 --base develop` 退出码 0。
+
+## 完成后
+
+1. 补全任务日志 `docs/log/tasks/T-20261206-regress-efficiency-batch2.md`（每项标明修法性质），在本文末追加 `## 完成情况汇总`，提交并带 `Agent:`、`Task:` 标记。
+2. 汇报实测结果，交 `claude-acceptance` 独立验收。
