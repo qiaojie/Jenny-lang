@@ -1,7 +1,7 @@
 # 运行期设计 · 06：同步原语、生产等待图死锁检测与双字无锁运行时
 
 > **所属分卷**：`RT-Vol.6`（覆盖 `RT-10` 同步原语、死锁检测与双字无锁槽，`RT-11b` 分相数据并行屏障）
-> **状态**：远期架构草案 v1（2026-10-30 起草；**归属 `v0.4` `libjenny_rt v2`，不纳入 `v0.2` `M0.2.3` 首版同步 C99 评审拍板范围**，待 [`C01`](../candidate/01_concurrency_and_fiber.md) 经 `jrt` `DeterministicSim` 推熟后再审）
+> **状态**：远期架构草案 v1.1（2026-10-30 起草，2026-12-06 清理旧卷名引用；**归属 `v0.4` `libjenny_rt v2`，不纳入 `v0.2` `M0.2.3` 首版同步 C99 评审拍板范围**，待 [`C01`](../candidate/01_concurrency_and_fiber.md) 经 `jrt` `DeterministicSim` 推熟后再审）
 > **关联语言规范**：[`C01`](./../candidate/01_concurrency_and_fiber.md) §4–§11、[`P-08`](../proposal/lock_free_atomic_pointers_proposal.md)、[`P-10`](../proposal/structured_data_parallelism_proposal.md)
 
 ---
@@ -21,7 +21,7 @@ typedef struct jn_shared_ctrl {
 } jn_shared_ctrl_t;
 ```
 
-### 1.2 写锁故障拆栈自动中毒协议（对应 [`next/02`](../candidate/01_concurrency_and_fiber.md) §11）
+### 1.2 写锁故障拆栈自动中毒协议（对应 [`C01` §11](../candidate/01_concurrency_and_fiber.md)）
 
 1. 当任务调用 `s.lock()`（对 `shared(mutex)`）或 `s.write()`（对 `shared(rwlock)`）成功获得可写借用守卫时：
    * 若 `ctrl->poisoned == 1`，立即释放底层锁并返回 `err(SyncError.Poisoned)`；
@@ -34,7 +34,7 @@ typedef struct jn_shared_ctrl {
 
 ## 2. 生产等待图（Wait-For Graph）增量死锁检测器
 
-对应 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §8 的防死锁运行期保障：
+对应 [`C01` §8](../candidate/01_concurrency_and_fiber.md) 的防死锁运行期保障：
 
 ### 2.1 双类节点有向等待图模型
 等待图包含两类执行体节点（Actor Node：纤程 `FiberId` 或 OS 线程 `ThreadId`）与两类锁资源节点（Resource Node：`shared(mutex/rwlock)` 控制块地址或 `AsyncMutex` 地址）：

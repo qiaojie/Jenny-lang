@@ -1,7 +1,7 @@
 # 运行期设计 · 02：同构错误注册表、三级故障拆除与三族类型描述符运行时（Error, Fault & Type Descriptors Runtime）
 
 > **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障拆除引擎、`RT-04` 三族类型描述符与多态分派、`RT-12a` 契约自愈遥测）
-> **状态**：草案 v2（2026-12-06 随 [`P-12 v2`](../proposal/runtime_library_architecture_proposal.md) 全面对齐 `R03`、`R04`、`R15 §4`、`D332`、`B3 K7` 与 `S2.6` 修订，待独立评审）
+> **状态**：草案 v2.1（2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md) 按独立评审 `B.5 #3` / 台账 [`G-59`](../../../ledger/spec_gap_ledger.md) `R-1 = A` 细化故障状态分流，待定点复核）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-0`/`C99-1` 单线程同步底座；§1.3 `ErrorTrace` 与 §2.2 并发子纤程/锁中毒分支由 `JENNY_RT_ENABLE_FIBER` 门控留至 `v0.4`）
 > **关联语言规范**：[`R03` §2–§3](../reference/03_traits_and_generics.md)、[`R04` §1–§6](../reference/04_errors_and_effects.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`C01` §1.5/§11](../candidate/01_concurrency_and_fiber.md)
 
@@ -51,13 +51,17 @@ typedef struct jn_error_variant_desc {
 
 ### 2.1 现行运行期故障三级分类与行为矩阵（已剔除全部退役故障名）
 
-| 故障级别 | 现行注册故障名（[`R15` §4](../reference/15_diagnostics_registry.md)） | `v0.2` / `v0.3` 单线程同步行为 | `v0.4` 并发隔离单元（`panic = contain`）行为 |
+| 故障级别 | 故障名（[`R04` §6.5](../reference/04_errors_and_effects.md) / [`R15` §4](../reference/15_diagnostics_registry.md)） | `v0.2` / `v0.3` 单线程同步行为 | `v0.4` 并发隔离单元（`panic = contain`）行为 |
 | :--- | :--- | :--- | :--- |
-| **致命级 (Fatal)** | `OUT_OF_MEMORY`, `STACK_OVERFLOW`, `HANDLE_POOL_DESTROYING`, `FAULT_DURING_TEARDOWN`, `DOMAIN_SEALED_ACCESS`, `FFI_BOUNDARY_FAULT` *(v0.3)* | 输出零裸地址结构化诊断 → 立即终止进程（`abort` / 非零退出），不执行进一步拆栈 | 同左立即终止进程（进程或域不变量已不可信，不可包含） |
+| **致命级 (Fatal)** | `OUT_OF_MEMORY`, `STACK_OVERFLOW`, `HANDLE_POOL_DESTROYING`, `FAULT_DURING_TEARDOWN` *(G-59)*, `FFI_BOUNDARY_FAULT` *(v0.3)*, `DOMAIN_SEALED_ACCESS` *(v0.4，@tls static / FiberLocal 受 E0109 门禁)* | 输出零裸地址结构化诊断 → 立即终止进程（`abort` / 非零退出），不执行进一步拆栈 | 同左立即终止进程（进程或域不变量已不可信，不可包含） |
 | **可恢复级 (Recoverable)** | `INTEGER_OVERFLOW`, `DIVIDE_BY_ZERO`, `INDEX_OUT_OF_BOUNDS`, `BAD_LENGTH`, `CONTRACT_VIOLATION`, `REFCOUNT_OVERFLOW`, `RUNTIME_BORROW_VIOLATION`, `ARENA_STALE_ACCESS`, `BORROW_COUNT_OVERFLOW` *(另 `DEADLOCK_DETECTED` 归 v0.4)* | • **普通 `main` 入口**：打印诊断后终止进程；<br>• **`jenny test --backend=c99` 单测域隔离**：若 `in_teardown == 0`，沿当前单测域 `cleanup_top` LIFO 清理局部与守卫并执行域退出第 2～7 步后标记该 `test` 故障；**若 `in_teardown > 0`，立即升格为致命级 `FAULT_DURING_TEARDOWN`！** | 若在根域主线程：终止进程；若在子纤程 / `SyncContext` / `WorkPool` 任务且 `in_teardown == 0`：执行隔离单元拆除，向父级汇交 `TaskError.Faulted` |
-| **轻微级 (Minor)** | `HANDLE_DESTROY_WITH_LIVE_GUARD`, `GC_CYCLE_LEAK_DETECTED` | 写入诊断事件流并**继续正常执行**（测试运行器开启 `--strict-handles` 或 `--strict-gc-cycles` 时在测试收尾判为失败） | 同左写诊断事件并继续执行 |
+| **轻微级 (Minor)** | `HANDLE_DESTROY_WITH_LIVE_GUARD`, `GC_CYCLE_LEAK_DETECTED` *(G-59)* | 写入诊断事件流（`diag_event`）并**继续正常执行**（测试运行器开启 `--strict-handles` 或 `--strict-gc-cycles` 时在测试收尾判为失败） | 同左写诊断事件并继续执行 |
 
-> **注（`P-38 Q16 = A`）**：`R15 §4` 中的 `EXCLUSIVE_VIOLATION` 明确仅为 `jrt` 参考执行的独占视图标签栈预言机故障，**C99 原生后端不维护切片标签栈、不发射该故障**。同时历史旧名 `STACK_ALLOC_FAILED`、`ARENA_BORROW_VIOLATION`、`REFCOUNT_SATURATED` 均已退役，严禁在 `libjenny_rt` 中出现。
+> **故障状态分流说明（`P-38 Q16 = A` + 台账 [`G-59`](../../../ledger/spec_gap_ledger.md) `R-1 = A`）**：
+> 1. 内建 `FaultCode` 枚举共 17 个非退役变体，`libjenny_rt` 对全部 17 项均提供 `FaultCode.name()` 字符串映射；
+> 2. `DOMAIN_SEALED_ACCESS` 仅在访问已封闭的 `@tls static` / `FiberLocal` 时触发，现行受 `E0109` 门禁归属 `v0.4`（`R15 §4` 状态维持 `vnext`），`v0.2`/`v0.3` 运行期不触发；
+> 3. `FAULT_DURING_TEARDOWN` 与 `GC_CYCLE_LEAK_DETECTED` 在 `R04 §6.5–§6.6` 及 `R13 §10–§11` 现行正文中已生效并在 `jrt` 验收，按用户裁定 `R-1 = A` 随 `P-12` 整案拍板在 `R15 §4` 由 `vnext` 翻转为 `现行`；
+> 4. `EXCLUSIVE_VIOLATION` 明确仅为 `jrt` 参考执行的独占视图标签栈预言机故障，**C99 原生后端不发射该故障**（因此 `libjenny_rt v1` 在 `v0.2` 活跃发射其余 **14 项**故障）；已退役旧名 `STACK_ALLOC_FAILED`、`ARENA_BORROW_VIOLATION`、`REFCOUNT_SATURATED` 严禁出现。
 
 ### 2.2 同步清理帧链与拆除期二次故障升格协议（`D332` + `B3 K7`）
 
