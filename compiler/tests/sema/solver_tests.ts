@@ -17,6 +17,7 @@ import { resetCompilerState } from "../../src/state_reset.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
 import { probeBegin, probeEnd } from "../../src/verify/skip_audit.ts";
 import { createDeclCheckCtx, type DeclCheckCtx } from "../../src/verify/decl_check/context.ts";
+import { inSettleExtent, settleOptChains } from "../../src/verify/decl_check/synth.ts";
 import { E0312, E0313, E0345, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
 import { showType } from "../../src/verify/decl_check/ctfe.ts";
 import { patOfType } from "../../src/verify/decl_check/impl_pat.ts";
@@ -1796,6 +1797,22 @@ test("C-4 D139（M4-2 锁）：深层方法链 1000 层、字段链 2000 层与�
     `fn f(r: R) -> i64 ! E { return r${".get()?.next".repeat(800)}.v }\nfn main() -> i64 { return 0 }\n`;
   const r4 = checkDeclOnly(resOpt1200, "d139_res_opt800.jn");
   assert.deepEqual(r4.diags, [], "800 层 T ! E 传播可空链（settleOptChains 改写）应零诊断且不爆栈");
+
+  // 直接锁死 settleOptChains 显式栈（12000 层深链，切回递归 visit 必爆 RangeError，对应撤回刀 M4-2）
+  const baseOpt = coreOf(
+    parseTokens(lex("struct N { next: N?, v: i64 }\nfn f(n: N?) -> i64? { return n?.v }\n", "d139_settle_12k.jn").tokens, "d139_settle_12k.jn").file,
+  );
+  const dcOpt = createDeclCheckCtx(baseOpt, [], [], new Map());
+  const fnOpt = baseOpt.items[1] as Extract<(typeof baseOpt.items)[number], { kind: "FnDecl" }>;
+  const retOpt = fnOpt.body!.stmts[0] as Extract<NonNullable<typeof fnOpt.body>["stmts"][number], { kind: "ReturnStmt" }>;
+  const outerOpt = retOpt.value as Extract<Expr, { kind: "OptChainExpr" }>;
+  let curOpt: Expr = outerOpt.target;
+  for (let i = 0; i < 12000; i++) {
+    curOpt = { kind: "OptChainExpr", target: curOpt, name: "next", span: curOpt.span } as Expr;
+  }
+  (outerOpt as { target: Expr }).target = curOpt;
+  const optEnv = new Map<string, TypeExpr>([["n", fnOpt.params[0]!.type!]]);
+  inSettleExtent(dcOpt, () => settleOptChains(dcOpt, outerOpt, optEnv));
 });
 
 console.log(`求解器底座单测：${passed} 项全部通过。`);
