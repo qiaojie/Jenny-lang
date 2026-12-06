@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { isImpactNeutralPath, isRegressNeutralPath, impactTreeKey } from "../lib/neutral_paths.ts";
 import { impactCacheArgs, runPreflight } from "../preflight.ts";
-import { formalCacheUsable, impactCacheUsable, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
+import { extractRegressTimingBody, formalCacheUsable, impactCacheUsable, runPreflightGate, type GateEnv } from "../orchestrator/gates.ts";
 import { startVerifyServer, runVerifyClient, VERIFY_TOKEN_ENV, VERIFY_URL_ENV } from "../orchestrator/verify_rpc.ts";
 import { promptImplementing } from "../orchestrator/prompts.ts";
 import { createContext, runBatch } from "../orchestrator/state_machine.ts";
@@ -776,6 +776,40 @@ try {
     pImpl.includes("默认不跑 --full") &&
     pImpl.includes("docs/orchestrator/batches/B-20261206-p/fuzz_seeds.json"),
     pImpl.slice(pImpl.indexOf("收尾必做"), pImpl.indexOf("收尾必做") + 1400));
+
+  // -------------------------------------------------------------------------
+  // [9] 回归测试耗时结果输出到 .orchestrator/logs/<batchId>/regress_timings.log
+  // -------------------------------------------------------------------------
+  console.log("\n[9] 回归测试耗时结果持久化日志（regress_timings.log）");
+  const sampleOut = [
+    "无关前置输出",
+    "| # | 项 | 结果 | 耗时 | 摘要 |",
+    "| :-: | :--- | :-: | --: | :--- |",
+    "| E1 | 词法 | ✅ | 0.4s | 10 passed |",
+    "| E20 | 参考执行 | ✅ | 24.5s | 200 passed |",
+    "",
+    "47 / 47 项通过；摘要与回测清单 §1 基线逐项对照。总耗时 240.4 秒（并发 2）。",
+  ].join("\n");
+  const body = extractRegressTimingBody(sampleOut);
+  expect("extractRegressTimingBody 完整保留表格头、全部套件行与总耗时汇总行，过滤无关杂项",
+    !body.includes("无关前置输出") && body.includes("| # | 项 |") && body.includes("| E1 |") && body.includes("| E20 |") && body.includes("总耗时 240.4 秒"),
+    body);
+
+  const timingLogFile = join(e2eRoot, ".orchestrator", "logs", "B-20261206-v", "regress_timings.log");
+  const timingLogText = existsSync(timingLogFile) ? readFileSync(timingLogFile, "utf8") : "";
+  expect("端到端运行自动写出 .orchestrator/logs/<batch>/regress_timings.log，覆盖 VERIFY 失败/通过、PREFLIGHT 复用与 ACCEPTING E16x，并回写自检分步耗时",
+    existsSync(timingLogFile) &&
+    timingLogText.includes("T-20261206-v | VERIFY |") &&
+    timingLogText.includes("| E20 | 诊断回归 | ❌ | 1.0s |") &&
+    timingLogText.includes("| E1 | 词法 | ✅ | 0.1s |") &&
+    timingLogText.includes("47 / 47 项通过") &&
+    timingLogText.includes("T-20261206-v | PREFLIGHT |") &&
+    timingLogText.includes("♻ 复用") &&
+    timingLogText.includes("T-20261206-v | ACCEPTING |") &&
+    timingLogText.includes("E16x") &&
+    logs.some((l) => l.includes("回归耗时明细：.orchestrator/logs/B-20261206-v/regress_timings.log")) &&
+    (tv.measurements["自检分步耗时"] ?? "").includes("regress"),
+    timingLogText + "\n---\n" + JSON.stringify(tv.measurements));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

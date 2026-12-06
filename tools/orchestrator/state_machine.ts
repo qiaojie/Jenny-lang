@@ -1343,6 +1343,11 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
   }
 }
 
+/** 批次回归测试耗时明细日志路径（与 daemon.log 同目录）：.orchestrator/logs/<batchId>/regress_timings.log */
+function regressTimingsLogPath(ctx: OrchContext): string {
+  return join(orchDir(ctx.root), "logs", ctx.spec.batch_id, "regress_timings.log");
+}
+
 async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
   const wt = wtOf(t);
@@ -1370,7 +1375,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
     const headSha = headOf(wt);
     const shortSha = shortOf(headSha);
     const timings: GateTiming[] = [];
-    const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[实施自检] " + s), timings };
+    const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[实施自检] " + s), timings, regressLogPath: regressTimingsLogPath(ctx), stageLabel: "VERIFY" };
     const t0 = nowOf(ctx).getTime();
     const g = await withHeavyGateLock(
       ctx.root,
@@ -1397,6 +1402,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
 
     verifyMsInTurn += elapsedMs;
     t.testMsTotal = (t.testMsTotal ?? 0) + elapsedMs;
+    if (timings.length > 0) t.measurements["自检分步耗时"] = renderTimings(timings);
 
     // 提交漂移双保险防线：结束时再次比对 HEAD 与工作区洁净，任何漂移或脏改动均失败关闭、不入账
     const headNow = headOf(wt);
@@ -1552,7 +1558,7 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const d = defaultsOf(ctx, t.id);
   // 主控每条命令的命令行与耗时写进运行日志（T-20261130-orch-step-timing）
   const timings: GateTiming[] = [];
-  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[预检] " + s), timings };
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[预检] " + s), timings, regressLogPath: regressTimingsLogPath(ctx), stageLabel: "PREFLIGHT" };
   alignBaseBeforePreflight(ctx, t);
   const t0 = nowOf(ctx).getTime();
   const g = await withHeavyGateLock(
@@ -1945,7 +1951,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
 
   const tip = headOf(wt);
   const factTimings: GateTiming[] = [];
-  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[验收事实] " + s), timings: factTimings };
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[验收事实] " + s), timings: factTimings, regressLogPath: regressTimingsLogPath(ctx), stageLabel: "ACCEPTING" };
   // fuzz 种子：按 batch_id 派生号段，登记进本批次登记表（并行批次不撞号、不改同一文件）
   const seedRel = batchSeedsRel(ctx.spec.batch_id);
   const seedFile = join(wt, seedRel);

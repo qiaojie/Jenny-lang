@@ -11,15 +11,15 @@
 // ============================================================================
 
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isImpactNeutralPath, isRegressNeutralPath } from "../lib/neutral_paths.ts";
 import { formalModeFor, git, impactCacheArgs, parsePredict, type Predict } from "../preflight.ts";
 import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.ts";
 import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
-import { formatDurationMs } from "./plan_sync.ts";
+import { formatDurationMs, formatLocalTime } from "./plan_sync.ts";
 import { readTaskAttempts, summarizeCoderMetrics, type CoderMetricsSummary } from "./std_telemetry.ts";
 import { isFormalItemState, isPreflightFormalSummary, isPreflightImpactSummary, type FormalItemState, type PreflightFormalSummary, type PreflightImpactSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
@@ -40,6 +40,10 @@ export interface GateEnv {
   readonly log?: (s: string) => void;
   /** 分步计时的收集表（主控每条命令 / 导出各记一条）；不给时各门禁自建，只用于日志汇总 */
   readonly timings?: GateTiming[];
+  /** 回归测试耗时明细日志文件绝对路径（如 .orchestrator/logs/<batchId>/regress_timings.log）；提供时每次实跑/复用/跳过回归均追加记录 */
+  readonly regressLogPath?: string;
+  /** 写入回归耗时日志时的阶段标签（如 VERIFY / PREFLIGHT / ACCEPTING） */
+  readonly stageLabel?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -115,6 +119,59 @@ export function preflightItemTimes(report: unknown): string {
     if (typeof o["durationMs"] === "number" && Number.isFinite(o["durationMs"])) rows.push({ id: o["id"], name: o["name"], ms: o["durationMs"] as number });
   }
   return rows.sort((a, b) => b.ms - a.ms).map((r) => String(r.id) + " " + String(r.name) + " " + formatDurationMs(r.ms)).join(" · ");
+}
+
+/** 从 regress.ts 标准输出提取完整分项耗时表与汇总行（保留全部 E1–E47 / E16x 表格行及总耗时行） */
+export function extractRegressTimingBody(stdout: string): string {
+  const out: string[] = [];
+  for (const raw of stdout.split("\n")) {
+    const line = raw.trimEnd();
+    if (/^\|\s*(?:#|:-+|E\d+[a-z]*)\s*\|/.test(line) || /\d+\s*\/\s*\d+\s*项通过/.test(line) || /总耗时\s+\d/.test(line)) {
+      out.push(line);
+    }
+  }
+  return out.join("\n");
+}
+
+/** 将一次回归测试（实跑 / 复用 / 跳过）的耗时结果追加到批次回归耗时日志文件，便于用户直接查看 */
+export function appendRegressTimingLog(
+  env: GateEnv,
+  entry: {
+    readonly taskId: string;
+    readonly commit: string;
+    readonly mode: string;
+    readonly code: number | null;
+    readonly ms: number;
+    readonly stdout?: string;
+    readonly note?: string;
+  },
+): void {
+  const p = env.regressLogPath;
+  if (p === undefined || p === "") return;
+  try {
+    mkdirSync(dirname(p), { recursive: true });
+    const stage = env.stageLabel ?? "GATE";
+    const sha = entry.commit === "" ? "—" : entry.commit.slice(0, 8);
+    const codeText = entry.code === null ? "异常" : String(entry.code);
+    const lines: string[] = [
+      "================================================================================",
+      `[${formatLocalTime(new Date().toISOString())}] ${entry.taskId} | ${stage} | ${sha} | ${entry.mode} | 退出码 ${codeText} | 墙钟 ${formatDurationMs(entry.ms)}`,
+    ];
+    if (entry.note !== undefined && entry.note !== "") lines.push(entry.note);
+    if (entry.stdout !== undefined && entry.stdout !== "") {
+      const slow = slowestRegressSuites(entry.stdout);
+      if (slow !== "") lines.push("最慢 5 项：" + slow);
+      const body = extractRegressTimingBody(entry.stdout);
+      if (body !== "") {
+        lines.push("--------------------------------------------------------------------------------");
+        lines.push(body);
+      }
+    }
+    lines.push("");
+    appendFileSync(p, lines.join("\n") + "\n", "utf8");
+    const rel = relative(env.repoRoot, p);
+    env.log?.("↳ 回归耗时明细：" + (rel !== "" && !rel.startsWith("..") ? rel : p));
+  } catch { /* 写日志失败不阻断门禁 */ }
 }
 
 const tail = (s: string, n = 40): string => {
@@ -354,6 +411,7 @@ export async function runPreflightGate(env0: GateEnv, o: {
     }
     if (sw.skip) {
       env.log?.("⏭ regress：按批次开关 skip_regress 跳过（改动 " + changedCount + " 个文件都不在回归输入范围）");
+      appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "skip_regress", code: 0, ms: 0, note: "⏭ 改动 " + changedCount + " 个文件均为回归中性路径，跳过全量 regress" });
       const cat0 = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
       const drift0 = checkWorktreeDrift(o.worktree, headBefore);
       if (drift0 !== null) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", tail: drift0, ...voidNote };
@@ -367,6 +425,7 @@ export async function runPreflightGate(env0: GateEnv, o: {
       if (ru.ok && /^[0-9a-f]{40}$/.test(headBefore)) {
         const short = prev.headCommit.slice(0, 8);
         env.log?.("♻ regress：复用 " + short + " 的全绿结果（其后改动 " + ru.files.length + " 个文件都不在回归输入范围）");
+        appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "regress（复用）", code: 0, ms: 0, note: "♻ 复用 " + short + " 的全绿结果（" + prev.summary + "；其后仅改 " + ru.files.length + " 个回归中性文件）" });
         const catR = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
         const text = prev.summary + "（复用 " + short + "）";
         const driftR = checkWorktreeDrift(o.worktree, headBefore);
@@ -376,9 +435,11 @@ export async function runPreflightGate(env0: GateEnv, o: {
       }
     }
     const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts", t);
+    const rgMs = env.timings[env.timings.length - 1]?.ms ?? 0;
     const slow = slowestRegressSuites(rg.stdout);
     if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
+    appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "node tools/regress.ts", code: rg.code, ms: rgMs, stdout: rg.stdout, note: "汇总：" + rs.text });
     const driftRg = checkWorktreeDrift(o.worktree, headBefore);
     if (driftRg !== null) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: driftRg, ...voidNote };
     if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...pfs, ...voidNote };
@@ -742,10 +803,20 @@ export async function computeAcceptanceFacts(
     }
     if (sw.skip) {
       env.log?.("⏭ regress（" + xLabel + "）：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
+      appendRegressTimingLog(env, { taskId: o.task.id, commit: o.tip, mode: "skip_regress（" + xLabel + "）", code: 0, ms: 0, note: "⏭ 改动 " + changed.length + " 个文件均为回归中性路径，跳过全量回归与 E16x" });
       facts.regressFull = { code: 0, mode: xMode, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
     } else if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && regressReusable(o.worktree, pr.headCommit, o.tip).ok) {
       const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check" + xSpecArgs, t);
+      const xMs = env.timings[env.timings.length - 1]?.ms ?? 0;
       const last = (x.stdout.trim().split("\n").pop() ?? "").trim();
+      appendRegressTimingLog(env, {
+        taskId: o.task.id,
+        commit: o.tip,
+        mode: "E16x 交叉校验（" + xLabel + "；复用 " + pr.headCommit.slice(0, 8) + " 全量）",
+        code: x.code,
+        ms: xMs,
+        note: "♻ 全量分项复用 " + pr.headCommit.slice(0, 8) + "（" + pr.summary + "）；E16x 摘要：" + (last === "" ? "（无）" : last),
+      });
       const e16x = { id: "E16x", name: "语料交叉校验（" + xLabel + "）", ok: x.code === 0, detail: last };
       facts.regressFull = {
         code: x.code === 0 ? 0 : 1,
@@ -756,11 +827,14 @@ export async function computeAcceptanceFacts(
       };
     } else {
       const rg = await timedCmd(env, "regress " + xLabel, compilerDir, "node tools/regress.ts " + xLabel, t);
+      const rgMs = env.timings[env.timings.length - 1]?.ms ?? 0;
       const slow = slowestRegressSuites(rg.stdout);
       if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
+      const rs = regressSummary(rg.stdout);
+      appendRegressTimingLog(env, { taskId: o.task.id, commit: o.tip, mode: "node tools/regress.ts " + xLabel, code: rg.code, ms: rgMs, stdout: rg.stdout, note: "汇总：" + rs.text });
       const suites = parseRegressSuites(rg.stdout);
-      facts.regressFull = { code: rg.code, mode: xMode, summary: regressSummary(rg.stdout).text, suites };
-      if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, mode: xMode, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
+      facts.regressFull = { code: rg.code, mode: xMode, summary: rs.text, suites };
+      if (rg.code === 0 && !rs.ok) { facts.regressFull = { code: 1, mode: xMode, summary: "汇总行不是全绿：" + rs.text, suites }; }
     }
     const cat = await timedCmd(env, "regress --catalog", compilerDir, "node tools/regress.ts --catalog", t);
     facts.catalog = { code: cat.code };

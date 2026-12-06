@@ -119,7 +119,8 @@ flowchart TB
   runtime/<batch-id>.json            # 后台进程心跳与崩溃告警去重记录（供 watch 巡检）
   runtime/timeout_<task-id>.json     # 软超时宽限期用户指令 IPC（kill / extend）
   schemas/agent_receipt.schema.json  # 运行期落盘的回执 JSON Schema 备查
-  logs/<batch-id>/daemon.log         # 后台模式主控日志（含 PREFLIGHT / ACCEPTING 主控每条命令的命令行、目录、退出码与耗时）
+  logs/<batch-id>/daemon.log         # 后台模式主控日志（含 VERIFY / PREFLIGHT / ACCEPTING 主控每条命令的命令行、目录、退出码与耗时）
+  logs/<batch-id>/regress_timings.log # 回归测试完整分项耗时明细日志（VERIFY / PREFLIGHT / ACCEPTING 实跑、复用、跳过按时间追加）
   logs/<batch-id>/<task-id>/         # 每次 Agent 调用的脱敏 stdout / stderr / receipt.json
   std_runs/<batch-id>/<task-id>/     # std_factory 遥测（attempts.jsonl、snapshots/、conversations/、acceptance_frictions.jsonl）
 ```

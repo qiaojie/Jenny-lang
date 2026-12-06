@@ -277,6 +277,7 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     out([
       "已在后台启动批次 " + batchId + "（PID " + spawned.pid + "）。",
       "后台日志：" + logRel,
+      "回归耗时日志：.orchestrator/logs/" + batchId + "/regress_timings.log",
       "查看进度：node tools/orchestrator.ts status " + batchId + "  （或无参数 status 总览全部活跃批次）",
     ].join("\n"));
     return 0;
