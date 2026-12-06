@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-3-single-pass-inst；最新提交：098b9f2e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h41m（Agent 1h14m + 测试 27m12s）；消耗：agy 1.47M · claude 1.65M ($1.30)
+- 工作分支：orch/T-20261205-slice-c-3-single-pass-inst；最新提交：dcc113a9
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h1m（Agent 1h33m + 测试 28m21s）；消耗：agy 1.47M · claude 13.34M ($6.65)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-06 22:34:01 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-06 23:53:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 64931e50 |
 | 2026-12-07 00:00:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-3-single-pass-inst |
+| 2026-12-07 00:20:27 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -25,7 +26,12 @@
 - verify：通过 @78143758（第 3 次，674.0s；regress 47/47）
 - 预检分步耗时：preflight 3m4s · regress 3m51s · regress --catalog 0s；合计 6m55s
 - preflight：退出码 0；regress 47/47；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 37s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 28s；合计 1m8s
+- regress --full --fast：47/47（全量复用 PREFLIGHT 在 098b9f2e 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 78 | 29 | 5（-4） | 243（-19） | 127 | 47 | 12 |
+- impact_scan：可比 8279 个，预测外 0 处
+- fuzz：种子 464971007，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
