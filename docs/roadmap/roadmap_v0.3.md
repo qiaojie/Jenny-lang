@@ -2,7 +2,7 @@
 
 > **版本代号**：`v0.3.0` (`Jenny-Std v1`: C FFI Host Bridge, First-Edition Standard Library & Synchronous PL-LLM Empirical Evaluation)
 > **版本状态**：**待启动（前置条件：`v0.2` 阶段 `S2` 同步存储域及第一版 C99 后端 / `libjenny_rt v1` 独立复验准出）**
-> **对齐提案与纪律**：汇合 [`P-02`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)（C FFI 与 `next/06` 闭环）、批次 2D 语言表面与核心容器提案（[`P-03 Part B & §5`](../design/archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)、[`P-05`](../design/archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)、[`P-06`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-18`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)、[`P-23`](../design/specs/proposal/builtin_iteration_declaration_proposal.md)）、[`P-11 层一`](../design/specs/proposal/portable_simd_support_proposal.md)（`restrict` 导出），并恢复激活 [`project_discipline.md`](../rules/project_discipline.md) 第 1、2 条标准库四阶闭环与五大实证指标纪律。
+> **对齐提案与纪律**：汇合已整案拍板的 [`P-02 v3.2`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)（C FFI、`raw T` 统一、`@unsafe_api` 与 `C02 → R18` 闭环）、[`P-39 v1.2`](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md)（`InlineBuf<T, N>`、`into_iterate` 消费迭代与 `Phantom<T>`；两者具体六切片排期见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)）、批次 2D 语言表面与核心容器提案（[`P-03 Part B & §5`](../design/archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)、[`P-05`](../design/archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)、[`P-06`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-18`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)、[`P-23`](../design/specs/proposal/builtin_iteration_declaration_proposal.md)）、[`P-11 层一`](../design/specs/proposal/portable_simd_support_proposal.md)（`restrict` 导出），并恢复激活 [`project_discipline.md`](../rules/project_discipline.md) 第 1、2 条标准库四阶闭环与五大实证指标纪律。
 > **核心定位**：在 `v0.2` 已建成可靠的同步 C99 原生后端与 `libjenny_rt v1` 的基础上，**暂不引入多线程与异步状态机**，先打通 `next/06` C FFI 与同步宿主 OS 抽象层（PAL），全力建设并原生验证 **第一版官方标准库 `library/std`（容器、字符串与格式化、同步流式与宿主 I/O、编解码）**；在真实系统级标准库负载上兑现静态检查消除优化，并完成首轮 **Jenny vs Rust vs Go 同模型跨语言反事实实证与 `-O3` 原生性能对标**。
 > **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **上一版本**：[`roadmap_v0.2.md`](./roadmap_v0.2.md) · **下一版本**：[`roadmap_v0.4.md`](./roadmap_v0.4.md)
 
@@ -26,7 +26,7 @@
 flowchart TB
     subgraph Track1["第一轨：FFI 宿主桥接、第一版官方标准库与原生静态优化轨"]
         direction LR
-        S1["M0.3.1\n表面增量与 next/06 C FFI 闭环\n【iter fn/yield + 枚举判别值 + StringBuf\nP-02 raw T / @repr(C) + 同步宿主 PAL】"]
+        S1["M0.3.1\n表面增量、容器扩展与 C02->R18 C FFI 闭环\n【P-39 InlineBuf/into_iterate/Phantom + P-23 yield\nP-18 枚举 + P-06 StringBuf + P-02 v3.2 FFI-1~4 & PAL】"]
         S2["M0.3.2\n第一版官方标准库 library/std v1\n【容器 HashMap/VecDeque/LRU + 文本格式化\n同步宿主 io/fs/net/time/env/process】"]
         S3["M0.3.3\n静态检查消除优化与包构建增强\n【Arena 品牌消检 + GC 守卫/RC 静态消除\nP-11 restrict 导出 + spindle 多包支撑】"]
         S1 ==> S2 ==> S3
@@ -49,18 +49,19 @@ flowchart TB
 
 ## 3. `v0.3` 核心里程碑拆解
 
-### 3.1 `M0.3.1`：语言表面增量与 `next/06` C FFI / 同步宿主 PAL 闭环
+### 3.1 `M0.3.1`：语言表面增量、自定义容器底座（`P-39`）与 `C02 → R18` C FFI / 同步宿主 PAL 闭环（`P-02`）
 
-为标准库建设扫清全部语法、内建与底层系统调用前置：
+为标准库 Wave 1B 与进阶容器扫清全部语法、内建与底层系统调用前置（`P-02 v3.2` 与 `P-39 v1.2` 的六切片排期与防撞规则详见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
 
-* **语言表面与迭代协议收口（原阶段 2 批次 2D 统一原生落地）**：
-  * **借用迭代协议原位展开（`P-23` 第 3 步）**：完成 `next/00 §7` 纸面推演，放开 `iter fn` / `yield` 并在检查器、`jrt` 与 C99 后端同步实现原位展开及 `break`/`return`/`raise` 逆序清理；
+* **语言表面、容器扩展底座与迭代协议收口（原阶段 2 批次 2D + `P-39 v1.2` 统一全栈落地）**：
+  * **定容内联连续缓冲（`P-39` 切片 `P39-1`）**：落地 `InlineBuf<T: NonView, const N: isize>`（恒 `UniqueMove`、`push`/`try_push -> SlotPut<T>`、`[0, len)` 活前缀 GC 复合根扫描与 C99 内联生成），解锁纯安全层结构体布局 `ArrayVec` / `SmallVec` / 紧凑 B-Tree 节点；
+  * **借用与消费双轨迭代协议原位展开（`P-23` 第 3～5 步 + `P-39` 切片 `P39-2`）**：放开 `iter fn` / `yield` 借用遍历，并同步落地 `into_iterate(own self)` 消费遍历协议（含 `yield own` 与提前退出逆序残余槽位析构），在检查器、`jrt` 与 C99 后端一次性打穿；
   * **系统枚举增强（`P-18 v3`）**：落地无载荷 `enum : IntType` 底层定宽整数绑定、显式判别值（`= ConstExpr`）与 `.as<Int>()` / `.try_as<Enum>()` 安全互转；
-  * **文本字面量与格式化底座（`P-05 §3.2.2` & `P-06`）**：修订拍板并落地多行字符串（`"""..."""`）、原始字符串（`r"..."`）、`String` UTF-8/UTF-16 转换 API，以及 `StringBuf`（预置 `ptr - 8` RC 头实现 `into_string` $O(1)$ 零拷贝冻结）与编译期展开的 `Format` 契约。
-* **`next/06` 域际边界闭环与同步宿主 PAL（`P-02` & `runtime/07` 同步部分）**：
-  * 评审拍板并合入 `P-02`：落地 `raw T` / `raw(mut) T` / `raw? T`、`uncheck(ffi)` 借用冻结窗口、`@repr(C)` 与 `FfiSafe(T)` 准入检查（`E0601`）、`[ffi]` 链接审计及 `@export_c` C 头文件导出；同步合入 Windows `WCStr` 桥接（`P-05`）及经推演的清理机制（若 `P-19` `defer` 独立成案拍板）；
-  * 在 `libjenny_rt` 中实现 `@extern("C")` 回调故障防火墙与跨平台同步宿主 OS PAL（文件描述符、标准流、单调/挂钟时钟、环境变量、子进程、阻塞套接字）；
-  * **规范里程碑**：`next/06` 通过独立复验正式升格为 **现行**。
+  * **文本字面量与格式化底座（`P-06`）**：修订拍板并落地多行字符串（`"""..."""`）、原始字符串（`r"..."`）、`StringBuf`（预置 `ptr - 8` RC 头实现 `into_string` $O(1)$ 零拷贝冻结）与编译期展开的 `Format` 契约。
+* **`C02 → R18` 外源内存与 C FFI 闭环及同步宿主 PAL（`P-02 v3.2` `FFI-1`～`4` + `P-39` `P39-3` + `RT-Vol.7` 同步部分）**：
+  * 按已整案拍板的 `P-02 v3.2` 分 `FFI-1`～`FFI-4` 四切片递进落地：退役内部 `ptr<T>` 合并为 `RawPtr<T>` / `RawMutPtr<T>`（内层 `NonView` + 关 `D385`）、同步落地 `Phantom<T: NonView>`（`P39-3`）、块级词法强制 `mask [Unsafe]` + 声明级 `@unsafe_api("前置条件")`（含三条边界防漏细则）、`std.ffi` 宿主锚定与裸槽原语（含 6 原语 `¬MayContainStrongGc` 门禁 `E0613` 与 `jrt` `ForeignShadowArena`）、全位模式合法 `FfiSafe`（`E0601`）、`@repr(C)` `union`/位域/`extern struct`、`extern("C") fn`（`E0603`/`E0604`/`E0609`）、`CStr`/`CString` 与 Windows `WCStr`/`WCString`、`@export_c` `.h` 头文件生成及 `jenny bindgen`；
+  * 在 `libjenny_rt` 中实现 `FFI_BOUNDARY_FAULT` 跨帧拆栈防火墙与跨平台同步宿主 OS PAL（销项 `BG7`：文件描述符、标准流、单调/挂钟时钟、环境变量、子进程、阻塞套接字）；
+  * **规范里程碑**：[`C02`](../design/specs/candidate/02_domain_boundary_and_ffi.md) 通过独立复验正式改写升格为现行 **`R18`（`reference/18_ffi_and_foreign_memory.md`）** 并接入 `ZERO_DEBT_VOLUMES`。
 
 ### 3.2 `M0.3.2`：第一版官方标准库 `library/std v1`（同步核心库）分形闭环建设
 
@@ -101,6 +102,6 @@ flowchart TB
 
 ## 5. `v0.3` 准出门禁
 
-1. **`next/06` 升为现行**，且 `library/std v1` 全部规划模块 100% 通过 `.jni`/`.jn` 四阶闭环、C99 原生 ASan/UBSan 编译及万步级有状态 Fuzzing。
+1. **`C02` 正式升格为现行 `R18`**，且 `library/std v1` 全部规划模块 100% 通过 `.jni`/`.jn` 四阶闭环、C99 原生 ASan/UBSan 编译及万步级有状态 Fuzzing。
 2. **静态消除优化零退化**：开启品牌/RC/守卫消除后，全套回归门禁、健全性矩阵与标准库测试 100% 通过且语义等价。
 3. **首轮实证报告完成**：产出第一版标准库跨语言同模型对照实验报告与 `-O3` 性能评测报告，经独立验收线复验通过后，正式启动 **`v0.4` 多线程与结构化异步纤程**。

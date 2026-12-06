@@ -194,11 +194,11 @@ flowchart LR
 
 ---
 
-## 5. Wave 1B 模块路线图（`BG7` 宿主原语桥接与 `v0.3` 特性就绪后衔接）
+## 5. Wave 1B 模块路线图（`v0.3` `M0.3.1` 落地 `P-02`/`P-39`/`BG7` 后衔接）
 
-待补齐 [`BG7`](../ledger/builtin_gaps.md)（`STD_PKG_ID = "std"` 专属宿主系统调用桥接：`jrt` Node 桥 + `M0.2.3` `libjenny_rt` C99 PAL）及 `v0.3` 语言前置项（`P-23` `iter fn`/`yield`、`P-06` `Format`、`P-09` 时钟与纤程超时）后，无缝切入 Wave 1B，对齐 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md) §5 与 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §3.2：
+待 `v0.3` 入口 `M0.3.1`（见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）完成 [`P-02 v3.2`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) `FFI-1`～`FFI-4`（含销项 [`BG7`](../ledger/builtin_gaps.md) 同步宿主 OS PAL 与 `C02 → R18` 升格）、[`P-39 v1.2`](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md) `P39-1`～`P39-3`（`InlineBuf` / `into_iterate` / `Phantom`）及 `P-23` `iter fn`/`yield`、`P-06` `Format`、`P-09` 时钟后，无缝切入 Wave 1B，对齐 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md) §5 与 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §3.2：
 
-1. **Batch 1B-1（统一惰性迭代协议挂接）**：随 `P-23` 开放 `iter fn`/`yield`，为 `std.slice`、`std.str`、`std.collections` 全部容器补挂零拷贝借用迭代器与消费遍历入口；
+1. **Batch 1B-1（统一借用与消费迭代协议挂接 + 二期紧凑容器）**：随 `P-23` + `P39-2` 开放 `iter fn` / `into_iterate(own self)`，为 `std.slice`、`std.str`、`std.collections` 全部容器补挂零拷贝借用迭代器与消费遍历入口，并基于 `P39-1` `InlineBuf<T, N>` 扩充 `ArrayVec` / `SmallVec` 等内联容器；
 2. **Batch 1B-2（统一格式化协议 `std.fmt`）**：随 `P-06` 拍板落地 `Formatter` 与 `pub trait Format`（底层复用 Batch 1A-3 已建成的 `StringBuilder`）；
 3. **Batch 1B-3（Layer 3 宿主系统能力层生产化，前置 `BG7`）**：在 100% 保留既有 Stage 1 桩签名（确保既有 `E0204` 回归语料零破坏）的基础上，扩充 `std.io`（`Read`/`Write`/`Cursor`/`BufReader`/`BufWriter`）、`std.fs`（`File`/`Metadata`/目录操作）、`std.net`（纯值 `IpAddr`/`SocketAddr` + `TcpStream`/`TcpListener`/`UdpSocket`）、`std.env`、`std.process`（防注入 `Command` 构建器）与 `std.time`（`Instant`/`SystemTime`，并重导出 Batch 1A-4 `Duration`）。
 

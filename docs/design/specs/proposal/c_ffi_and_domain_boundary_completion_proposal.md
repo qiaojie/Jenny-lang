@@ -5,7 +5,7 @@
 - **承接范围补记（2026-12-04，`SC-Q2 = A`）**：[`P-05`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md) 归档时剥离的 Windows 16 位宽字符载体 `WCStr` / `WCString`（16 位 UTF-16LE、`0x0000` 结尾，底层 `raw u16`，不泛化为 POSIX `wchar_t*`）已在本文 §5.4 完整展开，与 `CStr` / `CString` 同批评审。
 - **级别**：A 级语言变更（涉及新引用构造器 `raw T` / `raw(mut) T` 四微矩阵、文法产生式、属性与诊断码登记、`C02` 草案升格）
 - **优先级**：**P0（[`C02`](../candidate/02_domain_boundary_and_ffi.md) 草案转正唯一阻塞项）**
-- **建议实施阶段**：**阶段 4（`S4.1`–`S4.2`，`C02` 转正、`jrt` 外源内存预言机与 C99 原生后端联调）**
+- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`（`FFI-1`～`FFI-4`，原 v1 阶段 4 `S4.1`–`S4.2` 前移；接 `M0.2.3` C99 v1 准出后、`std` Wave 1B 开工前集中落地，见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)）**
 - **关联规范与提案**：
   - 正式参考：[`R02` §6/§8](../reference/02_type_system.md)、[`R03` §1/§4](../reference/03_traits_and_generics.md)、[`R04` §5/§6](../reference/04_errors_and_effects.md)、[`R05` §3/§4](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R06` §3/§4/§6](../reference/06_memory_model_and_axioms.md)、[`R07` §10](../reference/07_storage_classes.md)、[`R08` §2/§3](../reference/08_ownership_and_borrowing.md)、[`R09` §3/§4](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
   - 候选卷、运行期与协同提案：[`C01`](../candidate/01_concurrency_and_fiber.md)、[`C02`](../candidate/02_domain_boundary_and_ffi.md)、[`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md)、[`P-01`](./target_abi_and_32_64_layout_proposal.md)、[`P-18`](./enum_backing_type_and_discriminants_proposal.md)、[`P-38`](./explicit_mut_slice_proposal.md)、[`P-39`](./container_extensibility_and_inline_buf_proposal.md)
@@ -447,11 +447,11 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 
 ## 11. 实施拆分与回测反查
 
-1. **分四切片递进实施（阶段 4 `S4.1`–`S4.2`）**：
-   - **`S4.1a`（`ptr<T>` 合并、`raw(mut) T` 类型系统、封堵 `FFI-P6` 脱壳漏洞与四微矩阵静态检查）**：落真值源、静态检查器与 Lean `E42` 同步；
-   - **`S4.1b`（`std.ffi` 桥接原语、`CStr`/`WCStr` 与 `jrt` `ForeignShadowArena` 预言机）**：在 `jrt` 跑通全部 FFI 正反例语料与借用窗口差分模糊测试；
-   - **`S4.1c`（`@repr(C)` `union`/位域/`align`、`extern("C") fn` 与 `Tapestry.toml` `[ffi]` 绑定加载）**；
-   - **`S4.2`（C99 原生后端联调、`@export_c` `.h` 生成、`libjenny_rt` 边界防火墙与 `jenny bindgen`）**。
+1. **分四切片递进实施（排入 `v0.3` 入口 `M0.3.1`，代号 `FFI-1`～`FFI-4`，详见[专项排期计划](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)）**：
+   - **`FFI-1` / 原 `S4.1a`（`ptr<T>` 合并、`raw(mut) T` 类型系统、`@unsafe_api`、并入 `P39-3` `Phantom<T>`、封堵 `FFI-P6` / `D385` 与四微矩阵静态检查）**：落真值源、静态检查器与 Lean `E42` 同步；
+   - **`FFI-2` / 原 `S4.1b`（`std.ffi` 桥接原语、6 原语 `E0613`、`CStr`/`WCStr` 与 `jrt` `ForeignShadowArena` 预言机）**：在 `jrt` 跑通全部 FFI 正反例语料与借用窗口差分模糊测试；
+   - **`FFI-3` / 原 `S4.1c`（`@repr(C)` `union`/位域/`align`/`extern struct`、`extern("C") fn` 与 `Tapestry.toml` `[ffi]` 绑定加载）**；
+   - **`FFI-4` / 原 `S4.2`（C99 原生后端联调、`@export_c` `.h` 生成、`libjenny_rt` 边界防火墙、`jenny bindgen`、同步 OS PAL 与 `C02 → R18` 正式升格）**。
 2. **回测反查（[`regression_catalog.md`](../tests/regression_catalog.md)）**：触及 `A0`（外部担保边界）、`A3`–`A7`（借用窗口冻结、宿主锚定溯源、非移动地址承诺）、`A12`/`A14`（`E0609` 域局部隔离、`@safe_send` 递归检查与 `Phantom<T>` 联动）；必跑 `E1`–`E16`、`E40`、`E42`、`E45`、`E46`。
 
 ---
