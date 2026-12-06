@@ -50,3 +50,14 @@
 5. 导出副本上执行设计卡 §5.4 `C-3` 全部 5 刀撤回变异 **`M3-1`～`M3-5`**，全部精准变红并记入日志；
 6. 日志逐号回填 `FC-1`～`FC-12` 的 `文件:行号` 及 `patch_census.py` 实测；
 7. `node tools/preflight.ts --task T-20261205-slice-c-3-single-pass-inst --base develop` 退出码 `0`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-06）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【补 impact-predict，必改】docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn 和 k01 同根（D331）：第 12 行 `var b: Bag<Wrap> = Bag { items: Vec.new(), n: 1 }` 在基线上抛 TyCoverageError（ConstructExpr@12:22）。核对线在导出副本上用 checkFile 把全仓 8279 个 .jn/.jni 都跑了一遍：基线抛内部异常的只有 10 个文件，其中 D282/D331/D318 一类的 6 个里，只有 b05 不在预测清单。请把它加进 expected_new_accept；如果实测修复后它还剩别的诊断（它含 gc 字段和 drop 钩子），改列进 expected_other_change，并在日志里写明诊断码和这些诊断出自哪个规则。另外 4 个（3 个 P-30 SpinExpr 探针和 D382_catch_union_err_ty_coverage.jn）属于别的根因，应当不变，不用列。
+- 【答复确认项 1：同意】D390、D388、D389 不并入 C-3。D390 出在移位量浮点壳，和单趟实例化、D41 四表、TypeSetLit 都不是同一触点，它的 rework2/T01～T04 探针也不在 C-3 白名单里；D388/D389 是基线早就存在、根因独立的问题。三项都留给 C-4 或后续清债单。
+- 【答复确认项 2：同意，补一条红线】三个 D318 语句位探针（d318b_assoc_stmt.jn、d318_check/bad_stmt.jn、d318_check/ok_stmt.jn）可以预先列入 expected_other_change。但只允许两种结果：保持不变，或者从 TyCoverageError 变成失败关闭的 E0348（错误数 1→1，归类为其他诊断变化）。如果实测有任何一个变成零诊断通过（尤其 ok_stmt.jn），或者变成 E0348 以外的码，就说明顺手改了 D318 的提供者分支，超出了本单范围，要停下来走 NEED_HUMAN，不能直接放行。不论哪种结果都不关闭 D318，并在日志里单列实测结果。
+- 【答复确认项 3：同意】dc.ledger.instUndet 只在旧的 instantiateSig 到 noteCall/noteCtor 这条路上传占位掩码（context.ts:64/143/258、probe_guard.ts:50/59/61），属于 D41 四表机制的配套，和四表一起删、改成函数返回值，不算扩大范围。删的时候要同步改 probe_guard.ts:50-61 的探阶段比较，保证 probeSelfCheck 仍然 0 违例；另外 compiler/tests/core/typed_core_tests.ts:269 的测试注释里还提到 instUndet/noteCall/noteCtor，建议一并改掉，免得说法过时。solver.ts:1495、1505 的局部变量 callInst 改名为 ci 也同意，这纯属为了让门禁检索不撞字面。
+- 【门禁口径提醒】交接单 §3 第 1 条的检索只覆盖 compiler/src/verify/decl_check/。在它之外还有提到四表名字的地方，都只是注释或历史工具，不算门禁命中，本单可以不改：backend/js/gen.ts（5398、5890、5969、6513 行）、borrow_cfg/build.ts:326、tools/decl_split*.ts、tools/ty_audit.ts:16。gen.ts 和 build.ts 在交接单禁改边界之外，如果只为改注释去动它们，要先确认交接单允许；建议不动。
+- 【FC 回填提醒】设计卡 §3.4 第 1 条写的“并入 post_inst.ts 已有的 walkOps”，现行代码里没找到 `function walkOps` 这种写法的声明。实施时按实际的遍历入口来合并，G4 回填 FC-2、FC-11 时写明最终遍历函数名和行号。
