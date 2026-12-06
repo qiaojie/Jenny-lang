@@ -1,0 +1,13 @@
+// case: E0339-N210
+// spec: R02 §1.1 第 2 条、R03 §1.2 第 1 条第三类（切片 C-2 二轮返工，浮点形参实参位）：形参类型 f64 下推至移位左操作数，f64 不支持内建 <<，报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn takef(x: f64) -> f64 {
+  return x
+}
+
+fn bad() -> f64 {
+  return takef(1 << 1)
+}

@@ -477,46 +477,18 @@ function generalPriority(origin: InferVarOrigin): number {
 // §3.1.1 递归门控谓词 hasNaturalType
 // ---------------------------------------------------------------------------
 
-/** 返回结果变量归属于 root 且尚未结算的 Shift 约束列表 */
-function pendingShiftsForRoot(s: SolveSession, root: VarId): Extract<Constraint, { kind: "Shift" }>[] {
-  const out: Extract<Constraint, { kind: "Shift" }>[] = [];
-  for (let i = 0; i < s.constraints.length; i++) {
-    if (s.done[i]) continue;
-    const c = s.constraints[i]!;
-    if (c.kind === "Shift" && findRoot(s, c.res) === root) out.push(c);
-  }
-  return out;
-}
-
-export function hasNaturalType(s: SolveSession, t: InferTy, visited?: readonly VarId[]): boolean {
+export function hasNaturalType(s: SolveSession, t: InferTy): boolean {
   const r = resolveTy(s, t);
   if (r.kind === "InferVar") {
-    const root = findRoot(s, r.id);
-    const st = s.vars[root]!.state;
+    const st = s.vars[findRoot(s, r.id)]!.state;
     if (st.tag !== "free") return true;
-    if (st.kind.tag === "int" || st.kind.tag === "float") return true;
-    // 挂起 Shift 的 general 结果变量看穿其左操作数自然型（移位结果恒取左操作数整型，浮点左操作数无内建移位）
-    if (st.kind.tag === "general" && !(visited !== undefined && visited.includes(root))) {
-      const shifts = pendingShiftsForRoot(s, root);
-      if (shifts.length > 0) {
-        const nextVis = visited !== undefined ? [...visited, root] : [root];
-        return shifts.every((sh) => {
-          const lr = resolveTy(s, sh.lhs);
-          if (lr.kind === "InferVar") {
-            const lst = s.vars[findRoot(s, lr.id)]!.state;
-            if (lst.tag === "free" && lst.kind.tag === "float") return false;
-          }
-          return hasNaturalType(s, sh.lhs, nextVis);
-        });
-      }
-    }
-    return false;
+    return st.kind.tag === "int" || st.kind.tag === "float";
   }
-  if (r.kind === "InferTuple") return r.items.every((x) => hasNaturalType(s, x, visited));
-  if (r.kind === "InferArray") return hasNaturalType(s, r.elem, visited);
-  if (r.kind === "InferNullable") return hasNaturalType(s, r.inner, visited);
-  if (r.kind === "InferResult") return hasNaturalType(s, r.ok, visited);
-  if (r.kind === "InferNominal") return r.args.every((x) => hasNaturalType(s, x, visited));
+  if (r.kind === "InferTuple") return r.items.every((x) => hasNaturalType(s, x));
+  if (r.kind === "InferArray") return hasNaturalType(s, r.elem);
+  if (r.kind === "InferNullable") return hasNaturalType(s, r.inner);
+  if (r.kind === "InferResult") return hasNaturalType(s, r.ok);
+  if (r.kind === "InferNominal") return r.args.every((x) => hasNaturalType(s, x));
   return true;
 }
 
@@ -1649,8 +1621,8 @@ function stepInstCtor(
 // Phase 2a / 2b / 2c 求解主循环（设计卡 §3.2）
 // ---------------------------------------------------------------------------
 
-/** 将不含无自然型自由变量的 InferTy 内的 ?int → i64、?float → f64 默认化（含看穿挂起 Shift 左操作数）；返回是否有变量发生变更 */
-function defaultNaturalVarsIn(s: SolveSession, t: InferTy, visited?: readonly VarId[]): boolean {
+/** 将不含无自然型自由变量的 InferTy 内的 ?int → i64、?float → f64 默认化；返回是否有变量发生变更 */
+function defaultNaturalVarsIn(s: SolveSession, t: InferTy): boolean {
   const r = resolveTy(s, t);
   if (r.kind === "InferVar") {
     const root = findRoot(s, r.id);
@@ -1666,30 +1638,19 @@ function defaultNaturalVarsIn(s: SolveSession, t: InferTy, visited?: readonly Va
       s.vars[root]!.state = { tag: "solved", ty: def };
       return true;
     }
-    if (st.kind.tag === "general" && !(visited !== undefined && visited.includes(root))) {
-      const shifts = pendingShiftsForRoot(s, root);
-      if (shifts.length > 0) {
-        const nextVis = visited !== undefined ? [...visited, root] : [root];
-        let changed = false;
-        for (const sh of shifts) {
-          if (defaultNaturalVarsIn(s, sh.lhs, nextVis)) changed = true;
-        }
-        return changed;
-      }
-    }
     return false;
   }
   let changed = false;
   if (r.kind === "InferTuple") {
-    for (const it of r.items) if (defaultNaturalVarsIn(s, it, visited)) changed = true;
+    for (const it of r.items) if (defaultNaturalVarsIn(s, it)) changed = true;
   } else if (r.kind === "InferArray") {
-    if (defaultNaturalVarsIn(s, r.elem, visited)) changed = true;
+    if (defaultNaturalVarsIn(s, r.elem)) changed = true;
   } else if (r.kind === "InferNullable") {
-    if (defaultNaturalVarsIn(s, r.inner, visited)) changed = true;
+    if (defaultNaturalVarsIn(s, r.inner)) changed = true;
   } else if (r.kind === "InferResult") {
-    if (defaultNaturalVarsIn(s, r.ok, visited)) changed = true;
+    if (defaultNaturalVarsIn(s, r.ok)) changed = true;
   } else if (r.kind === "InferNominal") {
-    for (const a of r.args) if (defaultNaturalVarsIn(s, a, visited)) changed = true;
+    for (const a of r.args) if (defaultNaturalVarsIn(s, a)) changed = true;
   }
   return changed;
 }
@@ -1791,12 +1752,14 @@ function runPhase2a(s: SolveSession): void {
           }
         }
       } else if (c.kind === "Shift") {
-        const wantSrc = c.optWant ?? inferVar(c.res);
-        const w = expandIfConcrete(s.dc, resolveTy(s, wantSrc));
-        if (!isInferWrapper(w)) {
-          const sn = scalarOf(w);
-          if (sn !== null && sn in INT_RANGES) {
-            applyCompat(s, w, c.lhs, { kind: "IdentExpr", name: "lhs", span: c.span } as Expr, "移位运算");
+        // 设计卡 §3.1.4：数值期望（含整型与浮点标量）下推至 lhs；若为浮点标量，使 lhs 定型为 f64/f32 由 check.ts 按规范 03 §1.2 第三类报 E0339
+        if (c.optWant !== null) {
+          const w = expandIfConcrete(s.dc, resolveTy(s, c.optWant));
+          if (!isInferWrapper(w)) {
+            const sn = scalarOf(w);
+            if (sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) {
+              applyCompat(s, w, c.lhs, { kind: "IdentExpr", name: "lhs", span: c.span } as Expr, "移位运算");
+            }
           }
         }
         const lT = expandIfConcrete(s.dc, resolveTy(s, c.lhs));
@@ -1821,6 +1784,10 @@ function runPhase2a(s: SolveSession): void {
                 }
               }
             }
+            s.done[i] = true;
+            progressed = true;
+          } else if (sn !== null && FLOATS.has(sn)) {
+            unifyJoin(s, inferVar(c.res), lT, { span: c.span, where: "移位运算" });
             s.done[i] = true;
             progressed = true;
           }
@@ -2428,19 +2395,13 @@ export function collectExprInfer(
       if (BINARY_ARITH_BIT_OPS.has(e.op) && hooks.builtinLacksOp(lx, e.op)) return OPAQUE;
     }
     if (e.op === "<<" || e.op === ">>") {
-      const l = collectExprInfer(s, e.left, env, hooks, { hint: opts?.hint ?? null, hasOuterWant: opts?.hasOuterWant ?? false, depth: depth + 1 });
-      if (l === null) return null;
-      const r = collectExprInfer(s, e.right, env, hooks, { depth: depth + 1 });
-      const resVar = freshGeneralVar(s, e, "container_elem");
-      addConstraint(s, {
-        kind: "Shift",
-        res: resVar,
-        lhs: l,
-        rhs: r ?? inferVar(freshIntVar(s, e.right)),
-        optWant: opts?.hint ?? null,
-        span: e.span,
+      // 设计卡 §3.1.4 / 规范 02 §1.1：移位结果类型即左操作数类型（直接复用左操作数 InferTy，不建独立 general 结果变量）
+      return collectExprInfer(s, e.left, env, hooks, {
+        hint: opts?.hint ?? null,
+        hasOuterWant: opts?.hasOuterWant ?? false,
+        depth: depth + 1,
+        ...(opts?.constrainedOnly !== undefined ? { constrainedOnly: opts.constrainedOnly } : {}),
       });
-      return inferVar(resVar);
     }
     // 算术/位运算：先收集左右操作数，通过 Join 统一合流（含无损拓宽与 FC-3）
     const l = collectExprInfer(s, e.left, env, hooks, { hint: opts?.hint ?? null, hasOuterWant: opts?.hasOuterWant ?? false, depth: depth + 1 });
@@ -2662,19 +2623,6 @@ function cloneInferInto(src: SolveSession, dst: SolveSession, t: InferTy, varMap
       } else {
         const gk = k as Extract<InferVarKind, { tag: "general" }>;
         nid = freshGeneralVar(dst, gk.expr, gk.origin, gk.paramMeta);
-        varMap.push({ from: root, to: nid });
-        // 同步克隆绑定在该 general 结果变量上的挂起 Shift 约束，保持泛型兜底求解完整
-        for (const sh of pendingShiftsForRoot(src, root)) {
-          addConstraint(dst, {
-            kind: "Shift",
-            res: nid,
-            lhs: cloneInferInto(src, dst, sh.lhs, varMap),
-            rhs: cloneInferInto(src, dst, sh.rhs, varMap),
-            optWant: sh.optWant !== null ? cloneInferInto(src, dst, sh.optWant, varMap) : null,
-            span: sh.span,
-          });
-        }
-        return inferVar(nid);
       }
       varMap.push({ from: root, to: nid });
       return inferVar(nid);
@@ -2773,10 +2721,15 @@ export function solveBinaryOperandsInfer(
         }
       }
       const lt1 = (lInf !== null && !isSlotErrored(s, lInf) ? zonkInternal(s, lInf, false) : null) ?? ltC;
+      const ltSn = lt1 !== null ? scalarOf(lt1) : null;
+      // 规范 02 §1.1 第 4 条：左操作数已定为整型且右操作数为浮点字面量（如 `1 << 2.5`）时，保持 rt1 = null，由 check.ts 将整型期望下推给右操作数报 E0313
       const rt1 =
-        rtC ??
-        solveInferExpr(dc, e.right, env, hooks, { hint: lt1 ?? expHint, allowFallback: true }) ??
-        (rInf !== null && !isSlotErrored(s, rInf) ? zonkInternal(s, rInf, false) : null);
+        rtC !== null
+          ? rtC
+          : ltSn !== null && ltSn in INT_RANGES && literalFamily(e.right) === "float"
+            ? null
+            : solveInferExpr(dc, e.right, env, hooks, { hint: lt1 ?? expHint, allowFallback: true }) ??
+              (rInf !== null && !isSlotErrored(s, rInf) ? zonkInternal(s, rInf, false) : null);
       return { lt0, ltC, rtC, lt1, rt1 };
     }
 
