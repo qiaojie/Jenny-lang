@@ -81,6 +81,21 @@
 
 ---
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-06（`ACCEPTING` 首轮，验收对象 `d7848fb8`）
+- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md)；留出探针 [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`）
+- **退回原因：** 本单引入 1 处回归（同一根因）——字面量移位（如 `1 << 3`）在 `.as<T>()` 接收者、元组分量、两元素均为移位的数组字面量、泛型实参元组中时，`solver.ts` 只读求解不对挂起 `Shift` 左侧的 `?int` 做自然型兜底：`.as` 位抛 `TyCoverageError`，其余位置误报 `E0348`（探针 `R01`–`R09`、`H34`、`M07`、`M10`；基线全部零诊断通过且实跑正确）。属合法程序被拒，不计健全性缺陷。
+- **返工条目：**
+  1. 在 `solver.ts` 根本修复：`solveInferExpr` Phase 2b、`solveArrayLitInfer`、泛型兜底（`collectProbeInfers`/`solveParamFallbackInfer`）遇挂起 `Shift` 结果变量时把左操作数 `?int` 默认化为 `i64`；不得在 `CastExpr`/元组分支按语法形状特判。留出探针 `run.sh` 须全绿（`R09` 恢复 `E0345`）。
+  2. `spec_corpus` 补正例语料锁（先红后绿、一分支一文件，含 `test` 实跑）：`.as` 接收者、元组分量、双移位数组、泛型元组实参四个位置。
+  3. 给 `9faf207f` 算术不提升可空守卫补反例语料锁（如 `val c: i64? = 1 + a` 报 `E0345`）；当前撤回该守卫后 `spec_corpus` 仍全绿。
+  4. 重跑 `solver_diff`（白名单外差异 0）、`regress`、探针 `run.sh`，日志记录条目 1 的撤回变异。
+- **核对通过项：** `FlexMask` 系列命中 0；`D327`/`D348`/`D349`/`S-3` 主路径五维探针全部符合（基线对应 28 项不符已修复）；`coerce` 合并单写；撤回变异 MX-1～MX-3 精准变红；台账只追加；范围未越界。台账本轮不追加“已验收”。
+
+---
+
 ## 完成情况汇总（返工）
 
 - **状态：** 🔎 自检通过，待独立验收
@@ -96,18 +111,3 @@
   - `node tools/solver_diff.ts --base 2fac4229`：**10,967 单元、306,486 Core 节点，白名单命中 0，预测外差异 0**；
   - 验收留出探针 `run.sh`：**退出码 0，79 / 79 全部 OK**（`H34`/`M07`/`M10`/`R01`～`R09` 全绿，`R09` 恢复报 `E0345`）；
   - 导出副本撤回变异：**`M2-R1`**（`E0345-P118`～`P121` 全红 + `E47` exit=1）与 **`M2-R2`**（`E0345-N432` 改报 `E0339`、`spec_corpus` exit=1）均精准变红。
-
----
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线 / 日期：** `claude-acceptance`，2026-12-06（`ACCEPTING` 首轮，验收对象 `d7848fb8`）
-- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md)；留出探针 [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`）
-- **退回原因：** 本单引入 1 处回归（同一根因）——字面量移位（如 `1 << 3`）在 `.as<T>()` 接收者、元组分量、两元素均为移位的数组字面量、泛型实参元组中时，`solver.ts` 只读求解不对挂起 `Shift` 左侧的 `?int` 做自然型兜底：`.as` 位抛 `TyCoverageError`，其余位置误报 `E0348`（探针 `R01`–`R09`、`H34`、`M07`、`M10`；基线全部零诊断通过且实跑正确）。属合法程序被拒，不计健全性缺陷。
-- **返工条目：**
-  1. 在 `solver.ts` 根本修复：`solveInferExpr` Phase 2b、`solveArrayLitInfer`、泛型兜底（`collectProbeInfers`/`solveParamFallbackInfer`）遇挂起 `Shift` 结果变量时把左操作数 `?int` 默认化为 `i64`；不得在 `CastExpr`/元组分支按语法形状特判。留出探针 `run.sh` 须全绿（`R09` 恢复 `E0345`）。
-  2. `spec_corpus` 补正例语料锁（先红后绿、一分支一文件，含 `test` 实跑）：`.as` 接收者、元组分量、双移位数组、泛型元组实参四个位置。
-  3. 给 `9faf207f` 算术不提升可空守卫补反例语料锁（如 `val c: i64? = 1 + a` 报 `E0345`）；当前撤回该守卫后 `spec_corpus` 仍全绿。
-  4. 重跑 `solver_diff`（白名单外差异 0）、`regress`、探针 `run.sh`，日志记录条目 1 的撤回变异。
-- **核对通过项：** `FlexMask` 系列命中 0；`D327`/`D348`/`D349`/`S-3` 主路径五维探针全部符合（基线对应 28 项不符已修复）；`coerce` 合并单写；撤回变异 MX-1～MX-3 精准变红；台账只追加；范围未越界。台账本轮不追加“已验收”。
