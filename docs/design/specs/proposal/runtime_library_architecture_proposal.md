@@ -196,3 +196,70 @@ C99 后端根据全构建图的模块特性使用集、`Tapestry.toml` `[build] 
 | 6 | `RT-04` 单一 `jn_type_desc_t` 与 `R03 §3.2` 10 槽 `JnTypeDict` 及 `S2.6` `JnGcTypeDesc` 脱节 | §3.1 `RT-04` 与 `RT-Vol.2` §3.1 重构为正交三族描述符（`JnVTableHeader` + 10 槽 `JnTypeDict`/`JnWitnessDict`/`__ts_Tj` + `JnGcTypeDesc`） |
 | 7 | `RT-02` 字符串缺 `h32 == 0 → 1u` 非零哈希归一化，且单线程构建强绑原子/读写锁 | §3.1 `RT-02`、§4 与 `RT-Vol.1` §2 补入非零 FNV-1a 归一化与 `JENNY_RT_SINGLE_THREADED` 裁剪宏 |
 | 8 | 未接入 `S2.6` 共用降级层 `backend/lower/` 与 `golden_stream` 对账协议，未联动 `P-01 §4` | §5、`RT-Vol.4` §5 正式确立 `schema_version: 1` 13 类黄金事件流协议；§8 `P12-Q1`～`Q7` 集中列出全部架构与 `P-01 §4` 调用约定裁定项 |
+
+---
+
+## 附录 B：独立评审（claude-acceptance，2026-12-06）
+
+> 评审对象：`5bf335e5`（`P-12 v2`、`P-01 v2.1` §4、`RT-Vol.1`～`04`）。**结论：暂不能拍板。Blocker 1 项、Major 3 项、Minor 4 项；修订到 `v2.1` 后复核。** 任务日志 §2 的六项检查（`grammar`/`diag`/`attr`/`builtin-check`、`spec_audit`、`docs_audit --all`）复核线在 `b9e1d075` 上重跑，退出码均为 `0`，属实。
+
+### B.0 核对属实的部分
+
+- 故障名：`STACK_ALLOC_FAILED`、`ARENA_BORROW_VIOLATION` 已退役，`BAD_LENGTH` / `OUT_OF_MEMORY` 分流，`EXCLUSIVE_VIOLATION` 仅由 `jrt` 发射，均与 `R15 §4` 一致。
+- `RT-06`：`JnArenaEntry` 字段（`owner_domain`、`gen`、`borrow`、`pending`、双链、`pending_head`）、四张借用表、`ARENA_STALE_ACCESS` 校验式，与 `R11 §3.2`、§4 逐项一致。
+- `RT-02`：`ptr - 8` 头、`h32 == 0 → 1`、`h32.as<u64>()` 零扩展，与 `R02 §3.1`/§3.2 一致。
+- `RT-04`：`JnTypeDict` 十槽的名称与顺序与 `R03 §3.2` 一致；`jn_gc_hdr_t` 四个标志位与 `R13 §2.1` 一致。
+- `P12-Q5`：`{ uint64_t code; union { T ok; int64_t err_payload; } }` 与 `type_id.ts` `evalResultLayout`（`alignUp(alignUp(8, a) + max(size, 8), a)`）同构。
+- `P12-Q6` 的别名安全前提：只读实参取自 `gc` 对象字段、被调方经另一 `gc` 引用写同一对象时，`jrt` 报 `RUNTIME_BORROW_VIOLATION`（复核线实测），所以对按副本落点的大值传 `const T*` 不会让被调方看到不同的值。
+- 形式化模型 `GcRcGuard.tla`、`GcTeardownK7.tla`、`GcCycleAudit.lean` 均存在。
+
+### B.1 Blocker：`P-01 v2.1` §4.1 按尺寸选择传值或传址，与 `R08 §2.6` 形参落点表冲突，会让合法程序产生悬垂视图
+
+`P-01 v2.1` §4.1 第 2 条规定：只读形参 `sizeof(T) <= 2P` 一律按值传 `T x`，`> 2P` 才传 `const T*`。但 `R08 §2.6` 的落点不按尺寸决定：**默认只读的 `UniqueMove` 值、须保持地址的类型、泛型默认只读形参，落点都是“调用方位置”**，从这类形参派生的视图可以流出函数（`R09 §3.3`）。复核线实测：
+
+```jenny
+struct S { buf: [8]u8, h: heap i64 }          // UniqueMove，sizeof(S) == 16 == 2P
+fn head(s: S) -> []u8 { return s.buf.as_slice() }
+fn main() -> void {
+  val s: S = S { buf: [1, 2, 3, 4, 5, 6, 7, 8], h: new heap 5 }
+  val v: []u8 = head(s)
+  assert(v[0] == 1)
+  assert(sizeof<S>().as<i64>() == 16)
+}
+```
+
+`check` 0 诊断，`jrt` 运行通过。按 `v2.1` 的规则，`S` 只有 `2P`，按值传进 `head`，返回的切片指向被调方栈上的副本，`head` 返回后即悬垂。泛型函数单态化后，形参是小尺寸 `UniqueMove` 时情况相同。
+
+**修法**：C99 映射以 `R08 §2.6` 的落点为主键，尺寸只用来决定“被调方副本”落点的传法：
+1. 落点为“调用方位置”（`UniqueMove` 只读值、须保持地址的类型、泛型只读形参、`mut`）→ 不论大小，一律传址（只读传 `const T*`）；`String` 按 `R08` 明文例外，按 16B 值传入；
+2. 落点为“被调方副本”（`TrivialCopy`、纯视图记录）→ `<= 2P` 按值，`> 2P` 可传 `const T*`（即 `P12-Q6`，前提见 B.0）；
+3. `P12-Q6` 的选项描述同步改写，表格中的 `Vec<U>`、`SlotBuf<U>` 属于第 1 类，不是尺寸规则的例子。
+
+### B.2 Major：黄金事件流的 13 类事件写错了
+
+§5 第 2 条与 `RT-Vol.4` §5 列出的事件含 `gc_cycle_leak`、`domain_teardown_step`，但 `compiler/runtime/golden_stream.ts` 冻结的 `schema_version: 1` 中没有这两类，实际的 13 类是 `gc_alloc`、`gc_retain`、`gc_release`、`gc_dead`、`gc_weak`、`gc_guard`、`gc_shadow`、`gc_comp_root`、`gc_safepoint_audit`、`gc_sweep`、**`drop_event`**、**`diag_event`**、`domain_end`（环泄漏与拆除期故障经 `diag_event` 输出）。这是 `C99-3` 的差分契约，C99 按提案实现会与 `jrt` 的事件流在结构上就对不上。
+
+**修法**：两处都照 `golden_stream.ts` 改为实际的事件名，并写明 `drop_event`（非 `gc` 析构）、`diag_event`（`minor` / `fault` 级诊断）的字段，因为 C99 的 `RT-03`、`RT-07` 也要发射这两类。
+
+### B.3 Major：GC 模式宏在总纲与专卷之间不一致，宏表也不完整
+
+§4 规定 `JENNY_RT_GC_MODE`（`0`～`3`），`RT-Vol.2` §3.1 也用它；但 `RT-Vol.4` §1、§2.1 仍用旧宏 `JENNY_GC_POLICY_RC_ONLY` 加 `NDEBUG` 组合来区分模式。另外 `RT-Vol.2`、§3.1 `RT-03` 用到的 `JENNY_RT_ENABLE_FIBER` 不在 §4 宏表（“6 项宏”）中。两卷都要在本轮冻结，`C99-1` 实现者会拿到两套开关。
+
+**修法**：`RT-Vol.4` 改用 `JENNY_RT_GC_MODE`，删除 `NDEBUG` 组合；§4 宏表补上 `JENNY_RT_ENABLE_FIBER`（写明 `v0.2`/`v0.3` 恒为 `0`）。
+
+### B.4 Major：`JENNY_RT_SINGLE_THREADED` 在 `v0.3` 的取值规则无法判定，与 `R02 §3.2` 的关系也没写
+
+`R02 §3.2` 规定 `String` 的 `rc` 增减是原子操作、`hash_cache` 是 relaxed 原子读写，`String` 因此满足 `Send ∧ Sync`。`v0.2` 只有一个线程，用非原子读写在可观察行为上等价，作为实现优化可以接受，但提案要写明这一点。问题出在 `v0.3`：§4 规定“含 `@export_c` 多线程宿主时显式置 `0`”。编译器无法知道宿主是否多线程，而 `P-02 v3.2` 提供的 `jenny_rt_thread_enter` 正是给外部线程接入用的。默认值 `= 1` 时，两个 C 线程调用导出函数共享同一个 `String`，就会对 `rc` 产生数据竞争，属于未定义行为。
+
+**修法**：(a) 由编译器按构建图决定：只要出现 `@export_c`、外部回调或线程接入钩子，就强制置 `0`；或 (b) `v0.3` 起默认置 `0`，只允许纯 Jenny 入口的程序置 `1`。另外在 §2.1 C 段写明“`= 1` 是 `R02 §3.2` 原子语义在单线程下的等价实现”。
+
+### B.5 Minor
+
+1. **`T ! E` 的寄存器说法与平台 ABI 不符**：`P-01 v2.1` §4.1 第 4 条与 `P12-Q5` 说 `sizeof(T) <= 8` 时“固定 16B 双寄存器返回”。但 Windows x64 对超过 8B 的聚合体经隐藏指针返回，`i686 cdecl` 也经内存返回，与同一提案 §4.2 的表述自相矛盾。应改为“16B 值结构体，返回方式由目标平台 C ABI 决定”，寄存器收益写成目标值（待实测），与 `R04 §2.1` 的口径一致。
+2. **`RT-07` 表项字段与 `R12` 不一致**：`R12 §2.2` 规定 `gen` 到 `u32::MAX` 才饱和退役，`RT-Vol.3` 却定义 `JN_HANDLE_GEN_SATURATED = 0xFFFFFFFE`，§3.2 `RT-07` 也写“`0xFFFFFFFEu` 退役”；§3.2 的 `i32 borrow` 装不下 `R12`/`R15` 规定的读者上限 `u32::MAX - 1`（`R12 §2.1`：全 1 表示写者），应为 `u32`。
+3. **故障名登记状态与本提案的冻结范围冲突**：`FAULT_DURING_TEARDOWN`、`GC_CYCLE_LEAK_DETECTED` 在 `R15 §4` 中仍标 `vnext`，但 `R04 §6.6` 是现行正文，`jrt` 也已实现（`D332` 已验收）。本提案把它们当作“`R15 §4` 现行故障名”冻结进 `v0.2`。这属于规范之间的矛盾，应登记台账，请用户裁定 `R15` 的状态是否改为“现行”，不在提案里自行择一。
+4. **旧卷名残留**：附录 A 第 1 条和任务日志称已统一清理 `core/`、`next/` 旧名，但 `RT-Vol.3`（§2、§3 多处 `next/05`、`next/03 §12`）、`RT-Vol.4`（§1～§4 多处 `next/03`、`core/05`）、`RT-Vol.5`～`07` 的正文与链接文字仍是旧卷名（链接目标已更新，所以 `docs_audit` 没报）。
+
+### B.6 修订要求
+
+`v2.1` 须闭合 B.1～B.4，Minor 逐条处理或说明理由，并附逐项对账表；B.5 第 3 条先登记台账、请用户裁定。复核线届时做定点复核，届时 `P12-Q1`～`Q7` 再交用户拍板。
