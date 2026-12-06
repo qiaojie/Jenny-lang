@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-3-single-pass-inst；最新提交：dcc113a9
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h1m（Agent 1h33m + 测试 28m21s）；消耗：agy 1.47M · claude 13.34M ($6.65)
+- 工作分支：orch/T-20261205-slice-c-3-single-pass-inst；最新提交：3a5451a3
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h43m（Agent 1h58m + 测试 45m1s）；消耗：agy 1.92M · claude 13.34M ($6.65)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-06 23:53:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 64931e50 |
 | 2026-12-07 00:00:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-3-single-pass-inst |
 | 2026-12-07 00:20:27 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-07 01:02:12 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f92a504f |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m12s · regress 9m1s · regress --catalog 0s；合计 11m13s
-- verify：通过 @78143758（第 3 次，674.0s；regress 47/47）
+- 自检分步耗时：preflight 2m3s · regress 4m31s · regress --catalog 0s；合计 6m34s
+- verify：通过 @3b11b41f（第 4 次，394.4s；regress 47/47）
 - 预检分步耗时：preflight 3m4s · regress 3m51s · regress --catalog 0s；合计 6m55s
 - preflight：退出码 0；regress 47/47；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -40,3 +41,6 @@
 - D318 语句位 3 个历史探针（d318b_assoc_stmt.jn、d318_check/bad_stmt.jn、d318_check/ok_stmt.jn）实测均保持原状（TyCoverageError），严格遵守第 0 步核对红线，未关闭 D318。
 - b05_generic_struct_vec.jn（D331 同根）已按第 0 步核对补充加入 impact-predict expected_new_accept，实测零诊断通过。
 - backend/js/gen.ts literal() 对 D308（e.ty = TypeName(T)）原生兼容，本单零改动 backend/ 与 runtime/；已登记本批次新 fuzz 种子 464971006 至 docs/orchestrator/batches/B-20261205-slice-c-solver/fuzz_seeds.json。
+- 语句位模块限定泛型函数名作值（a13：`std.mem.replace`）按 R03 §3.4 / D341 裁定现被正确拒绝（E0345），已新增单分支反例 E0345-N440.jn 与可运行正例 E0345-P125.jn 锁死（ME2 撤回变异实测变红）。
+- 将 BinaryExpr 规则检查从 checkRulesAt 抽离为独立函数 checkBinaryExprRules 并在 checkRules 中经 shellOf(e) === null 守卫直分派，消除左深 500 层二元树沿巨栈帧递归引发的 V8 栈溢出（E38 add500 CPU 2.05s / 阈值 6.0s），patch_census 零增。
+- docs/ledger/compiler.md 已按只追加规则在 D347 状态轨迹末尾补记本次返工说明（状态保持待验收）。
