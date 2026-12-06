@@ -24,7 +24,7 @@ import {
 } from "./type_utils.ts";
 import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf } from "./impl_pat.ts";
 import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
-import { expandTypeAlias, diag, knownName, effect, writeCallInst, reportUndetInst, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, diag, knownName, effect, writeCallInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { type InferTy, type ProbeInferPack, solveParamFallbackInfer, unifyInferForParam } from "./solver.ts";
 import {
@@ -120,13 +120,6 @@ export const instantiateSig = (dc: DeclCheckCtx,
   const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
   /** 显式给出的类型实参位：已定，不再与实参推断合一（D81）；实参按兼容判定进代换后的形参位置（含可空提升） */
   const given = typeParams.map(() => false);
-  // 设计卡 FC-5（关闭 D347）：严禁将不在当前词法作用域内的外来/未定占位形参名当成有效绑定自绑定给泛型形参
-  const isForeignPlaceholder = (t: TypeExpr): boolean => {
-    const e = expandTypeAlias(dc, t) ?? t;
-    if (e.kind !== "TypeName" || e.path.length !== 1 || (e.segArgs[0]?.length ?? 0) > 0) return false;
-    const n = nomName(e);
-    return !dc.state.ctx.typeParams.has(n) && !dc.state.ctx.constParams.has(n) && !knownName(dc, n);
-  };
   // 1) 显式实参：种类（常量位/类型位）与未知名逐位校验
   if (explicitArgs !== undefined) {
     for (let i = 0; i < Math.min(explicitArgs.length, typeParams.length); i++) {
@@ -164,7 +157,7 @@ export const instantiateSig = (dc: DeclCheckCtx,
     for (let i = 0; i < typeParams.length; i++) {
       if (out[i] !== undefined) continue;
       const f = unifyForParam(dc, retPat, expE, typeParams[i]!, span);
-      if (f !== null && !isForeignPlaceholder(f)) out[i] = f;
+      if (f !== null) out[i] = f;
     }
   }
   // 3) 按实参合一。字面量的自然类型不参与冲突（`O.S(1)` 进 `O<i32>` 仍按 i32）。
@@ -207,7 +200,7 @@ export const instantiateSig = (dc: DeclCheckCtx,
     for (let i = 0; i < typeParams.length; i++) {
       if (out[i] !== undefined) continue;
       const f = unifyForParam(dc, retPat, expandTypeAlias(dc, liftedWant) ?? liftedWant, typeParams[i]!, span);
-      if (f !== null && !isForeignPlaceholder(f)) out[i] = f;
+      if (f !== null) out[i] = f;
     }
   }
   // 3b) 切片 C-2（确认项 2，过渡至 C-3 单趟实例化）：经 solver.ts 探阶段 InferTy + unifyJoin 合并无约束兜底候选
@@ -284,7 +277,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
   },
   span: SourceSpan,
   report: boolean,
-): { fn: FnDecl; params: readonly (TypeExpr | null)[]; paramModes: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null; hasUndet?: boolean } | null => {
+): { fn: FnDecl; params: readonly (TypeExpr | null)[]; paramModes: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null; hasUndet?: boolean; retHasUndet?: boolean } | null => {
   const m = sel.prov.fn;
   const bt = recv.ty;
   const label = recvKeyOf(bt);
@@ -327,6 +320,9 @@ export const memberCallSig = (dc: DeclCheckCtx,
     const implPh = implTps.map((tp) => sel.theta.get(tp.name) === undefined && patVarsOf(sel.prov.entity.target).has(tp.name));
     const allPh = [...implPh, ...mInst.undet];
     const hasUndet = allPh.some((x) => x);
+    const retHasUndet =
+      retUsesUndet(subbedRet, m.typeParams, mInst.undet) ||
+      retUsesUndet(m.ret?.type ?? null, implTps, implPh);
     if (call.commit === true && call.node !== null) {
       if (!reportUndetInst(dc, call.node, allPh)) {
         writeCallInst(call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(sel.prov.entity) });
@@ -334,12 +330,13 @@ export const memberCallSig = (dc: DeclCheckCtx,
     }
     return {
       fn: m,
-      params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs, projLookup) : null)),
+      params: subbedParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, m.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, m.typeParams, mArgs, projLookup)) : null)),
       paramModes,
       ret: fullRet(m.ret !== null
         ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs, projLookup) : m.ret.type }
         : null, span),
       ...(hasUndet ? { hasUndet: true } : {}),
+      ...(retHasUndet ? { retHasUndet: true } : {}),
     };
   }
   // P-24：非泛型方法单趟直接写入 e.inst.call（recvDicts + implId 定位发射体）

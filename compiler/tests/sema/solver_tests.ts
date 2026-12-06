@@ -1708,4 +1708,39 @@ test("C-3 D347 端到端：比较位泛型 null 实参（f1/f2/f3）各报 E0345
   }
 });
 
+test("C-3 返工：同名形参 D347（c12/c13/c14/c15/c16）与 FC-4 顺序对称（null == id(null) 精确 1 条 E0345）", () => {
+  const rejectCases: { name: string; src: string; exactCount?: number }[] = [
+    { name: "c12", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<T>(a: T) -> bool { return wrap(null) == null }\n", exactCount: 1 },
+    { name: "c13", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<K>(a: K) -> bool { return wrap(null) == null }\n", exactCount: 1 },
+    { name: "c14", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<T>(a: T) -> bool { return wrap(null) == wrap(null) }\n", exactCount: 2 },
+    { name: "c15", src: "fn wrap<T>(x: T?) -> T? { return x }\nfn g<K>(a: K) -> bool { return wrap(null) == wrap(null) }\n", exactCount: 2 },
+    { name: "c16_f1", src: "fn id<T>(x: T) -> T { return x }\nfn f1<T>(a: T) -> i64 { val b: bool = id(null) == null\n return 0 }\n", exactCount: 1 },
+    { name: "c16_f2", src: "fn id<T>(x: T) -> T { return x }\nfn f2<T>(a: T) -> i64 { val b: bool = id(null) == 5\n return 0 }\n", exactCount: 1 },
+    { name: "c16_f3", src: "fn id<T>(x: T) -> T { return x }\nfn f3<T>(a: T, o: i64?) -> i64 { val b: bool = id(null) == o\n return 0 }\n", exactCount: 1 },
+    { name: "c01_f1", src: "fn id<T>(x: T) -> T { return x }\nfn f1() -> i64 { val b: bool = null == id(null)\n return 0 }\n", exactCount: 1 },
+    { name: "c01_f2", src: "fn id<T>(x: T) -> T { return x }\nfn f2() -> i64 { val b: bool = 5 != id(null)\n return 0 }\n", exactCount: 1 },
+  ];
+  for (const tc of rejectCases) {
+    const parsed = parseSource(tc.src, `${tc.name}.jn`);
+    assert.equal(parsed.parseErrors.length, 0, `${tc.name} parse error`);
+    const rep = checkModuleReport(parsed.inputs[0]!.ast);
+    const codes = rep.diagnostics.map((d) => d.code);
+    assert.ok(codes.length > 0 && codes.every((c) => c === E0345), `${tc.name} 应只报 E0345，实得 ${codes.join(",")}`);
+    if (tc.exactCount !== undefined) {
+      assert.equal(codes.length, tc.exactCount, `${tc.name} 应精确报 ${tc.exactCount} 条 E0345，实得 ${codes.length}: ${rep.diagnostics.map((d) => d.message).join(" | ")}`);
+    }
+  }
+  const okCases = [
+    `fn id<T>(x: T) -> T { return x }\nfn run() -> i64 {\n  val o: i64? = null\n  assert(id<i64?>(null) == null)\n  assert(id(o) == null)\n  assert(id(5) == 5)\n  val p: i64? = 7\n  assert(id(p) != null)\n  return 0\n}\n`,
+    `enum Opt<T> { S(T), N }\nfn run() -> i64 {\n  assert(Opt.S(1) == Opt.S(1))\n  assert(Opt.S(1) != Opt.S(2))\n  return 0\n}\n`,
+    `fn id<T>(x: T) -> T { return x }\nfn run() -> i64 {\n  assert(id(1) == id(1))\n  assert(id(1) == 1)\n  assert(1 == id(1))\n  return 0\n}\n`,
+  ];
+  for (let i = 0; i < okCases.length; i++) {
+    const parsed = parseSource(okCases[i]!, `c_ok_${i}.jn`);
+    assert.equal(parsed.parseErrors.length, 0);
+    const rep = checkModuleReport(parsed.inputs[0]!.ast);
+    assert.deepEqual(rep.diagnostics.map((d) => d.code), [], `okCase ${i} 应零诊断`);
+  }
+});
+
 console.log(`求解器底座单测：${passed} 项全部通过。`);

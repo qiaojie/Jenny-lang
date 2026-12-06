@@ -105,8 +105,6 @@ import {
   writeCtorInst,
   reportUndetInst,
   undetMaskOf,
-  isForeignPlaceholder,
-  hasForeignPlaceholder,
   putCallParamModes,
   resolveTypeName,
   unknownTypeName,
@@ -506,7 +504,7 @@ export function leafCompat(
     if (sigE?.paramModes !== undefined) putCallParamModes(e, sigE.paramModes);
     if (sigE?.ret !== null && sigE?.ret !== undefined) {
       const retExp = expandTypeAlias(dc, sigE.ret) ?? sigE.ret;
-      if (sigE.hasUndet === true && isForeignPlaceholder(dc, retExp)) {
+      if (sigE.retHasUndet === true) {
         return;
       }
       act = retExp;
@@ -667,6 +665,10 @@ function checkLitContainer(
 
 export const BIN_ARITH: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "&", "|", "^", "==", "!=", "<", "<=", ">", ">="]);
 
+/** 设计卡 FC-5：基于 instantiateSig 返回的 undet 掩码判定调用返回类型是否引用未定形参（不按名字猜测，同名形参安全） */
+const isUndetCall = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<string, TypeExpr>): boolean =>
+  x.kind === "CallExpr" && sigOf(dc, x, env)?.retHasUndet === true;
+
 export function checkBinaryCompat(dc: DeclCheckCtx, 
   e: Extract<Expr, { kind: "BinaryExpr" }>,
   lt: TypeExpr | null,
@@ -711,19 +713,24 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
       diag(dc, E0345, `\`${e.op}\` 的操作数须为数值类型，实得 \`${showType(dc, bad)}\``, e.span);
     return bad.kind === "TypeName" && nomName(bad) === "null" ? "badNull" : "badLit";
   }
-  // 字面量侧经统一入口补位（`s & 3`、`1 + true` 不能再静默）；另一侧已有确定类型时，含外域占位的调用侧借对侧作期望试探（如 `sp == SlotPut.Placed(0)`）
-  const peerCallTy = (x: Expr, cur: TypeExpr | null, peer: TypeExpr | null): TypeExpr | null => {
-    if (x.kind !== "CallExpr" || peer === null || hasForeignPlaceholder(dc, peer)) return cur;
-    if (cur !== null && !hasForeignPlaceholder(dc, cur)) return cur;
+  // 字面量侧经统一入口补位（`s & 3`、`1 + true` 不能再静默）；另一侧已有确定类型时，未定泛型调用侧借对侧作期望试探（如 `sp == SlotPut.Placed(0)`）
+  const leftUndetCall = isUndetCall(dc, e.left, env);
+  const rightUndetCall = isUndetCall(dc, e.right, env);
+  const peerCallTy = (x: Expr, cur: TypeExpr | null, peer: TypeExpr | null, isUndet: boolean, peerUndet: boolean): TypeExpr | null => {
+    if (x.kind !== "CallExpr" || peer === null || peerUndet || tyHasOpaque(peer)) return isUndet ? null : cur;
+    if (cur !== null && !isUndet && !tyHasOpaque(cur)) return cur;
     const sg = sigOf(dc, x, env, peer);
-    if (sg === null || sg.ret === null || (sg.hasUndet === true && hasForeignPlaceholder(dc, sg.ret))) return cur;
+    if (sg === null || sg.ret === null || sg.retHasUndet === true) return null;
     return expandTypeAlias(dc, sg.ret) ?? sg.ret;
   };
-  const ltF = peerCallTy(e.left, lt ?? resolveExprType(dc, e.left, env, { allowFallback: true }), rt);
-  const rtF = peerCallTy(e.right, rt ?? resolveExprType(dc, e.right, env, { allowFallback: true }), lt);
-  // 二次复验 R-B3/R-B4：两侧操作数都须可证——`v.foo + n`、`if c { } else { 1 }` 不能取已知一侧放行
-  if (ltF === null) assertProvableOperand(dc, e.left, env, `\`${e.op}\` 左操作数`);
-  if (rtF === null) assertProvableOperand(dc, e.right, env, `\`${e.op}\` 右操作数`);
+  const ltBase = leftUndetCall ? null : (lt ?? resolveExprType(dc, e.left, env, { allowFallback: true }));
+  const rtBase = rightUndetCall ? null : (rt ?? resolveExprType(dc, e.right, env, { allowFallback: true }));
+  const ltF = peerCallTy(e.left, ltBase, rtBase, leftUndetCall, rightUndetCall);
+  const rtF = peerCallTy(e.right, rtBase, ltBase, rightUndetCall, leftUndetCall);
+  // 二次复验 R-B3/R-B4：两侧操作数都须可证——`v.foo + n`、`if c { } else { 1 }` 不能取已知一侧放行；
+  // 未定泛型调用由后续 checkRules 经 reportUndetInst 精准报 E0345，此处不抢先报 E0348
+  if (ltF === null && !leftUndetCall) assertProvableOperand(dc, e.left, env, `\`${e.op}\` 左操作数`);
+  if (rtF === null && !rightUndetCall) assertProvableOperand(dc, e.right, env, `\`${e.op}\` 右操作数`);
   if (ltF === null || rtF === null) return null;
   // R5-B7（P-22 §4 第 12 项收窄）：fn 值不是可运算/可比较操作数——函数名参与算术或比较一律拒（基线 illtyped `fn cmp int`）
     if (ltF.kind === "TypeFn" || rtF.kind === "TypeFn") {
@@ -1210,10 +1217,13 @@ export function checkRulesAt(
         return;
       }
       const { lt0, ltC, rtC, lt1, rt1 } = resolveBinaryOperands(dc, e, expected, env);
-        const lt = valueOperand(dc, e.left, lt1, `运算符 \`${e.op}\` 左操作数`);
+      // 设计卡 FC-5：返回类型引用未定形参的调用绝不作为二元/比较操作数类型参与 Eq/Ord 或对侧期望传递（防同名形参自绑定）
+      const leftUndetCall = isUndetCall(dc, e.left, env);
+      const rightUndetCall = isUndetCall(dc, e.right, env);
+      const lt = valueOperand(dc, e.left, leftUndetCall ? null : lt1, `运算符 \`${e.op}\` 左操作数`);
       // 设计卡 §3.3 / §3.5：用户算符经唯一入口 opCallOf，**先于**一切内建拦截（切片拼接、公共类型判定、内建算符表判定、比较判定）——关闭 D179
       const opr = opCallOf(dc, lt, e.op, 2, e.span, { node: e });
-        const rt = valueOperand(dc, e.right, rt1, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
+      const rt = valueOperand(dc, e.right, rightUndetCall ? null : rt1, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
       if (opr.k === "user") {
         checkRules(dc, e.left, lt === null ? null : (expandTypeAlias(dc, lt) ?? lt), env);
         // 台账 D175：右操作数是算符调用的实参位（core/01 §1.4 第 1 条），按形参类型走与普通实参、复合赋值 `op=` 右值同一条兼容判定（`check`）；
@@ -1430,19 +1440,18 @@ export function checkRulesAt(
         }
         return;
       }
-      // 同上：一侧已报错，字面量对侧不再报 E0312（台账 D34）；含外域占位的操作数不抢占对侧具体期望（如 sp == SlotPut.Placed(0)）
-      const ltEff = lt !== null && !hasForeignPlaceholder(dc, lt) ? lt : null;
-      const rtEff = rt !== null && !hasForeignPlaceholder(dc, rt) ? rt : null;
-      const operand = ltEff ?? rtEff ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
+      // 同上：一侧已报错或为未定泛型调用时，字面量对侧对称免报 E0312（台账 D34 / 设计卡 FC-4 / FC-5）
+      const operand = lt ?? rt ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
       // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
       const defScalar = scalarOf(operand);
       if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
-      checkRules(dc, e.left, ltC === null && rtC !== null && scalarLiteralOnly(e.left) ? rtC : (ltEff ?? operand), env);
-      // 台账 D34 / 设计卡 FC-5：若左操作数在单趟规则检查中刚报了非 E0312 的实体级错误（如 D347 的 id(null) 报 E0345），右侧字面量（如 null）不再级联 E0312；
+      const lOperand = operand ?? (rightUndetCall ? OPAQUE : null);
+      checkRules(dc, e.left, ltC === null && rtC !== null && scalarLiteralOnly(e.left) ? rtC : (lt ?? lOperand), env);
+      // 若左操作数本身为未定泛型调用或在单趟规则检查中报了非 E0312 的实体级错误，右侧字面量（如 null）不再级联 E0312；
       // 若左侧自身报的是 E0312（如 null == null），右侧仍照常独立报 E0312
       const leftNonLitErr = dc.ledger.out.some((d) => !d.code.startsWith("W") && d.code !== E0312 && spanWithin(d.span, e.left.span));
-      const rOperand = operand ?? (leftNonLitErr ? OPAQUE : null);
-      checkRules(dc, e.right, rtC === null && ltC !== null && scalarLiteralOnly(e.right) ? ltC : (rtEff ?? rOperand), env);
+      const rOperand = operand ?? (leftUndetCall || leftNonLitErr ? OPAQUE : null);
+      checkRules(dc, e.right, rtC === null && ltC !== null && scalarLiteralOnly(e.right) ? ltC : (rt ?? rOperand), env);
       return;
     }
     case "CallExpr": {
@@ -1515,8 +1524,8 @@ export function checkRulesAt(
       const sig = preSig !== undefined ? preSig : sigOf(dc, e, env, instWant, true);
       if (sig?.overlappingProviders === true) return;
       if (sig?.paramModes !== undefined) putCallParamModes(e, sig.paramModes);
-      if (sig !== null && sig.ret !== null && !tyHasOpaque(sig.ret) && (e.ty === undefined || tyHasOpaque(e.ty))) {
-        if (!(sig.hasUndet === true && isForeignPlaceholder(dc, sig.ret))) commitTy(dc, e, sig.ret);
+      if (sig !== null && sig.ret !== null && !tyHasOpaque(sig.ret) && sig.retHasUndet !== true && (e.ty === undefined || tyHasOpaque(e.ty))) {
+        commitTy(dc, e, sig.ret);
       }
       if (e.callee.kind === "IdentExpr") {
         const fnDecl = dc.in.idx.fns.get(identName(e.callee));

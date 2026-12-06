@@ -43,7 +43,7 @@ import {
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup } from "./decl_index.ts";
-import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, writeCallInst, isForeignPlaceholder, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
@@ -648,11 +648,16 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       return memberTyOf(dc, bt, e.name);
     }
     case "CallExpr": {
-      // 管道去糖后的调用与直接调用同一条定型规则；只读探阶段不提交 e.inst，且未定泛型调用若返回未定占位形参则不泄露给外层（关闭 D347）
+      // 管道去糖后的调用与直接调用同一条定型规则；只读探阶段不提交 e.inst。
+      // 设计卡 FC-5：基于 instantiateSig 返回的 undet 掩码（retHasUndet）识别未定返回类型，不按名字猜测（同名形参安全）；
+      // 具名头泛型构造（如 Boxy.new()）以 OPAQUE 占位实参保留头名供非泛型字段访问，其余一律返回 null
       const sg = sigOf(dc, e, env);
       if (sg === null || sg.ret === null) return null;
       const r = expandTypeAlias(dc, sg.ret) ?? sg.ret;
-      if (sg.hasUndet === true && isForeignPlaceholder(dc, r)) {
+      if (sg.retHasUndet === true) {
+        if (r.kind === "TypeName" && r.segArgs.some((s) => s.length > 0)) {
+          return { ...r, segArgs: r.segArgs.map((seg) => seg.map(() => OPAQUE)) };
+        }
         return null;
       }
       return r;

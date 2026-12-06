@@ -44,7 +44,7 @@ import {
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
-import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
@@ -216,6 +216,7 @@ export interface SigResult {
   readonly paramModes?: readonly ("mut" | "own" | null)[];
   readonly ret: TypeExpr | null;
   readonly hasUndet?: boolean;
+  readonly retHasUndet?: boolean;
   readonly overlappingProviders?: boolean;
 }
 
@@ -276,15 +277,17 @@ export const sigOf = (
         );
         const inferredArgs = inst.args;
         const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(d.ret?.type ?? null, d.typeParams, inst.undet);
         if (commit && !reportUndetInst(dc, e, inst.undet)) {
           writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false });
         }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs, projLookup) : null)),
+          params: d.params.map((p) => (p.type ? (isBareUndetParam(p.type, d.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, d.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: dModes,
           ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs, projLookup) } : null, e.span),
           ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       return { params: d.params.map((p) => p.type), paramModes: dModes, ret: fullRet(d.ret, e.span) };
@@ -332,15 +335,17 @@ export const sigOf = (
         );
         const inferredArgs = inst.args;
         const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(mf.ret?.type ?? null, mf.typeParams, inst.undet);
         if (commit && !reportUndetInst(dc, e, inst.undet)) {
           writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false });
         }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup) : null)),
+          params: mf.params.map((p) => (p.type ? (isBareUndetParam(p.type, mf.typeParams, inst.undet) ? OPAQUE : substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup)) : null)),
           paramModes: mfModes,
           ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs, projLookup) } : null, e.span),
           ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       return { params: mf.params.map((p) => p.type), paramModes: mfModes, ret: fullRet(mf.ret, e.span) };
@@ -379,7 +384,7 @@ export const sigOf = (
           // 去重口径（P-33 §9.3 / §9.6 #6）：先不带约束合一出 T，再用 checkArenaStorableArg 区分具体 E0327（同行不双报）与泛型 E0515
           const unBoundedTps = bm.typeParams.map((tp) => ({ ...tp, bounds: null, unionBounds: null }));
           const argInfo = callArgTys(dc, e.args, env);
-          const mArgs = instantiateSig(
+          const mInst = instantiateSig(
             dc,
             e.span,
             `BumpArena.${c.name}`,
@@ -392,7 +397,10 @@ export const sigOf = (
             undefined,
             undefined,
             argInfo.fallback,
-          ).args;
+          );
+          const mArgs = mInst.args;
+          const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(rawRet, bm.typeParams, mInst.undet);
           if (mArgs.length > 0 && mArgs[0] !== undefined) {
             checkArenaStorableArg(
               dc,
@@ -409,6 +417,8 @@ export const sigOf = (
             params: rawParams.map((pt) => (pt !== null ? substTypeParams(pt, bm.typeParams, mArgs) : null)),
             paramModes: bmModes,
             ret: fullRet(bm.ret !== null && rawRet !== null ? { ...bm.ret, type: substTypeParams(rawRet, bm.typeParams, mArgs) } : bm.ret, e.span),
+            ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         return { params: rawParams, paramModes: bmModes, ret: fullRet(bm.ret, e.span) };
@@ -448,17 +458,19 @@ export const sigOf = (
             subbedR, expected, undefined, undefined, argInfo.fallback);
           const mArgs = mInst.args;
           const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(subbedR, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
             writeCallInst(e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true });
           }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
             ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         // 非泛型 dyn 方法单趟直接写注解（dictArgs 空）
@@ -484,17 +496,19 @@ export const sigOf = (
             okRet, expected, undefined, undefined, argInfo.fallback);
           const mArgs = mInst.args;
           const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(okRet, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
             writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true });
           }
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
             ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         const ret = tm.ret?.error && okRet
@@ -601,6 +615,7 @@ export const sigOf = (
             : { args: [] as readonly TypeExpr[], undet: [] as readonly boolean[] };
           const mArgs = mInst.args;
           const hasUndet = mInst.undet.some((x) => x);
+          const retHasUndet = retUsesUndet(retPat, tm.typeParams, mInst.undet);
           if (commit && !reportUndetInst(dc, e, mInst.undet)) {
             writeCallInst(e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true });
           }
@@ -612,10 +627,11 @@ export const sigOf = (
             ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
             : okRet;
           return {
-            params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            params: patParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, tm.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, tm.typeParams, mArgs, projLookup)) : null)),
             paramModes: tmModes,
             ret,
             ...(hasUndet ? { hasUndet: true } : {}),
+            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         const csAssoc = dc.state.ctx.typeParamSets.get(host);
@@ -650,15 +666,17 @@ export const sigOf = (
           );
         const resolved = inst.args;
         const hasUndet = inst.undet.some((x) => x);
+        const retHasUndet = retUsesUndet(ownerPat, ownerTps, inst.undet);
         // 元组变体构造的属主实参单趟直接写入 e.inst.ctor
         if (commit && !reportUndetInst(dc, e, inst.undet)) {
           writeCtorInst(e, resolved);
         }
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: payload.map((p) => substTypeParams(p, ownerTps, resolved, projLookup)),
+          params: payload.map((p) => (isBareUndetParam(p, ownerTps, inst.undet) ? OPAQUE : substTypeParams(p, ownerTps, resolved, projLookup))),
           ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[...resolved]], span: e.span } as TypeExpr,
           ...(hasUndet ? { hasUndet: true } : {}),
+          ...(retHasUndet ? { retHasUndet: true } : {}),
         };
       }
       // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名；typeHostNameOf 已排除值标识）
@@ -763,13 +781,17 @@ export const sigOf = (
                 })()
               : { args: [] as readonly TypeExpr[], undet: [] as readonly boolean[] };
             const mArgs = mInst.args;
+            const implPh = eTps.length > 0
+              ? eTps.map((tp) => selProv.theta.get(tp.name) === undefined && patVarsOf(entity.target).has(tp.name))
+              : iArgs.map(() => false);
             const phAll = [
-              ...(eTps.length > 0
-                ? eTps.map((tp) => selProv.theta.get(tp.name) === undefined && patVarsOf(entity.target).has(tp.name))
-                : iArgs.map(() => false)),
+              ...implPh,
               ...mInst.undet,
             ];
             const hasUndet = phAll.some((x) => x);
+            const retHasUndet =
+              retUsesUndet(subI(retPat), am.typeParams, mInst.undet) ||
+              (eTps.length > 0 && retUsesUndet(retPat, eTps, implPh));
             if (commit && !reportUndetInst(dc, e, phAll)) {
               writeCallInst(e, {
                 recvTy: null, implArgs: iArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(entity),
@@ -778,13 +800,14 @@ export const sigOf = (
             return {
               params: patParams.map((pt) => {
                 const s = subI(pt);
-                return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : null;
+                return s !== null ? (isBareUndetParam(s, am.typeParams, mInst.undet) ? OPAQUE : substTypeParams(s, am.typeParams, mArgs, projLookup)) : null;
               }),
               paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : am.ret.type; })() }
                 : null, e.span),
               ...(hasUndet ? { hasUndet: true } : {}),
+              ...(retHasUndet ? { retHasUndet: true } : {}),
             };
           }
           if (combined.length > 0) {
@@ -799,6 +822,7 @@ export const sigOf = (
             // 关联函数的 combined 序是 [方法形参, impl 形参]——注解按 __td 序重排为 impl 在前
             const phAll = [...inst.undet.slice(am.typeParams.length), ...inst.undet.slice(0, am.typeParams.length)];
             const hasUndet = phAll.some((x) => x);
+            const retHasUndet = retUsesUndet(retPat, combined, inst.undet);
             if (commit && !reportUndetInst(dc, e, phAll)) {
               writeCallInst(e, {
                 recvTy: null,
@@ -808,12 +832,13 @@ export const sigOf = (
               });
             }
             return {
-              params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, combined, resolved, projLookup) : null)),
+              params: patParams.map((pt) => (pt !== null ? (isBareUndetParam(pt, combined, inst.undet) ? OPAQUE : substTypeParams(pt, combined, resolved, projLookup)) : null)),
               paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved, projLookup) : am.ret.type }
                 : null, e.span),
               ...(hasUndet ? { hasUndet: true } : {}),
+              ...(retHasUndet ? { retHasUndet: true } : {}),
             };
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
@@ -1523,18 +1548,20 @@ function typeSetMethodSig(
       okRet, expected, undefined, undefined, argInfo.fallback);
     const mArgs = mInst.args;
     const hasUndet = mInst.undet.some((x) => x);
+    const retHasUndet = retUsesUndet(okRet, m0.typeParams, mInst.undet);
     if (commit && !reportUndetInst(dc, e, mInst.undet)) {
       writeCallInst(e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true });
     }
     return {
       hit: true,
       sig: {
-        params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
+        params: subbedP.map((pt) => (pt !== null ? (isBareUndetParam(pt, m0.typeParams, mInst.undet) ? OPAQUE : substTypeParams(pt, m0.typeParams, mArgs, projLookup)) : null)),
         paramModes: m0NonSelf.map((p) => p.mode),
         ret: fullRet(m0.ret !== null
           ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
           : null, e.span),
         ...(hasUndet ? { hasUndet: true } : {}),
+        ...(retHasUndet ? { retHasUndet: true } : {}),
       },
     };
   }

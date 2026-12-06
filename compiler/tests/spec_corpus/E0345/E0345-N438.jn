@@ -1,0 +1,14 @@
+// case: E0345-N438
+// spec: R03 §3.4（切片 C-3 返工第 2 项，ME1 撤回锁）：泛型函数名作值出现在表达式语句（丢弃位，无 fn 期望）时当场报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn gid<T>(a: T) -> T {
+  return a
+}
+
+fn bad_gfv_stmt() -> i64 {
+  gid
+  return 0
+}

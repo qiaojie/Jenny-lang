@@ -14,6 +14,7 @@ import {
   type Inst,
   moduleKeyOf,
   NON_CHILD_KEYS,
+  typeChildren,
   type ModuleFile,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -318,30 +319,38 @@ export const reportUndetInst = (dc: DeclCheckCtx, e: Expr, undet: readonly boole
   return true;
 };
 
-/** 判断类型表达式是否为来自被调函数的顶层裸未替换占位形参名（如 id(null) 的 T） */
-export const isForeignPlaceholder = (dc: DeclCheckCtx, t: TypeExpr): boolean => {
-  const r = expandTypeAlias(dc, t) ?? t;
-  if (r.kind !== "TypeName" || r.path.length !== 1 || (r.segArgs[0]?.length ?? 0) !== 0) return false;
-  const n = r.path[0]!;
-  return !dc.state.ctx.typeParams.has(n) && !dc.state.ctx.constParams.has(n) && !knownName(dc, n);
+/** 判断形参类型是否为未定裸形参（undet[i] === true）；若是则不向调用方作用域泄露未替换的被调形参名 */
+export const isBareUndetParam = (
+  pt: TypeExpr | null,
+  tps: readonly { readonly name: string }[],
+  undet: readonly boolean[],
+): boolean => {
+  if (pt === null || pt.kind !== "TypeName" || pt.path.length !== 1 || (pt.segArgs[0]?.length ?? 0) !== 0) return false;
+  const idx = tps.findIndex((tp) => tp.name === pt.path[0]);
+  return idx >= 0 && undet[idx] === true;
 };
 
-/** 递归判断类型表达式（含嵌套类型实参，如 SlotPut<T>）是否包含未替换的外域占位形参名 */
-export const hasForeignPlaceholder = (dc: DeclCheckCtx, t: TypeExpr): boolean => {
-  const r = expandTypeAlias(dc, t) ?? t;
-  if (r.kind === "TypeName") {
-    if (r.path.length === 1 && (r.segArgs[0]?.length ?? 0) === 0) {
-      const n = r.path[0]!;
-      return !dc.state.ctx.typeParams.has(n) && !dc.state.ctx.constParams.has(n) && !knownName(dc, n);
-    }
-    return r.segArgs.some((seg) => seg.some((a) => hasForeignPlaceholder(dc, a)));
+/** 基于 instantiateSig 返回的 undet 掩码判定替换前返回模式是否引用了任意未定形参（含 T.Item 投影；不按名字猜测，同名形参安全） */
+export const retUsesUndet = (
+  retPat: TypeExpr | null,
+  tps: readonly { readonly name: string }[],
+  undet: readonly boolean[],
+): boolean => {
+  if (retPat === null) return false;
+  const names = new Set<string>();
+  for (let i = 0; i < Math.min(tps.length, undet.length); i++) {
+    if (undet[i]) names.add(tps[i]!.name);
   }
-  if (r.kind === "TypeArray" || r.kind === "TypeSlice") return hasForeignPlaceholder(dc, r.elem);
-  if (r.kind === "TypeNullable" || r.kind === "TypeRef") return hasForeignPlaceholder(dc, r.inner);
-  if (r.kind === "TypeTuple") return r.items.some((it) => hasForeignPlaceholder(dc, it));
-  if (r.kind === "TypeResult") return hasForeignPlaceholder(dc, r.ok);
-  if (r.kind === "TypeFn") return r.params.some((p) => hasForeignPlaceholder(dc, p)) || hasForeignPlaceholder(dc, r.ret.type);
-  return false;
+  if (names.size === 0) return false;
+  const has = (t: TypeExpr): boolean => {
+    if (t.kind === "TypeName") {
+      if ((t.segArgs[0]?.length ?? 0) === 0 && names.has(t.path[0] ?? "")) return true;
+      return t.segArgs.some((seg) => seg.some(has));
+    }
+    if (t.kind === "TypeDyn") return t.target.segArgs.some((seg) => seg.some(has));
+    return typeChildren(t).some(has);
+  };
+  return has(retPat);
 };
 
 /** 占位判定（仅用于从类型数组识别未定形参，不含跨趟记账） */
