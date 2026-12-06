@@ -73,7 +73,7 @@
 | **R6 锁竞态加固与 `--catalog` 免挡** | `tools/orchestrator/store.ts`、`compiler/tools/regress.ts`、`tools/tests/regress_efficiency_test.ts` | `withHeavyGateLock` 新增 `inspectHeavyGateLock` 与 `corruptGraceMs`（默认 `3000ms`），空文件/半写截断 JSON 锁文件宽限期内绝不立刻抢删；僵死/超期坏锁采用原子 `renameSync` 抢占后二次核对 token/PID 再 `rmSync`，消除多等待者误删竞态。`JENNY_REGRESS_JOBS` 移至 `wantCatalog` 之后解析，环境变量非法值不再阻断只读 `--catalog`（显式 `--jobs=0 --catalog` 仍报用法错误退出 2）。 | **根本解决** |
 | **E38 进程 CPU 计时 + `RLIMIT_CPU` 卡死兜底** | `compiler/tools/check_perf_guard.ts`、`docs/plan/2026-12-05_regress_efficiency_batch1_plan.md` §3、`regression_catalog.md` | 零改动 `compiler/src/`；每个探针独立起 `node --import <preload.mjs> src/jenny.ts check <file>` 子进程，在 `exit` 回调读取 `process.resourceUsage()`（`getrusage(RUSAGE_SELF)` 的 `userCPUTime + systemCPUTime`，含 V8 GC 与后台编译/辅助线程 CPU）写私有临时文件；POSIX 下经 `sh -c 'ulimit -c 0; ulimit -S -t 60; ulimit -H -t 62; exec "$@"'` 设纯 CPU 卡死上限（不设墙钟超时），识别 `SIGXCPU`（152）/ `SIGKILL`（137）并报“疑似卡死（CPU 超 60 秒上限）”；阈值按无编译缓存冷启与三刀退化实测标定为 **`opt16: 5.0s` / `add500: 6.0s` / `meth400: 12.0s`**（超阈值重跑 1 次取较小 CPU 值）；保留 `opt16`/`add500`/`meth400` 探针名并照常打印墙钟供切片 C-4 使用。 | **根本解决** |
 
-本单全部 7 项均为**根本解决**，零临时补丁（0 个 `// TEMP(`），未触及 `compiler/src/` 语义、降级与运行时逻辑。
+本单全部 7 项均为**根本解决**，零临时补丁（0 个 `// TEMP(`），未触及 `compiler/src/` 语义、降级与运行时逻辑。**无需更新台账**（交接单提及的 `D107` 为历史已归档条目，见 `docs/ledger/compiler_archive.md`，本单不关闭任何开放台账条目）。
 
 ### 6.2 E38 阈值标定与抗负载实测（勘误 B.2 第 2～3 条）
 
