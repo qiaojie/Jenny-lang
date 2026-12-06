@@ -122,7 +122,8 @@ function compileAndRunSuite(
     };
   }
   const exec = runCmd(bin, []);
-  if (!exec.ok) {
+  const combined = `${exec.stderr}\n${exec.stdout}`;
+  if (!exec.ok || combined.includes("runtime error:")) {
     return {
       ok: false,
       bin,
@@ -132,11 +133,10 @@ function compileAndRunSuite(
   return { ok: true, bin, detail: exec.stdout.trim() };
 }
 
-function checkPruneSymbols(bin: string): { readonly ok: boolean; readonly detail: string } {
+function checkForbiddenSymbols(bin: string, forbidden: readonly string[]): { readonly ok: boolean; readonly detail: string } {
   if (process.platform === "win32") return { ok: true, detail: "win32 跳过 nm 符号表复核" };
   const nm = runCmd("nm", ["-g", bin]);
   if (!nm.ok) return { ok: true, detail: "宿主无 nm，跳过符号表复核" };
-  const forbidden = ["__jn_stack_", "__jn_arena_", "__jn_handle_", "__jn_rcheck_", "_for_test"];
   const hits: string[] = [];
   for (const line of nm.stdout.split(/\r?\n/)) {
     for (const sym of forbidden) {
@@ -144,7 +144,7 @@ function checkPruneSymbols(bin: string): { readonly ok: boolean; readonly detail
     }
   }
   if (hits.length > 0) {
-    return { ok: false, detail: `裁剪/生产二进制存在禁止符号残留：${hits.slice(0, 5).join("; ")}` };
+    return { ok: false, detail: `二进制存在禁止符号残留：${hits.slice(0, 5).join("; ")}` };
   }
   return { ok: true, detail: "nm 0 残留符号" };
 }
@@ -253,7 +253,7 @@ function main(): number {
       failures.push(`[prune0] ${prune.detail}`);
       notes.push("prune0❌");
     } else {
-      const sym = checkPruneSymbols(prune.bin);
+      const sym = checkForbiddenSymbols(prune.bin, ["__jn_stack_", "__jn_arena_", "__jn_handle_", "__jn_rcheck_", "_for_test"]);
       if (!sym.ok) {
         failures.push(`[prune0/nm] ${sym.detail}`);
         notes.push("prune0❌");
@@ -263,7 +263,57 @@ function main(): number {
       }
     }
 
-    // 4) 生产态真实子进程终止（fatal 与无锚点 recoverable 两条路径均须非零退出且无 0x 裸地址）
+    // 探测 32 位原生目标能力（供全模块默认生产档与 32 位单测矩阵复用）
+    const flag32 = tc.isWin && tc.kind === "clang" ? ["--target=i686-pc-windows-msvc"] : ["-m32"];
+    const cap32 = probeCapability(tc, tmp, "probe32", flag32);
+
+    // 4) 全模块默认生产配置档（四个 .c 全编、无 JENNY_RT_TEST_FATAL_TRAP、-Werror、64 位 + 宿主支持时 32 位、nm 断言零 _for_test 符号）
+    totalGroups += 1;
+    const prodVariants: { readonly tag: string; readonly flags: readonly string[]; readonly link: readonly string[] }[] = [
+      { tag: "64_ST1", flags: ["-DJENNY_RT_SINGLE_THREADED=1"], link: [] },
+      { tag: "64_ST0", flags: ["-DJENNY_RT_SINGLE_THREADED=0"], link: mtLink },
+    ];
+    if (cap32.supported) {
+      prodVariants.push(
+        { tag: "32_ST1", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=1"], link: [] },
+        { tag: "32_ST0", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=0"], link: mtLink },
+      );
+    }
+    let prodAllOk = true;
+    for (const pv of prodVariants) {
+      const pBin = join(tmp, `prod_all_${pv.tag}${tc.isWin ? ".exe" : ""}`);
+      const pComp = runCmd(tc.cc, [
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        `-I${rtDir}`,
+        ...pv.flags,
+        ...allRtSources,
+        join(rtDir, "tests", "test_fatal_abort.c"),
+        ...pv.link,
+        "-o",
+        pBin,
+      ]);
+      if (!pComp.ok) {
+        prodAllOk = false;
+        failures.push(`[prod_all/${pv.tag}] -Werror 编译失败：\n${pComp.stderr || pComp.stdout}`.trim());
+        continue;
+      }
+      const pSym = checkForbiddenSymbols(pBin, ["_for_test"]);
+      if (!pSym.ok) {
+        prodAllOk = false;
+        failures.push(`[prod_all/${pv.tag}/nm] ${pSym.detail}`);
+      }
+    }
+    if (prodAllOk) {
+      passedGroups += 1;
+      notes.push("prod_all✅");
+    } else {
+      notes.push("prod_all❌");
+    }
+
+    // 5) 生产态真实子进程终止（fatal 与无锚点 recoverable 两条路径均须非零退出且无 0x 裸地址）
     totalGroups += 1;
     const abortBin = join(tmp, `prod_abort${tc.isWin ? ".exe" : ""}`);
     const abortComp = runCmd(tc.cc, [
@@ -300,9 +350,7 @@ function main(): number {
       }
     }
 
-    // 5) 真 32 位原生目标（Linux -m32 / Windows clang --target=i686-pc-windows-msvc）
-    const flag32 = tc.isWin && tc.kind === "clang" ? ["--target=i686-pc-windows-msvc"] : ["-m32"];
-    const cap32 = probeCapability(tc, tmp, "probe32", flag32);
+    // 6) 真 32 位原生目标（Linux -m32 / Windows clang --target=i686-pc-windows-msvc）
     if (cap32.supported) {
       runMatrixGroup("32bit_ST1", [...flag32, "-DJENNY_RT_SINGLE_THREADED=1"], [], false);
       runMatrixGroup("32bit_ST0", [...flag32, "-DJENNY_RT_SINGLE_THREADED=0"], mtLink, false);
@@ -311,9 +359,9 @@ function main(): number {
       notes.push("32bit跳过");
     }
 
-    // 6) ASan + UBSan 消毒器档（Linux 可用时实跑）
+    // 7) ASan + UBSan 不可恢复消毒器档（Linux 可用时实跑）
     if (!tc.isWin) {
-      const sanFlags = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"];
+      const sanFlags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g"];
       const capSan = probeCapability(tc, tmp, "probe_san", sanFlags);
       if (capSan.supported) {
         runMatrixGroup("64bit_ASan_UBSan", [...sanFlags, "-DJENNY_RT_SINGLE_THREADED=1"], [], true);

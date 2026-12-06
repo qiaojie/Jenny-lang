@@ -100,19 +100,6 @@ static bool vm_commit_to(size_t target) {
     return true;
 }
 
-static void vm_release(void) {
-    if (g_fstack.base == NULL) return;
-#if defined(_WIN32)
-    (void)VirtualFree(g_fstack.base, 0, MEM_RELEASE);
-#else
-    (void)munmap(g_fstack.base, g_fstack.reserved);
-#endif
-    g_fstack.base = NULL;
-    g_fstack.reserved = 0u;
-    g_fstack.committed = 0u;
-    g_fstack.used = 0u;
-}
-
 uintptr_t __jn_stack_save(void) {
     return (uintptr_t)g_fstack.used;
 }
@@ -148,6 +135,19 @@ void __jn_stack_restore(uintptr_t mark) {
 }
 
 #ifdef JENNY_RT_TEST_FATAL_TRAP
+static void vm_release(void) {
+    if (g_fstack.base == NULL) return;
+#if defined(_WIN32)
+    (void)VirtualFree(g_fstack.base, 0, MEM_RELEASE);
+#else
+    (void)munmap(g_fstack.base, g_fstack.reserved);
+#endif
+    g_fstack.base = NULL;
+    g_fstack.reserved = 0u;
+    g_fstack.committed = 0u;
+    g_fstack.used = 0u;
+}
+
 void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes) {
     vm_release();
     g_stack_max_single = max_single_bytes;

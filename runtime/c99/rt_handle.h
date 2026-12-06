@@ -69,6 +69,7 @@ void     __jn_handle_set_caps_for_test(uint32_t gen_cap, uint32_t borrow_read_ca
 void     __jn_rcheck_set_caps_for_test(uint32_t borrow_read_cap, uint32_t max_index_cap);
 bool     __jn_handle_entry_is_deferred_for_test(uint32_t idx);
 bool     __jn_handle_entry_is_retired_for_test(uint32_t idx);
+uint32_t __jn_handle_entry_gen_for_test(uint32_t idx);
 uint32_t __jn_rcheck_bucket_cap_for_test(void);
 void     __jn_handle_and_rcheck_shutdown_for_test(void);
 #endif

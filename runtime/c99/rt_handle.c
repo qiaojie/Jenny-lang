@@ -650,6 +650,10 @@ bool __jn_handle_entry_is_retired_for_test(uint32_t idx) {
     return idx < g_htab.len && g_htab.entries[idx].state == JN_HANDLE_STATE_RETIRED;
 }
 
+uint32_t __jn_handle_entry_gen_for_test(uint32_t idx) {
+    return idx < g_htab.len ? g_htab.entries[idx].gen : 0u;
+}
+
 uint32_t __jn_rcheck_bucket_cap_for_test(void) {
     return g_rcheck.bucket_cap;
 }

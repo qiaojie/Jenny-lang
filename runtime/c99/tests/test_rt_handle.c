@@ -193,9 +193,83 @@ static void test_rt07_stack_guard_and_rcheck_rehash(void) {
     __jn_handle_and_rcheck_shutdown_for_test();
 }
 
+static void test_rt07_destroying_deferred_and_live_guard_protocol(void) {
+    /* R12 §2.2.1 协议锁 (a)：主柄析构时有活 guard 转 Deferred -> __jn_handle_table_destroy 跳过
+     * -> 轻微事件计数 +1、gen 不重复递增 -> 归还 guard 后不得触发析构（覆盖撤回变异 W3） */
+    g_drop_count = 0;
+    g_last_dropped_val = 0;
+
+    void* p_def = NULL;
+    jn_handle_t h_def = __jn_handle_new(sizeof(int), _Alignof(int), 401u, sample_drop, &p_def, "hd2.jn:1:1");
+    *(int*)p_def = 4010;
+    uint32_t gen_def_init = h_def.gen;
+    jn_borrow_guard_t g_def;
+    JN_TEST_ASSERT(__jn_handle_get(&h_def, false, 401u, &g_def, "hd2.jn:2:1") == JN_HANDLE_OK);
+
+    size_t minor0 = __jn_current_domain()->minor_count;
+    __jn_handle_drop_owner(h_def, "hd2.jn:3:1");
+    JN_TEST_ASSERT(g_drop_count == 0);
+    JN_TEST_ASSERT(__jn_handle_entry_is_deferred_for_test(h_def.idx));
+    JN_TEST_ASSERT(__jn_current_domain()->minor_count == minor0 + 1u);
+    uint32_t gen_def_after_drop = __jn_handle_entry_gen_for_test(h_def.idx);
+    JN_TEST_ASSERT(gen_def_after_drop == gen_def_init + 1u);
+
+    /* 同表再建一 Live 表项带活 guard，测试协议锁 (b) */
+    void* p_live = NULL;
+    jn_handle_t h_live = __jn_handle_new(sizeof(int), _Alignof(int), 402u, sample_drop, &p_live, "hd2.jn:4:1");
+    *(int*)p_live = 4020;
+    uint32_t gen_live_init = h_live.gen;
+    jn_handle_t w_live = __jn_handle_weak(h_live);
+    jn_borrow_guard_t g_live;
+    JN_TEST_ASSERT(__jn_handle_get_mut(&h_live, false, 402u, &g_live, "hd2.jn:5:1") == JN_HANDLE_OK);
+
+    /* 执行域销毁：Deferred 与带活 guard 的 Live 表项均须被防御跳过 */
+    size_t minor_before_destroy = __jn_current_domain()->minor_count;
+    __jn_handle_table_destroy("hd2.jn:6:1");
+    JN_TEST_ASSERT(g_drop_count == 0);
+    /* Deferred 与 Live 各跳过一次，轻微事件共 +2 */
+    JN_TEST_ASSERT(__jn_current_domain()->minor_count == minor_before_destroy + 2u);
+    /* Deferred 的 gen 不得重复递增；Live 的 gen 推进一次 */
+    JN_TEST_ASSERT(__jn_handle_entry_gen_for_test(h_def.idx) == gen_def_after_drop);
+    JN_TEST_ASSERT(__jn_handle_entry_gen_for_test(h_live.idx) == gen_live_init + 1u);
+
+    /* Drained 后 get 返回 Invalid 且弱柄按 C15 规范化为 null */
+    jn_borrow_guard_t g_bad;
+    JN_TEST_ASSERT(__jn_handle_get(&w_live, true, 402u, &g_bad, "hd2.jn:7:1") == JN_HANDLE_ERR_INVALID);
+    JN_TEST_ASSERT(w_live.idx == JN_IDX_NONE);
+    JN_TEST_ASSERT(__jn_handle_get(&h_live, false, 402u, &g_bad, "hd2.jn:8:1") == JN_HANDLE_ERR_INVALID);
+
+    /* 归还两个活 guard：表已非 Open，均只减计数，绝不触发析构 */
+    __jn_borrow_guard_drop(&g_def);
+    JN_TEST_ASSERT(g_drop_count == 0);
+    __jn_borrow_guard_drop(&g_live);
+    JN_TEST_ASSERT(g_drop_count == 0);
+
+    /* 仅测单表 Deferred 单独跳过时轻微事件精确 +1 */
+    __jn_handle_and_rcheck_shutdown_for_test();
+    void* p_solo = NULL;
+    jn_handle_t h_solo = __jn_handle_new(sizeof(int), _Alignof(int), 403u, sample_drop, &p_solo, "hd2.jn:9:1");
+    *(int*)p_solo = 4030;
+    uint32_t gen_solo_init = h_solo.gen;
+    jn_borrow_guard_t g_solo;
+    JN_TEST_ASSERT(__jn_handle_get(&h_solo, false, 403u, &g_solo, "hd2.jn:10:1") == JN_HANDLE_OK);
+    __jn_handle_drop_owner(h_solo, "hd2.jn:11:1");
+    uint32_t gen_solo_after_drop = __jn_handle_entry_gen_for_test(h_solo.idx);
+    JN_TEST_ASSERT(gen_solo_after_drop == gen_solo_init + 1u);
+    size_t minor_solo = __jn_current_domain()->minor_count;
+    __jn_handle_table_destroy("hd2.jn:12:1");
+    JN_TEST_ASSERT(__jn_current_domain()->minor_count == minor_solo + 1u);
+    JN_TEST_ASSERT(__jn_handle_entry_gen_for_test(h_solo.idx) == gen_solo_after_drop);
+    __jn_borrow_guard_drop(&g_solo);
+    JN_TEST_ASSERT(g_drop_count == 0);
+
+    __jn_handle_and_rcheck_shutdown_for_test();
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt07_handle_lifecycle_deferred_and_c15);
     JN_RUN_TEST(test_rt07_handle_caps_destroying_and_drained);
     JN_RUN_TEST(test_rt07_stack_guard_and_rcheck_rehash);
+    JN_RUN_TEST(test_rt07_destroying_deferred_and_live_guard_protocol);
     return jn_test_finish("test_rt_handle");
 }
