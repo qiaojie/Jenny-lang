@@ -11,6 +11,12 @@
       "task_id": "T-20261206-std-lightweight-runner",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-06T09:52:38.363Z"
+    },
+    {
+      "seed": 640635001,
+      "task_id": "T-20261206-std-lightweight-runner",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T10:51:52.990Z"
     }
   ]
 }
