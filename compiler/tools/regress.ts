@@ -212,7 +212,7 @@ const items: readonly [string, string, () => Promise<Run>][] = [
   ["E45", "jrt 旁路计数分析器", () => simple(["tests/runtime/profiler_tests.ts"])],
   ["E46", "差分模糊·GC 与故障算子单测", () => simple(["tests/runtime/fuzz_ops_tests.ts"])],
   ["E47", "局部双向约束求解器底座单测", () => simple(["tests/sema/solver_tests.ts"])],
-  ["E48", "libjenny_rt v1 核心与非 GC 域 C 单测", () => simple(["tests/c99_rt/run_tests.ts"])],
+  ["E48", "libjenny_rt v1 全同步域与 GC/黄金流 C 单测", () => simple(["tests/c99_rt/run_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------

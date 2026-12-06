@@ -10,6 +10,7 @@
 #include <setjmp.h>
 
 #include "rt_config.h"
+#include "rt_golden.h"
 
 /* ============================================================================
  * 1. RT-03b：FaultCode 17 项全集、同步清理帧链与域上下文
@@ -58,21 +59,33 @@ typedef struct jn_fault_record {
     const char*      detail;
 } jn_fault_record_t;
 
+typedef struct jn_step_trap {
+    struct jn_step_trap* prev;
+    jmp_buf              env;
+    jn_cleanup_frame_t*  saved_cleanup_top;
+    jn_fault_record_t    caught;
+} jn_step_trap_t;
+
+typedef void (*jn_fatal_reset_hook_fn)(void);
+
 typedef struct jn_domain_ctx {
-    uint64_t            domain_id;
-    jn_cleanup_frame_t* cleanup_top;
-    uint32_t            in_teardown;
-    bool                test_trap_active;
-    jmp_buf*            test_trap_env;
+    uint64_t               domain_id;
+    jn_cleanup_frame_t*    cleanup_top;
+    jn_step_trap_t*        step_trap_top;
+    jn_fatal_reset_hook_fn fatal_reset_hook;
+    uint32_t               in_teardown;
+    bool                   fatal_diag_emitted;
+    bool                   test_trap_active;
+    jmp_buf*               test_trap_env;
 #ifdef JENNY_RT_TEST_FATAL_TRAP
-    bool                fatal_trap_active;
-    jmp_buf*            fatal_trap_env;
+    bool                   fatal_trap_active;
+    jmp_buf*               fatal_trap_env;
 #endif
-    bool                strict_handles;
-    bool                strict_gc_cycles;
-    size_t              minor_count;
-    jn_fault_code_t     last_minor_code;
-    jn_fault_record_t   last_fault;
+    bool                   strict_handles;
+    bool                   strict_gc_cycles;
+    size_t                 minor_count;
+    jn_fault_code_t        last_minor_code;
+    jn_fault_record_t      last_fault;
 } jn_domain_ctx_t;
 
 typedef void (*jn_telemetry_sink_fn)(const char* line, void* ctx);
@@ -84,8 +97,13 @@ jn_domain_ctx_t* __jn_current_domain(void);
 void __jn_cleanup_push(jn_cleanup_frame_t* frame);
 void __jn_cleanup_pop(jn_cleanup_frame_t* frame);
 
+void __jn_step_trap_push(jn_step_trap_t* trap);
+void __jn_step_trap_pop(jn_step_trap_t* trap);
+void __jn_set_fatal_reset_hook(jn_fatal_reset_hook_fn fn);
+
 JN_NORETURN void __jn_fault_fatal(jn_fault_code_t code, const char* detail, const char* site);
 JN_NORETURN void __jn_fault_recoverable(jn_fault_code_t code, const char* detail, const char* site);
+void             __jn_fault_minor_record(jn_fault_code_t code, const char* detail, const char* site);
 void             __jn_fault_minor(jn_fault_code_t code, const char* detail, const char* site);
 
 JN_NORETURN void __jn_panic_oob(int64_t index, int64_t len, const char* site);

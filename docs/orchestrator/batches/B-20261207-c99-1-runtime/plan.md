@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,11 @@
 | P04 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P05 | T-20261207-c99-1a-rt-core | 验收线退回：F2：compiler/tests/c99_rt/run_tests.ts 的消毒器档加 -fno-sanitize-recover=all，建议驱 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P06 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在交接单点名、且由本单落地的提案上追加“已验收”状态，但 P-12 v2.1 只被 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P07 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base 1df710c1）→ HEAD ec7fd | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P08 | T-20261207-c99-1b-rt-gc | 【流程摩擦·agy-code·编码与自检】compiler/tools/impact_scan.ts 与 tools/preflight.ts + tools/ | 低 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P09 | T-20261207-c99-1b-rt-gc | 定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针：任务 T-20261207-c99-1 | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P10 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base f29723e2）→ HEAD c0b6a | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P11 | T-20261207-c99-1b-rt-gc | 验收线退回：rt_gc.c 的 gc_alloc_impl（:493）、__jn_gc_shadow_push（:1504）、__jn_gc_comp_link | 低 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -38,6 +43,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261207-c99-1a-rt-core | 运行异常：完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux  | 已拍板 | 选 A：宿主机已装好 clang/gcc/32位库，且工作分支已合入最新 develop（libjenny_rt 目录迁至顶层  | [decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md) |
+| Q02 | T-20261207-c99-1b-rt-gc | 运行异常：定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针 | 已拍板 | 选 retry：人工 retry | [decisions/T-20261207-c99-1b-rt-gc_Q1.md](decisions/T-20261207-c99-1b-rt-gc_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -138,6 +144,96 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9fd9457e，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `9fd9457e`
+
+#### 任务 T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-07 04:03:03 +09:00）
+
+- **做了什么**：这一步完成了 C99 双模式 GC 引擎和黄金事件流发射器的开工前设计卡并提交了任务日志，还没有写实现代码。对照既有运行时、正式规范和形式化模型，我们把四档编译裁剪、引用计数归零队列、两遍清扫、7 步域退出续点、非递归环检测以及 13 类零裸地址事件流的结构和防线全部定死了，同时提前排查出了归零队列首次故障与严格环检测提前跳转两处容易踩坑的时机问题。设计没有规范未决项，已准备好交验收线核对放行后直接进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m6s · 测试耗时 0s · Token 402.4k（in 350.9k / out 51.5k / think 31.2k / cache 4.31M） · 1 轮
+- **相关产出**：提交 `125845d9` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-07 04:06:34 +09:00）
+
+- **做了什么**：这一步只审实施方的施工方案，还没开始写代码。方案把 C 语言版 GC 引擎、四档裁剪和黄金事件流怎么做写得比较完整，和规范 R13、运行期专卷 RT-Vol.4 以及 jrt 参考实现逐项对得上，也没有另起一套重复的状态表，所以放行。我补了 10 条施工要求，主要有四点：怎样真正校验事件流的键序；Release 档故意留下的环会不会让“零泄漏”检查误报；首次故障后当前对象剩余字段要析构完；测试要和形式化向量逐条对应。另外发现 RT-Vol.4 §2.2 有两处措辞和 R13、jrt 不完全一致，建议后续登记修订。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m22s · 测试耗时 0s · Token 2.57M（in 52 / out 20.5k / think 12.6k / cache 2.42M） · $1.99 · 29 轮
+- **相关产出**：提交 `94ec4a1a` · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 3：编码与自检（2026-12-07 04:30:44 +09:00）
+
+- **做了什么**：已完成 C99-1b 的双模式托管堆 GC 引擎（四档物理裁剪、引用计数、非递归销毁、按需弱侧表、借用守卫与 32 位身份哈希、cyclic 标记清扫与三层续点域退出、rc_only 环漏检测以及独立真值审计）和 13 类黄金事件流发射器，并按第 0 步全部 10 条核对补充逐项对齐。已在 Clang 与 GCC 上跑通全部 16 组 64/32 位、裁剪校验、黄金流逐字节对拍和不可恢复内存/未定义行为检查，主控自检 4/4 通过且 5 刀撤回变异全部精准变红，现待独立验收。Windows 32 位目标因当前为 Linux 编排机尚未实测，留待 Windows 主机复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m42s · 测试耗时 2m24s · Token 388.9k（in 242.3k / out 146.6k / think 22.4k / cache 15.58M） · 2 轮
+- **相关产出**：提交 `b4a9887b` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-07 04:30:49 +09:00）
+
+- **做了什么**：最新基准 develop（1df710c1）已无冲突并入任务分支（ec7fd2a0），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ec7fd2a0`
+
+#### 步骤 5：主控预检未通过（2026-12-07 05:00:49 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 124），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 30m
+
+#### 步骤 6：编码与自检（待用户裁定）（2026-12-07 05:05:24 +09:00）
+
+- **做了什么**：主控预检在 1800 秒被杀并非本单代码导致，而是因为预检前刚并入的切片 C-4 验收提交把一批触发已知三次方性能债 D393 的 900 层深链静态探针留在了仓库里，光扫这几个文件单树就要约 25 分钟。本单连编译器前端源码都没动，却因为缓存键受运行时新文件影响导致基准和当前两棵树都从零重扫、双核争抢下直接撞破 30 分钟超时线，且后续所有任务都会踩到同一个坑。由于探针目录、影响面扫描脚本和编译器推导引擎都在本单范围之外，我不能越界改动，现停下请你拍板先在主干侧怎么解除这个全仓阻塞。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m32s · 测试耗时 0s · Token 123.6k（in 107.0k / out 16.6k / think 10.9k / cache 1.79M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-12-07 06:46:18 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：已按方案 A 在本地 develop（f29723e2）清理 C-4 的 42 个静态生成压测探针、排除 perf_probes/ 并收窄 impactTreeKey（加双树同键去重），可直接继续进入 PREFLIGHT（主控会自动对齐最新 develop）。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1b-rt-gc_Q1.md](decisions/T-20261207-c99-1b-rt-gc_Q1.md)
+
+#### 步骤 8：人工重试（回到 IMPLEMENTING）（2026-12-07 06:46:24 +09:00）
+
+- **做了什么**：用户触发 retry，保留现场与 sessionId 回到 IMPLEMENTING 重试。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1b-rt-gc_Q1.md](decisions/T-20261207-c99-1b-rt-gc_Q1.md)
+
+#### 步骤 9：编码与自检（2026-12-07 06:50:34 +09:00）
+
+- **做了什么**：已将最新主干修复合入本单分支并重跑主控自检，全部检查与回归在约两分半内顺利通过（包括影响面零预测外变化、补丁计数持平以及全部四项定向回归通过）。此前实现的双模式 GC 引擎与黄金事件流发射器代码、双编译器 16/16 实测和 5 刀撤回变异结论保持有效，现已补全日志与交接汇总，待独立验收。Windows 32 位目标因当前为 Linux 编排机尚未实测，留待 Windows 主机复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m28s · 测试耗时 2m38s · Token 44.0k（in 37.2k / out 6.8k / think 2.9k / cache 1.08M） · 4 轮
+- **相关产出**：提交 `54259a9b` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 10：主控预检未通过（2026-12-07 06:50:50 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
+
+#### 步骤 11：编码与自检（2026-12-07 06:51:45 +09:00）
+
+- **做了什么**：预检仅因任务日志里把“无需更新台账”拆成了带冒号的写法而未通过三件套关键字核对，交接单提及的 D332 早已在先前的单子验收关闭。已在任务日志补齐标准写法并提交，随即实跑完整预检全部 9 项在 11 秒内一次性全过，现可直接进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 51s · 测试耗时 0s · Token 19.0k（in 16.7k / out 2.3k / think 1.2k / cache 704.0k） · 5 轮
+- **相关产出**：提交 `46271666` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 12：主控预检与定向回归（--only E19,E37,E43,E48）（2026-12-07 06:52:53 +09:00）
+
+- **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1b-rt-gc。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m2s
+- **相关产出**：提交 `bd9c29a8`
+
+#### 步骤 13：独立验收（REWORK）（2026-12-07 07:07:36 +09:00）
+
+- **做了什么**：这一单新写的 C 运行时 GC 引擎和黄金事件流整体质量不错。20 万节点深链和大环在 256 KiB 小栈下不爆栈，事件流逐字节符合标准格式，各档裁剪也没有残留符号，没有发现内存安全问题。但有一处和 jrt 不一致：域退出第 5 步清理泄漏环时，如果析构钩子里新建 gc 对象，C 版会直接中止进程，jrt 和规范都允许这种写法。这条限制是验收线自己在第 0 步补充里举例要求的，现在核对规范原文后撤回。另外“域退出后恢复拆除计数”这条要求没有测试锁住，所以退回实施线做两处小修：去掉这条多加的限制，再补两条测试。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m42s · 测试耗时 53s · Token 8.53M（in 106 / out 56.3k / think 19.0k / cache 8.23M） · $4.73 · 56 轮
+- **相关产出**：提交 `3d56f8d9` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance.md) · [docs/tests/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../tests/2026-12-06_c99_1b_rt_gc_probes/README.md)（共 4 个探针文件） · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 14：返工修改（第 1 轮）（2026-12-07 07:15:00 +09:00）
+
+- **做了什么**：已按验收返工清单完成全部 4 项修正：取消域封闭态对托管对象分配与根登记的拒绝（只在域彻底关闭后拦截，与正式规范及参考运行期对齐），并补全了两种模式下的终结期分配与首次可恢复故障原码上抛锁定用例。两刀返工撤回变异均精准变红，Clang 和 GCC 全 16 组运行时测试、不可恢复内存/未定义行为检查、主控自检及完整 9 项预检均一次性通过，现待验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m17s · 测试耗时 1m2s · Token 169.5k（in 145.1k / out 24.4k / think 9.5k / cache 6.16M） · 6 轮
+- **相关产出**：提交 `387168db` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 15：主控预检与定向回归（--only E19,E37,E43,E48）（2026-12-07 07:16:07 +09:00）
+
+- **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1b-rt-gc。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m
+- **相关产出**：提交 `c9ed2b3a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -168,9 +264,13 @@
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h40m（Agent 1h1m + 测试 39m11s）
+- **累计 Token 与费用**：agy 1.15M · claude 11.10M ($6.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（Linux clang/gcc -m32 已全绿，Windows 32 位待 Windows 宿主复验）。
+  - 按第 0 步核对补充在 __jn_gc_release 归零路径补入 RT-Vol.4 §2.2 活跃 KB 检出后，M1 撤回变异先由 rc 断言命中变红（跳过该断言亦会被活跃 KB 保护报 RUNTIME_BORROW_VIOLATION 拦停）。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】compiler/tools/impact_scan.ts 与 tools/preflight.ts + tools/orchestrator/gates.ts / PREFLIGHT 要求 1800 秒内完成双树全仓 impact_scan，但 impact_scan 会扫描 ACCEPTING 阶段入库的 docs/tests/*_acceptance_probes/*.jn（含切片 C-4 触发 D393 的 900 档探针，单树约 25 分钟），且仅改 runtime/c99/ 与 regression_catalog.md 也会因 impactTreeKey 变键触发双树冷扫 / 实际撞破 1800 秒硬超时且无法落盘缓存，本单无权越界修改工具或历史探针，已按规范挂起 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
