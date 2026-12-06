@@ -1,0 +1,16 @@
+// case: E0345-P118
+// spec: R02 §1.1 第 3 条与 §1.4（切片 C-2 返工）：无期望 `.as<T>()` 接收者中的字面量移位（含链式 `.as` 与一元取反）按自然型 i64 定型，零诊断且实跑通过
+// expect: -
+// mode: run
+// milestone: M5
+
+fn shift_cast() -> i64 {
+  val a: i64 = (1 << 3).as<i64>()
+  val b: i64 = (1 << 3).as<f64>().as<i64>()
+  val c: i64 = (-(1 << 2)).as<i64>()
+  return a + b + c
+}
+
+test "literal shift in cast receiver" {
+  assert(shift_cast() == 12)
+}

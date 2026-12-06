@@ -1570,4 +1570,68 @@ test("C-2 确认项 3：同一叶子同时有 ToDyn（pendingCoerces）与 Infer
   );
 });
 
+// ---------------------------------------------------------------------------
+// 41) C-2 返工：挂起 Shift 约束的 general 结果变量在 hasNaturalType / Phase 2b 下看穿左操作数自然型
+// ---------------------------------------------------------------------------
+
+test("C-2 返工：挂起 Shift 的 general 结果变量（含嵌套移位）可看穿左操作数 ?int 自然型，且不放行 ?float / ?opt_int", () => {
+  const dc = makeDc();
+  const s = createSolveSession(dc);
+  const one = mkIntLit("1");
+  const two = mkIntLit("2");
+  const three = mkIntLit("3");
+  const flt = mkFloatLit("1.5");
+  const nul = mkNullLit();
+  const sh1 = mkDummyExpr("sh1");
+  const sh2 = mkDummyExpr("sh2");
+  const shFlt = mkDummyExpr("shFlt");
+  const shOpt = mkDummyExpr("shOpt");
+  const v1 = freshIntVar(s, one);
+  const v2 = freshIntVar(s, two);
+  const v3 = freshIntVar(s, three);
+  const vf = freshFloatVar(s, flt);
+  const vn = freshNullVar(s, nul);
+  const vOpt = freshGeneralVar(s, shOpt, "shell_result");
+  const optRes = unifyJoin(s, inferVar(vn), inferVar(freshIntVar(s, mkIntLit("7"))), { span: mkSpan(), where: "opt" });
+  assert.ok(optRes !== null);
+  unifyJoin(s, inferVar(vOpt), optRes!, { span: mkSpan(), where: "opt" });
+
+  const r1 = freshGeneralVar(s, sh1, "container_elem");
+  const r2 = freshGeneralVar(s, sh2, "container_elem");
+  const rFlt = freshGeneralVar(s, shFlt, "container_elem");
+  const rOpt = freshGeneralVar(s, shOpt, "container_elem");
+  addConstraint(s, { kind: "Shift", res: r1, lhs: inferVar(v1), rhs: inferVar(v2), optWant: null, span: mkSpan() });
+  addConstraint(s, { kind: "Shift", res: r2, lhs: inferVar(r1), rhs: inferVar(v3), optWant: null, span: mkSpan() });
+  addConstraint(s, { kind: "Shift", res: rFlt, lhs: inferVar(vf), rhs: inferVar(v2), optWant: null, span: mkSpan() });
+  addConstraint(s, { kind: "Shift", res: rOpt, lhs: inferVar(vOpt), rhs: inferVar(v2), optWant: null, span: mkSpan() });
+
+  assert.equal(hasNaturalType(s, inferVar(r1)), true, "1 << 2 挂起 Shift 结果变量应具自然型");
+  assert.equal(hasNaturalType(s, inferVar(r2)), true, "嵌套 (1 << 2) << 3 挂起 Shift 结果变量应具自然型");
+  assert.equal(hasNaturalType(s, inferVar(rFlt)), false, "浮点左操作数移位不具自然型");
+  assert.equal(hasNaturalType(s, inferVar(rOpt)), false, "含 ?opt_int 左操作数移位不具自然型");
+
+  // 独立验证 solveSession 对嵌套移位的 Phase 2b 默认化
+  const dc2 = makeDc();
+  const s2 = createSolveSession(dc2);
+  const a1 = mkIntLit("1");
+  const a2 = mkIntLit("2");
+  const a3 = mkIntLit("3");
+  const e1 = mkDummyExpr("e1");
+  const e2 = mkDummyExpr("e2");
+  const va1 = freshIntVar(s2, a1);
+  const va2 = freshIntVar(s2, a2);
+  const va3 = freshIntVar(s2, a3);
+  const vr1 = freshGeneralVar(s2, e1, "container_elem");
+  const vr2 = freshGeneralVar(s2, e2, "container_elem");
+  recordExprSlot(s2, e1, inferVar(vr1));
+  recordExprSlot(s2, e2, inferVar(vr2));
+  addConstraint(s2, { kind: "Shift", res: vr1, lhs: inferVar(va1), rhs: inferVar(va2), optWant: null, span: mkSpan() });
+  addConstraint(s2, { kind: "Shift", res: vr2, lhs: inferVar(vr1), rhs: inferVar(va3), optWant: null, span: mkSpan() });
+  solveSession(s2);
+  commitSession(s2);
+  assert.deepEqual(codesOf(dc2), []);
+  assert.equal(showType(dc2, e1.ty!), "i64");
+  assert.equal(showType(dc2, e2.ty!), "i64");
+});
+
 console.log(`求解器底座单测：${passed} 项全部通过。`);

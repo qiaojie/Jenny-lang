@@ -477,18 +477,46 @@ function generalPriority(origin: InferVarOrigin): number {
 // §3.1.1 递归门控谓词 hasNaturalType
 // ---------------------------------------------------------------------------
 
-export function hasNaturalType(s: SolveSession, t: InferTy): boolean {
+/** 返回结果变量归属于 root 且尚未结算的 Shift 约束列表 */
+function pendingShiftsForRoot(s: SolveSession, root: VarId): Extract<Constraint, { kind: "Shift" }>[] {
+  const out: Extract<Constraint, { kind: "Shift" }>[] = [];
+  for (let i = 0; i < s.constraints.length; i++) {
+    if (s.done[i]) continue;
+    const c = s.constraints[i]!;
+    if (c.kind === "Shift" && findRoot(s, c.res) === root) out.push(c);
+  }
+  return out;
+}
+
+export function hasNaturalType(s: SolveSession, t: InferTy, visited?: readonly VarId[]): boolean {
   const r = resolveTy(s, t);
   if (r.kind === "InferVar") {
-    const st = s.vars[findRoot(s, r.id)]!.state;
+    const root = findRoot(s, r.id);
+    const st = s.vars[root]!.state;
     if (st.tag !== "free") return true;
-    return st.kind.tag === "int" || st.kind.tag === "float";
+    if (st.kind.tag === "int" || st.kind.tag === "float") return true;
+    // 挂起 Shift 的 general 结果变量看穿其左操作数自然型（移位结果恒取左操作数整型，浮点左操作数无内建移位）
+    if (st.kind.tag === "general" && !(visited !== undefined && visited.includes(root))) {
+      const shifts = pendingShiftsForRoot(s, root);
+      if (shifts.length > 0) {
+        const nextVis = visited !== undefined ? [...visited, root] : [root];
+        return shifts.every((sh) => {
+          const lr = resolveTy(s, sh.lhs);
+          if (lr.kind === "InferVar") {
+            const lst = s.vars[findRoot(s, lr.id)]!.state;
+            if (lst.tag === "free" && lst.kind.tag === "float") return false;
+          }
+          return hasNaturalType(s, sh.lhs, nextVis);
+        });
+      }
+    }
+    return false;
   }
-  if (r.kind === "InferTuple") return r.items.every((x) => hasNaturalType(s, x));
-  if (r.kind === "InferArray") return hasNaturalType(s, r.elem);
-  if (r.kind === "InferNullable") return hasNaturalType(s, r.inner);
-  if (r.kind === "InferResult") return hasNaturalType(s, r.ok);
-  if (r.kind === "InferNominal") return r.args.every((x) => hasNaturalType(s, x));
+  if (r.kind === "InferTuple") return r.items.every((x) => hasNaturalType(s, x, visited));
+  if (r.kind === "InferArray") return hasNaturalType(s, r.elem, visited);
+  if (r.kind === "InferNullable") return hasNaturalType(s, r.inner, visited);
+  if (r.kind === "InferResult") return hasNaturalType(s, r.ok, visited);
+  if (r.kind === "InferNominal") return r.args.every((x) => hasNaturalType(s, x, visited));
   return true;
 }
 
@@ -1621,8 +1649,8 @@ function stepInstCtor(
 // Phase 2a / 2b / 2c 求解主循环（设计卡 §3.2）
 // ---------------------------------------------------------------------------
 
-/** 将不含无自然型自由变量的 InferTy 内的 ?int → i64、?float → f64 默认化；返回是否有变量发生变更 */
-function defaultNaturalVarsIn(s: SolveSession, t: InferTy): boolean {
+/** 将不含无自然型自由变量的 InferTy 内的 ?int → i64、?float → f64 默认化（含看穿挂起 Shift 左操作数）；返回是否有变量发生变更 */
+function defaultNaturalVarsIn(s: SolveSession, t: InferTy, visited?: readonly VarId[]): boolean {
   const r = resolveTy(s, t);
   if (r.kind === "InferVar") {
     const root = findRoot(s, r.id);
@@ -1638,19 +1666,30 @@ function defaultNaturalVarsIn(s: SolveSession, t: InferTy): boolean {
       s.vars[root]!.state = { tag: "solved", ty: def };
       return true;
     }
+    if (st.kind.tag === "general" && !(visited !== undefined && visited.includes(root))) {
+      const shifts = pendingShiftsForRoot(s, root);
+      if (shifts.length > 0) {
+        const nextVis = visited !== undefined ? [...visited, root] : [root];
+        let changed = false;
+        for (const sh of shifts) {
+          if (defaultNaturalVarsIn(s, sh.lhs, nextVis)) changed = true;
+        }
+        return changed;
+      }
+    }
     return false;
   }
   let changed = false;
   if (r.kind === "InferTuple") {
-    for (const it of r.items) if (defaultNaturalVarsIn(s, it)) changed = true;
+    for (const it of r.items) if (defaultNaturalVarsIn(s, it, visited)) changed = true;
   } else if (r.kind === "InferArray") {
-    if (defaultNaturalVarsIn(s, r.elem)) changed = true;
+    if (defaultNaturalVarsIn(s, r.elem, visited)) changed = true;
   } else if (r.kind === "InferNullable") {
-    if (defaultNaturalVarsIn(s, r.inner)) changed = true;
+    if (defaultNaturalVarsIn(s, r.inner, visited)) changed = true;
   } else if (r.kind === "InferResult") {
-    if (defaultNaturalVarsIn(s, r.ok)) changed = true;
+    if (defaultNaturalVarsIn(s, r.ok, visited)) changed = true;
   } else if (r.kind === "InferNominal") {
-    for (const a of r.args) if (defaultNaturalVarsIn(s, a)) changed = true;
+    for (const a of r.args) if (defaultNaturalVarsIn(s, a, visited)) changed = true;
   }
   return changed;
 }
@@ -1752,13 +1791,12 @@ function runPhase2a(s: SolveSession): void {
           }
         }
       } else if (c.kind === "Shift") {
-        if (c.optWant !== null) {
-          const w = expandIfConcrete(s.dc, resolveTy(s, c.optWant));
-          if (!isInferWrapper(w)) {
-            const sn = scalarOf(w);
-            if (sn !== null && sn in INT_RANGES) {
-              applyCompat(s, w, c.lhs, { kind: "IdentExpr", name: "lhs", span: c.span } as Expr, "移位运算");
-            }
+        const wantSrc = c.optWant ?? inferVar(c.res);
+        const w = expandIfConcrete(s.dc, resolveTy(s, wantSrc));
+        if (!isInferWrapper(w)) {
+          const sn = scalarOf(w);
+          if (sn !== null && sn in INT_RANGES) {
+            applyCompat(s, w, c.lhs, { kind: "IdentExpr", name: "lhs", span: c.span } as Expr, "移位运算");
           }
         }
         const lT = expandIfConcrete(s.dc, resolveTy(s, c.lhs));
@@ -2624,6 +2662,19 @@ function cloneInferInto(src: SolveSession, dst: SolveSession, t: InferTy, varMap
       } else {
         const gk = k as Extract<InferVarKind, { tag: "general" }>;
         nid = freshGeneralVar(dst, gk.expr, gk.origin, gk.paramMeta);
+        varMap.push({ from: root, to: nid });
+        // 同步克隆绑定在该 general 结果变量上的挂起 Shift 约束，保持泛型兜底求解完整
+        for (const sh of pendingShiftsForRoot(src, root)) {
+          addConstraint(dst, {
+            kind: "Shift",
+            res: nid,
+            lhs: cloneInferInto(src, dst, sh.lhs, varMap),
+            rhs: cloneInferInto(src, dst, sh.rhs, varMap),
+            optWant: sh.optWant !== null ? cloneInferInto(src, dst, sh.optWant, varMap) : null,
+            span: sh.span,
+          });
+        }
+        return inferVar(nid);
       }
       varMap.push({ from: root, to: nid });
       return inferVar(nid);
