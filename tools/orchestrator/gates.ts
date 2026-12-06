@@ -204,9 +204,25 @@ export function regressReusable(wt: string, fromCommit: string, toCommit: string
   return { ok: files.every((f) => isRegressNeutralPathWith(f, affectingPaths)), files };
 }
 
+/** regress_only 配置时的失败关闭判定：改动非空且全部中性才走定向回归；否则返回触及回归输入的文件并回退全量 */
+export function regressOnlyDecision(
+  only: readonly string[] | undefined,
+  changed: readonly string[],
+  affectingPaths?: readonly string[],
+): { active: boolean; suites: string[]; blocking: string[] } {
+  if (only === undefined || only.length === 0) return { active: false, suites: [], blocking: [] };
+  const blocking = changed.filter((f) => !isRegressNeutralPathWith(f, affectingPaths));
+  return { active: blocking.length === 0 && changed.length > 0, suites: [...only], blocking };
+}
+
 /** 开关失效说明（日志与事实块共用） */
 export function regressSwitchVoidText(blocking: readonly string[]): string {
   return "skip_regress 已打开，但改动触及回归输入（" + blocking.length + " 个：" + blocking.slice(0, 5).join("、") + (blocking.length > 5 ? "…" : "") + "），照常跑全量";
+}
+
+/** regress_only 开关失效说明（日志与事实块共用） */
+export function regressOnlySwitchVoidText(only: readonly string[], blocking: readonly string[]): string {
+  return "regress_only（" + only.join(",") + "）已配置，但改动触及回归输入（" + blocking.length + " 个：" + blocking.slice(0, 5).join("、") + (blocking.length > 5 ? "…" : "") + "），照常跑全量";
 }
 
 const regressSummary = (out: string): { ok: boolean; text: string } => {
@@ -252,9 +268,11 @@ export interface PreflightGateResult {
   regressCache?: PreflightRegressSummary;
   /** 按批次开关 skip_regress 跳过了全量 regress */
   regressSkipped?: boolean;
+  /** 按批次开关 regress_only 执行了定向回归套组（如 ["E19","E37","E43","E48"]） */
+  regressOnly?: readonly string[];
   /** 复用了上一轮在哪个提交上实测的全绿 42 项（其后改动都在回归中性路径内） */
   regressReusedFrom?: string;
-  /** skip_regress 打开但改动触及回归输入、开关失效时的说明 */
+  /** skip_regress / regress_only 打开但改动触及回归输入、开关失效时的说明 */
   regressSwitchVoid?: string;
   /** 从 preflight --json 报告抽取的关键实测行（patch_census 合计、impact_scan 可比文件数、formal_check 结论），供 verify 回传实施线写日志 */
   preflightSummary?: string;
@@ -354,6 +372,8 @@ export async function runPreflightGate(env0: GateEnv, o: {
   baseRef: string;
   timeoutSec?: number;
   skipRegress?: boolean;
+  /** 定向回归项号列表（与 skipRegress 互斥；改动触及回归影响路径时失败关闭回退全量） */
+  regressOnly?: readonly string[];
   /** 跳过 preflight 第 2 项三件套闭环核对（供实施期 verify 在写日志/交接单前跑代码门禁） */
   skipClosure?: boolean;
   /** batch.json 配置的影响测试路径白名单（未配时走默认规则） */
@@ -363,15 +383,30 @@ export async function runPreflightGate(env0: GateEnv, o: {
 }): Promise<PreflightGateResult> {
   const env = withTimings(env0);
   let sw: { skip: boolean; blocking: string[] } = { skip: false, blocking: [] };
+  let onlySw: { active: boolean; suites: string[]; blocking: string[] } = { active: false, suites: [], blocking: [] };
   let changedCount = 0;
-  if (o.skipRegress === true) {
+  let voidText: string | undefined;
+  const wantOnly = o.skipRegress !== true && o.regressOnly !== undefined && o.regressOnly.length > 0;
+  if (o.skipRegress === true || wantOnly) {
     const mb = git(o.worktree, ["merge-base", o.baseRef, "HEAD"]).out.trim();
     const changed = mb === "" ? [] : git(o.worktree, ["diff", "--name-only", "--no-renames", mb, "HEAD"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
     changedCount = changed.length;
-    sw = regressSkipDecision(true, mb === "" ? ["（找不到 merge-base）"] : changed, o.affectingPaths);
-    if (!sw.skip) env.log?.("⚠ " + regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]));
+    const effectiveChanged = mb === "" ? ["（找不到 merge-base）"] : changed;
+    if (o.skipRegress === true) {
+      sw = regressSkipDecision(true, effectiveChanged, o.affectingPaths);
+      if (!sw.skip) {
+        voidText = regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]);
+        env.log?.("⚠ " + voidText);
+      }
+    } else if (wantOnly) {
+      onlySw = regressOnlyDecision(o.regressOnly, effectiveChanged, o.affectingPaths);
+      if (!onlySw.active) {
+        voidText = regressOnlySwitchVoidText(o.regressOnly!, onlySw.blocking.length > 0 ? onlySw.blocking : ["（改动为空）"]);
+        env.log?.("⚠ " + voidText);
+      }
+    }
   }
-  const voidNote = o.skipRegress === true && !sw.skip ? { regressSwitchVoid: regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]) } : {};
+  const voidNote = voidText === undefined ? {} : { regressSwitchVoid: voidText };
   const t = o.timeoutSec ?? 1800;
   const headBefore = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
   const prevFormal = o.previousFormal;
@@ -419,6 +454,24 @@ export async function runPreflightGate(env0: GateEnv, o: {
       if (drift0 !== null) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", tail: drift0, ...voidNote };
       if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm, ...im, ...pfs };
       return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm, ...im, ...pfs };
+    }
+    if (onlySw.active) {
+      const onlyArg = onlySw.suites.join(",");
+      env.log?.("🎯 regress：按批次开关 regress_only 定向运行 --only " + onlyArg + "（改动 " + changedCount + " 个文件均未触及回归影响路径）");
+      const rgOnly = await timedCmd(env, "regress --only " + onlyArg, join(o.worktree, "compiler"), "node tools/regress.ts --only " + shq(onlyArg), t);
+      const rgOnlyMs = env.timings[env.timings.length - 1]?.ms ?? 0;
+      const rsOnly = regressSummary(rgOnly.stdout);
+      const onlyLabel = rsOnly.text + "（--only " + onlyArg + "）";
+      appendRegressTimingLog(env, { taskId: o.taskId, commit: headBefore, mode: "node tools/regress.ts --only " + onlyArg, code: rgOnly.code, ms: rgOnlyMs, stdout: rgOnly.stdout, note: "定向门禁汇总：" + rsOnly.text });
+      const driftOnly = checkWorktreeDrift(o.worktree, headBefore);
+      if (driftOnly !== null) return { outcome: "fail", preflightCode: 0, regress: onlyLabel, tail: driftOnly, ...voidNote };
+      if (rgOnly.code !== 0 || !rsOnly.ok) return { outcome: "fail", preflightCode: 0, regress: onlyLabel, tail: "regress --only " + onlyArg + " 未全绿（退出码 " + rgOnly.code + "）：\n" + tail(rgOnly.stdout + "\n" + rgOnly.stderr, 50), ...fm, ...im, ...pfs };
+      const catOnly = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
+      const driftCatOnly = checkWorktreeDrift(o.worktree, headBefore);
+      if (driftCatOnly !== null) return { outcome: "fail", preflightCode: 0, regress: onlyLabel, tail: driftCatOnly, ...voidNote };
+      if (catOnly.code !== 0) return { outcome: "fail", preflightCode: 0, regress: onlyLabel, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catOnly.stdout + "\n" + catOnly.stderr, 30), ...fm, ...im, ...pfs };
+      // 定向回归不写入全量 regressCache，防止被后续全量阶段误复用
+      return { outcome: "pass", preflightCode: 0, regress: onlyLabel, catalogOk: true, tail: "", regressOnly: onlySw.suites, ...fm, ...im, ...pfs };
     }
     // 上一轮全绿的 47 项能否沿用：那棵树与当前树之间只差回归中性路径（verify 后补写日志、返工只改文档、对齐基准只带来文档）
     const prev = o.previousRegress;
@@ -487,11 +540,11 @@ export function extractFuzzDefects(stdout: string): string {
   return capped.length > 6000 ? capped.slice(0, 6000) + "\n…（已截断）" : capped;
 }
 
-export type RegressFullMode = "fast" | "full";
+export type RegressFullMode = "fast" | "full" | "only";
 
 /** 档位展示文案：缺省或遇到旧缓存值 `"with-cli"` 一律映射为现行最高档 `regress --full` */
 export function regressModeLabel(mode?: RegressFullMode | string): string {
-  return mode === "fast" ? "regress --full --fast" : "regress --full";
+  return mode === "only" ? "regress --only" : mode === "fast" ? "regress --full --fast" : "regress --full";
 }
 
 export interface AcceptanceFacts {
@@ -502,7 +555,7 @@ export interface AcceptanceFacts {
   exportDir: string;
   /** 基线（merge-base）只读导出副本路径，供验收线对照判断缺陷是否本单引入（P16）；用完由调用方清理 */
   baseDir?: string;
-  regressFull: { code: number; summary: string; /** 本次实际跑的档位（fast / full） */ mode?: RegressFullMode; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 全量分项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean };
+  regressFull: { code: number; summary: string; /** 本次实际跑的档位（fast / full / only） */ mode?: RegressFullMode; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 全量分项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean; /** 按批次开关 regress_only 定向跑的项号 */ onlySuites?: readonly string[] };
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
@@ -772,7 +825,7 @@ function gitCommonDir(repoRoot: string): string {
 
 export async function computeAcceptanceFacts(
   env0: GateEnv,
-  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; preflightImpact?: PreflightImpactSummary; skipRegress?: boolean; affectingPaths?: readonly string[] },
+  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; preflightImpact?: PreflightImpactSummary; skipRegress?: boolean; regressOnly?: readonly string[]; affectingPaths?: readonly string[] },
 ): Promise<AcceptanceFacts> {
   const env = withTimings(env0);
   const t = o.timeoutSec ?? 1800;
@@ -793,6 +846,8 @@ export async function computeAcceptanceFacts(
     //   PREFLIGHT 在同一棵树上已全绿跑过全量分项（只差回归中性路径）时，复用其分项结果，只补跑对应档位 E16x 交叉校验（T-20261130-regress-speedup）
     const pr = o.preflightRegress;
     const sw = regressSkipDecision(o.skipRegress === true, changed, o.affectingPaths);
+    const wantOnly = o.skipRegress !== true && o.regressOnly !== undefined && o.regressOnly.length > 0;
+    const onlySw = wantOnly ? regressOnlyDecision(o.regressOnly, changed, o.affectingPaths) : { active: false, suites: [], blocking: [] };
     // 常规单次验收降频为 --fast（2 遍进程内 + CLI 壳 16 条抽检）；触及敏感入口时自动升档为 --full（5 遍进程内 + CLI 壳 16 条抽检）
     const fullMode = needsFullCrossCheck(changed);
     const xMode: RegressFullMode = fullMode ? "full" : "fast";
@@ -802,11 +857,31 @@ export async function computeAcceptanceFacts(
       const msg = regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]);
       env.log?.("⚠ " + msg);
       notes.push(msg);
+    } else if (wantOnly && !onlySw.active) {
+      const msg = regressOnlySwitchVoidText(o.regressOnly!, onlySw.blocking.length > 0 ? onlySw.blocking : ["（改动为空）"]);
+      env.log?.("⚠ " + msg);
+      notes.push(msg);
     }
     if (sw.skip) {
       env.log?.("⏭ regress（" + xLabel + "）：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
       appendRegressTimingLog(env, { taskId: o.task.id, commit: o.tip, mode: "skip_regress（" + xLabel + "）", code: 0, ms: 0, note: "⏭ 改动 " + changed.length + " 个文件均为回归中性路径，跳过全量回归与 E16x" });
       facts.regressFull = { code: 0, mode: xMode, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
+    } else if (onlySw.active) {
+      const onlyArg = onlySw.suites.join(",");
+      env.log?.("🎯 regress：按批次开关 regress_only 在导出副本定向运行 --only " + onlyArg + "（改动 " + changed.length + " 个文件均未触及回归影响路径）");
+      const rgOnly = await timedCmd(env, "regress --only " + onlyArg, compilerDir, "node tools/regress.ts --only " + shq(onlyArg), t);
+      const rgOnlyMs = env.timings[env.timings.length - 1]?.ms ?? 0;
+      const rsOnly = regressSummary(rgOnly.stdout);
+      const suites = parseRegressSuites(rgOnly.stdout);
+      const okOnly = rgOnly.code === 0 && rsOnly.ok;
+      appendRegressTimingLog(env, { taskId: o.task.id, commit: o.tip, mode: "node tools/regress.ts --only " + onlyArg, code: rgOnly.code, ms: rgOnlyMs, stdout: rgOnly.stdout, note: "验收定向门禁汇总：" + rsOnly.text });
+      facts.regressFull = {
+        code: okOnly ? 0 : 1,
+        mode: "only",
+        summary: rsOnly.text + "（批次定向门禁 --only " + onlyArg + "；改动 " + changed.length + " 个文件均未触及回归影响路径，跳过其余前端套组与 E16x）",
+        suites,
+        onlySuites: onlySw.suites,
+      };
     } else if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && regressReusable(o.worktree, pr.headCommit, o.tip, o.affectingPaths).ok) {
       const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check" + xSpecArgs, t);
       const xMs = env.timings[env.timings.length - 1]?.ms ?? 0;

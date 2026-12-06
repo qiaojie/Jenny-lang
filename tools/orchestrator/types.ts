@@ -115,6 +115,13 @@ export interface BatchDefaults {
    */
   skip_regress?: boolean;
   /**
+   * 定向门禁回归白名单（如 `["E19", "E37", "E43", "E48"]`，用于独立纯 C 运行时等不触及编译器前端的批次）：
+   * 仅在改动全部位于回归中性路径内（按 `regress_affecting_paths` 或默认口径）时生效，主控在 VERIFY / PREFLIGHT / ACCEPTING
+   * 执行 `node tools/regress.ts --only <ids>` 与 `--catalog`（跳过其余前端套组与 E16x），不写入全量 regress 复用缓存；
+   * 失败关闭：改动只要触及任一回归影响路径即自动失效、照常跑全量回归。与 `skip_regress: true` 互斥。
+   */
+  regress_only?: string[];
+  /**
    * 影响回归/门禁测试的路径白名单（可选，支持在 batch.json defaults 或单任务 override 中配置）：
    * - 以 `/` 结尾按目录前缀匹配（如 `"compiler/"`），不以 `/` 结尾按精确路径匹配（如 `"docs/design/specs/README.md"`）；
    * - 未配置时走 `tools/lib/neutral_paths.ts` 的失败关闭默认口径（`docs/design/specs/proposal/*.md` 默认中性）；
@@ -400,6 +407,30 @@ function validateShadowMatrix(
   return out;
 }
 
+function validateRegressOnly(raw: unknown, field: string, errors: string[]): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    errors.push(field + " 必须是非空字符串数组（每项形如 E19、E48）");
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let ok = true;
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== "string" || !/^E\d+$/.test(item.trim())) {
+      errors.push(field + "[" + i + "] 必须形如 E<数字>（如 E48），实得 " + JSON.stringify(item));
+      ok = false;
+      continue;
+    }
+    const id = item.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return ok && out.length > 0 ? out : undefined;
+}
+
 function validateRegressAffectingPaths(raw: unknown, field: string, errors: string[]): string[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
     errors.push(field + " 必须是非空字符串数组（目录前缀以 / 结尾，或精确文件路径）");
@@ -499,6 +530,13 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
     if (dIn["skip_regress"] !== undefined) {
       if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
       else defaults.skip_regress = dIn["skip_regress"];
+    }
+    if (dIn["regress_only"] !== undefined) {
+      const ro = validateRegressOnly(dIn["regress_only"], "defaults.regress_only", errors);
+      if (ro !== undefined) defaults.regress_only = ro;
+    }
+    if (defaults.skip_regress === true && defaults.regress_only !== undefined) {
+      errors.push("defaults.skip_regress 与 defaults.regress_only 互斥，不得同时开启");
     }
     if (dIn["regress_affecting_paths"] !== undefined) {
       const rap = validateRegressAffectingPaths(dIn["regress_affecting_paths"], "defaults.regress_affecting_paths", errors);
@@ -683,6 +721,14 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           }
         }
         if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
+        const ovRo = ov["regress_only"] === undefined
+          ? undefined
+          : validateRegressOnly(ov["regress_only"], id + ".override.regress_only", errors);
+        const effSkip = typeof ov["skip_regress"] === "boolean" ? ov["skip_regress"] : defaults.skip_regress === true;
+        const effOnly = ovRo !== undefined ? ovRo : defaults.regress_only;
+        if (effSkip && effOnly !== undefined) {
+          errors.push(id + "：skip_regress 与 regress_only 互斥，不得同时生效");
+        }
         const ovRap = ov["regress_affecting_paths"] === undefined
           ? undefined
           : validateRegressAffectingPaths(ov["regress_affecting_paths"], id + ".override.regress_affecting_paths", errors);
@@ -731,9 +777,11 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           validateEnvNameField(ov["impl_api_key_env"], id + ".override.impl_api_key_env", errors);
           validateShadowMatrix(ov["impl_matrix"], id + ".override.impl_matrix", allowedHosts, errors);
         }
-        spec.override = ovRap === undefined
-          ? (ov as Partial<BatchDefaults>)
-          : ({ ...ov, regress_affecting_paths: ovRap } as Partial<BatchDefaults>);
+        spec.override = {
+          ...(ov as Partial<BatchDefaults>),
+          ...(ovRap === undefined ? {} : { regress_affecting_paths: ovRap }),
+          ...(ovRo === undefined ? {} : { regress_only: ovRo }),
+        };
       }
       tasks.push(spec);
     });
