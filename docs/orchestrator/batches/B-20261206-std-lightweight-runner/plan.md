@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
+| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -61,6 +61,12 @@
 - **做了什么**：这一步核对实施方给新测试运行器 std_test.ts 写的设计方案，方向、改动边界和防线都是对的，可以开始编码。我实测发现一个容易踩的坑：放在标准库包外面的规模探针和留出探针，直接跑不会把被测模块的实现装进去，断言会静默失败；而且被测模块自带的测试会被混进留出通过率里。另外，方案里说要复用的文件收集函数，在编译器里是私有的。这几点已经写成明确的补充要求，附在交接单上，编码时一并处理，不需要退回重写。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m57s · 测试耗时 0s · Token 3.19M（in 70 / out 25.5k / think 14.3k / cache 3.06M） · $2.02 · 37 轮
 - **相关产出**：提交 `daa48f70` · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
+
+#### 步骤 3：编码与自检（2026-12-06 18:49:43 +09:00）
+
+- **做了什么**：标准库轻量测试运行器和编译器只读静态摘要已经全部编码落地，并逐条落实了第 0 步核对线的 13 条补充要求。新工具把功能与内存安全作为硬门禁，把抽象机操作计数、九类参考异味标签和多规模复杂度拟合做成纯记录零拦截，并从工具层物理堵死了编码阶段误挂留出探针的泄题风险。全量回归 47 项、敏感入口 5 遍交叉校验、全套 23 项跨平台对抗自测（含无 git 目录的导出副本）以及 4 刀撤回变异已全部实测通过，现已封包提交等待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m40s · 测试耗时 15m16s · Token 371.6k（in 275.7k / out 95.9k / think 21.2k / cache 26.54M） · 2 轮
+- **相关产出**：提交 `861c848b` · [docs/log/tasks/T-20261206-std-lightweight-runner.md](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -68,9 +74,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261206-std-lightweight-runner · 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m6s（Agent 16m6s + 测试 0s）
-- **累计 Token 与费用**：agy 403.0k · claude 3.19M ($2.02)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 56m2s（Agent 40m46s + 测试 15m16s）
+- **累计 Token 与费用**：agy 774.6k · claude 3.19M ($2.02)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [详细流水](runs/T-20261206-std-lightweight-runner.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 本单同时修改了 compiler/src/check_file.ts 与 compiler/src/jenny_cli.ts（均属 E16X_FULL_TRIGGERS 敏感入口），实施期已补跑导出副本 spec_corpus --cross-check（3115×5 遍 + 16 条 CLI 抽检 0 差异），验收将自动触发 regress --full。
+  - 保留了 compiler/src/check_file.ts:494 export function checkFile(...) 既有锚点，兼容 preflight_hooks_tickets_test.ts 的正则注入锁。
+  - 现行 v0.2 属性登记表（R16）未登记 @unsafe，unsafe_sites 属工具层全 AST 纵深计数（与 --allow-effects Unsafe 分立，--allow-unsafe 不放行 E0112），已在 tools/README.md 明确标定。
+  - 新增最小示范规模探针 benchmarks/std_probes/math_scale.jni 使全仓检查单元数增至 7706（ty_audit 0 冲突、regress 47/47 与 impact_scan 0 预测外变化均已实测通过）。
 <!-- ORCH:END:human_summary -->
