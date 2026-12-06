@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
-| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
+| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
@@ -220,6 +220,12 @@
 - **做了什么**：这一步只核对 C-3 的施工方案，代码一行没动。我按门禁的检索写法自己数了一遍，四张旧的跨趟记录表在 10 个文件里共有 59 处引用，和实施方列的清单逐文件对得上；12 道失败关闭防线、5 刀撤回变异、语料编号也都和权威设计卡一致，方案里没有偷加新的记录表。我用当前编译器把全仓 8279 个文件过了一遍，发现有个探针 b05_generic_struct_vec.jn 和 D331 是同一个毛病，修好后它的结果会变，但没写进预测清单，不补的话合入前的预检会把它当成意外拦下。这算小漏项，所以给了“带补充意见通过”，让实施方编码时顺手补上，不用打回重写方案。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m58s · 测试耗时 0s · Token 1.65M（in 46 / out 11.8k / think 3.4k / cache 1.55M） · $1.30 · 25 轮
 - **相关产出**：提交 `2859e579` · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+
+#### 步骤 3：编码与自检（2026-12-06 23:53:46 +09:00）
+
+- **做了什么**：已完成切片 C-3 编码实施、测试锁补齐、5 刀导出副本撤回变异（M3-1～M3-5）、批次新种子 fuzz（464971006）与主控 verify（代码提交 78143758，47/47 通过、impact_scan 0 预测外），随后仅做纯文档收口提交 64931e50 以便 PREFLIGHT 复用 verify 缓存。台账 D41/D282/D308/D331/D347 已推进至“待验收”，交接单状态为“🔎 自检通过，待独立验收”。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 59m24s · 测试耗时 20m17s · Token 1.11M（in 899.6k / out 208.0k / think 85.3k / cache 49.31M） · 2 轮
+- **相关产出**：提交 `64931e50` · [docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -266,11 +272,16 @@
 
 #### T-20261205-slice-c-3-single-pass-inst · 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 15m22s（Agent 15m22s + 测试 0s）
-- **累计 Token 与费用**：agy 367.0k · claude 1.65M ($1.30)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h35m（Agent 1h14m + 测试 20m17s）
+- **累计 Token 与费用**：agy 1.47M · claude 1.65M ($1.30)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [详细流水](runs/T-20261205-slice-c-3-single-pass-inst.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - compiler/tests/builtins/run_tests.ts:1385（P31-2 T26）原写 assert(SlotPut.Placed(0) == SlotPut.Placed(0)) 依赖与 D347 同源的比较位外域占位 T:=T 自绑定漏洞；修复 D347 后按 R03 §3.5 拒绝未定 T，已对齐为与 E0339-P42.jn 一致的 val sp: SlotPut<i64> = SlotPut.Placed(0); assert(sp == SlotPut.Placed(0))。
+  - solver_diff（base 91dd994c，12,985 单元 / 339,818 节点）除白名单 D308（17 处）、D282/D331（4 处）、D347（4 处）外，存在 143 处零诊断差异的纯节点净化：单趟 CallExpr.ty 消除旧两趟无期望 synth 残留的未替换占位 T/K/V（81 处），以及退役 D41 四表后已报 E0345 未定反例不再向 e.inst 写入未定占位 [T]（62 处）；全部 12,985 单元诊断差异仅含白名单新增 D282/D347 语料变异体 5 条（spec_corpus/matrix/k0/library/benchmarks/grid 均 0 诊断差异）。
+  - D318 语句位 3 个历史探针（d318b_assoc_stmt.jn、d318_check/bad_stmt.jn、d318_check/ok_stmt.jn）实测均保持原状（TyCoverageError），严格遵守第 0 步核对红线，未关闭 D318。
+  - b05_generic_struct_vec.jn（D331 同根）已按第 0 步核对补充加入 impact-predict expected_new_accept，实测零诊断通过。
+  - backend/js/gen.ts literal() 对 D308（e.ty = TypeName(T)）原生兼容，本单零改动 backend/ 与 runtime/；已登记本批次新 fuzz 种子 464971006 至 docs/orchestrator/batches/B-20261205-slice-c-solver/fuzz_seeds.json。
 
 #### T-20261205-slice-c-4-explicit-stack-perf · 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官
 
