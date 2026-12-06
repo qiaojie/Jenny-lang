@@ -1,53 +1,102 @@
-# 运行期设计 · 03：分块 Arena、代际句柄表与运行期借用守卫运行时（Arena, Handle & Runtime Borrow）
+# 运行期设计 · 03：全局分段 Arena 表、代际句柄表与运行期借用守卫运行时（Arena, Handle & Runtime Borrow）
 
-> **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 分块 `BumpArena` 与 Arena 校验表、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
-> **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../next/04_arena.md`](../reference/11_arena_domain.md)、[`../next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md)、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md) §5–§7
+> **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 进程级全局分段 `ArenaTable` 与 `BumpArena`、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
+> **状态**：草案 v2（2026-12-06 随 [`P-12 v2`](../proposal/runtime_library_architecture_proposal.md) 全面对齐 [`R11`](../reference/11_arena_domain.md)、[`R12`](../reference/12_handle_and_runtime_borrow.md)、`P-21 乙`、`P-35` 与 `P-38 Q13` 修订，待独立评审）
+> **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；Arena 跨线程 `Send` 认领协议随 `v0.4` [`P-21 丙`](../proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 落地）
+> **关联语言规范**：[`R11`](./../reference/11_arena_domain.md)、[`R12`](./../reference/12_handle_and_runtime_borrow.md)、[`R07`](./../reference/07_storage_classes.md) §5–§7、[`R15` §4](../reference/15_diagnostics_registry.md)
 
 ---
 
-## 1. `RT-06`：分块 `BumpArena` 与每载体 `ArenaTable` 运行时
+## 1. `RT-06`：分块 `BumpArena`、首块四借用表与进程级全局分段 `ArenaTable`（对齐 [`R11`](../reference/11_arena_domain.md) 与 `arena_rt.ts`）
 
-### 1.1 数据结构设计（无独立堆控制块，8B 表项）
+### 1.1 三层物理结构：可移动句柄 `BumpArena`、地址稳定首块头 `JnArenaHeader` 与全局表 `JnArenaEntry`
 
-对应 [`next/04_arena.md`](../reference/11_arena_domain.md) 拍板设计：Arena 元数据内嵌于首块（First Chunk）头部，域销毁后仅在当前执行载体的 `ArenaTable` 中保留 8 字节槽位 `{ gen: u32, readers: u32 }`：
+严格对齐 [`R11` §1.2–§3.2](../reference/11_arena_domain.md)（已移除早期每载体 8B 表项与已退役的 `ARENA_BORROW_VIOLATION`）：
 
 ```c
-#define JN_GEN_SATURATED ((uint32_t)0xFFFFFFFEu) // 饱和退役水位（0xFFFFFFFF 留作 null 空位）
+#define JN_DOMAIN_UNBOUND      0ULL
+#define JN_IDX_NONE            0xFFFFFFFFu
+#define JN_ARENA_GEN_SATURATED 0xFFFFFFFFu  // R11 §2/§3.2：胖指针以 idx == JN_IDX_NONE 编码 null，gen 满 32 位饱和至 UINT32_MAX 永久退役
 
-typedef struct jn_arena_slot {
-    uint32_t gen;             // 当前代际号（销毁时 gen++；达 JN_GEN_SATURATED 永久退役该槽位）
-    uint32_t readers;         // KR 派生视图读者计数（销毁前必须为 0）
-    struct jn_arena_chunk* head_chunk; // 指向当前活跃块（已销毁时为 NULL）
-} jn_arena_slot_t;
+// 1. 用户侧胖指针与唯一所有者句柄（64 位 16B / 24B；32 位 12B / 16B）
+typedef struct JnArenaRef {
+    uint32_t idx;    // 全局分段表项序号（JN_IDX_NONE 表示内建 null）
+    uint32_t gen;    // 代际号
+    void*    obj;    // 域内对象载荷首地址
+} JnArenaRef;
 
-typedef struct jn_arena_chunk {
-    struct jn_arena_chunk* prev; // 指向前一块（供销毁时链式归还）
-    size_t cap;                  // 本块总容量
-    size_t offset;               // 当前 bump 分配偏移
-    // 紧随其后为 8B/16B 对齐的数据区 uint8_t data[]
-} jn_arena_chunk_t;
+typedef struct JnArenaSliceRef {
+    uint32_t idx;
+    uint32_t gen;
+    void*    ptr;    // 指向切片首元素或字符串首字节
+    size_t   len;    // 元素数（arena []T / arena(mut) []T）或 UTF-8 字节数（arena str）
+} JnArenaSliceRef;
+
+typedef struct BumpArena {
+    struct JnArenaHeader* head; // 指向首块起始处稳定头部（移动 BumpArena 句柄不改变 head 地址与表项 idx）
+    uint32_t              idx;
+    uint32_t              gen;
+} BumpArena;
+
+// 2. 首块起始处稳定头部（内嵌分块游标与四张非原子活跃借用侧表，随块一并释放）
+typedef struct JnArenaSliceInterval {
+    uintptr_t lo;    // 起始字节地址
+    uintptr_t hi;    // 结束字节地址 (lo + byte_len；空切片不入表)
+} JnArenaSliceInterval;
+
+typedef struct JnArenaHeader {
+    uint8_t*             bump_ptr;
+    uint8_t*             bump_limit;
+    struct JnArenaChunk* tail_chunk;         // 分块链表尾（销毁时沿 prev 逐块 __jn_free，零元素钩子）
+    // 四张活跃借用表（小容量内联，超阈值自动外扩小数组/小哈希表）：
+    uint32_t             mut_count;          // active_muts: 单对象/单切片元素活跃可写借用首地址多重集
+    void*                mut_inline[4];
+    uint32_t             read_count;         // active_reads: 单对象/单切片元素活跃只读借用首地址表
+    void*                read_inline[16];
+    uint32_t             slice_read_count;   // active_slice_reads: 活跃只读切片/arena str 字节区间表
+    JnArenaSliceInterval slice_read_inline[4];
+    uint32_t             slice_mut_count;    // active_slice_muts (P-38 Q13): 活跃独占可变切片 s.get_mut()? 字节区间表
+    JnArenaSliceInterval slice_mut_inline[4];
+} JnArenaHeader;
+
+// 3. 进程级全局分段表项（域销毁后唯一保留的元数据，按固定段懒分配永不搬移既有段）
+typedef struct JnArenaEntry {
+    uint64_t       owner_domain; // 当前独占归属域 ID（64 位单调不回绕；v0.2 单线程恒为当前域 ID）
+    uint32_t       gen;          // 代际号（销毁时 gen++，达 JN_ARENA_GEN_SATURATED 永久退役不回 freelist）
+    uint32_t       borrow;       // 域级活跃借用总计数 KR（上限 UINT32_MAX，再递增报 BORROW_COUNT_OVERFLOW）
+    uint32_t       pending;      // 1 = 销毁时 borrow > 0，延迟至 borrow 归零时释放 pending_head 分块链
+    uint32_t       prev_owned;   // 当前载体活跃 Arena 侵入式双向链表前驱（供域退出第 7 步 O(残留数) 清理）
+    uint32_t       next_owned;
+    JnArenaHeader* head;         // 活跃期指向首块头；销毁后置 NULL
+    JnArenaHeader* pending_head; // pending == 1 期间暂存待释放首块头
+} JnArenaEntry;
 ```
 
-### 1.2 `arena T` 解引用校验与 `KR` 读者计数守卫（对应 [`core/05`](../reference/07_storage_classes.md)）
+### 1.2 三轨动态校验、双向区间求交与延迟释放协议（对齐 [`R11` §2/§4](../reference/11_arena_domain.md)）
 
-1. **`arena T` 动态校验**（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌）：
-   * 物理表示为 `{ idx: u32, gen: u32, obj: T* }`（64 位 16B / 32 位 12B；`idx == UINT32_MAX` 为 `null`）；`arena str` / `arena []T` / `arena(mut) []T` 为 `{ idx: u32, gen: u32, ptr, len }`（64 位 24B / 32 位 16B）；
-   * 在 `p.get()` 或解引用点：检验 `idx < table.len && table.slots[idx].gen == p.gen && table.slots[idx].head_chunk != NULL`，失配返回空/错误（`ArenaError.Invalid`）。
-2. **`KR` 读者计数守卫与三步销毁协议**：
-   * 当从非平凡 `arena T` 对象派生局部视图（如 `arena str` 借出 `str`）时，入口执行 `slot->readers++`（检出达到 `UINT32_MAX` 时触发 `REFCOUNT_OVERFLOW`），视图借用区间结束（或拆栈）时执行 `slot->readers--`；
-   * **`__jn_arena_destroy(idx, gen)` 三步协议**：
-     1. **第一步（校验无残留借用）**：若 `slot->readers != 0`，立即触发致命/可恢复故障 `ARENA_BORROW_VIOLATION`；
-     2. **第二步（代际推进或饱和退役）**：若 `slot->gen < JN_GEN_SATURATED`，`slot->gen++` 并可将 `idx` 推入空闲槽链表复用；若 `slot->gen == JN_GEN_SATURATED`，该槽位永久退役（不再进空闲链表，彻底阻断代际回绕 ABA！）；
-     3. **第三步（批量释放块）**：沿 `head_chunk->prev` 链表逐块调用 `__jn_free`（因 `ArenaStorable` 强制 `¬NeedsDrop ∧ ¬GcTrace`，无需运行任何元素析构函数！）。
+1. **有效性三条件谓词**：任意访问首先检验 `ref.idx != JN_IDX_NONE && entry->owner_domain == current_domain && entry->gen == ref.gen && entry->head != NULL`。
+2. **三轨失败与读写冲突分流（`P-35` + `P-38 Q13`）**：
+   * **四表双向求交规则**：任何读入口须与 `active_muts` 及 `active_slice_muts`（字节区间 `[addr, addr + sz)` 求交）无重叠；任何写 / `get_mut` 入口须与全部四张表（`active_muts`、`active_reads`、`active_slice_reads`、`active_slice_muts`）均无重叠；`slice_read_count == 0 && slice_mut_count == 0` 时区间扫描 $O(1)$ 短路跳过；
+   * **默认受检轨（`p.get()` / `p.get_mut()` / `p.set()` / `s.at()`）**：有效性失败返回 `err(ArenaError.Invalid)`；四表借用冲突返回 `err(ArenaError.Borrowed)`；
+   * **可选轨（`p.get_opt()`）**：有效性失败或借用冲突统一返回 `null`；
+   * **`@safe("...")` 直访轨（`*p` / `p.field` / `s[i]`）**：有效性失败立即抛**可恢复级故障 `ARENA_STALE_ACCESS`**（附逻辑点位与 `@safe` 申明位置）；四表借用冲突立即抛**可恢复级故障 `RUNTIME_BORROW_VIOLATION`**。
+3. **`__jn_arena_drop(BumpArena* a)` 延迟释放销毁协议（无 panic 销毁）**：
+   * **第一步（逻辑失效）**：从本域侵入式链表摘除；若 `entry->gen == JN_ARENA_GEN_SATURATED` 标为永久退役，否则 `entry->gen++`；`entry->head = NULL`（此后一切新访问均按 `gen` 失配立即失效）；
+   * **第二步（立即释放 vs 延迟释放）**：
+     - 若 **`entry->borrow == 0`**：立即沿 `head->tail_chunk` 逐块调用 `__jn_free`（`ArenaStorable` 保证零元素析构），未退役表项归还载体 LIFO 空闲表；
+     - 若 **`entry->borrow > 0`**：置 `entry->pending = 1; entry->pending_head = head;` **暂不释放底层块、暂不归还 freelist**（已存活的派生切片/`str` 继续安全读取有效内存）；当最后一个活跃借用退出使 `entry->borrow` 递减至 `0` 且见 `entry->pending == 1` 时，当场释放 `pending_head` 全部分块并归还表项！
 
 ---
 
 ## 2. `RT-07`：统一代际句柄表（`HandleTable`）与 `rcheck` 借用表
 
-### 2.1 每域统一 `HandleTable` 状态机（对应 [`next/05`](../reference/12_handle_and_runtime_borrow.md)）
+### 2.1 每域统一 `HandleTable` 状态机（对齐 [`R12`](../reference/12_handle_and_runtime_borrow.md)）
 
-主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；2026-11-12 P-20 并入：主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察；`invalidate()` 已删除，销毁走主柄析构，见下）。每个执行域维护一张跨类型共享的 `HandleTable`：
+```c
+#define JN_HANDLE_GEN_SATURATED ((uint32_t)0xFFFFFFFEu) // 0xFFFFFFFF 留给空位或退役哨兵
+```
+
+主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察）。每个执行域维护一张跨类型共享的 `HandleTable`（在启用 `cyclic` GC 时同步登记为第 5 类域级复合根，扫描 `Live` 与 `Deferred` 表项）：
 
 ```c
 typedef struct jn_handle_entry {
@@ -180,7 +229,7 @@ typedef struct jn_rcheck_side_table {
      jn_rcheck_entry_t* hit = __jn_rcheck_find(tbl, root_addr);
      if (__builtin_expect(hit != NULL && hit->readers > 0, 0)) {
          // 检出冲突！输出确定性源码点位（加锁点 hit->first_loc 与冲突点 op_loc，不用裸地址）
-         __jn_fault_recoverable_ borrow_violation(hit->first_loc, op_loc);
+         __jn_fault_recoverable_borrow_violation(hit->first_loc, op_loc);
      }
      ```
 

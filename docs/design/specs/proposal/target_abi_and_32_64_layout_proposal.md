@@ -1,9 +1,9 @@
 # 目标平台 32/64 位数据模型与物理布局 ABI 规范提案（Target Data Model & 32/64-bit ABI Specification Proposal）
 
-> **状态**：**§2–§3 已合入 core/01 §1.5、§3、§4、§6（v2，2026-11-02，S2.0）**；§4 调用约定待 S4.0；`@repr` 细则以 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
+> **状态**：**§2–§3 已合入 [`R02`](../reference/02_type_system.md) / [`R04`](../reference/04_errors_and_effects.md)（v2，2026-11-02，`S2.0`）**；**`v2.1`（2026-12-06）已补完 §4 内部调用约定与 `T ! E` 返回通道细则，随 [`P-12 v2`](./runtime_library_architecture_proposal.md)（`P12-Q5`/`Q6`）在 `M0.2.3` `C99-0` 前同批评审拍板**；`@repr(C)` 细则以已拍板的 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
-> **建议实施阶段**：**阶段 4 前置（S4.0，C99 原生后端与 FFI 落地前冻结；规范参数化修订可在阶段 1/2 同步回填）**
-> **关联规范卷**：[`../core/01_types.md`](../reference/02_type_system.md) §1–§6、[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §2、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md)、[`../next/00_syntax_and_control_flow.md`](../reference/01_declarations_expressions_and_control_flow.md) §6.3、[`../next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §3、[`../next/04_arena.md`](../reference/11_arena_domain.md) §2、[`../next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) §2
+> **建议实施阶段**：**§2–§3 已落地；§4 在 `v0.2` `M0.2.3` `C99-0` 开工前随 `P-12 v2` 拍板冻结**
+> **关联规范卷**：[`R02`](./../reference/02_type_system.md) §1–§6、[`R03`](./../reference/03_traits_and_generics.md) §2–§3、[`R04`](./../reference/04_errors_and_effects.md) §2、[`R07`](./../reference/07_storage_classes.md)、[`R11`](./../reference/11_arena_domain.md) §1–§3、[`R12`](./../reference/12_handle_and_runtime_borrow.md) §1–§2
 
 ---
 
@@ -144,24 +144,37 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ## 4. 调用约定分层：Jenny 内部 ABI vs 宿主 C ABI
 
-为消除规范中将“语言按值传递语义”与“特定 OS 寄存器分配”混为一谈的问题，明确划分两层 ABI：
+> **`v2.1`（2026-12-06 `C99-0` 前定稿）**：本节补齐单态化形参三态、字典模式隐藏前导形参与 `> 8B` `T ! E` 返回通道细则，联动 [`P-12 v2`](./runtime_library_architecture_proposal.md) `P12-Q5`/`Q6` 同批评审拍板。
 
-### 4.1 Jenny 内部调用约定（Jenny Internal ABI）
-* **语言层不变量**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`core/02_ownership_and_borrowing.md`](../reference/08_ownership_and_borrowing.md) 定义，**不绑定具体物理寄存器名**；
-* **物理传参准则**：
-  * 标量、单指针（$1P$）及双字胖结构（$2P$，含 `str`、`String`、`[]T`、`dyn`、`AnyError`）在 Jenny 内部调用中一律按值传递（不额外产生调用方堆分配）；
-  * `> 2P` 的大值结构体（如 `Vec<T>` 或大型用户 `struct`）的只读借用形参 `x: BigStruct`，编译器后端可在不改变语义的前提下传递只读栈地址（因借用冻结公理保证了被调函数执行期间源位置不可变且地址恒定）；
-  * **`T ! E` 返回通道 ABI**：
-    * 当成功类型 `T` 为 `void` 时：直接返回 `{ code: u64, payload: i64 }`（`code == 0` 表示 `ok(void)`）；
-    * 当 $\text{sizeof}(T) \le 8\text{B}$ 且为平凡标量/单指针时：复用 `{ code: u64, payload: i64 }` 16B 通道——`code == 0` 时 `payload` 存放 `T` 的位模式，`code != 0` 时存放错误载荷！**成功与失败路径完全共享同一双字返回通道，零栈槽开销**；
-    * 布局公式以已落地的 P-17 v9 §2.2 为准（8B 错误码开头）；经返回值槽 RVO 传递的细节随 S4.0 定。
+为消除规范中将“语言按值传递语义”与“特定 OS 寄存器分配”混为一谈的问题，并为 `M0.2.3` `C99-0` 代码生成提供 100% 确定性的函数签名映射规则，明确划分两层 ABI：
+
+### 4.1 Jenny 内部调用约定（Jenny Internal C99 Lowering ABI）
+
+1. **语言层不变量与寄存器解耦**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`R08`](./../reference/08_ownership_and_borrowing.md) 定义，**不硬编码特定 CPU 物理寄存器名**。
+2. **单态化 C99 形参三态精确映射表**：
+   - **默认只读借用形参 `x: T`**：
+     - 当 `IsView(T)` 或 `sizeof(T) <= 2P`（标量、`1P` 指针/句柄、`2P` 切片 `[]T`/`mut []T`、`str`/`String`/`literal`、`dyn`、`fn`、`AnyError`、`ArenaRef`）时：C99 签名直接**按值传参**（`T x`，零间接寻址，其中 `String` / `gc U` 只读借用传参为零计数浅传值，由调用方冻结保活源槽）；
+     - 当 `¬IsView(T) ∧ sizeof(T) > 2P`（如 `Vec<U>`、`SlotBuf<U>`、`ArenaSliceRef` `24B`、大型用户 `struct` 或定长数组 `[N]U`）时：C99 签名映射为只读指针 **`const T* x`**（[`R06`](./../reference/06_memory_model_and_axioms.md) `A5`/`A7` 借用冻结与栈槽地址恒定公理静态保证了被调函数执行期间 `*x` 绝不被别名修改或搬移，省去大结构体按值拷贝，见 `P12-Q6`）。
+   - **可变借用形参 `mut x: T`**（含 `mut self`，视图类型静态禁止 `mut` 绑定外层重绑除外）：C99 签名统一映射为非空可写槽位指针 **`T* x`**，原地读写调用方位置。
+   - **所有权消费形参 `own x: T`**（含 `own self`）：C99 签名映射为按值传参 **`T x`**（源位置在调用点已静态置 `Moved`，被调函数接管析构责任；超 `2P` 大结构体由宿主 C 编译器按平台 ABI 自动走调用方临时槽传址）。
+3. **Debug / `@dynamic` 字典传递模式的隐藏前导形参顺序（对齐 [`R03` §3.2–§3.3](../reference/03_traits_and_generics.md)）**：
+   - 存在泛型形参的函数/方法在字典模式下，前导隐藏形参固定按 **`[impl 层在前, 方法层在后]`** 顺序排列：① 每个类型形参 `T_i` 传 `const jn_type_dict_t* __td_Ti`（10 槽描述符）；② `T_i` 的每个 Trait 约束按声明序传 `const void* const* __tw_Ti_Bk`（`JnWitnessDict`）；③ 若 `T_i` 带类型集约束 `<T_i: A | B>`，传候选序号 `uint32_t __ts_Ti`；④ 每个常量泛型形参 `const N: T_c` 传标量 `T_c __const_N`；动态尺寸形参 `T_i` 在 C99 参数位统一擦除为 `void*` / `const void*`。
+4. **`T ! E` 结果返回通道 C99 统一布局（100% 同构 [`evalResultLayout`](../../../../compiler/src/sema/type_id.ts)）**：
+   - 所有 `T ! E` 返回类型统一生成偏移 `0` 为 `uint64_t code`（`0` 表示 `ok`，非 `0` 表示 `ErrorCode64`）的标准 C99 值结构体（见 `P12-Q5`）：
+     ```c
+     // 1) void ! E：直接返回 16B jn_error_t（code == 0 为 ok(void)）
+     // 2) sizeof(T) <= 8 && alignof(T) <= 8：固定 16B（align 8B），与 jn_error_t 同宽双寄存器返回
+     typedef struct { uint64_t code; union { T ok; int64_t err_payload; } u; } jn_res_T_t;
+     // 3) sizeof(T) > 8 || alignof(T) > 8：align = max(alignof(T), 8)，size = align_up(align_up(8, align) + max(sizeof(T), 8), align)
+     //    同样生成上述按值返回 struct，直接复用宿主 C 编译器原生隐藏返回槽（sret / RVO），且与 sizeof<T ! E>() 逐字节一致！
+     ```
 
 ### 4.2 宿主 C99 / Native FFI 调用约定（Host C ABI）
-* 在 Stage 4 C99 后端及 `import c` 外部函数调用点，严格遵循目标三元组（Target Triple）的宿主 C ABI：
-  * **Linux / macOS / BSD (`x86_64` System V AMD64 ABI)**：$\le 16\text{B}$ 的双字聚合体（如 `jn_str_t`、`jn_error_t`）由 C 编译器自动分配至 `RDI/RSI`（传参）与 `RAX/RDX`（返回）；
-  * **ARM64 (`AAPCS64`) / RISC-V (`LP64D`)**：$\le 16\text{B}$ 聚合体自动分配至 `X0/X1` 或 `a0/a1` 双寄存器；
-  * **Windows x64 (`MSVC / MinGW LLP64 ABI`)**：宿主 C ABI 对 `16B` 结构体采用调用方栈临时槽 + 寄存器传址，C99 后端直接生成标准 C 结构体按值传参/返回，由宿主 C 编译器内联优化消解临时拷贝；
-  * **32 位平台（`wasm32` / `AAPCS32` / `riscv32` / `i686 cdecl`）**：$2P = 8\text{B}$ 的胖指针（如 32 位下的 `jn_str_t`）在 ARM32/x86/Wasm32 下可通过 `uint64_t` 或 8B 结构体装入双 32 位寄存器对（`r0:r1` / `eax:edx`）返回。
+* 在 C99 后端生成代码及 `v0.3` [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 的 `import c` / `@export_c` / `extern("C") fn` 边界，严格遵循目标三元组（Target Triple）的宿主 C ABI：
+  * **Linux / macOS / BSD (`x86_64` System V AMD64 ABI)**：$\le 16\text{B}$ 的双字聚合体（如 `jn_str_t`、`jn_error_t`、`sizeof(T) <= 8` 的 `jn_res_T_t`）由 C 编译器自动分配至双寄存器传参与 `RAX/RDX` 返回；`> 16B` 聚合体自动经隐藏 `RDI` sret 指针原地构造（RVO）；
+  * **ARM64 (`AAPCS64`) / RISC-V (`LP64D`)**：$\le 16\text{B}$ 聚合体自动分配至 `X0/X1` 或 `a0/a1` 双寄存器；`> 16B` 经 `X8` 或首参隐藏指针返回；
+  * **Windows x64 (`MSVC / Clang-CL LLP64 ABI`)**：宿主 C ABI 对 `> 8B` 聚合体采用调用方栈槽 + 寄存器传址，C99 后端直接输出标准 C 结构体按值返回，同模块/LTO 内联后由 C 编译器自动消解栈槽拷贝；
+  * **32 位平台（`wasm32` / `AAPCS32` / `riscv32` / `i686 cdecl`）**：$2P = 8\text{B}$ 的胖指针（如 32 位 `jn_str_t`、`[]T`）装入双 32 位寄存器对返回；固定 `16B` 的 `jn_error_t` 走标准 C 结构体返回。
 
 ---
 

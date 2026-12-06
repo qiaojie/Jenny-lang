@@ -1,8 +1,9 @@
 # 运行期设计 · 04：双模式托管堆 GC 引擎（`cyclic` vs `rc_only`）运行时
 
-> **所属分卷**：`RT-Vol.4`（覆盖 `RT-08` 托管堆 GC 引擎）
-> **状态**：草案 v2（2026-11-27 随 `S2.4-0` / `G-42` 对齐 `next/03`、`core/05 §7` 与 `P-04` 拍板修订）
-> **关联语言规范**：[`../next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md)、[`../core/05_storage_classes.md`](../reference/07_storage_classes.md) §7、[`../proposal/gc_acyclic_compile_option_proposal.md`](../proposal/gc_acyclic_compile_option_proposal.md)（P-04）
+> **所属分卷**：`RT-Vol.4`（覆盖 `RT-08` 托管堆 GC 引擎与黄金事件流输出）
+> **状态**：草案 v2.1（2026-12-06 随 [`P-12 v2`](../proposal/runtime_library_architecture_proposal.md) 增补 `D332`/`B3 K7` 拆除二次故障升格、`S2.6` 共用降级层对接与 `schema_version: 1` 黄金事件流协议，待独立评审；前版 v2 于 2026-11-27 随 `S2.4-0`/`G-42` 修订）
+> **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步双模式 GC 与 `C99-3` 双后端黄金事件流差分）
+> **关联语言规范**：[`R13`](./../reference/13_gc_and_managed_heap.md)、[`R07`](./../reference/07_storage_classes.md) §7、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-04`](../proposal/gc_acyclic_compile_option_proposal.md)、[`S2.6` 共用降级层设计卡](../../../plan/s2_6_lower_layer_design.md)
 
 ---
 
@@ -54,7 +55,7 @@ typedef struct jn_gc_hdr {
 由于满足 `MayContainStrongGc` 的类型禁止定义用户自定义 `drop` 钩子（`E0213`），当 `rc` 在运行期递减至 `0` 时（[`next/03 §4.2`](../reference/13_gc_and_managed_heap.md)）：
 1. 若对象存在活跃 `KB` 访问登记（`JN_GC_FLAG_ACCESSED` 置位且访问侧表非空），触发可恢复故障 `RUNTIME_BORROW_VIOLATION`；
 2. 置 `hdr->flags |= JN_GC_FLAG_DEAD`；若 `JN_GC_FLAG_HAS_WEAK` 置位，立即对弱侧表项执行 `entry->gen++`、`entry->obj_ptr = NULL`（饱和则永久退役，使一切 `gc(weak) T` 的 `.upgrade()` / `.is_alive()` 立即按 C15 规范化失效）；
-3. 推入域析构队列 `destroy_queue`，由外层迭代循环沿 `desc->drop_fn` 释放内部非托管资源（`String`、`Vec`、`heap`、`handle(own)`、`BumpArena` 等）并对内部强 `gc` 子字段递减 `rc`（显式队列迭代，防止超长链表递归爆栈）；
+3. 推入域析构队列 `destroy_queue`，在置位 `domain->in_teardown++` 保护下由外层迭代循环沿 `desc->drop_fn` 释放内部非托管资源（`String`、`Vec`、`heap`、`handle(own)`、`BumpArena` 等）并对内部强 `gc` 子字段递减 `rc`（显式队列迭代防爆栈；**`D332` 硬护栏**：排空 `destroy_queue` 期间若内部非托管字段的自定义 `drop` 触发任何可恢复级故障，因 `in_teardown > 0` 立即升格为致命级 **`FAULT_DURING_TEARDOWN`** 并中止进程！）；
 4. 从 `debug_live_list`（若有）摘除，移交至待归还队列 `pending_free`（尸体的唯一所有者；分配失败前与域结束第 6 步必排空归还）。
 
 ---
@@ -94,4 +95,16 @@ typedef struct jn_gc_hdr {
    - **`rc_only` Debug/Test 模式**：排除第 3 步防御分支保留闭包后，因第 1–4 步已释放全部外部根且跳过第 2.2 步，`debug_live_list` 上剩余对象 100% 属于存活至域结束的强引用环或其强引用下游（在完整走完第 1–4 步前提下无假阳性；边界见 `next/03 §13.4`）。运行时在残余子图上运行 Tarjan SCC，向诊断通道输出轻微级故障 **`GC_CYCLE_LEAK_DETECTED`**（逻辑源码点位，传 `--strict-gc-cycles` 时由测试运行器按失败拦截），报告后执行拆边与原生 teardown 保证进程干净退出；
    - **`rc_only` Release 模式**：**置为空操作（0 指令开销）**，残余强环对象永不析构（登记为 `core/00` `A10` 受控例外，见 `next/03 §13.5`）；
 6. **第 6 步（排空 `pending_free`）**：归还待归还队列中全部尸体内存；
-7. **第 7 步（清空元数据）**：释放工作栈、弱侧表、页元数据、**句柄表表头**（第 2.1 步保留至此）与本域 **arena 表**（若防御分支保留句柄表则连同可达 arena 表保留至进程结束）。此后不得再访问该域。
+7. **第 7 步（清空元数据）**：释放工作栈、弱侧表、页元数据、**句柄表表头**（第 2.1 步保留至此）与本域 **arena 侵入式链表残留项**（若防御分支保留句柄表则连同可达 arena 表项保留至进程结束）。此后不得再访问该域。
+
+> **拆除续点与二次故障升格铁律（对齐形式化 `B3` `GcTeardownK7.tla`）**：在单测隔离模式下，若进入域退出前尚未发生故障，第 2～7 步中首次发生的可恢复故障记录在案并从三层续点（步骤号 + 句柄表项下标 / 清扫对象游标）恢复继续清理后续独立资源，保证零双释零重做；但一旦处于故障拆除态（`in_teardown > 0`）再次遭遇第二次可恢复故障，立即升格为致命级 **`FAULT_DURING_TEARDOWN`** 终止进程！
+
+---
+
+## 5. 共用降级层对接（`S2.6` `backend/lower/`）与 `C99-3` 黄金事件流协议
+
+1. **单一 GC 降级真值源（`E43` 守卫）**：
+   - C99 代码生成器直接消费 [`compiler/src/backend/lower/`](../../../../compiler/src/backend/lower/) 产出的 `GcTypeDesc`（生成 `.rodata` 的 `g_jn_gc_type_table[]`）与函数级 `FnShadowPlan`（生成栈上 `JnGcShadowFrame` 结构体，含借用形参槽、6 类跨安全点无名临时槽、`KA` 守卫槽、返回中值保护槽 `__ret_slot`、首个安全点前死槽置 `NULL` 指令，以及逐变量**先执行 `drop` 再从影子帧/复合根双链表摘除**的严格次序）；
+   - 复合根节点 `JnGcCompositeRoot { prev, next, host_ptr, type_idx, host_kind }` 采用双向链表组织，支持任意作用域/临时析构次序下的 $O(1)$ 摘除。
+2. **双后端同构黄金事件流（`JENNY_RT_GOLDEN_STREAM`）**：
+   - 严格对齐 [`compiler/runtime/golden_stream.ts`](../../../../compiler/runtime/golden_stream.ts) 冻结的 `schema_version: 1` NDJSON 规范：测试构建开启 `--golden-events` 时，为每个托管对象、影子帧、复合根与守卫分配从 `1` 起单调递增的逻辑序号（**严禁输出任何十六进制裸指针地址**），按序发射 `stream_header` 与 13 类封闭事件（`gc_alloc`、`gc_retain`、`gc_release`、`gc_dead`、`gc_weak`、`gc_guard`、`gc_shadow`、`gc_comp_root`、`gc_safepoint_audit`、`gc_sweep`、`gc_cycle_leak`、`domain_teardown_step`、`domain_end`），供 `C99-3` 与 `jrt` 做端到端逐事件零差异对账。

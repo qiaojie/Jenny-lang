@@ -1,92 +1,129 @@
-# 运行期设计 · 02：同构错误注册表、三级故障拆栈与自愈遥测运行时（Error, Fault & Telemetry Runtime）
+# 运行期设计 · 02：同构错误注册表、三级故障拆除与三族类型描述符运行时（Error, Fault & Type Descriptors Runtime）
 
-> **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障引擎、`RT-04` 类型描述符与虚表、`RT-12` 契约自愈遥测）
-> **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §1–§7、[`../next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §3–§4、[`../next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §11、[`../next/08_diagnostics_registry.md`](../reference/15_diagnostics_registry.md)
+> **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障拆除引擎、`RT-04` 三族类型描述符与多态分派、`RT-12a` 契约自愈遥测）
+> **状态**：草案 v2（2026-12-06 随 [`P-12 v2`](../proposal/runtime_library_architecture_proposal.md) 全面对齐 `R03`、`R04`、`R15 §4`、`D332`、`B3 K7` 与 `S2.6` 修订，待独立评审）
+> **适用里程碑**：`v0.2` `M0.2.3`（`C99-0`/`C99-1` 单线程同步底座；§1.3 `ErrorTrace` 与 §2.2 并发子纤程/锁中毒分支由 `JENNY_RT_ENABLE_FIBER` 门控留至 `v0.4`）
+> **关联语言规范**：[`R03` §2–§3](../reference/03_traits_and_generics.md)、[`R04` §1–§6](../reference/04_errors_and_effects.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`C01` §1.5/§11](../candidate/01_concurrency_and_fiber.md)
 
 ---
 
 ## 1. `RT-03a`：16B 同构错误注册表与 `ErrorNode` 链式管理
 
-### 1.1 物理表示（32 位与 64 位统一 16B）
+### 1.1 物理表示与归一化错误码（32 位与 64 位统一 16B，对齐 [`R04` §1–§2](../reference/04_errors_and_effects.md)）
 
 ```c
 typedef struct jn_error {
-    uint64_t code;     // 高 32 位: TypeHash32("pkg.mod.Err"), 低 32 位: VariantHash32("Var")
-    int64_t  payload;  // Tier-1 标量位域，或 heap ErrorNode 指针（32位下零扩展）
+    uint64_t code;     // 高 32 位: fnv1a32(NormalizedErrorTypeKey), 低 32 位: fnv1a32("VariantName")
+    int64_t  payload;  // Tier-1 (<=8B) 标量位域，或 heap ErrorNode 指针（32位下零扩展）
 } jn_error_t;
 
 typedef struct jn_error_variant_desc {
     uint64_t    code;                  // 完整 64 位复合错误码（按升序排列供 O(log N) 二分查找）
-    const char* qualified_name;        // 如 "std.io.IoError.NotFound"
-    const char* declared_message;      // 声明文案（字面量池地址）
+    const char* qualified_name;        // 如 "std.io.IoError.NotFound" 或 "BoundsError.IndexOutOfBounds"
+    const char* declared_message;      // 声明文案（静态字面量池地址）
     jn_str_t  (*custom_message_fn)(jn_error_t err); // 用户覆写的 message(self) 函数指针（无则为 NULL）
-    void      (*drop_payload_fn)(int64_t payload);  // 节点变体释放函数（标量变体为 NULL）
+    void      (*drop_payload_fn)(int64_t payload);  // 节点变体迭代释放函数（标量变体为 NULL）
     bool      (*extract_parent_fn)(int64_t payload, jn_error_t* out_parent); // 供 format() 遍历 parent 链
 } jn_error_variant_desc_t;
 ```
 
+* **高 32 位包身份键归一化规则（`R04 §1.1(d)(e)`，零本机绝对路径）**：
+  * 语言内建具名错误（`BoundsError`、`CastError`、`StrError`、`HandleError`、`ArenaError` 等）：固定取 `"builtin.<ErrorName>"`；
+  * 标准库模块错误：取 `"std.<mod>.<ErrorName>"`；
+  * 本地路径包错误：取相对构建入口包根的正斜杠归一化路径（入口包 `path:.`，依赖如 `path:deps/acme`），与 `typeid<T>()` 同一口径。
+
 ### 1.2 `AnyError` 动态分派与 `format()` 链式拼接
 
-1. **热路径零查表**：`if err is IoError` 编译为单条比较 `(err.code >> 32) == 0x8A3F1902u`；`if err is IoError.TimedOut(ms)` 编译为 `err.code == 0x8A3F1902_4C110021ULL`。
-2. **冷路径二分查表**：仅当对擦除态 `AnyError` 调用 `.message()`、`.format()` 或作用域末尾析构 `AnyError` 时，以 `err.code` 在只读段 `__jn_error_registry` 表中二分查找 `jn_error_variant_desc_t`：
-   * 若 `drop_payload_fn != NULL`，调用其释放 `ErrorNode`（递减内部 `String` 字段计数，并沿 `parent` 链循环释放，采用尾循环避免深层错误链栈溢出！）；
-   * `format()` 分配单个 `StringBuf`，沿 `extract_parent_fn` 从外向内依次追加每层的 `message()`，层间以 `": "` 连接，最后 `into_string()` 零拷贝冻结返回。
+1. **热路径零查表**：`if err is IoError` 编译为单条比较 `(err.code >> 32) == TYPE_HASH_IoError`；`if err is IoError.TimedOut(ms)` 编译为 `err.code == FULL_CODE_TimedOut`。
+2. **冷路径二分查表与尾循环释放**：仅当对擦除态 `AnyError` 调用 `.message()`、`.format()` 或析构 `AnyError` 时，以 `err.code` 在只读段 `__jn_error_registry` 表中二分查找 `jn_error_variant_desc_t`：
+   * 若 `drop_payload_fn != NULL`，释放 `ErrorNode` 内部 `String` 字段计数，并**采用迭代循环（而非递归）沿 `parent` 链逐级释放**，防止深层错误链爆栈；
+   * `format()` 从外向内依次拼接每层的 `message()`，层间固定以 `": "` 连接。
 
-### 1.3 定长 `ErrorTrace` 轨迹缓冲（零堆分配）
+### 1.3 定长 `ErrorTrace` 轨迹缓冲（*`JENNY_RT_ENABLE_FIBER = 1`，随 `v0.4` 生效*）
 
-每执行载体（线程/纤程）内嵌定长轨迹栈 `jn_error_trace_t`（`K = 4` 层嵌套 `catch` × 每层 `N = 32` 帧）：
-* `raise` 处重置当前层计数为 1 并记录 `{ file_lit, line, col, fn_name }`；
-* 每次经 `?` 或 `.await?` 向上冒泡时，若 `count < 32` 则追加一帧（超出则递增 `omitted_frames` 计数器）；
-* 进入 `catch err { ... }` 时冻结当前层供 `err.format_with_trace()` 读取，正常离开 `catch` 块时弹出当前层。
+> **分期门禁**：对齐 [`R04` §2.5](../reference/04_errors_and_effects.md)，`v0.2`（`M0.2.3`）与 `v0.3` 同步构建默认不启用 `ErrorTrace`（0 字节开销）；`v0.4` 开启并发与纤程后，每载体嵌定长 `jn_error_trace_t`（`K = 4` 层嵌套 `catch` × 每层 `N = 32` 帧），支撑 `catch` 块内 `err.format_with_trace()`。
 
 ---
 
-## 2. `RT-03b`：三级故障（Fault）处置与隔离单元拆栈引擎
+## 2. `RT-03b`：三级故障（Fault）分级、同步清理帧链与拆除二次故障升格
 
-对应 [`core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md) §7 与 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §11：
+严格对齐 [`R04` §6](../reference/04_errors_and_effects.md)、[`R15` §4](../reference/15_diagnostics_registry.md) 现行故障表及 [`D332`](../../../ledger/compiler.md#d332) / `B3 K7` 形式化定理：
 
-### 2.1 故障三级分类与行为矩阵
+### 2.1 现行运行期故障三级分类与行为矩阵（已剔除全部退役故障名）
 
-| 故障级别 | 典型故障码 | `panic = abort`（开发/测试默认） | `panic = contain`（生产发布默认） |
+| 故障级别 | 现行注册故障名（[`R15` §4](../reference/15_diagnostics_registry.md)） | `v0.2` / `v0.3` 单线程同步行为 | `v0.4` 并发隔离单元（`panic = contain`）行为 |
 | :--- | :--- | :--- | :--- |
-| **致命级 (Fatal)** | `OUT_OF_MEMORY`, `STACK_ALLOC_FAILED`, `CORRUPTED_STATE`, `FFI_BOUNDARY_FAULT` | 输出结构化诊断 → 立即 `abort()` | 输出结构化诊断 → 立即 `abort()`（进程状态已不可信，不可包含） |
-| **可恢复级 (Recoverable)** | `INDEX_OUT_OF_BOUNDS`, `INTEGER_OVERFLOW`, `DIVIDE_BY_ZERO`, `REFCOUNT_OVERFLOW`, `DEADLOCK_DETECTED`, `CONTRACT_VIOLATION` | 输出结构化诊断 → 立即 `abort()` | 若在根域主线程：终止进程；<br>若在子纤程 / `SyncContext` / `WorkPool` 任务：**启动隔离单元拆除（Teardown）**，向父级汇交 `TaskError.Faulted` |
-| **轻微级 (Minor)** | 诊断事件、Debug 模式下的 `GC_CYCLE_LEAK_DETECTED` | 写诊断日志/回调，**继续执行** | 写诊断日志/回调，**继续执行** |
+| **致命级 (Fatal)** | `OUT_OF_MEMORY`, `STACK_OVERFLOW`, `HANDLE_POOL_DESTROYING`, `FAULT_DURING_TEARDOWN`, `DOMAIN_SEALED_ACCESS`, `FFI_BOUNDARY_FAULT` *(v0.3)* | 输出零裸地址结构化诊断 → 立即终止进程（`abort` / 非零退出），不执行进一步拆栈 | 同左立即终止进程（进程或域不变量已不可信，不可包含） |
+| **可恢复级 (Recoverable)** | `INTEGER_OVERFLOW`, `DIVIDE_BY_ZERO`, `INDEX_OUT_OF_BOUNDS`, `BAD_LENGTH`, `CONTRACT_VIOLATION`, `REFCOUNT_OVERFLOW`, `RUNTIME_BORROW_VIOLATION`, `ARENA_STALE_ACCESS`, `BORROW_COUNT_OVERFLOW` *(另 `DEADLOCK_DETECTED` 归 v0.4)* | • **普通 `main` 入口**：打印诊断后终止进程；<br>• **`jenny test --backend=c99` 单测域隔离**：若 `in_teardown == 0`，沿当前单测域 `cleanup_top` LIFO 清理局部与守卫并执行域退出第 2～7 步后标记该 `test` 故障；**若 `in_teardown > 0`，立即升格为致命级 `FAULT_DURING_TEARDOWN`！** | 若在根域主线程：终止进程；若在子纤程 / `SyncContext` / `WorkPool` 任务且 `in_teardown == 0`：执行隔离单元拆除，向父级汇交 `TaskError.Faulted` |
+| **轻微级 (Minor)** | `HANDLE_DESTROY_WITH_LIVE_GUARD`, `GC_CYCLE_LEAK_DETECTED` | 写入诊断事件流并**继续正常执行**（测试运行器开启 `--strict-handles` 或 `--strict-gc-cycles` 时在测试收尾判为失败） | 同左写诊断事件并继续执行 |
 
-### 2.2 `panic = contain` 隔离单元拆栈协议（Unwind / Teardown State Machine）
+> **注（`P-38 Q16 = A`）**：`R15 §4` 中的 `EXCLUSIVE_VIOLATION` 明确仅为 `jrt` 参考执行的独占视图标签栈预言机故障，**C99 原生后端不维护切片标签栈、不发射该故障**。同时历史旧名 `STACK_ALLOC_FAILED`、`ARENA_BORROW_VIOLATION`、`REFCOUNT_SATURATED` 均已退役，严禁在 `libjenny_rt` 中出现。
 
-在阶段 4 C99 后端中，为避免依赖 C++ 异常表（`.eh_frame`）带来的跨平台 ABI 脆弱性，可恢复故障拆栈采用**作用域析构帧链（Cleanup Frame Stack）+ 无栈状态机早退 / `setjmp` 边界锚点**：
-1. 当前任务标记 `fiber->state = FIBER_FAULTED`；
-2. 沿当前任务注册的 LIFO 清理链依次调用局部变量的 `drop`、释放持有的 `KR`（Arena 读计数）与 `KA`/`KB`（GC 守卫）；
-3. **写锁自动中毒（Poisoning）**：若拆栈过程中释放了正在持有的 `shared(mutex)` 独占锁或 `shared(rwlock)` 写锁，将该同步控制块的 `poisoned` 标志置为 `true`（后续其他任务获取该锁时返回 `SyncError.Poisoned`）；
-4. **等待子任务先终止（A13 铁律）**：若拆栈经过活跃的 `FiberScope`，自动向该作用域的所有子任务广播取消，并挂起拆除续点直至全部子任务退出后，才继续向上拆除父帧。
+### 2.2 同步清理帧链与拆除期二次故障升格协议（`D332` + `B3 K7`）
 
----
-
-## 3. `RT-04`：运行时类型描述符与契约自愈遥测（Telemetry）
-
-### 3.1 `__jn_type_desc_t` 统一类型描述符
+为保持 100% 标准 C99 可移植性（零 C++ `.eh_frame` 依赖）：
 
 ```c
-typedef struct jn_type_desc {
-    uint64_t    type_id;       // 64-bit FNV-1a 全限定类型哈希（链接期唯一性校验）
-    uint32_t    size;          // sizeof(T)
-    uint16_t    align;         // alignof(T)
-    uint16_t    pred_flags;    // 位掩码: TrivialCopy | SharedValue | NeedsDrop | GcTrace | Send | Sync
-    const char* name;          // 类型全限定名
-    void      (*drop_fn)(void* self);
-    bool      (*eq_fn)(const void* a, const void* b);
-    uint64_t  (*hash_fn)(const void* self);
-    void      (*trace_fn)(void* self, void (*visit)(void* gc_ptr));   // 仅 cyclic（及 rc_only Debug）模式生成
-    void      (*detach_fn)(void* self, void (*detach)(void* gc_ptr)); // 仅 cyclic（及 rc_only Debug）模式生成
-} jn_type_desc_t;
+typedef struct jn_cleanup_frame {
+    struct jn_cleanup_frame* prev;
+    void (*cleanup_fn)(void* frame_ctx);
+    void* frame_ctx;
+} jn_cleanup_frame_t;
 ```
 
-### 3.2 `Heal@k` 契约违例结构化遥测格式
+1. **正常与错误路径（`return` / `?` / `raise`）**：由 C99 生成器直接在词法出口生成确定性的局部 `drop` 与守卫解锁代码，零 `longjmp` 开销；
+2. **单测隔离可恢复故障拆栈**：测试运行器在每个 `test` 入口建立 `setjmp` 锚点；触发首次可恢复故障时，沿 `domain->cleanup_top` LIFO 弹出并执行清理回调（局部析构、释放 `KR` / `KA` / `KB` / `borrow` 守卫），随后进入 `RT-Vol.4` §4 域退出第 2～7 步；
+3. **拆除期二次故障硬升格铁律（`in_teardown` 门控）**：
+   - 在以下两个拆除区间内，域状态 `domain->in_teardown` 置为非零：① `gcRelease` 归零析构队列 `destroy_queue` 排空期间（[`D332`](../../../ledger/compiler.md#d332)）；② 拆栈清理帧链回滚与域退出第 2～7 步执行期间（形式化 `B3 K7`）；
+   - 一旦在 `in_teardown > 0` 期间再次发生任何原本属于**可恢复级**的故障（如自定义 `drop` 内部发生除零或越界），`__jn_fault_recoverable` 检测到 `in_teardown > 0`，立即记录原故障原因并**升格调用致命级 `__jn_fault_fatal(JN_FAULT_DURING_TEARDOWN, ...)` 中止执行**（轻微级事件仍只记录不升格，自身为致命级的照报原致命故障名）。
+4. *（`v0.4` 并发扩展）* `shared(mutex/rwlock)` 拆栈写锁中毒（`Poisoned`）与 `FiberScope` 等待全部子任务终止后再拆父帧（`A13`），随 `v0.4` `JENNY_RT_ENABLE_FIBER = 1` 接入。
 
-当 `.jni` 蓝图中的 `requires`、`ensures` 或 `invariant` 在运行期求值为 `false` 时，`__jn_contract_fail` 输出标准化单行 JSON 遥测块（供 `spindle test --heal` 精确解析并反馈给编码模型）：
+---
+
+## 3. `RT-04`：三族正交类型描述符与 `RT-12a` 契约遥测
+
+### 3.1 消除单表混杂：正交拆分三族只读描述符（对齐 [`R03` §2.2/§3.2](../reference/03_traits_and_generics.md) 与 [`S2.6`](../../../plan/s2_6_lower_layer_design.md)）
+
+早期草案将虚表、泛型字典与 GC 追踪塞入单一结构，现严格按现行规范拆分为三族各司其职的 `.rodata` 常量表：
+
+```c
+// 1. dyn Trait / mut dyn Trait 虚表公共头（R03 §2.1-§2.3，槽 0..3 固定，槽 4.. 为 Trait 方法指针）
+typedef struct jn_vtable_hdr {
+    uint64_t type_id;               // 64-bit 复合 FNV-1a 指纹（支撑 `is Concrete(b)` 单指令比较向下转型）
+    size_t   size;                  // sizeof(Concrete)
+    size_t   align;                 // alignof(Concrete)
+    void   (*drop_fn)(void* self);  // 供 heap dyn Trait 析构与消费转型使用（TrivialCopy 为 NULL）
+} jn_vtable_hdr_t;
+
+// 2. Debug / @dynamic 字典传递模式十元组类型描述符（严格逐槽对齐 R03 §3.2 槽位 0..9！）
+typedef struct jn_type_dict {
+    uint64_t type_id;                                                 // 槽 0: 视图类型置 0
+    uint64_t size;                                                    // 槽 1: sizeof(T)
+    uint64_t align;                                                   // 槽 2: alignof(T)
+    void   (*copy_fn)(void* dst, const void* src);                    // 槽 3: 按位浅拷贝 / memcpy
+    void   (*drop_fn)(void* self);                                    // 槽 4: NeedsDrop 析构（否则 NULL）
+    void   (*retain_fn)(void* self);                                  // 槽 5: SharedValue retain（否则 NULL）
+    void   (*release_fn)(void* self);                                 // 槽 6: SharedValue release（否则 NULL）
+    void   (*trace_fn)(void* self, void (*visit)(void* gc_obj));      // 槽 7: MayContainStrongGc 标记遍历
+    void   (*detach_fn)(void* self, void (*detach)(void** gc_slot));  // 槽 8: MayContainStrongGc 拆边清槽
+    bool     is_direct_gc;                                            // 槽 9: 是否为直接强指针 gc U / gc? U（供 R02 §4 字段重排偏移计算）
+} jn_type_dict_t;
+
+// 3. GC 托管对象与复合根紧凑类型表项（归属 RT-08，由 backend/lower/gc_typeinfo.ts 同源生成，rc_only Release 物理裁剪 trace/detach）
+typedef struct jn_gc_type_desc {
+    const char* name;
+    void      (*drop_fn)(void* payload);                              // 释放非 gc 原生字段并对直接强 gc 字段递减 rc
+#if JENNY_RT_GC_MODE >= 2
+    void      (*trace_fn)(void* payload, void (*visit)(void* gc_obj));
+    void      (*detach_fn)(void* payload, void (*detach)(void** gc_slot));
+#endif
+} jn_gc_type_desc_t;
+```
+
+### 3.2 `RT-12a`：`Heal@k` 契约违例结构化遥测格式
+
+当 `.jni` 蓝图中的 `requires`、`ensures` 或 `invariant` 在运行期求值为 `false` 时，`__jn_contract_fail` 输出单行无裸地址 JSON 遥测块，随后转入 `__jn_fault_recoverable(JN_FAULT_CONTRACT_VIOLATION, ...)`：
 
 ```json
-{"event":"CONTRACT_VIOLATION","kind":"requires","module":"std.collections.vec","fn":"slice","expr":"0 <= start && start <= end && end <= self.len()","loc":"vec.jni:42:5","args":{"start":-1,"end":5,"self.len()":10},"fix_recipe":"Ensure caller clamps or validates start >= 0 before invoking slice()."}
+{"event":"CONTRACT_VIOLATION","kind":"requires","module":"std.slice","fn":"subslice","expr":"0 <= start && start <= end && end <= s.len()","loc":"slice.jni:42:5","fix_recipe":"Ensure caller clamps or validates 0 <= start <= end <= s.len() before calling subslice()."}
 ```
