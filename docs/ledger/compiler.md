@@ -31,7 +31,7 @@
 | [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 已验收 | `T-20261112-dropeff-inference` |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
-| [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
+| [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 待评审 | P-40（C99-0 与 std 1A-4 前落地） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
 | [**D153**](#d153) | 空元组 `() == ()` 被 `E0339` 拒绝且 `TypeTuple` 硬限 8 元 | S2.2 准出修复 | decl_check / satisfiesTrait | 🟡 Minor | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
@@ -457,6 +457,7 @@
 - **修法 / 关闭条件**：写提案评估签名、合成算法与受影响的规范 / 内建登记 / 蓝图 / 语料，由用户拍板；在此之前不改现行规范
 - **状态轨迹**：
   - 开放（待办）
+  - → **已起草提案 P-40（2026-12-06，[`u32_hash_contract_proposal.md`](../design/specs/proposal/u32_hash_contract_proposal.md)），待独立评审与用户拍板**
 
 ### D146
 
