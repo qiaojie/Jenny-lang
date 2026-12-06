@@ -114,3 +114,26 @@
 - 【答复确认项 5】同意 targetModKeys 按目标模块路径查 ld.fileModKeys。探针装配按上面第 2 条执行。默认探查 benchmarks/std_probes/<mod>_scale.jni 时，路径以仓库根为基准，建议由工具自身位置推出，而不是 process.cwd()：编排器在 preflight 的 cwd 是 worktree，在 accepting 的 cwd 是导出目录，两者都是仓库根，但不应依赖这一点。示范探针 math_scale.jni 会被 regress E36 第 2 遍、ty_audit 和 zero_diff 扫到，提交态这些项要全绿，单元数变化记进日志。
 - 【答复确认项 6】同意规模点逐点独立 load。蓝图和留出测试的重建条件只用确定性规则：出现 timeout 就为后续测试重建 Loaded。删掉“已耗步数超过预算一半”这种启发式条件，避免结果随用例顺序漂移。
 - 【std_test_cmd 衔接】tools/README 要写明推荐模板 node tools/std_test.ts {target_module} --stage {stage}。要说明模板由 preflight 和 accepting 共用，不能写死 --holdout，留出探针怎么注入等 Orch-Std-4 接线时定。位置参数缺省时可以回退读环境变量 JENNY_STD_TARGET_MODULE（编排器已注入），和 --stage 回退读 JENNY_STD_STAGE 对称；两者都缺时报用法错误，退出 1。
+
+---
+
+## 完成情况汇总
+
+- **实施方**：`agy-code`（2026-12-06）
+- **当前状态**：🔎 自检通过，待独立验收
+- **分支与提交**：`orch/T-20261206-std-lightweight-runner`（第 0 步设计卡 `dd610681`、核心实现与自测 `bf2ce324`、无 `.git` 导出副本 `6c` 兼容修正 `fe753d2b`，后接本次 `docs(tasks)` 收口提交）
+- **核心交付**：
+  1. `compiler/src/check_file.ts` 新增只读静态摘要导出 `inspectModuleStaticSummary`（复用 `checkModuleReport` / `collectSafeScopes` / `countNodeKinds` 与 6 项 `DISALLOWED_GATE_EFFECTS`，零既有行为变动、保留 `checkFile` 锚点、零模块级可变状态）；`compiler/src/jenny_cli.ts` 原地导出 `collectRunFiles` 与 `RUN_NOT_PASS` 供运行器直接复用；
+  2. 新建零第三方依赖的单进程运行器 `tools/std_test.ts` 与 `tools/std_test/{types,cli,ols,perf_tags,revdeps,report,runner}.ts` 并纳入 `tools/tsconfig.json`，完整实现 `C1`～`C4` 硬门禁 + `C5` `JrtProfiler`（`targetInclusive`）纯记录零拦截、非 `accepting` 禁挂 `--holdout` 物理隔离、外部探针装配与 `site` 精确过滤、逐点独立 `load()` 的 `@N=` 规模探针 OLS 6 档拟合、全部 9 个 `PERF_*` 标签、同包反向依赖联调与原子报告落盘；
+  3. 补齐 `tools/README.md` 第 6 节（单一真值源）、`benchmarks/std_probes/README.md`、最小示范探针 `benchmarks/std_probes/math_scale.jni` 与 6 组 23 项跨平台自测 `tools/tests/std_test_test.ts`，完整落实第 0 步核对补充全部 13 项要求。
+- **提交态实测（代码提交 `fe753d2b`）**：
+  - 主控 `node tools/orchestrator.ts verify`：✅ 通过（`397.2s`，`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=78 F=28 T=9 R=264 W=128 K=47 G=12` 净增全 0、**`regress` 47/47**、**`regress --catalog` 一致**）；
+  - 导出副本 `spec_corpus.ts --cross-check`（`--full` 敏感入口补跑）：✅ `3115 × 5` 遍 + CLI 16 条抽检 **0 差异**（`86.2s`）；
+  - `npm --prefix compiler run typecheck` & `npm --prefix tools run typecheck`：✅ 0 errors；
+  - `E37` `16/16`（`runtime 0/0`、`self-test 27/27`）、`E43` `25` 文件 0 违规（`self-test 30/30`）、`E36 ty_audit` `7706` 单元 0 冲突；
+  - `node tools/tests/std_test_test.ts`（仓库与无 `.git` 导出副本）：✅ **`23 / 23` 通过**；
+  - 受影响 `std_factory` 单测：`orch_std_1_schema_test` `49/49`、`orch_std_2b_loop_test` `77/77`、`orchestrator_std_factory_test` `13/13`；
+  - 导出副本 4 刀撤回变异（M1 非 `accepting` 禁 `--holdout`、M2 规模超时不阻断、M3 `C4` 反向依赖联调、M4 探针 `ld.tests` 过滤）：✅ **4 / 4 全部击杀**；
+  - `node compiler/tools/docs_audit.ts --all`：✅ 退出码 `0`。
+- **任务日志**：[`docs/log/tasks/T-20261206-std-lightweight-runner.md`](../log/tasks/T-20261206-std-lightweight-runner.md)
+- **台账与未做**：无需更新台账；不改 `tools/orchestrator/state_machine.ts` / `std_telemetry.ts`；`docs/plan/todo.md` §4.4 切片 `B` 勾选留待独立验收线收尾。

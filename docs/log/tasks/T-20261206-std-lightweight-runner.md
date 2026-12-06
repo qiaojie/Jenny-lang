@@ -8,8 +8,9 @@
   - [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md)（`v4`）§2.2、§7 第 5 条
 - **前序衔接**：`A1`（[`2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md) 告知 #2）、`A2`（[`2026-12-05_jrt_profiler_a2_acceptance_rework.md`](../../tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md) 告知 #1/#3/#4）
 - **工作分支**：`orch/T-20261206-std-lightweight-runner`
-- **对照基准**：`develop`（`54ba2fed`）；第 0 步开工 `HEAD`：`023acc0b`
-- **当前阶段**：第 0 步设计卡与触点扫描（待核对）
+- **对照基准**：`develop`（`54ba2fed`）；开工 `HEAD`：`023acc0b`；第 0 步提交：`dd610681`；实现提交：`bf2ce324`、导出副本 `6c` 兼容修正：`fe753d2b`
+- **当前阶段**：实施与提交态自检完成（待独立验收）
+- **状态**：🔎 自检通过，待独立验收
 - **台账**：无需更新台账（本单不关闭既有 `D`/`T`/`G` 台账，不引入 `TEMP(Txx)`）
 
 ---
@@ -250,11 +251,110 @@
 
 ---
 
+## 4. 实施详情与第 0 步核对补充落实（提交 `bf2ce324`、`fe753d2b`）
+
+- **改动性质**：全部为**根本实现**（复用既有 `checkModuleReport` / `collectRunFiles` / `collectSafeScopes` / `countNodeKinds` / `loadPackage` 单一真值源，零平行状态表，零模块级可变状态，零临时补丁，无需登记 `TEMP(Txx)`）。
+- **台账同步**：无需更新台账（本单不涉及既有 `D`/`T`/`G` 台账编号）。
+- **提案同步**：无（本单落地的是工程方案 `2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md` `v3`，非 `docs/design/specs/proposal/` 提案）。
+
+### 4.1 交付清单
+
+| 文件 | 变更 | 说明 |
+| :--- | :--- | :--- |
+| [`compiler/src/jenny_cli.ts`](../../../compiler/src/jenny_cli.ts) | 修改（+2 / -2） | 补触点（同属 `E16X_FULL_TRIGGERS`）：原地导出既有唯一入口 `collectRunFiles`（`:245`）与 `RUN_NOT_PASS`（`:242`），零行为变动、禁止在 `runner.ts`/`revdeps.ts` 复制装载清单逻辑 |
+| [`compiler/src/check_file.ts`](../../../compiler/src/check_file.ts) | 修改（+520 / -13） | 抽私有共享内核 `runFrontendCore`（`frontendRun`/`checkFile`/`frontendRunAll`/`checkFiles` 行为与 `checkFile:494` 注入锚点 100% 不变）；新增导出 `DISALLOWED_GATE_EFFECTS`（6 项宿主/非安全能力，`:565`）与 `inspectModuleStaticSummary`（`:881`），一次检查只读返回 `gcForbidOk`、目标模块精确 `inferredEffects`/`disallowedEffects`、`@safe`/`@unsafe` 位点、有效 LOC、`countNodeKinds` AST 节点数与 `fnSignatures` |
+| [`tools/std_test.ts`](../../../tools/std_test.ts) | 新建 | 薄 CLI 入口（`runStdTestCliMain`），按 `Q2`/`P2` 严格执行退出码 `0`/`1` 纪律 |
+| [`tools/std_test/types.ts`](../../../tools/std_test/types.ts) | 新建 | `StdStepReport`（对齐方案 §5.1 与交接单 §1.4）、`ScalingGroupReport`、`PerfTagCode`（9 标签）、`RevDepReport` 只读契约 |
+| [`tools/std_test/cli.ts`](../../../tools/std_test/cli.ts) | 新建 | 严格参数解析、对称环境变量回退（`JENNY_STD_STAGE` / `JENNY_STD_TARGET_MODULE`）、非 `accepting` 禁挂 `--holdout` 物理硬门禁（`:245`）、基于工具仓库根的默认规模探针发现（`defaultScaleProbePath:98`） |
+| [`tools/std_test/ols.ts`](../../../tools/std_test/ols.ts) | 新建 | `parseScaleTestName`（`/^(.+)@N=([1-9][0-9]*)$/`）与 `fitScalingGroup`（`:104`，双对数 OLS、6 档完整无空洞分类、非 `pass` 点不进 OLS、无 `NaN`/`Infinity`） |
+| [`tools/std_test/perf_tags.ts`](../../../tools/std_test/perf_tags.ts) | 新建 | 全部 9 个 `PERF_*` 参考标签（纯记录零拦截），含 `normalizeProfileFnKey` 去 `~[^.]+` 后缀归一化与 0 目标函数不误报 `PERF_ALLOC_IN_PURE_VIEW` |
+| [`tools/std_test/revdeps.ts`](../../../tools/std_test/revdeps.ts) | 新建 | 复用 `loadPackage` 计算同包反向传递闭包 `computeIntraPackageRevDeps`（`:37`）与 `runRevDeps`（`:154`，复用 `collectRunFiles`/`RUN_NOT_PASS` 执行下游配对 `check --gc-policy=forbid` + `run --strict-handles`，兼容纯门面 0 用例） |
+| [`tools/std_test/report.ts`](../../../tools/std_test/report.ts) | 新建 | 多测试聚合（`memoryDomain` 峰值快照 + 累加 `L1`–`L4` 重算 `localityScore`）、原子写盘 `writeReportAtomic`（`:274`）、`resolveCompilerCommit`（`:25`，无 `.git` 严格回退 `"unknown"`）与分阶段防泄题终端渲染 |
+| [`tools/std_test/runner.ts`](../../../tools/std_test/runner.ts) | 新建 | 单进程 `C1`～`C5` 四步流水线：外部探针装配 `assembleProbeInputs`（`:102`）、按探针/目标文件过滤 `ld.tests` 与 `timeout` 确定性重建 `runFilteredTestsWithTimeoutReload`（`:121`）、规模点逐点独立 `load()` 与 `ld.fileModKeys` 目标模块精确归属 |
+| [`tools/tsconfig.json`](../../../tools/tsconfig.json) | 修改（+1 / -1） | `include` 增补 `"./std_test/**/*.ts"` |
+| [`tools/README.md`](../../../tools/README.md) | 修改（+83 / -9） | 新增第 6 节 `std_test.ts`（CLI 参数、`std_test_cmd` 推荐模板、退出码与已知边界、`@N=` 规模探针口径、`StdStepReport` 与方案 §5.1 映射） |
+| [`benchmarks/std_probes/README.md`](../../../benchmarks/std_probes/README.md) | 新建 | 标准库专用规模探针目录规范、命名规则、与 `seed_10/` 分工及防泄题隔离边界 |
+| [`benchmarks/std_probes/math_scale.jni`](../../../benchmarks/std_probes/math_scale.jni) | 新建 | 面向 `library/std/math/mod` 的最小可运行示范规模探针（`scale_math_clamp@N=64 / 256 / 1024`），经 `jenny check` 零诊断、经 `std_test.ts` 拟合 `linear_or_nlogn` |
+| [`tools/tests/std_test_test.ts`](../../../tools/tests/std_test_test.ts) | 新建 | 6 组 23 项跨平台纯 Node 正反例对抗自测（含仓外探针布局、`ImplDecl` 方法 `fnKey`、真实 `library/std/math` & `mem` 端到端、无 `.git` 导出副本兼容） |
+
+### 4.2 第 0 步核对补充（`claude-acceptance` `daa48f70`）逐项落实
+
+1. **禁止复制 `collectRunFiles`**：在 `compiler/src/jenny_cli.ts` 原地导出 `collectRunFiles`（`:245`）与 `RUN_NOT_PASS`（`:242`），`runner.ts` 与 `revdeps.ts` 直接复用；`jenny_cli.ts` 已补入敏感触点清单。
+2. **外部探针装配口径**：`runner.ts:assembleProbeInputs`（`:102`）将 `probeAbs`、`collectRunFiles(probeAbs).files` 与 `collectRunFiles(target).files` 按 `resolve` 去重合并；无清单外部探针（如 `/tmp` 与 `benchmarks/std_probes/`）复用目标模块包 `targetPkg`（实测仓外 `a_holdout.jni`/`a_scale.jni` 与 `benchmarks/std_probes/math_scale.jni` 均 100% 通过且 `ld.fileModKeys` 精确映射目标模块）；`runFilteredTestsWithTimeoutReload`（`:121`）与规模发现仅执行并统计 `site` 属于探针文件的用例（由撤回变异 M4 锁定）。
+3. **补探针维度与第 4 刀撤回变异**：`std_test_test.ts` 组 1 探针位于迷你包目录外的 `ext_probes/`；组 6 显式断言 `math_scale` 3 个规模点全 `pass`、`abstract_steps > 0`、`scale_class !== "unclassified"`；留出用例精确断言 `holdout_total === 2`；导出副本已执行全部 4 刀撤回变异（含 M4 去掉按探针文件过滤）并全部击杀。
+4. **规模点非超时失败**：`ols.ts:fitScalingGroup` 与 `runner.ts` 逐点记录非 `pass` 点的 `kind` 于 `point_results`，不计入有效拟合点，退出码仍为 `0`（由用例 `4d` 锁定并写入 `tools/README.md`）。
+5. **报告字段对齐方案 §5.1**：`c1_static`、`c2_correctness`、`c3_safety`、`c4_revdeps`（含 `checked_modules`）、`c5_profile`、`m3_static` 字段与方案 §5.1 映射表全部落实并写入 `tools/README.md`。
+6. **效果门禁 6 项裁剪**：`check_file.ts:565` `DISALLOWED_GATE_EFFECTS` 严格限定 `IO`/`FileSystem`/`Net`/`Env`/`Process`/`Unsafe` 6 项，`Lock` 仅记入 `inferred_effects` 不拦截。
+7. **`@unsafe` / `--allow-unsafe` / `Unsafe` 能力分立**：`tools/README.md` 明确说明 `unsafe_sites` 属工具层纵深计数；`--allow-unsafe` 仅放行 `unsafe_sites` 不放行 `E0112`；`Unsafe` 能力由 `--allow-effects Unsafe` 放行；用例 `2d` 独立断言 `unsafe_sites > 0` 失败原因及 `--allow-unsafe` 仍因 `E0112` 退出 `1`。
+8. **多测试聚合与参考指标标定**：`report.ts:aggregateCounterSets` 取峰值 `memoryDomain` 快照并按累加 `L1`–`L4` 重算 `localityScore`；`PERF_*` 逐测判定，全部口径已写入 `tools/README.md`。
+9. **`C4` 已知边界与配对根模块表述**：`tools/README.md` 已注明 `package.ts:617` 跳过 `jenny_test` 导致仅测试段导入不入 `RevDeps`；`C4` 对 `library/std/mod.{jni,jn}` 执行配对检查与运行校验。
+10. **方法 `fnKey` 归一化与空目标不误报**：`perf_tags.ts:normalizeProfileFnKey` 去 `~[^.]+` 后缀，用例 `4a` 含 `ImplDecl` 方法 `Calc.add_alloc` 与 0 目标函数不误报锁。
+11. **仓库根锚定与示范探针回归**：`cli.ts:defaultScaleProbePath` 锚定 `STD_TEST_REPO_ROOT`（用例 `6a` 在临时目录 `cwd` 下实测命中）；新增 `math_scale.jni` 后 `ty_audit --gate` 单元数由基线增至 `7706` 个且 0 冲突，全量 `regress` 47/47 全绿。
+12. **超时确定性重建规则**：`runner.ts:138` 严格仅在 `o.kind === "timeout"` 时重建 `Loaded`（无启发式阈值），由用例 `2h` 锁定。
+13. **`std_test_cmd` 衔接与环境变量回退**：`tools/README.md` 写明推荐模板 `node tools/std_test.ts {target_module} --stage {stage}` 及禁写死 `--holdout`；`cli.ts` 支持 `JENNY_STD_TARGET_MODULE` / `JENNY_STD_STAGE` 对称回退（由用例 `3c` 锁定）。
+
+### 4.3 必做失败关闭防线逐号落点
+
+| 编号 | 落点（`文件:行号`） | 验证方式 |
+| :-: | :--- | :--- |
+| **`FC-B-1`** | `compiler/src/check_file.ts:185,494,881`、`compiler/src/jenny_cli.ts:242,245` | `E37` 16/16、`E43` 0 违规、`impact_scan` 0 预测外变化、`spec_corpus --cross-check` 5 遍 0 差异 |
+| **`FC-B-2`** | `compiler/src/check_file.ts:565,839` | 用例 `2c`（IO 拦截 + `--allow-effects IO` 放行）与 `6a`（`std.math` 不受同包 `std.io` 污染） |
+| **`FC-B-3`** | `compiler/src/check_file.ts:731,916-949` | 用例 `2d`（`@unsafe` 独立计数 + `--allow-unsafe` 边界）与 `2e`（`@safe` 位点计数） |
+| **`FC-B-4`** | `tools/std_test/cli.ts:236-250`、`tools/std_test/report.ts:285-305` | 用例 `3a`、`3b`、`3c` 与撤回变异 **M1** |
+| **`FC-B-5`** | `tools/std_test/cli.ts:166-288` | 用例 `3b`（缺/非法 `--stage`、未知开关、非法 `--scale-budget`、不存在探针） |
+| **`FC-B-6`** | `tools/std_test/runner.ts:154-179,237-295,354-414`、`tools/std_test.ts:28` | 用例 `2a`–`2j`（硬门禁必返 `1`）、`4a`–`4d`（9 标签与规模超时/失败恒返 `0`）与撤回变异 **M2** |
+| **`FC-B-7`** | `tools/std_test/runner.ts:102-144,380-405` | 用例 `1a`、`2g`、`2h`、`4b`、`6a` 与撤回变异 **M4** |
+| **`FC-B-8`** | `tools/std_test/ols.ts:23-185` | 用例 `5a`、`5b`（`<3` 点、`$R^2<0.90$`、常数 `<=16`、双过渡区间、重 $N$、`beta_alloc`、无 `NaN`） |
+| **`FC-B-9`** | `tools/std_test/revdeps.ts:37-185` | 用例 `1a`、`2j`、`6a`、`6b` 与撤回变异 **M3** |
+| **`FC-B-10`** | `tools/std_test/report.ts:25-37,274-280` | 用例 `1a`（原子落盘）与 `6c`（无 `.git` 导出副本回退 `"unknown"`） |
+
+---
+
+## 5. 提交态实测验证结果（对应代码提交 `fe753d2b`）
+
+### 5.1 G2 先红记录与 G4 实测门禁
+
+- **G2 先红实测**：先落 `tools/tests/std_test_test.ts`，在未实现 `tools/std_test/` 与 `inspectModuleStaticSummary` 前执行 `node tools/tests/std_test_test.ts`，实测报 `ERR_MODULE_NOT_FOUND` 退出码 `1`（红）。
+- **G4 提交态实测结果（代码提交 `fe753d2b`）**：
+
+| 检查项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控提交态自检（`verify`） | `node tools/orchestrator.ts verify`（`fe753d2b`） | ✅ **退出码 `0`（397.2s，主控已入账）**：`preflight` 通过、`impact_scan` PASS（0 预测外变化）、`patch_census` PASS（`S=78 F=28 T=9 R=264 W=128 K=47 G=12`，净增全 0）、`formal` SKIP、**`regress` 47/47**、**`regress --catalog` 一致** |
+| `--full` 敏感入口 5 遍交叉校验（导出副本） | `cd "$D/compiler" && node tools/spec_corpus.ts --cross-check` | ✅ **退出码 `0`（86.2s）**：`3115` 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 **0** |
+| 编译器 & 工具严格类型检查 | `npm --prefix compiler run typecheck && npm --prefix tools run typecheck` | ✅ **退出码 `0`（0 errors）** |
+| `E37` / `E43` / `E36` (`ty_audit`) | `cd compiler && node tools/ty_audit.ts --gate && node tools/state_guard.ts && node tools/lower_import_guard.ts` | ✅ `ty_audit` `7706` 单元 0 冲突；`E37` `src 16/16` / `runtime 0/0` / self-test `27/27`；`E43` `25` 文件 0 违规 / self-test `30/30` |
+| 本单跨平台对抗自测（仓库 + 无 `.git` 导出副本） | `node tools/tests/std_test_test.ts`（及 `git archive HEAD` 导出副本） | ✅ 仓库与导出副本均 **`23 / 23` 通过，0 失败**（导出副本耗时 `33s`） |
+| 受影响 `std_factory` 工具单测 | `orch_std_1_schema_test` / `orch_std_2b_loop_test` / `orchestrator_std_factory_test` | ✅ **`49/49`**、**`77/77`**、**`13/13`** 全绿（合计 `139/139`） |
+| 全仓文档链接审计 | `node compiler/tools/docs_audit.ts --all` | ✅ **退出码 `0`**（核心文档 0 失效链接；本单新增/改动文档 0 失效链接） |
+
+### 5.2 导出副本 4 刀撤回变异实测（`git archive HEAD` 导出副本）
+
+| 编号 | 撤回变异内容 | 实测退出码 | 变红用例 | 结论 |
+| :-: | :--- | :-: | :--- | :-: |
+| **M1** | `tools/std_test/cli.ts:245` 撤回非 `accepting` 禁挂 `--holdout` 门控 | `1` | `3a` | ✅ 击杀 |
+| **M2** | `tools/std_test/runner.ts:398` 撤回规模探针 `StepLimit` 不阻断退出码（改为入 `gateFailures` 返 `1`） | `1` | `4b` | ✅ 击杀 |
+| **M3** | `tools/std_test/runner.ts:415` 撤回 `C4` 反向依赖联调（下游破损仍返 `0`） | `1` | `1a`、`2j`、`6a` | ✅ 击杀 |
+| **M4** | `tools/std_test/runner.ts:132` 撤回按探针文件过滤 `ld.tests`（蓝图测试混入留出） | `1` | `1a`、`2g` | ✅ 击杀 |
+
+> 注：初跑导出副本变异实验时意外暴露 `std_test_test.ts` 用例 `6c` 在无 `.git` 导出副本里硬断言 `repoRoot` 返回短哈希的问题，已原地修正（提交 `fe753d2b`）并在无 `.git` 导出副本上复验 `std_test_test.ts` **23/23 全绿**且重跑主控 `verify` 入账通过。
+
+---
+
+## 6. 没做 / 交接
+
+- **提交清单**：第 0 步设计卡 `dd610681`、核心实现与自测 `bf2ce324`、无 `.git` 导出副本 `6c` 兼容修正 `fe753d2b`、收口文档与交接汇总（本次 `docs(tasks)` 提交）。
+- **修法性质汇总**：根本实现（无补丁、无临时措施；`patch_census` 7 列净增全 0：`S=78 F=28 T=9 R=264 W=128 K=47 G=12`）。
+- **已知未做（按交接单 §2 留待后续）**：不改 `tools/orchestrator/state_machine.ts` / `std_telemetry.ts`（`perf_trajectories.jsonl` 归并接线与留出探针注入留待 `Orch-Std-4` Pilot）；不启动 Wave 1A 业务标准库编写；`docs/plan/todo.md` §4.4 切片 `B` 勾选留待独立验收线验收通过后收尾。
+- **准出状态**：🔎 自检通过，待独立验收。
+
+---
+
 ## 需留意事项（告知）
 
-1. **敏感入口触发 `--full`**：本单触及 `compiler/src/check_file.ts`（位于 `tools/orchestrator/gates.ts:225` `E16X_FULL_TRIGGERS`），按实施 SOP §5 与交接单 §3 第 4 条，实施期 G4 与独立验收均须跑 `regress.ts --full`。
-2. **`checkFile` 既有正则注入锚点保护**：触点扫描确认 `tools/tests/preflight_hooks_tickets_test.ts:553-556` 对 `compiler/src/check_file.ts` 的 `export function checkFile(` 行存在正则注入测试，实施期严禁改动 `checkFile` 函数头与既有实现。
-3. **现行 `R16` 尚未登记 `@unsafe` 属性**：当前 `v0.2` 规范下写出 `@unsafe` 同时触发 `E0112_UNKNOWN_ATTRIBUTE`（解析期错误）；`inspectModuleStaticSummary` 仍独立扫描 AST `Attribute(name === "unsafe")` 产出 `unsafeSites`，并经 `inferredEffects` 捕获 `"Unsafe"` 能力，两条防线并存。
+1. **敏感入口触发 `--full`**：本单触及 `compiler/src/check_file.ts` 与 `compiler/src/jenny_cli.ts`（均在 `tools/orchestrator/gates.ts:222-233` `E16X_FULL_TRIGGERS` 中），实施期已补跑导出副本 `spec_corpus.ts --cross-check`（3115 × 5 遍 + 16 条 CLI 抽检 0 差异），独立验收亦将自动跑 `regress --full`。
+2. **`checkFile` 既有正则注入锚点保护**：`compiler/src/check_file.ts:494` `export function checkFile(...)` 锚点未动，`preflight_hooks_tickets_test.ts` 兼容不受影响。
+3. **现行 `R16` 尚未登记 `@unsafe` 属性**：当前 `v0.2` 写出 `@unsafe` 触发 `E0112_UNKNOWN_ATTRIBUTE`；`inspectModuleStaticSummary` 的 `unsafeSites` 属工具层全 AST 纵深计数（与 `--allow-effects Unsafe` 分立），`tools/README.md` 已明确标定。
+4. **新增示范规模探针 `benchmarks/std_probes/math_scale.jni` 使全仓检查单元数 +1**：`ty_audit --gate` 扫描 `7706` 单元 0 冲突，全量 `regress` 47/47 与 `impact_scan` 0 预测外变化均已实测通过。
 
 ## 流程摩擦
 
