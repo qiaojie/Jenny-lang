@@ -489,9 +489,9 @@ static bool gc_is_quiescent(void) {
 
 static void* gc_alloc_impl(uint16_t type_idx, size_t payload_size, size_t payload_align, bool is_fn, const char* site) {
     gc_ensure_fatal_hook();
-    /* 设计卡 FC-1：封闭/已关闭域禁止分配，非法对齐或越界 type_idx 立即失败关闭 */
-    if (g_gc.closed || g_gc.sealed) {
-        fprintf(stderr, "[jenny_rt] internal error: gc alloc on closed/sealed domain at %s\n", site != NULL ? site : "<unknown>");
+    /* 设计卡 FC-1：已关闭域禁止分配（R13 §4.2 终结期/已封闭但未关闭域允许托管分配，仅不触发收集），非法对齐或越界 type_idx 立即失败关闭 */
+    if (g_gc.closed) {
+        fprintf(stderr, "[jenny_rt] internal error: gc alloc on closed domain at %s\n", site != NULL ? site : "<unknown>");
         abort();
     }
     (void)gc_lookup_desc(type_idx);
@@ -1501,8 +1501,8 @@ static size_t gc_rc_only_detect_and_report_cycles(jn_gc_hdr_t** whites, size_t n
 
 void __jn_gc_shadow_push(jn_gc_shadow_frame_t* frame, const char* fn_name, void** slots, uint32_t count, const char* site) {
     if (frame == NULL || (count > 0u && slots == NULL)) abort();
-    if (g_gc.sealed || g_gc.closed) {
-        fprintf(stderr, "[jenny_rt] internal error: gc_shadow_push on sealed/closed domain\n");
+    if (g_gc.closed) {
+        fprintf(stderr, "[jenny_rt] internal error: gc_shadow_push on closed domain\n");
         abort();
     }
     frame->prev = g_gc.shadow_top;
@@ -1578,8 +1578,8 @@ void __jn_gc_comp_link(
     const char* host_name,
     const char* site) {
     if (root == NULL) abort();
-    if (g_gc.sealed || g_gc.closed) {
-        fprintf(stderr, "[jenny_rt] internal error: gc_comp_link on sealed/closed domain\n");
+    if (g_gc.closed) {
+        fprintf(stderr, "[jenny_rt] internal error: gc_comp_link on closed domain\n");
         abort();
     }
     root->prev = NULL;

@@ -17,6 +17,7 @@ typedef struct gc_node {
     bool            has_handle;
     jn_handle_t     owned_handle;
     bool            alloc_gc_in_drop;
+    bool            reg_roots_in_drop;
 } gc_node_t;
 
 typedef struct gc_outer {
@@ -79,6 +80,18 @@ static void record_drop_tag(int tag) {
     if (g_drop_order_len < 32) g_drop_order[g_drop_order_len++] = tag;
 }
 
+/* 类型表常量下标 */
+enum {
+    TY_NONE           = 0,
+    TY_NODE           = 1, /* 单步 drop_fn */
+    TY_NODE_2FIELD    = 2, /* 双字段逐字段 teardown（支撑 B3 K7 / D332 剩余字段续做） */
+    TY_OUTER          = 3,
+    TY_BOX_HOLDER     = 4,
+    TY_STACK_PAIR     = 5,
+    TY_HANDLE_PAYLOAD = 6,
+    TY_COUNT          = 7
+};
+
 /* ---- gc_node 描述符回调 ---- */
 
 static void gc_node_drop_field(void* self, uint32_t field_idx) {
@@ -135,6 +148,29 @@ static void gc_node_drop(void* self) {
 
 static void gc_node_native_teardown(void* self) {
     gc_node_t* n = (gc_node_t*)self;
+    if (n->alloc_gc_in_drop) {
+        /* R13 §4.2：终结期（含第 5 步域退出清扫）允许 new gc 后立即释放，不触发收集 */
+        void* tmp = __jn_gc_alloc(TY_NONE, sizeof(int64_t), _Alignof(int64_t), "test:alloc_in_native_teardown");
+        JN_TEST_ASSERT(tmp != NULL);
+        __jn_gc_release(tmp, "test:alloc_in_native_teardown_rel");
+    }
+#if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC
+    if (n->reg_roots_in_drop) {
+        /* R13 §9 #6 / §10 第 4 步：封闭后、关闭前仍允许影子栈与复合根临时登记 */
+        gc_node_t* tmp = (gc_node_t*)__jn_gc_alloc(TY_NONE, sizeof(int64_t), _Alignof(int64_t), "test:sealed_root_alloc");
+        void* slots[1] = { NULL };
+        jn_gc_shadow_frame_t fr;
+        __jn_gc_shadow_push(&fr, "sealed_teardown_fn", slots, 1u, "test:sealed_sh_push");
+        __jn_gc_shadow_set(&fr, 0u, tmp, "test:sealed_sh_set");
+        stack_comp_pair_t sp = { tmp, NULL };
+        jn_gc_comp_root_t cr;
+        __jn_gc_comp_link(&cr, &sp, TY_STACK_PAIR, JN_GC_HOST_STACK_LOCAL, "sealed_pair", "test:sealed_comp_link");
+        __jn_gc_comp_unlink(&cr, "test:sealed_comp_unlink");
+        __jn_gc_shadow_set(&fr, 0u, NULL, "test:sealed_sh_clr");
+        __jn_gc_shadow_pop(&fr, "test:sealed_sh_pop");
+        __jn_gc_release(tmp, "test:sealed_root_rel");
+    }
+#endif
     if (n->has_handle) {
         n->has_handle = false;
         __jn_handle_drop_owner(n->owned_handle, "test:node_native_handle");
@@ -260,18 +296,6 @@ static void handle_gc_payload_detach(void* self, jn_gc_detach_slot_fn detach) {
     if (p->target != NULL) detach((void**)&p->target);
 }
 #endif
-
-/* 类型表常量下标 */
-enum {
-    TY_NONE           = 0,
-    TY_NODE           = 1, /* 单步 drop_fn */
-    TY_NODE_2FIELD    = 2, /* 双字段逐字段 teardown（支撑 B3 K7 / D332 剩余字段续做） */
-    TY_OUTER          = 3,
-    TY_BOX_HOLDER     = 4,
-    TY_STACK_PAIR     = 5,
-    TY_HANDLE_PAYLOAD = 6,
-    TY_COUNT          = 7
-};
 
 static const jn_gc_type_desc_t g_test_types[TY_COUNT] = {
     /* 0: none */
@@ -1111,11 +1135,86 @@ static void test_gc_safepoint_four_audits(void) {
 
 #endif /* JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC */
 
+#if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC
+/* 返工锁定：MODE=3 第 5 步（已 sealed 未 closed）终结器内 new gc / shadow_push / comp_link 均放行 */
+static void test_gc_cyclic_step5_sealed_alloc_and_roots(void) {
+    reset_all_domains();
+    gc_node_t* a = alloc_node(TY_NODE, 1, "src/cyclic_s5_sealed.jn:1:1");
+    gc_node_t* b = alloc_node(TY_NODE, 2, "src/cyclic_s5_sealed.jn:2:1");
+    a->next = (gc_node_t*)__jn_gc_retain(b, "test:cs5_ab");
+    b->next = (gc_node_t*)__jn_gc_retain(a, "test:cs5_ba");
+    a->alloc_gc_in_drop = true;
+    a->reg_roots_in_drop = true;
+
+    /* 用影子栈槽在第 2.2 步保活强环，直至第 3 步摘根、第 4 步 sealed 后在第 5 步触发原生 teardown */
+    void* slots[1] = { NULL };
+    jn_gc_shadow_frame_t fr;
+    __jn_gc_shadow_push(&fr, "hold_until_s5", slots, 1u, "test:cs5_push");
+    __jn_gc_shadow_set(&fr, 0u, a, "test:cs5_set");
+    __jn_gc_release(a, "test:cs5_rel_a");
+    __jn_gc_release(b, "test:cs5_rel_b");
+
+    jn_gc_domain_end_report_t rep;
+    __jn_gc_domain_teardown("src/cyclic_s5_sealed.jn:10:1", &rep);
+    JN_TEST_ASSERT(rep.terminal_phase == JN_GC_TD_DONE);
+    JN_TEST_ASSERT(rep.outcome == JN_GOLDEN_OUTCOME_PASS);
+    JN_TEST_ASSERT(rep.residual_count == 0u);
+    JN_TEST_ASSERT(g_node_drops == 2);
+    __jn_gc_domain_shutdown_for_test();
+}
+#endif /* JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC */
+
+#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG
+/* 返工锁定 (b)：MODE=2/3 域退出第 2.1 步首次可恢复故障在 out_report==NULL 时上抛原故障码（不升格 FAULT_DURING_TEARDOWN），返回后 in_teardown==0 */
+static void test_gc_domain_teardown_s21_fault_rethrow_null_report(void) {
+    reset_all_domains();
+    void* hpr = NULL;
+    jn_handle_t h = __jn_handle_new(sizeof(handle_gc_payload_t), _Alignof(handle_gc_payload_t), 100u, handle_payload_drop, &hpr, "test:s21_rethrow_h");
+    (void)h;
+    handle_gc_payload_t* hp = (handle_gc_payload_t*)hpr;
+    memset(hp, 0, sizeof(*hp));
+    hp->fault_on_field = 1; /* 第 2.1 步句柄析构抛首次可恢复故障 JN_FAULT_INDEX_OUT_OF_BOUNDS */
+
+    JN_TEST_ASSERT(__jn_current_domain()->in_teardown == 0u);
+    JN_EXPECT_RECOVERABLE_FAULT(JN_FAULT_INDEX_OUT_OF_BOUNDS, {
+        __jn_gc_domain_teardown("test:s21_rethrow_end", NULL);
+    });
+    JN_TEST_ASSERT(__jn_current_domain()->in_teardown == 0u);
+    JN_TEST_ASSERT(g_handle_total_drops == 1);
+    __jn_gc_domain_shutdown_for_test();
+}
+#endif /* JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG */
+
 /* ============================================================================
  * 3. MODE == 2 (RC_ONLY_DEBUG) 专项单测：非递归 Tarjan SCC & --strict-gc-cycles
  * ============================================================================ */
 
 #if JENNY_RT_GC_MODE == JN_GC_MODE_RC_ONLY_DEBUG
+/* 返工锁定 (a)：MODE=2 第 5 步残余强环成员在原生 teardown 中 new gc 后立即释放，域退出正常完成，残留 0，live_allocs==0 */
+static void test_gc_rc_only_debug_alloc_in_step5_teardown(void) {
+    reset_all_domains();
+    gc_node_t* a = alloc_node(TY_NODE, 1, "src/rc_only_s5_alloc.jn:1:1");
+    gc_node_t* b = alloc_node(TY_NODE, 2, "src/rc_only_s5_alloc.jn:2:1");
+    a->next = (gc_node_t*)__jn_gc_retain(b, "test:rcd_s5_ab");
+    b->next = (gc_node_t*)__jn_gc_retain(a, "test:rcd_s5_ba");
+    a->alloc_gc_in_drop = true;
+    __jn_gc_release(a, "test:rcd_s5_rel_a");
+    __jn_gc_release(b, "test:rcd_s5_rel_b");
+
+    jn_gc_domain_end_report_t rep;
+    __jn_gc_domain_teardown("src/rc_only_s5_alloc.jn:10:1", &rep);
+    JN_TEST_ASSERT(rep.terminal_phase == JN_GC_TD_DONE);
+    JN_TEST_ASSERT(!rep.step22_ran);
+    JN_TEST_ASSERT(rep.cycle_leak_detected);
+    JN_TEST_ASSERT(rep.cycle_component_count == 1u);
+    JN_TEST_ASSERT(rep.outcome == JN_GOLDEN_OUTCOME_PASS);
+    JN_TEST_ASSERT(rep.residual_count == 0u);
+    JN_TEST_ASSERT(g_node_drops == 2);
+    __jn_gc_domain_shutdown_for_test();
+#if JENNY_RT_AUDIT_ALLOC
+    JN_TEST_ASSERT_EQ_SIZE(__jn_audit_live_allocs(), 0u);
+#endif
+}
 static void test_gc_rc_only_debug_tarjan_scc(void) {
     /* (a) 自环 + 互环 + 10,000 节点强环（验证跳过第 2.2 步、第 5 步非递归 Tarjan SCC 报 GC_CYCLE_LEAK_DETECTED 后拆边清理零泄漏） */
     reset_all_domains();
@@ -1342,11 +1441,15 @@ int main(int argc, char** argv) {
 #if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC
     JN_RUN_TEST(test_gc_cyclic_cycles_and_two_pass_sweep);
     JN_RUN_TEST(test_gc_cyclic_a13r_teardown_scenarios);
+    JN_RUN_TEST(test_gc_cyclic_step5_sealed_alloc_and_roots);
+    JN_RUN_TEST(test_gc_domain_teardown_s21_fault_rethrow_null_report);
 #  if JENNY_RT_AUDIT_GC
     JN_RUN_TEST(test_gc_safepoint_four_audits);
 #  endif
 #elif JENNY_RT_GC_MODE == JN_GC_MODE_RC_ONLY_DEBUG
     JN_RUN_TEST(test_gc_rc_only_debug_tarjan_scc);
+    JN_RUN_TEST(test_gc_rc_only_debug_alloc_in_step5_teardown);
+    JN_RUN_TEST(test_gc_domain_teardown_s21_fault_rethrow_null_report);
 #elif JENNY_RT_GC_MODE == JN_GC_MODE_RC_ONLY_RELEASE
     JN_RUN_TEST(test_gc_rc_only_release_noop_and_cleanup);
 #endif
