@@ -17,6 +17,7 @@ import { checkModuleReport } from "../../src/sema/check.ts";
 import { canonicalTypeParts, evalTypeId } from "../../src/sema/type_id.ts";
 import { parseSource } from "../../src/backend/js/run.ts";
 import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 
 function test(name: string, fn: () => void): void {
   try {
@@ -102,7 +103,7 @@ fn f(a: io.IoError, b: std.io.IoError, c: IoError) -> i64 { return 1 }
 /** 走 `jenny run` 的装载路径（可达的同包模块并进同一个 VM，不经检查器）；返回 JSON 结果 */
 function jennyRun(file: string, args: string[]): { unsupported: string[]; outcomes: { name: string; kind: string; detail: string }[] } {
   const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const r = spawnSync(process.execPath, ["src/jenny.ts", "run", file, ...args, "--json"], { cwd: compilerDir, encoding: "utf8" });
+  const r = runJennyInProcess(["run", file, ...args, "--json"], { cwd: compilerDir });
   return JSON.parse(r.stdout) as { unsupported: string[]; outcomes: { name: string; kind: string; detail: string }[] };
 }
 
@@ -142,7 +143,7 @@ test("D56 运行期（多模块）：同名泛型类型各带重叠的特化 imp
 test("D56 检查器（多模块）：上一条的同一单元检查器零诊断（先绑定再传实参；`ua(a.mi(1))` 的误拒是台账 D67，不在此处）", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_spec_impl");
   const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const r = spawnSync(process.execPath, ["src/jenny.ts", "check", join(dir, "case.jn")], { cwd: compilerDir, encoding: "utf8" });
+  const r = runJennyInProcess(["check", join(dir, "case.jn")], { cwd: compilerDir });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /零诊断通过/);
 });
@@ -165,13 +166,13 @@ test("D66 运行（同包模块）：同包模块限定的关联函数 `a.Box.ma
 
 test("D65 检查器：蓝图测试围栏的单行断言定型，`check` 对 .jni 零诊断；断言的期望值按左侧类型检查（`add(1, 2) => true` 报 E0345）", () => {
   const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const ok = spawnSync(process.execPath, ["src/jenny.ts", "check", join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_err_label", "case.jni")], { cwd: compilerDir, encoding: "utf8" });
+  const ok = runJennyInProcess(["check", join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_err_label", "case.jni")], { cwd: compilerDir });
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /零诊断通过/);
   withTmpDir((dir) => {
     const f = join(dir, "va.jni");
     writeFileSync(f, "```jenny_decl\nmodule va\n\npub fn add(a: i64, b: i64) -> i64\n```\n\n```jenny_test\nadd(1, 2) => 3\nadd(1, 2) => true\n```\n");
-    const bad = spawnSync(process.execPath, ["src/jenny.ts", "check", f], { cwd: compilerDir, encoding: "utf8" });
+    const bad = runJennyInProcess(["check", f], { cwd: compilerDir });
     assert.equal(bad.status, 1, bad.stdout + bad.stderr);
     assert.match(bad.stdout + bad.stderr, /E0345/);
     assert.equal(((bad.stdout + bad.stderr).match(/\[E0\d+_/g) ?? []).length, 1);
@@ -181,7 +182,7 @@ test("D65 检查器：蓝图测试围栏的单行断言定型，`check` 对 .jni
 test("T4-M4 配对文件门禁：被检 .jn 的配对 .jni 用了 shared 别名、反过来被检 .jni 的配对 .jn 用了 shared / Channel，两个方向都报 E0109；配对文件干净时零诊断（2026-11-12 S2.2-1：handle 放开；2026-11-28 S2.4-1：gc 放开，门禁用例改用仍 deferred 的 shared）", () => {
   const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const run = (f: string): { status: number | null; out: string } => {
-    const r = spawnSync(process.execPath, ["src/jenny.ts", "check", f], { cwd: compilerDir, encoding: "utf8" });
+    const r = runJennyInProcess(["check", f], { cwd: compilerDir });
     return { status: r.status, out: r.stdout + r.stderr };
   };
   const e109 = (s: string): number => (s.match(/\[E0109_/g) ?? []).length;

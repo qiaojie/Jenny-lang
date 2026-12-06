@@ -18,6 +18,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { implEntityKey, type ImplDecl, type ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { blocksSema, checkMissingImpls, checkModule } from "../../src/sema/check.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const seedRoot = join(here, "..", "..", "..", "benchmarks", "seed_10");
@@ -638,8 +639,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     w("lib/b.jni", "```jenny_decl\nmodule lib.b\n\npub struct W<T> { pub v: T }\n\nimpl W<([]u8)?> {\n  pub fn f(self) -> i64\n}\n\nimpl W<[](u8?)> {\n  pub fn h(self) -> i64\n}\n```\n");
     w("lib/b.jn", "module lib.b\n\nimpl W<[](u8?)> {\n  pub fn h(self) -> i64 { return 7 }\n}\n");
     w("app.jn", "module app\nimport lib.b\nfn t() -> i64 { val w: b.W<([]u8)?> = b.W { v: null }; return w.f() }\n");
-    const cli = join(here, "..", "..", "src", "jenny.ts");
-    const report = execFileSync(process.execPath, [cli, "check", join(dir, "app.jn"), "--ai-json"], { encoding: "utf8" });
+    const report = runJennyInProcess(["check", join(dir, "app.jn"), "--ai-json"]).stdout;
     assert.ok(!report.includes("E0339"), "起点上 .jni 的 W<([]u8)?> 块被误删，导入方报 E0339“没有方法 f”");
   });
 
@@ -659,13 +659,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
       "fn g(p: [3](i64?)) -> i64 { val x: i64 = p\n return x }",
       "",
     ].join("\n"));
-    const cli = join(here, "..", "..", "src", "jenny.ts");
-    let out = "";
-    try {
-      out = execFileSync(process.execPath, [cli, "check", file, "--ai-json"], { encoding: "utf8" });
-    } catch (err) {
-      out = String((err as { stdout?: string }).stdout ?? "");
-    }
+    const out = runJennyInProcess(["check", file, "--ai-json"]).stdout;
     const msgs: string[] = JSON.parse(out).segments.flatMap((s: { diagnostics: { message: string }[] }) => s.diagnostics.map((d) => d.message));
     for (const want of ["`[]? u8`", "`[](u8?)`", "`heap? P`", "`(fn(i64) -> i64)?`", "`fn(i64) -> i64?`", "`[3]? i64`", "`[3](i64?)`"]) {
       assert.ok(msgs.some((m) => m.includes(want)), `诊断里应显示 ${want}：\n${msgs.join("\n")}`);
@@ -679,13 +673,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     const codes = (body: string, n: number): string => {
       const f = join(dir, `pp${n}.jn`);
       writeFileSync(f, `module pp${n}\n${pre}${body}\n`);
-      const cli = join(here, "..", "..", "src", "jenny.ts");
-      let out = "";
-      try {
-        out = execFileSync(process.execPath, [cli, "check", f, "--ai-json"], { encoding: "utf8" });
-      } catch (err) {
-        out = String((err as { stdout?: string }).stdout ?? "");
-      }
+      const out = runJennyInProcess(["check", f, "--ai-json"]).stdout;
       const rep = JSON.parse(out) as { segments: { diagnostics: { code: string }[] }[] };
       return rep.segments.flatMap((s) => s.diagnostics.map((d) => d.code)).sort().join(",");
     };
@@ -712,20 +700,14 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     const withErr = join(dir, "w0304e.jn");
     writeFileSync(warnOnly, "module w0304\nfn f(a: []u8?) -> i64 { return 0 }\n");
     writeFileSync(withErr, "module w0304e\nfn f(p: []u8) -> i64 { val o: []u8? = p\n return 0 }\n");
-    const cli = join(here, "..", "..", "src", "jenny.ts");
-    const report = JSON.parse(execFileSync(process.execPath, [cli, "check", warnOnly, "--ai-json"], { encoding: "utf8" }));
+    const rWarn = runJennyInProcess(["check", warnOnly, "--ai-json"]);
+    assert.equal(rWarn.status, 0, rWarn.stderr);
+    const report = JSON.parse(rWarn.stdout);
     assert.equal(report.warningCount, 1);
     assert.equal(report.errorCount, 0);
-    let out = "";
-    let status = 0;
-    try {
-      execFileSync(process.execPath, [cli, "check", withErr, "--ai-json"], { encoding: "utf8" });
-    } catch (e) {
-      status = (e as { status: number }).status;
-      out = String((e as { stdout?: string }).stdout ?? "");
-    }
-    assert.equal(status, 1, "含 E0345 时退出 1");
-    const rep2 = JSON.parse(out);
+    const rErr = runJennyInProcess(["check", withErr, "--ai-json"]);
+    assert.equal(rErr.status, 1, "含 E0345 时退出 1");
+    const rep2 = JSON.parse(rErr.stdout);
     assert.ok(rep2.warningCount >= 1 && rep2.errorCount >= 1, "警告与错误同时给出");
   });
 }
@@ -736,13 +718,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     const dir = mkdtempSync(join(tmpdir(), "jenny-e0304-"));
     const f = join(dir, "e304.jn");
     writeFileSync(f, `module e304\nfn f(a: ${params}) {}\n`);
-    const cli = join(here, "..", "..", "src", "jenny.ts");
-    let out = "";
-    try {
-      out = execFileSync(process.execPath, [cli, "check", f, "--allow-vnext", "--ai-json"], { encoding: "utf8" });
-    } catch (e) {
-      out = String((e as { stdout?: string }).stdout ?? "");
-    }
+    const out = runJennyInProcess(["check", f, "--allow-vnext", "--ai-json"]).stdout;
     const rep = JSON.parse(out) as { segments: { diagnostics: { code: string; message: string }[] }[] };
     return rep.segments.flatMap((s) => s.diagnostics).filter((d) => d.code.startsWith("E0304")).map((d) => d.message);
   };

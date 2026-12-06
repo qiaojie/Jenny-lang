@@ -17,77 +17,21 @@
 // ============================================================================
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkerVerdict, corpus35, seed10, specCorpus, type Unit } from "../src/backend/js/corpus.ts";
-import { generateJs, JsGen } from "../src/backend/js/gen.ts";
+import { generateJs } from "../src/backend/js/gen.ts";
 import { NON_CHILD_KEYS, type Expr, type ModuleFile as CoreFile, type TypeExpr } from "../src/core/ast.ts";
 import { coreOf } from "../src/core/lower.ts";
-import type { CoreType } from "../src/core/types.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import { resolveModule, type PathKind } from "../src/resolve/resolver.ts";
-import type { BcExpr } from "../src/verify/borrow_cfg/ir.ts";
-import { tyWriteAudit } from "../src/verify/decl_check/synth.ts";
+import { caseUnits, createTyGateAccumulator, dirUnits, tyKeyOf as keyOf } from "./ty_audit_lib.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
 const repo = join(compilerDir, "..");
-
-// ---------------------------------------------------------------------------
-// 输入集
-// ---------------------------------------------------------------------------
-
-function dirUnits(root: string, label: string): Unit[] {
-  const out: Unit[] = [];
-  const walk = (dir: string): void => {
-    const names = readdirSync(dir).sort();
-    const files = names.filter((n) => (n.endsWith(".jn") || n.endsWith(".jni")) && statSync(join(dir, n)).isFile());
-    if (files.length > 0) {
-      out.push({
-        id: `${label}/${relative(root, dir).replace(/\\/g, "/") || "."}`,
-        corpus: "spec_corpus",
-        files: files.map((f) => ({ name: f, text: readFileSync(join(dir, f), "utf8") })),
-        knownGap: false,
-      });
-    }
-    for (const n of names) {
-      const p = join(dir, n);
-      if (n !== "archive" && n !== "node_modules" && statSync(p).isDirectory()) walk(p);
-    }
-  };
-  walk(root);
-  return out;
-}
-
-function caseUnits(dir: string, label: string): Unit[] {
-  const out: Unit[] = [];
-  for (const cfName of readdirSync(dir).filter((n) => n.endsWith(".cases")).sort()) {
-    const text = readFileSync(join(dir, cfName), "utf8");
-    const seen = new Map<string, number>();
-    for (const part of text.split(/\n(?=\/\/# )/)) {
-      const m = /^\/\/# (\S+)/.exec(part);
-      if (m === null) continue;
-      const n = (seen.get(m[1]!) ?? 0) + 1;
-      seen.set(m[1]!, n);
-      out.push({ id: `${label}/${cfName}/${m[1]}#${n}`, corpus: "spec_corpus", files: [{ name: "p.jn", text: part.slice(part.indexOf("\n") + 1) }], knownGap: false });
-    }
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// 类型的比较键（忽略 span 与 NON_CHILD_KEYS）
-// ---------------------------------------------------------------------------
-
-function keyOf(x: unknown): string {
-  if (x === null || x === undefined) return "∅";
-  if (typeof x !== "object") return String(x);
-  if (Array.isArray(x)) return `[${x.map(keyOf).join(",")}]`;
-  const o = x as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
-}
 
 /** TypeExpr → CoreType 的比较键（照 borrow_cfg/build 的 coreType 形态；不展开别名、不代入 Self） */
 function tyCoreKey(t: TypeExpr | null): string {
@@ -146,49 +90,24 @@ const sites = {
 };
 const site = (unit: string, e: { span: { startLine: number; startCol: number } }): string => `${unit}:${e.span.startLine}:${e.span.startCol}`;
 
-// 钩子：每个单元内收集原始 TypeExpr 引用，单元结束后仅对多次写入的节点惰性序列化比较
-let curWrites = new Map<Expr, (TypeExpr | null)[]>();
-let curDecl = new Map<Expr, TypeExpr | null>();
-tyWriteAudit.cb = (e, prev, next) => {
-  stats.writes.total! += 1;
-  const arr = curWrites.get(e);
-  if (arr === undefined) curWrites.set(e, [next]);
-  else arr.push(next);
-  void prev;
-};
-// S5c-4：gen 不再自行推导类型（只读 ty），不再比较
+const tyGate = createTyGateAccumulator();
 
 function isExprKind(k: unknown): k is string {
   return typeof k === "string" && k.endsWith("Expr");
 }
 
 function auditUnit(u: Unit, gateOnly: boolean): void {
-  curWrites = new Map();
-  curDecl = new Map();
   stats.units.total! += 1;
+  tyGate.beginUnit();
   let r: { verdict: string; asts: ModuleFile[] };
   try {
     r = checkerVerdict(u);
   } catch {
+    tyGate.endUnit(u.id, true);
     bump(stats.units, "checker-throw");
     return;
   }
-  // 写入冲突对全部单元都计（不论接受与否）：同一节点多次求值，非空结果互不相同为“冲突”，
-  // 有的求值推不出（null）、有的推得出为“时有时无”（附录 R 问题 2 的 8 个节点属于后一类）。
-  // 只写过 1 次的节点既不可能有多个非空结果，也不可能同时含 ∅ 与非空结果，直接跳过序列化。
-  for (const [e, vals] of curWrites) {
-    if (vals.length <= 1) continue;
-    const ks = vals.map((t) => (t === null ? "∅" : keyOf(t)));
-    const nonNull = new Set(ks.filter((k) => k !== "∅"));
-    if (nonNull.size > 1) {
-      stats.writes.conflict! += 1;
-      sites.conflict.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 冲突：${[...nonNull].join(" ｜ ")}（求值序：${ks.join(" → ")}）`);
-    } else if (nonNull.size === 1 && ks.includes("∅")) {
-      stats.writes.flip = (stats.writes.flip ?? 0) + 1;
-      bump(stats.flipKind, e.kind);
-      if (sites.flip.length < 400) sites.flip.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 时有时无`);
-    }
-  }
+  tyGate.endUnit(u.id, false);
   // --gate 模式只判写入冲突，跳过后续不输出的 generateJs / 覆盖率 walk
   if (gateOnly) return;
   if (r.verdict !== "accepted") return;
@@ -333,14 +252,11 @@ if (tmpGrid !== null) rmSync(tmpGrid, { recursive: true, force: true });
 
 // `--gate`（regress E36，S2.1b-5 第 3 步）：只判“同一节点被 typeOf 多次求值、非空结果互不相同”，目标 0；
 // “时而推不出、时而推得出”只公开数字（按种类），不设门禁
+const gateRes = tyGate.finish();
 if (argv.includes("--gate")) {
-  const flips = Object.entries(stats.flipKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("、");
-  for (const x of sites.conflict) console.log(`冲突：${x}`);
-  console.log(
-    `typeOf 写入冲突门禁：${stats.units.total} 个单元，typeOf 求值 ${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个；` +
-      `时而推不出、时而推得出 ${stats.writes.flip} 个（只公开不设门禁：${flips || "无"}）。`,
-  );
-  process.exit(stats.writes.conflict! > 0 ? 1 : 0);
+  for (const x of gateRes.conflictSites) console.log(`冲突：${x}`);
+  console.log(gateRes.summary);
+  process.exit(gateRes.ok ? 0 : 1);
 }
 
 const sum = (c: Counts): number => Object.values(c).reduce((a, b) => a + b, 0);
@@ -360,8 +276,8 @@ table("其中 ty 含 OPAQUE 哨兵（视同未知，覆盖不变式同样不满�
 table("非值语法位置（不要求 ty）", stats.exprNonValue);
 table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", stats.external);
 table("外部不透明（decl_check 标了 ext，按来源 / 种类；S5e，台账 D13、D29）", stats.extMarked);
-table("时而推不出、时而推得出（按节点种类；全部单元，含被拒绝的）", stats.flipKind);
-console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
+table("时而推不出、时而推得出（按节点种类；全部单元，含被拒绝的）", { ...gateRes.flipKind });
+console.log(`\n**typeOf 求值**：${gateRes.writesTotal} 次；同一节点非空结果互不相同（冲突）${gateRes.conflictCount} 个，时而推不出、时而推得出 ${gateRes.flipCount} 个（全部单元，含被拒绝的）。`);
 
 if (showSites > 0) {
   const list = (title: string, xs: readonly string[]): void => {
@@ -371,7 +287,7 @@ if (showSites > 0) {
   list("外部不透明候选出处", sites.external);
   list("外部不透明（ext）出处", sites.extMarked);
   list("ty 含 OPAQUE", sites.opaqueTy);
-  list("写入冲突", sites.conflict);
-  list("时有时无", sites.flip);
+  list("写入冲突", gateRes.conflictSites);
+  list("时有时无", gateRes.flipSites);
   for (const [k, xs] of [...sites.missing.entries()].sort()) list(`缺 ty：${k}`, xs);
 }

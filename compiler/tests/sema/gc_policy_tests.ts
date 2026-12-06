@@ -17,16 +17,12 @@ import { coreOf } from "../../src/core/lower.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { checkDeclRulesWithIndex } from "../../src/verify/decl_check.ts";
 import { checkGcStrongCycles } from "../../src/verify/gc/index.ts";
+import { runJennyInProcess } from "../cli_inproc.ts";
 
 const COMPILER_DIR = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function runCli(args: readonly string[]): { readonly status: number; readonly stdout: string; readonly stderr: string } {
-  const r = spawnSync(process.execPath, ["src/jenny.ts", ...args], {
-    cwd: COMPILER_DIR,
-    encoding: "utf8",
-    timeout: 60_000,
-  });
-  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  return runJennyInProcess(args, { cwd: COMPILER_DIR });
 }
 
 function test(name: string, fn: () => void): void {
@@ -469,4 +465,18 @@ pub fn trigger() -> i64 { return Maker.build<i64>() }
       `配对 .jni 在 .jn 之前时 gc_cycle_graph 须穿透 Maker.build 函数体检出 W0308，实得：[${gcRes.diagnostics.map((d) => d.code).join(", ")}]`,
     );
   }
+});
+
+test("GC-P 真实子进程冒烟：node src/jenny.ts check --gc-policy=forbid 端到端拒绝 gc 构造并返回 1", () => {
+  withTempDir((dir) => {
+    const f = join(dir, "smoke_gc.jn");
+    writeFileSync(f, `struct N { next: gc? N = null }\npub fn ok() -> i64 { return 1 }\n`, "utf8");
+    const r = spawnSync(process.execPath, ["src/jenny.ts", "check", "--gc-policy=forbid", f, "--ai-json"], {
+      cwd: COMPILER_DIR,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok((r.stdout ?? "").includes("E0520_GC_FORBIDDEN_BY_POLICY"), r.stdout);
+  });
 });

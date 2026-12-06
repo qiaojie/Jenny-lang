@@ -1,0 +1,737 @@
+// ============================================================================
+// jenny_cli —— Spinning Jenny 编译器统一 CLI 实现（零顶层副作用）
+//
+// `src/jenny.ts` 为薄 CLI 入口，无条件调用 `runJennyCli(process.argv.slice(2))`。
+// 同步子命令（parse、check、run、type-terms、diag-*、attr-*、builtin-*、help）
+// 同时通过 `runJennySync(argv)` 暴露给测试进程内复用，避免重复 Node 冷启动。
+// ============================================================================
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
+import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
+import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
+import { checkBuiltins, syncBuiltins, BUILTIN_AST_GEN_REL, BUILTIN_DOC_REL, BUILTIN_GEN_REL, BUILTIN_JNI_DIR_REL, BUILTIN_JNI_FILES } from "./sema/builtin_sync.ts";
+import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
+import { renderSpan } from "./frontend/span.ts";
+import { exportFileTerms } from "./frontend/term_export.ts";
+import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
+import type { GcGuardAuditReport } from "./backend/lower/index.ts";
+import type { GcAuditMode } from "../runtime/gc_rt.ts";
+import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
+import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
+import { resolveEffectiveGcPolicy } from "./verify/gc/gc_policy.ts";
+import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
+import { parseErrorCode } from "./frontend/forbid.ts";
+
+const USAGE = `jenny —— Spinning Jenny 编译器 CLI
+
+用法：
+  node src/jenny.ts grammar-sync    解析附录 A EBNF 真值源，重新生成
+                                    语法表 / GRAMMAR_CHECKLIST / syntax 注册表（幂等）
+  node src/jenny.ts grammar-check   四方一致性校验（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物）
+                                    + 注册表 covers 交叉校验；漂移或缺失即非零退出
+  node src/jenny.ts diag-sync       解析诊断码注册表（next/08），重新生成 registry.gen.ts（幂等）
+  node src/jenny.ts diag-check      注册表自洽 + 生成物一致 + 编译器全名已登记 +
+                                    规范正文的码与全名和注册表一致；问题即非零退出
+  node src/jenny.ts attr-sync       解析属性登记表（next/09），重新生成 attributes/registry.gen.ts（幂等）
+  node src/jenny.ts attr-check      登记表自洽 + 生成物一致 + 规范代码块中的 @名字 均已登记
+  node src/jenny.ts builtin-sync    解析手改真值源 library/builtin/*.jni，生成 sema/builtins.gen.ts、sema/builtins_ast.gen.ts 并回填 next/10 汇总表
+  node src/jenny.ts builtin-check   内建蓝图（library/builtin/*.jni）零错误解析 + Schema/builtin_op/drops/FaultCode 校验 + builtins.gen.ts / builtins_ast.gen.ts / next/10 一致
+  node src/jenny.ts parse <file>    解析单个 .jn / .jni（jenny_decl/jenny_test 双区），
+                                    打印 AST 摘要与诊断；--ai-json 输出机器可读 JSON；
+                                    默认启用 deferred 门禁（E0109），--allow-vnext 旁路
+  node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
+                                    同目录同茎的 .jni 与 .jn 会配对。
+                                    带 E0105 的段跳过语义，避免在残缺 AST 上误报；
+                                    支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles
+  node src/jenny.ts run <file>      参考执行（M2b-1）：先跑 check，有错误即拒绝执行、非零退出；
+                                    支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles（透传前置 check）。
+                                    通过后生成 JS，在审计运行时上执行，判定内存违例。
+                                    默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
+                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
+                                    pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
+                                    不可执行的声明，即非零退出；--json 输出机器可读结果，其中
+                                    check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
+                                    --strict-handles：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置（CI 用）。
+                                    --strict-gc-cycles：rc_only 域结束检出残余强环（GC_CYCLE_LEAK_DETECTED）时先清理再判测试失败（CI 用）。
+                                    --gc-audit=<off|normal|stress>：覆盖运行期 GC 审计档位（默认 normal）。
+                                    --gc-guard-audit：按确定性源码位置输出 GC 隐式守卫点位表（加 --json 写入严格 JSON）。
+                                    --golden-events[=<out.ndjson>]：记录并导出黄金事件流 v1（写文件或标准输出）。
+                                    --profile：开启 jrt 旁路抽象机操作计数（T1/T2 参考指标，加 --json 输出完整报告）。
+                                    --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
+                                    工具把反例送进运行时用），结果不代表程序合法
+  node src/jenny.ts type-terms <file...>
+                                    规范化类型项导出（命名统一 N1）：按段列出存储/引用
+                                    构造位点的拼写无关语义项；--json 输出机器可读 JSON
+  node src/jenny.ts help            打印本说明
+`;
+
+// ---------------------------------------------------------------------------
+// parse / check 子命令（检查内核在 check_file.ts——工具进程内复用同一入口）
+// ---------------------------------------------------------------------------
+
+function declSummary(ast: ModuleFile): string {
+  const names = ast.items.map((d) => {
+    const rec = d as unknown as Record<string, unknown>;
+    const name = typeof rec.name === "string" ? ` ${rec.name}` : "";
+    return `${d.kind}${name}`;
+  });
+  const head = ast.module ? [`ModuleDecl ${ast.module.path.join(".")}`] : [];
+  return [...head, ...names].join("; ");
+}
+
+function showMessage(d: CliDiagnostic): string {
+  if (d.code !== null && !d.message.includes(d.code)) return `[${d.code}] ${d.message}`;
+  return d.message;
+}
+
+/** 打印前端诊断（`check` 与 `run` 的检查前置共用）；`summary` 为真时连同各段摘要一起打印 */
+function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>, "current" | "paired">, summary: boolean): void {
+  const { current, paired } = res;
+  for (const fd of current.fenceDiags) {
+    console.error(`✗ [围栏] ${fd.message}（${fd.file}:${fd.line}）`);
+  }
+  for (const o of current.segs) {
+    if (summary) {
+      const label = o.segment.fenceKind === "jn" ? file : `${file}#${o.segment.fenceKind}`;
+      const kinds = countNodeKinds(o.ast);
+      const nodeTotal = [...kinds.values()].reduce((a, b) => a + b, 0);
+      console.log(`段 ${label}（lineOffset=${o.segment.lineOffset}）：${o.ast.items.length} 顶层声明，${nodeTotal} AST 节点，${o.diagnostics.length} 诊断`);
+      console.log(`  声明：${declSummary(o.ast) || "（无）"}`);
+    }
+    for (const d of o.diagnostics) {
+      const span = toFileSpan(d.span, o.segment);
+      console.error(renderSpan(current.lines, span, showMessage(d)));
+      if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
+    }
+  }
+  for (const p of paired) {
+    console.error(renderSpan(p.lines, p.diag.span, showMessage(p.diag)));
+    if (p.diag.fixRecipe !== null) console.error(`  = 修复建议：${p.diag.fixRecipe}`);
+  }
+}
+
+type ParsedGcCli =
+  | { readonly ok: true; readonly opts: GcPolicyOptions; readonly consumed: ReadonlySet<number> }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * 解析 `--gc-policy=<mode>`（兼容 `--gc-policy <mode>`）与 `--allow-gc-self-cycles`（surface/02 §4.3 第 4 条）。
+ * 非法或缺失取值按现有 CLI 参数错误做法返回失败，不静默回退。
+ */
+function parseGcPolicyCliArgs(args: readonly string[]): ParsedGcCli {
+  let gcPolicy: GcPolicy | undefined;
+  let allowGcSelfCycles: boolean | undefined;
+  const consumed = new Set<number>();
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === "--allow-gc-self-cycles") {
+      allowGcSelfCycles = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--gc-policy") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "参数错误：--gc-policy 缺少取值（仅允许 cyclic、rc_only 或 forbid）" };
+      }
+      if (!isValidGcPolicy(next)) {
+        return { ok: false, error: `参数错误：--gc-policy 取值 "${next}" 非法（仅允许 cyclic、rc_only 或 forbid）` };
+      }
+      gcPolicy = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--gc-policy=")) {
+      const val = a.slice("--gc-policy=".length);
+      if (!isValidGcPolicy(val)) {
+        return { ok: false, error: `参数错误：--gc-policy 取值 "${val}" 非法（仅允许 cyclic、rc_only 或 forbid）` };
+      }
+      gcPolicy = val;
+      consumed.add(i);
+      continue;
+    }
+  }
+  const opts: GcPolicyOptions = {
+    ...(gcPolicy !== undefined ? { gcPolicy } : {}),
+    ...(allowGcSelfCycles !== undefined ? { allowGcSelfCycles } : {}),
+  };
+  return { ok: true, opts, consumed };
+}
+
+function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
+  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]`;
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) {
+    console.error(gcCli.error);
+    console.error(usageLine);
+    return 1;
+  }
+  const files = args.filter((a, i) => !gcCli.consumed.has(i) && !a.startsWith("--"));
+  const aiJson = args.includes("--ai-json");
+  const allowVnext = args.includes("--allow-vnext");
+  if (files.length === 0) {
+    console.error(usageLine);
+    return 1;
+  }
+  const results = files.length === 1
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts)]
+    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts);
+  const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
+    file: r.file,
+    fenceDiagnostics: r.current.fenceDiags,
+    segments: r.current.segs.map((o) => ({
+      fenceKind: o.segment.fenceKind,
+      lineOffset: o.segment.lineOffset,
+      topLevelDecls: o.ast.items.length,
+      decls: declSummary(o.ast),
+      nodeKinds: Object.fromEntries(countNodeKinds(o.ast)),
+      diagnostics: o.diagnostics.map((d) => ({
+        message: d.message,
+        code: d.code,
+        fixRecipe: d.fixRecipe,
+        span: toFileSpan(d.span, o.segment),
+      })),
+    })),
+    pairedDiagnostics: r.paired.map((p) => ({
+      message: p.diag.message,
+      code: p.diag.code,
+      fixRecipe: p.diag.fixRecipe,
+      span: p.diag.span,
+    })),
+    diagnosticCount: r.totalDiags,
+    errorCount: r.errors,
+    warningCount: r.warnings,
+  });
+  const totalDiags = results.reduce((n, r) => n + r.totalDiags, 0);
+  const warnings = results.reduce((n, r) => n + r.warnings, 0);
+  const errors = results.reduce((n, r) => n + r.errors, 0);
+
+  if (aiJson) {
+    console.log(
+      JSON.stringify(
+        results.length === 1 ? toJsonObj(results[0]!) : { files: results.map(toJsonObj), diagnosticCount: totalDiags, errorCount: errors, warningCount: warnings },
+        null,
+        2,
+      ),
+    );
+    return errors > 0 ? 1 : 0;
+  }
+
+  for (const r of results) printDiagnostics(r.file, { current: r.current, paired: r.paired }, true);
+  if (totalDiags === 0) {
+    console.log(`${cmd}：零诊断通过。`);
+    return 0;
+  }
+  if (errors === 0) {
+    console.log(`${cmd}：通过，${warnings} 条警告。`);
+    return 0;
+  }
+  console.error(`${cmd}：共 ${totalDiags} 条诊断（${errors} 错误，${warnings} 警告）。`);
+  return 1;
+}
+
+// ---------------------------------------------------------------------------
+// run 子命令（M2b-1 参考执行）
+// ---------------------------------------------------------------------------
+
+/** `run` 的结果里不算通过的种类：除 `pass` 外全部（台账 D59：故障、超时、不可执行、类型混淆此前不计入，命令行把它们报成成功） */
+const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
+
+/** 收集 jenny run 要装进 VM 的全部文件（入口、配对、导入闭包内全部可达模块及其配对），供前置 check 与装载共用（台账 D324，设计卡 FC-6） */
+function collectRunFiles(entryFile: string): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
+  const files: string[] = [];
+  const seen = new Set<string>();
+  const add = (p: string | null | undefined): void => {
+    if (p == null) return;
+    const abs = resolve(p);
+    if (seen.has(abs)) return;
+    seen.add(abs);
+    files.push(p);
+  };
+  add(entryFile);
+  const sib = siblingPath(entryFile);
+  if (sib !== null && existsSync(sib)) add(sib);
+  const pkg = existsSync(entryFile) ? loadPackage(entryFile) : null;
+  if (pkg !== null) {
+    for (const m of reachableModules(pkg)) {
+      add(m.path);
+      if (m.bpPath != null && existsSync(m.bpPath)) add(m.bpPath);
+      if (m.implPath != null && existsSync(m.implPath)) add(m.implPath);
+      const msib = siblingPath(m.path);
+      if (msib !== null && existsSync(msib)) add(msib);
+    }
+  }
+  return { files, pkg };
+}
+
+type ParsedGcRunCli =
+  | {
+      readonly ok: true;
+      readonly gcAuditMode: GcAuditMode | undefined;
+      readonly gcGuardAudit: boolean;
+      readonly goldenEvents: boolean;
+      readonly goldenEventsPath: string | null;
+      readonly strictGcCycles: boolean;
+      readonly consumed: ReadonlySet<number>;
+    }
+  | { readonly ok: false; readonly error: string };
+
+function isValidGcAuditMode(v: string): v is GcAuditMode {
+  return v === "off" || v === "normal" || v === "stress";
+}
+
+/**
+ * 解析 `run` 子命令的 S2.6 / S2.7 GC 运行期选项：
+ *   --gc-audit=<off|normal|stress>（兼容空格分隔）
+ *   --gc-guard-audit
+ *   --golden-events[=<out.ndjson>]
+ *   --strict-gc-cycles
+ * （FC-S272-2：Release 模拟开关绝不进 CLI）
+ */
+function parseGcRunCliArgs(args: readonly string[]): ParsedGcRunCli {
+  let gcAuditMode: GcAuditMode | undefined;
+  let gcGuardAudit = false;
+  let goldenEvents = false;
+  let goldenEventsPath: string | null = null;
+  let strictGcCycles = false;
+  const consumed = new Set<number>();
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === "--strict-gc-cycles") {
+      strictGcCycles = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--gc-guard-audit") {
+      gcGuardAudit = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--golden-events") {
+      goldenEvents = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a.startsWith("--golden-events=")) {
+      const p = a.slice("--golden-events=".length);
+      if (p === "") {
+        return { ok: false, error: "--golden-events= 后须提供输出文件路径" };
+      }
+      goldenEvents = true;
+      goldenEventsPath = p;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--gc-audit") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "--gc-audit 缺少取值（可选：off | normal | stress）" };
+      }
+      if (!isValidGcAuditMode(next)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${next}"（可选：off | normal | stress）` };
+      }
+      gcAuditMode = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--gc-audit=")) {
+      const val = a.slice("--gc-audit=".length);
+      if (!isValidGcAuditMode(val)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${val}"（可选：off | normal | stress）` };
+      }
+      gcAuditMode = val;
+      consumed.add(i);
+      continue;
+    }
+  }
+  return { ok: true, gcAuditMode, gcGuardAudit, goldenEvents, goldenEventsPath, strictGcCycles, consumed };
+}
+
+function formatGcGuardAuditTable(report: GcGuardAuditReport): string {
+  const lines: string[] = [];
+  lines.push(
+    `gc-guard-audit（共 ${report.summary.total} 处：启用 ${report.summary.active}，消除 ${report.summary.elided}）：`,
+  );
+  if (report.entries.length === 0) {
+    lines.push("  （无 GC 隐式守卫点位）");
+    return lines.join("\n");
+  }
+  lines.push("  site\tfn\tkind\tpath\ttarget\tcaps\telided\treason");
+  for (const e of report.entries) {
+    lines.push(
+      `  ${e.site}\t${e.fnName}\t${e.kind}\t${e.pathText}\t${e.targetGcType}\t${e.capabilities.join(",")}\t${e.elided ? "yes" : "no"}\t${e.elideReason}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
+  const lines: string[] = [];
+  lines.push("profile（jrt 抽象机参考计数，costModelVersion=1，非原生硬件性能）：");
+  for (const o of outcomes) {
+    const rep = o.profile;
+    if (rep === undefined) continue;
+    const t1 = rep.wholeTest.t1;
+    const t2 = rep.wholeTest.t2;
+    const md = t2.memoryDomain;
+    const sp = md.spaceEfficiency === null ? "n/a" : md.spaceEfficiency.toFixed(3);
+    const loc = md.localityScore === null ? "n/a" : md.localityScore.toFixed(3);
+    const flags: string[] = [];
+    if (rep.aborted) flags.push("aborted");
+    if (rep.hasExternStubs) flags.push(`extern=${rep.externCalls}`);
+    const flagStr = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
+    lines.push(
+      `  ${o.name}${flagStr}: T1(allocs=${t1.totalSemanticAllocs}, clones=${t1.traffic.explicitClones}, checks=${t1.safetyChecks.handleGuardAcquires + t1.safetyChecks.arenaRtChecks + t1.safetyChecks.fenceBorrows + t1.safetyChecks.gcKaGuards + t1.safetyChecks.gcKbGuards + t1.safetyChecks.boundsChecks}, topo=${t1.topology.l1WindowOrSeqHits}/${t1.topology.l2ContigRandomJumps}/${t1.topology.l3SingleHopChases}/${t1.topology.l4DoubleHopHandleChases}) T2(steps=${t2.abstractSteps}, vecRealloc=${t2.simVecReallocs}, space=${sp}, locality=${loc})`,
+    );
+    if (rep.targetInclusive !== null) {
+      const tt1 = rep.targetInclusive.t1;
+      const tt2 = rep.targetInclusive.t2;
+      const tmd = tt2.memoryDomain;
+      const tsp = tmd.spaceEfficiency === null ? "n/a" : tmd.spaceEfficiency.toFixed(3);
+      const tloc = tmd.localityScore === null ? "n/a" : tmd.localityScore.toFixed(3);
+      const tchecks =
+        tt1.safetyChecks.handleGuardAcquires +
+        tt1.safetyChecks.arenaRtChecks +
+        tt1.safetyChecks.fenceBorrows +
+        tt1.safetyChecks.gcKaGuards +
+        tt1.safetyChecks.gcKbGuards +
+        tt1.safetyChecks.boundsChecks;
+      lines.push(
+        `    target(allocs=${tt1.totalSemanticAllocs}, clones=${tt1.traffic.explicitClones}, checks=${tchecks}, elidedArena=${tt1.safetyChecks.arenaDynamicElidedHits}, steps=${tt2.abstractSteps}, calls=${tt2.totalCalls}, trips=${tt2.totalLoopTrips}, space=${tsp}, locality=${tloc})`,
+      );
+    }
+    if (rep.topFunctions.length > 0) {
+      const fnBrief = rep.topFunctions
+        .slice(0, 3)
+        .map((f) => `${f.fnKey}(self=${f.selfSteps},incl=${f.inclusiveSteps},calls=${f.calls})`)
+        .join(", ");
+      lines.push(`    topFns: ${fnBrief}`);
+    }
+    if (rep.topLoops.length > 0) {
+      const lpBrief = rep.topLoops
+        .slice(0, 3)
+        .map((l) => `${l.site}(steps=${l.steps},trips=${l.trips})`)
+        .join(", ");
+      lines.push(`    topLoops: ${lpBrief}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function cmdRun(args: readonly string[]): number {
+  const runUsage =
+    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) {
+    console.error(gcCli.error);
+    console.error(runUsage);
+    return 1;
+  }
+  const runCli = parseGcRunCliArgs(args);
+  if (!runCli.ok) {
+    console.error(runCli.error);
+    console.error(runUsage);
+    return 1;
+  }
+  // FC-S272-2：拒绝未识别的 -- 开关（确保 Release 模拟等内部测试选项绝不进 CLI）
+  const knownRunFlags = new Set(["--fn", "--all", "--json", "--profile", "--unchecked", "--strict-handles", "--elide-arena-checks"]);
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (!a.startsWith("--")) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || knownRunFlags.has(a)) continue;
+    console.error(`未知选项：${a}`);
+    console.error(runUsage);
+    return 1;
+  }
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !a.startsWith("--") && args[i - 1] !== "--fn");
+  if (file === undefined) {
+    console.error(runUsage);
+    return 1;
+  }
+  const json = args.includes("--json");
+  const profile = args.includes("--profile");
+  const fnIdx = args.indexOf("--fn");
+  const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
+  // 台账 D324（用户定范围 B，设计卡 FC-6）：装载清单与前置检查清单共用唯一入口 collectRunFiles(file)，
+  // 覆盖入口、配对文件及导入闭包内全部可达模块及其配对文件，确保“检查过的”与“装进 VM 执行的”完全一致
+  const { files, pkg } = collectRunFiles(file);
+  // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
+  // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
+  if (!args.includes("--unchecked")) {
+    const checks = frontendRunAll(files, true, false, gcCli.opts, file);
+    const totalErrors = checks.reduce((n, r) => n + r.errors, 0);
+    if (totalErrors > 0) {
+      if (json) {
+        const codes = checks.flatMap((r) => [
+          ...r.current.fenceDiags.map(() => parseErrorCode(r.file)),
+          ...r.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)),
+          ...r.paired.map((p) => p.diag.code),
+        ]);
+        console.log(JSON.stringify({ files, check: "failed", checkErrors: totalErrors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
+      } else {
+        for (const r of checks) {
+          if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
+        }
+        console.error(`run：check 未通过（${totalErrors} 错误），拒绝执行。`);
+      }
+      return 1;
+    }
+  }
+  const inputs = [];
+  const parseErrors: string[] = [];
+  for (const f of files) {
+    const p = parseSource(readFileSync(f, "utf8"), f);
+    inputs.push(...p.inputs);
+    parseErrors.push(...p.parseErrors);
+  }
+  if (parseErrors.length > 0) {
+    for (const e of parseErrors) console.error(`✗ ${e}`);
+    return 1;
+  }
+  // 把装载的包图交给生成：各输入带自己的包身份与 `[dependencies]` 别名，多包执行不串
+  // `--strict-handles`（J1）：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置，供 CI 拦下这类程序
+  // `--elide-arena-checks` / `JENNY_ELIDE_ARENA_CHECKS=1`（决策 Q1 A6/B2）：默认关闭，显式开启 Arena 后端检查消除
+  const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
+  // 核对补充 2（next/03 §13.2）：唯一有效策略解析入口，同时供运行期后备收集门控与黄金事件流流头使用
+  const { effectivePolicy } = resolveEffectiveGcPolicy(pkg, gcCli.opts);
+  const ld = load(
+    inputs,
+    undefined,
+    pkg,
+    {
+      strict: args.includes("--strict-handles"),
+      gcPolicy: effectivePolicy,
+      ...(runCli.strictGcCycles ? { strictGcCycles: true } : {}),
+      ...(runCli.gcAuditMode !== undefined ? { gcAuditMode: runCli.gcAuditMode } : {}),
+      ...(runCli.goldenEvents ? { goldenStream: true } : {}),
+      ...(profile ? { profile: true } : {}),
+    },
+    profile ? { elideArenaChecks, emitProfileHooks: true } : { elideArenaChecks },
+  );
+  // 切片 A2（核对补充 4）：使用与 inputs[].file 完全一致的入口/配对路径从 ld.fileModKeys 构造去重 targetModKeys
+  let targetModKeys: string[] | undefined;
+  if (profile) {
+    const entryPaths = [file];
+    const sib = siblingPath(file);
+    if (sib !== null && existsSync(sib) && files.includes(sib)) entryPaths.push(sib);
+    const modSet = new Set<string>();
+    for (const ep of entryPaths) {
+      const mk = ld.fileModKeys[ep];
+      if (mk !== undefined) modSet.add(mk);
+    }
+    if (modSet.size > 0) targetModKeys = [...modSet];
+  }
+  const decls = collectDecls(inputs.map((i) => i.ast));
+  const outcomes: TestOutcome[] = [];
+  if (fnName !== null) {
+    const d = decls.fns.get(fnName);
+    if (d === undefined) {
+      console.error(`未找到自由函数 ${fnName}`);
+      return 1;
+    }
+    outcomes.push(drive(ld, d, decls, 0, targetModKeys));
+  } else if (args.includes("--all")) {
+    for (const d of decls.fns.values()) outcomes.push(drive(ld, d, decls, 0, targetModKeys));
+  } else {
+    for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn, targetModKeys));
+  }
+  const bad = outcomes.filter((o) => RUN_NOT_PASS.includes(o.kind));
+  const guardReport: GcGuardAuditReport = ld.gcGuardAuditReport ?? {
+    schemaVersion: 1,
+    entries: [],
+    summary: { total: 0, elided: 0, active: 0 },
+  };
+  let goldenHeader: GoldenStreamHeader | null = null;
+  let goldenNdjson: string | null = null;
+  if (runCli.goldenEvents) {
+    goldenHeader = {
+      schema_version: 1,
+      kind: "stream_header",
+      backend: "jrt",
+      unit: basename(file),
+      gc_policy: effectivePolicy,
+    };
+    goldenNdjson = ld.rt.serializeGoldenStream(goldenHeader);
+    if (runCli.goldenEventsPath !== null) {
+      const outDir = dirname(resolve(runCli.goldenEventsPath));
+      if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
+      writeFileSync(runCli.goldenEventsPath, goldenNdjson, "utf8");
+    }
+  }
+  if (json) {
+    const payload: Record<string, unknown> = {
+      files,
+      check: args.includes("--unchecked") ? "skipped" : "passed",
+      unsupported: ld.unsupported,
+      outcomes,
+    };
+    if (profile) {
+      payload.costModelVersion = 1;
+      payload.arenaStaticStats = ld.arenaStats;
+    }
+    if (runCli.gcGuardAudit) payload.gcGuardAudit = guardReport;
+    if (runCli.goldenEvents && runCli.goldenEventsPath === null && goldenHeader !== null) {
+      payload.goldenHeader = goldenHeader;
+      payload.goldenEvents = ld.rt.getGoldenEvents();
+    }
+    console.log(JSON.stringify(payload, null, 2));
+  } else if (runCli.goldenEvents && runCli.goldenEventsPath === null && goldenNdjson !== null) {
+    // 黄金事件流直出标准输出，保证 stdout 为纯 NDJSON；若同时开启 --gc-guard-audit 则输出到 stderr
+    process.stdout.write(goldenNdjson);
+    if (runCli.gcGuardAudit) console.error(formatGcGuardAuditTable(guardReport));
+  } else {
+    for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
+    for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}${o.minor !== undefined ? `（轻微事件 ${o.minor} 条）` : ""}`);
+    const byKind = RUN_NOT_PASS.map((k) => [k, bad.filter((o) => o.kind === k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join("、");
+    const minorTotal = outcomes.reduce((n, o) => n + (o.minor ?? 0), 0);
+    console.log(
+      `run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，未通过 ${bad.length}${byKind === "" ? "" : `（${byKind}）`}${minorTotal > 0 ? `；轻微事件 ${minorTotal} 条` : ""}` +
+        `${ld.unsupported.length > 0 ? `；不可执行的声明 ${ld.unsupported.length} 个` : ""}${args.includes("--unchecked") ? "；未经 check（--unchecked）" : ""}。`,
+    );
+    if (runCli.gcGuardAudit) console.log(formatGcGuardAuditTable(guardReport));
+    if (profile) console.log(formatProfileSummary(outcomes));
+  }
+  // 任何一项不是 pass，或有生成不了的声明（◇ 不可执行），都不能报成功
+  return bad.length > 0 || ld.unsupported.length > 0 ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// type-terms 子命令
+// ---------------------------------------------------------------------------
+
+function cmdTypeTerms(args: readonly string[]): number {
+  const files = args.filter((a) => !a.startsWith("--"));
+  if (files.length === 0) {
+    console.error("用法：node src/jenny.ts type-terms <file...> [--json]");
+    return 1;
+  }
+  const exports = files.map((f) => exportFileTerms(readFileSync(f, "utf8"), f));
+  if (args.includes("--json")) {
+    console.log(JSON.stringify({ files: exports }, null, 2));
+    return 0;
+  }
+  for (const fe of exports) {
+    for (const seg of fe.segments) {
+      console.log(`段 ${fe.file}#${seg.index}（${seg.fenceKind}，${seg.diagnostics} 诊断，${seg.sites.length} 位点）`);
+      for (const s of seg.sites) console.log(`  L${s.line}  ${s.term}`);
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// 导出入口（同步 + 异步）
+// ---------------------------------------------------------------------------
+
+/** 同步执行非 grammar-* 子命令（parse、check、run、type-terms、diag-*、attr-*、builtin-*、help） */
+export function runJennySync(argv: readonly string[]): number {
+  const [cmd] = argv;
+  const root = repoRoot();
+  switch (cmd) {
+    case "grammar-sync":
+    case "grammar-check":
+      throw new Error(`子命令 ${cmd} 为异步命令，请调用 runJennyCli`);
+    case "diag-sync": {
+      const { written } = syncRegistry(root);
+      console.log(written ? `diag-sync：已生成 ${REGISTRY_GEN_REL}` : "diag-sync：生成物已是最新，无写入（幂等）。");
+      return 0;
+    }
+    case "diag-check": {
+      const { ok, problems, reg } = checkRegistry(root);
+      if (ok) {
+        console.log(`diag-check：注册表 ${reg.diagnostics.length} 码 / ${reg.aliases.length} 别名 / ${reg.panics.length} panic 名，生成物、编译器与规范引用一致。`);
+        return 0;
+      }
+      console.error(`diag-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
+      return 1;
+    }
+    case "attr-sync": {
+      const { written } = syncAttrRegistry(root);
+      console.log(written ? `attr-sync：已生成 ${ATTR_GEN_REL}` : "attr-sync：生成物已是最新，无写入（幂等）。");
+      return 0;
+    }
+    case "attr-check": {
+      const { ok, problems, reg } = checkAttrRegistry(root);
+      if (ok) {
+        console.log(`attr-check：登记表 ${reg.attributes.length} 个属性，生成物与规范引用一致。`);
+        return 0;
+      }
+      console.error(`attr-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
+      return 1;
+    }
+    case "builtin-sync": {
+      const reg = syncBuiltins(root);
+      console.log(
+        `builtin-sync：已从 ${BUILTIN_JNI_DIR_REL}/{${BUILTIN_JNI_FILES.join(",")}} 生成 ${BUILTIN_GEN_REL}、${BUILTIN_AST_GEN_REL} 并回填 ${BUILTIN_DOC_REL}（${reg.types.filter((t) => t.stage === 1).length} 类 / ${reg.errors.filter((e) => e.stage === 1).length} 错误 / ${reg.consts.length} 常量 / ${reg.methods.length} 方法）`,
+      );
+      return 0;
+    }
+    case "builtin-check": {
+      const { problems, typeCount, errorCount, constCount, methodCount } = checkBuiltins(root);
+      if (problems.length === 0) {
+        console.log(
+          `builtin-check：真值蓝图 ${typeCount} 类 / ${errorCount} 错误 / ${constCount} 常量 / ${methodCount} 方法，builtins.gen.ts、builtins_ast.gen.ts 与 next/10 汇总表全部一致。`,
+        );
+        return 0;
+      }
+      console.error(`builtin-check：发现 ${problems.length} 处问题：`);
+      for (const p of problems) console.error(`✗ ${p}`);
+      return 1;
+    }
+    case "parse":
+      return cmdFrontend(argv.slice(1), "parse");
+    case "check":
+      return cmdFrontend(argv.slice(1), "check");
+    case "run":
+      return cmdRun(argv.slice(1));
+    case "type-terms":
+      return cmdTypeTerms(argv.slice(1));
+    case "help":
+    case "--help":
+    case "-h":
+      console.log(USAGE);
+      return 0;
+    case undefined:
+      console.log(USAGE);
+      return 0;
+    default:
+      console.error(`未知子命令：${cmd}\n`);
+      console.log(USAGE);
+      return 1;
+  }
+}
+
+/** 完整 CLI 入口（含异步 grammar-sync / grammar-check） */
+export async function runJennyCli(argv: readonly string[]): Promise<number> {
+  const [cmd] = argv;
+  const root = repoRoot();
+  if (cmd === "grammar-sync") {
+    const { written } = await syncArtifacts(root);
+    if (written.length === 0) {
+      console.log("grammar-sync：生成物已是最新，无写入（幂等）。");
+    } else {
+      for (const rel of written) console.log(`grammar-sync：已生成 ${rel}`);
+    }
+    return 0;
+  }
+  if (cmd === "grammar-check") {
+    const { ok, problems, notes } = await checkArtifacts(root);
+    for (const note of notes) console.log(`提示：${note}`);
+    if (ok) {
+      console.log("grammar-check：四方一致（EBNF ↔ 关键字表 ↔ 优先级表 ↔ 生成物），注册表 covers 校验通过，零漂移。");
+      return 0;
+    }
+    console.error(`grammar-check：发现 ${problems.length} 处问题：`);
+    for (const p of problems) console.error(`\n✗ ${p}`);
+    return 1;
+  }
+  return runJennySync(argv);
+}

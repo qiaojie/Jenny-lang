@@ -174,10 +174,13 @@ const regressSummary = (out: string): { ok: boolean; text: string } => {
 /** 改动触及这些敏感入口时，单次验收自动升档跑 `--full`（5 遍进程内 + CLI 壳 16 条抽检）；其余常规单走 `--full --fast`（2 遍进程内 + CLI 壳 16 条抽检） */
 export const E16X_FULL_TRIGGERS: readonly string[] = [
   "compiler/src/jenny.ts",
+  "compiler/src/jenny_cli.ts",
   "compiler/src/check_file.ts",
   "compiler/src/state_reset.ts",
   "compiler/tools/spec_corpus.ts",
   "compiler/tools/regress.ts",
+  "compiler/tools/corpus_bundle.ts",
+  "compiler/tools/corpus_bundle_lib.ts",
   "compiler/tools/state_scan.ts",
   "compiler/tools/state_guard.ts",
 ];
