@@ -1,0 +1,8 @@
+// M06：guard 在同一块 env 原位窄化（env 尺寸不变），前后同名节点 → 接受（实跑：返回 5）
+fn f(p: i64?) -> i64 {
+  val before: i64? = p
+  guard p != null else { return 0 }
+  val after: i64 = p + 1
+  return after
+}
+fn run() -> i64 { return f(4) }

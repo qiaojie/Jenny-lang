@@ -30,7 +30,7 @@
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
 | [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 已验收 | `T-20261112-dropeff-inference` |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 已修待验 | `T-20261205-slice-c-4-explicit-stack-perf`（切片 C-4） |
+| [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 已验收 | `T-20261205-slice-c-4-explicit-stack-perf`（切片 C-4） |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已拍板待落地 | P-40（C99-0 与 std 1A-4 前落地） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
@@ -188,6 +188,7 @@
 | [**D390**](#d390) | 移位量是含浮点字面量的 `if`/`match` 壳（`1 << (if c { 2.5 } else { 1.5 })`、`x << (if c { 2.5 } else { 1 })`）时报 `E0345`“右操作数须为整数类型，实得 `f64`”，基线按 `R02 §1.1` 第 4 条对每个浮点字面量叶子报 `E0313`；仍拒绝，仅诊断码漂移 | `T-20261205-slice-c-2-literals-shells` 二轮复核（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/T01`–`T04`；用户决策 Q2 选 A 登记留后续单） | decl_check `solver.ts` `solveBinaryOperandsInfer` 移位量期望下推 | 🟡 Minor | 开放 | 切片 C 后续单（`C-3`/`C-4`，本单引入、经用户同意缩小范围） |
 | [**D391**](#d391) | 泛型枚举单元变体两侧都无类型来源时作比较操作数（`Opt.N == Opt.N`，`enum Opt<T> { S(T), N }`）`check` 零诊断放行；同族的元组变体（`P.A(0) == P.A(0)`，载荷不含 `T`）与 `g(Opt.N)` 已报 `E0345` | `T-20261205-slice-c-3-single-pass-inst` 独立验收（[`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 `c11_enum_cmp_undet.jn`；merge-base `019fed60` 基线同样复现） | decl_check 泛型单元变体 `FieldExpr` 无期望定型 / 比较运算 | 🟡 Minor | 开放 | 待排期（基线既有误收、无运行违例；建议随切片 C 后续单） |
 | [**D392**](#d392) | 非可空实参进泛型 `T?` 形参、调用结果无期望（`wrap(q) == null`、`wrap(q) ?? 0`、`if wrap(q) == null`，`fn wrap<T>(x: T?) -> T?`，`q: i64`）时按实参合一绑不出 `T`：merge-base 靠占位自绑定零诊断放行（被调用到 `T` 字典即运行期 `unrunnable`），切片 C-3 关 `D347` 后改报 `E0345` / `E0348`（失败关闭，误拒） | `T-20261205-slice-c-3-single-pass-inst` 返工复核（[`2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md)，探针 `rework/r07`、`rework/r08`、`rework/r06`） | decl_check `operators.ts` `instantiateSig` 第 3 步按实参合一（可空形参提升） | 🟡 Minor | 开放 | 待排期（基线既有推断缺口，建议随切片 C-4 或后续单） |
+| [**D393**](#d393) | 逐层二元求解对左深链重复收集整棵左子树：纯字面量深链与带错深链检查耗时超线性（约三次方） | C-4 验收 | decl_check / 推导引擎 | ⚪ 结构债 | 开放 | 待排期（推导引擎后续单） |
 
 ## 条目详情
 
@@ -449,6 +450,7 @@
 - **状态轨迹**：
   - 开放（待办）
   - → **已修，待独立验收**（2026-12-07，`T-20261205-slice-c-4-explicit-stack-perf`：`solver.ts` `collectIter`、`synth.ts` `settleOptChains`/`synthSettled`/`isDeferrableLitExpr`/`bindCond`、`check.ts` `runCheckStack`/`checkBinaryExprRules`/`checkRulesAt`/`litFits`、`bounds.ts` `walkTypes`、`post_inst.ts` `walkInstAndOps`、`literals.ts`、`type_utils.ts` `placeKey`、`unprovable.ts` `probeRef` 全面改显式堆工作栈迭代；`decl_check` 左深加法链实测可检上限 2,905 项〔经 `coreOf`〕/ 5,000+ 项〔直造 Core AST〕，端到端 CLI 上限 946 项〔受下游 `ownership_checker.ts:3577` 限制〕；`E47` #45/#46 锁死）
+  - → **已验收（根本，报告 2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md）**
 
 ### D143
 
@@ -2780,6 +2782,19 @@
 - **修法 / 关闭条件**：`instantiateSig` 按实参合一时，实参类型 `A`（非可空）对形参模式 `T?` 按值提升合一出 `T = A`（与 `R02` 隐式 `T → T?` 提升、`R03 §3.5` 第 3 条一致）；`r07` 全部零诊断、`r08` 零诊断且实跑 `pass`、`r06` 零诊断；补 `spec_corpus` 正例；`null` 实参仍按 `D122` 不参与（`D347` 反例不回退）
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-07 `claude-acceptance` 登记；推断缺口基线既有（merge-base 靠占位自绑定掩盖，属 `D347` 同一漏洞的副作用），本单关 `D347` 后显形为失败关闭的误拒，不计入本单 `soundness_defects`）
+
+### D393
+
+> **逐层二元求解对左深链重复收集整棵左子树，纯字面量深链与带错深链检查耗时超线性**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261205-slice-c-4-explicit-stack-perf` 独立验收写留出探针检出（报告 [`2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md)；探针 `docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/` 的 `d02`/`d03`/`d17` 与 `decl_only.ts`）
+- **归属**：`compiler/src/verify/decl_check/check.ts` `checkBinaryExprRules` → `resolveBinaryOperands` → `solver.ts` `solveBinaryOperandsInfer` → `collectExprInfer`/`collectIter`：左深链每一层二元节点各自新开一次求解、把整棵左子树重新收集一遍（每层 $O(L)$），收集叶子时 `synthLeaf` → `synth` 对推不出（`null`/`OPAQUE`）或已报错的子树不进 `synthMemo`，左脊再求一遍（每层再乘 $O(L)$）
+- **运行违例**：否（结论与基线一致，只是耗时）
+- **现象**（`decl_only.ts` 只跑 `checkDeclRules`，同机实测）：纯字面量加法链期望 `u8`、末位 `300`（`d03`）300 项 6.6s / 900 项 191s（merge-base `2b3969a7` 0.40s / 3.8s）；末位 `1.5` 期望 `i32`（`d02`）300 项 7.5s / 900 项 227s（基线 0.48s / 3.8s）；不带错的纯字面量链 50 / 100 / 200 项 35ms / 231ms / 1.6s（基线因 `depth > 24` 截断误报 `E0348`，不可比）；带错字段链 `n.next.v + …`（`d17`，每项报 `E0345`）300 项 33s / 900 项 951s（基线 12.7s / 127s，基线本身已超线性）。变量链 `a + … + a`、合法方法链/字段链不受影响（`E38` 均下降）
+- **复现**：`node docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/decl_only.ts <树根> docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/d03_lit_u8_overflow_300.jn`
+- **修法 / 关闭条件**：左深链按语句只收集、求解一次（设计卡 §3.7“`SolveSession` 按语句创建”的原意），或让逐层求解复用下层已求出的结果，使纯字面量深链与带错深链检查耗时近线性；补 `E38` 型耗时探针（纯字面量深链 + 带错深链各一条）锁住
+- **状态轨迹**：
+  - 开放（⚪ 结构债，2026-12-07 `claude-acceptance` 登记；逐层重解是切片 C-2/C-3 既有结构，基线带错字段链已超线性；纯字面量链在基线被 `depth > 24` 截断掩盖（快但误报 `E0348`），C-4 按交接单去掉截断后显形；不影响 `D139` 关闭）
 
 ## 临时措施
 

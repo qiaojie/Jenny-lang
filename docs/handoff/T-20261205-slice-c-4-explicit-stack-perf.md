@@ -65,3 +65,15 @@
      - `ty_audit`：`typeOf` 求值 **759,260 → 297,687（-60.8%）**、冲突 **0**、不稳定 4,886→4,831（6 核心输入集覆盖率 **100.0%**，另注 `benchmarks/std_probes/math_scale.jni` 6 处既有模块路径前缀 `math`）；
      - `patch_census`：`decl_check*` `T: 4 → 0`（全仓 5，达最优目标）、`R: 124 → 97`（全仓 -27）、`W: 35 → 30`（全仓 -5）、`K = 0`。
 - **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D139` 已推进至“已修，待独立验收”（切片 C 全 9 条台账齐备，待独立验收线落“已验收”并勾选 `docs/plan/todo.md`）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线**：`claude-acceptance`（2026-12-07）；验收对象 `85e73021`；报告 [`2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md)；留出探针 [`2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`](../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/)
+- **修法性质**：显式堆工作栈全链路去递归判**根本**；零 `TEMP`、零平行表，`patch_census` 对 merge-base R -6、W -4
+- **实测核对**：`decl_check` 上限 2,905 / 2,906（爆于 `core/lower.ts:59`）与 CLI 946 / 947 精确复现；撤回变异 V1（`checkBinaryExprRules` 不传工作栈）、V2（关闭 `synthSettled` 左脊迭代）令 `E47` #45 精准 `RangeError`；V3（`literalOnly` 重加截断）、V4（记忆命中不比 env）为等价变异
+- **五维探针**：300 档两侧逐条一致；900 档 `decl_check` 全部不爆栈、判定与 300 档一致，剩余爆栈均在下游 `ownership_checker.ts` / `borrow_cfg`（本单范围外，基线同）
+- **台账**：`D139` → 已验收（根本）；切片 C 9 条同根台账全部已验收；`docs/plan/todo.md` 切片 C 三处待办已勾选
+- **需留意**：新登记 [`D393`](../ledger/compiler.md#d393)（⚪ 结构债）——逐层二元求解重复收集左子树，纯字面量深链与带错深链检查耗时约三次方（900 项字面量链 191～227s，merge-base 3.8s；基线被 `depth > 24` 截断掩盖），结论与基线一致、非健全性问题，留推导引擎后续单
