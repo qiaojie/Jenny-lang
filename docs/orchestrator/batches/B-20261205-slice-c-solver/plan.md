@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
-| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
+| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
@@ -226,6 +226,18 @@
 - **做了什么**：已完成切片 C-3 编码实施、测试锁补齐、5 刀导出副本撤回变异（M3-1～M3-5）、批次新种子 fuzz（464971006）与主控 verify（代码提交 78143758，47/47 通过、impact_scan 0 预测外），随后仅做纯文档收口提交 64931e50 以便 PREFLIGHT 复用 verify 缓存。台账 D41/D282/D308/D331/D347 已推进至“待验收”，交接单状态为“🔎 自检通过，待独立验收”。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 59m24s · 测试耗时 20m17s · Token 1.11M（in 899.6k / out 208.0k / think 85.3k / cache 49.31M） · 2 轮
 - **相关产出**：提交 `64931e50` · [docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-06 23:53:52 +09:00）
+
+- **做了什么**：最新基准 develop（019fed60）已无冲突并入任务分支（098b9f2e），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `098b9f2e`
+
+#### 步骤 5：主控预检与全量回归（2026-12-07 00:00:49 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261205-slice-c-3-single-pass-inst。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m55s
+- **相关产出**：提交 `098b9f2e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -272,8 +284,8 @@
 
 #### T-20261205-slice-c-3-single-pass-inst · 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h35m（Agent 1h14m + 测试 20m17s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h41m（Agent 1h14m + 测试 27m12s）
 - **累计 Token 与费用**：agy 1.47M · claude 1.65M ($1.30)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [详细流水](runs/T-20261205-slice-c-3-single-pass-inst.md)
 - **需你留意的任务事项（共 5 项）**：
