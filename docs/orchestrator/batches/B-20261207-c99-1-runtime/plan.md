@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
+| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
 | T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
@@ -87,6 +87,12 @@
 - **做了什么**：这一步只审 C 运行时的设计方案，还没有写代码。方案把要新建的文件、各结构体在 32 位和 64 位下的大小和对齐、16 条出错时一律拦下的防线，以及新回归门禁 E48 都写清了，并且和现行规范逐条对得上。字符串哈希的 6 组标准值我也独立算了一遍，结果一致，所以放行进入编码。附了几条补充要求：其中一个撤回测试原方案测不出“哈希为 0 时改成 1”这一步，要求拆成两刀分别测；另外在 Linux 编排机上测不了 Windows 32 位，日志里要如实写“未实测”，不能写成已证实。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.81M（in 58 / out 24.1k / think 15.5k / cache 2.66M） · $2.07 · 31 轮
 - **相关产出**：提交 `c733faa8` · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 6：编码与自检（2026-12-07 02:38:45 +09:00）
+
+- **做了什么**：已完成 C99-1a（libjenny_rt v1 核心底座与非 GC 同步存储域 RT-01~07 + RT-12a + 32/64 位 C 单测 E48），实现提交 13f4ba3c、收尾文档提交 3d49b3e4。新建顶层纯 C 运行时 runtime/c99/（10 文件）、独立 C 单测 runtime/c99/tests/（7 文件）及 TS 驱动 compiler/tests/c99_rt/run_tests.ts，在 compiler/tools/regress.ts 与 regression_catalog.md 登记常驻门禁 E48，并同步 RT-Vol.2 v2.1→v2.2（§3.1 6 槽 jn_vtable_hdr_t 对齐 R03 §2.2）与 runtime/README.md L16。提交态 node tools/orchestrator.ts verify 通过（215.8s：定向回归 E19/E37/E43/E48 4/4、--catalog 314/314 一致、impact_scan 通过、patch_census S=78 F=29 T=5 R=243 W=127 K=47 G=12）。E48 在 Linux 编排机上 clang 18.1.3 与 gcc 13.3.0 均 7/7 通过（含 64/32 位 -m32、ST1/ST0、prune0+nm 零符号残留、prod_abort 真实子进程、ASan+UBSan），-Wall -Wextra -Werror 全档 0 警告且 clang ASan+UBSan+LSan 0 泄漏；git archive 导出副本 5 刀撤回变异（M1a/M1b/M2/M3/M4）5/5 精准变红。状态：🔎 自检通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m59s · 测试耗时 3m36s · Token 465.1k（in 340.3k / out 124.8k / think 18.8k / cache 7.94M） · 3 轮
+- **相关产出**：提交 `3d49b3e4` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,11 +100,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m25s（Agent 16m25s + 测试 0s）
-- **累计 Token 与费用**：agy 510.3k · claude 2.81M ($2.07)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 43m（Agent 39m24s + 测试 3m36s）
+- **累计 Token 与费用**：agy 975.4k · claude 2.81M ($2.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64 位与 32 位（-m32，含 JN_ALIGN8 与全部 offsetof/sizeof _Static_assert）及 ASan+UBSan+LSan 全绿。
+  - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按现行规范 R02 §1.5 / R11 §1.2 / RT-Vol.3 §1.1（8+P=12B / 8+2P=16B）实现与 _Static_assert 锁定，未越权修改计划文档。
+  - RT-Vol.2 升级至 v2.2 并同步 runtime/README.md L16，卷首已注明 P-12 §3.1 RT-04（L99）仅作 4 字段概览，本单未改 P-12、RT-Vol.1（L115 旧名 __jn_fnv1a32_nonzero 归 P-40 落地单同步）及 RT-Vol.2 §2.1（FaultCode 17 项剔除 v0.4/jrt 后余 15 项含 OS 级 STACK_OVERFLOW）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32 位测试全绿”，但编排批次跑在 Linux 宿主（Q1 决策 A 只装了 Linux -m32 工具链），环境上做不到；处理方式：在 step0_notes 裁定以 Linux -m32 作 32 位实测依据，Windows 档如实写“未实测、待用户复验”。
 
