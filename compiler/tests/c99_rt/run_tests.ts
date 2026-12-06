@@ -1,7 +1,7 @@
 // ============================================================================
-// tests/c99_rt/run_tests —— libjenny_rt v1 核心底座与非 GC 域纯 C 单测驱动（regress E48）
+// tests/c99_rt/run_tests —— libjenny_rt v1 全同步域与双模式 GC/黄金流纯 C 单测驱动（regress E48）
 //
-// 依据：docs/handoff/T-20261207-c99-1a-rt-core.md、docs/log/tasks/T-20261207-c99-1a-rt-core.md
+// 依据：docs/handoff/T-20261207-c99-1a-rt-core.md、docs/handoff/T-20261207-c99-1b-rt-gc.md
 // 零模块级可变状态（符合 E37 / tsconfig strict）。
 // ============================================================================
 
@@ -10,6 +10,15 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  GOLDEN_EVENT_KINDS,
+  serializeGoldenStream,
+  validateGoldenEvent,
+  validateGoldenHeader,
+  type GoldenGcPolicy,
+  type GoldenStreamEvent,
+  type GoldenStreamHeader,
+} from "../../runtime/golden_stream.ts";
 
 interface CmdResult {
   readonly ok: boolean;
@@ -71,13 +80,7 @@ function probeCapability(
     "utf8",
   );
   const bin = join(tmp, `${name}${tc.isWin ? ".exe" : ""}`);
-  const args = [
-    "-std=c11",
-    ...extraFlags,
-    probeSrc,
-    "-o",
-    bin,
-  ];
+  const args = ["-std=c11", ...extraFlags, probeSrc, "-o", bin];
   const comp = runCmd(tc.cc, args);
   if (!comp.ok) {
     const line = `${comp.stderr}\n${comp.stdout}`.trim().split(/\r?\n/)[0] ?? "compile failed";
@@ -99,7 +102,8 @@ function compileAndRunSuite(
   sources: readonly string[],
   extraFlags: readonly string[],
   extraLinkFlags: readonly string[] = [],
-): { readonly ok: boolean; readonly detail: string; readonly bin: string } {
+  runArgs: readonly string[] = [],
+): { readonly ok: boolean; readonly detail: string; readonly stdout: string; readonly bin: string } {
   const bin = join(tmp, `${tag}${tc.isWin ? ".exe" : ""}`);
   const args = [
     "-std=c11",
@@ -118,19 +122,21 @@ function compileAndRunSuite(
     return {
       ok: false,
       bin,
+      stdout: "",
       detail: `${tag} 编译失败：\n${comp.stderr || comp.stdout}`.trim(),
     };
   }
-  const exec = runCmd(bin, []);
+  const exec = runCmd(bin, runArgs);
   const combined = `${exec.stderr}\n${exec.stdout}`;
   if (!exec.ok || combined.includes("runtime error:")) {
     return {
       ok: false,
       bin,
+      stdout: exec.stdout,
       detail: `${tag} 运行失败（code=${String(exec.code)} sig=${String(exec.signal)}）：\n${exec.stderr || exec.stdout}`.trim(),
     };
   }
-  return { ok: true, bin, detail: exec.stdout.trim() };
+  return { ok: true, bin, stdout: exec.stdout, detail: exec.stdout.trim() };
 }
 
 function checkForbiddenSymbols(bin: string, forbidden: readonly string[]): { readonly ok: boolean; readonly detail: string } {
@@ -149,6 +155,92 @@ function checkForbiddenSymbols(bin: string, forbidden: readonly string[]): { rea
   return { ok: true, detail: "nm 0 残留符号" };
 }
 
+function verifyGoldenNdjson(
+  rawNdjson: string,
+  expectedPolicy: GoldenGcPolicy,
+  requireAll13Kinds: boolean,
+  requireCycleLeakMinor: boolean,
+): { readonly ok: boolean; readonly detail: string } {
+  const normalized = rawNdjson.replace(/\r\n/g, "\n");
+  if (!normalized.endsWith("\n")) {
+    return { ok: false, detail: "黄金事件流末尾缺少换行符" };
+  }
+  const lines = normalized.slice(0, -1).split("\n");
+  if (lines.length < 2) {
+    return { ok: false, detail: `黄金事件流至少需流头+1条事件，实得 ${lines.length} 行` };
+  }
+  let header: GoldenStreamHeader;
+  try {
+    header = validateGoldenHeader(JSON.parse(lines[0]!));
+  } catch (err) {
+    return { ok: false, detail: `流头校验失败：${String(err)}` };
+  }
+  if (header.backend !== "c99") {
+    return { ok: false, detail: `流头 backend 期望 "c99"，实得 "${header.backend}"` };
+  }
+  if (header.gc_policy !== expectedPolicy) {
+    return { ok: false, detail: `流头 gc_policy 期望 "${expectedPolicy}"，实得 "${header.gc_policy}"` };
+  }
+  const events: GoldenStreamEvent[] = [];
+  const seenKinds = new Set<string>();
+  let sawCycleLeakMinor = false;
+  let sawDomainEnd = false;
+  for (let i = 1; i < lines.length; i++) {
+    let ev: GoldenStreamEvent;
+    try {
+      ev = validateGoldenEvent(JSON.parse(lines[i]!));
+    } catch (err) {
+      return { ok: false, detail: `第 ${i + 1} 行事件校验失败：${String(err)}（原文：${lines[i]}）` };
+    }
+    if (ev.seq !== i) {
+      return { ok: false, detail: `第 ${i + 1} 行 seq 必须连续递增，期望 ${i}，实得 ${ev.seq}` };
+    }
+    events.push(ev);
+    seenKinds.add(ev.kind);
+    if (ev.kind === "diag_event" && ev.level === "minor" && ev.code === "GC_CYCLE_LEAK_DETECTED") {
+      sawCycleLeakMinor = true;
+    }
+    if (ev.kind === "domain_end") {
+      sawDomainEnd = true;
+    }
+  }
+  let canonical: string;
+  try {
+    canonical = serializeGoldenStream(header, events);
+  } catch (err) {
+    return { ok: false, detail: `serializeGoldenStream 失败：${String(err)}` };
+  }
+  if (canonical !== normalized) {
+    const cLines = canonical.split("\n");
+    const rLines = normalized.split("\n");
+    for (let i = 0; i < Math.max(cLines.length, rLines.length); i++) {
+      if (cLines[i] !== rLines[i]) {
+        return {
+          ok: false,
+          detail: `黄金事件流键序/序列化第 ${i + 1} 行逐字节不一致：\n  C 原始: ${rLines[i] ?? "<EOF>"}\n  标准序: ${cLines[i] ?? "<EOF>"}`,
+        };
+      }
+    }
+    return { ok: false, detail: "黄金事件流与 serializeGoldenStream 逐字节不一致" };
+  }
+  if (requireAll13Kinds) {
+    const missing: string[] = [];
+    for (const k of GOLDEN_EVENT_KINDS) {
+      if (!seenKinds.has(k)) missing.push(k);
+    }
+    if (missing.length > 0) {
+      return { ok: false, detail: `黄金事件流缺少事件类：${missing.join(", ")}` };
+    }
+  }
+  if (requireCycleLeakMinor && (!sawCycleLeakMinor || !sawDomainEnd)) {
+    return {
+      ok: false,
+      detail: `MODE=2 事件流缺少必含事件（sawCycleLeakMinor=${String(sawCycleLeakMinor)}, sawDomainEnd=${String(sawDomainEnd)}）`,
+    };
+  }
+  return { ok: true, detail: `${events.length} 条事件 / ${seenKinds.size} 类 0 违例逐字节一致` };
+}
+
 function main(): number {
   const here = dirname(fileURLToPath(import.meta.url));
   const repoRoot = resolve(here, "..", "..", "..");
@@ -160,18 +252,21 @@ function main(): number {
     return 1;
   }
 
-  const allRtSources = [
+  const baseRtSources = [
     join(rtDir, "rt_core.c"),
     join(rtDir, "rt_stack.c"),
     join(rtDir, "rt_arena.c"),
     join(rtDir, "rt_handle.c"),
   ];
-  const suiteFiles: readonly [string, string][] = [
+  const gcRtSources = [...baseRtSources, join(rtDir, "rt_gc.c")];
+  const gcGoldenSources = [...gcRtSources, join(rtDir, "rt_golden.c")];
+  const baseSuiteFiles: readonly [string, string][] = [
     ["core", join(rtDir, "tests", "test_rt_core.c")],
     ["stack", join(rtDir, "tests", "test_rt_stack.c")],
     ["arena", join(rtDir, "tests", "test_rt_arena.c")],
     ["handle", join(rtDir, "tests", "test_rt_handle.c")],
   ];
+  const gcTestFile = join(rtDir, "tests", "test_rt_gc.c");
 
   const tmp = mkdtempSync(join(tmpdir(), "jenny_c99_rt_"));
   try {
@@ -188,13 +283,13 @@ function main(): number {
     ): void => {
       totalGroups += 1;
       let groupOk = true;
-      for (const [name, testFile] of suiteFiles) {
+      for (const [name, testFile] of baseSuiteFiles) {
         const res = compileAndRunSuite(
           tc,
           tmp,
           `${label}_${name}`,
           rtDir,
-          [...allRtSources, testFile],
+          [...baseRtSources, testFile],
           ["-DJENNY_RT_AUDIT_ALLOC=1", "-DJENNY_RT_TEST_FATAL_TRAP=1", ...extraFlags],
           extraLinkFlags,
         );
@@ -209,7 +304,7 @@ function main(): number {
           tmp,
           `${label}_stack_chunked`,
           rtDir,
-          [...allRtSources, join(rtDir, "tests", "test_rt_stack.c")],
+          [...baseRtSources, join(rtDir, "tests", "test_rt_stack.c")],
           ["-DJENNY_RT_AUDIT_ALLOC=1", "-DJENNY_RT_TEST_FATAL_TRAP=1", "-DJENNY_RT_FORCE_CHUNKED_FRAME_STACK=1", ...extraFlags],
           extraLinkFlags,
         );
@@ -226,6 +321,57 @@ function main(): number {
       }
     };
 
+    const runGcModeGroup = (
+      label: string,
+      mode: 1 | 2 | 3,
+      extraFlags: readonly string[],
+      checkGolden: boolean,
+      forbiddenSyms: readonly string[],
+    ): void => {
+      totalGroups += 1;
+      const flags = [
+        "-DJENNY_RT_AUDIT_ALLOC=1",
+        "-DJENNY_RT_TEST_FATAL_TRAP=1",
+        `-DJENNY_RT_GC_MODE=${mode}`,
+        ...(mode === 3 ? ["-DJENNY_RT_AUDIT_GC=1"] : []),
+        ...(checkGolden ? ["-DJENNY_RT_GOLDEN_STREAM=1"] : []),
+        ...extraFlags,
+      ];
+      const srcs = checkGolden ? gcGoldenSources : gcRtSources;
+      const res = compileAndRunSuite(tc, tmp, `${label}_gc_m${mode}`, rtDir, [...srcs, gcTestFile], flags);
+      let ok = res.ok;
+      if (!res.ok) {
+        failures.push(`[${label}] ${res.detail}`);
+      }
+      if (ok && forbiddenSyms.length > 0) {
+        const sym = checkForbiddenSymbols(res.bin, forbiddenSyms);
+        if (!sym.ok) {
+          ok = false;
+          failures.push(`[${label}/nm] ${sym.detail}`);
+        }
+      }
+      if (ok && checkGolden) {
+        const gRun = runCmd(res.bin, ["--emit-golden"]);
+        if (!gRun.ok || gRun.stderr.includes("runtime error:")) {
+          ok = false;
+          failures.push(`[${label}/golden_run] 失败(code=${String(gRun.code)}): ${gRun.stderr || gRun.stdout}`);
+        } else {
+          const policy: GoldenGcPolicy = mode === 3 ? "cyclic" : "rc_only";
+          const gv = verifyGoldenNdjson(gRun.stdout, policy, mode === 3, mode === 2);
+          if (!gv.ok) {
+            ok = false;
+            failures.push(`[${label}/golden_verify] ${gv.detail}`);
+          }
+        }
+      }
+      if (ok) {
+        passedGroups += 1;
+        notes.push(`${label}✅`);
+      } else {
+        notes.push(`${label}❌`);
+      }
+    };
+
     // 1) 64 位单线程 (SINGLE_THREADED=1) + 强制分块帧栈
     runMatrixGroup("64bit_ST1", ["-DJENNY_RT_SINGLE_THREADED=1"], [], true);
 
@@ -233,27 +379,54 @@ function main(): number {
     const mtLink = tc.isWin ? [] : ["-pthread"];
     runMatrixGroup("64bit_ST0", ["-DJENNY_RT_SINGLE_THREADED=0"], mtLink, false);
 
-    // 3) 裁剪宏置 0 + 生产零 *_for_test 符号残留
+    // 3) 64 位 GC 三档（MODE=3 cyclic + 13类黄金流 + 审计；MODE=2 rc_only Debug + Tarjan + 黄金流 + 裁剪；MODE=1 rc_only Release + 裁剪）
+    runGcModeGroup("gc64_m3_golden", 3, [], true, []);
+    runGcModeGroup("gc64_m2_rcdbg", 2, [], true, [
+      "__jn_gc_shadow_",
+      "__jn_gc_comp_",
+      "__jn_gc_collect_",
+      "__jn_gc_safepoint_audit",
+    ]);
+    runGcModeGroup("gc64_m1_rcrel", 1, [], false, [
+      "__jn_gc_shadow_",
+      "__jn_gc_comp_",
+      "__jn_gc_collect_",
+      "__jn_gc_mark_",
+      "__jn_gc_safepoint_audit",
+      "tarjan",
+      "sweep",
+    ]);
+
+    // 4) 裁剪宏置 0 + 生产零 *_for_test / __jn_gc_* / __jn_golden_* 符号残留
     totalGroups += 1;
     const prune = compileAndRunSuite(
       tc,
       tmp,
       "prune0",
       rtDir,
-      [join(rtDir, "rt_core.c"), join(rtDir, "tests", "test_rt_prune.c")],
+      [join(rtDir, "rt_core.c"), join(rtDir, "rt_gc.c"), join(rtDir, "rt_golden.c"), join(rtDir, "tests", "test_rt_prune.c")],
       [
         "-DJENNY_RT_AUDIT_ALLOC=1",
         "-DJENNY_RT_ENABLE_FRAME_STACK=0",
         "-DJENNY_RT_ENABLE_ARENA=0",
         "-DJENNY_RT_ENABLE_HANDLE=0",
         "-DJENNY_RT_GC_MODE=0",
+        "-DJENNY_RT_GOLDEN_STREAM=0",
       ],
     );
     if (!prune.ok) {
       failures.push(`[prune0] ${prune.detail}`);
       notes.push("prune0❌");
     } else {
-      const sym = checkForbiddenSymbols(prune.bin, ["__jn_stack_", "__jn_arena_", "__jn_handle_", "__jn_rcheck_", "_for_test"]);
+      const sym = checkForbiddenSymbols(prune.bin, [
+        "__jn_stack_",
+        "__jn_arena_",
+        "__jn_handle_",
+        "__jn_rcheck_",
+        "__jn_gc_",
+        "__jn_golden_",
+        "_for_test",
+      ]);
       if (!sym.ok) {
         failures.push(`[prune0/nm] ${sym.detail}`);
         notes.push("prune0❌");
@@ -263,20 +436,24 @@ function main(): number {
       }
     }
 
-    // 探测 32 位原生目标能力（供全模块默认生产档与 32 位单测矩阵复用）
+    // 探测 32 位原生目标能力
     const flag32 = tc.isWin && tc.kind === "clang" ? ["--target=i686-pc-windows-msvc"] : ["-m32"];
     const cap32 = probeCapability(tc, tmp, "probe32", flag32);
 
-    // 4) 全模块默认生产配置档（四个 .c 全编、无 JENNY_RT_TEST_FATAL_TRAP、-Werror、64 位 + 宿主支持时 32 位、nm 断言零 _for_test 符号）
+    // 5) 全模块默认生产配置档（含 rt_gc.c 四档 MODE=0..3 + rt_golden.c，无 JENNY_RT_TEST_FATAL_TRAP，-Werror，零 _for_test 符号）
     totalGroups += 1;
     const prodVariants: { readonly tag: string; readonly flags: readonly string[]; readonly link: readonly string[] }[] = [
-      { tag: "64_ST1", flags: ["-DJENNY_RT_SINGLE_THREADED=1"], link: [] },
-      { tag: "64_ST0", flags: ["-DJENNY_RT_SINGLE_THREADED=0"], link: mtLink },
+      { tag: "64_ST1_M0", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=0"], link: [] },
+      { tag: "64_ST0_M0", flags: ["-DJENNY_RT_SINGLE_THREADED=0", "-DJENNY_RT_GC_MODE=0"], link: mtLink },
+      { tag: "64_M1", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=1"], link: [] },
+      { tag: "64_M2", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=2"], link: [] },
+      { tag: "64_M3", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=3", "-DJENNY_RT_AUDIT_GC=1", "-DJENNY_RT_GOLDEN_STREAM=1"], link: [] },
     ];
     if (cap32.supported) {
       prodVariants.push(
-        { tag: "32_ST1", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=1"], link: [] },
-        { tag: "32_ST0", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=0"], link: mtLink },
+        { tag: "32_ST1_M0", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=0"], link: [] },
+        { tag: "32_ST0_M0", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=0", "-DJENNY_RT_GC_MODE=0"], link: mtLink },
+        { tag: "32_M3", flags: [...flag32, "-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=3", "-DJENNY_RT_GOLDEN_STREAM=1"], link: [] },
       );
     }
     let prodAllOk = true;
@@ -289,7 +466,7 @@ function main(): number {
         "-Werror",
         `-I${rtDir}`,
         ...pv.flags,
-        ...allRtSources,
+        ...gcGoldenSources,
         join(rtDir, "tests", "test_fatal_abort.c"),
         ...pv.link,
         "-o",
@@ -313,7 +490,7 @@ function main(): number {
       notes.push("prod_all❌");
     }
 
-    // 5) 生产态真实子进程终止（fatal 与无锚点 recoverable 两条路径均须非零退出且无 0x 裸地址）
+    // 6) 生产态真实子进程终止（fatal 与无锚点 recoverable 两条路径均须非零退出且无 0x 裸地址）
     totalGroups += 1;
     const abortBin = join(tmp, `prod_abort${tc.isWin ? ".exe" : ""}`);
     const abortComp = runCmd(tc.cc, [
@@ -350,21 +527,26 @@ function main(): number {
       }
     }
 
-    // 6) 真 32 位原生目标（Linux -m32 / Windows clang --target=i686-pc-windows-msvc）
+    // 7) 真 32 位原生目标（Linux -m32 / Windows clang --target=i686-pc-windows-msvc）含 GC 三档
     if (cap32.supported) {
       runMatrixGroup("32bit_ST1", [...flag32, "-DJENNY_RT_SINGLE_THREADED=1"], [], false);
       runMatrixGroup("32bit_ST0", [...flag32, "-DJENNY_RT_SINGLE_THREADED=0"], mtLink, false);
+      runGcModeGroup("gc32_m3", 3, flag32, true, []);
+      runGcModeGroup("gc32_m2", 2, flag32, true, ["__jn_gc_shadow_", "__jn_gc_comp_", "__jn_gc_collect_"]);
+      runGcModeGroup("gc32_m1", 1, flag32, false, ["__jn_gc_shadow_", "__jn_gc_comp_", "__jn_gc_collect_", "__jn_gc_mark_"]);
     } else {
       console.log(`32 位：跳过（${cap32.reason}）`);
       notes.push("32bit跳过");
     }
 
-    // 7) ASan + UBSan 不可恢复消毒器档（Linux 可用时实跑）
+    // 8) ASan + UBSan 不可恢复消毒器档（Linux 可用时实跑，含 GC MODE=3 与 MODE=2）
     if (!tc.isWin) {
       const sanFlags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g"];
       const capSan = probeCapability(tc, tmp, "probe_san", sanFlags);
       if (capSan.supported) {
         runMatrixGroup("64bit_ASan_UBSan", [...sanFlags, "-DJENNY_RT_SINGLE_THREADED=1"], [], true);
+        runGcModeGroup("gc64_m3_ASan", 3, sanFlags, true, []);
+        runGcModeGroup("gc64_m2_ASan", 2, sanFlags, true, []);
       } else {
         console.log(`sanitize：跳过（${capSan.reason}）`);
         notes.push("sanitize跳过");

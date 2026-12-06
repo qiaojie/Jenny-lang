@@ -266,10 +266,30 @@ static void test_rt07_destroying_deferred_and_live_guard_protocol(void) {
     __jn_handle_and_rcheck_shutdown_for_test();
 }
 
+static void test_rt07_strict_handles_regression(void) {
+    /* 核对补充 3：确认 __jn_fault_minor 委托 __jn_fault_minor_record 后 strict_handles 行为保持不变 */
+    __jn_rt_core_reset_for_test();
+    __jn_handle_and_rcheck_shutdown_for_test();
+    __jn_current_domain()->strict_handles = true;
+
+    void* p = NULL;
+    jn_handle_t h = __jn_handle_new(sizeof(int), _Alignof(int), 450u, sample_drop, &p, "strict_h.jn:1:1");
+    *(int*)p = 450;
+    jn_borrow_guard_t g;
+    JN_TEST_ASSERT(__jn_handle_get(&h, false, 450u, &g, "strict_h.jn:2:1") == JN_HANDLE_OK);
+    JN_EXPECT_RECOVERABLE_FAULT(JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD, {
+        __jn_handle_drop_owner(h, "strict_h.jn:3:1");
+    });
+    __jn_borrow_guard_drop(&g);
+    __jn_handle_and_rcheck_shutdown_for_test();
+    __jn_rt_core_reset_for_test();
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt07_handle_lifecycle_deferred_and_c15);
     JN_RUN_TEST(test_rt07_handle_caps_destroying_and_drained);
     JN_RUN_TEST(test_rt07_stack_guard_and_rcheck_rehash);
     JN_RUN_TEST(test_rt07_destroying_deferred_and_live_guard_protocol);
+    JN_RUN_TEST(test_rt07_strict_handles_regression);
     return jn_test_finish("test_rt_handle");
 }

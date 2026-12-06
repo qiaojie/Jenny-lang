@@ -56,6 +56,23 @@ void            __jn_handle_unlock_write(uint32_t handle_idx);
 void            __jn_handle_table_destroy(const char* site);
 void            __jn_handle_table_release_meta(void);
 
+/* RT-07 <-> RT-08 协同：GC 复合根元数据、逐项续点第 2.1 步销毁与防御保留查询 */
+typedef void (*jn_handle_root_visit_fn)(void* payload_ptr, uint16_t gc_type_idx, void* ctx);
+void     __jn_handle_set_gc_info(jn_handle_t h, uint16_t gc_type_idx, const char* type_name, bool reaches_arena);
+void     __jn_handle_set_field_dropper(jn_handle_t h, uint32_t field_count, void (*field_fn)(void*, uint32_t));
+void     __jn_handle_table_foreach_root(bool retained_only, jn_handle_root_visit_fn cb, void* ctx);
+bool     __jn_handle_table_is_open(void);
+bool     __jn_handle_table_has_retained(void);
+bool     __jn_handle_table_retained_reaches_arena(void);
+void     __jn_handle_table_begin_destroy(void);
+uint32_t __jn_handle_table_len(void);
+bool     __jn_handle_table_destroy_item_step(
+    uint32_t idx,
+    const char* site,
+    bool* io_has_first_fault,
+    jn_fault_record_t* io_first_fault);
+void     __jn_handle_table_finish_destroy(void);
+
 /* 四标签统一借用守卫与 rcheck 稀疏侧表 */
 jn_borrow_guard_t __jn_borrow_guard_from_stack(void* ptr, uint32_t* cnt_slot);
 jn_borrow_guard_t __jn_rcheck_acquire(void* obj_ptr, uintptr_t root_addr, const char* loc);

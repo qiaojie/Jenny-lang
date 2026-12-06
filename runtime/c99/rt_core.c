@@ -83,7 +83,10 @@ static const jn_fault_level_t g_fault_levels[JN_FAULT_COUNT] = {
 static jn_domain_ctx_t g_domain = {
     .domain_id = 1ULL,
     .cleanup_top = NULL,
+    .step_trap_top = NULL,
+    .fatal_reset_hook = NULL,
     .in_teardown = 0u,
+    .fatal_diag_emitted = false,
     .test_trap_active = false,
     .test_trap_env = NULL,
 #ifdef JENNY_RT_TEST_FATAL_TRAP
@@ -135,6 +138,26 @@ void __jn_cleanup_pop(jn_cleanup_frame_t* frame) {
     frame->prev = NULL;
 }
 
+void __jn_step_trap_push(jn_step_trap_t* trap) {
+    if (trap == NULL) abort();
+    trap->prev = g_domain.step_trap_top;
+    trap->saved_cleanup_top = g_domain.cleanup_top;
+    g_domain.step_trap_top = trap;
+}
+
+void __jn_step_trap_pop(jn_step_trap_t* trap) {
+    if (trap == NULL || g_domain.step_trap_top != trap) {
+        fprintf(stderr, "[jenny_rt] internal error: step trap stack mismatch\n");
+        abort();
+    }
+    g_domain.step_trap_top = trap->prev;
+    trap->prev = NULL;
+}
+
+void __jn_set_fatal_reset_hook(jn_fatal_reset_hook_fn fn) {
+    g_domain.fatal_reset_hook = fn;
+}
+
 void __jn_test_trap_begin(jmp_buf* env) {
     g_domain.test_trap_active = (env != NULL);
     g_domain.test_trap_env = env;
@@ -151,10 +174,20 @@ JN_NORETURN void __jn_fault_fatal(jn_fault_code_t code, const char* detail, cons
     g_domain.last_fault.level = JN_FAULT_LEVEL_FATAL;
     g_domain.last_fault.site = site;
     g_domain.last_fault.detail = detail;
+    /* 规范 R13 §4.2 第 4 步：经无环回调复位 destroying 等状态，绝不反向 include rt_gc.h */
+    if (g_domain.fatal_reset_hook != NULL) {
+        g_domain.fatal_reset_hook();
+    }
+    /* 对齐 jrt commitTeardownFatal：同轮致命拆除仅首次发射 1 条 diag_event(level="fault") */
+    if (!g_domain.fatal_diag_emitted) {
+        g_domain.fatal_diag_emitted = true;
+        __jn_golden_emit_diag(JN_GOLDEN_DIAG_FAULT, name, site != NULL ? site : "<unknown>");
+    }
 #ifdef JENNY_RT_TEST_FATAL_TRAP
     if (g_domain.fatal_trap_active && g_domain.fatal_trap_env != NULL) {
         g_domain.in_teardown = 0u;
         g_domain.cleanup_top = NULL;
+        g_domain.step_trap_top = NULL;
         longjmp(*g_domain.fatal_trap_env, 1);
     }
 #endif
@@ -171,7 +204,7 @@ JN_NORETURN void __jn_fault_recoverable(jn_fault_code_t code, const char* detail
         fprintf(stderr, "[jenny_rt] internal error: unknown recoverable FaultCode %u\n", (unsigned)code);
         abort();
     }
-    /* 设计卡 FC-8（D332 / B3 K7）：拆除期间再触发任何可恢复故障，立即升格致命级 FAULT_DURING_TEARDOWN */
+    /* 设计卡 FC-8（D332 / B3 K7）：拆除期间再触发任何可恢复故障，绝不走 step_trap，立即升格致命级 FAULT_DURING_TEARDOWN */
     if (g_domain.in_teardown > 0u) {
         g_domain.last_fault.escalated_from = code;
         __jn_fault_fatal(JN_FAULT_FAULT_DURING_TEARDOWN, detail, site);
@@ -182,6 +215,25 @@ JN_NORETURN void __jn_fault_recoverable(jn_fault_code_t code, const char* detail
     g_domain.last_fault.level = JN_FAULT_LEVEL_RECOVERABLE;
     g_domain.last_fault.site = site;
     g_domain.last_fault.detail = detail;
+
+    /* 受控单步续点捕获（destroy_queue / sweep / 域退出第 2~5 步）：仅清理到 saved_cleanup_top 后返给续点循环 */
+    if (g_domain.step_trap_top != NULL) {
+        jn_step_trap_t* trap = g_domain.step_trap_top;
+        g_domain.step_trap_top = trap->prev;
+        trap->prev = NULL;
+        trap->caught = g_domain.last_fault;
+        g_domain.in_teardown++;
+        while (g_domain.cleanup_top != NULL && g_domain.cleanup_top != trap->saved_cleanup_top) {
+            jn_cleanup_frame_t* top = g_domain.cleanup_top;
+            g_domain.cleanup_top = top->prev;
+            top->prev = NULL;
+            if (top->cleanup_fn != NULL) {
+                top->cleanup_fn(top->frame_ctx);
+            }
+        }
+        g_domain.in_teardown--;
+        longjmp(trap->env, 1);
+    }
 
     /* 生产态（无测试锚点）：按 RT-Vol.2 §2.1 打印零裸地址诊断并以非零码终止 */
     if (!g_domain.test_trap_active || g_domain.test_trap_env == NULL) {
@@ -207,13 +259,19 @@ JN_NORETURN void __jn_fault_recoverable(jn_fault_code_t code, const char* detail
     longjmp(*g_domain.test_trap_env, 1);
 }
 
-void __jn_fault_minor(jn_fault_code_t code, const char* detail, const char* site) {
+void __jn_fault_minor_record(jn_fault_code_t code, const char* detail, const char* site) {
+    (void)detail;
     if ((unsigned)code >= (unsigned)JN_FAULT_COUNT) {
         fprintf(stderr, "[jenny_rt] internal error: unknown minor FaultCode %u\n", (unsigned)code);
         abort();
     }
     g_domain.minor_count++;
     g_domain.last_minor_code = code;
+    __jn_golden_emit_diag(JN_GOLDEN_DIAG_MINOR, g_fault_names[(unsigned)code], site != NULL ? site : "<unknown>");
+}
+
+void __jn_fault_minor(jn_fault_code_t code, const char* detail, const char* site) {
+    __jn_fault_minor_record(code, detail, site);
     if ((code == JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD && g_domain.strict_handles) ||
         (code == JN_FAULT_GC_CYCLE_LEAK_DETECTED && g_domain.strict_gc_cycles)) {
         __jn_fault_recoverable(code, detail, site);
@@ -1258,13 +1316,16 @@ void __jn_test_fatal_trap_end_for_test(void) {
 
 void __jn_rt_core_reset_for_test(void) {
     g_domain.cleanup_top = NULL;
+    g_domain.step_trap_top = NULL;
     g_domain.in_teardown = 0u;
+    g_domain.fatal_diag_emitted = false;
     g_domain.test_trap_active = false;
     g_domain.test_trap_env = NULL;
     g_domain.fatal_trap_active = false;
     g_domain.fatal_trap_env = NULL;
     g_domain.strict_handles = false;
     g_domain.strict_gc_cycles = false;
+    g_domain.minor_count = 0u;
 }
 
 void __jn_lit_pool_shutdown_for_test(void) {

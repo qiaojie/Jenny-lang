@@ -6,6 +6,7 @@
  * ============================================================================ */
 
 #include "rt_config.h"
+#include "rt_golden.h"
 #include "rt_core.h"
 
 #if JENNY_RT_ENABLE_FRAME_STACK
@@ -18,6 +19,10 @@
 
 #if JENNY_RT_ENABLE_HANDLE
 #  include "rt_handle.h"
+#endif
+
+#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_RELEASE
+#  include "rt_gc.h"
 #endif
 
 #endif /* JENNY_RT_H */

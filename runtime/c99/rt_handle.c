@@ -18,10 +18,12 @@
  * ============================================================================ */
 
 typedef enum jn_handle_entry_state {
-    JN_HANDLE_STATE_FREE     = 0,
-    JN_HANDLE_STATE_LIVE     = 1,
-    JN_HANDLE_STATE_DEFERRED = 2,
-    JN_HANDLE_STATE_RETIRED  = 3
+    JN_HANDLE_STATE_FREE            = 0,
+    JN_HANDLE_STATE_LIVE            = 1,
+    JN_HANDLE_STATE_DEFERRED        = 2,
+    JN_HANDLE_STATE_RETIRED         = 3,
+    JN_HANDLE_STATE_DESTROYING_ITEM = 4,
+    JN_HANDLE_STATE_RETAINED        = 5
 } jn_handle_entry_state_t;
 
 typedef enum jn_htab_state {
@@ -33,11 +35,17 @@ typedef enum jn_htab_state {
 typedef struct jn_handle_entry {
     void*                   ptr;
     void                  (*drop_fn)(void*);
+    void                  (*drop_field_fn)(void*, uint32_t);
     size_t                  obj_size;
     size_t                  obj_align;
     uint32_t                gen;
     uint32_t                type_id;
     uint32_t                borrow;
+    uint32_t                drop_field_count;
+    uint16_t                gc_type_idx;
+    bool                    reaches_arena;
+    const char*             type_name;
+    const char*             alloc_site;
     jn_handle_entry_state_t state;
 } jn_handle_entry_t;
 
@@ -106,10 +114,11 @@ static bool htab_free_pop(uint32_t* out_idx) {
     return true;
 }
 
-static void htab_drop_object(void* p, void (*drop_fn)(void*), size_t sz, size_t al) {
+static void htab_drop_object(void* p, void (*drop_fn)(void*), size_t sz, size_t al, const char* type_name, const char* site) {
     g_htab.inflight_ptr = p;
     g_htab.inflight_size = sz;
     g_htab.inflight_align = al;
+    __jn_golden_emit_drop("handle", type_name != NULL ? type_name : "handle", site != NULL ? site : "<handle>");
     if (drop_fn != NULL) drop_fn(p);
     g_htab.inflight_ptr = NULL;
     g_htab.inflight_size = 0u;
@@ -155,10 +164,16 @@ jn_handle_t __jn_handle_new(
     jn_handle_entry_t* e = &g_htab.entries[idx];
     e->ptr = obj;
     e->drop_fn = drop_fn;
+    e->drop_field_fn = NULL;
     e->obj_size = obj_size;
     e->obj_align = obj_align;
     e->type_id = type_id;
     e->borrow = 0u;
+    e->drop_field_count = 0u;
+    e->gc_type_idx = 0u;
+    e->reaches_arena = false;
+    e->type_name = "handle";
+    e->alloc_site = site != NULL ? site : "<handle>";
     e->state = JN_HANDLE_STATE_LIVE;
 
     if (out_ptr != NULL) *out_ptr = obj;
@@ -283,13 +298,17 @@ void __jn_handle_drop_owner(jn_handle_t owner, const char* site) {
         void (*drop_fn)(void*) = e->drop_fn;
         size_t sz = e->obj_size;
         size_t al = e->obj_align;
+        const char* tname = e->type_name;
         e->ptr = NULL;
         e->drop_fn = NULL;
+        e->drop_field_fn = NULL;
+        e->drop_field_count = 0u;
+        e->gc_type_idx = 0u;
         e->state = retired ? JN_HANDLE_STATE_RETIRED : JN_HANDLE_STATE_FREE;
         if (!retired && g_htab.state == JN_HTAB_OPEN) {
             htab_free_push(owner.idx);
         }
-        htab_drop_object(p, drop_fn, sz, al);
+        htab_drop_object(p, drop_fn, sz, al, tname, site);
     } else {
         /* P-20：存活 guard 期间主柄析构转 Deferred，记轻微事件 */
         e->state = JN_HANDLE_STATE_DEFERRED;
@@ -305,12 +324,17 @@ static void handle_finish_deferred_if_ready(uint32_t handle_idx) {
         void (*drop_fn)(void*) = e->drop_fn;
         size_t sz = e->obj_size;
         size_t al = e->obj_align;
+        const char* tname = e->type_name;
+        const char* asite = e->alloc_site;
         bool retired = (e->gen >= g_htab.gen_cap);
         e->ptr = NULL;
         e->drop_fn = NULL;
+        e->drop_field_fn = NULL;
+        e->drop_field_count = 0u;
+        e->gc_type_idx = 0u;
         e->state = retired ? JN_HANDLE_STATE_RETIRED : JN_HANDLE_STATE_FREE;
         if (!retired) htab_free_push(handle_idx);
-        htab_drop_object(p, drop_fn, sz, al);
+        htab_drop_object(p, drop_fn, sz, al, tname, asite);
     }
 }
 
@@ -330,32 +354,186 @@ void __jn_handle_unlock_write(uint32_t handle_idx) {
     handle_finish_deferred_if_ready(handle_idx);
 }
 
-void __jn_handle_table_destroy(const char* site) {
-    if (g_htab.state != JN_HTAB_OPEN) return;
-    g_htab.state = JN_HTAB_DESTROYING;
-    /* R12 §2.2.1：按表项序号升序处理所有 Live 与 Deferred 表项 */
+void __jn_handle_set_gc_info(jn_handle_t h, uint16_t gc_type_idx, const char* type_name, bool reaches_arena) {
+    if (h.idx == JN_IDX_NONE || h.idx >= g_htab.len) return;
+    jn_handle_entry_t* e = &g_htab.entries[h.idx];
+    if (e->state != JN_HANDLE_STATE_LIVE || e->gen != h.gen) return;
+    e->gc_type_idx = gc_type_idx;
+    if (type_name != NULL) e->type_name = type_name;
+    e->reaches_arena = reaches_arena;
+}
+
+void __jn_handle_set_field_dropper(jn_handle_t h, uint32_t field_count, void (*field_fn)(void*, uint32_t)) {
+    if (h.idx == JN_IDX_NONE || h.idx >= g_htab.len) return;
+    jn_handle_entry_t* e = &g_htab.entries[h.idx];
+    if (e->state != JN_HANDLE_STATE_LIVE || e->gen != h.gen) return;
+    e->drop_field_count = field_count;
+    e->drop_field_fn = field_fn;
+}
+
+void __jn_handle_table_foreach_root(bool retained_only, jn_handle_root_visit_fn cb, void* ctx) {
+    if (cb == NULL || g_htab.entries == NULL) return;
     for (uint32_t i = 0; i < g_htab.len; i++) {
         jn_handle_entry_t* e = &g_htab.entries[i];
-        if (e->state != JN_HANDLE_STATE_LIVE && e->state != JN_HANDLE_STATE_DEFERRED) continue;
-        if (e->state == JN_HANDLE_STATE_LIVE && e->gen < g_htab.gen_cap) {
-            e->gen++;
-        }
-        if (e->borrow == 0u) {
-            void* p = e->ptr;
-            void (*drop_fn)(void*) = e->drop_fn;
-            size_t sz = e->obj_size;
-            size_t al = e->obj_align;
-            e->ptr = NULL;
-            e->drop_fn = NULL;
-            e->state = JN_HANDLE_STATE_FREE;
-            htab_drop_object(p, drop_fn, sz, al);
+        if (e->ptr == NULL || e->gc_type_idx == 0u) continue;
+        if (retained_only) {
+            if (e->state != JN_HANDLE_STATE_RETAINED) continue;
         } else {
-            /* 防御分支：跳过不析构、不释放，记轻微事件 */
-            g_htab.skipped_live_guards++;
-            __jn_fault_minor(JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD, "domain destroy skipped handle with live guard", site);
+            if (e->state != JN_HANDLE_STATE_LIVE &&
+                e->state != JN_HANDLE_STATE_DEFERRED &&
+                e->state != JN_HANDLE_STATE_DESTROYING_ITEM &&
+                e->state != JN_HANDLE_STATE_RETAINED) {
+                continue;
+            }
+        }
+        cb(e->ptr, e->gc_type_idx, ctx);
+    }
+}
+
+bool __jn_handle_table_is_open(void) {
+    return g_htab.state == JN_HTAB_OPEN;
+}
+
+bool __jn_handle_table_has_retained(void) {
+    return g_htab.skipped_live_guards > 0u;
+}
+
+bool __jn_handle_table_retained_reaches_arena(void) {
+    if (g_htab.entries == NULL || g_htab.skipped_live_guards == 0u) return false;
+    for (uint32_t i = 0; i < g_htab.len; i++) {
+        if (g_htab.entries[i].state == JN_HANDLE_STATE_RETAINED && g_htab.entries[i].reaches_arena) {
+            return true;
         }
     }
-    g_htab.state = JN_HTAB_DRAINED;
+    return false;
+}
+
+void __jn_handle_table_begin_destroy(void) {
+    if (g_htab.state != JN_HTAB_OPEN) return;
+    g_htab.state = JN_HTAB_DESTROYING;
+}
+
+uint32_t __jn_handle_table_len(void) {
+    return g_htab.len;
+}
+
+bool __jn_handle_table_destroy_item_step(
+    uint32_t idx,
+    const char* site,
+    bool* io_has_first_fault,
+    jn_fault_record_t* io_first_fault) {
+    if (g_htab.state != JN_HTAB_DESTROYING || idx >= g_htab.len) return false;
+    jn_handle_entry_t* e = &g_htab.entries[idx];
+    if (e->state != JN_HANDLE_STATE_LIVE && e->state != JN_HANDLE_STATE_DEFERRED) return false;
+
+    /* B3 K7-D5：Live 唯一一次 gen++，Deferred 不重复 gen++ */
+    if (e->state == JN_HANDLE_STATE_LIVE && e->gen < g_htab.gen_cap) {
+        e->gen++;
+    }
+    if (e->borrow != 0u) {
+        /* 防御分支：保留表项供第 3/5/7 步，发射轻微级 HANDLE_DESTROY_WITH_LIVE_GUARD */
+        e->state = JN_HANDLE_STATE_RETAINED;
+        g_htab.skipped_live_guards++;
+        if (__jn_current_domain()->strict_handles) {
+            jn_step_trap_t trap;
+            __jn_step_trap_push(&trap);
+            if (setjmp(trap.env) == 0) {
+                __jn_fault_minor(JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD, "domain destroy skipped handle with live guard", site);
+                __jn_step_trap_pop(&trap);
+            } else {
+                if (io_has_first_fault != NULL && !(*io_has_first_fault)) {
+                    *io_has_first_fault = true;
+                    if (io_first_fault != NULL) *io_first_fault = trap.caught;
+                    __jn_current_domain()->in_teardown++;
+                }
+            }
+        } else {
+            __jn_fault_minor_record(JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD, "domain destroy skipped handle with live guard", site);
+        }
+        return true;
+    }
+
+    void* p = e->ptr;
+    void (*drop_fn)(void*) = e->drop_fn;
+    void (*drop_field_fn)(void*, uint32_t) = e->drop_field_fn;
+    uint32_t fcount = e->drop_field_count;
+    size_t sz = e->obj_size;
+    size_t al = e->obj_align;
+    const char* tname = e->type_name;
+
+    e->state = JN_HANDLE_STATE_DESTROYING_ITEM;
+    g_htab.inflight_ptr = p;
+    g_htab.inflight_size = sz;
+    g_htab.inflight_align = al;
+    __jn_golden_emit_drop("handle", tname != NULL ? tname : "handle", site != NULL ? site : "<handle>");
+
+    if (fcount > 0u && drop_field_fn != NULL) {
+        for (volatile uint32_t f = 0u; f < fcount; f++) {
+            jn_step_trap_t trap;
+            __jn_step_trap_push(&trap);
+            if (setjmp(trap.env) == 0) {
+                drop_field_fn(p, f);
+                __jn_step_trap_pop(&trap);
+            } else {
+                /* A13-R2 / K7-D1：首次可恢复故障记录并转拆除态，继续当前对象剩余字段 */
+                if (io_has_first_fault != NULL && !(*io_has_first_fault)) {
+                    *io_has_first_fault = true;
+                    if (io_first_fault != NULL) *io_first_fault = trap.caught;
+                    __jn_current_domain()->in_teardown++;
+                }
+            }
+        }
+    } else if (drop_fn != NULL) {
+        jn_step_trap_t trap;
+        __jn_step_trap_push(&trap);
+        if (setjmp(trap.env) == 0) {
+            drop_fn(p);
+            __jn_step_trap_pop(&trap);
+        } else {
+            if (io_has_first_fault != NULL && !(*io_has_first_fault)) {
+                *io_has_first_fault = true;
+                if (io_first_fault != NULL) *io_first_fault = trap.caught;
+                __jn_current_domain()->in_teardown++;
+            }
+        }
+    }
+
+    g_htab.inflight_ptr = NULL;
+    g_htab.inflight_size = 0u;
+    g_htab.inflight_align = 0u;
+    e->ptr = NULL;
+    e->drop_fn = NULL;
+    e->drop_field_fn = NULL;
+    e->drop_field_count = 0u;
+    e->gc_type_idx = 0u;
+    e->state = JN_HANDLE_STATE_FREE;
+    __jn_free_at(p, sz, al, "rt_handle:obj");
+    return true;
+}
+
+void __jn_handle_table_finish_destroy(void) {
+    if (g_htab.state == JN_HTAB_DESTROYING) {
+        g_htab.state = JN_HTAB_DRAINED;
+    }
+}
+
+void __jn_handle_table_destroy(const char* site) {
+    if (g_htab.state != JN_HTAB_OPEN) return;
+    bool has_first = false;
+    jn_fault_record_t first_fault;
+    memset(&first_fault, 0, sizeof(first_fault));
+    __jn_handle_table_begin_destroy();
+    uint32_t total = __jn_handle_table_len();
+    for (uint32_t i = 0; i < total; i++) {
+        (void)__jn_handle_table_destroy_item_step(i, site, &has_first, &first_fault);
+    }
+    __jn_handle_table_finish_destroy();
+    if (has_first) {
+        if (__jn_current_domain()->in_teardown > 0u) {
+            __jn_current_domain()->in_teardown--;
+        }
+        __jn_fault_recoverable(first_fault.code, first_fault.detail, first_fault.site);
+    }
 }
 
 void __jn_handle_table_release_meta(void) {
@@ -659,13 +837,16 @@ uint32_t __jn_rcheck_bucket_cap_for_test(void) {
 }
 
 void __jn_handle_and_rcheck_shutdown_for_test(void) {
-    if (g_htab.inflight_ptr != NULL) {
-        __jn_free_at(g_htab.inflight_ptr, g_htab.inflight_size, g_htab.inflight_align, "rt_handle:obj");
+    void* freed_inflight = g_htab.inflight_ptr;
+    if (freed_inflight != NULL) {
+        __jn_free_at(freed_inflight, g_htab.inflight_size, g_htab.inflight_align, "rt_handle:obj");
         g_htab.inflight_ptr = NULL;
     }
     for (uint32_t i = 0; i < g_htab.len; i++) {
         if (g_htab.entries[i].ptr != NULL) {
-            __jn_free_at(g_htab.entries[i].ptr, g_htab.entries[i].obj_size, g_htab.entries[i].obj_align, "rt_handle:obj");
+            if (g_htab.entries[i].ptr != freed_inflight) {
+                __jn_free_at(g_htab.entries[i].ptr, g_htab.entries[i].obj_size, g_htab.entries[i].obj_align, "rt_handle:obj");
+            }
             g_htab.entries[i].ptr = NULL;
         }
     }
