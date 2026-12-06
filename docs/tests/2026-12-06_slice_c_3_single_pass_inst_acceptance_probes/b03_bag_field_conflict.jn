@@ -1,0 +1,7 @@
+// B03：Bag<i64> 期望下字段给 Vec<bool> → 应拒绝
+struct Bag<T: NonView> { items: Vec<T>, n: i64 }
+fn f() -> i64 {
+  var v: Vec<bool> = Vec.new()
+  val b: Bag<i64> = Bag { items: v, n: 1 }
+  return 0
+}

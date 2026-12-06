@@ -1,0 +1,4 @@
+// C06：被调泛型形参名与调用方可见的结构体同名（U），id(null) == null → 应报 E0345（不得因名字已知而绑定到结构体 U）
+struct U { n: i64 }
+fn id<U>(x: U) -> U { return x }
+fn f() -> i64 { val b: bool = id(null) == null  return 0 }

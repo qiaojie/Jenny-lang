@@ -1,0 +1,6 @@
+// A04：泛型函数名作值在 if 两臂、期望为非 fn 类型 i64 → 应拒绝（E0345 或类型不符）
+fn gid<T>(a: T) -> T { return a }
+fn f(c: bool) -> i64 {
+  val x: i64 = if c { gid } else { 1 }
+  return x
+}

@@ -1,0 +1,5 @@
+// C16：D347 f1～f3 原样包进泛型调用方 g<T>（调用方形参与被调 id 形参同名）→ 规范 D122 应各报 E0345
+fn id<T>(x: T) -> T { return x }
+fn f1<T>(a: T) -> i64 { val b: bool = id(null) == null  return 0 }
+fn f2<T>(a: T) -> i64 { val b: bool = id(null) == 5  return 0 }
+fn f3<T>(a: T, o: i64?) -> i64 { val b: bool = id(null) == o  return 0 }

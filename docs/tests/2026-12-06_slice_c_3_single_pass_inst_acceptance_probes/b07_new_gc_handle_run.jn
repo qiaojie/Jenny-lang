@@ -1,0 +1,9 @@
+// B07：new gc / new handle Vec.new() 与 new heap own Vec.new() 期望下推 → 合法并实跑
+fn run() {
+  var g: gc Vec<i64> = new gc Vec.new()
+  g.push(3)
+  assert(g[0] == 3)
+  var h: heap Vec<u8> = new heap own Vec.new()
+  h.push(200)
+  assert(h[0] == 200)
+}

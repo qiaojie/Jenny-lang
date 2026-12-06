@@ -1,0 +1,4 @@
+// C08：嵌套泛型 null：eqq(id(null), 3) → id 的 T 无来源应报 E0345
+fn id<T>(x: T) -> T { return x }
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn f() -> i64 { val b: bool = eqq(id(null), 3)  return 0 }

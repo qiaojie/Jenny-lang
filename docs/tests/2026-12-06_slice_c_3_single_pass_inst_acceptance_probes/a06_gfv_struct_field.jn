@@ -1,0 +1,8 @@
+// A06：泛型函数名作值进结构体字段（字段类型为 fn）→ 合法，按字段期望实例化并实跑
+fn gid<T>(a: T) -> T { return a }
+struct H { f: fn(i64) -> i64 }
+fn run() {
+  val h = H { f: gid }
+  val g: fn(i64) -> i64 = h.f
+  assert(g(7) == 7)
+}

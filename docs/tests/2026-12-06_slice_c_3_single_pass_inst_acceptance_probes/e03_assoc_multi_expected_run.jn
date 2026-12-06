@@ -1,0 +1,15 @@
+// E03：多候选关联函数按期望唯一选定（绑定位、实参位、返回位、if 两臂）→ 合法并实跑，选中的 impl 正确（实跑）
+struct W<T> { v: i64 }
+impl W<i32> { pub fn mk() -> W<i32> { return W { v: 1 } } }
+impl W<bool> { pub fn mk() -> W<bool> { return W { v: 2 } } }
+fn take(w: W<bool>) -> i64 { return w.v }
+fn ret() -> W<i32> { return W.mk() }
+fn run() {
+  val a: W<i32> = W.mk()
+  assert(a.v == 1)
+  assert(take(W.mk()) == 2)
+  assert(ret().v == 1)
+  val c: bool = true
+  val b: W<bool> = if c { W.mk() } else { W.mk() }
+  assert(b.v == 2)
+}

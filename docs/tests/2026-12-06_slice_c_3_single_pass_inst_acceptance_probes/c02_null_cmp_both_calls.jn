@@ -1,0 +1,3 @@
+// C02：两侧都是泛型 null 调用（id(null) == id(null)）→ 应报 E0345（两侧各一），零 E0312
+fn id<T>(x: T) -> T { return x }
+fn f() -> i64 { val b: bool = id(null) == id(null)  return 0 }

@@ -80,3 +80,14 @@
   - `solver_diff --base 91dd994c --fuzz-seed 464971006 --fuzz-n 3000`：12,985 单元 / 339,818 节点，除白名单 `D308`/`D282`/`D331`/`D347` 及 143 处零诊断差异的单趟 AST 净化（消除旧两趟 `CallExpr.ty` 残留占位与反例未定 `e.inst`）外无异常差异；
   - 3 个 `D318` 语句位探针保持原状（`TyCoverageError`），**未关闭 `D318`**；`b05_generic_struct_vec.jn` 实测零诊断通过。
 - **详细记录**：见 [`docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md`](../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) §6。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/)）
+- **通过项：** `D41` 四表与 `instUndet` 彻底退役（门禁检索 0 命中，`patch_census` `T -4`/`R -19`）；`D282`/`D331`/`D308`/`FC-10` 修复为根本解决，撤回变异 MA/MC/MD 精准变红，探针 B/D/E 组实跑正确；事实块 `regress` 47/47、`impact_scan` 预测外 0、fuzz `464971007` 健全性缺陷 0/0。
+- **返工项（首轮，`local_fix`，本单健全性缺陷 0）：**
+  1. `D347` 未关：未定占位按名字判断（`isForeignPlaceholder`/`hasForeignPlaceholder` 等），调用方自身有同名类型形参 `T` 时比较位泛型 `null` 实参仍自绑定放行（探针 `c12`：`fn g<T>(a: T) -> bool { return wrap(null) == null }` 零诊断；改名 `K` 的 `c13` 正确报 `E0345`）。按设计卡 `FC-5` 改用 `instantiateSig` 的 `undet` 掩码（或 `InferVar`）判定，补 `c12` 形态反例语料。
+  2. 泛型函数名作值的 `IdentExpr` / `FieldExpr`（`modFnOf`）两条当场报 `E0345` 分支撤回后全部门禁仍绿（语句位 `gid` 被静默放行），补 `spec_corpus` 反例 / 正例锁（`a02`、`a01`、`a13`、`a14` 形态）。
+  3. `null == id(null)` 左侧 `null` 叠报 `E0312`（`c01`），`FC-4` 零叠报应与操作数顺序无关，两侧对称免报并补反例。
+- **新登记台账：** `D391`（`Opt.N == Opt.N` 零诊断放行，基线既有，不计入本单）。

@@ -1,0 +1,7 @@
+// B06：Bag<u8> 期望下推到字段 Vec.new()，压入 255 后再 +1 → 实跑应触发 u8 溢出故障（定型为 u8 而非 i64）
+struct Bag<T: NonView> { items: Vec<T>, n: i64 }
+fn run() {
+  var b: Bag<u8> = Bag { items: Vec.new(), n: 1 }
+  b.items.push(255)
+  val x: u8 = b.items[0] + 1
+}

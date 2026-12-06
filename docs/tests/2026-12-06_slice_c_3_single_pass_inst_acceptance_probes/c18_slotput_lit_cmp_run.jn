@@ -1,0 +1,4 @@
+// C18：内建泛型枚举 SlotPut.Placed(0) == SlotPut.Placed(0)（builtins T26 原写法；Placed 载荷是 isize，T 无任何来源）→ R03 §3.5 应报 E0345（本单起新拒绝，属规范改正）
+fn f() -> bool {
+  return SlotPut.Placed(0) == SlotPut.Placed(0)
+}

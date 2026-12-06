@@ -1,0 +1,6 @@
+// E04：多候选关联函数作泛型函数实参（期望含未定 T）→ 应报 E0518 或 E0345（不得零诊断）
+struct W<T> { v: i64 }
+impl W<i32> { pub fn mk() -> W<i32> { return W { v: 1 } } }
+impl W<bool> { pub fn mk() -> W<bool> { return W { v: 2 } } }
+fn g<T>(w: W<T>) -> i64 { return w.v }
+fn f() -> i64 { return g(W.mk()) }

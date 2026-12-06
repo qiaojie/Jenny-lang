@@ -1,0 +1,2 @@
+// D02：类型集 <T: u8 | i8> 体内 val n: T = -1（-1 不入 u8）→ 应拒绝
+fn f<T: u8 | i8>(x: T) -> T { val n: T = -1  return n }

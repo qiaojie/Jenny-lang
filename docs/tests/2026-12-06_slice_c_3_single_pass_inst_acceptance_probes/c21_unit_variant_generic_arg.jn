@@ -1,0 +1,4 @@
+// C21：泛型单元变体 Opt.N 作泛型函数实参（g(Opt.N)，T 无来源）→ 应报 E0345；对照 C11 比较位
+enum Opt<T> { S(T), N }
+fn g<T>(o: Opt<T>) -> i64 { return 0 }
+fn f() -> i64 { return g(Opt.N) }

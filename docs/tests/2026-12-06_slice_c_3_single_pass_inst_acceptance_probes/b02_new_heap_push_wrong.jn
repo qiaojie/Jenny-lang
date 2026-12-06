@@ -1,0 +1,6 @@
+// B02：new heap Vec.new() 期望 heap Vec<i64> 后压入 bool → 应拒绝（E0345 类不符）
+fn f() -> i64 {
+  var h: heap Vec<i64> = new heap Vec.new()
+  h.push(true)
+  return 0
+}

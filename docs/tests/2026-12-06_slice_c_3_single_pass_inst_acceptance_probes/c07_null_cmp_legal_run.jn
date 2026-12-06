@@ -1,0 +1,10 @@
+// C07：合法对照——显式实参 / 实参有类型 / 对侧给类型 → 零诊断并实跑
+fn id<T>(x: T) -> T { return x }
+fn run() {
+  val o: i64? = null
+  assert(id<i64?>(null) == null)
+  assert(id(o) == null)
+  assert(id(5) == 5)
+  val p: i64? = 7
+  assert(id(p) != null)
+}

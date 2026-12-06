@@ -186,6 +186,7 @@
 | [**D388**](#d388) | `??` 左侧是全字面量的二元算术（非可空，如 `(1 + 1) ?? 2.5`、`(1 << 1) ?? 2.5`）、右侧是浮点字面量、整体进 `f64` 去向时 `check` 零诊断，`jrt` 运行期 `illtyped`“int 不能定型为 f64”；`1 ?? 2.5`、`x ?? 2.5`（`x: i64`，报 `E0345`）表现正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V01_coalesce_lit_binary_float`；merge-base `23dbe008` 基线同样复现） | decl_check `??` 壳左侧字面量算术定型 / 右侧合流 | 🟡 Minor | 开放 | 待排期（基线既有，与切片 C-2 移位根因独立；建议随切片 C 后续单） |
 | [**D389**](#d389) | 字面量左操作数、非字面量移位量的移位（`1 << x`，`x: i64`）放在无期望元组分量 / 数组元素里（`(1 << x, 2).p0`、`[1 << x][0]`）时误报 `E0348` 能力缺口；`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V02_shift_var_amount_tuple`；merge-base `23dbe008` 基线同样复现） | decl_check 字面量容器定型（`solver.ts` 只读求解 / `synth` 元组与数组） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随切片 C 后续单） |
 | [**D390**](#d390) | 移位量是含浮点字面量的 `if`/`match` 壳（`1 << (if c { 2.5 } else { 1.5 })`、`x << (if c { 2.5 } else { 1 })`）时报 `E0345`“右操作数须为整数类型，实得 `f64`”，基线按 `R02 §1.1` 第 4 条对每个浮点字面量叶子报 `E0313`；仍拒绝，仅诊断码漂移 | `T-20261205-slice-c-2-literals-shells` 二轮复核（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/T01`–`T04`；用户决策 Q2 选 A 登记留后续单） | decl_check `solver.ts` `solveBinaryOperandsInfer` 移位量期望下推 | 🟡 Minor | 开放 | 切片 C 后续单（`C-3`/`C-4`，本单引入、经用户同意缩小范围） |
+| [**D391**](#d391) | 泛型枚举单元变体两侧都无类型来源时作比较操作数（`Opt.N == Opt.N`，`enum Opt<T> { S(T), N }`）`check` 零诊断放行；同族的元组变体（`P.A(0) == P.A(0)`，载荷不含 `T`）与 `g(Opt.N)` 已报 `E0345` | `T-20261205-slice-c-3-single-pass-inst` 独立验收（[`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 `c11_enum_cmp_undet.jn`；merge-base `019fed60` 基线同样复现） | decl_check 泛型单元变体 `FieldExpr` 无期望定型 / 比较运算 | 🟡 Minor | 开放 | 待排期（基线既有误收、无运行违例；建议随切片 C 后续单） |
 
 ## 条目详情
 
@@ -2743,6 +2744,19 @@
 - **修法 / 关闭条件**：不论右操作数语法形状，统一把整数期望下推给移位量（与基线一致），由浮点字面量叶子按 `R02 §1.1` 第 4 条报 `E0313`，去掉按 `literalFamily` 判断的形状补丁；补 `if`/`match` 壳移位量语料锁，探针 `T01`–`T04` 符合后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 登记；本单引入的非健全性码漂移，用户决策 Q2 选 A 同意本单收尾、留切片 C 后续单）
+
+### D391
+
+> **泛型枚举单元变体两侧都无类型来源时作比较操作数零诊断放行（`Opt.N == Opt.N`）**
+
+- **来源**：2026-12-06 `claude-acceptance` 于 `T-20261205-slice-c-3-single-pass-inst` 独立验收写留出探针检出（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 `docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/c11_enum_cmp_undet.jn`）；merge-base `019fed60` 基线副本实测同样零诊断
+- **归属**：`compiler/src/verify/decl_check/check.ts` `checkRulesAt` 的 `FieldExpr` 泛型单元变体分支（只在有期望类型时写 `e.inst.ctor`，无期望时既不写也不报未定）与比较运算操作数定型
+- **运行违例**：否（误收；`jrt` 按变体标签比较可跑通，未见内存后果）
+- **现象**：`enum Opt<T> { S(T), N }`，`fn f() -> bool { return Opt.N == Opt.N }` 零诊断；同一程序里 `P.A(0) == P.A(0)`（`enum P<T> { A(i64), B(T) }`，`T` 同样无来源）与 `g(Opt.N)`（`fn g<T>(o: Opt<T>)`）均报 `E0345`“存在始终未定的类型形参”，口径不一致
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/c11_enum_cmp_undet.jn`
+- **修法 / 关闭条件**：泛型单元变体在无期望、对侧也定不出属主实参时与元组变体同规报 `E0345`；补 `spec_corpus` 反例与对照正例（一侧已标注 `val a: Opt<u8> = Opt.N`，`a == Opt.N` 合法）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-06 `claude-acceptance` 登记；基线既有，与本单 `D347` 的 `null` 实参自绑定根因不同路径，不计入本单 `soundness_defects`）
 
 ## 临时措施
 

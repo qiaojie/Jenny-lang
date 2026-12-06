@@ -1,0 +1,6 @@
+// C17：泛型枚举元组变体两侧都只有字面量实参（Opt.S(1) == Opt.S(1)）→ R03 §3.5 第 5 级“兜底自然型”可定 T = i64，应零诊断（对照 builtins T26 被改写的 SlotPut.Placed(0) == SlotPut.Placed(0)）（实跑）
+enum Opt<T> { S(T), N }
+fn run() {
+  assert(Opt.S(1) == Opt.S(1))
+  assert(Opt.S(1) != Opt.S(2))
+}
