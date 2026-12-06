@@ -28,20 +28,17 @@
 //                                               具体 ID（如 E0322-P4）精确匹配（末尾带 * 做前缀匹配）；
 //                                               自动跳过全量覆盖率检查（标注“部分运行，非门禁结论”），未命中任何用例返回退出码 2
 //       node tools/spec_corpus.ts --self-test   判定逻辑的锁定测试
-//       node tools/spec_corpus.ts --cross-check 进程内顺序 / 进程内倒序 / 进程内固定种子随机排列（3 个种子）
-//                                               各跑一遍，逐条比对退出码与诊断码，任何差异即失败（回归提速切片
-//                                               §3.1 等价性验收）。进程内连续检查的干净状态由
-//                                               `src/state_reset.ts` 的统一复位保证（T-20261114-compiler-state-reset），
-//                                               所以平常**不再逐条起进程**
-//       node tools/spec_corpus.ts --cross-check --with-cli
-//                                               另加逐条起进程一遍（CLI --ai-json 真实路径，标准答案）：
-//                                               合入 develop 前、里程碑复验、以及改了复位 / 登记表之后跑。
-//                                               逐条起进程并发跑：并发数默认 os.availableParallelism()，可用
+//       node tools/spec_corpus.ts --cross-check 进程内顺序 / 倒序 / 3 个固定种子随机排列共 5 遍 + CLI 壳 16 条抽检，
+//                                               逐条比对退出码与诊断码，任何差异即失败（敏感入口 / 波次出口 / 里程碑档）。
+//                                               进程内连续检查的干净状态由 `src/state_reset.ts` 统一复位 + E37 守卫保证；
+//                                               原全量逐条起进程（`--with-cli`）已于 2026-12-06 退役
+//       node tools/spec_corpus.ts --cross-check --fast
+//                                               单次常规验收降频档：进程内顺序 + 1 个固定种子（20261114）共 2 遍 + CLI 壳 16 条抽检
+//                                               CLI 壳抽检并发跑：并发数默认 os.availableParallelism()，可用
 //                                               `--jobs=N` 或环境变量 JENNY_XCHECK_JOBS=N 覆盖（命令行优先；
-//                                               1 = 串行）。每条语料仍是独立的 CLI 进程，结果按语料原顺序归位；
-//                                               进程内各遍保持串行
+//                                               1 = 串行）；进程内各遍保持串行
 //                                               `--dump=<文件>`：另把“语料 ID → 各遍的键”逐行写成 JSON
-//                                               （fwd / rev / perm 各种子 / cli），供改前 / 改后逐条比对
+//                                               （fwd / rev / perm 各种子），供改前 / 改后逐条比对
 // 退出码：run 失败、gap 误报、元数据错误，或 --strict 下覆盖缺失，即为 1。
 // ============================================================================
 
@@ -535,11 +532,10 @@ function pickCliSampleIndices(cases: readonly Case[], limit = 16): number[] {
 }
 
 /** --cross-check：
- *  - 默认（full）：进程内顺序 / 倒序 / 3 个固定种子随机排列共 5 遍，逐条比对；
- *  - `--fast`（单次验收降频，2026-12-02 拍板）：进程内顺序 + 1 个固定随机种子（20261114）共 2 遍，另抽 ~16 条代表语料跑真实 CLI `--ai-json` 壳层比对；
- *  - `--with-cli`（波次出口 / 敏感入口改动）：在 5 遍进程内之外再加全量逐条起进程一遍。
- *  进程内各遍之间不手工清状态：状态隔离靠 `checkFile` 开头的 `resetCompilerState()`，这里查的就是它有没有漏。 */
-async function crossCheck(cases: readonly Case[], mode: "full" | "fast" | "with-cli", jobs: number, dumpPath: string | null): Promise<number> {
+ *  - 默认（full，敏感入口 / 波次出口 / 里程碑复验）：进程内顺序 / 倒序 / 3 个固定种子随机排列共 5 遍 + CLI 壳 16 条代表性抽检；
+ *  - `--fast`（常规单次验收降频档）：进程内顺序 + 1 个固定随机种子（20261114）共 2 遍 + CLI 壳 16 条代表性抽检；
+ *  进程内各遍之间不手工清状态：状态隔离靠 `checkFile` 开头的 `resetCompilerState()` + E37 守卫，这里查的就是它有没有漏。 */
+async function crossCheck(cases: readonly Case[], mode: "full" | "fast", jobs: number, dumpPath: string | null): Promise<number> {
   const t0 = performance.now();
   const key = (v: Probe): string => `${v.exit}|${[...v.codes].sort().join(",")}`;
   // 各遍的键，下标统一按语料原顺序归位
@@ -561,7 +557,6 @@ async function crossCheck(cases: readonly Case[], mode: "full" | "fast" | "with-
       for (const i of seededOrder(cases.length, seed)) keys[i] = key(probe(cases[i]!));
       legs.push({ name: `随机#${seed}`, keys });
     }
-    if (mode === "with-cli") legs.push({ name: "逐条起进程", keys: (await probeCliAll(cases, jobs)).map(key) });
   }
   const diffs: string[] = [];
   for (let i = 0; i < cases.length; i += 1) {
@@ -570,34 +565,24 @@ async function crossCheck(cases: readonly Case[], mode: "full" | "fast" | "with-
       diffs.push(`${cases[i]!.id}：${legs.map((l) => `${l.name} ${l.keys[i]}`).join(" / ")}`);
     }
   }
-  let cliSampleCount = 0;
-  if (mode === "fast") {
-    const sampleIdx = pickCliSampleIndices(cases);
-    cliSampleCount = sampleIdx.length;
-    const sampleProbes = await probeCliAll(sampleIdx.map((i) => cases[i]!), jobs);
-    for (let k = 0; k < sampleIdx.length; k += 1) {
-      const idx = sampleIdx[k]!;
-      const got = key(sampleProbes[k]!);
-      const ref = legs[0]!.keys[idx]!;
-      if (got !== ref) diffs.push(`${cases[idx]!.id}：顺序 ${ref} / CLI壳抽检 ${got}`);
-    }
+  const sampleIdx = pickCliSampleIndices(cases);
+  const cliSampleCount = sampleIdx.length;
+  const sampleProbes = await probeCliAll(sampleIdx.map((i) => cases[i]!), jobs);
+  for (let k = 0; k < sampleIdx.length; k += 1) {
+    const idx = sampleIdx[k]!;
+    const got = key(sampleProbes[k]!);
+    const ref = legs[0]!.keys[idx]!;
+    if (got !== ref) diffs.push(`${cases[idx]!.id}：顺序 ${ref} / CLI壳抽检 ${got}`);
   }
   if (dumpPath !== null) {
-    const field = (name: string): string => (name === "顺序" ? "fwd" : name === "倒序" ? "rev" : name === "逐条起进程" ? "cli" : `perm${name.slice("随机#".length)}`);
+    const field = (name: string): string => (name === "顺序" ? "fwd" : name === "倒序" ? "rev" : `perm${name.slice("随机#".length)}`);
     const lines = cases.map((c, i) => JSON.stringify({ id: c.id, ...Object.fromEntries(legs.map((l) => [field(l.name), l.keys[i]])) }));
     writeFileSync(dumpPath, `${lines.join("\n")}\n`);
   }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   const names = legs.map((l) => l.name).join(" / ");
   if (diffs.length === 0) {
-    if (mode === "fast") {
-      console.log(`cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）+ CLI 壳抽检 ${cliSampleCount} 条差异 0，耗时 ${secs} 秒。并发 ${jobs}。`);
-    } else {
-      console.log(
-        `cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）差异 0，耗时 ${secs} 秒。` +
-          (mode === "with-cli" ? `含逐条起进程，并发 ${jobs}。` : "不含逐条起进程（加 --with-cli 才跑）。"),
-      );
-    }
+    console.log(`cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）+ CLI 壳抽检 ${cliSampleCount} 条差异 0，耗时 ${secs} 秒。并发 ${jobs}。`);
     return 0;
   }
   console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码，各遍逐条比对，参照为顺序一遍）：`);
@@ -607,23 +592,18 @@ async function crossCheck(cases: readonly Case[], mode: "full" | "fast" | "with-
 
 async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes("--self-test")) return selfTest();
+  if (argv.includes("--with-cli")) {
+    console.error("`--with-cli` 已于 2026-12-06 退役，用 `--full`（直接 `spec_corpus.ts --cross-check`）");
+    return 2;
+  }
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
   const xcheck = argv.includes("--cross-check");
-  const withCli = argv.includes("--with-cli");
   const fast = argv.includes("--fast");
   const onlyTokens = parseOnlyTokens(argv);
   const partialOnly = onlyTokens.length > 0;
-  if (withCli && !xcheck) {
-    console.error("--with-cli 只能与 --cross-check 一起用");
-    return 2;
-  }
   if (fast && !xcheck) {
     console.error("--fast 只能与 --cross-check 一起用");
-    return 2;
-  }
-  if (fast && withCli) {
-    console.error("--fast 与 --with-cli 不能同时使用");
     return 2;
   }
   if (partialOnly && xcheck) {
@@ -655,7 +635,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (xcheck) {
     for (const e of errors) console.log(`❌ ${e}`);
-    const mode = fast ? "fast" : withCli ? "with-cli" : "full";
+    const mode = fast ? "fast" : "full";
     const rc = await crossCheck(cases, mode, crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
     return errors.length > 0 ? 1 : rc;
   }

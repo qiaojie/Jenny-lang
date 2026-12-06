@@ -21,7 +21,7 @@
 
 按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
-> **编排模式提示**：在编排器 `ACCEPTING` 阶段，主控先将任务分支与最新基准对齐（无冲突自动 `git merge --no-ff`，有冲突则交由验收线在验收 worktree `orch/<TaskID>-acc` 中以单独一笔 Merge commit 解完全部冲突；pre-commit 钩子对该笔授权合并放行文件白名单，仍拦截禁改路径、密钥、真值源漂移与 `tools` 类型错误，验收报告须单列 `## 合并解冲突清单`）。对齐后再由主控在导出副本上代跑唯一一次全量回归——常规单默认 **`regress --full --fast`**（`E16x` 跑进程内顺序+随机 2 遍与 CLI 壳 16 条代表性抽检），触及敏感入口（唯一触发定义见 [`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts) `E16X_FULL_CLI_TRIGGERS`）时自动升档为 **`regress --full --with-cli`**（`PREFLIGHT` 全绿的那棵树与待验树之间只差回归不读的文档时，复用其分项、只补跑对应档位 `E16x`；批次开关 `skip_regress` 见 §2.2）；同时代跑 `--catalog`、`patch_census`、`impact_scan`（同 `mergeBase` 且 `PREFLIGHT` 实测提交至待验 `tip` 无非 `docs/orchestrator/` 改动时直接复用 `PREFLIGHT` 第 6 项结果，否则实跑）、新种子 `fuzz` 并以事实块注入提示词（多批次并行时，主控在 `PREFLIGHT` 与 `ACCEPTING` 重型门禁段通过仓库级排他锁 `.orchestrator/locks/heavy-gate.lock` 自动错峰排队）；**形式化门禁事实（`formal_check` `X1`–`X6`）由主控复用或代跑**：`PREFLIGHT` 实测提交与待验提交相同（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、无合并提交）时直接复用 `PREFLIGHT` 第 9 项结果（不重跑 `lake build` / TLC），对齐产生新合并提交且改动触及 `formal/` 触发路径时主控在导出副本代跑一次，未触及时记“未跑”，验收线不再自行重跑（规则见 [编排设计](../design/tools/agent_orchestrator_design.md) §4.2）。常规验收提交的可写范围仍以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，验收通过且主工作区干净处于本地 `develop` 时由编排器自动合入本地 `develop` 并提交 `plan.md` 关闭任务（只合入不推送）。审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，主控先将任务分支与最新基准对齐（无冲突自动 `git merge --no-ff`，有冲突则交由验收线在验收 worktree `orch/<TaskID>-acc` 中以单独一笔 Merge commit 解完全部冲突；pre-commit 钩子对该笔授权合并放行文件白名单，仍拦截禁改路径、密钥、真值源漂移与 `tools` 类型错误，验收报告须单列 `## 合并解冲突清单`）。对齐后再由主控在导出副本上代跑唯一一次全量回归——常规单默认 **`regress --full --fast`**（`E16x` 跑进程内顺序+随机 2 遍与 CLI 壳 16 条代表性抽检），触及敏感入口（唯一触发定义见 [`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts) `E16X_FULL_TRIGGERS`）时自动升档为 **`regress --full`**（`E16x` 跑进程内 5 遍与 CLI 壳 16 条代表性抽检；`PREFLIGHT` 全绿的那棵树与待验树之间只差回归不读的文档时，复用其分项、只补跑对应档位 `E16x`；批次开关 `skip_regress` 见 §2.2）；同时代跑 `--catalog`、`patch_census`、`impact_scan`（同 `mergeBase` 且 `PREFLIGHT` 实测提交至待验 `tip` 无非 `docs/orchestrator/` 改动时直接复用 `PREFLIGHT` 第 6 项结果，否则实跑）、新种子 `fuzz` 并以事实块注入提示词（多批次并行时，主控在 `PREFLIGHT` 与 `ACCEPTING` 重型门禁段通过仓库级排他锁 `.orchestrator/locks/heavy-gate.lock` 自动错峰排队）；**形式化门禁事实（`formal_check` `X1`–`X6`）由主控复用或代跑**：`PREFLIGHT` 实测提交与待验提交相同（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、无合并提交）时直接复用 `PREFLIGHT` 第 9 项结果（不重跑 `lake build` / TLC），对齐产生新合并提交且改动触及 `formal/` 触发路径时主控在导出副本代跑一次，未触及时记“未跑”，验收线不再自行重跑（规则见 [编排设计](../design/tools/agent_orchestrator_design.md) §4.2）。常规验收提交的可写范围仍以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，验收通过且主工作区干净处于本地 `develop` 时由编排器自动合入本地 `develop` 并提交 `plan.md` 关闭任务（只合入不推送）。审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
 
 ### 2.1 干净导出副本与 `GIT_DIR`
 
@@ -37,15 +37,15 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 | 阶段 | 必跑命令 | 说明 |
 | :--- | :--- | :--- |
-| 实施自检（G4 / `PREFLIGHT`） | `preflight.ts` + 全量 `regress.ts` + `regress.ts --catalog` | 不跑 `--full` / `--fast` / `--with-cli`（除非触及敏感入口触发清单或新增模块级可变状态，见下方说明） |
-| **独立验收（G5 / `ACCEPTING`）** | 与最新基准对齐后的导出副本跑唯一一次 **`node tools/regress.ts --full --fast`**（常规单）或 **`node tools/regress.ts --full --with-cli`**（触及敏感入口自动升档）+ `node tools/regress.ts --catalog` | 常规单 `--full --fast` 跑进程内顺序+固定种子随机 2 遍交叉校验与 CLI 壳 16 条代表性抽检；触及敏感入口（`compiler/src/state_reset.ts`、`compiler/src/check_file.ts`、`compiler/src/jenny.ts`、`compiler/tools/spec_corpus.ts`、`compiler/tools/regress.ts`、`compiler/tools/state_scan.ts`、`compiler/tools/state_guard.ts`，唯一触发定义见 `tools/orchestrator/gates.ts` 的 `E16X_FULL_CLI_TRIGGERS`）自动升档跑全量 `--full --with-cli`（5 遍进程内 + 逐条 CLI 子进程零差异）；事实块与 `measurements` 如实标注实际执行的模式；原 `MERGE_GATE` 已合并取消，验收通过且主工作区干净时直接合入本地 `develop` 并提交 `plan.md` 关闭任务（不推送） |
-| **波次出口 / 里程碑复验（§7）** | 对当前 `develop` 导出副本跑 **`node tools/regress.ts --full --with-cli`** + `node tools/regress.ts --catalog` | 全量 5 遍进程内 + 逐条 CLI 子进程兜底复验，弥补单单降频到 `--fast` 的长尾覆盖 |
+| 实施自检（G4 / `PREFLIGHT`） | `preflight.ts` + 全量 `regress.ts` + `regress.ts --catalog` | 不跑 `--full` / `--fast`（除非触及敏感入口触发清单或新增模块级可变状态，见下方说明） |
+| **独立验收（G5 / `ACCEPTING`）** | 与最新基准对齐后的导出副本跑唯一一次 **`node tools/regress.ts --full --fast`**（常规单）或 **`node tools/regress.ts --full`**（触及敏感入口自动升档）+ `node tools/regress.ts --catalog` | 常规单 `--full --fast` 跑进程内顺序+固定种子随机 2 遍交叉校验与 CLI 壳 16 条代表性抽检；触及敏感入口（`compiler/src/state_reset.ts`、`compiler/src/check_file.ts`、`compiler/src/jenny.ts`、`compiler/tools/spec_corpus.ts`、`compiler/tools/regress.ts`、`compiler/tools/state_scan.ts`、`compiler/tools/state_guard.ts`，唯一触发定义见 `tools/orchestrator/gates.ts` 的 `E16X_FULL_TRIGGERS`）自动升档跑 **`regress --full`**（5 遍进程内 + CLI 壳 16 条抽检零差异）；事实块与 `measurements` 如实标注实际执行的模式；原 `MERGE_GATE` 已合并取消，验收通过且主工作区干净时直接合入本地 `develop` 并提交 `plan.md` 关闭任务（不推送） |
+| **波次出口 / 里程碑复验（§7）** | 对当前 `develop` 导出副本跑 **`node tools/regress.ts --full`** + `node tools/regress.ts --catalog` | 5 遍进程内（顺序 / 倒序 / 3 固定随机种子）+ CLI 壳 16 条抽检兜底复验，弥补常规单降频到 `--fast` 的多序覆盖 |
 
 **文档设计类任务可关闭主控回归（`skip_regress`，用户 2026-11-30 要求）：**
 
 1. **怎么开：** 派单时在 `batch.json` 的 `defaults` 里写 `"skip_regress": true`（整批生效），或在单个任务的 `override` 里写（只对该单生效）。只给只改文档的任务开，例如设计卡、计划、交接单、验收报告类任务。
 2. **开了以后主控跳过什么：**
-   - `PREFLIGHT` 不跑全量 `regress.ts`，`ACCEPTING` 不跑 `regress --full --fast` / `--with-cli`（含 `E16x`）。
+   - `PREFLIGHT` 不跑全量 `regress.ts`，`ACCEPTING` 不跑 `regress --full --fast` / `--full`（含 `E16x`）。
    - `preflight.ts` 的 9 项与 `--catalog` 照跑。
    - 运行日志、`runs/` 的“主控实测”和事实块都写“未跑（批次开关 skip_regress）”。
 3. **失败关闭：** 只有本单改动（相对 merge-base）的每个文件都在回归不读的路径里，开关才生效。
@@ -147,7 +147,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 编排单的台账与提案状态在各单验收时随分支收尾；汇总类文档不对应某一张单，在波次出口统一核对。验收线在主工作区的导出副本上完成以下各项，结果写进执行计划该波次的“出口门槛”一节：
 
-1. **门禁实测：** 对当前 `develop` 的导出副本跑 **`node tools/regress.ts --full --with-cli`** 与 `node tools/regress.ts --catalog`（含 `E16x` 全量 5 遍进程内与逐条 CLI 子进程兜底复验），记录通过数与 `E34` 能力缺口数。
+1. **门禁实测：** 对当前 `develop` 的导出副本跑 **`node tools/regress.ts --full`** 与 `node tools/regress.ts --catalog`（含 `E16x` 5 遍进程内与 CLI 壳 16 条抽检兜底复验），记录通过数与 `E34` 能力缺口数。
 2. **台账：** 本波次各单点名的条目都已追加“已验收”；验收报告里建议登记的问题都已登记（没登记的补登，并注明来源报告）。
 3. **提案状态：** 本波次落地的提案，卷首状态与提案总表都已是“已落地 / 已验收”；仍写“待开实施单”“待合入”的改正。
 4. **汇总文档：** 更新 `MEMORY.md` §1（当前状态、下一步、开放项）与执行计划的波次状态。

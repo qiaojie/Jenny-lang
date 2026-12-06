@@ -226,7 +226,7 @@ export interface DoneCardOpts {
   title: string;
   /** 人话说明做了什么（1～2 句，缺省回退 title） */
   whatDone?: string;
-  /** 例 "40/40"（预演合并 regress --full --with-cli） */
+  /** 例 "47/47"（验收全量回归） */
   regress?: string;
   /** 兼容 V1 字段 */
   fuzz?: string;

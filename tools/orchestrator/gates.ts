@@ -5,7 +5,7 @@
 // 所有命令经 WorkerRunner.runCommand 执行（V3 SshRunner 可原样复用）；git 操作在主控本机。
 //   PREFLIGHT  preflight.ts（0 / 1 / 2 三种退出码）+ 全量 regress + --catalog
 //              （批次开关 skip_regress 且改动全在回归中性路径内时不跑全量 regress；上一轮全绿的那棵树与当前树只差中性路径时复用其 42 项）
-//   ACCEPTING  与最新基准对齐后的导出副本上：唯一一次 regress --full --with-cli（PREFLIGHT 全绿结果可沿用时只补跑 E16x）、--catalog、
+//   ACCEPTING  与最新基准对齐后的导出副本上：唯一一次全量回归（常规单 regress --full --fast，触及敏感入口自动升档 regress --full；PREFLIGHT 全绿结果可沿用时只补跑对应档位 E16x）、--catalog、
 //              patch_census、impact_scan、新种子 fuzz、probes_script、
 //              formal_check（PREFLIGHT 第 9 项同提交结果直接复用；否则改动触及 formal/ 时才在导出副本跑一次）
 // ============================================================================
@@ -171,8 +171,8 @@ const regressSummary = (out: string): { ok: boolean; text: string } => {
 // PREFLIGHT
 // ---------------------------------------------------------------------------
 
-/** 改动触及这些敏感入口时，单次验收仍跑完整 3115 条 --with-cli；其余常规单走 --fast（顺序 + 1 随机 + CLI 壳抽检） */
-const E16X_FULL_CLI_TRIGGERS: readonly string[] = [
+/** 改动触及这些敏感入口时，单次验收自动升档跑 `--full`（5 遍进程内 + CLI 壳 16 条抽检）；其余常规单走 `--full --fast`（2 遍进程内 + CLI 壳 16 条抽检） */
+export const E16X_FULL_TRIGGERS: readonly string[] = [
   "compiler/src/jenny.ts",
   "compiler/src/check_file.ts",
   "compiler/src/state_reset.ts",
@@ -182,8 +182,8 @@ const E16X_FULL_CLI_TRIGGERS: readonly string[] = [
   "compiler/tools/state_guard.ts",
 ];
 
-export function needsFullCliCrossCheck(changedFiles: readonly string[]): boolean {
-  return changedFiles.some((f) => E16X_FULL_CLI_TRIGGERS.includes(f));
+export function needsFullCrossCheck(changedFiles: readonly string[]): boolean {
+  return changedFiles.some((f) => E16X_FULL_TRIGGERS.includes(f));
 }
 
 export interface PreflightGateResult {
@@ -339,10 +339,11 @@ export function extractFuzzDefects(stdout: string): string {
   return capped.length > 6000 ? capped.slice(0, 6000) + "\n…（已截断）" : capped;
 }
 
-export type RegressFullMode = "fast" | "with-cli" | "full";
+export type RegressFullMode = "fast" | "full";
 
-export function regressModeLabel(mode?: RegressFullMode): string {
-  return mode === "fast" ? "regress --full --fast" : mode === "full" ? "regress --full" : "regress --full --with-cli";
+/** 档位展示文案：缺省或遇到旧缓存值 `"with-cli"` 一律映射为现行最高档 `regress --full` */
+export function regressModeLabel(mode?: RegressFullMode | string): string {
+  return mode === "fast" ? "regress --full --fast" : "regress --full";
 }
 
 export interface AcceptanceFacts {
@@ -353,7 +354,7 @@ export interface AcceptanceFacts {
   exportDir: string;
   /** 基线（merge-base）只读导出副本路径，供验收线对照判断缺陷是否本单引入（P16）；用完由调用方清理 */
   baseDir?: string;
-  regressFull: { code: number; summary: string; /** 本次实际跑的档位（fast / with-cli / full） */ mode?: RegressFullMode; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 42 项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean };
+  regressFull: { code: number; summary: string; /** 本次实际跑的档位（fast / full） */ mode?: RegressFullMode; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 全量分项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean };
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
@@ -629,16 +630,15 @@ export async function computeAcceptanceFacts(
   };
   try {
     const compilerDir = join(exportDir, "compiler");
-    // 1 regress --full --with-cli（已对齐最新基准的提交上唯一一次最高档回归）、--catalog
-    //   PREFLIGHT 在同一棵树上已全绿跑过 42 项（判据同 formal 复用：提交相同，或其后只有编排器 plan.md 同步提交、无合并）时，
-    //   复用那 42 项分项结果，只补跑 --full 独有的 E16x 交叉校验（T-20261130-regress-speedup）
+    // 1 全量回归（常规单 regress --full --fast，敏感入口自动升档 regress --full）、--catalog
+    //   PREFLIGHT 在同一棵树上已全绿跑过全量分项（只差回归中性路径）时，复用其分项结果，只补跑对应档位 E16x 交叉校验（T-20261130-regress-speedup）
     const pr = o.preflightRegress;
     const sw = regressSkipDecision(o.skipRegress === true, changed);
-    // 常规单次验收降频为 --fast（顺序 + 1 随机 + CLI 壳抽检，2026-12-02 拍板）；触及敏感入口时自动升级全量 --with-cli
-    const fullCli = needsFullCliCrossCheck(changed);
-    const xMode: RegressFullMode = fullCli ? "with-cli" : "fast";
-    const xModeFlag = fullCli ? "--with-cli" : "--fast";
-    const xLabel = fullCli ? "--full --with-cli" : "--full --fast";
+    // 常规单次验收降频为 --fast（2 遍进程内 + CLI 壳 16 条抽检）；触及敏感入口时自动升档为 --full（5 遍进程内 + CLI 壳 16 条抽检）
+    const fullMode = needsFullCrossCheck(changed);
+    const xMode: RegressFullMode = fullMode ? "full" : "fast";
+    const xSpecArgs = fullMode ? "" : " --fast";
+    const xLabel = fullMode ? "--full" : "--full --fast";
     if (o.skipRegress === true && !sw.skip) {
       const msg = regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]);
       env.log?.("⚠ " + msg);
@@ -648,13 +648,13 @@ export async function computeAcceptanceFacts(
       env.log?.("⏭ regress（" + xLabel + "）：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
       facts.regressFull = { code: 0, mode: xMode, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
     } else if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && regressReusable(o.worktree, pr.headCommit, o.tip).ok) {
-      const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check " + xModeFlag, t);
+      const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check" + xSpecArgs, t);
       const last = (x.stdout.trim().split("\n").pop() ?? "").trim();
       const e16x = { id: "E16x", name: "语料交叉校验（" + xLabel + "）", ok: x.code === 0, detail: last };
       facts.regressFull = {
         code: x.code === 0 ? 0 : 1,
         mode: xMode,
-        summary: pr.summary + "（全量复用 PREFLIGHT 在 " + pr.headCommit.slice(0, 8) + " 上的实测；E16x " + xModeFlag + " 本次实跑" + (x.code === 0 ? "通过" : "未通过（退出码 " + x.code + "）") + "）",
+        summary: pr.summary + "（全量复用 PREFLIGHT 在 " + pr.headCommit.slice(0, 8) + " 上的实测；E16x " + xLabel + " 本次实跑" + (x.code === 0 ? "通过" : "未通过（退出码 " + x.code + "）") + "）",
         suites: [...pr.suites, e16x],
         reusedFrom: pr.headCommit,
       };

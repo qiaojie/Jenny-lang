@@ -10,7 +10,7 @@
 // 状态机
 // ---------------------------------------------------------------------------
 
-/** 设计 §4.2 的流转态（含 std_factory 的 DESIGNING / BLUEPRINT_REVIEW）+ 终态 / 挂起态（已移除独立 MERGE_GATE，合并对齐与 --with-cli 并入 ACCEPTING） */
+/** 设计 §4.2 的流转态（含 std_factory 的 DESIGNING / BLUEPRINT_REVIEW）+ 终态 / 挂起态（已移除独立 MERGE_GATE，合并对齐与全量回归并入 ACCEPTING） */
 export const FLOW_STATES = [
   "PENDING", "PREPARE", "DESIGNING", "BLUEPRINT_REVIEW", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE",
 ] as const;
@@ -110,7 +110,7 @@ export interface BatchDefaults {
   rate_limit_max_wait_sec?: number;
   /**
    * 关闭主控回归（T-20261130-skip-regress-switch，用户 2026-11-30 要求）：为 true 时 PREFLIGHT 不跑全量 regress、ACCEPTING 不跑
-   * regress --full --with-cli / E16x（preflight 与 --catalog 照跑），供文档设计类任务使用；需要额外测试由验收线自行判断、在报告写明。
+   * regress --full / --fast / E16x（preflight 与 --catalog 照跑），供文档设计类任务使用；需要额外测试由验收线自行判断、在报告写明。
    * 失败关闭：任务改动里只要有一个文件不在回归中性路径内（gates.isRegressNeutralPath），开关自动失效、照常全量。可用 override 按任务设置。
    */
   skip_regress?: boolean;

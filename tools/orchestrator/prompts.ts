@@ -156,7 +156,7 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新对应台账（卡片式台账如 compiler.md：在总览表更新短状态/排期，并在详情卡片的“- **状态轨迹**：”末尾追加新子项，不删改既有轨迹；表格台账：状态列只追加；新增 D/T/G 条目须先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁手编防撞号；返工拆语料时可同步更新本单新增条目的用例说明），否则在任务日志里写“无需更新台账”；",
     "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
-    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；" + seedRangeNote(c),
+    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full，除非改动触及 state_reset.ts / check_file.ts / jenny.ts / spec_corpus.ts / regress.ts / state_scan.ts / state_guard.ts〔见 gates.ts E16X_FULL_TRIGGERS〕或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；" + seedRangeNote(c),
     "   改动触及 formal/（Lean 源、formal/tla/、formal/vectors/）时，preflight 第 9 项会跑 node tools/formal_check.ts（--mode lean 需要 lake，--mode tla 需要 TLC），缺工具即判失败；不许手改 formal/vectors/*.json——登记差异豁免改 compiler/tools/formal_diff.gaps.json，改了生成源就运行 node tools/formal_check.ts sync 并与生成源同批提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
@@ -173,7 +173,7 @@ export function promptAcceptMergeConflict(
     "背景：进入独立验收前，编排器尝试把最新基准 " + o.baseRef + "（" + o.mergeTarget.slice(0, 8) + "）合并进任务分支 " + c.branch + " 时出现冲突，涉及文件：",
     ...o.conflictFiles.map((f) => "- " + f),
     "",
-    "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测全量回归与 E16x（--full --fast / 敏感入口 --full --with-cli）、--catalog、patch_census、impact_scan、fuzz，再续接本会话由你完成正式独立验收）：",
+    "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测全量回归与 E16x（--full --fast / 敏感入口 --full）、--catalog、patch_census、impact_scan、fuzz，再续接本会话由你完成正式独立验收）：",
     "1. 在当前目录执行 `git merge --no-ff " + o.mergeTarget + "`（不要 rebase、不要 reset、不要 push，不要碰主工作区）；",
     "2. 逐个解决上述全部冲突：",
     "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`reference/17_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；带冲突标记的文件会让 `*-sync` 直接 SyntaxError，所以先清冲突标记（生成物用 `git checkout --theirs <生成物>` 取基准版本，或手工删掉 <<<<<<< / ======= / >>>>>>> 标记段；真值源本身冲突时先按代码冲突规则合好真值源），再重跑对应 `*-sync` 并 git add 生成结果，不要带着冲突标记直接跑；",
