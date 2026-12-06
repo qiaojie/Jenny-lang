@@ -1,0 +1,5 @@
+// H02_deref_bool FC-9：*true 报 E0345
+// expect: E0345
+fn bad() -> bool {
+  return *true
+}

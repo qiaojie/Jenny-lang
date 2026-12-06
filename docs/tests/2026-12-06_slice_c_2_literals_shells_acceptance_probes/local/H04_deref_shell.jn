@@ -1,0 +1,5 @@
+// H04_deref_shell FC-9：*(if c { 1 } else { 2 }) 壳操作数报 E0345
+// expect: E0345
+fn bad(c: bool) -> i64 {
+  return *(if c { 1 } else { 2 })
+}

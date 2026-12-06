@@ -1,0 +1,6 @@
+// H29_generic_mix 对照：id2(1, 2.5) 推 f64
+// expect: -
+fn id2<T>(a: T, b: T) -> T { return a }
+fn ok1() -> f64 {
+  return id2(1, 2.5)
+}

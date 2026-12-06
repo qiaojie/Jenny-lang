@@ -1,0 +1,6 @@
+// H43_d349_nested_nullable D349：嵌套壳内 1.5 进 i64?
+// expect: E0313
+fn bad(c: bool, d: bool) -> i64 {
+  val r: i64? = if c { null } else { if d { 1 } else { 1.5 } }
+  return r ?? 0
+}

@@ -1,0 +1,6 @@
+// H03_deref_null FC-9：*null 经 derefOf 报 E0345（设计卡点名），null 无约束 E0312 为基线既有（同一表达式两码，告知）
+// expect: E0312,E0345
+fn bad() -> i64 {
+  val x: i64? = *null
+  return x ?? 0
+}

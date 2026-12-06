@@ -1,0 +1,6 @@
+// H22_d349_result 对照：1.5 进 i64 ! E（基线已报）
+// expect: E0313
+error E { Boom }
+fn bad(c: bool) -> i64 ! E {
+  return 1.5
+}

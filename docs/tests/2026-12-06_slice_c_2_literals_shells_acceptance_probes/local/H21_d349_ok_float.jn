@@ -1,0 +1,6 @@
+// H21_d349_ok_float D349 对照：f64? 去向合法
+// expect: -
+fn ok1(c: bool) -> f64 {
+  val r: f64? = if c { null } else { 1.5 }
+  return r ?? 0.0
+}

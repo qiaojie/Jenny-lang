@@ -1,0 +1,6 @@
+// H20_d349_u8_range unwrapLitTarget 同根：300 进 u8? 越界报 E0313（基线零诊断）
+// expect: E0313
+fn bad(c: bool) -> u8 {
+  val r: u8? = if c { null } else { 300 }
+  return r ?? 0
+}

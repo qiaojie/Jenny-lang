@@ -1,0 +1,10 @@
+// H08_cast_catch_flt FC-11 / D348：(may(b) catch 4).as<f64>()
+// expect: -
+error E { Boom }
+fn may(b: bool) -> i64 ! E {
+  if b { raise E.Boom }
+  return 9
+}
+fn ok1(b: bool) -> f64 {
+  return (may(b) catch 4).as<f64>()
+}

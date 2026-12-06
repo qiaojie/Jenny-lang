@@ -1,0 +1,7 @@
+// M02 成员导入泛型 id2(K, 2.5)：已定型 i64 与浮点字面量兜底合流须报 E0313（不得静默宽化 f64）；id2(1, 2.5) 推为 f64 合法
+// expect: E0313
+module case
+import lib.{id2, K}
+
+fn ok1() -> f64 { return id2(1, 2.5) }
+fn bad() -> i64 { return id2(K, 2.5).as<i64>() }

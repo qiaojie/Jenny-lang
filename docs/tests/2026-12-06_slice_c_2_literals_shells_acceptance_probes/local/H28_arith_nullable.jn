@@ -1,0 +1,5 @@
+// H28_arith_nullable 9faf207f 守卫：1 + a（a: i64?）报 E0345
+// expect: E0345
+fn bad(a: i64?) -> i64 {
+  return 1 + a
+}

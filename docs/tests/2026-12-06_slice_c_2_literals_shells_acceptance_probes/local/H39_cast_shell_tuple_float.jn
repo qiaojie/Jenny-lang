@@ -1,0 +1,5 @@
+// H39_cast_shell_tuple_float S-3 + FC-11：壳元组 .p1.as<i64>() 报 E0313（基线 E0345）
+// expect: E0313
+fn bad(c: bool, x: i64) -> i64 {
+  return (if c { (x, 1) } else { (2.5, 3) }).p1.as<i64>()
+}

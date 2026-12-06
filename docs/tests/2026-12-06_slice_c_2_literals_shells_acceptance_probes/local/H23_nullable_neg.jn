@@ -1,0 +1,6 @@
+// H23_nullable_neg unwrapLitTarget 同根：-1 进 u8? 报 E0313（基线零诊断）
+// expect: E0313
+fn bad() -> u8 {
+  val r: u8? = -1
+  return r ?? 0
+}

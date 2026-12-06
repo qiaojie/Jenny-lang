@@ -78,3 +78,18 @@
   - `node tools/fuzz.ts --n 3000 --seed 464971002 --show 0`：2,044 变异体，接受 301，拒绝 1,743，健全性缺陷 **0 / 0**，审计缺陷 **0**；
   - 导出副本 7 刀撤回变异（`M2-1`～`M2-5` 含 `M2-4` 双变体 + `M2-6` `D349` 三条单分支同红）：**7 / 7 精准变红**。
 - **未做 / 交接：** `D41` 四张归并表与 `callArgTys`/`instantiateSig` 3b/`inferCtorFieldArg`/变体 `ConstructExpr` 探阶段衔接、以及 `D41`/`D308`/`D282`/`D331`/`D347`/`D139` 留待 `C-3`/`C-4`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-06（`ACCEPTING` 首轮，验收对象 `d7848fb8`）
+- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance.md)；留出探针 [`2026-12-06_slice_c_2_literals_shells_acceptance_probes/`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_probes/)（`bash run.sh <仓库根>`）
+- **退回原因：** 本单引入 1 处回归（同一根因）——字面量移位（如 `1 << 3`）在 `.as<T>()` 接收者、元组分量、两元素均为移位的数组字面量、泛型实参元组中时，`solver.ts` 只读求解不对挂起 `Shift` 左侧的 `?int` 做自然型兜底：`.as` 位抛 `TyCoverageError`，其余位置误报 `E0348`（探针 `R01`–`R09`、`H34`、`M07`、`M10`；基线全部零诊断通过且实跑正确）。属合法程序被拒，不计健全性缺陷。
+- **返工条目：**
+  1. 在 `solver.ts` 根本修复：`solveInferExpr` Phase 2b、`solveArrayLitInfer`、泛型兜底（`collectProbeInfers`/`solveParamFallbackInfer`）遇挂起 `Shift` 结果变量时把左操作数 `?int` 默认化为 `i64`；不得在 `CastExpr`/元组分支按语法形状特判。留出探针 `run.sh` 须全绿（`R09` 恢复 `E0345`）。
+  2. `spec_corpus` 补正例语料锁（先红后绿、一分支一文件，含 `test` 实跑）：`.as` 接收者、元组分量、双移位数组、泛型元组实参四个位置。
+  3. 给 `9faf207f` 算术不提升可空守卫补反例语料锁（如 `val c: i64? = 1 + a` 报 `E0345`）；当前撤回该守卫后 `spec_corpus` 仍全绿。
+  4. 重跑 `solver_diff`（白名单外差异 0）、`regress`、探针 `run.sh`，日志记录条目 1 的撤回变异。
+- **核对通过项：** `FlexMask` 系列命中 0；`D327`/`D348`/`D349`/`S-3` 主路径五维探针全部符合（基线对应 28 项不符已修复）；`coerce` 合并单写；撤回变异 MX-1～MX-3 精准变红；台账只追加；范围未越界。台账本轮不追加“已验收”。

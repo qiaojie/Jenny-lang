@@ -1,0 +1,5 @@
+// H09_cast_coal_lit FC-11：(o ?? 7).as<i64>()，o: f64?
+// expect: -
+fn ok1(o: f64?) -> i64 {
+  return (o ?? 7).as<i64>()
+}

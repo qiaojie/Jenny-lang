@@ -1,0 +1,8 @@
+// M05 模块限定常量解引用 *lib.K（非引用 i64）：FC-9 报 E0345，零 TyCoverageError
+// expect: E0345
+module case
+import lib
+
+fn bad() -> i64 {
+  return 1 + *lib.K
+}

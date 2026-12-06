@@ -1,0 +1,7 @@
+// M11 配对 .jni/.jn（以 .jni 为入口）：.jn 体 return *7（非引用解引用）须报 E0345（FC-9）
+// expect: E0345
+module case
+
+pub fn pick(c: bool) -> i64? {
+  return *7
+}
