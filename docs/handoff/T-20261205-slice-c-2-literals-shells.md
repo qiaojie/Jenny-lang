@@ -48,3 +48,13 @@
 5. 导出副本上执行设计卡 §5.4 `C-2` 全部撤回变异 **`M2-1`～`M2-5`**（外加 `D349` 撤回刀），全部精准变红并记入日志；
 6. 日志逐号回填 `FC-1`～`FC-4`、`FC-6`～`FC-9`、`FC-11`（`CastExpr`）、`FC-12` 的 `文件:行号` 及 `patch_census.py` 实测；
 7. `node tools/preflight.ts --task T-20261205-slice-c-2-literals-shells --base develop` 退出码 `0`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-06）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】同意把 E0345-N376～N379 迁到 E0313-N31～N34，并把 H11_tuple_i64_to_f64/{s2a,s2b,s2c}.jn 纳入 S-3 白名单与 impact-predict。裁断依据：铁律 1 对应的现行规范 R02 §1.1 第 4 条（浮点字面量出现在整数上下文报 E0313）；设计卡 §4 FC-3 明文“稳定报 E0313，守住 SH/*/mix_cont_bad 与 S2 反例”，而 S2 指 G-41 Q3 的 S2，包含数组形式 s2a/s2c，比 §5.1 白名单里“壳内（如 s03）”的概括写法更具体；Q1 决策单的理由本身就是“报错码统一”，只是错误码变化，接受集合不变。执行要求：① solver_diff 的 S-3 白名单逐文件列出 s03、s2a、s2b、s2c 和 4 条迁移语料，不用通配；② 迁移后的文件头 spec 行改引 R02 §1.1 第 4 条与 S-3（Q1=A），expect 改为 E0313，旧的 E0345-N376～N379 文件删除，不留重复；③ 编号先给迁移语料（N31～N34），新增的 s03 与 D349 f1～f3 语料从 E0313-N35 起顺延，避免撞号；④ 在任务日志“需留意事项”中注明，这些用例在 G-41 时期写成 E0345 是 FlexMask 的实现产物，不是用户裁定的结果。
+- 【确认项 2 答复：放行，附条件】同意 callArgTys、instantiateSig 步骤 3b、inferCtorFieldArg 和变体 ConstructExpr 改用 solver.ts 的只读探阶段 SolveSession + InferTy + unifyJoin 衔接，作为过渡，待 C-3 整体切入单趟实例化。条件：① 探阶段不写 e.ty/e.inst，所有写入走 effect()，并受 probing() 屏蔽；不新增 Map 旁注表或模块级可变状态，patch_census 的 T 维持 4、K 维持 0；② E0312-P11 与 G-41 H06 gen_l/gen_r（`id2(1, 2.5)` 推为 f64、`P { a: 1, b: 2.5 }` 顺序无关、E0339-N191）必须在 solver_diff 中零差异，任何 callInst/ctorInst 结果漂移都算白名单外差异，直接阻断。
+- 【确认项 3 答复：放行】commitSession 把 slot.coerce 与 pendingCoerces 合并成每个节点只写一次。请在 solver_tests（E47）补 1 条单元用例：同一叶子同时有 ToDyn 与 InferNullable/NullLift，断言只写入一次、无覆写，且 FC-2 不误报；任务日志单列 H13/H20 在 solver_diff 下的逐节点对拍结论。
+- 【撤回变异补充】M2-6（D349 撤回刀）须同时令 if（f1）、if+??（f2）、match+??（f3）三条单分支语料全部变红。M2-4 的两种撤回方式（宽化为 f64、退回 E0345）各实施一次并分别记录，宽化那种还须令迁移后的 E0313-N31/N32（数组孪生）变红。
+- 【交接单条款裁断】交接单 §2 第 3 条“不修改 docs/design/specs/”指规范卷正文。如果 regress --catalog 一致性检查要求同步，允许在 docs/design/specs/tests/regression_catalog.md 只更新 E16 一行的语料计数与说明（属 docs(regress) 范畴），不改该目录下任何规范正文与历史记录。
