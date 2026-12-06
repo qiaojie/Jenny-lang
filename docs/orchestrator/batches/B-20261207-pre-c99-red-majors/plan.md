@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
+| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：已完成 C99 后端开工前的最后两项严重内存安全缺陷（视图逃逸进堆上 GC 对象、常量泛型结构体上的方法所有权与借用检查失效）及后置条件返回可变视图时锁被提前释放的问题，三处均为根本修复，没有引入任何临时补丁或平行判定表。全部 48 项编译器全量回归、3000 轮新种子常规与高压模糊测试、以及 5 项撤回变异自检均已实测通过且零健全性缺陷，现已移交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m35s · 测试耗时 11m9s · Token 401.0k（in 320.0k / out 81.1k / think 19.3k / cache 15.89M） · 2 轮
 - **相关产出**：提交 `01f4d5a1` · [docs/log/tasks/T-20261207-pre-c99-red-majors.md](../../../log/tasks/T-20261207-pre-c99-red-majors.md) · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-07 08:54:27 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 eeb03cf4 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261207-pre-c99-red-majors。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
+- **相关产出**：提交 `5ed7bce2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-pre-c99-red-majors · C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 58m23s（Agent 47m13s + 测试 11m9s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 58m34s（Agent 47m13s + 测试 11m21s）
 - **累计 Token 与费用**：agy 1.01M · claude 2.06M ($1.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-pre-c99-red-majors.md) · [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [详细流水](runs/T-20261207-pre-c99-red-majors.md)
 - **需你留意的任务事项（共 4 项）**：
