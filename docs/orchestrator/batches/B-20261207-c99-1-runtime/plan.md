@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -20,7 +20,13 @@
 <!-- ORCH:BEGIN:issues_index -->
 > 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
 
-（暂无）
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261207-c99-1a-rt-core | 完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux ：本单 T-20261207-c99-1 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P02 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32  | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P03 | T-20261207-c99-1a-rt-core | claude 撞上额度上限（You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P04 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P05 | T-20261207-c99-1a-rt-core | 验收线退回：F2：compiler/tests/c99_rt/run_tests.ts 的消毒器档加 -fno-sanitize-recover=all，建议驱 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -28,7 +34,9 @@
 <!-- ORCH:BEGIN:decisions_index -->
 > 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-（暂无）
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | T-20261207-c99-1a-rt-core | 运行异常：完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux  | 已拍板 | 选 A：宿主机已装好 clang/gcc/32位库，且工作分支已合入最新 develop（libjenny_rt 目录迁至顶层  | [decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -51,11 +59,99 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+#### 任务 T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-12-07 01:48:34 +09:00）
+
+- **做了什么**：本单第 0 步的设计卡已经写完并提交，把全部 32/64 位结构体布局、6 槽虚表头修正、16 条失败关闭防线和回归测试方案都梳理清楚了。但在检查运行环境时发现，当前执行任务的 Linux 宿主机没有装系统版 clang 或 gcc，也没有 32 位运行库和内存消毒器库，只有 Lean 4 自带的精简 clang，没法直接满足 32 位原生测试和消毒器要求。建议你先在这台机器装好 clang、gcc 和 32 位 multilib 库再放行，这样后面整条 C99 后端流水线都能一次跑通。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m40s · 测试耗时 0s · Token 442.3k（in 390.6k / out 51.7k / think 30.0k / cache 6.25M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 2：人工决策 Q1（选 C）（2026-12-07 01:49:51 +09:00）
+
+- **做了什么**：用户拍板选择 C（hold）：暂挂本单（HOLD），待环境准备妥当后再恢复。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-12-07 02:04:54 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：宿主机已装好 clang/gcc/32位库，且工作分支已合入最新 develop（libjenny_rt 目录迁至顶层 runtime/c99/ 并启用 regress_only），请按最新交接单同步更新第 0 步设计卡中的路径后继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-1-runtime/decisions/T-20261207-c99-1a-rt-core_Q1.md](decisions/T-20261207-c99-1a-rt-core_Q1.md)
+
+#### 步骤 4：第 0 步：触点扫描与设计卡（2026-12-07 02:07:53 +09:00）
+
+- **做了什么**：按 Q1 拍板结果，已在这台 Linux 宿主机上实测验证新装好的 clang 18、gcc 13、32 位原生编译和全套内存消毒器全部能正常编译运行。同时已把第 0 步设计卡里的目录全部同步迁到顶层 runtime/c99，并对齐了新的定向回归开关和全部 32/64 位结构体布局防线。现在没有任何待用户裁定项，已提交最新设计卡，可直接交给验收线做第 0 步核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m45s · 测试耗时 0s · Token 67.9k（in 50.4k / out 17.5k / think 2.4k / cache 1.98M） · 2 轮
+- **相关产出**：提交 `f354ff01` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 5：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-07 02:12:02 +09:00）
+
+- **做了什么**：这一步只审 C 运行时的设计方案，还没有写代码。方案把要新建的文件、各结构体在 32 位和 64 位下的大小和对齐、16 条出错时一律拦下的防线，以及新回归门禁 E48 都写清了，并且和现行规范逐条对得上。字符串哈希的 6 组标准值我也独立算了一遍，结果一致，所以放行进入编码。附了几条补充要求：其中一个撤回测试原方案测不出“哈希为 0 时改成 1”这一步，要求拆成两刀分别测；另外在 Linux 编排机上测不了 Windows 32 位，日志里要如实写“未实测”，不能写成已证实。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.81M（in 58 / out 24.1k / think 15.5k / cache 2.66M） · $2.07 · 31 轮
+- **相关产出**：提交 `c733faa8` · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 6：编码与自检（2026-12-07 02:38:45 +09:00）
+
+- **做了什么**：已完成 C99-1a（libjenny_rt v1 核心底座与非 GC 同步存储域 RT-01~07 + RT-12a + 32/64 位 C 单测 E48），实现提交 13f4ba3c、收尾文档提交 3d49b3e4。新建顶层纯 C 运行时 runtime/c99/（10 文件）、独立 C 单测 runtime/c99/tests/（7 文件）及 TS 驱动 compiler/tests/c99_rt/run_tests.ts，在 compiler/tools/regress.ts 与 regression_catalog.md 登记常驻门禁 E48，并同步 RT-Vol.2 v2.1→v2.2（§3.1 6 槽 jn_vtable_hdr_t 对齐 R03 §2.2）与 runtime/README.md L16。提交态 node tools/orchestrator.ts verify 通过（215.8s：定向回归 E19/E37/E43/E48 4/4、--catalog 314/314 一致、impact_scan 通过、patch_census S=78 F=29 T=5 R=243 W=127 K=47 G=12）。E48 在 Linux 编排机上 clang 18.1.3 与 gcc 13.3.0 均 7/7 通过（含 64/32 位 -m32、ST1/ST0、prune0+nm 零符号残留、prod_abort 真实子进程、ASan+UBSan），-Wall -Wextra -Werror 全档 0 警告且 clang ASan+UBSan+LSan 0 泄漏；git archive 导出副本 5 刀撤回变异（M1a/M1b/M2/M3/M4）5/5 精准变红。状态：🔎 自检通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m59s · 测试耗时 3m36s · Token 465.1k（in 340.3k / out 124.8k / think 18.8k / cache 7.94M） · 3 轮
+- **相关产出**：提交 `3d49b3e4` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 7：主控预检与定向回归（--only E19,E37,E43,E48）（2026-12-07 02:40:19 +09:00）
+
+- **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1a-rt-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m23s
+- **相关产出**：提交 `0c1c8650`
+
+#### 步骤 8：独立验收与对齐基准（额度上限，自动等待）（2026-12-07 02:42:34 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-07 03:15:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 9：独立验收（REWORK）（2026-12-07 03:35:03 +09:00）
+
+- **做了什么**：这一单用纯 C 写出了运行时底座：内存分配、字符串、错误与故障处理、帧栈、Arena 和句柄表。我按规范独立写了 21 组对抗测试，在 clang/gcc、64/32 位、单/多线程和内存消毒器下运行，实现本身没有发现错误。退回的原因是新加的 E48 门禁有漏洞。第一，未定义行为检测档报错后程序仍正常退出，往代码里故意埋一个整数溢出，门禁照样全绿。第二，句柄表销毁期间“归还借用时不得补做析构”这条规则没有测试锁住，撤回这段逻辑后测试也全绿。第三，64 位正式构建会冒出一条编译警告。这三处都是小改动，交回实施线补齐即可。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m19s · 测试耗时 1m50s · Token 12.87M（in 120 / out 83.0k / think 23.5k / cache 12.57M） · $5.94 · 60 轮
+- **相关产出**：提交 `02add20f` · [docs/tests/2026-12-06_c99_1a_rt_core_acceptance.md](../../../tests/2026-12-06_c99_1a_rt_core_acceptance.md) · [docs/tests/2026-12-06_c99_1a_rt_core_probes/README.md](../../../tests/2026-12-06_c99_1a_rt_core_probes/README.md)（共 7 个探针文件） · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-07 03:44:40 +09:00）
+
+- **做了什么**：本轮返工彻底补齐了独立验收指出的三处门禁与测试锁缺口：把只供测试用的帧栈释放函数移入测试宏保护消除 64 位默认生产编译警告，并新增全模块生产配置严警告与符号隔离门禁档；给消毒器档补上不可恢复选项与错误日志扫描，实测注入有符号溢出能精准判红；补齐句柄表域销毁期间活守卫防御跳过与归还不析构的全部单测锁。现在 clang 和 gcc 均 8 档全过，验收线 68 项留出探针也全部通过，已提交并待复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m16s · 测试耗时 3m12s · Token 105.2k（in 84.1k / out 21.1k / think 5.8k / cache 4.70M） · 4 轮
+- **相关产出**：提交 `2b0a1983` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 11：主控预检与定向回归（--only E19,E37,E43,E48）（2026-12-07 03:45:53 +09:00）
+
+- **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1a-rt-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m6s
+- **相关产出**：提交 `2f9bf984`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
-*尚未产生结果。*
+#### T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h17m（Agent 1h5m + 测试 11m7s）
+- **累计 Token 与费用**：agy 1.08M · claude 16.01M ($8.62)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
+- **需你留意的任务事项（共 6 项）**：
+  - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64 位与 32 位（-m32，含 JN_ALIGN8 与全部 offsetof/sizeof _Static_assert）及 ASan+UBSan+LSan 全绿。
+  - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按现行规范 R02 §1.5 / R11 §1.2 / RT-Vol.3 §1.1（8+P=12B / 8+2P=16B）实现与 _Static_assert 锁定，未越权修改计划文档。
+  - RT-Vol.2 升级至 v2.2 并同步 runtime/README.md L16，卷首已注明 P-12 §3.1 RT-04（L99）仅作 4 字段概览，本单未改 P-12、RT-Vol.1（L115 旧名 __jn_fnv1a32_nonzero 归 P-40 落地单同步）及 RT-Vol.2 §2.1（FaultCode 17 项剔除 v0.4/jrt 后余 15 项含 OS 级 STACK_OVERFLOW）。
+  - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64/32 位（-m32）、全模块默认生产 -Werror 及不可恢复 ASan+UBSan 全绿。
+  - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按正式规范 R02 §1.5 / R11 §1.2（12B / 16B）锁定，未越权修改计划文档。
+  - RT-Vol.2 v2.2 与 runtime/README.md L16 已同步 6 槽 vtable 并注明 P-12 §3.1 RT-04 L99 仅作 4 字段概览，本单未改 P-12、RT-Vol.1 与 RT-Vol.2 §2.1。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32 位测试全绿”，但编排批次跑在 Linux 宿主（Q1 决策 A 只装了 Linux -m32 工具链），环境上做不到；处理方式：在 step0_notes 裁定以 Linux -m32 作 32 位实测依据，Windows 档如实写“未实测、待用户复验”。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源、配对 .jni/.jn；SOP 只给了“纯工具或工程脚本”的映射口径，没有“纯 C 运行时库”的口径。处理：按 §3 精神自拟映射（直接 API、真实上限、跨模块重入、构建配置矩阵、失败关闭子进程），写在报告 §5。
+
+#### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
+- **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->

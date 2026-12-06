@@ -1,7 +1,7 @@
 # 运行期设计 · 02：同构错误注册表、三级故障拆除与三族类型描述符运行时（Error, Fault & Type Descriptors Runtime）
 
 > **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障拆除引擎、`RT-04` 三族类型描述符与多态分派、`RT-12a` 契约自愈遥测）
-> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
+> **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；2026-12-07 `C99-1a` 同步修正 §3.1 `jn_vtable_hdr_t` 头部为 6 槽以严格对齐现行规范 [`R03` §2.2](../reference/03_traits_and_generics.md)——注：`P-12 §3.1 RT-04`（L99）仅作 4 字段概览，字段顺序与槽位一律以 `R03 §2.2` 及本卷 §3.1 为准；前期修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-0`/`C99-1` 单线程同步底座；§1.3 `ErrorTrace` 与 §2.2 并发子纤程/锁中毒分支由 `JENNY_RT_ENABLE_FIBER` 门控留至 `v0.4`）
 > **关联语言规范**：[`R03` §2–§3](../reference/03_traits_and_generics.md)、[`R04` §1–§6](../reference/04_errors_and_effects.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`C01` §1.5/§11](../candidate/01_concurrency_and_fiber.md)
 
@@ -91,12 +91,14 @@ typedef struct jn_cleanup_frame {
 早期草案将虚表、泛型字典与 GC 追踪塞入单一结构，现严格按现行规范拆分为三族各司其职的 `.rodata` 常量表：
 
 ```c
-// 1. dyn Trait / mut dyn Trait 虚表公共头（R03 §2.1-§2.3，槽 0..3 固定，槽 4.. 为 Trait 方法指针）
+// 1. dyn Trait / mut dyn Trait 虚表公共头（R03 §2.2，头 0..5 固定，6.. 为 Trait 方法槽）
 typedef struct jn_vtable_hdr {
-    uint64_t type_id;               // 64-bit 复合 FNV-1a 指纹（支撑 `is Concrete(b)` 单指令比较向下转型）
-    size_t   size;                  // sizeof(Concrete)
-    size_t   align;                 // alignof(Concrete)
-    void   (*drop_fn)(void* self);  // 供 heap dyn Trait 析构与消费转型使用（TrivialCopy 为 NULL）
+    uint64_t type_id;                                                 // 头 0: 64-bit 复合 FNV-1a 指纹（支撑 `is Concrete(b)` 单指令比较向下转型）
+    void   (*drop_fn)(void* self);                                    // 头 1: 供 heap dyn Trait 析构与消费转型使用（TrivialCopy 为 NULL）
+    uint64_t size;                                                    // 头 2: sizeof(Concrete)
+    uint64_t align;                                                   // 头 3: alignof(Concrete)
+    void   (*trace_fn)(void* self, void (*visit)(void* gc_obj));      // 头 4: MayContainStrongGc 标记遍历（无 gc 时为 NULL）
+    void   (*detach_fn)(void* self, void (*detach)(void** gc_slot));  // 头 5: MayContainStrongGc 拆边清槽（与 trace_fn 同为空或非空）
 } jn_vtable_hdr_t;
 
 // 2. Debug / @dynamic 字典传递模式十元组类型描述符（严格逐槽对齐 R03 §3.2 槽位 0..9！）
