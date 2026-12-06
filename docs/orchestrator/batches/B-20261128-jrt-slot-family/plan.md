@@ -48,7 +48,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第三张 **B2b**（你 2026-11-27 拍板 `B-3step`，并定“B2a 合入后再起草”）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带完整第 0 步，实施 90 分钟、验收 60 分钟。
+本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第三张 **B2b**（你 2026-11-27 拍板 `B-3step`，并定“B2a 合入后再起草”）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带完整第 0 步，实施 90 分钟、验收 60 分钟。
 
 **开跑前置：** B2a（`B-20261127-jrt-strict`）已合入，已满足。
 
@@ -73,7 +73,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
-- 计划：[加固方案 §2 B2a / B2b](../../../plan/2026-11-27_wave1_tail_hardening_plan.md)
+- 计划：[加固方案 §2 B2a / B2b](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md)
 - 输入：[B2a 任务日志“B2b 输入”](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md)、[B2a 验收报告](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

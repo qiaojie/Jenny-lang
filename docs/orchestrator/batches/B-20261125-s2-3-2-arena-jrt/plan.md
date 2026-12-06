@@ -65,9 +65,9 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的 **`S2.3-2` Arena 运行时**。检查器已经按 P-35 接受 Arena 程序（`S2.3-0`～`S2.3-1d` 已合入），但参考执行 `jrt` 里还完全没有 Arena，这些程序目前一律“不可执行”。本批让它们按规范真正跑起来。
+本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) Wave 1 的 **`S2.3-2` Arena 运行时**。检查器已经按 P-35 接受 Arena 程序（`S2.3-0`～`S2.3-1d` 已合入），但参考执行 `jrt` 里还完全没有 Arena，这些程序目前一律“不可执行”。本批让它们按规范真正跑起来。
 
-量比较大，拆成两单串行，两单都含**第 0 步先审方案再写**，共用一张结构设计卡 `docs/plan/s2_3_2_arena_jrt_design.md`（参照 `S2.2-3` 句柄运行时的先例）。实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。第 1 单实施时限放宽到 120 分钟，第 2 单 90 分钟，验收都是 60 分钟。基线探针在 [`docs/tests/2026-11-25_s2_3_2_baseline/`](../../../tests/2026-11-25_s2_3_2_baseline/README.md)：4 个探针检查器全部放行，`jrt` 全部拒绝执行。
+量比较大，拆成两单串行，两单都含**第 0 步先审方案再写**，共用一张结构设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（参照 `S2.2-3` 句柄运行时的先例）。实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。第 1 单实施时限放宽到 120 分钟，第 2 单 90 分钟，验收都是 60 分钟。基线探针在 [`docs/tests/2026-11-25_s2_3_2_baseline/`](../../../tests/2026-11-25_s2_3_2_baseline/README.md)：4 个探针检查器全部放行，`jrt` 全部拒绝执行。
 
 #### 任务 1：`T-20261125-s2-3-2a-arena-jrt-runtime` —— 让 Arena 程序按规范跑起来
 
@@ -315,7 +315,7 @@
   - G-35 and G-36 are still pending; G-37 awaits a user ruling, and temporary measure T14 retires once it is ruled on.
   - Two checker strictness observations remain unclassified (p.get_mut()?.bump() reports E0106; `is null` on an arena pointer reports E0345), and E0329-P5 is still exec: skip.
 - **流程摩擦（供后续优化流程，共 10 项）**：
-  - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/archive/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/spec_gap_ledger.md 的既有 §4 统计要求与表格行数一致，但 G-34 落地后统计仍滞留在合计 33；本次登记 G-35/G-36 时一并按表内实际 36 条做了校准并在标题注明。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施 SOP 规定待裁定项“未决不动相关代码”，G1 也要求“有待裁定项时已得到回复”；但编排器第 0 步核对的 PASS / PASS_WITH_NOTES 路径会直接进入编码，没有收用户对设计卡 §10 A1～A6 答复的环节。我改用 NEED_HUMAN，把裁定项和返工清单一并交给用户。
   - 【流程摩擦·agy-code·编码与自检】清理 26 条 S2.3-2 exec: skip 时发现 E0329-P5/pa/pkg.jni 仅声明 pub fn get 无 .jn 实现体（此前被 S2.3-2 skip 掩盖），gen.ts 对无实现体的纯 .jni impl 方法未登记不可执行桩导致 E23 ref_exec 误报类型健全性缺陷（illtyped）；已在 gen.ts 补纯蓝图方法 Unrunnable 桩并将 E0329-P5 按 E0207-P24 惯例标为非 Arena 纯 .jni 蓝图跳过

@@ -14,7 +14,7 @@
 2. **`compiler/tools/impact_scan.ts` 双树缓存 + 2 核分片**：
    - 新增 `--cur-cache <dir> --cur-key <key>` 与 `--jobs <N>`（默认 `Math.max(1, Math.min(2, availableParallelism()))`）；基准/当前缓存目录保留上限升至 24 并按命中刷新 mtime（LRU）。
    - 当一侧全命中（常见：基准缓存命中）且另一侧待检文件 `>= 32` 时，按轮转分片起 `jobs` 个子进程并发检查，输出与单进程严格一致。
-   - 共享叶子模块 [`tools/lib/neutral_paths.ts`](../../tools/lib/neutral_paths.ts) 统一 `isRegressNeutralPath`、`isImpactNeutralPath` 与 `impactTreeKey(root, rev)`（`git ls-tree -r -z` 过滤中性文档后取 SHA-256），使 `C1 → C2` 纯日志/交接单提交与纯文档基准合入都保持 `impactTreeKey` 不变、`impact_scan` 双树全命中。
+   - 共享叶子模块 [`tools/lib/neutral_paths.ts`](../../../tools/lib/neutral_paths.ts) 统一 `isRegressNeutralPath`、`isImpactNeutralPath` 与 `impactTreeKey(root, rev)`（`git ls-tree -r -z` 过滤中性文档后取 SHA-256），使 `C1 → C2` 纯日志/交接单提交与纯文档基准合入都保持 `impactTreeKey` 不变、`impact_scan` 双树全命中。
 3. **`formalCacheUsable` 与 `impact` 缓存放宽中性合入失效**：
    - `formalCacheUsable(wt, headCommit, tip)` 改为按两棵树净 diff 全属 `isImpactNeutralPath` 判定（允许线性中性文档提交及仅带入中性文档的合并提交；触及任意代码/规范/台账/formal/`.jn`/`.jni`/`.toml` 或 git 出错均失败关闭）。
    - `computeAcceptanceFacts` 的 `impact` 缓存复用放宽为：`mergeBase` 相等或两基准间全中性、且 `headCommit..tip` 全中性且未改本单任务日志 `docs/log/tasks/<id>.md`（防 `impact-predict` 变动绕过）。

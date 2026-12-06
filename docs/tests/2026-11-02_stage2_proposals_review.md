@@ -4,7 +4,7 @@
 > **范围**：批次 2 的 P-20、P-07、P-16、P-04、P-01、P-05、P-06、P-03 后半（§3、§5），以及标了阶段 2 的 P-18 v2、P-19
 > **基线**：`0f50948`（S1.6 准出后）
 > **方式**：通读提案全文，逐条对照现行规范、[next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[next/10](../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md) 与编译器核实。本轮是纸面评审，没有写实现探针。
-> **结论**：**10 份都不能原样合入。** 没有一份需要整体否决，但 P-16 与阶段 2 的泛型模型有结构性冲突，应移出阶段 2。合入路线见 [`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md)。
+> **结论**：**10 份都不能原样合入。** 没有一份需要整体否决，但 P-16 与阶段 2 的泛型模型有结构性冲突，应移出阶段 2。合入路线见 [`stage2_proposal_integration_plan.md`](../plan/archive/stage2_proposal_integration_plan.md)。
 
 ---
 

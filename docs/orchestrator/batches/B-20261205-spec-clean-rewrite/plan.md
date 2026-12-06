@@ -52,7 +52,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批做什么**：按已验收合入（`9133f4bb`）且您于 2026-12-05 全选 A 拍板的 [`spec_clean_outline_and_mapping.md`](../../../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7`），在全新目录 `docs/design/specs/reference/`（4 篇 17 章正式语言参考 `R01`–`R17`）与 `docs/design/specs/candidate/`（2 卷远期候选 `C01`–`C02`）中分 4 单完成净版正式规范誊写，彻底消除删除线、补丁墙与重复章节，把括号/脚注中的有效边界规则扶正为一等正文明文，并一次性拆清正式章中剩余的 3 处 `G-05` 混写示例代码块、在 `R10 §2` 顺手修正 `G-55` 措辞冲突。
+- **这批做什么**：按已验收合入（`9133f4bb`）且您于 2026-12-05 全选 A 拍板的 [`spec_clean_outline_and_mapping.md`](../../../plan/archive/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7`），在全新目录 `docs/design/specs/reference/`（4 篇 17 章正式语言参考 `R01`–`R17`）与 `docs/design/specs/candidate/`（2 卷远期候选 `C01`–`C02`）中分 4 单完成净版正式规范誊写，彻底消除删除线、补丁墙与重复章节，把括号/脚注中的有效边界规则扶正为一等正文明文，并一次性拆清正式章中剩余的 3 处 `G-05` 混写示例代码块、在 `R10 §2` 顺手修正 `G-55` 措辞冲突。
 - **为什么按 `4 → 2 → 1 → 3` 串行且不跑第 0 步**：
   1. `Spec-Clean-4` 先落地 4 份机读真值源章（`R14`–`R17`）与 2 份候选卷（`C01`–`C02`），接着 `Spec-Clean-2` 落地公理/存储卡片/所有权/视图（`R06`–`R09`），再落 `Spec-Clean-1` 语言基础（`R01`–`R05`），最后由 `Spec-Clean-3` 落地动态存储域与单线程 GC（`R10`–`R13`）并合拢全套 17 章零债复核；
   2. 这样后面的章节在落盘瞬间，卷首和正文引用的前置章节链接就全部真实存在；引用尚未落盘的后续章节则统一写纯短代号（如 `` `R11 §6` ``），保障每单的 `spec_audit --check-file --zero-debt` 与 `docs_audit --all` 当场 100% 绿灯；

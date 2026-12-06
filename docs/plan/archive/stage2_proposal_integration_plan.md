@@ -1,9 +1,9 @@
 # 阶段 2 提案分阶段并入规范计划
 
 > **状态**：🔄 进行中（2026-11-02 起草；批次 2A 已独立验收通过，批次 2B、2B′ 文本已复审通过，待实施）。
-> **2026-11-10 核对**（验收线）：批次 2B、2B′ 仍未合入（next/05 里没有 `handle(own)`，next/04 里 `arena []T` 仍只是附录 B 第 22 条的候选登记），除 P-07 §3.4（语句级 `@safe`）已拍板外，两批都没有整案拍板记录，合入前须用户确认；§4 的修订任务里 P-01 `v2` 已完成（§2–§3 已合入），P-04 `v4`、P-05 `v3`、P-06 `v2`、P-03 `v4`、P-18 `v3` 都还没有修订；其中 P-04 属批次 2C，卡阶段 2 准出。逐份状态见[提案总索引](../design/specs/proposal/README.md) §1、§4。
-> **依据**：[阶段 2 提案统一评审](../tests/2026-11-02_stage2_proposals_review.md)
-> **所属**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.3
+> **2026-11-10 核对**（验收线）：批次 2B、2B′ 仍未合入（next/05 里没有 `handle(own)`，next/04 里 `arena []T` 仍只是附录 B 第 22 条的候选登记），除 P-07 §3.4（语句级 `@safe`）已拍板外，两批都没有整案拍板记录，合入前须用户确认；§4 的修订任务里 P-01 `v2` 已完成（§2–§3 已合入），P-04 `v4`、P-05 `v3`、P-06 `v2`、P-03 `v4`、P-18 `v3` 都还没有修订；其中 P-04 属批次 2C，卡阶段 2 准出。逐份状态见[提案总索引](../../design/specs/proposal/README.md) §1、§4。
+> **依据**：[阶段 2 提案统一评审](../../tests/2026-11-02_stage2_proposals_review.md)
+> **所属**：[`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §4.3
 > **流程**：AGENTS §3.3（提案 → 拍板 → 同批落地 → 验收），实施与验收分线（总计划 §3.4）
 
 ---
@@ -47,7 +47,7 @@
 | 内建与诊断 | next/10、next/08（`E0221`、`E0301`、`W0301` 描述） |
 | 语料迁移 | 35 号 A10-P1、A11-N2，语料中涉及 `handle` 的 7 个文件 |
 
-**前置**：[P-20 v3.1](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审；R1 修复（`raise` 等受控出口）已通过增量复验（提案附录 E）。
+**前置**：[P-20 v3.1](../../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审；R1 修复（`raise` 等受控出口）已通过增量复验（提案附录 E）。
 
 **验收**：S2.2 按新语义实现并翻转语料，`jrt` 覆盖主柄析构撞 guard 的延迟析构、`Deferred` 表项与严格模式。
 
@@ -60,7 +60,7 @@
 
 ### 批次 2B′：`arena []T` 取代冻结 `Vec`（S2.3 之前）
 
-[P-07 §3.3](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)，由 P-20 §6.3 拆出。
+[P-07 §3.3](../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)，由 P-20 §6.3 拆出。
 
 | 内容 | 触点 |
 | :--- | :--- |
@@ -68,7 +68,7 @@
 | `arena []T`，裁撤冻结 `Vec` 与非平凡对象 | P-07 §3.3.5 全部触点 |
 | 语句级 `@safe` 与消警范围 | P-07 §3.4.7 全部触点 |
 
-**前置**：P-07 §3.3 与 [37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审通过（P-07 附录 A）。
+**前置**：P-07 §3.3 与 [37 号](../../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审通过（P-07 附录 A）。
 
 **验收**：S2.3 翻转语料，别名写的反例进语料，AST 节点复制成本实测回填。
 
@@ -124,9 +124,9 @@
 
 ## 5. 用户裁定（2026-11-02，全部已定）
 
-见[评审报告 §6](../tests/2026-11-02_stage2_proposals_review.md)：隐式退化取消；主柄析构撞 guard 记轻微级并延迟析构；字符串位域 2 位；`rc_only` 泄漏登记为 A10 受控例外；`isize` 可移植性先接受；`struct` 默认按对齐重排、直接 `gc` 指针相邻；P-16 移出阶段 2；提案不预占码号。
+见[评审报告 §6](../../tests/2026-11-02_stage2_proposals_review.md)：隐式退化取消；主柄析构撞 guard 记轻微级并延迟析构；字符串位域 2 位；`rc_only` 泄漏登记为 A10 受控例外；`isize` 可移植性先接受；`struct` 默认按对齐重排、直接 `gc` 指针相邻；P-16 移出阶段 2；提案不预占码号。
 
-补充裁定见[评审报告 §7.7](../tests/2026-11-02_stage2_proposals_review.md)：`arena(mut)` 只写字段；接受弱柄 `Eq` 单调跳变；`arena []T` 拆到 P-07；钩子效果计入持有函数。
+补充裁定见[评审报告 §7.7](../../tests/2026-11-02_stage2_proposals_review.md)：`arena(mut)` 只写字段；接受弱柄 `Eq` 单调跳变；`arena []T` 拆到 P-07；钩子效果计入持有函数。
 
 ## 6. 指标
 

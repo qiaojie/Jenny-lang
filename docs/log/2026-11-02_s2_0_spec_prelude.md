@@ -1,6 +1,6 @@
 # 开发日志：阶段 2 · `S2.0` 规范前置（2026-11-02）
 
-- **计划**：[`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md) 批次 2A
+- **计划**：[`stage2_proposal_integration_plan.md`](../plan/archive/stage2_proposal_integration_plan.md) 批次 2A
 - **依据**：[阶段 2 提案统一评审](../tests/2026-11-02_stage2_proposals_review.md) 与用户 8 项裁定
 - **分支**：`S2.0`
 

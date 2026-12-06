@@ -3,7 +3,7 @@
 - **任务：** `T-20261201-s2-6-2a-lower-layer`（批次 `B-20261201-s2-6-2a-lower-layer`）
 - **验收方：** `claude-acceptance`（2026-12-01）
 - **验收对象：** `451f8bc1`（实现提交 `f9150afb`），对照 merge-base `5a59e62f`，改动 16 个文件
-- **依据：** [交接单](../handoff/T-20261201-s2-6-2a-lower-layer.md)、[设计卡 v3](../plan/s2_6_lower_layer_design.md) §3.1～§3.3、§3.5 第 5 条、§4.5、§6、§7.2、[验收 SOP](../rules/acceptance_sop.md)
+- **依据：** [交接单](../handoff/T-20261201-s2-6-2a-lower-layer.md)、[设计卡 v3](../plan/archive/s2_6_lower_layer_design.md) §3.1～§3.3、§3.5 第 5 条、§4.5、§6、§7.2、[验收 SOP](../rules/acceptance_sop.md)
 - **结论：** 待用户裁定（`NEED_HUMAN`，`SPEC_RULING`）。四文件骨架、`GcTypeDesc` 契约、11 个迁移函数、无名临时计划与 S2.5 守卫点位都核对通过；但发现 **trait 默认方法体整体没有被 `lower/` 降级**（没有影子帧计划、守卫报告漏点位、内部闭包也没有计划），而设计卡没有规定默认方法按 impl 逐份展开时计划该怎么挂键、`Self` 怎么表示，需要用户先定修法。另有 1 项局部实现偏差（F2）和 1 项测试缺口（F3），修法清楚，随返工一并做。
 
 ---

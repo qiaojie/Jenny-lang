@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261127-s2-4-prep-cleanup`，一单。**等 `P-29`（`T-20261126-p29-tuple-step1`）合入 `develop` 后再运行本批**：两单都改 `decl_check` 的泛型 / 元组定型与 `gen.ts`，P-29 还引入内建参数包 `Tuple<...T>`。可与 `G-41`（字面量定型）、`S2.4-0`（纯文档）并行。
-- **所属波次：** Wave 2 开工前置（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §9.2 Q8，用户 2026-11-27 拍板 A：S2.4 前单立一张轻量清障单，与 S2.4 主逻辑解耦）。
+- **所属波次：** Wave 2 开工前置（[排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) §9.2 Q8，用户 2026-11-27 拍板 A：S2.4 前单立一张轻量清障单，与 S2.4 主逻辑解耦）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261127-s2-4-prep-cleanup`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
@@ -54,7 +54,7 @@
 
 - 台账卡片 `D127`、`D232`、`D289`、`D291`；[P-33](../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md) 层 2 说明与 Q4；
 - next/01 §3.1 第 4 条、§4.1 第 4 条；next/00 §1.7.1；core/03 §3.4（语句级临时）；
-- [排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) W2-16、§9.2 Q8；
+- [排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) W2-16、§9.2 Q8；
 - [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5。
 
 ## 不做什么

@@ -4,7 +4,7 @@
 - **执行方**：`agy-code`（实施线，编码）
 - **状态**：🔎 自检通过，待独立验收
 - **工作分支**：`orch/T-20261205-spec-clean-2-memory`（对照基准：`develop` @ `b59ddab0`）
-- **权威方案与双向链接**：[`docs/plan/spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-2-memory.md`](../../handoff/T-20261205-spec-clean-2-memory.md)
+- **权威方案与双向链接**：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-2-memory.md`](../../handoff/T-20261205-spec-clean-2-memory.md)
 - **台账**：无需更新台账（本单拆清原 `core/02:430` 与 `core/03:247` 两处 `G-05` 混写块并推进 `G-05`，按交接单口径不改台账文件，留第 4 单 `Spec-Clean-Cutover` 统一关闭；首轮验收核查暴露的两处基线既有矛盾已由验收线登记为 [`G-56`](../../ledger/spec_gap_ledger.md) 与 [`G-57`](../../ledger/spec_gap_ledger.md)，详见文末“需留意事项（告知）”）
 
 ```json impact-predict
@@ -15,7 +15,7 @@
 
 ## 1. 做了什么
 
-严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md) §2.2、§3.2、§3.4、§3.5、§3.7、§3.13（`§5`、`§7.2` 同步现行节选）、§4 体例卡与 §7 拍板结论，在 `docs/design/specs/reference/` 新建第二篇全部 4 份正式章（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、已落地的 `R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账严格零改动）：
+严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.2、§3.4、§3.5、§3.7、§3.13（`§5`、`§7.2` 同步现行节选）、§4 体例卡与 §7 拍板结论，在 `docs/design/specs/reference/` 新建第二篇全部 4 份正式章（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、已落地的 `R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账严格零改动）：
 
 | 短代号 | 新建文件路径 | 行数 | 字节数 | 承接来源与核心要点 |
 | :---: | :--- | ---: | ---: | :--- |

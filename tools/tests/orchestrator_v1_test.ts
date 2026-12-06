@@ -622,7 +622,7 @@ async function case3(): Promise<void> {
   put(ep.work, "docs/handoff/" + TP + ".md", handoffText(TP));
   put(ep.work, BATCH_REL + "/batch.json", batchJson({ tasks: [{ id: TP, title: "仅规划提交", handoff_path: "docs/handoff/" + TP + ".md", step0_required: false, depends_on: [] }] }));
   put(ep.work, BATCH_REL + "/plan.md", planText([TP]));
-  put(ep.work, "docs/plan/s2_closure_execution_plan.md", "# S2 plan\n");
+  put(ep.work, "docs/plan/archive/s2_closure_execution_plan.md", "# S2 plan\n");
   put(ep.work, "docs/ledger/compiler.md", "# Ledger\n");
   put(ep.work, "MEMORY.md", "# Memory\n");
   commitIn(ep.work, "agy-acceptance", TP, "docs(handoff): 起草批次、交接单并同步执行计划与台账");
@@ -631,7 +631,7 @@ async function case3(): Promise<void> {
   const cp = ep.ctx();
   expect("批前规划提交重建状态必须为 PENDING，而非 MERGED", cp.state.tasks[TP]!.state === "PENDING", cp.state.tasks[TP]!.state);
   // 对照：纯文档任务完成时在交接单补了完成情况汇总（或产生任务日志）→ 正确判为已合入
-  put(ep.work, "docs/plan/s2_closure_execution_plan.md", "# S2 plan updated\n");
+  put(ep.work, "docs/plan/archive/s2_closure_execution_plan.md", "# S2 plan updated\n");
   put(ep.work, "docs/handoff/" + TP + ".md", handoffText(TP) + "\n## 完成情况汇总\n\n已完成。\n");
   commitIn(ep.work, "agy-code", TP, "docs(plan): 完成规划更新与汇总");
   G(ep.work, ["push", "-q", "origin", "develop"]);

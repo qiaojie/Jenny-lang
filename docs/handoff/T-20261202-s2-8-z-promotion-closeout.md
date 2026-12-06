@@ -8,7 +8,7 @@
   3. [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 三单（关 `D335`、`D337`、`D338` 等）已合入；
   4. （若已排入前置）[`T-20261202-fuzz-gc-fault-ops`](./T-20261202-fuzz-gc-fault-ops.md) 算子部分已合入；
   5. **`compiler.md` 中开放 🔴 Major 数量为 0**（若第 0 步检查发现仍有开放 🔴 Major，立即停单报 `NEED_HUMAN`）。
-- **所属计划：** [`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) §3.2 `S2.8-Z`、§4.1（`Q7 = A`、`Q9 = B`），吸收 [`2026-12-02_s2_8_0_inventory_acceptance.md`](../tests/2026-12-02_s2_8_0_inventory_acceptance.md) §5 第 2 条更正（补入 `ARENA_STALE_ACCESS`），以及 [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §6 Wave 3 出口判据。
+- **所属计划：** [`s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md) §3.2 `S2.8-Z`、§4.1（`Q7 = A`、`Q9 = B`），吸收 [`2026-12-02_s2_8_0_inventory_acceptance.md`](../tests/2026-12-02_s2_8_0_inventory_acceptance.md) §5 第 2 条更正（补入 `ARENA_STALE_ACCESS`），以及 [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §6 Wave 3 出口判据。
 - **分支和起点：** 编排器从全部前置合入后的最新 `origin/develop` 创建 `orch/T-20261202-s2-8-z-promotion-closeout`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** B 级（`next/08` 诊断码与故障状态列 `vnext → 现行` 翻转 + `diag-sync` + 三卷成熟度升格“现行”）。
@@ -26,7 +26,7 @@
    - 同批运行 `cd compiler && node src/jenny.ts diag-sync`，同步更新 `compiler/tests/diagnostics/run_tests.ts` 的状态断言表与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 `E2`/`E11` 基线计数。
 2. **三卷成熟度升格“现行”与里程碑收口**：
    - 将 [`next/07_stack_dynamic_alloc.md`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`next/05_handle_and_runtime_borrow.md`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)、[`next/04_arena.md`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) 卷首成熟度及 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) §2 对应行更新为 **`现行（v0.2 S2.8 升格）`**；
-   - 更新 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
+   - 更新 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
 
@@ -97,4 +97,4 @@
 - **实测要点**：主控 `regress --full --with-cli` 46/46（`E16x` 3115 × 6 遍差异 0）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `1038332003` fuzz 健全性 0/0、审计 0；`formal_lags = 0`；四域交叉五维留出探针 42 项全部符合（与 merge-base 基线逐行一致）；撤回变异 M1～M4 四刀精准变红（`E0335`、`BORROW_COUNT_OVERFLOW`、误翻 `E0208`、误翻 `DOMAIN_SEALED_ACCESS`）。
 - **修法性质**：状态翻转与 `diag-sync` 为根本（单一真值源）；`E11` 双向状态锁为根本测试锁；无 `TEMP(`、无临时措施。
 - **范围外新登记（基线既有，不计入本单）**：🔴 [`D381`](../ledger/compiler.md#d381)（`new gc` 构造 / 局部 `gc` 标注内层为视图结构体漏报 `E0203`，运行期 `STALE_REF`，归属 `gc` 域 `next/03`，建议 `M0.2.3` C99 开工前清零）；`G-55`（`next/07 §2` 第 4 条措辞残留）。
-- **留给合入后补改**：`docs/plan/s2_closure_execution_plan.md` §6.1 与 `docs/plan/s2_8_promotion_plan.md` 状态行改为“✅ 已验收（报告 2026-12-04_s2_8_z_promotion_closeout_acceptance.md）”、`MEMORY.md` §1 的“🔎 自检通过，待独立验收”与“全仓开放 🔴 Major 归零”按 `D381` 更正——`docs/plan/` 与 `MEMORY.md` 不在验收线可写范围，请 Wave 3 出口核对或主控收口时完成。
+- **留给合入后补改**：`docs/plan/archive/s2_closure_execution_plan.md` §6.1 与 `docs/plan/archive/s2_8_promotion_plan.md` 状态行改为“✅ 已验收（报告 2026-12-04_s2_8_z_promotion_closeout_acceptance.md）”、`MEMORY.md` §1 的“🔎 自检通过，待独立验收”与“全仓开放 🔴 Major 归零”按 `D381` 更正——`docs/plan/` 与 `MEMORY.md` 不在验收线可写范围，请 Wave 3 出口核对或主控收口时完成。

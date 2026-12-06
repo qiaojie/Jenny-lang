@@ -20,7 +20,7 @@
 ## 用户已定
 
 - **两个过渡窗口按推荐确认**（用户 2026-11-28）：① `KA` / `KB` 守卫窗口选 **A**——退役 `T15` 后照常放开执行，靠 `jrt` 检出对 `DEAD` 对象的访问（报 UAF）兜底，语料正例避开“借用期间别名覆写”，登记临时措施随 `S2.5` 退役并用锁定探针证明现在报 UAF；② 域结束残余对象——每个 `test` 域结束时主帧 LIFO 析构后仍存活的 `gc` 对象按失败报告，登记临时措施随 `S2.7` 退役，语料正例不构造强引用环。
-- **Wave 2 排雷两批拍板**（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §6、§9.2）：W2-1（v0.2 域结束：`jrt` 每个 `test` 各自一个 `JnGcHeapDomain`）、W2-2（v0.2 一律执行 `KA` / `KB`，不做静态消除，属 `S2.5`）、Q2（`*g = rhs` 原位整值覆写）、Q7（§8.4 复制型元素 `for` 脱糖随 `S2.4`，`UniqueMove` 元素的 `KB` 读登记随 `S2.5`）、Q8（`gc fn` / `gc dyn` 含向下转型 retain）、Q9（拆出 `compiler/runtime/gc_rt.ts`）。
+- **Wave 2 排雷两批拍板**（[排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) §6、§9.2）：W2-1（v0.2 域结束：`jrt` 每个 `test` 各自一个 `JnGcHeapDomain`）、W2-2（v0.2 一律执行 `KA` / `KB`，不做静态消除，属 `S2.5`）、Q2（`*g = rhs` 原位整值覆写）、Q7（§8.4 复制型元素 `for` 脱糖随 `S2.4`，`UniqueMove` 元素的 `KB` 读登记随 `S2.5`）、Q8（`gc fn` / `gc dyn` 含向下转型 retain）、Q9（拆出 `compiler/runtime/gc_rt.ts`）。
 - **`S2.4` 拆三单**（用户 2026-11-28）。
 - **`B1` 验收告知**（[报告](../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md)）：`gc_rc_guard_traces.json` 中 `targetSlice = S2.4` 的 10 条（`T01`～`T04`、`T08`～`T12`、`T15`）由本单回放；`T05`～`T07` 已改归 `S2.5`，因此本单另写“无守卫直达上限”的 `REFCOUNT_OVERFLOW` 单测；`gen` 退役按“`gen == u32::MAX` 时退役、不再递增”落地。
 

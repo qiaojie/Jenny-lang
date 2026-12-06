@@ -2,10 +2,10 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ agy-acceptance（`gemini-4-neon-high`，对照 `HEAD` 逐项复核覆盖率、机读契约与拆单方案）
 - **执行模式：** **手动文档线（不进编排器）**，纯文档单（不改现行规范卷、不改源码与语料；完成后通过对话交给 `agy-acceptance` 独立复核，由用户合入）。
-- **所属方案：** [`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 2 单（承接已验收合入的第 1 单 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md)，合入提交 `f0082f3d`）。
+- **所属方案：** [`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 2 单（承接已验收合入的第 1 单 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md)，合入提交 `f0082f3d`）。
 - **分支和起点：** 从本文档合入后的最新 `develop` 拉出分支 `T-20261205-spec-clean-0-outline`。
 - **工作位置：** 独立 `git worktree` 执行（不碰主工作区；开工前向用户明示“本单走手动文档线”与具体 worktree 路径）。
-- **交付物：** 新建 `docs/plan/spec_clean_outline_and_mapping.md`（供第 3 批 `Spec-Clean-1`～`N` 与第 4 单 `Spec-Clean-Cutover` 共用）；任务日志 `docs/log/tasks/T-20261205-spec-clean-0-outline.md` 放双向链接及盘点/覆盖校验所用的全部命令。
+- **交付物：** 新建 `docs/plan/archive/spec_clean_outline_and_mapping.md`（供第 3 批 `Spec-Clean-1`～`N` 与第 4 单 `Spec-Clean-Cutover` 共用）；任务日志 `docs/log/tasks/T-20261205-spec-clean-0-outline.md` 放双向链接及盘点/覆盖校验所用的全部命令。
 - **规范变更级别：** 无（本单不修改任何现行规范卷、归档文件、真值源、编译器源码或语料）。发现隐藏的规范矛盾或新缺口，只按 SOP 登记 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 并写入本方案的“待用户裁定项”。
 - **落地的提案：** 无。
 - **可并行：** 与编译器核心轨（切片 C `C-1`～`C-4`）、`std` 轨（`JrtProfiler A2`）及 `tools/` 小工具单零文件重叠，可完全并行。
@@ -24,7 +24,7 @@
 ## 1. 必读
 
 - 上级方案与第 1 单结果：
-  - [`docs/plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md)（全文）
+  - [`docs/plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md)（全文）
   - [`docs/handoff/T-20261202-spec-archive-v02.md`](./T-20261202-spec-archive-v02.md)（重点看“完成情况汇总 → 没做的”约 320 处未改链清单）
   - [`docs/tests/2026-12-05_spec_archive_v02_acceptance.md`](../tests/2026-12-05_spec_archive_v02_acceptance.md)（重点看“需留意事项”）
 - 现行规范总索引与全部 20 份规范分卷：
@@ -41,7 +41,7 @@
 
 ## 2. 要做什么
 
-新建 **`docs/plan/spec_clean_outline_and_mapping.md`**，写齐以下六节。**所有卷数、行数、节数、代码块数、代码路径与行号均须在实时 `HEAD` 上用可复现命令实测并写明命令与提交号；工作量预估等非实测项一律标“目标值（待实测）”。**
+新建 **`docs/plan/archive/spec_clean_outline_and_mapping.md`**，写齐以下六节。**所有卷数、行数、节数、代码块数、代码路径与行号均须在实时 `HEAD` 上用可复现命令实测并写明命令与提交号；工作量预估等非实测项一律标“目标值（待实测）”。**
 
 ### 2.1 §1 源卷全量盘点与结构痛点诊断
 
@@ -120,7 +120,7 @@
 
 ## 5. 完成标准
 
-1. `docs/plan/spec_clean_outline_and_mapping.md` 完整包含 §1～§6 六节，所有量化数字与代码路径/行号均附可复现命令与 `HEAD` 提交号。
+1. `docs/plan/archive/spec_clean_outline_and_mapping.md` 完整包含 §1～§6 六节，所有量化数字与代码路径/行号均附可复现命令与 `HEAD` 提交号。
 2. §3 映射表经脚本复测确认：**全部 20 份源卷的每一个 `##` 一级节与每一个附录 100% 映射、0 遗漏、0 悬空目标新章**。
 3. 改动范围严格限于新建设计方案、任务日志、本交接单完成汇总（及如有新发现的规范缺口台账，须按 SOP 领号）；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
 4. `node tools/preflight.ts --task T-20261205-spec-clean-0-outline --base develop` 退出码 `0`；`node compiler/tools/docs_audit.ts --all` 退出码 `0`（0 新增失效链接）。
@@ -143,10 +143,10 @@
 - **状态：** 🔎 自检通过，待独立验收（实施 `agy-code`，2026-12-05，手动文档线）
 - **分支与工作位置：** `T-20261205-spec-clean-0-outline`（起点 `develop` `2188ae5b`；独立 worktree `F:/projects/.worktrees/jenny/T-20261205-spec-clean-0-outline`；未合入、未推送）
 - **提交：** `0b994a4f`（`docs(plan)` 方案正文）、本日志与汇总一笔（`docs(tasks)`）
-- **核心交付：** [`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)
+- **核心交付：** [`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)
 - **任务日志：** [`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)
 - **台账：** 无需更新台账（未发现阻塞大纲划分的新跨卷实质语义矛盾）
-- **改动范围确认：** 严格限于 `docs/plan/spec_clean_outline_and_mapping.md`、`docs/log/tasks/T-20261205-spec-clean-0-outline.md` 与本交接单完成情况汇总；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
+- **改动范围确认：** 严格限于 `docs/plan/archive/spec_clean_outline_and_mapping.md`、`docs/log/tasks/T-20261205-spec-clean-0-outline.md` 与本交接单完成情况汇总；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
 
 ### 做了什么
 

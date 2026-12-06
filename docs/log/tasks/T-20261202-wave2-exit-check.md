@@ -36,7 +36,7 @@
 - `docs/design/specs/proposal/README.md`：`P-04` 行状态改正
 - `docs/design/specs/tests/regression_catalog.md`：`E7`、`E8`、`E15`、`E23`、`E25`、`E29`、`E31`、`E34`、`E36`、`E37`、`E40`、`E41`、`E43`、`E44` 补本次实测
 - `docs/tests/fuzz_seeds.json`：登记种子 `20280034`，`next_seed` → `20280035`
-- `docs/plan/s2_closure_execution_plan.md`：卷首状态、§5.1 出口实测
+- `docs/plan/archive/s2_closure_execution_plan.md`：卷首状态、§5.1 出口实测
 - `docs/plan/todo.md`：Wave 2 整组移到“已完成”
 - `MEMORY.md` §1
 

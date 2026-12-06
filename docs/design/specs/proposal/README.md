@@ -6,11 +6,11 @@
 
 ---
 
-> **2026-11-02 阶段 2 统一评审**：批次 2 及 P-18、P-19 共 10 份均需修订或拆分，详见[评审报告](../../../tests/2026-11-02_stage2_proposals_review.md)与[并入计划](../../../plan/stage2_proposal_integration_plan.md)；评审要求的用户裁定已于同日全部作出。
+> **2026-11-02 阶段 2 统一评审**：批次 2 及 P-18、P-19 共 10 份均需修订或拆分，详见[评审报告](../../../tests/2026-11-02_stage2_proposals_review.md)与[并入计划](../../../plan/archive/stage2_proposal_integration_plan.md)；评审要求的用户裁定已于同日全部作出。
 >
 > **2026-11-17 状态核对**（验收线，[清点报告](../../../tests/2026-11-17_proposal_status_inventory.md)）：P-20、P-22 改为已落地；P-26、P-27、P-28 的前置条件都已满足，改为“待排期”；P-29 已派起草（`T-20261116-p29-variadic-type-params-proposal`），2026-11-17 提案 `v1` 已写完，待评审，已登记下表。
 >
-> **2026-11-10 状态核对**（验收线）：下表状态已按各提案卷首、并入计划、验收报告与提交记录逐份核对更新，各提案卷首加了“状态（2026-11-10 核对）”一行。阶段 2 待并入、尚未拍板的清单见下文 §4；§3 里“批次 2”的划分已由[并入计划](../../../plan/stage2_proposal_integration_plan.md)的批次 2A～2D 取代，以并入计划为准。
+> **2026-11-10 状态核对**（验收线）：下表状态已按各提案卷首、并入计划、验收报告与提交记录逐份核对更新，各提案卷首加了“状态（2026-11-10 核对）”一行。阶段 2 待并入、尚未拍板的清单见下文 §4；§3 里“批次 2”的划分已由[并入计划](../../../plan/archive/stage2_proposal_integration_plan.md)的批次 2A～2D 取代，以并入计划为准。
 
 ## 1. 活跃提案总表（共 20 份，按优先级与实施阶段排序）
 
@@ -108,7 +108,7 @@ flowchart TD
 
 ## 4. 阶段 2 待并入、尚未拍板（2026-11-10 核对）
 
-> 依据：[并入计划](../../../plan/stage2_proposal_integration_plan.md) §2～§4、[阶段 2 评审报告](../../../tests/2026-11-02_stage2_proposals_review.md)、各提案卷首的“状态（2026-11-10 核对）”。
+> 依据：[并入计划](../../../plan/archive/stage2_proposal_integration_plan.md) §2～§4、[阶段 2 评审报告](../../../tests/2026-11-02_stage2_proposals_review.md)、各提案卷首的“状态（2026-11-10 核对）”。
 > 阶段 2 准出（S2.8）要求批次 2A、2B、2C 第 1、2 步全部完成；批次 2D 可以整批移到阶段 3 之后，不影响 `next/07`、`05`、`04` 升格。
 
 ### 4.1 未拍板，须先修订、复审再拍板
@@ -149,7 +149,7 @@ P-16（退回，阶段 3 末复审）、P-19（拆分成案）、P-07 `@spin` �
 
 ## 5. 已归档提案（20 份，2026-12-04）
 
-> 依据：[归档方案](../../../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §2（`SC-Q2 = A`）。正文在 [`docs/design/archive/v0.2-working-specs/proposals/`](../../archive/v0.2-working-specs/README.md)，**只读**，不当现行规范引用。下表各行保留归档时的原总表内容。
+> 依据：[归档方案](../../../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §2（`SC-Q2 = A`）。正文在 [`docs/design/archive/v0.2-working-specs/proposals/`](../../archive/v0.2-working-specs/README.md)，**只读**，不当现行规范引用。下表各行保留归档时的原总表内容。
 > 归档时剥离的两条尾项：`P-03` §5 `try_reserve` → [总计划](../../../plan/next_full_implementation_plan.md) §5 `v0.3` 清单；`P-05` 的 `WCStr` → [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md)。
 
 | 编号 | 提案名称与文件链接 | 优先级 | 当前状态 | 建议实施阶段 | 关联规范卷 | 核心解决的问题与关键设计 |

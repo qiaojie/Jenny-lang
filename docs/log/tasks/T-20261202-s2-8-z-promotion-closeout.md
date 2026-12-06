@@ -109,8 +109,8 @@
 | 7 | `docs/design/specs/next/04_arena.md` | L3、L9、L10 | 卷首 `成熟度` 改为 **`现行（v0.2 S2.8 升格）`**，同步清理 L9/L10“vNext 候选 / 待 `S2.8-Z` 正式升格现行”措辞；保持全卷 `D1=D2=D3=D3f=D5=0` |
 | 8 | `docs/design/specs/README.md` | §2 L54、L55、L57 | 将 `next/04`、`next/05`、`next/07` 成熟度栏统一更新为 **`现行（v0.2 S2.8 升格）`**；`next/03`（L53）、`next/02`（L52）、`next/06`（L56）维持不动 |
 | 9 | `docs/plan/vnext_domain_maturation_plan.md` | 卷首 L3、§8 L137–L141 | 结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环（实施方注记 `S2.8-Z` 待独立验收签发终验印章，不提前越权自写已验收） |
-| 10 | `docs/plan/s2_closure_execution_plan.md` | 卷首 L3、§6 L132–L136 | 在 §6 增补 Wave 3 `S2.8` 收口实测段，**严守铁律 6：状态标 `🔎 自检通过，待独立验收`**（由独立验收线通过后翻为 `✅ 已验收`） |
-| 11 | `docs/plan/s2_8_promotion_plan.md` | 卷首 L3 | 更新状态行记录 `S2.8-1`～`4` 已验收合入、`S2.8-Z` **`🔎 自检通过，待独立验收`**（严守铁律 6） |
+| 10 | `docs/plan/archive/s2_closure_execution_plan.md` | 卷首 L3、§6 L132–L136 | 在 §6 增补 Wave 3 `S2.8` 收口实测段，**严守铁律 6：状态标 `🔎 自检通过，待独立验收`**（由独立验收线通过后翻为 `✅ 已验收`） |
+| 11 | `docs/plan/archive/s2_8_promotion_plan.md` | 卷首 L3 | 更新状态行记录 `S2.8-1`～`4` 已验收合入、`S2.8-Z` **`🔎 自检通过，待独立验收`**（严守铁律 6） |
 | 12 | `MEMORY.md` | §1（L11–L17）、§3.3（L52–L55） | 更新 §1 清理过时的“12 条开放 🔴 Major / 在用 `T19`”描述，补记全仓开放 🔴 Major 归零、`T19` 退役、`P-38` 落地与 `S2.8-Z` 推进状态（标“自检通过，待独立验收”，解锁 `T-20261202-spec-archive-v02` 与 `M0.2.3`）；更新 §3.3 `next/04`/`05`/`07` 卷成熟度措辞并精炼冗余句，确保 `MEMORY.md` 体积 ≤ 38 KB（上限 40 KB）、§1 ≤ 6 KB（上限 8 KB） |
 | 13 | `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json` | 新建 | 按批次号段 `[1038332000, 1038333000)` 顺序分配并登记本单实施期 fuzz 种子（严禁修改全局 `docs/tests/fuzz_seeds.json`） |
 
@@ -209,7 +209,7 @@
 3. **三卷成熟度升格与计划/记忆同步**：
    - `docs/design/specs/next/07_stack_dynamic_alloc.md`、`05_handle_and_runtime_borrow.md`、`04_arena.md` 卷首成熟度与 `docs/design/specs/README.md` §2 对应行全部更新为 **`现行（v0.2 S2.8 升格）`**（`next/03`/`02`/`06` 维持不动）；
    - 更新 `docs/plan/vnext_domain_maturation_plan.md` 卷首与 §8 结清阶段 1、2b、3 历史“独立验收未通过”旧注记；
-   - 更新 `docs/plan/s2_closure_execution_plan.md` 卷首与 §6.1 及 `docs/plan/s2_8_promotion_plan.md` 卷首状态行，严守铁律 6 标 **`🔎 自检通过，待独立验收`**；
+   - 更新 `docs/plan/archive/s2_closure_execution_plan.md` 卷首与 §6.1 及 `docs/plan/archive/s2_8_promotion_plan.md` 卷首状态行，严守铁律 6 标 **`🔎 自检通过，待独立验收`**；
    - 按核对补充第 2 条更新 `MEMORY.md` §1 与 §3.3 `next/04`/`05`/`07` 成熟度及已退役 `STACK_ALLOC_FAILED` 过时表述；
    - 新建批次种子登记表 `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json` 顺序登记 `1038332000` / `1038332001` / `1038332002`（未修改全局 `docs/tests/fuzz_seeds.json`）。
 4. **台账与提案**：无需更新台账（本单按交接单仅核验 `G-05`/`G-36`/`G-46`/`G-49`～`G-52`、`D335`/`D337`/`D338`/`D339`/`D342`、`formal_lags` 与在用 `Txx`，均已清零/闭环）；本单无新落地提案。

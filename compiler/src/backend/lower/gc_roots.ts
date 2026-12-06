@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/gc_roots —— 影子帧槽位布局、安全点识别、6 类无名临时与死槽清零点位
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.2、§6 FC-4 / FC-7 / FC-8；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.2、§6 FC-4 / FC-7 / FC-8；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 3 条；
 //       docs/design/specs/reference/13_gc_and_managed_heap.md §3.1 第 1～7 条、§3.2。
 //

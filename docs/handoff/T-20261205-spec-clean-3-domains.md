@@ -2,10 +2,10 @@
 
 - **来自 / 交给：** agy-acceptance（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 4 单（收官单）**（依赖 `T-20261205-spec-clean-1-foundation` 合入后启动，届时 `R01`–`R09`、`R14`–`R17`、`C01`–`C02` 均已落盘，全部 17 正式章 + 2 候选卷将在本单合拢齐备），**不跑第 0 步（`step0_required: false`）**。
-- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §2.2、§3.14–§3.16、§3.18、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
+- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.14–§3.16、§3.18、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
 - **分支和起点：** 编排器从最新 `origin/develop`（含 `Spec-Clean-4`/`2`/`1`）创建 `orch/T-20261205-spec-clean-3-domains`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
+- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
 - **规范变更级别：** 纯重排誊写 + `G-55` 纯措辞冲突顺手更正（仅新建 `docs/design/specs/reference/10`～`13_*.md` 4 份文档；旧目录、`archive/`、编译器源码、生成物、台账、`library/` 均严格零改动）。
 - **落地的提案：** 无。
 - **台账：** 在 `R10 §2` 落实 `G-55` 措辞更正（本单不修改台账，留第 4 单 `Spec-Clean-Cutover` 切流后统一关闭 `G-05` 与 `G-55`）。
@@ -21,7 +21,7 @@
 
 ## 1. 必读
 
-- 权威蓝图与体例卡：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（§2.2、§3.14–§3.16、§3.18、§4、§5.1、§7）
+- 权威蓝图与体例卡：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)（§2.2、§3.14–§3.16、§3.18、§4、§5.1、§7）
 - 本单对应源卷（只读参照，严禁修改）：
   - `docs/design/specs/next/07_stack_dynamic_alloc.md`（全卷）
   - `docs/design/specs/next/04_arena.md`（全卷）
@@ -30,7 +30,7 @@
 
 ## 2. 要做什么
 
-严格按 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **4 份正式章**：
+严格按 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **4 份正式章**：
 
 1. **`docs/design/specs/reference/10_stack_dynamic_alloc.md`（`R10`：栈动态分配 `new stack`）**：
    - 承接 `next/07` §1–§6（剥离 `§0` 与历史关闭记录附录，将 `§0` 核心原则浓缩 2 句入卷首）：§1 定位与 `process_request` 零债示例；§2 `new stack [n]T { fill: v } -> mut []T` 契约（**落实 `G-55` 修正**，保留 `n: isize`、`Origin={LocalFrame}`、`BAD_LENGTH`/`OUT_OF_MEMORY`、`TrivialCopy ∧ ¬IsView`、`E0309`/`E0310`/`W0303`/`E0221`、分组括号透明与 `mut []T` 变异纪律）；§3 帧级 save/restore 织入与可扩容帧栈（`§3.1` 第 4 条标明随 `v0.4` `C01` 生效，`§3.2` 精简为 1 条正面结论）；§4 循环迭代级折叠；§5 `Origin={LocalFrame}` 覆盖论证与跨 `.await` 直接规则（标明随 `v0.4` 生效，去旧 `E0209` 对比语）；§6 线程亲和。
@@ -53,7 +53,7 @@
    - 顺带对全部 17 份已齐备正式章（`R01`–`R17`）批量跑一遍 `--check-file --zero-debt`，确认整套新版正式语言参考 17/17 全部零债绿灯！
 2. **诊断码与 `@属性` 补盲扫检**：用只读 Node 命令调用 `scanSpecDocs` / `scanSpecAttributes` 扫检 `R10`–`R13`（以及顺检全 19 份新文档），确认 0 未登记诊断码、0 错全名、0 未登记 `@属性`。
 3. **文档链接与编排预检**：
-   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
+   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
    - `node compiler/tools/docs_audit.ts --all` 退出码 `0`（0 新增失效链接）；
    - `node tools/preflight.ts --task T-20261205-spec-clean-3-domains --base origin/develop` 退出码 `0`（`impact_scan` 0 变化）；
    - `cd compiler && node tools/regress.ts` 与 `--catalog` 全部通过。
@@ -61,7 +61,7 @@
 
 ## 验收线核查要点（给独立验收）
 
-- **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.14–§3.16、§3.18，重点核查：`G-55` 修正、`R11` 无品牌无冻结 `Vec` 且 `§7.2` 仅正面陈述不触碰 `in_finalizer`、`R12` `P-20`/`G-49`–`G-51`/`A15`/`C15` 与 L2“目标值（待实测）”保留、`R13` `G-43`/`G-48`/域结束 7 步序/`gc_policy` 与 L2 标注保留、`§3.3` 锚定 `C01 §1.6`；
+- **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3.14–§3.16、§3.18，重点核查：`G-55` 修正、`R11` 无品牌无冻结 `Vec` 且 `§7.2` 仅正面陈述不触碰 `in_finalizer`、`R12` `P-20`/`G-49`–`G-51`/`A15`/`C15` 与 L2“目标值（待实测）”保留、`R13` `G-43`/`G-48`/域结束 7 步序/`gc_policy` 与 L2 标注保留、`§3.3` 锚定 `C01 §1.6`；
 - **17 章全套收拢抽检**：在导出副本对 `R10`–`R13`（及抽检全套 `R01`–`R17`）跑 `--check-file --zero-debt` 与诊断/属性扫检，确认第 3 批正式规范主体 100% 达标，可直接解锁第 4 单 `Spec-Clean-Cutover`。
 
 ---

@@ -6,7 +6,7 @@
 - **执行方**：`agy-code`（实施线；当前状态：🔎 自检通过，待独立验收）
 - **实施提交**：`971c8f19`（`feat(spec+compiler)`）
 - **交接单**：[`T-20261128-d301-tree-only-type-position.md`](../../handoff/T-20261128-d301-tree-only-type-position.md)
-- **依据裁定**：[`D301` 裁定单](../../plan/2026-11-28_d301_tree_only_host_ruling.md)（用户 2026-11-28 裁定 ① 选 A、② 按编译器缺口修；开跑前确认 `gc(weak) T` 同判选 A）；台账 [`D301`](../../ledger/compiler.md#d301)
+- **依据裁定**：[`D301` 裁定单](../../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)（用户 2026-11-28 裁定 ① 选 A、② 按编译器缺口修；开跑前确认 `gc(weak) T` 同判选 A）；台账 [`D301`](../../ledger/compiler.md#d301)
 
 ---
 

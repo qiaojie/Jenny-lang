@@ -4,14 +4,14 @@
 - **执行方：** `agy-code`
 - **工作分支：** `orch/T-20261202-slice-c-solver-design`（基准 `HEAD`：`b0381a12`，对照 `origin/develop`：`699aaf6a`）
 - **交接单：** [`T-20261202-slice-c-solver-design.md`](../../handoff/T-20261202-slice-c-solver-design.md)
-- **结构设计卡：** [`slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md)（双向链接）
+- **结构设计卡：** [`slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md)（双向链接）
 - **状态：** 🔎 自检通过，待独立验收（设计评审）
 
 ---
 
 ## 1. 做了什么
 
-按交接单与[实施 SOP](../../rules/implementation_sop.md) §4.2 完成纯文档结构设计卡 [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md)，不写实现代码、不改规范/真值源/语料、不起草实施单：
+按交接单与[实施 SOP](../../rules/implementation_sop.md) §4.2 完成纯文档结构设计卡 [`docs/plan/archive/slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md)，不写实现代码、不改规范/真值源/语料、不起草实施单：
 
 1. **A. 现状盘点（全部基于 `HEAD = b0381a12` 实测并附精确 `文件:行号`）**：
    - 盘点 `verify/decl_check.ts`（149 行）+ `verify/decl_check/` 19 模块（合计 15,444 行）的双向推导入口、`literals.ts` / `commitValueTy` / 四壳 5 处割裂分派（对照架构指南坑 5、坑 7）；
@@ -23,7 +23,7 @@
 2. **SOP §4.2 必备四项**：写明基准 `HEAD` 与精确行号、按架构指南 §1 逐阶段核对下游无平行表/裸名表、附全仓 AST 构造与浅拷贝 grep 触点清单、给出编号必做失败关闭防线 `FC-1`～`FC-12`。
 3. **B. 局部双向约束求解器设计**：定义语句/顶层表达式级 `SolveSession`、4 类推断变量（`?int`/`?float`/`?null`/`?T`）、7 类约束、对称无损合一格（附 `core/01 §1.1` 与 `next/01` 逐条语义保持论证）、四壳统一 `ShellContext`（附 `SH/` 关键格手推验算）、单趟实例化与 `D41` 四表退役、`D308` 字面量 `e.ty = T` 方案、诊断不变清单、`D139` 显式堆工作栈方案（目标值 ≥ 2,000 项，待实测）与性能实测方法。
 4. **C. 迁移与验证策略**：论证并采用只读离线双树逐节点对拍 `tools/solver_diff.ts` + `tools/impact_scan.ts`（零生产期双跑 `Txx`），明确每单零语义差异门禁、补丁指标分层目标（`decl_check*` `T = 0`、`W ≤ 24`；全仓 `T ≤ 5`、`F ≤ 25`，均为目标值待实测）与逐单撤回变异刀计划。
-5. **D. 拆单、撞车与窗口分析**：提出 4 单串行方案（`C-1` → `C-2` → `C-3` → `C-4`），结合 `tickets.ts` 与刚合入的 `docs/plan/s2_8_promotion_plan.md` 实测数据梳理撞车清单与两种实施窗口（推荐方案 1：与零前端改动的 `S2.8` 并行推进）。
+5. **D. 拆单、撞车与窗口分析**：提出 4 单串行方案（`C-1` → `C-2` → `C-3` → `C-4`），结合 `tickets.ts` 与刚合入的 `docs/plan/archive/s2_8_promotion_plan.md` 实测数据梳理撞车清单与两种实施窗口（推荐方案 1：与零前端改动的 `S2.8` 并行推进）。
 6. **E. 确认项两节**：`## 待用户裁定项` 为“无”；`## 请验收线确认项` 列明 4 项工程口径依据。
 
 **台账更新说明：** 无需更新台账（本单为纯设计卡，未修改编译器代码，不关闭台账条目；实测发现的 `D250` 已修待关账与 `D295` 已验收待归档记入下方告知项）。
@@ -32,11 +32,11 @@
 
 ## 2. 提交
 
-- 首轮设计卡提交：`c0a63db8`（`docs(plan)`，`docs/plan/slice_c_inference_engine_design.md` v1，570 行）
+- 首轮设计卡提交：`c0a63db8`（`docs(plan)`，`docs/plan/archive/slice_c_inference_engine_design.md` v1，570 行）
 - 首轮日志与交接汇总提交：`420a8876`（`docs(tasks)`）
-- 返工第 1 轮设计卡 v2 提交：`061d7ce9`（`docs(plan)`，`docs/plan/slice_c_inference_engine_design.md` v2）
+- 返工第 1 轮设计卡 v2 提交：`061d7ce9`（`docs(plan)`，`docs/plan/archive/slice_c_inference_engine_design.md` v2）
 - 返工第 1 轮日志与交接汇总提交：`07979496`（`docs(tasks)`）
-- 返工第 2 轮设计卡 v3 提交：`9c78a3af`（`docs(plan)`，`docs/plan/slice_c_inference_engine_design.md` v3，落地 `Q2` 选 A 与复核报告全部修订项）
+- 返工第 2 轮设计卡 v3 提交：`9c78a3af`（`docs(plan)`，`docs/plan/archive/slice_c_inference_engine_design.md` v3，落地 `Q2` 选 A 与复核报告全部修订项）
 - 返工第 2 轮日志与交接汇总提交：本提交（`docs(tasks)`）
 
 ---

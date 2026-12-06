@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261201-s2-6-1-neutral-layer`
 - **批次：** `B-20261201-s2-6-1-neutral-layer`
 - **交接单：** [`docs/handoff/T-20261201-s2-6-1-neutral-layer.md`](../../handoff/T-20261201-s2-6-1-neutral-layer.md)
-- **结构设计卡：** [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md) v3（§1.4、§3.4、§6 `FC-1`、§7.1 `S2.6-1`、§7.3 `M7`、§7.4）
+- **结构设计卡：** [`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md) v3（§1.4、§3.4、§6 `FC-1`、§7.1 `S2.6-1`、§7.3 `M7`、§7.4）
 - **工作分支：** `orch/T-20261201-s2-6-1-neutral-layer`（起点 `d34ba2d4`，对照基准 `develop` = `origin/develop` = `d42b3753`）
 - **执行方：** `agy-code`
 - **状态：** 🔎 自检通过，待独立验收

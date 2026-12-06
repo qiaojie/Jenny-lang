@@ -7,7 +7,7 @@
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
 - **结构设计卡：** 不适用（在既有谓词入口上补检查点，不新增模块）。
 - **规范变更级别：** B 级（规范与编译器不一致，用户已裁定），按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步：规范措辞、编译器、语料同批切换。
-- **落地的提案：** 无（落地 [`D301` 裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)）。
+- **落地的提案：** 无（落地 [`D301` 裁定单](../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)）。
 
 ## 开跑前待用户确认
 
@@ -18,7 +18,7 @@
 ## 用户已定
 
 - **`gc(weak) T` 同判**（用户 2026-11-28，开跑前确认项选 **A**）：`gc(weak) T` 的 `T` 满足 `TreeOnly` 时与 `gc T` 同样按类型位置报 `E0335`；起草实测表 `fn f(x: gc(weak) G)` 一行“本单之后”即为 `E0335`，next/05 §5.3 括注写成“`gc` 对象类型（`gc T` / `gc(weak) T` 的 `T`，含 `new gc T`）”。
-- **`D301` ① 选 A**（用户 2026-11-28，[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md) §6）：`handle T` / `handle(own) T` / `gc T`（及其可空形态）作为类型出现在**任何位置**——字段、形参、返回、局部、类型实参、别名展开——时，`T` 满足 `TreeOnly` 即报 `E0335`；`new` 构造点照报；具体类型与泛型实例化同一口径。
+- **`D301` ① 选 A**（用户 2026-11-28，[裁定单](../plan/archive/2026-11-28_d301_tree_only_host_ruling.md) §6）：`handle T` / `handle(own) T` / `gc T`（及其可空形态）作为类型出现在**任何位置**——字段、形参、返回、局部、类型实参、别名展开——时，`T` 满足 `TreeOnly` 即报 `E0335`；`new` 构造点照报；具体类型与泛型实例化同一口径。
 - **`D301` ② 按编译器缺口修**：`ThreadLocal<T>` 具体类型位置 `DomainBound(T)` 补报 `E0713`，不改规范（next/02 §7.2 原文已是对类型 `ThreadLocal<T>` 本身的约束）。
 - **落地范围**（裁定单 §6）：`handle` + `gc` 具体类型位置统一、`ThreadLocal` 补报、next/05 §5.3 括注与 next/08 `E0335` 改写、夹具 `E0106-N63`、`E0227-N35`～`N37` 改写，全仓影响以 `impact_scan` 实测为准。
 
@@ -79,7 +79,7 @@
 
 ## 必读
 
-- [`D301` 裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)（全文）；台账 [`D301`](../ledger/compiler.md#d301)；
+- [`D301` 裁定单](../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)（全文）；台账 [`D301`](../ledger/compiler.md#d301)；
 - next/05 §5.3（`TreeOnly` 谓词、擦除点、非树宿主、实现归属）；core/00 A12 受限宿主表；next/02 §7.2；next/08 `E0335`、`E0713` 两行；next/01 §4.1 K1 第 4 条（类型良构谓词）；
 - [`T-20261127-s2-4-prep-cleanup`](./T-20261127-s2-4-prep-cleanup.md)（`post_inst` 实例化后复查、探针 `r12_struct_guard_handle.jn`）；[`S2.4-1` 交接单](./T-20261128-s2-4-1-gc-gate-static.md)与其勘误（`gc` 宿主与现行 `handle` 对齐）；
 - [规范变更 SOP](../rules/spec_change_sop.md) §3；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.3、§5。

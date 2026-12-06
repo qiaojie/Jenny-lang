@@ -2,7 +2,7 @@
 // jrt —— M2b-1 参考执行的审计运行时
 //
 // 依据：docs/plan/archive/m2b_reference_execution_plan.md；语义以
-// docs/plan/m2b_reference_execution_semantics.md（R0 对照表）为准，表中每行注明规范出处。
+// docs/plan/archive/m2b_reference_execution_semantics.md（R0 对照表）为准，表中每行注明规范出处。
 //
 // 两层实体：
 //   Cell（存储单元）：栈槽、字段、缓冲区元素、堆块内容。带代际号；移出、覆写、

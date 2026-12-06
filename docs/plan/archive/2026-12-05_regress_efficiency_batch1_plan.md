@@ -45,7 +45,7 @@
 
 ## 3. E38 去墙钟改造设计（2026-12-06 勘误版）
 
-> 对应交接单 [`T-20261205-regress-efficiency-batch1.md`](../handoff/T-20261205-regress-efficiency-batch1.md) 《交接单勘误（2026-12-06）》与任务日志 [`T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md)。
+> 对应交接单 [`T-20261205-regress-efficiency-batch1.md`](../../handoff/T-20261205-regress-efficiency-batch1.md) 《交接单勘误（2026-12-06）》与任务日志 [`T-20261205-regress-efficiency-batch1.md`](../../log/tasks/T-20261205-regress-efficiency-batch1.md)。
 
 ### 3.1 测量机制与选型理由
 

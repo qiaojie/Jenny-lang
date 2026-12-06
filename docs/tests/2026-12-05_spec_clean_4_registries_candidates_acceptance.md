@@ -5,7 +5,7 @@
 - **待验提交**：`8e61fcaa`（相对 merge-base `20575544`，改动 12 个文件：新建 6 份规范 + 交接单/任务日志/编排记录）
 - **交接单**：[`docs/handoff/T-20261205-spec-clean-4-registries-candidates.md`](../handoff/T-20261205-spec-clean-4-registries-candidates.md)
 - **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-4-registries-candidates.md`](../log/tasks/T-20261205-spec-clean-4-registries-candidates.md)
-- **权威方案**：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）+ 本单决策 [`Q1 = A`](../orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md)
+- **权威方案**：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）+ 本单决策 [`Q1 = A`](../orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md)
 - **结论**：**已验收**（附告知项，回执 `PASS_WITH_NOTES`）
 
 ---

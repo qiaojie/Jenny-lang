@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/gc_typeinfo —— 单一谓词消费、next/03 §7 全类型 GcTypeDesc 合成与范围外宿主分类
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.3、§6 FC-2～FC-6；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.3、§6 FC-2～FC-6；
 //       docs/design/specs/reference/13_gc_and_managed_heap.md §3.2、§7、§9 第 1 条。
 //
 // 铁律：

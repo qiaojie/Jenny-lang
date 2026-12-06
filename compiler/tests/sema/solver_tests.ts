@@ -1,7 +1,7 @@
 // ============================================================================
 // solver_tests —— 切片 C-1 局部双向约束求解器底座单测（regress E47）
 //
-// 依据：docs/plan/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1/FC-3/FC-4/FC-5/FC-12）、§5.4（M1-1～M1-3）。
+// 依据：docs/plan/archive/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1/FC-3/FC-4/FC-5/FC-12）、§5.4（M1-1～M1-3）。
 // 运行：cd compiler && node tests/sema/solver_tests.ts
 // ============================================================================
 

@@ -67,7 +67,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261201-s2-6-2b-jrt-audit.md](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md)
-- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/s2_6_lower_layer_design.md) §4.1～§4.4、§4.6、§5、§6、§7.3
+- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/archive/s2_6_lower_layer_design.md) §4.1～§4.4、§4.6、§5、§6、§7.3
 - 设计卡复核报告：[2026-11-30_s2_6_lower_design_acceptance_rework2.md](../../../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

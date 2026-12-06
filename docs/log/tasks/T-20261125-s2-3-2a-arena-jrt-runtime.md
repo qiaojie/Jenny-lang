@@ -4,13 +4,13 @@
 - **状态：** 🔎 自检通过，待独立验收
 - **来源：** [`docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md`](../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **分支和起点：** `orch/T-20261125-s2-3-2a-arena-jrt-runtime`，`10a4b610`（对照基准 `origin/develop`；本轮基于 Q1 拍板提交 `10b57061` 修订）
-- **完整共用结构设计卡（覆盖 2a + 2b 两单）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md)
+- **完整共用结构设计卡（覆盖 2a + 2b 两单）：** [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../../plan/archive/s2_3_2_arena_jrt_design.md)
 
 ---
 
 ## 第 0 步设计卡摘要（v2，已合入 R1～R6 与决策 Q1）
 
-完整四项内容（基准与现状实测、消费方核对、触点清单、按 AST 消费点与运行期不变量清点的失败关闭防线清单、验收矩阵、26 条 `exec: skip` 与 P-35 用例去向、台账扫描、分批与 12 刀撤回变异、决策 Q1 拍板结论及第 2 单预留框架）均已落盘至 [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md)。此处摘录核心口径供快速审阅：
+完整四项内容（基准与现状实测、消费方核对、触点清单、按 AST 消费点与运行期不变量清点的失败关闭防线清单、验收矩阵、26 条 `exec: skip` 与 P-35 用例去向、台账扫描、分批与 12 刀撤回变异、决策 Q1 拍板结论及第 2 单预留框架）均已落盘至 [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../../plan/archive/s2_3_2_arena_jrt_design.md)。此处摘录核心口径供快速审阅：
 
 ### 1. 改什么
 - **中立层单一真值源下沉（防坑 2，R3 选方案 (a)，零检查器结论漂移）**：新增 `compiler/src/core/safe_scope.ts` 与 `compiler/src/core/arena_access.ts`（**均只 import `core/ast.ts` / `frontend/span.ts`，零 `verify/` 反向导入、零新增 `core/ → sema/` 依赖**；`lastArenaIndirectionInExpr` 等采用回调注入；Arena 闭集内建方法由 `verify/arena/arena_typing.ts` 与 `backend/js/arena_emit.ts` 直接消费 `sema/builtin_index.ts` 单一真值源）。`core/arena_access.ts` 提供按“父 Core 节点 + 子表达式”判定 `get()` 借用/复制角色的唯一函数 `classifyArenaGetRole`，`borrow_cfg/ir.ts` 为 `BcStmt("bind")` 补可选 `srcStmt`，`verify/ownership_checker.ts`（`:361`/`:1335`/`:2045–:2061`）经 `BcExpr.src`/`BcStmt.srcStmt` 强制改用该函数并与 `gen.ts` 共用（显式定性 `val r: T = p.get()?`、`var r = p.get()?`、`val r = own p.get()?`、带括号写法、`??` 右侧 5 类边界，并以 `impact_scan` 零漂移 + 全量语料一致性测试双锁）。

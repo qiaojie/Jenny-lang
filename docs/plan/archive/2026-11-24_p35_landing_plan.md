@@ -6,11 +6,11 @@
   - 旧 1b 已 `abort --cleanup`，远端分支已删除；
   - 保留的文档已拷入 `develop`；
   - `batch.json` / `plan.md` 已改，`validate` 通过；
-  - 两张交接单已起草，待用户确认：[`T-20261124-s2-3-1b-brandless-cleanup`](../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)、[`T-20261124-s2-3-1d-safe-direct-access`](../handoff/T-20261124-s2-3-1d-safe-direct-access.md)。
+  - 两张交接单已起草，待用户确认：[`T-20261124-s2-3-1b-brandless-cleanup`](../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)、[`T-20261124-s2-3-1d-safe-direct-access`](../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)。
 - **依据：**
-  - [P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)：附录 B 拍板结论（Q1～Q14）、§6 落地触点、§7 实施拆分；
+  - [P-35](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)：附录 B 拍板结论（Q1～Q14）、§6 落地触点、§7 实施拆分；
   - [S2 收官计划](./s2_closure_execution_plan.md) §4；
-  - 批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)。
+  - 批次 [`B-20261122-s2-wave1`](../../orchestrator/batches/B-20261122-s2-wave1/plan.md)。
 
 ## 1. 现场
 

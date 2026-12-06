@@ -5,14 +5,14 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261125-s2-3-2a-arena-jrt-runtime`，起点含 `S2.3-1d`（`5b5ad7b3`）。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** 不改现行规范的语义。按 next/04、next/08、core/04 实现运行期；规范之间的出入（见“已知规范出入”）第 0 步核实后登记，按本单写明的口径执行，或停下问。
-- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。设计卡写 `docs/plan/s2_3_2_arena_jrt_design.md`，**覆盖 `S2.3-2` 两单**（本单的运行期语义 + 第 2 单的检查消除开关与差分测试）。第 2 单的第 0 步在这张卡上复核增补，不另起。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。设计卡写 `docs/plan/archive/s2_3_2_arena_jrt_design.md`，**覆盖 `S2.3-2` 两单**（本单的运行期语义 + 第 2 单的检查消除开关与差分测试）。第 2 单的第 0 步在这张卡上复核增补，不另起。
 - **落地的提案：** [P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步的运行期部分；[P-07 §3.3](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 与 [P-21 乙](../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 的运行期部分（规范已于 `S2.3-0`、`S2.3-1b`、`S2.3-1d` 合入）。
 
 ## 背景
 
 `S2.3-0`、`S2.3-1a`、新 `S2.3-1b`、`S2.3-1d` 已验收合入。检查器已经按 P-35 接受 Arena 程序：默认轨 `get()?` / `get_opt()` / `get_mut()?` / `set(v)?`，以及 `@safe("理由")` 放行的直访。但 `jrt` 里还**完全没有 Arena**，这些程序一律不可执行。
 
-`S2.3-2` 按 [S2 收官计划](../plan/s2_closure_execution_plan.md) §4 是独立一单，量大，拆成两单串行：
+`S2.3-2` 按 [S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §4 是独立一单，量大，拆成两单串行：
 
 | 单 | 内容 |
 | :-- | :-- |
@@ -48,7 +48,7 @@
 - **内建：** `library/builtin/arena.jni`、`domains.jni`（`ArenaError { Invalid, Borrowed }`）、`marker.jni`（`FaultCode.ArenaStaleAccess`）；
 - **P-35：** §3.1 R1～R6 的运行期部分、§4.1 T1～T12b、§5 P1～P11 与 N19、§7 第 2 步、附录 B（Q4、Q8、Q11、Q12、Q14 与“交给实施单”第 1 条）、附录 D.4、D.5；探针目录 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）；
 - **先例：** [`S2.2-3` jrt 设计卡](../plan/archive/s2_2_3_jrt_handle_borrow_design.md)，重点 §2.6 出口解锁单一机制、§2.9 `gen` / `jrt` 分工、§6 失败关闭防线、§7.4 反例运行级验证格、§8 `exec: skip` 去向。本单的守卫释放**沿用 §2.6 的机制，不另起一套**；
-- **执行语义：** [`m2b_reference_execution_semantics.md`](../plan/m2b_reference_execution_semantics.md) §0；[next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行（独立性护栏）、§3.1 第 4 条（反例运行级验证）；
+- **执行语义：** [`m2b_reference_execution_semantics.md`](../plan/archive/m2b_reference_execution_semantics.md) §0；[next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行（独立性护栏）、§3.1 第 4 条（反例运行级验证）；
 - **前序：** [`S2.3-1d` 交接单](./T-20261124-s2-3-1d-safe-direct-access.md)“失败关闭清单”与 FC-11、[任务日志](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md)、[验收报告](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；
 - **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[架构指南](../rules/compiler_architecture_guide.md) §1、§2.6（`gen.ts` 地标）；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
 
@@ -65,7 +65,7 @@
 
 ### 第 0 步（`STEP0_IMPL`，先不改代码）
 
-交结构设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` 和任务日志 `docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`。设计卡结构参照 `S2.2-3` 设计卡，**SOP §4.2 四项必须齐全**：
+交结构设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md` 和任务日志 `docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`。设计卡结构参照 `S2.2-3` 设计卡，**SOP §4.2 四项必须齐全**：
 
 1. **基准与现状：** 写明基准 `HEAD` 短哈希；复跑基线探针与 26 条 `exec: skip` 语料（临时去掉 skip 实跑），输出原样粘贴；现状断言附 `文件:行号`；引用规范逐字摘录并写明小节。
 2. **消费方核对：** 按架构指南 §1 的流水线，逐阶段列出读写 Arena 运行期状态的位置，确认没有平行表。
@@ -229,7 +229,7 @@
 - **状态：** 🔎 自检通过，待独立验收
 - **执行人：** `agy-code`（2026-11-25）
 - **任务日志：** [`docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`](../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)
-- **共用设计卡（已回填 FC-1～FC-18 落点）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)
+- **共用设计卡（已回填 FC-1～FC-18 落点）：** [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../plan/archive/s2_3_2_arena_jrt_design.md)
 - **核心交付：**
   1. **中立层单一真值源下沉**：新增 `compiler/src/core/safe_scope.ts` 与 `compiler/src/core/arena_access.ts`（零 `verify/`、零 `sema/` 依赖）；`verify/safe_attr.ts`、`verify/arena/arena_typing.ts` 与 `verify/ownership_checker.ts`（经 `BcExpr.src`/`BcStmt.srcStmt` + 缺失 `src` 失败关闭 `skip()` + 保留 `var r = p.get()?` 既有域锁并登记 **`D259`**）强制接入，`impact_scan` 相对 `origin/develop` 实测 `相同 4605 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0`；
   2. **Arena 运行期本体**：新增 `compiler/runtime/arena_rt.ts` 并在 `compiler/runtime/jrt.ts` 接薄胶水，实现 `BumpArena`、全局 `ArenaTable`（LIFO 复用、`owner_domain`、R1 先 `gen++` 后判饱和退役、R2 规范三条件校验 + 通过后 `Live` 内部断言、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY`、`// TEMP(T14)` 负 `cap` 失败关闭）、首块头部侧表（`active_muts`/`active_reads`/`active_slice_reads` 含 `arena str` 负命名空间隔离）、可观测释放（`chunk.freed`/`cell.dead`/`strBuf.freed` + FC-8 零钩子零 `dropValue` 断言）、`KR` 延迟释放、`ARENA_STALE_ACCESS` 诊断事件、默认轨/可选轨/直访轨冲突分流、以及由 `BUILTIN_ERRORS_ALL` 派生的 `ArenaError` 合成方法族；

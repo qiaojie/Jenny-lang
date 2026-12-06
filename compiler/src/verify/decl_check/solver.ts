@@ -1,7 +1,7 @@
 // ============================================================================
 // decl_check/solver.ts —— 切片 C-1 局部双向约束求解器底座
 //
-// 依据：docs/plan/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1～FC-5、FC-10、FC-12）。
+// 依据：docs/plan/archive/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1～FC-5、FC-10、FC-12）。
 // 约束：
 //   - 严格零模块级可变状态（FC-12 / E37）；SolveSession 仅存于单条语句的调用栈上，语句末即销毁；
 //   - 绝不向 Core AST 泄露任何 InferVar / 内部推断构造器（FC-1：assertNoInferVar）；

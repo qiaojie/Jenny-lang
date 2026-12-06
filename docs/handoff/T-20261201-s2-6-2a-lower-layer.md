@@ -2,8 +2,8 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261201-s2-6-2a-lower-layer`，一单，无依赖。也可以在本地独立 worktree 手动执行，再交独立验收。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 2 单（与 `S2.6-2b` 并行，四单拆分见下文“用户已定”）。
-- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §0 第 1 条、§3.1～§3.3、§3.5 第 5 条（只做“迁入 `lower/`”一半）、§4.5、§6 `FC-1`～`FC-7`、§7.1 `S2.6-2a` 行、§7.2 第 ①～⑲ 格（计划层断言）实施。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 2 单（与 `S2.6-2b` 并行，四单拆分见下文“用户已定”）。
+- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §0 第 1 条、§3.1～§3.3、§3.5 第 5 条（只做“迁入 `lower/`”一半）、§4.5、§6 `FC-1`～`FC-7`、§7.1 `S2.6-2a` 行、§7.2 第 ①～⑲ 格（计划层断言）实施。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-s2-6-2a-lower-layer`（手动模式可用 `T-20261201-s2-6-2a-lower-layer`）。起点须已含 `S2.6-1`（合入 `f8d7c42c`）。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **第 0 步：** 不走（`step0_required: false`）。模块划分、对外 API、描述符代数与槽位模型已在设计卡 §3 冻结。
@@ -18,7 +18,7 @@
 
 ## 1. 必读
 
-- [设计卡](../plan/s2_6_lower_layer_design.md)：
+- [设计卡](../plan/archive/s2_6_lower_layer_design.md)：
   - §0 第 1 条（`lower/` 是 JS 与 C99 后端唯一的 GC 降级真值源）。
   - §3.1（目录、四文件划分、`LowerGcInput` / `LoweredGcProgram` / `lowerModuleGc` 签名）。
   - §3.2（`ShadowSlotKind` 8 类、`FnShadowPlan`、规则 1～5：具名局部、`W2-4` 借用形参、`mayHitSafepoint` 与 6 类无名临时、死槽置 `NULL`、逐变量先析构后摘根）。

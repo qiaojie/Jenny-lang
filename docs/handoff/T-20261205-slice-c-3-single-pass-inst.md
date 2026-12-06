@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户拍板（2026-12-02 确认 `C-1`～`C-4` 拆单与 `Q1`/`Q2`/`Q3` 全选 A）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 3 / 4 单，串行，依赖 `C-2`，`step0_required: true`）
 - **分支和起点：** `orch/T-20261205-slice-c-3-single-pass-inst`，起点为 `C-2` 合入后的 `develop`
-- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3`（§3.4、§4、§5.1、§5.4）
+- **权威结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) `v3`（§3.4、§4、§5.1、§5.4）
 - **第 0 步核对目的（轻量）：** 核对 `C-2` 合入后 `call_sig.ts`、`operators.ts`、`context.ts`、`decl_rules.ts`、`post_inst.ts` 中全部 `noteCall`/`noteCtor` 与四表引用触点，以及 `backend/js/gen.ts` `literal()` 对 `D308`（`e.ty = T`）的既有支持是否完全兼容。
 - **落地的提案：** 无（仅落地用户 `Q1` 选 A `S-5 / D347` 一项已拍板按规范改正）。
 - **关联台账（本单关闭 5 条）：** [`docs/ledger/compiler.md`](../ledger/compiler.md) 中的 **`D41`**、**`D308`**、**`D282`**、**`D331`**、**`D347`**。

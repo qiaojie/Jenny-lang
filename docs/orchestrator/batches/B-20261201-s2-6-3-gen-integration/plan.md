@@ -73,7 +73,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
-- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/s2_6_lower_layer_design.md) §3.5、§4.1、§4.2 C、§4.3、§4.5、§4.6、§5.2、§6、§7
+- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/archive/s2_6_lower_layer_design.md) §3.5、§4.1、§4.2 C、§4.3、§4.5、§4.6、§5.2、§6、§7
 - 上游验收报告：[2a 返工 2](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md)、[2b 返工](../../../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

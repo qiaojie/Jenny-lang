@@ -1,7 +1,7 @@
 # 任务日志：`T-20261205-slice-c-3-single-pass-inst`（切片 C-3：单趟实例化、退役 `D41` 四张归并表，关 `D41`/`D308`/`D282`/`D331`/`D347`）
 
 - **交接单：** [`docs/handoff/T-20261205-slice-c-3-single-pass-inst.md`](../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
-- **权威共用结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-3` 落地设计卡摘要，与权威设计卡 §3.4、§4、§5.1、§5.4 双向衔接）
+- **权威共用结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-3` 落地设计卡摘要，与权威设计卡 §3.4、§4、§5.1、§5.4 双向衔接）
 - **所属批次：** [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 3 / 4 单，串行，依赖 `C-2`，`step0_required: true`）
 - **工作分支与基线：** `orch/T-20261205-slice-c-3-single-pass-inst`；第 0 步基准 `HEAD` = `afd58652`（完整 `afd586524f381ce2a0251323a76e99dcc3e7713e`；`merge-base HEAD develop` = `91dd994c`，已含 `C-2` 合入 `4dda8c4b`；`node --version` = `v26.12.1`；工作区洁净）
 - **当前状态：** 📝 第 0 步完成（触点扫描、设计卡与 `impact-predict` 已落盘，待独立核对）

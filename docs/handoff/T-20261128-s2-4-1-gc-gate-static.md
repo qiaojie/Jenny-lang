@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261128-s2-4-1-gc-gate-static`，一单，无依赖。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.4` 第 1 单（拆单见 §0）。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.4` 第 1 单（拆单见 §0）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-s2-4-1-gc-gate-static`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
@@ -17,7 +17,7 @@
 ## 用户已定
 
 - **S2.4 拆成三单**（用户 2026-11-28 确认）：`S2.4-1`（本单）→ `S2.4-2`（`gc_policy`）与 `S2.4-3`（`jrt` 托管堆运行时）并行，三单合起来覆盖实施计划 `S2.4` 行全部内容；后两单的交接单在本单第 0 步通过后起草。
-- **Wave 2 排雷两批拍板**（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §6 与 §9.2，用户 2026-11-27）：W2-1～W2-11、Q1～Q11，规范部分已随 `S2.4-0`（`af98bc8b`，已验收）落卷。本单只实现，不重新讨论口径。
+- **Wave 2 排雷两批拍板**（[排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) §6 与 §9.2，用户 2026-11-27）：W2-1～W2-11、Q1～Q11，规范部分已随 `S2.4-0`（`af98bc8b`，已验收）落卷。本单只实现，不重新讨论口径。
 - **P-04 `v4` 附录 C**（2026-11-23）：本单不涉及 `gc_policy`，留给 `S2.4-2`。
 - **`G-43` 方案 A**（用户 2026-11-28，[台账](../ledger/spec_gap_ledger.md) `G-43` 行）：经 `gc` 路径到达的**任何位置**，包括字段位置（如 `use_dyn(g.btn)`，`btn: Button`），都不得擦除为栈 `dyn` / `mut dyn`，统一报 `E0215`；删掉 next/03 §8.6 第 1 条“适用的借用”里的“擦除为栈 `dyn`”。本单同批改规范、补语料。
 
@@ -121,7 +121,7 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 
 ## 必读
 
-- [排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §2、§6、§9（口径以 §6、§9.2 为准）；[`S2.4-0` 验收报告](../tests/2026-11-26_s2_4_0_gc_spec_acceptance.md)（`G-43`、`G-44`）；[`S2.4` 前清障单验收报告](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)（`post_inst` 规则表、`D299`～`D303`）；
+- [排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) §2、§6、§9（口径以 §6、§9.2 为准）；[`S2.4-0` 验收报告](../tests/2026-11-26_s2_4_0_gc_spec_acceptance.md)（`G-43`、`G-44`）；[`S2.4` 前清障单验收报告](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)（`post_inst` 规则表、`D299`～`D303`）；
 - 规范：next/03 §1、§5、§8、§9、§11；core/02 §2.2.1、§2.3.1、§2.5、§3.1、§3.5；core/03 §3.7；core/00 A12；next/00 §1.7、§1.7.1、§6.1、§6.3；next/01 §1.2、§2.1、§2.2、§4.3；next/05 §5.3；next/08（上表各码）；next/10 `gc` 方法表；
 - 台账：`D297`、`G-43`、`G-44`；参考 `D301`（只读，见“需要停下来问”）；
 - 先例：[`T-20261123-s2-3-1a-arena-gate-typing`](./T-20261123-s2-3-1a-arena-gate-typing.md)（门禁 + 定型 + 失败关闭清单的写法）；
@@ -161,7 +161,7 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 
 ## 交接单勘误（2026-11-28）
 
-用户 2026-11-28 裁定 `D301` 方案 A（[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)），并定本单范围：
+用户 2026-11-28 裁定 `D301` 方案 A（[裁定单](../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)），并定本单范围：
 
 - **`E0335` 的 `gc` 宿主与现行 `handle` 严格对齐**：具体类型只在 `new gc T` 构造点（含 `new gc fn[own v]` 捕获）报 `E0335`；泛型实例化后按现行 `handle` 的同一规则处理（`post_inst` 规则表照 `handle` 行加 `gc` 行）。具体类型位置（如 `struct S { c: gc Cache }`）**本单不报**，统一留给 `D301` 收口单与 `handle` 一并改。
 - 据此，“需要停下来问”里“`E0335` 在 `gc` 宿主上撞到 `D301`”一条撤销，不再停单；第 0 步若已就此提问，按本勘误答复。

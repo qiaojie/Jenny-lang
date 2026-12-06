@@ -46,7 +46,7 @@ Wave 1 期间新登记、仍开放的条目都是 Minor / 结构债 / 能力缺�
 ## 5. 汇总文档
 
 - 回测清单 `E2` / `E11` 两格仍记 142 码（`S2.4-0` 分支口径，未计 `P-29` 登记的 `E0116` / `E0117`），按实测同步为 144 码。
-- 更新 [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md)（新增 §4.1 Wave 1 出口门槛）、[`todo.md`](../plan/todo.md)、`MEMORY.md` §1。
+- 更新 [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md)（新增 §4.1 Wave 1 出口门槛）、[`todo.md`](../plan/todo.md)、`MEMORY.md` §1。
 
 ## 6. 流程摩擦汇总（交用户定改哪些规则）
 

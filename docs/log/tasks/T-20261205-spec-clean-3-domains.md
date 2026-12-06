@@ -4,7 +4,7 @@
 - **执行方**：`agy-code`（实施线，编码）
 - **状态**：🔎 自检通过，待独立验收
 - **工作分支**：`orch/T-20261205-spec-clean-3-domains`（对照基准：`develop` @ `1899a697`）
-- **权威方案与双向链接**：[`docs/plan/spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-3-domains.md`](../../handoff/T-20261205-spec-clean-3-domains.md)
+- **权威方案与双向链接**：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-3-domains.md`](../../handoff/T-20261205-spec-clean-3-domains.md)
 - **台账**：无需更新台账（已在 `R10 §2` 第 4 条落实 `G-55` 纯措辞冲突修正；按交接单口径不修改台账文件，留第 4 单 `Spec-Clean-Cutover` 切流后统一关闭 `G-05` 与 `G-55`）
 
 ```json impact-predict
@@ -15,7 +15,7 @@
 
 ## 1. 做了什么
 
-严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md) §2.2、§3.14–§3.16、§3.18、§4 体例卡与 §7 拍板结论（`SC0-Q3 = A`、`SC0-Q5 = A`），在 `docs/design/specs/reference/` 新建第三篇全部 4 份正式章，至此新版正式语言参考 17 章（`R01`–`R17`）与远期候选 2 卷（`C01`–`C02`）全部合拢齐备（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、既有 `R01`–`R09`/`R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账均严格零改动）：
+严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.14–§3.16、§3.18、§4 体例卡与 §7 拍板结论（`SC0-Q3 = A`、`SC0-Q5 = A`），在 `docs/design/specs/reference/` 新建第三篇全部 4 份正式章，至此新版正式语言参考 17 章（`R01`–`R17`）与远期候选 2 卷（`C01`–`C02`）全部合拢齐备（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、既有 `R01`–`R09`/`R14`–`R17`/`C01`–`C02`、编译器源码、生成物、`library/` 与台账均严格零改动）：
 
 | 短代号 | 新建文件路径 | 行数 | 字节数 | 承接来源与核心要点 |
 | :---: | :--- | ---: | ---: | :--- |

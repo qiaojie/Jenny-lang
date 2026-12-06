@@ -2,7 +2,7 @@
 
 - **执行方：** `agy-code`（实施线）；独立验收：`claude-acceptance`（`opus-high`）
 - **交接单：** [`docs/handoff/T-20261201-s2-7-1-fallback-trace.md`](../../handoff/T-20261201-s2-7-1-fallback-trace.md)
-- **所属波次：** [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) Wave 2 `S2.7` 第 1 单（共 2 单，串行先 `S2.7-1` → 后 `S2.7-2`）
+- **所属波次：** [`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.7` 第 1 单（共 2 单，串行先 `S2.7-1` → 后 `S2.7-2`）
 - **工作分支：** `orch/T-20261201-s2-7-1-fallback-trace`（对照基准：`develop` / `origin/develop` @ `f965b620`）
 - **落地的规范缺口 / 台账：** [`G-48`](../../ledger/spec_gap_ledger.md)（B 级卷间矛盾，用户 2026-12-01 已选 A；不动 `T17`）
 - **状态：** 📋 第 0 步设计卡待核对（核对线放行后进入编码实现）

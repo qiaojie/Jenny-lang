@@ -4,7 +4,7 @@
 - **复核对象：** `orch/T-20261202-slice-c-solver-design` @ `8e5c44ad`。相对上轮复核提交 `0c1487f7`，只多了编排同步和用户决策 `Q3` 的记录（`545f9ca8`、`8e5c44ad`）。设计卡、编译器、规范都没有改动（`git diff --quiet 0c1487f7 HEAD -- docs/plan compiler library docs/design` 为真）。
 - **前序报告：** [首轮](./2026-12-02_slice_c_solver_design_acceptance.md)、[第 1 轮复核](./2026-12-02_slice_c_solver_design_acceptance_rework.md)、[第 2 轮复核](./2026-12-02_slice_c_solver_design_acceptance_rework2.md)
 - **用户决策：** [`Q1`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)、[`Q2`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)、[`Q3`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md)（选 A：本单收尾，批准 `D349` 按规范改正）
-- **结论：** **已验收**（`PASS_WITH_NOTES`）。设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v3 按用户 `Q3` 选 A 收尾，`Q3` 的三条补充要求已写进交接单“复核结论”。
+- **结论：** **已验收**（`PASS_WITH_NOTES`）。设计卡 [`slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) v3 按用户 `Q3` 选 A 收尾，`Q3` 的三条补充要求已写进交接单“复核结论”。
 
 ## 1. 本轮核对
 

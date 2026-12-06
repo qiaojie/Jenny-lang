@@ -45,7 +45,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的配对比较收口，一单，与批次 [`B-20261126-wave1-tail`](../B-20261126-wave1-tail/plan.md)（`D287` → `P-29`）并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。
+本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) Wave 1 的配对比较收口，一单，与批次 [`B-20261126-wave1-tail`](../B-20261126-wave1-tail/plan.md)（`D287` → `P-29`）并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。
 
 #### 任务：`T-20261126-paired-sig-closeout` —— 把 `.jni` 蓝图和 `.jn` 实现的对照检查补齐
 

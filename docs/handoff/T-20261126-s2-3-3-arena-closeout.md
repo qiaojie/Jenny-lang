@@ -9,7 +9,7 @@
   - 不改规范语义。35 号语料的 `mode` 翻转与状态表更新属语料维护。
   - `D261` 按现行条文（core/02 §2.3.1 第 4 条、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md) R12）放宽检查器，不改规范。
   - 发现规范没写明或卷间矛盾的，登记 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)，写进“## 待裁定项”，不自行择一。
-- **计划依据：** [S2 收官计划](../plan/s2_closure_execution_plan.md) §4 `S2.3-3` 一行（“`E0322`–`E0329` 全转 `run`、35 号转 `run`、矩阵扩格、绕检反例运行级验证与新种子 Fuzz；`S2.3` 归属 `gated` 跳过清零、`E34` `capability=0`”）；先例 [`S2.2-4` 交接单](./T-20261116-s2-2-4-matrix-fuzz-corpus.md)（句柄运行时的同类收口）。
+- **计划依据：** [S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §4 `S2.3-3` 一行（“`E0322`–`E0329` 全转 `run`、35 号转 `run`、矩阵扩格、绕检反例运行级验证与新种子 Fuzz；`S2.3` 归属 `gated` 跳过清零、`E34` `capability=0`”）；先例 [`S2.2-4` 交接单](./T-20261116-s2-2-4-matrix-fuzz-corpus.md)（句柄运行时的同类收口）。
 
 ## 背景与起点实测（`develop` @ `3ae67217`，起草时实测，开工时复测）
 
@@ -24,7 +24,7 @@
 ## 必读
 
 - next/04 全卷（重点 §2～§4、§6、§9）；[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §4～§7、附录 B；P-07 §3.3、§3.4；P-21 乙；
-- 2a / 2b 设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)（反例运行级格、R3 一致性守卫、`ArenaEmitter` 单一出口）与两单验收报告；
+- 2a / 2b 设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/archive/s2_3_2_arena_jrt_design.md)（反例运行级格、R3 一致性守卫、`ArenaEmitter` 单一出口）与两单验收报告；
 - [35 号](../design/specs/tests/35_k0_axiom_examples.md) A11、A12、A15 各节与 §5、§6 状态表；
 - 台账 [`D261`](../ledger/compiler.md#d261)；[`G-35`～`G-37`](../ledger/spec_gap_ledger.md)、[`T14`](../ledger/compiler.md)（不处理，只避开）；
 - [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。

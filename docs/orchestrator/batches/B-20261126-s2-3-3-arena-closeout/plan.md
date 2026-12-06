@@ -62,7 +62,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的 **`S2.3-3` Arena 收口**，做完后 `S2.3`（Arena）整段结束。前面几单已经让检查器按 P-35 接受 Arena 程序（`S2.3-0`～`S2.3-1d`），`jrt` 也能按规范跑起来（`S2.3-2` 两单）。这一批补齐“证明它真的对”的那部分：测试矩阵、模糊测试、语料，以及阶段准出自检。仿照句柄运行时的收口单 `S2.2-4`。
+本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) Wave 1 的 **`S2.3-3` Arena 收口**，做完后 `S2.3`（Arena）整段结束。前面几单已经让检查器按 P-35 接受 Arena 程序（`S2.3-0`～`S2.3-1d`），`jrt` 也能按规范跑起来（`S2.3-2` 两单）。这一批补齐“证明它真的对”的那部分：测试矩阵、模糊测试、语料，以及阶段准出自检。仿照句柄运行时的收口单 `S2.2-4`。
 
 两单串行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**。和 `B-20261125-s2-wave1b` 第 3 单并行（用户 2026-11-26 确认）：那一单改检查器的模式与静态声明规则，这一批改 Arena 相关的检查、矩阵与 `fuzz`，基本不重叠，可能要手工合并台账和回归目录。
 
@@ -95,7 +95,7 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### 详细文档链接
 - 交接单：[T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
-- 依据：[S2 收官计划](../../../plan/s2_closure_execution_plan.md) §4；[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)；先例 [`S2.2-4`](../../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)
+- 依据：[S2 收官计划](../../../plan/archive/s2_closure_execution_plan.md) §4；[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)；先例 [`S2.2-4`](../../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

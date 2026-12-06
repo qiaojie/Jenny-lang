@@ -43,7 +43,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第一张 **B1**（你 2026-11-27 拍板 `B-3step` + `顺序 1`，并定 `D299` 并入）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。与编排器单 A-gate 零文件重叠，**现在即可开跑**。
+本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第一张 **B1**（你 2026-11-27 拍板 `B-3step` + `顺序 1`，并定 `D299` 并入）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。与编排器单 A-gate 零文件重叠，**现在即可开跑**。
 
 #### 任务：`T-20261127-wave1-tail-mines` —— 清掉三颗会在随机 fuzz 里反复引爆的基线地雷，顺带修一处误拒
 
@@ -70,7 +70,7 @@
 #### 详细文档链接
 - 交接单：[T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 - 台账：[`D299`](../../../ledger/compiler.md#d299)、[`D304`](../../../ledger/compiler.md#d304)、[`D305`](../../../ledger/compiler.md#d305)、[`D306`](../../../ledger/compiler.md#d306)
-- 计划：[加固方案 §2 B1](../../../plan/2026-11-27_wave1_tail_hardening_plan.md)
+- 计划：[加固方案 §2 B1](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

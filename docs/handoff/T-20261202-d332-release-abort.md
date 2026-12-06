@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261202-d332-release-abort`，一单，**带第 0 步**。也可以在本地独立 worktree 手动执行，再交独立验收。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 收尾（Wave 2 出口核对前置单，见该计划 §5.1）。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 收尾（Wave 2 出口核对前置单，见该计划 §5.1）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-d332-release-abort`。起点须已含 `S2.7-2`（`8c52f119`）。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步设计卡承担（写在任务日志开头）。

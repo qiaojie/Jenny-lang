@@ -86,7 +86,7 @@ typedef struct jn_cleanup_frame {
 
 ## 3. `RT-04`：三族正交类型描述符与 `RT-12a` 契约遥测
 
-### 3.1 消除单表混杂：正交拆分三族只读描述符（对齐 [`R03` §2.2/§3.2](../reference/03_traits_and_generics.md) 与 [`S2.6`](../../../plan/s2_6_lower_layer_design.md)）
+### 3.1 消除单表混杂：正交拆分三族只读描述符（对齐 [`R03` §2.2/§3.2](../reference/03_traits_and_generics.md) 与 [`S2.6`](../../../plan/archive/s2_6_lower_layer_design.md)）
 
 早期草案将虚表、泛型字典与 GC 追踪塞入单一结构，现严格按现行规范拆分为三族各司其职的 `.rodata` 常量表：
 

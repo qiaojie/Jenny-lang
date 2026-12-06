@@ -1,9 +1,9 @@
 # `T-20261112-dropeff-inference` 结构设计卡：析构钩子效果 `DropEff` 计入效果推导（台账 `D133`）
 
-> **状态：** v2（`claude-code`，2026-12-02）。v1 经验收线第 0 步核对（[核对报告](../tests/2026-12-02_dropeff_inference_step0_check.md)，大方向通过）；用户 2026-12-02 回复“已验收”，两项待裁定按建议执行（§10.1）；本版按核对报告补齐 `R1`～`R6`（§10.2～§10.7），据此直接编码。**v1 正文（§0～§9）保留原文，与 §10 冲突处以 §10 为准。**
+> **状态：** v2（`claude-code`，2026-12-02）。v1 经验收线第 0 步核对（[核对报告](../../tests/2026-12-02_dropeff_inference_step0_check.md)，大方向通过）；用户 2026-12-02 回复“已验收”，两项待裁定按建议执行（§10.1）；本版按核对报告补齐 `R1`～`R6`（§10.2～§10.7），据此直接编码。**v1 正文（§0～§9）保留原文，与 §10 冲突处以 §10 为准。**
 > **基准 `HEAD`：** `cfec213f`（`develop`）。工作分支 `DropEff`，并行小单，在 worktree `/home/ubuntu/workspace/.worktrees/jenny/DropEff` 上做（主线 `S2.7` 在编排器工作树里跑，互不占用主工作区）。本卡只加文档与基线探针，代码相对 `cfec213f` 零变动。
-> **交接与日志：** [交接单](../handoff/T-20261112-dropeff-inference.md) · [任务日志](../log/tasks/T-20261112-dropeff-inference.md)。
-> **规范依据：** [`core/04`](../design/specs/reference/04_errors_and_effects.md) §5.1（推导制、两道门禁、`boundCalls` / `setCalls`）、§5.4（`DropEff` 全规则，本卡的唯一规则来源）、§2.3（错误载荷）、§7（故障路径不计入）；[`next/10`](../design/specs/reference/17_builtins_registry.md) 的 `drops(T)` / `drops(—)` 契约标记。
+> **交接与日志：** [交接单](../../handoff/T-20261112-dropeff-inference.md) · [任务日志](../../log/tasks/T-20261112-dropeff-inference.md)。
+> **规范依据：** [`core/04`](../../design/specs/reference/04_errors_and_effects.md) §5.1（推导制、两道门禁、`boundCalls` / `setCalls`）、§5.4（`DropEff` 全规则，本卡的唯一规则来源）、§2.3（错误载荷）、§7（故障路径不计入）；[`next/10`](../../design/specs/reference/17_builtins_registry.md) 的 `drops(T)` / `drops(—)` 契约标记。
 > **触发 §4.2 的理由：** 交接单写明的第 2 种——效果推导要用所有权检查的 σ（`Moved`），把两套分析接起来。
 
 ---
@@ -59,7 +59,7 @@
 
 ### 1.3 实测：今天漏报的 `E0204`
 
-探针在 [`docs/tests/2026-12-02_dropeff_baseline_probes/`](../tests/2026-12-02_dropeff_baseline_probes/README.md)。根包 `allow_effects = []`，依赖 `lib`（授予 `IO`），`lib.io.Res` 的钩子执行 `io.println`。基准 `cfec213f` 实测：
+探针在 [`docs/tests/2026-12-02_dropeff_baseline_probes/`](../../tests/2026-12-02_dropeff_baseline_probes/README.md)。根包 `allow_effects = []`，依赖 `lib`（授予 `IO`），`lib.io.Res` 的钩子执行 `io.println`。基准 `cfec213f` 实测：
 
 | 探针 | 析构点 | 实测 | 期望 |
 | :-- | :-- | :-- | :-- |
@@ -168,7 +168,7 @@ effect_inferencer（DropEff 唯一定义处 + 现有传播）
 
 ---
 
-## 3. 流水线逐阶段核对（[`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1）
+## 3. 流水线逐阶段核对（[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1）
 
 | 阶段 | 是否改 | 说明 |
 | :-- | :-- | :-- |
@@ -447,7 +447,7 @@ G4 时任务日志逐号填 `文件:行号`；省略任何一条先请示用户�
 
 ### 10.11 返工修订（2026-12-02 验收退回 `B1`～`B5`）
 
-验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../tests/2026-12-02_dropeff_inference_acceptance.md)。下面每条都是根本解决，没有按语法形状补丁。
+验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../../tests/2026-12-02_dropeff_inference_acceptance.md)。下面每条都是根本解决，没有按语法形状补丁。
 
 1. **`B1`：`own` 移出必须有去向。** `own <位置>` 把值从绑定移出，成为一个右值。之前它只在被 `drop` / 消费模式接管时记析构点，否则既不记、也没人认领。现在 `noteTemp` 把 `own <位置>` 与其他右值一样登记为语句级临时值，`claimTemp` 沿 `own` 链认领（`own <位置>` 登记在 `own` 节点上，冗余的 `own <右值>` 登记在内层右值上）。没被移交位认领的，在语句出口按 FC-6 记析构点。裸 `own r`、`(own h).fd`、`val _ = own r`、无 `own` 子绑定的解构、`if (own p) is …`、`match own p` 都落在同一条规则上。
 2. **`B2`：所有泛型调用形态走同一条 `recordGenericCall`。**

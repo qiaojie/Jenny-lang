@@ -1,13 +1,13 @@
 # `v0.2` 正式规范新章节大纲、100% 旧→新映射总表与净版拆单方案（`Spec-Clean-0`）
 
-- **状态**：✅ 已验收并由用户拍板定案（2026-12-05：**`SC0-Q1`～`SC0-Q7` 全按推荐选 A**；[验收报告](../tests/2026-12-05_spec_clean_0_outline_acceptance.md)，合入 `9133f4bb`；起草：`agy-code`，验收：`agy-acceptance`）
+- **状态**：✅ 已验收并由用户拍板定案（2026-12-05：**`SC0-Q1`～`SC0-Q7` 全按推荐选 A**；[验收报告](../../tests/2026-12-05_spec_clean_0_outline_acceptance.md)，合入 `9133f4bb`；起草：`agy-code`，验收：`agy-acceptance`）
 - **实测基线**：`develop` @ `2188ae5b`（`2188ae5b1da9043cf6af0d746e93eee38eab8992`）
-- **所属方案**：[`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](./2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 2 单（承接已验收合入的第 1 单 [`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)，合入提交 `f0082f3d`）
-- **交接单与任务日志**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../handoff/T-20261205-spec-clean-0-outline.md) ↔ [`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)
+- **所属方案**：[`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](./2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 2 单（承接已验收合入的第 1 单 [`T-20261202-spec-archive-v02`](../../handoff/T-20261202-spec-archive-v02.md)，合入提交 `f0082f3d`）
+- **交接单与任务日志**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../../handoff/T-20261205-spec-clean-0-outline.md) ↔ [`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../../log/tasks/T-20261205-spec-clean-0-outline.md)
 - **已拍板前置约束（不再列入 §6 重复裁定）**：
   1. **四步重排切流路线（2026-12-02 拍板）**：① 第 1 单归档冻结底稿与 20 份提案、迁改历史记录链接（已合入 `f0082f3d`）；② 本单定新大纲、100% 映射表、写作体例卡与拆单；③ 第 3 批新旧错名并存撰写净版并 1:1 防漏条验收；④ 第 4 单切流脚本与活入口后 `git rm` 拆除旧 `core/`、`surface/`、`next/`。
   2. **`SC-Q3 = B`（2026-12-02 拍板）**：新正式语言规范覆盖全部已现行分卷（实测 17 卷）+ `next/03` 已落地的同步单线程 GC 主体；未落地的远期扩展卷（`next/02` 并发与纤程、`next/06` 域际边界与 C FFI）单独归入候选扩展卷区（`candidate/`）。`docs/design/specs/runtime/`（7 卷 + README）保持独立目录不混入语言参考，但在总索引保留入口。
-  3. **第 1 单附带裁定（2026-12-05，见 [`2026-12-05_spec_archive_v02_acceptance.md`](../tests/2026-12-05_spec_archive_v02_acceptance.md)）**：`docs/design/archive/v0.2-working-specs/` 永久只读严禁修改；`Spec-Clean-Cutover` 开工前须先合入“让 `preflight.ts` 第 7 项放行台账状态列仅改链接路径差异”的小工具单。
+  3. **第 1 单附带裁定（2026-12-05，见 [`2026-12-05_spec_archive_v02_acceptance.md`](../../tests/2026-12-05_spec_archive_v02_acceptance.md)）**：`docs/design/archive/v0.2-working-specs/` 永久只读严禁修改；`Spec-Clean-Cutover` 开工前须先合入“让 `preflight.ts` 第 7 项放行台账状态列仅改链接路径差异”的小工具单。
 
 ---
 
@@ -15,7 +15,7 @@
 
 ### 1.1 20 卷 + 总索引量化盘点表（实测基线 `2188ae5b`）
 
-本表所有数字均在提交 `2188ae5b` 上由只读脚本提取（命令见任务日志 [`T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md) §2），其中 `D1`–`D5` 计数直接取自 `cd compiler && node tools/spec_audit.ts --json`（退出码 `0`）。
+本表所有数字均在提交 `2188ae5b` 上由只读脚本提取（命令见任务日志 [`T-20261205-spec-clean-0-outline.md`](../../log/tasks/T-20261205-spec-clean-0-outline.md) §2），其中 `D1`–`D5` 计数直接取自 `cd compiler && node tools/spec_audit.ts --json`（退出码 `0`）。
 
 - **总规模**：20 份规范分卷合计 **9,692 行 / 1,415,664 字节（1,382.5 KB）**，另加总索引 `README.md` 136 行 / 19,473 字节（19.0 KB）；
 - **节结构总计（20 卷）**：**152 个 `##` 正文节 + 31 个 `## 附录` = 183 个顶层节**，**321 个 `###` 二级节**；
@@ -87,7 +87,7 @@
      - **进入候选区 `candidate/` 的 2 处 `✅`/`❌` 混写块**：`next/02:632`（§10 正反例语料）、`next/06:98`（Part A.6 候选语料）；
      - **进入正式规范的 `D3`（7 处）与 `D3f`（17 处）分布**：`core/01`（D3=1, D3f=1）、`core/02`（D3f=2）、`core/03`（D3f=1）、`core/04`（D3f=2）、`surface/01`（D3f=1）、`surface/03`（D3f=2）、`next/00`（D3=1, D3f=4）、`next/01`（D3=5, D3f=4）；其余 `D3=6, D3f=9` 全部位于 `next/02`（D3=6, D3f=5）与 `next/06`（D3f=4）两份远期候选卷。
      - **零债化机会**：若在第 3 批撰写时顺手拆分上述 3 处正式章混写块并补桩正式化这 7 处 `D3` + 17 处 `D3f`（合理区分 `jenny` / `jenny expect=CODE` / `jenny skip=m6` / 文本示意块 `text`），第 4 单即可将**全部 17 份正式章（`R01`–`R17`）整体纳入 `ZERO_DEBT_VOLUMES`**，并彻底关闭长期开放的 `G-05`（见 §6 `SC0-Q5`）。
-   - **附记（开放待裁定缺口核对）**：盘点 20 卷与 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 确认，当前开放的 4 条语义待裁定缺口（`G-38` 额外关联类型绑定、`G-47` `jenny_test => err(...)` 静态校验、`G-53` `p.get()?.f = v` `E0106` vs `E0324`、`G-54` `impl mut []T` `E0105` vs `E0513`）均为局部诊断细节，**未发现阻塞新章节大纲划分的新跨卷实质语义矛盾**，本单无需新增台账条目。
+   - **附记（开放待裁定缺口核对）**：盘点 20 卷与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 确认，当前开放的 4 条语义待裁定缺口（`G-38` 额外关联类型绑定、`G-47` `jenny_test => err(...)` 静态校验、`G-53` `p.get()?.f = v` `E0106` vs `E0324`、`G-54` `impl mut []T` `E0105` vs `E0513`）均为局部诊断细节，**未发现阻塞新章节大纲划分的新跨卷实质语义矛盾**，本单无需新增台账条目。
 
 ---
 
@@ -181,7 +181,7 @@ docs/design/specs/
 
 第 4 单切流时将 `docs/design/specs/README.md` 重写为以下结构（彻底移除过时的 `MVP 范围索引` 与 `2026-10-25 旧路径映射` 历史包袱）：
 
-1. **页首声明**：适用版本（`v0.2` 同步语言基线）、成熟度两级口径（`现行` = 实现与验收依据；`候选`/`草案` = 评审对象，不作现行实现依据）、与历史工作底稿 [`docs/design/archive/v0.2-working-specs/`](../design/archive/v0.2-working-specs/README.md) 及 [`docs/design/archive/v2.0/`](../design/archive/v2.0/README.md) 的查证关系（全仓活规范**唯一**说明历史归档入口之处）。
+1. **页首声明**：适用版本（`v0.2` 同步语言基线）、成熟度两级口径（`现行` = 实现与验收依据；`候选`/`草案` = 评审对象，不作现行实现依据）、与历史工作底稿 [`docs/design/archive/v0.2-working-specs/`](../../design/archive/v0.2-working-specs/README.md) 及 [`docs/design/archive/v2.0/`](../../design/archive/v2.0/README.md) 的查证关系（全仓活规范**唯一**说明历史归档入口之处）。
 2. **§1 六区职责分工地图**：一张简表列出 `reference/`（正式语言参考 17 章）、`candidate/`（远期候选 2 卷）、`runtime/`（运行期库设计 7 卷）、`proposal/`（活跃提案索引）、`tests/`（回测清单/公理语料/推演档案）、`../archive/`（只读历史快照）。
 3. **§2 正式语言参考目录（`reference/01`～`17`）**：按四大篇分组列表，含短代号、章名链接、一句话覆盖范围与关联同步工具命令。
 4. **§3 远期候选扩展目录（`candidate/01`～`02`）**：标明目标版本（`v0.3`/`v0.4`）与升格准出门禁指针。
@@ -531,7 +531,7 @@ docs/design/specs/
 
 ### 3.22 机械 100% 覆盖校验结果（实测基线 `2188ae5b`）
 
-在提交 `2188ae5b` 上执行独立只读 Node 校验脚本（提取全部 20 份源卷与 `README.md` 的非代码块 `##`/`###` 标题，与本节表格逐字做双向集合差，并与 §2.2 定义的 19 份新章代号做引用闭合校验；完整可复现命令记录于任务日志 [`T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md) §2）：
+在提交 `2188ae5b` 上执行独立只读 Node 校验脚本（提取全部 20 份源卷与 `README.md` 的非代码块 `##`/`###` 标题，与本节表格逐字做双向集合差，并与 §2.2 定义的 19 份新章代号做引用闭合校验；完整可复现命令记录于任务日志 [`T-20261205-spec-clean-0-outline.md`](../../log/tasks/T-20261205-spec-clean-0-outline.md) §2）：
 
 | 校验指标 | 实测结果 |
 | :--- | :---: |
@@ -560,7 +560,7 @@ docs/design/specs/
 
 2. **机读真值源章（`reference/14`–`17`）**：除上述字段外，增加一行 `> **机器校验**：cd compiler && node src/jenny.ts <cmd>-sync / <cmd>-check（严禁破坏机读节号、列序与起止标记）`。
 3. **远期候选扩展卷（`candidate/01`–`02`）**：`> **短代号**：CXX ｜ **成熟度**：候选（v0.4） / 草案（v0.3–v0.4）｜ **地位**：评审对象，非现行实现依据`。
-4. **铁律 11 活规范零回链纪律**：正式章与候选卷正文**不得**大段回链 `docs/design/archive/`；全部历史底稿与演进依据的查证入口仅在总索引 [`docs/design/specs/README.md`](../design/specs/README.md) 统一给出。
+4. **铁律 11 活规范零回链纪律**：正式章与候选卷正文**不得**大段回链 `docs/design/archive/`；全部历史底稿与演进依据的查证入口仅在总索引 [`docs/design/specs/README.md`](../../design/specs/README.md) 统一给出。
 
 ### 4.2 清洗准则（删噪音、不删规则、严禁改义）
 
@@ -576,7 +576,7 @@ docs/design/specs/
    - **L2 纪律标注**：凡无实测数据的性能主张，**必须保留“目标值（待实测）”**，严禁误删变成无实测承诺。
 3. **严禁改义与遇矛盾停报红线**：
    - 净版誊写仅允许文字去噪、结构重排与明确获准的纯措辞修补（如 `G-55`），**严禁借重排之机擅自修改任何语言语义、诊断码归属、ABI 字节布局、或替尚未裁定的台账（`G-38`/`G-47`/`G-53`/`G-54`）拍板**；
-   - 誊写期间如发现新的跨卷实质语义矛盾，立即停写该条并登记 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)（按 SOP 领号）提请用户裁定。
+   - 誊写期间如发现新的跨卷实质语义矛盾，立即停写该条并登记 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)（按 SOP 领号）提请用户裁定。
 
 ### 4.3 代码示例与零债门禁体例
 

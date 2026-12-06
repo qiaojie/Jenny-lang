@@ -3,7 +3,7 @@
 > **所属分卷**：`RT-Vol.4`（覆盖 `RT-08` 托管堆 GC 引擎与黄金事件流输出）
 > **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步双模式 GC 与 `C99-3` 双后端黄金事件流差分）
-> **关联语言规范**：[`R13`](./../reference/13_gc_and_managed_heap.md)、[`R07`](./../reference/07_storage_classes.md) §7、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-04`](../proposal/gc_acyclic_compile_option_proposal.md)、[`S2.6` 共用降级层设计卡](../../../plan/s2_6_lower_layer_design.md)
+> **关联语言规范**：[`R13`](./../reference/13_gc_and_managed_heap.md)、[`R07`](./../reference/07_storage_classes.md) §7、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-04`](../proposal/gc_acyclic_compile_option_proposal.md)、[`S2.6` 共用降级层设计卡](../../../plan/archive/s2_6_lower_layer_design.md)
 
 ---
 

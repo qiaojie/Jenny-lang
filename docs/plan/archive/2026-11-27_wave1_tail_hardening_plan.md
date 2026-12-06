@@ -1,8 +1,8 @@
 # Wave 1 尾部复盘与系统性加固方案（2026-11-27）
 
 > **状态**：已拍板（2026-11-27，用户按修订版推荐选项确认：**`A-split` + `B-3step` + `顺序 1`**；已完成附录 A 评审吸收与 `develop @ f787f818` 实测核验，进入实施排期）
-> **触发背景**：[`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 全批完成（`D287+D164`、`P-29` 第一步、`G-41` 均已验收合入 `develop`），其中第 3 单 `T-20261126-g41-literal-natural-type` 经历 **4 轮返工 / 5 张决策单 / 总耗时 3h40m（Agent 2h52m + 测试 47m54s）/ claude 验收消耗 $17.19（agy 实施 3.26M token）**，并在全批 3 单中反复暴露同一组运行时盲区、基线 fuzz 地雷与编排器机械摩擦。
-> **承接关系**：承接 [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md)，聚焦 Wave 1 尾部新暴露的 4 类系统性短板，给出可立即执行的分级治本方案。
+> **触发背景**：[`B-20261126-wave1-tail`](../../orchestrator/batches/B-20261126-wave1-tail/plan.md) 全批完成（`D287+D164`、`P-29` 第一步、`G-41` 均已验收合入 `develop`），其中第 3 单 `T-20261126-g41-literal-natural-type` 经历 **4 轮返工 / 5 张决策单 / 总耗时 3h40m（Agent 2h52m + 测试 47m54s）/ claude 验收消耗 $17.19（agy 实施 3.26M token）**，并在全批 3 单中反复暴露同一组运行时盲区、基线 fuzz 地雷与编排器机械摩擦。
+> **承接关系**：承接 [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../2026-11-20_compiler_stage_retrospective_and_risk_guide.md)，聚焦 Wave 1 尾部新暴露的 4 类系统性短板，给出可立即执行的分级治本方案。
 
 ---
 
@@ -22,18 +22,18 @@
 
 1. **编译器底层架构短板（主因）**：现行 `decl_check` 是单趟局部 `synth` + `check`，缺少真正的局部约束变量（`?int` / `?float`）与控制流壳（`if` / `match` / `catch` / `??`）统一“值位 vs 丢弃位”模型。在缺少该抽象的前提下扩展字面量定型，天然容易出现“补对称丢来源（F1 → S2）、补失败漏成功下推（S1 → S3）、补 `catch` 语句位漏 `if`/`match` 语句位（S3 → R1）”的连环打地鼠。`D41`（多趟求值归并记账）与此直接同源；`D298`（类型集逐候选方法签名求解，机制不同）亦同属推导引擎重构范围。
 2. **审计运行时 `jrt` 动态类型盲区（门禁失明根因）**：
-   - [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `eq()` 写着 `if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);` —— 将 `Int` 与 `boolean`（`Number(1n) === Number(true)`）、`string`、`number`（浮点）静默用 JS `Number()` 强转比较，**未抛 `TypeConfusion`**；
-   - [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `binop()` 将 `Int` 与 JS `number`（浮点）静默混算为浮点，违背 Jenny 禁止隐式整型↔浮点转换规则，直接掩盖了 S2 / S3；
-   - [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `decl()` 及槽位写入、函数返回边界不带类型信息（`i64` 槽装入 JS 浮点 `2.5` 未报错）。
+   - [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `eq()` 写着 `if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);` —— 将 `Int` 与 `boolean`（`Number(1n) === Number(true)`）、`string`、`number`（浮点）静默用 JS `Number()` 强转比较，**未抛 `TypeConfusion`**；
+   - [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `binop()` 将 `Int` 与 JS `number`（浮点）静默混算为浮点，违背 Jenny 禁止隐式整型↔浮点转换规则，直接掩盖了 S2 / S3；
+   - [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `decl()` 及槽位写入、函数返回边界不带类型信息（`i64` 槽装入 JS 浮点 `2.5` 未报错）。
    - 结果：41 项回归与 E23/E24 差分测试对 S1/S2/S3 全部绿灯，只能靠验收线人工多轮盲测逐一剥出。
 3. **实施与返工缺正交核查护栏与深层丢弃传播**：
    - 第 2 轮“修 F1 破 S2”已命中铁律 5（连环补丁），但未立即停下写结构方案并交用户确认；
-   - 第 4 轮修 `S3` 时在 [`compiler/src/verify/decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts) `checkShellRules()` 给 `catch` 分支加了 `where !== "表达式语句"`，却漏了同函数的 `if` / `match` 分支；
+   - 第 4 轮修 `S3` 时在 [`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts) `checkShellRules()` 给 `catch` 分支加了 `where !== "表达式语句"`，却漏了同函数的 `if` / `match` 分支；
    - 进一步实测验证（2026-11-27 `develop @ f787f818`）：整句 `if c { if d { fi() } else { fb() } } else {}` 的内层 `if` 同样误报 `E0345`——因为表达式语句的 `where` 字符串仅传到顶层表达式，不会向下穿过外层壳的臂体。这证明单纯补 `where !== "表达式语句"` 无法彻底修掉 `D306`。
 4. **编排器与提示词 5 处高频摩擦（放大轮次与成本）**：
-   - **主控 fuzz 自动路径缺基线对照**：[`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts) `computeAcceptanceFacts()` 已导出 `baseDir` 且验收提示词已有“基线既有缺陷不计入本单健全性缺陷”的口径，但 [`tools/orchestrator/state_machine.ts`](../../tools/orchestrator/state_machine.ts) `doAccepting()` 在主控 fuzz 报健全性缺陷时直接调用 `handleRework()` 退回 `IMPLEMENTING`，未经 `baseDir` 自动重放，导致基线既有漏洞（`D296`、`D304`/`D305`）白白触发整轮实施返工并占用额度；
-   - **撤回变异提示词自相矛盾**：[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts) `acceptWorktreeNote()` 写死“复制 worktree 排除 `docs/`”，但 `spec_corpus`、`E28`、`E32`、`E33`、`E36` 均读取 `docs/design/` 与 `docs/tests/`，**连续 3 单每次必踩 ENOENT**；
-   - **实施提示词未注入批次 fuzz 种子号段**：[`tools/orchestrator/store.ts`](../../tools/orchestrator/store.ts) `allocateFuzzSeed()` 本就会在登记表缺失时按需新建，摩擦仅在于 `promptStep0Impl()` / `promptImplementing()` 未直接注入 `batchSeedRange(batchId)` 号段，迫使实施方反查源码自算；
+   - **主控 fuzz 自动路径缺基线对照**：[`tools/orchestrator/gates.ts`](../../../tools/orchestrator/gates.ts) `computeAcceptanceFacts()` 已导出 `baseDir` 且验收提示词已有“基线既有缺陷不计入本单健全性缺陷”的口径，但 [`tools/orchestrator/state_machine.ts`](../../../tools/orchestrator/state_machine.ts) `doAccepting()` 在主控 fuzz 报健全性缺陷时直接调用 `handleRework()` 退回 `IMPLEMENTING`，未经 `baseDir` 自动重放，导致基线既有漏洞（`D296`、`D304`/`D305`）白白触发整轮实施返工并占用额度；
+   - **撤回变异提示词自相矛盾**：[`tools/orchestrator/prompts.ts`](../../../tools/orchestrator/prompts.ts) `acceptWorktreeNote()` 写死“复制 worktree 排除 `docs/`”，但 `spec_corpus`、`E28`、`E32`、`E33`、`E36` 均读取 `docs/design/` 与 `docs/tests/`，**连续 3 单每次必踩 ENOENT**；
+   - **实施提示词未注入批次 fuzz 种子号段**：[`tools/orchestrator/store.ts`](../../../tools/orchestrator/store.ts) `allocateFuzzSeed()` 本就会在登记表缺失时按需新建，摩擦仅在于 `promptStep0Impl()` / `promptImplementing()` 未直接注入 `batchSeedRange(batchId)` 号段，迫使实施方反查源码自算；
    - **合并解冲突提示词缺实操细节**：`tools/` 在 worktree 中无独立 `node_modules`（需用 `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`）；生成物带冲突标记直接跑 `*-sync` 会 `SyntaxError`；`plan.md` 冲突缺说明；
    - **基线 fuzz 地雷未及时清理**：`D304`（Arena 守卫重绑 `DOUBLE_DROP`）与 `D305`（`a[0]()` 跳过 `E0346` 致 `READ_UNINIT`）均为 🔴 Major 基线漏洞，会持续在 Wave 2 任意单的随机 fuzz 中引爆。
 
@@ -47,15 +47,15 @@
 
 #### 子切片 A-fast：提示词与工程规则修订（手动小单，约 20～30 分钟，零状态机改动）
 
-1. **修复撤回变异临时副本指令**（[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts) `acceptWorktreeNote()`）：
+1. **修复撤回变异临时副本指令**（[`tools/orchestrator/prompts.ts`](../../../tools/orchestrator/prompts.ts) `acceptWorktreeNote()`）：
    - 去掉“排除 `docs/`”，改为“只排除 `.git` 与 `node_modules` 软链（保留 `docs/`，供 `spec_corpus` / `E28` / `E32` / `E33` / `E36` 读取规范与测试探针）”，根治连续 3 单的 ENOENT 摩擦。
-2. **实施提示词直接注入本批次 fuzz 号段**（[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts) `promptStep0Impl()` / `promptImplementing()`）：
-   - 直接调用 [`tools/orchestrator/store.ts`](../../tools/orchestrator/store.ts) `batchSeedRange(batchId)` 注入 `[lo, hi)` 号段说明，不改 `PREPARE` 状态也不提前提交空的 `fuzz_seeds.json`（沿用 `allocateFuzzSeed()` 按需创建机制）。
-3. **完善合并解冲突提示词**（[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts) `promptAccepting()`）：
+2. **实施提示词直接注入本批次 fuzz 号段**（[`tools/orchestrator/prompts.ts`](../../../tools/orchestrator/prompts.ts) `promptStep0Impl()` / `promptImplementing()`）：
+   - 直接调用 [`tools/orchestrator/store.ts`](../../../tools/orchestrator/store.ts) `batchSeedRange(batchId)` 注入 `[lo, hi)` 号段说明，不改 `PREPARE` 状态也不提前提交空的 `fuzz_seeds.json`（沿用 `allocateFuzzSeed()` 按需创建机制）。
+3. **完善合并解冲突提示词**（[`tools/orchestrator/prompts.ts`](../../../tools/orchestrator/prompts.ts) `promptAccepting()`）：
    - 生成物冲突先清除冲突标记（如 `git checkout --theirs <生成物>` 或清理标记）再重跑 `*-sync`；
    - 涉及 `tools/` 变动时的类型检查命令明确为 `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`；
    - `plan.md` 冲突保留双方并集任务行即可，后续由编排器 `plan_sync` 重写。
-4. **领域核查表与铁律 5 刹车正确分层**（[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md) §4.1 + [`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts) `promptImplementing()`）：
+4. **领域核查表与铁律 5 刹车正确分层**（[`docs/rules/implementation_sop.md`](../../rules/implementation_sop.md) §4.1 + [`tools/orchestrator/prompts.ts`](../../../tools/orchestrator/prompts.ts) `promptImplementing()`）：
    - 将编译器领域细则——“控制流四壳（`if` / `match` / `catch` / `??`）× 四位置（有期望 / 无期望值位 / 顶层语句丢弃位 / 嵌套丢弃位）× 双来源（字面量 / 已定型值）”正交核查清单——写入 `docs/rules/implementation_sop.md` §4.1（或 `compiler_architecture_guide.md`），不在 `prompts.ts` 硬编码语言领域规则；
    - `prompts.ts` 仅引用该清单，并严格落实铁律 5 刹车：**返工中若同类问题连续两轮复发或出现“修一破一”，须立即停止改代码，在任务日志写出完整真值表 / 结构方案并返回 `NEED_HUMAN` 等用户确认**，不得自行继续打补丁。
 - **验证标准**：`tsc -p tools/tsconfig.json --noEmit` 0 错误；现有编排器单测全绿（含注入号段与副本排除规则断言）；`node compiler/tools/docs_audit.ts` 0 断链。
@@ -63,7 +63,7 @@
 #### 子切片 A-gate：主控 fuzz 缺陷基线自动重放（正式任务 ID + 任务日志 + 独立验收，约 45～60 分钟）
 
 - **治本设计（取代原“回退 `reworkCount`”补丁）**：
-  - 触点：[`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts)（`computeAcceptanceFacts()`、`extractFuzzDefects()`）与 [`tools/orchestrator/state_machine.ts`](../../tools/orchestrator/state_machine.ts)（`doAccepting()`、`handleRework()`、`decideAutoRework()`）。
+  - 触点：[`tools/orchestrator/gates.ts`](../../../tools/orchestrator/gates.ts)（`computeAcceptanceFacts()`、`extractFuzzDefects()`）与 [`tools/orchestrator/state_machine.ts`](../../../tools/orchestrator/state_machine.ts)（`doAccepting()`、`handleRework()`、`decideAutoRework()`）。
   - **执行链路**：当主控 fuzz 报出健全性缺陷（`fv.soundness > 0`）时，在决定是否退回 `IMPLEMENTING` 之前，自动从缺陷输出提取最小化复现程序并在已导出的 `baseDir`（`merge-base` 只读副本）上重放 `jenny.ts check` + `run`：
     - **全部缺陷在 `baseDir` 上同样复现**（确认为基线既有地雷）：**不调用 `handleRework()`、不进 `IMPLEMENTING`、不自增 `reworkCount`**；将基线复现对照证据写入 `facts` / `unexpected_notes` 直接进入验收线（按既有口径登记台账并继续验收；若无法判定是否同因则发轻量 `NEED_HUMAN` 决策单）；
     - **至少 1 个缺陷在 `baseDir` 上不复现**（本单新引入，或混合缺陷中的新增项）：保持原红线行为，触发 `handleRework()` 退回实施并正常计入 `reworkCount`；
@@ -83,22 +83,22 @@
 
 #### B1：Wave 1 尾部三雷清障单（带 `D304` 轻量第 0 步设计卡，~60～75 分钟）
 
-1. **清障 `D304`（🔴 Major，[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `copy()`）**：
+1. **清障 `D304`（🔴 Major，[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `copy()`）**：
    - **须带轻量第 0 步设计卡**：`D304` 台账本身留有“派生视图只借用不析构 vs 引用计数”的设计选型，且涉及 P-35 `active_reads` / `KR` 登记的释放时机；第 0 步先定方案并核对 `arena_slice_mut` / `arena_slice_read` / `arena_str` / `arena_obj` 全族守卫的生命周期与 `active_reads` 语义，再编码补全正例语料与 `jrt` 断言，消除 `DOUBLE_DROP`。
-2. **清障 `D305`（🔴 Major，[`compiler/src/verify/decl_check/call_sig.ts`](../../compiler/src/verify/decl_check/call_sig.ts) `userCallee()`）**：
+2. **清障 `D305`（🔴 Major，[`compiler/src/verify/decl_check/call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts) `userCallee()`）**：
    - 任意被调表达式静态类型为 `TypeFn`（含 `IndexExpr`、`CallExpr`、`GroupExpr` 等）一律走 `E0346` 实参个数与类型校验；
    - 直接复用并扩展 `T-20261127-s2-4-prep-cleanup`（`827ffb44`）已合入的“被调形态 × 调用形态”正交矩阵，补齐静态 `E0346` 诊断列及 `a[0]()` / `mk()()` 少传、多传与正例语料，消除 `READ_UNINIT`。
-3. **清障 `D306`（🟡 Minor，[`compiler/src/verify/decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts) `checkShellRules()`）**：
+3. **清障 `D306`（🟡 Minor，[`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts) `checkShellRules()`）**：
    - **结构修法（不再标“1 行修复”）**：鉴于 `develop @ f787f818` 已实测证实嵌套丢弃位 `if c { if d { fi() } else { fb() } } else {}` 内层同样误报 `E0345`，改为把“值被丢弃”做成沿块尾与各控制流臂（`if` / `match` / `catch` / `??`）向下传递的显式布尔标志，与丢弃位检查口径统一，不再依赖仅到顶层的 `where === "表达式语句"` 字符串比对；
    - 将 `H14_stmt_shell_discard/stmt_1..3` 转为正例语料，并补充嵌套丢弃位正例与值位置 `E0345` 对照反例。
 
 #### B2a：`jrt` 比较/算术哨兵收紧 + E28 控制流壳矩阵（走第 0 步，~60～75 分钟；**硬前置：A-gate 已合入**）
 
-- **第 0 步先核查**：在收紧前全仓试跑，核查 [`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) 发射的合法程序是否会在任何路径混传 `Int` 与 JS `number` 或跨族比较（若存在 `gen.ts` 漏包 `rt.int()` 或漏转浮点，在设计卡列清并同批修正）。
+- **第 0 步先核查**：在收紧前全仓试跑，核查 [`compiler/src/backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts) 发射的合法程序是否会在任何路径混传 `Int` 与 JS `number` 或跨族比较（若存在 `gen.ts` 漏包 `rt.int()` 或漏转浮点，在设计卡列清并同批修正）。
 - **核心改动**：
-  1. [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `eq()`：删除 `Number(...) === Number(...)` 跨族强转，跨类型族（`Int` vs `boolean` / `number` / `string` / `char` / `rec` / `enum`）一律抛 `TypeConfusion`；
-  2. [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `binop()`：改为严格同族浮点（`typeof a === "number" && typeof b === "number"`），禁止 `Int` 与 `number` 静默混算；
-  3. **E28 矩阵新增 `SH/` 段**（[`compiler/tools/soundness_matrix.ts`](../../compiler/tools/soundness_matrix.ts)）：覆盖 `{if, match, catch, ??}` × `{有期望, 无期望值位, 顶层语句丢弃位, 嵌套丢弃位}` × `{字面量, 定型, 混合容器, 异族}`，接受格全部 `jrt` 断言精确值，拒绝格锁定 `E0313` / `E0345`。
+  1. [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `eq()`：删除 `Number(...) === Number(...)` 跨族强转，跨类型族（`Int` vs `boolean` / `number` / `string` / `char` / `rec` / `enum`）一律抛 `TypeConfusion`；
+  2. [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `binop()`：改为严格同族浮点（`typeof a === "number" && typeof b === "number"`），禁止 `Int` 与 `number` 静默混算；
+  3. **E28 矩阵新增 `SH/` 段**（[`compiler/tools/soundness_matrix.ts`](../../../compiler/tools/soundness_matrix.ts)）：覆盖 `{if, match, catch, ??}` × `{有期望, 无期望值位, 顶层语句丢弃位, 嵌套丢弃位}` × `{字面量, 定型, 混合容器, 异族}`，接受格全部 `jrt` 断言精确值，拒绝格锁定 `E0313` / `E0345`。
 - **强制扫雷准出条件（防止收紧后给后续批次埋“新地雷”）**：
   - 在严格 `jrt` 下全量跑通 `spec_corpus`、`library/`、`benchmarks/`，并执行多种子 fuzz 扫雷；
   - 凡新暴露的基线隐性 `Int`/`number` 或跨族缺陷，**必须在收口前全部登记台账**（按严重度当单修复或建卡）；
@@ -106,21 +106,21 @@
 
 #### B2b：槽位写入与函数返回边界动态族标签（须完整第 0 步结构设计卡，排在 B2a 之后）
 
-- **范围与必要性**：[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `decl()` 目前不带类型信息；要捕获“`i64` 槽装入 JS 浮点 `2.5`”类写入/返回越族错误，需要 [`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) 在声明、赋值与返回边界发射轻量类型族标签，并对泛型擦除/单态化边界给出不误报的策略。
+- **范围与必要性**：[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) `decl()` 目前不带类型信息；要捕获“`i64` 槽装入 JS 浮点 `2.5`”类写入/返回越族错误，需要 [`compiler/src/backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts) 在声明、赋值与返回边界发射轻量类型族标签，并对泛型擦除/单态化边界给出不误报的策略。
 - **准入与独立性**：因涉及 `gen.ts` 大面积发射点，不与 B2a 混塞 75 分钟窗口；单独立单，先提交完整第 0 步结构设计卡（含泛型擦除处理与性能/语料回归实测）并通过确认后再实施。
 
 ---
 
 ### 切片 C（中长期架构立项）：`D41` 局部双向约束求解器重构
 
-- **定位与语义基线**：严格定位为**不改语言语义的编译器内部重构**，所有规范语义以 `G-41` 落地后的 [`docs/design/specs/core/01_types.md`](../design/specs/reference/02_type_system.md) §1.1 为准。
+- **定位与语义基线**：严格定位为**不改语言语义的编译器内部重构**，所有规范语义以 `G-41` 落地后的 [`docs/design/specs/core/01_types.md`](../../design/specs/reference/02_type_system.md) §1.1 为准。
 - **准入条件**：切片 **B2a** 的 E28 `SH/` 壳矩阵（含顶层与嵌套丢弃位）100% 全绿，作为重构全过程的不可退化回归基线。
-- **排期**：记入 [`todo.md`](./todo.md) 与 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md)，**排在 Wave 2（`S2.4`～`S2.7` GC）阶段性稳定后、C99 后端前单独立项**，不与 GC 主线混做。
+- **排期**：记入 [`todo.md`](../todo.md) 与 [`next_full_implementation_plan.md`](../next_full_implementation_plan.md)，**排在 Wave 2（`S2.4`～`S2.7` GC）阶段性稳定后、C99 后端前单独立项**，不与 GC 主线混做。
 - **核心架构目标**：
   1. 引入函数内局部推断变量（`?int` / `?float` / `?T`），将表达定型拆为清晰两阶段：① 收集并对称合一上下文/分支/比较/容器/泛型约束（固定类型永不与非同族自由变量隐式有损合并）；② 求解后残余自由 `?int`/`?float` 统一落地 `i64`/`f64`，未约束 `null`/`[]`/`?T` 报 `E0312`；
   2. 统一所有 4 种控制流壳（`if` / `match` / `catch` / `??`）的值位合流下推与丢弃位标志传播，消除多处手写补丁；
   3. 同步收口并退役：`G-41` 遗留的 `FlexMask` 手写补丁、`D41` 残余多趟归并记账（`callInst` / `ctorInst` / `assocAmbig` / `assocOverlap`），并在补齐规范口径后一并解决同属推导引擎重构范围的 `D298`（类型集逐候选方法签名求解）。
-- **附记（顺手维护项，不属本切片）**：[`MEMORY.md`](../../MEMORY.md) §3.6 仍残存“字面量……不设默认类型”的 `G-41` 前过时表述，待后续常规维护 `MEMORY.md` 时顺手刷新。
+- **附记（顺手维护项，不属本切片）**：[`MEMORY.md`](../../../MEMORY.md) §3.6 仍残存“字面量……不设默认类型”的 `G-41` 前过时表述，待后续常规维护 `MEMORY.md` 时顺手刷新。
 
 ---
 
@@ -233,11 +233,11 @@
 
 | 子切片 | 任务 ID | 执行方式 | 交接单 | 开工条件 |
 | :--- | :--- | :--- | :--- | :--- |
-| A-fast | `T-20261127-orch-prompt-friction` | 手动单（不走编排），轻量独立验收 | [交接单](../handoff/T-20261127-orch-prompt-friction.md) | 现在 |
-| A-gate | `T-20261127-orch-fuzz-baseline-replay` | 手动单（不走编排），独立验收；合入后重启编排器 | [交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md) | A-fast 合入（同改 `prompts.ts`） |
-| B1 | `T-20261127-wave1-tail-mines`（`D304` + `D305` + `D299` + `D306`） | 编排批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-wave1-tail-mines.md) | 现在（与 A-gate 零文件重叠） |
-| B2a | `T-20261127-jrt-strict-eq-binop` | 编排批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-jrt-strict-eq-binop.md) | A-gate 合入并重启编排器 + B1 合入 |
-| B2b | `T-20261128-jrt-slot-family-tags`（同批关 `D307`） | 编排批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md)，带完整第 0 步 | [交接单](../handoff/T-20261128-jrt-slot-family-tags.md)（2026-11-28 起草） | B2a 合入（已满足） |
+| A-fast | `T-20261127-orch-prompt-friction` | 手动单（不走编排），轻量独立验收 | [交接单](../../handoff/T-20261127-orch-prompt-friction.md) | 现在 |
+| A-gate | `T-20261127-orch-fuzz-baseline-replay` | 手动单（不走编排），独立验收；合入后重启编排器 | [交接单](../../handoff/T-20261127-orch-fuzz-baseline-replay.md) | A-fast 合入（同改 `prompts.ts`） |
+| B1 | `T-20261127-wave1-tail-mines`（`D304` + `D305` + `D299` + `D306`） | 编排批次 [`B-20261127-wave1-tail-mines`](../../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，带第 0 步 | [交接单](../../handoff/T-20261127-wave1-tail-mines.md) | 现在（与 A-gate 零文件重叠） |
+| B2a | `T-20261127-jrt-strict-eq-binop` | 编排批次 [`B-20261127-jrt-strict`](../../orchestrator/batches/B-20261127-jrt-strict/plan.md)，带第 0 步 | [交接单](../../handoff/T-20261127-jrt-strict-eq-binop.md) | A-gate 合入并重启编排器 + B1 合入 |
+| B2b | `T-20261128-jrt-slot-family-tags`（同批关 `D307`） | 编排批次 [`B-20261128-jrt-slot-family`](../../orchestrator/batches/B-20261128-jrt-slot-family/plan.md)，带完整第 0 步 | [交接单](../../handoff/T-20261128-jrt-slot-family-tags.md)（2026-11-28 起草） | B2a 合入（已满足） |
 
 - 两个编排批次的 `batch.json` 与 `plan.md` 已通过 `node tools/orchestrator.ts validate`。
 - 台账 `D299` / `D304` / `D305` / `D306` 总览排期改为“已排单：B1”，卡片状态轨迹已追加排单记录；`todo.md` §2 已登记本组待办。

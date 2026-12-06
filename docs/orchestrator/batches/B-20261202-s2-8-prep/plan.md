@@ -49,7 +49,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批做什么**：按用户 2026-12-02 拍板的 [`s2_8_promotion_plan.md`](../../../plan/s2_8_promotion_plan.md) §4.1（`Q1`～`Q8`）串行推进 `S2.8-1`～`S2.8-4` 四张准备切片——升级 `spec_audit.ts` 支持 `expect=` 负例机检与 `ZERO_DEBT_VOLUMES` 非零退出门禁，逐卷清零 `next/07`、`next/05`、`next/04`、`next/03` 的全部 37 处陈旧标记、`D3/D3f` 示例诊断与跨卷矛盾（`G-05`、`G-36`、`G-46`、`G-49`～`G-52`），并在独立文件 `s2_8_bypass_tests.ts` 补齐 5 条安全类诊断码（`E0310`/`E0335`/`E0208`/`E0213`/`E0215`）的绕检运行期后果验证。
+- **这批做什么**：按用户 2026-12-02 拍板的 [`s2_8_promotion_plan.md`](../../../plan/archive/s2_8_promotion_plan.md) §4.1（`Q1`～`Q8`）串行推进 `S2.8-1`～`S2.8-4` 四张准备切片——升级 `spec_audit.ts` 支持 `expect=` 负例机检与 `ZERO_DEBT_VOLUMES` 非零退出门禁，逐卷清零 `next/07`、`next/05`、`next/04`、`next/03` 的全部 37 处陈旧标记、`D3/D3f` 示例诊断与跨卷矛盾（`G-05`、`G-36`、`G-46`、`G-49`～`G-52`），并在独立文件 `s2_8_bypass_tests.ts` 补齐 5 条安全类诊断码（`E0310`/`E0335`/`E0208`/`E0213`/`E0215`）的绕检运行期后果验证。
 - **为什么把最后一站 `S2.8-Z` 拆到独立汇合批次**：按拍板的 `Q9 = B` 与 Wave 2 出口约定，正式盖章升格的 [`B-20261202-s2-8-z-closeout`](../B-20261202-s2-8-z-closeout/plan.md) 须等待本批次、[`B-20261202-d342-shell-implicit-move`](../B-20261202-d342-shell-implicit-move/plan.md) 及 [`B-20261202-builtin-prep`](../B-20261202-builtin-prep/plan.md)（关闭 `D335`/`D337`/`D338`）全部合入 `develop` 且开放 🔴 Major 清零后再启动，避免批内抢跑撞红牌门禁。
 - **零冲突并行性**：本批次不改编译器检查器、`gen.ts`、`jrt.ts` 或 `library/builtin/`，**现在即可与 `B-20261202-d342-shell-implicit-move` 及 `B-20261202-builtin-prep` 三线并行开跑**。
 

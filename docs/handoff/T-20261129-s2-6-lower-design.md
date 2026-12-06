@@ -5,7 +5,7 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261129-s2-6-lower-design`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 不适用（`step0_required: false`）。
-- **结构设计卡：** 本单的交付物，路径固定为 `docs/plan/s2_6_lower_layer_design.md`（新建；S2.6 后续各实施单共用，同 `S2.3-2` 的 [`s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md) 做法）；任务日志放双向链接（[协作规范](../rules/agent_collaboration.md) §4 起草自查第 4 条）。
+- **结构设计卡：** 本单的交付物，路径固定为 `docs/plan/archive/s2_6_lower_layer_design.md`（新建；S2.6 后续各实施单共用，同 `S2.3-2` 的 [`s2_3_2_arena_jrt_design.md`](../plan/archive/s2_3_2_arena_jrt_design.md) 做法）；任务日志放双向链接（[协作规范](../rules/agent_collaboration.md) §4 起草自查第 4 条）。
 - **规范变更级别：** 无（不改规范；发现规范空白或矛盾写进卡里的“待用户裁定项”）。
 - **落地的提案：** 无。
 
@@ -17,7 +17,7 @@
 
 ## 背景
 
-`S2.6` 要把“哪些值是 GC 根、复合宿主怎么追踪”这类与后端无关的降级逻辑，从 `backend/js/gen.ts`（6,111 行）里抽成后端中立的 `compiler/src/backend/lower/`，JS 参考后端与将来的 C99 后端（`M0.2.3`）共用；同时给 `jrt` 加审计模式，用独立算出的真值核对四项：漏根、悬根、漏追踪、漏拆边都为 0。这是第一次新建跨后端的模块、定导入方向，计划里写明“结构设计卡先行”（[S2 收官计划](../plan/s2_closure_execution_plan.md) §5、[全局实施计划](../plan/next_full_implementation_plan.md) `S2.6` 行）。卡评审通过、用户确认拆单后，再按卡起草实施单。
+`S2.6` 要把“哪些值是 GC 根、复合宿主怎么追踪”这类与后端无关的降级逻辑，从 `backend/js/gen.ts`（6,111 行）里抽成后端中立的 `compiler/src/backend/lower/`，JS 参考后端与将来的 C99 后端（`M0.2.3`）共用；同时给 `jrt` 加审计模式，用独立算出的真值核对四项：漏根、悬根、漏追踪、漏拆边都为 0。这是第一次新建跨后端的模块、定导入方向，计划里写明“结构设计卡先行”（[S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §5、[全局实施计划](../plan/next_full_implementation_plan.md) `S2.6` 行）。卡评审通过、用户确认拆单后，再按卡起草实施单。
 
 ## 设计卡必须回答的问题
 
@@ -64,10 +64,10 @@
 
 - next/03 §2.4、§3（全节）、§6、§7、§8.6 第 10 条、§11 第 1 条、§12；附录 B 第 5、6 条（`W2-4` 已关闭）；
 - [runtime/04](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3；core/05 托管堆卡片；
-- [GC 排雷报告](../plan/2026-11-26_wave2_gc_readiness.md) §6（`W2-4`）、§9；
+- [GC 排雷报告](../plan/archive/2026-11-26_wave2_gc_readiness.md) §6（`W2-4`）、§9；
 - [形式化协同设计](../design/tools/formal_pipeline_integration_design.md) §5 `GcCycleAudit.lean` 行与 §6 阶段 B；
-- [全局实施计划](../plan/next_full_implementation_plan.md) `S2.6` / `S2.7` 行与 §4.2 `C99-0` / `C99-1`；[S2 收官计划](../plan/s2_closure_execution_plan.md) §5；
-- [`S2.5` 任务日志](../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) §3（守卫数据结构与织入点，设计卡写法可参照）；[`S2.3-2` 共用设计卡](../plan/s2_3_2_arena_jrt_design.md)（多单共用卡的先例）；
+- [全局实施计划](../plan/next_full_implementation_plan.md) `S2.6` / `S2.7` 行与 §4.2 `C99-0` / `C99-1`；[S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §5；
+- [`S2.5` 任务日志](../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) §3（守卫数据结构与织入点，设计卡写法可参照）；[`S2.3-2` 共用设计卡](../plan/archive/s2_3_2_arena_jrt_design.md)（多单共用卡的先例）；
 - [实施 SOP](../rules/implementation_sop.md) §4.2；[编译器架构指南](../rules/compiler_architecture_guide.md) §1、§2.6、§5。
 
 ## 不做什么
@@ -84,7 +84,7 @@
 
 ## 完成标准
 
-1. `docs/plan/s2_6_lower_layer_design.md` 写完，覆盖上面 A～F 与 SOP §4.2 四项必备内容；全部现状断言带 `文件:行号` 且基于卡首写明的基准 `HEAD`。
+1. `docs/plan/archive/s2_6_lower_layer_design.md` 写完，覆盖上面 A～F 与 SOP §4.2 四项必备内容；全部现状断言带 `文件:行号` 且基于卡首写明的基准 `HEAD`。
 2. 任务日志 `docs/log/tasks/T-20261129-s2-6-lower-design.md` 含与设计卡的双向链接、“## 需留意事项（告知）”与“## 流程摩擦”。
 3. `node tools/preflight.ts --task T-20261129-s2-6-lower-design --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0。纯文档单，不要求跑 `regress` 与 `fuzz`（`preflight` 自带的检查照常）。
 4. 本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
@@ -107,7 +107,7 @@
 - **状态**：🔎 自检通过，待独立验收
 - **执行方与日期**：`agy-code`（2026-11-30）
 - **交付物与提交**：
-  - 结构设计卡 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`760c8533`，746 行，基于 `HEAD = b00515e9` 覆盖 A～F 全部问题、SOP §4.2 四项必备内容与 `FC-1`～`FC-16` 失败关闭清单）；
+  - 结构设计卡 [`docs/plan/archive/s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md)（`760c8533`，746 行，基于 `HEAD = b00515e9` 覆盖 A～F 全部问题、SOP §4.2 四项必备内容与 `FC-1`～`FC-16` 失败关闭清单）；
   - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（含双向链接、需留意事项与流程摩擦）。
 - **结论摘要**：`## 待用户裁定项` 为“无”；`## 请验收线确认项` 列 5 项工程口径供评审确认；无需更新台账；未改动任何规范、真值源、编译器、运行时、语料、标准库或基准。
 - **自检验证**：设计卡 70 处核心 `文件:行号` 断言经自动化脚本核对一致；提交态 `docs_audit` 失效链接 `0`，`preflight` 退出码 `0`。
@@ -131,7 +131,7 @@
 - **状态**：🔎 自检通过，待独立验收
 - **执行方与日期**：`agy-code`（2026-11-30 返工轮）
 - **交付物与提交**：
-  - 结构设计卡 v2 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`b37e0764`，782 行）；
+  - 结构设计卡 v2 [`docs/plan/archive/s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md)（`b37e0764`，782 行）；
   - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全返工对照表、实测验证与需留意事项）。
 - **逐项返工关闭摘要**：
   1. **R1（悬根判据与 `W2-4` 兼容）**：悬根条件 ② 改为 `!TrueReachable.has(o)`（对齐 `B2` `:5863`/`:6865` `M' ⊆ Reachable(s)`，零误报 `W2-4` 借用形参与借用模式绑定）；同时在 `JnGcShadowFrame` 新增 `jrt` 侧 `boundCells: (Cell | null)[]`，新增悬根条件 ③ 独立核对死槽未置 `NULL`（`STALE_SLOT_NOT_NULLED`）与 `mut p: gc T` 覆写失同步（`STALE_SLOT_MISMATCH`），同步更新 `FC-8`、`FC-15` 与 `M3`。
@@ -165,7 +165,7 @@
 - **状态**：🔎 自检通过，待独立验收
 - **执行方与日期**：`agy-code`（2026-11-30 第 2 轮返工，按用户决策 Q1 选 A 执行）
 - **交付物与提交**：
-  - 结构设计卡 v3 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`eea9f4cd`，808 行）；
+  - 结构设计卡 v3 [`docs/plan/archive/s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md)（`eea9f4cd`，808 行）；
   - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全第 2 轮返工结构方案对照、实测验证与 `S2.6-2b` 影响面告知）。
 - **逐项返工关闭摘要**：
   1. **R7 结构性不变式 `JRT-INV-1` 与单一入口（§4.2.A、§3.2.B.4、§3.5、§4.3）**：取消逐窗口列举，建立 `jrt` 强边所有权单一归属分区公理——任一静止安全点上每个持 `rc` 份额的存活 `Value` 必且只归属于 `jrt` 自有的五处互斥登记处之一（`rt.scopes`、`rt.temps`、`rt.htab` `Live`/`Deferred`、`domain.liveObjs`、`rt.inFlightOwners`，零 `lower/` 依赖）；从单一入口强制保障：① `exit`（`jrt.ts:1885-1905`）、`tend`（`:3399-3411`）、`dropCell`（`:1982-1992`）改为“先析构再移出”（drop-then-pop，传 `alreadyTracked = true`、`finally` 置 `moved`/`dead` 并原子摘根）；② `dropValue(v, site, alreadyTracked = false)`（`:2802-2954`）默认自动压入/弹出 `rt.inFlightOwners`（无遗漏覆盖 `assign` `:1995-2005`、`lwrite` `:2043-2063`、`gcOverwriteInPlace` `gc_rt.ts:612`、`finishHandleDestroy` `:1759-1767` 及全部其余脱离值析构点），`dropDetachedCells` 统一覆盖 `vec`/`clearVec`/`truncateVec`（`:2882, 3073, 3110`），同步明确脱离复合旧值在 `dropValue` 期间的瞬态复合根保活；③ 非析构在途交接（`emitReturnCode` `pushReturnTransit`、单测直调 `gcAlloc`/`gcFn`）统一复用 `rt.inFlightOwners`。

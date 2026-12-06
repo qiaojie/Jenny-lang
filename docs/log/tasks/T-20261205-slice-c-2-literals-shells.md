@@ -1,7 +1,7 @@
 # 任务日志：`T-20261205-slice-c-2-literals-shells`（切片 C-2：字面量、容器与控制流四壳统一迁移，退役 `FlexMask`，关 `D327`/`D348`/`D349`）
 
 - **交接单：** [`docs/handoff/T-20261205-slice-c-2-literals-shells.md`](../../handoff/T-20261205-slice-c-2-literals-shells.md)
-- **权威共用结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-2` 落地设计卡摘要）
+- **权威共用结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`；本单不重写共用设计卡，下述为第 0 步增量核对与 `C-2` 落地设计卡摘要）
 - **所属批次：** [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 2 / 4 单，串行，依赖 `C-1`，`step0_required: true`）
 - **工作分支与基线：** `orch/T-20261205-slice-c-2-literals-shells`；第 0 步基准 `HEAD` = `cb29a8e5`（`merge-base HEAD develop` = `54ba2fed`；`node --version` = `v26.12.1`；工作区洁净）
 - **当前状态：** 🔎 自检通过，待独立验收（首轮 `31a822b4`/`9faf207f`，首轮返工 `39f7ee6b`/`45ae3d1c`，二轮结构返工 `965441b3`；`orchestrator.ts verify` 全绿入账；待独立验收复核）

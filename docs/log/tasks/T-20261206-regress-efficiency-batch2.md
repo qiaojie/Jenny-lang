@@ -4,7 +4,7 @@
 - **日期**：2026-12-06
 - **执行者**：`agy-code`
 - **分支 / 起点**：`T-20261206-regress-efficiency-batch2`（基于 `develop` `8ddf1be3`）
-- **计划 / 交接**：[`docs/plan/2026-12-06_regress_efficiency_batch2_plan.md`](../../plan/2026-12-06_regress_efficiency_batch2_plan.md)、[`docs/handoff/T-20261206-regress-efficiency-batch2.md`](../../handoff/T-20261206-regress-efficiency-batch2.md)
+- **计划 / 交接**：[`docs/plan/archive/2026-12-06_regress_efficiency_batch2_plan.md`](../../plan/archive/2026-12-06_regress_efficiency_batch2_plan.md)、[`docs/handoff/T-20261206-regress-efficiency-batch2.md`](../../handoff/T-20261206-regress-efficiency-batch2.md)
 - **提交**：计划交接 `1922fc45`；实现与测试 `1dde649c`；任务日志与交接汇总（随后提交）
 - **台账变更**：无需更新台账（本次为回归测试框架与 CLI 模块结构重构，不涉及编译器语义缺陷或临时措施）
 
@@ -95,7 +95,7 @@ Error [ERR_MODULE_NOT_FOUND]: Cannot find module '.../compiler/tests/cli_inproc.
 3. **N1 / N2 / N5**：
    - N1：[`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) 卷首注明共享束模式下 `E23`/`E31`/`E34` 显示 Pass 1 墙钟、`E36` 显示共享束总时长（耗时重叠不可加，需独立耗时传 `--no-bundle`）。
    - N2：`corpus_bundle_lib.ts` `classifyGridCase` 函数头注明对齐 `docs/tests/2026-11-06_conversion_grid_v2_run.ts` 与同步义务。
-   - N5：[`docs/plan/2026-12-06_regress_efficiency_batch2_plan.md`](../../plan/2026-12-06_regress_efficiency_batch2_plan.md) 卷首状态更新为待验收复核。
+   - N5：[`docs/plan/archive/2026-12-06_regress_efficiency_batch2_plan.md`](../../plan/archive/2026-12-06_regress_efficiency_batch2_plan.md) 卷首状态更新为待验收复核。
    - N3（`exec_tests` 进程内调用无单条 `timeout: 60_000`）：进程内执行本质无子进程超时，保持现行设计（已由上层测试进程超时与 E38 兜底）。
 4. **定向验证（按用户要求不重跑全量回归）**：
    - 新增 [`tools/tests/corpus_bundle_test.ts`](../../../tools/tests/corpus_bundle_test.ts)（并挂载至 `regress_efficiency_test.ts` `4g`）：**4 / 4 通过**（锁定 `R1a` X1 同构、`R1b` 无 `E31` 组合、`R1c` 检查器真崩不误标 D33、`N4` D33 重试零重复计数）；

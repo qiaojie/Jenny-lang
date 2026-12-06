@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/index —— 共用降级层唯一对外入口 lowerModuleGc() 与公共类型再导出
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §0 第 1 条、§3.1；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §0 第 1 条、§3.1；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 1 条。
 //
 // 铁律：

@@ -2,7 +2,7 @@
 // backend/js/gen —— M2b-1 参考执行：Surface AST → JS（R2）
 //
 // 依据：docs/plan/archive/m2b_reference_execution_plan.md §2；语义以 R0 对照表为准
-// （docs/plan/m2b_reference_execution_semantics.md）。生成的 JS 只表达动态语义，
+// （docs/plan/archive/m2b_reference_execution_semantics.md）。生成的 JS 只表达动态语义，
 // 每次内存操作都调用 jrt；不使用检查器的任何结论（不 import verify/、sema/）。
 //
 // 约定：

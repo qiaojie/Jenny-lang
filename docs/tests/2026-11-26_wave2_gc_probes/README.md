@@ -1,6 +1,6 @@
 # Wave 2 GC 现状实测探针（2026-11-26，`claude-code`）
 
-供 [Wave 2 GC 现状与开工前排雷](../../plan/2026-11-26_wave2_gc_readiness.md) 引用。基线 `develop` @ `d757770c`，逐个跑 `node compiler/src/jenny.ts check [--allow-vnext] <文件>`；`gc_run` 另跑 `run --allow-vnext`。
+供 [Wave 2 GC 现状与开工前排雷](../../plan/archive/2026-11-26_wave2_gc_readiness.md) 引用。基线 `develop` @ `d757770c`，逐个跑 `node compiler/src/jenny.ts check [--allow-vnext] <文件>`；`gc_run` 另跑 `run --allow-vnext`。
 
 | 文件 | 写法 | `check` | `check --allow-vnext` | `run --allow-vnext` |
 | :-- | :-- | :-- | :-- | :-- |

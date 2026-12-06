@@ -2,8 +2,8 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code / claude-code（手动执行）→ `claude-acceptance`（独立验收）
 - **执行模式：** **手动单，不走编排**（涉及 `tools/githooks/pre-commit`、`tools/preflight.ts`、`compiler/tools/docs_links.ts` 与 `AGENTS.md` 铁律 11 精确化）。
-- **所属方案：** [`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 1 单（共四步）。
-- **开工条件：** Wave 3 [`S2.8-Z`](../plan/s2_8_promotion_plan.md) 升格收口 **与** `std` Phase 1.1 [`Builtin-Prep-3`](./T-20261202-builtin-prep-3.md) 均已验收合入 `develop`（确保冻结的 `v0.2` 底稿与 `P-37` 内建真值源已 100% 收口定型）。
+- **所属方案：** [`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) §3 第 1 单（共四步）。
+- **开工条件：** Wave 3 [`S2.8-Z`](../plan/archive/s2_8_promotion_plan.md) 升格收口 **与** `std` Phase 1.1 [`Builtin-Prep-3`](./T-20261202-builtin-prep-3.md) 均已验收合入 `develop`（确保冻结的 `v0.2` 底稿与 `P-37` 内建真值源已 100% 收口定型）。
 - **分支和起点：** 从满足开工条件时的最新 `develop` 创建分支 `T-20261202-spec-archive-v02`（独立 worktree 执行）。
 - **规范变更级别：** C 级归档与历史链接迁移（零语言语义变更；为后续 `Spec-Clean` 正式规范章节重排扫清历史锚点依赖）。
 

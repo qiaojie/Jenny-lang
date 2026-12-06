@@ -5,7 +5,7 @@
 - **分支与起点**：`T-20261205-spec-clean-0-outline`，起点 `develop` @ `2188ae5b`（`2188ae5b1da9043cf6af0d746e93eee38eab8992`）
 - **日期**：2026-12-05
 - **交接单**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../../handoff/T-20261205-spec-clean-0-outline.md)
-- **核心交付方案**：[`docs/plan/spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)
+- **核心交付方案**：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)
 - **状态**：🔎 自检通过，待独立验收
 - **台账**：无需更新台账（本单为纯文档方案单，盘点确认无阻塞大纲划分的新跨卷实质语义矛盾，既有开放项 `G-05`/`G-38`/`G-47`/`G-53`/`G-54`/`G-55` 均已在方案中对账说明）
 - **修法性质**：纯文档架构设计单（不修改规范卷、归档、编译器源码、语料或工具链，不适用代码补丁判定；无临时补丁）
@@ -14,7 +14,7 @@
 
 ## 1. 交付概要
 
-1. 新建 [`docs/plan/spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)（完整包含 §1～§6 六节）：
+1. 新建 [`docs/plan/archive/spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)（完整包含 §1～§6 六节）：
    - **§1 源卷全量盘点与结构痛点诊断**：基于 `HEAD 2188ae5b` 实测全部 20 份规范源卷（9,692 行 / 1,415,664 B / 183 个顶层 `##` 节与附录 / 321 个 `###` 节 / 67 个 `jenny` 块 / 91 行删除线 / `spec_audit` `D1=20, D2=0, D3=13, D3f=26, D4=68, D5=49`）与总索引 `README.md`；逐文件逐行号核对 4 个 `*-sync`、`spec_audit.ts` 及 5 份测试/语料文件的机读契约（`MC-1`–`MC-6`）；诊断 5 大跨卷重叠与历史病灶（含 `G-55`、`G-05` 四卷外实测 5 处混写块、以及 `next/02 §5`/`§7.2` 现行条款错位）。
    - **§2 新版目录布局与章节大纲**：设计 `docs/design/specs/reference/`（4 篇 17 章正式语言参考 `R01`–`R17`，其中 `R14`–`R17` 为 4 份独立机读真值源）+ `docs/design/specs/candidate/`（2 卷远期候选 `C01`–`C02`）；逐项核证并存期对 `spec_audit.ts:57,65`、`registry_sync.ts:13`、`ebnf_sync.ts:37`、`builtin_sync.ts:25`、`docs_audit.ts` 的零干扰性质，并给出新版 `README.md` 总索引草图。
    - **§3《旧卷每节 → 新章每节 100% 覆盖映射总表》**：逐卷逐节建立全部 20 卷 + 总索引的 187 个顶层 `##` 节与附录的映射（另展开 44 条涉及拆分/切分/局部剥离的 `###` 子节，共 231 行），经脚本复测 **100.0% 覆盖、0 遗漏、0 虚构、0 悬空目标、0 空章**。
@@ -42,7 +42,7 @@
    # D1=20 / D2=0 / D3=13 / D3f=26 / D4=68 / D5=49（README 另 D4=1 / D5=1）；四卷外 ✅/❌ 混写块 5 处（core/02:430, core/03:247, core/04:348, next/02:632, next/06:98）
    # 全仓外部链接 794 处（A 类活入口 470 + B 类遗留 324 含 3 处起点坏链；另旧卷内部互链 406 处）
    ```
-2. **§3 映射表 100% 机械覆盖校验**（提取 20 卷 + `README.md` 全部非代码块 `##`/`###` 标题，与 `docs/plan/spec_clean_outline_and_mapping.md` §3 表格逐字做双向集合差，并与 §2.2 定义的 19 份新章代号做闭合校验）：
+2. **§3 映射表 100% 机械覆盖校验**（提取 20 卷 + `README.md` 全部非代码块 `##`/`###` 标题，与 `docs/plan/archive/spec_clean_outline_and_mapping.md` §3 表格逐字做双向集合差，并与 §2.2 定义的 19 份新章代号做闭合校验）：
    ```text
    Source H2 total (20 vols + README): 187 (20 vols = 183, README = 4)
    Mapped H2 rows: 187, expanded H3 rows: 44, total rows: 231
@@ -60,7 +60,7 @@
 ## 3. 提交态门禁自检实测
 
 - **设计方案提交**：`0b994a4f`（`[agy-code] docs(plan): 起草 Spec-Clean-0 正式规范大纲、100% 旧→新映射总表与拆单方案——20 卷+总索引 187 顶层节+44 展开子节 100% 覆盖、0 遗漏、0 悬空`，697 行）
-- **改动范围核查**：`git diff --name-only develop` 严格仅含 `docs/plan/spec_clean_outline_and_mapping.md`、`docs/log/tasks/T-20261205-spec-clean-0-outline.md`、`docs/handoff/T-20261205-spec-clean-0-outline.md` 3 份文档；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
+- **改动范围核查**：`git diff --name-only develop` 严格仅含 `docs/plan/archive/spec_clean_outline_and_mapping.md`、`docs/log/tasks/T-20261205-spec-clean-0-outline.md`、`docs/handoff/T-20261205-spec-clean-0-outline.md` 3 份文档；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
 - **`node compiler/tools/docs_audit.ts --all`**（提交前预检）：退出码 `0`；核心文档失效链接 `0` 个（224 文件）；全仓非归档失效链接 `179` 个（与 `develop` 基线一致，本单 `0` 新增失效链接）。
 - **`node tools/preflight.ts --task T-20261205-spec-clean-0-outline --base develop`**：将于本日志提交后在最终提交态复跑确认退出码 `0` 并在汇报中给出完整输出。
 

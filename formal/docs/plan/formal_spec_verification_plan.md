@@ -5,7 +5,7 @@
 > **分支与隔离纪律（2026-11-11 用户裁定）**：形式化验证工程在独立的 **`formal` 分支**单独迭代；本线的所有计划、交接文档与任务日志统一放在 [`formal/docs/`](../handoff/README.md)（`formal/docs/{plan,handoff,log}/`）下，**不触碰主线顶层 `docs/` 与 `compiler/`**，从根源上杜绝跨分支合并冲突。
 > **基线（`F0` 已完成）**：[`formal/`](../../README.md)（提交 `5a382038`）已完成 [`core/00`](../../../docs/design/archive/v0.2-working-specs/specs/core/00_memory_model.md)～[`core/03`](../../../docs/design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 核心内存模型的零 `sorry`、零自定义 `axiom` 健全性证明链（`StoreInv` / `verifyExpr_sound` / `verifyStmt_sound` / `compileFn_sound`），17/17 正反双向检查全绿，并在证明 `Place(p) ∈ Legal(ret)` 时捕获了 Core IR 形参表 `VarId` 互异前置条件。
 > **结构裁定（2026-11-12 用户）**：[`F0`～`F3` 独立评审](../tests/2026-11-12_f0_f3_independent_review.md) Major-1 选乙，`F2`～`F5` 按 [`layered_restructure_requirements.md`](./layered_restructure_requirements.md) 分层（语法 / 静态 / 运行期分离）；§3.2～§3.5 的建模与定理描述与该文冲突时以该文为准。
-> **服务目标**：紧扣 [`next_full_implementation_plan.md`](../../../docs/plan/next_full_implementation_plan.md) §4.3 阶段 2 同步存储域切片（`S2.2` Handle / `borrow` → `S2.3` Arena → `S2.4`～`S2.7` GC）及 [`stage2_proposal_integration_plan.md`](../../../docs/plan/stage2_proposal_integration_plan.md) 批次 2B / 2B′ / 2C，在编译器与 `jrt` 编码前或伴随推进阶段用机器检查证明预筛规范缺口、校准 `jrt` 审计公式、导出正反例对抗探针。
+> **服务目标**：紧扣 [`next_full_implementation_plan.md`](../../../docs/plan/next_full_implementation_plan.md) §4.3 阶段 2 同步存储域切片（`S2.2` Handle / `borrow` → `S2.3` Arena → `S2.4`～`S2.7` GC）及 [`stage2_proposal_integration_plan.md`](../../../docs/plan/archive/stage2_proposal_integration_plan.md) 批次 2B / 2B′ / 2C，在编译器与 `jrt` 编码前或伴随推进阶段用机器检查证明预筛规范缺口、校准 `jrt` 审计公式、导出正反例对抗探针。
 
 ---
 

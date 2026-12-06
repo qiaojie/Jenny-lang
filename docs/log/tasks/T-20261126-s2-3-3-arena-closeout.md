@@ -2,7 +2,7 @@
 
 - **Agent**：`agy-code`（实施线）
 - **状态**：🔎 自检通过，待独立验收
-- **来源**：交接单 [`T-20261126-s2-3-3-arena-closeout.md`](../../handoff/T-20261126-s2-3-3-arena-closeout.md)；批次计划 [`B-20261126-s2-3-3-arena-closeout/plan.md`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)；总计划 [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §4（`S2.3-3`）
+- **来源**：交接单 [`T-20261126-s2-3-3-arena-closeout.md`](../../handoff/T-20261126-s2-3-3-arena-closeout.md)；批次计划 [`B-20261126-s2-3-3-arena-closeout/plan.md`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)；总计划 [`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) §4（`S2.3-3`）
 - **分支与起点**：`orch/T-20261126-s2-3-3-arena-closeout` @ `032d744e`（对照基准 `origin/develop` @ `ad81ed1e`）
 - **阶段**：编码完成并自检通过，待独立验收
 - **用户决策记录（2026-11-26 Q1 选 B）**：

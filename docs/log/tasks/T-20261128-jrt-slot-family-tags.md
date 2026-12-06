@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261128-jrt-slot-family-tags.md) · [Wave 1 尾部加固方案 §2 B2b](../../plan/2026-11-27_wave1_tail_hardening_plan.md) · [批次计划](../../orchestrator/batches/B-20261128-jrt-slot-family/plan.md) · [B2a 日志](./T-20261127-jrt-strict-eq-binop.md)
+- **来源：** [交接单](../../handoff/T-20261128-jrt-slot-family-tags.md) · [Wave 1 尾部加固方案 §2 B2b](../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) · [批次计划](../../orchestrator/batches/B-20261128-jrt-slot-family/plan.md) · [B2a 日志](./T-20261127-jrt-strict-eq-binop.md)
 - **分支和起点：** `orch/T-20261128-jrt-slot-family-tags`，基准 `HEAD` `38319040`（`origin/develop` `b05bf27a`）
 
 ---

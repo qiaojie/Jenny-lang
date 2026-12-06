@@ -418,7 +418,7 @@
 - **修法 / 关闭条件**：交接单“准出”各条
 - **状态轨迹**：
   - 开放（已有交接单，等派发）
-  - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
+  - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/archive/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
   - → **已修，自检通过待独立验收**（2026-12-02 `claude-code`，[任务日志](../log/tasks/T-20261112-dropeff-inference.md)；根本解决：σ 析构点事实 + `DropEff` 分解 + `dropCalls` 实例化，`core/04` §5.4 第 6 行按用户裁定补“及栈闭包字面量”；语料 `E0204-N11`～`N43`、`P10`～`P25`，单测 `tests/sema/dropeff_tests.ts`）
   - → 验收退回返工（2026-12-02 `agy-acceptance`，[验收报告](../tests/2026-12-02_dropeff_inference_acceptance.md)：`B1` 未认领 `own` / 无 `own` 子绑定的消费解构漏记，`B2` 用户算符 / 模块限定函数值 / `mod.Type.f` 未走泛型实例化管道，`B3` trait 默认体 `Self` 污染上游包且漏 `E0506`，`B4` Gate 1b 提供包取错，`B5` 撤回变异 5 刀存活）
   - → **返工已修，自检通过待独立验收**（2026-12-02 `claude-code`，均为根本解决：`own` 移出未认领计临时值；算符调用点 `inst.opCall`；`mod.Type.f` 按声明身份键沿重导出边查；trait 默认体 `Self` 记 `dropCalls` 参数、调用点与继承 impl 实例化并报 `E0506`；析构边带类型提供包路径 `via` 逐边核对；`T ! E` 上 `?.` 的不可达分支删去。新增语料 `E0204-N44`～`N63`、`P26`～`P34`、`E0506-N2`、`P2`，单测 D133-8～10）
@@ -1349,7 +1349,7 @@
 
 > **`--allow-vnext` 下 `gc` 接收者的方法调用完全不检查**
 
-- **来源**：2026-11-26 `claude-code` 写 [Wave 2 GC 现状与开工前排雷](../plan/2026-11-26_wave2_gc_readiness.md) 时实测（W2-7；[探针](../tests/2026-11-26_wave2_gc_probes/README.md) `gc_bogus.jn`、`gc_weak.jn`；`develop` @ `d757770c`）
+- **来源**：2026-11-26 `claude-code` 写 [Wave 2 GC 现状与开工前排雷](../plan/archive/2026-11-26_wave2_gc_readiness.md) 时实测（W2-7；[探针](../tests/2026-11-26_wave2_gc_probes/README.md) `gc_bogus.jn`、`gc_weak.jn`；`develop` @ `d757770c`）
 - **归属**：编译器（`verify/decl_check` 成员调用：`gc` 宿主的方法解析）
 - **运行违例**：否（门禁 `E0109` 下不可达；放开门禁后会放行调用不存在的方法）
 - **现象**：`fn f(g: gc N) -> i64 { return g.nonexistent(1, 2) }` 在 `check --allow-vnext` 下零诊断；`g.weak()`、`w.is_alive()` 在 `gc` 未进内建真值源时同样零诊断。对照：`gc` 宿主的字段读取已能定型（`return g.v` 到 `str` 位置报 `E0345`）
@@ -1416,7 +1416,7 @@
 - **修法 / 关闭条件**：待用户裁定 `TreeOnly` 进 `handle` 与 `DomainBound` 进 `ThreadLocal` 究竟应在“所有类型位置统一拦”还是“仅构造点拦”；拍板后同步规范、编译器与受影响夹具语料
 - **状态轨迹**：
   - 开放（🟡 Minor，待用户裁定口径；2026-11-27 `agy-code` 按 `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 领号登记）
-  - → **已裁定**（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判（字段、形参、返回、局部、类型实参、别名展开与 `new` 构造点同口径，具体类型与泛型实例化一致），next/05 §5.3 括注与 next/08 `E0335` 同步改写；`ThreadLocal<T>` 具体类型位置漏报 `E0713` 按编译器缺口修（next/02 §7.2 原文已是类型位置）。`S2.4-1` 中 `gc` 宿主与现行 `handle` 严格对齐（具体类型只拦构造点、泛型实例化后照现行 `handle` 规则），类型位置统一随 `D301` 收口单一并落地（`handle` + `gc` + `ThreadLocal`、夹具 `E0106-N63`、`E0227-N35`～`N37` 改写），排在 `S2.4-1` 合入之后（[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)））
+  - → **已裁定**（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判（字段、形参、返回、局部、类型实参、别名展开与 `new` 构造点同口径，具体类型与泛型实例化一致），next/05 §5.3 括注与 next/08 `E0335` 同步改写；`ThreadLocal<T>` 具体类型位置漏报 `E0713` 按编译器缺口修（next/02 §7.2 原文已是类型位置）。`S2.4-1` 中 `gc` 宿主与现行 `handle` 严格对齐（具体类型只拦构造点、泛型实例化后照现行 `handle` 规则），类型位置统一随 `D301` 收口单一并落地（`handle` + `gc` + `ThreadLocal`、夹具 `E0106-N63`、`E0227-N35`～`N37` 改写），排在 `S2.4-1` 合入之后（[裁定单](../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)））
   - → **已修复，待独立验收**（2026-11-28 `agy-code` 于 `T-20261128-d301-tree-only-type-position` 落地：`post_inst.ts` 提炼单源 `checkRefCtorTreeOnlyHost` / `checkThreadLocalDomainBound`（按 `TypeName.declKey` 区分内建 `ThreadLocal`）供 `bounds.ts:walkTypes` 与 `POST_INST_TYPE_RULES` 共用，删去 `decl_rules.ts` 重复 `StaticDecl` `E0713` 分支，补同行去重、`Self` 代换、跨模块非泛型别名与 `TypeArray.lenExpr` 覆盖；同步回填 `next/05` §5.3 与 `next/08` `E0335`；新增 30 条单分支语料并改写 `E0106-N63`、`E0227-N35`～`N37` 保住原检验目标）
   - → **已验收（根本，报告 2026-11-28_d301_tree_only_type_position_acceptance.md）**
 
@@ -2054,7 +2054,7 @@
 - **修法 / 关闭条件**：比较运算两侧的泛型调用与其他位置走同一条 `D122` 推断规则（`null` 不绑定类型形参，未定报 `E0345` 并附显式类型实参提示）；探针 `f1`～`f3` 各报 1 条 `E0345`；补 `spec_corpus` 反例。切片 C 设计卡 `FC-5` 按规范会自然改正此行为，属“现行实现与规范不一致”，是否计入切片 C 预期差异白名单待用户裁定
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
-  - → 已裁定排期（2026-12-02 用户决策 `Q1` 选 A：按 `D122` 改正为报 `E0345`，随切片 C `C-3` 关闭；设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v2 已列入 `C-3` 预期差异白名单；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
+  - → 已裁定排期（2026-12-02 用户决策 `Q1` 选 A：按 `D122` 改正为报 `E0345`，随切片 C `C-3` 关闭；设计卡 [`slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) v2 已列入 `C-3` 预期差异白名单；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
   - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：落实设计卡 `FC-5`（`Q1=A`），`operators.ts` `instantiateSig` 阻止外域占位自绑定（`T := T`），`synth.ts`/`check.ts` 抑制未定外域占位名泄露至 `e.ty` 与比较对侧，并在左侧报非 `E0312` 错误时避免对右侧 `null` 级联 `E0312`；`d347_generic_null_cmp.jn`（`f1`～`f4` 全报 `E0345`、0 `E0312`）、新增单分支语料 `E0345-N433`～`N435` 与 `E47` #43 全部验证通过；自检通过，待独立验收）
   - → **返工补强，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst` 返工 1：响应独立验收发现，彻底删除基于名字猜测的 `isForeignPlaceholder`/`hasForeignPlaceholder`，改为由 `instantiateSig` 产出的 `undet` 掩码（`retUsesUndet` + `isBareUndetParam`）精确识别未定返回槽并屏蔽同名外层泛型形参（`c12`～`c16` 全报 `E0345`、0 `E0339`），对称消除 `null == id(null)` 左侧 `E0312` 叠报，并补齐 `E0345-N436`～`N441`、`E0345-P125` 与 `E47` #44）
   - → **已验收（根本，报告 2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md）**

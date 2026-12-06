@@ -2,11 +2,11 @@
 
 > **状态：** v2（`agy-code`，2026-11-25，第 0 步返工修订：已按 R1～R6 与用户决策 Q1 拍板修订），**待独立复核**（`claude-acceptance`）。复核通过后开始编码。
 > **覆盖范围：** 本卡同时覆盖批次 `B-20261125-s2-3-2-arena-jrt` 的两张串行单：
-> - **第 1 单（本单）：** [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)（Arena 全部运行期语义、全局表、侧表与冲突分流、`KR` 与延迟释放、单一发射出口）
-> - **第 2 单：** [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)（`next/04 §4.5` / `§9.2` 两类检查消除开关与差分对抗测试；第 2 单第 0 步在本文 §11 复核增补，不另起新卡）
-> **规范依据：** [`next/04`](../design/specs/reference/11_arena_domain.md)（候选卷，含 `P-07 §3.3`、`P-21 乙`、`P-35`）、[`next/08`](../design/specs/reference/15_diagnostics_registry.md) §2/§4、[`core/04`](../design/specs/reference/04_errors_and_effects.md) §7、[`core/02`](../design/specs/reference/08_ownership_and_borrowing.md) §2.3.1/§4.1/§4.7、[`library/builtin/arena.jni`](../../library/builtin/arena.jni) / [`domains.jni`](../../library/builtin/domains.jni) / [`marker.jni`](../../library/builtin/marker.jni)、[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（2026-11-24 全案拍板）。
-> **先例：** [`S2.2-3` jrt 设计卡](./archive/s2_2_3_jrt_handle_borrow_design.md)（出口解锁单一机制 §2.6、`gen`/`jrt` 分工 §2.9、失败关闭防线 §6、反例运行级验证 §7.4）。
-> **基线探针：** [`docs/tests/2026-11-25_s2_3_2_baseline/`](../tests/2026-11-25_s2_3_2_baseline/README.md)（`b01`～`b04`）；P-35 探针 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）。
+> - **第 1 单（本单）：** [`T-20261125-s2-3-2a-arena-jrt-runtime`](../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)（Arena 全部运行期语义、全局表、侧表与冲突分流、`KR` 与延迟释放、单一发射出口）
+> - **第 2 单：** [`T-20261125-s2-3-2b-arena-elide-diff`](../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)（`next/04 §4.5` / `§9.2` 两类检查消除开关与差分对抗测试；第 2 单第 0 步在本文 §11 复核增补，不另起新卡）
+> **规范依据：** [`next/04`](../../design/specs/reference/11_arena_domain.md)（候选卷，含 `P-07 §3.3`、`P-21 乙`、`P-35`）、[`next/08`](../../design/specs/reference/15_diagnostics_registry.md) §2/§4、[`core/04`](../../design/specs/reference/04_errors_and_effects.md) §7、[`core/02`](../../design/specs/reference/08_ownership_and_borrowing.md) §2.3.1/§4.1/§4.7、[`library/builtin/arena.jni`](../../../library/builtin/arena.jni) / [`domains.jni`](../../../library/builtin/domains.jni) / [`marker.jni`](../../../library/builtin/marker.jni)、[P-35](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（2026-11-24 全案拍板）。
+> **先例：** [`S2.2-3` jrt 设计卡](./s2_2_3_jrt_handle_borrow_design.md)（出口解锁单一机制 §2.6、`gen`/`jrt` 分工 §2.9、失败关闭防线 §6、反例运行级验证 §7.4）。
+> **基线探针：** [`docs/tests/2026-11-25_s2_3_2_baseline/`](../../tests/2026-11-25_s2_3_2_baseline/README.md)（`b01`～`b04`）；P-35 探针 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）。
 > **决策 Q1（2026-11-25 拍板 A）：** §10 待裁定项 A1～A6 已全部由用户拍板定案，本卡 v2 已全部落入正文。
 
 ---
@@ -19,7 +19,7 @@
 4. **出口释放严格沿用 `S2.2-3` §2.6 单一机制。** 新增 `ArenaGuardV` 作为 `GuardV` 第 3 通道（`chan: "arena"`），析构即解锁（先摘除侧表条目，再 `borrow--`，归零且 `pending` 时补做块释放）。所有词法/控制流出口汇入 `dropValue`；调用级只读/可写借用（`p.m()`、`foo(*p)`、`foo(p.get()?)`、`p.get()?.m()`、`f(mut *p)`）在调用返回后立即释放，避免同语句后续操作假冲突；`if is`/`match`/`guard is` 的切片/字符串临时守卫由 `bindPayload` 转移到绑定单元，避免 `rt.tend` 提前解锁（§2.6）。
 5. **对象身份统一与块释放可观测。** Arena 对象/元素身份唯一定义为 `(chunkId, slot)`，`s[i]`、`s.at(i)`、`s[i..j][k]`、`m[i]` 全部落到同一 `(chunkId, slot)`；块释放时将全部 `chunk.freed = true`、所有单元置 `dead = true` 且**绝不调用 `dropValue` 或任何用户钩子**（零钩子解耦断言锁住）；绕过校验访问已释放块必抛 `Violation("UAF")`，为第 2 单差分测试提供尖牙（§2.2、§2.4）。
 6. **两单衔接零重构与唯一显式例外（R4）。** 所有**静态类型为 `arena` 胖指针**的校验与侧表登记全部经 `ArenaEmitter.emitAccess(req)` 这一个出口发出（第 1 单挂 `NO_ELIDE_POLICY`，不实现第 2 单开关；第 2 单只需插拔 `ArenaElidePolicy`）；**唯一封闭例外**：`val m: []T = s.get_mut()?` 派生的 `m[i]` 因静态类型擦除为普通 `[]T`，生成器静态分不出其是否来自 arena，故其单元素写检查点与单元素 `mut` 借用由 `jrt` 经 `Loc.arenaSliceElem` 动态触发，并在第 2 单中显式声明为**不可消除**（§2.6、§2.9、§11）。
-7. **规范出入与拍板全部闭环。** `runtime/03 §1` 落后于 `next/04`（登记 [`G-35`](../ledger/spec_gap_ledger.md)，Q1 拍板 A1=A 本单不同步）；`next/04 §6.6` L568 确认为措辞残留（登记 [`G-36`](../ledger/spec_gap_ledger.md)）；`BumpArena.new(cap: isize)` 负 `cap` 规范未定义（登记 [`G-37`](../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../ledger/compiler.md)，先按失败关闭抛 `OUT_OF_MEMORY` 且不写锁定语料）；`W0307-P2` 按 Q1 A5(i)=B 不改 `spec_corpus.ts`（§1.4、§7.1、§10）。
+7. **规范出入与拍板全部闭环。** `runtime/03 §1` 落后于 `next/04`（登记 [`G-35`](../../ledger/spec_gap_ledger.md)，Q1 拍板 A1=A 本单不同步）；`next/04 §6.6` L568 确认为措辞残留（登记 [`G-36`](../../ledger/spec_gap_ledger.md)）；`BumpArena.new(cap: isize)` 负 `cap` 规范未定义（登记 [`G-37`](../../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../../ledger/compiler.md)，先按失败关闭抛 `OUT_OF_MEMORY` 且不写锁定语料）；`W0307-P2` 按 Q1 A5(i)=B 不改 `spec_corpus.ts`（§1.4、§7.1、§10）。
 
 ---
 
@@ -169,7 +169,7 @@ run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1
    - **结论：属措辞残留，不触发 `NEED_HUMAN`；已登记 `G-36`，本单严格按 `next/04 §4.1` / `§4.2` 执行。**
 3. **`BumpArena.new(cap: isize)` 负 `cap` 规范缺口 → 登记 `G-37` + 临时措施 `T14`**：
    - `library/builtin/arena.jni` 声明 `fn new(cap: isize) -> BumpArena`，`next/04 §3.4` 仅说明 `cap` 是首块容量、用尽追加块、内存不足报 `OUT_OF_MEMORY`，未规定 `cap < 0` 的处置。
-   - **决策 Q1（2026-11-25 拍板 A5(ii)）：已登记 [`G-37`](../ledger/spec_gap_ledger.md) 报用户待裁定；本单先按失败关闭临时措施 [`T14`](../ledger/compiler.md) 实现（`cap < 0` 抛 `Fault("OUT_OF_MEMORY")`，代码标 `// TEMP(T14)`），不写任何把该行为锁死为规范的语料，待用户裁定后退役 `T14`。**
+   - **决策 Q1（2026-11-25 拍板 A5(ii)）：已登记 [`G-37`](../../ledger/spec_gap_ledger.md) 报用户待裁定；本单先按失败关闭临时措施 [`T14`](../../ledger/compiler.md) 实现（`cap < 0` 抛 `Fault("OUT_OF_MEMORY")`，代码标 `// TEMP(T14)`），不写任何把该行为锁死为规范的语料，待用户裁定后退役 `T14`。**
 
 ### 1.5 独立性护栏现状审计
 
@@ -301,7 +301,7 @@ export interface ArenaEntry {
 ### 2.3 全局分段 `ArenaTable`、代际与内建错误
 
 - **单例与无全民税**：`Runtime` 实例持有 `private readonly atab = new GlobalArenaTable(opts)`，初始 `entries = []`、`free = []`（LIFO 栈）、`ownedArenaHead = -1`、`currentDomainId = 1n`。未调用 `BumpArena.new` 的程序零表项分配。
-- **`BumpArena.new(cap: isize)` 负 `cap` 临时措施（`G-37` / `T14`，Q1 拍板）**：`next/04 §3.4` 未定义 `cap < 0` 语义，已登记 [`G-37`](../ledger/spec_gap_ledger.md) 报用户待裁定；本单在 `arenaNew` 中先按失败关闭临时措施处理（`if (cap < 0n) throw new Fault("OUT_OF_MEMORY", ...)`，代码标注 `// TEMP(T14)`，登记 [`compiler.md`](../ledger/compiler.md) `T14`），**绝不写任何把负 `cap` 行为锁死为规范的语料**。
+- **`BumpArena.new(cap: isize)` 负 `cap` 临时措施（`G-37` / `T14`，Q1 拍板）**：`next/04 §3.4` 未定义 `cap < 0` 语义，已登记 [`G-37`](../../ledger/spec_gap_ledger.md) 报用户待裁定；本单在 `arenaNew` 中先按失败关闭临时措施处理（`if (cap < 0n) throw new Fault("OUT_OF_MEMORY", ...)`，代码标注 `// TEMP(T14)`，登记 [`compiler.md`](../../ledger/compiler.md) `T14`），**绝不写任何把负 `cap` 行为锁死为规范的语料**。
 - **`owner_domain` 存储与校验**：每次 `BumpArena.new` 写入 `entry.ownerDomain = atab.currentDomainId`（同时内部断言 `entry.gen < arenaGenCap`）；每次访问均严格按规范三条条件校验 `ptr !== null && entry.ownerDomain === atab.currentDomainId && entry.gen === ptr.gen`（R2）。提供仅限 `jrt_tests` 使用的内部方法 `atab.setDomainForTest(id)` / `atab.setEntryOwnerForTest(idx, id)` 以测试异域失配（及撤回变异 M2）。
 - **饱和退役（R1，与 `next/04 §3.2` 逐字对齐）**：每次域销毁**先执行 `entry.gen++`**；若递增后 **`entry.gen >= arenaGenCap`**（默认 `0xffff_ffff`，即 `u32::MAX`），立即置为饱和退役（`entry.state = "Retired"`，**绝不归还 `free` 栈、永不再分配**）。因此凡在役表项必满足 `entry.gen < arenaGenCap`（且发出的全部胖指针均满足 `ptr.gen < arenaGenCap`），退役表项 `entry.gen === arenaGenCap` 与一切历史胖指针自然失配，无需靠 `jrt` 独有的 `state` 字段兜底！
 - **`BORROW_COUNT_OVERFLOW`**：每次进入读/写借用增加 `KR` 前，检查 `entry.borrow >= arenaBorrowCap`（默认 `0xffff_ffff`，严格按 `next/08 §4` L226 区分于 Handle 的 `u32::MAX - 1`），达上限抛 `Fault("BORROW_COUNT_OVERFLOW")`，不回绕、不修改侧表与计数。
@@ -763,11 +763,11 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 | 编号 | 议题 | 已拍板结论（2026-11-25 Q1 选 A） | 落地约束 |
 | :-: | :--- | :--- | :--- |
-| **A1** | **`runtime/03 §1` 是否在本单同步到 `next/04`？** | **已拍板 A**：本单不同步 `runtime/03 §1`，已登记 [`G-35`](../ledger/spec_gap_ledger.md)，留待阶段 4 C99 `M0.2.3` 或独立文档单更新 | 本单严格按 `next/04` + `next/08` 实现 |
+| **A1** | **`runtime/03 §1` 是否在本单同步到 `next/04`？** | **已拍板 A**：本单不同步 `runtime/03 §1`，已登记 [`G-35`](../../ledger/spec_gap_ledger.md)，留待阶段 4 C99 `M0.2.3` 或独立文档单更新 | 本单严格按 `next/04` + `next/08` 实现 |
 | **A2** | **`gen == u32::MAX` 饱和退役与 `BORROW_COUNT_OVERFLOW`（`u32::MAX`）的测试触达方式** | **已拍板 A**：沿用 `S2.2-3` J3，在 `RuntimeOptions` 增测试专用 `arenaGenCap` / `arenaBorrowCap`（默认严格为 `0xffff_ffff`），仅 `jrt_tests` 使用 | 配合 R1 先增后判与 M5 隔离格 |
 | **A3** | **`OUT_OF_MEMORY` 是否需要在 `jrt` 里可触发？** | **已拍板 A**：在 `RuntimeOptions` 增测试专用 `arenaAllocCap`（默认 `Infinity`），超限抛致命级 `Fault("OUT_OF_MEMORY")` | `jrt_tests` 覆盖，零常态开销 |
 | **A4** | **`ARENA_STALE_ACCESS` 的 MVP 终止在 `jrt` 结果里的归类** | **已拍板 A**：归为故障 **F 类**（`TestOutcome.kind === "fault"`、`fault === "ARENA_STALE_ACCESS"`，事件细目入 `rt.arenaFaultEvents` 与 `detail`），不计入 `violation`（`BAD`） | 与 `next/08 §4`、`core/04 §7.5` 一致 |
-| **A5** | **`W0307-P2.jn` 执行方式与 `BumpArena.new(cap)` 负 `cap` 处置** | **(i) 已拍板 B**：**不改 `spec_corpus.ts`**（不波及 `E0106-P8`～`P13`），在 `W0307-P2.jn` 保留原 `test` 块并补等价自由函数供真跑，同时在 `exec_tests.ts` 直接运行该 `test` 块；<br>**(ii) 已拍板登记缺口 + 临时措施**：已登记 [`G-37`](../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../ledger/compiler.md)（`cap < 0` 先按失败关闭抛 `OUT_OF_MEMORY`，标 `// TEMP(T14)`，不写任何锁定语料） | 待用户后续裁定 `G-37` 后退役 `T14` |
+| **A5** | **`W0307-P2.jn` 执行方式与 `BumpArena.new(cap)` 负 `cap` 处置** | **(i) 已拍板 B**：**不改 `spec_corpus.ts`**（不波及 `E0106-P8`～`P13`），在 `W0307-P2.jn` 保留原 `test` 块并补等价自由函数供真跑，同时在 `exec_tests.ts` 直接运行该 `test` 块；<br>**(ii) 已拍板登记缺口 + 临时措施**：已登记 [`G-37`](../../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../../ledger/compiler.md)（`cap < 0` 先按失败关闭抛 `OUT_OF_MEMORY`，标 `// TEMP(T14)`，不写任何锁定语料） | 待用户后续裁定 `G-37` 后退役 `T14` |
 | **A6** | **（第 2 单专属）Arena 检查消除开关的默认状态** | **已预拍板 A（归第 2 单）**：`jrt` 默认关闭消除（`elideArenaChecks: false`），通过显式开关开启并做差分对抗测试 | **本单只预留 `ArenaElidePolicy` 接口，不实现开关** |
 
 ---
@@ -775,8 +775,8 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 ## 11. 第 2 单设计（`T-20261125-s2-3-2b-arena-elide-diff`：Arena 后端检查消除开关与差分对抗）
 
 > **状态：** 🔎 自检通过，待独立验收（`agy-code`，2026-11-25；代码提交 `6aab889e`，已按决策单 `Q1` 选 A 及第 0 步补充 #1～#5 全部落地并回填 G4 `文件:行号`）。
-> **交接单：** [`docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)；**任务日志：** [`docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md`](../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)。
-> **规范依据：** [`next/04`](../design/specs/reference/11_arena_domain.md) §4.3、§4.5、§9.2；对照 [`next/03`](../design/specs/reference/13_gc_and_managed_heap.md) §8.6 L583–584（`E-1`、`E-2`）；[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) R2、§4.1 T1/T3/T12/T12b、§5 N19、§7 第 2 步第 2 条、附录 A A-M3、附录 D D-M1、附录 B Q3；决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md)（A6）。
+> **交接单：** [`docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md`](../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)；**任务日志：** [`docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md`](../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)。
+> **规范依据：** [`next/04`](../../design/specs/reference/11_arena_domain.md) §4.3、§4.5、§9.2；对照 [`next/03`](../../design/specs/reference/13_gc_and_managed_heap.md) §8.6 L583–584（`E-1`、`E-2`）；[P-35](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) R2、§4.1 T1/T3/T12/T12b、§5 N19、§7 第 2 步第 2 条、附录 A A-M3、附录 D D-M1、附录 B Q3；决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md)（A6）。
 
 ### 11.1 起点复核与实测基线（SOP §4.2 第 1 项）
 
@@ -892,7 +892,7 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 ### 11.4 开关形态（对齐决策 Q1 A6）
 
-按第 1 单决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) 已拍板的 **A6 = A**（默认不消除），具体开关层级如下（并列入 §11.9 待裁定项 B2 供复核确认）：
+按第 1 单决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) 已拍板的 **A6 = A**（默认不消除），具体开关层级如下（并列入 §11.9 待裁定项 B2 供复核确认）：
 
 | 层级 | 接口 | 默认值 | 说明 |
 | :--- | :--- | :---: | :--- |
@@ -990,5 +990,5 @@ export interface DiffSnapshot {
    - **选项 A（推荐）**：微调 `arena_rt.ts` 上述 6 处仅针对 `elideBorrow === true` 的分支（约 12 行，对第 1 单默认 `elideBorrow === false` 运行期语义 **0 改动**），保留入口 `has*Conflict*` 与 `write_single` 写检查点，仅跳过 `checkBorrowCap` / `entry.borrow++` / `active*.push` 与 `dropArenaGuard` 摘表。优点：严格对齐 `next/04 §4.5` 与 `next/03 E-1/E-2`，形参函数获得真实第 ② 类消除率，`review/cx03` 原文 `f(p, q)` 直接抓出仅撤前提 4 的变异 `E-M1`。
    - **选项 B**：完全不改 `arena_rt.ts`（0 字节改动），将第 ② 类消除收紧为仅对本函数内新建且未逃逸的局部 `BumpArena`（或已被同绑定活跃读借用支配的读借用）放行。优点：零触碰 `arena_rt.ts`。缺点：形参函数第 ② 类消除率归 0，`cx03` 原文 `f(p, q)` 无法单独隔离前提 4。
 2. **B2（确认沿用 Q1 A6 + 确认开关命名）**：
-   - 交接单“要做什么 #4”要求将“默认关闭消除”列入待裁定；该项已于 2026-11-25 18:39:08 在第 1 单决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) 中**拍板 A6 = A（默认关闭）**，仅尚未回填至第 2 单交接单。
+   - 交接单“要做什么 #4”要求将“默认关闭消除”列入待裁定；该项已于 2026-11-25 18:39:08 在第 1 单决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) 中**拍板 A6 = A（默认关闭）**，仅尚未回填至第 2 单交接单。
    - **推荐（确认沿用 Q1 A6）**：`jrt` 默认关闭消除（`elideArenaChecks: false`）；通过 `GenOptions.elideArenaChecks`、`run.ts` `load(..., genOpts)`、`jenny run --elide-arena-checks` 与环境变量 `JENNY_ELIDE_ARENA_CHECKS=1` 显式开启。

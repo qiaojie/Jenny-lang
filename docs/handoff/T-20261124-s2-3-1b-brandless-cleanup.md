@@ -5,7 +5,7 @@
   - 依赖写的是 `T-20261123-d236-temp-arg-view-origin`，只为排序（批次串行），内容上不依赖。
   - 实际前置是 1a（已合入 `develop`）与 P-35 拍板（已合入 `develop` `ef45cee5`）。
 - **取代：** 已终止的旧单 `T-20261123-s2-3-1b-arena-brand-rules`。2026-11-24 用户确认 `abort`，原因是 P-35 拍板废除品牌。
-- **所属波次：** [S2 收官计划](../plan/s2_closure_execution_plan.md) §4 Wave 1；拆单依据见 [P-35 落地计划](../plan/2026-11-24_p35_landing_plan.md) §3。
+- **所属波次：** [S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §4 Wave 1；拆单依据见 [P-35 落地计划](../plan/archive/2026-11-24_p35_landing_plan.md) §3。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261124-s2-3-1b-brandless-cleanup`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** A。P-35 落地，规范卷、真值源、生成物、编译器、语料同批切换（[spec_change_sop](../rules/spec_change_sop.md) §3 第 3～5 步）。

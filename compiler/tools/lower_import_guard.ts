@@ -1,7 +1,7 @@
 // ============================================================================
 // tools/lower_import_guard —— 降级层与运行时导入方向常驻守卫（regress E43；S2.6-1）
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.4、§6 FC-1、§7.3 M7；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.4、§6 FC-1、§7.3 M7；
 //       docs/handoff/T-20261201-s2-6-1-neutral-layer.md §2.2。
 //
 // 职责：基于 TypeScript AST 解析（自动忽略注释与字符串字面量），扫描目标文件集中的：

@@ -2,10 +2,10 @@
 
 - **来自 / 交给：** agy-acceptance（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 3 单**（依赖 `T-20261205-spec-clean-2-memory` 合入后启动，届时 `R06`–`R09`、`R14`–`R17`、`C01`–`C02` 均已落盘），**不跑第 0 步（`step0_required: false`）**。
-- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §2.2、§3.3、§3.6、§3.8–§3.12（`next/00` §2–§9 & `§1.7`）、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
+- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.3、§3.6、§3.8–§3.12（`next/00` §2–§9 & `§1.7`）、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
 - **分支和起点：** 编排器从最新 `origin/develop`（含 `Spec-Clean-4` 与 `Spec-Clean-2`）创建 `orch/T-20261205-spec-clean-1-foundation`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
+- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
 - **规范变更级别：** 纯重排誊写 + 1 处正式章剩余 `G-05` 混写块拆清 + `D3`/`D3f` 示例清零（仅新建 `docs/design/specs/reference/01`～`05_*.md` 5 份文档；旧目录、`archive/`、编译器源码、生成物、台账、`library/` 均严格零改动）。
 - **落地的提案：** 无。
 - **台账：** 推进 `G-05`（拆清正式章最后 1 处混写块 `core/04:348`；本单不修改台账，留第 4 单统一关闭）。
@@ -21,7 +21,7 @@
 
 ## 1. 必读
 
-- 权威蓝图与体例卡：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（§2.2、§3.3、§3.6、§3.8–§3.12、§4、§5.1、§7）
+- 权威蓝图与体例卡：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)（§2.2、§3.3、§3.6、§3.8–§3.12、§4、§5.1、§7）
 - 本单对应源卷（只读参照，严禁修改）：
   - `docs/design/specs/surface/01_syntax_control_flow.md`（全卷）
   - `docs/design/specs/next/00_syntax_and_control_flow.md`（`§1.7`、§2–§9 及核查 `附录 B.2 第 7 条`）
@@ -33,7 +33,7 @@
 
 ## 2. 要做什么
 
-严格按 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **5 份正式章**：
+严格按 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **5 份正式章**：
 
 1. **`docs/design/specs/reference/01_declarations_expressions_and_control_flow.md`（`R01`：声明、表达式、控制流、模式与闭包）**：
    - 合并去重 `next/00 §2–§9` 与 `surface/01 §1–§5`：§1 声明与函数（`val`/`var`、声明处类型可见、`G-41`、`P-29` `val` 解构、三态参数、具名/默认参数与裸布尔具名规则、显式 `return` 终止性六条、`const`/`type`/`static`/属性）；§2 表达式体系（含 `§3.8` 分组括号透明、构造抑制消歧与块尾值 ASI）；§3 控制流（`for`/`while`/`guard`/无 `defer`）；§4 模式匹配（`E0337` 穷尽性、`G-40`、`is TypePath {` 消歧与裸 `Ident` 绑定消歧）；§5 闭包三轨（零隐式捕获 `E0212`、嵌套捕获公理、三轨 ABI 含 `P-17`、`E0205`、`F5` 与 `surface/01 §4.3` 正例）；§6 管道 `|>` 与 `iter fn`/`yield` 门禁边界（区分 `P-23` 现行 `iterate`/`enumerate` 与受 `E0109` 门禁的用户 `iter fn`）；§7 语言铁律速查；
@@ -66,7 +66,7 @@
    每章退出码均为 `0`（`D1=D3=D3f=D5=0`），且不存在任何 `✅`/`❌` 混写块或 `~~...~~` 删除线。
 2. **诊断码与 `@属性` 补盲扫检**：用只读 Node 命令调用 `scanSpecDocs` / `scanSpecAttributes` 扫检 `R01`–`R05`，确认 0 未登记诊断码、0 错全名、0 未登记 `@属性`。
 3. **文档链接与编排预检**：
-   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
+   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
    - `node compiler/tools/docs_audit.ts --all` 退出码 `0`（0 新增失效链接）；
    - `node tools/preflight.ts --task T-20261205-spec-clean-1-foundation --base origin/develop` 退出码 `0`（`impact_scan` 0 变化）；
    - `cd compiler && node tools/regress.ts` 与 `--catalog` 全部通过。
@@ -74,7 +74,7 @@
 
 ## 验收线核查要点（给独立验收）
 
-- **1:1 防漏核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.3、§3.6、§3.8–§3.12，重点核查：`next/00 附录 B.2 第 7 条` 4 项解析消歧规则全部入正文、`surface/01 §2.1` 终止性六条零丢失、`R02 §8` 引用构造器矩阵、`R03 §4` 修正编号倒挂与 L2“目标值（待实测）”保留、`R04` `K1`–`K5` 与 `core/04:348` 混写块拆清、`R05` `FV-1`–`FV-6` 与 `std.mem` 白盒原语；
+- **1:1 防漏核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3.3、§3.6、§3.8–§3.12，重点核查：`next/00 附录 B.2 第 7 条` 4 项解析消歧规则全部入正文、`surface/01 §2.1` 终止性六条零丢失、`R02 §8` 引用构造器矩阵、`R03 §4` 修正编号倒挂与 L2“目标值（待实测）”保留、`R04` `K1`–`K5` 与 `core/04:348` 混写块拆清、`R05` `FV-1`–`FV-6` 与 `std.mem` 白盒原语；
 - **零债机检复测**：在导出副本对 `R01`–`R05` 逐章重跑 `--check-file --zero-debt` 与诊断/属性扫检，确认 5 章全部 `D1=D3=D3f=D5=0`。
 
 ---

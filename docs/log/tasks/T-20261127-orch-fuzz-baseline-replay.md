@@ -2,7 +2,7 @@
 
 - **执行方：** `claude-code`（用户 2026-11-27 指派；手动单，不走编排器；用户要求“启用编排模式做完”，本单按编排流程人工模拟：设计卡 → 只读子代理第 0 步核对 → 实施 → 独立验收子代理；[交接单](../../handoff/T-20261127-orch-fuzz-baseline-replay.md)）
 - **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261127-orch-fuzz-baseline-replay`，分支 `T-20261127-orch-fuzz-baseline-replay`（基于 `develop` @ `ea969db0`，A-fast 已合入）
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 子切片 A-gate（附录 A.2.1、附录 B）
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 子切片 A-gate（附录 A.2.1、附录 B）
 - **状态：** 🔎 自检通过，待独立验收
 
 ## 0. 结构设计卡

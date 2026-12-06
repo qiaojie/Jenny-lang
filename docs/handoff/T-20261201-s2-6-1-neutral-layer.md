@@ -2,8 +2,8 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261201-s2-6-1-neutral-layer`，一单，无依赖。也可以在本地独立 worktree 手动执行，再交独立验收。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 1 单（四单拆分见下文“用户已定”）。
-- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §1.4、§3.4、§6 `FC-1`、§7.1 `S2.6-1` 行、§7.3 `M7` 实施。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 1 单（四单拆分见下文“用户已定”）。
+- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §1.4、§3.4、§6 `FC-1`、§7.1 `S2.6-1` 行、§7.3 `M7` 实施。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-s2-6-1-neutral-layer`（手动模式可用 `T-20261201-s2-6-1-neutral-layer`）。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **第 0 步：** 不走（`step0_required: false`）。触点清单已在设计卡 §1.4 C 实测盘点（38 个文件）。实施时若发现清单之外还有引用点，照同一方式改，并在任务日志逐条列出。
@@ -26,7 +26,7 @@
 
 ## 1. 必读
 
-- [设计卡](../plan/s2_6_lower_layer_design.md)：
+- [设计卡](../plan/archive/s2_6_lower_layer_design.md)：
   - §1.4（输入依赖诊断、下沉方案 B 第 1～5 条、受影响引用点清单 C）。
   - §3.4（`E43` 规则矩阵与报错格式）。
   - §6 `FC-1`、§7.1 `S2.6-1` 行、§7.3 `M7`、§7.4。

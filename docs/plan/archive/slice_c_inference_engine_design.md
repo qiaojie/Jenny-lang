@@ -1,10 +1,10 @@
 # 切片 C 结构设计卡：`D41` 局部双向约束求解器重构
 
-> **状态：** ✅ 已验收定案 `v3`（`0c416d2d`，2026-12-02 `claude-acceptance` 第 3 轮复核通过，[复核报告 3](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)；用户决策 `Q1=A`、`Q2=A`、`Q3=A` 全部拍板；2026-12-05 起草 `C-1`～`C-4` 实施批次 [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md) 时按 `Q3=A` 将 `D349` 同步补入 §3.5 封闭清单与 §5.1 `C-2` 白名单，关闭台账共计 **9 条**）。
+> **状态：** ✅ 已验收定案 `v3`（`0c416d2d`，2026-12-02 `claude-acceptance` 第 3 轮复核通过，[复核报告 3](../../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)；用户决策 `Q1=A`、`Q2=A`、`Q3=A` 全部拍板；2026-12-05 起草 `C-1`～`C-4` 实施批次 [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md) 时按 `Q3=A` 将 `D349` 同步补入 §3.5 封闭清单与 §5.1 `C-2` 白名单，关闭台账共计 **9 条**）。
 > **基准 `HEAD`：** `b0381a12`（完整 `b0381a12deeb99791eb7a504e5b04dd0a287b5ee`，分支 `orch/T-20261202-slice-c-solver-design`，对照基准 `origin/develop` @ `699aaf6a`；本单未改任何源码，所有代码 `文件:行号` 断言与实测数字均基于 `b0381a12`）。
-> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md) / [`Q2`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md) / [`Q3`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md)。
-> **规范与政策依据：** [`core/01`](../design/specs/reference/02_type_system.md) §1.1 & §1.4（`G-41` 落地后现行文本）、[`next/01`](../design/specs/reference/03_traits_and_generics.md)（§1.1、§1.2、§1.5 IT-2/IT-5、§2.1、§3.3～§3.5）、[`next/00`](../design/specs/reference/01_declarations_expressions_and_control_flow.md) §2.1 & §3.8、[`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-41`。
-> **上级计划与先例：** [Wave 1 尾部加固方案](./2026-11-27_wave1_tail_hardening_plan.md)（§1、§2 切片 C、§3）、[`S2.8` 升格盘点与拆单方案](./s2_8_promotion_plan.md)、[`S2.6` 结构设计卡](./s2_6_lower_layer_design.md)、[R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §6 & §11.5～§12、[B2a 验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)、[编译器架构指南](../rules/compiler_architecture_guide.md)。
+> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A）](../../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md) / [`Q2`（选 A）](../../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md) / [`Q3`（选 A）](../../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md)。
+> **规范与政策依据：** [`core/01`](../../design/specs/reference/02_type_system.md) §1.1 & §1.4（`G-41` 落地后现行文本）、[`next/01`](../../design/specs/reference/03_traits_and_generics.md)（§1.1、§1.2、§1.5 IT-2/IT-5、§2.1、§3.3～§3.5）、[`next/00`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md) §2.1 & §3.8、[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-41`。
+> **上级计划与先例：** [Wave 1 尾部加固方案](./2026-11-27_wave1_tail_hardening_plan.md)（§1、§2 切片 C、§3）、[`S2.8` 升格盘点与拆单方案](./s2_8_promotion_plan.md)、[`S2.6` 结构设计卡](./s2_6_lower_layer_design.md)、[R15 验收报告](../../tests/2026-11-06_r15_acceptance.md) §6 & §11.5～§12、[B2a 验收报告](../../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)、[编译器架构指南](../../rules/compiler_architecture_guide.md)。
 > **定位铁律：** 本重构定位为**不改语言语义的编译器内部架构重构 + 用户决策 `Q1`/`Q3` 选 A 批准的三项按规范与一致性改正**——除①用户 `Q1`/`Q3` 选 A 明确批准的三项改动（S-3 壳内含字面量元组与浮点字面量合流统一报 `E0313`；S-5 / `D347` 比较位泛型 `null` 实参按 `D122` 报 `E0345`；`D349` `null` 与浮点字面量同壳合流进入可空整数去向按规范报 `E0313`）、②消除 4 处未捕获 `TyCoverageError` 内部崩溃（`D282`/`D331`/`D327`/`D348`）与③修正 `D308` 内部 AST 注解 `e.ty` 落点外，语言接受/拒绝集合与诊断码、位置、条数 **100% 保持不变**（含 `s04` 保持现行 2 条 `E0345`，不扩大改动范围；级联条数细节如 `a3` 由 `solver_diff` 兜底对齐 `HEAD`）。切片 C 必须在 `M0.2.3` `C99-0` 开工前合入 `develop`。
 
 ---
@@ -110,7 +110,7 @@
 
 ### 1.3 A.3 补丁指标基线（实测对照 `r15-s4-accepted`）
 
-- **基准标签核实**：经 `git rev-parse r15-s4-accepted` 核实，**`r15-s4-accepted` 注释标签在本仓库中存在**（tag 对象 `9a19db583e979625cf7fb7e9eacb54e8893b24ad`，指向 S4 验收文档提交 `3acaaf60`，其 `compiler/` 代码树与 [R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §6 记载的 `8b6fb48b` 完全一致）。
+- **基准标签核实**：经 `git rev-parse r15-s4-accepted` 核实，**`r15-s4-accepted` 注释标签在本仓库中存在**（tag 对象 `9a19db583e979625cf7fb7e9eacb54e8893b24ad`，指向 S4 验收文档提交 `3acaaf60`，其 `compiler/` 代码树与 [R15 验收报告](../../tests/2026-11-06_r15_acceptance.md) §6 记载的 `8b6fb48b` 完全一致）。
 - **实测命令**：`D=$(mktemp -d) && git archive r15-s4-accepted | tar -x -C "$D" && python3 docs/tests/patch_census.py compiler "$D/compiler" && rm -rf "$D"`
 
 | 统计范围 | S | F | T | R | W | K | G |
@@ -649,11 +649,11 @@ export type Constraint =
 
 无。
 
-> **说明**：首轮独立评审提起的语义分歧 `Q1`（S-3 壳内含字面量元组与浮点合流报 `E0313` vs 保持 `E0345`；S-5 / `D347` 比较位泛型 `null` 实参报 `E0345` vs 保持误收）已由用户于 2026-12-02 拍板**选 A**（见 [`Q1`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)）；第 2 轮返工熔断 `Q2` 已由用户拍板**选 A**（按复核报告修好 `?null` 与数值字面量合流规则并手推 `r01`～`r10`/`s01`～`s04`；删掉 S-4 保持现行 2 条 `E0345`，不扩大范围，见 [`Q2`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)）。上述裁定已全部落入本 v3 设计卡，除此外未发现新的规范空白或语义分歧。按交接单约定，**§6.1 拆单方案（`C-1`～`C-4`）与 §6.3 实施窗口选择（方案 1 vs 方案 2）**将在本 v3 设计卡通过独立评审复核后、起草切片 C 实施单前呈报用户确认，不阻塞本设计评审流程。
+> **说明**：首轮独立评审提起的语义分歧 `Q1`（S-3 壳内含字面量元组与浮点合流报 `E0313` vs 保持 `E0345`；S-5 / `D347` 比较位泛型 `null` 实参报 `E0345` vs 保持误收）已由用户于 2026-12-02 拍板**选 A**（见 [`Q1`](../../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)）；第 2 轮返工熔断 `Q2` 已由用户拍板**选 A**（按复核报告修好 `?null` 与数值字面量合流规则并手推 `r01`～`r10`/`s01`～`s04`；删掉 S-4 保持现行 2 条 `E0345`，不扩大范围，见 [`Q2`](../../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)）。上述裁定已全部落入本 v3 设计卡，除此外未发现新的规范空白或语义分歧。按交接单约定，**§6.1 拆单方案（`C-1`～`C-4`）与 §6.3 实施窗口选择（方案 1 vs 方案 2）**将在本 v3 设计卡通过独立评审复核后、起草切片 C 实施单前呈报用户确认，不阻塞本设计评审流程。
 
 ## 请验收线确认项
 
-> v1 原 4 项与 v2 已通过的 7 项（`Q1` 选 A 两项、`noteCall`/`noteCtor` 21、`slots` 诚实计账、`D347`/`D348` 归类、`?null ⊔ ?T` 不叠报 `E0312`）已在[`首轮评审报告`](../tests/2026-12-02_slice_c_solver_design_acceptance.md)与[`复核报告`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) §2 确认。本轮 v3 返工请重点复核以下 3 项：
+> v1 原 4 项与 v2 已通过的 7 项（`Q1` 选 A 两项、`noteCall`/`noteCtor` 21、`slots` 诚实计账、`D347`/`D348` 归类、`?null ⊔ ?T` 不叠报 `E0312`）已在[`首轮评审报告`](../../tests/2026-12-02_slice_c_solver_design_acceptance.md)与[`复核报告`](../../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) §2 确认。本轮 v3 返工请重点复核以下 3 项：
 
 1. **`Free(?null) ⊔ Free(?int/?float)` 重写为无自然型 `Free(?opt_int/?opt_float)` + 14 探针逐格手推**：确认 §3.1.1～§3.1.4、§3.2、§3.5、`FC-4` 与 `M1-3` 已完整落地“兄弟字面量自然型不约束 `null`、整侧 `hasNaturalType` 门控 Phase 2b 兜底、外部约束决定接受/`E0345`/`E0312`”三分支模型，且 §3.1.3 表 2 中 `rework/r01`～`r10` 与 `s01`～`s04` 全部 14 格手推结果与 `HEAD = b0381a12`（及 `s03` 的 `Q1` 选 A）逐格吻合。
 2. **删除未经批准的 S-4 条数收敛，保持 `s04` 现行 2 条 `E0345`**：确认卷首定位铁律、§3.1.3 规则 N.2、§3.5 B.5 与 §5.1 `C-2` 白名单已彻底移除 S-4，明确 `s04` 保持 2 条 `E0345`，不扩大本切片语义改动范围。

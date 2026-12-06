@@ -2,7 +2,7 @@
 
 - **执行方：** `claude-code`（用户 2026-11-27 指派，手动单，不走编排；[交接单](../../handoff/T-20261127-orch-prompt-friction.md)）
 - **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261127-orch-prompt-friction`，分支 `T-20261127-orch-prompt-friction`（基于 `develop` @ `93516ff2`；开工期间 `develop` 前进到 `13ba0c29`，只改了 `B-20261127-s2-4-prep-cleanup/plan.md`，与本单文件零重叠）
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 子切片 A-fast
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 子切片 A-fast
 - **状态：** 🔎 自检通过，待独立验收
 
 ## 1. 改了什么

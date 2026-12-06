@@ -3,7 +3,7 @@
 - **验收者**：`claude-acceptance`（独立验收线）
 - **日期**：2026-12-02
 - **验收对象**：工作分支 `orch/T-20261202-s2-8-0-inventory`，待验提交 `8fd18e74`（merge-base `c9b816d4`，改动 7 个文件，全部在 `docs/`）
-- **交接单**：[`T-20261202-s2-8-0-inventory.md`](../handoff/T-20261202-s2-8-0-inventory.md)；任务日志：[`T-20261202-s2-8-0-inventory.md`](../log/tasks/T-20261202-s2-8-0-inventory.md)；交付物：[`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md)
+- **交接单**：[`T-20261202-s2-8-0-inventory.md`](../handoff/T-20261202-s2-8-0-inventory.md)；任务日志：[`T-20261202-s2-8-0-inventory.md`](../log/tasks/T-20261202-s2-8-0-inventory.md)；交付物：[`s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md)
 - **结论**：**已验收**（附 3 项更正，须在起草 `S2.8-1` / `S2.8-Z` 交接单时带上，见 §5）
 
 ---
@@ -21,7 +21,7 @@
 
 ## 2. 越界核查
 
-`git diff --stat c9b816d4 8fd18e74`：只改了 `docs/plan/s2_8_promotion_plan.md`（新建）、`docs/ledger/spec_gap_ledger.md`（追加 4 行）、任务日志、交接单（末尾追加）以及编排器的 `docs/orchestrator/batches/B-20261202-s2-8-0-inventory/` 三个文件。**没有改动**规范卷、真值源、生成物、`compiler/`、语料或 `formal/`，符合交接单 §3。
+`git diff --stat c9b816d4 8fd18e74`：只改了 `docs/plan/archive/s2_8_promotion_plan.md`（新建）、`docs/ledger/spec_gap_ledger.md`（追加 4 行）、任务日志、交接单（末尾追加）以及编排器的 `docs/orchestrator/batches/B-20261202-s2-8-0-inventory/` 三个文件。**没有改动**规范卷、真值源、生成物、`compiler/`、语料或 `formal/`，符合交接单 §3。
 
 台账：`spec_gap_ledger.md` 只**新增** `G-49`～`G-52` 四行，没有改写既有内容。编号已在远端 `meta/ledger-seq` 核实：提交 `a0b890bb alloc G-49,G-50,G-51,G-52 (T-20261202-s2-8-0-inventory)`，是正式领号。
 

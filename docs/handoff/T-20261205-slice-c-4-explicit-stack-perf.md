@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户拍板（2026-12-02 确认 `C-1`～`C-4` 拆单与 `C99-0` 前合入红线）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 4 / 4 单，串行，依赖 `C-3`，`step0_required: false`）
 - **分支和起点：** `orch/T-20261205-slice-c-4-explicit-stack-perf`，起点为 `C-3` 合入后的 `develop`
-- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3`（§3.6、§3.7、§5.3、§5.4）
+- **权威结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) `v3`（§3.6、§3.7、§5.3、§5.4）
 - **落地的提案：** 无。
 - **关联台账（本单关闭 1 条，全切片 9 条全清）：** [`docs/ledger/compiler.md`](../ledger/compiler.md) 中的 **`D139`**。
 

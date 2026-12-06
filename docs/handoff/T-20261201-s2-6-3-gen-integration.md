@@ -2,8 +2,8 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261201-s2-6-3-gen-integration`，一单，无依赖。也可以在本地独立 worktree 手动执行，再交独立验收。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 4 单（收尾单）。
-- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §3.5、§4.1“分单切换节奏”、§4.2 C、§4.3、§4.5“输出形式与入口”、§4.6 夹具与 CLI、§5.2、§6（`gen.ts` / 分类一侧的 `FC-7`～`FC-10`、`FC-15`）、§7.1 `S2.6-3` 行、§7.2 全部 20 格（端到端）、§7.3 实施。设计卡末尾“勘误（2026-12-01）”节同样有效。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 4 单（收尾单）。
+- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §3.5、§4.1“分单切换节奏”、§4.2 C、§4.3、§4.5“输出形式与入口”、§4.6 夹具与 CLI、§5.2、§6（`gen.ts` / 分类一侧的 `FC-7`～`FC-10`、`FC-15`）、§7.1 `S2.6-3` 行、§7.2 全部 20 格（端到端）、§7.3 实施。设计卡末尾“勘误（2026-12-01）”节同样有效。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-s2-6-3-gen-integration`（手动模式可用 `T-20261201-s2-6-3-gen-integration`）。起点须已含 `S2.6-2a`（合入 `c3e9ae54`）与 `S2.6-2b`（合入 `0d23b7bf`）。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **第 0 步：** 不走（`step0_required: false`）。接入方式已在设计卡 §3.5 冻结，`lower/` 与运行时原语都已验收合入，两份验收报告把留给本单的事项逐条列明（见“上游留给本单的事项”）。
@@ -36,7 +36,7 @@
 
 ## 1. 必读
 
-- [设计卡](../plan/s2_6_lower_layer_design.md)：§3.1（`LoweredGcProgram` 字段）、§3.2（`FnShadowPlan`、规则 1～5）、§3.3 C～D（复合根宿主、擦除载体）、**§3.5 全节**（`gen.ts` 消费方式，本单主依据）、§4.1“默认模式、分单切换与 CLI 耗时影响”、§4.2 C（分类四条硬规则）、§4.3（触发点）、§4.5“输出形式与入口”、§4.6（夹具位置与 CLI）、§5.2（`T17` 与环用例）、§6、§7.1～§7.4、末尾勘误。
+- [设计卡](../plan/archive/s2_6_lower_layer_design.md)：§3.1（`LoweredGcProgram` 字段）、§3.2（`FnShadowPlan`、规则 1～5）、§3.3 C～D（复合根宿主、擦除载体）、**§3.5 全节**（`gen.ts` 消费方式，本单主依据）、§4.1“默认模式、分单切换与 CLI 耗时影响”、§4.2 C（分类四条硬规则）、§4.3（触发点）、§4.5“输出形式与入口”、§4.6（夹具位置与 CLI）、§5.2（`T17` 与环用例）、§6、§7.1～§7.4、末尾勘误。
 - 上游实现与报告：
   - `compiler/src/backend/lower/index.ts`（`LowerGcInput` / `LoweredGcProgram` 实际字段，含 2a 追加的可选只读字段）与 2a 任务日志 [`T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)“需留意事项”。
   - `compiler/runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts` 的原语签名（`gcShadowPush` / `gcShadowSet` / `gcShadowBindCell` / `gcShadowPop`、`gcCompLink` / `gcCompUnlink`、`gcAllocFromLoc` / `gcFnFromLoc`、`pushReturnTransit` / `popReturnTransit`、`gcAuditNow`、`defineGcType`）与 2b 任务日志 [`T-20261201-s2-6-2b-jrt-audit.md`](../log/tasks/T-20261201-s2-6-2b-jrt-audit.md)（含 `dropValue` 30 个调用点归类表、“需留意事项”）。

@@ -56,7 +56,7 @@
   - 老问题 `D41` 也是同一个根：同一个表达式会被求值好几次，只好靠几张“去重 / 归并”表兜着，指标一直没达标。
   - 2026-11-27 已定：做一次不改语言语义的内部重构（切片 C），排在 C99 后端开工前。
 - **打算怎么做？**
-  - 这一单只出设计卡 `docs/plan/slice_c_inference_engine_design.md`：
+  - 这一单只出设计卡 `docs/plan/archive/slice_c_inference_engine_design.md`：
     - 摸清现状：补丁和记账表在哪、检查器产出的类型标注被谁读、现在的补丁指标是多少；
     - 设计求解器：局部推断变量、两阶段求解、四种分支统一处理、一次求值完成泛型实例化；逐条论证现行语言规则不变；
     - 迁移方案：新旧引擎并跑对照，所有语料和测试结果零差异；
@@ -71,7 +71,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
-- 原方案：[Wave 1 尾部加固方案](../../../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 C
+- 原方案：[Wave 1 尾部加固方案](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 C
 - 台账：[`D41`](../../../ledger/compiler.md#d41)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

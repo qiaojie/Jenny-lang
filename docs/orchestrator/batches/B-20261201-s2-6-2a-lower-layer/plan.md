@@ -67,7 +67,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
-- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/s2_6_lower_layer_design.md) §3.1～§3.3、§4.5、§7.1、§7.2
+- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/archive/s2_6_lower_layer_design.md) §3.1～§3.3、§4.5、§7.1、§7.2
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

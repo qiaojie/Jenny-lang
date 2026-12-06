@@ -43,7 +43,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 Wave 2（单线程 GC，`S2.4`～`S2.7`）开工前的**规范与真值源前置**，一单，照 `S2.3-0` 的做法：只改规范和内建登记，不放开 `gc` 门禁、不写编译器检查和运行时。依据是 [GC 现状与开工前排雷](../../../plan/2026-11-26_wave2_gc_readiness.md) 里你 2026-11-27 拍板的两批结论（§6、§9.2）和 P-04 `rc_only` 提案的拍板（附录 C）。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 120 分钟、验收 60 分钟。可以现在就跑，和 `P-29` / `G-41` 并行。
+本批次是 Wave 2（单线程 GC，`S2.4`～`S2.7`）开工前的**规范与真值源前置**，一单，照 `S2.3-0` 的做法：只改规范和内建登记，不放开 `gc` 门禁、不写编译器检查和运行时。依据是 [GC 现状与开工前排雷](../../../plan/archive/2026-11-26_wave2_gc_readiness.md) 里你 2026-11-27 拍板的两批结论（§6、§9.2）和 P-04 `rc_only` 提案的拍板（附录 C）。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 120 分钟、验收 60 分钟。可以现在就跑，和 `P-29` / `G-41` 并行。
 
 #### 任务：`T-20261127-s2-4-0-gc-spec` —— 把已拍板的 GC 规则写进规范卷
 
@@ -65,7 +65,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
-- 依据：[GC 现状与开工前排雷](../../../plan/2026-11-26_wave2_gc_readiness.md)（§6、§9.2）、[P-04](../../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 附录 C
+- 依据：[GC 现状与开工前排雷](../../../plan/archive/2026-11-26_wave2_gc_readiness.md)（§6、§9.2）、[P-04](../../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 附录 C
 - 台账：[`G-42`](../../../ledger/spec_gap_ledger.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

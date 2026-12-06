@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261127-jrt-strict`，一单。
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B2a**（用户 2026-11-27 拍板 `B-3step`）。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B2a**（用户 2026-11-27 拍板 `B-3step`）。
 - **开跑前置（两条都要满足）：**
   1. A-gate [`T-20261127-orch-fuzz-baseline-replay`](./T-20261127-orch-fuzz-baseline-replay.md) 已合入 `develop`，且编排器后台进程已重启加载新代码。本单收紧后，基线里潜伏的跨族错位会在主控 fuzz 里以“类型缺陷”出现，需要基线自动重放拦住，避免假返工；
   2. B1 [`T-20261127-wave1-tail-mines`](./T-20261127-wave1-tail-mines.md) 已合入 `develop`。E28 `SH/` 段的两列丢弃位格以 `D306` 修好为前提。

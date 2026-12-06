@@ -1,7 +1,7 @@
 // ============================================================================
 // tests/lower/gc_lower_tests —— S2.6-2a 共用降级层 backend/lower/ 单测（E44）
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.1～§3.3、§4.5、§6 FC-2～FC-7、§7.2；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.1～§3.3、§4.5、§6 FC-2～FC-7、§7.2；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.3。
 //
 // 覆盖：

@@ -54,7 +54,7 @@ flowchart TB
 
 ## 3. `v0.2` 四大里程碑拆解与推进状态
 
-前三个里程碑的切片细节参见 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §4.1–§4.3 与 [`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md)；第四个里程碑（`M0.2.3`）在 `S2.8` 准出后紧接启动。
+前三个里程碑的切片细节参见 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §4.1–§4.3 与 [`stage2_proposal_integration_plan.md`](../plan/archive/stage2_proposal_integration_plan.md)；第四个里程碑（`M0.2.3`）在 `S2.8` 准出后紧接启动。
 
 ### 3.1 `M0.2.0`：规范重构与表驱动编译器/`jrt` 底座（阶段 `S0` 及前置 —— 已完成）
 

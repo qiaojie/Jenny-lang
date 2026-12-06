@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261201-s2-7-1-fallback-trace`，一单，**带第 0 步**。也可以在本地独立 worktree 手动执行，再交独立验收。
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.7` 第 1 单（共 2 单）。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 2 `S2.7` 第 1 单（共 2 单）。
 - **结构设计卡：** 不单独交（[实施 SOP](../rules/implementation_sop.md) §4.2：常规切片）；由第 0 步设计卡承担，格式见第 0 节。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-s2-7-1-fallback-trace`。起点须已含 `S2.6-3`（合入 `39ddb031`）与 `G-48` 登记提交。
 - **工作位置：** 独立 worktree，不碰主工作区。
@@ -32,7 +32,7 @@
 
 - 规范：[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §2.2、§3.4、§5（弱侧表）、§6.1～§6.4、§7、§11、附录 D；[`runtime/04`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §2～§3；[`next/02 §11.3`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)；[`core/00`](../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) A13、A16。
 - 形式化：[`formal/tla/GcTeardownK7.tla`](../../formal/tla/GcTeardownK7.tla) 的 `Sweep_*` 动作与 `Inv_NoDoubleRelease` / `Inv_WhiteRcUntouched` / `Inv_SweepClean`；[`formal/tla/README.md`](../../formal/tla/README.md) §4 映射表、§5 `K7-D1`～`K7-D11`；`B3` 任务日志[“需留意事项”](../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md)第 1、2 条。
-- `S2.6`：[设计卡](../plan/s2_6_lower_layer_design.md) §5.1（引擎复用方式）、§4.6（`gc_sweep` 事件 schema）；`compiler/runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts`。
+- `S2.6`：[设计卡](../plan/archive/s2_6_lower_layer_design.md) §5.1（引擎复用方式）、§4.6（`gc_sweep` 事件 schema）；`compiler/runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts`。
 - 台账：[`G-48`](../ledger/spec_gap_ledger.md)、[`T17`](../ledger/compiler.md)（本单不退役）。
 
 ## 2. 要做什么

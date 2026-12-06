@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 第 2 单，依赖 [`T-20261202-s2-8-1-audit-next07`](./T-20261202-s2-8-1-audit-next07.md)，**带第 0 步（`step0_required: true`）**。
-- **所属计划：** [`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) §2.2、§3.2 `S2.8-2`、§4.1（`Q1=A`、`Q2=A`、`Q3=A`、`Q4=A`）。
+- **所属计划：** [`s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md) §2.2、§3.2 `S2.8-2`、§4.1（`Q1=A`、`Q2=A`、`Q3=A`、`Q4=A`）。
 - **分支和起点：** 编排器从合入第 1 单后的基准创建 `orch/T-20261202-s2-8-2-next05-closeout`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** B 级规范缺陷裁定回填（`G-49`/`G-50`/`G-51` 已由用户拍板，追认现行已验收编译器行为；同批更新 `next/05`、`core/02 §3.5`、`next/08` `E0348` 描述并跑 `diag-sync` + 补 `spec_corpus/E0348`）。

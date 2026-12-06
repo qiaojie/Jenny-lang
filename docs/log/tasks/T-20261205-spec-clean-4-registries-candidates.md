@@ -4,7 +4,7 @@
 - **执行方**：`agy-code`（实施线，编码）
 - **状态**：🔎 自检通过，待独立验收
 - **工作分支**：`orch/T-20261205-spec-clean-4-registries-candidates`（对照基准：`develop` / `origin/develop` @ `20575544`）
-- **权威方案与双向链接**：[`docs/plan/spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-4-registries-candidates.md`](../../handoff/T-20261205-spec-clean-4-registries-candidates.md)
+- **权威方案与双向链接**：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7` 全选 A）↔ 本任务日志 ↔ [`docs/handoff/T-20261205-spec-clean-4-registries-candidates.md`](../../handoff/T-20261205-spec-clean-4-registries-candidates.md)
 - **本单人类决策**：[`Q1`（范围变更，选 A）](../../orchestrator/batches/B-20261205-spec-clean-rewrite/decisions/T-20261205-spec-clean-4-registries-candidates_Q1.md)——维持 `SC0-Q7 = A` 与零改源码/蓝图隔离，`R17` 改验 `--check-file --json` 满足 `D3=D3f=D5=0` 且标记外 `D1=0`（805 条标记内旧卷引用留第 4 单刷新）+ `backfillNext10Doc` 字节级一致；明确 `R14` §1.5 说明列与附录 A EBNF 注释中的旧卷号更新为 `Rxx §y` / `C01 §y`
 - **台账**：无需更新台账（`G-05` / `G-55` 留第 4 单 `Spec-Clean-Cutover` 统一关闭；誊写中未发现源卷间新的实质语义矛盾）
 
@@ -16,7 +16,7 @@
 
 ## 1. 做了什么
 
-严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md) §1.2（`MC-1`–`MC-4`）、§2.2、§3.11/§3.13/§3.14/§3.17/§3.19–§3.21、§4 体例卡与决策单 `Q1 = A`，在全新目录 `docs/design/specs/reference/` 与 `docs/design/specs/candidate/` 新建 6 份净版规范文档（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码、生成物、`library/`、`tools/` 与台账严格零改动）：
+严格按照 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md) §1.2（`MC-1`–`MC-4`）、§2.2、§3.11/§3.13/§3.14/§3.17/§3.19–§3.21、§4 体例卡与决策单 `Q1 = A`，在全新目录 `docs/design/specs/reference/` 与 `docs/design/specs/candidate/` 新建 6 份净版规范文档（旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码、生成物、`library/`、`tools/` 与台账严格零改动）：
 
 | 短代号 | 新建文件路径 | 行数 | 字节数 | 承接来源与核心要点 |
 | :---: | :--- | ---: | ---: | :--- |

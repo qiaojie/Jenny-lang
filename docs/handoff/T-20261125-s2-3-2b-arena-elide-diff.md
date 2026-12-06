@@ -5,7 +5,7 @@
 - **分支和起点：** 编排器在第 1 单合入 `origin/develop` 后，从最新 `origin/develop` 自动创建 `orch/T-20261125-s2-3-2b-arena-elide-diff`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** 不改规范。按 next/04 §4.3、§4.5、§9.2 与 P-35 R2 / Q3 实现。
-- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。在第 1 单的设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` 上复核本单相关部分并增补，不另起新卡。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。在第 1 单的设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md` 上复核本单相关部分并增补，不另起新卡。
 - **落地的提案：** [P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步第 2 条（差分测试，A-M3、D-M1）在 `jrt` 一侧的部分。阶段 4 C99 后端的那一组差分测试不在本单。
 
 ## 背景
@@ -26,7 +26,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 - **next/04：** §4.3、§4.5（后端检查消除前提表）、§9.2（两类前提）；对照 [next/03](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L584 的 KB 消除条件 E-2（P-35 附录 D.4 第 5 点）；
 - **P-35：** R2、§4.1 T1、T3、T12、T12b、§5 N19、§7 第 2 步第 2 条、附录 A 的 A-M3、附录 D 的 D-M1、附录 B Q3；探针 [`review/cx01`、`cx03`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)；
-- **第 1 单：** 设计卡 `docs/plan/s2_3_2_arena_jrt_design.md`（重点是“给第 2 单留的接口”与块释放可观测）、任务日志、验收报告；
+- **第 1 单：** 设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（重点是“给第 2 单留的接口”与块释放可观测）、任务日志、验收报告；
 - **独立性护栏：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行；本单的前提判定器不得 import `verify/` 的任何结论；
 - **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2。
 
@@ -132,7 +132,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 1. **`compiler/src/backend/js/arena_elide.ts`（新增，根本解决）**：实现 `ArenaElideAnalyzer implements ArenaElidePolicy`（零 `verify/`、零 `sema/` 导入，零模块级可变状态，已入 `jrt_tests.ts` 导入守卫，未来 `S2.6` 可平移至 `backend/lower/`），涵盖两类检查消除、补充 #1 用户 `fn drop` 析构钩子（`DropStmt`/覆写旧值/内层块出口/同块 LIFO 后续声明/语句末临时值）、补充 #2 `prepare` 阶段站点键碰撞失败关闭、补充 #3 局部借用绑定逃逸白名单，及 3 个故障注入变异（`E-M1`/`E-M2`/`E-M3`）。
 2. **`compiler/runtime/arena_rt.ts`、`arena_emit.ts`、`gen.ts`、`run.ts`、`jenny.ts`（根本解决）**：按 Q1 B1-A 仅微调 `arena_rt.ts` 中 `elideBorrow: true` 预留分支保留入口冲突检查与写检查点（`elideBorrow: false` 默认语义零变化）；`arena_emit.ts` 增加 `preparePolicy` 与 `emitAccess` 碰撞防线；打通 `GenOptions.elideArenaChecks`、`run.ts` `load(..., genOpts)`、`jenny run --elide-arena-checks`、`JENNY_ELIDE_ARENA_CHECKS=1` 四层开关（默认关）。
 3. **`compiler/tools/arena_elide_diff.ts`（新增，`E41`）与 `compiler/tests/runtime/jrt_tests.ts`**：差分对抗测试进 `regress.ts` 作为 `E41` 并同步 `regression_catalog.md` §1；`jrt_tests.ts` 补锁补充 #1/#2/#3/#4（94 passed）。
-4. **文档闭环**：同步设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` §11（含 G4 `文件:行号` 回填）、提案 P-35 卷首与总表 `README.md` 状态（不改正文）。无需更新 R15 台账。
+4. **文档闭环**：同步设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md` §11（含 G4 `文件:行号` 回填）、提案 P-35 卷首与总表 `README.md` 状态（不改正文）。无需更新 R15 台账。
 
 ### 实测验证（提交态 `6aab889e` 导出副本）
 

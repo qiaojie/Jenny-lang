@@ -51,7 +51,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批做什么**：按已验收定案的结构设计卡 [`slice_c_inference_engine_design.md`](../../../plan/slice_c_inference_engine_design.md) `v3`（`0c416d2d`，用户决策 `Q1=A`/`Q2=A`/`Q3=A` 全部拍板），分 4 单串行完成 `D41` 局部双向约束求解器重构（`C99-0` 硬前置）：
+- **这批做什么**：按已验收定案的结构设计卡 [`slice_c_inference_engine_design.md`](../../../plan/archive/slice_c_inference_engine_design.md) `v3`（`0c416d2d`，用户决策 `Q1=A`/`Q2=A`/`Q3=A` 全部拍板），分 4 单串行完成 `D41` 局部双向约束求解器重构（`C99-0` 硬前置）：
   1. **`C-1`**：新建 `solver.ts` 底座、`solver_tests.ts`（登记 `E47`）与离线双树对拍工具 `solver_diff.ts`（零侵入、零生产期 `Txx`）；
   2. **`C-2`**：迁移字面量/容器/控制流四壳、彻底退役 `FlexMask`（132 处清零），落地 `S-3` 与 `D349` 改正，关闭 **`D327`、`D348`、`D349`**；
   3. **`C-3`**：单趟实例化、彻底退役 `D41` 四张跨趟归并表（`T: 4 → 0`），关闭 **`D41`、`D308`、`D282`、`D331`、`D347`**；

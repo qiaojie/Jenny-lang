@@ -1,7 +1,7 @@
 # 阶段 2 · S2.0 独立验收报告
 
 > **日期**：2026-11-02
-> **验收依据**：[`../plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §3.4、§4.3 与 [`../plan/stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md) §2 批次 2A
+> **验收依据**：[`../plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §3.4、§4.3 与 [`../plan/stage2_proposal_integration_plan.md`](../plan/archive/stage2_proposal_integration_plan.md) §2 批次 2A
 > **验收范围**：删除 `try` / `@spin dsl`、字符串不变式与位域、32/64 位布局表、默认 `struct` 重排及相关生成物、实现和语料
 > **验收方式**：只读核对、全量回归复跑、标准库检查、独立布局与标识符探针
 > **结论**：**通过（PASS，1 项非阻塞 Minor）**。批次 2A 满足准出条件，可解除 S2.0 待验收状态并进入 S2.1；P-20 属于后续批次 2B，不影响本结论。

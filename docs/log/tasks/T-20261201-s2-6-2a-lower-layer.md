@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261201-s2-6-2a-lower-layer`
 - **批次：** `B-20261201-s2-6-2a-lower-layer`
 - **交接单：** [`docs/handoff/T-20261201-s2-6-2a-lower-layer.md`](../../handoff/T-20261201-s2-6-2a-lower-layer.md)
-- **结构设计卡：** [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md) v3（§0 第 1 条、§3.1～§3.3、§3.5 第 5 条、§4.5、§6 `FC-1`～`FC-8`、§7.1 `S2.6-2a` 行、§7.2 第 ①～⑳ 格计划层、§7.3 `M1`/`M2`/`M7`）
+- **结构设计卡：** [`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md) v3（§0 第 1 条、§3.1～§3.3、§3.5 第 5 条、§4.5、§6 `FC-1`～`FC-8`、§7.1 `S2.6-2a` 行、§7.2 第 ①～⑳ 格计划层、§7.3 `M1`/`M2`/`M7`）
 - **工作分支：** `orch/T-20261201-s2-6-2a-lower-layer`（起点 `59bf2d28`，对照基准 `develop` = `origin/develop` = `5a59e62f`）
 - **执行方：** `agy-code`
 - **状态：** 🔎 自检通过，待独立验收

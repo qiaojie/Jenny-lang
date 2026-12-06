@@ -16,7 +16,7 @@
 1. **落地已拍板选 A 的 3 项规范修订（`G-56` / `G-57` / `G-58`）**：
    - **`G-56`（全局 `static` 不放常量，常量一律用 `const`）**：清理 `docs/design/specs/reference/06_memory_model_and_axioms.md`（§1.1、§4.1 主表与补充列、§6.1 第 4 条）与 `docs/design/specs/reference/07_storage_classes.md`（§9 第 1、11 行）中“全局 `static` 限常量 / 常量静态”旧措辞，全部对齐 `R06 §6.2` 与现行编译器。
    - **`G-57`（`??` 对 `heap? T` / `handle(own)? T` 不做空位特例）**：修订 `docs/design/specs/reference/02_type_system.md` §6 第 5 条解包三分流，明确 `??` 作用于 `heap? T` / `handle(own)? T` 按普通 `UniqueMove` 消费处理（须显式 `own`，消费后宿主整体 `Moved`），空位特例仅限 `is some(own ...)` 消费型模式与 `.take()` 方法（对齐 `R08 §4.3` / `§5.1` 及现行编译器）。
-   - **`G-58`（修正 4 处交叉引用 `R03 §3.2 → R03 §2.2`）**：同步修正 `R14 §1.2`（`typeid`/`sizeof`/`alignof`）、`R15` `E0340` 与 `E0341` 定义处、`C02` 附录 A 第 13 行（§B.5 条），并更正 `docs/plan/spec_clean_outline_and_mapping.md` §3.12 对应备忘。
+   - **`G-58`（修正 4 处交叉引用 `R03 §3.2 → R03 §2.2`）**：同步修正 `R14 §1.2`（`typeid`/`sizeof`/`alignof`）、`R15` `E0340` 与 `E0341` 定义处、`C02` 附录 A 第 13 行（§B.5 条），并更正 `docs/plan/archive/spec_clean_outline_and_mapping.md` §3.12 对应备忘。
 2. **切流四大单一真值源脚本、`library/builtin/*.jni` 与 `spec_audit.ts`**：
    - 更新 `compiler/src/grammar/ebnf_sync.ts`、`compiler/src/diagnostics/registry_sync.ts`（含第 176 行旧头注释）、`compiler/src/attributes/registry_sync.ts`、`compiler/src/sema/builtin_sync.ts` 路径常量至 `docs/design/specs/reference/14`–`17` 及 `SPEC_DIRS_REL = ["docs/design/specs/reference", "docs/design/specs/candidate"]`。
    - 更新 `library/builtin/` 全部 7 份 `.jni`（`arena`/`domains`/`marker`/`scalars`/`slots`/`string`/`vec`）围栏外文档注释与表格中的旧卷引用为对应 `Rxx §y`（`jenny_decl` 代码围栏零字节修改，旧引用清零）。
@@ -33,7 +33,7 @@
    - 执行 `git rm -r docs/design/specs/core docs/design/specs/surface docs/design/specs/next` 拆除旧三目录共 20 份文件，确认 `docs/design/archive/` 零改动。
 5. **台账收口与顶层状态文档刷新**：
    - 更新 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)（只追加状态列）：为 `G-05`、`G-55`、`G-56`、`G-57`、`G-58` 追加自检通过待验收关闭记录；
-   - 更新 [`docs/plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md) 第 4 单状态为“🔎 自检通过，待独立验收”；顺手同步 [`docs/plan/s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md)、[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) 与 [`MEMORY.md`](../../../MEMORY.md) §1 滞后状态尾注（不触碰 `docs/plan/todo.md`）。
+   - 更新 [`docs/plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) 第 4 单状态为“🔎 自检通过，待独立验收”；顺手同步 [`docs/plan/archive/s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md)、[`docs/plan/archive/s2_8_promotion_plan.md`](../../plan/archive/s2_8_promotion_plan.md) 与 [`MEMORY.md`](../../../MEMORY.md) §1 滞后状态尾注（不触碰 `docs/plan/todo.md`）。
 
 ---
 

@@ -1,7 +1,7 @@
 # T-20261122-p33-nonview-boxable：落地 P-33（内建标记 `NonView` / `Boxable`，泛型定义处检查）并同批修复 `D231`
 
 - **来自 / 交给：** claude-acceptance → agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
-- **所属波次：** [`docs/plan/s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 0 编码线第 2 单（批次 `B-20261122-s2-wave0`，依赖 `T-20261122-d72-d226-cleanup`）
+- **所属波次：** [`docs/plan/archive/s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) Wave 0 编码线第 2 单（批次 `B-20261122-s2-wave0`，依赖 `T-20261122-d72-d226-cleanup`）
 - **分支和起点：** 编排器在上一单进入基准后自动创建 `orch/T-20261122-p33-nonview-boxable`
 - **工作位置：** 编排模式独立 worktree（不碰主工作区）
 - **必读：**

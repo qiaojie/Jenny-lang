@@ -2,7 +2,7 @@
 
 - **任务**：切片 C-4 —— 显式工作栈根治 `D139`、性能/补丁指标实测与切片 C 收官
 - **交接单**：[`docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md`](../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
-- **权威结构设计卡**：[`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（§3.6、§3.7、§5.3、§5.4）
+- **权威结构设计卡**：[`docs/plan/archive/slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md) `v3`（§3.6、§3.7、§5.3、§5.4）
 - **分支与基准**：`orch/T-20261205-slice-c-4-explicit-stack-perf`（对照基准 `develop` @ `7c7c9578`；切片 C 前基线 `be348aa6` = `e26f03df^1`；R15 基线标签 `r15-s4-accepted`）
 - **关联台账**：关闭 [`docs/ledger/compiler.md`](../../ledger/compiler.md) 中的 **`D139`**（本单推进至“已修，待独立验收”，切片 C 全 9 条台账收官）
 

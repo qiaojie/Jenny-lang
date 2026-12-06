@@ -3,7 +3,7 @@
 - **状态：** 🔎 已实施待验收复核（2026-12-06 返工修复验收 R1 共享束异常传播与 N1/N2/N4/N5；全量 47 项实测 `245.8s`，`--full` `336.1s`）
 - **起点基线：** `develop` `8ddf1be3`（2 核宿主机 `jobs=2` 实测：`regress.ts` 47 项 `351–365s` ≈ **6 分钟**，`regress.ts --full` `420.9s` ≈ **7 分钟**）
 - **性质：** 纯测试与门禁执行层提速；**不改任何语言规则、不改 `compiler/src/` 语义检查/降级/运行时逻辑、不新增 `compiler/src/` 模块级可变状态（E37 零变化）、不降低任何门禁覆盖与判据。**
-- **关联文档：** 交接单 [`T-20261206-regress-efficiency-batch2.md`](../handoff/T-20261206-regress-efficiency-batch2.md)、任务日志 [`T-20261206-regress-efficiency-batch2.md`](../log/tasks/T-20261206-regress-efficiency-batch2.md)、[`todo.md`](./todo.md) §5 第 2 条
+- **关联文档：** 交接单 [`T-20261206-regress-efficiency-batch2.md`](../../handoff/T-20261206-regress-efficiency-batch2.md)、任务日志 [`T-20261206-regress-efficiency-batch2.md`](../../log/tasks/T-20261206-regress-efficiency-batch2.md)、[`todo.md`](../todo.md) §5 第 2 条
 
 ---
 

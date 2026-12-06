@@ -4,7 +4,7 @@
 - **状态：** ✅ **自检通过，待独立验收**（准出以验收线结论为准）
 - **来源：** [交接单](../../handoff/T-20261112-dropeff-inference.md)；[`core/04`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.4；[`S2.2-0` 任务日志](./T-20261111-s2-2-0-p20-spec-landing.md)“没做 / 交接”第 1 条
 - **分支和起点：** `DropEff`，从 `develop` @ `cfec213f` 拉出；并行小单，在 worktree `/home/ubuntu/workspace/.worktrees/jenny/DropEff` 上做
-- **结构设计卡：** [`docs/plan/dropeff_inference_design.md`](../../plan/dropeff_inference_design.md)（v1 → v2 并入第 0 步核对 R1～R6 → §10.10 v3 实施中修订）
+- **结构设计卡：** [`docs/plan/archive/dropeff_inference_design.md`](../../plan/archive/dropeff_inference_design.md)（v1 → v2 并入第 0 步核对 R1～R6 → §10.10 v3 实施中修订）
 - **第 0 步核对：** [`docs/tests/2026-12-02_dropeff_inference_step0_check.md`](../../tests/2026-12-02_dropeff_inference_step0_check.md)（agy-acceptance）
 
 ## 用户裁定（2026-12-02）
@@ -136,7 +136,7 @@
 
 ## 返工（2026-12-02，验收退回 `B1`～`B5`）
 
-验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../../tests/2026-12-02_dropeff_inference_acceptance.md)。设计修订见[设计卡](../../plan/dropeff_inference_design.md) §10.11。下面每项都是**根本解决**，没有临时补丁。
+验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../../tests/2026-12-02_dropeff_inference_acceptance.md)。设计修订见[设计卡](../../plan/archive/dropeff_inference_design.md) §10.11。下面每项都是**根本解决**，没有临时补丁。
 
 ### 修了什么（行号对提交 `c213640d`）
 

@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/gc_guards —— 引理 W O 定位、方法 self 模态判定与 next/03 §8.6 #10 守卫点位审计报告
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.5 第 5 条、§4.5；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.5 第 5 条、§4.5；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 4 条、§2.2；
 //       docs/design/specs/reference/13_gc_and_managed_heap.md §8.3、§8.5 第 1/10 条。
 //

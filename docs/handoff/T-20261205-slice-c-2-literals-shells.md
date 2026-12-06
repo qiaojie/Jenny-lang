@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户拍板（2026-12-02 确认 `C-1`～`C-4` 拆单与 `Q1`/`Q2`/`Q3` 全选 A）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 2 / 4 单，串行，依赖 `C-1`，`step0_required: true`）
 - **分支和起点：** `orch/T-20261205-slice-c-2-literals-shells`，起点为 `C-1` 合入后的 `develop`
-- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`）
+- **权威结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d` + 2026-12-05 按 `Q3=A` 补齐 `D349`）
 - **第 0 步核对目的（轻量）：** 本设计卡基线为 `b0381a12`，此后 `develop` 合入了 `Builtin-Prep-1`～`3` 与 `P-38`（`mut []T`）。开工第 0 步仅核对 `decl_check/` 相对 `b0381a12` 的增量触点（含 `FlexMask` 当前精确命中位置、数组/切片字面量与四壳新分支），确认无未预见冲突后立即放行，不重写设计卡。
 - **落地的提案：** 无（仅落地用户 `Q1` 选 A `S-3` 与 `Q3` 选 A `D349` 两项已拍板按规范改正）。
 - **关联台账（本单关闭 3 条）：** [`docs/ledger/compiler.md`](../ledger/compiler.md) 中的 **`D327`**、**`D348`**、**`D349`**。

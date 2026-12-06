@@ -4,7 +4,7 @@
 > **基线**：`develop` @ `6e49ff42`（`formal` 分支已完成 `F3 ArenaBrand` 废弃与 `F1 Predicates` 规范对齐并合入 `develop`；`S2.4-0`、`S2.4` 前清障单、`G-41` 均已合入）
 > **同级设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)（主线编排器与流程工具现行设计）
 > **遵循的现行规则**：[`AGENTS.md`](../../../AGENTS.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)、[`spec_change_sop.md`](../../rules/spec_change_sop.md)、[`agent_collaboration.md`](../../rules/agent_collaboration.md)、[`git_commit.md`](../../rules/git_commit.md)
-> **参考背景**：[`formal/README.md`](../../../formal/README.md)、[`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md)、[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md)、[`vx_language_survey.md`](../../research/vx_language_survey.md) §6
+> **参考背景**：[`formal/README.md`](../../../formal/README.md)、[`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md)、[`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md)、[`vx_language_survey.md`](../../research/vx_language_survey.md) §6
 
 ---
 
@@ -313,7 +313,7 @@ node tools/formal_check.ts sync                                                 
 
 ## 5. 实战切入点：Wave 2（`S2.4`～`S2.7` GC）协同排期
 
-本设计正式取代原独立分支计划 [`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md) §3.4 `F4` / §3.5 `F5` 的全栈 Lean 解释器方案（及未开工交接单 [`T-20261111-formal-f4-f5.md`](../../../formal/docs/handoff/T-20261111-formal-f4-f5.md)），紧扣 [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 的 Wave 2 排期（`S2.4-0` 与 `S2.4` 前清障单现已合入，`S2.4` 即将启动）：
+本设计正式取代原独立分支计划 [`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md) §3.4 `F4` / §3.5 `F5` 的全栈 Lean 解释器方案（及未开工交接单 [`T-20261111-formal-f4-f5.md`](../../../formal/docs/handoff/T-20261111-formal-f4-f5.md)），紧扣 [`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) §5 的 Wave 2 排期（`S2.4-0` 与 `S2.4` 前清障单现已合入，`S2.4` 即将启动）：
 
 | 形式化模块 | 工具轨 | 目标规模（待实测） | 服务主线切片 | 核心建模与非平凡待证性质 | 对主线的可执行交付 |
 | :--- | :---: | :---: | :---: | :--- | :--- |
@@ -415,7 +415,7 @@ node tools/formal_check.ts sync                                                 
 | **R3** | `formal_lags` 的“波次出口统一清收”无任何门禁落点：`formal_diff.ts` 只在两边一致时报过期，`formal_lags` 条目可无限累积，预言机逐步失效而 `E42` 一直是绿的 | 本文 §1.2 原则 3、§3.1.2、§3.3 第 2 行；[`acceptance_sop.md`](../../rules/acceptance_sop.md) §7 波次出口核对 | A2 同批在 `acceptance_sop` §7 加一项“`formal_lags` 清零或逐条经用户延期”；`E42` 输出 `formal_lags` 计数供出口核对引用 | **已修订**：§3.1.2、§6 `A2` 与 **Q7** 增补 `E42` 摘要固定输出 `formal_lags` 计数 + `--no-formal-lags` 开关，并在 `A2` 同批写入 `acceptance_sop.md` §7 波次出口清零门槛 |
 | **R4** | 预言机基线本身未验收：`F1` 对齐单 [`T-20261127-formal-f1-sync`](../../../formal/docs/log/tasks/T-20261127-formal-f1-sync.md)（`df987bba`）状态仍为“自检通过，待独立验收”，A1 即从该模型导出冻结向量并接入主线门禁（铁律 6） | 该任务日志卷首状态行 | 把“`df987bba` 独立验收通过”列为 `A0` / `A1` 前置条件，写入 §6 与 Q5 | **已修订**：在 §6 卷首、`A1` 前置条件与 **Q5** 明确写入“`df987bba` 必须先通过独立验收，方可将导出向量合入主线 `E42`”（遵守铁律 6） |
 | **R5** | §4.4.1 `ACCEPTING` 复用“`PREFLIGHT` 阶段缓存的 `formal` 实测摘要”，但现行 `runPreflightGate` 把报告写在 `mkdtemp` 临时目录，`PreflightGateResult` 不含 formal 字段，两阶段之间（含守护进程重启）没有持久化通道 | [`gates.ts:50–75`](../../../tools/orchestrator/gates.ts#L58)；本文 §6 `A2` 改动范围 | `A2` 改动范围补 `tools/orchestrator/store.ts`（或任务状态文件），`PreflightGateResult` 增 `formal` 摘要与实测提交号；复用前核对提交号一致 | **已修订**：§4.4.1、§6 `A2` 与 **Q2** 补齐 `store.ts` / `state_machine.ts` 持久化通道（`TaskRunState.lastPreflightFormal` 存摘要与 `headCommit`），`ACCEPTING` 核对 `headCommit === tip` 后复用 |
-| **R6**（排期建议） | `S2.4-0` 与 `S2.4` 前清障单已合入，`S2.4` 即将启动；按 Q5 串行（A0 → A1 → A2 → B1），`GcRcGuard.tla` 大概率赶不上 `S2.4` / `S2.5` 第 0 步，“先行半步”落空。B1 与 A0–A2 无文件重叠 | 本文 §6 阶段 B `B1` 时机列、Q5；[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 | Q5 改为 A 线（A0 → A1 → A2）与 B1 并行，B1 只要求先于 `S2.5` 第 0 步落地；B1 的向量接入 `E18` 可等 A2 | **已修订**：§6 与 **Q5** 改为 **A 线（`df987bba` 验收 + `A0→A1→A2`）与 `B1`（`GcRcGuard.tla`）双线并行**，`B1` 先于 `S2.5` 第 0 步交付不变量与轨迹，待 `A2` 合入后挂入 `E18`/`X6` |
+| **R6**（排期建议） | `S2.4-0` 与 `S2.4` 前清障单已合入，`S2.4` 即将启动；按 Q5 串行（A0 → A1 → A2 → B1），`GcRcGuard.tla` 大概率赶不上 `S2.4` / `S2.5` 第 0 步，“先行半步”落空。B1 与 A0–A2 无文件重叠 | 本文 §6 阶段 B `B1` 时机列、Q5；[`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) §5 | Q5 改为 A 线（A0 → A1 → A2）与 B1 并行，B1 只要求先于 `S2.5` 第 0 步落地；B1 的向量接入 `E18` 可等 A2 | **已修订**：§6 与 **Q5** 改为 **A 线（`df987bba` 验收 + `A0→A1→A2`）与 `B1`（`GcRcGuard.tla`）双线并行**，`B1` 先于 `S2.5` 第 0 步交付不变量与轨迹，待 `A2` 合入后挂入 `E18`/`X6` |
 
 
 ### A.5 `v3` 定点复核（2026-11-27，claude-code，基线 `develop` @ `cfb2780c`）

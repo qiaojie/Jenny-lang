@@ -5,14 +5,14 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-slice-c-solver-design`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 不适用（`step0_required: false`）。
-- **结构设计卡：** 本单的交付物，路径固定为 `docs/plan/slice_c_inference_engine_design.md`（新建；切片 C 后续各实施单共用，同 [`s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md) 做法）；任务日志放双向链接（[协作规范](../rules/agent_collaboration.md) §4 起草自查第 4 条）。
+- **结构设计卡：** 本单的交付物，路径固定为 `docs/plan/archive/slice_c_inference_engine_design.md`（新建；切片 C 后续各实施单共用，同 [`s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md) 做法）；任务日志放双向链接（[协作规范](../rules/agent_collaboration.md) §4 起草自查第 4 条）。
 - **规范变更级别：** 无（切片 C 定位为**不改语言语义**的编译器内部重构；发现规范空白、矛盾或现行实现与规范不一致，写进卡里的“待用户裁定项”，不自行择一）。
 - **落地的提案：** 无。
 - **可并行：** 与 `B-20261202-d332-release-abort`、`B-20261202-s2-8-0-inventory` 零文件重叠，可同时跑。
 
 ## 用户已定
 
-- **切片 C 的定位与目标**（2026-11-27 拍板，[Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2“切片 C”与 §3）：不改语言语义；规范以 `G-41` 落地后的 [`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1 为准；核心目标三项——① 函数内局部推断变量（`?int` / `?float` / `?T`），定型分“收集并对称合一约束 → 求解后残余自由变量落 `i64` / `f64`、未约束 `null` / `[]` / `?T` 报 `E0312`”两阶段；② 统一 `if` / `match` / `catch` / `??` 四种控制流壳的值位合流下推与丢弃位传播；③ 退役 `G-41` 遗留的 `FlexMask` 手写补丁与 `D41` 残余多趟归并记账（`callInst` / `ctorInst` / `assocAmbig` / `assocOverlap`）。
+- **切片 C 的定位与目标**（2026-11-27 拍板，[Wave 1 尾部加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2“切片 C”与 §3）：不改语言语义；规范以 `G-41` 落地后的 [`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1 为准；核心目标三项——① 函数内局部推断变量（`?int` / `?float` / `?T`），定型分“收集并对称合一约束 → 求解后残余自由变量落 `i64` / `f64`、未约束 `null` / `[]` / `?T` 报 `E0312`”两阶段；② 统一 `if` / `match` / `catch` / `??` 四种控制流壳的值位合流下推与丢弃位传播；③ 退役 `G-41` 遗留的 `FlexMask` 手写补丁与 `D41` 残余多趟归并记账（`callInst` / `ctorInst` / `assocAmbig` / `assocOverlap`）。
 - **准入**：B2a 的 E28 `SH/` 控制流四壳矩阵（`compiler/tools/soundness_matrix.ts`）全绿，作为重构全过程不可退化的回归基线。
 - **排期**（用户 2026-12-02）：**设计卡现在起草**，与 `S2.8-0` 盘点并行；**实施必须在 `M0.2.3` `C99-0` 开工前合入**（C99 后端消费检查器注解，重构后置会让后端返工）；实施窗口（与 `S2.8` 各单并行，还是排在 `S2.8` 之后）等 `S2.8-0` 盘点结果出来后定。
 - **范围修正**（用户 2026-12-02 同意）：原方案写“一并解决 `D298`”，`D298` 已于 2026-11-28 经改规范关闭，**移出范围**；台账中同样标注“推导引擎重构”的 `D139`（检查器左深递归栈深余量）、`D308`（类型集泛型体内整数字面量 `ty` 落成 `i64` 而非 `T`）**纳入范围**。
@@ -63,10 +63,10 @@
 
 ## 必读
 
-- [Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §1、§2 切片 C、§3；[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1；[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（泛型实例化、类型集、关联类型相关节）；规范缺口台账 [`G-41`](../ledger/spec_gap_ledger.md)。
+- [Wave 1 尾部加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §1、§2 切片 C、§3；[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1；[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（泛型实例化、类型集、关联类型相关节）；规范缺口台账 [`G-41`](../ledger/spec_gap_ledger.md)。
 - 台账：[`D41`](../ledger/compiler.md#d41)、[`D139`](../ledger/compiler.md#d139)、[`D308`](../ledger/compiler.md#d308)，以及 A.5 所列候选条目。
 - 历史：[R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §11.5～§12（`D41` 来龙去脉）；[`T-20261110-s2-1b-4`](./T-20261110-s2-1b-4.md)（调用点实例化的前次尝试）；[B2a 验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（`SH/` 矩阵）。
-- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5 第 4 条（`patch_census`）；[编译器架构指南](../rules/compiler_architecture_guide.md) §1、§2.4、§5（坑 2、5、7）；[`S2.6` 设计卡](../plan/s2_6_lower_layer_design.md)（多单共用设计卡的写法）。
+- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5 第 4 条（`patch_census`）；[编译器架构指南](../rules/compiler_architecture_guide.md) §1、§2.4、§5（坑 2、5、7）；[`S2.6` 设计卡](../plan/archive/s2_6_lower_layer_design.md)（多单共用设计卡的写法）。
 
 
 ## 不做什么
@@ -82,7 +82,7 @@
 
 ## 完成标准
 
-1. `docs/plan/slice_c_inference_engine_design.md` 写完，覆盖上面 A～E 与 SOP §4.2 四项必备内容；全部现状断言带 `文件:行号` 且基于卡首写明的基准 `HEAD`；全部数字写明命令。
+1. `docs/plan/archive/slice_c_inference_engine_design.md` 写完，覆盖上面 A～E 与 SOP §4.2 四项必备内容；全部现状断言带 `文件:行号` 且基于卡首写明的基准 `HEAD`；全部数字写明命令。
 2. 任务日志 `docs/log/tasks/T-20261202-slice-c-solver-design.md` 含与设计卡的双向链接、`## 需留意事项（告知）` 与 `## 流程摩擦`。
 3. `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0。纯文档单，不要求跑 `regress` 与 `fuzz`（`preflight` 自带的检查照常）。
 4. 本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
@@ -108,7 +108,7 @@
 
 - **状态：** 🔎 自检通过，待独立验收
 - **交付物：**
-  - 结构设计卡：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（基准 `HEAD = b0381a12`，完整覆盖交接单 A～E 与实施 SOP §4.2 四项必备内容；`## 待用户裁定项` 为“无”，`## 请验收线确认项` 4 项）
+  - 结构设计卡：[`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md)（基准 `HEAD = b0381a12`，完整覆盖交接单 A～E 与实施 SOP §4.2 四项必备内容；`## 待用户裁定项` 为“无”，`## 请验收线确认项` 4 项）
   - 任务日志：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（含双向链接、实测命令与数字、需留意事项与流程摩擦）
 - **提交：** 设计卡 `c0a63db8`（570 行）；任务日志与本汇总（见最新提交）
 - **自检实测：**
@@ -142,7 +142,7 @@
 - **状态：** 🔎 自检通过，待独立验收
 - **执行方 / 日期：** `agy-code`，2026-12-02（返工第 1 轮，按用户决策 `Q1` 选 A 与首轮评审报告全部修订）
 - **交付物与提交：**
-  - 结构设计卡 v2：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `061d7ce9`）
+  - 结构设计卡 v2：[`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md)（提交 `061d7ce9`）
   - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
 - **返工项全部闭环：**
   1. 落地 **`Q1` 选 A**：S-3（壳内含字面量元组与浮点合流 `s03`）统一报 `E0313` 并写入 `C-2` 白名单与 `M2-4` 撤回刀；S-5 / `D347`（比较位泛型 `null` 实参 `d347`）按 `D122` 报 `E0345` 并写入 `C-3` 白名单、`FC-5` 与 `M3-5` 撤回刀，随 `C-3` 关闭。
@@ -180,7 +180,7 @@
 - **状态：** 🔎 自检通过，待独立验收
 - **执行方 / 日期：** `agy-code`，2026-12-02（返工第 2 轮，按用户决策 `Q2` 选 A 与复核报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) 全部修订）
 - **交付物与提交：**
-  - 结构设计卡 v3：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `9c78a3af`）
+  - 结构设计卡 v3：[`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md)（提交 `9c78a3af`）
   - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
 - **返工项全部闭环：**
   1. **重写 `?null ⊔ ?int/?float` 规则 + 14 探针逐格手推**：§3.1.1～§3.1.4 与 §3.2 新增无自然型的 `Free(?opt_int)` / `Free(?opt_float)` 与 `hasNaturalType` 整侧门控，显式单列 `PeerEq` 与 `Coalesce`（兄弟字面量自然型不约束 `null`；由外部约束决定可空接受、非可空报 `E0345` 或无约束报 `E0312`），同步更新 §3.5、`FC-4`/`FC-5`、`M1-3` 与 `C-1` 单测清单，并在 §3.1.3 表 2 逐格手推 `rework/r01`～`r10` 与 `s01`～`s04` 共 14 个探针（与 `HEAD = b0381a12` 及 `s03` 的 `Q1` 选 A 逐格吻合）。
@@ -211,7 +211,7 @@
 
 - **结论：** 已验收
 - **复核方 / 日期：** `claude-acceptance`，2026-12-02（用户 `Q3` 选 A 后收尾，对象 `8e5c44ad`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)
-- **验收范围：** 设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v3。现状盘点、求解器模型、迁移与拆单方案都已通过；`D41` / `D139` / `D308` 等台账条目要等实施单落地才关闭，本单不追加“已验收”。
+- **验收范围：** 设计卡 [`slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) v3。现状盘点、求解器模型、迁移与拆单方案都已通过；`D41` / `D139` / `D308` 等台账条目要等实施单落地才关闭，本单不追加“已验收”。
 - **补充要求（用户 `Q3` 选 A，起草切片 C 实施单时必须落实）：**
   1. `D349`（`null` 与浮点字面量同壳合流后进入 `i64?` 或经 `??` 产 `i64` 时应报 E0313）作为第 3 项按规范改正，列入 `C-2` 预期差异白名单和关闭清单；起草 `C-2` 时同步更新设计卡 §0、§1.5、§3.5 封闭清单、§5.1 白名单、§5.4 撤回刀。
   2. HEAD 的级联条数细节（含 `a3`：`(if c { null } else { x }) == null` 只报壳级 E0345 ×1）不要求设计卡枚举，由 `C-2` 的 `solver_diff` 零差异门禁兜底。`C-2` 第 0 步要复跑 `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/` 下 `rework/`、`rework2/` 的全部探针，实施中逐条对齐 HEAD，对齐规则回写设计卡。

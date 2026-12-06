@@ -70,7 +70,7 @@ node compiler/tools/docs_links.ts --fix  # 应用能确定的修复，其余由�
 
 ## 6. 设计归档目录 `docs/design/archive/`
 
-> 用户 2026-12-02 拍板（`SC-Q1 = A`，[归档方案](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md)）。守卫实现在 `tools/preflight.ts`（`pre-commit`、`commit-msg` 钩子与 preflight 第 3 项共用）。
+> 用户 2026-12-02 拍板（`SC-Q1 = A`，[归档方案](../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md)）。守卫实现在 `tools/preflight.ts`（`pre-commit`、`commit-msg` 钩子与 preflight 第 3 项共用）。
 
 | 改动 | 处理 |
 | :--- | :--- |

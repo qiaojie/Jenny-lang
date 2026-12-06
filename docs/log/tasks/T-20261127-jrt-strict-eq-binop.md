@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261127-jrt-strict-eq-binop.md) · [Wave 1 尾部加固方案 §2 B2a](../../plan/2026-11-27_wave1_tail_hardening_plan.md) · [批次计划](../../orchestrator/batches/B-20261127-jrt-strict/plan.md)
+- **来源：** [交接单](../../handoff/T-20261127-jrt-strict-eq-binop.md) · [Wave 1 尾部加固方案 §2 B2a](../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) · [批次计划](../../orchestrator/batches/B-20261127-jrt-strict/plan.md)
 - **分支和起点：** `orch/T-20261127-jrt-strict-eq-binop`，基准 `HEAD` `2f71b4fc`（`origin/develop` `5d2a8a06`）
 
 ---

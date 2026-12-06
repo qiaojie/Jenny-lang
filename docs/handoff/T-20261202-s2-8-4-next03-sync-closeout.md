@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 第 4 单（本批收官单），依赖 [`T-20261202-s2-8-3-next04-cross-sync`](./T-20261202-s2-8-3-next04-cross-sync.md)，**带第 0 步（`step0_required: true`）**。
-- **所属计划：** [`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) §2.4、§3.2 `S2.8-4`。
+- **所属计划：** [`s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md) §2.4、§3.2 `S2.8-4`。
 - **分支和起点：** 编排器从合入第 3 单后的基准创建 `orch/T-20261202-s2-8-4-next03-sync-closeout`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** C 级同步主体文书闭环与绕检测试补齐（`next/03` 成熟度仍为“候选”，但更新为“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 v0.4）”）。

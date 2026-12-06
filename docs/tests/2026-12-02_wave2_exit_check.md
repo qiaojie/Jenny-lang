@@ -2,7 +2,7 @@
 
 > **核对方：** `claude-acceptance`（按 [验收 SOP](../rules/acceptance_sop.md) §7 波次出口核对；交接单 [`T-20261202-wave2-exit-check`](../handoff/T-20261202-wave2-exit-check.md)）
 > **对象：** `develop` @ `ffd195a7`（`D332` 收口单 `2d8d7a63` 与其后文档提交之后），`git archive` 导出副本，补链 `compiler/node_modules`
-> **依据：** [S2 收官计划](../plan/s2_closure_execution_plan.md) §5.1 Wave 2 出口门槛 8 项
+> **依据：** [S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §5.1 Wave 2 出口门槛 8 项
 > **结论：** 8 项门槛中 7 项满足。第 5 条“现行台账无开放 🔴 Major”实测不满足：有 5 条开放 🔴 Major（`D335`、`D337`、`D338`、`D339`、`D342`），都是基线既有缺陷，都由 Wave 2 以外的任务在 2026-12-02 登记。**用户 2026-12-02 批准这 5 条延期，目标 Wave 3 出口（`S2.8-Z`）前清零**，台账已逐条记录。据此，**Wave 2 出口，可进入 Wave 3。**
 
 ## 1. 门槛逐条核对
@@ -79,7 +79,7 @@ Wave 2 期间新登、仍开放的其他条目都是 Minor、结构债或能力�
 ## 6. 汇总文档改动
 
 - [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)：`E2` / `E11` / `E18` / `E20` 已与实测一致，不改。另有 14 行基线落后于实测（`E7`、`E8`、`E15`、`E23`、`E25`、`E29`、`E31`、`E34`、`E36`、`E37`、`E40`、`E41`、`E43`、`E44`），在各格前面加“2026-12-02 Wave 2 出口核对实测”，原记录保留在“此前”后面。
-- [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §5.1 末尾加“出口实测”段；[`todo.md`](../plan/todo.md) Wave 2 整组移到“已完成”；`MEMORY.md` §1 更新。
+- [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §5.1 末尾加“出口实测”段；[`todo.md`](../plan/todo.md) Wave 2 整组移到“已完成”；`MEMORY.md` §1 更新。
 
 ## 7. 形式化滞后
 
