@@ -81,6 +81,7 @@ function serCoreType(t: CoreType): string {
     case "array": return `[${t.len ?? "_"}]${serCoreType(t.elem)}`;
     case "tuple": return `(${t.items.map(serCoreType).join(",")})`;
     case "closure": return `fn(${t.params.map(serCoreType).join(",")})->${t.ret !== null ? serCoreType(t.ret) : "void"}`;
+    case "const": return `#${t.value}`;
     case "unknown": return "?";
   }
 }
@@ -183,6 +184,7 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>, model?: 
         modes: ty.modes,
         ret: ty.ret !== null ? subst(ty.ret, env, model) : null,
       };
+    case "const":
     case "unknown":
       return ty;
   }
@@ -330,6 +332,7 @@ export function storageClass(
 ): Storage {
   if (ty === null) return "trivial";
   switch (ty.kind) {
+    case "const":
     case "unknown":
     case "slice":
       // str / []T 在本片按描述符的平凡复制处理。E0207 归 C3。
@@ -406,6 +409,7 @@ export function storageClass(
 export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): boolean {
   if (ty === null) return false;
   switch (ty.kind) {
+    case "const":
     case "unknown":
     case "slice":
     case "closure":
@@ -466,6 +470,8 @@ export function hasUnknown(
 ): boolean {
   if (ty === null) return true;
   switch (ty.kind) {
+    case "const":
+      return false;
     case "unknown":
       return true;
     case "slice":
@@ -636,6 +642,7 @@ export function isView(
 ): boolean {
   if (ty === null) return false;
   switch (ty.kind) {
+    case "const":
     case "unknown":
       return false; // Q4：未知类型不报
     case "slice":
@@ -1414,6 +1421,8 @@ export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
         a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i]));
     case "closure":
       return true; // 闭包类型一致性的精确判定留给需要处
+    case "const":
+      return a.value === (b as { readonly kind: "const"; readonly value: string }).value;
     case "unknown":
       return true;
   }

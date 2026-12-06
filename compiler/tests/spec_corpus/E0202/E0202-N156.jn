@@ -1,0 +1,22 @@
+// case: E0202-N156
+// spec: R09 §3.2、§3.3 第 6 条（D386：常量前置泛型结构体 FrontConst<4, i64> @operator("[]") 返回视图活跃期调 fc.clear() 须报 E0202）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> FrontConst<N, T> {
+  pub fn clear(mut self) { self.v.clear() }
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+}
+
+pub fn bad() -> i64 {
+  var fc: FrontConst<4, i64> = FrontConst<4, i64> { v: Vec.new() }
+  fc.v.push(1)
+  val s: []i64 = fc[0]
+  fc.clear()
+  return s[0]
+}

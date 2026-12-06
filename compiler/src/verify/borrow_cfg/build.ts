@@ -54,6 +54,22 @@ import { matchCorePattern } from "../../core/types.ts";
 import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
+
+/** D386：常量泛型实参规范键（供 CoreType { kind: "const" } 结构化比较与模式匹配） */
+function constExprKey(e: Expr): string {
+  switch (e.kind) {
+    case "LiteralExpr": return e.value;
+    case "IdentExpr": return e.name;
+    case "UnaryExpr": return `(${e.op}${constExprKey(e.operand)})`;
+    case "BinaryExpr": return `(${constExprKey(e.left)}${e.op}${constExprKey(e.right)})`;
+    default: return e.kind;
+  }
+}
+
+/** D386 + 核对补充 3：Pass 1 与 Pass 2 共用的 implId 唯一拼接入口（含 canonImplBoundsSuffix） */
+function coreImplId(traitName: string | null, target: CoreType, item: ImplDecl, boundCtx: BoundAliasContext): string {
+  return `${traitName ?? ""}|${serCore(target)}${canonImplBoundsSuffix(item, boundCtx)}`;
+}
 const opaque = (span: SourceSpan, path: readonly string[] | null = null): BcExpr => ({
   kind: "opaque",
   path,
@@ -115,7 +131,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         return {
           kind: "name",
           name: assocProjName([head, ...t.path.slice(1)], firstTrait),
-          args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
+          args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
         };
       }
       if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
@@ -133,15 +149,15 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         return {
           kind: "name",
           name: assocProjName([unameOfKey(t.declKey), ...t.path.slice(t.declSegs)]),
-          args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
+          args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
         };
       }
       const name = nomName(t);
       const alias = typeAliases.get(name);
       if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
         seenAliases.add(name);
-        const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
-        const tps = alias.typeParams.filter((tp) => !tp.isConst);
+        const args = lastTypeArgs(t);
+        const tps = alias.typeParams;
         const env = new Map<string, TypeExpr>();
         tps.forEach((tp, i) => {
           if (args[i] !== undefined) env.set(tp.name, args[i]!);
@@ -155,7 +171,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       return {
         kind: "name",
         name,
-        args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
+        args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
       };
     }
     case "TypeRef":
@@ -166,7 +182,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
       // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
       if (t.ctor === "heap" && t.inner.kind === "TypeDyn") {
-        const targs = lastTypeArgs(t.inner.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+        const targs = lastTypeArgs(t.inner.target).map((a) => coreType(a, seenAliases) ?? unknown());
         return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] } };
       }
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
@@ -193,7 +209,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
           return { kind: "name", name: GC_WEAK, args: [coreType(t.inner, seenAliases) ?? unknown()] };
         }
         if (t.inner.kind === "TypeDyn") {
-          const targs = lastTypeArgs(t.inner.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+          const targs = lastTypeArgs(t.inner.target).map((a) => coreType(a, seenAliases) ?? unknown());
           return { kind: "name", name: GC_DYN, args: [{ kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] }] };
         }
         if (t.inner.kind === "TypeFn") {
@@ -224,10 +240,10 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
       return coreType(t.ok, seenAliases);
     case "TypeConstArg":
-      return unknown();
+      return { kind: "const", value: constExprKey(t.expr) };
     case "TypeDyn": {
       // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名与泛型实参）；借用语义由检查侧承担
-      const targs = lastTypeArgs(t.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+      const targs = lastTypeArgs(t.target).map((a) => coreType(a, seenAliases) ?? unknown());
       return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: nomName(t.target), args: targs }] };
     }
   }
@@ -669,8 +685,8 @@ export function expandSurfaceTypeAlias(
   const alias = typeAliases.get(name);
   if (alias === undefined || alias.targets.length !== 1 || seenAliases.has(name)) return t;
   seenAliases.add(name);
-  const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
-  const tps = alias.typeParams.filter((tp) => !tp.isConst);
+  const args = lastTypeArgs(t);
+  const tps = alias.typeParams;
   const env = new Map<string, TypeExpr>();
   tps.forEach((tp, i) => {
     if (args[i] !== undefined) env.set(tp.name, args[i]!);
@@ -1259,7 +1275,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
 function structInfo(d: StructDecl, uname: string = d.name): StructInfo {
   return {
     name: uname,
-    typeParams: d.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
+    typeParams: d.typeParams.map((tp) => tp.name),
     fields: d.members
       .filter((m) => m.kind === "FieldDecl")
       .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
@@ -1313,6 +1329,7 @@ function serCore(t: CoreType): string {
     case "array": return `[${t.len ?? "_"}]${serCore(t.elem)}`;
     case "tuple": return `(${t.items.map(serCore).join(",")})`;
     case "closure": return `fn(${t.params.map(serCore).join(",")})->${t.ret !== null ? serCore(t.ret) : "void"}`;
+    case "const": return `#${t.value}`;
     case "unknown": return "?";
   }
 }
@@ -1563,7 +1580,7 @@ export function buildBorrowCfg(
         case "ErrorDecl":
           enums.set(U(mod, item.name), {
             name: U(mod, item.name),
-            typeParams: item.kind === "EnumDecl" ? item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name) : [],
+            typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
             variants: variantInfos(item),
             isError: item.kind === "ErrorDecl",
           });
@@ -1582,9 +1599,9 @@ export function buildBorrowCfg(
           if (implFilter !== undefined && !implFilter(mod, item)) break;
           const target = implTarget(item);
           const owner = implBucket(target);
-          const implTps = item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
+          const implTps = item.typeParams.map((tp) => tp.name);
           const traitName = item.forType !== null ? nomName(item.target) : null;
-          const implId = `${traitName ?? ""}|${serCore(target)}${canonImplBoundsSuffix(item, boundCtx)}`;
+          const implId = coreImplId(traitName, target, item, boundCtx);
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = item.forType ?? item.target;
@@ -1677,7 +1694,7 @@ export function buildBorrowCfg(
         const owner = implOwner(item);
         const target = implTarget(item);
         const traitName = item.forType !== null ? nomName(item.target) : null;
-        const implId = `${traitName ?? ""}|${serCore(target)}`;
+        const implId = coreImplId(traitName, target, item, boundCtx);
         const selfAst = item.forType ?? item.target;
         for (const m of item.members) {
           if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);

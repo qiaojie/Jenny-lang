@@ -101,6 +101,7 @@ export function containsArenaPtr(
 ): boolean {
   if (ty === null) return false;
   switch (ty.kind) {
+    case "const":
     case "unknown":
     case "slice":
     case "closure":

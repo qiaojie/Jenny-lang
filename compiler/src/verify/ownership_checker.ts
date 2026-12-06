@@ -1047,11 +1047,6 @@ class Checker {
     this.tmps.length = 0;
     this.seqCounter = fn.params.length;
     this.frameScopeSeqs = [0];
-    // self 形参的类型来自 impl 目标模式，其中的 impl 形参由已构造的接收者绑定
-    // （Vec<视图> 根本无法构造，故 self: Vec<T> 中的 T 不会是视图），不按未约束形参保守判视
-    for (const p of fn.params) this.checkViewContainer(p.ty, p.span, p.isSelf ? EMPTY_PARAMS : this.viewParams);
-    // 没有返回类型（单元返回）时 fn.ret 为 null：没有容器可查，不是“类型未知”（build.coreType 只在没写类型时给 null，写了推不出给 unknown）
-    if (fn.ret !== null) this.checkViewContainer(fn.ret, fn.span);
     // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）。
     // self 的 impl 形参由被销毁值绑定，不按未约束形参判视（与 512 行同口径）——
     // `impl<T> W<T>` 的 drop 合法（P-24 §5 全异参数），`impl<T> W<[]T>` 仍按结构含视图而拒
@@ -1955,7 +1950,6 @@ class Checker {
         const note = via.has("temp") ? "；此处使用签名契约" : "";
         this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
-      this.checkViewContainer(ty, st.span);
     }
     frame.push({
       name: st.name,
@@ -4130,50 +4124,6 @@ class Checker {
     }
   }
 
-  /**
-   * 视图元素容器与堆视图禁令（core/03 §1.3 / §3.1；P-33 Q2-A）：
-   * 仅检查具体视图类型（EMPTY_PARAMS）；泛型位 `Vec<T>` / `heap T` 统一由 `decl_check` 在定义处以 `NonView` / `Boxable`（`E0515`）校验，避免双报 `E0203`。
-   */
-  private checkViewContainer(ty: CoreType | null, span: SourceSpan, _typeParams: ReadonlySet<string> = EMPTY_PARAMS): void {
-    // 类型未知时查不了“容器元素不得为视图”（E0203）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
-    if (ty === null) { skip("E0203-container", "capability", `${span.file}:${span.startLine}`); return; }
-    const isViewTy = (t: CoreType | null) => isView(this.model, t, this.concreteViewScope());
-    switch (ty.kind) {
-      case "name":
-        if (
-          (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut") &&
-          ty.args.some((a) => isViewTy(a))
-        ) {
-          this.err(E0203, span, `${ty.name}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`);
-        }
-        if ((ty.name === GC_REF || ty.name === GC_WEAK) && ty.args[0] !== undefined) {
-          const inner = ty.args[0];
-          const pk = peelNullable(inner);
-          if (inner.kind !== "nullable" && pk.kind !== "closure" && !this.isDynTy(pk) && isViewTy(inner)) {
-            this.err(E0203, span, "视图不得驻留托管堆上（gc 视图禁构造）");
-            return;
-          }
-        }
-        for (const a of ty.args) this.checkViewContainer(a, span, EMPTY_PARAMS);
-        return;
-      case "star": {
-        // S1.3：star{closure} 即 `heap fn`、star{dyn} 即 `heap dyn`——擦除载体（拥有位），非借用视图
-        const pk = peelNullable(ty.inner);
-        // 台账 D89 后半：`heap T?`（直接内层是 `T?`）已按 E0304 拒绝，不再因为内层的视图性多报一个不相干的 E0203（`heap str?`、内层是含视图的结构体）
-        if (ty.inner.kind === "nullable") return;
-        if (pk.kind !== "closure" && !this.isDynTy(pk) && isViewTy(ty.inner)) {
-          this.err(E0203, span, "视图不得驻留堆上（heap 视图禁构造）");
-        }
-        return;
-      }
-      case "nullable":
-        this.checkViewContainer(ty.inner, span, EMPTY_PARAMS);
-        return;
-      default:
-        return;
-    }
-  }
-
   private noteMoved(path: Place, span: SourceSpan): void {
     const b = this.lookup(path.name);
     if (b !== null && b.state === "moved") {
@@ -5462,6 +5412,7 @@ class Checker {
           const containsTypeParamLocal = (ct: CoreType | null, seen = new Set<string>()): boolean => {
             if (ct === null) return false;
             switch (ct.kind) {
+              case "const":
               case "unknown": return false;
               case "slice":
               case "array": return containsTypeParamLocal(ct.elem, seen);
@@ -5776,10 +5727,6 @@ class Checker {
         if (e.kind === "struct") break;
         // P-35 R4：`new heap Holder { ptr: p }` 把局部必死 BumpArena 产物存入堆对象 → E0322（W0204 已退役）
         emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.span, "store", this.r4LocalsOf(e), this.movedOutLocalArenas);
-        // C3.2：视图不得驻留堆上（core/03 §3.1）
-        if (this.isViewTy({ kind: "name", name: e.typeName, args: e.typeArgs ?? [] })) {
-          this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);
-        }
         break;
       }
       case "branch":

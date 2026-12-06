@@ -1,0 +1,11 @@
+// case: E0203-N84
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充 2e：闭包接口类型内层 fn(gc Box) -> i64 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad(f: fn(gc Box) -> i64) -> i64 {
+  return 0
+}

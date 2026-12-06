@@ -1,0 +1,5 @@
+```jenny_decl
+module dep
+
+pub struct Box { pub s: []i64 }
+```

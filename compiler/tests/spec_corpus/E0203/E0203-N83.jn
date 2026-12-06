@@ -1,0 +1,13 @@
+// case: E0203-N83
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充 2d：视图结构体 impl 方法体内局部 gc? Self 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+impl Box {
+  pub fn bad(self) -> i64 {
+    var g: gc? Self = null
+    return 0
+  }
+}

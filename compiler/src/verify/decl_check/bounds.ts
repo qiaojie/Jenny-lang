@@ -488,10 +488,10 @@ export const autoMarkerFailMsg = (
 };
 
 /**
- * P-33：引用构造器直接内层定义处唯一检查入口（`walkTypes` 的 `TypeRef` 与 `check.ts` 的无标注 `NewExpr` 共用）：
+ * P-33 + D381：引用构造器直接内层定义处唯一检查入口（`walkTypes` 的 `TypeRef` 与 `check.ts` 的 `NewExpr` 共用）：
  * - 豁免 `shared`/`raw`（`E0109` 门禁 / v0.4）、`heap`/`gc` 擦除载体（`dyn`/`fn`）与 `arena str`；
  * - 已触发 `E0304`/`E0306` 的嵌套引用构造器或内层 `T?` 不重报；
- * - 具体视图：`handle`/`borrow` 直接报 `E0203`；`heap`/`gc`/`arena` 在非函数体位置（结构体字段/枚举载荷/无体蓝图，顺带关闭既有漏报）直接报 `E0203`，在函数体内交由 `ownership_checker.checkViewContainer` 唯一报 `E0203`；
+ * - 具体视图：`heap`/`gc`/`handle`/`borrow` 统一在此唯一定义处报 `E0203`（`dedupSameLine` 避免同行标注与 `new` 叠报）；
  * - 泛型形参 / `Self` / 关联类型投影不满足 `Boxable` 时在定义处直接报 `E0515`。
  */
 export const checkRefCtorInnerBoxable = (
@@ -501,7 +501,6 @@ export const checkRefCtorInnerBoxable = (
   span: SourceSpan,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   tpSets: ReadonlyMap<string, CandSet>,
-  inFnWithBody: boolean,
   dedupSameLine = false,
 ): void => {
   if (ctor === "shared" || ctor === "raw") return;
@@ -557,9 +556,10 @@ export const checkRefCtorInnerBoxable = (
   if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return;
   const predIx = buildMarkerPredIx(dc, tpBounds, tpSets);
   if (isViewType(predIx, innerResolved) === "yes") {
+    if (dedupSameLine && hasDiagAt(dc, E0203, span, true)) return;
     if (ctor === "handle" || ctor === "borrow") {
       diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, span);
-    } else if (!inFnWithBody) {
+    } else {
       diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（视图不得驻留堆上）`, span);
     }
     return;
@@ -1085,7 +1085,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     readonly inImplTraitTarget: boolean;
     readonly inDynTarget: boolean;
     readonly inGenericAliasBody: boolean;
-    readonly inFnWithBody: boolean;
     readonly curSelfType: TypeExpr | null;
     readonly spanOverride: SourceSpan | null;
   }
@@ -1103,7 +1102,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         inImplTraitTarget: false,
         inDynTarget: false,
         inGenericAliasBody: false,
-        inFnWithBody: false,
         curSelfType: null,
         spanOverride: null,
       },
@@ -1120,7 +1118,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         inImplTraitTarget,
         inDynTarget,
         inGenericAliasBody,
-        inFnWithBody,
         curSelfType,
         spanOverride,
       } = frame;
@@ -1245,9 +1242,9 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
           // 别名展开后的 `arena(mut) str` 同样报 E0323（直接写出的由 type_wellformed 报，不重复）
           diag(dc, E0323, "`arena(mut) str` 不合法：`arena str` 恒只读（类型别名展开后同样检查，next/04 §6.5）", tSpan);
         }
-        // P-33 + D89：统一走 checkRefCtorInnerBoxable（泛型类型别名体在定义处豁免，展开使用点全检）
+        // P-33 + D89 + D381：统一走 checkRefCtorInnerBoxable 唯一定义处（泛型类型别名体在定义处豁免，展开使用点全检）
         if (!inGenericAliasBody) {
-          checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets, inFnWithBody);
+          checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets);
         }
         // D301（设计卡 FC-1/FC-3/FC-4/FC-5）：handle / handle(own) / gc / gc(weak) 按类型位置统一判 TreeOnly，与 post_inst 共用单源入口
         const treeOnlyMsg = checkRefCtorTreeOnlyHost(dc, resolveSelfIn(nextSelfType, t));
@@ -1294,7 +1291,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               inImplTraitTarget,
               inDynTarget,
               inGenericAliasBody,
-              inFnWithBody,
               curSelfType: nextSelfType,
               spanOverride,
             });
@@ -1428,7 +1424,12 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         if (decl && args.length === decl.typeParams.length && args.length > 0) {
           decl.typeParams.forEach((tp, i) => {
-            if (exclusiveRejectedIdx.has(i)) return;
+            if (exclusiveRejectedIdx.has(i)) {
+              if (head === "Vec" || head === "SlotBuf" || head === "SlotPut") {
+                diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
+              }
+              return;
+            }
             const arg = args[i]!;
             if (tp.isConst) {
               checkConstGenericArg(dc, arg, tp, curConstParams, spanOverride ?? arg.span);
@@ -1448,17 +1449,14 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               if (inGenericAliasBody && (tr.key === "NonView" || tr.key === "Boxable" || tr.key === "ArenaStorable")) continue;
               if (!satisfiesTrait(dc, argForCheck, tr.key, curBounds, curSets)) {
                 if (tr.key === "Boxable") failedBoxableParams.add(tp.name);
-                // P-33 Q2-A：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参在函数体内交由 checkViewContainer 唯一报 E0203；
-                // 结构体字段/枚举载荷/无体蓝图位（checkViewContainer 不覆盖，顺带关闭既有漏报）在此直接报 E0203
+                // P-33 Q2-A + D381：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参统一在 walkTypes 唯一定义处报 E0203
                 if (
                   tr.key === "NonView" &&
                   (head === "Vec" || head === "SlotBuf" || head === "SlotPut")
                 ) {
                   const argResolved = expandTypeAlias(dc, argForCheck) ?? argForCheck;
                   if (isViewType(dc.in.predIx, argResolved) === "yes") {
-                    if (!inFnWithBody) {
-                      diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
-                    }
+                    diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
                     continue;
                   }
                 }
@@ -1505,10 +1503,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     const isAliasDecl = rec.kind === "TypeAliasDecl";
     const isTypeParam = rec.kind === "TypeParam";
     const isTypeName = rec.kind === "TypeName";
-    const childBaseInFnWithBody =
-      rec.kind === "StructDecl" || rec.kind === "EnumDecl"
-        ? false
-        : inFnWithBody || (rec.kind === "FnDecl" && rec.body !== null);
     const entries = Object.entries(rec);
     for (let idx = entries.length - 1; idx >= 0; idx--) {
       const [k, val] = entries[idx]!;
@@ -1545,7 +1539,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         inImplTraitTarget: childInImplTraitTarget,
         inDynTarget: childInDynTarget,
         inGenericAliasBody: childInGenericAliasBody,
-        inFnWithBody: childBaseInFnWithBody,
         curSelfType: nextSelfType,
         spanOverride,
       });
@@ -1561,7 +1554,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         inImplTraitTarget,
         inDynTarget,
         inGenericAliasBody: false,
-        inFnWithBody,
         curSelfType: nextSelfType,
         spanOverride: expandedAliasToWalk.span,
       });

@@ -1,0 +1,21 @@
+// case: E0202-N155
+// spec: R09 §3.2、§4（D386：常量泛型结构体 ConstBuf<i64, 4> 活跃切片期调 b.clear() 须报 E0202）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+pub struct ConstBuf<T: NonView, const N: isize> {
+  backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+
+pub fn bad() -> i64 {
+  var b: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  b.backing.push(42)
+  val s: []i64 = b.as_slice()
+  b.clear()
+  return s[0]
+}

@@ -1,0 +1,18 @@
+// case: E0203-N82
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充 2d：具体关联类型投影 heap? X.Item（Item = []i64）须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait Src { type Item; fn get(self) -> Self.Item }
+struct X { v: Vec<i64> }
+impl Src for X {
+  type Item = []i64
+  fn get(self) -> []i64 { return self.v.as_slice() }
+}
+
+pub fn bad() -> i64 {
+  var h: heap? X.Item = null
+  if h is some(p) { return (*p).len().as<i64>() }
+  return 0
+}

@@ -1801,6 +1801,120 @@ fn pass_narrow(a: mut []i64, b: mut []i64) -> mut []i64 {
   assert.ok(diffs[0]!.message.includes("reborrowRet"));
 });
 
+test("T63 D386：跨模块常量泛型 ConstBuf<T, const N> FlowImpl 精确命中、带约束固有 impl 消解回退与跨包 ConstRes<const N, T>.drop 效果传导 E0204", () => {
+  // 1) 跨模块导入与限定调用：ConstBuf<T: NonView, const N: isize> 精确拦截 mut self / own self / 活跃切片冻结，且 tag() 不误冻结
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "d386_xmod"\nversion = "0.1.0"\n`);
+    writeFileSync(
+      join(dir, "buf.jni"),
+      "```jenny_decl\n" +
+      "module buf\n" +
+      "pub struct ConstBuf<T: NonView, const N: isize> { pub backing: Vec<T> }\n" +
+      "impl<T: NonView, const N: isize> ConstBuf<T, N> {\n" +
+      "  pub fn clear(mut self)\n" +
+      "  pub fn as_slice(self) -> []T\n" +
+      "  pub fn tag(self) -> str\n" +
+      "}\n" +
+      "```\n",
+    );
+    writeFileSync(
+      join(dir, "buf.jn"),
+      `module buf
+pub struct ConstBuf<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+  pub fn tag(self) -> str { return "ok" }
+}
+`,
+    );
+    const okPath = join(dir, "ok_main.jn");
+    writeFileSync(
+      okPath,
+      `module ok_main
+import buf.{ConstBuf}
+pub fn run() -> i64 {
+  var b: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  b.backing.push(11)
+  val t: str = b.tag()
+  b.clear()
+  return t.len().as<i64>()
+}
+`,
+    );
+    const rOk = checkFile(okPath, false);
+    assert.equal(rOk.errors, 0, `跨模块 ConstBuf.tag() 精确命中 FlowImpl 不得误报，实得 ${rOk.errors}`);
+
+    const badPath = join(dir, "bad_main.jn");
+    writeFileSync(
+      badPath,
+      `module bad_main
+import buf
+pub fn bad_freeze() -> i64 {
+  var b: buf.ConstBuf<i64, 4> = buf.ConstBuf<i64, 4> { backing: Vec.new() }
+  b.backing.push(11)
+  val s: []i64 = b.as_slice()
+  b.clear()
+  return s[0]
+}
+`,
+    );
+    const rBad = checkFile(badPath, false);
+    const badCodes = rBad.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `跨模块限定 buf.ConstBuf 活跃切片期 clear 须报 E0202，实得 [${badCodes.join(", ")}]`);
+  });
+
+  // 2) 跨包 ConstRes<const N: isize, T: NonView>.drop 效果传导（effect_inferencer 常量形参对齐与 unifyImplTarget）
+  withTmpDir((dir) => {
+    const depDir = join(dir, "dep");
+    const appDir = join(dir, "app");
+    mkdirSync(depDir, { recursive: true });
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(
+      join(depDir, "Tapestry.toml"),
+      `[package]\nname = "dep"\nversion = "0.1.0"\nallow_effects = ["IO", "Unsafe"]\n[ffi.clib]\nheaders = ["clib.h"]\neffects = ["IO"]\n`,
+    );
+    writeFileSync(
+      join(depDir, "dep.jni"),
+      "```jenny_decl\n" +
+      "module dep\n" +
+      "pub struct ConstRes<const N: isize, T: NonView> { pub x: T }\n" +
+      "impl<const N: isize, T: NonView> ConstRes<N, T> {\n" +
+      "  fn drop(own self)\n" +
+      "}\n" +
+      "```\n",
+    );
+    writeFileSync(
+      join(depDir, "dep.jn"),
+      `module dep
+import c "clib.h" as clib
+pub struct ConstRes<const N: isize, T: NonView> { pub x: T }
+impl<const N: isize, T: NonView> ConstRes<N, T> {
+  fn drop(own self) { clib.log() }
+}
+`,
+    );
+    writeFileSync(
+      join(appDir, "Tapestry.toml"),
+      `[package]\nname = "app"\nversion = "0.1.0"\nallow_effects = []\n[dependencies]\ndep = { path = "../dep" }\n`,
+    );
+    const mainPath = join(appDir, "main.jn");
+    writeFileSync(
+      mainPath,
+      `module main
+import dep.{ConstRes}
+pub fn touch() -> i64 {
+  val r: ConstRes<4, i64> = ConstRes<4, i64> { x: 1 }
+  return r.x
+}
+`,
+    );
+    const rApp = checkFile(mainPath, false);
+    const appCodes = rApp.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(appCodes.includes("E0204_EFFECT_GRANT_VIOLATION"), `跨包 ConstRes<4, i64>.drop 须传导 E0204，实得 [${appCodes.join(", ")}]`);
+  });
+});
+
 
 
 

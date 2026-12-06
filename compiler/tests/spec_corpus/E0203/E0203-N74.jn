@@ -1,0 +1,14 @@
+// case: E0203-N74
+// spec: R02 §8.2、R09 §3.1（D381：无类型标注的局部绑定 val b = new gc Box { ... } 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val b = new gc Box { s: v.as_slice() }
+  return b.s[0]
+}

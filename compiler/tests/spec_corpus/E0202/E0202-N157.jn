@@ -1,0 +1,21 @@
+// case: E0202-N157
+// spec: R09 §3.2、§4（核对补充 3：非常量泛型带约束固有 impl<T: NonView> W<T> 返回视图活跃期调 w.clear() 须报 E0202）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+pub struct W<T: NonView> {
+  pub v: Vec<T>,
+}
+impl<T: NonView> W<T> {
+  pub fn clear(mut self) { self.v.clear() }
+  pub fn as_slice(self) -> []T { return self.v.as_slice() }
+}
+
+pub fn bad() -> i64 {
+  var w: W<i64> = W<i64> { v: Vec.new() }
+  w.v.push(10)
+  val s: []i64 = w.as_slice()
+  w.clear()
+  return s[0]
+}

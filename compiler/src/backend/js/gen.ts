@@ -2680,7 +2680,7 @@ export class JsGen {
       this.emit(`rt.enter();`);
       this.pushScope();
       const r = this.bind("result");
-      this.emit(`const ${r} = rt.decl("result", ${v}, false, ${st});`);
+      this.emit(`const ${r} = rt.decl("result", ${v}, false, ${st}, null, true);`);
       for (const e of f.ensures) {
         const t = this.gv(e);
         this.emit(`if (!rt.truth(${t}, ${st})) throw new J.Fault("CONTRACT_VIOLATION", "ensures 不成立", ${st});`);

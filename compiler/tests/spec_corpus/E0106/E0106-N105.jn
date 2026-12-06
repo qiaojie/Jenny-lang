@@ -1,0 +1,22 @@
+// case: E0106-N105
+// spec: R08 §2（D386：常量形参前置 <const N: isize, T: NonView> + const CAP + trait 默认方法在只读绑定上调 mut self 须报 E0106）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+const CAP: isize = 4
+pub trait Resettable {
+  fn reset(mut self)
+  fn reset_twice(mut self) { self.reset(); self.reset() }
+}
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> Resettable for FrontConst<N, T> {
+  fn reset(mut self) { self.v.clear() }
+}
+
+pub fn bad() {
+  val ro: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  ro.reset_twice()
+}

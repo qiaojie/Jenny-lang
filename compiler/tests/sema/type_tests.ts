@@ -78,6 +78,8 @@ function tyStr(ty: CoreType | null): string {
       return `(${ty.items.map(tyStr).join(",")})`;
     case "closure":
       return `fn(${ty.params.map(tyStr).join(",")})->${tyStr(ty.ret)}`;
+    case "const":
+      return `#${ty.value}`;
     case "unknown":
       return "<?>";
   }
