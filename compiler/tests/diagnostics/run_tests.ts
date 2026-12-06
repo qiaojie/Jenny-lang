@@ -67,7 +67,7 @@ test("统计：144 码（退役 15），28 别名，27 故障名（2026-12-04 S2
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });
 
-test("S2.8-Z（设计卡 FC-2）：运行期故障名状态锁（5 项翻转故障为现行，3 项未升格故障维持 vnext）", () => {
+test("S2.8-Z（设计卡 FC-2）+ G-59：运行期故障名状态锁（7 项现行，DOMAIN_SEALED_ACCESS 维持 vnext）", () => {
   const panicStatus = new Map(reg.panics.map((p) => [p.name, p.status]));
   const expected: Record<string, string> = {
     // S2.8-Z（Q7=A + 验收报告 §4.2）翻转现行：next/05 独有 2 项、next/04 独有 1 项、跨卷共享 2 项
@@ -76,10 +76,11 @@ test("S2.8-Z（设计卡 FC-2）：运行期故障名状态锁（5 项翻转故�
     ARENA_STALE_ACCESS: "现行",
     RUNTIME_BORROW_VIOLATION: "现行",
     BORROW_COUNT_OVERFLOW: "现行",
-    // 未升格对照组：next/03 / next/02 维持 vnext
-    FAULT_DURING_TEARDOWN: "vnext",
+    // 2026-12-06 P-12 v2.1 拍板 R-1=A / 台账 G-59：R04 §6.6、R13 §10 现行正文已规定并在 jrt S2.7 / D332 落地，翻为现行
+    FAULT_DURING_TEARDOWN: "现行",
+    GC_CYCLE_LEAK_DETECTED: "现行",
+    // 未升格对照组：仅由 v0.4 @tls static / FiberLocal 触发（现行受 E0109 门禁），维持 vnext
     DOMAIN_SEALED_ACCESS: "vnext",
-    GC_CYCLE_LEAK_DETECTED: "vnext",
   };
   for (const [name, st] of Object.entries(expected)) assert.equal(panicStatus.get(name), st, name);
 });

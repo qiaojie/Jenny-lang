@@ -1,7 +1,7 @@
 # 运行期设计 · 03：全局分段 Arena 表、代际句柄表与运行期借用守卫运行时（Arena, Handle & Runtime Borrow）
 
 > **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 进程级全局分段 `ArenaTable` 与 `BumpArena`、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
-> **状态**：草案 v2（2026-12-06 随 [`P-12 v2`](../proposal/runtime_library_architecture_proposal.md) 全面对齐 [`R11`](../reference/11_arena_domain.md)、[`R12`](../reference/12_handle_and_runtime_borrow.md)、`P-21 乙`、`P-35` 与 `P-38 Q13` 修订，待独立评审）
+> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；Arena 跨线程 `Send` 认领协议随 `v0.4` [`P-21 丙`](../proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 落地）
 > **关联语言规范**：[`R11`](./../reference/11_arena_domain.md)、[`R12`](./../reference/12_handle_and_runtime_borrow.md)、[`R07`](./../reference/07_storage_classes.md) §5–§7、[`R15` §4](../reference/15_diagnostics_registry.md)
 
@@ -59,7 +59,7 @@ typedef struct JnArenaHeader {
     JnArenaSliceInterval slice_mut_inline[4];
 } JnArenaHeader;
 
-// 3. 进程级全局分段表项（域销毁后唯一保留的元数据，按固定段懒分配永不搬移既有段）
+// 3. 进程级全局分段表项（域销毁后唯一保留的元数据，按固定段懒分配永不搬移既有段；!JENNY_RT_SINGLE_THREADED 时段分配与全局空闲链带并发保护）
 typedef struct JnArenaEntry {
     uint64_t       owner_domain; // 当前独占归属域 ID（64 位单调不回绕；v0.2 单线程恒为当前域 ID）
     uint32_t       gen;          // 代际号（销毁时 gen++，达 JN_ARENA_GEN_SATURATED 永久退役不回 freelist）
@@ -90,43 +90,45 @@ typedef struct JnArenaEntry {
 
 ## 2. `RT-07`：统一代际句柄表（`HandleTable`）与 `rcheck` 借用表
 
-### 2.1 每域统一 `HandleTable` 状态机（对齐 [`R12`](../reference/12_handle_and_runtime_borrow.md)）
+### 2.1 每域统一 `HandleTable` 状态机（对齐 [`R12` §2.1–§2.2](../reference/12_handle_and_runtime_borrow.md)）
 
 ```c
-#define JN_HANDLE_GEN_SATURATED ((uint32_t)0xFFFFFFFEu) // 0xFFFFFFFF 留给空位或退役哨兵
+#define JN_HANDLE_GEN_SATURATED   ((uint32_t)0xFFFFFFFFu) // R12 §2.2：空位编码在 idx == UINT32_MAX，gen 满 32 位达 UINT32_MAX 饱和永久退役
+#define JN_HANDLE_BORROW_WRITER   ((uint32_t)0xFFFFFFFFu) // R12 §2.1：全 1 (UINT32_MAX) 表示独占写守卫持有中
+#define JN_HANDLE_BORROW_READ_MAX ((uint32_t)0xFFFFFFFEu) // R12 §3.1 / R15 §4：读者数上限 u32::MAX - 1，再递增报 BORROW_COUNT_OVERFLOW
 ```
 
-主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察）。每个执行域维护一张跨类型共享的 `HandleTable`（在启用 `cyclic` GC 时同步登记为第 5 类域级复合根，扫描 `Live` 与 `Deferred` 表项）：
+主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察）。每个执行域维护一张跨类型共享的单域无锁 `HandleTable`（在启用 `cyclic` GC 时同步登记为第 5 类域级复合根，扫描 `Live` 与 `Deferred` 表项）：
 
 ```c
 typedef struct jn_handle_entry {
     void*    ptr;       // 指向单独分配的对象（对象释放后为 NULL；Deferred 时仍保留）
-    uint32_t gen;       // 代际号（饱和至 JN_GEN_SATURATED 即退役槽位）
+    uint32_t gen;       // 代际号（饱和至 JN_HANDLE_GEN_SATURATED 即永久退役槽位，永不归还 freelist）
     uint32_t type_id;   // 低 32 位类型标识（供跨类型槽位复用后的类型安全校验）
-    int32_t  borrow;    // 0: 空闲 | >0: 活跃读守卫数 | -1: 活跃写守卫独占 | INT32_MIN: Drained/正在销毁
+    uint32_t borrow;    // 0: 空闲 | 1..0xFFFFFFFEu: 活跃读守卫数 | 0xFFFFFFFFu: 独占写守卫
     uint8_t  state;     // Free | Live | Deferred（P-20：主柄已析构、guard 未归还，gen 已递增，对象保留）
 } jn_handle_entry_t;
 ```
 
 * **`get(h)`（读守卫获取）**：
-  1. 校验 `idx < len && entry.gen == h.gen && entry.ptr != NULL && entry.type_id == expected_type_id`，否则返回 `err(HandleError.Invalid)`；
-  2. 校验 `entry.borrow >= 0`，若 `entry.borrow < 0`（正被写锁定）则返回 `err(HandleError.Borrowed)`；
+  1. 校验 `idx < len && entry.state != JN_HANDLE_FREE && entry.gen == h.gen && entry.ptr != NULL && entry.type_id == expected_type_id`（且域未 `Drained`），否则返回 `err(HandleError.Invalid)`；
+  2. 校验 `entry.borrow != JN_HANDLE_BORROW_WRITER`，若正在被写锁定则返回 `err(HandleError.Borrowed)`；若 `entry.borrow == JN_HANDLE_BORROW_READ_MAX` 则触发可恢复级故障 `BORROW_COUNT_OVERFLOW`；
   3. `entry.borrow++`，返回指向 `entry.ptr` 的只读借用守卫 `borrow T`（守卫死亡时 `entry.borrow--`）。
 * **`get_mut(h)`（写守卫获取）**：
   1. 同上校验有效性；
-  2. 校验 `entry.borrow == 0`，若 `entry.borrow != 0` 则返回 `err(HandleError.Borrowed)`；
-  3. 置 `entry.borrow = -1`，返回可写守卫 `borrow(mut) T`（守卫死亡时恢复 `entry.borrow = 0`）。
-* **`weak(h_own)`**：只复制 `{ idx, gen }`，不访问表项；`is_borrowed(h)`：主柄返回 `entry.borrow != 0`，弱柄先按 C15 校验，有效且 `borrow != 0` 为真，空 / 失效为假。
-* **`release_owner(h_own)`（主柄析构 / `drop h`，P-20 取代 `invalidate(h)`）**：`null`（`idx == UINT32_MAX`）为空操作；否则
-  1. **`entry.borrow == 0`**：置 `entry.borrow = INT32_MIN`（防止析构函数重入访问同一句柄），取出 `void* p = entry.ptr; entry.ptr = NULL`，推进 `entry.gen`（饱和则永久退役，否则槽位归还 freelist），随后调用 `drop_fn(p)` 并释放内存；
-  2. **`entry.borrow != 0`**：推进 `entry.gen`，`entry.state = Deferred`，**不析构、不释放对象、不入 freelist**，记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`（析构点、`{ idx, gen }`、各存活 guard 的加锁点位与 `@safe` 申明；严格模式按可恢复级处理）；
-  3. **最后一个 guard 归还**（`entry.borrow` 归零，`state == Deferred`）：在归还点同步执行第 1 款的析构与释放；每个对象恰好析构一次。
+  2. 校验 `entry.borrow == 0u`，若 `entry.borrow != 0u` 则返回 `err(HandleError.Borrowed)`；
+  3. 置 `entry.borrow = JN_HANDLE_BORROW_WRITER`，返回可写守卫 `borrow(mut) T`（守卫死亡时恢复 `entry.borrow = 0u`）。
+* **`weak(h_own)`**：只复制 `{ idx, gen }`，不访问表项；`is_borrowed(h)`：主柄返回 `entry.borrow != 0u`，弱柄先按 C15 校验，有效且 `borrow != 0u` 为真，空 / 失效为假。
+* **`__jn_handle_drop_owner(h_own)`（主柄析构 / `drop h`，P-20）**：`null`（`idx == UINT32_MAX`）为空操作；否则
+  1. **`entry.borrow == 0u`**：先推进 `entry.gen`（若已达 `JN_HANDLE_GEN_SATURATED` 则标永久退役，否则槽位归还 freelist）并取出 `void* p = entry.ptr; entry.ptr = NULL; entry.state = JN_HANDLE_FREE;`（析构钩子内经弱柄副本重入访问同一槽位时因 `gen` 已递增且 `ptr == NULL` 必得 `Invalid`，天然防重入，对齐 `R12 §2.2` 第 7 条），随后调用 `drop_fn(p)` 并释放内存；
+  2. **`entry.borrow != 0u`**：推进 `entry.gen`，`entry.state = Deferred`，**不析构、不释放对象、不入 freelist**，记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`（析构点、`{ idx, gen }`、各存活 guard 的加锁点位与 `@safe` 申明；严格模式按可恢复级处理）；
+  3. **最后一个 guard 归还**（`entry.borrow` 归零且 `state == Deferred`）：在归还点同步析构 `entry.ptr`、释放对象并（未饱和时）将表项归还 freelist；每个对象恰好析构一次。
   析构不返回错误，没有 `Borrowed` 失败路径。
-* **域退出检查**（next/05 §2.2.1）：句柄表进入 `Destroying`，所有占用表项（含 `Deferred`）构成工作集，按表项序号升序处理：`borrow == 0` 则析构并释放；`borrow != 0`（合法程序中不可达，防御分支）则 `gen++`、移出工作集、**不析构**并记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`，不做延后析构；`Destroying` 中 guard 归还只减计数、不触发析构。工作集清空后进入 `Drained`：`get` / `get_mut` 返回 `HandleError.Invalid`，`==` 判全部弱柄相等，`is_borrowed` 为 `false`，`weak` 只复制 `{ idx, gen }`；表头保留到域结束第 7 步（next/03 §12）。
+* **域退出检查**（[`R12` §2.2.1](../reference/12_handle_and_runtime_borrow.md)）：句柄表进入 `Destroying`，所有占用表项（含 `Deferred`）构成工作集，按表项序号升序处理：`borrow == 0u` 则析构并释放；`borrow != 0u`（合法程序中不可达，防御分支）则 `gen++`、移出工作集、**不析构**并记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`，不做延后析构；`Destroying` 中 guard 归还只减计数、不触发析构。工作集清空后进入 `Drained`：`get` / `get_mut` 返回 `HandleError.Invalid`，`==` 判全部弱柄相等，`is_borrowed` 为 `false`，`weak` 只复制 `{ idx, gen }`；表头保留到域结束第 7 步（[`R13` §10](../reference/13_gc_and_managed_heap.md)）。
 
 ### 2.2 `rcheck(x) { ... }` 普通对象动态借用计数表与统一 `borrow T` 守卫设计
 
-对应 [`next/05_handle_and_runtime_borrow.md`](../reference/12_handle_and_runtime_borrow.md) §4–§7 的拍板规则：
+对应 [`R12` §4–§6](../reference/12_handle_and_runtime_borrow.md) 的规则：
 * `rcheck(x, ...) { ... }` 只产生**只读借用守卫 `borrow T`**（写借用 `borrow(mut) T` 仅由句柄（主柄或弱柄）的 `get_mut()` 产生，`rcheck` 内写 `borrow(mut) T` 报 `E0326`）；
 * `rcheck` 产出的 `borrow T` **严禁逃逸出围栏块**（报 `E0227_RCHECK_GUARD_ESCAPES_FENCE`）；
 * 读者与读者之间绝不冲突；运行期唯一需要拦截的是：**在 `borrow T` 存活期间，通过静态无法判明别名的路径对被借根对象执行了析构（`drop`）、所有权移动（`own`）或可变修改（`mut`）**（触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`）。
@@ -182,7 +184,7 @@ typedef struct jn_borrow_guard {
 
 #### 2.2.2 域级稀疏动态借用侧表（`jn_rcheck_side_table_t`）的精确数据结构
 
-对于非纯局部栈槽（如 `heap T` 对象、容器内部缓冲区或经参数传入可能存在别名的根对象），每个执行载体（主线程、`SyncContext`、以及 `WorkStealing` 下的**每个 Worker 线程独立一张**，[`next/05`](../reference/12_handle_and_runtime_borrow.md) §7 C-34）维护一张**单线程无锁开放寻址哈希表（Robin Hood Hashing）**：
+对于非纯局部栈槽（如 `heap T` 对象、容器内部缓冲区或经参数传入可能存在别名的根对象），每个执行载体（主线程、`SyncContext`、以及 `WorkStealing` 下的**每个 Worker 线程独立一张**，[`R12` §6.2](../reference/12_handle_and_runtime_borrow.md)）维护一张**单线程无锁开放寻址哈希表（Robin Hood Hashing）**：
 
 ```c
 #define JN_BORROW_COUNT_MAX ((uint32_t)0xFFFFFFFEu) // 读者数上限，再递增报 BORROW_COUNT_OVERFLOW
@@ -215,7 +217,7 @@ typedef struct jn_rcheck_side_table {
    * 在根对象类型 $T$ 的析构（`drop`）、`own` 移动或 `mut` 借用入口织入；
    * **两级零全民税快速短路（Zero-Tax Fast Path）**：
      ```c
-     // 第一级（编译/链接期消除，next/05 §7 D-1）：
+     // 第一级（编译/链接期消除，R12 §6.2）：
      // 若全程序推导元数据表明类型 T 从未出现在任何模块的 rcheck(...) 清单中，
      // 链接期常量 __jn_rcheck_type_used_<TypeId> == 0，整段检查被编译器死代码消除！
      if (!__jn_rcheck_type_used_Foo) return;

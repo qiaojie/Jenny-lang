@@ -243,9 +243,9 @@
 | `REFCOUNT_OVERFLOW` | 可恢复 | 现行 | R02 §3、R04 §6；R06 §9（A16） | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；2026-10-28 B3 落地；`shared` 与 `gc` 的计数随 C01、R13 落地） |
 | `STACK_ALLOC_BAD_LENGTH` | — | 退役 | R10 §2 | 2026-11-26 `G-37` 并入 `BAD_LENGTH` 后退役，故障名不复用（原 `new stack` 的 `n < 0` 或超上限故障） |
 | `ARENA_SLICE_BAD_LENGTH` | — | 退役 | R11 §6 | 2026-11-26 `G-37` 并入 `BAD_LENGTH` 后退役，故障名不复用（原 `BumpArena.alloc_slice_fill(n, fill)` 的 `n < 0` 或溢出故障） |
-| `FAULT_DURING_TEARDOWN` | 致命 | vnext | R04 §6、C01 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
+| `FAULT_DURING_TEARDOWN` | 致命 | 现行 | R04 §6、C01 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45；2026-12-06 `P-12 v2.1` 拍板、台账 `G-59` 关闭：同步单域基线已由 `R04 §6.6` 现行正文规定并在 `jrt` `S2.7` / `D332` 落地，状态由 `vnext` 改为现行） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | R13 §10 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
-| `GC_CYCLE_LEAK_DETECTED` | 轻微 | vnext | R13 §10、§11 | `gc_policy = "rc_only"` 的 Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）检测到残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 的强引用环对象，输出逻辑点位与环链诊断；开启 `--strict-gc-cycles` 时由测试运行器按可恢复/失败处置（P-04 §3.4 / Q5-A；2026-11-27 `S2.4-0` 登记，随 `S2.7` 落地；与 `FaultCode.GcCycleLeakDetected` 1:1 对应） |
+| `GC_CYCLE_LEAK_DETECTED` | 轻微 | 现行 | R13 §10、§11 | `gc_policy = "rc_only"` 的 Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）检测到残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 的强引用环对象，输出逻辑点位与环链诊断；开启 `--strict-gc-cycles` 时由测试运行器按可恢复/失败处置（P-04 §3.4 / Q5-A；2026-11-27 `S2.4-0` 登记，随 `S2.7` 落地；与 `FaultCode.GcCycleLeakDetected` 1:1 对应；2026-12-06 `P-12 v2.1` 拍板、台账 `G-59` 关闭：状态由 `vnext` 改为现行） |
 | `EXCLUSIVE_VIOLATION` | 可恢复 | 现行 | R09 §2、R15 §4 | `jrt` 参考执行的独占借用标签栈预言机故障：活跃独占视图（`mut []T` / `mut dyn`）及其派生子标签/读冻结子标签存活期间，发生违反独占不变量的读写访问（绕过静态检查的同源双独占写、父标签滞留访问、只读降级期写入或宿主重叠写入）；仅由 `jrt` 参考执行发射，C99 原生后端不发射（2026-12-04 `P-38` Q16=A，`P38-2` 落地；与 `FaultCode.ExclusiveViolation` 1:1 对应） |
 | `MATCH_NO_ARM_HIT` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`match` 无臂命中属检查器放行后的 ill-typed（`TypeConfusion`）路径，不设独立运行期故障名 |
 | `GUARD_ELSE_NOT_DIVERGING` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`guard else` 不发散由静态码 `E0338` 拦截，运行期残余路径归 ill-typed（`TypeConfusion`）；故障名移入 §3 退役名 |
