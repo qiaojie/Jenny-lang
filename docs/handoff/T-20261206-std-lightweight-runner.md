@@ -172,3 +172,13 @@
   - `node compiler/tools/docs_audit.ts --all`：✅ 退出码 `0`。
 - **任务日志**：[`docs/log/tasks/T-20261206-std-lightweight-runner.md`](../log/tasks/T-20261206-std-lightweight-runner.md)（§5.2 与 §6）
 - **台账与未做**：无需更新台账；`docs/plan/todo.md` §4.4 切片 `B` 待办留待独立验收线复核通过后勾选。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-06；复核对象 `31fed7b9`（返工代码 `ceb0f200`）；报告 [`2026-12-06_std_lightweight_runner_acceptance_rework.md`](../tests/2026-12-06_std_lightweight_runner_acceptance_rework.md)
+- **实测：** 主控事实块 `regress --full` 47/47（`E16x` 5 遍 0 差异）、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `640635001` 健全性 0/0、GC 审计 0；验收线导出副本 `std_test_test` 26/26，首轮留出探针 H01–H13 全部符合，`tools` 类型检查 0 错误。
+- **返工核对：** 实现零改动，只新增测试锁 `2k`、`2l`、`4e`。撤回变异 V4、V5、V6 复跑后全部击杀（各只红对应用例）。修法性质沿用首轮判定，属根本。
+- **收尾：** 未点名台账或提案；`docs/plan/todo.md` §4.4 切片 `B` 已勾选。
