@@ -153,6 +153,7 @@ console.log("\n[3] runPreflightGate & computeAcceptanceFacts：端到端定向�
     const makeRunner = (cmds: string[]): WorkerRunner => ({
       name: "mock-regress-only",
       async prepareWorkspace() { throw new Error("unused"); },
+      async runAgent() { throw new Error("unused"); },
       async pushWorkBranch() {},
       async cleanupWorkspace() {},
       async exportArchive() {

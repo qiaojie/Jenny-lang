@@ -83,6 +83,8 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 > 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等；**涉及 git 钩子或 CLI 入口的，至少经真实入口跑一次**（命令行入口，钩子经壳脚本触发真实 `git commit`），只以 `import` 方式调用函数不算（2026-11-26 用户定，见[协作规范](./agent_collaboration.md) §4 起草自查清单第 5 条）。需要 `.git` 仓库的真实 CLI 入口（如 `orchestrator.ts status` / `validate`）与 git 钩子实测，改用 `git clone --shared -b <分支> <仓库> <临时目录>` 临时克隆执行，不用无 `.git` 的 `git archive` 导出副本；克隆后补链 `compiler/node_modules`（并写进克隆的 `.git/info/exclude`）；要跑 `preflight --base develop` 时，克隆里没有本地 `develop`，先 `git branch -f develop origin/develop`。钩子实测的临时克隆须从**非 `-acc`** 分支建（如 `git clone --shared -b orch/<TaskID>`）：`-acc` 分支受验收线可写范围约束，钩子会先按可写范围拒掉，看不到目标报错（`B3` 实例）。这是 §1 第 2 条导出副本口径的例外，临时克隆同样测完即删、不推送。
 >
 > **返工复核轮留出探针归属**：复核轮新增的验证格直接追加到首轮同一 `docs/tests/<日期>_<短名>_probes/` 目录的脚本中，并在复核报告写明新增格编号与期望调整理由，不另开重复目录。
+>
+> **性能 / 压测类大探针规范（2026-12-07 起）**：`impact_scan` 默认扫描 `docs/tests/` 下全部常规留出探针以防历史边界回归；但性能基准、深链压测或会触发已知超线性耗时缺陷的大规模 `.jn` 文件**严禁静态提交到 `docs/tests/` 常规目录**（先例：`C-4` 静态入库 `N=900` 深链导致后续单全仓 `impact_scan` 撞 1800s 超时）。只入库生成器脚本（如 `gen_probes.mjs`）并在同目录 `README.md` 注明按需复现命令；若确需随仓库存档压测样例，必须放进 `perf_probes/` 子目录（`compiler/tools/impact_scan.ts` 与 `impactTreeKey` 自动排除）。
 
 ---
 
