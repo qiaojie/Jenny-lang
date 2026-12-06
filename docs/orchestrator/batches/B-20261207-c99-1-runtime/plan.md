@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -152,6 +152,12 @@
 - **做了什么**：这一步只审实施方的施工方案，还没开始写代码。方案把 C 语言版 GC 引擎、四档裁剪和黄金事件流怎么做写得比较完整，和规范 R13、运行期专卷 RT-Vol.4 以及 jrt 参考实现逐项对得上，也没有另起一套重复的状态表，所以放行。我补了 10 条施工要求，主要有四点：怎样真正校验事件流的键序；Release 档故意留下的环会不会让“零泄漏”检查误报；首次故障后当前对象剩余字段要析构完；测试要和形式化向量逐条对应。另外发现 RT-Vol.4 §2.2 有两处措辞和 R13、jrt 不完全一致，建议后续登记修订。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m22s · 测试耗时 0s · Token 2.57M（in 52 / out 20.5k / think 12.6k / cache 2.42M） · $1.99 · 29 轮
 - **相关产出**：提交 `94ec4a1a` · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 3：编码与自检（2026-12-07 04:30:44 +09:00）
+
+- **做了什么**：已完成 C99-1b 的双模式托管堆 GC 引擎（四档物理裁剪、引用计数、非递归销毁、按需弱侧表、借用守卫与 32 位身份哈希、cyclic 标记清扫与三层续点域退出、rc_only 环漏检测以及独立真值审计）和 13 类黄金事件流发射器，并按第 0 步全部 10 条核对补充逐项对齐。已在 Clang 与 GCC 上跑通全部 16 组 64/32 位、裁剪校验、黄金流逐字节对拍和不可恢复内存/未定义行为检查，主控自检 4/4 通过且 5 刀撤回变异全部精准变红，现待独立验收。Windows 32 位目标因当前为 Linux 编排机尚未实测，留待 Windows 主机复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m42s · 测试耗时 2m24s · Token 388.9k（in 242.3k / out 146.6k / think 22.4k / cache 15.58M） · 2 轮
+- **相关产出**：提交 `b4a9887b` · [docs/log/tasks/T-20261207-c99-1b-rt-gc.md](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -182,9 +188,11 @@
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 12m28s（Agent 12m28s + 测试 0s）
-- **累计 Token 与费用**：agy 402.4k · claude 2.57M ($1.99)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 36m34s（Agent 34m10s + 测试 2m24s）
+- **累计 Token 与费用**：agy 791.4k · claude 2.57M ($1.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（Linux clang/gcc -m32 已全绿，Windows 32 位待 Windows 宿主复验）。
+  - 按第 0 步核对补充在 __jn_gc_release 归零路径补入 RT-Vol.4 §2.2 活跃 KB 检出后，M1 撤回变异先由 rc 断言命中变红（跳过该断言亦会被活跃 KB 保护报 RUNTIME_BORROW_VIOLATION 拦停）。
 <!-- ORCH:END:human_summary -->
