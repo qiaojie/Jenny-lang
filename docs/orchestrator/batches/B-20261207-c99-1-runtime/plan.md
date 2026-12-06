@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
+| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
 | T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
@@ -23,7 +23,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261207-c99-1a-rt-core | 完成 C99-1a 第 0 步触点扫描、ABI 契约冻结与失败关闭设计卡并提交（9df8f6c0）；因远端 Linux ：本单 T-20261207-c99-1 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
-| P02 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32  | 低 | 待处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P02 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32  | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -93,6 +93,12 @@
 - **做了什么**：已完成 C99-1a（libjenny_rt v1 核心底座与非 GC 同步存储域 RT-01~07 + RT-12a + 32/64 位 C 单测 E48），实现提交 13f4ba3c、收尾文档提交 3d49b3e4。新建顶层纯 C 运行时 runtime/c99/（10 文件）、独立 C 单测 runtime/c99/tests/（7 文件）及 TS 驱动 compiler/tests/c99_rt/run_tests.ts，在 compiler/tools/regress.ts 与 regression_catalog.md 登记常驻门禁 E48，并同步 RT-Vol.2 v2.1→v2.2（§3.1 6 槽 jn_vtable_hdr_t 对齐 R03 §2.2）与 runtime/README.md L16。提交态 node tools/orchestrator.ts verify 通过（215.8s：定向回归 E19/E37/E43/E48 4/4、--catalog 314/314 一致、impact_scan 通过、patch_census S=78 F=29 T=5 R=243 W=127 K=47 G=12）。E48 在 Linux 编排机上 clang 18.1.3 与 gcc 13.3.0 均 7/7 通过（含 64/32 位 -m32、ST1/ST0、prune0+nm 零符号残留、prod_abort 真实子进程、ASan+UBSan），-Wall -Wextra -Werror 全档 0 警告且 clang ASan+UBSan+LSan 0 泄漏；git archive 导出副本 5 刀撤回变异（M1a/M1b/M2/M3/M4）5/5 精准变红。状态：🔎 自检通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m59s · 测试耗时 3m36s · Token 465.1k（in 340.3k / out 124.8k / think 18.8k / cache 7.94M） · 3 轮
 - **相关产出**：提交 `3d49b3e4` · [docs/log/tasks/T-20261207-c99-1a-rt-core.md](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 7：主控预检与定向回归（--only E19,E37,E43,E48）（2026-12-07 02:40:19 +09:00）
+
+- **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1a-rt-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m23s
+- **相关产出**：提交 `0c1c8650`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,8 +106,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 43m（Agent 39m24s + 测试 3m36s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 44m22s（Agent 39m24s + 测试 4m59s）
 - **累计 Token 与费用**：agy 975.4k · claude 2.81M ($2.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
 - **需你留意的任务事项（共 3 项）**：
