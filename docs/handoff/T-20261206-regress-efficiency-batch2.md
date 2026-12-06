@@ -83,3 +83,14 @@
   - `node tools/tests/corpus_bundle_test.ts`：**4 / 4 通过**（锁定 `R1a` X1 同构、`R1b` 无 `E31` 组合、`R1c` 检查器真崩、`N4` D33 重试去重；已同步接入 `regress_efficiency_test.ts` `4g`）；
   - `npx --prefix compiler tsc -p tools/tsconfig.json` & `npm --prefix compiler run typecheck`：**0 错误**。
 
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-06；复核见 [验收报告](../tests/2026-12-06_regress_efficiency_batch2_acceptance.md) 末节
+- **R1：** 已根本解决。重放 X1，共享束下 E23、E34 都是 ❌；不含 E31 的组合同样判红；`corpus_bundle_test.ts` 4/4 锁住。
+- **N 项：** N1、N2、N4、N5 已处理，N3（`exec_tests` 单条超时）保留为告知项。
+- **门禁：**
+  - `regress --full` 47/47 + E16x，327.6 秒；
+  - 单测 33 / 4 / 305 / 242；
+  - `--catalog` 314。
+  - preflight 只有第 2 项因返工汇总的标题层级不合约定而失败，其余全过，判为不阻塞。
