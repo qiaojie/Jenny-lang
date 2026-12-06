@@ -3,7 +3,7 @@
 > **任务**：编排实施期 Verify RPC（`node tools/orchestrator.ts verify`）、`impact_scan.ts` 双树缓存与 2 核分片、`formal_check` / `impact_scan` 中性合入缓存保活
 > **验收对象**：分支 `T-20261206-orch-verify-and-cache` @ `09ebedce`（基线 `develop` `6120b428`；计划 `e4f819c4`、实现 `597d96ce`、日志 `09ebedce`）
 > **验收线**：claude-acceptance（2026-12-06）
-> **结论**：**需返工**（R1：verify 期间 HEAD 变化时，回归结果会记到未经回归的提交上，并经 PREFLIGHT / ACCEPTING 一路复用）
+> **结论**：首轮**需返工**（R1：verify 期间 HEAD 变化时，回归结果会记到未经回归的提交上）→ 返工复核**已验收**（见文末“复核”节）
 
 ## 1. 验证方式与范围
 
@@ -76,3 +76,45 @@
 ## 流程摩擦
 
 - 本单没有 `docs/handoff/T-20261206-orch-verify-and-cache.md` 交接单，只有短计划和任务日志。按验收 SOP，验收结论应追加到交接单末尾，所以本轮结论只写在本报告里，没有改实施方的计划和日志。复核结论也会写在本报告里。
+
+## 复核（返工后，2026-12-06）
+
+> **复核对象**：`a41e9301`（修复）＋ `f05078eb`（日志补记）
+> **复核结论**：**已验收**
+
+按用户要求，实施线已跑的 tsc、专项 27/27、V1.1 242/242 和 preflight 都不重跑。只在导出副本 `git archive f05078eb` 上做两件事：重放首轮探针，以及变异检查。导出副本先 `git init` 成仓库，消除首轮“会话外 verify”那条环境假象。
+
+### 探针重放
+
+| 编号 | 内容 | 首轮 | 复核 |
+| :--- | :--- | :--- | :--- |
+| P1 | regress 步骤中途提交 C1b（HEAD 漂移） | `regressCache.headCommit === C1b`（未测提交记为全绿） | `outcome: fail`，没有 `regressCache`；tail 为“HEAD 从 … 变为 …，本次结果作废且不入账” |
+| P1′ | regress 步骤中途留下未提交的脏改动 | 未测 | `outcome: fail`，没有缓存；tail 列出 `M compiler/src/m.ts` |
+| Pc | 处理器在途时调用 `close()` | 首轮由代码审读发现 | 事件顺序为 `start → handlerEnd(isClosed=true) → closeResolved`，`close()` 等在途处理器结束才返回；关闭后的新请求返回退出码 1（503） |
+
+### 变异（各在独立导出副本里跑专项单测，每次约 82 s，并发执行）
+
+| 编号 | 变异 | 结果 |
+| :--- | :--- | :--- |
+| 基线 | 不改 | 27/27 |
+| M2 | `gates.ts` 去掉 regress 和 `--catalog` 后的漂移检查，`regressCache` 改回取结束时的 HEAD | **被杀**：P1a、P1b 两条失败 |
+| M3 | `verify_rpc.ts` 的 `close()` 不等在途处理器 | **被杀**：close 收尾和 P1c 两条失败 |
+| M4 | `state_machine.ts` 去掉 `req.isClosed()` 检查 | **被杀**：P1c 失败 |
+| M5 | `state_machine.ts` 去掉结束时的 HEAD 与工作区双验 | 存活。这是第二道防线：`runPreflightGate` 的漂移检查（M2 锁定）已先挡住，两道检查之间只有同步代码，窗口近乎为零。按冗余防线接受，不要求补测 |
+
+### 审读要点
+
+- **R1 修好了，属根本修法**：
+  - `runPreflightGate` 以开头的 `headBefore` 作为唯一被测提交，复用判据也改用 `headBefore`。
+  - 所有出口在返回结果前都调用 `checkWorktreeDrift`，包括 preflight 非 0、exit 2、`skip_regress`、复用、实跑这几条路径；发现漂移就失败关闭，不返回 `formal`、`impact`、`regressCache`。PREFLIGHT 也走这条路径。
+  - `listWorktreeDirty` 收成单一定义，git 失败时按“脏”处理（失败关闭）。
+- **同根问题已修**：`close()` 先置 `closed`、拒收新请求，等在途处理器结束后再断开连接；处理器写状态前先查 `isClosed()`，会话已关闭就丢弃结果。代价是会话结束时最多要等一次 verify 跑完，这是正确的取舍。
+- **会不会误判漂移**：回归和 `--catalog` 在工作区里不留未追踪文件。依据是主工作区和前几单验收 worktree 跑完 `regress --full` 后 `git status` 都是干净的。所以结束时查一次干净不会造成误判。
+- **N1 已改**：提示词写明 5～10 分钟、≥ 15 分钟前台超时、不要后台化、返回前不要改动工作区，有单测 [8] 断言。
+- **N2 已改**：改用 120 个文件的目录，并加了“基准命中、当前 2 路真分片”的调用（本次基线耗时从 16 s 涨到 82 s，主要是这部分）。
+- **N3 已补**：任务日志 §4.2 记了 `a41e9301` 上 preflight 的实测：退出码 0，30.7 s，patch_census 七列净增都是 0。
+
+### 剩余风险（告知，不阻塞）
+
+- 回归仍在活工作区里跑。如果有人在回归期间改了文件、结束前又改回原样，“结束时比对 HEAD 和工作区”查不出来。这需要刻意操作，提示词也已禁止。根治办法是让 verify 在被测提交的导出副本里跑回归，可留作以后的优化。
+- 实施方跑 preflight 时用了 `--skip-closure`，因为本单没有交接单，第 2 项三件套闭环天然通不过。这是首轮“流程摩擦”里那条的延续，不影响代码结论。
