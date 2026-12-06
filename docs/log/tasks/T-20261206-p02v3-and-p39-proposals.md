@@ -1,9 +1,9 @@
 # 任务日志：T-20261206-p02v3-and-p39-proposals
 
 > **任务**：起草自定义容器扩展底座提案 `P-39 v1`，并对 C FFI 与域际边界提案 `P-02` 做全量规范对齐复盘与升级至 `v3`
-> **分支与提交**：`develop`（提案提交 `c907221c`）
-> **状态**：📋 提案初稿与 `v3` 修订已落盘，待独立评审与用户拍板
-> **台账**：本单为规范提案起草与修订（拍板前不改现行规范、真值源或编译器实现）；基线实测检出的 `--allow-vnext` 下 `p: raw Node` 静默脱壳隐患（`FFI-P6`）已写入 `P-02 v3` §1.2 / §3.3 锁死为 `S4.1a` 必关门禁（当前默认模式由 `E0109` 门禁阻断，不构成现行 `v0.2` 运行违例）
+> **分支与提交**：`develop`（首轮提案 `c907221c`，独立评审 `2fac4229`，用户裁定与 `v3.1`/`v1.1` 闭环修订 `9407bd34`）
+> **状态**：📋 `P-02 v3.1` 与 `P-39 v1.1` 已完成全部评审项修订并录入用户 `R-1`～`R-6` 裁定，待定点复核后整案拍板
+> **台账**：本单为规范提案起草与修订（拍板前不改现行规范、真值源或编译器实现）；基线探针与修订实测发现的 3 项既有编译器缺陷已正式登记进 [`docs/ledger/compiler.md`](../../ledger/compiler.md)：`D385`（🟡 Minor，`FFI-P6` `--allow-vnext` 下 `raw Node` 成员访问 `p.x` 零诊断穿透，`S4.1a` 关闭）、`D386`（🔴 Major，用户 `const N` 泛型结构体实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑 `const N` 返回 `null` 致全量漏检 `mut self`/`own self`/`FlowImpl`，`jrt` 报 `[STALE_REF]`/`[READ_MOVED]`，须在 `C99-0` 及 `P39-1` 前清零）、`D387`（🟡 Minor，返回 `mut []T` 的函数带 `ensures` 时退出契约作用域提前弹出独占借用标签误报 `EXCLUSIVE_VIOLATION`）
 
 ---
 
@@ -14,7 +14,19 @@
 | [`docs/design/specs/proposal/container_extensibility_and_inline_buf_proposal.md`](../../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md) | 新建（`P-39 v1`） | 补齐自定义容器扩展三块正交原语：`InlineBuf<T: NonView, const N: isize>`（恒 `UniqueMove` 前缀连续内联缓冲）、`into_iterate(own self)` 消费迭代协议（协同 `P-23`）、`Phantom<T>` 零字节全谓词穿透标记（协同 `P-02`，借既有 `E0213` 自动封死未登记裸内存藏匿 `gc` 引用）；列 `P39-Q1`～`Q7` |
 | [`docs/design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md`](../../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) | 修订（`P-02 v2 → v3`） | 对齐 `R01`–`R17` 净版规范升级：合并 `ptr<T>` 入 `RawPtr<T>`/`RawMutPtr<T>`，全文切至 `mask [Unsafe]`，拆分 `FfiLoan(root)` 与无源外源句柄指针，新增 `std.ffi.{borrow_slice, drop_in_place}` + `Unsafe` 门禁下的 `@safe_send`/`@safe_sync` 让 C 对象零 `@builtin` 融入内存模型，补齐 `CStr`/`WCStr`/`WCString`、`c_*` 透明别名、`extern struct`、`extern("C") fn` 异源线程隔离 `E0609`、SOP 四张零空白格微矩阵与 `jrt` `ForeignShadowArena` 预言机；列 `P02-Q1`～`Q13` 与附录 A 16 项对账 |
 | [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) | 修改 | 登记 `P-39` 行（活跃提案 19 份 / 总计 39 份），同步刷新 `P-02` 行至 `v3` |
-| [`docs/plan/todo.md`](../../plan/todo.md) | 修改 | 在 §5 文档线登记 `P-02 v3` 与 `P-39 v1` 待评审与待拍板项 |
+| [`docs/plan/todo.md`](../../plan/todo.md) | 修改 | 在 §5 文档线登记 `P-02 v3.1` 与 `P-39 v1.1` 待定点复核及新登基线台账 `D385`～`D387` |
+| [`docs/ledger/compiler.md`](../../ledger/compiler.md) | 修改（`9407bd34`） | 核对当前最大号（`D384`）后新增 `D385`（`FFI-P6`）、`D386`（`const N` 实例方法漏检 🔴 Major）与 `D387`（`ensures` + `mut []T` 提前弹标签 🟡 Minor） |
+
+### 1.2 第二轮：独立评审（`2fac4229`）处置与用户 `R-1`～`R-6` 裁定闭环（`9407bd34`）
+
+- **用户裁定（2026-12-06）**：`R-1`～`R-6` 全部按推荐方案（`A`）定稿：
+  1. `R-1 = A`：`raw` 内层统一为 `NonView`（外加 `void` 与 `@repr(C) extern struct`；未加括号源码 `raw U?` 复用 `W0304` 告警），打通 `ptr<T>` 合并、C 多级指针 `raw(mut) raw? T` 与 `P-39` `RawVec<T: NonView>`；
+  2. `R-2 = A`：块级词法 `mask [Unsafe] { ... }` 强制（块外报 `E0611_UNMASKED_UNSAFE_OP`，不设函数头 `mask [Unsafe]`）+ 包授权核验（`E0204`），并在 `P-02` §10.3 写出 `R04 §5.2/§5.3` 逐句修订文本；
+  3. `R-3 = A`：`CStr`/`WCStr` 改为持私有只读切片 `[]u8`/`[]u16`（结构归纳天然 `IsView = true`），`.as_ptr` 去函数头 `mask` 改为调用方 `mask [Unsafe]` 块内取址；`FfiLoan` 诚实定位为直接求值链防呆检查 + `jrt` 动态校验；
+  4. `R-4 = A`：`bool` 移出 `FfiSafe`（保全位模式合法），`FfiSafe([N]U) ⇔ FfiSafe(U)` 定为无位置依赖纯谓词，“FFI 函数形参/返回禁按值写 `[N]U`”独立为签名形态检查（含泛型代入后复查）；
+  5. `R-5 = A`：`std.ffi.ptr_write_own` / `ptr_read_own` 增加 `¬MayContainStrongGc(T)` 硬门禁（`E0613`）+ `jrt` `[FFI_UNTRACED_GC_REF]`，与 `Phantom<T: NonView>` 容器级 `E0213` 构成双层防线；
+  6. `R-6 = A`：`InlineBuf` 拆分为 `push`/`insert -> void`（满容报 `BAD_LENGTH` 防无声丢元素）与复用 `SlotPut<T>` 的 `try_push`/`try_insert`（先查下标越界再判满容）。
+- **逐项对账表**：已分别写入 `P-02 v3.1` 附录 C（覆盖 `B-1`、`B-2`、`M-1`～`M-5`、`Minor 1`～`6`）与 `P-39 v1.1` 附录 B（覆盖 `M-1`～`M-3`、`Minor 1`～`4`，其中 §3.1.3 结构体版 `SmallVec` 经同构 `heap i64` 探针实测 `check` 0 诊断、`run` pass、活跃切片期修改报 `E0202`）。
 
 ---
 
@@ -31,4 +43,4 @@
 
 ## 3. 下一步
 
-- 等待对 `P-02 v3`（`P02-Q1`～`Q13`）与 `P-39 v1`（`P39-Q1`～`Q7`）进行独立评审与拍板（按宪章铁律 10，本地 `develop` 提交未推送远端）。
+- 等待 `claude-acceptance` 对 `P-02 v3.1`（附录 C）与 `P-39 v1.1`（附录 B）做定点复核后整案拍板；🔴 `D386` 与 🔴 `D381` 在 `C99-0`（及 `P39-1`）前排单清零（按宪章铁律 10，本地 `develop` 提交未推送远端）。
