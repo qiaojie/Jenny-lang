@@ -1238,14 +1238,14 @@ export function checkRules(
 ): void {
   if (dc.state.settleCover !== null) {
     settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    if (e.kind === "BinaryExpr") checkBinaryExprRules(dc, e, okWant(dc, expected0), env);
+    if (e.kind === "BinaryExpr" && shellOf(e) === null) checkBinaryExprRules(dc, e, okWant(dc, expected0), env);
     else checkRulesAt(dc, e, expected0, env, discarded, preSig);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
     return;
   }
   inSettleExtent(dc, () => {
     settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    if (e.kind === "BinaryExpr") checkBinaryExprRules(dc, e, okWant(dc, expected0), env);
+    if (e.kind === "BinaryExpr" && shellOf(e) === null) checkBinaryExprRules(dc, e, okWant(dc, expected0), env);
     else checkRulesAt(dc, e, expected0, env, discarded, preSig);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
   });
