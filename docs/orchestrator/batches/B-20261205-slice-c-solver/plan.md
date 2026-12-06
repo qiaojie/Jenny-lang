@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
-| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
+| T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
@@ -30,7 +30,7 @@
 | P04 | T-20261205-slice-c-2-literals-shells | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261205-slice-c-2-literals-shells.md](issues/T-20261205-slice-c-2-literals-shells.md) | — |
 | P05 | T-20261205-slice-c-2-literals-shells | 切片 C-2 二轮复核：结构修法（移位结果直接复用左操作数类型）根治了浮点放行缺陷，本单健全性缺陷清零，前两轮 95 项：切片 C-2 已是第 3 轮验收（返工 | 高 | 已处理 | [issues/T-20261205-slice-c-2-literals-shells.md](issues/T-20261205-slice-c-2-literals-shells.md) | — |
 | P06 | T-20261205-slice-c-2-literals-shells | claude 撞上额度上限（You've hit your 5-hour limit · resets 10:10pm (Asia/Tokyo)），自动等待至  | 低 | 已处理 | [issues/T-20261205-slice-c-2-literals-shells.md](issues/T-20261205-slice-c-2-literals-shells.md) | — |
-| P07 | T-20261205-slice-c-3-single-pass-inst | 验收线退回：D347 未关：context.ts 的 isForeignPlaceholder/hasForeignPlaceholder、operators. | 低 | 待处理 | [issues/T-20261205-slice-c-3-single-pass-inst.md](issues/T-20261205-slice-c-3-single-pass-inst.md) | — |
+| P07 | T-20261205-slice-c-3-single-pass-inst | 验收线退回：D347 未关：context.ts 的 isForeignPlaceholder/hasForeignPlaceholder、operators. | 低 | 已处理 | [issues/T-20261205-slice-c-3-single-pass-inst.md](issues/T-20261205-slice-c-3-single-pass-inst.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -251,6 +251,18 @@
 - **做了什么**：切片 C-3 返工已完成三项根治并全绿入账：1) 彻底删除基于名字猜测的 isForeignPlaceholder/hasForeignPlaceholder，改为由 instantiateSig 产出的 undet 掩码（retUsesUndet + isBareUndetParam）精确识别未定返回槽并屏蔽裸未定形参，同名外层类型形参探针 c12～c16 全部精确报 E0345（0 误报 E0339/E0312）；2) 为泛型函数名作值（IdentExpr 与 modFnOf FieldExpr）补齐 E0345-N438..N440 单分支反例与 E0345-P125 可运行正例，ME1/ME2 撤回变异实测全红；3) 比较位两侧按 leftUndetCall/rightUndetCall 对称抑制对侧字面量 E0312 叠报，null == id(null) 精确 1 条 E0345。同时抽离 checkBinaryExprRules（带 shellOf 守卫）消除左深 500 层二元树沿 checkRulesAt 巨栈帧的栈溢出。在提交 3b11b41f 上 orchestrator verify 47/47 全绿、impact_scan 预测外 0、patch_census T=5(-4) R=243(-19) 零新增补丁，随后仅提交任务日志与交接单完成情况汇总（f92a504f），待独立验收复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m · 测试耗时 16m40s · Token 446.7k（in 352.5k / out 94.2k / think 32.0k / cache 25.32M） · 3 轮
 - **相关产出**：提交 `f92a504f` · [docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [docs/handoff/T-20261205-slice-c-3-single-pass-inst.md](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md)
+
+#### 步骤 8：预检前自动对齐最新基准（零冲突）（2026-12-07 01:02:17 +09:00）
+
+- **做了什么**：最新基准 develop（45791ae0）已无冲突并入任务分支（99dd774b），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `99dd774b`
+
+#### 步骤 9：主控预检与全量回归（2026-12-07 01:09:52 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261205-slice-c-3-single-pass-inst。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m33s
+- **相关产出**：提交 `99dd774b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -297,8 +309,8 @@
 
 #### T-20261205-slice-c-3-single-pass-inst · 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h43m（Agent 1h58m + 测试 45m1s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h50m（Agent 1h58m + 测试 52m34s）
 - **累计 Token 与费用**：agy 1.92M · claude 13.34M ($6.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) · [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [详细流水](runs/T-20261205-slice-c-3-single-pass-inst.md)
 - **需你留意的任务事项（共 8 项）**：
