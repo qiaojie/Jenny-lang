@@ -27,11 +27,20 @@ export const literalTyOf = (dc: DeclCheckCtx, lit: Extract<Expr, { kind: "Litera
     case "char": return nameTy("char", span);
     default: {
       if (expected === null) return null; // 无上下文：E0312
-      let w: TypeExpr | null = expected;
-        if (w.kind === "TypeResult") w = expandTypeAlias(dc, w.ok);
-      if (w !== null && w.kind === "TypeNullable") w = expandTypeAlias(dc, w.inner);
+      let w: TypeExpr | null = expandTypeAlias(dc, expected) ?? expected;
+      if (w.kind === "TypeResult") w = expandTypeAlias(dc, w.ok) ?? w.ok;
+      if (w !== null && w.kind === "TypeNullable") w = expandTypeAlias(dc, w.inner) ?? w.inner;
       const sn = scalarOf(w);
       if (sn !== null && (lit.litKind === "int" ? (sn in INT_RANGES || FLOATS.has(sn)) : FLOATS.has(sn))) return nameTy(sn, span);
+      // 设计卡 §3.4（台账 D308 / TypeSetLit）：类型集约束形参 T 在全部候选兼容该字面量时定型为 T 本身（不再误落 i64 / f64）
+      if (
+        sn !== null &&
+        dc.state.ctx.typeParams.has(sn) &&
+        (dc.state.ctx.typeParamSets.get(sn)?.size ?? 0) > 0 &&
+        literalCompatCo(dc, nameTy(sn, span), lit.litKind) !== null
+      ) {
+        return nameTy(sn, span);
+      }
       return nameTy(lit.litKind === "int" ? "i64" : "f64", span);
     }
   }

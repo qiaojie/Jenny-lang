@@ -13,7 +13,7 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**D41**](#d41) | 补丁指标未达 G1，多趟求值归并记账待清零 | S5 验收 | 推导引擎 / borrow_cfg | ⚪ 结构债 | 部分关闭 | 推导引擎重构 |
+| [**D41**](#d41) | 补丁指标未达 G1，多趟求值归并记账待清零 | S5 验收 | 推导引擎 / borrow_cfg | ⚪ 结构债 | 待验收 | `T-20261205-slice-c-3-single-pass-inst`（切片 C-3 彻底清零，待独立验收） |
 | [**D46**](#d46) | 多个基准 `.jni` 用 `jenny` 而非 `jenny_decl` 围栏 | S6 实施报告 | benchmarks/ | ⚪ 维护债 | 暂缓 | 基准维护（暂缓） |
 | [**D61**](#d61) | 跨包读写/构造私有字段未强制可见性 | D56 设计 v2 | 规范 + 编译器 | 🟡 Minor | 已验收 | 随 P-26 切片 |
 | [**D76**](#d76) | 跨包调用私有/`pkg` 方法未强制可见性 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 开放 | 另案（待提案） |
@@ -79,7 +79,7 @@
 | [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
 | [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
-| [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
+| [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 待验收 | `T-20261205-slice-c-3-single-pass-inst`（切片 C-3 `FC-11` 根本修复，待独立验收） |
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
@@ -103,7 +103,7 @@
 | [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D299` 同入口并修） |
 | [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
 | [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`） |
-| [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 开放 | 待排期（推导引擎重构；B2b 实测零误报） |
+| [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 待验收 | `T-20261205-slice-c-3-single-pass-inst`（切片 C-3 `TypeSetLit` 根本修复，待独立验收） |
 | [**D309**](#d309) | 检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断） | B2a 第 0 步核对（决策 Q1 选 A） | verify/decl_check/patterns.ts（`checkPatternShape`） | 🔴 Major | 已验收 | B2a（`T-20261127-jrt-strict-eq-binop`，Q1 选 A 本单修复） |
 | [**D310**](#d310) | `jrt.ts` `binopForType` 对移位运算 `<<`/`>>` 右操作数误按左操作数位宽强转（违反 `core/01 §1.4` 移位量除外） | B2b 第 0 步全仓原型扫雷（`E0339-P20.jn:20`、`E0339-P26.jn:16`） | runtime/jrt.ts `binopForType` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D311**](#d311) | `jrt.ts` `call()` / `callForType()` 未循环解开多层 `Loc` 链（`[2]dyn Tq` 数组元素外层 `Loc` 指向内层 `dyn` 胖指针 `Loc`），致方法 `self` 拿到 `Loc` | B2b 第 0 步全仓原型扫雷（E28 `r15s0/sib/sdyn/arr/*` 6 格） | runtime/jrt.ts `call` / `callForType` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
@@ -126,7 +126,7 @@
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
-| [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 开放 | 待排期（基线既有，与 S2.6-3 根因独立；可能与 `D282` 同族，待排期时并查） |
+| [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 待验收 | `T-20261205-slice-c-3-single-pass-inst`（切片 C-3 `FC-11` 根本修复，待独立验收） |
 | [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 已验收 | 已修复（根本，`T-20261202-d332-release-abort`，待独立验收） |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 已验收 | `S2.7-2`（Q1 选 A 同单关闭） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
@@ -142,7 +142,7 @@
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
-| [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
+| [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 待验收 | `T-20261205-slice-c-3-single-pass-inst`（切片 C-3 `Q1=A` / `FC-5` 根本修复，待独立验收） |
 | [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 已验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `FC-11` 根本修复，待独立验收） |
 | [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 已验收 | `T-20261205-slice-c-2-literals-shells`（切片 C-2 `Q3=A` 根本修复，待独立验收） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
@@ -202,6 +202,7 @@
 - **状态轨迹**：
   - 部分关闭（`599c78d`；S6 验收（2026-11-09，报告 §12）复核：T 6、W 98，回到 `r15-s4-accepted` 的水平，S6 准出要求满足。G1 目标未达，余量是 `callInst` / `ctorInst` / `assocAmbig` / `assocOverlap` 这一族多趟求值的归并记账，转到 b-4 之后的推导引擎重构）
   - → 已排期（2026-12-02，用户确认）：余项随切片 C“局部双向约束求解器重构”根治，须在 `M0.2.3` `C99-0` 开工前合入；结构设计卡单 [`T-20261202-slice-c-solver-design`](../handoff/T-20261202-slice-c-solver-design.md)（批次 `B-20261202-slice-c-solver-design`），实施窗口按 `S2.8-0` 盘点结果定
+  - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：删除 `context.ts` 中 `callInst`/`ctorInst`/`assocAmbig`/`assocOverlap`/`instUndet` 及 `noteCall`/`noteCtor`/`mergeArgs`/`notePrio`，移除 `decl_rules.ts` 延后结算与泛型函数值整文件补扫，重写 `post_inst.ts` 直接遍历 Core AST `e.inst`，同步清理 `probe_guard.ts`；`git grep` 0 命中，`patch_census` `decl_check*` `T: 4 → 0`、全仓 `T: 9 → 5`；自检通过，待独立验收）
 
 ### D46
 
@@ -1156,6 +1157,7 @@
 - **修法 / 关闭条件**：`new heap` 的操作数按声明处标注 `heap Vec<i64>` 下推期望类型给 `Vec.new()` 定型（或报诊断码），不得抛内部异常；补 spec_corpus 正例
 - **状态轨迹**：
   - 开放（Minor；验收线登记，基线既有，与 G-37 根因独立）
+  - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：落实设计卡 `FC-11`，`NewExpr` 向操作数单趟下推剥去 `?`/`! E` 的同域非 `dyn` 内层期望，`call_sig.ts` 为 `Vec.{new,with_capacity}`/`SlotBuf.{new,with_capacity}` 直接构造实例化 `TypeName(host, [[elem]])`；`d282_heap_vec_new.jn` 与新增正例语料 `E0345-P122.jn`（`heap`/`gc`/`handle`/`SlotBuf`/`with_capacity`/`default`）零诊断通过且 `jrt` 实跑通过；自检通过，待独立验收）
 
 ### D283
 
@@ -1511,6 +1513,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2a 第 0 步对抗探针中实测发现并经 `ledger_seq.ts` 领号登记；不改检查器以遵守 B2a 范围边界，归入 B2b / `D41` 推导引擎重构输入）
   - → B2b 实测复核维持开放（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags` 探针 `run_step0_probes.ts` §3：严格槽位与返回边界下 `<T: Numeric>` / `<T: Float>` 实例化 `i64`/`u8`/`f64`/`f32` 全量零误报，因 `rt.lit` 保持 `w === null` 经 `__tdN.name` 正确定型；本单不改检查器，留切片 C `D41` 推导引擎重构根治）
+  - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：`literals.ts` `literalTyOf` 落地 `TypeSetLit` 定型规则，类型集泛型体内经 `literalCompatCo` 通过的数值字面量提交 `e.ty = TypeName("T")`（含 `x + 1`/`x == 1`/`x.total_cmp(1)`/`-1`/`[1, x]`/`if`）；核验 `gen.ts` `literal()` 原生兼容零改动；补正例语料 `E0345-P124.jn` 与 `E47` `solver_tests.ts` #42 Core AST + `jrt` 断言；自检通过，待独立验收）
 
 ### D309
 
@@ -1850,6 +1853,7 @@
 - **修法 / 关闭条件**：泛型 `struct` 字面量字段按代入后的期望类型给 `Vec.new()` 定型（与 `D282` `new heap Vec.new()` 的期望类型传递一起排查是否同根）；关闭条件为 `k01` 零诊断通过并能运行
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.6-3` 返工复核发现，基线既有、与本单根因独立，不计入本单 `soundness_defects`）
+  - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：落实设计卡 `FC-11`，`check.ts` `ConstructExpr` 单趟求解泛型实参（过滤 `<opaque>`）、提交 `e.inst.ctor` 并在 `e.ty` 缺失或含 `<opaque>` 时同步提交实例化 `e.ty`，并将实参下推给字段；`k01_generic_struct_vecnew.jn`、`b05_generic_struct_vec.jn` 与新增正例语料 `E0345-P123.jn` 零诊断过检且 `jrt` 实跑通过；自检通过，待独立验收）
 
 ### D332
 
@@ -2040,6 +2044,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已裁定排期（2026-12-02 用户决策 `Q1` 选 A：按 `D122` 改正为报 `E0345`，随切片 C `C-3` 关闭；设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v2 已列入 `C-3` 预期差异白名单；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
+  - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：落实设计卡 `FC-5`（`Q1=A`），`operators.ts` `instantiateSig` 阻止外域占位自绑定（`T := T`），`synth.ts`/`check.ts` 抑制未定外域占位名泄露至 `e.ty` 与比较对侧，并在左侧报非 `E0312` 错误时避免对右侧 `null` 级联 `E0312`；`d347_generic_null_cmp.jn`（`f1`～`f4` 全报 `E0345`、0 `E0312`）、新增单分支语料 `E0345-N433`～`N435` 与 `E47` #43 全部验证通过；自检通过，待独立验收）
 
 ### D348
 

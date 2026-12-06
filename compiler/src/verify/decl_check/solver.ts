@@ -1492,7 +1492,7 @@ function stepInstCall(
     unifyJoin(s, inferVar(spec.retVar), exp, { span: spec.span, where: spec.label });
   }
 
-  const callInst: CallInst = {
+  const ci: CallInst = {
     recvTy: null,
     implArgs: [],
     dictArgs: resolvedArgs,
@@ -1502,7 +1502,7 @@ function stepInstCall(
   s.pendingInsts.push({
     expr: call,
     inst: {
-      call: callInst,
+      call: ci,
       ...(spec.paramModes !== undefined ? { callParamModes: spec.paramModes } : {}),
     },
   });

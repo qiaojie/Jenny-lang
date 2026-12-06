@@ -41,6 +41,12 @@
       "task_id": "T-20261205-slice-c-2-literals-shells",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-06T12:22:13.768Z"
+    },
+    {
+      "seed": 464971006,
+      "task_id": "T-20261205-slice-c-3-single-pass-inst",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-06T14:15:00.000Z"
     }
   ]
 }

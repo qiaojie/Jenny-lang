@@ -191,9 +191,10 @@
 
 经全仓 `git grep` 扫描与基线实测（`HEAD = afd58652`），预期 `impact_scan.ts` 全部可比文件中发生诊断变化的文件如下：
 
-- `expected_new_accept`（2 个）：
+- `expected_new_accept`（3 个，按第 0 步核对补充第 1 条补齐 `b05_generic_struct_vec.jn`）：
   - `docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn`：基线抛 `TyCoverageError`（`CallExpr` 缺 `ty`）→ 修复 `D282` 后零诊断通过；
   - `docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/k01_generic_struct_vecnew.jn`：基线抛 `TyCoverageError`（`ConstructExpr` 缺 `ty`）→ 修复 `D331` 后零诊断通过；
+  - `docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn`：基线抛 `TyCoverageError`（`ConstructExpr@12:22`，与 `k01` 同根 `D331`）→ 修复 `D331` 后零诊断通过；
 - `expected_other_change`（4 个，含 1 个 `D347` + 3 个 `D318` 预警）：
   - `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn`：基线仅对照 `f4` 报 `E0345 ×1` → 修复 `D347`（`Q1=A`）后 `f1`～`f4` 报 `E0345 ×4`；
   - `docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/d318b_assoc_stmt.jn`、`docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/bad_stmt.jn`、`docs/tests/2026-11-29_std_prep_assoc_fn_step0/d318_check/ok_stmt.jn`：设计卡 §5.1 第 4 项预警的不同根 `D318` 语句位探针（基线抛 `TyCoverageError`，单趟实例化收口后可能转为失败关闭 `E0348`；无论是否命中均**不关闭 `D318`**，实施后按实测在日志注记）；
@@ -204,6 +205,7 @@
   "expected_new_reject": [],
   "expected_new_accept": [
     "docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn",
+    "docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b05_generic_struct_vec.jn",
     "docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/k01_generic_struct_vecnew.jn"
   ],
   "expected_other_change": [

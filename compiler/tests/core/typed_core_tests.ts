@@ -266,7 +266,7 @@ test("S5b1-1：probeBegin/probeEnd 成对且可嵌套，probing() 只在探阶�
 test("S5b1-1：probeInvariantCheck——全文件 Expr 过探阶段后诊断/注解/记账/字段零变化", () => {
   probeInvariantCheck.on = true;
   try {
-    // 接受路径：泛型调用（instUndet/noteCall）、构造（noteCtor）、typeid（typeIdEntries）、
+    // 接受路径：泛型调用（单趟 e.inst.call）、构造（单趟 e.inst.ctor）、typeid（typeIdEntries）、
     // range 迭代、?? 与管道——覆盖效应入口最密的一类程序
     const ok = check([{ name: "t.jn", text:
       "struct Point { x: i64\n  y: i64\n}\n" +

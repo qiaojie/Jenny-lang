@@ -1,0 +1,28 @@
+// case: E0345-P122
+// spec: R03 §3.5（台账 D282 / 切片 C-3 FC-11）：NewExpr 向操作数下推内层期望类型，`new heap/gc/handle Vec.new()`、`new heap SlotBuf.new()`、`Vec.with_capacity`、`Vec.default` 单趟定型零崩溃并正常执行
+// expect: -
+// mode: run
+// milestone: M5
+
+fn check_new_vec() -> i64 {
+  var h: heap Vec<i64> = new heap Vec.new()
+  h.push(10)
+  h.push(20)
+  var g: gc Vec<i64> = new gc Vec.new()
+  g.push(30)
+  var hd: handle(own) Vec<i64> = new handle Vec.new()
+  var sb: heap SlotBuf<i64> = new heap SlotBuf.new(4)
+  var hcap: heap Vec<i64> = new heap Vec.with_capacity(4)
+  hcap.push(5)
+  var hdef: heap Vec<i64> = new heap Vec.default()
+  hdef.push(7)
+  val n1: i64 = h.len().as<i64>()
+  val n2: i64 = g.len().as<i64>()
+  val n3: i64 = hcap.len().as<i64>()
+  val n4: i64 = hdef.len().as<i64>()
+  return n1 + n2 + n3 + n4 + h[0] + g[0] + hcap[0] + hdef[0]
+}
+
+test "D282 new heap/gc/handle Vec.new and SlotBuf.new" {
+  assert(check_new_vec() == 57)
+}

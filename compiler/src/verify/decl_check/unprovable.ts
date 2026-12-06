@@ -24,7 +24,8 @@ import {
   okWant,
   expandTypeAlias,
   knownName,
-  noteCall,
+  writeCallInst,
+  reportUndetInst,
   tyNoteKey,
   extSourceOf,
   type DeclCheckCtx,
@@ -173,10 +174,8 @@ export const reportUnprovable = (dc: DeclCheckCtx, want: TypeExpr | null, e: Exp
   }
   if (pr === "gated") { skip("E0345", "gated", `${siteOf(e.span)} [${dc.state.lastGatedOwner}]`); effect(() => dc.ledger.gatedPending.push({ span: e.span, where })); return; }
   if (pr === "reported" && errReportedAt(dc, e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
-  // R8：本表达式已发实体级诊断（E0339/E0515 等）→ 不再级联 E0348 能力缺口
+  // 本表达式已发实体级诊断（E0339/E0515/E0518 等）→ 不再级联 E0348 能力缺口
   if (errReportedAt(dc, e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
-  // R9-M1：多候选关联函数调用点的 E0518 在结算时报（或被另一趟按期望类型消解），不级联 E0348
-  if (dc.ledger.assocAmbig.has(e)) { skip("E0348", "reported", siteOf(e.span)); return; }
   if (literalOnly(e) || literalValued(e)) {
     const w = okWant(dc, want); // D106：目的地是 `T ! E` 时数值位按 `T` 判（`return 1 + 1` 进 `u8 ! E`）
     // 纯标量/字面量值表达式 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判；容器字面量（[1,2]、(1,2)）不得进标量数值位
@@ -225,8 +224,9 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
       diag(dc, E0345, `${where}：泛型函数 \`${e.name}\` 有 ${fd.params.length} 个形参，期望的 fn 类型有 ${w.params.length} 个`, e.span);
     return;
   }
-  const args = instantiateSig(dc, e.span, e.name, fd.typeParams, undefined, fd.params.map((p) => p.type), w.params, fd.ret?.type ?? null, w.ret.type);
-  // 期望类型里还带着外层泛型被调的占位形参（`ap(szv, n)` 早一趟 ap 的 T 未定）——按占位计，让位给实解
+  const inst = instantiateSig(dc, e.span, e.name, fd.typeParams, undefined, fd.params.map((p) => p.type), w.params, fd.ret?.type ?? null, w.ret.type);
+  const args = inst.args;
+  // 期望类型里还带着外层泛型被调的占位形参时视为未定，单趟直接报 E0345
   const unknownIn = (t: TypeExpr): boolean => {
     const x = expandTypeAlias(dc, t) ?? t;
       if (x.kind === "TypeName") {
@@ -242,9 +242,9 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
     ];
     return sub.some(unknownIn);
   };
-  const undet = dc.ledger.instUndet.map((u, i) => u || unknownIn(args[i]!));
-  noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: args, recvDicts: false }, undet, want);
-  if (undet.some((x) => x)) return;
+  const undet = inst.undet.map((u, i) => u || unknownIn(args[i]!));
+  if (reportUndetInst(dc, e, undet)) return;
+  writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: args, recvDicts: false });
   const same = (a: TypeExpr | null, b: TypeExpr | null): boolean =>
     tyNoteKey(a === null ? null : expandTypeAlias(dc, a) ?? a) === tyNoteKey(b === null ? null : expandTypeAlias(dc, b) ?? b);
   const VOID: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr;

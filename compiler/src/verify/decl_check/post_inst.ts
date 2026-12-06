@@ -929,25 +929,9 @@ export function checkPostInstantiation(
 
 /**
  * 模块结算阶段统一复查全部调用、构造与泛型算符实例化（由 `decl_rules.ts:settleModuleChecks` 调用）。
+ * 设计卡 §3.4（退役 D41 四表）：单次 AST 遍历直接消费 Core 节点已落盘的 `e.inst?.call` / `e.inst?.ctor`。
  */
 export function settlePostInstantiations(dc: DeclCheckCtx, isBoxable: (ty: TypeExpr) => boolean): void {
-  // 1) 全部调用 / 泛型函数作值实例化（自由函数、模块限定函数、impl 方法含非泛型方法、关联函数）
-  for (const [e, noted] of dc.ledger.callInst) {
-    if (noted.ph?.some((x) => x)) continue;
-    const target = resolveCallTargetForInst(dc, e, noted.v, (t) => t);
-    if (target !== null) {
-      checkPostInstantiation(dc, target, e.span, undefined, isBoxable);
-    }
-  }
-  // 2) 全部推断实参的泛型构造 / 变体构造实例化
-  for (const [e, noted] of dc.ledger.ctorInst) {
-    if (noted.ph?.some((x) => x)) continue;
-    const ctorTy = resolveCtorInstType(dc, e, noted.v);
-    if (ctorTy !== null) {
-      checkPostInstantiation(dc, { kind: "type", type: ctorTy }, e.span, undefined, isBoxable);
-    }
-  }
-  // 3) 泛型 impl 上的用户算符（BinaryExpr / UnaryExpr / IndexExpr，设计卡 FC-8）
   const checkOpRecv = (recv0: TypeExpr | undefined, op: string, arity: 1 | 2, span: SourceSpan): void => {
     if (recv0 === undefined) return;
     const r1 = recv0.kind === "TypeRef" && recv0.ctor === "heap" ? recv0.inner : recv0;
@@ -976,26 +960,44 @@ export function settlePostInstantiations(dc: DeclCheckCtx, isBoxable: (ty: TypeE
       isBoxable,
     );
   };
-  const walkOps = (node: unknown): void => {
+  const walkInstAndOps = (node: unknown): void => {
     if (node === null || node === undefined || typeof node !== "object") return;
     if (Array.isArray(node)) {
-      for (const it of node) walkOps(it);
+      for (const it of node) walkInstAndOps(it);
       return;
     }
     const rec = node as Record<string, unknown>;
-    if (rec.kind === "BinaryExpr") {
-      const be = node as Extract<Expr, { kind: "BinaryExpr" }>;
-      checkOpRecv(be.left.ty, be.op, 2, be.span);
-    } else if (rec.kind === "UnaryExpr") {
-      const ue = node as Extract<Expr, { kind: "UnaryExpr" }>;
-      if (ue.op === "-" || ue.op === "~") checkOpRecv(ue.operand.ty, ue.op, 1, ue.span);
-    } else if (rec.kind === "IndexExpr") {
-      const ie = node as Extract<Expr, { kind: "IndexExpr" }>;
-      checkOpRecv(ie.target.ty, "[]", 2, ie.span);
+    if (typeof rec.kind === "string" && rec.kind.endsWith("Expr")) {
+      const expr = node as Expr;
+      // 1) 调用 / 泛型函数作值实例化（未定节点在单趟期已报 E0345 且不写入 e.inst，天然零占位）
+      if (expr.inst?.call !== undefined) {
+        const target = resolveCallTargetForInst(dc, expr, expr.inst.call, (t) => t);
+        if (target !== null) {
+          checkPostInstantiation(dc, target, expr.span, undefined, isBoxable);
+        }
+      }
+      // 2) 推断实参的泛型构造 / 变体构造实例化
+      if (expr.inst?.ctor !== undefined && expr.inst.ctor.length > 0) {
+        const ctorTy = resolveCtorInstType(dc, expr, expr.inst.ctor);
+        if (ctorTy !== null) {
+          checkPostInstantiation(dc, { kind: "type", type: ctorTy }, expr.span, undefined, isBoxable);
+        }
+      }
+      // 3) 泛型 impl 上的用户算符（BinaryExpr / UnaryExpr / IndexExpr，设计卡 FC-8）
+      if (rec.kind === "BinaryExpr") {
+        const be = node as Extract<Expr, { kind: "BinaryExpr" }>;
+        checkOpRecv(be.left.ty, be.op, 2, be.span);
+      } else if (rec.kind === "UnaryExpr") {
+        const ue = node as Extract<Expr, { kind: "UnaryExpr" }>;
+        if (ue.op === "-" || ue.op === "~") checkOpRecv(ue.operand.ty, ue.op, 1, ue.span);
+      } else if (rec.kind === "IndexExpr") {
+        const ie = node as Extract<Expr, { kind: "IndexExpr" }>;
+        checkOpRecv(ie.target.ty, "[]", 2, ie.span);
+      }
     }
     for (const [k, val] of Object.entries(rec)) {
-      if (!NON_CHILD_KEYS.has(k)) walkOps(val);
+      if (!NON_CHILD_KEYS.has(k)) walkInstAndOps(val);
     }
   };
-  walkOps(dc.in.file.items);
+  walkInstAndOps(dc.in.file.items);
 }
