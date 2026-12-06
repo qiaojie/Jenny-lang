@@ -29,6 +29,12 @@
       "task_id": "T-20261205-slice-c-2-literals-shells",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-06T10:49:54.353Z"
+    },
+    {
+      "seed": 464971004,
+      "task_id": "T-20261205-slice-c-2-literals-shells",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T11:44:31.064Z"
     }
   ]
 }
