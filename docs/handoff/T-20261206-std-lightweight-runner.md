@@ -96,3 +96,21 @@
 5. 导出副本上执行至少 **3 刀撤回变异**并记入任务日志：① 撤回非 `accepting` 禁挂 `--holdout` 门控（`std_test_test.ts` 变红）；② 撤回规模探针 `StepLimit` 不阻断退出码（改为返 `1`，`std_test_test.ts` 变红）；③ 撤回 `C4` 反向依赖联调（下游破损仍返 `0`，`std_test_test.ts` 变红）；
 6. `node compiler/tools/docs_audit.ts --all` 与 `node tools/preflight.ts --task T-20261206-std-lightweight-runner --base develop` 均退出码 `0`。
 7. **独立验收线收尾**：结论为“已验收”时，按新规则顺手勾选 [`docs/plan/todo.md`](../plan/todo.md) §4.4 中的“切片 `B`”对应待办行。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-06）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【补触点·禁止复制】collectRunFiles（compiler/src/jenny_cli.ts:245）是未导出的私有函数，D324 FC-6 已把它定为 check 与 run 共用的唯一装载清单入口，runner.ts 和 revdeps.ts 不得复制这段逻辑。有两种做法：在 jenny_cli.ts 原地加 export（需要时把 RUN_NOT_PASS 一并导出，用来判定“非通过”种类，jenny_cli.ts 导入时没有副作用，可以直接 import）；或者把它迁到 check_file.ts 导出，再让 jenny_cli.ts 改为导入。两种都不改行为，符合 implementation_sop §4.3 的连带修复门槛。jenny_cli.ts 补进触点表，并在任务日志里注明它同属 E16X_FULL_TRIGGERS。
+- 【外部探针装配口径·必补】验收线实测：/tmp 下一个无清单探针 import std.math 后调用 math.abs_i64，jenny check 零诊断，但 jenny run 只装载探针本身，判成 fail；在进程内 load 时把 inputs 设为“探针 + library/std/math/mod.jni + mod.jn”就能通过，ld.fileModKeys 也把目标两侧映射为 std.math。因此 --scale-probe 和 --holdout 的装配要写明三点。① inputs 取 collectRunFiles(targetJni).files 并上探针文件，按 resolve 后的路径去重。② load 用目标模块的包；如果需要另作处理，在日志里记下实测依据。③ 只统计 ld.tests 里 site 属于探针文件的用例，否则目标蓝图自带的测试会混进 holdout_total、holdout_passed 和规模点，抬高 holdout_pass_rate、掩盖 overfit_gap。
+- 【补探针维度】std_test_test.ts 组 1 至少要有一个探针放在迷你包目录之外，模拟 benchmarks/std_probes/ 的布局。组 6 真实仓库 E2E 除了现有断言，还要断言 math_scale 各规模点 kind === "pass"、每个点的 targetInclusive.t2.abstractSteps > 0、scale_class 正常算出（不能因为点失败落到 unclassified）。holdout 断言 holdout_total 只等于留出文件里的用例数。建议加第 4 刀撤回变异：去掉“按探针文件过滤 ld.tests”，组 1 应变红。
+- 【规模点非超时失败】规模探针的点如果是 fail、violation、unrunnable 等非 timeout 结果，要逐点记录 kind，不计入方案 §3.4 的“有效通过规模点数”，也不进 OLS。按 Q2 旁路纯记录的原则，退出码仍为 0；这条写进 tools/README 的 std_test 节。
+- 【报告字段对齐方案 §5.1】这样 Orch-Std-4 归并时不用转换。c1_static 用 errors、warnings、gc_forbid_ok、disallowed_effects、safe_sites、unsafe_sites，后两项是计数，清单可以另放 *_list。c2_correctness 用 blueprint_total、blueprint_passed、holdout_ran、holdout_total、holdout_passed、overfit_gap。c3_safety 用 leaks、violations、faults、minor_events。c4_revdeps 在 checked、passed、failed、all_passed 之外，再加 checked_modules（相对路径列表）。c5_profile 和 m3_static 按交接单命名；它们与 §5.1 里 c5_jrt_reference、m3_conciseness 的对应关系写进 tools/README。
+- 【效果门禁口径·按更具体条文裁断】交接单 §1.1 第 2 条明确只禁 IO、FileSystem、Net、Env、Process、Unsafe 六项。CAP_TAGS 里还有 Lock，但 effect_inferencer 目前没有任何地方会产生它。disallowedEffects 的门禁集合限定为这六项，减去 --allow-effects；Lock 只进 inferredEffects 记账，不拦截，不扩大门禁范围。
+- 【答复确认项 1】同意 unsafeSites 全 AST 计数，加 inferredEffects 里的 Unsafe 能力，两道防线并存。附加要求如下。R16 没有登记 @unsafe，写出来已经会触发 E0112 错误，C1 本身就会以 errors>0 拦下；README 只能把 unsafeSites 写成工具层的纵深计数，不能写成语言特性。--allow-unsafe 只放行 unsafeSites 这一项，不能放行 E0112 等错误（errors === 0 仍然必须满足）。Unsafe 能力（import c）由 --allow-effects Unsafe 放行，和 --allow-unsafe 分开，README 写明。自测锁要单独断言 unsafe_sites>0 这个失败原因。
+- 【答复确认项 2】同意顶层和 c5_profile 的字段集（与上面字段对齐条一起执行）。多测试聚合时，memoryDomain 取峰值快照，localityScore 按累加后的 L1–L4 重算，PERF_* 逐测判定；这三条口径写进 README，并注明只供参考、纯记录。
+- 【答复确认项 3】同意。补两点：① package.ts:617 解析模块时跳过 jenny_test 段，所以下游只在测试段里导入目标的情况不会进 RevDeps，README 要注明这个已知边界；② std 根模块同时有 mod.jni 和 mod.jn，C4 用配对检查覆盖两侧，日志不要只写 mod.jni。验收线实测，loadPackage(library/std/math/mod.jni) 会装载全部 8 个模块，pkg.edges 里只有根模块 std 依赖 std.math。
+- 【答复确认项 4】同意 fnKey 去掉 ~ 后缀归一化再匹配。补探针维度：加一个方法用例（ImplDecl 方法），核实 topFunctions 里方法的 fnKey 格式和 FnSignatureSummary.name（Type.method）对得上；某个测试没有匹配到任何目标函数时，不触发 PERF_ALLOC_IN_PURE_VIEW。
+- 【答复确认项 5】同意 targetModKeys 按目标模块路径查 ld.fileModKeys。探针装配按上面第 2 条执行。默认探查 benchmarks/std_probes/<mod>_scale.jni 时，路径以仓库根为基准，建议由工具自身位置推出，而不是 process.cwd()：编排器在 preflight 的 cwd 是 worktree，在 accepting 的 cwd 是导出目录，两者都是仓库根，但不应依赖这一点。示范探针 math_scale.jni 会被 regress E36 第 2 遍、ty_audit 和 zero_diff 扫到，提交态这些项要全绿，单元数变化记进日志。
+- 【答复确认项 6】同意规模点逐点独立 load。蓝图和留出测试的重建条件只用确定性规则：出现 timeout 就为后续测试重建 Loaded。删掉“已耗步数超过预算一半”这种启发式条件，避免结果随用例顺序漂移。
+- 【std_test_cmd 衔接】tools/README 要写明推荐模板 node tools/std_test.ts {target_module} --stage {stage}。要说明模板由 preflight 和 accepting 共用，不能写死 --holdout，留出探针怎么注入等 Orch-Std-4 接线时定。位置参数缺省时可以回退读环境变量 JENNY_STD_TARGET_MODULE（编排器已注入），和 --stage 回退读 JENNY_STD_STAGE 对称；两者都缺时报用法错误，退出 1。
