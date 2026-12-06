@@ -7,6 +7,6 @@
   "compilerOptions": {
     "typeRoots": ["../compiler/node_modules/@types"]
   },
-  "include": ["./*.ts", "./lib/**/*.ts", "./orchestrator/**/*.ts", "./tests/**/*.ts"],
+  "include": ["./*.ts", "./lib/**/*.ts", "./orchestrator/**/*.ts", "./std_test/**/*.ts", "./tests/**/*.ts"],
   "exclude": ["vscode-jenny/**", "node_modules"]
 }
