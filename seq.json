@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 390,
+    "D": 391,
     "T": 19,
     "G": 59,
     "AF": 1,
@@ -795,6 +795,14 @@
       "task": "T-20261206-p12v2-runtime-arch-revision",
       "at": "2026-12-06T13:42:42.633Z",
       "note": "P-12 v2 B.5#3 R15§4 FAULT_DURING_TEARDOWN and GC_CYCLE_LEAK_DETECTED status mismatch"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D391"
+      ],
+      "task": "T-20261205-slice-c-3-single-pass-inst",
+      "at": "2026-12-06T15:15:38.216Z"
     }
   ]
 }
