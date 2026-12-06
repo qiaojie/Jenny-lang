@@ -1,7 +1,7 @@
 # P-39：自定义容器扩展性闭环——定容内联缓冲 `InlineBuf<T, N>`、消费迭代协议 `into_iterate` 与逻辑持有标记 `Phantom<T>` 提案
 
 - **编号**：P-39
-- **状态**：待定点复核（**`v1.1`，2026-12-06 按独立评审闭环修订并录入用户 `R-1`/`R-5`/`R-6` 裁定**：逐条落实[附录 A](#附录-a独立评审claude-acceptance2026-12-06) 独立评审的 `3` Major / `4` Minor 意见及用户同日拍板的推荐 `A` 裁定——① §3.1.3 `SmallVec` 改写为经现行检查器与 `jrt` 实测通过的结构体布局，并顺带检出登记基线常量泛型方法查找缺陷 [`D386`](../../../ledger/compiler.md#d386)；② `InlineBuf` 拆分为 `push`/`insert -> void`（满容报 `BAD_LENGTH` 防静默丢元素）与复用 `SlotPut<T>` 的 `try_push`/`try_insert`（彻底消除 `T = U?` 嵌套可空歧义）；③ `Phantom<T: NonView>` 协同 [`P-02 v3.1`](./c_ffi_and_domain_boundary_completion_proposal.md) `raw` 内层 `NonView` 规则与 `ptr_write_own` 的 `¬MayContainStrongGc` 硬门禁（`E0613` + `jrt` `[FFI_UNTRACED_GC_REF]`）构成双层 GC 防线，完整对账见[附录 B](#附录-bv11-独立评审修订对账与用户裁定记录2026-12-06)）
+- **状态**：✅ **已整案拍板（`v1.2`，2026-12-06；待分 `P39-1`～`P39-3` 三步正交落地）**——① `v1.1` 落实首轮[独立评审](#附录-a独立评审claude-acceptance2026-12-06)及用户 `R-1`/`R-5`/`R-6` 裁定，见[附录 B](#附录-bv11-独立评审修订对账与用户裁定记录2026-12-06)；② `v1.2` 落实[定点复核](#附录-cv11-定点复核claude-acceptance2026-12-06)同步修订（`E0613` 覆盖全部 6 个裸内存值/视图原语、`SmallVec.push` 换为真实后置契约 `ensures self.len() >= 1`），并对 `P39-Q1`～`Q7` 全项拍板定案，完整对账与拍板记录见[附录 D](#附录-dv12-定点复核修订对账与整案拍板结论2026-12-06)
 - **级别**：A 级语言与内建底座扩展（补齐用户与标准库在纯安全层及未来 `Unsafe` 层编写一等容器的三块正交原语，不改参数三态、不引入 `&'a T` 生命周期参数）
 - **优先级**：**P1**（`v0.3` 标准库高性能容器与 `v0.4` `C02` 底层扩展前置拼图）
 - **建议实施阶段**：分三步正交推进——第 1 步 `InlineBuf<T, N>` 入 `v0.3`（`std` 进阶容器阶段）；第 2 步 `into_iterate(own self)` 随 [`P-23`](./builtin_iteration_declaration_proposal.md) 第 3～5 步（用户 `iter fn` 开放）同批落地；第 3 步 `Phantom<T>` 随阶段 4 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md)（`raw T` 与 `C02` 转正）同批落地
@@ -57,7 +57,7 @@ Jenny 在 `v0.2` 通过第 0 层内建槽位缓冲 **`SlotBuf<T>`**（[`R05` §7
 2. **保 B（L0 静态内存安全公理与 `K4-I1` 谓词封闭不变式 100% 闭合）**：
    - `InlineBuf<T, N>` 在编译期与运行期严格维护**前缀初始化不变量 `0 <= len <= N`**：切片投影、下标访问、析构与 GC 复合根扫描均严格限制在已初始化前缀 `[0, len)` 内，从构造上杜绝读取未初始化内存（`READ_UNINIT`）与 GC 误扫垃圾字节；
    - `into_iterate(own self)` 在循环中途 `break` / `return` / `?` / `raise` 退出时，由被内联展开的生成器局部作用域按 LIFO 确定性析构全部尚未产出的残余元素，守恒 $\Omega_1$；
-   - `Phantom<T: NonView>` 将逻辑持有的元素类型 `T` 纳入编译器结构归纳，使声明了 `Phantom<T>` 的 `Unsafe` 容器自动继承 `T` 的所有权分类、`DropEff(T)`、`Send`/`Sync`、`DomainBound(T)`、`TreeOnly(T)` 与 `MayContainStrongGc(T)`（定义 `drop` 时在容器实例化点即触发 `E0213`），并与 [`P-02 v3.1`](./c_ffi_and_domain_boundary_completion_proposal.md) §4.3 底层写入原语 `ptr_write_own` 的 `¬MayContainStrongGc(T)` 硬门禁（`E0613`）及 `jrt` `[FFI_UNTRACED_GC_REF]` 组成双层防线，即使作者漏写 `Phantom<T>` 也在写入点静态拦死强 `gc` 引用进入未追踪裸内存。
+   - `Phantom<T: NonView>` 将逻辑持有的元素类型 `T` 纳入编译器结构归纳，使声明了 `Phantom<T>` 的 `Unsafe` 容器自动继承 `T` 的所有权分类、`DropEff(T)`、`Send`/`Sync`、`DomainBound(T)`、`TreeOnly(T)` 与 `MayContainStrongGc(T)`（定义 `drop` 时在容器实例化点即触发 `E0213`），并与 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) §4.3 全部 6 个裸槽/裸切片桥接原语（`ptr_write_own`、`ptr_read_own`、`slice_from`、`mut_slice_from`、`borrow_slice`、`borrow_mut_slice`）的 `¬MayContainStrongGc(T)` 硬门禁（`E0613`）及 `jrt` `[FFI_UNTRACED_GC_REF]` 组成双层防线，即使作者漏写 `Phantom<T>` 也在一切裸读写与视图投影入口静态拦死强 `gc` 引用进入未追踪裸内存。
 3. **C（运行期零额外分配与缓存局部性）作为实现期优化目标**：
    - `InlineBuf<T, N>` 在 C99 后端降级为宿主栈或外层结构体内的内联字节块 `{ ptrdiff_t len; union { uint8_t uninit; T slot; } data[N]; }`（零堆分配、单缓存行紧致布局为**目标值（待实测）**）；
    - `into_iterate(own self)` 经编译期原位展开消除独立迭代器堆分配（零闭包/状态机装箱开销为**目标值（待实测）**）；
@@ -196,14 +196,22 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
         return SmallVec { inline_buf: own ib, heap_buf: own hb, spilled: false }
     }
 
+    pub fn len(self) -> isize {
+        if self.spilled {
+            return self.heap_buf.len()
+        }
+        return self.inline_buf.len()
+    }
+
     pub fn push(mut self, own item: T) -> void
-        ensures self.spilled || !self.spilled
+        ensures self.len() >= 1
     {
         if self.spilled {
             self.heap_buf.push(own item)
         } else {
             val put: SlotPut<T> = self.inline_buf.try_push(own item)
             if put is SlotPut.Full(own overflow) {
+                // 示意写法：逐项移出内联槽转入堆 Vec（生产 std 实现可配批量排水辅助方法做 O(N) 搬移）
                 while !self.inline_buf.is_empty() {
                     val elem: T = self.inline_buf.remove(0)
                     self.heap_buf.push(own elem)
@@ -299,9 +307,9 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 1. **`DropEff` 两条通路的互补职责与集合幂等性**：
    - 在 [`R04` §5.4](../reference/04_errors_and_effects.md) 中，`DropEff(S)` 是能力标签的**有限集合**（$\text{DropEff}(S) = \text{Effects}(S.\text{drop}) \cup \bigcup \text{DropEff}(\text{字段})$），集合并集满足严格幂等律（$A \cup A = A$），因此 `Phantom<T>` 与 [`P-02 v3.1`](./c_ffi_and_domain_boundary_completion_proposal.md) §4.3 的 `ffi.drop_in_place<T>`（`drops = "T"`）同时存在时**绝不会重复计入**；
    - 二者职责正交互补：**`Phantom<T>`** 保障容器在作用域出口/`drop`/覆写时的类型级 `DropEff(T)` 传导（即使 `RawBuf.drop` 直接调外部 C 销毁函数而未调 `ffi.drop_in_place` 也不会漏标）；**`ffi.drop_in_place<T>`** 则覆盖 `clear(mut self)`、`truncate(mut self)` 等不销毁容器本身但原位析构元素的普通方法！
-2. **防止未追踪裸内存藏匿强 `gc` 引用的双层防线（`R-1 = A`、`R-5 = A` 协同闭环）**：
-   - 同步 [`P-02 v3.1`](./c_ffi_and_domain_boundary_completion_proposal.md) `R-1 = A` 裁定后，`raw(mut) T` 的内层约束为 `NonView`，因此 `struct RawVec<T: NonView> { ptr: raw(mut) T, _m: Phantom<T> }` 对 `gc Node` 及含 `gc` 字段的值类型 `struct GcWrap { g: gc Node }` 在定义处均良构；
-   - **第一层（底层写入原语强制门禁，不依赖容器作者自觉写 `Phantom<T>`）**：按 `R-5 = A` 裁定，`P-02 v3.1` §4.3 在裸槽位写入/读取原语 `std.ffi.ptr_write_own<T>` / `ptr_read_own<T>` 上直接强制要求 **`¬MayContainStrongGc(T)`**（违者静态报 `E0613_GC_REF_IN_RAW_MEMORY`），并在 `jrt` `ForeignShadowArena` 配套 **`[FFI_UNTRACED_GC_REF]`** 动态检出预言机——即便作者漏写了 `_m: Phantom<T>`，在调用写入原语处也会被静态拦截；
+2. **防止未追踪裸内存藏匿强 `gc` 引用的双层防线（`R-1 = A`、`R-5 = A` 协同 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 闭环）**：
+   - 同步 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) `R-1 = A` 裁定后，`raw(mut) T` 的内层约束为 `NonView`，因此 `struct RawVec<T: NonView> { ptr: raw(mut) T, _m: Phantom<T> }` 对 `gc Node` 及含 `gc` 字段的值类型 `struct GcWrap { g: gc Node }` 在定义处均良构；
+   - **第一层（全通道裸槽/裸切片原语强制门禁，不依赖容器作者自觉写 `Phantom<T>`）**：按 `R-5 = A` 与 `P-02 v3.2` §4.3，`std.ffi` 的全部 **6 个裸内存值/视图桥接原语**（`ptr_write_own`、`ptr_read_own`、`slice_from`、`mut_slice_from`、`borrow_slice`、`borrow_mut_slice`）统一强制要求 **`¬MayContainStrongGc(T)`**（违者静态报 `E0613_GC_REF_IN_RAW_MEMORY`），并在 `jrt` `ForeignShadowArena` 配套 **`[FFI_UNTRACED_GC_REF]`** 动态检出预言机——即便作者漏写了 `_m: Phantom<T>`，无论是直接调 `ptr_write_own` 还是试图经 `mut_slice_from` / `borrow_mut_slice` 投影切片再下标赋值，均在原语调用/实例化处被静态拦死；
    - **第二层（声明了 `Phantom<T>` 时的容器类型级提前拦截）**：一旦容器声明了 `_m: Phantom<T>` 与 `pub fn drop(own self)`，当实例化为 `RawVec<gc Node>` 或 `RawVec<GcWrap>` 时，因 `MayContainStrongGc(Phantom<T>) = true` 传染给 `RawVec<T>`，在容器类型实例化点即提前触发既有 **`E0213_DROP_HOOK_ON_GC_TYPE`** 予以拒绝。
 
 ---
@@ -319,7 +327,7 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 | **P5** | 自定义容器实现 `into_iterate(own self)` 支持 `for own` | `Bag<heap i64>` 实现 `pub iter fn into_iterate(own self) -> heap i64`，调用 `for own x in own bag { if ... { break } }` | `iter fn` 报 `E0109`；`for own` 报 **`E0345`** | `check` **0 诊断**；`jrt` 执行 `break` 提前退出时，已产出元素在循环体内消费，未产出的残余槽位随 `__iter_self` 出口自动析构，零 `[LEAK]` / 零 `[DOUBLE_DROP]` |
 | **N3** | 借用生成器 `iter fn (self)` 内误写 `yield own` | `pub iter fn iterate(self) -> heap Node { yield own self.buf[0] }` | `E0109` | 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**（`yield own` 仅限 `own self` 消费生成器） |
 | **P6** | `Phantom<T>` 传导析构效果 `DropEff(T)` | 纯模块 `pure_mod` 持有 `RawBox<FileCloser>`（字段含 `Phantom<FileCloser>`，`FileCloser.drop` 具 `FileSystem` 效果） | — | `check` 准确报 **`E0204_EFFECT_GRANT_VIOLATION`**（`DropEff` 经 `Phantom<T>` 传导） |
-| **N4** | 裸指针容器装入强 `gc` 类型（含 `GcWrap` 值结构与漏写 `Phantom<T>` 场景） | ① `RawVec<T: NonView> { ptr: raw(mut) T, _m: Phantom<T> }` 定义 `drop`，实例化 `RawVec<GcWrap>` 或 `RawVec<gc Node>`；② 漏写 `Phantom<T>` 调 `ffi.ptr_write_own(dst, own gw)` | — | ① 因 `raw` 内层为 `NonView`（`R-1 = A`），实例化点经 `Phantom<T>` 准确报 **`E0213_DROP_HOOK_ON_GC_TYPE`**；② 写入原语处报 **`E0613_GC_REF_IN_RAW_MEMORY`**（`jrt` 另配 `[FFI_UNTRACED_GC_REF]`） |
+| **N4** | 裸指针容器装入强 `gc` 类型（含 `GcWrap` 值结构与漏写 `Phantom<T>` 场景） | ① `RawVec<T: NonView> { ptr: raw(mut) T, _m: Phantom<T> }` 定义 `drop`，实例化 `RawVec<GcWrap>` 或 `RawVec<gc Node>`；② 漏写 `Phantom<T>` 调 `ffi.ptr_write_own` 或 `ffi.mut_slice_from` | — | ① 因 `raw` 内层为 `NonView`（`R-1 = A`），实例化点经 `Phantom<T>` 准确报 **`E0213_DROP_HOOK_ON_GC_TYPE`**；② 裸槽或裸切片投影原语处报 **`E0613_GC_REF_IN_RAW_MEMORY`**（`jrt` 另配 `[FFI_UNTRACED_GC_REF]`） |
 
 ---
 
@@ -366,17 +374,17 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 
 ---
 
-## 8. 待裁定项（`P39-Q1`～`Q7`）
+## 8. 拍板裁定总表（`P39-Q1`～`Q7`，2026-12-06 全项拍板定案）
 
-| 编号 | 议题 | 选项与分析 | 推荐方案 |
+| 编号 | 议题 | 选项与分析 | 拍板结论（2026-12-06） |
 | :---: | :--- | :--- | :--- |
-| **`P39-Q1`** | 定容内联连续缓冲的类型命名 | **A. `InlineBuf<T, const N: isize>`**（与 `SlotBuf<T>` 对称体现“底层内建槽位底座”，把面向终端用户的 `ArrayVec` / `SmallVec` 名字留给 `std.collections` 封装）<br>**B. `ArrayVec<T, const N: isize>`**（直接在 `builtin` 用最终集合名） | **推荐 A（`InlineBuf`）**：保持第 0 层 `builtin` 只放最小机制底座、第 1 层 `std.collections` 放完整丰富 API 的分层纪律（与 `SlotBuf` → `HashMap`/`LruCache` 一致） |
-| **`P39-Q2`** | `InlineBuf` 满容压入/插入的签名约定 | **A（`R-6 = A` 已由用户 2026-12-06 裁定）：双入口拆分**——`push`/`insert -> void`（满容报 `BAD_LENGTH`，对齐 `Vec.push` 肌肉记忆、绝不因丢弃返回值静默析构元素）+ `try_push`/`try_insert -> SlotPut<T>`（复用现行 `slots.jni` `SlotPut.Placed(idx) / Full(item)`，零新类型且对 `T = i64?` 完全无歧义；`insert`/`try_insert` 均先查 `0 <= index <= len()` 越界报 `INDEX_OUT_OF_BOUNDS` 再判容量）<br>**B. 仅提供 `try_push` 或旧版返回 `T?`** | **已裁定 A（`R-6`）**：彻底消除语句调用无声丢数据隐患与嵌套可空 `(U?)?` 歧义，且零新增枚举类型 |
-| **`P39-Q3`** | `InlineBuf<T, N>` 在 `T: TrivialCopy` 时的所有权分类 | **A. 恒为 `UniqueMove`**（与 `Vec<T>` / `SlotBuf<T>` 一致；`T: Clone` 时实现 `Clone`）<br>**B. 当 `T: TrivialCopy` 时自动成为 `TrivialCopy`** | **推荐 A（恒为 `UniqueMove`）**：如 §3.1.1 推演，若选 B，`InlineBuf<i64, 8>` 的只读方法 `self` 将变为被调方帧副本，导致外层包装器 `as_slice(self) -> []T` 在 `T = i64` 时触发 `E0207` 悬垂报错，破坏泛型一致性 |
-| **`P39-Q4`** | 是否同步维持“用户 `@operator("[]")` 不开放返回 `UniqueMove` 位置” | **A. 维持现行边界**：`index_place` 仅限第 0 层线性序列内建（`Vec`/`[N]T`/`[]T`/`mut []T`/`SlotBuf`/`InlineBuf`），用户自定义容器对 `UniqueMove` 元素统一采用 `with` / `modify` 闭包借用（`P-36` `R-Map-5`）<br>**B. 另行探索受限位置返回语法** | **推荐 A**：守住无 `'a` 生命周期参数与低心智负担底线 |
-| **`P39-Q5`** | 消费式迭代协议方法命名与绑定范围 | **A. `pub iter fn into_iterate(own self) -> Elem`**，统一承接 `for own x in own c` 与元组解构 `for own (k, v) in own c`<br>**B. 复用同名重载 `pub iter fn iterate(own self)`** | **推荐 A（`into_iterate`）**：Jenny 不支持按接收者模式 `self` vs `own self` 重载同名方法（`E0317`），独立命名 `into_iterate` 与 Rust `IntoIterator` 直觉对齐且与 `iterate(self)` 零冲突 |
-| **`P39-Q6`** | `Phantom<T>` 的类型形参约束范围 | **A. 无约束 `Phantom<T>`**<br>**B. 限定 `Phantom<T: NonView>`**（0B 标记无法承载视图 `Origin` 来源，`v1` 先锁死 `NonView`，待未来有真实借用标记需求再另议） | **推荐 B（`Phantom<T: NonView>`）**：采纳独立评审 Minor 1，消除来源为空的虚假 0B 视图载体 |
-| **`P39-Q7`** | `Phantom<T>` 的归属层级 | **A. 归属第 0 层 `builtin`（`marker.jni`）**，免导入全局可用（或由 `std.mem` 重导出别名）<br>**B. 仅放 `std.mem`（仍标白盒属性）** | **推荐 A**：`Phantom<T>` 的全谓词透明归纳与 `0B` 布局属于类型系统原语，放在 `marker.jni` 与 `NonView` / `Boxable` 同层最正交，不引入额外 `WHITE_BOX` 特判表 |
+| **`P39-Q1`** | 定容内联连续缓冲的类型命名 | **A. `InlineBuf<T, const N: isize>`**（与 `SlotBuf<T>` 对称体现“底层内建槽位底座”，把面向终端用户的 `ArrayVec` / `SmallVec` 名字留给 `std.collections` 封装）<br>**B. `ArrayVec<T, const N: isize>`** | **✅ 已拍板 A（`InlineBuf`）**：保持第 0 层 `builtin` 最小底座、第 1 层 `std.collections` 完整 API 的分层纪律 |
+| **`P39-Q2`** | `InlineBuf` 满容压入/插入的签名约定 | **A（`R-6 = A`）：双入口拆分**——`push`/`insert -> void`（满容报 `BAD_LENGTH` 防静默丢元素）+ `try_push`/`try_insert -> SlotPut<T>`（复用 `slots.jni` `SlotPut.Placed(idx) / Full(item)`，先查 `0 <= index <= len()` 越界报 `INDEX_OUT_OF_BOUNDS` 再判容量）<br>**B. 仅提供 `try_push` 或旧版返回 `T?`** | **✅ 已拍板 A（`R-6`）**：彻底消除语句调用无声丢数据隐患与嵌套可空 `(U?)?` 歧义，零新增枚举类型 |
+| **`P39-Q3`** | `InlineBuf<T, N>` 在 `T: TrivialCopy` 时的所有权分类 | **A. 恒为 `UniqueMove`**（与 `Vec<T>` / `SlotBuf<T>` 一致；`T: Clone` 时实现 `Clone`）<br>**B. 当 `T: TrivialCopy` 时自动成为 `TrivialCopy`** | **✅ 已拍板 A（恒为 `UniqueMove`）**：确保外层包装器 `as_slice(self) -> []T` 对一切 `T` 均满足 `Place(self) -> ret` |
+| **`P39-Q4`** | 是否同步维持“用户 `@operator("[]")` 不开放返回 `UniqueMove` 位置” | **A. 维持现行边界**：`index_place` 仅限第 0 层线性序列内建，用户自定义容器对 `UniqueMove` 元素统一采用 `with` / `modify` 闭包借用（`P-36` `R-Map-5`）<br>**B. 另行探索受限位置返回语法** | **✅ 已拍板 A**：守住无 `'a` 生命周期参数与低心智负担底线 |
+| **`P39-Q5`** | 消费式迭代协议方法命名与绑定范围 | **A. `pub iter fn into_iterate(own self) -> Elem`**，统一承接 `for own x in own c` 与元组解构 `for own (k, v) in own c`<br>**B. 复用同名重载 `pub iter fn iterate(own self)`** | **✅ 已拍板 A（`into_iterate`）**：避免与 `iterate(self)` 同名冲突（`E0317`） |
+| **`P39-Q6`** | `Phantom<T>` 的类型形参约束范围 | **A. 无约束 `Phantom<T>`**<br>**B. 限定 `Phantom<T: NonView>`**（0B 标记无法承载视图 `Origin` 来源） | **✅ 已拍板 B（`Phantom<T: NonView>`）**：消除来源为空的虚假 0B 视图载体 |
+| **`P39-Q7`** | `Phantom<T>` 的归属层级 | **A. 归属第 0 层 `builtin`（`marker.jni`）**，免导入全局可用<br>**B. 仅放 `std.mem`（仍标白盒属性）** | **✅ 已拍板 A**：与 `NonView` / `Boxable` 同层最正交，不引入额外 `WHITE_BOX` 特判表 |
 
 ---
 
@@ -456,3 +464,12 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 
 1. §3.3.2 第 2 条说“即使作者漏写 `Phantom<T>`，也会在调用写入原语处被静态拦截”。`P-02` 附录 D.3 指出，这条门禁能经 `mut_slice_from` / `borrow_mut_slice` 视图投影绕过；请随 `P-02 v3.2` 补全门禁覆盖的原语后，再保留这句话。
 2. 文字：§3.1.3 `SmallVec.push` 上的 `ensures self.spilled || !self.spilled` 是恒真式，没有约束作用（像是排查 `D387` 时留下的），建议删掉。溢出搬迁循环反复调用 `remove(0)`，复杂度是 O(N²)，示例可以改成按顺序整体搬移，或注明这只是示意写法。
+
+---
+
+## 附录 D：`v1.2` 定点复核修订对账与整案拍板结论（2026-12-06）
+
+1. **定点复核尾项修订对账（附录 C.2 全闭合）**：
+   - **C.2 第 1 项（同步 `P-02 v3.2` D.3 视图投影门禁）**：已在 §2 #2、§3.3.2 第 2 条与 §4 N4 同步写明，`¬MayContainStrongGc(T)`（`E0613`）统一覆盖 `std.ffi` 的全部 **6 个裸槽/裸切片桥接原语**（`ptr_write_own`、`ptr_read_own`、`slice_from`、`mut_slice_from`、`borrow_slice`、`borrow_mut_slice`），彻底封堵经 `mut_slice_from` 投影切片再下标赋值绕过裸槽门禁的路径；
+   - **C.2 第 2 项（`SmallVec.push` 后置契约与搬迁注释）**：因 `push` 为修改字段 `self.spilled = true` 的 `pub fn (mut self)`（按 `E0108_MISSING_ENSURES_FIELD_MUTATION` 不能无 `ensures`），已在 §3.1.3 为 `SmallVec` 补上 `pub fn len(self) -> isize` 并将恒真式替换为真实有约束力的 **`ensures self.len() >= 1`**（已在现行编译器与 `jrt` 实测 0 诊断 + `run` pass），同时注明溢出循环为纯安全示意写法。
+2. **整案拍板结论（2026-12-06）**：用户正式确认 `P39-Q1`～`Q7` 全部按 §8 推荐方案（`Q1=A, Q2=A, Q3=A, Q4=A, Q5=A, Q6=B, Q7=A`）整案拍板定案，后续按 §6 拆分为 `P39-1`～`P39-3` 三步正交推进（`P39-1` 前先关闭基线 `D386`）。

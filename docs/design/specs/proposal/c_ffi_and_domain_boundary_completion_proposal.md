@@ -1,7 +1,7 @@
 # P-02：C FFI 互操作、外源内存 `raw T` 统一与域际边界（`C02`）闭环提案
 
 - **编号**：P-02
-- **状态**：待定点复核（**`v3.1`，2026-12-06 按独立评审闭环修订并录入用户 `R-1`～`R-6` 裁定**：① `v3` 对齐 `R01`–`R17` 净版规范升级，见[附录 A](#附录-av2--v3-全面复盘与修订对账表2026-12-06)；② `v3.1` 逐条落实[附录 B](#附录-b独立评审claude-acceptance2026-12-06) 独立评审的 `2` Blocker / `5` Major / `6` Minor 意见及用户同日拍板的 `R-1`～`R-6` 全推荐 `A` 裁定——统一 `raw` 内层约束为 `NonView`（外加 `void` 与 `extern struct`）、锁定块级词法 `mask [Unsafe]` 强制与 `R04 §5.2/§5.3` 逐句修订、`CStr`/`WCStr` 改为持切片视图、`FfiLoan` 明确定位为直接链防呆检查、`bool` 移出 `FfiSafe` 且 `[N]U` 拆分为独立签名形态检查、`ptr_write_own`/`ptr_read_own` 增 `¬MayContainStrongGc` 门禁及 `jrt` `[FFI_UNTRACED_GC_REF]`，完整对账见[附录 C](#附录-cv31-独立评审修订对账与用户裁定记录2026-12-06)）
+- **状态**：✅ **已整案拍板（`v3.2`，2026-12-06；待阶段 4 `S4.1`–`S4.2` 分步落地）**——① `v3` 对齐 `R01`–`R17` 净版规范升级，见[附录 A](#附录-av2--v3-全面复盘与修订对账表2026-12-06)；② `v3.1` 落实首轮[独立评审](#附录-b独立评审claude-acceptance2026-12-06)及用户 `R-1`～`R-5` 裁定，见[附录 C](#附录-cv31-独立评审修订对账与用户裁定记录2026-12-06)；③ `v3.2` 落实[定点复核](#附录-dv31-定点复核claude-acceptance2026-12-06)及用户同日确认的 `R-2b = A`（`@unsafe_api("前置条件")` 声明属性及 3 条防漏细则，零内建特判闭合 `CString.as_ptr` 与 `std.ffi`）、`R-2c = (a)`（保留 `R14` `MaskClause` 仅语义禁 `Unsafe`）、扩展 `E0613` 覆盖全部 6 个裸内存值/视图原语，并对 `P02-Q1`～`Q15` 全项拍板定案，完整对账与拍板记录见[附录 E](#附录-ev32-定点复核修订对账与整案拍板结论2026-12-06)
 - **承接范围补记（2026-12-04，`SC-Q2 = A`）**：[`P-05`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md) 归档时剥离的 Windows 16 位宽字符载体 `WCStr` / `WCString`（16 位 UTF-16LE、`0x0000` 结尾，底层 `raw u16`，不泛化为 POSIX `wchar_t*`）已在本文 §5.4 完整展开，与 `CStr` / `CString` 同批评审。
 - **级别**：A 级语言变更（涉及新引用构造器 `raw T` / `raw(mut) T` 四微矩阵、文法产生式、属性与诊断码登记、`C02` 草案升格）
 - **优先级**：**P0（[`C02`](../candidate/02_domain_boundary_and_ffi.md) 草案转正唯一阻塞项）**
@@ -48,8 +48,8 @@
    - 砍掉 `C02` Part A 复杂的跨堆图克隆原语；将内部 `ptr<T>` 合并入 `raw T` / `raw(mut) T`；
    - 不向用户开放内部 `@builtin` 属性，通过常规私有 `raw` 字段 + `pub fn drop(own self)` + `std.ffi` 宿主锚定原语（`borrow_slice` / `drop_in_place`），让封装后的 C 资源对外呈现 100% 标准 Jenny 值语义与视图冻结体验（`.jni` 蓝图零特殊属性）。
 2. **保 B（L0 安全公理与包级权限边界 100% 闭合）**：
-   - **块级词法强制 + 包授权双检（`R-2 = A` 裁定）**：一切底层 `Unsafe` 操作（裸指针解引用/偏移读写、外部 C 调用、受控桥接原语与容器 `.as_ptr`）必须词法位于块级 **`mask [Unsafe] { ... }`** 内（围栏外直接调用报专码 `E0611_UNMASKED_UNSAFE_OP`；书写 `mask [Unsafe]` 块的所在包自身 `[package] allow_effects` 须含 `"Unsafe"`，否则报 `E0204`，块出口消解 `Unsafe` 使下游纯安全包无需声明 `"Unsafe"`）；
-   - 通过**全位模式合法的 `FfiSafe` 自动标记特征**（`R-4 = A`）、**`mask [Unsafe]` 块内直接求值链借用防呆检查 + `jrt` 动态校验**（`R-3 = A`）、**裸槽位 `¬MayContainStrongGc` 门禁**（`R-5 = A`）与**`@extern("C")` 边界故障与域局部隔离防火墙**，静态拦截只读数组被 C 篡改、非法位模式破坏穷尽 `match`、未追踪裸内存藏匿 `gc` 引用、跨 C 栈帧拆栈及异源 C 线程污染 GC/句柄池。
+   - **块级词法强制 + `@unsafe_api` 声明契约 + 包授权门禁（`R-2 = A`、`R-2b = A`、`R-2c = (a)` 拍板）**：一切底层 `Unsafe` 操作（内建裸指针访存/偏移与取址、外部 C 调用、读 `@repr(C) union` 字段、以及调用标有 `@unsafe_api("前置条件")` 的函数/方法）必须词法位于语句块 **`mask [Unsafe] { ... }`** 内（块外调用或将 `@unsafe_api` 函数擦除为函数值报 `E0611_UNMASKED_UNSAFE_OP`；书写 `mask [Unsafe]` 块的所在包须含 `"Unsafe"` 授权否则报 `E0204`，声明 `@unsafe_api`/`@safe_send`/`@safe_sync` 须包具 `"Unsafe"` 授权否则报 `E0612`）；
+   - 通过**全位模式合法的 `FfiSafe` 自动标记特征**（`R-4 = A`）、**`mask [Unsafe]` 块内直接求值链借用防呆检查 + `jrt` 动态校验**（`R-3 = A`）、**全部 6 个裸槽/裸视图原语的 `¬MayContainStrongGc` 门禁**（`R-5 = A`，`E0613`）与**`@extern("C")` 边界故障与域局部隔离防火墙**，静态拦截只读数组被 C 篡改、非法位模式破坏穷尽 `match`、未追踪裸内存藏匿 `gc` 引用、跨 C 栈帧拆栈及异源 C 线程污染 GC/句柄池。
 3. **C（C99 零胶水直调）作为实现期优化目标**：
    - Jenny 调用 `import c` 函数与导出 `@export_c` 函数在 C99 后端直接映射为宿主原生 C 函数调用与标准结构体布局（零装箱/零胶水层开销为**目标值（待实测）**）。
 
@@ -135,57 +135,67 @@
 
 ## 4. Part B 闭环二：C 对象与 `Unsafe` 容器一等融入 Jenny 内存模型（零 `@builtin` 污染，消解 `C02` `🔬` #9–#11）
 
-为使封装了 C 句柄（如 `sqlite3*`、`SSL_CTX*`、`mmap` 缓冲）或底层裸缓冲的用户类型成为 Jenny 内存模型的一等公民，同时**严守 `allow_effects = ["Unsafe"]` 权限边界与 `.jni` 蓝图纯净性**，本提案明确**不向用户开放 `@builtin` 属性**，而是通过 **`std.ffi` 受控原语 + 四项正交机制** 完整闭环：
+为使封装了 C 句柄（如 `sqlite3*`、`SSL_CTX*`、`mmap` 缓冲）或底层裸缓冲的用户类型成为 Jenny 内存模型的一等公民，同时**严守 `allow_effects = ["Unsafe"]` 权限边界与 `.jni` 蓝图纯净性**，本提案明确**不向用户开放 `@builtin` 属性**，而是通过 **声明级 `@unsafe_api` 契约 + `std.ffi` 受控原语 + 四项正交机制** 完整闭环：
 
-### 4.1 支柱一：词法块级 `mask [Unsafe]` 强制与直接链 `FfiLoan` 防呆检查（消解 `C02` `🔬` #9 及 `R04 §5` / `C02 §B.2` 矛盾，`R-2 = A`、`R-3 = A`）
+### 4.1 支柱一：词法块级 `mask [Unsafe]`、`@unsafe_api` 前置契约与直接链 `FfiLoan` 防呆检查（消解 `C02` `🔬` #9 及 `R04 §5` / `C02 §B.2` 矛盾，`R-2 = A`、`R-2b = A`、`R-2c = (a)`、`R-3 = A`）
 
-1. **词法块级 `mask [Unsafe] { ... }` 强制与包授权双门禁（`R-2 = A` 规范冲突裁定）**：
-   - **消除 `R04 §5.2` 与 `C02 §B.2` 口径冲突**：一切底层 `Unsafe` 操作（`raw`/`raw(mut)` 的 `read`/`write`/`offset`/`byte_offset`、读取 `@repr(C) union` 字段、调用 `import c` 外部函数或 `extern("C") fn` 指针、调用 `std.ffi` 受控原语、以及下述取址入口）**必须词法位于语句块 `mask [Unsafe] { ... }` 内**；不开放函数头 `mask [Unsafe]`（防止将 `Unsafe` 消解在被调函数体内部而使调用点丧失审计围栏与借用窗口）；
-   - **双层诊断分离**：① 若调用点不在词法 `mask [Unsafe] { ... }` 块内，**无论所在包是否声明 `allow_effects = ["Unsafe"]`，一律静态报 `E0611_UNMASKED_UNSAFE_OP`**；② 书写 `mask [Unsafe] { ... }` 块的所在包自身 `[package] allow_effects` 必须包含 `"Unsafe"`（否则报 `E0204_EFFECT_GRANT_VIOLATION`），块出口消解 `Unsafe` 标签使下游纯业务包调用安全封装 API 时无需声明 `"Unsafe"`。
-2. **从 Jenny 对象借出裸指针（调用点必须位于词法 `mask [Unsafe] { ... }` 块内，否则报 `E0611`）**：
-   - 序列、文本与 C 串实例取址方法：`s.as_ptr(self) -> raw T`（适用于 `[]T`、`mut []T`、`Vec<T>`、`InlineBuf<T, N>`、`[N]T`；`String`/`str`/`literal` 返回 `raw u8`；`std.ffi.{CString, CStr}` 返回 `raw c_char`，`std.ffi.{WCString, WCStr}` 返回 `raw u16`）；`s.as_mut_ptr(...) -> raw(mut) T`（**仅限 `mut []T` 的 `self`，以及 `Vec<T>` / `InlineBuf<T, N>` / `[N]T` 的 `mut self`**——恒只读 `[]T` 与 `String`/`str`/`CStr`/`WCStr` 严禁取 `raw(mut)`！）；
-   - 局部栈/宿主位置取址函数（位于 `std.ffi`）：`ffi.ptr_to<T: NonView>(place: T) -> raw T`、`ffi.mut_ptr_to<T: NonView>(mut place: T) -> raw(mut) T`（禁止对 `@repr(C)` 位域字段或 `packed` 非对齐字段调用，违者静态报 **`E0607_UNADDRESSED_FIELD_BORROW`**；对 `U?` 或引用构造器槽位取址合法，直接服务 C 输出参数如 `var db: raw? Sqlite3 = null; sqlite3_open(p, ffi.mut_ptr_to(mut db))`）。
-3. **两类裸指针分流与 `FfiLoan` 的诚实能力边界（`R-3 = A` 裁定）**：
+1. **词法块级 `mask [Unsafe] { ... }` 强制、函数头 `MaskClause` 分流与包授权门禁（`R-2 = A`、`R-2c = (a)` 拍板）**：
+   - **消除 `R04 §5.2` 与 `C02 §B.2` 口径冲突**：下列**五类封闭的底层 `Unsafe` 操作**必须词法位于语句块 `mask [Unsafe] { ... }` 内：① `raw`/`raw(mut)` 的内建受控方法（`read`/`write`/`offset`/`byte_offset`）；② 内建序列与文本实例取址方法（`.as_ptr` / `.as_mut_ptr`）；③ 读取 `@repr(C) union` 字段；④ 调用 `import c` 外部函数或 `extern("C") fn` 函数指针；⑤ 直接调用标有 **`@unsafe_api("...")`** 的函数或方法（含 `std.ffi` 全部受控原语与 `CString.as_ptr` 等，无需任何模块级硬编码白名单）；
+   - **函数头 `MaskClause` 语法保留而语义禁 `Unsafe`（`R-2c = (a)`）**：`R14` `FnHeader` 中的通用 `MaskClause` 产生式保持不变（供 [`C01` §8.2](../candidate/01_concurrency_and_fiber.md) 函数头 `mask [Lock]` 等非 `Unsafe` 效果使用），但语义检查器严禁在函数头 `MaskClause` 中书写 `Unsafe`（违者报 **`E0611_UNMASKED_UNSAFE_OP`**，并附双分支修复提示：在函数内部自行消化风险请用块级 `mask [Unsafe] { ... }`，需调用方担保前置条件请改标 `@unsafe_api("前置条件说明")`）；
+   - **双层诊断分离**：① 若不安全操作调用点不在词法 `mask [Unsafe] { ... }` 块内，**无论所在包是否声明 `allow_effects = ["Unsafe"]`，一律静态报 `E0611_UNMASKED_UNSAFE_OP`**；② 书写 `mask [Unsafe] { ... }` 块的所在包自身 `[package] allow_effects` 必须包含 `"Unsafe"`（否则报 `E0204_EFFECT_GRANT_VIOLATION`），块出口消解 `Unsafe` 标签使下游纯业务包调用安全封装 API 时无需声明 `"Unsafe"`。
+2. **声明级不安全前置契约属性 `@unsafe_api("前置条件说明")`（`R-2b = A` 拍板 + 三条防漏边界细则，闭合附录 D.2 / D.6）**：
+   - **附着规则与包授权门禁（`E0112` / `E0114` / `E0612`）**：`@unsafe_api("...")` 为附着在 `FnDecl` 上的**声明属性**（登记入 `R16`），`.jni` 必填一个非空字符串字面量写明调用方须自行担保的前置条件（如指针有效性与对齐、索引边界或独占性，汇入 `spindle audit`；缺参或空串报 `E0112`；配对 `.jn` 可省略沿用，若两侧都写则理由字符串须完全一致，否则报 `E0114`）；定义 `@unsafe_api` 函数/方法的所在包 `[package] allow_effects` 必须包含 `"Unsafe"`（否则报 **`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`**）；函数体内部若执行底层不安全操作，**仍须显式包裹块级 `mask [Unsafe] { ... }`**（若函数体仅修改私有字段维护结构不变量——如自定义容器 `RawVec.set_len`——则无需在体内写空转 `mask`）；
+   - **防漏细则 ① 严禁退化为普通函数值（防间接调用洗白 `E0611`）**：标有 `@unsafe_api` 的函数或方法仅允许直接调用，**严禁出现在值位置或隐式退化为 `fn(...)` / `heap fn` / `gc fn` / `extern("C") fn` 函数类型**（违者静态报 **`E0611`**，提示在调用侧显式包裹 `fn(x) { mask [Unsafe] { return f(x) } }`），无需新增 `unsafe fn` 类型构造器即彻底封死一等函数值绕过；
+   - **防漏细则 ② 仅限自由函数与固有 `impl` 方法（`E0112`）**：严禁将 `@unsafe_api` 附着在 `trait` 方法声明或 `impl Trait for T` 实现方法上（报 **`E0112`**），从根源避免 `<T: Trait>` 泛型分发与 `dyn Trait` 虚表多态下的契约错位；
+   - **防漏细则 ③ 受 `Legal(ret)` 门控的 `FfiLoan` 返回移交（零内建特判写通 `CString.as_ptr`）**：在标有 `@unsafe_api` 的函数或方法内，允许 `mask [Unsafe]` 块中的 `return expr` 返回携带 `FfiLoan(roots)` 的裸指针，**当且仅当 `roots ⊆ Legal(ret)`**（即借用根全部源自调用方形参位置 `Place(param)` 或输入视图来源 `In(param)`，此时 `FlowImpl` 自动记录 `ffiLoanRet` 并将该 `FfiLoan` 挂载到调用方所在的词法 `mask [Unsafe]` 块；若 `roots` 含有当前被调函数自身的局部栈变量，仍照常报 **`E0207`** 拦截悬垂返回！）。
+3. **从 Jenny 对象借出裸指针（调用点必须位于词法 `mask [Unsafe] { ... }` 块内，否则报 `E0611`）**：
+   - 内建序列与文本实例取址方法（内建 `Unsafe` 门控）：`s.as_ptr(self) -> raw T`（适用于 `[]T`、`mut []T`、`Vec<T>`、`InlineBuf<T, N>`、`[N]T`；`String`/`str`/`literal` 返回 `raw u8`）与 `s.as_mut_ptr(...) -> raw(mut) T`（**仅限 `mut []T` 的 `self`，以及 `Vec<T>` / `InlineBuf<T, N>` / `[N]T` 的 `mut self`**——恒只读 `[]T` 与 `String`/`str`/`CStr`/`WCStr` 严禁取 `raw(mut)`！）；
+   - `std.ffi` 标准库 `@unsafe_api` 取址方法与函数：`std.ffi.{CString, CStr}` 的 `@unsafe_api("...") pub fn as_ptr(self) -> raw c_char`、`std.ffi.{WCString, WCStr}` 的 `@unsafe_api("...") pub fn as_ptr(self) -> raw u16`（普通 `.jn` 方法，经上述 `FlowImpl.ffiLoanRet` 将 `self.buf.as_ptr()` 的借用锁移交调用方 `mask` 块）；以及局部栈/宿主位置取址原语 `@unsafe_api("...") pub fn ptr_to<T: NonView>(place: T) -> raw T`、`@unsafe_api("...") pub fn mut_ptr_to<T: NonView>(mut place: T) -> raw(mut) T`（禁止对 `@repr(C)` 位域字段或 `packed` 非对齐字段调用，违者静态报 **`E0607_UNADDRESSED_FIELD_BORROW`**；对 `U?` 或引用构造器槽位取址合法，直接服务 C 输出参数如 `var db: raw? Sqlite3 = null; sqlite3_open(p, ffi.mut_ptr_to(mut db))`）。
+4. **两类裸指针分流与 `FfiLoan` 的诚实能力边界（`R-3 = A` 拍板）**：
    - **第一类：带本地直接借用锁的裸指针（`FfiLoan(roots)`，块内直接求值链防呆检查）**：
-     - **产生与传递规则**：上述 `as_ptr` / `as_mut_ptr`（接收者为视图时取 `Origin(recv)`，否则取 `PlaceRoot(recv)`）及 `ptr_to` / `mut_ptr_to`（取 `PlaceRoot(place)`）产出的裸指针携带局部借用集合 `FfiLoan(roots)`；在同一 `mask [Unsafe]` 块内经 `.offset`、`.byte_offset`、`.cast`、`.as_const`、可空提升/`some(p)`/`p?`/`p ?? q`、`if`/`match`/`catch` 合流以及块内局部 `val`/`var` 绑定传递时，原样保留并合并 `FfiLoan(roots)`；
+     - **产生与传递规则**：内建 `as_ptr` / `as_mut_ptr`（接收者为视图时取 `Origin(recv)`，否则取 `PlaceRoot(recv)`）、`ptr_to` / `mut_ptr_to`（取 `PlaceRoot(place)`）以及带 `FlowImpl.ffiLoanRet` 的 `@unsafe_api` 调用（将形参根代换为调用点实参根）产出的裸指针携带局部借用集合 `FfiLoan(roots)`；在同一 `mask [Unsafe]` 块内经 `.offset`、`.byte_offset`、`.cast`、`.as_const`、可空提升/`some(p)`/`p?`/`p ?? q`、`if`/`match`/`catch` 合流以及块内局部 `val`/`var` 绑定传递时，原样保留并合并 `FfiLoan(roots)`；
      - **块内宿主冻结**：在该紧邻 **`mask [Unsafe] { ... }` 块**存活期内，源根 `roots` 处于 `FrozenByView`（只读借出）或 `MutBorrowed`（可写借出）状态——块内任何对源根的 `push`、`reserve`、覆写、`drop` 或 `own` 移交均报 **`E0202_VIEW_INVALIDATION`**；
-     - **块出口与跨槽拦截**：含非空 `FfiLoan` 的裸指针允许在块内直接传给 `import c` / `extern("C") fn` 调用，但**严禁经 `return` 或块尾值逃出该 `mask [Unsafe]` 块（报 `E0207`）**，且**严禁写入块外 `var`、任何 `struct`/`union`/数组/元组/容器字段、或传入普通 Jenny 函数/闭包捕获（报 `E0202`）**；**取消 `v2` 的 `.detach_lifetime()` 后门**；
+     - **块出口与跨槽拦截**：含非空 `FfiLoan` 的裸指针允许在块内直接传给 `import c` / `extern("C") fn` / `@unsafe_api` 调用，但**除上述 `@unsafe_api` 函数满足 `roots ⊆ Legal(ret)` 的合法移交 `return` 外，严禁经 `return` 或块尾值逃出该 `mask [Unsafe]` 块（`return` 报 `E0207`，块尾值流出报 `E0202`）**，且**严禁写入块外 `var`、任何 `struct`/`union`/数组/元组/容器字段、或传入普通安全 Jenny 函数/闭包捕获（报 `E0202`）**；**取消 `v2` 的 `.detach_lifetime()` 后门**；
      - **诚实安全定位（不夸大“静态封死”）**：由于 `raw T` 自身是 `IsView = false` 的值类型，`FfiLoan` 定位为 **`mask [Unsafe]` 块内针对诚实直接代码的编译期防呆检查 + `jrt` 标签栈动态校验**；若用户在 `mask [Unsafe]` 内刻意经 `p.addr()`（返回纯 `usize`）再调 `ffi.from_addr` 擦除来源，属于 `Unsafe` 区内由用户自负的 `A0` 外部担保边界（在 `jrt` 中若原宿主重分配或释放，仍由标签栈与 `ForeignShadowArena` 动态检出违例）。
-     - *(注：对应 `C02 §B.3(b)` 确需把非移动的 `heap T` / `gc T` 对象地址长期交给 C `user_data` 并由用户自行保活的场景，在 `mask [Unsafe]` 内显式调用无借用锁的 **`ffi.raw_from_heap<T: Boxable>(p: heap T) -> raw(mut) T`** / **`ffi.raw_from_gc<T: Boxable>(g: gc T) -> raw T`**，与词法短期借用 `as_ptr` 清晰分流。)*
+     - *(注：对应 `C02 §B.3(b)` 确需把非移动的 `heap T` / `gc T` 对象地址长期交给 C `user_data` 并由用户自行保活的场景，在 `mask [Unsafe]` 内显式调用无借用锁的 `@unsafe_api("...")` 原语 **`ffi.raw_from_heap<T: Boxable>(p: heap T) -> raw(mut) T`** / **`ffi.raw_from_gc<T: Boxable>(g: gc T) -> raw T`**，与词法短期借用 `as_ptr` 清晰分流。)*
    - **第二类：无本地借用来源的外源句柄裸指针（`FfiLoan = ∅`）**：
-     - 由外部 `import c` 函数返回、`@export_c` / `extern("C")` 参数传入、或 `ffi.from_addr<T>(addr: usize) -> raw? T` 构造；
+     - 由外部 `import c` 函数返回、`@export_c` / `extern("C")` 参数传入、或 `@unsafe_api("...")` 原语 `ffi.from_addr<T>(addr: usize) -> raw? T` 构造；
      - **允许**从 `mask [Unsafe]` 块返回或存入本模块封装 `struct` 的私有字段（同步修订 `R04 §5.3` 原文，见 §10.3），配合 `pub fn drop(own self)` 自动成为 `1P` 大小的 `UniqueMove ∧ NeedsDrop` Jenny 对象，无缝装入栈、`heap`、`Vec`、`InlineBuf`、`handle(own)` 与 `gc`（且因 `NeedsDrop` 自动禁入 `BumpArena` `E0327`）！对其每次解引用仍须进入词法 `mask [Unsafe]` 块。
 
-### 4.2 支柱二：外源视图双轨投影——局部 `Temp_ffi` 与宿主锚定 `ffi.borrow_slice`（消解 `C02` `🔬` #10）
+### 4.2 支柱二：外源视图双轨投影——局部 `Temp_ffi` 与宿主锚定 `ffi.borrow_slice`（消解 `C02` `🔬` #10，同步 `E0613` 门禁）
 
-在 `std.ffi`（调用点须位于词法 `mask [Unsafe]` 块内，否则报 `E0611`；`len < 0` 统一按 `G-37` 触发可恢复故障 **`BAD_LENGTH`**）提供两档视图投影：
+在 `std.ffi` 提供标有 `@unsafe_api("...")`（调用点须位于词法 `mask [Unsafe]` 块内，否则报 `E0611`；`len < 0` 统一按 `G-37` 触发可恢复故障 **`BAD_LENGTH`**）的两档视图投影，并对全部四个泛型切片投影原语同步强制 **`¬MayContainStrongGc(T)`**（违者报 **`E0613_GC_REF_IN_RAW_MEMORY`**，堵死经 `mut []T` / `[]T` 投影绕过 `ptr_write_own` 藏匿或读取未追踪强 `gc` 引用，闭合附录 D.3）：
 
-1. **档一：块级临时视图（`Origin = {Temp_ffi}`）**——用于 `mask [Unsafe]` 内部即用即弃的 C 缓冲区读取：
-   - `ffi.slice_from<T: NonView>(p: raw T, len: isize) -> []T`
-   - `ffi.mut_slice_from<T: NonView>(p: raw(mut) T, len: isize) -> mut []T`
-   - 产出视图携带当前 `mask [Unsafe]` 词法块的局部令牌 `Temp_ffi`，严格对齐 [`R09` §3.2](../reference/09_views_and_origin.md) 出口拦截诊断：经 `return` 逃出报 **`E0207`**，流入块外绑定/实参报 **`E0202`**，存入结构体/容器字段报 **`E0203`**。
+1. **档一：块级临时视图（`Origin = {Temp_ffi}`）**——用于 `mask [Unsafe]` 内部即用即弃的 C 缓冲区读写：
+   - `@unsafe_api("p 须指向至少 len 个连续已初始化有效 T 元素，且在当前 mask 块内保持有效无可变别名冲突") pub fn slice_from<T: NonView>(p: raw T, len: isize) -> []T`
+   - `@unsafe_api("p 须独占指向至少 len 个连续已初始化有效可写 T 元素，且在当前 mask 块内无任何其他别名访问") pub fn mut_slice_from<T: NonView>(p: raw(mut) T, len: isize) -> mut []T`
+   - 两者均强制校验 **`¬MayContainStrongGc(T)`**（违者报 `E0613`）；产出视图携带当前 `mask [Unsafe]` 词法块的局部令牌 `Temp_ffi`，严格对齐 [`R09` §3.2](../reference/09_views_and_origin.md) 出口拦截诊断：经 `return` 逃出报 **`E0207`**，流入块外绑定/实参报 **`E0202`**，存入结构体/容器字段报 **`E0203`**。
 2. **档二：宿主锚定视图（替代 `@builtin(ret_view = "selfPlace")`）**——用于封装 C 缓冲区的对象向外零拷贝借出视图：
    ```jenny fragment
-   // module std.ffi（调用点须位于词法 mask [Unsafe] 块内）
+   // module std.ffi（均带 @unsafe_api，调用点须位于词法 mask [Unsafe] 块内；泛型切片投影额外强制 ¬MayContainStrongGc(T) -> E0613）
+   @unsafe_api("p 须指向归属 host 保活的至少 len 个连续已初始化 T 元素，在返回视图存活期内保持有效且不被篡改")
    pub fn borrow_slice<H, T: NonView>(host: H, p: raw T, len: isize) -> []T
+   @unsafe_api("p 须独占指向归属 mut host 保活的至少 len 个连续已初始化可写 T 元素，在返回视图存活期内无其他别名")
    pub fn borrow_mut_slice<H, T: NonView>(mut host: H, p: raw(mut) T, len: isize) -> mut []T
+   @unsafe_api("p 须指向归属 host 保活的至少 len 字节合法 UTF-8 连续内存，在返回 str 存活期内保持不可变")
    pub fn borrow_str_unchecked<H>(host: H, p: raw u8, len: isize) -> str
    ```
    - 上述原语的内建视图流契约为 **`Place(host) -> ret`**（`borrow_mut_slice` 同时建立独占借链 `Loan(host) -> ret`）；按 [`R08` §2.6](../reference/08_ownership_and_borrowing.md) 形参落点表，无约束泛型默认只读形参 `host: H` 与可变借用形参 `mut host: H` 均固定落在调用方位置，`Place(host)` 对任意 `H` 均合法（若外层封装类型自身为 `TrivialCopy` 值并在只读 `self` 方法中转发 `Place(self)`，外层方法自身的返回检查会按 `R09 §3.3` 自动拦截 `E0207`）；
    - **效果示例**：用户封装 `MmapFile`（`UniqueMove`）时，`.jni` 仅写干净的 `pub fn as_bytes(self) -> []u8`，`.jn` 内写 `mask [Unsafe] { return ffi.borrow_slice(self, self.ptr, self.len) }`——编译器 `FlowImpl` **全自动推导出 `Place(self) -> ret`**，调用方持有 `[]u8` 期间 `MmapFile` 自动进入 `FrozenByView`（提前 `close` 或 `drop` 静态报 `E0202`）！
 
-### 4.3 支柱三：非平凡元素的裸槽位操作、强 `gc` 写入门禁与 `DropEff` 自动传导（`R-5 = A`，协同 [`P-39`](./container_extensibility_and_inline_buf_proposal.md) `Phantom<T>`）
+### 4.3 支柱三：非平凡元素的裸槽位操作、全通道强 `gc` 裸内存门禁与 `DropEff` 自动传导（`R-5 = A` + `D.3` 闭合，协同 [`P-39`](./container_extensibility_and_inline_buf_proposal.md) `Phantom<T>`）
 
-在 `std.ffi` 提供三项仅限词法 `mask [Unsafe]` 块内调用（块外报 `E0611`）的槽位生命周期原语：
-- `ffi.ptr_write_own<T: NonView>(dst: raw(mut) T, own val: T) -> void`：向**未初始化**裸槽位直接移入 `val`（不读取/不析构 `dst` 原有未初始化字节，也不减少 `SharedValue` 计数）；**静态硬门禁（`R-5 = A`）**：额外强制校验 **`¬MayContainStrongGc(T)`**（具体类型在调用处、泛型形参在实例化点按 [`R03` §4.1](../reference/03_traits_and_generics.md) 核验，违者静态报 **`E0613_GC_REF_IN_RAW_MEMORY`**），即使自定义容器作者漏写 `Phantom<T>`，也从写入原语源头拦死将强 `gc` 引用藏入 GC 不可见的裸内存！
-- `ffi.ptr_read_own<T: NonView>(src: raw(mut) T) -> T`：从**已初始化**裸槽位按所有权搬出 `T`（同样强制校验 **`¬MayContainStrongGc(T)`**，违者报 `E0613`；调用方负责将该槽位视作未初始化，严禁二次读取或二次析构）；
-- `ffi.drop_in_place<T: NonView>(target: raw(mut) T) -> void`：原位执行 `*target` 的完整合成析构；该函数在内部登记 **`drops = "T"`**，因此任何调用它的用户容器方法（如 `RawVec.clear` / `drop`）均由 `effect_inferencer` **全自动按集合并集并入 `DropEff(T)`**（与 `Phantom<T>` 字段传导的 `DropEff(T)` 集合幂等不重计），配合 `Phantom<T>` 字段实现所有权四分、`DropEff`、`DomainBound`、`TreeOnly` 与容器级 `E0213` 完整闭环。
+在 `std.ffi` 提供三项标有 `@unsafe_api("...")`（调用点须位于词法 `mask [Unsafe]` 块内，否则报 `E0611`）的槽位生命周期原语：
+- `@unsafe_api("dst 须指向对齐且可写的未初始化 T 槽位") pub fn ptr_write_own<T: NonView>(dst: raw(mut) T, own val: T) -> void`：向**未初始化**裸槽位直接移入 `val`（不读取/不析构 `dst` 原有未初始化字节，也不减少 `SharedValue` 计数）；
+- `@unsafe_api("src 须指向对齐且已初始化的有效 T 槽位，调用后该槽位视为未初始化，不得重复读取或重复析构") pub fn ptr_read_own<T: NonView>(src: raw(mut) T) -> T`：从**已初始化**裸槽位按所有权搬出 `T`；
+- `@unsafe_api("target 须指向对齐且已初始化的有效 T 槽位，析构后不得再次访问或二次析构") pub fn drop_in_place<T: NonView>(target: raw(mut) T) -> void`：原位执行 `*target` 的完整合成析构；该函数在内部登记 **`drops = "T"`**，因此任何调用它的用户容器方法（如 `RawVec.clear` / `drop`）均由 `effect_inferencer` **全自动按集合并集并入 `DropEff(T)`**（与 `Phantom<T>` 字段传导的 `DropEff(T)` 集合幂等不重计），配合 `Phantom<T>` 字段实现所有权四分、`DropEff`、`DomainBound`、`TreeOnly` 与容器级 `E0213` 完整闭环。
+- **全通道强 `gc` 裸内存静态硬门禁（`R-5 = A` + 附录 D.3 完整闭集）**：在 `std.ffi` 全部 **6 个**“裸指针 ↔ 值/切片视图”桥接原语——**`ptr_write_own<T>`、`ptr_read_own<T>`、`slice_from<T>`、`mut_slice_from<T>`、`borrow_slice<H, T>`、`borrow_mut_slice<H, T>`**——上统一强制校验 **`¬MayContainStrongGc(T)`**（具体类型在调用处、泛型形参在实例化点按 [`R03` §4.1](../reference/03_traits_and_generics.md) 核验，违者静态报 **`E0613_GC_REF_IN_RAW_MEMORY`**；同时 `raw.write` 已要求 `T: TrivialCopy` 天然蕴含 `¬MayContainStrongGc(T)`）。由此无论经槽位写入还是经 `mut []T` / `[]T` 投影下标访问，即使自定义容器作者漏写 `Phantom<T>`，也从全部裸内存通道源头 100% 静态拦死将强 `gc` 引用藏入 GC 不可见的裸内存！
 
 ### 4.4 支柱四：受 `Unsafe` 门禁保护的 `@safe_send` / `@safe_sync` 与 C 引用计数对象约定（消解 `C02` `🔬` #11）
 
 1. **线程安全显式担保属性 `@safe_send("理由")` 与 `@safe_sync("理由")`**：
    - 仅允许附着在名义 `struct` 声明上（属**声明属性**，配对 `.jni` 与 `.jn` 遵循 `E0114` 一致性，`.jn` 可省略沿用 `.jni`）；参数必填一个非空字符串字面量说明外部线程安全依据（空串或无参报 `E0112`，理由汇入 `spindle audit`）；
-   - **强制权限门禁（`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`）**：声明带有 `@safe_send` 或 `@safe_sync` 类型的包，其 `Tapestry.toml` `[package] allow_effects` **必须包含 `"Unsafe"`**，否则静态报独立专码 **`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`**（禁止纯计算包伪造跨线程安全，且不混用效果推导码 `E0204`）；
+   - **强制权限门禁（`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`）**：声明带有 `@safe_send`、`@safe_sync`（或 §4.1 的 `@unsafe_api`）的包，其 `Tapestry.toml` `[package] allow_effects` **必须包含 `"Unsafe"`**，否则静态报独立专码 **`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`**（禁止纯计算包伪造跨线程安全或声明不安全契约，且不混用效果推导码 `E0204`）；
    - **泛型条件精确归纳**：`@safe_send` / `@safe_sync` **仅豁免该 `struct` 直接持有的 `raw T` / `raw(mut) T`（及其可空形式）字段**的默认否定；其余所有非 `raw` 字段（含 `Phantom<T>` 或泛型字段 `T`）仍照常递归检查 `Send` / `Sync`！因此带 `_m: Phantom<T>` 的 `@safe_send("...") pub struct RawVec<T: NonView>` 仅当 `T: Send` 时才满足 `Send`。
 2. **自带引用计数的 C 对象（如 `SSL_CTX*`、`GObject*`、`CFTypeRef`）封装约定**：
    - 统一采用 **`UniqueMove`（`pub fn drop(own self)` 调 C `unref`）+ 显式 `impl Clone`（`clone` 内 `mask [Unsafe]` 调 C `up_ref`）**，不引入隐式拷贝调外部 C 函数的自定义 `SharedValue` 钩子，保持 `val b = a` 零外部副作用。
@@ -206,7 +216,7 @@
 - **语法**：`@repr(C) pub extern struct Sqlite3`（无 `{ ... }` 花括号体，`extern` 为上下文关键字；带花括号的空 `@repr(C) pub struct Empty {}` 仍报 **`E0602_EMPTY_REPR_C_STRUCT`**）；
 - **静态约束**：不可字面量构造（`E0315`）、不可查询 `sizeof` / `alignof`（`E0340`）、不可按值作变量/字段/参数类型（报 `E0601`）；**仅允许作为 `raw T` / `raw(mut) T` / `raw? T` / `raw(mut)? T` 的直接内层**，且此时满足 `FfiSafe(raw Sqlite3) = true`。
 
-### 5.3 8-bit 零结尾 C 字符串：`CStr`、`CString` 与 `NulError`（`std.ffi`，`R-3 = A` 切片承载视图）
+### 5.3 8-bit 零结尾 C 字符串：`CStr`、`CString` 与 `NulError`（`std.ffi`，`R-3 = A` + `R-2b = A` `@unsafe_api` 闭合）
 
 ```jenny fragment
 module std.ffi
@@ -226,7 +236,8 @@ impl CString {
     pub fn as_c_str(self) -> CStr                     // FlowImpl: Place(self) -> ret
     pub fn as_bytes(self) -> []u8                     // 不含末尾 '\0'，Place(self) -> ret
     pub fn as_bytes_with_nul(self) -> []u8            // 含末尾 '\0'，Place(self) -> ret
-    pub fn as_ptr(self) -> raw c_char                 // 调用点须在词法 mask [Unsafe] 块内（否则 E0611），FfiLoan(Place(self))
+    @unsafe_api("返回指针借用自 self，仅在当前 mask [Unsafe] 块内有效，C 侧不得越界写或释放")
+    pub fn as_ptr(self) -> raw c_char                 // 普通 .jn 方法：mask [Unsafe] { return self.buf.as_ptr().cast<c_char>() }；FlowImpl.ffiLoanRet 移交 FfiLoan(Place(self))
     pub fn to_str(self) -> str ! StrError             // Place(self) -> ret
 }
 
@@ -240,26 +251,28 @@ impl CStr {
     pub fn as_bytes_with_nul(self) -> []u8                       // In(self) -> ret
     pub fn to_str(self) -> str ! StrError                        // In(self) -> ret
     pub fn to_string_lossy(self) -> String
-    pub fn as_ptr(self) -> raw c_char                            // 调用点须在词法 mask [Unsafe] 块内（否则 E0611），FfiLoan(Origin(self))
+    @unsafe_api("返回指针借用自 self 来源宿主，仅在当前 mask [Unsafe] 块内有效，C 侧不得修改或释放")
+    pub fn as_ptr(self) -> raw c_char                            // 普通 .jn 方法：FlowImpl.ffiLoanRet 移交 FfiLoan(Origin(self))，调用点块外报 E0611
 }
 
 // 3. 从外部 C 指针受检构造 CStr（调用点须在词法 mask [Unsafe] 块内，扫描 [0, max_bytes) 内首个 '\0' 并经 slice_from 包装，Origin = {Temp_ffi}）
+@unsafe_api("p 须指向可读内存，且在 [0, max_bytes) 扫描范围内无越界未映射页并在当前 mask 块内保持不可变")
 pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 ```
 
-### 5.4 Windows 16-bit 宽字符串：`WCStr` 与 `WCString`（承接 `P-05 §3.2.3`，`R-3 = A`）
+### 5.4 Windows 16-bit 宽字符串：`WCStr` 与 `WCString`（承接 `P-05 §3.2.3`，`R-3 = A` + `R-2b = A`）
 
 专为 Windows Win32/NT 宽字符 API（`LPCWSTR` / `LPWSTR`，16 位 UTF-16LE、`0x0000` 结尾）设计，底层固定为 `raw u16` / `raw(mut) u16`，**明确不泛化为 POSIX 32 位 `wchar_t*`**：
 
 - **`WCString`（拥有型，`UniqueMove ∧ NeedsDrop`，私有字段 `units: Vec<u16>`）**：
   - `WCString.from_str(s: str) -> WCString ! NulError`（因为 `str` 已保证合法 UTF-8，转 UTF-16LE 必成功，仅当含内部 `U+0000` 时返 `NulError.InteriorNul`；利用 `String`/`str` 的 `is_ascii` 标志走 [`RT-Vol.7` §3](../runtime/07_ffi_firewall_and_os_pal_rt.md) SIMD 零扩展快路径）；
-  - `wc.as_wcstr(self) -> WCStr`（`Place(self) -> ret`）、`wc.as_u16_slice(self) -> []u16`、`wc.as_ptr(self) -> raw u16`（无函数头 `mask`，调用点须在词法 `mask [Unsafe]` 块内并向调用方块挂 `FfiLoan(Place(wc))`）、`wc.to_string(self) -> String ! StrError`（校验孤立代理项，非法返新增的 `StrError.InvalidUtf16` 变体，见 `P02-Q9`）。
+  - `wc.as_wcstr(self) -> WCStr`（`Place(self) -> ret`）、`wc.as_u16_slice(self) -> []u16`、`@unsafe_api("...") pub fn as_ptr(self) -> raw u16`（普通 `.jn` 方法，调用点须在词法 `mask [Unsafe]` 块内并经 `FlowImpl.ffiLoanRet` 向调用方块挂 `FfiLoan(Place(wc))`）、`wc.to_string(self) -> String ! StrError`（校验孤立代理项，非法返新增的 `StrError.InvalidUtf16` 变体，见 `P02-Q9`）。
 - **`WCStr`（借用视图，私有字段 `units_with_nul: []u16`，按结构归纳天然 `IsView = true`，16B）**：
   - `WCStr.from_u16_with_nul(units: []u16) -> WCStr ! NulError`（`In(units) -> ret`，纯安全）；
-  - `ffi.wcstr_from_ptr_checked(p: raw u16, max_units: isize) -> WCStr ! NulError`（调用点须在词法 `mask [Unsafe]` 块内，扫描 `[0, max_units)` 内首个 `0x0000`，`Origin = {Temp_ffi}`）；
-  - `ws.as_ptr(self) -> raw u16`（调用点须在词法 `mask [Unsafe]` 块内，`FfiLoan(Origin(ws))`）、`ws.to_string(self) -> String ! StrError`、`ws.to_string_lossy(self) -> String`。
+  - `@unsafe_api("...") pub fn wcstr_from_ptr_checked(p: raw u16, max_units: isize) -> WCStr ! NulError`（调用点须在词法 `mask [Unsafe]` 块内，扫描 `[0, max_units)` 内首个 `0x0000`，`Origin = {Temp_ffi}`）；
+  - `@unsafe_api("...") pub fn as_ptr(self) -> raw u16`（调用点须在词法 `mask [Unsafe]` 块内，经 `FlowImpl.ffiLoanRet` 挂 `FfiLoan(Origin(ws))`）、`ws.to_string(self) -> String ! StrError`、`ws.to_string_lossy(self) -> String`。
 - **零堆分配栈内联快路径辅助函数**：
-  - `ffi.with_wcstr<R>(s: str, f: fn(raw u16) -> R) -> R ! NulError`（调用点须在词法 `mask [Unsafe]` 块内）：底层直接调用 [`RT-Vol.7` §3](../runtime/07_ffi_firewall_and_os_pal_rt.md) 的 `jn_wcstr_scratch_t`（栈内联 `256` 个 `u16` = `512B`），`<= 255` 码元的常规文件路径调用 Win32 API 零堆分配（为**目标值（待实测）**），回调返回后自动销毁临时缓冲。
+  - `@unsafe_api("回调 f 接收的 raw u16 指针仅在本次同步回调执行期间有效，严禁逃存至外部") pub fn with_wcstr<R>(s: str, f: fn(raw u16) -> R) -> R ! NulError`（调用点须在词法 `mask [Unsafe]` 块内）：底层直接调用 [`RT-Vol.7` §3](../runtime/07_ffi_firewall_and_os_pal_rt.md) 的 `jn_wcstr_scratch_t`（栈内联 `256` 个 `u16` = `512B`），`<= 255` 码元的常规文件路径调用 Win32 API 零堆分配（为**目标值（待实测）**），回调返回后自动销毁临时缓冲。
 
 ---
 
@@ -352,7 +365,7 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 | 场景维度 | `@repr(C) struct / union` | `@repr(C) extern struct`（不透明） | `type` 别名展开（如 `type CP<T> = raw T`） | 配对 `.jni` 与 `.jn` 一致性（`E0114` / `E0519`） |
 | :--- | :--- | :--- | :--- | :--- |
 | **同包/跨包同名异源** | 按声明身份键 `(pkg, mod, Name)` 名义区分，两个模块的同名 `@repr(C) struct Pt` **互不赋值兼容**（报 `E0345`），防跨头文件混指 | 同左，名义强隔离（`raw mod_a.Ctx` 传给 `raw mod_b.Ctx` 报 `E0345`，须显式 `.cast()`） | 透明展开后按内层 `T` 的声明身份键判定同一性（`raw(mut) T` 与 `raw T` 在 `typeSame` 中按 `params` 严格区分，对齐 `D316`） | `.jni` 标 `@repr(C)` 后字段默认 `pub`；`.jn` 可省略重述结构体，若重述则字段名/序/类型/位宽/`align` 须完全一致（无论 `.jn` 写不写冗余 `pub` 均视为 `pub`，不报 `E0114`） |
-| **包内外可见性与实例化检查** | 导出 `pub` 后跨包可直接按值构造与全字段读写；未标 `pub` 报 `E0347` | 跨包仅可作 `raw` 内层，任何位置调 `sizeof` 报 `E0340` | 无约束泛型别名 `CP<str>` 报 `E0203`、`CP<dyn Tr>` / `CP<fn()>` 报 `E0305`；而 `CP<i32?>`、`CP<raw i32>`、`CP<heap Node>` 因满足 `NonView` 均 ✅ 合法（单目标具体别名 `type Bad = raw str` 定义处即报 `E0203`） | `@safe_send("...")` / `@safe_sync("...")`、`@export_c` 为声明属性：`.jni` 必写，`.jn` 可省略继承，若两侧都写则参数须一致（否则 `E0114`） |
+| **包内外可见性与实例化检查** | 导出 `pub` 后跨包可直接按值构造与全字段读写；未标 `pub` 报 `E0347` | 跨包仅可作 `raw` 内层，任何位置调 `sizeof` 报 `E0340` | 无约束泛型别名 `CP<str>` 报 `E0203`、`CP<dyn Tr>` / `CP<fn()>` 报 `E0305`；而 `CP<i32?>`、`CP<raw i32>`、`CP<heap Node>` 因满足 `NonView` 均 ✅ 合法（单目标具体别名 `type Bad = raw str` 定义处即报 `E0203`） | `@unsafe_api("...")`、`@safe_send("...")` / `@safe_sync("...")`、`@export_c` 为声明属性：`.jni` 必写，`.jn` 可省略继承，若两侧都写则参数须一致（否则 `E0114`） |
 
 ### 8.5 `jrt` 独立预言机设计：虚拟外源内存影子池（`ForeignShadowArena`）
 
@@ -365,21 +378,21 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
    - **只读篡改**：经 `raw T` `cast` 或旁路写入 `readonly == true` 目标时抛 `[FFI_WRITE_READONLY]`；
    - **未对齐解引用**：`offset % alignof(T) != 0` 时调 `read`/`write` 立即抛 `[FFI_MISALIGNED_ACCESS]`；
    - **借用冻结窗口绕过**：`as_ptr` / `as_mut_ptr` 在进入时压入宿主独占/冻结标签栈（复用 `P38-2` 标签栈机制），若静态检查器存在漏报或用户经 `.addr()` + `from_addr` 绕过使块内修改/释放了宿主容器，`jrt` 立即抛 `EXCLUSIVE_VIOLATION` / `[STALE_REF]`；
-   - **未追踪裸内存藏匿托管 `gc` 引用**：当向未登记为 GC 复合根的 `ForeignShadowArena` 分配槽（`typedSlots`）写入强 `gc` 引用或含强 `gc` 引用的复合值时，`jrt` 立即抛预言机违例 **`[FFI_UNTRACED_GC_REF]`**！
+   - **未追踪裸内存藏匿托管 `gc` 引用**：当经 `ptr_write_own` 或经裸内存切片视图（`mut_slice_from` / `borrow_mut_slice` 下标写）向未登记为 GC 复合根的 `ForeignShadowArena` 分配槽（`typedSlots`）写入强 `gc` 引用或含强 `gc` 引用的复合值时，`jrt` 立即抛预言机违例 **`[FFI_UNTRACED_GC_REF]`**！
 
 ---
 
 ## 9. 正反例现状与落地后行为对照表
 
-| # | 场景 | 代码要点 | 现状实测（`--allow-vnext`） | `P-02 v3.1` 落地后（`check` / `jrt`） |
+| # | 场景 | 代码要点 | 现状实测（`--allow-vnext`） | `P-02 v3.2` 落地后（`check` / `jrt`） |
 | :-: | :--- | :--- | :--- | :--- |
-| **N1** | 围栏外直接读取裸指针或点取字段 | `fn f(p: raw Node) -> i32 { return p.x }` / `{ return p.read().x }` | `p.x` **0 诊断漏放**（`FFI-P6` / `D385`）！ | `p.x` 报 **`E0339`**（禁自动脱壳）；无词法 `mask [Unsafe]` 块调 `p.read()` **无论包是否授予 `"Unsafe"` 均报 `E0611_UNMASKED_UNSAFE_OP`**（写了 `mask [Unsafe]` 但包未授权 `"Unsafe"` 则报 `E0204`） |
+| **N1** | 围栏外直接读取裸指针、点取字段或调用 `@unsafe_api` 函数 | `p.x` / `p.read()` / `cstr.as_ptr()` / `val f = cstr.as_ptr`（无 `mask`） | `p.x` **0 诊断漏放**（`FFI-P6` / `D385`）！ | `p.x` 报 **`E0339`**（禁自动脱壳）；无词法 `mask [Unsafe]` 块调 `p.read()` / `@unsafe_api` 函数、或把 `@unsafe_api` 函数当值传递，**无论包是否授予 `"Unsafe"` 均报 `E0611_UNMASKED_UNSAFE_OP`** |
 | **P1** | `raw(mut) T` 判空窄化并在 `mask [Unsafe]` 内读写，含二级指针输出参 | `var db: raw? Sqlite3 = null; mask [Unsafe] { open(ffi.mut_ptr_to(mut db)) }` | `raw(mut)` 解析报 **`E0105`**（`FFI-P3`） | `check` **0 诊断**（`raw(mut) raw? Sqlite3` 满足 `NonView` 内层规则）；`jrt` 写入后判空窄化安全读取 |
-| **N2** | 直接求值链的借用型裸指针逃出 `mask [Unsafe]` 块 | `var v: Vec<u8> = ...; val p = mask [Unsafe] { v.as_ptr() }` | `as_ptr` 未登记报 `E0339` | 块尾流出报 **`E0202`**（若直接 `return` 报 **`E0207`**），拦截直接求值链悬垂裸指针 |
+| **N2** | 直接求值链的借用型裸指针（含 `CString.as_ptr`）逃出 `mask [Unsafe]` 块 | `val cs = CString.from_str("a")?; val p = mask [Unsafe] { cs.as_ptr() }` | `as_ptr` 未登记报 `E0339` | `cs.as_ptr()` 经 `@unsafe_api` `FlowImpl.ffiLoanRet` 挂锁，块尾流出报 **`E0202`**（直接 `return` 报 **`E0207`**） |
 | **P2** | 封装 C 对象的 `as_bytes` 经 `ffi.borrow_slice` 零拷贝返回 | `MmapFile.as_bytes(self) -> []u8 { mask [Unsafe] { return ffi.borrow_slice(self, self.ptr, self.len) } }` | 无该原语 | `check` **0 诊断**，自动推导 `Place(self) -> ret`；调用方持切片期 `drop mmap` 报 **`E0202`** |
 | **N3** | C 函数参数写 `[4]i32`（含经 `<T: FfiSafe>` 代入）、`bool` 或 `String` | `import c` 绑定声明 `pub fn bad(a: [4]i32, b: bool, s: String)` | 未检签名类型 | 静态报 **`E0601_NOT_FFI_SAFE`**（引导数组形参改写 `raw i32`、`bool` 改写 `u8`/`c_int`、`String` 改经 `CString`） |
 | **N4** | 传给 C 的 `extern("C") fn` 回调内带捕获或分配 `gc` | `val cb: extern("C") fn() -> void = fn() { val _ = new gc Node{} }` | 无该语法 | 带捕获报 **`E0603`**；带 `! E` 报 **`E0604`**；含 `AllocGC`/`AllocHandle` 报 **`E0609`** |
-| **N5** | 无 `Unsafe` 授权的包伪造 `@safe_send`，或裸槽写入 `gc` 引用 | `allow_effects = []` 写 `@safe_send`；`ffi.ptr_write_own(dst, own g)`（`g: gc Node`） | `@safe_send` 报 `E0112` | 前者报 **`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`**；后者报 **`E0613_GC_REF_IN_RAW_MEMORY`**（`jrt` 兜底 `[FFI_UNTRACED_GC_REF]`） |
+| **N5** | 无 `Unsafe` 授权的包声明 `@safe_send`/`@unsafe_api`，或经槽位/切片向裸内存写 `gc` 引用 | `allow_effects = []` 写 `@unsafe_api`；`ffi.ptr_write_own(dst, own g)` 或 `ffi.mut_slice_from<gc Node>(p, 1)` | 属性报 `E0112` | 前者报 **`E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`**；后两者均报 **`E0613_GC_REF_IN_RAW_MEMORY`**（`jrt` 兜底 `[FFI_UNTRACED_GC_REF]`） |
 | **P3** | `CStr` / Windows `WCString` 校验内部 `\0` 与往返转换 | `WCString.from_str("a\0b")` vs `WCString.from_str("hello")?.to_string()?` | 无该类型 | 前者返回 **`err(NulError.InteriorNul)`**；后者 `jrt` 往返得 `"hello"` |
 
 ---
@@ -402,9 +415,9 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 | `E0608` | `E0608_INVALID_REPR_ALIGN_OR_PACK` | `@repr(C, align(N) / pack(K))` 或字段 `align(N)` 参数非正 2 的幂，或违反自然对齐规则 |
 | `E0609` | `E0609_DOMAIN_LOCAL_IN_EXTERN_C` | 转为 `extern("C") fn` 的回调函数推导集含有 `AllocGC`、`AllocHandle` 或 `AccessDomainLocal` |
 | `E0610` | `E0610_AWAIT_IN_UNSAFE_MASK` | 词法 `mask [Unsafe] { ... }` 块内出现 `.await` 挂起点 |
-| `E0611` | `E0611_UNMASKED_UNSAFE_OP` | 在词法块 `mask [Unsafe] { ... }` 之外调用裸指针访存/偏移、`import c` / `extern("C") fn`、`std.ffi` 受控原语、取址 `.as_ptr` / `.as_mut_ptr` 或读 `@repr(C) union` 字段，或在函数头书写 `mask [Unsafe]` |
-| `E0612` | `E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT` | 未在 `Tapestry.toml` `[package] allow_effects` 中声明 `"Unsafe"` 的包定义附带 `@safe_send` 或 `@safe_sync` 的类型 |
-| `E0613` | `E0613_GC_REF_IN_RAW_MEMORY` | `std.ffi.ptr_write_own<T>` 或 `ptr_read_own<T>` 的 `T`（含泛型实例化代入后）满足 `MayContainStrongGc(T)` |
+| `E0611` | `E0611_UNMASKED_UNSAFE_OP` | 在词法块 `mask [Unsafe] { ... }` 之外执行五类封闭不安全操作（① `raw`/`raw(mut)` 的 `read`/`write`/`offset`/`byte_offset`、② 内建取址 `.as_ptr`/`.as_mut_ptr`、③ 读 `@repr(C) union` 字段、④ 调用 `import c` 或 `extern("C") fn`、⑤ 直接调用 `@unsafe_api` 函数/方法），或将 `@unsafe_api` 函数置于值位置退化为普通函数值，或在函数头 `MaskClause` 中书写 `Unsafe` |
+| `E0612` | `E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT` | 未在 `Tapestry.toml` `[package] allow_effects` 中声明 `"Unsafe"` 的包定义附带 `@safe_send`、`@safe_sync` 或 `@unsafe_api` 的类型/函数 |
+| `E0613` | `E0613_GC_REF_IN_RAW_MEMORY` | `std.ffi` 全部 6 个裸槽/裸视图桥接原语（`ptr_write_own<T>`、`ptr_read_own<T>`、`slice_from<T>`、`mut_slice_from<T>`、`borrow_slice<H, T>`、`borrow_mut_slice<H, T>`）的 `T`（含泛型实例化代入后）满足 `MayContainStrongGc(T)` |
 | `FFI_BOUNDARY_FAULT` | 运行期致命级故障 | `extern("C")` 回调或 `@export_c` 导出函数内部发生未捕获故障试图跨 C 栈帧传播时立即终止进程 |
 
 ### 10.2 属性登记更新预览（[`R16`](../reference/16_attributes_registry.md) 七列标准格式）
@@ -414,19 +427,21 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 | `@repr` | vnext | 声明 | StructDecl（扩含 UnionDecl） | `C`，可选附加 `packed`、`pack(K)`、`align(N)` | C02 Part B | C ABI 纯数据布局契约（字段默认全 `pub`、限 `FfiSafe`，含不透明 `extern struct`） |
 | `@export_c` | vnext | 声明 | FnDecl | 可选一个非空字符串字面量（缺省取函数名） | C02 Part B | 将顶层 `pub fn` 按宿主 C ABI 导出并自动生成 `.h` 头文件声明 |
 | `@extern` | vnext | 声明 | FnDecl | 一个字符串字面量（`"C"`） | C02 Part B | 声明具名零捕获函数采用宿主 C 调用约定并织入故障与域局部防火墙 |
+| `@unsafe_api` | vnext | 声明 | FnDecl（仅自由 `fn` 与固有 `impl` 方法） | 一个必填非空字符串字面量（前置条件说明） | C02 Part B、R04 §5 | 声明函数含调用方须担保的不安全前置条件：调用点须位于词法 `mask [Unsafe]` 块内且禁作函数值传递（否则 `E0611`），所在包须含 `"Unsafe"` 授权（否则 `E0612`），允许返回满足 `roots ⊆ Legal(ret)` 的 `FfiLoan` |
 | `@safe_send` | vnext | 声明 | StructDecl | 一个必填非空字符串字面量（审计理由） | C02 Part B、R06 §6.1 | 担保名义结构体的直接 `raw` 字段可跨线程发送（须包具 `Unsafe` 授权否则 `E0612`，非 `raw` 字段仍递归查 `Send`） |
 | `@safe_sync` | vnext | 声明 | StructDecl | 一个必填非空字符串字面量（审计理由） | C02 Part B、R06 §6.1 | 担保名义结构体的直接 `raw` 字段可多线程共享只读访问（须包具 `Unsafe` 授权否则 `E0612`，非 `raw` 字段仍递归查 `Sync`） |
 
 ### 10.3 文法与全仓触点清单
 
-- **文法（`R14 附录 A`）**：① `RefCtor` 扩为 `"raw" , [ "(" , "mut" , ")" ]`；② `BaseType` 增加 `"extern" , "(" , StringLit , ")" , "fn" , ...`；③ `TopLevelDecl` 增加 `@repr(C)` 限定的 `UnionDecl`、`ExternStructDecl` 及 `ReprCFieldItem`（位域、字段 `align(N)`、内联 `struct`/`union`）；④ C 绑定声明支持尾置无名 `...` 变参。
-- **内建与标准库**：`library/builtin/{scalars,marker,domains,string,vec,slots,arena}.jni`（删 `ptr<T>`，入 `RawPtr<T>`/`RawMutPtr<T>`、`FfiSafe`、`.as_ptr`/`.as_mut_ptr`）；新建 `library/std/ffi/`（`c_*` 别名、`ptr_to`/`slice_from`/`borrow_slice`/`ptr_write_own`/`ptr_read_own`/`drop_in_place`/`last_os_error`、持切片字段的 `CStr`/`WCStr` 与拥有型 `CString`/`WCString`）。
+- **文法（`R14 附录 A`）**：① `RefCtor` 扩为 `"raw" , [ "(" , "mut" , ")" ]`；② `BaseType` 增加 `"extern" , "(" , StringLit , ")" , "fn" , ...`；③ `TopLevelDecl` 增加 `@repr(C)` 限定的 `UnionDecl`、`ExternStructDecl` 及 `ReprCFieldItem`（位域、字段 `align(N)`、内联 `struct`/`union`）；④ C 绑定声明支持尾置无名 `...` 变参；⑤ **保留 `FnHeader` 中现有的通用 `MaskClause` 产生式（`R-2c = (a)`）**，供 [`C01` §8.2](../candidate/01_concurrency_and_fiber.md) 函数头 `mask [Lock]` 等候选效果使用，仅在语义层拒绝函数头 `MaskClause` 出现 `Unsafe`（报 `E0611`）。
+- **内建与标准库**：`library/builtin/{scalars,marker,domains,string,vec,slots,arena}.jni`（删 `ptr<T>`，入 `RawPtr<T>`/`RawMutPtr<T>`、`FfiSafe`、`.as_ptr`/`.as_mut_ptr`）；新建 `library/std/ffi/`（`c_*` 别名、全套标 `@unsafe_api("...")` 的受控原语 `ptr_to`/`mut_ptr_to`/`slice_from`/`mut_slice_from`/`borrow_slice`/`borrow_mut_slice`/`borrow_str_unchecked`/`ptr_write_own`/`ptr_read_own`/`drop_in_place`/`raw_from_heap`/`raw_from_gc`/`from_addr`、`last_os_error`、持切片字段的 `CStr`/`WCStr` 与拥有型 `CString`/`WCString`）。
 - **规范卷逐处精确触点**：
   - 将 [`C02`](../candidate/02_domain_boundary_and_ffi.md) 改写升格为正式章 `R18`（`reference/18_ffi_and_foreign_memory.md`）；
   - **`R02 §8.1` / `§8.2`**：① `W0304` 扩及未加括号的源码 `raw U?` / `raw(mut) U?`；② `R02 §8.2` 组合矩阵中 `raw` 行更新为“值类型 / 容器 / 另一引用构造器 / `(U?)` 均 ✅（即 `NonView`），视图 ❌ `E0203`，`dyn P` / 栈 `fn` ❌ `E0304`（C 函数指针用 `extern("C") fn`）”，泛型 `raw T` 定义处要求 `<T: NonView>`；
-  - **`R04 §5.2` / `§5.3` 逐句修订（落实 `R-2 = A`）**：① `R04 §5.2`“未消解 `Unsafe`”段改写为“触发 `Unsafe` 的底层操作必须位于词法块 `mask [Unsafe] { ... }` 内（围栏外报 `E0611_UNMASKED_UNSAFE_OP`）；书写 `mask [Unsafe]` 块的所在包 `[package] allow_effects` 须包含 `"Unsafe"`（否则报 `E0204`），块出口消解 `Unsafe` 不向上传染”；② `R04 §5.3` 末段原句“`mask [Unsafe]`：……函数头或块级圈定，阻断 `Unsafe` 向上推导；`mask` 块内获取的底层裸资源严禁逃逸出作用域”改写为“仅允许语句块级 `mask [Unsafe] { ... }` 圈定；块内由本地对象借出的带锁裸指针（`FfiLoan`）与瞬态外源视图（`Temp_ffi`）严禁逃逸出该块作用域，无本地借用来源的外源句柄地址允许传出块外以封装安全名义类型”；
-  - 同步更新 `R06 §3/§4/§6`（`@safe_send`/`@safe_sync` 规则）、`R07 §10`、`R08 §2.3/§2.5`、`R09 §2/§3`、`R14`–`R17`（含 `E0601`–`E0613`、退役 `E0510`、`StrError.InvalidUtf16`）、`C01 §8` 与 [`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md)。
-- **编译器、形式化与运行时**：`rd_parser.ts`、`builtin_sync.ts`、`type_id.ts`、`predicates.ts`、`decl_check`（封死 `raw` 成员脱壳漏洞 `D385` / `FFI-P6`、`E0601`–`E0613`）、`ownership_checker.ts`（`FfiLoan` 直接链追踪与 `Temp_ffi`）、`effect_inferencer.ts`、`jrt.ts`（`ForeignShadowArena` 含 `[FFI_UNTRACED_GC_REF]`）、`formal/`（`E42` 同步 `raw(mut)` 与 `FfiSafe` 谓词）及 C99 后端 / `jenny bindgen`。
+  - **`R15` `E0304` / `E0305` 触发条件同步增补 `raw` 例外（闭合附录 D.4 #2）**：将 `R15` 中 `E0304_INVALID_CONSTRUCTOR_COMPOSITION` 与 `E0305_ALIAS_INVALID_INNER` 原文“引用构造器直接嵌套 / 直接内层为 `T?`”更新为“非 `raw` 引用构造器直接嵌套或直接内层为 `T?`，或任意引用构造器（含 `raw`/`raw(mut)`）内层为非允许目标（如 `raw` 内层为 `dyn Trait` 或栈 `fn`；`raw` 直接内层允许任意 `NonView`，含另一引用构造器与加括号 `(U?)`，裸写 `raw U?` 告警 `W0304`）”；
+  - **`R04 §5.2` / `§5.3` 逐句修订（落实 `R-2 = A` 与 `R-2b = A`）**：① `R04 §5.2`“未消解 `Unsafe`”段改写为“触发 `Unsafe` 的五类底层操作（含调用 `@unsafe_api` 函数）必须位于词法块 `mask [Unsafe] { ... }` 内（围栏外报 `E0611_UNMASKED_UNSAFE_OP`）；书写 `mask [Unsafe]` 块的所在包 `[package] allow_effects` 须包含 `"Unsafe"`（否则报 `E0204`），块出口消解 `Unsafe` 不向上传染；带不安全前置条件的函数用 `@unsafe_api("...")` 声明（所在包须含 `"Unsafe"` 否则报 `E0612`）”；② `R04 §5.3` 末段原句“`mask [Unsafe]`：……函数头或块级圈定，阻断 `Unsafe` 向上推导；`mask` 块内获取的底层裸资源严禁逃逸出作用域”改写为“仅允许语句块级 `mask [Unsafe] { ... }` 圈定（函数头写 `mask [Unsafe]` 报 `E0611`）；块内由本地对象借出的带锁裸指针（`FfiLoan`）与瞬态外源视图（`Temp_ffi`）严禁逃逸出该块作用域（唯标有 `@unsafe_api` 的函数允许返回满足 `roots ⊆ Legal(ret)` 的 `FfiLoan` 移交调用方 `mask` 块），无本地借用来源的外源句柄地址允许传出块外以封装安全名义类型”；
+  - 同步更新 `R06 §3/§4/§6`（`@safe_send`/`@safe_sync` 规则）、`R07 §10`、`R08 §2.3/§2.5`、`R09 §2/§3`、`R14`–`R17`（含 `E0601`–`E0613`、退役 `E0510`、`@unsafe_api`、`StrError.InvalidUtf16`）、`C01 §8` 与 [`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md)。
+- **编译器、形式化与运行时**：`rd_parser.ts`、`builtin_sync.ts`、`attr_sync.ts`、`type_id.ts`、`predicates.ts`、`decl_check`（封死 `raw` 成员脱壳漏洞 `D385` / `FFI-P6`、`@unsafe_api` 三条边界检查与 `E0601`–`E0613`）、`ownership_checker.ts`（`FfiLoan` 直接链追踪、`FlowImpl.ffiLoanRet` 移交与 `Temp_ffi`）、`effect_inferencer.ts`、`jrt.ts`（`ForeignShadowArena` 含槽位与视图双通道 `[FFI_UNTRACED_GC_REF]`）、`formal/`（`E42` 同步 `raw(mut)` 与 `FfiSafe` 谓词）及 C99 后端 / `jenny bindgen`。
 
 ---
 
@@ -441,23 +456,25 @@ pub fn cstr_from_ptr(p: raw c_char, max_bytes: isize) -> CStr ! NulError
 
 ---
 
-## 12. 集中待裁定项（`P02-Q1`～`Q13`）
+## 12. 拍板裁定总表（`P02-Q1`～`Q15`，2026-12-06 全项拍板定案）
 
-| 编号 | 议题 | 选项对比 | 推荐方案 |
+| 编号 | 议题 | 选项对比 | 用户拍板结论（2026-12-06） |
 | :---: | :--- | :--- | :--- |
-| **`P02-Q1`** | `C02` Part A 跨域深拷贝通道处置 | **A. 整节裁撤**，统一走 `R08 §2.2.1` 单层拆盒 `new <域> own *p` 与用户显式构造方法；**B. 保留自由函数 `gc_from`** | **推荐 A**（消解 `🔬` #1–#7，零运行期查环魔法） |
-| **`P02-Q2`** | `ptr<T>` 与 `raw T` / `raw(mut) T` 合并 | **A. 删除 `ptr<T>` 与 `pointer_primitive`**，统一用 `@builtin(ref_ctor)` 的 `RawPtr<T>` / `RawMutPtr<T>` 承载内建布局与裸指针方法；**B. 维持双轨** | **推荐 A**（单一真值源最简，实测对存量用户代码零影响） |
-| **`P02-Q3`** | `raw` 内层类型约束与 C 多级指针（如 `char**`、`sqlite3**`）表达 | **A（`R-1 = A` 已由用户 2026-12-06 裁定）：将 `raw` 内层约束统一放宽为 `NonView`（外加 `void` 与 `@repr(C) extern struct`）**，原生支持 `Vec<T: NonView>` 的 `raw(mut) T`、C 多级指针 `raw(mut) raw? T` 与 `(U?)` 内层（源码未加括号 `raw U?` 告警 `W0304`）；**B. 维持 `Boxable`** | **已裁定 A（`R-1`）**：`raw` 仅为 `1P` 地址无所有权壳，统一 `NonView` 一次性消除 `ptr<T>` 合并、二级指针与 `P-39` 裸容器三处冲突 |
-| **`P02-Q4`** | `raw T` 上是否开放前缀 `*p` 解引用语法糖 | **A. 不开放 `*p`**（维持 `E0345`），强制在 `mask [Unsafe]` 内写显式 `.read()` / `.write(v)`；**B. 在 `mask [Unsafe]` 内允许 `*p` 等价于 `p.read()`** | **推荐 A**：显式方法与安全层的 `*heap_box` / `*guard` 视觉隔离，防止误读 |
-| **`P02-Q5`** | C 对象融入 Jenny 内存模型的路径 | **A. 不向用户开放 `@builtin`**，采用 `std.ffi.{borrow_slice, borrow_mut_slice, drop_in_place}` + `@safe_send`/`@safe_sync`（C 引用计数对象走 `UniqueMove + Clone`）；**B. 开放受限子集 `@builtin`** | **推荐 A**：守住 `allow_effects = ["Unsafe"]` 双门禁与 `.jni` 纯净性 |
-| **`P02-Q6`** | C 函数指针的类型语法 | **A. `extern("C") fn(...) -> R`**（可空写 `(extern("C") fn(...) -> R)?`）；**B. `c_fn(...) -> R`** | **推荐 A**：`extern` 复用现有不透明结构体上下文词，语义自解释且未来可扩展其他 ABI（如 `"system"`） |
-| **`P02-Q7`** | `FfiSafe` 对 `bool` 与定长数组 `[N]T` 的规则 | **A（`R-4 = A` 已由用户 2026-12-06 裁定）：`bool` 移出 `FfiSafe`（跨界用 `u8`/`c_int != 0` 保全位模式合法）；`FfiSafe([N]U) ⇔ FfiSafe(U)` 为纯类型谓词，“禁 FFI 函数参数/返回位按值写 `[N]U`”独立为签名检查（含泛型代入后复查，报 `E0601`）**；**B. `bool` 保留并做边界规范化，或参数位数组退化指针** | **已裁定 A（`R-4`）**：全位模式合法使 `@repr(C) struct` 零清洗开销，独立签名检查堵死泛型 `<T: FfiSafe>` 绕过 |
-| **`P02-Q8`** | `extern("C") fn` 回调的域局部隔离 | **A. 静态禁止回调推导集含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（报 `E0609`）**；**B. 允许并在每次回调入口动态查 TLS 懒初始化堆域** | **推荐 A**：C 异源线程回调常为实时音频/I/O 线程，懒建孤儿 GC 堆域隐患极大；纯计算/通道投递最安全零开销 |
-| **`P02-Q9`** | `CStr` / `WCStr` / `WCString` 的模块归属与 UTF-16 错误码 | **A. 统一归入 `std.ffi`**，新增 `ffi.NulError`，并在内建 `StrError` 增补 `InvalidUtf16` 变体；**B. 放入 `builtin`** | **推荐 A**：只有跨 C / Win32 边界的代码才用零结尾串，放 `std.ffi` 不膨胀全局预置空间 |
-| **`P02-Q10`** | `import c` 的头文件声明解析方式 | **A. 离线 `jenny bindgen` 生成入库的 `.c.jni` 绑定声明文件**（`Tapestry.toml` `[ffi]` 指向它，100% 跨平台可重现检查）；**B. 编译期实时调用宿主 libclang 解析系统头文件** | **推荐 A**（辅以 `jenny bindgen` 工具一键生成）：保证无 C 工具链环境与 CI 跨平台 `jenny check` 100% 确定性 |
-| **`P02-Q11`** | `mask [Unsafe]` 内是否禁止 `.await` | **A. 静态禁止词法 `mask [Unsafe]` 块内出现 `.await`（报独立新码 `E0610_AWAIT_IN_UNSAFE_MASK`）**；**B. 仅禁 `FfiLoan` 跨 `.await`** | **推荐 A**：`mask [Unsafe]` 块应保持短小同步原子临界窗口，简单且彻底杜绝跨线程迁移与取消 DMA UAF |
-| **`P02-Q12`** | 新增 FFI 诊断码族归属与预留码 `E0510` 处置 | **A. 在 `R15 §1` 正式新立 `E06xx` 码族**（`E0601`–`E0613`），并将无人使用的历史预留码 `E0510` 标为 `退役`；**B. 全部挤入 `E0521`+** | **推荐 A**：FFI 规则体量独立，`E06xx` 码族清晰直观 |
-| **`P02-Q13`** | `C02` 转正后的正式参考章号 | **A. 升格为正式参考第五篇或第三篇末章 `R18`（`reference/18_ffi_and_foreign_memory.md`）**；**B. 并入 `R05` / `R07`** | **推荐 A**：独立成章 `R18` 不打乱既有 `R01`–`R17` 编号锚点 |
+| **`P02-Q1`** | `C02` Part A 跨域深拷贝通道处置 | **A. 整节裁撤**，统一走 `R08 §2.2.1` 单层拆盒 `new <域> own *p` 与用户显式构造方法；**B. 保留自由函数 `gc_from`** | ✅ **已拍板 A**（消解 `🔬` #1–#7，零运行期查环魔法） |
+| **`P02-Q2`** | `ptr<T>` 与 `raw T` / `raw(mut) T` 合并 | **A. 删除 `ptr<T>` 与 `pointer_primitive`**，统一用 `@builtin(ref_ctor)` 的 `RawPtr<T>` / `RawMutPtr<T>` 承载内建布局与裸指针方法；**B. 维持双轨** | ✅ **已拍板 A**（单一真值源最简，实测对存量用户代码零影响） |
+| **`P02-Q3`** | `raw` 内层类型约束与 C 多级指针（如 `char**`、`sqlite3**`）表达 | **A（`R-1 = A`）：将 `raw` 内层约束统一放宽为 `NonView`（外加 `void` 与 `@repr(C) extern struct`）**，原生支持 `Vec<T: NonView>` 的 `raw(mut) T`、C 多级指针 `raw(mut) raw? T` 与 `(U?)` 内层（源码未加括号 `raw U?` 告警 `W0304`）；**B. 维持 `Boxable`** | ✅ **已拍板 A（`R-1`）**：一次性消除 `ptr<T>` 合并、二级指针与 `P-39` 裸容器三处冲突 |
+| **`P02-Q4`** | `raw T` 上是否开放前缀 `*p` 解引用语法糖 | **A. 不开放 `*p`**（维持 `E0345`），强制在 `mask [Unsafe]` 内写显式 `.read()` / `.write(v)`；**B. 在 `mask [Unsafe]` 内允许 `*p` 等价于 `p.read()`** | ✅ **已拍板 A**：显式方法与安全层的 `*heap_box` / `*guard` 视觉隔离 |
+| **`P02-Q5`** | C 对象融入 Jenny 内存模型的路径 | **A. 不向用户开放 `@builtin`**，采用 `@unsafe_api` + `std.ffi.{borrow_slice, borrow_mut_slice, drop_in_place}` + `@safe_send`/`@safe_sync`（C 引用计数对象走 `UniqueMove + Clone`）；**B. 开放受限子集 `@builtin`** | ✅ **已拍板 A**：守住 `allow_effects = ["Unsafe"]` 双门禁与 `.jni` 纯净性 |
+| **`P02-Q6`** | C 函数指针的类型语法 | **A. `extern("C") fn(...) -> R`**（可空写 `(extern("C") fn(...) -> R)?`）；**B. `c_fn(...) -> R`** | ✅ **已拍板 A**：复用 `extern` 上下文词，语义自解释且可扩展其他 ABI |
+| **`P02-Q7`** | `FfiSafe` 对 `bool` 与定长数组 `[N]T` 的规则 | **A（`R-4 = A`）：`bool` 移出 `FfiSafe`（跨界用 `u8`/`c_int != 0` 保全位模式合法）；`FfiSafe([N]U) ⇔ FfiSafe(U)` 为纯类型谓词，“禁 FFI 函数参数/返回位按值写 `[N]U`”独立为签名检查（含泛型代入后复查，报 `E0601`）**；**B. `bool` 保留或数组退化指针** | ✅ **已拍板 A（`R-4`）**：全位模式合法使 `@repr(C) struct` 零清洗开销，独立签名检查堵死泛型绕过 |
+| **`P02-Q8`** | `extern("C") fn` 回调的域局部隔离 | **A. 静态禁止回调推导集含 `AllocGC` / `AllocHandle` / `AccessDomainLocal`（报 `E0609`）**；**B. 允许并在每次回调入口动态查 TLS 懒初始化堆域** | ✅ **已拍板 A**：杜绝异源实时线程懒建孤儿 GC 堆域隐患 |
+| **`P02-Q9`** | `CStr` / `WCStr` / `WCString` 的模块归属与 UTF-16 错误码 | **A. 统一归入 `std.ffi`**，新增 `ffi.NulError`，并在内建 `StrError` 增补 `InvalidUtf16` 变体；**B. 放入 `builtin`** | ✅ **已拍板 A**：不膨胀全局预置空间 |
+| **`P02-Q10`** | `import c` 的头文件声明解析方式 | **A. 离线 `jenny bindgen` 生成入库的 `.c.jni` 绑定声明文件**（`Tapestry.toml` `[ffi]` 指向它，100% 跨平台可重现检查）；**B. 编译期实时调用宿主 libclang** | ✅ **已拍板 A**：保证无 C 工具链环境与 CI 跨平台 `jenny check` 100% 确定性 |
+| **`P02-Q11`** | `mask [Unsafe]` 内是否禁止 `.await` | **A. 静态禁止词法 `mask [Unsafe]` 块内出现 `.await`（报独立新码 `E0610_AWAIT_IN_UNSAFE_MASK`）**；**B. 仅禁 `FfiLoan` 跨 `.await`** | ✅ **已拍板 A**：保持短小同步临界窗口，杜绝跨线程迁移与取消 DMA UAF |
+| **`P02-Q12`** | 新增 FFI 诊断码族归属与预留码 `E0510` 处置 | **A. 在 `R15 §1` 正式新立 `E06xx` 码族**（`E0601`–`E0613`），并将无人使用的历史预留码 `E0510` 标为 `退役`；**B. 全部挤入 `E0521`+** | ✅ **已拍板 A**：`E06xx` 码族清晰直观 |
+| **`P02-Q13`** | `C02` 转正后的正式参考章号 | **A. 升格为正式参考章 `R18`（`reference/18_ffi_and_foreign_memory.md`）**；**B. 并入 `R05` / `R07`** | ✅ **已拍板 A**：独立成章 `R18` 不打乱既有 `R01`–`R17` 编号锚点 |
+| **`P02-Q14`** | 声明级不安全前置契约属性 `@unsafe_api`（附录 D.6 `R-2b`） | **A（`R-2b = A`）：新增声明属性 `@unsafe_api("前置条件说明")`**（直接调用受 `E0611` 约束、体内不安全操作仍须写块级 `mask`、所在包须含 `"Unsafe"` 否则 `E0612`；附三条防漏细则：① 禁退化为普通函数值 `E0611`，② 仅限自由 `fn` 与固有 `impl` 方法 `E0112`，③ 允许返回满足 `roots ⊆ Legal(ret)` 的 `FfiLoan` 移交调用方 `mask` 块）；**B. 不设标记，`std` 包装方法去 `FfiLoan`** | ✅ **已拍板 A（`R-2b` + 3 条边界细则）**：不引入 `unsafe fn` 类型与效果传染，同时补齐不安全契约模块化能力并零内建特判闭合 `CString.as_ptr`（`D.2`） |
+| **`P02-Q15`** | 函数头 `MaskClause` 语法与语义处置（附录 D.6 `R-2c`） | **(a) 保留 `R14` `FnHeader` 的通用 `MaskClause` 产生式**（供 `C01 §8.2` `mask [Lock]` 等候选效果使用），语义层严禁函数头 `MaskClause` 含 `Unsafe`（报 `E0611`）；**(b) 从文法删除函数头 `MaskClause`** | ✅ **已拍板 (a)（`R-2c`）**：零解析器/探针连带改动，`Lock` 取舍留给 `C01` 评审 |
 
 ---
 
@@ -644,3 +661,22 @@ D.2 中 B-2 的遗留问题（`CString`/`CStr`/`WCString`/`WCStr.as_ptr` 无法�
 **附带子问题 `R-2c`**：`R-2` 只禁止函数头 `mask [Unsafe]`，而现行 `R14` `MaskClause` 是通用产生式，`C01 §8.2` 的 `mask [Lock]` 也允许写在函数头。须裁定 (a) 只禁 `Unsafe`、`mask [Lock]` 照旧；还是 (b) 统一只允许块级 `mask`。复核线倾向 (a)（改动面小，`Lock` 的取舍留给 `C01` 评审），但无论选哪种，都要在 §10.3 的文法触点中写明。
 
 **修订要求**：`v3.2` 将 `R-2b`、`R-2c` 列入 §12 待裁定项（给出推荐），拍板后再同步 §4.1、§5.3、§5.4、§10.1（`E0611` 触发条件）、§10.2（`R16` 登记）与 §10.3。
+
+---
+
+## 附录 E：`v3.2` 定点复核修订对账与整案拍板结论（2026-12-06）
+
+### E.1 附录 D 定点复核各项闭环对账表
+
+| 复核项 | 级别 | 附录 D 问题描述 | `v3.2` 处置位置与闭环结果 |
+| :---: | :---: | :--- | :--- |
+| **`D.2`（`B-2` 遗留）** | Major | `CString`/`CStr`/`WCString`/`WCStr.as_ptr` 为 `std.ffi` 普通 `.jn` 方法，既无法在 `mask [Unsafe]` 块内 `return` 带 `FfiLoan` 的指针（会触 `E0207`），也缺少让调用点受 `E0611` 约束的函数级标记 | 按用户拍板 **`R-2b = A`（`P02-Q14`）**，在 §4.1 第 2 条、§5.3、§5.4、§10.1、§10.2 引入声明属性 **`@unsafe_api("前置条件说明")`**，允许其返回满足 `roots ⊆ Legal(ret)` 的 `FfiLoan`（经 `FlowImpl.ffiLoanRet` 移交调用方 `mask` 块，局部栈根仍报 `E0207`），并规定禁退化为普通函数值（`E0611`）与仅限自由函数/固有 `impl`（`E0112`）。四个 `.as_ptr` 与全部 `std.ffi` 受控原语均直接标 `@unsafe_api("...")` 写成普通代码，零硬编码白名单闭合 `E0611` 触发源。 |
+| **`D.3`** | Major | `¬MayContainStrongGc(T)`（`E0613`）仅加在 `ptr_write_own`/`ptr_read_own` 上，可经 `mut_slice_from` / `borrow_mut_slice`（写）或 `slice_from` / `borrow_slice`（读）绕过 | 在 §4.2、§4.3、§8.5、§9 N5、§10.1 `E0613`（并同步 [`P-39` `v1.2`](./container_extensibility_and_inline_buf_proposal.md) §2/§3.3.2/§4）将 `¬MayContainStrongGc(T)` 扩展至全部 **6 个**“裸指针 ↔ 值/切片”原语（`ptr_write_own`、`ptr_read_own`、`slice_from`、`mut_slice_from`、`borrow_slice`、`borrow_mut_slice`），且 `jrt` `[FFI_UNTRACED_GC_REF]` 同步覆盖经视图写入。 |
+| **`D.4 #1` + `D.6 R-2c`** | Minor / 裁定 | §10.3 文法触点未写明 `R14` `FnHeader` 的 `MaskClause` 产生式删除还是保留 | 按用户拍板 **`R-2c = (a)`（`P02-Q15`）**，在 §4.1 第 1 条与 §10.3 文法条目第 ⑤ 项明文规定：保留 `R14` 通用 `MaskClause` 产生式（供 `C01 §8.2` 函数头 `mask [Lock]` 等使用），仅语义层拒绝函数头出现 `Unsafe`（报 `E0611`）。 |
+| **`D.4 #2`** | Minor | §10.3 未列出 `R15` `E0304`/`E0305` 触发条件文字需增补 `raw` 例外 | 在 §10.3 规范卷触点新增专门条目，逐句写明 `R15` `E0304` / `E0305` 触发描述增补 `raw`/`raw(mut)` 内层允许 `NonView`（含嵌套引用构造器与 `(U?)`，裸写 `raw U?` 报 `W0304`）的例外说明。 |
+
+### E.2 用户整案拍板记录（2026-12-06）
+
+- **拍板日期**：2026-12-06
+- **拍板结论**：用户审阅定点复核意见（附录 D）及 `R-2b` / `R-2c` 评估后正式确认同意——**`P02-Q1`～`P02-Q15`（含 `R-1`～`R-5`、`R-2b = A` 含三条防漏细则、`R-2c = (a)`）全部按 §12 拍板定案，本提案 `P-02 v3.2` 正式整案拍板落锤**。
+- **落地排期约束**：严格遵守 [`AGENTS.md`](../../../../AGENTS.md) 铁律 3 与[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 3 步，现阶段不改现行规范卷或编译器；待阶段 4 按 §11 的 `S4.1a` → `S4.1b` → `S4.1c` → `S4.2` 四切片将规范（升格 `C02 → R18` 及全仓触点）、四大真值源、检查器（含关 `D385`）、`jrt` `ForeignShadowArena`、`E42` 与 C99 后端同批切换落地。
