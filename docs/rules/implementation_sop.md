@@ -164,7 +164,7 @@ D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" \
 rm -rf "$D"
 ```
 
-**`--full` 归验收线（2026-11-14 用户裁定；同日改口径：交叉校验平常不再逐条起进程）：** `--full` 比全量 `regress` 只多一项语料交叉校验（E16x）：同一批语料在**同一进程内**按顺序、倒序、3 个固定种子的随机排列各检查一遍，逐条比对退出码与诊断码，查的是检查器跨用例的残留状态；干净状态由 `src/state_reset.ts` 的 `resetCompilerState()` 在每次检查开头统一复位保证，E37（`tools/state_guard.ts`）守着“模块级可变状态都已登记”。**逐条起新进程那一遍**（CLI 真实路径，标准答案）改成显式开关：`regress --full --with-cli`（即 `spec_corpus --cross-check --with-cli`）。分工：实施线的 G4 不跑 `--full`；验收线每次验收在导出副本上跑 `regress --full`（不含逐条起进程）；**合入 `develop` 前和里程碑复验跑 `regress --full --with-cli`**。例外：改动 `tools/spec_corpus.ts`、`tools/regress.ts`、`src/state_reset.ts`、`tools/state_scan.ts` / `state_guard.ts`，或给检查器加 / 改模块级、跨调用存活的状态（缓存、计数器、注册表；新增时按 `state_reset.ts` 文件头的做法接复位并登记，E37 会拦）时，实施线的 G4 也要跑 `--full --with-cli`。**交接单不得把实施方门禁提升到 `--full` / `--with-cli`（例外情况除外）；验收线的定点复核同样只跑 `--full`。**（2026-11-20 重申：11-19～11-20 的 16 份交接单曾要求实施方跑 `--with-cli`，使每张单多付几次约 2 分钟，见[阶段回顾](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §6.2。）
+**`--full` 归验收线（2026-11-14 定口径；2026-12-06 `T-20261205-regress-efficiency-batch1` 升级三档分流）：** `--full` 比全量 `regress` 只多一项语料交叉校验（`E16x`）：`--full --fast` 在进程内跑顺序 + 固定种子随机 2 遍并加 CLI 壳 16 条代表性抽检；`--full` 在进程内跑顺序、倒序、3 个固定种子共 5 遍；`--full --with-cli` 再加逐条起新进程一遍（CLI 真实路径标准答案）。干净状态由 `src/state_reset.ts` 的 `resetCompilerState()` 在每次检查开头统一复位保证，`E37`（`tools/state_guard.ts`）守着“模块级可变状态都已登记”。分工：实施线的 G4 不跑 `--full`；验收线常规单在导出副本上跑 **`regress --full --fast`**；触及敏感入口（`compiler/src/state_reset.ts`、`compiler/src/check_file.ts`、`compiler/src/jenny.ts`、`compiler/tools/spec_corpus.ts`、`compiler/tools/regress.ts`、`compiler/tools/state_scan.ts`、`compiler/tools/state_guard.ts`，唯一触发定义见 `tools/orchestrator/gates.ts` 的 `E16X_FULL_CLI_TRIGGERS`）或新增/修改模块级跨调用可变状态时，实施线 G4 与验收线均须跑 **`regress --full --with-cli`**；**每个波次出口与里程碑复验统一在 `develop` 导出副本跑一次 `regress --full --with-cli`**（见[验收 SOP](./acceptance_sop.md) §2.2、§7）。**交接单不得把普通单的实施方门禁提升到 `--full` / `--with-cli`（上述敏感入口例外情况除外）。**（2026-11-20 历史教训见[阶段回顾](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §6.2。）
 
 **影响面对比用 `tools/impact_scan.ts`：** 改动检查器时，把改动前后各导出一个副本（`git archive`），在任一树的 `compiler/` 下执行 `node tools/impact_scan.ts <基准树根> <当前树根>`，一次比出全部 `.jn` / `.jni` 的诊断前后差异（新增拒绝、新增接受、其他诊断变化；全量约 1.5～2 分钟），不要再逐文件起 `jenny check` 进程。用法与口径写在文件头；两边内容不同的文件不比较，另列出来。
 
@@ -219,7 +219,7 @@ R5 基线：94% 的轮次只调一个工具；约一半轮次在读和搜（379 
    | 准备提交 | `tsc` 和全量 `regress`（不带 `--full`，含 E37、E38；2026-11-14 实测约 1.5～3 分钟，随机器负载） |
    | 交付前 | §5 G4（导出副本上全量 `regress` 加 `--catalog`，不带 `--full`） |
 
-   提交前全量 `regress` 必须全过。`--only` 的输出标着“部分运行，非门禁结论”，不能据此记录门禁通过。`regress --full`（交叉校验只跑进程内各遍，约十秒量级）由验收线在每次验收时跑；合入 `develop` 前和里程碑复验跑 `regress --full --with-cli`（含逐条起进程，实测数字见 [任务日志](../log/tasks/T-20261114-compiler-state-reset.md)）（§5 G4 之后的说明）。
+   提交前全量 `regress` 必须全过。`--only` 的输出标着“部分运行，非门禁结论”，不能据此记录门禁通过。独立验收常规单跑 `regress --full --fast`（进程内 2 遍 + CLI 16 条代表性抽检）；触及敏感入口（见 §5 `E16X_FULL_CLI_TRIGGERS`）以及每个波次出口 / 里程碑复验跑 `regress --full --with-cli`（含全量逐条起进程，见 §5 G4 之后的说明与[验收 SOP](./acceptance_sop.md) §2.2、§7）。
 
 7. **问题一次问完。** 待裁定项合并提问，问的时候给出建议。
 8. **分批提交，每批开新会话。** 按修复表的根因类或子段分批，每批做完就提交，并写进计划或日志。下一批新开会话，靠计划交接，不要在压缩过的长会话里硬扛。R6 这一轮沿用旧会话，36 分钟压缩 2 次，压缩后还要重新查文档路径；`R15` 拆成 S0～S6 与 S5a～S5f、`D56` 拆 3 批之后，没有再出现单会话失控长跑。

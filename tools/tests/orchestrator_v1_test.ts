@@ -20,7 +20,7 @@
 //   12 formal_check 事实：PREFLIGHT 第 9 项摘要持久化（lastPreflightFormal）、ACCEPTING 同提交复用 / 新合并提交重跑 / 未触及不跑、Store 兼容（T-20261127-formal-a2-pipeline-gates）
 // ============================================================================
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -33,7 +33,7 @@ import { AGENT_SHELL_TIMEOUTS, LocalRunner, assertWorkBranch, buildAgentInvocati
 import { RATE_LIMIT_BUFFER_MS, RATE_LIMIT_CONTINUE_PROMPT, RATE_LIMIT_PROBE_MS, StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, rateLimitMarkerPath, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
 import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
-import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
+import { Store, allocateFuzzSeed, batchSeedRange, heavyGateLockPath, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskSpec, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -147,6 +147,8 @@ interface Scn {
   impactResults?: { file: string; cat: string }[][];
   /** 用例组 12：preflight 桩写进 --json 报告的 formal 字段（不给则按 merge-base..HEAD 的 formalModeFor 现算通过；返回 null 则不写 formal） */
   pfFormal?: (cwd: string) => unknown;
+  /** 用例组 16：preflight 桩写进 --json 报告的 impact 字段（不给则不写 impact） */
+  pfImpact?: (cwd: string) => unknown;
   /** 用例组 12：formal_check 桩依次取用（report 为 null 时不写报告，模拟报告缺失）；默认按 --mode 写全通过报告 */
   formalCheck: (CmdItem & { report?: unknown })[];
   /** 用例组 12：formal_check 调用记录 */
@@ -288,16 +290,17 @@ class MockRunner extends LocalRunner {
       const out = /--json '([^']+)'/.exec(cmd)?.[1];
       if (out !== undefined) {
         const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+        const mb = spawnSync("git", ["merge-base", "origin/develop", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim();
         let formal: unknown;
         if (this.scn.pfFormal !== undefined) formal = this.scn.pfFormal(cwd);
         else {
-          const mb = spawnSync("git", ["merge-base", "origin/develop", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim();
           const files = mb === "" ? [] : G(cwd, ["diff", "--name-only", "--no-renames", mb, "HEAD"]).split("\n").filter((s) => s !== "");
           formal = pfFormalOf(formalModeFor(files));
         }
+        const impact = this.scn.pfImpact === undefined ? undefined : this.scn.pfImpact(cwd);
         // checks 带 durationMs（真 preflight 逐项计时，T-20261130-orch-step-timing），编排器据此在运行日志打印分项耗时
-        const checks = [{ id: 1, name: "四大真值源零漂移", status: "pass", lines: [], durationMs: 12300 }, { id: 6, name: "impact_scan 预测比对", status: "pass", lines: [], durationMs: 84000 }];
-        writeFileSync(out, JSON.stringify({ task: "x", head, exitCode: 0, checks, ...(formal === null ? {} : { formal }) }));
+        const checks = [{ id: 1, name: "四大真值源零漂移", status: "pass", lines: [], durationMs: 12300 }, { id: 6, name: "impact_scan 预测比对", status: "pass", lines: ["预测清单来自 docs/log/tasks/mock.md 的 impact-predict 代码块"], durationMs: 84000 }];
+        writeFileSync(out, JSON.stringify({ task: "x", head, ...(mb === "" ? {} : { mergeBase: mb }), exitCode: 0, checks, ...(formal === null ? {} : { formal }), ...(impact === undefined ? {} : { impact }) }));
       }
       return take(this.scn.preflight, OK_PREFLIGHT);
     }
@@ -918,7 +921,7 @@ async function case6(): Promise<void> {
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
   expect("主控实测 regress --full 未全绿 → 交验收线判断后退回返工 1 轮，随后复核通过",
-    ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 2 && (g.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "").includes("【硬红线】导出副本 regress --full --with-cli 未全绿"),
+    ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 2 && (g.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "").includes("【硬红线】导出副本 regress --full --fast 未全绿"),
     states(ctx));
   const gPass = makeEnv();
   gPass.scn.mergeGate = [{ code: 1, stdout: "38 / 40 项通过\n" }];
@@ -1456,7 +1459,7 @@ async function case8(): Promise<void> {
   const rowB = plan.split("\n").find((l) => l.startsWith("| " + TB + " |")) ?? "";
   expect("plan.md §2 的状态词与 tickets.ts 推导一致（第 1 单已验收待合入，第 2 单待指派），编排阶段列另列", js.tickets.find((t) => t.id === TA)?.state === "已验收待合入" && rowA.includes("| 已验收待合入 |") && rowA.includes("等待用户合并") && rowB.includes("| 待指派 |") && rowB.includes("排队") && js.planWarnings.length === 0, rowA + "\n" + rowB);
   expect("plan.md 五个锚点区块齐全，§1 人写的内容原样保留", ["tasks", "checklist", "issues_index", "decisions_index", "runs_index"].every((n) => plan.includes("<!-- ORCH:BEGIN:" + n + " -->") && plan.includes("<!-- ORCH:END:" + n + " -->")) && plan.includes("测试批次；本节由人写，工具不改写。"));
-  expect("§3 步骤检查清单逐步勾选并附提交号", /- \[x\] 交接单就位/.test(plan) && /- \[x\] 编码自检[^\n]*\x60[0-9a-f]{8}\x60/.test(plan) && /- \[x\] 独立验收（含对齐基准与 regress --full --with-cli）/.test(plan) && /- \[ \] 合入本地 develop 并关闭/.test(plan), plan.split("\n").filter((l) => l.startsWith("- [")).slice(0, 10).join("\n"));
+  expect("§3 步骤检查清单逐步勾选并附提交号", /- \[x\] 交接单就位/.test(plan) && /- \[x\] 编码自检[^\n]*\x60[0-9a-f]{8}\x60/.test(plan) && /- \[x\] 独立验收（含对齐基准与全量回归）/.test(plan) && /- \[ \] 合入本地 develop 并关闭/.test(plan), plan.split("\n").filter((l) => l.startsWith("- [")).slice(0, 10).join("\n"));
   expect("外挂详情 issues/ 与 runs/ 同步生成（runs 含状态迁移表与主控实测）", get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("READY_TO_MERGE") && get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("regress --full") && existsSync(join(wt, BATCH_REL + "/issues/" + TA + ".md")));
   const syncCommits = git(wt, ["log", "--format=%s", "origin/develop..HEAD"]).out.split("\n").filter((l) => l.includes("同步 plan.md")).length;
   expect("每次状态迁移都有一次 plan.md 同步提交随分支提交（≥ 6 次）", syncCommits >= 6, String(syncCommits));
@@ -2119,8 +2122,8 @@ async function case13(): Promise<void> {
       new RegExp(TA + "：\\[预检\\] ⏭ regress：按批次开关 skip_regress 跳过（改动 \\d+ 个文件都不在回归输入范围）").test(lg) &&
       new RegExp(TA + "：\\[验收事实\\] ⏭ regress（--full --(?:fast|with-cli)）：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
     expect("事实块与 measurements 写“未跑（批次开关 skip_regress）”，并交代额外测试由验收线自行判断、在报告写明",
-      accPrompt.includes("- regress --full --with-cli：未跑（批次开关 skip_regress") && accPrompt.includes("需要额外测试由验收线自行判断") &&
-      (ta.measurements["regress --full --with-cli"] ?? "").includes("skip_regress") && (ta.measurements["preflight"] ?? "").includes("regress 跳过（skip_regress）"),
+      accPrompt.includes("- regress --full --fast：未跑（批次开关 skip_regress") && accPrompt.includes("需要额外测试由验收线自行判断") &&
+      (ta.measurements["regress --full --fast"] ?? "").includes("skip_regress") && (ta.measurements["preflight"] ?? "").includes("regress 跳过（skip_regress）"),
       accPrompt.slice(0, 1500) + "\n" + JSON.stringify(ta.measurements));
     const pfStep = (ta.stepLogs ?? []).find((s) => s.stage === "PREFLIGHT");
     expect("步骤记录与状态迁移不再写“全量 regress 全绿”", pfStep !== undefined && pfStep.title === "主控预检（按批次开关跳过回归）" && pfStep.humanNote.includes("跳过全量 regress") &&
@@ -2460,16 +2463,22 @@ async function case15(): Promise<void> {
 }
 
 async function case16(): Promise<void> {
-  console.log("\n[16] 验收降频（E16x --fast / 敏感入口自动升 --with-cli）+ 同提交复用 impact_scan");
-  // (a) 常规单：验收跑 --fast（不跑 3115 条 --with-cli）
+  console.log("\n[16] 验收降频（E16x --fast / 敏感入口自动升 --with-cli）、R1 模式口径、impact_scan 复用（含 M4）与门禁锁端到端");
+  // (a) 常规单：验收跑 --fast（不跑 3115 条 --with-cli），事实块 / measurements / factsVerdict 如实写 --fast（R1）
   const e = makeEnv();
   const ctx = e.ctx();
   await runBatch(ctx);
-  expect("常规单验收自动走 --fast（不跑全量 --with-cli）",
-    ctx.state.tasks[TA]!.state === "READY_TO_MERGE" &&
+  const ta = ctx.state.tasks[TA]!;
+  const accPromptA = e.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
+  expect("常规单验收自动走 --fast（不跑全量 --with-cli），且事实块与 measurements 如实记 regress --full --fast（R1）",
+    ta.state === "READY_TO_MERGE" &&
     e.runner.rawCmds.some((c) => c.includes("--fast")) &&
-    !e.runner.rawCmds.some((c) => c.includes("--with-cli")),
-    JSON.stringify(e.runner.rawCmds));
+    !e.runner.rawCmds.some((c) => c.includes("--with-cli")) &&
+    accPromptA.includes("- regress --full --fast：") &&
+    !accPromptA.includes("- regress --full --with-cli：") &&
+    ta.measurements["regress --full --fast"] !== undefined &&
+    ta.measurements["regress --full --with-cli"] === undefined,
+    JSON.stringify([e.runner.rawCmds, ta.measurements, accPromptA.slice(0, 800)]));
 
   // (b) 敏感入口改动（compiler/src/state_reset.ts）→ 自动升级 --with-cli；同提交 impact_scan 复用 vs mergeBase 变化退回实跑
   const f = makeEnv();
@@ -2489,9 +2498,16 @@ async function case16(): Promise<void> {
   );
   const cmdsReuse = f.runner.cmds.slice(c0);
   const rawReuse = f.runner.rawCmds.slice(r0);
-  expect("敏感入口改动自动升级 --with-cli，且同提交 + mergeBase 未变时直接复用 PREFLIGHT impact_scan（不二次调 impact_scan.ts）",
-    rawReuse.some((c) => c.includes("--with-cli")) && !cmdsReuse.includes("impact") && factsReuse.impact.ran && factsReuse.impact.compared === 8112 && (factsReuse.impact.predictSource ?? "").includes("复用 PREFLIGHT"),
-    JSON.stringify([cmdsReuse, rawReuse, factsReuse.impact]));
+  const renderedWithCli = renderFacts(factsReuse);
+  const verdictFastFail = factsVerdict({ ...factsReuse, regressFull: { ...factsReuse.regressFull, code: 1, mode: "fast" } });
+  const verdictWithCliFail = factsVerdict({ ...factsReuse, regressFull: { ...factsReuse.regressFull, code: 1, mode: "with-cli" } });
+  expect("敏感入口改动自动升级 --with-cli，facts/renderFacts/factsVerdict 模式一致（R1），且同提交 + mergeBase 未变时直接复用 PREFLIGHT impact_scan",
+    rawReuse.some((c) => c.includes("--with-cli")) && !cmdsReuse.includes("impact") && factsReuse.impact.ran && factsReuse.impact.compared === 8112 &&
+    (factsReuse.impact.predictSource ?? "").includes("复用 PREFLIGHT") &&
+    factsReuse.regressFull.mode === "with-cli" && renderedWithCli.includes("- regress --full --with-cli：") &&
+    verdictFastFail.hardBlockers.some((x) => x.includes("regress --full --fast 未全绿")) &&
+    verdictWithCliFail.hardBlockers.some((x) => x.includes("regress --full --with-cli 未全绿")),
+    JSON.stringify([cmdsReuse, rawReuse, factsReuse.regressFull.mode, verdictFastFail.hardBlockers, verdictWithCliFail.hardBlockers]));
 
   // (c) mergeBase 不同（模拟基准前进）→ 缓存失效，自动退回实跑 impact_scan.ts（失败关闭）
   const c1 = f.runner.cmds.length;
@@ -2503,6 +2519,65 @@ async function case16(): Promise<void> {
   expect("mergeBase 不一致时拒绝复用旧 impact_scan 缓存，自动退回实跑（失败关闭）",
     cmdsStale.includes("impact") && factsStale.impact.ran,
     JSON.stringify([cmdsStale, factsStale.impact]));
+
+  // (d) R3/M4 锁：mergeBase 未变但 tip1→tip2 间出现非 docs/orchestrator/ 改动 → formalCacheUsable 判不可复用，必须退回实跑 impact_scan.ts
+  put(f.work, "lib/extra_m4.txt", "changed after preflight\n");
+  G(f.work, ["add", "-A"]);
+  G(f.work, ["commit", "-q", "--no-verify", "-m", "non-orch change after preflight"]);
+  const tip2 = G(f.work, ["rev-parse", "HEAD"]).trim();
+  const c2 = f.runner.cmds.length;
+  const factsM4 = await computeAcceptanceFacts(
+    { runner: f.runner, repoRoot: f.work, log: (s) => f.log.push(s) },
+    { worktree: f.work, task: ts, baseRef: "origin/develop", tip: tip2, allocateSeed: () => 20269903, preflightImpact: impCache },
+  );
+  const cmdsM4 = f.runner.cmds.slice(c2);
+  expect("M4：同 mergeBase 下若 headCommit→tip 有非 docs/orchestrator/ 改动，则禁止复用 impact_scan 缓存并退回实跑",
+    cmdsM4.includes("impact") && factsM4.impact.ran && !(factsM4.impact.predictSource ?? "").includes("复用 PREFLIGHT"),
+    JSON.stringify([cmdsM4, factsM4.impact]));
+
+  // (e) R3 端到端链路锁：doPreflight 持久化 lastPreflightImpact → doAccepting 自动复用且不再调 impact_scan.ts
+  const e2 = makeEnv();
+  e2.scn.touchSrc = new Set([TA]);
+  e2.scn.pfImpact = () => ({ compared: 8112, unexpected: [], predictedButUnchanged: [] });
+  const ctx2 = e2.ctx();
+  await runBatch(ctx2);
+  const ta2 = ctx2.state.tasks[TA]!;
+  const accPrompt2 = e2.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
+  expect("端到端 doPreflight → lastPreflightImpact → doAccepting 复用：零二次 impact_scan 调用且事实块标明复用 PREFLIGHT",
+    ta2.state === "READY_TO_MERGE" &&
+    ta2.lastPreflightImpact?.compared === 8112 &&
+    e2.runner.cmds.filter((c) => c === "impact").length === 0 &&
+    accPrompt2.includes("复用 PREFLIGHT"),
+    JSON.stringify([ta2.state, ta2.lastPreflightImpact, e2.runner.cmds]));
+
+  // (f) R3 端到端重型门禁锁接管测试：doPreflight 与 doAccepting 都真正走 withHeavyGateLock 并记录错峰等待日志
+  const e3 = makeEnv();
+  const ctx3 = e3.ctx();
+  const lp3 = heavyGateLockPath(e3.work);
+  const plantLock = (tag: string): ReturnType<typeof spawn> => {
+    const ch = spawn(process.execPath, ["-e", "setTimeout(() => {}, 300)"], { stdio: "ignore" });
+    mkdirSync(dirname(lp3), { recursive: true });
+    writeFileSync(lp3, JSON.stringify({ pid: ch.pid!, ts: new Date().toISOString(), batch: "B-other", task: tag, phase: "PREFLIGHT", token: tag }));
+    return ch;
+  };
+  let plantedPf = false;
+  let plantedAcc = false;
+  const sleepers: ReturnType<typeof spawn>[] = [];
+  for (let i = 0; i < 30; i += 1) {
+    const st = ctx3.state.tasks[TA]!.state;
+    if (st === "READY_TO_MERGE" || st === "BLOCKED_HUMAN" || st === "ABORTED") break;
+    if (st === "PREFLIGHT" && !plantedPf) { plantedPf = true; sleepers.push(plantLock("T-other-pf")); }
+    if (st === "ACCEPTING" && !plantedAcc) { plantedAcc = true; sleepers.push(plantLock("T-other-acc")); }
+    await stepTask(ctx3, ctx3.state.tasks[TA]!);
+  }
+  for (const ch of sleepers) { try { ch.kill(); } catch { /* 已退出 */ } }
+  const lg3 = e3.log.join("\n");
+  expect("端到端重型门禁锁：doPreflight 与 doAccepting 均经 withHeavyGateLock 排队等待（日志均含错峰排队记录）并正常完成",
+    ctx3.state.tasks[TA]!.state === "READY_TO_MERGE" &&
+    lg3.includes("[预检] ⏳ 错峰排队等待重型门禁锁（当前持有：B-other / T-other-pf") &&
+    lg3.includes("[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：B-other / T-other-acc") &&
+    !existsSync(lp3),
+    ctx3.state.tasks[TA]!.state + "\n" + lg3.split("\n").filter((l) => l.includes("门禁锁")).join("\n"));
 }
 
 async function main(): Promise<void> {

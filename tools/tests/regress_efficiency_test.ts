@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { heavyGateLockPath, readHeavyGateLock, withHeavyGateLock } from "../orchestrator/store.ts";
 import { needsFullCliCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
+import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -85,6 +86,26 @@ async function caseHeavyGateLock(): Promise<void> {
   });
   const elapsed = Date.now() - t0;
   expect("1d 活 PID 持锁期间确实排队等待（>= 300ms 且触发 onWait）", elapsed >= 300 && waits.includes("T-other") && !existsSync(lp), `elapsed=${elapsed}ms waits=${JSON.stringify(waits)}`);
+
+  // 1e（R6/H04a）刚创建的空锁文件（写入尚未完成窗口）：不得立刻删除，须等完宽限期再回收
+  writeFileSync(lp, "");
+  const tEmpty = Date.now();
+  let emptyReclaimed = false;
+  await withHeavyGateLock(root, { batch: "B-4", task: "T-4", phase: "PREFLIGHT" }, async () => {
+    emptyReclaimed = readHeavyGateLock(root)?.task === "T-4";
+  }, { pollMs: 20, corruptGraceMs: 200 });
+  const emptyElapsed = Date.now() - tEmpty;
+  expect("1e 空锁文件宽限期内不立刻抢删（等待 >= 150ms 后再回收接管）", emptyReclaimed && emptyElapsed >= 150 && !existsSync(lp), `reclaimed=${emptyReclaimed} elapsed=${emptyElapsed}ms exists=${existsSync(lp)}`);
+
+  // 1f（R6/H04b）截断 JSON 锁文件（半写态窗口）：同样等完宽限期再回收，不立刻删
+  writeFileSync(lp, '{"pid":');
+  const tTrunc = Date.now();
+  let truncReclaimed = false;
+  await withHeavyGateLock(root, { batch: "B-5", task: "T-5", phase: "ACCEPTING" }, async () => {
+    truncReclaimed = readHeavyGateLock(root)?.task === "T-5";
+  }, { pollMs: 20, corruptGraceMs: 200 });
+  const truncElapsed = Date.now() - tTrunc;
+  expect("1f 截断 JSON 锁文件宽限期内不立刻抢删（等待 >= 150ms 后再回收接管）", truncReclaimed && truncElapsed >= 150 && !existsSync(lp), `reclaimed=${truncReclaimed} elapsed=${truncElapsed}ms exists=${existsSync(lp)}`);
 }
 
 function caseCliFlagsAndTriggers(): void {
@@ -119,6 +140,21 @@ function caseCliFlagsAndTriggers(): void {
   const rgPar = spawnSync(process.execPath, ["tools/regress.ts", "--only", "E1,E2,E3", "--jobs=2"], { cwd: compilerDir, encoding: "utf8" });
   const ids = [...rgPar.stdout.matchAll(/^\|\s*(E\d+)\s*\|/gm)].map((m) => m[1]);
   expect("2h regress --only E1,E2,E3 --jobs=2 通过且输出严格按原序", rgPar.status === 0 && ids.join(",") === "E1,E2,E3", `status=${rgPar.status} ids=${ids.join(",")} out=${rgPar.stdout.slice(0, 300)}`);
+
+  // 2i（R6/H02）无效环境变量 JENNY_REGRESS_JOBS 不应阻断只读 --catalog；显式 --jobs=0 --catalog 仍报用法错误退出 2
+  const rgCatEnv = spawnSync(process.execPath, ["tools/regress.ts", "--catalog"], { cwd: compilerDir, encoding: "utf8", env: { ...process.env, JENNY_REGRESS_JOBS: "0" } });
+  expect("2i JENNY_REGRESS_JOBS=0 不阻断只读 --catalog（退出 0）", rgCatEnv.status === 0, `status=${rgCatEnv.status} out=${rgCatEnv.stdout}${rgCatEnv.stderr}`);
+  const rgCatFlag = spawnSync(process.execPath, ["tools/regress.ts", "--jobs=0", "--catalog"], { cwd: compilerDir, encoding: "utf8" });
+  expect("2j 显式传参 --jobs=0 --catalog 仍报用法错误退出 2", rgCatFlag.status === 2, `status=${rgCatFlag.status}`);
+
+  // 2k（R3/M5）E38 独占收尾调度不变量：SERIAL_TAIL_IDS 含 E38，并发计划中 E38 必在 serialTail 且不在 parallel
+  const plan2 = scheduleRegressIds(["E1", "E38", "E9", "E36"], 2);
+  expect("2k scheduleRegressIds 将 E38 划入 serialTail 且排除出并发池，重项按 LPT 排序",
+    SERIAL_TAIL_IDS.has("E38") &&
+    plan2.serialTail.join(",") === "E38" &&
+    !plan2.parallel.includes("E38") &&
+    plan2.parallel.join(",") === "E9,E36,E1",
+    JSON.stringify(plan2));
 }
 
 function casePreflightImpactExtract(): void {

@@ -6,7 +6,7 @@
 //   .orchestrator/state/fuzz_seeds_local.json   本机已分配的 fuzz 种子（防未合入重试撞号）
 // ============================================================================
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
@@ -142,21 +142,62 @@ export function heavyGateLockPath(root: string): string {
   return join(orchDir(root), "locks", "heavy-gate.lock");
 }
 
-export function readHeavyGateLock(root: string): HeavyGateLockInfo | null {
+interface HeavyGateLockInspection {
+  readonly info: HeavyGateLockInfo;
+  readonly corrupt: boolean;
+  readonly mtimeMs: number;
+}
+
+function inspectHeavyGateLock(root: string): HeavyGateLockInspection | null {
   const p = heavyGateLockPath(root);
   if (!existsSync(p)) return null;
+  let mtimeMs = 0;
+  try { mtimeMs = statSync(p).mtimeMs; } catch { return null; }
   try {
     const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<HeavyGateLockInfo>;
+    const valid = typeof raw.pid === "number" && Number.isInteger(raw.pid) && raw.pid > 0 && typeof raw.token === "string" && raw.token !== "";
     return {
-      pid: typeof raw.pid === "number" ? raw.pid : -1,
-      ts: typeof raw.ts === "string" ? raw.ts : "",
-      batch: typeof raw.batch === "string" ? raw.batch : "?",
-      task: typeof raw.task === "string" ? raw.task : "?",
-      phase: typeof raw.phase === "string" ? raw.phase : "?",
-      token: typeof raw.token === "string" ? raw.token : "",
+      corrupt: !valid,
+      mtimeMs,
+      info: {
+        pid: typeof raw.pid === "number" ? raw.pid : -1,
+        ts: typeof raw.ts === "string" ? raw.ts : "",
+        batch: typeof raw.batch === "string" ? raw.batch : "?",
+        task: typeof raw.task === "string" ? raw.task : "?",
+        phase: typeof raw.phase === "string" ? raw.phase : "?",
+        token: typeof raw.token === "string" ? raw.token : "",
+      },
     };
   } catch {
-    return { pid: -1, ts: "", batch: "?", task: "?", phase: "?", token: "" };
+    return { corrupt: true, mtimeMs, info: { pid: -1, ts: "", batch: "?", task: "?", phase: "?", token: "" } };
+  }
+}
+
+export function readHeavyGateLock(root: string): HeavyGateLockInfo | null {
+  return inspectHeavyGateLock(root)?.info ?? null;
+}
+
+/** 原子回收僵死/超时残损锁：先 renameSync 移走再删副本，防止多等待方并发回收误删新接管方的锁 */
+function reclaimStaleHeavyGateLock(p: string, expectedToken: string, token: string): void {
+  const reclaimed = p + ".reclaim." + token;
+  try {
+    renameSync(p, reclaimed);
+  } catch {
+    return;
+  }
+  try {
+    // 若移走的文件实际上已被别的活进程接管且 token 与预期不同，尽量归还（正常情况极少触发）
+    if (expectedToken !== "") {
+      try {
+        const raw = JSON.parse(readFileSync(reclaimed, "utf8")) as Partial<HeavyGateLockInfo>;
+        if (typeof raw.token === "string" && raw.token !== "" && raw.token !== expectedToken && typeof raw.pid === "number" && pidAlive(raw.pid)) {
+          try { renameSync(reclaimed, p); } catch { /* 已被新锁占位则放弃 */ }
+          return;
+        }
+      } catch { /* 残损文件直接清理 */ }
+    }
+  } finally {
+    rmSync(reclaimed, { force: true });
   }
 }
 
@@ -183,6 +224,7 @@ export async function withHeavyGateLock<T>(
   opts: {
     readonly pollMs?: number;
     readonly logIntervalMs?: number;
+    readonly corruptGraceMs?: number;
     readonly onWait?: (holder: HeavyGateLockInfo, waitedMs: number) => void;
     readonly sleep?: (ms: number) => Promise<void>;
   } = {},
@@ -190,6 +232,7 @@ export async function withHeavyGateLock<T>(
   const p = heavyGateLockPath(root);
   const pollMs = opts.pollMs ?? 3_000;
   const logIntervalMs = opts.logIntervalMs ?? 60_000;
+  const corruptGraceMs = opts.corruptGraceMs ?? 3_000;
   const delay = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const token = process.pid + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
   let acquired = false;
@@ -203,14 +246,21 @@ export async function withHeavyGateLock<T>(
       acquired = true;
       break;
     }
-    const holder = readHeavyGateLock(root);
-    if (holder === null) continue;
-    if (holder.pid === process.pid) {
+    const insp = inspectHeavyGateLock(root);
+    if (insp === null) continue;
+    const holder = insp.info;
+    if (!insp.corrupt && holder.pid === process.pid) {
       reentrant = true;
       break;
     }
-    if (!pidAlive(holder.pid)) {
-      rmSync(p, { force: true });
+    if (insp.corrupt) {
+      // 空文件或截断 JSON（可能是持锁方刚 openSync('wx') 尚未写完）：须 mtime 超过宽限期才回收
+      if (Date.now() - insp.mtimeMs >= corruptGraceMs) {
+        reclaimStaleHeavyGateLock(p, "", token);
+        continue;
+      }
+    } else if (!pidAlive(holder.pid)) {
+      reclaimStaleHeavyGateLock(p, holder.token, token);
       continue;
     }
     const now = Date.now();

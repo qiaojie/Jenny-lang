@@ -127,7 +127,7 @@ export const CHECKLIST: readonly (readonly [string, string])[] = [
   ["step0_review", "第 0 步核对"],
   ["impl", "编码自检（含任务日志、完成情况汇总）"],
   ["preflight", "preflight + 全量 regress + 推送工作分支"],
-  ["accept", "独立验收（含对齐基准与 regress --full --with-cli）"],
+  ["accept", "独立验收（含对齐基准与全量回归）"],
   ["merge", "合入本地 develop 并关闭"],
 ];
 

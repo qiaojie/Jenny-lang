@@ -173,7 +173,7 @@ export function promptAcceptMergeConflict(
     "背景：进入独立验收前，编排器尝试把最新基准 " + o.baseRef + "（" + o.mergeTarget.slice(0, 8) + "）合并进任务分支 " + c.branch + " 时出现冲突，涉及文件：",
     ...o.conflictFiles.map((f) => "- " + f),
     "",
-    "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测 regress --full --with-cli / --catalog / patch_census / impact_scan / fuzz，再续接本会话由你完成正式独立验收）：",
+    "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测全量回归与 E16x（--full --fast / 敏感入口 --full --with-cli）、--catalog、patch_census、impact_scan、fuzz，再续接本会话由你完成正式独立验收）：",
     "1. 在当前目录执行 `git merge --no-ff " + o.mergeTarget + "`（不要 rebase、不要 reset、不要 push，不要碰主工作区）；",
     "2. 逐个解决上述全部冲突：",
     "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`reference/17_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；带冲突标记的文件会让 `*-sync` 直接 SyntaxError，所以先清冲突标记（生成物用 `git checkout --theirs <生成物>` 取基准版本，或手工删掉 <<<<<<< / ======= / >>>>>>> 标记段；真值源本身冲突时先按代码冲突规则合好真值源），再重跑对应 `*-sync` 并 git add 生成结果，不要带着冲突标记直接跑；",

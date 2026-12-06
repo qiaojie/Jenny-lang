@@ -24,7 +24,7 @@ import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../prefli
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, withHeavyGateLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { runPackedModuleCodingLoop, type CompilerRunnerFn, type SessionFactoryFn } from "./compiler_loop.ts";
-import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
+import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, regressModeLabel, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderRateLimitCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStdAccepting, promptStdDesigning, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
@@ -1896,7 +1896,11 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       baseDir = facts.baseDir ?? "";
       if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
       if (factTimings.length > 0) t.measurements["验收事实分步耗时"] = renderTimings(factTimings);
-      t.measurements["regress --full --with-cli"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
+      const rLabel = regressModeLabel(facts.regressFull.mode);
+      delete t.measurements["regress --full --fast"];
+      delete t.measurements["regress --full --with-cli"];
+      delete t.measurements["regress --full"];
+      t.measurements[rLabel] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
       if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）") +
@@ -2212,7 +2216,7 @@ async function sendDoneCard(ctx: OrchContext, t: TaskRunState, o: { mergedLocall
   const legacyFrictions = t.unexpected.filter((u) => u.trimStart().startsWith("【流程摩擦"));
   const taskNotices = t.unexpected.filter((u) => !u.trimStart().startsWith("【流程摩擦"));
   const allFrictions = [...new Set([...(t.frictions ?? []), ...legacyFrictions])];
-  const regSummary = t.measurements["regress --full --with-cli"] ?? t.measurements["regress --full"] ?? "";
+  const regSummary = t.measurements["regress --full --fast"] ?? t.measurements["regress --full --with-cli"] ?? t.measurements["regress --full"] ?? "";
   await notify(ctx, t, "done", renderDoneCard({
     taskId: t.id, title: taskSpec(ctx, t.id).title, whatDone, regress: regSummary, reworkCount: t.reworkCount,
     durationText: formatTaskDurationSummary(t),

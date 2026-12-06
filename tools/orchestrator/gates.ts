@@ -339,6 +339,12 @@ export function extractFuzzDefects(stdout: string): string {
   return capped.length > 6000 ? capped.slice(0, 6000) + "\n…（已截断）" : capped;
 }
 
+export type RegressFullMode = "fast" | "with-cli" | "full";
+
+export function regressModeLabel(mode?: RegressFullMode): string {
+  return mode === "fast" ? "regress --full --fast" : mode === "full" ? "regress --full" : "regress --full --with-cli";
+}
+
 export interface AcceptanceFacts {
   tip: string;
   mergeBase: string;
@@ -347,7 +353,7 @@ export interface AcceptanceFacts {
   exportDir: string;
   /** 基线（merge-base）只读导出副本路径，供验收线对照判断缺陷是否本单引入（P16）；用完由调用方清理 */
   baseDir?: string;
-  regressFull: { code: number; summary: string; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 42 项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean };
+  regressFull: { code: number; summary: string; /** 本次实际跑的档位（fast / with-cli / full） */ mode?: RegressFullMode; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[]; /** 42 项复用了 PREFLIGHT 哪个提交的实测（只补跑 E16x）；没有复用时缺省 */ reusedFrom?: string; /** 按批次开关 skip_regress 没跑 */ skipped?: boolean };
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
@@ -630,6 +636,7 @@ export async function computeAcceptanceFacts(
     const sw = regressSkipDecision(o.skipRegress === true, changed);
     // 常规单次验收降频为 --fast（顺序 + 1 随机 + CLI 壳抽检，2026-12-02 拍板）；触及敏感入口时自动升级全量 --with-cli
     const fullCli = needsFullCliCrossCheck(changed);
+    const xMode: RegressFullMode = fullCli ? "with-cli" : "fast";
     const xModeFlag = fullCli ? "--with-cli" : "--fast";
     const xLabel = fullCli ? "--full --with-cli" : "--full --fast";
     if (o.skipRegress === true && !sw.skip) {
@@ -639,13 +646,14 @@ export async function computeAcceptanceFacts(
     }
     if (sw.skip) {
       env.log?.("⏭ regress（" + xLabel + "）：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
-      facts.regressFull = { code: 0, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
+      facts.regressFull = { code: 0, mode: xMode, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
     } else if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && regressReusable(o.worktree, pr.headCommit, o.tip).ok) {
       const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check " + xModeFlag, t);
       const last = (x.stdout.trim().split("\n").pop() ?? "").trim();
       const e16x = { id: "E16x", name: "语料交叉校验（" + xLabel + "）", ok: x.code === 0, detail: last };
       facts.regressFull = {
         code: x.code === 0 ? 0 : 1,
+        mode: xMode,
         summary: pr.summary + "（全量复用 PREFLIGHT 在 " + pr.headCommit.slice(0, 8) + " 上的实测；E16x " + xModeFlag + " 本次实跑" + (x.code === 0 ? "通过" : "未通过（退出码 " + x.code + "）") + "）",
         suites: [...pr.suites, e16x],
         reusedFrom: pr.headCommit,
@@ -655,8 +663,8 @@ export async function computeAcceptanceFacts(
       const slow = slowestRegressSuites(rg.stdout);
       if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
       const suites = parseRegressSuites(rg.stdout);
-      facts.regressFull = { code: rg.code, summary: regressSummary(rg.stdout).text, suites };
-      if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
+      facts.regressFull = { code: rg.code, mode: xMode, summary: regressSummary(rg.stdout).text, suites };
+      if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, mode: xMode, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
     }
     const cat = await timedCmd(env, "regress --catalog", compilerDir, "node tools/regress.ts --catalog", t);
     facts.catalog = { code: cat.code };
@@ -772,7 +780,7 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; hardB
   const items: string[] = [];
   const hardBlockers: string[] = [];
   if (f.regressFull.code !== 0) {
-    const msg = "导出副本 regress --full --with-cli 未全绿（" + f.regressFull.summary + "）";
+    const msg = "导出副本 " + regressModeLabel(f.regressFull.mode) + " 未全绿（" + f.regressFull.summary + "）";
     items.push(msg);
     hardBlockers.push(msg);
   }
@@ -847,8 +855,9 @@ export function renderFacts(f: AcceptanceFacts): string {
     L.push("⚠️ 主控实测发现以下异常项（主控未硬拦截，请验收线结合代码与基线副本逐项核实并裁断：核实合理可放行 / 本单缺陷退回 REWORK 并填 rework_assessment / 存疑转 NEED_HUMAN；标【硬红线】者严禁直接给 PASS）：");
     for (const a of anomalies) L.push("  - " + a);
   }
-  if (f.regressFull.skipped === true) L.push("- regress --full --with-cli：未跑" + f.regressFull.summary + "。需要额外测试由验收线自行判断：要测就在验收 worktree 里自己跑（如定点 regress --only、spec_corpus、探针），并在验收报告写明跑了什么、结果如何；不测也在报告写一句理由");
-  else L.push("- regress --full --with-cli：" + (f.regressFull.code === 0 ? "通过 " : "失败（退出码 " + f.regressFull.code + "）") + f.regressFull.summary + (f.regressFull.reusedFrom === undefined ? "" : "（复用判据：PREFLIGHT 实测那棵树与待验树之间只差回归不读的路径（gates.isRegressNeutralPath），其后改动都不在回归输入范围）"));
+  const rLabel = regressModeLabel(f.regressFull.mode);
+  if (f.regressFull.skipped === true) L.push("- " + rLabel + "：未跑" + f.regressFull.summary + "。需要额外测试由验收线自行判断：要测就在验收 worktree 里自己跑（如定点 regress --only、spec_corpus、探针），并在验收报告写明跑了什么、结果如何；不测也在报告写一句理由");
+  else L.push("- " + rLabel + "：" + (f.regressFull.code === 0 ? "通过 " : "失败（退出码 " + f.regressFull.code + "）") + f.regressFull.summary + (f.regressFull.reusedFrom === undefined ? "" : "（复用判据：PREFLIGHT 实测那棵树与待验树之间只差回归不读的路径（gates.isRegressNeutralPath），其后改动都不在回归输入范围）"));
   L.push("- regress --catalog：" + (f.catalog.code === 0 ? "一致" : "不一致（退出码 " + f.catalog.code + "）"));
   L.push("- patch_census：" + (f.census.ran ? (f.census.total ?? "（无合计行）") : "未跑（改动未触及 compiler/）"));
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
@@ -875,7 +884,7 @@ export function renderFacts(f: AcceptanceFacts): string {
     }
   }
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
-    L.push("- regress --full --with-cli 分项（主控实测，核对实施方单项数字时直接采用）：");
+    L.push("- " + rLabel + " 分项（主控实测，核对实施方单项数字时直接采用）：");
     for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));
   }
   for (const n of f.notes) L.push("- [工具提示] " + n);

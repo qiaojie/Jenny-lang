@@ -21,7 +21,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -103,9 +103,11 @@ async function seed(): Promise<Run> {
   const files = seedFiles(join(repo, "benchmarks", "seed_10"));
   const bad: string[] = [];
   for (const f of files) {
-    if ((await node(["src/jenny.ts", "check", f])).code !== 0) bad.push(f);
+    const r = await node(["src/jenny.ts", "check", f]);
+    // R2：同时断言退出码 0 与 stdout 含“零诊断通过”，守住 CLI 全管线零警告（承接原 E10 CLI 循环职责）
+    if (r.code !== 0 || !r.out.includes("零诊断通过")) bad.push(f);
   }
-  return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
+  return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 零诊断退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
 }
 
 /** tsc 成功时无输出，摘要自拟 */
@@ -296,125 +298,145 @@ function usageError(msg: string): never {
   process.exit(2);
 }
 
-const argv = process.argv.slice(2);
-const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
-let wantCatalog = false;
-let wantFull = false;
-let wantWithCli = false;
-let wantFast = false;
-let onlyIds: Set<string> | null = null;
-let jobsRaw: string | null = process.env["JENNY_REGRESS_JOBS"] ?? null;
-for (let i = 0; i < argv.length; i += 1) {
-  const a = argv[i]!;
-  if (a === "--catalog") wantCatalog = true;
-  else if (a === "--full") wantFull = true;
-  else if (a === "--with-cli") wantWithCli = true;
-  else if (a === "--fast") wantFast = true;
-  else if (a === "--help" || a === "-h") {
-    console.log(REGRESS_USAGE);
-    process.exit(0);
-  } else if (a === "--jobs") {
-    const v = argv[++i];
-    if (v === undefined || v.startsWith("--")) usageError("--jobs 需要正整数");
-    jobsRaw = v;
-  } else if (a.startsWith("--jobs=")) {
-    jobsRaw = a.slice("--jobs=".length);
-  } else if (a === "--only") {
-    const v = argv[++i];
-    if (v === undefined || v.startsWith("--")) usageError("--only 需要逗号分隔的项号列表");
-    onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
-    if (onlyIds.size === 0) usageError("--only 项号列表为空");
-  } else if (a.startsWith("--only=")) {
-    const v = a.slice("--only=".length);
-    onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
-    if (onlyIds.size === 0) usageError("--only 项号列表为空");
-  } else {
-    usageError(`未知参数 ${a}`);
-  }
-}
-if (wantWithCli && !wantFull) usageError("--with-cli 只能与 --full 一起用");
-if (wantFast && !wantFull) usageError("--fast 只能与 --full 一起用");
-if (wantFast && wantWithCli) usageError("--fast 与 --with-cli 不能同时使用");
-let jobs = Math.max(1, availableParallelism());
-if (jobsRaw !== null && jobsRaw !== "") {
-  const n = Number(jobsRaw);
-  if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsRaw}`);
-  jobs = n;
-}
-if (onlyIds !== null) {
-  for (const id of onlyIds) {
-    if (!KNOWN_ITEM_IDS.has(id)) usageError(`未知项号 ${id}（可选：${[...KNOWN_ITEM_IDS].join(", ")}）`);
-  }
-}
-
-if (wantCatalog) {
-  process.exit(checkCatalog() ? 0 : 1);
-}
-
-/** 重项优先调度表（LPT）：让最慢项尽早启动，减少 2 核并发尾部拖尾；E38 永远单独串行收尾防墙钟干扰 */
+/** 重项优先调度表（LPT）：让最慢项尽早启动，减少 2 核并发尾部拖尾；E38 永远单独串行收尾（保留干净墙钟供性能对比参考） */
 const HEAVY_RANK: Readonly<Record<string, number>> = {
   E9: 1, E20: 2, E36: 3, E23: 4, E28: 5, E16: 6, E32: 7, E19: 8, E34: 9, E24: 10, E33: 11, E27: 12, E29: 13, E13: 14, E41: 15,
 };
-const SERIAL_TAIL_IDS = new Set(["E38"]);
+export const SERIAL_TAIL_IDS: ReadonlySet<string> = new Set(["E38"]);
 
-const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
-const results: { row: string; ok: boolean }[] = new Array(selected.length);
-let failed = 0;
-const tStart = performance.now();
-
-const parallelIdx: number[] = [];
-const tailIdx: number[] = [];
-for (let i = 0; i < selected.length; i += 1) {
-  if (SERIAL_TAIL_IDS.has(selected[i]![0])) tailIdx.push(i);
-  else parallelIdx.push(i);
+/** 将选中项划分为并发池与独占收尾两阶段（供 CLI 主程序与单测共用唯一真值） */
+export function scheduleRegressIds(ids: readonly string[], jobs: number): { readonly parallel: string[]; readonly serialTail: string[] } {
+  const parallelIdx: number[] = [];
+  const tail: string[] = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    const id = ids[i]!;
+    if (SERIAL_TAIL_IDS.has(id)) tail.push(id);
+    else parallelIdx.push(i);
+  }
+  if (jobs > 1) {
+    parallelIdx.sort((a, b) => (HEAVY_RANK[ids[a]!] ?? 999) - (HEAVY_RANK[ids[b]!] ?? 999) || a - b);
+  }
+  return { parallel: parallelIdx.map((i) => ids[i]!), serialTail: tail };
 }
-if (jobs > 1) {
-  parallelIdx.sort((a, b) => (HEAVY_RANK[selected[a]![0]] ?? 999) - (HEAVY_RANK[selected[b]![0]] ?? 999) || a - b);
-}
 
-const runOneAt = async (idx: number): Promise<void> => {
-  const [id, name, run] = selected[idx]!;
-  const t0 = performance.now();
-  const r = await run();
-  const secs = (performance.now() - t0) / 1000;
-  if (!r.ok) failed += 1;
-  results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |` };
-};
-
-let cursor = 0;
-const workerCount = Math.max(1, Math.min(jobs, parallelIdx.length));
-await Promise.all(
-  Array.from({ length: workerCount }, async () => {
-    for (;;) {
-      const k = cursor;
-      cursor += 1;
-      if (k >= parallelIdx.length) return;
-      await runOneAt(parallelIdx[k]!);
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
+  let wantCatalog = false;
+  let wantFull = false;
+  let wantWithCli = false;
+  let wantFast = false;
+  let onlyIds: Set<string> | null = null;
+  let jobsArg: string | null = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i]!;
+    if (a === "--catalog") wantCatalog = true;
+    else if (a === "--full") wantFull = true;
+    else if (a === "--with-cli") wantWithCli = true;
+    else if (a === "--fast") wantFast = true;
+    else if (a === "--help" || a === "-h") {
+      console.log(REGRESS_USAGE);
+      process.exit(0);
+    } else if (a === "--jobs") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) usageError("--jobs 需要正整数");
+      jobsArg = v;
+    } else if (a.startsWith("--jobs=")) {
+      jobsArg = a.slice("--jobs=".length);
+    } else if (a === "--only") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) usageError("--only 需要逗号分隔的项号列表");
+      onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
+      if (onlyIds.size === 0) usageError("--only 项号列表为空");
+    } else if (a.startsWith("--only=")) {
+      const v = a.slice("--only=".length);
+      onlyIds = new Set(v.split(",").map((s) => s.trim()).filter((s) => s !== ""));
+      if (onlyIds.size === 0) usageError("--only 项号列表为空");
+    } else {
+      usageError(`未知参数 ${a}`);
     }
-  }),
-);
-// 墙钟耗时守卫（E38）等并发池清空后独占串行收尾
-for (const idx of tailIdx) await runOneAt(idx);
+  }
+  if (wantWithCli && !wantFull) usageError("--with-cli 只能与 --full 一起用");
+  if (wantFast && !wantFull) usageError("--fast 只能与 --full 一起用");
+  if (wantFast && wantWithCli) usageError("--fast 与 --with-cli 不能同时使用");
+  if (jobsArg !== null) {
+    const n = Number(jobsArg);
+    if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsArg}`);
+  }
+  if (onlyIds !== null) {
+    for (const id of onlyIds) {
+      if (!KNOWN_ITEM_IDS.has(id)) usageError(`未知项号 ${id}（可选：${[...KNOWN_ITEM_IDS].join(", ")}）`);
+    }
+  }
 
-const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
-// --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
-let extraFailed = 0;
-const xcheckFlag = wantWithCli ? " --with-cli" : wantFast ? " --fast" : "";
-if (wantFull) {
-  const t0 = performance.now();
-  const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : wantFast ? ["--fast"] : [])]);
-  const secs = (performance.now() - t0) / 1000;
-  if (!r.ok) extraFailed += 1;
-  rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
-}
-const totalSecs = (performance.now() - tStart) / 1000;
-console.log(rows.join("\n"));
-if (onlyIds !== null) {
-  console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`);
-} else {
-  console.log(
-    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
-      `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`,
+  if (wantCatalog) {
+    process.exit(checkCatalog() ? 0 : 1);
+  }
+
+  // R6（H02）：JENNY_REGRESS_JOBS 仅在真正运行测试套件时读取，不挡 --catalog
+  const jobsRaw = jobsArg ?? process.env["JENNY_REGRESS_JOBS"] ?? null;
+  let jobs = Math.max(1, availableParallelism());
+  if (jobsRaw !== null && jobsRaw !== "") {
+    const n = Number(jobsRaw);
+    if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsRaw}`);
+    jobs = n;
+  }
+
+  const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
+  const idToIdx = new Map(selected.map(([id], idx) => [id, idx]));
+  const plan = scheduleRegressIds(selected.map(([id]) => id), jobs);
+  const results: { row: string; ok: boolean }[] = new Array(selected.length);
+  let failed = 0;
+  const tStart = performance.now();
+
+  const runOneAt = async (idx: number): Promise<void> => {
+    const [id, name, run] = selected[idx]!;
+    const t0 = performance.now();
+    const r = await run();
+    const secs = (performance.now() - t0) / 1000;
+    if (!r.ok) failed += 1;
+    results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |` };
+  };
+
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(jobs, plan.parallel.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      for (;;) {
+        const k = cursor;
+        cursor += 1;
+        if (k >= plan.parallel.length) return;
+        await runOneAt(idToIdx.get(plan.parallel[k]!)!);
+      }
+    }),
   );
+  // 独占收尾（E38）等并发池清空后串行执行
+  for (const id of plan.serialTail) await runOneAt(idToIdx.get(id)!);
+
+  const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
+  // --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
+  let extraFailed = 0;
+  const xcheckFlag = wantWithCli ? " --with-cli" : wantFast ? " --fast" : "";
+  if (wantFull) {
+    const t0 = performance.now();
+    const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : wantFast ? ["--fast"] : [])]);
+    const secs = (performance.now() - t0) / 1000;
+    if (!r.ok) extraFailed += 1;
+    rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
+  }
+  const totalSecs = (performance.now() - tStart) / 1000;
+  console.log(rows.join("\n"));
+  if (onlyIds !== null) {
+    console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`);
+  } else {
+    console.log(
+      `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+        `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`,
+    );
+  }
+  process.exit(failed + extraFailed > 0 ? 1 : 0);
 }
-process.exit(failed + extraFailed > 0 ? 1 : 0);
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}
