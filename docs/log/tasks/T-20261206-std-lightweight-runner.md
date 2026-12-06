@@ -8,8 +8,8 @@
   - [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md)（`v4`）§2.2、§7 第 5 条
 - **前序衔接**：`A1`（[`2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md) 告知 #2）、`A2`（[`2026-12-05_jrt_profiler_a2_acceptance_rework.md`](../../tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md) 告知 #1/#3/#4）
 - **工作分支**：`orch/T-20261206-std-lightweight-runner`
-- **对照基准**：`develop`（`54ba2fed`）；开工 `HEAD`：`023acc0b`；第 0 步提交：`dd610681`；实现提交：`bf2ce324`、导出副本 `6c` 兼容修正：`fe753d2b`
-- **当前阶段**：实施与提交态自检完成（待独立验收）
+- **对照基准**：`develop`（`54ba2fed`）；开工 `HEAD`：`023acc0b`；第 0 步提交：`dd610681`；首轮实现提交：`bf2ce324`、`fe753d2b`；返工补锁提交：`ceb0f200`
+- **当前阶段**：返工补锁与提交态自检完成（待独立复核）
 - **状态**：🔎 自检通过，待独立验收
 - **台账**：无需更新台账（本单不关闭既有 `D`/`T`/`G` 台账，不引入 `TEMP(Txx)`）
 
@@ -323,11 +323,11 @@
 | `--full` 敏感入口 5 遍交叉校验（导出副本） | `cd "$D/compiler" && node tools/spec_corpus.ts --cross-check` | ✅ **退出码 `0`（86.2s）**：`3115` 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 **0** |
 | 编译器 & 工具严格类型检查 | `npm --prefix compiler run typecheck && npm --prefix tools run typecheck` | ✅ **退出码 `0`（0 errors）** |
 | `E37` / `E43` / `E36` (`ty_audit`) | `cd compiler && node tools/ty_audit.ts --gate && node tools/state_guard.ts && node tools/lower_import_guard.ts` | ✅ `ty_audit` `7706` 单元 0 冲突；`E37` `src 16/16` / `runtime 0/0` / self-test `27/27`；`E43` `25` 文件 0 违规 / self-test `30/30` |
-| 本单跨平台对抗自测（仓库 + 无 `.git` 导出副本） | `node tools/tests/std_test_test.ts`（及 `git archive HEAD` 导出副本） | ✅ 仓库与导出副本均 **`23 / 23` 通过，0 失败**（导出副本耗时 `33s`） |
+| 本单跨平台对抗自测（仓库 + 无 `.git` 导出副本） | `node tools/tests/std_test_test.ts`（及 `git archive HEAD` 导出副本） | ✅ 首轮 `fe753d2b` `23/23`；返工补锁 `ceb0f200` 后仓库与无 `.git` 导出副本均 **`26 / 26` 通过，0 失败** |
 | 受影响 `std_factory` 工具单测 | `orch_std_1_schema_test` / `orch_std_2b_loop_test` / `orchestrator_std_factory_test` | ✅ **`49/49`**、**`77/77`**、**`13/13`** 全绿（合计 `139/139`） |
 | 全仓文档链接审计 | `node compiler/tools/docs_audit.ts --all` | ✅ **退出码 `0`**（核心文档 0 失效链接；本单新增/改动文档 0 失效链接） |
 
-### 5.2 导出副本 4 刀撤回变异实测（`git archive HEAD` 导出副本）
+### 5.2 导出副本 7 刀撤回变异实测（首轮 M1～M4 + 返工 V4～V6，`git archive HEAD` 导出副本）
 
 | 编号 | 撤回变异内容 | 实测退出码 | 变红用例 | 结论 |
 | :-: | :--- | :-: | :--- | :-: |
@@ -335,14 +335,38 @@
 | **M2** | `tools/std_test/runner.ts:398` 撤回规模探针 `StepLimit` 不阻断退出码（改为入 `gateFailures` 返 `1`） | `1` | `4b` | ✅ 击杀 |
 | **M3** | `tools/std_test/runner.ts:415` 撤回 `C4` 反向依赖联调（下游破损仍返 `0`） | `1` | `1a`、`2j`、`6a` | ✅ 击杀 |
 | **M4** | `tools/std_test/runner.ts:132` 撤回按探针文件过滤 `ld.tests`（蓝图测试混入留出） | `1` | `1a`、`2g` | ✅ 击杀 |
+| **V4** | `tools/std_test/runner.ts:386` 规模点不再逐点 `load()`，改为复用同一个 `probeCatalog`（`ceb0f200` 导出副本复跑） | `1` | `4e`（25/26） | ✅ 击杀 |
+| **V5** | `tools/std_test/revdeps.ts:55` `computeIntraPackageRevDeps` 去掉 `queue.push(dependent)`（退化为仅直接下游，`ceb0f200` 导出副本复跑） | `1` | `2k`（25/26） | ✅ 击杀 |
+| **V6** | `compiler/src/check_file.ts:865` `collectTargetEffects` 不再并入目标类型析构效果 `typeDropEff`（`ceb0f200` 导出副本复跑） | `1` | `2l`（25/26） | ✅ 击杀 |
 
-> 注：初跑导出副本变异实验时意外暴露 `std_test_test.ts` 用例 `6c` 在无 `.git` 导出副本里硬断言 `repoRoot` 返回短哈希的问题，已原地修正（提交 `fe753d2b`）并在无 `.git` 导出副本上复验 `std_test_test.ts` **23/23 全绿**且重跑主控 `verify` 入账通过。
+> 注：初跑导出副本变异实验时意外暴露 `std_test_test.ts` 用例 `6c` 在无 `.git` 导出副本里硬断言 `repoRoot` 返回短哈希的问题，已原地修正（提交 `fe753d2b`）；返工轮补齐 `2k`/`2l`/`4e`（提交 `ceb0f200`）并在无 `.git` 导出副本上复验 `std_test_test.ts` **26/26 全绿**、V4/V5/V6 三刀全部击杀，随后重跑主控 `verify` 入账通过。
 
 ---
 
-## 6. 没做 / 交接
+## 6. 验收返工补锁记录（对应报告 [`2026-12-06_std_lightweight_runner_acceptance.md`](../../tests/2026-12-06_std_lightweight_runner_acceptance.md) `b691eaac`，提交 `ceb0f200`）
 
-- **提交清单**：第 0 步设计卡 `dd610681`、核心实现与自测 `bf2ce324`、无 `.git` 导出副本 `6c` 兼容修正 `fe753d2b`、收口文档与交接汇总（本次 `docs(tasks)` 提交）。
+### 6.1 修复表
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增锁与撤回变异结果 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **V4（阻断漏测）**：规模点逐点独立 `load()` 缺非末位超时锁 | `test_gap`（自测用例把超预算点排在末位） | `tools/std_test/runner.ts:386` 规模探针逐点 `load()` 循环 | 新增用例 `4e`：将超 `--scale-budget 500` 的 `scale_iso@N=32` 置于首位，其后依次为 `N=4`/`6`/`8`，断言仅 `N=32` 标 `timeout` + `aborted_timeout: true`，后续 3 点全 `pass`、退出码 `0` | **根本**（直接锁定 `A1` 告知 #2 不变量，零实现改动） | `std_test_test.ts` `4e`；导出副本 **V4** 击杀（`exit=1`，`4e` 变红，**关闭**） |
+| **V5（阻断漏测）**：`C4` 反向传递闭包缺两跳下游锁 | `test_gap`（自测用例仅覆盖 1 跳直接下游） | `tools/std_test/revdeps.ts:37-58` `computeIntraPackageRevDeps` BFS 传递扩展 | 新增用例 `2k`：构造 `c → b → a` 两跳下游，让 `a` 的缺陷只在大值处暴露使 `b` 小值测试仍通过、仅传递下游 `c` 失败，断言 `checked_modules` 含 `c`、`failed_modules` 仅含 `c`、退出码 `1` | **根本**（直接锁定反向传递闭包全路径，零实现改动） | `std_test_test.ts` `2k`；导出副本 **V5** 击杀（`exit=1`，`2k` 变红，**关闭**） |
+| **V6（建议项）**：`collectTargetEffects` 并入 `typeDropEff` 无用例锁 | `test_gap`（可构造但未补锁） | `compiler/src/check_file.ts:865-872` 目标类型 `typeDropEff` 合并路径 | 新增用例 `2l`：上游 `dep` 定义带 `IO` 析构钩子的 `Res`，目标模块 `m` 声明封装字段 `Wrapper { pub r: dep.Res }` 且自身函数 `noop()` 纯计算零 IO，断言 `inferred_effects` / `disallowed_effects` 含 `"IO"`、退出码 `1`，传 `--allow-effects IO` 后退出码 `0` | **根本**（验证并锁定 `D133` 目标类型析构效果传导，零实现改动） | `std_test_test.ts` `2l`；导出副本 **V6** 击杀（`exit=1`，`2l` 变红，**关闭**） |
+
+### 6.2 返工提交态实测（代码提交 `ceb0f200`）
+
+| 检查项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 顶层工具严格类型检查 | `npm --prefix tools run typecheck` | ✅ 退出码 `0`（0 errors） |
+| 跨平台对抗自测（仓库 + 无 `.git` 导出副本） | `node tools/tests/std_test_test.ts`（`ceb0f200` 导出副本） | ✅ **`26 / 26` 通过，0 失败** |
+| 导出副本 V4 / V5 / V6 撤回变异 | 导出副本逐刀变异跑 `std_test_test.ts` | ✅ **3 / 3 全部击杀**（V4 红 `4e`、V5 红 `2k`、V6 红 `2l`，每次 25/26 退出码 `1`） |
+| 主控提交态自检（`verify`） | `node tools/orchestrator.ts verify`（`ceb0f200`） | ✅ **退出码 `0`（424.0s，主控已入账）**：`preflight` 通过、`impact_scan` PASS（0 预测外变化）、`patch_census` PASS（`S=78 F=28 T=9 R=264 W=128 K=47 G=12`，净增全 0）、`formal` SKIP、**`regress` 47/47**、**`regress --catalog` 一致** |
+
+---
+
+## 7. 没做 / 交接
+
+- **提交清单**：第 0 步设计卡 `dd610681`、核心实现与自测 `bf2ce324`、无 `.git` 导出副本 `6c` 兼容修正 `fe753d2b`、首轮收口文档 `861c848b`、返工补锁 `ceb0f200`、返工收口文档与交接汇总（本次 `docs(tasks)` 提交）。
 - **修法性质汇总**：根本实现（无补丁、无临时措施；`patch_census` 7 列净增全 0：`S=78 F=28 T=9 R=264 W=128 K=47 G=12`）。
 - **已知未做（按交接单 §2 留待后续）**：不改 `tools/orchestrator/state_machine.ts` / `std_telemetry.ts`（`perf_trajectories.jsonl` 归并接线与留出探针注入留待 `Orch-Std-4` Pilot）；不启动 Wave 1A 业务标准库编写；`docs/plan/todo.md` §4.4 切片 `B` 勾选留待独立验收线验收通过后收尾。
 - **准出状态**：🔎 自检通过，待独立验收。

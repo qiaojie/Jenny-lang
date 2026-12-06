@@ -152,3 +152,23 @@
   3. 在导出副本上复跑 V4、V5 两刀并记入任务日志 §5.2，同时更新 `std_test_test` 通过数。
   4. （建议）V6：目标类型析构效果（`typeDropEff`）路径若可构造则补锁，不可构造在日志注明。
 - **无需改实现代码；** `docs/plan/todo.md` 切片 `B` 待办留待复核轮通过后再勾选。
+
+---
+
+## 完成情况汇总（返工）
+
+- **实施方**：`agy-code`（2026-12-06，对应验收报告 `2026-12-06_std_lightweight_runner_acceptance.md` `b691eaac`）
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工提交**：`ceb0f200`（`tools/tests/std_test_test.ts` 补锁，零实现代码改动），后接本次 `docs(tasks)` 收口提交
+- **返工闭环**：
+  1. **V4 规模点逐点独立 `load()` 锁（`4e`）**：将超 `--scale-budget 500` 的 `scale_iso@N=32` 置于探针首位、后接 `N=4/6/8`，断言仅 `N=32` 标 `timeout` + `aborted_timeout: true`、后续三点全部 `pass`、退出码 `0`；导出副本撤回变异 **V4** 击杀（`exit=1`，`4e` 变红）；
+  2. **V5 `C4` 反向传递闭包两跳锁（`2k`）**：构造 `c → b → a` 两跳下游，`a` 缺陷仅在大值处由传递下游 `c` 捕获（`b` 仍通过），断言 `checked_modules` 含 `c`、`failed_modules` 仅含 `c`、退出码 `1`；导出副本撤回变异 **V5** 击杀（`exit=1`，`2k` 变红）；
+  3. **V6 目标类型析构效果 `typeDropEff` 锁（`2l`，采纳建议项）**：上游 `dep.Res` 含 `IO` 析构钩子、目标模块 `m` 声明封装结构体 `Wrapper { pub r: dep.Res }` 且函数 `noop()` 纯计算无 IO，断言 `inferred_effects`/`disallowed_effects` 含 `"IO"`、退出码 `1`（`--allow-effects IO` 放行返 `0`）；导出副本撤回变异 **V6** 击杀（`exit=1`，`2l` 变红）。
+- **返工提交态实测（`ceb0f200`）**：
+  - `npm --prefix tools run typecheck`：✅ 退出码 `0`（0 errors）；
+  - `node tools/tests/std_test_test.ts`（仓库与无 `.git` 导出副本）：✅ **`26 / 26` 通过，0 失败**；
+  - 导出副本撤回变异 V4 / V5 / V6：✅ **3 / 3 全部击杀**（累计首轮 M1～M4 + 返工 V4～V6 共 **7 / 7 击杀**）；
+  - 主控 `node tools/orchestrator.ts verify`：✅ 通过（`424.0s`，`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=78 F=28 T=9 R=264 W=128 K=47 G=12` 净增全 0、**`regress` 47/47**、**`regress --catalog` 一致**）；
+  - `node compiler/tools/docs_audit.ts --all`：✅ 退出码 `0`。
+- **任务日志**：[`docs/log/tasks/T-20261206-std-lightweight-runner.md`](../log/tasks/T-20261206-std-lightweight-runner.md)（§5.2 与 §6）
+- **台账与未做**：无需更新台账；`docs/plan/todo.md` §4.4 切片 `B` 待办留待独立验收线复核通过后勾选。
