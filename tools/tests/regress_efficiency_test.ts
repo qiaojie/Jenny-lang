@@ -1,21 +1,21 @@
 // ============================================================================
-// regress_efficiency_test —— T-20261205-regress-efficiency-batch1 专项单测
+// regress_efficiency_test —— T-20261205-regress-efficiency-batch1 & T-20261206-retire-with-cli 专项单测
 //
 // 覆盖：
-//   1. 全局重型门禁互斥锁（withHeavyGateLock：正常加解锁 / 异常释放 / 僵死 PID 回收 / 活 PID 排队等待）
-//   2. E16x 降频触发判据（needsFullCliCrossCheck）与 CLI 参数校验（spec_corpus --fast / regress --jobs / --fast）
-//   3. regress.ts 并发调度（--jobs=2 输出严格保序、--only 组合含 E38 独占收尾）
+//   1. 全局重型门禁互斥锁（withHeavyGateLock：正常加解锁 / 异常释放 / 僵死 PID 回收 / 活 PID 排队等待 / F2 linkSync 归还不覆盖新锁）
+//   2. E16x 两档触发判据（needsFullCrossCheck）与 CLI 参数校验（--with-cli 退役退出 2 / --fast / --jobs / --full 含 CLI 壳抽检 16 条）
+//   3. regress.ts 并发调度（--jobs=2 输出严格保序、软链接绝对路径调用 F1、独立模块 regress_schedule.ts 的 E38 独占收尾）
 //   4. 编排器 PREFLIGHT impact_scan 摘要提取与 ACCEPTING 同提交复用 / 基准变化失效关闭
 // ============================================================================
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { heavyGateLockPath, readHeavyGateLock, withHeavyGateLock } from "../orchestrator/store.ts";
-import { needsFullCliCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
-import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress.ts";
+import { heavyGateLockPath, readHeavyGateLock, restoreReclaimedLock, withHeavyGateLock } from "../orchestrator/store.ts";
+import { E16X_FULL_TRIGGERS, needsFullCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
+import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress_schedule.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..");
@@ -106,35 +106,61 @@ async function caseHeavyGateLock(): Promise<void> {
   }, { pollMs: 20, corruptGraceMs: 200 });
   const truncElapsed = Date.now() - tTrunc;
   expect("1f 截断 JSON 锁文件宽限期内不立刻抢删（等待 >= 150ms 后再回收接管）", truncReclaimed && truncElapsed >= 150 && !existsSync(lp), `reclaimed=${truncReclaimed} elapsed=${truncElapsed}ms exists=${existsSync(lp)}`);
+
+  // 1g（F2）restoreReclaimedLock 使用 linkSync 原子归还：目标位置已有新锁时绝不覆盖（返回 false，保留新锁内容）；空位时正确归还
+  const f2Dir = join(tmp, "f2_lock");
+  mkdirSync(f2Dir, { recursive: true });
+  const f2Lock = join(f2Dir, "heavy-gate.lock");
+  const f2Rec1 = join(f2Dir, "heavy-gate.lock.reclaim.1");
+  writeFileSync(f2Rec1, '{"token":"old-holder"}');
+  writeFileSync(f2Lock, '{"token":"new-holder"}');
+  const over = restoreReclaimedLock(f2Rec1, f2Lock);
+  const afterContent = readFileSync(f2Lock, "utf8");
+  expect("1g F2 归还锁遇到已有新锁时不得覆盖（返回 false 且保留新锁内容）", !over && afterContent === '{"token":"new-holder"}', `over=${over} after=${afterContent}`);
+  rmSync(f2Lock, { force: true });
+  const f2Rec2 = join(f2Dir, "heavy-gate.lock.reclaim.2");
+  writeFileSync(f2Rec2, '{"token":"live-holder"}');
+  const restored = restoreReclaimedLock(f2Rec2, f2Lock);
+  const restoredContent = existsSync(f2Lock) ? readFileSync(f2Lock, "utf8") : "";
+  expect("1h F2 归还锁在目标空位时经 linkSync 原子还原（返回 true 且内容一致）", restored && restoredContent === '{"token":"live-holder"}', `restored=${restored} content=${restoredContent}`);
 }
 
 function caseCliFlagsAndTriggers(): void {
-  console.log("\n[2] E16x 降频判据与 CLI 参数校验");
-  expect("2a 普通编译器/文档改动不触发全量 --with-cli",
-    !needsFullCliCrossCheck(["compiler/src/verify/decl_check.ts", "docs/plan/todo.md"]) &&
-    !needsFullCliCrossCheck(["compiler/runtime/jrt.ts", "compiler/src/backend/js/gen.ts"]));
-  expect("2b 敏感入口改动自动触发全量 --with-cli",
-    needsFullCliCrossCheck(["compiler/src/state_reset.ts"]) &&
-    needsFullCliCrossCheck(["compiler/src/check_file.ts"]) &&
-    needsFullCliCrossCheck(["compiler/src/jenny.ts"]) &&
-    needsFullCliCrossCheck(["compiler/tools/spec_corpus.ts"]) &&
-    needsFullCliCrossCheck(["compiler/tools/regress.ts"]) &&
-    needsFullCliCrossCheck(["compiler/tools/state_scan.ts"]) &&
-    needsFullCliCrossCheck(["compiler/tools/state_guard.ts"]));
+  console.log("\n[2] E16x 两档触发判据与 CLI 参数校验（含 --with-cli 退役与 F1 软链入口）");
+  expect("2a 普通编译器/文档改动不触发全量 --full（走 --fast）",
+    !needsFullCrossCheck(["compiler/src/verify/decl_check.ts", "docs/plan/todo.md"]) &&
+    !needsFullCrossCheck(["compiler/runtime/jrt.ts", "compiler/src/backend/js/gen.ts"]));
+  const expectedTriggers = [
+    "compiler/src/jenny.ts",
+    "compiler/src/check_file.ts",
+    "compiler/src/state_reset.ts",
+    "compiler/tools/spec_corpus.ts",
+    "compiler/tools/regress.ts",
+    "compiler/tools/state_scan.ts",
+    "compiler/tools/state_guard.ts",
+  ];
+  expect("2b E16X_FULL_TRIGGERS 名单恰好为 7 个敏感入口且逐一触发 needsFullCrossCheck",
+    E16X_FULL_TRIGGERS.length === 7 &&
+    expectedTriggers.every((p) => E16X_FULL_TRIGGERS.includes(p) && needsFullCrossCheck([p])),
+    JSON.stringify(E16X_FULL_TRIGGERS));
 
-  // spec_corpus.ts --fast 参数校验
+  // spec_corpus.ts --fast 与退役的 --with-cli 参数校验
   const scBad1 = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--fast"], { cwd: compilerDir, encoding: "utf8" });
   expect("2c spec_corpus 单传 --fast 报用法错误退出 2", scBad1.status === 2, `status=${scBad1.status}`);
-  const scBad2 = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--cross-check", "--fast", "--with-cli"], { cwd: compilerDir, encoding: "utf8" });
-  expect("2d spec_corpus --fast 与 --with-cli 互斥退出 2", scBad2.status === 2, `status=${scBad2.status}`);
+  const scRet = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--cross-check", "--with-cli"], { cwd: compilerDir, encoding: "utf8" });
+  expect("2d spec_corpus --cross-check --with-cli 退出 2 且提示已退役改用 --full",
+    scRet.status === 2 && (scRet.stderr + scRet.stdout).includes("退役") && (scRet.stderr + scRet.stdout).includes("--full"),
+    `status=${scRet.status} out=${scRet.stderr}${scRet.stdout}`);
 
-  // regress.ts --jobs / --fast 参数校验
+  // regress.ts --jobs / --fast 与退役的 --with-cli 参数校验
   const rgBad1 = spawnSync(process.execPath, ["tools/regress.ts", "--jobs=0"], { cwd: compilerDir, encoding: "utf8" });
   expect("2e regress --jobs=0 退出 2", rgBad1.status === 2, `status=${rgBad1.status}`);
   const rgBad2 = spawnSync(process.execPath, ["tools/regress.ts", "--fast"], { cwd: compilerDir, encoding: "utf8" });
   expect("2f regress 单传 --fast 退出 2", rgBad2.status === 2, `status=${rgBad2.status}`);
-  const rgBad3 = spawnSync(process.execPath, ["tools/regress.ts", "--full", "--fast", "--with-cli"], { cwd: compilerDir, encoding: "utf8" });
-  expect("2g regress --fast 与 --with-cli 互斥退出 2", rgBad3.status === 2, `status=${rgBad3.status}`);
+  const rgRet = spawnSync(process.execPath, ["tools/regress.ts", "--full", "--with-cli"], { cwd: compilerDir, encoding: "utf8" });
+  expect("2g regress --full --with-cli 退出 2 且提示已退役改用 --full",
+    rgRet.status === 2 && (rgRet.stderr + rgRet.stdout).includes("退役") && (rgRet.stderr + rgRet.stdout).includes("--full"),
+    `status=${rgRet.status} out=${rgRet.stderr}${rgRet.stdout}`);
 
   // regress.ts --only E1,E2,E3 --jobs=2 并发执行且输出严格按 E1 -> E2 -> E3 顺序
   const rgPar = spawnSync(process.execPath, ["tools/regress.ts", "--only", "E1,E2,E3", "--jobs=2"], { cwd: compilerDir, encoding: "utf8" });
@@ -147,7 +173,7 @@ function caseCliFlagsAndTriggers(): void {
   const rgCatFlag = spawnSync(process.execPath, ["tools/regress.ts", "--jobs=0", "--catalog"], { cwd: compilerDir, encoding: "utf8" });
   expect("2j 显式传参 --jobs=0 --catalog 仍报用法错误退出 2", rgCatFlag.status === 2, `status=${rgCatFlag.status}`);
 
-  // 2k（R3/M5）E38 独占收尾调度不变量：SERIAL_TAIL_IDS 含 E38，并发计划中 E38 必在 serialTail 且不在 parallel
+  // 2k（R3/M5 + F1）独立调度模块 regress_schedule.ts 的 E38 独占收尾不变量
   const plan2 = scheduleRegressIds(["E1", "E38", "E9", "E36"], 2);
   expect("2k scheduleRegressIds 将 E38 划入 serialTail 且排除出并发池，重项按 LPT 排序",
     SERIAL_TAIL_IDS.has("E38") &&
@@ -155,6 +181,20 @@ function caseCliFlagsAndTriggers(): void {
     !plan2.parallel.includes("E38") &&
     plan2.parallel.join(",") === "E9,E36,E1",
     JSON.stringify(plan2));
+
+  // 2l（F1）经软链接绝对路径调用 regress.ts --only E3：必须正常执行并输出 E3 行，不得静默空输出退出 0
+  const symDir = join(tmp, "lnk_compiler");
+  symlinkSync(compilerDir, symDir);
+  const rgSym = spawnSync(process.execPath, [join(symDir, "tools", "regress.ts"), "--only", "E3"], { cwd: tmp, encoding: "utf8" });
+  expect("2l F1 软链接绝对路径调用 regress.ts --only E3 正常输出 E3 并退出 0",
+    rgSym.status === 0 && rgSym.stdout.includes("| E3 |") && rgSym.stdout.includes("1 / 1 项通过"),
+    `status=${rgSym.status} out=${rgSym.stdout.slice(0, 300)} err=${rgSym.stderr.slice(0, 300)}`);
+
+  // 2m --full（spec_corpus --cross-check）同样执行 16 条 CLI 壳抽检，汇总行含“× 5 遍”与“CLI 壳抽检 16 条差异 0”
+  const scFull = spawnSync(process.execPath, ["tools/spec_corpus.ts", "--cross-check"], { cwd: compilerDir, encoding: "utf8" });
+  expect("2m spec_corpus --cross-check（--full 档）通过且汇总行含“× 5 遍”与“CLI 壳抽检 16 条差异 0”",
+    scFull.status === 0 && scFull.stdout.includes("× 5 遍") && scFull.stdout.includes("CLI 壳抽检 16 条差异 0"),
+    `status=${scFull.status} out=${scFull.stdout.slice(-300)} err=${scFull.stderr.slice(-200)}`);
 }
 
 function casePreflightImpactExtract(): void {

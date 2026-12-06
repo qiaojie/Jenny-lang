@@ -5,7 +5,7 @@
 //   终态 / 挂起：MERGED、ABORTED、BLOCKED_HUMAN（等 decide / retry / abort）
 //
 // 红线（均由确定性代码执行，不靠提示词）：
-//   · 不盲信回执数字：PREFLIGHT 与 ACCEPTING 事实（含唯一一次 regress --full --with-cli）都由主控实测（gates.ts）
+//   · 不盲信回执数字：PREFLIGHT 与 ACCEPTING 事实（含唯一一次全量回归：常规单 --full --fast，敏感入口 --full）都由主控实测（gates.ts）
 //   · 回执解析失败、CLI 超时、实施线声称完成却没有新提交 → BLOCKED_HUMAN（超时保留 worktree、日志与 sessionId）
 //   · 健全性底线：绝不允许带健全性缺陷 PASS；首轮根因清晰可交实施/验收自主返工 1 轮，复核轮仍未清零 → 🔴 熔断
 //   · 返工轮次：基础额度（max_auto_rework）内无条件自动返工；超出后由验收线回执 rework_assessment 判定可否自动续返工
@@ -2216,7 +2216,7 @@ async function sendDoneCard(ctx: OrchContext, t: TaskRunState, o: { mergedLocall
   const legacyFrictions = t.unexpected.filter((u) => u.trimStart().startsWith("【流程摩擦"));
   const taskNotices = t.unexpected.filter((u) => !u.trimStart().startsWith("【流程摩擦"));
   const allFrictions = [...new Set([...(t.frictions ?? []), ...legacyFrictions])];
-  const regSummary = t.measurements["regress --full --fast"] ?? t.measurements["regress --full --with-cli"] ?? t.measurements["regress --full"] ?? "";
+  const regSummary = t.measurements["regress --full --fast"] ?? t.measurements["regress --full"] ?? t.measurements["regress --full --with-cli"] ?? "";
   await notify(ctx, t, "done", renderDoneCard({
     taskId: t.id, title: taskSpec(ctx, t.id).title, whatDone, regress: regSummary, reworkCount: t.reworkCount,
     durationText: formatTaskDurationSummary(t),

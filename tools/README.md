@@ -252,7 +252,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
   - 只允许推送匹配 `/^orch\/T-\d{8}-[a-z0-9-]+$/` 的工作分支，禁止 `--force`；
   - `batch.json` 中 `auto_merge_develop` 与 `auto_push_develop` 在类型层与运行时均强制锁定为 `false`，`develop` / `master` 的合并与推送永远由用户执行。
 - **形式化事实复用**：`PREFLIGHT` 把 `preflight` 第 9 项结果连同实测提交号存入 `TaskRunState.lastPreflightFormal`（跨守护进程重启保留）；`ACCEPTING` 时提交号等于待验 `tip`（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、没有合并提交，见 `gates.formalCacheUsable`）就直接复用，不重跑 `lake build` / TLC；对齐产生新合并提交且改动触及 `formal/` 时才在导出副本补跑一次，未触及记“未跑”。
-- **不盲信 LLM 回执**：`PREFLIGHT`、`ACCEPTING` 实测事实（`regress --full`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz`、`probes_script`）与 `MERGE_GATE`（`--no-ff` 预演合并后跑 `regress --full --with-cli`）均由主控直接执行并读退出码。
+- **不盲信 LLM 回执**：`PREFLIGHT` 与 `ACCEPTING` 实测事实（常规单 `regress --full --fast`、敏感入口 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz`、`probes_script`）均由主控直接执行并读退出码。
 - **熔断与退回规则**：`PREFLIGHT` 退出码 `2`（预测外影响）直接进决策门；健全性缺陷与返工超限直接 🔴 熔断；超时先进入宽限期发预警等待 `timeout --extend` / `--kill`，超时未操作再保留现场熔断。
 - **模型与推理强度**：`batch.json` 的 `defaults` 与任务级 `override` 支持 `impl_model` / `impl_effort` / `accept_model` / `accept_effort`，同时支持合写自动拆参（如 `gemini-4-neon-high`、`opus-high`、`opus-5.5-high`）。
 - **通知隐私与签名**：Lark Webhook 地址从 [`docs/rules/agent_collaboration.md`](../docs/rules/agent_collaboration.md) §1 读取；外发卡片自动剥离代码块与 unified diff 并对 Webhook Token 与 `JENNY_LARK_SECRET` 脱敏；若设置环境变量 `JENNY_LARK_SECRET`，请求自动附带 HMAC-SHA256 签名。

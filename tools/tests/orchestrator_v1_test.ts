@@ -31,7 +31,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { AGENT_SHELL_TIMEOUTS, LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, withAgentShellTimeouts } from "../orchestrator/runner_local.ts";
 import { RATE_LIMIT_BUFFER_MS, RATE_LIMIT_CONTINUE_PROMPT, RATE_LIMIT_PROBE_MS, StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, rateLimitMarkerPath, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, regressModeLabel, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, heavyGateLockPath, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskSpec, type TaskState } from "../orchestrator/types.ts";
@@ -313,11 +313,10 @@ class MockRunner extends LocalRunner {
       if (out !== undefined && x.report !== null) writeFileSync(out, typeof x.report === "string" && x.report.startsWith("<<raw>>") ? x.report.slice(7) : JSON.stringify(x.report ?? fcReportOf(mode)));
       return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" };
     }
-    if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); this.rawCmds.push(cmd); return take(this.scn.mergeGate, green()); }
     if (cmd.includes("regress.ts --full --fast")) { this.cmds.push("regress-full-cli"); this.rawCmds.push(cmd); return take(this.scn.mergeGate, green()); }
-    if (cmd.includes("spec_corpus.ts --cross-check --with-cli")) { this.cmds.push("cross-check"); this.rawCmds.push(cmd); return { code: 0, stdout: "cross-check：2795 条 × 6 遍差异 0，耗时 1.0 秒。\n", stderr: "" }; }
+    if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full-cli"); this.rawCmds.push(cmd); return take(this.scn.mergeGate, green()); }
     if (cmd.includes("spec_corpus.ts --cross-check --fast")) { this.cmds.push("cross-check"); this.rawCmds.push(cmd); return { code: 0, stdout: "cross-check：2795 条 × 2 遍（顺序 / 随机#20261114）+ CLI 壳抽检 16 条差异 0，耗时 0.8 秒。并发 2。\n", stderr: "" }; }
-    if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); this.rawCmds.push(cmd); return take(this.scn.regress, green()); }
+    if (cmd.includes("spec_corpus.ts --cross-check")) { this.cmds.push("cross-check"); this.rawCmds.push(cmd); return { code: 0, stdout: "cross-check：2795 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0，耗时 1.0 秒。并发 2。\n", stderr: "" }; }
     if (cmd.includes("regress.ts --catalog")) { this.cmds.push("catalog"); return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" }; }
     if (cmd.includes("tools/regress.ts")) { this.cmds.push("regress"); return take(this.scn.regress, green()); }
     if (cmd.includes("patch_census.py")) { this.cmds.push("census"); return { code: 0, stdout: "| 文件 | S | F | T | R | W | K | G |\n| **合计** | 1 | 0 | 0 | 2 | 0 | 0 | 0 |\n", stderr: "" }; }
@@ -525,7 +524,7 @@ async function case2(): Promise<Env> {
   expect("第 1 次 run：第 1 单停在 READY_TO_MERGE，第 2 单仍 PENDING", ta.state === "READY_TO_MERGE" && ctx.state.tasks[TB]!.state === "PENDING" && s1.at?.state === "READY_TO_MERGE", states(ctx) + "\n" + e.log.slice(-8).join("\n"));
   expect("状态流转覆盖 8 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...EIGHT]), JSON.stringify(path9(ctx, TA)));
   expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单并附规范冲突停单护栏，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("疑似新增未裁定语义规则") && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
-  expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 ACCEPTING 由主控跑确定性回归（含唯一一次 regress --full --with-cli）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
+  expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 ACCEPTING 由主控跑确定性回归（含唯一一次全量回归）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
   const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
   expect("第 0 步核对提示词仍说明导出副本没有 .git、不要 git 写操作；正式验收提示词改为验收专用 git worktree、自己提交、可写范围由 ACCEPT_WRITE_RULES 生成；实施线提示词都不带",
     pr("STEP0_REVIEW").includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr("STEP0_REVIEW").includes("Bash") &&
@@ -565,7 +564,7 @@ async function case2(): Promise<Env> {
     has(new RegExp(TA + "：\\[预检\\] ↳ preflight 分项耗时：6 impact_scan 预测比对 1m24s · 1 四大真值源零漂移 12s")), lg.slice(-3000));
   expect("运行日志：预检与验收事实各有一行分步耗时汇总（含合计）",
     has(new RegExp(TA + "：\\[预检\\] 分步耗时：preflight \\S+ · regress \\S+ · regress --catalog \\S+；合计 ")) &&
-    has(new RegExp(TA + "：\\[验收事实\\] 分步耗时：导出待验树 \\S+ · regress --full --(?:fast|with-cli) \\S+ · regress --catalog \\S+")), lg.slice(-3000));
+    has(new RegExp(TA + "：\\[验收事实\\] 分步耗时：导出待验树 \\S+ · regress --full(?: --fast)? \\S+ · regress --catalog \\S+")), lg.slice(-3000));
   expect("运行日志：第 2 单的 patch_census、impact_scan、fuzz 都打印了命令行",
     has(new RegExp(TB + "：\\[验收事实\\] ▶ patch_census：python3 docs/tests/patch_census\\.py ")) &&
     has(new RegExp(TB + "：\\[验收事实\\] ▶ impact_scan：node compiler/tools/impact_scan\\.ts ")) &&
@@ -913,7 +912,7 @@ async function case6(): Promise<void> {
   expect("factsVerdict：fuzz 非零退出 + 缺陷 0 → 异常项（非硬红线）；退出 0 → 无；非基线健全性缺陷 → hardBlockers 含健全性缺陷",
     v1.reworkItems.some((x) => x.includes("fuzz 未通过") && x.includes("R5b")) && v1.hardBlockers.length === 0 && v1.soundness === 0 && v2.reworkItems.length === 0 && v2.hardBlockers.length === 0 && v3.soundness === 2 && v3.reworkItems.length === 0 && v3.hardBlockers.some((x) => x.includes("健全性缺陷")),
     JSON.stringify([v1, v2, v3]));
-  // (f) 导出副本 regress --full --with-cli 红 → 交验收线判断：验收线退回返工后复核通过；若验收线误给 PASS 则收单硬红线拦截
+  // (f) 导出副本 regress --full --fast 红 → 交验收线判断：验收线退回返工后复核通过；若验收线误给 PASS 则收单硬红线拦截
   const g = makeEnv();
   g.scn.mergeGate = [{ code: 1, stdout: "38 / 40 项通过\n" }];
   g.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", summary: "regress --full 未全绿需修复", rework_items: ["修复 regress 失败项"] } }, {}];
@@ -1239,7 +1238,7 @@ async function case6c(): Promise<void> {
 async function case7(): Promise<void> {
   console.log("\n[7] 验收前合并解冲突 + 直合本地 develop 并关闭（不推 origin/develop）+ 脏工作区安全降级");
   // (A) auto_merge_develop: true 全链路：进入验收前 origin/develop 改了同文件制造冲突 → 验收线在单独 Merge commit 解冲突 →
-  //     主控在合并后提交上跑唯一一次 regress --full --with-cli → 验收写报告（含 ## 合并解冲突清单）→ 直合本地 develop 并提交 plan.md → 自动拉起并合入第 2 单 TB
+  //     主控在合并后提交上跑唯一一次全量回归 → 验收写报告（含 ## 合并解冲突清单）→ 直合本地 develop 并提交 plan.md → 自动拉起并合入第 2 单 TB
   {
     const e = makeEnv();
     put(e.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
@@ -1257,7 +1256,7 @@ async function case7(): Promise<void> {
     expect("冲突自动交验收线解完并合入本地 develop，整批 2 单全部直达 MERGED（allDone=true）",
       res.allDone && ta.state === "MERGED" && tb.state === "MERGED" && ta.worktreePath === null && tb.worktreePath === null,
       JSON.stringify(res) + " " + states(ctx) + "\n" + e.log.slice(-8).join("\n"));
-    expect("TA 验收阶段调用 2 次（第 1 次解冲突 Merge commit、第 2 次正式验收写解冲突清单），同一 sessionId，且仅跑 1 次 regress --full --with-cli",
+    expect("TA 验收阶段调用 2 次（第 1 次解冲突 Merge commit、第 2 次正式验收写解冲突清单），同一 sessionId，且仅跑 1 次验收全量回归",
       accCallsA.length === 2 && accCallsA[0]!.prompt.includes("本步只做合并解冲突") && accCallsA[1]!.prompt.includes("合并解冲突清单") &&
       accCallsA[0]!.sessionId === undefined && accCallsA[1]!.sessionId === "sess-accept-1" &&
       e.runner.cmds.filter((c) => c === "regress-full-cli").length === 2,
@@ -1294,7 +1293,7 @@ async function case7(): Promise<void> {
       ctx.state.tasks[TA]!.state === "MERGED" && accCallsA.length === 3 && accCallsA[2]!.prompt.includes("缺少“## 合并解冲突清单”"),
       states(ctx) + " calls=" + accCallsA.length);
   }
-  // (C) 合并后主控 regress --full --with-cli 未全绿 → 退回返工，绝不合入 develop、不发完成卡
+  // (C) 合并后主控验收全量回归未全绿 → 退回返工，绝不合入 develop、不发完成卡
   {
     const f = makeEnv();
     put(f.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
@@ -1305,7 +1304,7 @@ async function case7(): Promise<void> {
     f.scn.mergeGate = [{ code: 1, stdout: "39 / 40 项通过\n" }, { code: 1, stdout: "39 / 40 项通过\n" }];
     const ctx = f.ctx();
     await runBatch(ctx);
-    expect("ACCEPTING 主控实测 regress --full --with-cli 连续未全绿 → 退回返工直至熔断，绝不合入本地 develop，也不发完成卡",
+    expect("ACCEPTING 主控实测验收全量回归连续未全绿 → 退回返工直至熔断，绝不合入本地 develop，也不发完成卡",
       ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && G(f.work, ["rev-parse", "develop"]).trim() === baseBefore && !f.notifier.sent.some((m) => m.kind === "done"),
       states(ctx));
   }
@@ -2005,7 +2004,7 @@ async function case12(): Promise<void> {
       return { facts, cmds: f.runner.cmds.slice(before) };
     };
     let r = await cr(fTip1, prS(fTip1));
-    expect("regress 复用：headCommit === tip → 不跑 regress --full --with-cli，只跑 1 次 E16x 交叉校验；分项 = PREFLIGHT 分项 + E16x；事实块注明复用",
+    expect("regress 复用：headCommit === tip → 不跑全量 regress --full，只跑 1 次 E16x 交叉校验；分项 = PREFLIGHT 分项 + E16x；事实块注明复用",
       !r.cmds.includes("regress-full-cli") && r.cmds.filter((c) => c === "cross-check").length === 1 && r.facts.regressFull.code === 0 && r.facts.regressFull.reusedFrom === fTip1 &&
       r.facts.regressFull.suites?.map((s) => s.id).join(",") === "E1,E16,E16x" && r.facts.regressFull.summary.includes("复用 PREFLIGHT") && renderFacts(r.facts).includes("复用判据：PREFLIGHT 实测那棵树与待验树之间"),
       JSON.stringify([r.cmds, r.facts.regressFull]));
@@ -2024,7 +2023,7 @@ async function case12(): Promise<void> {
       !r.cmds.includes("regress-full-cli") && r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === fTip1 && renderFacts(r.facts).includes("其后改动都不在回归输入范围"),
       JSON.stringify(r.cmds) + renderFacts(r.facts).slice(0, 600));
     r = await cr(fTip2, prS(G(f.work, ["rev-parse", "develop"]).trim()));
-    expect("regress 复用：headCommit 更早且其后有非编排器改动 → 全量 regress --full --with-cli，不复用", r.cmds.includes("regress-full-cli") && !r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
+    expect("regress 复用：headCommit 更早且其后有非编排器改动 → 全量 regress --full，不复用", r.cmds.includes("regress-full-cli") && !r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
     r = await cr(fTip1, prS(fTip1, false));
     expect("regress 复用：缓存里有未通过的分项 → 不复用，全量重跑", r.cmds.includes("regress-full-cli") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
     r = await cr(fTip1);
@@ -2120,7 +2119,7 @@ async function case13(): Promise<void> {
       states(ctx) + " | " + e.runner.cmds.join(","));
     expect("运行日志写明跳过与原因（预检与验收事实各一行）",
       new RegExp(TA + "：\\[预检\\] ⏭ regress：按批次开关 skip_regress 跳过（改动 \\d+ 个文件都不在回归输入范围）").test(lg) &&
-      new RegExp(TA + "：\\[验收事实\\] ⏭ regress（--full --(?:fast|with-cli)）：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
+      new RegExp(TA + "：\\[验收事实\\] ⏭ regress（--full(?: --fast)?）：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
     expect("事实块与 measurements 写“未跑（批次开关 skip_regress）”，并交代额外测试由验收线自行判断、在报告写明",
       accPrompt.includes("- regress --full --fast：未跑（批次开关 skip_regress") && accPrompt.includes("需要额外测试由验收线自行判断") &&
       (ta.measurements["regress --full --fast"] ?? "").includes("skip_regress") && (ta.measurements["preflight"] ?? "").includes("regress 跳过（skip_regress）"),
@@ -2173,7 +2172,7 @@ async function case13(): Promise<void> {
     const ta = ctx.state.tasks[TA]!;
     const lg = e.log.join("\n");
     const accPrompt = e.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
-    expect("skip_regress 打开但改动触及 lib/：照常跑 regress 与 regress --full --with-cli",
+    expect("skip_regress 打开但改动触及 lib/：照常跑 regress 与验收全量回归",
       ta.state === "READY_TO_MERGE" && e.runner.cmds.includes("regress") && e.runner.cmds.includes("regress-full-cli"), states(ctx) + " | " + e.runner.cmds.join(","));
     expect("日志与事实块写明开关失效及触及的回归输入文件",
       new RegExp(TA + "：\\[预检\\] ⚠ skip_regress 已打开，但改动触及回归输入（1 个：lib/aaa\\.txt），照常跑全量").test(lg) &&
@@ -2187,9 +2186,9 @@ function caseTiming(): void {
     "| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |",
     "| E16 | 语料 | ✅ | 120.3s | 2795 条 |", "| E18 | 参考执行运行时 | ✅ | 2.4s | 91 passed |",
     "| E36 | 规范语料镜像 | ❌ | 61.0s | 1 失败 |", "| E5 | 小项 | ✅ | 0.2s | ok |",
-    "| E16x | 语料交叉校验（--full --with-cli） | ✅ | 598.0s | 差异 0 |",
+    "| E16x | 语料交叉校验（--full） | ✅ | 598.0s | 差异 0 |",
   ].join("\n");
-  expect("slowestRegressSuites：按耗时降序取前 N 项，带项号、项名与秒数", slowestRegressSuites(table, 3) === "E16x 语料交叉校验（--full --with-cli） 598.0s · E16 语料 120.3s · E36 规范语料镜像 61.0s", slowestRegressSuites(table, 3));
+  expect("slowestRegressSuites：按耗时降序取前 N 项，带项号、项名与秒数", slowestRegressSuites(table, 3) === "E16x 语料交叉校验（--full） 598.0s · E16 语料 120.3s · E36 规范语料镜像 61.0s", slowestRegressSuites(table, 3));
   expect("slowestRegressSuites：没有表格行时返回空串", slowestRegressSuites("40 / 40 项通过；总耗时 1.0 秒。\n") === "");
   expect("preflightItemTimes：读 --json 报告 checks[].durationMs，按耗时降序；缺字段的项跳过；非对象返回空串",
     preflightItemTimes({ checks: [{ id: 1, name: "四大真值源零漂移", durationMs: 12300 }, { id: 2, name: "三件套", durationMs: 40 }, { id: 9, name: "formal", durationMs: 95000 }, { id: 3, name: "无计时" }] }) === "9 formal 1m35s · 1 四大真值源零漂移 12s · 2 三件套 0s" &&
@@ -2463,24 +2462,25 @@ async function case15(): Promise<void> {
 }
 
 async function case16(): Promise<void> {
-  console.log("\n[16] 验收降频（E16x --fast / 敏感入口自动升 --with-cli）、R1 模式口径、impact_scan 复用（含 M4）与门禁锁端到端");
-  // (a) 常规单：验收跑 --fast（不跑 3115 条 --with-cli），事实块 / measurements / factsVerdict 如实写 --fast（R1）
+  console.log("\n[16] 验收两档分流（E16x --fast / 敏感入口自动升 --full）、R1 模式口径、impact_scan 复用（含 M4）与门禁锁端到端");
+  // (a) 常规单：验收跑 --full --fast，事实块 / measurements / factsVerdict 如实写 --fast（R1）
   const e = makeEnv();
   const ctx = e.ctx();
   await runBatch(ctx);
   const ta = ctx.state.tasks[TA]!;
   const accPromptA = e.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
-  expect("常规单验收自动走 --fast（不跑全量 --with-cli），且事实块与 measurements 如实记 regress --full --fast（R1）",
+  expect("常规单验收自动走 --full --fast，且事实块与 measurements 如实记 regress --full --fast（R1）",
     ta.state === "READY_TO_MERGE" &&
-    e.runner.rawCmds.some((c) => c.includes("--fast")) &&
+    e.runner.rawCmds.some((c) => c.includes("--full --fast")) &&
     !e.runner.rawCmds.some((c) => c.includes("--with-cli")) &&
     accPromptA.includes("- regress --full --fast：") &&
-    !accPromptA.includes("- regress --full --with-cli：") &&
+    !accPromptA.includes("- regress --full：") &&
     ta.measurements["regress --full --fast"] !== undefined &&
+    ta.measurements["regress --full"] === undefined &&
     ta.measurements["regress --full --with-cli"] === undefined,
     JSON.stringify([e.runner.rawCmds, ta.measurements, accPromptA.slice(0, 800)]));
 
-  // (b) 敏感入口改动（compiler/src/state_reset.ts）→ 自动升级 --with-cli；同提交 impact_scan 复用 vs mergeBase 变化退回实跑
+  // (b) 敏感入口改动（compiler/src/state_reset.ts）→ 自动升级 --full；同提交 impact_scan 复用 vs mergeBase 变化退回实跑
   const f = makeEnv();
   G(f.work, ["checkout", "-q", "-b", "eff-branch"]);
   put(f.work, "compiler/src/state_reset.ts", "// reset\n");
@@ -2498,16 +2498,18 @@ async function case16(): Promise<void> {
   );
   const cmdsReuse = f.runner.cmds.slice(c0);
   const rawReuse = f.runner.rawCmds.slice(r0);
-  const renderedWithCli = renderFacts(factsReuse);
+  const renderedFull = renderFacts(factsReuse);
   const verdictFastFail = factsVerdict({ ...factsReuse, regressFull: { ...factsReuse.regressFull, code: 1, mode: "fast" } });
-  const verdictWithCliFail = factsVerdict({ ...factsReuse, regressFull: { ...factsReuse.regressFull, code: 1, mode: "with-cli" } });
-  expect("敏感入口改动自动升级 --with-cli，facts/renderFacts/factsVerdict 模式一致（R1），且同提交 + mergeBase 未变时直接复用 PREFLIGHT impact_scan",
-    rawReuse.some((c) => c.includes("--with-cli")) && !cmdsReuse.includes("impact") && factsReuse.impact.ran && factsReuse.impact.compared === 8112 &&
+  const verdictFullFail = factsVerdict({ ...factsReuse, regressFull: { ...factsReuse.regressFull, code: 1, mode: "full" } });
+  expect("敏感入口改动自动升级 --full（不带 --fast / --with-cli），facts/renderFacts/factsVerdict 与旧值兼容一致，且同提交复用 PREFLIGHT impact_scan",
+    rawReuse.some((c) => /regress\.ts --full$/.test(c)) && !rawReuse.some((c) => c.includes("--fast") || c.includes("--with-cli")) &&
+    !cmdsReuse.includes("impact") && factsReuse.impact.ran && factsReuse.impact.compared === 8112 &&
     (factsReuse.impact.predictSource ?? "").includes("复用 PREFLIGHT") &&
-    factsReuse.regressFull.mode === "with-cli" && renderedWithCli.includes("- regress --full --with-cli：") &&
+    factsReuse.regressFull.mode === "full" && renderedFull.includes("- regress --full：") &&
     verdictFastFail.hardBlockers.some((x) => x.includes("regress --full --fast 未全绿")) &&
-    verdictWithCliFail.hardBlockers.some((x) => x.includes("regress --full --with-cli 未全绿")),
-    JSON.stringify([cmdsReuse, rawReuse, factsReuse.regressFull.mode, verdictFastFail.hardBlockers, verdictWithCliFail.hardBlockers]));
+    verdictFullFail.hardBlockers.some((x) => x.includes("regress --full 未全绿")) &&
+    regressModeLabel(undefined) === "regress --full" && regressModeLabel("with-cli") === "regress --full",
+    JSON.stringify([cmdsReuse, rawReuse, factsReuse.regressFull.mode, verdictFastFail.hardBlockers, verdictFullFail.hardBlockers]));
 
   // (c) mergeBase 不同（模拟基准前进）→ 缓存失效，自动退回实跑 impact_scan.ts（失败关闭）
   const c1 = f.runner.cmds.length;

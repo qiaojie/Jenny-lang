@@ -7,9 +7,9 @@
 // 运行：node tools/regress.ts              跑清单 §1 的 E1–E47，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
-//                                           （进程内顺序 / 倒序 / 3 个固定种子随机排列，逐条比对；不逐条起进程）
-//       node tools/regress.ts --full --with-cli
-//                                           同上，交叉校验再加逐条起进程一遍（合入 develop 前、里程碑复验）
+//                                           （进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑复验）
+//       node tools/regress.ts --full --fast 全量 + spec_corpus --cross-check --fast
+//                                           （进程内 2 遍 + CLI 壳 16 条抽检；常规单次独立验收）
 //       node tools/regress.ts --catalog     校验各出处的用例 ID 都已在清单 §3 / §4 登记
 // 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1；
 //        未知参数 / 未知项号 / --only 缺参数即报用法错误，退出 2 不启动测试。
@@ -21,8 +21,9 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scheduleRegressIds } from "./regress_schedule.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -286,10 +287,8 @@ const REGRESS_USAGE = `用法：
   node tools/regress.ts                  全量门禁（E1–E47，默认并发跑，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
-  node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍，不逐条起进程）
-  node tools/regress.ts --full --fast    全量 + spec_corpus --cross-check --fast（顺序 + 1 随机 + CLI 壳抽检，单次验收档）
-  node tools/regress.ts --full --with-cli
-                                         同上，交叉校验再加全量逐条起进程一遍（波次出口 / 敏感入口复验）
+  node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑档）
+  node tools/regress.ts --full --fast    全量 + spec_corpus --cross-check --fast（进程内 2 遍 + CLI 壳 16 条抽检；常规单次验收档）
   node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
   node tools/regress.ts --help           打印本说明`;
 
@@ -298,33 +297,11 @@ function usageError(msg: string): never {
   process.exit(2);
 }
 
-/** 重项优先调度表（LPT）：让最慢项尽早启动，减少 2 核并发尾部拖尾；E38 永远单独串行收尾（保留干净墙钟供性能对比参考） */
-const HEAVY_RANK: Readonly<Record<string, number>> = {
-  E9: 1, E20: 2, E36: 3, E23: 4, E28: 5, E16: 6, E32: 7, E19: 8, E34: 9, E24: 10, E33: 11, E27: 12, E29: 13, E13: 14, E41: 15,
-};
-export const SERIAL_TAIL_IDS: ReadonlySet<string> = new Set(["E38"]);
-
-/** 将选中项划分为并发池与独占收尾两阶段（供 CLI 主程序与单测共用唯一真值） */
-export function scheduleRegressIds(ids: readonly string[], jobs: number): { readonly parallel: string[]; readonly serialTail: string[] } {
-  const parallelIdx: number[] = [];
-  const tail: string[] = [];
-  for (let i = 0; i < ids.length; i += 1) {
-    const id = ids[i]!;
-    if (SERIAL_TAIL_IDS.has(id)) tail.push(id);
-    else parallelIdx.push(i);
-  }
-  if (jobs > 1) {
-    parallelIdx.sort((a, b) => (HEAVY_RANK[ids[a]!] ?? 999) - (HEAVY_RANK[ids[b]!] ?? 999) || a - b);
-  }
-  return { parallel: parallelIdx.map((i) => ids[i]!), serialTail: tail };
-}
-
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
   let wantCatalog = false;
   let wantFull = false;
-  let wantWithCli = false;
   let wantFast = false;
   let onlyIds: Set<string> | null = null;
   let jobsArg: string | null = null;
@@ -332,7 +309,7 @@ async function main(): Promise<void> {
     const a = argv[i]!;
     if (a === "--catalog") wantCatalog = true;
     else if (a === "--full") wantFull = true;
-    else if (a === "--with-cli") wantWithCli = true;
+    else if (a === "--with-cli") usageError("`--with-cli` 已于 2026-12-06 退役，用 `--full`");
     else if (a === "--fast") wantFast = true;
     else if (a === "--help" || a === "-h") {
       console.log(REGRESS_USAGE);
@@ -356,9 +333,7 @@ async function main(): Promise<void> {
       usageError(`未知参数 ${a}`);
     }
   }
-  if (wantWithCli && !wantFull) usageError("--with-cli 只能与 --full 一起用");
   if (wantFast && !wantFull) usageError("--fast 只能与 --full 一起用");
-  if (wantFast && wantWithCli) usageError("--fast 与 --with-cli 不能同时使用");
   if (jobsArg !== null) {
     const n = Number(jobsArg);
     if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsArg}`);
@@ -416,10 +391,10 @@ async function main(): Promise<void> {
   const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
   // --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
   let extraFailed = 0;
-  const xcheckFlag = wantWithCli ? " --with-cli" : wantFast ? " --fast" : "";
+  const xcheckFlag = wantFast ? " --fast" : "";
   if (wantFull) {
     const t0 = performance.now();
-    const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : wantFast ? ["--fast"] : [])]);
+    const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantFast ? ["--fast"] : [])]);
     const secs = (performance.now() - t0) / 1000;
     if (!r.ok) extraFailed += 1;
     rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
@@ -437,6 +412,4 @@ async function main(): Promise<void> {
   process.exit(failed + extraFailed > 0 ? 1 : 0);
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
-}
+await main();

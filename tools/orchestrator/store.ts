@@ -6,7 +6,7 @@
 //   .orchestrator/state/fuzz_seeds_local.json   本机已分配的 fuzz 种子（防未合入重试撞号）
 // ============================================================================
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
@@ -177,8 +177,24 @@ export function readHeavyGateLock(root: string): HeavyGateLockInfo | null {
   return inspectHeavyGateLock(root)?.info ?? null;
 }
 
-/** 原子回收僵死/超时残损锁：先 renameSync 移走再删副本，防止多等待方并发回收误删新接管方的锁 */
+/** 原子归还误移走的活进程锁（F2）：用 linkSync 避免覆盖目标位置已被他人新建的锁；目标已存在（EEXIST）即放弃归还 */
+export function restoreReclaimedLock(reclaimedPath: string, lockPath: string): boolean {
+  try {
+    linkSync(reclaimedPath, lockPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 原子回收僵死/超时残损锁：先校验 token 再 renameSync 移走并删副本，防止多等待方并发回收误删新接管方的锁 */
 function reclaimStaleHeavyGateLock(p: string, expectedToken: string, token: string): void {
+  if (expectedToken !== "") {
+    try {
+      const cur = JSON.parse(readFileSync(p, "utf8")) as Partial<HeavyGateLockInfo>;
+      if (typeof cur.token === "string" && cur.token !== "" && cur.token !== expectedToken) return;
+    } catch { /* 已被删或残损，交由下方 renameSync 处理 */ }
+  }
   const reclaimed = p + ".reclaim." + token;
   try {
     renameSync(p, reclaimed);
@@ -186,12 +202,12 @@ function reclaimStaleHeavyGateLock(p: string, expectedToken: string, token: stri
     return;
   }
   try {
-    // 若移走的文件实际上已被别的活进程接管且 token 与预期不同，尽量归还（正常情况极少触发）
+    // 若移走的文件实际上已被别的活进程接管且 token 与预期不同，仅在目标空位时经 linkSync 原子归还（绝不覆盖他人新锁）
     if (expectedToken !== "") {
       try {
         const raw = JSON.parse(readFileSync(reclaimed, "utf8")) as Partial<HeavyGateLockInfo>;
         if (typeof raw.token === "string" && raw.token !== "" && raw.token !== expectedToken && typeof raw.pid === "number" && pidAlive(raw.pid)) {
-          try { renameSync(reclaimed, p); } catch { /* 已被新锁占位则放弃 */ }
+          restoreReclaimedLock(reclaimed, p);
           return;
         }
       } catch { /* 残损文件直接清理 */ }
@@ -522,7 +538,7 @@ export function validateBatchWarnings(root: string, batchId: string): string[] {
       if (existsSync(p)) {
         const criteria = extractDoneCriteriaSection(readFileSync(p, "utf8"));
         if (criteria !== "" && FULL_GATE_RE.test(criteria) && !FULL_GATE_EXEMPT_RE.test(criteria)) {
-          warnings.push(t.id + "：交接单 " + t.handoff_path + " 的“完成标准”提及 regress --full / --with-cli，但未注明命中实施 SOP §5 例外，易与实施门禁分档冲突（--full 留给验收线）");
+          warnings.push(t.id + "：交接单 " + t.handoff_path + " 的“完成标准”提及 regress --full（或已退役的 --with-cli），但未注明命中实施 SOP §5 例外，易与实施门禁分档冲突（--full 留给验收线）");
         }
       }
     }
