@@ -1,7 +1,7 @@
 # P-12：Jenny 运行期库（`libjenny_rt`）分层架构、三阶演进裁剪与双后端同构验证提案
 
 - **编号**：P-12
-- **状态**：📋 **待定点复核（`v2.1`，2026-12-06 按独立评审［[附录 B](#附录-b独立评审claude-acceptance2026-12-06)］及用户裁定 `R-1 = A` / `R-2 = A` 完成全项修订，逐项对账见[附录 C](#附录-cv21-独立评审修订对账与用户裁定记录2026-12-06)；`v1 → v2` 修订对账见[附录 A](#附录-av1--v2-全面复盘与修订对账表2026-12-06)）**
+- **状态**：✅ **已整案拍板（`v2.1`，2026-12-06）**——用户确认附录 C.1 `R-1 = A`、`R-2 = A`，并按推荐对 `P12-Q1`～`Q7` 全项拍板 `A`（结论见 [§8.1](#81-拍板结论2026-12-06)）；同批落盘 `R15 §4` 两项故障状态翻转并关闭台账 `G-59`。评审与修订轨迹：[附录 A](#附录-av1--v2-全面复盘与修订对账表2026-12-06)（`v1 → v2`）、[附录 B](#附录-b独立评审claude-acceptance2026-12-06)（独立评审）、[附录 C](#附录-cv21-独立评审修订对账与用户裁定记录2026-12-06)（`v2.1` 对账）、[附录 D](#附录-dv21-定点复核claude-acceptance2026-12-06)（定点复核）。**拍板只说明文本冻结为 `M0.2.3` `C99-0`～`C99-3` 实施基准，不代表 `libjenny_rt` 已实现。**
 - **级别**：架构与 ABI 总纲提案（锁定 `M0.2.3` 首版 C99 原生运行期库 `libjenny_rt v1` 的物理分层、`__jn_*` 导出原语边界、7 项裁剪宏矩阵及 `jrt ↔ C99` 黄金事件流对账协议；遵照铁律 3 拍板前不修改现行 `R01`–`R17` 规范卷与编译器代码）
 - **优先级**：**P0（`M0.2.3` `C99-0` / `C99-1` 开工前置架构总纲）**
 - **建议实施阶段**：**分三阶落地**——① **`v0.2` `M0.2.3`（当前目标）**：落地单线程同步 **`libjenny_rt v1`**（`L0 + L1`，对应 [`RT-Vol.1`～`04`](../runtime/README.md)）；② **`v0.3` `M0.3.1`（`FFI-4`）**：扩充 **`L3-sync`**（C FFI 拆栈防火墙、Windows `WCStr` 转换与同步宿主 OS PAL，对应 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 与 [`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md) §1/§3）；③ **`v0.4`**：在并发规范 [`C01`](../candidate/01_concurrency_and_fiber.md) 经 `jrt` `DeterministicSim` 推熟后，再评审冻结并落地 **`libjenny_rt v2`**（`L2` 纤程/等待图/双字原子 + `L3-async` 异步 I/O 反应器，对应 `RT-Vol.5`～`06` 与 `RT-Vol.7` §2）
@@ -189,6 +189,23 @@ C99 后端根据全构建图的模块特性使用集、构建目标类型、`Tap
 | **`P12-Q6`** | [`R08` §2.6](../reference/08_ownership_and_borrowing.md) 落点为“被调方副本”的大尺寸只读形参（非泛型声明位上的 `TrivialCopy` / 纯视图记录且 `sizeof(T) > 2P`）的 C99 传参约定（联动 [`P-01 §4.1`](./target_abi_and_32_64_layout_proposal.md#41-jenny-内部调用约定jenny-internal-c99-lowering-abi)） | **A. 先按 `R08 §2.6` 落点分流：凡落点为“调用方位置”者（`UniqueMove`/`SharedValue` 聚合如 `16B` `struct S { buf: [8]u8, h: heap i64 }`、`Vec<U>`、`SlotBuf<U>`、`InlineBuf<U, N>`，以及泛型只读形参 `x: T`）不论尺寸一律传 `const T*`（裸 `String` 按 `2P` 值、裸 `heap`/`gc` 按指针值）；在此前提下，对落点为“被调方副本”且 `sizeof(T) > 2P` 的大尺寸平凡类型（如 `[64]u8`、大型 `@repr(C)` 结构体、`ArenaSliceRef` `24B`）传 `const T*`（`<= 2P` 平凡值/视图按值传）**；**B. 落点为“被调方副本”者不论大小全部按 C 值结构体拷贝传参** | **推荐 A**：严格守恒 `R08 §2.6` / `R09 §3.3` 视图返回安全，同时借由 `A5` 冻结与 `KB` 访问独占（`B.0` 已核实）省去 `> 2P` 大数组/平凡结构体的栈拷贝 |
 | **`P12-Q7`** | `C99-3` 双后端黄金事件流对账粒度 | **A. 直接复用 `S2.6` 已冻结的 `golden_stream` `schema_version: 1`（13 类零裸地址 NDJSON 事件，含 `drop_event` 与 `diag_event`）**，在 `C99-1` 实现同构发射器（`JENNY_RT_GOLDEN_STREAM`），`C99-3` 对同一用例校验 `jrt` 与 C99 的事件序列逐条恒等；**B. 仅比对进程退出码与标准输出文本** | **推荐 A**：退出码相同可能掩盖“RC 漏减靠域退出兜底回收”或“析构次序颠倒”，逐事件差分能一击检出任何细微生命周期偏差 |
 
+
+### 8.1 拍板结论（2026-12-06）
+
+用户于 2026-12-06 拍板（经 `claude-acceptance` 定点复核通过后直接向复核线确认）：
+
+| 编号 | 结论 |
+| :---: | :--- |
+| `R-1` | **A**：`R15 §4` 的 `FAULT_DURING_TEARDOWN`、`GC_CYCLE_LEAK_DETECTED` 状态改为现行，`DOMAIN_SEALED_ACCESS` 保持 `vnext`（`v0.4` 门控）；已随本次拍板同批落盘并关闭台账 `G-59` |
+| `R-2` | **A**：`JENNY_RT_SINGLE_THREADED` 由编译器按构建图判定，出现外部线程接入可能时强制置 `0` |
+| `P12-Q1` | **A**：本轮只冻结同步底座（本提案总纲、`RT-Vol.1`～`04`、`P-01 v2.2` §4）；`RT-Vol.5`～`06` 与异步反应器留 `v0.4`，`RT-Vol.7` 随 `v0.3` `FFI-4` 再审 |
+| `P12-Q2` | **A**：同 `R-2` |
+| `P12-Q3` | **A**：C99/C11 源码按 `jenny_build_cfg.h` 按需编译，按配置哈希缓存静态库 |
+| `P12-Q4` | **A**：显式作用域清理帧链；`main` 按 `panic = abort` 终止，`jenny test --backend=c99` 以 `setjmp` / `longjmp` 作测试隔离边界 |
+| `P12-Q5` | **A**：`T ! E` 生成与 `evalResultLayout` 同构的 C99 值结构体按值返回，物理返回方式由宿主 C ABI 决定 |
+| `P12-Q6` | **A**：按 `R08 §2.6` 落点分流；调用方位置不论尺寸传址，被调方副本 `> 2P` 传 `const T*` |
+| `P12-Q7` | **A**：`C99-3` 复用 `golden_stream.ts` `schema_version: 1` 的 13 类事件逐条差分 |
+
 ---
 
 ## 附录 A：`v1 → v2` 全面复盘与修订对账表（2026-12-06）
@@ -296,3 +313,22 @@ fn main() -> void {
 | **`B.5 #2`** | Minor | `RT-07` 表项写 `gen` 达 `0xFFFFFFFEu` 退役且 `i32 borrow` 装不下读者上限 `u32::MAX - 1`，与 `R12 §2.1–§2.2` 不一致 | 在本文 §3.2 `RT-07` 与 [`RT-Vol.3`](../runtime/03_arena_and_handle_rt.md) §2.1 对齐 `R12 §2.1–§2.2`：`JN_HANDLE_GEN_SATURATED` 改为 `0xFFFFFFFFu`（`UINT32_MAX`，因空位编码在 `idx == UINT32_MAX`），`borrow` 改为 `uint32_t`（`0` 空闲、`1 .. 0xFFFFFFFEu` 读者数、`0xFFFFFFFFu` 全 1 表独占写者；析构期防重入由 `gen++` + `ptr = NULL` 自然保证，删 `INT32_MIN`）。 |
 | **`B.5 #3`** | Minor / 冲突 | `FAULT_DURING_TEARDOWN` 与 `GC_CYCLE_LEAK_DETECTED` 在 `R15 §4` 仍标 `vnext`，而 `R04 §6.5–§6.6`/`R13` 与 `jrt` 已作为现行落地 | 已领号登记 [`G-59`](../../../ledger/spec_gap_ledger.md) 并获用户裁定 `R-1 = A`；在本文 §3.1 `RT-03`、§7 第 3 条、§8 `P12-Q1` 及 [`RT-Vol.2`](../runtime/02_error_fault_and_telemetry_rt.md) §2.1 明确区分 17 项 `FaultCode` 全集、`v0.4` 门控的 `DOMAIN_SEALED_ACCESS`、仅 `jrt` 的 `EXCLUSIVE_VIOLATION` 与 C99 `v0.2` 活跃发射的 14 项故障，拍板时同批翻转 `R15 §4` 两行并跑 `diag-sync`。 |
 | **`B.5 #4`** | Minor | `RT-Vol.3`～`07` 及 `P-01` 正文与链接显示文本仍残留 `core/0x`、`next/0x` 旧卷名 | 已对 `RT-Vol.1`～`07`、`P-01 v2.2` 与 `P-12 v2.1` 执行正则全扫清零，全部旧卷名文字及对应节号（如 `next/03 §12 → R13 §10`、`next/03 §13 → R13 §11`）均已校准为 `R01`–`R17` / `C01`–`C02`。 |
+
+---
+
+## 附录 D：`v2.1` 定点复核（claude-acceptance，2026-12-06）
+
+> 复核对象：`a7edabb2`（`P-12 v2.1`、`P-01 v2.2` §4、`RT-Vol.1`～`07`、台账 `G-59`）。**结论：附录 B 的 Blocker 1、Major 3、Minor 4 全部闭合，没有新发现，可以交用户对 `P12-Q1`～`Q7` 拍板。** 复核线在 `a4c39707` 上重跑六项检查（`grammar`/`diag`/`attr`/`builtin-check`、`spec_audit`、`docs_audit --all`），退出码均为 `0`；本轮没有改动 `reference/` 与 `compiler/`，符合铁律 3。
+
+| 评审项 | 复核结果 |
+| :---: | :--- |
+| **B.1** | 已闭合。`P-01 v2.2` §4.1 第 2 条改为以 `R08 §2.6` 落点为主键：调用方位置（`mut`、非 `TrivialCopy` 聚合、泛型 / `Self` 只读形参）不论大小一律传址，`String`、`heap`、`gc` 按自身的指针值传入（派生视图指向堆上的目标，不指向副本），只有被调方副本才按 `2P` 区分传值和 `const T*`。复核线对照了 `borrow_cfg/types.ts` `placeCanEscape`（`mut` / `mut dyn` / 类型形参 / 关联投影 / `storageClass != "trivial"` 为真；切片和 `str` 属于 `trivial`），结论一致；附录 B.1 的探针 `S` 属于第一类，改为传址。`P12-Q6` 的示例已改成 `[64]u8`、`@repr(C)` 大结构体和 `ArenaSliceRef`。 |
+| **B.2** | 已闭合。§5、`P12-Q7`、`RT-Vol.4` §5 的 13 类事件与 `golden_stream.ts` 一致；`drop_event` `{ seq, kind, what, type, site }`、`diag_event` `{ seq, kind, level, code, site }` 的字段与 `jrt.ts` 中的发射点一致。`runtime/` 下已没有 `gc_cycle_leak`、`domain_teardown_step`。 |
+| **B.3** | 已闭合。`RT-Vol.4` 只用 `JENNY_RT_GC_MODE`，`JENNY_GC_POLICY_RC_ONLY` 与 `NDEBUG` 组合已删除；§4 宏表补上 `JENNY_RT_ENABLE_FIBER`，共 7 项。 |
+| **B.4** | 已闭合。`JENNY_RT_SINGLE_THREADED` 改为编译器按构建图判定，默认失败关闭：出现 `@export_c`、`extern("C") fn` 回调、`jenny_rt_thread_enter`、`staticlib` / `cdylib` 或 `v0.4` 并发中任一项，都强制置 `0`。§2.1 C 写明 `= 1` 是 `R02 §3.2` 原子语义的单线程等价实现；需要原子保护的三处跨线程可达底座和保持单域非原子的存储都列清楚了。 |
+| **B.5 #1** | 已闭合。`T ! E` 改为“16B 值结构体，返回方式由宿主 C ABI 决定”，双寄存器收益标为目标值（待实测），与 §4.2 一致。 |
+| **B.5 #2** | 已闭合。`JN_HANDLE_GEN_SATURATED = 0xFFFFFFFFu`，`borrow` 改为 `u32`（`1..0xFFFFFFFE` 是读者数，全 1 表示写者），与 `R12 §2.1`～§2.2 一致。 |
+| **B.5 #3** | 已登记 `G-59`，裁定记录见附录 C.1 `R-1`；`FaultCode` 共 17 项，与 `library/builtin/marker.jni` 一致。按铁律 3，`R15 §4` 这两行的状态翻转和 `diag-sync` 留到拍板时同批执行，处理正确。 |
+| **B.5 #4** | 已闭合。`runtime/`、`P-01`、`P-12` 正文中已没有 `core/0x`、`next/0x`、`surface/0x` 旧卷名（只剩附录 B 引用问题原文的地方）。 |
+
+**拍板时须同批执行**：`R15 §4` 中 `FAULT_DURING_TEARDOWN`、`GC_CYCLE_LEAK_DETECTED` 两行改为“现行”，运行 `diag-sync` / `diag-check`，关闭 `G-59`。

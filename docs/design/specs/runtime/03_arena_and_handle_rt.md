@@ -1,7 +1,7 @@
 # 运行期设计 · 03：全局分段 Arena 表、代际句柄表与运行期借用守卫运行时（Arena, Handle & Runtime Borrow）
 
 > **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 进程级全局分段 `ArenaTable` 与 `BumpArena`、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
-> **状态**：草案 v2.1（2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md) 按独立评审 `B.5 #2` / `B.5 #4` 校准 `RT-07` `HandleTable` 字段编码并清理旧卷名，待定点复核）
+> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；Arena 跨线程 `Send` 认领协议随 `v0.4` [`P-21 丙`](../proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 落地）
 > **关联语言规范**：[`R11`](./../reference/11_arena_domain.md)、[`R12`](./../reference/12_handle_and_runtime_borrow.md)、[`R07`](./../reference/07_storage_classes.md) §5–§7、[`R15` §4](../reference/15_diagnostics_registry.md)
 

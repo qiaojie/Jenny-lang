@@ -1,7 +1,7 @@
 # 运行期设计 · 01：对齐分配器、字符串 RC 头与旁路帧栈运行时（Allocator, String & Frame Stack Runtime）
 
 > **所属分卷**：`RT-Vol.1`（覆盖 `RT-01` 基础对齐分配器、`RT-02` 字符串与字面量池、`RT-05` 旁路可扩容帧栈）
-> **状态**：草案 v2.1（2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md) 按独立评审 `B.4` / `R-2 = A` 补充 `JENNY_RT_SINGLE_THREADED` 构建图机械判定与 `R02 §3.2` 等价优化说明，待定点复核）
+> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；含外部 C 线程调入的 `v0.3` 构建与 `v0.4` 并发自动置 `JENNY_RT_SINGLE_THREADED = 0`）
 > **关联语言规范**：[`R02` §3](../reference/02_type_system.md)、[`R10`](../reference/10_stack_dynamic_alloc.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-01 v2.2`](../proposal/target_abi_and_32_64_layout_proposal.md)、[`P-06`](../proposal/string_formatting_builder_and_literals_proposal.md)
 

@@ -126,7 +126,7 @@
 
 ### 4.2 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接）
 
-**开工前置**：`S2.8` 独立复验通过（✅ 已完成），推导引擎重构（切片 C，`D41`）已合入，两项基线红牌 **`D381` + `D386`** 清零单已完成（见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) §2），且文档前置 [`P-12 v2`](../design/specs/proposal/runtime_library_architecture_proposal.md)（含 [`RT-Vol.1`～`04`](../design/specs/runtime/README.md) `v2`/`v2.1`）与 [`P-01 v2.1` §4](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md#4-调用约定分层jenny-内部-abi-vs-宿主-c-abi) 已完成评审拍板。
+**开工前置**：`S2.8` 独立复验通过（✅ 已完成），推导引擎重构（切片 C，`D41`）已合入，两项基线红牌 **`D381` + `D386`** 清零单已完成（见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) §2），且文档前置 [`P-12 v2.1`](../design/specs/proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（含 [`RT-Vol.1`～`04`](../design/specs/runtime/README.md)）与 [`P-01 v2.2` §4](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md#4-调用约定分层jenny-内部-abi-vs-宿主-c-abi) 已完成评审拍板（✅ 2026-12-06）。
 
 在 `S2.8` 独立复验通过后另立细化实施计划（覆盖全量已放开同步语言子集，不含 `async` / `Fiber` / `shared` / 多线程），按四段推进：
 

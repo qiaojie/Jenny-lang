@@ -1,7 +1,7 @@
 # 运行期设计 · 02：同构错误注册表、三级故障拆除与三族类型描述符运行时（Error, Fault & Type Descriptors Runtime）
 
 > **所属分卷**：`RT-Vol.2`（覆盖 `RT-03` 错误注册表与故障拆除引擎、`RT-04` 三族类型描述符与多态分派、`RT-12a` 契约自愈遥测）
-> **状态**：草案 v2.1（2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md) 按独立评审 `B.5 #3` / 台账 [`G-59`](../../../ledger/spec_gap_ledger.md) `R-1 = A` 细化故障状态分流，待定点复核）
+> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-0`/`C99-1` 单线程同步底座；§1.3 `ErrorTrace` 与 §2.2 并发子纤程/锁中毒分支由 `JENNY_RT_ENABLE_FIBER` 门控留至 `v0.4`）
 > **关联语言规范**：[`R03` §2–§3](../reference/03_traits_and_generics.md)、[`R04` §1–§6](../reference/04_errors_and_effects.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`C01` §1.5/§11](../candidate/01_concurrency_and_fiber.md)
 
