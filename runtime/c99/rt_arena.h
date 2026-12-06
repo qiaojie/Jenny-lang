@@ -68,6 +68,13 @@ typedef struct jn_arena_guard {
     bool                  active;
 } jn_arena_guard_t;
 
+/*
+ * 零尺寸类型（ZST）身份与借用契约（P-01 §3.1，与 jrt 零分叉）：
+ * - __jn_arena_alloc_obj(size == 0) 最小步进 1B 分配唯一地址；
+ * - __jn_arena_alloc_slice(count > 0, elem_size == 0) 按 1B 元素步长分配 count 字节；
+ * - 空切片（count == 0）与空串（len == 0）按 R11 §6.6 不分配块内存、空区间不冲突；
+ * - 单对象借用与读写检查传入 [obj, obj + max(sizeof(T), 1))（OBJ_READ/OBJ_MUT 遇非零 lo==hi 自动归一化为 [lo, lo+1)）。
+ */
 jn_bump_arena_t      __jn_arena_new(int64_t cap, const char* site);
 void                 __jn_arena_drop(jn_bump_arena_t* arena, const char* site);
 jn_arena_ref_t       __jn_arena_alloc_obj(const jn_bump_arena_t* arena, size_t size, size_t align, const char* site);

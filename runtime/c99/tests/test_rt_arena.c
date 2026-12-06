@@ -128,8 +128,92 @@ static void test_rt06_arena_pending_deferred_and_retirement(void) {
     __jn_arena_table_shutdown_for_test();
 }
 
+static void test_rt06_arena_zero_size_identity_and_borrow(void) {
+    /* P-01 §3.1 + 方案 A：Arena 内零尺寸单对象与非空零尺寸元素切片最小步进 1B，与 jrt 身份及借用冲突零分叉 */
+    jn_bump_arena_t a = __jn_arena_new(64, "arena_zst.jn:1:1");
+
+    jn_arena_ref_t z1 = __jn_arena_alloc_obj(&a, 0u, 1u, "arena_zst.jn:2:1");
+    jn_arena_ref_t z2 = __jn_arena_alloc_obj(&a, 0u, 1u, "arena_zst.jn:3:1");
+    JN_TEST_ASSERT(z1.obj != NULL && z2.obj != NULL);
+    JN_TEST_ASSERT(z1.obj != z2.obj);
+    JN_TEST_ASSERT(__jn_arena_ref_eq(z1, z1));
+    JN_TEST_ASSERT(!__jn_arena_ref_eq(z1, z2));
+
+    uintptr_t p1 = (uintptr_t)z1.obj;
+    uintptr_t p2 = (uintptr_t)z2.obj;
+
+    /* 同一零尺寸对象：传入 [p1, p1) 或 [p1, p1 + 1) 的 OBJ_MUT 均须归一化为 1B 区间并拦截二次写/读 */
+    jn_arena_guard_t gm1, gm1_dup, gr1, gm2;
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(z1.idx, z1.gen, p1, p1,
+        JN_ARENA_GUARD_OBJ_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:4:1", NULL, NULL, &gm1) == JN_ARENA_OK);
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(z1.idx, z1.gen, p1, p1,
+        JN_ARENA_GUARD_OBJ_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:5:1", NULL, NULL, &gm1_dup) == JN_ARENA_ERR_BORROWED);
+    JN_TEST_ASSERT(!gm1_dup.active);
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(z1.idx, z1.gen, p1, p1 + 1u,
+        JN_ARENA_GUARD_OBJ_READ, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:6:1", NULL, NULL, &gr1) == JN_ARENA_ERR_BORROWED);
+    JN_EXPECT_RECOVERABLE_FAULT(JN_FAULT_RUNTIME_BORROW_VIOLATION, {
+        (void)__jn_arena_enter_borrow(z1.idx, z1.gen, p1, p1,
+            JN_ARENA_GUARD_OBJ_MUT, JN_ARENA_TRACK_SAFE_DIRECT, "arena_zst.jn:7:1", "arena_zst.jn:7:1", "zst_safe", &gm1_dup);
+    });
+    JN_EXPECT_RECOVERABLE_FAULT(JN_FAULT_RUNTIME_BORROW_VIOLATION, {
+        (void)__jn_arena_check_write_single(z1.idx, z1.gen, p1, p1 + 1u,
+            JN_ARENA_TRACK_SAFE_DIRECT, "arena_zst.jn:8:1", "arena_zst.jn:8:1", "zst_write");
+    });
+
+    /* 不同零尺寸对象 z2 并发 OBJ_MUT 不冲突 */
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(z2.idx, z2.gen, p2, p2,
+        JN_ARENA_GUARD_OBJ_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:9:1", NULL, NULL, &gm2) == JN_ARENA_OK);
+
+    __jn_arena_exit_borrow(&gm2, "arena_zst.jn:10:1");
+    __jn_arena_exit_borrow(&gm1, "arena_zst.jn:11:1");
+
+    /* 退出后重新只读/单次写均放行 */
+    JN_TEST_ASSERT(__jn_arena_check_write_single(z1.idx, z1.gen, p1, p1 + 1u,
+        JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:12:1", NULL, NULL) == JN_ARENA_OK);
+
+    /* 非空零尺寸元素切片（count=4, elem_size=0）：按 1B 步长分配 4 字节，与 jrt 槽位冲突语义一致 */
+    jn_arena_slice_ref_t zsl1 = __jn_arena_alloc_slice(&a, 4, 0u, 1u, "arena_zst.jn:13:1");
+    jn_arena_slice_ref_t zsl2 = __jn_arena_alloc_slice(&a, 4, 0u, 1u, "arena_zst.jn:14:1");
+    JN_TEST_ASSERT_EQ_SIZE(zsl1.len, 4u);
+    JN_TEST_ASSERT(zsl1.ptr != zsl2.ptr);
+    uintptr_t zlo = (uintptr_t)zsl1.ptr;
+    jn_arena_guard_t g_zsm, g_zs_adj, g_zs_ov;
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(zsl1.idx, zsl1.gen, zlo, zlo + 2u,
+        JN_ARENA_GUARD_SLICE_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:15:1", NULL, NULL, &g_zsm) == JN_ARENA_OK);
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(zsl1.idx, zsl1.gen, zlo + 2u, zlo + 4u,
+        JN_ARENA_GUARD_SLICE_READ, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:16:1", NULL, NULL, &g_zs_adj) == JN_ARENA_OK);
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(zsl1.idx, zsl1.gen, zlo + 1u, zlo + 2u,
+        JN_ARENA_GUARD_OBJ_READ, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:17:1", NULL, NULL, &g_zs_ov) == JN_ARENA_ERR_BORROWED);
+    JN_EXPECT_RECOVERABLE_FAULT(JN_FAULT_RUNTIME_BORROW_VIOLATION, {
+        (void)__jn_arena_check_read_field(zsl1.idx, zsl1.gen, zlo + 1u, zlo + 2u,
+            JN_ARENA_TRACK_SAFE_DIRECT, "arena_zst.jn:18:1", "arena_zst.jn:18:1", "zst_elem");
+    });
+    __jn_arena_exit_borrow(&g_zs_adj, "arena_zst.jn:19:1");
+    __jn_arena_exit_borrow(&g_zsm, "arena_zst.jn:20:1");
+
+    /* 空切片（count=0）与空串（len=0）维持 R11 §6.6：不分配块内存、空区间永不冲突 */
+    jn_arena_slice_ref_t empty_sl = __jn_arena_alloc_slice(&a, 0, 8u, 8u, "arena_zst.jn:21:1");
+    jn_arena_slice_ref_t empty_str = __jn_arena_alloc_str(&a, NULL, 0u, "arena_zst.jn:22:1");
+    JN_TEST_ASSERT_EQ_SIZE(empty_sl.len, 0u);
+    JN_TEST_ASSERT_EQ_SIZE(empty_str.len, 0u);
+    jn_arena_guard_t g_es1, g_es2;
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(empty_sl.idx, empty_sl.gen, (uintptr_t)empty_sl.ptr, (uintptr_t)empty_sl.ptr,
+        JN_ARENA_GUARD_SLICE_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:23:1", NULL, NULL, &g_es1) == JN_ARENA_OK);
+    JN_TEST_ASSERT(__jn_arena_enter_borrow(empty_sl.idx, empty_sl.gen, (uintptr_t)empty_sl.ptr, (uintptr_t)empty_sl.ptr,
+        JN_ARENA_GUARD_SLICE_MUT, JN_ARENA_TRACK_DEFAULT_ERR, "arena_zst.jn:24:1", NULL, NULL, &g_es2) == JN_ARENA_OK);
+    __jn_arena_exit_borrow(&g_es2, "arena_zst.jn:25:1");
+    __jn_arena_exit_borrow(&g_es1, "arena_zst.jn:26:1");
+
+    __jn_arena_drop(&a, "arena_zst.jn:27:1");
+    /* 销毁后 C15 规范化：两失效胖指针判等为 true */
+    JN_TEST_ASSERT(__jn_arena_ref_eq(z1, z2));
+
+    __jn_arena_table_shutdown_for_test();
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt06_arena_basic_borrows_and_intervals);
     JN_RUN_TEST(test_rt06_arena_pending_deferred_and_retirement);
+    JN_RUN_TEST(test_rt06_arena_zero_size_identity_and_borrow);
     return jn_test_finish("test_rt_arena");
 }

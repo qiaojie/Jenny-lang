@@ -416,7 +416,9 @@ static void* arena_bump_alloc(jn_arena_header_t* h, size_t size, size_t align, c
 
 jn_arena_ref_t __jn_arena_alloc_obj(const jn_bump_arena_t* arena, size_t size, size_t align, const char* site) {
     if (arena == NULL || arena->head == NULL) abort();
-    void* obj = arena_bump_alloc(arena->head, size, align, site);
+    /* P-01 §3.1 + 方案 A：零尺寸单对象在 Arena 内最小步进 1B 分配唯一地址，与 jrt 身份及借用冲突零分叉 */
+    size_t eff_size = (size == 0u) ? 1u : size;
+    void* obj = arena_bump_alloc(arena->head, eff_size, align, site);
     jn_arena_ref_t ref = { arena->idx, arena->gen, obj };
     return ref;
 }
@@ -430,10 +432,12 @@ jn_arena_slice_ref_t __jn_arena_alloc_slice(const jn_bump_arena_t* arena, int64_
         jn_arena_slice_ref_t empty = { arena->idx, arena->gen, (void*)(uintptr_t)align, 0u };
         return empty;
     }
-    if (elem_size > 0u && (uint64_t)count > (uint64_t)JN_ARENA_MAX_CAP_BYTES / (uint64_t)elem_size) {
+    /* 非空零尺寸元素切片按 P-01 §3.1 最小 1B 元素步长分配，与 jrt 逐槽位借用冲突一致；空切片（count == 0）仍不分配 */
+    size_t eff_elem = (elem_size == 0u) ? 1u : elem_size;
+    if ((uint64_t)count > (uint64_t)JN_ARENA_MAX_CAP_BYTES / (uint64_t)eff_elem) {
         __jn_fault_recoverable(JN_FAULT_BAD_LENGTH, "arena slice length overflow", site);
     }
-    size_t total = (size_t)((uint64_t)count * (uint64_t)elem_size);
+    size_t total = (size_t)((uint64_t)count * (uint64_t)eff_elem);
     void* ptr = arena_bump_alloc(arena->head, total, align, site);
     jn_arena_slice_ref_t ref = { arena->idx, arena->gen, ptr, (size_t)count };
     return ref;
@@ -533,6 +537,11 @@ jn_arena_err_t __jn_arena_enter_borrow(
     }
 
     jn_arena_header_t* h = e->head;
+    /* 单对象零尺寸防御归一化：对非零对象地址传入 [lo, lo) 自动归一化为 [lo, lo + 1)，
+     * 与 __jn_arena_alloc_obj 最小 1B 步进及 jrt 槽位冲突语义一致；空切片（SLICE_READ / SLICE_MUT）仍保持空区间不冲突。 */
+    if ((kind == JN_ARENA_GUARD_OBJ_READ || kind == JN_ARENA_GUARD_OBJ_MUT) && lo != 0u && hi == lo) {
+        hi = lo + 1u;
+    }
     jn_arena_interval_t iv = { lo, hi };
     bool is_mut = (kind == JN_ARENA_GUARD_OBJ_MUT || kind == JN_ARENA_GUARD_SLICE_MUT);
     if (is_mut ? has_write_conflict(h, iv) : has_read_conflict(h, iv)) {

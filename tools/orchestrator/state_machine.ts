@@ -1756,7 +1756,7 @@ function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRe
 }
 
 /** 复核轮相对上一轮验收提交，只要未触及这些路径就可直接复用上一轮全绿主控事实（避免直达收尾时重复跑 5 分钟门禁） */
-const ACCEPT_RETEST_PREFIXES = ["compiler/", "library/", "docs/design/specs/", "tools/", "formal/"] as const;
+const ACCEPT_RETEST_PREFIXES = ["compiler/", "runtime/", "library/", "docs/design/specs/", "tools/", "formal/"] as const;
 
 export function buildDeltaSummary(wt: string, prevTip: string, tip: string, baseRef?: string): { valid: boolean; files: string[]; touchesRetest: boolean; summaryLine: string } {
   if (git(wt, ["rev-parse", "--verify", "--quiet", prevTip + "^{commit}"]).code !== 0) {
@@ -1783,9 +1783,9 @@ export function buildDeltaSummary(wt: string, prevTip: string, tip: string, base
   }
   // 只要期间实际文件集合（含合并进来的基准）触及重测路径，就必须重跑主控门禁；summaryLine 只展示本单自己的改动并单列基准合并数
   const touchesRetest = allFiles.some((f) => ACCEPT_RETEST_PREFIXES.some((p) => f.startsWith(p)));
-  const touchesCompilerSrc = files.some((f) => f.startsWith("compiler/src/") || f.startsWith("compiler/runtime/") || f.startsWith("library/"));
+  const touchesCompilerSrc = files.some((f) => f.startsWith("compiler/src/") || f.startsWith("compiler/runtime/") || f.startsWith("runtime/") || f.startsWith("library/"));
   const preview = files.length === 0 ? "本单无新增文件变化" : files.slice(0, 10).join("、") + (files.length > 10 ? " 等共 " + files.length + " 个文件" : "");
-  const codeTag = !touchesRetest ? "源码 / 语料 / 库 / 规范零改动" : !touchesCompilerSrc ? "本单编译器源码与 library/ 零改动" : "本单触及编译器源码或 library/";
+  const codeTag = !touchesRetest ? "源码 / 语料 / 库 / 规范零改动" : !touchesCompilerSrc ? "本单编译器源码与 library/ 零改动" : "本单触及编译器源码、runtime/ 或 library/";
   const mergeNote = mergedCount > 0 ? `；期间合并基准，另含 ${mergedCount} 个基准改动已过滤` : "";
   return {
     valid: true,

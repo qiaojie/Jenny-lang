@@ -139,10 +139,23 @@ function compileAndRunSuite(
   return { ok: true, bin, stdout: exec.stdout, detail: exec.stdout.trim() };
 }
 
+function detectNmTool(): string | null {
+  const candidates = process.platform === "win32"
+    ? ["llvm-nm", "C:\\Tools\\LLVM\\bin\\llvm-nm.exe", "nm", "C:\\Tools\\msys2\\ucrt64\\bin\\nm.exe"]
+    : ["nm", "llvm-nm"];
+  for (const bin of candidates) {
+    if ((bin.includes("\\") || bin.includes("/")) && !existsSync(bin)) continue;
+    if (runCmd(bin, ["--version"]).ok) return bin;
+  }
+  return null;
+}
+
 function checkForbiddenSymbols(bin: string, forbidden: readonly string[]): { readonly ok: boolean; readonly detail: string } {
-  if (process.platform === "win32") return { ok: true, detail: "win32 跳过 nm 符号表复核" };
-  const nm = runCmd("nm", ["-g", bin]);
-  if (!nm.ok) return { ok: true, detail: "宿主无 nm，跳过符号表复核" };
+  if (process.platform === "win32") return { ok: true, detail: "win32 跳过可执行文件 nm 符号表复核" };
+  const nmTool = detectNmTool();
+  if (nmTool === null) return { ok: true, detail: "宿主无 nm，跳过符号表复核" };
+  const nm = runCmd(nmTool, ["-g", bin]);
+  if (!nm.ok) return { ok: true, detail: "nm 执行失败，跳过符号表复核" };
   const hits: string[] = [];
   for (const line of nm.stdout.split(/\r?\n/)) {
     for (const sym of forbidden) {
@@ -152,7 +165,56 @@ function checkForbiddenSymbols(bin: string, forbidden: readonly string[]): { rea
   if (hits.length > 0) {
     return { ok: false, detail: `二进制存在禁止符号残留：${hits.slice(0, 5).join("; ")}` };
   }
-  return { ok: true, detail: "nm 0 残留符号" };
+  return { ok: true, detail: "nm -g 0 残留符号" };
+}
+
+/**
+ * 单独编译为 .o 并用不带 -g 的 nm 扫描全部符号（含 static 私有函数），
+ * 封死可执行文件 nm -g 看不到 static 辅助函数残留的盲区（C99-1b 验收告知项 3）。
+ */
+function checkObjectSymbols(
+  tc: Toolchain,
+  tmp: string,
+  tag: string,
+  rtDir: string,
+  srcFile: string,
+  extraFlags: readonly string[],
+  opts: { readonly forbidden?: readonly string[]; readonly expectZeroDefined?: boolean },
+): { readonly ok: boolean; readonly detail: string } {
+  const nmTool = detectNmTool();
+  if (nmTool === null) return { ok: true, detail: "宿主无 nm/llvm-nm，跳过 .o 符号表复核" };
+  const obj = join(tmp, `${tag}.o`);
+  const comp = runCmd(tc.cc, ["-c", "-std=c11", "-Wall", "-Wextra", `-I${rtDir}`, ...extraFlags, srcFile, "-o", obj]);
+  if (!comp.ok) {
+    return { ok: false, detail: `${tag}.o 编译失败：\n${comp.stderr || comp.stdout}`.trim() };
+  }
+  const nm = runCmd(nmTool, [obj]);
+  if (!nm.ok) return { ok: true, detail: "nm 扫描 .o 不可用，跳过" };
+  const lines = nm.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  if (opts.expectZeroDefined === true) {
+    // 排除 COFF/ELF 段节元数据符号（如 @feat.00 / .file / .text / .rdata）与未定义符号（U）
+    const defined = lines.filter((l) => {
+      if (l.startsWith("U ") || /\sU\s/.test(l)) return false;
+      const name = l.split(/\s+/).pop() ?? "";
+      if (name === "" || name.startsWith(".") || name.startsWith("@") || name.startsWith("$")) return false;
+      return /\s[tTdDbBrR]\s/.test(` ${l} `);
+    });
+    if (defined.length > 0) {
+      return { ok: false, detail: `${tag}.o 期望零定义符号，实得：${defined.slice(0, 5).join("; ")}` };
+    }
+    return { ok: true, detail: `${tag}.o 0 定义符号` };
+  }
+  const forbidden = opts.forbidden ?? [];
+  const hits: string[] = [];
+  for (const line of lines) {
+    for (const sym of forbidden) {
+      if (line.includes(sym)) hits.push(line);
+    }
+  }
+  if (hits.length > 0) {
+    return { ok: false, detail: `${tag}.o 存在禁止符号残留（含 static）：${hits.slice(0, 5).join("; ")}` };
+  }
+  return { ok: true, detail: `${tag}.o nm 0 残留符号` };
 }
 
 function verifyGoldenNdjson(
@@ -349,6 +411,13 @@ function main(): number {
           ok = false;
           failures.push(`[${label}/nm] ${sym.detail}`);
         }
+        const objSym = checkObjectSymbols(tc, tmp, `${label}_rt_gc`, rtDir, join(rtDir, "rt_gc.c"), flags, {
+          forbidden: forbiddenSyms,
+        });
+        if (!objSym.ok) {
+          ok = false;
+          failures.push(`[${label}/nm_obj] ${objSym.detail}`);
+        }
       }
       if (ok && checkGolden) {
         const gRun = runCmd(res.bin, ["--emit-golden"]);
@@ -427,8 +496,24 @@ function main(): number {
         "__jn_golden_",
         "_for_test",
       ]);
-      if (!sym.ok) {
-        failures.push(`[prune0/nm] ${sym.detail}`);
+      const pruneFlags = [
+        "-DJENNY_RT_AUDIT_ALLOC=1",
+        "-DJENNY_RT_ENABLE_FRAME_STACK=0",
+        "-DJENNY_RT_ENABLE_ARENA=0",
+        "-DJENNY_RT_ENABLE_HANDLE=0",
+        "-DJENNY_RT_GC_MODE=0",
+        "-DJENNY_RT_GOLDEN_STREAM=0",
+      ];
+      const gcObjSym = checkObjectSymbols(tc, tmp, "prune0_rt_gc", rtDir, join(rtDir, "rt_gc.c"), pruneFlags, {
+        expectZeroDefined: true,
+      });
+      const goldenObjSym = checkObjectSymbols(tc, tmp, "prune0_rt_golden", rtDir, join(rtDir, "rt_golden.c"), pruneFlags, {
+        expectZeroDefined: true,
+      });
+      if (!sym.ok || !gcObjSym.ok || !goldenObjSym.ok) {
+        if (!sym.ok) failures.push(`[prune0/nm] ${sym.detail}`);
+        if (!gcObjSym.ok) failures.push(`[prune0/nm_gc_obj] ${gcObjSym.detail}`);
+        if (!goldenObjSym.ok) failures.push(`[prune0/nm_golden_obj] ${goldenObjSym.detail}`);
         notes.push("prune0❌");
       } else {
         passedGroups += 1;

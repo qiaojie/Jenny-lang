@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { validateBatchSpec, type WorkerRunner } from "../orchestrator/types.ts";
 import { computeAcceptanceFacts, regressModeLabel, regressOnlyDecision, regressOnlySwitchVoidText, runPreflightGate } from "../orchestrator/gates.ts";
+import { buildDeltaSummary } from "../orchestrator/state_machine.ts";
 
 let pass = 0;
 let fail = 0;
@@ -255,6 +256,21 @@ console.log("\n[3] runPreflightGate & computeAcceptanceFacts：端到端定向�
         acc2.notes.some((n) => n.includes("compiler/src/jenny_cli.ts")) &&
         cmds4.some((c) => c.includes("regress.ts --full")),
       JSON.stringify({ regressFull: acc2.regressFull, notes: acc2.notes, cmds4 }),
+    );
+
+    // 分支 3：复核轮仅改顶层 runtime/c99/rt_gc.c → buildDeltaSummary 必须判定 touchesRetest=true 且不报“零改动”
+    put("runtime/c99/rt_gc.c", "int rt_gc(void) { return 1; }\n");
+    gitExec(["add", "-A"]);
+    gitExec(["commit", "-q", "-m", "rework rt_gc"]);
+    const reworkRtSha = gitExec(["rev-parse", "HEAD"]);
+    const delta = buildDeltaSummary(repo, srcSha, reworkRtSha, baseSha);
+    expect(
+      "buildDeltaSummary 识别顶层 runtime/c99/ 返工改动：touchesRetest=true 且不误报零改动",
+      delta.valid === true &&
+        delta.touchesRetest === true &&
+        delta.files.includes("runtime/c99/rt_gc.c") &&
+        !delta.summaryLine.includes("零改动"),
+      JSON.stringify(delta),
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
