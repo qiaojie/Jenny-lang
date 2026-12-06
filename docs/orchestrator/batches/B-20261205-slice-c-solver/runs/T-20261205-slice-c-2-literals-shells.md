@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6358b028
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h4m（Agent 2h14m + 测试 49m48s）；消耗：agy 1.87M · claude 14.22M ($7.51)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：6e1f01c7
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h25m（Agent 2h29m + 测试 56m4s）；消耗：agy 2.04M · claude 14.22M ($7.51)
 
 ## 状态迁移
 
@@ -23,11 +23,12 @@
 | 2026-12-06 20:43:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261205-slice-c-2-literals-shells |
 | 2026-12-06 20:57:25 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261205-slice-c-solver/decisions/T-20261205-slice-c-2-literals-shells_Q1.md |
 | 2026-12-06 20:59:53 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按建议 |
+| 2026-12-06 21:21:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 231cbe2f |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m53s · regress 4m7s · regress --catalog 0s；合计 6m
-- verify：通过 @45ae3d1c（第 2 次，360.2s；regress 47/47）
+- 自检分步耗时：preflight 1m54s · regress 4m21s · regress --catalog 0s；合计 6m16s
+- verify：通过 @965441b3（第 1 次，376.4s；regress 47/47）
 - 预检分步耗时：preflight 3m2s · regress 3m54s · regress --catalog 0s；合计 6m56s
 - preflight：退出码 0；regress 47/47；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -44,6 +45,8 @@
 - soundness_matrix.ts 中 SH/if/noexp/mix_cont_bad_f 仅校验 expect: reject（未锁死必须为 E0313 而非 E0345），故 M2-4a/M2-4b 撤回变异由 spec_corpus 单分支语料 E0313-N31～N35 精准锁死并变红。
 - docs/ledger/compiler.md 已为 D327、D348、D349 追加“已修，待独立验收”轨迹；批次 fuzz_seeds.json 已登记新种子 464971002（未改全局 docs/tests/fuzz_seeds.json 与 docs/design/specs/）。
 - 返工单测与语料锁均在 solver.ts 根因处闭环，未改动首轮台账状态（D327/D348/D349 保持“已修，待独立验收”）且未引入额外补丁指标增长（patch_census 与首轮持平）。
+- 按权威设计卡 §3.1.4（数值期望下推 lhs）、R03 §1.2 第三类（同 val a: f64 = 1 & 2）及基线零漂移原则，整数字面量移位进浮点去向（含与 2.5 在数组/壳内合流）统一报 E0339，可空浮点位 val a: f64? = 1 << 1 报 E0345，浮点字面量移位量 1 << 2.5 恢复报 E0313（详见任务日志 §8.1 真值表）。
+- 本轮结构重构净删 solver.ts 47 行，patch_census 与首轮持平无补丁增长；docs/ledger/compiler.md 中 D327/D348/D349 保持“已修，待独立验收”待复核关闭。
 
 ## 流程摩擦
 
