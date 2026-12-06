@@ -61,3 +61,22 @@
 - 【答复确认项 3：同意】dc.ledger.instUndet 只在旧的 instantiateSig 到 noteCall/noteCtor 这条路上传占位掩码（context.ts:64/143/258、probe_guard.ts:50/59/61），属于 D41 四表机制的配套，和四表一起删、改成函数返回值，不算扩大范围。删的时候要同步改 probe_guard.ts:50-61 的探阶段比较，保证 probeSelfCheck 仍然 0 违例；另外 compiler/tests/core/typed_core_tests.ts:269 的测试注释里还提到 instUndet/noteCall/noteCtor，建议一并改掉，免得说法过时。solver.ts:1495、1505 的局部变量 callInst 改名为 ci 也同意，这纯属为了让门禁检索不撞字面。
 - 【门禁口径提醒】交接单 §3 第 1 条的检索只覆盖 compiler/src/verify/decl_check/。在它之外还有提到四表名字的地方，都只是注释或历史工具，不算门禁命中，本单可以不改：backend/js/gen.ts（5398、5890、5969、6513 行）、borrow_cfg/build.ts:326、tools/decl_split*.ts、tools/ty_audit.ts:16。gen.ts 和 build.ts 在交接单禁改边界之外，如果只为改注释去动它们，要先确认交接单允许；建议不动。
 - 【FC 回填提醒】设计卡 §3.4 第 1 条写的“并入 post_inst.ts 已有的 walkOps”，现行代码里没找到 `function walkOps` 这种写法的声明。实施时按实际的遍历入口来合并，G4 回填 FC-2、FC-11 时写明最终遍历函数名和行号。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方 / 日期**：`agy-code` / 2026-12-06
+- **主要提交**：`a6592a4d`（主体实现 + 语料 + 单测 + fuzz 种子 + 台账）、`fb2cfc51`（管道 `iter` 流源早退跳过静态泛型被调作值检查）、`78143758`（比较位嵌套外域占位 `hasForeignPlaceholder` 对侧期望下推与 `builtins/run_tests.ts` T26 对齐）
+- **核心交付**：
+  1. 彻底退役 `D41` 四张跨趟归并表（`callInst`/`ctorInst`/`assocAmbig`/`assocOverlap`）及 `instUndet`/`noteCall`/`noteCtor`/`mergeArgs`/`notePrio`：`git grep` 命中 **0** 处，`patch_census` `decl_check*` `T: 4 → 0`（全仓 `T: 9 → 5`，`R: 262 → 243 (-19)`）；`decl_rules.ts` 移除延后结算与泛型函数值补扫，`post_inst.ts` 改为 `walkInstAndOps` 直接遍历 Core AST `e.inst`，`probe_guard.ts` 同步清理；
+  2. 落实 `FC-11`（`NewExpr` 下推同域非 `dyn` 内层期望关闭 `D282`；`ConstructExpr` 单趟提交 `e.inst.ctor` 与缺失/含占位 `e.ty` 关闭 `D331`）、`FC-5`（`Q1=A` 比较位泛型 `null` 实参禁自绑定与防 `E0312` 级联关闭 `D347`）、`FC-10`（多候选关联函数期望收敛后单趟当场报 `E0518`）与 `TypeSetLit`（`literals.ts` 将类型集泛型体内数值字面量提交为 `TypeName("T")` 关闭 `D308`，`backend/js/gen.ts` 原生兼容零改动）；
+  3. 补齐 `spec_corpus` 正反例 6 条（`E0345-P122..P124`、`E0345-N433..N435`）与 `E47` `solver_tests.ts` #42/#43；更新 `docs/ledger/compiler.md` 中 `D41`/`D282`/`D308`/`D331`/`D347` 为“已修，待独立验收”；登记本批次新 fuzz 种子 `464971006`。
+- **提交态实测（`78143758`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过（耗时 674.0s，已入账）**——`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **47/47**、`regress --catalog` 一致、`ty_audit --gate` 覆盖率 **100.0%** / 写入冲突 **0**；
+  - 本批次新种子 `fuzz --n 3000 --seed 464971006 --show 0`：变异体 1,992，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0，R5b = 0；
+  - 导出副本 5 刀撤回变异 `M3-1`～`M3-5` 全部精准变红；
+  - `solver_diff --base 91dd994c --fuzz-seed 464971006 --fuzz-n 3000`：12,985 单元 / 339,818 节点，除白名单 `D308`/`D282`/`D331`/`D347` 及 143 处零诊断差异的单趟 AST 净化（消除旧两趟 `CallExpr.ty` 残留占位与反例未定 `e.inst`）外无异常差异；
+  - 3 个 `D318` 语句位探针保持原状（`TyCoverageError`），**未关闭 `D318`**；`b05_generic_struct_vec.jn` 实测零诊断通过。
+- **详细记录**：见 [`docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md`](../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) §6。
