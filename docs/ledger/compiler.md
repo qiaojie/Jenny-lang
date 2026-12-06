@@ -2046,6 +2046,7 @@
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已裁定排期（2026-12-02 用户决策 `Q1` 选 A：按 `D122` 改正为报 `E0345`，随切片 C `C-3` 关闭；设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v2 已列入 `C-3` 预期差异白名单；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
   - → **已修，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst`：落实设计卡 `FC-5`（`Q1=A`），`operators.ts` `instantiateSig` 阻止外域占位自绑定（`T := T`），`synth.ts`/`check.ts` 抑制未定外域占位名泄露至 `e.ty` 与比较对侧，并在左侧报非 `E0312` 错误时避免对右侧 `null` 级联 `E0312`；`d347_generic_null_cmp.jn`（`f1`～`f4` 全报 `E0345`、0 `E0312`）、新增单分支语料 `E0345-N433`～`N435` 与 `E47` #43 全部验证通过；自检通过，待独立验收）
+  - → **返工补强，待独立验收**（2026-12-06 `agy-code`，`T-20261205-slice-c-3-single-pass-inst` 返工 1：响应独立验收发现，彻底删除基于名字猜测的 `isForeignPlaceholder`/`hasForeignPlaceholder`，改为由 `instantiateSig` 产出的 `undet` 掩码（`retUsesUndet` + `isBareUndetParam`）精确识别未定返回槽并屏蔽同名外层泛型形参（`c12`～`c16` 全报 `E0345`、0 `E0339`），对称消除 `null == id(null)` 左侧 `E0312` 叠报，并补齐 `E0345-N436`～`N441`、`E0345-P125` 与 `E47` #44）
 
 ### D348
 

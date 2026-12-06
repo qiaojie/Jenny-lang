@@ -384,7 +384,7 @@ export const sigOf = (
           // 去重口径（P-33 §9.3 / §9.6 #6）：先不带约束合一出 T，再用 checkArenaStorableArg 区分具体 E0327（同行不双报）与泛型 E0515
           const unBoundedTps = bm.typeParams.map((tp) => ({ ...tp, bounds: null, unionBounds: null }));
           const argInfo = callArgTys(dc, e.args, env);
-          const mInst = instantiateSig(
+          const mArgs = instantiateSig(
             dc,
             e.span,
             `BumpArena.${c.name}`,
@@ -397,10 +397,7 @@ export const sigOf = (
             undefined,
             undefined,
             argInfo.fallback,
-          );
-          const mArgs = mInst.args;
-          const hasUndet = mInst.undet.some((x) => x);
-          const retHasUndet = retUsesUndet(rawRet, bm.typeParams, mInst.undet);
+          ).args;
           if (mArgs.length > 0 && mArgs[0] !== undefined) {
             checkArenaStorableArg(
               dc,
@@ -417,8 +414,6 @@ export const sigOf = (
             params: rawParams.map((pt) => (pt !== null ? substTypeParams(pt, bm.typeParams, mArgs) : null)),
             paramModes: bmModes,
             ret: fullRet(bm.ret !== null && rawRet !== null ? { ...bm.ret, type: substTypeParams(rawRet, bm.typeParams, mArgs) } : bm.ret, e.span),
-            ...(hasUndet ? { hasUndet: true } : {}),
-            ...(retHasUndet ? { retHasUndet: true } : {}),
           };
         }
         return { params: rawParams, paramModes: bmModes, ret: fullRet(bm.ret, e.span) };
