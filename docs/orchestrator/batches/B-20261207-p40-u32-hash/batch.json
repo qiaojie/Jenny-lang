@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261207-p40-u32-hash",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261207-p40-u32-hash",
+      "title": "单一切片同批落地 P-40 v1.1（Hash.hash -> u32 + 缓存前 fmix32 全位雪崩，关闭 D143）",
+      "handoff_path": "docs/handoff/T-20261207-p40-u32-hash.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}
