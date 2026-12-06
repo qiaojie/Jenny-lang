@@ -175,3 +175,13 @@
 - **说明：** 按推荐收尾
 - **拍板人与时间：** human，2026-12-06 21:38:07 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261205-slice-c-solver/decisions/T-20261205-slice-c-2-literals-shells_Q2.md`
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-06（收尾轮；代码对象 `d01a29f7`，待验起点 `f36098d3`；用户决策 Q1=A、Q2=A）
+- **报告：** [`docs/tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework3.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework3.md)
+- **核对：** 留出探针 107 项复跑结果为 100 OK / 7 MISMATCH，与二轮复核相同（7 项均已登记台账）；本单健全性缺陷 0；门禁采用主控事实块（regress 47/47、`impact_scan` 预测外 0、fuzz 种子 `464971005` 健全性缺陷 0/0）。
+- **台账：** `D327`/`D348`/`D349` 已追加“已验收（根本）”，总览状态改为“已验收”；按 Q2=A 新登记 `D390`（移位量为含浮点字面量的壳时报 `E0345` 而非 `E0313`，非健全性，留切片 C 后续单）；`D388`/`D389`（基线既有）仍开放。
