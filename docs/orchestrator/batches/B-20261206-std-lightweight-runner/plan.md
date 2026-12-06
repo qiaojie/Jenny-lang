@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
+| T-20261206-std-lightweight-runner | 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261206-std-lightweight-runner | [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [流水](runs/T-20261206-std-lightweight-runner.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261206-std-lightweight-runner | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §3 第 3 条要求受影响工具单测全绿。但 orchestrator_std_fac | 低 | 已处理 | [issues/T-20261206-std-lightweight-runner.md](issues/T-20261206-std-lightweight-runner.md) | — |
-| P02 | T-20261206-std-lightweight-runner | 验收线退回：tools/tests/std_test_test.ts 补规模点逐点独立 load() 锁：把超出 --scale-budget 的规模点放在非末 | 低 | 待处理 | [issues/T-20261206-std-lightweight-runner.md](issues/T-20261206-std-lightweight-runner.md) | — |
+| P02 | T-20261206-std-lightweight-runner | 验收线退回：tools/tests/std_test_test.ts 补规模点逐点独立 load() 锁：把超出 --scale-budget 的规模点放在非末 | 低 | 已处理 | [issues/T-20261206-std-lightweight-runner.md](issues/T-20261206-std-lightweight-runner.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -86,6 +86,18 @@
 - **做了什么**：本轮返工按独立验收报告的清单，在不改动任何实现代码的前提下，为轻量测试运行器的自测套补齐了三条针对性锁：非末位规模点超时隔离锁、两跳包内反向传递闭包锁，以及建议项中的目标类型析构效果传导锁。补锁后自测套件在仓库和干净导出副本上均达到 26/26 全绿，三项对应的撤回变异实验也全部在导出副本上被精准抓出，全量回归（47/47）与影响扫描同样零异常通过。所有日志与交接汇总已同步落盘提交，已准备好交回独立验收线做最终复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m35s · 测试耗时 7m4s · Token 103.3k（in 84.3k / out 19.0k / think 3.5k / cache 7.01M） · 3 轮
 - **相关产出**：提交 `2dbd3768` · [docs/log/tasks/T-20261206-std-lightweight-runner.md](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [docs/handoff/T-20261206-std-lightweight-runner.md](../../../handoff/T-20261206-std-lightweight-runner.md)
+
+#### 步骤 7：预检前自动对齐最新基准（零冲突）（2026-12-06 19:38:31 +09:00）
+
+- **做了什么**：最新基准 develop（2fac4229）已无冲突并入任务分支（f9de48bf），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f9de48bf`
+
+#### 步骤 8：主控预检与全量回归（2026-12-06 19:49:11 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261206-std-lightweight-runner。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m38s
+- **相关产出**：提交 `f9de48bf`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -93,8 +105,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261206-std-lightweight-runner · 轨 B 切片 B：标准库针对性轻量测试运行器（tools/std_test.ts）与 check_file.ts 只读静态摘要导出
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h44m（Agent 1h18m + 测试 25m52s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h54m（Agent 1h18m + 测试 36m31s）
 - **累计 Token 与费用**：agy 877.8k · claude 8.22M ($4.86)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261206-std-lightweight-runner.md) · [交接单](../../../handoff/T-20261206-std-lightweight-runner.md) · [详细流水](runs/T-20261206-std-lightweight-runner.md)
 - **需你留意的任务事项（共 5 项）**：

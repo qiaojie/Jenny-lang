@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261206-std-lightweight-runner.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261206-std-lightweight-runner
-- 工作分支：orch/T-20261206-std-lightweight-runner；最新提交：c4325548
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h44m（Agent 1h18m + 测试 25m52s）；消耗：agy 877.8k · claude 8.22M ($4.86)
+- 工作分支：orch/T-20261206-std-lightweight-runner；最新提交：f9de48bf
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h18m + 测试 36m31s）；消耗：agy 877.8k · claude 8.22M ($4.86)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-06 18:50:30 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261206-std-lightweight-runner |
 | 2026-12-06 19:21:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-06 19:38:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2dbd3768 |
+| 2026-12-06 19:49:11 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261206-std-lightweight-runner |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m37s · regress 4m26s · regress --catalog 0s；合计 7m4s
 - verify：通过 @ceb0f200（第 1 次，424.0s；regress 47/47）
-- 预检分步耗时：preflight 39s · regress --catalog 0s；合计 40s
-- preflight：退出码 0；regress 47/47（复用 fe753d2b）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 2m29s · regress 3m50s · regress --catalog 0s；合计 6m20s
+- preflight：退出码 0；regress 47/47；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 1m58s · regress --catalog 0s · 导出基准树 2s · patch_census 1s · fuzz 47s · fuzz 基线重放（审计）（待验侧） 1s · fuzz 基线重放（审计）（基线侧） 1s；合计 2m52s
 - regress --full：47/47（全量复用 PREFLIGHT 在 fe753d2b 上的实测；E16x --full 本次实跑通过）
 - patch_census：| 合计 | 78 | 28 | 9 | 264 | 128 | 47 | 12 |
