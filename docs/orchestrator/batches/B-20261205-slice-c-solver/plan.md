@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
-| T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
+| T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
 | T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
 | T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
@@ -91,6 +91,14 @@
 - **做了什么**：上一轮退回的两个问题都修好了：数字和 null 混在分支里时，不管怎么排列顺序，标注结果都一致；之前会栈溢出的那种约束组合也不再崩溃。我补了 7 个专门针对修复代码的新探针，加上首轮 13 个，20 个全部通过；把修复逐处撤掉后，测试都能变红，说明这些修复确实被测试锁住了。全量回归和模糊测试都是零问题，所以通过。另有两点留给下一单 C-2 接入时注意，现在不影响任何正式功能。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m23s · 测试耗时 32m49s · Token 2.67M（in 22 / out 17.9k / think 4.5k / cache 2.41M） · $2.80 · 12 轮
 - **相关产出**：提交 `ec36fcff` · [docs/tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md](../../../tests/2026-12-05_slice_c_1_solver_core_acceptance_rework.md) · [docs/tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts](../../../tests/2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts) · [docs/handoff/T-20261205-slice-c-1-solver-core.md](../../../handoff/T-20261205-slice-c-1-solver-core.md)
+
+#### 任务 T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-06 18:01:48 +09:00）
+
+- **做了什么**：这一步按要求只做开工前核对和写设计卡，没有改编译器代码。核对确认，设计卡定案之后主线合入的几轮改动（如可写切片和内建扩展）和本单都不冲突，计划彻底清除的旧字面量补丁也还是原来的 132 处，零新增风险；同时也提前查出 4 条旧测试语料和 3 个历史探针在落实此前已拍板的报错统一后会改报新码，已经全部写进影响预测并请核对线一并确认迁移口径。当前没有需要您重新拍板的规范分歧，提交设计卡后交核对线复核即可正式开工。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m30s · 测试耗时 0s · Token 379.5k（in 328.4k / out 51.1k / think 28.7k / cache 5.56M） · 1 轮
+- **相关产出**：提交 `c0b7f72f` · [docs/log/tasks/T-20261205-slice-c-2-literals-shells.md](../../../log/tasks/T-20261205-slice-c-2-literals-shells.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -115,9 +123,9 @@
 
 #### T-20261205-slice-c-2-literals-shells · 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 9m30s（Agent 9m30s + 测试 0s）
+- **累计 Token 与费用**：agy 379.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-2-literals-shells.md) · [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [详细流水](runs/T-20261205-slice-c-2-literals-shells.md)
 - **需你留意的任务事项**：无。
 
