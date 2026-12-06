@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
-| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
+| T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,6 +33,7 @@
 | P09 | T-20261207-c99-1b-rt-gc | 定位到 PREFLIGHT 1800s 超时根因为刚并入 develop（1df710c1）的切片 C-4 静态验收探针：任务 T-20261207-c99-1 | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 | P10 | T-20261207-c99-1b-rt-gc | preflight：任务 T-20261207-c99-1b-rt-gc；基准 develop（merge-base f29723e2）→ HEAD c0b6a | 中 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 | P11 | T-20261207-c99-1b-rt-gc | 验收线退回：rt_gc.c 的 gc_alloc_impl（:493）、__jn_gc_shadow_push（:1504）、__jn_gc_comp_link | 低 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
+| P12 | T-20261207-c99-1b-rt-gc | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器复核事实块按“源码 / 语料 / 库 / 规范”分类判断增量，没有把仓顶 runtim | 低 | 已处理 | [issues/T-20261207-c99-1b-rt-gc.md](issues/T-20261207-c99-1b-rt-gc.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -234,6 +235,18 @@
 - **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1b-rt-gc。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m
 - **相关产出**：提交 `c9ed2b3a`
+
+#### 步骤 16：独立返工复核（PASS_WITH_NOTES）（2026-12-07 07:21:39 +09:00）
+
+- **做了什么**：上轮退回的两处小问题都改好了。第一处：域退出清理泄漏环时，析构钩子里新建 gc 对象不再导致进程直接中止，行为和参考实现、规范一致。第二处：“出错后恢复拆除计数”这条要求补上了测试。我在两种编译器上重跑了全部单测和上轮的对抗探针，全部通过；把修复逐处撤回后，测试都会报错，说明测试确实锁住了修复，因此通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m24s · 测试耗时 0s · Token 1.89M（in 14 / out 9.7k / think 1.9k / cache 1.84M） · $0.86 · 9 轮
+- **相关产出**：提交 `fd415543` · [docs/tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md](../../../tests/2026-12-06_c99_1b_rt_gc_acceptance_rework.md) · [docs/tests/2026-12-06_c99_1b_rt_gc_probes/README.md](../../../tests/2026-12-06_c99_1b_rt_gc_probes/README.md) · [docs/handoff/T-20261207-c99-1b-rt-gc.md](../../../handoff/T-20261207-c99-1b-rt-gc.md)
+
+#### 步骤 17：合入本地 develop 并关闭（2026-12-07 07:21:41 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（39c56d6d，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `39c56d6d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -264,13 +277,18 @@
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h40m（Agent 1h1m + 测试 39m11s）
-- **累计 Token 与费用**：agy 1.15M · claude 11.10M ($6.71)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h45m（Agent 1h6m + 测试 39m11s）
+- **累计 Token 与费用**：agy 1.15M · claude 12.99M ($7.58)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1b-rt-gc.md) · [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [详细流水](runs/T-20261207-c99-1b-rt-gc.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（Linux clang/gcc -m32 已全绿，Windows 32 位待 Windows 宿主复验）。
   - 按第 0 步核对补充在 __jn_gc_release 归零路径补入 RT-Vol.4 §2.2 活跃 KB 检出后，M1 撤回变异先由 rc 断言命中变红（跳过该断言亦会被活跃 KB 保护报 RUNTIME_BORROW_VIOLATION 拦停）。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 主控复核事实块把仓顶 runtime/c99/ 的返工改动判为“源码零改动”，并复用了上一轮的 E48 数字；验收线已对复核对象 82f02185 重测 E48，clang 和 gcc 均 16/16。
+  - E48 对 MODE=1 的 nm -g 符号门禁只能看到全局符号，对 static 函数不起作用；留出格 H09 已证实当前零残留，建议后续改为扫 .o。
+  - Windows i686-pc-windows-msvc 32 位档仍待 Windows 宿主复验。
+  - 本单只部分落地 P-12 v2.1 和 P-04 第 3 步，提案状态行留到 C99-0、C99-2、C99-3 整案落地后再收尾，与 C99-1a 的处理口径一致。
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】compiler/tools/impact_scan.ts 与 tools/preflight.ts + tools/orchestrator/gates.ts / PREFLIGHT 要求 1800 秒内完成双树全仓 impact_scan，但 impact_scan 会扫描 ACCEPTING 阶段入库的 docs/tests/*_acceptance_probes/*.jn（含切片 C-4 触发 D393 的 900 档探针，单树约 25 分钟），且仅改 runtime/c99/ 与 regression_catalog.md 也会因 impactTreeKey 变键触发双树冷扫 / 实际撞破 1800 秒硬超时且无法落盘缓存，本单无权越界修改工具或历史探针，已按规范挂起 NEED_HUMAN。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器复核事实块按“源码 / 语料 / 库 / 规范”分类判断增量，没有把仓顶 runtime/c99/ 计入，返工改了 rt_gc.c 和 test_rt_gc.c 仍写“源码零改动”并复用上一轮 E48 数字；验收线自行对复核对象重跑 E48（clang、gcc），以此为准。
 <!-- ORCH:END:human_summary -->
