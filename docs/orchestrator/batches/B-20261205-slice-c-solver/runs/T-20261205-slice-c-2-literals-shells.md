@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261205-slice-c-2-literals-shells.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261205-slice-c-solver
-- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：0b5bfad8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 12m6s（Agent 12m6s + 测试 0s）；消耗：agy 379.5k · claude 1.85M ($1.41)
+- 工作分支：orch/T-20261205-slice-c-2-literals-shells；最新提交：a39e0691
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h41m（Agent 1h28m + 测试 12m50s）；消耗：agy 1.72M · claude 1.85M ($1.41)
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-06 17:52:13 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261205-slice-c-2-literals-shells 与独立 worktree，先做第 0 步 |
 | 2026-12-06 18:01:49 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 c0b7f72f 并推送 |
 | 2026-12-06 18:04:34 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-06 19:33:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2023cf66 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m56s · regress 7m7s · regress --catalog 0s；合计 10m4s
+- verify：通过 @9faf207f（第 2 次，604.0s；regress 47/47）
+
+## 任务告知与需留意事项
+
+- 既有语料 E0345-N376～N379 在 G-41 时期写成 expect: E0345 属旧 FlexMask 实现兜底产物、非用户裁定结果；本单按 R02 §1.1 第 4 条与 Q1=A（S-3）已迁至 E0313-N31～N34（删除旧文件），并将 H11_tuple_i64_to_f64/{s2a,s2b,s2c}.jn 纳入 impact-predict。
+- impact_scan 检出历史探针 docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u15_nullable_slot_float.jn（var o: i64? = null; o = 2.5）与 D349 同根（原 litRangeCheck 漏解包 TypeNullable 致基线零诊断放行并在 jrt 报 illtyped），现由 unwrapLitTarget 统一稳定报 E0313@3:7，已补入 impact-predict expected_new_reject 并经 verify 通过。
+- soundness_matrix.ts 中 SH/if/noexp/mix_cont_bad_f 仅校验 expect: reject（未锁死必须为 E0313 而非 E0345），故 M2-4a/M2-4b 撤回变异由 spec_corpus 单分支语料 E0313-N31～N35 精准锁死并变红。
+- docs/ledger/compiler.md 已为 D327、D348、D349 追加“已修，待独立验收”轨迹；批次 fuzz_seeds.json 已登记新种子 464971002（未改全局 docs/tests/fuzz_seeds.json 与 docs/design/specs/）。
 
 ## 流程摩擦
 
