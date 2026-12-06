@@ -14,7 +14,7 @@
 | T-20261205-slice-c-1-solver-core | 切片 C-1：局部双向约束求解器底座（solver.ts）、单测（E47）与离线双树对拍工具（solver_diff.ts） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-1-solver-core | [交接单](../../../handoff/T-20261205-slice-c-1-solver-core.md) · [流水](runs/T-20261205-slice-c-1-solver-core.md) |
 | T-20261205-slice-c-2-literals-shells | 切片 C-2：字面量、容器与控制流四壳统一迁移，退役 FlexMask（关 D327/D348/D349） | T-20261205-slice-c-1-solver-core | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-2-literals-shells | [交接单](../../../handoff/T-20261205-slice-c-2-literals-shells.md) · [流水](runs/T-20261205-slice-c-2-literals-shells.md) |
 | T-20261205-slice-c-3-single-pass-inst | 切片 C-3：单趟实例化、退役 D41 四张归并表（关 D41/D308/D282/D331/D347） | T-20261205-slice-c-2-literals-shells | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261205-slice-c-3-single-pass-inst | [交接单](../../../handoff/T-20261205-slice-c-3-single-pass-inst.md) · [流水](runs/T-20261205-slice-c-3-single-pass-inst.md) |
-| T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
+| T-20261205-slice-c-4-explicit-stack-perf | 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官 | T-20261205-slice-c-3-single-pass-inst | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261205-slice-c-4-explicit-stack-perf | [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,6 +31,7 @@
 | P05 | T-20261205-slice-c-2-literals-shells | 切片 C-2 二轮复核：结构修法（移位结果直接复用左操作数类型）根治了浮点放行缺陷，本单健全性缺陷清零，前两轮 95 项：切片 C-2 已是第 3 轮验收（返工 | 高 | 已处理 | [issues/T-20261205-slice-c-2-literals-shells.md](issues/T-20261205-slice-c-2-literals-shells.md) | — |
 | P06 | T-20261205-slice-c-2-literals-shells | claude 撞上额度上限（You've hit your 5-hour limit · resets 10:10pm (Asia/Tokyo)），自动等待至  | 低 | 已处理 | [issues/T-20261205-slice-c-2-literals-shells.md](issues/T-20261205-slice-c-2-literals-shells.md) | — |
 | P07 | T-20261205-slice-c-3-single-pass-inst | 验收线退回：D347 未关：context.ts 的 isForeignPlaceholder/hasForeignPlaceholder、operators. | 低 | 已处理 | [issues/T-20261205-slice-c-3-single-pass-inst.md](issues/T-20261205-slice-c-3-single-pass-inst.md) | — |
+| P08 | T-20261205-slice-c-4-explicit-stack-perf | claude 撞上额度上限（You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261205-slice-c-4-explicit-stack-perf.md](issues/T-20261205-slice-c-4-explicit-stack-perf.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -281,6 +282,43 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（169608da，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `169608da`
+
+#### 任务 T-20261205-slice-c-4-explicit-stack-perf · 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官
+
+#### 步骤 1：编码与自检（2026-12-07 02:29:47 +09:00）
+
+- **做了什么**：已把类型检查器里的深层表达式遍历全部改成了堆上的显式工作栈，并去掉了硬编码的 24 层深度截断，彻底根治了长链表达式容易爆栈的问题（检查器单独调用可稳定通过 2,905 项乃至 5,000 项以上加法链，端到端命令行从 544 项提升到 946 项，再往上受下游所有权检查限制）。借显式栈顺带消除了深链的重复推导，全仓节点求值次数下降了六成，400 层方法链耗时直降七成以上，同时 1.3 万个程序双树逐节点对拍保持零差异、全量回归 47 项与 3,000 次随机模糊测试全绿。两刀撤回变异均能精准拉红测试，D139 台账已推进到待验收，整个切片 C 的九条台账全部收口，现交独立验收线核验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 46m50s · 测试耗时 16m35s · Token 746.8k（in 581.0k / out 165.8k / think 52.5k / cache 34.91M） · 1 轮
+- **相关产出**：提交 `74eb5bfc` · [docs/log/tasks/T-20261205-slice-c-4-explicit-stack-perf.md](../../../log/tasks/T-20261205-slice-c-4-explicit-stack-perf.md) · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
+
+#### 步骤 2：预检前自动对齐最新基准（零冲突）（2026-12-07 02:29:58 +09:00）
+
+- **做了什么**：最新基准 develop（2b3969a7）已无冲突并入任务分支（4e4d9ea4），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `4e4d9ea4`
+
+#### 步骤 3：主控预检与全量回归（2026-12-07 02:39:28 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（47/47），已推送工作分支 orch/T-20261205-slice-c-4-explicit-stack-perf。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m28s
+- **相关产出**：提交 `4e4d9ea4`
+
+#### 步骤 4：独立验收与对齐基准（额度上限，自动等待）（2026-12-07 02:42:32 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-07 03:15:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-07 04:18:19 +09:00）
+
+- **做了什么**：这一单把类型检查里处理很长表达式（比如几千项相加、很长的方法链）的递归改成了循环。检查器自身不再因为表达式太深而爆栈，可检上限从 544 项提到了 2,905 项，常规耗时守卫也明显变快。我复现了实施方报的上限数字，回退两处关键改动后测试都会按预期报错；按五个维度写的深链探针两侧结论一致，剩下的爆栈都出在下游所有权检查，那部分本来就不在本单范围内，基线上也一样。另外发现一个性能问题：全是字面量的超长链和带报错的超长链检查起来特别慢，900 项要几分钟，基线只要几秒。查下来根子是之前切片就有的“每层都重算一遍”结构，以前被深度截断掩盖了（截断又快又会误报），检查结论本身没有错，所以登记为结构债 D393 留给后续处理，不挡本单通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1h4m · 测试耗时 1m54s · Token 10.65M（in 142 / out 63.1k / think 24.7k / cache 10.46M） · $4.41 · 73 轮
+- **相关产出**：提交 `eb555306` · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) · [docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/d01_add_str_leaf_300.jn](../../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/d01_add_str_leaf_300.jn)（共 58 个探针文件） · [docs/handoff/T-20261205-slice-c-4-explicit-stack-perf.md](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-07 04:18:22 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（793ec2e8，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `793ec2e8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -348,9 +386,20 @@
 
 #### T-20261205-slice-c-4-explicit-stack-perf · 切片 C-4：显式工作栈根治 D139、性能/补丁指标实测与切片 C 收官
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h19m（Agent 1h51m + 测试 27m56s）
+- **累计 Token 与费用**：agy 746.8k · claude 11.31M ($5.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-slice-c-4-explicit-stack-perf.md) · [交接单](../../../handoff/T-20261205-slice-c-4-explicit-stack-perf.md) · [详细流水](runs/T-20261205-slice-c-4-explicit-stack-perf.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 11 项）**：
+  - ty_audit 在 benchmarks 集检出的 6 处 IdentExpr 缺 ty 均来自 bf2ce324 新增的 benchmarks/std_probes/math_scale.jni 中已解析模块路径前缀 math（非值位置，与 C-3 终态一致，非本单回归），其余 6 个核心输入集 117,983 节点覆盖率全为 100.0%、写入冲突 0。
+  - 端到端 jenny check CLI 左深加法链上限由 544 项升至 946 项，947 项爆在下游 ownership_checker.ts:3577（containsUserDrop）；经 coreOf 的 decl_check 单独调用达 2,905 项（2,906 项爆在上游 core/lower.ts:59），直造 Core AST 达 5,000+ 项无 decl_check 爆栈，均严守交接单范围未改动上游与下游。
+  - 除交接单点名模块外，顺手将实际先于 checkTopDecls 爆栈的 bounds.ts walkTypes 以及 synth.ts synthSettled/isDeferrableLitExpr/bindCond、check.ts runCheckStack/litFits、type_utils.ts placeKey、unprovable.ts probeRef 一并显式栈化并清理死代码 decl_index.ts:resolveAssocBinding，双树对拍 0 差异。
+  - C.3 patch_census 中 decl_check* 旁注表 T 已归零（4→0，全仓 5 达最优目标）、K 恒 0、R 全仓 -27、W 全仓 -5；S/F/W 绝对值高于设计卡乐观目标系正则计入 shellOf 后的 coalesce/EXPR_KINDS 及常规 TypeExpr/Pattern/Stmt switch，切片 C 期间全仓 S 净增 0、W 净降 5。
+  - 本批次 fuzz 新种子 464971009 已追加登记至批次 fuzz_seeds.json（phase: IMPLEMENTING），未改写全局 fuzz_seeds.json。
+  - 新登记 D393（⚪ 结构债，开放）：左深链每层二元节点都重新收集并求解整棵左子树，导致纯字面量深链和带错深链的检查耗时约为三次方。900 项字面量链要 191～227s（merge-base 只要 3.8s），带错字段链 900 项要 951s（基线 127s）；检查结论与基线一致，不是健全性问题，不阻塞 D139。
+  - 实施日志说本单“消除 O(N²) 重复求值”，这只对合法的变量链、方法链和字段链成立；纯字面量链在基线被 depth>24 截断掩盖（快但会误报 E0348），本单按交接单去掉截断后问题才显出来。
+  - synthMemo 在同一次 inSettleExtent 内跨语句存活，命中时只比 env 的身份和尺寸；撤回变异 V4 证实现行语言下没有可观测影响，但将来放开遮蔽或在原 env 上撤销窄化时需要复核。
+  - 端到端 CLI 仍会在下游 ownership_checker.ts 和 borrow_cfg 爆栈（例如 && 链 900 项、方法链 900 层），基线同样如此，交接单 §2 已明确排除在本单范围外。
+  - E38 耗时守卫的三个探针都是合法程序，覆盖不到纯字面量深链和报错路径的耗时。
+  - 收尾：D139 状态追加为已验收（根本），切片 C 的 9 条同根台账已全部验收；todo.md 中切片 C 的三处待办已勾选。
 <!-- ORCH:END:human_summary -->

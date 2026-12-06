@@ -1,0 +1,3 @@
+// M05：加法左脊上的泛型调用实参是 `o ?? "x"` → 必须拒绝
+fn id<T>(t: T) -> T { return t }
+fn f(a: i64, o: i64?) -> i64 { return id(o ?? "x") + a + a + a }

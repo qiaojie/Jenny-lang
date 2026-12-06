@@ -1,0 +1,4 @@
+// M03：泛型方法链（实参参与推断，探阶段先 synth 实参）实参两臂不同型 → 必须拒绝
+struct S { x: i64 }
+impl S { fn g<T>(self, t: T) -> S { return self } }
+fn f(s: S, c: bool) -> S { return s.g(if c { 1 } else { "a" }).g(2).g(3) }

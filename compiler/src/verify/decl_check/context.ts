@@ -60,10 +60,18 @@ export interface DeclCheckLedger {
   readonly reportedConstCycles: Set<string>;
 }
 
+export interface SynthMemoEntry {
+  readonly env: ReadonlyMap<string, TypeExpr>;
+  readonly envSize: number;
+  readonly ty: TypeExpr | null;
+}
+
 /** 栈式动态遍历状态：进入作用域前保存、退出时（含 try/finally）成对恢复 */
 export interface DeclCheckState {
   ctx: FnCtx;
   settleCover: Set<object> | null;
+  synthMemo: Map<object, SynthMemoEntry> | null;
+  probeSpineMemo: Map<object, SynthMemoEntry> | null;
   pendingUnprovable: { msg: string; span: SourceSpan }[] | null;
   newStackOperand: Expr | null;
   lastGatedOwner: string;
@@ -232,6 +240,8 @@ const newStackOperand: Expr | null = null;
     state: {
       ctx,
       settleCover,
+      synthMemo: null,
+      probeSpineMemo: null,
       pendingUnprovable,
       newStackOperand,
       lastGatedOwner,

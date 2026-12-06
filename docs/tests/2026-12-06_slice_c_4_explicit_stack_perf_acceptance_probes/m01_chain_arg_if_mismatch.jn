@@ -1,0 +1,4 @@
+// M01：方法链（左脊 ≥ 2，局部 spine 记忆生效）首个调用实参是两臂不同型的 if → 必须拒绝（synth 内报的 E0345 不得被记忆吞掉）
+struct S { x: i64 }
+impl S { fn m(self, v: i64) -> S { return self } }
+fn f(s: S, c: bool) -> S { return s.m(if c { 1 } else { "a" }).m(2).m(3) }

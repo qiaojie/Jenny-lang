@@ -1,0 +1,7 @@
+// M11：&& 链字段路径窄化 a.next != null && a.next.v > 0（hasNarrowedPath + 记忆按 env 身份失效）→ 接受（实跑：返回 1）
+struct N { next: N?, v: i64 }
+fn f(a: N) -> i64 {
+  if a.next != null && a.next.v > 0 && a.next.v + a.next.v > 1 { return 1 }
+  return 0
+}
+fn run() -> i64 { return f(N { next: N { next: null, v: 3 }, v: 0 }) }

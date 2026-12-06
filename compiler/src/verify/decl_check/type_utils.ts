@@ -403,15 +403,22 @@ export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
 
 export const nameTy = (n: string, span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span } as TypeName);
 
-/** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化。 */
+/** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化（设计卡 §3.6 迭代实现防深字段链爆栈）。 */
 export function placeKey(e: Expr): string | null {
   if (e.kind === "IdentExpr") return e.name;
   if (e.kind === "SelfExpr") return "self";
-  if (e.kind === "FieldExpr") {
-    const base = placeKey(e.target);
-    return base === null ? null : `${base}.${e.name}`;
+  if (e.kind !== "FieldExpr") return null;
+  const parts: string[] = [];
+  let cur: Expr = e;
+  while (cur.kind === "FieldExpr") {
+    parts.push(cur.name);
+    cur = cur.target;
   }
-  return null;
+  const base = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
+  if (base === null) return null;
+  parts.push(base);
+  parts.reverse();
+  return parts.join(".");
 }
 
 export const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);

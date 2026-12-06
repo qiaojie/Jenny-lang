@@ -1,0 +1,13 @@
+```jenny_decl
+module pq
+
+pub struct S {
+  x: i64,
+}
+
+impl S {
+  pub fn inc(self) -> S
+}
+
+pub fn run() -> i64
+```

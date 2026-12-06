@@ -1,0 +1,8 @@
+// M08：同块 val 遮蔽改型（env 原位 set、尺寸不变）：遮蔽后 x 为 str → `x + 1` 期望 i64 必须拒绝
+fn f() -> i64 {
+  val x: i64 = 1
+  val y: i64 = x + x + x
+  val x: str = "a"
+  val z: i64 = x + 1
+  return y + z
+}

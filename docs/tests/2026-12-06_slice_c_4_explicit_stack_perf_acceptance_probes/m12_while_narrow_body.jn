@@ -1,0 +1,6 @@
+// M12：while 条件窄化在体内可见；体外仍未窄化 → 必须拒绝（体外 p + 1）
+fn f(p: i64?) -> i64 {
+  var s: i64 = 0
+  while p != null && s < 3 { s = s + p }
+  return p + 1
+}
