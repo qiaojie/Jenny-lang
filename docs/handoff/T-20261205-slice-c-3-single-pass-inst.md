@@ -107,3 +107,10 @@
   - `node tools/orchestrator.ts verify`：**✅ 通过（耗时 394.4s，已由主控入账）**——`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **47/47**（含 `E16` 3,127/3,127、`E38` 3/3、`E47` 44/44）、`regress --catalog` 一致、`patch_census` **`S=78 F=29 T=5(-4) R=243(-19) W=127 K=47 G=12`**（`decl_check*` `T=0`，零新增补丁）；
   - 导出副本 4 刀撤回变异 `ME1`/`ME2`/`MR1`/`MR2` 全部实测变红。
 - **详细记录**：见 [`docs/log/tasks/T-20261205-slice-c-3-single-pass-inst.md`](../log/tasks/T-20261205-slice-c-3-single-pass-inst.md) §7。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance` / 2026-12-07（报告 [`2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md)，探针新增 [`rework/`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_probes/rework/)）
+- **返工核对：** 首轮 3 项全部落实——`D347` 改为按 `instantiateSig` 的 `undet` 掩码判定（`retUsesUndet` / `isBareUndetParam`），按名字判断的 `isForeignPlaceholder` / `hasForeignPlaceholder` 全部删除，`c12`/`c14`/`c16` 只报 `E0345`；泛型函数作值两条分支补了 `E0345-N438`～`N440` / `P125` 锁；`null == id(null)` 不再叠报 `E0312`（`N441`）。撤回变异 MR1/ME1/ME2/MR3 均精准变红。事实块 `regress` 47/47、`impact_scan` 预测外 0、fuzz `464971008` 健全性缺陷 0/0、`patch_census` `T -4`/`R -19`。
+- **台账：** `D41`/`D282`/`D308`/`D331`/`D347` 追加“已验收（根本）”；新登 `D392`（非可空实参进 `T?` 形参无期望时绑不出 `T`，基线靠占位自绑定放行、被调用到 `T` 字典即运行期 `unrunnable`，本单起改为编译期 `E0345`/`E0348`，基线既有推断缺口，不计入本单）；`D391` 仍开放。

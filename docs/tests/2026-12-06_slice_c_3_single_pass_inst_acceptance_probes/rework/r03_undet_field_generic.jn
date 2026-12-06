@@ -1,0 +1,5 @@
+// R03：未定泛型调用结果取泛型字段再参与运算（mk(null).w + 1，B<T>.w: T?）→ 应报 E0345，不得因 OPAQUE 字段放行
+struct B<T> { v: i64, w: T? }
+fn mk<T>(own x: T?) -> B<T> { return B { v: 1, w: own x } }
+fn f() -> bool { return mk(null).w == 1 }
+fn g<T>(a: T) -> i64 { return mk(null).v }

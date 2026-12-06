@@ -1,0 +1,9 @@
+// R07：非可空实参进 T? 形参、调用结果无期望（wrap(q) == null / wrap(q) ?? 0 / if 条件 / 泛型调用方转发）→ 规范 R03 §3.5 第 3 条按实参合一应定 T = i64 / K，零诊断
+// 基线零诊断但实为占位自绑定蒙混（见 R08 运行期 unrunnable）；本单起报 E0345 / E0348（台账 D392）
+fn wrap<T>(x: T?) -> T? { return x }
+fn a1() -> bool { val q: i64 = 3  return wrap(q) == null }
+fn a2() -> i64 { val q: i64 = 3  return wrap(q) ?? 0 }
+fn a3() -> bool { val q: i64? = 3  return wrap(q) == null }
+fn a5() -> i64 { val q: i64 = 3  val n: i64 = (wrap(q) ?? 1) + 1  return n }
+fn a6() -> bool { val q: i64 = 3  if wrap(q) == null { return true }  return false }
+fn fk2<K>(a: K) -> bool { return wrap(a) == null }
