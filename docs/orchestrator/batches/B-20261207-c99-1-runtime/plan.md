@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
+| T-20261207-c99-1a-rt-core | C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-1a-rt-core | [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [流水](runs/T-20261207-c99-1a-rt-core.md) |
 | T-20261207-c99-1b-rt-gc | C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden） | T-20261207-c99-1a-rt-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261207-c99-1b-rt-gc | [交接单](../../../handoff/T-20261207-c99-1b-rt-gc.md) · [流水](runs/T-20261207-c99-1b-rt-gc.md) |
 <!-- ORCH:END:tasks -->
 
@@ -27,6 +27,7 @@
 | P03 | T-20261207-c99-1a-rt-core | claude 撞上额度上限（You've hit your 5-hour limit · resets 3:10am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P04 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 | P05 | T-20261207-c99-1a-rt-core | 验收线退回：F2：compiler/tests/c99_rt/run_tests.ts 的消毒器档加 -fno-sanitize-recover=all，建议驱 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
+| P06 | T-20261207-c99-1a-rt-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在交接单点名、且由本单落地的提案上追加“已验收”状态，但 P-12 v2.1 只被 | 低 | 已处理 | [issues/T-20261207-c99-1a-rt-core.md](issues/T-20261207-c99-1a-rt-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -125,6 +126,18 @@
 - **做了什么**：主控预检与定向回归（4/4（--only E19,E37,E43,E48））全部通过，已推送工作分支 orch/T-20261207-c99-1a-rt-core。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1m6s
 - **相关产出**：提交 `2f9bf984`
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-07 03:53:36 +09:00）
+
+- **做了什么**：这一轮实施线补了上次退回的三处漏洞。未定义行为检测档现在一遇到问题就判失败；句柄表销毁期间的规则加了专门测试；64 位正式构建的警告已消除，还新增了一个检查正式构建的门禁档。我故意改坏 6 处关键逻辑做验证，每一处在 clang 和 gcc 下都能让测试变红；我自己写的 68 项对抗测试也全部通过。因此本单通过验收。还有两件事留给后面：一是请在 Windows 机器上补测 32 位，二是零尺寸对象的借用规则要在下一阶段（C99-2）和参考执行器对齐口径。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m39s · 测试耗时 55s · Token 3.30M（in 20 / out 11.6k / think 1.2k / cache 3.24M） · $1.26 · 12 轮
+- **相关产出**：提交 `d0489b19` · [docs/tests/2026-12-06_c99_1a_rt_core_acceptance_rework.md](../../../tests/2026-12-06_c99_1a_rt_core_acceptance_rework.md) · [docs/handoff/T-20261207-c99-1a-rt-core.md](../../../handoff/T-20261207-c99-1a-rt-core.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-07 03:53:38 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9fd9457e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `9fd9457e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -132,20 +145,26 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-1a-rt-core · C99-1a：libjenny_rt v1 核心底座与非 GC 存储域（RT-01~07 + RT-12a + 32/64 位 C 单测 E48）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h17m（Agent 1h5m + 测试 11m7s）
-- **累计 Token 与费用**：agy 1.08M · claude 16.01M ($8.62)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h24m（Agent 1h12m + 测试 12m2s）
+- **累计 Token 与费用**：agy 1.08M · claude 19.31M ($9.87)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64 位与 32 位（-m32，含 JN_ALIGN8 与全部 offsetof/sizeof _Static_assert）及 ASan+UBSan+LSan 全绿。
   - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按现行规范 R02 §1.5 / R11 §1.2 / RT-Vol.3 §1.1（8+P=12B / 8+2P=16B）实现与 _Static_assert 锁定，未越权修改计划文档。
   - RT-Vol.2 升级至 v2.2 并同步 runtime/README.md L16，卷首已注明 P-12 §3.1 RT-04（L99）仅作 4 字段概览，本单未改 P-12、RT-Vol.1（L115 旧名 __jn_fnv1a32_nonzero 归 P-40 落地单同步）及 RT-Vol.2 §2.1（FaultCode 17 项剔除 v0.4/jrt 后余 15 项含 OS 级 STACK_OVERFLOW）。
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64/32 位（-m32）、全模块默认生产 -Werror 及不可恢复 ASan+UBSan 全绿。
   - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按正式规范 R02 §1.5 / R11 §1.2（12B / 16B）锁定，未越权修改计划文档。
   - RT-Vol.2 v2.2 与 runtime/README.md L16 已同步 6 槽 vtable 并注明 P-12 §3.1 RT-04 L99 仅作 4 字段概览，本单未改 P-12、RT-Vol.1 与 RT-Vol.2 §2.1。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+  - Windows i686-pc-windows-msvc 32 位档仍未实测，只在 Linux 上用 -m32 验证过；VirtualAlloc、_aligned_malloc、SRWLOCK 分支待用户在 Windows 主机复验，已记入 todo.md 新增待办。
+  - 零尺寸 Arena 对象在 C 运行时共用同一地址、借用永不冲突，而 jrt 按槽位判冲突；内存安全不受影响，但 @safe 直访轨的故障报告可能分叉，须在 C99-2 降级前定口径，已记入 todo.md 新增待办。
+  - 计划文档 m0_2_3_c99_backend_plan.md §5.3 L265 的 32 位 ArenaRef/ArenaSliceRef 尺寸写错（16B/24B，规范是 12B/16B）；代码按规范实现，计划文档待维护方订正。
+  - RT-Vol.2 §2.1 写“活跃 14 项”，按 FaultCode 全集去掉 v0.4 门控和仅 jrt 发射两项后实为 15 项（含 OS 级 STACK_OVERFLOW），正文未改。
+  - P-12 v2.1 只由本单落地 RT-01～07 + RT-12a，RT-08 等还在后续单，所以没有在提案状态追加“已验收”，留到整案落地后收尾。
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准 2 要求“在主机上证实 i686-pc-windows-msvc 32 位测试全绿”，但编排批次跑在 Linux 宿主（Q1 决策 A 只装了 Linux -m32 工具链），环境上做不到；处理方式：在 step0_notes 裁定以 Linux -m32 作 32 位实测依据，Windows 档如实写“未实测、待用户复验”。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词和验收 SOP §3 要求做五维留出探针，维度是本地、成员导入、模块限定、同名异源、配对 .jni/.jn；SOP 只给了“纯工具或工程脚本”的映射口径，没有“纯 C 运行时库”的口径。处理：按 §3 精神自拟映射（直接 API、真实上限、跨模块重入、构建配置矩阵、失败关闭子进程），写在报告 §5。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在交接单点名、且由本单落地的提案上追加“已验收”状态，但 P-12 v2.1 只被本单部分落地，提示词没有部分落地的口径；P-12 卷首也没有“> **状态**”行。处理：提案正文和总表两处都不追加，在复核报告 §6 写明理由。
 
 #### T-20261207-c99-1b-rt-gc · C99-1b：libjenny_rt v1 双模式 GC 引擎（RT-08）与黄金事件流发射器（rt_golden）
 
