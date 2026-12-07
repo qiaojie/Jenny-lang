@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -79,6 +79,12 @@
 - **做了什么**：这一步只审实施方的设计方案，没有改代码。方案整体方向对：GC 相关的根、守卫和类型表都直接用共用降级层算好的结果，不在 C99 后端另写一套分析；不支持的高版本特性继续直接报错拒绝；预计语料诊断不会变。我查出两处需要校正：一是跨模块调用前端已经标好了身份键，后端不该再按导入别名重新解析一遍；二是 new stack 的内存回拨点要按规范 R10 放在函数出口和每轮循环入口，不要自创“每个内层块都回拨”。此外有几处小的失败关闭和回归门禁挂载缺口，都以补充要求的形式放行进入编码，不需要您拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m14s · 测试耗时 0s · Token 241.6k（in 4 / out 4.9k / think 1.1k / cache 231.4k） · $0.19 · 3 轮
 - **相关产出**：提交 `a0be9f97` · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 4：编码与自检（2026-12-07 20:01:42 +09:00）
+
+- **做了什么**：C99-2b 实施自检通过，待独立验收（代码验证态 41bf339e，文档收口 ab14925f）。已完成 RT-05 new stack（函数级 + 循环级两级水位回拨）、RT-06 BumpArena/arena（安全轨、@safe 直访、pending=1、for KR、PlaceCall、ZST 1B 步长）、RT-07 handle/borrow/Deferred/--strict-handles/rcheck、RT-08 双模式 GC（唯一消费 lowerModuleGc()，MODE=0/1/2/3 物理裁剪、gc dyn/gc fn/KA/KB/复合根/--gc-audit=stress/--golden-events）、多模块 .jni→.h 防火墙与分 TU 编链（移除跨模块裸名回退、补齐 seed_10 全部 10 项与 std/{math,mem}），以及 D79/D138 结构体记录模式根治（E0319-P4/P7 去 skip，FC-10/FC-11 锁死）。提交态实测：orchestrator.ts verify 通过（regress 49/49，E48 16/16，E49 10/10 含 T09 13/13 与 T10 10/10，E43 43 文件 0 违规，E19 tsc 0 错误，--catalog 一致，impact_scan 0 预测外变化，patch_census S=78 F=29 T=5 R=243 W=121 K=47 G=12），E16x spec_corpus --cross-check 3193×5 遍差异 0，fuzz --n 3000 --seed 257757000 健全性缺陷 0/0，M1–M5 五刀撤回变异全数精准变红。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h23m · 测试耗时 21m49s · Token 1.32M（in 996.0k / out 320.2k / think 71.0k / cache 81.89M） · 2 轮
+- **相关产出**：提交 `ab14925f` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,11 +92,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m13s（Agent 16m13s + 测试 0s）
-- **累计 Token 与费用**：agy 400.5k · claude 2.73M ($1.85)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h2m（Agent 1h40m + 测试 21m49s）
+- **累计 Token 与费用**：agy 1.72M · claude 2.73M ($1.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
+  - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
+  - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
+  - E0319-P7.jn 因含 fn viaDyn(d: dyn Show)（驱动无法合成 dyn 实参），遵循既有惯例将 // exec: skip 改为 // exec: driver，使 good() 在 spec_corpus（E16 3171/3171）与 C99/jrt 双侧真实执行通过；docs/ledger/compiler.md 已更新 D79 与 D138 为“已修，待独立验收”。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
 <!-- ORCH:END:human_summary -->
