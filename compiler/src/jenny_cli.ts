@@ -26,7 +26,7 @@ import {
   runC99BlueprintTests,
   type C99EntryMode,
 } from "./backend/c99/index.ts";
-import type { GcGuardAuditReport } from "./backend/lower/index.ts";
+import { LowerUnsupportedError, type GcGuardAuditReport } from "./backend/lower/index.ts";
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
@@ -73,7 +73,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles（透传前置 check）。
                                     通过后生成 JS，在审计运行时上执行，判定内存违例。
                                     默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
-                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
+                                    全部自由函数（--backend=c99 --all 逐函数隔离可恢复故障并输出汇总，
+                                    任一函数故障即非零退出）；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
                                     pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
                                     不可执行的声明，即非零退出；--json 输出机器可读结果，其中
                                     check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
@@ -906,8 +907,9 @@ function cmdBuild(args: readonly string[]): number {
     );
     return 0;
   } catch (err) {
-    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError) {
-      console.error(`build 失败：${err.message}`);
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`build 失败：${msg}`);
       return 1;
     }
     throw err;
@@ -983,8 +985,9 @@ function cmdRunC99(
       }
     }
   } catch (err) {
-    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError) {
-      console.error(`run(--backend=c99) 失败：${err.message}`);
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`run(--backend=c99) 失败：${msg}`);
       return 1;
     }
     throw err;
@@ -1092,8 +1095,9 @@ function cmdTest(args: readonly string[]): number {
     }
     return suite.failed > 0 || suite.run.exitCode !== 0 ? 1 : 0;
   } catch (err) {
-    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError) {
-      console.error(`test(c99) 失败：${err.message}`);
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`test(c99) 失败：${msg}`);
       return 1;
     }
     throw err;

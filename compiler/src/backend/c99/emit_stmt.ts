@@ -80,7 +80,7 @@ export function emitScopeExitDrops(ctx: C99CodegenCtx, minDepth: number): void {
   for (let i = fn.frameSlots.length - 1; i >= 0; i -= 1) {
     const slot = fn.frameSlots[i]!;
     if (slot.scopeDepth < minDepth) continue;
-    const dropFn = ensureDropFn(ctx, slot.ty);
+    const dropFn = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
     if (dropFn === null) continue;
     ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName}); }`);
   }
@@ -92,7 +92,7 @@ export function emitTempDropsSince(ctx: C99CodegenCtx, startIdx: number): void {
   for (let i = fn.frameSlots.length - 1; i >= startIdx; i -= 1) {
     const slot = fn.frameSlots[i]!;
     if (!slot.isTemp) continue;
-    const dropFn = ensureDropFn(ctx, slot.ty);
+    const dropFn = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
     if (dropFn === null) continue;
     ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName}); }`);
   }
@@ -138,7 +138,7 @@ export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr)
       for (let i = beforeOuterIdx - 1; i >= tailMark; i -= 1) {
         const slot = ctx.activeFn!.frameSlots[i]!;
         if (!slot.isTemp) continue;
-        const df = ensureDropFn(ctx, slot.ty);
+        const df = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
         if (df !== null) {
           ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${df}(&__fr.${slot.fieldName}); }`);
         }
@@ -798,7 +798,7 @@ function finalizeFunctionDef(
     ];
     for (let i = fnState.frameSlots.length - 1; i >= 0; i -= 1) {
       const slot = fnState.frameSlots[i]!;
-      const df = ensureDropFn(ctx, slot.ty);
+      const df = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
       if (df !== null) {
         clnLines.push(`  if (__fr->${slot.fieldName}_alive) { __fr->${slot.fieldName}_alive = false; ${df}(&__fr->${slot.fieldName}); }`);
       }
@@ -1168,7 +1168,7 @@ function emitPrintValueLines(ctx: C99CodegenCtx, varName: string, rawTy: TypeExp
     if (n === "char") return [`  printf("'%u'\\n", (unsigned)(${varName}));`];
     if (["i8", "i16", "i32", "i64", "isize"].includes(n)) return [`  printf("%lld\\n", (long long)(${varName}));`];
     if (["u8", "u16", "u32", "u64", "usize"].includes(n)) return [`  printf("%llu\\n", (unsigned long long)(${varName}));`];
-    if (n === "f32" || n === "f64") return [`  printf("%.15g\\n", (double)(${varName}));`];
+    if (n === "f32" || n === "f64") return [`  { jn_str_t __fs = __jn_str_to_string_f64((double)(${varName})); __jn_print_str(__fs, true); __jn_str_release(__fs); }`];
     if (n === "String" || n === "str" || n === "literal") {
       return [`  __jn_print_str(${varName}, true);`];
     }
@@ -1224,36 +1224,56 @@ function emitAllFnsEntry(ctx: C99CodegenCtx): void {
   const lines: string[] = [
     `int main(void) {`,
     `  __jn_error_registry_set(__jn_error_registry, __jn_error_registry_count);`,
+    `  int __pass = 0, __fail = 0;`,
   ];
   for (const inst of fns) {
     const sig = ctx.lowerFnSignature(inst);
-    lines.push(`  printf("${inst.decl.name} => ");`);
+    lines.push(
+      `  {`,
+      `    jmp_buf __tbuf;`,
+      `    printf("${inst.decl.name} => ");`,
+      `    fflush(stdout);`,
+      `    __jn_test_trap_begin(&__tbuf);`,
+      `    if (setjmp(__tbuf) == 0) {`,
+    );
     if (sig.ret.isVoid) {
-      lines.push(`  ${inst.mangledName}(); printf("void\\n");`);
+      lines.push(`      ${inst.mangledName}(); printf("void\\n");`);
     } else if (sig.ret.isResult) {
-      lines.push(`  { ${sig.ret.cReturnType} __rv = ${inst.mangledName}(); if (${emitResultIsOkExpr("__rv")}) {`);
+      lines.push(`      ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
+      lines.push(`      if (${emitResultIsOkExpr("__rv")}) {`);
       if (inst.decl.ret !== null && !ctx.isVoidOrNever(inst.decl.ret.type)) {
         const okTy = ctx.substType(inst.decl.ret.type);
         const okDesc = ctx.lowerLayout(okTy);
-        lines.push(`    ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
-        lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `  ${l}`));
+        lines.push(`        ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
+        lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `      ${l}`));
         const df = ensureDropFn(ctx, okTy);
-        if (df !== null) lines.push(`    ${df}(&__ok);`);
+        if (df !== null) lines.push(`        ${df}(&__ok);`);
       } else {
-        lines.push(`    printf("ok\\n");`);
+        lines.push(`        printf("ok\\n");`);
       }
-      lines.push(`  } else { jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)}; jn_str_t __ef = __jn_err_format(__er); printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr); __jn_str_release(__ef); __jn_err_drop(__er); } }`);
+      lines.push(`      } else { jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)}; jn_str_t __ef = __jn_err_format(__er); printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr); __jn_str_release(__ef); __jn_err_drop(__er); }`);
     } else {
       const retTy = ctx.substType(inst.decl.ret!.type);
-      lines.push(`  { ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
-      lines.push(...emitPrintValueLines(ctx, "__rv", retTy).map((l) => `  ${l}`));
+      lines.push(`      ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
+      lines.push(...emitPrintValueLines(ctx, "__rv", retTy).map((l) => `    ${l}`));
       const df = ensureDropFn(ctx, retTy);
-      if (df !== null) lines.push(`    ${df}(&__rv);`);
-      lines.push(`  }`);
+      if (df !== null) lines.push(`      ${df}(&__rv);`);
     }
+    lines.push(
+      `      __jn_test_trap_end();`,
+      `      __pass += 1;`,
+      `    } else {`,
+      `      __jn_test_trap_end();`,
+      `      const char* __fc = __jn_fault_code_name(__jn_current_domain()->last_fault.code);`,
+      `      printf("fault(%s)\\n", __fc);`,
+      `      __fail += 1;`,
+      `    }`,
+      `  }`,
+    );
   }
+  lines.push(`  printf("SUMMARY pass=%d fail=%d total=%d\\n", __pass, __fail, __pass + __fail);`);
   lines.push(...emitAuditCheckSnippet("all_fns"));
-  lines.push(`  return 0;`, `}`);
+  lines.push(`  return __fail == 0 ? 0 : 1;`, `}`);
   ctx.bufEntry.push(lines.join("\n"));
 }
 

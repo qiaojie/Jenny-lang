@@ -1513,9 +1513,9 @@ fn main() -> i64 { return inf(1) }
   });
 
   // -------------------------------------------------------------------------
-  // T09：C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端回归（C01–C11）
+  // T09：C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端回归（C01–C12）
   // -------------------------------------------------------------------------
-  runTest("T09 C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端套件（11 项全绿）", () => {
+  runTest("T09 C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端套件（12 项全绿）", () => {
     const summary = runC99CoreTests(true);
     assert.equal(summary.failed, 0, `C99-2a core_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);

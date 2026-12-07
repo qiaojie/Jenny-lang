@@ -207,12 +207,33 @@ export interface LocalBindingInfo {
   readonly scopeDepth: number;
 }
 
+export const FAULT_CODE_MAP: Readonly<Record<string, string>> = {
+  IntegerOverflow: "JN_FAULT_INTEGER_OVERFLOW",
+  DivideByZero: "JN_FAULT_DIVIDE_BY_ZERO",
+  IndexOutOfBounds: "JN_FAULT_INDEX_OUT_OF_BOUNDS",
+  BadLength: "JN_FAULT_BAD_LENGTH",
+  ContractViolation: "JN_FAULT_CONTRACT_VIOLATION",
+  RefcountOverflow: "JN_FAULT_REFCOUNT_OVERFLOW",
+  OutOfMemory: "JN_FAULT_OUT_OF_MEMORY",
+  StackOverflow: "JN_FAULT_STACK_OVERFLOW",
+  RuntimeBorrowViolation: "JN_FAULT_RUNTIME_BORROW_VIOLATION",
+  BorrowCountOverflow: "JN_FAULT_BORROW_COUNT_OVERFLOW",
+  ArenaStaleAccess: "JN_FAULT_ARENA_STALE_ACCESS",
+  HandlePoolDestroying: "JN_FAULT_HANDLE_POOL_DESTROYING",
+  HandleDestroyWithLiveGuard: "JN_FAULT_HANDLE_DESTROY_WITH_LIVE_GUARD",
+  FaultDuringTeardown: "JN_FAULT_FAULT_DURING_TEARDOWN",
+  DomainSealedAccess: "JN_FAULT_DOMAIN_SEALED_ACCESS",
+  GcCycleLeakDetected: "JN_FAULT_GC_CYCLE_LEAK_DETECTED",
+  ExclusiveViolation: "JN_FAULT_EXCLUSIVE_VIOLATION",
+};
+
 export interface FrameSlotRecord {
   readonly fieldName: string;
   readonly cTypeName: string;
-  readonly ty: TypeExpr;
-  readonly layout: CLayoutDesc;
+  readonly ty: TypeExpr | null;
+  readonly layout: CLayoutDesc | null;
   readonly dropAction: DropActionKind;
+  readonly customDropFn?: string;
   readonly scopeDepth: number;
   readonly isTemp: boolean;
 }
@@ -355,6 +376,7 @@ export class C99CodegenCtx {
   readonly emittedCloneFns = new Map<string, string>();
   readonly emittedDefaultFns = new Map<string, string>();
   readonly emittedVecHelpers = new Map<string, string>();
+  readonly emittedVecExtendHelpers = new Map<string, string>();
   readonly emittedSlotBufHelpers = new Map<string, string>();
   readonly emittedClosures: ClosureRecord[] = [];
   readonly generatedTests: C99GeneratedTestInfo[] = [];
@@ -1034,6 +1056,33 @@ export class C99CodegenCtx {
       accessExpr: `__fr.${fieldName}`,
       aliveFlagExpr: `__fr.${fieldName}_alive`,
       layout,
+    };
+  }
+
+  /** 在当前函数清理帧中登记带自定义析构回调的槽位（如含 own/copy 捕获的栈闭包环境） */
+  allocCustomFrameSlot(nameHint: string, cTypeName: string, customDropFn: string, isTemp = false): {
+    readonly fieldName: string;
+    readonly accessExpr: string;
+    readonly aliveFlagExpr: string;
+  } {
+    const fn = this.activeFn!;
+    const idx = fn.frameSlots.length;
+    const fieldName = `s${idx}_${sanitizeCIdent(nameHint)}`;
+    fn.frameSlots.push({
+      fieldName,
+      cTypeName,
+      ty: null,
+      layout: null,
+      dropAction: "runtime_release",
+      customDropFn,
+      scopeDepth: this.currentScopeDepth(),
+      isTemp,
+    });
+    fn.usesCleanupFrame = true;
+    return {
+      fieldName,
+      accessExpr: `__fr.${fieldName}`,
+      aliveFlagExpr: `__fr.${fieldName}_alive`,
     };
   }
 

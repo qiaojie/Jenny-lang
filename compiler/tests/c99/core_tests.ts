@@ -176,18 +176,43 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
           "```jenny_decl",
           "pub fn add_checked(a: i64, b: i64) -> i64",
           "pub fn div_checked(a: i64, b: i64) -> i64",
+          "pub fn rem_checked(a: i64, b: i64) -> i64",
+          "pub fn div32_checked(a: i32, b: i32) -> i32",
+          "pub fn rem32_checked(a: i32, b: i32) -> i32",
           "pub fn uncheck_sum(xs: []i64) -> i64",
           "pub fn scalar_suite() -> i64",
+          "pub fn min_lit_suite() -> i64",
           "```",
           "```jenny_test",
           "add_checked(10, 32) => 42",
           "uncheck_sum([3]i64 { 10, 20, 12 }.as_slice()) => 42",
           "scalar_suite() => 1",
+          "min_lit_suite() => 1",
           'test "overflow_fault" {',
           "    val _: i64 = add_checked(i64.MAX, 1)",
           "}",
           'test "divzero_fault" {',
           "    val _: i64 = div_checked(10, 0)",
+          "}",
+          'test "i32_min_div_fault" {',
+          "    val a: i32 = -2147483648",
+          "    val _: i32 = div32_checked(a, -1)",
+          "}",
+          'test "i32_min_rem_fault" {',
+          "    val a: i32 = -2147483648",
+          "    val _: i32 = rem32_checked(a, -1)",
+          "}",
+          'test "i64_min_div_fault" {',
+          "    val a: i64 = -9223372036854775808",
+          "    val _: i64 = div_checked(a, -1)",
+          "}",
+          'test "i64_min_rem_fault" {',
+          "    val a: i64 = -9223372036854775808",
+          "    val _: i64 = rem_checked(a, -1)",
+          "}",
+          'test "i8_min_neg_fault" {',
+          "    val a: i8 = -128",
+          "    val _: i8 = -a",
           "}",
           "```",
           "",
@@ -202,6 +227,28 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
           "}",
           "pub fn div_checked(a: i64, b: i64) -> i64 {",
           "    return a / b",
+          "}",
+          "pub fn rem_checked(a: i64, b: i64) -> i64 {",
+          "    return a % b",
+          "}",
+          "pub fn div32_checked(a: i32, b: i32) -> i32 {",
+          "    return a / b",
+          "}",
+          "pub fn rem32_checked(a: i32, b: i32) -> i32 {",
+          "    return a % b",
+          "}",
+          "fn take_i8(x: i8) -> i64 { return x.as<i64>() }",
+          "fn ret_i16_min() -> i16 { return -32768 }",
+          "pub fn min_lit_suite() -> i64 {",
+          "    val a8: i8 = -128",
+          "    val a16: i16 = ret_i16_min()",
+          "    val a32: i32 = -2147483648",
+          "    val a64: i64 = -9223372036854775808",
+          "    assert(a8 == i8.MIN && take_i8(-128) == -128)",
+          "    assert(a16 == i16.MIN)",
+          "    assert(a32 == i32.MIN)",
+          "    assert(a64 == i64.MIN)",
+          "    return 1",
           "}",
           "pub fn uncheck_sum(xs: []i64) -> i64 {",
           "    var total: i64 = 0",
@@ -268,15 +315,23 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
       );
       const jrtOut = runJrtTests([jni, jn]);
 
-      assert.equal(suite.total, 5, "C01 应有 5 条测试");
-      assert.equal(suite.passed, 3, `C01 应 3 条通过（实际：${JSON.stringify(suite.cases)}）`);
-      assert.equal(suite.failed, 2, "C01 应 2 条故障用例按 fault 失败");
-      const ovCase = suite.cases.find((c) => c.name === "overflow_fault");
-      const dzCase = suite.cases.find((c) => c.name === "divzero_fault");
-      assert.ok(ovCase !== undefined && !ovCase.passed && ovCase.detail.includes("INTEGER_OVERFLOW"), `overflow_fault 应报 INTEGER_OVERFLOW，实际：${ovCase?.detail}`);
-      assert.ok(dzCase !== undefined && !dzCase.passed && dzCase.detail.includes("DIVIDE_BY_ZERO"), `divzero_fault 应报 DIVIDE_BY_ZERO，实际：${dzCase?.detail}`);
-      assert.equal(jrtOut.filter((o) => o.kind === "pass").length, 3, `jrt C01 pass 数一致，实际：${JSON.stringify(jrtOut)}`);
-      assert.equal(jrtOut.filter((o) => o.kind === "fault").length, 2, "jrt C01 fault 数一致");
+      assert.equal(suite.total, 11, "C01 应有 11 条测试");
+      assert.equal(suite.passed, 4, `C01 应 4 条通过（实际：${JSON.stringify(suite.cases)}）`);
+      assert.equal(suite.failed, 7, "C01 应 7 条故障用例按 fault 失败");
+      for (const [faultName, expectedCode] of [
+        ["overflow_fault", "INTEGER_OVERFLOW"],
+        ["divzero_fault", "DIVIDE_BY_ZERO"],
+        ["i32_min_div_fault", "INTEGER_OVERFLOW"],
+        ["i32_min_rem_fault", "INTEGER_OVERFLOW"],
+        ["i64_min_div_fault", "INTEGER_OVERFLOW"],
+        ["i64_min_rem_fault", "INTEGER_OVERFLOW"],
+        ["i8_min_neg_fault", "INTEGER_OVERFLOW"],
+      ] as const) {
+        const fc = suite.cases.find((c) => c.name === faultName);
+        assert.ok(fc !== undefined && !fc.passed && fc.detail.includes(expectedCode), `${faultName} 应报 ${expectedCode}，实际：${fc?.detail}`);
+      }
+      assert.equal(jrtOut.filter((o) => o.kind === "pass").length, 4, `jrt C01 pass 数一致，实际：${JSON.stringify(jrtOut)}`);
+      assert.equal(jrtOut.filter((o) => o.kind === "fault").length, 7, "jrt C01 fault 数一致");
       assert.equal(suite.run.auditLiveAllocs, 0, "C01 活块审计为 0");
     });
 
@@ -885,6 +940,246 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
           `${tc.name} 应抛 C99UnsupportedError(${tc.expectPhase})`,
         );
       }
+    });
+
+    // -----------------------------------------------------------------------
+    // C12：返工全回归（F1-F11：栈闭包 own 析构/拆栈、关联函数、泛型 impl/const/类型集/特化、
+    //      Ordering 模式、多串切片、i64?.hash & 元组可空、Vec<heap fn>/Vec<heap dyn>、
+    //      浮点 to_string 对齐 jrt、--all 故障隔离与 LowerUnsupportedError 结构化报错）
+    // -----------------------------------------------------------------------
+    runCase("C12_rework_f1_to_f12_parity_and_cli_isolation", () => {
+      const dir = mkdtempSync(join(rootTmp, "c12-"));
+      // 1. jrt 对照模块（F3/F4/F5/F6/F7/F8/F9/F10）
+      const jn = join(dir, "parity.jn");
+      const jni = join(dir, "parity.jni");
+      writeFileSync(
+        jni,
+        [
+          "```jenny_decl",
+          "pub fn t_assoc() -> i64",
+          "pub fn t_generic_impl_const_typeset_spec() -> i64",
+          "pub fn t_ordering_str_slice_nullable_hash() -> i64",
+          "pub fn t_vec_heap_fn_and_dyn() -> i64",
+          "pub fn t_float_to_string_parity() -> i64",
+          "```",
+          "```jenny_test",
+          "t_assoc() => 55",
+          "t_generic_impl_const_typeset_spec() => 1",
+          "t_ordering_str_slice_nullable_hash() => 1",
+          "t_vec_heap_fn_and_dyn() => 1",
+          "t_float_to_string_parity() => 1",
+          "```",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        jn,
+        [
+          "struct Cnt { pub v: i64 }",
+          "impl Cnt {",
+          "    fn new() -> Cnt { return Cnt { v: 0 } }",
+          "    fn with(v: i64) -> Cnt { return Cnt { v: v } }",
+          "    fn bump(mut self) -> void { self.v += 1 }",
+          "}",
+          "struct W<T> { pub v: T, pub n: i64 }",
+          "impl<T> W<T> {",
+          "    fn make(own v: T, n: i64) -> W<T> { return W<T> { v: own v, n: n } }",
+          "    fn count(self) -> i64 { return self.n }",
+          "    fn elem_sz(self) -> isize { return sizeof<T>().as<isize>() }",
+          "}",
+          "trait Sizer { fn sz(self) -> isize }",
+          "impl<T> Sizer for W<T> { fn sz(self) -> isize { return sizeof<T>().as<isize>() } }",
+          "impl W<i64> { fn spec_tag(self) -> i64 { return 100 } }",
+          "impl W<bool> { fn spec_tag(self) -> i64 { return 200 } }",
+          "fn arr_len_const<T: NonView, const N: isize>(xs: [N]T) -> isize { return N }",
+          "fn add_signed<T: SignedInt>(a: T, b: T) -> T { return a + b }",
+          "trait Shape { fn area(self) -> i64; fn label(self) -> String }",
+          "struct Sq { pub s: i64 }",
+          "impl Shape for Sq {",
+          "    fn area(self) -> i64 { return self.s * self.s }",
+          "    fn label(self) -> String { return String.from_str(\"sq\") }",
+          "}",
+          "pub fn t_assoc() -> i64 {",
+          "    var c: Cnt = Cnt.new()",
+          "    c.bump()",
+          "    val d: Cnt = Cnt.with(12)",
+          "    val w: W<i64> = W.make(40, 2)",
+          "    return c.v + d.v + w.v + w.count()",
+          "}",
+          "pub fn t_generic_impl_const_typeset_spec() -> i64 {",
+          "    val w8 = W<i8> { v: 1, n: 3 }",
+          "    val w64 = W<i64> { v: 9, n: 4 }",
+          "    val wb = W<bool> { v: true, n: 5 }",
+          "    assert(w8.count() == 3 && w8.elem_sz() == 1 && w8.sz() == 1)",
+          "    assert(w64.sz() == 8 && w64.spec_tag() == 100 && wb.spec_tag() == 200)",
+          "    val a = [5]i64 { 1, 2, 3, 4, 5 }",
+          "    val b = [2]i8 { 1, 2 }",
+          "    assert(arr_len_const(a) == 5 && arr_len_const(b) == 2)",
+          "    val x: i32 = 200",
+          "    val y: i32 = 40",
+          "    assert(add_signed(x, y) == 240)",
+          "    return 1",
+          "}",
+          "pub fn t_ordering_str_slice_nullable_hash() -> i64 {",
+          "    val o1: Ordering = \"abc\".cmp(\"abd\")",
+          "    val o2: Ordering = \"abc\".cmp(\"abc\")",
+          "    val o3: Ordering = \"abd\".cmp(\"abc\")",
+          "    val k1: i64 = match o1 {",
+          "        Ordering.Less -> 1",
+          "        Ordering.Equal -> 2",
+          "        Ordering.Greater -> 3",
+          "    }",
+          "    val k2: i64 = match o2 {",
+          "        Ordering.Less -> 1",
+          "        Ordering.Equal -> 2",
+          "        Ordering.Greater -> 3",
+          "    }",
+          "    val k3: i64 = match o3 {",
+          "        Ordering.Less -> 1",
+          "        Ordering.Equal -> 2",
+          "        Ordering.Greater -> 3",
+          "    }",
+          "    assert(k1 == 1 && k2 == 2 && k3 == 3)",
+          "    val s: String = String.from_str(\"abcdef\")",
+          "    val p1: str = s[0..3]",
+          "    val p2: str = s[3..=5]",
+          "    assert(p1 == \"abc\" && p2 == \"def\")",
+          "    val na: i64? = null",
+          "    val nb: i64? = 4",
+          "    assert(na.hash() != nb.hash())",
+          "    val xs = [4](i64, i64?) { (1, null), (2, 5), (3, null), (0, 7) }",
+          "    var acc: i64 = 0",
+          "    for p in xs {",
+          "        acc = acc * 10 + match p {",
+          "            (0, some(v)) -> v",
+          "            (n, null) if n > 2 -> 8",
+          "            (n, null) -> n",
+          "            (_, some(v)) -> v - 3",
+          "            _ -> 9",
+          "        }",
+          "    }",
+          "    assert(acc == 1287)",
+          "    return 1",
+          "}",
+          "pub fn t_vec_heap_fn_and_dyn() -> i64 {",
+          "    var fns: Vec<heap fn(i64) -> i64> = Vec.new()",
+          "    val k1: i64 = 10",
+          "    val k2: i64 = 20",
+          "    fns.push(new heap fn[copy k1](x: i64) -> i64 => x + k1)",
+          "    fns.push(new heap fn[copy k2](x: i64) -> i64 => x * k2)",
+          "    var sum: i64 = 0",
+          "    for f in fns { sum += f(3) }",
+          "    assert(sum == 73)",
+          "    var shapes: Vec<heap dyn Shape> = Vec.new()",
+          "    shapes.push(new heap Sq { s: 4 })",
+          "    shapes.push(new heap Sq { s: 5 })",
+          "    var tot: i64 = 0",
+          "    for d in shapes { tot += d.area() + d.label().len().as<i64>() }",
+          "    assert(tot == 45)",
+          "    return 1",
+          "}",
+          "pub fn t_float_to_string_parity() -> i64 {",
+          "    val f1: f64 = 0.1 + 0.2",
+          "    assert(f1.to_string() == \"0.30000000000000004\")",
+          "    val f2: f64 = 1.0e21",
+          "    assert(f2.to_string() == \"1e+21\")",
+          "    val f3: f64 = 100.0",
+          "    assert(f3.to_string() == \"100\")",
+          "    val f4: f64 = 3.0",
+          "    assert(f4.to_string() == \"3\")",
+          "    val f5: f64 = 0.000001",
+          "    assert(f5.to_string() == \"0.000001\")",
+          "    val f6: f32 = 1.1",
+          "    assert(f6.to_string().len() == 17)",
+          "    assert(f64.NAN.to_string() == \"NaN\")",
+          "    assert(f64.INFINITY.to_string() == \"Infinity\")",
+          "    assert(f64.NEG_INFINITY.to_string() == \"-Infinity\")",
+          "    val nz: f64 = -0.0",
+          "    assert(nz.to_string() == \"0\")",
+          "    return 1",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const prep = prepareCheckedCoreProgram(jn);
+      assert.equal(prep.totalErrors, 0, `C12 parity check 应零错误：\n${formatCheckDiags(prep)}`);
+      const suite = runC99BlueprintTests(
+        { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryFile: jn, targetPtrBytes: 8 },
+        { auditAlloc: true },
+        { cacheDir: sharedCache },
+        { auditAlloc: true },
+      );
+      assert.equal(suite.failed, 0, `C12 C99 蓝图测试应全绿：${JSON.stringify(suite.cases)}`);
+      assert.equal(suite.passed, 5, "C12 应有 5 条 C99 通过");
+      assert.equal(suite.run.auditLiveAllocs, 0, "C12 活块审计应为 0");
+      const jrtRes = runJrtTests([jni, jn]);
+      assert.equal(jrtRes.filter((r) => r.kind === "pass").length, 5, `C12 jrt 应 5/5 全绿：${JSON.stringify(jrtRes)}`);
+
+      // 2. F2（栈闭包 own 捕获：正常调用 / 未使用 / 早退 return / 故障拆栈均 live_allocs == 0）+ F11（--all 故障隔离）
+      const ownClJn = join(dir, "own_cl_all.jn");
+      writeFileSync(
+        ownClJn,
+        [
+          "fn c_called() -> i64 {",
+          "    val s: String = String.from_str(\"captured-called\")",
+          "    val f = fn[own s]() -> i64 { return s.len().as<i64>() }",
+          "    return f()",
+          "}",
+          "fn c_unused() -> i64 {",
+          "    val s: String = String.from_str(\"captured-unused\")",
+          "    val _f = fn[own s]() -> i64 { return s.len().as<i64>() }",
+          "    return 3",
+          "}",
+          "fn c_early_return(flag: bool) -> i64 {",
+          "    val s: String = String.from_str(\"captured-early\")",
+          "    val f = fn[own s]() -> i64 { return s.len().as<i64>() }",
+          "    if flag { return 7 }",
+          "    return f()",
+          "}",
+          "fn c_early_wrap() -> i64 { return c_early_return(true) * 100 + c_early_return(false) }",
+          "fn c_fault_unwind() -> i64 {",
+          "    val s: String = String.from_str(\"captured-fault\")",
+          "    val _f = fn[own s]() -> i64 { return s.len().as<i64>() }",
+          "    val a: i8 = 127",
+          "    val b: i8 = a + 1",
+          "    return b.as<i64>()",
+          "}",
+          "fn c_after_fault() -> i64 { return 99 }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const allRun = captureCli(["run", ownClJn, "--backend=c99", "--all", "--rt-audit=alloc", `--cache-dir=${sharedCache}`]);
+      assert.equal(allRun.code, 1, `存在故障函数时 --all 应返回退出码 1，stdout=${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("c_called => 15"), `c_called 输出不符：${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("c_unused => 3"), `c_unused 输出不符：${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("c_early_wrap => 714"), `c_early_wrap 输出不符：${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("c_fault_unwind => fault(INTEGER_OVERFLOW)"), `c_fault_unwind 应隔离故障：${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("c_after_fault => 99"), `故障后续函数应继续执行：${allRun.stdout}`);
+      assert.ok(allRun.stdout.includes("SUMMARY pass=4 fail=1 total=5"), `汇总不符：${allRun.stdout}`);
+      assert.ok(allRun.stderr.includes("JENNY_AUDIT_LIVE_ALLOCS(all_fns)=0"), `栈闭包 own 捕获（含早退/未使用/故障拆栈）应零泄漏：${allRun.stderr}`);
+
+      // 3. F9：CLI 捕获 LowerUnsupportedError 返回结构化错误 + 退出码 1（无原始 Node 栈跟踪）
+      const recMonoJn = join(dir, "rec_mono.jn");
+      writeFileSync(
+        recMonoJn,
+        [
+          "struct Boxed<T> { pub v: T }",
+          "fn rec<T>(n: i64, own x: T) -> i64 {",
+          "    if n <= 0 { return 0 }",
+          "    return rec(n - 1, own Boxed<T> { v: own x })",
+          "}",
+          "fn main() -> i64 { return rec(1, own 0) }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const lowErrCli = captureCli(["build", recMonoJn, `-o`, join(dir, "rec_mono.out"), `--cache-dir=${sharedCache}`]);
+      assert.equal(lowErrCli.code, 1, `LowerUnsupportedError 应退出码 1`);
+      assert.ok(lowErrCli.stderr.includes("MONO_RECURSION_LIMIT"), `应输出结构化错误码：${lowErrCli.stderr}`);
+      assert.ok(!lowErrCli.stderr.includes("    at "), `不应泄漏原始 Node 栈跟踪：${lowErrCli.stderr}`);
     });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });

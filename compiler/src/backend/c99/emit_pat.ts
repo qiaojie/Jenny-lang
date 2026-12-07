@@ -20,6 +20,7 @@ import { nomName } from "../../sema/type_names.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
 import {
   C99CodegenCtx,
+  FAULT_CODE_MAP,
   unquoteJennyChar,
   unquoteJennyString,
   type ErrorVariantMeta,
@@ -66,6 +67,8 @@ export function formatCIntConst(val: bigint, cType: string): string {
     return `((jn_usize_t)${u.toString()}ULL)`;
   }
   if (cType === "int32_t" && val === -2147483648n) return "INT32_MIN";
+  if (cType === "int16_t" && val === -32768n) return "INT16_MIN";
+  if (cType === "int8_t" && val === -128n) return "INT8_MIN";
   if (cType.startsWith("uint")) {
     const u = val < 0n ? 0n : val;
     return `((${cType})${u.toString()}u)`;
@@ -149,6 +152,23 @@ export function bindPatternLocal(
 ): void {
   const ty = ctx.substType(rawTy);
   if (ctx.isVoidOrNever(ty)) return;
+  if (ty.kind === "TypeDyn") {
+    const cName = ctx.nextTmp(`__v_${sanitizeCIdent(name)}_`);
+    ctx.emitLine(`jn_dyn_t ${cName} = ${valExpr};`);
+    ctx.registerLocal({
+      name,
+      cName,
+      accessExpr: cName,
+      aliveFlagExpr: null,
+      ty,
+      layout: null,
+      passKind: "value",
+      dropAction: "none",
+      isBorrowBinding: true,
+      scopeDepth: ctx.currentScopeDepth(),
+    });
+    return;
+  }
   const desc = ctx.lowerLayout(ty);
   const dropAction = owning ? ctx.classifyDrop(ty) : "none";
 
@@ -197,6 +217,9 @@ export function emitIrrefutablePatternBind(
   const ty = ctx.substType(rawTy);
   switch (pat.kind) {
     case "PatternWildcard":
+      if (!ctx.isVoidOrNever(ty)) {
+        ctx.emitLine(`(void)(${valExpr});`);
+      }
       return;
     case "PatternBinding":
       bindPatternLocal(ctx, pat.name, valExpr, ty, owning || pat.mode === "own");
@@ -547,6 +570,24 @@ export function emitPatternTestAndBind(
           }
         }
         return;
+      }
+
+      // 2.4. 内建无载荷枚举（Ordering / FaultCode）
+      if (scrutTy.kind === "TypeName" && nomName(scrutTy) === "Ordering") {
+        const vName = pat.type.path[pat.type.path.length - 1] ?? "";
+        const tag = vName === "Less" ? 0 : vName === "Equal" ? 1 : vName === "Greater" ? 2 : -1;
+        if (tag >= 0) {
+          ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == (uint8_t)${tag}u); }`);
+          return;
+        }
+      }
+      if (scrutTy.kind === "TypeName" && nomName(scrutTy) === "FaultCode") {
+        const vName = pat.type.path[pat.type.path.length - 1] ?? "";
+        const cMacro = FAULT_CODE_MAP[vName];
+        if (cMacro !== undefined) {
+          ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == (uint8_t)${cMacro}); }`);
+          return;
+        }
       }
 
       // 2.5. 内建 SlotPut<T> 枚举变体（Placed(isize) / Full(T)）

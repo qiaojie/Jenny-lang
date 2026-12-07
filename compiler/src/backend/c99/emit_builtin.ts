@@ -110,7 +110,6 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   const optTy: TypeExpr = { kind: "TypeNullable", inner: elemTy, span: elemTy.span };
   const optDesc = ctx.lowerLayout(optTy);
   const elemDrop = ensureDropFn(ctx, elemTy);
-  const elemClone = ensureCloneFn(ctx, elemTy);
 
   const fwd = [
     `static jn_vec_t ${prefix}_with_cap(int64_t cap, const char* site);`,
@@ -122,7 +121,6 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
     `static void ${prefix}_insert(jn_vec_t* v, int64_t idx, ${T} item, const char* site);`,
     `static ${T} ${prefix}_remove(jn_vec_t* v, int64_t idx, const char* site);`,
     `static void ${prefix}_swap(jn_vec_t* v, int64_t i, int64_t j, const char* site);`,
-    `static void ${prefix}_extend_slice(jn_vec_t* v, jn_slice_t sl, const char* site);`,
   ];
   ctx.bufFwdDecls.push(...fwd);
 
@@ -249,12 +247,32 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   }
   lines.push(`}`);
 
-  // extend_slice
-  lines.push(`static void ${prefix}_extend_slice(jn_vec_t* v, jn_slice_t sl, const char* site) {`);
-  lines.push(`  size_t n = (size_t)sl.meta;`);
-  lines.push(`  if (n == 0u) return;`);
-  lines.push(`  ${prefix}_reserve(v, (int64_t)n, site);`);
-  lines.push(`  for (size_t i = 0u; i < n; i++) {`);
+  ctx.bufHelpers.push(lines.join("\n"));
+  return prefix;
+}
+
+/** 仅在实际调用 Vec<T>.extend_from_slice 时按需发射克隆扩展辅助（避免非 Clone 元素如 heap fn / heap dyn 触发 Clone 合成） */
+function ensureVecExtendSliceFn(ctx: C99CodegenCtx, elemRawTy: TypeExpr): string {
+  const elemTy = ctx.substType(elemRawTy);
+  const elemDesc = ctx.lowerLayout(elemTy);
+  const key = elemDesc.key;
+  const cached = ctx.emittedVecExtendHelpers.get(key);
+  if (cached !== undefined) return cached;
+
+  const prefix = ensureVecHelperPrefix(ctx, elemTy);
+  const fnName = `${prefix}_extend_slice`;
+  ctx.emittedVecExtendHelpers.set(key, fnName);
+
+  const T = elemDesc.cTypeName;
+  const elemClone = ensureCloneFn(ctx, elemTy);
+  ctx.bufFwdDecls.push(`static void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site);`);
+  const lines: string[] = [
+    `static void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site) {`,
+    `  size_t n = (size_t)sl.meta;`,
+    `  if (n == 0u) return;`,
+    `  ${prefix}_reserve(v, (int64_t)n, site);`,
+    `  for (size_t i = 0u; i < n; i++) {`,
+  ];
   if (elemDesc.isZst) {
     lines.push(`    ${T} __z = { 0u }; ${prefix}_push(v, ${elemClone}(&__z), site);`);
   } else {
@@ -262,11 +280,9 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
     lines.push(`    ((${T}*)v->data)[v->len] = ${elemClone}(&src[i]);`);
     lines.push(`    v->len += 1;`);
   }
-  lines.push(`  }`);
-  lines.push(`}`);
-
+  lines.push(`  }`, `}`);
   ctx.bufHelpers.push(lines.join("\n"));
-  return prefix;
+  return fnName;
 }
 
 /** 延迟生成并缓存 SlotBuf<T> 对应元素类型 T 的全部运行期操作函数族（冻结 3P jn_slotbuf_t + 单块 [items, occupied]） */
@@ -1097,7 +1113,8 @@ export function tryEmitBuiltinInstanceCall(
       }
       if (methodName === "extend_from_slice") {
         if (recvPtrExpr === null) throw new C99CodegenError("VEC_MUT_NO_ADDR", `Vec.extend_from_slice 需要 mut 接收者`, span);
-        ctx.emitLine(`${prefix}_extend_slice((${recvPtrExpr}), ${args[0]!.expr}, ${site});`);
+        const extFn = ensureVecExtendSliceFn(ctx, elemTy);
+        ctx.emitLine(`${extFn}((${recvPtrExpr}), ${args[0]!.expr}, ${site});`);
         return "/*void*/0";
       }
     }
