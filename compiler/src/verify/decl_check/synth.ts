@@ -752,7 +752,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         // P-24 IT-5：`W.K` 不写类型实参。同一类型头下多个 impl 提供同名常量 → E0518；
         // 唯一候选且目标具体（`impl W<i32> { const K }`）时直选实体（implId 记注解给 gen）
         {
-          const kc = (dc.in.idx.implConsts.get(e.name) ?? []).filter((cp) => cp.entity.head === normHead(host) && cp.entity.trait === null);
+          const kc = (dc.in.idx.implConsts.get(e.name) ?? []).filter((cp) => cp.entity.head === normHead(host, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) && cp.entity.trait === null);
             if (kc.length > 1) {
               diag(dc, E0518, `经类型头 \`${host}\` 访问关联常量 \`${e.name}\` 时有 ${kc.length} 个 impl 目标提供，无法唯一选定`, e.span);
             return expandTypeAlias(dc, kc[0]!.decl.type);

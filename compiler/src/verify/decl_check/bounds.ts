@@ -53,6 +53,7 @@ import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E
 import { checkExpandedHostTree, checkPostInstantiation, checkRefCtorTreeOnlyHost, checkThreadLocalDomainBound, hasDiagAt } from "./post_inst.ts";
 import {
   INT_BYTES,
+  intBytesOf,
   SCALARS,
   BUILTIN_HOSTS,
   lastSeg,
@@ -92,7 +93,7 @@ export function checkErrorDecl(
     switch (t.kind) {
       case "TypeName": {
         const n = nomName(t);
-        if (n in INT_BYTES) return INT_BYTES[n];
+        if (n in INT_BYTES) return intBytesOf(n, idx.typeQueryContext.targetPtrBytes ?? 8)!;
         if (n === "String") return 0;
         const st = idx.structs.get(n);
         if (st) {
@@ -805,7 +806,8 @@ export const extractCandidateSets = (dc: DeclCheckCtx,
 };
 
 /** 类型规范化后按身份键比较（`typeSame` 依赖函数声明提升后才就绪的上下文，这里在 walkTypes 期就会被调，所以用结构键） */
-export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr => normalizeTy(dc, t) ?? expandTargetAlias(expandTypeAlias(dc, t) ?? t);
+export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr =>
+  normalizeTy(dc, t) ?? expandTargetAlias(expandTypeAlias(dc, t) ?? t, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
 
 export const mentionsOpaqueTy = (t: TypeExpr): boolean =>
   (t.kind === "TypeName" && nomName(t) === "<opaque>") || typeChildren(t).some(mentionsOpaqueTy);

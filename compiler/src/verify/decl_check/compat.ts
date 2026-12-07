@@ -30,7 +30,8 @@ export const WIDEN: Readonly<Record<string, readonly string[]>> = {
   f32: ["f64"], f64: [],
 };
 
-export const normScalar = (n: string): string => (n === "isize" ? "i64" : n === "usize" ? "u64" : n);
+export const normScalar = (n: string, ptrBytes: 4 | 8 = 8): string =>
+  n === "isize" ? (ptrBytes === 4 ? "i32" : "i64") : n === "usize" ? (ptrBytes === 4 ? "u32" : "u64") : n;
 
 // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
 /**
@@ -281,8 +282,9 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     if (w === a) return OK;
       return a === "literal" && (w === "str" || w === "String") ? [{ kind: "LitWiden", to: want }] : null;
   }
-  const nw = normScalar(w);
-  const na = normScalar(a);
+  const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+  const nw = normScalar(w, pb);
+  const na = normScalar(a, pb);
   if (nw !== na) return (WIDEN[na] ?? []).includes(nw) ? [{ kind: "NumWiden", to: want }] : null;
   // S2.1b-3 三次复验 R3-B3：同名名义类型的实例实参逐个比较（`B<bool>` ≠ `B<i64>`、`A<3>` ≠ `A<4>`、enum 同规）
   // 写法的路径段数不是类型的一部分（`io.IoError` / `IoError`）：只比末段的实参

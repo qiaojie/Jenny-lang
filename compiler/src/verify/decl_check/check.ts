@@ -77,6 +77,7 @@ import {
   INT_RANGES,
   candHeadsOpt,
   INT_BYTES,
+  intBytesOf,
   substTypeParams,
   BUILTIN_HOSTS,
   errorNamesOf,
@@ -1344,7 +1345,7 @@ function checkBinaryExprRules(
     const postShift = (): void => {
       const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
       if (sn !== null && sn in INT_RANGES) {
-        const bw = BigInt((INT_BYTES[sn] ?? 8) * 8);
+        const bw = BigInt((intBytesOf(sn, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) ?? 8) * 8);
         let shiftVal: bigint | null = null;
         if (e.right.kind === "LiteralExpr" && e.right.litKind === "int") {
           shiftVal = intLitValue(e.right.value);

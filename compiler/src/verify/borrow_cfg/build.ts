@@ -1633,7 +1633,7 @@ export function buildBorrowCfg(
       const covered = implDecls.some(
         (h) => h.d.forType === null &&
           h.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name) &&
-          matchCorePattern(h.target, new Set(h.implTps), ie.target) !== null,
+          matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
       );
       if (covered) continue;
       registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], ie.d.forType ?? ie.d.target, nomName(ie.d.target));
@@ -1721,7 +1721,7 @@ export function buildBorrowCfg(
       }
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, targetPtrBytes: declIdx?.typeQueryContext.targetPtrBytes ?? 8, fns };
 }
 
 /** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */

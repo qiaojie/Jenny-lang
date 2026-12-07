@@ -4,7 +4,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { intLitValue } from "../../sema/type_subst.ts";
 import { E0313 } from "./codes.ts";
-import { nameTy, scalarOf, INT_RANGES, FLOATS, exactInFloat, candHeadsOpt, candTypes, typeHeadName, STR_NAMES } from "./type_utils.ts";
+import { nameTy, scalarOf, INT_RANGES, intRangesOf, FLOATS, exactInFloat, candHeadsOpt, candTypes, typeHeadName, STR_NAMES } from "./type_utils.ts";
 import { expandTypeAlias, diag, knownName, type DeclCheckCtx } from "./context.ts";
 import { satisfiesTrait } from "./bounds.ts";
 
@@ -100,7 +100,7 @@ export function litRangeCheck(dc: DeclCheckCtx, e: Extract<Expr, { kind: "Litera
     const v = intLitValue(e.value);
     if (v === null) continue;
     if (sn in INT_RANGES) {
-      const [lo, hi] = INT_RANGES[sn];
+      const [lo, hi] = intRangesOf(sn, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8)!;
       if (v < lo || v > hi) diag(dc, E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
     } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
         diag(dc, E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
@@ -116,7 +116,7 @@ export function negLitRangeCheck(dc: DeclCheckCtx, e: Expr, digits: string, expe
   const v = -v0;
   for (const [sn, via] of litTargets(dc, sn0)) {
     if (sn in INT_RANGES) {
-      const [lo, hi] = INT_RANGES[sn];
+      const [lo, hi] = intRangesOf(sn, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8)!;
       if (v < lo || v > hi) diag(dc, E0313, `整数字面量 \`-${digits}\` 超出 \`${sn}\` 范围${via}`, e.span);
     } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
         diag(dc, E0313, `整数字面量 \`-${digits}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);

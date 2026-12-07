@@ -619,7 +619,7 @@ function resolveCallTargetForInst(
         } else if (recvCore !== null) {
           const theta = new Map<string, TypeExpr>();
           const tpSet = new Set(entity.tps);
-          if (matchPat(entity.target, recvCore, theta, tpSet, dc.in.idx.typeAliases)) {
+          if (matchPat(entity.target, recvCore, theta, tpSet, dc.in.idx.typeAliases, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8)) {
             implArgs = implTps.map(
               (tp) => theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr),
             );

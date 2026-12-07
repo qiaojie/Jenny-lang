@@ -266,5 +266,7 @@ export interface BcModule {
   readonly assocBindings?: ReadonlyMap<string, readonly AssocBindingInfo[]>;
   /** 顶层 static / @tls static 声明表：声明身份键 → 核心类型（由 ownership_checker 登记为只读、非拥有绑定，设计卡 FC-7） */
   readonly statics?: ReadonlyMap<string, CoreType | null>;
+  /** 目标指针字长（4 | 8，默认 8；透传自 declIdx.typeQueryContext.targetPtrBytes） */
+  readonly targetPtrBytes?: 4 | 8;
   readonly fns: readonly BcFn[];
 }

@@ -42,6 +42,8 @@ import {
   FLOATS,
   INT_BYTES,
   INT_RANGES,
+  intBytesOf,
+  intRangesOf,
   nameTy,
   OPAQUE,
   scalarOf,
@@ -563,7 +565,7 @@ function checkTypeSetLit(
       const v0 = raw !== null ? intLitValue(raw) : null;
       if (v0 !== null) {
         const v = ik.negLit !== undefined ? -v0 : v0;
-        const [lo, hi] = INT_RANGES[sn]!;
+        const [lo, hi] = intRangesOf(sn, s.dc.in.idx.typeQueryContext.targetPtrBytes ?? 8)!;
         if (v < lo || v > hi) {
           diag(s.dc, E0313, `整数字面量 \`${litTextOfVar(s, litVar)}\` 超出 \`${sn}\` 范围${via}`, spanOfVar(s, litVar, span));
           ok = false;
@@ -1332,7 +1334,7 @@ function stepInstCall(
           if (cand.retPat === null) return false;
           const tpSet = new Set(cand.typeParams.map((tp) => tp.name));
           const rPat = patOfType(cand.retPat, tpSet, dc.in.idx.typeAliases);
-          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases);
+          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
         });
         if (hits.length === 1) matched = hits;
       }
@@ -1777,7 +1779,7 @@ function runPhase2a(s: SolveSession): void {
                 const v0 = raw !== null ? intLitValue(raw) : null;
                 if (v0 !== null) {
                   const v = ik.negLit !== undefined ? -v0 : v0;
-                  const bits = BigInt((INT_BYTES[sn] ?? 8) * 8);
+                  const bits = BigInt((intBytesOf(sn, s.dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) ?? 8) * 8);
                   if (v < 0n || v >= bits) {
                     diag(s.dc, E0313, `移位量 \`${v}\` 超出 \`${sn}\` 位宽范围 [0, ${bits - 1n}]`, spanOfVar(s, rVar, c.span));
                   }

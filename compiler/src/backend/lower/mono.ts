@@ -103,6 +103,8 @@ export interface MonoFnInst {
   readonly selfType: TypeExpr | null;
   readonly typeArgs: readonly TypeExpr[];
   readonly depth: number;
+  readonly implDecl?: ImplDecl | null;
+  readonly typeEnv?: ReadonlyMap<string, TypeExpr>;
 }
 
 export type AutoDerivedTrait = "Eq" | "Ord" | "Hash" | "Default" | "Clone";
@@ -135,6 +137,8 @@ export interface MonoVTableInst {
   readonly needsTraceFn: boolean;
   readonly needsDetachFn: boolean;
   readonly methods: readonly MonoVTableMethodSlot[];
+  readonly concreteType?: TypeExpr;
+  readonly implDecl?: ImplDecl | null;
 }
 
 export interface ErrorRegistryEntry {
@@ -325,8 +329,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       }
       if (it.kind === "FnDecl") {
         const un = unameOfKey(declKeyOfDecl(mk, it.name));
-        fnDecls.set(un, it);
-        fnDecls.set(it.name, it);
+        if (!fnDecls.has(un) || it.body !== null) fnDecls.set(un, it);
+        if (!fnDecls.has(it.name) || it.body !== null) fnDecls.set(it.name, it);
         fnModKeys.set(it, mk);
         if (it.attrs.some((a) => a.name === "export_c")) hasExportC = true;
         if (it.isAsync) hasAsyncOrConcurrency = true;
@@ -531,6 +535,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                 recordTypeInstance(substWithEnv(m.type, env, null), new Set());
               }
             }
+            // 可达结构体的自定义 drop(mut self) 钩子自动入队单态化（C99-2a 析构发射）
+            enqueueUserDropIfAny(declName, t, args);
           }
           return;
         }
@@ -557,6 +563,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               for (const pt of v.tuplePayload ?? []) recordTypeInstance(substWithEnv(pt, env, null), new Set());
               for (const rf of v.recordPayload ?? []) recordTypeInstance(substWithEnv(rf.type, env, null), new Set());
             }
+            enqueueUserDropIfAny(declName, t, args);
           }
           return;
         }
@@ -565,6 +572,26 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       case "TypeDyn":
       case "TypeConstArg":
         return;
+    }
+  }
+
+  function enqueueUserDropIfAny(declName: string, concreteTy: TypeExpr, args: readonly TypeExpr[]): void {
+    const drops = inherentMethods.get(`${declName}.drop`) ?? [];
+    for (const d of drops) {
+      if (d.fn.body === null || !isDropHook(d.fn, hostOfImpl(d.impl))) continue;
+      if (d.fn.typeParams.length > 0) continue;
+      const implEnv = new Map<string, TypeExpr>();
+      d.impl.typeParams.forEach((tp, i) => {
+        if (args[i] !== undefined) implEnv.set(tp.name, args[i]!);
+      });
+      enqueueFn(d.fn, [], 0, [], {
+        kind: "method",
+        ownerTypeKey: declName,
+        selfType: concreteTy,
+        extraEnv: implEnv,
+        implDecl: d.impl,
+      });
+      break;
     }
   }
 
@@ -579,6 +606,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       readonly traitKey?: string | null;
       readonly selfType?: TypeExpr | null;
       readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
+      readonly implDecl?: ImplDecl | null;
     },
   ): string {
     const kind = opts?.kind ?? "fn";
@@ -622,6 +650,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       selfType,
       typeArgs,
       depth,
+      implDecl: opts?.implDecl ?? null,
+      typeEnv: env,
     });
 
     queue.push({
@@ -683,31 +713,48 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     const needsDropFn = needsDropType(input.predIndex, concrete) === "yes";
     const needsGcTrace = mayContainStrongGcType(input.predIndex, concrete) === "yes";
 
-    // 按 Trait 方法声明序收集绑定方法或默认方法
-    const traitDecl = traits.get(traitKey);
+    // 按 Trait 方法声明序（含递归 supertraits 先序、不重名）收集绑定方法或默认方法
+    const collectTraitMethods = (tk: string, seenT: Set<string>, acc: { readonly traitKey: string; readonly fn: FnDecl }[]): void => {
+      if (seenT.has(tk)) return;
+      seenT.add(tk);
+      const td = traits.get(tk);
+      if (td === undefined) return;
+      for (const sup of td.supertraits ?? []) {
+        collectTraitMethods(nomName(sup), seenT, acc);
+      }
+      for (const tm of td.members) {
+        if (tm.kind !== "FnDecl") continue;
+        if (acc.some((x) => x.fn.name === tm.name)) continue;
+        acc.push({ traitKey: tk, fn: tm });
+      }
+    };
+    const allTraitMethods: { readonly traitKey: string; readonly fn: FnDecl }[] = [];
+    collectTraitMethods(traitKey, new Set(), allTraitMethods);
+
     const concreteOwner = concrete.kind === "TypeName" ? nomName(concrete) : "";
     const matchingImpl = (traitImpls.get(traitKey) ?? []).find((x) => x.targetKey === concreteOwner)?.impl ?? null;
-    const implEnv = new Map<string, TypeExpr>();
-    if (matchingImpl !== null && concrete.kind === "TypeName") {
-      const args = lastTypeArgs(concrete);
-      matchingImpl.typeParams.forEach((tp, i) => {
-        if (args[i] !== undefined) implEnv.set(tp.name, args[i]!);
-      });
-    }
 
     const methods: MonoVTableMethodSlot[] = [];
-    for (const tm of traitDecl?.members ?? []) {
-      if (tm.kind !== "FnDecl") continue;
-      const implFn = matchingImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
+    for (const { traitKey: slotTraitKey, fn: tm } of allTraitMethods) {
+      const slotImpl = (traitImpls.get(slotTraitKey) ?? []).find((x) => x.targetKey === concreteOwner)?.impl ?? matchingImpl;
+      const slotEnv = new Map<string, TypeExpr>();
+      if (slotImpl !== null && concrete.kind === "TypeName") {
+        const args = lastTypeArgs(concrete);
+        slotImpl.typeParams.forEach((tp, i) => {
+          if (args[i] !== undefined) slotEnv.set(tp.name, args[i]!);
+        });
+      }
+      const implFn = slotImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
       const targetFn = implFn ?? (tm.body !== null ? tm : null);
-      let monoFnKey = `${concreteTypeKey}:${traitKey}#${tm.name}`;
+      let monoFnKey = `${concreteTypeKey}:${slotTraitKey}#${tm.name}`;
       if (targetFn !== null && targetFn.typeParams.length === 0) {
         monoFnKey = enqueueFn(targetFn, [], depth + 1, chain, {
           kind: implFn !== null ? "method" : "trait_default",
           ownerTypeKey: concreteOwner,
-          traitKey,
+          traitKey: slotTraitKey,
           selfType: concrete,
-          extraEnv: implEnv,
+          extraEnv: slotEnv,
+          implDecl: slotImpl,
         });
       }
       const p0 = tm.params[0];
@@ -737,6 +784,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       needsTraceFn: needsGcTrace,
       needsDetachFn: needsGcTrace,
       methods,
+      concreteType: concrete,
+      implDecl: matchingImpl,
     });
   }
 
@@ -815,6 +864,16 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
       case "IdentExpr": {
         if (e.name === "jenny_rt_thread_enter") hasThreadEnter = true;
+        // 函数名作为一等值传递（如 val f: fn(i64) -> i64 = add）
+        const fnKey = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
+        const valFn = fnDecls.get(fnKey) ?? fnDecls.get(e.name);
+        if (valFn !== undefined && valFn.body !== null && e.ty?.kind === "TypeFn") {
+          const rawArgs = e.inst?.call?.dictArgs ?? [];
+          const subArgs = rawArgs.map(subTy);
+          if (valFn.typeParams.length === subArgs.length) {
+            enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
+          }
+        }
         return;
       }
 
@@ -887,9 +946,10 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           hasThreadEnter = true;
         }
 
-        // 1. 自由函数调用
+        // 1. 自由函数调用（优先按 declKey 唯一名查表，防跨模块同名碰撞）
         if (e.callee.kind === "IdentExpr") {
-          const targetFn = fnDecls.get(e.callee.name);
+          const fnKey = e.callee.declKey !== undefined ? unameOfKey(e.callee.declKey) : e.callee.name;
+          const targetFn = fnDecls.get(fnKey) ?? fnDecls.get(e.callee.name);
           if (targetFn !== undefined && targetFn.body !== null) {
             const rawArgs = e.inst?.call?.dictArgs ?? [];
             const subArgs = rawArgs.map(subTy);
@@ -901,15 +961,25 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
         }
 
-        // 2. 方法 / 关联函数调用
+        // 2. 方法 / 关联函数 / 模块限定自由函数调用
         if (e.callee.kind === "FieldExpr") {
+          if (e.callee.declKey !== undefined) {
+            const modFn = fnDecls.get(unameOfKey(e.callee.declKey));
+            if (modFn !== undefined && modFn.body !== null) {
+              const subArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
+              if (modFn.typeParams.length === subArgs.length) {
+                enqueueFn(modFn, subArgs, item.depth + 1, item.chain);
+              }
+              return;
+            }
+          }
           const mName = e.callee.name;
           const recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
           const recvConcrete = recvRaw !== null ? subTy(recvRaw) : null;
           const ownerKey = recvConcrete !== null && recvConcrete.kind === "TypeName"
             ? nomName(recvConcrete)
             : e.callee.target.kind === "IdentExpr"
-              ? e.callee.target.name
+              ? (e.callee.target.declKey !== undefined ? unameOfKey(e.callee.target.declKey) : e.callee.target.name)
               : null;
 
           if (recvConcrete !== null) {
@@ -921,8 +991,29 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
 
           if (ownerKey !== null) {
-            // 先查固有 impl 方法
-            const inh = inherentMethods.get(`${ownerKey}.${mName}`)?.[0];
+            // 先查固有 impl 方法（多特化 impl 时优先按具体目标类型精确匹配）
+            const inhList = inherentMethods.get(`${ownerKey}.${mName}`) ?? [];
+            const pickInh = (): { readonly impl: ImplDecl; readonly fn: FnDecl } | undefined => {
+              if (inhList.length <= 1) return inhList[0];
+              if (recvConcrete !== null && recvConcrete.kind === "TypeName") {
+                const recvArgs = lastTypeArgs(recvConcrete);
+                const exact = inhList.find((cand) => {
+                  const ft = cand.impl.forType ?? cand.impl.target;
+                  if (ft.kind !== "TypeName") return false;
+                  const fArgs = lastTypeArgs(ft);
+                  if (fArgs.length !== recvArgs.length) return false;
+                  const tpNames = new Set(cand.impl.typeParams.map((tp) => tp.name));
+                  return fArgs.every((fa, idx) =>
+                    fa.kind === "TypeName" && fa.path.length === 1 && tpNames.has(fa.path[0]!)
+                      ? false
+                      : serializeConcreteKey(fa, input.query, input.typeAliases) === serializeConcreteKey(recvArgs[idx]!, input.query, input.typeAliases),
+                  );
+                });
+                if (exact !== undefined) return exact;
+              }
+              return inhList[0];
+            };
+            const inh = pickInh();
             if (inh !== undefined && inh.fn.body !== null) {
               const implEnv = new Map<string, TypeExpr>();
               const implArgs = (e.inst?.call?.implArgs ?? (recvConcrete?.kind === "TypeName" ? lastTypeArgs(recvConcrete) : [])).map(subTy);
@@ -936,6 +1027,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                   ownerTypeKey: ownerKey,
                   selfType: recvConcrete,
                   extraEnv: implEnv,
+                  implDecl: inh.impl,
                 });
               }
             } else {
@@ -960,6 +1052,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                       traitKey,
                       selfType: recvConcrete,
                       extraEnv: implEnv,
+                      implDecl: hit.impl,
                     });
                   }
                   break;
@@ -1141,6 +1234,10 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         else if (item.decl.ret.error?.kind === "ErrorUnion") {
           for (const et of item.decl.ret.error.targets) reachableErrors.add(nomName(et));
         }
+      }
+      for (const c of item.decl.contracts) {
+        scanExpr(c.expr, item);
+        if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(c.elseExpr, item);
       }
       if (item.decl.body !== null) scanBlock(item.decl.body, item);
     } else if (item.decl.kind === "BlueprintTestBlock") {

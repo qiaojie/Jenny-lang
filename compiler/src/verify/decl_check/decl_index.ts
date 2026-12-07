@@ -87,6 +87,7 @@ export function buildIndex(
   pkgLabels?: ReadonlyMap<string, string>,
   nameFiles?: readonly ModuleFile[],
   implFilter?: ImplVisibilityFilter,
+  targetPtrBytes: 4 | 8 = 8,
 ): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
   // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
@@ -135,6 +136,7 @@ export function buildIndex(
   const typeQueryContext: TypeQueryContext = {
     pkgModPrefix,
     pkgRootId: files[0]?.pkgId,
+    targetPtrBytes,
     structs,
     enums: onlyEnums,
     errors,
@@ -306,7 +308,7 @@ export function buildIndex(
           SCALARS.has(n) || n === "str" || n === "String" || n === "bool" || n === "literal" || n === "void" || n === "never" ||
           idx.structs.has(n) || idx.onlyEnums.has(n) || idx.errors.has(n) || idx.typeAliases.has(n) || idx.constDecls.has(n);
         const implicit = new Set<string>();
-        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit);
+        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit, targetPtrBytes);
         // P-24 IT-1(b)/IT-3：目标里的名字必须是已声明的 impl 形参或可见类型——
         // 撤销隐式绑定（`impl Gb<T>` 未声明 T 不再是 `impl<T> Gb<T>` 简写，报 E0516）；
         // impl<…> 声明了未在目标出现的形参，或目标含关联类型投影 → malformed
@@ -382,7 +384,7 @@ export function buildIndex(
         if (h.trait !== null || h.id === e.id) continue;
         const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
         if (hm === undefined) continue;
-        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases)) return hm;
+        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes)) return hm;
       }
       return null;
     };
@@ -486,7 +488,8 @@ export function pickProvider(
   key: ProvKey,
   recvTy: TypeExpr,
 ): { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null {
-  const b = recvBucketOf(recvTy, idx.typeAliases);
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const b = recvBucketOf(recvTy, idx.typeAliases, pb);
   const table = key.kind === "member" ? idx.memberCands : idx.opCands;
   const suffix = key.kind === "member" ? key.name : `${key.op}.${key.arity}`;
   const cands = [
@@ -496,7 +499,7 @@ export function pickProvider(
   const hits: { prov: ImplProvider; env: Map<string, TypeExpr> }[] = [];
   for (const p of cands) {
     const env = new Map<string, TypeExpr>();
-    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
   }
   if (hits.length === 0) {
     // P-38 Q6：mut []T 无专属 impl 时，仅回退 impl Ext for []T 的只读 self 方法（绝不回退 mut self 重绑头方法）
@@ -508,7 +511,7 @@ export function pickProvider(
         const sp = p.fn.params[0];
         if (!(sp?.isSelf === true && sp.mode === null)) continue;
         const env = new Map<string, TypeExpr>();
-        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
       }
     }
   }
@@ -545,10 +548,11 @@ export function traitImplMatch(
   ty: TypeExpr,
   boundsOk: ((e: ImplEntity, theta: ReadonlyMap<string, TypeExpr>) => boolean) | null,
 ): ImplEntity | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   for (const e of idx.implEntities) {
     if (e.trait !== trait) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases)) continue;
+    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases, pb)) continue;
     if (boundsOk === null || boundsOk(e, theta)) return e;
   }
   return null;
@@ -605,8 +609,9 @@ export function resolveAssocBindingResult(
   assocName: string,
   traitKey?: string,
 ): AssocResolveResult {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   const expHost = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
-  const bucket = recvBucketOf(expHost, idx.typeAliases);
+  const bucket = recvBucketOf(expHost, idx.typeAliases, pb);
   const cands = [
     ...(bucket !== null ? (idx.assocCands.get(`${bucket}.${assocName}`) ?? []) : []),
     ...(idx.assocCands.get(`*.${assocName}`) ?? []),
@@ -617,7 +622,7 @@ export function resolveAssocBindingResult(
   for (const c of cands) {
     if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases)) continue;
+    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases, pb)) continue;
     let bound = c.binding.bound;
     const tps = c.entity.decl.typeParams;
     if (tps.length > 0) {
@@ -684,23 +689,25 @@ export function resolveAssocChain(
 
 /** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
 export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeExpr): FnDecl | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   for (const h of idx.implEntities) {
     if (h.trait !== null) continue;
     const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
     if (hm === undefined) continue;
-    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases)) return hm;
+    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases, pb)) return hm;
   }
   return null;
 }
 
 /** drop 提供者匹配（实例级） */
 export function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   const all = idx.memberAll.get("drop") ?? [];
   for (const p of all) {
     if (p.viaDefault) continue;
     // 钩子认定只此一处（core/drop_hook.ts）：非钩子的同名成员（E0228 另报）不让类型变成“有 drop”
     if (!isDropHook(p.fn, hostOfImpl(p.entity.decl))) continue;
-    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases)) return p;
+    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases, pb)) return p;
   }
   return null;
 }

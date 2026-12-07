@@ -8,12 +8,13 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { checkFile } from "../../src/check_file.ts";
+import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { runC99CoreTests } from "../c99/core_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1324,6 +1325,200 @@ fn main() -> i64 { return inf(1) }
     const comp = runCmd(tc.cc, ["-c", "-std=c11", "-Wall", "-Wextra", "-Werror", `-I${tmp}`, `-I${rtDir}`, useCfgC, "-o", obj]);
     assert.ok(comp.ok, `renderBuildCfgHeader 真 C 包含编译失败：\n${comp.stderr || comp.stdout}`);
     void cfgDir;
+  });
+
+  // ---- 8. D398 回归锁：跨包同名异源结构体与枚举布局 + 真 C _Static_assert + 32 位前端贯通 ----
+  runTest("T08 D398 回归锁：跨包同名异源 struct/enum 布局 + 真 C _Static_assert + 32 位前端检查", () => {
+    const d398Dir = join(tmp, "d398_pkg");
+    const pbDir = join(d398Dir, "pb");
+    mkdirSync(pbDir, { recursive: true });
+    writeFileSync(
+      join(d398Dir, "Tapestry.toml"),
+      `[package]\nname = "case"\n\n[dependencies]\npb = { path = "pb" }\n`,
+      "utf8",
+    );
+    writeFileSync(join(pbDir, "Tapestry.toml"), `[package]\nname = "pb"\n`, "utf8");
+    writeFileSync(
+      join(pbDir, "pkg.jni"),
+      [
+        "```jenny_decl",
+        "module pb",
+        "",
+        "pub struct Node { pub v: i64, pub w: i64 }",
+        "pub struct Wrap { pub n: Node }",
+        "pub enum Msg { Pair(i64, i64), Tag }",
+        "pub struct Holder { pub m: Msg }",
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const mainPath = join(d398Dir, "case.jn");
+    writeFileSync(
+      mainPath,
+      [
+        "module case",
+        "import pb",
+        "",
+        "struct Node { inner: pb.Wrap, k: u8 }",
+        "enum Msg { Wrapped(pb.Holder), Empty }",
+        "",
+        "fn check_sizes() -> i64 {",
+        "  val s_node: i64 = sizeof<Node>().as<i64>()",
+        "  val s_wrap: i64 = sizeof<pb.Wrap>().as<i64>()",
+        "  val s_msg: i64 = sizeof<Msg>().as<i64>()",
+        "  val s_holder: i64 = sizeof<pb.Holder>().as<i64>()",
+        "  return s_node + s_wrap + s_msg + s_holder",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const prep = prepareCheckedCoreProgram(mainPath, { targetPtrBytes: 8 });
+    const d398Diags = prep.checks.flatMap((c) => [
+      ...c.current.segs.flatMap((s) => s.diagnostics),
+      ...c.paired.map((p) => p.diag),
+    ]);
+    assert.equal(prep.totalErrors, 0, `D398 双包夹具前置 check 必须零错误，实得：${d398Diags.map((d) => `${d.code}:${d.message}`).join("; ")}`);
+
+    const structs = new Map<string, StructDecl>();
+    const enums = new Map<string, EnumDecl>();
+    const errors = new Map<string, ErrorDecl>();
+    for (const f of prep.coreFiles) {
+      const mk = modKeyIn(f, "<main>");
+      for (const it of f.items) {
+        if (it.kind === "StructDecl") {
+          const un = unameOfKey(declKeyOfDecl(mk, it.name));
+          structs.set(un, it);
+        } else if (it.kind === "EnumDecl") {
+          const un = unameOfKey(declKeyOfDecl(mk, it.name));
+          enums.set(un, it);
+        } else if (it.kind === "ErrorDecl") {
+          const un = unameOfKey(declKeyOfDecl(mk, it.name));
+          errors.set(un, it);
+        }
+      }
+    }
+
+    const entryCore = prep.coreFiles[0]!;
+    const entryMk = modKeyIn(entryCore, "<main>");
+    const mainNodeTy: TypeName = {
+      kind: "TypeName",
+      path: ["Node"],
+      segArgs: [[]],
+      declKey: declKeyOfDecl(entryMk, "Node"),
+      declSegs: 1,
+      span: SP,
+    };
+    const mainMsgTy: TypeName = {
+      kind: "TypeName",
+      path: ["Msg"],
+      segArgs: [[]],
+      declKey: declKeyOfDecl(entryMk, "Msg"),
+      declSegs: 1,
+      span: SP,
+    };
+    const pbCore = prep.coreFiles.find((f) => f !== entryCore)!;
+    const pbMk = modKeyIn(pbCore, "<main>");
+    const pbWrapTy: TypeName = {
+      kind: "TypeName",
+      path: ["pb", "Wrap"],
+      segArgs: [[], []],
+      declKey: declKeyOfDecl(pbMk, "Wrap"),
+      declSegs: 2,
+      span: SP,
+    };
+    const pbHolderTy: TypeName = {
+      kind: "TypeName",
+      path: ["pb", "Holder"],
+      segArgs: [[], []],
+      declKey: declKeyOfDecl(pbMk, "Holder"),
+      declSegs: 2,
+      span: SP,
+    };
+
+    const q64: TypeQueryContext = { targetPtrBytes: 8, structs, enums, errors };
+    const lNode = evalLayout(mainNodeTy, q64);
+    const lWrap = evalLayout(pbWrapTy, q64);
+    const lHolder = evalLayout(pbHolderTy, q64);
+    const lMsg = evalLayout(mainMsgTy, q64);
+    assert.deepEqual(lWrap, { size: 16, align: 8 }, "pb.Wrap 应为 16B/a8");
+    assert.deepEqual(lNode, { size: 24, align: 8 }, "D398 结构体：主包 Node 必须为 24B/a8，绝非误判递归得 16B");
+    assert.deepEqual(lHolder, { size: 24, align: 8 }, "pb.Holder 应为 24B/a8");
+    assert.deepEqual(lMsg, { size: 32, align: 8 }, "D398 枚举：主包 Msg 必须为 32B/a8，绝非误判递归得 16B");
+
+    // 64 位与真 32 位 _Static_assert 双档编译验真
+    const reg64 = new LayoutRegistry({ query: q64 });
+    const dNode64 = reg64.lower(mainNodeTy);
+    const dMsg64 = reg64.lower(mainMsgTy);
+    assert.equal(dNode64.logicalSize, 24);
+    assert.equal(dMsg64.logicalSize, 32);
+    const sa64C = join(tmp, "d398_sa64.c");
+    writeFileSync(sa64C, emitLayoutStaticAssertUnit(reg64.allInTopoOrder(), 8, { includeRuntimeAbiChecks: false }), "utf8");
+    const comp64 = runCmd(tc.cc, ["-c", "-std=c11", "-Wall", "-Wextra", "-Werror", `-I${rtDir}`, sa64C, "-o", join(tmp, "d398_sa64.o")]);
+    assert.ok(comp64.ok, `D398 64 位 _Static_assert 编译失败：\n${comp64.stderr || comp64.stdout}`);
+
+    if (flags32 !== null) {
+      const q32: TypeQueryContext = { targetPtrBytes: 4, structs, enums, errors };
+      const reg32 = new LayoutRegistry({ query: q32 });
+      assert.equal(reg32.lower(mainNodeTy).logicalSize, 24);
+      assert.equal(reg32.lower(mainMsgTy).logicalSize, 32);
+      const sa32C = join(tmp, "d398_sa32.c");
+      writeFileSync(sa32C, emitLayoutStaticAssertUnit(reg32.allInTopoOrder(), 4, { includeRuntimeAbiChecks: false }), "utf8");
+      const comp32 = runCmd(tc.cc, ["-c", "-std=c11", ...flags32, "-Wall", "-Wextra", "-Werror", `-I${rtDir}`, sa32C, "-o", join(tmp, "d398_sa32.o")]);
+      assert.ok(comp32.ok, `D398 32 位 _Static_assert 编译失败：\n${comp32.stderr || comp32.stdout}`);
+    }
+
+    // 32 位前端贯通正反例（核对补充确认项 2：isize.BITS == 32、isize.MAX、val x: i32 = some_isize、val x: isize = some_i64 → E0345）
+    const p32Ok = join(tmp, "t32_ok.jn");
+    writeFileSync(
+      p32Ok,
+      [
+        "const B: usize = isize.BITS",
+        "const M: isize = isize.MAX",
+        "const A: [isize.BITS]u8 = [32]u8 { fill: 0 }",
+        "fn ok32(n: isize) -> i32 {",
+        "  val x: i32 = n",
+        "  val y: isize = x",
+        "  return y",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const r32Ok = checkFile(p32Ok, false, undefined, 4);
+    assert.equal(r32Ok.errors, 0, `32 位透明别名正例必须零错误，实得：${JSON.stringify(r32Ok.current.segs.flatMap((s) => s.diagnostics))}`);
+
+    const p32Narrow = join(tmp, "t32_narrow.jn");
+    writeFileSync(
+      p32Narrow,
+      [
+        "fn narrow(n: i64) -> isize {",
+        "  val x: isize = n",
+        "  return x",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const r64Wide = checkFile(p32Narrow, false, undefined, 8);
+    assert.equal(r64Wide.errors, 0, "64 位下 val x: isize = i64 必须零错误");
+    const r32Narrow = checkFile(p32Narrow, false, undefined, 4);
+    const r32Codes = r32Narrow.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(
+      r32Codes.some((c) => c !== null && c.startsWith("E0345")),
+      `32 位下 val x: isize = i64 必须报 E0345，实得：${JSON.stringify(r32Codes)}`,
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // T09：C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端回归（C01–C11）
+  // -------------------------------------------------------------------------
+  runTest("T09 C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端套件（11 项全绿）", () => {
+    const summary = runC99CoreTests(true);
+    assert.equal(summary.failed, 0, `C99-2a core_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
   });
 
   rmSync(tmp, { recursive: true, force: true });

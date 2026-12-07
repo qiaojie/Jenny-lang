@@ -40,6 +40,28 @@ export const INT_RANGES: Readonly<Record<string, readonly [bigint, bigint]>> = {
   u64: [0n, 18446744073709551615n], usize: [0n, 18446744073709551615n],
 };
 
+/** 按目标指针字长展开 isize / usize 透明目标别名（R02 §1；默认 8 字节 64 位） */
+export const targetAliasOf = (n: string, ptrBytes: 4 | 8 = 8): string => {
+  if (n === "isize") return ptrBytes === 4 ? "i32" : "i64";
+  if (n === "usize") return ptrBytes === 4 ? "u32" : "u64";
+  return n;
+};
+
+/** 按目标指针字长取标量字节宽（32 位下 isize/usize 为 4 字节） */
+export const intBytesOf = (n: string, ptrBytes: 4 | 8 = 8): number | undefined => {
+  if (ptrBytes === 4 && (n === "isize" || n === "usize")) return 4;
+  return INT_BYTES[n];
+};
+
+/** 按目标指针字长取整型闭区间范围（32 位下 isize/usize 为 i32/u32 范围） */
+export const intRangesOf = (n: string, ptrBytes: 4 | 8 = 8): readonly [bigint, bigint] | undefined => {
+  if (ptrBytes === 4) {
+    if (n === "isize") return INT_RANGES["i32"];
+    if (n === "usize") return INT_RANGES["u32"];
+  }
+  return INT_RANGES[n];
+};
+
 export const FLOATS: ReadonlySet<string> = new Set(["f32", "f64"]);
 
 export const SCALARS: ReadonlySet<string> = new Set([...Object.keys(INT_BYTES), ...FLOATS]);
