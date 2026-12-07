@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
+| T-20261207-pre-c99-red-majors | C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-pre-c99-red-majors | [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [流水](runs/T-20261207-pre-c99-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -80,6 +80,24 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 eeb03cf4 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261207-pre-c99-red-majors。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
 - **相关产出**：提交 `5ed7bce2`
+
+#### 步骤 5：验收前合并基准并解冲突（1 个文件）（2026-12-07 09:00:20 +09:00）
+
+- **做了什么**：这一步只做了合并：把最新的 develop 合进本单分支，只有问题台账里相邻的两行起了冲突。D381 用本单的版本，因为本单已修好这个问题，状态是“待验收”；D382 用 develop 的版本，因为 develop 修好了表格里一个竖线没转义导致断列的问题。两边改动的代码文件没有重叠，合并后一致性检查、类型检查和 48 项回归全部通过。正式验收结论等主控在这笔合并提交上跑完全量测试后再给。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m45s · 测试耗时 0s · Token 312.8k（in 18 / out 3.5k / think 362 / cache 269.0k） · $0.45 · 10 轮
+- **相关产出**：提交 `9c64a7ea`
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-07 09:26:07 +09:00）
+
+- **做了什么**：三个问题都修到了根上：gc/heap 装视图结构体的漏报改成全部由一处统一检查；带常量参数的泛型结构体上，方法的借用检查不再被跳过；带 ensures 契约的函数返回独占切片时，不再误报借用已释放。我另写了 39 个对抗探针（D381 19 个、D386 17 个、D387 3 个）对照新旧两版：旧版漏放的写法新版全部拦下，正常写法照常运行，开放的红牌问题因此清零。验收中顺带发现两个旧版就有的小问题，已登记 D394、D395，不是这次引入的。其中 D394 需要你定个规则：返回独占切片的函数，契约里能否直接读原容器（检查器放行，但运行时报冲突）。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m29s · 测试耗时 5m15s · Token 12.44M（in 156 / out 75.6k / think 22.5k / cache 12.18M） · $5.42 · 80 轮
+- **相关产出**：提交 `3bf20e91` · [docs/tests/2026-12-07_pre_c99_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_red_majors_acceptance.md) · [docs/tests/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md](../../../tests/2026-12-07_pre_c99_red_majors_acceptance_probes/README.md)（共 67 个探针文件） · [docs/handoff/T-20261207-pre-c99-red-majors.md](../../../handoff/T-20261207-pre-c99-red-majors.md)
+
+#### 步骤 7：合入本地 develop 并关闭（2026-12-07 09:26:10 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（0b0d56ef，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `0b0d56ef`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,13 +105,22 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-pre-c99-red-majors · C99-0 前红牌清零单：关闭 🔴 D381 + 🔴 D386 并顺带收口 🟡 D387
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 58m34s（Agent 47m13s + 测试 11m21s）
-- **累计 Token 与费用**：agy 1.01M · claude 2.06M ($1.64)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h30m（Agent 1h13m + 测试 16m36s）
+- **累计 Token 与费用**：agy 1.01M · claude 14.82M ($7.52)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-pre-c99-red-majors.md) · [交接单](../../../handoff/T-20261207-pre-c99-red-majors.md) · [详细流水](runs/T-20261207-pre-c99-red-majors.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 连带修复 borrow_cfg/build.ts:1697（Pass 2 coreImplId 补齐 canonImplBoundsSuffix）作用于所有 forType 为空且带泛型约束的固有 impl（不止常量泛型），已补非常量泛型反例 E0202-N157 与正例 E0202-P33 验证且全仓 8367 文件 impact_scan 新增接受为 0。
   - 移除 D381 的 inFnWithBody 平行分流后，有体函数签名位与 .jni 及 Lean 4 预言机 mat.heap.opt.dyn 口径完全一致，已同步更新 E0302-N1.jn、E0515-N40.jn（impact_scan 归入内容不同）及 compiler/tests/sema/syntax_tests.ts:579 的断言；skip_gate 原 E0203-container 能力计数随删除 checkViewContainer 归零。
   - D386 同步覆盖 effect_inferencer.ts 常量泛型形参位置对齐与 unifyImplTarget 常量匹配，顺手修复了跨包 ConstRes<4, i64>.drop 效果传导漏报 E0204 的同源缺陷（已由 flow_summary_tests T63 锁定）。
   - 编码期观察到一处与本单无关的既有基线现象：在 trait 默认方法体中调用返回 void 的同 trait 方法（如 fn reset(mut self)）时，decl_check/unprovable.ts 的 fillExtOpaque 会在已接受单文件上触发 E0345/external-without-unloaded-import 跳过（返回非 void 如 i64 则正常），特此告知留待后续 decl_check 排期关注。
+  - 合并解冲突清单：唯一冲突文件 docs/ledger/compiler.md。D381 行取本单版本（状态“待验收”，去向 T-20261207-pre-c99-red-majors），D382 行取基准版本（`T ! (E1 \| AnyError)` 竖线转义修表格断列）；没有撞号，也没有重复行。
+  - 基准侧改动了 compiler/src 下多个文件（gen.ts、borrow_cfg/types.ts、ownership_checker.ts 等），和本单改动的源码文件没有交集，属于自动合并。正式验收时，D381、D386、D387 的修复需要在合并后的提交 9c64a7ea 上重新实测。
+  - 新登记 D394（🟡，基线既有，与 D387 根因独立）：返回 mut []T 的函数若在 ensures 里不经 old 直接读宿主（如 result.len() == self.v.len()），check 零诊断，jrt 却报 EXCLUSIVE_VIOLATION 冲突读；规范 R05 §2.2 没有写明口径，需用户裁定后再决定改检查器还是改 jrt，可用 old(...) 绕开，P-39 SmallVec 契约要注意。
+  - 新登记 D395（🟡，基线既有误拒）：具体常量 impl<T> CB<T, 4> 的方法，用具名常量 CB<i64, K> 或括号表达式 CB<i64, (2 + 2)> 调用时误报 E0339，建议随 P39-1 处理，届时一并核对 borrow_cfg constExprKey 按语法拼键的问题。
+  - 撤回变异 V4：删掉 checkRefCtorInnerBoxable 的同行去重早退后，语料与全量 regress 仍 48/48，只有留出探针 H18 的 E0203 从 1 条变成 3 条；只影响重复诊断条数，不影响接受或拒绝，所以没有退回，已在 todo.md 登记补一条按条数断言的锁死用例。
+  - effect_inferencer.unifyImplTarget 把常量位当通配，效果推导会多给候选边（偏保守），本轮探针未观察到误拒。
+  - 统一归口后顺带消除一处基线误报：泛型形参名遮蔽外层视图结构体时，基线多报的 E0203 不再出现（只剩 E0316）。
+  - 实施方告知的 trait 默认方法调 void 同 trait 方法产生 E0345 能力跳过的现象，验收线没有复核，也还没有登记台账。
+  - 合并解冲突：唯一冲突文件是 docs/ledger/compiler.md，D381 行取本单版本，D382 行取 develop 的竖线转义版本。
 <!-- ORCH:END:human_summary -->
