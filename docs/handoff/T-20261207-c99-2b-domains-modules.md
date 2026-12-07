@@ -247,3 +247,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-08 00:00:30 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-07）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 #1 答复：认可 D402 分两条路径修】依据：R08 §4.1 四分流表里 SharedValue 一行写的是“retain 出的独立值、宿主不锁”；R08 §4.2 末句写明 SharedValue 可自动 retain 为独立新值；R08 §3 第 4 条写明非拥有 SharedValue 进入消费位置时 retain 复制。所以 `some(x)` 作用于 String? / gc? 时，宿主 o 保持 Alive，x 是独立的拥有副本，可以 `own x` 移交。`some(own x)` 按 R08 §4.3 第 2 条整体置 Moved，未移出的 NeedsDrop 分量同步析构，与 jrt 的 consumeMatchHost（jrt.ts:10657）一致。heap? / handle(own)? 是可留空槽的特例，C99 与 jrt 一样标记失活即可，不要另设一套置 null 的语义分支。UniqueMove 载荷的非 own 绑定继续按借用绑定处理，不 retain。
+- 【确认项 #2 答复：认可在 gc_roots.ts 补发 own_move，附约束】gc_roots 补发之后，FnShadowPlan.nullifyPoints 是 own 模式消费宿主的唯一真值源。设计卡 §12.5 B.2 第 2 条里的兜底——“若无 nullifyPoints 但 scrut 关联了局部槽/复合根则按精确槽位清零/摘链”——请删掉。改为：具名宿主有 GC 影子槽或复合根、被 own 模式消费、却查不到对应 own_move 点时，抛 C99CodegenError("GC_OWN_MOVE_NULLIFY_MISSING") 失败关闭。这与上一轮 RR2 去掉后端身份兜底是同一口径；否则撤回 gc_roots 的补发后，C99 会被兜底掩盖。另外请增加一刀撤回变异 M-D402d：撤回 gc_roots 新补的 own_move 生成，M-C（o3 / q1 / one_opt）必须变红，或编译期报 GC_OWN_MOVE_NULLIFY_MISSING。gc_lower_tests.ts 同步补上 match / if is / guard is / while is 四个入口的 own_move 计划锁。
+- 【确认项 #3 答复：基本覆盖，补一处运行期记账闭环】§12.4 A.2 的 consumed* 记账集合目前只用于穷尽单测，请在 finalizeFunctionDef 也做闭环校验：记录本函数实际经过 emitExpr 的 Expr 集合，凡是 tempRootByExpr 的键、或 temp_* 类 directSlots 对应的表达式已被发射却没有锚定到影子槽或复合根的，抛 C99CodegenError("GC_SHADOW_PLAN_UNCONSUMED")。这样 RR1、RR3 这类漏消费在任意程序上都会当场失败关闭，不再只靠单测程序覆盖。对拍矩阵 M-A～M-D 认可。
+- 【补充 1｜returnTransitRoot 与安全点补锁】M-B 里的 returnTransitRoot.kind === "composite"（返回含 gc 的结构体，出口有用户 drop 钩子）请配一刀撤回变异：撤回 `__ret_cr` 挂链后，压力档必须报 GC_AUDIT_MISSED_ROOT 或 UAF。safepoints 的 for_iter 与 user_drop_hook 两类，各至少有一条压力档用例在撤回对应审计插桩后变红。
+- 【补充 2｜编译期守卫自证】在 /tmp 副本上做一次实验：从 FN_SHADOW_PLAN_CONSUMED_KEYS 删掉任意一个键，再给 NullifyReason 临时加一个枚举项，两种情况下 tsc --noEmit（E19）都必须报错。日志记录这一自证结果，证明 FC-13 确实生效。
+- 【补充 3｜不得对 AST 做浅拷贝】§12.3 第 5 条的禁令列入实施后 grep 复核。新增的 emitCondIsChain、deferredOwnBinds、consumeMatchedScrutineeIfOwned 一律以原 AST 节点对象身份查 nullifyByNode / tempSlotByNode / localSlotByNode，不得构造替身节点。
+- 【补充 4｜日志口径修正】§12.8 写“沿用 §8 既有 `<!-- impact-predict: {"added": [], ...} -->`”，与 §8 实际的 ```json impact-predict``` 代码块（expected_new_reject / expected_new_accept / expected_other_change 三个空数组）格式不一致。实施提交时请把这句改为引用 §8 的代码块原文，保持 impact_scan 预测 0 的口径不变。
