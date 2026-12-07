@@ -701,6 +701,12 @@ impl Res {
 pub struct Wrap<T> {
   pub inner: T,
 }
+pub struct Fo<T> {
+  pub v: T,
+}
+pub struct W<T> {
+  pub v: T,
+}
 pub struct Phantom<T> {
   pub tag: i64,
 }
@@ -771,6 +777,82 @@ fn main() -> i64 { return 0 }
     const cycRes = queryDropFlags(parseTypeText("PlainList"), cycEnv);
     assert.equal(cycRes.hasUserDrop, false);
     assert.equal(cycRes.needsRuntimeRelease, true);
+
+    // D397 回归锁（1）：structuralUserDrop 单元形态——同名泛型不同实参 (Fo<i64>, Fo<Res>) 与嵌套 W<W<Res>>
+    // 含纯结构性穿透对照 (Fo<i64>, Fo<gc Res>)，验证防环键按实例区分且不跨兄弟污染
+    const d397UnitCases: readonly {
+      readonly label: string;
+      readonly tyExpr: TypeExpr;
+      readonly coreTy: CoreType;
+      readonly expectDropEff: boolean;
+    }[] = [
+      {
+        label: "(Fo<i64>, Fo<Res>)",
+        tyExpr: parseTypeText("(Fo<i64>, Fo<Res>)"),
+        coreTy: {
+          kind: "tuple",
+          items: [
+            { kind: "name", name: "Fo", args: [{ kind: "name", name: "i64", args: [] }] },
+            { kind: "name", name: "Fo", args: [{ kind: "name", name: "Res", args: [] }] },
+          ],
+        },
+        expectDropEff: true,
+      },
+      {
+        label: "W<W<Res>>",
+        tyExpr: parseTypeText("W<W<Res>>"),
+        coreTy: {
+          kind: "name",
+          name: "W",
+          args: [{ kind: "name", name: "W", args: [{ kind: "name", name: "Res", args: [] }] }],
+        },
+        expectDropEff: true,
+      },
+      {
+        label: "(Fo<i64>, Fo<gc Res>)",
+        tyExpr: parseTypeText("(Fo<i64>, Fo<gc Res>)"),
+        coreTy: {
+          kind: "tuple",
+          items: [
+            { kind: "name", name: "Fo", args: [{ kind: "name", name: "i64", args: [] }] },
+            { kind: "name", name: "Fo", args: [{ kind: "name", name: "<gc>", args: [{ kind: "name", name: "Res", args: [] }] }] },
+          ],
+        },
+        expectDropEff: false,
+      },
+    ];
+    for (const c of d397UnitCases) {
+      const fromExpr = queryDropFlags(c.tyExpr, lowerEnv);
+      assert.equal(fromExpr.hasUserDrop, c.expectDropEff, `D397 TypeExpr hasUserDrop(${c.label})`);
+      assert.equal(fromExpr.structuralUserDrop, true, `D397 TypeExpr structuralUserDrop(${c.label}) 必须为 true`);
+
+      const fromCore = decomposeDropEff(coreTypeToDropQuery(c.coreTy), coreEnv, {
+        tps: new Set(),
+        depth: 0,
+        seen: [],
+        via: [],
+        includeStructural: true,
+      });
+      assert.equal(fromCore.hasUserDrop, c.expectDropEff, `D397 CoreType hasUserDrop(${c.label})`);
+      assert.equal(fromCore.structuralUserDrop, true, `D397 CoreType structuralUserDrop(${c.label}) 必须为 true`);
+    }
+
+    // D397 回归锁（2）：端到端检查器验证验收留出探针 d397_tuple_same_generic.jn 与 d397_struct_same_generic.jn 均报 E0202
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+    const probeDir = join(repoRoot, "docs", "tests", "2026-12-07_c99_0_abi_lower_acceptance_probes");
+    for (const probeName of ["d397_tuple_same_generic.jn", "d397_struct_same_generic.jn"]) {
+      const probePath = join(probeDir, probeName);
+      assert.ok(existsSync(probePath), `D397 探针文件必须存在：${probePath}`);
+      const rep = checkFile(probePath, true);
+      const codes = [
+        ...rep.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "PARSE")),
+        ...rep.paired.map((m) => m.diag.code ?? "PARSE"),
+      ];
+      assert.ok(
+        codes.some((code) => code.startsWith("E0202")),
+        `D397 端到端探针 ${probeName} 必须报 E0202，实得：[${codes.join(", ")}]`,
+      );
+    }
   });
 
   // ---- 5. cleanup.ts：词法 LIFO、跨层退出、drop/own 失活、φ-Join、三步覆写、构造事务与 FC-7/FC-10 ----

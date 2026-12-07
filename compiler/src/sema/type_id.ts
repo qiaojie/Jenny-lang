@@ -247,11 +247,6 @@ export function fieldOrder(fields: readonly { align: number; gc?: boolean }[]): 
     });
 }
 
-/** 用户聚合（struct / 元组 / 枚举变体载荷）的默认布局：按 fieldOrder 重排后顺序摆放。内建类型不走这里。 */
-function evalReorderedLayout(fields: readonly { size: number; align: number; gc?: boolean }[]): { size: number; align: number } {
-  return evalFieldsLayout(fieldOrder(fields).map((i) => fields[i]!));
-}
-
 /** 直接强 gc 指针：`gc T` / `gc? T`（不含 `gc(weak)`、胖指针 `gc fn` / `gc dyn`、内联或容器内的 gc）。 */
 export function isDirectGcPtr(raw: TypeExpr, ctx: TypeQueryContext): boolean {
   const t0 = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
@@ -446,32 +441,38 @@ function layoutFieldSlots(
   return { size: alignUp(at, maxAlign), align: maxAlign, reprC, fields };
 }
 
-/** 算子 6：`enum` —— 最小无符号判别式位宽（V<=256 -> u8, V<=65536 -> u16, V>65536 -> u32，规范-R02 §5 & P-17 §4.4 #6） */
-function evalEnumLayout(
+/** 算子 6 唯一核心公式：`enum` 最小无符号判别式位宽（V<=256 -> u8, V<=65536 -> u16, V>65536 -> u32）与联合体偏移/总尺寸（规范-R02 §5 & P-17 §4.4 #6） */
+function finishEnumLayout(
   variantCount: number,
-  variantPayloads: readonly (readonly { size: number; align: number; gc?: boolean }[])[],
-): { size: number; align: number } {
-  const tagSize = variantCount <= 256 ? 1 : variantCount <= 65536 ? 2 : 4;
-  const tagAlign = tagSize;
-  const hasPayload = variantPayloads.some((vp) => vp.length > 0);
+  hasPayload: boolean,
+  maxPayloadSize: number,
+  maxPayloadAlign: number,
+): {
+  readonly size: number;
+  readonly align: number;
+  readonly tagSize: 1 | 2 | 4;
+  readonly tagAlign: 1 | 2 | 4;
+  readonly tagCType: "uint8_t" | "uint16_t" | "uint32_t";
+  readonly payloadOffset: number;
+} {
+  const tagSize: 1 | 2 | 4 = variantCount <= 256 ? 1 : variantCount <= 65536 ? 2 : 4;
+  const tagCType: "uint8_t" | "uint16_t" | "uint32_t" = tagSize === 1 ? "uint8_t" : tagSize === 2 ? "uint16_t" : "uint32_t";
   if (!hasPayload) {
-    return { size: tagSize, align: tagAlign };
+    return { size: tagSize, align: tagSize, tagSize, tagAlign: tagSize, tagCType, payloadOffset: tagSize };
   }
-  let maxPayloadSize = 0;
-  let maxPayloadAlign = 1;
-  for (const vp of variantPayloads) {
-    if (vp.length === 0) continue;
-    const pl = evalReorderedLayout(vp);
-    if (pl.size > maxPayloadSize) maxPayloadSize = pl.size;
-    if (pl.align > maxPayloadAlign) maxPayloadAlign = pl.align;
-  }
-  const align = Math.max(tagAlign, maxPayloadAlign);
-  const size = alignUp(alignUp(tagSize, maxPayloadAlign) + maxPayloadSize, align);
-  return { size, align };
+  const align = Math.max(tagSize, maxPayloadAlign);
+  const payloadOffset = alignUp(tagSize, maxPayloadAlign);
+  const size = alignUp(payloadOffset + maxPayloadSize, align);
+  return { size, align, tagSize, tagAlign: tagSize, tagCType, payloadOffset };
+}
+
+/** 名义实例防环键（evalLayout / evalStructLayoutDetail / evalEnumLayoutDetail 共用同一键） */
+function namedInstKey(declName: string, args: readonly TypeExpr[], ctx: TypeQueryContext): string {
+  return `${declName}<${args.map((a) => layoutInstKey(a, ctx)).join(",")}>`;
 }
 
 /**
- * struct 物理布局明细（唯一重排与偏移真值源，供 evalStructOffsets 与 lower/layout.ts 共用）。
+ * struct 物理布局明细（唯一重排与偏移真值源，供 evalLayout / evalStructOffsets / lower/layout.ts 共用）。
  */
 export function evalStructLayoutDetail(
   declName: string,
@@ -489,7 +490,7 @@ export function evalStructLayoutDetail(
   const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
   const reprC = hasReprC(st);
   if (fields.length === 0) return { size: 0, align: 1, reprC, fields: [] };
-  const instKey = `${declName}<${args.map((a) => layoutInstKey(a, ctx)).join(",")}>`;
+  const instKey = namedInstKey(declName, args, ctx);
   const nextSeen = new Set(seen);
   nextSeen.add(instKey);
   const items: { name: string; type: TypeExpr; size: number; align: number; gc: boolean }[] = [];
@@ -503,7 +504,7 @@ export function evalStructLayoutDetail(
 }
 
 /**
- * 元组物理布局明细（按 R02 §4 结构体默认规则，含直接强 gc 指针第二排序键）。
+ * 元组物理布局明细（按规范-R02 §4 结构体默认规则，含直接强 gc 指针第二排序键）。
  */
 export function evalTupleLayoutDetail(
   items: readonly TypeExpr[],
@@ -522,7 +523,7 @@ export function evalTupleLayoutDetail(
 }
 
 /**
- * enum 物理布局明细（判别式位宽、各变体按 R02 §4 重排的载荷槽、联合体偏移与总尺寸）。
+ * enum 物理布局明细（唯一判别式位宽、各变体载荷重排与联合体偏移真值源，供 evalLayout 与 lower/layout.ts 共用）。
  */
 export function evalEnumLayoutDetail(
   declName: string,
@@ -537,11 +538,9 @@ export function evalEnumLayoutDetail(
   en.typeParams.forEach((tp, i) => {
     if (args[i] !== undefined) env.set(tp.name, args[i]!);
   });
-  const instKey = `${declName}<${args.map((a) => layoutInstKey(a, ctx)).join(",")}>`;
+  const instKey = namedInstKey(declName, args, ctx);
   const nextSeen = new Set(seen);
   nextSeen.add(instKey);
-  const tagSize: 1 | 2 | 4 = en.variants.length <= 256 ? 1 : en.variants.length <= 65536 ? 2 : 4;
-  const tagCType: "uint8_t" | "uint16_t" | "uint32_t" = tagSize === 1 ? "uint8_t" : tagSize === 2 ? "uint16_t" : "uint32_t";
   const variants: EnumVariantLayoutDetail[] = [];
   let hasPayload = false;
   let maxPayloadSize = 0;
@@ -570,33 +569,17 @@ export function evalEnumLayoutDetail(
     if (detail.align > maxPayloadAlign) maxPayloadAlign = detail.align;
     variants.push({ name: v.name, tagValue: vi, fields: detail.fields, size: detail.size, align: detail.align });
   }
-  if (!hasPayload) {
-    return {
-      size: tagSize,
-      align: tagSize,
-      tagSize,
-      tagAlign: tagSize,
-      tagCType,
-      hasPayload: false,
-      payloadOffset: tagSize,
-      maxPayloadSize: 0,
-      maxPayloadAlign: 1,
-      variants,
-    };
-  }
-  const align = Math.max(tagSize, maxPayloadAlign);
-  const payloadOffset = alignUp(tagSize, maxPayloadAlign);
-  const size = alignUp(payloadOffset + maxPayloadSize, align);
+  const fin = finishEnumLayout(en.variants.length, hasPayload, maxPayloadSize, maxPayloadAlign);
   return {
-    size,
-    align,
-    tagSize,
-    tagAlign: tagSize,
-    tagCType,
-    hasPayload: true,
-    payloadOffset,
-    maxPayloadSize,
-    maxPayloadAlign,
+    size: fin.size,
+    align: fin.align,
+    tagSize: fin.tagSize,
+    tagAlign: fin.tagAlign,
+    tagCType: fin.tagCType,
+    hasPayload,
+    payloadOffset: fin.payloadOffset,
+    maxPayloadSize: hasPayload ? maxPayloadSize : 0,
+    maxPayloadAlign: hasPayload ? maxPayloadAlign : 1,
     variants,
   };
 }
@@ -618,7 +601,7 @@ export function evalStructOffsets(
 /** seen 键按名义实例序列化（台账 D217 扫描：常量实参与数组长度按 CTFE 求值，求不出附带源位置防假递归碰撞） */
 function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
   switch (t.kind) {
-    case "TypeName": return `${t.path.join(".")}<${lastTypeArgs(t).map((a) => layoutInstKey(a, ctx)).join(",")}>`;
+    case "TypeName": return namedInstKey(nomName(t), lastTypeArgs(t), ctx);
     case "TypeConstArg": {
       const n = evalConstTypeQuery(t.expr, ctx);
       if (n !== null) return `#${n}`;
@@ -759,56 +742,15 @@ export function evalLayout(
       }
       const instKey = layoutInstKey(t, ctx);
       if (seen.has(instKey)) return evalFieldsLayout([ptrField]);
-      const st = ctx.structs.get(declName);
-      if (st !== undefined) {
-        const args = lastTypeArgs(t);
-        const env = new Map<string, TypeExpr>();
-        st.typeParams.forEach((tp, i) => {
-          if (args[i] !== undefined) env.set(tp.name, args[i]!);
-        });
-        const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
-        if (fields.length === 0) return evalFieldsLayout([]);
-        seen.add(instKey);
-        const fieldLayouts: { size: number; align: number; gc: boolean }[] = [];
-        for (const f of fields) {
-          const ft = substTypeExpr(f.type, env);
-          const fl = evalLayout(ft, ctx, typeParams, seen);
-          if (fl === null) {
-            seen.delete(instKey);
-            return null;
-          }
-          fieldLayouts.push({ ...fl, gc: isDirectGcPtr(ft, ctx) });
-        }
-        seen.delete(instKey);
-        return hasReprC(st) ? evalFieldsLayout(fieldLayouts) : evalReorderedLayout(fieldLayouts);
+      if (ctx.structs.has(declName)) {
+        const detail = evalStructLayoutDetail(declName, lastTypeArgs(t), ctx, typeParams, seen);
+        return detail !== null ? { size: detail.size, align: detail.align } : null;
       }
-      const en = ctx.enums.get(declName);
-      if (en !== undefined) {
-        const args = lastTypeArgs(t);
-        const env = new Map<string, TypeExpr>();
-        en.typeParams.forEach((tp, i) => {
-          if (args[i] !== undefined) env.set(tp.name, args[i]!);
-        });
-        seen.add(instKey);
-        const variantPayloads: { size: number; align: number; gc: boolean }[][] = [];
-        for (const v of en.variants) {
-          const types = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
-          const vp: { size: number; align: number; gc: boolean }[] = [];
-          for (const pt of types) {
-            const stPt = substTypeExpr(pt, env);
-            const pl = evalLayout(stPt, ctx, typeParams, seen);
-            if (pl === null) {
-              seen.delete(instKey);
-              return null;
-            }
-            vp.push({ ...pl, gc: isDirectGcPtr(stPt, ctx) });
-          }
-          variantPayloads.push(vp);
-        }
-        seen.delete(instKey);
-        return evalEnumLayout(en.variants.length, variantPayloads);
+      if (ctx.enums.has(declName)) {
+        const detail = evalEnumLayoutDetail(declName, lastTypeArgs(t), ctx, typeParams, seen);
+        return detail !== null ? { size: detail.size, align: detail.align } : null;
       }
-      // 兜底：单测未预装载 library/builtin/*.jni 时，按 .jni 同构声明调用 evalFieldsLayout / evalEnumLayout
+      // 兜底：单测未预装载 library/builtin/*.jni 时，按 .jni 同构声明调用 evalFieldsLayout / finishEnumLayout
       if (declName === "str" || declName === "literal" || declName === "String") {
         return evalFieldsLayout([ptrField, ptrField]);
       }
@@ -829,17 +771,19 @@ export function evalLayout(
         return evalFieldsLayout([el, el]);
       }
       if (declName === "Ordering") {
-        return evalEnumLayout(3, [[], [], []]);
+        const r = finishEnumLayout(3, false, 0, 1);
+        return { size: r.size, align: r.align };
       }
       if (declName === "FaultCode") {
-        const n = FAULT_CODE_VARIANTS.length;
-        return evalEnumLayout(n, Array.from({ length: n }, () => []));
+        const r = finishEnumLayout(FAULT_CODE_VARIANTS.length, false, 0, 1);
+        return { size: r.size, align: r.align };
       }
       if (declName === "SlotPut") {
         const arg = lastTypeArgs(t)[0];
         const el = arg !== undefined ? evalLayout(arg, ctx, typeParams, seen) : ptrField;
         if (el === null) return null;
-        return evalEnumLayout(2, [[ptrField], [el]]);
+        const r = finishEnumLayout(2, true, Math.max(ptrField.size, el.size), Math.max(ptrField.align, el.align));
+        return { size: r.size, align: r.align };
       }
       return null;
     }
