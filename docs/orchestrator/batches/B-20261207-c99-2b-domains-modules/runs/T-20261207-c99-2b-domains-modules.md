@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：a346c2b0
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 5h26m（Agent 4h24m + 测试 1h2m）；消耗：agy 4.51M · claude 44.54M ($20.74)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：2a739420
+- 当前阶段：PREFLIGHT（主控预检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h55m（Agent 4h47m + 测试 1h8m）；消耗：agy 4.87M · claude 44.54M ($20.74)
 
 ## 状态迁移
 
@@ -36,11 +36,12 @@
 | 2026-12-08 01:20:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-08 01:38:20 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md |
 | 2026-12-08 01:39:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续修复 |
+| 2026-12-08 02:08:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8bac7a67 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m34s · regress 4m36s · regress --catalog 0s；合计 6m11s
-- verify：通过 @0af80d1b（第 1 次，370.8s；regress 49/49）
+- 自检分步耗时：preflight 1m38s · regress 4m37s · regress --catalog 0s；合计 6m14s
+- verify：通过 @58172055（第 1 次，374.7s；regress 49/49）
 - 预检分步耗时：preflight 11s · regress 4m22s · regress --catalog 0s；合计 4m34s
 - preflight：退出码 0；regress 49/49；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -70,6 +71,8 @@
 - 台账 D402（String? 与 gc? 可空模式 own 移交二次释放）已同步更新总览状态与详情轨迹为“自检通过，待独立验收”，待独立验收确认后关闭。
 - 实施期顺手根治 3 处同源隐患：gc dyn/heap dyn 向下转型改为绑定 gc/heap 指针而非按值浅拷结构体；作用域/临时/异常拆栈复合根改为两遍清退严格遵守先 drop 再摘除；new gc 构造事务改为先锚定临时字段根并分配再消费移入载荷。
 - patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
+- 台账 D403 已同步更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”，待独立验收确认后关闭。
+- patch_census 在 58172055 实测 S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12（较上轮 R=244(+1) 已归零，仅余既有 W+1）。
 
 ## 流程摩擦
 

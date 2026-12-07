@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -219,6 +219,12 @@ Q1=A 要求的两项都已根治：
 - **做了什么**：用户拍板选择 A（resume）：继续修复。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md](decisions/T-20261207-c99-2b-domains-modules_Q3.md)
+
+#### 步骤 25：返工修改（第 4 轮）（2026-12-08 02:08:49 +09:00）
+
+- **做了什么**：台账 D403 已同步更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”，待独立验收复核关闭；patch_census 的 R 增量已从 R=244(+1) 归零至 R=243（W=122(+1) 为既有模式穷尽 switch）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m57s · 测试耗时 6m15s · Token 361.9k（in 279.2k / out 82.7k / think 29.6k / cache 9.51M） · 8 轮
+- **相关产出**：提交 `8bac7a67` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -226,11 +232,11 @@ Q1=A 要求的两项都已根治：
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 5h26m（Agent 4h24m + 测试 1h2m）
-- **累计 Token 与费用**：agy 4.51M · claude 44.54M ($20.74)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 5h55m（Agent 4h47m + 测试 1h8m）
+- **累计 Token 与费用**：agy 4.87M · claude 44.54M ($20.74)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 17 项）**：
+- **需你留意的任务事项（共 19 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
@@ -248,6 +254,8 @@ Q1=A 要求的两项都已根治：
   - 台账 D402（String? 与 gc? 可空模式 own 移交二次释放）已同步更新总览状态与详情轨迹为“自检通过，待独立验收”，待独立验收确认后关闭。
   - 实施期顺手根治 3 处同源隐患：gc dyn/heap dyn 向下转型改为绑定 gc/heap 指针而非按值浅拷结构体；作用域/临时/异常拆栈复合根改为两遍清退严格遵守先 drop 再摘除；new gc 构造事务改为先锚定临时字段根并分配再消费移入载荷。
   - patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
+  - 台账 D403 已同步更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”，待独立验收确认后关闭。
+  - patch_census 在 58172055 实测 S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12（较上轮 R=244(+1) 已归零，仅余既有 W+1）。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加的第二份设计卡（§12）要不要再起一个二级标题；实施方只在 §12.8 用列表写了“无”。我把它与 §7 前已有的“## 待用户裁定项：无”合并视为满足要求，照常放行。
