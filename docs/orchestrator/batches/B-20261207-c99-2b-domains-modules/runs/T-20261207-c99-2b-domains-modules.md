@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：7475f2e8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 4h13m（Agent 3h24m + 测试 49m45s）；消耗：agy 3.99M · claude 37.49M ($17.01)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：b39ed30b
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h4m（Agent 4h8m + 测试 55m56s）；消耗：agy 4.51M · claude 37.49M ($17.01)
 
 ## 状态迁移
 
@@ -32,11 +32,12 @@
 | 2026-12-08 00:08:43 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 编排器修复工作流护栏（04e81ee7）：解除误入 DESIGNING 产生的 Q2，按 Q1 选 A 拨正至 STEP0_IMPL 出结构方案 |
 | 2026-12-08 00:23:31 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8e46566b 并推送 |
 | 2026-12-08 00:25:20 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-08 01:15:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ca71613f |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m5s · regress 5m39s · regress --catalog 0s；合计 7m44s
-- verify：通过 @19e4405c（第 1 次，464.2s；regress 49/49）
+- 自检分步耗时：preflight 1m34s · regress 4m36s · regress --catalog 0s；合计 6m11s
+- verify：通过 @0af80d1b（第 1 次，370.8s；regress 49/49）
 - 预检分步耗时：preflight 12s · regress --catalog 0s；合计 12s
 - preflight：退出码 0；regress 49/49（复用 19e4405c）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -63,6 +64,9 @@
 - R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
 - RR1 同步将 DropStmt 调整为严格遵循 RT-Vol.4 §5“先 drop 再摘除”次序，并将 ValStmt/ForStmt 解构绑定与 Vec.push(own a) 等内建实例/闭包/dyn 调用一并接入 FnShadowPlan.nullifyPoints 与 ownConsumedArgExprs 消费。
 - RR2 将无载荷/记录/元组三类用户枚举变体构造的后端 declKey 兜底统一改为失败关闭断言 C99CodegenError(ENUM_MISSING_DECL_KEY)，实测单独撤回检查器 variantOwnerTypeName 写 declKey 即令 D07/D10 变红。
+- 台账 D402（String? 与 gc? 可空模式 own 移交二次释放）已同步更新总览状态与详情轨迹为“自检通过，待独立验收”，待独立验收确认后关闭。
+- 实施期顺手根治 3 处同源隐患：gc dyn/heap dyn 向下转型改为绑定 gc/heap 指针而非按值浅拷结构体；作用域/临时/异常拆栈复合根改为两遍清退严格遵守先 drop 再摘除；new gc 构造事务改为先锚定临时字段根并分配再消费移入载荷。
+- patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
 
 ## 流程摩擦
 

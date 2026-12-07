@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -184,6 +184,12 @@
 - **做了什么**：这一步实施方按您选的方案 A 交了结构方案，还没改代码。方案把 C99 后端读取 GC 影子计划的方式从“用到哪取哪”改成“9 个字段逐个登记、漏一个就编译不过”，同时把可空值模式解构后重复释放的问题按规范分两种情况根治：不带 own 时复制一份，带 own 时原值作废。我逐条对照了所有权规范和参考解释器，方向和语义都对，所以放行进入编码。附带 7 条补充：其中一条要求共用降级层补上标记后，C99 后端不要再保留自己的兜底清理，缺标记就直接报错，免得又出现两套判断；其余是补撤回实验和测试锁。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m43s · 测试耗时 0s · Token 2.24M（in 26 / out 9.6k / think 4.4k / cache 2.04M） · $2.10 · 14 轮
 - **相关产出**：提交 `7475f2e8` · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 20：返工修改（第 3 轮）（2026-12-08 01:15:32 +09:00）
+
+- **做了什么**：已按 Q1=A 结构方案和第 0 步验收补充完成全部编码、对拍矩阵与自证，代码提交 0af80d1b 已通过主控全量验证（49 项回归全绿、0 预测外影响），文档与台账收口提交为 ca71613f。本次彻底用单一穷尽索引替代了 C99 后端原有的散落影子表，补齐了多实参临时 GC 根、复合返回值跨析构钩子保根和全量安全点审计，并加上编译期与运行期双层防漏消费守卫；同时按规范分两路根治了 D402 可空模式双释放（普通模式对共享类型独立增持保活宿主，own 模式统一失活宿主并清零根），连同顺带查出的三处同源生命周期隐患一并修掉，33 项验收留出探针与 13 项守卫/撤回变异全部通过，现提交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 43m57s · 测试耗时 6m11s · Token 517.8k（in 376.5k / out 141.3k / think 40.7k / cache 38.93M） · 7 轮
+- **相关产出**：提交 `ca71613f` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -191,11 +197,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 4h13m（Agent 3h24m + 测试 49m45s）
-- **累计 Token 与费用**：agy 3.99M · claude 37.49M ($17.01)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 5h4m（Agent 4h8m + 测试 55m56s）
+- **累计 Token 与费用**：agy 4.51M · claude 37.49M ($17.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 14 项）**：
+- **需你留意的任务事项（共 17 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
@@ -210,6 +216,9 @@
   - R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
   - RR1 同步将 DropStmt 调整为严格遵循 RT-Vol.4 §5“先 drop 再摘除”次序，并将 ValStmt/ForStmt 解构绑定与 Vec.push(own a) 等内建实例/闭包/dyn 调用一并接入 FnShadowPlan.nullifyPoints 与 ownConsumedArgExprs 消费。
   - RR2 将无载荷/记录/元组三类用户枚举变体构造的后端 declKey 兜底统一改为失败关闭断言 C99CodegenError(ENUM_MISSING_DECL_KEY)，实测单独撤回检查器 variantOwnerTypeName 写 declKey 即令 D07/D10 变红。
+  - 台账 D402（String? 与 gc? 可空模式 own 移交二次释放）已同步更新总览状态与详情轨迹为“自检通过，待独立验收”，待独立验收确认后关闭。
+  - 实施期顺手根治 3 处同源隐患：gc dyn/heap dyn 向下转型改为绑定 gc/heap 指针而非按值浅拷结构体；作用域/临时/异常拆栈复合根改为两遍清退严格遵守先 drop 再摘除；new gc 构造事务改为先锚定临时字段根并分配再消费移入载荷。
+  - patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加的第二份设计卡（§12）要不要再起一个二级标题；实施方只在 §12.8 用列表写了“无”。我把它与 §7 前已有的“## 待用户裁定项：无”合并视为满足要求，照常放行。
