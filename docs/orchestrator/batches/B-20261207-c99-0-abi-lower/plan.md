@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -124,6 +124,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-0-abi-lower。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m27s
 - **相关产出**：提交 `6e1f29f2`
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-07 13:49:06 +09:00）
+
+- **做了什么**：上次退回的问题已改好：布局计算现在只剩一套公式，我让新旧两版在全量测试里同时跑了两万多次，结果完全一致；上一轮查出的“接受后读已释放内存”的漏洞也有了测试，故意把旧代码放回去，测试会立刻报错。复核时还发现这次改动顺手修好了旧版的一个问题：两个包里有同名类型时，sizeof 会算错（16，正确是 24）。这个问题已登记为 D398，还需要补一个测试来防止它回退。另外，实施方首轮把“已修”的记录误写进了两条无关的问题记录（D344、D345），我已追加更正说明，这两条仍是未修状态。所以这一单可以通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m48s · 测试耗时 2m9s · Token 9.89M（in 74 / out 30.2k / think 8.7k / cache 9.79M） · $3.14 · 38 轮
+- **相关产出**：提交 `d32bb1ec` · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-07 13:49:08 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（5608bd3e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `5608bd3e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -131,11 +143,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h48m（Agent 1h17m + 测试 31m1s）
-- **累计 Token 与费用**：agy 1.53M · claude 12.75M ($8.44)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h58m（Agent 1h25m + 测试 33m10s）
+- **累计 Token 与费用**：agy 1.53M · claude 22.64M ($11.58)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，严格按现行 R04 §2 / R08 §2.6 / placeCanEscape 与核对确认项 1 将 AnyError 与含节点载荷具名 error 归 caller_place 传 const jn_error_t*，无节点载荷 TrivialCopy error 归 callee_copy，留待后续提案勘误）。
   - type_id.ts 3 项同触点显式连带修复（BumpArena 兜底 16B/12B、evalNullableLayoutDetail 改用 nomName、元组/枚举载荷补传 isDirectGcPtr）均为根本修复且 impact_scan 实测 0 变化。
   - 批次新种子 fuzz（seed=983892000, n=3000）健全性缺陷 0/0；报出的 1 条审计缺陷（E0345/E0345-P105.jn 去掉类型标注 [GC_AUDIT_MISSED_ROOT]）已在 merge-base ac0dade6 导出副本同种子逐字 1:1 复现（步数 189958 与统计全同），属基线既有台账 D384，与本单无关。
@@ -143,4 +155,9 @@
   - D343 收口顺带消除了基线健全性漏报 D397（语句临时值同名泛型不同实参漏登记用户 drop 导致 STALE_REF），E0202 触发集按 R08 §3.4 第 9 条方向扩大而非收窄；返工已在 E49 T04 补齐端到端与单元回归锁，D397 台账已更新为已修待独立验收。
   - gc_roots 改按 R04 §5.4 DropEff 判定后不再盲目扫描用户泛型实参，V<R>{ g: gc R } 这类仅经 gc 持有带钩子类型参数的聚合不再算 user_drop_hook 安全点（与非泛型 gc R 及 R13 in_finalizer 规则一致，E44 29/29 且运行无差异）。
   - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，留待后续勘误）；type_id.ts 三项连带修复与 mono.ts 对 ImportCDecl 偏保守单线程置 0 均维持既有告知口径。
+  - 新登记台账 D398（🔴 Major，基线既有）：布局求值的防环键按书写路径拼接，同名异源类型会碰撞，sizeof 算错（探针得 16，应为 24）；本单返工改用唯一名后已消除，待补回归锁后关闭，已在 todo.md 新增后续待办。
+  - 首轮实施提交把 D343 的“已修，待独立验收”轨迹误追加到了 D344、D345 两张卡片；本轮已追加更正子项，两条仍开放，总览行没有受影响（上一轮验收没有发现，属验收线遗漏）。
+  - D343、D397 本轮已验收关闭（根本修复）。
+  - E49 T04 现在直接读 docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/d397_*.jn，这两个探针文件已成为门禁输入，移动或删除会让 E49 变红。
+  - 门禁覆盖面提醒：drop_eff 的结构性投影、param_placement 的 unknown 方向和 D397 只有 E49 能抓到，E49 不能降为可选。
 <!-- ORCH:END:human_summary -->
