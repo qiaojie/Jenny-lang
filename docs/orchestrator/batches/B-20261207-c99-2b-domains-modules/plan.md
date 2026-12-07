@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 编码与自检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261207-c99-2b-domains-modules | claude 撞上额度上限（You've hit your 5-hour limit · resets 6:10pm (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
-| P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +86,11 @@
 - **做了什么**：C99-2b 实施自检通过，待独立验收（代码验证态 41bf339e，文档收口 ab14925f）。已完成 RT-05 new stack（函数级 + 循环级两级水位回拨）、RT-06 BumpArena/arena（安全轨、@safe 直访、pending=1、for KR、PlaceCall、ZST 1B 步长）、RT-07 handle/borrow/Deferred/--strict-handles/rcheck、RT-08 双模式 GC（唯一消费 lowerModuleGc()，MODE=0/1/2/3 物理裁剪、gc dyn/gc fn/KA/KB/复合根/--gc-audit=stress/--golden-events）、多模块 .jni→.h 防火墙与分 TU 编链（移除跨模块裸名回退、补齐 seed_10 全部 10 项与 std/{math,mem}），以及 D79/D138 结构体记录模式根治（E0319-P4/P7 去 skip，FC-10/FC-11 锁死）。提交态实测：orchestrator.ts verify 通过（regress 49/49，E48 16/16，E49 10/10 含 T09 13/13 与 T10 10/10，E43 43 文件 0 违规，E19 tsc 0 错误，--catalog 一致，impact_scan 0 预测外变化，patch_census S=78 F=29 T=5 R=243 W=121 K=47 G=12），E16x spec_corpus --cross-check 3193×5 遍差异 0，fuzz --n 3000 --seed 257757000 健全性缺陷 0/0，M1–M5 五刀撤回变异全数精准变红。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h23m · 测试耗时 21m49s · Token 1.32M（in 996.0k / out 320.2k / think 71.0k / cache 81.89M） · 2 轮
 - **相关产出**：提交 `ab14925f` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 5：主控预检未通过（2026-12-07 20:02:00 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,8 +98,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h2m（Agent 1h40m + 测试 21m49s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h2m（Agent 1h40m + 测试 22m3s）
 - **累计 Token 与费用**：agy 1.72M · claude 2.73M ($1.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 4 项）**：
