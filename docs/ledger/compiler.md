@@ -111,7 +111,6 @@
 - **修法 / 关闭条件**：基准蓝图改用 `jenny_decl` 围栏，或由用户决定基准是否须合规
 - **状态轨迹**：
   - 待处理
-  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。
 
 ### D76
 
@@ -124,8 +123,7 @@
 - **复现**：P-26 复现件 `probes/app`
 - **修法 / 关闭条件**：另开提案（P-26 §9 第 6 项）；P-26 拍板时一并决定排期
 - **状态轨迹**：
-  - 待处理
-  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。（2026-11-12 P-26 附录 C `#6` 确认拆出另案，不并入 P-26 落地切片）
+  - 待处理（2026-11-12 P-26 附录 C `#6` 确认拆出另案，不并入 P-26 落地切片）
 
 ### D78
 
@@ -138,8 +136,7 @@
 - **复现**：撤掉 `externResult` 的记录，`fuzz` 报类型缺陷 6
 - **修法 / 关闭条件**：`rt.extern` 返回外部不透明哨兵，`jrt` 消费时抛 `Unrunnable`，随阶段 4 外部成员实现一并做；做到后删 `externTmps`
 - **状态轨迹**：
-  - 待处理
-  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。（临时措施在用）
+  - 待处理（临时措施在用）
 
 ### D79
 
