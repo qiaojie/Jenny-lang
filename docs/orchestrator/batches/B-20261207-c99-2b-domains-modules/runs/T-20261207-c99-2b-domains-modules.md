@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：53441615
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 6h0m（Agent 4h47m + 测试 1h13m）；消耗：agy 4.87M · claude 44.54M ($20.74)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：21eeb84e
+- 当前阶段：MERGED（已并入 develop）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 6h25m（Agent 5h9m + 测试 1h15m）；消耗：agy 4.87M · claude 56.88M ($24.79)
 
 ## 状态迁移
 
@@ -38,6 +38,7 @@
 | 2026-12-08 01:39:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续修复 |
 | 2026-12-08 02:08:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8bac7a67 |
 | 2026-12-08 02:13:52 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
+| 2026-12-08 02:38:23 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（ba7d5d07，未推送） |
 
 ## 主控实测
 
@@ -45,13 +46,13 @@
 - verify：通过 @58172055（第 1 次，374.7s；regress 49/49）
 - 预检分步耗时：preflight 12s · regress 4m44s · regress --catalog 0s；合计 4m56s
 - preflight：退出码 0；regress 49/49；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m7s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 26s · fuzz --gc-fault 21s；合计 1m57s
-- patch_census：| 合计 | 78 | 29 | 5 | 244（+1） | 122（+1） | 47 | 12 |
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m19s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 28s · fuzz --gc-fault 21s；合计 2m11s
+- patch_census：| 合计 | 78 | 29 | 5 | 243 | 122（+1） | 47 | 12 |
 - impact_scan：可比 8532 个，预测外 0 处
-- fuzz：种子 257757007，健全性缺陷 0/0
-- fuzz_gc_fault：种子 257757008，健全性缺陷 0/0
-- regress --full：49/49（全量复用 PREFLIGHT 在 788148f2 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 257757009，健全性缺陷 0/0
+- fuzz_gc_fault：种子 257757010，健全性缺陷 0/0
+- regress --full：49/49（全量复用 PREFLIGHT 在 53441615 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -74,6 +75,11 @@
 - patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
 - 台账 D403 已同步更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”，待独立验收确认后关闭。
 - patch_census 在 58172055 实测 S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12（较上轮 R=244(+1) 已归零，仅余既有 W+1）。
+- 新登记 D404（🔴，基线既有）：C99 上 `var v: Vec<T>` 写入后 `return v`（不写 own）会二次释放，属 C99-2a 既有问题、与 gc 无关，写法常见，建议优先排期。
+- 新登记 D405（⚪ 能力缺口，基线既有）：C99 对用户 @operator("==")/@operator("[]") 方法调用报 MONO_METHOD_NOT_FOUND，失败关闭。
+- 新登记 D406（🔴，基线既有）：gc_roots.ts 的 mayHitSafepoint 不把用户 ==/!=/[] 算符调用视为安全点，jrt 在 RW12/q1、q2 上报 GC_AUDIT_MISSED_ROOT；C99 当前因 D405 失败关闭而不可达，D405 落地前必须先修 D406。
+- D403 已按卡片描述的范围根治并关闭，用户算符形态的残余由 D406 跟踪；D79/D138/D402/D403 已验收，D399～D401 仍开放。
+- jrt 在默认档跑大循环跨模块探针（RW14，2400 次分配）会超时，与 H08/s1 同属 jrt 性能限制，改 20 轮后压力档通过。
 
 ## 流程摩擦
 

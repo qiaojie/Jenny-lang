@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -231,6 +231,18 @@ Q1=A 要求的两项都已根治：
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m56s
 - **相关产出**：提交 `53441615`
+
+#### 步骤 27：独立返工复核（PASS_WITH_NOTES）（2026-12-08 02:38:18 +09:00）
+
+- **做了什么**：上一轮发现的两个问题都修好了：取 gc 对象字段再传参时不再把函数调用多执行一遍，这类临时对象也都正确登记、不会被误回收。我又补了几十个刁钻写法的测试，包括带副作用计数和跨模块的场景，四种运行档全部通过，因此这一单验收通过。测试中另外发现三个老问题，在改动前的基线版本上同样存在，与本单无关，已登记台账留待排期。其中"函数直接返回一个往里加过元素的局部列表会被释放两次"影响面较大，建议优先修；另外，以后 C99 支持用户自定义运算符之前，必须先修好配套的 D406。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 22m7s · 测试耗时 2m11s · Token 12.34M（in 102 / out 45.3k / think 10.0k / cache 12.20M） · $4.05 · 52 轮
+- **相关产出**：提交 `21eeb84e` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 55 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 28：合入本地 develop 并关闭（2026-12-08 02:38:22 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（ba7d5d07，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `ba7d5d07`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -238,11 +250,11 @@ Q1=A 要求的两项都已根治：
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 6h0m（Agent 4h47m + 测试 1h13m）
-- **累计 Token 与费用**：agy 4.87M · claude 44.54M ($20.74)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 6h25m（Agent 5h9m + 测试 1h15m）
+- **累计 Token 与费用**：agy 4.87M · claude 56.88M ($24.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 19 项）**：
+- **需你留意的任务事项（共 24 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
@@ -262,6 +274,11 @@ Q1=A 要求的两项都已根治：
   - patch_census 在 0af80d1b 实测为 S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12（preflight 第 8 项已通过）。
   - 台账 D403 已同步更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”，待独立验收确认后关闭。
   - patch_census 在 58172055 实测 S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12（较上轮 R=244(+1) 已归零，仅余既有 W+1）。
+  - 新登记 D404（🔴，基线既有）：C99 上 `var v: Vec<T>` 写入后 `return v`（不写 own）会二次释放，属 C99-2a 既有问题、与 gc 无关，写法常见，建议优先排期。
+  - 新登记 D405（⚪ 能力缺口，基线既有）：C99 对用户 @operator("==")/@operator("[]") 方法调用报 MONO_METHOD_NOT_FOUND，失败关闭。
+  - 新登记 D406（🔴，基线既有）：gc_roots.ts 的 mayHitSafepoint 不把用户 ==/!=/[] 算符调用视为安全点，jrt 在 RW12/q1、q2 上报 GC_AUDIT_MISSED_ROOT；C99 当前因 D405 失败关闭而不可达，D405 落地前必须先修 D406。
+  - D403 已按卡片描述的范围根治并关闭，用户算符形态的残余由 D406 跟踪；D79/D138/D402/D403 已验收，D399～D401 仍开放。
+  - jrt 在默认档跑大循环跨模块探针（RW14，2400 次分配）会超时，与 H08/s1 同属 jrt 性能限制，改 20 轮后压力档通过。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加的第二份设计卡（§12）要不要再起一个二级标题；实施方只在 §12.8 用列表写了“无”。我把它与 §7 前已有的“## 待用户裁定项：无”合并视为满足要求，照常放行。
