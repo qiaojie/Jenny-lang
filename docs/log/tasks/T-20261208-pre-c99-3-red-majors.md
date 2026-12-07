@@ -195,7 +195,7 @@
 | **FC-11** | `D405` | C99 `findMonoOperator`（删除 `binaryOpMethodName` 硬编码） | 一元/二元/下标读/下标写/复合赋值与 `ensureEqFn` 统一按 `(concreteSelfKey, lop, arity)` 查 `ctx.mono.operatorFns`；找不到时抛 `C99CodegenError("MONO_OPERATOR_NOT_FOUND", ...)` 失败关闭，绝不猜方法名或滑进标量路径 |
 | **FC-12** | `D405` | C99 `emitUserOperatorCall` 语义完整度 | `e.op === "!="` 必对 `@operator("==")` 返回值取反 `!(...)`；`heap T` 接收者自动解引用一层；按目标方法声明真实形参模态传递 `self`/`mut self`/`own self`/`own arg`；经共用 `emitArgGcGuards` 激活 `KA`/`KB` 守卫 |
 | **FC-13** | `D405` | C99 `emitAssignStmt`（`[]=` 与只读 `self` 复合赋值 `op=`） | `[]=` 仅解析 `path.slice(0, -1)` 宿主指针并触发 `rcheck` / `PlaceCall` / `gc KB write_checkpoint`，调用后释放 `PlaceCall` 守卫；`op=` 单次求值左值地址，调用 `@operator(baseOp)` 后先写新值、刷 GC 影子槽、释放守卫再析构旧值；对非标量且无用户算符的 `op=` 抛 `C99CodegenError` 失败关闭 |
-| **FC-14** | `D396` | 单一入口 `resolveImplTargetType`（`sema/type_subst.ts`）与 `arena_elide.ts` 回调复用边界（R2） | `resolve/`、`module/`、`verify/`、`check_file.ts`、`backend/lower/`、`backend/js/gen.ts`、`backend/c99/` 全部 16 处 `ImplDecl` 消费点统一调用 `sema/type_subst.ts` `resolveImplTargetType`（底层 `expandAliasWithMap`，带 `seen` 防环）；`backend/js/arena_elide.ts` 严守 `jrt_tests.ts:1989-1992` 零 `sema/` / `verify/` 导入边界，经 `gen.ts:622` 注入的同一 `expandAliasFn` 回调（`this.expandType`）共享展开语义，无裸名回退表 |
+| **FC-14** | `D396` | 单一入口 `resolveImplTargetType`（`sema/type_subst.ts`）与 `arena_elide.ts` 回调复用边界（R2） | `resolve/`、`module/`、`verify/`、`check_file.ts`、`backend/lower/`、`backend/js/gen.ts`、`backend/c99/` 全部 16 处 `ImplDecl` 消费点统一调用 `sema/type_subst.ts` `resolveImplTargetType`（底层 `expandAliasWithMap`，带 `seen` 防环）；`backend/js/arena_elide.ts` 严守 `jrt_tests.ts:1989-1992` 零 `sema/` / `verify/` 导入边界，生产路径只经 `gen.ts:622` 注入的 `expandAliasFn` 回调（`this.expandType`）；单测恒等回调时复用文件内既有 `aliasesByKey` / `aliasesByBare` 别名表，且仍受 FC-19 失败关闭兜底 |
 | **FC-15** | `D396` | `decl_rules.ts` 固有 `impl` 别名展开诊断矩阵（零叠报、零漏报） | 本包用户 `struct`/`enum`/`error` 按直接写法现行规则放行；引用构造器（`TypeRef`）仅报 `E0516`；内建名义类型/原语/切片/元组/数组/可空/结果/函数/`dyn` 仅报 `E0513`（对 `TypeDyn`/`TypeResult` 抑制叠报 `E0516`）；`TypeSetAlias`/`BoundAlias`/`Trait` 维持 `E0343` 不叠 `E0513`；循环别名维持 `E0342` 不叠 `E0513`；泛型别名缺实参报 `E0516`；直接写 `impl i64 {}` / `impl mut []T {}` 维持解析期 `E0105` |
 | **FC-16** | `D396` | `module/package.ts` `checkOrphanImpls` 与 `decl_rules.ts:554` | `checkOrphanImpls` 沿跨模块 `TypeAliasDecl` 链展开（防环）后再判包属主，外包名义类型别名固有 `impl` 与外包 `impl Trait for LocalAlias` 均报 `E0513`；`impl BuiltinTrait for Alias`（如 `type V = Vec<i64>; impl Eq for V { fn eq... }`）同展开报单条 `E0513`、不叠 `E0511` |
 | **FC-17** | `D396` | `impl Alias` 与 `impl S` 成员/算符/`drop`/`Eq`/字段重名一致性 | `impl A` 与 `impl S` 同名方法或同算符报 `E0317`；`impl A` 成员与 `S` 字段重名报 `E0317`；`type BoxI = Box<i64>; impl BoxI { fn drop... }` 报 `E0517`；`type E = MyErr; impl E { fn format... }` 报 `E0218`；`impl A { @operator("==") ... }` 与 `impl Eq for S` 报 `E0317` |
@@ -276,11 +276,91 @@
 
 ## 需留意事项（告知）
 
-- **`D404` 影响范围更广于原探针表面现象**：排查确认并非仅 `var Vec` 触发，任何非空 `UniqueMove` 局部（含 `val` 局部、含堆字段结构体、`heap`、`SlotBuf`、及经 `??`/`?`/`catch`/`if`/`match`/可空结果提升隐式移出的局部）都走同一条未失活路径；本设计卡从 `consumeValOwnership` 单一入口根治，并严守不动只读借用绑定。
-- **`D405` 共 5 处同源缺口须同步关闭**：除 `mono.ts` 漏收集外，C99 侧还存在方法名硬编码（`binaryOpMethodName`/`"index"`/`"neg"`）、`!=` 未取反、缺 `[]=` 与只读 `self` `op=`、缺 `own self`/`heap` 脱壳与 `KA`/`KB` 守卫、以及 `recordDerivedTrait` 遇手写 `impl Eq`/`Ord` 直接返回未入队等问题，均已按 `R03 §1.2` 14 算符串 / 15 种形态 + `!=` + `Ord` 全集并入 `MonoProgram.operatorFns` 方案。
-- **`D406` 收窄口径**：已采纳验收线建议将 `typeMayHaveUserEqOrOrd` 收窄为“可能到达用户 `Eq`/`Ord` 代码”，避免对无字段自动合成 `Eq` 枚举徒增无谓安全点与守卫，并在 `E44` 加计划锁；实施时若既有 `E44`/`E48`/`E49` 快照计数因此变化，将逐条记入任务日志。
-- **`D396` 全流水线 17 处消费点（含 R1 新增 5 处）已全部收口**：含 `resolver.ts` 关联常量、`ctfe.ts` 常量校验、`arena_elide.ts`（零新导入复用注入回调 + FC-19 失败关闭）、`gc_cycle_graph.ts`、`check_file.ts` 摘要、以及 `package.ts` `checkOrphanImpls` 与 `decl_rules.ts:554`（实测 `type V = Vec<i64>; impl Eq for V { fn eq... }` 基线 0 诊断放行，展开后报单条 `E0513`）；全仓 8,557 个 `.jn`/`.jni` 实扫零预测外变化。
+- **`D404` 影响范围与同源补强**：除修复原探针 `return var v` 双重释放外，实施在单一入口 `consumeValOwnership` 根治所有非 `SharedValue` 活局部隐式移出，并同源补强 `??`/`?`/`catch` 解包、`ToHeapDyn` 清根、`emitBlock` `outerSlot` 复合根、`Vec.push(localVec)` 隐式移出以及 `emitReturnStmt` 接收 `never` 尾表达式（如 `if flag { return a } else { return b }`）时的 C99 生成错误。
+- **`D405` 全集闭环**：`MonoProgram.operatorFns` 与 `tryFindMonoOperator` 覆盖 `R03 §1.2` 全 14 个 `@operator` 串（15 形态）+ `!=` 取反 + `impl Eq`/`impl Ord`（含复合类型子字段递归入队）+ `[]=` + 只读 `self` 复合赋值 `op=`，原 `binaryOpMethodName` 硬编码猜表已删除。
+- **`D406` 闭世界精确收窄与同源守卫**：`collectManualEqOrdTypes` + `typeMayHaveUserEqOrOrd` 闭世界扫描全 `genFiles`（含 trait 默认 `@operator("==")` 织入与泛型 `impl<T> Eq for W<T>`），未识别类型/防环一律返回 `true`（失败关闭），同时对无字段自动 `Eq` 枚举与 `gc == gc` 指针判等保持零冗余临时根；`gc_guards.ts` 补齐 `IndexExpr` `call_arg_read` 守卫并在 `gen.ts` 与 C99 双侧消费。
+- **`D396` 保留用户同名遮蔽 + 归档诊断净化 + 常量位兜底**：
+  - 保留 `NOMINAL_BUILTIN_TYPES`（如 `SlotBuf`，`H38_user_named_slotbuf_reserved.jn`）无条件报 `E0513`，而对非保留内建宿主名允许模块内用户自定义同名类型（如 `h05_arena_names_five_dims/acme/mod.jn` 的 `pub struct BumpArena` 与 `library/builtin/domains.jni` 自声明），`impact_scan` 全仓 8,557 文件零回归；
+  - 唯一预期内诊断变化：`library/archive/v2.0_std/core/error.jn` 总错由 `123 → 122`（`impl AnyError` 不再与 `E0513` 叠报冗余 `E0516`）；
+  - 同源修复 `gen.ts` `staticPath` 对数组长度常量位（如 `[S.K]i64 { fill: 1 }`，未走 `synth` 写 `e.inst.call.implId`）唯一非泛型固有 `impl` 常量兜底（与 `evalConstExpr` 同口径）。
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 7. 实施结果与提交态实测记录（G4 / G5）
+
+### 7.1 提交记录
+
+- `723d294e` / `5f6f2af0`：第 0 步设计卡 v1 / v2（`claude-acceptance` 审批 `a59b8fec`）
+- `70fdcc55`：`[agy-code] feat(spec+compiler): close D404/D406/D405/D396 red majors and user operators`（4 项实现、规范 `R03`/`R15`、新增 `E0513`/`E0516`/`E0317`/`E44`/`jrt`/`E49` 用例与批次模糊种子 `503446000`）
+- `c19bf114`：`[agy-code] fix(decl_check): preserve user-shadowed builtin names in E0513 and record archive error.jn cascade cleanup`
+- `033ccf36`：`[agy-code] fix(decl_check): keep NOMINAL_BUILTIN_TYPES unconditional E0513 for reserved prelude names`（`verify` 全绿验证基线提交）
+- 文档收口提交：本提交（仅改 `docs/ledger/compiler.md`、`docs/log/tasks/T-20261208-pre-c99-3-red-majors.md`、`docs/handoff/T-20261208-pre-c99-3-red-majors.md`）
+
+### 7.2 修法性质登记（实施 SOP §4.1）
+
+| 台账项 | 修法性质 | 临时措施编号 | 根因解决说明 |
+| :--- | :---: | :---: | :--- |
+| `D404` | **根本解决** | 无 | `emit_expr.ts` `consumeValOwnership` 单一入口对非 `SharedValue` 活局部统一失活原槽并清零 GC 根，并同源收口 `??`/`?`/`catch`/`ToHeapDyn`/`emitBlock` `outerSlot` |
+| `D406` | **根本解决** | 无 | `backend/lower/gc_guards.ts` 单源闭世界 `collectManualEqOrdTypes` + 失败关闭 `typeMayHaveUserEqOrOrd` + `hasUser*` 供 `gc_guards` 与 `gc_roots` 共用，覆盖 `==`/`!=`/`[]`/`[]=`/`op=` |
+| `D405` | **根本解决** | 无 | `mono.ts` `MonoProgram.operatorFns` 经 `core/operator_attr.ts` 单源收集全部 14 串 / 15 形态 + `impl Eq`/`Ord`，C99 删 `binaryOpMethodName` 改经 `tryFindMonoOperator`/`findMonoOperator` 失败关闭分派 |
+| `D396` | **根本解决** | 无 | `sema/type_subst.ts` `resolveImplTargetType` 唯一入口全流水线 16 处 + `arena_elide.ts` 回调复用与 FC-19 失败关闭，同步 `R03 §1.1` 与 `R15` `E0513`/`E0516` |
+
+### 7.3 失败关闭防线（FC-1～FC-21）逐条落点
+
+- **FC-1**：`compiler/src/backend/c99/emit_expr.ts:232-278`（`consumeValOwnership`）
+- **FC-2**：`compiler/src/backend/c99/emit_expr.ts:1100-1114`（`??`）、`2092-2165`（`PropagateExpr`）、`2194-2229`（`CatchExpr`）
+- **FC-3**：`compiler/src/backend/c99/emit_stmt.ts:212-240`（`emitBlock` `outerSlot` 复合根）、`1289-1370`（`emitReturnStmt` 含 `never` 尾返）
+- **FC-4**：`compiler/src/backend/c99/emit_expr.ts:598-622`（`ToHeapDyn` 失活并清 GC 根）
+- **FC-5 / FC-6**：`compiler/src/backend/lower/gc_guards.ts:753-989`（`collectManualEqOrdTypes`、`typeMayHaveUserEqOrOrd`、`hasUserBinaryOperatorInCtx`、`hasUserUnaryOperatorInCtx`、`hasUserIndexTargetInCtx`、`hasUserAssignOpInCtx`）；`compiler/src/backend/lower/gc_roots.ts:470-550, 980-1048`
+- **FC-7**：`compiler/src/backend/lower/gc_roots.ts:535-541, 1143-1185`（`AssignStmt` `stmtMayHitSafepoint` 与 `walkStmt` 共用 `hasUserAssignOpInCtx`）
+- **FC-8**：`compiler/src/backend/lower/gc_guards.ts:1447-1466`（`BinaryExpr`）、`1601-1622`（`IndexExpr`）；`compiler/src/backend/js/gen.ts:4673-4695`；`compiler/src/backend/c99/emit_expr.ts:1376-1408`
+- **FC-9 / FC-10**：`compiler/src/backend/lower/mono.ts:388-445, 871-1035, 1135-1208, 1435-1452`（`operatorIndex`、`resolveAndEnqueueOperator`、`recordDerivedTrait` 复合递归与 `AssignStmt` 入队）
+- **FC-11 / FC-12**：`compiler/src/backend/c99/emit_decl.ts:1144-1198`（`tryFindMonoOperator`、`ensureEqFn`）；`compiler/src/backend/c99/emit_expr.ts:942-949, 1141-1166, 1411-1486, 1695-1705`（删除 `binaryOpMethodName`，`MONO_OPERATOR_NOT_FOUND` 失败关闭，`!=` 取反，自动脱壳，真实形参模态与 `emitArgGcGuards`）
+- **FC-13**：`compiler/src/backend/c99/emit_stmt.ts:496-609`（`emitAssignStmt` `[]=` 前缀单次解析 + 只读 `self` `op=` 3 步覆盖）
+- **FC-14**：`compiler/src/sema/type_subst.ts:188-196`（`resolveImplTargetType`，带可选 `keyFn`）；`compiler/src/backend/js/arena_elide.ts:162-164, 237-279, 360-384`（零 `sema/`/`verify/` 导入）
+- **FC-15 / FC-17**：`compiler/src/verify/decl_check/decl_index.ts:285-350`；`compiler/src/verify/decl_check/decl_rules.ts:544-665`（含 `NOMINAL_BUILTIN_TYPES` 无条件 `E0513` 与用户同名遮蔽保护）
+- **FC-16**：`compiler/src/module/package.ts:1356-1395`（`checkOrphanImpls`）；`compiler/src/verify/decl_check/decl_rules.ts:582-605`
+- **FC-18**：`docs/design/specs/reference/03_traits_and_generics.md:24`、`docs/design/specs/reference/15_diagnostics_registry.md:145,148`（`diag-sync` / `diag-check` 0 漂移）
+- **FC-19**：`compiler/src/backend/js/arena_elide.ts:162-163, 240-266, 513, 667`（`hasUnresolvedDropImpl` / `unresolvedMutSelfMethods` 失败关闭）
+- **FC-20**：`compiler/src/resolve/resolver.ts:238-303, 309-325`（适配 `resolverAliases` 调 `resolveImplTargetType`/`expandAliasWithMap`，零手写链循环）；`compiler/src/verify/decl_check/ctfe.ts:819-825`
+- **FC-21**：`compiler/src/verify/gc/gc_cycle_graph.ts:1048-1052`；`compiler/src/check_file.ts:935-942`
+
+### 7.4 提交态实测结果（全部为实跑数字，基线提交 `033ccf36`）
+
+1. **`node tools/orchestrator.ts verify`（`033ccf36`，总耗时 `397.9s`）**：
+   - **preflight**：全部通过（四大真值源 0 漂移、工作区洁净、临时措施 0 违规、提交格式通过）
+   - **impact_scan**：0 预测外变化（1 处预测内变化：`library/archive/v2.0_std/core/error.jn` 123 → 122 错，系 `impl AnyError` 消除冗余 `E0516` 叠报）
+   - **patch_census（当前树 vs `develop` `484c2a53`）**：`S=79(+1) F=29 T=5 R=243 W=123(+1) K=47 G=12`（`R`/`T`/`K`/`G` 全部 `+0`）
+   - **regress**：**`49/49` 全通过**；`regress --catalog`：**一致**
+2. **单项专项验证**：
+   - `npx --prefix compiler tsc -p compiler/tsconfig.json --noEmit`：**0 错误**
+   - `cd compiler && node tools/lower_import_guard.ts --self-test`：**37/37（0 违规）**
+   - `cd compiler && node src/jenny.ts grammar-check / diag-check / attr-check / builtin-check`：**四方全 0 漂移**
+   - `cd compiler && node tests/lower/gc_lower_tests.ts`：**32/32 通过**（含第 32 项 `D406` 单模块+跨模块闭世界锁+零冗余槽锁）
+   - `cd compiler && node tests/runtime/jrt_tests.ts`：**146 passed**（含第 146 项 `D396` `arena_elide` 别名 `drop`/`mut self` 禁消锁与 `arena_elide` 零 `verify/`/`sema/` 导入锁）
+   - `cd compiler && node tests/c99/domains_modules_tests.ts`：**17/17 通过**（含 `D15` D404 矩阵 ASan+UBSan `live_allocs=0`、`D16` D405+D406 全 14 算符+安全点 jrt stress + C99 默认/压力/ASan `live_allocs=0`、`D17` D396 多级/跨模块/泛型别名+关联常量+`drop` jrt ↔ C99 对拍 `live_allocs=0`）
+   - `cd compiler && node tools/spec_corpus.ts --only E0513 / E0516 / E0317`：**`E0513` 19/19、`E0516` 9/9、`E0317` 42/42 全通**
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`（因触及 `check_file.ts` 必跑）：**3211 条 × 5 遍 + CLI 壳抽检 16 条，差异 `0`**（耗时 `73.9s`）
+3. **原始留出探针复跑**：
+   - `RW11_temp_field_matrix2/{m3,k2,k4}.jn`（C99 Linux ASan+UBSan + `auditAlloc`）：**3/3 PASS（`exit=0`, `live_allocs=0`）**
+   - `RW12_user_op_safepoint/{u_eq,q1_user_index,q2_user_eq,q3_assign_drop,q4_user_eq_plus}.jn`（`jrt` 默认/压力 + C99 默认/压力/ASan）：**5/5 × 5 档全 PASS（`live_allocs=0`）**
+   - `docs/tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs . --only=D`：**`D01`–`D03`/`D10` OK，`D04`–`D09`/`D11`/`D12` 均报单条 `E0513`，`D13` 零诊断且 `jrt` 1/1 通过**
+4. **新种子差分模糊（批次隔离号段 `[503446000, 503447000)`）**：
+   - 登记于 `docs/orchestrator/batches/B-20261208-pre-c99-3-red-majors/fuzz_seeds.json`（`seed=503446000`, `phase="IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 503446000 --show 0`：语料种子 2798、变异体 2047（跳过 953）、参考执行 255065 步、接受 316（干净 226 / 未验证 90）、**健全性缺陷 `0`（内存）/ `0`（类型）、审计缺陷 `0`、不可达语句变多 `0`**
+5. **撤回变异自证（6/6 全部在 `/tmp` `git archive HEAD` 导出副本执行并已清理）**：
+   - **M1（`D404`）**：撤回 `emit_expr.ts` `consumeValOwnership` `sourceLocalAliveFlag = false` → `RW11/m3.jn` C99 ASan 崩溃 `exit=128`（变红）
+   - **M2a（`D406`）**：撤回 `gc_guards.ts` `==`/`!=` 用户算符识别 → `gc_lower_tests` `31 通过，1 失败`（变红）
+   - **M2b（`D406` 跨模块闭世界）**：`collectManualEqOrdTypes` 跳过 `files[0]`（`mkey.jn`）→ `gc_lower_tests` 跨模块锁 `31 通过，1 失败`（变红）
+   - **M3（`D405`）**：撤回 `mono.ts` `resolveAndEnqueueOperator` → `RW12/u_eq.jn` 报 `C99CodegenError: [MONO_OPERATOR_NOT_FOUND]`（变红）
+   - **M4（`D396`）**：撤回 `decl_rules.ts` `resolveImplTargetType` → `spec_corpus --only E0513` 退化为 `run 7/19`（变红）
+   - **M5（`D396` `arena_elide`）**：撤回 `arena_elide.ts` `ImplDecl` 宿主 `this.expandType` → `jrt_tests` #146 报 `AssertionError`（`elidedBorrowEntries` 从 `0` 升至 `2`，变红）
+
+### 7.5 没做 / 交接
+
+- 按交接单 §4 明确未做：未建 `c99_diff.ts`（`E50`）、未回填 L2 基准、未改 `runtime/c99/`、未改全局 `docs/tests/fuzz_seeds.json`、未处理范围外 Minor/结构债。
+- 状态：**🔎 自检通过，待独立验收**（等待 `claude-acceptance` 独立验收与留出探针复核）。
