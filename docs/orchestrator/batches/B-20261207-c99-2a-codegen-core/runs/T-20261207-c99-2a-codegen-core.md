@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：d28fecd5
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h37m（Agent 1h14m + 测试 22m58s）；消耗：agy 1.57M · claude 2.99M ($1.80)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：2e5be91c
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h1m（Agent 1h35m + 测试 25m34s）；消耗：agy 1.57M · claude 15.14M ($7.20)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-07 14:21:44 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-07 15:42:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 43c70540 |
 | 2026-12-07 15:48:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2a-codegen-core |
+| 2026-12-07 16:11:37 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 
 ## 主控实测
 
@@ -25,7 +26,13 @@
 - verify：通过 @b4bf8461（第 2 次，453.3s；regress 49/49）
 - 预检分步耗时：preflight 14s · regress 5m16s · regress --catalog 0s；合计 5m31s
 - preflight：退出码 0；regress 49/49；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m33s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 36s · fuzz --gc-fault 24s；合计 2m36s
+- regress --full：49/49（全量复用 PREFLIGHT 在 d28fecd5 上的实测；E16x --full 本次实跑通过）
+- patch_census：| 合计 | 78 | 29 | 5 | 243（+1） | 121 | 47 | 12 |
+- impact_scan：可比 8512 个，预测外 0 处
+- fuzz：种子 423328001，健全性缺陷 0/0
+- fuzz_gc_fault：种子 423328002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -37,3 +44,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(...)` 断言”和“`.jn` `test` 块”，但现行规范 R05 §2.1/R14 都没有这两样，交接单和规范冲突；实施方在设计卡里按铁律 1 降成故障结构化报告，验收线在 step0_notes 里按“铁律 1 > 交接单”裁断后放行。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求五维留出探针并与 jrt 对拍，但仓库还没有 C99 对 jrt 的逐函数差分工具（E50 c99_diff.ts 留给 C99-3）；验收线临时写了 harness/jrt_vals.ts 和 diff.sh 绕过，已随探针入库。
