@@ -1,0 +1,77 @@
+enum Msg { Flag(bool?), Pair(i64, bool?), Empty }
+struct Rec { pub a: bool?, pub b: i64 }
+fn flip(x: bool?) -> bool? {
+    if x is some(v) { return !v }
+    return null
+}
+fn tri(x: bool?) -> i64 {
+    return match x {
+        some(true) -> 1
+        some(false) -> 2
+        null -> 3
+    }
+}
+fn gen_is_null<T: NonView>(x: T?) -> i64 { if x == null { return 1 }; return 0 }
+fn p_param_return() -> i64 {
+    val a: bool? = null
+    val b: bool? = true
+    return tri(flip(a)) * 100 + tri(flip(b)) * 10 + tri(flip(false))
+}
+fn p_generic_t_opt() -> i64 {
+    val a: bool? = null
+    val b: bool? = false
+    return gen_is_null<bool>(a) * 10 + gen_is_null<bool>(b)
+}
+fn p_enum_payload() -> i64 {
+    val xs = [3]Msg { Msg.Flag(null), Msg.Pair(4, true), Msg.Flag(false) }
+    var r: i64 = 0
+    for m in xs {
+        r = r * 10 + match m {
+            Msg.Flag(null) -> 1
+            Msg.Flag(some(v)) -> if v { 2 } else { 3 }
+            Msg.Pair(n, some(true)) -> n
+            Msg.Pair(_, _) -> 8
+            Msg.Empty -> 9
+        }
+    }
+    return r
+}
+fn p_struct_eq_hash() -> i64 {
+    val a = Rec { a: null, b: 1 }
+    val b = Rec { a: null, b: 1 }
+    val c = Rec { a: false, b: 1 }
+    var r: i64 = 0
+    if a == b { r += 1 }
+    if a != c { r += 10 }
+    return r * 10000000000 + a.hash().as<i64>() % 1000000 + c.hash().as<i64>() % 1000
+}
+fn p_eq_literal() -> i64 {
+    val a: bool? = true
+    val b: bool? = null
+    var r: i64 = 0
+    if a == true { r += 1 }
+    if b != false { r += 10 }
+    if b == null { r += 100 }
+    return r
+}
+fn p_heap_closure() -> i64 {
+    val h: heap Rec = new heap Rec { a: null, b: 2 }
+    val x: bool? = false
+    val f = fn[copy x]() -> i64 { if x is some(v) { if v { return 1 }; return 2 }; return 3 }
+    var r: i64 = f()
+    if (*h).a == null { r += 10 }
+    return r
+}
+fn p_vec_set() -> i64 {
+    var v: Vec<bool?> = Vec.new()
+    v.push(true)
+    v.push(true)
+    v[0] = null
+    var r: i64 = 0
+    for x in v { r = r * 10 + tri(x) }
+    return r
+}
+fn p_tuple_hash() -> i64 {
+    val t: (bool?, i64, bool?) = (null, 3, true)
+    return t.hash().as<i64>()
+}

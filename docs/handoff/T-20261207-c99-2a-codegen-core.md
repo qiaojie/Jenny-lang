@@ -222,3 +222,11 @@
   - `tsc --noEmit` + `E40`/`E43`/`E37`：**0 错误 / 0 违规**；`core_tests.ts` **13/13（9.111s）**、`E49` **9/9**；
   - 复核留出探针 `h15_boolopt`、`h17_niche`、`h18_gm`、`h13_rework`、`h16_bomain`（共 30 函数）在 `--release`（clang `-O2`）与 `--sanitize=undefined` 双档全部通过、与 jrt 逐项一致、零 UBSan 告警且 `live_allocs == 0`。
 - **需留意事项 / 流程摩擦**：无新增。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线**：`claude-acceptance`，2026-12-07；第 2 轮复核对象 `12e05dcc`（返工提交 `9c5921c1`，按用户决策 Q1 = A 修 R1）；报告 [`2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md)
+- **R1**：`bool?` 的 C 承载类型改为 `uint8_t`，属根本修复。原探针与新增 8 个邻近位置探针在默认档、clang `-O2`、gcc `-O2`、ASan+UBSan、32 位下全部与 jrt 一致；撤回变异 MR4 / MR5 均使新锁 C13 精准变红
+- **门禁**：regress 49/49、impact_scan 0 预测外、fuzz `423328005`/`423328006` 0/0、core_tests 13/13
+- **收尾**：D398 台账追加“已验收（根本）”，总览改为已验收；`todo.md` 勾选 D398 回归锁与 C99-2a 两条待办

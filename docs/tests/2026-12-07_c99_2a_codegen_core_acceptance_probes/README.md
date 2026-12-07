@@ -27,3 +27,7 @@ bash ../docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/harness/diff
 - `local/h18_gm.jn`：泛型方法的两种实例化、关联常量。
 
 `harness/diff.sh` 已改为按脚本所在目录定位 `jrt_vals.ts`（首轮写死了 `/tmp` 路径）。
+
+## 第 2 轮复核新增（2026-12-07，报告 [`../2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../2026-12-07_c99_2a_codegen_core_acceptance_rework2.md)）
+
+- `local/h19_boolopt2.jn`：`bool?` 出现在形参 / 返回值、泛型 `T?`（T=bool）、枚举载荷（含 `some(true)` 嵌套模式）、结构体自动 `Eq`/`Hash`、与字面量 `== true`/`!= false` 比较、heap 结构体字段、闭包 `copy` 捕获、`Vec<bool?>` 下标赋值、元组哈希等位置。在默认档、`--release`、`--sanitize=address,undefined` 下运行（32 位下 `v[0]` 的 i64 下标会按规范报 E0345，只用于 64 位）。
