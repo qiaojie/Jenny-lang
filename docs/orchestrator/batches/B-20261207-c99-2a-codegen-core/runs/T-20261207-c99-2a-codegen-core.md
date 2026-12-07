@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：c1934260
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h16m（Agent 2h32m + 测试 43m58s）；消耗：agy 2.67M · claude 24.06M ($10.16)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：82664c49
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h28m（Agent 2h41m + 测试 46m50s）；消耗：agy 2.67M · claude 27.75M ($11.44)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-12-07 17:15:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-07 17:31:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e2baab90 |
 | 2026-12-07 17:32:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2a-codegen-core |
+| 2026-12-07 17:44:17 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（381e4100，未推送） |
 
 ## 主控实测
 
@@ -32,13 +33,13 @@
 - verify：通过 @9c5921c1（第 1 次，458.9s；regress 49/49）
 - 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
 - preflight：退出码 0；regress 49/49（复用 9c5921c1）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m39s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 33s · fuzz --gc-fault 21s；合计 2m36s
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m34s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 35s · fuzz --gc-fault 40s；合计 2m52s
 - patch_census：| 合计 | 78 | 29 | 5 | 243（+1） | 121 | 47 | 12 |
 - impact_scan：可比 8512 个，预测外 0 处
-- fuzz：种子 423328003，健全性缺陷 0/0
-- fuzz_gc_fault：种子 423328004，健全性缺陷 0/0
-- regress --full：49/49（全量复用 PREFLIGHT 在 041c5a6c 上的实测；E16x --full 本次实跑通过）
+- fuzz：种子 423328005，健全性缺陷 0/0
+- fuzz_gc_fault：种子 423328006，健全性缺陷 0/0
+- regress --full：49/49（全量复用 PREFLIGHT 在 9c5921c1 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -48,6 +49,11 @@
 - `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
 - 本轮返工修复了顺带暴露的 PatternWildcard 丢弃纯表达式求值副作用问题（如 val _ = -a），确保算术溢检与副作用在通配丢弃位置恒定执行。
 - 将 emit_expr.ts 的整型有符号/无符号算术、移位与一元取负统一收口委派至 emit_decl.ts 预置内联原语作为唯一真值源，消除重复逻辑并使撤回变异 MB 精准击中。
+- 本单关闭 D398（🔴 Major）：台账追加“已验收（根本）”，总览改为已验收；todo.md 已勾选 D398 回归锁与 C99-2a 两条待办。
+- 多模块调用（dep.sum(...)、两模块同名私有函数）仍以内部错误码失败关闭，没有提示“留待 C99-2b”；属 C99-2b 范围，C99-2b 接手时需要知情。
+- 栈闭包 own 捕获没有 jrt 预言机（jrt 报 unrunnable），C99 侧只能靠手算值加 live_allocs 审计验证，C99-3 做 c99_diff 时需要知情。
+- tryFindMonoMethod 在找不到精确匹配时仍回落到 cands[0]，属于启发式选择；三轮探针都没有触发错配，建议后续收紧。
+- jenny test 默认后端是 c99（jenny run 仍默认 js），在没有 C 编译器的环境里 jenny test 默认会失败。
 
 ## 流程摩擦
 

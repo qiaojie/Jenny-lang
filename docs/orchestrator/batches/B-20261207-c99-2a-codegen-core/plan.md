@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -132,6 +132,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 9c5921c1 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261207-c99-2a-codegen-core。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `c1934260`
+
+#### 步骤 13：独立返工复核（PASS_WITH_NOTES）（2026-12-07 17:44:13 +09:00）
+
+- **做了什么**：按您选的方案 A，实施方把可空布尔值 `bool?` 在 C 里的存储类型从 bool 改成了一个字节的整数，未定义行为从根上消除了。我在调试编译、clang 和 gcc 优化编译、内存与未定义行为检查器、32 位五种编译方式下复测，原来算错的用例全部和参考解释器一致；另外新写了 8 个场景（函数传参、枚举里装 `bool?`、结构体比较和哈希等），结果也都一致。把修复撤掉后新加的测试会立刻报错，说明测试确实锁住了这个问题。三轮下来首轮的 12 项和这次的 1 项都已解决，本单验收通过，D398 也一并关闭；剩下几条是留给后续 C99-2b、C99-3 的提醒，不影响合入。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m56s · 测试耗时 2m53s · Token 3.69M（in 24 / out 13.0k / think 1.4k / cache 3.64M） · $1.28 · 13 轮
+- **相关产出**：提交 `82664c49` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/local/h19_boolopt2.jn) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 14：合入本地 develop 并关闭（2026-12-07 17:44:15 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（381e4100，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `381e4100`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,17 +151,22 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h16m（Agent 2h32m + 测试 43m58s）
-- **累计 Token 与费用**：agy 2.67M · claude 24.06M ($10.16)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h28m（Agent 2h41m + 测试 46m50s）
+- **累计 Token 与费用**：agy 2.67M · claude 27.75M ($11.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 交接单 §3.3 提及的 `=> fault(...)` 与 `.jn` 内 `test` 块不属现行文法（R14 / rd_parser.ts:362），已按第 0 步核对补充确认项 1 严守铁律 1 不臆造新语法，仅支持 `.jni` `jenny_test` 三种现行形态并通过单层 `setjmp` 壳结构化报告 `fault(<FaultCode>)`（与 jrt `TestOutcome.kind === "fault"` 同口径）。
   - `compiler/src/verify/decl_check/operators.ts` 仅存在未使用的 `INT_RANGES` 导入，32 位下无影响；其余全部 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst`）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，64 位默认行为逐比特不变。
   - 本单改动了敏感入口 `check_file.ts` 与 `jenny_cli.ts`，已补跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，差异 0）及批次新种子 `423328000` 3000 样本差分模糊（健全性缺陷 0/0）。
   - `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
   - 本轮返工修复了顺带暴露的 PatternWildcard 丢弃纯表达式求值副作用问题（如 val _ = -a），确保算术溢检与副作用在通配丢弃位置恒定执行。
   - 将 emit_expr.ts 的整型有符号/无符号算术、移位与一元取负统一收口委派至 emit_decl.ts 预置内联原语作为唯一真值源，消除重复逻辑并使撤回变异 MB 精准击中。
+  - 本单关闭 D398（🔴 Major）：台账追加“已验收（根本）”，总览改为已验收；todo.md 已勾选 D398 回归锁与 C99-2a 两条待办。
+  - 多模块调用（dep.sum(...)、两模块同名私有函数）仍以内部错误码失败关闭，没有提示“留待 C99-2b”；属 C99-2b 范围，C99-2b 接手时需要知情。
+  - 栈闭包 own 捕获没有 jrt 预言机（jrt 报 unrunnable），C99 侧只能靠手算值加 live_allocs 审计验证，C99-3 做 c99_diff 时需要知情。
+  - tryFindMonoMethod 在找不到精确匹配时仍回落到 cands[0]，属于启发式选择；三轮探针都没有触发错配，建议后续收紧。
+  - jenny test 默认后端是 c99（jenny run 仍默认 js），在没有 C 编译器的环境里 jenny test 默认会失败。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(...)` 断言”和“`.jn` `test` 块”，但现行规范 R05 §2.1/R14 都没有这两样，交接单和规范冲突；实施方在设计卡里按铁律 1 降成故障结构化报告，验收线在 step0_notes 里按“铁律 1 > 交接单”裁断后放行。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求五维留出探针并与 jrt 对拍，但仓库还没有 C99 对 jrt 的逐函数差分工具（E50 c99_diff.ts 留给 C99-3）；验收线临时写了 harness/jrt_vals.ts 和 diff.sh 绕过，已随探针入库。
