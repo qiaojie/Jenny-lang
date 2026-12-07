@@ -644,9 +644,68 @@
   1. 请确认 **`D402` 的双路径语义区分**（§12.1 #3 与 §12.5 表 B.1）：台账 `D402` 初步建议曾概括为“使被测可空槽失效”，经核对 `R08 §4.1`/`§4.3` 与 `jrt` 实测，`some(own x)` 确实应使宿主 `o` 失效并清零影子槽，但 **`some(x)`（不带 `own`）作用于 `SharedValue`（`String?`、`gc?`）时宿主 `o` 必须保持 `Alive`、由 `bindPatternLocal` 按 `R08 §4.1` retain 出独立拥有副本**（已实测 `if o is some(x) { takes(own x) }; if o is some(y) { ... }` 在 `check` 0 诊断且 `jrt` PASS）。二者合并根治全部 `RW06/o1–o5, q1–q3` 与 `RW07/one_opt.jn`，且不会误伤 `some(x)` 后继续使用 `o` 的合法程序。
   2. 请确认 **`gc_roots.ts` 补发模式 `own_move` 死槽清零点**（§12.2 第 4 行）：为 `MatchExpr` / `IfExpr` / `GuardStmt` / `WhileStmt` 中含 `own` 模式消费具名宿主的情况补发 `nullifyPoints(own_move)`，使 `FnShadowPlan.nullifyPoints` 成为全部 `own_move` 的单一真值源（不改 `FnShadowPlan` 接口签名，对 `backend/js/gen.ts` 零破坏）。
   3. 请确认 **§12.4 A.2 双层穷尽守卫与 §12.7 对拍矩阵范围** 是否完全覆盖 Q1=A 与验收红线要求。
-- **影响预测（`impact-predict`）**：本单不改动任何前端检查规则或诊断码，`impact_scan` 预测增量仍为 **0**（沿用 §8 既有 `<!-- impact-predict: {"added": [], "removed": [], "changed": []} -->`）。
+- **影响预测（`impact-predict`）**：本单不改动任何前端检查规则或诊断码，`impact_scan` 预测增量仍为 **0**（沿用 §8 既有 ` ```json impact-predict``` ` 代码块：`expected_new_reject` / `expected_new_accept` / `expected_other_change` 三个空数组）。
 - **需留意事项（告知）**：
   - 本步仅提交结构设计卡文档，未改动任何编译器源码、运行时源码或测试文件；
   - 进入编码实施（`IMPLEMENTING`）前将等待 `claude-acceptance` 第 0 步核对意见；
   - 编码完成后将按交接单要求跑完 `node tools/orchestrator.ts verify`（含 `regress --full`、`preflight`、`impact_scan`、`patch_census`）与上述 5 刀撤回变异自证，再交独立验收。
 - **流程摩擦**：无。
+
+---
+
+## 13. 第 3 次返工（Q1=A 结构方案）实施记录与提交态实测（2026-12-08）
+
+对应用户裁定 Q1=A（[`T-20261207-c99-2b-domains-modules_Q1.md`](../../orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md)）、第 0 步设计卡 §12 与验收线第 0 步核对补充（`7475f2e8`）。
+
+### 13.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 实施项 | 变更文件 | 修法性质 | 摘要 |
+| :---: | :--- | :---: | :--- |
+| **FnShadowPlan 逐字段穷尽消费与双层守卫（RR3 + FC-13/14/15/18）** | `compiler/src/backend/c99/{context.ts,emit_gc.ts,emit_expr.ts,emit_stmt.ts,emit_domains.ts,index.ts,types.ts}` | 根本解决 | ① 以单一 `C99ShadowPlanIndex`（`compileShadowPlanIndex`）替代旧 4 张并行表（`gcShadowSlotMap`/`gcDirectSlotByNode`/`gcNullifyByNode`/`gcCompRootSlots`），编译期经 `FN_SHADOW_PLAN_CONSUMED_KEYS: Readonly<Record<keyof FnShadowPlan, true>>` + 5 组枚举 `assertNeverShadow` 锁死（`FC-13`），越界引用抛 `GC_SHADOW_PLAN_INVALID_REF`（`FC-14`）；② `finalizeFunctionDef` 新增 `verifyShadowPlanClosure` 运行期闭环校验，凡已过 `emitExpr` 的 `tempRootByExpr` 未锚定即抛 `GC_SHADOW_PLAN_UNCONSUMED`；③ `emitExpr`/`emitExprWithArenaParent` 统一接入 `anchorTempRootIfPlanned` 锚定 `temp_arg`/`temp_recv`/`temp_ctor_field`/`temp_host`（含非拥有临时槽 `tempShadowCleanups` 清理），`emitTempDropsSince` 与异常拆栈 `frameCleanupFnName` 均按 RT-Vol.4 §5 先 drop 再置影子槽 `NULL`；④ `emitReturnStmt` 补齐 `returnTransitRoot.kind === "composite"`（`__ret_slot` 复合根以 `scopeDepth=-1` 挂入清理帧，跨出口用户 `drop` 钩子保活且拆栈安全）；⑤ `emitForStmt` 与 `DropStmt`/`AssignStmt`/`emitScopeExitDrops` 接入 `for_iter` 与 `user_drop_hook` 安全点审计（`emitGcSafepointAuditForNode`/`emitGcUserDropSafepointAudit`），`emitGcGuardEnterSlot` 同步绑定 `temp_ka_guard` 槽位；⑥ `emitNewGcExpr` 修正构造事务顺序为“先求值载荷锚定 `temp_ctor_field` → 审计 → `__jn_gc_alloc` → 消费移入”，消除分配间隙未保根隐患；⑦ 实施期 `user_drop_hook` 压力档审计顺带查出并根治 **RT-Vol.4 §5 复合根 LIFO 摘链顺序缺陷**：在 `emitScopeExitDrops`/`emitTempDropsSince`/`frameCleanupFnName` 改为两遍清退（先 drop 宿主槽并紧随其后摘除该槽绑定的复合根，第二遍再摘独立复合根），彻底消除提前摘链引发的 `GC_AUDIT_MISSED_ROOT` |
+| **D402 全形态根治（`R08 §4.1`/`§4.3` + FC-16/17 + `gc_roots` 唯一真值源）** | `compiler/src/backend/lower/gc_roots.ts`, `compiler/src/backend/c99/{emit_pat.ts,emit_expr.ts,emit_stmt.ts}` | 根本解决 | ① `gc_roots.ts` 为 `MatchExpr`/`IfExpr`/`GuardStmt`/`WhileStmt`/`ValStmt` 中消费型 `own` 模式补发 `nullifyPoints(own_move)`；② `emit_pat.ts` `bindPatternLocal` 完整实现 `R08 §4.1` 四分流（`SharedValue` 非 `own` 模式 retain 出独立拥有副本并绑定 `FnShadowPlan` 影子槽/复合根，宿主 `o` 保持 `Alive`；`UniqueMove` 非 `own` 保持借用绑定），且将全部可反驳拥有槽初始化包裹在 `if (matchVar)` 内（`FC-16`），顺带修复 `gc dyn`/`heap dyn` 向下转型绑定类型（保留 `gc`/`heap` 指针而非按值浅拷结构体）；③ `emitIfExpr`/`emitGuardStmt`/`emitWhileStmt`/`emitMatchExpr` 统一接入 `&&` 链条件窄化、守卫/合取链延迟 `own` 升级（`promoteDeferredOwnBinds`）与 `consumeMatchedScrutineeIfOwned`（无后端兜底：MODE=3 下具名宿主有 GC 根却缺 `own_move` 点立即抛 `C99CodegenError("GC_OWN_MOVE_NULLIFY_MISSING")`）；④ `emitMonoFnCall`/`emitIndirectFnCall`/`dyn`/内建实例调用加固非拥有 `SharedValue` 传入 `own` 形参时的安全点前增持与移交后 `tempShadowSlotIdx`/`tempCompRootSlotId` 同步清零 |
+| **永久回归锁与压力档对拍矩阵（M-A～M-D）** | `compiler/tests/lower/gc_lower_tests.ts`, `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | ① `gc_lower_tests.ts` 新增第 30 项锁（`match`/`if is`/`guard is`/`while is` 的 `own_move` 死槽清零点 + 非 `own` 不误生成）；② `domains_modules_tests.ts` 新增 `D11`（9 字段穷尽守卫、`RW05` `c1`/`c3`/`c4`/`e3` 3000 轮可追踪循环、`temp_recv`/`temp_ctor_field`/`temp_host`、`returnTransitRoot` direct+composite、`for_iter`/`user_drop_hook` 28/28 100% 安全点覆盖）、`D12`（`D402` 全形态矩阵：10+ 场景含 `String?`/`gc?`/`heap?`/`Result`/`NonZeroDrop? = null`/`R08 §4.1` 覆写宿主不锁、`if`/`if&&`/`match(guard 真假)`/`guard`/`while`，`jrt` + C99 `--gc-audit=stress` + `ASan/UBSan`）、`D13`（`RW01` + `RW07` 全矩阵 `jrt` + C99 stress 对拍与 `fn[own t]` 锁） |
+
+### 13.2 提交记录
+
+- `8e46566b`：`[agy-code] docs(tasks): add Q1-A Step 0 structural design card for FnShadowPlan exhaustive consumption and D402`（第 0 步结构设计卡）
+- `7475f2e8`：`[claude-acceptance] docs(handoff): 第 0 步核对补充（PASS_WITH_NOTES）`
+- `0af80d1b`：`[agy-code] fix(c99): exhaustive FnShadowPlan consumption, guards, temp roots, and D402 across all pattern shells`（代码与单测最终验证提交态）
+
+### 13.3 提交态实测验证（基线提交 `0af80d1b`）
+
+1. **主控全量验证 `node tools/orchestrator.ts verify`**（提交 `0af80d1b`，耗时 370.8s，已由主控入账）：
+   - **`regress`**：**49 / 49 全绿**
+   - **`regress --catalog`**：一致
+   - **`preflight`**：通过（第 6 项 `impact_scan` **0** 预测外变化；第 8 项 `patch_census`：`S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12`；第 9 项 `formal/` 未触及跳过）
+2. **局部套件、类型检查与全量留出探针实测**：
+   - `cd compiler && npx tsc --noEmit`：**0 错误**
+   - `node compiler/tests/lower/gc_lower_tests.ts`：**30 / 30 通过**（0 失败）
+   - `node compiler/tests/c99/core_tests.ts`：**13 / 13 通过**（0 失败）
+   - `node compiler/tests/c99/domains_modules_tests.ts`：**13 / 13 通过**（0 失败，含新增 `D11`–`D13`）
+   - 验收留出探针复核（`RW01` 8 项 + `RW05` 4 项 + `RW06` 8 项 + `RW07` 8 项全量 `--gc-audit=stress --rt-audit=alloc` + `RW05/e3` 默认 `cyclic` + `RW06/{q1,q2,o1,o3}` `ASan+UBSan`）：**33 / 33 全部通过**（0 失败）
+3. **显式 `grep` 核对与零 AST 浅拷贝复核（§12.3 + 核对补充 3）**：
+   - 旧并行表 `gcShadowSlotMap|gcDirectSlotByNode|gcNullifyByNode|gcCompRootSlots|buildShadowSlotMap|buildDirectSlotByNodeMap|buildNullifyByNodeMap`：**0 残留**；
+   - AST 浅拷贝排查：`compiler/src/backend/c99/` 仅存既有 2 处非 AST/非 plan 键复制（`context.ts:1098` `ReturnSpec`、`emit_expr.ts:2698` `ParamAbi`），新增 `emitCondIsChain` / `deferredOwnBinds` / `consumeMatchedScrutineeIfOwned` **0 处 AST 浅拷贝**。
+4. **编译期守卫自证 + 11 刀撤回变异自证（全部在 `/tmp` 导出副本独立执行并已彻底清理，13 / 13 命中，0 漏网）**：
+   - **CT-1**（从 `FN_SHADOW_PLAN_CONSUMED_KEYS` 删除 `tempRootByExpr`）：`tsc --noEmit` `exit=2`（`TS2741: Property 'tempRootByExpr' is missing...`）✅
+   - **CT-2**（给 `NullifyReason` 临时新增枚举项 `"synthetic_probe"`）：`tsc --noEmit` `exit=2`（`TS2345: Argument of type '"synthetic_probe"' is not assignable to parameter of type 'never'`）✅
+   - **M-RR3a-guard**（撤回 `tempSlotByNode` 锚定但保留 `emittedExprs` 记账）：`exit=1`，命中 `D04` & `D11`（`C99CodegenError: [GC_SHADOW_PLAN_UNCONSUMED]`）✅
+   - **M-RR3a-runtime**（整体绕开 `anchorTempRootIfPlanned`）：`exit=1`，命中 `D11` 默认 `cyclic`（`gc UAF on DEAD object`）与 `D13` stress（`GC_AUDIT_MISSED_ROOT`）✅
+   - **M-RR3b**（撤回 `emitTempDropsSince` 临时影子槽置 `NULL`）：`exit=1`，命中 `D11` stress（`GC_AUDIT_DANGLING_ROOT`）✅
+   - **M-RR3c**（撤回 `returnTransitRoot.kind === "composite"` 的 `__ret_slot` 复合根挂链）：`exit=1`，命中 `D11` 默认 `cyclic`（`gc double release on DEAD object at <drop>`）✅
+   - **M-RR3d-for**（撤回 `emitForStmt` 的 `for_iter` 安全点审计）：`exit=1`，命中 `D11`（`27/28` 安全点消费断言失败）✅
+   - **M-RR3d-drop**（撤回 `user_drop_hook` 安全点审计）：`exit=1`，命中 `D11`（`25/28` 安全点消费断言失败）✅
+   - **M-D402a**（撤回 `bindPatternLocal` 中 `R08 §4.1` 的 `SharedValue` retain）：`exit=1`，命中 `D12`（`CONTRACT_VIOLATION at d402_matrix.jn:90:5: assertion failed`）✅
+   - **M-D402b**（撤回 `consumeMatchedScrutineeIfOwned` 宿主失活与清零）：`exit=1`，命中 `D12` stress（`GC_AUDIT_DANGLING_ROOT`）✅
+   - **M-D402c**（撤回 `bindPatternLocal` 的 `if (matchVar)` 守卫包裹）：`exit=1`，命中 `D12`（`NonZeroDrop.drop` `assertion failed`）✅
+   - **M-D402d-c99**（撤回 `gc_roots.ts` 的 `recordPatternHostOwnMove`）：`exit=1`，命中 `D12`（`C99CodegenError: [GC_OWN_MOVE_NULLIFY_MISSING]`）✅
+   - **M-D402d-lower**（撤回 `gc_roots.ts` 的 `recordPatternHostOwnMove`）：`exit=1`，命中 `gc_lower_tests.ts` 第 30 项失败 ✅
+
+### 13.4 需留意事项（告知）与流程摩擦
+
+- **需留意事项（告知）**：
+  1. 台账 [`D402`](../../ledger/compiler.md#d402)（`String?` 与 `gc?` 可空模式 `own` 移交二次释放）已同步更新总览状态与详情卡片轨迹为“🔎 自检通过，待独立验收（`T-20261207-c99-2b-domains-modules`）”，待独立验收确认后关闭。
+  2. 实施期顺手根治 3 处同源隐患：① `emit_pat.ts` `gc dyn`/`heap dyn` 向下转型绑定原误按结构体浅拷而非保留 `gc`/`heap` 指针；② `emitScopeExitDrops`/`emitTempDropsSince`/`frameCleanupFnName` 复合根 LIFO 摘链顺序改为严格先 drop 再摘除（RT-Vol.4 §5）；③ `emitNewGcExpr` 构造事务改为先锚定 `temp_ctor_field` 并分配再消费移入载荷。
+  3. `patch_census` 在 `0af80d1b` 实测 `R=244(+1) W=122(+1)`（由新注释/单测中的 `RR1`/`RR3` 提及计入），`preflight` 第 8 项已通过。
+- **流程摩擦**：无。
+- 返工状态：**🔎 自检通过，待独立验收**。

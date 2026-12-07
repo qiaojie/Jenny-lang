@@ -259,3 +259,21 @@
 - 【补充 2｜编译期守卫自证】在 /tmp 副本上做一次实验：从 FN_SHADOW_PLAN_CONSUMED_KEYS 删掉任意一个键，再给 NullifyReason 临时加一个枚举项，两种情况下 tsc --noEmit（E19）都必须报错。日志记录这一自证结果，证明 FC-13 确实生效。
 - 【补充 3｜不得对 AST 做浅拷贝】§12.3 第 5 条的禁令列入实施后 grep 复核。新增的 emitCondIsChain、deferredOwnBinds、consumeMatchedScrutineeIfOwned 一律以原 AST 节点对象身份查 nullifyByNode / tempSlotByNode / localSlotByNode，不得构造替身节点。
 - 【补充 4｜日志口径修正】§12.8 写“沿用 §8 既有 `<!-- impact-predict: {"added": [], ...} -->`”，与 §8 实际的 ```json impact-predict``` 代码块（expected_new_reject / expected_new_accept / expected_other_change 三个空数组）格式不一致。实施提交时请把这句改为引用 §8 的代码块原文，保持 impact_scan 预测 0 的口径不变。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **代码与单测提交**：`0af80d1b`（`[agy-code] fix(c99): exhaustive FnShadowPlan consumption, guards, temp roots, and D402 across all pattern shells`）
+- **结构设计卡与第 0 步核对**：[`docs/log/tasks/T-20261207-c99-2b-domains-modules.md`](../log/tasks/T-20261207-c99-2b-domains-modules.md) §12–§13（设计卡 `8e46566b`，核对补充 `7475f2e8` 全数落实）
+- **关键改动（全部为根本解决，0 临时补丁）**：
+  1. **RR3 + `FnShadowPlan` 逐字段穷尽消费与双层守卫**：以单一 `C99ShadowPlanIndex` 取代旧 4 张并行表，编译期经 `FN_SHADOW_PLAN_CONSUMED_KEYS` + 5 组枚举 `assertNeverShadow` 锁死（`FC-13`），运行期经 `GC_SHADOW_PLAN_INVALID_REF`（`FC-14`）与 `finalizeFunctionDef` `verifyShadowPlanClosure`（`GC_SHADOW_PLAN_UNCONSUMED`）闭环校验；接通 `tempRootByExpr`、`returnTransitRoot`（`direct` + `composite` `__ret_slot`）、`temp_ka_guard`、`for_iter` / `user_drop_hook` 安全点审计，并同步补齐 `emitTempDropsSince` / `frameCleanupFnName` 及复合根两遍清退（RT-Vol.4 §5 先 drop 再摘除）与 `emitNewGcExpr` 构造事务顺序。
+  2. **`D402` 全形态根治**：`gc_roots.ts` 为 `match`/`if is`/`guard is`/`while is`/`val` 消费型 `own` 模式补发 `nullifyPoints(own_move)`；`emit_pat.ts` 实现 `R08 §4.1` `SharedValue` 独立 retain + `FC-16` `if (matchVar)` 守卫包裹，并修复 `gc dyn`/`heap dyn` 向下转型绑定类型；四类控制流壳统一 `&&` 链窄化、守卫延迟 `own` 与 `consumeMatchedScrutineeIfOwned`（缺 `own_move` 点抛 `GC_OWN_MOVE_NULLIFY_MISSING` 失败关闭）。
+  3. **新增永久门禁锁与对拍矩阵**：`gc_lower_tests.ts`（30/30）新增四入口 `own_move` 锁；`domains_modules_tests.ts`（13/13）新增 `D11`（穷尽消费 + `RW05` + `returnTransitRoot` + 安全点 28/28）、`D12`（`D402` 全形态 `jrt` + C99 stress + `ASan/UBSan`）、`D13`（`RW01` + `RW07` 对拍矩阵）。
+- **提交态实测（`0af80d1b`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 370.8s，已由主控入账）：`regress` **49/49**，`regress --catalog` 一致，`preflight` 通过，`impact_scan` **0** 预测外变化，`patch_census` `S=78 F=29 T=5 R=244(+1) W=122(+1) K=47 G=12`。
+  - `tsc --noEmit`：0 错误；`gc_lower_tests`：30/30；`core_tests`：13/13；`domains_modules_tests`：13/13。
+  - `RW01`/`RW05`/`RW06`/`RW07` 全量留出探针（stress + `RW05/e3` 默认 `cyclic` + `RW06/{q1,q2,o1,o3}` ASan/UBSan）：**33/33 全部通过**。
+  - 编译期守卫自证（`CT-1`/`CT-2`）+ 11 刀撤回变异（`M-RR3a`–`M-RR3d`、`M-D402a`–`M-D402d`）：**13/13 全部命中**（`/tmp` 副本独立执行并已清理）。
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d402) `D402` 已更新总览状态与轨迹至“🔎 自检通过，待独立验收”。
