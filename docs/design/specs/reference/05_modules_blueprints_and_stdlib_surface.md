@@ -65,6 +65,10 @@
 | ```` ```jenny_decl ```` | `module` / `import` / `pub import`、`pub error` / `enum` / `struct` / `trait` / `impl`、`pub fn` 签名与契约。**严禁函数体与测试语句** | `jni_abi_hash`（SHA-256）仅对本区计算；上下文打包默认仅提取本区 |
 | ```` ```jenny_test ```` | 单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；多行 `test "<描述>" { ... }`——块体按 `-> void!` 函数体处理，`?` 传播出的错误即该测试失败（不提供后缀 `!` 解包） | 仅测试模式编译执行；不导出符号、不进生产二进制 |
 
+- **`<expr> => err(...)` 单行错误断言静态校验**：单行错误断言形态为 `<expr> => err(E)` 或 `<expr> => err(E.Variant)`（`E` 经类型别名展开按声明身份比较）：
+  1. 未声明的错误类型名由名字解析报 `E0347_UNDECLARED_NAME`；
+  2. 路径超出两级（含多余路径段，如 `err(MyErr.Bad.Extra)`）或指定了该错误类型下不存在的变体名（如 `err(MyErr.Nope)`、`err(ArenaError.Nope)`、`err(AnyError.X)`）报 `E0339_UNKNOWN_MEMBER_OR_METHOD`；
+  3. 左侧 `<expr>` 的静态类型不是可失败结果 `T ! E_ret`、操作数解析到的不是错误类型（非 `error` 声明且非 `AnyError`），或目标错误类型不在左侧返回错误域 `E_ret` 允许范围内（`T!` 或含 `AnyError` 的联合放行任意错误类型；单错误与不含 `AnyError` 的联合须按声明身份命中其中之一）报 `E0345_TYPE_MISMATCH`。
 - **`assert(c)`**：测试区内建断言，`c` 为 `bool`，为假即本测试失败（与 `?` 传播出的错误同属测试失败，不属 [`R04 §6`](./04_errors_and_effects.md) 故障，不进生产代码）；`jenny_decl` 与 `.jn` 中无此内建名；`assert` 不是保留名，测试区若有用户声明的同名 `assert` 可见则按用户声明解析、内建让位；
 - 测试区绑定同样适用 [`R01 §1.1`](./01_declarations_expressions_and_control_flow.md) 规则一（类型本行可见）与规则二（字面量上下文定型与自然型兜底）；
 - 签名中不书写效果子句（效果实行全量推导，见 [`R04 §5`](./04_errors_and_effects.md)），副作用能力声明位于 `Tapestry.toml` 的 `allow_effects`（§3.3）。

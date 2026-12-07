@@ -1,0 +1,11 @@
+// case: E0324-N15
+// spec: R08 §3.5、R11 §4.2（台账 G-53）：Arena 指针经 .get()? 作位置调用左值前缀（p.get()?.x = v）报 E0324
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+
+fn bad(p: arena(mut) Node) -> void ! ArenaError {
+  p.get()?.x = 1
+}

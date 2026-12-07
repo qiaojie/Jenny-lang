@@ -1,0 +1,11 @@
+// case: E0339-N218
+// spec: R08 §3.5、R11 §4.2（台账 G-53）：Arena 指针非白名单位置调用（p.get_opt()?.x = v）报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+
+fn bad(p: arena(mut) Node) -> void ! ArenaError {
+  p.get_opt()?.x = 1
+}

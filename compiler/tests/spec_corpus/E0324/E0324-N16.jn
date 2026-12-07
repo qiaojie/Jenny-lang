@@ -1,0 +1,9 @@
+// case: E0324-N16
+// spec: R08 §3.5、R11 §4.2（台账 G-53）：arena str 恒只读，调 .get_mut()? 报 E0324
+// expect: E0324
+// mode: run
+// milestone: M5
+
+fn bad(s: arena str) -> void ! ArenaError {
+  s.get_mut()?[0] = 65
+}

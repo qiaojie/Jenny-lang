@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub struct NotErr { pub x: i64 }
+pub error MyErr { Bad }
+pub fn fail_one() -> i64 ! MyErr
+```
+
+```jenny_test
+fail_one() => err(NotErr)
+```

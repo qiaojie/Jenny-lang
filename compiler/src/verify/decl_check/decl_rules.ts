@@ -295,10 +295,17 @@ export function checkTraitImpl(
   // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
   const assoc = new Map<string, TypeExpr>();
   const assocBindings = new Map<string, AssocTypeBinding>();
+  const declaredAssoc = new Set<string>(
+    tr.members.filter((mem) => mem.kind === "AssocTypeDecl").map((mem) => mem.name),
+  );
   for (const m of d.members) {
     if (m.kind === "AssocTypeBinding") {
       assoc.set(m.name, m.bound);
       assocBindings.set(m.name, m);
+      // R03 §1.1（台账 G-38）：impl Trait for Type 禁止编写该 trait 未声明的关联类型绑定（E0511）
+      if (!declaredAssoc.has(m.name)) {
+        diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 绑定了 trait \`${tr.name}\` 未声明的关联类型 \`${m.name}\``, m.span);
+      }
     }
   }
   // `delegate Trait to self.x` 合成整个协议（impl 块内或目标类型结构体内均可声明）
@@ -764,12 +771,14 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       // S5b1-6（第 2 类值位置）：static 初值走 check——按声明类型兼容
       check(dc, d.value, d.type, new Map(), "static 初值");
     } else if (d.kind === "BlueprintAssert") {
-      // 台账 D65：蓝图测试围栏的单行断言 `expr => expected` / `expr => err(E)` 的表达式是值位置，与测试块里的语句同样定型。
-      // 左侧无期望类型；右侧的期望值按左侧的成功类型（`T ! E` 取 `T`）检查。`err(E)` 的类型名由 jrt 比较运行期标签，这里不另查
+      // 台账 D65 + G-47（R05 §2.1）：蓝图测试围栏的单行断言 `expr => expected` / `expr => err(E[.Variant])` 的表达式是值位置，与测试块里的语句同样定型。
+      // 左侧无期望类型；右侧的期望值按左侧的成功类型（`T ! E` 取 `T`）检查；`=> err(...)` 静态校验路径段、错误类型与返回错误域
       check(dc, d.expr, null, new Map(), "蓝图断言");
       if (d.expected !== null) {
         const lt = expandTypeAlias(dc, synth(dc, d.expr, new Map()));
         check(dc, d.expected, lt === null ? OPAQUE : lt.kind === "TypeResult" ? lt.ok : lt, new Map(), "蓝图断言的期望值"); // 左侧推不出时不再级联
+      } else if (d.errorType !== null) {
+        checkBlueprintAssertError(dc, d.expr, d.errorType);
       }
     } else if (d.kind === "BlueprintTestBlock") {
       // surface/02 §3：测试块体按 `-> void!` 函数体处理——`?` 传播出的错误即该测试失败，错误通道是 AnyError
@@ -780,6 +789,75 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
     } else if (d.kind === "SpinFnDecl") {
       blockLits(dc, d.body, null, new Map());
     }
+  }
+}
+
+/**
+ * R05 §2.1（台账 G-47）：校验 `.jni` `jenny_test` 单行错误断言 `expr => err(E)` / `expr => err(E.Variant)`：
+ * - 未声明错误名已由 resolver 报 E0347（errReportedAt 跳过不级联）；外部未装载模块（declKey 以 `?` 开头）跳过；
+ * - 多余路径段（rest.length > 1）或不存在的变体名（含 AnyError.X）报 E0339；
+ * - 操作数不是错误类型（非 ErrorDecl 且非 AnyError）、左侧不是可失败结果 `T ! E_ret`、或目标错误类型不在 `E_ret` 允许范围内报 E0345。
+ */
+function checkBlueprintAssertError(dc: DeclCheckCtx, expr: Expr, et: TypeName): void {
+  if (errReportedAt(dc, et.span)) return;
+  if (et.declKey?.startsWith("?")) return;
+  const ownerSegs = et.declSegs !== undefined ? et.declSegs : et.path.length > 1 ? 1 : et.path.length;
+  const rest = et.path.slice(ownerSegs);
+  if (rest.length > 1) {
+    diag(dc, E0339, `错误断言 \`err(${et.path.join(".")})\` 包含多余路径段 \`${rest.slice(1).join(".")}\`（只允许 \`err(E)\` 或 \`err(E.Variant)\`）`, et.span);
+    return;
+  }
+  const headTn: TypeName = ownerSegs === et.path.length
+    ? et
+    : {
+        ...et,
+        path: et.path.slice(0, ownerSegs),
+        segArgs: et.segArgs.slice(0, ownerSegs),
+        declSegs: et.declSegs,
+      };
+  const expanded = expandTypeAlias(dc, headTn) ?? headTn;
+  const ownerKey = expanded.kind === "TypeName" ? nomName(expanded) : null;
+  const isAnyErr = ownerKey === "AnyError";
+  const errDecl = ownerKey !== null ? dc.in.idx.enums.get(ownerKey) : undefined;
+  const isErrDecl = errDecl !== undefined && errDecl.kind === "ErrorDecl";
+  if (!isAnyErr && !isErrDecl) {
+    diag(dc, E0345, `错误断言 \`err(${et.path.join(".")})\` 的操作数 \`${headTn.path.join(".")}\` 不是错误类型`, et.span);
+    return;
+  }
+  if (rest.length === 1) {
+    const vname = rest[0]!;
+    if (isAnyErr) {
+      diag(dc, E0339, `\`AnyError\` 是擦除错误类型，没有变体 \`${vname}\``, et.span);
+      return;
+    }
+    if (!errDecl!.variants.some((v) => v.name === vname)) {
+      diag(dc, E0339, `错误类型 \`${errDecl!.name}\` 没有变体 \`${vname}\``, et.span);
+      return;
+    }
+  }
+  const lt = expandTypeAlias(dc, synth(dc, expr, new Map()));
+  if (lt === null || lt === OPAQUE) return;
+  if (lt.kind !== "TypeResult") {
+    diag(dc, E0345, `\`=> err(${et.path.join(".")})\` 左侧表达式类型为 \`${showType(dc, lt)}\`，不是可失败结果 \`T ! E\``, et.span);
+    return;
+  }
+  const errSpec = lt.error;
+  if (errSpec.kind === "ErrorAny") return;
+  const allowedTargets = errSpec.kind === "ErrorSingle" ? [errSpec.target] : errSpec.targets;
+  const allowedKeys = new Set<string>();
+  let allowsAny = false;
+  for (const tgt of allowedTargets) {
+    const exTgt = expandTypeAlias(dc, tgt) ?? tgt;
+    if (exTgt.kind === "TypeName") {
+      const k = nomName(exTgt);
+      if (k === "AnyError") allowsAny = true;
+      allowedKeys.add(k);
+    }
+  }
+  if (allowsAny) return;
+  if (ownerKey === null || !allowedKeys.has(ownerKey)) {
+    const chanStr = allowedTargets.map((t) => showType(dc, t)).join(" | ");
+    diag(dc, E0345, `错误类型 \`${headTn.path.join(".")}\` 不在左侧表达式返回错误域 \`${chanStr}\` 内`, et.span);
   }
 }
 

@@ -1,0 +1,9 @@
+// case: E0105-N34
+// spec: R03 §1.1、R14 附录 A（台账 G-54）：对独占可变切片 mut []T 编写固有 impl 在语法解析阶段报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+impl mut []i64 {
+  pub fn bad(self) -> i64 { return 0 }
+}

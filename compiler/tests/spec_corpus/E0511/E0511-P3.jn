@@ -1,0 +1,27 @@
+// case: E0511-P3
+// spec: R03 §1.1（台账 G-38 正例对照）：impl Trait for Type 仅绑定该 trait 声明的关联类型，通过检查并可执行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数 via_gt<T: Gt>
+
+struct Holder { v: i64 }
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+
+impl Gt for Holder {
+  type Item = i64
+  fn get(self) -> i64 { return self.v }
+}
+
+fn via_gt<T: Gt>(x: T) -> T.Item {
+  return x.get()
+}
+
+fn main() -> i64 {
+  val h: Holder = Holder { v: 42 }
+  return via_gt(h)
+}
