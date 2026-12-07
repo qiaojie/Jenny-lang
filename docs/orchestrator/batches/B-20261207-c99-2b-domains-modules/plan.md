@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 设计 .jni 蓝图（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,7 @@
 | P04 | T-20261207-c99-2b-domains-modules | 验收线退回：R1（本单交付未完成）：C99 后端打通跨模块 enum。现在依赖模块里构造自己的变体（emit_expr.ts 约 :2099 的记录变体分支；元 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P05 | T-20261207-c99-2b-domains-modules | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P06 | T-20261207-c99-2b-domains-modules | 第 2 轮返工复核（a2b19937）结论：待用户裁定。  上一轮的两项返工 RR1 和 RR2 都已落实： - RW0：C99-2b 第 2 轮返工复核。上一 | 高 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P07 | T-20261207-c99-2b-domains-modules | agy 回执无法解析：阶段 DESIGNING 里 agy 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -40,6 +41,7 @@
 
 上一轮的两项返工 RR1 和 RR2 都已落实：
 - RW0 | 已拍板 | 选 A：按推荐 | [decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md) |
+| Q02 | T-20261207-c99-2b-domains-modules | 运行异常：agy 回执无法解析 | 待拍板 | — | [decisions/T-20261207-c99-2b-domains-modules_Q2.md](decisions/T-20261207-c99-2b-domains-modules_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -163,6 +165,11 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md)
+
+#### 步骤 17：设计 .jni 蓝图（回执非法）（2026-12-08 00:00:37 +09:00）
+
+- **做了什么**：agy 返回结果未能解析为合法回执（进程退出码 1；输出信封里没有回执（无 verdict / structured_output / result）），暂停等待决策。
+- **执行信息**：agy-design · Agent 耗时 2s · 测试耗时 0s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -170,7 +177,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：设计 .jni 蓝图）。
+- **结论**：当前等待你拍板（运行异常：agy 回执无法解析）。
 - **总耗时拆解**：总 3h57m（Agent 3h7m + 测试 49m45s）
 - **累计 Token 与费用**：agy 2.59M · claude 35.25M ($14.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
