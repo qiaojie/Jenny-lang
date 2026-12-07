@@ -1,0 +1,12 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id + a.label.len() }
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 3000 {
+    s = s + pair(mk(i), mk(1))
+    i = i + 1
+  }
+  assert(s == 3000 * 2999 / 2 + 3000 * 2)
+}

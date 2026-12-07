@@ -220,3 +220,18 @@
   - `node compiler/tests/c99/domains_modules_tests.ts`：**10/10 通过**；`npx tsc --noEmit`：**0 错误**；
   - `RW01_shadow_dead_slot/` 全部 8 个留出探针（`--gc-audit=stress --rt-audit=alloc`）：**8/8 通过**，`live_allocs = 0`；
   - 撤回变异（`/tmp` 导出副本独立验证并清理）：RR1-M1（撤回作用域退出置 `NULL`）→ `D04` 报 `GC_AUDIT_DANGLING_ROOT` 变红；RR1-M2（撤回 `nullifyPoints` 消费）→ `D04` 报 `GC_AUDIT_DANGLING_ROOT` 变红；RR2-M3（仅撤回 `variantOwnerTypeName` 写 `declKey`）→ `D07`/`D10` 报 `ENUM_MISSING_DECL_KEY` 变红。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收方 / 日期：** `claude-acceptance`，2026-12-07；验收对象 `a2b19937`（返工代码 `19e4405c`）；报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)
+- **门禁：** regress 49/49、`--catalog` 一致、`impact_scan` 预测外变化 0、`patch_census` 增量 0、fuzz 种子 `257757005`/`257757006` 健全性缺陷 0/0；本单套件 10/10（验收线复跑）
+- **RR1 / RR2：** 都已落实。`RW01` 全部通过；撤回作用域退出置 `NULL` 后 `D04` 变红
+- **硬熔断：** 复核轮仍有两项本单范围内的健全性缺陷，不能放行：
+  - RR3：C99 没有消费 `FnShadowPlan.tempRootByExpr`，`gc` 右值临时值作实参时没有入根。默认档 `pair(mk(i), mk(1))` 报 `gc UAF on DEAD object`，压力档报 `GC_AUDIT_MISSED_ROOT`（`RW05`）
+  - `D402`：可空模式 `own` 绑定转交后，源槽二次释放。`gc` 形态随本单出现；`String` 形态基线既有（`RW06`）
+- **同类复发：** RR1 与 RR3 都是 C99 对 `FnShadowPlan` 消费不完整，连续两轮复发。按铁律 5，先写结构方案，等用户确认
+- **待选：** A 出结构方案后同批修 RR3 与 `D402`（推荐，`DESIGNING`）；B 直接第 3 次返工（`IMPLEMENTING`）；C 暂停（`HOLD`）
+- **新登记台账：** `D402`；`D79`/`D138` 本轮不关闭；`D399`～`D401` 仍开放

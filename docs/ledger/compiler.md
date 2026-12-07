@@ -99,6 +99,7 @@
 | [**D399**](#d399) | 结构体与同名枚举变体并存时，检查器把记录模式头 `R { .. }` / `m1.R { .. }` 按枚举变体解析：被测值为枚举 `E` 时裸写 `R { b }`（`E` 有变体 `R { b }`，另有 `struct R { a }`）零诊断放行（规范要求变体模式写 `E.R`，裸 `R` 是类型路径，应报 `E0345`）；被测值为 `m1.R` 结构体、`m1` 同时声明 `enum E { R { a } }` 时 `m1.R { a, b }` 误报 `E0345`/`E0319` | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H01`、`H02`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | 检查器模式类型头解析（按变体名先于类型路径查找） | 🟡 Minor | 开放 | 待排期（基线既有；本单 `gen.ts` 改按结构体优先后，`H01/h01`、`h06` 这类被误放行程序在 `jrt` 与 C99 上结果分歧） |
 | [**D400**](#d400) | C99 后端：泛型自由函数以泛型结构体为形参（`fn first<T>(p: Pair<T>) -> T`）时编译失败关闭 `LAYOUT_UNRESOLVED`“结构体 `Pair` 含未解析字段布局”（单模块即复现；同结构体的泛型 `impl` 方法正常） | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07/gp2.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | backend/c99 单态化后形参类型代换 / `lowerLayout` | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 | [**D401**](#d401) | C99 后端：泛型枚举（`enum Op<T> { Has { v: T }, No }`）即使只用具体实例 `Op<i64>`（构造 `Op.Has { v: a }`、`match`），也编译失败关闭 `LAYOUT_UNRESOLVED`“枚举 `Op` 含未解析载荷布局”（单模块即复现） | `T-20261207-c99-2b-domains-modules` 返工复核留出探针 `RW03_generic_enum_c99/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)），merge-base 基线副本 1:1 复现 | backend/c99 泛型枚举实例布局求值 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D400` 同属 C99 泛型用户类型，建议并单处理） |
+| [**D402**](#d402) | C99 后端：可空模式绑定 `if o is some(x)` / `some(own x)` 后把绑定 `own` 转交给 `own` 形参，原可空槽仍按存活析构：`String?` 报 ASan `heap-use-after-free`，`gc? Node` 报 `gc double release on DEAD object`（压力档在后续分配点报 `GC_AUDIT_DANGLING_ROOT`）；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 2 轮返工复核留出探针 `RW06_nullable_own_move/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）；`String` 形态在 merge-base 基线副本 1:1 复现 | backend/c99 可空模式 `own` 绑定转移后的源槽存活标记 | 🔴 Major | 开放 | 待用户裁定（`String` 形态基线既有；`gc` 形态随本单新增的 C99 `gc` 域出现，归属见报告） |
 
 ## 条目详情
 
@@ -1257,6 +1258,19 @@
 - **修法 / 关闭条件**：泛型枚举实例按实参代换后求载荷布局；补 `E49` 回归（单模块与跨模块各一）
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-07 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
+
+### D402
+
+> **C99 后端：可空模式 `own` 绑定转移后源槽二次释放**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 第 2 轮返工复核留出探针 `RW06_nullable_own_move/` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）
+- **归属**：`compiler/src/backend/c99/`（可空值模式 `some(x)` / `some(own x)` 绑定被 `own` 转交后，被测可空槽的存活标记 / 影子槽未随之失效）
+- **运行违例**：是（`String`：ASan `heap-use-after-free`；`gc`：运行时 `gc double release on DEAD object`）
+- **现象**：`val o: String? = String.from_str("ab")`；`if o is some(own x) { r = takes(own x) }`（`q1.jn`）与 `some(x)` 写法（`q2.jn`）在 `run --backend=c99 --sanitize=address,undefined` 报 `heap-use-after-free`；`val o: gc? Node = mk(5)`；`if o is some(x) { r = sink(own x) }`（`o1.jn`）与 `some(own x)`（`o3.jn`）在 `run --backend=c99` 报 `gc double release on DEAD object at <drop>`，压力档报 `GC_AUDIT_DANGLING_ROOT`（`RW07_shadow_plan_matrix/one_opt.jn`）。`peek(x)`（`o2`）、先绑到 `val y: gc Node = x` 再 `own y`（`o4`）、`String` 绑定转入 `val`（`o5`）、`heap? Node`（`q3`）均正常；检查器零诊断，`jrt` 全部通过
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW06_nullable_own_move && node <树>/compiler/src/jenny.ts run q1.jn --backend=c99 --fn main --sanitize=address,undefined`；`node <树>/compiler/src/jenny.ts run o1.jn --backend=c99 --fn main`
+- **修法 / 关闭条件**：可空模式绑定被 `own` 转交（含传参与 `own` 绑定）后，按 `lowerModuleGc()` / 所有权降级给出的转移点使被测可空槽失效（`_alive` 置假、`gc` 影子槽置 `NULL`），不在后端另做存活分析；`RW06` 全部探针在默认档、ASan、`--gc-audit=stress` 下通过且 `live_allocs=0`；补 C99 回归（`String?`、`gc?` 各一，`some(x)` / `some(own x)` 两种写法）
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；`String` 形态 merge-base 基线副本 1:1 复现，非本单引入；`gc` 形态因基线 C99 不支持 `gc` 而无从对照，随本单出现）
 
 ## 临时措施
 

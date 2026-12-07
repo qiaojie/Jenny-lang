@@ -28,3 +28,13 @@
 | RW02 | `RW02_xmod_samename_enum/` | 跨模块同名异源枚举（`m1.E`、`m2.E`、本地 `E`），记录、元组、单元变体，两侧都写 `match` | `run src/main.jn --backend=c99 --all --rt-audit=alloc` 与 `--fn main` | C99 通过，`live_allocs=0`；jrt 通过 |
 | RW03 | `RW03_generic_enum_c99/` | 泛型枚举 `Op<T>`（单模块 `genum.jn`，跨模块 `xmod/`） | `run ... --backend=c99 --all` | 都报 `LAYOUT_UNRESOLVED`，基线同样 → 台账 `D401` |
 | RW04 | `RW04_shared_copy_consume/` | `String` / `gc` 从字段、下标、形参、元组、可空值拷贝进拥有位置 | `run r05.jn --backend=c99 --all --rt-audit=alloc --sanitize=address,undefined` | 通过，`live_allocs=0`（同一程序加 `--gc-audit=stress` 时，因其中的 `churn` 循环命中 RW01 而失败） |
+
+## 第 2 轮返工复核新增（报告 [`../2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）
+
+| 编号 | 位置 | 维度 | 命令 | 待验 `a2b19937` 实测 | 对照 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| RW05 | `RW05_temp_arg_root/` | `gc` 右值临时值直接作实参（`FnShadowPlan.tempRootByExpr`） | `c1`/`c3`：`run <f>.jn --backend=c99 --fn main --gc-audit=stress`；`e3`：`run e3.jn --backend=c99 --fn main`（默认档） | `sink(mk(9))`（`c1`）、`peek(mk(9))`（`c3`）报 `GC_AUDIT_MISSED_ROOT`；先绑定再传（`c4`）通过；**`e3`（循环内 `pair(mk(i), mk(1))`，`Node` 含 `gc? Node` 字段）默认档报 `gc UAF on DEAD object`**；jrt 全部通过 → 返工项 RR3 | 首轮 `d41441aa` 同样复现；基线 C99 不支持 `gc`（`DOMAIN_DEFERRED_TO_C99_2B`） |
+| RW06 | `RW06_nullable_own_move/` | 可空模式绑定 `some(x)` / `some(own x)` 后 `own` 转交 | `run <f>.jn --backend=c99 --fn main [--sanitize=address,undefined]` | `o1`/`o3`（`gc? Node`）报 `gc double release on DEAD object`；`q1`/`q2`（`String?`）ASan `heap-use-after-free`；`o2`/`o4`/`o5`/`q3` 通过；jrt 全部通过 → 台账 `D402` | `q1`/`q2` 基线 1:1 复现；`o*` 基线 C99 不支持 `gc` |
+| RW07 | `RW07_shadow_plan_matrix/` | 影子计划综合矩阵（重绑定、移入结构体、闭包捕获、可空模式、形参移交、循环回调、`for`、实参） | `run one_<名>.jn --backend=c99 --fn main --gc-audit=stress`；`d1.jn` 为合并版 | `one_args` 报 `GC_AUDIT_MISSED_ROOT`（同 RW05）；`one_opt` 报 `GC_AUDIT_DANGLING_ROOT`（同 RW06）；其余 5 个通过；jrt 对 `clos` 报不可执行（jrt 既有限制） | — |
+
+撤回变异（`/tmp` 副本，已删除）：注释掉 `emit_stmt.ts` 作用域退出的影子槽置 `NULL` → `domains_modules_tests` 9/10，`D04` 报 `GC_AUDIT_DANGLING_ROOT`（RR1 测试有效）。
