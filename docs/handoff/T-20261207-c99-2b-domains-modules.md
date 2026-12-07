@@ -289,3 +289,15 @@
 - **硬熔断：** RR4（本单范围）：`emit_expr.ts` 实参守卫（第 3543 行）与方法接收者守卫（第 3056 行）对 `peeled.gcExpr` 二次 `emitExpr`。`add2(mk(i).id, mk(4))` 中 `mk` 被调两次，第一次的结果未入根，C99 默认档报 `gc double release on DEAD object`，副作用计数断言失败；jrt 通过（`RW08`，首轮起即存在）
 - **新登记台账：** `D403`（共用降级层对“只被取字段的 `gc` 右值临时值”漏发临时根。基线 jrt 报 `GC_AUDIT_MISSED_ROOT`，C99 上为二次释放；`RW09`）
 - **待选：** A 同批修 RR4 与 `D403`（推荐，`IMPLEMENTING`）；B 只修 RR4（`IMPLEMENTING`）；C 暂停（`HOLD`）
+
+---
+
+## 人工决策记录（Q3：第 3 轮返工复核（ec6cf34b）结论：待用户裁定，已触发硬熔断。
+
+Q1=A 要求的两项都已根治：
+- RR3：逐）
+
+- **选择：** A（退回实施，同批修 RR4（三处守卫复用已求值结果，重复发射时失败关闭）与 D403（降级层补临时根），并把 RW08、RW09 纳入对拍矩阵）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续修复
+- **拍板人与时间：** human，2026-12-08 01:39:33 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md`

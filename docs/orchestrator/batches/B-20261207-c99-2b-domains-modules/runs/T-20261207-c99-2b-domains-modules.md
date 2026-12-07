@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：3eb2c802
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：a346c2b0
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 5h26m（Agent 4h24m + 测试 1h2m）；消耗：agy 4.51M · claude 44.54M ($20.74)
 
 ## 状态迁移
@@ -35,6 +35,7 @@
 | 2026-12-08 01:15:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ca71613f |
 | 2026-12-08 01:20:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-08 01:38:20 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md |
+| 2026-12-08 01:39:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续修复 |
 
 ## 主控实测
 
