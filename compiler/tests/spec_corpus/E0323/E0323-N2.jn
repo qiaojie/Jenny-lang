@@ -1,0 +1,9 @@
+// case: E0323-N2
+// spec: R08 §3.5、R11 §4.2（台账 G-53，2026-12-07 拍板）：arena str 恒只读，位置调用前缀 s.get_mut()?[0] = 65 统一报 E0323
+// expect: E0323
+// mode: run
+// milestone: M5
+
+fn bad(s: arena str) -> void ! ArenaError {
+  s.get_mut()?[0] = 65
+}

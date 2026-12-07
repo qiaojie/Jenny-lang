@@ -1,0 +1,10 @@
+// case: E0323-N3
+// spec: R08 §3.5、R11 §4.2（台账 G-53，2026-12-07 拍板）：arena str 恒只读，值位置调 .get_mut()? 统一报 E0323
+// expect: E0323
+// mode: run
+// milestone: M5
+
+fn bad(s: arena str) -> i64 ! ArenaError {
+  val m: mut []u8 = s.get_mut()?
+  return 0
+}

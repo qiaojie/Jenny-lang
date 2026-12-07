@@ -61,7 +61,7 @@ import { expandAssocTypeBounds, expandTraitSelfBounds, expandTraitSupertraits } 
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
-import { checkReturnExits, synth, probeType } from "./synth.ts";
+import { checkReturnExits, synth, probeType, resolveExprType } from "./synth.ts";
 import { probeInvariantCheck, probeSelfCheck } from "./probe_guard.ts";
 import { checkGuardParamModes, check, blockLits } from "./check.ts";
 import { settlePostInstantiations } from "./post_inst.ts";
@@ -835,7 +835,9 @@ function checkBlueprintAssertError(dc: DeclCheckCtx, expr: Expr, et: TypeName): 
       return;
     }
   }
-  const lt = expandTypeAlias(dc, synth(dc, expr, new Map()));
+  const rawLt = synth(dc, expr, new Map())
+    ?? (errReportedAt(dc, expr.span) ? null : resolveExprType(dc, expr, new Map(), { allowFallback: true }));
+  const lt = expandTypeAlias(dc, rawLt);
   if (lt === null || lt === OPAQUE) return;
   if (lt.kind !== "TypeResult") {
     diag(dc, E0345, `\`=> err(${et.path.join(".")})\` 左侧表达式类型为 \`${showType(dc, lt)}\`，不是可失败结果 \`T ! E\``, et.span);
