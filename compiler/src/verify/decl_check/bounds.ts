@@ -45,7 +45,7 @@ import {
   resolveAbstractTypeBounds,
   type ResolvedAbstractBounds,
 } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -1210,7 +1210,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       nextSelfType = null;
     } else if (rec.kind === "ImplDecl") {
       const id = v as ImplDecl;
-      nextSelfType = id.forType ?? id.target;
+      nextSelfType = resolveImplTargetType(id, dc.in.idx.typeAliases);
     }
     if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
       const t = v as TypeExpr;

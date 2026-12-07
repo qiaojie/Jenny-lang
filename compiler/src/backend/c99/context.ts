@@ -42,7 +42,7 @@ import {
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, resolveImplTargetType, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
   analyzeBuildCfg,
   buildLowerGcInput,
@@ -573,6 +573,23 @@ export class C99CodegenCtx {
     // 1. 收集全部顶层声明并执行入口级失败关闭检查（FC-7）
     const methodsMapForPred = new Map<string, FnDecl>();
     const allFiles: readonly ModuleFile[] = input.files;
+    // D396 / FC-15：先收集全部 TypeAliasDecl，确保 blueprintContracts 与 ImplDecl 展开目标别名时均可读到完整别名表
+    for (const f of [...(input.blueprintFiles ?? []), ...allFiles]) {
+      const mk0 = modKeyIn(f, this.headKey);
+      for (const it of f.items) {
+        if (it.kind === "TypeAliasDecl") {
+          const un = unameOfKey(declKeyOfDecl(mk0, it.name));
+          this.typeAliases.set(un, it);
+          if (!this.typeAliases.has(it.name)) this.typeAliases.set(it.name, it);
+        }
+      }
+    }
+    const implOwnerOf = (d: ImplDecl): string => {
+      const t = resolveImplTargetType(d, this.typeAliases);
+      if (t.kind === "TypeName") return nomName(t);
+      if (t.kind === "TypeSlice") return t.mutable ? "mut []T" : "[]T";
+      return nomName(d.target);
+    };
     for (const bp of input.blueprintFiles ?? []) {
       const bmk = modKeyIn(bp, this.headKey);
       for (const it of bp.items) {
@@ -583,7 +600,7 @@ export class C99CodegenCtx {
             this.blueprintContracts.set(it.name, it);
           }
         } else if (it.kind === "ImplDecl") {
-          const owner = it.forType !== null && it.forType.kind === "TypeName" ? nomName(it.forType) : nomName(it.target);
+          const owner = implOwnerOf(it);
           for (const m of it.members) {
             if (m.kind === "FnDecl" && m.contracts.length > 0) {
               this.blueprintContracts.set(`${owner}.${m.name}`, m);
@@ -686,11 +703,7 @@ export class C99CodegenCtx {
           case "ImplDecl": {
             this.implDecls.push(it);
             const host = hostOfImpl(it);
-            const owner = it.forType !== null && it.forType.kind === "TypeName"
-              ? nomName(it.forType)
-              : it.forType !== null && it.forType.kind === "TypeSlice"
-                ? (it.forType.mutable ? "mut []T" : "[]T")
-                : nomName(it.target);
+            const owner = implOwnerOf(it);
             const traitKey = it.forType !== null ? nomName(it.target) : null;
             for (const m of it.members) {
               if (m.kind === "DelegateClause") {

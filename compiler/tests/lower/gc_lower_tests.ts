@@ -17,7 +17,11 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
+import { installNameTable } from "../../src/sema/type_names.ts";
 import {
   buildLowerGcInput,
   lowerModuleGc,
@@ -1891,6 +1895,151 @@ fn f_no_later_sp() -> i64 {
   // f_no_later_sp：无后续安全点时零临时根
   const pNoSp = planOf(program, core, "f_no_later_sp");
   assert.equal(pNoSp.tempRootByExpr.size, 0, "无后续安全点的单字段读 mk(3).id 不应产生多余临时根");
+});
+
+test("D406 降级层锁：用户 ==/!=/[]/[]=/op= 与跨模块嵌套 Eq 登记安全点及 tempRootByExpr，无字段枚举 == 与 gc 指针判等不增冗余槽", () => {
+  const src = `
+struct Node { pub id: i64 }
+fn mk(v: i64) -> gc Node { return new gc Node { id: v } }
+struct Bag { pub n: i64 }
+impl Bag {
+  @operator("[]")
+  pub fn at(self, i: isize) -> i64 { return self.n + i }
+  @operator("[]=")
+  fn put(mut self, i: isize, v: i64) -> void { self.n = v + i }
+}
+struct Key { pub k: i64 }
+impl Key {
+  @operator("==")
+  pub fn same(self, o: Key) -> bool { return self.k == o.k }
+}
+struct Vec2 { pub x: i64 }
+impl Vec2 {
+  @operator("+")
+  pub fn plus(self, o: Vec2) -> Vec2 { return Vec2 { x: self.x + o.x } }
+}
+enum Color { Red, Blue }
+struct PlainPair { pub a: i64, pub b: bool }
+
+fn f_q1_index(b: Bag) -> i64 {
+  return mk(1).id + b[1] + 1
+}
+fn f_q2_eq(k1: Key, k2: Key) -> i64 {
+  if mk(2).id >= 0 && k1 == k2 { return 1 }
+  return 0
+}
+fn f_q2_ne(k1: Key, k2: Key) -> i64 {
+  if mk(3).id >= 0 && k1 != k2 { return 1 }
+  return 0
+}
+fn f_opt_eq(k1: Key?, k2: Key) -> i64 {
+  if mk(4).id >= 0 && k1 == k2 { return 1 }
+  return 0
+}
+fn f_index_assign(mut b: Bag) -> void {
+  b[mk(5).id.as<isize>()] = 9
+}
+fn f_compound_assign(mut v: Vec2) -> void {
+  v += Vec2 { x: mk(6).id }
+}
+fn f_unit_enum_eq(c1: Color, c2: Color) -> i64 {
+  if mk(7).id >= 0 && c1 == c2 { return 1 }
+  return 0
+}
+fn f_plain_struct_eq(p1: PlainPair, p2: PlainPair) -> i64 {
+  if mk(8).id >= 0 && p1 == p2 { return 1 }
+  return 0
+}
+fn f_gc_ptr_eq(a: gc Node, b: gc Node) -> i64 {
+  if mk(9).id >= 0 && a == b { return 1 }
+  return 0
+}
+`;
+  const { cores, program } = lowerChecked([{ name: "d406_user_op_sp.jn", text: src }]);
+  const core = cores[0]!;
+  const mkCallsOf = (fnName: string): Extract<Expr, { kind: "CallExpr" }>[] => {
+    const fn = findFn(core, fnName);
+    const out: Extract<Expr, { kind: "CallExpr" }>[] = [];
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== "object") return;
+      if (Array.isArray(n)) { for (const it of n) walk(it); return; }
+      const o = n as Record<string, unknown>;
+      if (o["kind"] === "CallExpr" && (o["callee"] as { kind?: string; name?: string } | undefined)?.name === "mk") {
+        out.push(o as unknown as Extract<Expr, { kind: "CallExpr" }>);
+      }
+      for (const [k, v] of Object.entries(o)) {
+        if (k === "span" || k === "ty" || k === "coerce" || k === "inst") continue;
+        walk(v);
+      }
+    };
+    walk(fn.body);
+    return out;
+  };
+
+  for (const fnName of ["f_q1_index", "f_q2_eq", "f_q2_ne", "f_opt_eq", "f_index_assign", "f_compound_assign"]) {
+    const plan = planOf(program, core, fnName);
+    const calls = mkCallsOf(fnName);
+    assert.equal(calls.length, 1, `${fnName} 应含 1 处 mk 调用`);
+    assert.equal(plan.tempRootByExpr.has(calls[0]!), true, `${fnName} 中 mk 临时宿主须登记 tempRootByExpr`);
+    assert.ok(plan.safepoints.some((s) => s.reason === "user_op"), `${fnName} 须登记 user_op 安全点`);
+  }
+
+  // 收窄精度锁：无字段自动合成 Eq 枚举、纯标量结构体与 gc 指针身份判等不增冗余安全点与临时根
+  for (const fnName of ["f_unit_enum_eq", "f_plain_struct_eq", "f_gc_ptr_eq"]) {
+    const plan = planOf(program, core, fnName);
+    assert.equal(plan.tempRootByExpr.size, 0, `${fnName} 不调用户 Eq，不应新增多余临时根`);
+    assert.equal(plan.safepoints.some((s) => s.reason === "user_op"), false, `${fnName} 不应误记 user_op 安全点`);
+  }
+
+  // 跨模块闭世界锁：另一模块定义带 @operator("==") 的 Key，嵌在本模块 Outer 字段中，Outer == Outer 须登记安全点与临时根
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-d406-xmod-"));
+  try {
+    const manifest = `[package]\nname = "pk"\nversion = "0.1.0"\n`;
+    const mKey = `
+module pk.mkey
+pub struct Key { pub k: i64 }
+impl Key {
+  @operator("==")
+  pub fn same(self, o: Key) -> bool { return self.k == o.k }
+}
+`;
+    const mMain = `
+module pk.main
+import pk.mkey.{Key}
+struct Node { pub id: i64 }
+fn mk(v: i64) -> gc Node { return new gc Node { id: v } }
+struct Outer { pub key: Key }
+fn f_xmod_outer_eq(a: Outer, b: Outer) -> i64 {
+  if mk(10).id >= 0 && a == b { return 1 }
+  return 0
+}
+`;
+    writeFileSync(join(tmpDir, "Tapestry.toml"), manifest, "utf8");
+    writeFileSync(join(tmpDir, "mkey.jn"), mKey, "utf8");
+    writeFileSync(join(tmpDir, "main.jn"), mMain, "utf8");
+    const u: Unit = {
+      id: "d406_xmod",
+      corpus: "spec_corpus",
+      src: tmpDir,
+      files: [
+        { name: "mkey.jn", text: mKey },
+        { name: "main.jn", text: mMain },
+      ],
+      knownGap: false,
+    };
+    const r = checkerVerdict(u);
+    assert.equal(r.verdict, "accepted", `跨模块 D406 用例未通过 check：codes=${r.codes.join(",")}`);
+    const cores = r.asts.map((a) => coreOf(a));
+    installNameTable(cores);
+    const xInput = buildLowerGcInput(cores);
+    const xProg = lowerModuleGc(xInput);
+    const mainCore = cores.find((c) => c.items.some((it) => it.kind === "FnDecl" && it.name === "f_xmod_outer_eq"))!;
+    const xPlan = planOf(xProg, mainCore, "f_xmod_outer_eq");
+    assert.ok(xPlan.tempRootByExpr.size >= 1, "跨模块嵌套用户 Eq 的 Outer == Outer 须为前置 mk(10) 登记 tempRootByExpr");
+    assert.ok(xPlan.safepoints.some((s) => s.reason === "user_op"), "跨模块嵌套用户 Eq 的 Outer == Outer 须登记 user_op 安全点");
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);

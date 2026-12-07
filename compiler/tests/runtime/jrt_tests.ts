@@ -8715,4 +8715,67 @@ test("D387：decl preserveExcl=true 退出作用域保活独占标签，preserve
   assert.deepEqual(rt.leaks(0), [], "D387 单测退出后须 0 资源泄漏");
 });
 
+test("D396 arena_elide：经类型别名写 mut self 与 drop 钩子不得被错误消除 Arena 检查（FC-19）", () => {
+  const checkElideCounts = (src: string, file: string) => {
+    const p = parseSource(src, file);
+    assert.deepEqual(p.parseErrors, [], p.parseErrors.join("; "));
+    const res = generateJs(p.inputs, null, { elideArenaChecks: true });
+    return res.arenaStats;
+  };
+
+  // 1) 经多级别名写 fn drop 钩子在借用区间内必须阻断第 ② 类消除（直接锁死 M5 撤回变异）
+  const aliasDropStats = checkElideCounts(
+    `
+struct Leaf { kind: i64, opt: i64? }
+struct HookWriter { target: arena(mut) Leaf, flag: i64 }
+type HookWriterA1 = HookWriter
+type HookWriterA2 = HookWriterA1
+impl HookWriterA2 {
+  fn drop(own self) -> void {
+    @safe("别名钩子写")
+    self.target.opt = null
+  }
+}
+fn c1(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val _hw = HookWriter { target: q, flag: 1 }
+  return g.kind
+}
+fn c2(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val fl: i64 = HookWriter { target: q, flag: 2 }.flag
+  return g.kind + fl
+}
+`,
+    "d396_alias_drop_elide.jn",
+  );
+  assert.equal(aliasDropStats.elidedBorrowEntries, 0, `经别名写用户 drop 钩子的区间不得消除第 ② 类：${JSON.stringify(aliasDropStats)}`);
+
+  // 2) 经别名写 mut self 方法：不得被误判为无副作用只读调用（且运行期结果与关闭消除一致）
+  const mutAliasSrc = `
+struct Leaf { pub kind: i64 }
+type LeafAlias = Leaf
+impl LeafAlias {
+  fn bump(mut self) -> void { self.kind = self.kind + 1 }
+}
+fn alias_mut_self_ok() -> i64 ! ArenaError {
+  var a = BumpArena.new(4096)
+  val p: arena(mut) Leaf = new arena(a) Leaf { kind: 10 }
+  val g = p.get_mut()?
+  g.bump()
+  return g.kind
+}
+`;
+  const mutAliasStats = checkElideCounts(mutAliasSrc, "d396_alias_mut_elide.jn");
+  assert.equal(mutAliasStats.elidedBorrowEntries, 0, `经别名写 mut self 方法调用不得消除第 ② 类：${JSON.stringify(mutAliasStats)}`);
+  const pMut = parseSource(mutAliasSrc, "d396_alias_mut_elide.jn");
+  assert.deepEqual(pMut.parseErrors, [], pMut.parseErrors.join("; "));
+  const modOff = load(pMut.inputs, 1_000_000, null, {}, { elideArenaChecks: false });
+  const modOn = load(pMut.inputs, 1_000_000, null, {}, { elideArenaChecks: true });
+  const rOff = runOne(modOff, "alias_mut_self_ok", () => modOff.fns["alias_mut_self_ok"]!());
+  const rOn = runOne(modOn, "alias_mut_self_ok", () => modOn.fns["alias_mut_self_ok"]!());
+  assert.equal(rOff.kind, "pass", `关闭消除应通过：${JSON.stringify(rOff)}`);
+  assert.equal(rOn.kind, "pass", `开启消除应通过：${JSON.stringify(rOn)}`);
+});
+
 console.log(`\n${passed} passed`);

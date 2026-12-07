@@ -80,7 +80,7 @@ import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
-import { expandAliasWithMap } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 import {
   buildLowerGcInput,
@@ -379,13 +379,13 @@ function referencedKeys(files: readonly unknown[]): Set<string> {
   return out;
 }
 
-/** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（S1.3：trait impl 方法须可被 dyn 分发命中） */
-function implOwner(d: ImplDecl): string {
-  const f = d.forType;
-  if (f !== null && f.kind === "TypeName") return nomName(f);
+/** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（D396：先经 resolveImplTargetType 展开别名） */
+function implOwner(d: ImplDecl, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string {
+  const f = resolveImplTargetType(d, typeAliases);
+  if (f.kind === "TypeName") return nomName(f);
   // 切片与定长数组没有名义头。运行期 recvNode 分别用 "[]" / "arr"，impl 必须登记在同一个头上才能分派（D341）。
-  if (f !== null && f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
-  if (f !== null && f.kind === "TypeArray") return "arr";
+  if (f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
+  if (f.kind === "TypeArray") return "arr";
   return nomName(d.target);
 }
 
@@ -866,7 +866,7 @@ export class JsGen {
   }
 
   private collectImpl(it: ImplDecl): void {
-    const owner = implOwner(it);
+    const owner = implOwner(it, this.rawTypeAliases);
     for (const m of it.members) {
       if (m.kind === "ConstDecl") {
         // P-24：impl 常量按实体分发射体——`impl W<i32>.K`/`impl W<u8>.K` 不同值
@@ -1625,7 +1625,7 @@ export class JsGen {
               x.impl.forType === null &&
               x.impl.typeParams.length === 0 &&
               (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
-              implOwner(x.impl) === owner &&
+              implOwner(x.impl, this.rawTypeAliases) === owner &&
               x.decl.name === e.name,
           );
           if (ic !== undefined) {
@@ -1725,7 +1725,7 @@ export class JsGen {
       if (!(e instanceof Unsupported)) throw e;
       this.lines.length = mark;
       this.indent = savedIndent;
-      const why = `const ${implOwner(impl)}.${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      const why = `const ${implOwner(impl, this.rawTypeAliases)}.${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
       this.unsupported.push(why);
       this.emit(`function ${js}(${dicts.join(", ")}) { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
     } finally {
@@ -1882,7 +1882,7 @@ export class JsGen {
   private implInfoOf(d: ImplDecl): ImplEntityInfo {
     const cached = this.implEntities.get(d);
     if (cached !== undefined) return cached;
-    const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+    const ownerT = resolveImplTargetType(d, this.rawTypeAliases);
     const tpSet = new Set(d.typeParams.map((tp) => tp.name));
     const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n));
     const trait = d.forType !== null ? nomName(d.target) : "";
@@ -1977,7 +1977,7 @@ export class JsGen {
     const savedSelf = this.implSelf;
     const savedEntity = this.implEntity;
     this.implTps = this.implTypeParamsOf(d);
-    this.implSelf = d.forType ?? d.target;
+    this.implSelf = resolveImplTargetType(d, this.rawTypeAliases);
     this.implEntity = this.implInfoOf(d);
     try {
       this.emitImplBody(d);
@@ -1989,7 +1989,7 @@ export class JsGen {
   }
 
   private emitImplBody(d: ImplDecl): void {
-    const owner = implOwner(d);
+    const owner = implOwner(d, this.rawTypeAliases);
     const ie = this.implEntity!;
     const overridden = new Set(d.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
     // trait 默认方法：impl 未覆写时登记为 viaDefault 候选（分派让位给写明/固有候选，P-24 §10.8）
@@ -4670,14 +4670,27 @@ export class JsGen {
           this.emit(`rt.releaseTempExclFrom(${rngMark}, ${res});`);
           return { code: res, isPlace: true };
         }
-        const t = this.gplace(e.target);
+        const idxGuardVars: string[] = [];
+        const tGuardSite = this.lookupGuardSites(e.target, "call_arg_read")[0];
+        const tPeeled = tGuardSite?.peeled ?? null;
+        const t = tPeeled !== null
+          ? this.emitGcReadArg(tPeeled, idxGuardVars, st, e.target)
+          : this.gplace(e.target);
         if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
         const ixMark = this.emitExclMark();
-        const ixRaw = this.gp(e.index);
+        const ixGuardSite = this.lookupGuardSites(e.index, "call_arg_read")[0];
+        const ixPeeled = ixGuardSite?.peeled ?? null;
+        const ixRaw = ixPeeled !== null
+          ? { code: this.emitGcReadArg(ixPeeled, idxGuardVars, st, e.index), isPlace: false }
+          : this.gp(e.index);
         const ixCode = this.tmp(`rt.evalOperand(${ixRaw.code}, ${ixMark}, ${st})`);
         this.emit(`rt.releaseTempExclFrom(${ixMark}, ${ixCode});`);
-        return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${ixCode}, ${st})`), isPlace: true };
+        const idxCall = `rt.${unchk ? "uindex" : "index"}(${t}, ${ixCode}, ${st})`;
+        const code = idxGuardVars.length > 0
+          ? this.wrapCallWithGuards(idxCall, idxGuardVars, null, st, [], [], [])
+          : this.tmp(idxCall);
+        return { code, isPlace: true };
       }
       case "CallExpr":
         // S5d（台账 T5）：管道去糖后就是普通调用（next/00 §8.1）；左端模态不合成 own，mut 与只读同样传位置
@@ -5404,6 +5417,24 @@ export class JsGen {
           return { code: this.tmp(`rt.copy(${kc.js}(${iArgs.join(", ")}))`), isPlace: false };
         }
         return { code: this.unr(`泛型 impl 常量 ${owner}.${e.name} 的字典无法发射`), isPlace: false };
+      }
+      // 常量位（如 [S.K]i64 长度表达式）未走 synth 写 implId 时，按唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）
+      if (implId === undefined) {
+        const matched = this.implConstList.filter(
+          (x) =>
+            x.impl.forType === null &&
+            x.impl.typeParams.length === 0 &&
+            (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
+            implOwner(x.impl, this.rawTypeAliases) === owner &&
+            x.decl.name === e.name,
+        );
+        if (matched.length === 1) {
+          const ie = this.implInfoOf(matched[0]!.impl);
+          const mkc = this.implConstJs.get(`${ie.id}#${e.name}`);
+          if (mkc !== undefined && mkc.arity === 0) {
+            return { code: this.tmp(`rt.copy(${mkc.js}())`), isPlace: false };
+          }
+        }
       }
     }
     const k = this.consts.get(`${owner}.${e.name}`) ?? this.consts.get(`${rawName}.${e.name}`);

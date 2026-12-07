@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261208-pre-c99-3-red-majors",
+  "seed_range": [
+    503446000,
+    503447000
+  ],
+  "allocations": [
+    {
+      "seed": 503446000,
+      "task_id": "T-20261208-pre-c99-3-red-majors",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-08T03:55:00+09:00"
+    }
+  ]
+}

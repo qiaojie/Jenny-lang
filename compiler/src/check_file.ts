@@ -18,10 +18,11 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { coreOf } from "./core/lower.ts";
-import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
+import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
 import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
-import { declKeyOfDecl, installNameTable } from "./sema/type_names.ts";
+import { declKeyOfDecl, installNameTable, unameOfKey } from "./sema/type_names.ts";
+import { resolveImplTargetType } from "./sema/type_subst.ts";
 import { CAP_TAGS, type EffectReport } from "./verify/effect_inferencer.ts";
 import { importedParseDiagnostics, loadPackage, pkgLabelsFor, reachableModules, type LoadedPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
@@ -916,12 +917,23 @@ function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSumma
     const prev = byName.get(name);
     byName.set(name, prev === undefined ? pureView : (prev && pureView));
   };
+  const typeAliases = new Map<string, CoreTypeAliasDecl>();
+  for (const core of cores) {
+    const mk = moduleKeyOf(core);
+    for (const it of core.items) {
+      if (it.kind === "TypeAliasDecl" && it.targets.length === 1) {
+        typeAliases.set(unameOfKey(declKeyOfDecl(mk, it.name)), it);
+        if (!typeAliases.has(it.name)) typeAliases.set(it.name, it);
+      }
+    }
+  }
   for (const core of cores) {
     for (const it of core.items) {
       if (it.kind === "FnDecl") {
         record(it.name, isPureViewFn(it, null));
       } else if (it.kind === "ImplDecl") {
-        const ownerTy = it.forType ?? it.target;
+        // D396 / FC-21：经唯一入口 resolveImplTargetType 展开别名后再记录摘要键与 isPureViewFn
+        const ownerTy = resolveImplTargetType(it, typeAliases);
         const ownerName =
           ownerTy.kind === "TypeName"
             ? (ownerTy.path[ownerTy.path.length - 1] ?? "")

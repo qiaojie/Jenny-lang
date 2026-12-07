@@ -19,7 +19,7 @@ import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../..
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { sendType } from "../../sema/predicates.ts";
-import { isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -43,7 +43,7 @@ import {
   E0339,
   E0518,
 } from "./codes.ts";
-import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
+import { BUILTIN_HOSTS, keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
@@ -540,18 +540,51 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       const tps = d.kind === "EnumDecl" ? d.typeParams : [];
       for (const v of d.variants) for (const f of v.recordPayload ?? []) checkFieldDefault(dc, f, tps);
     } else if (d.kind === "ImplDecl") {
-      // S1.4c-1：E0513_ORPHAN_IMPL 孤儿规则（单文件与包级通用：内建固有 impl / 自动派生标记 trait / 内建×内建）
+      // S1.4c-1 + D396（方案 A1 / FC-15 / FC-16）：展开类型别名后判孤儿规则（内建/原语/非名义固有 impl、自动派生标记 trait、内建×内建）
+      const expandedHost = resolveImplTargetType(d, dc.in.idx.typeAliases);
+      let emittedInherentOrphan = false;
       if (d.forType === null) {
-        const tname = nomName(d.target);
-        if (NOMINAL_BUILTIN_TYPES.has(tname)) {
-          diag(dc, E0513, `禁止为内建名义类型 \`${tname}\` 编写固有 impl（孤儿规则，next/01 §1.4）`, d.span);
+        const rawName = nomName(d.target);
+        const tpNames = new Set(d.typeParams.map((tp) => tp.name));
+        const skipOrphanForOtherDiag =
+          tpNames.has(rawName) ||
+          dc.in.idx.typeSets.has(rawName) ||
+          dc.in.idx.boundAliases.has(rawName) ||
+          dc.in.idx.traits.has(rawName);
+        if (!skipOrphanForOtherDiag) {
+          if (expandedHost.kind === "TypeRef") {
+            // 方案 A1：展开为引用构造器维持 E0516（IT-1(h)），由下方 illegalTarget 报
+          } else if (expandedHost.kind === "TypeName") {
+            const en = nomName(expandedHost);
+            if (dc.in.idx.typeAliases.has(en)) {
+              // 循环别名（已有 E0342）或泛型别名缺实参（下方 E0516），不叠报 E0513
+            } else if (
+              NOMINAL_BUILTIN_TYPES.has(en) ||
+              BUILTIN_HOSTS.has(en) ||
+              en === "void" ||
+              en === "never"
+            ) {
+              diag(dc, E0513, `禁止为内建或原语类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
+              emittedInherentOrphan = true;
+            } else {
+              const uDecl = dc.in.idx.structs.get(en) ?? dc.in.idx.onlyEnums.get(en) ?? dc.in.idx.errors.get(en);
+              if (uDecl !== undefined && (uDecl.attrs ?? []).some((a) => a.name === "builtin")) {
+                diag(dc, E0513, `禁止为内建名义类型 \`${en}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
+                emittedInherentOrphan = true;
+              }
+            }
+          } else {
+            // 非名义类型（[]T / mut []T / [N]T / 元组 / T? / T!E / fn / dyn）统一报 E0513
+            diag(dc, E0513, `禁止为非名义类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
+            emittedInherentOrphan = true;
+          }
         }
       } else {
         const trName = nomName(d.target);
         if (AUTO_MARKER_TRAITS.has(trName)) {
           diag(dc, E0513, `自动派生标记 trait \`${trName}\` 由编译器封闭推导，禁止手写 impl（next/01 §4.1）`, d.span);
         } else if (BUILTIN_TRAITS.has(trName)) {
-          const ft = d.forType;
+          const ft = expandedHost;
           const isBuiltinTarget =
             ft.kind === "TypeSlice" ||
             ft.kind === "TypeArray" ||
@@ -560,16 +593,15 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
               (SCALARS.has(nomName(ft)) ||
                 nomName(ft) === "str" ||
                 nomName(ft) === "literal" ||
+                BUILTIN_HOSTS.has(nomName(ft)) ||
                 NOMINAL_BUILTIN_TYPES.has(nomName(ft))));
           if (isBuiltinTarget) {
             diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${showType(dc, ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
           }
         }
       }
-      // S1.3 验收 M3：`impl Trait for C` 的 self 定型为 for 后的具体类型（d.target 是 trait 名）
-      const selfT: TypeExpr =
-        d.forType ??
-        ({ kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+      // S1.3 验收 M3 + D396：self 定型为展开别名后的真实目标类型
+      const selfT: TypeExpr = expandedHost;
       const ownerName = selfT.kind === "TypeName" ? nomName(selfT) : typeHeadName(selfT);
       // P-24：impl 实体提前取——重复判定按结构目标（`impl Tr for Vec<i64>`/`Vec<u8>` 不同实体）
       const me = dc.in.idx.implEntities.find((x) => x.decl === d);
@@ -601,7 +633,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         }
       }
       // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
-      const ownerDecl = dc.in.idx.enums.get(nomName(d.target));
+      const ownerDecl = selfT.kind === "TypeName" ? dc.in.idx.enums.get(nomName(selfT)) : undefined;
       if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {
         for (const m of d.members) {
           if (m.kind === "FnDecl" && (SYNTH_ERROR_METHODS as readonly string[]).includes(m.name)) {
@@ -624,11 +656,11 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             // P-20 裁定 9（next/05 §1.1）：引用构造器（heap / handle / handle(own) / borrow 等）一律不是 impl 目标，不止裸形参内层
             p.k === "ref";
           const hasPackParam = d.typeParams.some((tp) => tp.isPack === true);
-          if (!hasPackParam && (illegalTarget(me.target) || me.malformed !== null)) {
+          if (!hasPackParam && !emittedInherentOrphan && (illegalTarget(me.target) || me.malformed !== null)) {
             const why = me.malformed !== null ? `（${me.malformed}）` : "（裸形参/dyn/不可匹配形态不允许作 impl 目标，P-24 IT-1…9）";
             diag(dc, E0516, `impl 目标 \`${showType(dc, me.forType)}\` 不是合法实现目标${why}`, d.target.span);
-          } else if (!hasPackParam && me.target.k === "t") {
-            const hd = dc.in.idx.structs.get(me.target.name) ?? dc.in.idx.onlyEnums.get(me.target.name);
+          } else if (!hasPackParam && !emittedInherentOrphan && me.target.k === "t") {
+            const hd = dc.in.idx.structs.get(me.target.name) ?? dc.in.idx.onlyEnums.get(me.target.name) ?? dc.in.idx.typeAliases.get(me.target.name);
             const need = hd !== undefined && hd.typeParams.length > 0;
             if (need && me.target.args.length === 0) {
               diag(dc, E0516, `impl 目标 \`${showType(dc, me.forType)}\` 缺泛型实参：泛型头须写全形参模式（如 \`impl<T> ${me.target.name}<T>\`，P-24 IT-1）`, d.target.span);

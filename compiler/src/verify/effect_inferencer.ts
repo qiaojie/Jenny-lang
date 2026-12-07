@@ -23,6 +23,7 @@ import type { BindSel } from "./borrow_cfg/ir.ts";
 import { declKeyOfDecl } from "../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { classifyTypeAliases, collectUserTraitSupertraits, expandAssocTypeBounds, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
+import { resolveImplTargetType } from "../sema/type_subst.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
@@ -377,9 +378,10 @@ function collectNodes(pkg: LoadedPackage): {
       } else if (it.kind === "ImplDecl") {
         const isTraitImpl = it.forType !== null;
         const trait = isTraitImpl ? keyOf(it.target) : "";
-        const ownerType = isTraitImpl ? (lastSegOfType(it.forType) ?? "") : keyOf(it.target);
+        const resolvedTarget = resolveImplTargetType(it, effClassified.valueAliases, keyOf);
+        const ownerType = lastSegOfType(resolvedTarget) ?? "";
         const implTps = it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
-        const implArgNames = implTargetArgNames(isTraitImpl ? it.forType : it.target);
+        const implArgNames = implTargetArgNames(resolvedTarget);
         const members: FnNode[] = [];
         for (const mem of it.members) {
           if (mem.kind !== "FnDecl") continue;

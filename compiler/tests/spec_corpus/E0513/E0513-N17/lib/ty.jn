@@ -1,0 +1,3 @@
+module lib.ty
+
+pub struct W { pub n: i64 }

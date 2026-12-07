@@ -1,0 +1,11 @@
+// case: E0516-N12
+// spec: R03 §1.5 IT-1(e)、R15 E0516（D396：泛型类型别名缺实参写固有 impl 报 E0516）
+// expect: E0516
+// mode: run
+// milestone: M5
+
+struct Wrap<T> { pub v: T }
+type WrapA<T> = Wrap<T>
+impl WrapA {
+  pub fn n(self) -> i64 { return 1 }
+}

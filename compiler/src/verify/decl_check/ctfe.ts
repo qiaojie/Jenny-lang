@@ -8,7 +8,7 @@ import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } f
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { SCALARS, INT_BYTES, INT_RANGES, intBytesOf, intRangesOf, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
@@ -816,7 +816,8 @@ export function checkConstDecls(dc: DeclCheckCtx): void {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${uOf(dc, d.name)}.${m.name}`, m);
       }
     } else if (d.kind === "ImplDecl") {
-      const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+      // D396 / FC-20：与 decl_index.ts 同源经 resolveImplTargetType 展开别名后再校验关联常量
+      const ownerT = resolveImplTargetType(d, dc.in.idx.typeAliases);
       const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
       for (const m of d.members) {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${owner}.${m.name}`, m);

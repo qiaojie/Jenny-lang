@@ -39,7 +39,7 @@ import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import type { SemaDiagnostic } from "../ownership_checker.ts";
 import { STRUCTURAL_BUILTIN, WHITE_BOX } from "../../sema/predicates.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { FIX, W0308 } from "../decl_check/codes.ts";
 import {
   assocTraitLookup,
@@ -1045,7 +1045,8 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
         case "ImplDecl": {
           const impl = it as ImplDecl;
           if (impl.typeParams.filter((tp) => tp.isConst !== true).length > 0) break;
-          const selfTy = impl.forType ?? impl.target;
+          // D396 / FC-21：经唯一入口 resolveImplTargetType 展开别名
+          const selfTy = resolveImplTargetType(impl, idx.typeAliases);
           const selfTraitKey = impl.forType !== null ? nomName(impl.target) : null;
           collectTypeInstancesInType(selfTy, emptyFree, 0);
           for (const m of impl.members) {
