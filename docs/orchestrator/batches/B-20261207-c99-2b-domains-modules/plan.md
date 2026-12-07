@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,6 +25,7 @@
 | P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P04 | T-20261207-c99-2b-domains-modules | 验收线退回：R1（本单交付未完成）：C99 后端打通跨模块 enum。现在依赖模块里构造自己的变体（emit_expr.ts 约 :2099 的记录变体分支；元 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P05 | T-20261207-c99-2b-domains-modules | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子 | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -128,6 +129,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 db6a4236 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 - **相关产出**：提交 `52e182a0`
+
+#### 步骤 12：独立返工复核（REWORK）（2026-12-07 21:16:45 +09:00）
+
+- **做了什么**：上一轮退回的四项都改好了，也都有测试守着。跨模块的枚举现在能正常编译运行，三个模块里各有一个同名枚举的情况也测过，没有问题。这次查出一个新问题：GC 要求一个指针变量失效后，在下一次分配内存之前，就要从“根”登记表里清掉。现在 C99 生成的代码在三种情况下漏清了：内层代码块结束、把变量移交给别的函数、循环进入下一轮。压力审计模式能直接报出来，参考执行没有这个问题。眼下因为运行时延迟释放内存，暂时没造成实际损坏，但这是规范和交接单明确要求的，而且内存紧张时会变成真实的越界访问，所以退回修复。修法清楚，实施线照做即可。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m5s · 测试耗时 2m19s · Token 12.66M（in 88 / out 39.1k / think 9.7k / cache 12.52M） · $4.04 · 45 轮
+- **相关产出**：提交 `13b63f0a` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 19 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -135,9 +142,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h2m（Agent 2h25m + 测试 36m52s）
-- **累计 Token 与费用**：agy 2.37M · claude 15.79M ($7.44)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 3h16m（Agent 2h37m + 测试 39m11s）
+- **累计 Token 与费用**：agy 2.37M · claude 28.45M ($11.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 12 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。

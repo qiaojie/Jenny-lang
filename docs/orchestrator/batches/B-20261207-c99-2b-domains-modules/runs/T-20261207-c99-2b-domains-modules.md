@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：52e182a0
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h2m（Agent 2h25m + 测试 36m52s）；消耗：agy 2.37M · claude 15.79M ($7.44)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：13b63f0a
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h16m（Agent 2h37m + 测试 39m11s）；消耗：agy 2.37M · claude 28.45M ($11.48)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-07 20:28:18 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-07 21:02:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 67889e35 |
 | 2026-12-07 21:03:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2b-domains-modules |
+| 2026-12-07 21:16:45 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子槽，这与首轮的 enum 身份缺失、测试缺锁都不是同一根因；修法在本单范围内，不涉及规范空白或范围变化，返工条目明确到实施线照做即可。） |
 
 ## 主控实测
 
@@ -30,13 +31,13 @@
 - verify：通过 @db6a4236（第 1 次，428.4s；regress 49/49）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 49/49（复用 db6a4236）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 1m30s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 34s · fuzz --gc-fault 23s；合计 2m31s
-- regress --full：49/49（全量复用 PREFLIGHT 在 13aa280d 上的实测；E16x --full 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m21s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 32s · fuzz --gc-fault 24s；合计 2m19s
 - patch_census：| 合计 | 78 | 29 | 5 | 243 | 121 | 47 | 12 |
 - impact_scan：可比 8532 个，预测外 0 处
-- fuzz：种子 257757001，健全性缺陷 0/0
-- fuzz_gc_fault：种子 257757002，健全性缺陷 0/0
+- fuzz：种子 257757003，健全性缺陷 0/0
+- fuzz_gc_fault：种子 257757004，健全性缺陷 0/0
+- regress --full：49/49（全量复用 PREFLIGHT 在 db6a4236 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
