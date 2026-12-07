@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -120,6 +120,12 @@
 - **做了什么**：用户拍板选择 A（resume）：再修一轮。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md](decisions/T-20261207-c99-2a-codegen-core_Q1.md)
+
+#### 步骤 11：返工修改（第 2 轮）（2026-12-07 17:31:50 +09:00）
+
+- **做了什么**：已按决策 Q1（选 A）从根因修完 bool? 空位哨兵的 C11 未定义行为（R1）：把 bool? 的 C 承载类型从 bool 改为等价 1 字节的 uint8_t（合法取值 0/1/2），彻底删掉往 _Bool 里写 2 的危险 helper，并在读写与 Hash/Eq/Clone 合成处统一做 uint8_t 与 bool 互转。同时在 core_tests 新增了覆盖 jrt 对拍、clang --release（-O2）和 ASan+UBSan 的 bool? 回归锁（13/13 全绿），复核留出探针 h13/h15–h18 全部 30 个函数在 -O2 与 UBSan 下均零告警、零泄漏且与 jrt 完全一致，主控 verify（49/49）已过，可进入最终验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m33s · 测试耗时 7m39s · Token 103.6k（in 81.9k / out 21.8k / think 8.2k / cache 8.84M） · 4 轮
+- **相关产出**：提交 `e2baab90` · [docs/log/tasks/T-20261207-c99-2a-codegen-core.md](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,9 +133,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h59m（Agent 2h23m + 测试 36m3s）
-- **累计 Token 与费用**：agy 2.56M · claude 24.06M ($10.16)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h15m（Agent 2h32m + 测试 43m42s）
+- **累计 Token 与费用**：agy 2.67M · claude 24.06M ($10.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
 - **需你留意的任务事项（共 6 项）**：
   - 交接单 §3.3 提及的 `=> fault(...)` 与 `.jn` 内 `test` 块不属现行文法（R14 / rd_parser.ts:362），已按第 0 步核对补充确认项 1 严守铁律 1 不臆造新语法，仅支持 `.jni` `jenny_test` 三种现行形态并通过单层 `setjmp` 壳结构化报告 `fault(<FaultCode>)`（与 jrt `TestOutcome.kind === "fault"` 同口径）。
