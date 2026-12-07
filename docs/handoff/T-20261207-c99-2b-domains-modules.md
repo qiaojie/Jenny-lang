@@ -301,3 +301,21 @@ Q1=A 要求的两项都已根治：
 - **说明：** 继续修复
 - **拍板人与时间：** human，2026-12-08 01:39:33 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md`
+
+---
+
+## 完成情况汇总（第 4 轮返工，Q3=A：RR4 + D403）
+
+- **状态**：🔎 自检通过，待独立验收（`agy-code`，2026-12-08）
+- **本轮代码与测试提交**：`58172055`（`[agy-code] fix(c99,lower): 根治 RR4 守卫重求值与 D403 匿名临时宿主跨安全点漏根（Q3=A）`）
+- **关键改动（全部为根本解决，0 临时补丁）**：
+  1. **RR4 根治 + 全模式重复发射失败关闭守卫**：在 `ActiveFnState` 引入 `emittedExprVals`/`duplicateEmittedExprs`/`externalExprDepth`；`call_arg`、`method_recv`、`for_iter` 全部 3 处 KA/KB 守卫改为复用已发射基址（缺失抛 `GC_GUARD_BASE_NOT_EMITTED`），彻底清除 `emitExpr(ctx, *.peeled.gcExpr)`（`grep` 0 残留）；`verifyShadowPlanClosure` 对全 GC 模式（0/1/2/3）启用同函数体 AST 节点重复 `emitExpr` 失败关闭拦截（`GC_EXPR_DUPLICATE_EMIT`）。
+  2. **`D403` 根治（共用降级层 `gc_roots.ts`）**：沿 `walkExpr` 求值序精确传播 `hasLaterSafepoint`（覆盖二元操作数、调用实参/接收者、构造/字面量、条件/判别式与各类语句），对跨后续安全点的匿名强 `gc` 临时宿主（`FieldExpr`/`OptChainExpr`/`IndexExpr`/`UnaryExpr(*)` 等）登记 `tempRootByExpr`，使 `jrt`（`gplace`）与 C99（`anchorTempRootIfPlanned`）双端统一保根，且无后续安全点不增槽。
+  3. **永久回归锁与 `RW08`/`RW09` 全矩阵**：`gc_lower_tests.ts`（31/31）新增第 31 项 `D403` 计划锁；`domains_modules_tests.ts`（14/14）新增 `D14_rw08_rw09_guard_reeval_and_d403_temp_field_matrix`（`RW08` 单/跨模块副作用计数 `== 1` + 400 轮循环 + `RW09` 全部模式，`jrt --fn main --gc-audit=stress` + C99 默认 `cyclic` + C99 `--gc-audit=stress` + ASan/UBSan + `live_allocs = 0`）。
+- **提交态实测（`58172055`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 374.7s，已由主控入账）：`regress` **49/49**，`regress --catalog` 一致，`preflight` 通过，`impact_scan` **0** 预测外变化，`patch_census` `S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12`。
+  - `tsc --noEmit`：0 错误；`gc_lower_tests`：31/31；`core_tests`：13/13；`domains_modules_tests`：14/14。
+  - `RW08`（含 `xmod`）/`RW09`/`RW10` 全部 39 个探针 × 3 档（`jrt --fn main --gc-audit=stress`、C99 默认 `cyclic`、C99 `--gc-audit=stress`）：**117 / 117 全部通过**（C99 全部 `live_allocs = 0`）。
+  - 3 组撤回变异自证（`M-RR4a` 命中 `GC_EXPR_DUPLICATE_EMIT`、`M-RR4b` 命中 `x_gc` `CONTRACT_VIOLATION`、`M-D403a` 命中 `gc_lower_tests` #31 + `jrt` `GC_AUDIT_MISSED_ROOT` + C99 `gc double release on DEAD object`）：**3/3 命中**（`/tmp` 副本独立执行并已清理）。
+- **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d403) `D403` 已更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”。
+- **详细记录**：[`docs/log/tasks/T-20261207-c99-2b-domains-modules.md`](../log/tasks/T-20261207-c99-2b-domains-modules.md) §14。

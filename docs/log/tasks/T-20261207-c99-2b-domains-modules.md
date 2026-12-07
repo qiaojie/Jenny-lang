@@ -709,3 +709,47 @@
   3. `patch_census` 在 `0af80d1b` 实测 `R=244(+1) W=122(+1)`（由新注释/单测中的 `RR1`/`RR3` 提及计入），`preflight` 第 8 项已通过。
 - **流程摩擦**：无。
 - 返工状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 14. 第 4 轮返工（Q3=A：RR4 守卫零重求值 + D403 临时宿主保根）实施记录与提交态实测（2026-12-08）
+
+对应用户裁定 Q3=A（[`T-20261207-c99-2b-domains-modules_Q3.md`](../../orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md)）与第 3 轮返工复核报告（[`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）。
+
+### 14.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 实施项 | 变更文件 | 修法性质 | 摘要 |
+| :---: | :--- | :---: | :--- |
+| **RR4 守卫基址零重求值 + 同 AST 重复 `emitExpr` 全模式失败关闭守卫** | `compiler/src/backend/c99/{context.ts,emit_gc.ts,emit_expr.ts,emit_stmt.ts}` | 根本解决 | ① 在 `ActiveFnState` 上新增 `emittedExprVals: Map<Expr, EmittedExprRecord>`（同时保存 coerce 前后 `val`/`rawVal`）、`duplicateEmittedExprs: Expr[]` 与 `externalExprDepth: number`（用于顶层 `const`、关联常量、泛型常量实参、形参默认值、字段默认值与多出口 `ensures` 契约整棵子树合法复展开，不误报）；② 在 `emitExpr`/`emitExprWithArenaParent` 出口登记函数体已发射表达式，并在 `verifyShadowPlanClosure` 开头（`JENNY_RT_GC_MODE !== 3` 判断之前，覆盖全 GC 模式 0/1/2/3）对重复进入 `emitExpr` 的函数体表达式节点抛 `C99CodegenError("GC_EXPR_DUPLICATE_EMIT")` 失败关闭；③ 将全部 3 处 KA/KB 守卫点（`emit_expr.ts` `method_recv`、`call_arg_read`/`call_arg_mut` 与 `emit_stmt.ts` `for_iter`）改为直接复用已发射的 `emittedExprVals`（`emitForStmt` 调整为先求值 `actualIterExpr` 再挂守卫；查无已求值基址则抛 `GC_GUARD_BASE_NOT_EMITTED` 失败关闭），彻底清除 `emitExpr(ctx, *.peeled.gcExpr)` |
+| **D403 公共 GC 降级层：跨后续安全点的匿名强 `gc` 临时宿主保根** | `compiler/src/backend/lower/gc_roots.ts` | 根本解决 | ① 在 `walkExpr` 沿求值序精确传播 `hasLaterSafepoint: boolean`（覆盖 `BinaryExpr` 左右子式、`CallExpr` 接收者/实参、`ConstructExpr`/`ArrayLitExpr`/`TupleExpr`/`NewExpr`/`ClosureExpr`、`IfExpr`/`MatchExpr`/`CatchExpr` 条件与判别式、`GuardStmt`/`WhileStmt`/`ForStmt`/`AssignStmt`/`ReturnStmt`）；② 新增 `isPlaceAccessExpr` 区分具名/位置访问链与匿名右值，在 `FieldExpr` / `OptChainExpr` / `IndexExpr` / `UnaryExpr("*")` 于 `hasLaterSafepoint === true` 且宿主非位置访问链时登记 `ensureTempRoot(..., "temp_host", ...)`，使 `jrt`（`gplace`）与 C99（`anchorTempRootIfPlanned`）双端统一锚定，且无后续安全点时不误增槽；③ 同步将 `gc_roots.ts` 注释中的 `R08` 规范引用改写为“规范第 8 卷”，令 `patch_census` `R` 计数回落至 `+0` |
+| **永久回归锁与 `RW08`/`RW09` 双后端全矩阵** | `compiler/tests/lower/gc_lower_tests.ts`, `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | ① `gc_lower_tests.ts` 新增第 31 项 `D403` 降级层锁（覆盖 `mk(3).id + mk(4).id`、`mk(3).id + peek(mk(4))`、`mk(3).label.len() + mk(4).id`、`if mk(3).id > 0 { a = peek(mk(4)) }` 的精确 `tempRootByExpr` 登记，以及无后续安全点 `mk(3).id` 零增槽）；② `domains_modules_tests.ts` 新增 `D14_rw08_rw09_guard_reeval_and_d403_temp_field_matrix`（`RW08` 3 处守卫点副作用计数 `== 1` + `L01`/`L07` 400 轮循环 + 跨模块 `xmod` + `RW09` `u4`/`u6`/`v03`/`v04`/`t01`/`t11`/`L03`/`L04`，均覆盖 `jrt --fn main --gc-audit=stress`、C99 默认 `cyclic`、`C99 --gc-audit=stress`、ASan+UBSan 与 `live_allocs = 0`） |
+
+### 14.2 提交记录与提交态实测
+
+- **代码与测试提交**：`58172055`（`[agy-code] fix(c99,lower): 根治 RR4 守卫重求值与 D403 匿名临时宿主跨安全点漏根（Q3=A）`，7 files changed, +555 / -98）。
+- **`node tools/orchestrator.ts verify`（在干净工作区 `58172055` 上实测，耗时 374.7s，已由主控入账）**：
+  - `preflight`：通过（`impact_scan` **0** 预测外变化；`patch_census` 合计 `S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12`，`R` 增量归零；`formal/` 未触及跳过）
+  - `regress`：**49 / 49 通过**
+  - `regress --catalog`：**一致**
+- **单套件实测（提交态 `58172055`）**：
+  - `cd compiler && npx tsc --noEmit`：0 错误
+  - `node compiler/tests/lower/gc_lower_tests.ts`：**31 / 31 通过，0 失败**
+  - `node compiler/tests/c99/core_tests.ts`：**13 / 13 通过，0 失败**
+  - `node compiler/tests/c99/domains_modules_tests.ts`：**14 / 14 通过，0 失败**（含新增 `D14`）
+- **全部 39 个验收留出探针实测（`RW08_gc_guard_reeval` 9 单文件 + `xmod` 跨模块、`RW09_temp_field_operand` 12 个、`RW10_temp_pattern_matrix` 17 个）**：
+  - `jrt`（`--fn main --gc-audit=stress`，断言实际执行 `通过 1`）：**39 / 39 通过，0 失败**
+  - C99 默认 `cyclic`（`--rt-audit=alloc`）：**39 / 39 通过，0 失败**（全部 `live_allocs = 0`）
+  - C99 压力档（`--gc-audit=stress --rt-audit=alloc`）：**39 / 39 通过，0 失败**（全部 `live_allocs = 0`）
+- **残留排查与撤回变异自证（`/tmp` 导出副本独立执行并已彻底清理）**：
+  - 源码残留排查：`grep -rn "emitExpr.*peeled\.gcExpr" compiler/src/backend/c99/` → **0 残留**；新增源码 diff `R0[0-9]` → **0 命中**。
+  - **M-RR4a**（撤回 `call_arg` 守卫复用，恢复 `emitExpr(ctx, gs.peeled.gcExpr)`）：`x_gc.jn` 在编译期即失败关闭，退出码 `1`，报错 `[GC_EXPR_DUPLICATE_EMIT] C99 代码生成内部失败关闭：函数 main 对同一函数体表达式节点（IdentExpr）重复调用了 emitExpr（共 3 次），严禁重求值` ✅
+  - **M-RR4b**（旁路 `GC_EXPR_DUPLICATE_EMIT` 守卫并撤回 `call_arg` 基址复用）：`x_gc.jn` 退出码 `1`，命中 `[jenny_rt FAULT] CONTRACT_VIOLATION at x_gc.jn:11:3: assertion failed`（副作用执行两次被 `cnt.len() == 1` 抓出）✅
+  - **M-D403a**（撤回 `gc_roots.ts` `FieldExpr` `hasLaterSafepoint` 的 `ensureTempRoot`）：`gc_lower_tests.ts` 退出码 `1`（`30 通过，1 失败`，第 31 项变红）；`jrt u4.jn --fn main --gc-audit=stress` 退出码 `1`，命中 `[GC_AUDIT_MISSED_ROOT]`；C99 默认 `cyclic` `t01_binop.jn` 退出码 `128`，命中 `[jenny_rt] internal error: gc double release on DEAD object at <drop>` ✅
+
+### 14.3 需留意事项（告知）与流程摩擦
+
+- **需留意事项（告知）**：
+  1. 台账 [`D403`](../../ledger/compiler.md#d403) 已更新总览状态并追加轨迹至“🔎 自检通过，待独立验收（`T-20261207-c99-2b-domains-modules`）”，待独立验收确认后关闭。
+  2. `patch_census` 在 `58172055` 实测 `S=78 F=29 T=5 R=243 W=122(+1) K=47 G=12`（较上轮 `R=244(+1)` 已归零，仅余既有 `W+1`）。
+- **流程摩擦**：无。
+- 返工状态：**🔎 自检通过，待独立验收**。
