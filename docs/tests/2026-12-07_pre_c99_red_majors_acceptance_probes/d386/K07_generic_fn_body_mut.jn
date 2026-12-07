@@ -1,0 +1,9 @@
+// K07（维度 1）：常量泛型自由函数体内对只读形参 b: CB<T, N> 调 mut self 方法 → 期望 E0106
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+fn clr<T: NonView, const N: isize>(b: CB<T, N>) { b.clear() }
+pub fn ok_call() {}

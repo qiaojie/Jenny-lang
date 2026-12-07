@@ -1,0 +1,17 @@
+// K17（维度 5 正例）：跨模块配对常量泛型合法调用 → 期望零诊断，run ok 断言 r == 12
+module case
+import case.a.{CB}
+pub fn ok() -> i64 {
+  var b: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  b.backing.push(5)
+  b.backing.push(6)
+  var x: i64 = 0
+  if true {
+    val s: []i64 = b.as_slice()
+    x = s[0] + s[1]
+  }
+  b.clear()
+  val r: i64 = x + 1 + b.consume()
+  assert(r == 12)
+  return r
+}

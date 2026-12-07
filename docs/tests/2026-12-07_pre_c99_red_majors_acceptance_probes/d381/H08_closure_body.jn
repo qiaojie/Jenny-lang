@@ -1,0 +1,9 @@
+// H08（维度 5）：闭包体内局部 gc? / heap? 视图结构体标注 → 期望 E0203
+struct Box { s: []i64 }
+pub fn bad() -> i64 {
+  val f = fn() -> i64 {
+    var k: heap? Box = null
+    return 0
+  }
+  return f()
+}

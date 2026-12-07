@@ -1,0 +1,11 @@
+// H19（维度 4）：泛型形参名 Box 遮蔽外层视图结构体 Box（形参带 Boxable 约束）→ 期望零诊断；与 H19p（形参改名 T）结论一致
+struct Box { s: []i64 }
+struct Plain { x: i64 }
+fn wrap<Box: Boxable>(own x: Box) -> gc Box {
+  val g: gc Box = new gc own x
+  return g
+}
+pub fn ok() -> i64 {
+  val g: gc Plain = wrap(Plain { x: 4 })
+  return g.x
+}

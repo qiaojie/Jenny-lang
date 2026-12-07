@@ -105,3 +105,13 @@
   - 5 项导出副本撤回变异：`M1a`（杀 17 例）、`M1b`（杀 7 例）、`M2a`（杀 5 例）、`M2b`（杀 `E0202-P33` + `flow_summary_tests` T63）、`M3`（杀 `exec_tests` #200）全部精准杀伤。
 - **台账更新**：`docs/ledger/compiler.md` 中 `D381`、`D386`、`D387` 已更新为“待验收”并追加状态轨迹。
 - **详见任务日志**：[`docs/log/tasks/T-20261207-pre-c99-red-majors.md`](../log/tasks/T-20261207-pre-c99-red-majors.md)。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-07；验收对象：合并后提交 `9c64a7ea`（已合入 `develop` `6c8cd984`，冲突仅在 `docs/ledger/compiler.md`）
+- **报告：** [`docs/tests/2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)
+- **修法性质：** `D381`、`D386`、`D387` 均判为根本解决，没有新增临时措施。
+- **门禁（主控实测）：** `regress --full --fast` 48/48；`--catalog` 一致；`impact_scan` 预测外变化 0；fuzz 种子 `618269001` 健全性缺陷 0/0、审计缺陷 0、R5b 0。
+- **对抗验证：** 写了 D381 留出探针 H01–H19、D386 留出探针 K01–K17、D387 运行探针 R01–R03。凡期望拒绝的写法，新侧全部按期望码拒绝；正例全部零诊断，且运行断言通过。另做 4 刀撤回变异：V1、V2、V3 三刀精准杀伤；V4（同行去重）撤回后测试仍全绿，作为锁死缺口在告知里登记，不退回。
+- **台账：** `D381`、`D386`、`D387` 已标“已验收”，`compiler.md` 开放 🔴 Major 归零。新登记两条基线既有缺陷：`D394`（`ensures` 直接读被独占借用的宿主，check 与 jrt 结论不一致，需先请用户裁定口径），`D395`（具体常量 impl 经具名或括号常量实参调用时误报 `E0339`）。

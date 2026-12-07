@@ -1,0 +1,14 @@
+// K05（维度 1）：算符重载 @operator("[]") 返回视图，活跃期间 clear() → 期望 E0202
+pub struct OB<T: NonView, const N: isize> { pub v: Vec<T> }
+impl<T: NonView, const N: isize> OB<T, N> {
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+  pub fn clear(mut self) { self.v.clear() }
+}
+pub fn bad() -> i64 {
+  var b: OB<i64, 4> = OB<i64, 4> { v: Vec.new() }
+  b.v.push(1)
+  val s: []i64 = b[0]
+  b.clear()
+  return s[0]
+}

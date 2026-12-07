@@ -1,0 +1,10 @@
+// H01（维度 1）：嵌套视图结构体 Outer{ i: Inner{ s: []i64 } } 经 new gc 逃逸 → 期望 E0203
+struct Inner { s: []i64 }
+struct Outer { i: Inner, n: i64 }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val o = new gc Outer { i: Inner { s: v.as_slice() }, n: 1 }
+  v.clear()
+  return o.i.s[0]
+}

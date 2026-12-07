@@ -1,0 +1,9 @@
+// H14（维度 4）：本地非视图 struct Box 与模块 a 的视图 Box 同名异源：gc Box 合法、gc? a.Box 须报 E0203（仅 1 处）
+module case
+import case.a
+struct Box { x: i64 }
+pub fn bad() -> i64 {
+  val b: gc Box = new gc Box { x: 3 }
+  var k: gc? a.Box = null
+  return b.x
+}

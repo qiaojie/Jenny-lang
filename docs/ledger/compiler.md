@@ -78,19 +78,21 @@
 | [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
 | [**D368**](#d368) | 用户类型同时声明 `@operator("[]")` 与 `@operator("[]=")` 时，复合赋值 `s[0] += 2` 运行期不回写（`check` 零诊断，`jrt` 执行后 `s[0]` 仍为原值；直接赋值 `s[0] = 5` 正常） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d368_user_index_op_compound_assign.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | backend/js/gen.ts 复合赋值对用户下标算符左值的降级 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D338` 只读下标静态检查根因独立） |
 | [**D380**](#d380) | `if` / `guard` / `match` 的被测宿主写 `own o`、同时载荷写 `own` 子绑定（`if (own o) is some(own x)`、`guard (own o) is some(own x) else`、`match own o { some(own x) -> … }`，`guard (own t) is (own c, d) else`）一律误报 `E0201`（“绑定 o 已移交，不能再 own”），与 `val (own c, d) = own tmp` 放行不一致；`D376` 新增的 `E0207` 修复建议“改用 `own x`”在 `guard (own o) is some(x)` 形态下因此走不通（可绕行写 `guard o is some(own x)`） | `T-20261204-wave3-final-red-majors` 独立验收留出探针 `A5`（[报告](../tests/2026-12-04_wave3_final_red_majors_acceptance.md)），merge-base 基线 `43f6fb8f` 1:1 复现 | verify/ownership_checker.ts（模式 `own` 子绑定经 `placeRoots` 剥离宿主 `own` 后对已移交宿主重复记移交）；规范 core/02 §4.x 未写明“宿主 `own` + 载荷 `own`”组合是否合法 | 🟡 Minor | 开放 | 待排期（基线既有误拒，不触发运行违例；与本单 `D372`～`D379` 根因独立；是否合法须先核规范，有歧义则请用户裁定） |
-| [**D381**](#d381) | `new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注的内层为视图结构体（如 `struct Box { s: []i64 }`）时漏报 `E0203`，视图经 `gc` 宿主逃逸，`jrt` 报 `[STALE_REF]` | `T-20261202-s2-8-z-promotion-closeout` 独立验收（`claude-acceptance`，2026-12-04） | decl_check 构造器组合矩阵（`new gc` / 局部类型标注） | 🔴 Major | 待验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
+| [**D381**](#d381) | `new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注的内层为视图结构体（如 `struct Box { s: []i64 }`）时漏报 `E0203`，视图经 `gc` 宿主逃逸，`jrt` 报 `[STALE_REF]` | `T-20261202-s2-8-z-promotion-closeout` 独立验收（`claude-acceptance`，2026-12-04） | decl_check 构造器组合矩阵（`new gc` / 局部类型标注） | 🔴 Major | 已验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
 | [**D382**](#d382) | `catch err` 捕获错误联合返回值（`T ! (E1 \| AnyError)`）并在处理块内使用 `err` 时，`check` 抛内部错误 `TyCoverageError`（`err` 的 `IdentExpr` 无类型）；单错误 `T ! E` 与全擦除 `T!` 正常 | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | sema `catch` 绑定定型（错误联合） | 🟡 Minor | 开放 | 待排期 |
 | [**D383**](#d383) | `uncheck(v) { … }` 围栏块尾表达式（无分号的最后一条，含其内嵌 `if` 块）不做序列结构冻结检查：`v.push(1)` / `v.clear()` 落在块尾时漏报 `E0202`（`bounds_prover.ts` `scanTop` 的 `UncheckStmt` 分支只遍历 `body.stmts`） | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | verify/bounds_prover.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D384**](#d384) | 差分模糊检查器已拒变异体（`E0345/E0345-P105.jn` 经「去掉类型标注」删去 `: gc? Node` 后检查器报 `E0311`/`E0312`/`E0345`）在 `fuzz.ts` 绕过检查器强跑时，未定型局部槽 `o` 未登记影子根而实际接住 `own g`，后续 `new gc` 安全点审计报 `[GC_AUDIT_MISSED_ROOT]`（`develop` 基线 `1182a735` 1:1 复现） | `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz（`seed=289949000`） | backend/lower/gc_roots.ts + tools/fuzz.ts（绕过检查器强跑未定型局部槽） | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0311`/`E0312`/`E0345`，非健全性缺陷） |
 | [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 开放 | `S4.1a` 关闭（默认模式由 `E0109` 门禁阻断） |
-| [**D386**](#d386) | 用户常量泛型结构体 `struct S<T, const N: isize>` 的 `impl<T, const N: isize> S<T, N>` 实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self`/`own self`/`FlowImpl`（`E0106`/`E0211`/`E0201`/`E0202`），默认模式零诊断放行，`jrt` 报 `[STALE_REF]` / `[READ_MOVED]` | `P-39 v1.1` `SmallVec<T, const N: isize>` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | verify/borrow_cfg/types.ts `selectMethodSig` / `matchCorePattern`（常量泛型形参绑定） | 🔴 Major | 待验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
-| [**D387**](#d387) | 返回独占视图（`mut []T` / `mut dyn`）的函数带有 `ensures` 后置契约子句时，`gen.ts` / `jrt` 在退出后置契约作用域（`rt.exit`）时提前弹出返回切片的独占借用标签，`check` 零诊断，`jrt` 调用方读写该切片误报 `EXCLUSIVE_VIOLATION: 经已释放的独占借用标签` | `P-39 v1.1` `SmallVec` `as_mut_slice` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | backend/js/gen.ts（`ensures` 包装返回值）+ runtime/jrt.ts `exit` 独占标签生命周期 | 🟡 Minor | 待验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
+| [**D386**](#d386) | 用户常量泛型结构体 `struct S<T, const N: isize>` 的 `impl<T, const N: isize> S<T, N>` 实例方法在 `borrow_cfg/types.ts` `selectMethodSig` 未绑定 `const N` 返回 `null`，致 `ownership_checker` 全量漏检 `mut self`/`own self`/`FlowImpl`（`E0106`/`E0211`/`E0201`/`E0202`），默认模式零诊断放行，`jrt` 报 `[STALE_REF]` / `[READ_MOVED]` | `P-39 v1.1` `SmallVec<T, const N: isize>` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | verify/borrow_cfg/types.ts `selectMethodSig` / `matchCorePattern`（常量泛型形参绑定） | 🔴 Major | 已验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
+| [**D387**](#d387) | 返回独占视图（`mut []T` / `mut dyn`）的函数带有 `ensures` 后置契约子句时，`gen.ts` / `jrt` 在退出后置契约作用域（`rt.exit`）时提前弹出返回切片的独占借用标签，`check` 零诊断，`jrt` 调用方读写该切片误报 `EXCLUSIVE_VIOLATION: 经已释放的独占借用标签` | `P-39 v1.1` `SmallVec` `as_mut_slice` 修订实测探针（`T-20261206-p02v3-and-p39-proposals`） | backend/js/gen.ts（`ensures` 包装返回值）+ runtime/jrt.ts `exit` 独占标签生命周期 | 🟡 Minor | 已验收 | `T-20261207-pre-c99-red-majors`（已修，待验收线关闭） |
 | [**D388**](#d388) | `??` 左侧是全字面量的二元算术（非可空，如 `(1 + 1) ?? 2.5`、`(1 << 1) ?? 2.5`）、右侧是浮点字面量、整体进 `f64` 去向时 `check` 零诊断，`jrt` 运行期 `illtyped`“int 不能定型为 f64”；`1 ?? 2.5`、`x ?? 2.5`（`x: i64`，报 `E0345`）表现正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V01_coalesce_lit_binary_float`；merge-base `23dbe008` 基线同样复现） | decl_check `??` 壳左侧字面量算术定型 / 右侧合流 | 🟡 Minor | 开放 | 待排期（基线既有，与切片 C-2 移位根因独立；建议随切片 C 后续单） |
 | [**D389**](#d389) | 字面量左操作数、非字面量移位量的移位（`1 << x`，`x: i64`）放在无期望元组分量 / 数组元素里（`(1 << x, 2).p0`、`[1 << x][0]`）时误报 `E0348` 能力缺口；`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V02_shift_var_amount_tuple`；merge-base `23dbe008` 基线同样复现） | decl_check 字面量容器定型（`solver.ts` 只读求解 / `synth` 元组与数组） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随切片 C 后续单） |
 | [**D390**](#d390) | 移位量是含浮点字面量的 `if`/`match` 壳（`1 << (if c { 2.5 } else { 1.5 })`、`x << (if c { 2.5 } else { 1 })`）时报 `E0345`“右操作数须为整数类型，实得 `f64`”，基线按 `R02 §1.1` 第 4 条对每个浮点字面量叶子报 `E0313`；仍拒绝，仅诊断码漂移 | `T-20261205-slice-c-2-literals-shells` 二轮复核（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/T01`–`T04`；用户决策 Q2 选 A 登记留后续单） | decl_check `solver.ts` `solveBinaryOperandsInfer` 移位量期望下推 | 🟡 Minor | 开放 | 切片 C 后续单（`C-3`/`C-4`，本单引入、经用户同意缩小范围） |
 | [**D391**](#d391) | 泛型枚举单元变体两侧都无类型来源时作比较操作数（`Opt.N == Opt.N`，`enum Opt<T> { S(T), N }`）`check` 零诊断放行；同族的元组变体（`P.A(0) == P.A(0)`，载荷不含 `T`）与 `g(Opt.N)` 已报 `E0345` | `T-20261205-slice-c-3-single-pass-inst` 独立验收（[`2026-12-06_slice_c_3_single_pass_inst_acceptance.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance.md)，探针 `c11_enum_cmp_undet.jn`；merge-base `019fed60` 基线同样复现） | decl_check 泛型单元变体 `FieldExpr` 无期望定型 / 比较运算 | 🟡 Minor | 开放 | 待排期（基线既有误收、无运行违例；建议随切片 C 后续单） |
 | [**D392**](#d392) | 非可空实参进泛型 `T?` 形参、调用结果无期望（`wrap(q) == null`、`wrap(q) ?? 0`、`if wrap(q) == null`，`fn wrap<T>(x: T?) -> T?`，`q: i64`）时按实参合一绑不出 `T`：merge-base 靠占位自绑定零诊断放行（被调用到 `T` 字典即运行期 `unrunnable`），切片 C-3 关 `D347` 后改报 `E0345` / `E0348`（失败关闭，误拒） | `T-20261205-slice-c-3-single-pass-inst` 返工复核（[`2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md`](../tests/2026-12-06_slice_c_3_single_pass_inst_acceptance_rework.md)，探针 `rework/r07`、`rework/r08`、`rework/r06`） | decl_check `operators.ts` `instantiateSig` 第 3 步按实参合一（可空形参提升） | 🟡 Minor | 开放 | 待排期（基线既有推断缺口，建议随切片 C-4 或后续单） |
 | [**D393**](#d393) | 逐层二元求解对左深链重复收集整棵左子树：纯字面量深链与带错深链检查耗时超线性（约三次方） | C-4 验收 | decl_check / 推导引擎 | ⚪ 结构债 | 开放 | 待排期（推导引擎后续单） |
+| [**D394**](#d394) | 返回独占视图（`mut []T`）的函数在 `ensures` 中不经 `old(...)` 直接读宿主（`ensures result.len() == self.v.len()` / 自由函数 `ensures result.len() == v.len()`）时 `check` 零诊断，`jrt` 报 `EXCLUSIVE_VIOLATION`“宿主载体在活跃独占标签存活期发生冲突读访问”；同样的读放在函数体内（返回前 `assert(r.len() == self.v.len())`）被检查器以 `E0106` 拒绝 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d387/R03_ensures_reads_host_D394.jn`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | verify/ownership_checker.ts（`ensures` 子句未按活跃 `result` 独占借用做冲突检查）或 backend/js/gen.ts + runtime/jrt.ts（契约求值期标签口径）；规范 R05 §2.2 未写明 `ensures` 读宿主与活跃独占 `result` 的关系 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D387` 提前释放标签根因独立；须先请用户裁定契约求值口径） |
+| [**D395**](#d395) | 具体常量值 `impl<T> CB<T, 4>` 上的方法，经具名常量实参 `CB<i64, K>`（`const K: isize = 4`）或括号常量表达式实参 `CB<i64, (2 + 2)>` 调用时误报 `E0339`“类型 `CB<i64, 4>` 没有方法 `clear`（已声明的 impl 目标不覆盖本实例）”；字面量实参 `CB<i64, 4>` 正常 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d386/K10b`、`d386/K10c`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | decl_check 方法查找的 impl 目标覆盖判定（常量实参未按求值后的值与具体常量 impl 目标比较） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随 `P39-1` 常量泛型容器单一并处理） |
 
 ## 条目详情
 
@@ -967,6 +969,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-04 `claude-acceptance` 于 `T-20261202-s2-8-z-promotion-closeout` 独立验收检出；merge-base 基线 `87f14ba1` 1:1 复现，属基线既有、与本单根因独立，不计入本单健全性缺陷；归属 `gc` 域（`next/03` 维持候选），不影响 `next/07`·`05`·`04` 三卷五条升格硬判据；经 `ledger_seq.ts alloc D 1 --task T-20261202-s2-8-z-promotion-closeout` 领号）
   - → **已修，待独立验收**（2026-12-07 `agy-code`，`T-20261207-pre-c99-red-majors`：根本解决——移除 `decl_check/bounds.ts` `inFnWithBody` 分流及 `ownership_checker.ts` `checkViewContainer` / `alloc` 平行实现，统一归口 `checkRefCtorInnerBoxable` + `walkTypes` + `checkNewExprRules` 唯一定义处，补 `E0203-N69`～`N84` / `E0203-P17` 正反例）
+  - → **已验收（根本，报告 2026-12-07_pre_c99_red_majors_acceptance.md）**（2026-12-07 `claude-acceptance`，验收提交 `9c64a7ea`；报告 [`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)：留出探针 H01–H19 新侧全部按期望拒绝/放行、撤回变异 V1 杀伤 23 条语料）
 
 ### D382
 
@@ -1033,6 +1036,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 修订 `P-39 v1.1` 反例探针实测发现，`develop` `2fac4229` 基线复现；须在 `C99-0` 及 `P39-1` 前清零）
   - → **已修，待独立验收**（2026-12-07 `agy-code`，`T-20261207-pre-c99-red-majors`：根本解决——`core/types.ts` 增 `CoreType { kind: "const" }`，`borrow_cfg/build.ts` 停止剥离 `TypeConstArg` 与 `isConst` 并统一 `coreImplId` 约束后缀，`effect_inferencer.ts` 同步位置对齐与 `unifyImplTarget` 常量匹配，补 `E0106-N104/N105/P30`、`E0201-N86`、`E0202-N155/N156/N157/P33`、`flow_summary_tests` T63 与 `exec_tests` 回归）
+  - → **已验收（根本，报告 2026-12-07_pre_c99_red_majors_acceptance.md）**（2026-12-07 `claude-acceptance`，验收提交 `9c64a7ea`；报告 [`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)：留出探针 K01–K17 新侧全部报期望码、撤回变异 V2 杀伤 5 条语料）
 
 ### D387
 
@@ -1047,6 +1051,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-06 `agy-code` 于 `T-20261206-p02v3-and-p39-proposals` 实测发现，`develop` `2fac4229` 基线复现）
   - → **已修，待独立验收**（2026-12-07 `agy-code`，`T-20261207-pre-c99-red-majors`：根本解决——`jrt.ts` `Cell` 增只读标志 `preserveExcl` 使 `exit`/`discardScopesAndTempsTo` 对 `ensures` `"result"` 观察槽保留返回值的独占标签（失败拆栈仍由 `abortReturnOnFault` 统一释放），`gen.ts:2683` 透传 `preserveExcl = true`，补 `E20` / `E18` 正反与零泄漏回归）
+  - → **已验收（根本，报告 2026-12-07_pre_c99_red_majors_acceptance.md）**（2026-12-07 `claude-acceptance`，验收提交 `9c64a7ea`；报告 [`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)：留出探针 R01 新侧 11/11 通过（基线 4/11）、撤回变异 V3 杀伤 exec #200 与 jrt #145；`ensures` 直接读宿主的另一形态登记为 `D394`）
 
 ### D388
 
@@ -1125,6 +1130,33 @@
 - **修法 / 关闭条件**：左深链按语句只收集、求解一次（设计卡 §3.7“`SolveSession` 按语句创建”的原意），或让逐层求解复用下层已求出的结果，使纯字面量深链与带错深链检查耗时近线性；补 `E38` 型耗时探针（纯字面量深链 + 带错深链各一条）锁住
 - **状态轨迹**：
   - 开放（⚪ 结构债，2026-12-07 `claude-acceptance` 登记；逐层重解是切片 C-2/C-3 既有结构，基线带错字段链已超线性；纯字面量链在基线被 `depth > 24` 截断掩盖（快但误报 `E0348`），C-4 按交接单去掉截断后显形；不影响 `D139` 关闭）
+
+### D394
+
+> **返回独占视图的函数在 `ensures` 中直接读宿主（未经 `old`）：`check` 零诊断、`jrt` 报 `EXCLUSIVE_VIOLATION` 冲突读**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-pre-c99-red-majors` 独立验收写 `D387` 留出探针检出（报告 [`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)，探针 [`d387/R03_ensures_reads_host_D394.jn`](../tests/2026-12-07_pre_c99_red_majors_acceptance_probes/d387/R03_ensures_reads_host_D394.jn)）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`ensures` 子句未按活跃的 `result` 独占借用做冲突检查），或 `compiler/src/backend/js/gen.ts` + `compiler/runtime/jrt.ts`（契约求值期对宿主读的标签口径）——取哪一侧取决于规范裁定
+- **运行违例**：是（检查器接受的程序在 `jrt` 报 `EXCLUSIVE_VIOLATION`；契约只读、无写入，无实际内存损坏）
+- **现象**：`pub fn ms(mut self) -> mut []i64 ensures result.len() == self.v.len() { return self.v.as_mut_slice() }` 与自由函数 `fn free_ms(mut v: Vec<i64>) -> mut []i64 ensures result.len() == v.len()` 均 `check` 零诊断；调用后 `jrt` 报 `fault EXCLUSIVE_VIOLATION: 宿主载体（buf）在活跃独占标签 #1 存活期发生冲突读访问`（位置在 `ensures` 读宿主处）。同样的读写在函数体内（`val r: mut []i64 = self.v.as_mut_slice(); assert(r.len() == self.v.len()); return r`）被检查器以 `E0106`“位置 self 正被独占视图 r 借用，借用期禁只读访问”拒绝。改写为 `ensures result.len() == old(self.v.len())` 则 `check` 与 `run` 均通过
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-07_pre_c99_red_majors_acceptance_probes/d387/R03_ensures_reads_host_D394.jn --fn method_form`（及 `--fn free_form`）；merge-base `6c8cd984` 与验收提交 `9c64a7ea` 两侧输出一致
+- **与 `D387` 的关系**：`D387` 是 `ensures` 作用域退出时提前释放返回值的独占标签（报“经已释放的独占借用标签”），已由 `preserveExcl` 修复；本条是 `ensures` 求值期间返回值标签仍活跃（正确），而契约表达式读了被它独占借用的宿主（报“活跃独占标签存活期发生冲突读访问”），撤回 `preserveExcl` 前后表现相同，根因独立
+- **修法 / 关闭条件**：先请用户裁定 `R05 §2.2` 口径——`ensures` 中直接读被 `result` 独占借用的宿主是否合法：若不合法，检查器在 `ensures` 子句上按活跃 `result` 独占借用报 `E0106`（或 `E0202`）并在修复建议里指向 `old(...)`；若合法（契约观察视作只读快照），`jrt` 在契约求值期豁免该读冲突。补正反例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-07 `claude-acceptance` 登记；merge-base `6c8cd984` 基线 1:1 复现，非本单引入，与 `D387` 根因独立；规范未写明口径，修前须用户裁定）
+
+### D395
+
+> **具体常量 `impl<T> CB<T, 4>` 经具名常量 / 括号常量表达式实参调用误报 `E0339`**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-pre-c99-red-majors` 独立验收写 `D386` 留出探针检出（报告 [`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)，探针 [`d386/K10b_concrete_const_impl_expr_arg.jn`](../tests/2026-12-07_pre_c99_red_majors_acceptance_probes/d386/K10b_concrete_const_impl_expr_arg.jn)、[`d386/K10c_concrete_const_impl_named.jn`](../tests/2026-12-07_pre_c99_red_majors_acceptance_probes/d386/K10c_concrete_const_impl_named.jn)）
+- **归属**：`compiler/src/verify/decl_check/` 方法查找的 impl 目标覆盖判定（报错消息已把 `K` 显示为 `4`，但覆盖判定仍未命中具体常量 impl 目标）
+- **运行违例**：否（误拒合法程序）
+- **现象**：`impl<T: NonView> CB<T, 4> { pub fn clear(mut self) }`；`var b: CB<i64, K> = …; b.clear()`（`const K: isize = 4`）或 `CB<i64, (2 + 2)>` 报 `E0339`“类型 `CB<i64, 4>` 没有方法 `clear`（已声明的 impl 目标不覆盖本实例）”；字面量实参 `CB<i64, 4>` 正常解析到该方法
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-07_pre_c99_red_majors_acceptance_probes/d386/K10c_concrete_const_impl_named.jn`（探针为只读绑定调 `mut self`，期望只报 `E0106`，实得 `E0106` + `E0339`）；merge-base `6c8cd984` 与验收提交 `9c64a7ea` 两侧输出一致
+- **修法 / 关闭条件**：impl 目标覆盖判定对常量实参按求值后的值比较（与 `post_inst` / 单态化的常量求值共用一个入口）；同步核对 `borrow_cfg` 的 `CoreType { kind: "const" }` 规范键（`constExprKey` 目前按语法拼键，`K` 与 `4`、`(2 + 2)` 与 `4` 不等），避免 decl_check 修好后 `borrow_cfg` 方法选择返回 `null` 静默跳检；补具名常量 / 括号表达式正反例后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-07 `claude-acceptance` 登记；merge-base `6c8cd984` 基线 1:1 复现，非本单引入，误拒非健全性）
 
 ## 临时措施
 

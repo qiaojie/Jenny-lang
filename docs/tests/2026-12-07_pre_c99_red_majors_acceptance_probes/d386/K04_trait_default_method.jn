@@ -1,0 +1,16 @@
+// K04（维度 5）：trait 默认方法 twice(mut self) 经常量泛型 impl 继承，只读绑定调用 → 期望 E0106
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub trait Rs {
+  fn reset(mut self) -> i64
+  fn twice(mut self) -> i64 { return self.reset() + self.reset() }
+}
+impl<T: NonView, const N: isize> Rs for CB<T, N> { fn reset(mut self) -> i64 { self.backing.clear(); return 1 } }
+pub fn bad() -> i64 {
+  val ro: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  return ro.twice()
+}

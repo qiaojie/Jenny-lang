@@ -1,0 +1,11 @@
+// K09（维度 1，对抗）：常量表达式实参 CB<i64, (2 + 2)> 经只读绑定调 mut self → 期望 E0106（或在类型位即拒）
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub fn bad() {
+  val ro: CB<i64, (2 + 2)> = CB<i64, (2 + 2)> { backing: Vec.new() }
+  ro.clear()
+}

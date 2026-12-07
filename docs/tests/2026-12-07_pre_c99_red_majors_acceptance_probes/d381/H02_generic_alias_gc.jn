@@ -1,0 +1,9 @@
+// H02（维度 2）：泛型别名 type G<T> = gc T 展开后内层为视图结构体（局部标注，绑定 new gc）→ 期望 E0203
+struct Box { s: []i64 }
+type G<T> = gc T
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val k: G<Box> = new gc Box { s: v.as_slice() }
+  return k.s[0]
+}

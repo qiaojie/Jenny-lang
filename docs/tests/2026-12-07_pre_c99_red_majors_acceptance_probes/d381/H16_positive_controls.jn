@@ -1,0 +1,21 @@
+// H16（正例）：gc dyn / gc fn / heap fn / gc Plain / gc? Plain / 栈上视图结构体 零诊断且可运行（期望返回 7+5+1+3+4+10 = 30）
+pub trait Show { fn id(self) -> i64 }
+struct Plain { x: i64 }
+impl Show for Plain { fn id(self) -> i64 { return self.x } }
+struct Box { s: []i64 }
+pub fn ok() -> i64 {
+  val d: gc dyn Show = new gc Plain { x: 7 }
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 5 }
+  val hf: heap fn() -> i64 = new heap fn() -> i64 { return 1 }
+  val p: gc Plain = new gc Plain { x: 3 }
+  var q: gc? Plain = null
+  q = new gc Plain { x: 4 }
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val b: Box = Box { s: v.as_slice() }
+  var qv: i64 = 0
+  if q is some(z) { qv = z.x }
+  val r: i64 = d.id() + f() + hf() + p.x + qv + b.s[0]
+  assert(r == 30)
+  return r
+}

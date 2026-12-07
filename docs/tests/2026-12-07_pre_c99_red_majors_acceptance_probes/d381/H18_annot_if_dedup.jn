@@ -1,0 +1,8 @@
+// H18（维度 1）：标注绑定 + if 壳 new gc → 期望 E0203（可多条但不得为 0）
+struct Box { s: []i64 }
+pub fn bad(c: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val b: gc Box = if c { new gc Box { s: v.as_slice() } } else { new gc Box { s: v.as_slice() } }
+  return b.s[0]
+}

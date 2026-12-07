@@ -1,0 +1,11 @@
+// H12（维度 2）：成员导入视图结构体 import case.a.{Box} + 本地别名 type VB = Box，局部 new gc VB / gc? VB → 期望 E0203（两处）
+module case
+import case.a.{Box}
+type VB = Box
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val g = new gc VB { s: v.as_slice() }
+  var k: gc? VB = null
+  return 0
+}
