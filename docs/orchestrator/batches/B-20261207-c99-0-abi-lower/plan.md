@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -76,6 +76,18 @@
 - **做了什么**：C99-0 物理 ABI 布局引擎、backend/lower 扩展、D343 单一 DropEff 收口、单态化收集器、E43 R7/R8 与 E49 门禁已实施完毕并通过提交态全量验证（regress 49/49、--catalog 314/314、spec_corpus --cross-check 3174×5+16 CLI 差异 0、impact_scan 0 变化、clang/gcc 64+32 位 E49 7/7、fuzz seed=983892000 健全性缺陷 0/0、M1-M4 4/4 撤回变异精准变红），现提交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 37m52s · 测试耗时 7m57s · Token 670.3k（in 486.8k / out 183.5k / think 32.5k / cache 19.51M） · 2 轮
 - **相关产出**：提交 `09ded3b1` · [docs/log/tasks/T-20261207-c99-0-abi-lower.md](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-07 11:25:20 +09:00）
+
+- **做了什么**：最新基准 develop（280bfdbd）已无冲突并入任务分支（17f7fc21），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `17f7fc21`
+
+#### 步骤 5：主控预检与全量回归（2026-12-07 11:32:43 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-0-abi-lower。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m21s
+- **相关产出**：提交 `17f7fc21`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,8 +95,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h1m（Agent 53m58s + 测试 7m57s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h9m（Agent 53m58s + 测试 15m19s）
 - **累计 Token 与费用**：agy 1.13M · claude 2.65M ($2.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
 - **需你留意的任务事项（共 4 项）**：
