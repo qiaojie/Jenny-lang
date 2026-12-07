@@ -61,6 +61,7 @@ import {
   type CLayoutDesc,
   type CParamAbi,
   type CReturnAbi,
+  type CompositeRootSpec,
   type DropActionKind,
   type ErrorRegistryEntry,
   type FnCleanupPlan,
@@ -72,7 +73,11 @@ import {
   type MonoFnInst,
   type MonoProgram,
   type MonoVTableInst,
+  type RootSlotRef,
+  type SafepointReason,
+  type SafepointSite,
   type ShadowNullifyPoint,
+  type ShadowSlotSpec,
 } from "../lower/index.ts";
 import {
   C99CodegenError,
@@ -212,6 +217,61 @@ export interface LocalBindingInfo {
   readonly dropAction: DropActionKind;
   readonly isBorrowBinding: boolean;
   readonly scopeDepth: number;
+  /** MODE == 3 对应 FnShadowPlan 精确根槽引用（唯一真值源，不按裸名推断） */
+  gcRootRef?: RootSlotRef | null;
+}
+
+export interface C99CompRootBinding {
+  readonly rootSlotId: number | null;
+  readonly fieldName: string;
+  readonly accessExpr: string;
+  readonly aliveFlagExpr: string;
+}
+
+export interface TempShadowCleanup {
+  readonly slotIdx: number;
+  readonly frameMark: number;
+  readonly scopeDepth: number;
+}
+
+export interface C99ShadowPlanIndex {
+  readonly plan: FnShadowPlan;
+  readonly fnName: string;
+  readonly needsShadowFrame: boolean;
+  readonly paramSlotByNode: ReadonlyMap<object, RootSlotRef>;
+  readonly paramSlotByName: ReadonlyMap<string, RootSlotRef>;
+  readonly localSlotByNode: ReadonlyMap<object, ReadonlyMap<string, RootSlotRef>>;
+  readonly tempSlotByNode: ReadonlyMap<object, RootSlotRef>;
+  readonly kaSlotsByNode: ReadonlyMap<object, readonly ShadowSlotSpec[]>;
+  readonly closureRootByNode: ReadonlyMap<object, CompositeRootSpec>;
+  readonly returnTransitRoot: RootSlotRef | null;
+  readonly ownConsumedArgExprs: ReadonlySet<Expr>;
+  readonly safepointByNode: ReadonlyMap<object, readonly SafepointSite[]>;
+  readonly safepointsByReason: ReadonlyMap<SafepointReason, readonly SafepointSite[]>;
+  readonly nullifyByNode: ReadonlyMap<object, readonly ShadowNullifyPoint[]>;
+  readonly emittedExprs: Set<Expr>;
+  readonly anchoredTempNodes: Set<object>;
+  readonly consumedDirectSlotIndices: Set<number>;
+  readonly consumedCompositeRootIds: Set<number>;
+  readonly consumedSafepointSites: Set<SafepointSite>;
+  readonly consumedNullifyPoints: Set<ShadowNullifyPoint>;
+  returnTransitConsumed: boolean;
+}
+
+export interface C99ShadowPlanCoverageEntry {
+  readonly fnName: string;
+  readonly directSlotCount: number;
+  readonly consumedDirectSlots: number;
+  readonly compositeRootCount: number;
+  readonly consumedCompositeRoots: number;
+  readonly tempRootCount: number;
+  readonly anchoredTempRoots: number;
+  readonly safepointCount: number;
+  readonly consumedSafepoints: number;
+  readonly nullifyCount: number;
+  readonly consumedNullifies: number;
+  readonly hasReturnTransit: boolean;
+  readonly returnTransitConsumed: boolean;
 }
 
 export const FAULT_CODE_MAP: Readonly<Record<string, string>> = {
@@ -245,6 +305,9 @@ export interface FrameSlotRecord {
   readonly isTemp: boolean;
   /** MODE == 3 对应直接影子帧槽索引（词法作用域退出时按 RT-Vol.4 §5“先 drop 再摘除”同步置 NULL） */
   gcShadowSlotIdx?: number | null;
+  /** MODE == 3 对应绑定复合根（先 drop 本槽载荷再摘链，严禁 LIFO 逆序提前摘链造成 GC_AUDIT_MISSED_ROOT） */
+  gcCompRootAccessExpr?: string | null;
+  gcCompRootAliveFlagExpr?: string | null;
 }
 
 export interface LoopTargetInfo {
@@ -338,13 +401,13 @@ export interface ActiveFnState {
   readonly isTestFn: boolean;
   readonly cleanupPlan: FnCleanupPlan | null;
   readonly gcShadowPlan: FnShadowPlan | null;
-  readonly gcShadowSlotMap: Map<string, number>;
-  /** 来自 FnShadowPlan.directSlots 的 AST 节点 → (绑定名 → 影子槽索引) 精确映射 */
-  readonly gcDirectSlotByNode: ReadonlyMap<object, ReadonlyMap<string, number>>;
-  /** 来自 FnShadowPlan.nullifyPoints 的 AST 节点 → 死槽清零点索引 */
-  readonly gcNullifyByNode: ReadonlyMap<object, readonly ShadowNullifyPoint[]>;
-  readonly gcCompRootSlots: Map<string, string>;
+  /** 统一编译期/运行期穷尽消费索引（唯一真值源，取代旧散落并行表） */
+  readonly gcShadowIndex: C99ShadowPlanIndex | null;
+  /** 按 FnShadowPlan.compositeRoots.rootSlotId 精确索引的活跃复合根绑定 */
+  readonly gcCompRootBySlotId: Map<number, C99CompRootBinding>;
   readonly gcCompRootFieldNames: string[];
+  /** 无拥有帧槽的临时直接影子槽清零列表（随 emitTempDropsSince / 作用域出口 / 拆栈置 NULL） */
+  readonly tempShadowCleanups: TempShadowCleanup[];
   readonly activeGcGuardSites: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
   readonly rcheckRoots: Map<string, string>;
   readonly frameStructName: string;
@@ -427,6 +490,7 @@ export class C99CodegenCtx {
   readonly gcTypeIdxByKey = new Map<string, number>([["<none>", 0]]);
   readonly gcTraceFnByKey = new Map<string, string>();
   readonly gcDetachFnByKey = new Map<string, string>();
+  readonly shadowPlanCoverages: C99ShadowPlanCoverageEntry[] = [];
 
   /** 静态字符串字面量池（按字节内容去重） */
   readonly stringPool = new Map<string, StaticStringEntry>();
@@ -1153,8 +1217,14 @@ export class C99CodegenCtx {
     };
   }
 
-  /** 在当前函数清理帧中登记带自定义析构回调的槽位（如含 own/copy 捕获的栈闭包环境） */
-  allocCustomFrameSlot(nameHint: string, cTypeName: string, customDropFn: string, isTemp = false): {
+  /** 在当前函数清理帧中登记带自定义析构回调的槽位（如含 own/copy 捕获的栈闭包环境或返回中转复合根） */
+  allocCustomFrameSlot(
+    nameHint: string,
+    cTypeName: string,
+    customDropFn: string,
+    isTemp = false,
+    scopeDepthOverride?: number,
+  ): {
     readonly fieldName: string;
     readonly accessExpr: string;
     readonly aliveFlagExpr: string;
@@ -1169,7 +1239,7 @@ export class C99CodegenCtx {
       layout: null,
       dropAction: "runtime_release",
       customDropFn,
-      scopeDepth: this.currentScopeDepth(),
+      scopeDepth: scopeDepthOverride ?? this.currentScopeDepth(),
       isTemp,
     });
     fn.usesCleanupFrame = true;

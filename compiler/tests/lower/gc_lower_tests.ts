@@ -1738,5 +1738,66 @@ fn test_r08() -> i64 { return SinkBorrow.make_b(new gc Node { v: 3 }) + make_b(n
   assert.equal(r08Plan.ownConsumedArgExprs.has(r08Calls[1]!.args[0]!.value), true);
 });
 
+test("C99-2b D402 降级层锁：match / if is / guard is / while is 消费型 own 模式生成 own_move 死槽清零点，非 own 模式不误生成", () => {
+  const src = `
+struct Node { pub v: i64 }
+fn mk(v: i64) -> gc Node { return new gc Node { v: v } }
+fn sink(own g: gc Node) -> i64 { return g.v }
+
+fn pat_match_own() -> i64 {
+  val o: gc? Node = mk(1)
+  return match o {
+    some(own x) -> sink(own x)
+    null -> 0
+  }
+}
+
+fn pat_if_own() -> i64 {
+  val o: gc? Node = mk(2)
+  var r: i64 = 0
+  if o is some(own x) {
+    r = sink(own x)
+  }
+  return r
+}
+
+fn pat_guard_own() -> i64 {
+  val o: gc? Node = mk(3)
+  guard o is some(own x) else { return 0 }
+  return sink(own x)
+}
+
+fn pat_while_own() -> i64 {
+  var o: gc? Node = mk(4)
+  var r: i64 = 0
+  while o is some(own x) {
+    r = r + sink(own x)
+    o = null
+  }
+  return r
+}
+
+fn pat_if_shared_no_host_move() -> i64 {
+  val o: gc? Node = mk(5)
+  var r: i64 = 0
+  if o is some(x) {
+    r = sink(own x)
+  }
+  return r
+}
+`;
+  const { cores, program } = lowerChecked([{ name: "pat_own_move.jn", text: src }]);
+  const core = cores[0]!;
+  for (const fnName of ["pat_match_own", "pat_if_own", "pat_guard_own", "pat_while_own"]) {
+    const plan = planOf(program, core, fnName);
+    const hostOwnMoves = plan.nullifyPoints.filter((pt) => pt.reason === "own_move" && pt.name === "o");
+    assert.equal(hostOwnMoves.length, 1, `${fnName} 须为宿主 o 生成 1 条 own_move 死槽清零点`);
+    assert.equal(hostOwnMoves[0]!.target.kind, "direct", `${fnName} 宿主 o 应命中 direct 槽位`);
+  }
+  const sharedPlan = planOf(program, core, "pat_if_shared_no_host_move");
+  const sharedHostMoves = sharedPlan.nullifyPoints.filter((pt) => pt.reason === "own_move" && pt.name === "o");
+  assert.equal(sharedHostMoves.length, 0, "非 own 的 some(x) 模式不得为宿主 o 生成 own_move 清零点");
+});
+
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);
 if (failed > 0) process.exit(1);

@@ -108,6 +108,7 @@ export function generateC99Program(input: C99CodegenInput, opts: C99CodegenOptio
     lowerDump: ctx.renderLowerDump(),
     targetPtrBytes: ctx.ptrBytes,
     tests: [...ctx.generatedTests],
+    shadowPlanCoverages: [...ctx.shadowPlanCoverages],
   };
 }
 

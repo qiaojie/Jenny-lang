@@ -34,6 +34,7 @@ import {
   type C99CodegenOptions,
   type C99RunResult,
 } from "../../src/backend/c99/index.ts";
+import { FN_SHADOW_PLAN_CONSUMED_KEYS } from "../../src/backend/c99/emit_gc.ts";
 import { load, parseSource } from "../../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { runJennySync } from "../../src/jenny_cli.ts";
@@ -1342,6 +1343,494 @@ export function runC99DomainsModulesTests(quiet = false): {
         (err: unknown) => err instanceof C99CodegenError && err.code === "PAT_FIELD_MISSING",
         "C99 emit_pat.ts 记录模式缺失字段必须抛 C99CodegenError(PAT_FIELD_MISSING)（FC-10）",
       );
+    });
+
+    // -----------------------------------------------------------------------
+    // D11：FnShadowPlan 9 字段穷尽消费守卫、tempRootByExpr（RW05 c1/c3/c4/e3 + temp_recv/ctor/host）、
+    //      returnTransitRoot(direct + composite 跨用户 drop 钩子) 与 safepoints(for_iter/user_drop_hook)
+    // -----------------------------------------------------------------------
+    runCase("D11_fn_shadow_plan_exhaustive_consumption_and_temp_roots", () => {
+      // 1. 校验编译期键集涵盖 FnShadowPlan 全部 9 字段
+      const expectedPlanKeys = [
+        "compositeRoots",
+        "directSlots",
+        "fnName",
+        "needsShadowFrame",
+        "nullifyPoints",
+        "ownConsumedArgExprs",
+        "returnTransitRoot",
+        "safepoints",
+        "tempRootByExpr",
+      ];
+      assert.deepEqual(Object.keys(FN_SHADOW_PLAN_CONSUMED_KEYS).sort(), expectedPlanKeys);
+
+      const dir = mkdtempSync(join(rootTmp, "d11-"));
+      const src = [
+        "struct Node { pub id: i64, pub label: String, pub next: gc? Node }",
+        "struct Hold { pub g: gc Node, pub tag: i64 }",
+        "struct Pair { pub a: gc Node, pub b: gc Node }",
+        "struct DropChurn { pub n: i64 }",
+        "",
+        "impl Node {",
+        "  pub fn add_with(self, other: gc Node) -> i64 { return self.id + other.id }",
+        "}",
+        "",
+        "impl DropChurn {",
+        "  pub fn drop(own self) -> void {",
+        "    var i: i64 = 0",
+        "    while i < self.n {",
+        "      val tmp: gc Node = new gc Node { id: i, label: String.from_str(\"d\"), next: null }",
+        "      val _k: i64 = tmp.id",
+        "      i = i + 1",
+        "    }",
+        "  }",
+        "}",
+        "",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\"), next: null } }",
+        "fn sink(own g: gc Node) -> i64 { return g.id }",
+        "fn pair_borrow(a: gc Node, b: gc Node) -> i64 { return a.id + b.id + a.label.len() }",
+        "fn pair_own_first(own a: gc Node, b: gc Node) -> i64 { return a.id + b.id }",
+        "fn take_hold(h: Hold) -> i64 { return h.g.id + h.tag }",
+        "",
+        "// returnTransitRoot.kind == direct 跨用户 drop 钩子保活",
+        "fn ret_direct_across_drop(v: i64) -> gc Node {",
+        "  val guard_drop: DropChurn = DropChurn { n: 75 }",
+        "  return mk(v)",
+        "}",
+        "",
+        "// returnTransitRoot.kind == composite 跨用户 drop 钩子保活（__ret_cr）",
+        "fn ret_composite_across_drop(v: i64) -> Hold {",
+        "  val guard_drop: DropChurn = DropChurn { n: 75 }",
+        "  val n: gc Node = mk(v)",
+        "  return Hold { g: own n, tag: 7 }",
+        "}",
+        "",
+        "// temp_recv + temp_ctor_field + temp_host + stack_closure_env + for_iter + user_drop_hook",
+        "fn cover_all_shadow_features() -> i64 {",
+        "  // temp_arg (c1 / c3 / c4)",
+        "  val r1: i64 = pair_own_first(mk(10), mk(20))",
+        "  val r2: i64 = pair_borrow(mk(3), mk(4))",
+        "  val r3: i64 = sink(mk(5))",
+        "  // temp_recv",
+        "  val r4: i64 = mk(6).add_with(mk(7))",
+        "  // temp_ctor_field",
+        "  val gp: gc Pair = new gc Pair { a: mk(8), b: mk(9) }",
+        "  val r5: i64 = gp.a.id + gp.b.id",
+        "  // temp_host",
+        "  val r6: i64 = match mk(11) { n -> n.id }",
+        "  // stack_param + stack_local + stack_closure_env",
+        "  val lh: Hold = ret_composite_across_drop(12)",
+        "  val r7: i64 = take_hold(lh)",
+        "  val captured: gc Node = ret_direct_across_drop(13)",
+        "  val cl: fn() -> i64 = fn[copy captured]() -> i64 { return captured.id }",
+        "  val r8: i64 = cl()",
+        "  // explicit drop + overwrite + user_drop_hook safepoint",
+        "  var dc: DropChurn = DropChurn { n: 2 }",
+        "  dc = DropChurn { n: 3 }",
+        "  drop dc",
+        "  // for_iter safepoint",
+        "  var fsum: i64 = 0",
+        "  val anchor: gc Node = mk(1)",
+        "  for i in 0..40 {",
+        "    val t: gc Node = mk(i)",
+        "    fsum = fsum + t.id + anchor.id",
+        "  }",
+        "  // RW05/e3 高压多轮循环（可追踪 Node 双临时实参）",
+        "  var esum: i64 = 0",
+        "  var k: i64 = 0",
+        "  while k < 300 {",
+        "    esum = esum + pair_borrow(mk(k), mk(1))",
+        "    k = k + 1",
+        "  }",
+        "  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + fsum + esum",
+        "}",
+        "",
+        "fn main() -> i64 {",
+        "  val total: i64 = cover_all_shadow_features()",
+        "  assert(total > 0)",
+        "  return total % 100",
+        "}",
+        "",
+      ].join("\n");
+      const f = join(dir, "shadow_all.jn");
+      writeFileSync(f, src, "utf8");
+
+      // jrt 参照执行
+      const parsed = parseSource(src, f);
+      assert.equal(parsed.parseErrors.length, 0);
+      const jrtRes = load(parsed.inputs).fns.main!();
+      const jrtExit = Number((jrtRes as { v: bigint }).v);
+
+      // C99 默认 cyclic 档 + --gc-audit=stress 压力档双向对拍
+      const { run: rDef } = checkAndBuildRun(dir, sharedCache, f, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(rDef.exitCode, jrtExit, `D11 默认 cyclic 对拍失败：stderr=${rDef.stderr}`);
+      assert.equal(rDef.auditLiveAllocs, 0, "D11 默认 cyclic 存在泄漏");
+
+      const { run: rStress, gen: gStress } = checkAndBuildRun(dir, sharedCache, f, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(rStress.exitCode, jrtExit, `D11 stress 对拍失败：stderr=${rStress.stderr}`);
+      assert.equal(rStress.auditLiveAllocs, 0, "D11 stress 存在泄漏");
+
+      // 断言 FnShadowPlan 覆盖率闭环（含 returnTransitRoot direct+composite、tempRootByExpr、safepoints、nullifyPoints）
+      const covs = gStress.shadowPlanCoverages ?? [];
+      assert.ok(covs.length > 0, "D11 必须产出 shadowPlanCoverages");
+      const covRetComp = covs.find((c) => c.fnName === "ret_composite_across_drop");
+      assert.ok(covRetComp !== undefined && covRetComp.hasReturnTransit && covRetComp.returnTransitConsumed, "ret_composite_across_drop 必须消费 composite returnTransitRoot");
+      const covRetDir = covs.find((c) => c.fnName === "ret_direct_across_drop");
+      assert.ok(covRetDir !== undefined && covRetDir.hasReturnTransit && covRetDir.returnTransitConsumed, "ret_direct_across_drop 必须消费 direct returnTransitRoot");
+      const covAll = covs.find((c) => c.fnName === "cover_all_shadow_features");
+      assert.ok(covAll !== undefined, "必须存在 cover_all_shadow_features 覆盖率条目");
+      assert.ok(covAll.anchoredTempRoots > 0, "tempRootByExpr 必须有非零锚定数");
+      assert.ok(covAll.consumedCompositeRoots > 0, "compositeRoots 必须有非零消费数");
+      assert.ok(covAll.consumedSafepoints > 0, "safepoints 必须有非零消费数");
+      assert.equal(
+        covAll.consumedSafepoints,
+        covAll.safepointCount,
+        `cover_all_shadow_features 的全部 safepoints（含 gc_alloc/call/for_iter/user_drop_hook）必须 100% 消费：${covAll.consumedSafepoints}/${covAll.safepointCount}`,
+      );
+      assert.ok(covAll.consumedNullifies > 0, "nullifyPoints 必须有非零消费数");
+
+      // 断言生成的 C 源码在 for_iter 循环头与 user_drop_hook（explicit drop / overwrite / scope_exit）均插入了安全点审计
+      assert.ok(gStress.cSource.includes("__jn_gc_safepoint_audit"), "stress 模式必须发射安全点审计调用");
+      assert.ok(/__fh_\d+:\s*;\s*\n\s*\{\s*jn_gc_audit_report_t\s+__gcaud_\d+\s*=\s*__jn_gc_safepoint_audit/.test(gStress.cSource), "for_iter 循环头必须发射安全点审计");
+      assert.ok(gStress.cSource.includes("scope_exit_drop"), "scope_exit user_drop_hook 必须发射安全点审计");
+      assert.ok(gStress.cSource.includes("JN_GC_HOST_STACK_TEMP, \"__ret_slot\""), "ret_composite_across_drop 必须挂入 __ret_slot 复合根");
+
+      // RW05/e3 全量 3000 轮可追踪 Node 循环（默认 cyclic 档）
+      const e3Src = [
+        "struct Node { pub id: i64, pub label: String, pub next: gc? Node }",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\"), next: null } }",
+        "fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id + a.label.len() }",
+        "fn main() -> i64 {",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < 3000 {",
+        "    s = s + pair(mk(i), mk(1))",
+        "    i = i + 1",
+        "  }",
+        "  assert(s == 3000 * 2999 / 2 + 3000 * 2)",
+        "  return 0",
+        "}",
+        "",
+      ].join("\n");
+      const fe3 = join(dir, "rw05_e3.jn");
+      writeFileSync(fe3, e3Src, "utf8");
+      const { run: re3Def } = checkAndBuildRun(dir, sharedCache, fe3, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(re3Def.exitCode, 0, `RW05/e3 默认 cyclic 失败：stderr=${re3Def.stderr}`);
+      assert.equal(re3Def.auditLiveAllocs, 0);
+      const { run: re3Stress } = checkAndBuildRun(dir, sharedCache, fe3, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(re3Stress.exitCode, 0, `RW05/e3 stress 失败：stderr=${re3Stress.stderr}`);
+      assert.equal(re3Stress.auditLiveAllocs, 0);
+    });
+
+    // -----------------------------------------------------------------------
+    // D12：D402 可空与消费型模式全形态矩阵（some(x) 共享拷贝保活宿主 vs some(own x) 宿主失活，
+    //      覆盖 String?/gc?/heap?/Result，if/if&&/match(含 guard 真假)/guard/while/null 未命中，
+    //      jrt + C99 stress + ASan/UBSan 零 UAF 零双释放）
+    // -----------------------------------------------------------------------
+    runCase("D12_d402_nullable_and_pattern_own_all_shells_jrt_c99_asan_stress", () => {
+      const dir = mkdtempSync(join(rootTmp, "d12-"));
+      const src = [
+        "struct Node { pub id: i64, pub label: String }",
+        "struct Box { pub id: i64 }",
+        "struct NonZeroDrop { pub id: i64 }",
+        "impl NonZeroDrop {",
+        "  pub fn drop(own self) -> void { assert(self.id != 0) }",
+        "}",
+        "error MyErr { Bad }",
+        "",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"node\") } }",
+        "fn sink_gc(own g: gc Node) -> i64 { return g.id }",
+        "fn sink_str(own s: String) -> i64 { return s.len() }",
+        "fn sink_heap(own b: heap Box) -> i64 { return b.id }",
+        "fn peek_gc(g: gc Node) -> i64 { return g.id }",
+        "fn churn(n: i64) -> i64 {",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }",
+        "  return s",
+        "}",
+        "fn ok_str() -> String ! MyErr { return String.from_str(\"abc\") }",
+        "fn ok_gc(v: i64) -> gc Node ! MyErr { return mk(v) }",
+        "",
+        "// 1. String? some(x) -> takes(own x) 且分支后宿主 o 仍存活可用（R08 §4.1）",
+        "fn test_str_shared_and_reuse() -> i64 {",
+        "  val o: String? = String.from_str(\"ab\")",
+        "  var r: i64 = 0",
+        "  if o is some(x) { r = r + sink_str(own x) }",
+        "  if o is some(y) { r = r + y.len() }",
+        "  return r",
+        "}",
+        "",
+        "// 2. String? some(own x) -> takes(own x)（RW06/q1）",
+        "fn test_str_own() -> i64 {",
+        "  val o: String? = String.from_str(\"xyz\")",
+        "  var r: i64 = 0",
+        "  if o is some(own x) { r = sink_str(own x) }",
+        "  return r",
+        "}",
+        "",
+        "// 3. gc? some(x) -> sink(own x) + churn + 宿主继续可用（RW06/o1 + RW07/one_opt）",
+        "fn test_gc_shared_and_reuse() -> i64 {",
+        "  val o: gc? Node = mk(5)",
+        "  var r: i64 = 0",
+        "  if o is some(x) { r = r + sink_gc(own x) }",
+        "  val _c: i64 = churn(70)",
+        "  if o is some(y) { r = r + peek_gc(y) }",
+        "  return r",
+        "}",
+        "",
+        "// 4. gc? some(own x) -> sink(own x) + churn（RW06/o3）",
+        "fn test_gc_own() -> i64 {",
+        "  val o: gc? Node = mk(7)",
+        "  var r: i64 = 0",
+        "  if o is some(own x) { r = sink_gc(own x) }",
+        "  val _c: i64 = churn(70)",
+        "  return r",
+        "}",
+        "",
+        "// 5. heap? some(own x) -> sink_heap(own x)（RW06/q3）",
+        "fn test_heap_own() -> i64 {",
+        "  val o: heap? Box = new heap Box { id: 9 }",
+        "  var r: i64 = 0",
+        "  if o is some(own x) { r = sink_heap(own x) }",
+        "  return r",
+        "}",
+        "",
+        "// 6. o == null 未命中分支（FC-16 锁：不得把零化拥有槽置 alive 触发用户 drop 钩子）",
+        "fn test_null_unmatched() -> i64 {",
+        "  val o1: String? = null",
+        "  val o2: gc? Node = null",
+        "  val o3: heap? Box = null",
+        "  val o4: NonZeroDrop? = null",
+        "  var r: i64 = 1",
+        "  if o1 is some(x) { r = r + sink_str(own x) }",
+        "  if o1 is some(own x) { r = r + sink_str(own x) }",
+        "  if o2 is some(x) { r = r + sink_gc(own x) }",
+        "  if o2 is some(own x) { r = r + sink_gc(own x) }",
+        "  if o3 is some(own x) { r = r + sink_heap(own x) }",
+        "  if o4 is some(own x) { r = r + x.id }",
+        "  return r",
+        "}",
+        "",
+        "// 6b. R08 §4.1 宿主不锁锁：some(x) 对 SharedValue 独立 retain，分支内覆写宿主 o = null 后 x 仍存活、可读字节且可 retain/保根",
+        "fn test_shared_overwrite_host_live() -> i64 {",
+        "  var os: String? = String.from_str(\"heap_owned_\") + \"string_payload\"",
+        "  var og: gc? Node = mk(42)",
+        "  var r: i64 = 0",
+        "  if os is some(xs) {",
+        "    os = null",
+        "    assert(xs.starts_with(\"heap_owned\"))",
+        "    r = r + xs.len()",
+        "  }",
+        "  if og is some(xg) {",
+        "    og = null",
+        "    val _c: i64 = churn(70)",
+        "    val dup: gc Node = xg",
+        "    r = r + peek_gc(dup)",
+        "  }",
+        "  return r",
+        "}",
+        "",
+        "// 7. match 含 guard 真/假双路径（R08 §4.3 第 4 条 ①：guard 为假不得消费或析构宿主）",
+        "fn test_match_guard_own(v: i64) -> i64 {",
+        "  val o: gc? Node = mk(v)",
+        "  val r: i64 = match o {",
+        "    some(own x) if x.id > 10 -> sink_gc(own x) + 100",
+        "    some(own y) -> sink_gc(own y)",
+        "    null -> 0",
+        "  }",
+        "  val _c: i64 = churn(70)",
+        "  return r",
+        "}",
+        "",
+        "// 8. if && 链延迟 own（右侧条件为假时不消费宿主，else 仍可用 o）",
+        "fn test_if_and_chain(flag: bool) -> i64 {",
+        "  val o: gc? Node = mk(4)",
+        "  var r: i64 = 0",
+        "  if flag && o is some(own x) && x.id > 10 {",
+        "    r = sink_gc(own x)",
+        "  } else {",
+        "    if o is some(y) { r = peek_gc(y) + 10 }",
+        "  }",
+        "  val _c: i64 = churn(70)",
+        "  return r",
+        "}",
+        "",
+        "// 9. guard is some(own x) 与 guard is some(x) + 宿主复用",
+        "fn test_guard_shells() -> i64 {",
+        "  val o1: gc? Node = mk(6)",
+        "  guard o1 is some(own x1) else { return 0 }",
+        "  val a: i64 = sink_gc(own x1)",
+        "  val o2: String? = String.from_str(\"hi\")",
+        "  guard o2 is some(x2) else { return 0 }",
+        "  val b: i64 = sink_str(own x2)",
+        "  var c: i64 = 0",
+        "  if o2 is some(y2) { c = y2.len() }",
+        "  return a + b + c",
+        "}",
+        "",
+        "// 10. while o is some(own x) 与 Result ok(x) / ok(own x)",
+        "fn test_while_and_result() -> i64 {",
+        "  var o: gc? Node = mk(3)",
+        "  var sum: i64 = 0",
+        "  while o is some(own x) {",
+        "    sum = sum + sink_gc(own x)",
+        "    o = null",
+        "  }",
+        "  val r1: String ! MyErr = ok_str()",
+        "  if r1 is ok(s) { sum = sum + sink_str(own s) }",
+        "  val r2: gc Node ! MyErr = ok_gc(8)",
+        "  if r2 is ok(own g) { sum = sum + sink_gc(own g) }",
+        "  return sum",
+        "}",
+        "",
+        "fn main() -> i64 {",
+        "  val a: i64 = test_str_shared_and_reuse()",
+        "  val b: i64 = test_str_own()",
+        "  val c: i64 = test_gc_shared_and_reuse()",
+        "  val d: i64 = test_gc_own()",
+        "  val e: i64 = test_heap_own()",
+        "  val f: i64 = test_null_unmatched()",
+        "  val g: i64 = test_match_guard_own(5)",
+        "  val h: i64 = test_match_guard_own(15)",
+        "  val i: i64 = test_if_and_chain(true)",
+        "  val j: i64 = test_if_and_chain(false)",
+        "  val k: i64 = test_guard_shells()",
+        "  val l: i64 = test_while_and_result()",
+        "  val m: i64 = test_shared_overwrite_host_live()",
+        "  assert(a == 4 && b == 3 && c == 10 && d == 7 && e == 9 && f == 1)",
+        "  assert(g == 5 && h == 115 && i == 14 && j == 14 && k == 10 && l == 14 && m == 67)",
+        "  return (a + b + c + d + e + f + g + h + i + j + k + l + m) % 100",
+        "}",
+        "",
+      ].join("\n");
+      const f = join(dir, "d402_matrix.jn");
+      writeFileSync(f, src, "utf8");
+
+      // jrt 参照执行
+      const parsed = parseSource(src, f);
+      assert.equal(parsed.parseErrors.length, 0);
+      const jrtRes = load(parsed.inputs).fns.main!();
+      const jrtExit = Number((jrtRes as { v: bigint }).v);
+
+      // C99 cyclic + --gc-audit=stress + --rt-audit=alloc
+      const { run: rStress } = checkAndBuildRun(dir, sharedCache, f, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(rStress.exitCode, jrtExit, `D12 stress 失败：stderr=${rStress.stderr}`);
+      assert.equal(rStress.auditLiveAllocs, 0, "D12 stress 存在泄漏");
+
+      // C99 ASan + UBSan（直接拦截 String? / heap? / gc? 双释放与堆 UAF）
+      const { run: rAsan } = checkAndBuildRun(dir, sharedCache, f, {
+        codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: false },
+        sanitize: ["address", "undefined"],
+      });
+      assert.equal(rAsan.exitCode, jrtExit, `D12 ASan/UBSan 失败：stderr=${rAsan.stderr}`);
+    });
+
+    // -----------------------------------------------------------------------
+    // D13：RW01（8 项死槽）+ RW07（8 项影子计划全矩阵）压力档 C99 vs jrt 永久回归对拍
+    // -----------------------------------------------------------------------
+    runCase("D13_rw01_rw07_shadow_plan_stress_parity_matrix", () => {
+      const dir = mkdtempSync(join(rootTmp, "d13-"));
+      const src = [
+        "struct Node { pub id: i64, pub label: String }",
+        "struct H { pub g: gc Node, pub k: i64 }",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\") } }",
+        "fn sink(own g: gc Node) -> i64 { return g.id }",
+        "fn sinkh(own h: H) -> i64 { return h.g.id + h.k }",
+        "fn churn(n: i64) -> i64 {",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }",
+        "  return s",
+        "}",
+        "fn s_rebind() -> i64 {",
+        "  val a: gc Node = mk(1)",
+        "  val b: gc Node = own a",
+        "  return b.id + churn(70)",
+        "}",
+        "fn s_into_struct() -> i64 {",
+        "  val t: gc Node = mk(2)",
+        "  val h: H = H { g: own t, k: 3 }",
+        "  return sinkh(own h) + churn(70)",
+        "}",
+        "fn s_clos() -> i64 {",
+        "  val t: gc Node = mk(4)",
+        "  val f: fn() -> i64 = fn[copy t]() -> i64 { return t.id }",
+        "  return f() + churn(70)",
+        "}",
+        "fn s_opt() -> i64 {",
+        "  val o: gc? Node = mk(5)",
+        "  var r: i64 = 0",
+        "  if o is some(x) { r = sink(own x) }",
+        "  return r + churn(70)",
+        "}",
+        "fn s_param_move(own p: gc Node) -> i64 {",
+        "  val r: i64 = sink(own p)",
+        "  return r + churn(70)",
+        "}",
+        "fn s_loop_cb() -> i64 {",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < 80 {",
+        "    val t: gc Node = mk(i)",
+        "    i = i + 1",
+        "    if i % 2 == 0 { continue }",
+        "    if i > 60 { break }",
+        "    s = s + t.id",
+        "  }",
+        "  return s + churn(70)",
+        "}",
+        "fn s_for_loop() -> i64 {",
+        "  var s: i64 = 0",
+        "  for i in 0..80 {",
+        "    val t: gc Node = mk(i)",
+        "    s = s + t.id",
+        "  }",
+        "  return s + churn(70)",
+        "}",
+        "fn s_args() -> i64 {",
+        "  val r1: i64 = sink(mk(9))",
+        "  val r2: i64 = s_param_move(mk(10))",
+        "  return r1 + r2 + churn(70)",
+        "}",
+        "fn main() -> i64 {",
+        "  val total: i64 = s_rebind() + s_into_struct() + s_clos() + s_opt() + s_loop_cb() + s_for_loop() + s_args()",
+        "  assert(total > 0)",
+        "  return total % 100",
+        "}",
+        "",
+      ].join("\n");
+      const f = join(dir, "rw07_matrix.jn");
+      writeFileSync(f, src, "utf8");
+
+      const parsed = parseSource(src, f);
+      assert.equal(parsed.parseErrors.length, 0);
+      const jrtRes = load(parsed.inputs).fns.main!();
+      const jrtExit = Number((jrtRes as { v: bigint }).v);
+
+      const { run: rStress } = checkAndBuildRun(dir, sharedCache, f, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(rStress.exitCode, jrtExit, `D13 stress 失败：stderr=${rStress.stderr}`);
+      assert.equal(rStress.auditLiveAllocs, 0, "D13 stress 存在泄漏");
+
+      // 另锁 RW07/one_clos.jn 原形态（栈闭包 fn[own t] 在 C99 stress 下零悬挂根）
+      const ownClosSrc = [
+        "struct Node { pub id: i64, pub label: String }",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\") } }",
+        "fn churn(n: i64) -> i64 { var i: i64 = 0; var s: i64 = 0; while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }; return s }",
+        "fn main() -> i64 {",
+        "  val t: gc Node = mk(4)",
+        "  val f: fn() -> i64 = fn[own t]() -> i64 { return t.id }",
+        "  val c: i64 = churn(70)",
+        "  assert(f() + c == 4 + 70 * 69 / 2)",
+        "  return 0",
+        "}",
+        "",
+      ].join("\n");
+      const fClos = join(dir, "rw07_one_clos.jn");
+      writeFileSync(fClos, ownClosSrc, "utf8");
+      const { run: rClos } = checkAndBuildRun(dir, sharedCache, fClos, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(rClos.exitCode, 0, `D13 rw07_one_clos stress 失败：stderr=${rClos.stderr}`);
+      assert.equal(rClos.auditLiveAllocs, 0);
     });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });

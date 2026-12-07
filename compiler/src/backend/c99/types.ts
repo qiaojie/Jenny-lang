@@ -106,6 +106,22 @@ export interface C99CodegenResult {
   readonly lowerDump: string;
   readonly targetPtrBytes: 4 | 8;
   readonly tests: readonly C99GeneratedTestInfo[];
+  /** MODE == 3 各执行单元 FnShadowPlan 消费覆盖率报告（供穷尽守卫自检与单测断言） */
+  readonly shadowPlanCoverages?: readonly {
+    readonly fnName: string;
+    readonly directSlotCount: number;
+    readonly consumedDirectSlots: number;
+    readonly compositeRootCount: number;
+    readonly consumedCompositeRoots: number;
+    readonly tempRootCount: number;
+    readonly anchoredTempRoots: number;
+    readonly safepointCount: number;
+    readonly consumedSafepoints: number;
+    readonly nullifyCount: number;
+    readonly consumedNullifies: number;
+    readonly hasReturnTransit: boolean;
+    readonly returnTransitConsumed: boolean;
+  }[];
 }
 
 export interface C99BuildOptions {

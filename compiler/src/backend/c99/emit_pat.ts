@@ -16,6 +16,8 @@ import {
   type TypeExpr,
   type TypeName,
 } from "../../core/ast.ts";
+import type { SourceSpan } from "../../frontend/span.ts";
+import { sharedValueType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
 import {
@@ -28,14 +30,42 @@ import {
 import {
   emitNullableIsSomeExpr,
   emitNullableUnwrapExpr,
+  ensureCloneFn,
 } from "./emit_decl.ts";
+import {
+  bindLocalGcRoot,
+  extractGcRawPtrExpr,
+} from "./emit_gc.ts";
 import { C99CodegenError } from "./types.ts";
+
+export interface DeferredOwnBind {
+  readonly name: string;
+  readonly valExpr: string;
+  readonly ty: TypeExpr;
+  readonly patNode: object | null;
+  readonly span: SourceSpan;
+}
 
 export interface PatBindOptions {
   /** 是否将绑定所有权移交给新变量（val 解构 / for own / mode=own 时为 true） */
   readonly owning: boolean;
   /** 若源 scrutinee 本身带有 aliveFlag 且本次模式用 own 消费了整个值，记录消费标志 */
   readonly onConsumeWhole?: () => void;
+  /** 处于 match 守卫或 && 链前序合取项求值期：own 绑定先按只读借用声明，整条条件通过后再升级为拥有绑定 */
+  readonly deferOwn?: boolean;
+  readonly deferredOwnBinds?: DeferredOwnBind[];
+  /** 不可反驳解构的外层语句 AST 节点（ValStmt / ForStmt），用于按 FnShadowPlan.localSlotByNode 绑定根槽 */
+  readonly ownerStmtNode?: object | null;
+}
+
+export interface BindLocalOptions {
+  /** 可反驳模式匹配标志变量：非 null 时，拥有槽初始化/retain/_alive/GC 影子槽绑定全部包裹在 if (matchVar) 内（FC-16） */
+  readonly matchVar?: string | null;
+  /** 对应的 AST 节点（PatternBinding / FieldPattern / ValStmt / VarStmt / ForStmt），用于按 FnShadowPlan 精确绑定根槽 */
+  readonly patNode?: object | null;
+  readonly span?: SourceSpan;
+  readonly deferOwn?: boolean;
+  readonly deferredOwnBinds?: DeferredOwnBind[];
 }
 
 /** 构造用于错误/标量比较的整数字面量解析 */
@@ -142,16 +172,46 @@ function resolveStructPattern(
   return null;
 }
 
-/** 向当前作用域登记一个模式绑定变量并初始化 */
+/** 按 R08 §4.1 对 SharedValue 模式载荷执行 retain/clone，产出独立拥有副本 */
+function emitSharedValueRetain(ctx: C99CodegenCtx, valExpr: string, ty: TypeExpr, siteLit: string): string {
+  const t = ctx.substType(ty);
+  if (t.kind === "TypeName" && nomName(t) === "String") {
+    const tmp = ctx.nextTmp("__psret_");
+    ctx.emitLine(`jn_str_t ${tmp} = ${valExpr}; __jn_str_retain(${tmp});`);
+    return tmp;
+  }
+  if (t.kind === "TypeRef" && t.ctor === "gc" && !t.params.includes("weak")) {
+    const desc = ctx.lowerLayout(t);
+    const tmp = ctx.nextTmp("__pgret_");
+    ctx.emitLine(`${desc.cTypeName} ${tmp} = ${valExpr};`);
+    const rp = extractGcRawPtrExpr(ctx, tmp, t);
+    ctx.emitLine(`if (${rp} != NULL) (void)__jn_gc_retain_reason(${rp}, JN_GOLDEN_RETAIN_COPY, ${siteLit});`);
+    return tmp;
+  }
+  const desc = ctx.lowerLayout(t);
+  const srcTmp = ctx.nextTmp("__psrc_");
+  ctx.emitLine(`${desc.cTypeName} ${srcTmp} = ${valExpr};`);
+  const clFn = ensureCloneFn(ctx, t);
+  const tmp = ctx.nextTmp("__pcret_");
+  ctx.emitLine(`${desc.cTypeName} ${tmp} = ${clFn}(&${srcTmp});`);
+  return tmp;
+}
+
+/** 向当前作用域登记一个模式绑定变量并初始化（严格实现 R08 §4.1 四分流与 FC-16 matchVar 守卫） */
 export function bindPatternLocal(
   ctx: C99CodegenCtx,
   name: string,
   valExpr: string,
   rawTy: TypeExpr,
   owning: boolean,
+  opts?: BindLocalOptions,
 ): void {
   const ty = ctx.substType(rawTy);
   if (ctx.isVoidOrNever(ty)) return;
+  const matchVar = opts?.matchVar ?? null;
+  const patNode = opts?.patNode ?? null;
+  const siteLit = opts?.span !== undefined ? ctx.siteLit(opts.span) : ctx.siteLit(ty.span);
+
   if (ty.kind === "TypeDyn") {
     const cName = ctx.nextTmp(`__v_${sanitizeCIdent(name)}_`);
     ctx.emitLine(`jn_dyn_t ${cName} = ${valExpr};`);
@@ -169,13 +229,54 @@ export function bindPatternLocal(
     });
     return;
   }
-  const desc = ctx.lowerLayout(ty);
-  const dropAction = owning ? ctx.classifyDrop(ty) : "none";
 
-  if (owning && dropAction !== "none") {
-    const slot = ctx.allocFrameSlot(name, ty, dropAction);
-    ctx.emitLine(`${slot.accessExpr} = ${valExpr};`);
+  const desc = ctx.lowerLayout(ty);
+
+  // R08 §4.3 第 4 条：match 守卫或 && 链前序合取项期间，own 绑定先按只读借用声明，整条条件通过后再升级为拥有绑定
+  if (owning && opts?.deferOwn === true && opts.deferredOwnBinds !== undefined) {
+    const cName = ctx.nextTmp(`__v_${sanitizeCIdent(name)}_`);
+    ctx.emitLine(`${desc.cTypeName} ${cName} = ${valExpr};`);
+    ctx.registerLocal({
+      name,
+      cName,
+      accessExpr: cName,
+      aliveFlagExpr: null,
+      ty,
+      layout: desc,
+      passKind: "value",
+      dropAction: "none",
+      isBorrowBinding: true,
+      scopeDepth: ctx.currentScopeDepth(),
+    });
+    opts.deferredOwnBinds.push({
+      name,
+      valExpr: cName,
+      ty,
+      patNode,
+      span: opts.span ?? ty.span,
+    });
+    return;
+  }
+
+  const fullDropAction = ctx.classifyDrop(ty);
+  const isOwnMove = owning && fullDropAction !== "none";
+  // R08 §4.1：非 own 模式的 SharedValue（String / gc T / 复合 SharedValue）按 retain 产出独立拥有值，宿主保持 Alive！
+  const isSharedRetain = !owning && fullDropAction !== "none" && sharedValueType(ctx.predIndex, ty) === "yes";
+
+  if (isOwnMove || isSharedRetain) {
+    const slot = ctx.allocFrameSlot(name, ty, fullDropAction);
+    if (matchVar !== null) {
+      ctx.emitLine(`if (${matchVar}) {`);
+      ctx.activeFn!.indent += 1;
+    }
+    const initExpr = isSharedRetain ? emitSharedValueRetain(ctx, valExpr, ty, siteLit) : valExpr;
+    ctx.emitLine(`${slot.accessExpr} = ${initExpr};`);
     ctx.emitLine(`${slot.aliveFlagExpr} = true;`);
+    const gcRootRef = bindLocalGcRoot(ctx, patNode, name, slot.accessExpr, `&(${slot.accessExpr})`, ty, slot.fieldName, siteLit);
+    if (matchVar !== null) {
+      ctx.activeFn!.indent -= 1;
+      ctx.emitLine(`}`);
+    }
     ctx.registerLocal({
       name,
       cName: slot.fieldName,
@@ -184,9 +285,10 @@ export function bindPatternLocal(
       ty,
       layout: desc,
       passKind: "value",
-      dropAction,
+      dropAction: fullDropAction,
       isBorrowBinding: false,
       scopeDepth: ctx.currentScopeDepth(),
+      gcRootRef,
     });
   } else {
     const cName = ctx.nextTmp(`__v_${sanitizeCIdent(name)}_`);
@@ -206,6 +308,17 @@ export function bindPatternLocal(
   }
 }
 
+/** 将守卫 / && 链期间延迟的 own 绑定在整条条件命中后正式升级为拥有帧槽并绑定 GC 影子根 */
+export function promoteDeferredOwnBinds(ctx: C99CodegenCtx, deferred: readonly DeferredOwnBind[]): void {
+  for (const d of deferred) {
+    bindPatternLocal(ctx, d.name, d.valExpr, d.ty, true, {
+      matchVar: null,
+      patNode: d.patNode,
+      span: d.span,
+    });
+  }
+}
+
 /** 发射不可反驳模式绑定（供 `val pat = expr` 和 `for (a, b)` 使用） */
 export function emitIrrefutablePatternBind(
   ctx: C99CodegenCtx,
@@ -213,6 +326,7 @@ export function emitIrrefutablePatternBind(
   valExpr: string,
   rawTy: TypeExpr,
   owning: boolean,
+  ownerStmtNode?: object | null,
 ): void {
   const ty = ctx.substType(rawTy);
   switch (pat.kind) {
@@ -222,7 +336,11 @@ export function emitIrrefutablePatternBind(
       }
       return;
     case "PatternBinding":
-      bindPatternLocal(ctx, pat.name, valExpr, ty, owning || pat.mode === "own");
+      bindPatternLocal(ctx, pat.name, valExpr, ty, owning || pat.mode === "own", {
+        matchVar: null,
+        patNode: ownerStmtNode ?? pat,
+        span: pat.span,
+      });
       return;
     case "PatternTuple": {
       if (ty.kind !== "TypeTuple") {
@@ -237,7 +355,7 @@ export function emitIrrefutablePatternBind(
         const subExpr = cf === undefined || cf.omittedInC
           ? `((${ctx.lowerLayout(itTy).cTypeName}){ 0u })`
           : `${tmp}.${cf.cFieldName}`;
-        emitIrrefutablePatternBind(ctx, subPat, subExpr, itTy, owning);
+        emitIrrefutablePatternBind(ctx, subPat, subExpr, itTy, owning, ownerStmtNode);
       });
       return;
     }
@@ -261,9 +379,13 @@ export function emitIrrefutablePatternBind(
             ? `((${ctx.lowerLayout(ft).cTypeName}){ 0u })`
             : `${tmp}.${cf.cFieldName}`;
           if (fp.pattern !== null) {
-            emitIrrefutablePatternBind(ctx, fp.pattern, fExpr, ft, owning || fp.mode === "own");
+            emitIrrefutablePatternBind(ctx, fp.pattern, fExpr, ft, owning || fp.mode === "own", ownerStmtNode);
           } else {
-            bindPatternLocal(ctx, fp.name, fExpr, ft, owning || fp.mode === "own");
+            bindPatternLocal(ctx, fp.name, fExpr, ft, owning || fp.mode === "own", {
+              matchVar: null,
+              patNode: ownerStmtNode ?? fp,
+              span: fp.span,
+            });
           }
         }
         return;
@@ -299,7 +421,13 @@ export function emitPatternTestAndBind(
       if (pat.mode === "own" && opts.onConsumeWhole !== undefined) {
         opts.onConsumeWhole();
       }
-      bindPatternLocal(ctx, pat.name, scrutExpr, scrutTy, own);
+      bindPatternLocal(ctx, pat.name, scrutExpr, scrutTy, own, {
+        matchVar,
+        patNode: pat,
+        span: pat.span,
+        deferOwn: opts.deferOwn,
+        deferredOwnBinds: opts.deferredOwnBinds,
+      });
       return;
     }
 
@@ -451,13 +579,27 @@ export function emitPatternTestAndBind(
           `if (${matchVar}) { ${matchVar} = ((${scrutExpr}).vtable != NULL && ((const jn_vtable_hdr_t*)(${scrutExpr}).vtable)->type_id == 0x${tid.toString(16).padStart(16, "0")}ULL); }`,
         );
         if (pat.tuple !== null && pat.tuple.length === 1) {
-          const cDesc = ctx.lowerLayout(targetTy);
-          const vVar = ctx.nextTmp("__pdynv_");
-          ctx.emitLine(`${cDesc.cTypeName} ${vVar}; memset(&${vVar}, 0, sizeof(${vVar}));`);
-          if (!cDesc.isZst) {
-            ctx.emitLine(`if (${matchVar}) { ${vVar} = *(const ${cDesc.cTypeName}*)(${scrutExpr}).data_ptr; }`);
+          if (scrutTy.kind === "TypeRef" && (scrutTy.ctor === "gc" || scrutTy.ctor === "heap")) {
+            const wrappedTy = {
+              kind: "TypeRef" as const,
+              ctor: scrutTy.ctor,
+              params: [] as readonly string[],
+              inner: targetTy,
+              span: pat.span,
+            } as TypeExpr;
+            const pVar = ctx.nextTmp("__pdynp_");
+            ctx.emitLine(`void* ${pVar} = NULL;`);
+            ctx.emitLine(`if (${matchVar}) { ${pVar} = (${scrutExpr}).data_ptr; }`);
+            emitPatternTestAndBind(ctx, pat.tuple[0]!, pVar, wrappedTy, matchVar, opts);
+          } else {
+            const cDesc = ctx.lowerLayout(targetTy);
+            const vVar = ctx.nextTmp("__pdynv_");
+            ctx.emitLine(`${cDesc.cTypeName} ${vVar}; memset(&${vVar}, 0, sizeof(${vVar}));`);
+            if (!cDesc.isZst) {
+              ctx.emitLine(`if (${matchVar}) { ${vVar} = *(const ${cDesc.cTypeName}*)(${scrutExpr}).data_ptr; }`);
+            }
+            emitPatternTestAndBind(ctx, pat.tuple[0]!, vVar, targetTy, matchVar, opts);
           }
-          emitPatternTestAndBind(ctx, pat.tuple[0]!, vVar, targetTy, matchVar, { owning: false });
         } else if (pat.record !== null && pat.record.length > 0 && targetTy.kind === "TypeName") {
           const st = ctx.structs.get(nomName(targetTy));
           if (st !== undefined) {
@@ -484,7 +626,7 @@ export function emitPatternTestAndBind(
               if (fp.pattern !== null) {
                 emitPatternTestAndBind(ctx, fp.pattern, fVar, ft, matchVar, { owning: false });
               } else {
-                bindPatternLocal(ctx, fp.name, fVar, ft, false);
+                bindPatternLocal(ctx, fp.name, fVar, ft, false, { matchVar, patNode: fp, span: fp.span });
               }
             }
           }
@@ -517,7 +659,7 @@ export function emitPatternTestAndBind(
                 ctx.emitLine(`if (${matchVar} && ${np} != NULL) { ${pVar} = ${np}->parent; }`);
                 const pTy: TypeName = { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: fp.span };
                 if (fp.pattern !== null) emitPatternTestAndBind(ctx, fp.pattern, pVar, pTy, matchVar, { owning: false });
-                else bindPatternLocal(ctx, fp.name, pVar, pTy, false);
+                else bindPatternLocal(ctx, fp.name, pVar, pTy, false, { matchVar, patNode: fp, span: fp.span });
                 continue;
               }
               const sf = meta.scalarFields.find((x) => x.name === fp.name);
@@ -526,7 +668,7 @@ export function emitPatternTestAndBind(
                 ctx.emitLine(`${sf.cType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
                 ctx.emitLine(`if (${matchVar} && ${np} != NULL) { ${fVar} = ${np}->${sanitizeCIdent(sf.name)}; }`);
                 if (fp.pattern !== null) emitPatternTestAndBind(ctx, fp.pattern, fVar, sf.ty, matchVar, { owning: false });
-                else bindPatternLocal(ctx, fp.name, fVar, sf.ty, false);
+                else bindPatternLocal(ctx, fp.name, fVar, sf.ty, false, { matchVar, patNode: fp, span: fp.span });
                 continue;
               }
               const stf = meta.stringFields.find((x) => x.name === fp.name);
@@ -535,7 +677,7 @@ export function emitPatternTestAndBind(
                 ctx.emitLine(`jn_str_t ${fVar} = __jn_str_empty();`);
                 ctx.emitLine(`if (${matchVar} && ${np} != NULL) { ${fVar} = ${np}->${sanitizeCIdent(stf.name)}; }`);
                 if (fp.pattern !== null) emitPatternTestAndBind(ctx, fp.pattern, fVar, stf.ty, matchVar, { owning: false });
-                else bindPatternLocal(ctx, fp.name, fVar, stf.ty, false);
+                else bindPatternLocal(ctx, fp.name, fVar, stf.ty, false, { matchVar, patNode: fp, span: fp.span });
                 continue;
               }
             }
@@ -558,7 +700,7 @@ export function emitPatternTestAndBind(
               ctx.emitLine(`${info.cType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
               ctx.emitLine(`if (${matchVar}) { memcpy(&${fVar}, ${buf} + ${info.off}u, (size_t)${info.size}u); }`);
               if (fp.pattern !== null) emitPatternTestAndBind(ctx, fp.pattern, fVar, info.ty, matchVar, { owning: false });
-              else bindPatternLocal(ctx, fp.name, fVar, info.ty, false);
+              else bindPatternLocal(ctx, fp.name, fVar, info.ty, false, { matchVar, patNode: fp, span: fp.span });
             }
           }
         } else if (pat.tuple !== null && pat.tuple.length > 0) {
@@ -689,10 +831,24 @@ export function emitPatternTestAndBind(
               ctx.emitLine(`if (${matchVar}) { ${fVar} = (${scrutExpr}).u.${vl.cVariantName}.${cf.cFieldName}; }`);
             }
             const fieldOwning = opts.owning || fp.mode === "own";
+            if (fp.mode === "own" && opts.onConsumeWhole !== undefined) {
+              opts.onConsumeWhole();
+            }
             if (fp.pattern !== null) {
-              emitPatternTestAndBind(ctx, fp.pattern, fVar, ft, matchVar, { owning: fieldOwning });
+              emitPatternTestAndBind(ctx, fp.pattern, fVar, ft, matchVar, {
+                owning: fieldOwning,
+                onConsumeWhole: opts.onConsumeWhole,
+                deferOwn: opts.deferOwn,
+                deferredOwnBinds: opts.deferredOwnBinds,
+              });
             } else {
-              bindPatternLocal(ctx, fp.name, fVar, ft, fieldOwning);
+              bindPatternLocal(ctx, fp.name, fVar, ft, fieldOwning, {
+                matchVar,
+                patNode: fp,
+                span: fp.span,
+                deferOwn: opts.deferOwn,
+                deferredOwnBinds: opts.deferredOwnBinds,
+              });
             }
           }
         }
@@ -722,10 +878,24 @@ export function emitPatternTestAndBind(
             ctx.emitLine(`if (${matchVar}) { ${fVar} = (${scrutExpr}).${cf.cFieldName}; }`);
           }
           const fieldOwning = opts.owning || fp.mode === "own";
+          if (fp.mode === "own" && opts.onConsumeWhole !== undefined) {
+            opts.onConsumeWhole();
+          }
           if (fp.pattern !== null) {
-            emitPatternTestAndBind(ctx, fp.pattern, fVar, ft, matchVar, { owning: fieldOwning });
+            emitPatternTestAndBind(ctx, fp.pattern, fVar, ft, matchVar, {
+              owning: fieldOwning,
+              onConsumeWhole: opts.onConsumeWhole,
+              deferOwn: opts.deferOwn,
+              deferredOwnBinds: opts.deferredOwnBinds,
+            });
           } else {
-            bindPatternLocal(ctx, fp.name, fVar, ft, fieldOwning);
+            bindPatternLocal(ctx, fp.name, fVar, ft, fieldOwning, {
+              matchVar,
+              patNode: fp,
+              span: fp.span,
+              deferOwn: opts.deferOwn,
+              deferredOwnBinds: opts.deferredOwnBinds,
+            });
           }
         }
         return;

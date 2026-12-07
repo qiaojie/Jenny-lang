@@ -24,6 +24,7 @@ import type {
   ImplDecl,
   ModuleFile,
   Param,
+  Pattern,
   Stmt,
   StructDecl,
   TypeAliasDecl,
@@ -171,6 +172,27 @@ const SCALAR_NAMES: ReadonlySet<string> = new Set([
 /** 判定表达式是否为裸具名位置（非无名右值临时） */
 function isNamedPlaceIdent(e: Expr): boolean {
   return e.kind === "IdentExpr" || e.kind === "SelfExpr";
+}
+
+/** 判定模式树中是否包含任意消费型 own 绑定（R08 §4.3） */
+function patternHasOwnBinding(pat: Pattern): boolean {
+  switch (pat.kind) {
+    case "PatternWildcard":
+    case "PatternLiteral":
+      return false;
+    case "PatternBinding":
+      return pat.mode === "own";
+    case "PatternSome":
+    case "PatternOk":
+    case "PatternErr":
+      return patternHasOwnBinding(pat.inner);
+    case "PatternTuple":
+      return pat.items.some(patternHasOwnBinding);
+    case "PatternVariant":
+      if (pat.tuple !== null && pat.tuple.some(patternHasOwnBinding)) return true;
+      if (pat.record !== null && pat.record.some((f) => f.mode === "own" || (f.pattern !== null && patternHasOwnBinding(f.pattern)))) return true;
+      return false;
+  }
 }
 
 /** 判定类型规范化后是否为直接强 gc（含 gc T / gc? T / gc dyn / gc fn；排除 gc(weak)） */
@@ -531,6 +553,27 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
       return ref;
     };
 
+    /** 消费型 own 模式命中后，为具名宿主或无名临时宿主补发 own_move 死槽清零点（单一真值源） */
+    const recordPatternHostOwnMove = (scrut: Expr, pat: Pattern, astNode: object, span: SourceSpan): void => {
+      if (!patternHasOwnBinding(pat)) return;
+      if (scrut.kind === "IdentExpr" || scrut.kind === "SelfExpr") {
+        const nm = scrut.kind === "SelfExpr" ? "self" : scrut.name;
+        const slot = lookupSlot(nm);
+        if (slot !== null) {
+          nullifyPoints.push({ reason: "own_move", name: nm, target: slot, astNode, span });
+        }
+        return;
+      }
+      const tempRef = tempRootByExpr.get(scrut);
+      if (tempRef !== undefined) {
+        const tempName =
+          tempRef.kind === "direct"
+            ? (directSlots[tempRef.slotIdx]?.name ?? `<temp_host#${tempRef.slotIdx}>`)
+            : (compositeRoots[tempRef.rootSlotId]?.name ?? `<temp_host#${tempRef.rootSlotId}>`);
+        nullifyPoints.push({ reason: "own_move", name: tempName, target: tempRef, astNode, span });
+      }
+    };
+
     const checkMemberListCtorFields = (members: readonly Expr[], outerIsGcAlloc: boolean): void => {
       for (let i = 0; i < members.length; i++) {
         const m = members[i]!;
@@ -797,6 +840,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           walkExpr(e.scrutinee);
           const scrutTy = resolveExprGcTyInCtx(ctx, e.scrutinee);
           for (const arm of e.arms) {
+            recordPatternHostOwnMove(e.scrutinee, arm.pattern, arm, arm.span);
             const binds = extractPatternBindings(ctx, arm.pattern, scrutTy);
             const armTypes: TypeScope = new Map();
             const armSlots: SlotScope = new Map();
@@ -837,6 +881,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               if (!isNamedPlaceIdent(c.target)) {
                 ensureTempRoot(c.target, "temp_host", resolveExprGcTyInCtx(ctx, c.target));
               }
+              recordPatternHostOwnMove(c.target, c.pattern, c, c.span);
               const tTy = resolveExprGcTyInCtx(ctx, c.target);
               for (const b of extractPatternBindings(ctx, c.pattern, tTy)) {
                 condTypes.set(b.name, b.ty);
@@ -987,6 +1032,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           break;
         case "ValStmt": {
           walkExpr(s.value);
+          recordPatternHostOwnMove(s.value, s.pattern, s, s.span);
           const valTy = s.typeAnn ?? resolveExprGcTyInCtx(ctx, s.value);
           const binds = extractPatternBindings(ctx, s.pattern, valTy);
           const curTypes = typeScopes[typeScopes.length - 1]!;
@@ -1067,6 +1113,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               if (!isNamedPlaceIdent(c.target)) {
                 ensureTempRoot(c.target, "temp_host", resolveExprGcTyInCtx(ctx, c.target));
               }
+              recordPatternHostOwnMove(c.target, c.pattern, c, c.span);
               const tTy = resolveExprGcTyInCtx(ctx, c.target);
               for (const b of extractPatternBindings(ctx, c.pattern, tTy)) {
                 guardTypes.set(b.name, b.ty);
@@ -1105,6 +1152,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               if (!isNamedPlaceIdent(c.target)) {
                 ensureTempRoot(c.target, "temp_host", resolveExprGcTyInCtx(ctx, c.target));
               }
+              recordPatternHostOwnMove(c.target, c.pattern, c, c.span);
               const tTy = resolveExprGcTyInCtx(ctx, c.target);
               for (const b of extractPatternBindings(ctx, c.pattern, tTy)) {
                 wTypes.set(b.name, b.ty);

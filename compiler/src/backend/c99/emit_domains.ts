@@ -42,7 +42,7 @@ import {
 } from "./emit_decl.ts";
 import { emitScopeExitDrops } from "./emit_stmt.ts";
 import {
-  emitGcSafepointAuditIfEnabled,
+  emitGcSafepointAuditForNode,
   ensureGcTypeIdx,
   typeMayContainStrongGc,
 } from "./emit_gc.ts";
@@ -381,19 +381,18 @@ export function emitNewGcExpr(
     return bridge.emitClosure(ctx, e.operand, "gc", resTy);
   }
   const site = ctx.siteLit(e.span);
-  // 安全点审计（仅 MODE == 3 && JENNY_RT_AUDIT_GC == 1）
-  emitGcSafepointAuditIfEnabled(ctx, site);
-
+  // 构造事务（R08 §3.2）：先求值载荷并锚定 temp_ctor_field 临时根，再在 __jn_gc_alloc 安全点前审计，分配完成后才消费移入载荷（零分配安全点间隙）
   const inner = bridge.evalExpr(ctx, e.operand);
   const innerTy = ctx.substType(inner.ty);
   const innerDesc = ctx.lowerLayout(innerTy);
-  const owned = bridge.consumeOwn(ctx, inner);
   const typeIdx = ensureGcTypeIdx(ctx, innerTy, e.span);
+  emitGcSafepointAuditForNode(ctx, e, "gc_alloc", site, true);
 
   const ptrVar = ctx.nextTmp("__gcp_");
   ctx.emitLine(
     `void* ${ptrVar} = __jn_gc_alloc((uint16_t)${typeIdx}u, (size_t)${innerDesc.isZst ? 0 : innerDesc.cSize}u, (size_t)${Math.max(innerDesc.align, 1)}u, ${site});`,
   );
+  const owned = bridge.consumeOwn(ctx, inner);
   if (!innerDesc.isZst) {
     ctx.emitLine(`*(${innerDesc.cTypeName}*)${ptrVar} = ${owned};`);
   }
