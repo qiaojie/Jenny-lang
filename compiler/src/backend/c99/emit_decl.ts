@@ -11,6 +11,7 @@ import {
   type TypeExpr,
   type TypeName,
 } from "../../core/ast.ts";
+import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
   lowerParamAbi,
@@ -1711,8 +1712,9 @@ export function traitVTableStructName(traitKey: string): string {
   return `__jn_vt_struct_${sanitizeCIdent(traitKey)}_t`;
 }
 
-/** 收集 Trait 及其 supertraits 的方法声明序（与 lower/mono.ts 保持一致） */
+/** 收集 Trait 及其 supertraits 的方法声明序（经 sema/bound_alias.ts 唯一入口展开，满足 E40） */
 export function collectTraitMethodDecls(ctx: C99CodegenCtx, traitKey: string): readonly FnDecl[] {
+  const superMap = collectUserTraitSupertraits(ctx.traits);
   const acc: FnDecl[] = [];
   const seen = new Set<string>();
   const walk = (tk: string): void => {
@@ -1720,7 +1722,7 @@ export function collectTraitMethodDecls(ctx: C99CodegenCtx, traitKey: string): r
     seen.add(tk);
     const td = ctx.traits.get(tk);
     if (td === undefined) return;
-    for (const sup of td.supertraits ?? []) walk(nomName(sup));
+    for (const sup of superMap.get(tk) ?? []) walk(sup);
     for (const m of td.members) {
       if (m.kind !== "FnDecl") continue;
       if (acc.some((x) => x.name === m.name)) continue;

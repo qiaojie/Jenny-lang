@@ -33,6 +33,7 @@ import {
   type TypeParam,
 } from "../../core/ast.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import {
   DEFERRED_HOSTS,
@@ -713,14 +714,15 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     const needsDropFn = needsDropType(input.predIndex, concrete) === "yes";
     const needsGcTrace = mayContainStrongGcType(input.predIndex, concrete) === "yes";
 
-    // 按 Trait 方法声明序（含递归 supertraits 先序、不重名）收集绑定方法或默认方法
+    // 按 Trait 方法声明序（经 sema/bound_alias.ts 唯一入口展开 supertraits，满足 E40）收集绑定方法或默认方法
+    const userTraitSuperMap = collectUserTraitSupertraits(traits);
     const collectTraitMethods = (tk: string, seenT: Set<string>, acc: { readonly traitKey: string; readonly fn: FnDecl }[]): void => {
       if (seenT.has(tk)) return;
       seenT.add(tk);
       const td = traits.get(tk);
       if (td === undefined) return;
-      for (const sup of td.supertraits ?? []) {
-        collectTraitMethods(nomName(sup), seenT, acc);
+      for (const sup of userTraitSuperMap.get(tk) ?? []) {
+        collectTraitMethods(sup, seenT, acc);
       }
       for (const tm of td.members) {
         if (tm.kind !== "FnDecl") continue;

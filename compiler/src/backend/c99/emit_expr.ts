@@ -37,6 +37,7 @@ import {
   type UnaryExpr,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
   lowerParamAbi,
@@ -2349,6 +2350,7 @@ function emitCallExpr(ctx: C99CodegenCtx, e: CallExpr): EmittedVal {
 }
 
 function findTraitMethodDecl(ctx: C99CodegenCtx, traitKey: string, methodName: string): FnDecl | null {
+  const superMap = collectUserTraitSupertraits(ctx.traits);
   const seen = new Set<string>();
   const walk = (tk: string): FnDecl | null => {
     if (seen.has(tk)) return null;
@@ -2358,8 +2360,8 @@ function findTraitMethodDecl(ctx: C99CodegenCtx, traitKey: string, methodName: s
     for (const m of td.members) {
       if (m.kind === "FnDecl" && m.name === methodName) return m;
     }
-    for (const sup of td.supertraits ?? []) {
-      const hit = walk(nomName(sup));
+    for (const sup of superMap.get(tk) ?? []) {
+      const hit = walk(sup);
       if (hit !== null) return hit;
     }
     return null;
