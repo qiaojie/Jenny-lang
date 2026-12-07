@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
+| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-pre-c99-3-red-majors | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】任务日志 §2.1 给的检索口径（grep '"ImplDecl"'，排除生成物后 23 | 低 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
 | P02 | T-20261208-pre-c99-3-red-majors | R1（缺触点，D396）：在 §2.2 触点矩阵和 §3.1 项 4 补入以下 ImplDecl 消费点，逐条写明“改”或“不改及理由”：① resolve/r | 高 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
+| P03 | T-20261208-pre-c99-3-red-majors | claude 撞上额度上限（You've hit your 5-hour limit · resets 5am (Asia/Tokyo)），自动等待至 2026 | 低 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +95,23 @@
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261208-pre-c99-3-red-majors。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m2s
 - **相关产出**：提交 `d30dda3b`
+
+#### 步骤 7：独立验收与对齐基准（额度上限，自动等待）（2026-12-08 04:29:12 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 5am (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-08 05:05:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 8：独立验收（PASS_WITH_NOTES）（2026-12-08 05:13:51 +09:00）
+
+- **做了什么**：这一单修了四个老问题：C99 后端在 return 局部容器时重复释放内存；用户自定义 ==、[] 等运算符在 GC 下漏登记临时对象；C99 不支持用户自定义运算符；经类型别名写 impl 能绕过孤儿规则。我另写了 18 组新探针（跨模块、.jni 配对、同名类型、泛型等写法），修复后全部通过，而同样的探针在修复前的代码上会报内存错误或漏根。我还逐个撤回了 5 处关键改动，每次都有测试变红，说明新加的测试确实锁住了修复，所以给通过。验收中另发现两个修复前就存在、和本单无关的小问题，已登记为 D407 和 D408，留给后续单处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m50s · 测试耗时 2m2s · Token 8.98M（in 94 / out 39.4k / think 6.8k / cache 8.87M） · $3.15 · 49 轮
+- **相关产出**：提交 `ab12304d` · [docs/tests/2026-12-07_pre_c99_3_red_majors_acceptance.md](../../../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md) · [docs/tests/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md](../../../tests/2026-12-07_pre_c99_3_red_majors_acceptance_probes/README.md)（共 41 个探针文件） · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-08 05:13:53 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（3009daec，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `3009daec`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,14 +119,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-pre-c99-3-red-majors · C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h33m（Agent 1h17m + 测试 16m21s）
-- **累计 Token 与费用**：agy 1.52M · claude 4.01M ($2.83)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h50m（Agent 1h32m + 测试 18m24s）
+- **累计 Token 与费用**：agy 1.52M · claude 16.65M ($8.31)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [详细流水](runs/T-20261208-pre-c99-3-red-majors.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - library/archive/v2.0_std/core/error.jn 在 impact_scan 中总错由 123 降至 122（已在 impact-predict expected_other_change 登记）：因 decl_index.ts knownHead 补齐 NOMINAL_BUILTIN_TYPES，impl AnyError 不再与 E0513 叠报冗余 E0516。
   - D396 保留 NOMINAL_BUILTIN_TYPES（如 SlotBuf，H38_user_named_slotbuf_reserved.jn）无条件报 E0513，对非保留内建宿主名允许模块内用户自定义同名类型（如 h05_arena_names_five_dims/acme/mod.jn 的 pub struct BumpArena 与 library/builtin/domains.jni 自声明），确保全仓 8557 文件零误伤。
   - 同源修复两处与主任务直连的底层缺口：(a) C99 emitReturnStmt 遇到 never 尾表达式（如 if flag { return a } else { return b }）不再生成 /*void*/0 赋值编译错误；(b) backend/js/gen.ts staticPath 对数组长度常量位 [S.K]i64 补齐唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）。
+  - 新登记 D407（⚪ 能力缺口，基线既有）：C99 用类型别名名作路径头访问关联函数或关联常量（A.mk()、A.K）时失败关闭 UNRESOLVED_IDENT，jrt 正常；建议在 C99-3 的 E50 全量差分前处理。
+  - 新登记 D408（🟡 Minor，基线既有）：impl Trait for 别名 中方法形参写成展开后的真实类型时误报 E0511；这也是 type T = String; impl Eq for T 在 E0513 之外多报一条 E0511 的原因。
+  - D396 检查器对非保留的内建宿主名，允许本包有同名用户类型遮蔽（isUserShadowedName，按声明来源判断）；NOMINAL_BUILTIN_TYPES 仍无条件报 E0513。这是兼容既有语料的口径，后续调整内建名清单时需同步考虑。
+  - patch_census 的 S+1、W+1 分别来自 gc_guards.ts 的不可重载算符排除行和 typeMayHaveUserEqOrOrd 的类型种类 switch，经核对不算补丁增长。
+  - 覆盖面提醒：E49 新增的 D16 只测单模块；跨模块和 .jni 配对下的用户算符与安全点只由本轮留出探针 H09/H12 覆盖，没有入库为回归。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】任务日志 §2.1 给的检索口径（grep '"ImplDecl"'，排除生成物后 23 个文件）与 §2.2 触点矩阵对不上：矩阵只覆盖约 15 个文件，其余文件缺少“不改，因为…”的逐条结论；验收线只能按同一口径自己重扫逐个比对，才发现漏掉 5 个按宿主名建键的消费点。
 <!-- ORCH:END:human_summary -->
