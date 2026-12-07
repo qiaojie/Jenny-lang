@@ -175,3 +175,20 @@
   - R3：复合根在函数中途回收时的存活没有测试锁（撤回 `__jn_gc_comp_link` 后仍全绿），按 `H08/g1.jn` 补锁
   - R4：`D10` 撞名段补 `check` 零诊断前置校验
 - **新登记台账：** `D399`（检查器记录模式头撞名时按变体解析，基线既有）、`D400`（C99 泛型自由函数收泛型结构体 `LAYOUT_UNRESOLVED`，基线既有）
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工验证基线提交**：`db6a4236`（完整记录见 [T-20261207-c99-2b-domains-modules.md](../log/tasks/T-20261207-c99-2b-domains-modules.md) §10）
+- **返工必改项处理（全部为根本解决，0 项临时补丁）**：
+  1. **R1（C99 跨模块 `enum`）**：在 `decl_check`（`decl_index.ts`/`synth.ts`/`check.ts`/`call_sig.ts`）为 `VariantInfo` 补齐 `ownerDeclKey` 与 `variantOwnerTypeName`，统一 unit/tuple/record 三类变体定型携带前端 `declKey`（与结构体构造同口径，不另建名字解析表）；同步在 `mono.ts`、`context.ts` 与 `emit_expr.ts` 保留 `declKey` 透传；在 `D07` 补齐跨模块 `m1`/`m2` 同名 `E`/`R` 三类变体双向构造与 `match` 的 C99/`jrt` 对拍回归。留出探针 `H04_xmod_enum_c99/` 与 `H03_xmod_record_pat/` 在 C99 与 `jrt` 双侧全部通过。
+  2. **R2（函数级 `new stack` 水位回拨锁）**：在 `D01` 补齐 10 万次常规调用 + 2 万次早退 + 2 万次 `?` 传播（参照 `H08/s1.jn`）。`/tmp` 导出副本撤回函数入口 `fsm` 槽回拨（MA）后 `D01` 精准变红并报 `OUT_OF_MEMORY: frame stack capacity exceeded`。
+  3. **R3（复合根中途回收存活锁 + 连带根治）**：在 `D04` 补齐栈局部结构体、只读/`own` 形参、跨实参临时值、栈闭包环境、`handle(own)` 与 `Vec<gc Node>` 全部 5 类复合根在 drop 直接引用并触发后备 GC 后的存活验证（参照 `H08/g1.jn`）。同步根治测试在 `--gc-audit=stress` 下暴露的 3 处真实 GC/所有权漏洞：`consumeValOwnership` 复合 `SharedCopy` 克隆增持、`ownTempVal` 接通 `JN_GC_HOST_STACK_TEMP`、`emit_gc.ts` 补齐 `gc_fn_env`/非结构体 `drop_fn`。`/tmp` 导出副本撤回 `__jn_gc_comp_link`（MD）后，`D04` 在 `--gc-audit=stress` 下报 `GC_AUDIT_MISSED_ROOT`、在普通 `cyclic` 下报 `gc UAF on DEAD object`。
+  4. **R4（`D10` 撞名段前置校验）**：`D10` 的 `struct R` vs `enum E { R { tag: i64 }, S }` 撞名用例已补齐 `prepareCheckedCoreProgram` 零诊断前置校验（验收 SOP §5 #5）并在 `jrt` 与 C99 双侧实测通过；`/tmp` 撤回 M5 后 `D10` 精准变红（`jrt：match 无分支命中`）。
+- **提交态实测摘要（`db6a4236`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 428.4s，已由主控入账）：`regress` **49/49**、`regress --catalog` 一致、`impact_scan` **0** 预测外变化、`patch_census` `S=78 F=29 T=5 R=243 W=121 K=47 G=12`（增量 **0**）；
+  - `node compiler/tests/c99/domains_modules_tests.ts`：**10/10 通过**；`npx tsc --noEmit`：**0 错误**；
+  - 留出探针 `H03`、`H04`（C99 + `jrt`）与 `H08/{s1,g1,a2}`（C99）：全部通过；
+  - 撤回变异 MA / MD（stress + 非 stress）/ M5 在 `/tmp` 导出副本均精准变红并已清理。

@@ -315,6 +315,9 @@
 3. **`benchmarks/seed_10` 32 位说明**：`benchmarks/seed_10` 中部分既有基准源码（如 `B01_ring_buffer/ring_buffer.jn`）声明 `i64` 作为数组下标，在 `--target-bits=32`（`isize == i32`）下按现行规范被前端 `E0345` 正常拒检；本单不修改 `benchmarks/` 基准源码，D08 对全部 10 单元执行 64 位 + Linux ASan/UBSan 全量验证，并对 32 位前端零错误的兼容基准执行真实 `-m32` 32 位原生编跑。
 4. **`E0319-P7.jn` 运行元数据**：因该用例含 `fn viaDyn(d: dyn Show)`（驱动无法为 `dyn` 形参合成实参），遵循 `E0216-P18.jn`/`W0203-P6.jn` 惯例将 `// exec: skip` 改为 `// exec: driver viaDyn 的 dyn 形参驱动合成不出实参；good() 已直接执行通过`，使 `good()` 在 `spec_corpus`（E16 3171/3171）与 C99/jrt 双侧真实执行通过。
 5. **台账更新**：已更新 `docs/ledger/compiler.md` 中 `D79` 与 `D138` 为“已修，待独立验收”，以及 `docs/design/specs/tests/regression_catalog.md` 的 `E48` / `E49` 行。
+6. **返工轮连带根治（全部为根本解决，0 项临时补丁）**：
+   - 在落地 R1（跨模块 `enum` 按 `declKey` 生成布局）时，在 `decl_check`（`decl_index.ts`/`synth.ts`/`check.ts`/`call_sig.ts`）为 `VariantInfo` 补齐 `ownerDeclKey` 与 `variantOwnerTypeName`，使 unit/tuple/record 三类枚举变体合成的 `e.ty` 与结构体同口径携带 `declKey`（0 新增名字解析表、`impact_scan` 0 预测外变化）；同时在 `mono.ts`/`context.ts`/`emit_expr.ts` 补齐 `MonoStructInst`/`MonoEnumInst` 与 `FieldExpr` 静态头的 `declKey` 透传。
+   - 在落地 R3（5 类复合根中途触发后备 GC + `--gc-audit=stress` 审计）时，暴露并同步根治了 3 处真实 GC/所有权漏洞：① `emit_expr.ts` `consumeValOwnership` 补齐复合 `SharedCopy` 类型（如持有 `gc` / `String` 的结构体/枚举/元组/数组/可空，按 `sharedValueType` 唯一真值源判定）经 `ensureCloneFn` 增持，消除 `return hold` 拷贝复合体时的 RC 下溢；② `emit_expr.ts` `ownTempVal` 与 `emit_gc.ts` 接入 `JN_GC_HOST_STACK_TEMP` 临时复合根登记并在移主消费时摘链，保住跨实参/中途 GC 的临时槽；③ `emit_gc.ts` 为 `gc_fn_env` 与非结构体 GC 宿主同步填写 `drop_fn = nativeTeardownWrap`，修复 `gc fn` 等在 `rc == 0` 正常销毁路径未释放捕获字段的漏析构。
 
 ## 流程摩擦
 
@@ -390,3 +393,45 @@
 - 按交接单范围边界，未编写全量 `c99_diff.ts`（`E50`）与 L2 性能基准数据回填，留给下一单 `C99-3` 集中收官 `v0.2` 准出；
 - 未开放 `v0.3`/`v0.4` 特性（`raw`/`import c`/`async`/`shared`/`@tls`/`iter fn`/`@spin`），均保持失败关闭。
 - 状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 10. 返工记录与提交态实测（2026-12-07）
+
+对应验收报告 [`2026-12-07_c99_2b_domains_modules_acceptance.md`](../../tests/2026-12-07_c99_2b_domains_modules_acceptance.md) §7 的 R1–R4 必改清单。
+
+### 10.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 返工项 | 变更文件 | 修法性质 | 摘要 |
+| :---: | :--- | :---: | :--- |
+| **R1** | `compiler/src/verify/decl_check/{decl_index.ts,synth.ts,check.ts,call_sig.ts}`, `compiler/src/backend/lower/mono.ts`, `compiler/src/backend/c99/{context.ts,emit_expr.ts}`, `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | 为 `VariantInfo` 补齐 `ownerDeclKey` 与 `variantOwnerTypeName`，统一 unit/tuple/record 变体定型携带前端 `declKey`（与结构体构造同口径、不另建名字解析表）；`MonoStructInst`/`MonoEnumInst`/`context.ts` 预灌布局与 `emit_expr.ts` `FieldExpr` 静态头（`exprDeclKeyOf`）均保留 `declKey`；`D07` 补多模块 `m1`/`m2` 同名 `E`/`R` 记录+元组+单元变体双向构造与 `match`（C99 + `jrt` 对拍） |
+| **R2** | `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | `D01` 补函数级 `new stack` 水位回拨锁：10 万次常规调用 + 2 万次早退 + 2 万次 `?` 传播（参照 `H08/s1.jn`） |
+| **R3** | `compiler/src/backend/c99/{emit_expr.ts,emit_gc.ts}`, `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | `D04` 补 5 类复合根（栈局部结构体、只读/`own` 形参、跨实参临时值、栈闭包环境、`handle(own)` 与 `Vec<gc Node>`）在 drop 直接引用后分配 >64 次触发后备 GC 存活锁（参照 `H08/g1.jn`）；同步根治测试暴露的 3 处 GC/所有权漏洞：`consumeValOwnership` 复合 `SharedCopy` 增持、`ownTempVal` 接通 `JN_GC_HOST_STACK_TEMP`、`emit_gc.ts` 补齐 `gc_fn_env`/非结构体 `drop_fn` |
+| **R4** | `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | `D10` `struct R` 与 `enum E { R { tag: i64 }, S }` 撞名用例先过 `prepareCheckedCoreProgram` 零诊断前置校验（验收 SOP §5 #5），再在 `jrt` 与 C99 双侧执行验证 |
+
+### 10.2 返工提交记录
+
+- `33ea4736`：`[agy-code] fix(ledger): restore unintended D46/D76/D78 edits in compiler.md`（初轮预检 #7 修复）
+- `db6a4236`：`[agy-code] fix(c99): cross-module enum declKey, GC composite root & rework test locks`（返工代码与单测最终验证提交态）
+
+### 10.3 提交态实测验证（返工基线提交 `db6a4236`）
+
+1. **主控全量验证 `node tools/orchestrator.ts verify`**（提交 `db6a4236`，耗时 428.4s，已由主控入账）：
+   - **`regress`**：**49 / 49 全绿**
+   - **`regress --catalog`**：一致
+   - **`preflight`**：通过（第 6 项 `impact_scan` **0** 预测外变化；第 8 项 `patch_census`：`S=78 F=29 T=5 R=243 W=121 K=47 G=12`，相对基准增量 **0**；第 9 项 `formal/` 未触及跳过）
+2. **新套件与类型检查实测**：
+   - `node compiler/tests/c99/domains_modules_tests.ts`：**10 / 10 通过**（0 失败）
+   - `cd compiler && npx tsc --noEmit`：**0 错误**
+3. **验收留出探针复核**：
+   - `H03_xmod_record_pat`（C99 + `jrt --fn main`）：双侧通过
+   - `H04_xmod_enum_c99`（C99 + `jrt --fn main`）：双侧通过
+   - `H08_domains/{s1,g1,a2}.jn`（C99）：全部通过
+4. **返工撤回变异自证（在 `/tmp` 导出副本独立执行并已彻底清理）**：
+   - **MA**（将 `emit_stmt.ts` 函数入口 `fsm` 槽回拨换成空操作 `(void)`，保留循环级）：`exit=1`，命中 `FAIL D01_rt05_new_stack_two_level_restore_and_faults`（`[jenny_rt FATAL] OUT_OF_MEMORY at stack_ok.jn:46:22: frame stack capacity exceeded`）✅
+   - **MD**（撤回 `emit_gc.ts` 与 `emit_expr.ts` 全部 `__jn_gc_comp_link` 登记）：
+     - 开启 `--gc-audit=stress`：`exit=1`，命中 `FAIL D04`（`[jenny_rt FATAL] CONTRACT_VIOLATION at gc_cyclic.jn:66:17: GC_AUDIT_MISSED_ROOT`）✅
+     - 关闭 `--gc-audit=stress`（普通 `cyclic`）：`exit=1`，命中 `FAIL D04`（`[jenny_rt] internal error: gc UAF on DEAD object at gc_cyclic.jn:67:36`）✅
+   - **M5**（撤回 `backend/js/gen.ts` `resolveStructRecordPatName` 结构体优先判定，验证 R4 零诊断新夹具）：`exit=1`，命中 `FAIL D10`（`Error: jrt：match 无分支命中 @.../clash.jn:11:16`）✅
+
+- 返工状态：**🔎 自检通过，待独立验收**。
