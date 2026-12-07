@@ -68,7 +68,7 @@
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
-| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 已修，待独立验收 | `T-20261207-c99-0-abi-lower`（`C99-0` 收敛至 `src/sema/drop_eff.ts`） |
+| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 已验收 | `T-20261207-c99-0-abi-lower`（`C99-0` 收敛至 `src/sema/drop_eff.ts`） |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
@@ -94,7 +94,8 @@
 | [**D394**](#d394) | 返回独占视图（`mut []T`）的函数在 `ensures` 中不经 `old(...)` 直接读宿主（`ensures result.len() == self.v.len()` / 自由函数 `ensures result.len() == v.len()`）时 `check` 零诊断，`jrt` 报 `EXCLUSIVE_VIOLATION`“宿主载体在活跃独占标签存活期发生冲突读访问”；同样的读放在函数体内（返回前 `assert(r.len() == self.v.len())`）被检查器以 `E0106` 拒绝 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d387/R03_ensures_reads_host_D394.jn`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | verify/ownership_checker.ts（`ensures` 子句未按活跃 `result` 独占借用做冲突检查）或 backend/js/gen.ts + runtime/jrt.ts（契约求值期标签口径）；规范 R05 §2.2 未写明 `ensures` 读宿主与活跃独占 `result` 的关系 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D387` 提前释放标签根因独立；须先请用户裁定契约求值口径） |
 | [**D395**](#d395) | 具体常量值 `impl<T> CB<T, 4>` 上的方法，经具名常量实参 `CB<i64, K>`（`const K: isize = 4`）或括号常量表达式实参 `CB<i64, (2 + 2)>` 调用时误报 `E0339`“类型 `CB<i64, 4>` 没有方法 `clear`（已声明的 impl 目标不覆盖本实例）”；字面量实参 `CB<i64, 4>` 正常 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d386/K10b`、`d386/K10c`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | decl_check 方法查找的 impl 目标覆盖判定（常量实参未按求值后的值与具体常量 impl 目标比较） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随 `P39-1` 常量泛型容器单一并处理） |
 | [**D396**](#d396) | 经类型别名写固有 `impl`（`type V = Vec<i64>; impl V { fn n }`、`type I = i64`、`type MS = mut []i64`、`type Sx = str`、用户结构体别名 `type A = S; impl A { fn n }`）`check` 零诊断，调用 `v.n()` 时 `jrt` 报 `illtyped`“未定义的方法 `vec.n` / `int.n` / `view.n` / `rec.n`”；直接写 `impl Vec<i64>` 报 `E0513`、`impl []i64` / `impl mut []T` 报 `E0105` | `T-20261207-spec-gaps-g38-g47-g53-g54` 独立验收留出探针 `D04`–`D13`（[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)），基线 `62824177` 1:1 复现 | decl_check 固有 `impl` 目标未展开类型别名（孤儿 / 原语规则绕过）+ backend/js/gen.ts 方法登记键未展开别名 | 🔴 Major | 开放 | 待排期（基线既有类型健全性缺陷；别名指向内建 / 原语 / 切片时的诊断码规范未写，修前须用户裁定） |
-| [**D397**](#d397) | 语句临时值类型里同名泛型以不同实参出现两次（`(Fo<i64>, Fo<W<S>>)`、`struct Pr { a: Fo<i64>, b: Fo<W<S>> }`）时，`ownership_checker.ts` 旧 `containsUserDrop` 的 `seen` 按裸名共享，后一个 `Fo<W<S>>` 被跳过，漏登记带用户 `drop` 的语句临时值：`u2(mk2(a.as_slice())) + kv(own a)` 被接受，运行报 `STALE_REF`；元组项顺序互换则正常报 `E0202` | `T-20261207-c99-0-abi-lower` 独立验收新旧实现插桩对比与留出探针 `d397_*`（[`2026-12-07_c99_0_abi_lower_acceptance.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance.md)），merge-base `280bfdbd` 基线复现 | `compiler/src/verify/ownership_checker.ts` `containsUserDrop`（`seen` 键只含类型名、跨兄弟共享） | 🔴 Major | 已修，待独立验收 | `T-20261207-c99-0-abi-lower`（返工补齐 `E49` T04 端到端 `E0202` 回归锁，待复验关闭） |
+| [**D397**](#d397) | 语句临时值类型里同名泛型以不同实参出现两次（`(Fo<i64>, Fo<W<S>>)`、`struct Pr { a: Fo<i64>, b: Fo<W<S>> }`）时，`ownership_checker.ts` 旧 `containsUserDrop` 的 `seen` 按裸名共享，后一个 `Fo<W<S>>` 被跳过，漏登记带用户 `drop` 的语句临时值：`u2(mk2(a.as_slice())) + kv(own a)` 被接受，运行报 `STALE_REF`；元组项顺序互换则正常报 `E0202` | `T-20261207-c99-0-abi-lower` 独立验收新旧实现插桩对比与留出探针 `d397_*`（[`2026-12-07_c99_0_abi_lower_acceptance.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance.md)），merge-base `280bfdbd` 基线复现 | `compiler/src/verify/ownership_checker.ts` `containsUserDrop`（`seen` 键只含类型名、跨兄弟共享） | 🔴 Major | 已验收 | `T-20261207-c99-0-abi-lower`（返工补齐 `E49` T04 端到端 `E0202` 回归锁，待复验关闭） |
+| [**D398**](#d398) | 布局求值的递归防环键按类型书写路径拼接（`layoutInstKey` 用 `path.join(".")`），同名异源类型互相碰撞：主包 `struct Node { inner: pb.Wrap, k: u8 }`，依赖包 `pb` 里 `struct Wrap { n: Node }`（`pb` 自己的 `Node { v: i64, w: i64 }`）——求主包 `Node` 布局时 `pb.Wrap.n` 的 `Node` 被误认作递归、按指针 8B 计，`sizeof<Node>()` 得 16，正确为 24 | `T-20261207-c99-0-abi-lower` 返工复核留出探针 `samename_sizeof/`（[`2026-12-07_c99_0_abi_lower_acceptance_rework.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md)），merge-base `280bfdbd` 与首轮待验 `2f953796` 均复现 | `compiler/src/sema/type_id.ts` `layoutInstKey`（防环键未用唯一名） | 🔴 Major | 开放 | 基线既有布局错误（`sizeof` 结果错，C99 后端接入后会成为越界源）；本单返工 `b22ab8e5` 改用 `namedInstKey`（唯一名 + 实参）已顺带消除，缺回归锁，待后续补锁后关闭 |
 
 ## 条目详情
 
@@ -843,6 +844,7 @@
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
   - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
+  - → **已验收（根本，报告 2026-12-07_c99_0_abi_lower_acceptance_rework.md）**
 
 ### D344
 
@@ -857,6 +859,7 @@
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
   - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
+  - → 更正（2026-12-07 `claude-acceptance`，报告 2026-12-07_c99_0_abi_lower_acceptance_rework.md）：上一条“已修，待独立验收”是 `T-20261207-c99-0-abi-lower` 首轮实施提交 `104a3983` 把 `D343` 的轨迹误追加到本卡片，本单未处理 Gate 1b 传递依赖边问题；本条仍为**开放**
 
 ### D345
 
@@ -871,6 +874,7 @@
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
   - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
+  - → 更正（2026-12-07 `claude-acceptance`，报告 2026-12-07_c99_0_abi_lower_acceptance_rework.md）：上一条“已修，待独立验收”是 `T-20261207-c99-0-abi-lower` 首轮实施提交 `104a3983` 把 `D343` 的轨迹误追加到本卡片，本单未实现蓝图摘要差分工具；本条仍为**开放**
 
 ### D350
 
@@ -1191,6 +1195,20 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；merge-base `280bfdbd` 基线复现，非本单引入；本单分支已顺带消除，待补回归锁后随本单验收关闭）
   - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` 返工在 `E49` T04 补齐 `d397_tuple_same_generic.jn` 与 `d397_struct_same_generic.jn` 端到端 `E0202` 回归锁及 `(Fo<i64>, Fo<Res>)` / `W<W<Res>>` / `(Fo<i64>, Fo<gc Res>)` `structuralUserDrop` 单测）
+  - → **已验收（根本，报告 2026-12-07_c99_0_abi_lower_acceptance_rework.md）**
+
+### D398
+
+> **布局求值防环键按书写路径拼接，同名异源类型碰撞导致 `sizeof` 错误**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-0-abi-lower` 返工复核时，针对返工改动的 `layoutInstKey`（路径改唯一名）做同名异源留出探针检出（报告 [`2026-12-07_c99_0_abi_lower_acceptance_rework.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md)，探针 [`samename_sizeof/`](../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/samename_sizeof/)）
+- **归属**：`compiler/src/sema/type_id.ts` `layoutInstKey`（基线 `TypeName` 分支用 `t.path.join(".")` 拼键）
+- **运行违例**：否（`jrt` 无内存违例，但 `sizeof` / `alignof` 结果与 `R02 §4` 不符；`C99` 后端按此布局发射时会成为越界源）
+- **现象**：依赖包 `pb` 声明 `pub struct Node { pub v: i64, pub w: i64 }` 与 `pub struct Wrap { pub n: Node }`；主包声明同名 `struct Node { inner: pb.Wrap, k: u8 }`。求主包 `Node` 布局时 `seen` 放入 `Node<>`，展开到 `pb.Wrap.n` 时它的书写路径也是 `Node`，键相同被当成递归，按指针 8B 计，`sizeof<Node>()` 得 16（正确为 24）
+- **复现**：`cd docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/samename_sizeof && node <树>/compiler/src/jenny.ts run case.jn --fn f`（merge-base `280bfdbd`、首轮 `2f953796`：`assert 失败 @case.jn:8:3`；返工 `b22ab8e5`：`pass`）
+- **修法 / 关闭条件**：`T-20261207-c99-0-abi-lower` 返工把防环键统一为 `namedInstKey`（唯一名 + 实参），已消除；关闭条件为在语料或 `E49` 补同名异源 `sizeof` 正例回归锁（结构体与枚举各一）并经独立验收
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；merge-base `280bfdbd` 基线复现，非本单引入；本单返工已顺带消除，缺回归锁，待后续补锁后关闭）
 
 ## 临时措施
 

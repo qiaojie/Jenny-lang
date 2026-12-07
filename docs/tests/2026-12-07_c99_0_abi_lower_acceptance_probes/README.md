@@ -8,3 +8,9 @@
 | `d397_struct_same_generic.jn` | 接受，运行 `STALE_REF` | 拒绝 `E0202` | 同上，同名泛型出现在结构体两个字段 |
 | `d397_tuple_swapped_control.jn` | 拒绝 `E0202` | 拒绝 `E0202` | 对照：元组项顺序互换后基线也能报，证明基线漏报依赖顺序 |
 | `gcroots_generic_gc_field.jn` | 通过 | 通过 | `V<R>{ g: gc R }`：`gc_roots` 不再把它视作 `user_drop_hook` 安全点（新旧插桩对比 old=T new=F），`cyclic` / `rc_only` 两档运行均通过 |
+
+## 返工复核轮补充（2026-12-07）
+
+| 文件 | 基线 `280bfdbd` / 首轮 `2f953796` | 返工 `b22ab8e5` | 说明 |
+| :--- | :--- | :--- | :--- |
+| `samename_sizeof/`（`cd` 进目录后 `run case.jn --fn f`） | `assert 失败`（`sizeof<Node>` 得 16） | 通过（24） | 同名异源：主包 `Node` 含 `pb.Wrap`，`pb.Wrap` 含 `pb` 自己的 `Node`；旧防环键按书写路径拼接导致碰撞（台账 D398） |

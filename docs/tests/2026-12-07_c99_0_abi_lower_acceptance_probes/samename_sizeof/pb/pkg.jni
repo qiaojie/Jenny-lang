@@ -1,0 +1,6 @@
+```jenny_decl
+module pb
+
+pub struct Node { pub v: i64, pub w: i64 }
+pub struct Wrap { pub n: Node }
+```
