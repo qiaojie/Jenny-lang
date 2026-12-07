@@ -1,0 +1,29 @@
+fn p_isize_bits() -> i64 {
+    return isize.BITS.as<i64>() * 1000 + sizeof<isize>().as<i64>() * 100 + sizeof<String>().as<i64>() * 10 + sizeof<Vec<i64>>().as<i64>()
+}
+fn p_isize_max() -> i64 {
+    val m: isize = isize.MAX
+    return m.as<i64>()
+}
+fn p_isize_ovf() -> i64 {
+    val m: isize = isize.MAX
+    val n: isize = m + 1
+    return n.as<i64>()
+}
+fn p_usize_wrap() -> i64 {
+    val a: usize = usize.MAX
+    return a.wrapping_add(2).as<i64>()
+}
+fn p_alias_i32() -> i64 {
+    val a: isize = 77
+    val b: i32 = a
+    return b.as<i64>()
+}
+fn p_slice_len() -> i64 {
+    val a = [3]i64 { 1, 2, 3 }
+    val s: []i64 = a[0..3]
+    return s.len().as<i64>() + sizeof<[]i64>().as<i64>() * 10
+}
+fn p_i64_in_struct() -> i64 {
+    return sizeof<(i8, i64)>().as<i64>() * 10 + alignof<(i8, i64)>().as<i64>()
+}

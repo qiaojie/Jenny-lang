@@ -112,7 +112,7 @@ export function resolveConcreteCoreAssoc(
     const seen = new Set<string>();
     for (const c of cands) {
       if (i === 0 && firstTrait !== undefined && c.traitKey !== firstTrait) continue;
-      const theta = matchCorePattern(c.target, new Set(c.implTps), cur);
+      const theta = matchCorePattern(c.target, new Set(c.implTps), cur, new Map(), model.targetPtrBytes ?? 8);
       if (theta === null) continue;
       const env = new Map<string, CoreType>(theta);
       env.set("Self", cur);
@@ -1126,7 +1126,7 @@ export function selectMethodSig(
     const hits: { ms: MethodSig; env: ReadonlyMap<string, CoreType> }[] = [];
     for (const ms of cands) {
       if (readonlySelfOnly && (ms.sig.params[0]?.isSelf !== true || ms.sig.params[0]?.mode !== null)) continue;
-      const env = matchCorePattern(ms.target, new Set(ms.implTps), targetTy);
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), targetTy, new Map(), model.targetPtrBytes ?? 8);
       if (env !== null) hits.push({ ms, env });
     }
     if (hits.length === 0) return null;
@@ -1163,7 +1163,7 @@ export function selectOperator(
   ];
   for (const pass of [cands.filter((m) => !m.viaDefault), cands]) {
     for (const ms of pass) {
-      const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), t, new Map(), model.targetPtrBytes ?? 8);
       if (env !== null) return { ms, substEnv: env };
     }
   }
@@ -1173,7 +1173,7 @@ export function selectOperator(
     for (const pass of [roCands.filter((m) => !m.viaDefault), roCands]) {
       for (const ms of pass) {
         if (ms.sig.params[0]?.mode !== null) continue;
-        const env = matchCorePattern(ms.target, new Set(ms.implTps), roTarget);
+        const env = matchCorePattern(ms.target, new Set(ms.implTps), roTarget, new Map(), model.targetPtrBytes ?? 8);
         if (env !== null) return { ms, substEnv: env };
       }
     }
@@ -1189,7 +1189,7 @@ export function hasCustomDrop(model: BcModule, ty: CoreType): boolean {
     ...(key !== null ? (model.userDrop.get(key) ?? []) : []),
     ...(model.userDrop.get("*") ?? []),
   ];
-  return cands.some((ms) => matchCorePattern(ms.target, new Set(ms.implTps), t) !== null);
+  return cands.some((ms) => matchCorePattern(ms.target, new Set(ms.implTps), t, new Map(), model.targetPtrBytes ?? 8) !== null);
 }
 
 /** 方法 / 调用的返回类型（实参代换后） */
@@ -1405,29 +1405,29 @@ export function builtinSig(
   return calleeClosureSig(model, c, env);
 }
 
-function normScalarName(n: string): string {
-  if (n === "isize") return "i64";
-  if (n === "usize") return "u64";
+function normScalarName(n: string, ptrBytes: 4 | 8 = 8): string {
+  if (n === "isize") return ptrBytes === 4 ? "i32" : "i64";
+  if (n === "usize") return ptrBytes === 4 ? "u32" : "u64";
   return n;
 }
 
-export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
+export function typeEq(a: CoreType | null, b: CoreType | null, ptrBytes: 4 | 8 = 8): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "name":
-      return normScalarName(a.name) === normScalarName((b as { name: string }).name) && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
-        a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i]));
+      return normScalarName(a.name, ptrBytes) === normScalarName((b as { name: string }).name, ptrBytes) && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
+        a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i], ptrBytes));
     case "star":
     case "nullable":
-      return typeEq(a.inner, (b as { inner: CoreType }).inner);
+      return typeEq(a.inner, (b as { inner: CoreType }).inner, ptrBytes);
     case "slice":
-      return Boolean(a.mutable) === Boolean((b as { mutable?: boolean }).mutable) && typeEq(a.elem, (b as { elem: CoreType }).elem);
+      return Boolean(a.mutable) === Boolean((b as { mutable?: boolean }).mutable) && typeEq(a.elem, (b as { elem: CoreType }).elem, ptrBytes);
     case "array":
-      return typeEq(a.elem, (b as { elem: CoreType }).elem);
+      return typeEq(a.elem, (b as { elem: CoreType }).elem, ptrBytes);
     case "tuple":
       return a.items.length === (b as { items: readonly CoreType[] }).items.length &&
-        a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i]));
+        a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i], ptrBytes));
     case "closure":
       return true; // 闭包类型一致性的精确判定留给需要处
     case "const":

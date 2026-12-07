@@ -1,0 +1,12 @@
+```jenny_decl
+module dep
+
+pub struct Pair { pub a: i64, pub b: i64 }
+pub enum Kind { One, Two(i64) }
+pub struct Node { pub v: i64, pub w: i64 }
+pub fn sum(p: Pair) -> i64
+pub fn twice(x: i64) -> i64
+pub fn via_helper() -> i64
+pub fn node_sz() -> i64
+pub const LIMIT: i64 = 7
+```

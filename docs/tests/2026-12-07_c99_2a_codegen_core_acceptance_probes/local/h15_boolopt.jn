@@ -1,0 +1,30 @@
+fn p_boolopt_local() -> i64 {
+    val a: bool? = null
+    val b: bool? = true
+    var r: i64 = 0
+    if a is some(x) { r += 1 }
+    if b is some(y) { if y { r += 10 } }
+    return r
+}
+fn p_boolopt_tuple() -> i64 {
+    val t: (i64, bool?) = (1, null)
+    if t.p1 is some(x) { return 5 }
+    return 7
+}
+fn p_boolopt_vec() -> i64 {
+    var v: Vec<bool?> = Vec.new()
+    v.push(null)
+    v.push(false)
+    var r: i64 = 0
+    for x in v { r = r * 10 + (if x == null { 1 } else { 2 }) }
+    return r
+}
+fn p_boolopt_hash() -> i64 {
+    val a: bool? = null
+    return a.hash().as<i64>()
+}
+fn p_charopt_tuple() -> i64 {
+    val t: (char?, i64) = (null, 3)
+    if t.p0 is some(c) { return 1 }
+    return t.p1
+}

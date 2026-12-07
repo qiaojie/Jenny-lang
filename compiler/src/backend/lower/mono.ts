@@ -33,6 +33,7 @@ import {
   type TypeParam,
 } from "../../core/ast.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import {
   DEFERRED_HOSTS,
@@ -103,6 +104,8 @@ export interface MonoFnInst {
   readonly selfType: TypeExpr | null;
   readonly typeArgs: readonly TypeExpr[];
   readonly depth: number;
+  readonly implDecl?: ImplDecl | null;
+  readonly typeEnv?: ReadonlyMap<string, TypeExpr>;
 }
 
 export type AutoDerivedTrait = "Eq" | "Ord" | "Hash" | "Default" | "Clone";
@@ -135,6 +138,8 @@ export interface MonoVTableInst {
   readonly needsTraceFn: boolean;
   readonly needsDetachFn: boolean;
   readonly methods: readonly MonoVTableMethodSlot[];
+  readonly concreteType?: TypeExpr;
+  readonly implDecl?: ImplDecl | null;
 }
 
 export interface ErrorRegistryEntry {
@@ -325,8 +330,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       }
       if (it.kind === "FnDecl") {
         const un = unameOfKey(declKeyOfDecl(mk, it.name));
-        fnDecls.set(un, it);
-        fnDecls.set(it.name, it);
+        if (!fnDecls.has(un) || it.body !== null) fnDecls.set(un, it);
+        if (!fnDecls.has(it.name) || it.body !== null) fnDecls.set(it.name, it);
         fnModKeys.set(it, mk);
         if (it.attrs.some((a) => a.name === "export_c")) hasExportC = true;
         if (it.isAsync) hasAsyncOrConcurrency = true;
@@ -531,6 +536,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                 recordTypeInstance(substWithEnv(m.type, env, null), new Set());
               }
             }
+            // 可达结构体的自定义 drop(mut self) 钩子自动入队单态化（C99-2a 析构发射）
+            enqueueUserDropIfAny(declName, t, args);
           }
           return;
         }
@@ -557,6 +564,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               for (const pt of v.tuplePayload ?? []) recordTypeInstance(substWithEnv(pt, env, null), new Set());
               for (const rf of v.recordPayload ?? []) recordTypeInstance(substWithEnv(rf.type, env, null), new Set());
             }
+            enqueueUserDropIfAny(declName, t, args);
           }
           return;
         }
@@ -566,6 +574,162 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       case "TypeConstArg":
         return;
     }
+  }
+
+  function unifyTypePattern(
+    pattern: TypeExpr,
+    actual: TypeExpr,
+    tpNames: ReadonlySet<string>,
+    out: Map<string, TypeExpr>,
+  ): boolean {
+    const p = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(pattern, input.typeAliases)
+      : pattern;
+    const a = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(actual, input.typeAliases)
+      : actual;
+    if (p.kind === "TypeName" && p.path.length === 1 && tpNames.has(p.path[0]!)) {
+      const prev = out.get(p.path[0]!);
+      if (prev !== undefined) {
+        return serializeConcreteKey(prev, input.query, input.typeAliases) === serializeConcreteKey(a, input.query, input.typeAliases);
+      }
+      out.set(p.path[0]!, a);
+      return true;
+    }
+    if (p.kind !== a.kind) return false;
+    switch (p.kind) {
+      case "TypeName": {
+        const aName = a as TypeName;
+        if (nomName(p) !== nomName(aName)) return false;
+        const pArgs = lastTypeArgs(p);
+        const aArgs = lastTypeArgs(aName);
+        if (pArgs.length !== aArgs.length) return false;
+        for (let i = 0; i < pArgs.length; i += 1) {
+          if (!unifyTypePattern(pArgs[i]!, aArgs[i]!, tpNames, out)) return false;
+        }
+        return true;
+      }
+      case "TypeConstArg": {
+        const aConst = a as Extract<TypeExpr, { kind: "TypeConstArg" }>;
+        if (p.expr.kind === "IdentExpr" && tpNames.has(p.expr.name)) {
+          out.set(p.expr.name, aConst);
+          return true;
+        }
+        return serializeConcreteKey(p, input.query, input.typeAliases) === serializeConcreteKey(aConst, input.query, input.typeAliases);
+      }
+      case "TypeNullable":
+        return unifyTypePattern(p.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, tpNames, out);
+      case "TypeRef": {
+        const aRef = a as Extract<TypeExpr, { kind: "TypeRef" }>;
+        return p.ctor === aRef.ctor && unifyTypePattern(p.inner, aRef.inner, tpNames, out);
+      }
+      case "TypeArray": {
+        const aArr = a as Extract<TypeExpr, { kind: "TypeArray" }>;
+        if (tpNames.has(p.len) && aArr.len !== "") {
+          out.set(p.len, {
+            kind: "TypeConstArg",
+            expr: { kind: "LiteralExpr", litKind: "int", value: aArr.len, span: aArr.span },
+            span: aArr.span,
+          });
+        } else if (p.len !== aArr.len) {
+          return false;
+        }
+        return unifyTypePattern(p.elem, aArr.elem, tpNames, out);
+      }
+      case "TypeSlice": {
+        const aSl = a as Extract<TypeExpr, { kind: "TypeSlice" }>;
+        return p.mutable === aSl.mutable && unifyTypePattern(p.elem, aSl.elem, tpNames, out);
+      }
+      case "TypeTuple": {
+        const aTup = a as Extract<TypeExpr, { kind: "TypeTuple" }>;
+        if (p.items.length !== aTup.items.length) return false;
+        return p.items.every((it, idx) => unifyTypePattern(it, aTup.items[idx]!, tpNames, out));
+      }
+      case "TypeResult":
+        return unifyTypePattern(p.ok, (a as Extract<TypeExpr, { kind: "TypeResult" }>).ok, tpNames, out);
+      case "TypeFn": {
+        const aFn = a as Extract<TypeExpr, { kind: "TypeFn" }>;
+        if (p.params.length !== aFn.params.length) return false;
+        return p.params.every((pp, idx) => unifyTypePattern(pp, aFn.params[idx]!, tpNames, out)) &&
+          unifyTypePattern(p.ret.type, aFn.ret.type, tpNames, out);
+      }
+      case "TypeDyn":
+        return nomName(p.target) === nomName((a as Extract<TypeExpr, { kind: "TypeDyn" }>).target);
+    }
+  }
+
+  function bindImplTypeParams(
+    impl: ImplDecl,
+    concreteHost: TypeExpr | null,
+    explicitImplArgs: readonly TypeExpr[],
+    subTy: (t: TypeExpr) => TypeExpr,
+  ): Map<string, TypeExpr> {
+    const implEnv = new Map<string, TypeExpr>();
+    if (impl.typeParams.length === 0) return implEnv;
+    const subExplicit = explicitImplArgs.map(subTy);
+    if (subExplicit.length > 0) {
+      impl.typeParams.forEach((tp, i) => {
+        if (subExplicit[i] !== undefined) implEnv.set(tp.name, subExplicit[i]!);
+      });
+      return implEnv;
+    }
+    if (concreteHost !== null) {
+      const tpNames = new Set(impl.typeParams.map((tp) => tp.name));
+      const hostPat = impl.forType ?? impl.target;
+      unifyTypePattern(hostPat, concreteHost, tpNames, implEnv);
+      if (implEnv.size < impl.typeParams.length && concreteHost.kind === "TypeName") {
+        const args = lastTypeArgs(concreteHost);
+        impl.typeParams.forEach((tp, i) => {
+          if (!implEnv.has(tp.name) && args[i] !== undefined) implEnv.set(tp.name, args[i]!);
+        });
+      }
+    }
+    return implEnv;
+  }
+
+  function pickMatchingImpl<T extends { readonly impl: ImplDecl }>(
+    list: readonly T[],
+    concreteHost: TypeExpr | null,
+  ): T | undefined {
+    if (list.length <= 1) return list[0];
+    if (concreteHost !== null) {
+      // 1. 优先精确具体特化（无泛化形参且目标类型键完全一致）
+      const hostKey = serializeConcreteKey(concreteHost, input.query, input.typeAliases);
+      const exact = list.find((cand) => {
+        if (cand.impl.typeParams.length > 0) return false;
+        const ft = cand.impl.forType ?? cand.impl.target;
+        try {
+          return serializeConcreteKey(ft, input.query, input.typeAliases) === hostKey;
+        } catch {
+          return false;
+        }
+      });
+      if (exact !== undefined) return exact;
+      // 2. 次选能与具体宿主结构合一的泛型 impl（排除不兼容的特化如 impl W<i64> 匹配 W<bool>）
+      const unified = list.find((cand) => {
+        const tpNames = new Set(cand.impl.typeParams.map((tp) => tp.name));
+        const ft = cand.impl.forType ?? cand.impl.target;
+        return unifyTypePattern(ft, concreteHost, tpNames, new Map());
+      });
+      if (unified !== undefined) return unified;
+    }
+    return list[0];
+  }
+
+  function enqueueUserDropIfAny(declName: string, concreteTy: TypeExpr, _args: readonly TypeExpr[]): void {
+    const drops = (inherentMethods.get(`${declName}.drop`) ?? []).filter(
+      (d) => d.fn.body !== null && isDropHook(d.fn, hostOfImpl(d.impl)) && d.fn.typeParams.length === 0,
+    );
+    const d = pickMatchingImpl(drops, concreteTy);
+    if (d === undefined) return;
+    const implEnv = bindImplTypeParams(d.impl, concreteTy, [], (x) => x);
+    enqueueFn(d.fn, [], 0, [], {
+      kind: "method",
+      ownerTypeKey: declName,
+      selfType: concreteTy,
+      extraEnv: implEnv,
+      implDecl: d.impl,
+    });
   }
 
   function enqueueFn(
@@ -579,6 +743,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       readonly traitKey?: string | null;
       readonly selfType?: TypeExpr | null;
       readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
+      readonly implDecl?: ImplDecl | null;
     },
   ): string {
     const kind = opts?.kind ?? "fn";
@@ -622,6 +787,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       selfType,
       typeArgs,
       depth,
+      implDecl: opts?.implDecl ?? null,
+      typeEnv: env,
     });
 
     queue.push({
@@ -683,31 +850,49 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     const needsDropFn = needsDropType(input.predIndex, concrete) === "yes";
     const needsGcTrace = mayContainStrongGcType(input.predIndex, concrete) === "yes";
 
-    // 按 Trait 方法声明序收集绑定方法或默认方法
-    const traitDecl = traits.get(traitKey);
+    // 按 Trait 方法声明序（经 sema/bound_alias.ts 唯一入口展开 supertraits，满足 E40）收集绑定方法或默认方法
+    const userTraitSuperMap = collectUserTraitSupertraits(traits);
+    const collectTraitMethods = (tk: string, seenT: Set<string>, acc: { readonly traitKey: string; readonly fn: FnDecl }[]): void => {
+      if (seenT.has(tk)) return;
+      seenT.add(tk);
+      const td = traits.get(tk);
+      if (td === undefined) return;
+      for (const sup of userTraitSuperMap.get(tk) ?? []) {
+        collectTraitMethods(sup, seenT, acc);
+      }
+      for (const tm of td.members) {
+        if (tm.kind !== "FnDecl") continue;
+        if (acc.some((x) => x.fn.name === tm.name)) continue;
+        acc.push({ traitKey: tk, fn: tm });
+      }
+    };
+    const allTraitMethods: { readonly traitKey: string; readonly fn: FnDecl }[] = [];
+    collectTraitMethods(traitKey, new Set(), allTraitMethods);
+
     const concreteOwner = concrete.kind === "TypeName" ? nomName(concrete) : "";
-    const matchingImpl = (traitImpls.get(traitKey) ?? []).find((x) => x.targetKey === concreteOwner)?.impl ?? null;
-    const implEnv = new Map<string, TypeExpr>();
-    if (matchingImpl !== null && concrete.kind === "TypeName") {
-      const args = lastTypeArgs(concrete);
-      matchingImpl.typeParams.forEach((tp, i) => {
-        if (args[i] !== undefined) implEnv.set(tp.name, args[i]!);
-      });
-    }
+    const matchingImpl = pickMatchingImpl(
+      (traitImpls.get(traitKey) ?? []).filter((x) => x.targetKey === concreteOwner),
+      concrete,
+    )?.impl ?? null;
 
     const methods: MonoVTableMethodSlot[] = [];
-    for (const tm of traitDecl?.members ?? []) {
-      if (tm.kind !== "FnDecl") continue;
-      const implFn = matchingImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
+    for (const { traitKey: slotTraitKey, fn: tm } of allTraitMethods) {
+      const slotImpl = pickMatchingImpl(
+        (traitImpls.get(slotTraitKey) ?? []).filter((x) => x.targetKey === concreteOwner),
+        concrete,
+      )?.impl ?? matchingImpl;
+      const slotEnv = slotImpl !== null ? bindImplTypeParams(slotImpl, concrete, [], (x) => x) : new Map<string, TypeExpr>();
+      const implFn = slotImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
       const targetFn = implFn ?? (tm.body !== null ? tm : null);
-      let monoFnKey = `${concreteTypeKey}:${traitKey}#${tm.name}`;
+      let monoFnKey = `${concreteTypeKey}:${slotTraitKey}#${tm.name}`;
       if (targetFn !== null && targetFn.typeParams.length === 0) {
         monoFnKey = enqueueFn(targetFn, [], depth + 1, chain, {
           kind: implFn !== null ? "method" : "trait_default",
           ownerTypeKey: concreteOwner,
-          traitKey,
+          traitKey: slotTraitKey,
           selfType: concrete,
-          extraEnv: implEnv,
+          extraEnv: slotEnv,
+          implDecl: slotImpl,
         });
       }
       const p0 = tm.params[0];
@@ -737,6 +922,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       needsTraceFn: needsGcTrace,
       needsDetachFn: needsGcTrace,
       methods,
+      concreteType: concrete,
+      implDecl: matchingImpl,
     });
   }
 
@@ -815,6 +1002,16 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
       case "IdentExpr": {
         if (e.name === "jenny_rt_thread_enter") hasThreadEnter = true;
+        // 函数名作为一等值传递（如 val f: fn(i64) -> i64 = add）
+        const fnKey = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
+        const valFn = fnDecls.get(fnKey) ?? fnDecls.get(e.name);
+        if (valFn !== undefined && valFn.body !== null && e.ty?.kind === "TypeFn") {
+          const rawArgs = e.inst?.call?.dictArgs ?? [];
+          const subArgs = rawArgs.map(subTy);
+          if (valFn.typeParams.length === subArgs.length) {
+            enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
+          }
+        }
         return;
       }
 
@@ -887,9 +1084,10 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           hasThreadEnter = true;
         }
 
-        // 1. 自由函数调用
+        // 1. 自由函数调用（优先按 declKey 唯一名查表，防跨模块同名碰撞）
         if (e.callee.kind === "IdentExpr") {
-          const targetFn = fnDecls.get(e.callee.name);
+          const fnKey = e.callee.declKey !== undefined ? unameOfKey(e.callee.declKey) : e.callee.name;
+          const targetFn = fnDecls.get(fnKey) ?? fnDecls.get(e.callee.name);
           if (targetFn !== undefined && targetFn.body !== null) {
             const rawArgs = e.inst?.call?.dictArgs ?? [];
             const subArgs = rawArgs.map(subTy);
@@ -901,15 +1099,41 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
         }
 
-        // 2. 方法 / 关联函数调用
+        // 2. 方法 / 关联函数 / 模块限定自由函数调用
         if (e.callee.kind === "FieldExpr") {
+          if (e.callee.declKey !== undefined) {
+            const modFn = fnDecls.get(unameOfKey(e.callee.declKey));
+            if (modFn !== undefined && modFn.body !== null) {
+              const subArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
+              if (modFn.typeParams.length === subArgs.length) {
+                enqueueFn(modFn, subArgs, item.depth + 1, item.chain);
+              }
+              return;
+            }
+          }
           const mName = e.callee.name;
           const recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
           const recvConcrete = recvRaw !== null ? subTy(recvRaw) : null;
+          const explicitImplArgs = e.inst?.call?.implArgs ?? [];
+          const subImplArgs = explicitImplArgs.map(subTy);
           const ownerKey = recvConcrete !== null && recvConcrete.kind === "TypeName"
             ? nomName(recvConcrete)
             : e.callee.target.kind === "IdentExpr"
-              ? e.callee.target.name
+              ? (e.callee.target.declKey !== undefined ? unameOfKey(e.callee.target.declKey) : e.callee.target.name)
+              : null;
+
+          // 对静态关联函数调用（如 `Cnt.new()` / `W.make(42)`），根据宿主名与 implArgs 构造具体 selfType，
+          // 确保单态化函数表与发射端 tryFindMonoMethod 键一致
+          const effectiveSelfTy: TypeExpr | null = recvConcrete !== null
+            ? recvConcrete
+            : ownerKey !== null && (input.query.structs.has(ownerKey) || input.query.enums.has(ownerKey) || errorDecls.has(ownerKey))
+              ? {
+                  kind: "TypeName",
+                  path: [ownerKey],
+                  segArgs: [subImplArgs],
+                  declKey: e.callee.target.kind === "IdentExpr" ? e.callee.target.declKey : undefined,
+                  span: e.callee.target.span,
+                }
               : null;
 
           if (recvConcrete !== null) {
@@ -921,45 +1145,41 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
 
           if (ownerKey !== null) {
-            // 先查固有 impl 方法
-            const inh = inherentMethods.get(`${ownerKey}.${mName}`)?.[0];
+            // 先查固有 impl 方法（多特化 impl 时按具体宿主类型精确/合一匹配）
+            const inhList = inherentMethods.get(`${ownerKey}.${mName}`) ?? [];
+            const inh = pickMatchingImpl(inhList, effectiveSelfTy);
             if (inh !== undefined && inh.fn.body !== null) {
-              const implEnv = new Map<string, TypeExpr>();
-              const implArgs = (e.inst?.call?.implArgs ?? (recvConcrete?.kind === "TypeName" ? lastTypeArgs(recvConcrete) : [])).map(subTy);
-              inh.impl.typeParams.forEach((tp, i) => {
-                if (implArgs[i] !== undefined) implEnv.set(tp.name, implArgs[i]!);
-              });
+              const implEnv = bindImplTypeParams(inh.impl, effectiveSelfTy, explicitImplArgs, subTy);
               const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
               if (inh.fn.typeParams.length === dictArgs.length) {
                 enqueueFn(inh.fn, dictArgs, item.depth + 1, item.chain, {
                   kind: "method",
                   ownerTypeKey: ownerKey,
-                  selfType: recvConcrete,
+                  selfType: effectiveSelfTy,
                   extraEnv: implEnv,
+                  implDecl: inh.impl,
                 });
               }
             } else {
-              // 再查 Trait impl（含继承的 Trait 默认方法）
+              // 再查 Trait impl（含继承的 Trait 默认方法与不相交特化）
               for (const [traitKey, list] of traitImpls) {
-                const hit = list.find((x) => x.targetKey === ownerKey);
+                const ownerHits = list.filter((x) => x.targetKey === ownerKey);
+                const hit = pickMatchingImpl(ownerHits, effectiveSelfTy);
                 if (hit === undefined) continue;
                 const implFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName);
                 const traitDecl = traits.get(traitKey);
                 const defFn = implFn ?? traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
                 if (defFn !== undefined && defFn.body !== null) {
-                  const implEnv = new Map<string, TypeExpr>();
-                  const implArgs = (e.inst?.call?.implArgs ?? (recvConcrete?.kind === "TypeName" ? lastTypeArgs(recvConcrete) : [])).map(subTy);
-                  hit.impl.typeParams.forEach((tp, i) => {
-                    if (implArgs[i] !== undefined) implEnv.set(tp.name, implArgs[i]!);
-                  });
+                  const implEnv = bindImplTypeParams(hit.impl, effectiveSelfTy, explicitImplArgs, subTy);
                   const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
                   if (defFn.typeParams.length === dictArgs.length) {
                     enqueueFn(defFn, dictArgs, item.depth + 1, item.chain, {
                       kind: implFn !== undefined ? "method" : "trait_default",
                       ownerTypeKey: ownerKey,
                       traitKey,
-                      selfType: recvConcrete,
+                      selfType: effectiveSelfTy,
                       extraEnv: implEnv,
+                      implDecl: hit.impl,
                     });
                   }
                   break;
@@ -1141,6 +1361,10 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         else if (item.decl.ret.error?.kind === "ErrorUnion") {
           for (const et of item.decl.ret.error.targets) reachableErrors.add(nomName(et));
         }
+      }
+      for (const c of item.decl.contracts) {
+        scanExpr(c.expr, item);
+        if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(c.elseExpr, item);
       }
       if (item.decl.body !== null) scanBlock(item.decl.body, item);
     } else if (item.decl.kind === "BlueprintTestBlock") {

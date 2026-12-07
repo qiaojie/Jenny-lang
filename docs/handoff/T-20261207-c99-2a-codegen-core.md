@@ -131,3 +131,102 @@
    - `docs/ledger/compiler.md` 为 `D398` 追加状态轨迹 `→ **已修，待独立验收**`；
    - `docs/log/tasks/T-20261207-c99-2a-codegen-core.md` 如实记录提交态实测数字、修法性质与变异结果；
    - 本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-07）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 1（jenny test 断言形态）：放行。依据铁律 1 与 R05 §2.1，交接单 §3.3 里的 `=> fault(...)` 和“`.jn` `test` 块”不算数，只支持 `.jni` `jenny_test` 的 `<expr> => <expected>`、`<expr> => err(E[.V])`、`test "..." { }` 三种形态。测试运行时出现可恢复故障，判该用例失败并结构化报告 `fault(<FaultCode>)`，口径与 jrt `TestOutcome.kind === "fault"` 一致；不能把故障当作“预期通过”，不新增文法、诊断码或断言语义。
+- 确认项 2（--target-bits 贯通）：放行，但触点清单要补全。除设计卡 §1.3 列的 6 处外，还要处理：① `verify/decl_check/synth.ts:755` 的 `normHead`；② `verify/decl_check/operators.ts` 对 `INT_RANGES` 的引用；③ `core/types.ts:83` 的 `coreNameEq`；④ `verify/borrow_cfg/types.ts:1408` 的 `normScalarName`。另外 `ctfe.ts` 的 `wrapConstInt`/`evalBuiltinConst` 现在没有 dc 参数，要改签名把 ptrBytes 传进去。每一处要么改成按 ptrBytes 查询，要么在任务日志里写明“32 位下无影响”的理由并配探针，不能留未说明的 64 位硬编码，也不能引入模块级可变状态（E37）。32 位探针至少要有：`isize.BITS == 32`、`isize.MAX` 常量求值、32 位下 `val x: i32 = some_isize` 能通过（R02 §1.4 第 2 条透明别名）、`val x: isize = some_i64` 报 E0345（R02 L138）；同时证明 64 位默认路径逐比特不变。
+- 确认项 3（lower/mono.ts 最小扩展）：放行。新字段一律可选；E49 现有断言（实例数、vtable 槽序、mangledName 等）一条都不改。如果 drop 钩子自动入队或按 implId 精确选取导致既有期望值变化，要停下来在日志里说明原因，不能直接改旧断言了事。supertraits 方法槽按声明序递归纳入时，要和 jrt/R03 的虚表槽序保持一致。
+- 确认项 4（SlotBuf 布局与 E49 接入）：放行。`jn_slotbuf_t` 沿用 C99-0 冻结的 3P 布局，堆上单块 `[items, occupied]` 时要保证 occupied 区起点满足对齐、容量计算防溢出。core_tests 作为 E49 T09 串行接入，并保持可独立运行；E50 编号留空。宿主不支持 -m32 时，E49 可以沿用现有的提示后跳过，但本单交付前必须在支持 -m32 的 Linux 上单独跑 core_tests，真正完成 32 位编译、链接和运行，并在日志里记录 E49 接入前后的实测耗时。
+- 确认项 5（libjenny_rt.a 缓存）：放行。`--rt-audit=alloc`、`--gc-audit=stress`、`--golden-events` 统一经 `analyzeBuildCfg` 写进 `jenny_build_cfg.h`（`JENNY_RT_AUDIT_ALLOC`/`JENNY_RT_AUDIT_GC`/`JENNY_RT_GOLDEN_STREAM`，见 mono.ts:190-192 与 rt_config.h:55-65），不要用临时 -D 绕过配置头，保证缓存哈希能覆盖。sanitize 档位和 `-m32`/triple 必须进哈希。缓存写入要原子（先写临时文件再 rename），并实测二次命中。
+- 台账：D398 总览行的短状态可以直接刷新（ledger README §1 允许）；`### D398` 卡片的状态轨迹只能在末尾追加 `→ **已修，待独立验收**`，不改任何既有行。
+- 撤回变异 M3 优先做“撤回字符串/合成 Hash 终混”这一刀；如果改做 dyn 向下转型 type_id 校验，要另外说明为什么这刀同样能证明 P-40 对拍断言有效。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（工作分支 `orch/T-20261207-c99-2a-codegen-core`）
+- **关键提交**：`10cab17f`（第 0 步设计卡）、`94a92e66`（C99-2a 9 模块代码生成器、32 位全管线、CLI 贯通、D398 `T08` 回归锁、`core_tests.ts` `T09` 与批次 fuzz 种子 `423328000`）、`b4bf8461`（`sema/bound_alias.ts` 唯一入口过 `E40`）
+- **已落盘与实测**：
+  - `node tools/orchestrator.ts verify`（提交 `b4bf8461`）：**✅ 通过**（`regress` **49 / 49**、`regress --catalog` 一致、`impact_scan` **0 预测外变化**、`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`）；
+  - `tsc --noEmit`：**0 错误**；`E40`：**0 违规**；`E43`：**0 违规（37/37 + 27/27）**；`E37`：**0 违规**；
+  - `compiler/tests/c99/core_tests.ts`（并接入 `E49` `T09`）：**11 / 11 通过**（`E49` 9/9，8.246s；覆盖 `jrt` 对拍、`P-40` 哈希逐位一致、`JENNY_RT_AUDIT_ALLOC=1` `live_allocs == 0`、真实 CLI、真 32 位 `-m32`、Linux ASan+UBSan 零告警、`.jenny-cache/rt/` 二次命中 mtime 不变与四类高级域失败关闭）；
+  - `spec_corpus.ts --cross-check`：**3193 条 × 5 遍 + CLI 16 条，差异 0**（87.9s）；
+  - 批次新种子 `423328000` `fuzz --n 3000`：**健全性缺陷 `0 / 0`**、审计缺陷 **0**；
+  - 撤回变异自证 **M1–M4**（`/tmp` 隔离副本）4/4 全部精准翻红检出；
+  - 台账 `docs/ledger/compiler.md`：`D398` 已更新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`；
+  - 详见任务日志 [`docs/log/tasks/T-20261207-c99-2a-codegen-core.md`](../log/tasks/T-20261207-c99-2a-codegen-core.md)。
+
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线**：`claude-acceptance`，2026-12-07；验收对象 `92b7df22`；报告 [`2026-12-07_c99_2a_codegen_core_acceptance.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance.md)，留出探针 [`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)
+- **门禁**：主控事实块全绿（regress 49/49、impact_scan 0 预测外、fuzz `423328001`/`423328002` 0/0）；core_tests 复跑 11/11
+- **退回原因**：留出探针逐函数与 jrt 对拍发现 12 处缺陷，全部是本单新增 C99 代码引入。主要有：整数最小值字面量运行期误报 `INTEGER_OVERFLOW`（F1）；栈闭包 `own` 捕获泄漏（F2，计 1 个内存健全性缺陷）；用户类型关联函数 `T.f()` 调用（F3）、泛型 impl 方法与常量泛型取值（F4）整体不可用；`Ordering` 模式、字符串区间下标重名、`i64?` 包装、`Vec<heap fn>` Clone 等 C 编译失败（F5–F8）；`LowerUnsupportedError` 未被 CLI 捕获，直接打印原始堆栈（F9）；浮点 `to_string` 与 jrt 不一致（F10）；`--all` 遇首个故障即中止（F11）；撤回 `MIN/-1` 检查后 core_tests 仍全绿（F12）。返工清单见报告 §7
+- **D398**：回归锁经撤回变异确认有效（T08 精准变红），因本单整体退回，台账本轮不追加“已验收”
+
+---
+
+## 完成情况汇总（返工 1，2026-12-07 `agy-code`）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工代码提交**：`041c5a6c`（分支 `orch/T-20261207-c99-2a-codegen-core`，未推送）
+- **返工清单闭环（F1–F12 + #13，全部根本解决、零临时补丁）**：
+  - **F1**：负整数字面量常量折叠直出 `INT8/16/32/64_MIN`，并修正 `PatternWildcard` 丢弃求值副作用。
+  - **F2（内存健全性）**：栈闭包 `own`/`copy` 需析构捕获经 `allocCustomFrameSlot` 托管进 `jn_cleanup_frame_t`，正常调用 / 未使用 / 早退 / 故障拆栈全路径 `live_allocs == 0` 且 ASan/UBSan 零告警。
+  - **F3 / F4**：`mono.ts` 结构合一绑定 impl 泛型/常量参数、为静态关联函数（含泛型 `W.make(...)`）构造具体 `selfType` 并支持不相交特化；`emit_expr.ts` 补 `const N` 标识符求值、类型集泛型 `binop` 代换并统一使用 `unameOfKey` 查 `declKey`。
+  - **F5 / F6 / F7**：补 `Ordering`/`FaultCode` 枚举模式匹配；字符串范围切片 C 局部改 `ctx.nextTmp`；`NullLift` 跳过已装箱的 `NullExpr` 并补元组/数组可空元素下推。
+  - **F8 / F9**：`Vec.extend_from_slice` 改为按需惰性发射、`ensureCloneFn` 对 `heap fn`/`heap dyn` 显式失败关闭；`jenny_cli.ts` 全入口捕获 `LowerUnsupportedError` 输出结构化错误退出码 1；裸 `TypeDyn` 局部直接绑定 `jn_dyn_t`，`Vec<heap fn>` 与 `for d in Vec<heap dyn>` 全绿零泄漏。
+  - **F10**：`__jn_str_to_string_f64` 实现纯 C11 ECMAScript 最短往返格式化，与 `jrt` 逐字符一致（`h09`/`h12` 全部 IDENTICAL）。
+  - **F11 / F12**：`--backend=c99 --all` 逐函数 `__jn_test_trap_begin` + `setjmp` 隔离故障并打印 `SUMMARY`（任一故障退出码 1）；有符号算术统一收口至 `emit_decl.ts` 单一真值源，`core_tests.ts` 扩充至 `C01–C12`（12/12）并验证撤回变异 **MB** 精准翻红。
+- **提交态实测（`041c5a6c`）**：
+  - `node tools/orchestrator.ts verify`：**通过（455.2s）**，`regress` **49/49**，`regress --catalog` 一致，`impact_scan` **0 预测外变化**，`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`；
+  - `spec_corpus --cross-check`：**3193 条 × 5 遍 + CLI 16 条，0 差异**（93.5s）；
+  - `core_tests.ts` **12/12（7.057s）**、`E49` **9/9**、全部 `local/h01..h12` 留出探针 64/32 位与 `jrt` 逐函数对拍全清零且 `live_allocs == 0`；撤回变异 **MB** 精准翻红（`MB_MUTATION_EXIT=1`）。
+- **需留意事项 / 流程摩擦**：无新增（前序轮次已记录的告知项与说明见任务日志）。
+
+## 复核结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线**：`claude-acceptance`，2026-12-07；复核对象 `92d2c3f5`（返工提交 `041c5a6c`）；报告 [`2026-12-07_c99_2a_codegen_core_acceptance_rework.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md)
+- **首轮 F1–F12**：全部修复，原探针逐函数与 jrt 对拍一致，4 刀撤回变异（含首轮漏锁的 MB）均精准变红，修法都属根本解决
+- **新发现 R1（🔴 本单健全性缺陷）**：`bool?` 的空值哨兵 2 被写进 C 的 `bool` 对象（`emit_decl.ts` `__jn_bool_null`），这是 C11 未定义行为。UBSan 必报；clang `--release`（-O2）下，`null` 会被当成 `some(true)`，`is some` / `== null` / 哈希 / `take()` 结果全部算错（`h15`、`h17`）。首轮代码就已存在，首轮探针漏测。复核轮仍有本单健全性缺陷，交用户裁定是否再返工一轮
+- **D398**：回归锁仍有效；本单未通过，台账不追加“已验收”
+
+---
+
+## 人工决策记录（Q1：C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未）
+
+- **选择：** A（再返工一轮：修 R1（bool? 的 C 承载类型改为 uint8_t，取值 0/1/2，读写时与 bool 互转），补 core_tests 在 --release 与 UBSan 下的 bool? 回归锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 再修一轮
+- **拍板人与时间：** human，2026-12-07 17:15:33 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md`
+
+---
+
+## 完成情况汇总（返工 2，2026-12-07 `agy-code`）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工代码提交**：`9c5921c1`（分支 `orch/T-20261207-c99-2a-codegen-core`，未推送）
+- **Q1 决策项 R1 闭环（根本解决，零临时补丁）**：
+  - `compiler/src/backend/lower/layout.ts`：`bool?`（`niche === "bool_2"`，1B/a1）C 承载类型改为 `uint8_t`（合法值 `0/1/2`），彻底消除向 C11 `_Bool` 写/读 `2` 的未定义行为；
+  - `compiler/src/backend/c99/emit_decl.ts`：删除 `__jn_bool_null` UB 辅助，统一经 `uint8_t` ↔ `bool` 显式互转实现 `is_some`/`null`/`unwrap`/`wrap` 及 `Hash`/`Eq`/`Clone` 合成；
+  - `compiler/tests/c99/core_tests.ts`：新增 `C13_bool_nullable_niche_release_and_ubsan_clean`（jrt 7/7 对拍 + `--release` `-O2` + Linux ASan/UBSan 零告警 + `live_allocs == 0`），`E49` `T09` 扩至 13 项全绿。
+- **提交态实测（`9c5921c1`）**：
+  - `node tools/orchestrator.ts verify`：**通过（458.9s，已由主控入账）**，`regress` **49/49**，`regress --catalog` 一致，`impact_scan` **0 预测外变化**，`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`；
+  - `tsc --noEmit` + `E40`/`E43`/`E37`：**0 错误 / 0 违规**；`core_tests.ts` **13/13（9.111s）**、`E49` **9/9**；
+  - 复核留出探针 `h15_boolopt`、`h17_niche`、`h18_gm`、`h13_rework`、`h16_bomain`（共 30 函数）在 `--release`（clang `-O2`）与 `--sanitize=undefined` 双档全部通过、与 jrt 逐项一致、零 UBSan 告警且 `live_allocs == 0`。
+- **需留意事项 / 流程摩擦**：无新增。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线**：`claude-acceptance`，2026-12-07；第 2 轮复核对象 `12e05dcc`（返工提交 `9c5921c1`，按用户决策 Q1 = A 修 R1）；报告 [`2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md)
+- **R1**：`bool?` 的 C 承载类型改为 `uint8_t`，属根本修复。原探针与新增 8 个邻近位置探针在默认档、clang `-O2`、gcc `-O2`、ASan+UBSan、32 位下全部与 jrt 一致；撤回变异 MR4 / MR5 均使新锁 C13 精准变红
+- **门禁**：regress 49/49、impact_scan 0 预测外、fuzz `423328005`/`423328006` 0/0、core_tests 13/13
+- **收尾**：D398 台账追加“已验收（根本）”，总览改为已验收；`todo.md` 勾选 D398 回归锁与 C99-2a 两条待办

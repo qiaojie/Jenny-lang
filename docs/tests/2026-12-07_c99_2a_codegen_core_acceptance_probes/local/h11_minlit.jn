@@ -1,0 +1,16 @@
+fn p_i32_min_lit() -> i64 {
+    val a: i32 = -2147483648
+    return a.as<i64>()
+}
+fn p_i8_min_lit() -> i64 {
+    val a: i8 = -128
+    return a.as<i64>()
+}
+fn p_i64_min_lit() -> i64 {
+    val a: i64 = -9223372036854775808
+    return a
+}
+fn p_i16_min_arg() -> i64 {
+    return take16(-32768)
+}
+fn take16(x: i16) -> i64 { return x.as<i64>() }

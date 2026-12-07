@@ -699,7 +699,8 @@ export const sigOf = (
               const rS = substSelf(r, prov.entity.forType) ?? r;
               const tpSet = new Set(prov.entity.tps);
               const theta = new Map<string, TypeExpr>();
-              if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases), expE, theta, tpSet, dc.in.idx.typeAliases)) fitting.push({ prov, theta });
+              const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+              if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb), expE, theta, tpSet, dc.in.idx.typeAliases, pb)) fitting.push({ prov, theta });
             }
             if (fitting.length !== 1) {
               // 设计卡 FC-10（单趟多候选关联函数失败关闭）：期望收敛后不唯一，非两两重叠当场报 E0518，重叠不叠报
@@ -1017,7 +1018,8 @@ export const candidateSupportsMethod = (dc: DeclCheckCtx, cand: TypeExpr, method
 
 /** 候选类型上名为 name 的关联常量声明：impl 常量按候选实例匹配目标模式，结构体体内常量属类型头（对所有实例成立） */
 export const candConstDecl = (dc: DeclCheckCtx, cand: TypeExpr, name: string): ConstDecl | null => {
-  const fromImpl = (dc.in.idx.implConsts.get(name) ?? []).find((cp) => matchPat(cp.entity.target, cand, new Map(), new Set(cp.entity.tps), dc.in.idx.typeAliases));
+  const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+  const fromImpl = (dc.in.idx.implConsts.get(name) ?? []).find((cp) => matchPat(cp.entity.target, cand, new Map(), new Set(cp.entity.tps), dc.in.idx.typeAliases, pb));
   if (fromImpl !== undefined) return fromImpl.decl;
   const st = dc.in.idx.structs.get(typeHeadName(cand));
   const inBody = st?.members.find((m): m is ConstDecl => m.kind === "ConstDecl" && m.name === name);

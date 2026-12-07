@@ -1,0 +1,171 @@
+error Fail { Bad(i64), Worse { msg: String } }
+struct Acc { pub items: Vec<String>, pub total: i64 }
+impl Acc {
+    pub fn new() -> Acc { return Acc { items: Vec.new(), total: 0 } }
+    fn add(mut self, own s: String) { self.total += s.len().as<i64>(); self.items.push(own s) }
+    pub fn count(self) -> i64 { return self.items.len().as<i64>() }
+}
+trait Shape {
+    fn area(self) -> i64
+    fn name(self) -> String { return String.from_str("shape") }
+}
+struct Sq { pub s: i64 }
+struct Re { pub w: i64, pub h: i64 }
+impl Shape for Sq { fn area(self) -> i64 { return self.s * self.s } }
+impl Shape for Re {
+    fn area(self) -> i64 { return self.w * self.h }
+    fn name(self) -> String { return String.from_str("rect") }
+}
+fn total_area<T: Shape>(xs: []T) -> i64 {
+    var t: i64 = 0
+    for x in xs { t += x.area() }
+    return t
+}
+fn step(i: i64) -> i64 ! Fail {
+    if i == 3 { raise Fail.Bad(i) }
+    if i == 5 { raise Fail.Worse { msg: String.from_str("five") } }
+    return i * 2
+}
+fn run_loop(limit: i64) -> i64 ! Fail {
+    var acc: i64 = 0
+    var i: i64 = 0
+    while i < limit {
+        val tmp: String = i.to_string()
+        acc += step(i)? + tmp.len().as<i64>()
+        i += 1
+    }
+    return acc
+}
+fn p_loop_err_leak() -> i64 {
+    val a: i64 = run_loop(3) catch e { -1 }
+    val b: i64 = run_loop(10) catch e {
+        match e {
+            Fail.Bad(n) -> n * 100
+            Fail.Worse { msg } -> msg.len().as<i64>()
+        }
+    }
+    return a * 10000 + b
+}
+fn p_err_worse() -> i64 {
+    val r: i64 ! Fail = step(5)
+    return match r {
+        ok(v) -> v
+        err(Fail.Bad(n)) -> n
+        err(Fail.Worse { msg }) -> msg.len().as<i64>() + 1000
+    }
+}
+fn p_method_mut() -> i64 {
+    var a: Acc = Acc.new()
+    a.add(own String.from_str("abc"))
+    a.add(own String.from_str("de"))
+    for i in 0..5 { a.add(own i.to_string()) }
+    return a.count() * 100 + a.total
+}
+fn p_generic_trait() -> i64 {
+    val sqs = [3]Sq { Sq { s: 1 }, Sq { s: 2 }, Sq { s: 3 } }
+    var rv: Vec<Re> = Vec.new()
+    rv.push(Re { w: 2, h: 5 })
+    rv.push(Re { w: 3, h: 3 })
+    return total_area<Sq>(sqs[0..3]) * 1000 + total_area<Re>(rv[0..rv.len()])
+}
+fn p_default_method() -> i64 {
+    val a = Sq { s: 4 }
+    val b = Re { w: 1, h: 1 }
+    return a.name().len().as<i64>() * 10 + b.name().len().as<i64>()
+}
+fn p_dyn_vec() -> i64 {
+    var v: Vec<heap dyn Shape> = Vec.new()
+    v.push(new heap Sq { s: 3 })
+    v.push(new heap Re { w: 2, h: 7 })
+    v.push(new heap Sq { s: 1 })
+    var t: i64 = 0
+    for d in v { t = t * 100 + d.area() + d.name().len().as<i64>() }
+    return t
+}
+fn p_match_str() -> i64 {
+    var r: i64 = 0
+    for w in ["a", "bb", "ccc", "zz"] {
+        r = r * 10 + match w {
+            "a" -> 1
+            "bb" -> 2
+            "ccc" -> 3
+            _ -> 9
+        }
+    }
+    return r
+}
+fn p_match_tuple_nested() -> i64 {
+    val xs = [4](i64, i64?) { (1, null), (2, 5), (3, null), (0, 7) }
+    var r: i64 = 0
+    for p in xs {
+        r = r * 10 + match p {
+            (0, some(v)) -> v
+            (n, null) if n > 2 -> 8
+            (n, null) -> n
+            (_, some(v)) -> v - 3
+            _ -> 99
+        }
+    }
+    return r
+}
+fn p_loop_value() -> i64 {
+    var i: i64 = 0
+    while true {
+        i += 1
+        val s: String = i.to_string()
+        if i * i > 50 { break }
+        if s.len() > 5 { return -1 }
+    }
+    return i
+}
+fn p_block_value() -> i64 {
+    val s: String = String.from_str("outer")
+    val n: i64 = if s.len() > 2 {
+        val inner: String = s + "_x"
+        inner.len().as<i64>()
+    } else { 0 }
+    return n
+}
+fn p_closure_own() -> i64 {
+    val s: String = String.from_str("captured")
+    val f = fn[own s](k: i64) -> i64 { return s.len().as<i64>() * k }
+    return f(2) + f(3)
+}
+fn p_heap_fn_vec() -> i64 {
+    var fs: Vec<heap fn(i64) -> i64> = Vec.new()
+    for i in 1..4 {
+        val tag: String = i.to_string()
+        fs.push(new heap fn[copy i, own tag](x: i64) -> i64 => x * i + tag.len().as<i64>())
+    }
+    var t: i64 = 0
+    for f in fs { t = t * 100 + f(10) }
+    return t
+}
+fn p_overwrite_drop() -> i64 {
+    var s: String = String.from_str("first")
+    var n: i64 = 0
+    for i in 0..4 {
+        s = s + "!"
+        n += s.len().as<i64>()
+    }
+    var v: Vec<String> = Vec.new()
+    v.push(String.from_str("a"))
+    v[0] = String.from_str("replaced")
+    return n * 100 + v[0].len().as<i64>()
+}
+fn p_nullable_chain() -> i64 {
+    var v: Vec<String?> = Vec.new()
+    v.push(null)
+    v.push(String.from_str("abc"))
+    var t: i64 = 0
+    for x in v {
+        val s: String = x ?? String.from_str("zz")
+        t = t * 10 + s.len().as<i64>()
+    }
+    return t
+}
+fn p_struct_pattern() -> i64 {
+    val r = Re { w: 3, h: 9 }
+    if r is Re { w: 3, h } { return h }
+    return 0
+}

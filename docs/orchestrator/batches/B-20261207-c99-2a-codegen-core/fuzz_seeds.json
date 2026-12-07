@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261207-c99-2a-codegen-core",
+  "seed_range": [
+    423328000,
+    423329000
+  ],
+  "allocations": [
+    {
+      "seed": 423328000,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-07T06:20:00.000Z"
+    },
+    {
+      "seed": 423328001,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T06:49:46.985Z"
+    },
+    {
+      "seed": 423328002,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T06:50:22.626Z"
+    },
+    {
+      "seed": 423328003,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T07:51:22.284Z"
+    },
+    {
+      "seed": 423328004,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T07:51:54.863Z"
+    },
+    {
+      "seed": 423328005,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T08:33:57.587Z"
+    },
+    {
+      "seed": 423328006,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T08:34:32.769Z"
+    }
+  ]
+}

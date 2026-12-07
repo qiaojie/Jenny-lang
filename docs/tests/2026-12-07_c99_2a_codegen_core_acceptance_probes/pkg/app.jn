@@ -1,0 +1,25 @@
+module app
+import dep
+import dep.{via_helper, node_sz}
+
+const LIMIT: i64 = 500
+struct Node { pub v: i64 }
+fn helper() -> i64 { return 100 }
+fn p_samename_fn() -> i64 {
+    return via_helper() * 10 + helper()
+}
+fn p_samename_struct() -> i64 {
+    val n = Node { v: 9 }
+    return node_sz() * 100 + n.v + sizeof<Node>().as<i64>() * 1000
+}
+fn p_samename_const() -> i64 {
+    return LIMIT
+}
+fn p_samename_fn_assert() -> i64 {
+    assert(via_helper() == 1007)
+    assert(helper() == 100)
+    return 0
+}
+fn p_only_local_helper() -> i64 {
+    return helper()
+}

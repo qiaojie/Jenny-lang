@@ -1,0 +1,369 @@
+// ============================================================================
+// backend/c99/driver —— 原生 C11 编译驱动、.jenny-cache/rt 原子缓存与执行/测试封装
+//
+// 约束：零模块级可变状态（E37 安全）；严守 E43 规则 7（只用 node:* 与 backend/c99）。
+// ============================================================================
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  C99CodegenError,
+  type C99BuildOptions,
+  type C99BuildResult,
+  type C99CodegenResult,
+  type C99RunOptions,
+  type C99RunResult,
+} from "./types.ts";
+
+const RUNTIME_C99_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../runtime/c99");
+const RT_CORE_SOURCES = ["rt_core.c", "rt_golden.c"] as const;
+const RT_HASH_FILES = ["jn_rt.h", "rt_config.h", "rt_core.h", "rt_core.c", "rt_golden.h", "rt_golden.c"] as const;
+
+export interface ToolchainInfo {
+  readonly cc: string;
+  readonly ar: string;
+  readonly ccVersionLine: string;
+}
+
+/** 探测可用的 C11 编译器与归档器（优先用户 --cc > JENNY_CC > clang > gcc） */
+export function detectC99Toolchain(ccOverride?: string): ToolchainInfo {
+  const candidates: string[] = [];
+  if (ccOverride !== undefined && ccOverride.trim() !== "") candidates.push(ccOverride.trim());
+  if (process.env.JENNY_CC !== undefined && process.env.JENNY_CC.trim() !== "") candidates.push(process.env.JENNY_CC.trim());
+  candidates.push("clang", "gcc");
+
+  let chosenCc: string | null = null;
+  let versionLine = "";
+  for (const cand of candidates) {
+    const res = spawnSync(cand, ["--version"], { encoding: "utf8" });
+    if (res.status === 0) {
+      chosenCc = cand;
+      versionLine = (res.stdout || res.stderr || "").split(/\r?\n/)[0]?.trim() ?? cand;
+      break;
+    }
+  }
+  if (chosenCc === null) {
+    throw new C99CodegenError("NO_C_COMPILER", `未找到可用的 C11 编译器（尝试了 ${candidates.join(", ")}），请通过 --cc 或 JENNY_CC 指定`);
+  }
+
+  const arCandidates = chosenCc.includes("clang") ? ["llvm-ar", "ar"] : ["ar", "llvm-ar"];
+  let chosenAr = "ar";
+  for (const cand of arCandidates) {
+    const res = spawnSync(cand, ["--version"], { encoding: "utf8" });
+    if (res.status === 0) {
+      chosenAr = cand;
+      break;
+    }
+  }
+  return { cc: chosenCc, ar: chosenAr, ccVersionLine: versionLine };
+}
+
+/** 规范化 --sanitize 列表（去重排序，兼容 asan/address、ubsan/undefined、lsan/leak） */
+export function normalizeSanitizers(list?: readonly string[]): readonly string[] {
+  if (list === undefined || list.length === 0) return [];
+  const out = new Set<string>();
+  for (const raw of list) {
+    for (const part of raw.split(",")) {
+      const s = part.trim().toLowerCase();
+      if (s === "") continue;
+      if (s === "asan" || s === "address") out.add("address");
+      else if (s === "ubsan" || s === "undefined") out.add("undefined");
+      else if (s === "lsan" || s === "leak") out.add("leak");
+      else throw new C99CodegenError("INVALID_SANITIZER", `不支持的 sanitizer 选项：\`${s}\`（可选 address/asan, undefined/ubsan, leak/lsan）`);
+    }
+  }
+  return [...out].sort();
+}
+
+/** 构建目标架构标志（32/64 位与显式 target triple） */
+function buildTargetFlags(targetPtrBytes: 4 | 8, targetTriple?: string): string[] {
+  if (targetTriple !== undefined && targetTriple.trim() !== "") {
+    return [`--target=${targetTriple.trim()}`];
+  }
+  if (targetPtrBytes === 4) {
+    return process.platform === "win32" ? ["--target=i686-pc-windows-msvc"] : ["-m32"];
+  }
+  return [];
+}
+
+/** 构建公共 C11 编译标志 */
+function buildCommonCFlags(opts: {
+  readonly targetPtrBytes: 4 | 8;
+  readonly targetTriple?: string;
+  readonly release: boolean;
+  readonly sanitizers: readonly string[];
+}): string[] {
+  const flags: string[] = [
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror=implicit-function-declaration",
+    "-Wno-unused-function",
+    "-Wno-unused-parameter",
+    "-Wno-unused-variable",
+    opts.release ? "-O2" : "-O0",
+  ];
+  if (!opts.release) flags.push("-g");
+  flags.push(...buildTargetFlags(opts.targetPtrBytes, opts.targetTriple));
+  if (opts.sanitizers.length > 0) {
+    flags.push(`-fsanitize=${opts.sanitizers.join(",")}`, "-fno-omit-frame-pointer");
+  }
+  return flags;
+}
+
+/** 计算 runtime/c99 静态库缓存哈希（覆盖配置头、目标位宽/三元组、release、sanitize、cc 版本与全部源码） */
+export function computeRtCacheHash(params: {
+  readonly buildCfgHeader: string;
+  readonly targetPtrBytes: 4 | 8;
+  readonly targetTriple?: string;
+  readonly release: boolean;
+  readonly sanitizers: readonly string[];
+  readonly ccVersionLine: string;
+}): string {
+  const h = createHash("sha256");
+  h.update(`cfg:\n${params.buildCfgHeader}\n`);
+  h.update(`bits:${params.targetPtrBytes};triple:${params.targetTriple ?? ""};rel:${params.release ? 1 : 0};san:${params.sanitizers.join(",")};cc:${params.ccVersionLine}\n`);
+  for (const f of RT_HASH_FILES) {
+    const p = join(RUNTIME_C99_DIR, f);
+    h.update(`file:${f}\n`);
+    h.update(readFileSync(p));
+    h.update("\n");
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+/** 获取或原子编译 `.jenny-cache/rt/<cfg_hash>/libjenny_rt.a` */
+export function ensureRuntimeStaticLib(params: {
+  readonly buildCfgHeader: string;
+  readonly targetPtrBytes: 4 | 8;
+  readonly targetTriple?: string;
+  readonly release: boolean;
+  readonly sanitizers: readonly string[];
+  readonly toolchain: ToolchainInfo;
+  readonly cacheRoot: string;
+}): { readonly libPath: string; readonly cfgDir: string; readonly cacheHit: boolean; readonly cacheHash: string } {
+  const cacheHash = computeRtCacheHash({
+    buildCfgHeader: params.buildCfgHeader,
+    targetPtrBytes: params.targetPtrBytes,
+    targetTriple: params.targetTriple,
+    release: params.release,
+    sanitizers: params.sanitizers,
+    ccVersionLine: params.toolchain.ccVersionLine,
+  });
+
+  const rtRoot = join(params.cacheRoot, "rt");
+  const finalDir = join(rtRoot, cacheHash);
+  const finalLib = join(finalDir, "libjenny_rt.a");
+  const finalCfg = join(finalDir, "jenny_build_cfg.h");
+
+  if (existsSync(finalLib) && existsSync(finalCfg) && statSync(finalLib).size > 0) {
+    return { libPath: finalLib, cfgDir: finalDir, cacheHit: true, cacheHash };
+  }
+
+  mkdirSync(rtRoot, { recursive: true });
+  const tmpDir = join(rtRoot, `.tmp-${cacheHash}-${process.pid}-${randomBytes(4).toString("hex")}`);
+  mkdirSync(tmpDir, { recursive: true });
+
+  try {
+    writeFileSync(join(tmpDir, "jenny_build_cfg.h"), params.buildCfgHeader, "utf8");
+    const cflags = buildCommonCFlags({
+      targetPtrBytes: params.targetPtrBytes,
+      targetTriple: params.targetTriple,
+      release: params.release,
+      sanitizers: params.sanitizers,
+    });
+    const objPaths: string[] = [];
+    for (const src of RT_CORE_SOURCES) {
+      const srcPath = join(RUNTIME_C99_DIR, src);
+      const objPath = join(tmpDir, src.replace(/\.c$/, ".o"));
+      const args = [
+        ...cflags,
+        "-DJENNY_RT_USE_BUILD_CFG=1",
+        `-I${tmpDir}`,
+        `-I${RUNTIME_C99_DIR}`,
+        "-c",
+        srcPath,
+        "-o",
+        objPath,
+      ];
+      const res = spawnSync(params.toolchain.cc, args, { encoding: "utf8" });
+      if (res.status !== 0) {
+        throw new C99CodegenError(
+          "RT_COMPILE_FAILED",
+          `编译 runtime/c99/${src} 失败（exit=${res.status}）：\n${res.stderr || res.stdout}`,
+        );
+      }
+      objPaths.push(objPath);
+    }
+
+    const tmpLib = join(tmpDir, "libjenny_rt.a");
+    const arRes = spawnSync(params.toolchain.ar, ["rcs", tmpLib, ...objPaths], { encoding: "utf8" });
+    if (arRes.status !== 0) {
+      throw new C99CodegenError("RT_AR_FAILED", `打包 libjenny_rt.a 失败：\n${arRes.stderr || arRes.stdout}`);
+    }
+
+    // 原子落盘：目录级 rename；并发情况下若目标已就绪则静默复用
+    try {
+      renameSync(tmpDir, finalDir);
+    } catch {
+      if (!existsSync(finalLib)) throw new C99CodegenError("RT_CACHE_RENAME_FAILED", `无法原子写入运行时缓存 ${finalDir}`);
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+    return { libPath: finalLib, cfgDir: finalDir, cacheHit: false, cacheHash };
+  } catch (err) {
+    rmSync(tmpDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+/** 将 C99 生成产物编译并链接为原生可执行文件 */
+export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions = {}): C99BuildResult {
+  const t0 = Date.now();
+  const toolchain = detectC99Toolchain(opts.cc);
+  const sanitizers = normalizeSanitizers(opts.sanitize);
+  const release = opts.release ?? false;
+  const cacheRoot = resolve(opts.cacheDir ?? join(process.cwd(), ".jenny-cache"));
+
+  // 1. 获取/编译缓存的 libjenny_rt.a
+  const rt = ensureRuntimeStaticLib({
+    buildCfgHeader: codegen.buildCfgHeader,
+    targetPtrBytes: codegen.targetPtrBytes,
+    targetTriple: opts.targetTriple,
+    release,
+    sanitizers,
+    toolchain,
+    cacheRoot,
+  });
+
+  // 2. 准备 C 源码落盘目录（--emit-c 保留目录；否则使用临时目录编译后清理）
+  let workDir: string;
+  let shouldCleanWorkDir = false;
+  let emittedDir: string | null = null;
+  if (opts.emitCDir !== undefined && opts.emitCDir !== null) {
+    workDir = resolve(opts.emitCDir);
+    mkdirSync(workDir, { recursive: true });
+    emittedDir = workDir;
+  } else {
+    workDir = mkdtempSync(join(tmpdir(), "jenny-c99-"));
+    shouldCleanWorkDir = true;
+  }
+
+  const cPath = join(workDir, "program.c");
+  const cfgPath = join(workDir, "jenny_build_cfg.h");
+  writeFileSync(cfgPath, codegen.buildCfgHeader, "utf8");
+  writeFileSync(cPath, codegen.cSource, "utf8");
+
+  // 3. 决定输出可执行文件路径
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const binaryPath = opts.outputPath !== undefined
+    ? resolve(opts.outputPath)
+    : join(
+        shouldCleanWorkDir ? mkdtempSync(join(tmpdir(), "jenny-bin-")) : workDir,
+        `jenny_app${exeExt}`,
+      );
+  mkdirSync(dirname(binaryPath), { recursive: true });
+
+  const cflags = buildCommonCFlags({
+    targetPtrBytes: codegen.targetPtrBytes,
+    targetTriple: opts.targetTriple,
+    release,
+    sanitizers,
+  });
+  const linkFlags: string[] = [];
+  if (process.platform !== "win32") linkFlags.push("-lm");
+
+  const ccArgs = [
+    ...cflags,
+    "-DJENNY_RT_USE_BUILD_CFG=1",
+    `-I${workDir}`,
+    `-I${RUNTIME_C99_DIR}`,
+    cPath,
+    rt.libPath,
+    ...linkFlags,
+    "-o",
+    binaryPath,
+  ];
+
+  const ccRes = spawnSync(toolchain.cc, ccArgs, { encoding: "utf8" });
+  if (shouldCleanWorkDir && ccRes.status === 0) {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+  if (ccRes.status !== 0) {
+    throw new C99CodegenError(
+      "C_COMPILE_FAILED",
+      `原生 C99 编译失败（exit=${ccRes.status}，源保留于 ${cPath}）：\n${ccRes.stderr || ccRes.stdout}`,
+    );
+  }
+
+  return {
+    binaryPath,
+    emittedDir,
+    rtCacheHit: rt.cacheHit,
+    rtLibPath: rt.libPath,
+    ccCommand: [toolchain.cc, ...ccArgs].join(" "),
+    compileMs: Date.now() - t0,
+  };
+}
+
+/** 运行编译好的原生二进制并捕获输出与活块审计数字 */
+export function runC99Binary(binaryPath: string, opts: C99RunOptions = {}): C99RunResult {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...(opts.env ?? {}) };
+  if (opts.auditAlloc) {
+    env.JENNY_RT_AUDIT_ALLOC = "1";
+  }
+  const res = spawnSync(binaryPath, [], {
+    encoding: "utf8",
+    cwd: opts.cwd,
+    env,
+    timeout: opts.timeoutMs ?? 60_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (res.error !== undefined) {
+    throw new C99CodegenError("RUN_BINARY_FAILED", `运行原生二进制失败：${res.error.message}`);
+  }
+  const stdout = res.stdout ?? "";
+  const stderr = res.stderr ?? "";
+  let auditLiveAllocs: number | null = null;
+  const m = /JENNY_AUDIT_LIVE_ALLOCS\([^)]+\)=(\d+)/.exec(stderr);
+  if (m !== null) {
+    auditLiveAllocs = Number(m[1]);
+  }
+  return {
+    exitCode: res.status ?? (res.signal !== null ? 128 : 1),
+    stdout,
+    stderr,
+    auditLiveAllocs,
+  };
+}
+
+/** 快速检查当前宿主是否支持 32 位原生编译（-m32） */
+export function probeHost32BitSupport(ccOverride?: string): boolean {
+  try {
+    const tc = detectC99Toolchain(ccOverride);
+    const dir = mkdtempSync(join(tmpdir(), "jenny-m32-"));
+    try {
+      const c = join(dir, "t.c");
+      const o = join(dir, "t.out");
+      writeFileSync(c, `#include <stdint.h>\n_Static_assert(sizeof(void*) == 4, "32");\nint main(void){return 0;}\n`, "utf8");
+      execFileSync(tc.cc, ["-std=c11", ...buildTargetFlags(4), c, "-o", o], { stdio: "pipe" });
+      return true;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } catch {
+    return false;
+  }
+}

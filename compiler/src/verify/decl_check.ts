@@ -116,8 +116,9 @@ export function checkDeclRulesWithIndex(
   nameFiles?: readonly ModuleFile[],
   allowVnext = false,
   implFilter?: ImplVisibilityFilter,
+  targetPtrBytes: 4 | 8 = 8,
 ): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
@@ -148,6 +149,8 @@ export function checkDeclRules(
   allowVnext = false,
   /** 跨包 Trait impl 可见性过滤器（台账 D340 #2，surface/02 §4.3） */
   implFilter?: ImplVisibilityFilter,
+  /** 目标指针字长（4 | 8，默认 8） */
+  targetPtrBytes: 4 | 8 = 8,
 ): SemaDiagnostic[] {
-  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter).diagnostics;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter, targetPtrBytes).diagnostics;
 }
