@@ -1,0 +1,68 @@
+# 批次 `B-20261207-c99-2b-domains-modules` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+（暂无）
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+（暂无）
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：`C99-2a` 已验收合入并关闭最后一条开放 🔴 Major `D398`，核心同步语言表面已能编链为 32/64 位原生二进制。本批次 **`C99-2b`** 补全 `v0.2` 同步 C99 后端的最后两块核心能力——四类高级存储域全链路对接与多模块 `.jni → .h` 增量防火墙，同时关闭 `jrt` 侧长期遗留的 `D79` / `D138`，使 `benchmarks/seed_10` 全部原生跑通，为收官单 `C99-3`（`E50` 全量双后端黄金差分与 `v0.2` 准出）做好全部准备。
+- **本单具体做什么（4 项核心交付，零规范变更）**：
+  1. **四类高级同步存储域代码生成（严格消费 `lowerModuleGc()` 与 `runtime/c99/`，严守 `E43` R7）**：
+     - **`new stack`（`RT-05`）**：入口 `__jn_stack_save()` 与全正常/错误/故障清理出口 `__jn_stack_restore()`；
+     - **`BumpArena` / `arena` 族（`RT-06`）**：分配、安全轨借用守卫、`@safe` 直访检查、`KR` 读者守卫与延迟释放；
+     - **`handle(own)` / `handle` / `borrow` / `rcheck`（`RT-07`）**：主柄/弱柄/延迟析构、`$2P$` 四标签守卫、`rcheck` 围栏与 `--strict-handles`；
+     - **单线程双模式 `gc` + `rt_golden`（`RT-08`）**：消费 `lowerModuleGc()` 生成 `g_jn_gc_type_table[]`、影子栈 `jn_gc_shadow_frame_t`、五类复合根 `jn_gc_comp_root_t`、`KA`/`KB` 隐式守卫、`gc dyn`/`gc fn`/`gc(weak)`、7 步域退出与 `--golden-events` 13 类 NDJSON 流；确保 `rc_only` Release 与 `forbid` 物理裁剪零追踪符号残留。
+  2. **多模块 / 多包（`Tapestry.toml`）`.jni → .h` 防火墙与方法分派收紧**：每个模块输出独立 `.h` + `.c`（私有声明 `static` 隔离解决同名冲突），打通跨模块限定调用 `dep.sum(...)`、多 `.o` 增量编译链接，顺带收紧 `C99-2a` 复核指出的 `tryFindMonoMethod` 启发式回落，并原生跑通全部 **`benchmarks/seed_10`（`B01`～`B10`）** 与现有纯安全 `library/std` 模块。
+  3. **消除 `jrt` 差分盲区（关闭 🟡 `D79` + 🟡 `D138`）**：在 `backend/js/gen.ts` 补齐结构体记录模式在 `match` 与 `is` 中的代码生成，去掉 `E0319-P4` 与 `E0319-P7` 的 `exec: skip`。
+  4. **新增 `compiler/tests/c99/domains_modules_tests.ts`（并入 `E49` 常驻守卫，`E50` 保留给 `C99-3`）**：覆盖四类存储域正反例与故障拆栈、黄金事件流校验、物理裁剪符号验证、`benchmarks/seed_10` 64 位 + 真 32 位（`--target-bits=32`）与 Linux `ASan+UBSan` 0 报错、`live_allocs == 0`。
+- **明确不做什么**：不改现行规范卷与四大真值源；不做全量 `c99_diff.ts`（`E50`）与 L2 性能基准数据回填（留给收官单 `C99-3`）；不开放 `v0.3`/`v0.4` 特性。
+- **开跑前置**：请审阅本节并推送本批起草提交至 `origin/develop` 后，执行 `node tools/orchestrator.ts run B-20261207-c99-2b-domains-modules`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+*尚未产生结果。*
+<!-- ORCH:END:human_summary -->
