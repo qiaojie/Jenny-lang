@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：2e5be91c
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h1m（Agent 1h35m + 测试 25m34s）；消耗：agy 1.57M · claude 15.14M ($7.20)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：ee186bcc
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h38m（Agent 2h5m + 测试 33m9s）；消耗：agy 2.56M · claude 15.14M ($7.20)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-07 15:42:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 43c70540 |
 | 2026-12-07 15:48:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2a-codegen-core |
 | 2026-12-07 16:11:37 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-07 16:49:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f744de7f |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m10s · regress 5m22s · regress --catalog 0s；合计 7m33s
-- verify：通过 @b4bf8461（第 2 次，453.3s；regress 49/49）
+- 自检分步耗时：preflight 2m7s · regress 5m27s · regress --catalog 0s；合计 7m35s
+- verify：通过 @041c5a6c（第 1 次，455.2s；regress 49/49）
 - 预检分步耗时：preflight 14s · regress 5m16s · regress --catalog 0s；合计 5m31s
 - preflight：退出码 0；regress 49/49；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -40,6 +41,8 @@
 - `compiler/src/verify/decl_check/operators.ts` 仅存在未使用的 `INT_RANGES` 导入，32 位下无影响；其余全部 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst`）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，64 位默认行为逐比特不变。
 - 本单改动了敏感入口 `check_file.ts` 与 `jenny_cli.ts`，已补跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，差异 0）及批次新种子 `423328000` 3000 样本差分模糊（健全性缺陷 0/0）。
 - `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
+- 本轮返工修复了顺带暴露的 PatternWildcard 丢弃纯表达式求值副作用问题（如 val _ = -a），确保算术溢检与副作用在通配丢弃位置恒定执行。
+- 将 emit_expr.ts 的整型有符号/无符号算术、移位与一元取负统一收口委派至 emit_decl.ts 预置内联原语作为唯一真值源，消除重复逻辑并使撤回变异 MB 精准击中。
 
 ## 流程摩擦
 

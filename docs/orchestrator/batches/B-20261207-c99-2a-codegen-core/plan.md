@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -95,6 +95,12 @@
 - **做了什么**：这一单新写了把 Jenny 编译成 C 再生成原生程序的后端，自动门禁全绿，实施方自己写的 11 个测试也都过了。验收时另写了一批小程序，逐个函数和参考解释器 jrt 比结果，查出 12 处问题：写 `val a: i8 = -128` 这类整数最小值时，原生程序会误报溢出；闭包按 own 捕获的字符串永远不释放，会泄漏；`Counter.new()` 这种类型关联函数，以及泛型结构体的方法、常量泛型，基本都编译不了；另外还有几种写法生成的 C 代码编译报错，浮点转字符串的结果也和 jrt 不一样。这些都是本单新代码引入的，修复路径清楚，所以退回实施线返工。D398 的回归锁本身验证有效，等返工通过后再一起关闭。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m46s · 测试耗时 2m36s · Token 12.15M（in 176 / out 68.0k / think 15.7k / cache 11.87M） · $5.40 · 91 轮
 - **相关产出**：提交 `2e5be91c` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance.md) · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 20 个探针文件） · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-07 16:49:07 +09:00）
+
+- **做了什么**：本次返工一次性从根因清零了独立验收列出的全部 12 项问题（F1–F12），包括把栈闭包 own 捕获挂进清理帧实现正常/未使用/早退/故障拆栈全路径零泄漏、打通用户关联函数与泛型 impl/const/类型集/特化、统一浮点 to_string 到 ECMAScript 最短往返与 jrt 一致，以及补齐 --all 故障隔离和 MIN/-1 单真值源回归锁。提交态 verify（49/49、impact_scan 0 预测外）、spec_corpus --cross-check（3193×5 零差异）、全部 10 份验收留出探针 64/32 位对拍、ASan/UBSan 及撤回变异 MB 均已全绿通过，可进入独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 29m48s · 测试耗时 7m35s · Token 995.8k（in 901.1k / out 94.7k / think 28.3k / cache 19.57M） · 3 轮
+- **相关产出**：提交 `f744de7f` · [docs/log/tasks/T-20261207-c99-2a-codegen-core.md](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -102,15 +108,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h1m（Agent 1h35m + 测试 25m34s）
-- **累计 Token 与费用**：agy 1.57M · claude 15.14M ($7.20)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h38m（Agent 2h5m + 测试 33m9s）
+- **累计 Token 与费用**：agy 2.56M · claude 15.14M ($7.20)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 交接单 §3.3 提及的 `=> fault(...)` 与 `.jn` 内 `test` 块不属现行文法（R14 / rd_parser.ts:362），已按第 0 步核对补充确认项 1 严守铁律 1 不臆造新语法，仅支持 `.jni` `jenny_test` 三种现行形态并通过单层 `setjmp` 壳结构化报告 `fault(<FaultCode>)`（与 jrt `TestOutcome.kind === "fault"` 同口径）。
   - `compiler/src/verify/decl_check/operators.ts` 仅存在未使用的 `INT_RANGES` 导入，32 位下无影响；其余全部 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst`）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，64 位默认行为逐比特不变。
   - 本单改动了敏感入口 `check_file.ts` 与 `jenny_cli.ts`，已补跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，差异 0）及批次新种子 `423328000` 3000 样本差分模糊（健全性缺陷 0/0）。
   - `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
+  - 本轮返工修复了顺带暴露的 PatternWildcard 丢弃纯表达式求值副作用问题（如 val _ = -a），确保算术溢检与副作用在通配丢弃位置恒定执行。
+  - 将 emit_expr.ts 的整型有符号/无符号算术、移位与一元取负统一收口委派至 emit_decl.ts 预置内联原语作为唯一真值源，消除重复逻辑并使撤回变异 MB 精准击中。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(...)` 断言”和“`.jn` `test` 块”，但现行规范 R05 §2.1/R14 都没有这两样，交接单和规范冲突；实施方在设计卡里按铁律 1 降成故障结构化报告，验收线在 step0_notes 里按“铁律 1 > 交接单”裁断后放行。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求五维留出探针并与 jrt 对拍，但仓库还没有 C99 对 jrt 的逐函数差分工具（E50 c99_diff.ts 留给 C99-3）；验收线临时写了 harness/jrt_vals.ts 和 diff.sh 绕过，已随探针入库。
