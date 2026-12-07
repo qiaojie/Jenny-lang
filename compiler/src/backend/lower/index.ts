@@ -124,6 +124,75 @@ export {
   type ShadowSlotSpec,
 } from "./gc_roots.ts";
 
+export {
+  emitLayoutStaticAssertUnit,
+  LayoutRegistry,
+  lowerTypeLayout,
+  sanitizeCIdent,
+  type CEnumVariantLayout,
+  type CFieldLayout,
+  type CLayoutDesc,
+  type CLayoutKind,
+  type LayoutLoweringContext,
+  type StaticAssertEmitOptions,
+} from "./layout.ts";
+
+export {
+  createMangleTable,
+  lowerParamAbi,
+  lowerReturnAbi,
+  mangleSymbol,
+  type AbiLoweringContext,
+  type CParamAbi,
+  type CParamPassKind,
+  type CReturnAbi,
+  type LowerParamAbiInput,
+  type MangleDeclKind,
+  type MangleRequest,
+  type MangleTable,
+} from "./abi.ts";
+
+export {
+  lowerModuleCleanup,
+  type BindingInactivation,
+  type CleanupBindingSlot,
+  type CleanupLoweringInput,
+  type ConstructTxnPlan,
+  type ConstructTxnSlot,
+  type DropActionKind,
+  type EarlyExitCleanup,
+  type EarlyExitKind,
+  type ExplicitDropAction,
+  type FnCleanupPlan,
+  type LexicalScopePlan,
+  type LoweredCleanupProgram,
+  type OverwritePlan,
+  type OverwriteStepKind,
+  type PhiJoinDrop,
+} from "./cleanup.ts";
+
+export {
+  analyzeBuildCfg,
+  buildErrorRegistry,
+  collectMonoProgram,
+  renderBuildCfgHeader,
+  type AutoDerivedTrait,
+  type BuildCfgMacros,
+  type BuildCfgOptions,
+  type ErrorRegistryEntry,
+  type MonoDerivedTraitInst,
+  type MonoEnumInst,
+  type MonoExplicitSeed,
+  type MonoFnInst,
+  type MonoInput,
+  type MonoLimits,
+  type MonoProgram,
+  type MonoStructInst,
+  type MonoUsageFlags,
+  type MonoVTableInst,
+  type MonoVTableMethodSlot,
+} from "./mono.ts";
+
 export type CoreModuleFile = ModuleFile;
 
 /** 共用降级层输入（设计卡 §3.1；可选只读字段 constKeys / implConstKeys / implConstNames / variants 供 isStaticPath 精准复现 gen.ts） */

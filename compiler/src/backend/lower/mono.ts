@@ -1,0 +1,1311 @@
+// ============================================================================
+// backend/lower/mono —— 单态化收集器（迭代工作表）与 jenny_build_cfg.h 裁剪宏判定（C99-0）
+//
+// 依据：R03 §2.2/§3.2-§3.3、R04 §1.1、P-12 v2.2 §4（7 项宏与 R-2=A）、P-40 v1.1、
+//       docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §3(C99-Q1)/§4.4。
+//
+// 铁律：
+//   - 纯显式迭代工作表（BFS），无深递归爆栈；无界递归单态化超限立即抛 MONO_RECURSION_LIMIT；
+//   - 严禁含未绑定类型形参或未求值常量实参进入具体实例键（FC-11）；
+//   - __jn_error_registry 按无符号 u64 升序排列并执行零碰撞失败关闭校验（FC-13）；
+//   - JENNY_RT_SINGLE_THREADED 严格执行 R-2=A 失败关闭（FC-14）；
+//   - 零 verify/ 依赖、零 backend/js/ 依赖、零模块级可变状态（过 E37 / E43）。
+// ============================================================================
+
+import {
+  lastTypeArgs,
+  type Block,
+  type BlueprintAssert,
+  type BlueprintTestBlock,
+  type EnumDecl,
+  type ErrorDecl,
+  type Expr,
+  type FieldDecl,
+  type FnDecl,
+  type ImplDecl,
+  type ModuleFile,
+  type Stmt,
+  type StructDecl,
+  type TraitDecl,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
+  type TypeParam,
+} from "../../core/ast.ts";
+import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
+import {
+  DEFERRED_HOSTS,
+  mayContainStrongGcType,
+  needsDropType,
+  type PredIndex,
+} from "../../sema/predicates.ts";
+import {
+  canonicalTypeParts,
+  computeTypeId64,
+  evalConstTypeQuery,
+  evalTypeId,
+  hashModKey,
+  type TypeQueryContext,
+} from "../../sema/type_id.ts";
+import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
+import { createMangleTable, type MangleTable } from "./abi.ts";
+import { LowerUnsupportedError, substSelfType } from "./gc_typeinfo.ts";
+import { LayoutRegistry, type CLayoutDesc } from "./layout.ts";
+
+export interface MonoLimits {
+  readonly maxDepth?: number;
+  readonly maxInstancesPerDecl?: number;
+  readonly maxTotalInstances?: number;
+}
+
+export interface MonoExplicitSeed {
+  readonly fnName: string;
+  readonly typeArgs: readonly TypeExpr[];
+}
+
+export interface MonoInput {
+  readonly files: readonly ModuleFile[];
+  readonly query: TypeQueryContext;
+  readonly predIndex: PredIndex;
+  readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+  readonly includePubExports?: boolean;
+  readonly explicitSeeds?: readonly MonoExplicitSeed[];
+  readonly limits?: MonoLimits;
+}
+
+export interface MonoStructInst {
+  readonly key: string;
+  readonly mangledName: string;
+  readonly declName: string;
+  readonly decl: StructDecl;
+  readonly typeArgs: readonly TypeExpr[];
+  readonly layout: CLayoutDesc;
+}
+
+export interface MonoEnumInst {
+  readonly key: string;
+  readonly mangledName: string;
+  readonly declName: string;
+  readonly decl: EnumDecl;
+  readonly typeArgs: readonly TypeExpr[];
+  readonly layout: CLayoutDesc;
+}
+
+export interface MonoFnInst {
+  readonly key: string;
+  readonly mangledName: string;
+  readonly kind: "fn" | "method" | "trait_method" | "trait_default";
+  readonly decl: FnDecl;
+  readonly ownerTypeKey: string | null;
+  readonly traitKey: string | null;
+  readonly selfType: TypeExpr | null;
+  readonly typeArgs: readonly TypeExpr[];
+  readonly depth: number;
+}
+
+export type AutoDerivedTrait = "Eq" | "Ord" | "Hash" | "Default" | "Clone";
+
+export interface MonoDerivedTraitInst {
+  readonly key: string;
+  readonly mangledName: string;
+  readonly traitName: AutoDerivedTrait;
+  readonly concreteTypeKey: string;
+  readonly concreteType: TypeExpr;
+  /** P-40：Hash 合成统一产出 u32 */
+  readonly hashContractBits?: 32;
+}
+
+export interface MonoVTableMethodSlot {
+  readonly name: string;
+  readonly monoFnKey: string;
+  readonly needsConsumeThunk: boolean;
+}
+
+export interface MonoVTableInst {
+  readonly key: string;
+  readonly mangledName: string;
+  readonly concreteTypeKey: string;
+  readonly traitKey: string;
+  readonly typeId: bigint;
+  readonly size: number;
+  readonly align: number;
+  readonly needsDropFn: boolean;
+  readonly needsTraceFn: boolean;
+  readonly needsDetachFn: boolean;
+  readonly methods: readonly MonoVTableMethodSlot[];
+}
+
+export interface ErrorRegistryEntry {
+  readonly code: bigint;
+  readonly normTypeKey: string;
+  readonly qualifiedName: string;
+  readonly variantName: string;
+  readonly declaredMessage: string | null;
+  readonly isBuiltin: boolean;
+}
+
+export interface MonoUsageFlags {
+  readonly usesFrameStack: boolean;
+  readonly usesArena: boolean;
+  readonly usesHandle: boolean;
+  readonly usesGc: boolean;
+  readonly hasExportC: boolean;
+  readonly hasImportC: boolean;
+  readonly hasThreadEnter: boolean;
+  readonly hasAsyncOrConcurrency: boolean;
+  readonly hasTlsOrShared: boolean;
+}
+
+export interface MonoProgram {
+  readonly ptrBytes: 4 | 8;
+  readonly fns: readonly MonoFnInst[];
+  readonly structs: readonly MonoStructInst[];
+  readonly enums: readonly MonoEnumInst[];
+  readonly derivedTraits: readonly MonoDerivedTraitInst[];
+  readonly vtables: readonly MonoVTableInst[];
+  readonly errorRegistry: readonly ErrorRegistryEntry[];
+  readonly layouts: readonly CLayoutDesc[];
+  readonly usage: MonoUsageFlags;
+}
+
+export interface BuildCfgOptions {
+  readonly buildTarget?: "bin" | "test" | "staticlib" | "cdylib";
+  readonly gcPolicy?: "cyclic" | "rc_only" | "forbid";
+  readonly release?: boolean;
+  readonly forceSingleThreaded?: boolean;
+  readonly auditGc?: boolean;
+  readonly goldenStream?: boolean;
+  readonly auditAlloc?: boolean;
+}
+
+export interface BuildCfgMacros {
+  readonly JENNY_RT_SINGLE_THREADED: 0 | 1;
+  readonly JENNY_RT_ENABLE_FIBER: 0 | 1;
+  readonly JENNY_RT_ENABLE_FRAME_STACK: 0 | 1;
+  readonly JENNY_RT_ENABLE_ARENA: 0 | 1;
+  readonly JENNY_RT_ENABLE_HANDLE: 0 | 1;
+  readonly JENNY_RT_GC_MODE: 0 | 1 | 2 | 3;
+  readonly JENNY_RT_AUDIT_GC: 0 | 1;
+  readonly JENNY_RT_GOLDEN_STREAM: 0 | 1;
+  readonly JENNY_RT_AUDIT_ALLOC: 0 | 1;
+  /** 诊断信息：促使 SINGLE_THREADED 降为 0 的具体原因列表 */
+  readonly multiThreadReasons: readonly string[];
+}
+
+interface WorkItem {
+  readonly kind: "fn" | "method" | "trait_default" | "test" | "assert";
+  readonly decl: FnDecl | BlueprintTestBlock | BlueprintAssert;
+  readonly ownerTypeKey: string | null;
+  readonly traitKey: string | null;
+  readonly selfType: TypeExpr | null;
+  readonly typeEnv: ReadonlyMap<string, TypeExpr>;
+  readonly typeArgs: readonly TypeExpr[];
+  readonly depth: number;
+  readonly chain: readonly string[];
+}
+
+function substWithEnv(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>, selfTy: TypeExpr | null): TypeExpr {
+  const withSelf = selfTy !== null ? substSelfType(t, selfTy) : t;
+  if (env.size === 0) return withSelf;
+  const tps: TypeParam[] = [];
+  const args: TypeExpr[] = [];
+  for (const [name, val] of env) {
+    tps.push({ kind: "TypeParam", name, bounds: [], isConst: val.kind === "TypeConstArg", constType: null, span: withSelf.span });
+    args.push(val);
+  }
+  return substTypeParamsStatic(withSelf, tps, args);
+}
+
+function serializeConcreteKey(t: TypeExpr, query: TypeQueryContext, aliases?: ReadonlyMap<string, TypeAliasDecl>): string {
+  const r = aliases !== undefined && aliases.size > 0 ? expandAliasWithMap(t, aliases) : t;
+  if (r.kind === "TypeConstArg") {
+    const n = evalConstTypeQuery(r.expr, query);
+    if (n === null) {
+      throw new LowerUnsupportedError("MONO_UNRESOLVED_CONST_ARG", "单态化常量泛型实参无法在编译期求值", r.span);
+    }
+    return `#${n}`;
+  }
+  try {
+    const { pkgModKey, canonicalKey } = canonicalTypeParts(r, query);
+    return pkgModKey === "builtin" ? canonicalKey : `${pkgModKey}:${canonicalKey}`;
+  } catch (err) {
+    if (err instanceof LowerUnsupportedError) throw err;
+    throw new LowerUnsupportedError("MONO_UNRESOLVED_CONST_ARG", String(err), r.span);
+  }
+}
+
+function assertConcreteType(
+  t: TypeExpr,
+  unboundParams: ReadonlySet<string>,
+  query: TypeQueryContext,
+  aliases?: ReadonlyMap<string, TypeAliasDecl>,
+): void {
+  const r = aliases !== undefined && aliases.size > 0 ? expandAliasWithMap(t, aliases) : t;
+  switch (r.kind) {
+    case "TypeName": {
+      const n = nomName(r);
+      if (r.path.length === 1 && unboundParams.has(n)) {
+        throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `单态化实参残留未绑定泛型形参 \`${n}\``, r.span);
+      }
+      for (const seg of r.segArgs) {
+        for (const a of seg) assertConcreteType(a, unboundParams, query, aliases);
+      }
+      return;
+    }
+    case "TypeConstArg": {
+      if (evalConstTypeQuery(r.expr, query) === null) {
+        throw new LowerUnsupportedError("MONO_UNRESOLVED_CONST_ARG", "单态化常量泛型实参无法求值", r.span);
+      }
+      return;
+    }
+    case "TypeNullable":
+    case "TypeRef":
+      assertConcreteType(r.inner, unboundParams, query, aliases);
+      return;
+    case "TypeArray":
+    case "TypeSlice":
+      assertConcreteType(r.elem, unboundParams, query, aliases);
+      return;
+    case "TypeTuple":
+      for (const x of r.items) assertConcreteType(x, unboundParams, query, aliases);
+      return;
+    case "TypeResult":
+      assertConcreteType(r.ok, unboundParams, query, aliases);
+      return;
+    case "TypeFn":
+      for (const p of r.params) assertConcreteType(p, unboundParams, query, aliases);
+      assertConcreteType(r.ret.type, unboundParams, query, aliases);
+      return;
+    case "TypeDyn":
+      return;
+  }
+}
+
+/**
+ * 迭代工作表单态化收集器（C99-Q1=A 全量静态单态化闭环）。
+ */
+export function collectMonoProgram(input: MonoInput): MonoProgram {
+  const maxDepth = input.limits?.maxDepth ?? 64;
+  const maxPerDecl = input.limits?.maxInstancesPerDecl ?? 256;
+  const maxTotal = input.limits?.maxTotalInstances ?? 8192;
+
+  const headKey = input.files[0] !== undefined ? modKeyIn(input.files[0], "<main>") : "<main>";
+  const fnDecls = new Map<string, FnDecl>();
+  const fnModKeys = new Map<FnDecl, string>();
+  const traits = new Map<string, TraitDecl>();
+  const impls: { readonly modKey: string; readonly decl: ImplDecl }[] = [];
+  const inherentMethods = new Map<string, { readonly impl: ImplDecl; readonly fn: FnDecl }[]>();
+  const traitImpls = new Map<string, { readonly impl: ImplDecl; readonly traitKey: string; readonly targetKey: string }[]>();
+  const errorDecls = new Map<string, { readonly modKey: string; readonly decl: ErrorDecl }>();
+
+  let usesFrameStack = false;
+  let usesArena = false;
+  let usesHandle = false;
+  let usesGc = false;
+  let hasExportC = false;
+  let hasImportC = false;
+  let hasThreadEnter = false;
+  let hasAsyncOrConcurrency = false;
+  let hasTlsOrShared = false;
+
+  // 第一步：建立模块声明索引并扫描顶层并发/外部线程触发标志
+  for (const file of input.files) {
+    const mk = modKeyIn(file, headKey);
+    for (const it of file.items) {
+      if (it.kind === "ImportCDecl") {
+        hasImportC = true;
+        continue;
+      }
+      if (it.kind === "StaticDecl") {
+        if (it.attrs.some((a) => a.name === "tls")) hasTlsOrShared = true;
+        scanTypeForUsage(it.type);
+        continue;
+      }
+      if (it.kind === "FnDecl") {
+        const un = unameOfKey(declKeyOfDecl(mk, it.name));
+        fnDecls.set(un, it);
+        fnDecls.set(it.name, it);
+        fnModKeys.set(it, mk);
+        if (it.attrs.some((a) => a.name === "export_c")) hasExportC = true;
+        if (it.isAsync) hasAsyncOrConcurrency = true;
+        continue;
+      }
+      if (it.kind === "TraitDecl") {
+        const un = unameOfKey(declKeyOfDecl(mk, it.name));
+        traits.set(un, it);
+        traits.set(it.name, it);
+        continue;
+      }
+      if (it.kind === "ErrorDecl") {
+        const un = unameOfKey(declKeyOfDecl(mk, it.name));
+        errorDecls.set(un, { modKey: mk, decl: it });
+        errorDecls.set(it.name, { modKey: mk, decl: it });
+        continue;
+      }
+      if (it.kind === "ImplDecl") {
+        impls.push({ modKey: mk, decl: it });
+        const host = hostOfImpl(it);
+        const ownerKey = it.forType !== null && it.forType.kind === "TypeName"
+          ? nomName(it.forType)
+          : nomName(it.target);
+        if (host === "inherent") {
+          for (const m of it.members) {
+            if (m.kind === "FnDecl") {
+              fnModKeys.set(m, mk);
+              const k = `${ownerKey}.${m.name}`;
+              const list = inherentMethods.get(k) ?? [];
+              list.push({ impl: it, fn: m });
+              inherentMethods.set(k, list);
+              if (m.isAsync) hasAsyncOrConcurrency = true;
+            }
+          }
+        } else {
+          const traitKey = nomName(it.target);
+          const list = traitImpls.get(traitKey) ?? [];
+          list.push({ impl: it, traitKey, targetKey: ownerKey });
+          traitImpls.set(traitKey, list);
+          for (const m of it.members) {
+            if (m.kind === "FnDecl") {
+              fnModKeys.set(m, mk);
+              if (m.isAsync) hasAsyncOrConcurrency = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const layoutRegistry = new LayoutRegistry({
+    query: input.query,
+    typeAliases: input.typeAliases,
+  });
+  const mangler: MangleTable = createMangleTable();
+
+  const fnMap = new Map<string, MonoFnInst>();
+  const structMap = new Map<string, MonoStructInst>();
+  const enumMap = new Map<string, MonoEnumInst>();
+  const derivedMap = new Map<string, MonoDerivedTraitInst>();
+  const vtableMap = new Map<string, MonoVTableInst>();
+  const reachableErrors = new Set<string>();
+  const declCounts = new Map<string, number>();
+  let totalInstCount = 0;
+
+  const queue: WorkItem[] = [];
+  const queuedKeys = new Set<string>();
+
+  function bumpLimit(declId: string, depth: number, chain: readonly string[], span: TypeExpr["span"]): void {
+    if (depth > maxDepth) {
+      throw new LowerUnsupportedError(
+        "MONO_RECURSION_LIMIT",
+        `单态化递归深度超过上限 ${maxDepth}（调用链：${[...chain, declId].slice(-8).join(" -> ")}）`,
+        span,
+      );
+    }
+    const nextDecl = (declCounts.get(declId) ?? 0) + 1;
+    if (nextDecl > maxPerDecl) {
+      throw new LowerUnsupportedError(
+        "MONO_RECURSION_LIMIT",
+        `声明 \`${declId}\` 单态化实例数超过上限 ${maxPerDecl}`,
+        span,
+      );
+    }
+    if (totalInstCount + 1 > maxTotal) {
+      throw new LowerUnsupportedError(
+        "MONO_RECURSION_LIMIT",
+        `全构建图单态化总实例数超过上限 ${maxTotal}`,
+        span,
+      );
+    }
+    declCounts.set(declId, nextDecl);
+    totalInstCount++;
+  }
+
+  function scanTypeForUsage(raw: TypeExpr): void {
+    const t = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(raw, input.typeAliases)
+      : raw;
+    switch (t.kind) {
+      case "TypeRef":
+        if (t.ctor === "arena") usesArena = true;
+        if (t.ctor === "handle" || t.ctor === "borrow") usesHandle = true;
+        if (t.ctor === "gc") usesGc = true;
+        if (t.ctor === "shared") hasTlsOrShared = true;
+        scanTypeForUsage(t.inner);
+        return;
+      case "TypeNullable":
+        scanTypeForUsage(t.inner);
+        return;
+      case "TypeArray":
+      case "TypeSlice":
+        scanTypeForUsage(t.elem);
+        return;
+      case "TypeTuple":
+        for (const x of t.items) scanTypeForUsage(x);
+        return;
+      case "TypeResult":
+        scanTypeForUsage(t.ok);
+        if (t.error.kind === "ErrorSingle") reachableErrors.add(nomName(t.error.target));
+        else if (t.error.kind === "ErrorUnion") {
+          for (const et of t.error.targets) reachableErrors.add(nomName(et));
+        }
+        return;
+      case "TypeFn":
+        for (const p of t.params) scanTypeForUsage(p);
+        scanTypeForUsage(t.ret.type);
+        if (t.ret.error?.kind === "ErrorSingle") reachableErrors.add(nomName(t.ret.error.target));
+        else if (t.ret.error?.kind === "ErrorUnion") {
+          for (const et of t.ret.error.targets) reachableErrors.add(nomName(et));
+        }
+        return;
+      case "TypeName": {
+        const n = nomName(t);
+        if (n === "BumpArena") usesArena = true;
+        if (DEFERRED_HOSTS.has(n)) hasAsyncOrConcurrency = true;
+        if (errorDecls.has(n) || BUILTIN_ERRORS_ALL.some((be) => be.name === n)) {
+          reachableErrors.add(n);
+        }
+        for (const seg of t.segArgs) {
+          for (const a of seg) scanTypeForUsage(a);
+        }
+        return;
+      }
+      case "TypeDyn":
+      case "TypeConstArg":
+        return;
+    }
+  }
+
+  function recordTypeInstance(raw: TypeExpr, unbound: ReadonlySet<string>): void {
+    const t = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(raw, input.typeAliases)
+      : raw;
+    scanTypeForUsage(t);
+    switch (t.kind) {
+      case "TypeNullable":
+      case "TypeRef":
+        recordTypeInstance(t.inner, unbound);
+        return;
+      case "TypeArray":
+      case "TypeSlice":
+        recordTypeInstance(t.elem, unbound);
+        return;
+      case "TypeTuple":
+        for (const x of t.items) recordTypeInstance(x, unbound);
+        return;
+      case "TypeResult":
+        recordTypeInstance(t.ok, unbound);
+        return;
+      case "TypeFn":
+        for (const p of t.params) recordTypeInstance(p, unbound);
+        recordTypeInstance(t.ret.type, unbound);
+        return;
+      case "TypeName": {
+        const declName = nomName(t);
+        const args = lastTypeArgs(t);
+        for (const a of args) {
+          if (a.kind !== "TypeConstArg") recordTypeInstance(a, unbound);
+        }
+        const st = input.query.structs.get(declName);
+        if (st !== undefined) {
+          if (st.typeParams.length > 0 && args.length < st.typeParams.length) return;
+          for (const a of args) assertConcreteType(a, unbound, input.query, input.typeAliases);
+          const argKeys = args.map((a) => serializeConcreteKey(a, input.query, input.typeAliases));
+          const key = argKeys.length > 0 ? `${declName}<${argKeys.join(",")}>` : declName;
+          if (!structMap.has(key)) {
+            const layout = layoutRegistry.lower(t);
+            const mangledName = mangler.mangle({
+              pkgModKey: input.query.pkgModPrefix ?? headKey,
+              declKind: "struct",
+              name: declName,
+              monoTypeArgs: argKeys,
+            });
+            structMap.set(key, { key, mangledName, declName, decl: st, typeArgs: args, layout });
+            const env = new Map<string, TypeExpr>();
+            st.typeParams.forEach((tp, i) => {
+              if (args[i] !== undefined) env.set(tp.name, args[i]!);
+            });
+            for (const m of st.members) {
+              if (m.kind === "FieldDecl") {
+                recordTypeInstance(substWithEnv(m.type, env, null), new Set());
+              }
+            }
+          }
+          return;
+        }
+        const en = input.query.enums.get(declName);
+        if (en !== undefined) {
+          if (en.typeParams.length > 0 && args.length < en.typeParams.length) return;
+          for (const a of args) assertConcreteType(a, unbound, input.query, input.typeAliases);
+          const argKeys = args.map((a) => serializeConcreteKey(a, input.query, input.typeAliases));
+          const key = argKeys.length > 0 ? `${declName}<${argKeys.join(",")}>` : declName;
+          if (!enumMap.has(key)) {
+            const layout = layoutRegistry.lower(t);
+            const mangledName = mangler.mangle({
+              pkgModKey: input.query.pkgModPrefix ?? headKey,
+              declKind: "enum",
+              name: declName,
+              monoTypeArgs: argKeys,
+            });
+            enumMap.set(key, { key, mangledName, declName, decl: en, typeArgs: args, layout });
+            const env = new Map<string, TypeExpr>();
+            en.typeParams.forEach((tp, i) => {
+              if (args[i] !== undefined) env.set(tp.name, args[i]!);
+            });
+            for (const v of en.variants) {
+              for (const pt of v.tuplePayload ?? []) recordTypeInstance(substWithEnv(pt, env, null), new Set());
+              for (const rf of v.recordPayload ?? []) recordTypeInstance(substWithEnv(rf.type, env, null), new Set());
+            }
+          }
+          return;
+        }
+        return;
+      }
+      case "TypeDyn":
+      case "TypeConstArg":
+        return;
+    }
+  }
+
+  function enqueueFn(
+    fn: FnDecl,
+    typeArgs: readonly TypeExpr[],
+    depth: number,
+    chain: readonly string[],
+    opts?: {
+      readonly kind?: "fn" | "method" | "trait_default";
+      readonly ownerTypeKey?: string | null;
+      readonly traitKey?: string | null;
+      readonly selfType?: TypeExpr | null;
+      readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
+    },
+  ): string {
+    const kind = opts?.kind ?? "fn";
+    const ownerTypeKey = opts?.ownerTypeKey ?? null;
+    const traitKey = opts?.traitKey ?? null;
+    const selfType = opts?.selfType ?? null;
+    const unbound = new Set<string>();
+    for (const a of typeArgs) assertConcreteType(a, unbound, input.query, input.typeAliases);
+    if (selfType !== null) assertConcreteType(selfType, unbound, input.query, input.typeAliases);
+
+    const argKeys = typeArgs.map((a) => serializeConcreteKey(a, input.query, input.typeAliases));
+    const selfKey = selfType !== null ? serializeConcreteKey(selfType, input.query, input.typeAliases) : "";
+    const declId = `${ownerTypeKey ?? ""}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
+    const instKey = `${declId}[${selfKey}]<${argKeys.join(",")}>`;
+
+    if (queuedKeys.has(instKey)) return instKey;
+    bumpLimit(declId, depth, chain, fn.span);
+    queuedKeys.add(instKey);
+
+    const env = new Map<string, TypeExpr>(opts?.extraEnv);
+    fn.typeParams.forEach((tp, i) => {
+      if (typeArgs[i] !== undefined) env.set(tp.name, typeArgs[i]!);
+    });
+
+    const mangledName = mangler.mangle({
+      pkgModKey: fnModKeys.get(fn) ?? headKey,
+      declKind: kind === "fn" ? "fn" : traitKey !== null ? "trait_method" : "method",
+      name: fn.name,
+      ownerTypeKey: selfKey || ownerTypeKey || undefined,
+      traitKey: traitKey ?? undefined,
+      monoTypeArgs: argKeys,
+    });
+
+    fnMap.set(instKey, {
+      key: instKey,
+      mangledName,
+      kind: kind === "trait_default" ? "trait_default" : traitKey !== null ? "trait_method" : kind,
+      decl: fn,
+      ownerTypeKey: selfKey || ownerTypeKey,
+      traitKey,
+      selfType,
+      typeArgs,
+      depth,
+    });
+
+    queue.push({
+      kind,
+      decl: fn,
+      ownerTypeKey: selfKey || ownerTypeKey,
+      traitKey,
+      selfType,
+      typeEnv: env,
+      typeArgs,
+      depth,
+      chain: [...chain, instKey],
+    });
+    return instKey;
+  }
+
+  function recordDerivedTrait(traitName: AutoDerivedTrait, concreteType: TypeExpr): void {
+    const r = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(concreteType, input.typeAliases)
+      : concreteType;
+    if (r.kind !== "TypeName") return;
+    const declName = nomName(r);
+    if (!input.query.structs.has(declName) && !input.query.enums.has(declName)) return;
+    const concreteTypeKey = serializeConcreteKey(r, input.query, input.typeAliases);
+    const key = `${traitName}:${concreteTypeKey}`;
+    if (derivedMap.has(key)) return;
+    // 若用户已显式手写 impl Trait for T，不重复自动合成
+    const hasManual = (traitImpls.get(traitName) ?? []).some((x) => x.targetKey === declName);
+    if (hasManual) return;
+    const mangledName = mangler.mangle({
+      pkgModKey: input.query.pkgModPrefix ?? headKey,
+      declKind: "derived",
+      name: `${traitName}_${declName}`,
+      monoTypeArgs: [concreteTypeKey],
+    });
+    derivedMap.set(key, {
+      key,
+      mangledName,
+      traitName,
+      concreteTypeKey,
+      concreteType: r,
+      ...(traitName === "Hash" ? { hashContractBits: 32 as const } : {}),
+    });
+  }
+
+  function recordVTable(concreteRaw: TypeExpr, traitTarget: TypeName, depth: number, chain: readonly string[]): void {
+    const concrete = input.typeAliases !== undefined && input.typeAliases.size > 0
+      ? expandAliasWithMap(concreteRaw, input.typeAliases)
+      : concreteRaw;
+    assertConcreteType(concrete, new Set(), input.query, input.typeAliases);
+    const concreteTypeKey = serializeConcreteKey(concrete, input.query, input.typeAliases);
+    const traitKey = nomName(traitTarget);
+    const key = `${concreteTypeKey}=>${traitKey}`;
+    if (vtableMap.has(key)) return;
+
+    recordTypeInstance(concrete, new Set());
+    const layout = layoutRegistry.lower(concrete);
+    const { id: typeId } = evalTypeId(concrete, input.query);
+    const needsDropFn = needsDropType(input.predIndex, concrete) === "yes";
+    const needsGcTrace = mayContainStrongGcType(input.predIndex, concrete) === "yes";
+
+    // 按 Trait 方法声明序收集绑定方法或默认方法
+    const traitDecl = traits.get(traitKey);
+    const concreteOwner = concrete.kind === "TypeName" ? nomName(concrete) : "";
+    const matchingImpl = (traitImpls.get(traitKey) ?? []).find((x) => x.targetKey === concreteOwner)?.impl ?? null;
+    const implEnv = new Map<string, TypeExpr>();
+    if (matchingImpl !== null && concrete.kind === "TypeName") {
+      const args = lastTypeArgs(concrete);
+      matchingImpl.typeParams.forEach((tp, i) => {
+        if (args[i] !== undefined) implEnv.set(tp.name, args[i]!);
+      });
+    }
+
+    const methods: MonoVTableMethodSlot[] = [];
+    for (const tm of traitDecl?.members ?? []) {
+      if (tm.kind !== "FnDecl") continue;
+      const implFn = matchingImpl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === tm.name) ?? null;
+      const targetFn = implFn ?? (tm.body !== null ? tm : null);
+      let monoFnKey = `${concreteTypeKey}:${traitKey}#${tm.name}`;
+      if (targetFn !== null && targetFn.typeParams.length === 0) {
+        monoFnKey = enqueueFn(targetFn, [], depth + 1, chain, {
+          kind: implFn !== null ? "method" : "trait_default",
+          ownerTypeKey: concreteOwner,
+          traitKey,
+          selfType: concrete,
+          extraEnv: implEnv,
+        });
+      }
+      const p0 = tm.params[0];
+      methods.push({
+        name: tm.name,
+        monoFnKey,
+        needsConsumeThunk: p0?.isSelf === true && p0.mode === "own",
+      });
+    }
+
+    const mangledName = mangler.mangle({
+      pkgModKey: input.query.pkgModPrefix ?? headKey,
+      declKind: "vtable",
+      name: `${concreteOwner || "dyn"}_${traitKey}`,
+      monoTypeArgs: [concreteTypeKey, traitKey],
+    });
+
+    vtableMap.set(key, {
+      key,
+      mangledName,
+      concreteTypeKey,
+      traitKey,
+      typeId,
+      size: layout.logicalSize,
+      align: layout.align,
+      needsDropFn,
+      needsTraceFn: needsGcTrace,
+      needsDetachFn: needsGcTrace,
+      methods,
+    });
+  }
+
+  // 收集入口种子
+  const includePub = input.includePubExports ?? false;
+  for (const file of input.files) {
+    for (const it of file.items) {
+      if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+        if (it.name === "main" || (includePub && it.vis === "pub")) {
+          enqueueFn(it, [], 0, []);
+        }
+      } else if (it.kind === "BlueprintTestBlock") {
+        queue.push({
+          kind: "test",
+          decl: it,
+          ownerTypeKey: null,
+          traitKey: null,
+          selfType: null,
+          typeEnv: new Map(),
+          typeArgs: [],
+          depth: 0,
+          chain: [`test:${it.desc}`],
+        });
+      } else if (it.kind === "BlueprintAssert") {
+        queue.push({
+          kind: "assert",
+          decl: it,
+          ownerTypeKey: null,
+          traitKey: null,
+          selfType: null,
+          typeEnv: new Map(),
+          typeArgs: [],
+          depth: 0,
+          chain: [`assert@${it.span.startLine}`],
+        });
+      } else if (includePub && it.kind === "StructDecl" && it.vis === "pub" && it.typeParams.length === 0) {
+        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], span: it.span }, new Set());
+      } else if (includePub && it.kind === "EnumDecl" && it.vis === "pub" && it.typeParams.length === 0) {
+        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], span: it.span }, new Set());
+      }
+    }
+  }
+  for (const seed of input.explicitSeeds ?? []) {
+    const fn = fnDecls.get(seed.fnName);
+    if (fn !== undefined && fn.body !== null) {
+      enqueueFn(fn, seed.typeArgs, 0, []);
+    }
+  }
+
+  function scanExpr(e: Expr, item: WorkItem): void {
+    const subTy = (t: TypeExpr): TypeExpr => substWithEnv(t, item.typeEnv, item.selfType);
+
+    // 收集节点类型与隐式擦除转换（ToDyn / ToHeapDyn）
+    if (e.ty !== undefined) {
+      const concreteTy = subTy(e.ty);
+      recordTypeInstance(concreteTy, new Set());
+    }
+    for (const c of e.coerce ?? []) {
+      if (c.kind === "ToDyn" || c.kind === "ToHeapDyn") {
+        let eraseConcrete = subTy(c.eraseTy);
+        // ToHeapDyn 的 eraseTy 保留外层 heap/gc 包装；虚表描述的是堆/GC 载荷的具体对象类型 T
+        if (c.kind === "ToHeapDyn" && eraseConcrete.kind === "TypeRef" && (eraseConcrete.ctor === "heap" || eraseConcrete.ctor === "gc")) {
+          eraseConcrete = eraseConcrete.inner;
+        }
+        recordVTable(eraseConcrete, c.trait, item.depth, item.chain);
+      }
+    }
+
+    switch (e.kind) {
+      case "LiteralExpr":
+      case "SelfExpr":
+      case "ResultExpr":
+      case "NullExpr":
+      case "ErrorExpr":
+        return;
+
+      case "IdentExpr": {
+        if (e.name === "jenny_rt_thread_enter") hasThreadEnter = true;
+        return;
+      }
+
+      case "OldExpr":
+      case "OwnExpr":
+      case "PropagateExpr":
+        scanExpr(e.inner, item);
+        return;
+
+      case "UnaryExpr":
+        scanExpr(e.operand, item);
+        return;
+
+      case "BinaryExpr": {
+        scanExpr(e.left, item);
+        scanExpr(e.right, item);
+        if ((e.op === "==" || e.op === "!=") && e.left.ty !== undefined) {
+          recordDerivedTrait("Eq", subTy(e.left.ty));
+        } else if ((e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") && e.left.ty !== undefined) {
+          recordDerivedTrait("Ord", subTy(e.left.ty));
+        }
+        return;
+      }
+
+      case "IsTestExpr": {
+        scanExpr(e.target, item);
+        // dyn 向下转型 `if d is Concrete(b)`：若模式指向具体类型且被测为 dyn，确保虚表与布局入表
+        if (e.pattern.kind === "PatternVariant" && e.target.ty !== undefined) {
+          const tgt = subTy(e.target.ty);
+          const dynInner = tgt.kind === "TypeRef" && tgt.inner.kind === "TypeDyn" ? tgt.inner : tgt.kind === "TypeDyn" ? tgt : null;
+          if (dynInner !== null) {
+            recordVTable(e.pattern.type, dynInner.target, item.depth, item.chain);
+          }
+        }
+        return;
+      }
+
+      case "DivergeExpr":
+        if (e.value !== null) scanExpr(e.value, item);
+        return;
+
+      case "CastExpr":
+        scanExpr(e.target, item);
+        return;
+
+      case "TypeQueryExpr":
+        recordTypeInstance(subTy(e.targetType), new Set());
+        return;
+
+      case "FieldExpr":
+      case "OptChainExpr": {
+        scanExpr(e.target, item);
+        if (e.target.kind === "IdentExpr" && errorDecls.has(e.target.name)) {
+          reachableErrors.add(e.target.name);
+        }
+        return;
+      }
+
+      case "IndexExpr":
+        scanExpr(e.target, item);
+        scanExpr(e.index, item);
+        return;
+
+      case "CallExpr": {
+        scanExpr(e.callee, item);
+        for (const a of e.args) scanExpr(a.value, item);
+
+        // 检测外部线程接入钩子
+        if (e.callee.kind === "IdentExpr" && e.callee.name === "jenny_rt_thread_enter") {
+          hasThreadEnter = true;
+        }
+
+        // 1. 自由函数调用
+        if (e.callee.kind === "IdentExpr") {
+          const targetFn = fnDecls.get(e.callee.name);
+          if (targetFn !== undefined && targetFn.body !== null) {
+            const rawArgs = e.inst?.call?.dictArgs ?? [];
+            const subArgs = rawArgs.map(subTy);
+            if (targetFn.typeParams.length === subArgs.length) {
+              enqueueFn(targetFn, subArgs, item.depth + 1, item.chain);
+            } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
+              throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
+            }
+          }
+        }
+
+        // 2. 方法 / 关联函数调用
+        if (e.callee.kind === "FieldExpr") {
+          const mName = e.callee.name;
+          const recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
+          const recvConcrete = recvRaw !== null ? subTy(recvRaw) : null;
+          const ownerKey = recvConcrete !== null && recvConcrete.kind === "TypeName"
+            ? nomName(recvConcrete)
+            : e.callee.target.kind === "IdentExpr"
+              ? e.callee.target.name
+              : null;
+
+          if (recvConcrete !== null) {
+            if (mName === "hash") recordDerivedTrait("Hash", recvConcrete);
+            if (mName === "eq") recordDerivedTrait("Eq", recvConcrete);
+            if (mName === "cmp") recordDerivedTrait("Ord", recvConcrete);
+            if (mName === "clone") recordDerivedTrait("Clone", recvConcrete);
+            if (mName === "default") recordDerivedTrait("Default", recvConcrete);
+          }
+
+          if (ownerKey !== null) {
+            // 先查固有 impl 方法
+            const inh = inherentMethods.get(`${ownerKey}.${mName}`)?.[0];
+            if (inh !== undefined && inh.fn.body !== null) {
+              const implEnv = new Map<string, TypeExpr>();
+              const implArgs = (e.inst?.call?.implArgs ?? (recvConcrete?.kind === "TypeName" ? lastTypeArgs(recvConcrete) : [])).map(subTy);
+              inh.impl.typeParams.forEach((tp, i) => {
+                if (implArgs[i] !== undefined) implEnv.set(tp.name, implArgs[i]!);
+              });
+              const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
+              if (inh.fn.typeParams.length === dictArgs.length) {
+                enqueueFn(inh.fn, dictArgs, item.depth + 1, item.chain, {
+                  kind: "method",
+                  ownerTypeKey: ownerKey,
+                  selfType: recvConcrete,
+                  extraEnv: implEnv,
+                });
+              }
+            } else {
+              // 再查 Trait impl（含继承的 Trait 默认方法）
+              for (const [traitKey, list] of traitImpls) {
+                const hit = list.find((x) => x.targetKey === ownerKey);
+                if (hit === undefined) continue;
+                const implFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName);
+                const traitDecl = traits.get(traitKey);
+                const defFn = implFn ?? traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
+                if (defFn !== undefined && defFn.body !== null) {
+                  const implEnv = new Map<string, TypeExpr>();
+                  const implArgs = (e.inst?.call?.implArgs ?? (recvConcrete?.kind === "TypeName" ? lastTypeArgs(recvConcrete) : [])).map(subTy);
+                  hit.impl.typeParams.forEach((tp, i) => {
+                    if (implArgs[i] !== undefined) implEnv.set(tp.name, implArgs[i]!);
+                  });
+                  const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
+                  if (defFn.typeParams.length === dictArgs.length) {
+                    enqueueFn(defFn, dictArgs, item.depth + 1, item.chain, {
+                      kind: implFn !== undefined ? "method" : "trait_default",
+                      ownerTypeKey: ownerKey,
+                      traitKey,
+                      selfType: recvConcrete,
+                      extraEnv: implEnv,
+                    });
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        }
+        return;
+      }
+
+      case "ConstructExpr": {
+        if (e.head.kind === "RecordHead") {
+          const ctorArgs = (e.inst?.ctor ?? []).map(subTy);
+          const baseTy: TypeName = ctorArgs.length > 0 && lastTypeArgs(e.head.type).length === 0
+            ? {
+                ...e.head.type,
+                segArgs: [
+                  ...e.head.type.segArgs.slice(0, -1),
+                  ctorArgs,
+                ],
+              }
+            : e.head.type;
+          recordTypeInstance(subTy(baseTy), new Set());
+        } else if (e.head.kind === "ArrayHead") {
+          scanExpr(e.head.len, item);
+          recordTypeInstance(subTy(e.head.elem), new Set());
+        }
+        if (e.init.kind === "FieldInits") {
+          for (const fi of e.init.items) scanExpr(fi.value, item);
+        } else if (e.init.kind === "PosInits") {
+          for (const it of e.init.items) scanExpr(it, item);
+        } else {
+          scanExpr(e.init.value, item);
+        }
+        return;
+      }
+
+      case "NewExpr": {
+        if (e.head.ctor === "stack") usesFrameStack = true;
+        if (e.head.ctor === "arena") usesArena = true;
+        if (e.head.ctor === "handle") usesHandle = true;
+        if (e.head.ctor === "gc") usesGc = true;
+        if (e.head.ctor === "shared") hasTlsOrShared = true;
+        for (const opt of e.options) {
+          scanExpr(opt.value, item);
+        }
+        scanExpr(e.operand, item);
+        return;
+      }
+
+      case "ArrayLitExpr":
+      case "TupleExpr":
+        for (const x of e.items) scanExpr(x, item);
+        return;
+
+      case "IfExpr":
+        scanExpr(e.cond, item);
+        scanBlock(e.then, item);
+        if (e.elseBranch !== null) {
+          if (e.elseBranch.kind === "Block") scanBlock(e.elseBranch, item);
+          else scanExpr(e.elseBranch, item);
+        }
+        return;
+
+      case "MatchExpr":
+        scanExpr(e.scrutinee, item);
+        for (const arm of e.arms) {
+          if (arm.guard !== null) scanExpr(arm.guard, item);
+          if (arm.body.kind === "Block") scanBlock(arm.body, item);
+          else scanExpr(arm.body, item);
+        }
+        return;
+
+      case "CatchExpr":
+        scanExpr(e.inner, item);
+        if (e.body.kind === "Block") scanBlock(e.body, item);
+        else scanExpr(e.body, item);
+        return;
+
+      case "ClosureExpr":
+        for (const cap of e.captures) {
+          if (cap.init !== null) scanExpr(cap.init, item);
+        }
+        for (const p of e.params) {
+          if (p.type !== null) recordTypeInstance(subTy(p.type), new Set());
+        }
+        if (e.ret !== null) recordTypeInstance(subTy(e.ret.type), new Set());
+        if (e.body.kind === "Block") scanBlock(e.body, item);
+        else scanExpr(e.body, item);
+        return;
+
+      case "AwaitExpr":
+        hasAsyncOrConcurrency = true;
+        scanExpr(e.inner, item);
+        return;
+
+      case "SpinExpr":
+        if (e.cond !== null) scanExpr(e.cond, item);
+        scanBlock(e.then, item);
+        if (e.elseBranch !== null) scanBlock(e.elseBranch, item);
+        return;
+    }
+  }
+
+  function scanStmt(s: Stmt, item: WorkItem): void {
+    const subTy = (t: TypeExpr): TypeExpr => substWithEnv(t, item.typeEnv, item.selfType);
+    switch (s.kind) {
+      case "AnnotatedStmt":
+        scanStmt(s.stmt, item);
+        return;
+      case "ValStmt":
+      case "VarStmt":
+        if (s.typeAnn !== null) recordTypeInstance(subTy(s.typeAnn), new Set());
+        scanExpr(s.value, item);
+        return;
+      case "AssignStmt":
+        for (const seg of s.target.path) {
+          if (seg.kind === "index") scanExpr(seg.index, item);
+        }
+        scanExpr(s.value, item);
+        return;
+      case "GuardStmt":
+        scanExpr(s.cond, item);
+        scanBlock(s.elseBlock, item);
+        return;
+      case "WhileStmt":
+        scanExpr(s.cond, item);
+        scanBlock(s.body, item);
+        return;
+      case "ForStmt":
+        scanExpr(s.iter, item);
+        scanBlock(s.body, item);
+        return;
+      case "ReturnStmt":
+        if (s.value !== null) scanExpr(s.value, item);
+        return;
+      case "RaiseStmt":
+      case "YieldStmt":
+        scanExpr(s.value, item);
+        return;
+      case "BreakStmt":
+      case "ContinueStmt":
+        return;
+      case "MaskStmt":
+      case "UncheckStmt":
+        scanBlock(s.body, item);
+        return;
+      case "RcheckStmt":
+        usesHandle = true;
+        scanBlock(s.body, item);
+        return;
+      case "DropStmt":
+        scanExpr(s.target, item);
+        return;
+      case "ExprStmt":
+        scanExpr(s.expr, item);
+        return;
+    }
+  }
+
+  function scanBlock(block: Block, item: WorkItem): void {
+    for (const s of block.stmts) scanStmt(s, item);
+    if (block.tail !== null) scanExpr(block.tail, item);
+  }
+
+  // 主迭代 BFS 工作循环（严禁递归调用）
+  let head = 0;
+  while (head < queue.length) {
+    const item = queue[head++]!;
+    if (item.decl.kind === "FnDecl") {
+      const subTy = (t: TypeExpr): TypeExpr => substWithEnv(t, item.typeEnv, item.selfType);
+      for (const p of item.decl.params) {
+        if (p.type !== null) recordTypeInstance(subTy(p.type), new Set());
+      }
+      if (item.decl.ret !== null) {
+        recordTypeInstance(subTy(item.decl.ret.type), new Set());
+        if (item.decl.ret.error?.kind === "ErrorSingle") reachableErrors.add(nomName(item.decl.ret.error.target));
+        else if (item.decl.ret.error?.kind === "ErrorUnion") {
+          for (const et of item.decl.ret.error.targets) reachableErrors.add(nomName(et));
+        }
+      }
+      if (item.decl.body !== null) scanBlock(item.decl.body, item);
+    } else if (item.decl.kind === "BlueprintTestBlock") {
+      scanBlock(item.decl.body, item);
+    } else {
+      scanExpr(item.decl.expr, item);
+    }
+  }
+
+  // 收集可达错误变体并构建按 u64 升序排列的 __jn_error_registry（FC-13 碰撞失败关闭）
+  const errorRegistry = buildErrorRegistry(reachableErrors, errorDecls, input.query.pkgRootId);
+
+  return {
+    ptrBytes: layoutRegistry.ptrBytes,
+    fns: [...fnMap.values()],
+    structs: [...structMap.values()],
+    enums: [...enumMap.values()],
+    derivedTraits: [...derivedMap.values()],
+    vtables: [...vtableMap.values()],
+    errorRegistry,
+    layouts: layoutRegistry.allInTopoOrder(),
+    usage: {
+      usesFrameStack,
+      usesArena,
+      usesHandle,
+      usesGc,
+      hasExportC,
+      hasImportC,
+      hasThreadEnter,
+      hasAsyncOrConcurrency,
+      hasTlsOrShared,
+    },
+  };
+}
+
+/**
+ * 构建 __jn_error_registry 升序表并执行零碰撞校验（FC-13，对齐 R04 §1.1 & runtime/c99/rt_core.c）。
+ * 导出供单测验证碰撞失败关闭分支。
+ */
+export function buildErrorRegistry(
+  reachableNames: ReadonlySet<string>,
+  userErrors: ReadonlyMap<string, { readonly modKey: string; readonly decl: ErrorDecl }>,
+  pkgRootId?: string,
+  codeOf: (normTypeKey: string, variantName: string) => bigint = computeTypeId64,
+): ErrorRegistryEntry[] {
+  const byCode = new Map<bigint, ErrorRegistryEntry>();
+  const addEntry = (entry: ErrorRegistryEntry): void => {
+    const prev = byCode.get(entry.code);
+    if (prev !== undefined) {
+      if (prev.qualifiedName === entry.qualifiedName && prev.variantName === entry.variantName) return;
+      throw new LowerUnsupportedError(
+        "ERROR_CODE_COLLISION",
+        `错误变体 64 位错误码碰撞（0x${entry.code.toString(16)}）：\`${prev.qualifiedName}.${prev.variantName}\` 与 \`${entry.qualifiedName}.${entry.variantName}\``,
+      );
+    }
+    byCode.set(entry.code, entry);
+  };
+
+  for (const name of [...reachableNames].sort()) {
+    const builtin = BUILTIN_ERRORS_ALL.find((e) => e.name === name);
+    if (builtin !== undefined) {
+      const normTypeKey = `builtin.${builtin.name}`;
+      for (const v of builtin.variants) {
+        addEntry({
+          code: codeOf(normTypeKey, v),
+          normTypeKey,
+          qualifiedName: normTypeKey,
+          variantName: v,
+          declaredMessage: null,
+          isBuiltin: true,
+        });
+      }
+      continue;
+    }
+    const user = userErrors.get(name);
+    if (user !== undefined) {
+      const normMod = user.modKey === "<main>"
+        ? "<main>"
+        : user.modKey.includes("::")
+          ? hashModKey(user.modKey, pkgRootId)
+          : user.modKey;
+      const normTypeKey = normMod === "<main>" ? user.decl.name : `${normMod}.${user.decl.name}`;
+      for (const v of user.decl.variants) {
+        addEntry({
+          code: codeOf(normTypeKey, v.name),
+          normTypeKey,
+          qualifiedName: normTypeKey,
+          variantName: v.name,
+          declaredMessage: v.message,
+          isBuiltin: false,
+        });
+      }
+    }
+  }
+
+  return [...byCode.values()].sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+}
+
+/**
+ * 机械判定 jenny_build_cfg.h 全部 7 项物理裁剪宏 + 诊断宏（P-12 v2.2 §4 & R-2=A，FC-14）。
+ * 注：除 P-12 v2.2 §4 明文触发源（staticlib/cdylib、@export_c、extern("C") fn、jenny_rt_thread_enter、v0.4 并发）
+ * 与交接单要求（@tls/shared）外，对 `ImportCDecl` 亦做偏保守失败关闭置 0（本单自定保守扩展，非 P-12 原文）。
+ */
+export function analyzeBuildCfg(usage: MonoUsageFlags, opts: BuildCfgOptions = {}): BuildCfgMacros {
+  const target = opts.buildTarget ?? "bin";
+  const gcPolicy = opts.gcPolicy ?? "cyclic";
+  if (gcPolicy !== "cyclic" && gcPolicy !== "rc_only" && gcPolicy !== "forbid") {
+    throw new LowerUnsupportedError("INVALID_GC_POLICY", `未知 gc_policy 档位：\`${String(gcPolicy)}\``);
+  }
+  const release = opts.release ?? false;
+
+  const multiThreadReasons: string[] = [];
+  if (target === "staticlib" || target === "cdylib") multiThreadReasons.push(`buildTarget=${target}`);
+  if (usage.hasExportC) multiThreadReasons.push("@export_c");
+  if (usage.hasImportC) multiThreadReasons.push("ImportCDecl(conservative)");
+  if (usage.hasThreadEnter) multiThreadReasons.push("jenny_rt_thread_enter");
+  if (usage.hasAsyncOrConcurrency) multiThreadReasons.push("v0.4_concurrency");
+  if (usage.hasTlsOrShared) multiThreadReasons.push("@tls_or_shared");
+  if (opts.forceSingleThreaded === false) multiThreadReasons.push("explicit_override_0");
+
+  const singleThreaded: 0 | 1 = multiThreadReasons.length === 0 ? 1 : 0;
+
+  let gcMode: 0 | 1 | 2 | 3;
+  if (gcPolicy === "forbid" || !usage.usesGc) {
+    gcMode = 0;
+  } else if (gcPolicy === "rc_only") {
+    gcMode = release ? 1 : 2;
+  } else {
+    gcMode = 3;
+  }
+
+  return {
+    JENNY_RT_SINGLE_THREADED: singleThreaded,
+    JENNY_RT_ENABLE_FIBER: 0,
+    JENNY_RT_ENABLE_FRAME_STACK: usage.usesFrameStack ? 1 : 0,
+    JENNY_RT_ENABLE_ARENA: usage.usesArena ? 1 : 0,
+    JENNY_RT_ENABLE_HANDLE: usage.usesHandle ? 1 : 0,
+    JENNY_RT_GC_MODE: gcMode,
+    JENNY_RT_AUDIT_GC: gcMode === 3 && opts.auditGc === true ? 1 : 0,
+    JENNY_RT_GOLDEN_STREAM: opts.goldenStream === true ? 1 : 0,
+    JENNY_RT_AUDIT_ALLOC: opts.auditAlloc === true ? 1 : 0,
+    multiThreadReasons,
+  };
+}
+
+/**
+ * 渲染确定性、零时间戳的 `jenny_build_cfg.h` 头文件文本（可直接被 `runtime/c99/rt_config.h` 包含，支持内容哈希缓存）。
+ */
+export function renderBuildCfgHeader(cfg: BuildCfgMacros): string {
+  return [
+    `#ifndef JENNY_BUILD_CFG_H`,
+    `#define JENNY_BUILD_CFG_H`,
+    ``,
+    `/* Auto-generated by compiler/src/backend/lower/mono.ts (P-12 v2.2 §4) */`,
+    `#define JENNY_RT_SINGLE_THREADED    ${cfg.JENNY_RT_SINGLE_THREADED}`,
+    `#define JENNY_RT_ENABLE_FIBER       ${cfg.JENNY_RT_ENABLE_FIBER}`,
+    `#define JENNY_RT_ENABLE_FRAME_STACK ${cfg.JENNY_RT_ENABLE_FRAME_STACK}`,
+    `#define JENNY_RT_ENABLE_ARENA       ${cfg.JENNY_RT_ENABLE_ARENA}`,
+    `#define JENNY_RT_ENABLE_HANDLE      ${cfg.JENNY_RT_ENABLE_HANDLE}`,
+    `#define JENNY_RT_GC_MODE            ${cfg.JENNY_RT_GC_MODE}`,
+    `#define JENNY_RT_AUDIT_GC           ${cfg.JENNY_RT_AUDIT_GC}`,
+    `#define JENNY_RT_GOLDEN_STREAM      ${cfg.JENNY_RT_GOLDEN_STREAM}`,
+    `#define JENNY_RT_AUDIT_ALLOC        ${cfg.JENNY_RT_AUDIT_ALLOC}`,
+    ``,
+    `#endif /* JENNY_BUILD_CFG_H */`,
+    ``,
+  ].join("\n");
+}

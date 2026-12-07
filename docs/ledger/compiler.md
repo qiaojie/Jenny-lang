@@ -68,7 +68,7 @@
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
-| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
+| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 已修，待独立验收 | `T-20261207-c99-0-abi-lower`（`C99-0` 收敛至 `src/sema/drop_eff.ts`） |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
@@ -840,6 +840,7 @@
 - **修法 / 关闭条件**：后端清债时以 `core/04` §5.4 的 `DropEff` 分解为唯一口径收敛为一个入口，另两处改为读它
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
 
 ### D344
 
@@ -853,6 +854,7 @@
 - **修法 / 关闭条件**：按“持有方到直接依赖”的边求授予（沿导入链找到 `A` 的直接依赖），补跨三包语料
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
 
 ### D345
 
@@ -866,6 +868,7 @@
 - **修法 / 关闭条件**：实现 `.jnsum` 蓝图摘要差分时把 `typeDropEff` 纳入，补“私有成员钩子效果变化 → 公开类型摘要变化”用例
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - → **已修，待独立验收**（2026-12-07 `agy-code` 随 `T-20261207-c99-0-abi-lower` / `C99-0` 新建中立单源 `compiler/src/sema/drop_eff.ts`，将 `verify/effect_inferencer.ts`、`verify/ownership_checker.ts`（保留 `structuralUserDrop` 投影确保 `E0202` 5 类语句临时值触发集不缩窄）、`backend/lower/gc_roots.ts` 与新增 `backend/lower/cleanup.ts` 四方统一收口至单一 `R04 §5.4` `DropEff` 分解入口，并纳入 `E43` 规则 8 反向依赖守卫与 `E49` T04 回归锁）
 
 ### D350
 
