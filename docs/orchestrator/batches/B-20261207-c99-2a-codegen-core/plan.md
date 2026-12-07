@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261207-c99-2a-codegen-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(... | 低 | 已处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
 | P02 | T-20261207-c99-2a-codegen-core | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求五维留出探针并与 jrt 对拍，但仓库还没有 C99 对 jrt 的逐函数差分 | 低 | 已处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
 | P03 | T-20261207-c99-2a-codegen-core | 验收线退回（含健全性缺陷 1 个，自主返工）：F1：负号作用于整数字面量时按常量折叠，i8/i16/i32/i64 最小值字面量（初值、实参、返回值）不再误报  | 高 | 已处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
-| P04 | T-20261207-c99-2a-codegen-core | C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未：T-20261207-c99-2a-c | 高 | 待处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
+| P04 | T-20261207-c99-2a-codegen-core | C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未：T-20261207-c99-2a-c | 高 | 已处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -126,6 +126,12 @@
 - **做了什么**：已按决策 Q1（选 A）从根因修完 bool? 空位哨兵的 C11 未定义行为（R1）：把 bool? 的 C 承载类型从 bool 改为等价 1 字节的 uint8_t（合法取值 0/1/2），彻底删掉往 _Bool 里写 2 的危险 helper，并在读写与 Hash/Eq/Clone 合成处统一做 uint8_t 与 bool 互转。同时在 core_tests 新增了覆盖 jrt 对拍、clang --release（-O2）和 ASan+UBSan 的 bool? 回归锁（13/13 全绿），复核留出探针 h13/h15–h18 全部 30 个函数在 -O2 与 UBSan 下均零告警、零泄漏且与 jrt 完全一致，主控 verify（49/49）已过，可进入最终验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m33s · 测试耗时 7m39s · Token 103.6k（in 81.9k / out 21.8k / think 8.2k / cache 8.84M） · 4 轮
 - **相关产出**：提交 `e2baab90` · [docs/log/tasks/T-20261207-c99-2a-codegen-core.md](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 12：主控预检（复用上一轮回归结果）（2026-12-07 17:32:14 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 9c5921c1 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261207-c99-2a-codegen-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `c1934260`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,8 +139,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h15m（Agent 2h32m + 测试 43m42s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h16m（Agent 2h32m + 测试 43m58s）
 - **累计 Token 与费用**：agy 2.67M · claude 24.06M ($10.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
 - **需你留意的任务事项（共 6 项）**：

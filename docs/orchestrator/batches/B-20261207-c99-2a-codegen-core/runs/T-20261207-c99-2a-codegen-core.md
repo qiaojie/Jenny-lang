@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：4598b4d5
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h15m（Agent 2h32m + 测试 43m42s）；消耗：agy 2.67M · claude 24.06M ($10.16)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：c1934260
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h16m（Agent 2h32m + 测试 43m58s）；消耗：agy 2.67M · claude 24.06M ($10.16)
 
 ## 状态迁移
 
@@ -24,14 +24,15 @@
 | 2026-12-07 17:10:46 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md |
 | 2026-12-07 17:15:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 | 2026-12-07 17:31:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e2baab90 |
+| 2026-12-07 17:32:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2a-codegen-core |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m14s · regress 5m24s · regress --catalog 0s；合计 7m38s
 - verify：通过 @9c5921c1（第 1 次，458.9s；regress 49/49）
-- 预检分步耗时：preflight 17s · regress --catalog 0s；合计 18s
-- preflight：退出码 0；regress 49/49（复用 041c5a6c）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 15s · regress --catalog 0s；合计 16s
+- preflight：退出码 0；regress 49/49（复用 9c5921c1）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m39s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 33s · fuzz --gc-fault 21s；合计 2m36s
 - patch_census：| 合计 | 78 | 29 | 5 | 243（+1） | 121 | 47 | 12 |
 - impact_scan：可比 8512 个，预测外 0 处
