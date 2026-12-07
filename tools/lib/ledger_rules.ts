@@ -40,16 +40,16 @@ interface ParsedLedgerDoc {
   readonly hasDetailSection: boolean;
 }
 
-const TABLE_ID_RE = /^\|\s*(?:\[\*\*([A-Z]{1,3}\d+)\*\*\]\([^)]*\)|\*\*([A-Z]{1,3}\d+)\*\*)\s*\|/;
-const CARD_HEAD_RE = /^###\s+([A-Z]{1,3}\d+)(?:$|\s|[:：])/;
+const TABLE_ID_RE = /^\|\s*(?:\[\*\*([A-Z]{1,3}-?\d+)\*\*\]\([^)]*\)|\*\*([A-Z]{1,3}-?\d+)\*\*)\s*\|/;
+const CARD_HEAD_RE = /^###\s+([A-Z]{1,3}-?\d+)(?:$|\s|[:：])/;
 const TRACE_HEAD_RE = /^-\s+\*\*状态轨迹\*\*\s*[：:]\s*(.*)$/;
 export const FENCE_RE = /^[ \t]*(`{3,}|~{3,})/;
 
 /**
  * 解析台账文档，同时支持两种形态：
- * 1. 卡片模式（`compiler.md`、`compiler_archive.md`：`## 总览` 精简表 + `## 条目详情` 下的 `### <ID>` 卡片）：
+ * 1. 卡片模式（`compiler.md`、`compiler_archive.md`、`spec_gap_ledger.md`、`spec_gap_ledger_archive.md`：`## 总览` 精简表 + `## 条目详情` 下的 `### <ID>` 卡片）：
  *    以卡片内 `- **状态轨迹**：` 下的列表项为只追加真值源，总览表的短状态 / 排期允许更新；
- * 2. 纯表格模式（`spec_gap_ledger.md`、`## 临时措施` 等）：
+ * 2. 纯表格模式（`## 临时措施` 等）：
  *    以 `| **<ID>** | ... | <状态> |` 表格行最后一列为只追加真值源。
  */
 function parseLedgerDocument(text: string): ParsedLedgerDoc {
