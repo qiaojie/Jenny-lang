@@ -1,0 +1,64 @@
+# 批次 `B-20261207-c99-2a-codegen-core` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+（暂无）
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+（暂无）
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：`C99-0`（物理布局/ABI/清理/单态化底座）与 `C99-1`（`libjenny_rt v1` 纯 C 运行时）均已验收合入。本批次启动 **`C99-2a`**，首次打通从 Jenny 源码到真正可执行 32/64 位原生二进制的端到端链路，并顺带为 `C99-0` 已消除根因的 🔴 Major **`D398`** 补齐回归锁验收关闭（让全仓开放 🔴 Major 再次归 0）。
+- **本单具体做什么（4 项核心交付，零规范变更）**：
+  1. **补齐 🔴 `D398` 跨包同名异源布局回归锁**：在 `E49` 补充结构体与枚举的跨包同名异源 `sizeof`/`alignof` 回归锁，验收关闭 `D398`。
+  2. **核心同步代码生成器 `compiler/src/backend/c99/`（受 `E43` R7 与 `E37` 严守）**：直接消费 `C99-0` 的 `layout`/`abi`/`cleanup`/`mono` 四大底座，生成完整 C99/C11 零 UB 代码——覆盖标量算术溢出/除零/`uncheck`、控制流、全套 `match`/`is`（含结构体记录模式）、三层错误通道（`T ! E`/`?`/`catch`/`AnyError`）、契约 `requires`/`ensures`/`old(...)`/`invariant`、`String`/`str`/`literal`（`.rodata` 预填 `P-40` `u32` 哈希）、切片/`Vec`/`SlotBuf`/`SlotPut`/`heap`、泛型单态化/常量泛型/类型集/自动合成特征（`Eq`/`Ord`/`Hash` 与 `jrt` 逐位一致）、`dyn`/`mut dyn`/`heap dyn` 6 槽虚表与向下转型、栈闭包/`heap fn`，以及 `jn_cleanup_frame_t` 清理链与构造中途失败逆序析构；遇四类高级存储域（归 `C99-2b`）一律失败关闭。
+  3. **原生编译驱动、静态库缓存与 CLI 贯通**：在 `driver.ts` + `jenny_cli.ts` 接入 `jenny build`、`jenny run --backend=c99`、`jenny test --backend=c99`（保留默认 `--backend=js` 不变），打通 `--cc`/`JENNY_CC`、`--target-bits=32|64`（贯通前端 `targetPtrBytes`）、`--release`、`--dump-lower`、`--emit-c`（含 `#line` 与 `--no-line-directives`）、`--rt-audit=alloc`、`--sanitize=asan,ubsan[,lsan]` 以及 `.jenny-cache/rt/<cfg_hash>/libjenny_rt.a` 静态库缓存。
+  4. **端到端原生验证套件 `compiler/tests/c99/core_tests.ts`（并入 `E49` 常驻护航）**：全正例经 `jenny check` 零诊断前置校验，与 `jrt` 100% 一致，全程 `JENNY_RT_AUDIT_ALLOC=1` 断言 `live_allocs == 0`，覆盖 64 位、真 32 位（`-m32`）与 Linux `ASan+UBSan` 0 报错（`E50` 编号保留给 `C99-3` `c99_diff.ts`）。
+- **明确不做什么**：不改现行规范卷与四大真值源；不做四类高级存储域（`new stack`、`BumpArena`/`arena`、`handle`/`rcheck`、双模式 `gc`）与多模块 `.jni → .h` 增量防火墙（留给下一单 `C99-2b`，本单定型 `backend/c99/` 真实结构后再精准起草 `C99-2b`）；不修 `jrt` `D79`/`D138`（归 `C99-2b`）；不做全量 `c99_diff.ts`（归 `C99-3`）。
+- **开跑前置**：请审阅本节并推送本批起草提交至 `origin/develop` 后，执行 `node tools/orchestrator.ts run B-20261207-c99-2a-codegen-core`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+*尚未产生结果。*
+<!-- ORCH:END:human_summary -->
