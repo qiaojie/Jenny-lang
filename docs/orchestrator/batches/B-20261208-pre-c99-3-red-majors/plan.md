@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
+| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-pre-c99-3-red-majors | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】任务日志 §2.1 给的检索口径（grep '"ImplDecl"'，排除生成物后 23 | 低 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
-| P02 | T-20261208-pre-c99-3-red-majors | R1（缺触点，D396）：在 §2.2 触点矩阵和 §3.1 项 4 补入以下 ImplDecl 消费点，逐条写明“改”或“不改及理由”：① resolve/r | 高 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
+| P02 | T-20261208-pre-c99-3-red-majors | R1（缺触点，D396）：在 §2.2 触点矩阵和 §3.1 项 4 补入以下 ImplDecl 消费点，逐条写明“改”或“不改及理由”：① resolve/r | 高 | 待处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -76,6 +76,12 @@
 - **做了什么**：本轮已按验收线首轮核对意见完成第 0 步设计卡修订：把遗漏的五处别名实现触点（关联常量解析与校验、Arena 检查消除器、GC 环图与签名摘要）逐条核实并纳入方案，理清了 Arena 检查消除器在不违反导入禁令下复用同一展开回调并失败关闭的边界，补充了对应的三条防线与端到端回归用例。同时吸收了验收线关于 14 算符全集、只读形参守卫、收窄枚举比较安全点、以及同步修订两卷规范措辞的全部口径补充。修订版已提交入库，交由验收线复核放行后即可开始编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m14s · 测试耗时 0s · Token 90.8k（in 60.3k / out 30.5k / think 9.7k / cache 4.36M） · 2 轮
 - **相关产出**：提交 `5f6f2af0` · [docs/log/tasks/T-20261208-pre-c99-3-red-majors.md](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-08 03:15:16 +09:00）
+
+- **做了什么**：实施方按上一轮意见把漏掉的 5 处代码全部补进了方案：关联常量、常量校验、jrt 的 Arena 检查消除、GC 环分析和签名摘要，现在都会先展开别名、再按真实类型处理。jrt 的 Arena 检查消除模块不能引用语义层代码，这一点改为复用已有的回调，拿不准时一律不消除检查。我核对了这几处说法，与代码一致，可以进入编码。还有一个提醒：方案把“哪些 == 比较可能执行用户代码”的判断收窄了，以减少无谓开销；我要求遇到信息不全的情况一律按“可能执行”保守处理，免得收窄后漏登记 GC 根。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 48s · 测试耗时 0s · Token 839.0k（in 10 / out 4.2k / think 1.6k / cache 781.4k） · $0.67 · 6 轮
+- **相关产出**：提交 `62eb749b` · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,9 +89,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-pre-c99-3-red-majors · C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 27m30s（Agent 27m30s + 测试 0s）
-- **累计 Token 与费用**：agy 590.3k · claude 3.17M ($2.16)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 28m18s（Agent 28m18s + 测试 0s）
+- **累计 Token 与费用**：agy 590.3k · claude 4.01M ($2.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [详细流水](runs/T-20261208-pre-c99-3-red-majors.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
