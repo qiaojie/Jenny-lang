@@ -1,0 +1,39 @@
+```jenny_decl
+pub error CalcErr { Neg, TooBig(i64) }
+pub struct Counter {
+    pub n: i64
+    invariant self.n >= 0
+}
+pub fn sq(x: i64) -> i64
+    requires x < 1000000
+    ensures result >= 0
+pub fn safe_root(x: i64) -> i64 ! CalcErr
+pub fn bump(mut c: Counter, by: i64)
+    ensures c.n == old(c.n) + by
+pub fn mk(n: i64) -> Counter
+```
+
+```jenny_test
+sq(3) => 9
+sq(-4) => 16
+safe_root(-1) => err(CalcErr.Neg)
+safe_root(200) => err(CalcErr.TooBig)
+safe_root(49) => 7
+test "counter bump" {
+    var c: Counter = mk(2)
+    bump(mut c, 5)
+    assert(c.n == 7)
+}
+test "contract violation inside" {
+    val y: i64 = sq(2000000)
+    assert(y > 0)
+}
+test "invariant violation" {
+    var c: Counter = mk(1)
+    bump(mut c, -5)
+}
+test "overflow fault" {
+    val y: i64 = sq(999999) * 999999999
+    assert(y > 0)
+}
+```

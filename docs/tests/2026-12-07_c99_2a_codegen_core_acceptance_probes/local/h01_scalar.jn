@@ -1,0 +1,108 @@
+fn p_i8_ovf() -> i64 {
+    val a: i8 = 127
+    val b: i8 = a + 1
+    return b.as<i64>()
+}
+fn p_u8_underflow() -> i64 {
+    val a: u8 = 0
+    val b: u8 = a - 1
+    return b.as<i64>()
+}
+fn p_i32_min_div() -> i64 {
+    val a: i32 = -2147483648
+    val b: i32 = -1
+    return (a / b).as<i64>()
+}
+fn p_i32_min_rem() -> i64 {
+    val a: i32 = -2147483648
+    val b: i32 = -1
+    return (a % b).as<i64>()
+}
+fn p_i64_neg_min() -> i64 {
+    val a: i64 = -9223372036854775807 - 1
+    return -a
+}
+fn p_shl_63() -> i64 {
+    val a: i64 = 1
+    return a << 63
+}
+fn p_shl_64() -> i64 {
+    val a: i64 = 1
+    val s: i64 = 64
+    return a << s
+}
+fn p_shr_neg() -> i64 {
+    val a: i64 = -17
+    return a >> 2
+}
+fn p_shl_neg_lhs() -> i64 {
+    val a: i64 = -3
+    return a << 4
+}
+fn p_i16_mul() -> i64 {
+    val a: i16 = 300
+    val b: i16 = 200
+    return (a * b).as<i64>()
+}
+fn p_wrapping() -> i64 {
+    val a: i8 = 127
+    val b: u8 = 250
+    return a.wrapping_add(5).as<i64>() * 1000 + b.wrapping_add(10).as<i64>()
+}
+fn p_saturating() -> i64 {
+    val a: i16 = -32000
+    return a.saturating_sub(1000).as<i64>()
+}
+fn p_checked() -> i64 {
+    val a: i32 = 2147483647
+    val r: i32? = a.checked_add(1)
+    val s: i32? = a.checked_sub(1)
+    var out: i64 = 0
+    if r == null { out += 1 }
+    if s is some(v) { out += v.as<i64>() }
+    return out
+}
+fn p_rem_neg() -> i64 {
+    val a: i64 = -7
+    val b: i64 = 3
+    return (a % b) * 100 + (a / b)
+}
+fn p_div_zero() -> i64 {
+    val a: i64 = 5
+    val b: i64 = 0
+    return a / b
+}
+fn p_as_narrow() -> i64 {
+    val a: i64 = 300
+    return a.as<u8>().as<i64>()
+}
+fn p_as_neg_to_unsigned() -> i64 {
+    val a: i64 = -1
+    return a.as<u32>().as<i64>()
+}
+fn p_u64_big() -> i64 {
+    val a: u64 = 18446744073709551615
+    return (a / 3).as<i64>()
+}
+fn p_u64_to_i64() -> i64 {
+    val a: u64 = 18446744073709551615
+    return a.as<i64>()
+}
+fn p_bits() -> i64 {
+    val a: u32 = 0x00F0
+    return a.count_ones().as<i64>() * 10000 + a.leading_zeros().as<i64>() * 100 + a.trailing_zeros().as<i64>()
+}
+fn p_rotate() -> i64 {
+    val a: u8 = 0x81
+    return a.rotate_left(1).as<i64>()
+}
+fn p_compound_ovf() -> i64 {
+    var a: i32 = 2147483600
+    a += 100
+    return a.as<i64>()
+}
+fn p_unary_neg_i8() -> i64 {
+    val a: i8 = -128
+    val b: i8 = -a
+    return b.as<i64>()
+}

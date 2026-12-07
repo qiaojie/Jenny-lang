@@ -161,3 +161,11 @@
   - 台账 `docs/ledger/compiler.md`：`D398` 已更新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`；
   - 详见任务日志 [`docs/log/tasks/T-20261207-c99-2a-codegen-core.md`](../log/tasks/T-20261207-c99-2a-codegen-core.md)。
 
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线**：`claude-acceptance`，2026-12-07；验收对象 `92b7df22`；报告 [`2026-12-07_c99_2a_codegen_core_acceptance.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance.md)，留出探针 [`2026-12-07_c99_2a_codegen_core_acceptance_probes/`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)
+- **门禁**：主控事实块全绿（regress 49/49、impact_scan 0 预测外、fuzz `423328001`/`423328002` 0/0）；core_tests 复跑 11/11
+- **退回原因**：留出探针逐函数与 jrt 对拍发现 12 处缺陷，全部是本单新增 C99 代码引入。主要有：整数最小值字面量运行期误报 `INTEGER_OVERFLOW`（F1）；栈闭包 `own` 捕获泄漏（F2，计 1 个内存健全性缺陷）；用户类型关联函数 `T.f()` 调用（F3）、泛型 impl 方法与常量泛型取值（F4）整体不可用；`Ordering` 模式、字符串区间下标重名、`i64?` 包装、`Vec<heap fn>` Clone 等 C 编译失败（F5–F8）；`LowerUnsupportedError` 未被 CLI 捕获，直接打印原始堆栈（F9）；浮点 `to_string` 与 jrt 不一致（F10）；`--all` 遇首个故障即中止（F11）；撤回 `MIN/-1` 检查后 core_tests 仍全绿（F12）。返工清单见报告 §7
+- **D398**：回归锁经撤回变异确认有效（T08 精准变红），因本单整体退回，台账本轮不追加“已验收”

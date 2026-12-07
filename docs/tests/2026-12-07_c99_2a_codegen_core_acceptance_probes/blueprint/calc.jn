@@ -1,0 +1,10 @@
+pub fn sq(x: i64) -> i64 { return x * x }
+pub fn safe_root(x: i64) -> i64 ! CalcErr {
+    if x < 0 { raise CalcErr.Neg }
+    if x > 100 { raise CalcErr.TooBig(x) }
+    var r: i64 = 0
+    while (r + 1) * (r + 1) <= x { r += 1 }
+    return r
+}
+pub fn bump(mut c: Counter, by: i64) { c.n += by }
+pub fn mk(n: i64) -> Counter { return Counter { n: n } }
