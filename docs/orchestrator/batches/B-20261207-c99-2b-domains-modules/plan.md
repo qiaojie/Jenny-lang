@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261207-c99-2b-domains-modules | claude 撞上额度上限（You've hit your 5-hour limit · resets 6:10pm (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
-| P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -97,6 +97,12 @@
 - **做了什么**：C99-2b 的四类高级同步存储域（栈数组、区域分配器、句柄表与双模式 GC）、多模块 .jni→.h 头文件防火墙，以及 jrt 结构体记录模式（D79/D138）已全部落地，回归 49/49、跨后端对拍 3193×5 零差异、新种子 257757000 模糊测试零健全性缺陷，5 项撤回变异均成功打红。上一轮预检因替换 docs/ledger/compiler.md 时误将 D79 的状态轨迹串写进 D46/D76/D78 而未通过第 7 项；现已精确还原 D46/D76/D78（仅保留 D79/D138 的状态追加），且复跑 preflight 第 1~5、7 项全部通过（代码提交 41bf339e 未再改动，可直接复用已通过的验证回执）。当前分支已就绪，请转独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m25s · 测试耗时 0s · Token 58.3k（in 50.0k / out 8.2k / think 2.4k / cache 720.4k） · 3 轮
 - **相关产出**：提交 `33ea4736` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 7：主控预检与全量回归（2026-12-07 20:09:33 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m56s
+- **相关产出**：提交 `13aa280d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -104,8 +110,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h4m（Agent 1h42m + 测试 22m3s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h9m（Agent 1h42m + 测试 26m59s）
 - **累计 Token 与费用**：agy 1.78M · claude 2.73M ($1.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 8 项）**：

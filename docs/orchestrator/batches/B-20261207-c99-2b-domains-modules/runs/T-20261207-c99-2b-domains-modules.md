@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：f8a36b2a
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h4m（Agent 1h42m + 测试 22m3s）；消耗：agy 1.78M · claude 2.73M ($1.85)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：13aa280d
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h9m（Agent 1h42m + 测试 26m59s）；消耗：agy 1.78M · claude 2.73M ($1.85)
 
 ## 状态迁移
 
@@ -19,13 +19,14 @@
 | 2026-12-07 20:01:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ab14925f |
 | 2026-12-07 20:02:00 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-07 20:04:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 33ea4736 |
+| 2026-12-07 20:09:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m53s · regress 4m54s · regress --catalog 0s；合计 6m47s
 - verify：通过 @41bf339e（第 3 次，407.5s；regress 49/49）
-- 预检分步耗时：preflight 13s；合计 13s
-- preflight：退出码 1
+- 预检分步耗时：preflight 13s · regress 4m43s · regress --catalog 0s；合计 4m56s
+- preflight：退出码 0；regress 49/49；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
