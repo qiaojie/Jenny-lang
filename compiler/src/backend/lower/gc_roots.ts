@@ -35,6 +35,10 @@ import { isStrongGc } from "../../core/gc_type.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { BoundAliasContext } from "../../sema/bound_alias.ts";
 import { isViewType, needsDropType } from "../../sema/predicates.ts";
+import {
+  buildLowerDropEffEnv,
+  hasTransitiveUserDrop as semaHasTransitiveUserDrop,
+} from "../../sema/drop_eff.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
@@ -185,75 +189,14 @@ function isDirectStrongGc(
   return false;
 }
 
-/** 判定类型是否直接或传递性带有用户定义 drop 钩子（用于识别第 ⑳ 格析构安全点，对齐 ownership_checker.ts:2757 containsUserDrop） */
+/** 判定类型是否直接或传递性带有用户定义 drop 钩子（委托 sema/drop_eff.ts 单一权威入口，关闭 D343） */
 function hasTransitiveUserDrop(
   ty: TypeExpr | null,
   input: Pick<RootsLoweringInput, "structs" | "enums" | "rawTypeAliases" | "hasUserDrop">,
   selfTy: TypeExpr | null,
-  seen: Set<string> = new Set(),
 ): boolean {
   if (ty === null) return false;
-  const r = expandAliasWithMap(substSelfType(ty, selfTy), input.rawTypeAliases);
-  switch (r.kind) {
-    case "TypeNullable":
-      return hasTransitiveUserDrop(r.inner, input, null, seen);
-    case "TypeRef":
-      return r.ctor === "heap" || (r.ctor === "handle" && r.params.includes("own"))
-        ? hasTransitiveUserDrop(r.inner, input, null, seen)
-        : false;
-    case "TypeArray":
-      return hasTransitiveUserDrop(r.elem, input, null, seen);
-    case "TypeTuple":
-      return r.items.some((x) => hasTransitiveUserDrop(x, input, null, seen));
-    case "TypeResult":
-      return hasTransitiveUserDrop(r.ok, input, null, seen);
-    case "TypeName": {
-      const n = nomName(r);
-      if (input.hasUserDrop(n)) return true;
-      const rawArgs = r.segArgs[r.segArgs.length - 1] ?? [];
-      const typeArgs = rawArgs.filter((a) => a.kind !== "TypeConstArg");
-      // 递归检查类型实参：覆盖 Vec/SlotBuf 等内建白盒容器、Option/Result 等结构化内建及 W<W<Res>> 等嵌套同构泛型
-      if (typeArgs.some((a) => hasTransitiveUserDrop(a, input, null, seen))) return true;
-      if (seen.has(n)) return false;
-      seen.add(n);
-      const st = input.structs.get(n);
-      if (st !== undefined) {
-        const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
-        const hit = fields.some((f) => {
-          const ft = st.typeParams.length > 0 && rawArgs.length > 0
-            ? substTypeParamsStatic(f.type, st.typeParams, rawArgs)
-            : f.type;
-          return hasTransitiveUserDrop(ft, input, null, seen);
-        });
-        seen.delete(n);
-        return hit;
-      }
-      const en = input.enums.get(n);
-      if (en !== undefined && en.kind === "EnumDecl") {
-        const hit = en.variants.some(
-          (v) =>
-            (v.tuplePayload?.some((pt) => {
-              const spt = en.typeParams.length > 0 && rawArgs.length > 0
-                ? substTypeParamsStatic(pt, en.typeParams, rawArgs)
-                : pt;
-              return hasTransitiveUserDrop(spt, input, null, seen);
-            }) ?? false) ||
-            (v.recordPayload?.some((f) => {
-              const sft = en.typeParams.length > 0 && rawArgs.length > 0
-                ? substTypeParamsStatic(f.type, en.typeParams, rawArgs)
-                : f.type;
-              return hasTransitiveUserDrop(sft, input, null, seen);
-            }) ?? false),
-        );
-        seen.delete(n);
-        return hit;
-      }
-      seen.delete(n);
-      return false;
-    }
-    default:
-      return false;
-  }
+  return semaHasTransitiveUserDrop(ty, buildLowerDropEffEnv(input), selfTy);
 }
 
 /** 推导 NewExpr 分配的底层具体载荷类型（供 allocTypeIdx / handlePayloadTypeIdx 使用） */

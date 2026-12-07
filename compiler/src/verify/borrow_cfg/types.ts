@@ -13,6 +13,7 @@ import { matchCorePattern } from "../../core/types.ts";
 import { armTailExpr } from "./ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
+import { classifyParamPlacement } from "../../sema/param_placement.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK, gcBuiltinCoreSig, isGcSentinel, isStrongGcSentinel } from "../gc/gc_ownership.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -710,13 +711,21 @@ export function placeCanEscape(
   p: { readonly mode: ParamMode; readonly ty: CoreType | null },
   typeParams: ReadonlySet<string> = new Set(),
 ): boolean {
-  if (p.mode === "own") return false;
-  if (p.mode === "mut") return true;
-  // S1.3 B1：`mut dyn` 形参（mut 写在类型里）是调用方位置的独占借用
   const pk = p.ty !== null ? peelNullable(p.ty) : null;
-  if (pk !== null && pk.kind === "name" && pk.name === "mutdyn") return true;
-  if (p.ty !== null && p.ty.kind === "name" && (typeParams.has(p.ty.name) || isAssocProjName(p.ty.name))) return true; // 泛型/Self/未归一投影只读形参按地址
-  return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
+  const isMutDyn = pk !== null && pk.kind === "name" && pk.name === "mutdyn";
+  const isTypeParamOrAssocProj =
+    p.ty !== null && p.ty.kind === "name" && (typeParams.has(p.ty.name) || isAssocProjName(p.ty.name));
+  const isHeapBox = pk !== null && pk.kind === "star";
+  const st = p.ty === null || p.ty.kind === "unknown" ? "unknown" : storageClass(model, p.ty);
+  return (
+    classifyParamPlacement({
+      mode: p.mode,
+      isMutDyn,
+      isTypeParamOrAssocProj,
+      isHeapBox,
+      storage: st,
+    }) === "caller_place"
+  );
 }
 
 export interface FlowContractEdge {

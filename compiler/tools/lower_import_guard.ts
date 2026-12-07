@@ -63,6 +63,14 @@ const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
   "src/sema/predicates.ts",
   "src/sema/type_subst.ts",
   "src/sema/type_id.ts",
+  "src/sema/drop_eff.ts",
+  "src/sema/param_placement.ts",
+]);
+
+/** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15：防止经白名单文件间接导入 verify/ 或 backend/） */
+const NEUTRAL_SEMA_GUARDED_FILES: ReadonlySet<string> = new Set([
+  "src/sema/drop_eff.ts",
+  "src/sema/param_placement.ts",
 ]);
 
 const JRT_ALLOWED_SRC_FILES: ReadonlySet<string> = new Set([
@@ -225,6 +233,8 @@ export function normalizeTarget(
 function isManagedFile(file: string): boolean {
   return (
     file.startsWith("src/backend/lower/") ||
+    file.startsWith("src/backend/c99/") ||
+    NEUTRAL_SEMA_GUARDED_FILES.has(file) ||
     RT_ISOLATED_FILES.has(file) ||
     file === "runtime/arena_rt.ts" ||
     file === "runtime/jrt.ts" ||
@@ -348,6 +358,43 @@ export function checkSingleImport(
     return { ok: true };
   }
 
+  // 7. compiler/src/backend/c99/**（C99-0：零白名单禁 verify/、backend/js/、sema/check.ts 与 runtime/）
+  if (file.startsWith("src/backend/c99/")) {
+    if (target.startsWith("src/verify/")) return { ok: false, rule: "backend/c99/ 禁止导入 verify/（零白名单）" };
+    if (target === "src/sema/check.ts") return { ok: false, rule: "backend/c99/ 禁止导入 sema/check.ts" };
+    if (target.startsWith("src/backend/js/")) return { ok: false, rule: "backend/c99/ 禁止导入 backend/js/（零白名单）" };
+    if (target.startsWith("runtime/")) return { ok: false, rule: "backend/c99/ 禁止导入 runtime/" };
+    const allowed =
+      target.startsWith("node:") ||
+      target.startsWith("src/core/") ||
+      target.startsWith("src/backend/lower/") ||
+      target.startsWith("src/backend/c99/") ||
+      LOWER_ALLOWED_SEMA_FILES.has(target) ||
+      target === "src/frontend/span.ts" ||
+      target === "src/frontend/ast_printer.ts";
+    if (!allowed) {
+      return { ok: false, rule: "backend/c99/ 仅允许导入 core/、backend/lower/、backend/c99/、sema 纯数据层、frontend/{span,ast_printer}.ts 与 node:*" };
+    }
+    return { ok: true };
+  }
+
+  // 8. 新增中立 sema 纯数据模块反向约束（C99-0 核对项 3 / FC-15）
+  if (NEUTRAL_SEMA_GUARDED_FILES.has(file)) {
+    if (target.startsWith("src/verify/")) return { ok: false, rule: `${file} 禁止导入 verify/` };
+    if (target === "src/sema/check.ts") return { ok: false, rule: `${file} 禁止导入 sema/check.ts` };
+    if (target.startsWith("src/backend/")) return { ok: false, rule: `${file} 禁止导入 backend/` };
+    if (target.startsWith("runtime/")) return { ok: false, rule: `${file} 禁止导入 runtime/` };
+    const allowed =
+      target.startsWith("src/core/") ||
+      LOWER_ALLOWED_SEMA_FILES.has(target) ||
+      target === "src/frontend/span.ts" ||
+      target === "src/frontend/ast_printer.ts";
+    if (!allowed) {
+      return { ok: false, rule: `${file} 仅允许导入 core/、LOWER_ALLOWED_SEMA_FILES 与 frontend/{span,ast_printer}.ts` };
+    }
+    return { ok: true };
+  }
+
   return { ok: true };
 }
 
@@ -392,9 +439,18 @@ function collectTsFiles(dir: string, acc: string[]): void {
 export function collectManagedFiles(compilerRoot: string): Map<string, string> {
   const paths: string[] = [];
   collectTsFiles(join(compilerRoot, "src", "backend", "lower"), paths);
+  collectTsFiles(join(compilerRoot, "src", "backend", "c99"), paths);
   collectTsFiles(join(compilerRoot, "src", "core"), paths);
   collectTsFiles(join(compilerRoot, "src", "backend", "js"), paths);
-  for (const rel of ["runtime/gc_rt.ts", "runtime/gc_audit.ts", "runtime/golden_stream.ts", "runtime/profiler.ts", "runtime/arena_rt.ts", "runtime/jrt.ts"]) {
+  for (const rel of [
+    ...NEUTRAL_SEMA_GUARDED_FILES,
+    "runtime/gc_rt.ts",
+    "runtime/gc_audit.ts",
+    "runtime/golden_stream.ts",
+    "runtime/profiler.ts",
+    "runtime/arena_rt.ts",
+    "runtime/jrt.ts",
+  ]) {
     const abs = join(compilerRoot, rel);
     if (existsSync(abs)) paths.push(abs);
   }
@@ -603,6 +659,84 @@ const SELF_TESTS: readonly SelfTestCase[] = [
       `import { isStrongGc } from "../../core/gc_type.ts";`,
       `import { nomName } from "../../sema/type_names.ts";`,
       `import { lowerModuleGc } from "../lower/index.ts";`,
+    ].join("\n"),
+    expectViolations: 0,
+  },
+
+  // ---- 规则 7：src/backend/c99/**（C99-0，零白名单禁 verify/ 与 backend/js/） ----
+  {
+    name: "R7 正例：backend/c99/ 禁止导入 verify/（含 import type）",
+    file: "src/backend/c99/emit_expr.ts",
+    code: [
+      `import { checkOwnership } from "../../verify/ownership_checker.ts";`,
+      `import type { DeclCheckCtx } from "../../verify/decl_check/context.ts";`,
+    ].join("\n"),
+    expectViolations: 2,
+    expectRuleSubstr: "verify/",
+  },
+  {
+    name: "R7 正例：backend/c99/ 禁止导入 backend/js/、sema/check.ts 与 runtime/",
+    file: "src/backend/c99/driver.ts",
+    code: [
+      `import { generateJs } from "../js/gen.ts";`,
+      `import { checkModule } from "../../sema/check.ts";`,
+      `import { Runtime } from "../../../runtime/jrt.ts";`,
+    ].join("\n"),
+    expectViolations: 3,
+  },
+  {
+    name: "R7 正例：backend/c99/ 禁止导入未白名单的 frontend/ 或 resolve/",
+    file: "src/backend/c99/emit_decl.ts",
+    code: [
+      `import { parse } from "../../frontend/rd_parser.ts";`,
+      `import { resolveModule } from "../../resolve/resolver.ts";`,
+    ].join("\n"),
+    expectViolations: 2,
+  },
+  {
+    name: "R7 反例：backend/c99/ 合法导入 core/、lower/、sema 纯数据层、frontend/{span,ast_printer}、c99/ 内部与 node:*",
+    file: "src/backend/c99/driver.ts",
+    code: [
+      `import { spawnSync } from "node:child_process";`,
+      `import type { ModuleFile } from "../../core/ast.ts";`,
+      `import { lowerModuleGc } from "../lower/index.ts";`,
+      `import { decomposeDropEff } from "../../sema/drop_eff.ts";`,
+      `import { classifyParamPlacement } from "../../sema/param_placement.ts";`,
+      `import { printType } from "../../frontend/ast_printer.ts";`,
+      `import type { SourceSpan } from "../../frontend/span.ts";`,
+      `import { emitDecls } from "./emit_decl.ts";`,
+    ].join("\n"),
+    expectViolations: 0,
+  },
+
+  // ---- 规则 8：新增中立 sema 纯数据模块反向约束（C99-0，防间接导入 verify/） ----
+  {
+    name: "R8 正例：sema/drop_eff.ts 与 sema/param_placement.ts 禁止导入 verify/、backend/、runtime/ 与 sema/check.ts",
+    file: "src/sema/drop_eff.ts",
+    code: [
+      `import { checkOwnership } from "../verify/ownership_checker.ts";`,
+      `import { lowerModuleGc } from "../backend/lower/index.ts";`,
+      `import { Runtime } from "../../runtime/jrt.ts";`,
+      `import { checkModule } from "./check.ts";`,
+    ].join("\n"),
+    expectViolations: 4,
+  },
+  {
+    name: "R8 正例：sema/param_placement.ts 禁止导入 verify/borrow_cfg/types.ts（含 import type）",
+    file: "src/sema/param_placement.ts",
+    code: `import type { Storage } from "../verify/borrow_cfg/types.ts";\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "verify/",
+  },
+  {
+    name: "R8 反例：sema/drop_eff.ts 与 sema/param_placement.ts 合法导入 core/、sema 白名单与 frontend/{span,ast_printer}",
+    file: "src/sema/drop_eff.ts",
+    code: [
+      `import type { TypeExpr } from "../core/ast.ts";`,
+      `import type { CoreType } from "../core/types.ts";`,
+      `import { nomName } from "./type_names.ts";`,
+      `import { expandTypeParamConstraints } from "./bound_alias.ts";`,
+      `import type { SourceSpan } from "../frontend/span.ts";`,
     ].join("\n"),
     expectViolations: 0,
   },

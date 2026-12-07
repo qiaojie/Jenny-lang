@@ -1,0 +1,11 @@
+module case
+import pb
+
+struct Node { inner: pb.Wrap, k: u8 }
+fn f() -> i64 {
+  val a: i64 = sizeof<Node>().as<i64>()
+  val b: i64 = sizeof<pb.Wrap>().as<i64>()
+  assert(a == 24)
+  assert(b == 16)
+  return a * 100 + b
+}

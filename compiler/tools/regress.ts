@@ -213,6 +213,7 @@ const items: readonly [string, string, () => Promise<Run>][] = [
   ["E46", "差分模糊·GC 与故障算子单测", () => simple(["tests/runtime/fuzz_ops_tests.ts"])],
   ["E47", "局部双向约束求解器底座单测", () => simple(["tests/sema/solver_tests.ts"])],
   ["E48", "libjenny_rt v1 全同步域与 GC/黄金流 C 单测", () => simple(["tests/c99_rt/run_tests.ts"])],
+  ["E49", "C99-0 物理 ABI 布局、调用约定、清理计划与单态化单测", () => simple(["tests/lower/c99_abi_lower_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -296,7 +297,7 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E48，默认并发 + 共享检查束，E38 独占收尾）
+  node tools/regress.ts                  全量门禁（E1–E49，默认并发 + 共享检查束，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）

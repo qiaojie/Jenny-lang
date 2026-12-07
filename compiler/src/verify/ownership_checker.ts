@@ -35,7 +35,13 @@ import {
   matchArenaBorrowCall,
   type ArenaGetParent,
 } from "../core/arena_access.ts";
-import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
+import type { CoreType, FnSig, MethodSig, ParamMode } from "../core/types.ts";
+import {
+  buildCoreDropEffEnv,
+  coreTypeToDropQuery,
+  hasStructuralUserDrop,
+  type DropEffEnv,
+} from "../sema/drop_eff.ts";
 import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule, BindSel } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
@@ -418,6 +424,8 @@ class Checker {
   /** S2.1b-2 O2 + P-38：branch 臂尾表达式在其作用域内算出的来源与借链（键为尾表达式节点） */
   private armOrg = new Map<BcExpr, { org: Set<string>; loan: Set<string>; guards: GuardSrc[] }>();
   private seqCounter = 0;
+  /** D343 统一入口环境（不可变，从 this.model 既有唯一名表构造，零新建裸名表、零模块级状态） */
+  private readonly dropEffEnv: DropEffEnv<MethodSig>;
   /** 当前语句里，带 drop 钩子且 Origin 非空的临时值冻结的来源根。语句结束弹出。 */
   private stmtHooks: { name: string; seq: number; param: boolean }[] = [];
   private stmtHookMarks: number[] = [];
@@ -452,6 +460,7 @@ class Checker {
 
   constructor(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>) {
     this.model = model;
+    this.dropEffEnv = buildCoreDropEffEnv(model);
     if (externalImpls !== undefined) {
       for (const [k, v] of externalImpls) this.impls.set(k, v);
     }
@@ -3564,48 +3573,10 @@ class Checker {
     return false;
   }
 
-  /** 类型结构里是否含用户 drop（外层、字段、类型实参、元素）。 */
-  private containsUserDrop(ty: CoreType | null, seen: Set<string> = new Set()): boolean {
+  /** 类型结构里是否含用户 drop（委托 sema/drop_eff.ts 单一入口的 structuralUserDrop 投影，关闭 D343 并保持 E0202 触发集不变）。 */
+  private containsUserDrop(ty: CoreType | null): boolean {
     if (ty === null) return false;
-    const t = peelNullable(ty);
-    if (hasCustomDrop(this.model, t)) return true;
-    const key = `${t.kind}:${t.kind === "name" ? t.name : ""}`;
-    if (seen.has(key) && t.kind === "name") return false;
-    if (t.kind === "name") seen.add(key);
-    switch (t.kind) {
-      case "name": {
-        if (t.args.some((a) => this.containsUserDrop(a, seen))) return true;
-        const st = this.model.structs.get(t.name);
-        if (st !== undefined) {
-          for (const f of st.fields) {
-            const ft = this.fieldType(t, f.name);
-            if (ft !== null && this.containsUserDrop(ft, seen)) return true;
-          }
-        }
-        const en = this.model.enums.get(t.name);
-        if (en !== undefined) {
-          const env = en.typeParams.length > 0 ? new Map(en.typeParams.map((n, i) => [n, t.args[i] ?? { kind: "unknown" as const }])) : null;
-          for (const v of en.variants) {
-            for (const p of v.payload) {
-              const pt = env !== null ? subst(p, env) : p;
-              if (this.containsUserDrop(pt, seen)) return true;
-            }
-          }
-        }
-        return false;
-      }
-      case "nullable":
-        return this.containsUserDrop(t.inner, seen);
-      case "slice":
-      case "array":
-        return this.containsUserDrop(t.elem, seen);
-      case "tuple":
-        return t.items.some((x) => this.containsUserDrop(x, seen));
-      case "star":
-        return this.containsUserDrop(t.inner, seen);
-      default:
-        return false;
-    }
+    return hasStructuralUserDrop(coreTypeToDropQuery(ty), this.dropEffEnv);
   }
 
   private checkFrozen(e: BcExpr, span: SourceSpan, what: string, ignoreHost?: BcExpr): boolean {

@@ -1,0 +1,18 @@
+struct S { s: []i64 }
+trait Rd { fn r(self) -> i64 }
+impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
+struct W<T> { v: T }
+impl<T: Rd> W<T> { pub fn drop(own self) { assert(self.v.r() == 7) } }
+struct Fo<T> { v: T }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mk2(s: []i64) -> (Fo<W<S>>, Fo<i64>) { return (Fo<W<S>> { v: W<S> { v: S { s: s } } }, Fo<i64> { v: 1 }) }
+fn mk1(s: []i64) -> Fo<W<S>> { return Fo<W<S>> { v: W<S> { v: S { s: s } } } }
+fn u2(t: (Fo<W<S>>, Fo<i64>)) -> i64 { return 1 }
+fn kv(own v: Vec<i64>) -> i64 { return 1 }
+fn tk1(t: Fo<W<S>>, own v: Vec<i64>) -> i64 { return 1 }
+fn f() -> i64 {
+  var a: Vec<i64> = mkv7()
+  val k: i64 = u2(mk2(a.as_slice())) + kv(own a)
+  return k
+}
+fn main() -> void { val r: i64 = f() }
