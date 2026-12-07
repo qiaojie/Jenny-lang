@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 设计 .jni 蓝图（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P04 | T-20261207-c99-2b-domains-modules | 验收线退回：R1（本单交付未完成）：C99 后端打通跨模块 enum。现在依赖模块里构造自己的变体（emit_expr.ts 约 :2099 的记录变体分支；元 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P05 | T-20261207-c99-2b-domains-modules | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
-| P06 | T-20261207-c99-2b-domains-modules | 第 2 轮返工复核（a2b19937）结论：待用户裁定。  上一轮的两项返工 RR1 和 RR2 都已落实： - RW0：C99-2b 第 2 轮返工复核。上一 | 高 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P06 | T-20261207-c99-2b-domains-modules | 第 2 轮返工复核（a2b19937）结论：待用户裁定。  上一轮的两项返工 RR1 和 RR2 都已落实： - RW0：C99-2b 第 2 轮返工复核。上一 | 高 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -39,7 +39,7 @@
 | Q01 | T-20261207-c99-2b-domains-modules | 健全性红线：第 2 轮返工复核（a2b19937）结论：待用户裁定。
 
 上一轮的两项返工 RR1 和 RR2 都已落实：
-- RW0 | 待拍板 | — | [decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md) |
+- RW0 | 已拍板 | 选 A：按推荐 | [decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -157,6 +157,12 @@
 - **做了什么**：上一轮要求的两项修复都做到了，但复核又发现两处内存安全问题。第一处是 C99 后端没有为作实参的 gc 临时对象登记根，默认构建下就会访问已回收的对象。第二处是可空值模式绑定被转交后，源值被重复释放；它的 String 版本在基线上就已存在。第一处与上一轮问题同属"影子栈计划消费不完整"，已连续两轮复发，建议先出结构方案，再同批修复这两处。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m13s · 测试耗时 2m37s · Token 6.80M（in 120 / out 43.2k / think 11.0k / cache 6.63M） · $3.43 · 64 轮
 - **相关产出**：提交 `16921371` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 21 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 16：人工决策 Q1（选 A）（2026-12-08 00:00:30 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -164,10 +170,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：当前等待你拍板（健全性红线：第 2 轮返工复核（a2b19937）结论：待用户裁定。
-
-上一轮的两项返工 RR1 和 RR2 都已落实：
-- RW0）。
+- **结论**：进行中（当前阶段：设计 .jni 蓝图）。
 - **总耗时拆解**：总 3h57m（Agent 3h7m + 测试 49m45s）
 - **累计 Token 与费用**：agy 2.59M · claude 35.25M ($14.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)

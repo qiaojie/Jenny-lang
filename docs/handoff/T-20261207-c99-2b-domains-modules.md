@@ -235,3 +235,15 @@
 - **同类复发：** RR1 与 RR3 都是 C99 对 `FnShadowPlan` 消费不完整，连续两轮复发。按铁律 5，先写结构方案，等用户确认
 - **待选：** A 出结构方案后同批修 RR3 与 `D402`（推荐，`DESIGNING`）；B 直接第 3 次返工（`IMPLEMENTING`）；C 暂停（`HOLD`）
 - **新登记台账：** `D402`；`D79`/`D138` 本轮不关闭；`D399`～`D401` 仍开放
+
+---
+
+## 人工决策记录（Q1：第 2 轮返工复核（a2b19937）结论：待用户裁定。
+
+上一轮的两项返工 RR1 和 RR2 都已落实：
+- RW0）
+
+- **选择：** A（先出结构方案（逐字段消费 FnShadowPlan + 穷尽守卫 + 对拍矩阵），再同批修 RR3 与 D402 两种形态）；动作：resume（→ DESIGNING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-08 00:00:30 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md`
