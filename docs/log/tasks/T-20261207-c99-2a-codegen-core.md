@@ -338,6 +338,37 @@
 
 ---
 
+## 返工 2 记录（2026-12-07 `agy-code`，用户决策 Q1 = A，🔎 自检通过，待独立验收）
+
+按用户决策单 `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md`（选 A）根本修复健全性缺陷 **R1**（`bool?` 空值哨兵 2 写入 C11 `_Bool` 导致 clang `-O2` 静默算错与 UBSan 报错），并补齐 `--release` 与 UBSan 回归锁：
+
+### 1. 做了什么（根本解决，零临时补丁）
+
+1. **`compiler/src/backend/lower/layout.ts`**：对 `TypeNullable` 且 `niche === "bool_2"`（1 字节 / 对齐 1 / 空位哨兵 `2`），将 C 承载类型 `cTypeName` 改为 `uint8_t`（合法值 `0=false`、`1=true`、`2=null`），保持 `nullableInnerCType = "bool"` 与 1B/a1 物理布局不变，从类型层面根除 C11 `_Bool` 写入/读取 `2` 的 UB。
+2. **`compiler/src/backend/c99/emit_decl.ts`**：
+   - 删除 UB 辅助函数 `__jn_bool_null`；
+   - `emitNullableIsSomeExpr` / `emitNullableNullExpr` / `emitNullableUnwrapExpr` / `emitNullableWrapExpr` 对 `bool_2` 全部改为无指针强转的 `uint8_t` ↔ `bool` 显式转换（`((uint8_t)v) != 2u`、`((uint8_t)2u)`、`((uint8_t)v) != 0u`、`((uint8_t)(b ? 1u : 0u))`）；
+   - `ensureHashFn` / `ensureEqFn` / `ensureCloneFn` 对 `TypeNullable` + `bool_2` 显式经局部 `bool` 转换后再调用内层 `bool` 辅助（避免 `const uint8_t*` 传给 `const bool*` 指针类型不兼容）。
+3. **`compiler/tests/c99/core_tests.ts` 与 `compiler/tests/lower/c99_abi_lower_tests.ts`**：
+   - 新增 **`C13_bool_nullable_niche_release_and_ubsan_clean`**，覆盖 `bool?` 局部、元组 `(i64, bool?)`、`Vec<bool?>`、`bool?.hash()`、结构体多空位字段、`bool?.take()`、`??` 空合并与 `==`/`!=` 比较，并在同一用例内执行 **jrt 7/7 对拍 + `--release`（clang `-O2`）运行 + Linux `--sanitize=address,undefined`（ASan+UBSan）零告警校验 + `live_allocs == 0`**，同时断言 C 源码不再包含 `__jn_bool_null`；
+   - `T09` 标签同步更新为 `13 项全绿`。
+
+### 2. 提交清单
+
+- `9c5921c1`：`[agy-code] fix(c99): 修复 bool? 空位 C 承载类型 UB（R1）并补齐 --release 与 UBSan 回归锁`（4 文件：`lower/layout.ts`、`c99/emit_decl.ts`、`tests/c99/core_tests.ts`、`tests/lower/c99_abi_lower_tests.ts`，未触及 `sema/`、`verify/`、`jenny_cli.ts`、`runtime/c99/` 或任何规范真值源）
+
+### 3. 提交态实测结果（全部为 `9c5921c1` 实测数字）
+
+| 检查项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控自检门禁 | `node tools/orchestrator.ts verify` | **✅ 通过（458.9s，已由主控入账）**：`preflight` 通过、`regress` **49 / 49**、`regress --catalog` 一致、`impact_scan` **0 预测外变化**、`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12` |
+| TypeScript + 三守卫 | `tsc --noEmit` + `E40` + `E43 --self-test` + `E37` | **0 错误 / 0 违规**（`E40` 79 文件 0 绕过、`E43` 37/37 + 27/27、`E37` 16/16 + 0/0） |
+| C99-2a 端到端套件 | `cd compiler && node tests/c99/core_tests.ts` | **13 / 13 通过（0 失败，9.111s）**，含 `C13` `--release` 与 ASan+UBSan 全绿且 `live_allocs == 0` |
+| E49 ABI 降级全套件 | `cd compiler && node tests/lower/c99_abi_lower_tests.ts` | **9 / 9 通过（0 失败，T09=13 项全绿）** |
+| 复核留出探针双档复跑 | `h15_boolopt`、`h17_niche`、`h18_gm`、`h13_rework`、`h16_bomain` 在 `--release`（clang `-O2`）与 `--sanitize=undefined` 下分别运行 | 全部 30 个函数在 `--release` 与 `--sanitize=undefined` 下输出完全一致且零 Sanitizer 告警、`live_allocs == 0`（`p_boolopt_local=10`、`p_boolopt_tuple=7`、`p_boolopt_vec=12`、`p_boolopt_hash=4294967295`、`p_struct_niche_fields=111`、`p_boolopt_take=11`、`p_nullable_mix=614`、`h16_bomain exit=0`） |
+
+---
+
 ## 流程摩擦
 
 无

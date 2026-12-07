@@ -206,3 +206,19 @@
 - **说明：** 再修一轮
 - **拍板人与时间：** human，2026-12-07 17:15:33 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md`
+
+---
+
+## 完成情况汇总（返工 2，2026-12-07 `agy-code`）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工代码提交**：`9c5921c1`（分支 `orch/T-20261207-c99-2a-codegen-core`，未推送）
+- **Q1 决策项 R1 闭环（根本解决，零临时补丁）**：
+  - `compiler/src/backend/lower/layout.ts`：`bool?`（`niche === "bool_2"`，1B/a1）C 承载类型改为 `uint8_t`（合法值 `0/1/2`），彻底消除向 C11 `_Bool` 写/读 `2` 的未定义行为；
+  - `compiler/src/backend/c99/emit_decl.ts`：删除 `__jn_bool_null` UB 辅助，统一经 `uint8_t` ↔ `bool` 显式互转实现 `is_some`/`null`/`unwrap`/`wrap` 及 `Hash`/`Eq`/`Clone` 合成；
+  - `compiler/tests/c99/core_tests.ts`：新增 `C13_bool_nullable_niche_release_and_ubsan_clean`（jrt 7/7 对拍 + `--release` `-O2` + Linux ASan/UBSan 零告警 + `live_allocs == 0`），`E49` `T09` 扩至 13 项全绿。
+- **提交态实测（`9c5921c1`）**：
+  - `node tools/orchestrator.ts verify`：**通过（458.9s，已由主控入账）**，`regress` **49/49**，`regress --catalog` 一致，`impact_scan` **0 预测外变化**，`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`；
+  - `tsc --noEmit` + `E40`/`E43`/`E37`：**0 错误 / 0 违规**；`core_tests.ts` **13/13（9.111s）**、`E49` **9/9**；
+  - 复核留出探针 `h15_boolopt`、`h17_niche`、`h18_gm`、`h13_rework`、`h16_bomain`（共 30 函数）在 `--release`（clang `-O2`）与 `--sanitize=undefined` 双档全部通过、与 jrt 逐项一致、零 UBSan 告警且 `live_allocs == 0`。
+- **需留意事项 / 流程摩擦**：无新增。
