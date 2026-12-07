@@ -16,7 +16,7 @@
 | [**D46**](#d46) | 多个基准 `.jni` 用 `jenny` 而非 `jenny_decl` 围栏 | S6 实施报告 | benchmarks/ | ⚪ 维护债 | 暂缓 | 基准维护（暂缓） |
 | [**D76**](#d76) | 跨包调用私有/`pkg` 方法未强制可见性 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 开放 | 另案（待提案） |
 | [**D78**](#d78) | `jrt` 外部函数桩返回 `undefined`（`externTmps` 临时兜底） | S2.1c T5 | gen.ts / jrt | 🟡 Minor | 开放 | 阶段 4 外部成员 |
-| [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 已修，待独立验收 | `T-20261207-c99-2b-domains-modules` |
+| [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 已验收 | `T-20261207-c99-2b-domains-modules` |
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D123**](#d123) | 部分构造表达式在解析层报 `E0105` 而非语义 `E0314`/`E0315` | 规范待补清点 | frontend/rd_parser | 🟡 Minor | 已拍板 | 构造/字面量小单 |
 | [**D126**](#d126) | 构造器组合矩阵（① `E0203` 改矩阵；② vNext 各行漏检） | 规范待补清点 | 规范 + decl_check | 🟡 Minor | 部分关闭 | ① 已验收（`T-20261128-next00-matrix-sync`）；② 随 vNext |
@@ -24,7 +24,7 @@
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
-| [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 已修，待独立验收 | `T-20261207-c99-2b-domains-modules` |
+| [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 已验收 | `T-20261207-c99-2b-domains-modules` |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已验收 | P-40（`T-20261207-p40-u32-hash` 待验收） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
@@ -99,8 +99,11 @@
 | [**D399**](#d399) | 结构体与同名枚举变体并存时，检查器把记录模式头 `R { .. }` / `m1.R { .. }` 按枚举变体解析：被测值为枚举 `E` 时裸写 `R { b }`（`E` 有变体 `R { b }`，另有 `struct R { a }`）零诊断放行（规范要求变体模式写 `E.R`，裸 `R` 是类型路径，应报 `E0345`）；被测值为 `m1.R` 结构体、`m1` 同时声明 `enum E { R { a } }` 时 `m1.R { a, b }` 误报 `E0345`/`E0319` | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H01`、`H02`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | 检查器模式类型头解析（按变体名先于类型路径查找） | 🟡 Minor | 开放 | 待排期（基线既有；本单 `gen.ts` 改按结构体优先后，`H01/h01`、`h06` 这类被误放行程序在 `jrt` 与 C99 上结果分歧） |
 | [**D400**](#d400) | C99 后端：泛型自由函数以泛型结构体为形参（`fn first<T>(p: Pair<T>) -> T`）时编译失败关闭 `LAYOUT_UNRESOLVED`“结构体 `Pair` 含未解析字段布局”（单模块即复现；同结构体的泛型 `impl` 方法正常） | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07/gp2.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | backend/c99 单态化后形参类型代换 / `lowerLayout` | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 | [**D401**](#d401) | C99 后端：泛型枚举（`enum Op<T> { Has { v: T }, No }`）即使只用具体实例 `Op<i64>`（构造 `Op.Has { v: a }`、`match`），也编译失败关闭 `LAYOUT_UNRESOLVED`“枚举 `Op` 含未解析载荷布局”（单模块即复现） | `T-20261207-c99-2b-domains-modules` 返工复核留出探针 `RW03_generic_enum_c99/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)），merge-base 基线副本 1:1 复现 | backend/c99 泛型枚举实例布局求值 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D400` 同属 C99 泛型用户类型，建议并单处理） |
-| [**D402**](#d402) | C99 后端：可空模式绑定 `if o is some(x)` / `some(own x)` 后把绑定 `own` 转交给 `own` 形参，原可空槽仍按存活析构：`String?` 报 ASan `heap-use-after-free`，`gc? Node` 报 `gc double release on DEAD object`（压力档在后续分配点报 `GC_AUDIT_DANGLING_ROOT`）；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 2 轮返工复核留出探针 `RW06_nullable_own_move/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）；`String` 形态在 merge-base 基线副本 1:1 复现 | backend/c99 可空模式 `own` 绑定转移后的源槽存活标记 | 🔴 Major | 🔎 自检通过，待独立验收 | `T-20261207-c99-2b-domains-modules`（Q1=A 根治提交 `0af80d1b`） |
-| [**D403**](#d403) | 共用 GC 降级层 `gc_roots.ts` 对“`gc` 右值临时值只被取字段（`mk(3).id`、`mk(3).label.len()`、`if mk(3).id > 0`）”不发临时根，同一完整表达式里随后再有分配（`mk(3).id + mk(4).id`、`mk(3).id + peek(mk(4))`）时该临时值不在影子帧：`jrt` 默认档报 `GC_AUDIT_MISSED_ROOT`；C99 忠实消费该计划，循环里触发收集后报 `gc double release on DEAD object`；检查器零诊断 | `T-20261207-c99-2b-domains-modules` 第 3 轮返工复核留出探针 `RW09_temp_field_operand/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）；`jrt` 漏根在 merge-base 基线副本 1:1 复现 | backend/lower/gc_roots.ts 临时根生产（`FieldExpr` 接收者为 `gc` 右值） | 🔴 Major | 🔎 自检通过，待独立验收（`T-20261207-c99-2b-domains-modules`） | `gc_roots.ts` 沿求值序传播 `hasLaterSafepoint` 并登记 `tempRootByExpr`；`gc_lower_tests` #31 与 `D14` 双后端通过，待独立验收 |
+| [**D402**](#d402) | C99 后端：可空模式绑定 `if o is some(x)` / `some(own x)` 后把绑定 `own` 转交给 `own` 形参，原可空槽仍按存活析构：`String?` 报 ASan `heap-use-after-free`，`gc? Node` 报 `gc double release on DEAD object`（压力档在后续分配点报 `GC_AUDIT_DANGLING_ROOT`）；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 2 轮返工复核留出探针 `RW06_nullable_own_move/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）；`String` 形态在 merge-base 基线副本 1:1 复现 | backend/c99 可空模式 `own` 绑定转移后的源槽存活标记 | 🔴 Major | 已验收 | `T-20261207-c99-2b-domains-modules`（Q1=A 根治提交 `0af80d1b`） |
+| [**D403**](#d403) | 共用 GC 降级层 `gc_roots.ts` 对“`gc` 右值临时值只被取字段（`mk(3).id`、`mk(3).label.len()`、`if mk(3).id > 0`）”不发临时根，同一完整表达式里随后再有分配（`mk(3).id + mk(4).id`、`mk(3).id + peek(mk(4))`）时该临时值不在影子帧：`jrt` 默认档报 `GC_AUDIT_MISSED_ROOT`；C99 忠实消费该计划，循环里触发收集后报 `gc double release on DEAD object`；检查器零诊断 | `T-20261207-c99-2b-domains-modules` 第 3 轮返工复核留出探针 `RW09_temp_field_operand/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）；`jrt` 漏根在 merge-base 基线副本 1:1 复现 | backend/lower/gc_roots.ts 临时根生产（`FieldExpr` 接收者为 `gc` 右值） | 🔴 Major | 已验收 | `gc_roots.ts` 沿求值序传播 `hasLaterSafepoint` 并登记 `tempRootByExpr`；`gc_lower_tests` #31 与 `D14` 双后端通过，待独立验收 |
+| [**D404**](#d404) | C99 后端：`var v: Vec<T> = Vec.new()` 经 `push` 写入后以 `return v`（不写 `own`）返回，C99 先拷出返回值再按存活析构局部 `v`，ASan 报 `attempting double-free`；空 Vec 因 `free(NULL)` 被掩盖；`return own v`、`val` 局部、`String` 局部均正常；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW11_temp_field_matrix2/k2.jn`、`k4.jn`、`m3.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)），merge-base 基线副本 1:1 复现 | backend/c99 `return` 局部可变 `Vec` 的移出标记 | 🔴 Major | 开放 | 待排期（基线既有 C99-2a，非本单引入；与 `gc` 无关） |
+| [**D405**](#d405) | C99 后端：用户 `@operator("==")` / `@operator("[]")` 方法调用（`k1 == k2`、`b[1]`）编译失败关闭 `MONO_METHOD_NOT_FOUND`“找不到方法 `<main>:Key.eq` 的单态化实例”；`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/u_eq.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)），merge-base 基线副本 1:1 复现 | backend/c99 用户算符方法单态化收集 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；修复时须同批处理 `D406`） |
+| [**D406**](#d406) | 共用 GC 降级层 `gc_roots.ts` 的 `mayHitSafepoint` 不把用户 `@operator("==")` / `@operator("!=")`（二元判定显式排除）与用户 `@operator("[]")`（`IndexExpr` 只递归子表达式）调用视为安全点：`mk(i).id + b[1]`、`mk(i).id >= 0 && k1 == k2`（算符体内分配 `gc`）中只被取字段的 `gc` 右值临时值不入根，`jrt` 报 `GC_AUDIT_MISSED_ROOT`；C99 目前因 `D405` 失败关闭而不受影响 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/q1_user_index.jn`、`q2_user_eq.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）；判定函数与排除写法在 merge-base 基线即存在，基线 `jrt` 同样报漏根 | backend/lower/gc_roots.ts `mayHitSafepoint` 用户算符分类 | 🔴 Major | 开放 | 待排期（基线既有；`D405` 落地前必须先修，否则 C99 上会变成真实 UAF） |
 
 ## 条目详情
 
@@ -156,6 +159,7 @@
 - **状态轨迹**：
   - 待处理
   - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。
+  - → **已验收（根本，报告 2026-12-07_c99_2b_domains_modules_acceptance_rework4.md）**
 
 ### D95
 
@@ -267,6 +271,7 @@
 - **状态轨迹**：
   - 开放（待排期）
   - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 统一 `is` / `match` 结构体字段记录模式生成路径并结构体优先（`resolveStructRecordPatName`），`E0319-P7.jn` 移除 `exec: skip` 改为 `exec: driver` 放行 `good()` 执行，在 `jrt` 与 C99 双侧通过（`E0319` 31/31 + `domains_modules_tests.ts` D10）。
+  - → **已验收（根本，报告 2026-12-07_c99_2b_domains_modules_acceptance_rework4.md）**
 
 ### D143
 
@@ -1273,6 +1278,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；`String` 形态 merge-base 基线副本 1:1 复现，非本单引入；`gc` 形态因基线 C99 不支持 `gc` 而无从对照，随本单出现）
   - 🔎 自检通过，待独立验收（2026-12-08 `agy-code`，`T-20261207-c99-2b-domains-modules` Q1=A 提交 `0af80d1b`：按 `R08 §4.1`/`§4.3` 分两条路径根治——`some(x)` 对 `SharedValue` 独立 retain 保活宿主、`some(own x)` 经 `gc_roots.ts` `nullifyPoints(own_move)` 统一失活宿主并清零影子槽，`D12` 覆盖 `String?`/`gc?`/`heap?`/`Result` 与四类控制流壳，`jrt` + C99 stress + ASan/UBSan 及 `RW06` 全部探针通过）
+  - → **已验收（根本，报告 2026-12-07_c99_2b_domains_modules_acceptance_rework4.md）**（2026-12-08 `claude-acceptance`：`RW06`、`RW10` 的 D402 维度在 jrt / C99 默认 / 压力 / ASan 四档全过）
 
 ### D403
 
@@ -1287,6 +1293,47 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；`jrt` 漏根在 merge-base 基线副本 1:1 复现，降级层既有；C99 形态因基线 C99 不支持 `gc` 无从对照，随本单出现）
   - 🔎 自检通过，待独立验收（2026-12-08 `agy-code`，`T-20261207-c99-2b-domains-modules` Q3=A 提交 `58172055`：`gc_roots.ts` 沿 `walkExpr` 精确传播 `hasLaterSafepoint`，对跨后续安全点的匿名强 `gc` 临时宿主登记 `tempRootByExpr`，无后续安全点不增槽；`gc_lower_tests` 第 31 项（31/31）、`domains_modules_tests` `D14`（14/14）及 `RW09` 全部 12 探针在 `jrt --fn main --gc-audit=stress` 与 C99 默认/压力/ASan 档全通）
+  - → **已验收（根本，报告 2026-12-07_c99_2b_domains_modules_acceptance_rework4.md）**（2026-12-08 `claude-acceptance`：`RW09` 与本轮 `RW11` 的 19 个位置（`n10` 按 `return own v` 改写版 `n10b` 计，原版命中 `D404`）四档全过；撤回 `FieldExpr` 宿主临时根后 `gc_lower_tests` #31 与 `D14` 变红。遗留：后续安全点为用户 `@operator("[]")` / `==` 调用时的判定缺口另登 `D406`）
+
+### D404
+
+> **C99 后端：`return` 局部可变 `Vec` 后二次释放**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）
+- **归属**：`compiler/src/backend/c99/`（`ReturnStmt` 对 `var` 局部 `Vec` 隐式移出时未清 `_alive`）
+- **运行违例**：是（ASan `attempting double-free`；元素为 `gc` 时连带二次释放其元素）
+- **现象**：`fn mkv(i: i64) -> Vec<i64> { var v: Vec<i64> = Vec.new(); v.push(i); return v }` 在 `run --backend=c99 --sanitize=address,undefined` 报 `attempting double-free`（`m3.jn`、`k2.jn`、`k4.jn`）；生成代码先把局部拷到返回临时值，再按 `s1_v_alive` 析构局部。空 Vec（`k1.jn`）、`val` 局部（`k3.jn`）、`return own v`（`m4.jn`）、`String` 局部加 `push_str`（`m7.jn`）正常；本轮 `RW11/n10_index_temp.jn` 因其 `mkv` 写法命中本条，改写为 `return own v` 后（`n10b`）四档全过
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW11_temp_field_matrix2 && node <树>/compiler/src/jenny.ts run m3.jn --backend=c99 --fn main --sanitize=address,undefined`
+- **修法 / 关闭条件**：`return` 局部（含 `var`、写入过的容器）与 `return own` 走同一移出路径，返回后源槽失活；补 C99 回归（`Vec<i64>`、`Vec<gc T>`、`String`，`val`/`var` 各一）
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，C99-2a 既有，非本单引入）
+
+### D405
+
+> **C99 后端：用户 `@operator` 方法调用失败关闭 `MONO_METHOD_NOT_FOUND`**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/u_eq.jn` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）
+- **归属**：`compiler/src/backend/c99/`（单态化收集未登记经算符调用到达的 `impl` 方法）
+- **运行违例**：否（失败关闭，`jrt` 正常）
+- **现象**：`impl Key { @operator("==") pub fn eq(self, o: Key) -> bool }`、`impl Bag { @operator("[]") pub fn at(self, i: isize) -> i64 }`；`assert(k1 == k2)`、`assert(b[1] == 6)` 在 `run --backend=c99` 报 `MONO_METHOD_NOT_FOUND`
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW12_user_op_safepoint && node <树>/compiler/src/jenny.ts run u_eq.jn --backend=c99 --fn main`
+- **修法 / 关闭条件**：算符调用点与方法调用点共用单态化登记；补 `E49`/C99 回归覆盖 14 个白名单算符；**须先关闭或同批关闭 `D406`**
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-08 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
+
+### D406
+
+> **共用 GC 降级层：安全点判定漏掉用户 `==` / `!=` / `[]` 算符调用**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）
+- **归属**：`compiler/src/backend/lower/gc_roots.ts` `mayHitSafepoint`（`BinaryExpr` 的用户算符判定显式排除 `==` / `!=`；`IndexExpr` 不判目标是否为带 `@operator("[]")` 的用户类型）
+- **运行违例**：是（`jrt`：`GC_AUDIT_MISSED_ROOT`；C99 目前因 `D405` 失败关闭而不可达，`D405` 落地后将成为真实 UAF）
+- **现象**：算符体内调用会分配 `gc` 的函数；`return mk(i).id + b[1] + 1`（`q1_user_index.jn`）与 `if mk(i).id >= 0 && k1 == k2 { .. }`（`q2_user_eq.jn`）在 `jrt` 默认档与压力档报 `GC_AUDIT_MISSED_ROOT`，持有槽 `temp[0].<临时>`；把临时值改成先绑定局部则正常
+- **关联**：`D403` 的修复按 `hasLaterSafepoint` 为只被取字段的临时值登记根，而该标志来自本判定函数，所以本条是 `D403` 修法覆盖不到的残余；判定函数和 `==`/`!=` 排除写法在 merge-base 基线即存在，属独立的既有缺口
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW12_user_op_safepoint && node <树>/compiler/src/jenny.ts run q1_user_index.jn --fn main`
+- **修法 / 关闭条件**：`mayHitSafepoint` 对目标 / 左操作数为用户名义类型且解析到 `@operator` 方法的 `BinaryExpr`（含 `==`/`!=`）、`UnaryExpr`、`IndexExpr` 一律视为安全点（或按被调方法体的分配效应精确判定）；`q1`、`q2` 在 `jrt` 通过，`gc_lower_tests` 补计划锁；`D405` 落地时 C99 同批对拍
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；基线既有判定缺口，C99 当前不可达）
 
 ## 临时措施
 

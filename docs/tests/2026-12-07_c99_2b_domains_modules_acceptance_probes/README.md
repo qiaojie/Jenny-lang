@@ -48,3 +48,18 @@
 | RW10 | `RW10_temp_pattern_matrix/` | 临时根位置矩阵（栈结构体、元组、嵌套调用、泛型、闭包、if 表达式、`Vec.push`、可空实参、返回结构体、条件、`new gc` 构造、数组）+ D402 其他维度（字段可空、枚举记录 `own`、枚举借用再 `own`、嵌套结构模式 `own`、`match` 带 `null` 臂） | `run <f>.jn` 四档（jrt / C99 默认 / 压力 / ASan） | 17 个全部通过 | — |
 
 撤回变异（`/tmp` 副本，已删除）：`anchorTempRootIfPlanned` 跳过锚定 → `domains_modules_tests` 中 `D04`/`D11`/`D12`/`D13` 编译期报 `GC_SHADOW_PLAN_UNCONSUMED` 变红（闭环守卫有效）。
+
+## 第 4 轮返工复核新增（报告 [`../2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）
+
+四档指：jrt `--gc-audit=stress`、C99 默认档 `--rt-audit=alloc`、C99 `--gc-audit=stress`、C99 `--sanitize=address,undefined`。
+
+| 编号 | 位置 | 维度 | 待验 `30c77ea0` 实测 | 对照 |
+| :-- | :-- | :-- | :-- | :-- |
+| RW11 | `RW11_temp_field_matrix2/` | D403 位置扩展，共 19 种：`return` 二元、复合赋值、`assert` 实参、结构体字面量字段、`&&`、`if` 表达式作操作数、一元负号、嵌套可空字段 `is`、字段的字段、Vec 右值下标、字段下标、`match` 判别式、`while` 条件、方法链、数组字面量、字段方法作实参、闭包体、可空字段、两个 `label.len()` | `n10_index_temp` ASan 报 heap-use-after-free，根因是其辅助函数 `mkv` 写成 `return v`，命中 `D404`；改成 `return own v` 后（`n10b`）四档全过。其余 18 个四档全过。`m3`/`k2`/`k4`/`m_*`/`m2_gc` 是 `D404` 的最小复现，`k1`/`k3`/`m4`～`m7` 是对应的正常对照 | `D404` 在基线 1:1 复现（`m_heap`、`m_plain`、`m3`） |
+| RW12 | `RW12_user_op_safepoint/` | 后续安全点是用户 `@operator("[]")` / `==` 调用；赋值覆盖时的 drop 钩子分配 | `q1`/`q2` 在 jrt 报 `GC_AUDIT_MISSED_ROOT`（`D406`）；C99 报 `MONO_METHOD_NOT_FOUND`，失败关闭（`D405`，`u_eq` 为最小复现）；`q3` 赋值覆盖 + drop 钩子分配四档全过；`q4` jrt 通过、C99 同 `D405` | jrt 漏根与 C99 失败关闭在基线都复现 |
+| RW13 | `RW13_guard_reeval_counter/` | RR4 守卫复用：带副作用计数（`cnt.len()` 断言）的字段的字段作实参、字段作实参、字段上调方法、字段下标作实参、`len()` 作实参、`for` 迭代字段、`for` 迭代字段的字段、`label.len()` 混合实参、`if` / `while` 条件、可空字段，共 11 个 | 四档全过，计数全部符合 | — |
+| RW14 | `RW14_xmod_jni_samename_gc/` | 五维：`.jni`/`.jn` 配对（`m1`）、同名异源（`m1.Node`、`m2.Node`、本地 `Node`，三个 `mk`）、模块限定、成员导入（`add2`）；带计数的 `gc` 临时值取字段后作实参或接收者 | C99 三档全过，计数 2400；jrt 300 轮在默认档超时（jrt 性能限制），改 20 轮后压力档通过 | — |
+
+撤回变异（`/tmp` 副本，已删除）：
+- 实参守卫恢复对 `peeled.gcExpr` 的二次 `emitExpr`：D04、D14 编译期报 `GC_EXPR_DUPLICATE_EMIT`，变红。
+- 撤回 `gc_roots.ts` 中 `FieldExpr` 宿主的临时根：`gc_lower_tests` 30/31，D14 失败，`RW11/n01` 在 C99 默认档报 `gc double release on DEAD object`，变红。

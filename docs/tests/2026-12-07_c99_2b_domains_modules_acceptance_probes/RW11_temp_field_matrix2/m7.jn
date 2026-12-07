@@ -1,0 +1,9 @@
+fn mks() -> String {
+  var s: String = String.from_str("ab")
+  s.push_str("c")
+  return s
+}
+fn main() -> void {
+  val w: String = mks()
+  assert(w.len() == 3)
+}

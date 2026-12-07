@@ -319,3 +319,22 @@ Q1=A 要求的两项都已根治：
   - 3 组撤回变异自证（`M-RR4a` 命中 `GC_EXPR_DUPLICATE_EMIT`、`M-RR4b` 命中 `x_gc` `CONTRACT_VIOLATION`、`M-D403a` 命中 `gc_lower_tests` #31 + `jrt` `GC_AUDIT_MISSED_ROOT` + C99 `gc double release on DEAD object`）：**3/3 命中**（`/tmp` 副本独立执行并已清理）。
 - **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d403) `D403` 已更新总览状态并追加轨迹至“🔎 自检通过，待独立验收”。
 - **详细记录**：[`docs/log/tasks/T-20261207-c99-2b-domains-modules.md`](../log/tasks/T-20261207-c99-2b-domains-modules.md) §14。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方 / 日期：** `claude-acceptance`，2026-12-08；验收对象 `be90cf99`（返工代码 `58172055`）；报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)（`PASS_WITH_NOTES`）
+- **门禁：** regress 49/49、`--catalog` 一致、`impact_scan` 预测外变化 0、`patch_census` 仅 W+1（模式穷尽 `switch`，非补丁）、fuzz 种子 `257757009`/`257757010` 健全性缺陷 0/0；本单套件 14/14、`gc_lower_tests` 31/31（验收线复跑）
+- **Q3=A 落实：**
+  - RR4 根治：三处守卫复用已求值的基址，重复发射时报 `GC_EXPR_DUPLICATE_EMIT`，失败关闭。
+  - `D403` 根治：降级层沿求值顺序为后续还有安全点的匿名临时宿主登记临时根。
+  - 留出探针 `RW01`～`RW14` 全部回放或新跑，四档通过（例外项都已归入下面新登记的台账）。
+  - 两刀撤回变异均变红。
+- **台账收尾：** `D79`、`D138`、`D402`、`D403` 已验收（根本）
+- **新登记（基线既有，与本单根因独立，不计入本单缺陷）：**
+  - `D404`：C99 上 `return` 写入过的局部 `var Vec` 会二次释放。
+  - `D405`：C99 对用户 `@operator` 方法失败关闭。
+  - `D406`：降级层安全点判定漏掉用户 `==`/`!=`/`[]` 算符，jrt 报漏根；**须在 `D405` 落地前修**。
+- **仍开放：** `D399`～`D401`

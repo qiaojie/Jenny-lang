@@ -1,0 +1,8 @@
+fn mks() -> String {
+  val s: String = String.from_str("ab")
+  return s
+}
+fn main() -> void {
+  val w: String = mks()
+  assert(w.len() == 2)
+}

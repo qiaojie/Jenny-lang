@@ -1,0 +1,7 @@
+```jenny_decl
+module m1
+pub struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+impl Node { pub fn me(self) -> i64 }
+pub fn mk(mut cnt: Vec<i64>, i: i64) -> gc Node
+pub fn add2(a: i64, b: gc Node) -> i64
+```

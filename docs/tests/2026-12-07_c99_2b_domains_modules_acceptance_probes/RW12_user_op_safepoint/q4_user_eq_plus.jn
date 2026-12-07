@@ -1,0 +1,38 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }
+  return s
+}
+struct Bag { pub n: i64 }
+impl Bag {
+  @operator("[]")
+  pub fn at(self, i: isize) -> i64 { return churn(self.n) * 0 + i }
+}
+struct Key { pub k: i64 }
+impl Key {
+  @operator("==")
+  pub fn eq(self, o: Key) -> bool { return churn(self.k) * 0 + self.k == o.k }
+}
+struct DropChurn { pub n: i64 }
+impl DropChurn {
+  pub fn drop(own self) -> void { val _c: i64 = churn(self.n) }
+}
+fn body(i: i64) -> i64 {
+  val k1: Key = Key { k: 80 }
+  val k2: Key = Key { k: 80 }
+  val t: bool = mk(i).label.len() > 0 && k1 == k2
+  if t { return 1 }
+  return 0
+}
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 60 {
+    s = s + body(i)
+    i = i + 1
+  }
+  assert(s > 0)
+}

@@ -1,0 +1,29 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node, pub items: Vec<i64> }
+struct Pair { pub a: gc Node, pub b: gc Node }
+struct H { pub k: i64, pub g: gc Node }
+impl Node {
+  pub fn add(self, o: gc Node) -> i64 { return self.id + o.id }
+  pub fn me(self) -> i64 { return self.id }
+}
+fn mk(i: i64) -> gc Node {
+  var v: Vec<i64> = Vec.new()
+  v.push(i)
+  return new gc Node { id: i, label: String.from_str("x"), next: null, items: own v }
+}
+fn mkn(i: i64) -> gc Node { val n: gc Node = mk(i + 1); return new gc Node { id: i, label: String.from_str("y"), next: own n, items: Vec.new() } }
+fn mkp(i: i64) -> gc Pair { return new gc Pair { a: mk(i), b: mk(1) } }
+fn peek(g: gc Node) -> i64 { return g.id }
+fn add2(a: i64, b: gc Node) -> i64 { return a + b.id }
+fn mkv(i: i64) -> Vec<gc Node> { var v: Vec<gc Node> = Vec.new(); v.push(mk(i)); return own v }
+fn body(i: i64) -> i64 {
+  return mkv(i)[0].id + mk(4).id + 1
+}
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 300 {
+    s = s + body(i)
+    i = i + 1
+  }
+  assert(s > 0)
+}
