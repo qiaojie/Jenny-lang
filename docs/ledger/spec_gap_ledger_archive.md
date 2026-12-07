@@ -47,6 +47,7 @@
 | [**G-35**](#g-35) | `runtime/03 §1`（草案 v1，2026-10-30）落后于现行 `next/04` 与… | 2026-11-25 `S2.3-2a` 第 0 步核实 | 跨卷冲突（设计草案滞后） | runtime/03 §1、next/04 §2/§… | 已回填 | `P-12 v2.1` / `C99-1` 对齐 `RT-Vol.3` v2.2 |
 | [**G-36**](#g-36) | `next/04 §6.6` L568 写 `s[i]` / `for x in s`“按位复制（须满足 §… | 2026-11-25 `S2.3-2a` 第 0 步核实 | 措辞残留（卷内局部未同步） | next/04 §6.6 | 已验收 | S2.3-2 |
 | [**G-37**](#g-37) | `BumpArena.new(cap: isize)` 传入负 `cap` 时规范未定义行为 | 2026-11-25 `S2.3-2a` 第 0 步返工 | 缺口 | next/04 §3.4、library/built… | 已验收 | S2.3-2 |
+| [**G-38**](#g-38) | `impl Trait` 块写 trait 未声明的关联类型绑定（如 `type Extra`） | `D258` 独立验收（2026-11-25） | 缺口 | `R03 §1.1`、`R15` | 已验收 | T-20261207-spec-gaps-g38-g47-g53-g54 |
 | [**G-39**](#g-39) | 临时链式 `p.get_mut()?.m(...)`（`p: arena(mut) T`）及对称的… | 2026-11-26… | 缺口（表达力 / 写入入口） | next/04 §4.1–§4.2、next/05… | 已验收 | T-20261126-s2-3-3-arena-closeout |
 | [**G-40**](#g-40) | 内建可空胖指针 `arena T` / `arena(mut) T` / `arena str` /… | 2026-11-26… | 缺口（模式匹配 / 内建可空） | core/01 §6、next/00 §5.1、ne… | 已验收 | T-20261126-s2-3-3-arena-closeout |
 | [**G-41**](#g-41) | 比较算符两侧都是无约束字面量元组时取自然型 `i64` / `f64`，与 core/01 §1.1 “不设… | 2026-11-26… | 缺口（裁定未写入规范，规范与编译… | core/01 §1.1、next/00 §2.1 | 已验收 | T-20261126-d287-d164-call-moved-tuple-cmp |
@@ -55,11 +56,14 @@
 | [**G-44**](#g-44) | `gc T.weak()` 的 `T: Boxable` 前提没写进真值源签名 | 2026-11-27… | 规则不全（真值源精度） | library/builtin/domains.jn… | 已验收 | T-20261128-s2-4-1-gc-gate-static |
 | [**G-45**](#g-45) | `next/00 §1.7.1` 第 175 行 `arena` 行视图列的“；其余 ❌ `E0203`”以… | 2026-11-28… | 措辞残留（跨卷局部未同步） | next/00 §1.7.1、next/04 §6.… | 已验收 | T-20261127-formal-a1-f1-oracle |
 | [**G-46**](#g-46) | 类型集约束形参 `<T: A \| B>` 上的直接字段访问 `x.field` 与跨候选字段类型一致性规则未… | 2026-11-28… | 缺口（规则未写入规范） | next/01 §3.3、next/08… | 已验收 | T-20261128-d298-typeset-sig-spec |
+| [**G-47**](#g-47) | `.jni` `jenny_test` 单行断言 `expr => err(...)` 操作数静态校验 | `std-prep-jrt-fixes`（2026-11-29） | 缺口（诊断规则） | `R05 §2`、`R01`、`R15` | 已验收 | T-20261207-spec-gaps-g38-g47-g53-g54 |
 | [**G-48**](#g-48) | 后备追踪清扫的置 `DEAD` 时机与拆边 / 原生 teardown 的遍历方式两卷写法不一致 | 2026-12-01… | 跨卷冲突 | next/03 §6.4、runtime/04 §3.2 | 已验收 | S2.7-1 |
 | [**G-49**](#g-49) | `rcheck(x) { ... }` 围栏内“对清单对象的只读方法调用”如何产出 `borrow T` g… | 2026-12-02 `S2.8-0` 升格盘点 | 缺口（语义未决） | next/05 §5.1（L401–L402）、卷首… | 已验收 | S2.8-0 |
 | [**G-50**](#g-50) | `PlaceCall` 非白名单内建方法或非句柄 / 非 Arena 接收者作左值前缀时规范未指定诊断码 | 2026-12-02 `S2.8-0` 升格盘点 | 缺口（诊断规则未定） | core/02 §3.5（L297）、next/05… | 已验收 | S2.8-0 |
 | [**G-51**](#g-51) | `next/05` 两处规范承诺未在真值源登记且编译器未实现 | 2026-12-02 `S2.8-0` 升格盘点 | 缺口（条文未编号未实现） | next/05 §4.1（L344）、§5.2（L4… | 已验收 | S2.8-0 |
 | [**G-52**](#g-52) | 跨卷多处条文滞后于已拍板的 `P-07 §3.3`、`P-35`、`G-04`、`P-33` 与… | 2026-12-02 `S2.8-0` 升格盘点 | 跨卷冲突 / 措辞残留 | core/00（§1/§3.2/§4.1/§7.2/… | 已验收 | T-20261202-s2-8-2-next05-closeout |
+| [**G-53**](#g-53) | Arena `p.get()?.f = v` 位置调用左值诊断码规范 vs 编译器不一致 | `S2.8-2` 第 0 步（2026-12-03） | 规范 vs 编译器 | `R08 §3.5`、`R11 §4.2`、`R15` | 已验收 | T-20261207-spec-gaps-g38-g47-g53-g54 |
+| [**G-54**](#g-54) | 固有 `impl mut []i64` 期望诊断码 `P-38` 微矩阵 vs 文法/`R17` 不一致 | `P38-2` 第 0 步（2026-12-04） | 规范内部不一致 | `R01`、`R17`、`P-38` | 已验收 | T-20261207-spec-gaps-g38-g47-g53-g54 |
 | [**G-55**](#g-55) | `next/07 §2` 第 4 条（容量与失败）仍写“结果 `[]T` 定长，需要变长用堆上 `Vec`… | 2026-12-04… | 措辞残留（卷内局部未同步） | `next/07 §2` 第 4 条 | 已验收 | T-20261202-spec-archive-v02 |
 | [**G-56**](#g-56) | 全局 `static` 能否放编译期常量，各卷说法不一 | 2026-12-05… | 跨卷冲突（规范 vs 规范 vs… | core/00 §1/§4.1/§7.1、core/… | 已验收 | Spec-Clean-Cutover |
 | [**G-57**](#g-57) | `heap? T ?? default` 的“置 `null` 留合法空槽”特例编译器没实现 | 2026-12-05… | 规范与编译器不一致 | core/01 §6 第 4 条、core/02 §… | 已验收 | Spec-Clean-Cutover |
@@ -537,6 +541,21 @@
   - → **已落地，待独立验收**（2026-11-26，`agy-code`，`T-20261126-builtin-size-index-faults`；规范 7 卷 + 真值源 `arena.jni`/`marker.jni` + 生成物 + `jrt`/`arena_rt` 单一入口 + 正反例同批落地，`T14` 已退役）
   - → **已验收（报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）**
 
+### G-38
+
+> **`impl Trait for Type` 块里写 trait 未声明的关联类型绑定（如 `type Extra = i64`）时规范未定**
+
+- **来源**：2026-11-25 `T-20261125-d258-paired-assoc-binding` 独立验收（`claude-acceptance`，[报告](../tests/2026-11-25_d258_paired_assoc_binding_acceptance.md) §4；探针 `X02_jn_writes_extra_binding_name`；merge-base `d762e24b` 基线副本与单文件写法实测同样零诊断）
+- **类别**：缺口
+- **触及卷**：`R03 §1.1`（原 `next/01 §1.1`）、`R15`（原 `next/08`）
+- **缺口**：**`impl Trait for Type` 块里写 trait 未声明的关联类型绑定（如 `type Extra = i64`）时规范未定**：next/01 §1.1 第 2 条只规定“必须为 trait 声明的每个关联类型绑定”，缺失报 `E0511`，没有说多写一条 trait 未声明的绑定算不算错、报什么码；编译器现状零诊断（单文件与配对 `.jn` 均如此）
+- **待论证要点**：是否按“`impl` 成员必须属于该 trait”报错（沿用 `E0511` 或另登记码），还是允许并规定其可见性与 `Type.Extra` 投影语义
+- **状态轨迹**：
+  - **待裁定**
+  - → **已拍板并落地（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：用户拍板方案 A（沿用 `E0511`）；已同批修订 `R03 §1.1`、`R15` `E0511`（`diag-sync`）、在 `decl_rules.ts#checkTraitImpl` 校验额外未声明关联类型绑定，补语料 `E0511-N8`/`N9`/`P3`，🔎 自检通过，待独立验收
+  - → 独立验收分项核对通过（2026-12-07 `claude-acceptance`，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)）；本单因 `G-47`/`G-53` 退回返工，随本单复核一并追加“已验收”
+  - → **已验收（根本，2026-12-07 `claude-acceptance` 返工复核，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md)）**
+
 ### G-39
 
 > **临时链式 `p.get_mut()?.m(...)`（`p: arena(mut) T`）及对称的 `h.get_mut()?.m(...)`（`h: handle T`）调用 `mut self` 方法时是否合法未写明**
@@ -653,6 +672,22 @@
   - → **已修，待验收**（2026-12-02 用户随 `S2.8` 拍板追认现行实现；2026-12-03 `T-20261202-s2-8-3-next04-cross-sync` / `S2.8-3` 落地：`next/01 §3.3` 第 1 条加回指、第 3 条补写类型集形参 `<T: A | B>` 表达式位字段投影例外［存在性 `E0339`、按 `T` 还原后类型逐位一致 `E0345`、全候选可见性 `E0519`；赋值左值 `x.f = v` 现行仍报 `E0339`，另由 `D365` 跟踪］；按 SOP §4.3 顺手在 `next/08` `E0345` 判定列补半句索引；补齐 `spec_corpus/E0339/E0339-N199.jn` 与 `E0339-P58.jn` 1 对单分支正反例）
   - → **已验收（根本，报告 2026-12-02_s2_8_3_next04_cross_sync_acceptance.md）**
 
+### G-47
+
+> **`.jni` `jenny_test` 单行断言 `expr => err(...)` 操作数的静态校验规则与诊断码未在规范中定义**
+
+- **来源**：2026-11-29 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md) §3 第 4 条（[`D323`](./compiler_archive.md#d323) 旁证，第 0 步登记）
+- **类别**：缺口（诊断规则未定）
+- **触及卷**：`R05 §2`（原 `surface/02 §2`）、`R01` 附录 A `BlueprintTest`、`R15`
+- **缺口**：**`.jni` `jenny_test` 单行断言 `expr => err(...)` 操作数的静态校验规则与诊断码未在规范中定义**：`surface/02 §2` 与 `next/00` 附录 A `BlueprintTest` 规定单行断言形态 `<expr> => err(E)` / `<expr> => err(E.Variant)`，但未规定当 `err(...)` 中写出：① 已有错误类型下不存在的变体（如 `err(ArenaError.Nope)`、`err(MyErr.Nope)`）、② 左侧函数签名不会抛出的错误类型（如 `i64 ! MyErr` 写 `err(ArenaError.Invalid)`）、③ 非错误类型或非可失败表达式、④ 多余路径段（如 `err(MyErr.Bad.Extra)`）时，静态检查应报错（及对应诊断码，如复用 `E0339` / `E0345` 或另设新码）还是仅交由运行期断言判 `fail`；现状 `decl_check/decl_rules.ts:765–772` 对 `d.errorType` 不做静态检查、`check` 零诊断
+- **待论证要点**：裁定 `=> err(...)` 操作数静态校验口径（如不存在变体报 `E0339`、左侧不可失败或错误类型不在返回错误域报 `E0345`、非错误类型报 `E0345`），拍板后同步规范、检查器与语料
+- **状态轨迹**：
+  - **待裁定**（2026-11-29 `agy-code` 按 `T-20261129-std-prep-jrt-fixes` §3 第 4 条经 `ledger_seq.ts alloc` 领号登记；本单不新增静态诊断，仅在 `jrt` 保持 `fail`）
+  - → **已拍板并落地（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：用户拍板方案 A（补全静态校验：未声明名 `E0347`、不存在变体/多余路径段 `E0339`、左侧不可失败/非错误类型/越出返回错误域 `E0345`）；已同批修订 `R05 §2.1`、`R15` `E0339`/`E0345`（`diag-sync`）、在 `decl_rules.ts#checkBlueprintAssertError` 实现校验并同步拆分 `exec_tests.ts` `D323` 旁证单测，补语料 `E0339-N215`～`N217`/`E0347-N45`/`E0345-N442`～`N444`/`E0345-P126`，🔎 自检通过，待独立验收
+  - → **验收退回返工**（2026-12-07 `claude-acceptance`，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md) F1）：左侧为字面量（`5 => err(MyErr)`、`true`、`"s"`）零诊断，应报 `E0345`（`synth` 对 `LiteralExpr` 返回 `null` 后直接放行）
+  - → **返工修复（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：`decl_rules.ts#checkBlueprintAssertError` 对 `synth` 返回 `null` 且无先报错误的左式改走 `resolveExprType(..., { allowFallback: true })` 自然型回退，整数/布尔/字符串字面量左式均报 `E0345`；补语料 `E0345-N445`～`N447`，留出探针 `B06`/`B60`/`B61` 转符合，🔎 返工自检通过，待独立验收复核
+  - → **已验收（根本，2026-12-07 `claude-acceptance` 返工复核，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md)）**
+
 ### G-48
 
 > **后备追踪清扫的置 `DEAD` 时机与拆边 / 原生 teardown 的遍历方式两卷写法不一致**
@@ -726,6 +761,37 @@
   - → **2026-12-03 `T-20261202-s2-8-2-next05-closeout`（`S2.8-2`）推进：已清理 ② 中 `next/05 §5.2` L420 已退役 `W0204` 残留；其余 ①②③④ 仍留 `S2.8-3` 收口**
   - → **已修，待验收**（2026-12-03 `T-20261202-s2-8-3-next04-cross-sync` / `S2.8-3` 落地收口全部剩余项：① 清理 `core/00 §4.1` L115 与 `next/04 §6.3` 冻结只读 `Vec` 残留；② 清理 `core/00` §1/§3.2/§4.1、`next/04` §1.1/§4.2 与 3 处过时 `@safe` 示例及附录 B 滞后注记；③ 按 `Q5 = A` 删去 `next/00 §6.1` L432 `arena fn（🔬…）` 并经 `grammar-sync` 仅刷新三份生成物头部 sha 注释；④ 清理 `core/00` §7.2/§11.3/§12.1 退役 `E0706` 与 `core/05` L152 `ArenaStorable` 未决注记）
   - → **已验收（根本，报告 2026-12-02_s2_8_3_next04_cross_sync_acceptance.md）**
+
+### G-53
+
+> **Arena 指针经 `.get()?` 作位置调用左值前缀（`p.get()?.f = v`）的诊断码在规范与编译器间不一致**
+
+- **来源**：2026-12-03 `T-20261202-s2-8-2-next05-closeout`（`S2.8-2`）按第 0 步核对补充实测（基线 `a080bf4d`，经 `ledger_seq.ts alloc G 1` 领号登记）
+- **类别**：规范与编译器不一致（诊断码）
+- **触及卷**：`R08 §3.5`（原 `core/02 §3.5`）、`R11 §4.2`（原 `next/04 §4.2`）、`R15` `E0106`/`E0324`
+- **缺口**：**Arena 指针经 `.get()?` 作位置调用左值前缀（`p.get()?.f = v`）的诊断码在规范与编译器间不一致**：[`core/02 §3.5`](../design/specs/reference/08_ownership_and_borrowing.md)（L297）写“经 `get()` 的只读借用不形成可写位置或 `mut self` 接收者（`E0106`）；经只读 `arena T` / `arena []T` 调 `get_mut()` 报 `E0324`”，而现行编译器 `compiler/src/verify/arena/arena_typing.ts:277–286`（`arenaPlaceCallType`）对 `p.get()?.f = 1`（无论 `p: arena(mut) S` 还是 `p: arena S`）均报 **`E0324_ARENA_WRITE_THROUGH_READONLY`**（另 `arena` 上其他非 `get_mut`/`get` 方法如 `p.get_opt()?.f = 1` 报 `E0339`、`arena str` 调 `.get_mut()?` 报 `E0323`，未写入 `core/02 §3.5`）
+- **待论证要点**：裁定 Arena `p.get()?.f = v` 以 `E0324` 为准（同步更新 `core/02 §3.5` 与 `next/08` 说明区分句柄 `E0106` vs Arena `E0324`，并明确 `arena` 非白名单位置调用分流码）还是改编译器统一报 `E0106`
+- **状态轨迹**：
+  - **待裁定**（2026-12-03 `agy-code` 按 `S2.8-2` 第 0 步核对补充实测登记；超出 `Q2` 裁定范围，`S2.8-2` 不解决）
+  - → **已拍板并落地（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：用户拍板方案 A（以现行编译器为准澄清规范：句柄 `h.get()?.f = v` 报 `E0106`，Arena 侧 `p.get()?.f = v` 及只读 `arena`/`arena []T`/`arena str` 调 `get_mut()` 统一报 `E0324`，非白名单位置调用报 `E0339`）；已同批修订 `R08 §3.5`、`R15` `E0324`/`E0339`（`diag-sync`），补语料 `E0324-N15`/`N16`、`E0339-N218`，🔎 自检通过，待独立验收
+  - → **验收退回返工**（2026-12-07 `claude-acceptance`，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md) F2）：规范写“只读 `arena str` 调 `get_mut()` 报 `E0324`”，编译器值位置 / 语句 / 实参均报 `E0323`，仅位置调用前缀因判定顺序报 `E0324`；**用户 2026-12-07 裁定统一报 `E0323`**（编译器 `arenaPlaceCallType` 先判 `arena str`，`E0324-N16` 转 `E0323` 语料，`R08 §3.5`、`R15` `E0323`/`E0324` 同步）
+  - → **返工修复（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：`arena_typing.ts#arenaPlaceCallType` 先判 `isArenaStr` 报 `E0323` 再判 `!isArenaMut` 报 `E0324`；移除 `E0324-N16.jn`，补 `E0323-N2.jn`（位置调用前缀）与 `E0323-N3.jn`（值位置）；同步 `R08 §3.5`（含 `R11 §4.2` 第 1 条 `p.get()?.m()` 报 `E0106` 交叉引用）与 `R15` `E0323`/`E0324`（`diag-sync`），留出探针 `C28` 转符合，🔎 返工自检通过，待独立验收复核
+  - → **已验收（根本，2026-12-07 `claude-acceptance` 返工复核，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md)）**
+
+### G-54
+
+> **固有 `impl mut []i64 { ... }` 的期望诊断码在 `P-38` 微矩阵 2 与 `next/00` `ImplDecl` 文法 / `next/10` 间不一致**
+
+- **来源**：2026-12-04 `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`，经 `ledger_seq.ts alloc G 1 --task T-20261204-p38-2-jrt-oracle-and-formal` 领号登记）
+- **类别**：规范内部不一致（文法 vs 提案微矩阵）
+- **触及卷**：`R01` 附录 A `ImplDecl`、`R17`（`scalars.jni`）、`P-38 §2.5` 微矩阵 2
+- **缺口**：**固有 `impl mut []i64 { ... }` 的期望诊断码在 `P-38` 微矩阵 2 与 `next/00` `ImplDecl` 文法 / `next/10` 间不一致**：[`P-38` 提案](../design/specs/proposal/explicit_mut_slice_proposal.md) §2.5 微矩阵 2 写对 `mut []T` 写固有 `impl` 报 `E0513`，而现行 `next/00` 附录 A `ImplDecl` 固有目标位只收 `TypePath`（且 `library/builtin/scalars.jni` / `next/10` 已注明 `[]T` 与 `mut []T` 禁固有 `impl` 报 `E0105`），编译器解析层实测 `impl mut []i64 { ... }` 亦报 **`E0105`**（与 `impl []i64`、`impl str` 一致）
+- **待论证要点**：裁定维持现行文法与 `next/10` 口径（`impl []T` / `impl mut []T` 统一报 `E0105`，并更正 `P-38` 微矩阵 2 历史注记），还是扩展 `ImplDecl` 语法收 `TypeExpr` 并在语义层报 `E0513`
+- **状态轨迹**：
+  - **待裁定**（2026-12-04 `agy-code` 按 `P38-2` 第 0 步核对补充实测登记；`P38-2` 不锁 `E0513` 亦不改静态检查器）
+  - → **已拍板并落地（根本，2026-12-07 `agy-code`，`T-20261207-spec-gaps-g38-g47-g53-g54`）**：用户拍板方案 A（维持现行文法与编译器口径报 `E0105`）；已同批补全 `R03 §1.1` 切片列举（含 `mut []T`）、更正 `P-38 §2.5` 微矩阵 2 笔误注记，补语料 `E0105-N34`，🔎 自检通过，待独立验收
+  - → 独立验收分项核对通过（2026-12-07 `claude-acceptance`，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)）；经类型别名写固有 `impl` 的绕行属基线既有、根因独立，另登 `D396`；随本单复核一并追加“已验收”
+  - → **已验收（根本，2026-12-07 `claude-acceptance` 返工复核，报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md)）**
 
 ### G-55
 
