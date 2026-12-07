@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -100,6 +100,12 @@
 - **做了什么**：这一单搭好了 C99 后端需要的布局、调用约定、清理计划和单态化底座，并把三处重复的“析构钩子判定”合成了一处。我把新旧实现放在全量语料上同时跑来对比，效果检查没有任何差异，也没有发现新引入的安全问题。退回的原因是：布局公式里结构体和枚举这两类仍保留了两份独立代码，没有做到交接单拍板的“单一公式”，实施方自报却写成已经完成，好在改动很小。另外，合并重复实现时顺手修好了旧版的一个漏洞：某种写法下的程序会被接受，运行时却读到已释放的内存。我把它登记为 D397，要求返工时补上回归测试锁住。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m33s · 测试耗时 2m23s · Token 2.90M（in 30 / out 18.4k / think 3.3k / cache 2.66M） · $2.66 · 15 轮
 - **相关产出**：提交 `a257c761` · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance.md) · [docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md](../../../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/README.md)（共 5 个探针文件） · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-07 13:31:52 +09:00）
+
+- **做了什么**：本轮返工彻底消除了类型布局计算里的两套平行公式：结构体和枚举的尺寸计算现在统一走同一套明细原语，删掉了冗余副本，并在回归测试里为顺带消除的基线漏报 D397 补齐了端到端和单元测试锁，同时把两处语义变化如实补写进了任务日志。全量回归 49 项、语料影响扫描零变化和双 C 编译器 32/64 位校验都已通过，现提交独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m35s · 测试耗时 7m37s · Token 376.5k（in 352.1k / out 24.4k / think 8.0k / cache 4.91M） · 3 轮
+- **相关产出**：提交 `a9452f8c` · [docs/log/tasks/T-20261207-c99-0-abi-lower.md](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,13 +113,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h28m（Agent 1h10m + 测试 17m42s）
-- **累计 Token 与费用**：agy 1.13M · claude 12.75M ($8.44)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h41m（Agent 1h16m + 测试 25m20s）
+- **累计 Token 与费用**：agy 1.50M · claude 12.75M ($8.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，严格按现行 R04 §2 / R08 §2.6 / placeCanEscape 与核对确认项 1 将 AnyError 与含节点载荷具名 error 归 caller_place 传 const jn_error_t*，无节点载荷 TrivialCopy error 归 callee_copy，留待后续提案勘误）。
   - type_id.ts 3 项同触点显式连带修复（BumpArena 兜底 16B/12B、evalNullableLayoutDetail 改用 nomName、元组/枚举载荷补传 isDirectGcPtr）均为根本修复且 impact_scan 实测 0 变化。
   - 批次新种子 fuzz（seed=983892000, n=3000）健全性缺陷 0/0；报出的 1 条审计缺陷（E0345/E0345-P105.jn 去掉类型标注 [GC_AUDIT_MISSED_ROOT]）已在 merge-base ac0dade6 导出副本同种子逐字 1:1 复现（步数 189958 与统计全同），属基线既有台账 D384，与本单无关。
   - mono.ts 对 ToHeapDyn.eraseTy 剥离外层 heap/gc 包装以确保 6 槽 dyn 虚表描述具体载荷类型 T；analyzeBuildCfg 对 ImportCDecl 强制 JENNY_RT_SINGLE_THREADED=0 属本单在 P-12 v2.2 §4 原文之外的偏保守失败关闭扩展；backend/js/arena_elide.ts:471 mayHaveUserDropHook 刻意保留不并入 D343。
+  - D343 收口顺带消除了基线健全性漏报 D397（语句临时值同名泛型不同实参漏登记用户 drop 导致 STALE_REF），E0202 触发集按 R08 §3.4 第 9 条方向扩大而非收窄；返工已在 E49 T04 补齐端到端与单元回归锁，D397 台账已更新为已修待独立验收。
+  - gc_roots 改按 R04 §5.4 DropEff 判定后不再盲目扫描用户泛型实参，V<R>{ g: gc R } 这类仅经 gc 持有带钩子类型参数的聚合不再算 user_drop_hook 安全点（与非泛型 gc R 及 R13 in_finalizer 规则一致，E44 29/29 且运行无差异）。
+  - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，留待后续勘误）；type_id.ts 三项连带修复与 mono.ts 对 ImportCDecl 偏保守单线程置 0 均维持既有告知口径。
 <!-- ORCH:END:human_summary -->
