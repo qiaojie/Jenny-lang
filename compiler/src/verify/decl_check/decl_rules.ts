@@ -563,11 +563,8 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             if (dc.in.idx.typeAliases.has(en)) {
               // 循环别名（已有 E0342）或泛型别名缺实参（下方 E0516），不叠报 E0513
             } else if (
-              !isUserShadowedName(en) &&
-              (NOMINAL_BUILTIN_TYPES.has(en) ||
-                BUILTIN_HOSTS.has(en) ||
-                en === "void" ||
-                en === "never")
+              NOMINAL_BUILTIN_TYPES.has(en) ||
+              (!isUserShadowedName(en) && (BUILTIN_HOSTS.has(en) || en === "void" || en === "never"))
             ) {
               diag(dc, E0513, `禁止为内建或原语类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
               emittedInherentOrphan = true;
