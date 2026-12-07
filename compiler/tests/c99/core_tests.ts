@@ -1181,6 +1181,138 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
       assert.ok(lowErrCli.stderr.includes("MONO_RECURSION_LIMIT"), `应输出结构化错误码：${lowErrCli.stderr}`);
       assert.ok(!lowErrCli.stderr.includes("    at "), `不应泄漏原始 Node 栈跟踪：${lowErrCli.stderr}`);
     });
+
+    // -----------------------------------------------------------------------
+    // C13：bool? 空位（0/1/2 uint8_t 承载）在 --release(-O2) 与 ASan+UBSan 下零 UB 且与 jrt 一致（R1 回归锁）
+    // -----------------------------------------------------------------------
+    runCase("C13_bool_nullable_niche_release_and_ubsan_clean", () => {
+      const dir = mkdtempSync(join(rootTmp, "c13-"));
+      const jn = join(dir, "bool_opt.jn");
+      const jni = join(dir, "bool_opt.jni");
+      writeFileSync(
+        jni,
+        [
+          "```jenny_decl",
+          "pub fn p_boolopt_local() -> i64",
+          "pub fn p_boolopt_tuple() -> i64",
+          "pub fn p_boolopt_vec() -> i64",
+          "pub fn p_boolopt_hash() -> i64",
+          "pub fn p_struct_niche_fields() -> i64",
+          "pub fn p_boolopt_take() -> i64",
+          "pub fn p_boolopt_coalesce_and_eq() -> i64",
+          "```",
+          "```jenny_test",
+          "p_boolopt_local() => 10",
+          "p_boolopt_tuple() => 7",
+          "p_boolopt_vec() => 12",
+          "p_boolopt_hash() => 4294967295",
+          "p_struct_niche_fields() => 111",
+          "p_boolopt_take() => 11",
+          "p_boolopt_coalesce_and_eq() => 111",
+          "```",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        jn,
+        [
+          "enum Color { Red, Green, Blue }",
+          "struct Holder { pub c: Color?, pub b: bool?, pub ch: char? }",
+          "pub fn p_boolopt_local() -> i64 {",
+          "    val a: bool? = null",
+          "    val b: bool? = true",
+          "    val c: bool? = false",
+          "    var r: i64 = 0",
+          "    if a is some(_) { r += 1 }",
+          "    if b is some(y) { if y { r += 10 } }",
+          "    if c is some(z) { if z { r += 100 } }",
+          "    return r",
+          "}",
+          "pub fn p_boolopt_tuple() -> i64 {",
+          "    val t: (i64, bool?) = (1, null)",
+          "    if t.p1 is some(_) { return 5 }",
+          "    return 7",
+          "}",
+          "pub fn p_boolopt_vec() -> i64 {",
+          "    var v: Vec<bool?> = Vec.new()",
+          "    v.push(null)",
+          "    v.push(false)",
+          "    var r: i64 = 0",
+          "    for x in v { r = r * 10 + (if x == null { 1 } else { 2 }) }",
+          "    return r",
+          "}",
+          "pub fn p_boolopt_hash() -> i64 {",
+          "    val a: bool? = null",
+          "    val b: bool? = false",
+          "    assert(a.hash() != b.hash())",
+          "    return a.hash().as<i64>()",
+          "}",
+          "pub fn p_struct_niche_fields() -> i64 {",
+          "    val h = Holder { c: null, b: null, ch: null }",
+          "    var r: i64 = 0",
+          "    if h.c == null { r += 1 }",
+          "    if h.b == null { r += 10 }",
+          "    if h.ch == null { r += 100 }",
+          "    return r",
+          "}",
+          "pub fn p_boolopt_take() -> i64 {",
+          "    var a: bool? = true",
+          "    val t: bool? = a.take()",
+          "    var r: i64 = 0",
+          "    if a == null { r += 1 }",
+          "    if t is some(v) { if v { r += 10 } }",
+          "    return r",
+          "}",
+          "pub fn p_boolopt_coalesce_and_eq() -> i64 {",
+          "    val a: bool? = null",
+          "    val b: bool? = false",
+          "    val c: bool? = true",
+          "    val d: bool = a ?? false",
+          "    var r: i64 = 0",
+          "    if !d { r += 1 }",
+          "    if b == false && b != null { r += 10 }",
+          "    if c == true && c != b { r += 100 }",
+          "    return r",
+          "}",
+          "fn main() -> i64 {",
+          "    assert(sizeof<bool?>() == 1)",
+          "    assert(p_boolopt_local() == 10)",
+          "    assert(p_boolopt_tuple() == 7)",
+          "    assert(p_boolopt_vec() == 12)",
+          "    assert(p_boolopt_hash() == 4294967295)",
+          "    assert(p_struct_niche_fields() == 111)",
+          "    assert(p_boolopt_take() == 11)",
+          "    assert(p_boolopt_coalesce_and_eq() == 111)",
+          "    return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      // 1. jrt 对照 7/7 全绿
+      const jrtRes = runJrtTests([jni, jn]);
+      assert.equal(jrtRes.filter((r) => r.kind === "pass").length, 7, `C13 jrt 应 7/7 通过：${JSON.stringify(jrtRes)}`);
+
+      // 2. --release (-O2) 编译运行（clang -O2 下若 bool? 仍用 _Bool 承载 2 将把 null 误判为 true！）
+      const rel = buildAndRunC99(dir, sharedCache, jn, { release: true, auditAlloc: true });
+      assert.equal(rel.run.exitCode, 0, `C13 --release 失败：stderr=${rel.run.stderr}`);
+      assert.ok(!rel.gen.cSource.includes("__jn_bool_null"), "C 源码不应残留 __jn_bool_null UB 辅助");
+
+      // 3. Linux ASan + UBSan 零告警（捕获任何 load of value 2 for type 'bool'）
+      if (process.platform === "linux") {
+        const san = buildAndRunC99(dir, sharedCache, jn, {
+          sanitize: ["address", "undefined"],
+          auditAlloc: true,
+        });
+        assert.equal(san.run.exitCode, 0, `C13 ASan+UBSan 失败：stderr=${san.run.stderr}`);
+        assert.ok(
+          !san.run.stderr.includes("ERROR: AddressSanitizer") && !san.run.stderr.includes("runtime error:"),
+          `C13 检测到 Sanitizer 告警：${san.run.stderr}`,
+        );
+      }
+    });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
   }

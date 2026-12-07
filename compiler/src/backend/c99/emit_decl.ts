@@ -414,7 +414,6 @@ export function renderRuntimePrelude(ctx: C99CodegenCtx): string {
     `  if (b != 0u && a > UINT64_MAX / b) return false;`,
     `  *out = a * b; return true;`,
     `}`,
-    `static inline bool __jn_bool_null(void) { uint8_t b = 2u; bool r; memcpy(&r, &b, 1u); return r; }`,
     `static inline bool __jn_assert_fail_helper(bool cond, const char* msg, const char* site) {`,
     `  if (!cond) __jn_fault_recoverable(JN_FAULT_CONTRACT_VIOLATION, msg, site);`,
     `  return true;`,
@@ -480,7 +479,7 @@ export function emitNullableIsSomeExpr(ctx: C99CodegenCtx, valExpr: string, desc
     case "vtable_null":
       return `((${valExpr}).vtable != NULL)`;
     case "bool_2":
-      return `((*(const uint8_t*)&(${valExpr})) != 2u)`;
+      return `(((uint8_t)(${valExpr})) != 2u)`;
     case "char_0x110000":
       return `((${valExpr}) != 0x110000u)`;
     case "enum_tag_n":
@@ -505,7 +504,7 @@ export function emitNullableNullExpr(ctx: C99CodegenCtx, desc: CLayoutDesc): str
     case "vtable_null":
       return `((jn_dyn_t){ NULL, NULL })`;
     case "bool_2":
-      return `__jn_bool_null()`;
+      return `((uint8_t)2u)`;
     case "char_0x110000":
       return `((uint32_t)0x110000u)`;
     case "enum_tag_n":
@@ -521,6 +520,9 @@ export function emitNullableUnwrapExpr(valExpr: string, desc: CLayoutDesc): stri
     if (desc.nullableInnerIsZst) return `((${desc.nullableInnerCType!}){ 0u })`;
     return `((${valExpr}).val)`;
   }
+  if (desc.niche === "bool_2") {
+    return `(((uint8_t)(${valExpr})) != 0u)`;
+  }
   return `(${valExpr})`;
 }
 
@@ -529,6 +531,9 @@ export function emitNullableWrapExpr(innerExpr: string, desc: CLayoutDesc): stri
   if (desc.kind === "nullable_tagged") {
     if (desc.nullableInnerIsZst) return `((${desc.cTypeName}){ .has_val = 1u })`;
     return `((${desc.cTypeName}){ .has_val = 1u, .val = (${innerExpr}) })`;
+  }
+  if (desc.niche === "bool_2") {
+    return `((uint8_t)((${innerExpr}) ? 1u : 0u))`;
   }
   return `(${innerExpr})`;
 }
@@ -1020,6 +1025,8 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         } else {
           body.push(`  return ${ih}(&p->val);`);
         }
+      } else if (desc.niche === "bool_2") {
+        body.push(`  bool __bv = ((*p) != 0u); return ${ih}(&__bv);`);
       } else {
         body.push(`  return ${ih}(p);`);
       }
@@ -1216,6 +1223,8 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  if (!sa) return true;`);
       if (desc.kind === "nullable_tagged") {
         body.push(desc.nullableInnerIsZst ? `  return true;` : `  return ${ie}(&a->val, &b->val);`);
+      } else if (desc.niche === "bool_2") {
+        body.push(`  bool __ba = ((*a) != 0u), __bb = ((*b) != 0u); return ${ie}(&__ba, &__bb);`);
       } else {
         body.push(`  return ${ie}(a, b);`);
       }
@@ -1543,6 +1552,8 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  ${desc.cTypeName} out = *p;`);
       if (!desc.nullableInnerIsZst) body.push(`  out.val = ${ic}(&p->val);`);
       body.push(`  return out;`);
+    } else if (desc.niche === "bool_2") {
+      body.push(`  return *p;`);
     } else {
       body.push(`  return ${ic}(p);`);
     }

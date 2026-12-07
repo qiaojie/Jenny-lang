@@ -642,12 +642,14 @@ export class LayoutRegistry {
         const innerDesc = this.lowerInternal(innerResolved, activeValueStack);
         const detail = evalNullableLayoutDetail(innerResolved, { size: innerDesc.logicalSize, align: innerDesc.align }, this.ctx.query);
         if (detail.niche !== null) {
-          // 空位优化：与内层类型零膨胀完全同构
+          // 空位优化：与内层类型零膨胀同宽；其中 bool? 哨兵值为 2，C11 _Bool 仅允许 0/1，
+          // 故改用 1 字节等价无符号整型 uint8_t（0=false, 1=true, 2=null）承载以消除 clang -O2 / UBSan UB
+          const carrierCType = detail.niche === "bool_2" ? "uint8_t" : innerDesc.cTypeName;
           return this.register({
             key,
             ptrBytes: P,
             kind: "nullable_niche",
-            cTypeName: innerDesc.cTypeName,
+            cTypeName: carrierCType,
             logicalSize: detail.size,
             cSize: innerDesc.cSize,
             align: detail.align,
