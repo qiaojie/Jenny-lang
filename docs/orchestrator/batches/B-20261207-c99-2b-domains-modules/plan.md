@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -30,6 +30,7 @@
 | P07 | T-20261207-c99-2b-domains-modules | agy 回执无法解析：阶段 DESIGNING 里 agy 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P08 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P09 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径， | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P10 | T-20261207-c99-2b-domains-modules | 第 3 轮返工复核（ec6cf34b）结论：待用户裁定，已触发硬熔断。  Q1=A 要求的两项都已根治： - RR3：逐：C99-2b 第 3 轮返工复核（验收 | 高 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -44,6 +45,10 @@
 上一轮的两项返工 RR1 和 RR2 都已落实：
 - RW0 | 已拍板 | 选 A：按推荐 | [decisions/T-20261207-c99-2b-domains-modules_Q1.md](decisions/T-20261207-c99-2b-domains-modules_Q1.md) |
 | Q02 | T-20261207-c99-2b-domains-modules | 运行异常：agy 回执无法解析 | 已纠偏 | — | [decisions/T-20261207-c99-2b-domains-modules_Q2.md](decisions/T-20261207-c99-2b-domains-modules_Q2.md) |
+| Q03 | T-20261207-c99-2b-domains-modules | 健全性红线：第 3 轮返工复核（ec6cf34b）结论：待用户裁定，已触发硬熔断。
+
+Q1=A 要求的两项都已根治：
+- RR3：逐 | 待拍板 | — | [decisions/T-20261207-c99-2b-domains-modules_Q3.md](decisions/T-20261207-c99-2b-domains-modules_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -202,6 +207,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m34s
 - **相关产出**：提交 `788148f2`
+
+#### 步骤 23：独立验收（健全性缺陷待用户裁定）（2026-12-08 01:38:20 +09:00）
+
+- **做了什么**：上次要求修的两处内存问题都修好了，新加的防漏检查也确认有效。但复核又发现一个新问题：写成"调用生成 gc 对象的函数、再取它的字段，作为参数传给别的函数"时，C99 版本会把那个函数调用执行两次。结果是副作用重复，正常编译下也会出现重复释放内存；参考解释器上同一程序没有问题。另外还登记了一个老问题：共用的降级层漏登记了这类临时对象，参考解释器上本来就会报审计错误。建议退回，这两处一起修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m1s · 测试耗时 1m57s · Token 7.05M（in 92 / out 43.0k / think 11.7k / cache 6.82M） · $3.73 · 47 轮
+- **相关产出**：提交 `3eb2c802` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 42 个探针文件） · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -209,9 +220,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 5h8m（Agent 4h8m + 测试 1h0m）
-- **累计 Token 与费用**：agy 4.51M · claude 37.49M ($17.01)
+- **结论**：当前等待你拍板（健全性红线：第 3 轮返工复核（ec6cf34b）结论：待用户裁定，已触发硬熔断。
+
+Q1=A 要求的两项都已根治：
+- RR3：逐）。
+- **总耗时拆解**：总 5h26m（Agent 4h24m + 测试 1h2m）
+- **累计 Token 与费用**：agy 4.51M · claude 44.54M ($20.74)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 17 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
