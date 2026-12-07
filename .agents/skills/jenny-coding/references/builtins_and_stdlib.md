@@ -31,7 +31,7 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
   - `String.from_str(s: str) -> String`, `String.from_utf8(bytes: []u8) -> String ! StrError`, `String.from_utf8_lossy(bytes: []u8) -> String`
   - `s.as_str() -> str` (view borrowing `s`), `s.as_bytes() -> []u8` (**always read-only** byte slice view; never coerces to `mut []u8` `E0345`), `s.byte_at(i: isize) -> u8`, `s.is_char_boundary(i: isize) -> bool`
   - `s.trim() -> str`, `s.starts_with(prefix: str) -> bool`, `s.ends_with(suffix: str) -> bool`, `s.contains(pat: str) -> bool`, `s.find(pat: str) -> isize?`
-  - `s.len() -> isize`, `s.is_empty() -> bool`, `s.hash() -> u64`, `s.to_string() -> String`
+  - `s.len() -> isize`, `s.is_empty() -> bool`, `s.hash() -> u32`, `s.to_string() -> String`
   - `s.push_str(s2: str)` (`mut self`), `s.clear()` (`mut self`)
   - `s.slice(start: isize, len: isize) -> str ! StrError` (**note**: 2nd arg is `len`, not end index!)
   - `s.sub_string(start: isize, len: isize) -> String ! StrError` (owned copy)
@@ -39,7 +39,7 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
   - `s1 + s2 -> String` (requires both sides `String`; convert `str` via `String.from_str(x)` or `.to_string()`)
   - `for ch in s` (yields `char`; **no** `.enumerate()` on strings; concatenate with `+` and `.to_string()`).
 - **`str`** (`IsView = true`, UTF-8 slice) & **`literal`**:
-  - `s.len() -> isize`, `s.is_empty() -> bool`, `s.hash() -> u64`, `s.to_string() -> String`, `s.as_str() -> str` (`str`), `s.as_bytes() -> []u8`, `s.byte_at(i: isize) -> u8`, `s.is_char_boundary(i: isize) -> bool`
+  - `s.len() -> isize`, `s.is_empty() -> bool`, `s.hash() -> u32`, `s.to_string() -> String`, `s.as_str() -> str` (`str`), `s.as_bytes() -> []u8`, `s.byte_at(i: isize) -> u8`, `s.is_char_boundary(i: isize) -> bool`
   - `s.trim() -> str`, `s.starts_with(prefix: str) -> bool`, `s.ends_with(suffix: str) -> bool`, `s.contains(pat: str) -> bool`, `s.find(pat: str) -> isize?`
   - `s.slice(start: isize, len: isize) -> str ! StrError` (`str`), `s[a..b] -> str`, `for ch in s` (yields `char`).
 
@@ -88,7 +88,7 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
 - **Protocol Traits**:
   - `Eq`: `pub fn eq(self, other: Self) -> bool` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq`)
   - `Ord: Eq`: `pub fn cmp(self, other: Self) -> Ordering` (`Ordering.Less` / `Ordering.Equal` / `Ordering.Greater`; **must** also explicitly implement `Eq` if manually implementing `Ord` or `Hash` `E0511`! Overriding `Eq` disables auto-`Hash`!)
-  - `Hash`: `pub fn hash(self) -> u64` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq + Hash`)
+  - `Hash`: `pub fn hash(self) -> u32` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq + Hash`; widens losslessly to `u64` via `u32 ⪯ u64`. Built-in and auto-synthesized implementations guarantee full 32-bit avalanche; manual `impl Hash` should finish with `std.hash.Hasher` [`finish()` includes final mixing] or `fmix32`/`mix32` — this is a quality obligation not checked statically by the compiler, while equality correctness is always guarded by `Eq`. When combining `.hash()` results manually in arithmetic, use `wrapping_mul`/`wrapping_add` or `std.hash.mix32` to avoid `u32` `INTEGER_OVERFLOW`!)
   - `Default`: `pub fn default() -> Self`
   - `Clone`: `pub fn clone(self) -> Self`
 - **`@operator("...")` Whitelist (14 operators, inside `impl` or `trait`)**:

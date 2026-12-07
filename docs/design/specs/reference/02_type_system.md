@@ -204,8 +204,8 @@
 
 ### 3.1 `literal`（$2P$ 全局唯一驻留字面量，`TrivialCopy`）
 
-- 布局：`{ ro_ptr, meta }`（`is_rc = 0`，第二字见本节开头），`ro_ptr - 4` 预置 32-bit 非零 FNV-1a 哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5`、质数 `0x01000193` 计算，若算得 `0` 则归一化为 `1`）；
-- `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u64` 恒为单条 32 位加载指令并无符号零扩展至 64 位（`h32.as<u64>()`，高 32 位为 `0`）；
+- 布局：`{ ro_ptr, meta }`（`is_rc = 0`，第二字见本节开头），`ro_ptr - 4` 预置 32-bit 非零全雪崩哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5u`、质数 `0x01000193u` 计算 32 位 FNV-1a 后，立即经 MurmurHash3 终混器 `__jn_fmix32` 全位雪崩，若算得 `0u` 则归一化为 `1u`）；
+- `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u32` 恒为单条 32 位加载指令直接返回 `[ro_ptr - 4]` 中的 `h32`（无需运行期额外混淆或位扩展）；
 - 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal.enable_dynamic_pool()` 开启；
 - `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
 - `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 $2P$（64 位 16B）。
@@ -224,7 +224,7 @@
 - **`SharedValue` 语义**：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，`0b00` 态为空操作），`own` 为零计数移动，**绝不隐式 Move 失效**；
 - **计数溢出**：递增将越过上限时撤回本次递增，报可恢复级故障 `REFCOUNT_OVERFLOW`（[`R06 §9.2`](./06_memory_model_and_axioms.md) `A16`、[`R04 §6`](./04_errors_and_effects.md)），新的强持有位置不产生；计数原子增减，并发递增在撤回前可能暂时多出，但只会多、不会少，不导致提前释放；计数永不停止、永不回绕（上限与余量属实现）；
 - **跨线程前提**：`0b01` 态 `rc` 的增减是原子操作；`hash_cache` 的读写是 relaxed 原子操作——值幂等，多个线程首次同时调用 `hash()` 时的同值写入由此成为有定义行为。`String` 因此满足 `Send ∧ Sync`（[`R06 §6.1`](./06_memory_model_and_axioms.md)）；原子指令成本归**目标值（待实测）**；
-- **`==` 与 `hash` 求值序及跨形态 `h32.as<u64>()` 零扩展恒等**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u64` 统一基于 UTF-8 字节序列的非零 32 位 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1`）：`0b00` 态直接读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 `h32.as<u64>()`（32 位无符号零扩展至 64 位），保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的 `u64` 哈希值；
+- **`==` 与 `hash` 求值序及跨形态 `h32: u32` 全雪崩恒等**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u32` 统一基于 UTF-8 字节序列的非零全雪崩 32 位哈希 `h32: u32`（先算 32 位 FNV-1a，再立即执行 `__jn_fmix32` 终混，若结果为 `0u` 归约为 `1u`）：`0b00` 态直接单条 32 位加载读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存，命中路径同样为单条 32 位加载指令），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 `h32: u32`（且因 `u32 ⪯ u64` 自动无损拓宽可零改动进入 `u64` 位置），保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的全位雪崩 `u32` 哈希值；
 - **物理传参约定**：默认借用传参 `s: String` 按 $2P$ 双寄存器传值（零计数借用：调用方实参在调用期冻结并保活底层块）；`own` 与返回同样按 $2P$ 传值；视图来源与逃逸规则见 [`R09 §3.3`](./09_views_and_origin.md)–[`§3.5`](./09_views_and_origin.md)；
 - **拼接与子串**：`String` 支持 `String + String -> String` 内建拼接运算符（`@operator("+")`）；字符串 `+` 等操作产生堆分配，属推导型诊断事实（[`R04 §5.1`](./04_errors_and_effects.md)），不进签名；`sub_string` 为独立拥有型子串：`len == 0` 返回静态空串，取全串时 `retain` 返回原串，其余分配新的 `0b01` 块并拷贝（零拷贝切片由 `str` 视图 `slice` 承载，Arena 文本由 `arena str` 承载）；
 - **`drop s`**：按上表两态执行释放语义——`0b01` 态计数减 1、归零释放；`0b00` 字面量态为空操作；之后 $\sigma(s) = \texttt{Moved}$（[`R08 §3.4`](./08_ownership_and_borrowing.md)）。

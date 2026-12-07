@@ -188,7 +188,7 @@
 | `FaultCode` | `name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(返回 `R15 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `R04 §6.5`, `R15 §4` |
 | `Eq` *(trait)* | `eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` | `—` | `R02 §9`, `R03 §1.2` |
 | `Ord` *(trait)* | `cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` | `—` | `R02 §9`, `R03 §1.2` |
-| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `R02 §9`, `R03 §1.2` |
+| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R02 §9`, `R03 §1.2` |
 | `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `—` | `R03 §1.2` |
 | `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `R03 §1.2` |
 | `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `R04 §1.1` |
@@ -621,7 +621,7 @@
 | `String` | `clear` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0` | `R05 §7.3` |
 | `String` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `R05 §7.3` |
 | `String` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `R05 §7.3` |
-| `String` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `R05 §7.3` |
+| `String` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R05 §7.3` |
 | `String` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `—` | `R05 §7.3` |
 | `String` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `—` | `R05 §7.3` |
 | `String` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `R02 §3.1` |
@@ -629,7 +629,7 @@
 | `String` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
 | `str` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `R05 §7.3` |
 | `str` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `R05 §7.3` |
-| `str` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `R05 §7.3` |
+| `str` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R05 §7.3` |
 | `str` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfIn` | `—` | `—` | `R05 §7.3` |
 | `str` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `—` | `R05 §7.3` |
 | `str` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `—` | `R05 §7.3` |
@@ -649,7 +649,7 @@
 | `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `—` | `R02 §3.1` |
 | `literal` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `R02 §3.1` |
 | `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `R02 §3.1` |
-| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `R02 §3.1` |
+| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R02 §3.1` |
 | `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `R02 §3.1` |
 | `literal` | `as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | `string.jni` | `—` | `(self)` | `[]u8` | `static` | `—` | `ensures result.len() == self.len()` 静态恒只读字节切片视图 `[]u8`（`Static`，写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `R02 §3.1`, `R05 §7.3` |
 | `literal` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `R02 §3.1`, `R05 §7.3` |
@@ -700,7 +700,7 @@
 | `gc T` | `weak` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T: Boxable` | `(self)` | `gc(weak) T` | `—` | `—` | `—` *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `R13 §5.1`, `R13 §5.2` |
 | `gc T` | `clone` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `gc T` | `—` | `—` | `—` *(递增对象头强引用计数 `rc++` 返回同对象 `gc T`；溢出报可恢复级 `REFCOUNT_OVERFLOW`)* | `R13 §2.2`, `R03 §1.2` |
 | `gc T` | `eq` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self, other: gc T)` | `bool` | `—` | `—` | `—` *(按 8B 托管对象指针身份比较，不解引用内容；按值比较写 `*a == *b`)* | `R13 §1`, `R03 §1.2` |
-| `gc T` | `hash` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `u64` | `—` | `—` | `—` *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `R13 §1`, `R03 §1.2` |
+| `gc T` | `hash` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `u32` | `—` | `—` | `—` *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `R13 §1`, `R03 §1.2` |
 | `gc(weak) T` | `upgrade` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T: Boxable` | `(self)` | `gc? T` | `—` | `—` | `—` *(先判 `entry_idx == u32::MAX`，再查弱表项 `gen` 与 `DEAD` 标志；存活则 `rc++` 返回 `gc T`，失效按 C15 规范化槽位并返回 `null`；计数溢出报 `REFCOUNT_OVERFLOW`)* | `R13 §5.2` |
 | `gc(weak) T` | `is_alive` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T: Boxable` | `(self)` | `bool` | `—` | `—` | `—` *(只读探测目标对象是否仍存活且未标 `DEAD`；空或失效按 C15 规范化为 `null` 并返回 `false`)* | `R13 §5.2` |
 | `gc(weak) T` | `eq` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T: Boxable` | `(self, other: gc(weak) T)` | `bool` | `—` | `—` | `—` *(按 C15 规范化后比较 `{ entry_idx, gen }`；空与失效恒相等)* | `R13 §5.1`, `R03 §1.2` |

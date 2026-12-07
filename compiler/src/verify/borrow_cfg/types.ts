@@ -896,9 +896,9 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
     const sig: FnSig = {
       typeParams: [],
       params: [{ name: "self", isSelf: true, mode: null, ty: selfTy }],
-      ret: name("u64"),
+      ret: name("u32"),
     };
-    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2", isIter: false };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "R03 §1.2", isIter: false };
   }
   return null;
 }

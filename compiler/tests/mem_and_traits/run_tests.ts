@@ -281,7 +281,7 @@ test("成组覆写一致性：显式 Eq 抑制自动 Hash(E0515)，手写 Hash/O
         pub code: i64
       }
       impl Hash for BadHashOnly {
-        pub fn hash(self) -> u64 { return 1.as<u64>() }
+        pub fn hash(self) -> u32 { return 1.as<u32>() }
       }
     `).includes("E0511_IMPL_TRAIT_METHOD_MISSING"),
   );
@@ -315,7 +315,7 @@ test("成组覆写一致性：显式 Eq 抑制自动 Hash(E0515)，手写 Hash/O
       }
     }
     impl Hash for PriorityKey {
-      pub fn hash(self) -> u64 {
+      pub fn hash(self) -> u32 {
         return self.prio.hash()
       }
     }
@@ -424,6 +424,155 @@ test("标量端序转换与字节翻转方法（i16/u16/i32/u32/i64/u64/f32/f64�
       assert(f32.from_be_bytes(f3.to_be_bytes()) == f3)
     }
   `);
+});
+
+// 10. P-40 v1.1：Hash.hash(self) -> u32 契约、u32 ⪯ u64 拓宽、缓存前 fmix32 雪崩、跨宽度整数同值恒等与 SlotPut 变体序号
+test("P-40：Hash.hash -> u32 直返与 u64 无损拓宽、字符串 fmix32 低位雪崩、T? null、i64 高位雪崩、SlotPut 与 gc 身份哈希", () => {
+  execOk(`
+    pub enum MyPut {
+      Placed(isize),
+      Full(i64),
+    }
+
+    pub struct Pair {
+      pub a: i32
+      pub b: String
+    }
+
+    pub struct CustomKey {
+      pub id: u32
+    }
+    impl Eq for CustomKey {
+      pub fn eq(self, other: CustomKey) -> bool {
+        return self.id == other.id
+      }
+    }
+    impl Hash for CustomKey {
+      pub fn hash(self) -> u32 {
+        return self.id.hash()
+      }
+    }
+    pub struct OuterKey {
+      pub inner: CustomKey
+      pub flag: bool
+    }
+
+    pub fn hash_u32<K: Hash>(k: K) -> u32 {
+      return k.hash()
+    }
+    pub fn hash_u64<K: Hash>(k: K) -> u64 {
+      return k.hash()
+    }
+
+    pub fn main() {
+      // 1. u32 直返与 u32 ⪯ u64 无损拓宽
+      val lit: literal = "a"
+      val owned: String = String.from_str("a")
+      val view: str = owned.as_str()
+      val ha32: u32 = lit.hash()
+      val ha_owned: u32 = owned.hash()
+      val ha_view: u32 = view.hash()
+      val ha64: u64 = hash_u64(lit)
+      assert(ha32 == ha_owned && ha_owned == ha_view)
+      assert(ha32 == u32 { 0x1a80b1b3 })
+      assert(ha64 == ha32.as<u64>())
+
+      // 2. 字符串缓存前 fmix32 终混：消除 "a"/"q" 与 "xa"/"xq" 低 4 位碰撞
+      val hq32: u32 = "q".hash()
+      assert(hq32 == u32 { 0x5d088f3a })
+      assert((ha32 & u32 { 15 }) == u32 { 3 })
+      assert((hq32 & u32 { 15 }) == u32 { 10 })
+      assert((ha32 & u32 { 15 }) != (hq32 & u32 { 15 }))
+      val hxa: u32 = "xa".hash()
+      val hxq: u32 = "xq".hash()
+      assert((hxa & u32 { 15 }) == u32 { 11 })
+      assert((hxq & u32 { 15 }) == u32 { 3 })
+      assert((hxa & u32 { 15 }) != (hxq & u32 { 15 }))
+
+      // 3. T? 的 null 哈希恒为 0xffffffff（u32.MAX），非空直透
+      val none_i32: i32? = null
+      val some_i32: i32? = i32 { 42 }
+      val hn: u32 = none_i32.hash()
+      assert(hn == u32.MAX)
+      assert(hn == u32 { 0xffffffff })
+      assert(some_i32.hash() == i32 { 42 }.hash())
+
+      // 4. 整数标量：32 位范围内跨宽度同值恒等 + i64/u64 高 32 位雪崩
+      assert(i8 { 0 }.hash() == i64 { 0 }.hash())
+      assert(u8 { 0 }.hash() == u64 { 0 }.hash())
+      assert(i8 { -1 }.hash() == i16 { -1 }.hash())
+      assert(i16 { -1 }.hash() == i32 { -1 }.hash())
+      assert(i32 { -1 }.hash() == i64 { -1 }.hash())
+      assert(i32 { -1 }.hash() == isize { -1 }.hash())
+      assert(i32.MAX.hash() == i64 { 2147483647 }.hash())
+      assert(i32.MIN.hash() == i64 { -2147483648 }.hash())
+      assert(u32 { 12345 }.hash() == i64 { 12345 }.hash())
+      val hi1: u32 = (i64 { 1 } << 40).hash()
+      val hi2: u32 = (i64 { 2 } << 40).hash()
+      val hi0: u32 = i64 { 0 }.hash()
+      assert(hi1 != hi2 && hi1 != hi0 && hi2 != hi0)
+
+      // 5. SlotPut<T> 枚举变体序号哈希与同形用户枚举一致（修复基线 B4）
+      var buf: SlotBuf<i64> = SlotBuf.new(1)
+      val sp0: SlotPut<i64> = buf.put(10)
+      val sp1: SlotPut<i64> = buf.put(20)
+      val up0: MyPut = MyPut.Placed(0)
+      val up1: MyPut = MyPut.Full(20)
+      val h_sp0: u32 = sp0.hash()
+      val h_sp1: u32 = sp1.hash()
+      assert(h_sp0 == up0.hash())
+      assert(h_sp1 == up1.hash())
+      assert(h_sp0 != h_sp1)
+
+      // 6. 复合类型（[]T / [N]T / 元组 / struct / Range / Ordering / FaultCode）与手写 impl Hash -> u32
+      val arr: [3]i32 = [3]i32 { 1, 2, 3 }
+      val sl: []i32 = arr.as_slice()
+      val h_arr: u32 = arr.hash()
+      val h_sl: u32 = sl.hash()
+      assert(h_arr == h_sl)
+      val tup: (i32, bool) = (i32 { 7 }, true)
+      val h_tup: u32 = hash_u32(tup)
+      assert(h_tup == hash_u32((i32 { 7 }, true)))
+      val pr: Pair = Pair { a: i32 { 9 }, b: String.from_str("ok") }
+      val h_pr: u32 = pr.hash()
+      assert(h_pr == Pair { a: i32 { 9 }, b: String.from_str("ok") }.hash())
+      val h_ord: u32 = Ordering.Less.hash()
+      assert(h_ord != Ordering.Greater.hash())
+      val h_fc: u32 = FaultCode.DivideByZero.hash()
+      assert(h_fc != FaultCode.IndexOutOfBounds.hash())
+      val ok1: OuterKey = OuterKey { inner: CustomKey { id: u32 { 5 } }, flag: true }
+      val ok2: OuterKey = OuterKey { inner: CustomKey { id: u32 { 5 } }, flag: true }
+      assert(ok1.hash() == ok2.hash())
+
+      // 7. gc T 身份哈希返回 u32 且满足同余公理
+      val g1: gc i64 = new gc i64 { 99 }
+      val g2: gc i64 = g1
+      val hg1: u32 = g1.hash()
+      val hg2: u32 = g2.hash()
+      assert(g1 == g2 && hg1 == hg2)
+    }
+  `);
+});
+
+// 11. P-40 v1.1 反例：已配对显式 Eq，但手写 impl Hash 仍返回旧 u64 签名报 E0511
+test("P-40 反例：旧版 impl Hash -> u64 签名静态报 E0511", () => {
+  assert.ok(
+    checkCodes(`
+      pub struct LegacyKey {
+        pub id: i64
+      }
+      impl Eq for LegacyKey {
+        pub fn eq(self, other: LegacyKey) -> bool {
+          return self.id == other.id
+        }
+      }
+      impl Hash for LegacyKey {
+        pub fn hash(self) -> u64 {
+          return self.id.hash()
+        }
+      }
+    `).includes("E0511_IMPL_TRAIT_METHOD_MISSING"),
+  );
 });
 
 console.log(`  ${passed} passed (mem_and_traits)`);

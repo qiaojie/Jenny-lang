@@ -46,6 +46,7 @@ import {
   type BumpArenaV,
 } from "./arena_rt.ts";
 import {
+  HASH32_BASIS,
   JN_GC_COLLECT_DEFAULT_GROWTH,
   JN_GC_COLLECT_DEFAULT_THRESHOLD,
   JN_GC_COLLECT_MAX_THRESHOLD,
@@ -58,6 +59,8 @@ import {
   JN_GC_WEAK_NULL_IDX,
   assertTraceableLiveCountConsistent,
   closeGcDomain,
+  fmix32,
+  mixHash32,
   commitTeardownFatal,
   createGcDomain,
   defineGcType,
@@ -1099,6 +1102,7 @@ export class Runtime {
   private readonly enumVariants = new Map<string, readonly string[]>([
     ["Ordering", ["Less", "Equal", "Greater"]],
     ["FaultCode", FAULT_CODE_VARIANTS],
+    ["SlotPut", ["Placed", "Full"]],
   ]);
   private readonly operators = new Map<string, Map<string, OperatorDef[]>>();
   readonly events: DropEvent[] = [];
@@ -8066,69 +8070,68 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持的全序比较 ${describe(a)} cmp ${describe(b)} @${site}`);
   }
 
-  /** Hash 哈希计算（next/01 §1.2；core/01 §3.1/§3.2）：支持标量、字符串非零 FNV-1a、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
+  /** Hash 哈希计算（P-40 v1.1，R03 §1.2；R02 §3.1/§3.2）：全类型 32 位全雪崩散列，支持标量、字符串缓存前 fmix32 非零哈希、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
   valHash(v0: Value, site: string): bigint {
     const rawV = this.val(v0, site);
-    // FC-8（next/01 §1.2 / Q4）：gc T 按指针身份散列，不经 deref 脱壳内层；gc(weak) T 禁 Hash
+    // FC-8（R03 §1.2）：gc T 按指针身份散列，不经 deref 脱壳内层；gc(weak) T 禁 Hash
     if (isGcRef(rawV)) return gcRefHash(rawV, site);
     if (isGcWeak(rawV)) throw new TypeConfusion(`jrt：gc(weak) 不支持 Hash.hash() @${site}`);
     const v = this.deref(rawV, site);
-    // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（现行 `u64` 签名下即 `0x00000000ffffffff`）；
-    // 非空值直接取内层 `T.hash()`、不混标签——下面各分支对非空值本来就是内层的哈希。区分：`null`（可空类型的空值）在 jrt 里是 JS `null`，
-    // `void`（单元值）是 `undefined`（`decl` 以 `undefined` 表示未初始化 / 无值），两者不混——`void` 保持原基值
+    // 台账 D142 / P-40（R03 §1.2）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（`u32::MAX`）；
+    // 非空值直接取内层 `T.hash()`、不混标签。`null` 是 JS `null`，`void` 是 `undefined`（保持 HASH32_BASIS）
     if (v === null) return NULL_HASH;
-    if (v === undefined) return FNV64_BASIS;
-    if (isInt(v)) return mixHash(FNV64_BASIS, v.v);
-    if (typeof v === "boolean") return mixHash(FNV64_BASIS, v ? 1n : 0n);
-    if (isChar(v)) return mixHash(FNV64_BASIS, BigInt(v.c.codePointAt(0) ?? 0));
-    if (isText(v)) return fnv1a32NonZero(this.text(v, site));
+    if (v === undefined) return BigInt(HASH32_BASIS);
+    if (isInt(v)) return hashInt32(v.v);
+    if (typeof v === "boolean") return BigInt(fmix32(((v ? 1 : 0) ^ HASH32_BASIS) >>> 0));
+    if (isChar(v)) return BigInt(fmix32((((v.c.codePointAt(0) ?? 0) >>> 0) ^ HASH32_BASIS) >>> 0));
+    if (isText(v)) return strHash32NonZero(this.text(v, site));
     if (isView(v) && v.sb === null) {
       const cs = this.viewCells(v, site);
-      let h = mixHash(FNV64_BASIS, BigInt(cs.length));
+      let h = mixHash32(HASH32_BASIS, cs.length >>> 0);
       for (const c of cs) {
         const elem = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
-        h = mixHash(h, this.valHash(elem, site));
+        h = mixHash32(h, Number(this.valHash(elem, site)) >>> 0);
       }
-      return h;
+      return BigInt(h);
     }
     if (typeof v === "object" && "k" in v) {
       if (v.k === "rec") {
         if (v.t === "[]") {
           const keys = Object.keys(v.f);
-          let h = mixHash(FNV64_BASIS, BigInt(keys.length));
+          let h = mixHash32(HASH32_BASIS, keys.length >>> 0);
           for (let i = 0; i < keys.length; i++) {
-            h = mixHash(h, this.valHash(v.f[String(i)], site));
+            h = mixHash32(h, Number(this.valHash(v.f[String(i)], site)) >>> 0);
           }
-          return h;
+          return BigInt(h);
         }
         const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
-          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+          return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
-        let h = FNV64_BASIS;
+        let h = HASH32_BASIS;
         for (const f of order) {
-          h = mixHash(h, this.valHash(v.f[f], site));
+          h = mixHash32(h, Number(this.valHash(v.f[f], site)) >>> 0);
         }
-        return h;
+        return BigInt(h);
       }
       if (v.k === "enum") {
         const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
-          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+          return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const variants = this.enumVariants.get(v.t);
         const tag = variants !== undefined ? variants.indexOf(v.v) : -1;
-        const tagVal = tag >= 0 ? BigInt(tag) : fnv1a32(v.v);
-        let h = mixHash(FNV64_BASIS, tagVal);
+        const tagVal = tag >= 0 ? tag >>> 0 : Number(fnv1a32(v.v)) >>> 0;
+        let h = mixHash32(HASH32_BASIS, tagVal);
         for (const p of v.p) {
-          h = mixHash(h, this.valHash(p, site));
+          h = mixHash32(h, Number(this.valHash(p, site)) >>> 0);
         }
-        return h;
+        return BigInt(h);
       }
     }
     throw new TypeConfusion(`jrt：不支持哈希计算的值 ${describe(v)} @${site}`);
@@ -8906,7 +8909,7 @@ export class Runtime {
       return { handled: true, value: gcRetain(v0, site) };
     }
     if (name === "eq" && args.length === 1) return { handled: true, value: this.eq(recv, args[0], site) };
-    if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u64") };
+    if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u32") };
     if (v0.obj.isFn) {
       if (name === "take" && args.length === 0 && isLoc(recv)) {
         return { handled: true, value: this.memTake(recv, site) };
@@ -9670,7 +9673,7 @@ export class Runtime {
       return this.enumv("Ordering", this.valCmp(recv, a0, site), []);
     }
     if (name === "hash" && args.length === 0) {
-      return this.int(this.valHash(recv, site), "u64");
+      return this.int(this.valHash(recv, site), "u32");
     }
     if (name === "clone" && args.length === 0) {
       const cloned = this.valClone(recv, site);
@@ -11007,19 +11010,24 @@ function fnv1a32(s: string): bigint {
   return BigInt(h);
 }
 
-function fnv1a32NonZero(s: string): bigint {
-  const h = fnv1a32(s);
-  return h === 0n ? 1n : h;
+/** P-40 v1.1 方案 1a：字符串三态共享的非零全雪崩 32 位哈希（缓存前 fmix32 终混，0 -> 1；不改动裸 fnv1a32） */
+function strHash32NonZero(s: string): bigint {
+  const h = fmix32(Number(fnv1a32(s)));
+  return BigInt(h === 0 ? 1 : h);
 }
 
-/** 可空类型 `null` 的哈希（台账 D142）：`0xffffffff` */
+/** P-40 v1.1 §3.2 第 2 条：全整数标量 32 位全雪崩哈希（32 位范围内跨宽度同值逐位恒等，64 位高 32 位完整参与雪崩） */
+function hashInt32(v: bigint): bigint {
+  const bits = BigInt.asUintN(64, v);
+  const lo = Number(bits & 0xffff_ffffn) >>> 0;
+  const hi = Number((bits >> 32n) & 0xffff_ffffn) >>> 0;
+  const h = fmix32((lo ^ HASH32_BASIS) >>> 0);
+  if (hi === 0) return BigInt(h);
+  return BigInt(fmix32((h ^ ((hi + 0x9e3779b9) >>> 0)) >>> 0));
+}
+
+/** 可空类型 `null` 的哈希（台账 D142 / P-40）：`0xffffffff`（`u32::MAX`） */
 const NULL_HASH = 0xffff_ffffn;
-const FNV64_BASIS = 0xcbf29ce484222325n;
-const FNV64_PRIME = 0x100000001b3n;
-
-function mixHash(seed: bigint, val: bigint): bigint {
-  return BigInt.asUintN(64, (seed ^ BigInt.asUintN(64, val)) * FNV64_PRIME);
-}
 
 function floatTotalKey32(x: number): number {
   const buf = new ArrayBuffer(4);
