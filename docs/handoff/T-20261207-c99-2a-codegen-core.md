@@ -197,3 +197,12 @@
 - **首轮 F1–F12**：全部修复，原探针逐函数与 jrt 对拍一致，4 刀撤回变异（含首轮漏锁的 MB）均精准变红，修法都属根本解决
 - **新发现 R1（🔴 本单健全性缺陷）**：`bool?` 的空值哨兵 2 被写进 C 的 `bool` 对象（`emit_decl.ts` `__jn_bool_null`），这是 C11 未定义行为。UBSan 必报；clang `--release`（-O2）下，`null` 会被当成 `some(true)`，`is some` / `== null` / 哈希 / `take()` 结果全部算错（`h15`、`h17`）。首轮代码就已存在，首轮探针漏测。复核轮仍有本单健全性缺陷，交用户裁定是否再返工一轮
 - **D398**：回归锁仍有效；本单未通过，台账不追加“已验收”
+
+---
+
+## 人工决策记录（Q1：C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未）
+
+- **选择：** A（再返工一轮：修 R1（bool? 的 C 承载类型改为 uint8_t，取值 0/1/2，读写时与 bool 互转），补 core_tests 在 --release 与 UBSan 下的 bool? 回归锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 再修一轮
+- **拍板人与时间：** human，2026-12-07 17:15:33 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md`

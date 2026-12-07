@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,7 +34,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261207-c99-2a-codegen-core | 健全性红线：C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未 | 待拍板 | — | [decisions/T-20261207-c99-2a-codegen-core_Q1.md](decisions/T-20261207-c99-2a-codegen-core_Q1.md) |
+| Q01 | T-20261207-c99-2a-codegen-core | 健全性红线：C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未 | 已拍板 | 选 A：再修一轮 | [decisions/T-20261207-c99-2a-codegen-core_Q1.md](decisions/T-20261207-c99-2a-codegen-core_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +114,12 @@
 - **做了什么**：实施方这一轮把上次退回的 12 个问题全部修好了：整数最小值不再误报、闭包不再泄漏、关联函数和泛型方法能用了，浮点转字符串也和参考解释器逐字一致（抽查 100 个值全对）。复核时又查出一个首轮漏掉的问题：可空布尔值 `bool?` 的“空”在生成的 C 代码里是未定义行为，用 clang 开优化编译后，“空”会被当成“真”，判空、哈希、take 全部算错；不开优化或换 gcc 时恰好正确，所以之前的测试没发现。按规则，复核轮仍有健全性缺陷就不能放行，需要您决定是否让实施线再返工一轮，修法很局部（把 `bool?` 的 C 存储类型改成字节）。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m26s · 测试耗时 2m36s · Token 8.92M（in 70 / out 31.4k / think 6.8k / cache 8.82M） · $2.95 · 36 轮
 - **相关产出**：提交 `16b13a98` · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/README.md)（共 8 个探针文件） · [docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md](../../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 10：人工决策 Q1（选 A）（2026-12-07 17:15:33 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：再修一轮。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md](decisions/T-20261207-c99-2a-codegen-core_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,7 +127,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：当前等待你拍板（健全性红线：C99-2a 返工复核：首轮 F1–F12 全部修复并经 4 刀撤回变异确认，但新发现本单引入的 `bool?` 空值未）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h59m（Agent 2h23m + 测试 36m3s）
 - **累计 Token 与费用**：agy 2.56M · claude 24.06M ($10.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)

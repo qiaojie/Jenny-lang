@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：16b13a98
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：35759f6b
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 2h59m（Agent 2h23m + 测试 36m3s）；消耗：agy 2.56M · claude 24.06M ($10.16)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-12-07 16:49:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f744de7f |
 | 2026-12-07 16:49:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2a-codegen-core |
 | 2026-12-07 17:10:46 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/decisions/T-20261207-c99-2a-codegen-core_Q1.md |
+| 2026-12-07 17:15:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
 
 ## 主控实测
 
