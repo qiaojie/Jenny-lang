@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：ee186bcc
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h38m（Agent 2h5m + 测试 33m9s）；消耗：agy 2.56M · claude 15.14M ($7.20)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：fe58a006
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h38m（Agent 2h5m + 测试 33m27s）；消耗：agy 2.56M · claude 15.14M ($7.20)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-07 15:48:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2a-codegen-core |
 | 2026-12-07 16:11:37 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-07 16:49:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f744de7f |
+| 2026-12-07 16:49:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2a-codegen-core |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m7s · regress 5m27s · regress --catalog 0s；合计 7m35s
 - verify：通过 @041c5a6c（第 1 次，455.2s；regress 49/49）
-- 预检分步耗时：preflight 14s · regress 5m16s · regress --catalog 0s；合计 5m31s
-- preflight：退出码 0；regress 49/49；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 17s · regress --catalog 0s；合计 18s
+- preflight：退出码 0；regress 49/49（复用 041c5a6c）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m33s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 36s · fuzz --gc-fault 24s；合计 2m36s
 - regress --full：49/49（全量复用 PREFLIGHT 在 d28fecd5 上的实测；E16x --full 本次实跑通过）
 - patch_census：| 合计 | 78 | 29 | 5 | 243（+1） | 121 | 47 | 12 |
