@@ -127,3 +127,17 @@
    - `docs/ledger/compiler.md` 为 `D79` 与 `D138` 追加状态轨迹 `→ **已修，待独立验收**`；
    - 在 `docs/log/tasks/T-20261207-c99-2b-domains-modules.md` 如实记录提交态实测数字、修法性质与变异结果；
    - 本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-07）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【补充 1｜多模块调用只认前端身份键，不另建解析表】resolver 已经给 IdentExpr、FieldExpr 写好 declKey：本模块函数与成员导入见 resolver.ts:232/409，模块限定路径见 :570。所以设计卡 §2.3 第 1 条的 resolveFnCallDecl 只保留第 1 步“按 declKey 精确命中”。第 2～4 步按 ImportDecl 别名重新解析、以及新建 modImports 映射，都删掉：这等于在后端另建一套名字解析平行表。根因修法是删掉裸名回落：context.ts:512 与 mono.ts:334 不再用 `it.name` 写入裸名键；emit_expr.ts 约 :2197 的 `ctx.fns.get(name)` 与 mono.ts 约 :1090 的 `fnDecls.get(e.callee.name)` 都去掉回落。用户函数调用缺 declKey 时，一律抛 C99CodegenError / LowerUnsupportedError 失败关闭。MonoFnInst.modKey 可以保留，供 emit_modules 按模块分组，但只能取自现有 fnModKeys。
+- 【补充 2｜new stack 回拨时机对齐 R10】按 R10 §3 第 3 条，帧级水位在函数入口保存，在全部退出边（return / ? / 分支汇合）和故障拆栈时回拨；按 R10 §4，循环体内的 new stack 在迭代入口保存 `__loop_mark`，在 continue / break / return / ? 出边回拨。设计卡 §2.2 A.1 写的“当前词法作用域（含内层块）”请收窄到这两级，不要给非循环的普通内层块另加回拨：规范没写这种时机，对同帧外层变量持有的视图还可能提前释放。撤回变异 M4 按这两级布点。
+- 【确认项 #1 答复：认可，附约束】依据 R13 §510 第③点（每个 test 用例使用独立的 JnGcHeapDomain）和交接单 §4（允许补缺失导出）。约束：(a) reopen 只在域已 closed / 句柄表已 Drained 时可调，否则走 __jn_fault_fatal，失败关闭；(b) 复位要完整：GC 的 closed/sealed、计数与配额，句柄表恢复 OPEN 并清空 rcheck 侧表，当前域的 last_fault、in_teardown、cleanup_top，以及 strict_handles / strict_gc_cycles 按本用例重新设置；arena 表在 __jn_arena_domain_teardown 之后仍可用，不必新增重开；(c) 只由 tests / all_fns 入口在相邻用例之间调用，main 入口生成的代码里零引用；(d) 在 E48 补“拆除后重开、再分配、再拆除”的单测，并在日志写明根因：这是缺失导出，不改变单域语义。
+- 【确认项 #2 答复：认可】采用 jenny_build_cfg.h + jn_common.{h,c} + 每模块 <mod_slug>.{h,c} + jn_entry.c 的布局。模块私有函数一律 static，且不出现在任何 .h 中。cSource 聚合字段保留，兼容既有单测。--emit-c 写出完整目录。请补一条测试：用 --emit-c 断言两模块同名私有函数的符号互不可见。
+- 【确认项 #3 答复：认可】GC 类型表、根和守卫只消费 lowerModuleGc()；单态化后仍残留 type_param、或 lookupTypeIdx 查不到注册索引时，按 FC-12 失败关闭。另外已核实 rt_gc.h:68 中 trace_fn / detach_fn 只在 MODE>=2 时编译，与设计卡映射表 MODE=1 行“无 trace_fn/detach_fn 槽”一致；生成的类型表初始化器必须按同一个宏分支裁剪字段，否则 MODE=1 会编译失败。
+- 【确认项 #4 答复：认可纳入连带修复】test 块内 `?` 的规范依据是 R05 §jenny_test 表格（约第 66 行）：块体按 `-> void!` 处理，`?` 传出的错误即该测试失败。C99 实现上，`?` 走错误出口时写 `*out_fail`，执行 emitScopeExitDrops 与清理帧弹栈后 return false。可空值的 `p?` 在测试块里已由前端报 E0345（R04 约第 225 行），后端不必支持。std.mem 三个原语按 library/std/mem/mod.jni 现有声明实现，并补 jrt 对拍用例。两项都在日志里标为“连带修复（根本解决）”。
+- 【补充 3｜C99 模式匹配失败关闭】emit_pat.ts 约 :658（枚举变体记录载荷）和约 :689（结构体记录模式）遇到找不到的字段时 `continue` 静默跳过，请改为抛 C99CodegenError("PAT_FIELD_MISSING")，纳入 FC-10。jrt.ts 的 record 字段存在性断言（FC-11）一并锁一条测试。
+- 【补充 4｜门禁挂载与文档触点】domains_modules_tests.ts 要在 tests/lower/c99_abi_lower_tests.ts 中导入调用，才会进入 E49：regress.ts:216 的 E49 只跑这一个文件，core_tests 也是这样挂上去的。同步更新 regression_catalog.md 的 E49 行；新增运行时 reopen 导出的话，再更新 E48 行。driver.ts 的 RT_HASH_FILES 要覆盖新增的 rt_stack、rt_arena、rt_handle、rt_gc 四组 .c/.h。
+- 【补充 5｜探针与变异补充】D79/D138 的对抗用例除设计卡 §5.1 第 6 项列出的之外，再补一条：撤回 resolveStructRecordPatName 的结构体优先判定（恢复先查 ownerOfVariant）时，struct R 与 enum E { R {..} } 同名的用例必须变红，作为第 5 刀撤回变异记录。批次 fuzz_seeds.json 目前不存在，按设计卡 §2.6 新建并登记 seed 257757000（phase: IMPLEMENTING），不改全局 docs/tests/fuzz_seeds.json。
