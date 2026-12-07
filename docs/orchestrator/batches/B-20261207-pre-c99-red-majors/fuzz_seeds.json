@@ -11,6 +11,12 @@
       "task_id": "T-20261207-pre-c99-red-majors",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-07T08:30:00+09:00"
+    },
+    {
+      "seed": 618269001,
+      "task_id": "T-20261207-pre-c99-red-majors",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T00:05:07.320Z"
     }
   ]
 }
