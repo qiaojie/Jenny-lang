@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 编码与自检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -91,6 +91,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
+
+#### 步骤 6：编码与自检（2026-12-07 20:04:30 +09:00）
+
+- **做了什么**：C99-2b 的四类高级同步存储域（栈数组、区域分配器、句柄表与双模式 GC）、多模块 .jni→.h 头文件防火墙，以及 jrt 结构体记录模式（D79/D138）已全部落地，回归 49/49、跨后端对拍 3193×5 零差异、新种子 257757000 模糊测试零健全性缺陷，5 项撤回变异均成功打红。上一轮预检因替换 docs/ledger/compiler.md 时误将 D79 的状态轨迹串写进 D46/D76/D78 而未通过第 7 项；现已精确还原 D46/D76/D78（仅保留 D79/D138 的状态追加），且复跑 preflight 第 1~5、7 项全部通过（代码提交 41bf339e 未再改动，可直接复用已通过的验证回执）。当前分支已就绪，请转独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m25s · 测试耗时 0s · Token 58.3k（in 50.0k / out 8.2k / think 2.4k / cache 720.4k） · 3 轮
+- **相关产出**：提交 `33ea4736` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -98,15 +104,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h2m（Agent 1h40m + 测试 22m3s）
-- **累计 Token 与费用**：agy 1.72M · claude 2.73M ($1.85)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h4m（Agent 1h42m + 测试 22m3s）
+- **累计 Token 与费用**：agy 1.78M · claude 2.73M ($1.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
   - E0319-P7.jn 因含 fn viaDyn(d: dyn Show)（驱动无法合成 dyn 实参），遵循既有惯例将 // exec: skip 改为 // exec: driver，使 good() 在 spec_corpus（E16 3171/3171）与 C99/jrt 双侧真实执行通过；docs/ledger/compiler.md 已更新 D79 与 D138 为“已修，待独立验收”。
+  - 同步根治了两处非本单新引入但阻塞 C99-2b 落地的底座问题：emit_expr.ts 的 ? 运算符传播补齐 try_err 解包以跑通 seed_10；rt_mem 补齐 std.mem 宿主桥接符号与 mono.ts 单模块回退作用域限缩（curModKey + FnDecl）以消除跨模块同名误绑定并保住 T06。
+  - 运行时补齐了多模块与测试必需的弱/显式出口：driver.ts 在 Linux 下启用 -ffunction-sections / -Wl,--gc-sections 避免正式二进制链接测试专用 reopen 钩子；rt_arena.c 在 __jn_arena_domain_teardown 无活跃 arena 时释放 g_atab.segs 与 freelist 元数据，消除 D02 审计 2 块假泄漏。
+  - seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
+  - D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
 <!-- ORCH:END:human_summary -->

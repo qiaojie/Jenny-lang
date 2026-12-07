@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：45d97f35
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h2m（Agent 1h40m + 测试 22m3s）；消耗：agy 1.72M · claude 2.73M ($1.85)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：f8a36b2a
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h4m（Agent 1h42m + 测试 22m3s）；消耗：agy 1.78M · claude 2.73M ($1.85)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-07 18:15:50 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-07 20:01:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ab14925f |
 | 2026-12-07 20:02:00 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-07 20:04:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 33ea4736 |
 
 ## 主控实测
 
@@ -33,6 +34,10 @@
 - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
 - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
 - E0319-P7.jn 因含 fn viaDyn(d: dyn Show)（驱动无法合成 dyn 实参），遵循既有惯例将 // exec: skip 改为 // exec: driver，使 good() 在 spec_corpus（E16 3171/3171）与 C99/jrt 双侧真实执行通过；docs/ledger/compiler.md 已更新 D79 与 D138 为“已修，待独立验收”。
+- 同步根治了两处非本单新引入但阻塞 C99-2b 落地的底座问题：emit_expr.ts 的 ? 运算符传播补齐 try_err 解包以跑通 seed_10；rt_mem 补齐 std.mem 宿主桥接符号与 mono.ts 单模块回退作用域限缩（curModKey + FnDecl）以消除跨模块同名误绑定并保住 T06。
+- 运行时补齐了多模块与测试必需的弱/显式出口：driver.ts 在 Linux 下启用 -ffunction-sections / -Wl,--gc-sections 避免正式二进制链接测试专用 reopen 钩子；rt_arena.c 在 __jn_arena_domain_teardown 无活跃 arena 时释放 g_atab.segs 与 freelist 元数据，消除 D02 审计 2 块假泄漏。
+- seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
+- D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
 
 ## 流程摩擦
 
