@@ -11,6 +11,18 @@
       "task_id": "T-20261207-c99-2b-domains-modules",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-07T10:25:00.000Z"
+    },
+    {
+      "seed": 257757001,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T11:12:01.759Z"
+    },
+    {
+      "seed": 257757002,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T11:12:35.653Z"
     }
   ]
 }
