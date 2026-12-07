@@ -1,0 +1,241 @@
+# T-20261207-c99-2a-codegen-core：C99-2a 核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 🔴 `D398`）
+
+- **任务单**：[`docs/handoff/T-20261207-c99-2a-codegen-core.md`](../../handoff/T-20261207-c99-2a-codegen-core.md)
+- **上位计划**：[`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3（`C99-Q1`～`Q4`）、§4.5、§5.1–§5.3
+- **工作分支**：`orch/T-20261207-c99-2a-codegen-core`
+- **对照基准**：`develop`（基准 `HEAD`：`8504d8e7`，工作区干净；实测 Linux 编排机工具链就绪：`/usr/bin/clang` `Ubuntu clang version 18.1.3`、`/usr/bin/gcc` `gcc 13.3.0`、`/usr/bin/ar`）
+- **当前阶段**：📐 第 0 步结构设计卡完成，待 `claude-acceptance` 核对通过后进入编码
+
+---
+
+## 1. 全触点扫描与流水线逐阶段核对
+
+### 1.1 规范条款与已验收运行期 / 降级层真值触点
+
+| 依据文档 / 模块 | 实测核对位置与核心约束 |
+| :--- | :--- |
+| [`R02`](../../design/specs/reference/02_type_system.md) §1、§3–§7 | `isize`/`usize` 为平台条件透明别名（64 位 `i64`/`u64`，32 位 `i32`/`u32`，L15/L26/L102/L138）；重排结构体、ZST、空位优化与带外可空、`[]T`/`mut []T`（2P）、`Vec<T>`/`SlotBuf<T>`（3P）；`String`/`str`/`literal` 全套同步方法与 `char` UTF-8 编解码（注意 `char.is_ascii_whitespace` 不含 `0x0B`，`str.trim` 剥离 `0x09..=0x0D \| 0x20` 含 `0x0B`） |
+| [`R03`](../../design/specs/reference/03_traits_and_generics.md) §1–§3 | 6 槽 `jn_vtable_hdr_t`（`type_id`/`drop_fn`/`size`/`align`/`trace_fn`/`detach_fn`）；泛型单态化 + 不相交特化 + 常量泛型 + 类型集约束；自动合成 `Eq`/`Ord`/`Hash`（`P-40` `u32` 全雪崩）/`Default`/`Clone`；`dyn`/`mut dyn`/`heap dyn` 虚调用、`own self` 消费 thunk 与 `is Concrete(b)` 向下转型 |
+| [`R04`](../../design/specs/reference/04_errors_and_effects.md) §1–§6 | 16B 同构错误 `jn_error_t { code: u64, payload: i64 }`；Tier-1 `<= 8B` 寄存器载荷零分配；含 `String`/`literal`/`parent` 变体走 `heap ErrorNode`；自动合成 `error_code`/`variant_name`/`message`/`declared_message`/`format`/`to_any_error`/`into_parent`；`__jn_err_drop` 迭代沿 `parent` 链释放（`drop_payload_fn` 不递归释放 `parent`）；契约 `requires`/`ensures`（含 `old(...)`）/`invariant` 违例走 `__jn_contract_fail`（`RT-12a` JSON） |
+| [`R05`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md) §2.1 | `.jni` `jenny_test` 含 `<expr> => <expected>`、`<expr> => err(E[.V])`、`test "<desc>" { ... }`（按 `-> void!` 执行）与 `assert(c)`（不改文法、不新增 `=> fault(...)` 产生式） |
+| [`R08`](../../design/specs/reference/08_ownership_and_borrowing.md) §2.6、§3.1–§3.4 | 形参三态落点表；词法 LIFO 两阶段析构、`drop x`/`own` 失活、φ-Join 补析构、覆写三步协议（普通 `=` 先右值后左值，复合 `op=` 先定位左值一次再求右值）、构造事务中途失败逆序回滚 |
+| [`P-01 v2.2`](../../design/specs/proposal/target_abi_and_32_64_layout_proposal.md) §2–§4 | $P \in \{4, 8\}$ 参数化；32 位下 `align >= 8` 字段发 `_Alignas(align)`；形参落点转 C99 传值 / `const T*` / `T*`（右值传 `const T*` 须先具象化到具名临时槽再取 `&__tmp`） |
+| [`P-12 v2.2`](../../design/specs/proposal/runtime_library_architecture_proposal.md) §3–§4 | 7 项裁剪宏与 `jenny_build_cfg.h` 内容哈希缓存 `.jenny-cache/rt/<cfg_hash>/libjenny_rt.a`；单层 `__jn_test_trap_begin` + `setjmp` 仅限测试驱动外层壳 |
+| [`P-40 v1.1`](../../design/specs/proposal/u32_hash_contract_proposal.md) §3 | `Hash.hash(self) -> u32` 全类型逐位对齐 `compiler/runtime/jrt.ts:8073-8138, 11013-11030`：字符串三态共用缓存前 `fmix32` 非零（`0 -> 1u`）；`null -> 0xFFFFFFFFu`；整数低/高 32 位 `fmix32` 混入 `0x9e3779b9u`；`bool`/`char` 经 `fmix32(v ^ 0x811c9dc5u)`；数组/切片/元组以 `mixHash32(BASIS, len)` 逐元素折叠；`struct` 按声明字段序；`enum` 以 `mixHash32(BASIS, tag)` 逐载荷折叠 |
+| [`compiler/src/backend/lower/`](../../../compiler/src/backend/lower/index.ts) | 消费单一真值源：`layout.ts`（`LayoutRegistry`/`lowerTypeLayout`）、`abi.ts`（`lowerParamAbi`/`lowerReturnAbi`/`createMangleTable`/`mangleSymbol`）、`cleanup.ts`（`lowerModuleCleanup`）、`mono.ts`（`collectMonoProgram`/`buildErrorRegistry`/`analyzeBuildCfg`/`renderBuildCfgHeader`） |
+| [`runtime/c99/`](../../../runtime/c99/jn_rt.h) | 实测公共头文件 `jn_rt.h`、`rt_config.h`、`rt_core.h`、`rt_golden.h`；`C99-2a` 仅编译链接 `rt_core.c` + `rt_golden.c`（不修改 `runtime/c99/` 已验收代码） |
+
+### 1.2 编译器流水线逐阶段核对（对照 [`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1）
+
+| 流水线阶段 | 涉及模块 | 本单触点与平行表 / 裸名表核查结论 |
+| :--- | :--- | :--- |
+| **1. 前端解析与门禁** | `frontend/*`, `verify/syntax_checker.ts` | **不改动**。不新增关键字、产生式、诊断码或属性（四大真值源零变动） |
+| **2. Core 去糖与名字解析** | `core/*`, `resolve/*` | **不改动**。不新增 AST 节点语义字段（`NON_CHILD_KEYS` 零变动）；`backend/c99/` 全程消费既有 `declKey`/`declSegs`/`ty`/`coerce`/`inst`/`itemTy`/`secondTy`/`binderTy`，**零按裸名索引的第二张表** |
+| **3. 语义入口与定型（32 位贯通）** | `src/check_file.ts`、`src/sema/check.ts`、`src/verify/decl_check.ts`、`src/verify/decl_check/{decl_index,context,ctfe,compat,impl_pat,type_utils,literals,check,bounds,solver}.ts` | 仅做 **`targetPtrBytes: 4 \| 8 = 8` 贯通**（存放在既有 `dc.in.idx.typeQueryContext.targetPtrBytes`，不新增 `DeclCheckInputs` 叶字段，维持 28 ≤ 32；不新增模块级可变状态，过 `E37`）；新增只读辅助 `prepareCheckedCoreProgram` 于 `check_file.ts` 供 `jenny_cli.ts` 取得已解析/已定型的 `CoreModuleFile[]` 传入 `backend/c99/`。默认 `targetPtrBytes = 8` 时 64 位语义逐比特不变（`impact_scan` 0 变化） |
+| **4. 共用降级层（`src/backend/lower/`）** | `lower/mono.ts`（最小向后兼容扩展） | 严守 `E43` R1 与 `E37`；仅补齐 `C99-2a` 所需的 5 处向后兼容元数据（见 §2.2），**零平行布局/ABI/清理/单态化算法** |
+| **5. C99 核心后端（`src/backend/c99/`）** | 新增 9 模块（见 §2.3） | **严守 `E43` R7（零白名单）**：仅导入 `node:*`、`src/core/**`、`src/backend/lower/**`、`src/backend/c99/**`、`LOWER_ALLOWED_SEMA_FILES`、`src/frontend/{span,ast_printer}.ts`；**零 `verify/`、零 `backend/js/`、零 `sema/check.ts`、零 `runtime/`**；**严守 `E37`**：零模块级可变状态，全部编译状态封装在 `C99CodegenCtx` 实例内 |
+| **6. CLI 与门禁测试** | `src/jenny_cli.ts`、`tests/lower/c99_abi_lower_tests.ts`（`E49` 增 `T08` `D398` 回归锁与 `T09` 串行驱动 `core_tests.ts`）、新增 `tests/c99/core_tests.ts`、`docs/ledger/compiler.md`（`D398` 状态轨迹） | 保留 `jenny run` 默认 `--backend=js` 100% 不变；新增 `jenny build`、`jenny run --backend=c99`、`jenny test`（支持 `--backend=c99\|js`）；保留 `E50` 编号给 `C99-3` `c99_diff.ts`。注意：`jenny_cli.ts` 与 `check_file.ts` 命中 `E16X_FULL_TRIGGERS`，交付前须跑全量 `regress --full` 与新种子 `fuzz` |
+
+### 1.3 检索记录（`targetPtrBytes` / `isize` 硬编码清点 & `D398` 触点）
+
+- **检索目录与命令**：
+  1. `grep -rn "targetPtrBytes" compiler/src/` → 仅 `sema/type_id.ts:79,625,634,898` 与 `backend/lower/layout.ts:309`（前端尚未透传）；
+  2. `grep -rn "normScalar\|normHead\|INT_BYTES\|INT_RANGES\|expandTargetAlias" compiler/src/verify/decl_check/` → 共定位 6 处 64 位硬编码点：
+     - `decl_check/decl_index.ts:135`（`buildIndex` 构造 `typeQueryContext` 未设 `targetPtrBytes`）；
+     - `decl_check/ctfe.ts:620-628`（`expandTargetAlias` 硬编码 `isize→i64`/`usize→u64`）；
+     - `decl_check/compat.ts:33`（`normScalar` 硬编码 `isize→i64`/`usize→u64`）；
+     - `decl_check/impl_pat.ts:66`（`normHead` 硬编码 `isize→i64`/`usize→u64`）；
+     - `decl_check/type_utils.ts:30-41`（`INT_BYTES`/`INT_RANGES` 硬编码 `isize`/`usize` 为 8 字节与 64 位上下界）；
+     - `decl_check/ctfe.ts:28-59`（`wrapConstInt`/`fitConstInt`/`evalBuiltinConst` 读取 `INT_BYTES`/`INT_RANGES` 计算 `isize.BITS`/`MIN`/`MAX`）；
+  3. `grep -n "D398" docs/ledger/compiler.md` → 总览 L98、卡片 L1200；参考探针 `docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/samename_sizeof/`（`Tapestry.toml` + `case.jn` + `pb/pkg.jni`）；
+  4. `compiler/src/sema/builtins.gen.ts` 全量内建方法统计：通过 Node 脚本枚举全部 28 宿主共 564 条 `BUILTIN_METHODS_RAW` 与标量 `BUILTIN_CONSTS`，供 §2.3 `emit_builtin.ts` 逐宿主覆盖；
+  5. **AST 浅拷贝点核查（SOP §4.2 第 3 条）**：本单不新增任何 AST 节点语义字段，不修改 `compiler/src/core/ast.ts`。
+
+---
+
+## 2. 改什么、模块接口契约与代码生成模板
+
+### 2.1 `D398` 回归锁（关闭全仓最后一条开放 🔴 Major）
+
+- 在 `compiler/tests/lower/c99_abi_lower_tests.ts`（`E49`）新增 **`T08 D398 回归锁：跨包同名异源结构体与枚举布局正例`**（不依赖移动或删改既有留出探针目录，在临时目录构造独立双包夹具并内置 `jenny check` 零诊断前置校验）：
+  1. **结构体跨包同名异源用例**：主包 `struct Node { inner: pb.Wrap, k: u8 }`，依赖包 `pb` `pub struct Node { pub v: i64, pub w: i64 }` + `pub struct Wrap { pub n: Node }` → 断言 `evalLayout(Node) == { size: 24, align: 8 }`（而非基线错误 `16`）、`evalLayout(pb.Wrap) == { size: 16, align: 8 }`，并生成 C11 `_Static_assert` 经真 Clang/GCC 编译校验（64 位与 32 位）；
+  2. **枚举跨包同名异源用例**：主包 `enum Msg { Wrapped(pb.Holder), Empty }`，依赖包 `pb` `pub enum Msg { Pair(i64, i64), Tag }` + `pub struct Holder { pub m: Msg }` → 断言 `evalLayout(pb.Msg) == { size: 24, align: 8 }`、`evalLayout(pb.Holder) == { size: 24, align: 8 }`、`evalLayout(Msg) == { size: 32, align: 8 }`（而非误判递归按指针 `8B` 缩成 `16B`），并经真 C11 `_Static_assert` 校验；
+  3. 同步在 `docs/ledger/compiler.md` 为 `D398` 总览状态改写为 `已修，待独立验收`，并在 `### D398` 卡片末尾**仅追加**状态轨迹 `→ **已修，待独立验收**`（严禁改写既有行或波及其他卡片）。
+
+### 2.2 前端 32 位贯通与 `lower/mono.ts` 最小向后兼容扩展
+
+1. **前端 `targetPtrBytes: 4 | 8 = 8` 贯通**（所有现有 64 位调用方缺省 `8`，零破坏）：
+   - `check_file.ts`：`FrontendOptions` / `runFrontendCore` / `frontendRun` / `frontendRunAll` 增加可选 `targetPtrBytes?: 4 | 8`；新增导出 `prepareCheckedCoreProgram(entryFile, files, opts)` 返回 `{ frontend, pkg, cores, entryFiles, errors }`（由 `jenny_cli.ts` 统一执行前端解析/包加载/检查并 `installNameTable(cores)`，再将纯 `CoreModuleFile[]` 传入 `backend/c99/`）；
+   - `sema/check.ts`：`checkModule` / `checkModuleReport` 增加可选末参 `targetPtrBytes: 4 | 8 = 8`，透传至 `checkDeclRulesWithIndex`；
+   - `verify/decl_check.ts` & `decl_check/context.ts` & `decl_check/decl_index.ts`：透传 `targetPtrBytes` 至 `buildIndex(..., targetPtrBytes)` 写入 `typeQueryContext.targetPtrBytes`；
+   - `decl_check/type_utils.ts`：提供无状态纯函数 `intBytesOf(ty, ptrBytes)`、`intRangesOf(ty, ptrBytes)`、`targetAliasOf(name, ptrBytes)`（`ptrBytes === 4` 时 `isize→i32`/`usize→u32`，`INT_BYTES`/`INT_RANGES` 常量本身保持 64 位不动，调用方按 `dc.in.idx.typeQueryContext.targetPtrBytes ?? 8` 查询）；
+   - `decl_check/{ctfe,compat,impl_pat,literals,check,bounds,solver}.ts`：将 6 处 `isize`/`usize` 硬编码改为调用上述纯函数（64 位默认下等价于原表达式）。
+2. **`compiler/src/backend/lower/mono.ts` 向后兼容扩展**（不改现有返回字段含义，不破坏 `E44`/`E49`）：
+   - `MonoFnInst` 追加可选字段 `readonly implDecl?: ImplDecl`、`readonly typeEnv?: ReadonlyMap<string, TypeExpr>`；
+   - `MonoVTableInst` 追加可选字段 `readonly concreteType?: TypeExpr`、`readonly implDecl?: ImplDecl | null`；
+   - `recordTypeInstance` 对可达 `StructDecl` / `EnumDecl` 若存在用户 `drop(mut self)` 钩子则自动入队单态化（确保 `emit_decl.ts` 产出对应析构函数）；
+   - `scanExpr` / `scanStmt` 补全：① 通过 `declKey` 解析跨模块同名函数调用；② 一等函数值引用（`IdentExpr` 指向自由函数）；③ 用户 `@operator` 实例化（`e.inst?.opCall` / `AssignStmt.inst?.opCall`）；④ 多 `impl` 特化按 `e.inst?.call?.implId` 精确选取 `ImplDecl`（不再只取 `[0]`）；⑤ 扫描函数契约（`requires`/`ensures`）、结构体 `invariant`、`FieldDecl.default` 与全局/成员 `ConstDecl.value`；⑥ `recordVTable` 递归纳入 supertraits 方法槽（保持声明序）。
+
+### 2.3 `compiler/src/backend/c99/` 模块划分（共 9 模块，严守 `E43` R7 与 `E37`）
+
+| 模块 | 职责与核心导出 |
+| :--- | :--- |
+| **`types.ts`** | 公共配置与错误类型：`C99CodegenOptions`、`C99CompileOptions`、`C99BuildResult`、`C99RunResult`、`C99TestOutcome`、`C99UnsupportedError`（携带 `feature`、`phase: "C99-2b" \| "v0.3" \| "v0.4"`、`span`）、`C99CodegenError`（内部失败关闭断言）；严守零模块级可变状态 |
+| **`context.ts`** | `C99CodegenCtx` 显式上下文实例：封装 `MonoProgram`、`LayoutRegistry`、`MangleTable`、`LoweredCleanupProgram`、`TypeQueryContext`、`PredIndex`、字符串常量池（`.rodata` 去重表，编译期计算 `P-40` `h32` 非零与 `is_ascii`）、C 代码分层缓冲（`headers` / `typedefs` / `rodata` / `fwdDecls` / `vtables` / `helpers` / `defs` / `entry`）、`#line` 发射器（`emitLineDirective(span)`，仅 Debug 且未关 `--no-line-directives` 时输出）、词法作用域栈（变量 C 名、类型、drop flag 槽、清理帧槽注册）、临时槽计数器与标签生成器 |
+| **`emit_decl.ts`** | 顶层与类型定义发射：① 拓扑排序 C `typedef`（重排 `struct`、ZST、`enum` 判别式 + 变体结构 + 联合体、空位优化与带外 `T?`、`T ! E`、`[N]T`、元组、`jn_slice_t`、`jn_vec_t`、`jn_slotbuf_t`、闭包环境结构体）；② `.rodata` 静态字面量池（按 8B 对齐前导 `jn_str_hdr_t { .rc = JN_STR_RC_IMMORTAL, .hash_cache = <P-40 非零 h32> }` + UTF-8 字节串 + `\0`）；③ 递归自动析构函数 `__jn_drop_<type>(T* p)`（严格两阶段：先用户 `drop` 钩子再成员逆序释放；`Vec`/`SlotBuf`/`heap T`/`String`/`AnyError`/含节点 `error`/`heap dyn`/`heap fn` 各自精确释放）；④ 全局/成员 `const`、全部单态化函数/方法/默认方法前向声明与定义；⑤ 6 槽 `jn_vtable_hdr_t` 常量虚表（`type_id`/`drop_fn`/`size`/`align`/`trace_fn=NULL`/`detach_fn=NULL` + 方法槽指针）与 `own self` 消费 thunk（栈上搬出具体值、先释放 `heap` 壳、再调原 `own self` 方法）；⑥ 升序 `static const jn_error_variant_desc_t __jn_error_registry[]` 与节点错误 `drop_payload_fn` / `extract_parent_fn` / `custom_message_fn`；⑦ 自动合成 `Eq` / `Ord` / `Hash`（`P-40` `u32` 全雪崩） / `Default` / `Clone` 实现函数 |
+| **`emit_pat.ts`** | 全套 8 类 `Pattern` 匹配与解构引擎（供 `match`、`is`、`val` 解构、`for` 元组解构、`guard is` 共用）：字面量、通配、绑定（只读 / `val` / `own`；借用绑定零拷贝取址或标量副本；`String` 载荷按 `SharedValue` `retain`）、元组、枚举（单元/元组/记录变体，检查 `tag` 与 `u.<var>`）、错误变体（按 64 位 `code` 匹配，`ErrorNode` 解包标量/字符串/`parent`）、可空（按 `CLayoutDesc.niche` 精确判定空位哨兵或 `has_val`）、错误通道 `ok(...)`/`err(...)`（判 `code == 0`）、**结构体记录模式**（支持字段子模式与简写）、`dyn` 向下转型（`d.vtable->type_id == <concrete_type_id>`）与 `match` 守卫 `if` |
+| **`emit_expr.ts`** | 全部 29 类 `Expr` 求值引擎（核心模板见 §2.4）：标量算术（有符号/无符号溢出检查、`INT_MIN / -1` 与除零检查、移位位宽检查、`uncheck` 围栏内按规省略算术/越界检查）、比较与短路 `&&`/`||`、`??`、显式转换 `as`/`try_as`、类型查询 `sizeof`/`alignof`/`typeid`、`*p` 与 `own *p` 拆盒、`new heap`、聚合构造（按 `ConstructTxnPlan` 拍平为顺序临时槽 + 64 位多字活跃位掩码 + 中途失败逆序回滚）、`?` 传播与 `catch`、`if`/`match` 带值控制流、`|>`（Core 已降为 `CallExpr`）、6 条调用路径（自由函数/实例方法/关联函数/变体构造/`@operator`/闭包调用与 `dyn` 虚调用）、全部隐式 `Coercion` 链执行（`NumWiden`/`LitWiden`/`NullLift`/`ResultLift`/`ToDyn`/`ToHeapDyn`）、栈闭包与 `heap fn` 装箱闭包生成 |
+| **`emit_stmt.ts`** | 全部 17 类 `Stmt`、函数体、契约与清理帧发射：① 函数入口登记 `jn_cleanup_frame_t`（`__jn_cleanup_push` / `__jn_cleanup_pop`）与具名帧结构体 `struct __jn_frame_<fn>`（存放所有需析构局部槽、drop flag 位与活跃掩码），确保可恢复故障拆栈时 `cleanup_fn` 严格按词法 LIFO 释放全部活局部且零泄漏；② `requires`（含 `else` 表达式转错误或违例走 `__jn_contract_fail`）、`old(...)` 入口快照、`ensures`（在任意 `return` 前对 `result` 求值检验）、结构体构造与 `mut` 方法出口 `invariant` 检验；③ 消费 `FnCleanupPlan`：词法 LIFO 析构、跨层 `return`/`break`/`continue`/`raise`/`?` 清理、`drop x` 提前析构与失活位、φ-Join 补析构、三步覆写协议（含 `=` 与 `op=` 分流）；④ `while` / `for`（区间、数组、切片、`mut []T`、`Vec`、`String`/`str`/`literal` UTF-8 码点解码、`.enumerate()`、元组解构、`own` 消费迭代，支持带标签 `:outer`） |
+| **`emit_builtin.ts`** | 全部同步内建类型/方法/自由函数 C99 发射（对照 `builtins.gen.ts` 全表）：① 整数 `wrapping_*`/`saturating_*`/`checked_*`/位计数/循环移位/`abs`/`to_*_bytes`/`from_*_bytes`/`swap_bytes`/`to_string`；② 浮点 `is_nan`/`is_infinite`/`is_finite`/`total_cmp`/`to_bits`/`from_bits`/字节序/全部数学函数（对接 `<math.h>` `-lm`）/`to_string`；③ `char` `from_u32`/`len_utf8`/`encode_utf8`/`is_ascii*`/`to_string`；④ `String`/`str`/`literal` 全部 24/18/14 方法（直连 `rt_core.h` `__jn_str_*`/`__jn_lit_*`/`__jn_utf8_*`）；⑤ `[]T`/`mut []T`/`[N]T` 构造/切片/越界检/`swap`/`split_at_mut`/`get`/`get_opt`；⑥ `Vec<T>` 全部 21 方法与 `SlotBuf<T>` 全部 9 方法（3P 单块堆布局 `[items, occupied]`）+ `SlotPut<T>`；⑦ `Range`/`RangeInclusive`、`T?.take()`、`ErrorValue`/`AnyError` 合成方法、`FaultCode.name()`、`dyn_type_id(d)`、`assert`/`print`/`println` |
+| **`driver.ts`** | 原生编译驱动、静态库缓存与四层诊断支撑：① 自动探测 `clang`/`gcc`（支持 `--cc`/`JENNY_CC`），校验默认 `-std=c11 -Wall -Wextra -Werror=implicit-function-declaration`（`--release` 加 `-O2`，Linux 链接 `-lm`）；② 32/64 位切换：`--target-bits=32` 在 Linux 注入 `-m32`、Windows Clang 注入 `--target=i686-pc-windows-msvc`，透传 `--target=<triple>`；③ `.jenny-cache/rt/<cfg_hash>/libjenny_rt.a` 缓存（哈希涵盖 `jenny_build_cfg.h`、targetBits/triple、release/debug、sanitize、编译器版本字符串与 `runtime/c99/*.{h,c}` 内容；支持 `llvm-ar`/`ar` 归档与原子写）；④ 透传 `--dump-lower`、`--emit-c[=<dir>]`、`--no-line-directives`、`--rt-audit=alloc`、`--gc-audit=stress`、`--golden-events`、`--sanitize=asan,ubsan[,lsan]`（自动映射 `asan→address`、`ubsan→undefined`、`lsan→leak` 并加 `-fno-omit-frame-pointer -g`） |
+| **`index.ts`** | `C99-2a` 唯一对外门面：`generateC99Program(input, opts)`、`dumpLowerSummary(input, opts)`、`buildC99Binary(input, opts)`、`runC99Binary(input, opts)`、`testC99Program(input, opts)` |
+
+### 2.4 核心 C99 代码生成模板（防 UB 与防泄漏硬约束）
+
+1. **表达式临时槽与求值序模板**：
+   - 每个带副作用、可能失败（`?`/故障）或需析构的子表达式，先按从左到右求值序落入具名临时变量 `T __tN = ...;`（语句块级声明），绝不把两项副作用塞进同一 C 表达式参数列表（规避 C99 未指定实参求值序）；
+   - 右值传给 `const T*`（`by_const_ptr`）形参时，统一先落具名临时槽 `T __arg_tmpN = <expr>;` 再传 `&__arg_tmpN`，调用结束后立即按该临时槽的 `DropActionKind` 释放（`M0.2.3` 计划 §5.1 #4）。
+2. **控制流值通道模板（`if` / `match` / `catch` / `??` / 带值块）**：
+   - 为非 `void`、非 `never` 控制流表达式预声明结果槽 `T __cfN;`（配标志 `bool __cfN_init = false;` 若需清理）；各分支尾表达式求值写入 `__cfN = <val>;`（若是局部绑定移出，先将源绑定 drop flag 置 `0` 再赋值），再执行本分支词法作用域 LIFO 析构；
+   - 仅 `void` / `never` 分支不写结果槽。
+3. **安全算术与移位模板（零 C99 有符号溢出 / 移位 UB）**：
+   - 全部整数算术以静态内联辅助函数封装（按位宽 `i8/i16/i32/i64/u8/u16/u32/u64` 生成）：
+     - 有符号加/减/乘：先转对应无符号宽度运算或用显式上下界判定（32/64 位通用，不依赖平台扩展），溢出即调 `__jn_panic_arith(JN_FAULT_INTEGER_OVERFLOW, "...", site)`；
+     - 除/取余：先检 `b == 0` 报 `JN_FAULT_DIVIDE_BY_ZERO`，有符号再检 `a == MIN && b == -1` 报 `JN_FAULT_INTEGER_OVERFLOW`；
+     - 一元取负：有符号先检 `a == MIN` 报 `JN_FAULT_INTEGER_OVERFLOW`；
+     - 移位：先检 `rhs < 0 || rhs >= BIT_WIDTH` 报 `JN_FAULT_INTEGER_OVERFLOW`；有符号左移在无符号域按位左移后转回（杜绝 C99 有符号左移负数/溢位 UB）；
+     - `uncheck(...)` 围栏内按规范语义走无溢检路径（仍用无符号域截断杜绝 C99 UB！）；
+     - 浮点转整型 `as` / `try_as`：先检 `isnan`/`isinf` 与目标整型范围（规避 C99 浮点转整型越界 UB）。
+4. **函数清理帧 `jn_cleanup_frame_t` 模板**：
+   - 对含任何 `dropAction !== "none"` 局部或拥有形参的函数，生成帧结构 `typedef struct { T1 b1; uint8_t b1_alive; ... } __jn_fr_<fn>;` 与静态回调 `static void __jn_fr_<fn>_cleanup(void* raw)`（按作用域深到浅、声明逆序检查 `*_alive` 并调对应 `__jn_drop_*`，同时清 `*_alive = 0` 防重复释放）；
+   - 函数入口初始化 `fr = {0}` + `jn_cleanup_frame_t __jn_cf = { NULL, __jn_fr_<fn>_cleanup, &fr }; __jn_cleanup_push(&__jn_cf);`；
+   - 正常出口 / `return` / `?` / `raise` 在跨层清理并准备好返回值（`return x` 先搬出并置 `x_alive = 0`）后调用 `__jn_cleanup_pop(&__jn_cf);` 再 `return __ret;`；
+   - 故障（`__jn_fault_recoverable`）触发时，`rt_core.c` 自动沿 `cleanup_top` 逆序调用各帧 `cleanup_fn` 回收全部活资源，**用户函数体零 `setjmp`**。
+5. **聚合构造事务回滚模板（`ConstructTxnPlan`）**：
+   - 当 `ConstructTxnPlan` 非空时，将各字段/位置初始化项按 `slots` 顺序（书写序先求值、省略默认按声明序）写入具名临时槽（存入函数清理帧或局部事务结构，受 `uint64_t __txn_mask[maskWords]` 保护，第 `i` 项成功后置位 `1ULL << (i % 64)`）；
+   - 若第 `j` 步遇 `?` / `raise` 退出，按 `rollbackOnStepFail[j]` 逆序析构 `0..j-1` 已初始化槽并清掩码；若第 `j` 步遇故障，清理帧回调检查 `__txn_mask` 自动逆序释放；全部槽成功后将值组装进目标结构体并清零 `__txn_mask`（所有权转移完成）。
+6. **`dyn` 6 槽虚表与 `own self` 消费 thunk 模板**：
+   - 每个 `MonoVTableInst` 生成派生虚表结构 `typedef struct { jn_vtable_hdr_t hdr; <method fn ptrs...> } __jn_vt_<Trait>_t;` 与 `static const __jn_vt_<Trait>_t <mangledName> = { .hdr = { type_id, drop_fn, size, align, NULL, NULL }, .m0 = <thunk_or_fn>, ... };`；
+   - `self` / `mut self` 虚方法统一接收 `void* __self_raw`（由包装 thunk 转回 `const Concrete*` 或 `Concrete*` 或按 `CParamAbi` 传值转发）；
+   - `own self` 消费 thunk（`heap dyn`）：接收 `void* __heap_ptr`，先按值读出 `Concrete __val = *(Concrete*)__heap_ptr;`（ZST 跳过读），立即 `__jn_free(__heap_ptr, cSize, align)` 释放堆壳，再按值传入原 `own self` 方法（若方法内发故障或正常返回，原堆壳不泄漏、不二次释放）。
+7. **闭包环境模板（栈闭包 `jn_fn_stack_t` 与装箱闭包 `jn_fn_heap_t`）**：
+   - 为每个 `ClosureExpr` 生成独立环境结构体 `typedef struct { ... } __jn_env_<id>;`（按捕获列表：`mut` 捕获存 `T*`，只读借用捕获存 `const T*` 或 `by_value`，`own`/`copy` 捕获按值存 `T`）和顶层 C 静态函数 `static <Ret> __jn_clo_<id>(void* __raw_env, <params...>)`；
+   - 栈闭包直接构造局部 `__jn_env_<id>` 并打包 `(jn_fn_stack_t){ &__env, (void*)__jn_clo_<id> }`；
+   - `new heap fn[...]` 分配 `__jn_alloc(sizeof(__jn_env_<id>), _Alignof(__jn_env_<id>))` 拷贝环境并生成 `__jn_env_<id>_drop(void* p)`（逆序析构全部 `own` 捕获字段后 `__jn_free`），打包 `(jn_fn_heap_t){ __env_ptr, (void*)__jn_clo_<id>, __jn_env_<id>_drop }`；无捕获函数名作值时 `env = NULL`、`drop_fn = NULL`。
+8. **CLI 参数解析与入口驱动模板（`jenny_cli.ts`）**：
+   - `jenny build <file> [-o <out>] [--cc <path>] [--target-bits=32|64] [--target=<triple>] [--release] [--gc-policy=<...>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=stress] [--golden-events] [--sanitize=<list>]`；
+   - `jenny run <file>` 保留默认 `--backend=js` 行为 100% 不变；当传 `--backend=c99` 时走 C99 编译驱动，支持 `--fn <name>`、`--all`、默认运行 `main()`（若无 `main()` 则运行测试块）、透传上述全部 C99 选项与 `--json`；
+   - `jenny test <file>` 新增子命令，默认 `--backend=js`（复用现有蓝图测试执行），`--backend=c99` 走 C99 原生测试驱动：生成单一外层测试主函数，逐条以 `__jn_test_trap_begin(&env)` + `setjmp(env)` 包裹每个 `BlueprintTestBlock` 与 `BlueprintAssert`，支持 `=> <expected>`、`=> err(E[.V])`、可恢复故障隔离报告与 `JENNY_RT_AUDIT_ALLOC=1` 零泄漏硬断言（任一用例失败/故障/泄漏即非零退出）。
+
+---
+
+## 3. 明确不做什么
+
+- 不改现行语言规范卷（`R01`–`R17`）与四大真值源（不运行或改动 `grammar`/`diag`/`attr`/`builtin` 真值源）；
+- 不实现四类高级存储域代码生成（`new stack`、`BumpArena`/`arena`、`handle(own)`/`handle`/`borrow`/`rcheck`、`gc` 族）与多模块 `.jni → .h` 增量防火墙（全部留待 `C99-2b`，本单遇之显式 `C99UnsupportedError` 失败关闭）；
+- 不修改 `compiler/src/backend/js/gen.ts`（不顺修 `D79`/`D138`，留待 `C99-2b`）；
+- 不新增 `E50` `c99_diff.ts` 全量黄金差分工具与 L2 基准回填（留待 `C99-3`）；
+- 不修改 `runtime/c99/` 已验收纯 C 运行时源码；
+- 不修改全局 `docs/tests/fuzz_seeds.json`（编排期新 fuzz 种子登记到本批次专属 `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/fuzz_seeds.json`）。
+
+---
+
+## 4. 必做失败关闭防线清单（Fail-Closed Checklist，按 AST 消费点系统清点）
+
+| 编号 | AST 消费点 / 边界类别 | 触发条件 | 失败关闭动作（严禁静默滑过） |
+| :-: | :--- | :--- | :--- |
+| **FC-1** | `TypeExpr`（10 类全覆盖）— 高级存储域与延迟类型 | `TypeRef.ctor ∈ {"stack","arena","handle","borrow","gc","shared","raw"}` 或 `TypeName` 为 `BumpArena` / 延迟宿主（`Fiber`/`Channel`/`LocalChannel`） | 抛出 `C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", ...)`，CLI 返回退出码 1 |
+| **FC-2** | `TypeExpr` — 未单态化泛型/未解析类型 | `TypeName` 命中未绑定泛型形参、`TypeConstArg` 无法求值或裸 `TypeDyn` 落入独立值布局位 | 委托 `lower/layout.ts` / `lower/mono.ts` 抛出 `LowerUnsupportedError` → 包装为结构化错误非零退出 |
+| **FC-3** | `Coercion`（8 类全覆盖） | ① `ToHeapDyn` 内层为 `gc`；② `RcheckGuard`；③ `HeapUnbox`（非法漏检）；④ 未知 `Coercion.kind` | ①② 抛 `C99UnsupportedError`（`C99-2b`）；③④ 抛 `C99CodegenError`（TS 穷尽 `never` 检查） |
+| **FC-4** | `Expr`（29 类全覆盖）— 延迟与高级域表达式 | ① `NewExpr.head.ctor !== "heap"`（含 `stack`/`arena`/`handle`/`gc`/`shared`/`borrow`/`raw`）；② `AwaitExpr`；③ `SpinExpr`；④ `ErrorExpr`；⑤ `e.ext !== undefined`（未装载外部/`import c`） | ①②③⑤ 抛 `C99UnsupportedError`；④ 抛 `C99CodegenError`；`switch (e.kind)` 末端 `const _ex: never = e` 静态穷尽 |
+| **FC-5** | `Stmt`（17 类全覆盖）与 `LValueSeg`（4 类全覆盖） | ① `RcheckStmt`；② `YieldStmt`；③ `AssignStmt` 含 `PlaceCall`（`get_mut()?` 属 Arena/Handle）；④ 未知 `Stmt.kind` 或 `LValueSeg.kind` | ①③ 抛 `C99UnsupportedError`（`C99-2b`）；② 抛 `C99UnsupportedError`（`v0.3`）；④ TS `never` 静态穷尽 |
+| **FC-6** | `Pattern`（8 类全覆盖） | `PatternVariant` 找不到宿主结构/枚举/错误声明、或 `dyn` 向下转型目标无对应 `MonoVTableInst`、或未知 `Pattern.kind` | 抛 `C99CodegenError`（绝不生成恒 `true`/恒 `false` 占位）；`switch (p.kind)` 静态穷尽 |
+| **FC-7** | `TopDecl`（15 类全覆盖）与函数修饰 | ① `ImportCDecl`；② `SpinFnDecl`；③ `FnDecl` 带 `isAsync`/`isIter`/`variadic !== null`/`@export_c`；④ `StaticDecl` 带 `@tls` 或含非常量/高级域初值；⑤ `DelegateClause` | 一律抛 `C99UnsupportedError`（明确标明阶段），绝不静默忽略声明 |
+| **FC-8** | 内建方法与自由函数分派（`emit_builtin.ts`） | 未在 `emit_builtin.ts` 登记的宿主/方法名、或 `Arena`/`Handle`/`GC` 专属内建方法 | 抛 `C99UnsupportedError`（明确列出 `host.method`），绝不发射未定义 C 符号 |
+| **FC-9** | 算术与移位 UB 防线（计划 §5.1 #3） | 有符号 `+`/`-`/`*`/`/`/`%`/一元 `-` 溢出、`INT_MIN / -1`、除零、移位 `rhs < 0 \|\| rhs >= width`、浮点转整型 `NaN`/越界 | 全部先检再算，违例走 `__jn_panic_arith`（`INTEGER_OVERFLOW`/`DIVIDE_BY_ZERO`）；`uncheck` 内仍用无符号运算杜绝 C99 UB |
+| **FC-10** | ZST 与零长度拷贝防线（计划 §5.1 #2） | 独立 ZST、零长数组/切片拷贝、`Vec`/`SlotBuf` 零元素搬移 | 独立 ZST 统一 `uint8_t _zst`；动态拷贝全走 `JN_SAFE_MEMCPY`/`JN_SAFE_MEMMOVE`；`size == 0` 跳过拷贝并由 `__jn_alloc(0, align)` 返回非空对齐哨兵 |
+| **FC-11** | 右值传 `const T*` 与部分构造回滚防线（计划 §5.1 #4/#5） | 右值实参落入 `by_const_ptr`；聚合构造中途子项含 `?`/故障 | 强制具象化具名临时槽再取 `&__tmp`；构造事务落位掩码 + 清理帧回调，中途失败按 `rollbackOnStepFail` 逆序清理 |
+| **FC-12** | `setjmp` 隔离与 `JENNY_RT_AUDIT_ALLOC` 防线（计划 §5.1 #6） | 用户函数体代码生成；测试驱动与 `--rt-audit=alloc` 退出点 | 用户 Jenny 函数体 0 处 `setjmp`（仅测试外层壳单层调用 `__jn_test_trap_begin` + `setjmp`）；`JENNY_RT_AUDIT_ALLOC=1` 域退出若 `__jn_audit_live_allocs() > 0` 必须打印 `__jn_audit_dump_leaks()` 并返回非零退出码 |
+| **FC-13** | 架构守卫与 CLI 参数防线 | ① `backend/c99/**` 导入方向与模块级可变状态；② 非法 `--backend`/`--target-bits`/`--sanitize`/`--cc` 或未知 `--*` 选项；③ 未找到 C 编译器或 `ar`/`llvm-ar` | ① 由 `E43` R7 与 `E37` 机械拦截；② CLI 立即报错返回退出码 1（不静默回退）；③ `driver.ts` 抛出明确工具链缺失错误返回退出码 1 |
+| **FC-14** | `D398` 跨包同名异源布局防回归锁 | 撤回 `sema/type_id.ts` `layoutInstKey` 的 `namedInstKey` 修复（退回 `t.path.join(".")`） | `E49` `T08`（结构体与枚举双用例 + 真 C `_Static_assert`）必变红 |
+
+---
+
+## 5. 探针维度与验证规划
+
+### 5.1 `compiler/tests/c99/core_tests.ts` 验证矩阵（独立可跑 + 纳入 `E49` `T09`）
+
+1. **前置零诊断硬规**：全部正例夹具在送入 C99 生成前内置 `checkFile` / `frontendRunAll` 零诊断前置断言（验收 SOP §5 #5）；所有原生运行均开启 `JENNY_RT_AUDIT_ALLOC=1` 硬断言 `live_allocs == 0`，并与 `jrt` 运行结果 / 故障名 100% 对拍一致。
+2. **核心同步语言特性覆盖维度**：
+   - 标量算术（有符号/无符号溢出、`INT_MIN / -1`、除零、移位越界故障；`wrapping_*`/`saturating_*`/`checked_*`、`uncheck` 围栏、位计数/字节序、浮点 `total_cmp`/`to_bits`/数学方法、`char` UTF-8 编解码与 `is_ascii_whitespace` vs `str.trim` `0x0B` 差异）；
+   - `String` / `str` / `literal` 全套同步方法 + `P-40` `u32` 哈希（含 `"a"`/`"q"` 低 4 位雪崩、空串非零、整数/结构体/枚举/可空/元组/切片逐位与 `jrt` 对拍一致）；
+   - `[]T` / `mut []T` / `[N]T` 切片、子切片、`swap`/`split_at_mut`、越界故障；`Vec<T>` 全套方法与扩容/缩容/析构；`SlotBuf<T>` + `SlotPut<T>`（`new`/`put`/`take`/`set`/`swap_slots`/`clear`/`is_occupied`/下标与越界）；
+   - `heap T`（`new heap`、`*p`、`own *p` 拆盒、多层嵌套与析构零泄漏）；
+   - `struct`（重排、ZST、默认值）、`enum`（单元/元组/记录变体）、`T?`（空位优化 `heap?`/`String?`/`bool?`/`char?`/`enum?` 与带外标签 `i64?`/`Zst?`）；
+   - 全 8 类模式匹配（含**结构体记录模式**、`match` 守卫、`is`、`val` 解构、嵌套元组/枚举/可空/错误）；
+   - 控制流（`if`/`else` 带值、`while`、`for` 区间/数组/切片/`Vec`/`String` 码点/`.enumerate()`/元组/`own`、带标签 `break`/`continue`、`|>` 管道、`??`）；
+   - 三层错误通道（`T ! E`、`T ! (E1 | E2)`、`T!`、`ok`/`err`/`?`/`catch`/`raise`、`ErrorNode` `String` + `parent` 链迭代析构与 `.format()`/`.message()`、`AnyError` 向上转型与匹配）；
+   - 契约（`requires`/`ensures`/`old(...)`/`invariant` 通过与违例 `CONTRACT_VIOLATION` + `RT-12a` JSON）；
+   - 清理事务（LIFO 析构顺序、`drop x`/`own` 失活、φ-Join 补析构、三步覆写、构造中途 `?` 与故障按位掩码逆序清理已初始化成员且 `live_allocs == 0`）；
+   - 泛型单态化 + 受控常量泛型 `<T, const N>` + 类型集 `<T: i32 | i64>` + 不相交特化 + 关联类型/关联常量 + Trait 默认方法 + 自动合成 `Eq`/`Ord`/`Hash`/`Default`/`Clone` + `sizeof`/`alignof`/`typeid`；
+   - `dyn` / `mut dyn` / `heap dyn` 6 槽虚表、`own self` 消费 thunk、`is Concrete(b)` 向下转型与 `dyn_type_id`；栈闭包（借用/`mut`/`own` 捕获）与 `heap fn` 装箱闭包（含逃逸返回与析构释放）。
+3. **真实 CLI、32/64 位、消毒器、缓存与失败关闭实测**：
+   - `node src/jenny.ts build`、`run --backend=c99`（含 `--fn` / `--all`）、`test --backend=c99`（含 `=>` / `=> err(...)` / `test "..."` / 故障隔离）、`test --backend=js`、`run` 默认 `--backend=js` 不变；
+   - 四层诊断：`--dump-lower`、`--emit-c=<dir>`（校验 `#line` 回指 `.jn` 行号）、`--no-line-directives`（0 条 `#line`）、`--rt-audit=alloc`、`--sanitize=address,undefined`（Linux 0 报错）；
+   - 真 32 位：`--target-bits=32` 原生编链运行，断言 `sizeof<isize>() == 4`、`sizeof<String>() == 8`、`sizeof<Vec<i64>>() == 12`、`isize.BITS == 32` 且 `val x: isize = some_i64` 在 32 位检查报 `E0345`；
+   - 静态库缓存：连续二次编译同一配置断言 `.jenny-cache/rt/<cfg_hash>/libjenny_rt.a` 缓存命中（mtime 不变，未重复调 `cc` 编译运行时）；
+   - 失败关闭反例：`new stack`、`BumpArena`/`arena`、`handle(own)`/`rcheck`、`gc`、`import c` 均经 CLI 返回非零退出码并输出清晰的 `C99UnsupportedError` 诊断。
+
+### 5.2 撤回变异自证计划（编码期在 `/tmp` 副本执行，至少 4 刀）
+
+- **M1**：撤回有符号算术溢出检查（改裸 C `+`）→ `core_tests.ts` 溢出故障或 UBSan 变红；
+- **M2**：撤回构造中途 `?` 失败时的部分已初始化逆序清理 → `core_tests.ts` `live_allocs == 0` 或析构顺序断言变红；
+- **M3**：撤回 `P-40` 字符串/合成 `Hash` 终混（或 `dyn` 向下转型 `type_id` 校验）→ `core_tests.ts` 与 `jrt` 对拍断言变红；
+- **M4**：撤回 `sema/type_id.ts` `layoutInstKey` 的 `D398` 唯一名修复（改回 `t.path.join(".")`）→ `E49` `T08` 回归锁变红。
+
+### 5.3 新种子 Fuzz 规划（Prompt §4b & 交接单 §5 #3）
+
+- 因 `--target-bits=32|64` 贯通触及 `compiler/src/sema/check.ts` 与 `compiler/src/verify/decl_check/`，编码期将新建本批次专属登记表 `docs/orchestrator/batches/B-20261207-c99-2a-codegen-core/fuzz_seeds.json`（号段 `[423328000, 423329000)`，已与全局 `docs/tests/fuzz_seeds.json` 去重确认未用），顺序分配 **`423328000`**（`phase: "IMPLEMENTING"`），实跑 `cd compiler && node tools/fuzz.ts --n 3000 --seed 423328000 --show 0`（严禁改动全局 `docs/tests/fuzz_seeds.json`）。
+
+---
+
+## 6. 影响面预测（`impact-predict`）
+
+```json impact-predict
+{
+  "expected_new_reject": [],
+  "expected_new_accept": [],
+  "expected_other_change": []
+}
+```
+
+> 说明：64 位默认下 `targetPtrBytes` 仍为 `8`，`decl_check` 对全仓语料行为逐比特等价；`D398` 修复已在基线 `develop`（`b22ab8e5`），本单仅补回归锁；`src/backend/c99/**` 不参与 `jenny check`。因此 `impact_scan` 预期变化为 `0`。
+
+---
+
+## 待用户裁定项
+
+无
+
+---
+
+## 请验收线确认项
+
+1. **`jenny test` 断言形态与故障隔离口径**：依据现行规范 [`R05 §2.1`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md) 与 [`R14`](../../design/specs/reference/14_grammar_reference.md)（`rd_parser.ts:362`），蓝图测试文法仅含 `<expr> => <expected>`、`<expr> => err(E[.V])` 与 `test "<desc>" { ... }`，不含 `=> fault(...)` 产生式，且本单交接单 §4 明确不改规范与四大真值源。因此 `jenny test --backend=c99` 原生支持上述三种现行文法，并对测试运行期触发的可恢复故障经外层单层 `__jn_test_trap_begin` + `setjmp` 隔离捕获并结构化报告 `fault(<FaultCode>)`（非零退出、与 `jrt` `TestOutcome.kind === "fault"` 同口径，供 `core_tests.ts` 精确断言故障名），不擅自扩充文法。请核对线确认此工程口径。
+2. **`--target-bits=32|64` 前端全链路贯通策略**：依据 `R02 §1`、`P-01 v2.2 §2`、`M0.2.3` 计划 §5.3 与交接单 §3.3，将 `targetPtrBytes: 4 | 8 = 8` 存入既有 `dc.in.idx.typeQueryContext.targetPtrBytes`（不新增 `DeclCheckInputs` 叶字段，保持 28 ≤ 32）并驱动 `decl_check` 6 处 `isize`/`usize` 目标别名与字宽常量查询；默认 64 位逐比特等价（`impact_scan` 0 变化），编码期按交接单 §5 #3 在批次 `fuzz_seeds.json` 分配种子 `423328000` 跑 3000 样本验证。请核对线确认。
+3. **`lower/mono.ts` 向后兼容最小扩展**：依据交接单 §2 #2（允许在 `lower/*.ts` 做保持向后兼容的最小扩展而不建平行算法），在 `lower/mono.ts` 补齐 §2.2 所列 5 处元数据（`MonoFnInst.{implDecl,typeEnv}`、`MonoVTableInst.{concreteType,implDecl}`、`drop` 钩子自动入队、跨模块 `declKey`/函数值/`@operator`/`implId`/契约/默认值/常量扫描、supertraits 方法槽），严守 `E43`/`E44`/`E49` 既有契约。请核对线确认。
+4. **`SlotBuf<T>` 3P 单块堆布局与 `E49` 串行接入**：① `SlotBuf<T>` 沿用 `lower/layout.ts` 已冻结的 3P `jn_slotbuf_t`，堆上单次分配连续 `[T items[cap], uint8_t occupied[cap]]`（零额外堆块与未初始化读）；② `D398` 回归锁作为 `T08`、`core_tests.ts` 作为 `T09` 串行纳入 `E49`（`core_tests.ts` 同时支持独立执行），保留 `E50` 给 `C99-3` `c99_diff.ts`。请核对线确认。
+5. **`libjenny_rt.a` 缓存策略与 `C99-2a` 运行时裁剪范围**：按交接单 §3.3 与 `P12-Q3` 在 `.jenny-cache/rt/<cfg_hash>/` 缓存 `jenny_build_cfg.h` 与 `libjenny_rt.a`（`llvm-ar`/`ar` 归档，哈希涵盖配置头、目标字长/triple、优化/消毒器档位、编译器版本与 `runtime/c99/*.{h,c}` 内容）；`C99-2a` 仅编译链接 `rt_core.c` + `rt_golden.c`（四类高级域已在 `C99-2a` 失败关闭，对应裁剪宏为 `0`）。请核对线确认。
+
+---
+
+## 需留意事项（告知）
+
+1. 交接单 §3.3 提及“`jenny test` 支持 `=> err(...)` / `=> fault(...)` 断言”，经核对现行文法 `R14` 与 `rd_parser.ts:362` 不含 `=> fault(...)` 产生式；按铁律 1 与交接单 §4（不改规范与四大真值源），本单不臆造新语法，改为通过单层 `setjmp` 测试壳捕获并结构化报告运行期故障码（`fault(<FaultCode>)`）满足故障隔离断言需求。
+2. 贯通 `--target-bits=32|64` 需触及 `compiler/src/check_file.ts`、`compiler/src/jenny_cli.ts`、`compiler/src/sema/check.ts` 及 `compiler/src/verify/decl_check/`；其中 `check_file.ts` 与 `jenny_cli.ts` 属 `E16X_FULL_TRIGGERS` 敏感入口，编码期将运行全量 `regress --full` 与批次新种子 `423328000` 差分模糊测试。
+
+---
+
+## 流程摩擦
+
+无
