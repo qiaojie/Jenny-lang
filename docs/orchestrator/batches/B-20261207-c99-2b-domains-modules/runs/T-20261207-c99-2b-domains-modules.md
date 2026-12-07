@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：9cb58d88
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h28m（Agent 1h58m + 测试 29m30s）；消耗：agy 1.78M · claude 15.79M ($7.44)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：f9f5ce1b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h2m（Agent 2h25m + 测试 36m38s）；消耗：agy 2.37M · claude 15.79M ($7.44)
 
 ## 状态迁移
 
@@ -21,11 +21,12 @@
 | 2026-12-07 20:04:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 33ea4736 |
 | 2026-12-07 20:09:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-07 20:28:18 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-07 21:02:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 67889e35 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m53s · regress 4m54s · regress --catalog 0s；合计 6m47s
-- verify：通过 @41bf339e（第 3 次，407.5s；regress 49/49）
+- 自检分步耗时：preflight 1m53s · regress 5m15s · regress --catalog 0s；合计 7m8s
+- verify：通过 @db6a4236（第 1 次，428.4s；regress 49/49）
 - 预检分步耗时：preflight 13s · regress 4m43s · regress --catalog 0s；合计 4m56s
 - preflight：退出码 0；regress 49/49；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -47,6 +48,9 @@
 - seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
 - D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
 - 基准 develop 这次只带进 3 个纯文档文件（compiler_query_and_audit_design.md、docs/research/README.md，以及新增的 tacit_equivalence 调研文档），不涉及编译器代码、真值源和生成物，所以合并后不需要重跑任何 *-sync。
+- R1 跨模块 enum 的根因位于前端 decl_check 合成变体类型时遗漏 ownerDeclKey，已统一经 VariantInfo.ownerDeclKey 与 variantOwnerTypeName 携带 declKey（与结构体同口径、零新增名字解析表），同步补齐 mono/context/emit_expr 的 declKey 透传，impact_scan 零预测外变化。
+- R3 补齐 5 类复合根中途回收测试锁时在 --gc-audit=stress 下暴露并连带根治了 3 处真实 GC/所有权缺陷：consumeValOwnership 补齐复合 SharedCopy 克隆增持、ownTempVal 接通 JN_GC_HOST_STACK_TEMP 临时复合根、emit_gc 补齐 gc_fn_env 与非结构体宿主的 drop_fn 登记。
+- R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
 
 ## 流程摩擦
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -116,6 +116,12 @@
 - **做了什么**：这一单的存储域代码我用自己写的程序对着参考执行实测过，行为是对的：栈上分配、Arena、句柄、GC 回收都没出错，也没有内存泄漏。退回有两个原因。第一，交接单要求多模块打通 enum，但只要在依赖模块里构造它自己的枚举值，C 代码就编不过。第二，我故意删掉“函数返回时回收栈空间”和“GC 认出栈上结构体里的指针”这两段代码，新加的测试依旧全部通过，说明这两处现在没有测试守着。四条返工项都是局部修复加补测试，可以直接交回实施线。另外我发现两个原有缺陷，已登记台账留后续处理：结构体和枚举变体同名时检查器会认错，C99 后端不支持泛型函数接收泛型结构体。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m16s · 测试耗时 2m31s · Token 12.72M（in 160 / out 57.8k / think 17.1k / cache 12.48M） · $5.13 · 82 轮
 - **相关产出**：提交 `9cb58d88` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance.md) · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-07 21:02:51 +09:00）
+
+- **做了什么**：本轮返工已全部完成 R1–R4 四项必改并跑通主控自检：跨模块枚举已按前端声明身份键统一生成布局，依赖模块与入口模块双向构造、匹配以及留出探针 H03/H04 在 C99 与参考执行上均通过。在给 D04 补全 5 类复合根中途触发回收的测试锁时，压力审计顺带抓出了三处真实的所有权与 GC 漏洞（复合共享拷贝未增持、临时复合根未挂链、GC 闭包环境归零未调用字段清理），均已一并根治。函数级栈分配回拨（MA）、复合根摘链（MD）和撞名优先判定（M5）三刀撤回变异都在独立副本上精准打红，回归 49/49、影响面零意外变化、补丁普查零增量，现已就绪转回独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m19s · 测试耗时 7m8s · Token 599.4k（in 509.2k / out 90.2k / think 47.2k / cache 22.43M） · 4 轮
+- **相关产出**：提交 `67889e35` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -123,11 +129,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h28m（Agent 1h58m + 测试 29m30s）
-- **累计 Token 与费用**：agy 1.78M · claude 15.79M ($7.44)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h2m（Agent 2h25m + 测试 36m38s）
+- **累计 Token 与费用**：agy 2.37M · claude 15.79M ($7.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
@@ -137,6 +143,9 @@
   - seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
   - D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
   - 基准 develop 这次只带进 3 个纯文档文件（compiler_query_and_audit_design.md、docs/research/README.md，以及新增的 tacit_equivalence 调研文档），不涉及编译器代码、真值源和生成物，所以合并后不需要重跑任何 *-sync。
+  - R1 跨模块 enum 的根因位于前端 decl_check 合成变体类型时遗漏 ownerDeclKey，已统一经 VariantInfo.ownerDeclKey 与 variantOwnerTypeName 携带 declKey（与结构体同口径、零新增名字解析表），同步补齐 mono/context/emit_expr 的 declKey 透传，impact_scan 零预测外变化。
+  - R3 补齐 5 类复合根中途回收测试锁时在 --gc-audit=stress 下暴露并连带根治了 3 处真实 GC/所有权缺陷：consumeValOwnership 补齐复合 SharedCopy 克隆增持、ownTempVal 接通 JN_GC_HOST_STACK_TEMP 临时复合根、emit_gc 补齐 gc_fn_env 与非结构体宿主的 drop_fn 登记。
+  - R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
 <!-- ORCH:END:human_summary -->
