@@ -101,3 +101,11 @@
    - `docs/ledger/compiler.md` 为 `D404`、`D405`、`D406`、`D396` 分别追加状态轨迹 `→ **已修，待独立验收**`（严禁改写既有轨迹或误追加到相邻卡片）；
    - 在 `docs/log/tasks/T-20261208-pre-c99-3-red-majors.md` 如实记录提交态实测数字、修法性质与变异结果；
    - 本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-07）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- D406 收窄判定的失败关闭补充：typeMayHaveUserEqOrOrd 从保守口径收窄为精确口径后，信息不全时必须返回 true，不得返回 false。①userEqTypes 的统计范围要包括经 operatorOf(fn, traitMember) 取得的 trait 默认方法织入的 @operator("==")，以及空块盖章继承的默认 @operator（R03 §1.2 第 2 条“经 trait 默认体织入的 @operator("==") 同样等价”），泛型 impl（impl<T> Eq for W<T>）按类型头记入；②遇到无法识别的类型节点（TypeDyn、未在 structs/enums 中解析到的 TypeName、递归防环提前命中）一律返回 true；③这个集合必须以闭世界全部 genFiles 为输入，与 buildLowerGcInput 口径一致，不能只看当前模块；④建议从 mono 和 C99 已有的“手写 Eq/Ord”判定入口（traitImpls 与 findManualTraitMethod 同源的那一处）推导，或把这个判定抽成 lower 层的共用函数，避免第三份“谁有手写 Eq”的判定表；⑤E44 补一条跨模块用例作为计划锁：另一模块里带 @operator("==") 的 Key，作为字段嵌在本模块的 Outer 中，对 Outer == Outer 断言会登记安全点；再补一条撤回变异：把 userEqTypes 改成只统计当前模块，这条锁必须变红。
+- FC-14 措辞对齐：§2.3 写明，arena_elide 收到恒等回调时会回落到既有的 aliasesByKey / aliasesByBare，而 FC-14 写的是“无裸名回退表”，两处表述冲突。请改成“生产路径只经注入的 expandAliasFn；单测恒等回调时复用文件内既有别名表，且仍受 FC-19 失败关闭兜底”，以免验收时误判。
+- resolver.ts 的关联常量收敛不得另写第二套展开逻辑：如果 resolver 侧别名以 declKey 为键，与 resolveImplTargetType 期望的映射键形式不一致，应在调用点构造适配的 TypeAliasDecl 映射后调用同一入口，不得在 resolver 内手写别名链展开；跨模块别名（type A = m.S; impl A { const K }，以 m.S.K 或 S.K 访问）要列入 R3 的端到端用例。
