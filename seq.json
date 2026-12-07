@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 395,
+    "D": 396,
     "T": 19,
     "G": 59,
     "AF": 1,
@@ -829,6 +829,15 @@
       "task": "T-20261207-pre-c99-red-majors",
       "at": "2026-12-07T00:21:44.068Z",
       "note": "验收留出探针：ensures 读宿主 vs 独占 result；具体常量 impl 与具名/括号常量实参 E0339"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D396"
+      ],
+      "task": "T-20261207-spec-gaps-g38-g47-g53-g54",
+      "at": "2026-12-07T02:08:05.540Z",
+      "note": "acceptance: inherent impl via type alias accepted, jrt illtyped"
     }
   ]
 }
