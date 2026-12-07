@@ -542,6 +542,10 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
     } else if (d.kind === "ImplDecl") {
       // S1.4c-1 + D396（方案 A1 / FC-15 / FC-16）：展开类型别名后判孤儿规则（内建/原语/非名义固有 impl、自动派生标记 trait、内建×内建）
       const expandedHost = resolveImplTargetType(d, dc.in.idx.typeAliases);
+      const isUserShadowedName = (n: string): boolean => {
+        const uDecl = dc.in.idx.structs.get(n) ?? dc.in.idx.onlyEnums.get(n) ?? dc.in.idx.errors.get(n);
+        return uDecl !== undefined && uDecl.span.file !== "" && !uDecl.span.file.startsWith("<");
+      };
       let emittedInherentOrphan = false;
       if (d.forType === null) {
         const rawName = nomName(d.target);
@@ -559,19 +563,14 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             if (dc.in.idx.typeAliases.has(en)) {
               // 循环别名（已有 E0342）或泛型别名缺实参（下方 E0516），不叠报 E0513
             } else if (
-              NOMINAL_BUILTIN_TYPES.has(en) ||
-              BUILTIN_HOSTS.has(en) ||
-              en === "void" ||
-              en === "never"
+              !isUserShadowedName(en) &&
+              (NOMINAL_BUILTIN_TYPES.has(en) ||
+                BUILTIN_HOSTS.has(en) ||
+                en === "void" ||
+                en === "never")
             ) {
               diag(dc, E0513, `禁止为内建或原语类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
               emittedInherentOrphan = true;
-            } else {
-              const uDecl = dc.in.idx.structs.get(en) ?? dc.in.idx.onlyEnums.get(en) ?? dc.in.idx.errors.get(en);
-              if (uDecl !== undefined && (uDecl.attrs ?? []).some((a) => a.name === "builtin")) {
-                diag(dc, E0513, `禁止为内建名义类型 \`${en}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
-                emittedInherentOrphan = true;
-              }
             }
           } else {
             // 非名义类型（[]T / mut []T / [N]T / 元组 / T? / T!E / fn / dyn）统一报 E0513
@@ -590,6 +589,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             ft.kind === "TypeArray" ||
             ft.kind === "TypeTuple" ||
             (ft.kind === "TypeName" &&
+              !isUserShadowedName(nomName(ft)) &&
               (SCALARS.has(nomName(ft)) ||
                 nomName(ft) === "str" ||
                 nomName(ft) === "literal" ||

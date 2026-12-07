@@ -250,13 +250,15 @@
 
 ## 6. 语料影响面预测（`impact-predict`）
 
-经 §2.1 对全仓 8,557 个 `.jn` / `.jni` 文件的脚本实扫（并经 `claude-acceptance` 首轮核对复扫确认），既有 `.jn` / `.jni` 语料中无受本次改动触发诊断变化的条目（`D04`–`D13` 内嵌在 `run_probes.mjs` 中，`r3_04_impl_for_alias.jn` 属 `BoundAlias` 保持 `E0343` 不变）：
+经 §2.1 对全仓 8,557 个 `.jn` / `.jni` 文件的脚本实扫及 `impact_scan` 实测，既有 `.jn` / `.jni` 语料中仅 1 处归档文件发生预期内的诊断净化（`library/archive/v2.0_std/core/error.jn` 内 `impl AnyError` 因 `decl_index.ts` `knownHead` 补齐 `NOMINAL_BUILTIN_TYPES` 消除了与 `E0513` 叠报的冗余 `E0516`，总错由 `123 → 122`；其余 8,556 文件零变化，`D04`–`D13` 内嵌在 `run_probes.mjs` 中，`r3_04_impl_for_alias.jn` 属 `BoundAlias` 保持 `E0343` 不变）：
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
-  "expected_other_change": []
+  "expected_other_change": [
+    "library/archive/v2.0_std/core/error.jn"
+  ]
 }
 ```
 
