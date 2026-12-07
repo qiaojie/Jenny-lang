@@ -35,6 +35,18 @@
       "task_id": "T-20261207-c99-2a-codegen-core",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-07T07:51:54.863Z"
+    },
+    {
+      "seed": 423328005,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T08:33:57.587Z"
+    },
+    {
+      "seed": 423328006,
+      "task_id": "T-20261207-c99-2a-codegen-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T08:34:32.769Z"
     }
   ]
 }
