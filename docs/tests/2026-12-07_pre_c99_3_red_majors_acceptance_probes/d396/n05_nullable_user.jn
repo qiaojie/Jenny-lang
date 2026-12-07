@@ -1,0 +1,4 @@
+// D396 留出：别名展开为可空 S? → E0513
+struct S { pub v: i64 }
+type N = S?
+impl N { pub fn x(self) -> i64 { return 1 } }

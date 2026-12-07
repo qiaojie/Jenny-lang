@@ -1,0 +1,11 @@
+```jenny_decl
+module km
+pub struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+pub fn mk(i: i64) -> gc Node
+pub fn churn(n: i64) -> i64
+pub struct Key { pub k: i64 }
+impl Key {
+  @operator("==") pub fn eq(self, o: Key) -> bool
+  @operator("[]") pub fn at(self, i: isize) -> i64
+}
+```

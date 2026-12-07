@@ -129,3 +129,13 @@
   - 新种子模糊（批次 `fuzz_seeds.json` `seed=503446000`，`--n 3000`）：健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
   - 撤回变异（`/tmp` 导出副本执行并已清理）：**M1 / M2a / M2b / M3 / M4 / M5 全部 6/6 杀伤**。
 - **台账与文档**：已为 `docs/ledger/compiler.md` 中 `D396`/`D404`/`D405`/`D406` 追加 `→ **已修，待独立验收**`；详见任务日志 [`docs/log/tasks/T-20261208-pre-c99-3-red-majors.md`](../log/tasks/T-20261208-pre-c99-3-red-majors.md)。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-08），对象 `e46f59e5`（代码 `70fdcc55` / `c19bf114` / `033ccf36`），报告 [`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)
+- **修法性质：** `D404` / `D405` / `D406` / `D396` 均判为根本解决，临时措施 0
+- **门禁（主控实测）：** `regress --full` 49/49、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `503446001` / `503446002`（`--gc-fault`）健全性缺陷 0 / 0
+- **撤回变异：** 5/5 变红（M1 `D15`、M2 `gc_lower_tests` 31/32、M3 `D16` `MONO_OPERATOR_NOT_FOUND`、M4 `E0513`/`E0516`/`E0317` 语料 57/70、M5 `jrt_tests` `alias_mut_self_ok`）
+- **留出探针：** 18 组（D404 五种移出形态、D405 trait 默认织入 / 泛型多实例 / `own` + `op=` + `[]=` / 同名异源 + `.jni` 配对、D406 别名 impl / Ord / 可空 / 枚举 / 泛型 / `[]=` / `+=` / 跨模块、D396 反例与正例五维），待验全部符合预期；基线上 D404 五个探针报 ASan、D406 探针有 7 + 4 处漏根
+- **新登记（基线既有、根因独立、不阻塞本单）：** [`D407`](../ledger/compiler.md#d407)（C99 经别名名访问关联函数 / 常量失败关闭）、[`D408`](../ledger/compiler.md#d408)（`impl Trait for 别名` 签名写展开类型误报 `E0511`）

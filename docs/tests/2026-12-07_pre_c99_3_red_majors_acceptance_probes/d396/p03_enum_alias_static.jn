@@ -1,0 +1,13 @@
+// D396 留出：别名展开为本包 enum，关联函数 / 关联常量经别名与原名两种路径调用
+enum Color { Red, Blue }
+type C = Color
+impl C {
+  pub const N: i64 = 2
+  pub fn code(self) -> i64 { return match self { Color.Red -> 1 Color.Blue -> 2 } }
+  pub fn red() -> Color { return Color.Red }
+}
+fn main() -> void {
+  val r: Color = Color.red()
+  val b: Color = C.red()
+  assert(r.code() == 1 && b.code() == 1 && Color.N == 2 && C.N == 2)
+}

@@ -1,0 +1,13 @@
+// D396 留出（p03 直接写对照版：impl Color，访问仍经别名 C.N / C.red()）
+enum Color { Red, Blue }
+type C = Color
+impl Color {
+  pub const N: i64 = 2
+  pub fn code(self) -> i64 { return match self { Color.Red -> 1 Color.Blue -> 2 } }
+  pub fn red() -> Color { return Color.Red }
+}
+fn main() -> void {
+  val r: Color = Color.red()
+  val b: Color = C.red()
+  assert(r.code() == 1 && b.code() == 1 && Color.N == 2 && C.N == 2)
+}

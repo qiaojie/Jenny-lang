@@ -1,0 +1,4 @@
+// D396 留出：两级别名展开到 Vec<i64> → E0513
+type A1 = Vec<i64>
+type A2 = A1
+impl A2 { pub fn x(self) -> i64 { return 1 } }

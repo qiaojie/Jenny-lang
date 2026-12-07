@@ -1,0 +1,6 @@
+module m1
+pub struct V { pub x: i64 }
+impl V {
+  @operator("+") pub fn add(self, o: V) -> V { return V { x: self.x + o.x } }
+  @operator("==") pub fn eq(self, o: V) -> bool { return self.x == o.x }
+}

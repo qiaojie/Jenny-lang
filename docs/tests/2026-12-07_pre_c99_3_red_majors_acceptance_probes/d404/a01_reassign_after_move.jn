@@ -1,0 +1,21 @@
+// D404 留出：var 局部隐式移出后重新赋值再移出，源槽失活标记须随重赋值复活（否则泄漏或二次释放）
+fn mkv(x: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v
+}
+fn build() -> Vec<Vec<i64>> {
+  var out: Vec<Vec<i64>> = Vec.new()
+  var v: Vec<i64> = mkv(1)
+  v.push(2)
+  out.push(own v)
+  v = mkv(3)
+  v.push(4)
+  out.push(own v)
+  v = mkv(5)
+  return out
+}
+fn main() -> void {
+  val o: Vec<Vec<i64>> = build()
+  assert(o.len() == 2 && o[0][1] == 2 && o[1][0] == 3 && o[1][1] == 4)
+}

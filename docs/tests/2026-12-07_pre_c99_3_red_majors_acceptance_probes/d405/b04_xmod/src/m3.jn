@@ -1,0 +1,9 @@
+module m3
+import pk.m2.{V}
+pub fn combo(a: i64, b: i64) -> i64 {
+  val r: V = V { x: a } + V { x: b }
+  val va: V = V { x: a }
+  val vb: V = V { x: b }
+  if va == vb { return r.x + r[1] }
+  return r.x
+}

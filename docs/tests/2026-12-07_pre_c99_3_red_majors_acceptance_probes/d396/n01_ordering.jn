@@ -1,0 +1,3 @@
+// D396 留出：别名展开为内建名义类型 Ordering → E0513
+type O = Ordering
+impl O { pub fn x(self) -> i64 { return 1 } }

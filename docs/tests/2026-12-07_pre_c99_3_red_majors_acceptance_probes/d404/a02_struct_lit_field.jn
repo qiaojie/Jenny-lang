@@ -1,0 +1,23 @@
+// D404 留出：var 局部 String 隐式（Vec 写 own）进结构体字面量字段、元组后 return；if 分支 return 结构体字面量
+struct Hold { pub xs: Vec<i64>, pub s: String }
+fn mk(flag: bool) -> Hold {
+  var v: Vec<i64> = Vec.new()
+  v.push(7)
+  var s: String = String.from_str("ab")
+  s.push_str("c")
+  if flag { return Hold { xs: own v, s: s } }
+  val h: Hold = Hold { xs: own v, s: s }
+  return h
+}
+fn mkt() -> (Vec<i64>, String) {
+  var v: Vec<i64> = Vec.new()
+  v.push(8)
+  var s: String = String.from_str("x")
+  return (own v, s)
+}
+fn main() -> void {
+  val a: Hold = mk(true)
+  val b: Hold = mk(false)
+  val t: (Vec<i64>, String) = mkt()
+  assert(a.xs[0] == 7 && b.s.len() == 3 && t.p0[0] == 8 && t.p1.len() == 1)
+}

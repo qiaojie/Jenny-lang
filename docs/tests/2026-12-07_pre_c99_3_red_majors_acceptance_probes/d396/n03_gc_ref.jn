@@ -1,0 +1,4 @@
+// D396 留出：别名展开为引用构造器 gc S → E0516
+struct S { pub v: i64 }
+type G = gc S
+impl G { pub fn x(self) -> i64 { return 1 } }

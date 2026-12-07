@@ -1,0 +1,8 @@
+// D396 留出：成员导入 {S} + 别名 A 在 m2 的 .jni/.jn 配对里写 impl A（含 @operator）；main 以模块限定 m1.S、经 m2.A 类型位使用
+import pk.m1
+import pk.m2
+fn main() -> void {
+  val s: m1.S = m1.S { v: 4 }
+  val t: m2.A = m1.S { v: 1 }
+  assert(s.tw() == 8 && (s + t).v == 5 && t.tw() == 2)
+}

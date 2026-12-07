@@ -1,0 +1,25 @@
+// D404 留出：match 臂 / 块尾表达式返回 var 局部 Vec<gc T>、heap 局部
+struct Node { pub id: i64, pub label: String }
+fn mk(k: i64) -> Vec<gc Node> {
+  var a: Vec<gc Node> = Vec.new()
+  a.push(new gc Node { id: k, label: String.from_str("a") })
+  var b: Vec<gc Node> = Vec.new()
+  b.push(new gc Node { id: k + 100, label: String.from_str("b") })
+  return match k % 2 { 0 -> { a } _ -> { b } }
+}
+fn mkh(k: i64) -> heap Node {
+  var h: heap Node = new heap Node { id: k, label: String.from_str("h") }
+  h.id = h.id + 1
+  return h
+}
+fn main() -> void {
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 40 {
+    val v: Vec<gc Node> = mk(i)
+    val h: heap Node = mkh(i)
+    s = s + v[0].id + h.id
+    i = i + 1
+  }
+  assert(s > 0)
+}
