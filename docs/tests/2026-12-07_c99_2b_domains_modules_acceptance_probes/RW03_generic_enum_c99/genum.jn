@@ -1,0 +1,8 @@
+enum Op<T> { Has { v: T }, No }
+fn wrap(a: i64) -> Op<i64> { return Op.Has { v: a } }
+fn opv(o: Op<i64>) -> i64 { match o { Op.Has { v } -> { return v } Op.No -> { return 0 } } }
+fn main() -> void {
+  assert(opv(wrap(5)) == 5)
+  val n: Op<i64> = Op.No
+  assert(opv(n) == 0)
+}

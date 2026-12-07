@@ -19,3 +19,12 @@
 
 - 撤回函数级 `new stack` 水位回拨：`domains_modules_tests` 10/10 仍通过；`H08/s1.jn` 报 `OUT_OF_MEMORY` → 测试缺口（返工项 R2）
 - 撤回复合根登记（`emit_gc.ts` 复合根链入整体跳过）：`domains_modules_tests` 10/10 仍通过；`H08/g1.jn` 报 `gc UAF on DEAD object` → 测试缺口（返工项 R3）
+
+## 返工复核轮新增（报告 [`../2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../2026-12-07_c99_2b_domains_modules_acceptance_rework.md)）
+
+| 编号 | 位置 | 维度 | 命令 | 待验 `bd623211` 实测 |
+| :-- | :-- | :-- | :-- | :-- |
+| RW01 | `RW01_shadow_dead_slot/` | 影子栈死槽置 `NULL`（RT-Vol.4 §3.1 第 1 条） | `run <f>.jn --backend=c99 --all --gc-audit=stress` | `s_block`（内层块结束）、`s_move`（`own` 移交给被调后）、`s_loop`、`r06`、`r07`（循环体结束）都报 `GC_AUDIT_DANGLING_ROOT`；`s_drop`、`s_reassign`、`s_call` 通过；jrt 同档位全部通过；上一轮提交 `d41441aa` 同样复现 → 返工项 RR1 |
+| RW02 | `RW02_xmod_samename_enum/` | 跨模块同名异源枚举（`m1.E`、`m2.E`、本地 `E`），记录、元组、单元变体，两侧都写 `match` | `run src/main.jn --backend=c99 --all --rt-audit=alloc` 与 `--fn main` | C99 通过，`live_allocs=0`；jrt 通过 |
+| RW03 | `RW03_generic_enum_c99/` | 泛型枚举 `Op<T>`（单模块 `genum.jn`，跨模块 `xmod/`） | `run ... --backend=c99 --all` | 都报 `LAYOUT_UNRESOLVED`，基线同样 → 台账 `D401` |
+| RW04 | `RW04_shared_copy_consume/` | `String` / `gc` 从字段、下标、形参、元组、可空值拷贝进拥有位置 | `run r05.jn --backend=c99 --all --rt-audit=alloc --sanitize=address,undefined` | 通过，`live_allocs=0`（同一程序加 `--gc-audit=stress` 时，因其中的 `churn` 循环命中 RW01 而失败） |

@@ -192,3 +192,16 @@
   - `node compiler/tests/c99/domains_modules_tests.ts`：**10/10 通过**；`npx tsc --noEmit`：**0 错误**；
   - 留出探针 `H03`、`H04`（C99 + `jrt`）与 `H08/{s1,g1,a2}`（C99）：全部通过；
   - 撤回变异 MA / MD（stress + 非 stress）/ M5 在 `/tmp` 导出副本均精准变红并已清理。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收方 / 日期：** `claude-acceptance`，2026-12-07；验收对象 `a116d59c`（返工代码 `db6a4236`）；报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)
+- **门禁：** regress 49/49、`--catalog` 一致、`impact_scan` 预测外变化 0、`patch_census` 增量 0、fuzz 种子 `257757003`/`257757004` 健全性缺陷 0/0；新套件 10/10（验收线复跑）
+- **首轮 R1～R4：** 都已落实并锁住（跨模块 `enum` 由编不过变为通过，同名异源枚举探针也通过；函数级 `new stack` 回拨与复合根的撤回变异都能变红）
+- **必改：**
+  - RR1：C99 没有消费 `FnShadowPlan.nullifyPoints`，词法作用域退出后也没有清理 `gc` 局部的影子槽。内层块结束、`own` 移交给被调后、循环体结束三种形态，在 `--gc-audit=stress` 下都报 `GC_AUDIT_DANGLING_ROOT`，jrt 同档位通过。违反 RT-Vol.4 §3.1 第 1 条与交接单 §3.1 第 4 条。按留出探针 `RW01_shadow_dead_slot/` 修复并纳入 `D04`
+  - RR2：`emit_expr.ts` 三处变体结果类型的 `declKey` 后端兜底改为失败关闭断言，只保留检查器 `variantOwnerTypeName` 一个身份来源
+- **新登记台账：** `D401`（C99 泛型枚举具体实例 `LAYOUT_UNRESOLVED`，基线既有）；`D399`、`D400` 仍开放

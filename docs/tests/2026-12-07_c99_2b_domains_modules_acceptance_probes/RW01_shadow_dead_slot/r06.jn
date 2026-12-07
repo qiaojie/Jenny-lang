@@ -1,0 +1,14 @@
+struct Node { pub id: i64, pub label: String }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    val t: gc Node = new gc Node { id: i, label: String.from_str("t") }
+    s = s + t.id
+    i = i + 1
+  }
+  return s
+}
+fn main() -> void {
+  assert(churn(300) == 44850)
+}

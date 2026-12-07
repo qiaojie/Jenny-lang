@@ -1,0 +1,16 @@
+struct Node { pub id: i64, pub next: gc? Node }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    val t: gc Node = new gc Node { id: i, next: null }
+    s = s + t.id
+    i = i + 1
+  }
+  return s
+}
+fn main() -> void {
+  val keep: gc Node = new gc Node { id: 1, next: null }
+  keep.next = keep
+  assert(churn(300) == 44850)
+}

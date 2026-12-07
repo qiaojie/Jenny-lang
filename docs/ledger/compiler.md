@@ -98,6 +98,7 @@
 | [**D398**](#d398) | 布局求值的递归防环键按类型书写路径拼接（`layoutInstKey` 用 `path.join(".")`），同名异源类型互相碰撞：主包 `struct Node { inner: pb.Wrap, k: u8 }`，依赖包 `pb` 里 `struct Wrap { n: Node }`（`pb` 自己的 `Node { v: i64, w: i64 }`）——求主包 `Node` 布局时 `pb.Wrap.n` 的 `Node` 被误认作递归、按指针 8B 计，`sizeof<Node>()` 得 16，正确为 24 | `T-20261207-c99-0-abi-lower` 返工复核留出探针 `samename_sizeof/`（[`2026-12-07_c99_0_abi_lower_acceptance_rework.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md)），merge-base `280bfdbd` 与首轮待验 `2f953796` 均复现 | `compiler/src/sema/type_id.ts` `layoutInstKey`（防环键未用唯一名） | 🔴 Major | 已验收 | 基线既有布局错误（`sizeof` 结果错，C99 后端接入后会成为越界源）；`b22ab8e5` 已改用 `namedInstKey` 消除，`T-20261207-c99-2a-codegen-core` 已在 `E49` `T08` 补齐跨包同名异源 struct/enum 回归锁，待独立验收后关闭 |
 | [**D399**](#d399) | 结构体与同名枚举变体并存时，检查器把记录模式头 `R { .. }` / `m1.R { .. }` 按枚举变体解析：被测值为枚举 `E` 时裸写 `R { b }`（`E` 有变体 `R { b }`，另有 `struct R { a }`）零诊断放行（规范要求变体模式写 `E.R`，裸 `R` 是类型路径，应报 `E0345`）；被测值为 `m1.R` 结构体、`m1` 同时声明 `enum E { R { a } }` 时 `m1.R { a, b }` 误报 `E0345`/`E0319` | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H01`、`H02`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | 检查器模式类型头解析（按变体名先于类型路径查找） | 🟡 Minor | 开放 | 待排期（基线既有；本单 `gen.ts` 改按结构体优先后，`H01/h01`、`h06` 这类被误放行程序在 `jrt` 与 C99 上结果分歧） |
 | [**D400**](#d400) | C99 后端：泛型自由函数以泛型结构体为形参（`fn first<T>(p: Pair<T>) -> T`）时编译失败关闭 `LAYOUT_UNRESOLVED`“结构体 `Pair` 含未解析字段布局”（单模块即复现；同结构体的泛型 `impl` 方法正常） | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07/gp2.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | backend/c99 单态化后形参类型代换 / `lowerLayout` | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
+| [**D401**](#d401) | C99 后端：泛型枚举（`enum Op<T> { Has { v: T }, No }`）即使只用具体实例 `Op<i64>`（构造 `Op.Has { v: a }`、`match`），也编译失败关闭 `LAYOUT_UNRESOLVED`“枚举 `Op` 含未解析载荷布局”（单模块即复现） | `T-20261207-c99-2b-domains-modules` 返工复核留出探针 `RW03_generic_enum_c99/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)），merge-base 基线副本 1:1 复现 | backend/c99 泛型枚举实例布局求值 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D400` 同属 C99 泛型用户类型，建议并单处理） |
 
 ## 条目详情
 
@@ -1240,6 +1241,20 @@
 - **现象**：`struct Pair<T> { a: T, b: T }`；`fn first<T>(p: Pair<T>) -> T { return p.a }`；`first(Pair { a: 2, b: 5 })` 在 `run --backend=c99` 报 `LAYOUT_UNRESOLVED`；同结构体的 `impl<T> Pair<T> { fn second(self) -> T }`（`gp3.jn`）正常
 - **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/H07_generic_fn_generic_struct_c99 && node <树>/compiler/src/jenny.ts run gp2.jn --backend=c99 --all`
 - **修法 / 关闭条件**：泛型自由函数实例化时对形参 / 返回类型按实例实参代换后再求布局；补 `E49` 回归
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-07 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
+
+
+### D401
+
+> **C99 后端：泛型枚举具体实例 `LAYOUT_UNRESOLVED`**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 返工复核留出探针 `RW03_generic_enum_c99/` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)）
+- **归属**：`compiler/src/backend/c99/`（泛型枚举实例的载荷布局求值）
+- **运行违例**：否（失败关闭，`jrt` 正常）
+- **现象**：`enum Op<T> { Has { v: T }, No }`；`fn wrap(a: i64) -> Op<i64> { return Op.Has { v: a } }`；`fn opv(o: Op<i64>) -> i64 { match o { .. } }`，`run --backend=c99` 报 `LAYOUT_UNRESOLVED`；跨模块写法同样失败
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW03_generic_enum_c99 && node <树>/compiler/src/jenny.ts run genum.jn --backend=c99 --all`
+- **修法 / 关闭条件**：泛型枚举实例按实参代换后求载荷布局；补 `E49` 回归（单模块与跨模块各一）
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-07 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
 

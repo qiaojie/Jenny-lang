@@ -1,0 +1,12 @@
+struct Node { pub id: i64, pub label: String }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x") } }
+fn sink(own g: gc Node) -> i64 { return g.id }
+fn f() -> i64 {
+  val t: gc Node = mk(1)
+  return t.id
+}
+fn main() -> void {
+  assert(f() == 1)
+  val u: gc Node = mk(2)
+  assert(u.id == 2)
+}
