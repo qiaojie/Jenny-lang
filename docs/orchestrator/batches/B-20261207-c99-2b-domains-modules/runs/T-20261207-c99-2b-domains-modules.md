@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：db22c77e
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 4h12m（Agent 3h22m + 测试 49m45s）；消耗：agy 3.99M · claude 35.25M ($14.91)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：7475f2e8
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h13m（Agent 3h24m + 测试 49m45s）；消耗：agy 3.99M · claude 37.49M ($17.01)
 
 ## 状态迁移
 
@@ -31,6 +31,7 @@
 | 2026-12-08 00:00:37 +09:00 | DESIGNING | BLOCKED_HUMAN | agy 回执非法；决策单 docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q2.md |
 | 2026-12-08 00:08:43 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 编排器修复工作流护栏（04e81ee7）：解除误入 DESIGNING 产生的 Q2，按 Q1 选 A 拨正至 STEP0_IMPL 出结构方案 |
 | 2026-12-08 00:23:31 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8e46566b 并推送 |
+| 2026-12-08 00:25:20 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
@@ -66,3 +67,5 @@
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加的第二份设计卡（§12）要不要再起一个二级标题；实施方只在 §12.8 用列表写了“无”。我把它与 §7 前已有的“## 待用户裁定项：无”合并视为满足要求，照常放行。
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径，普通编译器单重写设计卡应走 STEP0_IMPL，DESIGNING 只用于 std_factory 蓝图流水线。阶段标签与本单性质不符，但实际仍按第 0 步核对流转，没有受影响，记在这里备查。

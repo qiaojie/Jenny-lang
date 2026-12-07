@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 第 0 步：核对设计卡（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,8 @@
 | P05 | T-20261207-c99-2b-domains-modules | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P06 | T-20261207-c99-2b-domains-modules | 第 2 轮返工复核（a2b19937）结论：待用户裁定。  上一轮的两项返工 RR1 和 RR2 都已落实： - RW0：C99-2b 第 2 轮返工复核。上一 | 高 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P07 | T-20261207-c99-2b-domains-modules | agy 回执无法解析：阶段 DESIGNING 里 agy 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P08 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P09 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径， | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -176,6 +178,12 @@
 - **做了什么**：已按 Q1=A 裁定完成第 0 步结构设计卡（仅提交文档 8e46566b，未动任何代码或测试）。设计卡逐字段梳理了 FnShadowPlan 全部 9 个字段与 8 类影子槽、4 类复合根的 C99 消费机制与编译期/运行期双层穷尽守卫，同时对照 R08 §4.1/§4.3 与 jrt 实测厘清了 D402 的两类独立根因（some(x) 共享拷贝 retain 与 some(own x) 宿主失活，另查出未匹配分支误置 _alive=true 隐患），并给出 RW01+RW05–RW07 压力档对拍矩阵与 5 刀撤回变异计划，待验收线第 0 步核对后进入编码实施。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m43s · 测试耗时 0s · Token 1.40M（in 1.33M / out 70.4k / think 18.9k / cache 5.20M） · 6 轮
 - **相关产出**：提交 `8e46566b` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 19：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-08 00:25:20 +09:00）
+
+- **做了什么**：这一步实施方按您选的方案 A 交了结构方案，还没改代码。方案把 C99 后端读取 GC 影子计划的方式从“用到哪取哪”改成“9 个字段逐个登记、漏一个就编译不过”，同时把可空值模式解构后重复释放的问题按规范分两种情况根治：不带 own 时复制一份，带 own 时原值作废。我逐条对照了所有权规范和参考解释器，方向和语义都对，所以放行进入编码。附带 7 条补充：其中一条要求共用降级层补上标记后，C99 后端不要再保留自己的兜底清理，缺标记就直接报错，免得又出现两套判断；其余是补撤回实验和测试锁。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m43s · 测试耗时 0s · Token 2.24M（in 26 / out 9.6k / think 4.4k / cache 2.04M） · $2.10 · 14 轮
+- **相关产出**：提交 `7475f2e8` · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,9 +191,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 4h12m（Agent 3h22m + 测试 49m45s）
-- **累计 Token 与费用**：agy 3.99M · claude 35.25M ($14.91)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 4h13m（Agent 3h24m + 测试 49m45s）
+- **累计 Token 与费用**：agy 3.99M · claude 37.49M ($17.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 14 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
@@ -202,6 +210,8 @@
   - R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
   - RR1 同步将 DropStmt 调整为严格遵循 RT-Vol.4 §5“先 drop 再摘除”次序，并将 ValStmt/ForStmt 解构绑定与 Vec.push(own a) 等内建实例/闭包/dyn 调用一并接入 FnShadowPlan.nullifyPoints 与 ownConsumedArgExprs 消费。
   - RR2 将无载荷/记录/元组三类用户枚举变体构造的后端 declKey 兜底统一改为失败关闭断言 C99CodegenError(ENUM_MISSING_DECL_KEY)，实测单独撤回检查器 variantOwnerTypeName 写 declKey 即令 D07/D10 变红。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加的第二份设计卡（§12）要不要再起一个二级标题；实施方只在 §12.8 用列表写了“无”。我把它与 §7 前已有的“## 待用户裁定项：无”合并视为满足要求，照常放行。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径，普通编译器单重写设计卡应走 STEP0_IMPL，DESIGNING 只用于 std_factory 蓝图流水线。阶段标签与本单性质不符，但实际仍按第 0 步核对流转，没有受影响，记在这里备查。
 <!-- ORCH:END:human_summary -->
