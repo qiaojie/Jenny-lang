@@ -435,3 +435,37 @@
    - **M5**（撤回 `backend/js/gen.ts` `resolveStructRecordPatName` 结构体优先判定，验证 R4 零诊断新夹具）：`exit=1`，命中 `FAIL D10`（`Error: jrt：match 无分支命中 @.../clash.jn:11:16`）✅
 
 - 返工状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 11. 第 2 次返工记录与提交态实测（2026-12-07）
+
+对应复核报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md) §7 的 RR1 / RR2 必改清单。
+
+### 11.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 返工项 | 变更文件 | 修法性质 | 摘要 |
+| :---: | :--- | :---: | :--- |
+| **RR1** | `compiler/src/backend/c99/{context.ts,emit_gc.ts,emit_stmt.ts,emit_expr.ts}`, `compiler/tests/c99/domains_modules_tests.ts` | 根本解决 | 唯一消费 `lowerModuleGc()` 的 `FnShadowPlan.nullifyPoints`（`own_move` / `overwrite` / `explicit_drop`）与 `ownConsumedArgExprs`（不另做后端存活分析）：`context.ts` 新增 `FrameSlotRecord.gcShadowSlotIdx` 与 `gcDirectSlotByNode`/`gcNullifyByNode`；`emit_gc.ts` 新增 `buildDirectSlotByNodeMap` / `buildNullifyByNodeMap` / `emitGcNullifyPointsForNode` / `isOwnConsumedArgExpr`；`emit_stmt.ts` 在词法作用域退出（内层块、每轮循环、含 `continue`/`break`）及 `DropStmt` 中严守 RT-Vol.4 §5“先 drop 再摘除”清零影子槽，`AssignStmt` 按 `overwrite` 点位写穿刷新，`ForStmt` 消费 `own_move`；`emit_expr.ts` 在用户调用/`dyn`/间接闭包/内建实例调用（含 `Vec.push(own a)`）/`OwnExpr`/闭包 `own` 捕获处原子移交并消费 `own_move`；`D04` 新增 `gc_dead_slots.jn`（纳入 `RW01` 的 `s_block`/`s_move`/`s_loop`+`continue`/`break`/`r06`/`r07`/`s_drop`/`s_reassign`，在 `--gc-audit=stress` 下实测通过） |
+| **RR2** | `compiler/src/backend/c99/emit_expr.ts` | 根本解决 | 将无载荷枚举变体、枚举记录变体、枚举元组变体三处结果类型缺 `declKey` 的后端兜底全部替换为失败关闭断言 `C99CodegenError("ENUM_MISSING_DECL_KEY")`，只保留检查器 `variantOwnerTypeName` 单一真值源 |
+
+### 11.2 第 2 次返工提交记录
+
+- `19e4405c`：`[agy-code] fix(c99): consume FnShadowPlan nullifyPoints, clear dead shadow slots & fail-closed enum declKey`（第 2 次返工代码与单测最终验证提交态）
+
+### 11.3 提交态实测验证（返工基线提交 `19e4405c`）
+
+1. **主控全量验证 `node tools/orchestrator.ts verify`**（提交 `19e4405c`，耗时 464.2s，已由主控入账）：
+   - **`regress`**：**49 / 49 全绿**
+   - **`regress --catalog`**：一致
+   - **`preflight`**：通过（第 6 项 `impact_scan` **0** 预测外变化；第 8 项 `patch_census`：`S=78 F=29 T=5 R=243 W=121 K=47 G=12`，相对基准增量 **0**；第 9 项 `formal/` 未触及跳过）
+2. **新套件、类型检查与 `RW01` 留出探针实测**：
+   - `node compiler/tests/c99/domains_modules_tests.ts`：**10 / 10 通过**（0 失败）
+   - `cd compiler && npx tsc --noEmit`：**0 错误**
+   - `RW01_shadow_dead_slot/` 全部 8 个探针（`r06`/`r07`/`s_block`/`s_call`/`s_drop`/`s_loop`/`s_move`/`s_reassign`）在 `--backend=c99 --gc-policy=cyclic --gc-audit=stress --rt-audit=alloc` 下 **8 / 8 通过**，全部 `live_allocs = 0`
+3. **第 2 次返工撤回变异自证（在 `/tmp` 导出副本独立执行并已彻底清理）**：
+   - **RR1-M1**（撤回 `emit_stmt.ts` `emitScopeExitDrops` 词法作用域退出影子槽置 `NULL`）：`exit=1`，命中 `FAIL D04`（`[jenny_rt FATAL] CONTRACT_VIOLATION at gc_dead_slots.jn:16:24: GC_AUDIT_DANGLING_ROOT`）✅
+   - **RR1-M2**（撤回 `emit_gc.ts` `emitGcNullifyPointsForNode` 消费 `FnShadowPlan.nullifyPoints`）：`exit=1`，命中 `FAIL D04`（`[jenny_rt FATAL] CONTRACT_VIOLATION at gc_dead_slots.jn:8:24: GC_AUDIT_DANGLING_ROOT`）✅
+   - **RR2-M3**（仅撤回 `decl_index.ts` `variantOwnerTypeName` 写 `declKey`，不动后端）：`exit=1`，命中 `FAIL D07` 与 `FAIL D10`（`C99CodegenError: [ENUM_MISSING_DECL_KEY]`）✅
+
+- 返工状态：**🔎 自检通过，待独立验收**。

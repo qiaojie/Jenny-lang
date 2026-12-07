@@ -205,3 +205,18 @@
   - RR1：C99 没有消费 `FnShadowPlan.nullifyPoints`，词法作用域退出后也没有清理 `gc` 局部的影子槽。内层块结束、`own` 移交给被调后、循环体结束三种形态，在 `--gc-audit=stress` 下都报 `GC_AUDIT_DANGLING_ROOT`，jrt 同档位通过。违反 RT-Vol.4 §3.1 第 1 条与交接单 §3.1 第 4 条。按留出探针 `RW01_shadow_dead_slot/` 修复并纳入 `D04`
   - RR2：`emit_expr.ts` 三处变体结果类型的 `declKey` 后端兜底改为失败关闭断言，只保留检查器 `variantOwnerTypeName` 一个身份来源
 - **新登记台账：** `D401`（C99 泛型枚举具体实例 `LAYOUT_UNRESOLVED`，基线既有）；`D399`、`D400` 仍开放
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **第 2 次返工验证基线提交**：`19e4405c`（完整记录见 [T-20261207-c99-2b-domains-modules.md](../log/tasks/T-20261207-c99-2b-domains-modules.md) §11）
+- **返工必改项处理（全部为根本解决，0 项临时补丁）**：
+  1. **RR1（消费 `FnShadowPlan.nullifyPoints` / `ownConsumedArgExprs` + 作用域退出先 drop 再摘除）**：在 `context.ts`、`emit_gc.ts`、`emit_stmt.ts`、`emit_expr.ts` 唯一消费 `lowerModuleGc()` 产出的 `FnShadowPlan.nullifyPoints`（`own_move` / `overwrite` / `explicit_drop`）与 `ownConsumedArgExprs`（不另做后端存活分析）；在词法作用域退出（内层块、每轮循环、含 `continue`/`break`）及 `DropStmt` 中按 RT-Vol.4 §5“先 drop 再摘除”清零 `gc` 局部影子槽；将 `RW01_shadow_dead_slot/` 的 `s_block`、`s_move`、`s_loop`（含 `continue`/`break`）、`r06`、`r07`、`s_drop`、`s_reassign` 纳入 `D04` 的 `--gc-audit=stress` 用例。
+  2. **RR2（三处枚举变体 `declKey` 兜底改失败关闭断言）**：将 `emit_expr.ts` 无载荷/记录/元组三类枚举变体构造的 `declKey` 兜底替换为 `C99CodegenError("ENUM_MISSING_DECL_KEY")`，仅保留检查器 `variantOwnerTypeName` 单一真值源。
+- **提交态实测摘要（`19e4405c`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 464.2s，已由主控入账）：`regress` **49/49**、`regress --catalog` 一致、`impact_scan` **0** 预测外变化、`patch_census` `S=78 F=29 T=5 R=243 W=121 K=47 G=12`（增量 **0**）；
+  - `node compiler/tests/c99/domains_modules_tests.ts`：**10/10 通过**；`npx tsc --noEmit`：**0 错误**；
+  - `RW01_shadow_dead_slot/` 全部 8 个留出探针（`--gc-audit=stress --rt-audit=alloc`）：**8/8 通过**，`live_allocs = 0`；
+  - 撤回变异（`/tmp` 导出副本独立验证并清理）：RR1-M1（撤回作用域退出置 `NULL`）→ `D04` 报 `GC_AUDIT_DANGLING_ROOT` 变红；RR1-M2（撤回 `nullifyPoints` 消费）→ `D04` 报 `GC_AUDIT_DANGLING_ROOT` 变红；RR2-M3（仅撤回 `variantOwnerTypeName` 写 `declKey`）→ `D07`/`D10` 报 `ENUM_MISSING_DECL_KEY` 变红。
