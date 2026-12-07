@@ -93,6 +93,7 @@
 | [**D393**](#d393) | 逐层二元求解对左深链重复收集整棵左子树：纯字面量深链与带错深链检查耗时超线性（约三次方） | C-4 验收 | decl_check / 推导引擎 | ⚪ 结构债 | 开放 | 待排期（推导引擎后续单） |
 | [**D394**](#d394) | 返回独占视图（`mut []T`）的函数在 `ensures` 中不经 `old(...)` 直接读宿主（`ensures result.len() == self.v.len()` / 自由函数 `ensures result.len() == v.len()`）时 `check` 零诊断，`jrt` 报 `EXCLUSIVE_VIOLATION`“宿主载体在活跃独占标签存活期发生冲突读访问”；同样的读放在函数体内（返回前 `assert(r.len() == self.v.len())`）被检查器以 `E0106` 拒绝 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d387/R03_ensures_reads_host_D394.jn`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | verify/ownership_checker.ts（`ensures` 子句未按活跃 `result` 独占借用做冲突检查）或 backend/js/gen.ts + runtime/jrt.ts（契约求值期标签口径）；规范 R05 §2.2 未写明 `ensures` 读宿主与活跃独占 `result` 的关系 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D387` 提前释放标签根因独立；须先请用户裁定契约求值口径） |
 | [**D395**](#d395) | 具体常量值 `impl<T> CB<T, 4>` 上的方法，经具名常量实参 `CB<i64, K>`（`const K: isize = 4`）或括号常量表达式实参 `CB<i64, (2 + 2)>` 调用时误报 `E0339`“类型 `CB<i64, 4>` 没有方法 `clear`（已声明的 impl 目标不覆盖本实例）”；字面量实参 `CB<i64, 4>` 正常 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d386/K10b`、`d386/K10c`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | decl_check 方法查找的 impl 目标覆盖判定（常量实参未按求值后的值与具体常量 impl 目标比较） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随 `P39-1` 常量泛型容器单一并处理） |
+| [**D396**](#d396) | 经类型别名写固有 `impl`（`type V = Vec<i64>; impl V { fn n }`、`type I = i64`、`type MS = mut []i64`、`type Sx = str`、用户结构体别名 `type A = S; impl A { fn n }`）`check` 零诊断，调用 `v.n()` 时 `jrt` 报 `illtyped`“未定义的方法 `vec.n` / `int.n` / `view.n` / `rec.n`”；直接写 `impl Vec<i64>` 报 `E0513`、`impl []i64` / `impl mut []T` 报 `E0105` | `T-20261207-spec-gaps-g38-g47-g53-g54` 独立验收留出探针 `D04`–`D13`（[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)），基线 `62824177` 1:1 复现 | decl_check 固有 `impl` 目标未展开类型别名（孤儿 / 原语规则绕过）+ backend/js/gen.ts 方法登记键未展开别名 | 🔴 Major | 开放 | 待排期（基线既有类型健全性缺陷；别名指向内建 / 原语 / 切片时的诊断码规范未写，修前须用户裁定） |
 
 ## 条目详情
 
@@ -1162,6 +1163,19 @@
 - **修法 / 关闭条件**：impl 目标覆盖判定对常量实参按求值后的值比较（与 `post_inst` / 单态化的常量求值共用一个入口）；同步核对 `borrow_cfg` 的 `CoreType { kind: "const" }` 规范键（`constExprKey` 目前按语法拼键，`K` 与 `4`、`(2 + 2)` 与 `4` 不等），避免 decl_check 修好后 `borrow_cfg` 方法选择返回 `null` 静默跳检；补具名常量 / 括号表达式正反例后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-07 `claude-acceptance` 登记；merge-base `6c8cd984` 基线 1:1 复现，非本单引入，误拒非健全性）
+
+### D396
+
+> **经类型别名写固有 `impl`：`check` 零诊断放行，调用时 `jrt` 报 `illtyped`“未定义的方法”**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-spec-gaps-g38-g47-g53-g54` 独立验收写 `G-54` 留出探针检出（报告 [`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)，探针 [`run_probes.mjs`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs) `D04`–`D13`）
+- **归属**：`compiler/src/verify/decl_check/`（固有 `impl` 目标未展开类型别名，绕过 `R03 §1.1` 第 2 条内建名义类型孤儿规则 `E0513` 与原语 / 切片固有 `impl` 的 `E0105`）与 `compiler/src/backend/js/gen.ts`（方法按别名名登记，运行期按实际类型键查找不到）
+- **运行违例**：**是**（类型：检查器接受的程序在 `jrt` 报 `illtyped`）
+- **现象**：`type V = Vec<i64>\nimpl V { fn n(self) -> i64 { return 7 } }\nfn main() -> i64 { val v: Vec<i64> = Vec.new(); return v.n() }` `check` 零诊断，`run --fn main` 报 `illtyped  jrt：未定义的方法 vec.n`；`type I = i64`（`int.n`）、`type MS = mut []i64`（`view.n`）、用户结构体别名 `type A = S; impl A { fn n }`（`rec.n`）同样；只声明不调用时 `type S = []i64`、`type Sx = str`、`type MS = mut []i64` 的固有 `impl` 均零诊断。直接写 `impl Vec<i64> { }` 报 `E0513`，`impl []i64 { }` / `impl mut []T { }` 报 `E0105`
+- **复现**：`node docs/tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_probes/run_probes.mjs <树根> --only=D1`（`D11`/`D12`/`D13` 带 `run`）；基线 `62824177` 与验收提交 `cd84e9f8` 两侧输出一致
+- **修法 / 关闭条件**：先请用户裁定别名目标的口径——用户结构体别名的固有 `impl` 是否合法（合法则 `gen` 按展开后的类型键登记方法）；别名指向内建名义类型时按展开后报 `E0513`；指向原语 / 切片 / `str` 时报什么码（`E0105` 是解析期码，别名路径已过解析）。检查器与 `gen` 同一入口展开别名，补正反例语料后关闭
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；基线 `62824177` 1:1 复现，非本单引入，与 `G-54` 直接写法的诊断码根因独立；别名指向内建 / 原语时的诊断码规范未写，修前须用户裁定）
 
 ## 临时措施
 

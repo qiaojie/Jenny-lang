@@ -6760,9 +6760,6 @@ ret_single(5) => err(MyErr.Other)
 ret_single(1) => err(MyErrAlias)
 ret_single(1) => err(MyErrAlias.Bad)
 ret_single(1) => err(MyErrAlias.Other)
-ret_single(1) => err(MyErr.Nope)
-ret_single(1) => err(ArenaError.Invalid)
-ret_single(1) => err(MyErr.Bad.Extra)
 ret_union(2) => err(ArenaError)
 ret_union(2) => err(ArenaError.Invalid)
 ret_union(2) => err(ArenaError.Borrowed)
@@ -6869,9 +6866,6 @@ pub fn mk_owned_str() -> String {
       "pass", // ret_single(1) => err(MyErrAlias)
       "pass", // ret_single(1) => err(MyErrAlias.Bad)
       "fail", // ret_single(1) => err(MyErrAlias.Other)
-      "fail", // ret_single(1) => err(MyErr.Nope)
-      "fail", // ret_single(1) => err(ArenaError.Invalid)
-      "fail", // ret_single(1) => err(MyErr.Bad.Extra) (FC-8)
       "pass", // ret_union(2) => err(ArenaError)
       "pass", // ret_union(2) => err(ArenaError.Invalid)
       "fail", // ret_union(2) => err(ArenaError.Borrowed)
@@ -6897,6 +6891,34 @@ pub fn mk_owned_str() -> String {
       const t = ld.tests[i]!;
       const o = runOne(ld, t.name, t.fn);
       assert.equal(o.kind, expected[i], `断言 #${i + 1}（${t.name}）期望 ${expected[i]}，实得 ${o.kind}: ${o.detail}`);
+    }
+
+    // 1b) G-47（R05 §2.1）：不存在变体 / 越域错误 / 多余路径段静态分别报 E0339 / E0345 / E0339，绕过检查器时 jrt 仍兜底判 fail
+    const badJniSrc = jniSrc.replace(
+      "ret_single(1) => err(MyErrAlias.Other)",
+      "ret_single(1) => err(MyErr.Nope)\nret_single(1) => err(ArenaError.Invalid)\nret_single(1) => err(MyErr.Bad.Extra)",
+    );
+    const badDir = join(dir, "g47_bad");
+    mkdirSync(badDir, { recursive: true });
+    const badJniPath = join(badDir, "case.jni");
+    const badJnPath = join(badDir, "case.jn");
+    writeFileSync(badJniPath, badJniSrc);
+    writeFileSync(badJnPath, jnSrc);
+    const badChk = checkFile(badJniPath, false);
+    const badCodes = badChk.current.segs.flatMap((s) => s.diagnostics).map((d) => d.code);
+    assert.deepEqual(
+      badCodes,
+      ["E0339_UNKNOWN_MEMBER_OR_METHOD", "E0345_TYPE_MISMATCH", "E0339_UNKNOWN_MEMBER_OR_METHOD"],
+      `G-47 三条非法 => err(...) 断言期望 [E0339, E0345, E0339]，实得 ${JSON.stringify(badCodes)}`,
+    );
+    const pBadJni = parseSource(badJniSrc, badJniPath);
+    const pBadJn = parseSource(jnSrc, badJnPath);
+    const ldBad = load([...pBadJni.inputs, ...pBadJn.inputs]);
+    // 第 12、13、14 条（0-based）即上述三条非法断言，绕过检查器时 jrt 兜底判 fail
+    for (const idx of [12, 13, 14]) {
+      const t = ldBad.tests[idx]!;
+      const o = runOne(ldBad, t.name, t.fn);
+      assert.equal(o.kind, "fail", `绕过检查器时 G-47 非法断言 #${idx}（${t.name}）仍应兜底 fail，实得 ${o.kind}`);
     }
     assert.deepEqual(ld.rt.leaks(), []);
 

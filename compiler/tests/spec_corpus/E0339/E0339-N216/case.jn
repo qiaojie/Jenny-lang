@@ -1,0 +1,12 @@
+// case: E0339-N216
+// spec: R05 §2.1（台账 G-47）：jenny_test 单行断言 => err(ArenaError.Nope) 指定内建错误下不存在的变体报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 报 E0339 的反例，不执行
+
+module case
+
+pub fn fail_arena() -> i64 ! ArenaError {
+  raise ArenaError.Invalid
+}

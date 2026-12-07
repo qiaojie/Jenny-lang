@@ -360,6 +360,61 @@ function unitTests(): void {
   expect("卡片台账：相对路径替换为外部绝对链接 → 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardRelToExt).errors.length === 1);
   expect("卡片台账：纯 #锚点改为相对路径加 #锚点 → 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardPureAnchorToRel).errors.length === 1);
   expect("卡片台账：相对路径替换为协议相对 URL（//...）→ 拦截", checkLedgerSetAppendOnly(linkCardBase, linkCardProtoRel).errors.length === 1);
+
+  // 带连字符编号（G-xx，如 spec_gap_ledger.md）卡片模式只追加与跨文件归档
+  const SG = "docs/ledger/sg.md", SG_AR = "docs/ledger/sg_archive.md";
+  const sgBaseDoc = [
+    "# 规范缺口台账",
+    "",
+    "## 总览",
+    "",
+    "| ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 |",
+    "| :-- | :-- | :-- | :-- | :-- | :-: | :-- |",
+    "| [**G-35**](#g-35) | RT-Vol.3 滞后 | S2.3-2a | 跨卷冲突 | RT-Vol.3 | 待落地 | — |",
+    "| [**G-38**](#g-38) | 额外关联绑定 | D258 | 缺口 | R03 | 待裁定 | — |",
+    "",
+    "## 条目详情",
+    "",
+    "### G-35",
+    "> **RT-Vol.3 滞后**",
+    "",
+    "- **状态轨迹**：",
+    "  - **待落地**（留待 C99）",
+    "",
+    "### G-38",
+    "> **额外关联绑定**",
+    "",
+    "- **状态轨迹**：",
+    "  - **待裁定**",
+    "",
+  ].join("\n");
+  const sgBase = new Map([[SG, sgBaseDoc], [SG_AR, "# 规范缺口台账（归档）\n\n## 总览\n\n| ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 |\n| :-- | :-- | :-- | :-- | :-- | :-: | :-- |\n\n## 条目详情（已关闭）\n"]]);
+  const sgHeadCur = sgBaseDoc
+    .replace("| [**G-35**](#g-35) | RT-Vol.3 滞后 | S2.3-2a | 跨卷冲突 | RT-Vol.3 | 待落地 | — |\n", "")
+    .replace(/### G-35[\s\S]*?(?=### G-38)/, "");
+  const sgHeadArch = [
+    "# 规范缺口台账（归档）",
+    "",
+    "## 总览",
+    "",
+    "| ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 |",
+    "| :-- | :-- | :-- | :-- | :-- | :-: | :-- |",
+    "| [**G-35**](#g-35) | RT-Vol.3 滞后 | S2.3-2a | 跨卷冲突 | RT-Vol.3 | 已回填 | P-12 v2.1 |",
+    "",
+    "## 条目详情（已关闭）",
+    "",
+    "### G-35",
+    "> **RT-Vol.3 滞后**",
+    "",
+    "- **状态轨迹**：",
+    "  - **待落地**（留待 C99）",
+    "  - → **已回填**（2026-12-07）",
+    "",
+  ].join("\n");
+  const sgOk = checkLedgerSetAppendOnly(sgBase, new Map([[SG, sgHeadCur], [SG_AR, sgHeadArch]]));
+  expect("带连字符编号（G-xx）卡片台账：整卡归档 + 追加轨迹 → 0 违规且记 1 条移动", sgOk.errors.length === 0 && sgOk.moved.length === 1 && sgOk.moved[0]!.id === "G-35" && sgOk.rows === 2, JSON.stringify(sgOk));
+  const sgBad = checkLedgerSetAppendOnly(sgBase, new Map([[SG, sgHeadCur.replace("  - **待裁定**", "  - 已关闭")], [SG_AR, sgHeadArch]]));
+  expect("带连字符编号（G-xx）卡片台账：改写轨迹 → 拦截点名 G-38", sgBad.errors.length === 1 && sgBad.errors[0]!.includes("G-38"), JSON.stringify(sgBad));
 }
 
 function case0(): void {
