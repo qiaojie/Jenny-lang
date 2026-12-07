@@ -299,6 +299,45 @@
 
 ---
 
+## 返工 1 记录（2026-12-07 `agy-code`，🔎 自检通过，待独立验收）
+
+针对独立验收报告 `docs/tests/2026-12-07_c99_2a_codegen_core_acceptance.md` 全部 12 项问题（F1–F12）与第 13 项探针回归整合，逐项完成根因定位与根本修复（零临时补丁、零复发、零修一破一）：
+
+### 1. F1–F12 根因与根本修复清单（全部为根本解决）
+
+| 编号 | 根因 | 根本修复（涉及文件） |
+| :--- | :--- | :--- |
+| **F1** | `emitUnaryExpr` 对 `-128`/`-32768`/`-2147483648`/`-9223372036854775808` 先发射正字面量截断再运行有符号取负溢检；同时 `emitIrrefutablePatternBind` 的 `PatternWildcard` 直接 `return` 丢弃了纯表达式（如 `val _ = -a`）的求值副作用 | `emit_expr.ts` 对非括号包裹的负整数/负浮点字面量直接常量折叠并经 `emit_pat.ts:formatCIntConst` 输出 `INT8_MIN`/`INT16_MIN`/`INT32_MIN`/`INT64_MIN`；`emit_pat.ts` `PatternWildcard` 对非 void 发射 `(void)(valExpr);` |
+| **F2（🔴 健全性）** | 栈闭包 `fn[own x]`（及可析构 `copy` 捕获）的环境结构体声明在普通 C 栈局部，未挂入 `jn_cleanup_frame_t`，导致作用域退出/未使用/早退/故障拆栈时 `own` 捕获泄漏 | `context.ts` 扩展 `FrameSlotRecord.customDropFn` 与 `allocCustomFrameSlot`；`emit_expr.ts` 为含需析构捕获的栈闭包生成 `__jn_sclenv_drop_<id>` 并以 `isTemp=false` 托管进当前词法作用域清理帧；`emit_stmt.ts` 4 处清理出口统一支持 `customDropFn`（正常调用/未使用/早退/故障拆栈均 `live_allocs == 0`） |
+| **F3** | `mono.ts` 对静态关联函数调用（`Cnt.new()`、`W.make(42)`）因 `recvTy == null` 把 `selfType` 设为 `null`，导致 `emit_expr.ts:tryFindMonoMethod` 过滤 `f.selfType !== null` 匹配失败并回落至实例路径把类型名当值求值 | `mono.ts` 按 `ownerKey + subImplArgs` 为静态关联函数构造具体 `effectiveSelfTy`；`emit_expr.ts` 路径 2b 对 `implArgs` 做 `substType` 后按具体 `hostTy` 精确查表，同时 `tryFindMonoMethod` 兼容 `ownerTypeKey` 并收紧 `dictArgs` 比较；统一改用 `unameOfKey` 查 `declKey` |
+| **F4** | `mono.ts` 用 `e.inst?.call?.implArgs ?? fallback`，在 JS 中空数组 `[] ?? fallback` 求值为 `[]`，导致 `impl<T> W<T>` / `impl<T> Trait for W<T>` 的 `implEnv` 恒为空；`emitIdentExpr` 未从 `activeFn.typeEnv` 求值 `TypeConstArg`（`const N`）；`emitBinaryExpr` 未代换类型集泛型 `e.inst.binop`（`"T"`） | `mono.ts` 新增 `unifyTypePattern` / `bindImplTypeParams` / `pickMatchingImpl`，在固有方法、trait impl、不相交特化、虚表方法槽与 `drop` 钩子 5 处统一结构合一绑定 impl 泛型/常量形参；`emit_expr.ts` 支持 `const N` 求值与类型集 `binop` 代换 |
+| **F5** | `emit_pat.ts:emitPatternTestAndBind` 未处理内建无载荷枚举 `Ordering` 与 `FaultCode` | `context.ts` 共享导出 `FAULT_CODE_MAP`；`emit_pat.ts` 补齐 `Ordering`（`0/1/2`）与 `FaultCode`（`JN_FAULT_*`）模式匹配 |
+| **F6** | `emit_expr.ts:emitIndexExpr` 字符串范围切片在函数体作用域内声明了固定名 `__slen`/`__sasc`/`__k`，同函数二次切片触发 C 变量重定义 | 改为 `ctx.nextTmp("__slen_" / "__sasc_" / "__sk_")` 并审计全后端其余 `ctx.emitLine` 确认无其他同级裸变量重名 |
+| **F7** | `NullExpr` 已在 `emitExprRaw` 按 `exprFinalTypeOf` 生成目标 `T?` 的 null 值，随后 `applyCoercions` 的 `NullLift` 对其二次装箱，导致 `nullable_tagged`（如 `i64?`）生成非法嵌套结构体 | `emit_expr.ts` 在 `NullLift` 中当 `cur.ty.kind === "TypeNullable"` 时直接跳过，补 `NullExpr` 对 `expectedTy` 的兜底与 `emitTupleExpr`/`emitArrayLitExpr` 的 `coerceValIfNullableExpected` 保护 |
+| **F8** | `emit_builtin.ts:ensureVecHelperPrefix` 无条件调用 `ensureCloneFn(elemTy)` 发射 `_extend_slice`，导致 `Vec<heap fn>` / `Vec<heap dyn>` 触发非 Clone 元素的非法指针解引用代码生成 | `emit_builtin.ts` 将 `_extend_slice` 拆为惰性 `ensureVecExtendSliceFn`（仅调用 `extend_from_slice` 时按需发射）；`emit_decl.ts:ensureCloneFn` 对 `heap fn` / `heap dyn` 显式抛 `C99CodegenError("CLONE_NON_CLONE_TYPE")` 失败关闭 |
+| **F9** | `jenny_cli.ts` 仅捕获 `C99UnsupportedError`/`C99CodegenError`，漏捕 `LowerUnsupportedError` 导致打印原始 Node 栈；裸 `TypeDyn` 局部绑定调用 `lowerLayout(TypeDyn)` 抛错 | `jenny_cli.ts` 在 `cmdBuild`/`cmdRunC99`/`cmdTest` 全部捕获 `LowerUnsupportedError` 输出结构化错误并返回退出码 1；`emit_pat.ts:bindPatternLocal` 对裸 `TypeDyn` 直接走 `jn_dyn_t` 绑定；结合 F8 同步修复 `for d in Vec<heap dyn Shape>` |
+| **F10** | `emit_decl.ts:__jn_str_to_string_f64` 原用 `snprintf("%.15g")`，在 `0.1+0.2`、`1.0e21`、`1.1f32`、`0.000001`、`NaN`/`Infinity`/`-0.0` 上与 `jrt`（ECMAScript `Number::toString` 最短往返）不一致 | `emit_decl.ts` 用纯便携 ISO C11 实现精确 ECMAScript `Number::toString` 最短往返格式化（`NaN`/`Infinity`/`-Infinity`/`-0.0 -> "0"`、`[1e-6, 1e21)` 定点与科学记数阈值、`f32` 按 `(double)` 扩展对齐 `jrt`）；`emit_stmt.ts:emitPrintValueLines` 同步改调该函数 |
+| **F11** | `emit_stmt.ts:emitAllFnsEntry` 未给 `--backend=c99 --all` 逐函数套 `__jn_test_trap_begin` + `setjmp`，首个故障直接中止进程 | 为 `emitAllFnsEntry` 逐函数包裹 `__jn_test_trap_begin` + `setjmp`，故障打印 `fault(<CODE>)` 后继续执行剩余函数，末尾输出 `SUMMARY pass=N fail=M total=K` 与活块审计，任一故障返回退出码 1；同步补记 `jenny_cli.ts` `USAGE` 说明 |
+| **F12** | `emit_expr.ts:emitCheckedBinaryOp` 内联重复实现了算术检查，而 `emit_decl.ts` 的 `__jn_div_*`/`__jn_rem_*` 成为未调用死代码，且 `core_tests.ts` 缺少 `MIN / -1` 与 `MIN % -1` 断言 | 将 `emit_expr.ts` 全部有符号/无符号 `+ - * / % << >>` 与一元 `-` 统一收口委派至 `emit_decl.ts` 预置内联原语（单一真值源，同时用零 UB 掩码化简 `__jn_shr_*`）；在 `core_tests.ts` `C01` 补齐 `i32`/`i64` `MIN / -1`、`MIN % -1` 与 `i8` `MIN` 一元 `-a` 故障断言并增补 `C12` 全返工套件 |
+
+### 2. 返工提交清单
+
+- `041c5a6c`：`[agy-code] fix(c99): 修复 C99-2a 独立验收全部 F1-F12 项并补齐回归锁`（10 文件，仅触及 `backend/c99/`、`backend/lower/mono.ts`、`jenny_cli.ts`、`tests/c99/`、`tests/lower/`，未触及 `sema/`、`verify/`、`runtime/c99/` 或任何规范真值源）
+
+### 3. 提交态实测结果（全部为 `041c5a6c` 实测数字）
+
+| 检查项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控自检门禁 | `node tools/orchestrator.ts verify` | **✅ 通过（455.2s，已由主控入账）**：`preflight` 通过、`regress` **49 / 49**、`regress --catalog` 一致、`impact_scan` **0 预测外变化**、`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12` |
+| 敏感入口交叉核验 | `cd compiler && node tools/spec_corpus.ts --cross-check` | **3193 条 × 5 遍 + CLI 壳抽检 16 条，差异 0**（93.5s） |
+| TypeScript + 三守卫 | `tsc --noEmit` + `E40` + `E43 --self-test` + `E37` | **0 错误 / 0 违规**（`E40` 79 文件 0 绕过、`E43` 37/37 + 27/27、`E37` 16/16 + 0/0） |
+| C99-2a 端到端套件 | `cd compiler && node tests/c99/core_tests.ts` | **12 / 12 通过（0 失败，7.057s）**，全部 `live_allocs == 0` |
+| E49 ABI 降级全套件 | `cd compiler && node tests/lower/c99_abi_lower_tests.ts` | **9 / 9 通过（0 失败，T09=12 项全绿）** |
+| 独立验收留出探针全量对拍 | `harness/diff.sh` 逐文件复跑 `local/h01..h12`（含 32 位与 ASan/UBSan） | `h01`(23 fns)、`h02`(26 fns)、`h05`(5 fns)、`h06`(6 fns)、`h09`(13 fns)、`h11`(4 fns, 64 位与 32 位双档)、`h12`(5 fns) 均 **100% IDENTICAL + `live_allocs=0`**；`h03` 除 jrt 不支持的 `p_closure_own`（C99 跑出 `40` 且 `live_allocs=0`）外 14/14 IDENTICAL；`h04` 除 jrt 不支持的 `p_closure_own_plain`/`p_closure_own_unused`（C99 跑出 `8`/`3` 且 `live_allocs=0`）外 3/3 IDENTICAL；`h08` 32 位 6/6 通过；`--all` 跑 `h01` 逐函数隔离 23 项（`pass=13 fail=10 total=23`，`live_allocs=0`，`exit=1`）；ASan+UBSan 跑 `p_closure_own_plain`/`p_closure_own_unused`/`p_dyn_vec`/`p_heap_fn_vec` 全零告警 |
+| 撤回变异 **MB**（`/tmp` 隔离副本） | 撤回 `emit_decl.ts` 有符号 `div`/`rem` 的 `a == MIN && b == -1` 检查 | **`core_tests.ts` 精准翻红**（`FAIL C01_scalars_arith_overflow_float_char_cast`，`MB_MUTATION_EXIT=1`） |
+
+---
+
 ## 流程摩擦
 
 无

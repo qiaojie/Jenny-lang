@@ -169,3 +169,23 @@
 - **门禁**：主控事实块全绿（regress 49/49、impact_scan 0 预测外、fuzz `423328001`/`423328002` 0/0）；core_tests 复跑 11/11
 - **退回原因**：留出探针逐函数与 jrt 对拍发现 12 处缺陷，全部是本单新增 C99 代码引入。主要有：整数最小值字面量运行期误报 `INTEGER_OVERFLOW`（F1）；栈闭包 `own` 捕获泄漏（F2，计 1 个内存健全性缺陷）；用户类型关联函数 `T.f()` 调用（F3）、泛型 impl 方法与常量泛型取值（F4）整体不可用；`Ordering` 模式、字符串区间下标重名、`i64?` 包装、`Vec<heap fn>` Clone 等 C 编译失败（F5–F8）；`LowerUnsupportedError` 未被 CLI 捕获，直接打印原始堆栈（F9）；浮点 `to_string` 与 jrt 不一致（F10）；`--all` 遇首个故障即中止（F11）；撤回 `MIN/-1` 检查后 core_tests 仍全绿（F12）。返工清单见报告 §7
 - **D398**：回归锁经撤回变异确认有效（T08 精准变红），因本单整体退回，台账本轮不追加“已验收”
+
+---
+
+## 完成情况汇总（返工 1，2026-12-07 `agy-code`）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工代码提交**：`041c5a6c`（分支 `orch/T-20261207-c99-2a-codegen-core`，未推送）
+- **返工清单闭环（F1–F12 + #13，全部根本解决、零临时补丁）**：
+  - **F1**：负整数字面量常量折叠直出 `INT8/16/32/64_MIN`，并修正 `PatternWildcard` 丢弃求值副作用。
+  - **F2（内存健全性）**：栈闭包 `own`/`copy` 需析构捕获经 `allocCustomFrameSlot` 托管进 `jn_cleanup_frame_t`，正常调用 / 未使用 / 早退 / 故障拆栈全路径 `live_allocs == 0` 且 ASan/UBSan 零告警。
+  - **F3 / F4**：`mono.ts` 结构合一绑定 impl 泛型/常量参数、为静态关联函数（含泛型 `W.make(...)`）构造具体 `selfType` 并支持不相交特化；`emit_expr.ts` 补 `const N` 标识符求值、类型集泛型 `binop` 代换并统一使用 `unameOfKey` 查 `declKey`。
+  - **F5 / F6 / F7**：补 `Ordering`/`FaultCode` 枚举模式匹配；字符串范围切片 C 局部改 `ctx.nextTmp`；`NullLift` 跳过已装箱的 `NullExpr` 并补元组/数组可空元素下推。
+  - **F8 / F9**：`Vec.extend_from_slice` 改为按需惰性发射、`ensureCloneFn` 对 `heap fn`/`heap dyn` 显式失败关闭；`jenny_cli.ts` 全入口捕获 `LowerUnsupportedError` 输出结构化错误退出码 1；裸 `TypeDyn` 局部直接绑定 `jn_dyn_t`，`Vec<heap fn>` 与 `for d in Vec<heap dyn>` 全绿零泄漏。
+  - **F10**：`__jn_str_to_string_f64` 实现纯 C11 ECMAScript 最短往返格式化，与 `jrt` 逐字符一致（`h09`/`h12` 全部 IDENTICAL）。
+  - **F11 / F12**：`--backend=c99 --all` 逐函数 `__jn_test_trap_begin` + `setjmp` 隔离故障并打印 `SUMMARY`（任一故障退出码 1）；有符号算术统一收口至 `emit_decl.ts` 单一真值源，`core_tests.ts` 扩充至 `C01–C12`（12/12）并验证撤回变异 **MB** 精准翻红。
+- **提交态实测（`041c5a6c`）**：
+  - `node tools/orchestrator.ts verify`：**通过（455.2s）**，`regress` **49/49**，`regress --catalog` 一致，`impact_scan` **0 预测外变化**，`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`；
+  - `spec_corpus --cross-check`：**3193 条 × 5 遍 + CLI 16 条，0 差异**（93.5s）；
+  - `core_tests.ts` **12/12（7.057s）**、`E49` **9/9**、全部 `local/h01..h12` 留出探针 64/32 位与 `jrt` 逐函数对拍全清零且 `live_allocs == 0`；撤回变异 **MB** 精准翻红（`MB_MUTATION_EXIT=1`）。
+- **需留意事项 / 流程摩擦**：无新增（前序轮次已记录的告知项与说明见任务日志）。
