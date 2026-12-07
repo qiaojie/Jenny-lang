@@ -469,3 +469,184 @@
    - **RR2-M3**（仅撤回 `decl_index.ts` `variantOwnerTypeName` 写 `declKey`，不动后端）：`exit=1`，命中 `FAIL D07` 与 `FAIL D10`（`C99CodegenError: [ENUM_MISSING_DECL_KEY]`）✅
 
 - 返工状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 12. Q1=A 结构设计卡：`FnShadowPlan` 逐字段穷尽消费、守卫、压力档对拍矩阵与 `D402` 全形态根治（2026-12-08）
+
+> 本节为第 0 步（`STEP0_IMPL`）结构设计卡，依据用户裁定 [`T-20261207-c99-2b-domains-modules_Q1.md`](../../orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q1.md)（Q1 选 A）、第 2 轮验收复核报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md) 与 [实施 SOP §4.1 #7 / §4.2](../../rules/implementation_sop.md) 编制。**本轮只写设计卡并提交文档，不改任何实现或测试代码，待 `claude-acceptance` 第 0 步核对通过后再进入编码实施。**
+
+### 12.1 现状核实（基线 HEAD `db22c77e`，精确行号与实测事实）
+
+1. **基线状态**：工作分支 `orch/T-20261207-c99-2b-domains-modules` 当前 `HEAD = db22c77e`，包含初轮实现（`41bf339e`）、返工 1（`db6a4236`，R1–R4）、返工 2（`19e4405c`，RR1–RR2）与第 2 轮验收复核报告（`16921371`）及 Q1=A 裁定（`36a4b86b`）。
+2. **RR3（与 RR1 同类根因：C99 未完整消费 `FnShadowPlan`）精确落点**：
+   - `compiler/src/backend/lower/gc_roots.ts:120-132` 定义的 `FnShadowPlan` 共 **9 个字段**，当前 `compiler/src/backend/c99/` 实测消费现状：
+     - `tempRootByExpr`：**0 处消费**（`grep -rn "tempRootByExpr" compiler/src/backend/c99/` 为空）。导致多实参临时 `gc` 右值（如 `RW05/e3.jn` 的 `pair(mk(i), mk(1))`、`RW05/c1.jn` / `c3.jn`）在求值后续实参触发分配安全点时，前一个临时 `gc` 右值未写入影子帧槽：`--gc-audit=stress` 报 `GC_AUDIT_MISSED_ROOT`，默认 `cyclic` 档在 3000 轮循环中直接触发 **`gc UAF on DEAD object`**（可追踪 `Node`）。
+     - `directSlots`（8 类 `ShadowSlotKind`）：`emit_stmt.ts:1259-1268` 与 `emit_gc.ts:653-667` **仅索引了 `direct_param` 与 `direct_local`**，其余 6 类临时槽（`temp_arg`、`temp_recv`、`temp_ctor_field`、`temp_ret`［仅在 `emitReturnStmt` 零散读 `returnTransitRoot`］、`temp_host`、`temp_ka_guard`）均未系统消费。
+     - `compositeRoots`（4 类 `hostKind`：`stack_local` / `stack_param` / `stack_temp` / `stack_closure_env`）：C99 未按 `plan.compositeRoots` 的 `rootSlotId` 建表消费，而是散落调用 `emitGcCompRootLinkIfTracked` 且按裸变量名 `fn.gcCompRootSlots.get(pt.name)` 摘链（`emit_gc.ts:731, 765, 776`）。
+     - `returnTransitRoot`：`emit_stmt.ts:1061-1081` 仅消费 `kind === "direct"`，忽略 `kind === "composite"`（返回含 `gc` 结构体且出口有用户 `drop` 钩子时，返回值在 `emitScopeExitDrops` 期间未被复合根保护）。
+     - `safepoints`（5 类 `SafepointReason`：`gc_alloc` / `call` / `user_op` / `for_iter` / `user_drop_hook`）：C99 未索引 `plan.safepoints`，只在若干调用/分配点手写 `emitGcSafepointAuditIfEnabled`。
+     - `emitTempDropsSince`（`emit_stmt.ts:124-133`）与异常拆栈函数 `frameCleanupFnName`（`emit_stmt.ts:1222-1228`）：仅在 `emitScopeExitDrops`（`emit_stmt.ts:117-119`）清理了 `slot.gcShadowSlotIdx`，**未在 `emitTempDropsSince` 与 `frameCleanupFnName` 清理临时/帧槽对应的影子槽**。
+     - 模式绑定变量（`MatchExpr` / `IfExpr` / `GuardStmt` / `WhileStmt` / `ForStmt`）：`gc_roots.ts:806, 843, 1073, 1111, 1177` 已为所有模式绑定 `b.node` 分配了 `direct_local` / `stack_local` 槽位，但 `emit_pat.ts:146-207`（`bindPatternLocal`）完全未将其绑定到影子槽或复合根。
+3. **`D402`（可空模式解构后 `own` 移交双释放 / 悬挂根）精确落点与语义实测**：
+   - 我们对 `jenny check` 与 `jrt`（`--backend=js --fn main`）实测了 `String?`、`gc? Node`、`heap? Box` 在 `if is` / `if && is` / `guard is` / `match` 中的两类写法，并与权威规范 [`R08 §4.1`（模式载荷四分流）](../../design/specs/reference/08_ownership_and_borrowing.md#L301-L310)、[`R08 §4.3`（消费型 `own` 模式）](../../design/specs/reference/08_ownership_and_borrowing.md#L354-L362) 以及 `jrt` 参考实现（`compiler/runtime/jrt.ts:10535-10543` `bindPayload`、`10657-10668` `consumeMatchHost`、`compiler/src/backend/js/gen.ts:3933-4018, 4389-4412`）核对一致，确认 **`D402` 实际包含两类独立且互补的根因（另顺带查出 1 处未匹配槽误置 `_alive=true` 隐患）**：
+     - **实测证据（2026-12-08，`node compiler/src/jenny.ts check` + `run --backend=js --fn main`）**：
+       - `val o: String? = String.from_str("ab"); if o is some(x) { r = takes(own x) }; if o is some(y) { r = r + y.len() }` → `check` **0 诊断**，`jrt` **PASS**（`o` 在 `some(x)` 后**仍存活可用**！）。
+       - `val o: gc? Node = mk(5); if o is some(x) { r = sink(own x) }; if o is some(y) { r = r + y.v }` → `check` **0 诊断**，`jrt` **PASS**（`o` 在 `some(x)` 后**仍存活可用**！）。
+       - `val o: String? = ...; if o is some(own x) { ... }; if o is some(y) { ... }` → `check` **1 诊断拒绝**（`o` 已被消费为 `Moved`）。
+       - `val o: gc? Node = ...; if o is some(own x) { ... }; if o is some(y) { ... }` → `check` **1 诊断拒绝**（`o` 已被消费为 `Moved`）。
+       - `val o: heap? Box = ...; if o is some(x) { r = sink(own x) }` → `check` **1 诊断拒绝**（`UniqueMove` 非 `own` 模式是借用绑定，禁 `own`）；改为 `some(own x)` 则 `check` 0 诊断、`jrt` PASS，之后再读 `o` 被 `check` 拒绝。
+       - `guard o is some(own x) else { ... }`、`guard o is some(x) else { ... }; sink(own x); if o is some(y)`、`if true && o is some(own x) { sink(own x) }` → 全部 `check` 0 诊断、`jrt` PASS。
+     - **根因 1（`some(x)` 形态：`RW06/o1, q2` 与 `RW07/one_opt.jn`）**：违反 `R08 §4.1` 模式载荷四分流。`emit_pat.ts:146-207` 的 `bindPatternLocal` 在 `owning === false` 时对 `SharedValue`（`String`、`gc T`、复合 `SharedValue`）做了裸位拷贝（`dropAction = "none"`, `aliveFlagExpr = null`, `isBorrowBinding = true`），**既未按 `R08 §4.1` 执行 `retain` 产出独立拥有值并分配拥有帧槽与绑定 GC 影子槽，也未阻止后续 `emitMonoFnCall`（`emit_expr.ts:3371-3375`）把未增持的裸指针直接交给 `own` 形参释放**。结果 `takes(own x)` / `sink(own x)` 把唯一一份 RC 减到 0 销毁对象，宿主 `o` 仍指向 DEAD 对象：在 `one_opt.jn` 中 `churn(70)` 触发 `GC_AUDIT_DANGLING_ROOT`，在 `q2` / `o1` 中出口再次析构 `o` 触发 ASan `heap-use-after-free` / `gc double release on DEAD object`。**注意：若错误地在 `some(x)` 上令宿主 `o` 失效，反而会破坏 `str_borrow_then_use` / `gc_borrow_then_use` 规范合法用例！**
+     - **根因 2（`some(own x)` 形态：`RW06/o3, q1`）**：违反 `R08 §4.3`。
+       - `emitIfExpr`（`emit_expr.ts:1935-1970`）仅处理顶层 `IsTestExpr`、未覆盖 `&&` 链，且从未在 `patternContainsOwn` 时令 `scrut` 失效（`_alive = false` + 消费 `nullifyPoints(own_move)` 清零影子槽 / 摘复合根）；
+       - `emitGuardStmt`（`emit_stmt.ts:738-758`）同理，未处理 `&&` 链，也从未在 `patternContainsOwn` 时令 `scrut` 失效；
+       - `emitWhileStmt`（`emit_stmt.ts:760-789`）未支持 `while x is P` / `&&` 链作用域窄化与 `own` 宿主消费；
+       - `emitMatchExpr`（`emit_expr.ts:2028-2065`）虽置 `scrut.*AliveFlag = false`，但**未清零 `scrut` 的 GC 影子槽 / 摘复合根**，且带 `arm.guard` 时在守卫求值前就提前把 `own` 绑定写入拥有帧槽（守卫为假时 `emitScopeExitDrops` 会误析构宿主载荷，违反 `R08 §4.3` 第 4 条 ①）；
+       - `gc_roots.ts:792-879, 1056-1126` 未给 `MatchExpr` / `IfExpr` / `GuardStmt` / `WhileStmt` 中含 `own` 模式的具名 `scrutinee` 生成 `nullifyPoints(own_move)`。
+     - **顺带发现的隐患 3（`emit_pat.ts:175-180`）**：`bindPatternLocal` 在 `owning && dropAction !== "none"` 时**无条件**发射 `${slot.accessExpr} = ${valExpr}; ${slot.aliveFlagExpr} = true;`，未包裹在 `if (${matchVar}) { ... }` 内！当 `o == null`（匹配失败）时，`slot` 会以全零字节被标为 `_alive = true` 并进入作用域出口析构。
+
+### 12.2 按 `compiler_architecture_guide.md` §1 逐阶段流水线影响面核对
+
+| 阶段 | 涉及模块 | 本单改动 | 单一真值源与边界核对 |
+| :--- | :--- | :---: | :--- |
+| 1. 前端解析与门禁 | `lexer.ts` / `rd_parser.ts` / `feature_gate.ts` / `syntax_checker.ts` | **无改动** | 不改文法、不新增任何诊断码 |
+| 2. Core 去糖与名字解析 | `core/lower.ts` / `resolve/resolver.ts` | **无改动** | 不触及 `DeclKey` 与路径解析 |
+| 3. 类型、所有权与证明 | `verify/decl_check/` / `ownership_checker.ts` | **无改动** | 沿用现有 `check` 语义与 `sharedValueType`（`sema/predicates.ts`）单一真值源，零前端诊断变化（`impact_scan` 预测增量 0） |
+| 4. 共用降级层（`backend/lower/`） | `compiler/src/backend/lower/gc_roots.ts` | **小幅补齐** | 仅在 `MatchExpr` / `IfExpr` / `GuardStmt` / `WhileStmt` 含 `own` 模式消费具名宿主时补发 `nullifyPoints(own_move)`，使 `FnShadowPlan.nullifyPoints` 成为全部 `own_move` 的唯一真值源（不改接口字段、零 E37/E43 违规，兼容 `backend/js/gen.ts`） |
+| 5. 参考后端（`backend/js/`） | `gen.ts` / `runtime/jrt.ts` | **无改动** | `jrt` 已完整实现 `R08 §4.1`/`§4.3` 与 `tempRootByExpr`，作为 C99 压力档对拍真值基准 |
+| 6. C99 后端（`backend/c99/`） | `context.ts`, `emit_gc.ts`, `emit_pat.ts`, `emit_expr.ts`, `emit_stmt.ts` | **结构重构** | 唯一消费 `FnShadowPlan`（经 `compileShadowPlanIndex` 统一索引 + 编译期/运行期穷尽守卫），删去旧 `gcShadowSlotMap` / `gcDirectSlotByNode` / 裸名 `gcCompRootSlots.get(pt.name)` 并行表；统一 `bindPatternLocal` 四分流与四类控制流壳 `emitCondIsChain`；不触及 `runtime/c99/*.c` |
+| 7. 单测与对拍矩阵 | `compiler/tests/lower/gc_lower_tests.ts`, `compiler/tests/c99/domains_modules_tests.ts` | **新增锁与矩阵** | 新增 `FnShadowPlan` 穷尽守卫单测、`gc_roots` 模式 `own_move` 锁，以及 `RW01` + `RW05`–`RW07` 全量 C99 vs `jrt`（默认档 + `--gc-audit=stress` + `ASan/UBSan`）对拍矩阵 |
+
+- **铁律 5 结构化判据自检**：本方案消除了 C99 后端对 `FnShadowPlan` 的“按需摘取 + 并行裸名表”以及模式绑定/控制流壳四处分叉，改为单一 `C99ShadowPlanIndex` + 编译期/运行期穷尽守卫 + 统一 `R08 §4.1`/`§4.3` 实现，属于**根本解决**（0 临时补丁；预计 `patch_census` 增量 **≤ 0**，目标值待实测）。
+
+### 12.3 显式 `grep` 核对与清理清单（实施 SOP §4.2 #3）
+
+实施前与实施后均需用以下 `grep` 确认零遗漏、零残留并行表、零非法 AST 浅拷贝：
+
+1. **`FnShadowPlan` 全字段与旧并行表清理**：
+   - 目录：`compiler/src/backend/c99/`
+   - 正则：`gcShadowSlotMap|gcDirectSlotByNode|gcNullifyByNode|gcCompRootSlots|buildShadowSlotMap|buildDirectSlotByNodeMap|buildNullifyByNodeMap`
+   - 预期：旧 4 张散落表全部收敛至 `ActiveFnState.gcShadowIndex: C99ShadowPlanIndex`（按 AST 节点与 `rootSlotId` 精确索引，不再按裸变量名查复合根）。
+2. **`FnShadowPlan` 全部 9 字段消费验证**：
+   - 目录：`compiler/src/backend/c99/`
+   - 正则：`fnName|needsShadowFrame|directSlots|compositeRoots|returnTransitRoot|tempRootByExpr|ownConsumedArgExprs|safepoints|nullifyPoints`
+   - 预期：全部 9 字段均在 `emit_gc.ts:compileShadowPlanIndex` 中受 `Record<keyof FnShadowPlan, true>` 编译期穷尽校验，且每一字段都有明确执行期消费者。
+3. **模式绑定与控制流壳全触点**：
+   - 目录：`compiler/src/backend/c99/`
+   - 正则：`emitPatternTestAndBind|emitIrrefutablePatternBind|bindPatternLocal|patternContainsOwn|IsTestExpr`
+   - 预期：`emitIfExpr`（含 `&&` 链）、`emitGuardStmt`（含 `&&` 链）、`emitWhileStmt`（含 `&&` 链）、`emitMatchExpr`（含 `arm.guard` 延迟 `own`）、`emitBinaryExpr`（`&&` 链）全部统一接入 `bindPatternLocal` 四分流与 `consumeMatchedScrutineeIfOwned`，零裸拷贝、零未守卫的 `aliveFlagExpr = true`。
+4. **`own` 实参移交全触点**：
+   - 目录：`compiler/src/backend/c99/`
+   - 正则：`pendingOwnHandoffs|emitMonoFnCall|emitIndirectFnCall|isOwnConsumedArgExpr|consumeValOwnership`
+   - 预期：用户函数/方法调用、间接闭包调用、`dyn` 虚表调用、内建实例方法调用（如 `Vec.push`）统一遵循“① 非拥有 `SharedValue` 先增持入临时根 → ② 安全点审计 → ③ 原子移交（`alive=false` + `nullifyPoints(own_move)` + `tempShadowSlotIdx` 清零）”协议。
+5. **AST 浅拷贝 / 重构排查（已实测基线）**：
+   - 正则：`grep -rn "\.\.\.[a-zA-Z0-9_]*," compiler/src/backend/c99/ | grep -E "kind:|Expr|Stmt|Decl|Pattern|Type"`
+   - 基线命中 2 处：`context.ts:1034`（复制 `ReturnSpec` 做类型代换，不进入 `FnShadowPlan` WeakMap/Map 键）、`emit_expr.ts:2497`（复制 `ParamAbi`，非 AST 节点）。**零 `Expr`/`Stmt`/`Pattern` 浅拷贝破坏 `tempRootByExpr` / `ownConsumedArgExprs` / `nullifyByNode` 对象身份引用！** 实施时严禁对 `Expr` / `Stmt` / `Pattern` 做对象浅拷贝。
+
+### 12.4 核心架构设计 A：`FnShadowPlan` 9 字段逐项消费表与穷尽守卫
+
+#### A.1 `FnShadowPlan` 9 字段与全部子枚举完整消费真值表
+
+| # | `FnShadowPlan` 字段 | 子类/枚举（全量） | C99 消费机制（`MODE == 3`；`MODE < 3` 物理裁剪零符号） | 生命周期清零/摘除保证 |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | `fnName` | `string` | 传入 `__jn_gc_shadow_push(..., fnName, ...)` 作为帧诊断标识（`emit_stmt.ts:1244`） | 随帧 pop 结束 |
+| 2 | `needsShadowFrame` | `boolean` | 决定是否生成 `__fr.__gc_sf` 与 `__fr.__gc_slots[N]` 及 `__jn_gc_shadow_push`/`pop` | 正常出口与 `__jn_cln_*` 拆栈出口双路径保证 pop |
+| 3 | `directSlots` | **8 类 `ShadowSlotKind`**：<br>① `direct_param`<br>② `direct_local`<br>③ `temp_arg`<br>④ `temp_recv`<br>⑤ `temp_ctor_field`<br>⑥ `temp_ret`<br>⑦ `temp_host`<br>⑧ `temp_ka_guard` | ① 函数/闭包入口按 `paramSlotByNode` 写入形参原始 GC 指针；<br>② `ValStmt`/`VarStmt`/`ForStmt`/`PatternBinding` 按 `localSlotByNode`（AST 节点 + 名字）写入，并记录 `FrameSlotRecord.gcShadowSlotIdx`；<br>③④⑤⑦ 统一汇入 `tempSlotByNode`，在 `emitExpr` 求值完成（含 `applyCoercions`）后立即 `__jn_gc_shadow_set` 写入对应槽；<br>⑥ 由 `returnTransitRoot` 在 `emitReturnStmt` 写入；<br>⑧ 汇入 `kaSlotsByNode`，在 `emitGcGuardEnterSlot`（`KA`）进入守卫时写入被守卫对象原始 GC 指针 | ①② 作用域退出（`emitScopeExitDrops`）与拆栈（`frameCleanupFnName`）按 RT-Vol.4 §5 **先 drop 再置 `NULL`**，`own_move`/`explicit_drop` 消费 `nullifyPoints` 置 `NULL`，`overwrite` 写穿刷新；<br>③④⑤⑦ 若绑定至临时 `FrameSlotRecord`，随 `emitTempDropsSince` / `emitScopeExitDrops` / 拆栈**先 drop 再置 `NULL`**，若被 `own` 移交则在审计后原子置 `NULL`；若表达式无拥有临时槽（如 `FieldExpr` 跨安全点保根），登记至 `tempShadowCleanups` 随 `emitTempDropsSince` / 拆栈置 `NULL`；<br>⑥ 随 `shadow_pop` 自动出栈；<br>⑧ 绑定至守卫帧槽 `slot.gcShadowSlotIdx`，守卫退出释放后置 `NULL` |
+| 4 | `compositeRoots` | **4 类 `hostKind`**：<br>① `stack_local`<br>② `stack_param`<br>③ `stack_temp`<br>④ `stack_closure_env` | 全部按 `rootSlotId` 建表并登记 `gcCompRootSlotsById: Map<number, { accessExpr, aliveFlagExpr }>`：<br>① 局部变量 / 模式绑定按 `localSlotByNode` 挂 `JN_GC_HOST_STACK_LOCAL`；<br>② 复合形参（含只读/`mut`/`own`）按 `paramSlotByNode` 挂 `JN_GC_HOST_STACK_PARAM`（`by_const_ptr`/`by_mut_ptr` 取指针本身，`by_value` 取帧槽或局部拷贝地址）；<br>③ 复合右值临时（含 `returnTransitRoot.kind === "composite"`）按 `tempSlotByNode` 挂 `JN_GC_HOST_STACK_TEMP`（若 `ownTempVal` 已分配复合根则复用其槽位并登记到 `rootSlotId`，绝不双挂）；<br>④ 栈闭包环境按 `closureRootByNode` 挂 `JN_GC_HOST_STACK_CLOSURE_ENV` | 正常作用域退出 / `emitTempDropsSince` / 拆栈由清理帧 `__jn_gc_comp_cleanup` 按 LIFO 摘链；`own_move` / `explicit_drop` / 模式 `own` 消费通过 `rootSlotId` 精准摘链（严禁裸名错摘遮蔽同名变量） |
+| 5 | `returnTransitRoot` | `RootSlotRef \| null`<br>（`direct` / `composite`） | `emitReturnStmt` 计算 `resVar` 后、执行 `emitScopeExitDrops(ctx, 0)` 前：<br>- `kind === "direct"`：写入 `slotIdx`（支持 `gc T`、`gc? T`、`gc T ! E` ok 分支）；<br>- `kind === "composite"`：在 C 栈上为 `&resVar` 挂入临时 `jn_gc_comp_root_t __ret_cr`（`JN_GC_HOST_STACK_TEMP`，`typeIdx = ensureGcTypeIdx(ctx, retValTy)`），在 `emitScopeExitDrops(ctx, 0)` 之后、`return resVar` 之前立即 `__jn_gc_comp_unlink(&__ret_cr, site)`（拆栈安全：也托管进 `__fr` 或在 `drop` 钩子完成后摘除） | `direct` 随 `shadow_pop` 出栈；`composite` 在出口 `drop` 全部跑完后、`return` 前摘链（若 `drop` 钩子抛故障，由清理帧自动摘链） |
+| 6 | `tempRootByExpr` | `ReadonlyMap<Expr, RootSlotRef>` | 在 `compileShadowPlanIndex` 中（排除由 `kaSlotsByNode` 专管的 `temp_ka_guard`）全部并入 `tempSlotByNode`；`emitExpr`（`emit_expr.ts:346`）与 `emitExprWithArenaParent`（`emit_expr.ts:307`）出口统一查 `tempSlotByNode.get(e)` 并锚定直接槽或复合根 | 同第 3 / 4 行（消费移交时先审计再置 `NULL`/摘链；未消费临时在语句末 `emitTempDropsSince` 按“先 drop 再置 `NULL`”清理） |
+| 7 | `ownConsumedArgExprs` | `ReadonlySet<Expr>` | 在用户调用（`emitMonoFnCall`）、间接闭包调用（`emitIndirectFnCall`）、`dyn` 调用与内建实例调用中识别未显式写 `own` 的 `own` 形参右值实参，触发安全点审计后原子移交并消费 `nullifyPoints(own_move)` | 移交后源临时帧槽 `_alive = false` + 影子槽 `NULL` / 复合根摘链 |
+| 8 | `safepoints` | **5 类 `SafepointReason`**：<br>① `gc_alloc`<br>② `call`<br>③ `user_op`<br>④ `for_iter`<br>⑤ `user_drop_hook` | 全部索引进 `safepointByNode: Map<object, SafepointSite[]>`；在 `--gc-audit=stress`（`JENNY_RT_AUDIT_GC == 1`）下，由统一助手 `emitGcSafepointAuditForNode(ctx, node, reason, siteLit)` 在全部 5 类安全点（含 `for` 迭代步进与含用户 `drop` 钩子的显式/覆写/作用域析构前）触发 `__jn_gc_safepoint_audit`；无对应 `astNode` 的通用调用仍保留安全点审计覆盖 | 仅 `MODE == 3 && JENNY_RT_AUDIT_GC == 1` 发射，零生产开销 |
+| 9 | `nullifyPoints` | **3 类 `NullifyReason`**：<br>① `own_move`<br>② `overwrite`<br>③ `explicit_drop` | 全部索引进 `nullifyByNode: Map<object, ShadowNullifyPoint[]>`，在 `CallArg`、`OwnExpr`、`ClosureCapture`/`cap.init`、`ForStmt`、`AssignStmt`、`DropStmt` 以及新增的 `IsTestExpr`/`MatchArm` 消费点按精确 `pt.target`（`direct.slotIdx` 或 `composite.rootSlotId`）执行清零 / 写穿刷新 / 摘链 | `own_move`：审计后原子置 `NULL`/摘链；`overwrite`：写入新值后写穿刷新；`explicit_drop`：先 drop 再置 `NULL`/摘链 |
+
+#### A.2 编译期 + 运行期双层穷尽消费守卫设计（Q1=A 硬约束）
+
+1. **编译期守卫（`compiler/src/backend/c99/emit_gc.ts`，受 `E19` `tsc --noEmit` 强门禁锁死）**：
+   - `const FN_SHADOW_PLAN_CONSUMED_KEYS: Record<keyof FnShadowPlan, true> = { fnName: true, needsShadowFrame: true, directSlots: true, compositeRoots: true, returnTransitRoot: true, tempRootByExpr: true, ownConsumedArgExprs: true, safepoints: true, nullifyPoints: true };` — 只要 `gc_roots.ts` 给 `FnShadowPlan` 新增任何字段，未同步更新 C99 消费者时 `tsc --noEmit` 立即报错。
+   - 对 5 个联合枚举全部使用 `switch (...) { ... default: assertNever(x); }` 穷尽分发：`ShadowSlotKind`（8 项）、`CompositeRootSpec["hostKind"]`（4 项）、`RootSlotRef["kind"]`（2 项）、`SafepointReason`（5 项）、`NullifyReason`（3 项）——新增任何变体立即导致 `tsc` 编译失败。
+2. **运行期 / 单测 fail-closed 守卫（`emit_gc.ts` + `domains_modules_tests.ts`）**：
+   - `compileShadowPlanIndex(plan)` 为每个函数构建 `C99ShadowPlanIndex` 时同时生成记账集合 `consumedDirectSlotIndices: Set<number>` / `consumedCompositeRootIds: Set<number>` / `consumedTempExprs: Set<Expr>` / `consumedNullifyIndices: Set<number>`（零模块级可变状态，完全位于 `ActiveFnState` 内，满足 `E37`）。
+   - 在 `finalizeFunctionDef` 前校验：
+     - 凡 `directSlots` 中属于本单态化函数可达代码的 `temp_arg`/`temp_recv`/`temp_ctor_field`/`temp_host`/`temp_ret` 与 `tempRootByExpr` 映射，若在代码生成中被查到但遇未支持的 `RootSlotRef.kind` 或越界 `slotIdx`/`rootSlotId`，立即抛 `C99CodegenError("GC_SHADOW_PLAN_INVALID_REF")` 失败关闭；
+     - 在 `domains_modules_tests.ts` 新增专门的穷尽守卫单测：构造覆盖全部 9 个字段、全部 8 类 `ShadowSlotKind`、全部 4 类 `hostKind`、全部 3 类 `NullifyReason`、全部 5 类 `SafepointReason` 的 Jenny 程序，经 `emitC99Program` 后断言 C99 输出与 `C99ShadowPlanIndex` 消费覆盖率 100%（不留任何 0 消费字段）。
+   - 同步修复 `emit_stmt.ts:124-133`（`emitTempDropsSince`）与 `emit_stmt.ts:1222-1228`（`frameCleanupFnName`）：当 `slot.gcShadowSlotIdx != null` 时，与 `emitScopeExitDrops` 统一按 RT-Vol.4 §5 **先 drop 再 `__jn_gc_shadow_set(..., NULL)`**；同时为无帧槽的纯表达式 `tempRootByExpr`（如跨安全点的 `FieldExpr`）在 `ActiveFnState.tempShadowCleanups` 登记 `(slotIdx, mark)`，于 `emitTempDropsSince` 与 `frameCleanupFnName` 统一置 `NULL`。
+
+### 12.5 核心架构设计 B：`D402` 全形态真值表与根治方案
+
+#### B.1 完整语义真值表（权威依据：`R08 §4.1`、`R08 §4.3`、`jrt.ts:10535, 10657`）
+
+| 模式形态 | 载荷存储类 | 绑定变量 `x` 的运行时语义 | 宿主 `o` 的状态与生命周期 | `x` 后续传 `f(own x)` / `val y = own x` | 分支后继续使用 `o` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **非 `own` 模式**<br>（`some(x)` / `ok(x)` / `E.V(x)` / `(x, _)` / `S { x }`） | **`SharedValue`**<br>（`String`、`gc T`、复合 `SharedValue`） | **`R08 §4.1`：retain/clone 出的独立拥有值**（`allocFrameSlot`，`alive = true`，绑定 `x` 的 GC 影子槽/复合根，出口析构；仅在 `matchVar == true` 时初始化） | **宿主 `o` 保持 `Alive`、不失效、不置 `NULL`**（RC +1 后 `o` 与 `x` 各自持有独立引用计数） | 合法：`x._alive = false` + 清零 `x` 的影子槽，`f` 接管并析构 `x` 的副本（RC 2→1）；`o` 仍完好（RC 1→0 于 `o` 出口释放） | **合法**（`str_borrow_then_use` / `gc_borrow_then_use` 实测 `check` 0 诊断、`jrt` PASS） |
+| **非 `own` 模式** | **`UniqueMove`**<br>（`heap T`、`Vec<T>`、`handle(own) T`、含唯一成员复合体） | **借用绑定**（`isBorrowBinding: true`，`aliveFlagExpr: null`，`dropAction: "none"`；不 retain、不析构） | 宿主 `o` 保持 `Alive` 且锁定 | 前端静态拒绝 `E0211` | 合法（锁随分支结束解除） |
+| **非 `own` 模式** | **`TrivialCopy`** / **`IsView`** | 按位复制（`dropAction: "none"`） | 宿主 `o` 保持 `Alive` | `TrivialCopy` 按位传递；视图按 `R09` 校验 | 合法 |
+| **`own` 模式**<br>（`some(own x)` / `ok(own x)` / `E.V(own x)` / `(own x, _)` / `S { own x }`） | **`SharedValue`** 或 **`UniqueMove`** | **移出型拥有绑定**（`allocFrameSlot`，**不 retain** 直接接管宿主载荷，`alive = true`，绑定 `x` 的 GC 影子槽/复合根，仅在整条条件/守卫命中后生效） | **宿主 `o` 整体消费置 `Moved`**：<br>① `o._alive = false`（或临时宿主 `tempAliveFlag = false`）；<br>② 消费 `nullifyPoints(own_move)` 将 `o` 的 GC 影子槽置 `NULL` / 按 `rootSlotId` 摘复合根；<br>③ 若为结构体/元组部分 `own` 解构（如 `(own a, _)` 其中第二元 `NeedsDrop`），先析构未移出剩余字段（零泄漏）再失活 `o` | 合法：`x._alive = false` + 清零 `x` 的影子槽，`f` 接管并析构唯一载荷（RC 1→0）；`o` 已失效不二次释放、不残留悬挂根 | 前端静态拒绝 `E0201`（`heap?`/`handle(own)?` 若置空槽按 `R08 §4.3` 规则） |
+| **未匹配分支**<br>（`o == null` 或 `match` 臂未命中 / `guard` 为假 / `&&` 后续合取项为假） | 任意 | **不初始化拥有槽、`alive` 保持 `false`、不 retain、不写影子槽** | **宿主 `o` 丝毫不动，保持 `Alive`** | 不可达 | 合法（后续 `else` / 后续 `match` 臂照常使用 `o`） |
+
+#### B.2 四个控制流壳 + 延迟 `own` 统一实现机制（零分叉）
+
+1. **改造 `bindPatternLocal`（`compiler/src/backend/c99/emit_pat.ts:146-207`）**：
+   - 增加可选上下文：`matchVar: string | null`、`patNode: object | null`、`deferOwn?: boolean`。
+   - 当 `deferOwn === true`（处于 `match` 守卫或 `&&` 链前序合取项求值期，`R08 §4.3` 第 4 条 ①②）：`own` 绑定先按**只读借用**声明，同时把 `(name, valExpr, ty, patNode)` 登记到 `deferredOwnBinds[]`；待整条守卫 / `&&` 链全部为真后，再统一把 `deferredOwnBinds` 升级为拥有帧槽（注册 GC 影子槽 / 复合根）并执行宿主消费！若守卫或后续合取项为假，零移出、零误析构！
+   - 当 `deferOwn !== true`：
+     - `isOwnMove = owning`（来自 `own` 绑定或 `val` / `for own` 不可反驳消费）；
+     - `isSharedRetain = !owning && ctx.classifyDrop(ty) !== "none" && sharedValueType(ctx.predIndex, ty) === "yes"`（`R08 §4.1`）；
+     - 若 `isOwnMove || isSharedRetain`：分配拥有帧槽 `slot = ctx.allocFrameSlot(name, ty, dropAction)`；所有初始化语句（若 `isSharedRetain` 则先 `emitSharedValueRetainExpr(ctx, valExpr, ty)`，写 `slot.accessExpr`，设 `slot.aliveFlagExpr = true`，按 `patNode` 查 `gcShadowIndex.localSlotByNode` 绑定 GC 影子槽 / 复合根并记录 `slot.gcShadowSlotIdx`）**严格包裹在 `if (${matchVar}) { ... }` 内**（当 `matchVar !== null` 时）！彻底根除未匹配分支把全零槽置 `_alive = true` 的隐患！
+   - 核查 `emitPatternTestAndBind` 内所有递归传参点（`PatternSome`、`PatternOk`、`PatternErr`、`PatternTuple`、`PatternVariant` 记录/元组/错误载荷/`dyn`）：均透传 `matchVar`、`patNode`（叶节点 `PatternBinding` 或 `FieldPattern`）与 `deferOwn`。
+2. **新增共享宿主消费助手 `consumeMatchedScrutineeIfOwned(ctx, scrut, pat, astNode, span)`（`emit_pat.ts` / `emit_expr.ts`）**：
+   - 仅当 `patternContainsOwn(pat)` 为真且整条匹配（含 `guard` / `&&` 链）已命中时调用：
+     - 若 `scrut` 是复合结构体/元组且存在未移出的 `NeedsDrop` 兄弟字段（如 `val` / `match` 的 `Pair { own a, _ }`），先调用未移出字段的 `dropFn`（匹配 `jrt.ts:10667`），防止部分移出泄漏；
+     - 若 `scrut.tempAliveFlag !== null`：置 `scrut.tempAliveFlag = false`，摘除 `tempCompRoot` 并清零 `tempShadowSlotIdx`；
+     - 若 `scrut.sourceLocalAliveFlag !== null`：置 `scrut.sourceLocalAliveFlag = false`；
+     - 若 `JENNY_RT_GC_MODE === 3`：优先消费 `emitGcNullifyPointsForNode(ctx, astNode, site, "own_move")`（由 `gc_roots.ts` 在 `MatchArm` / `IsTestExpr` 上精准生成），若无 `nullifyPoints` 但 `scrut` 关联了局部槽/复合根则按精确槽位清零/摘链。
+3. **统一 4 类控制流壳的 `&&` 链条件窄化助手 `emitCondIsChain`**（对齐 `gen.ts:3967-4055`）：
+   - `emitIfExpr`（`emit_expr.ts:1935`）：不再仅特判 `e.cond.kind === "IsTestExpr"`，改为检测 `condContainsIsTest(e.cond)` 后走 `emitCondIsChain`（支持 `if o is some(x)`、`if o is some(own x)`、`if a && o is some(own x) && x.id > 0`），并在整个条件为真进入 `then` 前完成延迟 `own` 升级与 `consumeMatchedScrutineeIfOwned`。
+   - `emitGuardStmt`（`emit_stmt.ts:738`）：同样走 `emitCondIsChain`，模式绑定保留在当前外层作用域；若任一合取项失败则直接执行 `elseBlock`（未匹配拥有槽的 `_alive` 为 `false`，宿主 `o` 未被消费）；若全部命中则升级延迟 `own` 并执行 `consumeMatchedScrutineeIfOwned`。
+   - `emitWhileStmt`（`emit_stmt.ts:760`）：当 `condContainsIsTest(s.cond)` 时，每轮循环建词法作用域并走 `emitCondIsChain`；未命中直接跳至 `brkLbl` 退出循环（零泄漏、零误析构）；命中则升级延迟 `own`、消费宿主、执行循环体并在回边前 `emitScopeExitDrops`（先 drop 再置影子槽 `NULL`）。
+   - `emitMatchExpr`（`emit_expr.ts:2000`）：`arm.guard !== null && armHasOwn` 时传 `deferOwn: true`；在 `if (mVar)` 内（守卫已通过）升级延迟 `own` 绑定并调用 `consumeMatchedScrutineeIfOwned(ctx, scrut, arm.pattern, arm, arm.span)`（同步清零 `scrut` 的 GC 影子槽与复合根）。
+4. **同步加固 `own` 实参移交（`emitMonoFnCall` / `emitIndirectFnCall` / `dyn` / 内建实例调用）**：
+   - 在调用点遇到 `isOwn` 参数且 `av.tempAliveFlag === null && av.sourceLocalAliveFlag === null`（例如来自只读字段/下标/只读形参的 `SharedValue` 隐式增持传入 `own` 形参）时，于安全点审计前先用 `consumeValOwnership` 增持入临时拥有值（再入 `pendingOwnHandoffs` 走审计后原子移交），彻底杜绝任何非拥有 `SharedValue` 裸指针进入 `own` 形参造成双释放。
+
+### 12.6 新增失败关闭自检表（接续 §9.2 的 FC-1..FC-12）
+
+| 编号 | 代码落点 | 失败关闭约束 |
+| :---: | :--- | :--- |
+| **FC-13** | `compiler/src/backend/c99/emit_gc.ts` (`FN_SHADOW_PLAN_CONSUMED_KEYS` + `assertNever`) | `FnShadowPlan` 新增任意字段，或 `ShadowSlotKind` / `CompositeRootSpec["hostKind"]` / `RootSlotRef["kind"]` / `SafepointReason` / `NullifyReason` 新增任意枚举项时，`tsc --noEmit`（`E19`）必须编译失败 |
+| **FC-14** | `compiler/src/backend/c99/emit_gc.ts` (`compileShadowPlanIndex`) | `RootSlotRef` 出现越界 `slotIdx >= directSlots.length` 或 `rootSlotId >= compositeRoots.length` 时，立即抛 `C99CodegenError("GC_SHADOW_PLAN_INVALID_REF")`，绝不静默跳过 |
+| **FC-15** | `compiler/src/backend/c99/emit_expr.ts` (`emitExpr` / `emitExprWithArenaParent`) | `tempSlotByNode.get(e)` 命中 `direct` 或 `composite` 临时根时，必须在求值后立即锚定到指定槽/复合根；严禁跳过或退回裸变量名映射 |
+| **FC-16** | `compiler/src/backend/c99/emit_pat.ts` (`bindPatternLocal`) | 可反驳模式（`matchVar !== null`）的拥有槽写入、`retain`、`_alive = true` 与 GC 影子槽绑定必须位于 `if (matchVar)` 守卫内，严禁无条件初始化 |
+| **FC-17** | `compiler/src/backend/c99/emit_expr.ts` + `emit_stmt.ts` (`emitIfExpr` / `emitGuardStmt` / `emitWhileStmt` / `emitMatchExpr`) | 含 `own` 模式的条件匹配在守卫或 `&&` 链右侧未全部为真前，严禁提前消耗宿主或激活拥有绑定槽；全部为真后必须统一调用 `consumeMatchedScrutineeIfOwned` 失活宿主并清零其 GC 影子槽/摘复合根 |
+| **FC-18** | `compiler/src/backend/c99/emit_stmt.ts` (`emitTempDropsSince` / `finalizeFunctionDef`) | 临时帧槽与异常拆栈清理必须与 `emitScopeExitDrops` 统一遵守 RT-Vol.4 §5“先 drop 再置影子槽 `NULL`”，并清零 `tempShadowCleanups` 中的非拥有临时影子槽 |
+
+### 12.7 `RW01` + `RW05`–`RW07` 压力档 C99 vs `jrt` 对拍矩阵与撤回变异计划
+
+在 `compiler/tests/c99/domains_modules_tests.ts` 中新增系统化对拍套件（挂入 `E49` `c99_abi_lower_tests` 成为永久回归门禁），全部用例均先经 `prepareCheckedCoreProgram` 零诊断校验，再在 **`jrt`（`--backend=js`）** 与 **C99（默认 `cyclic` 档 + `--gc-audit=stress` 压力档 + `ASan/UBSan` + `--rt-audit=alloc` 断言 `live_allocs = 0`）** 双侧对拍：
+
+| 矩阵分组 | 覆盖场景（来源探针 + 扩展边界） | 目标执行模式 | 目标结果（待实测） |
+| :--- | :--- | :--- | :--- |
+| **M-A（`RW01` 死槽 8 项）** | `r06` / `r07` / `s_block` / `s_call` / `s_drop` / `s_loop`（含 `continue`/`break`）/ `s_move` / `s_reassign` | `jrt` + C99 `cyclic` + `--gc-audit=stress` + `rt-audit=alloc` | 8/8 双侧一致、`live_allocs=0` |
+| **M-B（`RW05` 临时实参根 4 项 + 复合临时）** | `c1`（双临时实参 + `own`）/ `c3`（多临时实参 + 安全点）/ `c4`（借用临时实参）/ `e3`（3000 轮循环可追踪 `Node` `pair(mk(i), mk(1))`）+ 扩展：`temp_recv` 链式方法调用、`temp_ctor_field` 构造字段跨安全点、`temp_host` 临时宿主 `match`/`if is`/`for`、`returnTransitRoot`（`direct` + `composite` 跨用户 `drop` 钩子） | `jrt` + C99 **默认 `cyclic`** + **`--gc-audit=stress`** + `ASan/UBSan` + `rt-audit=alloc` | 全绿、零 `GC_AUDIT_MISSED_ROOT`、零 `gc UAF on DEAD object`、`live_allocs=0` |
+| **M-C（`RW06` 可空与模式 `own` 8 项 + 4 壳全矩阵）** | `o1`–`o5`（`gc?` + `String?` 的 `some(x)`/`some(own x)`/`val y = own x`/`peek(x)`）+ `q1`–`q3`（`String?` + `heap?`）+ 扩展：**`some(x)` 传 `own` 后继续使用宿主 `o`**（`String?` & `gc?`）、`match`（含 `arm.guard` 真/假双路径）、`guard o is some(own x)` / `guard o is some(x)`、`while o is some(x)`、`if cond && o is some(own x) && pred(x)`、`o == null` 未命中分支零误析构、`ok(x)`/`ok(own x)` | `jrt` + C99 `cyclic` + `--gc-audit=stress` + **`ASan/UBSan`** + `rt-audit=alloc` | 全绿、零 ASan `heap-use-after-free`、零 `gc double release`、零 `GC_AUDIT_DANGLING_ROOT`、`live_allocs=0` |
+| **M-D（`RW07` 影子计划矩阵 8 项 + 穷尽守卫锁）** | `d1` / `one_args` / `one_clos` / `one_for_loop` / `one_into_struct` / `one_loop_cb` / `one_opt` / `one_rebind` + `FnShadowPlan` 9 字段 × 8 槽类 × 4 复合宿主 × 3 死槽类 × 5 安全点类穷尽守卫单测 | `jrt` + C99 `cyclic` + `--gc-audit=stress` + `rt-audit=alloc` | 全绿、覆盖率 100% |
+
+**计划实施期撤回变异自证（在 `/tmp` 导出副本独立执行并清理）**：
+- **M-RR3a**：撤回 `emitExpr` 对 `tempSlotByNode`（`tempRootByExpr`）的影子槽写入 → 预期 `M-B`（`RW05/c1, c3, e3`）在 `--gc-audit=stress` 下命中 `GC_AUDIT_MISSED_ROOT` 且 `e3` 默认档命中 `gc UAF on DEAD object`。
+- **M-RR3b**：撤回 `emitTempDropsSince` 的临时影子槽清零 → 预期 `M-B` 循环多轮临时实参命中 `GC_AUDIT_DANGLING_ROOT`。
+- **M-D402a**：撤回 `bindPatternLocal` 中 `R08 §4.1` 的 `SharedValue` `retain` + 拥有槽分配 → 预期 `M-C`（`q2` ASan `heap-use-after-free`、`o1` `gc double release`、`one_opt` `GC_AUDIT_DANGLING_ROOT`）立即转红。
+- **M-D402b**：撤回 `consumeMatchedScrutineeIfOwned` 对 `some(own x)` 宿主 `o` 的失活与影子槽清零 → 预期 `M-C`（`q1` ASan `heap-use-after-free`、`o3` `gc double release`）立即转红。
+- **M-D402c**：撤回 `bindPatternLocal` 的 `if (matchVar)` 守卫包裹 → 预期 `o == null` 未命中分支单测立即转红。
+
+### 12.8 本步结论与后续动作
+
+- **待用户裁定项**：无（`R08 §4.1`、`R08 §4.3`、`R13 §3` 与 `jrt` 参考实现完全一致，零规范空白或矛盾）。
+- **请验收线确认项**（供 `claude-acceptance` 第 0 步核对）：
+  1. 请确认 **`D402` 的双路径语义区分**（§12.1 #3 与 §12.5 表 B.1）：台账 `D402` 初步建议曾概括为“使被测可空槽失效”，经核对 `R08 §4.1`/`§4.3` 与 `jrt` 实测，`some(own x)` 确实应使宿主 `o` 失效并清零影子槽，但 **`some(x)`（不带 `own`）作用于 `SharedValue`（`String?`、`gc?`）时宿主 `o` 必须保持 `Alive`、由 `bindPatternLocal` 按 `R08 §4.1` retain 出独立拥有副本**（已实测 `if o is some(x) { takes(own x) }; if o is some(y) { ... }` 在 `check` 0 诊断且 `jrt` PASS）。二者合并根治全部 `RW06/o1–o5, q1–q3` 与 `RW07/one_opt.jn`，且不会误伤 `some(x)` 后继续使用 `o` 的合法程序。
+  2. 请确认 **`gc_roots.ts` 补发模式 `own_move` 死槽清零点**（§12.2 第 4 行）：为 `MatchExpr` / `IfExpr` / `GuardStmt` / `WhileStmt` 中含 `own` 模式消费具名宿主的情况补发 `nullifyPoints(own_move)`，使 `FnShadowPlan.nullifyPoints` 成为全部 `own_move` 的单一真值源（不改 `FnShadowPlan` 接口签名，对 `backend/js/gen.ts` 零破坏）。
+  3. 请确认 **§12.4 A.2 双层穷尽守卫与 §12.7 对拍矩阵范围** 是否完全覆盖 Q1=A 与验收红线要求。
+- **影响预测（`impact-predict`）**：本单不改动任何前端检查规则或诊断码，`impact_scan` 预测增量仍为 **0**（沿用 §8 既有 `<!-- impact-predict: {"added": [], "removed": [], "changed": []} -->`）。
+- **需留意事项（告知）**：
+  - 本步仅提交结构设计卡文档，未改动任何编译器源码、运行时源码或测试文件；
+  - 进入编码实施（`IMPLEMENTING`）前将等待 `claude-acceptance` 第 0 步核对意见；
+  - 编码完成后将按交接单要求跑完 `node tools/orchestrator.ts verify`（含 `regress --full`、`preflight`、`impact_scan`、`patch_census`）与上述 5 刀撤回变异自证，再交独立验收。
+- **流程摩擦**：无。
