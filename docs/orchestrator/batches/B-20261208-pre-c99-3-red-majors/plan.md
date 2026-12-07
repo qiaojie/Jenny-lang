@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
+| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-pre-c99-3-red-majors | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】任务日志 §2.1 给的检索口径（grep '"ImplDecl"'，排除生成物后 23 | 低 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
-| P02 | T-20261208-pre-c99-3-red-majors | R1（缺触点，D396）：在 §2.2 触点矩阵和 §3.1 项 4 补入以下 ImplDecl 消费点，逐条写明“改”或“不改及理由”：① resolve/r | 高 | 待处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
+| P02 | T-20261208-pre-c99-3-red-majors | R1（缺触点，D396）：在 §2.2 触点矩阵和 §3.1 项 4 补入以下 ImplDecl 消费点，逐条写明“改”或“不改及理由”：① resolve/r | 高 | 已处理 | [issues/T-20261208-pre-c99-3-red-majors.md](issues/T-20261208-pre-c99-3-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -88,6 +88,12 @@
 - **做了什么**：完成 T-20261208-pre-c99-3-red-majors 四项红牌与用户算符闭环（D404/D406/D405/D396 全部 4×根本解决、0 临时措施）：(1) D404 在 C99 consumeValOwnership 单一入口失活非 SharedValue 活局部并清零 GC 根，同源收口 ??/?/catch 解包、ToHeapDyn、emitBlock outerSlot 复合根与 never 尾返；(2) D406 在 backend/lower/gc_guards.ts 抽离闭世界 collectManualEqOrdTypes + 失败关闭 typeMayHaveUserEqOrOrd 共用入口，覆盖 ==/!=/[]/[]=/op= 安全点与 IndexExpr call_arg_read 守卫（JS/C99 双侧消费）；(3) D405 在 mono.ts 新增 MonoProgram.operatorFns 经 core/operator_attr.ts 单源收集全 14 串 / 15 形态与 impl Eq/Ord（含复合字段递归），C99 删 binaryOpMethodName 改经 tryFindMonoOperator/findMonoOperator 失败关闭分派并补全 != 取反、[]=、只读 self op=、自动脱壳与 KA/KB 守卫；(4) D396 按用户方案 A1 经 sema/type_subst.ts resolveImplTargetType 全流水线 16 处 + arena_elide 回调复用与 FC-19 失败关闭收口，并同步 R03 §1.1 与 R15 E0513/E0516。提交 033ccf36 通过 node tools/orchestrator.ts verify（regress 49/49、catalog 一致、impact_scan 0 预测外变化、patch_census S=79(+1) F=29 T=5 R=243 W=123(+1) K=47 G=12）、spec_corpus --cross-check 3211×5+16 差异 0、fuzz seed 503446000（n=3000）0/0 健全性缺陷、RW11/RW12/D04–D13 全探针通过及 6/6 撤回变异杀伤；文档与台账已于 b08bcf25 收口并过 preflight 全项，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 49m15s · 测试耗时 11m19s · Token 933.0k（in 729.2k / out 203.8k / think 57.7k / cache 54.37M） · 3 轮
 - **相关产出**：提交 `b08bcf25` · [docs/log/tasks/T-20261208-pre-c99-3-red-majors.md](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-08 04:21:03 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261208-pre-c99-3-red-majors。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m2s
+- **相关产出**：提交 `d30dda3b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,8 +101,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-pre-c99-3-red-majors · C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h28m（Agent 1h17m + 测试 11m19s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h33m（Agent 1h17m + 测试 16m21s）
 - **累计 Token 与费用**：agy 1.52M · claude 4.01M ($2.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [详细流水](runs/T-20261208-pre-c99-3-red-majors.md)
 - **需你留意的任务事项（共 3 项）**：

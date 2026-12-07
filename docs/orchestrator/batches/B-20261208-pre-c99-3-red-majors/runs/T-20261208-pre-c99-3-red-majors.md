@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261208-pre-c99-3-red-majors.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261208-pre-c99-3-red-majors
-- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：a59b8fec
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h28m（Agent 1h17m + 测试 11m19s）；消耗：agy 1.52M · claude 4.01M ($2.83)
+- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：d30dda3b
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h33m（Agent 1h17m + 测试 16m21s）；消耗：agy 1.52M · claude 4.01M ($2.83)
 
 ## 状态迁移
 
@@ -19,11 +19,15 @@
 | 2026-12-08 03:14:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 5f6f2af0 并推送 |
 | 2026-12-08 03:15:16 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-08 04:15:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b08bcf25 |
+| 2026-12-08 04:21:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261208-pre-c99-3-red-majors |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m41s · regress 4m57s · regress --catalog 0s；合计 6m38s
 - verify：通过 @033ccf36（第 3 次，397.9s；regress 49/49）
+- 预检分步耗时：preflight 12s · regress 4m50s · regress --catalog 0s；合计 5m2s
+- preflight：退出码 0；regress 49/49；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
