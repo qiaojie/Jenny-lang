@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：13b63f0a
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h16m（Agent 2h37m + 测试 39m11s）；消耗：agy 2.37M · claude 28.45M ($11.48)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：37c170a1
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h38m（Agent 2h51m + 测试 46m56s）；消耗：agy 2.59M · claude 28.45M ($11.48)
 
 ## 状态迁移
 
@@ -24,11 +24,12 @@
 | 2026-12-07 21:02:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 67889e35 |
 | 2026-12-07 21:03:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-07 21:16:45 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子槽，这与首轮的 enum 身份缺失、测试缺锁都不是同一根因；修法在本单范围内，不涉及规范空白或范围变化，返工条目明确到实施线照做即可。） |
+| 2026-12-07 21:39:04 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d98ba894 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m53s · regress 5m15s · regress --catalog 0s；合计 7m8s
-- verify：通过 @db6a4236（第 1 次，428.4s；regress 49/49）
+- 自检分步耗时：preflight 2m5s · regress 5m39s · regress --catalog 0s；合计 7m44s
+- verify：通过 @19e4405c（第 1 次，464.2s；regress 49/49）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 49/49（复用 db6a4236）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -53,6 +54,8 @@
 - R1 跨模块 enum 的根因位于前端 decl_check 合成变体类型时遗漏 ownerDeclKey，已统一经 VariantInfo.ownerDeclKey 与 variantOwnerTypeName 携带 declKey（与结构体同口径、零新增名字解析表），同步补齐 mono/context/emit_expr 的 declKey 透传，impact_scan 零预测外变化。
 - R3 补齐 5 类复合根中途回收测试锁时在 --gc-audit=stress 下暴露并连带根治了 3 处真实 GC/所有权缺陷：consumeValOwnership 补齐复合 SharedCopy 克隆增持、ownTempVal 接通 JN_GC_HOST_STACK_TEMP 临时复合根、emit_gc 补齐 gc_fn_env 与非结构体宿主的 drop_fn 登记。
 - R4 撞名用例已改用通过前端零诊断校验的 struct R / enum E { R { tag: i64 }, S } 夹具（避开基线既有缺陷 D399），在 jrt 与 C99 双侧实测通过并验证 M5 撤回变异精准变红。
+- RR1 同步将 DropStmt 调整为严格遵循 RT-Vol.4 §5“先 drop 再摘除”次序，并将 ValStmt/ForStmt 解构绑定与 Vec.push(own a) 等内建实例/闭包/dyn 调用一并接入 FnShadowPlan.nullifyPoints 与 ownConsumedArgExprs 消费。
+- RR2 将无载荷/记录/元组三类用户枚举变体构造的后端 declKey 兜底统一改为失败关闭断言 C99CodegenError(ENUM_MISSING_DECL_KEY)，实测单独撤回检查器 variantOwnerTypeName 写 declKey 即令 D07/D10 变红。
 
 ## 流程摩擦
 
