@@ -16,7 +16,7 @@
 | [**D46**](#d46) | 多个基准 `.jni` 用 `jenny` 而非 `jenny_decl` 围栏 | S6 实施报告 | benchmarks/ | ⚪ 维护债 | 暂缓 | 基准维护（暂缓） |
 | [**D76**](#d76) | 跨包调用私有/`pkg` 方法未强制可见性 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 开放 | 另案（待提案） |
 | [**D78**](#d78) | `jrt` 外部函数桩返回 `undefined`（`externTmps` 临时兜底） | S2.1c T5 | gen.ts / jrt | 🟡 Minor | 开放 | 阶段 4 外部成员 |
-| [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 开放 | C99 后端前 |
+| [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 已修，待独立验收 | `T-20261207-c99-2b-domains-modules` |
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D123**](#d123) | 部分构造表达式在解析层报 `E0105` 而非语义 `E0314`/`E0315` | 规范待补清点 | frontend/rd_parser | 🟡 Minor | 已拍板 | 构造/字面量小单 |
 | [**D126**](#d126) | 构造器组合矩阵（① `E0203` 改矩阵；② vNext 各行漏检） | 规范待补清点 | 规范 + decl_check | 🟡 Minor | 部分关闭 | ① 已验收（`T-20261128-next00-matrix-sync`）；② 随 vNext |
@@ -24,7 +24,7 @@
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
-| [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 已修，待独立验收 | `T-20261207-c99-2b-domains-modules` |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已验收 | P-40（`T-20261207-p40-u32-hash` 待验收） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
@@ -111,6 +111,7 @@
 - **修法 / 关闭条件**：基准蓝图改用 `jenny_decl` 围栏，或由用户决定基准是否须合规
 - **状态轨迹**：
   - 待处理
+  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。
 
 ### D76
 
@@ -123,7 +124,8 @@
 - **复现**：P-26 复现件 `probes/app`
 - **修法 / 关闭条件**：另开提案（P-26 §9 第 6 项）；P-26 拍板时一并决定排期
 - **状态轨迹**：
-  - 待处理（2026-11-12 P-26 附录 C `#6` 确认拆出另案，不并入 P-26 落地切片）
+  - 待处理
+  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。（2026-11-12 P-26 附录 C `#6` 确认拆出另案，不并入 P-26 落地切片）
 
 ### D78
 
@@ -136,7 +138,8 @@
 - **复现**：撤掉 `externResult` 的记录，`fuzz` 报类型缺陷 6
 - **修法 / 关闭条件**：`rt.extern` 返回外部不透明哨兵，`jrt` 消费时抛 `Unrunnable`，随阶段 4 外部成员实现一并做；做到后删 `externTmps`
 - **状态轨迹**：
-  - 待处理（临时措施在用）
+  - 待处理
+  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。（临时措施在用）
 
 ### D79
 
@@ -150,6 +153,7 @@
 - **修法 / 关闭条件**：`gen` 补结构体记录模式；补上后去掉 `E0319-P4` 的标注
 - **状态轨迹**：
   - 待处理
+  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 新增 `resolveStructRecordPatName` 并统一 `patNames`/`pat` 结构体优先判定（杜绝同名枚举变体抢占），`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11），`E0319-P4.jn` 移除 `exec: skip` 后 `jrt` 与 C99 双侧通过（`domains_modules_tests.ts` D10 + M5 撤回变异锁死）。
 
 ### D95
 
@@ -260,6 +264,7 @@
 - **修法 / 关闭条件**：`is` 的结构体字段模式按记录解构生成；删 `E0319-P7` 的 `skip`
 - **状态轨迹**：
   - 开放（待排期）
+  - 2026-12-07（`T-20261207-c99-2b-domains-modules`、`41bf339e`）→ **已修，待独立验收**：`gen.ts` 统一 `is` / `match` 结构体字段记录模式生成路径并结构体优先（`resolveStructRecordPatName`），`E0319-P7.jn` 移除 `exec: skip` 改为 `exec: driver` 放行 `good()` 执行，在 `jrt` 与 C99 双侧通过（`E0319` 31/31 + `domains_modules_tests.ts` D10）。
 
 ### D143
 

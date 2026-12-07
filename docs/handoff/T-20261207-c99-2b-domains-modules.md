@@ -141,3 +141,22 @@
 - 【补充 3｜C99 模式匹配失败关闭】emit_pat.ts 约 :658（枚举变体记录载荷）和约 :689（结构体记录模式）遇到找不到的字段时 `continue` 静默跳过，请改为抛 C99CodegenError("PAT_FIELD_MISSING")，纳入 FC-10。jrt.ts 的 record 字段存在性断言（FC-11）一并锁一条测试。
 - 【补充 4｜门禁挂载与文档触点】domains_modules_tests.ts 要在 tests/lower/c99_abi_lower_tests.ts 中导入调用，才会进入 E49：regress.ts:216 的 E49 只跑这一个文件，core_tests 也是这样挂上去的。同步更新 regression_catalog.md 的 E49 行；新增运行时 reopen 导出的话，再更新 E48 行。driver.ts 的 RT_HASH_FILES 要覆盖新增的 rt_stack、rt_arena、rt_handle、rt_gc 四组 .c/.h。
 - 【补充 5｜探针与变异补充】D79/D138 的对抗用例除设计卡 §5.1 第 6 项列出的之外，再补一条：撤回 resolveStructRecordPatName 的结构体优先判定（恢复先查 ownerOfVariant）时，struct R 与 enum E { R {..} } 同名的用例必须变红，作为第 5 刀撤回变异记录。批次 fuzz_seeds.json 目前不存在，按设计卡 §2.6 新建并登记 seed 257757000（phase: IMPLEMENTING），不改全局 docs/tests/fuzz_seeds.json。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **验证基线提交**：`41bf339e`（任务日志见 [T-20261207-c99-2b-domains-modules.md](../log/tasks/T-20261207-c99-2b-domains-modules.md)）
+- **已完成交付**：
+  1. **四类高级同步存储域代码生成**（`emit_domains.ts`、`emit_gc.ts`、`context.ts`、`emit_decl.ts`、`emit_expr.ts`、`emit_stmt.ts`、`emit_pat.ts`）：完整接入 `RT-05` `new stack`（函数级 + 循环级两级水位回拨）、`RT-06` `BumpArena`/`arena`（唯一消费 `core/arena_access.ts` 与 `core/safe_scope.ts`，覆盖安全轨、`@safe` 直访、`pending=1`、`for` KR、`PlaceCall`、ZST 1B 步长）、`RT-07` `handle`/`borrow`/`Deferred`/`--strict-handles`/`rcheck`、`RT-08` 双模式 `gc`（唯一消费 `lowerModuleGc()`，`MODE=0/1/2/3` 物理裁剪、6 槽虚表 `trace_fn`/`detach_fn`、`gc dyn`/`gc fn`/`KA`/`KB`/5 类复合根/`--gc-audit=stress`/`--golden-events` NDJSON 契约校验）。
+  2. **多模块 `.jni → .h` 增量头文件防火墙与分 TU 编链**（`emit_modules.ts`、`driver.ts`、`mono.ts`、`check_file.ts`、`jenny_cli.ts`）：生成 `jenny_build_cfg.h` + `jn_common.{h,c}` + 每模块 `<mod_slug>.{h,c}` + `jn_entry.c`（私有函数 `static` 隔离、不进 `.h`）；分 TU 编 `.o` + 按需裁剪 `libjenny_rt.a`；彻底删去跨模块裸名回退与 `list[0]`/`cands[0]` 启发兜底；补齐 `benchmarks/seed_10`（10/10 全绿）所需蓝图 `test` 块 `?` 传播与 `library/std/mem` 三原语；在 `runtime/c99/` 补齐多用例测试驱动专用 `reopen` 协议导出与 `rt_arena` 域末元数据归还（配 `E48` 16/16 回归锁，`main` 二进制 `nm` 零 reopen 符号引用）。
+  3. **关闭 `D79` / `D138`**（`backend/js/gen.ts`、`runtime/jrt.ts`、`E0319-P4/P7`）：统一结构体记录模式优先判定与 `jrt` 缺字段 `TypeConfusion` 断言（FC-11）及 C99 `PAT_FIELD_MISSING`（FC-10），移除 `E0319-P4`/`P7` `exec: skip`，已更新 `docs/ledger/compiler.md` 为“已修，待独立验收”。
+  4. **新增回归套件与编目**：新增 `compiler/tests/c99/domains_modules_tests.ts`（D01–D10）挂入 `E49` T10，同步更新 `docs/design/specs/tests/regression_catalog.md` `E48`/`E49` 行。
+- **提交态实测摘要（`41bf339e`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（`regress` **49/49**、`--catalog` 一致、`impact_scan` **0** 预测外变化、`patch_census` `S=78 F=29 T=5 R=243 W=121 K=47 G=12`）；
+  - `E48` **16/16**、`E49` **10/10**（含 T09 `core_tests` 13/13 + T10 `domains_modules_tests` 10/10）、`E43` `lower_import_guard` 43 文件 **0 违规**（自检 37/37）、`E19` `tsc` **0 错误**；
+  - `E16x` `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条）：**差异 0**（77.1s）；
+  - 新种子差分模糊 `fuzz.ts --n 3000 --seed 257757000 --show 0`（已登记于批次 `fuzz_seeds.json`）：健全性缺陷 **0 / 0**，审计缺陷 **0**；
+  - 5 刀撤回变异（M1 `KA` / M2 `KB` / M3 影子帧 / M4 循环 `new stack` 回拨 / M5 结构体记录模式优先）在 `/tmp` 导出副本均精准变红且已清理。
+- **未做 / 交接**：全量 `c99_diff.ts`（`E50`）与 L2 性能基准留给 `C99-3`；`v0.3`/`v0.4` 特性继续失败关闭。

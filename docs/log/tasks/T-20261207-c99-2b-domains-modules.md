@@ -306,10 +306,87 @@
 
 ## 需留意事项（告知）
 
-1. 实测 `benchmarks/seed_10` 全部 10 个单元（`B01`～`B10`）在当前 `develop`（`8450589c`）上均触发同一既有 `C99-2a` 问题：蓝图 `test` 块内使用 `?` 传播 `Result` 时 `emitPropagateExpr` 向 `bool` 函数返回 `Result` 复合字面量导致 C 编译失败；已纳入本单 §2.5 一并根治。
-2. 实测 `D79` / `D138` 对应的 `E0319-P4` 与 `E0319-P7` 简单场景在早期 `P-29 / D147 FC-16` 已有部分实现，但 `gen.ts:4135-4150` 仍存在同名枚举变体抢占结构体记录模式、`patNames` 与 `pat` 分叉及 `jrt.ts` 缺字段未校验三处隐蔽缺陷，本单将做彻底根治并移除 `exec: skip` 后关闭 `D79` / `D138`。
-3. 实测 `runtime/c99/rt_gc.c` 的 `__jn_gc_domain_teardown` 会不可逆置 `g_gc.closed = true`，单进程多 `test` 块场景需最小化域重开原语（已列入“请验收线确认项” #1，若采用将同步配 `E48` 回归锁，不改单域运行期语义）。
+1. **连带根因修复（已按第 0 步确认项 #4 落实，均为根本解决）**：
+   - `benchmarks/seed_10` 全部 10 单元蓝图 `test` 块使用 `?` 传播 `Result` 时 `emitPropagateExpr` 写 `*out_fail`、清理帧退栈并返回 `false`，已一并根治；10/10 单元在 64 位与 Linux ASan/UBSan 下全绿、`live_allocs == 0`。
+   - `library/std/mem` 依赖的 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 三原语已补齐，与 `jrt` 双向一致通过。
+2. **运行时最小缺失导出与元数据归还（已按确认项 #1 落实并配 `E48` 回归锁，根本解决）**：
+   - `runtime/c99/rt_{core,handle,gc}.{h,c}` 新增多用例测试驱动专用重开原语 `__jn_domain_reset_for_next_test` / `__jn_handle_table_reopen` / `__jn_gc_domain_reopen`（未关闭调用立即 `__jn_fault_fatal` 失败关闭；仅由 `tests`/`all_fns` 入口调用，`main` 入口零引用且 `-ffunction-sections` + `-Wl,--gc-sections` 物理裁剪零符号残留，已由 `E48` 16/16 + D05 `nm` 门禁锁死）。
+   - `runtime/c99/rt_arena.c` `__jn_arena_domain_teardown` 补齐无残留 `pending` 域时归还 `rt_arena:seg` / `rt_arena:freelist` 元数据（与 `rt_handle` 域末归还对称，消除 `--rt-audit=alloc` 下 2 块元数据残留）。
+3. **`benchmarks/seed_10` 32 位说明**：`benchmarks/seed_10` 中部分既有基准源码（如 `B01_ring_buffer/ring_buffer.jn`）声明 `i64` 作为数组下标，在 `--target-bits=32`（`isize == i32`）下按现行规范被前端 `E0345` 正常拒检；本单不修改 `benchmarks/` 基准源码，D08 对全部 10 单元执行 64 位 + Linux ASan/UBSan 全量验证，并对 32 位前端零错误的兼容基准执行真实 `-m32` 32 位原生编跑。
+4. **`E0319-P7.jn` 运行元数据**：因该用例含 `fn viaDyn(d: dyn Show)`（驱动无法为 `dyn` 形参合成实参），遵循 `E0216-P18.jn`/`W0203-P6.jn` 惯例将 `// exec: skip` 改为 `// exec: driver viaDyn 的 dyn 形参驱动合成不出实参；good() 已直接执行通过`，使 `good()` 在 `spec_corpus`（E16 3171/3171）与 C99/jrt 双侧真实执行通过。
+5. **台账更新**：已更新 `docs/ledger/compiler.md` 中 `D79` 与 `D138` 为“已修，待独立验收”，以及 `docs/design/specs/tests/regression_catalog.md` 的 `E48` / `E49` 行。
 
 ## 流程摩擦
 
 无
+
+---
+
+## 9. 实施记录与提交态实测（2026-12-07）
+
+### 9.1 做了什么（全部为根本解决，0 项临时补丁）
+
+| 归属 | 变更文件 | 修法性质 | 摘要 |
+| :--- | :--- | :---: | :--- |
+| 运行时缺失导出与域末归还 | `runtime/c99/rt_{core,handle,gc}.{h,c}`, `runtime/c99/rt_arena.c`, `runtime/c99/tests/test_rt_{handle,gc}.c` | 根本解决 | 新增测试驱动专用 `reopen`/`reset_for_next_test` 原语（未关闭 fatal 守卫）与 `E48` 协议单测；`__jn_arena_domain_teardown` 域末无 `pending` 时归还段表/空闲栈元数据，保 `live_allocs == 0` |
+| 四类高级同步存储域代码生成 | `compiler/src/backend/c99/{emit_domains.ts,emit_gc.ts,context.ts,emit_decl.ts,emit_expr.ts,emit_stmt.ts,emit_pat.ts,index.ts}` | 根本解决 | 完整实现 `RT-05` `new stack`（函数级 + 循环级两级水位回拨，对齐参考规范 10 §3/§4）、`RT-06` `BumpArena`/`arena`（唯一消费 `core/arena_access.ts` 与 `core/safe_scope.ts`，支持安全轨、`@safe` 直访、`pending=1`、`for` KR、`PlaceCall`、ZST 1B 步长）、`RT-07` `handle`/`borrow`/`Deferred`/`--strict-handles`/`rcheck`、`RT-08` 双模式 `gc`（唯一消费 `lowerModuleGc()`，覆盖 `MODE=0/1/2/3` 物理裁剪、6 槽虚表 `trace_fn`/`detach_fn`、`gc dyn`、`gc fn`、`KA`/`KB`、5 类复合根、`__ret_slot`、`--gc-audit=stress`、`--golden-events`） |
+| 多模块 `.h` 防火墙与分 TU 编译 | `compiler/src/backend/c99/{emit_modules.ts,driver.ts,emit_builtin.ts,types.ts}`, `compiler/src/backend/lower/mono.ts`, `compiler/src/check_file.ts`, `compiler/src/jenny_cli.ts` | 根本解决 | 生成 `jenny_build_cfg.h` + `jn_common.{h,c}` + 每模块 `<mod_slug>.{h,c}` + `jn_entry.c`；私有函数 `static` 且绝不进 `.h`；`driver.ts` 分 TU 编 `.o` + 按需裁剪 `libjenny_rt.a` + `-ffunction-sections`/`-Wl,--gc-sections`；移除 `mono.ts`/`context.ts`/`emit_expr.ts` 跨模块裸名回退与 `list[0]`/`cands[0]` 兜底；`ToDyn` 兼容 `gc T → gc dyn Trait`；`entryBlueprintFiles` 隔离入口测试 |
+| `D79` / `D138` 结构体记录模式 | `compiler/src/backend/js/gen.ts`, `compiler/runtime/jrt.ts`, `compiler/tests/spec_corpus/E0319/E0319-{P4,P7}.jn` | 根本解决 | `gen.ts` 新增 `resolveStructRecordPatName` 统一 `patNames`/`pat` 结构体优先判定；`jrt.ts` `case "record"` 补缺失字段 `TypeConfusion` 断言（FC-11）；C99 `emit_pat.ts` 补 `PAT_FIELD_MISSING`（FC-10）；移除 `E0319-P4/P7` `exec: skip` |
+| 连带根因修复（确认项 #4） | `compiler/src/backend/c99/{emit_expr.ts,emit_domains.ts}` | 根本解决 | 蓝图 `test` 块 `?` 传播 `Result` 写 `*out_fail` 并清理退栈；实现 `std.mem` 三原语 `__jn_mem_{swap,replace,take}` |
+| 回归套件与目录 | `compiler/tests/c99/{domains_modules_tests.ts,core_tests.ts}`, `compiler/tests/lower/c99_abi_lower_tests.ts`, `docs/design/specs/tests/regression_catalog.md`, `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/fuzz_seeds.json` | 根本解决 | 新增 `domains_modules_tests.ts`（D01–D10）挂载进 `E49` T10；更新 `C08`/`C11` 对齐多模块布局与新开放域；同步 `E48`/`E49` 编目与批次 `fuzz_seeds.json` |
+
+### 9.2 失败关闭（FC）防线落地核对表
+
+| 编号 | 落地位置（`file:line`） | 防线内容 |
+| :--- | :--- | :--- |
+| FC-1 | `compiler/src/backend/c99/context.ts:624-662`, `emit_expr.ts:2300-2320` | `v0.3`/`v0.4` 未开放域（`shared`/`raw`/`await`/`yield`/`@spin`）与 `gcPolicy=forbid` 下使用 `gc` 立即抛 `C99UnsupportedError` |
+| FC-2 | `compiler/src/backend/c99/context.ts:793-814` | `lowerModuleGc()` 返回 `unsupportedHosts` 非空时立即失败关闭；`MODE == 0` 绝不调用 `lowerModuleGc()` |
+| FC-3 | `compiler/src/backend/c99/emit_gc.ts:110-115,365-380` | 单态化后残余 `type_param` 或找不到 GC 类型表索引时抛 `C99CodegenError("GC_UNRESOLVED_TYPE_PARAM")` |
+| FC-4 | `compiler/src/backend/c99/emit_gc.ts:615-635` | `g_jn_gc_type_table[]` 的 `.trace_fn`/`.detach_fn` 严格包裹在 `#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG`，物理对齐 `rt_gc.h:68` |
+| FC-5 | `compiler/src/backend/c99/driver.ts:154-175`, `tests/c99/domains_modules_tests.ts` D05 | `selectRuntimeSources` 按 `jenny_build_cfg.h` 物理裁剪 `rt_{stack,arena,handle,gc}.c`；`nm` 门禁验证 `MODE=1` 零 shadow/comp/collect/audit、`MODE=0` 零 `__jn_gc_*`、`main` 零 reopen 符号 |
+| FC-6 | `compiler/src/backend/c99/emit_stmt.ts:505-565` | 左值 `PlaceCall` 仅放行 `handle`/`arena(mut)` 的 `.get_mut()?`，其余一律抛 `C99UnsupportedError("LVALUE_PLACE_CALL")` |
+| FC-7 | `compiler/src/backend/c99/emit_stmt.ts:276-298` | `rcheck (names)` 找不到根绑定立即抛 `C99CodegenError("RCHECK_UNKNOWN_ROOT")`；围栏内写/移出/可变借用前强制 `__jn_rcheck_assert_unborrowed` |
+| FC-8 | `compiler/src/backend/c99/emit_stmt.ts:750-760` | `for` 消费 `loweredGc.guardSites.forGcIterByStmt` 挂入 `KA`/`KB` 守卫，未知迭代源抛 `C99UnsupportedError("FOR_ITER_UNSUPPORTED")` |
+| FC-9 | `compiler/src/backend/c99/emit_expr.ts:2622-2633,3105-3155`, `mono.ts:1098-1111` | 删去跨模块裸名回退与 `list[0]`/`cands[0]` 兜底；缺 `declKey` 或匹配歧义抛 `C99CodegenError("UNRESOLVED_IDENT" / "MONO_*_AMBIGUOUS")` |
+| FC-10 | `compiler/src/backend/c99/emit_pat.ts:658-695` | 枚举变体记录载荷与结构体记录模式遇缺失字段抛 `C99CodegenError("PAT_FIELD_MISSING")`（D10 锁死） |
+| FC-11 | `compiler/runtime/jrt.ts:10642-10646` | `jrt` `case "record"` 遇缺失字段抛 `TypeConfusion`（D10 锁死） |
+| FC-12 | `runtime/c99/rt_handle.c`, `runtime/c99/rt_gc.c` | `__jn_handle_table_reopen` / `__jn_gc_domain_reopen` 在非 `DRAINED`/`closed` 态调用立即 `__jn_fault_fatal`（`E48` 锁死） |
+
+### 9.3 提交记录
+
+- `56d3abc3`：`[agy-code] docs(tasks): add C99-2b Step 0 design card and impact-predict`（第 0 步设计卡）
+- `59d069a5`：`[claude-acceptance] docs(handoff): step0 review for T-20261207-c99-2b-domains-modules`（第 0 步核对补充）
+- `289b5f4c`：`[agy-code] feat(c99): implement C99-2b sync domains, multi-module .h firewall, and jrt struct record patterns`
+- `4a5a640e`：`[agy-code] fix(lower): scope fallback free-fn lookup in mono.ts to current module key`
+- `41bf339e`：`[agy-code] fix(lower): narrow item.decl before fnModKeys lookup in mono.ts`（代码与单测最终验证提交态）
+
+### 9.4 提交态实测验证（基线提交 `41bf339e`）
+
+1. **主控全量验证 `node tools/orchestrator.ts verify`**（提交 `41bf339e`，耗时 407.5s）：
+   - **`regress`**：**49 / 49 全绿**，其中：
+     - `E16` 规范语料：3193 条，run **3171 / 3171** 通过（`E0319-P4` / `E0319-P7` 已去 `skip` 并通过）
+     - `E19` `tsc --noEmit`：**0 错误**
+     - `E23` 参考执行差分：健全性缺陷 **0 / 0**，审计缺陷 **0**
+     - `E24` 差分模糊：健全性缺陷 **0 / 0**，审计缺陷 **0**
+     - `E37` 模块级状态登记守卫：src 16/16、runtime 0/0，一致
+     - `E43` `lower_import_guard`：扫描 43 个文件，**0 违规**，规则自检 **37 / 37**
+     - `E48` `libjenny_rt` C 单测（含新增 reopen 协议单测）：**16 / 16 通过**（64 位 + 32 位 `-m32` + GC 四档 + `prod_all -Werror` + `ASan+UBSan`）
+     - `E49` `c99_abi_lower_tests`（含 T09 `core_tests` 13/13 + T10 `domains_modules_tests` D01–D10 10/10）：**10 / 10 通过**
+   - **`regress --catalog`**：一致
+   - **`preflight`**：通过（第 6 项 `impact_scan` 0 预测外变化；第 8 项 `patch_census`：`S=78 F=29 T=5 R=243 W=121 K=47 G=12`；第 9 项 `formal/` 未触及跳过）
+2. **敏感入口 `E16x` 语料全量交叉校验**（因改动 `check_file.ts` / `jenny_cli.ts`，命中 `E16X_FULL_TRIGGERS`）：
+   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3193 条 × 5 遍 + CLI 壳抽检 16 条差异 0**（77.1s）
+3. **新种子差分模糊**（登记于批次 `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/fuzz_seeds.json`，未改全局 `docs/tests/fuzz_seeds.json`）：
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 257757000 --show 0`：变异体 2075（跳过 925），接受 331，拒绝 1744，**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 **0**，R5b 不可达增量 **0**。
+4. **5 刀撤回变异自证（在 `/tmp` 导出副本独立执行并已彻底清理）**：
+   - **M1**（撤回 `emit_gc.ts` `KA` 守卫进入）：`exit=1`，命中 `FAIL D04_rt08_gc_cyclic_weak_dyn_fn_guards_and_stress_audit` ✅
+   - **M2**（撤回 `emit_gc.ts` `KB` `__jn_gc_write_check`）：`exit=1`，命中 `FAIL D04_rt08_gc_cyclic_weak_dyn_fn_guards_and_stress_audit` ✅
+   - **M3**（撤回 `emit_gc.ts` 影子帧槽位写入 `__jn_gc_shadow_set`）：`exit=1`，命中 `FAIL D04_rt08_gc_cyclic_weak_dyn_fn_guards_and_stress_audit` ✅
+   - **M4**（撤回 `emit_stmt.ts` 循环级 `new stack` 水位回拨 `hasLoopStack = false`）：`exit=1`，命中 `FAIL D01_rt05_new_stack_two_level_restore_and_faults` ✅
+   - **M5**（撤回 `backend/js/gen.ts` `resolveStructRecordPatName` 结构体优先判定）：`exit=1`，命中 `FAIL D10_d79_d138_struct_record_patterns_jrt_and_c99_and_fc10_fc11` ✅
+
+### 9.5 没做 / 交接给下一单（`C99-3`）
+
+- 按交接单范围边界，未编写全量 `c99_diff.ts`（`E50`）与 L2 性能基准数据回填，留给下一单 `C99-3` 集中收官 `v0.2` 准出；
+- 未开放 `v0.3`/`v0.4` 特性（`raw`/`import c`/`async`/`shared`/`@tls`/`iter fn`/`@spin`），均保持失败关闭。
+- 状态：**🔎 自检通过，待独立验收**。
