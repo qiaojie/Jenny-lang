@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261208-pre-c99-3-red-majors.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261208-pre-c99-3-red-majors
-- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：24ccb96b
-- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 22m16s（Agent 22m16s + 测试 0s）；消耗：agy 499.5k · claude 3.17M ($2.16)
+- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：16a36836
+- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 27m30s（Agent 27m30s + 测试 0s）；消耗：agy 590.3k · claude 3.17M ($2.16)
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-12-08 02:46:34 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261208-pre-c99-3-red-majors 与独立 worktree，先做第 0 步 |
 | 2026-12-08 03:04:22 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 723d294e 并推送 |
 | 2026-12-08 03:09:02 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
+| 2026-12-08 03:14:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 5f6f2af0 并推送 |
 
 ## 主控实测
 
