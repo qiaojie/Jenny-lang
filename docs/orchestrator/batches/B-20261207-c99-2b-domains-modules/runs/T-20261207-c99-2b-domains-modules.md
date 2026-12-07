@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：37c170a1
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h38m（Agent 2h51m + 测试 46m56s）；消耗：agy 2.59M · claude 28.45M ($11.48)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：aec8fa20
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h38m（Agent 2h51m + 测试 47m8s）；消耗：agy 2.59M · claude 28.45M ($11.48)
 
 ## 状态迁移
 
@@ -25,14 +25,15 @@
 | 2026-12-07 21:03:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-07 21:16:45 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子槽，这与首轮的 enum 身份缺失、测试缺锁都不是同一根因；修法在本单范围内，不涉及规范空白或范围变化，返工条目明确到实施线照做即可。） |
 | 2026-12-07 21:39:04 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d98ba894 |
+| 2026-12-07 21:39:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2b-domains-modules |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m5s · regress 5m39s · regress --catalog 0s；合计 7m44s
 - verify：通过 @19e4405c（第 1 次，464.2s；regress 49/49）
-- 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
-- preflight：退出码 0；regress 49/49（复用 db6a4236）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 12s · regress --catalog 0s；合计 12s
+- preflight：退出码 0；regress 49/49（复用 19e4405c）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m21s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 32s · fuzz --gc-fault 24s；合计 2m19s
 - patch_census：| 合计 | 78 | 29 | 5 | 243 | 121 | 47 | 12 |
 - impact_scan：可比 8532 个，预测外 0 处
