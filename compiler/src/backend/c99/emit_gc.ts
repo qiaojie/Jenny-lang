@@ -859,8 +859,16 @@ export function compileShadowPlanIndex(plan: FnShadowPlan | null): C99ShadowPlan
   };
 }
 
-/** 函数体发射完成后执行运行期记账闭环校验（防 RR1/RR3 类漏消费静默逃逸） */
+/** 函数体发射完成后执行运行期记账闭环校验（含全 GC 模式下的重复 emitExpr 失败关闭守卫，防 RR1/RR3/RR4） */
 export function verifyShadowPlanClosure(ctx: C99CodegenCtx, fnState: ActiveFnState): void {
+  if (fnState.duplicateEmittedExprs.length > 0) {
+    const first = fnState.duplicateEmittedExprs[0]!;
+    throw new C99CodegenError(
+      "GC_EXPR_DUPLICATE_EMIT",
+      `函数 \`${fnState.fnName}\` 对同一函数体表达式节点（${first.kind}）重复调用了 emitExpr（共 ${fnState.duplicateEmittedExprs.length} 次），严禁重求值`,
+      first.span,
+    );
+  }
   const idx = fnState.gcShadowIndex;
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3 || idx === null) return;
 
@@ -1255,6 +1263,14 @@ export function emitGcGuardEnterSlot(
 export function emitGcWriteCheck(ctx: C99CodegenCtx, gcObjExpr: string, siteLit: string): void {
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE < 1) return;
   ctx.emitLine(`__jn_gc_write_check((void*)(${gcObjExpr}), ${siteLit});`);
+}
+
+/** 判断类型是否为强 gc 引用（含可空 gc? T、gc dyn、gc fn） */
+export function isStrongGcType(ctx: C99CodegenCtx, rawTy: TypeExpr): boolean {
+  const ty = ctx.substType(rawTy);
+  if (ty.kind === "TypeRef" && ty.ctor === "gc" && !ty.params.includes("weak")) return true;
+  if (ty.kind === "TypeNullable") return isStrongGcType(ctx, ty.inner);
+  return false;
 }
 
 /** 从强 gc 值（gc T / gc dyn / gc fn）提取原始 GC 载荷指针表达式 */

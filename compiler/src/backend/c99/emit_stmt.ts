@@ -101,6 +101,7 @@ import {
   emitGcUserDropSafepointAudit,
   emitGcWriteCheck,
   extractGcRawPtrExpr,
+  isStrongGcType,
   lookupFnShadowPlan,
   typeMayContainStrongGc,
   verifyShadowPlanClosure,
@@ -950,16 +951,6 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
   const hasLoopStack = subtreeContainsNewStack(s.body);
   const site = ctx.siteLit(s.span);
 
-  // 若 lowerModuleGc 标记了本 for 语句的 GC 唯一移出/读借用守卫（for_unique_iter），在迭代期间挂入临时守卫帧槽
-  const forGcPlans = ctx.loweredGc?.guardSites.forGcIterByStmt?.get(s);
-  for (const forGcPlan of forGcPlans ?? []) {
-    if (!forGcPlan.needsGuard) continue;
-    const gv = emitExpr(ctx, forGcPlan.peeled.gcExpr);
-    const rp = extractGcRawPtrExpr(ctx, gv.expr, forGcPlan.peeled.gcTy);
-    const gMode = s.iterMode === "own" || s.itemMode === "own" ? "JN_GC_GUARD_RESERVE" : "JN_GC_GUARD_READ";
-    emitGcGuardEnterSlot(ctx, rp, gMode, site, true, s);
-  }
-
   // 支持 `for i, x in seq.enumerate()`：剥离 .enumerate() 直接迭代底层序列
   const actualIterExpr: Expr =
     s.iter.kind === "CallExpr" &&
@@ -969,6 +960,30 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
       ? s.iter.callee.target
       : s.iter;
   const iterVal = emitExpr(ctx, actualIterExpr);
+
+  // 若 lowerModuleGc 标记了本 for 语句的 GC 唯一移出/读借用守卫（for_unique_iter），复用已求值的基址挂入临时守卫帧槽
+  const forGcPlans = ctx.loweredGc?.guardSites.forGcIterByStmt?.get(s);
+  for (const forGcPlan of forGcPlans ?? []) {
+    if (!forGcPlan.needsGuard) continue;
+    let gVal: EmittedVal;
+    if (forGcPlan.peeled.gcExpr === actualIterExpr) {
+      const cached = ctx.activeFn?.emittedExprVals.get(actualIterExpr);
+      gVal = isStrongGcType(ctx, iterVal.ty) ? iterVal : (cached?.rawVal ?? iterVal);
+    } else {
+      const cached = ctx.activeFn?.emittedExprVals.get(forGcPlan.peeled.gcExpr);
+      if (cached === undefined) {
+        throw new C99CodegenError(
+          "GC_GUARD_BASE_NOT_EMITTED",
+          `for_iter 守卫基址表达式（${forGcPlan.peeled.gcExpr.kind}）尚未求值，拒绝重复 emitExpr`,
+          s.span,
+        );
+      }
+      gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
+    }
+    const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
+    const gMode = s.iterMode === "own" || s.itemMode === "own" ? "JN_GC_GUARD_RESERVE" : "JN_GC_GUARD_READ";
+    emitGcGuardEnterSlot(ctx, rp, gMode, site, true, s);
+  }
   const iterTy = ctx.substType(iterVal.ty);
   const contLbl = ctx.nextLabel("__fcont");
   const brkLbl = ctx.nextLabel("__fbrk");
@@ -1349,7 +1364,7 @@ function emitEnsuresChecks(ctx: C99CodegenCtx, retVar: string | null): void {
   }
   for (const ens of ensures) {
     const mark = ctx.activeFn!.frameSlots.length;
-    const cond = emitExpr(ctx, ens.expr);
+    const cond = emitExpr(ctx, ens.expr, undefined, true);
     ctx.emitLine(`if (!(${cond.expr})) __jn_contract_fail("ensures", ${cStringLiteral(ctx.headKey)}, ${cStringLiteral(fn.fnName)}, "ensures", ${ctx.siteLit(ens.span)}, "ensure postcondition holds");`);
     emitTempDropsSince(ctx, mark);
   }
@@ -1494,6 +1509,9 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     gcCompRootBySlotId: new Map(),
     gcCompRootFieldNames: [],
     tempShadowCleanups: [],
+    emittedExprVals: new Map(),
+    duplicateEmittedExprs: [],
+    externalExprDepth: 0,
     activeGcGuardSites,
     rcheckRoots: new Map(),
     usesFrameStackMark,
@@ -1669,6 +1687,9 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
     gcCompRootBySlotId: new Map(),
     gcCompRootFieldNames: [],
     tempShadowCleanups: [],
+    emittedExprVals: new Map(),
+    duplicateEmittedExprs: [],
+    externalExprDepth: 0,
     activeGcGuardSites,
     rcheckRoots: new Map(),
     usesFrameStackMark,
@@ -2162,6 +2183,9 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       gcCompRootBySlotId: new Map(),
       gcCompRootFieldNames: [],
       tempShadowCleanups: [],
+      emittedExprVals: new Map(),
+      duplicateEmittedExprs: [],
+      externalExprDepth: 0,
       activeGcGuardSites,
       rcheckRoots: new Map(),
       usesFrameStackMark,

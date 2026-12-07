@@ -174,7 +174,18 @@ function isNamedPlaceIdent(e: Expr): boolean {
   return e.kind === "IdentExpr" || e.kind === "SelfExpr";
 }
 
-/** 判定模式树中是否包含任意消费型 own 绑定（R08 §4.3） */
+/** 判定表达式是否为位置访问链（具名变量、字段、下标、解引用；其底层宿主由内层递归负责保根） */
+function isPlaceAccessExpr(e: Expr): boolean {
+  return (
+    e.kind === "IdentExpr" ||
+    e.kind === "SelfExpr" ||
+    e.kind === "FieldExpr" ||
+    e.kind === "IndexExpr" ||
+    (e.kind === "UnaryExpr" && e.op === "*")
+  );
+}
+
+/** 判定模式树中是否包含任意消费型 own 绑定（规范第 8 卷 §4.3） */
 function patternHasOwnBinding(pat: Pattern): boolean {
   switch (pat.kind) {
     case "PatternWildcard":
@@ -574,17 +585,21 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
       }
     };
 
-    const checkMemberListCtorFields = (members: readonly Expr[], outerIsGcAlloc: boolean): void => {
+    const checkMemberListCtorFields = (members: readonly Expr[], outerHasSp: boolean): void => {
       for (let i = 0; i < members.length; i++) {
         const m = members[i]!;
-        const laterHasSp = outerIsGcAlloc || members.slice(i + 1).some(mayHitSafepoint);
+        const laterHasSp = outerHasSp || members.slice(i + 1).some(mayHitSafepoint);
         if (laterHasSp) {
           ensureTempRoot(m, "temp_ctor_field", resolveExprGcTyInCtx(ctx, m));
         }
       }
     };
 
-    const walkExpr = (e: Expr, outerNewKind: "gc" | "heap" | "handle" | null = null): void => {
+    const walkExpr = (
+      e: Expr,
+      outerNewKind: "gc" | "heap" | "handle" | null = null,
+      hasLaterSafepoint = false,
+    ): void => {
       switch (e.kind) {
         case "AwaitExpr":
           // FC-4：AwaitExpr 失败关闭
@@ -595,12 +610,16 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           );
 
         case "NewExpr": {
-          for (const o of e.options) walkExpr(o.value);
           const refCtor = e.head.ctor;
+          const opHasSp = hasLaterSafepoint || refCtor === "gc" || mayHitSafepoint(e.operand);
+          for (let oi = 0; oi < e.options.length; oi++) {
+            const optLaterSp = opHasSp || e.options.slice(oi + 1).some((o) => mayHitSafepoint(o.value));
+            walkExpr(e.options[oi]!.value, null, optLaterSp);
+          }
           if (refCtor === "gc") {
             safepoints.push({ reason: "gc_alloc", astNode: e, span: e.span, detail: "new gc" });
             if (e.operand.kind === "ClosureExpr") {
-              walkExpr(e.operand, "gc");
+              walkExpr(e.operand, "gc", true);
               const envIdx =
                 ownerImpl !== null
                   ? (input.typeInfo.defaultMethodClosureEnvTypeIdx.get(ownerImpl)?.get(e.operand) ?? 0)
@@ -617,22 +636,22 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               if (payloadIdx > 0) {
                 ensureTempRoot(e.operand, "temp_ctor_field", concreteTy);
               }
-              walkExpr(e.operand, "gc");
+              walkExpr(e.operand, "gc", true);
             }
           } else if (refCtor === "heap") {
             if (e.operand.kind === "ClosureExpr") {
-              walkExpr(e.operand, "heap");
+              walkExpr(e.operand, "heap", hasLaterSafepoint);
             } else {
               const concreteTy = substUnitType(inferNewConcretePayloadType(ctx, e));
               input.typeInfo.recordAllocType(e, concreteTy, allTps, implSelf);
-              walkExpr(e.operand, "heap");
+              walkExpr(e.operand, "heap", hasLaterSafepoint);
             }
           } else if (refCtor === "handle") {
             const payloadTy = substUnitType(inferNewConcretePayloadType(ctx, e));
             input.typeInfo.recordHandlePayload(e, payloadTy, allTps, implSelf);
-            walkExpr(e.operand, "handle");
+            walkExpr(e.operand, "handle", hasLaterSafepoint);
           } else {
-            walkExpr(e.operand, null);
+            walkExpr(e.operand, null, hasLaterSafepoint);
           }
           break;
         }
@@ -643,15 +662,17 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (isCallSafepoint) {
             safepoints.push({ reason: "call", astNode: e, span: e.span, detail: "call" });
           }
+          const anyArgHasSp = e.args.some((a) => mayHitSafepoint(a.value));
+          const calleeLaterSp = hasLaterSafepoint || isCallSafepoint || anyArgHasSp;
           // ② 方法链临时接收者 temp_recv
           if (isMethodCall) {
             const recv = (e.callee as Extract<Expr, { kind: "FieldExpr" }>).target;
             if (!isNamedPlaceIdent(recv)) {
               ensureTempRoot(recv, "temp_recv", resolveExprGcTyInCtx(ctx, recv));
             }
-            walkExpr(recv);
+            walkExpr(recv, null, calleeLaterSp);
           } else {
-            walkExpr(e.callee);
+            walkExpr(e.callee, null, calleeLaterSp);
           }
           // ① 实参中间值 temp_arg（遵循 core/02 §2.1 从左到右求值序；own 具名实参经 held() 移出至临时槽后同样需保根）
           // 直接消费检查器在调用点写入的权威形参模态（e.inst.callParamModes），不在降级层重复解析被调者
@@ -659,7 +680,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           for (let i = 0; i < e.args.length; i++) {
             const arg = e.args[i]!;
             const isOwnParam = arg.mode === "own" || callParamModes?.[i] === "own";
-            const laterHasSp = isCallSafepoint || e.args.slice(i + 1).some((a) => mayHitSafepoint(a.value));
+            const laterHasSp = hasLaterSafepoint || isCallSafepoint || e.args.slice(i + 1).some((a) => mayHitSafepoint(a.value));
             if (laterHasSp && (arg.mode === "own" || !isNamedPlaceIdent(arg.value))) {
               ensureTempRoot(arg.value, "temp_arg", resolveExprGcTyInCtx(ctx, arg.value));
             }
@@ -680,7 +701,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
                 nullifyPoints.push({ reason: "own_move", name: tempName, target: tempRef, astNode: arg, span: arg.span });
               }
             }
-            walkExpr(arg.value);
+            walkExpr(arg.value, null, laterHasSp);
           }
           break;
         }
@@ -699,19 +720,20 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               nullifyPoints.push({ reason: "own_move", name: nm, target: slot, astNode: e, span: e.span });
             }
           }
-          walkExpr(e.inner);
+          walkExpr(e.inner, null, hasLaterSafepoint);
           break;
         }
 
         case "ConstructExpr": {
-          if (e.head.kind === "ArrayHead") walkExpr(e.head.len);
+          if (e.head.kind === "ArrayHead") walkExpr(e.head.len, null, hasLaterSafepoint || outerNewKind === "gc");
           const isOuterGc = outerNewKind === "gc";
+          const outerSp = hasLaterSafepoint || isOuterGc;
           if (e.init.kind === "FieldInits") {
             const items = e.init.items;
             for (let i = 0; i < items.length; i++) {
               const f = items[i]!;
               const laterHasSp =
-                isOuterGc || items.slice(i + 1).some((lf) => lf.value !== null && mayHitSafepoint(lf.value));
+                outerSp || items.slice(i + 1).some((lf) => lf.value !== null && mayHitSafepoint(lf.value));
               if (laterHasSp) {
                 if (f.value !== null) {
                   ensureTempRoot(f.value, "temp_ctor_field", resolveExprGcTyInCtx(ctx, f.value));
@@ -723,22 +745,34 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
                 }
               }
             }
-            for (const f of items) {
-              if (f.value !== null) walkExpr(f.value);
+            for (let i = 0; i < items.length; i++) {
+              const f = items[i]!;
+              if (f.value !== null) {
+                const laterHasSp =
+                  outerSp || items.slice(i + 1).some((lf) => lf.value !== null && mayHitSafepoint(lf.value));
+                walkExpr(f.value, null, laterHasSp);
+              }
             }
           } else if (e.init.kind === "PosInits") {
-            checkMemberListCtorFields(e.init.items, isOuterGc);
-            for (const x of e.init.items) walkExpr(x);
+            checkMemberListCtorFields(e.init.items, outerSp);
+            for (let i = 0; i < e.init.items.length; i++) {
+              const laterHasSp = outerSp || e.init.items.slice(i + 1).some(mayHitSafepoint);
+              walkExpr(e.init.items[i]!, null, laterHasSp);
+            }
           } else if (e.init.kind === "FillInit") {
-            walkExpr(e.init.value);
+            walkExpr(e.init.value, null, outerSp);
           }
           break;
         }
 
         case "ArrayLitExpr":
         case "TupleExpr": {
-          checkMemberListCtorFields(e.items, outerNewKind === "gc");
-          for (const item of e.items) walkExpr(item);
+          const outerSp = hasLaterSafepoint || outerNewKind === "gc";
+          checkMemberListCtorFields(e.items, outerSp);
+          for (let i = 0; i < e.items.length; i++) {
+            const laterHasSp = outerSp || e.items.slice(i + 1).some(mayHitSafepoint);
+            walkExpr(e.items[i]!, null, laterHasSp);
+          }
           break;
         }
 
@@ -780,7 +814,11 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
                 }
               }
             }
-            if (cap.init !== null) walkExpr(cap.init);
+            const capLaterSp =
+              hasLaterSafepoint ||
+              outerNewKind === "gc" ||
+              e.captures.slice(ci + 1).some((lc) => lc.init !== null && mayHitSafepoint(lc.init));
+            if (cap.init !== null) walkExpr(cap.init, null, capLaterSp);
             // 对 boxed 闭包（heap fn / gc fn），所有捕获均进 env 数组；
             // 对栈闭包，copy/own 值捕获进栈闭包环境，借用捕获由 temp_ka_guard 承担
             const entersEnv = isBoxed || cap.mode === "copy" || cap.mode === "own";
@@ -837,7 +875,14 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (!isNamedPlaceIdent(e.scrutinee)) {
             ensureTempRoot(e.scrutinee, "temp_host", resolveExprGcTyInCtx(ctx, e.scrutinee));
           }
-          walkExpr(e.scrutinee);
+          const scrutLaterSp =
+            hasLaterSafepoint ||
+            e.arms.some(
+              (a) =>
+                (a.guard !== null && mayHitSafepoint(a.guard)) ||
+                (a.body.kind === "Block" ? blockMayHitSafepoint(a.body) : mayHitSafepoint(a.body)),
+            );
+          walkExpr(e.scrutinee, null, scrutLaterSp);
           const scrutTy = resolveExprGcTyInCtx(ctx, e.scrutinee);
           for (const arm of e.arms) {
             recordPatternHostOwnMove(e.scrutinee, arm.pattern, arm, arm.span);
@@ -868,7 +913,12 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         }
 
         case "IfExpr": {
-          walkExpr(e.cond);
+          const condLaterSp =
+            hasLaterSafepoint ||
+            blockMayHitSafepoint(e.then) ||
+            (e.elseBranch !== null &&
+              (e.elseBranch.kind === "Block" ? blockMayHitSafepoint(e.elseBranch) : mayHitSafepoint(e.elseBranch)));
+          walkExpr(e.cond, null, condLaterSp);
           const condTypes: TypeScope = new Map();
           const condSlots: SlotScope = new Map();
           const collectCondIs = (c: Expr): void => {
@@ -920,7 +970,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (!isNamedPlaceIdent(e.target)) {
             ensureTempRoot(e.target, "temp_host", resolveExprGcTyInCtx(ctx, e.target));
           }
-          walkExpr(e.target);
+          walkExpr(e.target, null, hasLaterSafepoint);
           break;
 
         case "BinaryExpr": {
@@ -930,11 +980,16 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (isUserOp) {
             safepoints.push({ reason: "user_op", astNode: e, span: e.span, detail: `op ${e.op}` });
           }
-          if ((isUserOp || mayHitSafepoint(e.right)) && !isNamedPlaceIdent(e.left)) {
+          const leftLaterSp = hasLaterSafepoint || isUserOp || mayHitSafepoint(e.right);
+          const rightLaterSp = hasLaterSafepoint || isUserOp;
+          if (leftLaterSp && !isNamedPlaceIdent(e.left)) {
             ensureTempRoot(e.left, "temp_arg", lt);
           }
-          walkExpr(e.left);
-          walkExpr(e.right);
+          walkExpr(e.left, null, leftLaterSp);
+          if (rightLaterSp && !isNamedPlaceIdent(e.right)) {
+            ensureTempRoot(e.right, "temp_arg", resolveExprGcTyInCtx(ctx, e.right));
+          }
+          walkExpr(e.right, null, rightLaterSp);
           break;
         }
 
@@ -945,25 +1000,42 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (isUserOp) {
             safepoints.push({ reason: "user_op", astNode: e, span: e.span, detail: `unary ${e.op}` });
           }
-          walkExpr(e.operand);
+          const opLaterSp = hasLaterSafepoint || isUserOp;
+          if (opLaterSp && e.op === "*" && !isPlaceAccessExpr(e.operand)) {
+            ensureTempRoot(e.operand, "temp_host", ot);
+          }
+          walkExpr(e.operand, null, opLaterSp);
           break;
         }
 
         case "FieldExpr":
         case "OptChainExpr":
+          if (hasLaterSafepoint && !isPlaceAccessExpr(e.target)) {
+            ensureTempRoot(e.target, "temp_host", resolveExprGcTyInCtx(ctx, e.target));
+          }
+          walkExpr(e.target, null, hasLaterSafepoint);
+          break;
         case "CastExpr":
-          walkExpr(e.target);
+          walkExpr(e.target, null, hasLaterSafepoint);
           break;
-        case "IndexExpr":
-          walkExpr(e.target);
-          walkExpr(e.index);
+        case "IndexExpr": {
+          const targetLaterSp = hasLaterSafepoint || mayHitSafepoint(e.index);
+          if (targetLaterSp && !isPlaceAccessExpr(e.target)) {
+            ensureTempRoot(e.target, "temp_host", resolveExprGcTyInCtx(ctx, e.target));
+          }
+          walkExpr(e.target, null, targetLaterSp);
+          walkExpr(e.index, null, hasLaterSafepoint);
           break;
+        }
         case "PropagateExpr":
         case "OldExpr":
-          walkExpr(e.inner);
+          walkExpr(e.inner, null, hasLaterSafepoint);
           break;
         case "CatchExpr": {
-          walkExpr(e.inner);
+          const innerLaterSp =
+            hasLaterSafepoint ||
+            (e.body.kind === "Block" ? blockMayHitSafepoint(e.body) : mayHitSafepoint(e.body));
+          walkExpr(e.inner, null, innerLaterSp);
           const cTypes: TypeScope = new Map();
           if (e.binder !== null) cTypes.set(e.binder, e.binderTy ?? null);
           typeScopes.push(cTypes);
@@ -1066,12 +1138,24 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           const hasPathSafepoint =
             isGcWrite ||
             s.target.path.some((seg) => seg.kind === "PlaceCall" || (seg.kind === "index" && mayHitSafepoint(seg.index)));
+          const targetOverwriteUserDrop =
+            s.op === "=" &&
+            s.target.path.length === 0 &&
+            hasTransitiveUserDrop(ctx.lookupLocalType(s.target.base), input, implSelf);
+          const valLaterSp = hasPathSafepoint || targetOverwriteUserDrop;
           if (s.op === "=" && hasPathSafepoint) {
             ensureTempRoot(s.value, "temp_arg", resolveExprGcTyInCtx(ctx, s.value));
           }
-          walkExpr(s.value);
-          for (const seg of s.target.path) {
-            if (seg.kind === "index") walkExpr(seg.index);
+          walkExpr(s.value, null, valLaterSp);
+          for (let si = 0; si < s.target.path.length; si++) {
+            const seg = s.target.path[si]!;
+            if (seg.kind === "index") {
+              const laterSegSp =
+                isGcWrite ||
+                targetOverwriteUserDrop ||
+                s.target.path.slice(si + 1).some((ns) => ns.kind === "PlaceCall" || (ns.kind === "index" && mayHitSafepoint(ns.index)));
+              walkExpr(seg.index, null, laterSegSp);
+            }
           }
           if (s.op === "=" && s.target.path.length === 0) {
             const slot = lookupSlot(s.target.base);
@@ -1100,7 +1184,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           break;
         }
         case "GuardStmt": {
-          walkExpr(s.cond);
+          walkExpr(s.cond, null, blockMayHitSafepoint(s.elseBlock));
           const guardTypes: TypeScope = new Map();
           const guardSlots: SlotScope = new Map();
           const collectGuardIs = (c: Expr): void => {
@@ -1139,7 +1223,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           break;
         }
         case "WhileStmt": {
-          walkExpr(s.cond);
+          walkExpr(s.cond, null, blockMayHitSafepoint(s.body));
           const wTypes: TypeScope = new Map();
           const wSlots: SlotScope = new Map();
           const collectWhileIs = (c: Expr): void => {
@@ -1199,7 +1283,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           if (forGcPlan !== undefined && !isNamedPlaceIdent(forGcPlan.prefix.root)) {
             ensureTempRoot(forGcPlan.prefix.root, "temp_host", resolveExprGcTyInCtx(ctx, forGcPlan.prefix.root));
           }
-          walkExpr(s.iter);
+          walkExpr(s.iter, null, true);
           safepoints.push({ reason: "for_iter", astNode: s, span: s.span, detail: "for_iter" });
           const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, s.iter);
           const secondTy = s.secondType ?? s.secondTy ?? null;
@@ -1236,9 +1320,11 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           typeScopes.pop();
           break;
         }
-        case "ReturnStmt":
-          if (s.value !== null) walkExpr(s.value);
+        case "ReturnStmt": {
+          const hasExitUserDrop = dropScopes.some((sc) => sc.length > 0);
+          if (s.value !== null) walkExpr(s.value, null, hasExitUserDrop);
           break;
+        }
         case "RaiseStmt":
         case "YieldStmt":
           walkExpr(s.value);

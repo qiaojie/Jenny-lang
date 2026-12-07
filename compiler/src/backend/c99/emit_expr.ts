@@ -70,6 +70,7 @@ import {
   unquoteJennyString,
   type C99ParamInfo,
   type ClosureRecord,
+  type EmittedVal,
   type ErrorVariantMeta,
 } from "./context.ts";
 import {
@@ -129,6 +130,7 @@ import {
   emitGcShadowSetSlot,
   extractGcRawPtrExpr,
   isOwnConsumedArgExpr,
+  isStrongGcType,
   registerGcClosureEnvType,
   typeMayContainStrongGc,
 } from "./emit_gc.ts";
@@ -149,26 +151,7 @@ import {
 } from "./emit_stmt.ts";
 import { C99CodegenError, C99UnsupportedError } from "./types.ts";
 
-/** 表达式求值产物（携带临时帧槽与可寻址/源绑定元数据，保证零泄漏） */
-export interface EmittedVal {
-  readonly expr: string;
-  readonly ty: TypeExpr;
-  /** 若该值当前托管在临时帧槽中，记录其 aliveFlagExpr */
-  readonly tempAliveFlag: string | null;
-  /** 若该值对应可寻址内存位，记录指针表达式 */
-  readonly addrExpr: string | null;
-  /** 若该值直接来自某个具名拥有所有权的局部绑定，记录其 aliveFlagExpr */
-  readonly sourceLocalAliveFlag: string | null;
-  /** 若该临时槽在 MODE=3 下挂接了 JN_GC_HOST_STACK_TEMP 复合根，记录其活标记、节点表达式与 rootSlotId */
-  readonly tempCompRootAliveFlag?: string | null;
-  readonly tempCompRootAccessExpr?: string | null;
-  readonly tempCompRootSlotId?: number | null;
-  /** 若该表达式在 MODE=3 下锚定了 FnShadowPlan.tempRootByExpr 直接影子槽，记录槽索引 */
-  readonly tempShadowSlotIdx?: number | null;
-  /** 若该值来自具名局部/形参且在 MODE=3 下有 FnShadowPlan 精确根引用，记录该引用与名字（零裸名回退） */
-  readonly sourceLocalGcRootRef?: RootSlotRef | null;
-  readonly sourceLocalName?: string | null;
-}
+export type { EmittedVal } from "./context.ts";
 
 const VOID_TY: TypeName = {
   kind: "TypeName",
@@ -400,6 +383,21 @@ function anchorTempRootIfPlanned(ctx: C99CodegenCtx, e: Expr, val: EmittedVal): 
   };
 }
 
+function recordBodyExprEmitted(
+  ctx: C99CodegenCtx,
+  e: Expr,
+  finalVal: EmittedVal,
+  rawVal: EmittedVal,
+): void {
+  const fn = ctx.activeFn;
+  if (fn === null || fn.externalExprDepth > 0) return;
+  if (fn.emittedExprVals.has(e)) {
+    fn.duplicateEmittedExprs.push(e);
+  } else {
+    fn.emittedExprVals.set(e, { val: finalVal, rawVal });
+  }
+}
+
 /** 带父语境分类的表达式发射：供 ValStmt / VarStmt / CallArg / MethodRecv 唯一消费 core/arena_access.classifyArenaGetRole */
 export function emitExprWithArenaParent(
   ctx: C99CodegenCtx,
@@ -429,6 +427,7 @@ export function emitExprWithArenaParent(
       ? applyCoercions(ctx, rawVal, e.coerce, e.span)
       : rawVal;
     const finalVal = anchorTempRootIfPlanned(ctx, e, coerced);
+    recordBodyExprEmitted(ctx, e, finalVal, rawVal);
     const isInPlace =
       (classified.role === "local_bind_read" || classified.role === "local_bind_mut") &&
       !isArenaSliceType(classified.call.recvTy, (x) => (x !== null ? ctx.resolveType(x) : null)) &&
@@ -441,16 +440,29 @@ export function emitExprWithArenaParent(
 }
 
 /** 发射带完整 Coercion 链与 FnShadowPlan.tempRootByExpr 锚定的表达式 */
-export function emitExpr(ctx: C99CodegenCtx, e: Expr, expectedTy?: TypeExpr): EmittedVal {
+export function emitExpr(
+  ctx: C99CodegenCtx,
+  e: Expr,
+  expectedTy?: TypeExpr,
+  allowReemitExternal = false,
+): EmittedVal {
   // FC-5：严禁生成外部不透明节点代码
   if (e.ext !== undefined) {
     throw new C99UnsupportedError("EXT_OPAQUE_UNSUPPORTED", `ext(${e.ext})`, "v0.3", `C99-2a 不支持外部不透明表达式（${e.ext}）`, e.span);
   }
-  const rawVal = emitExprRaw(ctx, e, expectedTy);
-  const finalVal = e.coerce === undefined || e.coerce.length === 0
-    ? rawVal
-    : applyCoercions(ctx, rawVal, e.coerce, e.span);
-  return anchorTempRootIfPlanned(ctx, e, finalVal);
+  const fn = ctx.activeFn;
+  if (allowReemitExternal && fn !== null) fn.externalExprDepth += 1;
+  try {
+    const rawVal = emitExprRaw(ctx, e, expectedTy);
+    const finalVal = e.coerce === undefined || e.coerce.length === 0
+      ? rawVal
+      : applyCoercions(ctx, rawVal, e.coerce, e.span);
+    const anchored = anchorTempRootIfPlanned(ctx, e, finalVal);
+    recordBodyExprEmitted(ctx, e, anchored, rawVal);
+    return anchored;
+  } finally {
+    if (allowReemitExternal && fn !== null) fn.externalExprDepth -= 1;
+  }
 }
 
 /** 按序应用全部 8 类隐式转换（FC-6：HeapUnbox / RcheckGuard / gc ToHeapDyn 失败关闭） */
@@ -776,14 +788,14 @@ function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr): EmittedVal {
   // 1.5. 单态化常量泛型形参（const N: isize 等）
   const constParamVal = ctx.activeFn?.typeEnv.get(e.name);
   if (constParamVal !== undefined && constParamVal.kind === "TypeConstArg") {
-    return emitExpr(ctx, constParamVal.expr, exprTypeOf(ctx, e));
+    return emitExpr(ctx, constParamVal.expr, exprTypeOf(ctx, e), true);
   }
 
   // 2. 顶层 const 常量
   const key = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
   const cd = ctx.constDecls.get(key) ?? ctx.constDecls.get(e.name);
   if (cd !== undefined) {
-    return emitExpr(ctx, cd.value, cd.type);
+    return emitExpr(ctx, cd.value, cd.type, true);
   }
 
   // 3. 顶层具名函数作为一等函数值（只认前端身份键 declKey，不回落裸名，设计卡 FC-14 / 核对补充 1）
@@ -1378,7 +1390,7 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
   if (e.declKey !== undefined) {
     const un = unameOfKey(e.declKey);
     const cd = ctx.constDecls.get(un) ?? ctx.constDecls.get(e.name);
-    if (cd !== undefined) return emitExpr(ctx, cd.value, cd.type);
+    if (cd !== undefined) return emitExpr(ctx, cd.value, cd.type, true);
     const fnDecl = ctx.fns.get(un) ?? ctx.fns.get(e.name);
     if (fnDecl !== undefined && fnDecl.body !== null) {
       const m = ctx.monoFnByDecl.get(fnDecl)?.[0];
@@ -1410,7 +1422,7 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
     const assocConst = (targetDeclKey !== undefined ? ctx.constDecls.get(`${unameOfKey(targetDeclKey)}.${e.name}`) : undefined)
       ?? ctx.constDecls.get(`${headName}.${e.name}`);
     if (assocConst !== undefined) {
-      return emitExpr(ctx, assocConst.value, assocConst.type);
+      return emitExpr(ctx, assocConst.value, assocConst.type, true);
     }
     // 无载荷错误变体 ErrorType.Variant
     const errKey = targetDeclKey !== undefined ? unameOfKey(targetDeclKey) : headName;
@@ -2403,7 +2415,7 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
       if (evaled.has(m.name)) continue;
       const ft = ctx.substType(m.type, env, null);
       if (m.default !== null) {
-        evaled.set(m.name, emitExpr(ctx, m.default, ft));
+        evaled.set(m.name, emitExpr(ctx, m.default, ft, true));
       } else {
         const defFn = ensureDefaultFn(ctx, ft);
         evaled.set(m.name, ownTempVal(ctx, `${defFn}()`, ft, `df_${m.name}`));
@@ -3053,8 +3065,16 @@ function emitCallExpr(ctx: C99CodegenCtx, e: CallExpr): EmittedVal {
         if (gs.peeled !== undefined && gs.peeled.suffix.length === 0 && directGcPtrExpr !== null) {
           emitGcGuardEnterSlot(ctx, directGcPtrExpr, gMode, ctx.siteLit(gs.span), true, gs.astNode);
         } else if (gs.peeled !== undefined) {
-          const gv = emitExpr(ctx, gs.peeled.gcExpr);
-          const rp = extractGcRawPtrExpr(ctx, gv.expr, gs.peeled.gcTy);
+          const cached = ctx.activeFn?.emittedExprVals.get(gs.peeled.gcExpr);
+          if (cached === undefined) {
+            throw new C99CodegenError(
+              "GC_GUARD_BASE_NOT_EMITTED",
+              `method_recv 守卫基址表达式（${gs.peeled.gcExpr.kind}）尚未求值，拒绝重复 emitExpr`,
+              gs.span,
+            );
+          }
+          const gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
+          const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
           emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
         }
       }
@@ -3536,14 +3556,23 @@ function emitCallWithNamedReorder(
         ? "JN_GC_GUARD_RESERVE"
         : "JN_GC_GUARD_READ";
       if (gs.peeled !== undefined) {
+        let gVal: EmittedVal;
         if (gs.peeled.suffix.length === 0 && gs.peeled.gcExpr === a.value) {
-          const rp = extractGcRawPtrExpr(ctx, v.expr, gs.peeled.gcTy);
-          emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
+          const cached = ctx.activeFn?.emittedExprVals.get(a.value);
+          gVal = isStrongGcType(ctx, v.ty) ? v : (cached?.rawVal ?? v);
         } else {
-          const gv = emitExpr(ctx, gs.peeled.gcExpr);
-          const rp = extractGcRawPtrExpr(ctx, gv.expr, gs.peeled.gcTy);
-          emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
+          const cached = ctx.activeFn?.emittedExprVals.get(gs.peeled.gcExpr);
+          if (cached === undefined) {
+            throw new C99CodegenError(
+              "GC_GUARD_BASE_NOT_EMITTED",
+              `call_arg 守卫基址表达式（${gs.peeled.gcExpr.kind}）尚未求值，拒绝重复 emitExpr`,
+              gs.span,
+            );
+          }
+          gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
         }
+        const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
+        emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
       }
     }
     orderedSlots[slotIdx] = v;
@@ -3558,7 +3587,7 @@ function emitCallWithNamedReorder(
     if (p.default === null) {
       throw new C99CodegenError("MISSING_CALL_ARG", `调用 \`${mono.decl.name}\` 缺少必需实参 \`${p.name}\``, span);
     }
-    orderedSlots[i] = emitExpr(ctx, p.default);
+    orderedSlots[i] = emitExpr(ctx, p.default, undefined, true);
   }
 
   const allVals: EmittedVal[] = [];

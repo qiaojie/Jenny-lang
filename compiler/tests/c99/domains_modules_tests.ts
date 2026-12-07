@@ -1832,6 +1832,181 @@ export function runC99DomainsModulesTests(quiet = false): {
       assert.equal(rClos.exitCode, 0, `D13 rw07_one_clos stress 失败：stderr=${rClos.stderr}`);
       assert.equal(rClos.auditLiveAllocs, 0);
     });
+
+    // ========================================================================
+    // D14: RR4（KA/KB 守卫零重求值与重复 emitExpr 失败关闭）+ D403（匿名临时宿主跨安全点）双后端全矩阵
+    // ========================================================================
+    runCase("D14_rw08_rw09_guard_reeval_and_d403_temp_field_matrix", () => {
+      const dir = join(rootTmp, "d14");
+      mkdirSync(dir, { recursive: true });
+
+      // A) RW08：3 处守卫点（call_arg / method_recv / for_iter）副作用计数严守 == 1 + L01/L07 400 次默认 cyclic 循环
+      const rw08Src = [
+        "struct Node { pub id: i64, pub label: String, pub items: Vec<i64>, pub next: gc? Node }",
+        "fn mkc(mut cnt: Vec<i64>, i: i64) -> gc Node {",
+        "  cnt.push(i)",
+        "  var v: Vec<i64> = Vec.new()",
+        "  v.push(i)",
+        "  return new gc Node { id: i, label: String.from_str(\"xy\"), items: own v, next: null }",
+        "}",
+        "fn mk(i: i64) -> gc Node {",
+        "  return new gc Node { id: i, label: String.from_str(\"x\"), items: Vec.new(), next: null }",
+        "}",
+        "fn add2_i(a: i64, b: i64) -> i64 { return a + b }",
+        "fn add2_g(a: i64, b: gc Node) -> i64 { return a + b.id }",
+        "fn l01_body(i: i64) -> i64 { return add2_g(mk(i).id, mk(4)) }",
+        "fn l07_body(i: i64) -> i64 { val a: i64 = add2_g(mk(i).id, mk(4)); return a }",
+        "fn main() -> i64 {",
+        "  var c1: Vec<i64> = Vec.new()",
+        "  val r1: i64 = add2_i(mkc(mut c1, 3).id, 4)",
+        "  assert(r1 == 7 && c1.len() == 1)",
+        "  var c2: Vec<i64> = Vec.new()",
+        "  val r2: i64 = mkc(mut c2, 3).label.len()",
+        "  assert(r2 == 2 && c2.len() == 1)",
+        "  var c3: Vec<i64> = Vec.new()",
+        "  var s3: i64 = 0",
+        "  for x in mkc(mut c3, 5).items { s3 = s3 + x }",
+        "  assert(s3 == 5 && c3.len() == 1)",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < 400 {",
+        "    s = s + l01_body(i) + l07_body(i)",
+        "    i = i + 1",
+        "  }",
+        "  assert(s > 0)",
+        "  return (r1 + r2 + s3 + s) % 97",
+        "}",
+        "",
+      ].join("\n");
+      const fRw08 = join(dir, "rw08_guard_reeval.jn");
+      writeFileSync(fRw08, rw08Src, "utf8");
+
+      const p08 = parseSource(rw08Src, fRw08);
+      assert.equal(p08.parseErrors.length, 0);
+      const jrt08Exit = Number((load(p08.inputs).fns.main!() as { v: bigint }).v);
+      const cliJrt08 = captureCli(["run", fRw08, "--fn", "main", "--gc-audit=stress"]);
+      assert.equal(cliJrt08.code, 0, `D14 RW08 jrt stress 失败：${cliJrt08.stderr}`);
+      assert.match(cliJrt08.stdout, /通过 1/, `D14 RW08 jrt stress 未实际执行 main：${cliJrt08.stdout}`);
+
+      const { run: c99Def08 } = checkAndBuildRun(dir, sharedCache, fRw08, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(c99Def08.exitCode, jrt08Exit, `D14 RW08 C99 默认 cyclic 失败：${c99Def08.stderr}`);
+      assert.equal(c99Def08.auditLiveAllocs, 0, "D14 RW08 C99 默认 cyclic 存在泄漏");
+
+      const { run: c99Str08 } = checkAndBuildRun(dir, sharedCache, fRw08, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(c99Str08.exitCode, jrt08Exit, `D14 RW08 C99 stress 失败：${c99Str08.stderr}`);
+      assert.equal(c99Str08.auditLiveAllocs, 0, "D14 RW08 C99 stress 存在泄漏");
+
+      const { run: c99Asan08 } = checkAndBuildRun(dir, sharedCache, fRw08, {
+        codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true },
+        sanitize: ["address", "undefined"],
+      });
+      assert.equal(c99Asan08.exitCode, jrt08Exit, `D14 RW08 C99 ASan+UBSan 失败：${c99Asan08.stderr}`);
+      assert.equal(c99Asan08.auditLiveAllocs, 0);
+
+      // A2) RW08 跨模块 xmod（Tapestry.toml + m1.jn + main.jn）
+      const xmodDir = join(dir, "xmod");
+      mkdirSync(join(xmodDir, "src"), { recursive: true });
+      writeFileSync(join(xmodDir, "Tapestry.toml"), '[package]\nname = "pk"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(xmodDir, "src", "m1.jn"),
+        [
+          "module m1",
+          "pub struct Node { pub id: i64, pub label: String, pub next: gc? Node }",
+          "pub fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\"), next: null } }",
+          "pub fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id }",
+          "pub fn peekid(a: i64, b: gc Node) -> i64 { return a + b.id }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const xmodMain = join(xmodDir, "src", "main.jn");
+      writeFileSync(
+        xmodMain,
+        [
+          "import pk.m1",
+          "import pk.m1.{mk, pair}",
+          "fn body(i: i64) -> i64 {",
+          "  val a: i64 = m1.pair(m1.mk(i), mk(1))",
+          "  val b: i64 = pair(mk(i), m1.mk(2))",
+          "  val c: i64 = m1.peekid(m1.mk(i).id, mk(3))",
+          "  return a + b + c",
+          "}",
+          "fn main() -> void {",
+          "  var i: i64 = 0",
+          "  var s: i64 = 0",
+          "  while i < 400 {",
+          "    s = s + body(i)",
+          "    i = i + 1",
+          "  }",
+          "  assert(s > 0)",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const xmodJrt = captureCli(["run", xmodMain, "--fn", "main", "--gc-audit=stress"]);
+      assert.equal(xmodJrt.code, 0, `D14 RW08 xmod jrt stress 失败：${xmodJrt.stderr}`);
+      assert.match(xmodJrt.stdout, /通过 1/, `D14 RW08 xmod jrt stress 未实际执行 main：${xmodJrt.stdout}`);
+      const { run: xmodDef } = checkAndBuildRun(xmodDir, sharedCache, xmodMain, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(xmodDef.exitCode, 0, `D14 RW08 xmod C99 默认 cyclic 失败：${xmodDef.stderr}`);
+      assert.equal(xmodDef.auditLiveAllocs, 0);
+      const { run: xmodStr } = checkAndBuildRun(xmodDir, sharedCache, xmodMain, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(xmodStr.exitCode, 0, `D14 RW08 xmod C99 stress 失败：${xmodStr.stderr}`);
+      assert.equal(xmodStr.auditLiveAllocs, 0);
+
+      // B) D403 / RW09：匿名强 gc 临时宿主跨安全点全矩阵（u4/u6/v03/v04/t01/t11/L03/L04）
+      const rw09Src = [
+        "struct Node { pub id: i64, pub label: String, pub next: gc? Node }",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\"), next: null } }",
+        "fn peek(g: gc Node) -> i64 { return g.id }",
+        "fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id + a.label.len() }",
+        "fn body_l03(i: i64) -> i64 { return mk(i).label.len() + mk(4).id }",
+        "fn body_l04(i: i64) -> i64 { var a: i64 = 0; if mk(i).id >= 0 { a = peek(mk(4)) }; return a }",
+        "fn body_t01(i: i64) -> i64 { return mk(i).id + mk(1).id + 1 }",
+        "fn body_t11(i: i64) -> i64 { return mk(i).id + pair(mk(1), mk(2)) }",
+        "fn main() -> i64 {",
+        "  val u4: i64 = mk(3).id + mk(4).id",
+        "  val u6: i64 = mk(3).id + peek(mk(4))",
+        "  val v03: i64 = mk(3).label.len() + mk(4).id",
+        "  var v04: i64 = 0",
+        "  if mk(3).id > 0 { v04 = peek(mk(4)) }",
+        "  assert(u4 == 7 && u6 == 7 && v03 == 5 && v04 == 4)",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < 400 {",
+        "    s = s + body_l03(i) + body_l04(i) + body_t01(i) + body_t11(i)",
+        "    i = i + 1",
+        "  }",
+        "  assert(s > 0)",
+        "  return (u4 + u6 + v03 + v04 + s) % 97",
+        "}",
+        "",
+      ].join("\n");
+      const fRw09 = join(dir, "rw09_temp_field_operand.jn");
+      writeFileSync(fRw09, rw09Src, "utf8");
+
+      const p09 = parseSource(rw09Src, fRw09);
+      assert.equal(p09.parseErrors.length, 0);
+      const jrt09Exit = Number((load(p09.inputs).fns.main!() as { v: bigint }).v);
+      const cliJrt09 = captureCli(["run", fRw09, "--fn", "main", "--gc-audit=stress"]);
+      assert.equal(cliJrt09.code, 0, `D14 RW09 jrt stress 失败：${cliJrt09.stderr}`);
+      assert.match(cliJrt09.stdout, /通过 1/, `D14 RW09 jrt stress 未实际执行 main：${cliJrt09.stdout}`);
+
+      const { run: c99Def09 } = checkAndBuildRun(dir, sharedCache, fRw09, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(c99Def09.exitCode, jrt09Exit, `D14 RW09 C99 默认 cyclic 失败：${c99Def09.stderr}`);
+      assert.equal(c99Def09.auditLiveAllocs, 0, "D14 RW09 C99 默认 cyclic 存在泄漏");
+
+      const { run: c99Str09 } = checkAndBuildRun(dir, sharedCache, fRw09, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(c99Str09.exitCode, jrt09Exit, `D14 RW09 C99 stress 失败：${c99Str09.stderr}`);
+      assert.equal(c99Str09.auditLiveAllocs, 0, "D14 RW09 C99 stress 存在泄漏");
+
+      const { run: c99Asan09 } = checkAndBuildRun(dir, sharedCache, fRw09, {
+        codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true },
+        sanitize: ["address", "undefined"],
+      });
+      assert.equal(c99Asan09.exitCode, jrt09Exit, `D14 RW09 C99 ASan+UBSan 失败：${c99Asan09.stderr}`);
+      assert.equal(c99Asan09.auditLiveAllocs, 0);
+    });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
   }

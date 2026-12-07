@@ -234,6 +234,33 @@ export interface TempShadowCleanup {
   readonly scopeDepth: number;
 }
 
+/** 表达式求值产物（携带临时帧槽与可寻址/源绑定元数据，保证零泄漏） */
+export interface EmittedVal {
+  readonly expr: string;
+  readonly ty: TypeExpr;
+  /** 若该值当前托管在临时帧槽中，记录其 aliveFlagExpr */
+  readonly tempAliveFlag: string | null;
+  /** 若该值对应可寻址内存位，记录指针表达式 */
+  readonly addrExpr: string | null;
+  /** 若该值直接来自某个具名拥有所有权的局部绑定，记录其 aliveFlagExpr */
+  readonly sourceLocalAliveFlag: string | null;
+  /** 若该临时槽在 MODE=3 下挂接了 JN_GC_HOST_STACK_TEMP 复合根，记录其活标记、节点表达式与 rootSlotId */
+  readonly tempCompRootAliveFlag?: string | null;
+  readonly tempCompRootAccessExpr?: string | null;
+  readonly tempCompRootSlotId?: number | null;
+  /** 若该表达式在 MODE=3 下锚定了 FnShadowPlan.tempRootByExpr 直接影子槽，记录槽索引 */
+  readonly tempShadowSlotIdx?: number | null;
+  /** 若该值来自具名局部/形参且在 MODE=3 下有 FnShadowPlan 精确根引用，记录该引用与名字（零裸名回退） */
+  readonly sourceLocalGcRootRef?: RootSlotRef | null;
+  readonly sourceLocalName?: string | null;
+}
+
+/** 函数体已发射表达式的结果缓存（同时保留 coerce 前后值，供 KA/KB 守卫零重求值复用） */
+export interface EmittedExprRecord {
+  readonly val: EmittedVal;
+  readonly rawVal: EmittedVal;
+}
+
 export interface C99ShadowPlanIndex {
   readonly plan: FnShadowPlan;
   readonly fnName: string;
@@ -408,6 +435,12 @@ export interface ActiveFnState {
   readonly gcCompRootFieldNames: string[];
   /** 无拥有帧槽的临时直接影子槽清零列表（随 emitTempDropsSince / 作用域出口 / 拆栈置 NULL） */
   readonly tempShadowCleanups: TempShadowCleanup[];
+  /** 函数体已发射 Expr 节点的求值产物表（供 KA/KB 守卫直接复用，杜绝重复 emitExpr） */
+  readonly emittedExprVals: Map<Expr, EmittedExprRecord>;
+  /** 重复进入 emitExpr 的函数体 Expr 列表（由 verifyShadowPlanClosure 在全 GC 模式下失败关闭） */
+  readonly duplicateEmittedExprs: Expr[];
+  /** 外部声明表达式展开深度（顶层 const / 默认参数 / 字段默认值 / 契约 ensures，展开期间不计入体重复发射） */
+  externalExprDepth: number;
   readonly activeGcGuardSites: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
   readonly rcheckRoots: Map<string, string>;
   readonly frameStructName: string;

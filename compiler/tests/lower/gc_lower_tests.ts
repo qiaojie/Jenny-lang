@@ -1799,5 +1799,99 @@ fn pat_if_shared_no_host_move() -> i64 {
   assert.equal(sharedHostMoves.length, 0, "非 own 的 some(x) 模式不得为宿主 o 生成 own_move 清零点");
 });
 
+test("C99-2b D403 降级层锁：跨越后续安全点的无名强 gc 临时宿主（二元操作数字段/方法链/条件）登记 tempRootByExpr，无后续安全点不误增槽", () => {
+  const src = `
+struct Node { pub id: i64, pub label: String }
+fn mk(v: i64) -> gc Node { return new gc Node { id: v, label: String.from_str("x") } }
+fn peek(g: gc Node) -> i64 { return g.id }
+
+fn f_binop_field() -> i64 {
+  val a: i64 = mk(3).id + mk(4).id
+  return a
+}
+
+fn f_binop_call() -> i64 {
+  val a: i64 = mk(3).id + peek(mk(4))
+  return a
+}
+
+fn f_chain_binop() -> i64 {
+  val a: i64 = mk(3).label.len() + mk(4).id
+  return a
+}
+
+fn f_if_cond() -> i64 {
+  var a: i64 = 0
+  if mk(3).id > 0 {
+    a = peek(mk(4))
+  }
+  return a
+}
+
+fn f_no_later_sp() -> i64 {
+  val a: i64 = mk(3).id
+  return a
+}
+`;
+  const { cores, program } = lowerChecked([{ name: "d403_temp_host.jn", text: src }]);
+  const core = cores[0]!;
+  const collectCalls = (fn: FnDecl): Extract<Expr, { kind: "CallExpr" }>[] => {
+    const out: Extract<Expr, { kind: "CallExpr" }>[] = [];
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== "object") return;
+      if (Array.isArray(n)) {
+        for (const it of n) walk(it);
+        return;
+      }
+      const o = n as Record<string, unknown>;
+      if (o["kind"] === "CallExpr") out.push(o as unknown as Extract<Expr, { kind: "CallExpr" }>);
+      for (const [k, v] of Object.entries(o)) {
+        if (k === "span" || k === "ty" || k === "coerce" || k === "inst") continue;
+        walk(v);
+      }
+    };
+    walk(fn.body);
+    return out;
+  };
+
+  // f_binop_field：左操作数 mk(3) 须登记 tempRootByExpr，右操作数 mk(4) 无后续安全点不误增槽
+  const pBinField = planOf(program, core, "f_binop_field");
+  const cBinField = collectCalls(findFn(core, "f_binop_field"));
+  assert.equal(cBinField.length, 2);
+  assert.equal(pBinField.tempRootByExpr.has(cBinField[0]!), true, "f_binop_field 左侧 mk(3) 须登记 tempRootByExpr");
+  assert.equal(pBinField.tempRootByExpr.has(cBinField[1]!), false, "f_binop_field 右侧 mk(4) 无后续安全点不应多增槽");
+
+  // f_binop_call：左侧 mk(3) 与右侧 peek 实参 mk(4) 均须登记 tempRootByExpr
+  const pBinCall = planOf(program, core, "f_binop_call");
+  const cBinCall = collectCalls(findFn(core, "f_binop_call")).filter(
+    (c) => c.callee.kind === "IdentExpr" && c.callee.name === "mk",
+  );
+  assert.equal(cBinCall.length, 2);
+  assert.equal(pBinCall.tempRootByExpr.has(cBinCall[0]!), true, "f_binop_call 左侧 mk(3) 须登记 tempRootByExpr");
+  assert.equal(pBinCall.tempRootByExpr.has(cBinCall[1]!), true, "f_binop_call 右侧 mk(4) 须登记 tempRootByExpr");
+
+  // f_chain_binop：mk(3).label.len() 中的 mk(3) 跨右侧 mk(4) 安全点，须登记 tempRootByExpr
+  const pChain = planOf(program, core, "f_chain_binop");
+  const cChain = collectCalls(findFn(core, "f_chain_binop")).filter(
+    (c) => c.callee.kind === "IdentExpr" && c.callee.name === "mk",
+  );
+  assert.equal(cChain.length, 2);
+  assert.equal(pChain.tempRootByExpr.has(cChain[0]!), true, "f_chain_binop 链内 mk(3) 须登记 tempRootByExpr");
+  assert.equal(pChain.tempRootByExpr.has(cChain[1]!), false, "f_chain_binop 右侧 mk(4) 无后续安全点不应多增槽");
+
+  // f_if_cond：条件中的 mk(3) 活跨 then 块安全点，须登记 tempRootByExpr
+  const pIf = planOf(program, core, "f_if_cond");
+  const cIf = collectCalls(findFn(core, "f_if_cond")).filter(
+    (c) => c.callee.kind === "IdentExpr" && c.callee.name === "mk",
+  );
+  assert.equal(cIf.length, 2);
+  assert.equal(pIf.tempRootByExpr.has(cIf[0]!), true, "f_if_cond 条件内 mk(3) 须登记 tempRootByExpr");
+  assert.equal(pIf.tempRootByExpr.has(cIf[1]!), true, "f_if_cond then 块 peek(mk(4)) 须登记 tempRootByExpr");
+
+  // f_no_later_sp：无后续安全点时零临时根
+  const pNoSp = planOf(program, core, "f_no_later_sp");
+  assert.equal(pNoSp.tempRootByExpr.size, 0, "无后续安全点的单字段读 mk(3).id 不应产生多余临时根");
+});
+
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);
 if (failed > 0) process.exit(1);
