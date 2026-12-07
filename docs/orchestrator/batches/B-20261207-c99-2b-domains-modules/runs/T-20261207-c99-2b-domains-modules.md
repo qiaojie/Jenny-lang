@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：2a739420
-- 当前阶段：PREFLIGHT（主控预检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 5h55m（Agent 4h47m + 测试 1h8m）；消耗：agy 4.87M · claude 44.54M ($20.74)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：53441615
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 6h0m（Agent 4h47m + 测试 1h13m）；消耗：agy 4.87M · claude 44.54M ($20.74)
 
 ## 状态迁移
 
@@ -37,14 +37,15 @@
 | 2026-12-08 01:38:20 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/decisions/T-20261207-c99-2b-domains-modules_Q3.md |
 | 2026-12-08 01:39:33 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续修复 |
 | 2026-12-08 02:08:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8bac7a67 |
+| 2026-12-08 02:13:52 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m38s · regress 4m37s · regress --catalog 0s；合计 6m14s
 - verify：通过 @58172055（第 1 次，374.7s；regress 49/49）
-- 预检分步耗时：preflight 11s · regress 4m22s · regress --catalog 0s；合计 4m34s
+- 预检分步耗时：preflight 12s · regress 4m44s · regress --catalog 0s；合计 4m56s
 - preflight：退出码 0；regress 49/49；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full） 1m7s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 26s · fuzz --gc-fault 21s；合计 1m57s
 - patch_census：| 合计 | 78 | 29 | 5 | 244（+1） | 122（+1） | 47 | 12 |
 - impact_scan：可比 8532 个，预测外 0 处
