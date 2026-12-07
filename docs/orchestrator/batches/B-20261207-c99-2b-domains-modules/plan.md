@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 | P01 | T-20261207-c99-2b-domains-modules | claude 撞上额度上限（You've hit your 5-hour limit · resets 6:10pm (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P03 | T-20261207-c99-2b-domains-modules | [PASS] 1 四大真值源零漂移 · 3.2s / [PASS] 2 三件套闭环核对 · 0.0s / [PASS] 3 工作区洁净与防越界 · 0.1s / | 中 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P04 | T-20261207-c99-2b-domains-modules | 验收线退回：R1（本单交付未完成）：C99 后端打通跨模块 enum。现在依赖模块里构造自己的变体（emit_expr.ts 约 :2099 的记录变体分支；元 | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -103,6 +104,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m56s
 - **相关产出**：提交 `13aa280d`
+
+#### 步骤 8：验收前合并基准并解冲突（2 个文件）（2026-12-07 20:10:28 +09:00）
+
+- **做了什么**：这一步只把最新的 develop 合进本任务分支，没有改动任何代码。冲突的两个文件分别是交接单和批次进度表。develop 上这两份文件只是当初起草时的原稿，和任务分支上的原稿完全一样，区别只在任务分支后面补了核对意见、完成汇总和执行进度，所以都保留任务分支的版本，内容没有丢。develop 这次带进来的只有三份设计和调研文档，四项一致性检查实测全部通过，可以交主控跑全量回归后进入正式验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 46s · 测试耗时 0s · Token 335.0k（in 18 / out 3.5k / think 342 / cache 289.6k） · $0.46 · 10 轮
+- **相关产出**：提交 `d41441aa`
+
+#### 步骤 9：独立验收（REWORK）（2026-12-07 20:28:18 +09:00）
+
+- **做了什么**：这一单的存储域代码我用自己写的程序对着参考执行实测过，行为是对的：栈上分配、Arena、句柄、GC 回收都没出错，也没有内存泄漏。退回有两个原因。第一，交接单要求多模块打通 enum，但只要在依赖模块里构造它自己的枚举值，C 代码就编不过。第二，我故意删掉“函数返回时回收栈空间”和“GC 认出栈上结构体里的指针”这两段代码，新加的测试依旧全部通过，说明这两处现在没有测试守着。四条返工项都是局部修复加补测试，可以直接交回实施线。另外我发现两个原有缺陷，已登记台账留后续处理：结构体和枚举变体同名时检查器会认错，C99 后端不支持泛型函数接收泛型结构体。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m16s · 测试耗时 2m31s · Token 12.72M（in 160 / out 57.8k / think 17.1k / cache 12.48M） · $5.13 · 82 轮
+- **相关产出**：提交 `9cb58d88` · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance.md) · [docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md](../../../tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -110,11 +123,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h9m（Agent 1h42m + 测试 26m59s）
-- **累计 Token 与费用**：agy 1.78M · claude 2.73M ($1.85)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h28m（Agent 1h58m + 测试 29m30s）
+- **累计 Token 与费用**：agy 1.78M · claude 15.79M ($7.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 按第 0 步确认项 #4 纳入两项同触点连带根因修复（均为根本解决）：(1) 蓝图 test 块内 ? 传播 Result 写 *out_fail、清理帧退栈并返回 false，使 benchmarks/seed_10 全部 10 项在 64 位与 Linux ASan/UBSan 下全绿且 live_allocs==0；(2) 实现 library/std/mem 的 __jn_mem_{swap,replace,take} 三原语并与 jrt 对拍通过。
   - 按第 0 步确认项 #1 在 runtime/c99/rt_{core,handle,gc}.{h,c} 补齐多用例测试驱动专用 reopen/reset 原语（未关闭调用 fatal；main 入口零引用且经 -ffunction-sections/-Wl,--gc-sections 物理裁剪零符号残留，E48 16/16 与 D05 nm 门禁锁死），并在 rt_arena.c __jn_arena_domain_teardown 补齐无残留 pending 域时的段表/空闲栈元数据归还。
   - benchmarks/seed_10 中部分既有基准（如 B01_ring_buffer）声明 i64 作为数组下标，在 32 位（--target-bits=32，isize==i32）下按现行规范被前端 E0345 正常拒检；本单未改写 benchmarks/ 基准源码，D08 已对全部 10 项执行 64 位 + Linux ASan/UBSan 全量验证并对 32 位兼容基准执行 -m32 真 32 位编跑。
@@ -123,6 +136,7 @@
   - 运行时补齐了多模块与测试必需的弱/显式出口：driver.ts 在 Linux 下启用 -ffunction-sections / -Wl,--gc-sections 避免正式二进制链接测试专用 reopen 钩子；rt_arena.c 在 __jn_arena_domain_teardown 无活跃 arena 时释放 g_atab.segs 与 freelist 元数据，消除 D02 审计 2 块假泄漏。
   - seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
   - D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
+  - 基准 develop 这次只带进 3 个纯文档文件（compiler_query_and_audit_design.md、docs/research/README.md，以及新增的 tacit_equivalence 调研文档），不涉及编译器代码、真值源和生成物，所以合并后不需要重跑任何 *-sync。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
 <!-- ORCH:END:human_summary -->

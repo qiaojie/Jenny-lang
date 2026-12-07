@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：13aa280d
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h9m（Agent 1h42m + 测试 26m59s）；消耗：agy 1.78M · claude 2.73M ($1.85)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：9cb58d88
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h28m（Agent 1h58m + 测试 29m30s）；消耗：agy 1.78M · claude 15.79M ($7.44)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-07 20:02:00 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-07 20:04:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 33ea4736 |
 | 2026-12-07 20:09:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
+| 2026-12-07 20:28:18 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -27,7 +28,13 @@
 - verify：通过 @41bf339e（第 3 次，407.5s；regress 49/49）
 - 预检分步耗时：preflight 13s · regress 4m43s · regress --catalog 0s；合计 4m56s
 - preflight：退出码 0；regress 49/49；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 1m30s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 34s · fuzz --gc-fault 23s；合计 2m31s
+- regress --full：49/49（全量复用 PREFLIGHT 在 13aa280d 上的实测；E16x --full 本次实跑通过）
+- patch_census：| 合计 | 78 | 29 | 5 | 243 | 121 | 47 | 12 |
+- impact_scan：可比 8532 个，预测外 0 处
+- fuzz：种子 257757001，健全性缺陷 0/0
+- fuzz_gc_fault：种子 257757002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -39,6 +46,7 @@
 - 运行时补齐了多模块与测试必需的弱/显式出口：driver.ts 在 Linux 下启用 -ffunction-sections / -Wl,--gc-sections 避免正式二进制链接测试专用 reopen 钩子；rt_arena.c 在 __jn_arena_domain_teardown 无活跃 arena 时释放 g_atab.segs 与 freelist 元数据，消除 D02 审计 2 块假泄漏。
 - seed_10 仅在 64 位目标上跑通下标路径（数组索引按 i64 生成，32 位目标如需兼容留待后续平台切片评估）。
 - D79 与 D138 已在 docs/ledger/compiler.md 更新为「已修，待独立验收」并追加状态轨迹；E0319-P7.jn 由 exec: skip 改为 exec: driver 放行 good() 在 jrt 与 C99 双侧实测通过。
+- 基准 develop 这次只带进 3 个纯文档文件（compiler_query_and_audit_design.md、docs/research/README.md，以及新增的 tacit_equivalence 调研文档），不涉及编译器代码、真值源和生成物，所以合并后不需要重跑任何 *-sync。
 
 ## 流程摩擦
 
