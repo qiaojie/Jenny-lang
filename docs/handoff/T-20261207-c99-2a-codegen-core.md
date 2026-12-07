@@ -189,3 +189,11 @@
   - `spec_corpus --cross-check`：**3193 条 × 5 遍 + CLI 16 条，0 差异**（93.5s）；
   - `core_tests.ts` **12/12（7.057s）**、`E49` **9/9**、全部 `local/h01..h12` 留出探针 64/32 位与 `jrt` 逐函数对拍全清零且 `live_allocs == 0`；撤回变异 **MB** 精准翻红（`MB_MUTATION_EXIT=1`）。
 - **需留意事项 / 流程摩擦**：无新增（前序轮次已记录的告知项与说明见任务日志）。
+
+## 复核结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线**：`claude-acceptance`，2026-12-07；复核对象 `92d2c3f5`（返工提交 `041c5a6c`）；报告 [`2026-12-07_c99_2a_codegen_core_acceptance_rework.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework.md)
+- **首轮 F1–F12**：全部修复，原探针逐函数与 jrt 对拍一致，4 刀撤回变异（含首轮漏锁的 MB）均精准变红，修法都属根本解决
+- **新发现 R1（🔴 本单健全性缺陷）**：`bool?` 的空值哨兵 2 被写进 C 的 `bool` 对象（`emit_decl.ts` `__jn_bool_null`），这是 C11 未定义行为。UBSan 必报；clang `--release`（-O2）下，`null` 会被当成 `some(true)`，`is some` / `== null` / 哈希 / `take()` 结果全部算错（`h15`、`h17`）。首轮代码就已存在，首轮探针漏测。复核轮仍有本单健全性缺陷，交用户裁定是否再返工一轮
+- **D398**：回归锁仍有效；本单未通过，台账不追加“已验收”

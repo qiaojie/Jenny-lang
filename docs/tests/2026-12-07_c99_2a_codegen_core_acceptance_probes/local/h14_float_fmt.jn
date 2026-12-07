@@ -1,0 +1,600 @@
+fn p_f000() -> i64 {
+    val b: u64 = 1
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f001() -> i64 {
+    val b: u64 = 9218868437227405311
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f002() -> i64 {
+    val b: u64 = 4503599627370496
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f003() -> i64 {
+    val b: u64 = 4503599627370495
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f004() -> i64 {
+    val b: u64 = 4591870180066957722
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f005() -> i64 {
+    val b: u64 = 4599075939470750515
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f006() -> i64 {
+    val b: u64 = 4906019910204099648
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f007() -> i64 {
+    val b: u64 = 4906019910204099647
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f008() -> i64 {
+    val b: u64 = 4517329193108106637
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f009() -> i64 {
+    val b: u64 = 4517329193108106636
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f010() -> i64 {
+    val b: u64 = 4845873199050653696
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f011() -> i64 {
+    val b: u64 = 4845873199050653695
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f012() -> i64 {
+    val b: u64 = 9223372036854775808
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f013() -> i64 {
+    val b: u64 = 9218868437227405312
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f014() -> i64 {
+    val b: u64 = 18442240474082181120
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f015() -> i64 {
+    val b: u64 = 9221120237041090560
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f016() -> i64 {
+    val b: u64 = 4950912855330343670
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f017() -> i64 {
+    val b: u64 = 4607182418800017409
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f018() -> i64 {
+    val b: u64 = 13875379345695965184
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f019() -> i64 {
+    val b: u64 = 4756540486875873280
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f020() -> i64 {
+    val b: u64 = 5155668237294136095
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f021() -> i64 {
+    val b: u64 = 5125747491705963336
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f022() -> i64 {
+    val b: u64 = 4797732256366552585
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f023() -> i64 {
+    val b: u64 = 13371553594350643426
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f024() -> i64 {
+    val b: u64 = 13958091305364036496
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f025() -> i64 {
+    val b: u64 = 14015866647867998526
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f026() -> i64 {
+    val b: u64 = 4673094627070804636
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f027() -> i64 {
+    val b: u64 = 4063147869282588360
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f028() -> i64 {
+    val b: u64 = 4554086019289038628
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f029() -> i64 {
+    val b: u64 = 13555223993921339804
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f030() -> i64 {
+    val b: u64 = 4795440402908160376
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f031() -> i64 {
+    val b: u64 = 4798529332092689189
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f032() -> i64 {
+    val b: u64 = 13740422286869380893
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f033() -> i64 {
+    val b: u64 = 14013952504672007446
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f034() -> i64 {
+    val b: u64 = 13597678002936626900
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f035() -> i64 {
+    val b: u64 = 13565085927218612837
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f036() -> i64 {
+    val b: u64 = 14236302346703536000
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f037() -> i64 {
+    val b: u64 = 4971757018119502034
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f038() -> i64 {
+    val b: u64 = 4711219983568170366
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f039() -> i64 {
+    val b: u64 = 13529363592038441652
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f040() -> i64 {
+    val b: u64 = 13866636092391162681
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f041() -> i64 {
+    val b: u64 = 14130823188675862282
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f042() -> i64 {
+    val b: u64 = 4992861677053455992
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f043() -> i64 {
+    val b: u64 = 14033942348760277433
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f044() -> i64 {
+    val b: u64 = 13374607482916031149
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f045() -> i64 {
+    val b: u64 = 14221023146052108043
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f046() -> i64 {
+    val b: u64 = 14180339167067588852
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f047() -> i64 {
+    val b: u64 = 4800848993235259705
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f048() -> i64 {
+    val b: u64 = 13841283366952600282
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f049() -> i64 {
+    val b: u64 = 5008674959289291553
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f050() -> i64 {
+    val b: u64 = 14344223266504797997
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f051() -> i64 {
+    val b: u64 = 13571840862504486326
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f052() -> i64 {
+    val b: u64 = 13558664662956696661
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f053() -> i64 {
+    val b: u64 = 14068394829503939828
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f054() -> i64 {
+    val b: u64 = 14169021741773021923
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f055() -> i64 {
+    val b: u64 = 14372383679028125172
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f056() -> i64 {
+    val b: u64 = 4143175655895828106
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f057() -> i64 {
+    val b: u64 = 4382567963476659491
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f058() -> i64 {
+    val b: u64 = 4762012823697897831
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f059() -> i64 {
+    val b: u64 = 13828152787437032585
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f060() -> i64 {
+    val b: u64 = 4858744293360276255
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f061() -> i64 {
+    val b: u64 = 5051032630859619162
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f062() -> i64 {
+    val b: u64 = 14130677845503806525
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f063() -> i64 {
+    val b: u64 = 13482429034619972933
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f064() -> i64 {
+    val b: u64 = 4114712825932083663
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f065() -> i64 {
+    val b: u64 = 13421493633971788311
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f066() -> i64 {
+    val b: u64 = 4298938903531387116
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f067() -> i64 {
+    val b: u64 = 13872594935207083812
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f068() -> i64 {
+    val b: u64 = 4707847526095022261
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f069() -> i64 {
+    val b: u64 = 13995992383738630316
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f070() -> i64 {
+    val b: u64 = 16563683357347882500
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f071() -> i64 {
+    val b: u64 = 14515019188992078593
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f072() -> i64 {
+    val b: u64 = 14631571395710736525
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f073() -> i64 {
+    val b: u64 = 12063705133791055365
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f074() -> i64 {
+    val b: u64 = 8287981801292042148
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f075() -> i64 {
+    val b: u64 = 12903860382988675232
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f076() -> i64 {
+    val b: u64 = 13458288775401195066
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f077() -> i64 {
+    val b: u64 = 697409938252656371
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f078() -> i64 {
+    val b: u64 = 6085409028129625050
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f079() -> i64 {
+    val b: u64 = 717028465635658533
+    val x: f64 = f64.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f080() -> i64 {
+    val b: u32 = 1066192077
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f081() -> i64 {
+    val b: u32 = 1
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f082() -> i64 {
+    val b: u32 = 2139095039
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f083() -> i64 {
+    val b: u32 = 1036831949
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f084() -> i64 {
+    val b: u32 = 1266679808
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f085() -> i64 {
+    val b: u32 = 897988541
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f086() -> i64 {
+    val b: u32 = 2701270034
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f087() -> i64 {
+    val b: u32 = 510662360
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f088() -> i64 {
+    val b: u32 = 1066176852
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f089() -> i64 {
+    val b: u32 = 2940521200
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f090() -> i64 {
+    val b: u32 = 1253855646
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f091() -> i64 {
+    val b: u32 = 2333091289
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f092() -> i64 {
+    val b: u32 = 3290341318
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f093() -> i64 {
+    val b: u32 = 2250111352
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f094() -> i64 {
+    val b: u32 = 3911112148
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f095() -> i64 {
+    val b: u32 = 1106059630
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f096() -> i64 {
+    val b: u32 = 2023549502
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f097() -> i64 {
+    val b: u32 = 1721001070
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f098() -> i64 {
+    val b: u32 = 3177929577
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}
+fn p_f099() -> i64 {
+    val b: u32 = 2128894392
+    val x: f32 = f32.from_bits(b)
+    val s: String = x.to_string()
+    return s.hash().as<i64>() * 100 + s.len().as<i64>()
+}

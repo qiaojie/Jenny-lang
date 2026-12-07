@@ -1,9 +1,11 @@
 #!/bin/bash
 C=$1; F=$2; shift 2
+H=$(cd "$(dirname "$0")" && pwd)
+mkdir -p /tmp/acc_c99
 fns=$(grep -oE '^fn (p_[a-z0-9_]+)\(\)' "$F" | sed -E 's/^fn (p_[a-z0-9_]+)\(\)/\1/')
 cd $C
 node src/jenny.ts check "$F" "$@" >/tmp/acc_c99/check.out 2>&1 || { echo "CHECK FAIL"; grep -E 'E[0-9]{4}' /tmp/acc_c99/check.out | head; exit 3; }
-node /tmp/acc_c99/h/jrt_vals.ts $C "$F" $fns > /tmp/acc_c99/jrt.out 2>&1
+node "$H/jrt_vals.ts" $C "$F" $fns > /tmp/acc_c99/jrt.out 2>&1
 : > /tmp/acc_c99/c99.out
 for f in $fns; do
   out=$(node src/jenny.ts run "$F" --backend=c99 --fn $f --rt-audit=alloc --cache-dir=/tmp/acc_c99/cache "$@" 2>&1); ec=$?

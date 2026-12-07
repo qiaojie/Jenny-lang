@@ -18,3 +18,12 @@ bash ../docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_probes/harness/diff
 
 - `pkg/`：多包（`Tapestry.toml` + 依赖 `dep`），jrt 侧用 `node src/jenny.ts run pkg/app.jn --fn <f>`。
 - `blueprint/`：`.jni` + `.jn` 配对，`node src/jenny.ts test blueprint/calc.jn --backend=js|c99`。
+
+## 复核轮新增（2026-12-07，报告 [`../2026-12-07_c99_2a_codegen_core_acceptance_rework.md`](../2026-12-07_c99_2a_codegen_core_acceptance_rework.md)）
+
+- `local/h13_rework.jn`：F1–F11 修法的邻近形态（泛型静态构造 `W.make`、不相交特化、`T.mk()`、括号负字面量、`-0.0`、循环 / 早退 / 故障中的 `own` 捕获闭包、混合可空元组、`Ordering` 穷尽匹配、循环内两次区间下标）。
+- `local/h14_float_fmt.jn`：100 个 f64 / f32 位模式（种子 20261207 随机 + 次正规 / 极值 / NaN / ±inf / -0 等特例）的 `to_string`，返回 `hash * 100 + len`；建议用 `--all` 一次跑完。
+- `local/h15_boolopt.jn`、`local/h16_bomain.jn`、`local/h17_niche.jn`：`bool?` 空位哨兵。对比 `--release`（clang -O2）与 `--sanitize=undefined`，可复现 R1。
+- `local/h18_gm.jn`：泛型方法的两种实例化、关联常量。
+
+`harness/diff.sh` 已改为按脚本所在目录定位 `jrt_vals.ts`（首轮写死了 `/tmp` 路径）。
