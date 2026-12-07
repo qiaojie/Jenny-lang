@@ -43,7 +43,7 @@ import {
   BUILTIN_HOSTS,
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
-import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
+import { assocTraitLookup, pickProvider, implInstOf, variantOwnerTypeName } from "./decl_index.ts";
 import { expandTypeAlias, knownName, writeCallInst, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, writeCtorInst, reportUndetInst, retUsesUndet, isBareUndetParam, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
@@ -642,16 +642,16 @@ export const sigOf = (
         if (ownerTps.length === 0) {
             return {
             params: payload,
-            ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[]], span: e.span } as TypeExpr,
+            ret: variantOwnerTypeName(v, [], e.span),
           };
         }
         // §10.7 第 2 项（R5-B5）：变体实参按统一实例化——期望类型优先（`O.S(1)` 进 `O<u8>` 字面量按 u8 定向），
         // 部分推出只填对应形参位（`Q<A,C>` 的 `Q.X(true)` 进 `Q<i64,bool>` 由期望类型全绑）
-        const ownerPat: TypeExpr = {
-          kind: "TypeName", path: [v.ownerName],
-          segArgs: [ownerTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
-          span: e.span,
-        } as TypeExpr;
+        const ownerPat: TypeExpr = variantOwnerTypeName(
+          v,
+          ownerTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr)),
+          e.span,
+        );
           const argInfo = callArgTys(dc, e.args, env);
           const inst = instantiateSig(dc, 
             e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
@@ -669,7 +669,7 @@ export const sigOf = (
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
           params: payload.map((p) => (isBareUndetParam(p, ownerTps, inst.undet) ? OPAQUE : substTypeParams(p, ownerTps, resolved, projLookup))),
-          ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[...resolved]], span: e.span } as TypeExpr,
+          ret: variantOwnerTypeName(v, resolved, e.span),
           ...(hasUndet ? { hasUndet: true } : {}),
           ...(retHasUndet ? { retHasUndet: true } : {}),
         };

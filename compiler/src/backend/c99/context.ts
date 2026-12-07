@@ -804,13 +804,14 @@ export class C99CodegenCtx {
       this.loweredGc = null;
     }
 
-    // 4. 同步将所有 mono 收集到的布局预灌入 layoutRegistry 并建索引
+    // 4. 同步将所有 mono 收集到的布局预灌入 layoutRegistry 并建索引（保留前端 declKey 身份）
     for (const s of this.mono.structs) {
       const args = s.typeArgs;
       const t: TypeName = {
         kind: "TypeName",
         path: [s.declName],
         segArgs: [args],
+        ...(s.declKey !== undefined ? { declKey: s.declKey, declSegs: 1 } : {}),
         span: s.decl.span,
       };
       this.layoutRegistry.lower(t);
@@ -820,6 +821,7 @@ export class C99CodegenCtx {
         kind: "TypeName",
         path: [e.declName],
         segArgs: [e.typeArgs],
+        ...(e.declKey !== undefined ? { declKey: e.declKey, declSegs: 1 } : {}),
         span: e.decl.span,
       };
       this.layoutRegistry.lower(t);

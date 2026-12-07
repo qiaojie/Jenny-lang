@@ -1,7 +1,7 @@
 // decl_check/check.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { BUILTIN_FUNCS, BUILTIN_METHODS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
-import { pickProvider } from "./decl_index.ts";
+import { pickProvider, variantOwnerTypeName } from "./decl_index.ts";
 import { hasDiagAt } from "./post_inst.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
 import {
@@ -473,17 +473,17 @@ export function leafCompat(
       const vi = dc.in.idx.variants.get(`${hostNameOf(dc, e.target)}.${e.name}`);
     const vTps = vi !== undefined && vi.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
     if (vi !== undefined && vTps.length > 0 && vi.variant.tuplePayload === null && vi.variant.recordPayload === null) {
-      const ownerPat: TypeExpr = {
-        kind: "TypeName", path: [vi.ownerName],
-        segArgs: [vTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
-        span: e.span,
-      };
+      const ownerPat: TypeExpr = variantOwnerTypeName(
+        vi,
+        vTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr)),
+        e.span,
+      );
       const vInst = instantiateSig(dc, e.span, `${vi.ownerName}.${e.name}`, vTps, undefined, [], [], ownerPat, okWant(dc, want));
       const resolved = vInst.args;
       if (!reportUndetInst(dc, e, vInst.undet)) {
         writeCtorInst(e, resolved);
       }
-      act = { kind: "TypeName", path: [vi.ownerName], segArgs: [[...resolved]], span: e.span };
+      act = variantOwnerTypeName(vi, resolved, e.span);
     }
   }
   // 单趟调用表达式按期望类型定型——复用 checkNode 传入的 preSig，不再二次调用 sigOf；
@@ -1909,11 +1909,11 @@ export function checkRulesAt(
         const variantInst = (() => {
           if (vInfo === null || vInfo === undefined || vOwnerTps.length === 0) return null;
           const payload = vInfo.variant.recordPayload ?? [];
-          const ownerPat: TypeExpr = {
-            kind: "TypeName", path: [vInfo.ownerName],
-            segArgs: [vOwnerTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
-            span: e.span,
-          } as TypeExpr;
+          const ownerPat: TypeExpr = variantOwnerTypeName(
+            vInfo,
+            vOwnerTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr)),
+            e.span,
+          );
           const headArgs = headTy?.segArgs[headTy.segArgs.length - 1] ?? [];
           const fieldExprs = e.init.kind === "FieldInits" ? e.init.items : [];
           return instantiateSig(dc, 
@@ -1945,7 +1945,7 @@ export function checkRulesAt(
           if (!reportUndetInst(dc, e, vUndet)) {
             writeCtorInst(e, variantInst.args);
             if (e.ty === undefined || tyHasOpaque(e.ty)) {
-              commitTy(dc, e, { kind: "TypeName", path: [vInfo.ownerName], segArgs: [[...variantInst.args]], span: h.span } as TypeExpr);
+              commitTy(dc, e, variantOwnerTypeName(vInfo, variantInst.args, h.span));
             }
           }
         }
@@ -2164,7 +2164,7 @@ export function checkRulesAt(
             const eargs = exp.segArgs[exp.segArgs.length - 1] ?? [];
             if (eargs.length === vTps.length && !reportUndetInst(dc, e, undetMaskOf(dc, eargs, vTps))) {
               writeCtorInst(e, eargs);
-              commitTy(dc, e, { kind: "TypeName", path: [v.ownerName], segArgs: [[...eargs]], span: e.span } as TypeExpr);
+              commitTy(dc, e, variantOwnerTypeName(v, eargs, e.span));
             }
           }
         }

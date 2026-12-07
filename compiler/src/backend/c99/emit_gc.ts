@@ -492,7 +492,7 @@ export function ensureGcTypeIdx(ctx: C99CodegenCtx, rawTy: TypeExpr, span?: Sour
     idx,
     key,
     typeName,
-    dropFnName: userDropWrap,
+    dropFnName: userDropWrap ?? nativeTeardownWrap,
     nativeTeardownFnName: nativeTeardownWrap,
     teardownFieldCount,
     teardownFieldFnName,
@@ -583,7 +583,7 @@ export function registerGcClosureEnvType(ctx: C99CodegenCtx, rec: ClosureRecord)
     idx,
     key,
     typeName: `gc_fn_env#${rec.id}`,
-    dropFnName: null,
+    dropFnName: nativeTeardownWrap,
     nativeTeardownFnName: nativeTeardownWrap,
     teardownFieldCount: 0,
     teardownFieldFnName: null,
@@ -670,7 +670,7 @@ export function emitGcCompRootLinkIfTracked(
   hostTy: TypeExpr,
   hostKind: "JN_GC_HOST_STACK_LOCAL" | "JN_GC_HOST_STACK_PARAM" | "JN_GC_HOST_STACK_TEMP" | "JN_GC_HOST_STACK_CLOSURE_ENV",
   siteLit: string,
-): string | null {
+): { readonly fieldName: string; readonly accessExpr: string; readonly aliveFlagExpr: string } | null {
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3) return null;
   const fn = ctx.activeFn;
   if (fn === null || !typeMayContainStrongGc(ctx, hostTy)) return null;
@@ -683,9 +683,11 @@ export function emitGcCompRootLinkIfTracked(
   const slot = ctx.allocCustomFrameSlot(`cr_${localName}`, "jn_gc_comp_root_t", "__jn_gc_comp_cleanup", hostKind === "JN_GC_HOST_STACK_TEMP");
   ctx.emitLine(`__jn_gc_comp_link(&(${slot.accessExpr}), (void*)(${hostAddrExpr}), (int32_t)${typeIdx}, ${hostKind}, ${cStringLiteral(localName)}, ${siteLit});`);
   ctx.emitLine(`${slot.aliveFlagExpr} = true;`);
-  fn.gcCompRootSlots.set(localName, slot.aliveFlagExpr);
+  if (hostKind !== "JN_GC_HOST_STACK_TEMP") {
+    fn.gcCompRootSlots.set(localName, slot.aliveFlagExpr);
+  }
   fn.gcCompRootFieldNames.push(slot.fieldName);
-  return slot.fieldName;
+  return { fieldName: slot.fieldName, accessExpr: slot.accessExpr, aliveFlagExpr: slot.aliveFlagExpr };
 }
 
 /** 在 MODE == 3 下提前摘除某局部绑定的复合根（如 own 移出 / drop / 覆写） */

@@ -44,7 +44,24 @@ export interface VariantInfo {
   readonly owner: EnumDecl | ErrorDecl;
   /** 属主类型的唯一名（`owner.name` 是声明名；同名异源的属主靠它区分，合成属主类型名节点时用它） */
   readonly ownerName: string;
+  /** 属主类型的声明身份键（用户 enum/error 跨模块合成属主 TypeName 时携带，与结构体构造同口径） */
+  readonly ownerDeclKey?: string;
   readonly variant: VariantDecl;
+}
+
+/** 从 VariantInfo 合成带声明身份键的属主 TypeName（统一 unit / tuple / record 变体构造定型） */
+export function variantOwnerTypeName(
+  vi: VariantInfo,
+  args: readonly TypeExpr[],
+  span: SourceSpan,
+): TypeName {
+  return {
+    kind: "TypeName",
+    path: [vi.ownerName],
+    segArgs: [[...args]],
+    ...(vi.ownerDeclKey !== undefined ? { declKey: vi.ownerDeclKey, declSegs: 1 } : {}),
+    span,
+  };
 }
 
 export interface DeclIndex {
@@ -222,13 +239,15 @@ export function buildIndex(
           if (m.kind === "ConstDecl") idx.constDecls.set(`${un}.${m.name}`, m);
         }
       } else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
-        const un = U(f, d.name);
+        const dk = declKeyOfDecl(modKeyOf(f), d.name);
+        const ownerDeclKey = dk.includes(":") ? dk : undefined;
+        const un = unameOfKey(dk);
         idx.enums.set(un, d);
         if (d.kind === "EnumDecl") idx.onlyEnums.set(un, d);
         else idx.errors.set(un, d);
         for (const v of d.variants) {
-          idx.variants.set(`${un}.${v.name}`, { owner: d, ownerName: un, variant: v });
-          if (!idx.variants.has(v.name)) idx.variants.set(v.name, { owner: d, ownerName: un, variant: v });
+          idx.variants.set(`${un}.${v.name}`, { owner: d, ownerName: un, ownerDeclKey, variant: v });
+          if (!idx.variants.has(v.name)) idx.variants.set(v.name, { owner: d, ownerName: un, ownerDeclKey, variant: v });
         }
       } else if (d.kind === "TraitDecl") {
         idx.traits.set(U(f, d.name), d);

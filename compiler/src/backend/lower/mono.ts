@@ -80,6 +80,7 @@ export interface MonoStructInst {
   readonly key: string;
   readonly mangledName: string;
   readonly declName: string;
+  readonly declKey?: string;
   readonly decl: StructDecl;
   readonly typeArgs: readonly TypeExpr[];
   readonly layout: CLayoutDesc;
@@ -89,6 +90,7 @@ export interface MonoEnumInst {
   readonly key: string;
   readonly mangledName: string;
   readonly declName: string;
+  readonly declKey?: string;
   readonly decl: EnumDecl;
   readonly typeArgs: readonly TypeExpr[];
   readonly layout: CLayoutDesc;
@@ -527,7 +529,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               name: declName,
               monoTypeArgs: argKeys,
             });
-            structMap.set(key, { key, mangledName, declName, decl: st, typeArgs: args, layout });
+            structMap.set(key, { key, mangledName, declName, declKey: t.declKey, decl: st, typeArgs: args, layout });
             const env = new Map<string, TypeExpr>();
             st.typeParams.forEach((tp, i) => {
               if (args[i] !== undefined) env.set(tp.name, args[i]!);
@@ -556,7 +558,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               name: declName,
               monoTypeArgs: argKeys,
             });
-            enumMap.set(key, { key, mangledName, declName, decl: en, typeArgs: args, layout });
+            enumMap.set(key, { key, mangledName, declName, declKey: t.declKey, decl: en, typeArgs: args, layout });
             const env = new Map<string, TypeExpr>();
             en.typeParams.forEach((tp, i) => {
               if (args[i] !== undefined) env.set(tp.name, args[i]!);
@@ -965,9 +967,11 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           chain: [`assert@${it.span.startLine}`],
         });
       } else if (includePub && it.kind === "StructDecl" && it.vis === "pub" && it.typeParams.length === 0) {
-        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], span: it.span }, new Set());
+        const dk = declKeyOfDecl(modKeyIn(file, headKey), it.name);
+        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], ...(dk.includes(":") ? { declKey: dk, declSegs: 1 } : {}), span: it.span }, new Set());
       } else if (includePub && it.kind === "EnumDecl" && it.vis === "pub" && it.typeParams.length === 0) {
-        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], span: it.span }, new Set());
+        const dk = declKeyOfDecl(modKeyIn(file, headKey), it.name);
+        recordTypeInstance({ kind: "TypeName", path: [it.name], segArgs: [[]], ...(dk.includes(":") ? { declKey: dk, declSegs: 1 } : {}), span: it.span }, new Set());
       }
     }
   }

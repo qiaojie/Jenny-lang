@@ -47,6 +47,7 @@ import {
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
+import { sharedValueType } from "../../sema/predicates.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   lowerParamAbi,
@@ -148,6 +149,9 @@ export interface EmittedVal {
   readonly addrExpr: string | null;
   /** 若该值直接来自某个具名拥有所有权的局部绑定，记录其 aliveFlagExpr */
   readonly sourceLocalAliveFlag: string | null;
+  /** 若该临时槽在 MODE=3 下挂接了 JN_GC_HOST_STACK_TEMP 复合根，记录其活标记与节点表达式（移主消费时同步摘链） */
+  readonly tempCompRootAliveFlag?: string | null;
+  readonly tempCompRootAccessExpr?: string | null;
 }
 
 const VOID_TY: TypeName = {
@@ -170,12 +174,17 @@ export function ownTempVal(ctx: C99CodegenCtx, expr: string, rawTy: TypeExpr, hi
     const slot = ctx.allocFrameSlot(hint, ty, dropAct, true);
     ctx.emitLine(`${slot.accessExpr} = ${expr};`);
     ctx.emitLine(`${slot.aliveFlagExpr} = true;`);
+    const cr = ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && typeMayContainStrongGc(ctx, ty)
+      ? emitGcCompRootLinkIfTracked(ctx, slot.fieldName, `&(${slot.accessExpr})`, ty, "JN_GC_HOST_STACK_TEMP", ctx.siteLit(ty.span))
+      : null;
     return {
       expr: slot.accessExpr,
       ty,
       tempAliveFlag: slot.aliveFlagExpr,
       addrExpr: `&(${slot.accessExpr})`,
       sourceLocalAliveFlag: null,
+      tempCompRootAliveFlag: cr?.aliveFlagExpr ?? null,
+      tempCompRootAccessExpr: cr?.accessExpr ?? null,
     };
   }
   const desc = ctx.lowerLayout(ty);
@@ -212,15 +221,23 @@ export function stripOuterParen(expr: string): string {
   return s;
 }
 
-/** 消费者接管一个值的所有权（失活其临时帧槽；若是从借用拷贝来的 String / gc 则按需 retain） */
+/** 消费者接管一个值的所有权（失活其临时帧槽并摘除临时复合根；借用/活局部的共享拷贝类型按 retain/clone 增持） */
 export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string {
   if (val.tempAliveFlag !== null) {
+    if (
+      val.tempCompRootAliveFlag !== null &&
+      val.tempCompRootAliveFlag !== undefined &&
+      val.tempCompRootAccessExpr !== null &&
+      val.tempCompRootAccessExpr !== undefined
+    ) {
+      ctx.emitLine(`if (${val.tempCompRootAliveFlag}) { ${val.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${val.tempCompRootAccessExpr}); }`);
+    }
     ctx.emitLine(`${val.tempAliveFlag} = false;`);
     return val.expr;
   }
-  if (val.sourceLocalAliveFlag !== null) {
-    // 裸读局部变量进入需要所有权的位置（如 String / gc 传给拥有位或返回），若未被 own 失活则按共享 RC retain
-    const t = ctx.substType(val.ty);
+  const t = ctx.substType(val.ty);
+  if (ctx.classifyDrop(t) !== "none" && sharedValueType(ctx.predIndex, t) === "yes") {
+    // 非临时槽的共享拷贝值（活局部绑定、借用形参、字段/下标读）进入需要所有权的位置，按共享 RC retain / 复合 clone 增持
     if (t.kind === "TypeName" && nomName(t) === "String") {
       const tmp = ctx.nextTmp("__sret_");
       ctx.emitLine(`jn_str_t ${tmp} = ${val.expr}; __jn_str_retain(${tmp});`);
@@ -234,7 +251,12 @@ export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string
       ctx.emitLine(`if (${rp} != NULL) (void)__jn_gc_retain_reason(${rp}, JN_GOLDEN_RETAIN_COPY, "<copy>");`);
       return tmp;
     }
-    return val.expr;
+    const cloneFn = ensureCloneFn(ctx, t);
+    const ptr = materializePtr(ctx, val, false);
+    const desc = ctx.lowerLayout(t);
+    const tmp = ctx.nextTmp("__cret_");
+    ctx.emitLine(`${desc.cTypeName} ${tmp} = ${cloneFn}(${ptr});`);
+    return tmp;
   }
   return val.expr;
 }
@@ -1258,8 +1280,10 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
 
   // 2. 类型名作为接收者的静态路径（标量常量、FaultCode、Ordering、无载荷枚举/错误变体、结构体关联常量）
   const staticPath = tryExtractStaticTypePath(e.target);
-  if (staticPath !== null) {
+  const isLocalShadowed = staticPath !== null && ctx.lookupLocal(staticPath[0]!) !== null;
+  if (staticPath !== null && !isLocalShadowed) {
     const headName = staticPath[staticPath.length - 1]!;
+    const targetDeclKey = exprDeclKeyOf(e.target);
     const scalarC = tryEmitScalarAssocConst(ctx, headName, e.name, resTy);
     if (scalarC !== null) {
       return { expr: scalarC, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
@@ -1272,13 +1296,13 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
       return { expr: `((uint8_t)${tag}u)`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
     }
     // 关联常量 Struct.CONST
-    const assocConst = (e.target.kind === "IdentExpr" && e.target.declKey !== undefined ? ctx.constDecls.get(`${unameOfKey(e.target.declKey)}.${e.name}`) : undefined)
+    const assocConst = (targetDeclKey !== undefined ? ctx.constDecls.get(`${unameOfKey(targetDeclKey)}.${e.name}`) : undefined)
       ?? ctx.constDecls.get(`${headName}.${e.name}`);
     if (assocConst !== undefined) {
       return emitExpr(ctx, assocConst.value, assocConst.type);
     }
     // 无载荷错误变体 ErrorType.Variant
-    const errKey = e.target.kind === "IdentExpr" && e.target.declKey !== undefined ? unameOfKey(e.target.declKey) : headName;
+    const errKey = targetDeclKey !== undefined ? unameOfKey(targetDeclKey) : headName;
     const errMeta = ctx.errorMetaByName.get(`${errKey}.${e.name}`) ?? ctx.errorMetaByName.get(`${headName}.${e.name}`);
     if (errMeta !== undefined) {
       return {
@@ -1289,16 +1313,20 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
         sourceLocalAliveFlag: null,
       };
     }
-    // 无载荷枚举变体 EnumType.Variant
-    if (resTy.kind === "TypeName" && ctx.enums.has(nomName(resTy))) {
-      const desc = ctx.lowerLayout(resTy);
+    // 无载荷枚举变体 EnumType.Variant（保留前端 declKey 身份）
+    const enumResTy: TypeExpr =
+      resTy.kind === "TypeName" && resTy.declKey === undefined && targetDeclKey !== undefined
+        ? { ...resTy, declKey: targetDeclKey, declSegs: resTy.path.length }
+        : resTy;
+    if (enumResTy.kind === "TypeName" && ctx.enums.has(nomName(enumResTy))) {
+      const desc = ctx.lowerLayout(enumResTy);
       const vl = desc.enumVariants?.find((v) => v.name === e.name);
       if (vl !== undefined) {
         const isStructEnum = desc.enumHasNonZstPayload === true || (desc.cTypeDef !== null && desc.cTypeDef.includes("struct"));
         if (!isStructEnum) {
-          return { expr: `((${desc.cTypeName})${vl.tagValue}u)`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+          return { expr: `((${desc.cTypeName})${vl.tagValue}u)`, ty: enumResTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
         }
-        return ownTempVal(ctx, `((${desc.cTypeName}){ .tag = ${vl.tagValue}u })`, resTy, "ev");
+        return ownTempVal(ctx, `((${desc.cTypeName}){ .tag = ${vl.tagValue}u })`, enumResTy, "ev");
       }
     }
   }
@@ -1364,6 +1392,11 @@ function emitFieldExpr(ctx: C99CodegenCtx, e: FieldExpr): EmittedVal {
   const exprStr = base.addrExpr !== null ? `((${base.addrExpr})->${cf.cFieldName})` : `((${base.expr}).${cf.cFieldName})`;
   const addrStr = base.addrExpr !== null ? `(&((${base.addrExpr})->${cf.cFieldName}))` : null;
   return { expr: exprStr, ty: resTy, tempAliveFlag: null, addrExpr: addrStr, sourceLocalAliveFlag: null };
+}
+
+function exprDeclKeyOf(e: Expr): string | undefined {
+  if (e.kind === "IdentExpr" || e.kind === "FieldExpr") return e.declKey;
+  return undefined;
 }
 
 function tryExtractStaticTypePath(e: Expr): string[] | null {
@@ -2095,19 +2128,23 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
     return emitErrorRecordConstruct(ctx, meta, e.init, resTy, e.span);
   }
 
-  // 3b. 枚举记录变体
-  if (resTy.kind === "TypeName" && ctx.enums.has(nomName(resTy))) {
-    const en = ctx.enums.get(nomName(resTy))!;
+  // 3b. 枚举记录变体（保留前端 e.head.type.declKey 身份，确保跨模块与结构体同口径）
+  const enumRecTy: TypeExpr =
+    resTy.kind === "TypeName" && resTy.declKey === undefined && e.head.type.declKey !== undefined
+      ? { ...resTy, declKey: e.head.type.declKey, declSegs: resTy.path.length }
+      : resTy;
+  if (enumRecTy.kind === "TypeName" && ctx.enums.has(nomName(enumRecTy))) {
+    const en = ctx.enums.get(nomName(enumRecTy))!;
     const vName = headPath[headPath.length - 1]!;
     const vIdx = en.variants.findIndex((v) => v.name === vName);
-    const desc = ctx.lowerLayout(resTy);
+    const desc = ctx.lowerLayout(enumRecTy);
     const vl = desc.enumVariants?.[vIdx];
     if (vIdx < 0 || vl === undefined) {
       throw new C99CodegenError("ENUM_VARIANT_NOT_FOUND", `找不到枚举变体：${vName}`, e.span);
     }
     const vDecl = en.variants[vIdx]!;
     const env = new Map<string, TypeExpr>();
-    const args = lastTypeArgs(resTy);
+    const args = lastTypeArgs(enumRecTy);
     en.typeParams.forEach((tp, i) => { if (args[i] !== undefined) env.set(tp.name, args[i]!); });
     const fieldVals = new Map<string, EmittedVal>();
     if (e.init.kind === "FieldInits") {
@@ -2128,7 +2165,7 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
         ctx.emitLine(`${tmp}.u.${vl.cVariantName}.${cf.cFieldName} = ${owned};`);
       }
     }
-    return ownTempVal(ctx, tmp, resTy, "evr");
+    return ownTempVal(ctx, tmp, enumRecTy, "evr");
   }
 
   // 3c. 结构体构造（支持字段默认值、部分构造回滚、结构体 invariant 契约检查）
@@ -2697,19 +2734,24 @@ function emitCallExpr(ctx: C99CodegenCtx, e: CallExpr): EmittedVal {
         return ownTempVal(ctx, tmp, resTy, "sput");
       }
 
+      const targetDeclKey = exprDeclKeyOf(targetExpr);
       // 错误元组变体构造 E.V(...)
-      const errKey = targetExpr.kind === "IdentExpr" && targetExpr.declKey !== undefined ? unameOfKey(targetExpr.declKey) : headShort;
+      const errKey = targetDeclKey !== undefined ? unameOfKey(targetDeclKey) : headShort;
       const errMeta = ctx.errorMetaByName.get(`${errKey}.${fieldName}`) ?? ctx.errorMetaByName.get(`${headShort}.${fieldName}`);
       if (errMeta !== undefined) {
         return emitErrorTupleConstruct(ctx, errMeta, e.args, resTy, e.span);
       }
 
-      // 枚举元组变体构造 Enum.V(...)
-      if (resTy.kind === "TypeName" && ctx.enums.has(nomName(resTy))) {
-        const en = ctx.enums.get(nomName(resTy))!;
+      // 枚举元组变体构造 Enum.V(...)（保留前端 declKey 身份）
+      const enumTupTy: TypeExpr =
+        resTy.kind === "TypeName" && resTy.declKey === undefined && targetDeclKey !== undefined
+          ? { ...resTy, declKey: targetDeclKey, declSegs: resTy.path.length }
+          : resTy;
+      if (enumTupTy.kind === "TypeName" && ctx.enums.has(nomName(enumTupTy))) {
+        const en = ctx.enums.get(nomName(enumTupTy))!;
         const vIdx = en.variants.findIndex((v) => v.name === fieldName);
         if (vIdx >= 0) {
-          return emitEnumTupleConstruct(ctx, en, vIdx, resTy, e.args, e.span);
+          return emitEnumTupleConstruct(ctx, en, vIdx, enumTupTy, e.args, e.span);
         }
       }
 
@@ -2717,7 +2759,7 @@ function emitCallExpr(ctx: C99CodegenCtx, e: CallExpr): EmittedVal {
       const subImplArgs = (e.inst?.call?.implArgs ?? []).map((t) => ctx.substType(t));
       const hostTy: TypeExpr = e.inst?.call?.recvTy !== undefined && e.inst.call.recvTy !== null
         ? ctx.substType(e.inst.call.recvTy)
-        : { kind: "TypeName", path: staticPath, segArgs: staticPath.map((_, i) => (i === staticPath.length - 1 ? subImplArgs : [])), declKey: targetExpr.kind === "IdentExpr" ? targetExpr.declKey : undefined, span: targetExpr.span };
+        : { kind: "TypeName", path: staticPath, segArgs: staticPath.map((_, i) => (i === staticPath.length - 1 ? subImplArgs : [])), declKey: targetDeclKey, span: targetExpr.span };
 
       const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, subImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
       if (userStatic !== null) {
