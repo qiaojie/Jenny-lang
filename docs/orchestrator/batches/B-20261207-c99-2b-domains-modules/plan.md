@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -29,7 +29,7 @@
 | P06 | T-20261207-c99-2b-domains-modules | 第 2 轮返工复核（a2b19937）结论：待用户裁定。  上一轮的两项返工 RR1 和 RR2 都已落实： - RW0：C99-2b 第 2 轮返工复核。上一 | 高 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P07 | T-20261207-c99-2b-domains-modules | agy 回执无法解析：阶段 DESIGNING 里 agy 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 | P08 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 要求设计卡有“## 待用户裁定项”一节，但没说同一任务日志里追加 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
-| P09 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径， | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P09 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】Q1 决策单记下的去向是“DESIGNING（设计 .jni 蓝图）”，而按提示词口径， | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -190,6 +190,18 @@
 - **做了什么**：已按 Q1=A 结构方案和第 0 步验收补充完成全部编码、对拍矩阵与自证，代码提交 0af80d1b 已通过主控全量验证（49 项回归全绿、0 预测外影响），文档与台账收口提交为 ca71613f。本次彻底用单一穷尽索引替代了 C99 后端原有的散落影子表，补齐了多实参临时 GC 根、复合返回值跨析构钩子保根和全量安全点审计，并加上编译期与运行期双层防漏消费守卫；同时按规范分两路根治了 D402 可空模式双释放（普通模式对共享类型独立增持保活宿主，own 模式统一失活宿主并清零根），连同顺带查出的三处同源生命周期隐患一并修掉，33 项验收留出探针与 13 项守卫/撤回变异全部通过，现提交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 43m57s · 测试耗时 6m11s · Token 517.8k（in 376.5k / out 141.3k / think 40.7k / cache 38.93M） · 7 轮
 - **相关产出**：提交 `ca71613f` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 21：预检前自动对齐最新基准（零冲突）（2026-12-08 01:15:36 +09:00）
+
+- **做了什么**：最新基准 develop（04e81ee7）已无冲突并入任务分支（788148f2），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `788148f2`
+
+#### 步骤 22：主控预检与全量回归（2026-12-08 01:20:13 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2b-domains-modules。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m34s
+- **相关产出**：提交 `788148f2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -197,8 +209,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 5h4m（Agent 4h8m + 测试 55m56s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 5h8m（Agent 4h8m + 测试 1h0m）
 - **累计 Token 与费用**：agy 4.51M · claude 37.49M ($17.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项（共 17 项）**：
