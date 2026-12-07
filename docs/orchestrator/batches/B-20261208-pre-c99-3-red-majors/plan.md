@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
+| T-20261208-pre-c99-3-red-majors | C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261208-pre-c99-3-red-majors | [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [流水](runs/T-20261208-pre-c99-3-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -82,6 +82,12 @@
 - **做了什么**：实施方按上一轮意见把漏掉的 5 处代码全部补进了方案：关联常量、常量校验、jrt 的 Arena 检查消除、GC 环分析和签名摘要，现在都会先展开别名、再按真实类型处理。jrt 的 Arena 检查消除模块不能引用语义层代码，这一点改为复用已有的回调，拿不准时一律不消除检查。我核对了这几处说法，与代码一致，可以进入编码。还有一个提醒：方案把“哪些 == 比较可能执行用户代码”的判断收窄了，以减少无谓开销；我要求遇到信息不全的情况一律按“可能执行”保守处理，免得收窄后漏登记 GC 根。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 48s · 测试耗时 0s · Token 839.0k（in 10 / out 4.2k / think 1.6k / cache 781.4k） · $0.67 · 6 轮
 - **相关产出**：提交 `62eb749b` · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
+
+#### 步骤 5：编码与自检（2026-12-08 04:15:54 +09:00）
+
+- **做了什么**：完成 T-20261208-pre-c99-3-red-majors 四项红牌与用户算符闭环（D404/D406/D405/D396 全部 4×根本解决、0 临时措施）：(1) D404 在 C99 consumeValOwnership 单一入口失活非 SharedValue 活局部并清零 GC 根，同源收口 ??/?/catch 解包、ToHeapDyn、emitBlock outerSlot 复合根与 never 尾返；(2) D406 在 backend/lower/gc_guards.ts 抽离闭世界 collectManualEqOrdTypes + 失败关闭 typeMayHaveUserEqOrOrd 共用入口，覆盖 ==/!=/[]/[]=/op= 安全点与 IndexExpr call_arg_read 守卫（JS/C99 双侧消费）；(3) D405 在 mono.ts 新增 MonoProgram.operatorFns 经 core/operator_attr.ts 单源收集全 14 串 / 15 形态与 impl Eq/Ord（含复合字段递归），C99 删 binaryOpMethodName 改经 tryFindMonoOperator/findMonoOperator 失败关闭分派并补全 != 取反、[]=、只读 self op=、自动脱壳与 KA/KB 守卫；(4) D396 按用户方案 A1 经 sema/type_subst.ts resolveImplTargetType 全流水线 16 处 + arena_elide 回调复用与 FC-19 失败关闭收口，并同步 R03 §1.1 与 R15 E0513/E0516。提交 033ccf36 通过 node tools/orchestrator.ts verify（regress 49/49、catalog 一致、impact_scan 0 预测外变化、patch_census S=79(+1) F=29 T=5 R=243 W=123(+1) K=47 G=12）、spec_corpus --cross-check 3211×5+16 差异 0、fuzz seed 503446000（n=3000）0/0 健全性缺陷、RW11/RW12/D04–D13 全探针通过及 6/6 撤回变异杀伤；文档与台账已于 b08bcf25 收口并过 preflight 全项，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 49m15s · 测试耗时 11m19s · Token 933.0k（in 729.2k / out 203.8k / think 57.7k / cache 54.37M） · 3 轮
+- **相关产出**：提交 `b08bcf25` · [docs/log/tasks/T-20261208-pre-c99-3-red-majors.md](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [docs/handoff/T-20261208-pre-c99-3-red-majors.md](../../../handoff/T-20261208-pre-c99-3-red-majors.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,11 +95,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-pre-c99-3-red-majors · C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 28m18s（Agent 28m18s + 测试 0s）
-- **累计 Token 与费用**：agy 590.3k · claude 4.01M ($2.83)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h28m（Agent 1h17m + 测试 11m19s）
+- **累计 Token 与费用**：agy 1.52M · claude 4.01M ($2.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-pre-c99-3-red-majors.md) · [交接单](../../../handoff/T-20261208-pre-c99-3-red-majors.md) · [详细流水](runs/T-20261208-pre-c99-3-red-majors.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - library/archive/v2.0_std/core/error.jn 在 impact_scan 中总错由 123 降至 122（已在 impact-predict expected_other_change 登记）：因 decl_index.ts knownHead 补齐 NOMINAL_BUILTIN_TYPES，impl AnyError 不再与 E0513 叠报冗余 E0516。
+  - D396 保留 NOMINAL_BUILTIN_TYPES（如 SlotBuf，H38_user_named_slotbuf_reserved.jn）无条件报 E0513，对非保留内建宿主名允许模块内用户自定义同名类型（如 h05_arena_names_five_dims/acme/mod.jn 的 pub struct BumpArena 与 library/builtin/domains.jni 自声明），确保全仓 8557 文件零误伤。
+  - 同源修复两处与主任务直连的底层缺口：(a) C99 emitReturnStmt 遇到 never 尾表达式（如 if flag { return a } else { return b }）不再生成 /*void*/0 赋值编译错误；(b) backend/js/gen.ts staticPath 对数组长度常量位 [S.K]i64 补齐唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】任务日志 §2.1 给的检索口径（grep '"ImplDecl"'，排除生成物后 23 个文件）与 §2.2 触点矩阵对不上：矩阵只覆盖约 15 个文件，其余文件缺少“不改，因为…”的逐条结论；验收线只能按同一口径自己重扫逐个比对，才发现漏掉 5 个按宿主名建键的消费点。
 <!-- ORCH:END:human_summary -->

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261208-pre-c99-3-red-majors.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261208-pre-c99-3-red-majors
-- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：62eb749b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 28m18s（Agent 28m18s + 测试 0s）；消耗：agy 590.3k · claude 4.01M ($2.83)
+- 工作分支：orch/T-20261208-pre-c99-3-red-majors；最新提交：a59b8fec
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h28m（Agent 1h17m + 测试 11m19s）；消耗：agy 1.52M · claude 4.01M ($2.83)
 
 ## 状态迁移
 
@@ -18,10 +18,18 @@
 | 2026-12-08 03:09:02 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-12-08 03:14:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 5f6f2af0 并推送 |
 | 2026-12-08 03:15:16 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-08 04:15:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b08bcf25 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m41s · regress 4m57s · regress --catalog 0s；合计 6m38s
+- verify：通过 @033ccf36（第 3 次，397.9s；regress 49/49）
+
+## 任务告知与需留意事项
+
+- library/archive/v2.0_std/core/error.jn 在 impact_scan 中总错由 123 降至 122（已在 impact-predict expected_other_change 登记）：因 decl_index.ts knownHead 补齐 NOMINAL_BUILTIN_TYPES，impl AnyError 不再与 E0513 叠报冗余 E0516。
+- D396 保留 NOMINAL_BUILTIN_TYPES（如 SlotBuf，H38_user_named_slotbuf_reserved.jn）无条件报 E0513，对非保留内建宿主名允许模块内用户自定义同名类型（如 h05_arena_names_five_dims/acme/mod.jn 的 pub struct BumpArena 与 library/builtin/domains.jni 自声明），确保全仓 8557 文件零误伤。
+- 同源修复两处与主任务直连的底层缺口：(a) C99 emitReturnStmt 遇到 never 尾表达式（如 if flag { return a } else { return b }）不再生成 /*void*/0 赋值编译错误；(b) backend/js/gen.ts staticPath 对数组长度常量位 [S.K]i64 补齐唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）。
 
 ## 流程摩擦
 
