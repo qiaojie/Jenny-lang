@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261207-c99-0-abi-lower | claude 撞上额度上限（You've hit your 5-hour limit · resets 1:10pm (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-0-abi-lower.md](issues/T-20261207-c99-0-abi-lower.md) | — |
-| P02 | T-20261207-c99-0-abi-lower | 验收线退回：type_id.ts：evalLayout 的结构体分支直接取 evalStructLayoutDetail 的 {size, align}，枚举分 | 中 | 待处理 | [issues/T-20261207-c99-0-abi-lower.md](issues/T-20261207-c99-0-abi-lower.md) | — |
+| P02 | T-20261207-c99-0-abi-lower | 验收线退回：type_id.ts：evalLayout 的结构体分支直接取 evalStructLayoutDetail 的 {size, align}，枚举分 | 中 | 已处理 | [issues/T-20261207-c99-0-abi-lower.md](issues/T-20261207-c99-0-abi-lower.md) | — |
+| P03 | T-20261207-c99-0-abi-lower | preflight：任务 T-20261207-c99-0-abi-lower；基准 develop（merge-base 280bfdbd）→ HEAD 1b | 中 | 待处理 | [issues/T-20261207-c99-0-abi-lower.md](issues/T-20261207-c99-0-abi-lower.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +107,11 @@
 - **做了什么**：本轮返工彻底消除了类型布局计算里的两套平行公式：结构体和枚举的尺寸计算现在统一走同一套明细原语，删掉了冗余副本，并在回归测试里为顺带消除的基线漏报 D397 补齐了端到端和单元测试锁，同时把两处语义变化如实补写进了任务日志。全量回归 49 项、语料影响扫描零变化和双 C 编译器 32/64 位校验都已通过，现提交独立复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m35s · 测试耗时 7m37s · Token 376.5k（in 352.1k / out 24.4k / think 8.0k / cache 4.91M） · 3 轮
 - **相关产出**：提交 `a9452f8c` · [docs/log/tasks/T-20261207-c99-0-abi-lower.md](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+
+#### 步骤 9：主控预检未通过（2026-12-07 13:32:12 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,8 +119,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h41m（Agent 1h16m + 测试 25m20s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h41m（Agent 1h16m + 测试 25m34s）
 - **累计 Token 与费用**：agy 1.50M · claude 12.75M ($8.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
 - **需你留意的任务事项（共 7 项）**：
