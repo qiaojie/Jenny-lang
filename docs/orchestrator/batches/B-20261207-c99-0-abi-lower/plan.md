@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -112,6 +112,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-07 13:33:26 +09:00）
+
+- **做了什么**：把交接单里返工完成情况汇总调整到验收结论之后的末尾位置并提交，重跑预检全部 9 项都已通过，工作区干净且沿用返工提交的全量 49 项回归和零影响扫描结果，现可继续进入预检与独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m10s · 测试耗时 0s · Token 22.8k（in 18.2k / out 4.6k / think 688 / cache 1.73M） · 4 轮
+- **相关产出**：提交 `a55664d4` · [docs/log/tasks/T-20261207-c99-0-abi-lower.md](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,9 +125,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h41m（Agent 1h16m + 测试 25m34s）
-- **累计 Token 与费用**：agy 1.50M · claude 12.75M ($8.44)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h42m（Agent 1h17m + 测试 25m34s）
+- **累计 Token 与费用**：agy 1.53M · claude 12.75M ($8.44)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
 - **需你留意的任务事项（共 7 项）**：
   - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，严格按现行 R04 §2 / R08 §2.6 / placeCanEscape 与核对确认项 1 将 AnyError 与含节点载荷具名 error 归 caller_place 传 const jn_error_t*，无节点载荷 TrivialCopy error 归 callee_copy，留待后续提案勘误）。
