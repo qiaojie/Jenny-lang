@@ -20,6 +20,7 @@ import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
+import { resolveImplTargetType } from "../../sema/type_subst.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
@@ -1299,11 +1300,9 @@ function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
   });
 }
 
-/** impl 目标模式（P-24）：forType ?? 裸 target 的完整核心类型（形参名=变量位） */
+/** impl 目标模式（P-24 + D396 方案 A1）：经唯一入口 resolveImplTargetType 展开别名后的完整核心类型 */
 function implTarget(d: ImplDecl): CoreType {
-  const t =
-    d.forType ??
-    ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, span: d.target.span, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+  const t = resolveImplTargetType(d, typeAliases);
   return coreType(t) ?? unknown();
 }
 
@@ -1335,8 +1334,7 @@ function serCore(t: CoreType): string {
 }
 
 function implOwner(d: ImplDecl): string | null {
-  if (d.forType !== null) return typeNameOf(d.forType);
-  return nomName(d.target);
+  return typeNameOf(resolveImplTargetType(d, typeAliases));
 }
 
 interface SigTables {
@@ -1604,7 +1602,7 @@ export function buildBorrowCfg(
           const implId = coreImplId(traitName, target, item, boundCtx);
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
-          const selfAst = item.forType ?? item.target;
+          const selfAst = resolveImplTargetType(item, typeAliases);
           for (const m of item.members) {
             if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
@@ -1636,7 +1634,7 @@ export function buildBorrowCfg(
           matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
       );
       if (covered) continue;
-      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], ie.d.forType ?? ie.d.target, nomName(ie.d.target));
+      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, typeAliases), nomName(ie.d.target));
     }
   }
   const assocBounds = new Map<string, readonly string[]>();
@@ -1653,7 +1651,7 @@ export function buildBorrowCfg(
   for (const ie of implDecls) {
     if (ie.d.forType === null) continue;
     const traitKey = nomName(ie.d.target);
-    const selfAst = ie.d.forType;
+    const selfAst = resolveImplTargetType(ie.d, typeAliases);
     const prevAlias: typeof selfAlias = selfAlias;
     selfAlias = { core: ie.target, ast: selfAst, traitKey };
     try {
@@ -1695,7 +1693,7 @@ export function buildBorrowCfg(
         const target = implTarget(item);
         const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = coreImplId(traitName, target, item, boundCtx);
-        const selfAst = item.forType ?? item.target;
+        const selfAst = resolveImplTargetType(item, typeAliases);
         for (const m of item.members) {
           if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
         }

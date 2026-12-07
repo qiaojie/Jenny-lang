@@ -1,0 +1,9 @@
+```jenny_decl
+module m2
+pub struct V { pub x: i64 }
+impl V {
+  @operator("+") pub fn add(self, o: V) -> V
+  @operator("==") pub fn eq(self, o: V) -> bool
+  @operator("[]") pub fn at(self, i: isize) -> i64
+}
+```

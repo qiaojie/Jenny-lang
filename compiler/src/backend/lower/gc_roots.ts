@@ -41,9 +41,14 @@ import {
   hasTransitiveUserDrop as semaHasTransitiveUserDrop,
 } from "../../sema/drop_eff.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, resolveImplTargetType, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
+  collectManualEqOrdTypes,
   extractPatternBindings,
+  hasUserAssignOpInCtx,
+  hasUserBinaryOperatorInCtx,
+  hasUserIndexTargetInCtx,
+  hasUserUnaryOperatorInCtx,
   inferIterElemType,
   isStaticPathInCtx,
   resolveExprGcTyInCtx,
@@ -257,6 +262,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
   const fnPlans = new Map<FnPlanKey, FnShadowPlan>();
   const defaultMethodPlans = new Map<ImplDecl, Map<FnDecl, FnShadowPlan>>();
   const defaultMethodClosurePlans = new Map<ImplDecl, Map<Extract<Expr, { kind: "ClosureExpr" }>, FnShadowPlan>>();
+  const manualEqOrd = collectManualEqOrdTypes(input.files, input.traits, input.rawTypeAliases);
 
   type TypeScope = Map<string, TypeExpr | null>;
   type SlotScope = Map<string, RootSlotRef>;
@@ -466,17 +472,12 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           return true;
         }
         case "BinaryExpr": {
-          const lt = resolveExprGcTyInCtx(ctx, e.left);
-          const isUserOp = e.op !== "==" && e.op !== "!=" && lt !== null && lt.kind === "TypeName" &&
-            !SCALAR_NAMES.has(nomName(lt)) && (input.structs.has(nomName(lt)) || input.enums.has(nomName(lt)));
-          if (isUserOp) return true;
+          if (hasUserBinaryOperatorInCtx(ctx, e.left, e.right, e.op, manualEqOrd)) return true;
           return mayHitSafepoint(e.left) || mayHitSafepoint(e.right);
         }
         case "UnaryExpr": {
           const ot = resolveExprGcTyInCtx(ctx, e.operand);
-          const isUserOp = e.op !== "*" && ot !== null && ot.kind === "TypeName" &&
-            !SCALAR_NAMES.has(nomName(ot)) && (input.structs.has(nomName(ot)) || input.enums.has(nomName(ot)));
-          if (isUserOp) return true;
+          if (hasUserUnaryOperatorInCtx(ctx, ot, e.op)) return true;
           return mayHitSafepoint(e.operand);
         }
         case "ConstructExpr": {
@@ -493,8 +494,11 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         case "OptChainExpr":
         case "CastExpr":
           return mayHitSafepoint(e.target);
-        case "IndexExpr":
+        case "IndexExpr": {
+          const tt = resolveExprGcTyInCtx(ctx, e.target);
+          if (hasUserIndexTargetInCtx(ctx, tt)) return true;
           return mayHitSafepoint(e.target) || mayHitSafepoint(e.index);
+        }
         case "PropagateExpr":
         case "OwnExpr":
         case "OldExpr":
@@ -532,7 +536,12 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         case "AnnotatedStmt": return stmtMayHitSafepoint(s.stmt);
         case "ValStmt":
         case "VarStmt": return mayHitSafepoint(s.value);
-        case "AssignStmt": return mayHitSafepoint(s.value);
+        case "AssignStmt": {
+          const ua = hasUserAssignOpInCtx(ctx, s);
+          if (ua.hasUserAssignOp || ua.userIndexSegs.some(Boolean)) return true;
+          if (s.target.path.some((seg) => seg.kind === "PlaceCall" || (seg.kind === "index" && mayHitSafepoint(seg.index)))) return true;
+          return mayHitSafepoint(s.value);
+        }
         case "ExprStmt": return mayHitSafepoint(s.expr);
         case "ReturnStmt": return s.value !== null && mayHitSafepoint(s.value);
         case "RaiseStmt":
@@ -975,8 +984,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
 
         case "BinaryExpr": {
           const lt = resolveExprGcTyInCtx(ctx, e.left);
-          const isUserOp = e.op !== "==" && e.op !== "!=" && lt !== null && lt.kind === "TypeName" &&
-            !SCALAR_NAMES.has(nomName(lt)) && (input.structs.has(nomName(lt)) || input.enums.has(nomName(lt)));
+          const isUserOp = hasUserBinaryOperatorInCtx(ctx, e.left, e.right, e.op, manualEqOrd);
           if (isUserOp) {
             safepoints.push({ reason: "user_op", astNode: e, span: e.span, detail: `op ${e.op}` });
           }
@@ -995,14 +1003,15 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
 
         case "UnaryExpr": {
           const ot = resolveExprGcTyInCtx(ctx, e.operand);
-          const isUserOp = e.op !== "*" && ot !== null && ot.kind === "TypeName" &&
-            !SCALAR_NAMES.has(nomName(ot)) && (input.structs.has(nomName(ot)) || input.enums.has(nomName(ot)));
+          const isUserOp = hasUserUnaryOperatorInCtx(ctx, ot, e.op);
           if (isUserOp) {
             safepoints.push({ reason: "user_op", astNode: e, span: e.span, detail: `unary ${e.op}` });
           }
           const opLaterSp = hasLaterSafepoint || isUserOp;
           if (opLaterSp && e.op === "*" && !isPlaceAccessExpr(e.operand)) {
             ensureTempRoot(e.operand, "temp_host", ot);
+          } else if (isUserOp && !isNamedPlaceIdent(e.operand)) {
+            ensureTempRoot(e.operand, "temp_arg", ot);
           }
           walkExpr(e.operand, null, opLaterSp);
           break;
@@ -1019,12 +1028,21 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           walkExpr(e.target, null, hasLaterSafepoint);
           break;
         case "IndexExpr": {
-          const targetLaterSp = hasLaterSafepoint || mayHitSafepoint(e.index);
+          const tt = resolveExprGcTyInCtx(ctx, e.target);
+          const isUserIdx = hasUserIndexTargetInCtx(ctx, tt);
+          if (isUserIdx) {
+            safepoints.push({ reason: "user_op", astNode: e, span: e.span, detail: "op []" });
+          }
+          const targetLaterSp = hasLaterSafepoint || isUserIdx || mayHitSafepoint(e.index);
+          const indexLaterSp = hasLaterSafepoint || isUserIdx;
           if (targetLaterSp && !isPlaceAccessExpr(e.target)) {
-            ensureTempRoot(e.target, "temp_host", resolveExprGcTyInCtx(ctx, e.target));
+            ensureTempRoot(e.target, "temp_host", tt);
           }
           walkExpr(e.target, null, targetLaterSp);
-          walkExpr(e.index, null, hasLaterSafepoint);
+          if (indexLaterSp && !isNamedPlaceIdent(e.index)) {
+            ensureTempRoot(e.index, "temp_arg", resolveExprGcTyInCtx(ctx, e.index));
+          }
+          walkExpr(e.index, null, indexLaterSp);
           break;
         }
         case "PropagateExpr":
@@ -1135,15 +1153,22 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
           const isGcWrite = (input.guardSites.byNode.get(s) ?? []).some(
             (gs) => gs.kind === "write_checkpoint" && (ownerImpl === null ? gs.ownerImpl === undefined : gs.ownerImpl === ownerImpl),
           );
+          const ua = hasUserAssignOpInCtx(ctx, s);
+          const hasUserSegIdx = ua.userIndexSegs.some(Boolean);
+          if (ua.hasUserAssignOp || hasUserSegIdx) {
+            safepoints.push({ reason: "user_op", astNode: s, span: s.span, detail: `assign ${s.op}` });
+          }
           const hasPathSafepoint =
             isGcWrite ||
+            ua.hasUserAssignOp ||
+            hasUserSegIdx ||
             s.target.path.some((seg) => seg.kind === "PlaceCall" || (seg.kind === "index" && mayHitSafepoint(seg.index)));
           const targetOverwriteUserDrop =
             s.op === "=" &&
             s.target.path.length === 0 &&
             hasTransitiveUserDrop(ctx.lookupLocalType(s.target.base), input, implSelf);
           const valLaterSp = hasPathSafepoint || targetOverwriteUserDrop;
-          if (s.op === "=" && hasPathSafepoint) {
+          if (hasPathSafepoint) {
             ensureTempRoot(s.value, "temp_arg", resolveExprGcTyInCtx(ctx, s.value));
           }
           walkExpr(s.value, null, valLaterSp);
@@ -1153,7 +1178,16 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               const laterSegSp =
                 isGcWrite ||
                 targetOverwriteUserDrop ||
-                s.target.path.slice(si + 1).some((ns) => ns.kind === "PlaceCall" || (ns.kind === "index" && mayHitSafepoint(ns.index)));
+                ua.hasUserAssignOp ||
+                ua.userIndexSegs[si] === true ||
+                s.target.path.slice(si + 1).some((ns, offset) =>
+                  ns.kind === "PlaceCall" ||
+                  ua.userIndexSegs[si + 1 + offset] === true ||
+                  (ns.kind === "index" && mayHitSafepoint(ns.index)),
+                );
+              if (laterSegSp && !isNamedPlaceIdent(seg.index)) {
+                ensureTempRoot(seg.index, "temp_arg", resolveExprGcTyInCtx(ctx, seg.index));
+              }
               walkExpr(seg.index, null, laterSegSp);
             }
           }
@@ -1394,10 +1428,10 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         const plan = lowerUnit(it, it.name, it.params, it.ret?.type ?? null, it.body, null, it, [], null, [], false);
         fnPlans.set(it, plan);
       } else if (it.kind === "ImplDecl") {
-        const selfTy: TypeExpr = it.forType ?? it.target;
-        const ownerName = it.forType !== null && it.forType.kind === "TypeName"
-          ? nomName(it.forType)
-          : it.forType !== null && it.forType.kind === "TypeSlice"
+        const selfTy: TypeExpr = resolveImplTargetType(it, input.rawTypeAliases);
+        const ownerName = selfTy.kind === "TypeName"
+          ? nomName(selfTy)
+          : selfTy.kind === "TypeSlice"
             ? "[]"
             : nomName(it.target);
         const host = hostOfImpl(it);

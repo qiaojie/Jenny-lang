@@ -1,0 +1,11 @@
+// case: E0513-N15
+// spec: R03 §1.1 第 2 条、R15 E0513（D396 方案 A1：类型别名展开为 dyn Trait 写固有 impl 仅报 E0513，不叠 E0516）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+trait Tr { fn k(self) -> i64 }
+type DynT = dyn Tr
+impl DynT {
+  pub fn n(self) -> i64 { return 0 }
+}

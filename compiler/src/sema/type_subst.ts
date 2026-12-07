@@ -7,6 +7,7 @@
 import type {
   ErrorSpec,
   Expr,
+  ImplDecl,
   TypeAliasDecl,
   TypeExpr,
   TypeName,
@@ -18,10 +19,11 @@ export function expandAliasWithMap(
   t: TypeExpr,
   typeAliases: ReadonlyMap<string, TypeAliasDecl>,
   seen: ReadonlySet<string> = new Set(),
+  keyFn: (t: TypeName) => string = nomName,
 ): TypeExpr {
   const errSpec = (s: ErrorSpec): ErrorSpec => {
     const one = (n: TypeName): TypeName => {
-      const x = expandAliasWithMap(n, typeAliases, seen);
+      const x = expandAliasWithMap(n, typeAliases, seen, keyFn);
       return x.kind === "TypeName" ? x : n;
     };
     if (s.kind === "ErrorSingle") return { ...s, target: one(s.target) };
@@ -30,9 +32,9 @@ export function expandAliasWithMap(
   };
   switch (t.kind) {
     case "TypeName": {
-      const name = nomName(t);
+      const name = keyFn(t);
       // S5b0（S5 设计 §3.2）：全部路径段上的类型实参都展开，不只末段
-      const segArgs = t.segArgs.map((sa) => sa.map((a) => expandAliasWithMap(a, typeAliases, seen)));
+      const segArgs = t.segArgs.map((sa) => sa.map((a) => expandAliasWithMap(a, typeAliases, seen, keyFn)));
       const expandedArgs = segArgs[segArgs.length - 1] ?? [];
       // 别名按声明查：成员导入的 `AM`、模块限定的 `b.AM`、完整路径 `lib.b.AM` 指向同一个别名（写过身份的，路径全是“模块前缀 + 类型名”即是类型本身）
       const alias = t.path.length === 1 || (t.declKey !== undefined && t.declSegs === t.path.length) ? typeAliases.get(name) : undefined;
@@ -43,31 +45,31 @@ export function expandAliasWithMap(
         if (alias.typeParams.length > 0) {
           body = substTypeParamsStatic(body, alias.typeParams, expandedArgs);
         }
-        return expandAliasWithMap(body, typeAliases, nextSeen);
+        return expandAliasWithMap(body, typeAliases, nextSeen, keyFn);
       }
       if (segArgs.every((sa, i) => sa.every((a, j) => a === t.segArgs[i]![j]))) return t;
       return { ...t, segArgs };
     }
     case "TypeDyn": {
-      const target = expandAliasWithMap(t.target, typeAliases, seen);
+      const target = expandAliasWithMap(t.target, typeAliases, seen, keyFn);
       return target === t.target || target.kind !== "TypeName" ? t : { ...t, target };
     }
     case "TypeNullable":
-      return { ...t, inner: expandAliasWithMap(t.inner, typeAliases, seen) };
+      return { ...t, inner: expandAliasWithMap(t.inner, typeAliases, seen, keyFn) };
     case "TypeRef":
-      return { ...t, inner: expandAliasWithMap(t.inner, typeAliases, seen) };
+      return { ...t, inner: expandAliasWithMap(t.inner, typeAliases, seen, keyFn) };
     case "TypeArray":
     case "TypeSlice":
-      return { ...t, elem: expandAliasWithMap(t.elem, typeAliases, seen) };
+      return { ...t, elem: expandAliasWithMap(t.elem, typeAliases, seen, keyFn) };
     case "TypeTuple":
-      return { ...t, items: t.items.map((x) => expandAliasWithMap(x, typeAliases, seen)) };
+      return { ...t, items: t.items.map((x) => expandAliasWithMap(x, typeAliases, seen, keyFn)) };
     case "TypeResult":
-      return { ...t, ok: expandAliasWithMap(t.ok, typeAliases, seen), error: errSpec(t.error) };
+      return { ...t, ok: expandAliasWithMap(t.ok, typeAliases, seen, keyFn), error: errSpec(t.error) };
     case "TypeFn":
       return {
         ...t,
-        params: t.params.map((p) => expandAliasWithMap(p, typeAliases, seen)),
-        ret: { ...t.ret, type: expandAliasWithMap(t.ret.type, typeAliases, seen), error: t.ret.error === null ? null : errSpec(t.ret.error) },
+        params: t.params.map((p) => expandAliasWithMap(p, typeAliases, seen, keyFn)),
+        ret: { ...t.ret, type: expandAliasWithMap(t.ret.type, typeAliases, seen, keyFn), error: t.ret.error === null ? null : errSpec(t.ret.error) },
       };
     default:
       return t;
@@ -177,4 +179,18 @@ export function substTypeParamsStatic(
 export function intLitValue(raw: string): bigint | null {
   const s = raw.replace(/_/g, "");
   try { return BigInt(s); } catch { return null; }
+}
+
+/**
+ * 展开 `ImplDecl` 的目标类型（D396 方案 A1 / R03 §1.5 IT-1(f) 唯一真值入口）：
+ * 统一对 `d.forType ?? d.target` 展开类型别名（含多级别名、带参泛型别名与防环）。
+ */
+export function resolveImplTargetType(
+  d: Pick<ImplDecl, "target" | "forType">,
+  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
+  keyFn: (t: TypeName) => string = nomName,
+): TypeExpr {
+  const raw: TypeExpr = d.forType ?? d.target;
+  if (typeAliases.size === 0) return raw;
+  return expandAliasWithMap(raw, typeAliases, new Set(), keyFn);
 }

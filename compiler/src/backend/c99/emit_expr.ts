@@ -103,6 +103,7 @@ import {
   ensureOrdFn,
   lookupErrorVariantMeta,
   traitVTableStructName,
+  tryFindMonoOperator,
 } from "./emit_decl.ts";
 import {
   emitArenaPropagatedBorrow,
@@ -227,7 +228,7 @@ export function stripOuterParen(expr: string): string {
   return s;
 }
 
-/** 消费者接管一个值的所有权（失活其临时帧槽并摘除临时复合根；借用/活局部的共享拷贝类型按 retain/clone 增持） */
+/** 消费者接管一个值的所有权（失活其临时帧槽并摘除临时复合根；活局部独占资源失活原槽并清零影子根；共享拷贝类型按 retain/clone 增持） */
 export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string {
   if (val.tempAliveFlag !== null) {
     if (
@@ -245,27 +246,37 @@ export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string
     return val.expr;
   }
   const t = ctx.substType(val.ty);
-  if (ctx.classifyDrop(t) !== "none" && sharedValueType(ctx.predIndex, t) === "yes") {
-    // 非临时槽的共享拷贝值（活局部绑定、借用形参、字段/下标读）进入需要所有权的位置，按共享 RC retain / 复合 clone 增持
-    if (t.kind === "TypeName" && nomName(t) === "String") {
-      const tmp = ctx.nextTmp("__sret_");
-      ctx.emitLine(`jn_str_t ${tmp} = ${val.expr}; __jn_str_retain(${tmp});`);
-      return tmp;
-    }
-    if (t.kind === "TypeRef" && t.ctor === "gc" && !t.params.includes("weak")) {
+  if (ctx.classifyDrop(t) !== "none") {
+    if (sharedValueType(ctx.predIndex, t) === "yes") {
+      // 非临时槽的共享拷贝值（活局部绑定、借用形参、字段/下标读）进入需要所有权的位置，按共享 RC retain / 复合 clone 增持
+      if (t.kind === "TypeName" && nomName(t) === "String") {
+        const tmp = ctx.nextTmp("__sret_");
+        ctx.emitLine(`jn_str_t ${tmp} = ${val.expr}; __jn_str_retain(${tmp});`);
+        return tmp;
+      }
+      if (t.kind === "TypeRef" && t.ctor === "gc" && !t.params.includes("weak")) {
+        const desc = ctx.lowerLayout(t);
+        const tmp = ctx.nextTmp("__gret_");
+        ctx.emitLine(`${desc.cTypeName} ${tmp} = ${val.expr};`);
+        const rp = extractGcRawPtrExpr(ctx, tmp, t);
+        ctx.emitLine(`if (${rp} != NULL) (void)__jn_gc_retain_reason(${rp}, JN_GOLDEN_RETAIN_COPY, "<copy>");`);
+        return tmp;
+      }
+      const cloneFn = ensureCloneFn(ctx, t);
+      const ptr = materializePtr(ctx, val, false);
       const desc = ctx.lowerLayout(t);
-      const tmp = ctx.nextTmp("__gret_");
-      ctx.emitLine(`${desc.cTypeName} ${tmp} = ${val.expr};`);
-      const rp = extractGcRawPtrExpr(ctx, tmp, t);
-      ctx.emitLine(`if (${rp} != NULL) (void)__jn_gc_retain_reason(${rp}, JN_GOLDEN_RETAIN_COPY, "<copy>");`);
+      const tmp = ctx.nextTmp("__cret_");
+      ctx.emitLine(`${desc.cTypeName} ${tmp} = ${cloneFn}(${ptr});`);
       return tmp;
     }
-    const cloneFn = ensureCloneFn(ctx, t);
-    const ptr = materializePtr(ctx, val, false);
-    const desc = ctx.lowerLayout(t);
-    const tmp = ctx.nextTmp("__cret_");
-    ctx.emitLine(`${desc.cTypeName} ${tmp} = ${cloneFn}(${ptr});`);
-    return tmp;
+    // D404 / FC-1..FC-3：非 SharedValue 独占资源（如 Vec / SlotBuf / BumpArena / heap T / 含 Drop 结构体）自活局部隐式移出时，
+    // 统一失活原局部帧槽并清零直接/复合 GC 影子根，彻底杜绝作用域出口重复释放（double-free）
+    if (val.sourceLocalAliveFlag !== null) {
+      ctx.emitLine(`${val.sourceLocalAliveFlag} = false;`);
+      if (val.sourceLocalGcRootRef !== null && val.sourceLocalGcRootRef !== undefined) {
+        emitGcClearRootRef(ctx, val.sourceLocalGcRootRef, `"consume_local"`);
+      }
+    }
   }
   return val.expr;
 }
@@ -496,7 +507,14 @@ export function applyCoercions(
         } else if (toDesc.kind === "scalar") {
           cur = { expr: `((${toDesc.cTypeName})(${cur.expr}))`, ty: toTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
         } else {
-          cur = { expr: cur.expr, ty: toTy, tempAliveFlag: cur.tempAliveFlag, addrExpr: cur.addrExpr, sourceLocalAliveFlag: cur.sourceLocalAliveFlag };
+          cur = {
+            expr: cur.expr,
+            ty: toTy,
+            tempAliveFlag: cur.tempAliveFlag,
+            addrExpr: cur.addrExpr,
+            sourceLocalAliveFlag: cur.sourceLocalAliveFlag,
+            sourceLocalGcRootRef: cur.sourceLocalGcRootRef,
+          };
         }
         break;
       }
@@ -586,11 +604,25 @@ export function applyCoercions(
           cur = ownTempVal(ctx, dExpr, toTy, "gdyn");
           break;
         }
-        // heap T -> heap dyn Trait：转移所有权（原槽失活）
+        // heap T -> heap dyn Trait：转移所有权（原槽失活并清零 GC 根，D404 FC-3）
         if (cur.tempAliveFlag !== null) {
+          if (
+            cur.tempCompRootAliveFlag !== null &&
+            cur.tempCompRootAliveFlag !== undefined &&
+            cur.tempCompRootAccessExpr !== null &&
+            cur.tempCompRootAccessExpr !== undefined
+          ) {
+            ctx.emitLine(`if (${cur.tempCompRootAliveFlag}) { ${cur.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${cur.tempCompRootAccessExpr}); }`);
+          }
           ctx.emitLine(`${cur.tempAliveFlag} = false;`);
+          if (cur.tempShadowSlotIdx !== null && cur.tempShadowSlotIdx !== undefined) {
+            emitGcShadowSetSlot(ctx, cur.tempShadowSlotIdx, "NULL", ctx.siteLit(span));
+          }
         } else if (cur.sourceLocalAliveFlag !== null) {
           ctx.emitLine(`${cur.sourceLocalAliveFlag} = false;`);
+          if (cur.sourceLocalGcRootRef !== null && cur.sourceLocalGcRootRef !== undefined) {
+            emitGcClearRootRef(ctx, cur.sourceLocalGcRootRef, ctx.siteLit(span));
+          }
         }
         const dExpr = `((jn_dyn_t){ (void*)(${ptrExpr}), &(${vt.mangledName}.hdr) })`;
         cur = ownTempVal(ctx, dExpr, toTy, "hdyn");
@@ -922,10 +954,13 @@ function intHelperTag(typeName: string, ptrBytes: 4 | 8): string {
 }
 
 function emitUnaryExpr(ctx: C99CodegenCtx, e: UnaryExpr): EmittedVal {
-  // 用户 @operator 一元重载（如 Neg）
-  if (e.inst?.opCall !== undefined) {
+  // D405 / FC-9：用户 @operator 一元重载（`-` / `~`，经 mono.operatorFns 唯一真值分派）
+  if (
+    (e.op === "-" || e.op === "~") &&
+    (e.inst?.opCall !== undefined || (e.operand.ty !== undefined && tryFindMonoOperator(ctx, exprTypeOf(ctx, e.operand), e.op, 1) !== null))
+  ) {
     const opVal = emitExpr(ctx, e.operand);
-    return emitUserOperatorCall(ctx, e.op === "-" ? "neg" : e.op, opVal, [], exprTypeOf(ctx, e), e.inst.opCall, e.span, e);
+    return emitUserOperatorCall(ctx, e.op, opVal, e.operand, [], [], exprTypeOf(ctx, e), e.inst?.opCall, e.span, e);
   }
 
   const ty = exprTypeOf(ctx, e);
@@ -1098,8 +1133,19 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr): EmittedVal {
     ctx.activeFn!.indent += 1;
     if (!isVoid) {
       const inner = emitNullableUnwrapExpr(lhs.expr, lDesc);
-      if (lhs.tempAliveFlag !== null) ctx.emitLine(`${lhs.tempAliveFlag} = false;`);
-      ctx.emitLine(`${outExpr} = ${inner};`);
+      const unwrappedL: EmittedVal = {
+        expr: inner,
+        ty: resTy,
+        tempAliveFlag: lhs.tempAliveFlag,
+        addrExpr: null,
+        sourceLocalAliveFlag: lhs.sourceLocalAliveFlag,
+        sourceLocalGcRootRef: lhs.sourceLocalGcRootRef,
+        tempShadowSlotIdx: lhs.tempShadowSlotIdx,
+        tempCompRootAliveFlag: lhs.tempCompRootAliveFlag,
+        tempCompRootAccessExpr: lhs.tempCompRootAccessExpr,
+      };
+      const ownedL = consumeValOwnership(ctx, unwrappedL);
+      ctx.emitLine(`${outExpr} = ${ownedL};`);
       if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);
     }
     ctx.activeFn!.indent -= 1;
@@ -1126,13 +1172,27 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr): EmittedVal {
     return ownTempVal(ctx, `((${desc.cTypeName}){ ${lhs.expr}, ${rhs.expr} })`, resTy, "rng");
   }
 
-  // 4. 用户 @operator 二元重载
-  if (e.inst?.opCall !== undefined) {
-    const opName = binaryOpMethodName(e.op);
-    if (opName !== null) {
+  // 4. D405 / FC-9：用户 @operator 二元重载（覆盖 11 算术/位运算 + == + != 取反；排除与 null 判空）
+  if (e.op === "==" || e.op === "!=") {
+    if (e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr") {
+      const hasUserEq =
+        e.inst?.opCall !== undefined ||
+        (e.left.ty !== undefined && tryFindMonoOperator(ctx, exprTypeOf(ctx, e.left), "==", 2) !== null);
+      if (hasUserEq) {
+        const lhs = emitExpr(ctx, e.left);
+        const rhs = emitExpr(ctx, e.right);
+        const eqRes = emitUserOperatorCall(ctx, "==", lhs, e.left, [rhs], [e.right], resTy, e.inst?.opCall, e.span, e);
+        return e.op === "!=" ? { ...eqRes, expr: `(!(${eqRes.expr}))` } : eqRes;
+      }
+    }
+  } else if (["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"].includes(e.op)) {
+    const hasUserBin =
+      e.inst?.opCall !== undefined ||
+      (e.left.ty !== undefined && tryFindMonoOperator(ctx, exprTypeOf(ctx, e.left), e.op, 2) !== null);
+    if (hasUserBin) {
       const lhs = emitExpr(ctx, e.left);
       const rhs = emitExpr(ctx, e.right);
-      return emitUserOperatorCall(ctx, opName, lhs, [rhs], resTy, e.inst.opCall, e.span, e);
+      return emitUserOperatorCall(ctx, e.op, lhs, e.left, [rhs], [e.right], resTy, e.inst?.opCall, e.span, e);
     }
   }
 
@@ -1182,7 +1242,7 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr): EmittedVal {
 
   // 6. 比较运算 == != < <= > >=
   if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
-    return emitComparisonOp(ctx, e.op, lhs, rhs, resTy);
+    return emitComparisonOp(ctx, e.op, lhs, rhs, resTy, e);
   }
 
   // 7. 数值算术 / 位运算 / 移位（支持 e.inst?.binop 指定运算宽及类型集泛型形参代换；R04 §5.3 算术溢出检查恒开）
@@ -1246,7 +1306,14 @@ export function emitCheckedBinaryOp(
   return `((${cT})${helperPrefix}${tag}(${a}, ${b}, ${site}))`;
 }
 
-function emitComparisonOp(ctx: C99CodegenCtx, op: string, lhs: EmittedVal, rhs: EmittedVal, resTy: TypeExpr): EmittedVal {
+function emitComparisonOp(
+  ctx: C99CodegenCtx,
+  op: string,
+  lhs: EmittedVal,
+  rhs: EmittedVal,
+  resTy: TypeExpr,
+  opExpr?: BinaryExpr,
+): EmittedVal {
   let lVal = lhs;
   let rVal = rhs;
   let lTy = ctx.substType(lVal.ty);
@@ -1282,7 +1349,12 @@ function emitComparisonOp(ctx: C99CodegenCtx, op: string, lhs: EmittedVal, rhs: 
     ctx.emitLine(`uint8_t ${ord} = ${ordFn}(${pa}, ${pb});`);
     return { expr: ordPredicateExpr(ord, op), ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
   }
-  // 其他复合类型（结构体、枚举、元组、数组、可空、错误）统一走合成 Eq / Ord
+  // 其他复合类型（结构体、枚举、元组、数组、可空、错误）统一走合成 Eq / Ord（若含用户 Eq/Ord 须发 GC 守卫与 user_op 安全点审计）
+  if (opExpr !== undefined) {
+    emitArgGcGuards(ctx, opExpr.left, lhs);
+    emitArgGcGuards(ctx, opExpr.right, rhs);
+    emitGcSafepointAuditForNode(ctx, opExpr, "user_op", ctx.siteLit(opExpr.span), true);
+  }
   const pa = materializePtr(ctx, lVal, false);
   const pb = materializePtr(ctx, rTy.kind === lTy.kind ? rVal : { ...rVal, ty: lTy }, false);
   if (op === "==" || op === "!=") {
@@ -1303,37 +1375,124 @@ function ordPredicateExpr(ordVar: string, op: string): string {
   return `(${ordVar} != 0u)`;
 }
 
-function binaryOpMethodName(op: string): string | null {
-  switch (op) {
-    case "+": return "add";
-    case "-": return "sub";
-    case "*": return "mul";
-    case "/": return "div";
-    case "%": return "rem";
-    case "&": return "bitand";
-    case "|": return "bitor";
-    case "^": return "bitxor";
-    case "<<": return "shl";
-    case ">>": return "shr";
-    case "==": case "!=": return "eq";
-    case "<": case "<=": case ">": case ">=": return "cmp";
-    default: return null;
+/** 共享 helper：消费 lowerModuleGc 在表达式节点登记的 call_arg_read / call_arg_mut 守卫（供普通调用与用户算符共用） */
+function emitArgGcGuards(ctx: C99CodegenCtx, argExpr: Expr | null, val: EmittedVal): void {
+  if (argExpr === null) return;
+  const argGuards = (ctx.activeFn?.activeGcGuardSites.get(argExpr) ?? []).filter(
+    (gs) => (gs.kind === "call_arg_read" || gs.kind === "call_arg_mut") && !gs.entry.elided,
+  );
+  for (const gs of argGuards) {
+    const gMode = gs.capabilities.includes("KB_Write") || gs.capabilities.includes("KB_Reserve")
+      ? "JN_GC_GUARD_RESERVE"
+      : "JN_GC_GUARD_READ";
+    if (gs.peeled !== undefined) {
+      let gVal: EmittedVal;
+      if (gs.peeled.suffix.length === 0 && gs.peeled.gcExpr === argExpr) {
+        const cached = ctx.activeFn?.emittedExprVals.get(argExpr);
+        gVal = isStrongGcType(ctx, val.ty) ? val : (cached?.rawVal ?? val);
+      } else {
+        const cached = ctx.activeFn?.emittedExprVals.get(gs.peeled.gcExpr);
+        if (cached === undefined) {
+          throw new C99CodegenError(
+            "GC_GUARD_BASE_NOT_EMITTED",
+            `call_arg 守卫基址表达式（${gs.peeled.gcExpr.kind}）尚未求值，拒绝重复 emitExpr`,
+            gs.span,
+          );
+        }
+        gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
+      }
+      const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
+      emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
+    }
   }
 }
 
-function emitUserOperatorCall(
+/** D405 / FC-9：查找单态化用户 @operator 方法（未命中立即抛 MONO_OPERATOR_NOT_FOUND 失败关闭） */
+export function findMonoOperator(
   ctx: C99CodegenCtx,
-  methodName: string,
-  recv: EmittedVal,
-  argVals: readonly EmittedVal[],
-  resTy: TypeExpr,
-  opCall: NonNullable<NonNullable<Expr["inst"]>["opCall"]>,
+  rawRecvTy: TypeExpr,
+  op: string,
+  arity: number,
   span: SourceSpan,
-  opExpr?: Expr,
+): MonoFnInst {
+  const hit = tryFindMonoOperator(ctx, rawRecvTy, op, arity);
+  if (hit !== null) return hit;
+  throw new C99CodegenError(
+    "MONO_OPERATOR_NOT_FOUND",
+    `找不到类型 \`${ctx.serializeTypeKey(ctx.substType(rawRecvTy))}\` 的 @operator("${op}")/${arity} 单态化实例`,
+    span,
+  );
+}
+
+/** D405 / FC-9：发射用户 @operator 调用（支持全部 14 串 / 15 形态 + 自动解引用 + 实参真实模态 + GC KA/KB 守卫） */
+export function emitUserOperatorCall(
+  ctx: C99CodegenCtx,
+  op: string,
+  recv: EmittedVal,
+  recvExpr: Expr | null,
+  argVals: readonly EmittedVal[],
+  argExprs: readonly (Expr | null)[],
+  resTy: TypeExpr,
+  opCall: NonNullable<NonNullable<Expr["inst"]>["opCall"]> | undefined,
+  span: SourceSpan,
+  opNode?: object,
 ): EmittedVal {
-  const recvTy = ctx.substType(opCall.recvTy ?? recv.ty);
-  const target = findMonoMethod(ctx, recvTy, methodName, opCall.implArgs, opCall.dictArgs, span);
-  return emitMonoFnCall(ctx, target, [recv, ...argVals], [null, ...argVals.map(() => null)], [null, ...argVals.map(() => null)], resTy, span, opExpr, "user_op");
+  emitArgGcGuards(ctx, recvExpr, recv);
+  argVals.forEach((v, i) => emitArgGcGuards(ctx, argExprs[i] ?? null, v));
+
+  // 自动解引用 heap / gc / borrow / arena 接收者（`==` 仅解引用 heap，不剥离 gc/handle/arena）
+  let effRecv = recv;
+  let rTy = ctx.substType(recv.ty);
+  if (rTy.kind === "TypeRef") {
+    if (rTy.ctor === "heap" || (op !== "==" && rTy.ctor === "gc" && !rTy.params.includes("weak"))) {
+      const innerTy = ctx.substType(rTy.inner);
+      const innerDesc = ctx.lowerLayout(innerTy);
+      const p = ctx.nextTmp("__oprc_");
+      ctx.emitLine(`${innerDesc.cTypeName}* ${p} = (${innerDesc.cTypeName}*)(${recv.expr});`);
+      effRecv = { expr: `(*${p})`, ty: innerTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
+      rTy = innerTy;
+    } else if (op !== "==" && rTy.ctor === "borrow") {
+      const innerTy = ctx.substType(rTy.inner);
+      const innerDesc = ctx.lowerLayout(innerTy);
+      const p = ctx.nextTmp("__opbc_");
+      ctx.emitLine(`${innerDesc.cTypeName}* ${p} = (${innerDesc.cTypeName}*)((${recv.expr}).ptr);`);
+      effRecv = { expr: `(*${p})`, ty: innerTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
+      rTy = innerTy;
+    } else if (op !== "==" && rTy.ctor === "arena") {
+      const aTmp = ctx.nextTmp("__opac_");
+      const aDesc = ctx.lowerLayout(rTy);
+      ctx.emitLine(`${aDesc.cTypeName} ${aTmp} = ${recv.expr};`);
+      const innerTy = ctx.substType(rTy.inner);
+      const peekOp = tryFindMonoOperator(ctx, innerTy, op, 1 + argVals.length);
+      const isMutSelf = peekOp?.decl.params[0]?.isSelf === true && peekOp.decl.params[0].mode === "mut";
+      emitArenaSafeDirectCheck(ctx, aTmp, rTy as ArenaRefType, isMutSelf ? "write_single" : "read_field", span);
+      const innerDesc = ctx.lowerLayout(innerTy);
+      const p = ctx.nextTmp("__opao_");
+      ctx.emitLine(`${innerDesc.cTypeName}* ${p} = (${innerDesc.cTypeName}*)(${aTmp}.obj);`);
+      effRecv = { expr: `(*${p})`, ty: innerTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
+      rTy = innerTy;
+    }
+  }
+
+  const lookupTy = opCall?.recvTy !== undefined && opCall.recvTy !== null ? ctx.substType(opCall.recvTy) : rTy;
+  const target = findMonoOperator(ctx, lookupTy, op, 1 + argVals.length, span);
+  const actualModes = target.decl.params.map((p) => p.mode);
+  const selfMode = actualModes[0] ?? null;
+  if ((selfMode === "mut" || selfMode === "own") && recvExpr !== null) {
+    const rn = extractRootIdentName(recvExpr);
+    if (rn !== null) emitRcheckAssertUnborrowedIfRoot(ctx, rn, span);
+  }
+  return emitMonoFnCall(
+    ctx,
+    target,
+    [effRecv, ...argVals],
+    actualModes,
+    [null, ...argVals.map(() => null)],
+    resTy,
+    span,
+    opNode,
+    "user_op",
+  );
 }
 
 /** 标量关联常量求值（按 32/64 位 ptrBytes 精确生成） */
@@ -1581,10 +1740,13 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
 function emitIndexExpr(ctx: C99CodegenCtx, e: IndexExpr): EmittedVal {
   const resTy = exprTypeOf(ctx, e);
   const site = ctx.siteLit(e.span);
-  if (e.inst?.opCall !== undefined) {
+  if (
+    e.inst?.opCall !== undefined ||
+    (e.target.ty !== undefined && tryFindMonoOperator(ctx, exprTypeOf(ctx, e.target), "[]", 2) !== null)
+  ) {
     const target = emitExpr(ctx, e.target);
     const idx = emitExpr(ctx, e.index);
-    return emitUserOperatorCall(ctx, "index", target, [idx], resTy, e.inst.opCall, e.span, e);
+    return emitUserOperatorCall(ctx, "[]", target, e.target, [idx], [e.index], resTy, e.inst?.opCall, e.span, e);
   }
 
   const target = emitExpr(ctx, e.target);
@@ -1913,7 +2075,20 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr): EmittedVal {
     ctx.activeFn!.indent += 1;
     const errVar = ctx.nextTmp("__prop_err_");
     ctx.emitLine(`jn_error_t ${errVar} = ${emitResultExtractErrExpr(inner.expr, iDesc)};`);
-    if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+    if (inner.tempAliveFlag !== null) {
+      if (inner.tempCompRootAliveFlag !== null && inner.tempCompRootAliveFlag !== undefined && inner.tempCompRootAccessExpr !== null && inner.tempCompRootAccessExpr !== undefined) {
+        ctx.emitLine(`if (${inner.tempCompRootAliveFlag}) { ${inner.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${inner.tempCompRootAccessExpr}); }`);
+      }
+      ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+      if (inner.tempShadowSlotIdx !== null && inner.tempShadowSlotIdx !== undefined) {
+        emitGcShadowSetSlot(ctx, inner.tempShadowSlotIdx, "NULL", ctx.siteLit(e.span));
+      }
+    } else if (inner.sourceLocalAliveFlag !== null) {
+      ctx.emitLine(`${inner.sourceLocalAliveFlag} = false;`);
+      if (inner.sourceLocalGcRootRef !== null && inner.sourceLocalGcRootRef !== undefined) {
+        emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
+      }
+    }
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -1927,11 +2102,27 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr): EmittedVal {
     ctx.emitLine(`}`);
     if (ctx.isVoidOrNever(resTy)) {
       if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+      else if (inner.sourceLocalAliveFlag !== null && sharedValueType(ctx.predIndex, innerTy) !== "yes") {
+        ctx.emitLine(`${inner.sourceLocalAliveFlag} = false;`);
+        if (inner.sourceLocalGcRootRef !== null && inner.sourceLocalGcRootRef !== undefined) {
+          emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
+        }
+      }
       return makeVoidVal();
     }
     const okExpr = emitResultExtractOkExpr(inner.expr, iDesc);
-    if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
-    return ownTempVal(ctx, okExpr, resTy, "prok");
+    const ownedOk = consumeValOwnership(ctx, {
+      expr: okExpr,
+      ty: resTy,
+      tempAliveFlag: inner.tempAliveFlag,
+      addrExpr: null,
+      sourceLocalAliveFlag: inner.sourceLocalAliveFlag,
+      sourceLocalGcRootRef: inner.sourceLocalGcRootRef,
+      tempShadowSlotIdx: inner.tempShadowSlotIdx,
+      tempCompRootAliveFlag: inner.tempCompRootAliveFlag,
+      tempCompRootAccessExpr: inner.tempCompRootAccessExpr,
+    });
+    return ownTempVal(ctx, ownedOk, resTy, "prok");
   }
 
   if (innerTy.kind === "TypeNullable") {
@@ -1939,7 +2130,15 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr): EmittedVal {
     const fnRetDesc = fn.retAbi.layout!;
     ctx.emitLine(`if (!${emitNullableIsSomeExpr(ctx, inner.expr, iDesc)}) {`);
     ctx.activeFn!.indent += 1;
-    if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+    if (inner.tempAliveFlag !== null) {
+      if (inner.tempCompRootAliveFlag !== null && inner.tempCompRootAliveFlag !== undefined && inner.tempCompRootAccessExpr !== null && inner.tempCompRootAccessExpr !== undefined) {
+        ctx.emitLine(`if (${inner.tempCompRootAliveFlag}) { ${inner.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${inner.tempCompRootAccessExpr}); }`);
+      }
+      ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+      if (inner.tempShadowSlotIdx !== null && inner.tempShadowSlotIdx !== undefined) {
+        emitGcShadowSetSlot(ctx, inner.tempShadowSlotIdx, "NULL", ctx.siteLit(e.span));
+      }
+    }
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -1951,8 +2150,18 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr): EmittedVal {
     ctx.activeFn!.indent -= 1;
     ctx.emitLine(`}`);
     const un = emitNullableUnwrapExpr(inner.expr, iDesc);
-    if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
-    return ownTempVal(ctx, un, resTy, "prsm");
+    const ownedUn = consumeValOwnership(ctx, {
+      expr: un,
+      ty: resTy,
+      tempAliveFlag: inner.tempAliveFlag,
+      addrExpr: null,
+      sourceLocalAliveFlag: inner.sourceLocalAliveFlag,
+      sourceLocalGcRootRef: inner.sourceLocalGcRootRef,
+      tempShadowSlotIdx: inner.tempShadowSlotIdx,
+      tempCompRootAliveFlag: inner.tempCompRootAliveFlag,
+      tempCompRootAccessExpr: inner.tempCompRootAccessExpr,
+    });
+    return ownTempVal(ctx, ownedUn, resTy, "prsm");
   }
 
   throw new C99CodegenError("PROPAGATE_BAD_TYPE", `\`?\` 操作数既非 Result 也非可空类型`, e.span);
@@ -1984,11 +2193,26 @@ function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr): EmittedVal {
   ctx.activeFn!.indent += 1;
   if (!isVoid) {
     const okVal = emitResultExtractOkExpr(inner.expr, iDesc);
-    if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
-    ctx.emitLine(`${outExpr} = ${okVal};`);
+    const ownedOk = consumeValOwnership(ctx, {
+      expr: okVal,
+      ty: resTy,
+      tempAliveFlag: inner.tempAliveFlag,
+      addrExpr: null,
+      sourceLocalAliveFlag: inner.sourceLocalAliveFlag,
+      sourceLocalGcRootRef: inner.sourceLocalGcRootRef,
+      tempShadowSlotIdx: inner.tempShadowSlotIdx,
+      tempCompRootAliveFlag: inner.tempCompRootAliveFlag,
+      tempCompRootAccessExpr: inner.tempCompRootAccessExpr,
+    });
+    ctx.emitLine(`${outExpr} = ${ownedOk};`);
     if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);
   } else if (inner.tempAliveFlag !== null) {
     ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+  } else if (inner.sourceLocalAliveFlag !== null && sharedValueType(ctx.predIndex, inner.ty) !== "yes") {
+    ctx.emitLine(`${inner.sourceLocalAliveFlag} = false;`);
+    if (inner.sourceLocalGcRootRef !== null && inner.sourceLocalGcRootRef !== undefined) {
+      emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
+    }
   }
   ctx.activeFn!.indent -= 1;
   ctx.emitLine(`} else {`);
@@ -1996,7 +2220,17 @@ function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr): EmittedVal {
   ctx.pushScope();
   const scopeDepth = ctx.currentScopeDepth();
   const errVal = emitResultExtractErrExpr(inner.expr, iDesc);
-  if (inner.tempAliveFlag !== null) ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+  if (inner.tempAliveFlag !== null) {
+    if (inner.tempCompRootAliveFlag !== null && inner.tempCompRootAliveFlag !== undefined && inner.tempCompRootAccessExpr !== null && inner.tempCompRootAccessExpr !== undefined) {
+      ctx.emitLine(`if (${inner.tempCompRootAliveFlag}) { ${inner.tempCompRootAliveFlag} = false; __jn_gc_comp_cleanup(&${inner.tempCompRootAccessExpr}); }`);
+    }
+    ctx.emitLine(`${inner.tempAliveFlag} = false;`);
+  } else if (inner.sourceLocalAliveFlag !== null && sharedValueType(ctx.predIndex, inner.ty) !== "yes") {
+    ctx.emitLine(`${inner.sourceLocalAliveFlag} = false;`);
+    if (inner.sourceLocalGcRootRef !== null && inner.sourceLocalGcRootRef !== undefined) {
+      emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
+    }
+  }
   const errTy: TypeExpr = e.binderTy !== undefined ? ctx.substType(e.binderTy) : { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: e.span };
   const errSlot = ctx.allocFrameSlot(e.binder ?? "_cerr", errTy, "runtime_release", false);
   ctx.emitLine(`${errSlot.accessExpr} = ${errVal};`);
@@ -3235,7 +3469,12 @@ function emitCallExpr(ctx: C99CodegenCtx, e: CallExpr): EmittedVal {
           }
           ctx.emitLine(`${v.tempAliveFlag} = false;`);
         }
-        if (v.sourceLocalAliveFlag !== null && a.mode === "own") ctx.emitLine(`${v.sourceLocalAliveFlag} = false;`);
+        if (v.sourceLocalAliveFlag !== null && (a.mode === "own" || sharedValueType(ctx.predIndex, v.ty) !== "yes")) {
+          ctx.emitLine(`${v.sourceLocalAliveFlag} = false;`);
+          if (v.sourceLocalGcRootRef !== null && v.sourceLocalGcRootRef !== undefined) {
+            emitGcClearRootRef(ctx, v.sourceLocalGcRootRef, ctx.siteLit(a.span));
+          }
+        }
         if (v.tempShadowSlotIdx !== null && v.tempShadowSlotIdx !== undefined) {
           emitGcShadowSetSlot(ctx, v.tempShadowSlotIdx, "NULL", ctx.siteLit(a.span));
         }
@@ -3337,6 +3576,9 @@ function emitIndirectFnCall(
       ctx.emitLine(`${h.av.tempAliveFlag} = false;`);
     } else if (h.av.sourceLocalAliveFlag !== null) {
       ctx.emitLine(`${h.av.sourceLocalAliveFlag} = false;`);
+      if (h.av.sourceLocalGcRootRef !== null && h.av.sourceLocalGcRootRef !== undefined) {
+        emitGcClearRootRef(ctx, h.av.sourceLocalGcRootRef, ctx.siteLit(h.arg?.span ?? span));
+      }
     }
     if (h.av.tempShadowSlotIdx !== null && h.av.tempShadowSlotIdx !== undefined) {
       emitGcShadowSetSlot(ctx, h.av.tempShadowSlotIdx, "NULL", ctx.siteLit(h.arg.span));
@@ -3547,34 +3789,8 @@ function emitCallWithNamedReorder(
       if (rn !== null) emitRcheckAssertUnborrowedIfRoot(ctx, rn, a.span);
     }
     // 检查 lowerModuleGc 在本实参节点登记的 call_arg_read / call_arg_mut 守卫
-    const argGuards = (ctx.activeFn?.activeGcGuardSites.get(a.value) ?? []).filter(
-      (gs) => (gs.kind === "call_arg_read" || gs.kind === "call_arg_mut") && !gs.entry.elided,
-    );
     const v = emitExprWithArenaParent(ctx, a.value, { kind: "CallArg", mode: a.mode }).val;
-    for (const gs of argGuards) {
-      const gMode = gs.capabilities.includes("KB_Write") || gs.capabilities.includes("KB_Reserve")
-        ? "JN_GC_GUARD_RESERVE"
-        : "JN_GC_GUARD_READ";
-      if (gs.peeled !== undefined) {
-        let gVal: EmittedVal;
-        if (gs.peeled.suffix.length === 0 && gs.peeled.gcExpr === a.value) {
-          const cached = ctx.activeFn?.emittedExprVals.get(a.value);
-          gVal = isStrongGcType(ctx, v.ty) ? v : (cached?.rawVal ?? v);
-        } else {
-          const cached = ctx.activeFn?.emittedExprVals.get(gs.peeled.gcExpr);
-          if (cached === undefined) {
-            throw new C99CodegenError(
-              "GC_GUARD_BASE_NOT_EMITTED",
-              `call_arg 守卫基址表达式（${gs.peeled.gcExpr.kind}）尚未求值，拒绝重复 emitExpr`,
-              gs.span,
-            );
-          }
-          gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
-        }
-        const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
-        emitGcGuardEnterSlot(ctx, rp, gMode, ctx.siteLit(gs.span), true, gs.astNode);
-      }
-    }
+    emitArgGcGuards(ctx, a.value, v);
     orderedSlots[slotIdx] = v;
     orderedModes[slotIdx] = a.mode;
     orderedCallArgs[slotIdx] = a;
@@ -3657,6 +3873,9 @@ function emitMonoFnCall(
       ctx.emitLine(`${h.av.tempAliveFlag} = false;`);
     } else if (h.av.sourceLocalAliveFlag !== null) {
       ctx.emitLine(`${h.av.sourceLocalAliveFlag} = false;`);
+      if (h.av.sourceLocalGcRootRef !== null && h.av.sourceLocalGcRootRef !== undefined) {
+        emitGcClearRootRef(ctx, h.av.sourceLocalGcRootRef, ctx.siteLit(h.arg?.span ?? span));
+      }
     }
     if (h.av.tempShadowSlotIdx !== null && h.av.tempShadowSlotIdx !== undefined) {
       emitGcShadowSetSlot(ctx, h.av.tempShadowSlotIdx, "NULL", ctx.siteLit(h.arg?.span ?? span));

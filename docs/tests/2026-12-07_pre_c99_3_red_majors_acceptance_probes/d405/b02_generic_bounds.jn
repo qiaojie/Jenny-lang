@@ -1,0 +1,44 @@
+// D405 留出：泛型 struct 的 @operator 多实例（P<i64>、P<bool>），泛型函数 <T: Eq> / <T: Ord> 经用户 == / Ord 实例化，复合类型字段自动 Eq 含用户 ==
+struct P<T> { pub a: T, pub tag: i64 }
+impl<T: TrivialCopy> P<T> {
+  @operator("==") pub fn eq(self, o: P<T>) -> bool { return self.tag == o.tag }
+  @operator("+") pub fn add(self, o: P<T>) -> P<T> { return P<T> { a: self.a, tag: self.tag + o.tag } }
+}
+struct Ver { pub major: i64, pub minor: i64 }
+impl Eq for Ver {
+  pub fn eq(self, o: Ver) -> bool { return self.major == o.major }
+}
+impl Ord for Ver {
+  pub fn cmp(self, o: Ver) -> Ordering {
+    if self.major < o.major { return Ordering.Less }
+    if self.major > o.major { return Ordering.Greater }
+    return Ordering.Equal
+  }
+}
+struct Outer { pub v: Ver, pub n: i64 }
+enum Wrap { Has { v: Ver }, Nothing }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn less<T: Ord>(a: T, b: T) -> bool { return a < b }
+fn main() -> void {
+  val p1: P<i64> = P<i64> { a: 1, tag: 7 }
+  val p2: P<i64> = P<i64> { a: 2, tag: 7 }
+  val q1: P<bool> = P<bool> { a: true, tag: 1 }
+  val q2: P<bool> = P<bool> { a: false, tag: 2 }
+  assert(p1 == p2 && q1 != q2 && (p1 + p2).tag == 14 && (q1 + q2).a)
+  val v1: Ver = Ver { major: 1, minor: 5 }
+  val v2: Ver = Ver { major: 1, minor: 9 }
+  val v3: Ver = Ver { major: 2, minor: 0 }
+  assert(same(v1, v2) && !same(v1, v3) && less(v1, v3) && !less(v3, v1))
+  assert(same(p1, p2) && !same(q1, q2))
+  val o1: Outer = Outer { v: v1, n: 3 }
+  val o2: Outer = Outer { v: v2, n: 3 }
+  val o3: Outer = Outer { v: v2, n: 4 }
+  assert(o1 == o2 && o1 != o3)
+  val w1: Wrap = Wrap.Has { v: v1 }
+  val w2: Wrap = Wrap.Has { v: v2 }
+  val w3: Wrap = Wrap.Nothing
+  assert(w1 == w2 && w1 != w3)
+  val n1: Ver? = v1
+  val n2: Ver? = v2
+  assert(n1 == n2)
+}

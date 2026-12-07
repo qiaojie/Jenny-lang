@@ -1,0 +1,44 @@
+// D405 留出：own self + String 载荷一元/二元、复合赋值落在字段与 Vec 下标位、[]= 写入 String（非平凡值）、下标读返回 String
+struct Txt { pub s: String }
+impl Txt {
+  @operator("+") pub fn cat(own self, own o: Txt) -> Txt {
+    var r: String = String.from_str("")
+    r.push_str(self.s.as_str())
+    r.push_str(o.s.as_str())
+    return Txt { s: own r }
+  }
+  @operator("~") pub fn twice(own self) -> Txt {
+    var r: String = String.from_str("")
+    r.push_str(self.s.as_str())
+    r.push_str(self.s.as_str())
+    return Txt { s: own r }
+  }
+}
+struct Num { pub v: i64 }
+impl Num {
+  @operator("+") pub fn plus(self, o: Num) -> Num { return Num { v: self.v + o.v } }
+  @operator("*") pub fn times(self, o: Num) -> Num { return Num { v: self.v * o.v } }
+}
+struct Holder { pub n: Num, pub xs: Vec<Num> }
+struct Dict { pub ks: Vec<String> }
+impl Dict {
+  @operator("[]") pub fn at(self, i: isize) -> String { return self.ks[i] }
+  @operator("[]=") fn put(mut self, i: isize, own v: String) -> void { self.ks[i] = own v }
+}
+fn main() -> void {
+  val t: Txt = Txt { s: String.from_str("ab") } + Txt { s: String.from_str("cd") }
+  val u: Txt = ~(own t)
+  assert(u.s.len() == 8)
+  var h: Holder = Holder { n: Num { v: 2 }, xs: Vec.new() }
+  h.xs.push(Num { v: 3 })
+  h.n += Num { v: 5 }
+  h.n *= Num { v: 2 }
+  h.xs[0] += Num { v: 4 }
+  assert(h.n.v == 14 && h.xs[0].v == 7)
+  var d: Dict = Dict { ks: Vec.new() }
+  d.ks.push(String.from_str("a"))
+  d.ks.push(String.from_str("b"))
+  d[1] = String.from_str("zzz")
+  val got: String = d[1]
+  assert(got.len() == 3 && d[0].len() == 1)
+}

@@ -1,0 +1,14 @@
+// case: E0317-N31
+// spec: R03 §1.5 IT-4(a)（D396：经别名与原结构体对同名方法写两份固有 impl 报 E0317）
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct S { pub v: i64 }
+type A = S
+impl A {
+  pub fn n(self) -> i64 { return 1 }
+}
+impl S {
+  pub fn n(self) -> i64 { return 2 }
+}

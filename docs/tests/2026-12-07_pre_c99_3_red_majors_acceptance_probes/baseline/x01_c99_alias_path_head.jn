@@ -1,0 +1,11 @@
+// D407 复现（基线既有）：C99 经别名名作路径头调用关联函数 / 读关联常量失败关闭 UNRESOLVED_IDENT；jrt 通过
+struct S { pub v: i64 }
+type A = S
+impl S {
+  pub const K: i64 = 3
+  pub fn mk() -> S { return S { v: 1 } }
+}
+fn main() -> void {
+  val s: S = A.mk()
+  assert(s.v == 1 && A.K == 3)
+}

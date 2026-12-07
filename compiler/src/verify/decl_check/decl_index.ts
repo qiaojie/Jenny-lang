@@ -19,7 +19,7 @@ import {
 import { type TypeQueryContext } from "../../sema/type_id.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, NOMINAL_BUILTIN_TYPES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
   canonImplBoundsSuffix,
@@ -30,13 +30,13 @@ import {
   type ResolvedBoundAlias,
 } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
-import { expandAliasWithMap, isConcreteAssocProj, type ProjTraitLookup } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, isConcreteAssocProj, resolveImplTargetType, type ProjTraitLookup } from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
 import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
+import { BUILTIN_HOSTS, OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 
@@ -264,38 +264,6 @@ export function buildIndex(
         idx.constDecls.set(U(f, d.name), d);
       } else if (d.kind === "StaticDecl") {
         idx.statics.set(U(f, d.name), d);
-      } else if (d.kind === "ImplDecl") {
-        if (implFilter !== undefined && !implFilter(f, d)) continue;
-        // S1.3：impl Trait for Type 的方法归在具体类型名下（与 desugar implOwner 同口径）；目标节点上的身份键随合成节点带过去
-        const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
-        const owner =
-          ownerT.kind === "TypeName"
-            ? nomName(ownerT)
-            : ownerT.kind === "TypeSlice"
-              ? (ownerT.mutable ? "mut []T" : "[]T")
-              : ownerT.kind === "TypeArray"
-                ? "[N]T"
-                : nomName(d.target);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl") {
-            idx.constDecls.set(`${owner}.${m.name}`, m);
-          } else if (m.kind === "FnDecl") {
-            const mk = `${owner}.${m.name}`;
-            const prevM = idx.methods.get(mk);
-            if (prevM === undefined || m.body !== null || prevM.body === null) {
-              idx.methods.set(mk, m);
-              idx.methodImpls.set(mk, d);
-            }
-            if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
-          }
-        }
-        // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
-        if (d.forType !== null) {
-          const key = nomName(d.target);
-          if (!idx.impls.has(key)) idx.impls.set(key, new Set());
-          idx.impls.get(key)!.add(owner);
-          if (key === "Eq") idx.explicitEq.add(owner);
-        }
       }
     }
   }
@@ -314,6 +282,42 @@ export function buildIndex(
     for (const [k, list] of classified.typeSets) idx.typeSets.set(k, list);
     for (const [k, ba] of classified.boundAliases) idx.boundAliases.set(k, ba);
   }
+  // D396 / FC-13：ImplDecl 必须在 typeAliases 就绪后登记，经唯一入口 resolveImplTargetType 展开别名再归属宿主表
+  for (const f of files) {
+    for (const d of f.items) {
+      if (d.kind !== "ImplDecl") continue;
+      if (implFilter !== undefined && !implFilter(f, d)) continue;
+      const ownerT = resolveImplTargetType(d, idx.typeAliases);
+      const owner =
+        ownerT.kind === "TypeName"
+          ? nomName(ownerT)
+          : ownerT.kind === "TypeSlice"
+            ? (ownerT.mutable ? "mut []T" : "[]T")
+            : ownerT.kind === "TypeArray"
+              ? "[N]T"
+              : nomName(d.target);
+      for (const m of d.members) {
+        if (m.kind === "ConstDecl") {
+          idx.constDecls.set(`${owner}.${m.name}`, m);
+        } else if (m.kind === "FnDecl") {
+          const mk = `${owner}.${m.name}`;
+          const prevM = idx.methods.get(mk);
+          if (prevM === undefined || m.body !== null || prevM.body === null) {
+            idx.methods.set(mk, m);
+            idx.methodImpls.set(mk, d);
+          }
+          if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
+        }
+      }
+      // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
+      if (d.forType !== null) {
+        const key = nomName(d.target);
+        if (!idx.impls.has(key)) idx.impls.set(key, new Set());
+        idx.impls.get(key)!.add(owner);
+        if (key === "Eq") idx.explicitEq.add(owner);
+      }
+    }
+  }
   // P-24/R8：impl 实体表——每个 impl 解析为完整目标模式；提供者含 trait 默认织入，
   // 织入时固有 impl 覆盖即不登记（P-24 §10.8 固有方法优先于 trait 默认）。
   {
@@ -321,10 +325,12 @@ export function buildIndex(
       for (const d of f.items) {
         if (d.kind !== "ImplDecl") continue;
         if (implFilter !== undefined && !implFilter(f, d)) continue;
-        const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+        const rawOwnerT: TypeExpr = d.forType ?? d.target;
+        const ownerT = resolveImplTargetType(d, idx.typeAliases);
         const tpSet = new Set(d.typeParams.map((tp) => tp.name));
         const knownHead = (n: string): boolean =>
           SCALARS.has(n) || n === "str" || n === "String" || n === "bool" || n === "literal" || n === "void" || n === "never" ||
+          BUILTIN_HOSTS.has(n) || NOMINAL_BUILTIN_TYPES.has(n) ||
           idx.structs.has(n) || idx.onlyEnums.has(n) || idx.errors.has(n) || idx.typeAliases.has(n) || idx.constDecls.has(n);
         const implicit = new Set<string>();
         const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit, targetPtrBytes);
@@ -376,7 +382,7 @@ export function buildIndex(
               }
               return false;
             };
-            if (hasProj(ownerT)) malformed = "目标含关联类型投影";
+            if (hasProj(rawOwnerT) || hasProj(ownerT)) malformed = "目标含关联类型投影";
           }
         }
         idx.implEntities.push({

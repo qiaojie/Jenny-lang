@@ -1,0 +1,2 @@
+module m1
+pub struct S { pub v: i64 }

@@ -1140,6 +1140,39 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   return fnName;
 }
 
+/** D405 / FC-9：按 (规范化具体类型键, 算符串, arity) 查单态化用户 @operator 方法（唯一真值源，零方法名猜表） */
+export function tryFindMonoOperator(
+  ctx: C99CodegenCtx,
+  rawRecvTy: TypeExpr,
+  op: string,
+  arity: number,
+): MonoFnInst | null {
+  let ty = ctx.substType(rawRecvTy);
+  if (ty.kind === "TypeRef") {
+    if (op === "==") {
+      if (ty.ctor !== "heap") return null;
+      ty = ctx.substType(ty.inner);
+    } else if (
+      ty.ctor === "heap" ||
+      (ty.ctor === "gc" && !ty.params.includes("weak")) ||
+      ty.ctor === "borrow" ||
+      ty.ctor === "arena"
+    ) {
+      ty = ctx.substType(ty.inner);
+    } else {
+      return null;
+    }
+  }
+  if (ty.kind !== "TypeName") return null;
+  let key: string;
+  try {
+    key = `${ctx.serializeTypeKey(ty)}|${op}|${arity}`;
+  } catch {
+    return null;
+  }
+  return ctx.mono.operatorFns.get(key) ?? null;
+}
+
 /** 按需生成值相等函数 `static bool __jn_eq_<key>(const T* a, const T* b)` */
 export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   const ty = ctx.substType(rawTy);
@@ -1161,7 +1194,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
   body.push(`bool ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b) {`);
   body.push(`  (void)a; (void)b;`);
 
-  const manual = findManualTraitMethod(ctx, "Eq", "eq", ty);
+  const manual = findManualTraitMethod(ctx, "Eq", "eq", ty) ?? tryFindMonoOperator(ctx, ty, "==", 2);
   if (manual !== null) {
     const sig = ctx.lowerFnSignature(manual);
     const a0 = sig.params[0]?.passKind === "by_value" ? "*a" : "a";

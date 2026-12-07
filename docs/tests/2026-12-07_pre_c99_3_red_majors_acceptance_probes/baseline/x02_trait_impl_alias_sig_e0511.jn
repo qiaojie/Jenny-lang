@@ -1,0 +1,7 @@
+// D408 复现（基线既有）：impl Eq for 别名 A（A = S），方法形参写展开后的 S 误报 E0511；写 A 则通过
+struct S { pub v: i64 }
+type A = S
+impl Eq for A { pub fn eq(self, o: S) -> bool { return self.v == o.v } }
+fn main() -> void { val a: S = S { v: 1 }
+ val b: S = S { v: 1 }
+ assert(a == b) }

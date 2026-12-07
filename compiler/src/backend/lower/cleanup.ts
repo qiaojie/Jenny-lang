@@ -41,7 +41,7 @@ import {
   type DropEffEnv,
 } from "../../sema/drop_eff.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError, substSelfType } from "./gc_typeinfo.ts";
 
 export type DropActionKind = "none" | "user_hook" | "runtime_release" | "both";
@@ -1169,7 +1169,7 @@ export function lowerModuleCleanup(input: CleanupLoweringInput): LoweredCleanupP
         const b = new CleanupBuilder(input, env, null, plans);
         plans.set(it, b.buildFn(it, false));
       } else if (it.kind === "ImplDecl") {
-        const selfTy = it.forType ?? it.target;
+        const selfTy = resolveImplTargetType(it, input.rawTypeAliases ?? new Map());
         const host = hostOfImpl(it);
         for (const m of it.members) {
           if (m.kind === "FnDecl" && m.body !== null) {

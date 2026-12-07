@@ -12,12 +12,13 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
+import { expandAliasWithMap, resolveImplTargetType } from "../sema/type_subst.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
@@ -202,29 +203,6 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (s === undefined) { s = new Set(); assocConstByKey.set(ownerKey, s); }
     s.add(member);
   };
-  const collectAssocConsts = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
-    const canSeeConst = (vis: string | null): boolean =>
-      isLocal || scope?.sharedPackage === true || vis === "pub" || (vis === "pub(pkg)" && (f.pkgId ?? "") === (file.pkgId ?? ""));
-    for (const d of f.items) {
-      if (d.kind === "StructDecl") {
-        const ownerKey = declKeyOf(modKey, d.name);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
-        }
-      } else if (
-        d.kind === "ImplDecl" &&
-        d.forType === null &&
-        d.typeParams.length === 0 &&
-        d.target.path.length === 1 &&
-        d.target.segArgs.every((sa) => sa.length === 0)
-      ) {
-        const ownerKey = d.target.declKey ?? declKeyOf(modKey, d.target.path[0]!);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
-        }
-      }
-    }
-  };
   const staticMembers = new Map<string, DeclRef["member"]>();
   for (const f of [...blueprints, file]) {
     const modKey = moduleKeyIn(f, thisModKey);
@@ -233,10 +211,6 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       if (d.kind === "StaticDecl" && !staticMembers.has(d.name)) staticMembers.set(d.name, { name: d.name, kind: "static", modKey, decl: d });
       if (d.kind === "ConstDecl") constNames.add(d.name);
     }
-    collectAssocConsts(f, modKey, true);
-  }
-  for (const f of loaded) {
-    collectAssocConsts(f, moduleKeyOf(f), false);
   }
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
@@ -261,6 +235,71 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       for (const msg of r.problems) diag(E0347, msg, "检查导入路径和成员名；成员须是 pub 声明", d.span);
     }
   }
+  // D396 / FC-20：在 typeKeys 就绪后构造适配 TypeAliasDecl 映射，经唯一入口 resolveImplTargetType / expandAliasWithMap 展开别名关联常量键
+  const keyForResolverTypeName = (tn: TypeName, modKey: string, isLocal: boolean): TypeName => {
+    if (tn.declKey !== undefined) return tn;
+    let dk: string | undefined;
+    if (tn.path.length === 1) {
+      dk = isLocal ? (typeKeys.get(tn.path[0]!) ?? declKeyOf(modKey, tn.path[0]!)) : declKeyOf(modKey, tn.path[0]!);
+    } else if (isLocal && !paths.ambiguous(tn.path)) {
+      const pr = paths.resolve(tn.path);
+      if (pr.kind === "member" && pr.member.kind === "type" && pr.rest.length === 0) {
+        dk = paths.keyOfMember(pr.member);
+      }
+    }
+    if (dk === undefined) return tn;
+    return { ...tn, declKey: dk, declSegs: tn.path.length };
+  };
+  const resolverAliases = new Map<string, TypeAliasDecl>();
+  const registerResolverAliases = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
+    for (const d of f.items) {
+      if (d.kind !== "TypeAliasDecl" || d.targets.length !== 1) continue;
+      const t0 = d.targets[0]!;
+      const adaptedTarget: TypeExpr = t0.kind === "TypeName" ? keyForResolverTypeName(t0, modKey, isLocal) : t0;
+      const adapted: TypeAliasDecl = adaptedTarget === t0 ? d : { ...d, targets: [adaptedTarget] };
+      const dk = declKeyOf(modKey, d.name);
+      resolverAliases.set(dk, adapted);
+    }
+  };
+  for (const f of [...blueprints, file]) registerResolverAliases(f, moduleKeyIn(f, thisModKey), true);
+  for (const f of loaded) registerResolverAliases(f, moduleKeyOf(f), false);
+  const expandResolverOwnerKey = (ownerKey: string, span: SourceSpan): string => {
+    if (resolverAliases.size === 0) return ownerKey;
+    const probe: TypeName = { kind: "TypeName", path: [ownerKey], segArgs: [[]], declKey: ownerKey, declSegs: 1, span };
+    const exp = expandAliasWithMap(probe, resolverAliases, new Set(), keyOf);
+    return exp.kind === "TypeName" && exp.declKey !== undefined ? exp.declKey : ownerKey;
+  };
+  const collectAssocConsts = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
+    const canSeeConst = (vis: string | null): boolean =>
+      isLocal || scope?.sharedPackage === true || vis === "pub" || (vis === "pub(pkg)" && (f.pkgId ?? "") === (file.pkgId ?? ""));
+    for (const d of f.items) {
+      if (d.kind === "StructDecl") {
+        const ownerKey = declKeyOf(modKey, d.name);
+        for (const m of d.members) {
+          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+        }
+      } else if (
+        d.kind === "ImplDecl" &&
+        d.forType === null &&
+        d.typeParams.length === 0 &&
+        d.target.segArgs.every((sa) => sa.length === 0)
+      ) {
+        const keyedTarget = keyForResolverTypeName(d.target, modKey, isLocal);
+        const expanded = resolveImplTargetType({ target: keyedTarget, forType: null }, resolverAliases, keyOf);
+        const ownerKey =
+          expanded.kind === "TypeName"
+            ? (expanded.declKey ?? (expanded.path.length === 1 ? declKeyOf(modKey, expanded.path[0]!) : null))
+            : null;
+        if (ownerKey !== null) {
+          for (const m of d.members) {
+            if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+          }
+        }
+      }
+    }
+  };
+  for (const f of [...blueprints, file]) collectAssocConsts(f, moduleKeyIn(f, thisModKey), true);
+  for (const f of loaded) collectAssocConsts(f, moduleKeyOf(f), false);
   const memberKindOf = (d: ImportDecl, n: string): NameKind => {
     const k = importKinds.get(d)?.get(n);
     return k === undefined ? "external" : k === "type" ? "type" : k === "module" ? "module" : "value-decl";
@@ -306,7 +345,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     if (a.path.length === 2 && hit.kind === "type" && (hit.owner === prelude || hit.owner === moduleScope)) {
       const member = a.path[1]!;
-      const ownerKey = typeKeys.get(head);
+      const rawOwnerKey = typeKeys.get(head);
+      const ownerKey = rawOwnerKey !== undefined ? expandResolverOwnerKey(rawOwnerKey, a.span) : undefined;
       if (BUILTIN_CONST_MAP[`${head}.${member}`] !== undefined || (ownerKey !== undefined && assocConstByKey.get(ownerKey)?.has(member))) {
         return { kind: "FieldExpr", target: { kind: "IdentExpr", name: head, span: a.span }, name: member, span: a.span };
       }
@@ -319,7 +359,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         r.kind === "member" &&
         r.member.kind === "type" &&
         r.rest.length === 1 &&
-        (assocConstByKey.get(paths.keyOfMember(r.member))?.has(r.rest[0]!) ?? false);
+        (assocConstByKey.get(expandResolverOwnerKey(paths.keyOfMember(r.member), a.span))?.has(r.rest[0]!) ?? false);
       if (isModConst || isModTypeAssocConst) {
         let cur: Expr = { kind: "IdentExpr", name: a.path[0]!, span: a.span };
         for (let k = 1; k < a.path.length; k++) {

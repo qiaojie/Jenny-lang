@@ -2007,6 +2007,367 @@ export function runC99DomainsModulesTests(quiet = false): {
       assert.equal(c99Asan09.exitCode, jrt09Exit, `D14 RW09 C99 ASan+UBSan 失败：${c99Asan09.stderr}`);
       assert.equal(c99Asan09.auditLiveAllocs, 0);
     });
+
+    // -----------------------------------------------------------------------
+    // D15：D404 C99 return / 分支 / 解包局部所有权移出与只读形参消费矩阵（ASan+UBSan 零报错、live_allocs=0）
+    // -----------------------------------------------------------------------
+    runCase("D15_d404_move_out_and_readonly_matrix", () => {
+      const dir = mkdtempSync(join(rootTmp, "d15-"));
+      const src = [
+        "error Boom { Fail }",
+        "struct Node { pub id: i64, pub label: String }",
+        "struct Holder { pub xs: Vec<i64> }",
+        "struct Tracked { pub id: i64, pub tag: String }",
+        "impl Tracked {",
+        "  pub fn drop(own self) -> void { val _n: isize = self.tag.len() }",
+        "}",
+        "struct Pair { pub a: String, pub b: gc Node }",
+        "impl Pair {",
+        "  pub fn clone_pair(self) -> Pair { return Pair { a: self.a, b: self.b } }",
+        "}",
+        "fn mk_var_vec(x: i64) -> Vec<i64> {",
+        "  var v: Vec<i64> = Vec.new()",
+        "  v.push(x)",
+        "  v.push(x + 1)",
+        "  return v",
+        "}",
+        "fn mk_val_vec(x: i64) -> Vec<i64> {",
+        "  val v: Vec<i64> = mk_var_vec(x)",
+        "  return v",
+        "}",
+        "fn mk_var_gc_vec(x: i64) -> Vec<gc Node> {",
+        "  var v: Vec<gc Node> = Vec.new()",
+        "  v.push(new gc Node { id: x, label: String.from_str(\"g\") })",
+        "  return v",
+        "}",
+        "fn mk_var_str() -> String {",
+        "  var s: String = String.from_str(\"ab\")",
+        "  s.push_str(\"cd\")",
+        "  return s",
+        "}",
+        "fn mk_holder(x: i64) -> Holder {",
+        "  var v: Vec<i64> = Vec.new()",
+        "  v.push(x)",
+        "  val h: Holder = Holder { xs: own v }",
+        "  return h",
+        "}",
+        "fn mk_heap(x: i64) -> heap Node {",
+        "  val h: heap Node = new heap Node { id: x, label: String.from_str(\"hp\") }",
+        "  return h",
+        "}",
+        "fn mk_tracked(x: i64) -> Tracked {",
+        "  val t: Tracked = Tracked { id: x, tag: String.from_str(\"tr\") }",
+        "  return t",
+        "}",
+        "fn mk_branch_vec(flag: bool) -> Vec<i64> {",
+        "  var a: Vec<i64> = Vec.new()",
+        "  a.push(10)",
+        "  var b: Vec<i64> = Vec.new()",
+        "  b.push(20)",
+        "  if flag { return a } else { return b }",
+        "}",
+        "fn mk_if_expr_vec(flag: bool) -> Vec<i64> {",
+        "  return if flag {",
+        "    var a: Vec<i64> = Vec.new()",
+        "    a.push(30)",
+        "    a",
+        "  } else {",
+        "    var b: Vec<i64> = Vec.new()",
+        "    b.push(40)",
+        "    b",
+        "  }",
+        "}",
+        "fn mk_opt_vec(flag: bool) -> Vec<i64>? {",
+        "  if !flag { return null }",
+        "  var v: Vec<i64> = Vec.new()",
+        "  v.push(50)",
+        "  return v",
+        "}",
+        "fn mk_res_vec(flag: bool) -> Vec<i64> ! Boom {",
+        "  if !flag { raise Boom.Fail }",
+        "  var v: Vec<i64> = Vec.new()",
+        "  v.push(60)",
+        "  return v",
+        "}",
+        "fn unwrap_opt_local() -> Vec<i64> {",
+        "  val o: Vec<i64>? = mk_opt_vec(true)",
+        "  var fb: Vec<i64> = Vec.new()",
+        "  fb.push(99)",
+        "  return (own o) ?? (own fb)",
+        "}",
+        "fn unwrap_res_local() -> Vec<i64> ! Boom {",
+        "  val r: Vec<i64> ! Boom = mk_res_vec(true)",
+        "  return r?",
+        "}",
+        "fn readonly_passthrough(s: String, g: gc Node, p: Pair) -> (String, gc Node, Pair) {",
+        "  val p2: Pair = p.clone_pair()",
+        "  return (s, g, p2)",
+        "}",
+        "fn main() -> i64 {",
+        "  val v1: Vec<i64> = mk_var_vec(3)",
+        "  val v2: Vec<i64> = mk_val_vec(5)",
+        "  val vg: Vec<gc Node> = mk_var_gc_vec(7)",
+        "  val s: String = mk_var_str()",
+        "  val h: Holder = mk_holder(9)",
+        "  val hp: heap Node = mk_heap(11)",
+        "  val tr: Tracked = mk_tracked(13)",
+        "  val vb1: Vec<i64> = mk_branch_vec(true)",
+        "  val vb2: Vec<i64> = mk_if_expr_vec(false)",
+        "  val vo: Vec<i64> = unwrap_opt_local()",
+        "  val vr: Vec<i64> = unwrap_res_local() catch _e { Vec.new() }",
+        "  val gn: gc Node = new gc Node { id: 17, label: String.from_str(\"ro\") }",
+        "  val pr: Pair = Pair { a: String.from_str(\"pa\"), b: gn }",
+        "  val tup: (String, gc Node, Pair) = readonly_passthrough(s, gn, pr)",
+        "  assert(v1.len() == 2 && v1[0] == 3)",
+        "  assert(v2.len() == 2 && v2[1] == 6)",
+        "  assert(vg.len() == 1 && vg[0].id == 7)",
+        "  assert(s.len() == 4 && h.xs[0] == 9 && hp.id == 11 && tr.id == 13)",
+        "  assert(vb1[0] == 10 && vb2[0] == 40 && vo[0] == 50 && vr[0] == 60)",
+        "  assert(tup.p0.len() == 4 && tup.p1.id == 17 && tup.p2.a.len() == 2 && tup.p2.b.id == 17)",
+        "  return 0",
+        "}",
+        "",
+      ].join("\n");
+      const jn = join(dir, "d404_matrix.jn");
+      writeFileSync(jn, src, "utf8");
+      const { run: defRun } = checkAndBuildRun(dir, sharedCache, jn, { codegen: { gcPolicy: "cyclic", auditAlloc: true } });
+      assert.equal(defRun.exitCode, 0, `D15 C99 默认失败：${defRun.stderr}`);
+      assert.equal(defRun.auditLiveAllocs, 0, "D15 C99 默认存在内存泄漏");
+      if (process.platform === "linux") {
+        const { run: sanRun } = checkAndBuildRun(dir, sharedCache, jn, {
+          codegen: { gcPolicy: "cyclic", auditAlloc: true },
+          sanitize: ["address", "undefined"],
+        });
+        assert.equal(sanRun.exitCode, 0, `D15 C99 ASan+UBSan 失败：${sanRun.stderr}`);
+        assert.equal(sanRun.auditLiveAllocs, 0, "D15 C99 ASan+UBSan 存在泄漏");
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // D16：D405 + D406 全部 14 个白名单用户 @operator（15 形态）+ != / Ord / op= / 安全点对拍
+    // -----------------------------------------------------------------------
+    runCase("D16_d405_d406_user_operators_all14_and_safepoint_parity", () => {
+      const dir = mkdtempSync(join(rootTmp, "d16-"));
+      const src = [
+        "struct Node { pub id: i64, pub label: String, pub next: gc? Node }",
+        "fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str(\"x\"), next: null } }",
+        "fn churn(n: i64) -> i64 {",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }",
+        "  return s",
+        "}",
+        "struct Num { pub v: i64 }",
+        "impl Num {",
+        "  @operator(\"+\") pub fn plus(self, o: Num) -> Num { return Num { v: self.v + o.v } }",
+        "  @operator(\"-\") pub fn minus(self, o: Num) -> Num { return Num { v: self.v - o.v } }",
+        "  @operator(\"*\") pub fn times(self, o: Num) -> Num { return Num { v: self.v * o.v } }",
+        "  @operator(\"/\") pub fn over(self, o: Num) -> Num { return Num { v: self.v / o.v } }",
+        "  @operator(\"%\") pub fn modulo(self, o: Num) -> Num { return Num { v: self.v % o.v } }",
+        "  @operator(\"&\") pub fn band(self, o: Num) -> Num { return Num { v: self.v & o.v } }",
+        "  @operator(\"|\") pub fn bor(self, o: Num) -> Num { return Num { v: self.v | o.v } }",
+        "  @operator(\"^\") pub fn bxor(self, o: Num) -> Num { return Num { v: self.v ^ o.v } }",
+        "  @operator(\"<<\") pub fn lsh(self, k: i64) -> Num { return Num { v: self.v << k } }",
+        "  @operator(\">>\") pub fn rsh(self, k: i64) -> Num { return Num { v: self.v >> k } }",
+        "  @operator(\"-\") pub fn opp(self) -> Num { return Num { v: -self.v } }",
+        "  @operator(\"~\") pub fn inv(self) -> Num { return Num { v: ~self.v } }",
+        "  @operator(\"==\") pub fn same(self, o: Num) -> bool { return self.v == o.v }",
+        "}",
+        "impl Ord for Num {",
+        "  pub fn cmp(self, other: Num) -> Ordering {",
+        "    if self.v < other.v { return Ordering.Less }",
+        "    if self.v > other.v { return Ordering.Greater }",
+        "    return Ordering.Equal",
+        "  }",
+        "}",
+        "struct WrapNum { pub inner: Num }",
+        "struct Bag { pub a: i64, pub b: i64 }",
+        "impl Bag {",
+        "  @operator(\"[]\") pub fn at(self, i: isize) -> i64 {",
+        "    val _c: i64 = churn(10)",
+        "    if i == 0 { return self.a }",
+        "    return self.b",
+        "  }",
+        "  @operator(\"[]=\") fn put(mut self, i: isize, v: i64) -> void {",
+        "    if i == 0 { self.a = v } else { self.b = v }",
+        "  }",
+        "}",
+        "struct Key { pub k: i64 }",
+        "impl Key {",
+        "  @operator(\"==\") pub fn eq_churn(self, o: Key) -> bool { return churn(10) * 0 + self.k == o.k }",
+        "}",
+        "trait AddTrait {",
+        "  @operator(\"+\") fn combine(self, rhs: Self) -> Self",
+        "}",
+        "struct BoxT<T: TrivialCopy> { pub x: T }",
+        "impl<T: TrivialCopy> BoxT<T> {",
+        "  @operator(\"[]\") pub fn pick(self, _i: isize) -> T { return self.x }",
+        "}",
+        "struct Score { pub n: i64 }",
+        "impl AddTrait for Score {",
+        "  pub fn combine(self, rhs: Score) -> Score { return Score { n: self.n + rhs.n } }",
+        "}",
+        "fn add_generic<T: AddTrait>(a: T, b: T) -> T { return a + b }",
+        "struct OwnVal { pub v: Vec<i64> }",
+        "impl OwnVal {",
+        "  @operator(\"+\") pub fn merge(own self, own rhs: OwnVal) -> i64 { return self.v.len() + rhs.v.len() }",
+        "}",
+        "fn q1_body(i: i64) -> i64 {",
+        "  val b: Bag = Bag { a: 5, b: 9 }",
+        "  return mk(i).id + b[1] + 1",
+        "}",
+        "fn q2_body(i: i64) -> i64 {",
+        "  val k1: Key = Key { k: 12 }",
+        "  val k2: Key = Key { k: 12 }",
+        "  if mk(i).id >= 0 && k1 == k2 { return 1 }",
+        "  return 0",
+        "}",
+        "fn main() -> i64 {",
+        "  val a: Num = Num { v: 12 }",
+        "  val b: Num = Num { v: 5 }",
+        "  assert((a + b).v == 17 && (a - b).v == 7 && (a * b).v == 60 && (a / b).v == 2 && (a % b).v == 2)",
+        "  assert((a & b).v == 4 && (a | b).v == 13 && (a ^ b).v == 9 && (b << 2).v == 20 && (a >> 1).v == 6)",
+        "  assert((-b).v == -5 && (~b).v == -6)",
+        "  assert(a == Num { v: 12 } && a != b && !(a != Num { v: 12 }))",
+        "  assert(b < a && b <= a && a > b && a >= b && !(a < b))",
+        "  val w1: WrapNum = WrapNum { inner: a }",
+        "  val w2: WrapNum = WrapNum { inner: Num { v: 12 } }",
+        "  assert(w1 == w2 && !(w1 != w2))",
+        "  var acc: Num = Num { v: 10 }",
+        "  acc += b",
+        "  acc -= Num { v: 3 }",
+        "  acc *= Num { v: 2 }",
+        "  acc /= Num { v: 4 }",
+        "  acc %= Num { v: 5 }",
+        "  assert(acc.v == 1)",
+        "  val ha: heap Num = new heap Num { v: 7 }",
+        "  assert((*ha + b).v == 12)",
+        "  var bag: Bag = Bag { a: 3, b: 4 }",
+        "  assert(bag[0] == 3 && bag[1] == 4)",
+        "  bag[1] = 42",
+        "  assert(bag[1] == 42)",
+        "  val bx: BoxT<i64> = BoxT<i64> { x: 88 }",
+        "  assert(bx[0] == 88)",
+        "  val sc: Score = add_generic(Score { n: 4 }, Score { n: 9 })",
+        "  assert(sc.n == 13)",
+        "  var ov1: Vec<i64> = Vec.new(); ov1.push(1)",
+        "  var ov2: Vec<i64> = Vec.new(); ov2.push(2); ov2.push(3)",
+        "  val merged: i64 = OwnVal { v: own ov1 } + OwnVal { v: own ov2 }",
+        "  assert(merged == 3)",
+        "  var i: i64 = 0",
+        "  var s: i64 = 0",
+        "  while i < 20 {",
+        "    s = s + q1_body(i) + q2_body(i)",
+        "    i = i + 1",
+        "  }",
+        "  assert(s > 0)",
+        "  return 0",
+        "}",
+        "",
+      ].join("\n");
+      const jn = join(dir, "d405_ops.jn");
+      writeFileSync(jn, src, "utf8");
+
+      const jrtCli = captureCli(["run", jn, "--fn", "main", "--gc-audit=stress"]);
+      assert.equal(jrtCli.code, 0, `D16 jrt stress 失败：${jrtCli.stderr}\n${jrtCli.stdout}`);
+      assert.match(jrtCli.stdout, /通过 1/, `D16 jrt stress 未实际执行：${jrtCli.stdout}`);
+
+      const { run: c99Def } = checkAndBuildRun(dir, sharedCache, jn, { codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true } });
+      assert.equal(c99Def.exitCode, 0, `D16 C99 默认失败：${c99Def.stderr}`);
+      assert.equal(c99Def.auditLiveAllocs, 0);
+
+      const { run: c99Str } = checkAndBuildRun(dir, sharedCache, jn, { codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true } });
+      assert.equal(c99Str.exitCode, 0, `D16 C99 stress 失败：${c99Str.stderr}`);
+      assert.equal(c99Str.auditLiveAllocs, 0);
+
+      if (process.platform === "linux") {
+        const { run: c99San } = checkAndBuildRun(dir, sharedCache, jn, {
+          codegen: { gcPolicy: "cyclic", auditGc: false, auditAlloc: true },
+          sanitize: ["address", "undefined"],
+        });
+        assert.equal(c99San.exitCode, 0, `D16 C99 ASan+UBSan 失败：${c99San.stderr}`);
+        assert.equal(c99San.auditLiveAllocs, 0);
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // D17：D396 类型别名固有 impl 端到端（多级别名/泛型别名/关联常量/drop 钩子/跨模块别名，jrt ↔ C99 对拍）
+    // -----------------------------------------------------------------------
+    runCase("D17_d396_alias_inherent_impl_jrt_and_c99_parity", () => {
+      const dir = mkdtempSync(join(rootTmp, "d17-"));
+      writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "alias_pkg"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(dir, "m1.jn"),
+        [
+          "module alias_pkg.m1",
+          "pub struct Item { pub v: i64 }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const mainJn = join(dir, "main.jn");
+      writeFileSync(
+        mainJn,
+        [
+          "module alias_pkg.main",
+          "import alias_pkg.m1",
+          "type CrossAlias = m1.Item",
+          "impl CrossAlias {",
+          "  pub const STEP: i64 = 4",
+          "  pub fn bump_val(self) -> i64 { return self.v + m1.Item.STEP }",
+          "}",
+          "struct S { pub v: i64 }",
+          "type A1 = S",
+          "type A2 = A1",
+          "impl A2 {",
+          "  pub const K: i64 = 3",
+          "  pub fn n(self) -> i64 { return self.v + S.K }",
+          "  @operator(\"+\") pub fn add_s(self, o: S) -> S { return S { v: self.v + o.v } }",
+          "}",
+          "struct Wrap<T> { pub x: T }",
+          "type WrapA<T> = Wrap<T>",
+          "impl<T: TrivialCopy> WrapA<T> {",
+          "  pub fn get(self) -> T { return self.x }",
+          "}",
+          "struct DropFlag { pub p: arena(mut) S }",
+          "type DropAlias = DropFlag",
+          "impl DropAlias {",
+          "  pub fn drop(own self) -> void {",
+          "    @safe(\"测试别名 drop 副作用\")",
+          "    self.p.v = self.p.v + 1",
+          "  }",
+          "}",
+          "fn main() -> i64 {",
+          "  val s1: S = S { v: 6 }",
+          "  val s2: S = S { v: 4 }",
+          "  assert(s1.n() == 9 && (s1 + s2).v == 10)",
+          "  val arr: [S.K]i64 = [S.K]i64 { fill: 2 }",
+          "  assert(arr[0] + arr[1] + arr[2] == 6)",
+          "  val ci: m1.Item = m1.Item { v: 10 }",
+          "  val arr2: [m1.Item.STEP]i64 = [m1.Item.STEP]i64 { fill: 1 }",
+          "  assert(ci.bump_val() == 14 && arr2[3] == 1)",
+          "  val b: Wrap<i64> = Wrap<i64> { x: 25 }",
+          "  assert(b.get() == 25)",
+          "  val a: BumpArena = BumpArena.new(64)",
+          "  val p: arena(mut) S = new arena(a) S { v: 0 }",
+          "  if true {",
+          "    val _df: DropFlag = DropFlag { p: p }",
+          "  }",
+          "  @safe(\"校验别名 drop 触发次数\")",
+          "  assert(p.v == 1)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtCli = captureCli(["run", mainJn, "--fn", "main"]);
+      assert.equal(jrtCli.code, 0, `D17 jrt 失败：${jrtCli.stderr}\n${jrtCli.stdout}`);
+      assert.match(jrtCli.stdout, /通过 1/, `D17 jrt 未实际执行：${jrtCli.stdout}`);
+      const { run: c99Run } = checkAndBuildRun(dir, sharedCache, mainJn, { codegen: { auditAlloc: true } });
+      assert.equal(c99Run.exitCode, 0, `D17 C99 失败：${c99Run.stderr}`);
+      assert.equal(c99Run.auditLiveAllocs, 0);
+    });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
   }

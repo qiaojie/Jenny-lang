@@ -1,0 +1,13 @@
+// case: E0513-N17
+// spec: R03 §1.1 第 2 条、R15 E0513（D396 连带：经本包类型别名对外包结构体写固有 impl 报 E0513）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+module case
+import lib.{W}
+
+type LocalAlias = W
+impl LocalAlias {
+  pub fn evil(self) -> i64 { return 1 }
+}

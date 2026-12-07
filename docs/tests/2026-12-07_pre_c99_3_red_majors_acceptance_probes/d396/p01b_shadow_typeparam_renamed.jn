@@ -1,0 +1,11 @@
+// D396 留出（p01 改名对照版）：无同名别名
+type Z = Vec<i64>
+struct W<T> { pub x: T }
+impl<A: TrivialCopy> W<A> {
+  pub fn get(self) -> A { return self.x }
+}
+fn main() -> void {
+  val w: W<i64> = W<i64> { x: 5 }
+  val b: W<bool> = W<bool> { x: true }
+  assert(w.get() == 5 && b.get())
+}
