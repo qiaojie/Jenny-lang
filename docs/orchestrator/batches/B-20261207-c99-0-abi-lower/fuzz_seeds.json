@@ -23,6 +23,18 @@
       "task_id": "T-20261207-c99-0-abi-lower",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-07T02:34:37.799Z"
+    },
+    {
+      "seed": 983892003,
+      "task_id": "T-20261207-c99-0-abi-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T04:40:24.175Z"
+    },
+    {
+      "seed": 983892004,
+      "task_id": "T-20261207-c99-0-abi-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T04:40:53.433Z"
     }
   ]
 }
