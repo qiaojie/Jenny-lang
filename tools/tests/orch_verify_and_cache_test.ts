@@ -23,7 +23,7 @@ import { validateBatchWarnings } from "../orchestrator/store.ts";
 import { validateBatchSpec } from "../orchestrator/types.ts";
 import { startVerifyServer, runVerifyClient, VERIFY_TOKEN_ENV, VERIFY_URL_ENV } from "../orchestrator/verify_rpc.ts";
 import { promptImplementing } from "../orchestrator/prompts.ts";
-import { createContext, runBatch } from "../orchestrator/state_machine.ts";
+import { createContext, normalizeOptionNextStage, resolveSafeSessionId, runBatch } from "../orchestrator/state_machine.ts";
 import { main as orchMain } from "../orchestrator.ts";
 import type {
   AgentReceipt, LarkMessage, Notifier, PrepareResult, RunAgentOpts, RunAgentResult,
@@ -978,6 +978,33 @@ try {
     resSame.results[0].file === "docs/tests/demo_probes/normal.jn" &&
     String(rSame.stdout).includes("当前检查 0.0 秒，双树同键复用"),
     "status=" + rSame.status + " stdout=" + String(rSame.stdout) + " stderr=" + String(rSame.stderr));
+
+  // -------------------------------------------------------------------------
+  // [10] 工作流 next_stage 护栏与跨 CLI 会话隔离
+  // -------------------------------------------------------------------------
+  console.log("\n[10] 工作流 next_stage 护栏（DESIGNING 仅限 std_factory）与跨 CLI 会话隔离");
+  expect("normalizeOptionNextStage：compiler/缺省批次把 DESIGNING/BLUEPRINT_REVIEW 映射为 STEP0_IMPL；std_factory 保留原值",
+    normalizeOptionNextStage("compiler", "DESIGNING") === "STEP0_IMPL" &&
+    normalizeOptionNextStage(undefined, "BLUEPRINT_REVIEW") === "STEP0_IMPL" &&
+    normalizeOptionNextStage("compiler", "IMPLEMENTING") === "IMPLEMENTING" &&
+    normalizeOptionNextStage("compiler", "ACCEPTING") === "ACCEPTING" &&
+    normalizeOptionNextStage("compiler", "HOLD") === "HOLD" &&
+    normalizeOptionNextStage("std_factory", "DESIGNING") === "DESIGNING" &&
+    normalizeOptionNextStage("std_factory", "BLUEPRINT_REVIEW") === "BLUEPRINT_REVIEW");
+
+  const mockTaskState = {
+    reviewSessionId: "claude-sid-001",
+    implSessionId: "agy-sid-002",
+    sessionSnapshots: {
+      "claude:claude-sid-001": { cli: "claude", usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 15 }, costUsd: 0.01 },
+      "agy:agy-sid-002": { cli: "agy", usage: { input_tokens: 20, output_tokens: 10, thinking_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 30 }, costUsd: 0 },
+    },
+  } as unknown as Parameters<typeof resolveSafeSessionId>[0];
+  expect("resolveSafeSessionId：阻止把 claude 会话 ID 跨 CLI 传给 agy，同 CLI 正常复用",
+    resolveSafeSessionId(mockTaskState, "reviewSessionId", "agy") === undefined &&
+    resolveSafeSessionId(mockTaskState, "reviewSessionId", "claude") === "claude-sid-001" &&
+    resolveSafeSessionId(mockTaskState, "implSessionId", "agy") === "agy-sid-002" &&
+    resolveSafeSessionId(mockTaskState, "implSessionId", "claude") === undefined);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

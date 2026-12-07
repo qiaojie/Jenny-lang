@@ -38,7 +38,7 @@ const RECEIPT = [
   "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING）",
   "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons,next_stage?}]}，",
   "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
-  "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：例如验收挂起后“确认放行/直接按已验收收尾”填 ACCEPTING，“退回修改/扩大范围”填 IMPLEMENTING（或 std_factory 改蓝图填 DESIGNING），“暂停”填 HOLD，“终止”填 ABORT，避免选放行也被误打回实施线空跑。",
+  "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：普通编译器单“先出结构方案/重写第 0 步设计卡”填 STEP0_IMPL（DESIGNING 与 BLUEPRINT_REVIEW 仅限 std_factory 蓝图流水线，普通单严禁填 DESIGNING），“直接退回编码修改/扩大范围”填 IMPLEMENTING，“确认放行/直接按已验收收尾”填 ACCEPTING，“暂停”填 HOLD，“终止”填 ABORT，避免选放行或选设计卡被路由到错误阶段。",
   "  background / evidence / options 写成能让用户直接拍板的完整文字：精确到规范条款、文件与符号、报错码和实测数字；不要贴源码片段或 diff。",
 ].join("\n");
 

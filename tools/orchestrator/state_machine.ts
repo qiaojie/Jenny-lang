@@ -35,7 +35,7 @@ import { startVerifyServer, type VerifyResponse } from "./verify_rpc.ts";
 import {
   DEFAULT_STD_DESIGN_TIMEOUT_SEC, DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS, DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS, DEFAULT_STD_PREFIX_TIER,
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
-  AUTO_REWORK_KINDS, type ReworkAssessment,
+  AUTO_REWORK_KINDS, type OptionNextStage, type ReworkAssessment, type WorkflowKind,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner, type RunAgentResult,
 } from "./types.ts";
@@ -435,6 +435,44 @@ async function blockSafe(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promi
   if (stop !== null) throw stop;
 }
 
+/**
+ * 按批次工作流规范化决策选项的 next_stage：
+ * `DESIGNING` / `BLUEPRINT_REVIEW` 是 `std_factory` 专属蓝图阶段；
+ * 普通 `compiler` 批次里验收线误填 `DESIGNING`（意图“先写结构方案再返工”）或 `BLUEPRINT_REVIEW` 时，
+ * 自动映射为 `STEP0_IMPL`（第 0 步结构设计卡与核对），防止把编译器单送进 `doStdDesigning`。
+ */
+export function normalizeOptionNextStage(
+  workflow: WorkflowKind | undefined,
+  stage: OptionNextStage,
+): TaskState | "HOLD" | "ABORT" {
+  if (stage === "HOLD" || stage === "ABORT") return stage;
+  if (workflow !== "std_factory" && (stage === "DESIGNING" || stage === "BLUEPRINT_REVIEW")) {
+    return "STEP0_IMPL";
+  }
+  return stage;
+}
+
+/**
+ * 读取可安全续接的会话 ID：若快照表明该 ID 仅属于其他 CLI（如把 claude 的 reviewSessionId 误传给 agy），
+ * 则拒绝跨 CLI 复用并返回 undefined，由目标 CLI 起新会话，避免秒级报 conversation not found。
+ */
+export function resolveSafeSessionId(
+  t: TaskRunState,
+  field: SessionField | undefined,
+  cli: AgentCli,
+): string | undefined {
+  if (field === undefined) return undefined;
+  const raw = t[field];
+  if (raw === undefined || raw === "") return undefined;
+  const snaps = t.sessionSnapshots;
+  if (snaps === undefined) return raw;
+  const ownKey = cli + ":" + raw;
+  if (snaps[ownKey] !== undefined) return raw;
+  const ownedByOtherCli = Object.values(snaps).some((s) => s.cli !== cli) &&
+    Object.keys(snaps).some((k) => k.endsWith(":" + raw) && !k.startsWith(cli + ":"));
+  return ownedByOtherCli ? undefined : raw;
+}
+
 async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentReceipt, resume: TaskState): Promise<void> {
   const g = r.human_gate!;
   // 同时返回 NEED_HUMAN 与 rework_items / step0_notes（例如第 0 步核对既要用户裁定规范、又列了返工清单）时，
@@ -449,9 +487,12 @@ async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentRecei
   await blockSafe(ctx, t, {
     gate: g.gate_type, title: r.summary.slice(0, 60), background: g.background, evidence: g.evidence, resume,
     options: g.options.map((x) => {
-      if (x.next_stage === "HOLD") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "hold" as const };
-      if (x.next_stage === "ABORT") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "abort" as const };
-      if (x.next_stage !== undefined) return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "resume" as const, resume: x.next_stage };
+      if (x.next_stage !== undefined) {
+        const mapped = normalizeOptionNextStage(ctx.spec.workflow, x.next_stage);
+        if (mapped === "HOLD") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "hold" as const };
+        if (mapped === "ABORT") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "abort" as const };
+        return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "resume" as const, resume: mapped };
+      }
       return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: /暂停|hold/i.test(x.label) ? "hold" as const : "resume" as const };
     }),
     note: "Agent 上报 NEED_HUMAN（" + g.gate_type + "）",
@@ -596,7 +637,7 @@ async function callAgent(
   o: { cli: AgentCli; agentId?: string; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
-  const sessionId = o.field === undefined ? undefined : t[o.field];
+  const sessionId = resolveSafeSessionId(t, o.field, o.cli);
   const d = defaultsOf(ctx, t.id);
   const incomingAgent = o.agentId ?? (o.cli === "claude" ? d.accept_agent_id : d.impl_agent_id);
   const skipHandover = o.skipHandover === true || (ctx.justSentStart !== undefined && ctx.justSentStart.taskId === t.id && ctx.justSentStart.agentId === incomingAgent);
@@ -3051,7 +3092,12 @@ export async function stepTask(ctx: OrchContext, t: TaskRunState): Promise<StepO
     switch (t.state) {
       case "PENDING": return await doPending(ctx, t);
       case "PREPARE": return await doPrepare(ctx, t);
-      case "DESIGNING": return await doStdDesigning(ctx, t);
+      case "DESIGNING":
+        if (ctx.spec.workflow !== "std_factory") {
+          transition(ctx, t, "STEP0_IMPL", "非 std_factory 批次不支持 DESIGNING，自动纠正为 STEP0_IMPL");
+          return await doStep0Impl(ctx, t);
+        }
+        return await doStdDesigning(ctx, t);
       case "BLUEPRINT_REVIEW": return "stop";
       case "STEP0_IMPL": return await doStep0Impl(ctx, t);
       case "STEP0_REVIEW": return await doStep0Review(ctx, t);
@@ -3153,7 +3199,7 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
     if (resume === "PENDING" && t.block.keepPrestartChecks !== true) t.prestartApproved = true;
     // 验收阶段挂起后由人工决策退回实施/设计（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
     // 只认“挂起时正处于 ACCEPTING”：返工轮内实施线上抛 NEED_HUMAN 后续跑仍是同一轮，不得再记一轮
-    if ((resume === "IMPLEMENTING" || resume === "DESIGNING") && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
+    if ((resume === "IMPLEMENTING" || resume === "DESIGNING" || resume === "STEP0_IMPL") && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
       t.reworkCount++;
       t.preflightRetries = 0;
     }
