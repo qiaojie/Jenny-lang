@@ -1094,18 +1094,20 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           hasThreadEnter = true;
         }
 
-        // 1. 自由函数调用（只认前端身份键 declKey，不回落裸名，防跨模块同名碰撞）
+        // 1. 自由函数调用（优先前端身份键 declKey；无 declKey 的合成单模块 AST 仅限当前模块身份键，绝不跨模块回落裸名）
         if (e.callee.kind === "IdentExpr") {
-          if (e.callee.declKey !== undefined) {
-            const targetFn = fnDecls.get(unameOfKey(e.callee.declKey));
-            if (targetFn !== undefined && targetFn.body !== null) {
-              const rawArgs = e.inst?.call?.dictArgs ?? [];
-              const subArgs = rawArgs.map(subTy);
-              if (targetFn.typeParams.length === subArgs.length) {
-                enqueueFn(targetFn, subArgs, item.depth + 1, item.chain);
-              } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
-                throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
-              }
+          const curModKey = fnModKeys.get(item.decl) ?? headKey;
+          const fnKey = e.callee.declKey !== undefined
+            ? unameOfKey(e.callee.declKey)
+            : unameOfKey(declKeyOfDecl(curModKey, e.callee.name));
+          const targetFn = fnDecls.get(fnKey);
+          if (targetFn !== undefined && targetFn.body !== null) {
+            const rawArgs = e.inst?.call?.dictArgs ?? [];
+            const subArgs = rawArgs.map(subTy);
+            if (targetFn.typeParams.length === subArgs.length) {
+              enqueueFn(targetFn, subArgs, item.depth + 1, item.chain);
+            } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
+              throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
             }
           }
         }
