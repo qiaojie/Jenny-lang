@@ -143,3 +143,21 @@
 - 确认项 5（libjenny_rt.a 缓存）：放行。`--rt-audit=alloc`、`--gc-audit=stress`、`--golden-events` 统一经 `analyzeBuildCfg` 写进 `jenny_build_cfg.h`（`JENNY_RT_AUDIT_ALLOC`/`JENNY_RT_AUDIT_GC`/`JENNY_RT_GOLDEN_STREAM`，见 mono.ts:190-192 与 rt_config.h:55-65），不要用临时 -D 绕过配置头，保证缓存哈希能覆盖。sanitize 档位和 `-m32`/triple 必须进哈希。缓存写入要原子（先写临时文件再 rename），并实测二次命中。
 - 台账：D398 总览行的短状态可以直接刷新（ledger README §1 允许）；`### D398` 卡片的状态轨迹只能在末尾追加 `→ **已修，待独立验收**`，不改任何既有行。
 - 撤回变异 M3 优先做“撤回字符串/合成 Hash 终混”这一刀；如果改做 dyn 向下转型 type_id 校验，要另外说明为什么这刀同样能证明 P-40 对拍断言有效。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（工作分支 `orch/T-20261207-c99-2a-codegen-core`）
+- **关键提交**：`10cab17f`（第 0 步设计卡）、`94a92e66`（C99-2a 9 模块代码生成器、32 位全管线、CLI 贯通、D398 `T08` 回归锁、`core_tests.ts` `T09` 与批次 fuzz 种子 `423328000`）、`b4bf8461`（`sema/bound_alias.ts` 唯一入口过 `E40`）
+- **已落盘与实测**：
+  - `node tools/orchestrator.ts verify`（提交 `b4bf8461`）：**✅ 通过**（`regress` **49 / 49**、`regress --catalog` 一致、`impact_scan` **0 预测外变化**、`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12`）；
+  - `tsc --noEmit`：**0 错误**；`E40`：**0 违规**；`E43`：**0 违规（37/37 + 27/27）**；`E37`：**0 违规**；
+  - `compiler/tests/c99/core_tests.ts`（并接入 `E49` `T09`）：**11 / 11 通过**（`E49` 9/9，8.246s；覆盖 `jrt` 对拍、`P-40` 哈希逐位一致、`JENNY_RT_AUDIT_ALLOC=1` `live_allocs == 0`、真实 CLI、真 32 位 `-m32`、Linux ASan+UBSan 零告警、`.jenny-cache/rt/` 二次命中 mtime 不变与四类高级域失败关闭）；
+  - `spec_corpus.ts --cross-check`：**3193 条 × 5 遍 + CLI 16 条，差异 0**（87.9s）；
+  - 批次新种子 `423328000` `fuzz --n 3000`：**健全性缺陷 `0 / 0`**、审计缺陷 **0**；
+  - 撤回变异自证 **M1–M4**（`/tmp` 隔离副本）4/4 全部精准翻红检出；
+  - 台账 `docs/ledger/compiler.md`：`D398` 已更新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`；
+  - 详见任务日志 [`docs/log/tasks/T-20261207-c99-2a-codegen-core.md`](../log/tasks/T-20261207-c99-2a-codegen-core.md)。
+

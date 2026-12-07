@@ -231,8 +231,71 @@
 
 ## 需留意事项（告知）
 
-1. 交接单 §3.3 提及“`jenny test` 支持 `=> err(...)` / `=> fault(...)` 断言”，经核对现行文法 `R14` 与 `rd_parser.ts:362` 不含 `=> fault(...)` 产生式；按铁律 1 与交接单 §4（不改规范与四大真值源），本单不臆造新语法，改为通过单层 `setjmp` 测试壳捕获并结构化报告运行期故障码（`fault(<FaultCode>)`）满足故障隔离断言需求。
-2. 贯通 `--target-bits=32|64` 需触及 `compiler/src/check_file.ts`、`compiler/src/jenny_cli.ts`、`compiler/src/sema/check.ts` 及 `compiler/src/verify/decl_check/`；其中 `check_file.ts` 与 `jenny_cli.ts` 属 `E16X_FULL_TRIGGERS` 敏感入口，编码期将运行全量 `regress --full` 与批次新种子 `423328000` 差分模糊测试。
+1. 交接单 §3.3 提及“`jenny test` 支持 `=> err(...)` / `=> fault(...)` 断言”，经第 0 步核对（确认项 1）与现行文法 `R14` / `rd_parser.ts:362` 核实，现行文法仅支持 `<expr> => <expected>`、`<expr> => err(E[.V])` 与 `test "<desc>" { ... }`，不含 `=> fault(...)` 产生式。本单严守铁律 1 不臆造新语法，测试运行期可恢复故障统一通过单层 `__jn_test_trap_begin` + `setjmp` 捕获并结构化报告 `fault(<FaultCode>)`（与 `jrt` `TestOutcome.kind === "fault"` 同口径）。
+2. `compiler/src/verify/decl_check/operators.ts` 虽导入了 `INT_RANGES` 但全文件实际未使用（0 处引用），已核实 32 位下无影响；其余 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`verify/borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst` 等）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，无任何模块级可变状态，且 64 位默认行为逐比特不变（`impact_scan` 0 变化）。
+3. 本单改动了 `check_file.ts` 与 `jenny_cli.ts`（属 `E16X_FULL_TRIGGERS`），已额外实跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，0 差异）与本批次新种子 `423328000` 差分模糊（3000 样本，健全性缺陷 `0 / 0`）。
+4. `patch_census` 显示 `R=243(+1)`（来自 `compiler/src/verify/decl_check/type_utils.ts` 注释行引用规范条款号），非轮次补丁标记；本单全部改动均为根本解决，无新增临时措施（`T*`）。
+
+---
+
+## 实施记录（2026-12-07 `agy-code`，🔎 自检通过，待独立验收）
+
+### 1. 做了什么（全部为根本解决，零临时措施）
+
+1. **核心同步 C99 代码生成器（`compiler/src/backend/c99/`，9 模块）**：
+   - `types.ts`：结构化错误 `C99UnsupportedError` / `C99CodegenError` 与构建/运行/测试契约类型；
+   - `context.ts`：`C99CodegenCtx`（零模块级可变状态）、`P-40` 编译期 UTF-8 串哈希、`checkTypeSupported` 失败关闭、错误变体元数据表、帧槽分配器、`--dump-lower` 渲染；
+   - `emit_decl.ts`：零 UB C11 标量/算术/移位/UTF-8 运行期内联原语、拓扑排序 typedef 发射、`.rodata` 静态串池、递归两阶段 `ensureDropFn`（含 `drop(own self)` 钩子与 `Vec`/`SlotBuf`/`SlotPut`/`heap`/`heap dyn`/`heap fn`）、逐位对齐 `jrt` 的 `P-40` `ensureHashFn` 与 `Eq`/`Ord`/`Clone`/`Default` 合成、16B 错误节点/回调与升序 `__jn_error_registry`、6 槽 `jn_vtable_hdr_t` 与 `own self` 消费 thunk；
+   - `emit_pat.ts`：全部 8 类 `Pattern` 匹配、错误载荷解包、结构体记录解构与 `dyn` 向下转型（`is Concrete(v)`）；
+   - `emit_builtin.ts`：全部同步内建自由函数/静态方法/实例方法（整数/浮点/`bool`/`char`/`String`/`str`/`literal`/`[]T`/`mut []T`/`[N]T`/`Vec<T>`/`SlotBuf<T>` 单块 `[items, occupied]`/`Range`/`RangeInclusive`/`T?`/`ErrorValue`/`ChainedError`/`FaultCode`），严格对齐 `library/builtin/*.jni` 真值源（`StrError`、`CastError`、`BoundsError`、`(start, len)` 切片协议、`isize` 位计数返回）；
+   - `emit_expr.ts`：全部 29 类 `Expr`、8 类 `Coercion`（`HeapUnbox`/`RcheckGuard`/`gc ToHeapDyn` 失败关闭）、6 类调用路径、恒开零 UB 整数溢出/除零检查、`&&` 左侧 `IsTestExpr` 作用域延续、临时帧槽零泄漏托管、`ConstructTxnPlan` 部分构造 `?` 回滚、栈/堆闭包与 `new heap` / `*p` / `own *p`；
+   - `emit_stmt.ts`：全部 17 类 `Stmt`、`jn_cleanup_frame_t` 同步清理帧与统一占位符 `/*__JN_CLEANUP_POP__*/`（确保早退路径绝不漏 pop）、3 步覆盖赋值、`uncheck(seq)` 围栏免检下标（严格依 `R04 §5.3` 不豁免整数溢出）、`requires`/`requires ... else`/`ensures`/`old(...)`/结构体 `invariant` 契约、`main`/`fn`/`all_fns`/`.jni jenny_test` 入口生成；
+   - `driver.ts` / `index.ts`：`clang`/`gcc` 与 `llvm-ar`/`ar` 探测、`-std=c11 -Wall -Wextra -Werror=implicit-function-declaration`、`-m32`/`--target`、`--sanitize=address,undefined[,leak]`、`.jenny-cache/rt/<cfg_hash>/libjenny_rt.a` 原子缓存（仅编 `rt_core.c` + `rt_golden.c`，哈希涵盖 `jenny_build_cfg.h`、位宽/triple、release、sanitize、cc 版本与全部 `runtime/c99` 源码）、4 层诊断与 `runC99BlueprintTests`。
+2. **`--target-bits=32|64` 全管线贯通**（对应核对补充确认项 2）：
+   - `core/types.ts`（`coreNameEq`/`coreTypeEq`/`matchCorePattern`）；
+   - `verify/decl_check/{type_utils,impl_pat,decl_index,context,compat,ctfe,literals,bounds,synth,check,solver,post_inst,call_sig}.ts` 与 `verify/decl_check.ts`；
+   - `verify/borrow_cfg/{ir,types,build}.ts`（含 `normScalarName`）；
+   - `sema/check.ts`、`check_file.ts`（新增 `prepareCheckedCoreProgram`）、`jenny_cli.ts`。
+3. **`lower/mono.ts` 向后兼容最小扩展**（确认项 3）：
+   - 新增可选元数据 `MonoFnInst.{implDecl,typeEnv}`、`MonoVTableInst.{concreteType,implDecl}`、`drop` 钩子入队、经 `sema/bound_alias.ts:collectUserTraitSupertraits` 展开超 trait 方法槽（过 `E40`）、避免 `.jni` 无体桩覆盖 `.jn` 实现；`E49` `T01–T07` 断言 0 修改。
+4. **CLI 贯通（`compiler/src/jenny_cli.ts`）**：
+   - 新增 `jenny build`、`jenny run --backend=c99`、`jenny test`（默认 `--backend=c99`，支持 `--backend=js`）、`--target-bits=32|64`（含 `jenny check`）、4 层诊断选项与未知选项失败关闭；默认 `jenny run`（`--backend=js`）100% 保持原样。
+5. **`D398` 回归锁与端到端回归套件**：
+   - `compiler/tests/lower/c99_abi_lower_tests.ts`：新增 `T08`（跨包同名异源 `struct`/`enum` 布局 + 64/32 位真 C11 `_Static_assert` + 32 位前端正反例）与 `T09`（串行接入 `core_tests.ts`，留空 `E50`）；
+   - `compiler/tests/c99/core_tests.ts`（独立可运行）：11 大项 `C01–C11`，全部正例前置 `jenny check` 0 错，覆盖 `jrt` 差分、`P-40` 哈希逐位对拍、`JENNY_RT_AUDIT_ALLOC=1` `live_allocs == 0`、真实 CLI、真 32 位 `-m32`、Linux `--sanitize=address,undefined`、缓存二次命中 mtime 不变及四类高级域失败关闭。
+
+### 2. 提交清单（工作分支 `orch/T-20261207-c99-2a-codegen-core`）
+
+- `10cab17f`：第 0 步设计卡
+- `94a92e66`：C99-2a 核心同步代码生成器、32 位全管线贯通、CLI 贯通、`D398` 回归锁（`T08`）、`core_tests.ts`（`T09`）与批次 `fuzz_seeds.json`（种子 `423328000`）
+- `b4bf8461`：经 `sema/bound_alias.ts` 唯一入口读取 trait supertraits（过 `E40` 常驻守卫）
+
+### 3. 提交态实测结果（全部为 `b4bf8461` 实测数字）
+
+| 检查项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控自检门禁 | `node tools/orchestrator.ts verify` | **✅ 通过（453.3s）**：`preflight` 通过、`regress` **49 / 49**、`regress --catalog` 一致、`impact_scan` **0 预测外变化**、`patch_census` `S=78 F=29 T=5 R=243(+1) W=121 K=47 G=12` |
+| TypeScript 类型检查 | `npx --prefix compiler tsc -p compiler/tsconfig.json --noEmit` | **0 错误**（E19） |
+| E40 约束展开守卫 | `cd compiler && node tools/bound_entry_guard.ts` | 扫描 79 文件，**0 处未登记绕过** |
+| E43 导入方向守卫 | `cd compiler && node tools/lower_import_guard.ts --self-test` | 扫描 40 文件，**0 违规**；自检 **37/37** + self-test **27/27** |
+| E37 全局状态守卫 | `cd compiler && node tools/state_guard.ts` | `src` 16/16 一致、`runtime` 0/0，**0 违规** |
+| E49 耗时对比 | `cd compiler && time node tests/lower/c99_abi_lower_tests.ts` | 接入前（7/7）：**3.943s**；加 T08（8/8）：**1.721s**；接入 T09（9/9）：**8.246s**（含真 64/32 位 Clang + ASan/UBSan + CLI + jrt 对拍） |
+| C99-2a 端到端套件 | `cd compiler && node tests/c99/core_tests.ts` | **11 / 11 通过（0 失败，5.937s）**，全部 `live_allocs == 0`，真 32 位 `-m32` PASS，Linux ASan+UBSan 零告警 |
+| 敏感入口交叉核验 | `cd compiler && node tools/spec_corpus.ts --cross-check` | **3193 条 × 5 遍 + CLI 16 条，差异 0**（87.9s） |
+| 批次新种子差分模糊 | `cd compiler && node tools/fuzz.ts --n 3000 --seed 423328000 --show 0` | 变异体 2027（跳过 973）、236798 步；接受 290（干净 217、未验证 73），**健全性缺陷 `0（内存）/ 0（类型）`**，审计缺陷 **0**，不可达变多 **0** |
+
+### 4. 撤回变异自证（均在 `/tmp` 隔离导出副本运行并已清理）
+
+- **M1**（撤回 64 位有符号 `+` 溢出检查）：`core_tests.ts` 翻红 → `FAIL C01_scalars_arith_overflow_float_char_cast`（10/11）。
+- **M2**（撤回 `emitPropagateExpr` 中 `?` 失败时的 `emitScopeExitDrops` 回滚）：`core_tests.ts` 翻红 → `FAIL C04_vec_slotbuf_heap_drop_and_construct_rollback`（10/11）。
+- **M3**（撤回 `ensureHashFn` 结构体派生 `P-40` `__jn_hash_mix32` 混洗，改裸异或）：`core_tests.ts` 翻红 → `FAIL C02_strings_utf8_and_p40_hash_jrt_parity`（`hash_struct` `C99=1740664755 vs jrt=1548833812`，10/11）。
+- **M4**（撤回 `type_id.ts:namedInstKey` 的 `D398` 跨包唯一名修复，截断 `~` 后缀还原短名）：`E49` 翻红 → `FAIL T08 D398 回归锁`（`D398 结构体：主包 Node 必须为 24B/a8，绝非误判递归得 16B`）。
+
+### 5. 没做 / 交接给后续任务
+
+- 四类高级存储域代码生成（`new stack`、`BumpArena`/`arena`、`handle`/`rcheck`、双模式 `gc`）与多模块 `.jni → .h` 增量防火墙留给 `C99-2b`（本单全部失败关闭）；
+- `E50` 全量 `c99_diff.ts` 与 L2 原生性能基准留给 `C99-3`；
+- `docs/ledger/compiler.md` 中 `D398` 已更新为 `已修，待独立验收`，待独立验收通过后正式关闭。
 
 ---
 
