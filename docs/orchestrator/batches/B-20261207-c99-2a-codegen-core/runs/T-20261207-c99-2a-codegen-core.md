@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：40b61557
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 11m37s（Agent 11m37s + 测试 0s）；消耗：agy 404.8k · claude 2.99M ($1.80)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：c85b17e5
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h32m（Agent 1h14m + 测试 17m27s）；消耗：agy 1.57M · claude 2.99M ($1.80)
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-07 14:09:50 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261207-c99-2a-codegen-core 与独立 worktree，先做第 0 步 |
 | 2026-12-07 14:18:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 10cab17f 并推送 |
 | 2026-12-07 14:21:44 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-07 15:42:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 43c70540 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m10s · regress 5m22s · regress --catalog 0s；合计 7m33s
+- verify：通过 @b4bf8461（第 2 次，453.3s；regress 49/49）
+
+## 任务告知与需留意事项
+
+- 交接单 §3.3 提及的 `=> fault(...)` 与 `.jn` 内 `test` 块不属现行文法（R14 / rd_parser.ts:362），已按第 0 步核对补充确认项 1 严守铁律 1 不臆造新语法，仅支持 `.jni` `jenny_test` 三种现行形态并通过单层 `setjmp` 壳结构化报告 `fault(<FaultCode>)`（与 jrt `TestOutcome.kind === "fault"` 同口径）。
+- `compiler/src/verify/decl_check/operators.ts` 仅存在未使用的 `INT_RANGES` 导入，32 位下无影响；其余全部 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst`）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，64 位默认行为逐比特不变。
+- 本单改动了敏感入口 `check_file.ts` 与 `jenny_cli.ts`，已补跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，差异 0）及批次新种子 `423328000` 3000 样本差分模糊（健全性缺陷 0/0）。
+- `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
 
 ## 流程摩擦
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：这一步只审实施方的施工图纸，没有动代码。图纸整体靠谱：新的 C 代码生成器拆成 9 个模块，全部复用前面已验收的布局、调用约定、清理和单态化成果，没有另起一套平行逻辑；还没做的高级内存域一律明确报错拒绝。核对中发现两处要补：一是 32 位模式下还有 4 处地方仍把 isize 写死成 64 位，图纸没列全；二是交接单提到的 `=> fault(...)` 测试写法规范里没有，按规范不新增语法。这些都写进了补充要求，直接放行进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m7s · 测试耗时 0s · Token 2.99M（in 70 / out 18.3k / think 8.1k / cache 2.87M） · $1.80 · 37 轮
 - **相关产出**：提交 `40b61557` · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 3：编码与自检（2026-12-07 15:42:27 +09:00）
+
+- **做了什么**：完成 T-20261207-c99-2a-codegen-core（C99-2a 核心同步代码生成器、原生编译驱动、--target-bits=32|64 全管线与 CLI 贯通，顺带在 E49 T08 锁死回归并更新 D398 为待独立验收）。提交态 node tools/orchestrator.ts verify 通过（regress 49/49、--catalog 一致、impact_scan 0 预测外变化、E40/E43/E37 0 违规、E49 9/9 耗时 8.246s）；core_tests.ts 11/11 全绿（含 jrt 对拍、P-40 哈希逐位一致、活块审计 live_allocs==0、真 32 位 -m32、Linux ASan+UBSan 零告警、.jenny-cache/rt 二次命中 mtime 不变与四类高级域失败关闭）；敏感入口 spec_corpus --cross-check 3193×5+16 差异 0；批次新种子 423328000 fuzz --n 3000 健全性缺陷 0/0；撤回变异 M1–M4（/tmp 隔离副本）4/4 精准翻红检出。状态：🔎 自检通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h3m · 测试耗时 17m27s · Token 1.16M（in 798.0k / out 363.8k / think 52.4k / cache 49.72M） · 2 轮
+- **相关产出**：提交 `43c70540` · [docs/log/tasks/T-20261207-c99-2a-codegen-core.md](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,11 +82,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 11m37s（Agent 11m37s + 测试 0s）
-- **累计 Token 与费用**：agy 404.8k · claude 2.99M ($1.80)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h32m（Agent 1h14m + 测试 17m27s）
+- **累计 Token 与费用**：agy 1.57M · claude 2.99M ($1.80)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 交接单 §3.3 提及的 `=> fault(...)` 与 `.jn` 内 `test` 块不属现行文法（R14 / rd_parser.ts:362），已按第 0 步核对补充确认项 1 严守铁律 1 不臆造新语法，仅支持 `.jni` `jenny_test` 三种现行形态并通过单层 `setjmp` 壳结构化报告 `fault(<FaultCode>)`（与 jrt `TestOutcome.kind === "fault"` 同口径）。
+  - `compiler/src/verify/decl_check/operators.ts` 仅存在未使用的 `INT_RANGES` 导入，32 位下无影响；其余全部 32 位触点（含核对补充点名的 `synth.ts:755`、`core/types.ts:83`、`borrow_cfg/types.ts:1408`、`ctfe.ts` `wrapConstInt`/`evalBuiltinConst`）已全部贯通 `targetPtrBytes: 4 | 8 = 8`，64 位默认行为逐比特不变。
+  - 本单改动了敏感入口 `check_file.ts` 与 `jenny_cli.ts`，已补跑 `spec_corpus.ts --cross-check`（3193 条 × 5 遍 + CLI 16 条，差异 0）及批次新种子 `423328000` 3000 样本差分模糊（健全性缺陷 0/0）。
+  - `docs/ledger/compiler.md` 中 `D398` 已刷新总览短状态并在详情卡片末尾追加 `→ **已修，待独立验收**`（既有轨迹未改动），待独立验收通过后正式关闭。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(...)` 断言”和“`.jn` `test` 块”，但现行规范 R05 §2.1/R14 都没有这两样，交接单和规范冲突；实施方在设计卡里按铁律 1 降成故障结构化报告，验收线在 step0_notes 里按“铁律 1 > 交接单”裁断后放行。
 <!-- ORCH:END:human_summary -->
