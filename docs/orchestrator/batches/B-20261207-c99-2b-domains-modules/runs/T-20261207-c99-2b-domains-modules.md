@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2b-domains-modules.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2b-domains-modules
-- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：f9f5ce1b
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h2m（Agent 2h25m + 测试 36m38s）；消耗：agy 2.37M · claude 15.79M ($7.44)
+- 工作分支：orch/T-20261207-c99-2b-domains-modules；最新提交：52e182a0
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h2m（Agent 2h25m + 测试 36m52s）；消耗：agy 2.37M · claude 15.79M ($7.44)
 
 ## 状态迁移
 
@@ -22,14 +22,15 @@
 | 2026-12-07 20:09:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2b-domains-modules |
 | 2026-12-07 20:28:18 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-07 21:02:51 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 67889e35 |
+| 2026-12-07 21:03:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261207-c99-2b-domains-modules |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m53s · regress 5m15s · regress --catalog 0s；合计 7m8s
 - verify：通过 @db6a4236（第 1 次，428.4s；regress 49/49）
-- 预检分步耗时：preflight 13s · regress 4m43s · regress --catalog 0s；合计 4m56s
-- preflight：退出码 0；regress 49/49；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
+- preflight：退出码 0；regress 49/49（复用 db6a4236）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 2s · E16x 交叉校验（--full） 1m30s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 34s · fuzz --gc-fault 23s；合计 2m31s
 - regress --full：49/49（全量复用 PREFLIGHT 在 13aa280d 上的实测；E16x --full 本次实跑通过）
 - patch_census：| 合计 | 78 | 29 | 5 | 243 | 121 | 47 | 12 |
