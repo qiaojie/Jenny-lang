@@ -26,6 +26,8 @@ import {
   sanitizeCIdent,
   type FnShadowPlan,
   type GcGuardSiteInfo,
+  type NullifyReason,
+  type ShadowNullifyPoint,
 } from "../lower/index.ts";
 import {
   cStringLiteral,
@@ -647,14 +649,90 @@ export function emitGcSafepointAuditIfEnabled(ctx: C99CodegenCtx, siteLit: strin
   ctx.emitLine(`{ jn_gc_audit_report_t ${r} = __jn_gc_safepoint_audit(${siteLit}); if (!${r}.ok) __jn_fault_fatal(JN_FAULT_CONTRACT_VIOLATION, ${r}.first_violation_code != NULL ? ${r}.first_violation_code : "gc safepoint audit failed", ${siteLit}); }`);
 }
 
-/** 在 MODE == 3 下同步写入影子帧槽（其余模式物理空操作，0 符号） */
-export function emitGcShadowSetIfTracked(ctx: C99CodegenCtx, localName: string, ptrExpr: string, siteLit: string): void {
+/** 从 FnShadowPlan.directSlots 构建 (AST 节点 -> (绑定名 -> 影子槽索引)) 映射（唯一消费 lowerModuleGc，不另做存活分析） */
+export function buildDirectSlotByNodeMap(plan: FnShadowPlan | null): Map<object, Map<string, number>> {
+  const map = new Map<object, Map<string, number>>();
+  if (plan === null || !plan.needsShadowFrame) return map;
+  for (const s of plan.directSlots) {
+    if (s.astNode === null) continue;
+    if (s.kind !== "direct_param" && s.kind !== "direct_local") continue;
+    let inner = map.get(s.astNode);
+    if (inner === undefined) {
+      inner = new Map<string, number>();
+      map.set(s.astNode, inner);
+    }
+    inner.set(s.name, s.slotIdx);
+  }
+  return map;
+}
+
+/** 从 FnShadowPlan.nullifyPoints 构建 AST 节点 → 死槽置 NULL / 摘根点索引 */
+export function buildNullifyByNodeMap(plan: FnShadowPlan | null): Map<object, ShadowNullifyPoint[]> {
+  const map = new Map<object, ShadowNullifyPoint[]>();
+  if (plan === null) return map;
+  for (const pt of plan.nullifyPoints) {
+    const list = map.get(pt.astNode) ?? [];
+    list.push(pt);
+    map.set(pt.astNode, list);
+  }
+  return map;
+}
+
+/** 查询表达式实参是否位于 FnShadowPlan.ownConsumedArgExprs（未显式写 own 的 own 形参右值） */
+export function isOwnConsumedArgExpr(ctx: C99CodegenCtx, expr: Expr): boolean {
+  return ctx.activeFn?.gcShadowPlan?.ownConsumedArgExprs.has(expr) === true;
+}
+
+/** 在 MODE == 3 下按精确槽位索引写入影子帧槽 */
+export function emitGcShadowSetSlot(ctx: C99CodegenCtx, slotIdx: number, ptrExpr: string, siteLit: string): void {
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3) return;
-  const fn = ctx.activeFn;
-  if (fn === null || fn.gcShadowPlan === null) return;
-  const slotIdx = fn.gcShadowSlotMap.get(localName);
-  if (slotIdx === undefined) return;
   ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${slotIdx}u, (void*)(${ptrExpr}), ${siteLit});`);
+}
+
+/** 在 MODE == 3 下同步写入影子帧槽（优先按 AST 节点查精确槽位，其余模式物理空操作，0 符号）；返回命中的槽索引 */
+export function emitGcShadowSetIfTracked(
+  ctx: C99CodegenCtx,
+  localName: string,
+  ptrExpr: string,
+  siteLit: string,
+  astNode?: object,
+): number | null {
+  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3) return null;
+  const fn = ctx.activeFn;
+  if (fn === null || fn.gcShadowPlan === null) return null;
+  const slotIdx = (astNode !== undefined ? fn.gcDirectSlotByNode.get(astNode)?.get(localName) : undefined)
+    ?? fn.gcShadowSlotMap.get(localName);
+  if (slotIdx === undefined) return null;
+  ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${slotIdx}u, (void*)(${ptrExpr}), ${siteLit});`);
+  return slotIdx;
+}
+
+/** 在 MODE == 3 下消费 FnShadowPlan.nullifyPoints，将指定 AST 节点上的死槽置 NULL / 复合根摘链；返回是否命中至少一个点 */
+export function emitGcNullifyPointsForNode(
+  ctx: C99CodegenCtx,
+  astNode: object,
+  siteLit: string,
+  reasonFilter?: NullifyReason,
+): boolean {
+  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3) return false;
+  const fn = ctx.activeFn;
+  if (fn === null || fn.gcShadowPlan === null) return false;
+  const pts = fn.gcNullifyByNode.get(astNode);
+  if (pts === undefined || pts.length === 0) return false;
+  let emitted = false;
+  for (const pt of pts) {
+    if (reasonFilter !== undefined && pt.reason !== reasonFilter) continue;
+    if (pt.target.kind === "direct") {
+      if (fn.gcShadowPlan.needsShadowFrame) {
+        ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${pt.target.slotIdx}u, (void*)(NULL), ${siteLit});`);
+        emitted = true;
+      }
+    } else {
+      emitGcCompRootUnlinkIfTracked(ctx, pt.name, siteLit);
+      emitted = true;
+    }
+  }
+  return emitted;
 }
 
 /** 在 MODE == 3 下将指定局部绑定的影子槽置 NULL（安全点前死槽清零） */

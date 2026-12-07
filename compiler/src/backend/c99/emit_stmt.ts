@@ -84,11 +84,15 @@ import {
 } from "./emit_domains.ts";
 import {
   buildActiveGcGuardMap,
+  buildDirectSlotByNodeMap,
+  buildNullifyByNodeMap,
   emitGcCompRootLinkIfTracked,
   emitGcCompRootUnlinkIfTracked,
   emitGcGuardEnterSlot,
+  emitGcNullifyPointsForNode,
   emitGcShadowNullifyIfTracked,
   emitGcShadowSetIfTracked,
+  emitGcShadowSetSlot,
   emitGcWriteCheck,
   extractGcRawPtrExpr,
   lookupFnShadowPlan,
@@ -101,7 +105,7 @@ import {
 } from "./emit_pat.ts";
 import { C99CodegenError, C99UnsupportedError } from "./types.ts";
 
-/** 按 LIFO 逆序清理当前函数中所有 `scopeDepth >= minDepth` 的仍存活帧槽 */
+/** 按 LIFO 逆序清理当前函数中所有 `scopeDepth >= minDepth` 的仍存活帧槽（RT-Vol.4 §5：先 drop 再摘除影子槽） */
 export function emitScopeExitDrops(ctx: C99CodegenCtx, minDepth: number): void {
   const fn = ctx.activeFn!;
   for (let i = fn.frameSlots.length - 1; i >= 0; i -= 1) {
@@ -110,6 +114,9 @@ export function emitScopeExitDrops(ctx: C99CodegenCtx, minDepth: number): void {
     const dropFn = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
     if (dropFn === null) continue;
     ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName}); }`);
+    if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && slot.gcShadowSlotIdx !== undefined && slot.gcShadowSlotIdx !== null) {
+      ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${slot.gcShadowSlotIdx}u, (void*)(NULL), "scope_exit");`);
+    }
   }
 }
 
@@ -238,8 +245,7 @@ export function emitStmt(ctx: C99CodegenCtx, s: Stmt): void {
         const name = s.target.kind === "SelfExpr" ? "self" : s.target.name;
         const site = ctx.siteLit(s.span);
         emitRcheckAssertUnborrowedIfRoot(ctx, name, s.span);
-        emitGcShadowNullifyIfTracked(ctx, name, site);
-        emitGcCompRootUnlinkIfTracked(ctx, name, site);
+        // RT-Vol.4 §5：先 drop 再摘除（消费 FnShadowPlan.nullifyPoints 的 explicit_drop 点位）
         const loc = ctx.lookupLocal(name);
         if (loc !== null && loc.aliveFlagExpr !== null) {
           const dropFn = ensureDropFn(ctx, loc.ty);
@@ -248,6 +254,10 @@ export function emitStmt(ctx: C99CodegenCtx, s: Stmt): void {
           } else {
             ctx.emitLine(`${loc.aliveFlagExpr} = false;`);
           }
+        }
+        if (!emitGcNullifyPointsForNode(ctx, s, site, "explicit_drop")) {
+          emitGcShadowNullifyIfTracked(ctx, name, site);
+          emitGcCompRootUnlinkIfTracked(ctx, name, site);
         }
       }
       return;
@@ -312,14 +322,41 @@ function emitRcheckStmt(ctx: C99CodegenCtx, s: RcheckStmt): void {
   }
 }
 
-/** 为刚绑定的局部绑定登记 MODE == 3 影子帧槽或复合根（MODE != 3 空操作） */
-function registerLocalGcRoots(ctx: C99CodegenCtx, name: string, span: SourceSpan): void {
+/** 收集不可反驳模式中的所有绑定名（用于 val 解构登记影子槽与复合根） */
+function collectPatternBindingNames(pat: import("../../core/ast.ts").Pattern, out: string[]): void {
+  switch (pat.kind) {
+    case "PatternBinding":
+      out.push(pat.name);
+      return;
+    case "PatternTuple":
+      for (const it of pat.items) collectPatternBindingNames(it, out);
+      return;
+    case "PatternVariant":
+      if (pat.tuple !== null) for (const it of pat.tuple) collectPatternBindingNames(it, out);
+      if (pat.record !== null) {
+        for (const fp of pat.record) {
+          if (fp.pattern !== null) collectPatternBindingNames(fp.pattern, out);
+          else out.push(fp.name);
+        }
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+/** 为刚绑定的局部绑定登记 MODE == 3 影子帧槽或复合根（MODE != 3 空操作），并在帧槽记录槽索引以供作用域退出清零 */
+function registerLocalGcRoots(ctx: C99CodegenCtx, name: string, span: SourceSpan, astNode?: object): void {
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE !== 3) return;
   const loc = ctx.lookupLocal(name);
   if (loc === null) return;
   const site = ctx.siteLit(span);
   const valExpr = loc.passKind === "value" ? loc.accessExpr : `(*(${loc.accessExpr}))`;
-  emitGcShadowSetIfTracked(ctx, name, extractGcRawPtrExpr(ctx, valExpr, loc.ty), site);
+  const slotIdx = emitGcShadowSetIfTracked(ctx, name, extractGcRawPtrExpr(ctx, valExpr, loc.ty), site, astNode);
+  if (slotIdx !== null && loc.aliveFlagExpr !== null) {
+    const fs = ctx.activeFn?.frameSlots.find((f) => f.fieldName === loc.cName);
+    if (fs !== undefined) fs.gcShadowSlotIdx = slotIdx;
+  }
   if (loc.passKind === "value" && typeMayContainStrongGc(ctx, loc.ty)) {
     emitGcCompRootLinkIfTracked(ctx, name, `&(${loc.accessExpr})`, loc.ty, "JN_GC_HOST_STACK_LOCAL", site);
   }
@@ -350,8 +387,10 @@ function emitValStmt(ctx: C99CodegenCtx, s: ValStmt): void {
   }
   const owned = consumeValOwnership(ctx, res.val);
   emitIrrefutablePatternBind(ctx, s.pattern, owned, ty, true);
-  if (s.pattern.kind === "PatternBinding") {
-    registerLocalGcRoots(ctx, s.pattern.name, s.span);
+  const boundNames: string[] = [];
+  collectPatternBindingNames(s.pattern, boundNames);
+  for (const bn of boundNames) {
+    registerLocalGcRoots(ctx, bn, s.span, s);
   }
 }
 
@@ -379,7 +418,7 @@ function emitVarStmt(ctx: C99CodegenCtx, s: VarStmt): void {
   }
   const owned = consumeValOwnership(ctx, res.val);
   bindPatternLocal(ctx, s.name, owned, ty, true);
-  registerLocalGcRoots(ctx, s.name, s.span);
+  registerLocalGcRoots(ctx, s.name, s.span, s);
 }
 
 /** 3 步覆盖赋值与复合赋值（支持 handle/arena PlaceCall .get_mut()?、GC KB 写检查点与 rcheck 写前断言） */
@@ -410,7 +449,18 @@ function emitAssignStmt(ctx: C99CodegenCtx, s: AssignStmt): void {
   };
 
   if (s.op === "=") {
-    // 3 步覆盖：1. 求值右值 2. 保存旧值并写入新值 3. 刷新影子槽 + 先释放 PlaceCall 临时 guard 再析构旧值
+    // 3 步覆盖：1. 求值右值 2. 保存旧值并写入新值 3. 按 FnShadowPlan.nullifyPoints(overwrite) 写穿刷新影子槽 + 先释放 PlaceCall 临时 guard 再析构旧值
+    const emitOverwriteShadowRefresh = (): void => {
+      const ptrVal = extractGcRawPtrExpr(ctx, `(*(${lv.ptrExpr}))`, lv.ty);
+      const owPts = ctx.activeFn?.gcNullifyByNode.get(s)?.filter((pt) => pt.reason === "overwrite" && pt.target.kind === "direct") ?? [];
+      if (owPts.length > 0) {
+        for (const pt of owPts) {
+          if (pt.target.kind === "direct") emitGcShadowSetSlot(ctx, pt.target.slotIdx, ptrVal, site);
+        }
+      } else {
+        emitGcShadowSetIfTracked(ctx, s.target.base, ptrVal, site);
+      }
+    };
     const rhs = emitExpr(ctx, s.value, lv.ty);
     const ownedR = consumeValOwnership(ctx, rhs);
     const dropFn = ensureDropFn(ctx, lv.ty);
@@ -422,7 +472,7 @@ function emitAssignStmt(ctx: C99CodegenCtx, s: AssignStmt): void {
         ctx.emitLine(`bool __was_${oldVar} = ${lv.rootAliveFlag};`);
         ctx.emitLine(`*(${lv.ptrExpr}) = ${ownedR};`);
         ctx.emitLine(`${lv.rootAliveFlag} = true;`);
-        emitGcShadowSetIfTracked(ctx, s.target.base, extractGcRawPtrExpr(ctx, `(*(${lv.ptrExpr}))`, lv.ty), site);
+        emitOverwriteShadowRefresh();
         releasePlaceCallGuards();
         ctx.emitLine(`if (__was_${oldVar}) { ${dropFn}(&${oldVar}); }`);
       } else {
@@ -435,7 +485,7 @@ function emitAssignStmt(ctx: C99CodegenCtx, s: AssignStmt): void {
       ctx.emitLine(`*(${lv.ptrExpr}) = ${ownedR};`);
       if (lv.rootAliveFlag !== null && s.target.path.length === 0) {
         ctx.emitLine(`${lv.rootAliveFlag} = true;`);
-        emitGcShadowSetIfTracked(ctx, s.target.base, extractGcRawPtrExpr(ctx, `(*(${lv.ptrExpr}))`, lv.ty), site);
+        emitOverwriteShadowRefresh();
       }
       releasePlaceCallGuards();
     }
@@ -781,13 +831,16 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
     const idxTy: TypeName = { kind: "TypeName", path: ["isize"], segArgs: [[]], span: s.span };
     if (s.itemPattern !== null) {
       emitIrrefutablePatternBind(ctx, s.itemPattern, itemExpr, itemTy, owningItem);
+      const boundNames: string[] = [];
+      collectPatternBindingNames(s.itemPattern, boundNames);
+      for (const bn of boundNames) registerLocalGcRoots(ctx, bn, s.span, s);
     } else if (s.second !== null) {
       if (s.item !== null && idxExpr !== null) bindPatternLocal(ctx, s.item, idxExpr, s.itemTy ?? idxTy, false);
       bindPatternLocal(ctx, s.second, itemExpr, s.secondTy ?? itemTy, owningItem);
-      if (s.second !== null) registerLocalGcRoots(ctx, s.second, s.span);
+      if (s.second !== null) registerLocalGcRoots(ctx, s.second, s.span, s);
     } else if (s.item !== null) {
       bindPatternLocal(ctx, s.item, itemExpr, s.itemTy ?? itemTy, owningItem);
-      registerLocalGcRoots(ctx, s.item, s.span);
+      registerLocalGcRoots(ctx, s.item, s.span, s);
     }
   };
 
@@ -919,6 +972,7 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
     if (isOwnIter) {
       const ownedV = consumeValOwnership(ctx, iterVal);
       if (iterVal.sourceLocalAliveFlag !== null) ctx.emitLine(`${iterVal.sourceLocalAliveFlag} = false;`);
+      emitGcNullifyPointsForNode(ctx, s, site, "own_move");
       ctx.emitLine(`jn_vec_t ${vVar} = ${ownedV};`);
       ownVecCleanup = { vecVar: vVar, elemDesc: ctx.lowerLayout(elemTy), elemDrop: ensureDropFn(ctx, elemTy) };
     } else {
@@ -1252,6 +1306,8 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     cleanupPlan: ctx.cleanup.plans.get(inst.decl) ?? null,
     gcShadowPlan,
     gcShadowSlotMap: buildShadowSlotMap(gcShadowPlan),
+    gcDirectSlotByNode: buildDirectSlotByNodeMap(gcShadowPlan),
+    gcNullifyByNode: buildNullifyByNodeMap(gcShadowPlan),
     gcCompRootSlots: new Map(),
     gcCompRootFieldNames: [],
     activeGcGuardSites,
@@ -1303,7 +1359,12 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
           isBorrowBinding: false,
           scopeDepth: 0,
         });
-        emitGcShadowSetIfTracked(ctx, p.name, extractGcRawPtrExpr(ctx, slot.accessExpr, p.concreteType), fnSite);
+        const pDecl = inst.decl.params[i];
+        const pSlotIdx = emitGcShadowSetIfTracked(ctx, p.name, extractGcRawPtrExpr(ctx, slot.accessExpr, p.concreteType), fnSite, pDecl);
+        if (pSlotIdx !== null) {
+          const fs = fnState.frameSlots.find((f) => f.fieldName === slot.fieldName);
+          if (fs !== undefined) fs.gcShadowSlotIdx = pSlotIdx;
+        }
         if (typeMayContainStrongGc(ctx, p.concreteType)) {
           emitGcCompRootLinkIfTracked(ctx, p.name, `&(${slot.accessExpr})`, p.concreteType, "JN_GC_HOST_STACK_PARAM", fnSite);
         }
@@ -1424,6 +1485,8 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
     cleanupPlan: null,
     gcShadowPlan,
     gcShadowSlotMap: buildShadowSlotMap(gcShadowPlan),
+    gcDirectSlotByNode: buildDirectSlotByNodeMap(gcShadowPlan),
+    gcNullifyByNode: buildNullifyByNodeMap(gcShadowPlan),
     gcCompRootSlots: new Map(),
     gcCompRootFieldNames: [],
     activeGcGuardSites,
@@ -1486,7 +1549,12 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
           isBorrowBinding: false,
           scopeDepth: 0,
         });
-        emitGcShadowSetIfTracked(ctx, p.name, extractGcRawPtrExpr(ctx, slot.accessExpr, p.concreteType), clSite);
+        const cpDecl = rec.expr.params[i];
+        const cpSlotIdx = emitGcShadowSetIfTracked(ctx, p.name, extractGcRawPtrExpr(ctx, slot.accessExpr, p.concreteType), clSite, cpDecl);
+        if (cpSlotIdx !== null) {
+          const fs = fnState.frameSlots.find((f) => f.fieldName === slot.fieldName);
+          if (fs !== undefined) fs.gcShadowSlotIdx = cpSlotIdx;
+        }
         if (typeMayContainStrongGc(ctx, p.concreteType)) {
           emitGcCompRootLinkIfTracked(ctx, p.name, `&(${slot.accessExpr})`, p.concreteType, "JN_GC_HOST_STACK_PARAM", clSite);
         }
@@ -1914,6 +1982,8 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       cleanupPlan: null,
       gcShadowPlan,
       gcShadowSlotMap: buildShadowSlotMap(gcShadowPlan),
+      gcDirectSlotByNode: buildDirectSlotByNodeMap(gcShadowPlan),
+      gcNullifyByNode: buildNullifyByNodeMap(gcShadowPlan),
       gcCompRootSlots: new Map(),
       gcCompRootFieldNames: [],
       activeGcGuardSites,

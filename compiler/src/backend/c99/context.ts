@@ -72,6 +72,7 @@ import {
   type MonoFnInst,
   type MonoProgram,
   type MonoVTableInst,
+  type ShadowNullifyPoint,
 } from "../lower/index.ts";
 import {
   C99CodegenError,
@@ -242,6 +243,8 @@ export interface FrameSlotRecord {
   readonly customDropFn?: string;
   readonly scopeDepth: number;
   readonly isTemp: boolean;
+  /** MODE == 3 对应直接影子帧槽索引（词法作用域退出时按 RT-Vol.4 §5“先 drop 再摘除”同步置 NULL） */
+  gcShadowSlotIdx?: number | null;
 }
 
 export interface LoopTargetInfo {
@@ -336,6 +339,10 @@ export interface ActiveFnState {
   readonly cleanupPlan: FnCleanupPlan | null;
   readonly gcShadowPlan: FnShadowPlan | null;
   readonly gcShadowSlotMap: Map<string, number>;
+  /** 来自 FnShadowPlan.directSlots 的 AST 节点 → (绑定名 → 影子槽索引) 精确映射 */
+  readonly gcDirectSlotByNode: ReadonlyMap<object, ReadonlyMap<string, number>>;
+  /** 来自 FnShadowPlan.nullifyPoints 的 AST 节点 → 死槽清零点索引 */
+  readonly gcNullifyByNode: ReadonlyMap<object, readonly ShadowNullifyPoint[]>;
   readonly gcCompRootSlots: Map<string, string>;
   readonly gcCompRootFieldNames: string[];
   readonly activeGcGuardSites: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
