@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
+| T-20261207-c99-2a-codegen-core | C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261207-c99-2a-codegen-core | [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [流水](runs/T-20261207-c99-2a-codegen-core.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261207-c99-2a-codegen-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(... | 低 | 待处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
+| P01 | T-20261207-c99-2a-codegen-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3.3 写了“支持 `=> err(...)` / `=> fault(... | 低 | 已处理 | [issues/T-20261207-c99-2a-codegen-core.md](issues/T-20261207-c99-2a-codegen-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -75,6 +75,18 @@
 - **做了什么**：完成 T-20261207-c99-2a-codegen-core（C99-2a 核心同步代码生成器、原生编译驱动、--target-bits=32|64 全管线与 CLI 贯通，顺带在 E49 T08 锁死回归并更新 D398 为待独立验收）。提交态 node tools/orchestrator.ts verify 通过（regress 49/49、--catalog 一致、impact_scan 0 预测外变化、E40/E43/E37 0 违规、E49 9/9 耗时 8.246s）；core_tests.ts 11/11 全绿（含 jrt 对拍、P-40 哈希逐位一致、活块审计 live_allocs==0、真 32 位 -m32、Linux ASan+UBSan 零告警、.jenny-cache/rt 二次命中 mtime 不变与四类高级域失败关闭）；敏感入口 spec_corpus --cross-check 3193×5+16 差异 0；批次新种子 423328000 fuzz --n 3000 健全性缺陷 0/0；撤回变异 M1–M4（/tmp 隔离副本）4/4 精准翻红检出。状态：🔎 自检通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h3m · 测试耗时 17m27s · Token 1.16M（in 798.0k / out 363.8k / think 52.4k / cache 49.72M） · 2 轮
 - **相关产出**：提交 `43c70540` · [docs/log/tasks/T-20261207-c99-2a-codegen-core.md](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [docs/handoff/T-20261207-c99-2a-codegen-core.md](../../../handoff/T-20261207-c99-2a-codegen-core.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-07 15:42:32 +09:00）
+
+- **做了什么**：最新基准 develop（caaf8126）已无冲突并入任务分支（d28fecd5），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `d28fecd5`
+
+#### 步骤 5：主控预检与全量回归（2026-12-07 15:48:05 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261207-c99-2a-codegen-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m31s
+- **相关产出**：提交 `d28fecd5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,8 +94,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2a-codegen-core · C99-2a：核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 D398）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h32m（Agent 1h14m + 测试 17m27s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h37m（Agent 1h14m + 测试 22m58s）
 - **累计 Token 与费用**：agy 1.57M · claude 2.99M ($1.80)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2a-codegen-core.md) · [交接单](../../../handoff/T-20261207-c99-2a-codegen-core.md) · [详细流水](runs/T-20261207-c99-2a-codegen-core.md)
 - **需你留意的任务事项（共 4 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261207-c99-2a-codegen-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261207-c99-2a-codegen-core
-- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：c85b17e5
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h32m（Agent 1h14m + 测试 17m27s）；消耗：agy 1.57M · claude 2.99M ($1.80)
+- 工作分支：orch/T-20261207-c99-2a-codegen-core；最新提交：d28fecd5
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 1h14m + 测试 22m58s）；消耗：agy 1.57M · claude 2.99M ($1.80)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-07 14:18:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 10cab17f 并推送 |
 | 2026-12-07 14:21:44 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-07 15:42:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 43c70540 |
+| 2026-12-07 15:48:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261207-c99-2a-codegen-core |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m10s · regress 5m22s · regress --catalog 0s；合计 7m33s
 - verify：通过 @b4bf8461（第 2 次，453.3s；regress 49/49）
+- 预检分步耗时：preflight 14s · regress 5m16s · regress --catalog 0s；合计 5m31s
+- preflight：退出码 0；regress 49/49；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
