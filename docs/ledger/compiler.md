@@ -94,6 +94,7 @@
 | [**D394**](#d394) | 返回独占视图（`mut []T`）的函数在 `ensures` 中不经 `old(...)` 直接读宿主（`ensures result.len() == self.v.len()` / 自由函数 `ensures result.len() == v.len()`）时 `check` 零诊断，`jrt` 报 `EXCLUSIVE_VIOLATION`“宿主载体在活跃独占标签存活期发生冲突读访问”；同样的读放在函数体内（返回前 `assert(r.len() == self.v.len())`）被检查器以 `E0106` 拒绝 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d387/R03_ensures_reads_host_D394.jn`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | verify/ownership_checker.ts（`ensures` 子句未按活跃 `result` 独占借用做冲突检查）或 backend/js/gen.ts + runtime/jrt.ts（契约求值期标签口径）；规范 R05 §2.2 未写明 `ensures` 读宿主与活跃独占 `result` 的关系 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D387` 提前释放标签根因独立；须先请用户裁定契约求值口径） |
 | [**D395**](#d395) | 具体常量值 `impl<T> CB<T, 4>` 上的方法，经具名常量实参 `CB<i64, K>`（`const K: isize = 4`）或括号常量表达式实参 `CB<i64, (2 + 2)>` 调用时误报 `E0339`“类型 `CB<i64, 4>` 没有方法 `clear`（已声明的 impl 目标不覆盖本实例）”；字面量实参 `CB<i64, 4>` 正常 | `T-20261207-pre-c99-red-majors` 独立验收留出探针 `d386/K10b`、`d386/K10c`（[`2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)），merge-base `6c8cd984` 基线 1:1 复现 | decl_check 方法查找的 impl 目标覆盖判定（常量实参未按求值后的值与具体常量 impl 目标比较） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随 `P39-1` 常量泛型容器单一并处理） |
 | [**D396**](#d396) | 经类型别名写固有 `impl`（`type V = Vec<i64>; impl V { fn n }`、`type I = i64`、`type MS = mut []i64`、`type Sx = str`、用户结构体别名 `type A = S; impl A { fn n }`）`check` 零诊断，调用 `v.n()` 时 `jrt` 报 `illtyped`“未定义的方法 `vec.n` / `int.n` / `view.n` / `rec.n`”；直接写 `impl Vec<i64>` 报 `E0513`、`impl []i64` / `impl mut []T` 报 `E0105` | `T-20261207-spec-gaps-g38-g47-g53-g54` 独立验收留出探针 `D04`–`D13`（[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)），基线 `62824177` 1:1 复现 | decl_check 固有 `impl` 目标未展开类型别名（孤儿 / 原语规则绕过）+ backend/js/gen.ts 方法登记键未展开别名 | 🔴 Major | 开放 | 待排期（基线既有类型健全性缺陷；别名指向内建 / 原语 / 切片时的诊断码规范未写，修前须用户裁定） |
+| [**D397**](#d397) | 语句临时值类型里同名泛型以不同实参出现两次（`(Fo<i64>, Fo<W<S>>)`、`struct Pr { a: Fo<i64>, b: Fo<W<S>> }`）时，`ownership_checker.ts` 旧 `containsUserDrop` 的 `seen` 按裸名共享，后一个 `Fo<W<S>>` 被跳过，漏登记带用户 `drop` 的语句临时值：`u2(mk2(a.as_slice())) + kv(own a)` 被接受，运行报 `STALE_REF`；元组项顺序互换则正常报 `E0202` | `T-20261207-c99-0-abi-lower` 独立验收新旧实现插桩对比与留出探针 `d397_*`（[`2026-12-07_c99_0_abi_lower_acceptance.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance.md)），merge-base `280bfdbd` 基线复现 | `compiler/src/verify/ownership_checker.ts` `containsUserDrop`（`seen` 键只含类型名、跨兄弟共享） | 🔴 Major | 开放 | 基线既有健全性漏报；本单分支 `2f953796` 的 `D343` 收口（`sema/drop_eff.ts` 按实例键防环）已顺带消除，待本单返工补回归锁、随本单验收关闭 |
 
 ## 条目详情
 
@@ -1176,6 +1177,19 @@
 - **修法 / 关闭条件**：先请用户裁定别名目标的口径——用户结构体别名的固有 `impl` 是否合法（合法则 `gen` 按展开后的类型键登记方法）；别名指向内建名义类型时按展开后报 `E0513`；指向原语 / 切片 / `str` 时报什么码（`E0105` 是解析期码，别名路径已过解析）。检查器与 `gen` 同一入口展开别名，补正反例语料后关闭
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；基线 `62824177` 1:1 复现，非本单引入，与 `G-54` 直接写法的诊断码根因独立；别名指向内建 / 原语时的诊断码规范未写，修前须用户裁定）
+
+### D397
+
+> **语句临时值类型含同名泛型不同实参时漏登记用户 `drop` 临时值：接受后运行 `STALE_REF`**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-0-abi-lower` 独立验收时，在 `/tmp` 副本对 `containsUserDrop` 做新旧实现并跑插桩对比时检出（报告 [`2026-12-07_c99_0_abi_lower_acceptance.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance.md)，探针 [`d397_*`](../tests/2026-12-07_c99_0_abi_lower_acceptance_probes/)）
+- **归属**：`compiler/src/verify/ownership_checker.ts` `containsUserDrop`（基线 `:3568`，`R08 §3.4` 第 9 条“语句临时值”）
+- **运行违例**：**是**（内存：检查器接受的程序在 `jrt` 报 `STALE_REF`）
+- **现象**：`struct Fo<T> { v: T }`，`W<S>` 带用户 `drop` 且 `S` 含视图；`val k: i64 = u2(mk2(a.as_slice())) + kv(own a)`，其中 `mk2` 返回 `(Fo<i64>, Fo<W<S>>)` 或含这两个字段的结构体。旧实现递归时把 `name:Fo` 放进共享 `seen`，第二个 `Fo<W<S>>` 直接返回 `false`，语句临时值未登记，`kv(own a)` 不报 `E0202`，语句末析构 `W` 时读已释放的 `a`。元组项顺序互换（`(Fo<W<S>>, Fo<i64>)`）则基线正常报 `E0202`。嵌套 `W<W<Res>>` 同样漏判（回归插桩记录 1 处，未致结果变化）
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-07_c99_0_abi_lower_acceptance_probes/d397_tuple_same_generic.jn --fn f`（基线 `280bfdbd`：`STALE_REF`；待验 `2f953796`：`E0202`）
+- **修法 / 关闭条件**：本单 `D343` 收口后 `containsUserDrop` 委托 `sema/drop_eff.ts` `hasStructuralUserDrop`，防环键为“声明键 + 实参”并沿展开链传递，已不再漏判；关闭条件为本单返工在 `E49`（或语料）补上 `d397_tuple_same_generic` / `d397_struct_same_generic` 端到端拒绝断言并经独立验收
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；merge-base `280bfdbd` 基线复现，非本单引入；本单分支已顺带消除，待补回归锁后随本单验收关闭）
 
 ## 临时措施
 

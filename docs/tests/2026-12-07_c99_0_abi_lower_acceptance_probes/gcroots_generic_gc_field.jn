@@ -1,0 +1,12 @@
+struct R { x: i64 }
+impl R { fn drop(own self) { val s: String = String.from_str("alloc in drop") } }
+struct V<T: Boxable> { g: gc T }
+fn f() -> i64 {
+  var i: i64 = 0
+  while i < 50 {
+    val v: V<R> = V<R> { g: new gc R { x: i } }
+    val w: gc R = new gc R { x: 1 }
+    i = i + 1
+  }
+  return i
+}
