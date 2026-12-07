@@ -1,0 +1,6 @@
+// H17（维度 1）：无约束泛型结构体以视图实例化 gc? W<[]i64> → 期望 E0203
+struct W<T> { x: T }
+pub fn bad() -> i64 {
+  var k: gc? W<[]i64> = null
+  return 0
+}

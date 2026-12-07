@@ -1,0 +1,20 @@
+// Step 0 探针（D381 反例）：覆盖函数体内局部 gc/gc?/gc(weak)/heap? 标注与 new gc / new heap own 表达式各位置（绑定/实参/返回/丢弃/分支）
+// 规范依据：R02 §8.2（组合矩阵 gc/heap × 视图 ❌ E0203）、R09 §3.1
+// 基线 HEAD (85ab3753)：仅第 6 行 take_gc 形参报 E0203，函数体内其余 9 处全部漏报（0 诊断或仅 E0311）
+// 原型期望：每处非法标注与构造均报 E0203
+struct Box { s: []i64 }
+fn take_gc(x: gc Box) {}
+pub fn test_bad_exprs(flag: bool) -> gc Box {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val b1 = new gc Box { s: v.as_slice() }
+  take_gc(new gc Box { s: v.as_slice() })
+  new gc Box { s: v.as_slice() }
+  val b2 = if flag { new gc Box { s: v.as_slice() } } else { new gc Box { s: v.as_slice() } }
+  var h: heap? Box = null
+  var g: gc? []i64 = null
+  var gw: gc(weak) Box = null
+  val raw_box = Box { s: v.as_slice() }
+  val h2: heap Box = new heap own raw_box
+  return new gc Box { s: v.as_slice() }
+}

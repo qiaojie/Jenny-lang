@@ -1,0 +1,14 @@
+// case: E0203-N77
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充：分支控制流壳 if 臂内 new gc Box 经实参直传须报 E0203，无 E0311 噪声）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+fn take_any<T>(x: T) {}
+
+pub fn bad(flag: bool) {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  take_any(if flag { new gc Box { s: v.as_slice() } } else { new gc Box { s: v.as_slice() } })
+}

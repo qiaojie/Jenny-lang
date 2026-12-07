@@ -1,0 +1,19 @@
+// K12（维度 1）：Wrap<CB<T, N>> 专门化 impl，活跃视图期 clear_inner() → 期望 E0202
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub struct Wrap<X: NonView> { pub inner: X }
+impl<T: NonView, const N: isize> Wrap<CB<T, N>> {
+  pub fn clear_inner(mut self) { self.inner.clear() }
+  pub fn view(self) -> []T { return self.inner.as_slice() }
+}
+pub fn bad() -> i64 {
+  var w: Wrap<CB<i64, 4>> = Wrap<CB<i64, 4>> { inner: CB<i64, 4> { backing: Vec.new() } }
+  w.inner.backing.push(1)
+  val s: []i64 = w.view()
+  w.clear_inner()
+  return s[0]
+}

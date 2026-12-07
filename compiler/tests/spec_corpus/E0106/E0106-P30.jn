@@ -1,0 +1,49 @@
+// case: E0106-P30
+// spec: R08 §2、R09 §4（D386 正例：常量泛型 <T, const N> / <const N, T> / 嵌套 Wrap<ConstBuf<T, N>> / const CAP / trait 默认方法 / @operator("[]") 合法借用与修改）
+// expect: -
+// mode: run
+// milestone: M5
+
+const CAP: isize = 4
+pub trait Resettable {
+  fn reset(mut self) -> i64
+  fn reset_twice(mut self) -> i64 { return self.reset() + self.reset() }
+}
+pub struct ConstBuf<T: NonView, const N: isize> {
+  pub backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn push_val(mut self, own x: T) { self.backing.push(own x) }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+}
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> FrontConst<N, T> {
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+}
+impl<const N: isize, T: NonView> Resettable for FrontConst<N, T> {
+  fn reset(mut self) -> i64 { self.v.clear(); return 1 }
+}
+pub struct Wrap<X: NonView> { pub inner: X }
+impl<T: NonView, const N: isize> Wrap<ConstBuf<T, N>> {
+  pub fn clear_inner(mut self) { self.inner.clear() }
+}
+
+pub fn ok_const_generic() -> i64 {
+  var b: ConstBuf<i64, CAP> = ConstBuf<i64, CAP> { backing: Vec.new() }
+  b.push_val(42)
+  val first: i64 = b.as_slice()[0]
+  b.clear()
+  b.consume()
+  var fc: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  fc.v.push(7)
+  val second: i64 = fc[0][0]
+  val resets: i64 = fc.reset_twice()
+  var w: Wrap<ConstBuf<i64, 4>> = Wrap<ConstBuf<i64, 4>> { inner: ConstBuf<i64, 4> { backing: Vec.new() } }
+  w.clear_inner()
+  return first + second + resets
+}

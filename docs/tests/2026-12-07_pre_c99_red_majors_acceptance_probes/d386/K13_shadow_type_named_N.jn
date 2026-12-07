@@ -1,0 +1,10 @@
+// K13（维度 4）：外层有同名类型 struct N 时，impl<T, const N> 的常量形参 N（期望 E0316 遮蔽报错或照常 E0106，不得零诊断）
+pub struct N { pub x: i64 }
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const M: isize> CB<T, M> {
+  pub fn clear(mut self) { self.backing.clear() }
+}
+pub fn bad() {
+  val ro: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  ro.clear()
+}

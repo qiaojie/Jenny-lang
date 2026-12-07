@@ -1,0 +1,23 @@
+// R02（D387 反向对照，--unchecked 绕过检查器）：嵌套 ensures 返回的独占视图仍持有标签，第二次独占借用期间写第一借用 → 期望 EXCLUSIVE_VIOLATION
+pub struct H { pub v: Vec<i64> }
+impl H {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() > 0
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn ms_outer(mut self) -> mut []i64
+    ensures result[0] >= 0
+  {
+    return self.ms()
+  }
+}
+pub fn dup() -> i64 {
+  var h: H = H { v: Vec.new() }
+  h.v.push(1)
+  val m1: mut []i64 = h.ms_outer()
+  val m2: mut []i64 = h.ms_outer()
+  m1[0] = 1
+  m2[0] = 2
+  return m1[0]
+}

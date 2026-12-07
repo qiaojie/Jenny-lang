@@ -1,0 +1,41 @@
+// Step 0 探针（D386 对抗）：常量形参在前 <const N: isize, T: NonView>、顶层 const 实参 CAP、trait 默认方法、@operator("[]") 冻结及正例
+// 原型期望：bad_const_front_ro 报 E0106、bad_trait_default_ro 报 E0106、bad_op_freeze 报 E0202、ok_front_const 零诊断
+const CAP: isize = 4
+pub trait Resettable {
+  fn reset(mut self)
+  fn reset_twice(mut self) { self.reset(); self.reset() }
+}
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> FrontConst<N, T> {
+  pub fn clear(mut self) { self.v.clear() }
+  pub fn as_slice(self) -> []T { return self.v.as_slice() }
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+}
+impl<const N: isize, T: NonView> Resettable for FrontConst<N, T> {
+  fn reset(mut self) { self.v.clear() }
+}
+pub fn bad_const_front_ro() {
+  val ro: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  ro.clear()
+}
+pub fn bad_trait_default_ro() {
+  val ro: FrontConst<4, i64> = FrontConst<4, i64> { v: Vec.new() }
+  ro.reset_twice()
+}
+pub fn bad_op_freeze() -> i64 {
+  var fc: FrontConst<4, i64> = FrontConst<4, i64> { v: Vec.new() }
+  fc.v.push(1)
+  val s: []i64 = fc[0]
+  fc.clear()
+  return s[0]
+}
+pub fn ok_front_const() -> i64 {
+  var fc: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  fc.v.push(42)
+  val r: i64 = fc.as_slice()[0]
+  fc.reset_twice()
+  return r
+}

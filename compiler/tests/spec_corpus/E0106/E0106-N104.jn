@@ -1,0 +1,17 @@
+// case: E0106-N104
+// spec: R08 §2（D386：常量泛型结构体 impl<T: NonView, const N: isize> ConstBuf<T, N> 在只读绑定上调 mut self 须报 E0106）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+pub struct ConstBuf<T: NonView, const N: isize> {
+  backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+}
+
+pub fn bad() {
+  val ro: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  ro.clear()
+}

@@ -1,0 +1,11 @@
+// H05（维度 1）：match 尾值直传实参位 new gc Box → 期望 E0203
+struct Box { s: []i64 }
+fn take_any<T>(x: T) {}
+pub fn bad(k: i64) {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  take_any(match k {
+    0 -> new gc Box { s: v.as_slice() }
+    _ -> new gc Box { s: v.as_slice() }
+  })
+}

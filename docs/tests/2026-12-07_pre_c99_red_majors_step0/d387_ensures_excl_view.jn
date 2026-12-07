@@ -1,0 +1,80 @@
+// Step 0 探针（D387）：返回 mut []T / mut dyn / mut []T ! E 带 ensures 后置契约子句（含 old(...)、多条 ensures、释放后重借、契约失败拆栈）
+// 基线 HEAD (85ab3753)：check 零诊断；run 全部报 EXCLUSIVE_VIOLATION: 经已释放的独占借用标签 #1
+// 原型期望：t_slice_reborrow_and_release / t_dyn_reborrow_and_release / t_fallible 全 pass；t_ensures_fail 报 CONTRACT_VIOLATION 且无标签泄漏
+pub trait Counter {
+  fn get(self) -> i64
+  fn inc(mut self)
+}
+pub struct Cnt { pub n: i64 }
+impl Counter for Cnt {
+  fn get(self) -> i64 { return self.n }
+  fn inc(mut self) { self.n = self.n + 1 }
+}
+pub error E { Bad }
+pub struct Holder {
+  pub v: Vec<i64>,
+  pub c: Cnt,
+}
+impl Holder {
+  pub fn as_mut_slice(mut self) -> mut []i64
+    ensures true
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_multi(mut self) -> mut []i64
+    ensures result.len() == old(self.v.len())
+    ensures result.len() > 0
+    ensures result[0] == old(self.v[0])
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_fail(mut self) -> mut []i64
+    ensures result.len() > 999
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_dyn(mut self) -> mut dyn Counter
+    ensures result.get() >= 0
+  {
+    return self.c
+  }
+  pub fn try_mut_slice(mut self) -> mut []i64 ! E
+    ensures result.len() > 0
+  {
+    return self.v.as_mut_slice()
+  }
+}
+pub fn t_slice_reborrow_and_release() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(10)
+  if true {
+    val ms: mut []i64 = h.as_mut_slice()
+    ms[0] = 99
+  }
+  val ms2: mut []i64 = h.as_mut_slice_multi()
+  ms2[0] = ms2[0] + 1
+  return ms2[0]
+}
+pub fn t_dyn_reborrow_and_release() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 5 } }
+  if true {
+    val md: mut dyn Counter = h.as_mut_dyn()
+    md.inc()
+  }
+  val md2: mut dyn Counter = h.as_mut_dyn()
+  md2.inc()
+  return md2.get()
+}
+pub fn t_fallible() -> i64 ! E {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(10)
+  val ms: mut []i64 = h.try_mut_slice()?
+  ms[0] = 55
+  return ms[0]
+}
+pub fn t_ensures_fail() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(10)
+  val ms: mut []i64 = h.as_mut_slice_fail()
+  return ms[0]
+}

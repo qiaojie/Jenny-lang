@@ -1,6 +1,6 @@
 // case: E0515-N40
-// spec: next/00 §1.7.1、next/01 §1.1（P-33 p14 UAF 路径拦截：Box<T: Boxable> 在调用点拒 str，关闭悬垂 heap str UAF）
-// expect: E0515
+// spec: R02 §8.2、R03 §1.1（P-33 p14 UAF 路径拦截：Box<T: Boxable> 在调用点拒 str 报 E0515，new heap s.as_str() 报 E0203）
+// expect: E0203, E0515
 // mode: run
 // milestone: M5
 

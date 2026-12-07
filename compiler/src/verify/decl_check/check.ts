@@ -945,7 +945,7 @@ function checkNewExprRules(
     if (opTy !== null) {
       if (!checkNewRefOwnPayloadBoxable(dc, e.head.ctor, e.operand.kind === "OwnExpr", opTy, e.span)) {
         if (!(expRef?.kind === "TypeRef" && expRef.inner.kind === "TypeDyn")) {
-          checkRefCtorInnerBoxable(dc, e.head.ctor, opTy, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true, true);
+          checkRefCtorInnerBoxable(dc, e.head.ctor, opTy, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true);
         }
       }
     }

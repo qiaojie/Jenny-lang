@@ -1,0 +1,11 @@
+// case: E0203-N72
+// spec: R02 §8.2、R09 §3.1（D381：函数体内局部可空 gc? []i64 切片标注须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub fn bad() -> i64 {
+  var k: gc? []i64 = null
+  if k is some(x) { return x.len().as<i64>() }
+  return 0
+}

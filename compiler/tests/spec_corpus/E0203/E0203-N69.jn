@@ -1,0 +1,14 @@
+// case: E0203-N69
+// spec: R02 §8.2、R09 §3.1（D381：函数体内局部 gc 标注 + new gc 装入含 Vec 切片的视图结构体须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(41)
+  val b: gc Box = new gc Box { s: v.as_slice() }
+  return b.s[0]
+}

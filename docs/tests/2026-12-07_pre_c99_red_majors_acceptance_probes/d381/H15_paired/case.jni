@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub struct Box { pub s: []i64 }
+pub struct Plain { pub x: i64 }
+pub fn bad() -> i64
+pub fn ok() -> i64
+```

@@ -311,6 +311,8 @@ export class Cell {
   readonly site: string;
   /** 绑定是否拥有其值；只有拥有的单元在出口析构（core/02 §3.2） */
   readonly owned: boolean;
+  /** D387：只读契约观察槽（ensures 的 result 绑定）：退出时不释放值携带的独占借用标签，标签所有权归外层返回或 abortReturnOnFault 清理路径 */
+  readonly preserveExcl: boolean;
   state: CellState;
   value: Value;
   gen = 0;
@@ -349,7 +351,7 @@ export class Cell {
     readonly hostCell: Cell;
     readonly hostPath: readonly string[];
   };
-  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
+  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null, preserveExcl = false) {
     this.id = id;
     this.name = name;
     this.value = value;
@@ -357,6 +359,7 @@ export class Cell {
     this.owned = owned;
     this.site = site;
     this.ty = normalizeSlotTy(ty);
+    this.preserveExcl = preserveExcl;
   }
 }
 
@@ -4657,7 +4660,7 @@ export class Runtime {
   }
 
   /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构）；ty 为声明族标签（B2b，设计卡 FC-4） */
-  decl(name: string, value: Value, owned: boolean, site: string, ty: string | null = null): Cell {
+  decl(name: string, value: Value, owned: boolean, site: string, ty: string | null = null, preserveExcl = false): Cell {
     const norm = normalizeSlotTy(ty);
     let v = value;
     if (norm !== null) {
@@ -4673,7 +4676,7 @@ export class Runtime {
         v = this.coerce(v, norm, site);
       }
     }
-    const c = new Cell(this.nextId++, name, v, v === undefined ? "uninit" : "alive", owned, site, norm);
+    const c = new Cell(this.nextId++, name, v, v === undefined ? "uninit" : "alive", owned, site, norm, preserveExcl);
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：decl 前须 enter");
     top.cells.push(c);
@@ -4736,7 +4739,7 @@ export class Runtime {
           cellErr = err;
           hasCellErr = true;
         } finally {
-          if (wasAlive) this.releaseExclTagsInValue(c.value);
+          if (wasAlive && !c.preserveExcl) this.releaseExclTagsInValue(c.value);
           c.state = "moved";
           c.dead = true;
           c.gen++;
@@ -4856,7 +4859,7 @@ export class Runtime {
         for (let i = top.cells.length - 1; i >= 0; i--) {
           const c = top.cells[i]!;
           const wasAlive = c.state === "alive";
-          if (wasAlive) this.releaseExclTagsInValue(c.value);
+          if (wasAlive && !c.preserveExcl) this.releaseExclTagsInValue(c.value);
           c.state = "moved";
           c.dead = true;
           c.gen++;

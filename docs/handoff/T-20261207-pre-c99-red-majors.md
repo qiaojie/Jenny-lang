@@ -77,3 +77,41 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261207-pre-c99-red-majors` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-06）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】E0302-N1 的 expect 同步为 `E0203, E0302`：验收线实测基线在结构体字段位 `struct H { a: heap dyn Show? }` 已报 E0302+E0203，仅有体函数签名位因 inFnWithBody 跳过而少报，与 formal/vectors/f1_predicates.json `mat.heap.opt.dyn` 一致，属统一既有口径；E0515-N40 补 `E0203` 依据 R02 §8.2 `heap × 视图 ❌ E0203`（str 为视图），放行。两处改动须在日志与 impact-predict 中维持“内容不同”的说明。
+- 【确认项 2 答复：放行，附失败关闭要求】同意删除 ownership_checker.checkViewContainer 及 alloc 分支（约 :5780）的平行 E0203 判定，统一归口 decl_check。但删除前必须补以下留出用例并入 spec_corpus/E0203（一分支一文件），确认删除后仍报 E0203（至少不得出现新增接受）：(a) 推断泛型实参 `struct W<T> { x: T }` + `val w = new heap W { x: v.as_slice() }`（基线唯一靠 alloc 分支报错）；(b) 同形 `new gc W { x: v.as_slice() }`（基线零诊断，D381 同源漏报，本单一并修复）；(c) 跨模块导入的视图结构体与经 `use … as` 重命名后的 `gc Alias`；(d) 具体关联类型投影 `heap X.Item`（Item = []i64）与 `impl` 内 `gc Self`（Self 为视图结构体）；(e) 闭包类型内层 `fn(gc Box)`。若 decl_check 合成类型对 (a)(b) 给出 unknown，必须失败关闭（报 E0203 或 E0515），不得静默放行；skip_gate 的 `E0203-container` 能力计数随删除归零需在日志记录。
+- 【确认项 3 答复：放行】build.ts:1680 补齐 canonImplBoundsSuffix 满足 §4.3 四项门槛，纳入本单。但其作用域是所有 forType 为空且带约束的固有 impl（不止常量泛型）：须补一组非常量泛型留出探针 `impl<T: NonView> W<T>` 返回视图（`as_slice(self) -> []T`），反例确认活跃切片期 `clear()` 仍报 E0202、正例 0 诊断，并在任务日志“需留意事项（告知）”写明该影响面；PREFLIGHT impact_scan 中这类语料若出现任何 new_accept 须逐条说明。
+- 【D386 触点普查补全】设计卡 FC-8 未列出 effect_inferencer.ts 的 :332、:366/:371（固有/trait impl 方法节点 mk 的 implTps 与 typeParams）、:386/:390（trait 形参）、:820/:822（dictArgs/implArgs 按长度相等才建映射，常量位是否计入长度须核实）、:1419（declArgMap 按位置跳过常量位），以及 build.ts:1262/:1367/:1424（BcFn/FnSig typeParams 按 FC-7 保留过滤）。实施日志须逐处列出“改/保留 + 理由”，确保常量位不会造成位置错位或长度不等而静默丢边。
+- 【D381 语料构造】分支位反例不要用无标注绑定接 if 表达式（基线触发 E0311 噪声，见 d381_local_and_expr_gc_view.jn:13），改用实参直传 `take_gc(if flag { new gc Box {…} } else { new gc Box {…} })` 或 match 尾值等形态，保证每个反例文件只出现预期的 E0203。
+- 【D387 补充】E20 正例里除 mut []T / mut dyn / mut []T ! E 外，补一例 ensures 引用 `result` 并在 ensures 表达式内对 result 做只读重借（如 `result[0] >= 0`）后，调用方仍能写入并在作用域出口后再次独占借用成功；另补一个反向对照：普通 `mut` 形参 / 闭包借用捕获槽（owned=false 但 preserveExcl=false）离开作用域后标签仍按原样释放（防 preserveExcl 误扩散）。M3 撤回变异按交接单执行。
+- 【撤回变异补点】M1 除还原 inFnWithBody 分支外，再单独撤回 checkNewExprRules 对 checkRefCtorInnerBoxable 的调用一刀，确认 new gc / new heap 表达式位反例（含上述推断泛型 a/b）变红；M2 除还原 !tp.isConst 过滤外，再单独撤回 1680 的 suffix 一刀，确认带约束常量泛型 impl 的 FlowImpl 冻结用例（E0202）变红。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：`001c25e1`（第 0 步设计卡与探针）、`c5a5deb9`（`D381`/`D386`/`D387` 根本修复、25 条语料与单测/执行测试、台账与批次 `fuzz_seeds.json`）、`eeb03cf4`（对齐 `syntax_tests.ts` `E0302` 断言至 `D381` 与 Lean 4 口径），及随后纯文档收口提交。
+- **修复概要（全部为根本解决，0 临时补丁、0 新平行表）**：
+  - **`D381`**：删除 `decl_check/bounds.ts` `inFnWithBody` 分流与 `ownership_checker.ts` `checkViewContainer`/`alloc:5780` 平行实现，统一归口 `checkRefCtorInnerBoxable` + `walkTypes` + `checkNewExprRules`（`dedupSameLine` 防叠报）；补齐 `E0203-N69`～`N84` / `P17`（覆盖推断泛型 `new heap/gc W`、跨模块别名、具体关联投影、impl 内 `Self`、闭包参数位、`new stack` 切片、分支壳、`gc(weak)` 与 `gc dyn/fn` 正例），同步 `E0302-N1.jn`、`E0515-N40.jn` 与 `syntax_tests.ts:579`。
+  - **`D386`**：`core/types.ts` 新增 `CoreType { kind: "const" }`；`borrow_cfg/build.ts` 保留 `TypeConstArg` 与 `isConst` 位置对齐（`FnSig`/`BcFn.typeParams` 仍按 FC-7 过滤），统一 Pass 1/2 `coreImplId` 约束后缀；`effect_inferencer.ts` 同步位置对齐与 `unifyImplTarget` 常量匹配；补齐 `E0106-N104/N105/P30`、`E0201-N86`、`E0202-N155/N156/N157/P33`、`flow_summary_tests` `T63` 与 `exec_tests` #199。
+  - **`D387`**：`jrt.ts` `Cell` 增 `preserveExcl` 只读标志（默认 `false`），`gen.ts:2683` 仅为 `ensures` `"result"` 槽透传 `true`（失败拆栈仍由 `abortReturnOnFault` 释放）；补齐 `exec_tests` #200（含 `result` 只读重借、`old`、`mut dyn`、`mut []i64 ! E`、元组、普通 `mut` 形参/闭包借用捕获反向对照、`CONTRACT_VIOLATION` 零泄漏与 `--unchecked` 双独占冲突）与 `jrt_tests` #145。
+- **提交态实测验证（`eeb03cf4`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 253.1s；`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **48/48**、`regress --catalog` 一致、`skip_gate` `capability = 0`、`formal_diff` `133/133` + `238/238`）。
+  - `patch_census.py`（`HEAD` vs `develop`）：`S=78 (+0) F=29 (+0) T=5 (+0) R=237 (+0) W=123 (+0) K=47 (+0) G=12 (+0)`。
+  - 新种子模糊（`seed=618269000`, `n=3000`，登记于批次 `fuzz_seeds.json`）：常规档与 `--gc-audit=stress` 档均 2052 变异体、455,706 步、R5b **0**、健全性缺陷 **0/0**、审计缺陷 **0**。
+  - 5 项导出副本撤回变异：`M1a`（杀 17 例）、`M1b`（杀 7 例）、`M2a`（杀 5 例）、`M2b`（杀 `E0202-P33` + `flow_summary_tests` T63）、`M3`（杀 `exec_tests` #200）全部精准杀伤。
+- **台账更新**：`docs/ledger/compiler.md` 中 `D381`、`D386`、`D387` 已更新为“待验收”并追加状态轨迹。
+- **详见任务日志**：[`docs/log/tasks/T-20261207-pre-c99-red-majors.md`](../log/tasks/T-20261207-pre-c99-red-majors.md)。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-07；验收对象：合并后提交 `9c64a7ea`（已合入 `develop` `6c8cd984`，冲突仅在 `docs/ledger/compiler.md`）
+- **报告：** [`docs/tests/2026-12-07_pre_c99_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_red_majors_acceptance.md)
+- **修法性质：** `D381`、`D386`、`D387` 均判为根本解决，没有新增临时措施。
+- **门禁（主控实测）：** `regress --full --fast` 48/48；`--catalog` 一致；`impact_scan` 预测外变化 0；fuzz 种子 `618269001` 健全性缺陷 0/0、审计缺陷 0、R5b 0。
+- **对抗验证：** 写了 D381 留出探针 H01–H19、D386 留出探针 K01–K17、D387 运行探针 R01–R03。凡期望拒绝的写法，新侧全部按期望码拒绝；正例全部零诊断，且运行断言通过。另做 4 刀撤回变异：V1、V2、V3 三刀精准杀伤；V4（同行去重）撤回后测试仍全绿，作为锁死缺口在告知里登记，不退回。
+- **台账：** `D381`、`D386`、`D387` 已标“已验收”，`compiler.md` 开放 🔴 Major 归零。新登记两条基线既有缺陷：`D394`（`ensures` 直接读被独占借用的宿主，check 与 jrt 结论不一致，需先请用户裁定口径），`D395`（具体常量 impl 经具名或括号常量实参调用时误报 `E0339`）。

@@ -1,0 +1,10 @@
+// H13（维度 3）：模块限定 a.Box 在 new gc 与局部 gc? 标注 → 期望 E0203（两处）
+module case
+import case.a
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val g = new gc a.Box { s: v.as_slice() }
+  var k: gc? a.Box = null
+  return 0
+}

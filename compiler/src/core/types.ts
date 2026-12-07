@@ -8,6 +8,7 @@ export type ParamMode = "mut" | "own" | null;
 
 export type CoreType =
   | { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] }
+  | { readonly kind: "const"; readonly value: string }
   | { readonly kind: "star"; readonly inner: CoreType }
   | { readonly kind: "nullable"; readonly inner: CoreType }
   | { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType }
@@ -91,6 +92,8 @@ export function coreTypeEq(a: CoreType, b: CoreType): boolean {
       const t = b as { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] };
       return coreNameEq(a.name, t.name) && a.args.length === t.args.length && a.args.every((x, i) => coreTypeEq(x, t.args[i]!));
     }
+    case "const":
+      return a.value === (b as { readonly kind: "const"; readonly value: string }).value;
     case "array": {
       const t = b as { readonly kind: "array"; readonly elem: CoreType; readonly len?: string };
       return (a.len === undefined || t.len === undefined || a.len === t.len) && coreTypeEq(a.elem, t.elem);
@@ -141,6 +144,8 @@ export function matchCorePattern(
       }
       return env;
     }
+    case "const":
+      return pat.value === (ty as { readonly kind: "const"; readonly value: string }).value ? env : null;
     case "array": {
       const t = ty as { readonly kind: "array"; readonly elem: CoreType; readonly len?: string };
       if (pat.len !== undefined && t.len !== undefined && pat.len !== t.len && !vars.has(pat.len)) {

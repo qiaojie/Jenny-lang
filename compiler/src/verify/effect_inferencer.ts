@@ -192,7 +192,7 @@ interface ModCtx {
   readonly traitImplMethods: Map<string, FnNode[]>; // `${TraitName}.${method}` → 全装载闭包内该 Trait 的实现方法节点
   readonly traitDecls: Map<string, { readonly decl: TraitDecl; readonly module: LoadedModule; readonly defaults: Map<string, FnNode> }>;
   readonly structFields: Map<string, Map<string, TypeExpr>>; // StructName → (fieldName → TypeExpr)
-  readonly structTypeParams: Map<string, readonly string[]>; // StructName → 类型形参名
+  readonly structTypeParams: Map<string, readonly (string | null)[]>; // StructName → 形参槽（const 位为 null，保持位置对齐）
   readonly enumNames: Set<string>;
   readonly typeSets: Map<string, readonly string[]>;
   readonly typeAliases: Map<string, string>;
@@ -219,7 +219,7 @@ function collectNodes(pkg: LoadedPackage): {
   const traitImplMethods = new Map<string, FnNode[]>();
   const traitDecls = new Map<string, { readonly decl: TraitDecl; readonly module: LoadedModule; readonly defaults: Map<string, FnNode> }>();
   const structFields = new Map<string, Map<string, TypeExpr>>();
-  const structTypeParams = new Map<string, readonly string[]>();
+  const structTypeParams = new Map<string, readonly (string | null)[]>();
   const enumNames = new Set<string>();
   const typeSets = new Map<string, readonly string[]>(Object.entries(BUILTIN_TYPE_SET_ALIASES));
   const typeAliases = new Map<string, string>();
@@ -233,7 +233,7 @@ function collectNodes(pkg: LoadedPackage): {
     for (const it of coreOf(m.file).items) {
       if (it.kind === "StaticDecl" && it.attrs.some((a) => a.name === "tls")) tlsNames.add(dk(it.name));
       if (it.kind === "StructDecl") {
-        structTypeParams.set(dk(it.name), it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+        structTypeParams.set(dk(it.name), it.typeParams.map((tp) => (tp.isConst ? null : tp.name)));
         const fmap = structFields.get(dk(it.name)) ?? new Map<string, TypeExpr>();
         for (const mem of it.members) {
           if (mem.kind === "FieldDecl") fmap.set(mem.name, mem.type);
@@ -571,7 +571,7 @@ function matchImplTarget(target: TypeExpr, tps: ReadonlySet<string>, recv: Infer
 }
 
 function implTpNames(d: ImplDecl): Set<string> {
-  return new Set(d.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+  return new Set(d.typeParams.map((tp) => tp.name));
 }
 
 /** 候选方法按接收者实例收窄到匹配目标模式的 impl 实体；收窄为空则回退全候选（绝不丢边）。 */
@@ -723,11 +723,12 @@ function inferExprType(
         const ft = ctx.structFields.get(bt.typeName)?.get(e.name) ?? null;
         // S1.6 B3：泛型字段按接收者实参代换；实参未知时不把 T 当成具名类型
         const tps = ctx.structTypeParams.get(bt.typeName) ?? [];
-        const raw = typeExprToInferred(ft, new Set([...typeParams, ...tps]));
+        const nonConstTps = tps.filter((x): x is string => x !== null);
+        const raw = typeExprToInferred(ft, new Set([...typeParams, ...nonConstTps]));
         const map = new Map<string, InferredType>();
         tps.forEach((tp, i) => {
           const a = bt.args?.[i] ?? null;
-          if (a !== null) map.set(tp, a);
+          if (tp !== null && a !== null) map.set(tp, a);
         });
         return closedOver(substInferred(raw, map), typeParams);
       }
@@ -1443,6 +1444,7 @@ function unifyImplTarget(p: TypeExpr, a: TypeExpr, tps: ReadonlySet<string>, cal
   if (p.kind === "TypeArray" && a.kind === "TypeArray") return unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
   if (p.kind === "TypeSlice" && a.kind === "TypeSlice") return (!p.mutable || Boolean(a.mutable)) && unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
   if (p.kind === "TypeTuple" && a.kind === "TypeTuple") return p.items.length === a.items.length && p.items.every((x, i) => unifyImplTarget(x, a.items[i]!, tps, callerTps, out));
+  if (p.kind === "TypeConstArg" || a.kind === "TypeConstArg") return true;
   return p.kind === a.kind || p.kind === "TypeDyn" || a.kind === "TypeDyn";
 }
 
@@ -2157,7 +2159,7 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
       if (tInfo === undefined) continue;
       const tGrant = pkg.grants.get(packageOf(tInfo.module)) ?? new Set<string>();
       const selfTy = impl.decl.forType;
-      const implTps = new Set(impl.decl.typeParams.filter((tp) => tp.isConst !== true).map((tp) => tp.name));
+      const implTps = new Set(impl.decl.typeParams.map((tp) => tp.name));
       for (const [mName, defNode] of tInfo.defaults) {
         if (impl.members.some((im) => im.decl.name === mName)) continue;
         const tags = new Set<string>();
@@ -2195,9 +2197,9 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
   const typeDropEff = new Map<string, ReadonlySet<string>>();
   for (const [key, d] of dropTables.decls) {
     if (d.kind === "ErrorDecl") continue;
-    const own = d.typeParams.filter((tp) => tp.isConst !== true);
+    const ownAll = d.typeParams;
     const eff = newDropEff();
-    dropEffOf({ kind: "TypeName", path: [d.name], segArgs: [own.map((tp): TypeExpr => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span }))], declKey: key, declSegs: 1, span: d.span }, { ...dropCxOf(null, dropTables), tps: new Set(own.map((tp) => tp.name)) }, eff);
+    dropEffOf({ kind: "TypeName", path: [d.name], segArgs: [ownAll.map((tp): TypeExpr => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span }))], declKey: key, declSegs: 1, span: d.span }, { ...dropCxOf(null, dropTables), tps: new Set(ownAll.map((tp) => tp.name)) }, eff);
     if (eff.hooks.length === 0) continue;
     typeDropEff.set(key, new Set([...hookTags(eff, sets, dropTables)].filter((t) => CAP_TAGS.has(t))));
   }

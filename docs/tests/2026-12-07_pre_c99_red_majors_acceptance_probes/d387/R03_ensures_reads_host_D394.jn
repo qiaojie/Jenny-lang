@@ -1,0 +1,30 @@
+// R03（基线既有缺陷 D394 复现，非本单引入）：返回独占视图的函数在 ensures 中直接读宿主（self.v.len() / v.len()，未经 old）
+// check 零诊断，jrt 报 EXCLUSIVE_VIOLATION「宿主载体在活跃独占标签存活期发生冲突读访问」；merge-base 基线 1:1 复现。
+// 对照：同样的读写在函数体内（返回前 assert(r.len() == self.v.len())）被检查器以 E0106 拒绝。
+pub struct H { pub v: Vec<i64> }
+impl H {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == self.v.len()
+  {
+    return self.v.as_mut_slice()
+  }
+}
+fn free_ms(mut v: Vec<i64>) -> mut []i64
+  ensures result.len() == v.len()
+{
+  return v.as_mut_slice()
+}
+pub fn method_form() -> i64 {
+  var h: H = H { v: Vec.new() }
+  h.v.push(1)
+  val m: mut []i64 = h.ms()
+  m[0] = 4
+  return m[0]
+}
+pub fn free_form() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  val m: mut []i64 = free_ms(mut v)
+  m[0] = 6
+  return m[0]
+}

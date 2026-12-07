@@ -1,0 +1,13 @@
+// case: E0203-N71
+// spec: R02 §8.2、R09 §3.1（D381：函数体内局部可空 gc? 视图结构体标注 var k: gc? Box = null 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad() -> i64 {
+  var k: gc? Box = null
+  if k is some(x) { return x.s[0] }
+  return 0
+}

@@ -8672,4 +8672,47 @@ test("D372（M1b 靶标）：gcEnterMethodGuard 三处 take→Reserve 分支（v
   assert.deepEqual(rt.leaks(0), [], "D372 gcEnterMethodGuard 三分支单测应 0 泄漏");
 });
 
+test("D387：decl preserveExcl=true 退出作用域保活独占标签，preserveExcl=false 正常释放，abortReturnOnFault 精确清理零泄漏", () => {
+  const rt = new Runtime(100_000, { gcAuditMode: "off" });
+  rt.beginGcDomain();
+  rt.enter();
+  const vCell = rt.decl("v", rt.vec("i64", S), true, S);
+  const vLoc = rt.place(vCell, S);
+  rt.push(vLoc, rt.int(10n, "i64"), S);
+  rt.push(vLoc, rt.int(20n, "i64"), S);
+
+  // 1) preserveExcl=true（模拟 ensures 的 result 观察槽）：退出 ensures 作用域不释放返回切片标签
+  const sl = rt.asSlice(vLoc, S, true);
+  rt.enter();
+  rt.decl("result", sl, false, S, null, true);
+  rt.exit(S);
+  assert.equal(rt.leakedExclusiveTags(0), 1, "preserveExcl=true 退出作用域后返回切片标签须仍存活");
+  // 标签仍有效，可经该切片写入，且直接经原 Vec 写入仍触发 EXCLUSIVE_VIOLATION
+  rt.lwrite(rt.index(sl, rt.int(0n, "isize"), S), rt.int(99n, "i64"), S);
+  assert.throws(
+    () => rt.push(vLoc, rt.int(30n, "i64"), S),
+    (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+    "返回切片活跃期间写入宿主须仍触发 EXCLUSIVE_VIOLATION",
+  );
+
+  // 2) preserveExcl=false（默认，模拟普通借用/接收槽）：退出作用域后精确释放标签
+  rt.enter();
+  rt.decl("ms", sl, false, S);
+  rt.exit(S);
+  assert.equal(rt.leakedExclusiveTags(0), 0, "preserveExcl=false 退出作用域后标签须精确释放");
+  rt.push(vLoc, rt.int(30n, "i64"), S);
+
+  // 3) ensures 失败走 abortReturnOnFault：标签零残留
+  const sl2 = rt.asSlice(vLoc, S, true);
+  assert.throws(
+    () => rt.abortReturnOnFault(new Fault("CONTRACT_VIOLATION", "ensures 不成立", S), sl2, false, null, null, -1, S),
+    (e: unknown) => e instanceof Fault && e.fault === "CONTRACT_VIOLATION",
+  );
+  assert.equal(rt.leakedExclusiveTags(0), 0, "abortReturnOnFault 后须 0 独占标签泄漏");
+
+  rt.exit(S);
+  rt.endGcDomain();
+  assert.deepEqual(rt.leaks(0), [], "D387 单测退出后须 0 资源泄漏");
+});
+
 console.log(`\n${passed} passed`);

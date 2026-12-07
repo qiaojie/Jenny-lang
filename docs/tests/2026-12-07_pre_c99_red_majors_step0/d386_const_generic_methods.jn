@@ -1,0 +1,28 @@
+// Step 0 探针（D386 基线复现）：常量泛型结构体 impl<T: NonView, const N: isize> ConstBuf<T, N> 三类违例
+// 规范依据：R08 §2 / §3、R09 §3.2 / §4
+// 基线 HEAD (85ab3753)：check 零诊断放行；run u_double_own 报 [READ_MOVED]，run u_stale_slice 报 [STALE_REF]
+// 原型期望：u_mut_ro 报 E0106、u_double_own 报 E0201、u_stale_slice 报 E0202
+pub struct ConstBuf<T: NonView, const N: isize> {
+  backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub fn u_mut_ro() {
+  val ro: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  ro.clear()
+}
+pub fn u_double_own() {
+  val ro: ConstBuf<heap i64, 4> = ConstBuf<heap i64, 4> { backing: Vec.new() }
+  ro.consume()
+  ro.consume()
+}
+pub fn u_stale_slice() -> i64 {
+  var b: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  b.backing.push(42)
+  val s: []i64 = b.as_slice()
+  b.clear()
+  return s[0]
+}

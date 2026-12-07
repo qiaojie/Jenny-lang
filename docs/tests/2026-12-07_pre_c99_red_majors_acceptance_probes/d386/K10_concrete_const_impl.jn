@@ -1,0 +1,9 @@
+// K10（维度 1）：具体常量 impl<T> CB<T, 4>（非泛型常量位）经只读绑定调 mut self → 期望 E0106
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView> CB<T, 4> {
+  pub fn clear(mut self) { self.backing.clear() }
+}
+pub fn bad() {
+  val ro: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  ro.clear()
+}

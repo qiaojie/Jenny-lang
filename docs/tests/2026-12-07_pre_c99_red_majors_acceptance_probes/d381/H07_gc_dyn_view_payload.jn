@@ -1,0 +1,14 @@
+// H07（维度 1，对抗）：视图结构体经 new gc 擦除进 gc dyn Show（期望类型为 dyn 时 checkNewExprRules 跳过 Boxable 检查）→ 期望拒绝（视图不得驻留托管堆）
+pub trait Show { fn id(self) -> i64 }
+struct Box { s: []i64 }
+impl Show for Box { fn id(self) -> i64 { return self.s[0] } }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(7)
+  val d: gc dyn Show = new gc Box { s: v.as_slice() }
+  v.clear()
+  v.push(9)
+  v.push(9)
+  v.push(9)
+  return d.id()
+}

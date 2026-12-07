@@ -1,0 +1,47 @@
+// case: E0202-P33
+// spec: R09 §4（D386 + 核对补充 3 / M2b 靶标：带约束 impl<T: NonView, const N: isize> ConstBuf<T, N> 与 impl<T: NonView> W<T> 精确命中 FlowImpl 而非退化到 FlowContract，不冻结无关形参）
+// expect: -
+// mode: run
+// milestone: M5
+
+pub struct ConstBuf<T: NonView, const N: isize> {
+  pub backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn tag(self) -> str { return "constbuf" }
+  pub fn pick_self(self, other: ConstBuf<T, N>) -> []T { return self.backing.as_slice() }
+}
+
+pub struct W<T: NonView> {
+  pub v: Vec<T>,
+}
+impl<T: NonView> W<T> {
+  pub fn clear(mut self) { self.v.clear() }
+  pub fn tag(self) -> str { return "w" }
+  pub fn pick_self(self, other: W<T>) -> []T { return self.v.as_slice() }
+}
+
+pub fn ok_flow_impl_precision() -> i64 {
+  var b1: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  var b2: ConstBuf<i64, 4> = ConstBuf<i64, 4> { backing: Vec.new() }
+  b1.backing.push(10)
+  b2.backing.push(20)
+  val t1: str = b1.tag()
+  b1.clear()
+  b1.backing.push(30)
+  val s1: []i64 = b1.pick_self(b2)
+  b2.clear()
+  val r1: i64 = s1[0] + t1.len().as<i64>()
+
+  var w1: W<i64> = W<i64> { v: Vec.new() }
+  var w2: W<i64> = W<i64> { v: Vec.new() }
+  w1.v.push(5)
+  w2.v.push(6)
+  val t2: str = w1.tag()
+  w1.clear()
+  w1.v.push(7)
+  val s2: []i64 = w1.pick_self(w2)
+  w2.clear()
+  return r1 + s2[0] + t2.len().as<i64>()
+}

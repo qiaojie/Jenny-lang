@@ -1,0 +1,13 @@
+// case: E0203-N80
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充 2b：推断泛型实参 struct W<T> { x: T } 经 new gc W { x: v.as_slice() } 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct W<T> { x: T }
+
+pub fn bad() {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val w = new gc W { x: v.as_slice() }
+}

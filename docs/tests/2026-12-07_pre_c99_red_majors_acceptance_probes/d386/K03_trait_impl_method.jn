@@ -1,0 +1,13 @@
+// K03（维度 5）：trait impl 方法 impl<T, const N> Clr for CB<T, N> { fn clr(mut self) } 经只读绑定调用 → 期望 E0106
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub trait Clr { fn clr(mut self) }
+impl<T: NonView, const N: isize> Clr for CB<T, N> { fn clr(mut self) { self.backing.clear() } }
+pub fn bad() {
+  val ro: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  ro.clr()
+}

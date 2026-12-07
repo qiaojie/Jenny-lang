@@ -1,0 +1,13 @@
+// H15（维度 5）：.jni 声明视图结构体、.jn 体内 var k: gc? Box / new heap Box → 期望 E0203（两处，bad 内）；ok 零诊断
+module case
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var k: gc? Box = null
+  val h = new heap Box { s: v.as_slice() }
+  return 0
+}
+pub fn ok() -> i64 {
+  val p: gc Plain = new gc Plain { x: 2 }
+  return p.x
+}

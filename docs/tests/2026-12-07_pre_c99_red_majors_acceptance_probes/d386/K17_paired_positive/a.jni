@@ -1,0 +1,9 @@
+```jenny_decl
+module case.a
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self)
+  pub fn consume(own self) -> i64
+  pub fn as_slice(self) -> []T
+}
+```

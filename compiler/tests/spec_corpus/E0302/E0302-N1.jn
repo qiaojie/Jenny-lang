@@ -1,6 +1,6 @@
 // case: E0302-N1
-// spec: next/00 §1.7
-// expect: E0302
+// spec: R02 §8.1–§8.2（对齐形式化预言机 mat.heap.opt.dyn，与结构体字段位同报 E0203 + E0302）
+// expect: E0203, E0302
 // mode: run
 // milestone: M1
 

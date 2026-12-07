@@ -12182,4 +12182,213 @@ fn run_d379() -> i64 {
   assert.equal(runInt(ld, "run_d379"), 4n + 6n + 4n + 8n + 4n + 9n);
 });
 
+test("D386：常量泛型结构体 <T, const N> / <const N, T> / 多常量 <T, const N, const M> / 嵌套 Wrap<ConstBuf<T, N>> 运行正例（检查零诊断 + jrt 可区分返回值）", () => {
+  const ld = compileChecked(`
+const CAP: isize = 4
+pub trait Resettable {
+  fn reset(mut self)
+  fn reset_twice(mut self) { self.reset(); self.reset() }
+}
+pub struct ConstBuf<T: NonView, const N: isize> {
+  pub backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn push_val(mut self, own x: T) { self.backing.push(own x) }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) -> i64 { return self.backing.len().as<i64>() }
+}
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> FrontConst<N, T> {
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+}
+impl<const N: isize, T: NonView> Resettable for FrontConst<N, T> {
+  fn reset(mut self) { self.v.clear() }
+}
+pub struct Matrix<T: NonView, const R: isize, const C: isize> {
+  pub data: Vec<T>,
+}
+impl<T: NonView, const R: isize, const C: isize> Matrix<T, R, C> {
+  pub fn add_val(mut self, own x: T) { self.data.push(own x) }
+  pub fn dims_sum(self) -> i64 { return (R + C).as<i64>() + self.data.len().as<i64>() }
+}
+pub struct Wrap<X: NonView> { pub inner: X }
+impl<T: NonView, const N: isize> Wrap<ConstBuf<T, N>> {
+  pub fn clear_inner(mut self) { self.inner.clear() }
+}
+pub fn run_d386() -> i64 {
+  var b: ConstBuf<i64, CAP> = ConstBuf<i64, CAP> { backing: Vec.new() }
+  b.push_val(10)
+  b.push_val(20)
+  val head: i64 = b.as_slice()[0]
+  val consumed_len: i64 = b.consume()
+  var fc: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  fc.v.push(7)
+  val second: i64 = fc[0][0]
+  fc.reset_twice()
+  var mat: Matrix<i64, 2, 3> = Matrix<i64, 2, 3> { data: Vec.new() }
+  mat.add_val(9)
+  val m_res: i64 = mat.dims_sum()
+  var w: Wrap<ConstBuf<i64, 4>> = Wrap<ConstBuf<i64, 4>> { inner: ConstBuf<i64, 4> { backing: Vec.new() } }
+  w.inner.push_val(5)
+  w.clear_inner()
+  return head + consumed_len + second + m_res + w.inner.backing.len().as<i64>()
+}
+`, "d386_const_generic_exec.jn");
+  assert.equal(runInt(ld, "run_d386"), 10n + 2n + 7n + 6n + 0n);
+});
+
+test("D387（M3 靶标）：ensures + 返回 mut []T / mut dyn / mut []T ! E / 元组（含 result 只读重借、old、出口释放再借、反向对照与 CONTRACT_VIOLATION 零泄漏）", () => {
+  const ld = compileChecked(`
+pub trait Counter {
+  fn get(self) -> i64
+  fn inc(mut self)
+}
+pub struct Cnt { pub n: i64 }
+impl Counter for Cnt {
+  fn get(self) -> i64 { return self.n }
+  fn inc(mut self) { self.n = self.n + 1 }
+}
+pub error E { Bad }
+pub struct Holder {
+  pub v: Vec<i64>,
+  pub c: Cnt,
+}
+impl Holder {
+  pub fn as_mut_slice(mut self) -> mut []i64
+    ensures true
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_checked(mut self) -> mut []i64
+    ensures result.len() == old(self.v.len())
+    ensures result.len() > 0
+    ensures result[0] >= 0
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_fail(mut self) -> mut []i64
+    ensures result.len() > 999
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_dyn(mut self) -> mut dyn Counter
+    ensures result.get() >= 0
+  {
+    return self.c
+  }
+  pub fn try_mut_slice(mut self) -> mut []i64 ! E
+    ensures result.len() > 0
+    ensures result[0] >= 0
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn split_checked(mut self) -> (mut []i64, mut []i64)
+    ensures true
+  {
+    return self.v.as_mut_slice().split_at_mut(1)
+  }
+}
+fn bump_param(mut h: Holder) -> i64 {
+  val m: mut []i64 = h.as_mut_slice()
+  m[0] = m[0] + 1
+  return m[0]
+}
+pub fn run_all() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 5 } }
+  h.v.push(10)
+  h.v.push(20)
+  if true {
+    val ms: mut []i64 = h.as_mut_slice()
+    ms[0] = 30
+  }
+  // 退出内层作用域后独占标签须已归还，支持再次独占借用与 ensures 内 result[0] 只读重借
+  if true {
+    val ms2: mut []i64 = h.as_mut_slice_checked()
+    ms2[0] = ms2[0] + 5
+  }
+  // mut dyn + ensures + 释放后再借
+  if true {
+    val md: mut dyn Counter = h.as_mut_dyn()
+    md.inc()
+  }
+  var dyn_v: i64 = 0
+  if true {
+    val md2: mut dyn Counter = h.as_mut_dyn()
+    md2.inc()
+    dyn_v = md2.get()
+  }
+  // 元组 (mut []i64, mut []i64) + ensures
+  if true {
+    val (l, r) = h.split_checked()
+    l[0] = l[0] + 1
+    r[0] = r[0] + 2
+  }
+  // 反向对照（核对补充 6）：普通 mut 形参与栈闭包借用捕获（preserveExcl=false）退出后须正常释放标签
+  val bumped: i64 = bump_param(mut h)
+  if true {
+    val ms3: mut []i64 = h.as_mut_slice()
+    val rd = fn[ms3]() -> i64 { return ms3[0] }
+    val _snap: i64 = rd()
+  }
+  // 若上述闭包捕获未释放标签，下面再次独占借用会报 EXCLUSIVE_VIOLATION
+  val ms4: mut []i64 = h.as_mut_slice()
+  return ms4[0] + ms4[1] + dyn_v + bumped
+}
+pub fn run_fallible() -> i64 ! E {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(40)
+  val ms: mut []i64 = h.try_mut_slice()?
+  ms[0] = ms[0] + 2
+  return ms[0]
+}
+pub fn run_fail_contract() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(1)
+  val ms: mut []i64 = h.as_mut_slice_fail()
+  return ms[0]
+}
+`, "d387_ensures_excl_view.jn");
+  // h.v[0]: 10 -> 30 -> 35 -> 36 -> 37 (bump_param); h.v[1]: 20 -> 22; dyn_v: 5 -> 6 -> 7
+  assert.equal(runInt(ld, "run_all"), 37n + 22n + 7n + 37n);
+  const resFallible = run(ld, "run_fallible");
+  assert.equal(resFallible.kind, "pass", `run_fallible 须 pass，实得 ${JSON.stringify(resFallible)}`);
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "D387 正常路径结束后应 0 独占标签泄漏");
+
+  // ensures 失败触发 CONTRACT_VIOLATION，退栈后 activeExclTags 与堆泄漏均归零
+  const failRes = run(ld, "run_fail_contract");
+  assert.equal(failRes.kind, "fault");
+  assert.equal(failRes.fault, "CONTRACT_VIOLATION");
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "D387 ensures 失败拆栈后应 0 独占标签泄漏");
+  assert.deepEqual(ld.rt.leaks(0), [], "D387 ensures 失败拆栈后应 0 资源泄漏");
+
+  // 绕过检查器验证：返回的 mut []i64 标签确实保持活跃，重复独占借用仍准确触发 EXCLUSIVE_VIOLATION
+  const ldUnchecked = compile(`
+pub struct Holder { pub v: Vec<i64> }
+impl Holder {
+  pub fn as_mut_slice(mut self) -> mut []i64
+    ensures result.len() > 0
+  {
+    return self.v.as_mut_slice()
+  }
+}
+pub fn dup_conflict() -> i64 {
+  var h: Holder = Holder { v: Vec.new() }
+  h.v.push(10)
+  val m1: mut []i64 = h.as_mut_slice()
+  val m2: mut []i64 = h.as_mut_slice()
+  m1[0] = 1
+  m2[0] = 2
+  return m1[0]
+}
+`, "d387_dup_conflict_unchecked.jn");
+  const dupRes = run(ldUnchecked, "dup_conflict");
+  assert.equal(dupRes.kind, "fault", `重复独占借用须报 fault，实得 ${JSON.stringify(dupRes)}`);
+  assert.equal(dupRes.fault, "EXCLUSIVE_VIOLATION", `须报 EXCLUSIVE_VIOLATION，实得 ${JSON.stringify(dupRes)}`);
+  assert.equal(ldUnchecked.rt.leakedExclusiveTags(0), 0, "冲突退栈后应 0 标签泄漏");
+});
+
 console.log(`\n${passed} passed`);

@@ -1,0 +1,13 @@
+// case: E0203-N70
+// spec: R02 §8.2、R09 §3.1（D381：new stack 产出的 mut []i64 装入局部 gc Box 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad(n: isize) -> i64 {
+  val s: mut []i64 = new stack [n]i64 { fill: 7 }
+  val b: gc Box = new gc Box { s: s }
+  return b.s[0]
+}

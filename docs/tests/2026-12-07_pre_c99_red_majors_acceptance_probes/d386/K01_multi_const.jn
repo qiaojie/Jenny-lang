@@ -1,0 +1,9 @@
+// K01（维度 1）：多常量形参 <T, const R, const C> 上 mut self 经只读绑定调用 → 期望 E0106
+pub struct Mx<T: NonView, const R: isize, const C: isize> { pub d: Vec<T> }
+impl<T: NonView, const R: isize, const C: isize> Mx<T, R, C> {
+  pub fn clear(mut self) { self.d.clear() }
+}
+pub fn bad() {
+  val m: Mx<i64, 2, 3> = Mx<i64, 2, 3> { d: Vec.new() }
+  m.clear()
+}
