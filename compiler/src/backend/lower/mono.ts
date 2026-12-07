@@ -1096,7 +1096,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
         // 1. 自由函数调用（优先前端身份键 declKey；无 declKey 的合成单模块 AST 仅限当前模块身份键，绝不跨模块回落裸名）
         if (e.callee.kind === "IdentExpr") {
-          const curModKey = fnModKeys.get(item.decl) ?? headKey;
+          const curModKey = item.decl.kind === "FnDecl" ? (fnModKeys.get(item.decl) ?? headKey) : headKey;
           const fnKey = e.callee.declKey !== undefined
             ? unameOfKey(e.callee.declKey)
             : unameOfKey(declKeyOfDecl(curModKey, e.callee.name));
