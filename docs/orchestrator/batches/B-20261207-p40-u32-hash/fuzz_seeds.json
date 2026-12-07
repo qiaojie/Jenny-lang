@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261207-p40-u32-hash",
+  "seed_range": [106601000, 106602000],
+  "allocations": [
+    {
+      "seed": 106601000,
+      "task_id": "T-20261207-p40-u32-hash",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-07T00:55:45Z"
+    },
+    {
+      "seed": 106601001,
+      "task_id": "T-20261207-p40-u32-hash",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-07T00:57:08Z"
+    }
+  ]
+}
