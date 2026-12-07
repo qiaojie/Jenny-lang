@@ -1,9 +1,9 @@
 # Jenny 编译器内建语义查询、安全/性能审计与模块级增量缓存架构设计
 
-> **状态**：📋 **待评审论证（`v1` 初稿，2026-12-01）**——按 `AGENTS.md` §3 铁律第 3 条，定案前不修改现行语言规范与编译器行为，本文作为评审、架构论证与后续拆单依据。
-> **关联提案与规划**：[`P-36`（标准库四层架构、Rust/C++ 映射总则与符号查询提案）](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`todo.md`](../../plan/todo.md) §4.5
+> **状态**：📋 **待评审论证（`v1.1` 修订稿，2026-12-01 初稿，2026-12-07 补充 §6 Agent 多轮等价棘轮性能收敛闭环）**——按 `AGENTS.md` §3 铁律第 3 条，定案前不修改现行语言规范与编译器行为，本文作为评审、架构论证与后续拆单依据。
+> **关联提案与规划**：[`P-36`（标准库四层架构、Rust/C++ 映射总则与符号查询提案）](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md)、[`todo.md`](../../plan/todo.md) §4
 > **同级工具链设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)、[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)
-> **前置调研依据**：[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)
+> **前置调研依据**：[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)、[`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md)
 > **闭环的历史挂账与台账**：规范盘点 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md)（隐式守卫与 `@safe` 审计报告格式未定义）、[`core/00`](../specs/reference/06_memory_model_and_axioms.md) §2.3（用户担保区审计报告）、[`core/03`](../specs/reference/09_views_and_origin.md) §3.6（未验证外部目标契约假设审计）、编译器台账 [`D130`](../../ledger/compiler.md#d130)（`.jnsum` 增量构建摘要差分 `W0202` 缺少 CLI 入口）。
 
 ---
@@ -214,9 +214,67 @@ flowchart LR
 
 ---
 
-## 6. 编译器源码落位与三阶段渐进实施路线
+## 6. 基于“四镜协同 + $P_0$ 等价锚点”的 Agent 多轮性能棘轮收敛闭环
 
-### 6.1 源码目录落位与依赖方向（遵守 `E43` 分层守卫）
+“一核四镜”不仅服务于单次静态查询，更核心的使命是为 Coding Agent（如 `std_factory`、`pkg_factory` 与日常性能调优工作流）提供一套**可度量、保等价、防过拟合的多轮迭代性能收敛底座**，将 Jenny“保低心智负担与静态安全，把零成本作为实现期优化目标”的设计哲学转化为自动化工程闭环（方法论原型参见 [`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md)）。
+
+### 6.1 核心范式：以首版直白实现 $P_0$ 为“免手写规约的可执行真值锚点”
+
+要求 AI Agent 在首次编写代码时一步到位兼顾复杂业务边界、最优存储域、预分配与免检证明，极易诱发借用报错或逻辑幻觉；反之，若在缺乏强语义锚点的情况下让 Agent 多轮盲目改写求快，又极易在边角输入上静默破坏原有语义，而人工补写全量形式化功能规约（Functional Specification）的成本过高。
+
+依托 Jenny **`.jni` 蓝图契约与 `.jn` 实现物理分离**以及**无隐式任意指针别名**的先天性质，多轮收敛严格拆解为“先锚定语义、再棘轮求快”两阶段：
+
+```mermaid
+flowchart LR
+    P0["Round 0：锚定 P0\n最低心智负担直白实现\n过 .jni 契约与验收后冻结为真值锚点"] --> Lens["四镜只读联合诊断\n• perf：热点/未消检 SiteReport/扩容/RC\n• contract：类型谓词不满足路径链\n• structure：认知复杂度基线\n• safety：TCB 担保区基线"]
+    Lens --> Agent["Agent 定向生成候选 Pk\n(每轮聚焦单一收敛层级)"]
+    Agent --> Gate{"三道棘轮准入门\n1. .jnsum 接口摘要未劣化 (零 W0202)\n2. P0 ↔ Pk 分层等价校验全绿\n3. 留出集显著净提速且未超复杂度/TCB 预算"}
+    Gate -- "✅ 全部通过" --> Promote["晋升 Pk 为新基线\n进入下一轮或达标停机"]
+    Gate -- "❌ 任一未过" --> Rollback["自动丢弃 Pk 回退至 Pk-1\n记录阻塞原因供换向或停机"]
+    Promote --> Lens
+```
+
+1. **Round 0（求对不求快，冻结 $P_0$）**：Agent 优先采用最直观、低心智负担的 Jenny 写法完成初版 `.jn`（如常规 `Vec<T>` / `String` / `gc T`、受检下标 `s[i]` 与平铺清晰的控制流）。此时代码简短、认知复杂度极低，易于人类或独立验收线确认业务正确性；验收通过后，编排层将 $P_0$ 源码、Tier 1 无 Span `interface_semantic_hash` 以及 `JrtProfiler` 基准画像 $M_0$ 冻结为**可执行语义真值锚点（Reference Oracle）**。
+2. **Round $1 \dots K$（锁死公开契约与 $P_0$，单调棘轮推进）**：锁死 `.jni` 文件不变，Agent 仅在 `.jn` 模块内部跨私有函数自由重构、内联、降域或特化（天然突破二进制补丁方案“单函数黑盒、禁止跨函数内联”的瓶颈），每轮候选 $P_k$ 必须相对 $P_0$ 证明或验证观察等价，且在性能指标上取得可复现的净收益方可晋升。
+
+### 6.2 四轮结构化收敛阶梯与四镜分工矩阵
+
+为避免 Agent 无序试错，收敛循环按“先算法与分配、再存储域降级、后热路径双轨特化与底层消检”的固定阶梯消费四镜输出：
+
+| 收敛轮次 | 消费的 `jenny query` 透视信号 | Agent 定向优化动作 | 准入红线（`structure` / `safety` / `.jnsum`） |
+| :--- | :--- | :--- | :--- |
+| **R1 算法降阶与容量预留** | • `perf`：多尺度计步复杂度斜率、循环内盲目 `Vec.push` 扩容与字符串重复拼接报告<br>• `contract`：`--search` / `--sig` 标准库高效原语检索 | 消除内层线性扫描或重复拷贝以压降渐近复杂度；对循环上界静态可见的容器补齐 `with_capacity` | `.jnsum` 语义哈希不劣化；`structure` 认知复杂度不上升；`safety` **新增 TCB 位点 = 0** |
+| **R2 参数三态收紧与存储域降级** | • `perf`：大值暗拷贝、RC `retain`/`release` 抖动、`KA`/`KB`/`KR` 守卫计数与对象实际存活期建议<br>• `contract`：`--type` 谓词预言机（定位阻碍 `ArenaStorable` / `NonView` 的精确嵌套字段链） | 将零写入 `mut` / 零移交 `own` 形参收紧为只读借用或 `[]T`/`str` 视图；将批处理同寿无环 `gc T` 降为 `BumpArena`（`arena T`）或单主 `heap T`，将有界短命缓冲降为 `new stack [n]T` | `FlowImpl` 与 `EffectSummary` 仅许单调收紧（严禁触发 `W0202`）；**新增 TCB 位点 = 0**；确定性活块与句柄审计零泄漏 |
+| **R3 热路径特化 + Fallback 回退 $P_0$**<br>*(仅限高占比热点)* | • `perf --hotspots`：结合 Tier 3 动态剖析锁定占主导耗时的热点函数与常见输入分布特征<br>• `structure`：PDG 最小割与热冷分支占比 | 借鉴 Tacit“快路径 + 旁路轻量守卫 + 原地回退”模式：用廉价 `guard` 切出主流热分布（如纯 ASCII、小尺寸栈缓冲、对齐块）走紧凑快路径，罕见边界或中途慢事件**直接回退调用模块内保留的私有慢路径 $P_0$** | 热冷拆分后单函数认知复杂度不超过模块封顶预算；快慢双轨汇合与回退边界 100% 覆盖差分对拍 |
+| **R4 归纳不变式消检与原生布局打磨**<br>*(极热底座算子)* | • `perf`：逐位点未消检 `SiteReport` 阻塞枚举码（如缺支配上界 `guard`）与结构体 32/64 位 Padding 空洞报告<br>• `safety`：TCB 担保账本差分（`--deny-new-tcb`） | 补齐支配 `guard` 与单调步进条件以合法解锁热循环 `uncheck(seq...)` 免检围栏；按布局建议无损重排私有字段消除缓存行空洞；在 `M0.2.3` C99 原生后端（Clang/GCC `-O3`）核验硬件级微架构加速 | 每处 `uncheck` 必过编译器 `BoundsProver`（`E0711` 硬拦截）；新增 TCB / `@safe("理由")` 必须显式记入 `safety` 审计账本并受配额管控 |
+
+### 6.3 三级递进等价性验证阶梯（Equivalence Verification Ladder）
+
+遵循不跨阶段过度工程化的原则，`$P_0 \leftrightarrow P_k$` 的语义等价守护按模块关键度分三级渐进实施：
+
+1. **Tier Eq-1（全模块自动化标配）：`$P_0 \leftrightarrow P_k$` 双版本差分对拍与边界模糊**：
+   - 编排工作流在 `.jenny-cache/` 会话暂存区（或模块测试区私有参考函数）保留 $P_0$ 实现，针对 `.jni` 公开入口自动合成边界值与随机输入语料，同时驱动 $P_0$ 与 $P_k$ 执行；
+   - 强制校验两者的返回值、可变入参（`mut` / `mut []T`）终态、错误通道返回码、双后端黄金事件流以及 `RT-01` 确定性零泄漏计数 **100% 逐比特一致**。
+2. **Tier Eq-2（热循环消检与接口契约标配）：编译器内置证明核与摘要防火墙硬门禁**：
+   - 当 Agent 在 R3/R4 引入 [`uncheck` 免检围栏](../specs/reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)时，编译器内置的 [`bounds_prover.ts`](../../../compiler/src/verify/bounds_prover.ts) 直接充当领域专用 **Kernel Checker**——任何未能静态证毕的下标访问直接报 `E0711` 编译失败，绝不回退为静默运行期检查或未定义越界；
+   - 同时由 Tier 1 `.jnsum` 差分器自动核验模块对外 `interface_semantic_hash`，确保内部激进改写未向调用方泄漏任何额外副作用标签或意外视图冻结边。
+3. **Tier Eq-3（`library/std` 核心底座算子远期高保障层）：Lean 4 模拟与中间跳板等价证明**：
+   - 协同 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)，对哈希、UTF-8 编解码、排序与数值核等无外部 I/O 的极热纯算子，利用第一镜 `contract --ast` 导出的去 Span `Typed Core AST`（或共用降级层 `backend/lower/` 表示），复刻 Tacit 的**“固定顶层等价命题 + Agent 填循环不变量或前后置中间跳板 + Lean 4 内核从零校验”**机制；
+   - 由于中间前后置描述仅作为证明内部跳板而不进入顶层待证命题，即便 Agent 拟定了错误或过弱的中间规约，也只会卡住证明闭合，从根源上杜绝伪证放行。
+
+### 6.4 棘轮准入协议与防过拟合护栏
+
+1. **开发剖析集与留出验收集物理隔离（Held-out Split）**：
+   写入 `.jenny-cache/profiles/` 供 `jenny query --lens perf` 生成热点处方的剖析输入集，必须与编排器最终裁定 $P_k$ 是否准入的留出基准集（Held-out Benchmarks，对齐验收线留出探针纪律）严格分离，防止 Agent 针对剖析样本中的特定字面量或长度做退化特判。
+2. **双尺度显著性棘轮（Dual-Metric Ratchet）**：
+   - **抽象机确定性净收益**：在 `jrt` 参考执行上，`JrtProfiler` 核心成本向量（总计步、堆分配字节、动态守卫触发次数）必须较 $P_{k-1}$ 严格单调下降且无反常膨胀项；
+   - **原生机器码统计显著性**：进入 C99 原生后端硬件计时阶段时，采用与对照组交替多轮采样协议，要求实测加速收益超过原版自对比运行波动幅度（spread）的显著性倍数（如目标阈值 $2\times$ spread，待 Phase C 实测标定）方可落盘晋升，否则一律丢弃回滚至 $P_{k-1}$。
+
+---
+
+## 7. 编译器源码落位与三阶段渐进实施路线
+
+### 7.1 源码目录落位与依赖方向（遵守 `E43` 分层守卫）
 
 在 `compiler/src/` 下新增两个职责正交的子目录，保持现有检查器核心零膨胀：
 
@@ -224,7 +282,7 @@ flowchart LR
 - `compiler/src/query/`：负责 `QuerySession` 路由、Tier 0 双词表倒排索引与 `Crosswalk`、`contract` / `structure` / `safety` / `perf` 四个透视镜的数据组装及紧凑文本/JSON 双格式渲染器。
   - **依赖方向**：`query/` 单向只读依赖 `frontend/`、`core/`、`sema/`、`verify/`、`backend/`（消检判定器如 `arena_elide`）与 `cache/`；底层语义模块绝不反向依赖 `query/`（仅诊断建议层通过轻量回调接口可选查询 Tier 0 导包提示）。
 
-### 6.2 三阶段渐进实施拆分（与主线及 `std` 任务线无感衔接）
+### 7.2 三阶段渐进实施拆分（与主线及 `std` 任务线无感衔接）
 
 遵循 [`演进路线与最小验证集.md`](../演进路线与最小验证集.md) 不跨阶段过度工程化的原则，分三步平滑演进：
 
@@ -232,13 +290,13 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Phase A**<br>（轻索引 + 第 1 镜 `contract`） | • Tier 0 倒排索引 + `std` 预生成基底<br>• `contract` 视角：符号反查模块、门面穿透 `.jni` 披露、`--search` / `--sig`、Rust/C++ 双层 `Crosswalk`、类型 10 项谓词预言机、去 Span AST JSON 导出<br>• 注册表 100% 覆盖守卫 + `E0339`/`E0347` 自动导包提示 | 直接支撑 `library/std/` 建设、二期 `pkg_factory` 智能体自主设计 `.jni` 以及 Rust/C++ 代码向 Jenny 平滑迁移（对应 [`P-36`](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5） |
 | **Phase B**<br>（`.jnsum` 增量缓存 + 诚实预言机） | • 落盘 Tier 1 `.jnsum` 无 Span 摘要分片与旁路 `SourceMap`<br>• 打通 `sema/check.ts` 与 `QuerySession` 基于 `.jnsum` 的跨模块 Early Cutoff 增量跳过<br>• 上线 `regress.ts` 缓存诚实预言机门禁 | 将大型多模块工程的 `jenny check` 与跨模块查询耗时降至单模块毫秒级，同时正式闭环编译器台账 [`D130`](../../ledger/compiler.md#d130)（`W0202` CLI 增量差分） |
-| **Phase C**<br>（第 2/3/4 镜：`structure` + `safety` + `perf`） | • Tier 2 单模块按需挂载：习语认知复杂度、死 `pub` 猎手、`LCOM4` 与 PDG 最小割拆函数建议<br>• `safety` 审计：TCB 担保区台账、`@safe` 承诺与运行期故障面、能力反向因果链<br>• `perf` 审计：守卫/边界消检 `SiteReport`、暗拷贝/扩容/Padding 显影、联动 Tier 3 `JrtProfiler` 热点排序与存储域降级顾问 | 正式闭环规范历史挂账 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md) 与 `core/00` §2.3 审计报告，建成静动态协同的“多轮代码收敛引擎”（待主线 `S2.6` 降级层与轨 B `JrtProfiler` 合入后衔接） |
+| **Phase C**<br>（第 2/3/4 镜：`structure` + `safety` + `perf` 与多轮收敛闭环） | • Tier 2 单模块按需挂载：习语认知复杂度、死 `pub` 猎手、`LCOM4` 与 PDG 最小割拆函数建议<br>• `safety` 审计：TCB 担保区台账、`@safe` 承诺与运行期故障面、能力反向因果链<br>• `perf` 审计：守卫/边界消检 `SiteReport`、暗拷贝/扩容/Padding 显影、联动 Tier 3 `JrtProfiler` 热点排序与存储域降级顾问<br>• §6 收敛支撑：四镜基线差分 JSON 输出（复杂度/TCB/成本向量增量比对），对接外层编排器驱动 `$P_0 \leftrightarrow P_k$` 多轮等价棘轮迭代 | 正式闭环规范历史挂账 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md) 与 `core/00` §2.3 审计报告，建成静动态协同且保语义等价的“多轮代码性能收敛引擎”（衔接共用降级层、`JrtProfiler` 与 `M0.2.3` C99 原生后端） |
 
 ---
 
-## 7. 待评审与待论证决策清单（`Q1`～`Q7`）
+## 8. 待评审与待论证决策清单（`Q1`～`Q8`）
 
-进入正式拆单实施前，需对以下 7 项工程边界进行评审论证与拍板：
+进入正式拆单实施前，需对以下 8 项工程边界进行评审论证与拍板：
 
 | 编号 | 待论证议题 | 备选方案与推荐建议 |
 | :-: | :--- | :--- |
@@ -249,3 +307,4 @@ flowchart LR
 | **`Q5`** | **消检报告 `SiteReport` 的跨后端统一 Schema** | 目前 `arena_elide.ts` 位于 `backend/js/`，主线 `S2.6` 正在建设共用降级层 `backend/lower/`。**推荐**：将边界检查与各存储域守卫的 `SiteReport`（位点、守卫种类、`elided` 布尔值、未消检原因枚举码）统一定义在中立层 `core/` 或 `backend/lower/`，确保 `jrt` 与未来 C99 后端共享同一套消检审计口径。 |
 | **`Q6`** | **AST JSON 导出的稳定契约粒度** | 外部迁移工具消费 `--ast` 时，内部 `CoreModuleFile` 随编译器重构可能微调字段。**推荐**：默认导出剥离内部缓存字段与 `Span` 的规范化 Schema（附 `schema_version`），可选 `--with-spans` 与 `--with-types`。 |
 | **`Q7`** | **Agent 环境变量自动紧凑输出是否全局启用？** | 参考 BAML `OutputPreset::Auto`，当检测到常见 Coding Agent 环境变量时，是否让 `jenny query`（及 `jenny check`）默认采用省 Token 的无框线紧凑文本格式（仍允许 `--format human\|json` 显式覆盖）？**推荐采纳，先在 `jenny query` 试点验证**。 |
+| **`Q8`** | **§6 多轮等价棘轮循环的控制权归属边界** | (a) **只读查询核 + 外层编排器驱动循环（推荐）**：严格遵守 §1.2 第 1 条“查询系统绝对只读”铁律，`jenny query` 仅输出四镜原子诊断及 `$P_{k-1} \leftrightarrow P_k$` 静态/画像指标对比 JSON；`$P_0$` 快照暂存、Agent 多轮文件改写、Held-out 差分对拍执行与未达标回滚统一由外层编排器（[`tools/orchestrator.ts`](../../../tools/orchestrator.ts) / `std_factory`）调度；<br>(b) 在编译器 CLI 内置有状态的 `jenny converge` 子命令直接改写工作区源码。 |
