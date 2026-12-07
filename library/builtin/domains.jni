@@ -109,11 +109,11 @@ impl<T: Boxable> GcRef<T> {
 impl<T> GcRef<T> {
   pub fn clone(self) -> gc T
   pub fn eq(self, other: gc T) -> bool
-  pub fn hash(self) -> u64
+  pub fn hash(self) -> u32
 }
 
 impl<T> Eq for GcRef<T> { pub fn eq(self, other: gc T) -> bool }
-impl<T> Hash for GcRef<T> { pub fn hash(self) -> u64 }
+impl<T> Hash for GcRef<T> { pub fn hash(self) -> u32 }
 impl<T> Clone for GcRef<T> { pub fn clone(self) -> gc T }
 
 @builtin(ref_ctor, syntax = "gc(weak) T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")

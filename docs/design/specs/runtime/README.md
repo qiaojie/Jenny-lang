@@ -4,7 +4,7 @@
 > **与正式语言规范（[`reference/01`–`17`](../README.md)）的职责边界**：
 > * 语言规范卷只承诺 **L0 安全公理、L1 语言表面语义与跨模块值布局 ABI**；
 > * 本目录下的专卷负责将语言公理落地为**精确的运行期数据结构、C99 导出原语（`__jn_*`）、状态机转换协议、按需物理裁剪宏与双后端黄金事件流对账协议**。
-> **总纲提案**：[`../proposal/runtime_library_architecture_proposal.md`](../proposal/runtime_library_architecture_proposal.md)（`P-12 v2.1`） · **配套调用约定提案**：[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（`P-01 v2.2` §4）
+> **总纲提案**：[`../proposal/runtime_library_architecture_proposal.md`](../proposal/runtime_library_architecture_proposal.md)（`P-12 v2.2`） · **配套调用约定提案**：[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（`P-01 v2.2` §4）
 
 ---
 
@@ -12,7 +12,7 @@
 
 | 卷号 | 模块设计文档 | 所属层级与组件 | 对应实施里程碑 | 核心设计重点 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **RT-Vol.1** | **[01：对齐分配器、字符串 RC 头与旁路帧栈运行时](./01_allocator_and_string_rt.md)** | `L0` (`RT-01`, `RT-02`)<br>`L1` (`RT-05`) | **`v0.2` `M0.2.3`** (`C99-1`) | • `__jn_alloc` / `__jn_try_alloc` 零字节非空哨兵对齐分配与可恢复 OOM<br>• `ptr - 8` 字符串 RC 头、按构建图自动判定的 `JENNY_RT_SINGLE_THREADED` 单线程等价优化开关、`REFCOUNT_OVERFLOW` 撤回与非零 FNV-1a `h32`（`0 → 1u`）归一化<br>• `local_arena` 旁路可扩容帧栈（`new stack [n]T -> mut []T`，`BAD_LENGTH` + `OUT_OF_MEMORY` 双故障分流） | **v2.1 ✅ 已拍板**<br>*(2026-12-06 随 `P-12 v2.1`)* |
+| **RT-Vol.1** | **[01：对齐分配器、字符串 RC 头与旁路帧栈运行时](./01_allocator_and_string_rt.md)** | `L0` (`RT-01`, `RT-02`)<br>`L1` (`RT-05`) | **`v0.2` `M0.2.3`** (`C99-1`) | • `__jn_alloc` / `__jn_try_alloc` 零字节非空哨兵对齐分配与可恢复 OOM<br>• `ptr - 8` 字符串 RC 头、按构建图自动判定的 `JENNY_RT_SINGLE_THREADED` 单线程等价优化开关、`REFCOUNT_OVERFLOW` 撤回与缓存前 `fmix32` 非零 `h32: uint32_t`（`__jn_str_hash32_nonzero`，`0 → 1u`）归一化<br>• `local_arena` 旁路可扩容帧栈（`new stack [n]T -> mut []T`，`BAD_LENGTH` + `OUT_OF_MEMORY` 双故障分流） | **v2.2 ✅ 已拍板**<br>*(2026-12-07 随 `P-40` 同步)* |
 | **RT-Vol.2** | **[02：同构错误注册表、三级故障拆除与三族类型描述符运行时](./02_error_fault_and_telemetry_rt.md)** | `L0` (`RT-03`, `RT-04`)<br>`L3-Sync` (`RT-12a`) | **`v0.2` `M0.2.3`** (`C99-0`/`1`) | • 归一化包键 `ErrorCode64`、`__jn_error_registry` 描述符表与 `ErrorNode` 迭代释放<br>• 对齐 `G-59`（`DOMAIN_SEALED_ACCESS` 归 `v0.4` 门控，C99 `v0.2` 活跃发射 14 项故障）与同步清理帧链、`in_teardown` 二次故障升格 `FAULT_DURING_TEARDOWN`（`D332`/`B3 K7`）<br>• 正交三族描述符：6 槽 `JnVTableHeader`（`R03 §2.2`）+ 10 槽 `JnTypeDict`（`R03 §3.2`）+ `JnGcTypeDesc` | **v2.2 ✅ 已拍板**<br>*(2026-12-07 `C99-1a` 同步)* |
 | **RT-Vol.3** | **[03：全局分段 Arena 表、代际句柄表与运行期借用守卫运行时](./03_arena_and_handle_rt.md)** | `L1` (`RT-06`, `RT-07`) | **`v0.2` `M0.2.3`** (`C99-1`) | • 可移动 `BumpArena`、首块头四张活跃借用表（含 `P-38` `active_slice_muts` 与 `v2.2` 零尺寸对象 1B 身份/借用口径）、进程级全局分段 `JnArenaTable`（`owner_domain` + `pending` 延迟释放）与 `@safe` `ARENA_STALE_ACCESS`<br>• `HandleTable`（`gen` 满 `UINT32_MAX` 饱和退役、`uint32_t borrow`、主柄 `Deferred` / 域销毁 `Drained`）与 `$2P$` 四标签 `borrow` 守卫 + `rcheck` 稀疏哈希侧表 | **v2.2 ✅ 已拍板**<br>*(2026-12-07 `C99-1` 收口)* |
 | **RT-Vol.4** | **[04：双模式托管堆 GC 引擎（`cyclic` vs `rc_only`）运行时](./04_gc_dual_mode_engine_rt.md)** | `L1` (`RT-08`) | **`v0.2` `M0.2.3`** (`C99-1`/`3`) | • 统一 `JENNY_RT_GC_MODE`（`0`～`3`）裁剪宏、`gc T` 对象头、`KA`/`KB` 守卫与 `destroy_queue` 迭代析构（含 `D332` `FAULT_DURING_TEARDOWN`）<br>• 对接 `S2.6` `backend/lower/`（`JnGcShadowFrame` `__ret_slot`、`JnGcCompositeRoot` 双链）、两遍清扫与 7 步三层续点域退出<br>• `rc_only` 第 5 步 SCC 环检出（`GC_CYCLE_LEAK_DETECTED`）、Release 纯 RC 裁剪与 `golden_stream.ts` 真实 13 类黄金事件流（含 `drop_event`/`diag_event`） | **v2.2 ✅ 已拍板**<br>*(2026-12-06 随 `P-12 v2.1`)* |

@@ -1,7 +1,7 @@
 # 运行期设计 · 01：对齐分配器、字符串 RC 头与旁路帧栈运行时（Allocator, String & Frame Stack Runtime）
 
 > **所属分卷**：`RT-Vol.1`（覆盖 `RT-01` 基础对齐分配器、`RT-02` 字符串与字面量池、`RT-05` 旁路可扩容帧栈）
-> **状态**：✅ 已拍板冻结（v2.1，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
+> **状态**：✅ 已拍板冻结（`v2.2`，2026-12-07 随 [`P-40 v1.1`](../proposal/u32_hash_contract_proposal.md#81-拍板结论2026-12-07) 拍板同步修订——将 `RT-02` 字符串哈希原语升级为带 `__jn_fmix32` 缓存前终混的 `__jn_str_hash32_nonzero` 且公开返回 `uint32_t`；原 `v2.1` 于 2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，现同步至 `P-12 v2.2`）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；含外部 C 线程调入的 `v0.3` 构建与 `v0.4` 并发自动置 `JENNY_RT_SINGLE_THREADED = 0`）
 > **关联语言规范**：[`R02` §3](../reference/02_type_system.md)、[`R10`](../reference/10_stack_dynamic_alloc.md)、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-01 v2.2`](../proposal/target_abi_and_32_64_layout_proposal.md)、[`P-06`](../proposal/string_formatting_builder_and_literals_proposal.md)
 
@@ -40,7 +40,7 @@ void* __jn_try_realloc(void* ptr, size_t old_size, size_t new_size, size_t align
 typedef struct jn_str_hdr {
 #if JENNY_RT_SINGLE_THREADED
     uint32_t rc;                  // ptr - 8: 纯单线程构建下对 R02 §3.2 原子语义的等价非原子实现（静态池固定为 UINT32_MAX）
-    uint32_t hash_cache;          // ptr - 4: 非零 32-bit FNV-1a 哈希缓存（0 表示尚未计算，算得 0 归约为 1u）
+    uint32_t hash_cache;          // ptr - 4: 非零全雪崩 32-bit 哈希缓存（FNV-1a 经 __jn_fmix32 终混，0 表示尚未计算，算得 0 归约为 1u）
 #else
     _Atomic uint32_t rc;          // 出现 @export_c / extern("C") fn / staticlib / cdylib 或 v0.4 并发时编译器自动置 = 0 启用 C11 原子
     _Atomic uint32_t hash_cache;
@@ -50,7 +50,7 @@ typedef struct jn_str_hdr {
 
 > **构建图自动判定规则（`P-12` `R-2 = A`）**：[`R02` §3.2](../reference/02_type_system.md) 定义 `String` 的 `rc` 为原子增减、`hash_cache` 为 relaxed 原子读写。仅当编译器静态判定全构建图为纯 Jenny `bin`/`test` 目标且不含任何 `@export_c`、`extern("C") fn` 回调、`jenny_rt_thread_enter` 或 `v0.4` 并发特性时，置 `JENNY_RT_SINGLE_THREADED = 1` 作为单线程不可观测等价优化；一旦出现任一跨线程调入入口，编译器自动强制置 `= 0`。
 
-### 2.2 引用计数增减、`REFCOUNT_OVERFLOW` 撤回与非零 FNV-1a 哈希归一化（对齐 [`R02` §3.1/§3.2](../reference/02_type_system.md) 与 [`R06` A16](../reference/06_memory_model_and_axioms.md)）
+### 2.2 引用计数增减、`REFCOUNT_OVERFLOW` 撤回与缓存前 `fmix32` 非零哈希归一化（对齐 [`R02` §3.1/§3.2](../reference/02_type_system.md) 与 [`R06` A16](../reference/06_memory_model_and_axioms.md)）
 
 ```c
 #define JN_STR_RC_LIMIT ((uint32_t)0x7FFFFFFFu) // 预留高半区作为并发递增撤回余量
@@ -91,13 +91,24 @@ static inline void __jn_str_release(uint8_t* ptr, uintptr_t meta) {
 #endif
 }
 
-// R02 §3.1/§3.2 跨形态哈希恒等：32 位 FNV-1a 算得 0 时强制归一化为 1u，公开返回无符号零扩展 uint64_t
-static inline uint32_t __jn_fnv1a32_nonzero(const uint8_t* ptr, size_t len) {
+// MurmurHash3 32 位终混器：uint32_t 上的严格双射（fmix32(0) == 0），5 条 32 位指令实现全位雪崩
+static inline uint32_t __jn_fmix32(uint32_t h) {
+    h ^= h >> 16;
+    h *= 0x85ebca6bu;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35u;
+    h ^= h >> 16;
+    return h;
+}
+
+// R02 §3.1/§3.2 跨形态哈希恒等（P-40 v1.1 方案 1a）：UTF-8 32 位 FNV-1a 经 __jn_fmix32 终混，算得 0 时归一化为 1u，公开直接返回 uint32_t
+static inline uint32_t __jn_str_hash32_nonzero(const uint8_t* ptr, size_t len) {
     uint32_t h = 0x811c9dc5u;
     for (size_t i = 0; i < len; i++) {
         h ^= (uint32_t)ptr[i];
         h *= 0x01000193u;
     }
+    h = __jn_fmix32(h);
     return h == 0u ? 1u : h;
 }
 ```
@@ -112,7 +123,7 @@ static inline uint32_t __jn_fnv1a32_nonzero(const uint8_t* ptr, size_t len) {
 ### 2.4 动态字面量驻留池（Dynamic Literal Pool）
 
 * 默认关闭（`g_dyn_lit_pool_enabled == false`），调用 `s.create_literal()` 直接返回 `err(StrError.DynamicLiteralPoolDisabled)`；`s.get_literal()` 只读探测返回 `null`；
-* 显式调用 `literal.enable_dynamic_pool()` 后：`JENNY_RT_SINGLE_THREADED = 1` 下初始化单线程无锁开放寻址哈希表，`= 0`（含外部 C 线程调入入口的 `v0.3` 构建或 `v0.4` 并发）下切换为 16 分片锁哈希表；驻留块以永生标记 `rc = UINT32_MAX` 分配并预填非零 `hash_cache`（`__jn_fnv1a32_nonzero`），生命周期与进程同寿。
+* 显式调用 `literal.enable_dynamic_pool()` 后：`JENNY_RT_SINGLE_THREADED = 1` 下初始化单线程无锁开放寻址哈希表，`= 0`（含外部 C 线程调入入口的 `v0.3` 构建或 `v0.4` 并发）下切换为 16 分片锁哈希表；驻留块以永生标记 `rc = UINT32_MAX` 分配并预填非零全雪崩 `hash_cache`（`__jn_str_hash32_nonzero`），生命周期与进程同寿。
 
 ---
 

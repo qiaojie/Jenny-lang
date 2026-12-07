@@ -568,7 +568,7 @@ export const sigOf = (
     }
     if (bt0 !== null && bt0 !== undefined) {
       if (c.name === "hash" && satisfiesTrait(dc, bt0, "Hash", dc.state.ctx.typeParams)) {
-          return { params: [], paramModes: [], ret: U64 };
+        return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["u32"], segArgs: [[]], span: e.span } as TypeExpr };
       }
       if (c.name === "eq" && satisfiesTrait(dc, bt0, "Eq", dc.state.ctx.typeParams)) {
         return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr };

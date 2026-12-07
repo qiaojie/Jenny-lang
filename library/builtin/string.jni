@@ -132,7 +132,7 @@ impl String {
     ensures result >= 0
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  pub fn hash(self) -> u64
+  pub fn hash(self) -> u32
   pub fn get_literal(self) -> literal?
   pub fn create_literal(self) -> literal ! StrError
   pub fn to_string(self) -> String
@@ -147,7 +147,7 @@ impl String {
 
 impl Eq for String { pub fn eq(self, other: String) -> bool }
 impl Ord for String { pub fn cmp(self, other: String) -> Ordering }
-impl Hash for String { pub fn hash(self) -> u64 }
+impl Hash for String { pub fn hash(self) -> u32 }
 impl Default for String { pub fn default() -> String }
 impl Clone for String { pub fn clone(self) -> String }
 
@@ -162,7 +162,7 @@ impl str {
     ensures result >= 0
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  pub fn hash(self) -> u64
+  pub fn hash(self) -> u32
   @builtin(builtin_fn, ret_view = "selfIn")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
   pub fn get_literal(self) -> literal?
@@ -193,7 +193,7 @@ impl str {
 
 impl Eq for str { pub fn eq(self, other: str) -> bool }
 impl Ord for str { pub fn cmp(self, other: str) -> Ordering }
-impl Hash for str { pub fn hash(self) -> u64 }
+impl Hash for str { pub fn hash(self) -> u32 }
 impl Default for str { pub fn default() -> str }
 
 @builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
@@ -209,7 +209,7 @@ impl literal {
     ensures result >= 0
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  pub fn hash(self) -> u64
+  pub fn hash(self) -> u32
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
   @builtin(builtin_fn, ret_view = "static")
@@ -231,7 +231,7 @@ impl literal {
 
 impl Eq for literal { pub fn eq(self, other: literal) -> bool }
 impl Ord for literal { pub fn cmp(self, other: literal) -> Ordering }
-impl Hash for literal { pub fn hash(self) -> u64 }
+impl Hash for literal { pub fn hash(self) -> u32 }
 impl Default for literal { pub fn default() -> literal }
 impl Clone for literal { pub fn clone(self) -> literal }
 ```

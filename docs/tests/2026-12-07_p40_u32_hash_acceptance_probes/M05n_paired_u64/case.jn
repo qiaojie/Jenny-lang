@@ -1,0 +1,8 @@
+// M05n（维度 5 反例）：.jni 与 .jn 都写旧签名 impl Hash -> u64 → 期望 E0511
+module case
+impl Eq for K {
+  pub fn eq(self, other: K) -> bool { return self.id == other.id }
+}
+impl Hash for K {
+  pub fn hash(self) -> u64 { return self.id.hash() }
+}

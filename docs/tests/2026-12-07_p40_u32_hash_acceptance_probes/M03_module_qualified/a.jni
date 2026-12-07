@@ -1,0 +1,8 @@
+```jenny_decl
+module case.a
+pub struct Key { pub id: u32 }
+impl Eq for Key { pub fn eq(self, other: Key) -> bool }
+impl Hash for Key { pub fn hash(self) -> u32 }
+pub struct Plain { pub x: i64, pub s: String }
+pub fn mk(id: u32) -> Key
+```

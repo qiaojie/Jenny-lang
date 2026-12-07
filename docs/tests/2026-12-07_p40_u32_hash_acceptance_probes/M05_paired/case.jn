@@ -1,0 +1,15 @@
+// M05（维度 5：配对 .jni/.jn）：.jni 声明 impl Hash -> u32，.jn 实现体以 wrapping_mul 收尾；期望 run --fn main 通过
+module case
+impl Eq for K {
+  pub fn eq(self, other: K) -> bool { return self.id == other.id }
+}
+impl Hash for K {
+  pub fn hash(self) -> u32 { return self.id.hash().wrapping_mul(u32 { 2654435761 }) }
+}
+pub fn main() {
+  val k: K = K { id: -1 }
+  // i64 -1 哈希 0xddb06350 × 2654435761 mod 2^32
+  assert(k.hash() == u32 { 0x5c157a50 })
+  val w: u64 = k.hash()
+  assert(w == u64 { 0x5c157a50 })
+}

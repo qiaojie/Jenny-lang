@@ -680,7 +680,7 @@ impl i8 {
 
 impl Eq for i8 { pub fn eq(self, other: i8) -> bool }
 impl Ord for i8 { pub fn cmp(self, other: i8) -> Ordering }
-impl Hash for i8 { pub fn hash(self) -> u64 }
+impl Hash for i8 { pub fn hash(self) -> u32 }
 impl Default for i8 { pub fn default() -> i8 }
 impl Clone for i8 { pub fn clone(self) -> i8 }
 
@@ -756,7 +756,7 @@ impl i16 {
 
 impl Eq for i16 { pub fn eq(self, other: i16) -> bool }
 impl Ord for i16 { pub fn cmp(self, other: i16) -> Ordering }
-impl Hash for i16 { pub fn hash(self) -> u64 }
+impl Hash for i16 { pub fn hash(self) -> u32 }
 impl Default for i16 { pub fn default() -> i16 }
 impl Clone for i16 { pub fn clone(self) -> i16 }
 
@@ -832,7 +832,7 @@ impl i32 {
 
 impl Eq for i32 { pub fn eq(self, other: i32) -> bool }
 impl Ord for i32 { pub fn cmp(self, other: i32) -> Ordering }
-impl Hash for i32 { pub fn hash(self) -> u64 }
+impl Hash for i32 { pub fn hash(self) -> u32 }
 impl Default for i32 { pub fn default() -> i32 }
 impl Clone for i32 { pub fn clone(self) -> i32 }
 
@@ -908,7 +908,7 @@ impl i64 {
 
 impl Eq for i64 { pub fn eq(self, other: i64) -> bool }
 impl Ord for i64 { pub fn cmp(self, other: i64) -> Ordering }
-impl Hash for i64 { pub fn hash(self) -> u64 }
+impl Hash for i64 { pub fn hash(self) -> u32 }
 impl Default for i64 { pub fn default() -> i64 }
 impl Clone for i64 { pub fn clone(self) -> i64 }
 
@@ -973,7 +973,7 @@ impl u8 {
 
 impl Eq for u8 { pub fn eq(self, other: u8) -> bool }
 impl Ord for u8 { pub fn cmp(self, other: u8) -> Ordering }
-impl Hash for u8 { pub fn hash(self) -> u64 }
+impl Hash for u8 { pub fn hash(self) -> u32 }
 impl Default for u8 { pub fn default() -> u8 }
 impl Clone for u8 { pub fn clone(self) -> u8 }
 
@@ -1043,7 +1043,7 @@ impl u16 {
 
 impl Eq for u16 { pub fn eq(self, other: u16) -> bool }
 impl Ord for u16 { pub fn cmp(self, other: u16) -> Ordering }
-impl Hash for u16 { pub fn hash(self) -> u64 }
+impl Hash for u16 { pub fn hash(self) -> u32 }
 impl Default for u16 { pub fn default() -> u16 }
 impl Clone for u16 { pub fn clone(self) -> u16 }
 
@@ -1113,7 +1113,7 @@ impl u32 {
 
 impl Eq for u32 { pub fn eq(self, other: u32) -> bool }
 impl Ord for u32 { pub fn cmp(self, other: u32) -> Ordering }
-impl Hash for u32 { pub fn hash(self) -> u64 }
+impl Hash for u32 { pub fn hash(self) -> u32 }
 impl Default for u32 { pub fn default() -> u32 }
 impl Clone for u32 { pub fn clone(self) -> u32 }
 
@@ -1183,7 +1183,7 @@ impl u64 {
 
 impl Eq for u64 { pub fn eq(self, other: u64) -> bool }
 impl Ord for u64 { pub fn cmp(self, other: u64) -> Ordering }
-impl Hash for u64 { pub fn hash(self) -> u64 }
+impl Hash for u64 { pub fn hash(self) -> u32 }
 impl Default for u64 { pub fn default() -> u64 }
 impl Clone for u64 { pub fn clone(self) -> u64 }
 
@@ -1321,7 +1321,7 @@ impl bool {
 
 impl Eq for bool { pub fn eq(self, other: bool) -> bool }
 impl Ord for bool { pub fn cmp(self, other: bool) -> Ordering }
-impl Hash for bool { pub fn hash(self) -> u64 }
+impl Hash for bool { pub fn hash(self) -> u32 }
 impl Default for bool { pub fn default() -> bool }
 impl Clone for bool { pub fn clone(self) -> bool }
 
@@ -1343,7 +1343,7 @@ impl char {
 
 impl Eq for char { pub fn eq(self, other: char) -> bool }
 impl Ord for char { pub fn cmp(self, other: char) -> Ordering }
-impl Hash for char { pub fn hash(self) -> u64 }
+impl Hash for char { pub fn hash(self) -> u32 }
 impl Default for char { pub fn default() -> char }
 impl Clone for char { pub fn clone(self) -> char }
 
@@ -1381,7 +1381,7 @@ impl<T> Slice<T> {
 
 impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
 impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
-impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u32 }
 
 @builtin(type_ctor, syntax = "mut []T", ownership = "View", layout = "fields")
 struct MutSlice<T> {
@@ -1459,7 +1459,7 @@ impl<T, const N: isize> Array<T, N> {
 
 impl<T: Eq, const N: isize> Eq for Array<T, N> { pub fn eq(self, other: [N]T) -> bool }
 impl<T: Ord, const N: isize> Ord for Array<T, N> { pub fn cmp(self, other: [N]T) -> Ordering }
-impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u32 }
 impl<T: Default, const N: isize> Default for Array<T, N> { pub fn default() -> [N]T }
 impl<T: Clone, const N: isize> Clone for Array<T, N> { pub fn clone(self) -> [N]T }
 
@@ -1473,7 +1473,7 @@ impl<T> Nullable<T> {
 }
 
 impl<T: Eq> Eq for Nullable<T> { pub fn eq(self, other: T?) -> bool }
-impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u32 }
 impl<T> Default for Nullable<T> { pub fn default() -> T? }
 impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
 
@@ -1506,7 +1506,7 @@ impl<T: Int> Range<T> {
 }
 
 impl<T: Eq> Eq for Range<T> { pub fn eq(self, other: Range<T>) -> bool }
-impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
 
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
@@ -1525,7 +1525,7 @@ impl<T: Int> RangeInclusive<T> {
 }
 
 impl<T: Eq> Eq for RangeInclusive<T> { pub fn eq(self, other: RangeInclusive<T>) -> bool }
-impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for RangeInclusive<T> { pub fn clone(self) -> RangeInclusive<T> }
 
 @builtin(type_query, query = "sizeof")

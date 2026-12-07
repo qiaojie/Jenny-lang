@@ -65,12 +65,24 @@ export const JN_GC_FATAL_FAULT_CODES: ReadonlySet<string> = new Set([
   "FAULT_DURING_TEARDOWN",
 ]);
 
-const FNV64_BASIS = 0xcbf29ce484222325n;
-const FNV64_PRIME = 0x100000001b3n;
-const MASK64 = 0xffffffffffffffffn;
+/** P-40 v1.1：统一 32 位全雪崩哈希基值与混合原语（与 C99 __jn_fmix32 / __jn_hash_mix32 逐位同构） */
+export const HASH32_BASIS = 0x811c9dc5;
 
-function mixHash64(h: bigint, v: bigint): bigint {
-  return ((h ^ BigInt.asUintN(64, v)) * FNV64_PRIME) & MASK64;
+export function fmix32(h0: number): number {
+  let h = h0 >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h;
+}
+
+export function mixHash32(seed0: number, word0: number): number {
+  const seed = seed0 >>> 0;
+  const word = word0 >>> 0;
+  const sum = (word + 0x9e3779b9 + ((seed << 6) >>> 0) + (seed >>> 2)) >>> 0;
+  return fmix32((seed ^ sum) >>> 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1287,10 +1299,10 @@ export function gcRefEq(a: GcRefV | null, b: GcRefV | null, site: string): boole
   return a.obj === b.obj;
 }
 
-/** `g.hash()`：先检存活，按终身恒定对象身份计算 64 位散列，与 gcRefEq 恒一致 */
+/** `g.hash()`：先检存活，按终身恒定对象身份 `(domain.id, obj.id)` 计算全位雪崩 32 位散列，与 gcRefEq 恒一致（P-40） */
 export function gcRefHash(ref: GcRefV, site: string): bigint {
   const obj = gcCheckAlive(ref, site);
-  return mixHash64(mixHash64(FNV64_BASIS, BigInt(obj.domain.id)), BigInt(obj.id));
+  return BigInt(mixHash32(mixHash32(HASH32_BASIS, obj.domain.id >>> 0), obj.id >>> 0));
 }
 
 // ---------------------------------------------------------------------------

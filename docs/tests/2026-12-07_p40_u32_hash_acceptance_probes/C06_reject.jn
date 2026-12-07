@@ -1,0 +1,16 @@
+// C06（维度 1：本地，check）：.hash() 返回 u32 的定型边界。期望：
+//   r1 `val h: i32 = s.hash()` → E0345；r2 `val h: u16 = s.hash()` → E0345；r3 `val t: u32 = typeid<i32>()` → E0345（typeid 保持 u64）；
+//   r4 泛型 `<K: Hash>` 返回 u16 → E0345；r5 手写 impl Hash -> i32 → E0511；ok1 u32/u64 位置零诊断
+pub fn r1(s: str) -> i64 { val h: i32 = s.hash()
+  return 0 }
+pub fn r2(s: str) -> i64 { val h: u16 = s.hash()
+  return 0 }
+pub fn r3() -> i64 { val t: u32 = typeid<i32>()
+  return 0 }
+pub fn r4<K: Hash>(k: K) -> u16 { return k.hash() }
+pub struct Q { pub id: i32 }
+impl Eq for Q { pub fn eq(self, other: Q) -> bool { return self.id == other.id } }
+impl Hash for Q { pub fn hash(self) -> i32 { return self.id } }
+pub fn ok1(s: str) -> u64 { val a: u32 = s.hash()
+  val b: u64 = s.hash()
+  return b + a }
