@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 396,
+    "D": 397,
     "T": 19,
     "G": 59,
     "AF": 1,
@@ -838,6 +838,14 @@
       "task": "T-20261207-spec-gaps-g38-g47-g53-g54",
       "at": "2026-12-07T02:08:05.540Z",
       "note": "acceptance: inherent impl via type alias accepted, jrt illtyped"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D397"
+      ],
+      "task": "T-20261207-c99-0-abi-lower",
+      "at": "2026-12-07T04:16:37.117Z"
     }
   ]
 }
