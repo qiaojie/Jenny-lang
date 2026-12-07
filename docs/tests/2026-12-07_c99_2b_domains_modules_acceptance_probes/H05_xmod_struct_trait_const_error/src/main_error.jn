@@ -1,0 +1,9 @@
+import pk.m1
+fn f(n: i64) -> i64 {
+  val r: i64 = m1.chk(n) catch e { if e is m1.Fail.Bad { code } { return code } return 99 }
+  return r
+}
+fn main() -> void {
+  assert(f(3) == 3)
+  assert(f(-5) == -5)
+}

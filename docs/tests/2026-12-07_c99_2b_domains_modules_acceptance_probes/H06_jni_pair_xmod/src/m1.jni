@@ -1,0 +1,7 @@
+```jenny_decl
+module m1
+pub struct Pair<T> { pub a: T, pub b: T }
+impl<T> Pair<T> { pub fn second(self) -> T }
+pub fn first<T>(p: Pair<T>) -> T
+pub fn sum_i(p: Pair<i64>) -> i64
+```

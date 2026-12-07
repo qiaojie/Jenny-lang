@@ -96,6 +96,8 @@
 | [**D396**](#d396) | 经类型别名写固有 `impl`（`type V = Vec<i64>; impl V { fn n }`、`type I = i64`、`type MS = mut []i64`、`type Sx = str`、用户结构体别名 `type A = S; impl A { fn n }`）`check` 零诊断，调用 `v.n()` 时 `jrt` 报 `illtyped`“未定义的方法 `vec.n` / `int.n` / `view.n` / `rec.n`”；直接写 `impl Vec<i64>` 报 `E0513`、`impl []i64` / `impl mut []T` 报 `E0105` | `T-20261207-spec-gaps-g38-g47-g53-g54` 独立验收留出探针 `D04`–`D13`（[`2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md`](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance.md)），基线 `62824177` 1:1 复现 | decl_check 固有 `impl` 目标未展开类型别名（孤儿 / 原语规则绕过）+ backend/js/gen.ts 方法登记键未展开别名 | 🔴 Major | 开放 | 待排期（基线既有类型健全性缺陷；别名指向内建 / 原语 / 切片时的诊断码规范未写，修前须用户裁定） |
 | [**D397**](#d397) | 语句临时值类型里同名泛型以不同实参出现两次（`(Fo<i64>, Fo<W<S>>)`、`struct Pr { a: Fo<i64>, b: Fo<W<S>> }`）时，`ownership_checker.ts` 旧 `containsUserDrop` 的 `seen` 按裸名共享，后一个 `Fo<W<S>>` 被跳过，漏登记带用户 `drop` 的语句临时值：`u2(mk2(a.as_slice())) + kv(own a)` 被接受，运行报 `STALE_REF`；元组项顺序互换则正常报 `E0202` | `T-20261207-c99-0-abi-lower` 独立验收新旧实现插桩对比与留出探针 `d397_*`（[`2026-12-07_c99_0_abi_lower_acceptance.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance.md)），merge-base `280bfdbd` 基线复现 | `compiler/src/verify/ownership_checker.ts` `containsUserDrop`（`seen` 键只含类型名、跨兄弟共享） | 🔴 Major | 已验收 | `T-20261207-c99-0-abi-lower`（返工补齐 `E49` T04 端到端 `E0202` 回归锁，待复验关闭） |
 | [**D398**](#d398) | 布局求值的递归防环键按类型书写路径拼接（`layoutInstKey` 用 `path.join(".")`），同名异源类型互相碰撞：主包 `struct Node { inner: pb.Wrap, k: u8 }`，依赖包 `pb` 里 `struct Wrap { n: Node }`（`pb` 自己的 `Node { v: i64, w: i64 }`）——求主包 `Node` 布局时 `pb.Wrap.n` 的 `Node` 被误认作递归、按指针 8B 计，`sizeof<Node>()` 得 16，正确为 24 | `T-20261207-c99-0-abi-lower` 返工复核留出探针 `samename_sizeof/`（[`2026-12-07_c99_0_abi_lower_acceptance_rework.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md)），merge-base `280bfdbd` 与首轮待验 `2f953796` 均复现 | `compiler/src/sema/type_id.ts` `layoutInstKey`（防环键未用唯一名） | 🔴 Major | 已验收 | 基线既有布局错误（`sizeof` 结果错，C99 后端接入后会成为越界源）；`b22ab8e5` 已改用 `namedInstKey` 消除，`T-20261207-c99-2a-codegen-core` 已在 `E49` `T08` 补齐跨包同名异源 struct/enum 回归锁，待独立验收后关闭 |
+| [**D399**](#d399) | 结构体与同名枚举变体并存时，检查器把记录模式头 `R { .. }` / `m1.R { .. }` 按枚举变体解析：被测值为枚举 `E` 时裸写 `R { b }`（`E` 有变体 `R { b }`，另有 `struct R { a }`）零诊断放行（规范要求变体模式写 `E.R`，裸 `R` 是类型路径，应报 `E0345`）；被测值为 `m1.R` 结构体、`m1` 同时声明 `enum E { R { a } }` 时 `m1.R { a, b }` 误报 `E0345`/`E0319` | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H01`、`H02`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | 检查器模式类型头解析（按变体名先于类型路径查找） | 🟡 Minor | 开放 | 待排期（基线既有；本单 `gen.ts` 改按结构体优先后，`H01/h01`、`h06` 这类被误放行程序在 `jrt` 与 C99 上结果分歧） |
+| [**D400**](#d400) | C99 后端：泛型自由函数以泛型结构体为形参（`fn first<T>(p: Pair<T>) -> T`）时编译失败关闭 `LAYOUT_UNRESOLVED`“结构体 `Pair` 含未解析字段布局”（单模块即复现；同结构体的泛型 `impl` 方法正常） | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07/gp2.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | backend/c99 单态化后形参类型代换 / `lowerLayout` | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 
 ## 条目详情
 
@@ -1213,6 +1215,33 @@
   - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；merge-base `280bfdbd` 基线复现，非本单引入；本单返工已顺带消除，缺回归锁，待后续补锁后关闭）
   - → **已修，待独立验收**（2026-12-07 `agy-code`，`T-20261207-c99-2a-codegen-core`，提交 `94a92e66` / `b4bf8461`：在 `E49` `T08` 补齐跨包同名异源 `struct`/`enum` 布局 + 64/32 位真 C11 `_Static_assert` 回归锁，并通过 M4 撤回变异检出验证）
   - → **已验收（根本，报告 2026-12-07_c99_2a_codegen_core_acceptance_rework2.md）**（2026-12-07 `claude-acceptance`，`T-20261207-c99-2a-codegen-core` 第 2 轮复核：`E49` `T08` 跨包同名异源 struct/enum 布局锁，首轮撤回变异 MC（`namedInstKey` 退回短名）精准变红；`T08` 与 `sema/type_id.ts` 此后未改动，主控 `E49` 9/9 通过）
+
+### D399
+
+> **结构体与同名枚举变体并存时，记录模式头被按枚举变体解析**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H01_record_pat_collision/`、`H02_xmod_record_pat_collision/` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)）
+- **归属**：检查器模式类型头解析（裸 / 模块限定的记录模式头先按同名枚举变体查找，未按 R01 §4.1“含 `.` 的才是变体路径、变体模式写 `E.A { .. }`”解析）
+- **运行违例**：否（无内存 / 类型违例；误放行程序在 `jrt` 与 C99 上走不同分支）
+- **现象**：① `struct R { a: i64 }` + `enum E { R { b: bool }, S }`，`match e { R { b } -> .. }`（`e: E`）零诊断（`h06.jn`）；无撞名时同写法 `e is R { a: 5 }` 正确报 `E0345`（`h05.jn`）；② 模块 `m1` 同时声明 `pub struct R { a, b }` 与 `pub enum E { R { a } }`，对 `m1.R` 值写 `m1.R { a, b }` 误报 `E0345`“模式 `m1.R` 的类型 `E` 与被测值类型 `m1.R` 不相容”与 `E0319`
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/H01_record_pat_collision && node <树>/compiler/src/jenny.ts check h06.jn`（应报 `E0345`，实为零诊断）；`cd ../H02_xmod_record_pat_collision && node <树>/compiler/src/jenny.ts check src/main.jn`（应零诊断，实报 2 错误）
+- **关联**：本单 `gen.ts` `resolveStructRecordPatName` 对裸 `R { .. }` 改按结构体解析（与规范一致），被①误放行的程序（`h01.jn`、`h04.jn`、`h06.jn`）在 `jrt` 上走结构体分支（断言失败），C99 按被测值类型走变体分支（通过）；基线 `jrt` 走变体分支。修好本条后这类程序被拒，分歧随之消失
+- **修法 / 关闭条件**：检查器按规范解析记录模式头（无 `.` 的裸名与 `m1.R` 为类型路径，变体须 `E.R` / `m1.E.R`），`h06` 报 `E0345`、`H02` 零诊断；补语料正反例
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-07 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
+
+### D400
+
+> **C99 后端：泛型自由函数以泛型结构体为形参时 `LAYOUT_UNRESOLVED`**
+
+- **来源**：2026-12-07 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07_generic_fn_generic_struct_c99/gp2.jn` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)）
+- **归属**：`compiler/src/backend/c99/`（泛型自由函数单态化后形参 / 返回类型未代换即求布局）
+- **运行违例**：否（失败关闭，`jrt` 正常）
+- **现象**：`struct Pair<T> { a: T, b: T }`；`fn first<T>(p: Pair<T>) -> T { return p.a }`；`first(Pair { a: 2, b: 5 })` 在 `run --backend=c99` 报 `LAYOUT_UNRESOLVED`；同结构体的 `impl<T> Pair<T> { fn second(self) -> T }`（`gp3.jn`）正常
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/H07_generic_fn_generic_struct_c99 && node <树>/compiler/src/jenny.ts run gp2.jn --backend=c99 --all`
+- **修法 / 关闭条件**：泛型自由函数实例化时对形参 / 返回类型按实例实参代换后再求布局；补 `E49` 回归
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-07 `claude-acceptance` 登记；merge-base 基线副本 1:1 复现，非本单引入）
 
 ## 临时措施
 

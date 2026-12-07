@@ -1,0 +1,15 @@
+fn use1(n: isize) -> i64 {
+  val s: mut []i64 = new stack [n]i64 { fill: 1 }
+  var t: i64 = 0
+  for x in s { t = t + x }
+  return t
+}
+fn main() -> void {
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 100000 {
+    acc = acc + use1(1000)
+    i = i + 1
+  }
+  assert(acc == 100000000)
+}

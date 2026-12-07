@@ -1,0 +1,6 @@
+struct Pair<T> { pub a: T, pub b: T }
+impl<T> Pair<T> { pub fn second(self) -> T { return self.b } }
+fn main() -> void {
+  val p: Pair<i64> = Pair { a: 2, b: 5 }
+  assert(p.second() == 5)
+}

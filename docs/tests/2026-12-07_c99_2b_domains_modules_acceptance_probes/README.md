@@ -1,0 +1,21 @@
+# C99-2b 独立验收留出探针（`T-20261207-c99-2b-domains-modules`）
+
+报告：[`../2026-12-07_c99_2b_domains_modules_acceptance.md`](../2026-12-07_c99_2b_domains_modules_acceptance.md)
+
+下面的 `<树>` 指待验树或 merge-base 基线副本的仓库根。单文件探针在本目录对应子目录运行；包探针（含 `Tapestry.toml`）在子目录根运行 `src/main.jn`。
+
+| 编号 | 位置 | 维度 | 命令 | 待验实测 | 基线实测 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| H01 | `H01_record_pat_collision/` | 本地撞名（`struct R` + `enum E { R {..} }`） | `check` / `run --fn main` / `run --backend=c99 --all` | `h02`（规范写法 `E.R {..}` + 结构体 `R {..}`）jrt 通过；`h01`/`h04`/`h06`（枚举值上写裸 `R {..}`，规范应报 `E0345`）检查器零诊断，jrt 断言失败、C99 通过 | `h01`/`h02` jrt `illtyped`（结构体侧走变体）；`h04`/`h06` jrt 通过；检查器同待验 → 台账 `D399` |
+| H02 | `H02_xmod_record_pat_collision/` | 模块限定撞名 | `check src/main.jn` | 误报 `E0345` + `E0319`（应零诊断） | 同待验 → `D399` |
+| H03 | `H03_xmod_record_pat/` | 成员导入 `import pk.m2.{R}` + 模块限定 `m1.R {..}` + 同名异源 `m1.R`/`m2.R` + `is` | `run --fn main` / `--backend=c99 --all` | jrt 通过；C99 因 `q4` 跨模块枚举 `C_COMPILE_FAILED`（同 H04） | 同待验 |
+| H04 | `H04_xmod_enum_c99/` | 跨模块 `enum`（非入口模块内构造 + 入口构造 `m1.E.W(9)`） | `run --backend=c99 --all` | **`C_COMPILE_FAILED`**：非入口模块里的变体构造被标成 `jn_en_8_main_E_*`，与 `jn_en_8_path_m1_E_*` 不兼容 → 本单返工项 R1 | 同待验（C99-2a 遗留，交接单 §3.2 列为本单交付） |
+| H05 | `H05_xmod_struct_trait_const_error/` | 跨模块 `struct`/`trait`/`impl`/`const`（`main.jn`）与 `error`（`main_error.jn`） | `run --backend=c99 --all` | C99 两个都通过；jrt 对 `main.jn` 报 unrunnable（基线同样，jrt 既有，与本单无关） | 同待验 |
+| H06 | `H06_jni_pair_xmod/` | `.jni`/`.jn` 配对 + 私有同名函数 + 泛型结构体具体实例跨模块 | `run --backend=c99 --all` | 通过 | 通过 |
+| H07 | `H07_generic_fn_generic_struct_c99/` | 泛型自由函数收泛型结构体 | `run gp2.jn --backend=c99 --all` | `LAYOUT_UNRESOLVED`（`gp3.jn` 方法形式正常） | 同待验 → 台账 `D400` |
+| H08 | `H08_domains/` | 存储域 | `run <f>.jn --backend=c99 --all [--sanitize=address,undefined --rt-audit=alloc]` 与 `run <f>.jn --all` 对拍 | `s1`（10 万次调用含函数级 `new stack`）通过；`g1`（栈上结构体持 `gc` + 回收）通过、`live_allocs=0`；`a2`（`@safe` 失效访问 / 循环 `new stack` + break/continue / 负长度）与 jrt 结论一致 | — |
+
+撤回变异（在 `/tmp` 副本完成，已删除）：
+
+- 撤回函数级 `new stack` 水位回拨：`domains_modules_tests` 10/10 仍通过；`H08/s1.jn` 报 `OUT_OF_MEMORY` → 测试缺口（返工项 R2）
+- 撤回复合根登记（`emit_gc.ts` 复合根链入整体跳过）：`domains_modules_tests` 10/10 仍通过；`H08/g1.jn` 报 `gc UAF on DEAD object` → 测试缺口（返工项 R3）

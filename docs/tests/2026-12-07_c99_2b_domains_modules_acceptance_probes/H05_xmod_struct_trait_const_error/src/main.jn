@@ -1,0 +1,7 @@
+import pk.m1
+fn main() -> void {
+  val p: m1.P = m1.P { x: 2 }
+  assert(p.sh() == 42)
+  assert(p.dbl() == 4)
+  assert(m1.K == 40)
+}

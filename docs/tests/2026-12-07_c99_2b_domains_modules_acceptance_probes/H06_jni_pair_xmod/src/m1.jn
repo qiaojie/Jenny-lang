@@ -1,0 +1,6 @@
+module m1
+pub struct Pair<T> { pub a: T, pub b: T }
+impl<T> Pair<T> { pub fn second(self) -> T { return self.b } }
+pub fn first<T>(p: Pair<T>) -> T { return p.a }
+fn helper(x: i64) -> i64 { return x * 3 }
+pub fn sum_i(p: Pair<i64>) -> i64 { return helper(p.a) + p.b }

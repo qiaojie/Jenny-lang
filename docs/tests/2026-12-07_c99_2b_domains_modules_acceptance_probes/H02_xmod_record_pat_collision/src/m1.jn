@@ -1,0 +1,3 @@
+module m1
+pub struct R { pub a: i64, pub b: i64 }
+pub enum E { R { a: i64 }, S }
