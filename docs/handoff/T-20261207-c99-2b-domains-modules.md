@@ -1,0 +1,129 @@
+# T-20261207-c99-2b-domains-modules：C99-2b 四类高级同步存储域、多模块 `.jni → .h` 防火墙与 `jrt` 结构体记录模式补齐（关闭 `D79` / `D138`）
+
+- **来自 / 交给：** agy-code → agy-code（实施，含第 0 步设计卡）→ claude-acceptance（第 0 步核对 & 独立验收）
+- **分支和起点：** `develop`（`C99-1a`/`C99-1b`、`C99-0` 与 `C99-2a` 均已验收合入并推送，全仓开放 🔴 Major = **0**，基准提交见本单提交）
+- **工作位置：** 编排器独立 worktree（`orch/T-20261207-c99-2b-domains-modules`）
+- **必读：**
+  - [`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3、§4.6（`C99-2b` 详细规格）、§5.1–§5.3（防坑清单、四层诊断与 32 位边界）
+  - [`docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md) §需留意事项（多模块解析边界与 `tryFindMonoMethod` 收紧建议）
+  - 现行 `backend/c99/` 与 `backend/lower/` 真值代码：[`compiler/src/backend/c99/`](../../compiler/src/backend/c99/)（`context.ts` `:702-711` & `:774-779` `DOMAIN_DEFERRED_TO_C99_2B` 门控点、`emit_decl.ts`、`emit_expr.ts`、`emit_stmt.ts`、`emit_pat.ts`、`emit_builtin.ts`、`driver.ts`）、[`compiler/src/backend/lower/index.ts`](../../compiler/src/backend/lower/index.ts)（`lowerModuleGc()` 与 `gc_typeinfo`/`gc_roots`/`gc_guards`）
+  - 已验收纯 C 运行时头文件：[`runtime/c99/rt_stack.h`](../../runtime/c99/rt_stack.h)、[`rt_arena.h`](../../runtime/c99/rt_arena.h)、[`rt_handle.h`](../../runtime/c99/rt_handle.h)、[`rt_gc.h`](../../runtime/c99/rt_gc.h)、[`rt_golden.h`](../../runtime/c99/rt_golden.h)、[`rt_config.h`](../../runtime/c99/rt_config.h)
+  - 现行语言与运行期规范：[`R10` 栈上动态分配](../design/specs/reference/10_stack_dynamic_alloc.md)、[`R11` Arena](../design/specs/reference/11_arena_domain.md)、[`R12` 句柄与运行期借用](../design/specs/reference/12_handle_and_runtime_borrow.md)、[`R13` 单线程 GC](../design/specs/reference/13_gc_and_managed_heap.md)、[`RT-Vol.3`](../design/specs/runtime/03_arena_and_handle_rt.md)、[`RT-Vol.4`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md)、[`P-12 v2.2`](../design/specs/proposal/runtime_library_architecture_proposal.md)
+  - 顺带收口台账：[`docs/ledger/compiler.md#d79`](../ledger/compiler.md#d79)、[`docs/ledger/compiler.md#d138`](../ledger/compiler.md#d138)（精确落点 `compiler/src/backend/js/gen.ts:4154-4164`、`E0319-P4.jn`、`E0319-P7.jn`）
+  - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)
+- **结构设计卡：** **必需（`step0_required: true`）**——第 0 步先在任务日志 `docs/log/tasks/T-20261207-c99-2b-domains-modules.md` 写完整触点扫描与设计卡（逐项核对 `lowerModuleGc()` 到 C99 的映射：安全点死槽置 `NULL`、`__ret_slot` 保护、五类复合根 `jn_gc_comp_root_t` 链入/摘链、`KA`/`KB` 词法与异常清理配对、`new stack`/`Arena`/`Handle`/`rcheck` 异常清理帧接入、多模块 `.jni → .h` 防火墙分单元编译架构、`tryFindMonoMethod` 精确化方案、`D79`/`D138` 修法、失败关闭 FC 清单与 `impact-predict` 代码块），经 `claude-acceptance` 核对通过后再进入编码
+- **落地的提案：** 无（严格消费已拍板现行规范与 `RT-Vol.1`～`04`，不改现行规范卷与四大真值源）
+
+---
+
+## 1. 背景与目标
+
+`C99-2a` 已打通核心同步语言表面、32/64 位编译驱动、四层诊断 CLI 与静态库缓存，并彻底关闭最后一条开放 🔴 Major `D398`。
+
+本单（**`C99-2b`**）补全 `v0.2` 同步语言在 C99 原生后端的最后两块拼图：
+1. **四类高级同步存储域全链路代码生成**（解除 `context.ts:702-711` / `:774-779` 的 `DOMAIN_DEFERRED_TO_C99_2B` 门控，严格对接 `runtime/c99/` `RT-05`～`RT-08`、`rt_golden.h` 与共用降级层 `lowerModuleGc()`）；
+2. **多模块 / 多包（`Tapestry.toml`）`.jni → .h` 增量头文件防火墙与分模块编译链接**（彻底解决跨模块限定调用 `dep.sum(...)` 与多模块同名私有函数隔离，原生跑通全部 `benchmarks/seed_10` `B01`～`B10` 与现有 `library/std` 纯安全模块）；
+3. **顺带消除 `jrt` 侧已知差分盲区（关闭 [`D79`](../ledger/compiler.md#d79) + [`D138`](../ledger/compiler.md#d138)）**，为下一单 `C99-3`（`E50` 全量双后端黄金差分与 `v0.2` 准出）扫清障碍。
+
+---
+
+## 2. 硬性架构约束（用户已定，不得偏离）
+
+1. **严守 `E43` R7 与 `E37`**：
+   - `compiler/src/backend/c99/**` **零白名单禁止** import `src/verify/**`、`src/sema/check.ts`、`src/backend/js/**`、`runtime/**`；
+   - GC 根/复合根/追踪描述符/隐式守卫点位**严禁在 `backend/c99/` 重写第二套分析**：必须直接消费 `compiler/src/backend/lower/index.ts` 的 `lowerModuleGc()` 产出（`typeTable`、`fnPlans`、`defaultMethodPlans`、`guardSites`、`handlePayloadTypeIdx`、`allocTypeIdx` 等）；
+   - 严禁模块级可变状态（过 `E37`）。
+2. **`rc_only` Release 与无 GC 物理裁剪不可退化**：
+   - 当 `--gc-policy=forbid` 或构建图不含 `gc` 时：`JENNY_RT_GC_MODE = 0`（不生成任何 `g_jn_gc_type_table` / 影子帧 / 复合根调用，且目标文件无 `rt_gc` 符号引用）；
+   - 当 `--gc-policy=rc_only` + `--release` 时：`JENNY_RT_GC_MODE = 1`（**物理不生成** `jn_gc_shadow_frame_t` / `__jn_gc_shadow_*` / `jn_gc_comp_root_t` / `__jn_gc_comp_*` / `__jn_gc_collect_cycles` 调用，仅保留 `rc` 引用计数与 `KA`/`KB` 守卫）；
+   - 当 `--gc-policy=rc_only`（Debug）时：`JENNY_RT_GC_MODE = 2`（域退出跑 Tarjan SCC 检出残余强环发 `GC_CYCLE_LEAK_DETECTED`，支持 `--strict-gc-cycles` 判失败）；
+   - 当 `--gc-policy=cyclic`（默认）时：`JENNY_RT_GC_MODE = 3`（完整影子栈、五类复合根、后备收集与 7 步三层续点域退出）。
+3. **继续对 `v0.3`/`v0.4` 特性失败关闭**：
+   - `raw` / `import c` / `@export_c` / `iter fn` / `delegate` / `async` / `shared` / `@tls static` 仍维持 `C99UnsupportedError` 失败关闭。
+4. **C99/C11 零 UB + 故障拆栈全覆盖**：
+   - 四类高级存储域的所有栈上守卫/帧/复合根/水位恢复均须同时挂接词法正常退出、早退（`return`/`break`/`continue`/`?`）**以及 `jn_cleanup_frame_t` 故障拆栈回调**，确保中途故障后零泄漏、零悬垂影子帧/复合根链节点、零残留 `KA`/`KB`/`Arena`/`Handle` 借用计数。
+
+---
+
+## 3. 核心交付与精确代码触点
+
+### 3.1 四类高级同步存储域 C99 代码生成（严格对接 `runtime/c99/`）
+
+解除 `compiler/src/backend/c99/context.ts` `:702-711` 与 `:774-779` 的 `DOMAIN_DEFERRED_TO_C99_2B` 门控，按模块清晰拆分代码生成（可在 `compiler/src/backend/c99/` 新增 `emit_domains.ts` / `emit_gc.ts` 等子模块，具体命名在第 0 步设计卡冻结）：
+
+1. **`RT-05` `new stack [n]T { fill: v } -> mut []T`（对接 `runtime/c99/rt_stack.h`）**：
+   - 含 `new stack` 的函数入口调用 `__jn_stack_save()` 保存水位，经词法清理与 `jn_cleanup_frame_t` 故障清理保证**一切正常/错误/故障退出路径**调用 `__jn_stack_restore(mark)`；
+   - 分配调用 `__jn_stack_alloc(count, sizeof(T), alignof(T), site)`（处理零尺寸元素、负长度 `BAD_LENGTH`、溢出 `OUT_OF_MEMORY`），按 `fill` 表达式逐元素初始化（含非平凡元素析构与构造中途失败回滚）。
+2. **`RT-06` `BumpArena` / `arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T`（对接 `runtime/c99/rt_arena.h`）**：
+   - 构造与析构：`__jn_arena_new(cap, site)`、`__jn_arena_drop(&arena, site)`（含延迟释放 `pending = 1` 与域退出 `__jn_arena_domain_teardown(site)`）；
+   - 分配：`__jn_arena_alloc_obj`、`__jn_arena_alloc_slice`、`__jn_arena_alloc_str`；判空 `== null` / `!= null` 与 C15 等值比较（`__jn_arena_ref_eq` / `__jn_arena_slice_eq`）；
+   - 安全轨访问：`get()` / `get_mut()` / `get_opt()` / `set()` 经 `__jn_arena_enter_borrow` 返回 `jn_arena_guard_t`（错误码映射至 `ArenaError`），局部与临时链式守卫退出及故障拆栈调用 `__jn_arena_exit_borrow(&guard, site)`；
+   - `@safe` 直访：在合法 `@safe` 块内对接 `__jn_arena_check_read_field` / `__jn_arena_check_read_copy` / `__jn_arena_check_write_single`（含 `for x in s` 登记 `KR` 读者守卫与参数直通返回接手）。
+3. **`RT-07` `handle(own) T` / `handle T` / `borrow T` / `borrow(mut) T` / `rcheck`（对接 `runtime/c99/rt_handle.h`）**：
+   - 主柄创建 `__jn_handle_new`（含精确 `drop_fn`、`__jn_handle_set_gc_info`、`__jn_handle_set_field_dropper`）、弱柄 `.weak()`（`__jn_handle_weak`）、`.is_borrowed()`、`__jn_handle_eq_weak`、主柄析构 `__jn_handle_drop_owner`（支持 `Deferred` 延迟析构与 `--strict-handles` 轻微级转可恢复级故障）；
+   - `get()` / `get_mut()` 返回 `jn_borrow_guard_t`（`$2P$` 四标签守卫，错误码映射至 `HandleError`），离开作用域及故障拆栈按标签释放读/写锁（`__jn_handle_unlock_read` / `__jn_handle_unlock_write`）；
+   - `rcheck(x) { ... }` 围栏：隐式字段/下标取读 guard 调用 `__jn_rcheck_acquire`，被护对象写/移动检查点调用 `__jn_rcheck_assert_unborrowed`，域退出衔接句柄表销毁流程（`__jn_handle_table_destroy` / `release_meta`）。
+4. **`RT-08` 单线程双模式 `gc` + `rt_golden` 黄金事件流 + `JENNY_RT_AUDIT_GC`（对接 `runtime/c99/rt_gc.h`、`rt_golden.h` 与 `lowerModuleGc()`）**：
+   - 消费 `lowerModuleGc()` 产出静态常量表 `g_jn_gc_type_table[]`（`jn_gc_type_desc_t`：精确的 `type_name`、`size`、`align`、`drop_fn`、`trace_fn`、`detach_fn`），程序/测试入口注册类型表；
+   - `new gc T` / `gc? T` / `gc(weak) T`（`.downgrade()` / `.upgrade()` / C15 弱引用 `==`）/ `gc dyn Trait`（6 槽虚表 + `trace_fn`/`detach_fn`）/ `gc fn(...)`（装箱闭包环境进 GC 类型表）；
+   - 在 `JENNY_RT_GC_MODE == 3`（`CYCLIC`）下按 `lowerModuleGc()` 的 `fnPlans` / `defaultMethodPlans` 织入 `jn_gc_shadow_frame_t`（`__jn_gc_shadow_push`/`set`/`pop`，安全点前死槽置 `NULL`、`__ret_slot` 保护）与五类复合根 `jn_gc_comp_root_t`（`__jn_gc_comp_link`/`unlink`）；
+   - 按 `lowerModuleGc()` 的 `guardSites` 织入 `KA` 保活守卫与 `KB` 读/写检查点（写冲突报 `RUNTIME_BORROW_VIOLATION`），词法与故障拆栈配对退出；
+   - `main` / `test` 域退出执行 `__jn_gc_domain_teardown(site, &report)`（7 步三层续点与 `handle`/`arena` 协同拆除）；
+   - 完整接通 `--golden-events[=<path>]`（输出符合 `golden_stream.ts` `schema_version: 1` 的 13 类零裸地址 NDJSON 流，流头 `backend: "c99"`）、`--gc-audit=normal|stress`（`JENNY_RT_AUDIT_GC=1` 触发 `__jn_gc_safepoint_audit`）、`--gc-policy={cyclic,rc_only,forbid}` 与 `--strict-gc-cycles`。
+
+### 3.2 多模块 / 多包（`Tapestry.toml`）`.jni → .h` 增量头文件防火墙与方法解析收紧
+
+1. **多模块 `.jni → .h` 头文件防火墙与多 TU 增量编译链接**：
+   - 改造 `compiler/src/backend/c99/index.ts` 与 `driver.ts`：按包图模块边界为每个模块生成独立头文件 `<mod>.h`（由 `.jni` 公开类型/函数/跨模块单态化声明驱动）与实现单元 `<mod>.c`（私有声明 `static` 隔离在各自 `.c` 内，解决 `C99-2a` 留下的两模块同名私有函数冲突）；
+   - 打通跨模块限定调用（`dep.sum(...)`）、成员导入（`import dep.{foo as bar}`）、跨包 `struct`/`enum`/`trait`/`impl`/`const`/`error` 与 `Tapestry.toml` 依赖闭环；
+   - 在 `driver.ts` 支持多 `.c` 并行/增量编译为独立 `.o` 后与缓存的 `libjenny_rt.a` 一次链接（且 `--emit-c=<dir>` 写出清晰的多文件 `.h`/`.c` 目录结构）；
+   - **收紧 `tryFindMonoMethod`**（响应 `C99-2a` 复核报告 §需留意事项 #3）：取消找不到精确匹配时启发式回落 `cands[0]` 的做法，改为按 `declKey` + 单态化规范类型实参精确匹配，匹配失败一律失败关闭报错。
+2. **原生编链运行全量 `benchmarks/seed_10` 与现有最小 `library/std`**：
+   - 验证 [`benchmarks/seed_10/`](../../benchmarks/seed_10/) 全部 10 个基准单元（`B01_ring_buffer` ～ `B10_concurrent_aggregator`，经核实全部为纯同步单元）均可在 `jenny build` / `jenny test --backend=c99` 下零警告编链运行通过，且与 `jrt` 产出一致、`live_allocs == 0`；
+   - 验证现有 `library/std/` 纯安全模块（如 `std.math` 等不涉 OS 外部桩的模块）可通过多模块 C99 链路编链测试。
+
+### 3.3 消除 `jrt` 差分盲区：关闭 [`D79`](../ledger/compiler.md#d79) + [`D138`](../ledger/compiler.md#d138)
+
+- 精确定位：`compiler/src/backend/js/gen.ts:4154-4164`（`pat()` 仅把记录模式当作枚举变体查找 `info?.record`，遇到结构体记录模式抛 `Unsupported("变体 R 没有字段 ...")`）；
+- 在 `gen.ts` 与 `compiler/runtime/jrt.ts` 补齐结构体记录模式在 `match`（`D79`）与 `is`（`D138`）中的代码生成与匹配求值（支持字段子集、嵌套模式、只读/`mut`/`own` 绑定与同名异源跨模块结构体）；
+- 移除 [`compiler/tests/spec_corpus/E0319/E0319-P4.jn`](../../compiler/tests/spec_corpus/E0319/E0319-P4.jn#L6) 与 [`E0319-P7.jn`](../../compiler/tests/spec_corpus/E0319/E0319-P7.jn#L6) 的 `// exec: skip` 标注，确保两条语料在 `jrt` 与 C99 均可执行且通过；
+- 在 `docs/ledger/compiler.md` 为 `D79` 与 `D138` 追加状态轨迹 `→ **已修，待独立验收**`（不删改既有轨迹）。
+
+### 3.4 端到端高级存储域与多模块验证套件 `compiler/tests/c99/domains_modules_tests.ts`
+
+- 新增 `compiler/tests/c99/domains_modules_tests.ts` 并纳入 `E49` 常驻守卫（`E50` 继续保留给 `C99-3` `c99_diff.ts`）：
+  - **四类存储域正反例 + 故障拆栈**：`new stack`（正常/早退/异常拆栈/负长 `BAD_LENGTH`）、`BumpArena`（分配/借用/`@safe` 直访/延迟释放 `pending = 1`/`ARENA_STALE_ACCESS`/`RUNTIME_BORROW_VIOLATION`）、`handle` + `rcheck`（`Deferred` 析构/`weak`/读与写冲突/`rcheck` 违例/`--strict-handles`）、双模式 `gc`（强环回收、`gc(weak)`、`gc dyn`、`gc fn`、`KA`/`KB` 冲突、`B3 K7` 域退出故障续做、`rc_only` Debug 检出 `GC_CYCLE_LEAK_DETECTED` 与 `--strict-gc-cycles`、`rc_only` Release 物理裁剪符号 0 残留、`forbid` 0 GC 符号）；
+  - **黄金事件流交叉校验**：开启 `--golden-events` 运行代表性 GC/析构程序，将 C99 产出 NDJSON 送入 `compiler/runtime/golden_stream.ts` 严格解析校验并与 `jrt --golden-events` 对拍；
+  - **多模块 / 多包与 `benchmarks/seed_10`**：跨包同名私有函数隔离、模块限定调用 `dep.sum(...)`、`Tapestry.toml` 多包依赖、`benchmarks/seed_10` 全部 `B01`～`B10` 64 位 + 真 32 位（`--target-bits=32`）与 Linux `--sanitize=address,undefined` 0 报错、`live_allocs == 0`；
+  - **所有正例夹具内置 `jenny check` 零诊断前置校验**（验收 SOP §5 #5）。
+
+---
+
+## 4. 明确不做什么
+
+- 不改现行语言规范卷（`R01`–`R17`）与四大真值源；
+- 不写全量 `c99_diff.ts`（`E50`）与 L2 性能基准数据回填（留给下一单 `C99-3` 集中收官 `v0.2` 准出）；
+- 不开放 `v0.3`/`v0.4` 特性（`raw`/`import c`/`async`/`shared`/`@tls` 等继续失败关闭）；
+- 不修改 `runtime/c99/` 已验收纯 C 实现（若对接中发现真 bug 或缺失导出，须在日志明确说明根因并配 `E48` 回归锁，严禁无故改写运行期语义）。
+
+---
+
+## 5. 完成标准与验证要求
+
+1. **第 0 步设计卡**：先在 `docs/log/tasks/T-20261207-c99-2b-domains-modules.md` 落盘完整设计卡（含 `## 待用户裁定项`、`## 请验收线确认项`、`lowerModuleGc()` 对接表、多模块 `.h`/`.c` 架构、FC 清单与 `impact-predict` 代码块，预期 `impact_scan` 0 变化），通过 `STEP0_REVIEW`。
+2. **门禁与真实入口全绿**：
+   - `npx --prefix compiler tsc -p compiler/tsconfig.json --noEmit`：0 错误；
+   - `cd compiler && node tools/lower_import_guard.ts --self-test`：0 违规、自检全绿（`src/backend/c99/**` 全部严守 R7）；
+   - `cd compiler && node tests/c99/core_tests.ts` 与 `node tests/c99/domains_modules_tests.ts`（覆盖 64 位、真 32 位 `--target-bits=32`、Linux `--sanitize=address,undefined`、符号表裁剪门禁与 `benchmarks/seed_10` 全部 `B01`～`B10`）：全绿、`live_allocs == 0`；
+   - `E0319-P4` 与 `E0319-P7` 去掉 `exec: skip` 后 `jrt` 与 C99 双侧可执行通过；
+   - 提交前运行 `node tools/orchestrator.ts verify`（全量 `E1`–`E49` + `preflight` + `--catalog` 全绿；`impact_scan` **仅预测外变化才停单**，预期 0 变化）。
+3. **新种子差分模糊**：本单改动 `compiler/src/backend/js/gen.ts`（关 `D79`/`D138`），实施自检须从本批次 `docs/orchestrator/batches/B-20261207-c99-2b-domains-modules/fuzz_seeds.json` 取 1 个未用种子（追加 `allocations` `phase: "IMPLEMENTING"`，**不改**全局 `docs/tests/fuzz_seeds.json`）实跑 `node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`，确认健全性缺陷 `0 / 0`。
+4. **撤回变异自证（至少 4 刀，在 `/tmp` 副本上完成并清理，对应 `M0.2.3` 计划 §4.6）**：
+   - M1：撤回 `KA` 守卫织入 → GC 守卫用例在 `domains_modules_tests.ts` 或 `ASan`/`--gc-audit=stress` 下变红；
+   - M2：撤回 `KB` 写检查点 → 读借用期间写入冲突用例漏报 `RUNTIME_BORROW_VIOLATION` 变红；
+   - M3：撤回 `JnGcShadowFrame` 推栈/安全点注册 → GC 强环/安全点审计用例变红；
+   - M4：撤回 `new stack` 水位回拨 `__jn_stack_restore` → 栈水位泄漏/循环爆栈用例变红。
+5. **文档闭环**：
+   - `docs/ledger/compiler.md` 为 `D79` 与 `D138` 追加状态轨迹 `→ **已修，待独立验收**`；
+   - 在 `docs/log/tasks/T-20261207-c99-2b-domains-modules.md` 如实记录提交态实测数字、修法性质与变异结果；
+   - 本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
