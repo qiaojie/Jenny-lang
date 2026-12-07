@@ -691,6 +691,37 @@ void __jn_arena_domain_teardown(const char* site) {
         jn_bump_arena_t tmp = { e->head, idx, e->gen };
         __jn_arena_drop(&tmp, site);
     }
+    /* 若已无残留 pending 域，归还全局段表与空闲栈元数据（与 rt_handle 域末归还对称，保 live_allocs==0） */
+    bool has_pending = false;
+    for (uint32_t s = 0; s < g_atab.seg_count && !has_pending; s++) {
+        jn_arena_entry_t* page = g_atab.segs[s];
+        if (page == NULL) continue;
+        for (uint32_t i = 0; i < JN_ARENA_SEG_SIZE; i++) {
+            uint32_t idx = (s << JN_ARENA_SEG_SHIFT) + i;
+            if (idx >= g_atab.next_new_idx) break;
+            if (page[i].state == JN_ARENA_STATE_PENDING && page[i].pending != 0u) {
+                has_pending = true;
+                break;
+            }
+        }
+    }
+    if (!has_pending) {
+        for (uint32_t s = 0; s < g_atab.seg_count; s++) {
+            jn_arena_entry_t* page = g_atab.segs[s];
+            if (page != NULL) {
+                __jn_free_at(page, (size_t)JN_ARENA_SEG_SIZE * sizeof(jn_arena_entry_t), _Alignof(jn_arena_entry_t), "rt_arena:seg");
+                g_atab.segs[s] = NULL;
+            }
+        }
+        if (g_atab.freelist != NULL) {
+            __jn_free_at(g_atab.freelist, (size_t)g_atab.free_cap * sizeof(uint32_t), _Alignof(uint32_t), "rt_arena:freelist");
+            g_atab.freelist = NULL;
+        }
+        g_atab.seg_count = 0u;
+        g_atab.next_new_idx = 0u;
+        g_atab.free_len = 0u;
+        g_atab.free_cap = 0u;
+    }
 }
 
 #ifdef JENNY_RT_TEST_FATAL_TRAP

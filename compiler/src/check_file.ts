@@ -581,7 +581,10 @@ export interface CheckedCoreProgram {
   readonly totalErrors: number;
   readonly pkg: LoadedPackage | null;
   readonly coreFiles: readonly CoreModuleFile[];
+  /** 全量蓝图文件集合（入口 + 依赖模块，用于契约织入与 .jni -> .h 防火墙） */
   readonly blueprintFiles: readonly CoreModuleFile[];
+  /** 仅入口模块配对蓝图集合（tests 模式仅执行入口模块测试，不串跑依赖测试） */
+  readonly entryBlueprintFiles: readonly CoreModuleFile[];
   readonly targetPtrBytes: 4 | 8;
 }
 
@@ -608,23 +611,25 @@ export function prepareCheckedCoreProgram(
   const checks: FrontendResult[] = [entryResult];
   const coreFiles: CoreModuleFile[] = [];
   const blueprintFiles: CoreModuleFile[] = [];
+  const entryBlueprintFiles: CoreModuleFile[] = [];
   const seenCores = new Set<CoreModuleFile>();
-  const pushCore = (c: CoreModuleFile, isBp: boolean): void => {
+  const pushCore = (c: CoreModuleFile, isBp: boolean, isEntryBp = false): void => {
     if (seenCores.has(c)) return;
     seenCores.add(c);
     coreFiles.push(c);
     if (isBp) blueprintFiles.push(c);
+    if (isEntryBp) entryBlueprintFiles.push(c);
   };
 
   // 先放入口 .jn 实现段，再放配对 .jni 蓝图与测试段（使 files[0] 保持入口实现身份）
   if (extra !== undefined) {
-    for (const ast of extra.jnFileAsts) pushCore(coreOf(ast), false);
+    for (const ast of extra.jnFileAsts) pushCore(coreOf(ast), false, false);
     if (extra.jniSide !== null) {
       for (let i = 0; i < extra.jniSide.segs.length; i += 1) {
         const ast = extra.jniFileAsts[i];
         if (ast === undefined) continue;
         // .jni 的 jenny_decl 与 jenny_test 段均入 blueprintFiles（前者提供契约，后者提供测试断言与测试块）
-        pushCore(coreOf(ast), true);
+        pushCore(coreOf(ast), true, true);
       }
     }
     if (pkg !== null) {
@@ -634,8 +639,8 @@ export function prepareCheckedCoreProgram(
         const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, targetPtrBytes);
         checks.push(depRes.result);
         if (depRes.extra !== undefined) {
-          for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false);
-          for (const ast of depRes.extra.jniFileAsts) pushCore(coreOf(ast), true);
+          for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false, false);
+          for (const ast of depRes.extra.jniFileAsts) pushCore(coreOf(ast), true, false);
         }
       }
     }
@@ -651,6 +656,7 @@ export function prepareCheckedCoreProgram(
     pkg,
     coreFiles,
     blueprintFiles,
+    entryBlueprintFiles,
     targetPtrBytes,
   };
 }

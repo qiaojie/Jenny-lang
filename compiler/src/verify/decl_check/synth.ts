@@ -42,7 +42,7 @@ import {
   STR_NAMES,
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
-import { assocTraitLookup } from "./decl_index.ts";
+import { assocTraitLookup, variantOwnerTypeName } from "./decl_index.ts";
 import { expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
@@ -767,7 +767,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (assocCd !== undefined) return expandTypeAlias(dc, assocCd.type);
         const vi = dc.in.idx.variants.get(`${host}.${e.name}`);
         if (vi !== undefined && vi.variant.tuplePayload === null && vi.variant.recordPayload === null) {
-          return { kind: "TypeName", path: [vi.ownerName], segArgs: [[]], span: e.span } as TypeName;
+          return variantOwnerTypeName(vi, [], e.span);
         }
       }
       const bt = expandTypeAlias(dc, synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true }));
@@ -885,10 +885,10 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
               inferred.push(found);
             }
             if (inferred.length === oTps.length) {
-              return { kind: "TypeName", path: [vi.ownerName], segArgs: [inferred], span: h.type.span } as TypeName;
+              return variantOwnerTypeName(vi, inferred, h.type.span);
             }
           }
-          return { kind: "TypeName", path: [vi.ownerName], segArgs: [[]], span: h.type.span } as TypeName;
+          return variantOwnerTypeName(vi, [], h.type.span);
           }
         const resolvedHead = expandTypeAlias(dc, h.type);
         const headTy = resolvedHead?.kind === "TypeName" ? resolvedHead : h.type;

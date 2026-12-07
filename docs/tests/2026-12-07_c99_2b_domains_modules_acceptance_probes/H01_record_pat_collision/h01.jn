@@ -1,0 +1,15 @@
+struct R { a: i64 }
+enum E { R { a: i64 }, S }
+fn fv(e: E) -> i64 {
+  match e {
+    R { a } -> { return a + 100 }
+    _ -> { return 0 }
+  }
+}
+fn fs(r: R) -> i64 {
+  match r { R { a } -> { return a } }
+}
+fn main() -> void {
+  assert(fv(E.R { a: 5 }) == 105)
+  assert(fs(R { a: 7 }) == 7)
+}

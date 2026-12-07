@@ -1,0 +1,24 @@
+struct Node { pub id: i64, pub next: gc? Node, pub label: String }
+struct Holder { pub h: gc Node, pub k: i64 }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    val t: gc Node = new gc Node { id: i, next: null, label: String.from_str("t") }
+    t.next = t
+    s = s + t.id
+    i = i + 1
+  }
+  return s
+}
+fn keep() -> i64 {
+  val a: gc Node = new gc Node { id: 7, next: null, label: String.from_str("keepme") }
+  a.next = a
+  val hold: Holder = Holder { h: a, k: 1 }
+  drop a
+  val s: i64 = churn(300)
+  return hold.h.id + hold.h.label.len() + s
+}
+fn main() -> void {
+  assert(keep() == 7 + 6 + 44850)
+}

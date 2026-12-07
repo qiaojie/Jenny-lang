@@ -1,0 +1,17 @@
+struct Key { pub k: i64 }
+impl Key {
+  @operator("==")
+  pub fn eq(self, o: Key) -> bool { return self.k == o.k }
+}
+struct Bag { pub n: i64 }
+impl Bag {
+  @operator("[]")
+  pub fn at(self, i: isize) -> i64 { return self.n + i }
+}
+fn main() -> void {
+  val k1: Key = Key { k: 1 }
+  val k2: Key = Key { k: 1 }
+  val b: Bag = Bag { n: 5 }
+  assert(k1 == k2)
+  assert(b[1] == 6)
+}

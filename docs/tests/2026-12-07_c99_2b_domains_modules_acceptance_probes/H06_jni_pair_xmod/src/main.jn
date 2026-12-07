@@ -1,0 +1,5 @@
+import pk.m1
+fn main() -> void {
+  val p: m1.Pair<i64> = m1.Pair { a: 2, b: 5 }
+  assert(m1.sum_i(p) == 11)
+}

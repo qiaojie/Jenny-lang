@@ -1,0 +1,26 @@
+struct Node { pub id: i64, pub label: String, pub items: Vec<i64>, pub next: gc? Node }
+struct Pair { pub a: gc Node, pub b: gc Node }
+impl Node {
+  pub fn me(self) -> i64 { return self.id }
+
+}
+fn mkc(mut cnt: Vec<i64>, i: i64) -> gc Node {
+  cnt.push(i)
+  var v: Vec<i64> = Vec.new()
+  v.push(i)
+  return new gc Node { id: i, label: String.from_str("xy"), items: own v, next: null }
+}
+fn mkpc(mut cnt: Vec<i64>, i: i64) -> gc Pair {
+  cnt.push(i)
+  return new gc Pair { a: mkc(mut cnt, i), b: mkc(mut cnt, i) }
+}
+fn add2(a: i64, b: i64) -> i64 { return a + b }
+fn peek(g: gc Node) -> i64 { return g.id }
+fn ownit(own g: gc Node) -> i64 { return g.id }
+fn mutit(mut g: gc Node) -> i64 { g.id = g.id + 1; return g.id }
+fn main() -> void {
+  var cnt: Vec<i64> = Vec.new()
+  var s: i64 = 0
+  for x in mkc(mut cnt, 3).items { s = s + x }
+  assert(cnt.len() == 1)
+}

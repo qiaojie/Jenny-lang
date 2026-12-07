@@ -1,0 +1,13 @@
+struct Node { pub id: i64, pub label: String, pub items: Vec<i64> }
+fn mkc(mut cnt: Vec<i64>, i: i64) -> gc Node {
+  cnt.push(i)
+  var v: Vec<i64> = Vec.new()
+  v.push(i)
+  return new gc Node { id: i, label: String.from_str("xy"), items: own v }
+}
+fn main() -> void {
+  var cnt: Vec<i64> = Vec.new()
+  val a: i64 = mkc(mut cnt, 3).label.len()
+  assert(a == 2)
+  assert(cnt.len() == 1)
+}

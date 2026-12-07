@@ -1,0 +1,25 @@
+import pk.m1
+import pk.m2
+import pk.m1.{add2}
+struct Node { pub id: i64, pub next: gc? Node }
+fn mk(mut cnt: Vec<i64>, i: i64) -> gc Node {
+  cnt.push(i)
+  return new gc Node { id: i * 100, next: null }
+}
+fn body(mut cnt: Vec<i64>, i: i64) -> i64 {
+  val a: i64 = add2(m2.mk(mut cnt, i).id, m1.mk(mut cnt, 1))
+  val b: i64 = m1.add2(mk(mut cnt, i).id + m1.mk(mut cnt, 2).me(), m1.mk(mut cnt, 3))
+  val c: i64 = m2.mk(mut cnt, i).tag.len() + m1.mk(mut cnt, i).label.len() + mk(mut cnt, 1).id
+  return a + b + c
+}
+fn main() -> void {
+  var cnt: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 300 {
+    s = s + body(mut cnt, i)
+    i = i + 1
+  }
+  assert(cnt.len() == 300 * 8)
+  assert(s > 0)
+}

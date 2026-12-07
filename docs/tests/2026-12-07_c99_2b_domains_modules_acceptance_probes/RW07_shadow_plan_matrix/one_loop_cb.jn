@@ -1,0 +1,79 @@
+struct Node { pub id: i64, pub label: String }
+struct H { pub g: gc Node, pub k: i64 }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x") } }
+fn sink(own g: gc Node) -> i64 { return g.id }
+fn sinkh(own h: H) -> i64 { return h.g.id + h.k }
+fn sinks(own s: String) -> i64 { return s.len() }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    val t: gc Node = mk(i)
+    s = s + t.id
+    i = i + 1
+  }
+  return s
+}
+fn rebind() -> i64 {
+  val a: gc Node = mk(1)
+  val b: gc Node = own a
+  val c: i64 = churn(70)
+  return b.id + c
+}
+fn into_struct() -> i64 {
+  val t: gc Node = mk(2)
+  val h: H = H { g: own t, k: 3 }
+  val r: i64 = sinkh(own h)
+  return r + churn(70)
+}
+fn clos() -> i64 {
+  val t: gc Node = mk(4)
+  val f: fn() -> i64 = fn[own t]() -> i64 { return t.id }
+  val c: i64 = churn(70)
+  return f() + c
+}
+fn opt() -> i64 {
+  val o: gc? Node = mk(5)
+  var r: i64 = 0
+  if o is some(x) { r = sink(own x) }
+  return r + churn(70)
+}
+fn param_move(own p: gc Node) -> i64 {
+  val r: i64 = sink(own p)
+  return r + churn(70)
+}
+fn loop_cb() -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 200 {
+    val t: gc Node = mk(i)
+    i = i + 1
+    if i % 2 == 0 { continue }
+    if i > 150 { break }
+    s = s + t.id
+  }
+  return s + churn(70)
+}
+fn for_loop() -> i64 {
+  var s: i64 = 0
+  for i in 0..150 {
+    val t: gc Node = mk(i)
+    if i % 3 == 0 { continue }
+    s = s + t.id
+  }
+  return s
+}
+fn args() -> i64 {
+  val s: String = String.from_str("abcd")
+  val r1: i64 = sinks(own s)
+  val r2: i64 = sink(mk(9))
+  var v: Vec<gc Node> = Vec.new()
+  val t: gc Node = mk(10)
+  v.push(own t)
+  val h: H = H { g: mk(11), k: 1 }
+  val r3: i64 = sinkh(own h)
+  return r1 + r2 + r3 + v[0].id + churn(70)
+}
+fn main() -> void {
+  val r: i64 = loop_cb()
+}

@@ -1,0 +1,23 @@
+import pk.m1
+import pk.m2
+enum E { V { a: i64 }, Q }
+fn lget(e: E) -> i64 { match e { E.V { a } -> { return a * 100 } E.Q -> { return -2 } } }
+fn opv(o: m1.Op<i64>) -> i64 { match o { m1.Op.Has { v } -> { return v } m1.Op.No -> { return 0 } } }
+fn main() -> void {
+  assert(m1.get(m1.mk(1)) == 1)
+  assert(m1.get(m1.E.W(2)) == 2)
+  assert(m1.get(m1.E.S) == 0)
+  assert(m2.get(m2.E.V { a: 3 }) == 30)
+  assert(m2.get(m2.E.Z) == -1)
+  assert(lget(E.V { a: 4 }) == 400)
+  assert(opv(m1.wrap(5)) == 5)
+  val n: m1.Op<i64> = m1.Op.No
+  assert(opv(n) == 0)
+  val x: m1.E = m1.E.V { a: 6 }
+  val y: i64 = match x {
+    m1.E.V { a } -> a
+    m1.E.W(k) -> k
+    m1.E.S -> 0
+  }
+  assert(y == 6)
+}

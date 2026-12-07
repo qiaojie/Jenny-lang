@@ -1,0 +1,10 @@
+struct Node { pub id: i64, pub label: String }
+fn mkv(i: i64) -> Vec<gc Node> {
+  var v: Vec<gc Node> = Vec.new()
+  v.push(new gc Node { id: i, label: String.from_str("x") })
+  return v
+}
+fn main() -> void {
+  val a: i64 = mkv(3)[0].id
+  assert(a == 3)
+}

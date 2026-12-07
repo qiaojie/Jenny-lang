@@ -123,6 +123,8 @@ JN_NORETURN void __jn_contract_fail(
 /* 单测域隔离可恢复故障锚点（P12-Q4） */
 void __jn_test_trap_begin(jmp_buf* env);
 void __jn_test_trap_end(void);
+/* 多用例测试驱动域上下文复位（仅由 tests / all_fns 入口在相邻用例间调用，main 零引用） */
+void __jn_domain_reset_for_next_test(bool strict_handles, bool strict_gc_cycles);
 
 /* ============================================================================
  * 2. RT-01：基础对齐内存分配器与确定性活块审计

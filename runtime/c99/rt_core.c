@@ -168,6 +168,24 @@ void __jn_test_trap_end(void) {
     g_domain.test_trap_env = NULL;
 }
 
+void __jn_domain_reset_for_next_test(bool strict_handles, bool strict_gc_cycles) {
+    g_domain.domain_id++;
+    if (g_domain.domain_id == JN_DOMAIN_UNBOUND) {
+        g_domain.domain_id = 1ULL;
+    }
+    g_domain.cleanup_top = NULL;
+    g_domain.step_trap_top = NULL;
+    g_domain.in_teardown = 0u;
+    g_domain.fatal_diag_emitted = false;
+    g_domain.test_trap_active = false;
+    g_domain.test_trap_env = NULL;
+    g_domain.strict_handles = strict_handles;
+    g_domain.strict_gc_cycles = strict_gc_cycles;
+    g_domain.minor_count = 0u;
+    g_domain.last_minor_code = (jn_fault_code_t)0;
+    memset(&g_domain.last_fault, 0, sizeof(g_domain.last_fault));
+}
+
 JN_NORETURN void __jn_fault_fatal(jn_fault_code_t code, const char* detail, const char* site) {
     const char* name = ((unsigned)code < (unsigned)JN_FAULT_COUNT) ? g_fault_names[(unsigned)code] : "UNKNOWN_FAULT";
     g_domain.last_fault.code = code;

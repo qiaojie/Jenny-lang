@@ -10640,6 +10640,9 @@ export class Runtime {
         const e = this.deref(v, site);
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec" || e.t !== pat.t) return false;
         for (const f of pat.fields) {
+          if (!Object.prototype.hasOwnProperty.call(e.f, f.name)) {
+            throw new TypeConfusion(`jrt：结构体 ${pat.t} 没有字段 ${f.name} @${site}`);
+          }
           if (!this.matchAt(this.subLoc(p, f.name), f.p, out, site)) return false;
         }
         return true;

@@ -779,8 +779,14 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
       const b1 = captureCli(["build", jn, "-o", outBin1, `--emit-c=${emitDir1}`, `--cache-dir=${cliCache}`, "--rt-audit=alloc"]);
       assert.equal(b1.code, 0, `build 1 失败：${b1.stderr}`);
       assert.ok(b1.stdout.includes("rtCache=miss"), `首次构建应 miss：${b1.stdout}`);
-      assert.ok(existsSync(join(emitDir1, "program.c")) && existsSync(join(emitDir1, "jenny_build_cfg.h")));
-      assert.ok(readFileSync(join(emitDir1, "program.c"), "utf8").includes("#line "), "默认 debug 应含 #line 指令");
+      assert.ok(
+        existsSync(join(emitDir1, "jn_common.h")) &&
+          existsSync(join(emitDir1, "jn_common.c")) &&
+          existsSync(join(emitDir1, "jn_entry.c")) &&
+          existsSync(join(emitDir1, "jenny_build_cfg.h")),
+      );
+      const emitCFiles1 = readdirSync(emitDir1).filter((f) => f.endsWith(".c")).map((f) => readFileSync(join(emitDir1, f), "utf8")).join("\n");
+      assert.ok(emitCFiles1.includes("#line "), "默认 debug 应含 #line 指令");
 
       // 记录 libjenny_rt.a mtime
       const rtSub = join(cliCache, "rt");
@@ -796,7 +802,8 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
       assert.equal(b2.code, 0, `build 2 失败：${b2.stderr}`);
       assert.ok(b2.stdout.includes("rtCache=hit"), `二次构建应命中缓存：${b2.stdout}`);
       assert.equal(statSync(libPath).mtimeMs, mtime1, "缓存命中时 libjenny_rt.a mtime 应严格不变");
-      assert.ok(!readFileSync(join(emitDir2, "program.c"), "utf8").includes("#line "), "--no-line-directives 应无 #line");
+      const emitCFiles2 = readdirSync(emitDir2).filter((f) => f.endsWith(".c")).map((f) => readFileSync(join(emitDir2, f), "utf8")).join("\n");
+      assert.ok(!emitCFiles2.includes("#line "), "--no-line-directives 应无 #line");
 
       // 运行编译出的二进制
       const runBin = runC99Binary(outBin1, { auditAlloc: true });
@@ -904,42 +911,28 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
     });
 
     // -----------------------------------------------------------------------
-    // C11：失败关闭防线（C99-2b 高级域与 v0.3 特性拒绝）
+    // C11：失败关闭防线（forbid GC 策略与 v0.3/v0.4 延期特性拒绝）
     // -----------------------------------------------------------------------
     runCase("C11_fail_closed_deferred_domains", () => {
       const dir = mkdtempSync(join(rootTmp, "c11-"));
-      const cases: readonly { readonly name: string; readonly code: string; readonly expectPhase: string }[] = [
-        {
-          name: "new_stack",
-          code: "fn main() { val s = new stack [4]i64 { fill: 0 }; assert(s.len() == 4) }\n",
-          expectPhase: "C99-2b",
-        },
-        {
-          name: "arena",
-          code: "fn main() { val a = BumpArena.new(64); val p = new arena(a) i64 { 1 }; assert(*p == 1) }\n",
-          expectPhase: "C99-2b",
-        },
-        {
-          name: "handle",
-          code: "fn main() { val h = new handle i64 { 1 }; assert(true) }\n",
-          expectPhase: "C99-2b",
-        },
-        {
-          name: "gc",
-          code: "fn main() { val g: gc i64 = new gc i64 { 1 }; assert(*g == 1) }\n",
-          expectPhase: "C99-2b",
-        },
-      ];
-      for (const tc of cases) {
-        const f = join(dir, `${tc.name}.jn`);
-        writeFileSync(f, tc.code, "utf8");
-        const prepared = prepareCheckedCoreProgram(f, { gcOpts: { gcPolicy: "cyclic" } });
-        assert.throws(
-          () => generateC99Program({ files: prepared.coreFiles, blueprintFiles: prepared.blueprintFiles, entryFile: f }),
-          (err: unknown) => err instanceof C99UnsupportedError && err.phase === tc.expectPhase,
-          `${tc.name} 应抛 C99UnsupportedError(${tc.expectPhase})`,
-        );
-      }
+      // 1. gc_policy=forbid 下使用 gc 须失败关闭
+      const fGc = join(dir, "gc_forbid.jn");
+      writeFileSync(fGc, "fn main() { val g: gc i64 = new gc i64 { 1 }; assert(*g == 1) }\n", "utf8");
+      const prepGc = prepareCheckedCoreProgram(fGc, { gcOpts: { gcPolicy: "cyclic" } });
+      assert.throws(
+        () => generateC99Program({ files: prepGc.coreFiles, blueprintFiles: prepGc.blueprintFiles, entryFile: fGc }, { gcPolicy: "forbid" }),
+        (err: unknown) => err instanceof C99UnsupportedError && err.code === "GC_FORBIDDEN_BY_POLICY",
+        "gcPolicy=forbid 下使用 gc 应抛 C99UnsupportedError(GC_FORBIDDEN_BY_POLICY)",
+      );
+      // 2. v0.3 iter fn 须失败关闭
+      const fIter = join(dir, "iter_v03.jn");
+      writeFileSync(fIter, "iter fn gen() -> i64 { yield 1 }\nfn main() { for x in gen() { assert(x == 1) } }\n", "utf8");
+      const prepIter = prepareCheckedCoreProgram(fIter, { gcOpts: { gcPolicy: "cyclic" } });
+      assert.throws(
+        () => generateC99Program({ files: prepIter.coreFiles, blueprintFiles: prepIter.blueprintFiles, entryFile: fIter }),
+        (err: unknown) => err instanceof C99UnsupportedError && err.phase === "v0.3",
+        "iter/yield 应抛 C99UnsupportedError(v0.3)",
+      );
     });
 
     // -----------------------------------------------------------------------

@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip gen 还不支持结构体记录模式（只生成变体记录模式，报 unrunnable），登记在 T4 日志交接；断言留着，gen 补上后去掉本标注
 
 struct R { tag: i64, n: i64 }
 fn f(r: R) -> i64 { match r { R { tag: x, n: y } -> { return x + y } } }

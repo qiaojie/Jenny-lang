@@ -1,0 +1,16 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn peek(g: gc Node) -> i64 { return g.id }
+fn add2(a: i64, b: gc Node) -> i64 { return a + b.id }
+fn body(i: i64) -> i64 {
+  return mk(i).label.len() + mk(4).id
+}
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 400 {
+    s = s + body(i)
+    i = i + 1
+  }
+  assert(s > 0)
+}

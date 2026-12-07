@@ -1,0 +1,9 @@
+struct Node { pub id: i64 }
+fn takes(own s: String) -> i64 { return s.len() }
+fn takeh(own p: heap Node) -> i64 { return p.id }
+fn main() -> void {
+  val o: String? = String.from_str("ab")
+  var r: i64 = 0
+  if o is some(own x) { r = takes(own x) }
+  assert(r == 2)
+}

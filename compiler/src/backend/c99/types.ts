@@ -51,8 +51,10 @@ export type C99EntryMode =
 export interface C99CodegenInput {
   /** 已由入口完成解析与静态检查的纯 Core 模块集（files[0] 为入口模块） */
   readonly files: readonly ModuleFile[];
-  /** 可选：配对 .jni 蓝图文件集合（契约自动织入 .jn 实现体；tests 模式读取断言与测试块） */
+  /** 可选：全量 .jni 蓝图文件集合（契约自动织入 .jn 实现体；.h 防火墙公开接口源） */
   readonly blueprintFiles?: readonly ModuleFile[];
+  /** 可选：仅入口模块配对 .jni 蓝图集合（tests 模式只执行入口测试，缺省回退 blueprintFiles） */
+  readonly entryBlueprintFiles?: readonly ModuleFile[];
   /** 入口文件路径（用于错误定位与注释） */
   readonly entryFile: string;
   /** 目标指针字长（4 = 32 位，8 = 64 位，默认 8） */
@@ -80,13 +82,46 @@ export interface C99GeneratedTestInfo {
   readonly site: string;
 }
 
+export interface C99EmittedHeader {
+  readonly modKey: string | null;
+  readonly filename: string;
+  readonly content: string;
+}
+
+export interface C99EmittedUnit {
+  readonly modKey: string | null;
+  readonly filename: string;
+  readonly content: string;
+}
+
 export interface C99CodegenResult {
+  /** 单文件聚合视图（向后兼容既有单测与排障查看） */
   readonly cSource: string;
+  /** 多模块 .jni -> .h 防火墙头文件集合（含 jn_common.h 与各模块 <mod>.h） */
+  readonly headers: readonly C99EmittedHeader[];
+  /** 独立编译单元集合（含 jn_common.c、各模块 <mod>.c 与 jn_entry.c） */
+  readonly units: readonly C99EmittedUnit[];
   readonly buildCfgHeader: string;
   readonly buildCfgMacros: BuildCfgMacros;
   readonly lowerDump: string;
   readonly targetPtrBytes: 4 | 8;
   readonly tests: readonly C99GeneratedTestInfo[];
+  /** MODE == 3 各执行单元 FnShadowPlan 消费覆盖率报告（供穷尽守卫自检与单测断言） */
+  readonly shadowPlanCoverages?: readonly {
+    readonly fnName: string;
+    readonly directSlotCount: number;
+    readonly consumedDirectSlots: number;
+    readonly compositeRootCount: number;
+    readonly consumedCompositeRoots: number;
+    readonly tempRootCount: number;
+    readonly anchoredTempRoots: number;
+    readonly safepointCount: number;
+    readonly consumedSafepoints: number;
+    readonly nullifyCount: number;
+    readonly consumedNullifies: number;
+    readonly hasReturnTransit: boolean;
+    readonly returnTransitConsumed: boolean;
+  }[];
 }
 
 export interface C99BuildOptions {
@@ -113,6 +148,7 @@ export interface C99RunOptions {
   readonly env?: Record<string, string>;
   readonly timeoutMs?: number;
   readonly auditAlloc?: boolean;
+  readonly goldenOutPath?: string | null;
 }
 
 export interface C99RunResult {
