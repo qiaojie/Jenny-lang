@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
+| T-20261207-c99-0-abi-lower | C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261207-c99-0-abi-lower | [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [流水](runs/T-20261207-c99-0-abi-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -70,6 +70,12 @@
 - **做了什么**：这一步只看实施方开工前的方案。这次要搭 C99 后端的四块底座（布局、调用约定、清理计划、单态化），同时把三处重复的“类型是否带析构钩子”判断合成一处。方案整体方向和结构都对，可以开工。不过我对照代码发现两处要先说清楚：一是合并后，所有权检查器里一条报错（E0202）的触发范围会悄悄变窄，这等于改了语言行为，所以要求这次保持原有报错范围不变，想收窄得另外请您拍板；二是新的共用传参判断不能让检查器在未知类型上变宽松。这两条和其他补充点都已写进交接单，属于补充约束，用不着退回重写。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m9s · 测试耗时 0s · Token 2.65M（in 58 / out 24.7k / think 15.3k / cache 2.49M） · $2.07 · 31 轮
 - **相关产出**：提交 `f75861b9` · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
+
+#### 步骤 3：编码与自检（2026-12-07 11:25:14 +09:00）
+
+- **做了什么**：C99-0 物理 ABI 布局引擎、backend/lower 扩展、D343 单一 DropEff 收口、单态化收集器、E43 R7/R8 与 E49 门禁已实施完毕并通过提交态全量验证（regress 49/49、--catalog 314/314、spec_corpus --cross-check 3174×5+16 CLI 差异 0、impact_scan 0 变化、clang/gcc 64+32 位 E49 7/7、fuzz seed=983892000 健全性缺陷 0/0、M1-M4 4/4 撤回变异精准变红），现提交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 37m52s · 测试耗时 7m57s · Token 670.3k（in 486.8k / out 183.5k / think 32.5k / cache 19.51M） · 2 轮
+- **相关产出**：提交 `09ded3b1` · [docs/log/tasks/T-20261207-c99-0-abi-lower.md](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [docs/handoff/T-20261207-c99-0-abi-lower.md](../../../handoff/T-20261207-c99-0-abi-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -77,9 +83,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-0-abi-lower · C99-0：物理 ABI 布局引擎、backend/lower 扩展、单态化收集器与 E49 门禁（关闭 D343）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m6s（Agent 16m6s + 测试 0s）
-- **累计 Token 与费用**：agy 457.1k · claude 2.65M ($2.07)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h1m（Agent 53m58s + 测试 7m57s）
+- **累计 Token 与费用**：agy 1.13M · claude 2.65M ($2.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-0-abi-lower.md) · [交接单](../../../handoff/T-20261207-c99-0-abi-lower.md) · [详细流水](runs/T-20261207-c99-0-abi-lower.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - P-01 v2.2 §4.1 L161 落点二括号误列 AnyError 属提案文本笔误（本单不改提案，严格按现行 R04 §2 / R08 §2.6 / placeCanEscape 与核对确认项 1 将 AnyError 与含节点载荷具名 error 归 caller_place 传 const jn_error_t*，无节点载荷 TrivialCopy error 归 callee_copy，留待后续提案勘误）。
+  - type_id.ts 3 项同触点显式连带修复（BumpArena 兜底 16B/12B、evalNullableLayoutDetail 改用 nomName、元组/枚举载荷补传 isDirectGcPtr）均为根本修复且 impact_scan 实测 0 变化。
+  - 批次新种子 fuzz（seed=983892000, n=3000）健全性缺陷 0/0；报出的 1 条审计缺陷（E0345/E0345-P105.jn 去掉类型标注 [GC_AUDIT_MISSED_ROOT]）已在 merge-base ac0dade6 导出副本同种子逐字 1:1 复现（步数 189958 与统计全同），属基线既有台账 D384，与本单无关。
+  - mono.ts 对 ToHeapDyn.eraseTy 剥离外层 heap/gc 包装以确保 6 槽 dyn 虚表描述具体载荷类型 T；analyzeBuildCfg 对 ImportCDecl 强制 JENNY_RT_SINGLE_THREADED=0 属本单在 P-12 v2.2 §4 原文之外的偏保守失败关闭扩展；backend/js/arena_elide.ts:471 mayHaveUserDropHook 刻意保留不并入 D343。
 <!-- ORCH:END:human_summary -->
