@@ -25,7 +25,7 @@
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已修，待验收线关闭 | P-40（`T-20261207-p40-u32-hash` 待验收） |
+| [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 已验收 | P-40（`T-20261207-p40-u32-hash` 待验收） |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
 | [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已验收（P-29 第一步）；栈闭包 own 捕获待排期 |
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
@@ -273,6 +273,7 @@
   - → **已起草提案 P-40（2026-12-06，[`u32_hash_contract_proposal.md`](../design/specs/proposal/u32_hash_contract_proposal.md)），待独立评审与用户拍板**
   - → **P-40 v1.1 已拍板（用户 2026-12-07：`A.1 = 1a`，`P40-Q1`～`Q3` 全 A；`claude-acceptance` 定点复核见提案附录 C），待单一落地切片同批切流后关闭**
   - → **已修，待验收线关闭（2026-12-07 实施单 [`T-20261207-p40-u32-hash`](../handoff/T-20261207-p40-u32-hash.md) 单一切片同批落地 `P-40 v1.1`，自检通过待独立验收）**
+  - → **已验收（根本，报告 2026-12-07_p40_u32_hash_acceptance.md）**
 
 ### D146
 

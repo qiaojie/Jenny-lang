@@ -1,0 +1,8 @@
+// M05m（维度 5 反例）：.jni 声明 -> u32，.jn 实现写 -> u64 → 期望拒绝（签名不符，配对或 E0511 类码）
+module case
+impl Eq for K {
+  pub fn eq(self, other: K) -> bool { return self.id == other.id }
+}
+impl Hash for K {
+  pub fn hash(self) -> u64 { return self.id.hash() }
+}

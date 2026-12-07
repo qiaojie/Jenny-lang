@@ -1,0 +1,2 @@
+module case.b
+pub fn mk(id: u32) -> Key { return Key { id: id } }

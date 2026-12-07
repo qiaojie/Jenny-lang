@@ -1,0 +1,18 @@
+// M02（维度 2：成员导入）：import case.a.{Key, Plain}；手写 impl Hash -> u32 经 .hash()、<K: Hash> 泛型 u32/u64 位置、外层自动合成 struct 均走 u32 契约
+module case
+import case.a.{Key, Plain, mk}
+pub struct Outer { pub k: Key, pub p: Plain }
+pub fn h32<K: Hash>(k: K) -> u32 { return k.hash() }
+pub fn h64<K: Hash>(k: K) -> u64 { return k.hash() }
+pub fn main() {
+  val k: Key = mk(u32 { 0x01 })
+  val hk: u32 = k.hash()
+  assert(hk == u32 { 0x5a5a5a5b })
+  assert(h32(k) == hk)
+  assert(h64(k) == hk.as<u64>())
+  val p: Plain = Plain { x: 9, s: String.from_str("jenny") }
+  // Plain 自动合成：mix(mix(B, h(9i64)), h("jenny")) —— 期望值由 oracle.c 算
+  assert(p.hash() == u32 { 0x456cdb22 })
+  val o: Outer = Outer { k: mk(u32 { 0x01 }), p: Plain { x: 9, s: String.from_str("jenny") } }
+  assert(o.hash() == u32 { 0x2cd2a1f9 })
+}

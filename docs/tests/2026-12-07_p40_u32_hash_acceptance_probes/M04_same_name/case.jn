@@ -1,0 +1,14 @@
+// M04（维度 4：同名异源）：case.a.Key（手写 impl Hash -> u32）与 case.b.Key（自动合成）同名，
+// 各自 .hash() 必须走各自实现：a → id ^ 0x5a5a5a5a；b → mix32(B, fmix32(id ^ B))
+module case
+import case.a
+import case.b
+pub fn h32<K: Hash>(k: K) -> u32 { return k.hash() }
+pub fn main() {
+  val ka: a.Key = a.mk(u32 { 0x01 })
+  val kb: b.Key = b.mk(u32 { 0x01 })
+  assert(ka.hash() == u32 { 0x5a5a5a5b })
+  assert(h32(ka) == u32 { 0x5a5a5a5b })
+  assert(kb.hash() == u32 { 0x7daa455c })
+  assert(h32(kb) == u32 { 0x7daa455c })
+}

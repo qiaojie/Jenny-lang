@@ -1,0 +1,76 @@
+// L01（维度 1：本地）：jrt 哈希值与 P-40 §3.2 公式逐位一致（期望值由验收线按提案 C 公式独立编写的 oracle.c 算出，
+// 字符串黄金值同 runtime/c99/tests/test_rt_core.c）。期望：run --fn main 通过
+
+pub struct P {
+  pub a: i32
+  pub b: bool
+}
+pub struct S {
+  pub s: String
+}
+pub struct W {
+  pub k: i32?
+}
+pub struct Z {
+}
+pub enum E {
+  A,
+  B(i64),
+}
+
+pub fn h<K: Hash>(k: K) -> u32 {
+  return k.hash()
+}
+
+pub fn main() {
+  // 字符串（含多字节 UTF-8）
+  assert("".hash() == u32 { 0xab3e7c0b })
+  assert("a".hash() == u32 { 0x1a80b1b3 })
+  assert("q".hash() == u32 { 0x5d088f3a })
+  assert("xa".hash() == u32 { 0x11495d2b })
+  assert("xq".hash() == u32 { 0x3a75ac03 })
+  assert("jenny".hash() == u32 { 0x61d2e42b })
+  assert("héllo".hash() == u32 { 0xfa3f8bad })
+  assert("日本".hash() == u32 { 0xf004911f })
+  // 无符号 / 有符号 32 位边界
+  assert(u32 { 0 }.hash() == u32 { 0xab3e7c0b })
+  assert(u32.MAX.hash() == u32 { 0x6a86b97b })
+  assert(u32 { 0x80000000 }.hash() == u32 { 0x563c242d })
+  assert(i32 { -1 }.hash() == u32 { 0xddb06350 })
+  assert(i32.MIN.hash() == u32 { 0x4dd30d14 })
+  assert(i32.MAX.hash() == u32 { 0xe7c209fb })
+  assert(i32 { 1 }.hash() == u32 { 0xe0bcff2b })
+  assert(i8.MIN.hash() == u32 { 0xb4b46603 })
+  assert(u8.MAX.hash() == u32 { 0x53ae5905 })
+  assert(i16.MIN.hash() == u32 { 0x58aea38f })
+  assert(u16.MAX.hash() == u32 { 0x63ef4806 })
+  // 64 位
+  assert(i64 { -1 }.hash() == u32 { 0xddb06350 })
+  assert((i64 { 1 } << 40).hash() == u32 { 0x6aab3ddb })
+  assert((i64 { 2 } << 40).hash() == u32 { 0x6ccba230 })
+  assert((i64 { 0 } - (i64 { 1 } << 40)).hash() == u32 { 0xd2313b66 })
+  assert(u64.MAX.hash() == u32 { 0xddb06350 })
+  assert(i64.MIN.hash() == u32 { 0x893be071 })
+  assert(u64 { 0x100000000 }.hash() == u32 { 0x34873bdb })
+  // bool / char
+  assert(true.hash() == u32 { 0xe0bcff2b })
+  assert(false.hash() == u32 { 0xab3e7c0b })
+  assert('A'.hash() == u32 { 0x4fe33980 })
+  assert('中'.hash() == u32 { 0x831a20d3 })
+  // 复合
+  assert(P { a: i32 { 9 }, b: true }.hash() == u32 { 0x8c3b68d7 })
+  assert(h((i32 { 7 }, true)) == u32 { 0x6ace50cf })
+  val arr: [3]i32 = [3]i32 { 1, 2, 3 }
+  assert(arr.hash() == u32 { 0x31052481 })
+  assert(arr.as_slice().hash() == u32 { 0x31052481 })
+  assert(E.B(5).hash() == u32 { 0xe9b93cbf })
+  assert(E.A.hash() == u32 { 0xa1a0e11e })
+  assert(Ordering.Greater.hash() == u32 { 0x0fe03cd9 })
+  assert(Z {}.hash() == u32 { 0x811c9dc5 })
+  assert(S { s: String.from_str("jenny") }.hash() == u32 { 0x29015a3d })
+  val strs: [2]str = [2]str { "a", "q" }
+  assert(strs.hash() == u32 { 0xb295a79c })
+  val sm: i32? = i32 { 5 }
+  assert(sm.hash() == u32 { 0x20947559 })
+  assert(W { k: null }.hash() == u32 { 0x406048b1 })
+}
