@@ -131,3 +131,15 @@
    - `docs/ledger/compiler.md` 为 `D398` 追加状态轨迹 `→ **已修，待独立验收**`；
    - `docs/log/tasks/T-20261207-c99-2a-codegen-core.md` 如实记录提交态实测数字、修法性质与变异结果；
    - 本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-07）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 1（jenny test 断言形态）：放行。依据铁律 1 与 R05 §2.1，交接单 §3.3 里的 `=> fault(...)` 和“`.jn` `test` 块”不算数，只支持 `.jni` `jenny_test` 的 `<expr> => <expected>`、`<expr> => err(E[.V])`、`test "..." { }` 三种形态。测试运行时出现可恢复故障，判该用例失败并结构化报告 `fault(<FaultCode>)`，口径与 jrt `TestOutcome.kind === "fault"` 一致；不能把故障当作“预期通过”，不新增文法、诊断码或断言语义。
+- 确认项 2（--target-bits 贯通）：放行，但触点清单要补全。除设计卡 §1.3 列的 6 处外，还要处理：① `verify/decl_check/synth.ts:755` 的 `normHead`；② `verify/decl_check/operators.ts` 对 `INT_RANGES` 的引用；③ `core/types.ts:83` 的 `coreNameEq`；④ `verify/borrow_cfg/types.ts:1408` 的 `normScalarName`。另外 `ctfe.ts` 的 `wrapConstInt`/`evalBuiltinConst` 现在没有 dc 参数，要改签名把 ptrBytes 传进去。每一处要么改成按 ptrBytes 查询，要么在任务日志里写明“32 位下无影响”的理由并配探针，不能留未说明的 64 位硬编码，也不能引入模块级可变状态（E37）。32 位探针至少要有：`isize.BITS == 32`、`isize.MAX` 常量求值、32 位下 `val x: i32 = some_isize` 能通过（R02 §1.4 第 2 条透明别名）、`val x: isize = some_i64` 报 E0345（R02 L138）；同时证明 64 位默认路径逐比特不变。
+- 确认项 3（lower/mono.ts 最小扩展）：放行。新字段一律可选；E49 现有断言（实例数、vtable 槽序、mangledName 等）一条都不改。如果 drop 钩子自动入队或按 implId 精确选取导致既有期望值变化，要停下来在日志里说明原因，不能直接改旧断言了事。supertraits 方法槽按声明序递归纳入时，要和 jrt/R03 的虚表槽序保持一致。
+- 确认项 4（SlotBuf 布局与 E49 接入）：放行。`jn_slotbuf_t` 沿用 C99-0 冻结的 3P 布局，堆上单块 `[items, occupied]` 时要保证 occupied 区起点满足对齐、容量计算防溢出。core_tests 作为 E49 T09 串行接入，并保持可独立运行；E50 编号留空。宿主不支持 -m32 时，E49 可以沿用现有的提示后跳过，但本单交付前必须在支持 -m32 的 Linux 上单独跑 core_tests，真正完成 32 位编译、链接和运行，并在日志里记录 E49 接入前后的实测耗时。
+- 确认项 5（libjenny_rt.a 缓存）：放行。`--rt-audit=alloc`、`--gc-audit=stress`、`--golden-events` 统一经 `analyzeBuildCfg` 写进 `jenny_build_cfg.h`（`JENNY_RT_AUDIT_ALLOC`/`JENNY_RT_AUDIT_GC`/`JENNY_RT_GOLDEN_STREAM`，见 mono.ts:190-192 与 rt_config.h:55-65），不要用临时 -D 绕过配置头，保证缓存哈希能覆盖。sanitize 档位和 `-m32`/triple 必须进哈希。缓存写入要原子（先写临时文件再 rename），并实测二次命中。
+- 台账：D398 总览行的短状态可以直接刷新（ledger README §1 允许）；`### D398` 卡片的状态轨迹只能在末尾追加 `→ **已修，待独立验收**`，不改任何既有行。
+- 撤回变异 M3 优先做“撤回字符串/合成 Hash 终混”这一刀；如果改做 dyn 向下转型 type_id 校验，要另外说明为什么这刀同样能证明 P-40 对拍断言有效。
