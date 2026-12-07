@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
+| T-20261207-c99-2b-domains-modules | C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261207-c99-2b-domains-modules | [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [流水](runs/T-20261207-c99-2b-domains-modules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261207-c99-2b-domains-modules | claude 撞上额度上限（You've hit your 5-hour limit · resets 6:10pm (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
+| P02 | T-20261207-c99-2b-domains-modules | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子； | 低 | 待处理 | [issues/T-20261207-c99-2b-domains-modules.md](issues/T-20261207-c99-2b-domains-modules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -67,6 +68,17 @@
 - **做了什么**：我完成了 C99-2b 开工前的全盘摸底和设计卡：把栈上动态分配、Arena、句柄与 rcheck、双模式 GC 四类高级存储域的生成方案，以及多模块独立头文件隔离和结构体模式匹配的修法都逐项落了盘。摸底期间实测出三件重要现场情况：十个基准单元目前全卡在测试块里使用问号传播报错、结构体记录模式在和同名枚举变体撞名时仍会误判、运行时关闭域后多测试块连跑需要一个轻量的重开出口。这些问题都在设计卡里给出了明确处理方案和十六条失败关闭防线，没有需要停下来等拍板的规范分歧，可以直接交给验收线核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m59s · 测试耗时 0s · Token 400.5k（in 350.5k / out 50.1k / think 24.7k / cache 8.20M） · 1 轮
 - **相关产出**：提交 `56d3abc3` · [docs/log/tasks/T-20261207-c99-2b-domains-modules.md](../../../log/tasks/T-20261207-c99-2b-domains-modules.md)
+
+#### 步骤 2：第 0 步：核对设计卡（额度上限，自动等待）（2026-12-07 18:07:54 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 6:10pm (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-07 18:15:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 3：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-07 18:15:50 +09:00）
+
+- **做了什么**：这一步只审实施方的设计方案，没有改代码。方案整体方向对：GC 相关的根、守卫和类型表都直接用共用降级层算好的结果，不在 C99 后端另写一套分析；不支持的高版本特性继续直接报错拒绝；预计语料诊断不会变。我查出两处需要校正：一是跨模块调用前端已经标好了身份键，后端不该再按导入别名重新解析一遍；二是 new stack 的内存回拨点要按规范 R10 放在函数出口和每轮循环入口，不要自创“每个内层块都回拨”。此外有几处小的失败关闭和回归门禁挂载缺口，都以补充要求的形式放行进入编码，不需要您拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m14s · 测试耗时 0s · Token 241.6k（in 4 / out 4.9k / think 1.1k / cache 231.4k） · $0.19 · 3 轮
+- **相关产出**：提交 `a0be9f97` · [docs/handoff/T-20261207-c99-2b-domains-modules.md](../../../handoff/T-20261207-c99-2b-domains-modules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +86,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261207-c99-2b-domains-modules · C99-2b：四类高级同步存储域、多模块 .h 防火墙与 jrt 结构体记录模式（关闭 D79/D138）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 12m59s（Agent 12m59s + 测试 0s）
-- **累计 Token 与费用**：agy 400.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 16m13s（Agent 16m13s + 测试 0s）
+- **累计 Token 与费用**：agy 400.5k · claude 2.73M ($1.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-2b-domains-modules.md) · [交接单](../../../handoff/T-20261207-c99-2b-domains-modules.md) · [详细流水](runs/T-20261207-c99-2b-domains-modules.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §5 第 3 条要求从批次 fuzz_seeds.json 取 1 个未用种子；但导出副本的批次目录下没有这个文件（只有 batch.json、issues、plan.md、runs），无从取种。处理：认可设计卡 §2.6 由实施方新建该文件、登记新种子的做法，并写进 step0_notes。
 <!-- ORCH:END:human_summary -->
