@@ -2262,6 +2262,75 @@ void __jn_gc_domain_teardown(const char* site, jn_gc_domain_end_report_t* out_re
     }
 }
 
+/* 多用例测试驱动域重开原语：仅当 GC 域已 closed 时复原为干净空白域，否则 fatal */
+void __jn_gc_domain_reopen(const char* site) {
+    if (!g_gc.closed) {
+        __jn_fault_fatal(
+            JN_FAULT_CONTRACT_VIOLATION,
+            "gc domain reopen called before closed",
+            site != NULL ? site : "rt_gc:reopen");
+    }
+    if (g_gc.inflight_destroy != NULL) {
+        jn_gc_hdr_t* h = g_gc.inflight_destroy;
+        g_gc.inflight_destroy = NULL;
+        pending_free_push(h);
+    }
+#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG
+    if (g_gc.inflight_whites != NULL) {
+        gc_free_white_list(g_gc.inflight_whites, g_gc.inflight_whites_len);
+    }
+#endif
+    while (g_gc.destroy_head != NULL) {
+        jn_gc_hdr_t* h = destroy_queue_pop();
+        if ((h->flags & JN_GC_FLAG_DEAD) == 0u) {
+            h->flags |= JN_GC_FLAG_DEAD;
+#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG
+            debug_live_remove(h);
+#endif
+        }
+        pending_free_push(h);
+    }
+#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_DEBUG
+    while (g_gc.debug_live_head != NULL) {
+        jn_gc_hdr_t* h = g_gc.debug_live_head;
+        debug_live_remove(h);
+        h->flags |= JN_GC_FLAG_DEAD;
+        pending_free_push(h);
+    }
+    g_gc.traceable_live_count = 0u;
+#endif
+    __jn_gc_drain_pending_free();
+    gc_release_domain_metadata(false, false, site != NULL ? site : "rt_gc:reopen");
+    g_gc.destroying = false;
+    g_gc.in_finalizer = false;
+    g_gc.sealed = false;
+    g_gc.closed = false;
+    g_gc.rc_max = JN_GC_RC_DEFAULT_MAX;
+    g_gc.weak_table.gen_max = JN_GC_GEN_DEFAULT_MAX;
+    g_gc.kb_read_max = JN_GC_KB_READ_DEFAULT_MAX;
+    g_gc.alloc_count = 0u;
+    g_gc.live_count = 0u;
+    g_gc.td_phase = JN_GC_TD_IDLE;
+#if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC
+    g_gc.shadow_top = NULL;
+    g_gc.comp_roots_head = NULL;
+    g_gc.collect_threshold = 64u;
+    g_gc.collect_growth_factor = 2u;
+    g_gc.allocs_since_collect = 0u;
+#ifdef JENNY_RT_TEST_FATAL_TRAP
+    g_gc.inject_detach_fault = false;
+#endif
+#endif
+#if JENNY_RT_GOLDEN_STREAM || JENNY_RT_AUDIT_GC
+    g_gc.next_obj_id = 1ULL;
+    g_gc.next_guard_id = 1ULL;
+    g_gc.next_frame_id = 1ULL;
+    g_gc.next_root_id = 1ULL;
+#else
+    g_gc.next_guard_id = 1ULL;
+#endif
+}
+
 /* ============================================================================
  * 单测专用钩子（严格 #ifdef JENNY_RT_TEST_FATAL_TRAP，生产构建 0 符号）
  * ============================================================================ */

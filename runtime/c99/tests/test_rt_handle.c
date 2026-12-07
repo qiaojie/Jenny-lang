@@ -285,11 +285,50 @@ static void test_rt07_strict_handles_regression(void) {
     __jn_rt_core_reset_for_test();
 }
 
+static void test_rt07_handle_table_reopen_protocol(void) {
+    __jn_rt_core_reset_for_test();
+    __jn_handle_and_rcheck_shutdown_for_test();
+
+    /* 未 Drained 直接 reopen 必须触发 fatal */
+    JN_EXPECT_FATAL_FAULT(JN_FAULT_CONTRACT_VIOLATION, {
+        __jn_handle_table_reopen("reopen_h.jn:1:1");
+    });
+
+    /* 第一轮分配 -> 拆除 -> reopen -> 第二轮再分配 -> 再拆除 */
+    void* p1 = NULL;
+    jn_handle_t h1 = __jn_handle_new(sizeof(int), _Alignof(int), 501u, sample_drop, &p1, "reopen_h.jn:2:1");
+    *(int*)p1 = 111;
+    int rroot = 42;
+    jn_borrow_guard_t rg = __jn_rcheck_acquire(&rroot, (uintptr_t)&rroot, "reopen_h.jn:3:1");
+    __jn_borrow_guard_drop(&rg);
+    __jn_handle_drop_owner(h1, "reopen_h.jn:4:1");
+    __jn_handle_table_destroy("reopen_h.jn:5:1");
+    __jn_handle_table_release_meta();
+
+    __jn_handle_table_reopen("reopen_h.jn:6:1");
+    __jn_domain_reset_for_next_test(false, false);
+
+    void* p2 = NULL;
+    jn_handle_t h2 = __jn_handle_new(sizeof(int), _Alignof(int), 501u, sample_drop, &p2, "reopen_h.jn:7:1");
+    *(int*)p2 = 222;
+    jn_borrow_guard_t g2;
+    JN_TEST_ASSERT(__jn_handle_get(&h2, false, 501u, &g2, "reopen_h.jn:8:1") == JN_HANDLE_OK);
+    JN_TEST_ASSERT(*(int*)g2.ptr == 222);
+    __jn_borrow_guard_drop(&g2);
+    __jn_handle_drop_owner(h2, "reopen_h.jn:9:1");
+    __jn_handle_table_destroy("reopen_h.jn:10:1");
+    __jn_handle_table_release_meta();
+    __jn_handle_table_reopen("reopen_h.jn:11:1");
+    __jn_handle_and_rcheck_shutdown_for_test();
+    __jn_rt_core_reset_for_test();
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt07_handle_lifecycle_deferred_and_c15);
     JN_RUN_TEST(test_rt07_handle_caps_destroying_and_drained);
     JN_RUN_TEST(test_rt07_stack_guard_and_rcheck_rehash);
     JN_RUN_TEST(test_rt07_destroying_deferred_and_live_guard_protocol);
     JN_RUN_TEST(test_rt07_strict_handles_regression);
+    JN_RUN_TEST(test_rt07_handle_table_reopen_protocol);
     return jn_test_finish("test_rt_handle");
 }

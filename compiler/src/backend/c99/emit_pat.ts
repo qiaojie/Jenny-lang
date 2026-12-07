@@ -305,8 +305,26 @@ export function emitPatternTestAndBind(
 
     case "PatternLiteral": {
       if (pat.litKind === "null") {
-        const desc = ctx.lowerLayout(scrutTy);
-        const isSome = emitNullableIsSomeExpr(ctx, scrutExpr, desc);
+        let isSome: string;
+        if (scrutTy.kind === "TypeRef" && scrutTy.ctor === "arena") {
+          const aTmp = ctx.nextTmp("__panl_");
+          const ad = ctx.lowerLayout(scrutTy);
+          ctx.emitLine(`${ad.cTypeName} ${aTmp} = ${scrutExpr};`);
+          isSome = `__jn_arena_ref_is_live(${aTmp}.idx, ${aTmp}.gen)`;
+        } else if (scrutTy.kind === "TypeRef" && scrutTy.ctor === "handle") {
+          const hTmp = ctx.nextTmp("__phnl_");
+          const nTmp = ctx.nextTmp("__phnz_");
+          const tid = Number(ctx.computeTypeId(scrutTy.inner) & 0xffffffffn);
+          ctx.emitLine(`jn_handle_t ${hTmp} = ${scrutExpr}; jn_handle_t ${nTmp} = JN_HANDLE_NULL;`);
+          isSome = `(!__jn_handle_eq_weak(&${hTmp}, &${nTmp}, (uint32_t)${tid}u))`;
+        } else if (scrutTy.kind === "TypeRef" && scrutTy.ctor === "gc" && scrutTy.params.includes("weak")) {
+          const wTmp = ctx.nextTmp("__pwnl_");
+          ctx.emitLine(`jn_gc_weak_ref_t ${wTmp} = ${scrutExpr};`);
+          isSome = `__jn_gc_weak_is_alive(&${wTmp}, ${ctx.siteLit(pat.span)})`;
+        } else {
+          const desc = ctx.lowerLayout(scrutTy);
+          isSome = emitNullableIsSomeExpr(ctx, scrutExpr, desc);
+        }
         ctx.emitLine(`if (${matchVar}) { ${matchVar} = !(${isSome}); }`);
         return;
       }
@@ -420,8 +438,12 @@ export function emitPatternTestAndBind(
     }
 
     case "PatternVariant": {
-      // 1. dyn Trait / heap dyn Trait 向下转型（`is ConcreteType(v)` 规范元组形态）
-      const isDyn = scrutTy.kind === "TypeDyn" || (scrutTy.kind === "TypeRef" && scrutTy.ctor === "heap" && scrutTy.inner.kind === "TypeDyn");
+      // 1. dyn Trait / heap dyn Trait / gc dyn Trait 向下转型（`is ConcreteType(v)` 规范元组形态）
+      const isDyn =
+        scrutTy.kind === "TypeDyn" ||
+        (scrutTy.kind === "TypeRef" &&
+          (scrutTy.ctor === "heap" || (scrutTy.ctor === "gc" && !scrutTy.params.includes("weak"))) &&
+          scrutTy.inner.kind === "TypeDyn");
       if (isDyn) {
         const targetTy = ctx.substType(pat.type);
         const tid = ctx.computeTypeId(targetTy);
@@ -655,7 +677,9 @@ export function emitPatternTestAndBind(
         } else if (pat.record !== null && vDecl.recordPayload !== null) {
           for (const fp of pat.record) {
             const rf = vDecl.recordPayload.find((r) => r.name === fp.name);
-            if (rf === undefined) continue;
+            if (rf === undefined) {
+              throw new C99CodegenError("PAT_FIELD_MISSING", `枚举变体 \`${vDecl.name}\` 模式引用了不存在的字段 \`${fp.name}\``, fp.span);
+            }
             const ft = ctx.substType(rf.type, env, null);
             const fDesc = ctx.lowerLayout(ft);
             const cf = vl.fields.find((f) => f.name === fp.name);
@@ -686,7 +710,9 @@ export function emitPatternTestAndBind(
         });
         for (const fp of pat.record) {
           const df = st.members.find((m) => m.kind === "FieldDecl" && m.name === fp.name);
-          if (df === undefined || df.kind !== "FieldDecl") continue;
+          if (df === undefined || df.kind !== "FieldDecl") {
+            throw new C99CodegenError("PAT_FIELD_MISSING", `结构体 \`${st.name}\` 模式引用了不存在的字段 \`${fp.name}\``, fp.span);
+          }
           const ft = ctx.substType(df.type, env, null);
           const fDesc = ctx.lowerLayout(ft);
           const cf = desc.fields?.find((f) => f.name === fp.name);

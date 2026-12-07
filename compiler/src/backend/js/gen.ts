@@ -4076,6 +4076,16 @@ export class JsGen {
       }
       case "PatternVariant": {
         const out: { name: string; own: boolean; ty: TypeExpr | null; node: object }[] = [];
+        const structRecName = this.resolveStructRecordPatName(p);
+        if (structRecName !== null) {
+          const stTy: TypeExpr = rty ?? p.type;
+          for (const f of p.record ?? []) {
+            const ft = this.memberTy(stTy, f.name);
+            if (f.pattern === null) out.push({ name: f.name, own: f.mode === "own", ty: ft, node: f });
+            else out.push(...this.patNames(f.pattern, ft, f.mode === "own"));
+          }
+          return out;
+        }
         const pv = variantPathOf(p.type);
         const vName = pv.member;
         const ownerName =
@@ -4113,6 +4123,14 @@ export class JsGen {
     }
   }
 
+  /** 唯一判定 PatternVariant 是否为结构体记录模式（优先于枚举变体扫描，防同名变体抢占；关闭 D79/D138） */
+  private resolveStructRecordPatName(p: Extract<Pattern, { kind: "PatternVariant" }>): string | null {
+    if (p.record === null) return null;
+    if (p.type.declSegs !== undefined && p.type.declSegs < p.type.path.length) return null;
+    const stName = this.resolveOwnerName(nomName(p.type));
+    return this.structs.has(stName) ? stName : null;
+  }
+
   /** 模式描述（jrt.Pat） */
   private pat(p: Pattern, inheritOwn = false): string {
     switch (p.kind) {
@@ -4132,11 +4150,23 @@ export class JsGen {
       case "PatternTuple":
         return `{ k: "tuple", ps: [${p.items.map((it) => this.pat(it)).join(", ")}] }`;
       case "PatternVariant": {
+        // 结构体记录模式优先识别（D79 / D138 / 设计卡 FC-11）：防止同名枚举变体经 ownerOfVariant 抢占
+        const structRecName = this.resolveStructRecordPatName(p);
+        if (structRecName !== null) {
+          const fields = p.record!.map((f) => {
+            const fp =
+              f.pattern === null
+                ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }`
+                : this.pat(f.pattern, f.mode === "own");
+            return `{ name: ${JSON.stringify(f.name)}, p: ${fp} }`;
+          });
+          return `{ k: "record", t: ${JSON.stringify(structRecName)}, fields: [${fields.join(", ")}] }`;
+        }
         const pv = variantPathOf(p.type);
         const vname = pv.member;
         const owner = pv.owner !== null ? this.resolveOwnerName(pv.owner) : this.ownerOfVariant(vname);
         const info = owner !== null ? this.variants.get(`${owner}.${vname}`) : undefined;
-        // 结构体记录模式（val Hold { own slot } = ... / match h { Hold { a, b } -> ... }，P-29 / D147 FC-16）
+        // 兜底：未入 this.structs 的记录模式（保持与既有行为一致）
         if (info === undefined && p.record !== null) {
           const stName = this.resolveOwnerName(nomName(p.type));
           const fields = p.record.map((f) => {

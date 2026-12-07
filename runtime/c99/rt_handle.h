@@ -55,6 +55,7 @@ void            __jn_handle_unlock_read(uint32_t handle_idx);
 void            __jn_handle_unlock_write(uint32_t handle_idx);
 void            __jn_handle_table_destroy(const char* site);
 void            __jn_handle_table_release_meta(void);
+void            __jn_handle_table_reopen(const char* site);
 
 /* RT-07 <-> RT-08 协同：GC 复合根元数据、逐项续点第 2.1 步销毁与防御保留查询 */
 typedef void (*jn_handle_root_visit_fn)(void* payload_ptr, uint16_t gc_type_idx, void* ctx);

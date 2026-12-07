@@ -29,8 +29,36 @@ import {
 } from "./types.ts";
 
 const RUNTIME_C99_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../runtime/c99");
-const RT_CORE_SOURCES = ["rt_core.c", "rt_golden.c"] as const;
-const RT_HASH_FILES = ["jn_rt.h", "rt_config.h", "rt_core.h", "rt_core.c", "rt_golden.h", "rt_golden.c"] as const;
+const RT_HASH_FILES = [
+  "jn_rt.h",
+  "rt_config.h",
+  "rt_core.h",
+  "rt_core.c",
+  "rt_golden.h",
+  "rt_golden.c",
+  "rt_stack.h",
+  "rt_stack.c",
+  "rt_arena.h",
+  "rt_arena.c",
+  "rt_handle.h",
+  "rt_handle.c",
+  "rt_gc.h",
+  "rt_gc.c",
+] as const;
+
+/** 按 jenny_build_cfg.h 物理裁剪宏选取需编入 libjenny_rt.a 的纯 C 运行时源文件（C99-2b 裁剪门禁） */
+function selectRuntimeSources(buildCfgHeader: string): string[] {
+  const macroInt = (name: string, fallback: number): number => {
+    const m = new RegExp(`#\\s*define\\s+${name}\\s+(\\d+)`).exec(buildCfgHeader);
+    return m !== null ? Number(m[1]) : fallback;
+  };
+  const srcs: string[] = ["rt_core.c", "rt_golden.c"];
+  if (macroInt("JENNY_RT_ENABLE_FRAME_STACK", 0) >= 1) srcs.push("rt_stack.c");
+  if (macroInt("JENNY_RT_ENABLE_ARENA", 0) >= 1) srcs.push("rt_arena.c");
+  if (macroInt("JENNY_RT_ENABLE_HANDLE", 0) >= 1) srcs.push("rt_handle.c");
+  if (macroInt("JENNY_RT_GC_MODE", 0) >= 1) srcs.push("rt_gc.c");
+  return srcs;
+}
 
 export interface ToolchainInfo {
   readonly cc: string;
@@ -114,6 +142,7 @@ function buildCommonCFlags(opts: {
     "-Wno-unused-function",
     "-Wno-unused-parameter",
     "-Wno-unused-variable",
+    ...(process.platform !== "win32" ? ["-ffunction-sections"] : []),
     opts.release ? "-O2" : "-O0",
   ];
   if (!opts.release) flags.push("-g");
@@ -186,7 +215,8 @@ export function ensureRuntimeStaticLib(params: {
       sanitizers: params.sanitizers,
     });
     const objPaths: string[] = [];
-    for (const src of RT_CORE_SOURCES) {
+    const rtSources = selectRuntimeSources(params.buildCfgHeader);
+    for (const src of rtSources) {
       const srcPath = join(RUNTIME_C99_DIR, src);
       const objPath = join(tmpDir, src.replace(/\.c$/, ".o"));
       const args = [
@@ -261,10 +291,25 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
     shouldCleanWorkDir = true;
   }
 
-  const cPath = join(workDir, "program.c");
   const cfgPath = join(workDir, "jenny_build_cfg.h");
   writeFileSync(cfgPath, codegen.buildCfgHeader, "utf8");
-  writeFileSync(cPath, codegen.cSource, "utf8");
+
+  // 写入多模块头文件防火墙（.h）与各模块独立实现单元（.c）
+  const unitCPaths: string[] = [];
+  if (codegen.units.length > 0) {
+    for (const hdr of codegen.headers) {
+      writeFileSync(join(workDir, hdr.filename), hdr.content, "utf8");
+    }
+    for (const unit of codegen.units) {
+      const p = join(workDir, unit.filename);
+      writeFileSync(p, unit.content, "utf8");
+      unitCPaths.push(p);
+    }
+  } else {
+    const cPath = join(workDir, "program.c");
+    writeFileSync(cPath, codegen.cSource, "utf8");
+    unitCPaths.push(cPath);
+  }
 
   // 3. 决定输出可执行文件路径
   const exeExt = process.platform === "win32" ? ".exe" : "";
@@ -284,27 +329,49 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
   });
   const linkFlags: string[] = [];
   if (process.platform !== "win32") linkFlags.push("-lm");
+  if (process.platform === "linux") linkFlags.push("-Wl,--gc-sections");
 
-  const ccArgs = [
+  // 4. 分 TU 独立编译为 .o（多模块私有 static 物理隔离），再与缓存的 libjenny_rt.a 一次链接
+  const objPaths: string[] = [];
+  for (const srcPath of unitCPaths) {
+    const objPath = srcPath.replace(/\.c$/, ".o");
+    const compileArgs = [
+      ...cflags,
+      "-DJENNY_RT_USE_BUILD_CFG=1",
+      `-I${workDir}`,
+      `-I${RUNTIME_C99_DIR}`,
+      "-c",
+      srcPath,
+      "-o",
+      objPath,
+    ];
+    const compRes = spawnSync(toolchain.cc, compileArgs, { encoding: "utf8" });
+    if (compRes.status !== 0) {
+      throw new C99CodegenError(
+        "C_COMPILE_FAILED",
+        `原生 C99 编译失败（exit=${compRes.status}，源保留于 ${srcPath}）：\n${compRes.stderr || compRes.stdout}`,
+      );
+    }
+    objPaths.push(objPath);
+  }
+
+  const linkArgs = [
     ...cflags,
-    "-DJENNY_RT_USE_BUILD_CFG=1",
-    `-I${workDir}`,
-    `-I${RUNTIME_C99_DIR}`,
-    cPath,
+    ...objPaths,
     rt.libPath,
     ...linkFlags,
     "-o",
     binaryPath,
   ];
 
-  const ccRes = spawnSync(toolchain.cc, ccArgs, { encoding: "utf8" });
-  if (shouldCleanWorkDir && ccRes.status === 0) {
+  const linkRes = spawnSync(toolchain.cc, linkArgs, { encoding: "utf8" });
+  if (shouldCleanWorkDir && linkRes.status === 0) {
     rmSync(workDir, { recursive: true, force: true });
   }
-  if (ccRes.status !== 0) {
+  if (linkRes.status !== 0) {
     throw new C99CodegenError(
       "C_COMPILE_FAILED",
-      `原生 C99 编译失败（exit=${ccRes.status}，源保留于 ${cPath}）：\n${ccRes.stderr || ccRes.stdout}`,
+      `原生 C99 链接失败（exit=${linkRes.status}，源保留于 ${workDir}）：\n${linkRes.stderr || linkRes.stdout}`,
     );
   }
 
@@ -313,7 +380,7 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
     emittedDir,
     rtCacheHit: rt.cacheHit,
     rtLibPath: rt.libPath,
-    ccCommand: [toolchain.cc, ...ccArgs].join(" "),
+    ccCommand: [toolchain.cc, ...linkArgs].join(" "),
     compileMs: Date.now() - t0,
   };
 }
@@ -323,6 +390,9 @@ export function runC99Binary(binaryPath: string, opts: C99RunOptions = {}): C99R
   const env: NodeJS.ProcessEnv = { ...process.env, ...(opts.env ?? {}) };
   if (opts.auditAlloc) {
     env.JENNY_RT_AUDIT_ALLOC = "1";
+  }
+  if (opts.goldenOutPath !== undefined && opts.goldenOutPath !== null && opts.goldenOutPath !== "") {
+    env.JENNY_GOLDEN_OUT = resolve(opts.goldenOutPath);
   }
   const res = spawnSync(binaryPath, [], {
     encoding: "utf8",

@@ -1,0 +1,1041 @@
+// ============================================================================
+// tests/c99/domains_modules_tests —— C99-2b 四类高级同步存储域、多模块 .h 防火墙与 D79/D138 端到端回归
+//
+// 覆盖：
+//   - D01：RT-05 new stack（函数级 + 循环级两级水位回拨、continue/break/早退/?/故障拆栈、非平凡元素、BAD_LENGTH、ZST）
+//   - D02：RT-06 BumpArena / arena（安全轨 get/get_mut/get_opt/set、ArenaError、pending=1 延迟释放、@safe 直访与故障、
+//          for KR 守卫、PlaceCall、C15 规范化、ZST 1B 步长）
+//   - D03：RT-07 handle / borrow / rcheck（owner/weak/C15/is_borrowed、Deferred 延迟析构与 --strict-handles、
+//          PlaceCall、rcheck 写前断言与故障拆栈）
+//   - D04：RT-08 双模式 GC cyclic（强环回收、gc(weak)、gc dyn 6 槽虚表与向下转型、gc fn 闭包、KA/KB 写冲突、
+//          五类复合根、B3 K7 拆域续做、--gc-audit=stress）
+//   - D05：RT-08 rc_only Debug/Release 与 forbid/无 GC 符号物理裁剪门禁（nm 零残留）+ main 零 reopen 符号门禁
+//   - D06：--golden-events NDJSON 契约校验（golden_stream.ts）与 jrt 双向等价比对
+//   - D07：多模块 Tapestry.toml + .jni → .h 增量头文件防火墙 + 同名私有函数 static 跨 TU 隔离
+//   - D08：benchmarks/seed_10 全部 10 项（64 位 + 32 位 + Linux ASan/UBSan + live_allocs=0）
+//   - D09：library/std/math 与 library/std/mem（C99 vs jrt 双向一致）
+//   - D10：D79 / D138 结构体记录模式（E0319-P4/P7、嵌套/own/空 {}、struct R vs enum E{R}、FC-10 / FC-11）
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  buildC99Binary,
+  C99CodegenError,
+  generateC99Program,
+  probeHost32BitSupport,
+  runC99Binary,
+  runC99BlueprintTests,
+  type C99CodegenOptions,
+  type C99RunResult,
+} from "../../src/backend/c99/index.ts";
+import { load, parseSource } from "../../src/backend/js/run.ts";
+import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { runJennySync } from "../../src/jenny_cli.ts";
+import { validateGoldenEvent, validateGoldenHeader } from "../../runtime/golden_stream.ts";
+
+const __here = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__here, "../../..");
+
+interface CaseOutcome {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+function captureCli(args: readonly string[]): { readonly code: number; readonly stdout: string; readonly stderr: string } {
+  const outChunks: string[] = [];
+  const errChunks: string[] = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  const origOutWrite = process.stdout.write.bind(process.stdout);
+  const origErrWrite = process.stderr.write.bind(process.stderr);
+  console.log = (...a: unknown[]) => { outChunks.push(`${a.map(String).join(" ")}\n`); };
+  console.error = (...a: unknown[]) => { errChunks.push(`${a.map(String).join(" ")}\n`); };
+  (process.stdout as { write: typeof process.stdout.write }).write = ((chunk: string | Uint8Array) => {
+    outChunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as typeof process.stdout.write;
+  (process.stderr as { write: typeof process.stderr.write }).write = ((chunk: string | Uint8Array) => {
+    errChunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const code = runJennySync(args);
+    return { code, stdout: outChunks.join(""), stderr: errChunks.join("") };
+  } finally {
+    console.log = origLog;
+    console.error = origErr;
+    (process.stdout as { write: typeof process.stdout.write }).write = origOutWrite;
+    (process.stderr as { write: typeof process.stderr.write }).write = origErrWrite;
+  }
+}
+
+function listBinarySymbols(binPath: string): string {
+  const nm = spawnSync("nm", ["-gU", binPath], { encoding: "utf8" });
+  const all = spawnSync("nm", [binPath], { encoding: "utf8" });
+  if (all.status === 0) return all.stdout;
+  if (nm.status === 0) return nm.stdout;
+  throw new Error(`nm 执行失败：${all.stderr || nm.stderr}`);
+}
+
+function checkAndBuildRun(
+  workDir: string,
+  cacheDir: string,
+  entryFile: string,
+  opts: {
+    readonly codegen?: C99CodegenOptions;
+    readonly targetPtrBytes?: 4 | 8;
+    readonly release?: boolean;
+    readonly sanitize?: readonly string[];
+    readonly emitCDir?: string | null;
+    readonly goldenOutPath?: string | null;
+    readonly expectCheckErrors?: boolean;
+    readonly keepBinary?: boolean;
+  } = {},
+): { readonly binaryPath: string; readonly run: C99RunResult; readonly gen: ReturnType<typeof generateC99Program> } {
+  const gcPolicy = opts.codegen?.gcPolicy ?? "cyclic";
+  const prepared = prepareCheckedCoreProgram(entryFile, {
+    gcOpts: { gcPolicy },
+    targetPtrBytes: opts.targetPtrBytes ?? 8,
+  });
+  if (!opts.expectCheckErrors) {
+    const diags = prepared.checks.flatMap((c) => [
+      ...c.current.segs.flatMap((s) => s.diagnostics.filter((d) => !d.code?.startsWith("W"))),
+      ...c.paired.map((p) => p.diag).filter((d) => !d.code?.startsWith("W")),
+    ]);
+    assert.equal(
+      prepared.totalErrors,
+      0,
+      `正例 ${entryFile} 必须零前端错误，实得：${diags.map((d) => `${d.code ?? "PARSE"}@${d.span.startLine}:${d.message}`).join(" | ")}`,
+    );
+  }
+  const auditAlloc = opts.codegen?.auditAlloc ?? !opts.release;
+  const gen = generateC99Program(
+    {
+      files: prepared.coreFiles,
+      blueprintFiles: prepared.blueprintFiles,
+      entryBlueprintFiles: prepared.entryBlueprintFiles,
+      entryFile,
+      targetPtrBytes: opts.targetPtrBytes ?? 8,
+    },
+    {
+      auditAlloc,
+      release: opts.release,
+      ...opts.codegen,
+    },
+  );
+  const outPath = join(workDir, `bin_${Date.now()}_${Math.floor(Math.random() * 1e6)}`);
+  const build = buildC99Binary(gen, {
+    outputPath: outPath,
+    cacheDir,
+    release: opts.release,
+    sanitize: opts.sanitize,
+    emitCDir: opts.emitCDir ?? null,
+  });
+  const run = runC99Binary(build.binaryPath, {
+    auditAlloc,
+    goldenOutPath: opts.goldenOutPath ?? null,
+  });
+  if (!opts.keepBinary) {
+    rmSync(build.binaryPath, { force: true });
+  }
+  return { binaryPath: build.binaryPath, run, gen };
+}
+
+export function runC99DomainsModulesTests(quiet = false): {
+  readonly passed: number;
+  readonly failed: number;
+  readonly total: number;
+  readonly outcomes: readonly CaseOutcome[];
+} {
+  const outcomes: CaseOutcome[] = [];
+  const rootTmp = mkdtempSync(join(tmpdir(), "jenny-c99-2b-"));
+  const sharedCache = join(rootTmp, "rt-cache");
+
+  const runCase = (name: string, fn: () => void): void => {
+    try {
+      fn();
+      outcomes.push({ name, ok: true, detail: "" });
+      if (!quiet) console.log(`  PASS ${name}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.stack ?? err.message : String(err);
+      outcomes.push({ name, ok: false, detail: msg });
+      if (!quiet) console.error(`  FAIL ${name}\n${msg}`);
+    }
+  };
+
+  try {
+    // -----------------------------------------------------------------------
+    // D01：RT-05 new stack 两级水位回拨（函数级 + 循环级）、非平凡元素、早退/?/故障拆栈与 ZST
+    // -----------------------------------------------------------------------
+    runCase("D01_rt05_new_stack_two_level_restore_and_faults", () => {
+      const dir = mkdtempSync(join(rootTmp, "d01-"));
+      const jn = join(dir, "stack_ok.jn");
+      writeFileSync(
+        jn,
+        [
+          "error E { Stop }",
+          "struct Empty {}",
+          "",
+          "fn sum_stack(n: isize) -> i64 {",
+          "  val buf: mut []i64 = new stack [n]i64 { fill: 3 }",
+          "  if n == 2 { return 6 }",
+          "  var acc: i64 = 0",
+          "  for i in 0..n {",
+          "    buf[i] = buf[i] + i",
+          "    acc += buf[i]",
+          "  }",
+          "  return acc",
+          "}",
+          "",
+          "fn loop_restore() -> i64 {",
+          "  var total: i64 = 0",
+          "  var i: isize = 0",
+          "  while i < 6500 {",
+          "    val tmp: mut []u8 = new stack [4096]u8 { fill: 1 }",
+          "    i += 1",
+          "    if i % 3 == 0 { continue }",
+          "    total += tmp[0].as<i64>()",
+          "    if i == 6000 { break }",
+          "  }",
+          "  for j in 0..6000 {",
+          "    val b: mut []u8 = new stack [4096]u8 { fill: 2 }",
+          "    if j == 5000 { break }",
+          "    total += b[4095].as<i64>()",
+          "  }",
+          "  return total",
+          "}",
+          "",
+          "fn fail_step(k: i64) -> i64 ! E {",
+          "  if k < 0 { raise E.Stop }",
+          "  return k * 10",
+          "}",
+          "",
+          "fn early_prop_and_local_drop(flag: bool) -> i64 ! E {",
+          "  val tag: String = String.from_str(\"keep-clean\")",
+          "  val buf: mut []i64 = new stack [4]i64 { fill: 5 }",
+          "  buf[1] = fail_step(if flag { -1 } else { 7 })?",
+          "  return buf[0] + buf[1] + tag.len()",
+          "}",
+          "",
+          "fn zst_stack() -> isize {",
+          "  val zs: mut []Empty = new stack [8]Empty { fill: Empty {} }",
+          "  return zs.len()",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  assert(sum_stack(2) == 6)",
+          "  assert(sum_stack(5) == 25)",
+          "  val lt: i64 = loop_restore()",
+          "  assert(lt > 3000)",
+          "  val okVal: i64 = early_prop_and_local_drop(false) catch { -1 }",
+          "  assert(okVal == 85)",
+          "  val errVal: i64 = early_prop_and_local_drop(true) catch { -99 }",
+          "  assert(errVal == -99)",
+          "  assert(zst_stack() == 8)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run } = checkAndBuildRun(dir, sharedCache, jn);
+      assert.equal(run.exitCode, 0, `D01 正例失败：stderr=${run.stderr}`);
+      assert.equal(run.auditLiveAllocs, 0, "D01 存在内存泄漏");
+
+      // 故障场景：负长度 BAD_LENGTH 与越界 INDEX_OUT_OF_BOUNDS 经 --all 隔离捕获且零泄漏
+      const jnFault = join(dir, "stack_fault.jn");
+      writeFileSync(
+        jnFault,
+        [
+          "fn bad_len() -> i64 {",
+          "  val n: isize = -3",
+          "  val b: mut []i64 = new stack [n]i64 { fill: 0 }",
+          "  return b.len()",
+          "}",
+          "fn oob_unwind() -> i64 {",
+          "  val s: String = String.from_str(\"abc\")",
+          "  val bs: mut []i64 = new stack [3]i64 { fill: 7 }",
+          "  return bs[9] + s.len()",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run: rf } = checkAndBuildRun(dir, sharedCache, jnFault, {
+        codegen: { entryMode: { kind: "all_fns" } },
+      });
+      assert.ok(rf.stdout.includes("bad_len => fault(BAD_LENGTH)"), `应触发 BAD_LENGTH，实得：\n${rf.stdout}`);
+      assert.ok(rf.stdout.includes("oob_unwind => fault(INDEX_OUT_OF_BOUNDS)"), `应触发 INDEX_OUT_OF_BOUNDS，实得：\n${rf.stdout}`);
+      assert.equal(rf.auditLiveAllocs, 0, "D01 故障拆栈不应泄漏 String");
+    });
+
+    // -----------------------------------------------------------------------
+    // D02：RT-06 BumpArena / arena 全路径（安全轨、pending=1、@safe、for、PlaceCall、C15、ZST）
+    // -----------------------------------------------------------------------
+    runCase("D02_rt06_arena_safe_tracks_for_placecall_and_zst", () => {
+      const dir = mkdtempSync(join(rootTmp, "d02-"));
+      const jn = join(dir, "arena_ok.jn");
+      writeFileSync(
+        jn,
+        [
+          "struct Node { pub v: i64 }",
+          "impl Node {",
+          "  pub fn bump(mut self, d: i64) -> i64",
+          "    ensures self.v == old(self.v) + d",
+          "  {",
+          "    self.v += d",
+          "    return self.v",
+          "  }",
+          "}",
+          "struct Empty {}",
+          "",
+          "@safe(\"verified live arena in same function\")",
+          "fn direct_rw(p: arena(mut) Node) -> i64 {",
+          "  p.v = p.v + 5",
+          "  return p.v",
+          "}",
+          "",
+          "@safe(\"verified live arena slice and str for KR iteration\")",
+          "fn sum_arena_for(sub: arena(mut) []i64, asub: arena str) -> i64 {",
+          "  var sum: i64 = 0",
+          "  for x in sub { sum += x }",
+          "  var chars: i64 = 0",
+          "  for _ in asub { chars += 1 }",
+          "  return sum * 10 + chars",
+          "}",
+          "",
+          "fn try_arena_mut_v(p: arena(mut) Node) -> i64 ! ArenaError {",
+          "  return p.get_mut()?.v",
+          "}",
+          "fn try_arena_get_v(p: arena(mut) Node) -> i64 ! ArenaError {",
+          "  return p.get()?.v",
+          "}",
+          "fn relock_arena(mut a: BumpArena) -> void {",
+          "  a = BumpArena.new(64)",
+          "}",
+          "",
+          "fn arena_basic() -> i64 ! ArenaError {",
+          "  var a: BumpArena = BumpArena.new(256)",
+          "  val p: arena(mut) Node = new arena(a) Node { v: 10 }",
+          "  assert(p != null)",
+          "  p.get_mut()?.v = 20",
+          "  val afterBump: i64 = p.get_mut()?.bump(7)",
+          "  assert(afterBump == 27)",
+          "  p.set(Node { v: 30 })?",
+          "  assert(direct_rw(p) == 35)",
+          "",
+          "  // 读借用存活期间尝试 get_mut 报 ArenaError.Borrowed",
+          "  var sawBorrowed: bool = false",
+          "  if true {",
+          "    val rd: Node = p.get()?",
+          "    assert(rd.v == 35)",
+          "    val conflict: i64 = try_arena_mut_v(p) catch e {",
+          "      if e is ArenaError.Borrowed { sawBorrowed = true }",
+          "      -1",
+          "    }",
+          "    assert(conflict == -1 && sawBorrowed)",
+          "  }",
+          "",
+          "  // 切片与字符串 + range 切片 + for KR 迭代 + PlaceCall + ZST 1B 步长",
+          "  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 1)",
+          "  s.get_mut()?[2] = 99",
+          "  val sub: arena(mut) []i64 = s[1..4]",
+          "  assert(sub.len() == 3)",
+          "  val astr: arena str = a.alloc_str(\"hello-arena\")",
+          "  val asub: arena str = astr[0..5]",
+          "  val sumAndChars: i64 = sum_arena_for(sub, asub)",
+          "  assert(sumAndChars == 1015)",
+          "  if true {",
+          "    val sv: str = asub.get()?",
+          "    assert(sv == \"hello\")",
+          "  }",
+          "",
+          "  val zs: arena(mut) []Empty = a.alloc_slice_fill(3, Empty {})",
+          "  assert(zs.len() == 3)",
+          "  assert(zs.at(0) != zs.at(1))",
+          "",
+          "  // pending=1 延迟释放：借用存活期间覆盖 a，旧域延后到读者离开才释放",
+          "  val p2: arena(mut) Node = new arena(a) Node { v: 77 }",
+          "  if true {",
+          "    val g: Node = p2.get()?",
+          "    relock_arena(mut a)",
+          "    assert(g.v == 77)",
+          "  }",
+          "  // 旧域已释放：C15 规范化 p2 == null，get_opt() == null，get() 返回 ArenaError.Invalid",
+          "  assert(p2 == null)",
+          "  assert(p2.get_opt() == null)",
+          "  var sawInvalid: bool = false",
+          "  val _r: i64 = try_arena_get_v(p2) catch e {",
+          "    if e is ArenaError.Invalid { sawInvalid = true }",
+          "    0",
+          "  }",
+          "  assert(sawInvalid)",
+          "  return sumAndChars",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  val v: i64 = arena_basic() catch { -1 }",
+          "  assert(v == 1015)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run } = checkAndBuildRun(dir, sharedCache, jn);
+      assert.equal(run.exitCode, 0, `D02 正例失败：stderr=${run.stderr}`);
+      assert.equal(run.auditLiveAllocs, 0, "D02 存在内存泄漏");
+
+      // @safe 故障场景：ARENA_STALE_ACCESS 与 RUNTIME_BORROW_VIOLATION
+      const jnFault = join(dir, "arena_fault.jn");
+      writeFileSync(
+        jnFault,
+        [
+          "struct Node { pub v: i64 }",
+          "@safe(\"intentional stale test\")",
+          "fn stale_access() -> i64 {",
+          "  var a: BumpArena = BumpArena.new(64)",
+          "  val p: arena(mut) Node = new arena(a) Node { v: 1 }",
+          "  drop a",
+          "  return p.v",
+          "}",
+          "@safe(\"intentional borrow violation test\")",
+          "fn safe_write_conflict() -> i64 ! ArenaError {",
+          "  val a: BumpArena = BumpArena.new(64)",
+          "  val p: arena(mut) Node = new arena(a) Node { v: 1 }",
+          "  val rd: Node = p.get()?",
+          "  p.v = 99",
+          "  return rd.v",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run: rf } = checkAndBuildRun(dir, sharedCache, jnFault, {
+        codegen: { entryMode: { kind: "all_fns" } },
+      });
+      assert.ok(rf.stdout.includes("stale_access => fault(ARENA_STALE_ACCESS)"), `应报 ARENA_STALE_ACCESS，实得：\n${rf.stdout}`);
+      assert.ok(rf.stdout.includes("safe_write_conflict => fault(RUNTIME_BORROW_VIOLATION)"), `应报 RUNTIME_BORROW_VIOLATION，实得：\n${rf.stdout}`);
+      assert.equal(rf.auditLiveAllocs, 0, "D02 故障后不应泄漏");
+    });
+
+    // -----------------------------------------------------------------------
+    // D03：RT-07 handle(own) / handle / borrow / Deferred / --strict-handles / rcheck
+    // -----------------------------------------------------------------------
+    runCase("D03_rt07_handle_borrow_deferred_strict_and_rcheck", () => {
+      const dir = mkdtempSync(join(rootTmp, "d03-"));
+      const jn = join(dir, "handle_ok.jn");
+      writeFileSync(
+        jn,
+        [
+          "struct Item { pub v: i64, pub label: String }",
+          "fn bump_via_weak(w: handle Item) -> void ! HandleError {",
+          "  w.get_mut()?.v += 5",
+          "}",
+          "fn try_h_mut_v(w: handle Item) -> i64 ! HandleError {",
+          "  return w.get_mut()?.v",
+          "}",
+          "fn try_h_get_v(w: handle Item) -> i64 ! HandleError {",
+          "  return w.get()?.v",
+          "}",
+          "fn handle_flow() -> i64 ! HandleError {",
+          "  val o: handle(own) Item = new handle Item { v: 10, label: String.from_str(\"ok\") }",
+          "  val w: handle Item = o.weak()",
+          "  assert(w != null)",
+          "  assert(!o.is_borrowed())",
+          "  if true {",
+          "    val g1: borrow Item = o.get()?",
+          "    val g2: borrow Item = w.get()?",
+          "    assert(o.is_borrowed() && g1.v == 10 && g2.v == 10)",
+          "    var sawBor: bool = false",
+          "    val _c: i64 = try_h_mut_v(w) catch e {",
+          "      if e is HandleError.Borrowed { sawBor = true }",
+          "      -1",
+          "    }",
+          "    assert(sawBor)",
+          "  }",
+          "  assert(!o.is_borrowed())",
+          "  bump_via_weak(w)?",
+          "  *o.get_mut()? = Item { v: 42, label: String.from_str(\"new\") }",
+          "  val got: i64 = w.get()?.v",
+          "  assert(got == 42)",
+          "  drop o",
+          "  // 主柄释放后 C15 规范化：w == null，get() 返回 HandleError.Invalid",
+          "  assert(w == null)",
+          "  var sawInv: bool = false",
+          "  val _i: i64 = try_h_get_v(w) catch e {",
+          "    if e is HandleError.Invalid { sawInv = true }",
+          "    -1",
+          "  }",
+          "  assert(sawInv)",
+          "  return got",
+          "}",
+          "",
+          "fn rcheck_ok() -> i64 {",
+          "  var v: Vec<i64> = Vec.new()",
+          "  v.push(10)",
+          "  v.push(20)",
+          "  var out: i64 = 0",
+          "  rcheck (v) {",
+          "    val x: i64 = v[0]",
+          "    out = x + v[1]",
+          "  }",
+          "  v.push(30)",
+          "  return out + v[2]",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  val r: i64 = handle_flow() catch { -1 }",
+          "  assert(r == 42)",
+          "  assert(rcheck_ok() == 60)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run } = checkAndBuildRun(dir, sharedCache, jn);
+      assert.equal(run.exitCode, 0, `D03 正例失败：stderr=${run.stderr}`);
+      assert.equal(run.auditLiveAllocs, 0, "D03 存在内存泄漏");
+
+      // Deferred drop：经弱柄借用期间销毁主柄，非严格模式正常回收；--strict-handles 模式报 HANDLE_DESTROY_WITH_LIVE_GUARD
+      const jnDef = join(dir, "handle_deferred.jn");
+      writeFileSync(
+        jnDef,
+        [
+          "struct S { pub v: i64, pub s: String }",
+          "fn run_deferred() -> i64 ! HandleError {",
+          "  val o: handle(own) S = new handle S { v: 7, s: String.from_str(\"def\") }",
+          "  val w: handle S = o.weak()",
+          "  val g: borrow S = w.get()?",
+          "  drop o",
+          "  return g.v",
+          "}",
+          "fn main() -> i64 {",
+          "  val r: i64 = run_deferred() catch { -1 }",
+          "  assert(r == 7)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run: rNonStrict } = checkAndBuildRun(dir, sharedCache, jnDef, {
+        codegen: { strictHandles: false },
+      });
+      assert.equal(rNonStrict.exitCode, 0, `Deferred 非严格应通过：stderr=${rNonStrict.stderr}`);
+      assert.equal(rNonStrict.auditLiveAllocs, 0, "Deferred 延迟释放后应零泄漏");
+
+      const { run: rStrict } = checkAndBuildRun(dir, sharedCache, jnDef, {
+        codegen: { strictHandles: true },
+      });
+      assert.notEqual(rStrict.exitCode, 0, "--strict-handles 应拦截 Deferred 析构");
+      assert.ok(rStrict.stderr.includes("HANDLE_DESTROY_WITH_LIVE_GUARD"), `应报 HANDLE_DESTROY_WITH_LIVE_GUARD，实得：${rStrict.stderr}`);
+    });
+
+    // -----------------------------------------------------------------------
+    // D04：RT-08 双模式 GC cyclic（强环、gc(weak)、gc dyn、gc fn、KA/KB、复合根、--gc-audit=stress）
+    // -----------------------------------------------------------------------
+    runCase("D04_rt08_gc_cyclic_weak_dyn_fn_guards_and_stress_audit", () => {
+      const dir = mkdtempSync(join(rootTmp, "d04-"));
+      const jn = join(dir, "gc_cyclic.jn");
+      writeFileSync(
+        jn,
+        [
+          "trait Eval { fn val_of(self) -> i64 }",
+          "struct Node { pub id: i64, pub next: gc? Node, pub label: String }",
+          "impl Eval for Node {",
+          "  fn val_of(self) -> i64 { return self.id }",
+          "}",
+          "struct BoxWithGc { pub head: gc Node }",
+          "",
+          "fn make_cycle_and_weak() -> i64 {",
+          "  var a: gc Node = new gc Node { id: 10, next: null, label: String.from_str(\"A\") }",
+          "  var b: gc Node = new gc Node { id: 20, next: null, label: String.from_str(\"B\") }",
+          "  a.next = b",
+          "  b.next = a",
+          "  val wa: gc(weak) Node = a.weak()",
+          "  assert(wa.is_alive() && wa != null)",
+          "  val up: gc? Node = wa.upgrade()",
+          "  assert(up != null)",
+          "  val sum: i64 = a.id + b.id",
+          "  // 复合根：handle(own) 与 Vec 托管强 gc",
+          "  val h: handle(own) BoxWithGc = new handle BoxWithGc { head: a }",
+          "  var v: Vec<gc Node> = Vec.new()",
+          "  v.push(own b)",
+          "  assert(v.len() == 1 && !h.is_borrowed())",
+          "  return sum",
+          "}",
+          "",
+          "fn gc_dyn_and_closure() -> i64 {",
+          "  val n: gc Node = new gc Node { id: 33, next: null, label: String.from_str(\"dyn\") }",
+          "  val d: gc dyn Eval = n",
+          "  var dc: i64 = 0",
+          "  if d is Node(inner) { dc = inner.id }",
+          "  val cb: gc fn(i64) -> i64 = new gc fn[copy n](x: i64) -> i64 {",
+          "    return n.id + x",
+          "  }",
+          "  return d.val_of() + dc + cb(9)",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  assert(make_cycle_and_weak() == 30)",
+          "  assert(gc_dyn_and_closure() == 108)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run } = checkAndBuildRun(dir, sharedCache, jn, {
+        codegen: { gcPolicy: "cyclic", auditGc: true, auditAlloc: true },
+      });
+      assert.equal(run.exitCode, 0, `D04 cyclic+--gc-audit=stress 失败：stderr=${run.stderr}`);
+      assert.equal(run.auditLiveAllocs, 0, "D04 cyclic 强环/复合根/gc dyn/gc fn 必须零泄漏");
+
+      // KA/KB 写冲突：读借用 g.v 期间经另一别名改写 g.v 触发 RUNTIME_BORROW_VIOLATION
+      const jnKb = join(dir, "gc_kb_conflict.jn");
+      writeFileSync(
+        jnKb,
+        [
+          "struct Box { pub v: i64 }",
+          "fn mutate_during_read(x: i64, b: gc Box) -> i64 {",
+          "  b.v = 99",
+          "  return x + b.v",
+          "}",
+          "fn kb_trip() -> i64 {",
+          "  val g: gc Box = new gc Box { v: 1 }",
+          "  return mutate_during_read(g.v, g)",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run: rkb } = checkAndBuildRun(dir, sharedCache, jnKb, {
+        codegen: { gcPolicy: "cyclic", entryMode: { kind: "all_fns" } },
+      });
+      assert.ok(
+        rkb.stdout.includes("kb_trip => fault(RUNTIME_BORROW_VIOLATION)"),
+        `KA/KB 写冲突应触发 RUNTIME_BORROW_VIOLATION，实得：\n${rkb.stdout}`,
+      );
+      assert.equal(rkb.auditLiveAllocs, 0, "D04 KB 冲突后不应泄漏");
+    });
+
+    // -----------------------------------------------------------------------
+    // D05：RT-08 rc_only Debug/Release 与 forbid/无 GC 符号物理裁剪门禁 + main 零 reopen 门禁
+    // -----------------------------------------------------------------------
+    runCase("D05_rt08_gc_rc_only_debug_release_and_forbid_symbol_gates", () => {
+      const dir = mkdtempSync(join(rootTmp, "d05-"));
+
+      // 1. rc_only Debug (MODE=2)：强环触发 GC_CYCLE_LEAK_DETECTED；--strict-gc-cycles 拦截非零退出
+      const jnCycle = join(dir, "rc_only_cycle.jn");
+      writeFileSync(
+        jnCycle,
+        [
+          "struct N { pub next: gc? N }",
+          "fn main() -> i64 {",
+          "  var a: gc N = new gc N { next: null }",
+          "  var b: gc N = new gc N { next: null }",
+          "  a.next = b",
+          "  b.next = a",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const { run: rRcDbg } = checkAndBuildRun(dir, sharedCache, jnCycle, {
+        codegen: { gcPolicy: "rc_only", strictGcCycles: false },
+        release: false,
+      });
+      assert.equal(rRcDbg.exitCode, 0, `rc_only Debug 非严格应拆边后正常退出：stderr=${rRcDbg.stderr}`);
+      assert.equal(rRcDbg.auditLiveAllocs, 0, "rc_only Debug 拆边清理后应零泄漏");
+
+      const { run: rRcStrict } = checkAndBuildRun(dir, sharedCache, jnCycle, {
+        codegen: { gcPolicy: "rc_only", strictGcCycles: true },
+        release: false,
+      });
+      assert.notEqual(rRcStrict.exitCode, 0, "rc_only Debug + --strict-gc-cycles 应拦截非零退出");
+      assert.ok(rRcStrict.stderr.includes("GC_CYCLE_LEAK_DETECTED"), `应报 GC_CYCLE_LEAK_DETECTED，实得：${rRcStrict.stderr}`);
+
+      // 2. rc_only Release (MODE=1)：符号表零 shadow/comp/collect/audit 符号
+      const jnAcyclic = join(dir, "rc_only_rel.jn");
+      writeFileSync(
+        jnAcyclic,
+        [
+          "struct Leaf { pub v: i64 }",
+          "fn main() -> i64 {",
+          "  val g: gc Leaf = new gc Leaf { v: 42 }",
+          "  assert(g.v == 42)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const relRes = checkAndBuildRun(dir, sharedCache, jnAcyclic, {
+        codegen: { gcPolicy: "rc_only" },
+        release: true,
+        keepBinary: true,
+      });
+      assert.equal(relRes.run.exitCode, 0, `rc_only Release 失败：stderr=${relRes.run.stderr}`);
+      const symsMode1 = listBinarySymbols(relRes.binaryPath);
+      for (const forbidden of ["__jn_gc_shadow_push", "__jn_gc_comp_link", "__jn_gc_collect", "__jn_gc_safepoint_audit"]) {
+        assert.ok(!symsMode1.includes(forbidden), `MODE=1(rc_only Release) 不得含符号 ${forbidden}`);
+      }
+      // 确认项 1 门禁：main 二进制零 reopen 符号引用
+      for (const reopenSym of ["__jn_domain_reset_for_next_test", "__jn_handle_table_reopen", "__jn_gc_domain_reopen"]) {
+        assert.ok(!symsMode1.includes(reopenSym), `main 入口不得引用测试重开原语 ${reopenSym}`);
+      }
+      rmSync(relRes.binaryPath, { force: true });
+
+      // 3. forbid / 无 GC (MODE=0)：符号表零 __jn_gc_* 符号
+      const jnNoGc = join(dir, "no_gc.jn");
+      writeFileSync(jnNoGc, "fn main() -> i64 { assert(1 + 2 == 3); return 0 }\n", "utf8");
+      const mode0Res = checkAndBuildRun(dir, sharedCache, jnNoGc, {
+        codegen: { gcPolicy: "forbid" },
+        release: true,
+        keepBinary: true,
+      });
+      assert.equal(mode0Res.run.exitCode, 0);
+      const symsMode0 = listBinarySymbols(mode0Res.binaryPath);
+      assert.ok(!symsMode0.includes("__jn_gc_"), "MODE=0(无 GC) 二进制不得包含任何 __jn_gc_* 符号");
+      rmSync(mode0Res.binaryPath, { force: true });
+    });
+
+    // -----------------------------------------------------------------------
+    // D06：--golden-events NDJSON 契约校验（golden_stream.ts）与 jrt 双向比对
+    // -----------------------------------------------------------------------
+    runCase("D06_golden_events_ndjson_validation_and_jrt_parity", () => {
+      const dir = mkdtempSync(join(rootTmp, "d06-"));
+      const jn = join(dir, "golden.jn");
+      writeFileSync(
+        jn,
+        [
+          "struct G { pub x: i64 }",
+          "fn main() -> i64 {",
+          "  val a: gc G = new gc G { x: 11 }",
+          "  val b: gc G = a",
+          "  val c: gc G = b.clone()",
+          "  assert(a.x + b.x + c.x == 33)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const c99Out = join(dir, "c99.ndjson");
+      const jsOut = join(dir, "js.ndjson");
+      const c99Cli = captureCli([
+        "run", jn, "--backend=c99", `--cache-dir=${sharedCache}`, `--golden-events=${c99Out}`, "--gc-policy=cyclic",
+      ]);
+      assert.equal(c99Cli.code, 0, `C99 golden-events 失败：${c99Cli.stderr}`);
+      const jsCli = captureCli([
+        "run", jn, "--backend=js", "--fn", "main", `--golden-events=${jsOut}`, "--gc-policy=cyclic",
+      ]);
+      assert.equal(jsCli.code, 0, `jrt golden-events 失败：${jsCli.stderr}`);
+
+      const parseAndValidate = (path: string, tag: string): readonly Record<string, unknown>[] => {
+        const lines = readFileSync(path, "utf8").split(/\r?\n/).filter((l) => l.trim().length > 0);
+        assert.ok(lines.length >= 2, `${tag} NDJSON 至少应含头行与事件行`);
+        const hdr = validateGoldenHeader(JSON.parse(lines[0]!) as unknown);
+        assert.equal(hdr.schema_version, 1, `${tag} header schema_version 须为 1`);
+        const evs: Record<string, unknown>[] = [];
+        for (let i = 1; i < lines.length; i += 1) {
+          const ev = validateGoldenEvent(JSON.parse(lines[i]!) as unknown);
+          evs.push(ev as unknown as Record<string, unknown>);
+        }
+        return evs;
+      };
+      const c99Evs = parseAndValidate(c99Out, "c99");
+      const jsEvs = parseAndValidate(jsOut, "jrt");
+      const c99Kinds = new Set(c99Evs.map((e) => String(e.kind)));
+      const jsKinds = new Set(jsEvs.map((e) => String(e.kind)));
+      for (const reqKind of ["gc_alloc", "gc_retain", "gc_release", "gc_dead", "domain_end"]) {
+        assert.ok(c99Kinds.has(reqKind), `C99 golden 缺少事件 ${reqKind}`);
+        assert.ok(jsKinds.has(reqKind), `jrt golden 缺少事件 ${reqKind}`);
+      }
+      const c99End = c99Evs.find((e) => e.kind === "domain_end")!;
+      const jsEnd = jsEvs.find((e) => e.kind === "domain_end")!;
+      assert.equal(c99End.outcome, "pass");
+      assert.equal(jsEnd.outcome, "pass");
+      assert.equal(c99End.residualCount, 0);
+      assert.equal(jsEnd.residualCount, 0);
+    });
+
+    // -----------------------------------------------------------------------
+    // D07：多模块 Tapestry.toml + .jni → .h 防火墙 + 同名私有函数跨 TU 隔离
+    // -----------------------------------------------------------------------
+    runCase("D07_multi_module_header_firewall_tapestry_and_private_isolation", () => {
+      const dir = mkdtempSync(join(rootTmp, "d07-"));
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(
+        join(dir, "Tapestry.toml"),
+        ["[package]", "name = \"multi_demo\"", "version = \"0.1.0\"", ""].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "src", "mod_a.jni"),
+        ["```jenny_decl", "module mod_a", "pub fn sum_plus_priv(a: i64, b: i64) -> i64", "```", ""].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "src", "mod_a.jn"),
+        [
+          "module mod_a",
+          "fn priv_hidden_val() -> i64 { return 10 }",
+          "pub fn sum_plus_priv(a: i64, b: i64) -> i64 { return a + b + priv_hidden_val() }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "src", "mod_b.jni"),
+        ["```jenny_decl", "module mod_b", "pub fn mul_plus_priv(a: i64, b: i64) -> i64", "```", ""].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "src", "mod_b.jn"),
+        [
+          "module mod_b",
+          "fn priv_hidden_val() -> i64 { return 20 }",
+          "pub fn mul_plus_priv(a: i64, b: i64) -> i64 { return a * b + priv_hidden_val() }",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const mainFile = join(dir, "src", "main.jn");
+      writeFileSync(
+        mainFile,
+        [
+          "import multi_demo.mod_a",
+          "import multi_demo.mod_b.{mul_plus_priv}",
+          "fn priv_hidden_val() -> i64 { return 30 }",
+          "fn main() -> i64 {",
+          "  val r1: i64 = mod_a.sum_plus_priv(1, 2)",
+          "  val r2: i64 = mul_plus_priv(3, 4)",
+          "  assert(r1 == 13)",
+          "  assert(r2 == 32)",
+          "  assert(priv_hidden_val() == 30)",
+          "  assert(r1 + r2 + priv_hidden_val() == 75)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const emitDir = join(dir, "emitted");
+      const { run } = checkAndBuildRun(dir, sharedCache, mainFile, { emitCDir: emitDir });
+      assert.equal(run.exitCode, 0, `多模块运行失败：stderr=${run.stderr}`);
+      assert.equal(run.auditLiveAllocs, 0);
+
+      // 核对多模块 .h 防火墙与私有函数 static 隔离
+      const files = readdirSync(emitDir);
+      const hdrFiles = files.filter((f) => f.endsWith(".h"));
+      const modCFiles = files.filter((f) => f.startsWith("mod_") && f.endsWith(".c"));
+      assert.ok(hdrFiles.includes("jn_common.h") && hdrFiles.includes("jenny_build_cfg.h"), `缺少公共头：${hdrFiles.join(",")}`);
+      assert.ok(modCFiles.length >= 3, `应生成至少 3 个模块 .c 文件，实得：${modCFiles.join(",")}`);
+      for (const hf of hdrFiles) {
+        const content = readFileSync(join(emitDir, hf), "utf8");
+        assert.ok(!content.includes("priv_hidden_val"), `头文件防火墙违例：${hf} 不得泄漏私有函数 priv_hidden_val`);
+      }
+      let secretStaticCount = 0;
+      for (const cf of modCFiles) {
+        const content = readFileSync(join(emitDir, cf), "utf8");
+        if (content.includes("static int64_t") && content.includes("priv_hidden_val")) {
+          secretStaticCount += 1;
+        }
+      }
+      assert.equal(secretStaticCount, 3, `三个模块的私有 priv_hidden_val 均应以 static 隔离在各自 .c 中，实得 ${secretStaticCount}`);
+    });
+
+    // -----------------------------------------------------------------------
+    // D08：benchmarks/seed_10 全部 10 项（64 位 + 32 位 + Linux ASan/UBSan + live_allocs=0）
+    // -----------------------------------------------------------------------
+    runCase("D08_seed10_all_64bit_32bit_and_asan_ubsan", () => {
+      const seedRoot = join(REPO_ROOT, "benchmarks", "seed_10");
+      const seedDirs = readdirSync(seedRoot).filter((d) => /^B\d\d_/.test(d)).sort();
+      assert.equal(seedDirs.length, 10, `应有 10 个 seed_10 基准目录，实得 ${seedDirs.length}`);
+      const has32 = probeHost32BitSupport();
+      const isLinux = process.platform === "linux";
+
+      for (const sd of seedDirs) {
+        const dPath = join(seedRoot, sd);
+        const jniName = readdirSync(dPath).find((f) => f.endsWith(".jni"));
+        assert.ok(jniName !== undefined, `${sd} 缺少 .jni`);
+        const jniPath = join(dPath, jniName);
+
+        // 1. 64 位 Debug + alloc 审计
+        const r64 = captureCli(["test", jniPath, "--backend=c99", "--json", "--rt-audit=alloc", `--cache-dir=${sharedCache}`]);
+        assert.equal(r64.code, 0, `${sd} 64-bit 失败：${r64.stderr}`);
+        const j64 = JSON.parse(r64.stdout) as { passed: number; failed: number; auditLiveAllocs: number };
+        assert.ok(j64.passed > 0 && j64.failed === 0 && j64.auditLiveAllocs === 0, `${sd} 64-bit 结果异常：${r64.stdout}`);
+
+        // 2. 32 位原生编译与运行（仅对使用 isize 下标的 32 位兼容基准；用 i64 作数组下标的基准按 E0345 规范在 32 位前端拒检）
+        if (has32) {
+          const prep32 = prepareCheckedCoreProgram(jniPath, { targetPtrBytes: 4 });
+          if (prep32.totalErrors === 0) {
+            const r32 = captureCli(["test", jniPath, "--backend=c99", "--json", "--target-bits=32", "--rt-audit=alloc", `--cache-dir=${sharedCache}`]);
+            assert.equal(r32.code, 0, `${sd} 32-bit 失败：${r32.stderr}`);
+            const j32 = JSON.parse(r32.stdout) as { passed: number; failed: number; auditLiveAllocs: number };
+            assert.ok(j32.passed === j64.passed && j32.failed === 0 && j32.auditLiveAllocs === 0, `${sd} 32-bit 异常：${r32.stdout}`);
+          }
+        }
+
+        // 3. Linux ASan + UBSan
+        if (isLinux) {
+          const rSan = captureCli(["test", jniPath, "--backend=c99", "--json", "--sanitize=address,undefined", "--rt-audit=alloc", `--cache-dir=${sharedCache}`]);
+          assert.equal(rSan.code, 0, `${sd} ASan/UBSan 失败：${rSan.stderr}`);
+          assert.ok(!rSan.stderr.includes("AddressSanitizer") && !rSan.stderr.includes("runtime error:"), `${sd} 触发 Sanitizer：${rSan.stderr}`);
+          const jSan = JSON.parse(rSan.stdout) as { passed: number; failed: number; auditLiveAllocs: number };
+          assert.ok(jSan.passed === j64.passed && jSan.failed === 0 && jSan.auditLiveAllocs === 0, `${sd} ASan 结果异常`);
+        }
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // D09：library/std/math 与 library/std/mem（C99 vs jrt 双向等价）
+    // -----------------------------------------------------------------------
+    runCase("D09_std_math_and_std_mem_jrt_c99_parity", () => {
+      for (const rel of ["library/std/math/mod.jni", "library/std/mem/mod.jni"]) {
+        const jniPath = join(REPO_ROOT, rel);
+        const rC99 = captureCli(["test", jniPath, "--backend=c99", "--json", "--rt-audit=alloc", `--cache-dir=${sharedCache}`]);
+        assert.equal(rC99.code, 0, `${rel} C99 失败：${rC99.stderr}`);
+        const jC99 = JSON.parse(rC99.stdout) as { passed: number; failed: number; auditLiveAllocs: number };
+        assert.ok(jC99.passed > 0 && jC99.failed === 0 && jC99.auditLiveAllocs === 0, `${rel} C99 异常：${rC99.stdout}`);
+
+        const rJs = captureCli(["test", jniPath, "--backend=js"]);
+        assert.equal(rJs.code, 0, `${rel} jrt 失败：${rJs.stderr}`);
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // D10：D79 / D138 结构体记录模式（E0319-P4/P7、嵌套/own/空 {}、struct R vs enum E{R}、FC-10 / FC-11）
+    // -----------------------------------------------------------------------
+    runCase("D10_d79_d138_struct_record_patterns_jrt_and_c99_and_fc10_fc11", () => {
+      const dir = mkdtempSync(join(rootTmp, "d10-"));
+
+      // 1. E0319-P4 与 E0319-P7 在 jrt 与 C99 上均直接执行通过
+      const p4 = join(REPO_ROOT, "compiler/tests/spec_corpus/E0319/E0319-P4.jn");
+      const rJsP4 = captureCli(["run", p4, "--backend=js"]);
+      assert.equal(rJsP4.code, 0, `E0319-P4 jrt 失败：${rJsP4.stderr}`);
+      const rC99P4 = captureCli(["run", p4, "--backend=c99", `--cache-dir=${sharedCache}`]);
+      assert.equal(rC99P4.code, 0, `E0319-P4 C99 失败：${rC99P4.stderr}`);
+
+      const p7 = join(REPO_ROOT, "compiler/tests/spec_corpus/E0319/E0319-P7.jn");
+      const rJsP7 = captureCli(["run", p7, "--backend=js", "--fn", "good"]);
+      assert.equal(rJsP7.code, 0, `E0319-P7 jrt 失败：${rJsP7.stderr}`);
+      assert.ok(rJsP7.stdout.includes("good：pass"), `E0319-P7 jrt 应通过：${rJsP7.stdout}`);
+      const rC99P7 = captureCli(["run", p7, "--backend=c99", "--fn", "good", `--cache-dir=${sharedCache}`]);
+      assert.equal(rC99P7.code, 0, `E0319-P7 C99 失败：${rC99P7.stderr}`);
+
+      // 2. 嵌套记录模式、own 移动绑定、空 {} 记录模式、泛型结构体记录模式（jrt + C99 双向一致）
+      const jnRec = join(dir, "rec_pats.jn");
+      writeFileSync(
+        jnRec,
+        [
+          "enum Shape { Unit, Rect { w: i64, h: i64 } }",
+          "struct Inner { pub msg: String, pub n: i64 }",
+          "struct Box<T> { pub item: T, pub tag: i64 }",
+          "fn test_all() -> i64 {",
+          "  val s: Shape = Shape.Unit",
+          "  val okE: i64 = match s {",
+          "    Shape.Unit -> 1",
+          "    Shape.Rect { w, h } -> w + h",
+          "  }",
+          "  val b: Box<Inner> = Box { item: Inner { msg: String.from_str(\"abc\"), n: 7 }, tag: 5 }",
+          "  val res: i64 = match b {",
+          "    Box { item: Inner { own msg, n: 7 }, tag } -> msg.len() + tag",
+          "    _ -> -1",
+          "  }",
+          "  return okE * 100 + res",
+          "}",
+          "fn main() -> i64 {",
+          "  assert(test_all() == 108)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const rJsRec = captureCli(["run", jnRec, "--backend=js"]);
+      assert.equal(rJsRec.code, 0, `D10 jrt 记录模式失败：${rJsRec.stderr}`);
+      const { run: rC99Rec } = checkAndBuildRun(dir, sharedCache, jnRec);
+      assert.equal(rC99Rec.exitCode, 0, `D10 C99 记录模式失败：${rC99Rec.stderr}`);
+      assert.equal(rC99Rec.auditLiveAllocs, 0);
+
+      // 3. struct R 与 enum E { R { other: i64 } } 同名冲突：gen.ts 必须优先识别为结构体记录模式（锁死 M5！）
+      const clashSrc = [
+        "struct R { pub tag: i64 }",
+        "enum E { R { other: i64 } }",
+        "fn main() -> i64 {",
+        "  val r: R = R { tag: 77 }",
+        "  return match r { R { tag } -> tag }",
+        "}",
+        "",
+      ].join("\n");
+      const parsedClash = parseSource(clashSrc, "clash.jn");
+      assert.equal(parsedClash.parseErrors.length, 0);
+      const ldClash = load(parsedClash.inputs);
+      const clashRet = ldClash.fns.main!();
+      assert.ok(
+        clashRet !== null && typeof clashRet === "object" && "v" in clashRet && (clashRet as { v: unknown }).v === 77n,
+        `struct R 与 enum E { R } 冲突时必须优先按结构体记录模式解析，实得：${JSON.stringify(clashRet, (_, v) => (typeof v === "bigint" ? v.toString() : v))}`,
+      );
+
+      // 4. FC-11 锁死：jrt.ts case "record" 访问不存在字段必须抛 TypeConfusion 而非返回 undefined
+      // 5. FC-10 锁死：C99 emit_pat.ts 结构体记录模式遇到缺失字段必须抛 C99CodegenError("PAT_FIELD_MISSING")
+      const badPatSrc = [
+        "struct P { pub a: i64 }",
+        "fn main() -> i64 {",
+        "  val p: P = P { a: 1 }",
+        "  return match p {",
+        "    P { missing_field } -> 0",
+        "    _ -> 1",
+        "  }",
+        "}",
+        "",
+      ].join("\n");
+      const parsedBad = parseSource(badPatSrc, "bad_pat.jn");
+      assert.equal(parsedBad.parseErrors.length, 0);
+      const ldBad = load(parsedBad.inputs);
+      assert.throws(
+        () => ldBad.fns.main!(),
+        (err: unknown) => err instanceof Error && (err.name === "TypeConfusion" || err.message.includes("没有字段")),
+        "jrt.ts case record 遇到缺失字段必须抛 TypeConfusion（FC-11）",
+      );
+
+      const fBad = join(dir, "bad_pat.jn");
+      writeFileSync(fBad, badPatSrc, "utf8");
+      const prepBad = prepareCheckedCoreProgram(fBad, { gcOpts: { gcPolicy: "cyclic" } });
+      assert.throws(
+        () => generateC99Program({ files: prepBad.coreFiles, blueprintFiles: prepBad.blueprintFiles, entryFile: fBad }),
+        (err: unknown) => err instanceof C99CodegenError && err.code === "PAT_FIELD_MISSING",
+        "C99 emit_pat.ts 记录模式缺失字段必须抛 C99CodegenError(PAT_FIELD_MISSING)（FC-10）",
+      );
+    });
+  } finally {
+    rmSync(rootTmp, { recursive: true, force: true });
+  }
+
+  const passed = outcomes.filter((o) => o.ok).length;
+  const failed = outcomes.filter((o) => !o.ok).length;
+  if (!quiet) {
+    console.log(`=== C99-2b Domains & Modules：${passed} / ${outcomes.length} 通过，${failed} 失败 ===`);
+  }
+  return { passed, failed, total: outcomes.length, outcomes };
+}
+
+const isDirectRun =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  const res = runC99DomainsModulesTests(false);
+  if (res.failed > 0) process.exit(1);
+}

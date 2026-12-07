@@ -1423,6 +1423,43 @@ static int emit_golden_stream_scenario(void) {
 }
 #endif
 
+static void test_gc_domain_reopen_protocol(void) {
+    __jn_rt_core_reset_for_test();
+    __jn_gc_domain_shutdown_for_test();
+    __jn_handle_and_rcheck_shutdown_for_test();
+    __jn_gc_register_type_table(g_test_types, (uint32_t)(sizeof(g_test_types) / sizeof(g_test_types[0])));
+
+    /* 未 closed 直接 reopen 必须触发 fatal */
+    JN_EXPECT_FATAL_FAULT(JN_FAULT_CONTRACT_VIOLATION, {
+        __jn_gc_domain_reopen("reopen_gc.jn:1:1");
+    });
+
+    /* 第一轮分配 -> 拆除 -> reopen -> 第二轮分配 -> 再拆除 */
+    gc_node_t* n1 = alloc_node(TY_NODE, 11, "reopen_gc.jn:2:1");
+    __jn_gc_release(n1, "reopen_gc.jn:3:1");
+    jn_gc_domain_end_report_t rep1;
+    __jn_gc_domain_teardown("reopen_gc.jn:4:1", &rep1);
+    JN_TEST_ASSERT(rep1.outcome == JN_GOLDEN_OUTCOME_PASS);
+
+    __jn_gc_domain_reopen("reopen_gc.jn:5:1");
+    __jn_handle_table_reopen("reopen_gc.jn:5:2");
+    __jn_domain_reset_for_next_test(false, false);
+
+    gc_node_t* n2 = alloc_node(TY_NODE, 22, "reopen_gc.jn:6:1");
+    JN_TEST_ASSERT(n2->val == 22);
+    __jn_gc_release(n2, "reopen_gc.jn:7:1");
+    jn_gc_domain_end_report_t rep2;
+    __jn_gc_domain_teardown("reopen_gc.jn:8:1", &rep2);
+    JN_TEST_ASSERT(rep2.outcome == JN_GOLDEN_OUTCOME_PASS);
+    JN_TEST_ASSERT(rep2.residual_count == 0u);
+
+    __jn_gc_domain_reopen("reopen_gc.jn:9:1");
+    __jn_handle_table_reopen("reopen_gc.jn:9:2");
+    __jn_gc_domain_shutdown_for_test();
+    __jn_handle_and_rcheck_shutdown_for_test();
+    __jn_rt_core_reset_for_test();
+}
+
 int main(int argc, char** argv) {
 #if JENNY_RT_GOLDEN_STREAM
     if (argc >= 2 && strcmp(argv[1], "--emit-golden") == 0) {
@@ -1437,6 +1474,7 @@ int main(int argc, char** argv) {
     JN_RUN_TEST(test_gc_common_destroy_queue_d332);
     JN_RUN_TEST(test_gc_common_weak_c15_and_aba);
     JN_RUN_TEST(test_gc_common_ka_kb_guards);
+    JN_RUN_TEST(test_gc_domain_reopen_protocol);
 
 #if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC
     JN_RUN_TEST(test_gc_cyclic_cycles_and_two_pass_sweep);

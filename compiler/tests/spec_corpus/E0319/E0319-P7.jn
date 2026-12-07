@@ -3,7 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M3
-// exec: skip 结构体字段模式的 is 测试 jrt 尚不能执行（gen 报“变体 R 没有字段 a”，起点既有缺口，见任务日志）；本条只验检查器零诊断
+// exec: driver viaDyn 的 dyn 形参驱动合成不出实参；good() 已直接执行通过
 
 trait Show { fn show(self) -> i64 }
 struct R { a: i64 }

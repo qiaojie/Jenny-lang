@@ -20,8 +20,9 @@ import {
   emitErrorRegistryAndHelpers,
   emitMonoFnFwdDecls,
   emitStaticStringPool,
-  renderRuntimePrelude,
 } from "./emit_decl.ts";
+import { emitGcTypeTableDef, ensureGcTraceAndDetachFns } from "./emit_gc.ts";
+import { assembleMultiModuleOutputs } from "./emit_modules.ts";
 import { emitAllMonoFnDefs, emitEntryPoint } from "./emit_stmt.ts";
 import type {
   C99BuildOptions,
@@ -41,6 +42,8 @@ export {
   type C99CodegenInput,
   type C99CodegenOptions,
   type C99CodegenResult,
+  type C99EmittedHeader,
+  type C99EmittedUnit,
   type C99EntryMode,
   type C99GeneratedTestInfo,
   type C99RunOptions,
@@ -79,41 +82,27 @@ export function generateC99Program(input: C99CodegenInput, opts: C99CodegenOptio
   emitAllMonoFnDefs(ctx);
   emitEntryPoint(ctx);
 
-  // 2. 发射全部拓扑排序 typedef、.rodata 静态串池、错误注册表与 6 槽虚表
+  // 2. 发射错误注册表、6 槽虚表（MODE >= 2 先补齐 GC trace/detach 钩子）、GC 类型表、拓扑 typedef 与 .rodata 静态串池
   emitErrorRegistryAndHelpers(ctx);
+  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE >= 2) {
+    for (const vt of ctx.mono.vtables) {
+      if (vt.concreteType !== undefined && (vt.needsTraceFn || vt.needsDetachFn)) {
+        ensureGcTraceAndDetachFns(ctx, vt.concreteType);
+      }
+    }
+  }
   emitAllVTables(ctx);
+  emitGcTypeTableDef(ctx);
   emitAllTypeDefs(ctx);
   emitStaticStringPool(ctx);
 
-  // 3. 渲染前导与 C11 源码（确保 typedefs 中的结构体早于 helpers/vtables/defs）
-  const prelude = renderRuntimePrelude(ctx);
-  const sections: string[] = [
-    prelude,
-    `/* ==== 1. Monomorphized Layout & Frame Typedefs ==== */`,
-    ...ctx.bufTypedefs,
-    ``,
-    `/* ==== 2. Static UTF-8 String Pool (.rodata) ==== */`,
-    ...ctx.bufRodata,
-    ``,
-    `/* ==== 3. Forward Declarations ==== */`,
-    ...ctx.bufFwdDecls,
-    ``,
-    `/* ==== 4. Derived Drop / Eq / Ord / Hash / Clone / Default / Container Helpers ==== */`,
-    ...ctx.bufHelpers,
-    ``,
-    `/* ==== 5. Error Registry & 6-Slot VTables ==== */`,
-    ...ctx.bufVtables,
-    ``,
-    `/* ==== 6. Monomorphized Function & Closure Definitions ==== */`,
-    ...ctx.bufDefs,
-    ``,
-    `/* ==== 7. Entry Point ==== */`,
-    ...ctx.bufEntry,
-    ``,
-  ];
+  // 3. 多模块 .h 防火墙与多 TU 组装（附向后兼容 cSource 聚合视图）
+  const assembled = assembleMultiModuleOutputs(ctx);
 
   return {
-    cSource: sections.join("\n"),
+    cSource: assembled.cSource,
+    headers: assembled.headers,
+    units: assembled.units,
     buildCfgHeader: ctx.buildCfgHeader,
     buildCfgMacros: ctx.buildCfgMacros,
     lowerDump: ctx.renderLowerDump(),

@@ -151,6 +151,7 @@ void          __jn_gc_write_check(void* obj, const char* site);
 
 void __jn_gc_drain_pending_free(void);
 void __jn_gc_domain_teardown(const char* site, jn_gc_domain_end_report_t* out_report);
+void __jn_gc_domain_reopen(const char* site);
 
 /* ============================================================================
  * 2. 完整追踪模式（MODE == 3：影子栈、五类复合根、工作栈标记、两遍清扫）

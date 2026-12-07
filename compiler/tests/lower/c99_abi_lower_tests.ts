@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { runC99CoreTests } from "../c99/core_tests.ts";
+import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1518,6 +1519,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T09 C99-2a 核心同步代码生成器、原生编译驱动与 CLI 端到端套件（13 项全绿）", () => {
     const summary = runC99CoreTests(true);
     assert.equal(summary.failed, 0, `C99-2a core_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T10：C99-2b 四类高级同步存储域、多模块 .h 防火墙与 D79/D138 端到端回归（D01–D10）
+  // -------------------------------------------------------------------------
+  runTest("T10 C99-2b 四类高级同步存储域、多模块 .h 防火墙与 D79/D138 端到端套件（10 项全绿）", () => {
+    const summary = runC99DomainsModulesTests(true);
+    assert.equal(summary.failed, 0, `C99-2b domains_modules_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

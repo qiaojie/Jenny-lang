@@ -418,6 +418,18 @@ export function renderRuntimePrelude(ctx: C99CodegenCtx): string {
     `  if (!cond) __jn_fault_recoverable(JN_FAULT_CONTRACT_VIOLATION, msg, site);`,
     `  return true;`,
     `}`,
+    `#if JENNY_RT_ENABLE_FRAME_STACK`,
+    `static inline void __jn_stack_mark_drop(uintptr_t* m) { __jn_stack_restore(*m); }`,
+    `#endif`,
+    `#if JENNY_RT_ENABLE_ARENA`,
+    `static inline void __jn_arena_guard_cleanup(jn_arena_guard_t* g) { if (g->active) __jn_arena_exit_borrow(g, "<exit>"); }`,
+    `#endif`,
+    `#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_RELEASE`,
+    `static inline void __jn_gc_guard_cleanup(jn_gc_guard_t* g) { if (!g->released) __jn_gc_guard_exit(g, "<exit>"); }`,
+    `#endif`,
+    `#if JENNY_RT_GC_MODE == JN_GC_MODE_CYCLIC`,
+    `static inline void __jn_gc_comp_cleanup(jn_gc_comp_root_t* r) { if (!r->unlinked) __jn_gc_comp_unlink(r, "<exit>"); }`,
+    `#endif`,
     ``,
   );
 
@@ -455,8 +467,12 @@ export function emitStaticStringPool(ctx: C99CodegenCtx): void {
     }
     byteInits.push("0x00u");
     const arrLen = e.bytes.length + 1;
+    const structTag = `${e.symName}_s`;
+    ctx.bufRodataExterns.push(
+      `extern const struct ${structTag} { JN_ALIGN8 jn_str_hdr_t hdr; uint8_t bytes[${arrLen}]; } ${e.symName};`,
+    );
     ctx.bufRodata.push(
-      `static const struct { JN_ALIGN8 jn_str_hdr_t hdr; uint8_t bytes[${arrLen}]; } ${e.symName} = {`,
+      `const struct ${structTag} ${e.symName} = {`,
       `  { JN_STR_RC_IMMORTAL, 0x${e.hash32.toString(16).padStart(8, "0")}u },`,
       `  { ${byteInits.join(", ")} }`,
       `};`,
@@ -577,10 +593,10 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedDropFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static void ${fnName}(${desc.cTypeName}* p);`);
+  ctx.bufCommonExterns.push(`extern void ${fnName}(${desc.cTypeName}* p);`);
 
   const body: string[] = [];
-  body.push(`static void ${fnName}(${desc.cTypeName}* p) {`);
+  body.push(`void ${fnName}(${desc.cTypeName}* p) {`);
   body.push(`  if (p == NULL) return;`);
 
   switch (ty.kind) {
@@ -589,6 +605,8 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
       if (n === "String") {
         body.push(`  __jn_str_release(*p);`);
         body.push(`  *p = __jn_str_empty();`);
+      } else if (n === "BumpArena") {
+        body.push(`  if (p->head != NULL) { __jn_arena_drop(p, "<drop>"); }`);
       } else if (n === "AnyError" || ctx.errors.has(n)) {
         body.push(`  __jn_err_drop(*p);`);
         body.push(`  p->code = 0ULL; p->payload = 0LL;`);
@@ -753,6 +771,31 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
           body.push(`    *p = NULL;`);
           body.push(`  }`);
         }
+      } else if (ty.ctor === "handle" && ty.params.includes("own")) {
+        body.push(`  if (p->idx != JN_IDX_NONE) {`);
+        body.push(`    jn_handle_t __h = *p; *p = JN_HANDLE_NULL;`);
+        body.push(`    __jn_handle_drop_owner(__h, "<drop>");`);
+        body.push(`  }`);
+      } else if (ty.ctor === "borrow") {
+        body.push(`  __jn_borrow_guard_drop(p);`);
+      } else if (ty.ctor === "gc" && !ty.params.includes("weak")) {
+        const inner = ctx.resolveType(ty.inner);
+        if (inner.kind === "TypeDyn") {
+          body.push(`  if (p->data_ptr != NULL) {`);
+          body.push(`    void* __gp = p->data_ptr; p->data_ptr = NULL; p->vtable = NULL;`);
+          body.push(`    __jn_gc_release(__gp, "<drop>");`);
+          body.push(`  }`);
+        } else if (inner.kind === "TypeFn") {
+          body.push(`  if (p->gc_env != NULL) {`);
+          body.push(`    void* __ge = p->gc_env; p->gc_env = NULL; p->call = NULL;`);
+          body.push(`    __jn_gc_release(__ge, "<drop>");`);
+          body.push(`  }`);
+        } else {
+          body.push(`  if (*p != NULL) {`);
+          body.push(`    void* __gp = *p; *p = NULL;`);
+          body.push(`    __jn_gc_release(__gp, "<drop>");`);
+          body.push(`  }`);
+        }
       }
       break;
     }
@@ -876,10 +919,10 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedHashFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static uint32_t ${fnName}(const ${desc.cTypeName}* p);`);
+  ctx.bufCommonExterns.push(`extern uint32_t ${fnName}(${desc.cTypeName} const* p);`);
 
   const body: string[] = [];
-  body.push(`static uint32_t ${fnName}(const ${desc.cTypeName}* p) {`);
+  body.push(`uint32_t ${fnName}(${desc.cTypeName} const* p) {`);
   body.push(`  (void)p;`);
 
   const manual = findManualTraitMethod(ctx, "Hash", "hash", ty);
@@ -1008,6 +1051,15 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         const innerDesc = ctx.lowerLayout(inner);
         const ih = ensureHashFn(ctx, inner);
         body.push(`  return ${ih}((const ${innerDesc.cTypeName}*)(*p));`);
+      } else if (ty.ctor === "gc" && !ty.params.includes("weak")) {
+        const inner = ctx.resolveType(ty.inner);
+        if (inner.kind === "TypeDyn") {
+          body.push(`  return __jn_gc_ref_hash(p->data_ptr, "<hash>");`);
+        } else if (inner.kind === "TypeFn") {
+          body.push(`  return __jn_gc_ref_hash(p->gc_env, "<hash>");`);
+        } else {
+          body.push(`  return __jn_gc_ref_hash(*p, "<hash>");`);
+        }
       } else {
         throw new C99CodegenError("HASH_UNSUPPORTED_REF", `未支持的引用类型哈希：${ty.ctor}`);
       }
@@ -1103,10 +1155,10 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedEqFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static bool ${fnName}(const ${desc.cTypeName}* a, const ${desc.cTypeName}* b);`);
+  ctx.bufCommonExterns.push(`extern bool ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b);`);
 
   const body: string[] = [];
-  body.push(`static bool ${fnName}(const ${desc.cTypeName}* a, const ${desc.cTypeName}* b) {`);
+  body.push(`bool ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b) {`);
   body.push(`  (void)a; (void)b;`);
 
   const manual = findManualTraitMethod(ctx, "Eq", "eq", ty);
@@ -1207,6 +1259,28 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         const id = ctx.lowerLayout(inner);
         const ie = ensureEqFn(ctx, inner);
         body.push(`  return ${ie}((const ${id.cTypeName}*)(*a), (const ${id.cTypeName}*)(*b));`);
+      } else if (ty.ctor === "arena") {
+        if (desc.kind === "arena_slice") {
+          body.push(`  return __jn_arena_slice_eq(*a, *b);`);
+        } else {
+          body.push(`  return __jn_arena_ref_eq(*a, *b);`);
+        }
+      } else if (ty.ctor === "handle") {
+        const tid = Number(ctx.computeTypeId(ty.inner) & 0xffffffffn);
+        body.push(`  jn_handle_t __ha = *a, __hb = *b;`);
+        body.push(`  return __jn_handle_eq_weak(&__ha, &__hb, (uint32_t)${tid}u);`);
+      } else if (ty.ctor === "gc" && ty.params.includes("weak")) {
+        body.push(`  jn_gc_weak_ref_t __wa = *a, __wb = *b;`);
+        body.push(`  return __jn_gc_weak_eq(&__wa, &__wb, "<eq>");`);
+      } else if (ty.ctor === "gc") {
+        const inner = ctx.resolveType(ty.inner);
+        if (inner.kind === "TypeDyn") {
+          body.push(`  return __jn_gc_ref_eq(a->data_ptr, b->data_ptr, "<eq>");`);
+        } else if (inner.kind === "TypeFn") {
+          body.push(`  return __jn_gc_ref_eq(a->gc_env, b->gc_env, "<eq>");`);
+        } else {
+          body.push(`  return __jn_gc_ref_eq(*a, *b, "<eq>");`);
+        }
       } else {
         body.push(`  return (*a) == (*b);`);
       }
@@ -1301,10 +1375,10 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedOrdFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static uint8_t ${fnName}(const ${desc.cTypeName}* a, const ${desc.cTypeName}* b);`);
+  ctx.bufCommonExterns.push(`extern uint8_t ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b);`);
 
   const body: string[] = [];
-  body.push(`static uint8_t ${fnName}(const ${desc.cTypeName}* a, const ${desc.cTypeName}* b) {`);
+  body.push(`uint8_t ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b) {`);
   body.push(`  (void)a; (void)b;`);
 
   const manual = findManualTraitMethod(ctx, "Ord", "cmp", ty);
@@ -1427,10 +1501,10 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedCloneFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static ${desc.cTypeName} ${fnName}(const ${desc.cTypeName}* p);`);
+  ctx.bufCommonExterns.push(`extern ${desc.cTypeName} ${fnName}(${desc.cTypeName} const* p);`);
 
   const body: string[] = [];
-  body.push(`static ${desc.cTypeName} ${fnName}(const ${desc.cTypeName}* p) {`);
+  body.push(`${desc.cTypeName} ${fnName}(${desc.cTypeName} const* p) {`);
 
   const manual = findManualTraitMethod(ctx, "Clone", "clone", ty);
   if (manual !== null) {
@@ -1543,6 +1617,18 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     body.push(`  void* __np = __jn_alloc((size_t)${id.cSize}u, (size_t)${id.align}u);`);
     body.push(`  *(${id.cTypeName}*)__np = ${ic}((const ${id.cTypeName}*)(*p));`);
     body.push(`  return __np;`);
+  } else if (ty.kind === "TypeRef" && ty.ctor === "gc" && !ty.params.includes("weak")) {
+    const inner = ctx.resolveType(ty.inner);
+    if (inner.kind === "TypeDyn") {
+      body.push(`  if (p->data_ptr != NULL) (void)__jn_gc_retain_reason(p->data_ptr, JN_GOLDEN_RETAIN_COPY, "<clone>");`);
+      body.push(`  return *p;`);
+    } else if (inner.kind === "TypeFn") {
+      body.push(`  if (p->gc_env != NULL) (void)__jn_gc_retain_reason(p->gc_env, JN_GOLDEN_RETAIN_COPY, "<clone>");`);
+      body.push(`  return *p;`);
+    } else {
+      body.push(`  if (*p != NULL) (void)__jn_gc_retain_reason(*p, JN_GOLDEN_RETAIN_COPY, "<clone>");`);
+      body.push(`  return *p;`);
+    }
   } else if (ty.kind === "TypeNullable") {
     const inner = ctx.resolveType(ty.inner);
     const ic = ensureCloneFn(ctx, inner);
@@ -1599,10 +1685,10 @@ export function ensureDefaultFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedDefaultFns.set(cacheKey, fnName);
-  ctx.bufFwdDecls.push(`static ${desc.cTypeName} ${fnName}(void);`);
+  ctx.bufCommonExterns.push(`extern ${desc.cTypeName} ${fnName}(void);`);
 
   const body: string[] = [];
-  body.push(`static ${desc.cTypeName} ${fnName}(void) {`);
+  body.push(`${desc.cTypeName} ${fnName}(void) {`);
 
   const manual = findManualTraitMethod(ctx, "Default", "default", ty);
   if (manual !== null) {
@@ -1753,8 +1839,12 @@ export function emitErrorRegistryAndHelpers(ctx: C99CodegenCtx): void {
     }
   }
 
-  // 升序静态注册表（对齐 rt_core.c 二分查找）
-  const regLines: string[] = [`static const jn_error_variant_desc_t __jn_error_registry[] = {`];
+  // 升序静态注册表（对齐 rt_core.c 二分查找；多 TU 共享只读表）
+  ctx.bufCommonExterns.push(
+    `extern const jn_error_variant_desc_t __jn_error_registry[];`,
+    `extern const size_t __jn_error_registry_count;`,
+  );
+  const regLines: string[] = [`const jn_error_variant_desc_t __jn_error_registry[] = {`];
   for (const m of sortedMetas) {
     const qName = cStringLiteral(`${m.normTypeKey}.${m.variantName}`);
     const declMsg = m.declaredMessage !== null ? cStringLiteral(m.declaredMessage) : "NULL";
@@ -1767,7 +1857,7 @@ export function emitErrorRegistryAndHelpers(ctx: C99CodegenCtx): void {
     regLines.push(`  { 0ULL, NULL, NULL, NULL, NULL, NULL }`);
   }
   regLines.push(`};`);
-  regLines.push(`static const size_t __jn_error_registry_count = ${sortedMetas.length}u;`);
+  regLines.push(`const size_t __jn_error_registry_count = ${sortedMetas.length}u;`);
   ctx.bufVtables.push(regLines.join("\n"));
 }
 
@@ -1891,9 +1981,16 @@ export function emitAllVTables(ctx: C99CodegenCtx): void {
       slotExprs.push(`  .m_${sanitizeCIdent(slot.name)} = ${thunkName}`);
     }
 
+    ctx.bufCommonExterns.push(`extern const ${structName} ${vt.mangledName};`);
+    const traceFnSlot = ctx.buildCfgMacros.JENNY_RT_GC_MODE >= 2 && vt.needsTraceFn
+      ? (ctx.gcTraceFnByKey.get(concreteDesc.key) ?? "NULL")
+      : "NULL";
+    const detachFnSlot = ctx.buildCfgMacros.JENNY_RT_GC_MODE >= 2 && vt.needsDetachFn
+      ? (ctx.gcDetachFnByKey.get(concreteDesc.key) ?? "NULL")
+      : "NULL";
     const vtLines: string[] = [
-      `static const ${structName} ${vt.mangledName} = {`,
-      `  .hdr = { 0x${vt.typeId.toString(16).padStart(16, "0")}ULL, ${dropWrapName}, ${vt.size}ULL, ${vt.align}ULL, NULL, NULL }${slotExprs.length > 0 ? "," : ""}`,
+      `const ${structName} ${vt.mangledName} = {`,
+      `  .hdr = { 0x${vt.typeId.toString(16).padStart(16, "0")}ULL, ${dropWrapName}, ${vt.size}ULL, ${vt.align}ULL, ${traceFnSlot}, ${detachFnSlot} }${slotExprs.length > 0 ? "," : ""}`,
       ...slotExprs.map((s, idx) => `${s}${idx + 1 < slotExprs.length ? "," : ""}`),
       `};`,
     ];
@@ -1901,7 +1998,7 @@ export function emitAllVTables(ctx: C99CodegenCtx): void {
   }
 }
 
-/** 发射全部单态化函数/方法的前向声明 */
+/** 发射全部单态化函数/方法的前向声明（按模块 .jni -> .h 防火墙严格分流公开 extern 与私有 static） */
 export function emitMonoFnFwdDecls(ctx: C99CodegenCtx): void {
   for (const fn of ctx.mono.fns) {
     if (fn.decl.name === "__jn_bp_test_seed__") continue;
@@ -1909,7 +2006,12 @@ export function emitMonoFnFwdDecls(ctx: C99CodegenCtx): void {
     const paramStr = sig.params.length === 0
       ? "void"
       : sig.params.map((p, i) => `${p.cParamType} __arg_${i}_${sanitizeCIdent(p.name)}`).join(", ");
-    ctx.bufFwdDecls.push(`static ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
+    const ubuf = ctx.getUnitBuf(fn.modKey);
+    if (ctx.isExternalFn(fn)) {
+      ubuf.publicFwdDecls.push(`extern ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
+    } else {
+      ubuf.privateFwdDecls.push(`static ${sig.ret.cReturnType} ${fn.mangledName}(${paramStr});`);
+    }
   }
 }
 

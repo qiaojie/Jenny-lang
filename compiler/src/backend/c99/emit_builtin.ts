@@ -112,21 +112,21 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   const elemDrop = ensureDropFn(ctx, elemTy);
 
   const fwd = [
-    `static jn_vec_t ${prefix}_with_cap(int64_t cap, const char* site);`,
-    `static void ${prefix}_reserve(jn_vec_t* v, int64_t extra, const char* site);`,
-    `static void ${prefix}_push(jn_vec_t* v, ${T} item, const char* site);`,
-    `static ${optDesc.cTypeName} ${prefix}_pop(jn_vec_t* v);`,
-    `static void ${prefix}_clear(jn_vec_t* v);`,
-    `static void ${prefix}_truncate(jn_vec_t* v, int64_t new_len, const char* site);`,
-    `static void ${prefix}_insert(jn_vec_t* v, int64_t idx, ${T} item, const char* site);`,
-    `static ${T} ${prefix}_remove(jn_vec_t* v, int64_t idx, const char* site);`,
-    `static void ${prefix}_swap(jn_vec_t* v, int64_t i, int64_t j, const char* site);`,
+    `extern jn_vec_t ${prefix}_with_cap(int64_t cap, const char* site);`,
+    `extern void ${prefix}_reserve(jn_vec_t* v, int64_t extra, const char* site);`,
+    `extern void ${prefix}_push(jn_vec_t* v, ${T} item, const char* site);`,
+    `extern ${optDesc.cTypeName} ${prefix}_pop(jn_vec_t* v);`,
+    `extern void ${prefix}_clear(jn_vec_t* v);`,
+    `extern void ${prefix}_truncate(jn_vec_t* v, int64_t new_len, const char* site);`,
+    `extern void ${prefix}_insert(jn_vec_t* v, int64_t idx, ${T} item, const char* site);`,
+    `extern ${T} ${prefix}_remove(jn_vec_t* v, int64_t idx, const char* site);`,
+    `extern void ${prefix}_swap(jn_vec_t* v, int64_t i, int64_t j, const char* site);`,
   ];
-  ctx.bufFwdDecls.push(...fwd);
+  ctx.bufCommonExterns.push(...fwd);
 
   const lines: string[] = [];
   // with_cap
-  lines.push(`static jn_vec_t ${prefix}_with_cap(int64_t cap, const char* site) {`);
+  lines.push(`jn_vec_t ${prefix}_with_cap(int64_t cap, const char* site) {`);
   lines.push(`  if (cap < 0) __jn_panic_bad_length(cap, site);`);
   lines.push(`  if (cap == 0) return (jn_vec_t){ NULL, 0, 0 };`);
   if (stride === 0) {
@@ -139,7 +139,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // reserve
-  lines.push(`static void ${prefix}_reserve(jn_vec_t* v, int64_t extra, const char* site) {`);
+  lines.push(`void ${prefix}_reserve(jn_vec_t* v, int64_t extra, const char* site) {`);
   lines.push(`  if (extra < 0) __jn_panic_bad_length(extra, site);`);
   lines.push(`  if (extra == 0) return;`);
   lines.push(`  if ((uint64_t)extra > (uint64_t)INTPTR_MAX - (uint64_t)v->len) __jn_fault_fatal(JN_FAULT_OUT_OF_MEMORY, "Vec length overflow", site);`);
@@ -162,7 +162,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // push
-  lines.push(`static void ${prefix}_push(jn_vec_t* v, ${T} item, const char* site) {`);
+  lines.push(`void ${prefix}_push(jn_vec_t* v, ${T} item, const char* site) {`);
   lines.push(`  ${prefix}_reserve(v, 1, site);`);
   if (!elemDesc.isZst) {
     lines.push(`  ((${T}*)v->data)[v->len] = item;`);
@@ -173,7 +173,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // pop
-  lines.push(`static ${optDesc.cTypeName} ${prefix}_pop(jn_vec_t* v) {`);
+  lines.push(`${optDesc.cTypeName} ${prefix}_pop(jn_vec_t* v) {`);
   lines.push(`  if (v->len <= 0) return ${emitNullableNullExpr(ctx, optDesc)};`);
   lines.push(`  v->len -= 1;`);
   if (elemDesc.isZst) {
@@ -186,7 +186,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // clear
-  lines.push(`static void ${prefix}_clear(jn_vec_t* v) {`);
+  lines.push(`void ${prefix}_clear(jn_vec_t* v) {`);
   if (elemDrop !== null) {
     lines.push(`  for (intptr_t i = v->len - 1; i >= 0; i--) {`);
     if (elemDesc.isZst) lines.push(`    ${T} __z = { 0u }; ${elemDrop}(&__z);`);
@@ -197,7 +197,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // truncate
-  lines.push(`static void ${prefix}_truncate(jn_vec_t* v, int64_t new_len, const char* site) {`);
+  lines.push(`void ${prefix}_truncate(jn_vec_t* v, int64_t new_len, const char* site) {`);
   lines.push(`  if (new_len < 0) __jn_panic_bad_length(new_len, site);`);
   lines.push(`  if (new_len >= (int64_t)v->len) return;`);
   if (elemDrop !== null) {
@@ -210,7 +210,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // insert
-  lines.push(`static void ${prefix}_insert(jn_vec_t* v, int64_t idx, ${T} item, const char* site) {`);
+  lines.push(`void ${prefix}_insert(jn_vec_t* v, int64_t idx, ${T} item, const char* site) {`);
   lines.push(`  if (idx < 0 || idx > (int64_t)v->len) __jn_panic_oob(idx, (int64_t)v->len, site);`);
   lines.push(`  ${prefix}_reserve(v, 1, site);`);
   if (!elemDesc.isZst) {
@@ -224,7 +224,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // remove
-  lines.push(`static ${T} ${prefix}_remove(jn_vec_t* v, int64_t idx, const char* site) {`);
+  lines.push(`${T} ${prefix}_remove(jn_vec_t* v, int64_t idx, const char* site) {`);
   lines.push(`  if (idx < 0 || idx >= (int64_t)v->len) __jn_panic_oob(idx, (int64_t)v->len, site);`);
   if (elemDesc.isZst) {
     lines.push(`  v->len -= 1;`);
@@ -239,7 +239,7 @@ export function ensureVecHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExpr): 
   lines.push(`}`);
 
   // swap
-  lines.push(`static void ${prefix}_swap(jn_vec_t* v, int64_t i, int64_t j, const char* site) {`);
+  lines.push(`void ${prefix}_swap(jn_vec_t* v, int64_t i, int64_t j, const char* site) {`);
   lines.push(`  if (i < 0 || i >= (int64_t)v->len) __jn_panic_oob(i, (int64_t)v->len, site);`);
   lines.push(`  if (j < 0 || j >= (int64_t)v->len) __jn_panic_oob(j, (int64_t)v->len, site);`);
   if (!elemDesc.isZst) {
@@ -265,9 +265,9 @@ function ensureVecExtendSliceFn(ctx: C99CodegenCtx, elemRawTy: TypeExpr): string
 
   const T = elemDesc.cTypeName;
   const elemClone = ensureCloneFn(ctx, elemTy);
-  ctx.bufFwdDecls.push(`static void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site);`);
+  ctx.bufCommonExterns.push(`extern void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site);`);
   const lines: string[] = [
-    `static void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site) {`,
+    `void ${fnName}(jn_vec_t* v, jn_slice_t sl, const char* site) {`,
     `  size_t n = (size_t)sl.meta;`,
     `  if (n == 0u) return;`,
     `  ${prefix}_reserve(v, (int64_t)n, site);`,
@@ -306,20 +306,20 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   const elemDrop = ensureDropFn(ctx, elemTy);
 
   const fwd = [
-    `static jn_slotbuf_t ${prefix}_new(int64_t cap, const char* site);`,
-    `static bool ${prefix}_is_occ(const jn_slotbuf_t* b, int64_t idx, const char* site);`,
-    `static ${putDesc.cTypeName} ${prefix}_put(jn_slotbuf_t* b, ${T} val);`,
-    `static ${optDesc.cTypeName} ${prefix}_take(jn_slotbuf_t* b, int64_t idx, const char* site);`,
-    `static ${optDesc.cTypeName} ${prefix}_set(jn_slotbuf_t* b, int64_t idx, ${T} val, const char* site);`,
-    `static void ${prefix}_swap(jn_slotbuf_t* b, int64_t i, int64_t j, const char* site);`,
-    `static void ${prefix}_clear(jn_slotbuf_t* b);`,
-    `static ${T}* ${prefix}_index_ptr(const jn_slotbuf_t* b, int64_t idx, const char* site);`,
+    `extern jn_slotbuf_t ${prefix}_new(int64_t cap, const char* site);`,
+    `extern bool ${prefix}_is_occ(const jn_slotbuf_t* b, int64_t idx, const char* site);`,
+    `extern ${putDesc.cTypeName} ${prefix}_put(jn_slotbuf_t* b, ${T} val);`,
+    `extern ${optDesc.cTypeName} ${prefix}_take(jn_slotbuf_t* b, int64_t idx, const char* site);`,
+    `extern ${optDesc.cTypeName} ${prefix}_set(jn_slotbuf_t* b, int64_t idx, ${T} val, const char* site);`,
+    `extern void ${prefix}_swap(jn_slotbuf_t* b, int64_t i, int64_t j, const char* site);`,
+    `extern void ${prefix}_clear(jn_slotbuf_t* b);`,
+    `extern ${T}* ${prefix}_index_ptr(const jn_slotbuf_t* b, int64_t idx, const char* site);`,
   ];
-  ctx.bufFwdDecls.push(...fwd);
+  ctx.bufCommonExterns.push(...fwd);
 
   const lines: string[] = [];
   // new: 单块 [T items[cap], uint8_t occupied[cap]] + 溢出检查
-  lines.push(`static jn_slotbuf_t ${prefix}_new(int64_t cap, const char* site) {`);
+  lines.push(`jn_slotbuf_t ${prefix}_new(int64_t cap, const char* site) {`);
   lines.push(`  if (cap < 0) __jn_panic_bad_length(cap, site);`);
   lines.push(`  if (cap == 0) return (jn_slotbuf_t){ NULL, 0, 0 };`);
   lines.push(`  size_t ucap = (size_t)cap;`);
@@ -332,14 +332,14 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // is_occ
-  lines.push(`static bool ${prefix}_is_occ(const jn_slotbuf_t* b, int64_t idx, const char* site) {`);
+  lines.push(`bool ${prefix}_is_occ(const jn_slotbuf_t* b, int64_t idx, const char* site) {`);
   lines.push(`  if (idx < 0 || idx >= (int64_t)b->cap) __jn_panic_oob(idx, (int64_t)b->cap, site);`);
   lines.push(`  uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   lines.push(`  return occ[idx] != 0u;`);
   lines.push(`}`);
 
   // put
-  lines.push(`static ${putDesc.cTypeName} ${prefix}_put(jn_slotbuf_t* b, ${T} val) {`);
+  lines.push(`${putDesc.cTypeName} ${prefix}_put(jn_slotbuf_t* b, ${T} val) {`);
   lines.push(`  if (b->data != NULL && b->cap > 0) {`);
   lines.push(`    uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   lines.push(`    for (intptr_t i = 0; i < b->cap; i++) {`);
@@ -361,7 +361,7 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // take
-  lines.push(`static ${optDesc.cTypeName} ${prefix}_take(jn_slotbuf_t* b, int64_t idx, const char* site) {`);
+  lines.push(`${optDesc.cTypeName} ${prefix}_take(jn_slotbuf_t* b, int64_t idx, const char* site) {`);
   lines.push(`  if (idx < 0 || idx >= (int64_t)b->cap) __jn_panic_oob(idx, (int64_t)b->cap, site);`);
   lines.push(`  uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   lines.push(`  if (occ[idx] == 0u) return ${emitNullableNullExpr(ctx, optDesc)};`);
@@ -374,7 +374,7 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // set（返回旧值 T?）
-  lines.push(`static ${optDesc.cTypeName} ${prefix}_set(jn_slotbuf_t* b, int64_t idx, ${T} val, const char* site) {`);
+  lines.push(`${optDesc.cTypeName} ${prefix}_set(jn_slotbuf_t* b, int64_t idx, ${T} val, const char* site) {`);
   lines.push(`  if (idx < 0 || idx >= (int64_t)b->cap) __jn_panic_oob(idx, (int64_t)b->cap, site);`);
   lines.push(`  uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   lines.push(`  if (occ[idx] != 0u) {`);
@@ -391,7 +391,7 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // swap
-  lines.push(`static void ${prefix}_swap(jn_slotbuf_t* b, int64_t i, int64_t j, const char* site) {`);
+  lines.push(`void ${prefix}_swap(jn_slotbuf_t* b, int64_t i, int64_t j, const char* site) {`);
   lines.push(`  if (i < 0 || i >= (int64_t)b->cap) __jn_panic_oob(i, (int64_t)b->cap, site);`);
   lines.push(`  if (j < 0 || j >= (int64_t)b->cap) __jn_panic_oob(j, (int64_t)b->cap, site);`);
   lines.push(`  if (i == j) return;`);
@@ -406,7 +406,7 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // clear
-  lines.push(`static void ${prefix}_clear(jn_slotbuf_t* b) {`);
+  lines.push(`void ${prefix}_clear(jn_slotbuf_t* b) {`);
   lines.push(`  if (b->data == NULL || b->cap <= 0) return;`);
   lines.push(`  uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   if (elemDrop !== null) {
@@ -424,7 +424,7 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   lines.push(`}`);
 
   // index_ptr（索引空槽按越界故障处理）
-  lines.push(`static ${T}* ${prefix}_index_ptr(const jn_slotbuf_t* b, int64_t idx, const char* site) {`);
+  lines.push(`${T}* ${prefix}_index_ptr(const jn_slotbuf_t* b, int64_t idx, const char* site) {`);
   lines.push(`  if (idx < 0 || idx >= (int64_t)b->cap) __jn_panic_oob(idx, (int64_t)b->cap, site);`);
   lines.push(`  uint8_t* occ = (uint8_t*)b->data + (size_t)b->cap * (size_t)${stride}u;`);
   lines.push(`  if (occ[idx] == 0u) __jn_panic_oob(idx, (int64_t)b->len, site);`);

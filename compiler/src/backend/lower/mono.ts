@@ -99,6 +99,8 @@ export interface MonoFnInst {
   readonly mangledName: string;
   readonly kind: "fn" | "method" | "trait_method" | "trait_default";
   readonly decl: FnDecl;
+  /** 归属模块规范键（来自 fnModKeys，供 emit_modules 按模块分组与 .h 防火墙发射） */
+  readonly modKey: string;
   readonly ownerTypeKey: string | null;
   readonly traitKey: string | null;
   readonly selfType: TypeExpr | null;
@@ -331,7 +333,6 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       if (it.kind === "FnDecl") {
         const un = unameOfKey(declKeyOfDecl(mk, it.name));
         if (!fnDecls.has(un) || it.body !== null) fnDecls.set(un, it);
-        if (!fnDecls.has(it.name) || it.body !== null) fnDecls.set(it.name, it);
         fnModKeys.set(it, mk);
         if (it.attrs.some((a) => a.name === "export_c")) hasExportC = true;
         if (it.isAsync) hasAsyncOrConcurrency = true;
@@ -756,7 +757,10 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
     const argKeys = typeArgs.map((a) => serializeConcreteKey(a, input.query, input.typeAliases));
     const selfKey = selfType !== null ? serializeConcreteKey(selfType, input.query, input.typeAliases) : "";
-    const declId = `${ownerTypeKey ?? ""}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
+    const fnModKey = fnModKeys.get(fn) ?? headKey;
+    const declId = ownerTypeKey === null
+      ? `${fnModKey}#${fn.name}`
+      : `${ownerTypeKey}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
     const instKey = `${declId}[${selfKey}]<${argKeys.join(",")}>`;
 
     if (queuedKeys.has(instKey)) return instKey;
@@ -769,7 +773,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     });
 
     const mangledName = mangler.mangle({
-      pkgModKey: fnModKeys.get(fn) ?? headKey,
+      pkgModKey: fnModKey,
       declKind: kind === "fn" ? "fn" : traitKey !== null ? "trait_method" : "method",
       name: fn.name,
       ownerTypeKey: selfKey || ownerTypeKey || undefined,
@@ -782,6 +786,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       mangledName,
       kind: kind === "trait_default" ? "trait_default" : traitKey !== null ? "trait_method" : kind,
       decl: fn,
+      modKey: fnModKey,
       ownerTypeKey: selfKey || ownerTypeKey,
       traitKey,
       selfType,
@@ -967,7 +972,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     }
   }
   for (const seed of input.explicitSeeds ?? []) {
-    const fn = fnDecls.get(seed.fnName);
+    const seedKey = unameOfKey(declKeyOfDecl(headKey, seed.fnName));
+    const fn = fnDecls.get(seedKey) ?? fnDecls.get(seed.fnName);
     if (fn !== undefined && fn.body !== null) {
       enqueueFn(fn, seed.typeArgs, 0, []);
     }
@@ -984,8 +990,11 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     for (const c of e.coerce ?? []) {
       if (c.kind === "ToDyn" || c.kind === "ToHeapDyn") {
         let eraseConcrete = subTy(c.eraseTy);
-        // ToHeapDyn 的 eraseTy 保留外层 heap/gc 包装；虚表描述的是堆/GC 载荷的具体对象类型 T
-        if (c.kind === "ToHeapDyn" && eraseConcrete.kind === "TypeRef" && (eraseConcrete.ctor === "heap" || eraseConcrete.ctor === "gc")) {
+        // ToHeapDyn 与 gc/heap/borrow/arena → dyn 的 eraseTy 保留外层引用包装；虚表描述的是载荷的具体对象类型 T
+        if (
+          eraseConcrete.kind === "TypeRef" &&
+          (eraseConcrete.ctor === "heap" || eraseConcrete.ctor === "gc" || eraseConcrete.ctor === "borrow" || eraseConcrete.ctor === "arena")
+        ) {
           eraseConcrete = eraseConcrete.inner;
         }
         recordVTable(eraseConcrete, c.trait, item.depth, item.chain);
@@ -1002,14 +1011,15 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
       case "IdentExpr": {
         if (e.name === "jenny_rt_thread_enter") hasThreadEnter = true;
-        // 函数名作为一等值传递（如 val f: fn(i64) -> i64 = add）
-        const fnKey = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
-        const valFn = fnDecls.get(fnKey) ?? fnDecls.get(e.name);
-        if (valFn !== undefined && valFn.body !== null && e.ty?.kind === "TypeFn") {
-          const rawArgs = e.inst?.call?.dictArgs ?? [];
-          const subArgs = rawArgs.map(subTy);
-          if (valFn.typeParams.length === subArgs.length) {
-            enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
+        // 函数名作为一等值传递（只认前端身份键 declKey，不回落裸名）
+        if (e.declKey !== undefined) {
+          const valFn = fnDecls.get(unameOfKey(e.declKey));
+          if (valFn !== undefined && valFn.body !== null && e.ty?.kind === "TypeFn") {
+            const rawArgs = e.inst?.call?.dictArgs ?? [];
+            const subArgs = rawArgs.map(subTy);
+            if (valFn.typeParams.length === subArgs.length) {
+              enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
+            }
           }
         }
         return;
@@ -1084,17 +1094,18 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           hasThreadEnter = true;
         }
 
-        // 1. 自由函数调用（优先按 declKey 唯一名查表，防跨模块同名碰撞）
+        // 1. 自由函数调用（只认前端身份键 declKey，不回落裸名，防跨模块同名碰撞）
         if (e.callee.kind === "IdentExpr") {
-          const fnKey = e.callee.declKey !== undefined ? unameOfKey(e.callee.declKey) : e.callee.name;
-          const targetFn = fnDecls.get(fnKey) ?? fnDecls.get(e.callee.name);
-          if (targetFn !== undefined && targetFn.body !== null) {
-            const rawArgs = e.inst?.call?.dictArgs ?? [];
-            const subArgs = rawArgs.map(subTy);
-            if (targetFn.typeParams.length === subArgs.length) {
-              enqueueFn(targetFn, subArgs, item.depth + 1, item.chain);
-            } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
-              throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
+          if (e.callee.declKey !== undefined) {
+            const targetFn = fnDecls.get(unameOfKey(e.callee.declKey));
+            if (targetFn !== undefined && targetFn.body !== null) {
+              const rawArgs = e.inst?.call?.dictArgs ?? [];
+              const subArgs = rawArgs.map(subTy);
+              if (targetFn.typeParams.length === subArgs.length) {
+                enqueueFn(targetFn, subArgs, item.depth + 1, item.chain);
+              } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
+                throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
+              }
             }
           }
         }
@@ -1107,13 +1118,29 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               const subArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
               if (modFn.typeParams.length === subArgs.length) {
                 enqueueFn(modFn, subArgs, item.depth + 1, item.chain);
+              } else if (modFn.typeParams.length > 0 && subArgs.length === 0) {
+                throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${modFn.name}\` 调用缺少单态化类型实参`, e.span);
               }
               return;
             }
           }
           const mName = e.callee.name;
           const recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
-          const recvConcrete = recvRaw !== null ? subTy(recvRaw) : null;
+          const recvConcreteRaw = recvRaw !== null ? subTy(recvRaw) : null;
+          const isRefOwnBuiltin = (r: TypeExpr, mn: string): boolean => {
+            if (r.kind !== "TypeRef") return false;
+            if (r.ctor === "arena") return ["get", "get_mut", "get_opt", "set", "len", "at", "eq", "clone"].includes(mn);
+            if (r.ctor === "handle") return ["get", "get_mut", "weak", "is_borrowed", "eq", "clone"].includes(mn);
+            if (r.ctor === "gc") return ["weak", "downgrade", "upgrade", "is_alive", "eq", "hash", "clone"].includes(mn);
+            return false;
+          };
+          const recvConcrete =
+            recvConcreteRaw !== null &&
+            recvConcreteRaw.kind === "TypeRef" &&
+            (recvConcreteRaw.ctor === "heap" || recvConcreteRaw.ctor === "gc" || recvConcreteRaw.ctor === "borrow" || recvConcreteRaw.ctor === "arena") &&
+            !isRefOwnBuiltin(recvConcreteRaw, mName)
+              ? subTy(recvConcreteRaw.inner)
+              : recvConcreteRaw;
           const explicitImplArgs = e.inst?.call?.implArgs ?? [];
           const subImplArgs = explicitImplArgs.map(subTy);
           const ownerKey = recvConcrete !== null && recvConcrete.kind === "TypeName"

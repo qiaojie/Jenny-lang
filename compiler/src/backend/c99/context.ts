@@ -24,6 +24,7 @@ import {
   type TypeParam,
 } from "../../core/ast.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { collectSafeScopes, type SafeScopeInfo } from "../../core/safe_scope.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import {
@@ -44,10 +45,12 @@ import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_na
 import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
   analyzeBuildCfg,
+  buildLowerGcInput,
   collectMonoProgram,
   createMangleTable,
   LayoutRegistry,
   lowerModuleCleanup,
+  lowerModuleGc,
   lowerParamAbi,
   lowerReturnAbi,
   renderBuildCfgHeader,
@@ -61,7 +64,10 @@ import {
   type DropActionKind,
   type ErrorRegistryEntry,
   type FnCleanupPlan,
+  type FnShadowPlan,
+  type GcGuardSiteInfo,
   type LoweredCleanupProgram,
+  type LoweredGcProgram,
   type MangleTable,
   type MonoFnInst,
   type MonoProgram,
@@ -296,16 +302,44 @@ export interface ErrorVariantMeta {
   readonly customMessageFnName: string | null;
 }
 
+export interface UnitCodeBuffer {
+  readonly typedefs: string[];
+  readonly publicFwdDecls: string[];
+  readonly privateFwdDecls: string[];
+  readonly helpers: string[];
+  readonly defs: string[];
+}
+
+export interface GcC99TypeEntry {
+  readonly idx: number;
+  readonly key: string;
+  readonly typeName: string;
+  readonly dropFnName: string | null;
+  readonly nativeTeardownFnName: string | null;
+  readonly teardownFieldCount: number;
+  readonly teardownFieldFnName: string | null;
+  readonly traceFnName: string | null;
+  readonly detachFnName: string | null;
+}
+
 export interface ActiveFnState {
   readonly fnName: string;
   readonly mangledName: string;
+  readonly modKey: string;
   readonly decl: FnDecl | null;
+  readonly implDecl: ImplDecl | null;
   readonly selfType: TypeExpr | null;
   readonly typeEnv: ReadonlyMap<string, TypeExpr>;
   readonly retAbi: CReturnAbi;
   readonly retSpec: FnDecl["ret"];
   readonly isTestFn: boolean;
   readonly cleanupPlan: FnCleanupPlan | null;
+  readonly gcShadowPlan: FnShadowPlan | null;
+  readonly gcShadowSlotMap: Map<string, number>;
+  readonly gcCompRootSlots: Map<string, string>;
+  readonly gcCompRootFieldNames: string[];
+  readonly activeGcGuardSites: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
+  readonly rcheckRoots: Map<string, string>;
   readonly frameStructName: string;
   readonly frameCleanupFnName: string;
   readonly frameSlots: FrameSlotRecord[];
@@ -319,6 +353,7 @@ export interface ActiveFnState {
   readonly bodyLines: string[];
   indent: number;
   usesCleanupFrame: boolean;
+  usesFrameStackMark: boolean;
 }
 
 export class C99CodegenCtx {
@@ -355,6 +390,8 @@ export class C99CodegenCtx {
   readonly mangler: MangleTable;
   readonly mono: MonoProgram;
   readonly cleanup: LoweredCleanupProgram;
+  readonly loweredGc: LoweredGcProgram | null;
+  readonly safeScopesByFile = new Map<string, readonly SafeScopeInfo[]>();
   readonly buildCfgMacros: BuildCfgMacros;
   readonly buildCfgHeader: string;
 
@@ -365,6 +402,24 @@ export class C99CodegenCtx {
   readonly errorMetaByCode = new Map<bigint, ErrorVariantMeta>();
   readonly errorMetaByName = new Map<string, ErrorVariantMeta>();
   readonly errorCodeSetByOwner = new Map<string, bigint[]>();
+
+  /** GC 运行期类型描述符表（唯一消费 lowerModuleGc()，索引 0 为 <none>） */
+  readonly gcTypeEntries: GcC99TypeEntry[] = [
+    {
+      idx: 0,
+      key: "<none>",
+      typeName: "<none>",
+      dropFnName: null,
+      nativeTeardownFnName: null,
+      teardownFieldCount: 0,
+      teardownFieldFnName: null,
+      traceFnName: null,
+      detachFnName: null,
+    },
+  ];
+  readonly gcTypeIdxByKey = new Map<string, number>([["<none>", 0]]);
+  readonly gcTraceFnByKey = new Map<string, string>();
+  readonly gcDetachFnByKey = new Map<string, string>();
 
   /** 静态字符串字面量池（按字节内容去重） */
   readonly stringPool = new Map<string, StaticStringEntry>();
@@ -380,10 +435,16 @@ export class C99CodegenCtx {
   readonly emittedSlotBufHelpers = new Map<string, string>();
   readonly emittedClosures: ClosureRecord[] = [];
   readonly generatedTests: C99GeneratedTestInfo[] = [];
+  /** 多模块防火墙：模块键 -> 文件茎名、每 TU 独立代码缓冲 */
+  readonly modSlugByKey = new Map<string, string>();
+  readonly unitBuffers = new Map<string, UnitCodeBuffer>();
+  activeUnitKey = "__entry__";
 
-  /** C 源码分层缓冲 */
+  /** C 源码公共分层缓冲（jn_common.h / jn_common.c / jn_entry.c） */
   readonly bufTypedefs: string[] = [];
+  readonly bufRodataExterns: string[] = [];
   readonly bufRodata: string[] = [];
+  readonly bufCommonExterns: string[] = [];
   readonly bufFwdDecls: string[] = [];
   readonly bufHelpers: string[] = [];
   readonly bufVtables: string[] = [];
@@ -430,6 +491,13 @@ export class C99CodegenCtx {
 
     for (const f of allFiles) {
       const mk = modKeyIn(f, this.headKey);
+      if (f.span.file !== "") {
+        const scopes = collectSafeScopes(f);
+        if (scopes.length > 0) {
+          const prev = this.safeScopesByFile.get(f.span.file) ?? [];
+          this.safeScopesByFile.set(f.span.file, [...prev, ...scopes]);
+        }
+      }
       for (const it of f.items) {
         switch (it.kind) {
           case "ImportCDecl":
@@ -507,9 +575,8 @@ export class C99CodegenCtx {
               }
             }
             const un = unameOfKey(declKeyOfDecl(mk, it.name));
-            // 优先保留带函数体的实现声明，防止 .jni 桩覆盖 .jn 实现
+            // 优先保留带函数体的实现声明，防止 .jni 桩覆盖 .jn 实现；绝不写入裸名覆盖他模块私有函数（设计卡 FC-14 / 核对补充 1）
             if (!this.fns.has(un) || it.body !== null) this.fns.set(un, it);
-            if (!this.fns.has(it.name) || it.body !== null) this.fns.set(it.name, it);
             break;
           }
           case "ImplDecl": {
@@ -645,10 +712,10 @@ export class C99CodegenCtx {
         }
       }
     } else if (this.entryMode.kind === "tests") {
-      // 把 .jni 蓝图中的全部 BlueprintAssert / BlueprintTestBlock 聚合成合成种子函数交给 mono.ts，
-      // 确保蓝图测试调用的泛型函数、方法、虚表与错误变体全部可达单态化
+      // 把入口 .jni 蓝图中的全部 BlueprintAssert / BlueprintTestBlock 聚合成合成种子函数交给 mono.ts，
+      // 确保蓝图测试调用的泛型函数、方法、虚表与错误变体全部可达单态化（不串跑依赖模块测试）
       const bpStmts: import("../../core/ast.ts").Stmt[] = [];
-      for (const bp of input.blueprintFiles ?? []) {
+      for (const bp of input.entryBlueprintFiles ?? input.blueprintFiles ?? []) {
         for (const it of bp.items) {
           if (it.kind === "BlueprintAssert") {
             bpStmts.push({ kind: "ExprStmt", expr: it.expr, span: it.span });
@@ -687,7 +754,7 @@ export class C99CodegenCtx {
       }
     }
 
-    // 3. 运行 C99-0 单一真值源：mono.ts 与 cleanup.ts
+    // 3. 运行 C99-0 单一真值源：mono.ts、cleanup.ts 与（按需）lowerModuleGc()
     this.mono = collectMonoProgram({
       files: monoFiles,
       query: this.query,
@@ -697,21 +764,13 @@ export class C99CodegenCtx {
       explicitSeeds,
     });
 
-    // 失败关闭（FC-1）：C99-2a 拒绝任何四类高级存储域
-    if (this.mono.usage.usesFrameStack) {
-      throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "new stack", "C99-2b", "栈上动态分配切片留待 C99-2b 实现");
-    }
-    if (this.mono.usage.usesArena) {
-      throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "BumpArena / arena", "C99-2b", "Arena 存储域留待 C99-2b 实现");
-    }
-    if (this.mono.usage.usesHandle) {
-      throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "handle / borrow / rcheck", "C99-2b", "句柄存储域与 rcheck 围栏留待 C99-2b 实现");
-    }
-    if (this.mono.usage.usesGc) {
-      throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "gc", "C99-2b", "单线程双模式 GC 引擎代码生成留待 C99-2b 实现");
-    }
+    // 失败关闭（FC-1）：保留对 v0.4 并发/共享域的拒绝；当 --gc-policy=forbid 但程序使用 gc 时失败关闭
     if (this.mono.usage.hasAsyncOrConcurrency || this.mono.usage.hasTlsOrShared) {
       throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", "async / shared / @tls", "v0.4", "并发与共享域留待 v0.4 实现");
+    }
+    const effectiveGcPolicy = opts.gcPolicy ?? "cyclic";
+    if (this.mono.usage.usesGc && effectiveGcPolicy === "forbid") {
+      throw new C99UnsupportedError("GC_FORBIDDEN_BY_POLICY", "gc", "C99-2b", "当前 --gc-policy=forbid 禁止使用 gc 存储域");
     }
 
     this.cleanup = lowerModuleCleanup({
@@ -724,13 +783,26 @@ export class C99CodegenCtx {
 
     this.buildCfgMacros = analyzeBuildCfg(this.mono.usage, {
       buildTarget: opts.buildTarget ?? (this.entryMode.kind === "tests" ? "test" : "bin"),
-      gcPolicy: opts.gcPolicy ?? "forbid",
+      gcPolicy: effectiveGcPolicy,
       release: opts.release ?? false,
       auditAlloc: opts.auditAlloc ?? false,
       auditGc: opts.auditGc ?? false,
       goldenStream: opts.goldenStream ?? false,
     });
     this.buildCfgHeader = renderBuildCfgHeader(this.buildCfgMacros);
+
+    // 仅当 JENNY_RT_GC_MODE >= 1 时调用唯一 GC 降级真值源 lowerModuleGc()（MODE == 0 物理裁剪）
+    if (this.buildCfgMacros.JENNY_RT_GC_MODE >= 1) {
+      const gcInput = buildLowerGcInput(allFiles, { resolveAssoc, gcPolicy: effectiveGcPolicy });
+      const lowered = lowerModuleGc(gcInput);
+      if (lowered.unsupportedHosts.length > 0) {
+        const uh = lowered.unsupportedHosts[0]!;
+        throw new C99UnsupportedError("GC_UNSUPPORTED_HOST", `${uh.hostKind} ${uh.name}`, "v0.4", uh.reason, uh.span);
+      }
+      this.loweredGc = lowered;
+    } else {
+      this.loweredGc = null;
+    }
 
     // 4. 同步将所有 mono 收集到的布局预灌入 layoutRegistry 并建索引
     for (const s of this.mono.structs) {
@@ -766,17 +838,11 @@ export class C99CodegenCtx {
     this.buildErrorMetaTable(this.mono.errorRegistry);
   }
 
-  /** FC-1：校验类型不含 C99-2a 未支持的高级存储域或延迟类型 */
+  /** FC-1：校验类型不含 v0.3/v0.4 延迟类型（四类高级同步存储域在 C99-2b 已开放） */
   checkTypeSupported(raw: TypeExpr, span?: SourceSpan): void {
     const t = this.resolveType(raw);
     switch (t.kind) {
       case "TypeRef":
-        if ((t.ctor as string) === "stack") throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "new stack", "C99-2b", "栈切片留待 C99-2b", span ?? t.span);
-        if (t.ctor === "arena") throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "arena", "C99-2b", "Arena 存储域留待 C99-2b", span ?? t.span);
-        if (t.ctor === "handle" || t.ctor === "borrow") {
-          throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", t.ctor, "C99-2b", "句柄与 borrow 守卫留待 C99-2b", span ?? t.span);
-        }
-        if (t.ctor === "gc") throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "gc", "C99-2b", "GC 存储域留待 C99-2b", span ?? t.span);
         if (t.ctor === "shared") throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", "shared", "v0.4", "shared 并发域留待 v0.4", span ?? t.span);
         if (t.ctor === "raw") throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_3", "raw", "v0.3", "raw 外来指针留待 v0.3", span ?? t.span);
         this.checkTypeSupported(t.inner, span ?? t.span);
@@ -800,9 +866,6 @@ export class C99CodegenCtx {
         return;
       case "TypeName": {
         const n = nomName(t);
-        if (n === "BumpArena") {
-          throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_C99_2B", "BumpArena", "C99-2b", "BumpArena 留待 C99-2b", span ?? t.span);
-        }
         if (DEFERRED_HOSTS.has(n)) {
           throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", n, "v0.4", `延迟类型 \`${n}\` 暂不支持`, span ?? t.span);
         }
@@ -817,6 +880,28 @@ export class C99CodegenCtx {
       case "TypeConstArg":
         return;
     }
+  }
+
+  /** 获取或创建指定 TU 的独立代码缓冲 */
+  getUnitBuf(unitKey: string): UnitCodeBuffer {
+    let b = this.unitBuffers.get(unitKey);
+    if (b === undefined) {
+      b = { typedefs: [], publicFwdDecls: [], privateFwdDecls: [], helpers: [], defs: [] };
+      this.unitBuffers.set(unitKey, b);
+    }
+    return b;
+  }
+
+  /** 判定单态化函数是否需要外部链接并进入所属模块 .h 防火墙（私有自由函数一律 static 隔离在各自 .c 内） */
+  isExternalFn(inst: MonoFnInst): boolean {
+    if (inst.decl.vis === "pub") return true;
+    if (inst.ownerTypeKey !== null) return true;
+    if (inst.decl.name === "main" && inst.modKey === this.headKey) return true;
+    if (this.entryMode.kind === "fn" && inst.decl.name === this.entryMode.fnName && inst.modKey === this.headKey) return true;
+    if (this.entryMode.kind === "all_fns" && inst.modKey === this.headKey) return true;
+    // 蓝图测试模式：入口模块内被 .jni jenny_test 调用的非 pub 函数也需要从 jn_entry.c 可见；依赖模块私有函数永不导出！
+    if (this.entryMode.kind === "tests" && inst.modKey === this.headKey) return true;
+    return false;
   }
 
   /** 将当前单态化上下文的 Self 与泛型形参代换到 TypeExpr 并展开别名 */

@@ -852,15 +852,16 @@ function cmdBuild(args: readonly string[]): number {
   const c99Cli = parseC99CliArgs(args);
   if (!c99Cli.ok) { console.error(c99Cli.error); console.error(buildUsage); return 1; }
 
+  const knownBuildFlags = new Set(["--strict-handles"]);
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
     if (!a.startsWith("-")) continue;
-    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || c99Cli.consumed.has(i)) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || c99Cli.consumed.has(i) || knownBuildFlags.has(a)) continue;
     console.error(`未知选项：${a}`);
     console.error(buildUsage);
     return 1;
   }
-  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !a.startsWith("-"));
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownBuildFlags.has(a) && !a.startsWith("-"));
   if (file === undefined) { console.error(buildUsage); return 1; }
 
   const prepared = prepareCheckedCoreProgram(file, { gcOpts: gcCli.opts, targetPtrBytes: c99Cli.targetPtrBytes });
@@ -873,6 +874,7 @@ function cmdBuild(args: readonly string[]): number {
   const codegenInput = {
     files: prepared.coreFiles,
     blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
     targetPtrBytes: c99Cli.targetPtrBytes,
   };
@@ -880,6 +882,8 @@ function cmdBuild(args: readonly string[]): number {
     entryMode: { kind: "main" as const },
     release: c99Cli.release,
     gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
     auditAlloc: c99Cli.rtAuditAlloc,
     auditGc: runCli.gcAuditMode === "stress",
     goldenStream: runCli.goldenEvents,
@@ -946,6 +950,7 @@ function cmdRunC99(
   const codegenInput = {
     files: prepared.coreFiles,
     blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
     targetPtrBytes: c99Cli.targetPtrBytes,
   };
@@ -953,6 +958,8 @@ function cmdRunC99(
     entryMode,
     release: c99Cli.release,
     gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
     auditAlloc: c99Cli.rtAuditAlloc,
     auditGc: runCli.gcAuditMode === "stress",
     goldenStream: runCli.goldenEvents,
@@ -975,7 +982,10 @@ function cmdRunC99(
       cacheDir: c99Cli.cacheDir,
     });
     try {
-      const run = runC99Binary(build.binaryPath, { auditAlloc: c99Cli.rtAuditAlloc });
+      const run = runC99Binary(build.binaryPath, {
+        auditAlloc: c99Cli.rtAuditAlloc,
+        goldenOutPath: runCli.goldenEventsPath,
+      });
       if (run.stdout.length > 0) process.stdout.write(run.stdout);
       if (run.stderr.length > 0) process.stderr.write(run.stderr);
       return run.exitCode;
@@ -1004,7 +1014,7 @@ function cmdTest(args: readonly string[]): number {
   const c99Cli = parseC99CliArgs(args);
   if (!c99Cli.ok) { console.error(c99Cli.error); console.error(testUsage); return 1; }
 
-  const knownTestFlags = new Set(["--json", "--unchecked"]);
+  const knownTestFlags = new Set(["--json", "--unchecked", "--strict-handles"]);
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
     if (!a.startsWith("-")) continue;
@@ -1013,7 +1023,7 @@ function cmdTest(args: readonly string[]): number {
     console.error(testUsage);
     return 1;
   }
-  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !a.startsWith("-"));
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownTestFlags.has(a) && !a.startsWith("-"));
   if (file === undefined) { console.error(testUsage); return 1; }
 
   // 若显式 --backend=js，透传至既有 jrt 蓝图测试引擎
@@ -1032,6 +1042,7 @@ function cmdTest(args: readonly string[]): number {
   const codegenInput = {
     files: prepared.coreFiles,
     blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
     targetPtrBytes: c99Cli.targetPtrBytes,
   };
@@ -1039,6 +1050,8 @@ function cmdTest(args: readonly string[]): number {
   const codegenOpts = {
     release: c99Cli.release,
     gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
     auditAlloc,
     auditGc: runCli.gcAuditMode === "stress",
     goldenStream: runCli.goldenEvents,
@@ -1062,7 +1075,7 @@ function cmdTest(args: readonly string[]): number {
         sanitize: c99Cli.sanitize,
         cacheDir: c99Cli.cacheDir,
       },
-      { auditAlloc },
+      { auditAlloc, goldenOutPath: runCli.goldenEventsPath },
     );
     if (c99Cli.outputPath === undefined) {
       rmSync(dirname(suite.build.binaryPath), { recursive: true, force: true });

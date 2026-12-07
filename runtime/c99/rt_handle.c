@@ -803,6 +803,51 @@ uint32_t __jn_rcheck_active_entries(void) {
     return g_rcheck.active_entries;
 }
 
+/* 多用例测试驱动域重开原语：仅当句柄表已 Drained 时允许重置为 OPEN 并清空 rcheck 侧表，否则 fatal */
+void __jn_handle_table_reopen(const char* site) {
+    if (g_htab.state != JN_HTAB_DRAINED) {
+        __jn_fault_fatal(
+            JN_FAULT_CONTRACT_VIOLATION,
+            "handle table reopen called before drained",
+            site != NULL ? site : "rt_handle:reopen");
+    }
+    void* freed_inflight = g_htab.inflight_ptr;
+    if (freed_inflight != NULL) {
+        __jn_free_at(freed_inflight, g_htab.inflight_size, g_htab.inflight_align, "rt_handle:obj");
+        g_htab.inflight_ptr = NULL;
+    }
+    for (uint32_t i = 0; i < g_htab.len; i++) {
+        if (g_htab.entries[i].ptr != NULL) {
+            if (g_htab.entries[i].ptr != freed_inflight) {
+                __jn_free_at(g_htab.entries[i].ptr, g_htab.entries[i].obj_size, g_htab.entries[i].obj_align, "rt_handle:obj");
+            }
+            g_htab.entries[i].ptr = NULL;
+        }
+    }
+    g_htab.skipped_live_guards = 0u;
+    __jn_handle_table_release_meta();
+    g_htab.state = JN_HTAB_OPEN;
+    g_htab.gen_cap = JN_HANDLE_GEN_SATURATED;
+    g_htab.borrow_read_cap = JN_HANDLE_BORROW_READ_MAX;
+    g_htab.max_index_cap = JN_GUARD_MAX_INDEX_HARD;
+
+    if (g_rcheck.slots != NULL) {
+        __jn_free_at(g_rcheck.slots, (size_t)g_rcheck.slot_cap * sizeof(jn_rcheck_slot_t), _Alignof(jn_rcheck_slot_t), "rt_handle:rcheck_slots");
+        g_rcheck.slots = NULL;
+    }
+    if (g_rcheck.buckets != NULL) {
+        __jn_free_at(g_rcheck.buckets, (size_t)g_rcheck.bucket_cap * sizeof(jn_rcheck_bucket_t), _Alignof(jn_rcheck_bucket_t), "rt_handle:rcheck_buckets");
+        g_rcheck.buckets = NULL;
+    }
+    g_rcheck.active_entries = 0u;
+    g_rcheck.slot_len = 0u;
+    g_rcheck.slot_cap = 0u;
+    g_rcheck.free_head = JN_IDX_NONE;
+    g_rcheck.bucket_cap = 0u;
+    g_rcheck.borrow_read_cap = JN_HANDLE_BORROW_READ_MAX;
+    g_rcheck.max_index_cap = JN_GUARD_MAX_INDEX_HARD;
+}
+
 /* ============================================================================
  * 3. 单测专用钩子（默认生产构建绝不导出）
  * ============================================================================ */
