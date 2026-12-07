@@ -27,3 +27,11 @@
 - 发现于：ACCEPTING，2026-12-07 21:16:45 +09:00
 - 现象：验收线退回（验收线判定可自动返工（local_fix，非同根因）：根因已定位到具体消费点：后端没有使用已有的 nullifyPoints，作用域退出时也没清影子槽，这与首轮的 enum 身份缺失、测试缺锁都不是同一根因；修法在本单范围内，不涉及规范空白或范围变化，返工条目明确到实施线照做即可。）：RR1：C99 后端在 emit_gc.ts / emit_stmt.ts 中消费 lowerModuleGc() 产出的 FnShadowPlan.nullifyPoints（原因分 own_move / overwrite / explicit_drop）和 ownConsumedArgExprs，在下一个分配安全点之前把对应影子槽置 NULL。词法作用域退出时（内层块结束，每轮循环结束，含 continue 和 break），gc 局部析构之后要同步清掉它的影子槽，次序按 RT-Vol.4 §5“先 drop 再摘除”，不要在后端另做存活分析。把留出探针 docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW01_shadow_dead_slot/ 里的 s_block、s_move、s_loop、r06、r07 纳入 D04 的 --gc-audit=stress 用例，并验证撤回置 NULL 后这些用例报 GC_AUDIT_DANGLING_ROOT 变红。；RR2：emit_expr.ts 有三处兜底：记录变体构造、元组变体构造、无载荷变体，在结果类型缺 declKey 时取表达式头部的 declKey。把这三处改为失败关闭断言：用户枚举的结果类型缺 declKey 时抛 C99CodegenError。这样只保留检查器 variantOwnerTypeName 一个身份来源；改完后要验证，单独撤回 variantOwnerTypeName 写 declKey 时 D07 会变红。；收尾：在任务日志与交接单完成情况汇总里补记 RR1/RR2 的实测数字与撤回变异结果。
 
+## P6：健全性红线
+
+- 发现于：ACCEPTING，2026-12-07 21:58:22 +09:00
+- 现象：第 2 轮返工复核（a2b19937）结论：待用户裁定。
+  
+  上一轮的两项返工 RR1 和 RR2 都已落实：
+  - RW0：C99-2b 第 2 轮返工复核。上一轮的 RR1、RR2 已落实，但复核轮仍发现两项本单范围内的健全性缺陷，硬熔断规则不允许放行。其中 RR3 与 RR1 同属一类，已连续两轮复发。
+
