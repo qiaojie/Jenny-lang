@@ -270,7 +270,7 @@ function evalArrayLayout(elem: { size: number; align: number }, n: number): { si
   return { size: n * elem.size, align: elem.align };
 }
 
-/** 可空空位优化策略（R02 §6、P-01 §3.2） */
+/** 可空空位优化策略（规范-R02 §6、P-01 §3.2） */
 export type NicheKind =
   | "ptr_null"
   | "fat_ptr_null"
@@ -288,7 +288,7 @@ export interface NullableLayoutDetail {
   readonly valOffset?: number;
 }
 
-/** 算子 4 明细：`nullable(T)` —— 四档空位优化（R02 §6 & P-17 §4.4 #4）；唯一公式真值源 */
+/** 算子 4 明细：`nullable(T)` —— 四档空位优化（规范-R02 §6 & P-17 §4.4 #4）；唯一公式真值源 */
 export function evalNullableLayoutDetail(
   innerResolved: TypeExpr,
   inner: { size: number; align: number },
@@ -446,7 +446,7 @@ function layoutFieldSlots(
   return { size: alignUp(at, maxAlign), align: maxAlign, reprC, fields };
 }
 
-/** 算子 6：`enum` —— 最小无符号判别式位宽（V<=256 -> u8, V<=65536 -> u16, V>65536 -> u32，R02 §5 & P-17 §4.4 #6） */
+/** 算子 6：`enum` —— 最小无符号判别式位宽（V<=256 -> u8, V<=65536 -> u16, V>65536 -> u32，规范-R02 §5 & P-17 §4.4 #6） */
 function evalEnumLayout(
   variantCount: number,
   variantPayloads: readonly (readonly { size: number; align: number; gc?: boolean }[])[],
