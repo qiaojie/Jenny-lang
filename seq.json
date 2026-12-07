@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 393,
+    "D": 395,
     "T": 19,
     "G": 59,
     "AF": 1,
@@ -819,6 +819,16 @@
       ],
       "task": "T-20261205-slice-c-4-explicit-stack-perf",
       "at": "2026-12-06T19:16:02.105Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D394",
+        "D395"
+      ],
+      "task": "T-20261207-pre-c99-red-majors",
+      "at": "2026-12-07T00:21:44.068Z",
+      "note": "验收留出探针：ensures 读宿主 vs 独占 result；具体常量 impl 与具名/括号常量实参 E0339"
     }
   ]
 }
