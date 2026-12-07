@@ -38,3 +38,13 @@
 | RW07 | `RW07_shadow_plan_matrix/` | 影子计划综合矩阵（重绑定、移入结构体、闭包捕获、可空模式、形参移交、循环回调、`for`、实参） | `run one_<名>.jn --backend=c99 --fn main --gc-audit=stress`；`d1.jn` 为合并版 | `one_args` 报 `GC_AUDIT_MISSED_ROOT`（同 RW05）；`one_opt` 报 `GC_AUDIT_DANGLING_ROOT`（同 RW06）；其余 5 个通过；jrt 对 `clos` 报不可执行（jrt 既有限制） | — |
 
 撤回变异（`/tmp` 副本，已删除）：注释掉 `emit_stmt.ts` 作用域退出的影子槽置 `NULL` → `domains_modules_tests` 9/10，`D04` 报 `GC_AUDIT_DANGLING_ROOT`（RR1 测试有效）。
+
+## 第 3 轮返工复核新增（报告 [`../2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）
+
+| 编号 | 位置 | 维度 | 命令 | 待验 `6367ade0` 实测 | 对照 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| RW08 | `RW08_gc_guard_reeval/` | 实参 / 方法接收者是“`gc` 右值再取字段”时 KA/KB 守卫的发射 | `run <f>.jn --backend=c99 --fn main`；`L01`/`L07` 加 `--gc-audit=stress`、`--sanitize=address,undefined`；`xmod/` 在子目录根运行 `src/main.jn` | `x_gc`（`add2(mkc(mut cnt, 3).id, 4)`）与 `y_recv`（`mkc(mut cnt, 3).label.len()`）C99 断言 `cnt.len() == 1` 失败，`mkc` 被调用两次；`L01`/`L07`（循环 `add2(mk(i).id, mk(4))`）默认档报 `gc double release on DEAD object`，压力档报 `GC_AUDIT_MISSED_ROOT`；`xmod` 第 6 行 `m1.peekid(m1.mk(i).id, mk(3))` 同样失败，第 4、5 行跨模块临时实参正常；`x_heap`、`x_plain`、`y_for`、`y_arg_direct` 正常；jrt 全部通过 → 返工项 RR4 | 上一轮 `a2b19937` 同样复现；`x_heap`/`x_plain` 基线 C99 通过；基线 C99 不支持 `gc` |
+| RW09 | `RW09_temp_field_operand/` | `gc` 右值临时值只被取字段，同一完整表达式内随后再分配 | `run <f>.jn --fn main`；`run <f>.jn --backend=c99 --fn main [--gc-audit=stress]` | `u4`/`u6`/`v03`/`v04`/`t01_binop`/`t11_field_of_temp`/`L03`/`L04` jrt 报 `GC_AUDIT_MISSED_ROOT`；循环版 C99 默认档报 `gc double release on DEAD object`；`u5`/`v02`/`v05`/`v06` 正常 → 台账 `D403` | jrt 漏根在基线 1:1 复现 |
+| RW10 | `RW10_temp_pattern_matrix/` | 临时根位置矩阵（栈结构体、元组、嵌套调用、泛型、闭包、if 表达式、`Vec.push`、可空实参、返回结构体、条件、`new gc` 构造、数组）+ D402 其他维度（字段可空、枚举记录 `own`、枚举借用再 `own`、嵌套结构模式 `own`、`match` 带 `null` 臂） | `run <f>.jn` 四档（jrt / C99 默认 / 压力 / ASan） | 17 个全部通过 | — |
+
+撤回变异（`/tmp` 副本，已删除）：`anchorTempRootIfPlanned` 跳过锚定 → `domains_modules_tests` 中 `D04`/`D11`/`D12`/`D13` 编译期报 `GC_SHADOW_PLAN_UNCONSUMED` 变红（闭环守卫有效）。

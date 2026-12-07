@@ -1,0 +1,17 @@
+import pk.m1
+import pk.m1.{mk, pair}
+fn body(i: i64) -> i64 {
+  val a: i64 = m1.pair(m1.mk(i), mk(1))
+  val b: i64 = pair(mk(i), m1.mk(2))
+  val c: i64 = m1.peekid(m1.mk(i).id, mk(3))
+  return a + b + c
+}
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 400 {
+    s = s + body(i)
+    i = i + 1
+  }
+  assert(s > 0)
+}

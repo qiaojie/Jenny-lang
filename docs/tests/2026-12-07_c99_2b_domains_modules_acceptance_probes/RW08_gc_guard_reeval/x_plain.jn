@@ -1,0 +1,12 @@
+struct Node { pub id: i64, pub label: String }
+fn mkc(mut cnt: Vec<i64>, i: i64) -> Node {
+  cnt.push(i)
+  return Node { id: i, label: String.from_str("x") }
+}
+fn add2(a: i64, b: i64) -> i64 { return a + b }
+fn main() -> void {
+  var cnt: Vec<i64> = Vec.new()
+  val a: i64 = add2(mkc(mut cnt, 3).id, 4)
+  assert(a == 7)
+  assert(cnt.len() == 1)
+}

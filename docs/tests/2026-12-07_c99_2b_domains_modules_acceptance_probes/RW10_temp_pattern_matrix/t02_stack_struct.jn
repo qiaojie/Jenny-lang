@@ -1,0 +1,19 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+struct Pair { pub a: gc Node, pub b: gc Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn idn(own g: gc Node) -> gc Node { return g }
+fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id + a.label.len() }
+fn pg<T>(a: T, b: T) -> i64 { return 1 }
+fn body(i: i64) -> i64 {
+  val p: Pair = Pair { a: mk(i), b: mk(1) }
+  return p.a.id + p.b.id + 1
+}
+fn main() -> void {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < 400 {
+    s = s + body(i)
+    i = i + 1
+  }
+  assert(s > 0)
+}

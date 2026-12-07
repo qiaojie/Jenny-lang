@@ -100,6 +100,7 @@
 | [**D400**](#d400) | C99 后端：泛型自由函数以泛型结构体为形参（`fn first<T>(p: Pair<T>) -> T`）时编译失败关闭 `LAYOUT_UNRESOLVED`“结构体 `Pair` 含未解析字段布局”（单模块即复现；同结构体的泛型 `impl` 方法正常） | `T-20261207-c99-2b-domains-modules` 独立验收留出探针 `H07/gp2.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance.md)），merge-base 基线副本 1:1 复现 | backend/c99 单态化后形参类型代换 / `lowerLayout` | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 | [**D401**](#d401) | C99 后端：泛型枚举（`enum Op<T> { Has { v: T }, No }`）即使只用具体实例 `Op<i64>`（构造 `Op.Has { v: a }`、`match`），也编译失败关闭 `LAYOUT_UNRESOLVED`“枚举 `Op` 含未解析载荷布局”（单模块即复现） | `T-20261207-c99-2b-domains-modules` 返工复核留出探针 `RW03_generic_enum_c99/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework.md)），merge-base 基线副本 1:1 复现 | backend/c99 泛型枚举实例布局求值 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D400` 同属 C99 泛型用户类型，建议并单处理） |
 | [**D402**](#d402) | C99 后端：可空模式绑定 `if o is some(x)` / `some(own x)` 后把绑定 `own` 转交给 `own` 形参，原可空槽仍按存活析构：`String?` 报 ASan `heap-use-after-free`，`gc? Node` 报 `gc double release on DEAD object`（压力档在后续分配点报 `GC_AUDIT_DANGLING_ROOT`）；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 2 轮返工复核留出探针 `RW06_nullable_own_move/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework2.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework2.md)）；`String` 形态在 merge-base 基线副本 1:1 复现 | backend/c99 可空模式 `own` 绑定转移后的源槽存活标记 | 🔴 Major | 🔎 自检通过，待独立验收 | `T-20261207-c99-2b-domains-modules`（Q1=A 根治提交 `0af80d1b`） |
+| [**D403**](#d403) | 共用 GC 降级层 `gc_roots.ts` 对“`gc` 右值临时值只被取字段（`mk(3).id`、`mk(3).label.len()`、`if mk(3).id > 0`）”不发临时根，同一完整表达式里随后再有分配（`mk(3).id + mk(4).id`、`mk(3).id + peek(mk(4))`）时该临时值不在影子帧：`jrt` 默认档报 `GC_AUDIT_MISSED_ROOT`；C99 忠实消费该计划，循环里触发收集后报 `gc double release on DEAD object`；检查器零诊断 | `T-20261207-c99-2b-domains-modules` 第 3 轮返工复核留出探针 `RW09_temp_field_operand/`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）；`jrt` 漏根在 merge-base 基线副本 1:1 复现 | backend/lower/gc_roots.ts 临时根生产（`FieldExpr` 接收者为 `gc` 右值） | 🔴 Major | 开放 | 待用户裁定（降级层基线既有；C99 形态随本单 `gc` 域出现，是否并入本单修见报告） |
 
 ## 条目详情
 
@@ -1272,6 +1273,19 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-07 `claude-acceptance` 登记；`String` 形态 merge-base 基线副本 1:1 复现，非本单引入；`gc` 形态因基线 C99 不支持 `gc` 而无从对照，随本单出现）
   - 🔎 自检通过，待独立验收（2026-12-08 `agy-code`，`T-20261207-c99-2b-domains-modules` Q1=A 提交 `0af80d1b`：按 `R08 §4.1`/`§4.3` 分两条路径根治——`some(x)` 对 `SharedValue` 独立 retain 保活宿主、`some(own x)` 经 `gc_roots.ts` `nullifyPoints(own_move)` 统一失活宿主并清零影子槽，`D12` 覆盖 `String?`/`gc?`/`heap?`/`Result` 与四类控制流壳，`jrt` + C99 stress + ASan/UBSan 及 `RW06` 全部探针通过）
+
+### D403
+
+> **共用 GC 降级层：`gc` 右值临时值仅被取字段时漏发临时根**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261207-c99-2b-domains-modules` 第 3 轮返工复核留出探针 `RW09_temp_field_operand/` 检出（报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)）
+- **归属**：`compiler/src/backend/lower/gc_roots.ts`（`tempRootByExpr` 生产端：`FieldExpr` / 方法链的接收者是 `gc` 右值且其值只被读取时不登记临时根）
+- **运行违例**：是（`jrt`：`GC_AUDIT_MISSED_ROOT`；C99 默认构建：`gc double release on DEAD object`，追踪式收集把未入根的临时值当垃圾清扫后，语句末再次释放）
+- **现象**：`Node` 含 `gc? Node` 字段（可追踪）；`val a: i64 = mk(3).id + mk(4).id`（`u4.jn`）、`mk(3).id + peek(mk(4))`（`u6.jn`）、`mk(3).label.len() + mk(4).id`（`v03.jn`）、`if mk(3).id > 0 { a = peek(mk(4)) }`（`v04.jn`）在 `jrt` 默认档报 `GC_AUDIT_MISSED_ROOT`，C99 压力档同码；循环 400 次版本（`t01_binop.jn`、`t11_field_of_temp.jn`、`L03.jn`、`L04.jn`）C99 默认档报 `gc double release on DEAD object`。`peek(mk(3)) + peek(mk(4))`（`u5`）、`mk(3).get() + mk(4).get()`（`v02`）、分两条语句（`v05`）、`peek(mk(3)) + mk(4).id`（`v06`）均正常
+- **复现**：`cd docs/tests/2026-12-07_c99_2b_domains_modules_acceptance_probes/RW09_temp_field_operand && node <树>/compiler/src/jenny.ts run u4.jn --fn main`（应通过，实报 `GC_AUDIT_MISSED_ROOT`）；`node <树>/compiler/src/jenny.ts run t01_binop.jn --backend=c99 --fn main`
+- **修法 / 关闭条件**：`gc_roots.ts` 对在同一完整表达式内存活、且其后存在分配安全点的 `gc` 右值临时值（含仅作字段 / 方法接收者读取者）统一登记 `tempRootByExpr`；`RW09` 全部探针在 `jrt` 默认档与 C99 默认 / 压力 / ASan 档通过；`gc_lower_tests` 补计划锁，C99 对拍矩阵补二元操作数、条件、方法链三类位置
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；`jrt` 漏根在 merge-base 基线副本 1:1 复现，降级层既有；C99 形态因基线 C99 不支持 `gc` 无从对照，随本单出现）
 
 ## 临时措施
 

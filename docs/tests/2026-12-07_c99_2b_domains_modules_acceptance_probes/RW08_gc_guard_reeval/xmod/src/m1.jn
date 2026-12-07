@@ -1,0 +1,5 @@
+module m1
+pub struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+pub fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+pub fn pair(a: gc Node, b: gc Node) -> i64 { return a.id + b.id }
+pub fn peekid(a: i64, b: gc Node) -> i64 { return a + b.id }

@@ -277,3 +277,15 @@
   - `RW01`/`RW05`/`RW06`/`RW07` 全量留出探针（stress + `RW05/e3` 默认 `cyclic` + `RW06/{q1,q2,o1,o3}` ASan/UBSan）：**33/33 全部通过**。
   - 编译期守卫自证（`CT-1`/`CT-2`）+ 11 刀撤回变异（`M-RR3a`–`M-RR3d`、`M-D402a`–`M-D402d`）：**13/13 全部命中**（`/tmp` 副本独立执行并已清理）。
 - **台账更新**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d402) `D402` 已更新总览状态与轨迹至“🔎 自检通过，待独立验收”。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收方 / 日期：** `claude-acceptance`，2026-12-08；验收对象 `ec6cf34b`（返工代码 `0af80d1b`）；报告 [`2026-12-07_c99_2b_domains_modules_acceptance_rework3.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework3.md)
+- **门禁：** regress 49/49、`--catalog` 一致、`impact_scan` 预测外变化 0、`patch_census` R+1/W+1（核实为规范卷号误计与模式穷尽 `switch`，非补丁）、fuzz 种子 `257757007`/`257757008` 健全性缺陷 0/0；本单套件 13/13、`gc_lower_tests` 30/30（验收线复跑）
+- **Q1=A 落实：** RR3 与 `D402` 根治；`RW01`/`RW05`/`RW06`/`RW07` 与新增 `RW10` 矩阵（17 个）四档全过；撤回临时根锚定后 `D04`/`D11`/`D12`/`D13` 报 `GC_SHADOW_PLAN_UNCONSUMED` 变红
+- **硬熔断：** RR4（本单范围）：`emit_expr.ts` 实参守卫（第 3543 行）与方法接收者守卫（第 3056 行）对 `peeled.gcExpr` 二次 `emitExpr`。`add2(mk(i).id, mk(4))` 中 `mk` 被调两次，第一次的结果未入根，C99 默认档报 `gc double release on DEAD object`，副作用计数断言失败；jrt 通过（`RW08`，首轮起即存在）
+- **新登记台账：** `D403`（共用降级层对“只被取字段的 `gc` 右值临时值”漏发临时根。基线 jrt 报 `GC_AUDIT_MISSED_ROOT`，C99 上为二次释放；`RW09`）
+- **待选：** A 同批修 RR4 与 `D403`（推荐，`IMPLEMENTING`）；B 只修 RR4（`IMPLEMENTING`）；C 暂停（`HOLD`）
