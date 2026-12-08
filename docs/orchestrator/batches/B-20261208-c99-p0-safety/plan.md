@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
+| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -101,6 +101,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 4a7a5d0a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p0-safety。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
 - **相关产出**：提交 `c0ff217d`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-08 19:03:32 +09:00）
+
+- **做了什么**：上一轮退回的问题是：数组视图的读锁被延长到不该延长的地方，导致误报“已被借用”，循环条件里还会泄漏整块内存。这次实施方改成“视图真正存进变量时才延长锁，只是临时用一下就在语句结束时放掉”。我复跑了上一轮的探针，又补了几种边界写法，结果和参考执行器完全一致，因此按已验收放行。另外发现一个旧代码就有、与本单无关的问题：在内层代码块里给外层的视图变量重新赋值时，C99 会过早解锁，已登记为 D411，建议在后续全量差分前处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m10s · 测试耗时 1m37s · Token 5.11M（in 38 / out 20.4k / think 4.4k / cache 5.04M） · $1.85 · 20 轮
+- **相关产出**：提交 `6b9cdb6b` · [docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md](../../../tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md) · [docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/d411/x02_outer_view_rebind.jn](../../../tests/2026-12-08_c99_p0_safety_acceptance_probes/d411/x02_outer_view_rebind.jn) · [docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/r02/r02_view_bind_adopt.jn](../../../tests/2026-12-08_c99_p0_safety_acceptance_probes/r02/r02_view_bind_adopt.jn) · [docs/tests/2026-12-08_c99_p0_safety_acceptance_rework.md](../../../tests/2026-12-08_c99_p0_safety_acceptance_rework.md) · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-08 19:03:34 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（b29d5450，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b29d5450`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -108,11 +120,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p0-safety · C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h46m（Agent 1h26m + 测试 19m45s）
-- **累计 Token 与费用**：agy 1.32M · claude 18.21M ($8.33)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h55m（Agent 1h33m + 测试 21m22s）
+- **累计 Token 与费用**：agy 1.32M · claude 23.32M ($10.18)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p0-safety.md) · [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [详细流水](runs/T-20261208-c99-p0-safety.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - C99-3 rebase 单点接入提醒：emitSingleCallArg（emit_expr.ts:3355）与 marshalAndHandoffCallArgs（emit_expr.ts:3360）已预留注释接入点，后续复工 C99-3 rebase 须在此单点接入 emitGcGuardUpgrades。
   - P0-7 除交接单列出的 emitIdentExpr 外，同步消除了 emitFieldExpr 第二处 [0] 盲取并在 mono.ts FieldExpr 补齐 inferFnValueTypeArgs，且在 CallExpr 跳过对直接具名 callee 的独立函数值扫描以防入队未特化泛型实例。
   - 编码期同源连带修复 3 项（均符合四门槛）：(1) emit_stmt.ts:419-421 rcheckRoots 由 (void*) 改为 (uintptr_t)(const void*) 消除 Clang -Wint-conversion；(2) runtime/c99/rt_handle.c __jn_handle_table_release_meta 新增 rcheck_release_meta() 释放空 rcheck 侧表（同源 P0-10，清零 rcheck 活块泄漏）；(3) mono.ts ConstructExpr 补扫结构体/枚举/错误记录变体省略字段的默认表达式，确保默认函数调用进入单态化工作表。
@@ -122,6 +134,10 @@
   - 返工同步覆盖了 var 视图重绑赋值（AssignStmt `=` 目标类型 isViewType !== "no" 时同口径调用 adoptViewBindingArenaGuards），并按 slot.scopeDepth === fromDepth 严格限定提升范围以防误触内层已关闭作用域的局部守卫。
   - 实测确认 if 条件位（r01_if_cond_temp）在 jrt 抽象机中以整条 if 语句末作为临时值生命周期终点，C99 保持与 jrt 1:1 一致，语句结束后立即释放守卫。
   - 无需更新 D/T/G 台账（本轮为根本解决，0 临时补丁）。
+  - 新登记 D411（🔴 Major，开放）：C99 中在内层块里给外层声明的视图变量重绑 arena 视图时，读守卫在内层块出口就释放，jrt 则报 Borrowed；merge-base 基线 1:1 复现，不经控制流壳也复现，非本单引入，与本单不同根因。
+  - D410（首轮登记，开放）复跑与基线一致：区间下标 / 视图返回调用派生视图的守卫寿命在 jrt 与 C99 之间不一致。
+  - fuzz 种子 401483003 的 GC_AUDIT_MISSED_ROOT 是已登记的基线既有 D384（检查器已拒的变异体绕过检查器强跑），只引用，不重复登记、不计入健全性缺陷。
+  - 首轮告知仍有效：(h.f)(4) 的 GC_EXPR_DUPLICATE_EMIT 属 P1-G，已排 C99-P1b；inferFnValueTypeArgs 由后端重推函数值类型实参，建议后续改由前端记录实例化。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0-safety/fuzz_seeds.json 中的 seed_range 为 [503448000, 503449000]，与 tools/orchestrator/seed_range.ts 算出的 [401483000, 401484000) 及第 0 步提示词 §4b 冲突；设计卡已规划在编码阶段按 seed_range.ts 单一真值取号 401483000 并同步修正该批次表 seed_range。
 <!-- ORCH:END:human_summary -->
