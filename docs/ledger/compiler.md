@@ -108,6 +108,8 @@
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
 | [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
 | [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 开放 | 待排期（C99-3 全量差分前） |
+| [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
+| [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 待裁定 | 待用户裁定后统一口径并退役 `T20` |
 
 ## 条目详情
 
@@ -1399,14 +1401,41 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入；不经控制流壳的直接重绑同样复现，与本单 P0-8 控制流壳提升不同根因）
 
+### D412
+
+> **编译期整型常量求值器三份并存，待收敛至中立层单一真值源**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 第 0 步核对意见 R2（`agy-code` 登记）
+- **归属**：`compiler/src/sema/type_id.ts`、`compiler/src/verify/decl_check/ctfe.ts`、`compiler/src/backend/js/gen.ts`（`evalConstExpr`）
+- **运行违例**：否（结构债）
+- **现象**：`C99-P1a` 因严守 `E43` 与 `verify/` 零修改红线，在中立层 `sema/type_id.ts` 新增确定性整型常量求值器（接入 `TypeQueryContext.evalConstInt`），语义与 `verify/decl_check/ctfe.ts` 整型子集严格对齐；由此在仓内形成 `ctfe.ts` 整型子集、`backend/js/gen.ts:1572` `evalConstExpr` 与中立层 `evalConstInt` 三份并存局面，长期存在语义漂移风险
+- **复现**：对照阅读 `compiler/src/verify/decl_check/ctfe.ts`（`evalConstVal`）、`compiler/src/backend/js/gen.ts:1572`（`evalConstExpr`）与 `compiler/src/sema/type_id.ts`（`evalConstInt`）
+- **修法 / 关闭条件**：在允许触碰 `verify/` 与 `backend/js/` 的重构单中，将 `backend/js/gen.ts#evalConstExpr` 整体替换为复用中立层求值器，并将 `verify/decl_check/ctfe.ts` 的整型算术/位运算/移位/内建整型常量求值子集收敛至中立层唯一实现（保留 `ctfe.ts` 诊断发射与浮/字/串/布尔扩展）；回归与 `impact_scan` 零差异后关闭
+- **状态轨迹**：
+  - 开放（⚪ 结构债，2026-12-08 `agy-code` 随 `T-20261208-c99-p1a-lower` 第 0 步登记）
+
+### D413
+
+> **规范与编译器不一致：`R03 §2.2` 仅禁裸 `dyn` 作 `sizeof`/`alignof`，但 `verify` 对含栈 `dyn` 视图字段的聚合类型亦报 `E0340`**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 第 0 步核对意见 R4（`agy-code` 登记，遵循铁律 1 与铁律 5）
+- **归属**：规范（[`R03 §2.2`](../design/specs/reference/03_traits_and_generics.md)）+ `compiler/src/sema/type_id.ts`（`evalLayout`）+ `compiler/src/verify/decl_check/check.ts`（`:1469`）
+- **运行违例**：否（规范与静态检查器口径不一致，影响 `sizeof<Pair>()` 是否合法；在 `C99-P1a` 中由临时措施 `T20` 隔离）
+- **现象**：`R02 §1.5` 与 `R09 §1.1` 明确允许栈 `dyn Trait`（$2P$ 胖指针）作为视图 `struct` 字段或 `enum` 变体载荷（如 `E0512-P2` `struct Pair { d: dyn Show }`、`W0203-P6` `struct Hb { d: dyn Show, k: i64 }` / `enum Ed { A(dyn Show), B }`），且 `R03 §2.2` 条文只禁止“裸 `dyn Trait` / `mut dyn Trait`”作 `sizeof`/`alignof` 目标；但 `sema/type_id.ts:641` `evalLayout` 对 `TypeDyn` 一律返回 `null`，导致 `verify/decl_check/check.ts:1469` 对 `sizeof<Pair>()` 亦报 `E0340`，同时后端需要为 `Pair`/`Hb`/`Ed` 计算真实物理布局（$2P$ `jn_dyn_t`），形成 `verify` 与后端两套布局口径
+- **复现**：`struct Pair { d: dyn Show }; trait Show { fn show(self) -> i64 }; fn f() -> usize { return sizeof<Pair>() }` 经 `jenny check` 实测报 `E0340`
+- **修法 / 关闭条件**：请用户裁定二选一：① 放行含栈 `dyn` 视图字段的聚合 `sizeof`/`alignof`（仅禁止顶层裸 `dyn Trait`），将 `sema/type_id.ts` 聚合内 `TypeDyn` 布局与 `verify` 统一；② 在 `R03 §2.2` 明文补记含栈 `dyn` 视图字段的聚合同样禁止 `sizeof`/`alignof`，同时保持编译期查询与后端物理布局清晰分界。拍板落地后同步退役临时措施 `T20` 并关闭本条
+- **状态轨迹**：
+  - 待裁定（⚪ 议题，2026-12-08 `agy-code` 随 `T-20261208-c99-p1a-lower` 第 0 步登记；`C99-P1a` 不改 `verify/`，暂以 `T20` 隔离后端聚合布局）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
 
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
+| **T20** | `T-20261208-c99-p1a-lower` 第 0 步（R4） | `compiler/src/sema/type_id.ts`、`compiler/src/backend/lower/layout.ts`、`compiler/src/backend/c99/context.ts` | 新增 `TypeQueryContext.allowStackDynInAggregate?: boolean`（默认 `false`，仅 `c99`/`mono` 置 `true`），使聚合字段内的栈 `dyn` 降级为 2P `jn_dyn_t`，同时保持 `verify` 侧 `evalLayout` 零变化与顶层 `TypeDyn` 拒绝 | 让同一聚合类型（如 `struct Pair { d: dyn Show }`）在 `verify`（`sizeof<Pair>()` 报 `E0340`）与后端（`jn_dyn_t` 2P）存在双口径，因 `C99-P1a` 红线禁改 `verify/` 且 `D413` 尚未裁定 | `D413` 用户裁定并统一 `verify` 与后端布局口径后删除该开关及 `// TEMP(T20)` | `E0512-P2`、`W0203-P6`、`compiler/tests/c99/p1a_lower_tests.ts` | 在用（待 `IMPLEMENTING` 落码挂标 `// TEMP(T20)`） |
 
-_（当前无在用临时措施；已退役的 `T1`～`T19` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
+_（已退役的 `T1`～`T19` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 
 ## 变更记录
 
