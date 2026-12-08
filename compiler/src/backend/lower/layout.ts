@@ -31,7 +31,7 @@ import {
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap } from "../../sema/type_subst.ts";
+import { AssocProjUnresolvedError, expandAliasWithMap } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
 
 export type CLayoutKind =
@@ -247,7 +247,7 @@ function buildCFieldLayouts(
   const deps: string[] = [];
   const usedNames = new Set<string>();
   for (const s of slots) {
-    const fDesc = registry.lowerInternal(s.type, activeValueStack);
+    const fDesc = registry.lowerInternal(s.type, activeValueStack, true);
     if (!s.isZst && fDesc.cTypeDef !== null && !deps.includes(fDesc.key)) {
       deps.push(fDesc.key);
     }
@@ -339,8 +339,16 @@ export class LayoutRegistry {
   }
 
   /** 内部递归入口（携带直接值递归栈 activeValueStack 实现 FC-3 失败关闭） */
-  lowerInternal(raw: TypeExpr, activeValueStack: Set<string>): CLayoutDesc {
-    const t = this.resolve(raw);
+  lowerInternal(raw: TypeExpr, activeValueStack: Set<string>, inAggregate = false): CLayoutDesc {
+    let t: TypeExpr;
+    try {
+      t = this.resolve(raw);
+    } catch (err) {
+      if (err instanceof AssocProjUnresolvedError) {
+        throw new LowerUnsupportedError("ASSOC_PROJ_UNRESOLVED", err.message, raw.span);
+      }
+      throw err;
+    }
     const P = this.ptrBytes;
     const tp = this.ctx.typeParams ?? new Set<string>();
 
@@ -349,6 +357,26 @@ export class LayoutRegistry {
       throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "常量泛型实参不是值类型，无物理布局", t.span);
     }
     if (t.kind === "TypeDyn") {
+      // TEMP(T20)：聚合字段内栈 dyn 视图按 2P 胖指针 jn_dyn_t 布局（仅后端置 allowStackDynInAggregate，台账 D413）
+      if (inAggregate && this.ctx.query.allowStackDynInAggregate === true) {
+        const dynKey = `${P}:${layoutTypeKey(t, this.ctx.query)}`;
+        const cachedDyn = this.cache.get(dynKey);
+        if (cachedDyn !== undefined) return cachedDyn;
+        return this.register({
+          key: dynKey,
+          ptrBytes: P,
+          kind: "dyn",
+          cTypeName: "jn_dyn_t",
+          logicalSize: 2 * P,
+          cSize: 2 * P,
+          align: P,
+          isZst: false,
+          needsAlignAttr: P >= 8,
+          isZeroByteCopy: false,
+          cTypeDef: null,
+          deps: [],
+        });
+      }
       throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `裸 \`dyn\` 类型没有固定物理尺寸，请使用 \`heap dyn\` / \`gc dyn\` 或参数 fat pointer`, t.span);
     }
 
@@ -559,7 +587,7 @@ export class LayoutRegistry {
         if (n === null || n < 0) {
           throw new LowerUnsupportedError("LAYOUT_INVALID_ARRAY_LEN", `定长数组长度无法求值或非法：\`${t.len}\``, t.span);
         }
-        const elemDesc = this.lowerInternal(t.elem, activeValueStack);
+        const elemDesc = this.lowerInternal(t.elem, activeValueStack, true);
         const sz = evalLayout(t, this.ctx.query, tp);
         if (sz === null) {
           throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "定长数组元素类型无确定物理布局", t.span);

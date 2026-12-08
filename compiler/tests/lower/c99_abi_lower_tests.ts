@@ -17,6 +17,7 @@ import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { runC99CoreTests } from "../c99/core_tests.ts";
 import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
 import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
+import { runC99P1aLowerTests } from "../c99/p1a_lower_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1538,6 +1539,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T11 C99-P0 运行期内存安全与静默错码全清零端到端套件（9 组全绿）", () => {
     const summary = runC99P0SafetyTests(true);
     assert.equal(summary.failed, 0, `C99-P0 p0_safety_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T12：C99-P1a 中立层与 lower 单态化 / 布局闭环端到端回归矩阵（46 项 + 回归锁 + Q1/T20 探针）
+  // -------------------------------------------------------------------------
+  runTest("T12 C99-P1a 中立层与 lower 单态化/布局闭环端到端套件（59 项全绿）", () => {
+    const summary = runC99P1aLowerTests(true);
+    assert.equal(summary.failed, 0, `C99-P1a p1a_lower_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

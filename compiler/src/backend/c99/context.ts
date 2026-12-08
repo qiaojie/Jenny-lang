@@ -26,23 +26,37 @@ import {
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { collectSafeScopes, type SafeScopeInfo } from "../../core/safe_scope.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import { buildBoundAliasContextFromFiles } from "../../sema/bound_alias.ts";
 import { BUILTIN_ERRORS_ALL } from "../../sema/builtins.ts";
 import {
   buildLowerDropEffEnv,
   queryDropFlags,
   type DropEffEnv,
 } from "../../sema/drop_eff.ts";
-import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../../sema/predicates.ts";
+import { baseIndex, isBuiltinDeferredHost, type PredIndex } from "../../sema/predicates.ts";
 import {
+  buildConstIntIndex,
   canonicalTypeParts,
   computeTypeId64,
   evalLayout,
   evalTypeId,
   hashModKey,
+  makeEvalConstInt,
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { expandAliasWithMap, resolveImplTargetType, substTypeParamsStatic } from "../../sema/type_subst.ts";
+import {
+  AssocProjUnresolvedError,
+  buildAssocTypeIndex,
+  makeProjTraitLookup,
+  reduceTypeWithAssoc,
+  resolveImplTargetType,
+  substSelfType,
+  substTypeParamsStatic,
+  tryResolveConcreteAssocProj,
+  type AssocReduceContext,
+  type ProjTraitLookup,
+} from "../../sema/type_subst.ts";
 import {
   analyzeBuildCfg,
   buildLowerGcInput,
@@ -55,7 +69,6 @@ import {
   lowerReturnAbi,
   renderBuildCfgHeader,
   sanitizeCIdent,
-  substSelfType,
   type AbiLoweringContext,
   type BuildCfgMacros,
   type CLayoutDesc,
@@ -424,6 +437,8 @@ export interface ActiveFnState {
   readonly implDecl: ImplDecl | null;
   readonly selfType: TypeExpr | null;
   readonly typeEnv: ReadonlyMap<string, TypeExpr>;
+  readonly typeParams?: readonly TypeParam[];
+  readonly traitKey?: string | null;
   readonly retAbi: CReturnAbi;
   readonly retSpec: FnDecl["ret"];
   readonly isTestFn: boolean;
@@ -481,10 +496,13 @@ export class C99CodegenCtx {
   readonly blueprintContracts = new Map<string, FnDecl>();
   readonly userDropTypes = new Set<string>();
   readonly errorModKeys = new Map<string, string>();
-  readonly assocBindings = new Map<
-    string,
-    { readonly traitKey: string | null; readonly typeParams: readonly TypeParam[]; readonly target: TypeExpr }[]
-  >();
+  readonly projTraitLookup: ProjTraitLookup;
+  private readonly substOverrideStack: {
+    readonly typeEnv: ReadonlyMap<string, TypeExpr>;
+    readonly typeParams: readonly TypeParam[];
+    readonly selfType: TypeExpr | null;
+    readonly traitKey: string | null;
+  }[] = [];
 
   readonly query: TypeQueryContext;
   readonly predIndex: PredIndex;
@@ -711,10 +729,6 @@ export class C99CodegenCtx {
                 throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "delegate", "v0.3", "委托子句尚未放开", m.span);
               }
               if (m.kind === "AssocTypeBinding") {
-                const bk = `${owner}.${m.name}`;
-                const list = this.assocBindings.get(bk) ?? [];
-                list.push({ traitKey, typeParams: it.typeParams, target: m.bound });
-                this.assocBindings.set(bk, list);
                 continue;
               }
               if (m.kind === "ConstDecl") {
@@ -741,39 +755,38 @@ export class C99CodegenCtx {
       }
     }
 
-    const resolveAssoc = (t: TypeName): TypeExpr | null => {
-      if (t.declKey === undefined || t.declSegs === undefined || t.declSegs >= t.path.length) return null;
-      let cur: TypeExpr = {
-        ...t,
-        path: t.path.slice(0, t.declSegs),
-        segArgs: t.segArgs.slice(0, t.declSegs),
-        declSegs: t.declSegs,
-        projTrait: undefined,
-      };
-      const segs = t.path.slice(t.declSegs);
-      for (let i = 0; i < segs.length; i += 1) {
-        if (cur.kind !== "TypeName") return null;
-        const hostName = nomName(cur);
-        const cands = this.assocBindings.get(`${hostName}.${segs[i]!}`) ?? [];
-        const filtered = i === 0 && t.projTrait !== undefined ? cands.filter((c) => c.traitKey === t.projTrait) : cands;
-        if (filtered.length !== 1) return null;
-        const hit = filtered[0]!;
-        const hostArgs = lastTypeArgs(cur);
-        cur = hit.typeParams.length > 0 && hostArgs.length > 0
-          ? substTypeParamsStatic(hit.target, hit.typeParams, hostArgs)
-          : hit.target;
-      }
-      return cur;
+    const allFilesForIndex: readonly ModuleFile[] = [
+      ...(input.blueprintFiles ?? []),
+      ...input.files,
+    ];
+    const boundAliasCtx = buildBoundAliasContextFromFiles(allFilesForIndex);
+    const projTraitLookup = makeProjTraitLookup(this.traits, boundAliasCtx);
+    this.projTraitLookup = projTraitLookup;
+    const assocIndex = buildAssocTypeIndex(allFilesForIndex, this.typeAliases);
+    const constIntIndex = buildConstIntIndex(allFilesForIndex, this.typeAliases);
+    const evalConstInt = makeEvalConstInt(
+      constIntIndex,
+      () => this.query,
+      () => {
+        const top = this.substOverrideStack[this.substOverrideStack.length - 1];
+        return top !== undefined ? top.typeEnv : this.activeFn?.typeEnv;
+      },
+    );
+    const assocReduceCtx: AssocReduceContext = {
+      assocIndex,
+      traits: this.traits,
+      typeAliases: this.typeAliases,
+      boundAliasCtx,
+      projTraitLookup,
+      evalConstInt,
+      targetPtrBytes: this.ptrBytes,
     };
 
-    const resolveType = (raw: TypeExpr): TypeExpr => {
-      let cur = this.typeAliases.size > 0 ? expandAliasWithMap(raw, this.typeAliases) : raw;
-      if (cur.kind === "TypeName" && cur.declSegs !== undefined && cur.declSegs < cur.path.length) {
-        const assoc = resolveAssoc(cur);
-        if (assoc !== null) cur = this.typeAliases.size > 0 ? expandAliasWithMap(assoc, this.typeAliases) : assoc;
-      }
-      return cur;
-    };
+    const resolveAssoc = (t: TypeName): TypeExpr | null =>
+      tryResolveConcreteAssocProj(t, assocReduceCtx);
+
+    const resolveType = (raw: TypeExpr): TypeExpr =>
+      reduceTypeWithAssoc(raw, assocReduceCtx, { strict: true });
 
     const pkgModPrefix = input.files[0]?.module !== null && input.files[0]?.module !== undefined
       ? `<main>::${input.files[0].module.path.join(".")}`
@@ -787,6 +800,10 @@ export class C99CodegenCtx {
       enums: this.enums,
       errors: this.errors,
       resolveType,
+      evalConstInt,
+      projTraitLookup,
+      // TEMP(T20)：仅 C99/mono 后端开启聚合字段内栈 dyn 视图布局，待 D413 裁定统一后退役
+      allowStackDynInAggregate: true,
     };
 
     this.predIndex = baseIndex({
@@ -986,7 +1003,7 @@ export class C99CodegenCtx {
         return;
       case "TypeName": {
         const n = nomName(t);
-        if (DEFERRED_HOSTS.has(n)) {
+        if (isBuiltinDeferredHost(t)) {
           throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", n, "v0.4", `延迟类型 \`${n}\` 暂不支持`, span ?? t.span);
         }
         for (const seg of t.segArgs) {
@@ -1024,25 +1041,81 @@ export class C99CodegenCtx {
     return false;
   }
 
-  /** 将当前单态化上下文的 Self 与泛型形参代换到 TypeExpr 并展开别名 */
-  substType(raw: TypeExpr, envOverride?: ReadonlyMap<string, TypeExpr>, selfOverride?: TypeExpr | null): TypeExpr {
-    const selfTy = selfOverride !== undefined ? selfOverride : (this.activeFn?.selfType ?? null);
-    const env = envOverride !== undefined ? envOverride : (this.activeFn?.typeEnv ?? new Map<string, TypeExpr>());
-    let cur = selfTy !== null ? substSelfType(raw, selfTy) : raw;
+  /** 在构造结构体字段默认值 / invariant 期间临时切换类型代换上下文，异常路径亦严格还原（FC-9） */
+  withSubstScope<T>(
+    scope: {
+      readonly typeEnv: ReadonlyMap<string, TypeExpr>;
+      readonly typeParams: readonly TypeParam[];
+      readonly selfType: TypeExpr | null;
+      readonly traitKey?: string | null;
+    },
+    fn: () => T,
+  ): T {
+    this.substOverrideStack.push({
+      typeEnv: scope.typeEnv,
+      typeParams: scope.typeParams,
+      selfType: scope.selfType,
+      traitKey: scope.traitKey ?? null,
+    });
+    try {
+      return fn();
+    } finally {
+      this.substOverrideStack.pop();
+    }
+  }
+
+  /** 将当前单态化上下文的 Self 与泛型形参代换到 TypeExpr 并归约别名与多跳具体关联类型投影 */
+  substType(
+    raw: TypeExpr,
+    envOverride?: ReadonlyMap<string, TypeExpr>,
+    selfOverride?: TypeExpr | null,
+    typeParamsOverride?: readonly TypeParam[],
+    traitKeyOverride?: string | null,
+  ): TypeExpr {
+    const top = this.substOverrideStack[this.substOverrideStack.length - 1];
+    const selfTy = selfOverride !== undefined ? selfOverride : (top !== undefined ? top.selfType : (this.activeFn?.selfType ?? null));
+    const env = envOverride !== undefined ? envOverride : (top !== undefined ? top.typeEnv : (this.activeFn?.typeEnv ?? new Map<string, TypeExpr>()));
+    const realTypeParams = typeParamsOverride !== undefined
+      ? typeParamsOverride
+      : (top !== undefined ? top.typeParams : (this.activeFn?.typeParams ?? []));
+    const traitKey = traitKeyOverride !== undefined
+      ? traitKeyOverride
+      : (top !== undefined ? top.traitKey : (this.activeFn?.traitKey ?? null));
+    let cur = selfTy !== null ? substSelfType(raw, selfTy, traitKey ?? undefined) : raw;
     if (env.size > 0) {
+      const paramByName = new Map<string, TypeParam>();
+      for (const tp of realTypeParams) paramByName.set(tp.name, tp);
       const tps: TypeParam[] = [];
       const args: TypeExpr[] = [];
       for (const [name, val] of env) {
-        tps.push({ kind: "TypeParam", name, bounds: [], isConst: val.kind === "TypeConstArg", constType: null, span: cur.span });
+        const realTp = paramByName.get(name);
+        tps.push(
+          realTp ?? {
+            kind: "TypeParam",
+            name,
+            bounds: [],
+            isConst: val.kind === "TypeConstArg",
+            constType: null,
+            span: cur.span,
+          },
+        );
         args.push(val);
       }
-      cur = substTypeParamsStatic(cur, tps, args);
+      cur = substTypeParamsStatic(cur, tps, args, this.projTraitLookup, { substConstArgs: true });
     }
     return this.resolveType(cur);
   }
 
   resolveType(raw: TypeExpr): TypeExpr {
-    return this.query.resolveType !== undefined ? this.query.resolveType(raw) : raw;
+    if (this.query.resolveType === undefined) return raw;
+    try {
+      return this.query.resolveType(raw);
+    } catch (err) {
+      if (err instanceof AssocProjUnresolvedError) {
+        throw new C99CodegenError("ASSOC_PROJ_UNRESOLVED", err.message, raw.span);
+      }
+      throw err;
+    }
   }
 
   lowerLayout(raw: TypeExpr): CLayoutDesc {
@@ -1108,10 +1181,8 @@ export class C99CodegenCtx {
     readonly ret: CReturnAbi;
   } {
     const env = inst.typeEnv ?? new Map<string, TypeExpr>();
-    const tpNames = new Set<string>([
-      ...inst.decl.typeParams.map((tp) => tp.name),
-      ...(inst.implDecl?.typeParams.map((tp) => tp.name) ?? []),
-    ]);
+    const instTypeParams = inst.typeParams ?? [...(inst.implDecl?.typeParams ?? []), ...inst.decl.typeParams];
+    const tpNames = new Set<string>(instTypeParams.map((tp) => tp.name));
     const params: C99ParamInfo[] = [];
     for (const p of inst.decl.params) {
       const rawTy = p.isSelf ? inst.selfType : p.type;
@@ -1123,7 +1194,7 @@ export class C99CodegenCtx {
         rawTy.kind === "TypeName" &&
         rawTy.path.length === 1 &&
         (tpNames.has(rawTy.path[0]!) || rawTy.path[0] === "Self");
-      const concrete = this.substType(rawTy, env, inst.selfType);
+      const concrete = this.substType(rawTy, env, inst.selfType, instTypeParams, inst.traitKey);
       this.checkTypeSupported(concrete, p.span);
       const abi = lowerParamAbi(
         {
@@ -1142,7 +1213,7 @@ export class C99CodegenCtx {
     }
     const rawRet = inst.decl.ret;
     const subRet = rawRet !== null
-      ? { ...rawRet, type: this.substType(rawRet.type, env, inst.selfType) }
+      ? { ...rawRet, type: this.substType(rawRet.type, env, inst.selfType, instTypeParams, inst.traitKey) }
       : null;
     if (subRet !== null) this.checkTypeSupported(subRet.type, subRet.span);
     const ret = lowerReturnAbi(subRet, this.abiCtx);

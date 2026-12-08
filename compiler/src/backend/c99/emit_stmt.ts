@@ -1650,8 +1650,9 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
   const isExt = ctx.isExternalFn(inst);
   const headerSig = `${isExt ? "" : "static "}${sig.ret.cReturnType} ${inst.mangledName}(${paramStr})`;
 
+  const instTypeParams = inst.typeParams ?? [...(inst.implDecl?.typeParams ?? []), ...inst.decl.typeParams];
   const subRet = inst.decl.ret !== null
-    ? { ...inst.decl.ret, type: ctx.substType(inst.decl.ret.type, env, inst.selfType) }
+    ? { ...inst.decl.ret, type: ctx.substType(inst.decl.ret.type, env, inst.selfType, instTypeParams, inst.traitKey) }
     : null;
 
   const gcShadowPlan = lookupFnShadowPlan(ctx, inst.decl, null);
@@ -1663,9 +1664,11 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     mangledName: inst.mangledName,
     modKey: inst.modKey,
     decl: inst.decl,
-    implDecl: null,
+    implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
     typeEnv: env,
+    typeParams: instTypeParams,
+    traitKey: inst.traitKey,
     retAbi: sig.ret,
     retSpec: subRet,
     isTestFn: false,

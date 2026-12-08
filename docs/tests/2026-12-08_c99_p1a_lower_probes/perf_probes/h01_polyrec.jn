@@ -1,0 +1,6 @@
+struct P<T> { a: heap? P<(T, T)>, b: heap? P<(T, T, T)>, c: heap? P<[1]T>, v: T }
+
+fn main() -> i64 {
+  val p: P<i64> = P { a: null, b: null, c: null, v: 7 }
+  return p.v
+}

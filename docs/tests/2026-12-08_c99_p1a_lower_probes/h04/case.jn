@@ -1,0 +1,21 @@
+module case
+import case.t
+import case.t.{Hd}
+
+fn via_dyn(d: dyn Hd) -> i64 { return d.head() }
+fn via_dyn_q(d: dyn t.Hd) -> i64 { return d.head() }
+fn via_gen<T: Hd>(x: T) -> i64 { return x.head() }
+
+pub fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(7)
+  val s: []i64 = v.as_slice()
+  val r1: i64 = via_dyn(s)
+  val r2: i64 = via_dyn_q(s)
+  val a: [3]i64 = [1, 2, 3]
+  val r3: i64 = via_gen(a)
+  val r4: i64 = s.head()
+  val r5: i64 = a.head()
+  if r1 == 1007 && r2 == 1007 && r3 == 3001 && r4 == 1007 && r5 == 3001 { return 0 }
+  return r1 + r2 + r3 + r4 + r5
+}

@@ -694,17 +694,37 @@ export function applyCoercions(
   return cur;
 }
 
-/** 查找 (traitKey, concreteType) 对应的单态化虚表（失败关闭） */
+/** 查找 (traitKey, concreteType) 对应的单态化虚表（失败关闭，严格按 `${cKey}=>${traitKey}` 唯一键命中） */
 function findVTable(ctx: C99CodegenCtx, traitKey: string, concreteTy: TypeExpr, span: SourceSpan): MonoVTableInst {
   const cKey = ctx.serializeTypeKey(concreteTy);
-  const direct = ctx.vtableByKey.get(`${traitKey}::${cKey}`);
+  const direct = ctx.vtableByKey.get(`${cKey}=>${traitKey}`);
   if (direct !== undefined) return direct;
-  // 按具体类型布局键或 typeId 兜底匹配
-  const tid = ctx.computeTypeId(concreteTy);
-  for (const vt of ctx.mono.vtables) {
-    if (vt.traitKey === traitKey && vt.typeId === tid) return vt;
-  }
   throw new C99CodegenError("VTABLE_NOT_FOUND", `找不到 (${traitKey}, ${cKey}) 对应的虚表`, span);
+}
+
+/** 剥离期望类型外层的 Result.ok 与 Nullable 壳，供构造/单元枚举上下文推断使用 */
+function peelExpectedForValue(ctx: C99CodegenCtx, exp: TypeExpr | undefined): TypeExpr | null {
+  if (exp === undefined) return null;
+  let cur = ctx.substType(exp);
+  while (cur.kind === "TypeResult" || cur.kind === "TypeNullable") {
+    cur = ctx.substType(cur.kind === "TypeResult" ? cur.ok : cur.inner);
+  }
+  return cur;
+}
+
+/** 在构造式/单元枚举变体省略型参或含未固化自然整数字面量差异时，按剥壳后的同名期望类型落定泛型实参 */
+function refineExpectedNominal(ctx: C99CodegenCtx, cur: TypeExpr, expectedTy: TypeExpr | undefined): TypeExpr {
+  const exp = peelExpectedForValue(ctx, expectedTy);
+  if (exp === null || cur.kind !== "TypeName" || exp.kind !== "TypeName") return cur;
+  if (nomName(cur) !== nomName(exp)) return cur;
+  const expArgs = lastTypeArgs(exp);
+  if (expArgs.length === 0) return cur;
+  const declName = nomName(cur);
+  const st = ctx.structs.get(declName);
+  const en = ctx.enums.get(declName);
+  const declTps = st?.typeParams ?? en?.typeParams;
+  if (declTps === undefined || declTps.length === 0 || expArgs.length < declTps.length) return cur;
+  return exp;
 }
 
 /** 表达式核心分发（全部 29 种 Expr 节点穷尽） */
@@ -788,19 +808,19 @@ function emitExprRaw(
     case "PropagateExpr":
       return emitPropagateExpr(ctx, e, arenaChainForceTemp);
     case "CatchExpr":
-      return emitCatchExpr(ctx, e, discardResult);
+      return emitCatchExpr(ctx, e, discardResult, expectedTy);
     case "IfExpr":
       return emitIfExpr(ctx, e, expectedTy, discardResult);
     case "MatchExpr":
       return emitMatchExpr(ctx, e, expectedTy, discardResult);
     case "ConstructExpr":
-      return emitConstructExpr(ctx, e);
+      return emitConstructExpr(ctx, e, expectedTy);
     case "ArrayLitExpr":
       return emitArrayLitExpr(ctx, e, expectedTy);
     case "TupleExpr":
       return emitTupleExpr(ctx, e, expectedTy);
     case "NewExpr":
-      return emitNewExpr(ctx, e);
+      return emitNewExpr(ctx, e, expectedTy);
     case "ClosureExpr":
       return emitClosureExpr(ctx, e, "stack");
     case "CallExpr":
@@ -1788,18 +1808,19 @@ function emitFieldExpr(
     }
     // 无载荷枚举变体 EnumType.Variant（唯一信任检查器写入的 resTy.declKey，用户枚举缺键失败关闭）
     if (resTy.kind === "TypeName" && ctx.enums.has(nomName(resTy))) {
-      const enName = nomName(resTy);
-      if (!PRELUDE_BUILTIN_NAMES.has(enName) && resTy.declKey === undefined) {
+      const refinedEnumTy = refineExpectedNominal(ctx, resTy, expectedTy);
+      const enName = nomName(refinedEnumTy as TypeName);
+      if (!PRELUDE_BUILTIN_NAMES.has(enName) && (refinedEnumTy as TypeName).declKey === undefined) {
         throw new C99CodegenError("ENUM_MISSING_DECL_KEY", `用户枚举 \`${enName}\` 的无载荷变体结果类型缺少前端 declKey`, e.span);
       }
-      const desc = ctx.lowerLayout(resTy);
+      const desc = ctx.lowerLayout(refinedEnumTy);
       const vl = desc.enumVariants?.find((v) => v.name === e.name);
       if (vl !== undefined) {
         const isStructEnum = desc.enumHasNonZstPayload === true || (desc.cTypeDef !== null && desc.cTypeDef.includes("struct"));
         if (!isStructEnum) {
-          return { expr: `((${desc.cTypeName})${vl.tagValue}u)`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+          return { expr: `((${desc.cTypeName})${vl.tagValue}u)`, ty: refinedEnumTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
         }
-        return ownTempVal(ctx, `((${desc.cTypeName}){ .tag = ${vl.tagValue}u })`, resTy, "ev");
+        return ownTempVal(ctx, `((${desc.cTypeName}){ .tag = ${vl.tagValue}u })`, refinedEnumTy, "ev");
       }
     }
   }
@@ -2397,10 +2418,10 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
 }
 
 /** `expr catch [err] body`（支持 discardResult 丢弃位防 UAF 且区分 valueIsVoid 防临时 Result 泄漏，设计卡 FC-6/FC-12） */
-function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr, discardResult = false): EmittedVal {
+function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr, discardResult = false, expectedTy?: TypeExpr): EmittedVal {
   const inner = emitExpr(ctx, e.inner);
   const iDesc = ctx.lowerLayout(inner.ty);
-  const resTy = exprTypeOf(ctx, e);
+  const resTy = refineExpectedNominal(ctx, exprTypeOf(ctx, e, expectedTy), expectedTy);
   const valueIsVoid = ctx.isVoidOrNever(resTy);
   const skipResult = discardResult || valueIsVoid;
   const dropAct = skipResult ? "none" : ctx.classifyDrop(resTy);
@@ -2764,8 +2785,11 @@ function emitMatchExpr(ctx: C99CodegenCtx, e: MatchExpr, expectedTy?: TypeExpr, 
 }
 
 /** 构造表达式（结构体、枚举记录变体、错误记录变体、标量、数组），内置部分构造事务回滚与结构体 invariant 检查 */
-function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
-  const resTy = exprTypeOf(ctx, e);
+function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr, expectedTy?: TypeExpr): EmittedVal {
+  let resTy = exprTypeOf(ctx, e, expectedTy);
+  if (e.head.kind === "RecordHead") {
+    resTy = refineExpectedNominal(ctx, resTy, expectedTy);
+  }
 
   // 1. 标量构造 i64 { 1 }
   if (e.head.kind === "ScalarHead") {
@@ -2849,22 +2873,24 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
     if (e.init.kind === "FieldInits") {
       for (const fi of e.init.items) {
         const rf = vDecl.recordPayload?.find((r) => r.name === fi.name);
-        const ft = rf !== undefined ? ctx.substType(rf.type, env, null) : undefined;
+        const ft = rf !== undefined ? ctx.substType(rf.type, env, resTy, en.typeParams) : undefined;
         // 关键：所有字段先求值托管在临时帧槽，全部成功后再搬入结果结构体——实现零泄漏部分构造回滚！
         fieldVals.set(fi.name, emitExpr(ctx, fi.value, ft));
       }
     }
     // 补齐枚举记录变体省略字段默认值（对齐结构体 3c 的部分构造事务回滚模型，设计卡 FC-10）
-    for (const rf of vDecl.recordPayload ?? []) {
-      if (fieldVals.has(rf.name)) continue;
-      const ft = ctx.substType(rf.type, env, null);
-      if (rf.default !== null) {
-        fieldVals.set(rf.name, emitExpr(ctx, rf.default, ft, true));
-      } else {
-        const defFn = ensureDefaultFn(ctx, ft);
-        fieldVals.set(rf.name, ownTempVal(ctx, `${defFn}()`, ft, `df_${rf.name}`));
+    ctx.withSubstScope({ typeEnv: env, typeParams: en.typeParams, selfType: resTy }, () => {
+      for (const rf of vDecl.recordPayload ?? []) {
+        if (fieldVals.has(rf.name)) continue;
+        const ft = ctx.substType(rf.type, env, resTy, en.typeParams);
+        if (rf.default !== null) {
+          fieldVals.set(rf.name, emitExpr(ctx, rf.default, ft, true));
+        } else {
+          const defFn = ensureDefaultFn(ctx, ft);
+          fieldVals.set(rf.name, ownTempVal(ctx, `${defFn}()`, ft, `df_${rf.name}`));
+        }
       }
-    }
+    });
     const tmp = ctx.nextTmp("__evc_");
     ctx.emitLine(`${desc.cTypeName} ${tmp}; memset(&${tmp}, 0, sizeof(${tmp}));`);
     ctx.emitLine(`${tmp}.tag = ${vl.tagValue}u;`);
@@ -2897,21 +2923,23 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
     if (e.init.kind === "FieldInits") {
       for (const fi of e.init.items) {
         const declF = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
-        const ft = declF !== undefined && declF.kind === "FieldDecl" ? ctx.substType(declF.type, env, null) : undefined;
+        const ft = declF !== undefined && declF.kind === "FieldDecl" ? ctx.substType(declF.type, env, resTy, st.typeParams) : undefined;
         evaled.set(fi.name, emitExpr(ctx, fi.value, ft));
       }
     }
-    for (const m of st.members) {
-      if (m.kind !== "FieldDecl") continue;
-      if (evaled.has(m.name)) continue;
-      const ft = ctx.substType(m.type, env, null);
-      if (m.default !== null) {
-        evaled.set(m.name, emitExpr(ctx, m.default, ft, true));
-      } else {
-        const defFn = ensureDefaultFn(ctx, ft);
-        evaled.set(m.name, ownTempVal(ctx, `${defFn}()`, ft, `df_${m.name}`));
+    ctx.withSubstScope({ typeEnv: env, typeParams: st.typeParams, selfType: resTy }, () => {
+      for (const m of st.members) {
+        if (m.kind !== "FieldDecl") continue;
+        if (evaled.has(m.name)) continue;
+        const ft = ctx.substType(m.type, env, resTy, st.typeParams);
+        if (m.default !== null) {
+          evaled.set(m.name, emitExpr(ctx, m.default, ft, true));
+        } else {
+          const defFn = ensureDefaultFn(ctx, ft);
+          evaled.set(m.name, ownTempVal(ctx, `${defFn}()`, ft, `df_${m.name}`));
+        }
       }
-    }
+    });
 
     // 全部字段求值成功后一次性组装，并将各字段临时槽移交给结果槽
     const tmp = ctx.nextTmp("__stc_");
@@ -2927,7 +2955,7 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
     }
     const result = ownTempVal(ctx, tmp, resTy, "st");
 
-    // 结构体 invariant 契约检查（如果失败，result 已托管在帧槽中，故障拆栈时自动释放！）
+    // 结构体 invariant 契约检查（如果失败，result 已托管在帧槽中，故障拆栈时自动释放；严格切换并还原类型环境，FC-9）
     const invExprs: Expr[] = [];
     for (const m of st.members) {
       if (m.kind === "InvariantClause") invExprs.push(m.expr);
@@ -2947,10 +2975,12 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr): EmittedVal {
         isBorrowBinding: true,
         scopeDepth: ctx.currentScopeDepth(),
       });
-      for (const inv of invExprs) {
-        const iv = emitExpr(ctx, inv);
-        ctx.emitLine(`if (!(${iv.expr})) __jn_contract_fail("invariant", ${cStringLiteral(ctx.headKey)}, ${cStringLiteral(st.name)}, "invariant", ${ctx.siteLit(inv.span)}, "ensure struct invariant holds");`);
-      }
+      ctx.withSubstScope({ typeEnv: env, typeParams: st.typeParams, selfType: resTy }, () => {
+        for (const inv of invExprs) {
+          const iv = emitExpr(ctx, inv, undefined, true);
+          ctx.emitLine(`if (!(${iv.expr})) __jn_contract_fail("invariant", ${cStringLiteral(ctx.headKey)}, ${cStringLiteral(st.name)}, "invariant", ${ctx.siteLit(inv.span)}, "ensure struct invariant holds");`);
+        }
+      });
       ctx.popScope();
     }
     return result;
@@ -3096,7 +3126,7 @@ function emitTupleExpr(ctx: C99CodegenCtx, e: TupleExpr, expectedTy?: TypeExpr):
 }
 
 /** `new stack` / `new arena(a)` / `new handle` / `new gc` / `new heap`（FC-1：其余全部域拒绝） */
-function emitNewExpr(ctx: C99CodegenCtx, e: NewExpr): EmittedVal {
+function emitNewExpr(ctx: C99CodegenCtx, e: NewExpr, expectedTy?: TypeExpr): EmittedVal {
   if (e.head.ctor === "stack") {
     return emitNewStackExpr(ctx, e, makeDomainExprBridge());
   }
@@ -3115,11 +3145,13 @@ function emitNewExpr(ctx: C99CodegenCtx, e: NewExpr): EmittedVal {
   }
   // 堆闭包 `new heap fn[...]`
   if (e.operand.kind === "ClosureExpr") {
-    return emitClosureExpr(ctx, e.operand, "heap", exprTypeOf(ctx, e));
+    return emitClosureExpr(ctx, e.operand, "heap", exprTypeOf(ctx, e, expectedTy));
   }
-  const resTy = exprTypeOf(ctx, e);
+  const resTy = exprTypeOf(ctx, e, expectedTy);
+  const peeled = peelExpectedForValue(ctx, expectedTy);
+  const innerExpected = peeled?.kind === "TypeRef" ? peeled.inner : (resTy.kind === "TypeRef" ? resTy.inner : undefined);
   // 先求值内层操作数（若中途故障/传播不会泄漏堆壳！）
-  const inner = emitExpr(ctx, e.operand);
+  const inner = emitExpr(ctx, e.operand, innerExpected);
   const innerDesc = ctx.lowerLayout(inner.ty);
   const ptr = ctx.nextTmp("__hp_");
   ctx.emitLine(`void* ${ptr} = __jn_alloc_at((size_t)${innerDesc.cSize}u, (size_t)${innerDesc.align}u, ${ctx.siteLit(e.span)});`);
@@ -3598,7 +3630,13 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, resTy: TypeExpr, are
       const subImplArgs = (e.inst?.call?.implArgs ?? []).map((t) => ctx.substType(t));
       const hostTy: TypeExpr = e.inst?.call?.recvTy !== undefined && e.inst.call.recvTy !== null
         ? ctx.substType(e.inst.call.recvTy)
-        : { kind: "TypeName", path: staticPath, segArgs: staticPath.map((_, i) => (i === staticPath.length - 1 ? subImplArgs : [])), declKey: targetDeclKey, span: targetExpr.span };
+        : {
+            kind: "TypeName",
+            path: staticPath,
+            segArgs: staticPath.map((_, i) => (i === staticPath.length - 1 ? subImplArgs : [])),
+            ...(targetDeclKey !== undefined ? { declKey: targetDeclKey, declSegs: staticPath.length } : {}),
+            span: targetExpr.span,
+          };
 
       const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, subImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
       if (userStatic !== null) {
@@ -3724,9 +3762,11 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, resTy: TypeExpr, are
       const vtStruct = traitVTableStructName(traitName);
       const traitMethod = findTraitMethodDecl(ctx, traitName, fieldName);
       const nonSelfTraitParams = traitMethod?.params.filter((p) => !p.isSelf) ?? [];
-      const evalArgs = e.args.map((a, idx) =>
-        emitSingleCallArg(ctx, a, nonSelfTraitParams[idx]?.mode ?? null, arenaCallScoped),
-      );
+      const evalArgs = e.args.map((a, idx) => {
+        const tp = nonSelfTraitParams[idx];
+        const expParamTy = tp !== undefined && tp.type !== null ? ctx.substType(tp.type) : undefined;
+        return emitSingleCallArg(ctx, a, tp?.mode ?? null, arenaCallScoped, expParamTy);
+      });
       const dynParamAbis = e.args.map((_, idx) => {
         const tp = nonSelfTraitParams[idx];
         return tp !== undefined && tp.type !== null
@@ -3915,7 +3955,7 @@ function emitIndirectFnCall(
   const fnPtrType = `${retAbi.cReturnType} (*)(${["void*", ...paramAbis.map((p) => p.cParamType)].join(", ")})`;
 
   // 统一走公共实参管线阶段 A + 阶段 B（覆盖 own *p 拆箱、rcheck 断言、GC KA/KB 守卫与安全点后原子交接，设计卡 FC-3）
-  const evalArgs = args.map((a, idx) => emitSingleCallArg(ctx, a, paramAbis[idx]?.mode ?? null, arenaCallScoped));
+  const evalArgs = args.map((a, idx) => emitSingleCallArg(ctx, a, paramAbis[idx]?.mode ?? null, arenaCallScoped, paramAbis[idx]?.concreteType));
   const envField = isGcFn ? `(${fnVal.expr}).gc_env` : `(${fnVal.expr}).env`;
   const cArgs = marshalAndHandoffCallArgs(
     ctx,
@@ -3956,7 +3996,7 @@ function emitEnumTupleConstruct(
 
   const evals: EmittedVal[] = args.map((a, idx) => {
     const pt = vDecl.tuplePayload?.[idx];
-    return emitSingleCallArg(ctx, a, "own", arenaCallScoped, pt !== undefined ? ctx.substType(pt, env, null) : undefined);
+    return emitSingleCallArg(ctx, a, "own", arenaCallScoped, pt !== undefined ? ctx.substType(pt, env, resTy, en.typeParams) : undefined);
   });
   const tmp = ctx.nextTmp("__evt_");
   ctx.emitLine(`${desc.cTypeName} ${tmp}; memset(&${tmp}, 0, sizeof(${tmp}));`);
@@ -4112,11 +4152,13 @@ function emitCallWithNamedReorder(
 ): EmittedVal {
   const params = mono.decl.params;
   const nonSelfParams = params.filter((p) => !p.isSelf);
+  const sig = ctx.lowerFnSignature(mono);
+  const hasSelfParam = params.length > 0 && params[0]!.isSelf;
   const orderedSlots: (EmittedVal | null)[] = new Array(nonSelfParams.length).fill(null);
   const orderedModes: ("mut" | "own" | null)[] = new Array(nonSelfParams.length).fill(null);
   const orderedCallArgs: (CallArg | null)[] = new Array(nonSelfParams.length).fill(null);
 
-  // 按调用点源序经 emitSingleCallArg 求值实参（保副作用顺序，覆盖 rcheck / own *p / arena ro_arg / GC KA/KB 守卫）
+  // 按调用点源序经 emitSingleCallArg 求值实参（保副作用顺序，覆盖 rcheck / own *p / arena ro_arg / GC KA/KB 守卫与形参期望类型下推）
   let posCursor = 0;
   for (const a of rawArgs) {
     let slotIdx: number;
@@ -4127,7 +4169,8 @@ function emitCallWithNamedReorder(
       slotIdx = posCursor++;
     }
     const targetParam = nonSelfParams[slotIdx];
-    const v = emitSingleCallArg(ctx, a, targetParam?.mode ?? null, arenaCallScoped);
+    const expectedParamTy = sig.params[slotIdx + (hasSelfParam ? 1 : 0)]?.concreteType;
+    const v = emitSingleCallArg(ctx, a, targetParam?.mode ?? null, arenaCallScoped, expectedParamTy);
     orderedSlots[slotIdx] = v;
     orderedModes[slotIdx] = a.mode;
     orderedCallArgs[slotIdx] = a;
@@ -4140,7 +4183,12 @@ function emitCallWithNamedReorder(
     if (p.default === null) {
       throw new C99CodegenError("MISSING_CALL_ARG", `调用 \`${mono.decl.name}\` 缺少必需实参 \`${p.name}\``, span);
     }
-    orderedSlots[i] = emitExpr(ctx, p.default, undefined, true);
+    const expectedParamTy = sig.params[i + (hasSelfParam ? 1 : 0)]?.concreteType;
+    const monoTypeParams = mono.typeParams ?? [...(mono.implDecl?.typeParams ?? []), ...mono.decl.typeParams];
+    orderedSlots[i] = ctx.withSubstScope(
+      { typeEnv: mono.typeEnv ?? new Map(), typeParams: monoTypeParams, selfType: mono.selfType, traitKey: mono.traitKey },
+      () => emitExpr(ctx, p.default!, expectedParamTy, true),
+    );
   }
 
   const allVals: EmittedVal[] = [];

@@ -1,0 +1,10 @@
+module case
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+pub fn need<U: Tr>(u: U) -> bool { return u.t() }
+pub fn main() -> i64 {
+  val a: W<A> = W<A> { v: A { x: 3 } }
+  val b: W<B> = W { v: B { y: 4 } }
+  if a.v.x + b.v.y + a.k == 12 { return 0 }
+  return 1
+}
