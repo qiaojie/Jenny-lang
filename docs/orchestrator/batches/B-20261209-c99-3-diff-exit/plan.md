@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,7 @@
 | P03 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--go | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P04 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediati | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P06 | T-20261209-c99-3-diff-exit | 验收线退回：R1 c99_diff.ts 豁免改为失败关闭：G5 DRIVER_LIMIT 分支捕获 C99UnsupportedError(v0.3/v0.4 | 低 | 待处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -112,6 +113,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-c99-3-diff-exit。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m21s
 - **相关产出**：提交 `d2e83a1b`
+
+#### 步骤 9：独立验收（REWORK）（2026-12-09 04:09:10 +09:00）
+
+- **做了什么**：这一单的编译器修复本身是好的：类型别名当路径头、窄化后的可空值调方法、GC 守卫的两阶段升级、闭包捕获的内存错误，这几处我逐一撤回都能被测试抓到，自己写的对抗探针在两个后端上结果也一致。退回的原因在新做的差分门禁：我向一个常驻抽样用例注入一次真实的 C99 生成失败，门禁仍然报通过，因为它会把标成“v0.3/v0.4”的失败自动记为豁免；另外影子栈事件的跨后端比对只比了压栈和弹栈，C99 漏发全部影子槽写入事件门禁也发现不了。这两处都是在 c99_diff.ts 里的局部修复，再加一个空转的测试锁和几处台账、日志订正，可以直接交回实施线。32 位原生运行和 Windows 仍按 Q1=A 留待以后补跑。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 26m34s · 测试耗时 1m16s · Token 20.72M（in 188 / out 72.3k / think 27.2k / cache 20.33M） · $8.04 · 97 轮
+- **相关产出**：提交 `44dfc25b` · [docs/tests/2026-12-08_c99_3_diff_exit_acceptance.md](../../../tests/2026-12-08_c99_3_diff_exit_acceptance.md) · [docs/tests/2026-12-08_c99_3_diff_exit_acceptance_probes/README.md](../../../tests/2026-12-08_c99_3_diff_exit_acceptance_probes/README.md)（共 15 个探针文件） · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,9 +126,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h43m（Agent 1h35m + 测试 8m7s）
-- **累计 Token 与费用**：agy 2.30M · claude 9.24M ($4.47)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h11m（Agent 2h2m + 测试 9m22s）
+- **累计 Token 与费用**：agy 2.30M · claude 29.95M ($12.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
 - **需你留意的任务事项（共 5 项）**：
   - 按 Q1=A（Linux aarch64 宿主机不支持 -m32）：c99_diff.ts --bits32 保持严格失败关闭（exit 1），E50 内置 32 位前端与 C99 代码生成校验（bits32_native=SKIP(arm64, codegen32_ok)），真 32 位原生运行、32 位 P-40 哈希 L2 微基准与 Windows 全量差分留待具备双平台工具链的宿主补测补记。
