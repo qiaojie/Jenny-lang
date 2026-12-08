@@ -91,3 +91,32 @@
 
 1. 各阶段由 `std_factory` 主控与对应 Agent 按职责落盘任务日志 `docs/log/tasks/T-20261208-std-pilot-cmp.md`、在本交接单末尾追加“完成情况汇总”与“验收结论”（提交均带已登记 `Agent:`、`Task:` 标记）。
 2. 本单独立验收通过后停在 `READY_TO_MERGE`（不自动合入 `develop`），供项目负责人先行评估试水结果；确认合入 `develop` 后再由同批次下一单 `T-20261208-std-pilot-math-int` 串行续跑。
+
+---
+
+## 人工决策记录（Q1：编码器上报 SPEC_FRICTION，请裁定）
+
+- **选择：** B（B：保持蓝图不变，退回 IMPLEMENTING 重试）；动作：resume（→ IMPLEMENTING）
+- **说明：** 在 impl<T: Default> Default for Reverse<T> 中直接写 return Reverse  { value: T.default() } 完全合法；SKILL.md 中关于 jrt 缺少零参数泛型关联函数实例化字典的提示已过时，当前编译器与 jrt 已完整支持 T.default() 和期望类型推导的 Reverse.default()，请按 .jni 正常实现完整模块。
+- **拍板人与时间：** human，2026-12-08 20:26:35 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-cmp_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-08
+- **目标模块：** `library/std/cmp/mod`（`library/std/cmp/mod.jn`）
+- **实测指标：** primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；claude-haiku-card(shadow): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-12-08
+- **验收对象：** `8c7afae8`（`library/std/cmp/mod.jni` + `library/std/cmp/mod.jn`）
+- **验收报告：** [`docs/tests/2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)
+- **留出探针：** [`holdout_cmp.jni`](../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp.jni)（6/6 PASS）+ [`holdout_cmp_qualified.jni`](../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp_qualified.jni)（2/2 PASS），均经 `jenny check --gc-policy=forbid` 0 错误 0 警告且 `std_test --stage accepting --holdout` 全绿（`blueprint=12/12`、`leaks=0, violations=0, faults=0`）；5 刀撤回变异（M1–M5）全数精准杀伤。
+- **台账登记：** AI 编码摩擦台账新登记 [`AF2`](../ledger/ai_friction.md#af2) / [`AF3`](../ledger/ai_friction.md#af3)（均属 `SKILL_GAP`）；编译器台账新登记 3 项基线既有非健全性缺陷 [`D415`](../ledger/compiler.md#d415) / [`D416`](../ledger/compiler.md#d416) / [`D417`](../ledger/compiler.md#d417)（已在 merge-base `7c404899` 1:1 复现，不阻塞本单）。

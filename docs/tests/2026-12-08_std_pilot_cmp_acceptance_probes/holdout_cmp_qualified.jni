@@ -1,0 +1,50 @@
+# `std.cmp` 独立验收外部留出探针（模块限定路径与局部遮蔽同构集）
+
+通过 `import std.cmp` 仅以模块限定路径 `cmp.*` 调用全部 10 项公开符号，并构造局部同名绑定遮蔽的成对同构对照。
+
+```jenny_decl
+import std.cmp
+```
+
+```jenny_test
+test "H07 module-qualified cmp.* full API surface" {
+  val r1 = cmp.Reverse<i64> { value: 3 }
+  val r2 = cmp.Reverse<i64> { value: 8 }
+  assert(r1 > r2 && r2 < r1 && r1 != r2)
+  assert(r1.cmp(r2) == Ordering.Greater)
+  assert(r1.hash() == (3).hash())
+
+  val rd: cmp.Reverse<i64> = cmp.Reverse.default()
+  assert(rd.value == 0)
+  val rc: cmp.Reverse<i64> = r1.clone()
+  assert(rc == r1)
+
+  assert(cmp.min(10, 20) == 10)
+  assert(cmp.max(10, 20) == 20)
+  assert(cmp.clamp(25, 0, 10) == 10)
+  assert(cmp.clamp(-5, 0, 10) == 0)
+  assert(cmp.clamp(5, 0, 10) == 5)
+  assert(cmp.min_by(12, 25, fn(a: i64, b: i64) -> Ordering => (a % 10).cmp(b % 10)) == 12)
+  assert(cmp.max_by(12, 22, fn(a: i64, b: i64) -> Ordering => (a % 10).cmp(b % 10)) == 22)
+  assert(cmp.min_by_key(-5, 5, fn(x: i64) -> i64 => if x < 0 { -x } else { x }) == -5)
+  assert(cmp.max_by_key(-5, 5, fn(x: i64) -> i64 => if x < 0 { -x } else { x }) == 5)
+  assert(cmp.then_ordering(Ordering.Equal, Ordering.Less) == Ordering.Less)
+  assert(cmp.then_with(Ordering.Greater, fn() -> Ordering => Ordering.Less) == Ordering.Greater)
+}
+
+test "H08 local shadowing paired isomorphism with cmp.* qualified calls" {
+  val min: i64 = 100
+  val max: i64 = 200
+  val clamp: i64 = 150
+  assert(cmp.min(min, max) == 100)
+  assert(cmp.max(min, max) == 200)
+  assert(cmp.clamp(clamp, min, max) == 150)
+
+  val lo: i64 = 100
+  val hi: i64 = 200
+  val mid: i64 = 150
+  assert(cmp.min(lo, hi) == cmp.min(min, max))
+  assert(cmp.max(lo, hi) == cmp.max(min, max))
+  assert(cmp.clamp(mid, lo, hi) == cmp.clamp(clamp, min, max))
+}
+```

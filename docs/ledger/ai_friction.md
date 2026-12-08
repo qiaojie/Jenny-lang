@@ -8,6 +8,8 @@
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步以显式 `[]T` / `mut []T` 根治，待独立验收） |
+| [**AF2**](#af2) | `SKILL.md` §3.4 残留已过时的 `jrt` 零参数泛型关联函数限制警告，且缺 `T.default()` / 期望类型 `Reverse.default()` 规范示例，导致 `haiku-low` 诚实中止上报 `SPEC_FRICTION` | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | 🟡 Minor | 开放 | 待排期（建议 Pilot 收口后与 `SKILL.md` 同步刷新） |
+| [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
 
 ## 条目详情
 
@@ -28,3 +30,30 @@
   - → 2026-12-03：观察中（`T-20261202-builtin-prep-3` 已落地 `Vec`/`[N]T.as_mut_slice(mut self)`、`rootPath` 穿透与 `mut v.as_slice()` 精确 `E0106` `fixRecipe`“请改写为 `mut v.as_mut_slice()`”，由 `E0106-N82`、`E0106-P25` 及 `exec_tests` #180 锁定；保持观察中待 `Orch-Std-4` / `Wave 1A` 实跑数据复盘）
   - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：随 `P-38` 将 `[]T` 收紧为恒只读（`as_slice()` 恒返 `[]T`）、新增显式独占可变切片 `mut []T`（`as_mut_slice()` 返 `mut []T`），彻底消除 `as_slice()` 隐式跟随宿主权限与 `as_mut_slice()` 的认知分裂，`E0106-N87` / `E0345-N426` / `exec_tests` #167 锁定 `fixRecipe` 定向指引；待独立验收确认关闭
   - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
+
+### AF2
+
+> **`SKILL.md` §3.4 过时 `jrt` 零参数泛型关联函数警告叠加缺少 `T.default()` 示例，误导编码器诚实中止**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-cmp` 独立验收五向归因登记（报告 [`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)，关联决策单 [`T-20261208-std-pilot-cmp_Q1.md`](../orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-cmp_Q1.md)）
+- **归属**：`SKILL_GAP`（涉及 [`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) §3.4 L140 与 [`.agents/skills/jenny-coding/references/builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md) §4）
+- **现象与根因**：
+  - `primary-claude-haiku-low`（`full_skill`）在首轮盲写 `library/std/cmp/mod.jn` 时触发 `REPORT_ISSUE(SPEC_FRICTION)` 中止，理由是 `SKILL.md` §3.4 L140 警告“Avoid zero-parameter `MyStruct.new()` on user generic `impl<T> MyStruct<T>` (current `jrt` lacks instantiation dict on 0-arg user associated fns)”，且 `builtins_and_stdlib.md` §4 未给出泛型形参上调用静态协议方法 `T.default()` 及期望类型推导调用 `val d: Reverse<i64> = Reverse.default()` 的正例；
+  - 经用户决策 Q1=B 裁定确认，该 `jrt` 限制提示已过时，当前编译器与 `jrt` 已完整支持 `T.default()` 与期望类型推导 `Reverse.default()`；主编码器在获得补充说明后 1 轮直接 `PASS`（0 编译自愈、0 揭盲自愈）；
+  - 本质不属于语言或规范摩擦（`SPEC_FRICTION`），而属于 Skill 文档过时信息与示例缺口（`SKILL_GAP`）。
+- **建议修法 / 关闭条件**：删除 `SKILL.md` §3.4 L140 中关于 `jrt` 缺少零参数泛型关联函数实例化字典的过时提示，在 `SKILL.md` §3.4 或 `builtins_and_stdlib.md` §4 补充 `impl<T: Default> Default for Wrapper<T>` 调用 `T.default()` 与 `val d: Wrapper<i64> = Wrapper.default()` 的最小正例。
+- **状态轨迹**：
+  - 2026-12-08：开放（🟡 Minor，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_cmp_acceptance.md`）
+
+### AF3
+
+> **`jenny_syntax_card.md` 缺少 `Ordering`、五大协议 Trait 方法签名与泛型 `impl` 块示例导致 `syntax_card` 档触发 `CONTEXT_GAP`**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-cmp` 独立验收五向归因登记（报告 [`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)）
+- **归属**：`SKILL_GAP`（涉及 [`benchmarks/eval/jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)）
+- **现象与根因**：
+  - 影子编码器 `claude-haiku-card`（`haiku-low` / `syntax_card`）在首轮触发 `REPORT_ISSUE(CONTEXT_GAP)` 诚实中止，指出 31 行语法卡未说明内建枚举 `Ordering`（`Less`/`Equal`/`Greater` 及 `==` 支持）、未给出 `Eq.eq` / `Ord.cmp` / `Hash.hash -> u32` / `Default.default() -> Self` / `Clone.clone(self) -> Self` 的方法签名与分发写法，也未说明 `.jn` 中泛型 `impl<T: Bound> Trait for Type<T>` 的书写形式；
+  - 本单批前刻意保持 `jenny_syntax_card.md` 不动以观测 `Q1`（缺口直报）与 `Q4`（`full_skill` vs `syntax_card` 消融梯度），实测在 `haiku-low` 上成功拉开对照差异，而 `agy-flash-card` 借助 `.jni` 散文示例直接 `Pass@1 = ✅`。
+- **建议修法 / 关闭条件**：待 `Orch-Std-4` Pilot 两单全部完成并导出消融指标后，按 2×2 实验结果决定是否在 `jenny_syntax_card.md` 精简补入一行“内建 `Ordering` + 五大协议 Trait 签名与泛型 `impl` 写法”，或维持其极简基线定位。
+- **状态轨迹**：
+  - 2026-12-08：开放（⚪ 能力缺口，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_cmp_acceptance.md`）
