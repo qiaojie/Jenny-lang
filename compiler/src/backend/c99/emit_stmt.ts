@@ -206,9 +206,12 @@ export function emitArenaTempGuardDropsSince(ctx: C99CodegenCtx, startIdx: numbe
 }
 
 /**
- * 逃逸视图作用域提升（设计卡 FC-12 / step0_notes P0-8）：
+ * 逃逸视图守卫提升为外层临时守卫槽（设计卡 FC-12 / 返工统一生命周期模型）：
  * 当控制流块/分支臂向外部产出视图（三值 isViewType !== "no"，deferred 按视图保守处理）时，
- * 将该尾/臂表达式新登记的非临时 arena 守卫槽 scopeDepth 提升至外层 fromDepth - 1，严防退块提前掉锁造成 L0 视图悬垂。
+ * 将该尾/臂表达式在 fromDepth 登记的 arena 守卫槽提升为外层深度 targetDepth = max(0, fromDepth - 1) 的**临时**守卫槽（isTemp = true）。
+ * - 若外层仅作语句内临时消费（下标、算术、实参、while/if/guard 条件、for 迭代源），由外层 emitTempDropsSince / emitArenaTempGuardDropsSince 及时释放；
+ * - 若外层真正进入 ValStmt / VarStmt / 视图重绑赋值，由 adoptViewBindingArenaGuards 收为作用域级（isTemp = false）。
+ * 严格按 slot.scopeDepth === fromDepth 匹配，绝不误触内层已关闭作用域的局部守卫。
  */
 export function promoteEscapingArenaViewGuards(
   ctx: C99CodegenCtx,
@@ -221,8 +224,31 @@ export function promoteEscapingArenaViewGuards(
   const targetDepth = Math.max(0, fromDepth - 1);
   for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
     const slot = fn.frameSlots[i]!;
-    if (!slot.isTemp && slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth >= fromDepth) {
+    if (slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth === fromDepth) {
+      slot.isTemp = true;
       slot.scopeDepth = targetDepth;
+    }
+  }
+}
+
+/**
+ * 视图绑定接管临时 arena 借用守卫（设计卡 FC-12）：
+ * 当 ValStmt / VarStmt / 视图重绑赋值的目标类型满足三值 isViewType !== "no" 时，
+ * 将初值/右值求值期间新建且位于当前作用域深度的临时 arena 守卫槽转为作用域级（isTemp = false），
+ * 防止句末 emitTempDropsSince 提前释放；非视图绑定不接管，由句末 emitTempDropsSince 释放。
+ */
+export function adoptViewBindingArenaGuards(
+  ctx: C99CodegenCtx,
+  startIdx: number,
+  ty: TypeExpr,
+  targetDepth = ctx.currentScopeDepth(),
+): void {
+  if (isViewType(ctx.predIndex, ctx.substType(ty)) === "no") return;
+  const fn = ctx.activeFn!;
+  for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
+    const slot = fn.frameSlots[i]!;
+    if (slot.isTemp && slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth === targetDepth) {
+      slot.isTemp = false;
     }
   }
 }
@@ -278,10 +304,10 @@ export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr,
         ctx.emitLine(`${d.cTypeName} ${tmp} = ${owned};`);
         res = { expr: tmp, ty: tv.ty, tempAliveFlag: null, addrExpr: `&${tmp}`, sourceLocalAliveFlag: null };
       }
-      // 只清理尾表达式求值期间产生的旧临时槽，绝不碰 outerSlot
+      // 只清理尾表达式求值期间产生的旧临时槽，绝不碰 outerSlot，也不碰刚提升至外层深度（scopeDepth < depth）的逃逸视图守卫
       for (let i = beforeOuterIdx - 1; i >= tailMark; i -= 1) {
         const slot = ctx.activeFn!.frameSlots[i]!;
-        if (!slot.isTemp) continue;
+        if (!slot.isTemp || slot.scopeDepth < depth) continue;
         const df = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
         if (df !== null) {
           ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${df}(&__fr.${slot.fieldName}); }`);
@@ -468,9 +494,11 @@ function registerLocalGcRoots(ctx: C99CodegenCtx, name: string, span: SourceSpan
 }
 
 function emitValStmt(ctx: C99CodegenCtx, s: ValStmt): void {
+  const initMark = ctx.activeFn!.frameSlots.length;
   const annTy = s.typeAnn !== null ? ctx.substType(s.typeAnn) : undefined;
   const res = emitExprWithArenaParent(ctx, s.value, { kind: "ValStmt", stmt: s }, annTy);
   const ty = annTy ?? res.val.ty;
+  adoptViewBindingArenaGuards(ctx, initMark, ty);
   if (res.arenaInPlace && s.pattern.kind === "PatternBinding" && res.val.addrExpr !== null) {
     const isMut = res.arenaRole === "local_bind_mut";
     const desc = ctx.lowerLayout(ty);
@@ -503,9 +531,11 @@ function emitValStmt(ctx: C99CodegenCtx, s: ValStmt): void {
 }
 
 function emitVarStmt(ctx: C99CodegenCtx, s: VarStmt): void {
+  const initMark = ctx.activeFn!.frameSlots.length;
   const annTy = s.typeAnn !== null ? ctx.substType(s.typeAnn) : undefined;
   const res = emitExprWithArenaParent(ctx, s.value, { kind: "VarStmt", stmt: s }, annTy);
   const ty = annTy ?? res.val.ty;
+  adoptViewBindingArenaGuards(ctx, initMark, ty);
   if (res.arenaInPlace && res.arenaRole === "local_bind_mut" && res.val.addrExpr !== null) {
     const desc = ctx.lowerLayout(ty);
     const ptrVar = ctx.nextTmp(`__abm_${sanitizeCIdent(s.name)}_`);
@@ -631,7 +661,9 @@ function emitAssignStmt(ctx: C99CodegenCtx, s: AssignStmt): void {
   };
 
   if (s.op === "=") {
+    const rhsMark = ctx.activeFn!.frameSlots.length;
     const rhs = emitExpr(ctx, s.value, lv.ty);
+    adoptViewBindingArenaGuards(ctx, rhsMark, lv.ty);
     emitOverwriteWith(rhs);
     return;
   }

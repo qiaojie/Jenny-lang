@@ -329,7 +329,7 @@ export interface FrameSlotRecord {
   readonly dropAction: DropActionKind;
   readonly customDropFn?: string;
   scopeDepth: number;
-  readonly isTemp: boolean;
+  isTemp: boolean;
   /** MODE == 3 对应直接影子帧槽索引（词法作用域退出时按 RT-Vol.4 §5“先 drop 再摘除”同步置 NULL） */
   gcShadowSlotIdx?: number | null;
   /** MODE == 3 对应绑定复合根（先 drop 本槽载荷再摘链，严禁 LIFO 逆序提前摘链造成 GC_AUDIT_MISSED_ROOT） */
