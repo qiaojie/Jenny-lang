@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,9 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】环境工具链缺失 / C99 后端任务实施与 E48/E49/ASan/5 刀变异门禁要求系统具备可用的 clang 或 | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
-| P02 | T-20261208-c99-p1b-codegen | 因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E：当前执行主机 ubuntu-mini（ | 低 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P02 | T-20261208-c99-p1b-codegen | 因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E：当前执行主机 ubuntu-mini（ | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P03 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + b | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P04 | T-20261208-c99-p1b-codegen | C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8 ：C99-P1b 编码已完成 43/44 | 高 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,6 +35,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261208-c99-p1b-codegen | 运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E | 已拍板 | 选 A：环境已安装，-m32会在arm64上跳过 | [decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md) |
+| Q02 | T-20261208-c99-p1b-codegen | 健全性红线：C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8  | 待拍板 | — | [decisions/T-20261208-c99-p1b-codegen_Q2.md](decisions/T-20261208-c99-p1b-codegen_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -85,6 +88,12 @@
 - **做了什么**：用户拍板选择 A（resume）：环境已安装，-m32会在arm64上跳过。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261208-c99-p1b-codegen/decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md)
+
+#### 步骤 5：编码与自检（待用户裁定）（2026-12-09 00:56:54 +09:00）
+
+- **做了什么**：C99-P1b 实施已完成 43/44 项并通过 ASan+UBSan+LSan 与 jrt 双后端对拍，但最后 1 项 E0207-P5（`fn good(p: String) -> dyn Show { return p }`）被 ASan 揪出一处规范与冻结 ABI 的真实内存安全矛盾：R08 §2.6 允许只读 `String` 形参流出 `dyn Show` 视图，但 P-01 §4.1 把 `String` 锁成按值传参，导致擦除取形参栈地址 `&__arg_0_p` 退栈悬垂（stack-use-after-return）。建议选 A（将 `String`/`String?` 只读形参改传 `const jn_str_t*` 并更新 E49，规范条文随下一单 C99-3 一并回填），请拍板。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 35m45s · 测试耗时 0s · Token 1.18M（in 984.6k / out 196.6k / think 57.3k / cache 33.19M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,11 +101,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 25m7s（Agent 25m7s + 测试 0s）
-- **累计 Token 与费用**：agy 543.6k · claude 4.60M ($2.65)
+- **结论**：当前等待你拍板（健全性红线：C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8 ）。
+- **总耗时拆解**：总 1h0m（Agent 1h0m + 测试 0s）
+- **累计 Token 与费用**：agy 1.72M · claude 4.60M ($2.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
 - **需你留意的任务事项**：无。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】环境工具链缺失 / C99 后端任务实施与 E48/E49/ASan/5 刀变异门禁要求系统具备可用的 clang 或 gcc 编译器及消毒器运行库 / 当前执行主机 ubuntu-mini（Ubuntu 26.04 aarch64）未安装系统 clang/gcc，Lean 自带 clang 亦缺 stddef.h 头文件，E48 与 jenny run --backend=c99 均报 NO_C_COMPILER / 保持工作区干净未做任何越权系统改动，按 RUNTIME_ERROR 停单上报 NEED_HUMAN 等待主机工具链就绪后恢复 IMPLEMENTING。
+  - 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + by_value”存在内在矛盾（仅覆盖 String -> str 字节借用，遗漏 String -> dyn Trait 需取 jn_str_t 地址），在 E0207-P5 触发 ASan stack-use-after-return，需用户裁定。
 <!-- ORCH:END:human_summary -->
