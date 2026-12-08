@@ -12413,4 +12413,68 @@ pub fn dup_conflict() -> i64 {
   assert.equal(ldUnchecked.rt.leakedExclusiveTags(0), 0, "冲突退栈后应 0 标签泄漏");
 });
 
+test("jrt 标量 BITS 为 u32（可移位与拓宽至 usize）且蓝图单行断言 => null 区分 null 与 Result.err", () => {
+  // 1. 标量 BITS 为 u32：与 library/builtin/scalars.jni 真值源对齐，支持 u32 算术/移位及无损拓宽至 usize
+  const ldBits = compile(`
+pub fn check_bits() -> isize {
+  val b_i8: u32 = i8.BITS
+  val b_i64: u32 = i64.BITS
+  val b_isize: u32 = isize.BITS
+  val b_f32: u32 = f32.BITS
+  val b_f64: u32 = f64.BITS
+  val b_char: u32 = char.BITS
+  val wide: usize = i64.BITS
+  assert(b_i8 == 8 && b_i64 == 64 && b_isize == 64)
+  assert(b_f32 == 32 && b_f64 == 64 && b_char == 32 && wide == 64)
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  return max_pow2
+}
+`, "jrt_bits_u32.jn");
+  const rBits = run(ldBits, "check_bits");
+  assert.equal(rBits.kind, "pass", `check_bits 须通过，实得 ${JSON.stringify(rBits)}`);
+  assert.equal(call(ldBits, "check_bits"), 1n << 62n);
+
+  // 2. 蓝图单行断言 expr => null：T? 返回 null 须 pass，非空 T? => null 须 fail，Result.err => null 须 fail（不可误判 pass 或 illtyped）
+  const jniSrc = [
+    "```jenny_decl",
+    "pub error E { Boom = \"boom\" }",
+    "pub fn opt_none() -> i64?",
+    "pub fn opt_some() -> i64?",
+    "pub fn res_ok_null() -> i64? ! E",
+    "pub fn res_err() -> i64? ! E",
+    "```",
+    "",
+    "```jenny_test",
+    "opt_none() => null",
+    "opt_some() => 7",
+    "opt_some() => null",
+    "res_ok_null() => null",
+    "res_err() => null",
+    "res_err() => err(E)",
+    "res_err() => err(E.Boom)",
+    "opt_none() => err(E)",
+    "```",
+    "",
+  ].join("\n");
+  const jnSrc = [
+    "pub fn opt_none() -> i64? { return null }",
+    "pub fn opt_some() -> i64? { return 7 }",
+    "pub fn res_ok_null() -> i64? ! E { return null }",
+    "pub fn res_err() -> i64? ! E { raise E.Boom }",
+    "",
+  ].join("\n");
+  const pJni = parseSource(jniSrc, "jrt_arrow_null.jni");
+  const pJn = parseSource(jnSrc, "jrt_arrow_null.jn");
+  assert.deepEqual(pJni.parseErrors, []);
+  assert.deepEqual(pJn.parseErrors, []);
+  const ldArrow = load([...pJni.inputs, ...pJn.inputs]);
+  assert.deepEqual(ldArrow.unsupported, []);
+  const outs = ldArrow.tests.map((t) => runOne(ldArrow, t.name, t.fn));
+  assert.deepEqual(
+    outs.map((o) => o.kind),
+    ["pass", "pass", "fail", "pass", "fail", "pass", "pass", "fail"],
+    `蓝图箭头断言结果不符：${JSON.stringify(outs)}`,
+  );
+});
+
 console.log(`\n${passed} passed`);
