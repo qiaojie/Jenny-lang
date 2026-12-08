@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
+| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
 | T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
@@ -22,7 +22,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261208-std-pilot-cmp | [SPEC_FRICTION] `impl<T: Default> Default for Reverse<T> { pub fn default() -> R | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
+| P02 | T-20261208-std-pilot-cmp | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-haiku-low）诚实中止并上报上下文/ | 低 | 待处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261208-std-pilot-cmp | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 待拍板 | — | [decisions/T-20261208-std-pilot-cmp_Q1.md](decisions/T-20261208-std-pilot-cmp_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -71,6 +72,12 @@
 - **做了什么**：已为标准库比较模块写好完整蓝图契约和隐藏验收测试，覆盖反转排序包装类型以及九个极值、截断和字典序组合函数，并明确锁定了平局决胜、堆载荷零泄漏与惰性短路规则。提交前用禁用垃圾回收的静态检查实测达到零错误、零警告，同时确认文档无断链且没有创建任何实现文件。接下来可由编排器剥离测试段并交给主编码器与三路影子编码器开始盲写实现。
 - **执行信息**：agy-design（gemini-4-neon-high） · Agent 耗时 7m40s · 测试耗时 1s · Token 236.6k（in 200.6k / out 35.9k / think 21.5k / cache 4.27M） · 1 轮
 - **相关产出**：提交 `03c83a27` · [library/std/cmp/mod.jni](../../../../library/std/cmp/mod.jni)
+
+#### 步骤 2：编码器上报问题（REPORT_ISSUE）（2026-12-08 20:13:17 +09:00）
+
+- **做了什么**：编码器诚实中止并上报问题：[SPEC_FRICTION] `impl<T: Default> Default for Reverse<T> { pub fn default() -> Reverse<T> }` 需要在泛型参数 T 上调用 `T.default()`（blueprint 指定其体为 `Reverse { value: T.default() }`）。打包上下文中既没有在类型参数上调用 `Default::default` 静态关联函数的语法示例，也没有说明其实例化方式。同时参考手册注明：当前 jrt 缺少用户泛型 `impl<T>` 上零参数关联函数的实例化字典。 — 受影响的声明：`.jni` 中的 `impl<T: Default> Default for Reverse<T>` 的 `default()`（零参数、位于用户泛型 impl 上）。上下文只说明 `Default` 为协议 trait（`pub fn default() -> Self`），并给出 `T.Assoc` 路径写法，但没有说明在类型参数 T 上直接调用 `T.default()` 是否合法，也没有给出可用示例。builtins 手册还警告：用户泛型 impl 上零参数关联函数（例如 `MyStruct.new()`）在当前 jrt 下缺少实例化字典，建议改用自由泛型构造函数或直接字面量构造。`.jni` 规定的 `default()` 体不能绕开这两点，又无法在不猜测语法和运行时行为的前提下实现。其余声明（Eq/Ord/Hash/Clone、min/max/clamp、*_by、*_by_key、then_ordering、then_with）可以依据上下文实现，但因为 `default()` 无法诚实完稿，本次不输出实现代码。请补充 `T.default()` 在泛型上下文中的规范写法，以及该 jrt 限制是否影响 `Default` 的 trait 方法实现。
+- **执行信息**：claude-code（haiku-low） · Agent 耗时 28s · 测试耗时 0s · Token 46.0k（in 2 / out 5.6k / think 4.9k） · $0.01 · 1 轮
+- **相关产出**：提交 `a1c954dd` · [docs/log/tasks/T-20261208-std-pilot-cmp.md](../../../log/tasks/T-20261208-std-pilot-cmp.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -78,9 +85,10 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-std-pilot-cmp · Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 7m41s（Agent 7m40s + 测试 1s）
-- **累计 Token 与费用**：agy 236.6k
+- **结论**：当前等待你拍板（规范裁定：编码器上报 SPEC_FRICTION，请裁定）。
+- **总耗时拆解**：总 8m9s（Agent 8m9s + 测试 1s）
+- **累计 Token 与费用**：agy 236.6k · claude 46.0k ($0.01)
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-cmp.md) · [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [详细流水](runs/T-20261208-std-pilot-cmp.md)
 - **需你留意的任务事项**：无。
 
