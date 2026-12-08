@@ -117,6 +117,7 @@
 | [**D418**](#d418) | `jrt` 不执行结构体 `invariant` 运行期断言：`R05 §2.2` 要求 Debug 构建在“构造完成时与任何 `pub fn` 调用前后”织入断言、违例报 `CONTRACT_VIOLATION`，`backend/js/` 全无 `invariant` 织入，构造违反不变式的值 `jrt` 判 pass、C99 报 `CONTRACT_VIOLATION`（两后端分叉） | `T-20261208-c99-p1a-lower` 验收（探针 `H08`/`H08b`） | backend/js（契约织入） | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前） |
 | [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | verify/decl_check/ctfe.ts（同名异源常量解析） | 🟡 Minor | 开放 | 待排期（可并入 `D412` 常量求值收敛单） |
 | [**D420**](#d420) | 多态递归泛型结构体（`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }`）检查耗时约 15～18 秒，字段增至 3 个递归分支时 `jenny check` 超 120 秒不终止；C99 后端单字段即超 120 秒不终止（基线同样） | `T-20261208-c99-p1a-lower` 验收（探针 `H01`/`H01b`/`H01c`） | verify（实例化展开）+ backend/lower/mono.ts（单态化无多态递归上限） | 🟡 Minor | 开放 | 待排期（与 `D302` 多态递归定界同批） |
+| [**D421**](#d421) | 泛型函数内将 Trait 关联类型投影值（如 `T.Unsigned`，其中 `type Unsigned: UnsignedInt`）传入受类型集约束的泛型函数（如 `gcd_u<U: UnsignedInt>(a.to_uabs(), b.to_uabs())`）时，`jenny check` 零诊断通过，`jrt` 失败关闭报 `unrunnable`（把投影末段名 `"Unsigned"` 直接当字典类型名而非解析后的具体类型字典） | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估实测（`develop` @ `c6348346`，`ledger_seq.ts alloc D 1` 领号） | backend/js/gen.ts 关联类型投影 `T.Assoc` 传入类型集函数字典生成 | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；与 [`G-60`](./spec_gap_ledger.md#g-60) 协同） |
 
 ## 条目详情
 
@@ -1524,6 +1525,19 @@
 - **修法 / 关闭条件**：规范先定界多态递归（与 `D302` 同批），检查器与单态化按定界报诊断或设硬上限失败关闭；加入 `E38` 检查耗时守卫探针后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+
+### D421
+
+> **泛型函数内将 Trait 关联类型投影（`T.Assoc`）传入受类型集约束的泛型函数：`check` 零诊断放行、`jrt` 报 `unrunnable`“类型集候选失配：字典名 `Assoc` 不在候选中”**
+
+- **来源**：2026-12-08 `agy-code` 于 `Orch-Std-4` Pilot `std.math.int` 跨符号泛型化实测检出（基线 `develop` @ `c6348346`；经 `node tools/ledger_seq.ts alloc D 1 --task T-20261208-std-pilot-math-int` 领号登记）
+- **归属**：`compiler/src/backend/js/gen.ts`（泛型调用点实参类型字典与类型集候选分派未将关联类型投影 `T.Assoc` 解析为外层见证/类型字典中的绑定槽，直接把路径末段名 `"Assoc"` 当作类型名传入）
+- **运行违例**：否（失败关闭，报 `unrunnable`）
+- **现象**：声明 `pub trait HasUnsigned { type Unsigned: UnsignedInt; fn to_uabs(self) -> Self.Unsigned }` 并为 `i32`/`i64` 绑定 `type Unsigned = u32`/`u64`，随后在 `pub fn gcd_signed<T: SignedInt + HasUnsigned>(a: T, b: T) -> T.Unsigned` 体内调用 `gcd_u(a.to_uabs(), b.to_uabs())`（其中 `pub fn gcd_u<U: UnsignedInt>(a: U, b: U) -> U`）。`jenny check` 零诊断通过，而 `jenny run` 报 `unrunnable: 类型集候选失配：字典名 Unsigned 不在候选 [u16, u32, u64, u8] 中`
+- **复现**：定义 `HasUnsigned` + `impl HasUnsigned for i64 { type Unsigned = u64; ... }` + `gcd_u<U: UnsignedInt>` + `gcd_signed<T: SignedInt + HasUnsigned>(a: T, b: T) -> T.Unsigned { return gcd_u(a.to_uabs(), b.to_uabs()) }`，调用 `gcd_signed(i64.MIN, -48)` 并执行 `jenny run`
+- **修法 / 关闭条件**：在 `gen.ts` 泛型调用点生成实例化字典 `__td` 时，若推导实参类型为受约束形参的关联类型投影 `T.Assoc`，从外层 `__td` / 见证字典中取出该关联类型槽对应的运行时类型字典（而非发射字面名 `"Assoc"`）并正确参与类型集候选分派；补 `T.Assoc` 传入 `SignedInt`/`UnsignedInt`/`Int` 泛型函数的执行回归锁（同步核查 C99 后端单态化路径与 [`G-60`](./spec_gap_ledger.md#g-60) 协同）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `agy-code` 登记，基线 `c6348346` 实测复现）
 
 ## 临时措施
 

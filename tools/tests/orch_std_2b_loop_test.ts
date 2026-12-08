@@ -41,6 +41,7 @@ import {
   summarizeCoderMetrics,
   writeAttemptSnapshot,
   writeCoderConversation,
+  type StdAttemptRecord,
 } from "../orchestrator/std_telemetry.ts";
 import { effectiveDefaults, validateBatchSpec } from "../orchestrator/types.ts";
 
@@ -1075,6 +1076,141 @@ async function main(): Promise<void> {
         sumAnthropic[0]!.totalInputTokens === 1100 &&
         sumAnthropic[0]!.totalCachedTokens === 800 &&
         Math.abs(sumAnthropic[0]!.cacheHitRate - 800 / 1100) < 1e-9,
+    );
+
+    // 3.8b 续跑多 epoch 隔离：质量/Pass@1/自愈轮次仅计最新有效 epoch，费用与 Token 保留全历史累计
+    const baseRec = loaded[0]!;
+    const resumeAttempts: StdAttemptRecord[] = [
+      // primary Epoch 1（受基线缺陷影响：1c/1b 后中断）
+      {
+        ...baseRec,
+        coder_label: "primary-resume",
+        coder_role: "primary",
+        phase: "initial",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 1, passed: false, error_count: 1, warning_count: 0, error_codes: ["E0105"], warning_codes: [], diagnostics_count: 1 },
+        blind_test_result: null,
+        cost_usd: 0.02,
+      },
+      {
+        ...baseRec,
+        coder_label: "primary-resume",
+        coder_role: "primary",
+        phase: "compile_heal",
+        seq: 2,
+        compile_heal_round: 1,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: { exit_code: 1, passed: false, check_status: "passed", total_count: 19, pass_count: 15, fail_count: 4, unsupported_count: 0, summary_text: "fail" },
+        cost_usd: 0.02,
+      },
+      {
+        ...baseRec,
+        coder_label: "primary-resume",
+        coder_role: "primary",
+        phase: "blind_heal",
+        seq: 3,
+        compile_heal_round: 1,
+        blind_heal_round: 1,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: { exit_code: 1, passed: false, check_status: "passed", total_count: 19, pass_count: 15, fail_count: 4, unsupported_count: 0, summary_text: "fail" },
+        cost_usd: 0.01,
+      },
+      // shadow Epoch 1（静态过、揭盲因基线缺陷失败）
+      {
+        ...baseRec,
+        coder_label: "shadow-resume",
+        coder_role: "shadow",
+        phase: "initial",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: null,
+        cost_usd: 0.005,
+      },
+      {
+        ...baseRec,
+        coder_label: "shadow-resume",
+        coder_role: "shadow",
+        phase: "shadow_final_eval",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: { exit_code: 1, passed: false, check_status: "passed", total_count: 19, pass_count: 15, fail_count: 4, unsupported_count: 0, summary_text: "fail" },
+        usage: null,
+        cost_usd: null,
+      },
+      // primary Epoch 2（续跑零自愈一次过）
+      {
+        ...baseRec,
+        coder_label: "primary-resume",
+        coder_role: "primary",
+        phase: "initial",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: { exit_code: 0, passed: true, check_status: "passed", total_count: 19, pass_count: 19, fail_count: 0, unsupported_count: 0, summary_text: "ok" },
+        cost_usd: 0.01,
+      },
+      // shadow Epoch 2（续跑零自愈一次过）
+      {
+        ...baseRec,
+        coder_label: "shadow-resume",
+        coder_role: "shadow",
+        phase: "initial",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: null,
+        cost_usd: 0.005,
+      },
+      {
+        ...baseRec,
+        coder_label: "shadow-resume",
+        coder_role: "shadow",
+        phase: "shadow_final_eval",
+        seq: 1,
+        compile_heal_round: 0,
+        blind_heal_round: 0,
+        check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+        blind_test_result: { exit_code: 0, passed: true, check_status: "passed", total_count: 19, pass_count: 19, fail_count: 0, unsupported_count: 0, summary_text: "ok" },
+        usage: null,
+        cost_usd: null,
+      },
+    ];
+    const sumResume = summarizeCoderMetrics(resumeAttempts);
+    const primRes = sumResume.find((s) => s.coderLabel === "primary-resume");
+    const shadRes = sumResume.find((s) => s.coderLabel === "shadow-resume");
+    expect(
+      "3.8b 续跑多 epoch 隔离：primary 最新 epoch Pass@1=true、Heal=0c/0b、runEpochs=2、费用全历史累计 0.06",
+      primRes !== undefined &&
+        primRes.runEpochs === 2 &&
+        primRes.totalAttempts === 1 &&
+        primRes.staticPassAt1 === true &&
+        primRes.functionalPassAt1 === true &&
+        primRes.finalFunctionalPass === true &&
+        primRes.compileHealRoundsUsed === 0 &&
+        primRes.blindHealRoundsUsed === 0 &&
+        Math.abs(primRes.totalCostUsd - 0.06) < 1e-9 &&
+        primRes.totalInputTokens === 4000,
+      JSON.stringify(primRes),
+    );
+    expect(
+      "3.8c 续跑多 epoch 隔离：shadow 不被旧 epoch shadow_final_eval 失败污染，Pass@1=true、runEpochs=2、费用累计 0.01",
+      shadRes !== undefined &&
+        shadRes.runEpochs === 2 &&
+        shadRes.totalAttempts === 1 &&
+        shadRes.staticPassAt1 === true &&
+        shadRes.functionalPassAt1 === true &&
+        shadRes.finalFunctionalPass === true &&
+        Math.abs(shadRes.totalCostUsd - 0.01) < 1e-9,
+      JSON.stringify(shadRes),
     );
 
     // R1 / H04：合法单行表达式闭包（经真实 jenny check 零诊断验证）SHR 零误报；非法 => 与非嵌套块注释精准命中

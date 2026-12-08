@@ -89,7 +89,7 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
   - `Eq`: `pub fn eq(self, other: Self) -> bool` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq`)
   - `Ord: Eq`: `pub fn cmp(self, other: Self) -> Ordering` (`Ordering.Less` / `Ordering.Equal` / `Ordering.Greater`; **must** also explicitly implement `Eq` if manually implementing `Ord` or `Hash` `E0511`! Overriding `Eq` disables auto-`Hash`!)
   - `Hash`: `pub fn hash(self) -> u32` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq + Hash`; widens losslessly to `u64` via `u32 ⪯ u64`. Built-in and auto-synthesized implementations guarantee full 32-bit avalanche; manual `impl Hash` should finish with `std.hash.Hasher` [`finish()` includes final mixing] or `fmix32`/`mix32` — this is a quality obligation not checked statically by the compiler, while equality correctness is always guarded by `Eq`. When combining `.hash()` results manually in arithmetic, use `wrapping_mul`/`wrapping_add` or `std.hash.mix32` to avoid `u32` `INTEGER_OVERFLOW`!)
-  - `Default`: `pub fn default() -> Self`
+  - `Default`: `pub fn default() -> Self` (in generic `impl<T: Default> Default for Wrapper<T>`, call `T.default()`; at call sites bind via expected type `val w: Wrapper<i64> = Wrapper.default()`, never `Wrapper<i64>.default()`)
   - `Clone`: `pub fn clone(self) -> Self`
 - **`@operator("...")` Whitelist (14 operators, inside `impl` or `trait`)**:
   - Binary (`(self, rhs: R)` or `(own self, rhs: R)`): `"+"`, `"-"`, `"*"`, `"/"`, `"%"`, `"&"`, `"|"`, `"^"`, `"<<"`, `">>"`

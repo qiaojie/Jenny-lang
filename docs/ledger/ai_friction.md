@@ -8,7 +8,7 @@
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步以显式 `[]T` / `mut []T` 根治，待独立验收） |
-| [**AF2**](#af2) | `SKILL.md` §3.4 残留已过时的 `jrt` 零参数泛型关联函数限制警告，且缺 `T.default()` / 期望类型 `Reverse.default()` 规范示例，导致 `haiku-low` 诚实中止上报 `SPEC_FRICTION` | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | 🟡 Minor | 开放 | 待排期（建议 Pilot 收口后与 `SKILL.md` 同步刷新） |
+| [**AF2**](#af2) | `SKILL.md` §3.4 残留已过时的 `jrt` 零参数泛型关联函数限制警告，且缺 `T.default()` / 期望类型 `Reverse.default()` 规范示例，导致 `haiku-low` 诚实中止上报 `SPEC_FRICTION` | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | 🟡 Minor | 已修，待验收线关闭 | `Orch-Std-4` Pilot 收口刷新 `SKILL.md` §3.4 与 `builtins_and_stdlib.md` §4 |
 | [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
 
 ## 条目详情
@@ -44,6 +44,7 @@
 - **建议修法 / 关闭条件**：删除 `SKILL.md` §3.4 L140 中关于 `jrt` 缺少零参数泛型关联函数实例化字典的过时提示，在 `SKILL.md` §3.4 或 `builtins_and_stdlib.md` §4 补充 `impl<T: Default> Default for Wrapper<T>` 调用 `T.default()` 与 `val d: Wrapper<i64> = Wrapper.default()` 的最小正例。
 - **状态轨迹**：
   - 2026-12-08：开放（🟡 Minor，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_cmp_acceptance.md`）
+  - → **已修，待验收线关闭（根本，2026-12-08，`agy-code`）**：已删除 `SKILL.md` §3.4 L140 过时警告，改写为 `R03 IT-5` 零参数泛型关联函数与静态协议方法调用正例（`T.default()` + 期望类型 `Wrapper.default()` / `MyBox.new()`），并同步补入 `builtins_and_stdlib.md` §4 `Default` 条目
 
 ### AF3
 

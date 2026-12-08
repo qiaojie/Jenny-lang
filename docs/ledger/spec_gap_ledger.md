@@ -13,8 +13,27 @@
 
 | ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 / 下一步 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- |
+| [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 待裁定 | 留 `v0.3` 提案评估（先观察 `Wave 1A` 真实需求频率；关联 [`D421`](./compiler.md#d421)） |
 
 ## 条目详情
+
+### G-60
+
+> **类型集上的固有 / 内建关联类型缺口：跨符号或跨宽度的标量方法无法在 `SignedInt` / `UnsignedInt` / `Int` 泛型上下文中直接调用**
+
+- **来源**：2026-12-08 `agy-code` 与用户在 `Orch-Std-4` Pilot `std.math.int` 泛型化评审中识别并指示登记（经 `node tools/ledger_seq.ts alloc G 1 --task T-20261208-std-pilot-math-int` 领号）
+- **类别**：表达力缺口 / 语言特性待评估（不构成健全性隐患，现行 `v0.2` 规则自洽）
+- **触及卷**：[`R03 §1.1` / `§2`](../design/specs/reference/03_traits_and_generics.md)、[`R14`](../design/specs/reference/14_grammar_reference.md)、[`R17`](../design/specs/reference/17_builtins_registry.md)（[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)）
+- **缺口**：
+  1. 现行 `R03 §1.1` 已支持 `trait` 关联类型声明（`type Name: Bound`）、`impl Trait for Type` 绑定（`type Name = ConcreteType`）与点号投影 `T.Name`，但内建数值类型集 `SignedInt` / `UnsignedInt` / `Int` / `Float` 为纯类型并集别名（`i8 \| i16 \| ...`），且标量固有接口不支持关联类型（如 `i64.Unsigned = u64`、`i64.Bytes = [8]u8`）；
+  2. 按 `R03 §2` 规则，经类型集形参 `T: A \| B` 调用方法时，各候选方法经 `Self -> T` 还原后的返回类型必须逐位一致；因此返回同型的运算（`checked_mul`、`div_euclid`、`midpoint`、`checked_pow`）可直接写成 `<T: SignedInt>` / `<T: Int>` 泛型，但返回类型随位宽/符号变化的内建方法（如 `unsigned_abs()` 返回 `u8`/`u16`/`u32`/`u64`/`usize`，`to_le_bytes()` 返回 `[1]u8`/`[2]u8`/`[4]u8`/`[8]u8`）在 `<T: SignedInt>` 下直接报 `E0345_TYPE_MISMATCH`（如 `i8` 与 `i16` 返回 `u8` vs `u16` 不一致），导致 `gcd_signed<T: SignedInt>(a: T, b: T) -> T.Unsigned` 等跨符号数值泛型无法零样板表达；
+  3. 现行绕过方式是用户自建桥接 Trait（如 `trait HasUnsigned { type Unsigned: UnsignedInt; fn to_uabs(self) -> Self.Unsigned }`）并逐一 `impl`；该路径静态检查已通过，但 `jrt` 侧存在关联类型投影传给类型集函数报 `unrunnable` 的独立缺陷（已登记 [`D421`](./compiler.md#d421)）。
+- **待论证要点**（须结合 Jenny A/B/C 三角“保低心智负担”取舍在 `v0.3` 提案中权衡）：
+  - **方案 A（零文法改动 · 内建/标准数值 Trait + 空块盖章）**：保持类型集极简，修通 `D421` 后在 `builtin` 或 `std` 提供 `Signed` / `IntBytes` 等协议 Trait（附 `type Unsigned: UnsignedInt` / `type Bytes`）并用空块盖章绑定到标量；
+  - **方案 B（语言级扩展 · 允许固有 `impl` / 标量声明关联类型并在类型集上统一投影）**：允许 `impl i64 { pub type Unsigned = u64 }` 并在 `scalars.jni` 将返回签名写为 `unsigned_abs(self) -> Self.Unsigned`，类型集一致性检查按 `Self.Assoc -> T.Assoc` 归一；表达力最自然，但触动 `R03`、`R14`、`R17`、检查器与双后端；
+  - **方案 C（维持现行边界）**：类型集限定用于输入输出同型运算，跨符号/跨宽度标准库函数保持具体类型后缀（如 `gcd_i64`）或标准 Trait。
+- **状态轨迹**：
+  - **待裁定**（2026-12-08 `agy-code` 按用户指示登记，待 `v0.3` 结合 `Wave 1A` 数值与编解码模块实践频率立提案论证；关联编译器缺陷 [`D421`](./compiler.md#d421)）
 
 ## 不入台账的已裁定项
 
