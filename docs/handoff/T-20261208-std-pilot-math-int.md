@@ -109,3 +109,13 @@
 - **Agent 和时间：** claude-code，2026-12-08
 - **目标模块：** `library/std/math/int`（`library/std/math/int.jn`）
 - **实测指标：** primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与日期：** agy-acceptance，2026-12-08
+- **验收对象提交：** `2e112f5a`（蓝图 `26705b3a`，实现 `6c4892f6`，基线 `c6348346`）
+- **验收报告与留出探针：** [`docs/tests/2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)、[`holdout_math_int.jni`](../tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int.jni)、[`holdout_math_int_qualified.jni`](../tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int_qualified.jni)
+- **实测摘要：** `jenny check --gc-policy=forbid` 0 错误 0 警告；`std_test --stage accepting` 蓝图 19/19、外部留出探针 7/7（`H01`–`H07`，`overfit_gap=0.000`）全部零泄漏/零违例通过；`/tmp` 隔离副本 11/11 运行期契约违例与 `INTEGER_OVERFLOW` 边界（`F01`–`F11`）及 5/5 撤回变异（`M1`–`M5`）均精准命中；新登记 AI 编码摩擦台账 [`AF4`](../ledger/ai_friction.md#af4)，并附 Pilot 两单 `Q1`～`Q4` 及 Wave 1A 准出实证小结。

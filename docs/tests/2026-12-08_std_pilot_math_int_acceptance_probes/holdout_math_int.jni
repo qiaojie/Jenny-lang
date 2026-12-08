@@ -1,0 +1,360 @@
+# `std.math.int` 独立验收外部留出探针（主集：欧几里得恒等式、数论代数律、中点单调夹逼、受检幂极值与跨函数不变量）
+
+跨模块经 `import std.math.int.{...}` 导入全部 19 个公开函数，验证：
+- `H01`：跨象限欧几里得除余稠密网格、周期平移不变性、`i64.MIN`/`isize.MIN` 极端除数与被除数边界；
+- `H02`：GCD 交换律/结合律/分配律、扩展欧几里得 Bézout 线性组合验证、`gcd_u64 * lcm_u64 == a * b` 乘积恒等式、斐波那契最坏步数对与 `lcm_u64` 溢出临界；
+- `H03`：`midpoint_i64` / `midpoint_isize` 对称性、幂等性、单调性、精确下整性质与极值区间（`[i64.MAX-64, i64.MAX]`、`[i64.MIN, i64.MIN+64]`、`[i64.MIN, i64.MAX]`）无溢出二分夹逼收敛；
+- `H04`：`checked_pow_i64` 命中 `i64.MIN` 的全部 6 组精确整数幂表示与对称正溢出、四次方根临界、指数律以及 `ilog2_u64` 全 64 位与 `checked_pow_u64(2, k)` 联立一致性；
+- `H05`：`abs_i64` / `checked_abs_i64` / `min_i64` / `max_i64` / `clamp_i64` 组合恒等式与 `is_power_of_two` / `next_power_of_two` / `ilog2_u64` 联立不变量。
+
+```jenny_decl
+import std.math.int.{abs_i64, checked_abs_i64, min_i64, max_i64, clamp_i64, div_euclid_i64, rem_euclid_i64, div_euclid_isize, rem_euclid_isize, gcd_u64, gcd_i64, lcm_u64, midpoint_i64, midpoint_isize, checked_pow_i64, checked_pow_u64, ilog2_u64, is_power_of_two, next_power_of_two}
+```
+
+```jenny_test
+fn verify_euclid_pair_i64(a: i64, b: i64) -> void {
+  val q: i64 = div_euclid_i64(a, b)
+  val r: i64 = rem_euclid_i64(a, b)
+  assert(r >= 0 && r.as<u64>() < b.unsigned_abs())
+  assert(q.wrapping_mul(b).wrapping_add(r) == a)
+}
+
+fn verify_bezout_i64(a: i64, b: i64) -> void {
+  var old_r: i64 = a
+  var r: i64 = b
+  var old_s: i64 = 1
+  var s: i64 = 0
+  var old_t: i64 = 0
+  var t: i64 = 1
+  while r != 0 {
+    val q: i64 = old_r / r
+    val nr: i64 = old_r - q * r
+    old_r = r
+    r = nr
+    val ns: i64 = old_s - q * s
+    old_s = s
+    s = ns
+    val nt: i64 = old_t - q * t
+    old_t = t
+    t = nt
+  }
+  val g_signed: i64 = if old_r < 0 { -old_r } else { old_r }
+  val coeff_a: i64 = if old_r < 0 { -old_s } else { old_s }
+  val coeff_b: i64 = if old_r < 0 { -old_t } else { old_t }
+  val g: u64 = gcd_i64(a, b)
+  assert(g == g_signed.as<u64>())
+  assert(coeff_a * a + coeff_b * b == g_signed)
+}
+
+fn verify_floor_midpoint_i64(a: i64, b: i64) -> void {
+  val m: i64 = midpoint_i64(a, b)
+  assert(m == midpoint_i64(b, a))
+  val lo: i64 = min_i64(a, b)
+  val hi: i64 = max_i64(a, b)
+  assert(lo <= m && m <= hi)
+  // 无溢出检查 (a - m) + (b - m) ∈ {0, 1}：拆为 (hi - m) - (m - lo) ∈ {0, 1}
+  val d_hi: u64 = hi.wrapping_sub(m).as<u64>()
+  val d_lo: u64 = m.wrapping_sub(lo).as<u64>()
+  assert(d_hi == d_lo || d_hi == d_lo + 1)
+}
+
+fn bisect_find_i64(lo_init: i64, hi_init: i64, target: i64) -> i64 {
+  var lo: i64 = lo_init
+  var hi: i64 = hi_init
+  var steps: i64 = 0
+  while lo < hi {
+    val mid: i64 = midpoint_i64(lo, hi)
+    assert(lo <= mid && mid < hi)
+    if mid < target {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+    steps += 1
+    assert(steps <= 66)
+  }
+  return lo
+}
+
+test "H01 cross-quadrant euclidean dense grid, periodicity, and two's complement extremes" {
+  // 跨象限稠密网格（63 × 26 = 1638 组）+ 平移周期不变性
+  for a: i64 in -31..=31 {
+    for b: i64 in -13..=13 {
+      if b != 0 {
+        val q: i64 = div_euclid_i64(a, b)
+        val r: i64 = rem_euclid_i64(a, b)
+        assert(r >= 0 && r.as<u64>() < b.unsigned_abs())
+        assert(q * b + r == a)
+        // 周期不变性：a ± 2b 与 a 欧几里得余数相同，商差 ±2
+        assert(rem_euclid_i64(a + 2 * b, b) == r)
+        assert(div_euclid_i64(a + 2 * b, b) == q + 2)
+        assert(rem_euclid_i64(a - 2 * b, b) == r)
+        assert(div_euclid_i64(a - 2 * b, b) == q - 2)
+      }
+    }
+  }
+
+  // i64.MIN 作为被除数与多组非平凡正负除数
+  verify_euclid_pair_i64(i64.MIN, 5)
+  verify_euclid_pair_i64(i64.MIN, -5)
+  verify_euclid_pair_i64(i64.MIN, 7)
+  verify_euclid_pair_i64(i64.MIN, -7)
+  verify_euclid_pair_i64(i64.MIN, i64.MAX - 1)
+  verify_euclid_pair_i64(i64.MIN, -(i64.MAX - 1))
+  verify_euclid_pair_i64(i64.MIN, i64.MIN + 1)
+  assert(div_euclid_i64(i64.MIN, i64.MIN + 1) == 2)
+  assert(rem_euclid_i64(i64.MIN, i64.MIN + 1) == i64.MAX - 1)
+  assert(rem_euclid_i64(i64.MIN, -1) == 0)
+
+  // i64.MIN 作为除数覆盖正/负/极值被除数
+  val extremes_a = [8]i64 { i64.MIN, i64.MIN + 1, i64.MIN + 2, -42, -1, 0, 42, i64.MAX }
+  for a in extremes_a {
+    verify_euclid_pair_i64(a, i64.MIN)
+    if a < 0 {
+      assert(div_euclid_i64(a, i64.MIN) == 1)
+    } else {
+      assert(div_euclid_i64(a, i64.MIN) == 0)
+    }
+  }
+
+  // isize 32/64 位可移植网格与极值
+  for a: isize in -17..=17 {
+    for b: isize in -9..=9 {
+      if b != 0 {
+        val q: isize = div_euclid_isize(a, b)
+        val r: isize = rem_euclid_isize(a, b)
+        assert(r >= 0 && r.as<usize>() < b.unsigned_abs())
+        assert(q * b + r == a)
+      }
+    }
+  }
+  assert(rem_euclid_isize(isize.MIN, -1) == 0)
+  assert(div_euclid_isize(-1, isize.MIN) == 1)
+  assert(rem_euclid_isize(-1, isize.MIN) == isize.MAX)
+  assert(div_euclid_isize(isize.MIN, isize.MIN + 1) == 2)
+  assert(rem_euclid_isize(isize.MIN, isize.MIN + 1) == isize.MAX - 1)
+}
+
+test "H02 gcd/lcm algebraic laws, Bezout verification, Fibonacci worst-case, and overflow boundaries" {
+  // 交换律、结合律、分配律与 gcd * lcm == a * b 恒等式
+  for a: u64 in 1..=25 {
+    for b: u64 in 1..=25 {
+      val g: u64 = gcd_u64(a, b)
+      assert(g == gcd_u64(b, a))
+      val l_opt: u64? = lcm_u64(a, b)
+      assert(l_opt == lcm_u64(b, a))
+      assert(l_opt is some(l) && g * l == a * b)
+      assert(gcd_u64(7 * a, 7 * b) == 7 * g)
+    }
+  }
+
+  // 结合律样本
+  assert(gcd_u64(gcd_u64(360, 210), 126) == gcd_u64(360, gcd_u64(210, 126)))
+  assert(gcd_u64(gcd_u64(360, 210), 126) == 6)
+
+  // Bézout 线性组合验证（含正负组合）
+  verify_bezout_i64(252, 198)
+  verify_bezout_i64(-252, 198)
+  verify_bezout_i64(252, -198)
+  verify_bezout_i64(-252, -198)
+  verify_bezout_i64(1071, 462)
+  verify_bezout_i64(-9973, 7919)
+
+  // 连续大斐波那契数（欧几里得算法最坏步数对）直至 u64 上界 F_93
+  var f0: u64 = 1
+  var f1: u64 = 1
+  for step: isize in 0..91 {
+    assert(gcd_u64(f0, f1) == 1)
+    val next_f: u64? = f0.checked_add(f1)
+    if next_f is some(nf) {
+      f0 = f1
+      f1 = nf
+    }
+  }
+  assert(f1 == 12200160415121876738)
+  assert(gcd_u64(f0, f1) == 1)
+  assert(lcm_u64(f0, f1) == null)
+
+  // gcd_i64 在 i64.MIN 与多种奇偶因子下的正确性
+  val pow2_63: u64 = (1).as<u64>() << 63
+  assert(gcd_i64(i64.MIN, 12) == 4)
+  assert(gcd_i64(i64.MIN, -12) == 4)
+  assert(gcd_i64(i64.MIN, 1024) == 1024)
+  assert(gcd_i64(i64.MIN, -1024) == 1024)
+  assert(gcd_i64(i64.MIN, 999999937) == 1)
+  assert(gcd_i64(i64.MIN, i64.MIN) == pow2_63)
+
+  // lcm_u64 紧贴 u64.MAX 的精确合法、先除后乘防中间假溢出与溢出分界
+  // u64.MAX = 3 * 5 * 17 * 257 * 641 * 65537 * 6700417
+  val p1: u64 = 641 * 6700417
+  val p2: u64 = 3 * 5 * 17 * 257 * 65537
+  assert(gcd_u64(p1, p2) == 1)
+  assert(lcm_u64(p1, p2) == u64.MAX)
+  assert(lcm_u64(p1, p2 + 1) == null)
+  // 非互素大数对：a * b 远超 u64.MAX，但先除 gcd 后乘恰好等于 u64.MAX
+  assert(lcm_u64(u64.MAX / 17, u64.MAX / 257) == u64.MAX)
+  assert(lcm_u64(u64.MAX / 641, u64.MAX / 65537) == u64.MAX)
+  assert(lcm_u64(u64.MAX - 2, u64.MAX) == null)
+  assert(lcm_u64(u64.MAX, 0) == 0)
+  assert(lcm_u64(0, u64.MAX) == 0)
+}
+
+test "H03 midpoint monotonicity, exact floor property, and overflow-free bisection squeezing" {
+  val pts = [11]i64 {
+    i64.MIN, i64.MIN + 1, i64.MIN + 2, -4611686018427387904,
+    -3, -1, 0, 1, 3,
+    i64.MAX - 1, i64.MAX
+  }
+  for a in pts {
+    assert(midpoint_i64(a, a) == a)
+    for b in pts {
+      verify_floor_midpoint_i64(a, b)
+    }
+  }
+
+  // 单调性：对固定 a，b 递增时 midpoint(a, b) 单调不减
+  for a: i64 in -10..=10 {
+    var prev: i64 = midpoint_i64(a, -15)
+    for b: i64 in -14..=15 {
+      val cur: i64 = midpoint_i64(a, b)
+      assert(prev <= cur)
+      prev = cur
+    }
+  }
+
+  // 极值区间无溢出二分夹逼搜索
+  assert(bisect_find_i64(i64.MAX - 64, i64.MAX, i64.MAX) == i64.MAX)
+  assert(bisect_find_i64(i64.MAX - 64, i64.MAX, i64.MAX - 64) == i64.MAX - 64)
+  assert(bisect_find_i64(i64.MAX - 64, i64.MAX, i64.MAX - 19) == i64.MAX - 19)
+
+  assert(bisect_find_i64(i64.MIN, i64.MIN + 64, i64.MIN) == i64.MIN)
+  assert(bisect_find_i64(i64.MIN, i64.MIN + 64, i64.MIN + 64) == i64.MIN + 64)
+  assert(bisect_find_i64(i64.MIN, i64.MIN + 64, i64.MIN + 37) == i64.MIN + 37)
+
+  // 全域 [i64.MIN, i64.MAX] 二分收敛
+  assert(bisect_find_i64(i64.MIN, i64.MAX, -1) == -1)
+  assert(bisect_find_i64(i64.MIN, i64.MAX, 0) == 0)
+  assert(bisect_find_i64(i64.MIN, i64.MAX, i64.MIN) == i64.MIN)
+  assert(bisect_find_i64(i64.MIN, i64.MAX, i64.MAX) == i64.MAX)
+
+  // midpoint_isize 极值单调与精确下整
+  val ipts = [7]isize { isize.MIN, isize.MIN + 1, -1, 0, 1, isize.MAX - 1, isize.MAX }
+  for a in ipts {
+    var prev: isize = midpoint_isize(a, isize.MIN)
+    for b in ipts {
+      val cur: isize = midpoint_isize(a, b)
+      assert(cur == midpoint_isize(b, a))
+      assert(prev <= cur)
+      prev = cur
+    }
+  }
+}
+
+test "H04 checked_pow all i64.MIN representations, root boundaries, exponent law, and ilog2_u64 consistency" {
+  // i64.MIN = -2^63 的全部 6 种精确整数幂表示（63 的全部正因子：1, 3, 7, 9, 21, 63）
+  assert(checked_pow_i64(i64.MIN, 1) == i64.MIN)
+  assert(checked_pow_i64(-2097152, 3) == i64.MIN)
+  assert(checked_pow_i64(-512, 7) == i64.MIN)
+  assert(checked_pow_i64(-128, 9) == i64.MIN)
+  assert(checked_pow_i64(-8, 21) == i64.MIN)
+  assert(checked_pow_i64(-2, 63) == i64.MIN)
+
+  // 对应正底数全部恰好溢出 1 返回 null
+  assert(checked_pow_i64(2097152, 3) == null)
+  assert(checked_pow_i64(512, 7) == null)
+  assert(checked_pow_i64(128, 9) == null)
+  assert(checked_pow_i64(8, 21) == null)
+  assert(checked_pow_i64(2, 63) == null)
+
+  // 四次方根精确临界（i64 与 u64）
+  assert(checked_pow_i64(55108, 4) == 9222710978872688896)
+  assert(checked_pow_i64(-55108, 4) == 9222710978872688896)
+  assert(checked_pow_i64(55109, 4) == null)
+  assert(checked_pow_i64(-55109, 4) == null)
+  val p65535_4: u64 = 18445618199572250625
+  assert(checked_pow_u64(65535, 4) == p65535_4)
+  assert(checked_pow_u64(65536, 4) == null)
+
+  // 指数律：b^(e1+e2) == b^e1 * b^e2
+  for b: i64 in -5..=5 {
+    for e1: isize in 0..=6 {
+      for e2: isize in 0..=6 {
+        val p1: i64? = checked_pow_i64(b, e1)
+        val p2: i64? = checked_pow_i64(b, e2)
+        val p12: i64? = checked_pow_i64(b, e1 + e2)
+        assert(p1 is some(v1) && p2 is some(v2) && p12 is some(v12) && v1 * v2 == v12)
+      }
+    }
+  }
+
+  // ilog2_u64 与 checked_pow_u64(2, k) 全 64 位联立一致性
+  for k: isize in 0..64 {
+    val p_opt: u64? = checked_pow_u64(2, k)
+    assert(p_opt is some(p))
+    if p_opt is some(p) {
+      assert(ilog2_u64(p) == k)
+      val mid_hi: u64 = p + (p >> 1)
+      assert(ilog2_u64(mid_hi) == k)
+      val top: u64 = p | (p - 1)
+      assert(ilog2_u64(top) == k)
+      if k > 0 {
+        assert(ilog2_u64(p - 1) == k - 1)
+      }
+    }
+  }
+  assert(checked_pow_u64(2, 64) == null)
+  assert(ilog2_u64(u64.MAX - 1) == 63)
+  assert(ilog2_u64(u64.MAX) == 63)
+}
+
+test "H05 abs/min/max/clamp and power-of-two cross-function invariants" {
+  // abs_i64 与 checked_abs_i64 在全部非 MIN 样本上严格一致
+  val samples = [9]i64 { i64.MIN + 1, -1000000007, -2, -1, 0, 1, 2, 1000000007, i64.MAX }
+  for x in samples {
+    val a: i64 = abs_i64(x)
+    assert(checked_abs_i64(x) == a)
+    assert(a >= 0)
+    assert(a == x || a == -x)
+  }
+  assert(checked_abs_i64(i64.MIN) == null)
+
+  // clamp_i64(x, lo, hi) == max_i64(lo, min_i64(x, hi)) 全区间恒等
+  val bounds = [6]i64 { i64.MIN, -100, -1, 0, 100, i64.MAX }
+  for lo in bounds {
+    for hi in bounds {
+      if lo <= hi {
+        for x in bounds {
+          assert(clamp_i64(x, lo, hi) == max_i64(lo, min_i64(x, hi)))
+        }
+      }
+    }
+  }
+
+  // next_power_of_two ↔ is_power_of_two ↔ ilog2_u64 联立不变量
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  val n_cases = [14]isize {
+    isize.MIN, -100, -1, 0, 1, 2, 3, 5, 16, 17,
+    1023, 1024, max_pow2 - 1, max_pow2
+  }
+  for n in n_cases {
+    val res: isize? = next_power_of_two(n)
+    assert(res is some(p))
+    if res is some(p) {
+      assert(is_power_of_two(p))
+      if n <= 0 {
+        assert(p == 1)
+      } else {
+        assert(p >= n)
+        assert(p == 1 || p / 2 < n)
+        val lg: isize = ilog2_u64(p.as<u64>())
+        assert(((1).as<isize>() << lg) == p)
+      }
+    }
+  }
+  assert(next_power_of_two(max_pow2 + 1) == null)
+  assert(next_power_of_two(isize.MAX) == null)
+  assert(!is_power_of_two(isize.MIN))
+  assert(!is_power_of_two(0))
+  assert(!is_power_of_two(isize.MAX))
+}
+```
