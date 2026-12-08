@@ -23,6 +23,18 @@
       "task_id": "T-20261208-c99-p1a-lower",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-08T11:48:11.802Z"
+    },
+    {
+      "seed": 506308003,
+      "task_id": "T-20261208-c99-p1a-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T12:56:06.244Z"
+    },
+    {
+      "seed": 506308004,
+      "task_id": "T-20261208-c99-p1a-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T12:56:44.376Z"
     }
   ]
 }
