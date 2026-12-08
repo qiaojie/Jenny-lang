@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
-| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 实施中 | 设计 .jni 蓝图（进度 1/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
+| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,14 @@
 - **做了什么**：std.cmp 模块的蓝图契约和实现代码都验收通过，12 项蓝图测试与 8 项跨模块外部留出探针全部零泄漏通过，5 刀针对反转排序、平局决胜、单点区间边界、惰性短路和单次求键的撤回变异也全部精准拦截。对照 2×2 消融记录查明，主编码器首轮中止不是语言问题，而是编码指南里残留了一条过时的运行期限制警告，已和极简语法卡缺口一起记入 AI 摩擦台账。此外，外部探针顺带暴露出 3 处编译器和参考执行器原本就存在的跨模块路径小毛病，已在基线复现并单独建档，不影响本次标准库模块放行。
 - **执行信息**：agy-acceptance（gemini-4-neon-high） · Agent 耗时 13m25s · 测试耗时 4s · Token 415.2k（in 336.5k / out 78.7k / think 24.7k / cache 10.31M） · 1 轮
 - **相关产出**：提交 `f95e1edb` · [docs/tests/2026-12-08_std_pilot_cmp_acceptance.md](../../../tests/2026-12-08_std_pilot_cmp_acceptance.md) · [docs/tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp.jni](../../../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp.jni) · [docs/tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp_qualified.jni](../../../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp_qualified.jni) · [docs/handoff/T-20261208-std-pilot-cmp.md](../../../handoff/T-20261208-std-pilot-cmp.md)
+
+#### 任务 T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
+
+#### 步骤 1：蓝图设计完成（library/std/math/int.jni）（2026-12-08 21:22:42 +09:00）
+
+- **做了什么**：本轮已完成标准库数学整数子模块蓝图和隐藏验收测试的设计，完整覆盖了交接单要求的 19 个纯整数函数，并把二补数最小值不对称、欧几里得除余四象限与除数为最小值、先除后乘防假溢出、向下取整中点、快速幂尾轮不误判溢出以及 32/64 位可移植 2 的幂次等暗礁边界全部写进契约说明和隐藏测试里。静态检查与禁止 GC 策略实测均为零错误零警告，蓝图双区完整且脱敏前后行数完全对齐，未触碰任何实现文件，现可进入后续盲写编码阶段。
+- **执行信息**：agy-design（gemini-4-neon-high） · Agent 耗时 9m40s · 测试耗时 1s · Token 311.9k（in 253.9k / out 58.1k / think 36.7k / cache 6.11M） · 1 轮
+- **相关产出**：提交 `79fe8fcf` · [library/std/math/int.jni](../../../../library/std/math/int.jni)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -126,9 +134,9 @@
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：设计 .jni 蓝图）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 9m41s（Agent 9m40s + 测试 1s）
+- **累计 Token 与费用**：agy 311.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-math-int.md) · [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [详细流水](runs/T-20261208-std-pilot-math-int.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
