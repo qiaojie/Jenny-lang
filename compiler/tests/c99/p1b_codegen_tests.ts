@@ -242,6 +242,14 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
       assertDualPassVoid(dir, sharedCache, probePath, "rf", sanFlags);
     });
 
+    runCase("D411_h01_no_init_guard_match_for_nested_rebind", () => {
+      const dir = mkdtempSync(join(rootTmp, "d411-h01-"));
+      const holdoutPath = resolve(REPO_ROOT, "docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/h01_d411_holdout.jn");
+      for (const fnName of ["rb", "ra", "ra0", "rc", "rd", "re"] as const) {
+        assertDualPassVoid(dir, sharedCache, holdoutPath, fnName, sanFlags);
+      }
+    });
+
     runCase("D411_extended_rebind_matrix_old_release_loop_nested_early_err", () => {
       const dir = mkdtempSync(join(rootTmp, "d411-ext-"));
       const f = join(dir, "d411_ext.jn");

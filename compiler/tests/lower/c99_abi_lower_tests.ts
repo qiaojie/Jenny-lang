@@ -1555,7 +1555,7 @@ fn main() -> i64 { return inf(1) }
   // -------------------------------------------------------------------------
   // T13：C99-P1b backend/c99 代码生成收口、关闭 D411 与 REM-Q2 端到端回归矩阵
   // -------------------------------------------------------------------------
-  runTest("T13 C99-P1b backend/c99 代码生成收口与 D411 关闭端到端套件（44 项全绿）", () => {
+  runTest("T13 C99-P1b backend/c99 代码生成收口与 D411 关闭端到端套件（45 项全绿）", () => {
     const summary = runC99P1bCodegenTests(true);
     assert.equal(summary.failed, 0, `C99-P1b p1b_codegen_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
