@@ -1,0 +1,19 @@
+// H04：同名异源——两个模块各自声明 trait Shape（方法表不同），分别以 dyn 形参使用且本模块无擦除
+module case
+import case.ga
+import case.gb
+
+struct Sq { s: i64 }
+impl ga.Shape for Sq { fn area(self) -> i64 { return self.s * self.s } }
+struct Rc { w: i64, h: i64 }
+impl gb.Shape for Rc {
+  fn per(self) -> i64 { return 2 * (self.w + self.h) }
+  fn area(self) -> i64 { return self.w * self.h }
+}
+pub fn both() -> i64 {
+  val a: i64 = ga.ma(Sq { s: 3 })
+  val b: i64 = gb.mb(Rc { w: 2, h: 5 })
+  assert(a == 9)
+  assert(b == 114)
+  return a * 1000 + b
+}

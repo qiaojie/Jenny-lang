@@ -122,6 +122,11 @@
 | [**D423**](#d423) | `compiler/tools/spec_corpus.ts` 对多 `.jn` 目录语料仅校验入口 `case.jn` 未校验依赖 `.jn` 实现体，导致依赖模块中的真实静态错误（如原 `E0339-P60/ext.jn:20` 的 `E0211`）长期漏过回归门禁 | `T-20261208-c99-p1b-codegen`（`REM-Q2 ②`，`ledger_seq.ts alloc` 领号） | compiler/tools/spec_corpus.ts（多 `.jn` 包目录语料校验） | 🟡 Minor | 开放 | 待排期（另单补强 `spec_corpus.ts` 依赖 `.jn` 全量校验） |
 | [**D424**](#d424) | 前端 `verify/decl_check/compat.ts:177` 对 `heap T -> dyn Trait` 兼容判定直接返回空 `OK` 未挂 `ToDyn` 隐式转换链（与 `arena` / `gc` 不对称），导致 `E0203-P4` 中 `show(c)` 的实参 AST 缺失 `e.coerce`，暂在后端以 `T22` 补偿 | `T-20261208-c99-p1b-codegen` 实施核实（`step0_notes` 要求，`ledger_seq.ts alloc` 领号） | verify/decl_check/compat.ts（`heap T -> dyn Trait` 补挂 `ToDyn`） | 🟡 Minor | 开放 | 待排期（另单修改 `verify/decl_check/compat.ts` 后退役 `T22`） |
 | [**D425**](#d425) | `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 形参同时规定为 `caller_place` 与 16B `by_value` 传参，导致 `E0207-P5`（`String -> dyn Show`）退栈悬垂（ASan `stack-use-after-return`）；已按用户 `Q2=A` 在 `C99-P1b` 将 `abi.ts` 与 `E49 T03` 改为 `by_const_ptr`（`const jn_str_t*`），待 `C99-3` 连同 `REM-Q1=A` 回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 文本 | `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（`ledger_seq.ts alloc` 领号） | 规范文本同步（`R08 §2.6` + `P-01 v2.2 §4.1`；代码与 `E49` 已在 `C99-P1b` 落地） | 🟡 Minor | 开放 | 排期 `C99-3`（随 `REM-Q1=A` 同批回填规范文本后关闭） |
+| [**D426**](#d426) | C99 后端：给外层结构体变量的视图字段重绑 arena 视图（路径左值 `w.f = s1.get()?`）——同层时旧视图读守卫不释放（`jrt` 释放，同程序 `probe(s2)` 一侧 `Borrowed` 一侧成功，保守误报）；跨层时自 `C99-P1b` 起编译失败关闭 `VIEW_REBIND_GUARD_UNTRACKED`（merge-base 基线为 `D411` 同类漏报） | `T-20261208-c99-p1b-codegen` 独立验收留出探针 [`defect/d426_struct_field_view_rebind.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d426_struct_field_view_rebind.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线对照 | c99/emit_stmt（`emitAssignStmt` 路径左值视图守卫移交，`arenaGuardSlots` 仅覆盖整变量重绑） | ⚪ 能力缺口 | 开放 | 待排期（`D411` 残余：整变量重绑已根治，字段路径目前失败关闭或保守，非健全性；建议随 `C99-3` 全量差分前处理） |
+| [**D427**](#d427) | `raise` 有载荷的错误变体却不写实参（`error E1 { A(i64) }` 下 `raise E1.A`）时 `check` 抛内部错误 `TyCoverageError`（`FieldExpr` 无类型），而非报诊断 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d427_raise_missing_payload_ice.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d427_raise_missing_payload_ice.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | verify/decl_check（`RaiseStmt` 错误变体实参个数校验） | 🟡 Minor | 开放 | 待排期（基线既有、检查器崩溃失败关闭；可与 `D422` 错误通道校验同单） |
+| [**D428**](#d428) | `jrt`：`expr catch <值>`（不写绑定名）丢弃的错误值不析构其 `String` 载荷，运行报 `LEAK`；写 `catch e { … }` 正常，C99 后端两种写法均无泄漏 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d428_jrt_catch_noname_payload_leak.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d428_jrt_catch_noname_payload_leak.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | backend/js（无绑定 `catch` 丢弃错误值的析构） | 🟡 Minor | 开放 | 待排期（基线既有、参考执行误报泄漏，C99-3 全量差分前处理） |
+| [**D429**](#d429) | `jrt`：定长数组派生的切片（`[N]T.as_slice()` / `.as_mut_slice()`）调用用户 `impl Trait for []T` 方法时运行报 `illtyped`“未定义的方法 view.total”；`Vec` 派生切片正常，`check` 零诊断，C99 得正确值 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d429_jrt_array_slice_trait_method.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | runtime/jrt.ts 接收者分派（数组派生 `view` 未归为 `[]T`，疑与 `D351` 同族） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；可与 `D351` 同批） |
+| [**D430**](#d430) | C99 后端：`new heap <自由函数名>`（`val g: heap fn(i64) -> i64 = new heap add3`）生成非法 C（`jn_fn_heap_t` 被赋 `void*`），原生编译失败关闭；`jrt` 通过，闭包写法 `new heap fn[copy k](…) => …` 正常 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d430_c99_new_heap_fn_item.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d430_c99_new_heap_fn_item.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线同样编译失败 | backend/c99 `emitNewExpr`（函数项装箱为 `heap fn` 的胖指针构造） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 
 ## 条目详情
 
@@ -1024,6 +1029,7 @@
 - **修法 / 关闭条件**：`catch` 绑定按被捕获表达式的错误通道写入 `err` 类型（覆盖错误联合），与单错误 / 全擦除走同一入口；补错误联合 `catch err` + `is` 向下还原的正例语料；修好后可把 `R04 §3` 示例中为绕开本缺陷加的 `authenticate_any` 包装层还原为直接捕获（需走规范修订流程）
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-05 `claude-acceptance` 于 `T-20261205-spec-clean-1-foundation` 独立验收复现；merge-base 基线 `6e720213` 1:1 复现，属基线既有、与本单根因独立，不计入本单缺陷；经 `ledger_seq.ts alloc D 2 --task T-20261205-spec-clean-1-foundation` 领号）
+  - 补充表现（2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收，[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)，探针 [`defect/d382_c99_union_catch_binding.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d382_c99_union_catch_binding.jn)）：处理块内不使用 `err` 时 `check` 通过、`jrt` 通过，但 C99 后端报 `LAYOUT_UNRESOLVED`“无法解析类型 `<opaque>` 的物理布局”，疑同根（错误联合 `catch` 绑定未定型）；merge-base `e9f38a7c` 基线 1:1 复现，仍开放
 
 ### D383
 
@@ -1595,6 +1601,71 @@
 - **修法 / 关闭条件**：复工 `C99-3` 时连同 `REM-Q1=A`（`R03` 多态递归上限）同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 条文后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `agy-code` 按决策单 `Q2=A` 随 `T-20261208-c99-p1b-codegen` 登记；代码与 `E49` 已落地，待 `C99-3` 回填规范文本）
+
+### D426
+
+> **C99 后端：结构体视图字段（路径左值）重绑 arena 视图时守卫移交不完整（同层旧守卫不释放、跨层失败关闭）**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)）留出探针 [`defect/d426_struct_field_view_rebind.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d426_struct_field_view_rebind.jn)
+- **归属**：`compiler/src/backend/c99/emit_stmt.ts`（`emitAssignStmt` 视图赋值分支：`arenaGuardSlots` 三步覆写只覆盖 `s.target.path.length === 0` 的整变量重绑）
+- **运行违例**：否（同层为保守误报 `Borrowed`；跨层编译失败关闭）
+- **现象**：`struct W { f: []i64 }`，`var w: W = W { f: s2.get()? }` 后同层 `w.f = s1.get()?`：`jrt` 释放 `s2` 读守卫（`probe(s2)` 得 20），C99 仍持有（`probe(s2)` 得 100），同程序结果 `100210` vs `101010`；把 `w.f = s1.get()?` 放进内层 `if` 块，C99 自 `C99-P1b` 起报 `VIEW_REBIND_GUARD_UNTRACKED` 拒绝编译（merge-base `e9f38a7c` 基线编译通过但在内层块出口释放守卫，`get_mut()` 误成功，即 `D411` 同类漏报）
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d426_struct_field_view_rebind.jn --backend=c99 --all`（失败关闭）；去掉 `fw_cross` / `cross_scope` 后对比 `--backend=js` 与 `--backend=c99` 的 `fw` 返回值
+- **修法 / 关闭条件**：把 `arenaGuardSlots` 由“具名局部整变量”推广到“含视图字段的局部聚合变量 + 字段路径”，路径赋值时按字段叶释放旧守卫、按目标变量声明深度移交新守卫；补同层/跨层字段重绑双后端对拍后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `claude-acceptance` 登记；同层分歧 merge-base `e9f38a7c` 基线 1:1 复现；跨层基线为漏报、`C99-P1b` 起改为失败关闭；`ledger_seq.ts alloc D 5 --task T-20261208-c99-p1b-codegen` 领号）
+
+### D427
+
+> **`raise` 有载荷错误变体缺实参时 `check` 抛 `TyCoverageError`**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)）编写探针时发现，[`defect/d427_raise_missing_payload_ice.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d427_raise_missing_payload_ice.jn)
+- **归属**：`compiler/src/verify/decl_check/`（`RaiseStmt` 对错误变体构造的实参个数 / 载荷校验与定型）
+- **运行违例**：否（检查器崩溃，程序不被接受）
+- **现象**：`error E1 { A(i64) }`，`fn f(fail: bool) -> i64 ! E1 { if fail { raise E1.A } return 1 }`，`check` 抛 `TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（FieldExpr …）`；应报变体实参个数不符的诊断
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d427_raise_missing_payload_ice.jn`
+- **修法 / 关闭条件**：`raise` 的操作数按错误变体签名校验实参个数并报规范诊断码，补反例语料后关闭（可与 `D422` 同单）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线 1:1 复现，与 `C99-P1b` 无关）
+
+### D428
+
+> **`jrt`：无绑定名 `catch <值>` 丢弃的错误值不析构 `String` 载荷，误报 `LEAK`**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)）探针 [`defect/d428_jrt_catch_noname_payload_leak.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d428_jrt_catch_noname_payload_leak.jn)
+- **归属**：`compiler/src/backend/js/`（`CatchExpr` 无绑定名分支的错误值析构）
+- **运行违例**：参考执行侧误报（被测程序本身无泄漏；C99 `live_allocs == 0`）
+- **现象**：`error E2 { B(String) }`，`r2() catch 400` 在 `jrt` 报 `[LEAK] strbuf String … 结束时仍存活`；`r2() catch e { 400 }` 通过；C99 两种写法 `JENNY_AUDIT_LIVE_ALLOCS == 0`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d428_jrt_catch_noname_payload_leak.jn --all`
+- **修法 / 关闭条件**：`jrt` 无绑定 `catch` 走与具名绑定相同的错误值析构路径，补双后端泄漏对拍语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线 1:1 复现）
+
+### D429
+
+> **`jrt`：定长数组派生切片调用用户 `impl Trait for []T` 方法报 `illtyped`**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)）探针 [`defect/d429_jrt_array_slice_trait_method.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn)
+- **归属**：`compiler/src/runtime/jrt.ts`（接收者分派把数组派生的 `view` 未归为 `[]T` / `mut []T`；疑与 [`D351`](#d351) `recvNode` 同族）
+- **运行违例**：否（参考执行失败关闭 `illtyped`）
+- **现象**：`impl Sum for []i64 { fn total(self) -> i64 }`，`val r: []i64 = arr.as_slice(); r.total()`（`arr: [3]i64`）或 `val m: mut []i64 = arr.as_mut_slice(); m.total()`，`check` 零诊断，`jrt` 报 `illtyped：未定义的方法 view.total`；同写法改用 `Vec` 派生切片正常；C99 三例均得正确值
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn --all`
+- **修法 / 关闭条件**：`jrt` 接收者分派统一按静态类型 `[]T` / `mut []T` 查用户 `impl`，不依赖运行期载体来源；补数组 / `Vec` 派生成对语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线 1:1 复现）
+
+### D430
+
+> **C99 后端：`new heap <自由函数名>` 装箱为 `heap fn` 生成非法 C**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261208-c99-p1b-codegen` 独立验收（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)）探针 [`defect/d430_c99_new_heap_fn_item.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d430_c99_new_heap_fn_item.jn)
+- **归属**：`compiler/src/backend/c99/emit_expr.ts`（`emitNewExpr` 对 `TypeFn` 操作数未构造 `jn_fn_heap_t { env, call }`）
+- **运行违例**：否（原生编译失败关闭）
+- **现象**：`val g: heap fn(i64) -> i64 = new heap add3`（`add3` 为顶层函数）在 C99 生成 `jn_fn_heap_t` 被赋 `void*` 的 C，clang 报 `assigning to 'jn_fn_heap_t' from incompatible type 'void *'`；`jrt` 通过；闭包写法 `new heap fn[copy k](x: i64) -> i64 => …` 正常
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d430_c99_new_heap_fn_item.jn --backend=c99 --all`
+- **修法 / 关闭条件**：`emitNewExpr` 对函数项操作数复用 `ensureFreeFnClosureThunk` 统一 ABI 适配器构造 `heap fn` 胖指针，补双后端对拍后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线同样编译失败）
 
 ## 临时措施
 

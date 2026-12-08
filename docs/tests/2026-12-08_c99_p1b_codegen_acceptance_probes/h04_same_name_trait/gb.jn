@@ -1,0 +1,9 @@
+module case.gb
+
+pub trait Shape {
+  fn per(self) -> i64
+  fn area(self) -> i64
+}
+pub fn mb(d: dyn Shape) -> i64 {
+  return d.area() * 10 + d.per()
+}

@@ -1,0 +1,91 @@
+// H01：D411 留出探针（本作用域维度）——外层 var 视图在 match 臂 / for 体 / 无初始守卫 / 可空视图 / 嵌套 while 中重绑
+fn try_mut(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  return try_mut(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+}
+// a：match 臂内重绑外层视图
+fn fa(k: i64) -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var v: []i64 = s2.get()?
+  match k {
+    1 -> { v = s1.get()? }
+    _ -> { }
+  }
+  return probe(s1) * 1000 + probe(s2) * 10 + v[0]
+}
+pub fn ra() { assert((fa(1) catch e { -1 }) == 100 * 1000 + 20 * 10 + 10) }
+pub fn ra0() { assert((fa(0) catch e { -1 }) == 10 * 1000 + 100 * 10 + 20) }
+// b：初值为普通数组切片（无 arena 守卫），内层块再重绑为 arena 视图
+fn fb() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val arr: [2]i64 = [7, 8]
+  var v: []i64 = arr.as_slice()
+  if true {
+    v = s1.get()?
+  }
+  return probe(s1) * 1000 + v[0]
+}
+pub fn rb() { assert((fb() catch e { -1 }) == 100 * 1000 + 10) }
+// c：for 体内重绑（3 轮，末轮 s1），for 外 s1 应仍被借用、s2 已释放
+fn fc() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var v: []i64 = s2.get()?
+  for i in 0..3 {
+    if i == 1 {
+      v = s2.get()?
+    } else {
+      v = s1.get()?
+    }
+  }
+  return probe(s1) * 1000 + probe(s2) * 10 + v[0]
+}
+pub fn rc() { assert((fc() catch e { -1 }) == 100 * 1000 + 20 * 10 + 10) }
+// d：嵌套 while 内重绑后，外层块内又同层重绑回 s2
+fn fd() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var v: []i64 = s2.get()?
+  var i: i64 = 0
+  while i < 2 {
+    var j: i64 = 0
+    while j < 2 {
+      v = s1.get()?
+      j = j + 1
+    }
+    i = i + 1
+  }
+  val mid: i64 = probe(s1)
+  v = s2.get()?
+  return mid * 1000 + probe(s1) * 10 + v[0]
+}
+pub fn rd() { assert((fd() catch e { -1 }) == 100 * 1000 + 10 * 10 + 20) }
+// e：重绑后视图离开外层作用域，守卫随之释放
+fn fe() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var got: i64 = 0
+  if true {
+    var v: []i64 = s2.get()?
+    if true {
+      v = s1.get()?
+    }
+    got = v[0]
+  }
+  return probe(s1) * 1000 + probe(s2) * 10 + got
+}
+pub fn re() { assert((fe() catch e { -1 }) == 10 * 1000 + 20 * 10 + 10) }
