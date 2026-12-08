@@ -11,6 +11,18 @@
       "task_id": "T-20261208-c99-p1a-lower",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-08T11:27:00Z"
+    },
+    {
+      "seed": 506308001,
+      "task_id": "T-20261208-c99-p1a-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T11:47:42.695Z"
+    },
+    {
+      "seed": 506308002,
+      "task_id": "T-20261208-c99-p1a-lower",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T11:48:11.802Z"
     }
   ]
 }
