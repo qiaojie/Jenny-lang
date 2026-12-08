@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261208-c99-p1b-codegen | 运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E | 待拍板 | — | [decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md) |
+| Q01 | T-20261208-c99-p1b-codegen | 运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E | 已拍板 | 选 A：环境已安装，-m32会在arm64上跳过 | [decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -79,6 +79,12 @@
 - **做了什么**：准备开始 C99-P1b 编码时发现，当前这台 ARM64 主机上根本没装系统 clang 或 gcc 编译器，连现有的 C 运行时门禁 E48 都直接报找不到编译器退出，也没法跑双后端编译对拍、ASan 内存检查和撤回变异自证。因为不能私自装系统包、也不能跳过实测，所以先保持工作区干净停下来请您处理。麻烦您补齐本机 C 编译器与消毒器环境（或切回之前配好 clang 18 + 32 位 multilib 的 x86_64 机器），环境就绪后我直接从编码阶段接着干，第 0 步设计卡和核对补充都在，不用重做。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m3s · 测试耗时 0s · Token 38.7k（in 32.4k / out 6.2k / think 3.4k / cache 4.27M） · 2 轮
 - **相关产出**：[docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-09 00:21:07 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：环境已安装，-m32会在arm64上跳过。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261208-c99-p1b-codegen/decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,7 +92,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：当前等待你拍板（运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 25m7s（Agent 25m7s + 测试 0s）
 - **累计 Token 与费用**：agy 543.6k · claude 4.60M ($2.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
