@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-c99-p1a-lower | R1【补全跨层触点与行为判定】§2.1 的检索只覆盖 sema/、backend/lower/、backend/c99/，请扩到全部 compiler/src， | 中 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
+| P02 | T-20261208-c99-p1a-lower | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测 | 低 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
+| P03 | T-20261208-c99-p1a-lower | 修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ：交接单 §2 红线要求 compile | 中 | 待处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261208-c99-p1a-lower | 预测外影响：修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T  | 待拍板 | — | [decisions/T-20261208-c99-p1a-lower_Q1.md](decisions/T-20261208-c99-p1a-lower_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -76,6 +78,12 @@
 - **做了什么**：已逐条落实核对线提出的 R1–R5 修订意见及 #6–#10 核对口径：补齐中立层 5 个函数的跨层调用方核查与防回归守卫，把后端 impl 目标匹配收敛为中立层唯一入口并退出可变切片只读回退，按铁律新登记台账 D412、D413 与临时措施 T20，同时补齐两项防偷渡变异探针与范围防渗停单线。全套修订已提交并过静检，待第 0 步复核放行进入实施。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m46s · 测试耗时 0s · Token 216.4k（in 170.7k / out 45.7k / think 14.8k / cache 5.80M） · 2 轮
 - **相关产出**：提交 `2576fcfd` · [docs/log/tasks/T-20261208-c99-p1a-lower.md](../../../log/tasks/T-20261208-c99-p1a-lower.md)
+
+#### 步骤 4：第 0 步独立核对（NEED_HUMAN）（2026-12-08 19:48:32 +09:00）
+
+- **做了什么**：实施方这轮把上次退回的五条都补上了，结构上可以放行。但我抽样实测发现一个设计卡没预料到的问题：对“具体类型的关联类型”求尺寸，比如 Holder 的 Item 是 u8，写 sizeof<Holder.Item>()，现在参考执行器 jrt 会静默返回 Holder 自己的尺寸 24，C99 后端返回正确的 1。设计卡给共享布局函数加的守卫会把这种写法变成编译报错，等于验证器新增了一类报错；规范本来允许这种写法，而交接单要求验证器行为零变化。三条路是：先报错兜底、只在后端兜底同时保留 jrt 算错、或者破例小改验证器和 jrt 让它们算对。我推荐第一条，需要您拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m6s · 测试耗时 0s · Token 2.38M（in 30 / out 18.4k / think 6.5k / cache 2.30M） · $1.31 · 16 轮
+- **相关产出**：[docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,9 +91,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 27m25s（Agent 27m25s + 测试 0s）
-- **累计 Token 与费用**：agy 1.20M · claude 2.55M ($1.79)
+- **结论**：当前等待你拍板（预测外影响：修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ）。
+- **总耗时拆解**：总 30m30s（Agent 30m30s + 测试 0s）
+- **累计 Token 与费用**：agy 1.20M · claude 4.93M ($3.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测发现首轮没验出的新偏差（R1⑤ 守卫会改变 verify），这本身只是工程补正，但又牵涉是否扩大报错范围，既不能再退 MINOR_FIX，也不能写进 step0_notes，只能合并成 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
