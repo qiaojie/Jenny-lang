@@ -2791,12 +2791,12 @@ export class JsGen {
             this.emit(`const $ok = rt.match(${got}, ${this.pat(errPat)}, ${this.site(span)}) !== null;`);
           } else {
             const want = JSON.stringify(this.resolveOwnerName(nomName(a.errorType)));
-            this.emit(`const $ok = rt.isFail(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+            this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
           }
         }
       } else if (a.expected !== null) {
         const exp = this.gplace(a.expected);
-        this.emit(`const $ok = rt.eq(rt.isFail(${got}, ${this.site(span)}) ? undefined : rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
+        this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) ? false : rt.eq(rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
       } else {
         this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
       }

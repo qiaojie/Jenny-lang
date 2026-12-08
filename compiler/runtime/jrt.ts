@@ -8694,7 +8694,7 @@ export class Runtime {
     if (isIntTy(ty)) {
       if (name === "MIN") return this.int(intRange(ty).min, ty);
       if (name === "MAX") return this.int(intRange(ty).max, ty);
-      if (name === "BITS") return this.int(bitsOf(ty).bits, "usize");
+      if (name === "BITS") return this.int(bitsOf(ty).bits, "u32");
     }
     if (ty === "f32" || ty === "f64") {
       if (name === "MIN") return ty === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE;
@@ -8704,13 +8704,13 @@ export class Runtime {
       if (name === "INFINITY") return Infinity;
       if (name === "NEG_INFINITY") return -Infinity;
       if (name === "NAN") return NaN;
-      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "usize");
+      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "u32");
     }
     if (ty === "char") {
       if (name === "MIN") return this.char("\u0000");
       if (name === "MAX") return this.char("\u{10FFFF}");
       if (name === "REPLACEMENT_CHAR") return this.char("\uFFFD");
-      if (name === "BITS") return this.int(32n, "usize");
+      if (name === "BITS") return this.int(32n, "u32");
     }
     throw new TypeConfusion(`jrt：未定义的标量常量 ${ty}.${name} @${site}`);
   }
@@ -10681,6 +10681,12 @@ export class Runtime {
     const v = this.val(v0, site);
     if (v === null) return true;
     return v !== undefined && typeof v === "object" && "k" in v && v.k === "res" && !v.ok;
+  }
+
+  /** 仅判定 Result 的 err 分支（不含可空类型 T? 的合法空值 null，供蓝图单行断言使用） */
+  isResultErr(v0: Value, site: string): boolean {
+    const v = this.val(v0, site);
+    return v !== null && v !== undefined && typeof v === "object" && "k" in v && v.k === "res" && !v.ok;
   }
 
   unwrap(v0: Value, site: string): Value {
