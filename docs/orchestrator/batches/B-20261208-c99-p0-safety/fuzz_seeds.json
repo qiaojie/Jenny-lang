@@ -11,6 +11,18 @@
       "task_id": "T-20261208-c99-p0-safety",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-08T09:00:00.000Z"
+    },
+    {
+      "seed": 401483001,
+      "task_id": "T-20261208-c99-p0-safety",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T09:16:19.342Z"
+    },
+    {
+      "seed": 401483002,
+      "task_id": "T-20261208-c99-p0-safety",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T09:16:53.510Z"
     }
   ]
 }
