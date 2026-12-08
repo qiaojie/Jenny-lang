@@ -1,0 +1,75 @@
+// r01：P0-8 逃逸视图守卫提升（promoteEscapingArenaViewGuards）对“不逃逸进绑定”的控制流壳过度延长守卫
+fn try_mut_slice(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  val hit: i64 = try_mut_slice(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+fn cond_only() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  var i: i64 = 0
+  while i < (if c { s1.get()? } else { s2.get()? })[0] {
+    i += 1
+  }
+  return i * 1000 + probe(s1)
+}
+fn body_only() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  var r: i64 = 0
+  var k: i64 = 0
+  while k < 3 {
+    r += (if c { s1.get()? } else { s2.get()? })[1]
+    k += 1
+  }
+  return r * 1000 + probe(s1)
+}
+fn stmt_once() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  val x: i64 = (if c { s1.get()? } else { s2.get()? })[1]
+  return x * 1000 + probe(s1)
+}
+fn sum2(x: []i64) -> i64 { return x[0] + x[1] }
+fn arg_once() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  val x: i64 = sum2(match c {
+    true -> s1.get()?
+    false -> s2.get()?
+  })
+  return x * 1000 + probe(s1)
+}
+fn cond_leak() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  var i: i64 = 0
+  while i < (if c { s1.get()? } else { s2.get()? })[0] {
+    i += 1
+  }
+  return i
+}
+// 期望值均以 jrt（抽象机预言机）实测为准；merge-base 基线 C99 全部通过
+pub fn r01_cond() { assert((cond_only() catch e { -1 }) == 10010) }
+pub fn r01_body() { assert((body_only() catch e { -1 }) == 30010) }
+pub fn r01_stmt() { assert((stmt_once() catch e { -1 }) == 10010) }
+pub fn r01_arg() { assert((arg_once() catch e { -1 }) == 20010) }
+pub fn r01_leak() { assert((cond_leak() catch e { -1 }) == 10) }

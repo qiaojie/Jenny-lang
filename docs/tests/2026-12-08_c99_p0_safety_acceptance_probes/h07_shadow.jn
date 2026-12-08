@@ -1,0 +1,10 @@
+fn println(x: i64) -> i64 { return x + 1 }
+fn print(x: i64, y: i64) -> i64 { return x * y }
+fn unreachable(k: i64) -> i64 { return k - 1 }
+fn panic(k: i64) -> i64 { return k * 3 }
+pub fn h07a() -> i64 {
+  return println(1) + print(2, 3) + unreachable(10) + panic(4)
+}
+pub fn h07_all() {
+  assert(h07a() == 2 + 6 + 9 + 12)
+}

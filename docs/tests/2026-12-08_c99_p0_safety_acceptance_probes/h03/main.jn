@@ -1,0 +1,59 @@
+import lib
+import lib.{UNode, mk_u, sink_u, gid}
+struct Taker { bias: i64 }
+impl Taker {
+  fn take(self, own u: UNode) -> i64 { return self.bias + u.v.len() }
+  fn make(own u: UNode) -> Taker { return Taker { bias: u.v.len() * 3 } }
+}
+fn sink_g<T>(own x: T) -> i64 { return 1 }
+struct HB { hp: heap UNode, k: i64 }
+// P0-1：成员导入 / 模块限定 / 方法 / 静态关联 / 泛型 / 具名实参 / heap 形参
+fn h03a() -> i64 {
+  val p1: heap UNode = new heap mk_u(10)
+  val a: i64 = sink_u(own *p1)
+  val p2: heap UNode = new heap lib.mk_u(20)
+  val b: i64 = lib.sink_u(own *p2)
+  val t: Taker = Taker { bias: 5 }
+  val p3: heap UNode = new heap mk_u(30)
+  val c: i64 = t.take(own *p3)
+  val p4: heap UNode = new heap mk_u(40)
+  val t2: Taker = Taker.make(own *p4)
+  val p5: heap UNode = new heap mk_u(50)
+  val d: i64 = sink_g(own *p5)
+  val p6: heap UNode = new heap mk_u(60)
+  val e: i64 = lib.sink2(3, own *p6)
+  return a + b + c + t2.bias + d + e
+}
+fn unbox_param(own p: heap UNode) -> i64 { return sink_u(own *p) }
+fn h03b() -> i64 {
+  val q: heap UNode = new heap mk_u(1)
+  return unbox_param(own q)
+}
+// P0-4/P0-7：成员导入 / 模块限定的泛型函数值、局部遮蔽
+fn h03c() -> i64 {
+  val f1: fn(i64) -> i64 = gid
+  val f2: fn(String) -> String = gid
+  val f3: fn(i32) -> i32 = lib.gid
+  val f4: fn(u8) -> u8 = lib.gid
+  val m8: u8 = 200
+  val n32: i32 = 70000
+  val r: i64 = f1(7) + f2(String.from_str("abcd")).len() + f3(n32).as<i64>() + f4(m8).as<i64>()
+  return r
+}
+// 局部遮蔽：局部 gid 是闭包而非泛型函数
+fn h03d() -> i64 {
+  val gid3: fn(i64) -> i64 = fn[](x: i64) -> i64 { return x * 3 }
+  val g: fn(i64) -> i64 = gid3
+  return g(5)
+}
+// P0-9：模块限定 lib.assert / lib.ok 不被内建劫持
+fn h03e() -> i64 {
+  return lib.assert(false) + lib.ok(1)
+}
+fn h03_all() {
+  assert(h03a() == 350)
+  assert(h03b() == 3)
+  assert(h03c() == (7 + 4 + 70000 + 200))
+  assert(h03d() == 15)
+  assert(h03e() == 2501)
+}

@@ -106,6 +106,7 @@
 | [**D406**](#d406) | 共用 GC 降级层 `gc_roots.ts` 的 `mayHitSafepoint` 不把用户 `@operator("==")` / `@operator("!=")`（二元判定显式排除）与用户 `@operator("[]")`（`IndexExpr` 只递归子表达式）调用视为安全点：`mk(i).id + b[1]`、`mk(i).id >= 0 && k1 == k2`（算符体内分配 `gc`）中只被取字段的 `gc` 右值临时值不入根，`jrt` 报 `GC_AUDIT_MISSED_ROOT`；C99 目前因 `D405` 失败关闭而不受影响 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/q1_user_index.jn`、`q2_user_eq.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）；判定函数与排除写法在 merge-base 基线即存在，基线 `jrt` 同样报漏根 | backend/lower/gc_roots.ts `mayHitSafepoint` 用户算符分类 | 🔴 Major | 已验收 | `T-20261208-pre-c99-3-red-majors`（闭世界 `collectManualEqOrdTypes` + `typeMayHaveUserEqOrOrd` 根本解决，代码提交 `033ccf36`，待独立验收） |
 | [**D407**](#d407) | C99 后端：经类型别名名作路径头调用关联函数或读关联常量（`type A = S; impl S { pub const K; pub fn mk() -> S }` 后 `A.mk()`、`A.K`；`enum` 别名 `C.N` 同样）编译失败关闭 `UNRESOLVED_IDENT`“未解析标识符 `A`”；`jrt` 通过，经原名 `S.K` / `S.mk()` 正常 | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/p03_enum_alias_static.jn`、`d396/p03b_enum_direct_alias_access.jn`、`baseline/x01_c99_alias_path_head.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | backend/c99 路径表达式头部类型别名解析 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D396` 的 `impl` 目标展开根因独立，建议随 `C99-3` 准出前处理） |
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
+| [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
 
 ## 条目详情
 
@@ -1370,6 +1371,19 @@
 - **修法 / 关闭条件**：trait `impl` 签名比对的 `Self` 与形参类型统一经 `resolveImplTargetType` / 别名展开后比较；补 `E0511` 正反例语料
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 登记；merge-base `484c2a53` 基线副本 1:1 复现，非本单引入；`D396` 方案 A1 只覆盖固有 `impl`）
+
+### D410
+
+> **arena 切片 `get()?` 派生视图经区间下标 / 视图返回调用落入局部绑定时，`jrt` 与 C99 读守卫寿命分歧**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261208-c99-p0-safety` 独立验收留出探针 `docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/d410/x01_view_guard_lifetime.jn` 检出（报告 [`2026-12-08_c99_p0_safety_acceptance.md`](../tests/2026-12-08_c99_p0_safety_acceptance.md)）
+- **归属**：规范（`R11 §4.2` 第 185 行“来源根存活期间持 `KR`”与 `R08 §4.1` 调用期临时借用的边界）+ `compiler/src/backend/js/`（`jrt` 守卫释放时机）+ `compiler/src/backend/c99/emit_domains.ts`（`Other` 语境作用域级守卫）
+- **运行违例**：两后端结果分歧（检查器零错误接受；C99 一侧偏保守，`jrt` 一侧在视图仍存活时已允许 `get_mut()`）
+- **现象**：`val v3: []i64 = s1.get()?[0..2]` 或 `val v4: []i64 = head(s1.get()?)`（`fn head(x: []i64) -> []i64 { return x[0..1] }`）后、`v3` / `v4` 仍存活时对同一切片调 `s1.get_mut()`：`jrt` 成功（读守卫已在语句末释放），C99 返回 `ArenaError.Borrowed`（读守卫保持到作用域末）。merge-base `be03cdd7` 基线副本与本单提交表现一致，非本单引入
+- **复现**：`cd docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/d410 && ../run_probes.sh <树> x01_view_guard_lifetime.jn t3_20 t3_110 t4_20 t4_110`（`jrt` 通过 `t3_20` / `t4_20`，C99 通过 `t3_110` / `t4_110`）
+- **修法 / 关闭条件**：先按规范判定这两种写法里派生视图是否延长 `get()?` 读守卫（或检查器是否应拒绝视图经临时借用逃进绑定）；再让落后一侧对齐，补双后端对拍语料
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 登记；merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入，与本单退回项 `promoteEscapingArenaViewGuards` 过度提升不同根因）
 
 ## 临时措施
 

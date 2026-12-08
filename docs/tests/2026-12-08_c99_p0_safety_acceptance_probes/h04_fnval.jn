@@ -1,0 +1,43 @@
+struct Big { a: i64, b: i64, c: i64, s: String }
+fn gid<T>(a: T) -> T { return a }
+fn first<T>(a: T, b: T) -> T { return a }
+fn bump<T>(mut a: T, own b: T) { a = own b }
+fn take<T>(own a: T) -> T { return own a }
+fn blen(x: Big) -> i64 { return x.a + x.b + x.c + x.s.len() }
+struct Holder { f: fn(i64) -> i64, g: fn(Big) -> i64 }
+fn apply2<T>(f: fn(T, T) -> T, x: T, y: T) -> T { return f(x, y) }
+fn mkbig(n: i64) -> Big { return Big { a: n, b: 2, c: 3, s: String.from_str("bigstring-abcdefghijklmnop") } }
+pub fn h04a() -> i64 {
+  // 结构体字段中的泛型函数值 + 非泛型 const_ptr 形参函数值
+  val h: Holder = Holder { f: gid, g: blen }
+  val hf: fn(i64) -> i64 = h.f
+  val hg: fn(Big) -> i64 = h.g
+  val r1: i64 = hf(4) + hg(mkbig(1))
+  // 双形参泛型函数值，Big / String / i64 三单态
+  val fb: fn(Big, Big) -> Big = first
+  val fs: fn(String, String) -> String = first
+  val fi: fn(i64, i64) -> i64 = first
+  val r2: i64 = blen(fb(mkbig(10), mkbig(20))) + fs(String.from_str("xy"), String.from_str("zzz")).len() + fi(9, 8)
+  // 高阶泛型实参推断
+  val x100: i64 = 100
+  val r3: i64 = apply2(fi, x100, 200) + apply2(fs, String.from_str("q"), String.from_str("ww")).len()
+  return r1 + r2 + r3
+}
+pub fn h04b() -> i64 {
+  // mut 形参泛型函数值
+  val fm: fn(mut i64, own i64) -> void = bump
+  var x: i64 = 1
+  fm(mut x, 42)
+  val fms: fn(mut String, own String) -> void = bump
+  var s: String = String.from_str("a")
+  fms(mut s, String.from_str("hello-world-long-xx"))
+  // own 形参泛型函数值
+  val fo: fn(own Big) -> Big = take
+  val m5: Big = mkbig(5)
+  val bb: Big = fo(own m5)
+  return x + s.len() + blen(bb)
+}
+pub fn h04_all() {
+  assert(h04a() == 189)
+  assert(h04b() == 42 + 19 + 36)
+}
