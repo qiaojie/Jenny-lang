@@ -572,6 +572,7 @@ export function emitArenaPropagatedBorrow(
   resTy: TypeExpr,
   bridge: DomainExprBridge,
   span: SourceSpan,
+  forceTempGuard?: boolean,
 ): DomainEmittedVal {
   const site = ctx.siteLit(span);
   const fn = ctx.activeFn!;
@@ -618,7 +619,7 @@ export function emitArenaPropagatedBorrow(
   const guardKind = range.isSlice
     ? (isMut ? "JN_ARENA_GUARD_SLICE_MUT" : "JN_ARENA_GUARD_SLICE_READ")
     : (isMut ? "JN_ARENA_GUARD_OBJ_MUT" : "JN_ARENA_GUARD_OBJ_READ");
-  const isTempGuard = role === "ro_arg" || role === "method_recv";
+  const isTempGuard = forceTempGuard !== undefined ? forceTempGuard : (role === "ro_arg" || role === "method_recv");
   const gSlot = ctx.allocCustomFrameSlot("aguard", "jn_arena_guard_t", "__jn_arena_guard_cleanup", isTempGuard);
   const errVar = ctx.nextTmp("__aerr_");
   ctx.emitLine(

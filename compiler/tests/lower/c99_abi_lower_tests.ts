@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { runC99CoreTests } from "../c99/core_tests.ts";
 import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
+import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1528,6 +1529,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T10 C99-2b 四类高级同步存储域、多模块 .h 防火墙与 D79/D138 端到端套件（10 项全绿）", () => {
     const summary = runC99DomainsModulesTests(true);
     assert.equal(summary.failed, 0, `C99-2b domains_modules_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T11：C99-P0 运行期内存安全与静默错码全清零端到端回归矩阵（P0_01–P0_10）
+  // -------------------------------------------------------------------------
+  runTest("T11 C99-P0 运行期内存安全与静默错码全清零端到端套件（9 组全绿）", () => {
+    const summary = runC99P0SafetyTests(true);
+    assert.equal(summary.failed, 0, `C99-P0 p0_safety_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

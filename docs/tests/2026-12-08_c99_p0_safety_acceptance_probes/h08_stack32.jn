@@ -1,0 +1,18 @@
+fn fill(n: isize) -> i64 {
+  val s: []i64 = new stack [n]i64 { fill: 3 }
+  var t: i64 = 0
+  for x in s { t += x }
+  return t
+}
+pub fn h08a() -> i64 {
+  var acc: i64 = 0
+  var i: isize = 0
+  while i < 50 {
+    acc += fill(i * 40 + 1)
+    i += 1
+  }
+  return acc
+}
+pub fn h08b() -> i64 {
+  return fill(20000)
+}

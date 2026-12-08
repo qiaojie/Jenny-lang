@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
+| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -19,7 +19,10 @@
 <!-- ORCH:BEGIN:issues_index -->
 > 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
 
-（暂无）
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261208-c99-p0-safety | 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0 | 低 | 已处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
+| P02 | T-20261208-c99-p0-safety | 验收线退回（含健全性缺陷 1 个，自主返工）：修正 compiler/src/backend/c99/emit_stmt.ts 的 promoteEscapin | 高 | 已处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -27,7 +30,9 @@
 <!-- ORCH:BEGIN:decisions_index -->
 > 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-（暂无）
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -55,11 +60,68 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-08 17:20:43 +09:00）
+
+- **做了什么**：本轮完成了 C99-P0 清障单的开工前第 0 步设计卡，并在当前基线上逐项复现了全部 10 类高危运行期内存安全与静默错码问题。全链路摸排提前抓出了 3 处容易在编码期踩坑的隐蔽点：除了已知的一等函数值盲取外还有第二处同样盲取首个单态实例的入口；从分支块里返回借用视图时，当前基线会在分支块退出瞬间提前释放锁；丢弃式异常捕获语句如果混同空值返回，会把临时结果对象漏掉造成内存泄漏。所有方案均收口到单一定义处且不动静态检查器与既有 ABI 约定，设计卡已提交等待独立核对放行后进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m14s · 测试耗时 0s · Token 473.0k（in 402.5k / out 70.6k / think 40.9k / cache 14.16M） · 1 轮
+- **相关产出**：提交 `a44c1e70` · [docs/log/tasks/T-20261208-c99-p0-safety.md](../../../log/tasks/T-20261208-c99-p0-safety.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-08 17:25:12 +09:00）
+
+- **做了什么**：这一步只核对实施方写的修复设计，还没开始改代码。设计覆盖了全部 10 个高危问题，做法都是从根上修，没有另起一张平行状态表打补丁，也守住了交接单的六条红线。我对照现有代码查出两处漏网的点：一是带模式匹配的 if 分支里，arena 守卫锁还是会被提前释放；二是写成“模块名.泛型函数”的函数值没有登记单态实例。这两处连同几条稳妥性要求已作为补充交给实施方，不用退回重写，可以直接开始编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m21s · 测试耗时 0s · Token 4.46M（in 88 / out 25.8k / think 13.8k / cache 4.30M） · $2.46 · 46 轮
+- **相关产出**：提交 `5bc72fec` · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 3：编码与自检（2026-12-08 18:15:03 +09:00）
+
+- **做了什么**：C99-P0 全部 10 项运行期内存安全与静默错码根因（含间接调用公共实参管线与 32 位 rt_stack 域退出清理）及 12 项第 0 步核对补充已全部以根本解决方式落地并自检通过（核心实现提交 111360a7，中性文档收口提交 27c05022）。node tools/orchestrator.ts verify 49/49 全绿、--catalog 一致、impact_scan 0 预测外变化、patch_census 7 项指标全 +0；新增 p0_safety_tests（9/9，ASan+UBSan+LSan + 真 32 位 live_allocs=0）已挂载入 E49（11/11），E48 16/16，12 条 spec_corpus P0 用例与 q7/q8 全部双后端对拍 + 消毒器零报错零泄漏，fuzz 新种子 401483000 健全性缺陷 0/0，M1-M5 六刀撤回变异 6/6 变红。状态：自检通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m24s · 测试耗时 10m22s · Token 694.3k（in 511.1k / out 183.2k / think 35.2k / cache 25.21M） · 2 轮
+- **相关产出**：提交 `27c05022` · [docs/log/tasks/T-20261208-c99-p0-safety.md](../../../log/tasks/T-20261208-c99-p0-safety.md) · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-08 18:15:25 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 111360a7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p0-safety。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
+- **相关产出**：提交 `5e85b891`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-08 18:37:41 +09:00）
+
+- **做了什么**：这一单修了 C99 后端 10 个高危运行期问题。我写了 8 组新探针去测，在旧代码上逐一复现了 double free、悬垂指针、调错函数、默认值丢失、32 位泄漏等问题，新代码全部修好。但为了“控制流里产出的数组视图不提前解锁”新加的一个函数，会把 arena 读锁延长到不该延长的地方：视图只在当前语句里临时用一下时，后面的写操作会被误判成“已被借用”；放在 while 条件里，每轮加锁不释放，整个 arena 都泄漏了。旧代码这几种写法都是对的，所以这是本单引入的回归，退回让实施线局部修正并补测试；另外发现一个旧代码就有的两后端分歧，已登记为 D410，留后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m20s · 测试耗时 1m48s · Token 13.75M（in 182 / out 66.8k / think 18.9k / cache 13.45M） · $5.87 · 94 轮
+- **相关产出**：提交 `f773955a` · [docs/tests/2026-12-08_c99_p0_safety_acceptance.md](../../../tests/2026-12-08_c99_p0_safety_acceptance.md) · [docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md](../../../tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md)（共 15 个探针文件） · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-08 18:54:18 +09:00）
+
+- **做了什么**：本次返工根治了控制流表达式产出视图时借用守卫被过度延长的问题：现在控制流出口先把守卫提升为外层临时守卫，只有真正赋给视图变量时才转成作用域级持有，仅作下标、实参或循环条件临时使用时会在语句或每轮循环结束立刻释放。已把验收退回的五组临时视图用例和嵌套/重绑扩展格全部补进回归套件，原有三组视图防悬垂保护仍牢牢锁死。主控 49 项全量回归、消毒器和全部留出探针均零报错零泄漏通过，提交后工作区干净，等待复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m25s · 测试耗时 7m7s · Token 147.9k（in 114.4k / out 33.5k / think 19.7k / cache 7.75M） · 3 轮
+- **相关产出**：提交 `4246792e` · [docs/log/tasks/T-20261208-c99-p0-safety.md](../../../log/tasks/T-20261208-c99-p0-safety.md) · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 7：主控预检（复用上一轮回归结果）（2026-12-08 18:54:38 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 4a7a5d0a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p0-safety。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12s
+- **相关产出**：提交 `c0ff217d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
-*尚未产生结果。*
+#### T-20261208-c99-p0-safety · C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理）
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h46m（Agent 1h26m + 测试 19m45s）
+- **累计 Token 与费用**：agy 1.32M · claude 18.21M ($8.33)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p0-safety.md) · [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [详细流水](runs/T-20261208-c99-p0-safety.md)
+- **需你留意的任务事项（共 9 项）**：
+  - C99-3 rebase 单点接入提醒：emitSingleCallArg（emit_expr.ts:3355）与 marshalAndHandoffCallArgs（emit_expr.ts:3360）已预留注释接入点，后续复工 C99-3 rebase 须在此单点接入 emitGcGuardUpgrades。
+  - P0-7 除交接单列出的 emitIdentExpr 外，同步消除了 emitFieldExpr 第二处 [0] 盲取并在 mono.ts FieldExpr 补齐 inferFnValueTypeArgs，且在 CallExpr 跳过对直接具名 callee 的独立函数值扫描以防入队未特化泛型实例。
+  - 编码期同源连带修复 3 项（均符合四门槛）：(1) emit_stmt.ts:419-421 rcheckRoots 由 (void*) 改为 (uintptr_t)(const void*) 消除 Clang -Wint-conversion；(2) runtime/c99/rt_handle.c __jn_handle_table_release_meta 新增 rcheck_release_meta() 释放空 rcheck 侧表（同源 P0-10，清零 rcheck 活块泄漏）；(3) mono.ts ConstructExpr 补扫结构体/枚举/错误记录变体省略字段的默认表达式，确保默认函数调用进入单态化工作表。
+  - P0-1 回归矩阵中 v.push(own *p) 与 Wrap.Boxed(own *p) 已在 ASan+LSan 与 live_allocs=0 下实测通过；ok(own *p) 已被前端以 E0347_UNDECLARED_NAME 拦截。
+  - P0-5 删除 3 处静默兜底前在导出副本完成 E49 + 788 条正例 spec_corpus 埋点普查（:1387 0 命中、:1502 0 命中、:1514 4 命中且全为 TypeArray），并按 library/builtin/scalars.jni 额外补齐 Range/RangeInclusive 显式 Eq。
+  - 无需更新 D/T/G 台账（10 项修复全部为根本解决，0 临时补丁）。
+  - 返工同步覆盖了 var 视图重绑赋值（AssignStmt `=` 目标类型 isViewType !== "no" 时同口径调用 adoptViewBindingArenaGuards），并按 slot.scopeDepth === fromDepth 严格限定提升范围以防误触内层已关闭作用域的局部守卫。
+  - 实测确认 if 条件位（r01_if_cond_temp）在 jrt 抽象机中以整条 if 语句末作为临时值生命周期终点，C99 保持与 jrt 1:1 一致，语句结束后立即释放守卫。
+  - 无需更新 D/T/G 台账（本轮为根本解决，0 临时补丁）。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0-safety/fuzz_seeds.json 中的 seed_range 为 [503448000, 503449000]，与 tools/orchestrator/seed_range.ts 算出的 [401483000, 401484000) 及第 0 步提示词 §4b 冲突；设计卡已规划在编码阶段按 seed_range.ts 单一真值取号 401483000 并同步修正该批次表 seed_range。
 <!-- ORCH:END:human_summary -->

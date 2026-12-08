@@ -1,0 +1,51 @@
+// D410：arena 切片 get()? 派生视图经区间下标 / 视图返回调用落入局部绑定时，jrt 与 C99 守卫寿命分歧（基线同）
+fn head(x: []i64) -> []i64 { return x[0..1] }
+fn try_mut_slice(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  val hit: i64 = try_mut_slice(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+fn part1() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  val v1: []i64 = if c { if c { s1.get()? } else { s2.get()? } } else { s2.get()? }
+  return probe(s1) + v1[0]
+}
+fn part3() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val v3: []i64 = s1.get()?[0..2]
+  return probe(s1) + v3[1]
+}
+fn part4() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val v4: []i64 = head(s1.get()?)
+  return probe(s1) + v4[0]
+}
+fn part5() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  if true {
+    val v4: []i64 = head(s1.get()?)
+  }
+  return probe(s1)
+}
+pub fn t1_110() { assert((part1() catch e { -1 }) == 110) }
+pub fn t1_20() { assert((part1() catch e { -1 }) == 20) }
+pub fn t3_110() { assert((part3() catch e { -1 }) == 110) }
+pub fn t3_20() { assert((part3() catch e { -1 }) == 20) }
+pub fn t4_110() { assert((part4() catch e { -1 }) == 110) }
+pub fn t4_20() { assert((part4() catch e { -1 }) == 20) }
+pub fn t5_10() { assert((part5() catch e { -1 }) == 10) }
+pub fn t5_100() { assert((part5() catch e { -1 }) == 100) }

@@ -34,6 +34,7 @@ import {
   type WhileStmt,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
+import { isViewType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
   lowerReturnAbi,
@@ -194,8 +195,66 @@ export function emitTempDropsSince(ctx: C99CodegenCtx, startIdx: number): void {
   }
 }
 
-/** 发射代码块（建立词法作用域、逐句求值、尾表达式求值与作用域出口 LIFO 析构） */
-export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr): EmittedVal {
+/** 调用期立即释放 [startIdx, frameSlots.length) 内临时 arena 借用守卫（对齐 jrt wrapCallWithGuards，设计卡 FC-11） */
+export function emitArenaTempGuardDropsSince(ctx: C99CodegenCtx, startIdx: number): void {
+  const fn = ctx.activeFn!;
+  for (let i = fn.frameSlots.length - 1; i >= startIdx; i -= 1) {
+    const slot = fn.frameSlots[i]!;
+    if (!slot.isTemp || slot.customDropFn !== "__jn_arena_guard_cleanup") continue;
+    ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; __jn_arena_guard_cleanup(&__fr.${slot.fieldName}); }`);
+  }
+}
+
+/**
+ * 逃逸视图守卫提升为外层临时守卫槽（设计卡 FC-12 / 返工统一生命周期模型）：
+ * 当控制流块/分支臂向外部产出视图（三值 isViewType !== "no"，deferred 按视图保守处理）时，
+ * 将该尾/臂表达式在 fromDepth 登记的 arena 守卫槽提升为外层深度 targetDepth = max(0, fromDepth - 1) 的**临时**守卫槽（isTemp = true）。
+ * - 若外层仅作语句内临时消费（下标、算术、实参、while/if/guard 条件、for 迭代源），由外层 emitTempDropsSince / emitArenaTempGuardDropsSince 及时释放；
+ * - 若外层真正进入 ValStmt / VarStmt / 视图重绑赋值，由 adoptViewBindingArenaGuards 收为作用域级（isTemp = false）。
+ * 严格按 slot.scopeDepth === fromDepth 匹配，绝不误触内层已关闭作用域的局部守卫。
+ */
+export function promoteEscapingArenaViewGuards(
+  ctx: C99CodegenCtx,
+  startIdx: number,
+  fromDepth: number,
+  ty: TypeExpr,
+): void {
+  if (isViewType(ctx.predIndex, ctx.substType(ty)) === "no") return;
+  const fn = ctx.activeFn!;
+  const targetDepth = Math.max(0, fromDepth - 1);
+  for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
+    const slot = fn.frameSlots[i]!;
+    if (slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth === fromDepth) {
+      slot.isTemp = true;
+      slot.scopeDepth = targetDepth;
+    }
+  }
+}
+
+/**
+ * 视图绑定接管临时 arena 借用守卫（设计卡 FC-12）：
+ * 当 ValStmt / VarStmt / 视图重绑赋值的目标类型满足三值 isViewType !== "no" 时，
+ * 将初值/右值求值期间新建且位于当前作用域深度的临时 arena 守卫槽转为作用域级（isTemp = false），
+ * 防止句末 emitTempDropsSince 提前释放；非视图绑定不接管，由句末 emitTempDropsSince 释放。
+ */
+export function adoptViewBindingArenaGuards(
+  ctx: C99CodegenCtx,
+  startIdx: number,
+  ty: TypeExpr,
+  targetDepth = ctx.currentScopeDepth(),
+): void {
+  if (isViewType(ctx.predIndex, ctx.substType(ty)) === "no") return;
+  const fn = ctx.activeFn!;
+  for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
+    const slot = fn.frameSlots[i]!;
+    if (slot.isTemp && slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth === targetDepth) {
+      slot.isTemp = false;
+    }
+  }
+}
+
+/** 发射代码块（建立词法作用域、逐句求值、尾表达式求值与作用域出口 LIFO 析构；discardResult 为真时不消费尾值局部） */
+export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr, discardResult = false): EmittedVal {
   ctx.pushScope();
   const depth = ctx.currentScopeDepth();
   for (const s of blk.stmts) {
@@ -204,8 +263,10 @@ export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr)
   let res: EmittedVal = makeVoidVal();
   if (blk.tail !== null) {
     const tailMark = ctx.activeFn!.frameSlots.length;
-    const tv = emitExpr(ctx, blk.tail, expectedTy);
-    if (!ctx.isVoidOrNever(tv.ty)) {
+    const tv = emitExpr(ctx, blk.tail, discardResult ? undefined : expectedTy, false, discardResult);
+    if (!discardResult && !ctx.isVoidOrNever(tv.ty)) {
+      // 逃逸视图 arena 守卫提升至外层深度，避免下方 emitScopeExitDrops(ctx, depth) 提前释放
+      promoteEscapingArenaViewGuards(ctx, tailMark, depth, tv.ty);
       // 若尾值需析构且将跨出本块作用域，先消费并托管到外层深度（depth - 1）的临时槽，
       // 严禁让随后的 emitTempDropsSince 误释放刚写入的 outerSlot！
       const owned = consumeValOwnership(ctx, tv);
@@ -243,10 +304,10 @@ export function emitBlock(ctx: C99CodegenCtx, blk: Block, expectedTy?: TypeExpr)
         ctx.emitLine(`${d.cTypeName} ${tmp} = ${owned};`);
         res = { expr: tmp, ty: tv.ty, tempAliveFlag: null, addrExpr: `&${tmp}`, sourceLocalAliveFlag: null };
       }
-      // 只清理尾表达式求值期间产生的旧临时槽，绝不碰 outerSlot
+      // 只清理尾表达式求值期间产生的旧临时槽，绝不碰 outerSlot，也不碰刚提升至外层深度（scopeDepth < depth）的逃逸视图守卫
       for (let i = beforeOuterIdx - 1; i >= tailMark; i -= 1) {
         const slot = ctx.activeFn!.frameSlots[i]!;
-        if (!slot.isTemp) continue;
+        if (!slot.isTemp || slot.scopeDepth < depth) continue;
         const df = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
         if (df !== null) {
           ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${df}(&__fr.${slot.fieldName}); }`);
@@ -347,7 +408,7 @@ export function emitStmt(ctx: C99CodegenCtx, s: Stmt): void {
         }
       }
       try {
-        emitBlock(ctx, s.body);
+        emitBlock(ctx, s.body, undefined, true);
       } finally {
         for (const n of added) ctx.activeFn!.uncheckSeqs.delete(n);
       }
@@ -355,11 +416,11 @@ export function emitStmt(ctx: C99CodegenCtx, s: Stmt): void {
     }
 
     case "MaskStmt":
-      emitBlock(ctx, s.body);
+      emitBlock(ctx, s.body, undefined, true);
       return;
 
     case "ExprStmt":
-      emitExpr(ctx, s.expr);
+      emitExpr(ctx, s.expr, undefined, false, true);
       emitTempDropsSince(ctx, stmtMark);
       return;
 
@@ -382,13 +443,13 @@ function emitRcheckStmt(ctx: C99CodegenCtx, s: RcheckStmt): void {
       throw new C99CodegenError("RCHECK_UNKNOWN_ROOT", `rcheck 围栏找不到根绑定 \`${name}\``, s.span);
     }
     const addr = loc.passKind === "mut_ptr" || loc.passKind === "const_ptr"
-      ? `(void*)(${loc.accessExpr})`
-      : `(void*)&(${loc.accessExpr})`;
+      ? `(uintptr_t)(const void*)(${loc.accessExpr})`
+      : `(uintptr_t)(const void*)&(${loc.accessExpr})`;
     saved.set(name, fn.rcheckRoots.get(name));
     fn.rcheckRoots.set(name, addr);
   }
   try {
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
   } finally {
     for (const [name, prev] of saved) {
       if (prev === undefined) fn.rcheckRoots.delete(name);
@@ -433,9 +494,11 @@ function registerLocalGcRoots(ctx: C99CodegenCtx, name: string, span: SourceSpan
 }
 
 function emitValStmt(ctx: C99CodegenCtx, s: ValStmt): void {
+  const initMark = ctx.activeFn!.frameSlots.length;
   const annTy = s.typeAnn !== null ? ctx.substType(s.typeAnn) : undefined;
   const res = emitExprWithArenaParent(ctx, s.value, { kind: "ValStmt", stmt: s }, annTy);
   const ty = annTy ?? res.val.ty;
+  adoptViewBindingArenaGuards(ctx, initMark, ty);
   if (res.arenaInPlace && s.pattern.kind === "PatternBinding" && res.val.addrExpr !== null) {
     const isMut = res.arenaRole === "local_bind_mut";
     const desc = ctx.lowerLayout(ty);
@@ -468,9 +531,11 @@ function emitValStmt(ctx: C99CodegenCtx, s: ValStmt): void {
 }
 
 function emitVarStmt(ctx: C99CodegenCtx, s: VarStmt): void {
+  const initMark = ctx.activeFn!.frameSlots.length;
   const annTy = s.typeAnn !== null ? ctx.substType(s.typeAnn) : undefined;
   const res = emitExprWithArenaParent(ctx, s.value, { kind: "VarStmt", stmt: s }, annTy);
   const ty = annTy ?? res.val.ty;
+  adoptViewBindingArenaGuards(ctx, initMark, ty);
   if (res.arenaInPlace && res.arenaRole === "local_bind_mut" && res.val.addrExpr !== null) {
     const desc = ctx.lowerLayout(ty);
     const ptrVar = ctx.nextTmp(`__abm_${sanitizeCIdent(s.name)}_`);
@@ -596,7 +661,9 @@ function emitAssignStmt(ctx: C99CodegenCtx, s: AssignStmt): void {
   };
 
   if (s.op === "=") {
+    const rhsMark = ctx.activeFn!.frameSlots.length;
     const rhs = emitExpr(ctx, s.value, lv.ty);
+    adoptViewBindingArenaGuards(ctx, rhsMark, lv.ty);
     emitOverwriteWith(rhs);
     return;
   }
@@ -912,7 +979,7 @@ function emitGuardStmt(ctx: C99CodegenCtx, s: GuardStmt): void {
         }
         ctx.emitLine(`if (!${mVar}) {`);
         ctx.activeFn!.indent += 1;
-        emitBlock(ctx, s.elseBlock);
+        emitBlock(ctx, s.elseBlock, undefined, true);
         ctx.activeFn!.indent -= 1;
         ctx.emitLine(`}`);
       } else {
@@ -923,7 +990,7 @@ function emitGuardStmt(ctx: C99CodegenCtx, s: GuardStmt): void {
         emitTempDropsSince(ctx, qMark);
         ctx.emitLine(`if (!${cVar}) {`);
         ctx.activeFn!.indent += 1;
-        emitBlock(ctx, s.elseBlock);
+        emitBlock(ctx, s.elseBlock, undefined, true);
         ctx.activeFn!.indent -= 1;
         ctx.emitLine(`}`);
       }
@@ -937,7 +1004,7 @@ function emitGuardStmt(ctx: C99CodegenCtx, s: GuardStmt): void {
   const cond = emitExpr(ctx, s.cond);
   ctx.emitLine(`if (!(${cond.expr})) {`);
   ctx.activeFn!.indent += 1;
-  emitBlock(ctx, s.elseBlock);
+  emitBlock(ctx, s.elseBlock, undefined, true);
   ctx.activeFn!.indent -= 1;
   ctx.emitLine(`}`);
 }
@@ -998,7 +1065,7 @@ function emitWhileStmt(ctx: C99CodegenCtx, s: WhileStmt): void {
     for (const pc of pendingConsumes) {
       consumeMatchedScrutineeIfOwned(ctx, pc.scrut, pc.pat, pc.astNode, pc.span);
     }
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
 
     for (let i = 0; i < parts.length; i += 1) {
       ctx.activeFn!.indent -= 1;
@@ -1024,11 +1091,11 @@ function emitWhileStmt(ctx: C99CodegenCtx, s: WhileStmt): void {
     const iterDepth = ctx.currentScopeDepth();
     const lsmSlot = ctx.allocCustomFrameSlot("lsm", "uintptr_t", "__jn_stack_mark_drop", false);
     ctx.emitLine(`${lsmSlot.accessExpr} = __jn_stack_save(); ${lsmSlot.aliveFlagExpr} = true;`);
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
     emitScopeExitDrops(ctx, iterDepth);
     ctx.popScope();
   } else {
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
   }
   ctx.emitLine(`goto ${contLbl};`);
   ctx.emitLine(`${brkLbl}: ;`);
@@ -1130,7 +1197,7 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
     const iterDepth = ctx.currentScopeDepth();
     emitLoopIterStackSave();
     bindLoopVars(stepIdx, curVar, elemTy, false);
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
     emitScopeExitDrops(ctx, iterDepth);
     ctx.popScope();
 
@@ -1187,7 +1254,7 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
     const iterDepth = ctx.currentScopeDepth();
     emitLoopIterStackSave();
     bindLoopVars(idxVar, chVar, charTy, false);
-    emitBlock(ctx, s.body);
+    emitBlock(ctx, s.body, undefined, true);
     emitScopeExitDrops(ctx, iterDepth);
     ctx.popScope();
 
@@ -1262,7 +1329,7 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
   emitLoopIterStackSave();
   const itemExpr = eDesc.isZst ? `((${eDesc.cTypeName}){ 0u })` : `((const ${eDesc.cTypeName}*)${dataPtrExpr})[${idxVar}]`;
   bindLoopVars(`((jn_isize_t)${idxVar})`, itemExpr, elemTy, ownVecCleanup !== null);
-  emitBlock(ctx, s.body);
+  emitBlock(ctx, s.body, undefined, true);
   emitScopeExitDrops(ctx, iterDepth);
   ctx.popScope();
 
@@ -1290,7 +1357,7 @@ function emitReturnStmt(ctx: C99CodegenCtx, value: Expr | null, span: SourceSpan
   const fn = ctx.activeFn!;
   const retAbi = fn.retAbi;
   if (retAbi.isVoid) {
-    if (value !== null) emitExpr(ctx, value);
+    if (value !== null) emitExpr(ctx, value, undefined, false, true);
     emitEnsuresChecks(ctx, null);
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
@@ -1983,6 +2050,9 @@ function emitDomainTeardownMainLines(site: string): string[] {
     `  if (__jn_golden_fp != NULL) { fclose(__jn_golden_fp); __jn_golden_fp = NULL; }`,
     `#endif`,
     `#endif`,
+    `#if JENNY_RT_ENABLE_FRAME_STACK`,
+    `  __jn_stack_domain_teardown();`,
+    `#endif`,
   ];
 }
 
@@ -1999,6 +2069,9 @@ function emitTestCaseDomainTeardownLines(site: string): string[] {
     `#if JENNY_RT_ENABLE_ARENA`,
     `      __jn_arena_domain_teardown(${cStringLiteral(site)});`,
     `#endif`,
+    `#endif`,
+    `#if JENNY_RT_ENABLE_FRAME_STACK`,
+    `      __jn_stack_domain_teardown();`,
     `#endif`,
   ];
 }
@@ -2203,6 +2276,9 @@ function emitAllFnsEntry(ctx: C99CodegenCtx): void {
       `      __jn_arena_domain_teardown("all_fns:fault_teardown");`,
       `#endif`,
       `#endif`,
+      `#if JENNY_RT_ENABLE_FRAME_STACK`,
+      `      __jn_stack_domain_teardown();`,
+      `#endif`,
       `    }`,
       ...emitTestCaseDomainReopenLines(ctx),
       `  }`,
@@ -2310,7 +2386,7 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       }
       ctx.emitLine(`*out_fail = NULL;`);
       if (tc.kind === "block") {
-        emitBlock(ctx, tc.node.body);
+        emitBlock(ctx, tc.node.body, undefined, true);
         emitScopeExitDrops(ctx, 0);
         ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
         ctx.emitLine(`return true;`);
@@ -2424,6 +2500,9 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       `#if JENNY_RT_ENABLE_ARENA`,
       `      __jn_arena_domain_teardown("test:fault_teardown");`,
       `#endif`,
+      `#endif`,
+      `#if JENNY_RT_ENABLE_FRAME_STACK`,
+      `      __jn_stack_domain_teardown();`,
       `#endif`,
       `    }`,
       ...emitTestCaseDomainReopenLines(ctx),

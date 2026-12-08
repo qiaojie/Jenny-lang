@@ -1,0 +1,81 @@
+// r02（复核轮新增）：视图绑定接管 adoptViewBindingArenaGuards 的边界——条件位无关借用不被接管、else 分支、循环体绑定、非视图绑定与非视图赋值
+// 期望值均以 jrt 实测为准
+struct Node { kind: i64 }
+impl Node {
+  fn touch(mut self) -> i64 { return self.kind }
+}
+fn try_mut_slice(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  val hit: i64 = try_mut_slice(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+fn try_mut_node(p: arena(mut) Node) -> i64 ! ArenaError {
+  return p.get_mut()?.touch()
+}
+fn probe_n(p: arena(mut) Node) -> i64 {
+  val hit: i64 = try_mut_node(p) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+// a：视图绑定的条件里另有 arena 读借用（与视图无关），不应被视图绑定接管
+fn fa() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val v: []i64 = if p.get()?.kind > 0 { s1.get()? } else { s2.get()? }
+  return probe_n(p) * 1000 + probe(s1) + v[0]
+}
+// c：else 分支取 s2，s1 不应被锁
+fn fc() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = false
+  val v: []i64 = if c { s1.get()? } else { s2.get()? }
+  return probe(s1) * 1000 + probe(s2) + v[0]
+}
+// d：循环体内视图绑定，体内锁、循环后放
+fn fd() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var k: i64 = 0
+  var r: i64 = 0
+  while k < 2 {
+    val v: []i64 = match k {
+      0 -> s1.get()?
+      _ -> s1.get()?
+    }
+    r += probe(s1) + v[0]
+    k += 1
+  }
+  return r * 1000 + probe(s1)
+}
+// e：非视图绑定（元素复制）句末释放
+fn fe() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  val n: i64 = (if c { s1.get()? } else { s2.get()? })[0]
+  var m: i64 = 0
+  m = (if c { s1.get()? } else { s2.get()? })[1]
+  return probe(s1) * 1000 + n + m
+}
+pub fn ra() { assert((fa() catch e { -1 }) == 5 * 1000 + 100 + 10) }
+pub fn rc() { assert((fc() catch e { -1 }) == 10 * 1000 + 100 + 20) }
+pub fn rd() { assert((fd() catch e { -1 }) == 220 * 1000 + 10) }
+pub fn re() { assert((fe() catch e { -1 }) == 10 * 1000 + 20) }

@@ -14,6 +14,7 @@
 uintptr_t __jn_stack_save(void);
 void*     __jn_stack_alloc(int64_t count, size_t elem_size, size_t align, const char* site);
 void      __jn_stack_restore(uintptr_t mark);
+void      __jn_stack_domain_teardown(void);
 
 #ifdef JENNY_RT_TEST_FATAL_TRAP
 void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes);

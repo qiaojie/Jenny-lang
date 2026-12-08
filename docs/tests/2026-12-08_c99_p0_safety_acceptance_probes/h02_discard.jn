@@ -1,0 +1,79 @@
+struct Res { p: heap i64 }
+error E { Bad }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn mks(n: i64) -> String { return String.from_str("a-long-string-not-sso-xxxxxxxx") }
+fn peek(r: Res) -> i64 { return *r.p }
+fn may(n: i64) -> Res ! E {
+  if n < 0 { raise E.Bad }
+  return mk(n)
+}
+
+// 丢弃位：臂尾是新建拥有型临时值（必须释放恰好一次，LSan 零泄漏）
+pub fn h02a() -> i64 {
+  val c: bool = true
+  if c { mk(1) } else { mk(2) }
+  match c {
+    true -> mk(3)
+    false -> mk(4)
+  }
+  if c { mks(1) } else { mks(2) }
+  return 1
+}
+// 嵌套：match 臂内 if、if 内 match，局部 UniqueMove 不被消费
+pub fn h02b() -> i64 {
+  val r1: Res = mk(5)
+  val r2: Res = mk(6)
+  val k: i64 = 2
+  match k {
+    1 -> { if true { r1 } else { r2 } }
+    _ -> {
+      match true {
+        true -> r2
+        false -> r1
+      }
+    }
+  }
+  if k > 0 {
+    if k > 1 { r1 } else { r2 }
+  } else {
+    r2
+  }
+  return peek(r1) + peek(r2)
+}
+// if-is 模式分支丢弃
+pub fn h02c() -> i64 {
+  val r1: Res = mk(7)
+  val o: i64? = 3
+  if o is some(x) { r1 } else { r1 }
+  return peek(r1)
+}
+// catch 丢弃：Ok 载荷为拥有型，丢弃位不得泄漏，不得 UAF 局部
+pub fn h02d() -> i64 {
+  val r1: Res = mk(8)
+  may(1) catch e { mk(0) }
+  may(-1) catch e { mk(9) }
+  return peek(r1)
+}
+// 循环体内丢弃
+pub fn h02e() -> i64 {
+  val r1: Res = mk(10)
+  var i: i64 = 0
+  while i < 3 {
+    if i == 1 { r1 } else { mk(i) }
+    i += 1
+  }
+  for j in 0..2 {
+    match j {
+      0 -> r1
+      _ -> mk(j)
+    }
+  }
+  return peek(r1)
+}
+pub fn h02_all() {
+  assert(h02a() == 1)
+  assert(h02b() == 11)
+  assert(h02c() == 7)
+  assert(h02d() == 8)
+  assert(h02e() == 10)
+}

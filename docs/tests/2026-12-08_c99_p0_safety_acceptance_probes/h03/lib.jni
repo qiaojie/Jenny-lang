@@ -1,0 +1,10 @@
+```jenny_decl
+module lib
+pub struct UNode { pub v: Vec<i64> }
+pub fn mk_u(n: i64) -> UNode
+pub fn sink_u(own u: UNode) -> i64
+pub fn sink2(k: i64, own u: UNode) -> i64
+pub fn gid<T>(a: T) -> T
+pub fn assert(c: bool) -> i64
+pub fn ok(x: i64) -> i64
+```
