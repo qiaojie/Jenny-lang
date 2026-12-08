@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
+| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-c99-p0-safety | 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0 | 低 | 已处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
+| P02 | T-20261208-c99-p0-safety | 验收线退回（含健全性缺陷 1 个，自主返工）：修正 compiler/src/backend/c99/emit_stmt.ts 的 promoteEscapin | 高 | 待处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -82,6 +83,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 111360a7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p0-safety。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
 - **相关产出**：提交 `5e85b891`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-08 18:37:41 +09:00）
+
+- **做了什么**：这一单修了 C99 后端 10 个高危运行期问题。我写了 8 组新探针去测，在旧代码上逐一复现了 double free、悬垂指针、调错函数、默认值丢失、32 位泄漏等问题，新代码全部修好。但为了“控制流里产出的数组视图不提前解锁”新加的一个函数，会把 arena 读锁延长到不该延长的地方：视图只在当前语句里临时用一下时，后面的写操作会被误判成“已被借用”；放在 while 条件里，每轮加锁不释放，整个 arena 都泄漏了。旧代码这几种写法都是对的，所以这是本单引入的回归，退回让实施线局部修正并补测试；另外发现一个旧代码就有的两后端分歧，已登记为 D410，留后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m20s · 测试耗时 1m48s · Token 13.75M（in 182 / out 66.8k / think 18.9k / cache 13.45M） · $5.87 · 94 轮
+- **相关产出**：提交 `f773955a` · [docs/tests/2026-12-08_c99_p0_safety_acceptance.md](../../../tests/2026-12-08_c99_p0_safety_acceptance.md) · [docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md](../../../tests/2026-12-08_c99_p0_safety_acceptance_probes/README.md)（共 15 个探针文件） · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,9 +96,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p0-safety · C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h7m（Agent 56m59s + 测试 10m37s）
-- **累计 Token 与费用**：agy 1.17M · claude 4.46M ($2.46)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h29m（Agent 1h17m + 测试 12m25s）
+- **累计 Token 与费用**：agy 1.17M · claude 18.21M ($8.33)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p0-safety.md) · [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [详细流水](runs/T-20261208-c99-p0-safety.md)
 - **需你留意的任务事项（共 6 项）**：
   - C99-3 rebase 单点接入提醒：emitSingleCallArg（emit_expr.ts:3355）与 marshalAndHandoffCallArgs（emit_expr.ts:3360）已预留注释接入点，后续复工 C99-3 rebase 须在此单点接入 emitGcGuardUpgrades。
