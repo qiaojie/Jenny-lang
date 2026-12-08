@@ -107,7 +107,7 @@
 | [**D407**](#d407) | C99 后端：经类型别名名作路径头调用关联函数或读关联常量（`type A = S; impl S { pub const K; pub fn mk() -> S }` 后 `A.mk()`、`A.K`；`enum` 别名 `C.N` 同样）编译失败关闭 `UNRESOLVED_IDENT`“未解析标识符 `A`”；`jrt` 通过，经原名 `S.K` / `S.mk()` 正常 | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/p03_enum_alias_static.jn`、`d396/p03b_enum_direct_alias_access.jn`、`baseline/x01_c99_alias_path_head.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | backend/c99 路径表达式头部类型别名解析 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D396` 的 `impl` 目标展开根因独立，建议随 `C99-3` 准出前处理） |
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
 | [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
-| [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 开放 | 待排期（C99-3 全量差分前） |
+| [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 已修，待独立验收 | `T-20261208-c99-p1b-codegen`（`var` 视图声明层三步覆写 `arenaGuardSlots` 根本解决，自检通过待独立验收） |
 | [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
 | [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 待裁定 | 待用户裁定后统一口径并退役 `T20` |
 | [**D414**](#d414) | `verify` 与 `jrt` 尚未接入中立层具体关联类型投影归约器：`sizeof<Holder.Item>()` / `alignof<Holder.Item>()` 在基线经 `verify` 后被 `jrt` 静默退化到宿主 `Holder` 布局（如 `u8` 错算为 `24`），`typeid<Holder.Item>()` 已被 `E0344` 拒绝；按 Q1 选项 A 先在 `sema/type_id.ts` `evalLayout` 保留失败关闭守卫（`T21`），使 `verify` 对 `sizeof`/`alignof<具体投影>()` 临时报 `E0340`，待后续专单接入投影归约后放行 | `T-20261208-c99-p1a-lower` 第 0 步核对（R1⑤ / 决策单 Q1 选项 A） | verify/decl_check/decl_index.ts + backend/js/gen.ts + sema/type_id.ts | 🟡 Minor | 开放 | 待排期（专单让 `verify` 与 `jrt` 接入中立层关联投影归约后关闭并退役 `T21`） |
@@ -118,6 +118,10 @@
 | [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | verify/decl_check/ctfe.ts（同名异源常量解析） | 🟡 Minor | 开放 | 待排期（可并入 `D412` 常量求值收敛单） |
 | [**D420**](#d420) | 多态递归泛型结构体（`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }`）检查耗时约 15～18 秒，字段增至 3 个递归分支时 `jenny check` 超 120 秒不终止；C99 后端单字段即超 120 秒不终止（基线同样） | `T-20261208-c99-p1a-lower` 验收（探针 `H01`/`H01b`/`H01c`） | verify（实例化展开）+ backend/lower/mono.ts（单态化无多态递归上限） | 🟡 Minor | 开放 | 待排期（与 `D302` 多态递归定界同批） |
 | [**D421**](#d421) | 泛型函数内将 Trait 关联类型投影值（如 `T.Unsigned`，其中 `type Unsigned: UnsignedInt`）传入受类型集约束的泛型函数（如 `gcd_u<U: UnsignedInt>(a.to_uabs(), b.to_uabs())`）时，`jenny check` 零诊断通过，`jrt` 失败关闭报 `unrunnable`（把投影末段名 `"Unsigned"` 直接当字典类型名而非解析后的具体类型字典） | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估实测（`develop` @ `c6348346`，`ledger_seq.ts alloc D 1` 领号） | backend/js/gen.ts 关联类型投影 `T.Assoc` 传入类型集函数字典生成 | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；与 [`G-60`](./spec_gap_ledger.md#g-60) 协同） |
+| [**D422**](#d422) | 前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型（如 `i64`）出现在 `T ! E` 错误通道或 `raise 1` 中，导致非法写法零诊断漏过（原 `E0313-P5.jn` 暴露，按 `REM-Q2 ①` 已先勘误语料） | `T-20261208-c99-p1b-codegen`（`REM-Q2 ①`，`ledger_seq.ts alloc` 领号） | verify/decl_check（错误通道类型与 `raise` 操作数校验） | 🟡 Minor | 开放 | 待排期（另单择定诊断码并在 `verify/decl_check/` 补齐拦截） |
+| [**D423**](#d423) | `compiler/tools/spec_corpus.ts` 对多 `.jn` 目录语料仅校验入口 `case.jn` 未校验依赖 `.jn` 实现体，导致依赖模块中的真实静态错误（如原 `E0339-P60/ext.jn:20` 的 `E0211`）长期漏过回归门禁 | `T-20261208-c99-p1b-codegen`（`REM-Q2 ②`，`ledger_seq.ts alloc` 领号） | compiler/tools/spec_corpus.ts（多 `.jn` 包目录语料校验） | 🟡 Minor | 开放 | 待排期（另单补强 `spec_corpus.ts` 依赖 `.jn` 全量校验） |
+| [**D424**](#d424) | 前端 `verify/decl_check/compat.ts:177` 对 `heap T -> dyn Trait` 兼容判定直接返回空 `OK` 未挂 `ToDyn` 隐式转换链（与 `arena` / `gc` 不对称），导致 `E0203-P4` 中 `show(c)` 的实参 AST 缺失 `e.coerce`，暂在后端以 `T22` 补偿 | `T-20261208-c99-p1b-codegen` 实施核实（`step0_notes` 要求，`ledger_seq.ts alloc` 领号） | verify/decl_check/compat.ts（`heap T -> dyn Trait` 补挂 `ToDyn`） | 🟡 Minor | 开放 | 待排期（另单修改 `verify/decl_check/compat.ts` 后退役 `T22`） |
+| [**D425**](#d425) | `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 形参同时规定为 `caller_place` 与 16B `by_value` 传参，导致 `E0207-P5`（`String -> dyn Show`）退栈悬垂（ASan `stack-use-after-return`）；已按用户 `Q2=A` 在 `C99-P1b` 将 `abi.ts` 与 `E49 T03` 改为 `by_const_ptr`（`const jn_str_t*`），待 `C99-3` 连同 `REM-Q1=A` 回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 文本 | `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（`ledger_seq.ts alloc` 领号） | 规范文本同步（`R08 §2.6` + `P-01 v2.2 §4.1`；代码与 `E49` 已在 `C99-P1b` 落地） | 🟡 Minor | 开放 | 排期 `C99-3`（随 `REM-Q1=A` 同批回填规范文本后关闭） |
 
 ## 条目详情
 
@@ -1408,6 +1412,7 @@
 - **修法 / 关闭条件**：视图类型赋值时，把右值期间新建的 arena 守卫收到被赋值变量的声明作用域深度（同时处理被覆盖的旧视图守卫释放时机）；补跨层重绑双后端对拍语料
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入；不经控制流壳的直接重绑同样复现，与本单 P0-8 控制流壳提升不同根因）
+  - → **已修，待独立验收**（2026-12-09 `agy-code` 随 `T-20261208-c99-p1b-codegen` 修复：`var` 视图绑定声明期挂接目标深度 `arenaGuardSlots`，`emitAssignStmt` 按静态候选槽扩充并三步覆写、释放旧守卫，跨层未追踪目标抛 `VIEW_REBIND_GUARD_UNTRACKED` 失败关闭；`x02_outer_view_rebind.jn` `rb`/`rf` 与同层/跨层/循环/早退扩展矩阵在 `jrt` 与 C99 ASan+UBSan+LSan 全部通过）
 
 ### D412
 
@@ -1539,6 +1544,58 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `agy-code` 登记，基线 `c6348346` 实测复现）
 
+### D422
+
+> **前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型（如 `i64`）作 `T ! E` 错误通道或 `raise` 操作数**
+
+- **来源**：2026-12-08 用户拍板 `REM-Q2 ①`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
+- **归属**：`compiler/src/verify/decl_check/`（函数返回 `ReturnSpec.error`、`TypeResult.error` 与 `RaiseStmt` 类型检查）
+- **运行违例**：否（前端静态检查漏报；下游 C99 后端无法将非 `error` 标量编码为 `jn_error_t`）
+- **现象**：原 `compiler/tests/spec_corpus/E0313/E0313-P5.jn` 写有 `fn mk_pair(fail: bool) -> (i64, bool) ! i64 { if fail { raise 1 } ... }`，违背 `R04 §1.1`（错误通道仅允许具名 `error` / 错误联合 / `AnyError`），但 `jenny check` 零诊断放行。`E0313-P5.jn` 已按 `REM-Q2 ①` 勘误为合法具名 `error E { Fail }`
+- **复现**：`fn f() -> i64 ! i64 { raise 1 }` 执行 `jenny check` 零报错
+- **修法 / 关闭条件**：另排 `verify/decl_check/` 专单，择定规范诊断码校验所有 `! E` 错误通道及 `raise` 表达式均为合法 `error` 类型或 `AnyError`，补反例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `agy-code` 按 `REM-Q2 ①` 随 `T-20261208-c99-p1b-codegen` 登记）
+
+### D423
+
+> **`compiler/tools/spec_corpus.ts` 对多 `.jn` 目录语料仅校验入口 `case.jn`，漏检依赖 `.jn` 实现体**
+
+- **来源**：2026-12-08 用户拍板 `REM-Q2 ②`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
+- **归属**：`compiler/tools/spec_corpus.ts`
+- **运行违例**：否（测试工具覆盖缺口）
+- **现象**：多文件目录语料（含 `case.jn` 及依赖模块 `ext.jn` 等）在 `spec_corpus.ts` 中只调用入口 `case.jn` 检查，未检查包内依赖 `.jn` 实现体，导致原 `E0339-P60/ext.jn:20` 的真实 `E0211` 长期逃过 `E16` 语料门禁。`E0339-P60/ext.{jn,jni}` 已按 `REM-Q2 ②` 勘误（加 `TrivialCopy` 约束）且单检 `ext.jn` 0 错误
+- **复现**：在任意多文件正例目录语料的依赖 `.jn` 实现体引入 `E0211` 等实现期错误，`node compiler/tools/spec_corpus.ts` 仅验 `case.jn` 不报错
+- **修法 / 关闭条件**：另单增强 `compiler/tools/spec_corpus.ts`，对正例多文件目录的包内可达 `.jn` 实现体一并校验零错误，补自测后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `agy-code` 按 `REM-Q2 ②` 随 `T-20261208-c99-p1b-codegen` 登记）
+
+### D424
+
+> **前端 `verify/decl_check/compat.ts:177` 对 `heap T -> dyn Trait` 返回空 `OK` 未挂 `ToDyn` 隐式转换链**
+
+- **来源**：2026-12-09 `agy-code` 于 `T-20261208-c99-p1b-codegen` 实施实测 `E0203-P4` AST 检出（遵循 `step0_notes` 定性要求与架构指南 §5 坑 7）
+- **归属**：`compiler/src/verify/decl_check/compat.ts:177`（`!heapUnboxSite(...)` 分支直接返回 `OK` 空链，未像 `arena`/`gc` 一样挂出 `ToDyn`）
+- **运行违例**：否（`C99-P1b` 严禁修改 `verify/`，暂在后端以临时措施 [`T22`](#临时措施) 补偿 vtable 收集与 `jn_dyn_t` 包装）
+- **现象**：`E0203-P4.jn` 中 `fn show(d: dyn Show)` 调用点 `show(c)`（`c: heap C`）的实参 AST 节点 `e.coerce === undefined`，与 `arena T -> dyn Trait`、`gc T -> gc dyn Trait` 挂有 `ToDyn` 的不对称
+- **复现**：对 `E0203-P4.jn` 跑 `prepareCheckedCoreProgram`，打印 `show(c)` 的 `args[0].value.coerce` 得 `undefined`
+- **修法 / 关闭条件**：另排 `verify/decl_check/` 专单，在 `compat.ts:177` 为 `heap T -> dyn Trait` 产出 `ToDyn` 隐式转换链，同步删除后端 `// TEMP(T22)` 补偿分支并退役 `T22`
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `agy-code` 随 `T-20261208-c99-p1b-codegen` 登记，暂以 `T22` 隔离）
+
+### D425
+
+> **`R08 §2.6` 与 `P-01 v2.2 §4.1` 文本回填：`String`/`String?` 默认只读形参改按 `const jn_str_t*`（`by_const_ptr`）传入**
+
+- **来源**：2026-12-09 `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（[`T-20261208-c99-p1b-codegen_Q2.md`](../orchestrator/batches/B-20261208-c99-p1b-codegen/decisions/T-20261208-c99-p1b-codegen_Q2.md)）
+- **归属**：`docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6、`docs/design/specs/proposal/target_abi_and_32_64_layout_proposal.md` §4.1（代码侧 `abi.ts` 与 `E49 T03` 已在 `C99-P1b` 落地）
+- **运行违例**：否（代码侧健全性红线已在 `C99-P1b` 根除，本条仅追踪规范/提案文档同步）
+- **现象**：原 `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 同时定为 `caller_place` 与 16B `by_value` 例外，在 `E0207-P5`（`fn good(p: String) -> dyn Show { return p }`）擦除为 `dyn Show` 时取 `&__arg_0_p` 导致退栈悬垂（ASan `stack-use-after-return`）。按用户拍板 `Q2=A`，`C99-P1b` 已将 `abi.ts` 的 `String`/`String?` 移出按值例外（收敛为仅 `heap U`/`gc U` 两项真指针）并更新 `E49 T03`，实测 ASan+UBSan 全绿
+- **复现**：见 `compiler/tests/spec_corpus/E0207/E0207-P5.jn` 及 `compiler/tests/c99/p1b_codegen_tests.ts` `P1F_E0207-P5_wrapped`
+- **修法 / 关闭条件**：复工 `C99-3` 时连同 `REM-Q1=A`（`R03` 多态递归上限）同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 条文后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `agy-code` 按决策单 `Q2=A` 随 `T-20261208-c99-p1b-codegen` 登记；代码与 `E49` 已落地，待 `C99-3` 回填规范文本）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -1547,6 +1604,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T20** | `T-20261208-c99-p1a-lower` 第 0 步（R4） | `compiler/src/sema/type_id.ts`、`compiler/src/backend/lower/layout.ts`、`compiler/src/backend/c99/context.ts` | 新增 `TypeQueryContext.allowStackDynInAggregate?: boolean`（默认 `false`，仅 `c99`/`mono` 置 `true`），使聚合字段内的栈 `dyn` 降级为 2P `jn_dyn_t`，同时保持 `verify` 侧 `evalLayout` 零变化与顶层 `TypeDyn` 拒绝 | 让同一聚合类型（如 `struct Pair { d: dyn Show }`）在 `verify`（`sizeof<Pair>()` 报 `E0340`）与后端（`jn_dyn_t` 2P）存在双口径，因 `C99-P1a` 红线禁改 `verify/` 且 `D413` 尚未裁定 | `D413` 用户裁定并统一 `verify` 与后端布局口径后删除该开关及 `// TEMP(T20)` | `E0512-P2`、`W0203-P6`、`compiler/tests/c99/p1a_lower_tests.ts` | 在用（已挂标 `// TEMP(T20)`） |
 | **T21** | `T-20261208-c99-p1a-lower` 决策单 Q1（选项 A） | `compiler/src/sema/type_id.ts`（`evalLayout` `case "TypeName"` 顶部） | 对经 `ctx.resolveType` 后仍为未归约具体关联投影（`isConcreteAssocProj(t)`）的类型返回 `null` 失败关闭，使 `verify` 对 `sizeof`/`alignof<Holder.Item>()` 临时报 `E0340` 阻断 `jrt` 静默退化为宿主 `Holder` 布局 | 按 `R03 §2.2` 具体关联投影应得合法编译期布局，因 `C99-P1a` 红线禁改 `verify/` 与 `backend/js/`，先失败关闭防止 `jrt` 静默算错（24 vs 1） | `D414` 专单将 `verify` 与 `jrt` 接入中立层关联投影归约器后，确认三处按目标类型放行并移除 `// TEMP(T21)` 临时标注（保留防未归约兜底） | `compiler/tests/c99/p1a_lower_tests.ts`（`sizeof`/`alignof`/`typeid<Holder.Item>()` 三条探针） | 在用（已挂标 `// TEMP(T21)`） |
+| **T22** | `T-20261208-c99-p1b-codegen` 实施（`step0_notes` 隐式转换定性） | `compiler/src/backend/lower/mono.ts`、`compiler/src/backend/c99/emit_expr.ts`（`coerceValToExpected` `TypeDyn` 分支） | 对无 `e.coerce` 链的 `heap T -> dyn Trait` 实参/去向补充 vtable 收集与 `jn_dyn_t` 包装 | 前端 `verify/decl_check/compat.ts:177` 漏挂 `ToDyn`（`D424`），因 `C99-P1b` 红线禁改 `verify/`，先在后端做最小补偿保 `E0203-P4` 通过 | `D424` 专单在 `compat.ts:177` 补挂 `ToDyn` 后删除两处 `// TEMP(T22)` 补偿分支 | `E0203-P4`、`compiler/tests/c99/p1b_codegen_tests.ts` `P1F_E0203-P4_borrowed_heap_to_dyn_no_double_free` | 在用（已挂标 `// TEMP(T22)`） |
 
 _（已退役的 `T1`～`T19` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 

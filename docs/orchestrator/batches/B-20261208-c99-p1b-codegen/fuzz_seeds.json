@@ -5,5 +5,12 @@
     516641000,
     516642000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 516641000,
+      "task_id": "T-20261208-c99-p1b-codegen",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T01:06:00+09:00"
+    }
+  ]
 }

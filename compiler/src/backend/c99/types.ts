@@ -46,7 +46,7 @@ export type C99EntryMode =
   | { readonly kind: "main" }
   | { readonly kind: "fn"; readonly fnName: string }
   | { readonly kind: "all_fns" }
-  | { readonly kind: "tests" };
+  | { readonly kind: "tests"; readonly entryOnly?: boolean };
 
 export interface C99CodegenInput {
   /** 已由入口完成解析与静态检查的纯 Core 模块集（files[0] 为入口模块） */

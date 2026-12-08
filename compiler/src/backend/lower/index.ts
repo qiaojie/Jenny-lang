@@ -134,6 +134,7 @@ export {
   emitLayoutStaticAssertUnit,
   LayoutRegistry,
   lowerTypeLayout,
+  makeStackDynLayoutDesc,
   sanitizeCIdent,
   type CEnumVariantLayout,
   type CFieldLayout,

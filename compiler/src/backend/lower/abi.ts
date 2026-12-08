@@ -72,19 +72,17 @@ function peelNullableWithAlias(raw: TypeExpr, aliases?: ReadonlyMap<string, Type
 }
 
 /**
- * 判定非泛型声明位默认只读形参是否命中 R08 §2.6 / P-01 §4.1 三项直接指针/双字例外：
- *   1. 裸 `String` / `String?`
- *   2. 裸 `heap U` / `heap? U`（含 `heap dyn` / `heap fn`）
- *   3. 裸 `gc U` / `gc? U`（强引用，含 `gc dyn` / `gc fn`）
+ * 判定非泛型声明位默认只读形参是否命中直接指针例外（仅真正指向堆/GC 对象的单/双字句柄）：
+ *   1. 裸 `heap U` / `heap? U`（含 `heap dyn` / `heap fn`）
+ *   2. 裸 `gc U` / `gc? U`（强引用，含 `gc dyn` / `gc fn`）
+ * 注：经用户 Q2=A 裁定（D425），裸 `String` / `String?` 统一遵循 `caller_place` → `by_const_ptr`
+ * （`const jn_str_t*`），消除 `String -> dyn Trait` 退栈悬垂（ASan stack-use-after-return，E0207-P5）。
  */
 function isDirectPtrOrFatException(
   raw: TypeExpr,
   aliases: ReadonlyMap<string, TypeAliasDecl> | undefined,
 ): boolean {
   const peeled = peelNullableWithAlias(raw, aliases);
-  if (peeled.kind === "TypeName" && nomName(peeled) === "String") {
-    return true;
-  }
   if (peeled.kind === "TypeRef") {
     if (peeled.ctor === "heap") return true;
     if (peeled.ctor === "gc" && !peeled.params.includes("weak")) return true;
@@ -196,6 +194,10 @@ export function lowerReturnAbi(ret: ReturnSpec | null, ctx: AbiLoweringContext):
   }
   if (resolved.kind === "TypeName" && resolved.path.length === 1 && (resolved.path[0] === "void" || resolved.path[0] === "never")) {
     return { isVoid: true, isResult: false, cReturnType: "void", layout: null };
+  }
+  // 栈 dyn / mut dyn 返回值按 2P 借用胖指针 jn_dyn_t 传递（与 lowerParamAbi 对称，不触发顶层 LayoutRegistry.lower(TypeDyn)）
+  if (resolved.kind === "TypeDyn") {
+    return { isVoid: false, isResult: false, cReturnType: "jn_dyn_t", layout: null };
   }
   const layout = ctx.layoutRegistry.lower(resolved);
   return { isVoid: false, isResult: false, cReturnType: layout.cTypeName, layout };

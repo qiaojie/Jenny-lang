@@ -486,8 +486,16 @@ export function emitNullableIsSomeExpr(ctx: C99CodegenCtx, valExpr: string, desc
     return `((${valExpr}).has_val != 0u)`;
   }
   switch (desc.niche) {
-    case "ptr_null":
+    case "ptr_null": {
+      if (desc.nullableInnerCType === "jn_borrow_guard_t") return `((${valExpr}).ptr != NULL)`;
+      if (desc.nullableInnerCType === "jn_arena_ref_t" || desc.nullableInnerCType === "jn_arena_slice_ref_t") {
+        return `((${valExpr}).idx != JN_IDX_NONE)`;
+      }
+      if (desc.nullableInnerCType === "jn_gc_weak_ref_t") return `((${valExpr}).entry_idx != JN_IDX_NONE)`;
       return `((${valExpr}) != NULL)`;
+    }
+    case "handle_idx_max":
+      return `((${valExpr}).idx != JN_IDX_NONE)`;
     case "fat_ptr_null":
       if (desc.nullableInnerCType === "jn_str_t") return `((${valExpr}).ptr != NULL)`;
       if (desc.nullableInnerCType === "jn_slice_t") return `((${valExpr}).data != NULL)`;
@@ -505,17 +513,35 @@ export function emitNullableIsSomeExpr(ctx: C99CodegenCtx, valExpr: string, desc
   }
 }
 
-/** 发射可空类型“构造 null”C 表达式 */
+/** 引用类结构体空值字面量单一真值（供 emitNullableNullExpr 与 NullExpr 共用） */
+function tryEmitStructRefNullExpr(cTypeName: string | undefined): string | null {
+  if (cTypeName === "jn_borrow_guard_t") return `((jn_borrow_guard_t){ 0 })`;
+  if (cTypeName === "jn_arena_ref_t") return `((jn_arena_ref_t){ JN_IDX_NONE, 0u, NULL })`;
+  if (cTypeName === "jn_arena_slice_ref_t") return `((jn_arena_slice_ref_t){ JN_IDX_NONE, 0u, NULL, 0u })`;
+  if (cTypeName === "jn_gc_weak_ref_t") return `JN_GC_WEAK_NULL`;
+  if (cTypeName === "jn_handle_t") return `JN_HANDLE_NULL`;
+  return null;
+}
+
+/** 发射可空类型“构造 null”C 表达式（含 arena/handle/gc(weak) 自身内建可空载体） */
 export function emitNullableNullExpr(ctx: C99CodegenCtx, desc: CLayoutDesc): string {
   if (desc.kind === "nullable_tagged") {
     return `((${desc.cTypeName}){ .has_val = 0u })`;
   }
+  if (desc.kind !== "nullable_niche") {
+    const directRefNull = tryEmitStructRefNullExpr(desc.cTypeName);
+    if (directRefNull !== null) return directRefNull;
+  }
   switch (desc.niche) {
-    case "ptr_null":
-      return `NULL`;
+    case "ptr_null": {
+      return tryEmitStructRefNullExpr(desc.nullableInnerCType) ?? `NULL`;
+    }
+    case "handle_idx_max":
+      return `JN_HANDLE_NULL`;
     case "fat_ptr_null":
       if (desc.nullableInnerCType === "jn_str_t") return `((jn_str_t){ NULL, 0u })`;
       if (desc.nullableInnerCType === "jn_slice_t") return `((jn_slice_t){ NULL, 0u })`;
+      if (desc.nullableInnerCType === "jn_fn_heap_t") return `((jn_fn_heap_t){ NULL, NULL, NULL })`;
       return `((${desc.cTypeName}){ NULL, NULL })`;
     case "vtable_null":
       return `((jn_dyn_t){ NULL, NULL })`;
@@ -1948,34 +1974,42 @@ export function collectTraitMethodDecls(ctx: C99CodegenCtx, traitKey: string): r
 export function emitAllVTables(ctx: C99CodegenCtx): void {
   const emittedTraitStructs = new Set<string>();
 
-  for (const vt of ctx.mono.vtables) {
-    const structName = traitVTableStructName(vt.traitKey);
-    const traitFns = collectTraitMethodDecls(ctx, vt.traitKey);
-
-    if (!emittedTraitStructs.has(structName)) {
-      emittedTraitStructs.add(structName);
-      const sLines: string[] = [`typedef struct ${structName} {`, `  jn_vtable_hdr_t hdr;`];
-      for (const tm of traitFns) {
-        const retSpec = tm.ret;
-        const retC = retSpec === null
-          ? "void"
-          : retSpec.error !== null
-            ? ctx.lowerLayout({ kind: "TypeResult", ok: retSpec.type, error: retSpec.error, span: retSpec.span }).cTypeName
-            : ctx.cTypeOf(retSpec.type);
-        const paramTypes: string[] = ["void*"];
-        for (const p of tm.params) {
-          if (p.isSelf) continue;
-          const pAbi = lowerParamAbi(
-            { name: p.name, mode: p.mode, concreteType: ctx.resolveType(p.type!) },
-            ctx.abiCtx,
-          );
-          paramTypes.push(pAbi.cParamType);
-        }
-        sLines.push(`  ${retC} (*m_${sanitizeCIdent(tm.name)})(${paramTypes.join(", ")});`);
+  const ensureTraitVTableStruct = (traitKey: string): string => {
+    const structName = traitVTableStructName(traitKey);
+    if (emittedTraitStructs.has(structName)) return structName;
+    emittedTraitStructs.add(structName);
+    const traitFns = collectTraitMethodDecls(ctx, traitKey);
+    const sLines: string[] = [`typedef struct ${structName} {`, `  jn_vtable_hdr_t hdr;`];
+    for (const tm of traitFns) {
+      const retSpec = tm.ret;
+      const retC = retSpec === null
+        ? "void"
+        : retSpec.error !== null
+          ? ctx.lowerLayout({ kind: "TypeResult", ok: retSpec.type, error: retSpec.error, span: retSpec.span }).cTypeName
+          : ctx.cTypeOf(retSpec.type);
+      const paramTypes: string[] = ["void*"];
+      for (const p of tm.params) {
+        if (p.isSelf) continue;
+        const pAbi = lowerParamAbi(
+          { name: p.name, mode: p.mode, concreteType: ctx.resolveType(p.type!) },
+          ctx.abiCtx,
+        );
+        paramTypes.push(pAbi.cParamType);
       }
-      sLines.push(`} ${structName};`);
-      ctx.bufTypedefs.push(sLines.join("\n"));
+      sLines.push(`  ${retC} (*m_${sanitizeCIdent(tm.name)})(${paramTypes.join(", ")});`);
     }
+    sLines.push(`} ${structName};`);
+    ctx.bufTypedefs.push(sLines.join("\n"));
+    return structName;
+  };
+
+  // 设计卡 FC-8：先为全部可达 dyn Trait（含无本地具体擦除者）发射虚表结构体 typedef
+  for (const tk of ctx.mono.dynTraitKeys) {
+    ensureTraitVTableStruct(tk);
+  }
+
+  for (const vt of ctx.mono.vtables) {
+    const structName = ensureTraitVTableStruct(vt.traitKey);
 
     const concreteTy = vt.concreteType;
     if (concreteTy === undefined) {

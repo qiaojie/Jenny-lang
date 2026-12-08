@@ -67,6 +67,13 @@ export interface DomainExprBridge {
     outerTy?: TypeExpr,
   ) => DomainEmittedVal;
   readonly exprTypeOf: (ctx: C99CodegenCtx, e: Expr, fallback?: TypeExpr) => TypeExpr;
+  readonly wrapDynPtr?: (
+    ctx: C99CodegenCtx,
+    traitName: string,
+    concreteTy: TypeExpr,
+    ptrExpr: string,
+    span: SourceSpan,
+  ) => string;
 }
 
 /** 静态扫描 AST 子树是否包含 new stack 表达式（严格供函数级与循环级两级水位判定，不跨闭包边界） */
@@ -395,6 +402,10 @@ export function emitNewGcExpr(
   const owned = bridge.consumeOwn(ctx, inner);
   if (!innerDesc.isZst) {
     ctx.emitLine(`*(${innerDesc.cTypeName}*)${ptrVar} = ${owned};`);
+  }
+  if (resTy.kind === "TypeRef" && resTy.ctor === "gc" && resTy.inner.kind === "TypeDyn" && bridge.wrapDynPtr !== undefined) {
+    const dExpr = bridge.wrapDynPtr(ctx, nomName(resTy.inner.target), innerTy, ptrVar, e.span);
+    return bridge.ownTemp(ctx, dExpr, resTy, "gdyn");
   }
   return bridge.ownTemp(ctx, ptrVar, resTy, "gc");
 }

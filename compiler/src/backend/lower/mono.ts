@@ -87,6 +87,7 @@ export interface MonoInput {
   readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
   readonly includePubExports?: boolean;
   readonly explicitSeeds?: readonly MonoExplicitSeed[];
+  readonly blueprintContracts?: ReadonlyMap<string, FnDecl>;
   readonly limits?: MonoLimits;
 }
 
@@ -191,6 +192,8 @@ export interface MonoProgram {
   /** D405：按 `${concreteSelfKey}|${op}|${arity}` 索引的单态化用户 @operator 方法（14 串 / 15 形态唯一真值表） */
   readonly operatorFns: ReadonlyMap<string, MonoFnInst>;
   readonly vtables: readonly MonoVTableInst[];
+  /** 设计卡 FC-8：程序可达签名与函数体中出现的所有 dyn Trait 键（含 supertraits，即使无本地具体擦除） */
+  readonly dynTraitKeys: readonly string[];
   readonly errorRegistry: readonly ErrorRegistryEntry[];
   readonly layouts: readonly CLayoutDesc[];
   readonly usage: MonoUsageFlags;
@@ -611,6 +614,13 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
   const enumMap = new Map<string, MonoEnumInst>();
   const derivedMap = new Map<string, MonoDerivedTraitInst>();
   const vtableMap = new Map<string, MonoVTableInst>();
+  const reachableDynTraits = new Set<string>();
+  const traitSuperMap = collectUserTraitSupertraits(traits);
+  const recordDynTraitKey = (tk: string): void => {
+    if (reachableDynTraits.has(tk)) return;
+    reachableDynTraits.add(tk);
+    for (const sup of traitSuperMap.get(tk) ?? []) recordDynTraitKey(sup);
+  };
   const reachableErrors = new Set<string>();
   const declCounts = new Map<string, number>();
   let totalInstCount = 0;
@@ -695,6 +705,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         return;
       }
       case "TypeDyn":
+        recordDynTraitKey(nomName(t.target));
+        return;
       case "TypeConstArg":
         return;
     }
@@ -817,6 +829,8 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         return;
       }
       case "TypeDyn":
+        recordDynTraitKey(nomName(t.target));
+        return;
       case "TypeConstArg":
         return;
     }
@@ -1384,6 +1398,17 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         recordVTable(eraseConcrete, c.trait, item.depth, item.chain);
       }
     }
+    // TEMP(T22)：前端 compat.ts:177 对 heap T -> dyn Trait 返回空 OK 未挂 ToDyn（台账 D424），
+    // 按期望类型补记虚表；退役条件：前端补挂 ToDyn 后删除本补偿分支
+    if (expectedTy !== undefined && expectedTy !== null && e.ty !== undefined) {
+      const expR = input.typeAliases !== undefined && input.typeAliases.size > 0
+        ? expandAliasWithMap(expectedTy, input.typeAliases)
+        : expectedTy;
+      const actR = subTy(e.ty);
+      if (expR.kind === "TypeDyn" && actR.kind === "TypeRef" && actR.ctor === "heap" && actR.inner.kind !== "TypeDyn") {
+        recordVTable(actR.inner, expR.target, item.depth, item.chain);
+      }
+    }
 
     switch (e.kind) {
       case "LiteralExpr":
@@ -1612,7 +1637,15 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             }
           }
           const mName = e.callee.name;
-          const recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
+          let recvRaw = e.inst?.call?.recvTy ?? e.callee.target.ty ?? null;
+          // 外部 .jni 蓝图契约 AST 未必挂 .ty（架构指南 §5 坑 4）：支持 result.m() 与 self.m()
+          if (recvRaw === null) {
+            if (e.callee.target.kind === "ResultExpr" && item.decl.kind === "FnDecl" && item.decl.ret !== null) {
+              recvRaw = item.decl.ret.type;
+            } else if (e.callee.target.kind === "SelfExpr" && item.selfType !== null) {
+              recvRaw = item.selfType;
+            }
+          }
           const recvConcreteRaw = recvRaw !== null ? subTy(recvRaw) : null;
           const isRefOwnBuiltin = (r: TypeExpr, mn: string): boolean => {
             if (r.kind !== "TypeRef") return false;
@@ -1660,49 +1693,58 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
 
           if (ownerKey !== null) {
-            // 先查固有 impl 方法（多特化 impl 时按具体宿主类型精确/合一匹配）
-            const inhList = [
-              ...(inherentMethods.get(`${ownerKey}.${mName}`) ?? []),
-              ...(ownerKey !== "*" ? (inherentMethods.get(`*.${mName}`) ?? []) : []),
-            ];
-            const inh = pickMatchingImpl(inhList, effectiveSelfTy, true);
-            if (inh !== undefined && inh.fn.body !== null) {
-              const implEnv = bindImplTypeParams(inh.impl, effectiveSelfTy, explicitImplArgs, subTy);
-              const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
-              if (inh.fn.typeParams.length === dictArgs.length) {
-                enqueueFn(inh.fn, dictArgs, item.depth + 1, item.chain, {
-                  kind: "method",
-                  ownerTypeKey: ownerKey,
-                  selfType: effectiveSelfTy,
-                  extraEnv: implEnv,
-                  implDecl: inh.impl,
-                });
+            const tryEnqueueForOwner = (candOwnerKey: string, candSelfTy: TypeExpr | null): boolean => {
+              // 先查固有 impl 方法（多特化 impl 时按具体宿主类型精确/合一匹配）
+              const inhList = [
+                ...(inherentMethods.get(`${candOwnerKey}.${mName}`) ?? []),
+                ...(candOwnerKey !== "*" ? (inherentMethods.get(`*.${mName}`) ?? []) : []),
+              ];
+              const inh = pickMatchingImpl(inhList, candSelfTy, true);
+              if (inh !== undefined && inh.fn.body !== null) {
+                const implEnv = bindImplTypeParams(inh.impl, candSelfTy, explicitImplArgs, subTy);
+                const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
+                if (inh.fn.typeParams.length === dictArgs.length) {
+                  enqueueFn(inh.fn, dictArgs, item.depth + 1, item.chain, {
+                    kind: "method",
+                    ownerTypeKey: candOwnerKey,
+                    selfType: candSelfTy,
+                    extraEnv: implEnv,
+                    implDecl: inh.impl,
+                  });
+                }
+                return true;
               }
-            } else {
               // 再查 Trait impl（含继承的 Trait 默认方法与不相交特化）
               for (const [traitKey, list] of traitImpls) {
-                const ownerHits = list.filter((x) => x.targetKey === ownerKey || x.targetKey === "*");
-                const hit = pickMatchingImpl(ownerHits, effectiveSelfTy, true);
+                const ownerHits = list.filter((x) => x.targetKey === candOwnerKey || x.targetKey === "*");
+                const hit = pickMatchingImpl(ownerHits, candSelfTy, true);
                 if (hit === undefined) continue;
                 const implFn = hit.impl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName);
                 const traitDecl = traits.get(traitKey);
                 const defFn = implFn ?? traitDecl?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mName && m.body !== null);
                 if (defFn !== undefined && defFn.body !== null) {
-                  const implEnv = bindImplTypeParams(hit.impl, effectiveSelfTy, explicitImplArgs, subTy);
+                  const implEnv = bindImplTypeParams(hit.impl, candSelfTy, explicitImplArgs, subTy);
                   const dictArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
                   if (defFn.typeParams.length === dictArgs.length) {
                     enqueueFn(defFn, dictArgs, item.depth + 1, item.chain, {
                       kind: implFn !== undefined ? "method" : "trait_default",
-                      ownerTypeKey: ownerKey,
+                      ownerTypeKey: candOwnerKey,
                       traitKey,
-                      selfType: effectiveSelfTy,
+                      selfType: candSelfTy,
                       extraEnv: implEnv,
                       implDecl: hit.impl,
                     });
                   }
-                  break;
+                  return true;
                 }
               }
+              return false;
+            };
+            const foundDirect = tryEnqueueForOwner(ownerKey, effectiveSelfTy);
+            // 设计卡 FC-10（P-38）：mut []T 未命中专属方法时单向回退查找 impl [Trait for] []T 只读切片方法
+            if (!foundDirect && effectiveSelfTy !== null && effectiveSelfTy.kind === "TypeSlice" && effectiveSelfTy.mutable) {
+              const roSliceTy: TypeExpr = { kind: "TypeSlice", elem: effectiveSelfTy.elem, span: effectiveSelfTy.span };
+              tryEnqueueForOwner(implTargetHeadKey(roSliceTy), roSliceTy);
             }
           }
         }
@@ -1825,6 +1867,17 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         const peeledNew = peelExpectedForValue(expectedTy);
         const innerExp = peeledNew?.kind === "TypeRef" ? peeledNew.inner : null;
         scanExpr(e.operand, item, innerExp);
+        // E0345-P49：`new heap <val>` / `new gc <val>` 的节点类型本身已为 `heap dyn Trait` / `gc dyn Trait` 时记录具体擦除虚表
+        if (e.ty !== undefined && e.operand.ty !== undefined) {
+          const newConcrete = subTy(e.ty);
+          if (
+            newConcrete.kind === "TypeRef" &&
+            (newConcrete.ctor === "heap" || (newConcrete.ctor === "gc" && !newConcrete.params.includes("weak"))) &&
+            newConcrete.inner.kind === "TypeDyn"
+          ) {
+            recordVTable(subTy(e.operand.ty), newConcrete.inner.target, item.depth, item.chain);
+          }
+        }
         return;
       }
 
@@ -1986,6 +2039,18 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         scanExpr(c.expr, item);
         if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(c.elseExpr, item);
       }
+      // 设计卡 FC-10：同步扫描配对外部 .jni 蓝图契约（如 E0114-P25 ensures result.len() == 0）
+      if (input.blueprintContracts !== undefined) {
+        const bpOwner = item.selfType !== null && item.selfType.kind === "TypeName" ? nomName(item.selfType) : null;
+        const bpDecl = (bpOwner !== null ? input.blueprintContracts.get(`${bpOwner}.${item.decl.name}`) : undefined)
+          ?? input.blueprintContracts.get(item.decl.name);
+        if (bpDecl !== undefined && bpDecl !== item.decl) {
+          for (const c of bpDecl.contracts) {
+            scanExpr(c.expr, item);
+            if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(c.elseExpr, item);
+          }
+        }
+      }
       const fnRetExp = item.decl.ret !== null ? subTy(item.decl.ret.type) : null;
       if (item.decl.body !== null) scanBlock(item.decl.body, item, fnRetExp);
     } else if (item.decl.kind === "StructDecl") {
@@ -2018,6 +2083,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
     derivedTraits: [...derivedMap.values()],
     operatorFns,
     vtables: [...vtableMap.values()],
+    dynTraitKeys: [...reachableDynTraits],
     errorRegistry,
     layouts: layoutRegistry.allInTopoOrder(),
     usage: {
