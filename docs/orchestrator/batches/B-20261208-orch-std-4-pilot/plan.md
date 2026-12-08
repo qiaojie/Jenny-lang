@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
-| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
+| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
+| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 实施中 | 设计 .jni 蓝图（进度 1/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -111,7 +111,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-std-pilot-cmp · Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测
 
-- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261208-std-pilot-cmp` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 23m5s（Agent 22m55s + 测试 10s）
 - **累计 Token 与费用**：agy 702.0k · claude 117.5k ($0.02)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；claude-haiku-card(shadow): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
@@ -126,7 +126,7 @@
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：设计 .jni 蓝图）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-math-int.md) · [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [详细流水](runs/T-20261208-std-pilot-math-int.md)
