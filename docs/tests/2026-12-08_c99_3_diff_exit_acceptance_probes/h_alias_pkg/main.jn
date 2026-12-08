@@ -1,0 +1,67 @@
+module hp.main
+import hp.m1
+import hp.m1.{AliasS}
+import hp.m1.{ColA}
+
+struct Item { pub v: i64 }
+impl Item {
+  pub const TAG: i64 = 99
+  pub fn mk(v: i64) -> Item { return Item { v: v + 1000 } }
+}
+type L = m1.Item
+type AZ = AliasS
+type Z = m1.AliasS
+type Z2 = Z
+
+struct S { pub v: i64 }
+type A = S
+impl S {
+  pub const K: i64 = 3
+  pub fn mk() -> S { return S { v: 1 } }
+  pub fn twice() -> S { return A { v: A.mk().v + A.K } }
+}
+
+fn raiser(k: i64) -> i64 ! m1.Er {
+  if k == 0 { raise m1.ErA.Fail }
+  if k == 1 { raise m1.ErA.Code(5) }
+  raise m1.Er.Rec { code: 6 }
+}
+
+fn gen<T: TrivialCopy>(t: T) -> i64 {
+  return Z2.mk(4).v + L.TAG
+}
+
+fn shadow(a: S) -> i64 {
+  val A2v: i64 = a.v
+  return A2v
+}
+
+fn main() -> i64 {
+  // 维 2：重命名导入 + 别名
+  val a1: m1.Item = AZ.mk(1)
+  val a2: m1.Item = L.mk(2)
+  val a3: m1.Item = AliasS.mk(3)
+  assert(a1.v == 1 && a2.v == 2 && a3.v == 3 && AZ.TAG == 11 && L.TAG == 11)
+  // 维 3：模块限定别名 / 别名链
+  val z: m1.Item = Z2.mk(8)
+  assert(z.v == 8 && Z.TAG == 11 && Z2.TAG == 11 && m1.AliasS.TAG == 11)
+  val c1: m1.Col = ColA.blue()
+  val c2: m1.Col = m1.ColA.Val(9)
+  val c3: m1.Col = m1.Col.Rec { x: 12 }
+  val n1: i64 = match c1 { m1.ColA.Val(q) -> q _ -> 0 }
+  val n2: i64 = match c2 { ColA.Val(q) -> q _ -> 0 }
+  val n3: i64 = match c3 { m1.ColA.Rec { x } -> x _ -> 0 }
+  assert(n1 == 77 && n2 == 9 && n3 == 12 && ColA.N == 4 && m1.ColA.N == 4)
+  val e0: i64 = raiser(0) catch e { match e { m1.ErA.Fail -> 100 _ -> 0 } }
+  val e1: i64 = raiser(1) catch e { match e { m1.ErA.Code(k) -> k _ -> 0 } }
+  val e2: i64 = raiser(2) catch e { match e { m1.ErA.Rec { code } -> code _ -> 0 } }
+  assert(e0 == 100 && e1 == 5 && e2 == 6)
+  // 维 4：同名异源（本地 Item vs m1.Item）与局部遮蔽
+  val li: Item = Item.mk(1)
+  assert(li.v == 1001 && Item.TAG == 99)
+  assert(shadow(S { v: 42 }) == 42)
+  // 维 1/5：impl 体内与泛型体内的别名路径头
+  assert(S.twice().v == 4)
+  assert(gen(1) == 15)
+  return a1.v + z.v + n1 + e1 + li.v
+}

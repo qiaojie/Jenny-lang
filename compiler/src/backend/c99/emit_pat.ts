@@ -19,6 +19,7 @@ import {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { sharedValueType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
+import { resolveStaticTypePathHead } from "../../sema/type_subst.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
 import {
   C99CodegenCtx,
@@ -134,12 +135,34 @@ function resolveErrorPattern(
   if (!isErrorScrut) return null;
 
   const p = pat.type.path;
-  // 形态 1：E.V 或 mod.E.V
+  // 形态 1：E.V 或 mod.E.V（含类型别名路径头 EA.V / mod.EA.V，关闭 D407 / 设计卡 FC-5）
   if (p.length >= 2) {
     const vName = p[p.length - 1]!;
-    const ownerShort = p[p.length - 2]!;
-    const ownerKey = pat.type.declKey !== undefined ? nomName({ ...pat.type, path: p.slice(0, -1), segArgs: pat.type.segArgs.slice(0, -1) }) : ownerShort;
-    const hit = ctx.errorMetaByName.get(`${ownerKey}.${vName}`) ?? ctx.errorMetaByName.get(`${ownerShort}.${vName}`);
+    const ownerPath = p.slice(0, -1);
+    const ownerShort = ownerPath[ownerPath.length - 1]!;
+    const ownerDeclKey =
+      pat.type.declKey !== undefined && (pat.type.declSegs === undefined || pat.type.declSegs === ownerPath.length)
+        ? pat.type.declKey
+        : undefined;
+    const resolvedOwner = resolveStaticTypePathHead(
+      ownerPath,
+      ownerDeclKey,
+      [],
+      pat.type.span,
+      ctx.typeAliases,
+      (t) => ctx.resolveType(t),
+    );
+    const resolvedOwnerKey = resolvedOwner.kind === "TypeName" ? nomName(resolvedOwner) : ownerShort;
+    const resolvedOwnerShort =
+      resolvedOwner.kind === "TypeName" && resolvedOwner.path.length > 0
+        ? resolvedOwner.path[resolvedOwner.path.length - 1]!
+        : ownerShort;
+    const ownerKey = pat.type.declKey !== undefined ? nomName({ ...pat.type, path: ownerPath, segArgs: pat.type.segArgs.slice(0, -1) }) : ownerShort;
+    const hit =
+      ctx.errorMetaByName.get(`${resolvedOwnerKey}.${vName}`) ??
+      ctx.errorMetaByName.get(`${ownerKey}.${vName}`) ??
+      ctx.errorMetaByName.get(`${resolvedOwnerShort}.${vName}`) ??
+      ctx.errorMetaByName.get(`${ownerShort}.${vName}`);
     if (hit !== undefined) return { kind: "variant", meta: hit };
   }
   // 形态 2：单段变体名（已知 scrutTy 是具体 ErrorDecl）
@@ -148,16 +171,24 @@ function resolveErrorPattern(
     const hit = ctx.errorMetaByName.get(`${owner}.${p[0]!}`);
     if (hit !== undefined) return { kind: "variant", meta: hit };
   }
-  // 形态 3：整个错误族名（如 `IoError`）
-  const famKey = nomName(pat.type);
-  const famCodes = ctx.errorCodeSetByOwner.get(famKey) ?? ctx.errorCodeSetByOwner.get(p[p.length - 1] ?? "");
+  // 形态 3：整个错误族名（如 `IoError` 或其类型别名 `EA`）
+  const resolvedFam = ctx.resolveType(pat.type);
+  const famKey = resolvedFam.kind === "TypeName" ? nomName(resolvedFam) : nomName(pat.type);
+  const famShort =
+    resolvedFam.kind === "TypeName" && resolvedFam.path.length > 0
+      ? resolvedFam.path[resolvedFam.path.length - 1]!
+      : (p[p.length - 1] ?? "");
+  const famCodes =
+    ctx.errorCodeSetByOwner.get(famKey) ??
+    ctx.errorCodeSetByOwner.get(nomName(pat.type)) ??
+    ctx.errorCodeSetByOwner.get(famShort);
   if (famCodes !== undefined && famCodes.length > 0) {
     return { kind: "family", codes: famCodes };
   }
   return null;
 }
 
-/** 尝试将 PatternVariant 解析为结构体解构 */
+/** 尝试将 PatternVariant 解析为结构体解构（支持类型别名路径头 `A { v }`，关闭 D407 / 设计卡 FC-5） */
 function resolveStructPattern(
   ctx: C99CodegenCtx,
   pat: PatternVariant,
@@ -167,6 +198,12 @@ function resolveStructPattern(
   const stName = nomName(scrutTy);
   const st = ctx.structs.get(stName);
   if (st === undefined) return null;
+  const resolvedPat = ctx.resolveType(pat.type);
+  if (resolvedPat.kind === "TypeName") {
+    const resolvedKey = nomName(resolvedPat);
+    const resolvedLast = resolvedPat.path[resolvedPat.path.length - 1] ?? "";
+    if (resolvedKey === stName || (resolvedPat.declKey === undefined && resolvedLast === st.name)) return st;
+  }
   const patLast = pat.type.path[pat.type.path.length - 1] ?? "";
   if (patLast === st.name || nomName(pat.type) === stName) return st;
   return null;

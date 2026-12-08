@@ -7,6 +7,7 @@
 import { C99CodegenCtx } from "./context.ts";
 import {
   buildC99Binary,
+  checkC99CompileOnly,
   computeRtCacheHash,
   detectC99Toolchain,
   ensureRuntimeStaticLib,
@@ -51,6 +52,7 @@ export {
 } from "./types.ts";
 export {
   buildC99Binary,
+  checkC99CompileOnly,
   computeRtCacheHash,
   detectC99Toolchain,
   ensureRuntimeStaticLib,

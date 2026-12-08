@@ -5,5 +5,42 @@
     1031843000,
     1031844000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1031843000,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T02:55:00+09:00"
+    },
+    {
+      "seed": 1031843001,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T02:55:00+09:00"
+    },
+    {
+      "seed": 1031843002,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T18:42:10.689Z"
+    },
+    {
+      "seed": 1031843003,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T18:42:24.659Z"
+    },
+    {
+      "seed": 1031843004,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T19:30:14.029Z"
+    },
+    {
+      "seed": 1031843005,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T19:30:27.495Z"
+    }
+  ]
 }

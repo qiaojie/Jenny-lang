@@ -55,12 +55,14 @@ import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_na
 import {
   AssocProjUnresolvedError,
   expandAliasWithMap,
+  extractStaticTypePathWithKey,
   implTargetHeadKey,
   isAbstractAssocProj,
   isConcreteAssocProj,
   matchImplTargetPattern,
   pickMatchingImplDecl,
   resolveImplTargetType,
+  resolveStaticTypePathHead,
   substSelfType,
   substTypeParamsStatic,
   type MatchImplTargetOptions,
@@ -1526,15 +1528,41 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
           }
         }
         scanExpr(e.target, item);
-        if (e.target.kind === "IdentExpr" && errorDecls.has(e.target.name)) {
-          reachableErrors.add(e.target.name);
+        const fieldStaticHead = extractStaticTypePathWithKey(e.target);
+        if (fieldStaticHead !== null) {
+          const resolvedFieldHead = resolveStaticTypePathHead(
+            fieldStaticHead.path,
+            fieldStaticHead.declKey,
+            [],
+            e.target.span,
+            input.typeAliases ?? new Map(),
+          );
+          if (resolvedFieldHead.kind === "TypeName") {
+            const rn = nomName(resolvedFieldHead);
+            const rShort = resolvedFieldHead.path[resolvedFieldHead.path.length - 1] ?? "";
+            if (errorDecls.has(rn)) reachableErrors.add(rn);
+            else if (errorDecls.has(rShort)) reachableErrors.add(rShort);
+          }
         }
         return;
       }
       case "OptChainExpr": {
         scanExpr(e.target, item);
-        if (e.target.kind === "IdentExpr" && errorDecls.has(e.target.name)) {
-          reachableErrors.add(e.target.name);
+        const fieldStaticHead = extractStaticTypePathWithKey(e.target);
+        if (fieldStaticHead !== null) {
+          const resolvedFieldHead = resolveStaticTypePathHead(
+            fieldStaticHead.path,
+            fieldStaticHead.declKey,
+            [],
+            e.target.span,
+            input.typeAliases ?? new Map(),
+          );
+          if (resolvedFieldHead.kind === "TypeName") {
+            const rn = nomName(resolvedFieldHead);
+            const rShort = resolvedFieldHead.path[resolvedFieldHead.path.length - 1] ?? "";
+            if (errorDecls.has(rn)) reachableErrors.add(rn);
+            else if (errorDecls.has(rShort)) reachableErrors.add(rShort);
+          }
         }
         return;
       }
@@ -1663,26 +1691,36 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
               : recvConcreteRaw;
           const explicitImplArgs = e.inst?.call?.implArgs ?? [];
           const subImplArgs = explicitImplArgs.map(subTy);
+          // 关闭 D407（设计卡 FC-1）：经中立层唯一 resolveStaticTypePathHead 展开静态类型路径头（支持单段别名、多级别名、具体泛型别名与模块限定别名）
+          const staticHeadInfo = recvConcrete === null ? extractStaticTypePathWithKey(e.callee.target) : null;
+          const resolvedStaticHead =
+            staticHeadInfo !== null
+              ? resolveStaticTypePathHead(
+                  staticHeadInfo.path,
+                  staticHeadInfo.declKey,
+                  subImplArgs,
+                  e.callee.target.span,
+                  input.typeAliases ?? new Map(),
+                )
+              : null;
           const ownerKey = recvConcrete !== null
             ? implTargetHeadKey(recvConcrete)
-            : e.callee.target.kind === "IdentExpr"
-              ? (e.callee.target.declKey !== undefined ? unameOfKey(e.callee.target.declKey) : e.callee.target.name)
+            : resolvedStaticHead !== null
+              ? implTargetHeadKey(resolvedStaticHead)
               : null;
 
-          // 对静态关联函数调用（如 `Cnt.new()` / `W.make(42)`），根据宿主名与 implArgs 构造具体 selfType，
+          // 对静态关联函数调用（如 `Cnt.new()` / `A.mk()` / `m.AliasS.mk()` / `BoxI.mk(5)`），使用展开后的具体目标类型作为 selfType，
           // 确保单态化函数表与发射端 tryFindMonoMethod 键一致
-          const staticDeclKey = e.callee.target.kind === "IdentExpr" ? e.callee.target.declKey : undefined;
           const effectiveSelfTy: TypeExpr | null = recvConcrete !== null
             ? recvConcrete
-            : ownerKey !== null && (input.query.structs.has(ownerKey) || input.query.enums.has(ownerKey) || errorDecls.has(ownerKey))
-              ? {
-                  kind: "TypeName",
-                  path: [ownerKey],
-                  segArgs: [subImplArgs],
-                  ...(staticDeclKey !== undefined ? { declKey: staticDeclKey, declSegs: 1 } : {}),
-                  span: e.callee.target.span,
-                }
+            : resolvedStaticHead !== null &&
+                ownerKey !== null &&
+                (input.query.structs.has(ownerKey) || input.query.enums.has(ownerKey) || errorDecls.has(ownerKey))
+              ? resolvedStaticHead
               : null;
+          if (ownerKey !== null && errorDecls.has(ownerKey)) {
+            reachableErrors.add(ownerKey);
+          }
 
           if (recvConcrete !== null) {
             if (mName === "hash") recordDerivedTrait("Hash", recvConcrete);
@@ -1764,7 +1802,13 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                 ],
               }
             : e.head.type;
-          const rawConcrete = subTy(e.ty !== undefined && lastTypeArgs(baseTy).length === 0 ? e.ty : baseTy);
+          const isEnumOrErrVariantHead =
+            e.head.type.path.length >= 2 &&
+            e.head.type.declSegs !== undefined &&
+            e.head.type.declSegs < e.head.type.path.length;
+          const rawConcrete = subTy(
+            e.ty !== undefined && (lastTypeArgs(baseTy).length === 0 || isEnumOrErrVariantHead) ? e.ty : baseTy,
+          );
           resolvedRecordTy = refineExpectedNominal(rawConcrete, expectedTy);
           recordTypeInstance(resolvedRecordTy, new Set());
         } else if (e.head.kind === "ArrayHead") {
@@ -1822,12 +1866,30 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                 }
               } else {
                 for (const fi of e.init.items) scanExpr(fi.value, item);
-                const errOwnerName =
-                  errorDecls.has(targetName)
-                    ? targetName
-                    : e.head.type.path.length >= 2 && errorDecls.has(e.head.type.path[e.head.type.path.length - 2]!)
-                      ? e.head.type.path[e.head.type.path.length - 2]!
-                      : null;
+                let errOwnerName: string | null = errorDecls.has(targetName) ? targetName : null;
+                if (errOwnerName === null && e.head.type.path.length >= 2) {
+                  const ownerPath = e.head.type.path.slice(0, -1);
+                  const ownerDeclKey =
+                    e.head.type.declKey !== undefined && e.head.type.declSegs === ownerPath.length
+                      ? e.head.type.declKey
+                      : undefined;
+                  const resolvedErrOwner = resolveStaticTypePathHead(
+                    ownerPath,
+                    ownerDeclKey,
+                    [],
+                    e.head.type.span,
+                    input.typeAliases ?? new Map(),
+                  );
+                  if (resolvedErrOwner.kind === "TypeName") {
+                    const rn = nomName(resolvedErrOwner);
+                    const rShort = resolvedErrOwner.path[resolvedErrOwner.path.length - 1] ?? "";
+                    if (errorDecls.has(rn)) errOwnerName = rn;
+                    else if (errorDecls.has(rShort)) errOwnerName = rShort;
+                  }
+                  if (errOwnerName === null && errorDecls.has(e.head.type.path[e.head.type.path.length - 2]!)) {
+                    errOwnerName = e.head.type.path[e.head.type.path.length - 2]!;
+                  }
+                }
                 if (errOwnerName !== null && e.head.type.path.length >= 2) {
                   reachableErrors.add(errOwnerName);
                   const errEntry = errorDecls.get(errOwnerName)!;

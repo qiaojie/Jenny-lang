@@ -1259,6 +1259,16 @@ export function emitGcGuardEnterSlot(
   return { accessExpr: slot.accessExpr, aliveFlagExpr: slot.aliveFlagExpr };
 }
 
+/** 在 MODE >= 1 下将已进入的 Reserve 守卫升级为 Write（两阶段守卫第二阶段，设计卡 FC-6） */
+export function emitGcGuardUpgradeSlot(
+  ctx: C99CodegenCtx,
+  guardAccessExpr: string,
+  siteLit: string,
+): void {
+  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE < 1) return;
+  ctx.emitLine(`__jn_gc_guard_upgrade(&(${guardAccessExpr}), ${siteLit});`);
+}
+
 /** 在 MODE >= 1 下执行 KB 写检查点（若撞活跃读/写守卫立即报 RUNTIME_BORROW_VIOLATION） */
 export function emitGcWriteCheck(ctx: C99CodegenCtx, gcObjExpr: string, siteLit: string): void {
   if (ctx.buildCfgMacros.JENNY_RT_GC_MODE < 1) return;

@@ -1,0 +1,6 @@
+[
+ {"id":"V6b_emit_pat_baseline","file":"src/backend/c99/emit_pat.ts","copy_base":true,"cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V8_mono_baseline","file":"src/backend/lower/mono.ts","copy_base":true,"cmds":["node tests/c99/domains_modules_tests.ts","node tools/c99_diff.ts --full --filter E0345-P123"]},
+ {"id":"V1_recv2c_full","file":"src/backend/c99/emit_expr.ts","old":"if (recvTy.kind === \"TypeNullable\" && targetNarrowedNonNull) {","new":"if (false && recvTy.kind === \"TypeNullable\" && targetNarrowedNonNull) {","cmds":["node tools/c99_diff.ts --full --filter E0106-P19","node tools/c99_diff.ts --full --filter E0339-P28","node tools/c99_diff.ts --filter G4:01"]},
+ {"id":"V10_nametable","file":"src/backend/c99/context.ts","old":"    installNameTable([...allFiles, ...(input.blueprintFiles ?? [])]);\n","new":"","cmds":["node tools/c99_diff.ts --full --filter E0114-P16"]}
+]

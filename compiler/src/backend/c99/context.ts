@@ -44,7 +44,7 @@ import {
   makeEvalConstInt,
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
-import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   AssocProjUnresolvedError,
   buildAssocTypeIndex,
@@ -595,6 +595,8 @@ export class C99CodegenCtx {
     // 1. 收集全部顶层声明并执行入口级失败关闭检查（FC-7）
     const methodsMapForPred = new Map<string, FnDecl>();
     const allFiles: readonly ModuleFile[] = input.files;
+    // 独立建立本程序唯一名表，避免受同一进程内其他前端/jrt 调用残留的全局 activeNames 污染
+    installNameTable([...allFiles, ...(input.blueprintFiles ?? [])]);
     // D396 / FC-15：先收集全部 TypeAliasDecl，确保 blueprintContracts 与 ImplDecl 展开目标别名时均可读到完整别名表
     for (const f of [...(input.blueprintFiles ?? []), ...allFiles]) {
       const mk0 = modKeyIn(f, this.headKey);

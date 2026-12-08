@@ -19,6 +19,7 @@ import {
   type TypeName,
   type TypeParam,
 } from "../core/ast.ts";
+import type { SourceSpan } from "../frontend/span.ts";
 import {
   expandAssocTypeBounds,
   expandTraitSupertraits,
@@ -911,7 +912,7 @@ export function tryResolveConcreteAssocProj(
     }
     if (matched.length === 0) return null;
 
-    // 精确具体特化（无泛型形参）优先于泛化 impl
+    // 精确具体特化（无泛型形参）优先于泛化 impl（配对 .jni/.jn 去重已由 buildAssocTypeIndex 完成）
     const exactMatched = matched.filter((m) => m.entry.impl.typeParams.length === 0);
     const chosenList = exactMatched.length > 0 ? exactMatched : matched;
     if (chosenList.length !== 1) return null;
@@ -1029,4 +1030,74 @@ export function reduceTypeWithAssoc(
   opts?: { readonly strict?: boolean },
 ): TypeExpr {
   return reduceTypeWithAssocInternal(raw, ctx, opts?.strict ?? true, new Set(), 0);
+}
+
+/** 从静态路径表达式（`A` / `m.A` / `a.b.C`）提取段列表与末段 declKey，供 lower/mono 与 backend/c99 共用（关闭 D407） */
+export function extractStaticTypePathWithKey(
+  e: Expr,
+): { readonly path: readonly string[]; readonly declKey: string | undefined } | null {
+  if (e.kind === "IdentExpr") {
+    return { path: [e.name], declKey: e.declKey };
+  }
+  if (e.kind === "FieldExpr") {
+    const base = extractStaticTypePathWithKey(e.target);
+    if (base === null) return null;
+    return { path: [...base.path, e.name], declKey: e.declKey };
+  }
+  return null;
+}
+
+/**
+ * 单一中立层静态类型路径头别名展开辅助（关闭 D407）：
+ * 将静态路径头（如 `A.mk()`、`A.K`、`m.AliasS.mk()`、`EA.Code(1)` 中的类型头）构造为 TypeName 后经
+ * `expandAliasWithMap`（与可选 `resolveType`）展开为真实具体目标类型，保留展开后的 `declKey` 与类型实参。
+ * 由 `lower/mono.ts` 与 `backend/c99/` 共用，严禁在两层重复实现。
+ */
+export function resolveStaticTypePathHead(
+  path: readonly string[],
+  declKey: string | undefined,
+  implArgs: readonly TypeExpr[],
+  span: SourceSpan,
+  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
+  resolveType?: (t: TypeExpr) => TypeExpr,
+): TypeExpr {
+  if (path.length === 0) {
+    return { kind: "TypeName", path: [], segArgs: [], span };
+  }
+  const probeHead: TypeName = {
+    kind: "TypeName",
+    path,
+    segArgs: path.map(() => []),
+    ...(declKey !== undefined ? { declKey, declSegs: path.length } : {}),
+    span,
+  };
+  const probeAlias =
+    typeAliases.size > 0 && (path.length === 1 || declKey !== undefined)
+      ? typeAliases.get(nomName(probeHead))
+      : undefined;
+  // 具体泛型别名（如 `type BoxI = Box<i64>`，自身 typeParams=0 但调用点 implArgs=[i64]）须以空实参展开别名体自身携带的实参
+  const headSegArgs =
+    probeAlias !== undefined && probeAlias.typeParams.length === 0 ? [] : implArgs;
+  const rawHead: TypeName = {
+    kind: "TypeName",
+    path,
+    segArgs: path.map((_, i) => (i === path.length - 1 ? headSegArgs : [])),
+    ...(declKey !== undefined ? { declKey, declSegs: path.length } : {}),
+    span,
+  };
+  let expanded = typeAliases.size > 0 ? expandAliasWithMap(rawHead, typeAliases) : rawHead;
+  if (
+    implArgs.length > 0 &&
+    expanded.kind === "TypeName" &&
+    lastTypeArgs(expanded).length === 0 &&
+    probeAlias !== undefined &&
+    probeAlias.typeParams.length === 0
+  ) {
+    const expLastIdx = expanded.segArgs.length - 1;
+    expanded = {
+      ...expanded,
+      segArgs: expanded.segArgs.map((sa, i) => (i === expLastIdx ? implArgs : sa)),
+    };
+  }
+  return resolveType !== undefined ? resolveType(expanded) : expanded;
 }

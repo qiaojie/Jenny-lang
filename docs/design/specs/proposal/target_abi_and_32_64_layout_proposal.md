@@ -1,5 +1,6 @@
 # 目标平台 32/64 位数据模型与物理布局 ABI 规范提案（Target Data Model & 32/64-bit ABI Specification Proposal）
 
+> **状态（2026-12-09 实施完成）**：§4 单态化 C99 内部调用约定与 32/64 位布局降级（含 `D425` `Q2=A` 修订：`String`/`String?` 收归 `const jn_str_t*`）已随 `M0.2.3` 实施完成，实施单 [`T-20261209-c99-3-diff-exit`](../../../handoff/T-20261209-c99-3-diff-exit.md) 自检通过，待独立验收。下一行是此前的状态记录。 → **已验收（报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**
 > **状态**：**§2–§3 已合入 [`R02`](../reference/02_type_system.md) / [`R04`](../reference/04_errors_and_effects.md)（v2，2026-11-02，`S2.0`）**；**§4（`v2.2`）已随 [`P-12 v2.1`](./runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（`P12-Q5`/`Q6`）于 2026-12-06 拍板，冻结为 `M0.2.3` `C99-0` 实施基准**（评审与复核见 [`P-12` 附录 B](./runtime_library_architecture_proposal.md#附录-b独立评审claude-acceptance2026-12-06)、[附录 D](./runtime_library_architecture_proposal.md#附录-dv21-定点复核claude-acceptance2026-12-06)）；`@repr(C)` 细则以已拍板的 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
 > **建议实施阶段**：**§2–§3 已落地；§4 已于 2026-12-06 随 `P-12 v2.1` 拍板冻结，由 `M0.2.3` `C99-0` 落地**
@@ -155,8 +156,8 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
    - **落点一：调用方位置（`Place(x)` 允许经返回视图流出函数，[`R09` §3.3](../reference/09_views_and_origin.md)）**：
      - **可变借用形参 `mut x: T`**（含 `mut self`）：统一映射为非空可写槽位指针 **`T* x`**，原地读写调用方位置（注：栈独占胖指针 `mut dyn Trait` 的 `mut` 在类型内部且自身已持目标地址，按 `$2P$` 胖指针传值）；
      - **默认只读形参 `x: T` 中落点为“调用方位置”者**：
-       - **非平凡值与须保址类型**（满足 `UniqueMove(T)` 或 `SharedValue(T)` 的 `struct` / `enum` / 元组 / `Vec<U>` / `SlotBuf<U>` / `InlineBuf<U, N>` / `BumpArena` / 宽带可空包装等，例如 `16B` 的 `struct S { buf: [8]u8, h: heap i64 }`）以及**泛型函数单态化实例中原声明为类型形参或关联类型（`x: T_param` / `self: Self`）的默认只读形参**：**不论 `sizeof(T)` 大小（即使 `sizeof(T) <= 2P`），C99 签名一律映射为只读地址 `const T* x`**，保证从形参非视图部分派生的视图（如 `s.buf.as_slice()`）锚定调用方实参槽，绝不指向被调方退栈即销毁的局部副本；
-       - **`R08 §2.6` 明文规定的三项直接持有指针/双字例外**（非泛型声明位）：裸 **`String` / `String?`** 按 `$2P$` `jn_str_t` 值传入（零计数浅复制，视图字节位于调用方实参保活的静态池或 RC 堆块上）；裸 **`heap U` / `heap? U`** 与裸 **`gc U` / `gc? U`**（含 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`）本身即为指向堆对象的指针或胖指针，直接按 `$1P$` / `$2P$` 值传入（被借对象在堆上地址恒定）。
+       - **非平凡值与须保址类型**（满足 `UniqueMove(T)` 或 `SharedValue(T)` 的 `struct` / `enum` / 元组 / `String` / `String?` / `Vec<U>` / `SlotBuf<U>` / `InlineBuf<U, N>` / `BumpArena` / 宽带可空包装等，例如 `16B` 的 `struct S { buf: [8]u8, h: heap i64 }` 与 `String`）以及**泛型函数单态化实例中原声明为类型形参或关联类型（`x: T_param` / `self: Self`）的默认只读形参**：**不论 `sizeof(T)` 大小（即使 `sizeof(T) <= 2P`），C99 签名一律映射为只读地址 `const T* x`**（`String` / `String?` 传 `const jn_str_t*`，见 `D425` / `Q2=A`），保证从形参非视图部分派生的视图或 `dyn Trait` 擦除指针（如 `s.buf.as_slice()`、`p -> dyn Show`）锚定调用方实参槽，绝不指向被调方退栈即销毁的局部副本；
+       - **`R08 §2.6` 明文规定的两项真堆指针例外**（非泛型声明位）：裸 **`heap U` / `heap? U`** 与裸 **`gc U` / `gc? U`**（含 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`）本身即为指向堆对象的指针或胖指针，直接按 `$1P$` / `$2P$` 值传入（被借对象在堆上地址恒定）。
    - **落点二：被调方副本（非泛型声明位上的默认只读 `TrivialCopy` 值、纯视图及仅含视图与 `TrivialCopy` 字段的记录，`Place(x)` 静态禁止流出函数 `E0207`）**：
      - 当 **`sizeof(T) <= 2P`**（标量、`1P` `raw`/`handle`/`gc(weak)`/C 函数指针、`2P` 视图 `[]T`/`mut []T`/`str`/`literal`/`dyn`/`fn`、`AnyError`、`<= 2P` 的 `TrivialCopy` 结构体/元组/定长数组/`ArenaRef` `16B`）时：C99 签名直接**按值传参 `T x`**（零间接寻址）；
      - 当 **`sizeof(T) > 2P`**（如 `[64]u8`、大型 `TrivialCopy` / `@repr(C)` 结构体、`ArenaSliceRef` `24B`）时：C99 签名映射为只读指针 **`const T* x`**（即 `P12-Q6`：[`R06`](./../reference/06_memory_model_and_axioms.md) `A5` 借用冻结与 [`R13` §8.5](./../reference/13_gc_and_managed_heap.md) `KB` 访问独占保证调用期间源位置绝不被别名改写，对语言层可观察行为与按值副本完全等价，同时省去大结构体栈拷贝）。

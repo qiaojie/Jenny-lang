@@ -104,7 +104,7 @@
 | [**D404**](#d404) | C99 后端：`var v: Vec<T> = Vec.new()` 经 `push` 写入后以 `return v`（不写 `own`）返回，C99 先拷出返回值再按存活析构局部 `v`，ASan 报 `attempting double-free`；空 Vec 因 `free(NULL)` 被掩盖；`return own v`、`val` 局部、`String` 局部均正常；检查器零诊断、`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW11_temp_field_matrix2/k2.jn`、`k4.jn`、`m3.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)），merge-base 基线副本 1:1 复现 | backend/c99 `return` 局部可变 `Vec` 的移出标记 | 🔴 Major | 已验收 | `T-20261208-pre-c99-3-red-majors`（`consumeValOwnership` 单一入口根本解决，代码提交 `033ccf36`，待独立验收） |
 | [**D405**](#d405) | C99 后端：用户 `@operator("==")` / `@operator("[]")` 方法调用（`k1 == k2`、`b[1]`）编译失败关闭 `MONO_METHOD_NOT_FOUND`“找不到方法 `<main>:Key.eq` 的单态化实例”；`jrt` 通过 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/u_eq.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)），merge-base 基线副本 1:1 复现 | backend/c99 用户算符方法单态化收集 | ⚪ 能力缺口 | 已验收 | `T-20261208-pre-c99-3-red-majors`（`MonoProgram.operatorFns` 全 14 串 / 15 形态根本解决，代码提交 `033ccf36`，待独立验收） |
 | [**D406**](#d406) | 共用 GC 降级层 `gc_roots.ts` 的 `mayHitSafepoint` 不把用户 `@operator("==")` / `@operator("!=")`（二元判定显式排除）与用户 `@operator("[]")`（`IndexExpr` 只递归子表达式）调用视为安全点：`mk(i).id + b[1]`、`mk(i).id >= 0 && k1 == k2`（算符体内分配 `gc`）中只被取字段的 `gc` 右值临时值不入根，`jrt` 报 `GC_AUDIT_MISSED_ROOT`；C99 目前因 `D405` 失败关闭而不受影响 | `T-20261207-c99-2b-domains-modules` 第 4 轮返工复核留出探针 `RW12_user_op_safepoint/q1_user_index.jn`、`q2_user_eq.jn`（[`2026-12-07_c99_2b_domains_modules_acceptance_rework4.md`](../tests/2026-12-07_c99_2b_domains_modules_acceptance_rework4.md)）；判定函数与排除写法在 merge-base 基线即存在，基线 `jrt` 同样报漏根 | backend/lower/gc_roots.ts `mayHitSafepoint` 用户算符分类 | 🔴 Major | 已验收 | `T-20261208-pre-c99-3-red-majors`（闭世界 `collectManualEqOrdTypes` + `typeMayHaveUserEqOrOrd` 根本解决，代码提交 `033ccf36`，待独立验收） |
-| [**D407**](#d407) | C99 后端：经类型别名名作路径头调用关联函数或读关联常量（`type A = S; impl S { pub const K; pub fn mk() -> S }` 后 `A.mk()`、`A.K`；`enum` 别名 `C.N` 同样）编译失败关闭 `UNRESOLVED_IDENT`“未解析标识符 `A`”；`jrt` 通过，经原名 `S.K` / `S.mk()` 正常 | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/p03_enum_alias_static.jn`、`d396/p03b_enum_direct_alias_access.jn`、`baseline/x01_c99_alias_path_head.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | backend/c99 路径表达式头部类型别名解析 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D396` 的 `impl` 目标展开根因独立，建议随 `C99-3` 准出前处理） |
+| [**D407**](#d407) | C99 后端：经类型别名名作路径头调用关联函数或读关联常量（`type A = S; impl S { pub const K; pub fn mk() -> S }` 后 `A.mk()`、`A.K`；`enum` 别名 `C.N` 同样）编译失败关闭 `UNRESOLVED_IDENT`“未解析标识符 `A`”；`jrt` 通过，经原名 `S.K` / `S.mk()` 正常 | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/p03_enum_alias_static.jn`、`d396/p03b_enum_direct_alias_access.jn`、`baseline/x01_c99_alias_path_head.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | backend/c99 路径表达式头部类型别名解析 | ⚪ 能力缺口 | 已验收 | `T-20261209-c99-3-diff-exit` 根本修复（中立层 `sema/type_subst.ts` `resolveStaticTypePathHead` 单一入口 + `mono.ts` / `emit_expr.ts` / `emit_pat.ts` 接入 + `E49 D18` 锁） |
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
 | [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
 | [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 已验收 | `T-20261208-c99-p1b-codegen`（`var` 视图声明层三步覆写 `arenaGuardSlots` 根本解决，自检通过待独立验收） |
@@ -121,12 +121,17 @@
 | [**D422**](#d422) | 前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型（如 `i64`）出现在 `T ! E` 错误通道或 `raise 1` 中，导致非法写法零诊断漏过（原 `E0313-P5.jn` 暴露，按 `REM-Q2 ①` 已先勘误语料） | `T-20261208-c99-p1b-codegen`（`REM-Q2 ①`，`ledger_seq.ts alloc` 领号） | verify/decl_check（错误通道类型与 `raise` 操作数校验） | 🟡 Minor | 开放 | 待排期（另单择定诊断码并在 `verify/decl_check/` 补齐拦截） |
 | [**D423**](#d423) | `compiler/tools/spec_corpus.ts` 对多 `.jn` 目录语料仅校验入口 `case.jn` 未校验依赖 `.jn` 实现体，导致依赖模块中的真实静态错误（如原 `E0339-P60/ext.jn:20` 的 `E0211`）长期漏过回归门禁 | `T-20261208-c99-p1b-codegen`（`REM-Q2 ②`，`ledger_seq.ts alloc` 领号） | compiler/tools/spec_corpus.ts（多 `.jn` 包目录语料校验） | 🟡 Minor | 开放 | 待排期（另单补强 `spec_corpus.ts` 依赖 `.jn` 全量校验） |
 | [**D424**](#d424) | 前端 `verify/decl_check/compat.ts:177` 对 `heap T -> dyn Trait` 兼容判定直接返回空 `OK` 未挂 `ToDyn` 隐式转换链（与 `arena` / `gc` 不对称），导致 `E0203-P4` 中 `show(c)` 的实参 AST 缺失 `e.coerce`，暂在后端以 `T22` 补偿 | `T-20261208-c99-p1b-codegen` 实施核实（`step0_notes` 要求，`ledger_seq.ts alloc` 领号） | verify/decl_check/compat.ts（`heap T -> dyn Trait` 补挂 `ToDyn`） | 🟡 Minor | 开放 | 待排期（另单修改 `verify/decl_check/compat.ts` 后退役 `T22`） |
-| [**D425**](#d425) | `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 形参同时规定为 `caller_place` 与 16B `by_value` 传参，导致 `E0207-P5`（`String -> dyn Show`）退栈悬垂（ASan `stack-use-after-return`）；已按用户 `Q2=A` 在 `C99-P1b` 将 `abi.ts` 与 `E49 T03` 改为 `by_const_ptr`（`const jn_str_t*`），待 `C99-3` 连同 `REM-Q1=A` 回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 文本 | `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（`ledger_seq.ts alloc` 领号） | 规范文本同步（`R08 §2.6` + `P-01 v2.2 §4.1`；代码与 `E49` 已在 `C99-P1b` 落地） | 🟡 Minor | 开放 | 排期 `C99-3`（随 `REM-Q1=A` 同批回填规范文本后关闭） |
+| [**D425**](#d425) | `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 形参同时规定为 `caller_place` 与 16B `by_value` 传参，导致 `E0207-P5`（`String -> dyn Show`）退栈悬垂（ASan `stack-use-after-return`）；已按用户 `Q2=A` 在 `C99-P1b` 将 `abi.ts` 与 `E49 T03` 改为 `by_const_ptr`（`const jn_str_t*`），待 `C99-3` 连同 `REM-Q1=A` 回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 文本 | `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（`ledger_seq.ts alloc` 领号） | 规范文本同步（`R08 §2.6` + `P-01 v2.2 §4.1`；代码与 `E49` 已在 `C99-P1b` 落地） | 🟡 Minor | 已验收 | `T-20261209-c99-3-diff-exit` 已同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1`（连同 `REM-Q1=A` `R03 §3.1`） |
 | [**D426**](#d426) | C99 后端：给外层结构体变量的视图字段重绑 arena 视图（路径左值 `w.f = s1.get()?`）——同层时旧视图读守卫不释放（`jrt` 释放，同程序 `probe(s2)` 一侧 `Borrowed` 一侧成功，保守误报）；跨层时自 `C99-P1b` 起编译失败关闭 `VIEW_REBIND_GUARD_UNTRACKED`（merge-base 基线为 `D411` 同类漏报） | `T-20261208-c99-p1b-codegen` 独立验收留出探针 [`defect/d426_struct_field_view_rebind.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d426_struct_field_view_rebind.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线对照 | c99/emit_stmt（`emitAssignStmt` 路径左值视图守卫移交，`arenaGuardSlots` 仅覆盖整变量重绑） | ⚪ 能力缺口 | 开放 | 待排期（`D411` 残余：整变量重绑已根治，字段路径目前失败关闭或保守，非健全性；建议随 `C99-3` 全量差分前处理） |
 | [**D427**](#d427) | `raise` 有载荷的错误变体却不写实参（`error E1 { A(i64) }` 下 `raise E1.A`）时 `check` 抛内部错误 `TyCoverageError`（`FieldExpr` 无类型），而非报诊断 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d427_raise_missing_payload_ice.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d427_raise_missing_payload_ice.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | verify/decl_check（`RaiseStmt` 错误变体实参个数校验） | 🟡 Minor | 开放 | 待排期（基线既有、检查器崩溃失败关闭；可与 `D422` 错误通道校验同单） |
 | [**D428**](#d428) | `jrt`：`expr catch <值>`（不写绑定名）丢弃的错误值不析构其 `String` 载荷，运行报 `LEAK`；写 `catch e { … }` 正常，C99 后端两种写法均无泄漏 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d428_jrt_catch_noname_payload_leak.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d428_jrt_catch_noname_payload_leak.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | backend/js（无绑定 `catch` 丢弃错误值的析构） | 🟡 Minor | 开放 | 待排期（基线既有、参考执行误报泄漏，C99-3 全量差分前处理） |
 | [**D429**](#d429) | `jrt`：定长数组派生的切片（`[N]T.as_slice()` / `.as_mut_slice()`）调用用户 `impl Trait for []T` 方法时运行报 `illtyped`“未定义的方法 view.total”；`Vec` 派生切片正常，`check` 零诊断，C99 得正确值 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d429_jrt_array_slice_trait_method.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | runtime/jrt.ts 接收者分派（数组派生 `view` 未归为 `[]T`，疑与 `D351` 同族） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；可与 `D351` 同批） |
 | [**D430**](#d430) | C99 后端：`new heap <自由函数名>`（`val g: heap fn(i64) -> i64 = new heap add3`）生成非法 C（`jn_fn_heap_t` 被赋 `void*`），原生编译失败关闭；`jrt` 通过，闭包写法 `new heap fn[copy k](…) => …` 正常 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d430_c99_new_heap_fn_item.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d430_c99_new_heap_fn_item.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线同样编译失败 | backend/c99 `emitNewExpr`（函数项装箱为 `heap fn` 的胖指针构造） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
+| [**D431**](#d431) | C99 黄金事件流 `drop_event` 当前仅覆盖托管对象 / `gc_drop` 及用户自定义 `drop` 钩子；非托管资源（`box` / `inst` / `buf` / `strbuf` 等原生分配释放）未按 `jrt` 细粒度发 `drop_event`（资源零泄漏由 `RT-01` `live_allocs == 0` + ASan/LSan 守卫） | `T-20261209-c99-3-diff-exit`（`c99_diff.ts` 黄金事件流对拍设计与 `ledger_seq.ts alloc D 4` 领号） | `compiler/runtime/` + `compiler/src/backend/c99/` 黄金事件流 `drop_event` 细粒度补齐 | ⚪ 能力缺口 | 开放 | 待排期（非健全性；`c99_diff.ts` 仅忽略非托管壳 `drop_event` 且报告逐用例计过滤数） |
+| [**D432**](#d432) | 静态单态化深度上限 `MONO_DEPTH_LIMIT = 64` 下，无界多态递归（如 `E0305-P3` 中 `f<T>` 递归实例化 `f<Wrap<T>>`）失败关闭，需留待 `v0.3` `R03 §3.2` 动态字典传递（`JnTypeDict` / `JnWitnessDict`）支持 | `T-20261209-c99-3-diff-exit`（`REM-Q1=A` 规范化落地与 `c99_diff.ts` 全量语料对拍） | `v0.3` 字典传递泛型后端（`R03 §3.2`） | ⚪ 能力缺口 | 开放 | 排期 `v0.3`（`E0305-P3` 登记在 `c99_diff.ts` `EXPLICIT_EXEMPTIONS`） |
+| [**D433**](#d433) | `gc_weak(upgrade)` 黄金事件流跨后端双侧根因差异：① `jrt` `compiler/src/runtime/jrt.ts:9653` 调用 `gcWeakUpgrade` 漏传 `this.gcHost`，致 `jrt` 侧未向黄金流发射 `gc_weak(upgrade)`；② C99 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 先将弱引用拷贝到临时 `__gw_` 再调 `__jn_gc_weak_upgrade(&__gw_, ...)`，规范化清零仅落在临时副本上未写回原弱变量（但仍发射了 `gc_weak(upgrade)`） | `T-20261209-c99-3-diff-exit` 第 0 步复核（`claude-acceptance` `step0_notes` #1）与黄金事件流实测 | `compiler/src/runtime/jrt.ts`（`gcWeakUpgrade` 传 `this.gcHost`）+ `compiler/src/backend/c99/emit_domains.ts`（弱引用原地传址规范化写回） | ⚪ 能力缺口 | 开放 | 待排期（双侧都修好并撤掉 `c99_diff.ts` 的 `gc_weak(upgrade)` 跨后端排除后关闭） |
+| [**D434**](#d434) | `for_unique_iter` 迭代托管容器时，C99 在循环外一次性进入/退出 `gc_guard(Read)`（空容器 1 次），而 `jrt` 在迭代每轮各自进入/退出（空容器 0 次、$N$ 轮 $N$ 次），属可观察 `gc_guard` 事件粒度差异（C99 绝不发 `Reserve`/`upgrade`/`Write`，与 `jrt` 安全语义等价） | `T-20261209-c99-3-diff-exit` 第 0 步设计卡 `R3` 与黄金流对拍实测 | `compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 守卫作用域粒度） | ⚪ 能力缺口 | 开放 | 待排期（非健全性；安全不变量已由 `E49 D20` 锁死） |
+| [**D435**](#d435) | 检查器对经类型别名路径头的**记录变体**构造误拒：`type C = Color; C.Rec { x: 9 }` 报 `E0345`“`C.Rec` 不能进入 `Color` 位置”，`type EA = MyErr; raise EA.Rec { code: 7 }` 报 `E0203`“视图不得进入错误载荷”（元组/无载荷变体 `C.Val(7)`、`EA.Code(1)` 与原名 `Color.Rec { … }` 均正常） | `T-20261209-c99-3-diff-exit` 独立验收留出探针（[`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md) `H03`），merge-base `144dde9a` 基线 1:1 复现 | 检查器（构造表达式记录变体头的别名展开） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1379,6 +1384,8 @@
 - **修法 / 关闭条件**：C99 路径表达式头部与 `jrt` 同口径经别名展开到真实名义类型后再查关联函数 / 关联常量；补 `E49` 对拍（`struct` / `enum` / 泛型别名、跨模块别名）
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-08 `claude-acceptance` 登记；merge-base `484c2a53` 基线副本 1:1 复现，非本单引入，与 `D396` 根因独立）
+  - → **已修，待独立验收**（2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 根本修复：在中立层 `sema/type_subst.ts` 新增唯一静态类型路径头展开入口 `extractStaticTypePathWithKey` / `resolveStaticTypePathHead`，接入 `backend/lower/mono.ts`、`backend/c99/emit_expr.ts`（含 `FC-3`/`FC-4` 静态成员/调用失败关闭）与 `backend/c99/emit_pat.ts`；在 `E49` 新增 `D18_d407_alias_path_head_parity` 双后端与 ASan/UBSan/LSan 回归锁）
+  - → **已验收（根本，报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**（2026-12-09 `claude-acceptance` 返工复核：撤回 `emit_pat.ts` / `mono.ts` 别名展开后 `E49 D18` 精准变红；五维留出探针（本地、成员导入改名、模块限定别名链、同名异源、`impl` 与泛型体内）`jrt` ↔ C99 一致、消毒器零报错，基线 C99 报 `UNRESOLVED_IDENT`。别名记录变体构造的检查器误拒另登 `D435`，基线既有）
 
 ### D408
 
@@ -1602,6 +1609,8 @@
 - **修法 / 关闭条件**：复工 `C99-3` 时连同 `REM-Q1=A`（`R03` 多态递归上限）同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 条文后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `agy-code` 按决策单 `Q2=A` 随 `T-20261208-c99-p1b-codegen` 登记；代码与 `E49` 已落地，待 `C99-3` 回填规范文本）
+  - → **已修，待独立验收**（2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 同批回填 `docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6 与 `docs/design/specs/proposal/target_abi_and_32_64_layout_proposal.md` §4.1，将 `String`/`String?` 默认只读传参统一改为 `const jn_str_t*`，按值例外收敛为仅 `heap U`/`gc U` 两项真堆指针，与 `abi.ts` 及 `E49 T03` 1:1 对齐）
+  - → **已验收（根本，报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**（2026-12-09 `claude-acceptance` 返工复核：`R08 §2.6` 与 `P-01 v2.2 §4.1` 回填与 `Q2=A` 及 `abi.ts` `by_const_ptr` 实现一致；全量差分 `--full --sanitize` `759 / 92 / 8 / 0` 零消毒器报错）
 
 ### D426
 
@@ -1667,6 +1676,71 @@
 - **修法 / 关闭条件**：`emitNewExpr` 对函数项操作数复用 `ensureFreeFnClosureThunk` 统一 ABI 适配器构造 `heap fn` 胖指针，补双后端对拍后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线同样编译失败）
+
+### D431
+
+> **C99 黄金事件流：非托管资源（`box` / `inst` / `buf` / `strbuf` 等）细粒度 `drop_event` 能力缺口**
+
+- **来源**：2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 实现双后端黄金事件流比对器 `c99_diff.ts` 时核对基线（`ledger_seq.ts alloc D 4 --task T-20261209-c99-3-diff-exit` 领号）
+- **归属**：`compiler/runtime/` + `compiler/src/backend/c99/`（黄金事件流 `drop_event` 仅发射 `gc_drop` 与用户自定义 `drop` 钩子，未对非托管壳释放逐条发射 `drop_event`）
+- **运行违例**：否（非健全性；原生资源零泄漏由 `RT-01` `JENNY_AUDIT_LIVE_ALLOCS == 0` 与 Linux ASan/LSan 严格守卫）
+- **现象**：`jrt` 在清理 `box` / `inst` / `buf` / `strbuf` 等非托管对象时逐条发射 `drop_event`，而 C99 运行期当前仅记录 `gc` 对象回收（`gc_drop`）与用户自定义 `drop` 钩子；因此 `c99_diff.ts` 在比对黄金流时显式按本台账忽略非托管壳 `drop_event`，并在 JSON 报告中逐用例输出过滤计数（用户自定义 `drop` 与 `gc_drop` 仍严格 1:1 比对）
+- **复现**：对比 `compiler/tests/golden_events/gc/02_composite_drop_hook.jn`（`--fn composite_drop`）与 `compiler/tests/golden_events/gc/04_fallback_sweep_cycle.jn`（`--fn sweep_cycle_flow`）在 `jrt --golden-events` 与 `c99 --golden-events` 的 `drop_event` 集合
+- **修法 / 关闭条件**：若后续需要双后端非托管壳 `drop_event` 逐条对拍，在 C99 析构点补充 `JN_GOLDEN_DROP_EVENT` 并在 `c99_diff.ts` 撤除非托管 `drop_event` 过滤后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
+
+### D432
+
+> **静态单态化上限 `MONO_DEPTH_LIMIT = 64` 下无界多态递归（`E0305-P3`）留待 `v0.3` 字典传递**
+
+- **来源**：2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 落实 `REM-Q1=A`（[`R03 §3.1`](../design/specs/reference/03_traits_and_generics.md)）与 `c99_diff.ts --full` 全量语料豁免清点时登记
+- **归属**：`compiler/src/backend/lower/mono.ts` / `v0.3` 字典传递后端（`R03 §3.2` `JnTypeDict` / `JnWitnessDict`）
+- **运行违例**：否（静态单态化超限严格失败关闭）
+- **现象**：`E0305-P3` 中泛型函数以嵌套构造类型实参递归调用自身（`f<T>` 递归展开 `f<Wrap<T>>`），在静态单态化深度上限 `64` 下必然触发超限失败关闭；已按 `REM-Q1=A` 在 `R03 §3.1` #3 明确静态单态化深度上限 `64`，并在 `c99_diff.ts` `EXPLICIT_EXEMPTIONS` 显式登记 `E0305-P3`（`poly_rec_v0_3`）
+- **复现**：`cd compiler && node src/jenny.ts run tests/spec_corpus/E0305/E0305-P3.jn --backend=c99`
+- **修法 / 关闭条件**：`v0.3` 落地 `R03 §3.2` 动态字典传递路径并支持无界多态递归后，移除 `c99_diff.ts` 中 `E0305-P3` 豁免并跑通双后端对拍后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
+
+### D433
+
+> **`gc_weak(upgrade)` 黄金事件流跨后端双侧根因差异（`jrt` 漏传 `gcHost` + C99 临时副本规范化未写回原变量）**
+
+- **来源**：2026-12-09 `claude-acceptance` 第 0 步复核（`step0_notes` #1）与 `agy-code` 于 `T-20261209-c99-3-diff-exit` 黄金事件流实测登记
+- **归属**：双侧根因——① `compiler/src/runtime/jrt.ts:9653`（调用 `gcWeakUpgrade` 漏传 `this.gcHost` 参数）；② `compiler/src/backend/c99/emit_domains.ts`（`tryEmitGcInstanceCall` 对 `upgrade()` 先拷贝弱引用到局部临时 `__gw_` 再传 `&__gw_` 给 `__jn_gc_weak_upgrade`，规范化写回只落在临时副本上、原弱变量未被清零）
+- **运行违例**：否（功能语义与返回值双侧一致，仅 `gc_weak(upgrade)` 事件发射与 C15 弱引用就地规范化写回存在上述双侧差异）
+- **现象**：对已回收目标调用 `w.upgrade()` 时，① `jrt` 因 `jrt.ts:9653` 漏传 `this.gcHost` 未向黄金事件流发射 `gc_weak(upgrade)`；② C99 发射了 `gc_weak(upgrade)`，但 `emit_domains.ts` 先把弱引用拷贝到 `__gw_` 再规范化，导致原弱变量未原地清零（下次再调用还会再次走失效分支并触发规范化事件）。因此 `c99_diff.ts` 暂按本台账在跨后端比对中排除 `gc_weak(upgrade)` 事件（并在 JSON 报告逐用例计数）
+- **复现**：查看 `compiler/src/runtime/jrt.ts:9653` 与 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 中 `upgrade` 分支，并用 `compiler/tests/golden_events/gc/01_lifecycle_shadow_weak.jn`（`--fn lifecycle_weak`）与 `compiler/tests/golden_events/gc/04_fallback_sweep_cycle.jn`（`--fn sweep_cycle_flow`，第 42 行）对比双侧 `--golden-events`
+- **修法 / 关闭条件**：**两侧都修好**（① `jrt.ts` 补传 `this.gcHost` 使 `jrt` 正常发射 `gc_weak(upgrade)`；② C99 `emit_domains.ts` 对左值弱引用直接传原槽地址完成就地 C15 规范化写回），**并撤掉 `c99_diff.ts` 里的 `gc_weak(upgrade)` 跨后端排除**，双侧 `01_lifecycle_shadow_weak.jn` 与 `04_fallback_sweep_cycle.jn` 黄金流 1:1 零过滤通过后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 按 `claude-acceptance` 第 0 步核对补充 #1 随 `T-20261209-c99-3-diff-exit` 完整登记双侧根因）
+
+### D434
+
+> **`for_unique_iter` 迭代托管容器时 `gc_guard(Read)` 进入/退出粒度跨后端差异（循环外一次性 vs 逐轮进入）**
+
+- **来源**：2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 落实第 0 步设计卡 `R3`（`for_unique_iter` 不得发 `Reserve`/`upgrade`/`Write`）及黄金事件流核对时登记
+- **归属**：`compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 托管容器只读守卫作用域位于循环外，而 `jrt` 在迭代每轮内进入/退出）
+- **运行违例**：否（C99 与 `jrt` 均严格只持有只读守卫 `Read`、绝不触发 `Reserve`/`upgrade`/`Write`，并发/别名写冲突安全边界等价，已由 `E49 D20-3`（`struct Bag { pub items: Vec<heap Item> }`，`bagGuards.length >= 1` 且全为 `Read` 无 `upgrade`）回归锁死）
+- **现象**：`for x in bag.items`（`bag: gc Bag`，其中 `items: Vec<heap Item>` 含 `UniqueMove` 元素触发 `for_unique_iter`）在 C99 于循环开始前一次性进入 `gc_guard(Read)`、循环结束后退出（空容器 1 次、$N$ 元素容器 1 次），而 `jrt` 在每次迭代步内进入/退出（空容器 0 次、$N$ 元素容器 $N$ 次），导致黄金事件流中 `gc_guard(Read)` 次数存在粒度差异
+- **复现**：对比 `E49 D20-3`（`compiler/tests/c99/domains_modules_tests.ts` 中 `extra.jn`：`struct Bag { pub items: Vec<heap Item> }` 的 `for x in bag.items`）及空 `Vec` 变体在 `jrt --golden-events` 与 `c99 --golden-events` 下的 `gc_guard` 事件次数
+- **修法 / 关闭条件**：若后续要求 `for_unique_iter` 守卫事件次数与 `jrt` 逐轮对齐，统一双侧循环守卫进入/退出位置并补充空容器与多元素容器黄金流对拍后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
+
+### D435
+
+> **检查器对经类型别名路径头的记录变体构造误拒（`enum` 报 `E0345`，`error` 经 `raise` 报 `E0203`）**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261209-c99-3-diff-exit` 独立验收留出探针 `H03`（报告 [`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md)）；merge-base `144dde9a` 基线副本同码同位置复现，非本单引入
+- **归属**：检查器（`ConstructExpr` 记录变体头 `Alias.Variant { … }` 未先展开类型别名再查变体；`raise` 去向的视图逃逸判定同源误判）
+- **运行违例**：否（保守误拒，不涉健全性）
+- **现象**：`enum Color { Red, Rec { x: i64 } }`、`type C = Color` 后 `val c: Color = C.Rec { x: 9 }` 报 `E0345_TYPE_MISMATCH`“绑定初值：`C.Rec` 不能进入 `Color` 位置”；`error MyErr { Fail, Rec { code: i64 } }`、`type EA = MyErr` 后 `raise EA.Rec { code: 7 }` 报 `E0203_VIEW_STRUCT_ESCAPE`“视图不得进入错误载荷”。同一别名作元组变体 / 无载荷变体（`C.Val(7)`、`EA.Code(1)`、`EA.Fail`）、作模式头（`match c { C.Rec { x } -> x }`）以及原名构造（`Color.Rec { x: 9 }`、`raise MyErr.Rec { code: 7 }`）均零诊断；模块限定别名 `m1.ColA.Rec { x: 12 }`、`raise m1.ErA.Rec { code: 6 }` 同样误拒。按 `R02` 类型别名透明展开口径与 `D407` 已收口的别名路径头写法，记录变体构造应与原名等价
+- **复现**：单文件 `enum Color { Red, Rec { x: i64 } }` / `type C = Color` / `error MyErr { Fail, Rec { code: i64 } }` / `type EA = MyErr` / `fn f() -> i64 { val c: Color = C.Rec { x: 9 } return 0 }` / `fn g() -> i64 ! MyErr { raise EA.Rec { code: 7 } }`，`node compiler/src/jenny.ts check <文件>` 报上述两码；改写为原名后零诊断
+- **修法 / 关闭条件**：检查器记录变体构造头与 `raise` 载荷判定前经唯一别名展开入口解析到真实名义类型（与 `D396`/`D407` 同一入口，不另立平行表），补 `spec_corpus` 别名记录变体构造正例（本地别名、成员导入别名、模块限定别名、`error` 别名经 `raise`）并跑通 `jrt` ↔ C99 对拍后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 随 `T-20261209-c99-3-diff-exit` 独立验收登记，基线既有、范围外）
 
 ## 临时措施
 
