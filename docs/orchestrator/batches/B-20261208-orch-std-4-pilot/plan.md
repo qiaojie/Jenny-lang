@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
-| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
+| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,7 @@
 | P03 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-cmp.md §3 与 | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P04 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus- | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P05 | T-20261208-std-pilot-math-int | FAILED_BLIND_TEST：黑盒验收测试未通过（共 19 项，通过 15 项，失败 4 项）： 断言 #2（被测函数 checked_abs_i64）： | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
-| P06 | T-20261208-std-pilot-math-int | std_factory 编码闭环失败（FAILED_BLIND_TEST）：编码器 `primary-claude-haiku-low` 在目标模块 `libr | 低 | 待处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
+| P06 | T-20261208-std-pilot-math-int | std_factory 编码闭环失败（FAILED_BLIND_TEST）：编码器 `primary-claude-haiku-low` 在目标模块 `libr | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -132,6 +132,12 @@
 - **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
 - **执行信息**：claude-code（haiku-low） · Agent 耗时 3m5s · 测试耗时 0s · Token 157.0k（in 43.1k / out 44.6k / think 38.3k / cache 17.4k） · $0.02 · 4 轮
 - **相关产出**：提交 `6c4892f6` · [library/std/math/int.jn](../../../../library/std/math/int.jn) · [docs/log/tasks/T-20261208-std-pilot-math-int.md](../../../log/tasks/T-20261208-std-pilot-math-int.md)
+
+#### 步骤 5：std_factory 轻量预检通过（2026-12-08 21:46:42 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=19/19，std_test_cmd=0(1s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+- **相关产出**：提交 `aef56f80`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -154,8 +160,8 @@
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 17m46s（Agent 17m45s + 测试 1s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 17m52s（Agent 17m45s + 测试 7s）
 - **累计 Token 与费用**：agy 572.3k · claude 302.6k ($0.08)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-math-int.md) · [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [详细流水](runs/T-20261208-std-pilot-math-int.md)
