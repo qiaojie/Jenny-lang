@@ -1,0 +1,205 @@
+module std.math.int
+
+pub fn abs_i64(x: i64) -> i64 {
+  if x < 0 {
+    return -x
+  }
+  return x
+}
+
+pub fn checked_abs_i64(x: i64) -> i64? {
+  return x.checked_abs()
+}
+
+pub fn min_i64(a: i64, b: i64) -> i64 {
+  if a <= b {
+    return a
+  }
+  return b
+}
+
+pub fn max_i64(a: i64, b: i64) -> i64 {
+  if a >= b {
+    return a
+  }
+  return b
+}
+
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+  if x < lo {
+    return lo
+  }
+  if x > hi {
+    return hi
+  }
+  return x
+}
+
+pub fn div_euclid_i64(a: i64, b: i64) -> i64 {
+  if b == -1 {
+    return -a
+  }
+  var q: i64 = a / b
+  val r: i64 = a % b
+  if r < 0 {
+    if b > 0 {
+      q = q - 1
+    } else {
+      q = q + 1
+    }
+  }
+  return q
+}
+
+pub fn rem_euclid_i64(a: i64, b: i64) -> i64 {
+  if b == -1 {
+    return 0
+  }
+  val r: i64 = a % b
+  if r < 0 {
+    if b < 0 {
+      return r - b
+    }
+    return r + b
+  }
+  return r
+}
+
+pub fn div_euclid_isize(a: isize, b: isize) -> isize {
+  if b == -1 {
+    return -a
+  }
+  var q: isize = a / b
+  val r: isize = a % b
+  if r < 0 {
+    if b > 0 {
+      q = q - 1
+    } else {
+      q = q + 1
+    }
+  }
+  return q
+}
+
+pub fn rem_euclid_isize(a: isize, b: isize) -> isize {
+  if b == -1 {
+    return 0
+  }
+  val r: isize = a % b
+  if r < 0 {
+    if b < 0 {
+      return r - b
+    }
+    return r + b
+  }
+  return r
+}
+
+pub fn gcd_u64(a: u64, b: u64) -> u64 {
+  var x: u64 = a
+  var y: u64 = b
+  while y != 0 {
+    val t: u64 = x % y
+    x = y
+    y = t
+  }
+  return x
+}
+
+pub fn gcd_i64(a: i64, b: i64) -> u64 {
+  return gcd_u64(a.unsigned_abs(), b.unsigned_abs())
+}
+
+pub fn lcm_u64(a: u64, b: u64) -> u64? {
+  if a == 0 || b == 0 {
+    return 0
+  }
+  val g: u64 = gcd_u64(a, b)
+  val q: u64 = a / g
+  return q.checked_mul(b)
+}
+
+pub fn midpoint_i64(a: i64, b: i64) -> i64 {
+  return (a & b) + ((a ^ b) >> 1)
+}
+
+pub fn midpoint_isize(a: isize, b: isize) -> isize {
+  return (a & b) + ((a ^ b) >> 1)
+}
+
+pub fn checked_pow_i64(base: i64, exp: isize) -> i64? {
+  var e: isize = exp
+  var b: i64 = base
+  var acc: i64 = 1
+  while e > 0 {
+    if e % 2 == 1 {
+      val m: i64? = acc.checked_mul(b)
+      guard m is some(v) else {
+        return null
+      }
+      acc = v
+    }
+    e = e / 2
+    if e > 0 {
+      val sq: i64? = b.checked_mul(b)
+      guard sq is some(w) else {
+        return null
+      }
+      b = w
+    }
+  }
+  return acc
+}
+
+pub fn checked_pow_u64(base: u64, exp: isize) -> u64? {
+  var e: isize = exp
+  var b: u64 = base
+  var acc: u64 = 1
+  while e > 0 {
+    if e % 2 == 1 {
+      val m: u64? = acc.checked_mul(b)
+      guard m is some(v) else {
+        return null
+      }
+      acc = v
+    }
+    e = e / 2
+    if e > 0 {
+      val sq: u64? = b.checked_mul(b)
+      guard sq is some(w) else {
+        return null
+      }
+      b = w
+    }
+  }
+  return acc
+}
+
+pub fn ilog2_u64(n: u64) -> isize {
+  var v: u64 = n
+  var r: isize = 0
+  while v > 1 {
+    v = v >> 1
+    r += 1
+  }
+  return r
+}
+
+pub fn is_power_of_two(n: isize) -> bool {
+  return n > 0 && (n & (n - 1)) == 0
+}
+
+pub fn next_power_of_two(n: isize) -> isize? {
+  if n <= 0 {
+    return 1
+  }
+  val maxp: isize = isize.MAX / 2 + 1
+  if n > maxp {
+    return null
+  }
+  var p: isize = 1
+  while p < n {
+    p = p * 2
+  }
+  return p
+}
