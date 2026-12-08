@@ -677,7 +677,7 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
         const declFields = st.members.filter((m) => m.kind === "FieldDecl");
         for (let i = declFields.length - 1; i >= 0; i -= 1) {
           const fd = declFields[i]!;
-          const ft = ctx.substType(fd.type, env, null);
+          const ft = ctx.substType(fd.type, env, ty, st.typeParams);
           const fDrop = ensureDropFn(ctx, ft);
           if (fDrop === null) continue;
           const cField = desc.fields?.find((f) => f.name === fd.name);
@@ -706,7 +706,7 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
             const vDrops: string[] = [];
             if (v.tuplePayload !== null) {
               for (let fi = v.tuplePayload.length - 1; fi >= 0; fi -= 1) {
-                const ft = ctx.substType(v.tuplePayload[fi]!, env, null);
+                const ft = ctx.substType(v.tuplePayload[fi]!, env, ty, en.typeParams);
                 const fDrop = ensureDropFn(ctx, ft);
                 if (fDrop === null) continue;
                 const cf = vl.fields.find((f) => f.declIndex === fi);
@@ -720,7 +720,7 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
             } else if (v.recordPayload !== null) {
               for (let fi = v.recordPayload.length - 1; fi >= 0; fi -= 1) {
                 const rf = v.recordPayload[fi]!;
-                const ft = ctx.substType(rf.type, env, null);
+                const ft = ctx.substType(rf.type, env, ty, en.typeParams);
                 const fDrop = ensureDropFn(ctx, ft);
                 if (fDrop === null) continue;
                 const cf = vl.fields.find((f) => f.name === rf.name);
@@ -979,7 +979,7 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         body.push(`  uint32_t h = JN_HASH32_BASIS;`);
         for (const m of st.members) {
           if (m.kind !== "FieldDecl") continue;
-          const ft = ctx.substType(m.type, env, null);
+          const ft = ctx.substType(m.type, env, ty, st.typeParams);
           const fh = ensureHashFn(ctx, ft);
           const cf = desc.fields?.find((f) => f.name === m.name);
           if (cf !== undefined && !cf.omittedInC) {
@@ -1006,7 +1006,7 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
             const stmts: string[] = [];
             if (v.tuplePayload !== null) {
               v.tuplePayload.forEach((pt, fi) => {
-                const ft = ctx.substType(pt, env, null);
+                const ft = ctx.substType(pt, env, ty, en.typeParams);
                 const fh = ensureHashFn(ctx, ft);
                 const cf = vl.fields.find((f) => f.declIndex === fi);
                 if (cf !== undefined && !cf.omittedInC) {
@@ -1018,7 +1018,7 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
               });
             } else if (v.recordPayload !== null) {
               for (const rf of v.recordPayload) {
-                const ft = ctx.substType(rf.type, env, null);
+                const ft = ctx.substType(rf.type, env, ty, en.typeParams);
                 const fh = ensureHashFn(ctx, ft);
                 const cf = vl.fields.find((f) => f.name === rf.name);
                 if (cf !== undefined && !cf.omittedInC) {
@@ -1228,7 +1228,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         });
         for (const m of st.members) {
           if (m.kind !== "FieldDecl") continue;
-          const ft = ctx.substType(m.type, env, null);
+          const ft = ctx.substType(m.type, env, ty, st.typeParams);
           const cf = desc.fields?.find((f) => f.name === m.name);
           if (cf !== undefined && !cf.omittedInC) {
             const fe = ensureEqFn(ctx, ft);
@@ -1254,7 +1254,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
             const checks: string[] = [];
             if (v.tuplePayload !== null) {
               v.tuplePayload.forEach((pt, fi) => {
-                const ft = ctx.substType(pt, env, null);
+                const ft = ctx.substType(pt, env, ty, en.typeParams);
                 const cf = vl.fields.find((f) => f.declIndex === fi);
                 if (cf !== undefined && !cf.omittedInC) {
                   const fe = ensureEqFn(ctx, ft);
@@ -1263,7 +1263,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
               });
             } else if (v.recordPayload !== null) {
               for (const rf of v.recordPayload) {
-                const ft = ctx.substType(rf.type, env, null);
+                const ft = ctx.substType(rf.type, env, ty, en.typeParams);
                 const cf = vl.fields.find((f) => f.name === rf.name);
                 if (cf !== undefined && !cf.omittedInC) {
                   const fe = ensureEqFn(ctx, ft);
@@ -1453,7 +1453,7 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       });
       for (const m of st.members) {
         if (m.kind !== "FieldDecl") continue;
-        const ft = ctx.substType(m.type, env, null);
+        const ft = ctx.substType(m.type, env, ty, st.typeParams);
         const cf = desc.fields?.find((f) => f.name === m.name);
         if (cf !== undefined && !cf.omittedInC) {
           const fo = ensureOrdFn(ctx, ft);
@@ -1479,7 +1479,7 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
           const cmps: string[] = [];
           if (v.tuplePayload !== null) {
             v.tuplePayload.forEach((pt, fi) => {
-              const ft = ctx.substType(pt, env, null);
+              const ft = ctx.substType(pt, env, ty, en.typeParams);
               const cf = vl.fields.find((f) => f.declIndex === fi);
               if (cf !== undefined && !cf.omittedInC) {
                 const fo = ensureOrdFn(ctx, ft);
@@ -1488,7 +1488,7 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
             });
           } else if (v.recordPayload !== null) {
             for (const rf of v.recordPayload) {
-              const ft = ctx.substType(rf.type, env, null);
+              const ft = ctx.substType(rf.type, env, ty, en.typeParams);
               const cf = vl.fields.find((f) => f.name === rf.name);
               if (cf !== undefined && !cf.omittedInC) {
                 const fo = ensureOrdFn(ctx, ft);
@@ -1607,7 +1607,7 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  ${desc.cTypeName} out = *p;`);
       for (const m of st.members) {
         if (m.kind !== "FieldDecl") continue;
-        const ft = ctx.substType(m.type, env, null);
+        const ft = ctx.substType(m.type, env, ty, st.typeParams);
         const cf = desc.fields?.find((f) => f.name === m.name);
         if (cf !== undefined && !cf.omittedInC && ctx.classifyDrop(ft) !== "none") {
           const fc = ensureCloneFn(ctx, ft);
@@ -1630,7 +1630,7 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
           const clones: string[] = [];
           if (v.tuplePayload !== null) {
             v.tuplePayload.forEach((pt, fi) => {
-              const ft = ctx.substType(pt, env, null);
+              const ft = ctx.substType(pt, env, ty, en.typeParams);
               const cf = vl.fields.find((f) => f.declIndex === fi);
               if (cf !== undefined && !cf.omittedInC && ctx.classifyDrop(ft) !== "none") {
                 const fc = ensureCloneFn(ctx, ft);
@@ -1639,7 +1639,7 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
             });
           } else if (v.recordPayload !== null) {
             for (const rf of v.recordPayload) {
-              const ft = ctx.substType(rf.type, env, null);
+              const ft = ctx.substType(rf.type, env, ty, en.typeParams);
               const cf = vl.fields.find((f) => f.name === rf.name);
               if (cf !== undefined && !cf.omittedInC && ctx.classifyDrop(ft) !== "none") {
                 const fc = ensureCloneFn(ctx, ft);
@@ -1773,7 +1773,7 @@ export function ensureDefaultFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  ${desc.cTypeName} out; memset(&out, 0, sizeof(out));`);
       for (const m of st.members) {
         if (m.kind !== "FieldDecl") continue;
-        const ft = ctx.substType(m.type, env, null);
+        const ft = ctx.substType(m.type, env, ty, st.typeParams);
         const cf = desc.fields?.find((f) => f.name === m.name);
         if (cf !== undefined && !cf.omittedInC) {
           const fd = ensureDefaultFn(ctx, ft);

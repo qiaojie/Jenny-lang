@@ -373,10 +373,10 @@ export function emitIrrefutablePatternBind(
         for (const fp of pat.record) {
           const declField = st.members.find((m) => m.kind === "FieldDecl" && m.name === fp.name);
           if (declField === undefined || declField.kind !== "FieldDecl") continue;
-          const ft = ctx.substType(declField.type, env, null);
+          const ft = ctx.substType(declField.type, env, ty, st.typeParams);
           const cf = desc.fields?.find((f) => f.name === fp.name);
           const fExpr = cf === undefined || cf.omittedInC
-            ? `((${ctx.lowerLayout(ft).cTypeName}){ 0u })`
+            ? `((${ctx.cTypeOf(ft)}){ 0u })`
             : `${tmp}.${cf.cFieldName}`;
           if (fp.pattern !== null) {
             emitIrrefutablePatternBind(ctx, fp.pattern, fExpr, ft, owning || fp.mode === "own", ownerStmtNode);
@@ -615,11 +615,11 @@ export function emitPatternTestAndBind(
             for (const fp of pat.record) {
               const df = st.members.find((m) => m.kind === "FieldDecl" && m.name === fp.name);
               if (df === undefined || df.kind !== "FieldDecl") continue;
-              const ft = ctx.substType(df.type, env, null);
+              const ft = ctx.substType(df.type, env, targetTy, st.typeParams);
               const cf = cDesc.fields?.find((f) => f.name === fp.name);
-              const fDesc = ctx.lowerLayout(ft);
+              const fCType = ctx.cTypeOf(ft);
               const fVar = ctx.nextTmp("__pdynf_");
-              ctx.emitLine(`${fDesc.cTypeName} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
+              ctx.emitLine(`${fCType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
               if (cf !== undefined && !cf.omittedInC) {
                 ctx.emitLine(`if (${matchVar}) { ${fVar} = ${ptrVar}->${cf.cFieldName}; }`);
               }
@@ -806,11 +806,11 @@ export function emitPatternTestAndBind(
         });
         if (pat.tuple !== null && vDecl.tuplePayload !== null) {
           pat.tuple.forEach((subPat, idx) => {
-            const ft = ctx.substType(vDecl.tuplePayload![idx]!, env, null);
-            const fDesc = ctx.lowerLayout(ft);
+            const ft = ctx.substType(vDecl.tuplePayload![idx]!, env, scrutTy, enumHit.enumDecl.typeParams);
+            const fCType = ctx.cTypeOf(ft);
             const cf = vl.fields.find((f) => f.declIndex === idx);
             const fVar = ctx.nextTmp("__pevt_");
-            ctx.emitLine(`${fDesc.cTypeName} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
+            ctx.emitLine(`${fCType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
             if (cf !== undefined && !cf.omittedInC) {
               ctx.emitLine(`if (${matchVar}) { ${fVar} = (${scrutExpr}).u.${vl.cVariantName}.${cf.cFieldName}; }`);
             }
@@ -822,11 +822,11 @@ export function emitPatternTestAndBind(
             if (rf === undefined) {
               throw new C99CodegenError("PAT_FIELD_MISSING", `枚举变体 \`${vDecl.name}\` 模式引用了不存在的字段 \`${fp.name}\``, fp.span);
             }
-            const ft = ctx.substType(rf.type, env, null);
-            const fDesc = ctx.lowerLayout(ft);
+            const ft = ctx.substType(rf.type, env, scrutTy, enumHit.enumDecl.typeParams);
+            const fCType = ctx.cTypeOf(ft);
             const cf = vl.fields.find((f) => f.name === fp.name);
             const fVar = ctx.nextTmp("__pevr_");
-            ctx.emitLine(`${fDesc.cTypeName} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
+            ctx.emitLine(`${fCType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
             if (cf !== undefined && !cf.omittedInC) {
               ctx.emitLine(`if (${matchVar}) { ${fVar} = (${scrutExpr}).u.${vl.cVariantName}.${cf.cFieldName}; }`);
             }
@@ -869,11 +869,11 @@ export function emitPatternTestAndBind(
           if (df === undefined || df.kind !== "FieldDecl") {
             throw new C99CodegenError("PAT_FIELD_MISSING", `结构体 \`${st.name}\` 模式引用了不存在的字段 \`${fp.name}\``, fp.span);
           }
-          const ft = ctx.substType(df.type, env, null);
-          const fDesc = ctx.lowerLayout(ft);
+          const ft = ctx.substType(df.type, env, scrutTy, st.typeParams);
+          const fCType = ctx.cTypeOf(ft);
           const cf = desc.fields?.find((f) => f.name === fp.name);
           const fVar = ctx.nextTmp("__pstr_");
-          ctx.emitLine(`${fDesc.cTypeName} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
+          ctx.emitLine(`${fCType} ${fVar}; memset(&${fVar}, 0, sizeof(${fVar}));`);
           if (cf !== undefined && !cf.omittedInC) {
             ctx.emitLine(`if (${matchVar}) { ${fVar} = (${scrutExpr}).${cf.cFieldName}; }`);
           }

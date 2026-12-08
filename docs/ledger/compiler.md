@@ -110,6 +110,7 @@
 | [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 开放 | 待排期（C99-3 全量差分前） |
 | [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
 | [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 待裁定 | 待用户裁定后统一口径并退役 `T20` |
+| [**D414**](#d414) | `verify` 与 `jrt` 尚未接入中立层具体关联类型投影归约器：`sizeof<Holder.Item>()` / `alignof<Holder.Item>()` 在基线经 `verify` 后被 `jrt` 静默退化到宿主 `Holder` 布局（如 `u8` 错算为 `24`），`typeid<Holder.Item>()` 已被 `E0344` 拒绝；按 Q1 选项 A 先在 `sema/type_id.ts` `evalLayout` 保留失败关闭守卫（`T21`），使 `verify` 对 `sizeof`/`alignof<具体投影>()` 临时报 `E0340`，待后续专单接入投影归约后放行 | `T-20261208-c99-p1a-lower` 第 0 步核对（R1⑤ / 决策单 Q1 选项 A） | verify/decl_check/decl_index.ts + backend/js/gen.ts + sema/type_id.ts | 🟡 Minor | 开放 | 待排期（专单让 `verify` 与 `jrt` 接入中立层关联投影归约后关闭并退役 `T21`） |
 
 ## 条目详情
 
@@ -1427,13 +1428,27 @@
 - **状态轨迹**：
   - 待裁定（⚪ 议题，2026-12-08 `agy-code` 随 `T-20261208-c99-p1a-lower` 第 0 步登记；`C99-P1a` 不改 `verify/`，暂以 `T20` 隔离后端聚合布局）
 
+### D414
+
+> **`verify` 与 `jrt` 尚未归约具体关联类型投影，`sizeof`/`alignof<Holder.Item>()` 暂以 `T21` 失败关闭报 `E0340`**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 第 0 步复核（R1⑤）与用户拍板决策单 [`T-20261208-c99-p1a-lower_Q1.md`](../orchestrator/batches/B-20261208-c99-p1a-lower/decisions/T-20261208-c99-p1a-lower_Q1.md)（选项 A）
+- **归属**：`compiler/src/verify/decl_check/decl_index.ts`（`:160`）、`compiler/src/backend/js/gen.ts`（`resolveTypeFull`）、`compiler/src/sema/type_id.ts`（`evalLayout`）
+- **运行违例**：否（已按 Q1 选项 A 通过 `T21` 转为编译期失败关闭 `E0340`，阻断基线 `jrt` 静默算错）
+- **现象**：`verify/decl_check/decl_index.ts:160` 的 `typeQueryContext.resolveType` 与 `backend/js/gen.ts` 只展开类型别名、不归约具体关联类型投影。对于 `trait Tr { type Item }; struct Holder { a: i64, b: i64, c: i64 }; impl Tr for Holder { type Item = u8 }`，基线 `jenny check` 放行 `sizeof<Holder.Item>()`，但 `jrt` 静默退化到宿主 `Holder` 得出 `24`（`C99` 得出 `1`），而 `typeid<Holder.Item>()` 在基线已报 `E0344`。按 Q1 选项 A，在共享中立层 `sema/type_id.ts#evalLayout` 对未归约关联投影直接返回 `null`（临时措施 `T21`），使 `verify` 对 `sizeof`/`alignof<Holder.Item>()` 临时报 `E0340`（`spec_corpus` / `library` / `benchmarks` 实测 0 命中），彻底阻断 `jrt` 静默错值
+- **复现**：`trait Tr { type Item }; struct Holder { a: i64, b: i64, c: i64 }; impl Tr for Holder { type Item = u8 }; fn f() -> usize { return sizeof<Holder.Item>() }` 在 `T21` 下 `verify` 报 `E0340`（见 `compiler/tests/c99/p1a_lower_tests.ts` 三条 `Holder.Item` 探针）
+- **修法 / 关闭条件**：另排专单（允许修改 `verify/` 与 `backend/js/`），将 `verify/decl_check/decl_index.ts:160` 与 `backend/js/gen.ts` 接入中立层 `sema/type_subst.ts` 的具体关联投影归约器，使 `sizeof`/`alignof`/`typeid<Holder.Item>()` 在 `verify`、`jrt`、`C99` 三处按 `u8` 统一求值并放行；同步退役临时措施 `T21` 后关闭本条
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `agy-code` 按决策单 Q1 选项 A 登记；以临时措施 `T21` 失败关闭阻断 `jrt` 静默算错）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
 
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
-| **T20** | `T-20261208-c99-p1a-lower` 第 0 步（R4） | `compiler/src/sema/type_id.ts`、`compiler/src/backend/lower/layout.ts`、`compiler/src/backend/c99/context.ts` | 新增 `TypeQueryContext.allowStackDynInAggregate?: boolean`（默认 `false`，仅 `c99`/`mono` 置 `true`），使聚合字段内的栈 `dyn` 降级为 2P `jn_dyn_t`，同时保持 `verify` 侧 `evalLayout` 零变化与顶层 `TypeDyn` 拒绝 | 让同一聚合类型（如 `struct Pair { d: dyn Show }`）在 `verify`（`sizeof<Pair>()` 报 `E0340`）与后端（`jn_dyn_t` 2P）存在双口径，因 `C99-P1a` 红线禁改 `verify/` 且 `D413` 尚未裁定 | `D413` 用户裁定并统一 `verify` 与后端布局口径后删除该开关及 `// TEMP(T20)` | `E0512-P2`、`W0203-P6`、`compiler/tests/c99/p1a_lower_tests.ts` | 在用（待 `IMPLEMENTING` 落码挂标 `// TEMP(T20)`） |
+| **T20** | `T-20261208-c99-p1a-lower` 第 0 步（R4） | `compiler/src/sema/type_id.ts`、`compiler/src/backend/lower/layout.ts`、`compiler/src/backend/c99/context.ts` | 新增 `TypeQueryContext.allowStackDynInAggregate?: boolean`（默认 `false`，仅 `c99`/`mono` 置 `true`），使聚合字段内的栈 `dyn` 降级为 2P `jn_dyn_t`，同时保持 `verify` 侧 `evalLayout` 零变化与顶层 `TypeDyn` 拒绝 | 让同一聚合类型（如 `struct Pair { d: dyn Show }`）在 `verify`（`sizeof<Pair>()` 报 `E0340`）与后端（`jn_dyn_t` 2P）存在双口径，因 `C99-P1a` 红线禁改 `verify/` 且 `D413` 尚未裁定 | `D413` 用户裁定并统一 `verify` 与后端布局口径后删除该开关及 `// TEMP(T20)` | `E0512-P2`、`W0203-P6`、`compiler/tests/c99/p1a_lower_tests.ts` | 在用（已挂标 `// TEMP(T20)`） |
+| **T21** | `T-20261208-c99-p1a-lower` 决策单 Q1（选项 A） | `compiler/src/sema/type_id.ts`（`evalLayout` `case "TypeName"` 顶部） | 对经 `ctx.resolveType` 后仍为未归约具体关联投影（`isConcreteAssocProj(t)`）的类型返回 `null` 失败关闭，使 `verify` 对 `sizeof`/`alignof<Holder.Item>()` 临时报 `E0340` 阻断 `jrt` 静默退化为宿主 `Holder` 布局 | 按 `R03 §2.2` 具体关联投影应得合法编译期布局，因 `C99-P1a` 红线禁改 `verify/` 与 `backend/js/`，先失败关闭防止 `jrt` 静默算错（24 vs 1） | `D414` 专单将 `verify` 与 `jrt` 接入中立层关联投影归约器后，确认三处按目标类型放行并移除 `// TEMP(T21)` 临时标注（保留防未归约兜底） | `compiler/tests/c99/p1a_lower_tests.ts`（`sizeof`/`alignof`/`typeid<Holder.Item>()` 三条探针） | 在用（已挂标 `// TEMP(T21)`） |
 
 _（已退役的 `T1`～`T19` 均已归档至 [`compiler_archive.md`](./compiler_archive.md#临时措施已退役)。）_
 

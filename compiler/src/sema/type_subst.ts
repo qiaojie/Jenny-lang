@@ -4,16 +4,28 @@
 // S2.6-1 从 verify/decl_check/type_utils.ts 完整迁出 7 个纯语义符号，零 verify/ 依赖。
 // ============================================================================
 
-import type {
-  ErrorSpec,
-  Expr,
-  ImplDecl,
-  TypeAliasDecl,
-  TypeExpr,
-  TypeName,
-  TypeParam,
+import {
+  lastTypeArgs,
+  moduleKeyOf,
+  type AssocTypeBinding,
+  type AssocTypeDecl,
+  type ErrorSpec,
+  type Expr,
+  type ImplDecl,
+  type ModuleFile,
+  type TraitDecl,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
+  type TypeParam,
 } from "../core/ast.ts";
-import { nomName } from "./type_names.ts";
+import {
+  expandAssocTypeBounds,
+  expandTraitSupertraits,
+  expandTypeParamConstraints,
+  type BoundAliasContext,
+} from "./bound_alias.ts";
+import { declKeyOfDecl, nomName } from "./type_names.ts";
 
 export function expandAliasWithMap(
   t: TypeExpr,
@@ -86,6 +98,11 @@ export function isConcreteAssocProj(t: TypeExpr): boolean {
 /** 投影归属 trait 解析器：给定形参声明与关联类型名，按唯一约束展开入口求唯一声明该关联类型的 trait 唯一名 */
 export type ProjTraitLookup = (tp: TypeParam, assocName: string) => string | undefined;
 
+export interface SubstTypeParamsOptions {
+  /** 是否同时代换 `TypeConstArg` 与 `TypeArray.lenExpr` 中的复合常量泛型表达式（默认 `false` 保 `verify`/`frontend` 逐字不变） */
+  readonly substConstArgs?: boolean;
+}
+
 export function replaceProjHead(
   t: TypeName,
   head: TypeExpr,
@@ -105,16 +122,55 @@ export function replaceProjHead(
   };
 }
 
+function substConstExprParams(
+  e: Expr,
+  params: readonly TypeParam[],
+  args: readonly TypeExpr[],
+  projTraitLookup?: ProjTraitLookup,
+  opts?: SubstTypeParamsOptions,
+): Expr {
+  switch (e.kind) {
+    case "IdentExpr": {
+      const ti = params.findIndex((p) => p.isConst && p.name === e.name);
+      if (ti >= 0 && args[ti] !== undefined) {
+        const arg = args[ti]!;
+        if (arg.kind === "TypeConstArg") return arg.expr;
+        if (arg.kind === "TypeName" && arg.path.length === 1 && (arg.segArgs[0]?.length ?? 0) === 0) {
+          return { kind: "IdentExpr", name: arg.path[0]!, span: arg.span };
+        }
+      }
+      return e;
+    }
+    case "UnaryExpr": {
+      const operand = substConstExprParams(e.operand, params, args, projTraitLookup, opts);
+      return operand === e.operand ? e : { ...e, operand };
+    }
+    case "BinaryExpr": {
+      const left = substConstExprParams(e.left, params, args, projTraitLookup, opts);
+      const right = substConstExprParams(e.right, params, args, projTraitLookup, opts);
+      return left === e.left && right === e.right ? e : { ...e, left, right };
+    }
+    case "TypeQueryExpr": {
+      const targetType = substTypeParamsStatic(e.targetType, params, args, projTraitLookup, opts);
+      return targetType === e.targetType ? e : { ...e, targetType };
+    }
+    default:
+      return e;
+  }
+}
+
 export function substTypeParamsStatic(
   t: TypeExpr,
   params: readonly TypeParam[],
   args: readonly TypeExpr[],
   projTraitLookup?: ProjTraitLookup,
+  opts?: SubstTypeParamsOptions,
 ): TypeExpr {
   if (params.length === 0 || args.length === 0) return t;
+  const subConst = opts?.substConstArgs === true;
   switch (t.kind) {
     case "TypeName": {
-      const subArgs = t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args, projTraitLookup)));
+      const subArgs = t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args, projTraitLookup, opts)));
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
         const ti = params.findIndex((p) => p.name === t.path[0]);
         if (ti >= 0 && args[ti] !== undefined) return args[ti];
@@ -131,26 +187,41 @@ export function substTypeParamsStatic(
         segArgs: subArgs,
       };
     }
+    case "TypeConstArg": {
+      if (!subConst) return t;
+      const nextExpr = substConstExprParams(t.expr, params, args, projTraitLookup, opts);
+      return nextExpr === t.expr ? t : { ...t, expr: nextExpr };
+    }
     case "TypeNullable":
-      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup) };
+      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup, opts) };
     case "TypeRef":
-      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup) };
+      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup, opts) };
     case "TypeArray": {
-      const elem = substTypeParamsStatic(t.elem, params, args, projTraitLookup);
-      const lenIdent = t.lenExpr?.kind === "IdentExpr" ? t.lenExpr.name : null;
+      const elem = substTypeParamsStatic(t.elem, params, args, projTraitLookup, opts);
+      if (subConst && t.lenExpr !== undefined) {
+        const nextLenExpr = substConstExprParams(t.lenExpr, params, args, projTraitLookup, opts);
+        if (nextLenExpr !== t.lenExpr) {
+          const litV = nextLenExpr.kind === "LiteralExpr" && nextLenExpr.litKind === "int" ? intLitValue(nextLenExpr.value) : null;
+          const litLen = litV !== null ? String(litV)
+            : nextLenExpr.kind === "LiteralExpr" ? nextLenExpr.value
+            : nextLenExpr.kind === "IdentExpr" ? nextLenExpr.name : t.len;
+          return { ...t, len: litLen, lenExpr: nextLenExpr, elem };
+        }
+        return { ...t, elem };
+      }
+      const lenIdent = t.lenExpr?.kind === "IdentExpr" ? t.lenExpr.name : (subConst && t.lenExpr === undefined ? t.len : null);
       if (lenIdent !== null) {
         const ti = params.findIndex((p) => p.isConst && p.name === lenIdent);
         const ca0 = ti >= 0 ? args[ti] : undefined;
         if (ca0?.kind === "TypeConstArg") {
-          // R3-B2：实参为另一常量形参名时 `len` 跟随新名（`N := M` 转发），否则 `compat` 比原文 `N`≠`M` 误拒
-          // S5b0（S5 设计 §3.2“还要一起修的三处”第 2 条）：整数字面量实参统一写成十进制串（`0x10` → `16`）
+          // 实参为另一常量形参名时 `len` 跟随新名（`N := M` 转发），整数字面量实参统一写成十进制串（`0x10` → `16`）
           const litV = ca0.expr.kind === "LiteralExpr" && ca0.expr.litKind === "int" ? intLitValue(ca0.expr.value) : null;
           const litLen = litV !== null ? String(litV)
             : ca0.expr.kind === "LiteralExpr" ? ca0.expr.value
             : ca0.expr.kind === "IdentExpr" ? ca0.expr.name : t.len;
           return { ...t, len: litLen, lenExpr: ca0.expr, elem };
         }
-        // R3-B2：`A<M>` 的 `M` 在类型实参位解析为 TypeName——常量形参名绑定同样要换名（否则 `h3` 的 `a.d` 保留 `[N]u8` 误拒）
+        // `A<M>` 的 `M` 在类型实参位解析为 TypeName——常量形参名绑定同样要换名
         if (ca0?.kind === "TypeName" && ca0.path.length === 1) {
           const idE: Expr = { kind: "IdentExpr", name: ca0.path[0]!, span: ca0.span } as Expr;
           return { ...t, len: ca0.path[0]!, lenExpr: idE, elem };
@@ -159,20 +230,85 @@ export function substTypeParamsStatic(
       return { ...t, elem };
     }
     case "TypeSlice":
-      return { ...t, elem: substTypeParamsStatic(t.elem, params, args, projTraitLookup) };
+      return { ...t, elem: substTypeParamsStatic(t.elem, params, args, projTraitLookup, opts) };
     case "TypeTuple":
-      return { ...t, items: t.items.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup)) };
+      return { ...t, items: t.items.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup, opts)) };
     case "TypeResult":
-      return { ...t, ok: substTypeParamsStatic(t.ok, params, args, projTraitLookup) };
+      return { ...t, ok: substTypeParamsStatic(t.ok, params, args, projTraitLookup, opts) };
     case "TypeFn":
-      // R9-M5：fn 类型形参位同样代入（`ap<T>(g: fn(T) -> usize, …)` 的 g 在 T := i32 下是 `fn(i32) -> usize`）
+      // fn 类型形参位同样代入（`ap<T>(g: fn(T) -> usize, …)` 的 g 在 T := i32 下是 `fn(i32) -> usize`）
       return {
         ...t,
-        params: t.params.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup)),
-        ret: t.ret !== null ? { ...t.ret, type: substTypeParamsStatic(t.ret.type, params, args, projTraitLookup) } : t.ret,
+        params: t.params.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup, opts)),
+        ret: t.ret !== null ? { ...t.ret, type: substTypeParamsStatic(t.ret.type, params, args, projTraitLookup, opts) } : t.ret,
       };
+    case "TypeDyn": {
+      if (!subConst) return t;
+      const target = substTypeParamsStatic(t.target, params, args, projTraitLookup, opts);
+      return target.kind === "TypeName" && target !== t.target ? { ...t, target } : t;
+    }
     default:
       return t;
+  }
+}
+
+/**
+ * 将 `Self` 与 `Self.Item` 替换为具体宿主类型 `selfTy`。
+ * 可选传入 `selfTraitKey` 时，对 `Self.Item` 在尚无 `projTrait` 时补写归属 trait 键；
+ * 不传第 3 参时行为与原 `gc_typeinfo.ts` 逐字一致。
+ */
+export function substSelfType(
+  t: TypeExpr,
+  selfTy: TypeExpr | null | undefined,
+  selfTraitKey?: string,
+): TypeExpr {
+  if (selfTy === null || selfTy === undefined) return t;
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.declKey === undefined && t.path.length === 1 && t.path[0] === "Self") {
+        return selfTy;
+      }
+      if (t.declKey === undefined && t.path.length >= 2 && t.path[0] === "Self" && selfTy.kind === "TypeName") {
+        const restArgs = t.segArgs.slice(1).map((sa) => sa.map((a) => substSelfType(a, selfTy, selfTraitKey)));
+        const nextTrait = t.projTrait ?? selfTraitKey;
+        return {
+          ...t,
+          path: [...selfTy.path, ...t.path.slice(1)],
+          segArgs: [...selfTy.segArgs, ...restArgs],
+          declKey: selfTy.declKey,
+          declSegs: selfTy.declKey !== undefined ? (selfTy.declSegs ?? selfTy.path.length) : undefined,
+          ...(nextTrait !== undefined ? { projTrait: nextTrait } : {}),
+        };
+      }
+      const nextArgs = t.segArgs.map((sa) => sa.map((a) => substSelfType(a, selfTy, selfTraitKey)));
+      return { ...t, segArgs: nextArgs };
+    }
+    case "TypeNullable":
+      return { ...t, inner: substSelfType(t.inner, selfTy, selfTraitKey) };
+    case "TypeRef":
+      return { ...t, inner: substSelfType(t.inner, selfTy, selfTraitKey) };
+    case "TypeArray":
+      return { ...t, elem: substSelfType(t.elem, selfTy, selfTraitKey) };
+    case "TypeSlice":
+      return { ...t, elem: substSelfType(t.elem, selfTy, selfTraitKey) };
+    case "TypeTuple":
+      return { ...t, items: t.items.map((x) => substSelfType(x, selfTy, selfTraitKey)) };
+    case "TypeResult":
+      return { ...t, ok: substSelfType(t.ok, selfTy, selfTraitKey) };
+    case "TypeFn":
+      return {
+        ...t,
+        params: t.params.map((p) => substSelfType(p, selfTy, selfTraitKey)),
+        ret: { ...t.ret, type: substSelfType(t.ret.type, selfTy, selfTraitKey) },
+      };
+    case "TypeDyn": {
+      const target = substSelfType(t.target, selfTy, selfTraitKey);
+      return target.kind === "TypeName" ? { ...t, target } : t;
+    }
+    case "TypeConstArg":
+      return t;
+    default:
+      throw new Error(`type_subst: 未知 TypeExpr ${(t as { kind?: string }).kind ?? "?"}（FC-2）`);
   }
 }
 
@@ -193,4 +329,704 @@ export function resolveImplTargetType(
   const raw: TypeExpr = d.forType ?? d.target;
   if (typeAliases.size === 0) return raw;
   return expandAliasWithMap(raw, typeAliases, new Set(), keyFn);
+}
+
+// ============================================================================
+// impl 目标头键、唯一 TypeExpr 级模式匹配器（设计卡 R3）与多跳具体关联投影归约器
+// ============================================================================
+
+/** 统一所有 `ImplDecl` 目标模式与接收者/虚表/关联类型索引的宿主头键。 */
+export function implTargetHeadKey(t: TypeExpr): string {
+  switch (t.kind) {
+    case "TypeName": return nomName(t);
+    case "TypeSlice": return t.mutable ? "mut []" : "[]";
+    case "TypeArray": return "[N]";
+    case "TypeTuple": return `tuple#${t.items.length}`;
+    case "TypeNullable": return "?";
+    case "TypeRef": return `ref:${t.ctor}`;
+    case "TypeFn": return "fn";
+    case "TypeDyn": return "dyn";
+    case "TypeResult": return "!";
+    case "TypeConstArg": return "#";
+  }
+}
+
+export interface MatchImplTargetOptions {
+  readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+  readonly evalConstInt?: (e: Expr) => number | null;
+  readonly targetPtrBytes?: 4 | 8;
+  readonly resolveType?: (t: TypeExpr) => TypeExpr;
+  /** 可选精确键比较器（供 mono 等外部传入规范化键时作非线性形参相等兜底） */
+  readonly keyOf?: (t: TypeExpr) => string;
+}
+
+function canonScalarForMatch(name: string, ptrBytes: 4 | 8): string {
+  if (name === "isize") return ptrBytes === 4 ? "i32" : "i64";
+  if (name === "usize") return ptrBytes === 4 ? "u32" : "u64";
+  return name;
+}
+
+function evalConstExprOrLit(e: Expr | undefined, fallbackText: string, evalConstInt?: (e: Expr) => number | null): number | null {
+  if (e !== undefined) {
+    if (evalConstInt !== undefined) {
+      const v = evalConstInt(e);
+      if (v !== null) return v;
+    }
+    if (e.kind === "LiteralExpr" && e.litKind === "int") {
+      const bv = intLitValue(e.value);
+      if (bv !== null) {
+        const n = Number(bv);
+        if (Number.isSafeInteger(n)) return n;
+      }
+    }
+  }
+  if (fallbackText !== "") {
+    const bv = intLitValue(fallbackText);
+    if (bv !== null) {
+      const n = Number(bv);
+      if (Number.isSafeInteger(n)) return n;
+    }
+  }
+  return null;
+}
+
+function structuralTypeEqForMatch(a0: TypeExpr, b0: TypeExpr, opts: MatchImplTargetOptions): boolean {
+  if (opts.keyOf !== undefined) {
+    try {
+      return opts.keyOf(a0) === opts.keyOf(b0);
+    } catch {
+      // 回落到结构比较
+    }
+  }
+  const ptrBytes = opts.targetPtrBytes ?? 8;
+  const expand = (x: TypeExpr): TypeExpr => {
+    let cur = x;
+    if (opts.resolveType !== undefined) cur = opts.resolveType(cur);
+    if (opts.typeAliases !== undefined && opts.typeAliases.size > 0) cur = expandAliasWithMap(cur, opts.typeAliases);
+    return cur;
+  };
+  const a = expand(a0);
+  const b = expand(b0);
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "TypeName": {
+      const bn = b as TypeName;
+      if (canonScalarForMatch(nomName(a), ptrBytes) !== canonScalarForMatch(nomName(bn), ptrBytes)) return false;
+      const aa = lastTypeArgs(a);
+      const ba = lastTypeArgs(bn);
+      if (aa.length !== ba.length) return false;
+      return aa.every((x, i) => structuralTypeEqForMatch(x, ba[i]!, opts));
+    }
+    case "TypeConstArg": {
+      const bc = b as Extract<TypeExpr, { kind: "TypeConstArg" }>;
+      const av = evalConstExprOrLit(a.expr, "", opts.evalConstInt);
+      const bv = evalConstExprOrLit(bc.expr, "", opts.evalConstInt);
+      if (av !== null && bv !== null) return av === bv;
+      if (a.expr.kind === "IdentExpr" && bc.expr.kind === "IdentExpr") return a.expr.name === bc.expr.name;
+      return false;
+    }
+    case "TypeNullable":
+      return structuralTypeEqForMatch(a.inner, (b as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, opts);
+    case "TypeRef": {
+      const br = b as Extract<TypeExpr, { kind: "TypeRef" }>;
+      return a.ctor === br.ctor && a.params.join(",") === br.params.join(",") && structuralTypeEqForMatch(a.inner, br.inner, opts);
+    }
+    case "TypeArray": {
+      const ba = b as Extract<TypeExpr, { kind: "TypeArray" }>;
+      const av = evalConstExprOrLit(a.lenExpr, a.len, opts.evalConstInt);
+      const bv = evalConstExprOrLit(ba.lenExpr, ba.len, opts.evalConstInt);
+      const lenEq = av !== null && bv !== null ? av === bv : a.len === ba.len;
+      return lenEq && structuralTypeEqForMatch(a.elem, ba.elem, opts);
+    }
+    case "TypeSlice": {
+      const bs = b as Extract<TypeExpr, { kind: "TypeSlice" }>;
+      return a.mutable === bs.mutable && structuralTypeEqForMatch(a.elem, bs.elem, opts);
+    }
+    case "TypeTuple": {
+      const bt = b as Extract<TypeExpr, { kind: "TypeTuple" }>;
+      return a.items.length === bt.items.length && a.items.every((x, i) => structuralTypeEqForMatch(x, bt.items[i]!, opts));
+    }
+    case "TypeResult":
+      return structuralTypeEqForMatch(a.ok, (b as Extract<TypeExpr, { kind: "TypeResult" }>).ok, opts);
+    case "TypeFn": {
+      const bf = b as Extract<TypeExpr, { kind: "TypeFn" }>;
+      return a.params.length === bf.params.length &&
+        a.params.every((x, i) => structuralTypeEqForMatch(x, bf.params[i]!, opts)) &&
+        structuralTypeEqForMatch(a.ret.type, bf.ret.type, opts);
+    }
+    case "TypeDyn": {
+      const bd = b as Extract<TypeExpr, { kind: "TypeDyn" }>;
+      return a.mode === bd.mode && nomName(a.target) === nomName(bd.target);
+    }
+  }
+}
+
+/**
+ * 中立层唯一 `TypeExpr` 级 `impl` 目标模式单向匹配器（设计卡 R3，供 `AssocTypeIndex` 与 `lower/mono.ts` 共用）。
+ * 与 `core/types.ts#matchCorePattern` 保持一致：`isize`/`usize` 按 `targetPtrBytes` 等价、`TypeSlice` 严格区分 `mutable`、
+ * `TypeArray`/`TypeConstArg` 按 `evalConstInt` 比较并校验非线性同名形参相等。
+ */
+export function matchImplTargetPattern(
+  pattern: TypeExpr,
+  actual: TypeExpr,
+  tpNames: ReadonlySet<string>,
+  out: Map<string, TypeExpr>,
+  opts: MatchImplTargetOptions = {},
+): boolean {
+  const ptrBytes = opts.targetPtrBytes ?? 8;
+  const isPatVar =
+    pattern.kind === "TypeName" &&
+    pattern.path.length === 1 &&
+    (pattern.segArgs[0]?.length ?? 0) === 0 &&
+    tpNames.has(pattern.path[0]!);
+  const expandActual = (x: TypeExpr): TypeExpr => {
+    let cur = x;
+    if (opts.resolveType !== undefined) cur = opts.resolveType(cur);
+    if (opts.typeAliases !== undefined && opts.typeAliases.size > 0) cur = expandAliasWithMap(cur, opts.typeAliases);
+    return cur;
+  };
+  const a = expandActual(actual);
+  if (isPatVar) {
+    const varName = (pattern as TypeName).path[0]!;
+    const prev = out.get(varName);
+    if (prev !== undefined) return structuralTypeEqForMatch(prev, a, opts);
+    out.set(varName, a);
+    return true;
+  }
+  const p = opts.typeAliases !== undefined && opts.typeAliases.size > 0
+    ? expandAliasWithMap(pattern, opts.typeAliases)
+    : pattern;
+  if (p.kind === "TypeName" && p.path.length === 1 && (p.segArgs[0]?.length ?? 0) === 0 && tpNames.has(p.path[0]!)) {
+    const varName = p.path[0]!;
+    const prev = out.get(varName);
+    if (prev !== undefined) return structuralTypeEqForMatch(prev, a, opts);
+    out.set(varName, a);
+    return true;
+  }
+  if (p.kind !== a.kind) return false;
+  switch (p.kind) {
+    case "TypeName": {
+      const aName = a as TypeName;
+      if (canonScalarForMatch(nomName(p), ptrBytes) !== canonScalarForMatch(nomName(aName), ptrBytes)) return false;
+      const pArgs = lastTypeArgs(p);
+      const aArgs = lastTypeArgs(aName);
+      if (pArgs.length !== aArgs.length) return false;
+      for (let i = 0; i < pArgs.length; i += 1) {
+        if (!matchImplTargetPattern(pArgs[i]!, aArgs[i]!, tpNames, out, opts)) return false;
+      }
+      return true;
+    }
+    case "TypeConstArg": {
+      const aConst = a as Extract<TypeExpr, { kind: "TypeConstArg" }>;
+      if (p.expr.kind === "IdentExpr" && tpNames.has(p.expr.name)) {
+        const varName = p.expr.name;
+        const prev = out.get(varName);
+        if (prev !== undefined) return structuralTypeEqForMatch(prev, aConst, opts);
+        out.set(varName, aConst);
+        return true;
+      }
+      return structuralTypeEqForMatch(p, aConst, opts);
+    }
+    case "TypeNullable":
+      return matchImplTargetPattern(p.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, tpNames, out, opts);
+    case "TypeRef": {
+      const aRef = a as Extract<TypeExpr, { kind: "TypeRef" }>;
+      return p.ctor === aRef.ctor && matchImplTargetPattern(p.inner, aRef.inner, tpNames, out, opts);
+    }
+    case "TypeArray": {
+      const aArr = a as Extract<TypeExpr, { kind: "TypeArray" }>;
+      const pLenIdent = p.lenExpr?.kind === "IdentExpr" ? p.lenExpr.name : (tpNames.has(p.len) ? p.len : null);
+      const aLenVal = evalConstExprOrLit(aArr.lenExpr, aArr.len, opts.evalConstInt);
+      if (pLenIdent !== null && tpNames.has(pLenIdent)) {
+        const boundExpr: Expr | null = aLenVal !== null
+          ? { kind: "LiteralExpr", litKind: "int", value: String(aLenVal), span: aArr.span }
+          : (aArr.lenExpr ?? (aArr.len !== "" ? { kind: "LiteralExpr", litKind: "int", value: aArr.len, span: aArr.span } : null));
+        if (boundExpr === null) return false;
+        const boundArg: TypeExpr = { kind: "TypeConstArg", expr: boundExpr, span: aArr.span };
+        const prev = out.get(pLenIdent);
+        if (prev !== undefined) {
+          if (!structuralTypeEqForMatch(prev, boundArg, opts)) return false;
+        } else {
+          out.set(pLenIdent, boundArg);
+        }
+      } else {
+        const pLenVal = evalConstExprOrLit(p.lenExpr, p.len, opts.evalConstInt);
+        if (pLenVal !== null && aLenVal !== null) {
+          if (pLenVal !== aLenVal) return false;
+        } else if (p.len !== aArr.len) {
+          return false;
+        }
+      }
+      return matchImplTargetPattern(p.elem, aArr.elem, tpNames, out, opts);
+    }
+    case "TypeSlice": {
+      const aSl = a as Extract<TypeExpr, { kind: "TypeSlice" }>;
+      return p.mutable === aSl.mutable && matchImplTargetPattern(p.elem, aSl.elem, tpNames, out, opts);
+    }
+    case "TypeTuple": {
+      const aTup = a as Extract<TypeExpr, { kind: "TypeTuple" }>;
+      if (p.items.length !== aTup.items.length) return false;
+      return p.items.every((it, idx) => matchImplTargetPattern(it, aTup.items[idx]!, tpNames, out, opts));
+    }
+    case "TypeResult":
+      return matchImplTargetPattern(p.ok, (a as Extract<TypeExpr, { kind: "TypeResult" }>).ok, tpNames, out, opts);
+    case "TypeFn": {
+      const aFn = a as Extract<TypeExpr, { kind: "TypeFn" }>;
+      if (p.params.length !== aFn.params.length) return false;
+      return p.params.every((pp, idx) => matchImplTargetPattern(pp, aFn.params[idx]!, tpNames, out, opts)) &&
+        matchImplTargetPattern(p.ret.type, aFn.ret.type, tpNames, out, opts);
+    }
+    case "TypeDyn": {
+      const aDyn = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
+      return p.mode === aDyn.mode && nomName(p.target) === nomName(aDyn.target);
+    }
+  }
+}
+
+export interface PickMatchingImplOptions extends MatchImplTargetOptions {
+  /** 为 `true` 时找不到匹配返回 `undefined`，不做单候选盲回退（默认 `false` 兼容仅一候选且无 concreteHost 场景） */
+  readonly strictMatch?: boolean;
+}
+
+/**
+ * 统一从候选 `ImplDecl` 列表中选出最匹配 `concreteHost` 的一项：
+ * 精确具体特化（无泛型形参）优先于泛化模板。
+ */
+export function pickMatchingImplDecl<T extends { readonly impl: ImplDecl }>(
+  list: readonly T[],
+  concreteHost: TypeExpr | null,
+  opts: PickMatchingImplOptions = {},
+): T | undefined {
+  if (list.length === 0) return undefined;
+  if (concreteHost === null) return list[0];
+  const resolveTarget = (impl: ImplDecl): TypeExpr =>
+    opts.typeAliases !== undefined && opts.typeAliases.size > 0
+      ? resolveImplTargetType(impl, opts.typeAliases)
+      : (impl.forType ?? impl.target);
+  // 1. 优先精确具体特化（无泛型形参）
+  const emptyVars: ReadonlySet<string> = new Set();
+  for (const cand of list) {
+    if (cand.impl.typeParams.length > 0) continue;
+    if (matchImplTargetPattern(resolveTarget(cand.impl), concreteHost, emptyVars, new Map(), opts)) {
+      return cand;
+    }
+  }
+  // 2. 次选结构合一的泛型 impl
+  for (const cand of list) {
+    if (cand.impl.typeParams.length === 0) continue;
+    const tpNames = new Set(cand.impl.typeParams.map((tp) => tp.name));
+    if (matchImplTargetPattern(resolveTarget(cand.impl), concreteHost, tpNames, new Map(), opts)) {
+      return cand;
+    }
+  }
+  return opts.strictMatch === true ? undefined : (list.length === 1 ? list[0] : list[0]);
+}
+
+/** 失败关闭异常：具体关联类型投影无法归约（缺失 impl、多 trait 歧义或超跳数/成环），严禁静默退化宿主 */
+export class AssocProjUnresolvedError extends Error {
+  readonly code = "ASSOC_PROJ_UNRESOLVED";
+  constructor(message: string) {
+    super(message);
+    this.name = "AssocProjUnresolvedError";
+  }
+}
+
+export interface AssocBindingEntry {
+  readonly traitKey: string;
+  readonly impl: ImplDecl;
+  readonly targetPattern: TypeExpr;
+  readonly tpNames: ReadonlySet<string>;
+  readonly binding: AssocTypeBinding;
+  readonly hasImplBody: boolean;
+}
+
+export interface AssocTypeIndex {
+  /** `${implTargetHeadKey(target)}::${assocName}` → 去重后的候选列表（泛化裸形参 impl 存于 `*::${assocName}`） */
+  readonly byHeadAndAssoc: ReadonlyMap<string, readonly AssocBindingEntry[]>;
+}
+
+function normPatternKey(t: TypeExpr, tpIdxMap: ReadonlyMap<string, number>): string {
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && tpIdxMap.has(t.path[0]!)) {
+        return `$${tpIdxMap.get(t.path[0]!)!}`;
+      }
+      const args = lastTypeArgs(t);
+      const base = nomName(t);
+      return args.length === 0 ? base : `${base}<${args.map((a) => normPatternKey(a, tpIdxMap)).join(",")}>`;
+    }
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${normPatternKey(t.elem, tpIdxMap)}`;
+    case "TypeArray": {
+      const lenStr = tpIdxMap.has(t.len) ? `$${tpIdxMap.get(t.len)!}` : t.len;
+      return `[${lenStr}]${normPatternKey(t.elem, tpIdxMap)}`;
+    }
+    case "TypeTuple": return `(${t.items.map((x) => normPatternKey(x, tpIdxMap)).join(",")})`;
+    case "TypeNullable": return `(${normPatternKey(t.inner, tpIdxMap)})?`;
+    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${normPatternKey(t.inner, tpIdxMap)}`;
+    case "TypeDyn": return `${t.mode ?? ""} dyn ${nomName(t.target)}`;
+    case "TypeResult": return `${normPatternKey(t.ok, tpIdxMap)}!`;
+    case "TypeFn": return `fn(${t.params.map((p) => normPatternKey(p, tpIdxMap)).join(",")})->${normPatternKey(t.ret.type, tpIdxMap)}`;
+    case "TypeConstArg": {
+      if (t.expr.kind === "LiteralExpr") return `#${t.expr.value}`;
+      if (t.expr.kind === "IdentExpr" && tpIdxMap.has(t.expr.name)) return `#$${tpIdxMap.get(t.expr.name)!}`;
+      return `#${t.expr.kind === "IdentExpr" ? t.expr.name : t.expr.kind}`;
+    }
+  }
+}
+
+/**
+ * 构建去重后的关联类型绑定索引（配对 `.jni`/`.jn` 同源 impl 按 `(traitKey, normalizedTargetPatternKey, assocName)` 去重，
+ * 优先保留含 `.jn` 实现体者，绝不误合并不同 trait 或不同特化目标）。
+ */
+export function buildAssocTypeIndex(
+  files: readonly ModuleFile[],
+  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
+): AssocTypeIndex {
+  const byHeadAndAssoc = new Map<string, AssocBindingEntry[]>();
+  const dedupIndex = new Map<string, { readonly bucket: AssocBindingEntry[]; readonly idx: number }>();
+
+  for (const file of files) {
+    const isImplFile = !file.span.file.endsWith(".jni");
+    for (const item of file.items) {
+      if (item.kind !== "ImplDecl" || item.forType === null) continue;
+      const traitKey = nomName(item.target);
+      const targetPattern = resolveImplTargetType(item, typeAliases);
+      const tpNames = new Set(item.typeParams.map((tp) => tp.name));
+      const tpIdxMap = new Map<string, number>();
+      item.typeParams.forEach((tp, idx) => tpIdxMap.set(tp.name, idx));
+      const isBlanket =
+        targetPattern.kind === "TypeName" &&
+        targetPattern.path.length === 1 &&
+        (targetPattern.segArgs[0]?.length ?? 0) === 0 &&
+        tpNames.has(targetPattern.path[0]!);
+      const headKey = isBlanket ? "*" : implTargetHeadKey(targetPattern);
+      const patKey = normPatternKey(targetPattern, tpIdxMap);
+      const hasBody = isImplFile || item.members.some((m) => m.kind === "FnDecl" && m.body !== null);
+
+      for (const m of item.members) {
+        if (m.kind !== "AssocTypeBinding") continue;
+        const bucketKey = `${headKey}::${m.name}`;
+        let bucket = byHeadAndAssoc.get(bucketKey);
+        if (bucket === undefined) {
+          bucket = [];
+          byHeadAndAssoc.set(bucketKey, bucket);
+        }
+        const entry: AssocBindingEntry = {
+          traitKey,
+          impl: item,
+          targetPattern,
+          tpNames,
+          binding: m,
+          hasImplBody: hasBody,
+        };
+        const dedupKey = `${traitKey}::${patKey}::${m.name}`;
+        const prev = dedupIndex.get(dedupKey);
+        if (prev !== undefined) {
+          // 同源 `.jni`/`.jn` 配对去重：优先保留带 `.jn` 实现体的一份
+          if (hasBody && !prev.bucket[prev.idx]!.hasImplBody) {
+            prev.bucket[prev.idx] = entry;
+          }
+          continue;
+        }
+        dedupIndex.set(dedupKey, { bucket, idx: bucket.length });
+        bucket.push(entry);
+      }
+    }
+  }
+  return { byHeadAndAssoc };
+}
+
+/** 收集文件列表中的 TraitDecl 映射（同时按唯一键 `declKeyOfDecl` 与短名索引，兼容跨模块 `declKey`）。 */
+export function buildTraitDeclMap(files: readonly ModuleFile[]): ReadonlyMap<string, TraitDecl> {
+  const map = new Map<string, TraitDecl>();
+  for (const file of files) {
+    const mk = moduleKeyOf(file);
+    for (const item of file.items) {
+      if (item.kind !== "TraitDecl") continue;
+      const key = declKeyOfDecl(mk, item.name);
+      if (!map.has(key) || !file.span.file.endsWith(".jni")) {
+        map.set(key, item);
+      }
+      if (!map.has(item.name)) {
+        map.set(item.name, item);
+      }
+    }
+  }
+  return map;
+}
+
+/** 查找某个 trait（及其经 `bound_alias.ts` 展开的超 trait 闭包）中声明 `assocName` 的唯一 trait 键。 */
+export function findAssocTraitForTrait(
+  traitKey: string,
+  assocName: string,
+  traits: ReadonlyMap<string, TraitDecl>,
+  boundAliasCtx: BoundAliasContext,
+  seen: Set<string> = new Set(),
+): string | undefined {
+  if (seen.has(traitKey)) return undefined;
+  seen.add(traitKey);
+  const tr = traits.get(traitKey);
+  if (tr === undefined) return undefined;
+  const direct = tr.members.some((m) => m.kind === "AssocTypeDecl" && m.name === assocName);
+  if (direct) return traitKey;
+  const supers = expandTraitSupertraits(tr, boundAliasCtx);
+  const found = new Set<string>();
+  for (const st of supers.traits) {
+    const hit = findAssocTraitForTrait(st.key, assocName, traits, boundAliasCtx, new Set(seen));
+    if (hit !== undefined) found.add(hit);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/** 构造中立层唯一 `ProjTraitLookup`：通过 `bound_alias.ts` 展开 `TypeParam` 约束并消歧关联类型归属 trait。 */
+export function makeProjTraitLookup(
+  traits: ReadonlyMap<string, TraitDecl>,
+  boundAliasCtx: BoundAliasContext,
+): ProjTraitLookup {
+  return (tp: TypeParam, assocName: string): string | undefined => {
+    const exp = expandTypeParamConstraints(tp, boundAliasCtx);
+    const hits = new Set<string>();
+    for (const tb of exp.traits) {
+      const hit = findAssocTraitForTrait(tb.key, assocName, traits, boundAliasCtx);
+      if (hit !== undefined) hits.add(hit);
+    }
+    return hits.size === 1 ? [...hits][0] : undefined;
+  };
+}
+
+function findNextHopTrait(
+  prevTraitKey: string,
+  prevAssocName: string,
+  nextAssocName: string,
+  traits: ReadonlyMap<string, TraitDecl>,
+  boundAliasCtx: BoundAliasContext,
+): string | undefined {
+  const tr = traits.get(prevTraitKey);
+  if (tr === undefined) return undefined;
+  const assocDecl = tr.members.find(
+    (m): m is AssocTypeDecl => m.kind === "AssocTypeDecl" && m.name === prevAssocName,
+  );
+  if (assocDecl === undefined) return undefined;
+  const bounds = expandAssocTypeBounds(assocDecl, boundAliasCtx);
+  const hits = new Set<string>();
+  for (const b of bounds.traits) {
+    const hit = findAssocTraitForTrait(b.key, nextAssocName, traits, boundAliasCtx);
+    if (hit !== undefined) hits.add(hit);
+  }
+  return hits.size === 1 ? [...hits][0] : undefined;
+}
+
+function traitKeyMatchesFilter(
+  candTraitKey: string,
+  wantTraitKey: string,
+  traits: ReadonlyMap<string, TraitDecl>,
+  boundAliasCtx: BoundAliasContext,
+): boolean {
+  if (candTraitKey === wantTraitKey) return true;
+  const checkSuper = (subKey: string, targetKey: string, seen: Set<string>): boolean => {
+    if (seen.has(subKey)) return false;
+    seen.add(subKey);
+    const tr = traits.get(subKey);
+    if (tr === undefined) return false;
+    for (const st of expandTraitSupertraits(tr, boundAliasCtx).traits) {
+      if (st.key === targetKey || checkSuper(st.key, targetKey, seen)) return true;
+    }
+    return false;
+  };
+  return checkSuper(candTraitKey, wantTraitKey, new Set()) || checkSuper(wantTraitKey, candTraitKey, new Set());
+}
+
+export interface AssocReduceContext {
+  readonly assocIndex: AssocTypeIndex;
+  readonly traits: ReadonlyMap<string, TraitDecl>;
+  readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly boundAliasCtx: BoundAliasContext;
+  readonly projTraitLookup: ProjTraitLookup;
+  readonly evalConstInt?: (e: Expr) => number | null;
+  readonly targetPtrBytes?: 4 | 8;
+}
+
+const MAX_ASSOC_DEPTH = 32;
+
+function assocProjKey(t: TypeName): string {
+  return `${t.declKey ?? ""}:${t.path.join(".")}<${t.segArgs.map((sa) => sa.length).join(",")}>@${t.projTrait ?? ""}`;
+}
+
+/**
+ * 尝试将单个具体关联类型投影（含多跳如 `Root.N2.N3`）沿 `AssocTypeIndex` 完整归约。
+ * 任一跳找不到唯一匹配或命中环/超限时返回 `null`（由调用方决定失败关闭）。
+ */
+export function tryResolveConcreteAssocProj(
+  t: TypeName,
+  ctx: AssocReduceContext,
+  seen: Set<string> = new Set(),
+  depth = 0,
+): TypeExpr | null {
+  if (!isConcreteAssocProj(t) || depth >= MAX_ASSOC_DEPTH) return null;
+  const key = assocProjKey(t);
+  if (seen.has(key)) return null;
+  const nextSeen = new Set(seen);
+  nextSeen.add(key);
+
+  const declSegs = t.declSegs!;
+  let cur: TypeExpr = {
+    ...t,
+    path: t.path.slice(0, declSegs),
+    segArgs: t.segArgs.slice(0, declSegs),
+    declKey: t.declKey,
+    declSegs,
+    projTrait: undefined,
+  };
+  const assocSegs = t.path.slice(declSegs);
+  let curTraitKey: string | undefined = t.projTrait;
+  let prevDeclaringTrait: string | undefined = undefined;
+  const matchOpts: MatchImplTargetOptions = {
+    typeAliases: ctx.typeAliases,
+    evalConstInt: ctx.evalConstInt,
+    targetPtrBytes: ctx.targetPtrBytes,
+  };
+
+  for (let i = 0; i < assocSegs.length; i += 1) {
+    const assocName = assocSegs[i]!;
+    cur = reduceTypeWithAssocInternal(cur, ctx, false, nextSeen, depth + 1);
+    if (i > 0 && curTraitKey === undefined && prevDeclaringTrait !== undefined) {
+      curTraitKey = findNextHopTrait(prevDeclaringTrait, assocSegs[i - 1]!, assocName, ctx.traits, ctx.boundAliasCtx);
+    }
+    const headKey = implTargetHeadKey(cur);
+    const directCands = ctx.assocIndex.byHeadAndAssoc.get(`${headKey}::${assocName}`) ?? [];
+    const blanketCands = headKey === "*" ? [] : (ctx.assocIndex.byHeadAndAssoc.get(`*::${assocName}`) ?? []);
+    let cands: readonly AssocBindingEntry[] = [...directCands, ...blanketCands];
+    if (curTraitKey !== undefined) {
+      const filtered = cands.filter((c) => traitKeyMatchesFilter(c.traitKey, curTraitKey!, ctx.traits, ctx.boundAliasCtx));
+      if (filtered.length > 0) cands = filtered;
+      else return null;
+    }
+
+    const matched: { readonly entry: AssocBindingEntry; readonly env: Map<string, TypeExpr> }[] = [];
+    for (const c of cands) {
+      const env = new Map<string, TypeExpr>();
+      if (matchImplTargetPattern(c.targetPattern, cur, c.tpNames, env, matchOpts)) {
+        matched.push({ entry: c, env });
+      }
+    }
+    if (matched.length === 0) return null;
+
+    // 精确具体特化（无泛型形参）优先于泛化 impl
+    const exactMatched = matched.filter((m) => m.entry.impl.typeParams.length === 0);
+    const chosenList = exactMatched.length > 0 ? exactMatched : matched;
+    if (chosenList.length !== 1) return null;
+
+    const chosen = chosenList[0]!;
+    const implArgs = chosen.entry.impl.typeParams.map((tp) => chosen.env.get(tp.name) ?? ({
+      kind: "TypeName",
+      path: [tp.name],
+      segArgs: [[]],
+      span: tp.span,
+    } as TypeExpr));
+    let rhs: TypeExpr = substSelfType(chosen.entry.binding.bound, cur, chosen.entry.traitKey);
+    if (chosen.entry.impl.typeParams.length > 0) {
+      rhs = substTypeParamsStatic(rhs, chosen.entry.impl.typeParams, implArgs, ctx.projTraitLookup, { substConstArgs: true });
+    }
+    rhs = reduceTypeWithAssocInternal(rhs, ctx, false, nextSeen, depth + 1);
+    prevDeclaringTrait = chosen.entry.traitKey;
+    curTraitKey = undefined;
+    cur = rhs;
+  }
+
+  return cur;
+}
+
+function reduceTypeWithAssocInternal(
+  raw: TypeExpr,
+  ctx: AssocReduceContext,
+  strict: boolean,
+  seen: Set<string>,
+  depth: number,
+): TypeExpr {
+  if (depth >= MAX_ASSOC_DEPTH) {
+    if (strict && isConcreteAssocProj(raw)) {
+      throw new AssocProjUnresolvedError(`具体关联类型投影归约超跳数上限（${MAX_ASSOC_DEPTH}）：${(raw as TypeName).path.join(".")}`);
+    }
+    return raw;
+  }
+  switch (raw.kind) {
+    case "TypeName": {
+      const nextSegArgs = raw.segArgs.map((sa) =>
+        sa.map((a) => reduceTypeWithAssocInternal(a, ctx, strict, seen, depth + 1)),
+      );
+      const changedArgs = nextSegArgs.some((sa, i) => sa.some((a, j) => a !== raw.segArgs[i]![j]));
+      const t: TypeName = changedArgs ? { ...raw, segArgs: nextSegArgs } : raw;
+
+      if (isConcreteAssocProj(t)) {
+        const resolved = tryResolveConcreteAssocProj(t, ctx, seen, depth);
+        if (resolved === null) {
+          if (strict) {
+            throw new AssocProjUnresolvedError(
+              `无法解析具体关联类型投影 \`${t.path.join(".")}\`${t.projTrait !== undefined ? `（trait=${t.projTrait}）` : ""}`,
+            );
+          }
+          return t;
+        }
+        const nextSeen = new Set(seen);
+        nextSeen.add(assocProjKey(t));
+        return reduceTypeWithAssocInternal(resolved, ctx, strict, nextSeen, depth + 1);
+      }
+
+      if (ctx.typeAliases.size > 0) {
+        const expanded = expandAliasWithMap(t, ctx.typeAliases);
+        if (expanded !== t) {
+          return reduceTypeWithAssocInternal(expanded, ctx, strict, seen, depth + 1);
+        }
+      }
+      return t;
+    }
+    case "TypeNullable": {
+      const inner = reduceTypeWithAssocInternal(raw.inner, ctx, strict, seen, depth + 1);
+      return inner === raw.inner ? raw : { ...raw, inner };
+    }
+    case "TypeRef": {
+      const inner = reduceTypeWithAssocInternal(raw.inner, ctx, strict, seen, depth + 1);
+      return inner === raw.inner ? raw : { ...raw, inner };
+    }
+    case "TypeArray": {
+      const elem = reduceTypeWithAssocInternal(raw.elem, ctx, strict, seen, depth + 1);
+      return elem === raw.elem ? raw : { ...raw, elem };
+    }
+    case "TypeSlice": {
+      const elem = reduceTypeWithAssocInternal(raw.elem, ctx, strict, seen, depth + 1);
+      return elem === raw.elem ? raw : { ...raw, elem };
+    }
+    case "TypeTuple": {
+      const items = raw.items.map((x) => reduceTypeWithAssocInternal(x, ctx, strict, seen, depth + 1));
+      return items.every((x, i) => x === raw.items[i]) ? raw : { ...raw, items };
+    }
+    case "TypeResult": {
+      const ok = reduceTypeWithAssocInternal(raw.ok, ctx, strict, seen, depth + 1);
+      return ok === raw.ok ? raw : { ...raw, ok };
+    }
+    case "TypeFn": {
+      const params = raw.params.map((p) => reduceTypeWithAssocInternal(p, ctx, strict, seen, depth + 1));
+      const retTy = reduceTypeWithAssocInternal(raw.ret.type, ctx, strict, seen, depth + 1);
+      const sameParams = params.every((p, i) => p === raw.params[i]);
+      return sameParams && retTy === raw.ret.type ? raw : { ...raw, params, ret: { ...raw.ret, type: retTy } };
+    }
+    case "TypeDyn": {
+      const target = reduceTypeWithAssocInternal(raw.target, ctx, strict, seen, depth + 1);
+      return target === raw.target || target.kind !== "TypeName" ? raw : { ...raw, target };
+    }
+    case "TypeConstArg":
+      return raw;
+  }
+}
+
+/**
+ * 统一递归展开别名并归约全部多跳具体关联类型投影至不动点。
+ * `strict: true`（默认）时任何残留的 `isConcreteAssocProj` 必抛 `AssocProjUnresolvedError`（FC-1），严禁静默退化宿主。
+ */
+export function reduceTypeWithAssoc(
+  raw: TypeExpr,
+  ctx: AssocReduceContext,
+  opts?: { readonly strict?: boolean },
+): TypeExpr {
+  return reduceTypeWithAssocInternal(raw, ctx, opts?.strict ?? true, new Set(), 0);
 }

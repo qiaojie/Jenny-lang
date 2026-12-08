@@ -3,20 +3,35 @@
 // 规范依据：docs/design/specs/reference/03_traits_and_generics.md §2.2、§3.2、§4.1
 // ============================================================================
 
-import { nomName } from "./type_names.ts";
-import type {
-  EnumDecl,
-  ErrorDecl,
-  Expr,
-  FieldDecl,
-  StructDecl,
-  TypeExpr,
-  TypeName,
+import { declKeyOfDecl, nomName, unameOfKey } from "./type_names.ts";
+import {
+  lastTypeArgs,
+  moduleKeyOf,
+  type ConstDecl,
+  type EnumDecl,
+  type ErrorDecl,
+  type Expr,
+  type FieldDecl,
+  type ImplDecl,
+  type ModuleFile,
+  type StructDecl,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
 } from "../core/ast.ts";
 import { posix } from "node:path";
-import { lastTypeArgs } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
+import { BUILTIN_CONST_MAP } from "./builtins.ts";
 import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
+import {
+  expandAliasWithMap,
+  intLitValue,
+  isAbstractAssocProj,
+  isConcreteAssocProj,
+  resolveImplTargetType,
+  substTypeParamsStatic,
+  type ProjTraitLookup,
+} from "./type_subst.ts";
 
 const FIXED_SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
   bool: { size: 1, align: 1 },
@@ -84,6 +99,10 @@ export interface TypeQueryContext {
   readonly resolveType?: (t: TypeExpr) => TypeExpr;
   /** 可选：通用编译期整型常量求值器（CTFE） */
   readonly evalConstInt?: (e: Expr) => number | null;
+  /** 可选：泛型结构体/枚举字段代换关联投影时的归属 trait 查找器 */
+  readonly projTraitLookup?: ProjTraitLookup;
+  /** TEMP(T20)：仅后端显式置 true，允许聚合字段内的栈 dyn 视图按 2P 胖指针布局（默认 false 保 verify 零变化，待 D413 裁定后退役） */
+  readonly allowStackDynInAggregate?: boolean;
 }
 
 /** 标准 32 位 FNV-1a（offset_basis = 0x811c9dc5, prime = 0x01000193） */
@@ -102,50 +121,6 @@ export function fnv1a32(s: string): bigint {
  */
 export function computeTypeId64(pkgModKey: string, canonicalKey: string): bigint {
   return BigInt.asUintN(64, (fnv1a32(pkgModKey) << 32n) | fnv1a32(canonicalKey));
-}
-
-function substTypeExpr(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
-  if (env.size === 0) return t;
-  switch (t.kind) {
-    case "TypeName": {
-      if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
-        const hit = env.get(t.path[0] ?? "");
-        if (hit !== undefined) return hit;
-      }
-      return {
-        ...t,
-        segArgs: t.segArgs.map((args) => args.map((a) => substTypeExpr(a, env))),
-      };
-    }
-    case "TypeNullable":
-      return { ...t, inner: substTypeExpr(t.inner, env) };
-    case "TypeRef":
-      return { ...t, inner: substTypeExpr(t.inner, env) };
-    case "TypeArray": {
-      const elem = substTypeExpr(t.elem, env);
-      if (t.lenExpr?.kind === "IdentExpr") {
-        const hit = env.get(t.lenExpr.name);
-        if (hit?.kind === "TypeConstArg") {
-          return { ...t, lenExpr: hit.expr, elem };
-        }
-      }
-      return { ...t, elem };
-    }
-    case "TypeSlice":
-      return { ...t, elem: substTypeExpr(t.elem, env) };
-    case "TypeTuple":
-      return { ...t, items: t.items.map((x) => substTypeExpr(x, env)) };
-    case "TypeFn":
-      return {
-        ...t,
-        params: t.params.map((p) => substTypeExpr(p, env)),
-        ret: { ...t.ret, type: substTypeExpr(t.ret.type, env) },
-      };
-    case "TypeResult":
-      return { ...t, ok: substTypeExpr(t.ok, env) };
-    default:
-      return t;
-  }
 }
 
 export function alignUp(offset: number, align: number): number {
@@ -483,20 +458,20 @@ export function evalStructLayoutDetail(
 ): AggregateLayoutDetail | null {
   const st = ctx.structs.get(declName);
   if (st === undefined) return null;
-  const env = new Map<string, TypeExpr>();
-  st.typeParams.forEach((tp, i) => {
-    if (args[i] !== undefined) env.set(tp.name, args[i]!);
-  });
   const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
   const reprC = hasReprC(st);
   if (fields.length === 0) return { size: 0, align: 1, reprC, fields: [] };
   const instKey = namedInstKey(declName, args, ctx);
   const nextSeen = new Set(seen);
   nextSeen.add(instKey);
+  const substOpts = ctx.evalConstInt !== undefined ? { substConstArgs: true } : undefined;
   const items: { name: string; type: TypeExpr; size: number; align: number; gc: boolean }[] = [];
   for (const f of fields) {
-    const ft = substTypeExpr(f.type, env);
-    const fl = evalLayout(ft, ctx, typeParams, nextSeen);
+    const ft0 = st.typeParams.length > 0 && args.length > 0
+      ? substTypeParamsStatic(f.type, st.typeParams, args, ctx.projTraitLookup, substOpts)
+      : f.type;
+    const ft = ctx.resolveType !== undefined ? ctx.resolveType(ft0) : ft0;
+    const fl = evalLayout(ft, ctx, typeParams, nextSeen, true);
     if (fl === null) return null;
     items.push({ name: f.name, type: ft, size: fl.size, align: fl.align, gc: isDirectGcPtr(ft, ctx) });
   }
@@ -515,7 +490,7 @@ export function evalTupleLayoutDetail(
   const resolved: { name: string; type: TypeExpr; size: number; align: number; gc: boolean }[] = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
-    const l = evalLayout(it, ctx, typeParams, seen);
+    const l = evalLayout(it, ctx, typeParams, seen, true);
     if (l === null) return null;
     resolved.push({ name: `p${i}`, type: it, size: l.size, align: l.align, gc: isDirectGcPtr(it, ctx) });
   }
@@ -534,13 +509,10 @@ export function evalEnumLayoutDetail(
 ): EnumLayoutDetail | null {
   const en = ctx.enums.get(declName);
   if (en === undefined) return null;
-  const env = new Map<string, TypeExpr>();
-  en.typeParams.forEach((tp, i) => {
-    if (args[i] !== undefined) env.set(tp.name, args[i]!);
-  });
   const instKey = namedInstKey(declName, args, ctx);
   const nextSeen = new Set(seen);
   nextSeen.add(instKey);
+  const substOpts = ctx.evalConstInt !== undefined ? { substConstArgs: true } : undefined;
   const variants: EnumVariantLayoutDetail[] = [];
   let hasPayload = false;
   let maxPayloadSize = 0;
@@ -559,8 +531,11 @@ export function evalEnumLayoutDetail(
     hasPayload = true;
     const items: { name: string; type: TypeExpr; size: number; align: number; gc: boolean }[] = [];
     for (const rf of rawFields) {
-      const ft = substTypeExpr(rf.type, env);
-      const pl = evalLayout(ft, ctx, typeParams, nextSeen);
+      const ft0 = en.typeParams.length > 0 && args.length > 0
+        ? substTypeParamsStatic(rf.type, en.typeParams, args, ctx.projTraitLookup, substOpts)
+        : rf.type;
+      const ft = ctx.resolveType !== undefined ? ctx.resolveType(ft0) : ft0;
+      const pl = evalLayout(ft, ctx, typeParams, nextSeen, true);
       if (pl === null) return null;
       items.push({ name: rf.name, type: ft, size: pl.size, align: pl.align, gc: isDirectGcPtr(ft, ctx) });
     }
@@ -630,6 +605,7 @@ export function evalLayout(
   ctx: TypeQueryContext,
   typeParams: ReadonlySet<string> = new Set(),
   seen: Set<string> = new Set(),
+  inAggregate = false,
 ): { size: number; align: number } | null {
   const P = ctx.targetPtrBytes ?? 8;
   const ptrField = { size: P, align: P };
@@ -638,7 +614,12 @@ export function evalLayout(
   const t = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
   switch (t.kind) {
     case "TypeConstArg":
+      return null;
     case "TypeDyn":
+      // TEMP(T20)：聚合字段内栈 dyn 视图按 2P 胖指针布局（仅后端置 allowStackDynInAggregate，台账 D413）
+      if (inAggregate && ctx.allowStackDynInAggregate === true) {
+        return evalFieldsLayout([ptrField, ptrField]);
+      }
       return null;
     case "TypeSlice":
     case "TypeFn":
@@ -704,7 +685,7 @@ export function evalLayout(
     case "TypeArray": {
       const n = evalArrayLen(t, ctx, typeParams, seen);
       if (n === null) return null;
-      const elem = evalLayout(t.elem, ctx, typeParams, seen);
+      const elem = evalLayout(t.elem, ctx, typeParams, seen, true);
       if (elem === null) return null;
       return evalArrayLayout(elem, n);
     }
@@ -713,6 +694,8 @@ export function evalLayout(
       return detail !== null ? { size: detail.size, align: detail.align } : null;
     }
     case "TypeName": {
+      // TEMP(T21)：未归约的具体/抽象关联投影在 evalLayout 显式失败关闭，阻断 jrt 静默退化到宿主布局（决策单 Q1 选项 A，台账 D414）
+      if (isConcreteAssocProj(t) || isAbstractAssocProj(t)) return null;
       const declName = nomName(t); // 声明表按唯一名登记（同名异源的类型各一条，S2.1b-4 D56）
       if (declName === "void" || declName === "never") return null;
       if (typeParams.has(declName)) return null;
@@ -832,7 +815,7 @@ export function canonicalTypeParts(
       return { pkgModKey: "builtin", canonicalKey: `[${len}]${full(t.elem)}` };
     }
     case "TypeSlice":
-      return { pkgModKey: "builtin", canonicalKey: `[]${full(t.elem)}` };
+      return { pkgModKey: "builtin", canonicalKey: `${t.mutable ? "mut " : ""}[]${full(t.elem)}` };
     case "TypeTuple":
       return { pkgModKey: "builtin", canonicalKey: `(${t.items.map((x) => full(x)).join(",")})` };
     case "TypeDyn": {
@@ -894,6 +877,10 @@ export function canonicalTypeParts(
       return { pkgModKey: "builtin", canonicalKey: `${tag}<${full(t.inner)}>` };
     }
     case "TypeName": {
+      // 台账 D217 / FC-1：未归约的具体关联投影（declSegs < path.length）先于内建名失败关闭，绝不退化宿主或撞内建名
+      if (isConcreteAssocProj(t)) {
+        throw new UnresolvedConstArgError(`无法解析的类型路径 \`${t.path.join(".")}\``);
+      }
       const rawName = t.path[t.path.length - 1] ?? "";
       const P = ctx.targetPtrBytes ?? 8;
       const declName =
@@ -907,10 +894,6 @@ export function canonicalTypeParts(
       }
       // 名义类型的归属取名字解析写在节点上的声明身份（S2.1b-4 D56）：同一个声明的不同写法（`io.IoError`、`std.io.IoError`、
       // 成员导入的 `IoError`）得到同一个 `typeid`。没有身份的节点（检查器之外直接构造的类型）按写法里的前缀
-      // 台账 D217 返工：若节点带 declKey 但 declSegs < path.length（类型路径后仍有未解析的尾部成员段），拒绝静默丢弃尾段
-      if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
-        throw new UnresolvedConstArgError(`无法解析的类型路径 \`${t.path.join(".")}\``);
-      }
       const keyed = t.declKey !== undefined ? splitDeclKey(t.declKey) : null;
       if (keyed !== null) {
         const mod = keyed.mod === "<main>" ? "<main>" : keyed.mod.includes("::") ? hashModKey(keyed.mod, ctx.pkgRootId) : `<main>::${keyed.mod}`;
@@ -986,4 +969,274 @@ export function detectTypeIdCollisions(entries: Iterable<TypeIdEntry>): TypeIdCo
     }
   }
   return collisions;
+}
+
+// ============================================================================
+// 中立层确定性整型常量求值器（设计卡 R2，台账 D412：与 verify/decl_check/ctfe.ts 整型子集严格对齐）
+// ============================================================================
+
+const FIXED_INT_BYTES: Readonly<Record<string, number>> = {
+  i8: 1, u8: 1,
+  i16: 2, u16: 2,
+  i32: 4, u32: 4,
+  i64: 8, u64: 8,
+  i128: 16, u128: 16,
+};
+
+function constIntBytesOf(ty: string, ptrBytes: 4 | 8): number | undefined {
+  if (ty === "isize" || ty === "usize") return ptrBytes;
+  return FIXED_INT_BYTES[ty];
+}
+
+function constIntRangeOf(ty: string, ptrBytes: 4 | 8): readonly [bigint, bigint] | undefined {
+  const bytes = constIntBytesOf(ty, ptrBytes);
+  if (bytes === undefined) return undefined;
+  const bits = BigInt(bytes * 8);
+  if (ty.startsWith("i")) {
+    const hi = (1n << (bits - 1n)) - 1n;
+    return [-(hi + 1n), hi];
+  }
+  return [0n, (1n << bits) - 1n];
+}
+
+function wrapConstIntBig(v: bigint, ty: string, ptrBytes: 4 | 8): bigint {
+  const bits = (constIntBytesOf(ty, ptrBytes) ?? 8) * 8;
+  return ty.startsWith("i") ? BigInt.asIntN(bits, v) : BigInt.asUintN(bits, v);
+}
+
+function fitConstIntBig(v: bigint, ty: string | null, ptrBytes: 4 | 8): { readonly v: bigint; readonly ty: string | null } | null {
+  if (ty !== null) {
+    const rng = constIntRangeOf(ty, ptrBytes);
+    if (rng !== undefined && (v < rng[0] || v > rng[1])) {
+      return null;
+    }
+  }
+  return { v, ty };
+}
+
+function evalBuiltinIntConst(host: string, name: string, ptrBytes: 4 | 8): { readonly v: bigint; readonly ty: string } | null {
+  if (BUILTIN_CONST_MAP[`${host}.${name}`] === undefined) return null;
+  const rng = constIntRangeOf(host, ptrBytes);
+  if (rng === undefined) return null;
+  if (name === "MIN") return { v: rng[0], ty: host };
+  if (name === "MAX") return { v: rng[1], ty: host };
+  if (name === "BITS") return { v: BigInt((constIntBytesOf(host, ptrBytes) ?? 8) * 8), ty: "usize" };
+  return null;
+}
+
+export interface ConstIntIndex {
+  readonly topConsts: ReadonlyMap<string, ConstDecl>;
+  readonly assocConsts: ReadonlyMap<string, ConstDecl>;
+  readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
+}
+
+/** 收集所有顶层 `const` 与固有/Trait `impl` 关联 `const` 声明，供中立层确定性整型常量求值器消费。 */
+export function buildConstIntIndex(
+  files: readonly ModuleFile[],
+  typeAliases: ReadonlyMap<string, TypeAliasDecl> = new Map(),
+): ConstIntIndex {
+  const topConsts = new Map<string, ConstDecl>();
+  const assocConsts = new Map<string, ConstDecl>();
+
+  for (const file of files) {
+    const mk = moduleKeyOf(file);
+    const isImplFile = !file.span.file.endsWith(".jni");
+    for (const item of file.items) {
+      if (item.kind === "ConstDecl") {
+        const key = declKeyOfDecl(mk, item.name);
+        const ukey = unameOfKey(key);
+        if (!topConsts.has(key) || isImplFile) topConsts.set(key, item);
+        if (!topConsts.has(ukey) || isImplFile) topConsts.set(ukey, item);
+        if (!topConsts.has(item.name) || isImplFile) topConsts.set(item.name, item);
+      } else if (item.kind === "ImplDecl") {
+        const resolved = resolveImplTargetType(item, typeAliases);
+        if (resolved.kind !== "TypeName") continue;
+        const hostKey = nomName(resolved);
+        const rawHostKey = resolved.declKey;
+        const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
+        for (const m of item.members) {
+          if (m.kind !== "ConstDecl") continue;
+          const k1 = `${hostKey}.${m.name}`;
+          if (!assocConsts.has(k1) || isImplFile) assocConsts.set(k1, m);
+          if (rawHostKey !== undefined) {
+            const kRaw = `${rawHostKey}.${m.name}`;
+            if (!assocConsts.has(kRaw) || isImplFile) assocConsts.set(kRaw, m);
+          }
+          const k2 = `${shortHost}.${m.name}`;
+          if (!assocConsts.has(k2)) assocConsts.set(k2, m);
+        }
+      }
+    }
+  }
+  return { topConsts, assocConsts, typeAliases };
+}
+
+function intScalarOfType(t: TypeExpr, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string | null {
+  const exp = typeAliases.size > 0 ? expandAliasWithMap(t, typeAliases) : t;
+  if (exp.kind !== "TypeName" || exp.path.length !== 1 || (exp.segArgs[0]?.length ?? 0) !== 0) return null;
+  const n = exp.path[0]!;
+  return n === "isize" || n === "usize" || n in FIXED_INT_BYTES ? n : null;
+}
+
+/**
+ * 构造确定性无副作用整型常量求值器（接入 `TypeQueryContext.evalConstInt`）。
+ * 语义与 `verify/decl_check/ctfe.ts` 整型子集严格一致（台账 D412）：
+ * 全程 BigInt、带类型越界返回 null、除零与 `MIN / -1` / `MIN % -1` 返回 null、
+ * `~` 与 `<<` 按有效类型位宽截断且校验移位量 `[0, bitWidth)`、最终校验安全整数范围。
+ */
+export function makeEvalConstInt(
+  index: ConstIntIndex,
+  getQueryCtx: () => TypeQueryContext,
+  getActiveEnv?: () => ReadonlyMap<string, TypeExpr> | undefined,
+): (e: Expr) => number | null {
+  const evalBig = (
+    expr: Expr,
+    expTy: string | null,
+    visiting: Set<string>,
+  ): { readonly v: bigint; readonly ty: string | null } | null => {
+    const queryCtx = getQueryCtx();
+    const ptrBytes: 4 | 8 = queryCtx.targetPtrBytes ?? 8;
+
+    const evalDecl = (key: string, cd: ConstDecl): { readonly v: bigint; readonly ty: string | null } | null => {
+      if (visiting.has(key)) return null;
+      const declTy = intScalarOfType(cd.type, index.typeAliases);
+      const nextVisiting = new Set(visiting);
+      nextVisiting.add(key);
+      const val = evalBig(cd.value, declTy, nextVisiting);
+      if (val === null) return null;
+      return fitConstIntBig(val.v, declTy ?? val.ty, ptrBytes);
+    };
+
+    switch (expr.kind) {
+      case "LiteralExpr": {
+        if (expr.litKind !== "int") return null;
+        const bv = intLitValue(expr.value);
+        if (bv === null) return null;
+        return fitConstIntBig(bv, expTy, ptrBytes);
+      }
+      case "UnaryExpr": {
+        const opnd = evalBig(expr.operand, expTy, visiting);
+        if (opnd === null) return null;
+        const ty = opnd.ty ?? expTy;
+        if (expr.op === "-") {
+          return fitConstIntBig(-opnd.v, ty, ptrBytes);
+        }
+        if (expr.op === "~") {
+          const effTy = ty ?? "i64";
+          return { v: wrapConstIntBig(~opnd.v, effTy, ptrBytes), ty: effTy };
+        }
+        return null;
+      }
+      case "BinaryExpr": {
+        const lv = evalBig(expr.left, expTy, visiting);
+        const rv = evalBig(expr.right, expTy, visiting);
+        if (lv === null || rv === null) return null;
+        const ty = lv.ty ?? rv.ty ?? expTy;
+        switch (expr.op) {
+          case "+": return fitConstIntBig(lv.v + rv.v, ty, ptrBytes);
+          case "-": return fitConstIntBig(lv.v - rv.v, ty, ptrBytes);
+          case "*": return fitConstIntBig(lv.v * rv.v, ty, ptrBytes);
+          case "/": {
+            if (rv.v === 0n) return null;
+            return fitConstIntBig(lv.v / rv.v, ty, ptrBytes);
+          }
+          case "%": {
+            if (rv.v === 0n) return null;
+            if (ty !== null) {
+              const rng = constIntRangeOf(ty, ptrBytes);
+              if (rng !== undefined && rng[0] < 0n && lv.v === rng[0] && rv.v === -1n) return null;
+            }
+            return fitConstIntBig(lv.v % rv.v, ty, ptrBytes);
+          }
+          case "&": return fitConstIntBig(lv.v & rv.v, ty, ptrBytes);
+          case "|": return fitConstIntBig(lv.v | rv.v, ty, ptrBytes);
+          case "^": return fitConstIntBig(lv.v ^ rv.v, ty, ptrBytes);
+          case "<<": {
+            const effTy = ty ?? "i64";
+            const bw = BigInt((constIntBytesOf(effTy, ptrBytes) ?? 8) * 8);
+            if (rv.v < 0n || rv.v >= bw) return null;
+            return { v: wrapConstIntBig(lv.v << rv.v, effTy, ptrBytes), ty };
+          }
+          case ">>": {
+            const effTy = ty ?? "i64";
+            const bw = BigInt((constIntBytesOf(effTy, ptrBytes) ?? 8) * 8);
+            if (rv.v < 0n || rv.v >= bw) return null;
+            return { v: lv.v >> rv.v, ty };
+          }
+          default:
+            return null;
+        }
+      }
+      case "IdentExpr": {
+        const activeEnv = getActiveEnv?.();
+        if (activeEnv !== undefined && activeEnv.has(expr.name)) {
+          const bound = activeEnv.get(expr.name)!;
+          if (bound.kind !== "TypeConstArg") {
+            // 被非 const 类型形参遮蔽（如 id_shadow<K>）：不穿透同名顶层常量
+            return null;
+          }
+          const pk = `$param:${expr.name}`;
+          if (visiting.has(pk)) return null;
+          const nextVisiting = new Set(visiting);
+          nextVisiting.add(pk);
+          return evalBig(bound.expr, expTy, nextVisiting);
+        }
+        const key = expr.declKey ?? expr.name;
+        const cd = (expr.declKey !== undefined ? index.topConsts.get(expr.declKey) : undefined) ?? index.topConsts.get(expr.name);
+        if (cd === undefined) return null;
+        return evalDecl(`const:${key}`, cd);
+      }
+      case "FieldExpr": {
+        if (expr.declKey !== undefined) {
+          const topCd = index.topConsts.get(expr.declKey);
+          if (topCd !== undefined) {
+            return evalDecl(`const:${expr.declKey}`, topCd);
+          }
+        }
+        let hostKey: string | null = null;
+        if (expr.target.kind === "IdentExpr") {
+          const bi = evalBuiltinIntConst(expr.target.name, expr.name, ptrBytes);
+          if (bi !== null) return bi;
+          hostKey = expr.target.declKey ?? expr.target.name;
+        } else if (expr.target.kind === "FieldExpr" && expr.target.declKey !== undefined) {
+          hostKey = expr.target.declKey;
+        }
+        if (hostKey === null) return null;
+        const uHostKey = unameOfKey(hostKey);
+        // 别名宿主展开（如 type MyLim = Lim; MyLim.A）
+        const ta = index.typeAliases.get(uHostKey) ?? index.typeAliases.get(hostKey);
+        let effHost = uHostKey;
+        if (ta !== undefined && ta.targets.length === 1 && ta.typeParams.length === 0) {
+          const exp = expandAliasWithMap(ta.targets[0]!, index.typeAliases);
+          if (exp.kind === "TypeName") {
+            const bi = evalBuiltinIntConst(nomName(exp), expr.name, ptrBytes);
+            if (bi !== null) return bi;
+            effHost = nomName(exp);
+          }
+        }
+        const assocKey = `${effHost}.${expr.name}`;
+        const cd = index.assocConsts.get(assocKey) ?? index.assocConsts.get(`${hostKey}.${expr.name}`);
+        if (cd === undefined) return null;
+        return evalDecl(`assoc:${assocKey}`, cd);
+      }
+      case "TypeQueryExpr": {
+        if (expr.op !== "sizeof" && expr.op !== "alignof") return null;
+        const layout = evalLayout(expr.targetType, queryCtx);
+        if (layout === null) return null;
+        const v = BigInt(expr.op === "sizeof" ? layout.size : layout.align);
+        return { v, ty: "usize" };
+      }
+      default:
+        return null;
+    }
+  };
+
+  return (e: Expr): number | null => {
+    const res = evalBig(e, null, new Set());
+    if (res === null) return null;
+    if (res.v < BigInt(Number.MIN_SAFE_INTEGER) || res.v > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return null;
+    }
+    return Number(res.v);
+  };
 }

@@ -5,5 +5,12 @@
     506308000,
     506309000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 506308000,
+      "task_id": "T-20261208-c99-p1a-lower",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-08T11:27:00Z"
+    }
+  ]
 }
