@@ -1012,70 +1012,72 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
       }
     }
 
-    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径且 FC-2 脱敏成功的 acceptedImplJn 才可作 chosen_jn）
+    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径且 FC-2 脱敏成功的 acceptedImplJn 才可作 chosen_jn；
+    //    同一 coder_label 经历续跑多 epoch 时只从最新有效 epoch 采样，防止被覆写快照或基线故障旧 epoch 产假负样本；
+    //    验收返工轮因 coder_label 附带 -reworkN 后缀天然独立成组，仍完整保留 holdout_probe DPO 对）
     if (isMerged && !isHoldout && !blueprintStripFailed && acceptedImplJn !== null && blueprintDeclMd !== "") {
       const chosenNorm = acceptedImplJn.trim();
       const seenRejected = new Set<string>();
       for (const [, coderAttempts] of attemptsByCoder) {
         const epochs = splitCoderEpochs(coderAttempts);
-        for (const epoch of epochs) {
-          for (const a of epoch) {
-            if (a.reply_kind !== "code") continue;
-            if (a.phase === "shadow_final_eval") continue;
-            const rej = readSnapshotText(absRepoRoot, opts.batchId, task.id, a.snapshot_rel_path);
-            if (rej === null || rej.trim() === "" || rej.trim() === chosenNorm) continue;
+        const epoch = epochs[epochs.length - 1];
+        if (epoch === undefined) continue;
+        for (const a of epoch) {
+          if (a.reply_kind !== "code") continue;
+          if (a.phase === "shadow_final_eval") continue;
+          const rej = readSnapshotText(absRepoRoot, opts.batchId, task.id, a.snapshot_rel_path);
+          if (rej === null || rej.trim() === "" || rej.trim() === chosenNorm) continue;
 
-            let failureStage: "check" | "hidden_test" | "holdout_probe" | null = null;
-            let reasonCodes: string[] = [];
+          let failureStage: "check" | "hidden_test" | "holdout_probe" | null = null;
+          let reasonCodes: string[] = [];
 
-            if (a.check_result !== null && !a.check_result.passed) {
-              failureStage = "check";
-              reasonCodes = a.check_result.error_codes.length > 0 ? [...a.check_result.error_codes] : ["CHECK_ERROR"];
-            } else if (a.blind_test_result !== null && !a.blind_test_result.passed) {
-              failureStage = "hidden_test";
-              reasonCodes = ["BLIND_TEST_FAIL"];
-            } else if (
-              a.coder_role === "shadow" &&
-              epoch.some(
-                (s) =>
-                  s.phase === "shadow_final_eval" &&
-                  s.seq === a.seq &&
-                  s.blind_test_result !== null &&
-                  !s.blind_test_result.passed,
-              )
-            ) {
-              failureStage = "hidden_test";
-              reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
-            } else if (
-              a.coder_role === "primary" &&
-              a.check_result?.passed === true &&
-              a.blind_test_result?.passed === true
-            ) {
-              // 静态与隐藏测试均通过，但与最终采纳稿不同（含首轮与中间返工轮被独立验收探针退回的草稿）
-              failureStage = "holdout_probe";
-              reasonCodes = ["ACCEPTANCE_REWORK"];
-            }
-
-            if (failureStage === null) continue;
-            const dedupKey = `${a.coder_label}:${failureStage}:${rej.trim()}`;
-            if (seenRejected.has(dedupKey)) continue;
-            seenRejected.add(dedupKey);
-
-            dpoRows.push({
-              schema_version: 1,
-              pair_id: `${opts.batchId}:${task.id}:${a.coder_label}:seq_${String(a.seq).padStart(3, "0")}`,
-              batch_id: opts.batchId,
-              task_id: task.id,
-              spec_commit: specCommit,
-              target_module: targetModule,
-              coder_label: a.coder_label,
-              blueprint_decl_md: blueprintDeclMd,
-              chosen_jn: acceptedImplJn,
-              rejected_jn: rej,
-              rejected_reason_codes: reasonCodes,
-              failure_stage: failureStage,
-            });
+          if (a.check_result !== null && !a.check_result.passed) {
+            failureStage = "check";
+            reasonCodes = a.check_result.error_codes.length > 0 ? [...a.check_result.error_codes] : ["CHECK_ERROR"];
+          } else if (a.blind_test_result !== null && !a.blind_test_result.passed) {
+            failureStage = "hidden_test";
+            reasonCodes = ["BLIND_TEST_FAIL"];
+          } else if (
+            a.coder_role === "shadow" &&
+            epoch.some(
+              (s) =>
+                s.phase === "shadow_final_eval" &&
+                s.seq === a.seq &&
+                s.blind_test_result !== null &&
+                !s.blind_test_result.passed,
+            )
+          ) {
+            failureStage = "hidden_test";
+            reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
+          } else if (
+            a.coder_role === "primary" &&
+            a.check_result?.passed === true &&
+            a.blind_test_result?.passed === true
+          ) {
+            // 静态与隐藏测试均通过，但与最终采纳稿不同（含首轮与中间返工轮被独立验收探针退回的草稿）
+            failureStage = "holdout_probe";
+            reasonCodes = ["ACCEPTANCE_REWORK"];
           }
+
+          if (failureStage === null) continue;
+          const dedupKey = `${a.coder_label}:${failureStage}:${rej.trim()}`;
+          if (seenRejected.has(dedupKey)) continue;
+          seenRejected.add(dedupKey);
+
+          dpoRows.push({
+            schema_version: 1,
+            pair_id: `${opts.batchId}:${task.id}:${a.coder_label}:seq_${String(a.seq).padStart(3, "0")}`,
+            batch_id: opts.batchId,
+            task_id: task.id,
+            spec_commit: specCommit,
+            target_module: targetModule,
+            coder_label: a.coder_label,
+            blueprint_decl_md: blueprintDeclMd,
+            chosen_jn: acceptedImplJn,
+            rejected_jn: rej,
+            rejected_reason_codes: reasonCodes,
+            failure_stage: failureStage,
+          });
         }
       }
     }
