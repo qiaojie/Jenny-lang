@@ -42,8 +42,8 @@
   - 因本机 Ollama 推理环境尚未就绪，第一版试水批统一复用已登录的 `claude` 与 `agy` CLI（零新增 API Key、零外部域名放行）：
     1. **蓝图与隐藏测试设计线（`DESIGNING`）**：`agy-design`（`gemini-4-neon-high`）；
     2. **受限打包盲写主编码器（`IMPLEMENTING` Primary，产出入分支预检与验收）**：`claude` / `haiku-low` / `full_skill`；
-    3. **3 路影子消融矩阵（`impl_matrix`，同步落盘 `attempts.jsonl` 与语料快照、不污染主分支）**：`claude` / `haiku-low` / `syntax_card`、`agy` / `gemini-4-carbon-low` / `full_skill`、`agy` / `gemini-4-carbon-low` / `syntax_card`；
-    4. **异构独立验收线（`ACCEPTING`）**：`claude-acceptance`（`opus-high`），跨模型族审查蓝图+实现、编写 `docs/tests/` 外部留出探针，并做五向摩擦归因写入 [`docs/ledger/ai_friction.md`](../../../ledger/ai_friction.md)。
+    3. **3 路影子消融矩阵（`impl_matrix`，同步落盘 `attempts.jsonl` 与语料快照、不污染主分支）**：`claude` / `haiku-low` / `syntax_card`、`agy` / `gemini-4-hydrogen-medium` / `full_skill`、`agy` / `gemini-4-hydrogen-medium` / `syntax_card`；
+    4. **独立验收线（`ACCEPTING`）**：`agy-acceptance`（`gemini-4-neon-high`，按 `batch.json` 提交 `7c404899` 实配），独立双审蓝图+实现、编写 `docs/tests/` 外部留出探针，并做五向摩擦归因写入 [`docs/ledger/ai_friction.md`](../../../ledger/ai_friction.md)。
 - **两张试水单做什么**：
   1. **`T-20261208-std-pilot-cmp`（`library/std/cmp/mod`）**：落地 `Reverse<T>`（条件实现 `Eq`/`Ord`/`Hash`/`Default`/`Clone`）与 `min`/`max`/`clamp`/`min_by`/`max_by`/`min_by_key`/`max_by_key`/`then_ordering`/`then_with` 共 9 个比较原语，重点检验泛型所有权移交（`own` 平局决胜与 `W0203` 零警告）、`P-40` `u32` 哈希以及 `syntax_card` 档对内建 `Ordering` 缺先验时的 `REPORT_ISSUE` 诚实中止（`Q1`/`Q4`）；
   2. **`T-20261208-std-pilot-math-int`（`library/std/math/int`）**：独立新建整数算术子模块（19 个函数：含安全 `abs`、欧几里得 `div_euclid`/`rem_euclid`、`gcd`/`lcm`、无溢出向下取整 `midpoint`、`checked_pow`、`ilog2`、32/64 位兼容 `is_power_of_two`/`next_power_of_two`），重点检验廉价模型在 `i64.MIN` 二补数不对称边界与快速幂末轮溢出陷阱上的黑盒揭盲自愈（`Q3`）与 DPO 偏好对生成。
