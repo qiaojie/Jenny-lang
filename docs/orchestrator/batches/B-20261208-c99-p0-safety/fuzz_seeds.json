@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261208-c99-p0-safety",
+  "seed_range": [
+    503448000,
+    503449000
+  ],
+  "allocations": []
+}
