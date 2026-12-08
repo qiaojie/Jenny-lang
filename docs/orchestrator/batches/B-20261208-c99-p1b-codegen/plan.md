@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,7 @@
 | P03 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + b | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P04 | T-20261208-c99-p1b-codegen | C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8 ：C99-P1b 编码已完成 43/44 | 高 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P05 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参同时规定 caller_place | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P06 | T-20261208-c99-p1b-codegen | 验收线退回：在 compiler/tests/c99/p1b_codegen_tests.ts 的 D411 矩阵里加一条常驻用例：外层 var v: []i6 | 低 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -113,6 +114,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 9dfece67 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p1b-codegen。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `f820e6b0`
+
+#### 步骤 9：独立验收（REWORK）（2026-12-09 01:34:07 +09:00）
+
+- **做了什么**：这一单把 C99 后端剩下的 43 项代码生成缺口和红色大问题 D411 都修了。我另写了 12 组实施方没见过的测试程序，在两个后端上的结果都一致，内存检查器没有报错，也没有发现新的内存安全问题。退回的原因只有一个：D411 修复里有一条分支（变量初值不持有借用守卫、之后在内层块里重新赋值），我故意把这条分支改坏，实施方的测试照样全部通过，说明它没有被测试锁住，以后改坏了回归门禁也发现不了。实现代码本身是对的，返工只需要补一条测试再做一次撤回验证，不用改代码。另外顺手查出 5 个以前就有、跟这一单无关的小问题，已登记为台账 D426–D430，留给后续排期。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m18s · 测试耗时 48s · Token 26.95M（in 246 / out 98.2k / think 26.4k / cache 26.53M） · $9.79 · 126 轮
+- **相关产出**：提交 `a1588270` · [docs/tests/2026-12-08_c99_p1b_codegen_acceptance.md](../../../tests/2026-12-08_c99_p1b_codegen_acceptance.md) · [docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/README.md](../../../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/README.md)（共 38 个探针文件） · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -120,9 +127,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h18m（Agent 1h12m + 测试 5m5s）
-- **累计 Token 与费用**：agy 1.90M · claude 4.60M ($2.65)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h37m（Agent 1h31m + 测试 5m53s）
+- **累计 Token 与费用**：agy 1.90M · claude 31.54M ($12.45)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
 - **需你留意的任务事项（共 6 项）**：
   - 核账确认本单实际覆盖 42 条具名 spec_corpus 语料 + D411 探针 = 43 项（交接单标题“43 项 + D411”与报告表“P1b 40”为计数笔误），全部已通过双后端与消毒器实测。
