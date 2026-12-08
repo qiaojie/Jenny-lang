@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
+| T-20261208-c99-p0-safety | C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p0-safety | [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [流水](runs/T-20261208-c99-p0-safety.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261208-c99-p0-safety | 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0 | 低 | 待处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
+| P01 | T-20261208-c99-p0-safety | 【流程摩擦·agy-code·第 0 步：写设计卡】编排器预建批次登记表 docs/orchestrator/batches/B-20261208-c99-p0 | 低 | 已处理 | [issues/T-20261208-c99-p0-safety.md](issues/T-20261208-c99-p0-safety.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -76,6 +76,12 @@
 - **做了什么**：C99-P0 全部 10 项运行期内存安全与静默错码根因（含间接调用公共实参管线与 32 位 rt_stack 域退出清理）及 12 项第 0 步核对补充已全部以根本解决方式落地并自检通过（核心实现提交 111360a7，中性文档收口提交 27c05022）。node tools/orchestrator.ts verify 49/49 全绿、--catalog 一致、impact_scan 0 预测外变化、patch_census 7 项指标全 +0；新增 p0_safety_tests（9/9，ASan+UBSan+LSan + 真 32 位 live_allocs=0）已挂载入 E49（11/11），E48 16/16，12 条 spec_corpus P0 用例与 q7/q8 全部双后端对拍 + 消毒器零报错零泄漏，fuzz 新种子 401483000 健全性缺陷 0/0，M1-M5 六刀撤回变异 6/6 变红。状态：自检通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m24s · 测试耗时 10m22s · Token 694.3k（in 511.1k / out 183.2k / think 35.2k / cache 25.21M） · 2 轮
 - **相关产出**：提交 `27c05022` · [docs/log/tasks/T-20261208-c99-p0-safety.md](../../../log/tasks/T-20261208-c99-p0-safety.md) · [docs/handoff/T-20261208-c99-p0-safety.md](../../../handoff/T-20261208-c99-p0-safety.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-08 18:15:25 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 111360a7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p0-safety。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
+- **相关产出**：提交 `5e85b891`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,8 +89,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p0-safety · C99-P0：运行期内存安全与静默错码全清零（10 项 P0 根因 + 间接调用公共实参管线 + 32 位 rt_stack 清理）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h7m（Agent 56m59s + 测试 10m22s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h7m（Agent 56m59s + 测试 10m37s）
 - **累计 Token 与费用**：agy 1.17M · claude 4.46M ($2.46)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p0-safety.md) · [交接单](../../../handoff/T-20261208-c99-p0-safety.md) · [详细流水](runs/T-20261208-c99-p0-safety.md)
 - **需你留意的任务事项（共 6 项）**：
