@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-c99-p1a-lower | R1【补全跨层触点与行为判定】§2.1 的检索只覆盖 sema/、backend/lower/、backend/c99/，请扩到全部 compiler/src， | 中 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 | P02 | T-20261208-c99-p1a-lower | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测 | 低 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
-| P03 | T-20261208-c99-p1a-lower | 修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ：交接单 §2 红线要求 compile | 中 | 待处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
+| P03 | T-20261208-c99-p1a-lower | 修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ：交接单 §2 红线要求 compile | 中 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -96,6 +96,18 @@
 - **做了什么**：已完成 C99-P1a 全部 5 项交付：在中立层落地多跳关联类型投影归约、唯一 impl 模式匹配与确定性整型常量求值器，补齐泛型结构体与函数调用实参的期望类型下推，打通切片虚表、结构体 invariant 泛型入队与用户自定义 ThreadLocal 放行，并按用户拍板的 Q1 选项 A 保留未归约投影失败关闭守卫。全部 46 条目标语料与回归锁及新增单测共 58 项全绿通过（含消毒器与零泄漏审计），主控全套回归 49/49、影响面零预测外变化、新种子模糊 3000 次零健全性缺陷、8 刀撤回变异全部击杀，现已自检通过待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m52s · 测试耗时 8m48s · Token 783.0k（in 604.7k / out 178.3k / think 39.4k / cache 31.95M） · 3 轮
 - **相关产出**：提交 `d11e7072` · [docs/log/tasks/T-20261208-c99-p1a-lower.md](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
+
+#### 步骤 7：预检前自动对齐最新基准（零冲突）（2026-12-08 20:38:19 +09:00）
+
+- **做了什么**：最新基准 develop（7c404899）已无冲突并入任务分支（b93309bb），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b93309bb`
+
+#### 步骤 8：主控预检与全量回归（2026-12-08 20:46:59 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261208-c99-p1a-lower。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m38s
+- **相关产出**：提交 `b93309bb`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -103,8 +115,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h19m（Agent 1h10m + 测试 8m48s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h27m（Agent 1h10m + 测试 17m26s）
 - **累计 Token 与费用**：agy 1.99M · claude 4.93M ($3.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
 - **需你留意的任务事项（共 5 项）**：
