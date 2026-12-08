@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261208-c99-p1a-lower | 预测外影响：修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T  | 待拍板 | — | [decisions/T-20261208-c99-p1a-lower_Q1.md](decisions/T-20261208-c99-p1a-lower_Q1.md) |
+| Q01 | T-20261208-c99-p1a-lower | 预测外影响：修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T  | 已拍板 | 选 A：按推荐 | [decisions/T-20261208-c99-p1a-lower_Q1.md](decisions/T-20261208-c99-p1a-lower_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -84,6 +84,12 @@
 - **做了什么**：实施方这轮把上次退回的五条都补上了，结构上可以放行。但我抽样实测发现一个设计卡没预料到的问题：对“具体类型的关联类型”求尺寸，比如 Holder 的 Item 是 u8，写 sizeof<Holder.Item>()，现在参考执行器 jrt 会静默返回 Holder 自己的尺寸 24，C99 后端返回正确的 1。设计卡给共享布局函数加的守卫会把这种写法变成编译报错，等于验证器新增了一类报错；规范本来允许这种写法，而交接单要求验证器行为零变化。三条路是：先报错兜底、只在后端兜底同时保留 jrt 算错、或者破例小改验证器和 jrt 让它们算对。我推荐第一条，需要您拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m6s · 测试耗时 0s · Token 2.38M（in 30 / out 18.4k / think 6.5k / cache 2.30M） · $1.31 · 16 轮
 - **相关产出**：[docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
+
+#### 步骤 5：人工决策 Q1（选 A）（2026-12-08 19:49:30 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261208-c99-p1a-lower/decisions/T-20261208-c99-p1a-lower_Q1.md](decisions/T-20261208-c99-p1a-lower_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,7 +97,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：当前等待你拍板（预测外影响：修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 30m30s（Agent 30m30s + 测试 0s）
 - **累计 Token 与费用**：agy 1.20M · claude 4.93M ($3.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
