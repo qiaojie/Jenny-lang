@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P03 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + b | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P04 | T-20261208-c99-p1b-codegen | C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8 ：C99-P1b 编码已完成 43/44 | 高 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P05 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参同时规定 caller_place | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
-| P06 | T-20261208-c99-p1b-codegen | 验收线退回：在 compiler/tests/c99/p1b_codegen_tests.ts 的 D411 矩阵里加一条常驻用例：外层 var v: []i6 | 低 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P06 | T-20261208-c99-p1b-codegen | 验收线退回：在 compiler/tests/c99/p1b_codegen_tests.ts 的 D411 矩阵里加一条常驻用例：外层 var v: []i6 | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -126,6 +126,12 @@
 - **做了什么**：已按验收返工清单补齐 D411 无初始守卫跨层扩槽的常驻回归锁：将留出探针 h01_d411_holdout.jn 全部 6 个入口（含无初始守卫跨层 if 重绑 rb、match 臂 ra/ra0、for 体 rc、嵌套 while rd 与外层退出 re）收入常驻套件，双后端对拍及 ASan+UBSan+LSan 全部通过（45/45）。同时在隔离副本完成第 6 刀撤回变异验证（扩槽改挂当前深度精准击杀 rb，累计 6/6）并通过主控 verify 全量 49/49 回归，未改动任何实现代码，现再次提请独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m5s · 测试耗时 4m3s · Token 57.1k（in 47.4k / out 9.7k / think 2.8k / cache 7.24M） · 5 轮
 - **相关产出**：提交 `fe8c7e61` · [docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
+
+#### 步骤 11：主控预检（复用上一轮回归结果）（2026-12-09 01:41:26 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 230bd32d 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p1b-codegen。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `c4d7f1c4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,8 +139,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h44m（Agent 1h34m + 测试 9m57s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h44m（Agent 1h34m + 测试 10m1s）
 - **累计 Token 与费用**：agy 1.95M · claude 31.54M ($12.45)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
 - **需你留意的任务事项（共 7 项）**：
