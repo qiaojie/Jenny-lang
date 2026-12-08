@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -120,6 +120,12 @@
 - **做了什么**：这一单把 C99 后端剩下的 43 项代码生成缺口和红色大问题 D411 都修了。我另写了 12 组实施方没见过的测试程序，在两个后端上的结果都一致，内存检查器没有报错，也没有发现新的内存安全问题。退回的原因只有一个：D411 修复里有一条分支（变量初值不持有借用守卫、之后在内层块里重新赋值），我故意把这条分支改坏，实施方的测试照样全部通过，说明它没有被测试锁住，以后改坏了回归门禁也发现不了。实现代码本身是对的，返工只需要补一条测试再做一次撤回验证，不用改代码。另外顺手查出 5 个以前就有、跟这一单无关的小问题，已登记为台账 D426–D430，留给后续排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m18s · 测试耗时 48s · Token 26.95M（in 246 / out 98.2k / think 26.4k / cache 26.53M） · $9.79 · 126 轮
 - **相关产出**：提交 `a1588270` · [docs/tests/2026-12-08_c99_p1b_codegen_acceptance.md](../../../tests/2026-12-08_c99_p1b_codegen_acceptance.md) · [docs/tests/2026-12-08_c99_p1b_codegen_acceptance_probes/README.md](../../../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/README.md)（共 38 个探针文件） · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-09 01:41:18 +09:00）
+
+- **做了什么**：已按验收返工清单补齐 D411 无初始守卫跨层扩槽的常驻回归锁：将留出探针 h01_d411_holdout.jn 全部 6 个入口（含无初始守卫跨层 if 重绑 rb、match 臂 ra/ra0、for 体 rc、嵌套 while rd 与外层退出 re）收入常驻套件，双后端对拍及 ASan+UBSan+LSan 全部通过（45/45）。同时在隔离副本完成第 6 刀撤回变异验证（扩槽改挂当前深度精准击杀 rb，累计 6/6）并通过主控 verify 全量 49/49 回归，未改动任何实现代码，现再次提请独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m5s · 测试耗时 4m3s · Token 57.1k（in 47.4k / out 9.7k / think 2.8k / cache 7.24M） · 5 轮
+- **相关产出**：提交 `fe8c7e61` · [docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,17 +133,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h37m（Agent 1h31m + 测试 5m53s）
-- **累计 Token 与费用**：agy 1.90M · claude 31.54M ($12.45)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h44m（Agent 1h34m + 测试 9m57s）
+- **累计 Token 与费用**：agy 1.95M · claude 31.54M ($12.45)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 核账确认本单实际覆盖 42 条具名 spec_corpus 语料 + D411 探针 = 43 项（交接单标题“43 项 + D411”与报告表“P1b 40”为计数笔误），全部已通过双后端与消毒器实测。
   - 新登记开放台账 D422（前端 ! E/raise 非 error 漏拦）、D423（spec_corpus.ts 多 .jn 依赖校验）、D424 + 临时措施 T22（compat.ts:177 heap T -> dyn Trait 漏挂 ToDyn 的后端补偿）、D425（Q2=A String/String? 改 by_const_ptr 的 R08/P-01 文本回填留待 C99-3）。
   - 连带根治 handle_idx_max 空位策略（复工 C99-3 rebase 时注意与 a41b74e7 去重）与 ToHeapDyn/ToDyn 借用 heap/gc 形参误释/缺 retain 隐患。
   - C99 tests 模式默认口径已按要求从“仅入口”改为与 jrt 对齐的“全依赖 blueprintFiles（按 AST 身份去重）”，并新增 entryOnly 可选参数保留单入口隔离。
   - REM-Q2 ② E0339-P60/ext.{jn,jni} 核实 Jenny R08 §1 拷贝标记名实为 TrivialCopy（原交接单笔误 Copy 报 E0347），已按规范改用 TrivialCopy 并单检 0 错误。
   - 当前 ubuntu-mini 为 arm64 宿主不支持 -m32，E48/E49 真 32 位 C 编译子项已按 Q1=A 显式跳过（64 位原生 + ASan+UBSan 与 32 位 TS 布局公式全跑通）。
+  - 本轮返工仅补齐常驻测试锁（D411_h01_no_init_guard_match_for_nested_rebind，收口 h01_d411_holdout.jn 全部 6 个入口）与 M6 变异实证，未改动任何编译器实现代码。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·编码与自检】环境工具链缺失 / C99 后端任务实施与 E48/E49/ASan/5 刀变异门禁要求系统具备可用的 clang 或 gcc 编译器及消毒器运行库 / 当前执行主机 ubuntu-mini（Ubuntu 26.04 aarch64）未安装系统 clang/gcc，Lean 自带 clang 亦缺 stddef.h 头文件，E48 与 jenny run --backend=c99 均报 NO_C_COMPILER / 保持工作区干净未做任何越权系统改动，按 RUNTIME_ERROR 停单上报 NEED_HUMAN 等待主机工具链就绪后恢复 IMPLEMENTING。
   - 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + by_value”存在内在矛盾（仅覆盖 String -> str 字节借用，遗漏 String -> dyn Trait 需取 jn_str_t 地址），在 E0207-P5 触发 ASan stack-use-after-return，需用户裁定。
