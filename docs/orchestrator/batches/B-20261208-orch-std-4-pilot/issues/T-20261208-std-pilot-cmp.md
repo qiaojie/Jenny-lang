@@ -12,3 +12,13 @@
 - 发现于：IMPLEMENTING，2026-12-08 20:13:17 +09:00
 - 现象：编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-haiku-low）诚实中止并上报上下文/契约问题：[SPEC_FRICTION] `impl<T: Default> Default for Reverse<T> { 
 
+## P3：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-08 20:41:39 +09:00
+- 现象：【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-cmp.md §3 与完成标准写 --stage accept，但 tools/std_test/cli.ts 实际仅接受 coding|preflight|accepting，已改用 --stage accepting 完成实测。
+
+## P4：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-08 20:41:39 +09:00
+- 现象：【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus-high）且影子模型为 gemini-4-carbon-low，但 batch.json 实际配置验收线为 agy-acceptance（与设计线同为 gemini-4-neon-high）且影子模型为 gemini-4-hydrogen-medium，导致设计与验收落入同一模型族；本轮仍严格按独立双审、8 项外部探针与 5 刀撤回变异完成验收。
+

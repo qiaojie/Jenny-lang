@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
+| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
 | T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
@@ -24,6 +24,8 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261208-std-pilot-cmp | [SPEC_FRICTION] `impl<T: Default> Default for Reverse<T> { pub fn default() -> R | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P02 | T-20261208-std-pilot-cmp | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-haiku-low）诚实中止并上报上下文/ | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
+| P03 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-cmp.md §3 与 | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
+| P04 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus- | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -96,6 +98,12 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=12/12，std_test_cmd=0(1s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `d8f73ba6`
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-08 20:41:39 +09:00）
+
+- **做了什么**：std.cmp 模块的蓝图契约和实现代码都验收通过，12 项蓝图测试与 8 项跨模块外部留出探针全部零泄漏通过，5 刀针对反转排序、平局决胜、单点区间边界、惰性短路和单次求键的撤回变异也全部精准拦截。对照 2×2 消融记录查明，主编码器首轮中止不是语言问题，而是编码指南里残留了一条过时的运行期限制警告，已和极简语法卡缺口一起记入 AI 摩擦台账。此外，外部探针顺带暴露出 3 处编译器和参考执行器原本就存在的跨模块路径小毛病，已在基线复现并单独建档，不影响本次标准库模块放行。
+- **执行信息**：agy-acceptance（gemini-4-neon-high） · Agent 耗时 13m25s · 测试耗时 4s · Token 415.2k（in 336.5k / out 78.7k / think 24.7k / cache 10.31M） · 1 轮
+- **相关产出**：提交 `f95e1edb` · [docs/tests/2026-12-08_std_pilot_cmp_acceptance.md](../../../tests/2026-12-08_std_pilot_cmp_acceptance.md) · [docs/tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp.jni](../../../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp.jni) · [docs/tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp_qualified.jni](../../../tests/2026-12-08_std_pilot_cmp_acceptance_probes/holdout_cmp_qualified.jni) · [docs/handoff/T-20261208-std-pilot-cmp.md](../../../handoff/T-20261208-std-pilot-cmp.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -103,12 +111,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-std-pilot-cmp · Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 9m37s（Agent 9m30s + 测试 6s）
-- **累计 Token 与费用**：agy 286.8k · claude 117.5k ($0.02)
+- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261208-std-pilot-cmp` 已推送，待合入 develop。
+- **总耗时拆解**：总 23m5s（Agent 22m55s + 测试 10s）
+- **累计 Token 与费用**：agy 702.0k · claude 117.5k ($0.02)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；claude-haiku-card(shadow): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-cmp.md) · [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [详细流水](runs/T-20261208-std-pilot-cmp.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - AI 编码摩擦台账新登记 AF2（SKILL.md 残留过时 jrt 零参泛型关联函数警告且缺 T.default() 示例）与 AF3（jenny_syntax_card.md 缺 Ordering 与五大协议 Trait 签名），建议 Pilot 收口后刷新 SKILL.md 并评估是否增补语法卡。
+  - 跨模块外部留出探针检出 3 项 merge-base 基线既有编译器/jrt 缺陷并已登记 D415（多段路径调用跨模块泛型自由函数 jrt 报缺实例化注解）、D416（.jni 测试段含 struct 时模块限定路径在 jrt 报 unrunnable）、D417（泛型类型别名作路径头调关联函数报 E0348），均为失败关闭非健全性问题，不阻塞本单。
+  - library/std/cmp/mod.jn 末尾无尾随换行符（不影响检查与执行）；按试水批配置本单验收通过后停在 READY_TO_MERGE 待人工评审语料与指标，library/std/mod.jni 与 CHECKLIST.md 留待模块组收口批统一更新。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-cmp.md §3 与完成标准写 --stage accept，但 tools/std_test/cli.ts 实际仅接受 coding|preflight|accepting，已改用 --stage accepting 完成实测。
+  - 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus-high）且影子模型为 gemini-4-carbon-low，但 batch.json 实际配置验收线为 agy-acceptance（与设计线同为 gemini-4-neon-high）且影子模型为 gemini-4-hydrogen-medium，导致设计与验收落入同一模型族；本轮仍严格按独立双审、8 项外部探针与 5 刀撤回变异完成验收。
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
