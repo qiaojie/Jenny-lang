@@ -4,7 +4,7 @@
     "D": 414,
     "T": 21,
     "G": 59,
-    "AF": 1,
+    "AF": 3,
     "FM": 2
   },
   "allocations": [
@@ -966,6 +966,16 @@
       ],
       "task": "T-20261208-c99-p1a-lower",
       "at": "2026-12-08T10:50:06.337Z"
+    },
+    {
+      "prefix": "AF",
+      "ids": [
+        "AF2",
+        "AF3"
+      ],
+      "task": "T-20261208-std-pilot-cmp",
+      "at": "2026-12-08T11:39:04.464Z",
+      "note": "std.cmp Pilot SKILL_GAP findings (stale jrt warning + syntax_card Ordering/traits)"
     }
   ]
 }
