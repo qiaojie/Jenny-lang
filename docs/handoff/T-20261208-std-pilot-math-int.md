@@ -100,3 +100,12 @@
 - **说明：** 基线已修复 jrt 标量 BITS 为 u32 与蓝图单行断言 => null 缺陷（c6348346）并同步合入本分支，请重新执行打包编码环。
 - **拍板人与时间：** human，2026-12-08 21:43:26 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-math-int_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-08
+- **目标模块：** `library/std/math/int`（`library/std/math/int.jn`）
+- **实测指标：** primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0

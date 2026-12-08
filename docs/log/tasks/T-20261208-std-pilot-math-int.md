@@ -50,3 +50,10 @@
 ## 流程摩擦
 
 - 无。
+
+## 打包编码实测记录
+
+- **主编码器**：`primary-claude-haiku-low`（`claude` / `haiku-low`）
+- **编译自愈轮次**：0；**揭盲自愈轮次**：0
+- **编码器指标汇总**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
+- **产物路径**：`library/std/math/int.jn`（SHA-256 `cc6772f709a01bb2`）
