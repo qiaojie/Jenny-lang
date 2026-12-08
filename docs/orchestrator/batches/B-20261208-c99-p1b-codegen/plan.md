@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261208-c99-p1b-codegen | 因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E：当前执行主机 ubuntu-mini（ | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P03 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参“caller_place + b | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 | P04 | T-20261208-c99-p1b-codegen | C99-P1b 编码阶段已通过 43/44 项（含 D411、P1-E/G/I/H/P2-B 全量与 P1-F 7/8 ：C99-P1b 编码已完成 43/44 | 高 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
-| P05 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参同时规定 caller_place | 低 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P05 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】R08 §2.6 与已冻结 P-01 v2.2 §4.1 对 String 只读形参同时规定 caller_place | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -107,6 +107,12 @@
 - **做了什么**：已全部完成 C99-P1b 编码与自检：关闭 🔴 D411（跨层视图重绑守卫按目标声明深度三步覆写）、收口 42 条目标语料与全部 P1-E/F/G/I/H/P2-B 缺口、落地 Q2=A（String 只读形参改传 const 指针根除 E0207-P5 退栈悬垂）并完成 REM-Q2 两处语料勘误与台账登记。主控自检全量 49/49 回归通过、新增 44 项端到端用例在 ASan+UBSan 下全部零告警零泄漏、摘除 2c-v 全量 790 条语料零回归、新种子模糊测试 0 健全性缺陷、5 刀撤回变异全部击杀，现提请独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m8s · 测试耗时 5m1s · Token 172.7k（in 136.7k / out 36.0k / think 7.8k / cache 16.35M） · 4 轮
 - **相关产出**：提交 `0d0fb2f3` · [docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
+
+#### 步骤 8：主控预检（复用上一轮回归结果）（2026-12-09 01:14:57 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 9dfece67 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261208-c99-p1b-codegen。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `f820e6b0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -114,8 +120,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h18m（Agent 1h12m + 测试 5m1s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h18m（Agent 1h12m + 测试 5m5s）
 - **累计 Token 与费用**：agy 1.90M · claude 4.60M ($2.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
 - **需你留意的任务事项（共 6 项）**：
