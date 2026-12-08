@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261208-std-pilot-math-int.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261208-orch-std-4-pilot
-- 工作分支：orch/T-20261208-std-pilot-math-int；最新提交：2ac877de
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 14m41s（Agent 14m40s + 测试 1s）；消耗：agy 499.2k · claude 218.7k ($0.06)
+- 工作分支：orch/T-20261208-std-pilot-math-int；最新提交：6c4892f6
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 17m46s（Agent 17m45s + 测试 1s）；消耗：agy 572.3k · claude 302.6k ($0.08)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-12-08 21:22:44 +09:00 | DESIGNING | IMPLEMENTING | 蓝图门禁通过（jenny check 通过（error=0, warning=0）），进入 std_factory 编码环 |
 | 2026-12-08 21:27:45 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 编码闭环失败（FAILED_BLIND_TEST）；决策单 docs/orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-math-int_Q1.md |
 | 2026-12-08 21:43:26 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；基线已修复 jrt 标量 BITS 为 u32 与蓝图单行断言 => null 缺陷（c6348346）并同步合入本分支，请重新执行打包编码环。 |
+| 2026-12-08 21:46:32 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-haiku-low），进入 std_factory 轻量预检 |
 
 ## 主控实测
 
