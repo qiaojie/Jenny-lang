@@ -1,5 +1,5 @@
 {
-  "batch_id": "B-20261208-c99-3-diff-exit",
+  "batch_id": "B-20261209-c99-3-diff-exit",
   "base_branch": "origin/develop",
   "mode": "serial",
   "auto_push_work_branch": true,
@@ -19,9 +19,9 @@
   },
   "tasks": [
     {
-      "id": "T-20261208-c99-3-diff-exit",
-      "title": "C99-3：双后端黄金差分门禁 E50、裁剪/消毒器验证、L2 实测回填与 v0.2 准出（关闭 D407）",
-      "handoff_path": "docs/handoff/T-20261208-c99-3-diff-exit.md",
+      "id": "T-20261209-c99-3-diff-exit",
+      "title": "C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）",
+      "handoff_path": "docs/handoff/T-20261209-c99-3-diff-exit.md",
       "step0_required": true,
       "depends_on": []
     }

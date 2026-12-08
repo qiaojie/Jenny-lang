@@ -160,9 +160,9 @@ flowchart LR
 
 ---
 
-### 4.4 第 3 单：复工 `T-20261208-c99-3-diff-exit`（`v0.2` 正式准出收官）
+### 4.4 第 3 单：重开 `T-20261209-c99-3-diff-exit`（`v0.2` 正式准出收官）
 
-- **前提**：`C99-P0`、`C99-P1a`、`C99-P1b` 均已独立验收合入 `develop`（`REM-Q1 = A` 已拍板）。
+- **前提**：`C99-P0`（`f48c9226`）、`C99-P1a`（`eb947b78`）、`C99-P1b`（`5282543d`）均已独立验收合入 `origin/develop`（开放 🔴 Major = 0，`REM-Q1 = A` 已拍板）；2026-12-09 用户拍板删除原暂停旧批次 `B-20261208-c99-3-diff-exit` 与本地工作分支，改为基于干净 `develop` 全新开单 [`B-20261209-c99-3-diff-exit`](../orchestrator/batches/B-20261209-c99-3-diff-exit/plan.md)（[交接单](../handoff/T-20261209-c99-3-diff-exit.md)），并同步并入 `D425` 规范回填及按需顺修 `D428`/`D429`。
 - **执行步骤**：
   1. 在暂停工作树 `orch/T-20261208-c99-3-diff-exit` 上将已有提交（`D407` + 5 小修 + `c99_diff.ts`）rebase 到最新 `develop`，解冲突并验证 `domains_modules_tests.ts` 与默认 E50 `72/72` 全绿；
   2. **按 `REM-Q1 = A` 补记规范与台账**：在 `docs/design/specs/reference/03_traits_and_generics.md`（`R03`）补充静态单态化模式有界递归深度上限（64）及无界多态递归归属 `v0.3` 动态字典传递的明确说明，并登记 `E0305-P3` 台账条目；
