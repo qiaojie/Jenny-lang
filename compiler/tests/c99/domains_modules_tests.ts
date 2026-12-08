@@ -2668,7 +2668,8 @@ export function runC99DomainsModulesTests(quiet = false): {
           "impl BoxNum {",
           "  @operator(\"+\") pub fn add(self, o: BoxNum) -> BoxNum { return BoxNum { v: self.v + o.v } }",
           "}",
-          "struct Bag { pub items: [2]String }",
+          "struct Item { pub n: i64 }",
+          "struct Bag { pub items: Vec<heap Item> }",
           "fn main() -> i64 {",
           "  val g: gc BoxNum = new gc BoxNum { v: 10 }",
           "  val cb: fn(mut BoxNum) -> i64 = fn[](mut x: BoxNum) -> i64 {",
@@ -2678,10 +2679,13 @@ export function runC99DomainsModulesTests(quiet = false): {
           "  val r1: i64 = cb(mut *g)",
           "  val g2: gc BoxNum = new gc BoxNum { v: 2 }",
           "  val sum: BoxNum = *g + *g2",
-          "  val bag: gc Bag = new gc Bag { items: [2]String { String.from_str(\"ab\"), String.from_str(\"cde\") } }",
-          "  var total: isize = 0",
+          "  var v: Vec<heap Item> = Vec.new()",
+          "  v.push(new heap Item { n: 2 })",
+          "  v.push(new heap Item { n: 3 })",
+          "  val bag: gc Bag = new gc Bag { items: own v }",
+          "  var total: i64 = 0",
           "  for x in bag.items {",
-          "    total = total + x.len()",
+          "    total = total + x.n",
           "  }",
           "  assert(r1 == 15 && sum.v == 17 && total == 5)",
           "  return 0",
@@ -2702,11 +2706,15 @@ export function runC99DomainsModulesTests(quiet = false): {
         extraGuards.some((e: { op: string; mode: string }) => e.op === "upgrade" && e.mode === "Write"),
         "D20-3 期望间接闭包 cb(mut *g) 发射 gc_guard upgrade(Write)",
       );
-      // for_unique_iter 对应 bag.items（第 3 个 gc_alloc，objId=3）绝不能发 Reserve/upgrade/Write
+      // for_unique_iter 对应 bag.items（Vec<heap Item> 满足 UniqueMove 元素，必登记 gc_guard）：必须非空且全为 Read、绝不发 Reserve/upgrade/Write
       const bagAllocs = evExtra.filter((e: { kind: string; typeName?: string }) => e.kind === "gc_alloc" && String(e.typeName ?? "").endsWith("Bag"));
       assert.equal(bagAllocs.length, 1, "D20-3 应找到 Bag 分配事件");
       const bagObjId = bagAllocs[0].objId;
       const bagGuards = extraGuards.filter((e: { objId: number }) => e.objId === bagObjId);
+      assert.ok(
+        bagGuards.length >= 1,
+        `D20-3 for_unique_iter 必须在 Bag(objId=${bagObjId}) 上实际登记至少 1 条 gc_guard（禁止空转），实际：${JSON.stringify(bagGuards)}`,
+      );
       assert.ok(
         bagGuards.every((e: { op: string; mode: string }) => e.op !== "upgrade" && e.mode === "Read"),
         `D20-3 for_unique_iter 绝不能发 Reserve/upgrade/Write，实际：${JSON.stringify(bagGuards)}`,

@@ -4380,24 +4380,10 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
     }
 
     // 2c. 实例方法调用 `recv.method(...)`（消费 MethodRecv arena 角色并传递调用期守卫策略 arenaCallScoped）
+    // 注：窄化后的局部可空变量与结构体可空字段已在 emitIdentExpr / emitFieldExpr 处解包为非空值与原槽地址
     const recvWrap = emitExprWithArenaParent(ctx, targetExpr, { kind: "MethodRecv" }, undefined, arenaCallScoped);
     let recvVal = recvWrap.val;
     let recvTy = ctx.substType(recvVal.ty);
-
-    // 窄化可空接收者自动解包（设计卡 FC-4：仅当 targetExpr.ty 已被前端窄化为非空时解包，绝不破坏 T?.take()/T?.hash() 等可空自身方法）
-    const targetNarrowedNonNull = targetExpr.ty !== undefined && ctx.substType(targetExpr.ty).kind !== "TypeNullable";
-    if (recvTy.kind === "TypeNullable" && targetNarrowedNonNull) {
-      const optDesc = ctx.lowerLayout(recvTy);
-      const innerTy = ctx.substType(recvTy.inner);
-      const innerDesc = ctx.lowerLayout(innerTy);
-      const unExpr = emitNullableUnwrapExpr(recvVal.expr, optDesc);
-      const unAddr =
-        optDesc.kind === "nullable_tagged"
-          ? (!optDesc.nullableInnerIsZst && recvVal.addrExpr !== null ? `(&((${recvVal.addrExpr})->val))` : null)
-          : (optDesc.niche !== "bool_2" && recvVal.addrExpr !== null && optDesc.cTypeName === innerDesc.cTypeName ? recvVal.addrExpr : null);
-      recvVal = { expr: unExpr, ty: innerTy, tempAliveFlag: null, addrExpr: unAddr, sourceLocalAliveFlag: null };
-      recvTy = innerTy;
-    }
 
     // 2c-0. 先处理四大域自身的内建方法（含 gc dyn 的 clone/eq/hash、gc 的 weak/clone/eq/hash、gc(weak)、handle、BumpArena、arena）
     if (recvTy.kind === "TypeName" && nomName(recvTy) === "BumpArena") {

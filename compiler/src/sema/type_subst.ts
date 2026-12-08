@@ -912,27 +912,10 @@ export function tryResolveConcreteAssocProj(
     }
     if (matched.length === 0) return null;
 
-    // 精确具体特化（无泛型形参）优先于泛化 impl；对配对 .jni 蓝图与 .jn 实现重复登记的同一 (traitKey, bound) 去重
+    // 精确具体特化（无泛型形参）优先于泛化 impl（配对 .jni/.jn 去重已由 buildAssocTypeIndex 完成）
     const exactMatched = matched.filter((m) => m.entry.impl.typeParams.length === 0);
     const chosenList = exactMatched.length > 0 ? exactMatched : matched;
-    if (chosenList.length > 1) {
-      const boundSig = (t0: TypeExpr): string =>
-        t0.kind === "TypeName"
-          ? `${nomName(t0)}<${t0.segArgs.map((sa) => sa.map(boundSig).join(",")).join(";")}>`
-          : t0.kind === "TypeNullable"
-            ? `${boundSig(t0.inner)}?`
-            : t0.kind === "TypeRef"
-              ? `${t0.ctor}(${t0.params.join(",")}) ${boundSig(t0.inner)}`
-              : t0.kind;
-      const firstTrait = chosenList[0]!.entry.traitKey;
-      const firstSig = boundSig(chosenList[0]!.entry.binding.bound);
-      const allSamePairedImpl = chosenList.every(
-        (m) => m.entry.traitKey === firstTrait && boundSig(m.entry.binding.bound) === firstSig,
-      );
-      if (!allSamePairedImpl) return null;
-    } else if (chosenList.length !== 1) {
-      return null;
-    }
+    if (chosenList.length !== 1) return null;
 
     const chosen = chosenList[0]!;
     const implArgs = chosen.entry.impl.typeParams.map((tp) => chosen.env.get(tp.name) ?? ({

@@ -1052,6 +1052,44 @@ function compareGoldenStreams(
     if (jShErr !== null) return fail("gc_shadow", jShErr, jShadows[0] ?? null, null);
     const cShErr = checkShadowSide(cShadows, true);
     if (cShErr !== null) return fail("gc_shadow", cShErr, null, cShadows[0] ?? null);
+
+    // 跨后端逐帧非空 gc_shadow set 多重集覆盖（经 frameBij / objBij 映射：jrt 每条非空 set 必被 C99 同帧同 objId 覆盖）
+    const jNonNullByFrameObj = new Map<string, Extract<GoldenStreamEvent, { kind: "gc_shadow" }>[]>();
+    for (const je of jShadows) {
+      if (je.op !== "set" || je.objId === null || je.objId === undefined) continue;
+      const cFid = frameBij.mapJ2C(je.frameId);
+      const cObj = objBij.mapJ2C(je.objId);
+      if (cFid === undefined || cObj === undefined) {
+        return fail("gc_shadow", `jrt 非空 set 无法映射双射：frameId=${je.frameId}->${cFid} objId=${je.objId}->${cObj}`, je, null);
+      }
+      const k = `${cFid}:${cObj}`;
+      const arr = jNonNullByFrameObj.get(k) ?? [];
+      arr.push(je);
+      jNonNullByFrameObj.set(k, arr);
+    }
+    const cNonNullCount = new Map<string, number>();
+    for (const ce of cShadows) {
+      if (ce.op !== "set" || ce.objId === null || ce.objId === undefined) continue;
+      const k = `${ce.frameId}:${ce.objId}`;
+      cNonNullCount.set(k, (cNonNullCount.get(k) ?? 0) + 1);
+    }
+    for (const [k, jList] of jNonNullByFrameObj) {
+      const cCnt = cNonNullCount.get(k) ?? 0;
+      if (cCnt < jList.length) {
+        const missing = jList[cCnt]!;
+        return fail(
+          "gc_shadow",
+          `C99 缺失非空 gc_shadow set 覆盖（frame:obj=${k}）：jrt=${jList.length} vs c99=${cCnt}`,
+          missing,
+          null,
+        );
+      }
+      if (cCnt > jList.length) {
+        // C99 额外临时表达式槽对同一活对象的多写计入透明过滤计数（排除已按 temp_drop_slot 记过的条数）
+        const extra = cCnt - jList.length;
+        c99Mut.gc_shadow_filtered_temp_slot = Math.max(c99Mut.gc_shadow_filtered_temp_slot, extra);
+      }
+    }
   }
 
   // 8. gc_comp_root（核对补充 3：handle_table 两侧独立结构平衡校验；具名非临时根 1:1 强比对；stack_temp 各侧内部平衡）
@@ -1196,6 +1234,34 @@ function compareGoldenStreams(
       arr.push(e);
       cByKey.set(k, arr);
     }
+    // 计算每条 gc_safepoint_audit 时刻活跃影子帧上的非空活根 objId 集合（供共同安全点跨后端子集覆盖校验）
+    const collectShadowLiveAtAudit = (evs: readonly GoldenStreamEvent[]): Map<number, Set<number>> => {
+      const frames = new Map<number, Map<number, number | null>>();
+      const snap = new Map<number, Set<number>>();
+      for (const ev of evs) {
+        if (ev.kind === "gc_shadow") {
+          if (ev.op === "push") frames.set(ev.frameId, new Map());
+          else if (ev.op === "set") {
+            const fr = frames.get(ev.frameId);
+            if (fr !== undefined) fr.set(ev.slotIdx ?? -1, ev.objId ?? null);
+          } else if (ev.op === "pop") {
+            frames.delete(ev.frameId);
+          }
+        } else if (ev.kind === "gc_safepoint_audit") {
+          const live = new Set<number>();
+          for (const fr of frames.values()) {
+            for (const v of fr.values()) {
+              if (v !== null) live.add(v);
+            }
+          }
+          snap.set(ev.seq, live);
+        }
+      }
+      return snap;
+    };
+    const jAuditLive = collectShadowLiveAtAudit(jEvs);
+    const cAuditLive = collectShadowLiveAtAudit(cEvs);
+
     for (const [k, jList] of jByKey) {
       const cList = cByKey.get(k);
       if (cList === undefined) {
@@ -1218,6 +1284,19 @@ function compareGoldenStreams(
             je,
             ce,
           );
+        }
+        const jLive = jAuditLive.get(je.seq) ?? new Set<number>();
+        const cLive = cAuditLive.get(ce.seq) ?? new Set<number>();
+        for (const jObj of jLive) {
+          const cObj = objBij.mapJ2C(jObj);
+          if (cObj === undefined || !cLive.has(cObj)) {
+            return fail(
+              "gc_shadow",
+              `共同安全点 ${k} C99 影子栈缺失活根覆盖：jrt objId=${jObj}(->${cObj ?? "?"}) 不在 C99 活根集 {${[...cLive].join(",")}}`,
+              je,
+              ce,
+            );
+          }
         }
       }
     }
@@ -2606,6 +2685,7 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
     ? allPosCases
     : allPosCases.filter((c) => DEFAULT_SPEC_CORPUS_SAMPLE_IDS.includes(c.id));
 
+  const expectE0109Ids = new Set<string>();
   for (const sc of selectedCases) {
     const caseId = `G5:corpus:${sc.id}`;
     if (opts.filter !== null && !caseId.includes(opts.filter)) continue;
@@ -2618,17 +2698,18 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
       continue;
     }
 
-    // 跳过含 async/spawn/shared/import c 等明确 v0.3/v0.4 特性（先由前端 check 区分）
+    // 前端 check：仅对用例头 `// expect:` 明文含 E0109 的门禁正例自动豁免，其余一切错误（含未预期 E0109）一律失败关闭
     const prep = prepareCheckedCoreProgram(sc.path, { targetPtrBytes: 8 });
     if (prep.totalErrors > 0) {
-      // 检查是否因 vnext/async/c-ffi 门禁被拒
       const codes = prep.checks.flatMap((c) => [
         ...c.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "")),
         ...c.paired.map((p) => p.diag.code ?? ""),
       ]);
-      if (codes.some((c) => c.startsWith("E0109"))) {
+      const headerExpectsE0109 = /^\/\/\s*expect:.*\bE0109\b/m.test(sc.rawText);
+      if (headerExpectsE0109 && codes.some((c) => c.startsWith("E0109"))) {
+        expectE0109Ids.add(sc.id);
         exemptCount += 1;
-        results.push({ group: "G5", id: caseId, status: "exempt", detail: `feature_gated (${codes.filter(Boolean).join(",")})`, elapsedMs: Date.now() - t0 });
+        results.push({ group: "G5", id: caseId, status: "exempt", detail: `expect_e0109 (${codes.filter(Boolean).join(",")})`, elapsedMs: Date.now() - t0 });
         continue;
       }
       results.push({ group: "G5", id: caseId, status: "fail", detail: `正例 check 报错（${prep.totalErrors}）：${codes.filter(Boolean).join(",")}`, elapsedMs: Date.now() - t0 });
@@ -2705,18 +2786,29 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
         elapsedMs: Date.now() - t0,
       });
     } catch (err) {
-      if (err instanceof C99UnsupportedError && (err.phase === "v0.3" || err.phase === "v0.4")) {
-        exemptCount += 1;
-        results.push({ group: "G5", id: caseId, status: "exempt", detail: `${err.phase}: ${err.code} ${err.feature}`, elapsedMs: Date.now() - t0 });
-      } else {
-        results.push({
-          group: "G5",
-          id: caseId,
-          status: "fail",
-          detail: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - t0,
-        });
-      }
+      // 失败关闭：只有已登记在 EXPLICIT_EXEMPTIONS 里的用例 ID 才允许豁免，未登记用例命中 C99UnsupportedError(v0.3/v0.4) 一律判 fail
+      results.push({
+        group: "G5",
+        id: caseId,
+        status: "fail",
+        detail: err instanceof Error ? err.message : String(err),
+        elapsedMs: Date.now() - t0,
+      });
+    }
+  }
+
+  // 汇总不变量断言：实际 exempt 集合 ⊆ EXPLICIT_EXEMPTIONS ∪ expectE0109Ids，否则失败关闭
+  for (const r of results) {
+    if (r.status !== "exempt") continue;
+    const shortId = r.id.startsWith("G5:corpus:") ? r.id.slice("G5:corpus:".length) : r.id;
+    if (EXPLICIT_EXEMPTIONS[shortId] === undefined && !expectE0109Ids.has(shortId)) {
+      results.push({
+        group: "G5",
+        id: `G5:exempt_invariant_violation:${shortId}`,
+        status: "fail",
+        detail: `未授权豁免项 ${shortId}：既不在 EXPLICIT_EXEMPTIONS 中也非 // expect: E0109 用例`,
+        elapsedMs: 0,
+      });
     }
   }
 

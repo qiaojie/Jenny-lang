@@ -1683,7 +1683,7 @@
 - **归属**：`compiler/runtime/` + `compiler/src/backend/c99/`（黄金事件流 `drop_event` 仅发射 `gc_drop` 与用户自定义 `drop` 钩子，未对非托管壳释放逐条发射 `drop_event`）
 - **运行违例**：否（非健全性；原生资源零泄漏由 `RT-01` `JENNY_AUDIT_LIVE_ALLOCS == 0` 与 Linux ASan/LSan 严格守卫）
 - **现象**：`jrt` 在清理 `box` / `inst` / `buf` / `strbuf` 等非托管对象时逐条发射 `drop_event`，而 C99 运行期当前仅记录 `gc` 对象回收（`gc_drop`）与用户自定义 `drop` 钩子；因此 `c99_diff.ts` 在比对黄金流时显式按本台账忽略非托管壳 `drop_event`，并在 JSON 报告中逐用例输出过滤计数（用户自定义 `drop` 与 `gc_drop` 仍严格 1:1 比对）
-- **复现**：对比 `compiler/tests/gc/golden/01_rc_immediate_and_copy.jn` 在 `jrt --golden-events` 与 `c99 --golden-events` 的 `drop_event` 集合
+- **复现**：对比 `compiler/tests/golden_events/gc/02_composite_drop_hook.jn`（`--fn composite_drop`）与 `compiler/tests/golden_events/gc/04_fallback_sweep_cycle.jn`（`--fn sweep_cycle_flow`）在 `jrt --golden-events` 与 `c99 --golden-events` 的 `drop_event` 集合
 - **修法 / 关闭条件**：若后续需要双后端非托管壳 `drop_event` 逐条对拍，在 C99 析构点补充 `JN_GOLDEN_DROP_EVENT` 并在 `c99_diff.ts` 撤除非托管 `drop_event` 过滤后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
@@ -1709,8 +1709,8 @@
 - **归属**：双侧根因——① `compiler/src/runtime/jrt.ts:9653`（调用 `gcWeakUpgrade` 漏传 `this.gcHost` 参数）；② `compiler/src/backend/c99/emit_domains.ts`（`tryEmitGcInstanceCall` 对 `upgrade()` 先拷贝弱引用到局部临时 `__gw_` 再传 `&__gw_` 给 `__jn_gc_weak_upgrade`，规范化写回只落在临时副本上、原弱变量未被清零）
 - **运行违例**：否（功能语义与返回值双侧一致，仅 `gc_weak(upgrade)` 事件发射与 C15 弱引用就地规范化写回存在上述双侧差异）
 - **现象**：对已回收目标调用 `w.upgrade()` 时，① `jrt` 因 `jrt.ts:9653` 漏传 `this.gcHost` 未向黄金事件流发射 `gc_weak(upgrade)`；② C99 发射了 `gc_weak(upgrade)`，但 `emit_domains.ts` 先把弱引用拷贝到 `__gw_` 再规范化，导致原弱变量未原地清零（下次再调用还会再次走失效分支并触发规范化事件）。因此 `c99_diff.ts` 暂按本台账在跨后端比对中排除 `gc_weak(upgrade)` 事件（并在 JSON 报告逐用例计数）
-- **复现**：查看 `compiler/src/runtime/jrt.ts:9653` 与 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 中 `upgrade` 分支，并用 `02_weak_upgrade_and_drop.jn` 对比双侧 `--golden-events`
-- **修法 / 关闭条件**：**两侧都修好**（① `jrt.ts` 补传 `this.gcHost` 使 `jrt` 正常发射 `gc_weak(upgrade)`；② C99 `emit_domains.ts` 对左值弱引用直接传原槽地址完成就地 C15 规范化写回），**并撤掉 `c99_diff.ts` 里的 `gc_weak(upgrade)` 跨后端排除**，双侧 `02_weak_upgrade_and_drop.jn` 黄金流 1:1 零过滤通过后关闭
+- **复现**：查看 `compiler/src/runtime/jrt.ts:9653` 与 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 中 `upgrade` 分支，并用 `compiler/tests/golden_events/gc/01_lifecycle_shadow_weak.jn`（`--fn lifecycle_weak`）与 `compiler/tests/golden_events/gc/04_fallback_sweep_cycle.jn`（`--fn sweep_cycle_flow`，第 42 行）对比双侧 `--golden-events`
+- **修法 / 关闭条件**：**两侧都修好**（① `jrt.ts` 补传 `this.gcHost` 使 `jrt` 正常发射 `gc_weak(upgrade)`；② C99 `emit_domains.ts` 对左值弱引用直接传原槽地址完成就地 C15 规范化写回），**并撤掉 `c99_diff.ts` 里的 `gc_weak(upgrade)` 跨后端排除**，双侧 `01_lifecycle_shadow_weak.jn` 与 `04_fallback_sweep_cycle.jn` 黄金流 1:1 零过滤通过后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 按 `claude-acceptance` 第 0 步核对补充 #1 随 `T-20261209-c99-3-diff-exit` 完整登记双侧根因）
 
@@ -1720,9 +1720,9 @@
 
 - **来源**：2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 落实第 0 步设计卡 `R3`（`for_unique_iter` 不得发 `Reserve`/`upgrade`/`Write`）及黄金事件流核对时登记
 - **归属**：`compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 托管容器只读守卫作用域位于循环外，而 `jrt` 在迭代每轮内进入/退出）
-- **运行违例**：否（C99 与 `jrt` 均严格只持有只读守卫 `Read`、绝不触发 `Reserve`/`upgrade`/`Write`，并发/别名写冲突安全边界等价，已由 `E49 D20` 回归锁死）
-- **现象**：`for x in bag.items`（`bag: gc Bag`）在 C99 于循环开始前一次性进入 `gc_guard(Read)`、循环结束后退出（空容器 1 次、$N$ 元素容器 1 次），而 `jrt` 在每次迭代步内进入/退出（空容器 0 次、$N$ 元素容器 $N$ 次），导致黄金事件流中 `gc_guard(Read)` 次数存在粒度差异
-- **复现**：对比 `E49 D20` 中 `extra.jn`（`for x in bag.items`）及空容器变体在 `jrt --golden-events` 与 `c99 --golden-events` 下的 `gc_guard` 事件次数
+- **运行违例**：否（C99 与 `jrt` 均严格只持有只读守卫 `Read`、绝不触发 `Reserve`/`upgrade`/`Write`，并发/别名写冲突安全边界等价，已由 `E49 D20-3`（`struct Bag { pub items: Vec<heap Item> }`，`bagGuards.length >= 1` 且全为 `Read` 无 `upgrade`）回归锁死）
+- **现象**：`for x in bag.items`（`bag: gc Bag`，其中 `items: Vec<heap Item>` 含 `UniqueMove` 元素触发 `for_unique_iter`）在 C99 于循环开始前一次性进入 `gc_guard(Read)`、循环结束后退出（空容器 1 次、$N$ 元素容器 1 次），而 `jrt` 在每次迭代步内进入/退出（空容器 0 次、$N$ 元素容器 $N$ 次），导致黄金事件流中 `gc_guard(Read)` 次数存在粒度差异
+- **复现**：对比 `E49 D20-3`（`compiler/tests/c99/domains_modules_tests.ts` 中 `extra.jn`：`struct Bag { pub items: Vec<heap Item> }` 的 `for x in bag.items`）及空 `Vec` 变体在 `jrt --golden-events` 与 `c99 --golden-events` 下的 `gc_guard` 事件次数
 - **修法 / 关闭条件**：若后续要求 `for_unique_iter` 守卫事件次数与 `jrt` 逐轮对齐，统一双侧循环守卫进入/退出位置并补充空容器与多元素容器黄金流对拍后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
