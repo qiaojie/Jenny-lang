@@ -107,6 +107,7 @@
 | [**D407**](#d407) | C99 后端：经类型别名名作路径头调用关联函数或读关联常量（`type A = S; impl S { pub const K; pub fn mk() -> S }` 后 `A.mk()`、`A.K`；`enum` 别名 `C.N` 同样）编译失败关闭 `UNRESOLVED_IDENT`“未解析标识符 `A`”；`jrt` 通过，经原名 `S.K` / `S.mk()` 正常 | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/p03_enum_alias_static.jn`、`d396/p03b_enum_direct_alias_access.jn`、`baseline/x01_c99_alias_path_head.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | backend/c99 路径表达式头部类型别名解析 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；与 `D396` 的 `impl` 目标展开根因独立，建议随 `C99-3` 准出前处理） |
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
 | [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
+| [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 开放 | 待排期（C99-3 全量差分前） |
 
 ## 条目详情
 
@@ -1384,6 +1385,19 @@
 - **修法 / 关闭条件**：先按规范判定这两种写法里派生视图是否延长 `get()?` 读守卫（或检查器是否应拒绝视图经临时借用逃进绑定）；再让落后一侧对齐，补双后端对拍语料
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 登记；merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入，与本单退回项 `promoteEscapingArenaViewGuards` 过度提升不同根因）
+
+### D411
+
+> **C99 内层块给外层视图变量重绑 arena 视图时，读守卫在内层块出口提前释放**
+
+- **来源**：2026-12-08 `claude-acceptance` 于 `T-20261208-c99-p0-safety` 返工复核留出探针 `docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/d411/x02_outer_view_rebind.jn` 检出（报告 [`2026-12-08_c99_p0_safety_acceptance_rework.md`](../tests/2026-12-08_c99_p0_safety_acceptance_rework.md)）
+- **归属**：`compiler/src/backend/c99/emit_stmt.ts`（`emitAssignStmt`：`=` 右值求值期间产生的 arena 读守卫挂在赋值语句所在作用域深度；返工新增的 `adoptViewBindingArenaGuards` 默认也取当前深度，没有改挂到被赋值变量的声明深度）
+- **运行违例**：是（C99 运行期借用检查漏报：视图仍存活时放行同一切片的 `get_mut()`；arena 内存本身未释放）
+- **现象**：`var v: []i64 = s2.get()?`，在内层 `if` 块内 `v = s1.get()?`（不经控制流壳）或 `v = if c { s1.get()? } else { s2.get()? }`，块外 `v[0]` 仍存活时 `try_mut_slice(s1)`：`jrt` 返回 `ArenaError.Borrowed`，C99 成功。同层作用域重绑（`P0_08` `r01_var_view_rebind`）正确。merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入
+- **复现**：`cd docs/tests/2026-12-08_c99_p0_safety_acceptance_probes/d411 && ../run_probes.sh <树> x02_outer_view_rebind.jn rb rf`（`jrt` 通过，C99 断言失败）
+- **修法 / 关闭条件**：视图类型赋值时，把右值期间新建的 arena 守卫收到被赋值变量的声明作用域深度（同时处理被覆盖的旧视图守卫释放时机）；补跨层重绑双后端对拍语料
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-08 `claude-acceptance` 登记；merge-base `be03cdd7` 基线副本 1:1 复现，非本单引入；不经控制流壳的直接重绑同样复现，与本单 P0-8 控制流壳提升不同根因）
 
 ## 临时措施
 

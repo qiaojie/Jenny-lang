@@ -1,0 +1,55 @@
+// D411（基线既有）：内层块给外层视图变量重绑 arena 视图后，C99 在内层块出口释放读守卫（jrt 保持到外层变量作用域末）；期望值以 jrt 为准
+struct Node { kind: i64 }
+impl Node {
+  fn touch(mut self) -> i64 { return self.kind }
+}
+fn try_mut_slice(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  val hit: i64 = try_mut_slice(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+fn try_mut_node(p: arena(mut) Node) -> i64 ! ArenaError {
+  return p.get_mut()?.touch()
+}
+fn probe_n(p: arena(mut) Node) -> i64 {
+  val hit: i64 = try_mut_node(p) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+// b：内层块里给外层视图变量重绑，块外视图仍存活
+fn fb() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  var v: []i64 = s2.get()?
+  if c {
+    v = if c { s1.get()? } else { s2.get()? }
+  }
+  return probe(s1) * 1000 + v[0]
+}
+pub fn rb() { assert((fb() catch e { -1 }) == 100 * 1000 + 10) }
+// f：不经控制流壳，直接在内层块给外层视图变量重绑
+fn ff() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var v: []i64 = s2.get()?
+  if true {
+    v = s1.get()?
+  }
+  return probe(s1) * 1000 + v[0]
+}
+pub fn rf() { assert((ff() catch e { -1 }) == 100 * 1000 + 10) }

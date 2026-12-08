@@ -1,6 +1,6 @@
 # T-20261208-c99-p0-safety 独立验收留出探针
 
-报告：[`../2026-12-08_c99_p0_safety_acceptance.md`](../2026-12-08_c99_p0_safety_acceptance.md)
+报告：首轮 [`../2026-12-08_c99_p0_safety_acceptance.md`](../2026-12-08_c99_p0_safety_acceptance.md)；复核轮 [`../2026-12-08_c99_p0_safety_acceptance_rework.md`](../2026-12-08_c99_p0_safety_acceptance_rework.md)
 
 ## 运行
 
@@ -17,6 +17,9 @@ cd docs/tests/2026-12-08_c99_p0_safety_acceptance_probes
 ./run_probes.sh <树根> h07_shadow.jn h07_all
 (cd r01 && ../run_probes.sh <树根> r01_view_guard_promote.jn r01_cond r01_body r01_stmt r01_arg r01_leak)
 (cd d410 && ../run_probes.sh <树根> x01_view_guard_lifetime.jn t3_20 t3_110 t4_20 t4_110)
+# 复核轮新增
+(cd r02 && ../run_probes.sh <树根> r02_view_bind_adopt.jn ra rc rd re)
+(cd d411 && ../run_probes.sh <树根> x02_outer_view_rebind.jn rb rf)
 # P0-10：32 位帧栈
 node <树根>/compiler/src/jenny.ts run h08_stack32.jn --all --backend=c99 --target-bits=32 --rt-audit=alloc
 ```
@@ -37,3 +40,5 @@ node <树根>/compiler/src/jenny.ts run h08_stack32.jn --all --backend=c99 --tar
 | `h08_stack32.jn` | P0-10：32 位 `new stack` 多尺寸分块，`--all` 与单入口 | 32 位 |
 | `r01/` | **本单引入回归**：`promoteEscapingArenaViewGuards` 对不进绑定的控制流壳也提升守卫（`while` 条件 / 语句内下标 / 实参） | 本地 |
 | `d410/` | 基线既有分歧 `D410`（区间下标 / 视图返回调用的守卫寿命，`jrt` 与 C99 不一致） | 本地 |
+| `r02/`（复核轮新增） | P0-8 返工的视图绑定接管边界：条件位无关 arena 借用不被接管（`ra`）、`else` 分支只锁 `s2`（`rc`）、循环体 `match` 绑定逐轮释放（`rd`）、非视图绑定与非视图赋值句末释放（`re`） | 本地 |
+| `d411/`（复核轮新增） | 基线既有 `D411`：内层块给外层视图变量重绑后守卫提前释放（经控制流壳 `rb` / 直接 `rf`） | 本地 |
