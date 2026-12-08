@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261209-c99-3-diff-exit | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261209-c99-3-diff-exit.md §1 #1 / | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
-| P02 | T-20261209-c99-3-diff-exit | 已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L：交接单 docs/handoff/T- | 低 | 待处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P02 | T-20261209-c99-3-diff-exit | 已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L：交接单 docs/handoff/T- | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261209-c99-3-diff-exit | 范围变更：已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L | 待拍板 | — | [decisions/T-20261209-c99-3-diff-exit_Q1.md](decisions/T-20261209-c99-3-diff-exit_Q1.md) |
+| Q01 | T-20261209-c99-3-diff-exit | 范围变更：已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L | 已拍板 | 选 A：按推荐 | [decisions/T-20261209-c99-3-diff-exit_Q1.md](decisions/T-20261209-c99-3-diff-exit_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -67,6 +67,12 @@
 - **做了什么**：我已完成 C99-3 的第 0 步方案设计并提交，把类型别名路径头修复、两阶段 GC 守卫升级、双后端黄金差分门禁 E50 以及四项防漏洞加固都梳理清楚了。但在本机实测时发现，当前执行机是 ARM64 Linux 环境，64 位和三项消毒器都能正常运行，但完全不支持 32 位原生编译，也没有安装 32 位交叉工具链或模拟器。由于交接单硬性要求跑通真 32 位差分和 32 位哈希基准，按规则我不能悄悄缩小范围，需要您拍板是采纳在 ARM64 上验 32 位代码生成并把真 32 位实跑留待 Windows 本机一起补跑，还是暂停切回支持 32 位的机器。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m31s · 测试耗时 0s · Token 646.2k（in 593.3k / out 52.9k / think 24.3k / cache 8.13M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-09 02:05:37 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261209-c99-3-diff-exit/decisions/T-20261209-c99-3-diff-exit_Q1.md](decisions/T-20261209-c99-3-diff-exit_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,7 +80,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：当前等待你拍板（范围变更：已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 8m31s（Agent 8m31s + 测试 0s）
 - **累计 Token 与费用**：agy 646.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
