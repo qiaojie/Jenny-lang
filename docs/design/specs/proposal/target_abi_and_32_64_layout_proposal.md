@@ -1,6 +1,6 @@
 # 目标平台 32/64 位数据模型与物理布局 ABI 规范提案（Target Data Model & 32/64-bit ABI Specification Proposal）
 
-> **状态（2026-12-09 实施完成）**：§4 单态化 C99 内部调用约定与 32/64 位布局降级（含 `D425` `Q2=A` 修订：`String`/`String?` 收归 `const jn_str_t*`）已随 `M0.2.3` 实施完成，实施单 [`T-20261209-c99-3-diff-exit`](../../../handoff/T-20261209-c99-3-diff-exit.md) 自检通过，待独立验收。下一行是此前的状态记录。
+> **状态（2026-12-09 实施完成）**：§4 单态化 C99 内部调用约定与 32/64 位布局降级（含 `D425` `Q2=A` 修订：`String`/`String?` 收归 `const jn_str_t*`）已随 `M0.2.3` 实施完成，实施单 [`T-20261209-c99-3-diff-exit`](../../../handoff/T-20261209-c99-3-diff-exit.md) 自检通过，待独立验收。下一行是此前的状态记录。 → **已验收（报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**
 > **状态**：**§2–§3 已合入 [`R02`](../reference/02_type_system.md) / [`R04`](../reference/04_errors_and_effects.md)（v2，2026-11-02，`S2.0`）**；**§4（`v2.2`）已随 [`P-12 v2.1`](./runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（`P12-Q5`/`Q6`）于 2026-12-06 拍板，冻结为 `M0.2.3` `C99-0` 实施基准**（评审与复核见 [`P-12` 附录 B](./runtime_library_architecture_proposal.md#附录-b独立评审claude-acceptance2026-12-06)、[附录 D](./runtime_library_architecture_proposal.md#附录-dv21-定点复核claude-acceptance2026-12-06)）；`@repr(C)` 细则以已拍板的 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
 > **建议实施阶段**：**§2–§3 已落地；§4 已于 2026-12-06 随 `P-12 v2.1` 拍板冻结，由 `M0.2.3` `C99-0` 落地**
