@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -119,6 +119,12 @@
 - **做了什么**：这一单的编译器修复本身是好的：类型别名当路径头、窄化后的可空值调方法、GC 守卫的两阶段升级、闭包捕获的内存错误，这几处我逐一撤回都能被测试抓到，自己写的对抗探针在两个后端上结果也一致。退回的原因在新做的差分门禁：我向一个常驻抽样用例注入一次真实的 C99 生成失败，门禁仍然报通过，因为它会把标成“v0.3/v0.4”的失败自动记为豁免；另外影子栈事件的跨后端比对只比了压栈和弹栈，C99 漏发全部影子槽写入事件门禁也发现不了。这两处都是在 c99_diff.ts 里的局部修复，再加一个空转的测试锁和几处台账、日志订正，可以直接交回实施线。32 位原生运行和 Windows 仍按 Q1=A 留待以后补跑。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 26m34s · 测试耗时 1m16s · Token 20.72M（in 188 / out 72.3k / think 27.2k / cache 20.33M） · $8.04 · 97 轮
 - **相关产出**：提交 `44dfc25b` · [docs/tests/2026-12-08_c99_3_diff_exit_acceptance.md](../../../tests/2026-12-08_c99_3_diff_exit_acceptance.md) · [docs/tests/2026-12-08_c99_3_diff_exit_acceptance_probes/README.md](../../../tests/2026-12-08_c99_3_diff_exit_acceptance_probes/README.md)（共 15 个探针文件） · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-09 04:25:54 +09:00）
+
+- **做了什么**：本轮返工按验收清单把五处缺口全部补实了：差分工具不再对未授权的 v0.3/v0.4 不支持错误或非预期门禁错误静默豁免，并加了汇总白名单校验；影子栈跨后端比对补齐了逐帧非空活根与共同安全点覆盖检查，也把此前空转的循环只读守卫测试改成了真正会登记守卫的用例；三组对应撤回变异在临时副本上全部精准报红。同时删掉了未命中的冗余代码分支，按真实夹具订正了新增台账，并把性能报告和计划里的体积指标拆分重算为纯指令节与只读段合计两套口径，全量 50 项回归与带消毒器的全量差分均一次通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m23s · 测试耗时 4m18s · Token 154.3k（in 110.8k / out 43.5k / think 10.8k / cache 9.98M） · 5 轮
+- **相关产出**：提交 `993899e0` · [docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -126,16 +132,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h11m（Agent 2h2m + 测试 9m22s）
-- **累计 Token 与费用**：agy 2.30M · claude 29.95M ($12.51)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h28m（Agent 2h14m + 测试 13m40s）
+- **累计 Token 与费用**：agy 2.45M · claude 29.95M ($12.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 按 Q1=A（Linux aarch64 宿主机不支持 -m32）：c99_diff.ts --bits32 保持严格失败关闭（exit 1），E50 内置 32 位前端与 C99 代码生成校验（bits32_native=SKIP(arm64, codegen32_ok)），真 32 位原生运行、32 位 P-40 哈希 L2 微基准与 Windows 全量差分留待具备双平台工具链的宿主补测补记。
   - 顺手根治 2 处全量差分+消毒器暴露的真实缺陷（均标为根本解决并加回归锁）：① E0345-P63 栈闭包显式按值捕获移动（fn[s = q]）未调用 consumeValOwnership 触发 ASan heap-use-after-free（已修 emitClosureExpr 并由 E49 D21 锁定）；② C99CodegenCtx 未独立安装 installNameTable 受同进程 jrt load() 残留 activeNames 污染致 E0114-P16 关联投影失败（已修 context.ts 并同步在 c99_diff.ts 加载配对 .jni）。
   - 台账已登记 4 条新开放项（已用 ledger_seq.ts 领号）：D431（非托管壳 drop_event 能力缺口）、D432（E0305-P3 无界多态递归留 v0.3 字典传递）、D433（gc_weak(upgrade) 双侧根因：jrt.ts:9653 漏传 this.gcHost + C99 emit_domains.ts 临时副本 __gw_ 规范化未写回原变量，关闭条件为两侧均修并撤掉 c99_diff 排除）、D434（for_unique_iter 守卫循环外一次性 vs jrt 逐轮粒度差异）；D407 与 D425 已追加“已修，待独立验收”；D428/D429 未在全量差分与 100 Fuzz 中命中，未触碰 backend/js/ 与 runtime/jrt.ts。
   - EXPLICIT_EXEMPTIONS 实测共 6 条显式项（E0204-P1/P2、E0505-P1 import c；E0305-P3 REM-Q1=A 多态递归；E0318-P1、E0345-P12 不存在外部桩类型）+ 2 条前端 E0109 门禁 = 8 exempt，零真缺陷、零幽灵 ID；5 条历史 vnext: true 用例（E0227-P1/P2、E0326-P1/P2、W0201-P1）全部直接通过未进白名单。
   - 核对补充 #2 实测说明：verify/ownership_checker.ts:3334 在 if s != null 窄化分支中经 __narrow_0 冻结局部值槽，故直接对窄化值变量调 mut self 会报 E0202_VIEW_INVALIDATION（本单不改 verify/）；E49 D19/D21 已锁定窄化 String?.len()、S?.get()、h.o.get()、窄化 gc?/handle(own)? 原位 mut self 修改读回与 gc? 字段写入（全开 ASan+UBSan+LSan 与 live_allocs==0）。
+  - 按 Q1=A（Linux aarch64 宿主机不支持 -m32）：c99_diff.ts --bits32 保持严格失败关闭（exit 1），E50 内置 32 位前端与 C99 代码生成校验（bits32_native=SKIP(arm64, codegen32_ok)），真 32 位原生运行、32 位 P-40 哈希 L2 微基准与 Windows 全量差分留待具备双平台工具链宿主补测补记。
+  - 返工清理了两处首轮冗余代码（均零回退）：删去 emit_expr.ts 未命中的 2c 窄化可空接收者解包死分支（标识符与字段已在 emitIdentExpr/emitFieldExpr 解包），并撤回 sema/type_subst.ts tryResolveConcreteAssocProj 中冗余的配对 impl 去重（同文件 buildAssocTypeIndex 已按 dedupKey 去重）。
+  - 如实补记 E0114-P16 口径：基线 CLI 本来即可通过 E0114-P16，activeNames 污染仅发生在 c99_diff.ts 同进程内漏载配对 .jni 跑 jrt load() 之后；实际运行时差分修复为 c99_diff.ts 补载配对 .jni，C99CodegenCtx 入口的 installNameTable 保留为同进程防御性隔离。
+  - L2 基准报告与计划 §6.2 已订正为双口径实测：纯同步空程序 ELF .text 节 436 B（size text 列 2,392 B），rc_only Release 较 cyclic 缩减纯 ELF .text 节 45.9%（12,248 B vs 22,656 B，size text 列缩减 36.8%）。
+  - 台账 D431/D433/D434 已按真实夹具（01_lifecycle_shadow_weak.jn、02_composite_drop_hook.jn、04_fallback_sweep_cycle.jn 第 42 行）与 R3 实锁订正；验收线新登 D435（基线既有、范围外）保持原样未改动。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261209-c99-3-diff-exit.md §1 #1 / §2.3 / §4 #2 预设执行机为支持 -m32 的 Linux x86_64 并硬性要求跑通 c99_diff.ts --full --sanitize --bits32 退出码 0，但实际编排容器为无 32 位工具链的 Linux aarch64，导致第 0 步必须发 NEED_HUMAN（SCOPE_CHANGE）请用户拍板 32 位收口口径。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--golden-events` 与 jrt 之间的已知差异基线；之前暂停分支上的 c99_diff.ts 和它“72/72 逐条对齐”的归一化做法已随旧批次删除，没有留存。结果实施方只能照 jrt 夹具纸面推演归一化表，验收线在只读核对时不得不自行写临时探针实测，才发现表与实际输出不符。
