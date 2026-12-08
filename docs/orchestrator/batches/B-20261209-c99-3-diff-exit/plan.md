@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -100,6 +100,12 @@
 - **做了什么**：实施方按上一轮意见，把两个后端的事件流真实跑了一遍，逐条写清差在哪里、哪些只是写法不同、哪些要修，比对规则不再凭推测。for 循环守卫也改成与参考实现一致，只读、不升级。我抽查了他们新列的几个关键结论，都属实：jrt 有一处少发事件；C99 在“判空之后调方法”这件事上普遍不支持，结构体和字符串都会报错，需要在本单一并修好。方案可以放行编码，我另补了几条要求：登记台账时把两个根因都写全，修“判空后调方法”时要验证修改能写回原变量，对比规则不能悄悄吞掉真问题。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m4s · 测试耗时 0s · Token 2.96M（in 28 / out 15.1k / think 5.6k / cache 2.88M） · $1.40 · 17 轮
 - **相关产出**：提交 `27757459` · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 7：编码与自检（2026-12-09 03:37:51 +09:00）
+
+- **做了什么**：完成 C99-3（T-20261209-c99-3-diff-exit）全部编码、门禁接入、规范/台账同步、L2 基准实测与 6 组撤回变异自证（提交 150f9b2f 代码实现 + 0ae04a89 文档收口，自检通过，待独立验收）：(1) 零 verify/ 依赖根治 D407 别名路径头、窄化 TypeNullable 解包、两阶段 gc_guard 升级与 for_unique_iter 只读守卫、ASan 实测捕获的栈闭包显式按值捕获移动 UAF（E0345-P63）、C99CodegenCtx 跨调用 installNameTable 污染（E0114-P16）与 mono 泛型枚举记录变体头误判（E0345-P123），E49 新增 D18–D21 全绿（21/21）；(2) 落地 compiler/tools/c99_diff.ts 并接入常驻门禁 E50，orchestrator.ts verify 50/50 全绿（285.7s，impact_scan 0 预测外变化，regress --catalog 一致），全量准出档 --full --sanitize --fuzz-samples 100 --seed 1031843001 实测 759 runtimeDiffPassed + 92 compileOnlyDriverLimitPassed + 8 exempt + 0 failed（ASan+UBSan+LSan 0 报错、live_allocs==0、5 档裁剪符号 0 残留），fuzz.ts --n 3000 --seed 1031843000 0/0 缺陷；(3) 回填 R03 §3.1（REM-Q1=A）、R08 §2.6 与 P-01 §4.1（D425 Q2=A），更新 P-12/P-04/P-01 及 proposal/README.md 为待独立验收，台账 D407/D425 标已修待独立验收并登记 D431–D434，落盘 L2 基准报告并回填计划 §6.2；(4) 6 组 /tmp 撤回变异（M1a/M1b/M1c/M2/M3/M4，含归一化事件类变异）均精准变红并已清理。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h9m · 测试耗时 4m46s · Token 1.44M（in 1.12M / out 322.7k / think 84.2k / cache 56.35M） · 4 轮
+- **相关产出**：提交 `0ae04a89` · [docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,11 +113,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 26m1s（Agent 26m1s + 测试 0s）
-- **累计 Token 与费用**：agy 858.9k · claude 9.24M ($4.47)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h40m（Agent 1h35m + 测试 4m46s）
+- **累计 Token 与费用**：agy 2.30M · claude 9.24M ($4.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按 Q1=A（Linux aarch64 宿主机不支持 -m32）：c99_diff.ts --bits32 保持严格失败关闭（exit 1），E50 内置 32 位前端与 C99 代码生成校验（bits32_native=SKIP(arm64, codegen32_ok)），真 32 位原生运行、32 位 P-40 哈希 L2 微基准与 Windows 全量差分留待具备双平台工具链的宿主补测补记。
+  - 顺手根治 2 处全量差分+消毒器暴露的真实缺陷（均标为根本解决并加回归锁）：① E0345-P63 栈闭包显式按值捕获移动（fn[s = q]）未调用 consumeValOwnership 触发 ASan heap-use-after-free（已修 emitClosureExpr 并由 E49 D21 锁定）；② C99CodegenCtx 未独立安装 installNameTable 受同进程 jrt load() 残留 activeNames 污染致 E0114-P16 关联投影失败（已修 context.ts 并同步在 c99_diff.ts 加载配对 .jni）。
+  - 台账已登记 4 条新开放项（已用 ledger_seq.ts 领号）：D431（非托管壳 drop_event 能力缺口）、D432（E0305-P3 无界多态递归留 v0.3 字典传递）、D433（gc_weak(upgrade) 双侧根因：jrt.ts:9653 漏传 this.gcHost + C99 emit_domains.ts 临时副本 __gw_ 规范化未写回原变量，关闭条件为两侧均修并撤掉 c99_diff 排除）、D434（for_unique_iter 守卫循环外一次性 vs jrt 逐轮粒度差异）；D407 与 D425 已追加“已修，待独立验收”；D428/D429 未在全量差分与 100 Fuzz 中命中，未触碰 backend/js/ 与 runtime/jrt.ts。
+  - EXPLICIT_EXEMPTIONS 实测共 6 条显式项（E0204-P1/P2、E0505-P1 import c；E0305-P3 REM-Q1=A 多态递归；E0318-P1、E0345-P12 不存在外部桩类型）+ 2 条前端 E0109 门禁 = 8 exempt，零真缺陷、零幽灵 ID；5 条历史 vnext: true 用例（E0227-P1/P2、E0326-P1/P2、W0201-P1）全部直接通过未进白名单。
+  - 核对补充 #2 实测说明：verify/ownership_checker.ts:3334 在 if s != null 窄化分支中经 __narrow_0 冻结局部值槽，故直接对窄化值变量调 mut self 会报 E0202_VIEW_INVALIDATION（本单不改 verify/）；E49 D19/D21 已锁定窄化 String?.len()、S?.get()、h.o.get()、窄化 gc?/handle(own)? 原位 mut self 修改读回与 gc? 字段写入（全开 ASan+UBSan+LSan 与 live_allocs==0）。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261209-c99-3-diff-exit.md §1 #1 / §2.3 / §4 #2 预设执行机为支持 -m32 的 Linux x86_64 并硬性要求跑通 c99_diff.ts --full --sanitize --bits32 退出码 0，但实际编排容器为无 32 位工具链的 Linux aarch64，导致第 0 步必须发 NEED_HUMAN（SCOPE_CHANGE）请用户拍板 32 位收口口径。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--golden-events` 与 jrt 之间的已知差异基线；之前暂停分支上的 c99_diff.ts 和它“72/72 逐条对齐”的归一化做法已随旧批次删除，没有留存。结果实施方只能照 jrt 夹具纸面推演归一化表，验收线在只读核对时不得不自行写临时探针实测，才发现表与实际输出不符。
