@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
