@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
-| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
+| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,8 @@
 | P02 | T-20261208-std-pilot-cmp | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-haiku-low）诚实中止并上报上下文/ | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P03 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-cmp.md §3 与 | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P04 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus- | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
+| P05 | T-20261208-std-pilot-math-int | FAILED_BLIND_TEST：黑盒验收测试未通过（共 19 项，通过 15 项，失败 4 项）： 断言 #2（被测函数 checked_abs_i64）： | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
+| P06 | T-20261208-std-pilot-math-int | std_factory 编码闭环失败（FAILED_BLIND_TEST）：编码器 `primary-claude-haiku-low` 在目标模块 `libr | 低 | 待处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -36,6 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261208-std-pilot-cmp | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 B：在 impl<T: Default> Default for Reverse<T> 中直接写 return Revers | [decisions/T-20261208-std-pilot-cmp_Q1.md](decisions/T-20261208-std-pilot-cmp_Q1.md) |
+| Q02 | T-20261208-std-pilot-math-int | 运行异常：std_factory 编码闭环失败（FAILED_BLIND_TEST） | 待拍板 | — | [decisions/T-20261208-std-pilot-math-int_Q1.md](decisions/T-20261208-std-pilot-math-int_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -112,6 +115,11 @@
 - **做了什么**：本轮已完成标准库数学整数子模块蓝图和隐藏验收测试的设计，完整覆盖了交接单要求的 19 个纯整数函数，并把二补数最小值不对称、欧几里得除余四象限与除数为最小值、先除后乘防假溢出、向下取整中点、快速幂尾轮不误判溢出以及 32/64 位可移植 2 的幂次等暗礁边界全部写进契约说明和隐藏测试里。静态检查与禁止 GC 策略实测均为零错误零警告，蓝图双区完整且脱敏前后行数完全对齐，未触碰任何实现文件，现可进入后续盲写编码阶段。
 - **执行信息**：agy-design（gemini-4-neon-high） · Agent 耗时 9m40s · 测试耗时 1s · Token 311.9k（in 253.9k / out 58.1k / think 36.7k / cache 6.11M） · 1 轮
 - **相关产出**：提交 `79fe8fcf` · [library/std/math/int.jni](../../../../library/std/math/int.jni)
+
+#### 步骤 2：打包编码失败（FAILED_BLIND_TEST）（2026-12-08 21:27:45 +09:00）
+
+- **做了什么**：打包编码闭环失败（FAILED_BLIND_TEST）：黑盒验收测试未通过（共 19 项，通过 15 项，失败 4 项）： 断言 #2（被测函数 checked_abs_i64）：fail 断言 #15（被测函数 <模块入口>）：illtyped 断言 #17（被测函数 <模块入口>）：illtyped 断言 #19（被测函数 <模块入口>）：illtyped
+- **执行信息**：claude-code（haiku-low） · Agent 耗时 5m · 测试耗时 0s · Token 406.0k（in 113.9k / out 108.0k / think 83.7k / cache 180.9k） · $0.06 · 8 轮
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -134,9 +142,10 @@
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 9m41s（Agent 9m40s + 测试 1s）
-- **累计 Token 与费用**：agy 311.9k
+- **结论**：当前等待你拍板（运行异常：std_factory 编码闭环失败（FAILED_BLIND_TEST））。
+- **总耗时拆解**：总 14m41s（Agent 14m40s + 测试 1s）
+- **累计 Token 与费用**：agy 499.2k · claude 218.7k ($0.06)
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-math-int.md) · [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [详细流水](runs/T-20261208-std-pilot-math-int.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
