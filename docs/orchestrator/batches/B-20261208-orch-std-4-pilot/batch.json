@@ -21,9 +21,9 @@
     "max_preflight_retries": 2,
     "max_auto_rework": 1,
     "std_test_cmd": "node tools/std_test.ts {target_module} --stage {stage}",
-    "accept_cli": "claude",
-    "accept_agent_id": "claude-acceptance",
-    "accept_model": "opus-high",
+    "accept_cli": "agy",
+    "accept_agent_id": "agy-acceptance",
+    "accept_model": "gemini-4-neon-high",
     "accept_timeout_sec": 3600,
     "impl_matrix": [
       {
@@ -38,7 +38,7 @@
       {
         "label": "agy-flash-full",
         "cli": "agy",
-        "model": "gemini-4-carbon-low",
+        "model": "gemini-4-hydrogen-medium",
         "prefix_tier": "full_skill",
         "max_compile_heal_rounds": 3,
         "max_blind_heal_rounds": 1,
@@ -47,7 +47,7 @@
       {
         "label": "agy-flash-card",
         "cli": "agy",
-        "model": "gemini-4-carbon-low",
+        "model": "gemini-4-hydrogen-medium",
         "prefix_tier": "syntax_card",
         "max_compile_heal_rounds": 3,
         "max_blind_heal_rounds": 1,
