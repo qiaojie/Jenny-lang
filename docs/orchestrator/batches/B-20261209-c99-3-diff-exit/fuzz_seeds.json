@@ -29,6 +29,18 @@
       "task_id": "T-20261209-c99-3-diff-exit",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-08T18:42:24.659Z"
+    },
+    {
+      "seed": 1031843004,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T19:30:14.029Z"
+    },
+    {
+      "seed": 1031843005,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-08T19:30:27.495Z"
     }
   ]
 }
