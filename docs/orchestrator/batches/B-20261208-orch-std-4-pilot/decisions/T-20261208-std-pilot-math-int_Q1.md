@@ -1,7 +1,7 @@
 # T-20261208-std-pilot-math-int · 决策单 Q1：运行异常 · std_factory 编码闭环失败（FAILED_BLIND_TEST）
 
 - **卡点类型：** RUNTIME_ERROR（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261208-orch-std-4-pilot
 - 任务：T-20261208-std-pilot-math-int · std_factory 编码闭环失败（FAILED_BLIND_TEST）
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261208-std-pilot-math-int @ fcdca8ef
+- 分支与最新提交：orch/T-20261208-std-pilot-math-int @ 2ac877de
 
 ## 2. 完整背景与具体现象
 
@@ -39,4 +39,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：基线已修复 jrt 标量 BITS 为 u32 与蓝图单行断言 => null 缺陷（c6348346）并同步合入本分支，请重新执行打包编码环。
+- 拍板人：human，2026-12-08 21:43:26 +09:00
