@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261208-c99-p1b-codegen | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261208-c99-p1b-codegen | 【流程摩擦·agy-code·编码与自检】环境工具链缺失 / C99 后端任务实施与 E48/E49/ASan/5 刀变异门禁要求系统具备可用的 clang 或 | 低 | 已处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
+| P02 | T-20261208-c99-p1b-codegen | 因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E：当前执行主机 ubuntu-mini（ | 低 | 待处理 | [issues/T-20261208-c99-p1b-codegen.md](issues/T-20261208-c99-p1b-codegen.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261208-c99-p1b-codegen | 运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E | 待拍板 | — | [decisions/T-20261208-c99-p1b-codegen_Q1.md](decisions/T-20261208-c99-p1b-codegen_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -72,6 +73,12 @@
 - **做了什么**：这一步只审实施方的施工方案，代码一行没动。方案把 7 大项修复逐项落到了具体位置，D411 的修法也对：给外层视图变量配专属守卫，重新赋值时把新守卫移交过去，旧守卫随即释放。我用参考执行实跑了循环重绑和视图别名场景，结果和方案的判断一致：前端会先拦下有别名存活时的覆写，旧守卫立即释放也与参考执行一致。方案有几处小瑕疵，记成补充要求：一个运行时字段名写错；后端自行补的隐式转换要如实标明是根治还是临时措施；D411 里“多出来的守卫就地释放”需要补论证或改成扩槽。这些都不涉及语言规则，所以放行进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m12s · 测试耗时 0s · Token 4.60M（in 90 / out 31.7k / think 17.8k / cache 4.42M） · $2.65 · 49 轮
 - **相关产出**：提交 `d12b9e16` · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
+
+#### 步骤 3：编码与自检（待用户裁定）（2026-12-08 23:28:36 +09:00）
+
+- **做了什么**：准备开始 C99-P1b 编码时发现，当前这台 ARM64 主机上根本没装系统 clang 或 gcc 编译器，连现有的 C 运行时门禁 E48 都直接报找不到编译器退出，也没法跑双后端编译对拍、ASan 内存检查和撤回变异自证。因为不能私自装系统包、也不能跳过实测，所以先保持工作区干净停下来请您处理。麻烦您补齐本机 C 编译器与消毒器环境（或切回之前配好 clang 18 + 32 位 multilib 的 x86_64 机器），环境就绪后我直接从编码阶段接着干，第 0 步设计卡和核对补充都在，不用重做。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m3s · 测试耗时 0s · Token 38.7k（in 32.4k / out 6.2k / think 3.4k / cache 4.27M） · 2 轮
+- **相关产出**：[docs/log/tasks/T-20261208-c99-p1b-codegen.md](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [docs/handoff/T-20261208-c99-p1b-codegen.md](../../../handoff/T-20261208-c99-p1b-codegen.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -79,9 +86,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1b-codegen · C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 22m4s（Agent 22m4s + 测试 0s）
-- **累计 Token 与费用**：agy 504.9k · claude 4.60M ($2.65)
+- **结论**：当前等待你拍板（运行异常：因执行主机 ubuntu-mini（aarch64）缺失系统 C11 编译器（clang/gcc）及消毒器运行库导致 E）。
+- **总耗时拆解**：总 25m7s（Agent 25m7s + 测试 0s）
+- **累计 Token 与费用**：agy 543.6k · claude 4.60M ($2.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1b-codegen.md) · [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [详细流水](runs/T-20261208-c99-p1b-codegen.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】环境工具链缺失 / C99 后端任务实施与 E48/E49/ASan/5 刀变异门禁要求系统具备可用的 clang 或 gcc 编译器及消毒器运行库 / 当前执行主机 ubuntu-mini（Ubuntu 26.04 aarch64）未安装系统 clang/gcc，Lean 自带 clang 亦缺 stddef.h 头文件，E48 与 jenny run --backend=c99 均报 NO_C_COMPILER / 保持工作区干净未做任何越权系统改动，按 RUNTIME_ERROR 停单上报 NEED_HUMAN 等待主机工具链就绪后恢复 IMPLEMENTING。
 <!-- ORCH:END:human_summary -->
