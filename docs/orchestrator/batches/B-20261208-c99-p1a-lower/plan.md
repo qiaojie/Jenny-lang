@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 | P01 | T-20261208-c99-p1a-lower | R1【补全跨层触点与行为判定】§2.1 的检索只覆盖 sema/、backend/lower/、backend/c99/，请扩到全部 compiler/src， | 中 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 | P02 | T-20261208-c99-p1a-lower | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测 | 低 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 | P03 | T-20261208-c99-p1a-lower | 修订版设计卡已按首轮 R1–R5 补齐：跨层触点表、D412/D413/T20 台账、唯一匹配器、不做 mut []T ：交接单 §2 红线要求 compile | 中 | 已处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
+| P04 | T-20261208-c99-p1a-lower | 验收线退回：在 compiler/tests/c99/p1a_lower_tests.ts 增加一条常驻用例，锁住 lower/mono.ts#refineEx | 低 | 待处理 | [issues/T-20261208-c99-p1a-lower.md](issues/T-20261208-c99-p1a-lower.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -108,6 +109,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（49/49），已推送工作分支 orch/T-20261208-c99-p1a-lower。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m38s
 - **相关产出**：提交 `b93309bb`
+
+#### 步骤 9：独立验收（REWORK）（2026-12-08 21:17:23 +09:00）
+
+- **做了什么**：这一单把 C99 后端在关联类型、常量泛型、泛型结构体字面量、切片虚表、invariant 和用户同名 ThreadLocal 上的 46 处编不过的问题都修通了。我另外写的 9 组刁钻测试在新代码上全部通过，基线上全部失败，也没发现内存或类型安全问题。退回只因为一处漏测：把单态化阶段按上下文定泛型实参的那段逻辑删掉，现有 58 项测试仍然全绿，可我写的探针 H09 会因此编不过，说明这段逻辑有用却没被测试锁住。实施方只需补一条测试，再做一次撤回验证，代码不用改。另外顺手发现 3 个和本单无关、基线就有的老问题，已登记台账 D418–D420。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 28m49s · 测试耗时 1m27s · Token 15.10M（in 160 / out 57.9k / think 18.1k / cache 14.78M） · $6.23 · 81 轮
+- **相关产出**：提交 `528ce7da` · [docs/tests/2026-12-08_c99_p1a_lower_acceptance.md](../../../tests/2026-12-08_c99_p1a_lower_acceptance.md) · [docs/tests/2026-12-08_c99_p1a_lower_probes/README.md](../../../tests/2026-12-08_c99_p1a_lower_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -115,9 +122,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h27m（Agent 1h10m + 测试 17m26s）
-- **累计 Token 与费用**：agy 1.99M · claude 4.93M ($3.10)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h58m（Agent 1h39m + 测试 18m53s）
+- **累计 Token 与费用**：agy 1.99M · claude 20.03M ($9.33)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
 - **需你留意的任务事项（共 5 项）**：
   - 按决策单 Q1 选项 A 新登记台账 D414 与临时措施 T21（evalLayout 顶部对未归约具体关联投影返回 null，使 verify 对 sizeof/alignof<Holder.Item>() 临时报 E0340 以阻断 jrt 静默算错，全语料 0 命中，已写入三条 Holder.Item 探针，待后续专单接入投影归约后放行并退役 T21）。
