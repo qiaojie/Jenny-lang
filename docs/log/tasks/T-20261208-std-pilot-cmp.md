@@ -52,3 +52,10 @@
 - **问题类型**：`SPEC_FRICTION`
 - **缺失或冲突**：`impl<T: Default> Default for Reverse<T> { pub fn default() -> Reverse<T> }` 需要在泛型参数 T 上调用 `T.default()`（blueprint 指定其体为 `Reverse { value: T.default() }`）。打包上下文中既没有在类型参数上调用 `Default::default` 静态关联函数的语法示例，也没有说明其实例化方式。同时参考手册注明：当前 jrt 缺少用户泛型 `impl<T>` 上零参数关联函数的实例化字典。
 - **详细说明**：受影响的声明：`.jni` 中的 `impl<T: Default> Default for Reverse<T>` 的 `default()`（零参数、位于用户泛型 impl 上）。上下文只说明 `Default` 为协议 trait（`pub fn default() -> Self`），并给出 `T.Assoc` 路径写法，但没有说明在类型参数 T 上直接调用 `T.default()` 是否合法，也没有给出可用示例。builtins 手册还警告：用户泛型 impl 上零参数关联函数（例如 `MyStruct.new()`）在当前 jrt 下缺少实例化字典，建议改用自由泛型构造函数或直接字面量构造。`.jni` 规定的 `default()` 体不能绕开这两点，又无法在不猜测语法和运行时行为的前提下实现。其余声明（Eq/Ord/Hash/Clone、min/max/clamp、*_by、*_by_key、then_ordering、then_with）可以依据上下文实现，但因为 `default()` 无法诚实完稿，本次不输出实现代码。请补充 `T.default()` 在泛型上下文中的规范写法，以及该 jrt 限制是否影响 `Default` 的 trait 方法实现。
+
+## 打包编码实测记录
+
+- **主编码器**：`primary-claude-haiku-low`（`claude` / `haiku-low`）
+- **编译自愈轮次**：0；**揭盲自愈轮次**：0
+- **编码器指标汇总**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；claude-haiku-card(shadow): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **产物路径**：`library/std/cmp/mod.jn`（SHA-256 `8f224942afeba268`）
