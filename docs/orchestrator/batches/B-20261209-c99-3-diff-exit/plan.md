@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P03 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--go | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P04 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediati | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
-| P06 | T-20261209-c99-3-diff-exit | 验收线退回：R1 c99_diff.ts 豁免改为失败关闭：G5 DRIVER_LIMIT 分支捕获 C99UnsupportedError(v0.3/v0.4 | 低 | 待处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P06 | T-20261209-c99-3-diff-exit | 验收线退回：R1 c99_diff.ts 豁免改为失败关闭：G5 DRIVER_LIMIT 分支捕获 C99UnsupportedError(v0.3/v0.4 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -125,6 +125,12 @@
 - **做了什么**：本轮返工按验收清单把五处缺口全部补实了：差分工具不再对未授权的 v0.3/v0.4 不支持错误或非预期门禁错误静默豁免，并加了汇总白名单校验；影子栈跨后端比对补齐了逐帧非空活根与共同安全点覆盖检查，也把此前空转的循环只读守卫测试改成了真正会登记守卫的用例；三组对应撤回变异在临时副本上全部精准报红。同时删掉了未命中的冗余代码分支，按真实夹具订正了新增台账，并把性能报告和计划里的体积指标拆分重算为纯指令节与只读段合计两套口径，全量 50 项回归与带消毒器的全量差分均一次通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m23s · 测试耗时 4m18s · Token 154.3k（in 110.8k / out 43.5k / think 10.8k / cache 9.98M） · 5 轮
 - **相关产出**：提交 `993899e0` · [docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 11：主控预检与全量回归（2026-12-09 04:29:20 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-c99-3-diff-exit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m22s
+- **相关产出**：提交 `98ff86dc`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -132,8 +138,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h28m（Agent 2h14m + 测试 13m40s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h31m（Agent 2h14m + 测试 17m2s）
 - **累计 Token 与费用**：agy 2.45M · claude 29.95M ($12.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
 - **需你留意的任务事项（共 10 项）**：
