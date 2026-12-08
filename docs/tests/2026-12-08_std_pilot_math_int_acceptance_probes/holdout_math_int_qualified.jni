@@ -1,0 +1,70 @@
+# `std.math.int` 独立验收外部留出探针（模块限定路径与局部遮蔽同构集）
+
+通过 `import std.math.int` 经短模块限定路径 `int.*` 与完整模块路径 `std.math.int.*` 调用全部 19 个公开函数，并构造局部同名绑定遮蔽的成对同构对照。
+
+```jenny_decl
+import std.math.int
+```
+
+```jenny_test
+test "H06 module-qualified int.* and std.math.int.* full 19-function API surface" {
+  assert(int.abs_i64(-19) == 19)
+  assert(std.math.int.abs_i64(-19) == 19)
+  assert(int.checked_abs_i64(i64.MIN) == null)
+  assert(int.checked_abs_i64(-19) == 19)
+  assert(int.min_i64(8, -3) == -3)
+  assert(int.max_i64(8, -3) == 8)
+  assert(int.clamp_i64(20, -5, 10) == 10)
+
+  assert(int.div_euclid_i64(-7, 4) == -2)
+  assert(int.rem_euclid_i64(-7, 4) == 1)
+  assert(int.rem_euclid_i64(i64.MIN, -1) == 0)
+  assert(int.div_euclid_isize(-7, -4) == 2)
+  assert(int.rem_euclid_isize(-7, -4) == 1)
+  assert(int.rem_euclid_isize(isize.MIN, -1) == 0)
+
+  assert(int.gcd_u64(84, 36) == 12)
+  assert(int.gcd_i64(i64.MIN, -16) == 16)
+  assert(int.lcm_u64(12, 18) == 36)
+  assert(int.lcm_u64(u64.MAX, 2) == null)
+
+  assert(int.midpoint_i64(i64.MIN, i64.MAX) == -1)
+  assert(int.midpoint_isize(isize.MIN, isize.MAX) == -1)
+
+  assert(int.checked_pow_i64(-2, 63) == i64.MIN)
+  assert(int.checked_pow_u64(3, 40) == 12157665459056928801)
+  assert(int.ilog2_u64(u64.MAX) == 63)
+
+  assert(int.is_power_of_two(64))
+  assert(!int.is_power_of_two(isize.MIN))
+  assert(int.next_power_of_two(65) == 128)
+  assert(int.next_power_of_two(isize.MAX) == null)
+}
+
+test "H07 local shadowing paired isomorphism with int.* qualified calls" {
+  val min_i64: i64 = -50
+  val max_i64: i64 = 75
+  val clamp_i64: i64 = 120
+  val gcd_u64: u64 = 48
+  val next_power_of_two: isize = 19
+
+  assert(int.min_i64(min_i64, max_i64) == -50)
+  assert(int.max_i64(min_i64, max_i64) == 75)
+  assert(int.clamp_i64(clamp_i64, min_i64, max_i64) == 75)
+  assert(int.gcd_u64(gcd_u64, 18) == 6)
+  assert(int.next_power_of_two(next_power_of_two) == 32)
+
+  // 改名无冲突对照版，结果必须严格等价
+  val lo: i64 = -50
+  val hi: i64 = 75
+  val raw: i64 = 120
+  val g_in: u64 = 48
+  val np_in: isize = 19
+
+  assert(int.min_i64(lo, hi) == int.min_i64(min_i64, max_i64))
+  assert(int.max_i64(lo, hi) == int.max_i64(min_i64, max_i64))
+  assert(int.clamp_i64(raw, lo, hi) == int.clamp_i64(clamp_i64, min_i64, max_i64))
+  assert(int.gcd_u64(g_in, 18) == int.gcd_u64(gcd_u64, 18))
+  assert(int.next_power_of_two(np_in) == int.next_power_of_two(next_power_of_two))
+}
+```

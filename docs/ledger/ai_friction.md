@@ -10,6 +10,7 @@
 | [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步以显式 `[]T` / `mut []T` 根治，待独立验收） |
 | [**AF2**](#af2) | `SKILL.md` §3.4 残留已过时的 `jrt` 零参数泛型关联函数限制警告，且缺 `T.default()` / 期望类型 `Reverse.default()` 规范示例，导致 `haiku-low` 诚实中止上报 `SPEC_FRICTION` | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | 🟡 Minor | 开放 | 待排期（建议 Pilot 收口后与 `SKILL.md` 同步刷新） |
 | [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
+| [**AF4**](#af4) | `jenny_syntax_card.md` 未列出整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 及 `checked_*`/`wrapping_*`/`unsigned_abs` 精确方法名与返回类型，导致 `claude-haiku-card` 触发 `CONTEXT_GAP`、`agy-flash-card` 经历 2 轮编译自愈（`E0348`→`E0345`） | `T-20261208-std-pilot-math-int` 独立验收（[`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后与 `AF3` 一并评估是否增补） |
 
 ## 条目详情
 
@@ -57,3 +58,17 @@
 - **建议修法 / 关闭条件**：待 `Orch-Std-4` Pilot 两单全部完成并导出消融指标后，按 2×2 实验结果决定是否在 `jenny_syntax_card.md` 精简补入一行“内建 `Ordering` + 五大协议 Trait 签名与泛型 `impl` 写法”，或维持其极简基线定位。
 - **状态轨迹**：
   - 2026-12-08：开放（⚪ 能力缺口，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_cmp_acceptance.md`）
+
+### AF4
+
+> **`jenny_syntax_card.md` 缺少整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 说明与 `checked_*` / `unsigned_abs` 精确签名导致 `syntax_card` 档触发 `CONTEXT_GAP` 与多轮类型自愈**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-math-int` 独立验收五向归因登记（报告 [`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)）
+- **归属**：`SKILL_GAP`（涉及 [`benchmarks/eval/jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md) L23）
+- **现象与根因**：
+  - 影子编码器 `claude-haiku-card`（`haiku-low` / `syntax_card`）在第二轮触发 `REPORT_ISSUE(CONTEXT_GAP)` 诚实中止，准确指出 31 行语法卡未给出整数关联常量 `i64.MIN` / `i64.MAX` / `u64.MAX` / `isize.MIN` / `isize.MAX` / `isize.BITS`、`usize` 类型，以及 `checked_*`（如 `checked_add`/`checked_mul`/`checked_neg`/`checked_abs`）与 `unsigned_abs`、`count_ones` 的精确方法名和返回类型（语法卡 L23 仅笼统写出 `signed checked/wrapping/saturating/unsigned_abs`）；
+  - 同档影子编码器 `agy-flash-card`（`gemini-4-hydrogen-medium` / `syntax_card`）虽然尝试完稿，但因缺少上述标量常量与返回类型精确签名而在首轮连续命中 `E0348_TYPE_NOT_PROVABLE` → `E0345_TYPE_MISMATCH`（`CompileHeal = 2`）；相比之下同模型的 `agy-flash-full`（`full_skill`，含 `builtins_and_stdlib.md` §1 完整标量表）在静态阶段首稿即零错通过（`CompileHeal = 0`）；
+  - 这与 `AF3` 同源，清晰验证了 `Q1`（缺口直报）与 `Q4`（`full_skill` vs `syntax_card` 消融梯度）。
+- **建议修法 / 关闭条件**：待 `Orch-Std-4` Pilot 评估收口后，结合 `AF3` 一并决定是在 `jenny_syntax_card.md` L23 精简增补 `<Int>.{MIN, MAX, BITS}`、`isize`/`usize` 与 `checked_{add,sub,mul,div,rem,neg,abs} -> Self?` / `unsigned_abs() -> Unsigned`，还是维持 31 行极简对照组定位。
+- **状态轨迹**：
+  - 2026-12-08：开放（⚪ 能力缺口，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_math_int_acceptance.md`）
