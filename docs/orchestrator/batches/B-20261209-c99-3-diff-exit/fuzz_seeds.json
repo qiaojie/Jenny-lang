@@ -5,5 +5,18 @@
     1031843000,
     1031844000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1031843000,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T02:55:00+09:00"
+    },
+    {
+      "seed": 1031843001,
+      "task_id": "T-20261209-c99-3-diff-exit",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T02:55:00+09:00"
+    }
+  ]
 }

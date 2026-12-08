@@ -44,8 +44,8 @@ export class C99CodegenError extends Error {
 
 export type C99EntryMode =
   | { readonly kind: "main" }
-  | { readonly kind: "fn"; readonly fnName: string }
-  | { readonly kind: "all_fns" }
+  | { readonly kind: "fn"; readonly fnName: string; readonly structuredValues?: boolean }
+  | { readonly kind: "all_fns"; readonly structuredValues?: boolean }
   | { readonly kind: "tests"; readonly entryOnly?: boolean };
 
 export interface C99CodegenInput {

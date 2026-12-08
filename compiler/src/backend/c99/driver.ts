@@ -419,6 +419,56 @@ export function runC99Binary(binaryPath: string, opts: C99RunOptions = {}): C99R
   };
 }
 
+/** 仅编译所有生成的 C11 单元为 .o（不链接，供 DRIVER_LIMIT 强制全 TU 编译校验复用） */
+export function checkC99CompileOnly(codegen: C99CodegenResult, opts: C99BuildOptions = {}): { readonly compileMs: number; readonly unitCount: number } {
+  const t0 = Date.now();
+  const toolchain = detectC99Toolchain(opts.cc);
+  const sanitizers = normalizeSanitizers(opts.sanitize);
+  const release = opts.release ?? false;
+  const workDir = mkdtempSync(join(tmpdir(), "jenny-c99-chk-"));
+  try {
+    writeFileSync(join(workDir, "jenny_build_cfg.h"), codegen.buildCfgHeader, "utf8");
+    const unitCPaths: string[] = [];
+    if (codegen.units.length > 0) {
+      for (const hdr of codegen.headers) {
+        writeFileSync(join(workDir, hdr.filename), hdr.content, "utf8");
+      }
+      for (const unit of codegen.units) {
+        const p = join(workDir, unit.filename);
+        writeFileSync(p, unit.content, "utf8");
+        unitCPaths.push(p);
+      }
+    } else {
+      const p = join(workDir, "program.c");
+      writeFileSync(p, codegen.cSource, "utf8");
+      unitCPaths.push(p);
+    }
+    const cflags = buildCommonCFlags({
+      targetPtrBytes: codegen.targetPtrBytes,
+      targetTriple: opts.targetTriple,
+      release,
+      sanitizers,
+    });
+    for (const srcPath of unitCPaths) {
+      const objPath = srcPath.replace(/\.c$/, ".o");
+      const compRes = spawnSync(
+        toolchain.cc,
+        [...cflags, "-DJENNY_RT_USE_BUILD_CFG=1", `-I${workDir}`, `-I${RUNTIME_C99_DIR}`, "-c", srcPath, "-o", objPath],
+        { encoding: "utf8" },
+      );
+      if (compRes.status !== 0) {
+        throw new C99CodegenError(
+          "C_COMPILE_FAILED",
+          `原生 C99 仅编译校验失败（exit=${compRes.status}）：\n${compRes.stderr || compRes.stdout}`,
+        );
+      }
+    }
+    return { compileMs: Date.now() - t0, unitCount: unitCPaths.length };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 /** 快速检查当前宿主是否支持 32 位原生编译（-m32） */
 export function probeHost32BitSupport(ccOverride?: string): boolean {
   try {

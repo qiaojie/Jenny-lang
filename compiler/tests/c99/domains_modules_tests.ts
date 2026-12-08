@@ -2368,6 +2368,414 @@ export function runC99DomainsModulesTests(quiet = false): {
       assert.equal(c99Run.exitCode, 0, `D17 C99 失败：${c99Run.stderr}`);
       assert.equal(c99Run.auditLiveAllocs, 0);
     });
+
+    // -----------------------------------------------------------------------
+    // D18：D407 类型别名路径头（struct / enum / error / 泛型别名 / 多级别名 / 跨模块同名异源 / 标量别名，jrt ↔ C99 对拍）
+    // -----------------------------------------------------------------------
+    runCase("D18_d407_alias_path_head_parity", () => {
+      const dir = mkdtempSync(join(rootTmp, "d18-"));
+      writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "d407_pkg"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(dir, "m1.jn"),
+        [
+          "module d407_pkg.m1",
+          "pub struct Item { pub v: i64 }",
+          "impl Item {",
+          "  pub const TAG: i64 = 11",
+          "  pub fn mk(v: i64) -> Item { return Item { v: v } }",
+          "}",
+          "pub type AliasS = Item",
+          "pub struct Same { pub v: i64 }",
+          "impl Same {",
+          "  pub const ID: i64 = 101",
+          "  pub fn make() -> Same { return Same { v: 101 } }",
+          "}",
+          "pub type SameAlias = Same",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "m2.jn"),
+        [
+          "module d407_pkg.m2",
+          "pub struct Same { pub v: i64 }",
+          "impl Same {",
+          "  pub const ID: i64 = 202",
+          "  pub fn make() -> Same { return Same { v: 202 } }",
+          "}",
+          "pub type SameAlias = Same",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const mainJn = join(dir, "main.jn");
+      writeFileSync(
+        mainJn,
+        [
+          "module d407_pkg.main",
+          "import d407_pkg.m1",
+          "import d407_pkg.m2",
+          "import d407_pkg.m1.{AliasS}",
+          "",
+          "struct S { pub v: i64 }",
+          "type A = S",
+          "type A1 = S",
+          "type A2 = A1",
+          "impl S {",
+          "  pub const K: i64 = 3",
+          "  pub fn mk() -> S { return S { v: 1 } }",
+          "}",
+          "",
+          "enum Color { Red, Blue, Val(i64), Rec { x: i64 } }",
+          "type C = Color",
+          "impl C {",
+          "  pub const N: i64 = 2",
+          "  pub fn code(self) -> i64 {",
+          "    return match self {",
+          "      Color.Red -> 1",
+          "      Color.Blue -> 2",
+          "      Color.Val(v) -> v",
+          "      Color.Rec { x } -> x",
+          "    }",
+          "  }",
+          "  pub fn red() -> Color { return Color.Red }",
+          "}",
+          "",
+          "struct Box<T> { pub x: T }",
+          "type BoxI = Box<i64>",
+          "impl<T: TrivialCopy> Box<T> {",
+          "  pub const K: i64 = 7",
+          "  pub fn mk(v: T) -> Box<T> { return Box<T> { x: v } }",
+          "}",
+          "",
+          "error MyErr { Fail, Code(i64), Rec { code: i64 } }",
+          "type EA = MyErr",
+          "type MyI64 = i64",
+          "",
+          "fn check_err(kind: i64) -> i64 ! MyErr {",
+          "  if kind == 0 { raise EA.Fail }",
+          "  if kind == 1 { raise EA.Code(42) }",
+          "  raise MyErr.Rec { code: 99 }",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  // 复现 baseline/x01_c99_alias_path_head.jn 与多级别名链",
+          "  val s: S = A.mk()",
+          "  val s2: S = A2.mk()",
+          "  val s3: S = A { v: 5 }",
+          "  val sv: i64 = match s3 { A { v } -> v }",
+          "  assert(s.v == 1 && A.K == 3 && s2.v == 1 && A2.K == 3 && sv == 5)",
+          "",
+          "  // 复现 d396/p03_enum_alias_static.jn 与变体构造/模式反向回归",
+          "  val r: Color = Color.red()",
+          "  val b: Color = C.red()",
+          "  val c1: C = C.Red",
+          "  val c2: C = C.Val(7)",
+          "  val c3: C = Color.Rec { x: 9 }",
+          "  val mc1: i64 = match c1 { Color.Red -> 10 _ -> 0 }",
+          "  val mc2: i64 = match c2 { C.Val(n) -> n _ -> 0 }",
+          "  val mc3: i64 = match c3 { C.Rec { x } -> x _ -> 0 }",
+          "  assert(r.code() == 1 && b.code() == 1 && Color.N == 2 && C.N == 2)",
+          "  assert(mc1 == 10 && mc2 == 7 && mc3 == 9)",
+          "",
+          "  // 具体泛型别名路径头",
+          "  val bi: BoxI = BoxI.mk(5)",
+          "  assert(bi.x == 5)",
+          "",
+          "  // 跨模块别名 + 同名异源冲突",
+          "  val mi1: m1.Item = m1.AliasS.mk(20)",
+          "  val mi2: m1.Item = AliasS.mk(30)",
+          "  val sm1: m1.Same = m1.SameAlias.make()",
+          "  val sm2: m2.Same = m2.SameAlias.make()",
+          "  assert(mi1.v == 20 && mi2.v == 30 && m1.AliasS.TAG == 11 && AliasS.TAG == 11)",
+          "  assert(sm1.v == 101 && sm2.v == 202 && m1.SameAlias.ID == 101 && m2.SameAlias.ID == 202)",
+          "",
+          "  // 错误别名路径头 + match EA.Code(k) + 标量别名常量",
+          "  val e0: i64 = check_err(0) catch e { match e { EA.Fail -> 100 _ -> 0 } }",
+          "  val e1: i64 = check_err(1) catch e { match e { EA.Code(k) -> k _ -> 0 } }",
+          "  val e2: i64 = check_err(2) catch e { match e { EA.Rec { code } -> code _ -> 0 } }",
+          "  assert(e0 == 100 && e1 == 42 && e2 == 99)",
+          "  assert(MyI64.MAX == i64.MAX)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtCli = captureCli(["run", mainJn, "--fn", "main"]);
+      assert.equal(jrtCli.code, 0, `D18 jrt 失败：${jrtCli.stderr}\n${jrtCli.stdout}`);
+      assert.match(jrtCli.stdout, /通过 1/, `D18 jrt 未实际执行：${jrtCli.stdout}`);
+      const san = process.platform === "linux" ? ["address", "undefined", "leak"] : [];
+      const { run: c99Run } = checkAndBuildRun(dir, sharedCache, mainJn, {
+        codegen: { auditAlloc: true },
+        sanitize: san,
+      });
+      assert.equal(c99Run.exitCode, 0, `D18 C99 失败：${c99Run.stderr}`);
+      assert.equal(c99Run.auditLiveAllocs, 0);
+    });
+
+    // -----------------------------------------------------------------------
+    // D19：窄化可空接收者实例方法解包（局部 S?.get() / 字段 h.o: S?.get() / 窄化 gc? 字段 mut self / handle(own)? get_mut+weak / String?.len() / gc?.weak()）
+    // -----------------------------------------------------------------------
+    runCase("D19_narrowed_nullable_recv_method_parity", () => {
+      const dir = mkdtempSync(join(rootTmp, "d19-"));
+      const mainJn = join(dir, "main.jn");
+      writeFileSync(
+        mainJn,
+        [
+          "struct Counter { pub n: i64 }",
+          "impl Counter {",
+          "  fn get(self) -> i64 { return self.n }",
+          "  fn inc(mut self, d: i64) -> i64 {",
+          "    self.n = self.n + d",
+          "    return self.n",
+          "  }",
+          "}",
+          "struct Box { pub c: Counter }",
+          "struct Holder { pub o: Counter? }",
+          "struct Node { pub v: i64 }",
+          "",
+          "fn test_handle() -> i64 ! HandleError {",
+          "  val oh: handle(own)? Counter = new handle Counter { n: 10 }",
+          "  if oh != null {",
+          "    var bm: borrow(mut) Counter = oh.get_mut()?",
+          "    val _r: i64 = bm.inc(5)",
+          "  }",
+          "  if oh != null {",
+          "    val b0: borrow Counter = oh.get()?",
+          "    val w: handle Counter = oh.weak()",
+          "    val b1: borrow Counter = w.get()?",
+          "    return b0.n + b1.n",
+          "  }",
+          "  return 0",
+          "}",
+          "",
+          "fn main() -> i64 {",
+          "  // 1. 局部 S? 与结构体字段 h.o: S? 窄化后调 .get()（验证 nullable_tagged 原地可寻址解包；直调 s.inc 被 E0202 __narrow_ 冻结）",
+          "  val s: Counter? = Counter { n: 10 }",
+          "  if s != null {",
+          "    assert(s.get() == 10)",
+          "  }",
+          "  val h: Holder = Holder { o: Counter { n: 20 } }",
+          "  if h.o != null {",
+          "    assert(h.o.get() == 20)",
+          "  }",
+          "",
+          "  // 2. 窄化 gc? Box 通过字段调 mut self inc()，读回原对象确认原地写回",
+          "  var gb: gc? Box = new gc Box { c: Counter { n: 30 } }",
+          "  if gb != null {",
+          "    val r2: i64 = gb.c.inc(7)",
+          "    assert(r2 == 37)",
+          "  }",
+          "  if gb != null {",
+          "    assert(gb.c.get() == 37)",
+          "  }",
+          "",
+          "  // 3. String? 窄化后调 .len()",
+          "  val os: String? = String.from_str(\"hello\")",
+          "  var slen: isize = 0",
+          "  if os != null {",
+          "    slen = os.len()",
+          "  }",
+          "  assert(slen == 5)",
+          "",
+          "  // 4. handle(own)? 窄化后调 .get_mut() / .get() / .weak() 并确认写回可见",
+          "  val hr: i64 = test_handle() catch { -1 }",
+          "  assert(hr == 30)",
+          "",
+          "  // 5. gc? 窄化后调 .weak()（对应黄金流夹具 01）",
+          "  var og: gc? Node = new gc Node { v: 44 }",
+          "  var gw: gc(weak) Node = null",
+          "  if og != null {",
+          "    gw = og.weak()",
+          "  }",
+          "  val up: gc? Node = gw.upgrade()",
+          "  assert(up != null)",
+          "  if up != null { assert(up.v == 44) }",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtCli = captureCli(["run", mainJn, "--fn", "main"]);
+      assert.equal(jrtCli.code, 0, `D19 jrt 失败：${jrtCli.stderr}\n${jrtCli.stdout}`);
+      assert.match(jrtCli.stdout, /通过 1/, `D19 jrt 未实际执行：${jrtCli.stdout}`);
+      const san = process.platform === "linux" ? ["address", "undefined", "leak"] : [];
+      const { run: c99Run } = checkAndBuildRun(dir, sharedCache, mainJn, {
+        codegen: { gcPolicy: "cyclic", auditAlloc: true },
+        sanitize: san,
+      });
+      assert.equal(c99Run.exitCode, 0, `D19 C99 失败：${c99Run.stderr}`);
+      assert.equal(c99Run.auditLiveAllocs, 0);
+    });
+
+    // -----------------------------------------------------------------------
+    // D20：两阶段 __jn_gc_guard_upgrade（03 夹具 / 双 mut 冲突 / 间接闭包 / @operator）+ for_unique_iter 只读守卫
+    // -----------------------------------------------------------------------
+    runCase("D20_two_stage_gc_guard_upgrade_and_for_unique_iter", () => {
+      const dir = mkdtempSync(join(rootTmp, "d20-"));
+      // 1. 夹具 03 黄金流 gc_guard 精确 8 条（含 2 条 upgrade -> Write）
+      const fix03 = join(REPO_ROOT, "compiler/tests/golden_events/gc/03_guard_ka_kb.jn");
+      const g03Out = join(dir, "03.ndjson");
+      const c99_03 = captureCli(["run", fix03, "--backend=c99", "--fn", "guard_flow", "--gc-policy=cyclic", `--golden-events=${g03Out}`]);
+      assert.equal(c99_03.code, 0, `D20-1 夹具 03 C99 失败：${c99_03.stderr}\n${c99_03.stdout}`);
+      const ev03 = readFileSync(g03Out, "utf8").trim().split(/\r?\n/).slice(1).map((l) => JSON.parse(l));
+      const g03Guards = ev03.filter((e: { kind: string }) => e.kind === "gc_guard");
+      assert.equal(g03Guards.length, 8, `D20-1 期望 8 条 gc_guard，实际 ${g03Guards.length}`);
+      const g03Upgrades = g03Guards.filter((e: { op: string; mode: string }) => e.op === "upgrade" && e.mode === "Write");
+      assert.equal(g03Upgrades.length, 2, `D20-1 期望 2 条 upgrade(Write)，实际 ${g03Upgrades.length}`);
+
+      // 2. 双 mut 别名冲突 f(mut *a, mut *a) 触发 RUNTIME_BORROW_VIOLATION 且零泄漏
+      const conflictJn = join(dir, "conflict.jn");
+      writeFileSync(
+        conflictJn,
+        [
+          "struct Cell { pub v: i64 }",
+          "fn collide(mut a: Cell, mut b: Cell) -> i64 {",
+          "  a.v = a.v + 1",
+          "  b.v = b.v + 2",
+          "  return a.v + b.v",
+          "}",
+          "fn trip() -> i64 {",
+          "  val g: gc Cell = new gc Cell { v: 1 }",
+          "  val g2: gc Cell = g",
+          "  return collide(mut *g, mut *g2)",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtConf = captureCli(["run", conflictJn, "--fn", "trip"]);
+      assert.notEqual(jrtConf.code, 0, "D20-2 jrt 应触发 RUNTIME_BORROW_VIOLATION");
+      assert.match(jrtConf.stderr + jrtConf.stdout, /RUNTIME_BORROW_VIOLATION/);
+      const { run: c99Conf } = checkAndBuildRun(dir, sharedCache, conflictJn, {
+        codegen: { gcPolicy: "cyclic", auditAlloc: true, entryMode: { kind: "all_fns" } },
+      });
+      assert.ok(
+        c99Conf.stdout.includes("trip => fault(RUNTIME_BORROW_VIOLATION)"),
+        `D20-2 C99 应触发 RUNTIME_BORROW_VIOLATION，实得：\n${c99Conf.stdout}\n${c99Conf.stderr}`,
+      );
+      assert.equal(c99Conf.auditLiveAllocs, 0);
+
+      // 3. 间接闭包 cb(mut *a)、用户 @operator 与 for_unique_iter（只发 Read 不发 Reserve/upgrade/Write）
+      const extraJn = join(dir, "extra.jn");
+      writeFileSync(
+        extraJn,
+        [
+          "struct BoxNum { pub v: i64 }",
+          "impl BoxNum {",
+          "  @operator(\"+\") pub fn add(self, o: BoxNum) -> BoxNum { return BoxNum { v: self.v + o.v } }",
+          "}",
+          "struct Bag { pub items: [2]String }",
+          "fn main() -> i64 {",
+          "  val g: gc BoxNum = new gc BoxNum { v: 10 }",
+          "  val cb: fn(mut BoxNum) -> i64 = fn[](mut x: BoxNum) -> i64 {",
+          "    x.v = x.v + 5",
+          "    return x.v",
+          "  }",
+          "  val r1: i64 = cb(mut *g)",
+          "  val g2: gc BoxNum = new gc BoxNum { v: 2 }",
+          "  val sum: BoxNum = *g + *g2",
+          "  val bag: gc Bag = new gc Bag { items: [2]String { String.from_str(\"ab\"), String.from_str(\"cde\") } }",
+          "  var total: isize = 0",
+          "  for x in bag.items {",
+          "    total = total + x.len()",
+          "  }",
+          "  assert(r1 == 15 && sum.v == 17 && total == 5)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtExtra = captureCli(["run", extraJn, "--fn", "main"]);
+      assert.equal(jrtExtra.code, 0, `D20-3 jrt 失败：${jrtExtra.stderr}\n${jrtExtra.stdout}`);
+      const gExtraOut = join(dir, "extra.ndjson");
+      const c99ExtraCli = captureCli(["run", extraJn, "--backend=c99", "--fn", "main", "--gc-policy=cyclic", `--golden-events=${gExtraOut}`]);
+      assert.equal(c99ExtraCli.code, 0, `D20-3 C99 失败：${c99ExtraCli.stderr}\n${c99ExtraCli.stdout}`);
+      const evExtra = readFileSync(gExtraOut, "utf8").trim().split(/\r?\n/).slice(1).map((l) => JSON.parse(l));
+      const extraGuards = evExtra.filter((e: { kind: string }) => e.kind === "gc_guard");
+      // 间接闭包 cb(mut *g) 必须发射 upgrade(Write)
+      assert.ok(
+        extraGuards.some((e: { op: string; mode: string }) => e.op === "upgrade" && e.mode === "Write"),
+        "D20-3 期望间接闭包 cb(mut *g) 发射 gc_guard upgrade(Write)",
+      );
+      // for_unique_iter 对应 bag.items（第 3 个 gc_alloc，objId=3）绝不能发 Reserve/upgrade/Write
+      const bagAllocs = evExtra.filter((e: { kind: string; typeName?: string }) => e.kind === "gc_alloc" && String(e.typeName ?? "").endsWith("Bag"));
+      assert.equal(bagAllocs.length, 1, "D20-3 应找到 Bag 分配事件");
+      const bagObjId = bagAllocs[0].objId;
+      const bagGuards = extraGuards.filter((e: { objId: number }) => e.objId === bagObjId);
+      assert.ok(
+        bagGuards.every((e: { op: string; mode: string }) => e.op !== "upgrade" && e.mode === "Read"),
+        `D20-3 for_unique_iter 绝不能发 Reserve/upgrade/Write，实际：${JSON.stringify(bagGuards)}`,
+      );
+      const san = process.platform === "linux" ? ["address", "undefined", "leak"] : [];
+      const { run: c99ExtraSan } = checkAndBuildRun(dir, sharedCache, extraJn, {
+        codegen: { gcPolicy: "cyclic", auditAlloc: true },
+        sanitize: san,
+      });
+      assert.equal(c99ExtraSan.exitCode, 0, `D20-3 C99 sanitize 失败：${c99ExtraSan.stderr}`);
+      assert.equal(c99ExtraSan.auditLiveAllocs, 0);
+    });
+
+    // -----------------------------------------------------------------------
+    // D21：栈闭包显式捕获移动（防 ASan UAF）+ 收窄可空左值/标识解包（双后端 + ASan/UBSan/LSan）
+    // -----------------------------------------------------------------------
+    runCase("D21_closure_explicit_capture_move_and_narrowed_nullable_asan", () => {
+      const dir = join(rootTmp, "d21_closure_narrow");
+      mkdirSync(dir, { recursive: true });
+      const jnPath = join(dir, "main.jn");
+      writeFileSync(
+        jnPath,
+        [
+          "struct Node { pub x: i64 }",
+          "fn read_str(s: String) -> i64 { return s.len().as<i64>() }",
+          "fn add_one(v: i64) -> i64 { return v + 1 }",
+          "fn main() -> i64 {",
+          "  // 1. 栈闭包显式按值捕获移动（E0345-P63 同源：捕获初值必须转移所有权，退出时不得双重释放）",
+          "  val q: String = String.from_str(\"hello-jenny\")",
+          "  val f = fn[s = q]() -> i64 { return s.len().as<i64>() }",
+          "  val n1: i64 = f()",
+          "  // 2. 收窄后的可空标量/字符串标识符直接传参 + 收窄 gc? 字段写入",
+          "  val os: String? = String.from_str(\"narrow\")",
+          "  var n2: i64 = 0",
+          "  if os != null {",
+          "    n2 = read_str(os)",
+          "  }",
+          "  val oi: i64? = 9",
+          "  var n2b: i64 = 0",
+          "  if oi != null {",
+          "    n2b = add_one(oi)",
+          "  }",
+          "  val opt: gc? Node = new gc Node { x: 1 }",
+          "  var n3: i64 = 0",
+          "  if opt != null {",
+          "    opt.x = 42",
+          "    n3 = opt.x",
+          "  }",
+          "  assert(n1 == 11 && n2 == 6 && n2b == 10 && n3 == 42)",
+          "  return 0",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const jrtRes = captureCli(["run", jnPath, "--fn", "main"]);
+      assert.equal(jrtRes.code, 0, `D21 jrt 失败：${jrtRes.stderr}\n${jrtRes.stdout}`);
+      const san = process.platform === "linux" ? ["address", "undefined", "leak"] : [];
+      const { run: c99San } = checkAndBuildRun(dir, sharedCache, jnPath, {
+        codegen: { gcPolicy: "cyclic", auditAlloc: true },
+        sanitize: san,
+      });
+      assert.equal(c99San.exitCode, 0, `D21 C99 sanitize 失败：${c99San.stderr}`);
+      assert.ok(
+        !c99San.stderr.includes("AddressSanitizer") && !c99San.stderr.includes("LeakSanitizer") && !c99San.stderr.includes("runtime error:"),
+        `D21 触发 Sanitizer：${c99San.stderr}`,
+      );
+      assert.equal(c99San.auditLiveAllocs, 0, "D21 活块审计必须清零");
+    });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
   }

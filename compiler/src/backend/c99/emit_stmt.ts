@@ -55,6 +55,8 @@ import {
   isIntTypeName,
 } from "./emit_builtin.ts";
 import {
+  emitNullableIsSomeExpr,
+  emitNullableUnwrapExpr,
   emitResultErrExpr,
   emitResultExtractErrExpr,
   emitResultExtractOkExpr,
@@ -860,6 +862,14 @@ function resolveLValueFrom(
   };
 
   const autoDerefIfRef = (span: SourceSpan): void => {
+    if (curTy.kind === "TypeNullable") {
+      const optDesc = ctx.lowerLayout(curTy);
+      const innerTy = ctx.substType(curTy.inner);
+      if (optDesc.kind === "nullable_tagged" && !optDesc.nullableInnerIsZst) {
+        curPtr = `(&((${curPtr})->val))`;
+      }
+      curTy = innerTy;
+    }
     if (curTy.kind !== "TypeRef") return;
     if (curTy.ctor === "heap") {
       curTy = ctx.substType(curTy.inner);
@@ -1272,7 +1282,14 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
       gVal = isStrongGcType(ctx, cached.val.ty) ? cached.val : cached.rawVal;
     }
     const rp = extractGcRawPtrExpr(ctx, gVal.expr, gVal.ty);
-    const gMode = s.iterMode === "own" || s.itemMode === "own" ? "JN_GC_GUARD_RESERVE" : "JN_GC_GUARD_READ";
+    // 设计卡 R3：由中立层 capabilities 推导守卫模式（for_unique_iter 恒为 ["KA","KB_Read"] -> JN_GC_GUARD_READ，绝不进入 Reserve 或升级）
+    const forSite = (ctx.activeFn?.activeGcGuardSites.get(s) ?? []).find(
+      (gs) => gs.kind === "for_unique_iter" && !gs.entry.elided,
+    );
+    const gMode =
+      forSite !== undefined && (forSite.capabilities.includes("KB_Write") || forSite.capabilities.includes("KB_Reserve"))
+        ? "JN_GC_GUARD_RESERVE"
+        : "JN_GC_GUARD_READ";
     emitGcGuardEnterSlot(ctx, rp, gMode, site, true, s);
   }
 
@@ -2163,11 +2180,11 @@ export function emitEntryPoint(ctx: C99CodegenCtx): void {
       return;
     }
     if (ctx.entryMode.kind === "fn") {
-      emitSingleFnEntry(ctx, ctx.entryMode.fnName);
+      emitSingleFnEntry(ctx, ctx.entryMode.fnName, ctx.entryMode.structuredValues === true);
       return;
     }
     if (ctx.entryMode.kind === "all_fns") {
-      emitAllFnsEntry(ctx);
+      emitAllFnsEntry(ctx, ctx.entryMode.structuredValues === true);
       return;
     }
     emitMainEntry(ctx);
@@ -2364,7 +2381,267 @@ function emitPrintValueLines(ctx: C99CodegenCtx, varName: string, rawTy: TypeExp
   return [`  printf("<value>\\n");`];
 }
 
-function emitSingleFnEntry(ctx: C99CodegenCtx, fnName: string): void {
+/** 确定性结构化值序列化（设计卡 FC-8：零 "<value>" 占位，覆盖标量/浮点位精确/串字节十六进制/可空/Result/元组/数组/切片/Vec/结构体/枚举/引用，与 c99_diff.ts jrt 序列化 1:1 同构） */
+function emitStructuredValueInline(ctx: C99CodegenCtx, varExpr: string, rawTy: TypeExpr, depth = 0): string[] {
+  const ty = ctx.substType(rawTy);
+  if (ctx.isVoidOrNever(ty)) return [`printf("void");`];
+  if (depth > 4) return [`printf("depth_cap");`];
+
+  if (ty.kind === "TypeName") {
+    const n = nomName(ty);
+    const shortN = ty.path[ty.path.length - 1] ?? n;
+    if (n === "bool") return [`printf("%s", (${varExpr}) ? "true" : "false");`];
+    if (n === "char") return [`printf("char:%u", (unsigned)(${varExpr}));`];
+    if (["i8", "i16", "i32", "i64", "isize"].includes(n)) return [`printf("int:%lld", (long long)(${varExpr}));`];
+    if (["u8", "u16", "u32", "u64", "usize"].includes(n)) return [`printf("uint:%llu", (unsigned long long)(${varExpr}));`];
+    if (n === "f32") {
+      return [
+        `{ float __fv = (float)(${varExpr}); if (isnan(__fv)) printf("f32:NaN"); else if (isinf(__fv)) printf("f32:%sInf", __fv < 0.0f ? "-" : "+"); else { float __fz = (__fv == 0.0f) ? 0.0f : __fv; uint32_t __fu = 0u; memcpy(&__fu, &__fz, 4u); printf("f32:%08x", (unsigned)__fu); } }`,
+      ];
+    }
+    if (n === "f64") {
+      return [
+        `{ double __dv = (double)(${varExpr}); if (isnan(__dv)) printf("f64:NaN"); else if (isinf(__dv)) printf("f64:%sInf", __dv < 0.0 ? "-" : "+"); else { double __dz = (__dv == 0.0) ? 0.0 : __dv; uint64_t __du = 0ULL; memcpy(&__du, &__dz, 8u); printf("f64:%016llx", (unsigned long long)__du); } }`,
+      ];
+    }
+    if (n === "String" || n === "str" || n === "literal") {
+      return [
+        `{ jn_str_t __sv = (${varExpr}); size_t __sl = jn_str_len(__sv); printf("str:%zu:", __sl); for (size_t __si = 0u; __si < __sl; __si++) printf("%02x", (unsigned)(uint8_t)__sv.ptr[__si]); }`,
+      ];
+    }
+    if (n === "Ordering") {
+      return [`printf("ord:%u", (unsigned)(${varExpr}));`];
+    }
+    if (n === "FaultCode") {
+      return [`printf("fault_code:%u", (unsigned)(${varExpr}));`];
+    }
+    if (n === "AnyError" || ctx.errors.has(n)) {
+      return [
+        `{ jn_str_t __es = __jn_err_format((${varExpr})); printf("err:%.*s", (int)jn_str_len(__es), (const char*)__es.ptr); __jn_str_release(__es); }`,
+      ];
+    }
+    if (n === "BumpArena") return [`printf("arena");`];
+    if (n === "Range" || n === "RangeInclusive") {
+      const elem = lastTypeArgs(ty)[0];
+      if (elem !== undefined) {
+        const vTmp = `__sv_${depth}_${ctx.nextTmp("rg")}`;
+        const desc = ctx.lowerLayout(ty);
+        return [
+          `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("range(");`,
+          ...emitStructuredValueInline(ctx, `${vTmp}.start`, elem, depth + 1),
+          `printf(",");`,
+          ...emitStructuredValueInline(ctx, `${vTmp}.end`, elem, depth + 1),
+          `printf(")"); }`,
+        ];
+      }
+      return [`printf("range");`];
+    }
+    if (n === "Vec") {
+      const elem = lastTypeArgs(ty)[0];
+      if (elem !== undefined) {
+        const elemDesc = ctx.lowerLayout(elem);
+        const vTmp = `__sv_${depth}_${ctx.nextTmp("vc")}`;
+        const iTmp = `__si_${depth}_${ctx.nextTmp("vi")}`;
+        const desc = ctx.lowerLayout(ty);
+        const lines: string[] = [
+          `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("vec[");`,
+          `for (size_t ${iTmp} = 0u; ${iTmp} < (size_t)${vTmp}.len; ${iTmp}++) {`,
+          `  if (${iTmp} > 0u) printf(",");`,
+        ];
+        if (elemDesc.isZst) {
+          lines.push(`  printf("void");`);
+        } else {
+          lines.push(...emitStructuredValueInline(ctx, `((const ${elemDesc.cTypeName}*)${vTmp}.data)[${iTmp}]`, elem, depth + 1).map((l) => `  ${l}`));
+        }
+        lines.push(`} printf("]"); }`);
+        return lines;
+      }
+      return [`printf("vec[]");`];
+    }
+    if (n === "SlotBuf") {
+      const vTmp = `__sv_${depth}_${ctx.nextTmp("sb")}`;
+      const desc = ctx.lowerLayout(ty);
+      return [`{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("slotbuf(cap=%zu)", (size_t)${vTmp}.cap); }`];
+    }
+    const st = ctx.structs.get(n);
+    if (st !== undefined) {
+      const desc = ctx.lowerLayout(ty);
+      const vTmp = `__sv_${depth}_${ctx.nextTmp("st")}`;
+      const env = new Map<string, TypeExpr>();
+      const tArgs = lastTypeArgs(ty);
+      st.typeParams.forEach((tp, i) => { if (tArgs[i] !== undefined) env.set(tp.name, tArgs[i]!); });
+      const lines: string[] = [`{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("struct:${shortN}{");`];
+      let first = true;
+      for (const m of st.members) {
+        if (m.kind !== "FieldDecl") continue;
+        if (!first) lines.push(`printf(",");`);
+        first = false;
+        lines.push(`printf("${m.name}=");`);
+        const fTy = ctx.substType(m.type, env, ty, st.typeParams);
+        const cf = desc.fields?.find((f) => f.name === m.name);
+        if (cf === undefined || cf.omittedInC) {
+          lines.push(`printf("void");`);
+        } else {
+          lines.push(...emitStructuredValueInline(ctx, `${vTmp}.${cf.cFieldName}`, fTy, depth + 1));
+        }
+      }
+      lines.push(`printf("}"); }`);
+      return lines;
+    }
+    const en = ctx.enums.get(n);
+    if (en !== undefined) {
+      const desc = ctx.lowerLayout(ty);
+      const vTmp = `__sv_${depth}_${ctx.nextTmp("en")}`;
+      const env = new Map<string, TypeExpr>();
+      const tArgs = lastTypeArgs(ty);
+      en.typeParams.forEach((tp, i) => { if (tArgs[i] !== undefined) env.set(tp.name, tArgs[i]!); });
+      const isStructEnum = desc.enumHasNonZstPayload === true || (desc.cTypeDef !== null && desc.cTypeDef.includes("struct"));
+      const tagExpr = isStructEnum ? `${vTmp}.tag` : vTmp;
+      const lines: string[] = [`{ ${desc.cTypeName} ${vTmp} = (${varExpr}); switch ((unsigned)(${tagExpr})) {`];
+      en.variants.forEach((vd, vi) => {
+        const vl = desc.enumVariants?.[vi];
+        if (vl === undefined) return;
+        lines.push(`  case ${vl.tagValue}u: { printf("enum:${shortN}.${vd.name}");`);
+        if (vd.tuplePayload !== null && vd.tuplePayload.length > 0) {
+          lines.push(`    printf("(");`);
+          vd.tuplePayload.forEach((pt, pi) => {
+            if (pi > 0) lines.push(`    printf(",");`);
+            const pTy = ctx.substType(pt, env, ty, en.typeParams);
+            const cf = vl.fields.find((f) => f.declIndex === pi);
+            if (cf === undefined || cf.omittedInC) {
+              lines.push(`    printf("void");`);
+            } else {
+              lines.push(...emitStructuredValueInline(ctx, `${vTmp}.u.${vl.cVariantName}.${cf.cFieldName}`, pTy, depth + 1).map((l) => `    ${l}`));
+            }
+          });
+          lines.push(`    printf(")");`);
+        } else if (vd.recordPayload !== null && vd.recordPayload.length > 0) {
+          lines.push(`    printf("{");`);
+          vd.recordPayload.forEach((rf, ri) => {
+            if (ri > 0) lines.push(`    printf(",");`);
+            lines.push(`    printf("${rf.name}=");`);
+            const fTy = ctx.substType(rf.type, env, ty, en.typeParams);
+            const cf = vl.fields.find((f) => f.name === rf.name);
+            if (cf === undefined || cf.omittedInC) {
+              lines.push(`    printf("void");`);
+            } else {
+              lines.push(...emitStructuredValueInline(ctx, `${vTmp}.u.${vl.cVariantName}.${cf.cFieldName}`, fTy, depth + 1).map((l) => `    ${l}`));
+            }
+          });
+          lines.push(`    printf("}");`);
+        }
+        lines.push(`    break; }`);
+      });
+      lines.push(`  default: printf("enum:${shortN}.#%u", (unsigned)(${tagExpr})); break;`, `} }`);
+      return lines;
+    }
+  }
+
+  if (ty.kind === "TypeNullable") {
+    const desc = ctx.lowerLayout(ty);
+    const inner = ctx.substType(ty.inner);
+    const vTmp = `__sv_${depth}_${ctx.nextTmp("op")}`;
+    return [
+      `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); if (${emitNullableIsSomeExpr(ctx, vTmp, desc)}) { printf("some(");`,
+      ...emitStructuredValueInline(ctx, emitNullableUnwrapExpr(vTmp, desc), inner, depth + 1),
+      `printf(")"); } else { printf("null"); } }`,
+    ];
+  }
+
+  if (ty.kind === "TypeResult") {
+    const desc = ctx.lowerLayout(ty);
+    const okTy = ctx.substType(ty.ok);
+    const vTmp = `__sv_${depth}_${ctx.nextTmp("rs")}`;
+    const okLines = ctx.isVoidOrNever(okTy) || desc.resultOkIsVoidOrZst
+      ? [`printf("void");`]
+      : emitStructuredValueInline(ctx, emitResultExtractOkExpr(vTmp, desc), okTy, depth + 1);
+    return [
+      `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); if (${emitResultIsOkExpr(vTmp)}) { printf("ok(");`,
+      ...okLines,
+      `printf(")"); } else { jn_error_t __er = ${emitResultExtractErrExpr(vTmp, desc)}; jn_str_t __es = __jn_err_format(__er); printf("err(%.*s)", (int)jn_str_len(__es), (const char*)__es.ptr); __jn_str_release(__es); } }`,
+    ];
+  }
+
+  if (ty.kind === "TypeTuple") {
+    const desc = ctx.lowerLayout(ty);
+    const vTmp = `__sv_${depth}_${ctx.nextTmp("tp")}`;
+    const lines: string[] = [`{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("tuple(");`];
+    ty.items.forEach((it, idx) => {
+      if (idx > 0) lines.push(`printf(",");`);
+      const cf = desc.fields?.find((f) => f.declIndex === idx);
+      if (cf === undefined || cf.omittedInC) {
+        lines.push(`printf("void");`);
+      } else {
+        lines.push(...emitStructuredValueInline(ctx, `${vTmp}.${cf.cFieldName}`, it, depth + 1));
+      }
+    });
+    lines.push(`printf(")"); }`);
+    return lines;
+  }
+
+  if (ty.kind === "TypeArray") {
+    const desc = ctx.lowerLayout(ty);
+    const elemDesc = ctx.lowerLayout(ty.elem);
+    const n = desc.arrayLen ?? 0;
+    const vTmp = `__sv_${depth}_${ctx.nextTmp("ar")}`;
+    const iTmp = `__si_${depth}_${ctx.nextTmp("ai")}`;
+    const lines: string[] = [
+      `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("arr[");`,
+      `for (size_t ${iTmp} = 0u; ${iTmp} < (size_t)${n}u; ${iTmp}++) {`,
+      `  if (${iTmp} > 0u) printf(",");`,
+    ];
+    if (desc.isZst || elemDesc.isZst) {
+      lines.push(`  printf("void");`);
+    } else {
+      lines.push(...emitStructuredValueInline(ctx, `${vTmp}.items[${iTmp}]`, ty.elem, depth + 1).map((l) => `  ${l}`));
+    }
+    lines.push(`} printf("]"); }`);
+    return lines;
+  }
+
+  if (ty.kind === "TypeSlice") {
+    const desc = ctx.lowerLayout(ty);
+    const elemDesc = ctx.lowerLayout(ty.elem);
+    const vTmp = `__sv_${depth}_${ctx.nextTmp("sl")}`;
+    const iTmp = `__si_${depth}_${ctx.nextTmp("li")}`;
+    const lines: string[] = [
+      `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("slice[");`,
+      `for (size_t ${iTmp} = 0u; ${iTmp} < (size_t)${vTmp}.meta; ${iTmp}++) {`,
+      `  if (${iTmp} > 0u) printf(",");`,
+    ];
+    if (elemDesc.isZst) {
+      lines.push(`  printf("void");`);
+    } else {
+      lines.push(...emitStructuredValueInline(ctx, `((const ${elemDesc.cTypeName}*)${vTmp}.data)[${iTmp}]`, ty.elem, depth + 1).map((l) => `  ${l}`));
+    }
+    lines.push(`} printf("]"); }`);
+    return lines;
+  }
+
+  if (ty.kind === "TypeRef") {
+    if (ty.ctor === "gc" && ty.params.includes("weak")) return [`printf("gc_weak");`];
+    if (ty.ctor === "handle") return [ty.params.includes("own") ? `printf("handle_own");` : `printf("handle_weak");`];
+    if (ty.ctor === "borrow") return [`printf("borrow");`];
+    if (ty.ctor === "arena") return [`printf("arena_ref");`];
+    if (ty.ctor === "heap" || ty.ctor === "gc") {
+      const inner = ctx.substType(ty.inner);
+      if (inner.kind === "TypeDyn") return [`printf("${ty.ctor}_dyn");`];
+      if (inner.kind === "TypeFn") return [`printf("${ty.ctor}_fn");`];
+      const innerDesc = ctx.lowerLayout(inner);
+      const pTmp = `__sp_${depth}_${ctx.nextTmp("rf")}`;
+      return [
+        `{ const ${innerDesc.cTypeName}* ${pTmp} = (const ${innerDesc.cTypeName}*)(${varExpr}); if (${pTmp} == NULL) printf("null"); else { printf("${ty.ctor}(");`,
+        ...(innerDesc.isZst ? [`printf("void");`] : emitStructuredValueInline(ctx, `(*${pTmp})`, inner, depth + 1)),
+        `printf(")"); } }`,
+      ];
+    }
+  }
+  if (ty.kind === "TypeFn") return [`printf("fn");`];
+  if (ty.kind === "TypeDyn") return [`printf("dyn");`];
+  return [`printf("opaque:${ty.kind}");`];
+}
+
+function emitSingleFnEntry(ctx: C99CodegenCtx, fnName: string, structuredValues = false): void {
   const inst = ctx.mono.fns.find((f) => f.decl.name === fnName && f.ownerTypeKey === null && f.typeArgs.length === 0);
   if (inst === undefined) {
     throw new C99CodegenError("ENTRY_FN_NOT_FOUND", `未找到目标入口函数 \`${fnName}\``);
@@ -2375,31 +2652,48 @@ function emitSingleFnEntry(ctx: C99CodegenCtx, fnName: string): void {
     `int main(void) {`,
     ...emitDomainBootstrapLines(ctx, `${ctx.headKey}::${fnName}`),
   ];
+  const valPrefix = structuredValues ? `  printf("@@DIFF_VAL ");\n` : "";
   if (sig.ret.isVoid) {
     lines.push(`  ${inst.mangledName}();`);
+    if (structuredValues) lines.push(`  printf("@@DIFF_VAL void\\n");`);
   } else if (sig.ret.isResult) {
     lines.push(`  ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
-    lines.push(`  if (${emitResultIsOkExpr("__rv")}) {`);
-    if (inst.decl.ret !== null && !ctx.isVoidOrNever(inst.decl.ret.type)) {
-      const okTy = ctx.substType(inst.decl.ret.type);
-      const okDesc = ctx.lowerLayout(okTy);
-      lines.push(`    ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
-      lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `  ${l}`));
-      const df = ensureDropFn(ctx, okTy);
-      if (df !== null) lines.push(`    ${df}(&__ok);`);
+    if (structuredValues) {
+      lines.push(`  printf("@@DIFF_VAL ");`);
+      const resTy: TypeExpr = { kind: "TypeResult", ok: inst.decl.ret!.type, error: inst.decl.ret!.error!, span: inst.decl.span };
+      lines.push(...emitStructuredValueInline(ctx, "__rv", resTy).map((l) => `  ${l}`));
+      lines.push(`  printf("\\n");`);
+      const df = ensureDropFn(ctx, resTy);
+      if (df !== null) lines.push(`  ${df}(&__rv);`);
     } else {
-      lines.push(`    printf("ok\\n");`);
+      lines.push(`  if (${emitResultIsOkExpr("__rv")}) {`);
+      if (inst.decl.ret !== null && !ctx.isVoidOrNever(inst.decl.ret.type)) {
+        const okTy = ctx.substType(inst.decl.ret.type);
+        const okDesc = ctx.lowerLayout(okTy);
+        lines.push(`    ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
+        lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `  ${l}`));
+        const df = ensureDropFn(ctx, okTy);
+        if (df !== null) lines.push(`    ${df}(&__ok);`);
+      } else {
+        lines.push(`    printf("ok\\n");`);
+      }
+      lines.push(`  } else {`);
+      lines.push(`    jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)};`);
+      lines.push(`    jn_str_t __ef = __jn_err_format(__er);`);
+      lines.push(`    printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr);`);
+      lines.push(`    __jn_str_release(__ef); __jn_err_drop(__er);`);
+      lines.push(`  }`);
     }
-    lines.push(`  } else {`);
-    lines.push(`    jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)};`);
-    lines.push(`    jn_str_t __ef = __jn_err_format(__er);`);
-    lines.push(`    printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr);`);
-    lines.push(`    __jn_str_release(__ef); __jn_err_drop(__er);`);
-    lines.push(`  }`);
   } else {
     const retTy = ctx.substType(inst.decl.ret!.type);
     lines.push(`  ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
-    lines.push(...emitPrintValueLines(ctx, "__rv", retTy));
+    if (structuredValues) {
+      lines.push(`${valPrefix.trimEnd()}`);
+      lines.push(...emitStructuredValueInline(ctx, "__rv", retTy).map((l) => `  ${l}`));
+      lines.push(`  printf("\\n");`);
+    } else {
+      lines.push(...emitPrintValueLines(ctx, "__rv", retTy));
+    }
     const df = ensureDropFn(ctx, retTy);
     if (df !== null) lines.push(`  ${df}(&__rv);`);
   }
@@ -2409,7 +2703,7 @@ function emitSingleFnEntry(ctx: C99CodegenCtx, fnName: string): void {
   ctx.bufEntry.push(lines.join("\n"));
 }
 
-function emitAllFnsEntry(ctx: C99CodegenCtx): void {
+function emitAllFnsEntry(ctx: C99CodegenCtx, structuredValues = false): void {
   const fns = ctx.mono.fns.filter((f) => f.ownerTypeKey === null && f.typeArgs.length === 0 && f.decl.params.length === 0);
   const lines: string[] = [
     ...emitGoldenSinkHelperLines(),
@@ -2422,31 +2716,49 @@ function emitAllFnsEntry(ctx: C99CodegenCtx): void {
     lines.push(
       `  {`,
       `    jmp_buf __tbuf;`,
-      `    printf("${inst.decl.name} => ");`,
-      `    fflush(stdout);`,
+      ...(structuredValues ? [] : [`    printf("${inst.decl.name} => ");`, `    fflush(stdout);`]),
       `    __jn_test_trap_begin(&__tbuf);`,
       `    if (setjmp(__tbuf) == 0) {`,
     );
     if (sig.ret.isVoid) {
-      lines.push(`      ${inst.mangledName}(); printf("void\\n");`);
+      lines.push(
+        structuredValues
+          ? `      ${inst.mangledName}(); printf("@@DIFF_FN ${inst.decl.name} => ok void\\n");`
+          : `      ${inst.mangledName}(); printf("void\\n");`,
+      );
     } else if (sig.ret.isResult) {
       lines.push(`      ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
-      lines.push(`      if (${emitResultIsOkExpr("__rv")}) {`);
-      if (inst.decl.ret !== null && !ctx.isVoidOrNever(inst.decl.ret.type)) {
-        const okTy = ctx.substType(inst.decl.ret.type);
-        const okDesc = ctx.lowerLayout(okTy);
-        lines.push(`        ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
-        lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `      ${l}`));
-        const df = ensureDropFn(ctx, okTy);
-        if (df !== null) lines.push(`        ${df}(&__ok);`);
+      if (structuredValues) {
+        const resTy: TypeExpr = { kind: "TypeResult", ok: inst.decl.ret!.type, error: inst.decl.ret!.error!, span: inst.decl.span };
+        lines.push(`      printf("@@DIFF_FN ${inst.decl.name} => ok ");`);
+        lines.push(...emitStructuredValueInline(ctx, "__rv", resTy).map((l) => `      ${l}`));
+        lines.push(`      printf("\\n");`);
+        const df = ensureDropFn(ctx, resTy);
+        if (df !== null) lines.push(`      ${df}(&__rv);`);
       } else {
-        lines.push(`        printf("ok\\n");`);
+        lines.push(`      if (${emitResultIsOkExpr("__rv")}) {`);
+        if (inst.decl.ret !== null && !ctx.isVoidOrNever(inst.decl.ret.type)) {
+          const okTy = ctx.substType(inst.decl.ret.type);
+          const okDesc = ctx.lowerLayout(okTy);
+          lines.push(`        ${okDesc.cTypeName} __ok = ${emitResultExtractOkExpr("__rv", sig.ret.layout!)};`);
+          lines.push(...emitPrintValueLines(ctx, "__ok", okTy).map((l) => `      ${l}`));
+          const df = ensureDropFn(ctx, okTy);
+          if (df !== null) lines.push(`        ${df}(&__ok);`);
+        } else {
+          lines.push(`        printf("ok\\n");`);
+        }
+        lines.push(`      } else { jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)}; jn_str_t __ef = __jn_err_format(__er); printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr); __jn_str_release(__ef); __jn_err_drop(__er); }`);
       }
-      lines.push(`      } else { jn_error_t __er = ${emitResultExtractErrExpr("__rv", sig.ret.layout!)}; jn_str_t __ef = __jn_err_format(__er); printf("err(%.*s)\\n", (int)jn_str_len(__ef), (const char*)__ef.ptr); __jn_str_release(__ef); __jn_err_drop(__er); }`);
     } else {
       const retTy = ctx.substType(inst.decl.ret!.type);
       lines.push(`      ${sig.ret.cReturnType} __rv = ${inst.mangledName}();`);
-      lines.push(...emitPrintValueLines(ctx, "__rv", retTy).map((l) => `    ${l}`));
+      if (structuredValues) {
+        lines.push(`      printf("@@DIFF_FN ${inst.decl.name} => ok ");`);
+        lines.push(...emitStructuredValueInline(ctx, "__rv", retTy).map((l) => `      ${l}`));
+        lines.push(`      printf("\\n");`);
+      } else {
+        lines.push(...emitPrintValueLines(ctx, "__rv", retTy).map((l) => `    ${l}`));
+      }
       const df = ensureDropFn(ctx, retTy);
       if (df !== null) lines.push(`      ${df}(&__rv);`);
     }
@@ -2457,7 +2769,9 @@ function emitAllFnsEntry(ctx: C99CodegenCtx): void {
       `    } else {`,
       `      __jn_test_trap_end();`,
       `      const char* __fc = __jn_fault_code_name(__jn_current_domain()->last_fault.code);`,
-      `      printf("fault(%s)\\n", __fc);`,
+      structuredValues
+        ? `      printf("@@DIFF_FN ${inst.decl.name} => fault %s\\n", __fc);`
+        : `      printf("fault(%s)\\n", __fc);`,
       `      __fail += 1;`,
       `#if JENNY_RT_GC_MODE >= JN_GC_MODE_RC_ONLY_RELEASE`,
       `      { jn_gc_domain_end_report_t __er; __jn_gc_domain_teardown("all_fns:fault_teardown", &__er); }`,
