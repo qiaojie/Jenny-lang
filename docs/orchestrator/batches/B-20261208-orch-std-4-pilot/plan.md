@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
-| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
+| T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,8 @@
 | P04 | T-20261208-std-pilot-cmp | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单与 plan.md 附 1 载明验收线为异构 claude-acceptance（opus- | 低 | 已处理 | [issues/T-20261208-std-pilot-cmp.md](issues/T-20261208-std-pilot-cmp.md) | — |
 | P05 | T-20261208-std-pilot-math-int | FAILED_BLIND_TEST：黑盒验收测试未通过（共 19 项，通过 15 项，失败 4 项）： 断言 #2（被测函数 checked_abs_i64）： | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
 | P06 | T-20261208-std-pilot-math-int | std_factory 编码闭环失败（FAILED_BLIND_TEST）：编码器 `primary-claude-haiku-low` 在目标模块 `libr | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
+| P07 | T-20261208-std-pilot-math-int | 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-math-int.md | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
+| P08 | T-20261208-std-pilot-math-int | 【流程摩擦·agy-acceptance·独立验收与对齐基准】std_telemetry.ts 在 Q1=A 合入基线编译器修复（c6348346）续跑编码环后 | 低 | 已处理 | [issues/T-20261208-std-pilot-math-int.md](issues/T-20261208-std-pilot-math-int.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -138,6 +140,12 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=19/19，std_test_cmd=0(1s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
 - **相关产出**：提交 `aef56f80`
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-08 21:56:45 +09:00）
+
+- **做了什么**：数学整数子模块的蓝图契约和 19 个纯函数实现已独立验收通过，在最小值不对称、欧几里得四象限、先除后乘最小公倍数、无溢出下整中点、快速幂尾轮和 32/64 位兼容的 2 的幂次等全部边界上均数学严密、零泄漏。蓝图自带测试、7 项独立外部留出探针、11 项运行期契约与溢出故障探针及 5 刀撤回变异全部精准验证通过。结合消融记录已将极简语法卡缺少整数常量与精确方法签名的缺口登记为新摩擦条目，同时总结了两张试水单的实验观察：整体生产线跑通良好，建议评估导出语料并微调知识包与续跑指标口径后再规模化推进后续标准库批次。
+- **执行信息**：agy-acceptance（gemini-4-neon-high） · Agent 耗时 9m56s · 测试耗时 4s · Token 321.9k（in 261.4k / out 60.5k / think 27.4k / cache 5.42M） · 1 轮
+- **相关产出**：提交 `5c7b4489` · [docs/tests/2026-12-08_std_pilot_math_int_acceptance.md](../../../tests/2026-12-08_std_pilot_math_int_acceptance.md) · [docs/tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int.jni](../../../tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int.jni) · [docs/tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int_qualified.jni](../../../tests/2026-12-08_std_pilot_math_int_acceptance_probes/holdout_math_int_qualified.jni) · [docs/handoff/T-20261208-std-pilot-math-int.md](../../../handoff/T-20261208-std-pilot-math-int.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -160,10 +168,16 @@
 
 #### T-20261208-std-pilot-math-int · Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 17m52s（Agent 17m45s + 测试 7s）
-- **累计 Token 与费用**：agy 572.3k · claude 302.6k ($0.08)
+- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261208-std-pilot-math-int` 已推送，待合入 develop。
+- **总耗时拆解**：总 27m52s（Agent 27m41s + 测试 11s）
+- **累计 Token 与费用**：agy 894.2k · claude 302.6k ($0.08)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-haiku-low(primary): Static@1=❌, Func@1=❌, Heal=1c/1b, SHR=0；claude-haiku-card(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-full(shadow): Static@1=✅, Func@1=❌, Heal=0c/0b, SHR=0；agy-flash-card(shadow): Static@1=❌, Func@1=❌, Heal=2c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-math-int.md) · [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [详细流水](runs/T-20261208-std-pilot-math-int.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 新登记 AI 编码摩擦台账 AF4（jenny_syntax_card.md 缺整数关联常量 MIN/MAX/BITS、isize/usize 与 checked_*/unsigned_abs 精确签名），建议 Pilot 收口后与 AF2/AF3 一并评估刷新知识包。
+  - 本单首轮盲写暴露并已在基线 c6348346 根治 2 项编译器/jrt 缺陷（标量 BITS 未对齐 u32 与蓝图单行断言 => null 误判），已随 Q1=A 合入本分支，无需另建开放缺陷台账。
+  - library/std/math/int.jn 中 ilog2_u64 与 next_power_of_two 采用 O(log n) 循环（至多 63/62 步，数学完全正确，后续可按需改用内建 leading_zeros() 实现 O(1)）且末尾无尾随 LF；按试水批配置本单未改存量 math/mod、CHECKLIST.md 与 todo.md，验收通过后停在 READY_TO_MERGE 待人工执行 export-corpus 审阅语料指标后再决定合入 develop。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·agy-acceptance·独立验收与对齐基准】交接单 docs/handoff/T-20261208-std-pilot-math-int.md（及 plan.md 附 1）要求对照 2026-11-28_phase1_std_construction_plan.md §4.1 的“Pilot 五问（Q1～Q5）”作实证小结，但现行 v4 计划并无 §4.1 与 Q5 定义、已拍板四问 Q1～Q4 实位于 2026-11-28_orchestrator_std_extension_plan.md §6；验收报告已按 Q1～Q4 逐条实证并补齐第 5 项 Wave 1A 准出综合研判。
+  - 【流程摩擦·agy-acceptance·独立验收与对齐基准】std_telemetry.ts 在 Q1=A 合入基线编译器修复（c6348346）续跑编码环后，直接把受前序编译器缺陷污染的首轮 attempts.jsonl 与续跑轮合并统计，导致 agy-flash-full 续跑首稿一次通过却仍记为 Func@1=❌、且遥测 Heal=1c/1b 与任务日志 L57 的“编译自愈轮次：0；揭盲自愈轮次：0”自相矛盾；验收报告已按两轮时间线拆分还原归因，建议后续为续跑引入 epoch 隔离口径。
 <!-- ORCH:END:human_summary -->
