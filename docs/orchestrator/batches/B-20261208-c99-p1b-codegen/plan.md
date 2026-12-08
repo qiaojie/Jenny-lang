@@ -1,0 +1,67 @@
+# 批次 `B-20261208-c99-p1b-codegen` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261208-c99-p1b-codegen | C99-P1b：backend/c99 代码生成收口、关闭 🔴 D411 与 REM-Q2 语料勘误（43 项 + D411） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 尚未启动 | — | [交接单](../../../handoff/T-20261208-c99-p1b-codegen.md) · [流水](runs/T-20261208-c99-p1b-codegen.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+（暂无）
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+（暂无）
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：第 1 单 `C99-P0` 与第 2a 单 `C99-P1a`（`eb947b78`）均已独立验收并合入本地 `develop`。本批次为清障计划 [`docs/plan/2026-12-08_c99_3_remediation_plan.md`](../../../plan/2026-12-08_c99_3_remediation_plan.md) 的 **最后一张代码清障单（第 2b 单 `C99-P1b`）**，收口全部剩余 40 条 `backend/c99` P1 缺口、3 条 `P2-B` 项，并同步关闭全仓当前唯一开放 🔴 Major [`D411`](../../../../ledger/compiler.md#d411)，为复工 `C99-3` 全量绿灯准出扫清最后障碍。
+- **本单核心交付（全程 `compiler/src/verify/` 0 修改，严守 `E43`）**：
+  1. **关闭 🔴 [`D411`](../../../../ledger/compiler.md#d411)**：内层块给外层 `var` 视图变量重绑 arena 视图时，将新建读守卫收归被赋值变量的声明作用域深度（解决 `x02_outer_view_rebind.jn` `rb`/`rf` 提前解锁）；
+  2. **`P1-E`（10 项）**：`T? ! E` 内 `p?`、`?.` 可空字段压平、`Result` 错误联合拓宽与控制流壳提升、`match f64?` 字面量模式；
+  3. **`P1-F`（8 项）**：局部栈 `dyn` `jn_dyn_t`（含 `E0207-P4/P5`）、`void* ↔ jn_dyn_t` 转换、无本地擦除实例时 `emitAllVTables` 补发 `__jn_vt_struct_<Trait>_t`（`E0335-P2`）；
+  4. **`P1-G` + 归正（6 项）**：对标 `jrt` `D289` 将 `fnCalleeType` 前置至 `2c` 入口并摘除 `2c-v` 假 `MISSING_EXPR_TYPE`（根治 `(s.cb)(1)` 与其余 3 处 `GC_EXPR_DUPLICATE_EMIT`），补齐 `mut []T → []T` 只读回退（`E0106-P27`）与 `.jni` 契约织入（`E0114-P25`）；
+  5. **`P1-I` 统一 `for-in` 迭代源（6 项）**：放行 `R01 §6.2` 现行 MVP 内建 `.iterate()`/`.enumerate()`（`E0349-P1/P4/P6`、`E0345-P13`），修复用户同名普通方法误拦（`E0349-P3`）与 `heap`/`gc`/`borrow` 容器自动解引用（`E0211-P7`）；
+  6. **`P1-H` 余项（9 项）**：`ptr_null` 非指针结构体空位（`jn_borrow_guard_t`/`jn_arena_ref_t` 修 `E0202-P18`/`E0515-P36`）、`*p` 解引用 `heap fn`、`&&` 链 `flattenAndConjuncts` 延续 `is` 绑定、跨模块 `ops.fn` 函数值、`null` 布局；
+  7. **`P2-B`（3 项，含 `REM-Q2` 授权勘误）**：对齐 `E0339-P54` 测试收集器口径，勘误 `E0313-P5.jn`（改合法具名 `error`）与 `E0339-P60/ext.{jn,jni}`（`T: Eq + Copy`）并登记 2 笔开放台账。
+- **明确不做什么**：不改 `compiler/src/verify/`；不碰 `D412`–`D414`/`T20`/`T21`/`D418`–`D420`/`D408`/`D410`/`D415`–`D417`；不改 `R01`–`R17`；不新建 `c99_diff.ts` / `E50`（留待复工 `C99-3`）。
+- **开跑前置**：请审阅本节，将本地刚合入的 `C99-P1a`（`eb947b78`）、`p1a` 收口提交与本批起草提交一并 `git push origin develop` 后，执行 `node tools/orchestrator.ts run B-20261208-c99-p1b-codegen`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+*尚未产生结果。*
+<!-- ORCH:END:human_summary -->
