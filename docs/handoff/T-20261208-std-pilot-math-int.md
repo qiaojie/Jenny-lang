@@ -91,3 +91,12 @@
 
 1. 各阶段由 `std_factory` 主控与对应 Agent 按职责落盘任务日志 `docs/log/tasks/T-20261208-std-pilot-math-int.md`、在本交接单末尾追加“完成情况汇总”与“验收结论”（提交均带已登记 `Agent:`、`Task:` 标记）。
 2. 本单独立验收通过后停在 `READY_TO_MERGE`（不自动合入 `develop`），告知项目负责人审阅 `benchmarks/corpus/B-20261208-orch-std-4-pilot/batch_ai_metrics.md`、验收报告与摩擦台账，统一评估决定是否合入 `develop` 以及如何推进 `Wave 1A`（Batch `1A-1`）。
+
+---
+
+## 人工决策记录（Q1：std_factory 编码闭环失败（FAILED_BLIND_TEST））
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 基线已修复 jrt 标量 BITS 为 u32 与蓝图单行断言 => null 缺陷（c6348346）并同步合入本分支，请重新执行打包编码环。
+- **拍板人与时间：** human，2026-12-08 21:43:26 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-math-int_Q1.md`
