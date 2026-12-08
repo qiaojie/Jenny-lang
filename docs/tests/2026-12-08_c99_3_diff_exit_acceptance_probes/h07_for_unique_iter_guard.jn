@@ -1,0 +1,13 @@
+struct Node { pub v: i64 }
+struct Bag { pub items: Vec<heap Node> }
+fn main() -> i64 {
+  var v: Vec<heap Node> = Vec.new()
+  v.push(new heap Node { v: 3 })
+  v.push(new heap Node { v: 4 })
+  val bag: gc Bag = new gc Bag { items: own v }
+  var total: i64 = 0
+  for x in bag.items {
+    total = total + x.v
+  }
+  return total
+}

@@ -1,0 +1,14 @@
+enum Color { Red, Rec { x: i64 } }
+type C = Color
+error MyErr { Fail, Rec { code: i64 } }
+type EA = MyErr
+fn mk_c() -> i64 {
+  val c: Color = C.Rec { x: 9 }
+  return match c { C.Rec { x } -> x _ -> 0 }
+}
+fn r_err() -> i64 ! MyErr {
+  raise EA.Rec { code: 7 }
+}
+fn mk_e() -> i64 {
+  return r_err() catch e { match e { EA.Rec { code } -> code _ -> 0 } }
+}

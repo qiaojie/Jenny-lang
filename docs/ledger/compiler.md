@@ -131,6 +131,7 @@
 | [**D432**](#d432) | 静态单态化深度上限 `MONO_DEPTH_LIMIT = 64` 下，无界多态递归（如 `E0305-P3` 中 `f<T>` 递归实例化 `f<Wrap<T>>`）失败关闭，需留待 `v0.3` `R03 §3.2` 动态字典传递（`JnTypeDict` / `JnWitnessDict`）支持 | `T-20261209-c99-3-diff-exit`（`REM-Q1=A` 规范化落地与 `c99_diff.ts` 全量语料对拍） | `v0.3` 字典传递泛型后端（`R03 §3.2`） | ⚪ 能力缺口 | 开放 | 排期 `v0.3`（`E0305-P3` 登记在 `c99_diff.ts` `EXPLICIT_EXEMPTIONS`） |
 | [**D433**](#d433) | `gc_weak(upgrade)` 黄金事件流跨后端双侧根因差异：① `jrt` `compiler/src/runtime/jrt.ts:9653` 调用 `gcWeakUpgrade` 漏传 `this.gcHost`，致 `jrt` 侧未向黄金流发射 `gc_weak(upgrade)`；② C99 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 先将弱引用拷贝到临时 `__gw_` 再调 `__jn_gc_weak_upgrade(&__gw_, ...)`，规范化清零仅落在临时副本上未写回原弱变量（但仍发射了 `gc_weak(upgrade)`） | `T-20261209-c99-3-diff-exit` 第 0 步复核（`claude-acceptance` `step0_notes` #1）与黄金事件流实测 | `compiler/src/runtime/jrt.ts`（`gcWeakUpgrade` 传 `this.gcHost`）+ `compiler/src/backend/c99/emit_domains.ts`（弱引用原地传址规范化写回） | ⚪ 能力缺口 | 开放 | 待排期（双侧都修好并撤掉 `c99_diff.ts` 的 `gc_weak(upgrade)` 跨后端排除后关闭） |
 | [**D434**](#d434) | `for_unique_iter` 迭代托管容器时，C99 在循环外一次性进入/退出 `gc_guard(Read)`（空容器 1 次），而 `jrt` 在迭代每轮各自进入/退出（空容器 0 次、$N$ 轮 $N$ 次），属可观察 `gc_guard` 事件粒度差异（C99 绝不发 `Reserve`/`upgrade`/`Write`，与 `jrt` 安全语义等价） | `T-20261209-c99-3-diff-exit` 第 0 步设计卡 `R3` 与黄金流对拍实测 | `compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 守卫作用域粒度） | ⚪ 能力缺口 | 开放 | 待排期（非健全性；安全不变量已由 `E49 D20` 锁死） |
+| [**D435**](#d435) | 检查器对经类型别名路径头的**记录变体**构造误拒：`type C = Color; C.Rec { x: 9 }` 报 `E0345`“`C.Rec` 不能进入 `Color` 位置”，`type EA = MyErr; raise EA.Rec { code: 7 }` 报 `E0203`“视图不得进入错误载荷”（元组/无载荷变体 `C.Val(7)`、`EA.Code(1)` 与原名 `Color.Rec { … }` 均正常） | `T-20261209-c99-3-diff-exit` 独立验收留出探针（[`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md) `H03`），merge-base `144dde9a` 基线 1:1 复现 | 检查器（构造表达式记录变体头的别名展开） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1725,6 +1726,19 @@
 - **修法 / 关闭条件**：若后续要求 `for_unique_iter` 守卫事件次数与 `jrt` 逐轮对齐，统一双侧循环守卫进入/退出位置并补充空容器与多元素容器黄金流对拍后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-09 `agy-code` 随 `T-20261209-c99-3-diff-exit` 登记）
+
+### D435
+
+> **检查器对经类型别名路径头的记录变体构造误拒（`enum` 报 `E0345`，`error` 经 `raise` 报 `E0203`）**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261209-c99-3-diff-exit` 独立验收留出探针 `H03`（报告 [`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md)）；merge-base `144dde9a` 基线副本同码同位置复现，非本单引入
+- **归属**：检查器（`ConstructExpr` 记录变体头 `Alias.Variant { … }` 未先展开类型别名再查变体；`raise` 去向的视图逃逸判定同源误判）
+- **运行违例**：否（保守误拒，不涉健全性）
+- **现象**：`enum Color { Red, Rec { x: i64 } }`、`type C = Color` 后 `val c: Color = C.Rec { x: 9 }` 报 `E0345_TYPE_MISMATCH`“绑定初值：`C.Rec` 不能进入 `Color` 位置”；`error MyErr { Fail, Rec { code: i64 } }`、`type EA = MyErr` 后 `raise EA.Rec { code: 7 }` 报 `E0203_VIEW_STRUCT_ESCAPE`“视图不得进入错误载荷”。同一别名作元组变体 / 无载荷变体（`C.Val(7)`、`EA.Code(1)`、`EA.Fail`）、作模式头（`match c { C.Rec { x } -> x }`）以及原名构造（`Color.Rec { x: 9 }`、`raise MyErr.Rec { code: 7 }`）均零诊断；模块限定别名 `m1.ColA.Rec { x: 12 }`、`raise m1.ErA.Rec { code: 6 }` 同样误拒。按 `R02` 类型别名透明展开口径与 `D407` 已收口的别名路径头写法，记录变体构造应与原名等价
+- **复现**：单文件 `enum Color { Red, Rec { x: i64 } }` / `type C = Color` / `error MyErr { Fail, Rec { code: i64 } }` / `type EA = MyErr` / `fn f() -> i64 { val c: Color = C.Rec { x: 9 } return 0 }` / `fn g() -> i64 ! MyErr { raise EA.Rec { code: 7 } }`，`node compiler/src/jenny.ts check <文件>` 报上述两码；改写为原名后零诊断
+- **修法 / 关闭条件**：检查器记录变体构造头与 `raise` 载荷判定前经唯一别名展开入口解析到真实名义类型（与 `D396`/`D407` 同一入口，不另立平行表），补 `spec_corpus` 别名记录变体构造正例（本地别名、成员导入别名、模块限定别名、`error` 别名经 `raise`）并跑通 `jrt` ↔ C99 对拍后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 随 `T-20261209-c99-3-diff-exit` 独立验收登记，基线既有、范围外）
 
 ## 临时措施
 

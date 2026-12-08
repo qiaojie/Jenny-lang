@@ -1,0 +1,4 @@
+[
+ {"id":"V10_nametable_full","file":"src/backend/c99/context.ts","old":"    installNameTable([...allFiles, ...(input.blueprintFiles ?? [])]);\n","new":"","cmds":["node tools/c99_diff.ts --full 2>&1 | grep -E '总计|FAIL' | head -6; true"]},
+ {"id":"V9_assoc_dedupe_full","file":"src/sema/type_subst.ts","old":"      if (!allSamePairedImpl) return null;","new":"      return null;","cmds":["node tools/c99_diff.ts --full 2>&1 | grep -E '总计|FAIL' | head -6; true","node tests/c99/domains_modules_tests.ts 2>&1 | grep -E 'FAIL|通过' | head; true"]}
+]

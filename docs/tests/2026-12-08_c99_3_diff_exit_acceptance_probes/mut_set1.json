@@ -1,0 +1,9 @@
+[
+ {"id":"V1_recv2c_unwrap","file":"src/backend/c99/emit_expr.ts","old":"if (recvTy.kind === \"TypeNullable\" && targetNarrowedNonNull) {","new":"if (false && recvTy.kind === \"TypeNullable\" && targetNarrowedNonNull) {","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V2_field_unwrap","file":"src/backend/c99/emit_expr.ts","old":"if (declaredFieldTy !== null && declaredFieldTy.kind === \"TypeNullable\" && resTy.kind !== \"TypeNullable\") {","new":"if (false && declaredFieldTy !== null) {","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V3_lvalue_unwrap","file":"src/backend/c99/emit_stmt.ts","old":"    if (curTy.kind === \"TypeNullable\") {\n      const optDesc = ctx.lowerLayout(curTy);","new":"    if (false && curTy.kind === \"TypeNullable\") {\n      const optDesc = ctx.lowerLayout(curTy);","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V4_closure_consume","file":"src/backend/c99/emit_expr.ts","old":"initExpr = consumeValOwnership(ctx, iv);","new":"initExpr = cap.mode === \"own\" || isOwnedEnv ? consumeValOwnership(ctx, iv) : iv.expr;","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V5_for_unique_reserve","file":"src/backend/c99/emit_stmt.ts","old":"forSite !== undefined && (forSite.capabilities.includes(\"KB_Write\") || forSite.capabilities.includes(\"KB_Reserve\"))","new":"(s.iterMode === \"own\" || s.itemMode === \"own\" || true)","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V6_errpat_alias","file":"src/backend/c99/emit_pat.ts","old":"      ctx.errorMetaByName.get(`${resolvedOwnerKey}.${vName}`) ??\n","new":"","cmds":["node tests/c99/domains_modules_tests.ts"]},
+ {"id":"V7_upgrade_marshal","file":"src/backend/c99/emit_expr.ts","old":"  if (reserveGuardSlots.length > 0) {\n    const upgradeSite","new":"  if (false && reserveGuardSlots.length > 0) {\n    const upgradeSite","cmds":["node tools/c99_diff.ts --filter G4:03","node tests/c99/domains_modules_tests.ts"]}
+]
