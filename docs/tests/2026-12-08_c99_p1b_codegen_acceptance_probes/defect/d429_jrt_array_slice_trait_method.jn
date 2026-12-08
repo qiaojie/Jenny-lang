@@ -1,0 +1,25 @@
+// D429（基线既有，范围外）：jrt 对定长数组派生切片（[N]T.as_slice() / as_mut_slice()）调用用户 impl Trait for []T 方法报 illtyped“未定义的方法 view.total”；Vec 派生正常；C99 三项均得正确值
+trait Sum { fn total(self) -> i64 }
+impl Sum for []i64 {
+  fn total(self) -> i64 {
+    var acc: i64 = 0
+    for x in self { acc = acc + x }
+    return acc
+  }
+}
+pub fn arr_nowrite() -> i64 {
+  var arr: [3]i64 = [1, 2, 3]
+  val m: mut []i64 = arr.as_mut_slice()
+  return m.total()
+}
+pub fn vec_nowrite() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  return m.total()
+}
+pub fn ro_arr() -> i64 {
+  val arr: [3]i64 = [1, 2, 3]
+  val r: []i64 = arr.as_slice()
+  return r.total()
+}

@@ -4,13 +4,15 @@
 // mode: run
 // milestone: M5
 
-fn mk_pair(fail: bool) -> (i64, bool) ! i64 {
-  if fail { raise 1 }
+error E { Fail }
+
+fn mk_pair(fail: bool) -> (i64, bool) ! E {
+  if fail { raise E.Fail }
   return (10, true)
 }
 
-fn mk_arr(fail: bool) -> [2]u8 ! i64 {
-  if fail { raise 1 }
+fn mk_arr(fail: bool) -> [2]u8 ! E {
+  if fail { raise E.Fail }
   return [10, 20]
 }
 

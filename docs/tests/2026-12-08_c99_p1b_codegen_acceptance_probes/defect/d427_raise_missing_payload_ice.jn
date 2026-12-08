@@ -1,0 +1,6 @@
+// D427（基线既有，范围外）：raise 有载荷错误变体却不带实参，check 抛 TyCoverageError 内部崩溃而非诊断
+error E1 { A(i64) }
+fn f(fail: bool) -> i64 ! E1 {
+  if fail { raise E1.A }
+  return 1
+}

@@ -1,0 +1,8 @@
+```jenny_decl
+module case.ops
+
+pub trait Shape { fn area(self) -> i64 }
+pub fn add_one(x: i64) -> i64
+pub fn twice<T: TrivialCopy>(x: T) -> (T, T)
+pub fn measure(d: dyn Shape) -> i64
+```

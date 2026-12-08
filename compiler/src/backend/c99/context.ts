@@ -67,6 +67,7 @@ import {
   lowerModuleGc,
   lowerParamAbi,
   lowerReturnAbi,
+  makeStackDynLayoutDesc,
   renderBuildCfgHeader,
   sanitizeCIdent,
   type AbiLoweringContext,
@@ -232,6 +233,8 @@ export interface LocalBindingInfo {
   readonly scopeDepth: number;
   /** MODE == 3 对应 FnShadowPlan 精确根槽引用（唯一真值源，不按裸名推断） */
   gcRootRef?: RootSlotRef | null;
+  /** D411 / 设计卡 FC-1：var 视图绑定专属 arena 读/写守卫帧槽组（挂于本变量声明作用域深度） */
+  arenaGuardSlots?: { readonly fieldName: string; readonly accessExpr: string; readonly aliveFlagExpr: string }[];
 }
 
 export interface C99CompRootBinding {
@@ -847,11 +850,19 @@ export class C99CodegenCtx {
         }
       }
     } else if (this.entryMode.kind === "tests") {
-      // 把入口 .jni 蓝图中的全部 BlueprintAssert / BlueprintTestBlock 聚合成合成种子函数交给 mono.ts，
-      // 确保蓝图测试调用的泛型函数、方法、虚表与错误变体全部可达单态化（不串跑依赖模块测试）
+      // 把 .jni 蓝图中的全部 BlueprintAssert / BlueprintTestBlock 聚合成合成种子函数交给 mono.ts，
+      // 默认按 blueprintFiles 对齐 jrt 全依赖测试口径（entryOnly=true 保留单入口隔离），按 AST 对象身份去重防菱形重复执行
+      const bpList = this.entryMode.entryOnly === true
+        ? (input.entryBlueprintFiles ?? input.blueprintFiles ?? [])
+        : (input.blueprintFiles ?? []);
+      const seenBpItems = new Set<object>();
       const bpStmts: import("../../core/ast.ts").Stmt[] = [];
-      for (const bp of input.entryBlueprintFiles ?? input.blueprintFiles ?? []) {
+      for (const bp of bpList) {
         for (const it of bp.items) {
+          if (it.kind === "BlueprintAssert" || it.kind === "BlueprintTestBlock") {
+            if (seenBpItems.has(it)) continue;
+            seenBpItems.add(it);
+          }
           if (it.kind === "BlueprintAssert") {
             bpStmts.push({ kind: "ExprStmt", expr: it.expr, span: it.span });
             if (it.expected !== null) bpStmts.push({ kind: "ExprStmt", expr: it.expected, span: it.expected.span });
@@ -897,6 +908,7 @@ export class C99CodegenCtx {
       typeAliases: this.typeAliases,
       includePubExports: false,
       explicitSeeds,
+      blueprintContracts: this.blueprintContracts,
     });
 
     // 失败关闭（FC-1）：保留对 v0.4 并发/共享域的拒绝；当 --gc-policy=forbid 但程序使用 gc 时失败关闭
@@ -1121,6 +1133,12 @@ export class C99CodegenCtx {
   lowerLayout(raw: TypeExpr): CLayoutDesc {
     const t = this.substType(raw);
     this.checkTypeSupported(t, raw.span);
+    // 设计卡 FC-7（复用 layout.ts 单一真值构造函数）：局部变量/控制流合并槽的栈 dyn 降级为 2P jn_dyn_t，
+    // 保持顶层 LayoutRegistry.lower(TypeDyn) 与 evalLayout(TypeDyn) 失败关闭不触碰 T20/E49
+    if (t.kind === "TypeDyn") {
+      const dynKey = `${this.ptrBytes}:${this.serializeTypeKey(t)}`;
+      return makeStackDynLayoutDesc(this.ptrBytes, dynKey);
+    }
     return this.layoutRegistry.lower(t);
   }
 

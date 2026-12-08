@@ -1,0 +1,70 @@
+// H07：P1-F/P1-H/P1-G（`new heap <函数名>` 见 defect/d430，定长数组派生切片调 `impl Trait for []T` 方法 jrt 侧见 defect/d429） 留出探针——局部栈 dyn 绑定经 if/match 壳、heap fn 解引用、三段 && is 链、guard 多段 is、mut []T 调只读切片 trait 方法
+trait Show { fn show(self) -> i64 }
+struct A { v: i64 }
+struct B { w: i64, x: i64 }
+impl Show for A { fn show(self) -> i64 { return self.v } }
+impl Show for B { fn show(self) -> i64 { return self.w * 10 + self.x } }
+trait Sum { fn total(self) -> i64 }
+impl Sum for []i64 {
+  fn total(self) -> i64 {
+    var acc: i64 = 0
+    for x in self { acc = acc + x }
+    return acc
+  }
+}
+enum K { One(i64), Two(i64, i64), Zero }
+pub fn local_dyn_shells() -> i64 {
+  val a: A = A { v: 3 }
+  val b: B = B { w: 4, x: 5 }
+  var acc: i64 = 0
+  for i in 0..3 {
+    val d: dyn Show = if i == 1 { a } else { b }
+    acc = acc * 100 + d.show()
+  }
+  val m: dyn Show = match acc % 2 {
+    0 -> a
+    _ -> b
+  }
+  return acc * 100 + m.show()
+}
+fn call_it(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+pub fn heap_fn_deref() -> i64 {
+  val k: i64 = 2
+  val h: heap fn(i64) -> i64 = new heap fn[copy k](x: i64) -> i64 => x * k
+  val g: heap fn(i64) -> i64 = new heap fn[copy k](x: i64) -> i64 => x + k + 1
+  return call_it(*h, 4) + call_it(*g, 9)
+}
+pub fn and_chain_is3(p: K, q: K, r: K) -> i64 {
+  if p is K.One(a) && a > 0 && q is K.Two(b, c) && b + c > a && r is K.One(d) && d == a + b {
+    return a * 1000 + b * 100 + c * 10 + d
+  }
+  return -1
+}
+fn guard_chain(p: K, q: K) -> i64 {
+  guard p is K.One(a) && q is K.Two(b, c) && a < b else { return -7 }
+  return a + b + c
+}
+pub fn drive_is() -> i64 {
+  val x: i64 = and_chain_is3(K.One(2), K.Two(3, 4), K.One(5))
+  val y: i64 = and_chain_is3(K.One(2), K.Two(3, 4), K.One(6))
+  val z: i64 = and_chain_is3(K.Zero, K.Two(3, 4), K.One(5))
+  val g1: i64 = guard_chain(K.One(1), K.Two(3, 4))
+  val g2: i64 = guard_chain(K.One(9), K.Two(3, 4))
+  val g3: i64 = guard_chain(K.Zero, K.Two(3, 4))
+  return x * 1000000 + (y + 10) * 10000 + (z + 10) * 1000 + g1 * 100 + (g2 + 10) * 10 + (g3 + 10)
+}
+pub fn mut_slice_ro_trait() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  val m: mut []i64 = v.as_mut_slice()
+  m[0] = m[0] + 100
+  return m.total()
+}
+pub fn expect_all() {
+  assert(local_dyn_shells() == 450345 * 100 + 45)
+  assert(heap_fn_deref() == 20)
+  assert(drive_is() == 2345 * 1000000 + 9 * 10000 + 9 * 1000 + 8 * 100 + 3 * 10 + 3)
+  assert(mut_slice_ro_trait() == 106)
+}

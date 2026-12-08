@@ -1,0 +1,17 @@
+// H03：模块限定类型位 dyn ops.Shape（含 supertrait）且全程序无本地擦除——只需发射虚表结构体 typedef
+module case
+import case.ops
+
+fn use_dyn(d: dyn ops.Shape) -> i64 {
+  return d.area() + 1
+}
+fn use_heap_dyn(h: heap dyn ops.Shape) -> i64 {
+  return h.area()
+}
+pub fn main_ok() -> i64 {
+  return 7
+}
+type G<T> = gc T
+fn use_alias_gc_dyn(g: G<dyn ops.Shape>) -> i64 {
+  return g.area()
+}

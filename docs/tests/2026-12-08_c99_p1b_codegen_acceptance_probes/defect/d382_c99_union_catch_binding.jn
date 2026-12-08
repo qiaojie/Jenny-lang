@@ -1,0 +1,13 @@
+// D382 补充表现（基线既有，范围外）：对错误联合 `i64 ! (E1 | E2)` 写 `catch e { … }` 绑定错误值，C99 报 LAYOUT_UNRESOLVED `<opaque>`
+error E1 { A(i64) }
+error E2 { B }
+fn w(k: i64) -> i64 ! (E1 | E2) {
+  if k == 1 { raise E1.A(4) }
+  if k == 2 { raise E2.B }
+  return 5
+}
+pub fn t() -> i64 {
+  val a: i64 = w(0) catch e { 400 }
+  val b: i64 = w(1) catch e { 400 }
+  return a * 1000 + b
+}

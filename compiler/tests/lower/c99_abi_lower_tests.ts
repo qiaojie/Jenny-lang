@@ -18,6 +18,7 @@ import { runC99CoreTests } from "../c99/core_tests.ts";
 import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
 import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
 import { runC99P1aLowerTests } from "../c99/p1a_lower_tests.ts";
+import { runC99P1bCodegenTests } from "../c99/p1b_codegen_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -608,7 +609,7 @@ fn main() -> i64 { return 0 }
       { label: "AnyError read（确认项 1）", mode: null, typeText: "AnyError", coreType: { kind: "name", name: "AnyError", args: [] }, expectCanEscape: true, expectPass64: "by_const_ptr", expectPass32: "by_const_ptr" },
       { label: "NodeErr read（确认项 1）", mode: null, typeText: "NodeErr", coreType: { kind: "name", name: "NodeErr", args: [] }, expectCanEscape: true, expectPass64: "by_const_ptr", expectPass32: "by_const_ptr" },
       { label: "TrivialErr read（确认项 1）", mode: null, typeText: "TrivialErr", coreType: { kind: "name", name: "TrivialErr", args: [] }, expectCanEscape: false, expectPass64: "by_value", expectPass32: "by_const_ptr" },
-      { label: "String read（三项例外）", mode: null, typeText: "String", coreType: { kind: "name", name: "String", args: [] }, expectCanEscape: true, expectPass64: "by_value", expectPass32: "by_value" },
+      { label: "String read（Q2=A/D425：caller_place 传 const jn_str_t* 防 dyn 悬垂）", mode: null, typeText: "String", coreType: { kind: "name", name: "String", args: [] }, expectCanEscape: true, expectPass64: "by_const_ptr", expectPass32: "by_const_ptr" },
       { label: "heap Node read（三项例外）", mode: null, typeText: "heap Node", coreType: { kind: "star", inner: { kind: "name", name: "Node", args: [] } }, expectCanEscape: true, expectPass64: "by_value", expectPass32: "by_value" },
       { label: "gc Node read（三项例外）", mode: null, typeText: "gc Node", coreType: { kind: "name", name: "<gc>", args: [{ kind: "name", name: "Node", args: [] }] }, expectCanEscape: true, expectPass64: "by_value", expectPass32: "by_value" },
       { label: "heap dyn Show read（三项例外）", mode: null, typeText: "heap dyn Show", coreType: { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: "Show", args: [] }] } }, expectCanEscape: true, expectPass64: "by_value", expectPass32: "by_value" },
@@ -1548,6 +1549,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T12 C99-P1a 中立层与 lower 单态化/布局闭环端到端套件（59 项全绿）", () => {
     const summary = runC99P1aLowerTests(true);
     assert.equal(summary.failed, 0, `C99-P1a p1a_lower_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T13：C99-P1b backend/c99 代码生成收口、关闭 D411 与 REM-Q2 端到端回归矩阵
+  // -------------------------------------------------------------------------
+  runTest("T13 C99-P1b backend/c99 代码生成收口与 D411 关闭端到端套件（45 项全绿）", () => {
+    const summary = runC99P1bCodegenTests(true);
+    assert.equal(summary.failed, 0, `C99-P1b p1b_codegen_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

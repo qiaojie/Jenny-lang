@@ -1,0 +1,11 @@
+// D428（基线既有，范围外）：jrt 对 `expr catch <值>`（无绑定名）丢弃的错误不析构其 String 载荷，报 LEAK；C99 后端无泄漏
+error E2 { B(String) }
+fn r2() -> i64 ! E2 {
+  raise E2.B("boom".to_string())
+}
+pub fn t() -> i64 {
+  return r2() catch 400
+}
+pub fn t_named() -> i64 {
+  return r2() catch e { 400 }
+}

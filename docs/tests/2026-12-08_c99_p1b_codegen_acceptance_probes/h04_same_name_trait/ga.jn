@@ -1,0 +1,6 @@
+module case.ga
+
+pub trait Shape { fn area(self) -> i64 }
+pub fn ma(d: dyn Shape) -> i64 {
+  return d.area()
+}

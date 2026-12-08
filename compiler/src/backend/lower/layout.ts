@@ -294,6 +294,24 @@ function renderCStructDef(
   return lines.join("\n");
 }
 
+/** 栈 dyn / mut dyn 的 2P 胖指针 CLayoutDesc 单一真值构造函数（供 layout.ts TEMP(T20) 与 c99/context.ts 共用） */
+export function makeStackDynLayoutDesc(ptrBytes: 4 | 8, key: string): CLayoutDesc {
+  return {
+    key,
+    ptrBytes,
+    kind: "dyn",
+    cTypeName: "jn_dyn_t",
+    logicalSize: 2 * ptrBytes,
+    cSize: 2 * ptrBytes,
+    align: ptrBytes,
+    isZst: false,
+    needsAlignAttr: ptrBytes >= 8,
+    isZeroByteCopy: false,
+    cTypeDef: null,
+    deps: [],
+  };
+}
+
 /**
  * 布局注册表（按单次编译上下文显式实例化，零模块级可变状态，符合 E37）。
  * 缓存同一类型键的 CLayoutDesc 并保留依赖拓扑顺序，供 C99 代码生成与 E49 _Static_assert 直接消费。
@@ -362,20 +380,7 @@ export class LayoutRegistry {
         const dynKey = `${P}:${layoutTypeKey(t, this.ctx.query)}`;
         const cachedDyn = this.cache.get(dynKey);
         if (cachedDyn !== undefined) return cachedDyn;
-        return this.register({
-          key: dynKey,
-          ptrBytes: P,
-          kind: "dyn",
-          cTypeName: "jn_dyn_t",
-          logicalSize: 2 * P,
-          cSize: 2 * P,
-          align: P,
-          isZst: false,
-          needsAlignAttr: P >= 8,
-          isZeroByteCopy: false,
-          cTypeDef: null,
-          deps: [],
-        });
+        return this.register(makeStackDynLayoutDesc(P, dynKey));
       }
       throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `裸 \`dyn\` 类型没有固定物理尺寸，请使用 \`heap dyn\` / \`gc dyn\` 或参数 fat pointer`, t.span);
     }

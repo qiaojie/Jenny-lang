@@ -456,34 +456,48 @@ export function emitPatternTestAndBind(
         ctx.emitLine(`if (${matchVar}) { ${matchVar} = !(${isSome}); }`);
         return;
       }
+      // 设计卡 FC-6：对 TypeNullable 匹配非 null 字面量模式前先判非空并解包内层值
+      let effExpr = scrutExpr;
+      let effTy = scrutTy;
+      if (scrutTy.kind === "TypeNullable") {
+        const optDesc = ctx.lowerLayout(scrutTy);
+        const isSome = emitNullableIsSomeExpr(ctx, scrutExpr, optDesc);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = (${isSome}); }`);
+        effTy = ctx.substType(scrutTy.inner);
+        const innerDesc = ctx.lowerLayout(effTy);
+        const unVar = ctx.nextTmp("__plit_");
+        ctx.emitLine(`${innerDesc.cTypeName} ${unVar}; memset(&${unVar}, 0, sizeof(${unVar}));`);
+        ctx.emitLine(`if (${matchVar}) { ${unVar} = ${emitNullableUnwrapExpr(scrutExpr, optDesc)}; }`);
+        effExpr = unVar;
+      }
       if (pat.litKind === "bool") {
         const b = pat.value === "true" ? "true" : "false";
-        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == ${b}); }`);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${effExpr}) == ${b}); }`);
         return;
       }
       if (pat.litKind === "char") {
         const cp = unquoteJennyChar(pat.value);
-        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == (uint32_t)${cp}u); }`);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${effExpr}) == (uint32_t)${cp}u); }`);
         return;
       }
       if (pat.litKind === "string") {
         const s = unquoteJennyString(pat.value);
         const lit = ctx.staticStringExpr(s);
-        ctx.emitLine(`if (${matchVar}) { ${matchVar} = __jn_str_eq(${scrutExpr}, ${lit}); }`);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = __jn_str_eq(${effExpr}, ${lit}); }`);
         return;
       }
       if (pat.litKind === "int") {
-        const desc = ctx.lowerLayout(scrutTy);
+        const desc = ctx.lowerLayout(effTy);
         const val = parseJennyIntLit(pat.value);
         const cLit = formatCIntConst(val, desc.cTypeName);
-        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == ${cLit}); }`);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${effExpr}) == ${cLit}); }`);
         return;
       }
       if (pat.litKind === "float") {
-        const desc = ctx.lowerLayout(scrutTy);
+        const desc = ctx.lowerLayout(effTy);
         const clean = pat.value.replace(/_/g, "").replace(/f(?:32|64)$/, "");
         const suf = desc.cTypeName === "float" ? "f" : "";
-        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${scrutExpr}) == (${desc.cTypeName})${clean}${suf}); }`);
+        ctx.emitLine(`if (${matchVar}) { ${matchVar} = ((${effExpr}) == (${desc.cTypeName})${clean}${suf}); }`);
         return;
       }
       return;

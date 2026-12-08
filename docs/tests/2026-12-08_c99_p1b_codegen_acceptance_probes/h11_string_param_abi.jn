@@ -1,0 +1,30 @@
+// H11：Q2=A 留出探针——String / String? 默认只读形参按 const jn_str_t* 传入后的转发、可空、擦除为 dyn、闭包捕获与递归
+trait Show { fn show(self) -> i64 }
+impl Show for String { fn show(self) -> i64 { return self.len().as<i64>() * 7 } }
+fn inner(s: String) -> i64 { return s.len().as<i64>() }
+fn outer(s: String) -> i64 { return inner(s) + inner(s) }
+fn opt_len(s: String?) -> i64 {
+  if s is some(x) { return inner(x) }
+  return -1
+}
+fn as_dyn(s: String) -> i64 {
+  val d: dyn Show = s
+  return d.show()
+}
+fn rec(s: String, n: i64) -> i64 {
+  if n == 0 { return s.len().as<i64>() }
+  return rec(s, n - 1) + 1
+}
+fn via_closure(s: String) -> i64 {
+  val f = fn[s]() -> i64 => s.len().as<i64>() * 3
+  return f()
+}
+pub fn drive() -> i64 {
+  val s: String = "hello".to_string()
+  val n: String? = null
+  val m: String? = "abc".to_string()
+  return outer(s) * 100000 + (opt_len(n) + 10) * 10000 + opt_len(m) * 1000 + as_dyn(s) * 10 + rec(s, 3) + via_closure(s) - 15
+}
+pub fn expect_all() {
+  assert(drive() == 10 * 100000 + 9 * 10000 + 3 * 1000 + 35 * 10 + 8)
+}

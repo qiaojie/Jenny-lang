@@ -1,0 +1,35 @@
+// H01b：D411 边界——可空视图 `[]? i64` 与元组视图整体跨层重绑（结构体视图字段见 defect/d426）
+fn try_mut(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  return try_mut(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+}
+fn fn_nullable() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  var v: []? i64 = null
+  if true {
+    v = s1.get()?
+  }
+  val n: i64 = if v is some(x) { x[0] } else { 0 }
+  return probe(s1) * 1000 + n
+}
+pub fn rn() { assert((fn_nullable() catch e { -1 }) == 100 * 1000 + 10) }
+fn ft() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var t: ([]i64, i64) = (s2.get()?, 1)
+  if true {
+    t = (s1.get()?, 2)
+  }
+  return probe(s1) * 1000 + probe(s2) * 10 + t.p0[0]
+}
+pub fn rt() { assert((ft() catch e { -1 }) == 100 * 1000 + 20 * 10 + 10) }
