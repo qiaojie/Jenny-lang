@@ -91,3 +91,12 @@
 
 1. 各阶段由 `std_factory` 主控与对应 Agent 按职责落盘任务日志 `docs/log/tasks/T-20261208-std-pilot-cmp.md`、在本交接单末尾追加“完成情况汇总”与“验收结论”（提交均带已登记 `Agent:`、`Task:` 标记）。
 2. 本单独立验收通过后停在 `READY_TO_MERGE`（不自动合入 `develop`），供项目负责人先行评估试水结果；确认合入 `develop` 后再由同批次下一单 `T-20261208-std-pilot-math-int` 串行续跑。
+
+---
+
+## 人工决策记录（Q1：编码器上报 SPEC_FRICTION，请裁定）
+
+- **选择：** B（B：保持蓝图不变，退回 IMPLEMENTING 重试）；动作：resume（→ IMPLEMENTING）
+- **说明：** 在 impl<T: Default> Default for Reverse<T> 中直接写 return Reverse  { value: T.default() } 完全合法；SKILL.md 中关于 jrt 缺少零参数泛型关联函数实例化字典的提示已过时，当前编译器与 jrt 已完整支持 T.default() 和期望类型推导的 Reverse.default()，请按 .jni 正常实现完整模块。
+- **拍板人与时间：** human，2026-12-08 20:26:35 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261208-orch-std-4-pilot/decisions/T-20261208-std-pilot-cmp_Q1.md`
