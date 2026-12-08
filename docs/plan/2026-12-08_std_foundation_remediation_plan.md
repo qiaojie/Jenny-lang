@@ -121,7 +121,7 @@ flowchart LR
 | 6 | **新探明 `N1`**<br>*(开工前领 `D` 号)* | 在 `fn ilog2<T: UnsignedInt>(n: T) -> isize` 内调用 `n.leading_zeros()`：`check` 过、`C99` 过、**`jrt` 报 `illtyped: 整数 isize 不能隐式进入 u8`**（当 `T = u8` 时） | **本次计划预演新检出**：`scalars.jni` 中 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones` 返回固定类型 `isize`（而非 `Self`），但 `backend/js/gen.ts` 对类型集接收者 `n: T` 的标量方法调用误将结果按 `T`（`__td.T`）做 `coerce` 定型；改为严格按内建签名真实返回类型（非 `Self` 时取固定返回类型 `"isize"`）定型 |
 | 7 | **新探明 `N2` + `N3`**<br>*(开工前领 `D` 号)* | ① **`N2`**：在 `<T: UnsignedInt>` / `<T: SignedInt>` 内读 `T.BITS` / `T.MAX` / `T.MIN`：`check` 过、`jrt` 过、**`C99` 报 `[UNRESOLVED_IDENT] 未解析标识符 T`**；<br>② **`N3`**：在 `<T: Int>` 内调 `T.default()` 报 `E0339`（须额外叠写 `+ Default`） | **本次计划预演新检出**：<br>① `backend/c99/emit_expr.ts`（`emitFieldExpr`）：单态化函数体内对已绑定为具体标量的类型形参访问内建关联常量 `.MIN`/`.MAX`/`.BITS`（及浮点常量）时，直接发射具体标量常量值而非按局部变量名查找 `T`；<br>② `verify/decl_check/`：核查类型集（`Int`/`SignedInt`/`UnsignedInt`/`Float`/`Numeric`）全体候选成员共有的内建协议特征（`Default`/`Clone`/`Eq`/`Ord`/`Hash`）静态关联调用 `T.default()` 支持，使 `<T: Int>` 无需冗余叠写 `+ Default` 即可调用 `T.default()`（双后端同步跑通） |
 
-### 3.3 `Std-Found-2b`：标量硬件内建指令真化（`emit_builtin.ts`）与 `scalars.jni` 不可替代硬件算术原语补齐
+### 3.3 `Std-Found-2b`：标量硬件内建指令真化（`emit_builtin.ts`）与 `scalars.jni` 不可替代硬件算术原语补齐（微型提案 [`P-42`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)）
 
 遵循铁律 2（单一真值源）与铁律 3（改语言先提案拍板、再同批切换规范/生成物/编译器/语料），本切片由**零规范改动的后端指令真化**与**微型提案驱动的 4 组真硬件原语下沉**两部分组成：
 
@@ -145,11 +145,12 @@ flowchart LR
 | **组 3：位序反转硬件原语** | 全体 10 个整数<br>（`i8..i64`, `u8..u64`, `isize`, `usize`, `Int`） | • `pub fn reverse_bits(self) -> Self` | • 与 `swap_bytes` 严格对称：Clang 直发 `__builtin_bitreverse8/16/32/64`（ARM64 单条 `RBIT` 指令），GCC/标准 C 回退常数时间分治位掩码反转。 |
 | **组 4：溢出标志直出算术族** | 全体 10 个整数<br>（有符号额外含 `overflowing_abs`） | • `pub fn overflowing_add(self, rhs: Self) -> (Self, bool)`<br>• `pub fn overflowing_sub(self, rhs: Self) -> (Self, bool)`<br>• `pub fn overflowing_mul(self, rhs: Self) -> (Self, bool)`<br>• `pub fn overflowing_neg(self) -> (Self, bool)`<br>• `pub fn overflowing_shl(self, rhs: u32) -> (Self, bool)`<br>• `pub fn overflowing_shr(self, rhs: u32) -> (Self, bool)`<br>• `pub fn overflowing_abs(self) -> (Self, bool)` *(仅 `SignedInt`)* | • 与既有 `checked_*` / `wrapping_*` / `saturating_*` 组成完整正交四件套；C99 直接复用 `__builtin_{add,sub,mul}_overflow` 一次指令同时产出回绕结果与硬件溢出布尔位，消除“`checked_*` 判空失败再调 `wrapping_*` 算两遍”的开销。 |
 
-- **类型集元组返回联动核验（防踩坑硬要求）**：组 2 与组 4 的返回类型为含 `Self` 的元组 `(Self, Self)` 与 `(Self, bool)`。实施时必须同步确保在 `<T: UnsignedInt>` / `<T: Int>` 类型集泛型内调用它们时：
-  1. `verify/decl_check` 将元组分量中的 `Self` 递归替换为类型形参 `T`（候选一致性检查通过）；
-  2. `backend/js/gen.ts` 元组槽位定型正确展开动态字典类型 `(${__td.T}, bool)` / `(${__td.T}, ${__td.T})`（不重犯 `N1` 定型错误）；
-  3. `backend/lower/mono.ts` + `backend/c99/emit_builtin.ts` 正确生成单态化 2 元组结构体并做 32/64 位 `E50` 双后端对拍；
-  4. 同批运行 `builtin-sync` 更新 `builtins*.gen.ts` 与 `R17`、`R02 §1.3`，确保四大 `*-check` 与 `E42` 零漂移。
+- **类型集元组返回联动核验（防踩坑硬要求）**：组 2 与组 4 的返回类型为含 `Self` 的元组 `(Self, Self)` 与 `(Self, bool)`。实施时必须同步确保在 `isize`/`usize` 目标别名及 `<T: UnsignedInt>` / `<T: Int>` 类型集泛型内调用它们时：
+  1. `sema/builtin_target_alias.ts`（`mapTargetAliasType`）与 `builtin_index.ts` 递归映射元组返回类型（使 `usize.widening_mul` 映射为 `(usize, usize)`、`isize.overflowing_add` 映射为 `(isize, bool)`）；
+  2. `verify/decl_check` 将元组分量中的 `Self` 递归替换为类型形参 `T`（候选一致性检查通过）；
+  3. `backend/js/gen.ts` 元组槽位定型正确展开动态字典类型 `(${__td.T}, bool)` / `(${__td.T}, ${__td.T})`（不重犯 `N1` 定型错误）；
+  4. `backend/lower/mono.ts` + `backend/c99/emit_builtin.ts` 正确生成单态化 2 元组结构体并做 32/64 位 `E50` 双后端对拍；
+  5. 同批运行 `builtin-sync` 更新 `builtins*.gen.ts` 与 `R17`、`R02 §1.3`，确保四大 `*-check` 与 `E42` 零漂移。
 
 ### 3.4 `Std-Found-3`：`tools/std_test.ts` 正式版门禁升档（双后端 64/32 位 + 复杂度/分配硬红线）
 - **前置**：主线 `C99-P1b` / `C99-3` 与 `Std-Found-2a` / `2b` 合入 `develop`。
@@ -244,7 +245,7 @@ flowchart LR
 按与主线 `C99-P1b` → `C99-3` 零冲突的先后顺序，立即启动前两张并行地基单，紧接排入编译器清障单：
 
 1. **第 1 单（立即可派 · 零编译器后端冲突）：`Std-Found-1`**——起草落盘《`docs/rules/std_production_bar.md`》、刷新 `library/std/CHECKLIST.md` 三级成熟度标签、收紧 `__jn_mem_*` 仅 `STD_PKG_ID` 可见；
-2. **第 2 单（立即可派 · 纯 `tools/orchestrator`）：`Std-Found-4`**——落地编排器 `blueprint_mode: "frozen"`（跳过 `DESIGNING`、强锁 `.jni` 零改动、验收禁退 `DESIGNING`）与 `.jn` 尾随 LF 归一化；（同窗可零冲突并行起草 **`Std-Found-2b` 硬件算术内建微型提案** 与 **`P-06 v2` 字符串/流式格式化修订提案** 供评审拍板）
+2. **第 2 单（立即可派 · 纯 `tools/orchestrator`）：`Std-Found-4`**——落地编排器 `blueprint_mode: "frozen"`（跳过 `DESIGNING`、强锁 `.jni` 零改动、验收禁退 `DESIGNING`）与 `.jn` 尾随 LF 归一化；（同窗两份前置提案已起草就绪待评审拍板：**[`P-42`（`Std-Found-2b` 硬件算术内建微型提案）](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)** 与 **[`P-06 v2`（字符串与流式格式化修订提案）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)**）
 3. **第 3 单（接 `C99-P1b` 合入后切入）：`Std-Found-2a`**——一次性根治 `D415`、`D416`、`D417`、`D418`、`D421`（三端）及本次预演探出的类型集泛型 3 项缺口（`N1`/`N2`/`N3`）；
 4. **第 4 单（接 `C99-3` 与微型提案拍板后）：`Std-Found-2b`**——将 `emit_builtin.ts` 现有位/受检原语升级为真硬件 `__builtin_*` 指令，并同批落地 `scalars.jni` 4 组不可替代硬件算术原语（`mul_add` / `round_ties_even` / `widening_mul`+`carrying_add`+`borrowing_sub` / `reverse_bits` / `overflowing_*`）；
 5. **第 5 单（接 `Std-Found-2a/2b` 合入后）：`Std-Found-3` + `Std-Found-5`**——升级 `std_test.ts` 双后端（`jrt` + `C99` 64/32 位）+ `C5` `max_allocs`/复杂度硬门禁，同步刷新 `jenny-coding` Skill；
