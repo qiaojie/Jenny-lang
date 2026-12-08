@@ -111,6 +111,9 @@
 | [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
 | [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 待裁定 | 待用户裁定后统一口径并退役 `T20` |
 | [**D414**](#d414) | `verify` 与 `jrt` 尚未接入中立层具体关联类型投影归约器：`sizeof<Holder.Item>()` / `alignof<Holder.Item>()` 在基线经 `verify` 后被 `jrt` 静默退化到宿主 `Holder` 布局（如 `u8` 错算为 `24`），`typeid<Holder.Item>()` 已被 `E0344` 拒绝；按 Q1 选项 A 先在 `sema/type_id.ts` `evalLayout` 保留失败关闭守卫（`T21`），使 `verify` 对 `sizeof`/`alignof<具体投影>()` 临时报 `E0340`，待后续专单接入投影归约后放行 | `T-20261208-c99-p1a-lower` 第 0 步核对（R1⑤ / 决策单 Q1 选项 A） | verify/decl_check/decl_index.ts + backend/js/gen.ts + sema/type_id.ts | 🟡 Minor | 开放 | 待排期（专单让 `verify` 与 `jrt` 接入中立层关联投影归约后关闭并退役 `T21`） |
+| [**D418**](#d418) | `jrt` 不执行结构体 `invariant` 运行期断言：`R05 §2.2` 要求 Debug 构建在“构造完成时与任何 `pub fn` 调用前后”织入断言、违例报 `CONTRACT_VIOLATION`，`backend/js/` 全无 `invariant` 织入，构造违反不变式的值 `jrt` 判 pass、C99 报 `CONTRACT_VIOLATION`（两后端分叉） | `T-20261208-c99-p1a-lower` 验收（探针 `H08`/`H08b`） | backend/js（契约织入） | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前） |
+| [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | verify/decl_check/ctfe.ts（同名异源常量解析） | 🟡 Minor | 开放 | 待排期（可并入 `D412` 常量求值收敛单） |
+| [**D420**](#d420) | 多态递归泛型结构体（`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }`）检查耗时约 15～18 秒，字段增至 3 个递归分支时 `jenny check` 超 120 秒不终止；C99 后端单字段即超 120 秒不终止（基线同样） | `T-20261208-c99-p1a-lower` 验收（探针 `H01`/`H01b`/`H01c`） | verify（实例化展开）+ backend/lower/mono.ts（单态化无多态递归上限） | 🟡 Minor | 开放 | 待排期（与 `D302` 多态递归定界同批） |
 
 ## 条目详情
 
@@ -1440,6 +1443,45 @@
 - **修法 / 关闭条件**：另排专单（允许修改 `verify/` 与 `backend/js/`），将 `verify/decl_check/decl_index.ts:160` 与 `backend/js/gen.ts` 接入中立层 `sema/type_subst.ts` 的具体关联投影归约器，使 `sizeof`/`alignof`/`typeid<Holder.Item>()` 在 `verify`、`jrt`、`C99` 三处按 `u8` 统一求值并放行；同步退役临时措施 `T21` 后关闭本条
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `agy-code` 按决策单 Q1 选项 A 登记；以临时措施 `T21` 失败关闭阻断 `jrt` 静默算错）
+
+### D418
+
+> **`jrt` 不执行结构体 `invariant` 运行期断言，与 C99 后端分叉**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 独立验收（报告 [`2026-12-08_c99_p1a_lower_acceptance.md`](../tests/2026-12-08_c99_p1a_lower_acceptance.md)，探针 `H08`、`H08b`）
+- **归属**：`compiler/src/backend/js/`（契约织入；`grep InvariantClause/InvariantBlock` 在 `backend/js/` 零命中）
+- **运行违例**：是（语义层：违反不变式的值在参考执行里被视为正常，C99 报 `CONTRACT_VIOLATION`；无内存后果）
+- **现象**：`R05 §2.2` 规定 `invariant` “构造完成时与任何 `pub fn` 调用前后恒成立”，Debug 构建织入运行期断言、违例触发 `CONTRACT_VIOLATION`。`struct W { v: B  invariant pos(self.v) }` 构造 `W { v: B { y: -4 } }`：`jrt` 判 pass（merge-base 基线 `jrt` 同样 pass），C99 后端（`C99-P1a` 修通 `invariant` 泛型调用入队后）报 `CONTRACT_VIOLATION at …:5:13: invariant`。基线 C99 在此类程序上编译失败（`MONO_FN_NOT_FOUND`），所以分叉此前不可见
+- **复现**：`docs/tests/2026-12-08_c99_p1a_lower_probes/h08b_inv_plain.jn`，`jenny run --fn main` 对比 `--backend=c99`
+- **修法 / 关闭条件**：`jrt` 在结构体构造完成处（及 `pub fn` 入口 / 出口）织入 `invariant` 断言并报 `CONTRACT_VIOLATION`，与 C99 对拍一致后关闭；`jrt` 作抽象机预言机，修前 C99-3 全量差分须把此类分叉列为已知差异
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+
+### D419
+
+> **同名异源顶层 `const` 被两侧 `impl` 关联常量引用时，`verify` 误报 `E0344`**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 独立验收（报告 [`2026-12-08_c99_p1a_lower_acceptance.md`](../tests/2026-12-08_c99_p1a_lower_acceptance.md)，探针 `H05e`）
+- **归属**：`compiler/src/verify/decl_check/ctfe.ts`（关联常量初始值里的标识符解析）
+- **运行违例**：否（误拒）
+- **现象**：包内模块 `case.a` 有 `pub const K: i64 = 3` 与 `impl Lim { pub const A: i64 = K * 2 }`，根模块 `case` 另有 `const K: i64 = 5` 与 `impl Lim2 { pub const A: i64 = K + 2 }`，`jenny check` 对 `case` 侧 `K` 报 `E0344_NON_CONST_EXPR`（merge-base 基线同样）；去掉任一侧的 `impl` 常量或把其中一个 `K` 改名后零诊断
+- **复现**：`docs/tests/2026-12-08_c99_p1a_lower_probes/h05e/case.jn`，`jenny check`
+- **修法 / 关闭条件**：关联常量初始值中的标识符按 `declKey` 而非裸名解析（可并入 `D412` 常量求值器收敛）；补同名异源正例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+
+### D420
+
+> **多态递归泛型结构体检查极慢、C99 单态化不终止**
+
+- **来源**：2026-12-08 `T-20261208-c99-p1a-lower` 独立验收（报告 [`2026-12-08_c99_p1a_lower_acceptance.md`](../tests/2026-12-08_c99_p1a_lower_acceptance.md)，探针 `H01`、`H01b`、`H01c`）
+- **归属**：`verify`（泛型实例化展开）+ `compiler/src/backend/lower/mono.ts`（单态化无多态递归深度上限）
+- **运行违例**：否（编译期耗时 / 不终止）
+- **现象**：`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }` 加一个 `main`：`jenny check` 约 15 秒、`jenny run` 约 18 秒；`struct P<T> { a: heap? P<(T, T)>, b: heap? P<(T, T, T)>, c: heap? P<[1]T>, v: T }` 时 `jenny check` 超 120 秒不终止；`--backend=c99` 单字段版即超 120 秒不终止。merge-base 基线耗时与表现一致（非本单引入；本单 `predicates.ts` 改用实例化键 + 深度 16 后实测耗时无变化）
+- **复现**：`docs/tests/2026-12-08_c99_p1a_lower_probes/h01_polyrec.jn`、`h01c_polyrec_ok.jn`
+- **修法 / 关闭条件**：规范先定界多态递归（与 `D302` 同批），检查器与单态化按定界报诊断或设硬上限失败关闭；加入 `E38` 检查耗时守卫探针后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
 
 ## 临时措施
 

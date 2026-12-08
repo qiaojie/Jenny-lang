@@ -1,0 +1,29 @@
+module case
+import case.a
+import case.a.{Lim}
+
+struct Gn<const N: i64> { d: [N]u8 }
+const KK: i64 = 5
+struct Lim2 { x: i64 }
+impl Lim2 {
+  pub const A: i64 = KK + 2
+}
+type AL = a.Lim
+
+fn fwd<const M: i64>(g: Gn<M>) -> i64 { return g.d.len().as<i64>() }
+fn mk<const M: i64>(g: Gn<M>) -> i64 { return M + g.d.len().as<i64>() }
+
+pub fn main() -> i64 {
+  val s1: usize = sizeof<Gn<KK>>()
+  val s2: usize = sizeof<Gn<a.K>>()
+  val s3: usize = sizeof<Gn<Lim.A>>()
+  val s4: usize = sizeof<Gn<Lim2.A>>()
+  val s5: usize = sizeof<Gn<a.Lim.A>>()
+  val s6: usize = sizeof<Gn<AL.A>>()
+  val g: Gn<a.K> = Gn<3> { d: [0, 0, 0] }
+  val s7: i64 = fwd(g)
+  val g8: Gn<(KK - 1)> = Gn<4> { d: [0, 0, 0, 0] }
+  val s8: i64 = mk(g8)
+  if s1 == 5 && s2 == 3 && s3 == 6 && s4 == 7 && s5 == 6 && s6 == 6 && s7 == 3 && s8 == 8 { return 0 }
+  return 1
+}

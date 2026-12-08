@@ -1,0 +1,10 @@
+module case.b
+pub trait Tr {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub struct Holder { pub v: i64 }
+impl Tr for Holder {
+  type Item = i64
+  fn get(self) -> i64 { return self.v * 1000 }
+}

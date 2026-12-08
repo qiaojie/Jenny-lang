@@ -1,0 +1,13 @@
+module case
+import case.a
+import case.a.{ThreadLocal}
+type TL = a.ThreadLocal<i64>
+fn take(x: ThreadLocal<i64>, y: a.ThreadLocal<i64>, z: TL, w: a.Atomic) -> i64 { return x.v + y.v + z.v + w.n }
+pub fn main() -> i64 {
+  val x: ThreadLocal<i64> = ThreadLocal { v: 1 }
+  val y: a.ThreadLocal<i64> = a.ThreadLocal { v: 2 }
+  val z: TL = a.ThreadLocal { v: 3 }
+  val w: a.Atomic = a.Atomic { n: 4 }
+  if take(x, y, z, w) == 10 { return 0 }
+  return 1
+}

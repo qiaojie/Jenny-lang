@@ -1,0 +1,9 @@
+module case
+import case.a.{Lim}
+const K: i64 = 5
+struct Lim2 { x: i64 }
+impl Lim2 { pub const A: i64 = K + 2 }
+pub fn main() -> i64 {
+  if Lim.A == 6 && Lim2.A == 7 { return 0 }
+  return 1
+}
