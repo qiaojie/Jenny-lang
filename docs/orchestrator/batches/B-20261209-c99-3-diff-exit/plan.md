@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261209-c99-3-diff-exit | 已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L：交接单 docs/handoff/T- | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P03 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--go | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P04 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediati | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
-| P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 待处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +94,12 @@
 - **做了什么**：已完成第 0 步设计卡返工：实际双后端运行 01–04 黄金夹具，基于真实事件流重写了三策略（cyclic/rc_only/forbid）归一化比对与物理裁剪断言，并将实测暴露的 01 可空 GC 接收者 `.weak()` 解包缺失纳入同源修复。同时已把 `for_unique_iter` 修正为按中立层能力推导只读守卫（不升级）、把 D407 别名递归合并为中立层单一工具函数、剔除不存在的 E0212-P4 并收紧 5 条 vnext 用例处理与 4 条台账领号计划。当前无待裁定项，已提交 `e7111916` 待验收线复核放行。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m5s · 测试耗时 0s · Token 181.6k（in 132.5k / out 49.1k / think 17.6k / cache 7.63M） · 3 轮
 - **相关产出**：提交 `e7111916` · [docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 6：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-09 02:23:21 +09:00）
+
+- **做了什么**：实施方按上一轮意见，把两个后端的事件流真实跑了一遍，逐条写清差在哪里、哪些只是写法不同、哪些要修，比对规则不再凭推测。for 循环守卫也改成与参考实现一致，只读、不升级。我抽查了他们新列的几个关键结论，都属实：jrt 有一处少发事件；C99 在“判空之后调方法”这件事上普遍不支持，结构体和字符串都会报错，需要在本单一并修好。方案可以放行编码，我另补了几条要求：登记台账时把两个根因都写全，修“判空后调方法”时要验证修改能写回原变量，对比规则不能悄悄吞掉真问题。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m4s · 测试耗时 0s · Token 2.96M（in 28 / out 15.1k / think 5.6k / cache 2.88M） · $1.40 · 17 轮
+- **相关产出**：提交 `27757459` · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,9 +107,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 22m58s（Agent 22m58s + 测试 0s）
-- **累计 Token 与费用**：agy 858.9k · claude 6.27M ($3.08)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 26m1s（Agent 26m1s + 测试 0s）
+- **累计 Token 与费用**：agy 858.9k · claude 9.24M ($4.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 3 项）**：
