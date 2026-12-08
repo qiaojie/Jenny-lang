@@ -1,0 +1,101 @@
+module std.cmp
+
+impl<T: Eq> Eq for Reverse<T> {
+  pub fn eq(self, other: Reverse<T>) -> bool {
+    return self.value == other.value
+  }
+}
+
+impl<T: Ord> Ord for Reverse<T> {
+  pub fn cmp(self, other: Reverse<T>) -> Ordering {
+    return other.value.cmp(self.value)
+  }
+}
+
+impl<T: Eq + Hash> Hash for Reverse<T> {
+  pub fn hash(self) -> u32 {
+    return self.value.hash()
+  }
+}
+
+impl<T: Default> Default for Reverse<T> {
+  pub fn default() -> Reverse<T> {
+    return Reverse { value: T.default() }
+  }
+}
+
+impl<T: Clone> Clone for Reverse<T> {
+  pub fn clone(self) -> Reverse<T> {
+    return Reverse { value: self.value.clone() }
+  }
+}
+
+pub fn min<T: Ord>(own v1: T, own v2: T) -> T {
+  if v1.cmp(v2) == Ordering.Greater {
+    return v2
+  }
+  return v1
+}
+
+pub fn max<T: Ord>(own v1: T, own v2: T) -> T {
+  if v1.cmp(v2) == Ordering.Greater {
+    return v1
+  }
+  return v2
+}
+
+pub fn clamp<T: Ord>(own v: T, own min_val: T, own max_val: T) -> T {
+  if v.cmp(min_val) == Ordering.Less {
+    return min_val
+  }
+  if v.cmp(max_val) == Ordering.Greater {
+    return max_val
+  }
+  return v
+}
+
+pub fn min_by<T>(own v1: T, own v2: T, compare: fn(T, T) -> Ordering) -> T {
+  if compare(v1, v2) == Ordering.Greater {
+    return v2
+  }
+  return v1
+}
+
+pub fn max_by<T>(own v1: T, own v2: T, compare: fn(T, T) -> Ordering) -> T {
+  if compare(v1, v2) == Ordering.Greater {
+    return v1
+  }
+  return v2
+}
+
+pub fn min_by_key<T, K: Ord>(own v1: T, own v2: T, key_fn: fn(T) -> K) -> T {
+  val k1: K = key_fn(v1)
+  val k2: K = key_fn(v2)
+  if k1.cmp(k2) == Ordering.Greater {
+    return v2
+  }
+  return v1
+}
+
+pub fn max_by_key<T, K: Ord>(own v1: T, own v2: T, key_fn: fn(T) -> K) -> T {
+  val k1: K = key_fn(v1)
+  val k2: K = key_fn(v2)
+  if k1.cmp(k2) == Ordering.Greater {
+    return v1
+  }
+  return v2
+}
+
+pub fn then_ordering(first: Ordering, second: Ordering) -> Ordering {
+  if first == Ordering.Equal {
+    return second
+  }
+  return first
+}
+
+pub fn then_with(first: Ordering, f: fn() -> Ordering) -> Ordering {
+  if first == Ordering.Equal {
+    return f()
+  }
+  return first
+}

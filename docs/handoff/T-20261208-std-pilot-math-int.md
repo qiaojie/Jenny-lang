@@ -1,6 +1,6 @@
 # T-20261208-std-pilot-math-int：Orch-Std-4 试水第 2 单——`std.math.int`（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测
 
-- **来自 / 交给：** agy-design（起草） → agy-design（DESIGNING 蓝图与隐藏验收测试） → claude-code（IMPLEMENTING 打包盲写主编码器 + 3 路影子矩阵） → claude-acceptance（ACCEPTING 异构双审、留出探针与五向摩擦归因）
+- **来自 / 交给：** agy-design（起草） → agy-design（DESIGNING 蓝图与隐藏验收测试） → claude-code（IMPLEMENTING 打包盲写主编码器 + 3 路影子矩阵） → agy-acceptance（ACCEPTING 独立双审、留出探针与五向摩擦归因）
 - **分支和起点：** `develop`（接续同批第 1 单 `T-20261208-std-pilot-cmp`；已在 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml) 预注册 `"std.math.int" = { vis = "pub" }`）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261208-std-pilot-math-int`，属批次 `B-20261208-orch-std-4-pilot`）
 - **必读：**
@@ -16,7 +16,7 @@
 
 ## 用户已定（2026-12-08 批前拍板）
 
-1. **商业廉价模型 `2×2` 替代矩阵**：与第 1 单同构复用 `claude` 与 `agy` CLI（主编码器 `claude` / `haiku-low` / `full_skill`；3 路影子分别为 `claude` / `haiku-low` / `syntax_card`、`agy` / `gemini-4-carbon-low` / `full_skill`、`agy` / `gemini-4-carbon-low` / `syntax_card`；设计线 `agy-design` `gemini-4-neon-high`；验收线 `claude-acceptance` `opus-high`），重点考察廉价模型在 `i64.MIN` 二补数不对称边界、快速幂尾轮溢出与 `T?` 值返回语法上的 `Pass@1`、`Q3` 零泄题黑盒自愈及 DPO 偏好对生成效果。
+1. **商业廉价模型 `2×2` 替代矩阵**：与第 1 单同构复用 `claude` 与 `agy` CLI（按 `batch.json` 提交 `7c404899` 实际配置：主编码器 `claude` / `haiku-low` / `full_skill`；3 路影子分别为 `claude` / `haiku-low` / `syntax_card`、`agy` / `gemini-4-hydrogen-medium` / `full_skill`、`agy` / `gemini-4-hydrogen-medium` / `syntax_card`；设计线 `agy-design` `gemini-4-neon-high`；验收线 `agy-acceptance` `gemini-4-neon-high`），重点考察廉价模型在 `i64.MIN` 二补数不对称边界、快速幂尾轮溢出与 `T?` 值返回语法上的 `Pass@1`、`Q3` 零泄题黑盒自愈及 DPO 偏好对生成效果。
 2. **全自动闭环 + 暂不自动合入基准（`confirm_blueprint: false`、`auto_merge_develop: false`）**：蓝图门禁通过后直接进入 `IMPLEMENTING` 盲写环；独立验收通过后推送 `orch/T-20261208-std-pilot-math-int` 并停在 `READY_TO_MERGE`，待人工完成试水评估后再决定是否合入 `develop`。
 3. **试水期子模块独立隔离**：本单只新建 `library/std/math/int.{jni,jn}`（声明 `module std.math.int`，已在 `Tapestry.toml` 临时开放 `vis = "pub"` 供外部留出探针直接 `import std.math.int`）；**不触碰**存量 `library/std/math/mod.{jni,jn}`（待后续 Batch `1A-1` 补齐 `math/float` 时再将 `math/mod` 切换为常量 + `pub import` 门面并收紧子模块 `vis = "pkg"`）。
 
@@ -61,10 +61,10 @@
 
 - 主控原位剥离 `jenny_test` 后调度 `2×2` 编码矩阵盲写 `library/std/math/int.jn`，通过 `node tools/std_test.ts library/std/math/int --stage preflight` 门禁。
 
-### 3. `ACCEPTING` 阶段（`claude-acceptance` 异构双审、留出探针与 Pilot 五问小结）
+### 3. `ACCEPTING` 阶段（`agy-acceptance` 独立双审、留出探针与 Pilot 五问小结）
 
 1. **蓝图与实现双向审查**：核查 `library/std/math/int.jni` 契约与测试完备性，核查 `library/std/math/int.jn` 在全部 `i64.MIN` / `u64.MAX` / `isize` 32-64 位可移植路径上无二补数溢出漏洞、无硬编码水过；
-2. **独立外部留出探针**：在 `docs/tests/` 下新建外部留出探针（`import std.math.int`，重点做跨象限欧几里得恒等式网格验证、Bezout/GCD-LCM 乘积关系、`midpoint` 单调夹逼性质与契约违例/故障边界测试），运行 `node tools/std_test.ts library/std/math/int --stage accept --holdout <探针路径>` 实测全绿；
+2. **独立外部留出探针**：在 `docs/tests/` 下新建外部留出探针（`import std.math.int`，重点做跨象限欧几里得恒等式网格验证、Bezout/GCD-LCM 乘积关系、`midpoint` 单调夹逼性质与契约违例/故障边界测试），运行 `node tools/std_test.ts library/std/math/int --stage accepting --holdout <探针路径>` 实测全绿；
 3. **五向 AI 摩擦归因与 Pilot 准出观察**：填入 `friction_items[]`（必要时追加 [`docs/ledger/ai_friction.md`](../ledger/ai_friction.md)），并在验收报告中结合本批第 1 单与第 2 单的主控遥测，对 [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §4.1 的 **Pilot 五问（`Q1`～`Q5`）** 给出实证小结。
 
 ---
@@ -81,7 +81,7 @@
 ## 完成标准
 
 1. `node compiler/src/jenny.ts check library/std/math/int.jni --gc-policy=forbid --ai-json` 退出码 `0`，`errorCount == 0` 且 `warningCount == 0`；
-2. `node tools/std_test.ts library/std/math/int --stage preflight` 与 `node tools/std_test.ts library/std/math/int --stage accept --holdout <验收留出探针>` 全部 `PASS`（`C1` 零错误零警告零 GC、`C2` 蓝图与留出探针 100% 通过、`C3` `leaks=0, violations=0, faults=0`、`C4` 反向依赖全绿、`C5` `jrt` 参考计数完整入账）；
+2. `node tools/std_test.ts library/std/math/int --stage preflight` 与 `node tools/std_test.ts library/std/math/int --stage accepting --holdout <验收留出探针>` 全部 `PASS`（`C1` 零错误零警告零 GC、`C2` 蓝图与留出探针 100% 通过、`C3` `leaks=0, violations=0, faults=0`、`C4` 反向依赖全绿、`C5` `jrt` 参考计数完整入账）；
 3. `.orchestrator/std_runs/B-20261208-orch-std-4-pilot/T-20261208-std-pilot-math-int/` 完整产出 `2×2` 矩阵 `attempts.jsonl` 及快照；停在 `READY_TO_MERGE` 时可通过 `node tools/orchestrator.ts export-corpus B-20261208-orch-std-4-pilot` 在 `benchmarks/corpus/B-20261208-orch-std-4-pilot/` 导出 `batch_ai_metrics.md`、`traj_self_heal.jsonl` 与 `friction_events.jsonl` 供评估（正式合入 `MERGED` 后再入库 SFT / DPO 正样本）；
 4. `node compiler/tools/docs_audit.ts` 退出码 `0`（0 断链）。
 

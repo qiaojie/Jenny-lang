@@ -111,6 +111,9 @@
 | [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
 | [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 待裁定 | 待用户裁定后统一口径并退役 `T20` |
 | [**D414**](#d414) | `verify` 与 `jrt` 尚未接入中立层具体关联类型投影归约器：`sizeof<Holder.Item>()` / `alignof<Holder.Item>()` 在基线经 `verify` 后被 `jrt` 静默退化到宿主 `Holder` 布局（如 `u8` 错算为 `24`），`typeid<Holder.Item>()` 已被 `E0344` 拒绝；按 Q1 选项 A 先在 `sema/type_id.ts` `evalLayout` 保留失败关闭守卫（`T21`），使 `verify` 对 `sizeof`/`alignof<具体投影>()` 临时报 `E0340`，待后续专单接入投影归约后放行 | `T-20261208-c99-p1a-lower` 第 0 步核对（R1⑤ / 决策单 Q1 选项 A） | verify/decl_check/decl_index.ts + backend/js/gen.ts + sema/type_id.ts | 🟡 Minor | 开放 | 待排期（专单让 `verify` 与 `jrt` 接入中立层关联投影归约后关闭并退役 `T21`） |
+| [**D415**](#d415) | 多段模块限定路径调用跨模块泛型自由函数（如 `import std.cmp` 后 `std.cmp.min(10, 20)`，或同包 `import foo.bar` 后 `foo.bar.id(42)`）`jenny check` 零诊断放行，`jrt` 失败关闭报 `unrunnable`“泛型函数 `<name>` 缺检查器实例化注解”；短模块名 `cmp.min` / `bar.id` 与成员导入 `min` 均正常（`std.mem` 因 `gen.ts` 特判未暴露） | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | decl_check / backend/js/gen.ts 多段模块限定路径泛型函数调用实例化注解 | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；Wave 1A 跨模块全路径调用标准库泛型函数前建议修复） |
+| [**D416**](#d416) | `.jni` 文件在 `jenny_decl` 中 `import <mod>`（如 `import std.cmp` / `import foo.cmp`）且在 `jenny_test` 中声明辅助 `struct` 时，`jenny check` 零诊断放行，`jrt` 执行 `jenny_test` 内模块限定构造/调用（`cmp.Reverse<i64> { ... }`、`cmp.min(...)`）失败关闭报 `unrunnable`“未知的记录变体”/“缺检查器实例化注解”；无 `struct` 或改用成员导入 `import std.cmp.{...}` 正常 | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | backend/js/gen.ts（`.jni` `jenny_test` 含 `struct` 时的模块导入上下文合并） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性） |
+| [**D417**](#d417) | 经泛型类型别名作路径头调用关联函数（如 `pub type MyWrap<T> = Wrap<T>; val w: MyWrap<i64> = MyWrap.default()`）检查器保守报 `E0348_TYPE_NOT_PROVABLE`“关联调用宿主：类型在本位置推不出（检查器能力缺口）”；经原类型名 `Wrap.default()` 正常 | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | decl_check 泛型类型别名关联调用宿主展开 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、检查器保守误拒、非健全性） |
 | [**D418**](#d418) | `jrt` 不执行结构体 `invariant` 运行期断言：`R05 §2.2` 要求 Debug 构建在“构造完成时与任何 `pub fn` 调用前后”织入断言、违例报 `CONTRACT_VIOLATION`，`backend/js/` 全无 `invariant` 织入，构造违反不变式的值 `jrt` 判 pass、C99 报 `CONTRACT_VIOLATION`（两后端分叉） | `T-20261208-c99-p1a-lower` 验收（探针 `H08`/`H08b`） | backend/js（契约织入） | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前） |
 | [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | verify/decl_check/ctfe.ts（同名异源常量解析） | 🟡 Minor | 开放 | 待排期（可并入 `D412` 常量求值收敛单） |
 | [**D420**](#d420) | 多态递归泛型结构体（`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }`）检查耗时约 15～18 秒，字段增至 3 个递归分支时 `jenny check` 超 120 秒不终止；C99 后端单字段即超 120 秒不终止（基线同样） | `T-20261208-c99-p1a-lower` 验收（探针 `H01`/`H01b`/`H01c`） | verify（实例化展开）+ backend/lower/mono.ts（单态化无多态递归上限） | 🟡 Minor | 开放 | 待排期（与 `D302` 多态递归定界同批） |
@@ -1443,6 +1446,45 @@
 - **修法 / 关闭条件**：另排专单（允许修改 `verify/` 与 `backend/js/`），将 `verify/decl_check/decl_index.ts:160` 与 `backend/js/gen.ts` 接入中立层 `sema/type_subst.ts` 的具体关联投影归约器，使 `sizeof`/`alignof`/`typeid<Holder.Item>()` 在 `verify`、`jrt`、`C99` 三处按 `u8` 统一求值并放行；同步退役临时措施 `T21` 后关闭本条
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `agy-code` 按决策单 Q1 选项 A 登记；以临时措施 `T21` 失败关闭阻断 `jrt` 静默算错）
+
+### D415
+
+> **多段模块限定路径调用跨模块泛型自由函数：`check` 零诊断放行、`jrt` 报 `unrunnable`“缺检查器实例化注解”**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-cmp` 独立验收跨模块留出探针检出（报告 [`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)）
+- **归属**：`compiler/src/verify/decl_check/` 与 `compiler/src/backend/js/gen.ts`（L5736 `genericFnLead` 读取 `e.inst?.call`：多段模块路径 `std.cmp.min(...)` / `foo.bar.id(...)` 未回写或未命中实例化注解）
+- **运行违例**：否（失败关闭，报 `unrunnable`）
+- **现象**：`import std.cmp` 后写 `std.cmp.min(10, 20)` 或 `std.cmp.min_by(...)`（不论是否带 trait bound），`jenny check` 零诊断通过，`jenny run` 报 `unrunnable: 泛型函数 min 缺检查器实例化注解`；改写为短模块名 `cmp.min(10, 20)` 或成员导入 `min(10, 20)` 均正常。此前 `std.mem.swap` / `std.mem.replace` 未触发仅因 `gen.ts:5881` 对 `std.mem` 存在硬编码拦截。在 merge-base `7c404899` 基线副本用自建包 `foo.bar` 泛型函数 `pub fn id<T>(own x: T) -> T` 对照实测，`foo.bar.id(42)` 1:1 复现相同 `unrunnable`，`bar.id(42)` 通过
+- **复现**：`import foo.bar` 后分别调用 `foo.bar.id(42)`（`unrunnable`）与 `bar.id(42)`（`pass`）；或 `import std.cmp` 后调用 `std.cmp.min(10, 20)`
+- **修法 / 关闭条件**：检查器在多段 `FieldExpr` 模块限定泛型自由函数调用点与短模块路径同口径写入 `e.inst.call` 实例化注解（并确认 `gen.ts` 查表一致）；补跨模块多段路径调用泛型自由函数（无约束 + 有 trait 约束）执行回归锁
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `agy-acceptance` 登记；merge-base `7c404899` 基线副本 1:1 复现，非 `std.cmp` 本单引入）
+
+### D416
+
+> **`.jni` `jenny_test` 含辅助 `struct` 时，跨模块限定路径构造/调用在 `jrt` 报 `unrunnable`**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-cmp` 独立验收跨模块留出探针检出（报告 [`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)）
+- **归属**：`compiler/src/backend/js/gen.ts`（L6528 / L5736；`.jni` 文件的 `jenny_decl` 含 `import foo.cmp` 且 `jenny_test` 声明辅助 `struct` 时，模块限定路径在 `jenny_test` 代码生成中丢失模块归属）
+- **运行违例**：否（失败关闭，报 `unrunnable`）
+- **现象**：`.jni` 的 `jenny_decl` 写 `import std.cmp`（或自建包 `import foo.cmp`），若 `jenny_test` 中未定义 `struct`，`cmp.Reverse<i64> { value: 1 }` 与 `cmp.min(1, 2)` 均正常通过；一旦在 `jenny_test` 顶层增加任意 `struct S { k: i64 }`，`jenny check` 仍零诊断通过，而 `jenny run` 报 `unrunnable: 未知的记录变体 cmp.Reverse` / `泛型函数 min 缺检查器实例化注解`。改用成员导入 `import std.cmp.{Reverse, min}` 时含 `struct` 与 `impl` 均正常通过。已在 merge-base `7c404899` 基线副本用 `foo.cmp` 1:1 复现
+- **复现**：`.jni` 内 `jenny_decl` 写 `import foo.cmp`，`jenny_test` 写 `struct S { k: i64 }` + `test "t" { val r = cmp.Rev<i64> { v: 1 }; assert(cmp.f(r.v) == 1) }`，运行 `jenny run`
+- **修法 / 关闭条件**：统一 `.jni` 文件 `jenny_decl` 与 `jenny_test` 合并进入 `gen.ts` 时的模块作用域与导入表，避免 `jenny_test` 出现类型声明时污染或隔离外层模块导入；补 `.jni` 跨模块限定路径 + `jenny_test` 辅助 `struct` 执行用例
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-08 `agy-acceptance` 登记；merge-base `7c404899` 基线副本 1:1 复现，非 `std.cmp` 本单引入）
+
+### D417
+
+> **泛型类型别名作路径头调用关联函数（如 `MyWrap.default()`）报 `E0348` 能力缺口**
+
+- **来源**：2026-12-08 `agy-acceptance` 于 `T-20261208-std-pilot-cmp` 独立验收跨模块留出探针检出（报告 [`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)）
+- **归属**：`compiler/src/verify/decl_check/`（关联函数调用 `Alias.assoc()` 路径头展开泛型类型别名与期望类型统一）
+- **运行违例**：否（检查器保守误拒，报 `E0348_TYPE_NOT_PROVABLE`）
+- **现象**：声明 `pub type MyWrap<T> = Wrap<T>`（其中 `Wrap<T>` 实现 `impl<T: Default> Default for Wrap<T>`）后，写 `val w: MyWrap<i64> = MyWrap.default()` 时 `jenny check` 报 `E0348_TYPE_NOT_PROVABLE: 关联调用宿主：类型在本位置推不出（检查器能力缺口）`；写 `val w: MyWrap<i64> = Wrap.default()` 正常通过。已在 merge-base `7c404899` 基线副本 1:1 复现
+- **复现**：`import foo.bar.{Wrap}; pub type MyWrap<T> = Wrap<T>`，在测试体写 `val w: MyWrap<i64> = MyWrap.default()` 运行 `jenny check`
+- **修法 / 关闭条件**：关联调用宿主解析遇到泛型类型别名时先展开到目标名义类型再按期望类型推导实参；补 `Default`/固有泛型关联函数经泛型类型别名调用的正例语料与执行测试
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-08 `agy-acceptance` 登记；merge-base `7c404899` 基线副本 1:1 复现，非 `std.cmp` 本单引入）
 
 ### D418
 

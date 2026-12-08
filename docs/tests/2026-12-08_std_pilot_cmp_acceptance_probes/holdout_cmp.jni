@@ -1,0 +1,333 @@
+# `std.cmp` 独立验收外部留出探针（主集：成员导入、`UniqueMove`、闭包计数、复合类型与多字段级联）
+
+跨模块经 `import std.cmp.{...}` 导入 `std.cmp` 全部 10 项公开符号，验证：
+- `H01`：跨模块成员导入与泛型类型别名 `Rev<T> = Reverse<T>` 互操作；
+- `H02`：`UniqueMove` 类型在 `Reverse<T>` 内完整实现 `Eq`/`Ord`/`Hash`/`Default`/`Clone` 及所有权移交零泄漏；
+- `H03`：`min_by`/`max_by`/`min_by_key`/`max_by_key` 捕获闭包精确求值次数（1 次 / 2 次）与 `UniqueMove` 键类型 `K` 零泄漏；
+- `H04`：`Reverse<T>` 复合类型（`bool`/`char`/`Ordering`/元组/定长数组/只读切片/三层嵌套反转）；
+- `H05`：`clamp` 单点退化区间 `min_val == max_val`、三方实例身份区分与反转序区间；
+- `H06`：四字段 `then_ordering` + `then_with` 级联逐级短路计数与复合比较器。
+
+```jenny_decl
+import std.cmp.{Reverse, min, max, clamp, min_by, max_by, min_by_key, max_by_key, then_ordering, then_with}
+
+pub type Rev<T> = Reverse<T>
+```
+
+```jenny_test
+struct UniqueEntry {
+  key: i64,
+  tag: i64,
+  box_val: heap i64,
+}
+
+impl Eq for UniqueEntry {
+  pub fn eq(self, other: UniqueEntry) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for UniqueEntry {
+  pub fn cmp(self, other: UniqueEntry) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+impl Hash for UniqueEntry {
+  pub fn hash(self) -> u32 {
+    return self.key.hash()
+  }
+}
+
+impl Default for UniqueEntry {
+  pub fn default() -> UniqueEntry {
+    return UniqueEntry { key: 0, tag: 0, box_val: new heap i64 { 0 } }
+  }
+}
+
+impl Clone for UniqueEntry {
+  pub fn clone(self) -> UniqueEntry {
+    return UniqueEntry { key: self.key, tag: self.tag, box_val: new heap i64 { *self.box_val } }
+  }
+}
+
+struct UniqueKey {
+  k: i64,
+  token: heap i64,
+}
+
+impl Eq for UniqueKey {
+  pub fn eq(self, other: UniqueKey) -> bool {
+    return self.k == other.k
+  }
+}
+
+impl Ord for UniqueKey {
+  pub fn cmp(self, other: UniqueKey) -> Ordering {
+    return self.k.cmp(other.k)
+  }
+}
+
+struct QuadRecord {
+  a: i64,
+  b: i64,
+  c: i64,
+  d: i64,
+}
+
+fn mk_entry(key: i64, tag: i64, payload: i64) -> UniqueEntry {
+  return UniqueEntry { key: key, tag: tag, box_val: new heap i64 { payload } }
+}
+
+test "H01 cross-module member imports and generic type alias interop" {
+  val a1 = Reverse<i64> { value: 3 }
+  val a2 = Reverse<i64> { value: 8 }
+  val t1: Rev<i64> = Reverse<i64> { value: 3 }
+  assert(a1 > a2 && a1 == t1)
+  assert(a1.cmp(a2) == Ordering.Greater)
+  assert(a1.hash() == t1.hash())
+
+  val m_def: Reverse<i64> = Reverse.default()
+  assert(m_def.value == 0)
+  val t_def: Rev<i64> = Reverse.default()
+  assert(t_def == m_def)
+
+  assert(min(10, 20) == 10)
+  assert(max(10, 20) == 20)
+  assert(clamp(25, 0, 10) == 10)
+  assert(then_ordering(Ordering.Equal, Ordering.Greater) == Ordering.Greater)
+  assert(then_with(Ordering.Less, fn() -> Ordering => Ordering.Greater) == Ordering.Less)
+}
+
+test "H02 Reverse<UniqueMove> full 5 traits (Eq/Ord/Hash/Default/Clone) and ownership transfer" {
+  val d: Reverse<UniqueEntry> = Reverse.default()
+  assert(d.value.key == 0 && d.value.tag == 0 && *d.value.box_val == 0)
+
+  val orig = Reverse<UniqueEntry> { value: mk_entry(42, 7, 900) }
+  val cloned: Reverse<UniqueEntry> = orig.clone()
+  assert(cloned == orig)
+  assert(cloned.hash() == orig.hash())
+  assert(cloned.value.key == 42 && cloned.value.tag == 7 && *cloned.value.box_val == 900)
+
+  val r_lo = Reverse<UniqueEntry> { value: mk_entry(10, 1, 100) }
+  val r_hi = Reverse<UniqueEntry> { value: mk_entry(20, 2, 200) }
+  assert(r_lo > r_hi)
+  assert(r_lo.hash() == r_lo.value.hash())
+
+  // Reverse(20) < Reverse(10), so min returns Reverse(20)
+  val rmin: Reverse<UniqueEntry> = min(own r_lo, own r_hi)
+  assert(rmin.value.key == 20 && rmin.value.tag == 2 && *rmin.value.box_val == 200)
+
+  // Tie-breaking under Reverse: min favors left (tag=1), max favors right (tag=2)
+  val eq_l1 = Reverse<UniqueEntry> { value: mk_entry(50, 1, 501) }
+  val eq_r1 = Reverse<UniqueEntry> { value: mk_entry(50, 2, 502) }
+  val tie_min: Reverse<UniqueEntry> = min(own eq_l1, own eq_r1)
+  assert(tie_min.value.tag == 1 && *tie_min.value.box_val == 501)
+
+  val eq_l2 = Reverse<UniqueEntry> { value: mk_entry(50, 1, 511) }
+  val eq_r2 = Reverse<UniqueEntry> { value: mk_entry(50, 2, 512) }
+  val tie_max: Reverse<UniqueEntry> = max(own eq_l2, own eq_r2)
+  assert(tie_max.value.tag == 2 && *tie_max.value.box_val == 512)
+
+  // clamp on Reverse<UniqueEntry> with reversed bounds [Reverse(100), Reverse(10)]
+  val rv_mid = Reverse<UniqueEntry> { value: mk_entry(50, 1, 601) }
+  val rv_min = Reverse<UniqueEntry> { value: mk_entry(100, 2, 602) }
+  val rv_max = Reverse<UniqueEntry> { value: mk_entry(10, 3, 603) }
+  val rc_mid: Reverse<UniqueEntry> = clamp(own rv_mid, own rv_min, own rv_max)
+  assert(rc_mid.value.tag == 1 && *rc_mid.value.box_val == 601)
+
+  val rv_too_small = Reverse<UniqueEntry> { value: mk_entry(200, 1, 611) }
+  val rv_min2 = Reverse<UniqueEntry> { value: mk_entry(100, 2, 612) }
+  val rv_max2 = Reverse<UniqueEntry> { value: mk_entry(10, 3, 613) }
+  val rc_lo: Reverse<UniqueEntry> = clamp(own rv_too_small, own rv_min2, own rv_max2)
+  assert(rc_lo.value.tag == 2 && *rc_lo.value.box_val == 612)
+
+  val rv_too_big = Reverse<UniqueEntry> { value: mk_entry(5, 1, 621) }
+  val rv_min3 = Reverse<UniqueEntry> { value: mk_entry(100, 2, 622) }
+  val rv_max3 = Reverse<UniqueEntry> { value: mk_entry(10, 3, 623) }
+  val rc_hi: Reverse<UniqueEntry> = clamp(own rv_too_big, own rv_min3, own rv_max3)
+  assert(rc_hi.value.tag == 3 && *rc_hi.value.box_val == 623)
+}
+
+test "H03 capturing closures exact invocation counts and UniqueMove key zero-leak" {
+  var cmp_calls: i64 = 0
+  val bias: i64 = 100
+  val mb_a: UniqueEntry = mk_entry(5, 1, 11)
+  val mb_b: UniqueEntry = mk_entry(5, 2, 22)
+  val mb_res: UniqueEntry = min_by(own mb_a, own mb_b, fn[mut cmp_calls, bias](x: UniqueEntry, y: UniqueEntry) -> Ordering {
+    cmp_calls += 1
+    return (x.key + bias).cmp(y.key + bias)
+  })
+  assert(cmp_calls == 1)
+  assert(mb_res.tag == 1 && *mb_res.box_val == 11)
+
+  var max_cmp_calls: i64 = 0
+  val xb_a: UniqueEntry = mk_entry(5, 1, 33)
+  val xb_b: UniqueEntry = mk_entry(5, 2, 44)
+  val xb_res: UniqueEntry = max_by(own xb_a, own xb_b, fn[mut max_cmp_calls, bias](x: UniqueEntry, y: UniqueEntry) -> Ordering {
+    max_cmp_calls += 1
+    return (x.key + bias).cmp(y.key + bias)
+  })
+  assert(max_cmp_calls == 1)
+  assert(xb_res.tag == 2 && *xb_res.box_val == 44)
+
+  // UniqueMove key K allocated on heap per call; verify exact 2 key_fn calls and zero leaks
+  var min_key_calls: i64 = 0
+  val mk_a: UniqueEntry = mk_entry(9, 1, 55)
+  val mk_b: UniqueEntry = mk_entry(9, 2, 66)
+  val mk_res: UniqueEntry = min_by_key(own mk_a, own mk_b, fn[mut min_key_calls](e: UniqueEntry) -> UniqueKey {
+    min_key_calls += 1
+    return UniqueKey { k: e.key * 2, token: new heap i64 { e.tag } }
+  })
+  assert(min_key_calls == 2)
+  assert(mk_res.tag == 1 && *mk_res.box_val == 55)
+
+  var max_key_calls: i64 = 0
+  val xk_a: UniqueEntry = mk_entry(9, 1, 77)
+  val xk_b: UniqueEntry = mk_entry(9, 2, 88)
+  val xk_res: UniqueEntry = max_by_key(own xk_a, own xk_b, fn[mut max_key_calls](e: UniqueEntry) -> UniqueKey {
+    max_key_calls += 1
+    return UniqueKey { k: e.key * 2, token: new heap i64 { e.tag } }
+  })
+  assert(max_key_calls == 2)
+  assert(xk_res.tag == 2 && *xk_res.box_val == 88)
+
+  // Non-tie UniqueMove key order check
+  val nk_a: UniqueEntry = mk_entry(30, 1, 91)
+  val nk_b: UniqueEntry = mk_entry(10, 2, 92)
+  val nk_min: UniqueEntry = min_by_key(own nk_a, own nk_b, fn(e: UniqueEntry) -> UniqueKey {
+    return UniqueKey { k: e.key, token: new heap i64 { e.key } }
+  })
+  assert(nk_min.tag == 2 && *nk_min.box_val == 92)
+}
+
+test "H04 Reverse<T> on composite types (bool, char, Ordering, tuple, array, slice, triple nesting)" {
+  val rb_f = Reverse<bool> { value: false }
+  val rb_t = Reverse<bool> { value: true }
+  assert(rb_f > rb_t && rb_t < rb_f && rb_f.hash() == false.hash())
+  val rb_def: Reverse<bool> = Reverse.default()
+  assert(!rb_def.value)
+
+  val rc_a = Reverse<char> { value: 'a' }
+  val rc_z = Reverse<char> { value: 'z' }
+  assert(rc_a > rc_z && rc_z < rc_a)
+  val rc_def: Reverse<char> = Reverse.default()
+  assert(rc_def.value == '\0')
+
+  val ro_l = Reverse<Ordering> { value: Ordering.Less }
+  val ro_g = Reverse<Ordering> { value: Ordering.Greater }
+  assert(ro_l > ro_g && ro_g < ro_l)
+
+  val rt1 = Reverse<(i64, str)> { value: (1, "a") }
+  val rt2 = Reverse<(i64, str)> { value: (1, "b") }
+  assert(rt1 > rt2 && rt1 != rt2)
+  val rt_def: Reverse<(i64, str)> = Reverse.default()
+  assert(rt_def.value.p0 == 0 && rt_def.value.p1 == "")
+
+  val arr1 = [3]i64 { 1, 2, 3 }
+  val arr2 = [3]i64 { 1, 2, 4 }
+  val ra1 = Reverse<[3]i64> { value: arr1 }
+  val ra2 = Reverse<[3]i64> { value: arr2 }
+  assert(ra1 > ra2 && ra2 < ra1)
+  assert(ra1.hash() == arr1.hash())
+
+  val rs1 = Reverse<[]i64> { value: arr1.as_slice() }
+  val rs2 = Reverse<[]i64> { value: arr2.as_slice() }
+  assert(rs1 > rs2 && rs2 < rs1 && rs1.hash() == arr1.as_slice().hash())
+
+  // 三层反转：奇数层仍为降序
+  val r3_a = Reverse<Reverse<Reverse<i64>>> { value: Reverse<Reverse<i64>> { value: Reverse<i64> { value: 1 } } }
+  val r3_b = Reverse<Reverse<Reverse<i64>>> { value: Reverse<Reverse<i64>> { value: Reverse<i64> { value: 9 } } }
+  assert(r3_a > r3_b && r3_a.cmp(r3_b) == Ordering.Greater)
+  val r3_def: Reverse<Reverse<Reverse<i64>>> = Reverse.default()
+  assert(r3_def.value.value.value == 0)
+}
+
+test "H05 clamp degenerate single-point interval and boundary identity semantics" {
+  // Single-point degenerate interval min_val == max_val on UniqueMove:
+  // v < p -> returns min_val (tag 2)
+  val d_lo: UniqueEntry = mk_entry(4, 1, 701)
+  val d_min1: UniqueEntry = mk_entry(5, 2, 702)
+  val d_max1: UniqueEntry = mk_entry(5, 3, 703)
+  val dr1: UniqueEntry = clamp(own d_lo, own d_min1, own d_max1)
+  assert(dr1.tag == 2 && *dr1.box_val == 702)
+
+  // v == p -> returns v (tag 1)
+  val d_eq: UniqueEntry = mk_entry(5, 1, 711)
+  val d_min2: UniqueEntry = mk_entry(5, 2, 712)
+  val d_max2: UniqueEntry = mk_entry(5, 3, 713)
+  val dr2: UniqueEntry = clamp(own d_eq, own d_min2, own d_max2)
+  assert(dr2.tag == 1 && *dr2.box_val == 711)
+
+  // v > p -> returns max_val (tag 3)
+  val d_hi: UniqueEntry = mk_entry(6, 1, 721)
+  val d_min3: UniqueEntry = mk_entry(5, 2, 722)
+  val d_max3: UniqueEntry = mk_entry(5, 3, 723)
+  val dr3: UniqueEntry = clamp(own d_hi, own d_min3, own d_max3)
+  assert(dr3.tag == 3 && *dr3.box_val == 723)
+
+  // Extreme i64 degenerate single-point intervals
+  assert(clamp(0, i64.MIN, i64.MIN) == i64.MIN)
+  assert(clamp(i64.MIN, i64.MIN, i64.MIN) == i64.MIN)
+  assert(clamp(0, i64.MAX, i64.MAX) == i64.MAX)
+  assert(clamp(i64.MAX, i64.MAX, i64.MAX) == i64.MAX)
+}
+
+test "H06 4-field lexicographic then_ordering and then_with staged short-circuit counts" {
+  // Stage 1 decides -> c2=0, c3=0, c4=0
+  val r1a = QuadRecord { a: 1, b: 9, c: 9, d: 9 }
+  val r1b = QuadRecord { a: 2, b: 1, c: 1, d: 1 }
+  var s1_c2: i64 = 0
+  var s1_c3: i64 = 0
+  var s1_c4: i64 = 0
+  val o1: Ordering = then_with(r1a.a.cmp(r1b.a), fn[mut s1_c2, mut s1_c3, mut s1_c4, r1a, r1b]() -> Ordering {
+    s1_c2 += 1
+    return then_with(r1a.b.cmp(r1b.b), fn[mut s1_c3, mut s1_c4, r1a, r1b]() -> Ordering {
+      s1_c3 += 1
+      return then_with(r1a.c.cmp(r1b.c), fn[mut s1_c4, r1a, r1b]() -> Ordering {
+        s1_c4 += 1
+        return r1a.d.cmp(r1b.d)
+      })
+    })
+  })
+  assert(o1 == Ordering.Less && s1_c2 == 0 && s1_c3 == 0 && s1_c4 == 0)
+
+  // Stage 2 decides -> c2=1, c3=0, c4=0
+  val r2a = QuadRecord { a: 5, b: 8, c: 1, d: 1 }
+  val r2b = QuadRecord { a: 5, b: 3, c: 9, d: 9 }
+  var s2_c2: i64 = 0
+  var s2_c3: i64 = 0
+  var s2_c4: i64 = 0
+  val o2: Ordering = then_with(r2a.a.cmp(r2b.a), fn[mut s2_c2, mut s2_c3, mut s2_c4, r2a, r2b]() -> Ordering {
+    s2_c2 += 1
+    return then_with(r2a.b.cmp(r2b.b), fn[mut s2_c3, mut s2_c4, r2a, r2b]() -> Ordering {
+      s2_c3 += 1
+      return then_with(r2a.c.cmp(r2b.c), fn[mut s2_c4, r2a, r2b]() -> Ordering {
+        s2_c4 += 1
+        return r2a.d.cmp(r2b.d)
+      })
+    })
+  })
+  assert(o2 == Ordering.Greater && s2_c2 == 1 && s2_c3 == 0 && s2_c4 == 0)
+
+  // Stage 4 decides -> c3=1, c4=1 (combine then_ordering + then_with + Reverse)
+  val r4a = QuadRecord { a: 5, b: 3, c: 7, d: 10 }
+  val r4b = QuadRecord { a: 5, b: 3, c: 7, d: 20 }
+  var s4_c3: i64 = 0
+  var s4_c4: i64 = 0
+  val o4: Ordering = then_with(
+    then_ordering(r4a.a.cmp(r4b.a), r4a.b.cmp(r4b.b)),
+    fn[mut s4_c3, mut s4_c4, r4a, r4b]() -> Ordering {
+      s4_c3 += 1
+      return then_with(r4a.c.cmp(r4b.c), fn[mut s4_c4, r4a, r4b]() -> Ordering {
+        s4_c4 += 1
+        // Descending on field d via Reverse<i64>
+        val da = Reverse<i64> { value: r4a.d }
+        val db = Reverse<i64> { value: r4b.d }
+        return da.cmp(db)
+      })
+    }
+  )
+  assert(o4 == Ordering.Greater && s4_c3 == 1 && s4_c4 == 1)
+}
+```

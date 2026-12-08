@@ -1,0 +1,509 @@
+# `std.cmp` —— 比较反转包装与字典序组合原语（`Pure` 零能力域）
+
+`std.cmp` 提供与内存域正交的纯计算比较原语（效果集 $\varepsilon = \emptyset$，严格满足 `--gc-policy=forbid`），覆盖反转全序包装类型 `Reverse<T>`、所有权移交式极值与截断函数，以及多字段字典序组合子。
+
+## 契约与语义约定
+
+1. **`Reverse<T>`**：
+   - 将内层值的全序关系完全反转，适用于在最大堆、升序排序或有序映射中快速表达降序语义。
+   - `Eq`（`T: Eq`）：与内层保持一致，返回 `self.value == other.value`。
+   - `Ord`（`T: Ord`）：反转全序，返回 `other.value.cmp(self.value)`（`Reverse(a) < Reverse(b)` 当且仅当 `a > b`）。
+   - `Hash`（`T: Eq + Hash`）：直接透传 `self.value.hash()`（`u32`），与 `Eq` 严格保持同余。
+   - `Default`（`T: Default`）：构造 `Reverse { value: T.default() }`。
+   - `Clone`（`T: Clone`）：构造 `Reverse { value: self.value.clone() }`。
+2. **极值与平局决胜（支持任意 `UniqueMove` 类型，未返回实参按作用域退出正常析构）**：
+   - `min(own v1, own v2)`：返回较小者；**相等时偏左返回 `v1`**。
+   - `max(own v1, own v2)`：返回较大者；**相等时偏右返回 `v2`**。
+   - `clamp(own v, own min_val, own max_val)`：前置条件 `requires min_val <= max_val`；若 `v < min_val` 返回 `min_val`，若 `v > max_val` 返回 `max_val`，否则（含 `v == min_val`、`v == max_val` 及 `min_val == max_val` 单点退化区间边界相等）返回 `v`。
+   - `min_by(own v1, own v2, compare)`：当 `compare(v1, v2)` 为 `Ordering.Greater` 时返回 `v2`，为 `Ordering.Less` 或 `Ordering.Equal` 时**偏左返回 `v1`**。
+   - `max_by(own v1, own v2, compare)`：当 `compare(v1, v2)` 为 `Ordering.Greater` 时返回 `v1`，为 `Ordering.Less` 或 `Ordering.Equal` 时**偏右返回 `v2`**。
+   - `min_by_key(own v1, own v2, key_fn)`：分别求键后比较；当 `key_fn(v1) > key_fn(v2)` 时返回 `v2`，小于或相等时**偏左返回 `v1`**。
+   - `max_by_key(own v1, own v2, key_fn)`：分别求键后比较；当 `key_fn(v1) > key_fn(v2)` 时返回 `v1`，小于或相等时**偏右返回 `v2`**。
+3. **字典序组合**：
+   - `then_ordering(first, second)`：当 `first` 为 `Ordering.Equal` 时返回 `second`，否则直接返回 `first`。
+   - `then_with(first, f)`：**惰性短路**——仅当 `first` 为 `Ordering.Equal` 时调用 `f()` 并返回其结果；当 `first` 为 `Ordering.Less` 或 `Ordering.Greater` 时**不得调用 `f`**，直接返回 `first`。
+
+```jenny_decl
+module std.cmp
+
+pub struct Reverse<T> {
+  pub value: T,
+}
+
+impl<T: Eq> Eq for Reverse<T> {
+  pub fn eq(self, other: Reverse<T>) -> bool
+}
+
+impl<T: Ord> Ord for Reverse<T> {
+  pub fn cmp(self, other: Reverse<T>) -> Ordering
+}
+
+impl<T: Eq + Hash> Hash for Reverse<T> {
+  pub fn hash(self) -> u32
+}
+
+impl<T: Default> Default for Reverse<T> {
+  pub fn default() -> Reverse<T>
+}
+
+impl<T: Clone> Clone for Reverse<T> {
+  pub fn clone(self) -> Reverse<T>
+}
+
+pub fn min<T: Ord>(own v1: T, own v2: T) -> T
+
+pub fn max<T: Ord>(own v1: T, own v2: T) -> T
+
+pub fn clamp<T: Ord>(own v: T, own min_val: T, own max_val: T) -> T
+  requires min_val <= max_val
+
+pub fn min_by<T>(own v1: T, own v2: T, compare: fn(T, T) -> Ordering) -> T
+
+pub fn max_by<T>(own v1: T, own v2: T, compare: fn(T, T) -> Ordering) -> T
+
+pub fn min_by_key<T, K: Ord>(own v1: T, own v2: T, key_fn: fn(T) -> K) -> T
+
+pub fn max_by_key<T, K: Ord>(own v1: T, own v2: T, key_fn: fn(T) -> K) -> T
+
+pub fn then_ordering(first: Ordering, second: Ordering) -> Ordering
+  ensures (first == Ordering.Equal && result == second) || (first != Ordering.Equal && result == first)
+
+pub fn then_with(first: Ordering, f: fn() -> Ordering) -> Ordering
+  ensures first == Ordering.Equal || result == first
+```
+
+```jenny_test
+struct TaggedBox {
+  key: i64,
+  tag: i64,
+  payload: heap i64,
+}
+
+impl Eq for TaggedBox {
+  pub fn eq(self, other: TaggedBox) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for TaggedBox {
+  pub fn cmp(self, other: TaggedBox) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+fn make_box(key: i64, tag: i64, payload_val: i64) -> TaggedBox {
+  return TaggedBox { key: key, tag: tag, payload: new heap i64 { payload_val } }
+}
+
+fn cmp_box_by_key(a: TaggedBox, b: TaggedBox) -> Ordering {
+  return a.key.cmp(b.key)
+}
+
+fn box_key(item: TaggedBox) -> i64 {
+  return item.key
+}
+
+fn cmp_mod10(a: i64, b: i64) -> Ordering {
+  val ra: i64 = a % 10
+  val rb: i64 = b % 10
+  return ra.cmp(rb)
+}
+
+fn abs_key_i64(x: i64) -> i64 {
+  if x < 0 {
+    return -x
+  }
+  return x
+}
+
+fn str_len_key(s: str) -> isize {
+  return s.len()
+}
+
+fn must_not_call() -> Ordering {
+  assert(false)
+  return Ordering.Equal
+}
+
+min(3, 9) => 3
+max(3, 9) => 9
+clamp(15, 0, 10) => 10
+clamp(-5, 0, 10) => 0
+clamp(5, 0, 10) => 5
+then_ordering(Ordering.Equal, Ordering.Less) => Ordering.Less
+then_ordering(Ordering.Greater, Ordering.Less) => Ordering.Greater
+
+test "Reverse<T> ordering, equality, hash, default, and clone" {
+  val r1 = Reverse<i64> { value: 1 }
+  val r2 = Reverse<i64> { value: 2 }
+  val r1b = Reverse<i64> { value: 1 }
+
+  assert(r1 == r1b)
+  assert(!(r1 == r2))
+  assert(r1 != r2)
+  assert(!(r1 != r1b))
+  assert(r1.eq(r1b))
+  assert(!r1.eq(r2))
+
+  assert(r1 > r2)
+  assert(r1 >= r2)
+  assert(r1 >= r1b)
+  assert(r2 < r1)
+  assert(r2 <= r1)
+  assert(r1 <= r1b)
+  assert(!(r1 < r2))
+  assert(!(r2 > r1))
+  assert(r1.cmp(r2) == Ordering.Greater)
+  assert(r2.cmp(r1) == Ordering.Less)
+  assert(r1.cmp(r1b) == Ordering.Equal)
+
+  val rmin = Reverse<i64> { value: i64.MIN }
+  val rmax = Reverse<i64> { value: i64.MAX }
+  assert(rmin > rmax)
+  assert(rmax < rmin)
+  assert(rmin.cmp(rmax) == Ordering.Greater)
+  assert(rmax.cmp(rmin) == Ordering.Less)
+
+  val x: i64 = 42
+  val rx = Reverse<i64> { value: x }
+  val rx2 = Reverse<i64> { value: 42 }
+  assert(rx.hash() == rx2.hash())
+  assert(rx.hash() == x.hash())
+
+  val def_i: Reverse<i64> = Reverse.default()
+  assert(def_i.value == 0)
+
+  val cl_i: Reverse<i64> = rx.clone()
+  assert(cl_i == rx && cl_i.value == 42)
+
+  // 双层反转恢复原升序
+  val rr1 = Reverse<Reverse<i64>> { value: Reverse<i64> { value: 1 } }
+  val rr2 = Reverse<Reverse<i64>> { value: Reverse<i64> { value: 2 } }
+  val rr1b = Reverse<Reverse<i64>> { value: Reverse<i64> { value: 1 } }
+  assert(rr1 < rr2)
+  assert(rr1 <= rr2)
+  assert(rr2 > rr1)
+  assert(rr2 >= rr1)
+  assert(rr1 == rr1b)
+  assert(rr1 != rr2)
+  assert(rr1.cmp(rr2) == Ordering.Less)
+  assert(rr2.cmp(rr1) == Ordering.Greater)
+  assert(rr1.cmp(rr1b) == Ordering.Equal)
+  assert(rr1.hash() == rr1b.hash())
+  val rr_def: Reverse<Reverse<i64>> = Reverse.default()
+  assert(rr_def.value.value == 0)
+  val rr_cl: Reverse<Reverse<i64>> = rr2.clone()
+  assert(rr_cl == rr2 && rr_cl.value.value == 2)
+
+  // 只读视图 Reverse<str>
+  val sa: str = "apple"
+  val sb: str = "banana"
+  val rsa = Reverse<str> { value: sa }
+  val rsb = Reverse<str> { value: sb }
+  val rsa2 = Reverse<str> { value: "apple" }
+  assert(rsa > rsb)
+  assert(rsa >= rsb)
+  assert(rsb < rsa)
+  assert(rsb <= rsa)
+  assert(rsa == rsa2)
+  assert(rsa != rsb)
+  assert(rsa.cmp(rsb) == Ordering.Greater)
+  assert(rsb.cmp(rsa) == Ordering.Less)
+  assert(rsa.cmp(rsa2) == Ordering.Equal)
+  assert(rsa.hash() == rsa2.hash())
+  assert(rsa.hash() == sa.hash())
+  val rs_def: Reverse<str> = Reverse.default()
+  assert(rs_def.value == "")
+
+  // SharedValue Reverse<String>
+  val rstr1 = Reverse<String> { value: String.from_str("alpha") }
+  val rstr2 = Reverse<String> { value: String.from_str("beta") }
+  assert(rstr1 > rstr2 && rstr1 != rstr2)
+  val rstr_cl: Reverse<String> = rstr1.clone()
+  assert(rstr_cl == rstr1 && rstr_cl.hash() == rstr1.hash())
+  val rstr_def: Reverse<String> = Reverse.default()
+  assert(rstr_def.value.is_empty())
+
+  // 与 min / max 协同
+  val m_rev: Reverse<i64> = min(Reverse<i64> { value: 10 }, Reverse<i64> { value: 20 })
+  val x_rev: Reverse<i64> = max(Reverse<i64> { value: 10 }, Reverse<i64> { value: 20 })
+  assert(m_rev.value == 20)
+  assert(x_rev.value == 10)
+}
+
+test "min, max, and clamp scalar and boundary semantics" {
+  assert(min(10, 20) == 10)
+  assert(min(20, 10) == 10)
+  assert(min(-5, -5) == -5)
+  assert(min(i64.MIN, i64.MAX) == i64.MIN)
+  assert(min(i64.MAX, i64.MIN) == i64.MIN)
+
+  assert(max(10, 20) == 20)
+  assert(max(20, 10) == 20)
+  assert(max(-5, -5) == -5)
+  assert(max(i64.MIN, i64.MAX) == i64.MAX)
+  assert(max(i64.MAX, i64.MIN) == i64.MAX)
+
+  val s1: str = "alpha"
+  val s2: str = "gamma"
+  assert(min(s1, s2) == "alpha")
+  assert(max(s1, s2) == "gamma")
+
+  assert(clamp(-10, -5, 5) == -5)
+  assert(clamp(-5, -5, 5) == -5)
+  assert(clamp(0, -5, 5) == 0)
+  assert(clamp(5, -5, 5) == 5)
+  assert(clamp(10, -5, 5) == 5)
+
+  // 单点退化区间 min_val == max_val
+  assert(clamp(1, 7, 7) == 7)
+  assert(clamp(7, 7, 7) == 7)
+  assert(clamp(99, 7, 7) == 7)
+
+  // 极值边界
+  assert(clamp(0, i64.MIN, i64.MAX) == 0)
+  assert(clamp(i64.MIN, i64.MIN, i64.MAX) == i64.MIN)
+  assert(clamp(i64.MAX, i64.MIN, i64.MAX) == i64.MAX)
+
+  val sc1: str = clamp("a", "b", "d")
+  val sc2: str = clamp("c", "b", "d")
+  val sc3: str = clamp("e", "b", "d")
+  assert(sc1 == "b" && sc2 == "c" && sc3 == "d")
+}
+
+test "min_by, max_by, min_by_key, and max_by_key comparator and key semantics" {
+  assert(min_by(12, 25, cmp_mod10) == 12)
+  assert(min_by(15, 22, cmp_mod10) == 22)
+  assert(min_by(12, 22, cmp_mod10) == 12)
+
+  assert(max_by(12, 25, cmp_mod10) == 25)
+  assert(max_by(15, 22, cmp_mod10) == 15)
+  assert(max_by(12, 22, cmp_mod10) == 22)
+
+  assert(min_by_key(-3, 7, abs_key_i64) == -3)
+  assert(min_by_key(-9, 2, abs_key_i64) == 2)
+  assert(min_by_key(-5, 5, abs_key_i64) == -5)
+
+  assert(max_by_key(-3, 7, abs_key_i64) == 7)
+  assert(max_by_key(-9, 2, abs_key_i64) == -9)
+  assert(max_by_key(-5, 5, abs_key_i64) == 5)
+
+  val w1: str = "cat"
+  val w2: str = "dog"
+  val w3: str = "hi"
+  val w4: str = "world"
+  assert(min_by_key(w1, w2, str_len_key) == "cat")
+  assert(max_by_key(w1, w2, str_len_key) == "dog")
+  assert(min_by_key(w3, w4, str_len_key) == "hi")
+  assert(max_by_key(w3, w4, str_len_key) == "world")
+}
+
+test "UniqueMove tie-breaking and zero-leak ownership transfer" {
+  // min：偏左决胜
+  val min_l1: TaggedBox = make_box(1, 1, 101)
+  val min_r1: TaggedBox = make_box(2, 2, 202)
+  val min_res1: TaggedBox = min(own min_l1, own min_r1)
+  assert(min_res1.tag == 1 && *min_res1.payload == 101)
+
+  val min_l2: TaggedBox = make_box(5, 1, 105)
+  val min_r2: TaggedBox = make_box(3, 2, 203)
+  val min_res2: TaggedBox = min(own min_l2, own min_r2)
+  assert(min_res2.tag == 2 && *min_res2.payload == 203)
+
+  val min_eq_l: TaggedBox = make_box(7, 1, 107)
+  val min_eq_r: TaggedBox = make_box(7, 2, 207)
+  val min_eq_res: TaggedBox = min(own min_eq_l, own min_eq_r)
+  assert(min_eq_res.tag == 1 && *min_eq_res.payload == 107)
+
+  // max：偏右决胜
+  val max_l1: TaggedBox = make_box(1, 1, 111)
+  val max_r1: TaggedBox = make_box(2, 2, 212)
+  val max_res1: TaggedBox = max(own max_l1, own max_r1)
+  assert(max_res1.tag == 2 && *max_res1.payload == 212)
+
+  val max_l2: TaggedBox = make_box(5, 1, 115)
+  val max_r2: TaggedBox = make_box(3, 2, 213)
+  val max_res2: TaggedBox = max(own max_l2, own max_r2)
+  assert(max_res2.tag == 1 && *max_res2.payload == 115)
+
+  val max_eq_l: TaggedBox = make_box(7, 1, 117)
+  val max_eq_r: TaggedBox = make_box(7, 2, 217)
+  val max_eq_res: TaggedBox = max(own max_eq_l, own max_eq_r)
+  assert(max_eq_res.tag == 2 && *max_eq_res.payload == 217)
+
+  // clamp：越界与边界相等语义（边界相等必须返回 v）
+  val cv_lo: TaggedBox = make_box(1, 1, 301)
+  val cmin1: TaggedBox = make_box(5, 2, 302)
+  val cmax1: TaggedBox = make_box(10, 3, 303)
+  val cres1: TaggedBox = clamp(own cv_lo, own cmin1, own cmax1)
+  assert(cres1.tag == 2 && *cres1.payload == 302)
+
+  val cv_hi: TaggedBox = make_box(20, 1, 311)
+  val cmin2: TaggedBox = make_box(5, 2, 312)
+  val cmax2: TaggedBox = make_box(10, 3, 313)
+  val cres2: TaggedBox = clamp(own cv_hi, own cmin2, own cmax2)
+  assert(cres2.tag == 3 && *cres2.payload == 313)
+
+  val cv_in: TaggedBox = make_box(7, 1, 321)
+  val cmin3: TaggedBox = make_box(5, 2, 322)
+  val cmax3: TaggedBox = make_box(10, 3, 323)
+  val cres3: TaggedBox = clamp(own cv_in, own cmin3, own cmax3)
+  assert(cres3.tag == 1 && *cres3.payload == 321)
+
+  val cv_eq_lo: TaggedBox = make_box(5, 1, 331)
+  val cmin4: TaggedBox = make_box(5, 2, 332)
+  val cmax4: TaggedBox = make_box(10, 3, 333)
+  val cres4: TaggedBox = clamp(own cv_eq_lo, own cmin4, own cmax4)
+  assert(cres4.tag == 1 && *cres4.payload == 331)
+
+  val cv_eq_hi: TaggedBox = make_box(10, 1, 341)
+  val cmin5: TaggedBox = make_box(5, 2, 342)
+  val cmax5: TaggedBox = make_box(10, 3, 343)
+  val cres5: TaggedBox = clamp(own cv_eq_hi, own cmin5, own cmax5)
+  assert(cres5.tag == 1 && *cres5.payload == 341)
+
+  val cv_eq_pt: TaggedBox = make_box(8, 1, 351)
+  val cmin6: TaggedBox = make_box(8, 2, 352)
+  val cmax6: TaggedBox = make_box(8, 3, 353)
+  val cres6: TaggedBox = clamp(own cv_eq_pt, own cmin6, own cmax6)
+  assert(cres6.tag == 1 && *cres6.payload == 351)
+
+  // min_by / max_by：偏左与偏右决胜
+  val mb_l1: TaggedBox = make_box(2, 1, 401)
+  val mb_r1: TaggedBox = make_box(9, 2, 402)
+  val mb_res1: TaggedBox = min_by(own mb_l1, own mb_r1, cmp_box_by_key)
+  assert(mb_res1.tag == 1 && *mb_res1.payload == 401)
+
+  val mb_l2: TaggedBox = make_box(9, 1, 411)
+  val mb_r2: TaggedBox = make_box(2, 2, 412)
+  val mb_res2: TaggedBox = min_by(own mb_l2, own mb_r2, cmp_box_by_key)
+  assert(mb_res2.tag == 2 && *mb_res2.payload == 412)
+
+  val mb_eq_l: TaggedBox = make_box(6, 1, 421)
+  val mb_eq_r: TaggedBox = make_box(6, 2, 422)
+  val mb_eq_res: TaggedBox = min_by(own mb_eq_l, own mb_eq_r, cmp_box_by_key)
+  assert(mb_eq_res.tag == 1 && *mb_eq_res.payload == 421)
+
+  val xb_l1: TaggedBox = make_box(2, 1, 501)
+  val xb_r1: TaggedBox = make_box(9, 2, 502)
+  val xb_res1: TaggedBox = max_by(own xb_l1, own xb_r1, cmp_box_by_key)
+  assert(xb_res1.tag == 2 && *xb_res1.payload == 502)
+
+  val xb_l2: TaggedBox = make_box(9, 1, 511)
+  val xb_r2: TaggedBox = make_box(2, 2, 512)
+  val xb_res2: TaggedBox = max_by(own xb_l2, own xb_r2, cmp_box_by_key)
+  assert(xb_res2.tag == 1 && *xb_res2.payload == 511)
+
+  val xb_eq_l: TaggedBox = make_box(6, 1, 521)
+  val xb_eq_r: TaggedBox = make_box(6, 2, 522)
+  val xb_eq_res: TaggedBox = max_by(own xb_eq_l, own xb_eq_r, cmp_box_by_key)
+  assert(xb_eq_res.tag == 2 && *xb_eq_res.payload == 522)
+
+  // min_by_key / max_by_key：偏左与偏右决胜
+  val mk_l1: TaggedBox = make_box(3, 1, 601)
+  val mk_r1: TaggedBox = make_box(8, 2, 602)
+  val mk_res1: TaggedBox = min_by_key(own mk_l1, own mk_r1, box_key)
+  assert(mk_res1.tag == 1 && *mk_res1.payload == 601)
+
+  val mk_l2: TaggedBox = make_box(8, 1, 611)
+  val mk_r2: TaggedBox = make_box(3, 2, 612)
+  val mk_res2: TaggedBox = min_by_key(own mk_l2, own mk_r2, box_key)
+  assert(mk_res2.tag == 2 && *mk_res2.payload == 612)
+
+  val mk_eq_l: TaggedBox = make_box(4, 1, 621)
+  val mk_eq_r: TaggedBox = make_box(4, 2, 622)
+  val mk_eq_res: TaggedBox = min_by_key(own mk_eq_l, own mk_eq_r, box_key)
+  assert(mk_eq_res.tag == 1 && *mk_eq_res.payload == 621)
+
+  val xk_l1: TaggedBox = make_box(3, 1, 701)
+  val xk_r1: TaggedBox = make_box(8, 2, 702)
+  val xk_res1: TaggedBox = max_by_key(own xk_l1, own xk_r1, box_key)
+  assert(xk_res1.tag == 2 && *xk_res1.payload == 702)
+
+  val xk_l2: TaggedBox = make_box(8, 1, 711)
+  val xk_r2: TaggedBox = make_box(3, 2, 712)
+  val xk_res2: TaggedBox = max_by_key(own xk_l2, own xk_r2, box_key)
+  assert(xk_res2.tag == 1 && *xk_res2.payload == 711)
+
+  val xk_eq_l: TaggedBox = make_box(4, 1, 721)
+  val xk_eq_r: TaggedBox = make_box(4, 2, 722)
+  val xk_eq_res: TaggedBox = max_by_key(own xk_eq_l, own xk_eq_r, box_key)
+  assert(xk_eq_res.tag == 2 && *xk_eq_res.payload == 722)
+
+  // Reverse<TaggedBox> 组合 UniqueMove 反转比较与零泄漏移交
+  val rbox_a = Reverse<TaggedBox> { value: make_box(10, 1, 801) }
+  val rbox_b = Reverse<TaggedBox> { value: make_box(20, 2, 802) }
+  assert(rbox_a > rbox_b)
+  val rmin_res: Reverse<TaggedBox> = min(own rbox_a, own rbox_b)
+  assert(rmin_res.value.tag == 2 && *rmin_res.value.payload == 802)
+
+  val rbox_eq_l = Reverse<TaggedBox> { value: make_box(15, 1, 811) }
+  val rbox_eq_r = Reverse<TaggedBox> { value: make_box(15, 2, 812) }
+  val rmax_eq_res: Reverse<TaggedBox> = max(own rbox_eq_l, own rbox_eq_r)
+  assert(rmax_eq_res.value.tag == 2 && *rmax_eq_res.value.payload == 812)
+}
+
+test "then_ordering exhaustive table and then_with lazy short-circuiting" {
+  // then_ordering 3x3 真值表
+  assert(then_ordering(Ordering.Less, Ordering.Less) == Ordering.Less)
+  assert(then_ordering(Ordering.Less, Ordering.Equal) == Ordering.Less)
+  assert(then_ordering(Ordering.Less, Ordering.Greater) == Ordering.Less)
+
+  assert(then_ordering(Ordering.Equal, Ordering.Less) == Ordering.Less)
+  assert(then_ordering(Ordering.Equal, Ordering.Equal) == Ordering.Equal)
+  assert(then_ordering(Ordering.Equal, Ordering.Greater) == Ordering.Greater)
+
+  assert(then_ordering(Ordering.Greater, Ordering.Less) == Ordering.Greater)
+  assert(then_ordering(Ordering.Greater, Ordering.Equal) == Ordering.Greater)
+  assert(then_ordering(Ordering.Greater, Ordering.Greater) == Ordering.Greater)
+
+  // then_with 惰性短路：first 非 Equal 时探针函数绝不可执行
+  assert(then_with(Ordering.Less, must_not_call) == Ordering.Less)
+  assert(then_with(Ordering.Greater, must_not_call) == Ordering.Greater)
+
+  var skipped_calls: i64 = 0
+  val skip_res1: Ordering = then_with(Ordering.Less, fn[mut skipped_calls]() -> Ordering {
+    skipped_calls += 1
+    return Ordering.Greater
+  })
+  val skip_res2: Ordering = then_with(Ordering.Greater, fn[mut skipped_calls]() -> Ordering {
+    skipped_calls += 1
+    return Ordering.Less
+  })
+  assert(skip_res1 == Ordering.Less && skip_res2 == Ordering.Greater)
+  assert(skipped_calls == 0)
+
+  // then_with 当 first == Ordering.Equal 时精确求值一次
+  var eval_calls: i64 = 0
+  val eq_res1: Ordering = then_with(Ordering.Equal, fn[mut eval_calls]() -> Ordering {
+    eval_calls += 1
+    return Ordering.Less
+  })
+  val eq_res2: Ordering = then_with(Ordering.Equal, fn[mut eval_calls]() -> Ordering {
+    eval_calls += 1
+    return Ordering.Equal
+  })
+  val eq_res3: Ordering = then_with(Ordering.Equal, fn[mut eval_calls]() -> Ordering {
+    eval_calls += 1
+    return Ordering.Greater
+  })
+  assert(eq_res1 == Ordering.Less && eq_res2 == Ordering.Equal && eq_res3 == Ordering.Greater)
+  assert(eval_calls == 3)
+
+  // 多字段字典序级联
+  val a1: i64 = 1
+  val b1: i64 = 10
+  val c1: i64 = 100
+  val a2: i64 = 1
+  val b2: i64 = 20
+  val chain1: Ordering = then_with(a1.cmp(a2), fn[b1, b2]() -> Ordering => b1.cmp(b2))
+  assert(chain1 == Ordering.Less)
+
+  val chain2: Ordering = then_with(then_ordering(a1.cmp(a2), b1.cmp(b2)), must_not_call)
+  assert(chain2 == Ordering.Less)
+
+  val c2: i64 = 50
+  val chain3: Ordering = then_with(then_ordering(a1.cmp(a2), b1.cmp(b1)), fn[c1, c2]() -> Ordering => c1.cmp(c2))
+  assert(chain3 == Ordering.Greater)
+}
+```
