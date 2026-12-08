@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261209-c99-3-diff-exit | 已完成 T-20261209-c99-3-diff-exit 第 0 步设计卡并提交（9c89df96），但实测当前 L：交接单 docs/handoff/T- | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P03 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--go | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P04 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediati | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
-| P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 待处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +106,12 @@
 - **做了什么**：完成 C99-3（T-20261209-c99-3-diff-exit）全部编码、门禁接入、规范/台账同步、L2 基准实测与 6 组撤回变异自证（提交 150f9b2f 代码实现 + 0ae04a89 文档收口，自检通过，待独立验收）：(1) 零 verify/ 依赖根治 D407 别名路径头、窄化 TypeNullable 解包、两阶段 gc_guard 升级与 for_unique_iter 只读守卫、ASan 实测捕获的栈闭包显式按值捕获移动 UAF（E0345-P63）、C99CodegenCtx 跨调用 installNameTable 污染（E0114-P16）与 mono 泛型枚举记录变体头误判（E0345-P123），E49 新增 D18–D21 全绿（21/21）；(2) 落地 compiler/tools/c99_diff.ts 并接入常驻门禁 E50，orchestrator.ts verify 50/50 全绿（285.7s，impact_scan 0 预测外变化，regress --catalog 一致），全量准出档 --full --sanitize --fuzz-samples 100 --seed 1031843001 实测 759 runtimeDiffPassed + 92 compileOnlyDriverLimitPassed + 8 exempt + 0 failed（ASan+UBSan+LSan 0 报错、live_allocs==0、5 档裁剪符号 0 残留），fuzz.ts --n 3000 --seed 1031843000 0/0 缺陷；(3) 回填 R03 §3.1（REM-Q1=A）、R08 §2.6 与 P-01 §4.1（D425 Q2=A），更新 P-12/P-04/P-01 及 proposal/README.md 为待独立验收，台账 D407/D425 标已修待独立验收并登记 D431–D434，落盘 L2 基准报告并回填计划 §6.2；(4) 6 组 /tmp 撤回变异（M1a/M1b/M1c/M2/M3/M4，含归一化事件类变异）均精准变红并已清理。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h9m · 测试耗时 4m46s · Token 1.44M（in 1.12M / out 322.7k / think 84.2k / cache 56.35M） · 4 轮
 - **相关产出**：提交 `0ae04a89` · [docs/log/tasks/T-20261209-c99-3-diff-exit.md](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 8：主控预检与全量回归（2026-12-09 03:41:17 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-c99-3-diff-exit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m21s
+- **相关产出**：提交 `d2e83a1b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,8 +119,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h40m（Agent 1h35m + 测试 4m46s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h43m（Agent 1h35m + 测试 8m7s）
 - **累计 Token 与费用**：agy 2.30M · claude 9.24M ($4.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
 - **需你留意的任务事项（共 5 项）**：
