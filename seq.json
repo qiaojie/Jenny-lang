@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 417,
+    "D": 420,
     "T": 21,
     "G": 59,
     "AF": 3,
@@ -987,6 +987,16 @@
       "task": "T-20261208-std-pilot-cmp",
       "at": "2026-12-08T11:39:06.843Z",
       "note": "std.cmp acceptance holdout baseline defects (multi-seg generic call, jenny_test struct+qual path, generic alias assoc call)"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D418",
+        "D419",
+        "D420"
+      ],
+      "task": "T-20261208-c99-p1a-lower",
+      "at": "2026-12-08T12:13:58.980Z"
     }
   ]
 }
