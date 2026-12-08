@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 414,
+    "D": 417,
     "T": 21,
     "G": 59,
     "AF": 3,
@@ -976,6 +976,17 @@
       "task": "T-20261208-std-pilot-cmp",
       "at": "2026-12-08T11:39:04.464Z",
       "note": "std.cmp Pilot SKILL_GAP findings (stale jrt warning + syntax_card Ordering/traits)"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D415",
+        "D416",
+        "D417"
+      ],
+      "task": "T-20261208-std-pilot-cmp",
+      "at": "2026-12-08T11:39:06.843Z",
+      "note": "std.cmp acceptance holdout baseline defects (multi-seg generic call, jenny_test struct+qual path, generic alias assoc call)"
     }
   ]
 }
