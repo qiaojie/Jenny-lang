@@ -776,6 +776,32 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       assertDualPassInt(dir, sharedCache, f, "ok", 1 + 3 + 4 + 5 + 6 + 1 + 2 + 8 + 10 + 11 + 12 + 13, sanFlags);
     });
 
+    test("P1-C + invariant 锁定 lower/mono.ts#refineExpectedNominal（M3b 探针：W<T: i32 | u8> 构造对拍）", () => {
+      const dir = mkdtempSync(join(rootTmp, "p1c_mono_refine_"));
+      const f = join(dir, "case.jn");
+      writeFileSync(
+        f,
+        [
+          "trait Tr { fn t(self) -> bool }",
+          "impl Tr for i32 { fn t(self) -> bool { return self > 0 } }",
+          "impl Tr for u8 { fn t(self) -> bool { return self > 0 } }",
+          "fn need<U: Tr>(u: U) -> bool { return u.t() }",
+          "struct W<T: i32 | u8> {",
+          "  v: T",
+          "  invariant need(self.v)",
+          "}",
+          "fn ok() -> i64 {",
+          "  val a: W<i32> = W { v: 1 }",
+          "  val b: W<u8> = W { v: 2 }",
+          "  return a.v.as<i64>() + b.v.as<i64>()",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      assertDualPassInt(dir, sharedCache, f, "ok", 3, sanFlags);
+    });
+
     // ------------------------------------------------------------------------
     // 5. 切片双 impl 不碰撞（含 M7 杀伤探针）、invariant、字段默认值、DEFERRED_HOSTS
     // ------------------------------------------------------------------------

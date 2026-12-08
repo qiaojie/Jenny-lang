@@ -1545,7 +1545,7 @@ fn main() -> i64 { return inf(1) }
   // -------------------------------------------------------------------------
   // T12：C99-P1a 中立层与 lower 单态化 / 布局闭环端到端回归矩阵（46 项 + 回归锁 + Q1/T20 探针）
   // -------------------------------------------------------------------------
-  runTest("T12 C99-P1a 中立层与 lower 单态化/布局闭环端到端套件（58 项全绿）", () => {
+  runTest("T12 C99-P1a 中立层与 lower 单态化/布局闭环端到端套件（59 项全绿）", () => {
     const summary = runC99P1aLowerTests(true);
     assert.equal(summary.failed, 0, `C99-P1a p1a_lower_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
