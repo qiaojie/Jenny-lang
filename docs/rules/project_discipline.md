@@ -5,8 +5,9 @@
 
 1. **小步快跑，数据说话**：
    * 任何新语法提案或编译器特性修改，优先在 `benchmarks/seed_10/` 上衡量五大指标（**TCR** Token 压缩比、**ECC** 上下文容量、**$\text{Pass}@1 / \text{Heal}@k$**、**SHR** 幻觉率、**HCS** 人类可读性）。
-2. **标准库 (`library/std/`) 分形迭代 Checklist 纪律**：
-   * 推进任何 `library/std/` 子域开发或裁剪时，必须遵循 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 与各子目录 `library/std/<domain>/CHECKLIST.md` 的四阶闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> spindle std-check Verify`），严禁无契约盲写或堆积非正交冗余 API。
+2. **标准库 (`library/std/`) 分形迭代 Checklist 与正式版准出纪律**：
+   * 推进任何 `library/std/` 子域开发或裁剪时，必须遵循 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 与 [`std_production_bar.md`](./std_production_bar.md)（四级成熟度挂牌、人工交互共创冻结 `.jni` → `frozen_jni` 盲写 `.jn`、七条正式版硬红线 `R-Std-1`～`R-Std-7`），严禁无契约盲写、堆积非正交冗余 API 或粉饰 `Stub`/`Prototype` 原型；
+   * **标准库原生全英文纪律（`R-Std-7`）**：为直接支撑对外开源发布，`library/std/` 下所有文档（`CHECKLIST.md`、`.jni` Markdown 正文与表格）、代码注释（`//`、`/* */`）及 `test "..."` 描述必须**直接在主仓库中以地道英文编写**（`Frozen-Blueprint` / `Production` 模块强制零 CJK 字符），免去同步 `public/library/std/` 时的二次人工翻译。
 3. **保持 `MEMORY.md` 实时更新**：
    * 每当完成一个里程碑、拍板一项新的语言设计调整、或跑出一组新的基准实验数据后，Agent 必须主动将关键结论更新至 [`MEMORY.md`](../../MEMORY.md)。
    * MEMORY.md 只记当前有效的结论、工作纪律与环境；完成的里程碑压成一行索引（细节留在 `docs/log/`）；被取代的裁定与过时内容移入 [`docs/memo/`](../memo) 归档，不在 MEMORY.md 中并存新旧两种说法。

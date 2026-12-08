@@ -11,6 +11,7 @@ import {
   armValue,
   shellOf,
   parseTupleFieldIndex,
+  stdMemIntrinsicOf,
 } from "../../core/ast.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
@@ -75,9 +76,8 @@ const callArgTys = (
 export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {
   const c = e.callee;
     if (c.kind === "IdentExpr") {
-      if (c.name === "__jn_mem_swap") return "swap";
-      if (c.name === "__jn_mem_replace") return "replace";
-      if (c.name === "__jn_mem_take") return "take";
+      const intr = stdMemIntrinsicOf(c.name, dc.in.file.pkgId);
+      if (intr !== null) return intr;
       if (c.name === "swap" || c.name === "replace" || c.name === "take") {
       const fn = dc.in.idx.fns.get(identName(c));
       if (fn === undefined || fn.typeParams.length === 1) return c.name;

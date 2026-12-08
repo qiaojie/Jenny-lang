@@ -13,7 +13,7 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
@@ -526,6 +526,7 @@ export class JsGen {
   /** 绑定类型为具体名义类型时记录类型名，供调用点推导候选序号 `__ts_T` */
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
+  private readonly filePkgIds = new Map<string, string>();
   private readonly unsupported: string[] = [];
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
@@ -584,6 +585,7 @@ export class JsGen {
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
     const fileModKeys: Record<string, string> = {};
     for (const inp of inputs) {
+      if (inp.ast.pkgId !== undefined) this.filePkgIds.set(inp.file, inp.ast.pkgId);
       const mk = modKeyIn(inp.ast, modHead);
       if (fileModKeys[inp.file] === undefined || inp.ast.module !== null) {
         fileModKeys[inp.file] = mk;
@@ -5887,7 +5889,7 @@ export class JsGen {
     const isStdMemIdent = (name: "swap" | "replace" | "take"): boolean =>
       c.kind === "IdentExpr" &&
       this.lookup(c.name) === null &&
-      (c.name === `__jn_mem_${name}` ||
+      ((stdMemIntrinsicOf(c.name, this.filePkgIds.get(this.file)) === name && c.declKey === undefined) ||
         (c.name === name && (c.declKey === `std::std.mem:${name}` || !this.fns.has(name))));
     if (
       (isMemPath && c.kind === "FieldExpr" && c.name === "swap") ||

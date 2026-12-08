@@ -6,7 +6,7 @@
 // 读 decl_check 写在 Core 节点上的 `ty`，本模块不自己推。
 // ============================================================================
 
-import { parseTupleFieldIndex } from "../../core/ast.ts";
+import { parseTupleFieldIndex, stdMemIntrinsicOf } from "../../core/ast.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
@@ -826,9 +826,8 @@ function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "tak
     if (joined === "mem.take" || joined === "std.mem.take") return "take";
   }
   if (c.kind === "ident") {
-    if (c.name === "__jn_mem_swap") return "swap";
-    if (c.name === "__jn_mem_replace") return "replace";
-    if (c.name === "__jn_mem_take") return "take";
+    const intr = stdMemIntrinsicOf(c.name, model.pkgId);
+    if (intr !== null) return intr;
     if (c.name === "swap" || c.name === "replace" || c.name === "take") {
       const userSig = model.sigs.get(c.name);
       if (userSig === undefined || userSig.typeParams.length === 1) {

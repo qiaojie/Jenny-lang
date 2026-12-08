@@ -183,6 +183,24 @@ export interface TypeName extends Node {
 /** 单文件（没有 `module` 头）单元的模块键（next/01 §2.2 的 `<main>`） */
 export const MAIN_MODULE_KEY = "<main>";
 
+/** 保留的官方标准库包标识（工具链内置 `library/std/`，由 `module/package.ts` 唯一铸造） */
+export const STD_PKG_ID = "std";
+
+export type StdMemIntrinsicKind = "swap" | "replace" | "take";
+
+/** 识别官方 `std.mem` 专用的内部原语名（`__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take`） */
+export function stdMemIntrinsicName(name: string): StdMemIntrinsicKind | null {
+  if (name === "__jn_mem_swap") return "swap";
+  if (name === "__jn_mem_replace") return "replace";
+  if (name === "__jn_mem_take") return "take";
+  return null;
+}
+
+/** 仅当所在单元属于官方标准库包（`pkgId === STD_PKG_ID`）时，允许按内部原语分派 `__jn_mem_*` */
+export function stdMemIntrinsicOf(name: string, pkgId: string | undefined): StdMemIntrinsicKind | null {
+  return pkgId === STD_PKG_ID ? stdMemIntrinsicName(name) : null;
+}
+
 /** 类型身份键的唯一拼法：`<包级模块键>:<声明名>`。声明名只含字母数字下划线，不含 `:`，所以键可用 `splitDeclKey`（`lastIndexOf(":")`）无损拆开 */
 export function declKeyOf(modKey: string, name: string): string {
   return `${modKey}:${name}`;

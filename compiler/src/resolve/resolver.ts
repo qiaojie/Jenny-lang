@@ -12,7 +12,7 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey, STD_PKG_ID, stdMemIntrinsicName } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
@@ -132,7 +132,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const prelude: Scope = { names: new Map() };
   for (const t of PRELUDE_TYPES) prelude.names.set(t, "type");
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
-  for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
+  if (file.pkgId === STD_PKG_ID) {
+    for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
+  }
   const moduleScope: Scope = { names: new Map() };
   /** 模块级声明与成员导入（名字 → 种类、导入来源、是否来自配对蓝图）：同层重名判定用，单文件与配对共用同一规则 */
   const modDecls = new Map<string, { readonly kind: NameKind; readonly origin: string | undefined; readonly fromBlueprint: boolean }>();
@@ -547,6 +549,16 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     // 管道右侧顶层实参位的 `_` 在去糖时已换成左端值（next/00 §8.1），还留在 Core 里的 `_` 都在非占位位置（台账 D34 ②）
     if (name === "_") {
       diag(E0347, "`_` 只能作管道 `|>` 右侧调用的顶层实参占位，其他位置它不是值", "`_` 要放在 `x |> f(a, _)` 这样的右侧调用实参位；其他位置写具名绑定", span);
+      return;
+    }
+    const stdMem = stdMemIntrinsicName(name);
+    if (stdMem !== null) {
+      diag(
+        E0347,
+        `内部原语 \`${name}\` 仅限官方标准库 \`std\` 内部使用（在当前作用域不可见）`,
+        `请导入标准库公开模块 \`import std.mem\` 并改用 \`mem.${stdMem}(...)\`（或 \`std.mem.${stdMem}(...)\`）。`,
+        span,
+      );
       return;
     }
     diag(E0347, `名字 \`${name}\` 未声明`, FIX_E0347, span);

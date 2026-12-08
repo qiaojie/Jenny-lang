@@ -1719,7 +1719,7 @@ export function buildBorrowCfg(
       }
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, targetPtrBytes: declIdx?.typeQueryContext.targetPtrBytes ?? 8, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, pkgId: file.pkgId, targetPtrBytes: declIdx?.typeQueryContext.targetPtrBytes ?? 8, fns };
 }
 
 /** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */

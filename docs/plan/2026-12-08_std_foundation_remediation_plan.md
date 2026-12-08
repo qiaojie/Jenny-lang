@@ -95,13 +95,14 @@ flowchart LR
 ### 3.1 `Std-Found-1`：《`library/std` 正式版工程准出规范》、`CHECKLIST` 分级与内部原语收紧
 - **目标**：在写任何一行新标准库代码前，先把“什么才算 `Production` 正式版标准库”立成带机械检查锚点的硬规矩，并堵住内部原语泄漏口。
 - **交付内容**：
-  1. **新建 `docs/rules/std_production_bar.md`（并在 [`project_discipline.md`](../rules/project_discipline.md) 挂链）**，锁定正式版 6 条准出红线：
-     - **红线 1（`--unchecked` 擦除安全边界）**：`requires` / `ensures` / `invariant` 仅用于表达调用方纯逻辑前置与调试期数学后置；**凡在 `--unchecked`（Release）擦除后可能引发 C99 原生后端内存越界、非法 UTF-8 切分、未初始化槽位读取或容器结构损坏的边界条件，严禁仅靠 `requires` 防御**，必须在 `.jn` 函数体内编写无条件运行期检查（返回 `T?`、`! Error` 或显式 `panic`/内建越界拦截）；
-     - **红线 2（错误返回三级正交契约）**：单原因可预期无结果/算术溢出统一返 `T?`；多原因外部输入/编解码/宿主失败统一返具名 `! DomainError`；仅调用方违反已声明 API 编程前置时触发不可恢复 `Fault`；
-     - **红线 3（硬件内建原语优先与算法复杂度红线）**：凡已有 `O(1)` 硬件级内建方法（`leading_zeros`、`trailing_zeros`、`count_ones`、`rotate_left`、`swap_bytes`、`checked_*`、`wrapping_*`），严禁用 `O(\log W)` 手写移位循环替代；每个核心算法必须在 `.jni` 标明最坏时间与额外空间复杂度，并在 `std_test` 绑定 `max_allocs`（纯标量/原地算法强制 `max_allocs = 0`）；
-     - **红线 4（零 C 式单态后缀与 `BI1` 双轨正交）**：同类标量/容器运算必须基于类型集（`SignedInt`/`UnsignedInt`/`Int`/`Float`）或泛型 Trait 一次覆盖全族类型，禁止只写 `_i64`/`_isize` 特例；按 [`BI1` 方案 C](../ledger/builtin_inherent_impl.md) 对高影响域同步提供扩展 Trait 点号方法与自由函数；
-     - **红线 5（两级扁平门面与子模块私有封装）**：对外统一两级 `import std.<domain>`（仅 `std.codec.{hex,base64,varint}` 例外）；内部拆分子文件在 `Tapestry.toml` 一律设为 `vis = "pkg"`，由 `<domain>/mod.jni` 以显式花括号 `pub import std.<domain>.<sub>.{...}` 精确重导出；
-     - **红线 6（双后端双字长与变异必杀准出）**：必须同时通过 `jrt` 与 `--backend=c99`（64 位 + `--target-bits=32` + Linux ASan/UBSan/LSan 零泄漏），外部留出探针双端全绿，且 $\ge 5$ 刀关键语义撤回变异 100% 被击杀。
+  1. **新建 `docs/rules/std_production_bar.md`（并在 [`project_discipline.md`](../rules/project_discipline.md) 挂链）**，锁定正式版 7 条准出红线（`R-Std-1` ～ `R-Std-7`）：
+     - **红线 1（`R-Std-1` `--unchecked` 擦除安全边界）**：`requires` / `ensures` / `invariant` 仅用于表达调用方纯逻辑前置与调试期数学后置；**凡在 `--unchecked`（Release）擦除后可能引发 C99 原生后端内存越界、非法 UTF-8 切分、未初始化槽位读取或容器结构损坏的边界条件，严禁仅靠 `requires` 防御**，必须在 `.jn` 函数体内编写无条件运行期检查（返回 `T?`、`! Error` 或显式 `panic`/内建越界拦截）；
+     - **红线 2（`R-Std-2` 错误返回三级正交契约）**：单原因可预期无结果/算术溢出统一返 `T?`；多原因外部输入/编解码/宿主失败统一返具名 `! DomainError`；仅调用方违反已声明 API 编程前置时触发不可恢复 `Fault`；
+     - **红线 3（`R-Std-3` 硬件内建原语优先与算法复杂度红线）**：凡已有 `O(1)` 硬件级内建方法（`leading_zeros`、`trailing_zeros`、`count_ones`、`rotate_left`、`swap_bytes`、`checked_*`、`wrapping_*`），严禁用 `O(\log W)` 手写移位循环替代；每个核心算法必须在 `.jni` 标明最坏时间与额外空间复杂度，并在 `std_test` 绑定 `max_allocs`（纯标量/原地算法强制 `max_allocs = 0`）；
+     - **红线 4（`R-Std-4` 零 C 式单态后缀与 `BI1` 双轨正交）**：同类标量/容器运算必须基于类型集（`SignedInt`/`UnsignedInt`/`Int`/`Float`）或泛型 Trait 一次覆盖全族类型，禁止只写 `_i64`/`_isize` 特例；按 [`BI1` 方案 C](../ledger/builtin_inherent_impl.md) 对高影响域同步提供扩展 Trait 点号方法与自由函数；
+     - **红线 5（`R-Std-5` 两级扁平门面与子模块私有封装）**：对外统一两级 `import std.<domain>`（仅 `std.codec.{hex,base64,varint}` 例外）；内部拆分子文件在 `Tapestry.toml` 一律设为 `vis = "pkg"`，由 `<domain>/mod.jni` 以显式花括号 `pub import std.<domain>.<sub>.{...}` 精确重导出；
+     - **红线 6（`R-Std-6` 双后端双字长与变异必杀准出）**：必须同时通过 `jrt` 与 `--backend=c99`（64 位 + `--target-bits=32` + Linux ASan/UBSan/LSan 零泄漏），外部留出探针双端全绿，且 $\ge 5$ 刀关键语义撤回变异 100% 被击杀；
+     - **红线 7（`R-Std-7` 对外发布全英文文档与注释红线）**：为方便标准库对外开源发布与跨国分发，**`library/std/` 目录下所有 Markdown 文档（`README.md`、`CHECKLIST.md` 等）、`.jni` 蓝图契约正文与表格、`.jni` / `.jn` 代码注释以及 `test "..."` 用例标题必须统一采用地道英文编写（零中日韩 CJK 字符）**；内部研发计划、编译器内部诊断与 `docs/log/` 任务日志仍保持简体中文。
   2. **刷新 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 诚实分级**：
      - 增设“成熟度等级（`Stub` / `Prototype` / `Frozen-Blueprint` / `Production`）”与“双后端 32/64 位门禁”列：将 `io`、`fs`、`net`、`env`、`process` 明确降级为 **`Stub（仅 E0204 效果门禁桩，待 M0.3.1 BG7 替换）`**；将 `mem`、`cmp`、`math`（含 `math.int`）标为 **`Prototype（待按正式版门面与泛型标尺升格）`**。
   3. **收紧 `__jn_mem_*` 内部原语可见性（落实 `BG7` 安全前置）**：
@@ -157,8 +158,9 @@ flowchart LR
 - **交付内容**：
   1. **新增 `C6` 原生 C99 双字长硬门禁**：
      - 在 `std_test` 的 `preflight` 与 `accepting` 阶段，除既有 `jrt` 执行外，强制对目标模块蓝图及 `--holdout` 外部留出探针执行 **`--backend=c99`（64 位）** 与 **`--backend=c99 --target-bits=32`（32 位，环境具备 32 位工具链时必跑，缺失时在 `accepting` 失败关闭或显式报错，绝不静默跳过）**，同时开启 `--strict-handles` 与 `--rt-audit=alloc`（Linux 运行机支持 `--sanitize=address,undefined` 选开档），要求双端通过数、契约违例与零内存存活 100% 一致；
-  2. **升级 `C5`（`JrtProfiler`）为可声明硬预算守卫**：
-     - 支持在 `.jni` 蓝图头部元数据注释（或测试命名约定 / 模块预算表）中声明硬性资源上限：`max_allocs`（例如 `std.cmp` 纯标量测试、`std.math`、`std.hash`、`std.slice.sort_unstable` 强制 `max_allocs = 0`）与规模探针步数倍率上限（例如验证 `ilog2` / `next_power_of_two` 为 $O(1)$ 常数步数，当场拦截 60+ 步移位慢循环！），超标直接判 `C5` 硬门禁失败并把脱敏性能超标诊断回喂编码环自愈。
+  2. **升级 `C5`（`JrtProfiler`）为可声明硬预算守卫与 `R-Std-7` 全英文零 CJK 机械门禁**：
+     - 支持在 `.jni` 蓝图头部元数据注释（或测试命名约定 / 模块预算表）中声明硬性资源上限：`max_allocs`（例如 `std.cmp` 纯标量测试、`std.math`、`std.hash`、`std.slice.sort_unstable` 强制 `max_allocs = 0`）与规模探针步数倍率上限（例如验证 `ilog2` / `next_power_of_two` 为 $O(1)$ 常数步数，当场拦截 60+ 步移位慢循环！），超标直接判 `C5` 硬门禁失败并把脱敏性能超标诊断回喂编码环自愈；
+     - 对正式版受检模块（`library/std/` 目标 `.jni` / `.jn` 及包级文档）增加 **`R-Std-7` 零 CJK 字符静态门禁**，防止编码模型在 `.jn` 注释或断言文本中混入中文。
 
 ### 3.5 `Std-Found-4`：编排器 `frozen_jni` 仅盲写 `.jn` 模式改造与落盘卫生加固
 - **目标**：在代码层彻底封死“编排流水线自动生成或擅改标准库 `.jni` 接口”的路径，把编排器收敛为纯粹的“冻结蓝图 → `.jn` 实现盲写与双后端严苛核验机”。
@@ -175,7 +177,7 @@ flowchart LR
 ### 3.6 `Std-Found-5`：刷新 `jenny-coding` Skill 知识包
 - 在 `Std-Found-2a` / `Std-Found-2b` 合入后，更新 [`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) 与 [`builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)：
   - 增补新下沉的 4 组硬件算术内建（`mul_add` FMA、`round_ties_even`、`widening_mul`/`carrying_add`/`borrowing_sub`、`reverse_bits`、`overflowing_*`）以及类型集泛型（`<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Int>` / `<T: Float>`）中读取 `T.BITS` / `T.MIN` / `T.MAX`、`T.default()`、`(0).as<T>()` 与关联类型扩展 Trait 的标准范式；
-  - 明确写入**标准库实现性能纪律**：凡能用 `leading_zeros` / `trailing_zeros` / `count_ones` / `rotate_left` / `reverse_bits` / `widening_mul` / `mul_add` / `checked_*` / `overflowing_*` $O(1)$ 内建硬件原语表达的运算，严禁手写逐位循环或有精度损失的双次舍入乘加。
+  - 明确写入**标准库实现性能与全英文文档纪律**：① 凡能用 `leading_zeros` / `trailing_zeros` / `count_ones` / `rotate_left` / `reverse_bits` / `widening_mul` / `mul_add` / `checked_*` / `overflowing_*` $O(1)$ 内建硬件原语表达的运算，严禁手写逐位循环或有精度损失的双次舍入乘加；② 编写 `library/std/` 下的 `.jni` 文档与 `.jn` 注释时一律使用英文（遵守 `R-Std-7`）。
 
 ---
 
@@ -185,7 +187,7 @@ flowchart LR
 
 每一个模块域在进入 `.jn` 编码前，必须走完以下 **4 步人工交互冻结闭环**：
 1. **第 1 步（域级全局接口共创）**：在交互会话中把该域全部子文件与门面 `mod.jni` 放在一起整体设计（绝不单文件割裂凑签名），一次性对齐泛型约束、扩展 Trait 点号体验、门面 `pub import` 与 `Tapestry.toml` `vis = "pkg"` 封装；
-2. **第 2 步（正式版六条红线逐项过筛）**：逐函数审查 `--unchecked` 擦除安全边界、$O(1)$ / 最优渐进复杂度预算（写入蓝图契约与 `C5` 预算）、32/64 位 `isize` 边界以及高强度隐藏 `jenny_test`（含 `UniqueMove` 所有权/零泄漏与四象限极值网格）；
+2. **第 2 步（正式版七条红线逐项过筛）**：逐函数审查 `--unchecked` 擦除安全边界、$O(1)$ / 最优渐进复杂度预算（写入蓝图契约与 `C5` 预算）、32/64 位 `isize` 边界、高强度隐藏 `jenny_test`（含 `UniqueMove` 所有权/零泄漏与四象限极值网格）以及全英文文档/注释/测试标题（`R-Std-7` 零 CJK 字符）；
 3. **第 3 步（静态预检 + 负责人拍板）**：配对最小类型桩或既有原型实跑 `jenny check --gc-policy=forbid` 确认 0 错误 0 警告，交负责人审阅拍板；
 4. **第 4 步（蓝图冻结入库）**：将定稿 `.jni`、`Tapestry.toml` 门面可见性与 `CHECKLIST.md`（标为 `Frozen-Blueprint`）先行提交合入 `develop`——自此 `.jni` 成为只读法律契约，再交由 `frozen_jni` 编排批次放手让模型实现 `.jn`。
 
@@ -244,7 +246,7 @@ flowchart LR
 
 按与主线 `C99-P1b` → `C99-3` 零冲突的先后顺序，立即启动前两张并行地基单，紧接排入编译器清障单：
 
-1. **第 1 单（立即可派 · 零编译器后端冲突）：`Std-Found-1`**——起草落盘《`docs/rules/std_production_bar.md`》、刷新 `library/std/CHECKLIST.md` 三级成熟度标签、收紧 `__jn_mem_*` 仅 `STD_PKG_ID` 可见；
+1. **第 1 单（已实施 · 自检通过，待独立验收）：`Std-Found-1`（`T-20261209-std-found-1`）**——已落盘《[`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)》（锁定 `Stub`/`Prototype`/`Frozen-Blueprint`/`Production` 四级成熟度、`R-Std-1`～`R-Std-7` 七条正式版准出红线含全英文零 CJK 纪律与 `frozen_jni` 工作流红线）、已用纯英文刷新 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四级成熟度矩阵、已在前端与 `jrt` 生成层将 `__jn_mem_*` 内部原语收紧为仅 `STD_PKG_ID === "std"` 可见并补齐 `E0347-N46`～`N49`/`P15` 正反例锁死；
 2. **第 2 单（立即可派 · 纯 `tools/orchestrator`）：`Std-Found-4`**——落地编排器 `blueprint_mode: "frozen"`（跳过 `DESIGNING`、强锁 `.jni` 零改动、验收禁退 `DESIGNING`）与 `.jn` 尾随 LF 归一化；（同窗两份前置提案已起草就绪待评审拍板：**[`P-42`（`Std-Found-2b` 硬件算术内建微型提案）](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)** 与 **[`P-06 v2`（字符串与流式格式化修订提案）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)**）
 3. **第 3 单（接 `C99-P1b` 合入后切入）：`Std-Found-2a`**——一次性根治 `D415`、`D416`、`D417`、`D418`、`D421`（三端）及本次预演探出的类型集泛型 3 项缺口（`N1`/`N2`/`N3`）；
 4. **第 4 单（接 `C99-3` 与微型提案拍板后）：`Std-Found-2b`**——将 `emit_builtin.ts` 现有位/受检原语升级为真硬件 `__builtin_*` 指令，并同批落地 `scalars.jni` 4 组不可替代硬件算术原语（`mul_add` / `round_ties_even` / `widening_mul`+`carrying_add`+`borrowing_sub` / `reverse_bits` / `overflowing_*`）；

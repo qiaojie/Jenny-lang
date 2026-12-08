@@ -24,6 +24,7 @@
 | [`design_principles.md`](./design_principles.md) | 设计语言特性、写规范 |
 | [`lessons.md`](./lessons.md) | v2.0 翻车教训；写提案、连续修补时 |
 | [`project_discipline.md`](./project_discipline.md) | 基准实验、标准库、`MEMORY.md`、Markdown 链接、`public/` 同步 |
+| [`std_production_bar.md`](./std_production_bar.md) | 设计/冻结 `library/std/` 蓝图、实现与验收标准库（四级成熟度、七条准出红线与全英文零 CJK 规则） |
 
 ## 2. 东西放哪里
 

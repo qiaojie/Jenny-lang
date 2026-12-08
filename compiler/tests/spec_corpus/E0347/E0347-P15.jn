@@ -1,0 +1,26 @@
+// case: E0347-P15
+// spec: R05 §8.1（Std-Found-1 近邻正例）：用户代码经公开模块 import std.mem 调用 mem.swap/replace/take 零诊断且运行结果正确，同时用户自定义同名函数 __jn_mem_swap 不被内部原语劫持
+// expect: -
+// mode: run
+// milestone: M5
+
+import std.mem
+
+fn __jn_mem_swap(x: i64) -> i64 {
+  return x * 3 + 1
+}
+
+pub fn verify_std_mem_and_user_fn() -> i64 {
+  var a: i64 = 10
+  var b: i64 = 25
+  mem.swap(mut a, mut b)
+  assert(a == 25 && b == 10)
+  val prev: i64 = mem.replace(mut a, 70)
+  assert(prev == 25 && a == 70)
+  var slot: i64? = 8
+  val taken: i64? = mem.take(mut slot)
+  assert(slot == null && (taken ?? 0) == 8)
+  val local_call: i64 = __jn_mem_swap(10)
+  assert(local_call == 31)
+  return a + prev + (taken ?? 0) + local_call
+}

@@ -28,7 +28,7 @@ import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import { makeSpan, type SourceSpan } from "../frontend/span.ts";
 import { E0501, FIX_E0105, parseErrorCode } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
-import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, STD_PKG_ID, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl } from "../core/ast.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
 import { BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { resolveImplTargetType } from "../sema/type_subst.ts";
@@ -62,8 +62,7 @@ export interface PkgDiag {
 
 /** 包实例标识：`""` 无清单单文件模式；`"std"` 工具链内置标准库）；`path:<规范化绝对路径>` 本地路径包（surface/02 §4.3）。只在本文件铸造（`mintPkgId`） */
 export type PkgId = string;
-/** 保留的标准库包标识（用户 2026-11-11 裁定：工具链内置，免在 `[dependencies]` 声明） */
-export const STD_PKG_ID: PkgId = "std";
+export { STD_PKG_ID };
 
 /** 包目录内装载的一个模块单元（同干 .jni 蓝图与 .jn 实现合并为一个模块节点） */
 export interface LoadedModule {
