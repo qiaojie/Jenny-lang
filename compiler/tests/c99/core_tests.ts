@@ -839,7 +839,13 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
     // C09：真实 32 位原生编译与运行（--target-bits=32 / -m32）
     // -----------------------------------------------------------------------
     runCase("C09_true_32bit_native_build_and_run", () => {
-      assert.ok(probeHost32BitSupport(), "当前 Linux 宿主应支持 -m32 32 位原生编译");
+      if (!probeHost32BitSupport()) {
+        if (process.platform === "linux" && process.arch !== "x64") {
+          console.log(`  SKIP C09（当前 Linux ${process.arch} 宿主不支持 -m32 32 位原生编译）`);
+          return;
+        }
+        assert.fail("当前宿主应支持 32 位原生编译（-m32 / i686）");
+      }
       const dir = mkdtempSync(join(rootTmp, "c09-"));
       const jn = join(dir, "bits32.jn");
       writeFileSync(
