@@ -134,7 +134,6 @@ void __jn_stack_restore(uintptr_t mark) {
     g_fstack.used = m;
 }
 
-#ifdef JENNY_RT_TEST_FATAL_TRAP
 static void vm_release(void) {
     if (g_fstack.base == NULL) return;
 #if defined(_WIN32)
@@ -148,14 +147,19 @@ static void vm_release(void) {
     g_fstack.used = 0u;
 }
 
-void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes) {
+void __jn_stack_domain_teardown(void) {
     vm_release();
+}
+
+#ifdef JENNY_RT_TEST_FATAL_TRAP
+void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes) {
+    __jn_stack_domain_teardown();
     g_stack_max_single = max_single_bytes;
     g_stack_max_total = max_total_bytes;
 }
 
 void __jn_stack_shutdown_for_test(void) {
-    vm_release();
+    __jn_stack_domain_teardown();
     g_stack_max_single = JN_STACK_DEFAULT_MAX_SINGLE;
     g_stack_max_total = JN_STACK_DEFAULT_MAX_TOTAL;
 }
@@ -286,7 +290,6 @@ void __jn_stack_restore(uintptr_t mark) {
     }
 }
 
-#ifdef JENNY_RT_TEST_FATAL_TRAP
 static void chunked_shutdown(void) {
     while (g_cstack.cur != NULL) {
         jn_stack_chunk_t* pop = g_cstack.cur;
@@ -298,14 +301,19 @@ static void chunked_shutdown(void) {
     g_cstack.total_allocated = 0u;
 }
 
-void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes) {
+void __jn_stack_domain_teardown(void) {
     chunked_shutdown();
+}
+
+#ifdef JENNY_RT_TEST_FATAL_TRAP
+void __jn_stack_set_limits_for_test(size_t max_single_bytes, size_t max_total_bytes) {
+    __jn_stack_domain_teardown();
     g_stack_max_single = max_single_bytes;
     g_stack_max_total = max_total_bytes;
 }
 
 void __jn_stack_shutdown_for_test(void) {
-    chunked_shutdown();
+    __jn_stack_domain_teardown();
     g_stack_max_single = JN_STACK_DEFAULT_MAX_SINGLE;
     g_stack_max_total = JN_STACK_DEFAULT_MAX_TOTAL;
 }

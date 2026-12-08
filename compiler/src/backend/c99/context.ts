@@ -328,7 +328,7 @@ export interface FrameSlotRecord {
   readonly layout: CLayoutDesc | null;
   readonly dropAction: DropActionKind;
   readonly customDropFn?: string;
-  readonly scopeDepth: number;
+  scopeDepth: number;
   readonly isTemp: boolean;
   /** MODE == 3 对应直接影子帧槽索引（词法作用域退出时按 RT-Vol.4 §5“先 drop 再摘除”同步置 NULL） */
   gcShadowSlotIdx?: number | null;
@@ -384,10 +384,11 @@ export interface ErrorVariantMeta {
   readonly declaredMessage: string | null;
   readonly isBuiltin: boolean;
   readonly hasNode: boolean;
-  readonly scalarFields: readonly { readonly name: string; readonly ty: TypeExpr; readonly cType: string }[];
-  readonly stringFields: readonly { readonly name: string; readonly ty: TypeExpr }[];
+  readonly scalarFields: readonly { readonly name: string; readonly ty: TypeExpr; readonly cType: string; readonly defaultExpr: Expr | null }[];
+  readonly stringFields: readonly { readonly name: string; readonly ty: TypeExpr; readonly defaultExpr: Expr | null }[];
   readonly hasParent: boolean;
   readonly parentFieldName: string | null;
+  readonly parentDefaultExpr: Expr | null;
   readonly tupleFields: readonly { readonly index: number; readonly ty: TypeExpr; readonly cType: string; readonly isString: boolean }[];
   readonly nodeStructName: string | null;
   readonly dropPayloadFnName: string | null;
@@ -1324,6 +1325,7 @@ export class C99CodegenCtx {
           stringFields: [],
           hasParent: false,
           parentFieldName: null,
+          parentDefaultExpr: null,
           tupleFields: [],
           nodeStructName: null,
           dropPayloadFnName: null,
@@ -1351,11 +1353,12 @@ export class C99CodegenCtx {
 
       for (const v of decl.variants) {
         const code = computeTypeId64(normTypeKey, v.name);
-        const scalarFields: { name: string; ty: TypeExpr; cType: string }[] = [];
-        const stringFields: { name: string; ty: TypeExpr }[] = [];
+        const scalarFields: { name: string; ty: TypeExpr; cType: string; defaultExpr: Expr | null }[] = [];
+        const stringFields: { name: string; ty: TypeExpr; defaultExpr: Expr | null }[] = [];
         const tupleFields: { index: number; ty: TypeExpr; cType: string; isString: boolean }[] = [];
         let hasParent = false;
         let parentFieldName: string | null = null;
+        let parentDefaultExpr: Expr | null = null;
         let hasNode = false;
 
         if (v.recordPayload !== null) {
@@ -1365,13 +1368,14 @@ export class C99CodegenCtx {
             if (rf.name === "parent" && (fn === "AnyError" || this.errors.has(fn) || BUILTIN_ERRORS_ALL.some((be) => be.name === fn))) {
               hasParent = true;
               parentFieldName = rf.name;
+              parentDefaultExpr = rf.default;
               hasNode = true;
             } else if (fn === "String" || fn === "literal") {
-              stringFields.push({ name: rf.name, ty: ft });
+              stringFields.push({ name: rf.name, ty: ft, defaultExpr: rf.default });
               hasNode = true;
             } else {
               const desc = this.layoutRegistry.lower(ft);
-              scalarFields.push({ name: rf.name, ty: ft, cType: desc.cTypeName });
+              scalarFields.push({ name: rf.name, ty: ft, cType: desc.cTypeName, defaultExpr: rf.default });
             }
           }
           // 标量字段总宽超 8B 或有多字段带字符串时走节点；纯标量 <= 8B 也可用直接打包或小结构体位拷
@@ -1409,6 +1413,7 @@ export class C99CodegenCtx {
           stringFields,
           hasParent,
           parentFieldName,
+          parentDefaultExpr,
           tupleFields,
           nodeStructName: hasNode ? `jn_errnode_${slug}_t` : null,
           dropPayloadFnName: hasNode ? `__jn_errdrop_${slug}` : null,
@@ -1440,6 +1445,7 @@ export class C99CodegenCtx {
           stringFields: [],
           hasParent: false,
           parentFieldName: null,
+          parentDefaultExpr: null,
           tupleFields: [],
           nodeStructName: null,
           dropPayloadFnName: null,

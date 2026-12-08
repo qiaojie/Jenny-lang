@@ -175,6 +175,7 @@ export {
   analyzeBuildCfg,
   buildErrorRegistry,
   collectMonoProgram,
+  inferFnValueTypeArgs,
   renderBuildCfgHeader,
   type AutoDerivedTrait,
   type BuildCfgMacros,

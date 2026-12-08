@@ -4,6 +4,9 @@
 #endif
 
 #include "rt_core.h"
+#if JENNY_RT_ENABLE_FRAME_STACK
+#  include "rt_stack.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -184,6 +187,9 @@ void __jn_domain_reset_for_next_test(bool strict_handles, bool strict_gc_cycles)
     g_domain.minor_count = 0u;
     g_domain.last_minor_code = (jn_fault_code_t)0;
     memset(&g_domain.last_fault, 0, sizeof(g_domain.last_fault));
+#if JENNY_RT_ENABLE_FRAME_STACK
+    __jn_stack_domain_teardown();
+#endif
 }
 
 JN_NORETURN void __jn_fault_fatal(jn_fault_code_t code, const char* detail, const char* site) {

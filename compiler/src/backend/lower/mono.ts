@@ -296,6 +296,84 @@ function assertConcreteType(
 }
 
 /**
+ * 从具名函数声明签名与具体化的 `TypeFn` 期望类型结构合一反推泛型实参（供 mono.ts 与 c99/emit_expr.ts 共用唯一真值）。
+ * 若存在未绑定形参则返回 null（调用方按失败关闭处置）。
+ */
+export function inferFnValueTypeArgs(
+  fnDecl: FnDecl,
+  fnTy: Extract<TypeExpr, { kind: "TypeFn" }>,
+): TypeExpr[] | null {
+  if (fnDecl.typeParams.length === 0) return [];
+  if (fnDecl.params.length !== fnTy.params.length) return null;
+  const tpSet = new Set(fnDecl.typeParams.map((tp) => tp.name));
+  const bound = new Map<string, TypeExpr>();
+  const unify = (pat: TypeExpr | null, act: TypeExpr | null): void => {
+    if (pat === null || act === null) return;
+    if (pat.kind === "TypeName" && pat.path.length === 1 && lastTypeArgs(pat).length === 0 && tpSet.has(pat.path[0]!)) {
+      // 禁止把未实例化的自身泛型形参（如直接调用的未特化 callee.ty）自绑定回自身
+      if (
+        act.kind === "TypeName" &&
+        act.path.length === 1 &&
+        lastTypeArgs(act).length === 0 &&
+        act.declKey === undefined &&
+        tpSet.has(act.path[0]!)
+      ) {
+        return;
+      }
+      if (!bound.has(pat.path[0]!)) bound.set(pat.path[0]!, act);
+      return;
+    }
+    if (pat.kind !== act.kind) return;
+    switch (pat.kind) {
+      case "TypeName": {
+        const pa = lastTypeArgs(pat);
+        const aa = lastTypeArgs(act as Extract<TypeExpr, { kind: "TypeName" }>);
+        const n = Math.min(pa.length, aa.length);
+        for (let i = 0; i < n; i += 1) unify(pa[i]!, aa[i]!);
+        return;
+      }
+      case "TypeRef":
+      case "TypeNullable":
+        unify(pat.inner, (act as typeof pat).inner);
+        return;
+      case "TypeArray":
+      case "TypeSlice":
+        unify(pat.elem, (act as typeof pat).elem);
+        return;
+      case "TypeTuple": {
+        const ai = (act as Extract<TypeExpr, { kind: "TypeTuple" }>).items;
+        const n = Math.min(pat.items.length, ai.length);
+        for (let i = 0; i < n; i += 1) unify(pat.items[i]!, ai[i]!);
+        return;
+      }
+      case "TypeFn": {
+        const af = act as Extract<TypeExpr, { kind: "TypeFn" }>;
+        const n = Math.min(pat.params.length, af.params.length);
+        for (let i = 0; i < n; i += 1) unify(pat.params[i]!, af.params[i]!);
+        unify(pat.ret.type, af.ret.type);
+        return;
+      }
+      case "TypeResult":
+        unify(pat.ok, (act as Extract<TypeExpr, { kind: "TypeResult" }>).ok);
+        return;
+      default:
+        return;
+    }
+  };
+  for (let i = 0; i < fnDecl.params.length; i += 1) {
+    unify(fnDecl.params[i]!.type, fnTy.params[i]!);
+  }
+  unify(fnDecl.ret?.type ?? null, fnTy.ret.type);
+  const out: TypeExpr[] = [];
+  for (const tp of fnDecl.typeParams) {
+    const v = bound.get(tp.name);
+    if (v === undefined) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+/**
  * 迭代工作表单态化收集器（C99-Q1=A 全量静态单态化闭环）。
  */
 export function collectMonoProgram(input: MonoInput): MonoProgram {
@@ -1232,12 +1310,17 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
 
       case "IdentExpr": {
         if (e.name === "jenny_rt_thread_enter") hasThreadEnter = true;
-        // 函数名作为一等值传递（只认前端身份键 declKey，不回落裸名）
+        // 函数名作为一等值传递（只认前端身份键 declKey，不回落裸名；缺 dictArgs 时经 inferFnValueTypeArgs 反推）
         if (e.declKey !== undefined) {
           const valFn = fnDecls.get(unameOfKey(e.declKey));
-          if (valFn !== undefined && valFn.body !== null && e.ty?.kind === "TypeFn") {
+          const concreteFnTy = e.ty !== undefined ? subTy(e.ty) : null;
+          if (valFn !== undefined && valFn.body !== null && concreteFnTy?.kind === "TypeFn") {
             const rawArgs = e.inst?.call?.dictArgs ?? [];
-            const subArgs = rawArgs.map(subTy);
+            let subArgs: readonly TypeExpr[] = rawArgs.map(subTy);
+            if (valFn.typeParams.length !== subArgs.length) {
+              const inferred = inferFnValueTypeArgs(valFn, concreteFnTy);
+              if (inferred !== null) subArgs = inferred;
+            }
             if (valFn.typeParams.length === subArgs.length) {
               enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
             }
@@ -1311,7 +1394,30 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         recordTypeInstance(subTy(e.targetType), new Set());
         return;
 
-      case "FieldExpr":
+      case "FieldExpr": {
+        // 模块限定具名函数作为一等函数值（如 mod.gid，step0_notes P0-7 补触点）
+        if (e.declKey !== undefined) {
+          const valFn = fnDecls.get(unameOfKey(e.declKey));
+          const concreteFnTy = e.ty !== undefined ? subTy(e.ty) : null;
+          if (valFn !== undefined && valFn.body !== null && concreteFnTy?.kind === "TypeFn") {
+            const rawArgs = e.inst?.call?.dictArgs ?? [];
+            let subArgs: readonly TypeExpr[] = rawArgs.map(subTy);
+            if (valFn.typeParams.length !== subArgs.length) {
+              const inferred = inferFnValueTypeArgs(valFn, concreteFnTy);
+              if (inferred !== null) subArgs = inferred;
+            }
+            if (valFn.typeParams.length === subArgs.length) {
+              enqueueFn(valFn, subArgs, item.depth + 1, item.chain);
+            }
+            return;
+          }
+        }
+        scanExpr(e.target, item);
+        if (e.target.kind === "IdentExpr" && errorDecls.has(e.target.name)) {
+          reachableErrors.add(e.target.name);
+        }
+        return;
+      }
       case "OptChainExpr": {
         scanExpr(e.target, item);
         if (e.target.kind === "IdentExpr" && errorDecls.has(e.target.name)) {
@@ -1331,7 +1437,22 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
       }
 
       case "CallExpr": {
-        scanExpr(e.callee, item);
+        // 若 callee 是直接具名自由函数或模块限定自由函数，下方分支已按 e.inst.call.dictArgs 精确单态化，
+        // 不再把未特化的 callee 节点当作独立一等函数值扫描，避免误入队未绑定泛型形参的半单态实例。
+        const curModKeyForCall = item.decl.kind === "FnDecl" ? (fnModKeys.get(item.decl) ?? headKey) : headKey;
+        const isDirectNamedFnCallee =
+          (e.callee.kind === "IdentExpr" &&
+            fnDecls.has(
+              e.callee.declKey !== undefined
+                ? unameOfKey(e.callee.declKey)
+                : unameOfKey(declKeyOfDecl(curModKeyForCall, e.callee.name)),
+            )) ||
+          (e.callee.kind === "FieldExpr" &&
+            e.callee.declKey !== undefined &&
+            fnDecls.has(unameOfKey(e.callee.declKey)));
+        if (!isDirectNamedFnCallee) {
+          scanExpr(e.callee, item);
+        }
         for (const a of e.args) scanExpr(a.value, item);
 
         // 检测外部线程接入钩子
@@ -1484,6 +1605,63 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         }
         if (e.init.kind === "FieldInits") {
           for (const fi of e.init.items) scanExpr(fi.value, item);
+          // 扫描结构体 / 枚举记录变体 / 错误记录变体中被省略字段的默认表达式（含副作用函数调用可达性）
+          if (e.head.kind === "RecordHead") {
+            const provided = new Set(e.init.items.map((fi) => fi.name));
+            const resConcrete = e.ty !== undefined ? subTy(e.ty) : null;
+            const targetName = resConcrete?.kind === "TypeName" ? nomName(resConcrete) : nomName(e.head.type);
+            const targetArgs = resConcrete?.kind === "TypeName" ? lastTypeArgs(resConcrete) : [];
+            const stDecl = input.query.structs.get(targetName);
+            if (stDecl !== undefined) {
+              const defEnv = new Map<string, TypeExpr>();
+              stDecl.typeParams.forEach((tp, i) => {
+                if (targetArgs[i] !== undefined) defEnv.set(tp.name, targetArgs[i]!);
+              });
+              const defItem: WorkItem = { ...item, typeEnv: defEnv, selfType: null };
+              for (const m of stDecl.members) {
+                if (m.kind === "FieldDecl" && !provided.has(m.name) && m.default !== null) {
+                  scanExpr(m.default, defItem);
+                }
+              }
+            }
+            const enDecl = input.query.enums.get(targetName);
+            if (enDecl !== undefined && e.head.type.path.length >= 2) {
+              const vName = e.head.type.path[e.head.type.path.length - 1]!;
+              const vDecl = enDecl.variants.find((v) => v.name === vName);
+              if (vDecl !== undefined && vDecl.recordPayload !== null) {
+                const defEnv = new Map<string, TypeExpr>();
+                enDecl.typeParams.forEach((tp, i) => {
+                  if (targetArgs[i] !== undefined) defEnv.set(tp.name, targetArgs[i]!);
+                });
+                const defItem: WorkItem = { ...item, typeEnv: defEnv, selfType: null };
+                for (const rf of vDecl.recordPayload) {
+                  if (!provided.has(rf.name) && rf.default !== null) {
+                    scanExpr(rf.default, defItem);
+                  }
+                }
+              }
+            }
+            const errOwnerName =
+              errorDecls.has(targetName)
+                ? targetName
+                : e.head.type.path.length >= 2 && errorDecls.has(e.head.type.path[e.head.type.path.length - 2]!)
+                  ? e.head.type.path[e.head.type.path.length - 2]!
+                  : null;
+            if (errOwnerName !== null && e.head.type.path.length >= 2) {
+              reachableErrors.add(errOwnerName);
+              const errEntry = errorDecls.get(errOwnerName)!;
+              const vName = e.head.type.path[e.head.type.path.length - 1]!;
+              const vDecl = errEntry.decl.variants.find((v) => v.name === vName);
+              if (vDecl !== undefined && vDecl.recordPayload !== null) {
+                const defItem: WorkItem = { ...item, typeEnv: new Map(), selfType: null };
+                for (const rf of vDecl.recordPayload) {
+                  if (!provided.has(rf.name) && rf.default !== null) {
+                    scanExpr(rf.default, defItem);
+                  }
+                }
+              }
+            }
+          }
         } else if (e.init.kind === "PosInits") {
           for (const it of e.init.items) scanExpr(it, item);
         } else {

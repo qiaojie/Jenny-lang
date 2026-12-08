@@ -2,8 +2,15 @@
   "schema_version": 1,
   "batch_id": "B-20261208-c99-p0-safety",
   "seed_range": [
-    503448000,
-    503449000
+    401483000,
+    401484000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 401483000,
+      "task_id": "T-20261208-c99-p0-safety",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-08T09:00:00.000Z"
+    }
+  ]
 }

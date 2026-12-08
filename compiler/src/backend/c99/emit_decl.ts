@@ -1280,6 +1280,14 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
           body.push(`    default: return true;`);
           body.push(`  }`);
         }
+      } else if (n === "Range" || n === "RangeInclusive") {
+        const elemTy = lastTypeArgs(ty)[0];
+        if (elemTy !== undefined) {
+          const ee = ensureEqFn(ctx, elemTy);
+          body.push(`  return ${ee}(&a->start, &b->start) && ${ee}(&a->end, &b->end);`);
+        } else {
+          body.push(`  return memcmp(a, b, sizeof(${desc.cTypeName})) == 0;`);
+        }
       } else {
         body.push(`  return memcmp(a, b, sizeof(${desc.cTypeName})) == 0;`);
       }
@@ -1384,8 +1392,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     }
 
     default:
-      body.push(`  return false;`);
-      break;
+      throw new C99CodegenError("EQ_TYPE_UNSUPPORTED", `类型 \`${ty.kind}\` 未实现 Eq，拒绝生成静默 false 比较（设计卡 FC-9）`, ty.span);
   }
 
   body.push(`}`);
@@ -1499,8 +1506,25 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         body.push(`  }`);
       }
     } else {
-      body.push(`  return 1u;`);
+      throw new C99CodegenError("ORD_TYPE_UNSUPPORTED", `类型 \`${n}\` 未实现 Ord，拒绝生成静默 Equal 比较（设计卡 FC-9）`, ty.span);
     }
+  } else if (ty.kind === "TypeArray") {
+    const n = desc.arrayLen ?? 0;
+    const ed = ctx.lowerLayout(ty.elem);
+    const eo = ensureOrdFn(ctx, ty.elem);
+    if (!desc.isZst && !ed.isZst && n > 0) {
+      body.push(`  for (size_t i = 0u; i < (size_t)${n}u; i++) { uint8_t __c = ${eo}(&a->items[i], &b->items[i]); if (__c != 1u) return __c; }`);
+    }
+    body.push(`  return 1u;`);
+  } else if (ty.kind === "TypeSlice") {
+    const ed = ctx.lowerLayout(ty.elem);
+    const eo = ensureOrdFn(ctx, ty.elem);
+    body.push(`  size_t __na = (size_t)a->meta, __nb = (size_t)b->meta;`);
+    body.push(`  size_t __n = __na < __nb ? __na : __nb;`);
+    if (!ed.isZst) {
+      body.push(`  for (size_t i = 0u; i < __n; i++) { uint8_t __c = ${eo}(&((const ${ed.cTypeName}*)a->data)[i], &((const ${ed.cTypeName}*)b->data)[i]); if (__c != 1u) return __c; }`);
+    }
+    body.push(`  return __na < __nb ? 0u : (__na > __nb ? 2u : 1u);`);
   } else if (ty.kind === "TypeTuple") {
     ty.items.forEach((it, idx) => {
       const cf = desc.fields?.find((f) => f.declIndex === idx);
@@ -1511,7 +1535,7 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     });
     body.push(`  return 1u;`);
   } else {
-    body.push(`  return 1u;`);
+    throw new C99CodegenError("ORD_TYPE_UNSUPPORTED", `类型 \`${ty.kind}\` 未实现 Ord，拒绝生成静默 Equal 比较（设计卡 FC-9）`, ty.span);
   }
 
   body.push(`}`);

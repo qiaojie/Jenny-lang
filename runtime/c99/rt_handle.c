@@ -536,21 +536,25 @@ void __jn_handle_table_destroy(const char* site) {
     }
 }
 
+static void rcheck_release_meta(void);
+
 void __jn_handle_table_release_meta(void) {
-    if (g_htab.skipped_live_guards > 0u) return;
-    if (g_htab.entries != NULL) {
-        __jn_free_at(g_htab.entries, (size_t)g_htab.cap * sizeof(jn_handle_entry_t), _Alignof(jn_handle_entry_t), "rt_handle:entries");
-        g_htab.entries = NULL;
+    if (g_htab.skipped_live_guards == 0u) {
+        if (g_htab.entries != NULL) {
+            __jn_free_at(g_htab.entries, (size_t)g_htab.cap * sizeof(jn_handle_entry_t), _Alignof(jn_handle_entry_t), "rt_handle:entries");
+            g_htab.entries = NULL;
+        }
+        if (g_htab.free_q != NULL) {
+            __jn_free_at(g_htab.free_q, (size_t)g_htab.free_cap * sizeof(uint32_t), _Alignof(uint32_t), "rt_handle:free_q");
+            g_htab.free_q = NULL;
+        }
+        g_htab.len = 0u;
+        g_htab.cap = 0u;
+        g_htab.free_head = 0u;
+        g_htab.free_count = 0u;
+        g_htab.free_cap = 0u;
     }
-    if (g_htab.free_q != NULL) {
-        __jn_free_at(g_htab.free_q, (size_t)g_htab.free_cap * sizeof(uint32_t), _Alignof(uint32_t), "rt_handle:free_q");
-        g_htab.free_q = NULL;
-    }
-    g_htab.len = 0u;
-    g_htab.cap = 0u;
-    g_htab.free_head = 0u;
-    g_htab.free_count = 0u;
-    g_htab.free_cap = 0u;
+    rcheck_release_meta();
 }
 
 /* ============================================================================
@@ -594,6 +598,22 @@ static jn_rcheck_table_t g_rcheck = {
     .borrow_read_cap = JN_HANDLE_BORROW_READ_MAX,
     .max_index_cap = JN_GUARD_MAX_INDEX_HARD,
 };
+
+static void rcheck_release_meta(void) {
+    if (g_rcheck.active_entries > 0u) return;
+    if (g_rcheck.slots != NULL) {
+        __jn_free_at(g_rcheck.slots, (size_t)g_rcheck.slot_cap * sizeof(jn_rcheck_slot_t), _Alignof(jn_rcheck_slot_t), "rt_handle:rcheck_slots");
+        g_rcheck.slots = NULL;
+    }
+    if (g_rcheck.buckets != NULL) {
+        __jn_free_at(g_rcheck.buckets, (size_t)g_rcheck.bucket_cap * sizeof(jn_rcheck_bucket_t), _Alignof(jn_rcheck_bucket_t), "rt_handle:rcheck_buckets");
+        g_rcheck.buckets = NULL;
+    }
+    g_rcheck.slot_len = 0u;
+    g_rcheck.slot_cap = 0u;
+    g_rcheck.free_head = JN_IDX_NONE;
+    g_rcheck.bucket_cap = 0u;
+}
 
 static inline uint32_t rcheck_hash(uintptr_t addr) {
     uint64_t x = (uint64_t)addr;
