@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 4/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -115,6 +115,12 @@
 - **做了什么**：这一单把 C99 后端在关联类型、常量泛型、泛型结构体字面量、切片虚表、invariant 和用户同名 ThreadLocal 上的 46 处编不过的问题都修通了。我另外写的 9 组刁钻测试在新代码上全部通过，基线上全部失败，也没发现内存或类型安全问题。退回只因为一处漏测：把单态化阶段按上下文定泛型实参的那段逻辑删掉，现有 58 项测试仍然全绿，可我写的探针 H09 会因此编不过，说明这段逻辑有用却没被测试锁住。实施方只需补一条测试，再做一次撤回验证，代码不用改。另外顺手发现 3 个和本单无关、基线就有的老问题，已登记台账 D418–D420。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 28m49s · 测试耗时 1m27s · Token 15.10M（in 160 / out 57.9k / think 18.1k / cache 14.78M） · $6.23 · 81 轮
 - **相关产出**：提交 `528ce7da` · [docs/tests/2026-12-08_c99_p1a_lower_acceptance.md](../../../tests/2026-12-08_c99_p1a_lower_acceptance.md) · [docs/tests/2026-12-08_c99_p1a_lower_probes/README.md](../../../tests/2026-12-08_c99_p1a_lower_probes/README.md)（共 29 个探针文件） · [docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-08 21:31:28 +09:00）
+
+- **做了什么**：已按返工清单补齐第 59 条常驻回归单测，专门锁住单态化阶段的期望类型落定逻辑，并在独立临时副本上做 M3b 撤回变异实证确认仅新用例精准变红后彻底清理副本。全套测试与主控统检已重跑并全部通过（49/49 回归与 59/59 本单矩阵全绿、影响面零预测外变化），未改动任何编译器实现源码，已更新任务日志与交接单返工汇总待复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m58s · 测试耗时 9m59s · Token 464.8k（in 454.5k / out 10.2k / think 2.1k / cache 4.28M） · 4 轮
+- **相关产出**：提交 `81c87ae2` · [docs/log/tasks/T-20261208-c99-p1a-lower.md](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -122,16 +128,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h58m（Agent 1h39m + 测试 18m53s）
-- **累计 Token 与费用**：agy 1.99M · claude 20.03M ($9.33)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h12m（Agent 1h43m + 测试 28m52s）
+- **累计 Token 与费用**：agy 2.45M · claude 20.03M ($9.33)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 按决策单 Q1 选项 A 新登记台账 D414 与临时措施 T21（evalLayout 顶部对未归约具体关联投影返回 null，使 verify 对 sizeof/alignof<Holder.Item>() 临时报 E0340 以阻断 jrt 静默算错，全语料 0 命中，已写入三条 Holder.Item 探针，待后续专单接入投影归约后放行并退役 T21）。
   - 沿用第 0 步登记的台账 D412（中立层新增确定性整型常量求值器后与 verify/ctfe.ts、backend/js#evalConstExpr 三份并存，待 M0.2.3 后统一收敛）与 D413 + T20（聚合字段内栈 dyn 视图布局由 allowStackDynInAggregate 隔离，verify E0340 与顶层 TypeDyn 拒绝零变化，待用户裁定 D413 后退役 T20）。
   - 顺手同源修复 3 处第 0 步发现的伴生根因及 1 处实测发现的调用实参下推缺口：配对 .jni/.jn assocBindings 重复入表、sema/predicates.ts 裸名防环对 W<W<u8>> 假环、emitConstructExpr 发射 invariant 未切换类型环境，以及三类函数调用实参补齐 expectedParamTy 下推。
   - findVTable 修正为严格按 ${cKey}=>${traitKey} 唯一键查找并移除旧 typeId 模糊兜底，全套 E49 与 49/49 回归零回归且 M7 撤回变异直接击杀。
   - 按核对口径提醒：verify/decl_check/context.ts:651 与 unprovable.ts 仍按裸名查 DEFERRED_HOSTS（本单严守 verify/ 零修改红线未动）；mut []T -> []T 只读方法/虚表回退与其余 C99 缺口留待 C99-P1b；E0106-P3/P29 直接全绿跑通未触发 P1-F 外渗。
+  - 本轮返工零实现改动，仅新增锁定 lower/mono.ts#refineExpectedNominal 的常驻单测（p1a_lower_tests 59/59）并补齐 M3b 撤回变异自证（总计 9/9 组撤回变异全红）；沿用首轮已登记的 D412/D413/D414/T20/T21 与批次 fuzz 种子 506308000。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测发现首轮没验出的新偏差（R1⑤ 守卫会改变 verify），这本身只是工程补正，但又牵涉是否扩大报错范围，既不能再退 MINOR_FIX，也不能写进 step0_notes，只能合并成 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
