@@ -4,7 +4,7 @@
 - **上位计划**：[`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md)（`M0.2.3` 与 `v0.2` 正式准出）
 - **权威输入**：
   - 两轮评审定稿问题报告：[`docs/tests/2026-12-08_c99_3_full_diff_problem_analysis.md`](../tests/2026-12-08_c99_3_full_diff_problem_analysis.md)（v2.0，含 `agy-design` 附录 A 与 `claude-acceptance` 附录 B 全量实证）
-  - 现行零债规范卷：[`R01`–`R17`](../design/specs/README.md)（尤其 [`R01 §6.2`](../design/specs/reference/01_syntax_and_lexical.md)、[`R03`](../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)
+  - 现行零债规范卷：[`R01`–`R17`](../design/specs/README.md)（尤其 [`R01 §6.2`](../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)
   - 编译器架构与避坑纪律：[`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)、[`implementation_sop.md`](../rules/implementation_sop.md)、[`acceptance_sop.md`](../rules/acceptance_sop.md)
 
 ---
