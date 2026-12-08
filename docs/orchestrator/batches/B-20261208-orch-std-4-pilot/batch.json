@@ -1,0 +1,80 @@
+{
+  "batch_id": "B-20261208-orch-std-4-pilot",
+  "workflow": "std_factory",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "design_cli": "agy",
+    "design_agent_id": "agy-design",
+    "design_model": "gemini-4-neon-high",
+    "design_timeout_sec": 3600,
+    "impl_cli": "claude",
+    "impl_agent_id": "claude-code",
+    "impl_model": "haiku-low",
+    "prefix_tier": "full_skill",
+    "impl_timeout_sec": 900,
+    "max_compile_heal_rounds": 3,
+    "max_blind_heal_rounds": 1,
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "std_test_cmd": "node tools/std_test.ts {target_module} --stage {stage}",
+    "accept_cli": "agy",
+    "accept_agent_id": "agy-acceptance",
+    "accept_model": "gemini-4-neon-high",
+    "accept_timeout_sec": 3600,
+    "impl_matrix": [
+      {
+        "label": "claude-haiku-card",
+        "cli": "claude",
+        "model": "haiku-low",
+        "prefix_tier": "syntax_card",
+        "max_compile_heal_rounds": 3,
+        "max_blind_heal_rounds": 1,
+        "timeout_sec": 900
+      },
+      {
+        "label": "agy-flash-full",
+        "cli": "agy",
+        "model": "gemini-4-hydrogen-medium",
+        "prefix_tier": "full_skill",
+        "max_compile_heal_rounds": 3,
+        "max_blind_heal_rounds": 1,
+        "timeout_sec": 900
+      },
+      {
+        "label": "agy-flash-card",
+        "cli": "agy",
+        "model": "gemini-4-hydrogen-medium",
+        "prefix_tier": "syntax_card",
+        "max_compile_heal_rounds": 3,
+        "max_blind_heal_rounds": 1,
+        "timeout_sec": 900
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "T-20261208-std-pilot-cmp",
+      "title": "Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测",
+      "handoff_path": "docs/handoff/T-20261208-std-pilot-cmp.md",
+      "target_module": "library/std/cmp/mod",
+      "confirm_blueprint": false,
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261208-std-pilot-math-int",
+      "title": "Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测",
+      "handoff_path": "docs/handoff/T-20261208-std-pilot-math-int.md",
+      "target_module": "library/std/math/int",
+      "confirm_blueprint": false,
+      "step0_required": false,
+      "depends_on": [
+        "T-20261208-std-pilot-cmp"
+      ]
+    }
+  ]
+}
