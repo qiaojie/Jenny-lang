@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 实施中 | 设计 .jni 蓝图（进度 1/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
+| T-20261208-std-pilot-cmp | Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测 | — | claude-code → agy-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261208-std-pilot-cmp | [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [流水](runs/T-20261208-std-pilot-cmp.md) |
 | T-20261208-std-pilot-math-int | Orch-Std-4 试水第 2 单：std.math.int（整数算术、欧几里得除余、数论与 2 的幂次）全链路生产与 2×2 消融评测 | T-20261208-std-pilot-cmp | claude-code → agy-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261208-std-pilot-math-int | [交接单](../../../handoff/T-20261208-std-pilot-math-int.md) · [流水](runs/T-20261208-std-pilot-math-int.md) |
 <!-- ORCH:END:tasks -->
 
@@ -64,7 +64,13 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261208-std-pilot-cmp · Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测
+
+#### 步骤 1：蓝图设计完成（library/std/cmp/mod.jni）（2026-12-08 20:12:45 +09:00）
+
+- **做了什么**：已为标准库比较模块写好完整蓝图契约和隐藏验收测试，覆盖反转排序包装类型以及九个极值、截断和字典序组合函数，并明确锁定了平局决胜、堆载荷零泄漏与惰性短路规则。提交前用禁用垃圾回收的静态检查实测达到零错误、零警告，同时确认文档无断链且没有创建任何实现文件。接下来可由编排器剥离测试段并交给主编码器与三路影子编码器开始盲写实现。
+- **执行信息**：agy-design（gemini-4-neon-high） · Agent 耗时 7m40s · 测试耗时 1s · Token 236.6k（in 200.6k / out 35.9k / think 21.5k / cache 4.27M） · 1 轮
+- **相关产出**：提交 `03c83a27` · [library/std/cmp/mod.jni](../../../../library/std/cmp/mod.jni)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -72,9 +78,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-std-pilot-cmp · Orch-Std-4 试水第 1 单：std.cmp（Reverse<T> 与比较组合原语）全链路生产与 2×2 消融评测
 
-- **结论**：进行中（当前阶段：设计 .jni 蓝图）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 7m41s（Agent 7m40s + 测试 1s）
+- **累计 Token 与费用**：agy 236.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-std-pilot-cmp.md) · [交接单](../../../handoff/T-20261208-std-pilot-cmp.md) · [详细流水](runs/T-20261208-std-pilot-cmp.md)
 - **需你留意的任务事项**：无。
 
