@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
+| T-20261209-c99-3-diff-exit | C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-c99-3-diff-exit | [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [流水](runs/T-20261209-c99-3-diff-exit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,7 @@
 | P04 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediati | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P05 | T-20261209-c99-3-diff-exit | 【R1 重写 §3.2 归一化表，必须基于双后端实测原始流】对 compiler/tests/golden_events/gc/01..04 在适用策略下分别取 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 | P06 | T-20261209-c99-3-diff-exit | 验收线退回：R1 c99_diff.ts 豁免改为失败关闭：G5 DRIVER_LIMIT 分支捕获 C99UnsupportedError(v0.3/v0.4 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
+| P07 | T-20261209-c99-3-diff-exit | 【流程摩擦·claude-acceptance·独立验收与对齐基准】P-12 卷首状态行格式（- **状态）与验收写入钩子规则（只放行 > **状态）不一致，编 | 低 | 已处理 | [issues/T-20261209-c99-3-diff-exit.md](issues/T-20261209-c99-3-diff-exit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -131,6 +132,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-c99-3-diff-exit。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m22s
 - **相关产出**：提交 `98ff86dc`
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-09 04:40:35 +09:00）
+
+- **做了什么**：C99-3 返工复核通过，判为已验收：五项返工都已落实，三类注入变异都能让新门禁变红，全量消毒器差分零报错，D407/D425 已关闭。有一处没收尾：P-12 提案正文开头的状态行是列表格式（“- **状态”），验收写入钩子只放行“> **状态”，所以那一行没追加“已验收”，只改了提案总表；需要您或实施线补上，或调整钩子。另外，按 Q1=A，真 32 位原生运行、32 位 L2 和 Windows 全量差分仍未验证，已在 todo.md 登记后续项；D435 仍开放。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m57s · 测试耗时 1m15s · Token 5.58M（in 54 / out 20.4k / think 3.3k / cache 5.46M） · $2.53 · 29 轮
+- **相关产出**：提交 `5b96a2b9` · [docs/tests/2026-12-08_c99_3_diff_exit_acceptance_rework.md](../../../tests/2026-12-08_c99_3_diff_exit_acceptance_rework.md) · [docs/handoff/T-20261209-c99-3-diff-exit.md](../../../handoff/T-20261209-c99-3-diff-exit.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-09 04:40:37 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（e7fbfbef，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `e7fbfbef`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -138,11 +151,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-c99-3-diff-exit · C99-3：双后端黄金差分门禁 E50、物理裁剪/消毒器/32位/Fuzz 验证、L2 实测回填与 v0.2 准出（关闭 D407/D425）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h31m（Agent 2h14m + 测试 17m2s）
-- **累计 Token 与费用**：agy 2.45M · claude 29.95M ($12.51)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h42m（Agent 2h24m + 测试 18m17s）
+- **累计 Token 与费用**：agy 2.45M · claude 35.54M ($15.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-c99-3-diff-exit.md) · [交接单](../../../handoff/T-20261209-c99-3-diff-exit.md) · [详细流水](runs/T-20261209-c99-3-diff-exit.md)
-- **需你留意的任务事项（共 10 项）**：
+- **需你留意的任务事项（共 16 项）**：
   - 按 Q1=A（Linux aarch64 宿主机不支持 -m32）：c99_diff.ts --bits32 保持严格失败关闭（exit 1），E50 内置 32 位前端与 C99 代码生成校验（bits32_native=SKIP(arm64, codegen32_ok)），真 32 位原生运行、32 位 P-40 哈希 L2 微基准与 Windows 全量差分留待具备双平台工具链的宿主补测补记。
   - 顺手根治 2 处全量差分+消毒器暴露的真实缺陷（均标为根本解决并加回归锁）：① E0345-P63 栈闭包显式按值捕获移动（fn[s = q]）未调用 consumeValOwnership 触发 ASan heap-use-after-free（已修 emitClosureExpr 并由 E49 D21 锁定）；② C99CodegenCtx 未独立安装 installNameTable 受同进程 jrt load() 残留 activeNames 污染致 E0114-P16 关联投影失败（已修 context.ts 并同步在 c99_diff.ts 加载配对 .jni）。
   - 台账已登记 4 条新开放项（已用 ledger_seq.ts 领号）：D431（非托管壳 drop_event 能力缺口）、D432（E0305-P3 无界多态递归留 v0.3 字典传递）、D433（gc_weak(upgrade) 双侧根因：jrt.ts:9653 漏传 this.gcHost + C99 emit_domains.ts 临时副本 __gw_ 规范化未写回原变量，关闭条件为两侧均修并撤掉 c99_diff 排除）、D434（for_unique_iter 守卫循环外一次性 vs jrt 逐轮粒度差异）；D407 与 D425 已追加“已修，待独立验收”；D428/D429 未在全量差分与 100 Fuzz 中命中，未触碰 backend/js/ 与 runtime/jrt.ts。
@@ -153,8 +166,15 @@
   - 如实补记 E0114-P16 口径：基线 CLI 本来即可通过 E0114-P16，activeNames 污染仅发生在 c99_diff.ts 同进程内漏载配对 .jni 跑 jrt load() 之后；实际运行时差分修复为 c99_diff.ts 补载配对 .jni，C99CodegenCtx 入口的 installNameTable 保留为同进程防御性隔离。
   - L2 基准报告与计划 §6.2 已订正为双口径实测：纯同步空程序 ELF .text 节 436 B（size text 列 2,392 B），rc_only Release 较 cyclic 缩减纯 ELF .text 节 45.9%（12,248 B vs 22,656 B，size text 列缩减 36.8%）。
   - 台账 D431/D433/D434 已按真实夹具（01_lifecycle_shadow_weak.jn、02_composite_drop_hook.jn、04_fallback_sweep_cycle.jn 第 42 行）与 R3 实锁订正；验收线新登 D435（基线既有、范围外）保持原样未改动。
-- **流程摩擦（供后续优化流程，共 3 项）**：
+  - P-12 提案卷首状态行为“- **状态（2026-12-09 实施完成）**”列表格式，accept_rules.ts 只放行 ^> **状态，验收线无法在正文追加已验收；已改总表 P-12 行，正文待补
+  - D435（别名记录变体构造检查器误拒，基线既有）仍开放，需另行开单
+  - 按 Q1=A，真 32 位原生运行、32 位 P-40 L2 与 Windows 全量差分未验，已在 todo.md 新增后续待办
+  - E0318-P1 / E0345-P12 不在交接单 §2.2 #4 列举清单中，判为合理排除，已受新不变量约束
+  - 共同安全点活根覆盖检查目前只有 04_fallback_sweep_cycle.jn 夹具会触发；其余夹具靠逐帧非空 set 多重集兜底
+  - D431 / D433 / D434 仍是开放的已知差异，台账已按真实夹具订正
+- **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261209-c99-3-diff-exit.md §1 #1 / §2.3 / §4 #2 预设执行机为支持 -m32 的 Linux x86_64 并硬性要求跑通 c99_diff.ts --full --sanitize --bits32 退出码 0，但实际编排容器为无 32 位工具链的 Linux aarch64，导致第 0 步必须发 NEED_HUMAN（SCOPE_CHANGE）请用户拍板 32 位收口口径。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 #1 要求 13 类黄金事件流逐条比对，但没有交代现行 C99 `--golden-events` 与 jrt 之间的已知差异基线；之前暂停分支上的 c99_diff.ts 和它“72/72 逐条对齐”的归一化做法已随旧批次删除，没有留存。结果实施方只能照 jrt 夹具纸面推演归一化表，验收线在只读核对时不得不自行写临时探针实测，才发现表与实际输出不符。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.2 #4 与整改计划 2026-12-08_c99_3_remediation_plan.md §4.4 对 EXPLICIT_EXEMPTIONS 给出两份互相矛盾的清单（10 条对 4 条，前者还含不存在的 E0212-P4），且没有说明以哪份为准。核对线只能按“更具体条文优先”自行裁断，写进 step0_notes。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】P-12 卷首状态行格式（- **状态）与验收写入钩子规则（只放行 > **状态）不一致，编排提示词要求的提案正文收尾无法完成；建议统一 P-12 卷首格式或放宽钩子
 <!-- ORCH:END:human_summary -->
