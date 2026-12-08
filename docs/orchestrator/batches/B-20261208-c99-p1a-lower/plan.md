@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
+| T-20261208-c99-p1a-lower | C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261208-c99-p1a-lower | [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [流水](runs/T-20261208-c99-p1a-lower.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -90,6 +90,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261208-c99-p1a-lower/decisions/T-20261208-c99-p1a-lower_Q1.md](decisions/T-20261208-c99-p1a-lower_Q1.md)
+
+#### 步骤 6：编码与自检（2026-12-08 20:38:14 +09:00）
+
+- **做了什么**：已完成 C99-P1a 全部 5 项交付：在中立层落地多跳关联类型投影归约、唯一 impl 模式匹配与确定性整型常量求值器，补齐泛型结构体与函数调用实参的期望类型下推，打通切片虚表、结构体 invariant 泛型入队与用户自定义 ThreadLocal 放行，并按用户拍板的 Q1 选项 A 保留未归约投影失败关闭守卫。全部 46 条目标语料与回归锁及新增单测共 58 项全绿通过（含消毒器与零泄漏审计），主控全套回归 49/49、影响面零预测外变化、新种子模糊 3000 次零健全性缺陷、8 刀撤回变异全部击杀，现已自检通过待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m52s · 测试耗时 8m48s · Token 783.0k（in 604.7k / out 178.3k / think 39.4k / cache 31.95M） · 3 轮
+- **相关产出**：提交 `d11e7072` · [docs/log/tasks/T-20261208-c99-p1a-lower.md](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [docs/handoff/T-20261208-c99-p1a-lower.md](../../../handoff/T-20261208-c99-p1a-lower.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,11 +103,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261208-c99-p1a-lower · C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 30m30s（Agent 30m30s + 测试 0s）
-- **累计 Token 与费用**：agy 1.20M · claude 4.93M ($3.10)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h19m（Agent 1h10m + 测试 8m48s）
+- **累计 Token 与费用**：agy 1.99M · claude 4.93M ($3.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261208-c99-p1a-lower.md) · [交接单](../../../handoff/T-20261208-c99-p1a-lower.md) · [详细流水](runs/T-20261208-c99-p1a-lower.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按决策单 Q1 选项 A 新登记台账 D414 与临时措施 T21（evalLayout 顶部对未归约具体关联投影返回 null，使 verify 对 sizeof/alignof<Holder.Item>() 临时报 E0340 以阻断 jrt 静默算错，全语料 0 命中，已写入三条 Holder.Item 探针，待后续专单接入投影归约后放行并退役 T21）。
+  - 沿用第 0 步登记的台账 D412（中立层新增确定性整型常量求值器后与 verify/ctfe.ts、backend/js#evalConstExpr 三份并存，待 M0.2.3 后统一收敛）与 D413 + T20（聚合字段内栈 dyn 视图布局由 allowStackDynInAggregate 隔离，verify E0340 与顶层 TypeDyn 拒绝零变化，待用户裁定 D413 后退役 T20）。
+  - 顺手同源修复 3 处第 0 步发现的伴生根因及 1 处实测发现的调用实参下推缺口：配对 .jni/.jn assocBindings 重复入表、sema/predicates.ts 裸名防环对 W<W<u8>> 假环、emitConstructExpr 发射 invariant 未切换类型环境，以及三类函数调用实参补齐 expectedParamTy 下推。
+  - findVTable 修正为严格按 ${cKey}=>${traitKey} 唯一键查找并移除旧 typeId 模糊兜底，全套 E49 与 49/49 回归零回归且 M7 撤回变异直接击杀。
+  - 按核对口径提醒：verify/decl_check/context.ts:651 与 unprovable.ts 仍按裸名查 DEFERRED_HOSTS（本单严守 verify/ 零修改红线未动）；mut []T -> []T 只读方法/虚表回退与其余 C99 缺口留待 C99-P1b；E0106-P3/P29 直接全绿跑通未触发 P1-F 外渗。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收 SOP §6.1 规定 MINOR_FIX 只允许退回重写 1 次；第二轮复核实测发现首轮没验出的新偏差（R1⑤ 守卫会改变 verify），这本身只是工程补正，但又牵涉是否扩大报错范围，既不能再退 MINOR_FIX，也不能写进 step0_notes，只能合并成 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
