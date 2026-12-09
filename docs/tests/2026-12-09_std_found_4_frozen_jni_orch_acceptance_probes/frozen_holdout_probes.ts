@@ -621,6 +621,38 @@ await check("H06 normalizeJnForDisk 对抗：多重 BOM、CR+CRLF 混合、行�
   assert.equal(normalizeJnForDisk(once), once);
 });
 
+// ---------------------------------------------------------------------------
+// 复核轮新增（claude-acceptance，2026-12-10，返工提交 1e4b9f69）：H07–H09
+// ---------------------------------------------------------------------------
+const { frozenBlueprintForbiddenReason } = await import("../../../tools/orchestrator/accept_rules.ts");
+
+await check("H07 docs/tests 豁免不外溢：前缀仿冒 / 穿越 / 大小写 / 其他 docs 目录的 .jni 仍拦；docs/tests 深层探针 .jni 放行", () => {
+  const ctx = { targetModule: "library/std/cmp/mod", taskId: "T-20261210-h07", handoffRel: "docs/handoff/T-20261210-h07.md" };
+  for (const p of ["docs/testsX/a.jni", "docs/tests/../library/std/cmp/mod.jni", "Docs/tests/a.jni", "docs/log/a.jni", "library/std/math/int.JNI", "benchmarks/x/y.jni"]) {
+    assert.notEqual(frozenBlueprintForbiddenReason(p) ?? checkStdFrozenChange(p, null, "y", ctx), null, p + " 应拦截");
+  }
+  for (const p of ["docs/tests/a.jni", "docs/tests/2026-12-10_x_probes/deep/sub/pair.jni", "docs/tests/2026-12-10_x_probes/pair.jn"]) {
+    assert.equal(frozenBlueprintForbiddenReason(p), null, p + " 谓词应放行");
+    assert.equal(checkStdFrozenChange(p, null, "y", ctx), null, p + " 应放行");
+  }
+});
+
+await check("H08 FC-3 / FC-5 / pre-commit 三处口径一致：同一组路径经 checkStdFactoryTaskScope(frozen) 与谓词判定结论相同", () => {
+  const base = { targetModule: "library/std/cmp/mod", taskId: "T-20261210-h08", handoffRel: "docs/handoff/T-20261210-h08.md", blueprintMode: "frozen" as const };
+  const paths = ["docs/tests/p/a.jni", "library/std/cmp/mod.jni", "library/std/mod.jni", "library/std/Tapestry.toml", "library/std/cmp/CHECKLIST.md", "library/std/CHECKLIST.md"];
+  for (const p of paths) {
+    const pred = frozenBlueprintForbiddenReason(p) !== null;
+    const scope = checkStdFactoryTaskScope([p], base).length > 0;
+    assert.equal(scope, pred, p + "：scope=" + scope + " 谓词=" + pred);
+  }
+});
+
+await check("H09 （信息性）文件名含连续两点（非路径穿越）在 frozen 下的判定", () => {
+  const p = "docs/tests/2026-12-10_x_probes/notes..md";
+  const why = frozenBlueprintForbiddenReason(p);
+  console.log("        [H09 实测] " + p + " → " + (why === null ? "放行" : "拦截：" + why));
+});
+
 for (const d of tmpRoots) rmSync(d, { recursive: true, force: true });
 console.log(`\n留出探针：${passed} 通过，${failed} 失败`);
 if (failed > 0) process.exit(1);

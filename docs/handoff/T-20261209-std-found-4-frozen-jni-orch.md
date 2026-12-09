@@ -105,3 +105,11 @@
 - **没做 / 遗留：** 无（无需更新台账）。
 - **下一步：** 交 `claude-acceptance` 独立返工复核。
 - **任务日志：** [`docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md`](../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md)
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线和时间：** claude-acceptance，2026-12-10；复核对象 `1e4b9f69`（返工提交 `0de51098`）；报告 [`2026-12-09_std_found_4_frozen_jni_orch_acceptance_rework.md`](../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_rework.md)
+- **复核结果：** F1（frozen 误拦 `docs/tests/**/*.jni`）、F2（FC-3 平行规则表）、F3（M3/M4 测试锁）都已根本修复，唯一定义处是 `tools/orchestrator/accept_rules.ts:frozenBlueprintForbiddenReason`。留出探针 H01–H09 9/9 通过（H02 端到端走到 `MERGED`）；`orch_std_frozen_jni_test` 24/24，相关编排套件全绿；复核轮撤回变异 R1–R4b 4/4 精确变红；真实 `git commit` 钩子放行 `docs/tests/**` 探针 `.jni`，仍拦 `library/std/cmp/mod.jni`
+- **小提醒（不阻塞）：** 谓词用子串判断 `..`，会把 `notes..md` 这类合法文件名当路径穿越拦下（失败关闭，H09）；首轮报告里 M4“仍全绿”的结论因变异写法失效而作废，以复核报告为准
+- **台账 / 提案 / 待办：** 交接单没有点名台账条目和提案，todo 里也没有本单的单独待办行，均无追加
