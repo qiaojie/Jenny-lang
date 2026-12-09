@@ -1,0 +1,6 @@
+// N1：可空裸 dyn——(dyn Show)? 本身不良构（E0302），sizeof 不因本单放开
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn f() -> usize { return sizeof<(dyn Show)?>() }

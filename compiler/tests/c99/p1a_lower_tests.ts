@@ -6,7 +6,7 @@
 //
 // 约束：零模块级可变状态（E37 安全）；所有正例内置 `jenny check` 零诊断前置校验；
 // 含 `jrt ↔ C99` 双后端对拍、Linux ASan+UBSan+LSan 消毒器实跑与活块审计，
-// 以及决策单 Q1 选项 A（D414/T21）三条 `Holder.Item` 探针与 T20 边界锁。
+// 以及决策单 Q1 选项 A（D414/T21）三条 `Holder.Item` 探针与 Ref-1b（REF-Q1=A / D413）聚合内栈 dyn 布局三端 32/64 位对拍锁。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -25,7 +25,7 @@ import {
 import { load, runOne } from "../../src/backend/js/run.ts";
 import { LowerUnsupportedError } from "../../src/backend/lower/index.ts";
 import { collectMonoProgram } from "../../src/backend/lower/mono.ts";
-import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import type { FnDecl, ModuleFile, TypeExpr } from "../../src/core/ast.ts";
 import {
   buildConstIntIndex,
@@ -849,8 +849,8 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       assertDualPassInt(dir, sharedCache, f, "ok", 107 + 207, sanFlags);
     });
 
-    test("聚合内栈 dyn 视图字段与 T20 边界锁（evalLayout 默认 null、顶层 lower 抛错、Pair/Hb/Ed 对拍）", () => {
-      const dir = mkdtempSync(join(rootTmp, "p1a_t20_dyn_"));
+    test("Ref-1b（REF-Q1=A / D413 关闭、T20 退役）：聚合内栈 dyn 32/64 位布局统一、顶层裸 dyn 仍拒绝、Pair/Hb/Ed 双后端对拍", () => {
+      const dir = mkdtempSync(join(rootTmp, "p1a_ref1b_dyn_"));
       const f = join(dir, "case.jn");
       writeFileSync(
         f,
@@ -879,21 +879,29 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       const prepared = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
       assert.equal(prepared.totalErrors, 0, formatCheckDiags(prepared));
       const sp = prepared.coreFiles[0]!.span;
-      // 断言 T20 边界锁 1：不带 allowStackDynInAggregate 时 evalLayout(Pair) === null
+      // 断言 1：无需任何开关，evalLayout(Pair) 在 64 位为 16/8、32 位为 8/4
       const structMap = new Map<string, Extract<ModuleFile["items"][number], { kind: "StructDecl" }>>();
       for (const it of prepared.coreFiles[0]!.items) {
         if (it.kind === "StructDecl") structMap.set(it.name, it);
       }
-      const ctxWithoutFlag: TypeQueryContext = {
+      const ctx64: TypeQueryContext = {
         targetPtrBytes: 8,
         structs: structMap,
         enums: new Map(),
         errors: new Map(),
         resolveType: (t) => t,
       };
+      const ctx32: TypeQueryContext = {
+        targetPtrBytes: 4,
+        structs: structMap,
+        enums: new Map(),
+        errors: new Map(),
+        resolveType: (t) => t,
+      };
       const pairTy: TypeExpr = { kind: "TypeName", path: ["Pair"], segArgs: [[]], declKey: "<main>:Pair", declSegs: 1, span: sp };
-      assert.equal(evalLayout(pairTy, ctxWithoutFlag), null, "不带 allowStackDynInAggregate 时 evalLayout(Pair) 必须仍为 null（守住 verify E0340）");
-      // 断言 T20 边界锁 2：顶层裸 TypeDyn 经 LayoutRegistry.lower 仍抛 LAYOUT_UNRESOLVED
+      assert.deepEqual(evalLayout(pairTy, ctx64), { size: 16, align: 8 }, "REF-Q1=A：64 位 evalLayout(Pair) 应为 16/8");
+      assert.deepEqual(evalLayout(pairTy, ctx32), { size: 8, align: 4 }, "REF-Q1=A：32 位 evalLayout(Pair) 应为 8/4");
+      // 断言 2：顶层裸 TypeDyn / mut TypeDyn 经 evalLayout 返回 null、经 LayoutRegistry.lower 仍抛 LAYOUT_UNRESOLVED
       const ctx = new C99CodegenCtx(
         { files: prepared.coreFiles, entryFile: f, targetPtrBytes: 8 },
         { entryMode: { kind: "fn", fnName: "ok" } },
@@ -904,12 +912,212 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
         target: { kind: "TypeName", path: ["Show"], segArgs: [[]], declKey: "<main>:Show", declSegs: 1, span: sp },
         span: sp,
       };
+      const bareMutDyn: TypeExpr = {
+        kind: "TypeDyn",
+        mode: "mut",
+        target: { kind: "TypeName", path: ["Show"], segArgs: [[]], declKey: "<main>:Show", declSegs: 1, span: sp },
+        span: sp,
+      };
+      assert.equal(evalLayout(bareDyn, ctx64), null, "顶层裸 evalLayout(dyn Show) 64 位必须仍返回 null");
+      assert.equal(evalLayout(bareDyn, ctx32), null, "顶层裸 evalLayout(dyn Show) 32 位必须仍返回 null");
+      assert.equal(evalLayout(bareMutDyn, ctx64), null, "顶层裸 evalLayout(mut dyn Show) 64 位必须仍返回 null");
       assert.throws(
         () => ctx.layoutRegistry.lower(bareDyn),
         (err: unknown) => err instanceof LowerUnsupportedError && err.code === "LAYOUT_UNRESOLVED",
         "顶层裸 TypeDyn 必须继续抛 LAYOUT_UNRESOLVED",
       );
+      assert.throws(
+        () => ctx.layoutRegistry.lower(bareMutDyn),
+        (err: unknown) => err instanceof LowerUnsupportedError && err.code === "LAYOUT_UNRESOLVED",
+        "顶层裸 mut TypeDyn 必须继续抛 LAYOUT_UNRESOLVED",
+      );
       assertDualPassInt(dir, sharedCache, f, "ok", 15 + 15 + 27 + 15, sanFlags);
+    });
+
+    test("Ref-1b（REF-Q1=A）：聚合含栈 dyn 的 sizeof/alignof 三端（check/jrt/C99）64/32 位对拍与顶层裸 dyn E0340 回归锁", () => {
+      const dir = mkdtempSync(join(rootTmp, "p1a_ref1b_matrix_"));
+      // 1. 64 位正例：check + jrt + C99（ASan/UBSan）三端实跑，覆盖 struct/mut struct/enum/tuple/array/nullable/Result/别名/泛型
+      const f64 = join(dir, "agg64.jn");
+      writeFileSync(
+        f64,
+        [
+          "error QErr { Fail }",
+          "trait Show { fn show(self) -> i64 }",
+          "struct Num { v: i64 }",
+          "impl Show for Num { fn show(self) -> i64 { return self.v } }",
+          "struct Pair { d: dyn Show }",
+          "struct Hb { d: dyn Show, k: i64 }",
+          "enum Ed { A(dyn Show), B }",
+          "struct Wrap<T> { d: T }",
+          "type PairAlias = Pair",
+          "fn sz<T>() -> usize { return sizeof<T>() }",
+          "fn al<T>() -> usize { return alignof<T>() }",
+          "fn ret_dyn(d: dyn Show, fail: bool) -> dyn Show ! QErr {",
+          "  if fail { raise QErr.Fail }",
+          "  return d",
+          "}",
+          "fn ok() -> i64 {",
+          "  val s_pair: usize = sizeof<Pair>()",
+          "  val a_pair: usize = alignof<Pair>()",
+          "  val s_alias: usize = sizeof<PairAlias>()",
+          "  val s_hb: usize = sizeof<Hb>()",
+          "  val a_hb: usize = alignof<Hb>()",
+          "  val s_ed: usize = sizeof<Ed>()",
+          "  val a_ed: usize = alignof<Ed>()",
+          "  val s_tup: usize = sizeof<(dyn Show, i64)>()",
+          "  val a_tup: usize = alignof<(dyn Show, i64)>()",
+          "  val s_mut_tup: usize = sizeof<(mut dyn Show, i64)>()",
+          "  val a_mut_tup: usize = alignof<(mut dyn Show, i64)>()",
+          "  val s_arr: usize = sizeof<[2]dyn Show>()",
+          "  val a_arr: usize = alignof<[2]dyn Show>()",
+          "  val s_opt: usize = sizeof<Pair?>()",
+          "  val a_opt: usize = alignof<Pair?>()",
+          "  val s_wrap: usize = sizeof<Wrap<dyn Show>>()",
+          "  val s_res: usize = sizeof<dyn Show ! QErr>()",
+          "  val a_res: usize = alignof<dyn Show ! QErr>()",
+          "  val s_mut_res: usize = sizeof<mut dyn Show ! QErr>()",
+          "  val buf: [sizeof<Pair>()]u8 = [16]u8 { fill: 0 }",
+          "  assert(s_pair == 16 && a_pair == 8)",
+          "  assert(s_alias == 16)",
+          "  assert(s_hb == 24 && a_hb == 8)",
+          "  assert(s_ed == 24 && a_ed == 8)",
+          "  assert(s_tup == 24 && a_tup == 8)",
+          "  assert(s_mut_tup == 24 && a_mut_tup == 8)",
+          "  assert(s_arr == 32 && a_arr == 8)",
+          "  assert(s_opt == 24 && a_opt == 8)",
+          "  assert(s_wrap == 16)",
+          "  assert(s_res == 24 && a_res == 8)",
+          "  assert(s_mut_res == 24)",
+          "  assert(buf.len() == 16)",
+          "  assert(sz<Pair>() == 16 && al<Pair>() == 8)",
+          "  assert(sz<Hb>() == 24 && al<Hb>() == 8)",
+          "  assert(sz<Ed>() == 24 && al<Ed>() == 8)",
+          "  assert(sz<(dyn Show, i64)>() == 24 && al<(dyn Show, i64)>() == 8)",
+          "  val n: Num = Num { v: 11 }",
+          "  val r: dyn Show = ret_dyn(n, false) catch { return -1 }",
+          "  return (s_pair + a_pair + s_hb + s_ed + s_tup + s_mut_tup + s_arr + s_opt + s_wrap + s_res + s_mut_res).as<i64>() + r.show()",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      assertDualPassInt(dir, sharedCache, f64, "ok", 16 + 8 + 24 + 24 + 24 + 24 + 32 + 24 + 16 + 24 + 24 + 11, sanFlags);
+
+      // 2. 32 位对拍（targetPtrBytes = 4）：check 前端定长数组精确核验 + C99 降级与发射常数精确核验
+      const f32 = join(dir, "agg32.jn");
+      writeFileSync(
+        f32,
+        [
+          "error QErr { Fail }",
+          "trait Show { fn show(self) -> i64 }",
+          "struct Pair { d: dyn Show }",
+          "struct Hb { d: dyn Show, k: i64 }",
+          "enum Ed { A(dyn Show), B }",
+          "struct Wrap<T> { d: T }",
+          "const A_PAIR: [sizeof<Pair>()]u8 = [8]u8 { fill: 0 }",
+          "const AL_PAIR: [alignof<Pair>()]u8 = [4]u8 { fill: 0 }",
+          "const A_HB: [sizeof<Hb>()]u8 = [16]u8 { fill: 0 }",
+          "const AL_HB: [alignof<Hb>()]u8 = [8]u8 { fill: 0 }",
+          "const A_ED: [sizeof<Ed>()]u8 = [12]u8 { fill: 0 }",
+          "const AL_ED: [alignof<Ed>()]u8 = [4]u8 { fill: 0 }",
+          "const A_TUP: [sizeof<(dyn Show, i64)>()]u8 = [16]u8 { fill: 0 }",
+          "const AL_TUP: [alignof<(dyn Show, i64)>()]u8 = [8]u8 { fill: 0 }",
+          "const A_MUT_TUP: [sizeof<(mut dyn Show, i64)>()]u8 = [16]u8 { fill: 0 }",
+          "const AL_MUT_TUP: [alignof<(mut dyn Show, i64)>()]u8 = [8]u8 { fill: 0 }",
+          "const A_ARR: [sizeof<[2]dyn Show>()]u8 = [16]u8 { fill: 0 }",
+          "const AL_ARR: [alignof<[2]dyn Show>()]u8 = [4]u8 { fill: 0 }",
+          "const A_OPT: [sizeof<Pair?>()]u8 = [12]u8 { fill: 0 }",
+          "const AL_OPT: [alignof<Pair?>()]u8 = [4]u8 { fill: 0 }",
+          "const A_WRAP: [sizeof<Wrap<dyn Show>>()]u8 = [8]u8 { fill: 0 }",
+          "const A_RES: [sizeof<dyn Show ! QErr>()]u8 = [16]u8 { fill: 0 }",
+          "const A_MUT_RES: [sizeof<mut dyn Show ! QErr>()]u8 = [16]u8 { fill: 0 }",
+          "fn q32() -> usize {",
+          "  return sizeof<Pair>() + alignof<Pair>() + sizeof<Hb>() + sizeof<Ed>() + sizeof<(mut dyn Show, i64)>()",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const r32 = checkFile(f32, false, undefined, 4);
+      assert.equal(r32.errors, 0, `32 位聚合内栈 dyn 布局前端核验应零错，实得：${JSON.stringify(r32.current.segs.flatMap((s) => s.diagnostics))}`);
+      const prep32 = prepareCheckedCoreProgram(f32, { targetPtrBytes: 4 });
+      assert.equal(prep32.totalErrors, 0, formatCheckDiags(prep32));
+      const gen32 = generateC99Program(
+        { files: prep32.coreFiles, entryFile: f32, targetPtrBytes: 4 },
+        { entryMode: { kind: "fn", fnName: "q32" } },
+      );
+      const mainC32 = gen32.cSource;
+      assert.ok(mainC32.includes("((jn_usize_t)8u)"), "32 位 C99 应发射 sizeof<Pair>() == 8u");
+      assert.ok(mainC32.includes("((jn_usize_t)4u)"), "32 位 C99 应发射 alignof<Pair>() == 4u");
+      assert.ok(mainC32.includes("((jn_usize_t)12u)"), "32 位 C99 应发射 sizeof<Ed>() == 12u");
+      assert.ok(mainC32.includes("((jn_usize_t)16u)"), "32 位 C99 应发射 sizeof<Hb>() / (mut dyn Show, i64) == 16u");
+
+      // 3. 反例锁：顶层裸 dyn / mut dyn / 别名裸 dyn / 泛型实参裸 dyn / 数组长度位裸 dyn / typeid<Pair>() 全部报 E0340
+      const negCases: readonly [string, string][] = [
+        ["bare_dyn_sizeof", "trait Show { fn show(self) -> i64 }\nfn f() -> usize { return sizeof<dyn Show>() }\n"],
+        ["bare_dyn_alignof", "trait Show { fn show(self) -> i64 }\nfn f() -> usize { return alignof<dyn Show>() }\n"],
+        ["bare_mut_dyn_sizeof", "trait Show { fn show(self) -> i64 }\nfn f() -> usize { return sizeof<mut dyn Show>() }\n"],
+        ["bare_mut_dyn_alignof", "trait Show { fn show(self) -> i64 }\nfn f() -> usize { return alignof<mut dyn Show>() }\n"],
+        ["alias_dyn_sizeof", "trait Show { fn show(self) -> i64 }\ntype Alias = dyn Show\nfn f() -> usize { return sizeof<Alias>() }\n"],
+        ["alias_mut_dyn_alignof", "trait Show { fn show(self) -> i64 }\ntype MutAlias = mut dyn Show\nfn f() -> usize { return alignof<MutAlias>() }\n"],
+        ["generic_dyn_sizeof", "trait Show { fn show(self) -> i64 }\nfn sz<T>() -> usize { return sizeof<T>() }\nfn f() -> usize { return sz<dyn Show>() }\n"],
+        ["generic_mut_dyn_alignof", "trait Show { fn show(self) -> i64 }\nfn al<T>() -> usize { return alignof<T>() }\nfn f() -> usize { return al<mut dyn Show>() }\n"],
+        ["arr_len_bare_dyn", "trait Show { fn show(self) -> i64 }\nfn f(a: [sizeof<dyn Show>()]u8) -> i64 { return 0 }\n"],
+        ["view_pair_typeid", "trait Show { fn show(self) -> i64 }\nstruct Pair { d: dyn Show }\nfn f() -> u64 { return typeid<Pair>() }\n"],
+      ];
+      for (const [name, src] of negCases) {
+        const nf = join(dir, `neg_${name}.jn`);
+        writeFileSync(nf, src, "utf8");
+        const np = prepareCheckedCoreProgram(nf, { targetPtrBytes: 8 });
+        const codes = collectDiagCodes(np);
+        assert.ok(
+          codes.some((c) => c.startsWith("E0340")),
+          `反例 ${name} 必须报 E0340，实得诊断：${formatCheckDiags(np)}`,
+        );
+      }
+    });
+
+    test("Ref-1b（返工补锁）：[]dyn Show 切片元素降级与 dyn Show ! QErr 三端（check/jrt/C99）实跑对拍", () => {
+      const dir = mkdtempSync(join(rootTmp, "p1a_ref1b_slice_dyn_"));
+      const f = join(dir, "slice_dyn.jn");
+      writeFileSync(
+        f,
+        [
+          "error QErr { Fail }",
+          "trait Show { fn show(self) -> i64 }",
+          "struct Num { v: i64 }",
+          "impl Show for Num { fn show(self) -> i64 { return self.v } }",
+          "fn total(xs: []dyn Show) -> i64 {",
+          "  var s: i64 = 0",
+          "  for x in xs { s = s + x.show() }",
+          "  return s",
+          "}",
+          "fn pick(d: dyn Show, fail: bool) -> dyn Show ! QErr {",
+          "  if fail { raise QErr.Fail }",
+          "  return d",
+          "}",
+          "fn try_show(d: dyn Show, fail: bool) -> i64 {",
+          "  val v: dyn Show = pick(d, fail) catch { return 500 }",
+          "  return v.show()",
+          "}",
+          "fn ok() -> i64 {",
+          "  val a: Num = Num { v: 3 }",
+          "  val b: Num = Num { v: 40 }",
+          "  val arr: [2]dyn Show = [a, b]",
+          "  val t: i64 = total(arr[0..2])",
+          "  val okv: dyn Show = pick(b, false) catch { return -1 }",
+          "  val bad: i64 = try_show(a, true) + try_show(a, false)",
+          "  assert(sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8)",
+          "  assert(sizeof<dyn Show ! QErr>() == 24 && alignof<dyn Show ! QErr>() == 8)",
+          "  val r: i64 = t * 1000 + okv.show() + bad",
+          "  assert(r == 43000 + 40 + 503)",
+          "  return r",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      assertDualPassInt(dir, sharedCache, f, "ok", 43543, sanFlags);
     });
 
     test("DEFERRED_HOSTS：用户 struct ThreadLocal<T> 放行 + 内建 ThreadLocal<i64> 仍报 DOMAIN_DEFERRED_TO_V0_4", () => {

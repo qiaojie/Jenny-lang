@@ -101,8 +101,6 @@ export interface TypeQueryContext {
   readonly evalConstInt?: (e: Expr) => number | null;
   /** 可选：泛型结构体/枚举字段代换关联投影时的归属 trait 查找器 */
   readonly projTraitLookup?: ProjTraitLookup;
-  /** TEMP(T20)：仅后端显式置 true，允许聚合字段内的栈 dyn 视图按 2P 胖指针布局（默认 false 保 verify 零变化，待 D413 裁定后退役） */
-  readonly allowStackDynInAggregate?: boolean;
 }
 
 /** 标准 32 位 FNV-1a（offset_basis = 0x811c9dc5, prime = 0x01000193） */
@@ -616,8 +614,9 @@ export function evalLayout(
     case "TypeConstArg":
       return null;
     case "TypeDyn":
-      // TEMP(T20)：聚合字段内栈 dyn 视图按 2P 胖指针布局（仅后端置 allowStackDynInAggregate，台账 D413）
-      if (inAggregate && ctx.allowStackDynInAggregate === true) {
+      // R03 §2.2 / REF-Q1=A（关闭 D413、退役 T20）：仅顶层裸 dyn Trait / mut dyn Trait 返回 null（报 E0340）；
+      // 处于聚合体内部（struct 字段、enum 载荷、元组分量、定长数组元素、Result ok 载荷等）的栈 dyn 恒为 2P 胖指针
+      if (inAggregate) {
         return evalFieldsLayout([ptrField, ptrField]);
       }
       return null;
@@ -678,7 +677,7 @@ export function evalLayout(
       const okResolved = ctx.resolveType !== undefined ? ctx.resolveType(t.ok) : t.ok;
       const isVoidOk =
         okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void";
-      const ok = isVoidOk ? { size: 0, align: 1 } : evalLayout(okResolved, ctx, typeParams, seen);
+      const ok = isVoidOk ? { size: 0, align: 1 } : evalLayout(okResolved, ctx, typeParams, seen, true);
       if (ok === null) return null;
       return evalResultLayout(ok);
     }

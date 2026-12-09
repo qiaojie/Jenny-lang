@@ -1,0 +1,6 @@
+// N10：容器元素不得为视图，Vec<dyn Show> 仍拒绝（E0203）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn f() -> usize { return sizeof<Vec<dyn Show>>() }

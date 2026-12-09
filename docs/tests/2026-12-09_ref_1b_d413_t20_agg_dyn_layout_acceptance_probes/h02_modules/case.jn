@@ -1,0 +1,29 @@
+// H02 / H03：成员导入（含跨模块别名）与模块限定路径——他模块声明的含栈 dyn 聚合求 sizeof / alignof，并在本模块以他模块 dyn 字段组新聚合
+module case
+import case.shapes
+import case.shapes.{Show, Num, Pair, Hb, Ed, DynAlias, PairAlias}
+
+struct Local { d: DynAlias, q: shapes.Pair }
+fn sz<T>() -> usize { return sizeof<T>() }
+pub fn member_import() -> i64 {
+  assert(sizeof<Pair>() == 16 && alignof<Pair>() == 8)
+  assert(sizeof<Hb>() == 24 && sizeof<Ed>() == 24)
+  assert(sizeof<PairAlias>() == 16)
+  assert(sizeof<Local>() == 32 && alignof<Local>() == 8)
+  assert(sizeof<(DynAlias, u8)>() == 24)
+  val n: Num = Num { v: 4 }
+  val p: Pair = Pair { d: n }
+  val r: i64 = (sizeof<Pair>() + sizeof<Hb>() + sizeof<Local>()).as<i64>() * 100 + p.d.show()
+  assert(r == 7204)
+  return r
+}
+pub fn qualified() -> i64 {
+  assert(sizeof<shapes.Pair>() == 16 && alignof<shapes.Hb>() == 8)
+  assert(sizeof<shapes.Ed>() == 24 && sz<shapes.Hb>() == 24)
+  assert(sizeof<[2]shapes.DynAlias>() == 32)
+  val n: shapes.Num = shapes.Num { v: 9 }
+  val h: shapes.Hb = shapes.Hb { d: n, k: 1 }
+  val r: i64 = (sizeof<shapes.Pair>() + sizeof<shapes.Hb>() + sz<shapes.Ed>()).as<i64>() * 100 + h.d.show() + h.k
+  assert(r == 6410)
+  return r
+}

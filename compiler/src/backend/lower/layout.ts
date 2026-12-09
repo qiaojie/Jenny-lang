@@ -304,7 +304,7 @@ function renderCStructDef(
   return lines.join("\n");
 }
 
-/** 栈 dyn / mut dyn 的 2P 胖指针 CLayoutDesc 单一真值构造函数（供 layout.ts TEMP(T20) 与 c99/context.ts 共用） */
+/** 栈 dyn / mut dyn 的 2P 胖指针 CLayoutDesc 单一真值构造函数（供 layout.ts 聚合内成员与 c99/context.ts 共用） */
 export function makeStackDynLayoutDesc(ptrBytes: 4 | 8, key: string): CLayoutDesc {
   return {
     key,
@@ -385,8 +385,8 @@ export class LayoutRegistry {
       throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "常量泛型实参不是值类型，无物理布局", t.span);
     }
     if (t.kind === "TypeDyn") {
-      // TEMP(T20)：聚合字段内栈 dyn 视图按 2P 胖指针 jn_dyn_t 布局（仅后端置 allowStackDynInAggregate，台账 D413）
-      if (inAggregate && this.ctx.query.allowStackDynInAggregate === true) {
+      // R03 §2.2 / REF-Q1=A（关闭 D413、退役 T20）：聚合内部成员的栈 dyn 视图按 2P 胖指针 jn_dyn_t 布局；顶层裸 dyn 继续失败关闭
+      if (inAggregate) {
         const dynKey = `${P}:${layoutTypeKey(t, this.ctx.query)}`;
         const cachedDyn = this.cache.get(dynKey);
         if (cachedDyn !== undefined) return cachedDyn;
@@ -401,7 +401,7 @@ export class LayoutRegistry {
 
     switch (t.kind) {
       case "TypeSlice": {
-        const elemLayout = evalLayout(t.elem, this.ctx.query, tp);
+        const elemLayout = evalLayout(t.elem, this.ctx.query, tp, new Set(), true);
         if (elemLayout === null) {
           throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "切片元素类型无确定物理布局", t.span);
         }
@@ -743,7 +743,7 @@ export class LayoutRegistry {
       case "TypeResult": {
         const okResolved = this.resolve(t.ok);
         const isVoidOk = okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void";
-        const okDesc = isVoidOk ? null : this.lowerInternal(okResolved, activeValueStack);
+        const okDesc = isVoidOk ? null : this.lowerInternal(okResolved, activeValueStack, true);
         const okSizeAlign = okDesc === null ? { size: 0, align: 1 } : { size: okDesc.logicalSize, align: okDesc.align };
         const detail = evalResultLayoutDetail(okSizeAlign);
         const isVoidOrZst = okDesc === null || okDesc.isZst;

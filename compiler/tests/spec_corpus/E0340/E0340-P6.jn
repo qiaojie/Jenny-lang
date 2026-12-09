@@ -1,0 +1,66 @@
+// case: E0340-P6
+// spec: R03 §2.2、REF-Q1=A（关闭 D413、退役 T20）：含栈 dyn / mut dyn 的聚合类型（struct / enum / 元组含 mut dyn / 定长数组 / 可空聚合 / Result / 别名 / 泛型结构体实例）可求 sizeof 与 alignof（64 位 2P=16B / align=8B；P-38 Q4 仅允许元组持有独占视图 mut dyn）
+// expect: -
+// mode: run
+// milestone: M5
+
+error QueryErr { Fail }
+trait Show { fn show(self) -> i64 }
+struct Num { v: i64 }
+impl Show for Num { fn show(self) -> i64 { return self.v } }
+
+struct Pair { d: dyn Show }
+struct Hb { d: dyn Show, k: i64 }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+type PairAlias = Pair
+
+fn good_agg_dyn_sizeof() -> usize {
+  val s_pair: usize = sizeof<Pair>()
+  val a_pair: usize = alignof<Pair>()
+  val s_alias: usize = sizeof<PairAlias>()
+  val a_alias: usize = alignof<PairAlias>()
+  val s_hb: usize = sizeof<Hb>()
+  val a_hb: usize = alignof<Hb>()
+  val s_ed: usize = sizeof<Ed>()
+  val a_ed: usize = alignof<Ed>()
+  val s_tup: usize = sizeof<(dyn Show, i64)>()
+  val a_tup: usize = alignof<(dyn Show, i64)>()
+  val s_mut_tup: usize = sizeof<(mut dyn Show, i64)>()
+  val a_mut_tup: usize = alignof<(mut dyn Show, i64)>()
+  val s_arr: usize = sizeof<[2]dyn Show>()
+  val a_arr: usize = alignof<[2]dyn Show>()
+  val s_opt: usize = sizeof<Pair?>()
+  val a_opt: usize = alignof<Pair?>()
+  val s_wrap: usize = sizeof<Wrap<dyn Show>>()
+  val a_wrap: usize = alignof<Wrap<dyn Show>>()
+  val s_res: usize = sizeof<dyn Show ! QueryErr>()
+  val a_res: usize = alignof<dyn Show ! QueryErr>()
+  val s_mut_res: usize = sizeof<mut dyn Show ! QueryErr>()
+  val a_mut_res: usize = alignof<mut dyn Show ! QueryErr>()
+  val buf: [sizeof<Pair>()]u8 = [16]u8 { fill: 0 }
+  assert(s_pair == 16)
+  assert(a_pair == 8)
+  assert(s_alias == 16)
+  assert(a_alias == 8)
+  assert(s_hb == 24)
+  assert(a_hb == 8)
+  assert(s_ed == 24)
+  assert(a_ed == 8)
+  assert(s_tup == 24)
+  assert(a_tup == 8)
+  assert(s_mut_tup == 24)
+  assert(a_mut_tup == 8)
+  assert(s_arr == 32)
+  assert(a_arr == 8)
+  assert(s_opt == 24)
+  assert(a_opt == 8)
+  assert(s_wrap == 16)
+  assert(a_wrap == 8)
+  assert(s_res == 24)
+  assert(a_res == 8)
+  assert(s_mut_res == 24)
+  assert(a_mut_res == 8)
+  assert(buf.len() == 16)
+  return s_pair + a_pair + s_hb + s_ed + s_tup + s_mut_tup + s_arr + s_opt + s_wrap + s_res + s_mut_res
+}

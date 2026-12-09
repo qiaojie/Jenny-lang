@@ -1,0 +1,7 @@
+// N4：泛型体内 typeid<T> 以含 dyn 聚合实例化，实例化点仍拒绝（E0340）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn tid<T>() -> u64 { return typeid<T>() }
+fn f() -> u64 { return tid<Pair>() }

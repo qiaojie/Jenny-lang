@@ -53,3 +53,55 @@
 3. `node tools/orchestrator.ts verify` 全量 **`E1`–`E50`（50 / 50）** + `preflight` + `docs_audit` 通过，`impact_scan` **0 预测外变化**；
 4. 撤回变异自证（`/tmp` 副本，至少 2 刀）：① 撤回聚合内 `TypeDyn` 放行 → 新增正例报 `E0340` 变红；② 撤回顶层裸 `TypeDyn` 拒绝 → `E0340-N7` 与裸 `dyn` 反例变红；
 5. 补全任务日志 `docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`（含 `impact-predict`、实测数字、修法性质与变异结果）并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：
+  - `1442d6b3`：`[agy-code] feat(compiler): Ref-1b 按 REF-Q1=A 统一聚合内栈 dyn 2P 布局并退役 T20——TEMP(T20) 归零、p1a_lower 60/60、p1b_codegen 47/47 通过`
+  - `0efe49f8`：`[agy-code] docs(tasks): Ref-1b 更新 D413/T20 台账状态、登记批次 fuzz 种子 847416005 并建立任务日志骨架`
+  - 详见任务日志 [`docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`](../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)。
+- **完成项核对**：
+  1. **零 `TEMP(T20)` / `allowStackDynInAggregate`**：`git grep "TEMP(T20)" compiler/` 与 `git grep "allowStackDynInAggregate" compiler/` 均为 **0 命中**；
+  2. **三端与 64/32 位统一**：`sema/type_id.ts#evalLayout` 与 `backend/lower/layout.ts#lowerInternal` 统一仅拒绝顶层裸 `dyn`/`mut dyn`，聚合内部（`struct`/`enum`/元组/定长数组/`Pair?`/`TypeResult` ok 载荷/泛型结构体实例）统一按 `2P` 胖指针布局（64 位 `16/8`，32 位 `8/4`）；新增 `E0340-P6.jn`、`E0340-N10`～`N13.jn` 与 `p1a_lower_tests.ts`（60/60，`sanitize=true`）及 `p1b_codegen_tests.ts`（47/47，`sanitize=true`）；
+  3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `0efe49f8`，393.5s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致；
+  4. **新种子 fuzz 与撤回变异**：导出副本 `seed = 847416005`（3000 轮，2056 变异体，**0 内存/0 类型健全性缺陷，0 审计缺陷**）；`/tmp` 导出副本 3 刀撤回变异（M1 撤回聚合放行、M2 撤回顶层裸 `dyn` 拒绝、M3 撤回 `TypeResult` `inAggregate` 传递）全部变红；
+  5. **台账**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D413` 已追加 `→ **已修，待独立验收**`，`T20` 已追加 `→ **已退役，待独立验收**`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-12-10），验收对象 `a7831e69`；报告 [`2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance.md`](../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance.md)，留出探针 [`2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_probes/`](../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_probes/README.md)。
+- **判定摘要：** 主修复（`evalLayout` / `lowerInternal` 只凭 `inAggregate` 区分顶层裸 `dyn` 与聚合成员、删除 `allowStackDynInAggregate` 与全部 `TEMP(T20)`）为**根本**修法；门禁 50 / 50、`impact_scan` 0、两枚新种子 fuzz 健全性缺陷 0；五维留出探针 H01～H06 双后端一致、活块 0，反例 N1～N10 新旧树诊断一致；6 刀撤回变异中 5 刀精准变红，健全性缺陷 0。
+- **退回原因（漏测，`acceptance_sop.md` §4 第 3 条）：** 撤回 `backend/lower/layout.ts` `case "TypeSlice"` 元素的 `inAggregate = true`（报告刀 `A4`）后，`spec_corpus`、`p1a_lower_tests`（`E49`）、`c99_diff` 全部仍绿，只有留出探针 `H06` 在 C99 报 `LAYOUT_UNRESOLVED`。该改动已在修复表、任务日志与 `D413` 状态轨迹中列为本单交付，须有常驻锁。
+- **返工清单：**
+  1. 在 `compiler/tests/c99/p1a_lower_tests.ts` 新增一项 `assertDualPassInt` 三端对拍用例：`fn total(xs: []dyn Show) -> i64` 遍历切片、`[2]dyn Show` 取 `arr[0..2]` 传入，并断言 `sizeof<[]dyn Show>() == 16`（可借用探针 `h06_slice_result.jn` 的写法）；
+  2. 在 `/tmp` 副本撤回该 `true`，确认新用例变红（C99 `LAYOUT_UNRESOLVED`），结果写进任务日志撤回变异节；
+  3. 返工完成后在本文末尾追加 `## 完成情况汇总（返工）`（`preflight` 第 2 项按此二级标题识别）。
+- **台账：** 结论为退回返工，验收线未追加 `D413` / `T20` 的“已验收”；未新增台账条目。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工提交**：
+  - `d633b107`：`[agy-code] feat(compiler): Ref-1b 返工补锁 []dyn Show 切片元素降级三端对拍——p1a_lower 61/61 通过`
+- **返工清单逐项闭环**：
+  1. **补齐 `TypeSlice` 元素 `inAggregate = true` 常驻锁**：在 [`compiler/tests/c99/p1a_lower_tests.ts`](../../compiler/tests/c99/p1a_lower_tests.ts)（经 [`compiler/tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts) T12 进入 `E49`）新增 `assertDualPassInt` 三端（`check`/`jrt`/C99 ASan+UBSan）实跑对拍用例（`fn total(xs: []dyn Show) -> i64` 遍历 `[2]dyn Show` 的 `arr[0..2]`、覆盖 `dyn Show ! QErr` 并断言 `sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8`、`sizeof<dyn Show ! QErr>() == 24`，返回 `43543`）；`p1a_lower_tests` **61 / 61 通过**（19.7s，`sanitize=true`）；
+  2. **撤回变异 `M4`（对应验收报告 `A4`）自证**：在 `/tmp` 导出副本 @ `d633b107` 撤回 `backend/lower/layout.ts` `case "TypeSlice"` 的 `inAggregate = true`，实跑 `p1a_lower_tests` 降至 **60 / 61（1 FAIL）**，新增用例精准在 C99 报 `LAYOUT_UNRESOLVED`（`切片元素类型无确定物理布局`）变红，已记入任务日志；
+  3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `d633b107`，375.0s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-10），验收对象 `b96b6466`；报告 [`2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_rework.md`](../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_rework.md)。
+- **判定摘要：** 返工新增 `p1a_lower_tests` “Ref-1b（返工补锁）”项，验收线实跑 61 / 61；在 `/tmp` 副本撤回 `layout.ts` `TypeSlice` 元素的 `inAggregate = true` 后，`p1a` 60 / 61、`E49` 13 / 14 精准变红（首轮同刀全绿）。编译器实现相对首轮零改动；门禁 50 / 50、`impact_scan` 0、新种子 fuzz `847416008` / `847416009` 健全性缺陷 0；首轮留出探针 H01～H06 与反例 N1～N10 在合并基准后的新树上复跑全部一致。
+- **修法性质：** 根本（`evalLayout` / `lowerInternal` 唯一布局入口统一聚合内栈 `dyn` 为 `2P`，临时措施 `T20` 删除）。
+- **台账：** `D413` → 已验收（根本）；`T20` → 已验收（根本，已退役）。未新增台账条目。

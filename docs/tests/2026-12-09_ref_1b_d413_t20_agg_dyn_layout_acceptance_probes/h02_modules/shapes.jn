@@ -1,0 +1,10 @@
+module case.shapes
+
+pub trait Show { fn show(self) -> i64 }
+pub struct Num { pub v: i64 }
+impl Show for Num { fn show(self) -> i64 { return self.v } }
+pub struct Pair { pub d: dyn Show }
+pub struct Hb { pub d: dyn Show, pub k: i64 }
+pub enum Ed { A(dyn Show), B }
+pub type DynAlias = dyn Show
+pub type PairAlias = Pair

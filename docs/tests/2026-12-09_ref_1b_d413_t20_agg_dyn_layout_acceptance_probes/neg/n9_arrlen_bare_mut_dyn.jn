@@ -1,0 +1,7 @@
+// N9：定长数组长度位的顶层裸 mut dyn（E0340）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn f() -> i64 { val b: [alignof<mut dyn Show>()]u8 = [8]u8 { fill: 0 }
+  return b.len().as<i64>() }

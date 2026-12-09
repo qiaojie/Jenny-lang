@@ -1,0 +1,20 @@
+```jenny_decl
+module case.lib
+
+pub trait Meter { fn read(self) -> i64 }
+pub struct Gauge { pub n: i64 }
+pub struct Slot { pub m: dyn Meter, pub tag: u16 }
+pub enum Probe { On(dyn Meter, i64), Off }
+pub const SLOT_SIZE: usize = sizeof<Slot>()
+pub fn slot_size() -> usize
+pub fn probe_align() -> usize
+pub fn read_slot(s: Slot) -> i64
+```
+
+```jenny_test
+test "蓝图测试：含栈 dyn 聚合的 sizeof / alignof" {
+  assert(SLOT_SIZE == 24)
+  assert(slot_size() == 24 && probe_align() == 8)
+  assert(sizeof<Probe>() == 32)
+}
+```
