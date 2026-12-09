@@ -57,7 +57,9 @@ import {
   readAcceptContext,
   renderAcceptWriteRules,
   renderStdDesignWriteRules,
+  renderStdFrozenWriteRules,
   stdDesignStagedViolations,
+  stdFrozenStagedViolations,
 } from "./orchestrator/accept_rules.ts";
 import type { FormalCheckReport } from "./formal_check.ts";
 
@@ -1110,6 +1112,7 @@ export async function hookPreCommit(root: string): Promise<number> {
   const accTask = /^orch\/(T-\d{8}-[a-z0-9-]+)-acc$/.exec(branch)?.[1];
   let accRulesText = "";
   let stdDesignRulesText = "";
+  let stdFrozenRulesText = "";
   if (accTask !== undefined) {
     for (const v of acceptanceStagedViolations(root, accTask)) errs.push(`验收线写入越界：${v}`);
     if (errs.length > 0) accRulesText = renderAcceptWriteRules(readAcceptContext(root, accTask).handoff);
@@ -1119,6 +1122,16 @@ export async function hookPreCommit(root: string): Promise<number> {
     if (sd.context !== null && sd.violations.length > 0) {
       for (const v of sd.violations) errs.push(`DESIGNING 阶段写入越界：${v}`);
       stdDesignRulesText = renderStdDesignWriteRules({ targetModule: sd.context.targetModule, taskId: sd.context.task });
+    }
+    // std_factory frozen 模式：当 worktree gitdir 存在 jenny-std-frozen.json 时，当场拒绝任何 .jni / Tapestry.toml / 越界改动
+    const sf = stdFrozenStagedViolations(root);
+    if (sf.context !== null && sf.violations.length > 0) {
+      for (const v of sf.violations) errs.push(`frozen 蓝图只读模式写入越界：${v}`);
+      stdFrozenRulesText = renderStdFrozenWriteRules({
+        targetModule: sf.context.targetModule,
+        taskId: sf.context.task,
+        handoffRel: sf.context.handoff,
+      });
     }
   }
   const accRejected = errs.length > 0;
@@ -1153,6 +1166,7 @@ export async function hookPreCommit(root: string): Promise<number> {
     console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") +
       (accRulesText === "" ? "" : "\n验收线可写范围（tools/orchestrator/accept_rules.ts）：\n" + accRulesText + "\n改正后重新 git add / git commit；编排器收单时会按同一规则再查一遍。") +
       (stdDesignRulesText === "" ? "" : "\nDESIGNING 阶段可写范围（tools/orchestrator/accept_rules.ts）：\n" + stdDesignRulesText + "\n改正后重新 git add / git commit；编排器蓝图收单时会按同一规则再查一遍。") +
+      (stdFrozenRulesText === "" ? "" : "\nfrozen 蓝图只读模式可写范围（tools/orchestrator/accept_rules.ts）：\n" + stdFrozenRulesText + "\n改正后重新 git add / git commit；PREFLIGHT 与 ACCEPTING 会按同一规则再查一遍。") +
       "\n应急跳过：JENNY_SKIP_HOOKS=1 git commit …（只用于紧急情况）");
     return 1;
   }
