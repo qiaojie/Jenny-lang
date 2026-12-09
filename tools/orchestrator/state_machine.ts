@@ -20,7 +20,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { addedLinesText, allocLedgerIds, applyPlaceholderMap, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
-import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, removeStdDesignContext, removeStdFrozenContext, renderAcceptWriteRules, writeStdDesignContext, writeStdFrozenContext } from "./accept_rules.ts";
+import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, frozenBlueprintForbiddenReason, removeStdDesignContext, removeStdFrozenContext, renderAcceptWriteRules, writeStdDesignContext, writeStdFrozenContext } from "./accept_rules.ts";
 import { validateBlueprintFile } from "./context_packer.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, withHeavyGateLock, writeReceiptSchema } from "./store.ts";
@@ -2660,11 +2660,9 @@ function gitBlobBuffer(root: string, rev: string, rel: string): Buffer | null {
   return r.stdout;
 }
 
-const FROZEN_NESTED_CHECKLIST_RE = /^library\/std\/(?:[^/]+\/)+CHECKLIST\.md$/;
-
 /**
  * FC-3 冻结模式全量零字节防篡改核查（统一相对 merge-base(effBase, HEAD)，兼顾已提交、工作树脏改动与未追踪文件）。
- * 相对 merge-base 比较可天然容忍基准分支前进后经对齐合并带入的其他模块合法 .jni 更新，同时 100% 拦截本任务任何蓝图/清单篡改。
+ * 禁改路径判定唯一委托 accept_rules.ts:frozenBlueprintForbiddenReason（与 FC-5 / pre-commit 共用单一真值源，豁免 docs/tests/** 验收产物）。
  */
 function findFrozenBlueprintViolations(wt: string, baseRef: string): { readonly mergeBase: string; readonly violations: string[] } {
   const mb = git(wt, ["merge-base", baseRef, "HEAD"]).out.trim();
@@ -2684,10 +2682,9 @@ function findFrozenBlueprintViolations(wt: string, baseRef: string): { readonly 
   }
   const violations: string[] = [];
   for (const p of touched) {
-    if (p.endsWith(".jni")) violations.push(p + "：FC-3 拦截——frozen 模式下严禁改动或新增任何 .jni 文件（相对 merge-base " + shortOf(mb) + "）");
-    else if (p === "library/std/Tapestry.toml") violations.push(p + "：FC-3 拦截——frozen 模式下严禁改动 library/std/Tapestry.toml（相对 merge-base " + shortOf(mb) + "）");
-    else if (p === "library/std/CHECKLIST.md" || FROZEN_NESTED_CHECKLIST_RE.test(p)) {
-      violations.push(p + "：FC-3 拦截——frozen 模式下严禁改动标准库 CHECKLIST.md（相对 merge-base " + shortOf(mb) + "）");
+    const why = frozenBlueprintForbiddenReason(p);
+    if (why !== null) {
+      violations.push(p + "：" + why + "（相对 merge-base " + shortOf(mb) + "）");
     }
   }
   return { mergeBase: mb, violations };

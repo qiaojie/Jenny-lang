@@ -24,6 +24,7 @@ import {
   STD_FROZEN_CONTEXT_FILE,
   checkStdFactoryTaskScope,
   checkStdFrozenChange,
+  frozenBlueprintForbiddenReason,
   readStdDesignContext,
   readStdFrozenContext,
   renderStdFrozenWriteRules,
@@ -908,11 +909,34 @@ await check("3.1 checkStdFactoryTaskScope 与 checkStdFrozenChange 单一真值�
     "docs/handoff/T-20261209-s.md",
     "docs/log/tasks/T-20261209-s.md",
     "docs/tests/2026-12-09_s_acceptance.md",
+    "docs/tests/2026-12-10_s_acceptance_probes/holdout_cmp.jni",
     "docs/ledger/ai_friction.md",
     "docs/plan/todo.md",
     "docs/orchestrator/batches/B-20261209-s/plan.md",
   ];
   assert.deepEqual(checkStdFactoryTaskScope(allowed, scopeCtx), []);
+  // 单一真值谓词 frozenBlueprintForbiddenReason：豁免 docs/tests/**/*.jni，拦 library/std/**/*.jni、大写 .JNI、Tapestry.toml、CHECKLIST.md 与路径穿越
+  assert.equal(frozenBlueprintForbiddenReason("docs/tests/2026-12-10_s_acceptance_probes/holdout_cmp.jni"), null);
+  assert.equal(
+    checkStdFrozenChange("docs/tests/2026-12-10_s_acceptance_probes/holdout_cmp.jni", null, "# probe", {
+      targetModule: scopeCtx.targetModule,
+      taskId: scopeCtx.taskId,
+      handoffRel: scopeCtx.handoffRel,
+    }),
+    null,
+  );
+  for (const badPath of [
+    "library/std/cmp/mod.jni",
+    "library/std/cmp/MOD.JNI",
+    "library/std/mod.jni",
+    "library/std/Tapestry.toml",
+    "library/std/CHECKLIST.md",
+    "library/std/cmp/CHECKLIST.md",
+    "docs/random/evil.jni",
+    "docs/tests/../../library/std/cmp/mod.jni",
+  ]) {
+    assert.notEqual(frozenBlueprintForbiddenReason(badPath), null, "frozenBlueprintForbiddenReason 应拦截：" + badPath);
+  }
   // 删除目标 .jn 在 checkStdFrozenChange 下被拦截
   assert.ok(
     checkStdFrozenChange("library/std/cmp/mod.jn", "old", null, {
@@ -967,7 +991,7 @@ await check("3.2 SIGKILL 磁盘残留脱敏 .jni 反例：doStdImplementing 入�
   assert.equal(coderCalled, false, "存在磁盘脱敏残留时不得启动编码器");
   assert.equal(t.state, "BLOCKED_HUMAN");
   assert.equal(t.block?.gate_type, "RUNTIME_ERROR");
-  assert.ok(t.block?.title.includes("FC-3") || t.block?.background.includes("FC-3"));
+  assert.ok(t.block?.title.includes("FC-3 入口硬拦截：目标蓝图与基准字节不一致"), "应由入口字节比对防线拦截：" + JSON.stringify(t.block));
 });
 
 await check("3.3 编码环期间恶意篡改 Tapestry.toml / mod.jni / 新增未追踪 .jni / 目标 .jni 1 字节被 FC-3 出口拦截", async () => {
@@ -1175,6 +1199,104 @@ await check("3.5 连带修复正反例：gates.ts merge-base 为空时失败关�
     jennyScriptPath: REAL_JENNY_TS,
   });
   assert.deepEqual(okAcc.scopeViolations, []);
+});
+
+await check("3.6 返工端到端（F1）：首轮验收提交 docs/tests 留出探针 .jni 后 REWORK(IMPLEMENTING)，返工轮走完到 MERGED", async () => {
+  const fx = createFixtureRepo("rework-probe-jni", { "library/std/cmp/mod.jni": VALID_CMP_JNI });
+  const batchId = "B-20261210-rework-probe";
+  const taskId = "T-20261210-rework-probe";
+  const handoffRel = "docs/handoff/" + taskId + ".md";
+  addBatchToFixture(fx, frozenBatchJson(batchId, taskId), { [handoffRel]: "# " + taskId + "\n" });
+
+  let acceptRound = 0;
+  const ctx = createContext({
+    root: fx.repoDir,
+    batchId,
+    runner: new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async (inp) => {
+      acceptRound += 1;
+      const m = /docs\/tests\/([^\s`]+_acceptance[^\s`]*\.md)/.exec(inp.prompt);
+      const reportName = m?.[1] ?? "2026-12-10_rework_probe_acceptance.md";
+      if (acceptRound === 1) {
+        const probeRel = "docs/tests/2026-12-10_rework_probe_acceptance_probes/holdout_cmp.jni";
+        writeText(join(inp.cwd, probeRel), VALID_OTHER_JNI);
+        mustGit(inp.cwd, ["add", probeRel]);
+        const sha = commitAcceptArtifacts(inp.cwd, taskId, handoffRel, reportName, "- **结论：** 退回返工");
+        return makeReceiptResult({
+          verdict: "REWORK",
+          commit: sha,
+          summary: "请微调实现",
+          human_note: "附带配对留出探针 .jni 退回修实现。",
+          unexpected_notes: [],
+          process_friction: [],
+          rework_target: "IMPLEMENTING",
+          rework_items: ["把 >= 改成 >"],
+        });
+      }
+      const sha = commitAcceptArtifacts(inp.cwd, taskId, handoffRel, reportName, "- **结论：** 已验收");
+      return makeReceiptResult({
+        verdict: "PASS",
+        commit: sha,
+        summary: "返工复核通过",
+        human_note: "探针与实现全部通过。",
+        unexpected_notes: [],
+        process_friction: [],
+      });
+    }),
+    notifier: makeSilentNotifier(),
+    worktreesRoot: fx.worktreesDir,
+    opts: {
+      stdSessionFactory: makeScriptedSessionFactory(
+        {
+          "primary-openai-chat-qwen2.5-coder:3b": ["```jenny\n" + VALID_CMP_JN + "```"],
+          "primary-openai-chat-qwen2.5-coder:3b-rework1": ["```jenny\n" + VALID_CMP_JN_V2 + "```"],
+        },
+        [],
+      ),
+      stdJennyScriptPath: REAL_JENNY_TS,
+    },
+  });
+
+  const t = ctx.state.tasks[taskId]!;
+  const summary = await runBatch(ctx);
+  assert.equal(summary.allDone, true, "提交 docs/tests 探针 .jni 后返工轮不应被误拦：" + JSON.stringify(t.block));
+  assert.equal(t.state, "MERGED");
+  assert.equal(acceptRound, 2);
+});
+
+await check("3.7 runStdPreflightGate(frozen) 锁死工作树脏改动与未追踪 .jni / Tapestry.toml（锁 M3）", async () => {
+  const fx = createFixtureRepo("pf-dirty", { "library/std/cmp/mod.jni": VALID_CMP_JNI });
+  const batchId = "B-20261210-pfdirty";
+  const taskId = "T-20261210-pfdirty";
+  const handoffRel = "docs/handoff/" + taskId + ".md";
+  addBatchToFixture(fx, frozenBatchJson(batchId, taskId), { [handoffRel]: "# " + taskId + "\n" });
+
+  const runner = new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async () => { throw new Error("no"); });
+  const prep = await runner.prepareWorkspace(taskId, "origin/develop");
+  const wt = prep.worktreePath;
+  writeText(join(wt, "library/std/cmp/mod.jn"), VALID_CMP_JN);
+  mustGit(wt, ["add", "library/std/cmp/mod.jn"]);
+  mustGit(wt, ["commit", "--no-verify", "-m", "[api-code] feat(std): cmp\n\nAgent: api-code\nTask: " + taskId + "\n"]);
+
+  const env: GateEnv = { runner, repoRoot: fx.repoDir };
+  const opts = {
+    taskId,
+    targetModule: "library/std/cmp/mod",
+    handoffRel,
+    baseRef: "origin/develop",
+    blueprintMode: "frozen" as const,
+    jennyScriptPath: REAL_JENNY_TS,
+  };
+  const cleanRes = await runStdPreflightGate(env, wt, opts);
+  assert.deepEqual(cleanRes.scopeViolations, [], "干净目标 .jn 应放行：" + JSON.stringify(cleanRes.scopeViolations));
+
+  // 在嵌套新目录写入未追踪 .jni，且修改并暂存未提交的 library/std/Tapestry.toml
+  writeText(join(wt, "library/std/zz_untracked/sub/sneaky.jni"), VALID_OTHER_JNI);
+  writeText(join(wt, "library/std/Tapestry.toml"), '[package]\nname = "std_fixture"\nversion = "0.2.0"\n');
+  mustGit(wt, ["add", "library/std/Tapestry.toml"]);
+  const dirtyRes = await runStdPreflightGate(env, wt, opts);
+  assert.equal(dirtyRes.ok, false);
+  assert.ok(dirtyRes.scopeViolations.some((v) => v.startsWith("library/std/zz_untracked/sub/sneaky.jni")), JSON.stringify(dirtyRes.scopeViolations));
+  assert.ok(dirtyRes.scopeViolations.some((v) => v.startsWith("library/std/Tapestry.toml")), JSON.stringify(dirtyRes.scopeViolations));
 });
 
 // ===========================================================================
@@ -1494,7 +1616,14 @@ await check("6.2 真实 git commit 触发 pre-commit 钩子（非 -acc 分支，
   mustGit(fx.repoDir, ["reset", "HEAD", "--", "library/std/CHECKLIST.md"]);
   writeFileSync(chkPath, origChk, "utf8");
 
-  // 正例：仅修改目标 <target_module>.jn → 真实 git commit 放行通过
+  // 正例 1：暂存验收探针 docs/tests/**/*.jni → 真实 pre-commit 放行
+  const probeRel = "docs/tests/2026-12-10_hook_probes/holdout.jni";
+  writeText(join(fx.repoDir, probeRel), VALID_OTHER_JNI);
+  mustGit(fx.repoDir, ["add", probeRel]);
+  const cProbeOk = tryCommit("add holdout probe jni");
+  assert.equal(cProbeOk.status, 0, "验收探针 docs/tests/**/*.jni 应放行：" + cProbeOk.stdout + cProbeOk.stderr);
+
+  // 正例 2：仅修改目标 <target_module>.jn → 真实 git commit 放行通过
   const cmpJnPath = join(fx.repoDir, "library/std/cmp/mod.jn");
   const origCmpJn = readFileSync(cmpJnPath, "utf8");
   writeFileSync(cmpJnPath, origCmpJn.trimEnd() + "\n// hook test ok\n", "utf8");

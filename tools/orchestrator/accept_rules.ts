@@ -377,11 +377,39 @@ export interface StdFactoryScopeCtx {
 const ORCH_BATCH_DIR_RE = /^docs\/orchestrator\/batches\/B-\d{8}-[a-z0-9-]+\//;
 
 /**
+ * frozen 模式禁改路径的唯一真值谓词（Std-Found-4 返工 F1/F2 单一真值源）：
+ * - 对验收产物目录 docs/tests/** 豁免（放行验收线留出探针 .jni，不阻塞 REWORK 返工轮）；
+ * - 严禁仓内其他任何位置的 .jni（大小写不敏感，含 library/std/**、benchmarks/** 等）、
+ *   library/std/Tapestry.toml 与 library/std/CHECKLIST.md / 嵌套 CHECKLIST.md；
+ * - 路径穿越（..）或绝对路径（/ 开头）一律失败关闭，不享受 docs/tests/ 豁免。
+ * 允许返回 null，禁改返回原因（不含路径前缀）。
+ */
+export function frozenBlueprintForbiddenReason(path: string): string | null {
+  const p = path.replace(/\\/g, "/").trim();
+  if (p === "") return null;
+  if (p.includes("..") || p.startsWith("/")) {
+    return "非法路径（禁止路径穿越或绝对路径）";
+  }
+  if (p.startsWith("docs/tests/")) return null;
+  if (/\.jni$/i.test(p)) {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动或新增任何 .jni 蓝图文件（须保持 0 字节改动；验收探针 docs/tests/** 除外）";
+  }
+  if (p === "library/std/Tapestry.toml") {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动 library/std/Tapestry.toml（须保持 0 字节改动）";
+  }
+  if (p === "library/std/CHECKLIST.md" || STD_NESTED_CHECKLIST_RE.test(p)) {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动标准库 CHECKLIST.md";
+  }
+  return null;
+}
+
+/**
  * FC-5：std_factory 全任务改动范围守卫（单一真值源）。
  * - design 模式（默认）：放行目标模块 .jni/.jn、Tapestry.toml、CHECKLIST.md、本单交接单/任务日志、docs/tests/**、
  *   docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 及编排器批次同步目录；
- * - frozen 模式（Std-Found-4）：严禁任何 .jni（含目标 .jni、library/std/mod.jni 与其他 .jni）、library/std/Tapestry.toml
- *   与标准库 CHECKLIST.md 的改动（0 字节铁锁），仅放行目标 .jn 及任务日志/交接单/验收产物/批次同步目录；
+ * - frozen 模式（Std-Found-4）：禁改路径统一委托 frozenBlueprintForbiddenReason（豁免验收产物 docs/tests/**，
+ *   严禁 library/** 及其他位置的 .jni、library/std/Tapestry.toml 与标准库 CHECKLIST.md 的 0 字节铁锁），
+ *   仅放行目标 .jn 及任务日志/交接单/验收产物/批次同步目录；
  * 任何触及 compiler/**、formal/**、docs/design/specs/**、无关 docs/plan/*.md 或无关 library/std/ 模块的改动一律失败关闭拦截。
  */
 export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: StdFactoryScopeCtx): string[] {
@@ -405,16 +433,9 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
       continue;
     }
     if (frozen) {
-      if (p.endsWith(".jni")) {
-        violations.push(p + "：FC-3/FC-5 拦截——frozen 模式下严禁改动任何 .jni 蓝图文件（须保持 0 字节改动）");
-        continue;
-      }
-      if (p === "library/std/Tapestry.toml") {
-        violations.push(p + "：FC-3/FC-5 拦截——frozen 模式下严禁改动 library/std/Tapestry.toml（须保持 0 字节改动）");
-        continue;
-      }
-      if (p === "library/std/CHECKLIST.md" || STD_NESTED_CHECKLIST_RE.test(p)) {
-        violations.push(p + "：FC-3/FC-5 拦截——frozen 模式下严禁改动标准库 CHECKLIST.md");
+      const frozenWhy = frozenBlueprintForbiddenReason(p);
+      if (frozenWhy !== null) {
+        violations.push(p + "：" + frozenWhy);
         continue;
       }
     }
@@ -450,7 +471,7 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
 
 /** frozen 模式可写范围说明（仅用于报错/提示展示，判定一律委托 checkStdFactoryTaskScope(..., blueprintMode: "frozen")） */
 export const STD_FROZEN_WRITE_RULES: readonly { readonly id: string; readonly scope: string; readonly how: string }[] = [
-  { id: "target-jn", scope: "{targetModule}.jn", how: "目标模块实现文件，可新建或替换，严禁删除（任何 .jni、library/std/Tapestry.toml、CHECKLIST.md 均须保持 0 字节改动）" },
+  { id: "target-jn", scope: "{targetModule}.jn", how: "目标模块实现文件，可新建或替换，严禁删除（library/** 及其他位置 .jni、library/std/Tapestry.toml、CHECKLIST.md 均须保持 0 字节改动；验收探针 docs/tests/** 除外）" },
   { id: "task-log", scope: "docs/log/tasks/{taskId}.md", how: "本单任务日志，可新建或修改，严禁删除" },
   { id: "own-handoff", scope: "本单交接单 {handoff}", how: "可追加完成情况汇总，严禁删除" },
   { id: "accept-artifacts", scope: "docs/tests/**、docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 与本批次编排目录", how: "验收产物与编排同步文档" },
