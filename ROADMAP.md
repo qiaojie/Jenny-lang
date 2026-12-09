@@ -33,7 +33,7 @@
 ```mermaid
 flowchart LR
     V01["v0.1 (Jenny-Proto)\n【概念验证原型归档】\n.jni/.jn 双平面与三态参数 PoC\n25 微基准 + 3B 自愈初探\n[已完成 · 2026-10-17]"]
-    V02["v0.2 (Jenny-Sync & Native v1)\n【同步规范闭环 + 第一版 C99 后端】\nL0-L2 重构 + 默认拒绝检查器\nS2 同步存储域 + C99/libjenny_rt v1\n[技术门禁全绿 · 出口待用户拍板]"]
+    V02["v0.2 (Jenny-Sync & Native v1)\n【同步规范闭环 + 第一版 C99 后端】\nL0-L2 重构 + 默认拒绝检查器\nS2 同步存储域 + C99/libjenny_rt v1\n[出口条件全部满足 · 待打 v0.2.0 标签]"]
     V03["v0.3 (Jenny-Std v1)\n【第一版官方标准库与同步实证】\nnext/06 C FFI + 同步宿主 PAL\nlibrary/std v1 + Jenny vs Rust 对标\n[待启动]"]
     V04["v0.4 (Jenny-Fiber & Concurrency)\n【多线程同步与结构化异步纤程】\nnext/02,03 升现行 + DeterministicSim\nlibjenny_rt v2 调度/原子 + 异步 std\n[待启动]"]
     V10["v1.0 (Jenny-1.0)\n【高阶扩展、1.0 冻结与编译器自举】\n@spin/SIMD + spindle/LSP 完备\n语言/ABI 1.0 + jennyc 自举 + RLVR\n[远期目标]"]
@@ -57,7 +57,7 @@ flowchart LR
 
 ## 4. 当前所处坐标与近期推进焦点（2026-11-15 快照）
 
-> **2026-12-09 更新**：`S2`（`S2.8-Z`）与 `M0.2.3` 第一版 C99 后端（`C99-0`～`C99-3`）均已独立验收；`v0.2` 出口核对（[报告](./docs/tests/2026-12-09_v0_2_exit_check.md)）全部技术门禁实测通过（`regress --full` 50/50、`c99_diff --full --sanitize` 760/92/8/0、`formal_lags=0`、开放 🔴 Major 0），待用户拍板在用临时措施 `T20`～`T22` 延期至 `v0.3` 及 GCC 口径（`D436`）后宣布出口。下文为 2026-11-15 快照，保留作历史。
+> **2026-12-09 更新**：`S2`（`S2.8-Z`）与 `M0.2.3` 第一版 C99 后端（`C99-0`～`C99-3`）均已独立验收；`v0.2` 出口核对（[报告](./docs/tests/2026-12-09_v0_2_exit_check.md)）全部技术门禁实测通过（`regress --full` 50/50、`c99_diff --full --sanitize` 760/92/8/0、`formal_lags=0`、开放 🔴 Major 0），用户 2026-12-09 裁定 `T20`～`T22` 延期到 `v0.3` 退役，GCC 口径 `D436` 已修复并验收（`bfebdb21`），出口条件全部满足，待合并 `master` 并打 `v0.2.0` 标签。下文为 2026-11-15 快照，保留作历史。
 
 项目当前正处于 **`v0.2` (`Jenny-Sync & Native v1`) 的阶段 `S2`（同步存储域）中段**：
 

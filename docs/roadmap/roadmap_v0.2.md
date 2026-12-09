@@ -1,7 +1,7 @@
 # Spinning Jenny `v0.2` 演进路线图 (`Jenny-Sync & Native v1`：同步语言规范闭环、默认拒绝检查器与第一版 C99 原生后端/运行时)
 
 > **版本代号**：`v0.2.0` (`Jenny-Sync & Native v1`: Synchronous Language Closure, Fail-Closed Checker & First-Edition Native C99 Backend / Runtime)
-> **版本状态**：**技术门禁全绿，出口待用户拍板（2026-12-09）**：`S2` 与 `M0.2.3` 均已独立验收；出口核对见[报告](../tests/2026-12-09_v0_2_exit_check.md)（§5.1 逐条实测），待用户拍板 `T20`～`T22` 延期与 `D436`（GCC）口径后宣布出口、合并 `master` 并打 `v0.2.0` 标签。此前：进行中（阶段 `S2` 同步存储域）。
+> **版本状态**：**出口条件全部满足（2026-12-09），待合并 `master` 并打 `v0.2.0` 标签**：`S2` 与 `M0.2.3` 均已独立验收；出口核对见[报告](../tests/2026-12-09_v0_2_exit_check.md)（§5.1 逐条实测）。用户 2026-12-09 裁定 `T20`～`T22` 作为已知限制延期到 `v0.3` 退役；§5.1 第 3 条 GCC 口径由 [`D436`](../ledger/compiler.md#d436) 修复单补齐（`bfebdb21`，GCC / Clang 全量消毒器 660/92/8/0）。此前：进行中（阶段 `S2` 同步存储域）。
 > **路线演进说明**：
 > 1. 早期基于 `v2.0` 规范的旧版 `v0.2` 规划已废弃归档（见 [`archive/roadmap_v0.2_v2.0_abandoned.md`](./archive/roadmap_v0.2_v2.0_abandoned.md)）。
 > 2. 按 2026-11-15 最新路线调整：**在完成阶段 `S2`（同步存储域）后，不立即切入多线程与异步纤程，而是在本 `v0.2` 版本内直接实现并验证第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（覆盖 `runtime/01`–`04` 单线程同步核心）**，使整个同步语言子集率先实现“公理层 $\rightarrow$ 默认拒绝检查器 $\rightarrow$ `jrt` 审计运行时 $\rightarrow$ C99 原生机器码”的完整纵向贯通，为 `v0.3` 建设第一版标准库提供坚实可靠的原生编译器底座。
