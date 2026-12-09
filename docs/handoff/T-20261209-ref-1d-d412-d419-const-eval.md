@@ -64,3 +64,22 @@
 - gen.ts 的 evalConstExpr 共有 4 处调用方：:1302 tsDictKeyOf、:1567 queryCtx、:5607 dictCode，以及内部递归。改成薄适配器后，前三处都要接到 evalConstIntExpr，且返回 bigint|null 的签名不变。触点矩阵目前只写了 :1560-1700，请补上 :1302 和 :5607。
 - 新语料 E0344-P2 按现有目录用例的形态组织（参照 E0203-P12：case.jn 加 Tapestry.toml，必要时含子模块文件）。用作 [N]u8 数组长度和 Gn<N> 常量泛型实参的常量，类型要与规范对长度位、常量形参的要求一致（如 isize/usize 或形参声明的类型），避免因类型不符触发 bounds.ts:928 的 E0344。先在 check、jrt、C99 三端实测零诊断，再登记为正例。
 - fuzz 种子：导出快照里批次号段已用到 847416009，847416010 尚未被占。领号时要现场重读 B-20261209-ref-wave0/fuzz_seeds.json，确认没被同批其他单抢先。台账 D412 关闭说明须写明收敛范围：运算原语和求值器统一，ctfe 的诊断遍历保留。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **实现提交**：`6e41f35d`（第 0 步设计卡提交 `3b1d0260`；详细设计卡、逐号 FC-1..FC-11 落点与修法性质表见 [`docs/log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md`](../log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md)）
+- **核心交付**：
+  1. 在中立层建立唯一编译期整型常量求值模块 `compiler/src/sema/const_eval.ts`（第 1 层整型元数据/范围/截断/内建标量整型与 `.BITS`/一元 `-`/`~`/二元算术位运算移位/整型 `.as<T>()` 原语 + 第 2 层递归求值器与按 `DeclKey` 防环/歧义失败关闭索引），零 `verify/`/`backend/`/`sema/type_id.ts` 依赖、零模块级可变状态，已纳入 `E43` 双向与反 `sema/type_id.ts` 单向 DAG 守卫；
+  2. 三端收敛关闭 [`D412`](../ledger/compiler.md#d412)：`sema/type_id.ts` 删除 316 行重复实现与 `evalSigned` 副本（零转发壳）、`backend/c99/context.ts` 与 `p1a_lower_tests.ts` 直导 `sema/const_eval.ts`、`backend/js/gen.ts#evalConstExpr` 删除手写副本改调中立层、`verify/decl_check/ctfe.ts` 委托第 1 层整型原语并保留非整型扩展与 `E0342`/`E0344` 诊断发射遍历；
+  3. 根治 [`D419`](../ledger/compiler.md#d419)：修复 `resolve/resolver.ts:961` 对 `ImplDecl` 成员 `ConstDecl` 漏走 `walkExpr` 的第一根因，连带收口 `backend/js/gen.ts:4397,5319`（`IdentExpr` 与跨模块 `a.K`）、`backend/c99/emit_expr.ts:1133,2083`、`verify/decl_check/{decl_rules,bounds,ctfe}.ts` 裸名查表断口，并新增 `spec_corpus/E0344/E0344-P2/` 多模块正例语料与 `p1a_lower_tests` 双后端执行锁；
+  4. 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D412` 与 `D419` 已更新为 `→ **已修，待独立验收**`。
+- **提交态实测（`6e41f35d`）**：
+  - `node tools/orchestrator.ts verify`（297.9s，已入账）：`preflight` 通过、`impact_scan` **0 预测外变化**（仅 `h05e/case.jn` 预期转通过）、`patch_census` `S=97 F=38 T=6 R=215 W=161(-2) K=53 G=13`、`regress` **50 / 50**、`regress --catalog` 一致；
+  - `lower_import_guard.ts`：44 文件 0 违规，自检 **39 / 39**；`state_guard.ts`：src 16 / 16（0 新增全局状态）；TS AST 值循环维持 2 处；
+  - `p1a_lower_tests.ts`：**63 / 63**（ASan+UBSan+LSan）；`E0344` **7 / 7**；`h05e/case.jn` `check`/`jrt`/C99 全过；
+  - 新种子 `fuzz`（批次号段领号 `847416010`，`--n 3000`）：健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
+  - 撤回变异（`/tmp` 导出副本 3 刀）：M1（破坏 `sema/const_eval.ts` `<<` → `verify`/`jrt`/C99 三端同步变红）、M2（撤回 `resolver.ts:961` → `h05e` 与 `E0344-P2` 报 `E0344` 变红）、M3（`const_eval.ts` 导 `verify/` → `E43` 拦截变红）。
+

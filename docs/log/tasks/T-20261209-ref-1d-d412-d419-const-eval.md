@@ -10,7 +10,7 @@
   - 重构计划：[`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.4（`Ref-1d`）
   - 编译器台账：[`docs/ledger/compiler.md`](../../ledger/compiler.md) [`D412`](../../ledger/compiler.md#d412)、[`D419`](../../ledger/compiler.md#d419)
   - 语言规范：[`R01 §1.4`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)（`const` 声明与 `E0342`/`E0344`）、[`R02 §1–§2`](../../design/specs/reference/02_type_system.md)（`isize`/`usize` 平台字长、`[N]T` 常量长度）、[`R03 §2.2, §3`](../../design/specs/reference/03_traits_and_generics.md)（`sizeof`/`alignof`/`typeid` 与常量泛型 CTFE）、[`R15`](../../design/specs/reference/15_diagnostics_registry.md)、[`R17`](../../design/specs/reference/17_builtins_registry.md)（标量关联常量）
-- **当前状态**：第 0 步设计卡待核对（尚未编码）
+- **当前状态**：🔎 自检通过，待独立验收（实现提交 `6e41f35d`）
 
 ---
 
@@ -308,7 +308,7 @@ export function makeEvalConstInt(
 | 4. 静态验证层 | `verify/decl_check/{decl_index,context,type_utils,synth,call_sig,compat,check,patterns,solver,member_access,unprovable,post_inst,impl_pat,operators,literals}.ts` | 不改 | 核对确认：`decl_index.ts` 已按 `U(f, d.name)` 建 `constDecls`、`synth.ts`/`context.ts`/`unprovable.ts` 已用 `identName(e)`；`check`/`compat`/`patterns`/`solver` 均经 `ctfe.ts` 或 `type_id.ts` 消费；`type_utils.ts` 的 `INT_RANGES`/`intBytesOf` 供 `literals.ts`/`operators.ts` 等多处消费，不必要扩散改动 |
 | 4. 静态验证层 | `verify/{borrow_cfg/build,effect_inferencer,gc/gc_cycle_graph,type_wellformed}.ts` | 不改 | 仅透传/跳过 `TypeConstArg` 或收集具体类型实例，无整型常量求值 |
 | 5. 共用降级层 | `backend/lower/{index,layout,mono,gc_typeinfo}.ts` | 不改 | `layout.ts`/`mono.ts` 均经 `type_id.ts#evalArrayLen`/`evalConstTypeQuery` 与 `query.evalConstInt` 消费，自动继承中立层单一真值；`lower/index.ts` 已按 `unameOfKey` 登记 `constKeys` |
-| 6. 参考 JS 后端 | **`compiler/src/backend/js/gen.ts`**（`:1560-1700`, `:4466`, `:5387`） | **改** | 删除手写 `evalConstExpr` 副本并切换为调用 `sema/const_eval.ts#evalConstIntExpr`；修复 `gpPlain:4466`（按 `declKey` 查 `this.consts`）与 `staticPath:5387`（支持跨模块限定 `a.K`） |
+| 6. 参考 JS 后端 | **`compiler/src/backend/js/gen.ts`**（`:1302`, `:1560-1700`, `:4466`, `:5387`, `:5607`） | **改** | 删除手写 `evalConstExpr` 副本并切换为调用 `sema/const_eval.ts#evalConstIntExpr`（保持 `bigint \| null` 签名，三处调用方 `:1302` `tsDictKeyOf` / `:1567` `queryCtx` / `:5607` `dictCode` 全部接入）；修复 `gpPlain:4466`（按 `declKey` 查 `this.consts`）与 `staticPath:5387`（支持跨模块限定 `a.K`） |
 | 6. 参考 JS 后端 | `backend/js/run.ts` | 不改 | 不含整型常量求值 |
 | 6. C99 后端 | **`compiler/src/backend/c99/context.ts`**（`:38,44,776-784`） | **改** | 导入源由 `sema/type_id.ts` 改为 `sema/const_eval.ts`，透传 `this.headKey` 与 `evalLayout` 委托回调 |
 | 6. C99 后端 | **`compiler/src/backend/c99/emit_expr.ts`**（`:1134,2084`） | **改** | 已带 `e.declKey` 时仅查 `ctx.constDecls.get(unameOfKey(e.declKey))`，禁止回退裸名 `e.name` |
@@ -431,3 +431,81 @@ export function makeEvalConstInt(
 ## 流程摩擦
 
 无。
+
+---
+
+## 9. 实施与提交态自检记录（G2 → G3 → G4）
+
+### 9.1 核对补充落点对照（`ec77ec21` 全部 8 条）
+
+1. **`D419` 全链路收口**：`resolve/resolver.ts:961` + 6 处同源连带断口全部按根本解决落地，逐项覆盖点见下表 §9.2；
+2. **`E43` 防 `sema/type_id.ts` 循环依赖**：在 `compiler/tools/lower_import_guard.ts:385-387` 规则 8 显式禁止 `src/sema/const_eval.ts` 导入 `src/sema/type_id.ts`，并新增自测正反例（`:750-776`，自检 `39 / 39`）；
+3. **`ctfe.ts` 第 1 层原语委托**：保持 `ctfe.ts` 全部既有 `E0344` 文案一字未改（`ConstIntErr` 仅携带数据、`emitConstIntErr` 生成原文案）；`expTy` 仍按 `expScalar in INT_RANGES` 过滤、一元 `~` 默认 `i64`、`i128`/`u128` 检查器接受/拒绝结果零变化；
+4. **`type_id.ts#evalConstTypeQuery`**：保持无条件优先调用 `ctx.evalConstInt`（与基线完全一致），仅在缺失或返回 `null` 时委托 `sema/const_eval.ts#evalConstIntExpr`（删除原 `evalSigned` 迷你副本）；
+5. **`initCtfe` 安全整数口径**：未收紧 `ctfe.ts:804` `initCtfe`（保留 `Number(v.v)`），`makeEvalConstInt` / `evalConstTypeQuery` / `gen.ts#queryCtx` 统一经 `constIntToSafeNumber`；
+6. **`gen.ts#evalConstExpr` 全调用方**：保留 `bigint | null` 签名，`:1302`（`tsDictKeyOf`）、`:1567`（`queryCtx`）、`:5607`（`dictCode`）三处外部调用方全部经薄适配器接至 `evalConstIntExpr`（触点矩阵已补齐）；
+7. **新增正例语料 `E0344-P2`**：采用目录包形态（`Tapestry.toml` + `b.jn` + `a.jn` + `case.jn`），已在 `check`、`jrt`、C99 三端实测零诊断通过；
+8. **批次 `fuzz` 号段与 `D412` 台账**：现场重读 `docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json` 确认 `847416010` 未被占并登记追加；`docs/ledger/compiler.md` 的 `D412` 写明收敛范围（运算原语与求值器统一至中立层，`ctfe.ts` 保留非整型扩展与诊断发射遍历）。
+
+### 9.2 改动与修法性质表（实现提交 `6e41f35d`）
+
+| 归属项 | 文件与符号 | 修法性质 | 覆盖用例（`E0344-P2` / `p1a_lower_tests`） |
+| :--- | :--- | :--- | :--- |
+| **`D412` 主干（中立层单一真值源）** | 新建 `compiler/src/sema/const_eval.ts`；登记 `compiler/tools/lower_import_guard.ts:66,73,385` | **根本解决**（规则唯一定义处，零平行表/零可变状态/零循环） | `p1a_lower_tests` `Ref-1d（D412）`（32/64 位边界、移位、截断、歧义裸名、环检）+ `E43` 自测 39/39 |
+| **`D412` 三端收敛（`type_id` / C99 / `gen` / `ctfe`）** | `sema/type_id.ts`（删除 316 行重复与 `evalSigned`）、`backend/c99/context.ts:777`、`backend/js/gen.ts:1575-1631`、`verify/decl_check/ctfe.ts:39-368` | **根本解决**（消除三份平行求值与 `evalSigned` 第四副本，零转发壳） | `p1a_lower_tests` 63/63 + `E0344` 7/7 + 撤回变异 M1（三端同步变红） |
+| **`D419` 第一根因** | `compiler/src/resolve/resolver.ts:961-964`（`ImplDecl` 成员 `ConstDecl` 走 `walkType` + `walkExpr`） | **根本解决**（名字解析唯一入口补全） | `h05e/case.jn`、`E0344-P2`（`Lim.A`/`Lim2.A`/`Lim2.B`）、`p1a_lower_tests` `Ref-1d（D419）` + 撤回变异 M2 |
+| **连带修复 ①（`jrt` `IdentExpr` 查常量表）** | `compiler/src/backend/js/gen.ts:4397`（`gpPlain` 按 `e.declKey` 查 `this.consts`） | **连带修复（根本解决）**（消除裸名查表） | `E0344-P2`（`assert(K == 5)`、`Lim.A == 6`、`Lim2.A == 7`）、`p1a_lower_tests` `Ref-1d（D419）` `jrt` 端 |
+| **连带修复 ②（`jrt` 跨模块限定 `a.K`）** | `compiler/src/backend/js/gen.ts:5319-5323`（`staticPath` 有 `e.declKey` 时查 `this.consts`） | **连带修复（根本解决）**（补齐 `FieldExpr.declKey` 常量通道） | `E0344-P2`（`assert(a.K == 3)`、`Lim2.B == 8`）、`p1a_lower_tests` `Ref-1d（D419）` `jrt` 端 |
+| **连带修复 ③（C99 常量查表禁回退裸名）** | `compiler/src/backend/c99/emit_expr.ts:1133,2083`（带 `e.declKey` 时不再 `?? ctx.constDecls.get(e.name)`） | **连带修复（根本解决）**（失败关闭防串台） | `p1a_lower_tests` `Ref-1d（D419）` C99 端（`K`/`a.K`/`Lim.A`/`Lim2.A`/`Lim2.B`）、`h05e/case.jn` C99 |
+| **连带修复 ④（`decl_rules` 常量位补型）** | `compiler/src/verify/decl_check/decl_rules.ts:976-981`（`constTyOf` 改按 `identName(x)` 查 `constDecls`） | **连带修复（根本解决）**（消除裸名查表） | `E0344-P2`（`val arr_k: [K]u8 = [K]u8 { fill: 0 }`）、`p1a_lower_tests` `Ref-1d（D419）` |
+| **连带修复 ⑤（`ctfe` 跨模块依赖宿主与多跳别名）** | `compiler/src/verify/decl_check/ctfe.ts:206-210`（依赖 `FieldExpr.declKey` 宿主回落 + `resolveConstHostAlias`） | **连带修复（根本解决）**（依赖模块 AST 不受限于入口 `declRefs`） | `E0344-P2` 与 `p1a_lower_tests` `Ref-1d（D419）`（`a.jn` 中 `Lim.C = b.Base.STEP + K`） |
+| **连带修复 ⑥（`bounds` `TypeName` 兜底键）** | `compiler/src/verify/decl_check/bounds.ts:936-938`（优先 `arg.declKey` 查 `constDecls`） | **连带修复（根本解决）**（防御性兜底与 `DeclKey` 对齐；正常源码由 `resolver.ts:381` 转为 `TypeConstArg`） | `E0344-P2` / `p1a_lower_tests` 覆盖 `Gn<K>` / `Gn<a.K>` 正常路径，`bounds.ts:936` 为未改写 `TypeName` 防御分支 |
+| **连带修复 ⑦（`StructDecl` 成员常量与歧义裸名）** | `compiler/src/sema/const_eval.ts:519-527,484-546`（补 `StructDecl` 成员 `ConstDecl`、`headKey` 透传、同名歧义置 `null`） | **连带修复（根本解决）**（中立层索引完整性与失败关闭） | `E0344-P2`（`Boxed.N == 4`）、`p1a_lower_tests` `Ref-1d（D412）`（`Boxed.N` + 同名 `K` 无 `declKey` 返回 `null`） |
+
+### 9.3 必做失败关闭防线逐号落点（SOP §5 G4）
+
+| 编号 | 落点（`文件:行号`） | 核对结论 |
+| :---: | :--- | :---: |
+| **FC-1** | `sema/const_eval.ts:126-142`（`fitConstIntVal`）、`:336-341`（`LiteralExpr`）；`verify/decl_check/ctfe.ts:77-87`（`fitConstInt`） | ✅ |
+| **FC-2** | `sema/const_eval.ts:165-181`（`evalConstIntUnary`）、`:342-349`（`UnaryExpr`）；`verify/decl_check/ctfe.ts:249-265` | ✅ |
+| **FC-3** | `sema/const_eval.ts:183-237`（`evalConstIntBinary`）、`:350-356`（`BinaryExpr`）；`verify/decl_check/ctfe.ts:290-307` | ✅ |
+| **FC-4** | `sema/const_eval.ts:239-241`（`evalConstIntCast`）、`:357-364`（`CastExpr`）；`verify/decl_check/ctfe.ts:362-375` | ✅ |
+| **FC-5** | `sema/const_eval.ts:365-375`（`ConstructExpr`） | ✅ |
+| **FC-6** | `sema/const_eval.ts:376-399`（`IdentExpr`）、`:484-518`（`topConstsByBare` 歧义置 `null`）、`:579-589`（带 `declKey` 禁回退裸名） | ✅ |
+| **FC-7** | `sema/const_eval.ts:145-163`（`evalBuiltinIntConst`）、`:260-269`（`resolveConstHostAlias`）、`:400-432`（`FieldExpr`）、`:594-605`；`backend/js/gen.ts:4397,5319-5323`；`backend/c99/emit_expr.ts:1133,2083`；`verify/decl_check/ctfe.ts:206-210` | ✅ |
+| **FC-8** | `sema/const_eval.ts:433-439`（`TypeQueryExpr`）；`sema/type_id.ts:143-173`（`evalConstTypeQuery`）；`backend/c99/context.ts:778-785`；`backend/js/gen.ts:1611-1623` | ✅ |
+| **FC-9** | `sema/const_eval.ts:243-246`（`constIntToSafeNumber`）、`:321-334`（`evalDecl` 唯一 `cycleKey` 防环）；`sema/type_id.ts:171-172`（`>= 0` 且安全整数） | ✅ |
+| **FC-10** | `resolve/resolver.ts:961-965`（`ImplDecl` 成员 `ConstDecl` 走 `walkType` + `walkExpr`） | ✅ |
+| **FC-11** | `compiler/tools/lower_import_guard.ts:66,73,385-387,750-776`（`E43` 双向与反 `sema/type_id.ts` 守卫）；`sema/const_eval.ts` 零模块级可变状态（`E37`）；TS AST 值循环维持 2 处 | ✅ |
+
+### 9.4 提交态实测数字（`feat(compiler)` 提交 `6e41f35d`）
+
+- **G2 先红实测**：实现前新增 `E0344-P2` 跑 `node tools/spec_corpus.ts --only E0344-P2` → `0/1` 红（`多 E0344, E0340`）；`h05e/case.jn` `jenny check` → 1 错红（`E0344_NON_CONST_EXPR`）。
+- **主控自检 `node tools/orchestrator.ts verify`（`6e41f35d`，耗时 `297.9s`，已入账）**：
+  - `preflight`：PASS（跳过第 2 项三件套闭环留待 `PREFLIGHT`）；
+  - `impact_scan` 预测比对：**PASS，0 预测外变化**（仅预测清单内 `docs/tests/2026-12-08_c99_p1a_lower_probes/h05e/case.jn` 由 `E0344` 转为零诊断通过）；
+  - `patch_census`（当前树 vs `develop`）：`S=97 F=38 T=6 R=215 W=161(-2) K=53 G=13`（净减 `W: -2`，其余各项 0 增长）；
+  - `regress`：**50 / 50**；
+  - `regress --catalog`：**一致**。
+- **专项实测**：
+  - `npm run typecheck`（`tsc -p .`）：0 错误；
+  - `node tools/lower_import_guard.ts`：扫描 44 个文件，0 违规（白名单 2 项命中 2 处），规则自检 **39 / 39**；
+  - `node tools/state_guard.ts`：src 16 / 16（复位 13、豁免 3），runtime 0 / 0，自检 27 / 27（0 新增全局可变状态）；
+  - TS AST 值循环扫描（`compiler/src/`）：**2 处**（既有 `c99/emit_{domains,expr,stmt}` 与 `decl_check/{call_sig,synth}`，0 新增循环）；
+  - `node tools/spec_corpus.ts --only E0344`：**7 / 7** 通过（含新增 `E0344-P2`）；
+  - `node tests/c99/p1a_lower_tests.ts`：**63 / 63** 通过（`15421ms`，ASan+UBSan+LSan `sanitize=true`）；
+  - `h05e/case.jn` 三端实测：`check` 零诊断、`jrt` `main: pass`、C99 返回 `0`；`E0344-P2/case.jn` C99 `good` 返回 `1`。
+- **新种子 `fuzz`（导出副本 `/tmp`，批次表 `docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json` 领号 `847416010`）**：
+  - `node tools/fuzz.ts --n 3000 --seed 847416010 --show 0`：语料种子 2808，变异体 2036（跳过 964），参考执行累计 502,264 步；接受 344（干净 243，未验证 101，**健全性缺陷 `0`（内存）/ `0`（类型）**），拒绝 1692，不可达语句变多变异体 `0`，**审计缺陷 `0`**。
+- **撤回变异自证（`/tmp` 导出副本，3 刀全部变红）**：
+  - **M1**：破坏 `sema/const_eval.ts#evalConstIntBinary` 的 `<<`（改为 `lv.v << (rv.v + 1n)`）→ `verify` 对 `const N: isize = 1 << 2; val a: [N]i64 = [1, 2, 3, 4]` 报 `E0345_TYPE_MISMATCH`（`[4]` 不能进入 `[8]`）、`jrt` 对 `assert(sizeof<Gn<(1 << 2)>>() == 4)` 报 `✗ main：fail assert 失败`、C99 报 `[jenny_rt FAULT] CONTRACT_VIOLATION: assertion failed` 且 `p1a_lower_tests` 跌至 `61 / 63`（`P1-B` 与 `Ref-1d (D412)` 失败）——三端同步变红；
+  - **M2**：在 `resolve/resolver.ts:961` 撤回 `ImplDecl` `ConstDecl` 的 `walkExpr` 分支 → `h05e/case.jn` 恢复报 `E0344_NON_CONST_EXPR`、`spec_corpus --only E0344-P2` 变红（`0/1`，多 `E0344, E0340`）；
+  - **M3**：在 `sema/const_eval.ts` 首行插入 `import { checkDeclRules } from "../verify/decl_check.ts"` → `node tools/lower_import_guard.ts` 报错拦截（`src/sema/const_eval.ts:1 -> ../verify/decl_check.ts`）。
+
+### 9.5 没做 / 交接
+
+- **实现提交**：`6e41f35d`（文档收口提交紧随其后，仅改任务日志与交接单完成情况汇总，不漂移代码树）；
+- **声称关闭条目**：[`D412`](../../ledger/compiler.md#d412) 与 [`D419`](../../ledger/compiler.md#d419)（台账均已更新为 `→ **已修，待独立验收**`）；
+- **修法性质汇总**：根本解决 2 项主干 + 7 项连带同源根本修复；补丁 0 项；临时措施 0 项；补丁指标 `W: -2` 净减；
+- **已知未做（按交接单“不做什么”）**：未扩单至浮点/字符/字符串/复合结构体 CTFE；未提前实现 `P-18` 枚举判别值或 `P-39` `InlineBuf` 新语法；未改动 `const X: i8 = -128` 既有操作数下传 `E0344` 口径；`docs_audit` 与完整验收由独立验收线执行。
+
