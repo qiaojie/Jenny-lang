@@ -72,18 +72,6 @@
 
 ---
 
-## 完成情况汇总（返工）
-
-- **状态**：🔎 自检通过，待独立验收
-- **返工提交**：
-  - `d633b107`：`[agy-code] feat(compiler): Ref-1b 返工补锁 []dyn Show 切片元素降级三端对拍——p1a_lower 61/61 通过`
-- **返工清单逐项闭环**：
-  1. **补齐 `TypeSlice` 元素 `inAggregate = true` 常驻锁**：在 [`compiler/tests/c99/p1a_lower_tests.ts`](../../compiler/tests/c99/p1a_lower_tests.ts)（经 [`compiler/tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts) T12 进入 `E49`）新增 `assertDualPassInt` 三端（`check`/`jrt`/C99 ASan+UBSan）实跑对拍用例（`fn total(xs: []dyn Show) -> i64` 遍历 `[2]dyn Show` 的 `arr[0..2]`、覆盖 `dyn Show ! QErr` 并断言 `sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8`、`sizeof<dyn Show ! QErr>() == 24`，返回 `43543`）；`p1a_lower_tests` **61 / 61 通过**（19.7s，`sanitize=true`）；
-  2. **撤回变异 `M4`（对应验收报告 `A4`）自证**：在 `/tmp` 导出副本 @ `d633b107` 撤回 `backend/lower/layout.ts` `case "TypeSlice"` 的 `inAggregate = true`，实跑 `p1a_lower_tests` 降至 **60 / 61（1 FAIL）**，新增用例精准在 C99 报 `LAYOUT_UNRESOLVED`（`切片元素类型无确定物理布局`）变红，已记入任务日志；
-  3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `d633b107`，375.0s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致。
-
----
-
 ## 验收结论
 
 - **结论：** 退回返工
@@ -95,3 +83,15 @@
   2. 在 `/tmp` 副本撤回该 `true`，确认新用例变红（C99 `LAYOUT_UNRESOLVED`），结果写进任务日志撤回变异节；
   3. 返工完成后在本文末尾追加 `## 完成情况汇总（返工）`（`preflight` 第 2 项按此二级标题识别）。
 - **台账：** 结论为退回返工，验收线未追加 `D413` / `T20` 的“已验收”；未新增台账条目。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工提交**：
+  - `d633b107`：`[agy-code] feat(compiler): Ref-1b 返工补锁 []dyn Show 切片元素降级三端对拍——p1a_lower 61/61 通过`
+- **返工清单逐项闭环**：
+  1. **补齐 `TypeSlice` 元素 `inAggregate = true` 常驻锁**：在 [`compiler/tests/c99/p1a_lower_tests.ts`](../../compiler/tests/c99/p1a_lower_tests.ts)（经 [`compiler/tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts) T12 进入 `E49`）新增 `assertDualPassInt` 三端（`check`/`jrt`/C99 ASan+UBSan）实跑对拍用例（`fn total(xs: []dyn Show) -> i64` 遍历 `[2]dyn Show` 的 `arr[0..2]`、覆盖 `dyn Show ! QErr` 并断言 `sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8`、`sizeof<dyn Show ! QErr>() == 24`，返回 `43543`）；`p1a_lower_tests` **61 / 61 通过**（19.7s，`sanitize=true`）；
+  2. **撤回变异 `M4`（对应验收报告 `A4`）自证**：在 `/tmp` 导出副本 @ `d633b107` 撤回 `backend/lower/layout.ts` `case "TypeSlice"` 的 `inAggregate = true`，实跑 `p1a_lower_tests` 降至 **60 / 61（1 FAIL）**，新增用例精准在 C99 报 `LAYOUT_UNRESOLVED`（`切片元素类型无确定物理布局`）变红，已记入任务日志；
+  3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `d633b107`，375.0s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致。
