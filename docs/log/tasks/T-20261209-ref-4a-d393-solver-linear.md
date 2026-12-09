@@ -3,7 +3,7 @@
 - **任务**：`Ref-4a`：根治 `solver.ts` 左深二元链 $O(N^3)$ 性能退化并补齐 `E38` 守卫（关闭 [`D393`](../../ledger/compiler.md#d393)）
 - **批次 / 分支**：`B-20261209-ref-wave0` 第 5 单 / `orch/T-20261209-ref-4a-d393-solver-linear`
 - **基线 `HEAD`**：`38353c8b`（对照基准 `develop`）
-- **状态**：第 0 步设计卡完成，待 `claude-acceptance` 核对（`STEP0_REVIEW`）
+- **状态**：🔎 自检通过，待独立验收（实现提交 `96a5a6e3`，`orchestrator.ts verify` 全量通过）
 - **交接单**：[`docs/handoff/T-20261209-ref-4a-d393-solver-linear.md`](../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
 - **上位计划**：[`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5 与附录 A.2-2（明确不含 `D420` / `D302`）
 - **台账与复现来源**：[`D393`](../../ledger/compiler.md#d393)、[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md)
@@ -290,12 +290,130 @@
 
 ## 需留意事项（告知）
 
-1. **同根超线性路径一并覆盖**：第 0 步基线实测发现除 `d02`/`d03`/`d17`/纯字面量加法链外，纯字面量移位链 `lit_shift`（`1 << 1 << …`，`N=900` 实测 39.3s，$\Theta(N^3)$）与禁算符占位链 `vec_err`（`v + … + v`，`N=900` 实测 1.18s，$\Theta(N^2)$）均属同一根因（`synthMemo` 拒缓 `null`/`OPAQUE` + `collectIter` 逐层重走），本设计卡的 P2/P3 一并根治，不扩范围。
-2. **`regression_catalog.md` 同步提醒**：`docs/design/specs/tests/regression_catalog.md` `E38` 行现文写明“三个探针”“检查没有零诊断通过也算红”；实施期将在 `check_perf_guard.ts` 落地新探针的同时同步修订该行口径，确保 `regress --catalog` 与文档一致。
-3. **新种子规划**：实施期拟从本批次 `docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json` 领用未用种子 `847416013`（全局 `docs/tests/fuzz_seeds.json` 无冲突）。
+1. **同根超线性路径一并根治**：除 `d02`/`d03`/`d17`/纯字面量加法链外，纯字面量移位链 `lit_shift`（`1 << 1 << …`，基线 `N=900` 39,251ms）与禁算符占位链 `vec_err`（`v + … + v`，基线 `N=900` 1,177ms）均属同一根因，已由 P2/P3 一并压至 18ms / 20ms，不扩范围、零语义变化。
+2. **`E38` 报错探针用 `--ai-json` 临时文件防管道截断**：`err_field300` 产生 300 条带源码下划线渲染的文本诊断（>2MB），在 `jenny.ts` 调 `process.exit(1)` 时管道 stderr 会提前截断；`check_perf_guard.ts` 改为对带 `expectCodes` 探针传 `--ai-json` 并将子进程 stdout 重定向至临时常规文件再做精确诊断多重集比对（`lit_u8_ovf450` 精确 `E0313_LITERAL_OUT_OF_RANGE×1`、`err_field300` 精确 `E0345_TYPE_MISMATCH×300`），100% 稳定无截断。
+3. **`DeclCheckCtx` 叶字段计数更正（响应核对补充 #5）**：两项诊断索引已合并为单字段 `dc.cache.diagIdx: DiagIndexCache`，`DeclCheckCtx` 叶字段为 `in(13) + ledger(4) + state(8) + cache(3) = 28 <= 32`（原设计卡误写为 `27`）。
+4. **`patch_census` 唯一 +1 说明**：`verify/decl_check/literals.ts` `S` 列 `1 → 2（+1）` 为新增显式后序栈位掩码器 `litFlagsOf` 消除字面量深链二次重扫所致；其余 `F/T/R/W/K/G` 全 `+0`。
+5. **新种子与台账同步**：已从本批次 `docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json` 领用并登记 `847416013`（`phase: "IMPLEMENTING"`，未触碰全局 `docs/tests/fuzz_seeds.json`）；[`docs/ledger/compiler.md`](../../ledger/compiler.md#d393) `D393` 状态轨迹已追加 `已修，待独立验收`；[`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) 已同步更新 `E38`（3→5 探针）与 `E47`（46→51 项）。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 7. 实施阶段记录（2026-12-09，`agy-code`）
+
+### 7.1 改动汇总与修法性质（全部为根本解决，零临时补丁）
+
+| 支柱 | 改动文件 | 改动内容 | 修法性质 |
+| :-: | :--- | :--- | :-: |
+| **P1** | [`compiler/src/verify/decl_check/solver.ts`](../../../compiler/src/verify/decl_check/solver.ts) | `VarIdList` 不可变 $O(1)$ 拼接树 + 显式栈 `flattenVarIds` 替代 `dedupVarIds([...A, ...B])`；`firstNullLeaf` 替代 `nullLeaves` 数组拷贝 | 根本解决 |
+| **P2** | [`compiler/src/verify/decl_check/context.ts`](../../../compiler/src/verify/decl_check/context.ts)、[`synth.ts`](../../../compiler/src/verify/decl_check/synth.ts)、[`solver.ts`](../../../compiler/src/verify/decl_check/solver.ts)、[`check.ts`](../../../compiler/src/verify/decl_check/check.ts) | `inSettleExtent` 生命周期内创建/销毁 `dc.state.extentMemo`；`synthOneNode` 对 `!isProbe && diagBefore === out.length && SYNTH_MEMO_KINDS && shellOf === null` 缓存 `null`/`OPAQUE`；`withProbe` 维护会话级 `probeSpineMemo` 并在 `finally` 复位；`checkNewExprRules` 落盘 `FC-R4A-5` 缓存失效护栏 | 根本解决 |
+| **P3** | [`compiler/src/verify/decl_check/context.ts`](../../../compiler/src/verify/decl_check/context.ts)、[`solver.ts`](../../../compiler/src/verify/decl_check/solver.ts) | `SolveSession.summaryUsed` 与 4 处 `FC-R4A-1` 逃逸断言；`runPhase2aRange`；`extentMemo.binInfer` 自底向上 `BinInferSummary` 压缩与 $O(1)$ 物化；仅 `solveInferExpr` / `solveBinaryOperandsInfer` / `solveRangeEndpointsInfer` 开启 `allowSummary: true`，`solveArrayLitInfer` / `solveShellValueJoin` / `collectProbeInfers` / 直接调用 `collectIter` 保持 `false` | 根本解决 |
+| **P4** | [`compiler/src/verify/decl_check/literals.ts`](../../../compiler/src/verify/decl_check/literals.ts)、[`check.ts`](../../../compiler/src/verify/decl_check/check.ts)、[`unprovable.ts`](../../../compiler/src/verify/decl_check/unprovable.ts) | 显式后序栈 9 位字面量位掩码 `litFlagsOf` 接入 `extentMemo.litFlags`，提供 `litFitsScalar` 与带可选 `dc?` 的 `literalOnly` / `scalarLiteralOnly` / `literalValued` | 根本解决 |
+| **P5** | [`compiler/src/verify/decl_check/unprovable.ts`](../../../compiler/src/verify/decl_check/unprovable.ts) | `probeRef` 对非壳 `BinaryExpr` 链自底向上计算并缓存至 `extentMemo.probeRef`（含 `lastGatedOwner` 还原） | 根本解决 |
+| **P6** | [`compiler/src/verify/decl_check/context.ts`](../../../compiler/src/verify/decl_check/context.ts)、[`check.ts`](../../../compiler/src/verify/decl_check/check.ts) | `dc.cache.diagIdx` 单字段合并按文件起点升序+终点后缀最小值 $O(\log D)$ 索引（`errReportedAt`）与精确 span 桶 $O(1)$ 去重（`diag()`）；`leftNonLitErr` 短路至 `operand === null` 后执行 | 根本解决 |
+| **E38** | [`compiler/tools/check_perf_guard.ts`](../../../compiler/tools/check_perf_guard.ts) | `Probe` 新增 `expectCodes`（精确诊断多重集 + `--ai-json` 临时文件防截断 + 异常拦截）；动态生成 `lit_u8_ovf450`（5.0s，`E0313_LITERAL_OUT_OF_RANGE×1`）与 `err_field300`（6.0s，`E0345_TYPE_MISMATCH×300`） | 根本解决 |
+| **E47** | [`compiler/tests/sema/solver_tests.ts`](../../../compiler/tests/sema/solver_tests.ts) | 新增 Tests 47–51（P1 `VarIdList`、FC-R4A-1 断言、FC-R4A-2/4、FC-R4A-5 `NewExpr` 护栏、五维 `N=900` 深链等价与零爆栈，无耗时阈值硬编码） | 根本解决 |
+| **配套** | [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)、[`docs/ledger/compiler.md`](../../ledger/compiler.md)、[`docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json`](../../orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json) | 同步 `E38` / `E47` 基线、`D393` 状态轨迹追加 `已修，待独立验收`、本批次登记 `847416013` | 配套同步 |
+
+### 7.2 响应第 0 步核对补充（7 项逐条闭环）
+
+1. **E38 新探针规格**：采用精确诊断多重集校验（`lit_u8_ovf450` 仅允许 `E0313_LITERAL_OUT_OF_RANGE×1`，`err_field300` 仅允许 `E0345_TYPE_MISMATCH×300`；原 3 条仍要求退出码 0 零诊断）；`lit_u8_ovf450` 取 `N=450` 因基线 `N=300` 仅约 4.0s CPU，取 `N=450` 使基线达 `12.04s` CPU（对 5.0s 保守阈值有 >2.4× 阻断力且远低于下游 946 项递归上限）。有缓存 / 无缓存冷启双口径实测见 §8.2。
+2. **`allowSummary` 边界与 `FC-R4A-1` 断言**：仅 `solveInferExpr` / `solveBinaryOperandsInfer` / `solveRangeEndpointsInfer` 传 `allowSummary: true`；`solveArrayLitInfer` / `solveShellValueJoin` / `collectProbeInfers` / 直接调用 `collectIter` 默认 `false`；4 处断言（`solver.ts:1885, 2075, 2554, 3351`）硬阻断任何 `allowSummary` / `summaryUsed` 逃逸出 `withProbe` 或进入 `solveSession` / `commitSession` / `collectProbeInfers`。
+3. **P2 传递读点全量检索证据**：
+   - 检索命令：`grep -rnE "\.(ty|inst|coerce|ext)\b" compiler/src/verify/decl_check/ compiler/src/verify/arena/arena_typing.ts compiler/src/verify/gc/gc_typing.ts | grep -vE "^\S+:[0-9]+:\s*//" | grep -vE "\.ty\s*=|\.inst\s*=|\.coerce\s*=|\.ext\s*="`
+   - 逐文件核查 `synthRaw` 全部传递调用图（`synth.ts`, `call_sig.ts`, `operators.ts`, `compat.ts`, `member_access.ts`, `bounds.ts`, `ctfe.ts`, `literals.ts`, `solver.ts`, `type_utils.ts`, `decl_index.ts`, `arena_typing.ts`, `gc_typing.ts`）：
+     - `synth.ts:849`（`NewExpr` 读 `e.operand.ty`）：**唯一读取任意 AST 表达式已落盘 `.ty` 的路径** → 已由 `FC-R4A-5`（`check.ts:903-908`）保护并有单测 #50 与撤回变异 M3 锁死。
+     - `call_sig.ts` / `operators.ts` / `member_access.ts` / `bounds.ts` / `ctfe.ts` / `arena_typing.ts` / `gc_typing.ts`：命中全部为 `BuiltinParam.ty`、`UnaryOpRes.ty`、`recv.ty`、`ConstVal.ty`、`VarState.ty`、`TypeField.ty`、`InstSig` 结构字段或非 `synthRaw` 调用的 `post_inst`/`check`/`decl_rules`/`unprovable`，无任何读取任意子 `Expr` `.ty/.inst/.coerce/.ext` 的路径。
+4. **`e.ty`/`e.coerce`/`e.inst` 逐节点对拍**：已跑 `solver_diff.ts` 全 7 集 + 26 条自定义探针（C-4 `m01`–`m13`、`d02`/`d03`/`d17`、设计卡 §5 五维探针），差异全 `0`（详表见 §8.3）。
+5. **`DeclCheckCtx` 叶字段数**：两诊断索引合并为单字段 `cache.diagIdx`，实测 `in(13) + ledger(4) + state(8) + cache(3) = 28 <= 32`（`context.ts:36-184`）。
+6. **`E47` 单测口径**：Tests 47–51 均无任何墙钟/CPU 阈值断言，性能守卫全部收口于 `E38`，同步更新 `regression_catalog.md` `E47` 行。
+7. **撤回变异补刀**：补全 `FC-R4A-5` 单测 #50 与撤回变异 M3（见 §8.5），共 3 刀 3 / 3 精准变红。
+
+### 7.3 `FC-R4A-1` ~ `FC-R4A-10` 逐号落盘核对表
+
+| 编号 | 落盘位置（`文件:行号`） | 核对结论 |
+| :-: | :--- | :--- |
+| **`FC-R4A-1`** | `solver.ts:274, 1885-1887, 2075-2077, 2553-2556, 2594-2605, 2871-2879, 3351-3353` | 4 处逃逸断言 + 仅全约束 `done` 且属 8 态才缓存，余标 `uncacheable` |
+| **`FC-R4A-2`** | `solver.ts:3698, 3772`（`solveArrayLitInfer` / `solveShellValueJoin` 默认 `allowSummary: false`） | 非探多叶诊断保留全部叶子 `span`，E47 #49 锁定 |
+| **`FC-R4A-3`** | `solver.ts:2405-2459`（按 `env, envSize, hasOuterWant, constrainedOnly, hint` 区分）；`synth.ts:310-313`（`shellOf(e) === null`） | 控制流壳与 `??` 严格隔离，防规则 `N.2` 串味 |
+| **`FC-R4A-4`** | `solver.ts:2233-2395`（`IntLitSpec { litExpr, negLit? }` + `inexactF32Spec`/`inexactF64Spec`；`intLitValue === null` 退回 `uncacheable`） | `-128`/`-(128)` 与类型集边界 100% 等价，E47 #49 锁定 |
+| **`FC-R4A-5`** | `check.ts:903-908`（`checkNewExprRules` 在 `opnd.ty` 由未定/占位转为具体时清空 `synthMemo` 与 `extentMemo.binInfer`/`probeRef`） | E47 #50 + 撤回变异 M3 锁定 |
+| **`FC-R4A-6`** | `synth.ts:198-211`（`inSettleExtent` `finally` 置空 `extentMemo`）；`solver.ts:2220-2231`（`withProbe` `finally` 置空 `probeSpineMemo`） | `E36` 0 冲突、`E37` 0 新增模块状态 |
+| **`FC-R4A-7`** | `literals.ts:245-361`（显式后序栈 9 位掩码 `litFlagsOf`，未识别节点返回 `0`） | `check.ts:756` / `unprovable.ts` 复用，无漏报 |
+| **`FC-R4A-8`** | `unprovable.ts:59-103`（`probeRef` 仅缓存非壳 `BinaryExpr` 并还原 `lastGatedOwner`） | `E34` 全通过，`solver_diff` 0 差异 |
+| **`FC-R4A-9`** | `context.ts:348-395, 811-890`（`diagIdx` 合并 `priorDiags`+`out`、忽略 `W*`、精确 `(line, col)` 比较、桶去重实时读 `message`） | `impact_scan` 四类差异全 0 |
+| **`FC-R4A-10`** | `compiler/tools/check_perf_guard.ts`（`expectCodes` 强制非零退出 + 无 `RangeError` + `--ai-json` 精确多重集 + CPU 阈值） | `E38` 5/5 通过，撤回变异 M1 精准变红 |
+
+---
+
+## 8. 验证与实测数据汇总（提交态 `96a5a6e3`）
+
+### 8.1 同机前后 `decl_only.ts` 耗时对拍（优化前 `38353c8b` vs 优化后 `96a5a6e3`）
+
+| 探针形态 | `N = 50`（前→后） | `N = 100`（前→后） | `N = 200`（前→后） | `N = 300`（前→后） | `N = 900`（前→后） | 诊断结论（前后一致） |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `lit_ok`（`1 + … + 1 -> i64`） | `51ms → 18ms` | `145ms → 7ms` | `1,047ms → 9ms` | `3,475ms → 19ms` | `— → 25ms` | `0 诊断` |
+| `d03_u8_ovf`（`1 + … + 300 -> u8`） | `23ms → 6ms` | `148ms → 6ms` | `1,052ms → 16ms` | `3,523ms → 8ms` | `191,000ms(C-4) → 18ms` | `E0313×1` |
+| `d02_flt_i32`（`1 + … + 1.5 -> i32`） | `30ms → 5ms` | `143ms → 5ms` | `1,057ms → 7ms` | `3,535ms → 7ms` | `227,000ms(C-4) → 22ms` | `E0313×1` |
+| `d17_fld_err`（`n.next.v + … -> i64`） | `107ms → 9ms` | `602ms → 8ms` | `4,801ms → 12ms` | `16,526ms → 15ms` | `951,000ms(C-4) → 36ms` | `E0345×N` |
+| `lit_shift`（`1 << 1 << … -> u8`） | `— → 5ms` | `71ms → 6ms` | `— → 7ms` | `1,477ms → 7ms` | `39,251ms → 18ms` | `0 诊断` |
+| `vec_err`（`v + … + v -> i64`） | `— → 5ms` | `15ms → 8ms` | `— → 6ms` | `138ms → 11ms` | `1,177ms → 20ms` | `E0339×1` |
+
+全部 6 类左深链在 `N = 900` 下均压至 **18–36ms**（加速比最高 > **26,000×**），零爆栈。
+
+### 8.2 `E38` 先红与有缓存 / 无缓存冷启双口径实测
+
+| 探针 | 阈值 | 优化前先红（基线） | 优化后（带缓存 CPU / 墙钟） | 优化后（`NODE_DISABLE_COMPILE_CACHE=1` 无缓存 CPU） | 诊断校验 |
+| :--- | :-: | :---: | :---: | :---: | :--- |
+| `opt16` | `5.0s` | `0.57s` ok | `0.57s` / `0.42s` ok | `0.57s` ok | 退出码 0 零诊断 |
+| `add500` | `6.0s` | `0.72s` ok | `0.71s` / `0.52s` ok | `0.72s` ok | 退出码 0 零诊断 |
+| `meth400` | `12.0s` | `0.73s` ok | `0.73s` / `0.52s` ok | `0.74s` ok | 退出码 0 零诊断 |
+| `lit_u8_ovf450` | `5.0s` | **FAIL `12.04s`** | **`0.72s`** / `0.51s` ok | **`0.72s`** ok | 精确 `E0313_LITERAL_OUT_OF_RANGE×1` |
+| `err_field300` | `6.0s` | **FAIL `18.64s`** | **`0.74s`** / `0.52s` ok | **`0.72s`** ok | 精确 `E0345_TYPE_MISMATCH×300` |
+
+### 8.3 `solver_diff.ts` 全集与自定义深链探针逐节点对拍（基准 `develop`）
+
+- `node tools/solver_diff.ts --base develop --sets spec_corpus,k0,library,benchmarks,matrix,grid --fuzz-seed 847416013`：
+  - `spec_corpus` 3222 单元（40225 节点）、`k0` 79（398）、`library` 27（553）、`benchmarks` 51（390）、`matrix` 4561（127565）、`grid` 3143（139259）→ **11083 单元，308390 Core 节点，白名单命中 0，预测外差异 0**（67.2s）。
+- `node tools/solver_diff.ts --base develop --sets fuzz --fuzz-seed 847416013`：
+  - `fuzz` **2030 单元，34983 Core 节点，白名单命中 0，预测外差异 0**（12.7s）。
+- 7 大集合合计：**13113 单元，343373 Core 节点，白名单外差异 0**。
+- 自定义 26 文件逐节点对拍（`/tmp` 对比 `develop` 导出副本，覆盖 C-4 `m01`–`m13`、`d02`/`d03`/`d17`/`lit_ok`/`lit_shift`/`vec_err` 及设计卡 §5 五维壳/类型集/泛型/`NewExpr`/混写探针）：**26 文件，4531 个带类型/语义字段 Core 节点，诊断与节点差异文件数 0**。
+
+### 8.4 新种子 `fuzz` 与 `patch_census`
+
+- `node tools/fuzz.ts --n 3000 --seed 847416013 --show 0`：
+  - 语料种子 2808，变异体 2030（跳过 970），参考执行 168490 步；不可达语句变多 0（R5b）；
+  - 接受 320（干净 249，未验证 71，**健全性缺陷 `0`（内存）/ `0`（类型）**）；拒绝 1710（违例 251，illtyped 499，内存规则拒绝且无违例 182，未验证 131，非内存规则 647）；**审计缺陷 `0`**。
+- `python3 docs/tests/patch_census.py`（提交 `96a5a6e3` vs `develop` 导出副本，及 `orchestrator.ts verify` 第 8 项实测）：
+  - 合计：**`S=98(+1) F=38(0) T=6(0) R=215(0) W=161(0) K=53(0) G=13(0)`**（仅 `literals.ts` `S +1` 来自显式栈 `litFlagsOf`）。
+
+### 8.5 撤回变异自证（3 刀，`/tmp` 导出副本，测完已删除）
+
+| 刀号 | 变异方式 | 运行套件 | 实测结果 |
+| :-: | :--- | :--- | :--- |
+| **M1** | 撤回 `BinInferSummary`（`allowSummary = false`）+ `probeSpineMemo` + `synthMemo` 缓存 `null`/`OPAQUE` | `node tools/check_perf_guard.ts`（`E38`） | **精准变红**（exit 1，`2/5` FAIL：`lit_u8_ovf450` CPU `10.81s > 5.0s`、`err_field300` CPU `19.13s > 6.0s`） |
+| **M2** | 撤回 `solver.ts` 4 处 `FC-R4A-1` `allowSummary`/`summaryUsed` 逃逸断言 | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 48 FAIL：`Missing expected exception: 非探阶段启用 allowSummary 必须触发 FC-R4A-1 内部错误`） |
+| **M3** | 撤回 `check.ts` `checkNewExprRules` 中 `FC-R4A-5` 缓存失效护栏 | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 50 FAIL：`FC-R4A-5 失效护栏生效后应返回具体 heap Vec<i64>，实得 heap Vec<<opaque>>`） |
+
+### 8.6 主控自检 `node tools/orchestrator.ts verify` 全量实测（提交 `96a5a6e3`）
+
+- 结论：**`✅ verify 通过（提交 96a5a6e3，耗时 330.9s，已由主控入账）`**
+- `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）
+- `impact_scan` 预测比对：**PASS**（四类差异全 `0`）
+- `patch_census` 自动实跑：**PASS**（`S=98(+1) F=38 T=6 R=215 W=161 K=53 G=13`）
+- `formal_check`：SKIP（未触及 `formal/`）
+- `regress`：**50 / 50**（含 `E38` 5/5、`E47` 51/51、`E36` 0 冲突、`E37` 0 新增模块状态）
+- `regress --catalog`：**一致**
+- `npm run typecheck`：0 错误
+
+### 8.7 没做 / 交接
+
+- 按计划排除项未触碰 [`D420`](../../ledger/compiler.md#d420) / [`D302`](../../ledger/compiler.md#d302)，未触碰 `ownership_checker.ts` 递归深度，未修改任何诊断文案或语料期望。
+- 实现提交：`96a5a6e3`；文档收口提交紧随其后。状态：**🔎 自检通过，待独立验收**。
+

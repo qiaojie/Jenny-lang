@@ -59,3 +59,22 @@
 - 【DeclCheckCtx 叶字段计数更正】现行 in 13 + ledger 4 + state 7 + cache 2 = 26 个叶字段。设计卡新增 state.extentMemo，另在 dc.cache 加 errSpanIdx、diagSpanBuckets，合计 26→29（不是卡里写的 27），仍在上限 32 以内。请在日志里更正；也可以把两个诊断索引并进一个 cache 子字段，少占叶字段。patch_census 的 S/F/T/R/W/K/G 以实测为准。
 - 【E47 单测口径】solver_tests.ts 里 N=900 的深链用例只断言诊断等价、没有 RangeError、没有重复提交，不要写死墙钟或 CPU 阈值，性能锁统一交给 E38，免得单测抖动。若 E47 的用例数或覆盖面描述有变，同步改 regression_catalog.md 的 E47 行。
 - 【撤回变异补刀】在已规划的 M1、M2 之外，再给 FC-R4A-5 补一条有针对性的用例：NewExpr 操作数由未定转为具体后，清掉 synthMemo / extentMemo 的失效护栏，例如在二元链或调用实参里嵌 new heap X {…} 再访问其字段。在 /tmp 副本里撤回这道护栏时，该用例或 E16 / E36 必须变红，结果写进撤回变异表。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **提交**：实现与门禁提交 `96a5a6e3`（工作分支 `orch/T-20261209-ref-4a-d393-solver-linear`，对照基准 `develop`），详表见任务日志 [`docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md`](../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) §7–§8。
+- **核心改动（全部为根本解决，零临时补丁）**：
+  1. **P1–P6 彻底消除 `D393` 左深二元链 $O(N^3)$ 退化**：`solver.ts` `VarIdList` $O(1)$ 拼接树与 `firstNullLeaf`、`synth.ts` 非壳无诊断 `null`/`OPAQUE` 记忆化 + `withProbe` 会话级 `probeSpineMemo` + `check.ts` `FC-R4A-5` `NewExpr` 失效护栏、`extentMemo.binInfer` 精确 `BinInferSummary` 自底向上压缩 + 4 处 `FC-R4A-1` 逃逸断言、`literals.ts` 9 位显式后序栈位掩码 `litFlagsOf`、`unprovable.ts` `probeRef` 二元链记忆化、`context.ts` 单字段 `diagIdx` $O(\log D)$/`O(1)` 诊断索引（`DeclCheckCtx` 叶字段 `28 <= 32`）。
+  2. **同机 `decl_only.ts` 实测**：6 类深链（`lit_ok` / `d03_u8_ovf` / `d02_flt_i32` / `d17_fld_err` / `lit_shift` / `vec_err`）在 `N = 900` 下全部降至 **18–36ms**（基线 `N=300` 为 3.5–16.5s、C-4 `N=900` 为 191–951s），零爆栈且前后诊断 100% 一致。
+  3. **`E38` 补齐 2 条常驻报错深链回归锁**：`check_perf_guard.ts` 动态生成 `lit_u8_ovf450`（`5.0s`，精确 `E0313_LITERAL_OUT_OF_RANGE×1`，优化前 `12.04s` FAIL → 优化后带缓存 `0.72s` / 无缓存冷启 `0.72s`）与 `err_field300`（`6.0s`，精确 `E0345_TYPE_MISMATCH×300`，优化前 `18.64s` FAIL → 优化后带缓存 `0.74s` / 无缓存冷启 `0.72s`），5 / 5 全通过；`E47` 扩至 51 / 51 通过。
+  4. **配套同步**：已更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md)（`E38`、`E47`）、[`docs/ledger/compiler.md`](../ledger/compiler.md#d393)（`D393` 状态轨迹追加 `已修，待独立验收`）、[`docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json`](../orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json)（登记 `847416013`，未改全局表）。
+- **验证实测**：
+  - `node tools/orchestrator.ts verify`（提交 `96a5a6e3`，330.9s）：**通过**——`regress` **50 / 50**、`regress --catalog` 一致、`impact_scan` 0 预测外差异、`patch_census` `S=98(+1) F=38 T=6 R=215 W=161 K=53 G=13`。
+  - `solver_diff.ts`（基准 `develop`）：7 大集合（`spec_corpus`/`k0`/`library`/`benchmarks`/`matrix`/`grid`/`fuzz`，共 13113 单元、343373 Core 节点）白名单命中 0、预测外差异 **0**；自定义 26 探针（C-4 `m01`–`m13`、`d02`/`d03`/`d17` 与设计卡 §5 五维探针，4531 Core 节点）差异 **0**。
+  - `fuzz.ts --n 3000 --seed 847416013 --show 0`：2030 变异体、168490 步，健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**。
+  - 撤回变异（`/tmp` 导出副本，3 刀）：M1（撤回 `BinInferSummary` + `probeSpineMemo` + `synthMemo` `null`/`OPAQUE`）→ `E38` 2/5 超阈值变红（`10.81s`/`19.13s`）；M2（撤回 `FC-R4A-1` 4 处断言）→ `E47` Test 48 变红；M3（撤回 `FC-R4A-5` 护栏）→ `E47` Test 50 变红。
+- **未做 / 边界**：未碰 `D420` / `D302`，未改任何诊断码/文案/语料期望。
+
