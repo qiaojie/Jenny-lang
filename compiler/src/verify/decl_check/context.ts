@@ -33,7 +33,7 @@ import { type ImplVisibilityFilter } from "../../module/package.ts";
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
- * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 28 个（上限 32，FC-4；T-20261127-s2-4-prep-cleanup 移除 fnTypeidParams 旁路，29 → 28）。
+ * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 28 个（上限 32，FC-4；Ref-4a 新增 state.extentMemo 与 cache.diagIdx，26 → 28）。
  * 每个共享绑定只在这里出现一次，不在闭包里留镜像变量（FC-2）。
  */
 export interface DeclCheckInputs {
@@ -66,12 +66,105 @@ export interface SynthMemoEntry {
   readonly ty: TypeExpr | null;
 }
 
+/** 探阶段整数字面量代表叶（保留 negLit 以区分 -128 与 -(128)） */
+export interface IntLitSpec {
+  readonly litExpr: Expr;
+  readonly negLit?: { readonly negExpr: Expr; readonly digits: string };
+}
+
+/** 探阶段 ?int 等价类的充要代表叶摘要（至多 4 片真实 AST 叶子，O(1) 物化） */
+export interface IntClassSummary {
+  readonly minVal: bigint;
+  readonly minSpec: IntLitSpec;
+  readonly maxVal: bigint;
+  readonly maxSpec: IntLitSpec;
+  readonly inexactF32Spec: IntLitSpec | null;
+  readonly inexactF64Spec: IntLitSpec | null;
+}
+
+/** 探阶段二元表达式自底向上压缩摘要（Ref-4a D393，仅在 withProbe + allowSummary 会话使用） */
+export type BinInferSummary =
+  | { readonly tag: "null_res" }
+  | { readonly tag: "errored" }
+  | { readonly tag: "concrete"; readonly ty: TypeExpr }
+  | { readonly tag: "free_int"; readonly cls: IntClassSummary }
+  | {
+      readonly tag: "free_float";
+      readonly repFloatExpr: Expr;
+      readonly inexactF32Spec: IntLitSpec | null;
+      readonly inexactF64Spec: IntLitSpec | null;
+    }
+  | { readonly tag: "free_null"; readonly firstNullLeaf: Expr }
+  | { readonly tag: "free_opt_int"; readonly firstNullLeaf: Expr; readonly cls: IntClassSummary }
+  | {
+      readonly tag: "free_opt_float";
+      readonly firstNullLeaf: Expr;
+      readonly repFloatExpr: Expr;
+      readonly inexactF32Spec: IntLitSpec | null;
+      readonly inexactF64Spec: IntLitSpec | null;
+    }
+  | { readonly tag: "uncacheable" };
+
+export interface BinInferCacheEntry {
+  readonly env: ReadonlyMap<string, TypeExpr>;
+  readonly envSize: number;
+  readonly hintDep: boolean;
+  readonly hasOuterWant: boolean;
+  readonly constrainedOnly: boolean;
+  readonly hint: TypeExpr | null;
+  readonly hintKey: string;
+  readonly summary: BinInferSummary;
+}
+
+export interface ProbeRefMemoEntry {
+  readonly env: ReadonlyMap<string, TypeExpr>;
+  readonly envSize: number;
+  readonly verdict: "external" | "reported" | "gated" | null;
+  readonly gatedOwner: string;
+}
+
+/** 单次 inSettleExtent 动态作用域内的无副作用缓存集合（退出即刻置 null 销毁，零跨语句残留） */
+export interface ExtentMemo {
+  readonly binInfer: Map<object, BinInferCacheEntry[]>;
+  readonly litFlags: Map<object, number>;
+  readonly probeRef: Map<object, ProbeRefMemoEntry>;
+}
+
+export function createExtentMemo(): ExtentMemo {
+  return {
+    binInfer: new Map(),
+    litFlags: new Map(),
+    probeRef: new Map(),
+  };
+}
+
+/** 按文件维护的非警告级诊断区间索引（按起点升序 + 终点后缀最小值，errReportedAt O(log D)） */
+interface FileErrIndex {
+  readonly startsL: number[];
+  readonly startsC: number[];
+  readonly endsL: number[];
+  readonly endsC: number[];
+  readonly suffixMinEndL: number[];
+  readonly suffixMinEndC: number[];
+  dirty: boolean;
+}
+
+/** 幂等诊断查询索引（挂载于 dc.cache，不触碰 dc.ledger） */
+export interface DiagIndexCache {
+  priorLoaded: boolean;
+  syncedOutLen: number;
+  readonly byFile: Map<string, FileErrIndex>;
+  /** 精确 span 桶（键为 startLine:startCol:endLine:endCol，值存 dc.ledger.out 下标以实时读 message） */
+  readonly exactBuckets: Map<string, number[]>;
+}
+
 /** 栈式动态遍历状态：进入作用域前保存、退出时（含 try/finally）成对恢复 */
 export interface DeclCheckState {
   ctx: FnCtx;
   settleCover: Set<object> | null;
   synthMemo: Map<object, SynthMemoEntry> | null;
   probeSpineMemo: Map<object, SynthMemoEntry> | null;
+  extentMemo: ExtentMemo | null;
   pendingUnprovable: { msg: string; span: SourceSpan }[] | null;
   newStackOperand: Expr | null;
   lastGatedOwner: string;
@@ -81,6 +174,7 @@ export interface DeclCheckState {
 export interface DeclCheckCache {
   readonly constValCache: Map<string, ConstVal | null>;
   probeAll: Expr[] | null;
+  readonly diagIdx: DiagIndexCache;
 }
 
 export interface DeclCheckCtx {
@@ -243,6 +337,7 @@ const newStackOperand: Expr | null = null;
       settleCover,
       synthMemo: null,
       probeSpineMemo: null,
+      extentMemo: null,
       pendingUnprovable,
       newStackOperand,
       lastGatedOwner,
@@ -250,6 +345,12 @@ const newStackOperand: Expr | null = null;
     cache: {
       constValCache,
       probeAll,
+      diagIdx: {
+        priorLoaded: false,
+        syncedOutLen: 0,
+        byFile: new Map(),
+        exactBuckets: new Map(),
+      },
     },
   };
 }
@@ -272,10 +373,19 @@ export const effect = (apply: () => void): void => {
 
 export const diag = (dc: DeclCheckCtx, code: FixCode, msg: string, span: SourceSpan, fix?: string): void => effect(() => {
   // sigOf/synth 对同一表达式会反复求值（assertCompat → checkRules → synth），同码同文同位诊断只留一条
-  if (dc.ledger.out.some((d) => d.code === code && d.message === msg &&
-    d.span.startLine === span.startLine && d.span.startCol === span.startCol &&
-    d.span.endLine === span.endLine && d.span.endCol === span.endCol)) return;
+  const key = `${span.startLine}:${span.startCol}:${span.endLine}:${span.endCol}`;
+  const buckets = dc.cache.diagIdx.exactBuckets;
+  const bucket = buckets.get(key);
+  if (bucket !== undefined) {
+    for (let i = 0; i < bucket.length; i++) {
+      const d = dc.ledger.out[bucket[i]!];
+      if (d !== undefined && d.code === code && d.message === msg) return;
+    }
+  }
+  const idx = dc.ledger.out.length;
   dc.ledger.out.push({ code, message: msg, fixRecipe: fix ?? FIX[code], span });
+  if (bucket !== undefined) bucket.push(idx);
+  else buckets.set(key, [idx]);
 });
 
 // --- B-α 注解写入（R7-B2）：显式实参/期望类型推导优先级高于无期望推导；低优先级
@@ -668,9 +778,108 @@ export const spanWithin = (inner: SourceSpan, outer: SourceSpan): boolean =>
   (inner.startLine > outer.startLine || (inner.startLine === outer.startLine && inner.startCol >= outer.startCol)) &&
   (inner.endLine < outer.endLine || (inner.endLine === outer.endLine && inner.endCol <= outer.endCol));
 
+const cmpSpanPos = (l1: number, c1: number, l2: number, c2: number): number =>
+  l1 !== l2 ? l1 - l2 : c1 - c2;
+
+function addErrSpanToIndex(idx: DiagIndexCache, span: SourceSpan): void {
+  let fi = idx.byFile.get(span.file);
+  if (fi === undefined) {
+    fi = { startsL: [], startsC: [], endsL: [], endsC: [], suffixMinEndL: [], suffixMinEndC: [], dirty: false };
+    idx.byFile.set(span.file, fi);
+  }
+  const n = fi.startsL.length;
+  const monotonic =
+    !fi.dirty &&
+    (n === 0 ||
+      (cmpSpanPos(span.startLine, span.startCol, fi.startsL[n - 1]!, fi.startsC[n - 1]!) >= 0 &&
+        cmpSpanPos(span.endLine, span.endCol, fi.suffixMinEndL[n - 1]!, fi.suffixMinEndC[n - 1]!) >= 0));
+  fi.startsL.push(span.startLine);
+  fi.startsC.push(span.startCol);
+  fi.endsL.push(span.endLine);
+  fi.endsC.push(span.endCol);
+  if (monotonic) {
+    fi.suffixMinEndL.push(span.endLine);
+    fi.suffixMinEndC.push(span.endCol);
+  } else {
+    fi.suffixMinEndL.push(0);
+    fi.suffixMinEndC.push(0);
+    fi.dirty = true;
+  }
+}
+
+function syncErrIndex(dc: DeclCheckCtx): void {
+  const idx = dc.cache.diagIdx;
+  if (!idx.priorLoaded) {
+    idx.priorLoaded = true;
+    for (let i = 0; i < dc.in.priorDiags.length; i++) {
+      const d = dc.in.priorDiags[i]!;
+      if (!d.code.startsWith("W")) addErrSpanToIndex(idx, d.span);
+    }
+  }
+  const out = dc.ledger.out;
+  while (idx.syncedOutLen < out.length) {
+    const d = out[idx.syncedOutLen]!;
+    idx.syncedOutLen += 1;
+    if (!d.code.startsWith("W")) addErrSpanToIndex(idx, d.span);
+  }
+}
+
+function ensureFileErrIndexClean(fi: FileErrIndex): void {
+  if (!fi.dirty) return;
+  const m = fi.startsL.length;
+  const order: number[] = new Array<number>(m);
+  for (let i = 0; i < m; i++) order[i] = i;
+  order.sort((a, b) => cmpSpanPos(fi.startsL[a]!, fi.startsC[a]!, fi.startsL[b]!, fi.startsC[b]!));
+  const sL = new Array<number>(m);
+  const sC = new Array<number>(m);
+  const eL = new Array<number>(m);
+  const eC = new Array<number>(m);
+  for (let i = 0; i < m; i++) {
+    const k = order[i]!;
+    sL[i] = fi.startsL[k]!;
+    sC[i] = fi.startsC[k]!;
+    eL[i] = fi.endsL[k]!;
+    eC[i] = fi.endsC[k]!;
+  }
+  for (let i = 0; i < m; i++) {
+    fi.startsL[i] = sL[i]!;
+    fi.startsC[i] = sC[i]!;
+    fi.endsL[i] = eL[i]!;
+    fi.endsC[i] = eC[i]!;
+  }
+  let minL = fi.endsL[m - 1]!;
+  let minC = fi.endsC[m - 1]!;
+  fi.suffixMinEndL[m - 1] = minL;
+  fi.suffixMinEndC[m - 1] = minC;
+  for (let i = m - 2; i >= 0; i--) {
+    const el = fi.endsL[i]!;
+    const ec = fi.endsC[i]!;
+    if (cmpSpanPos(el, ec, minL, minC) < 0) {
+      minL = el;
+      minC = ec;
+    }
+    fi.suffixMinEndL[i] = minL;
+    fi.suffixMinEndC[i] = minC;
+  }
+  fi.dirty = false;
+}
+
 /** S2.1b-3 复验 B1/M3：`reported` 必须有对应的真实错误级诊断（本趟 out 或 resolver 先行诊断），且落点在本表达式内 */
-export const errReportedAt = (dc: DeclCheckCtx, span: SourceSpan): boolean =>
-  [...dc.ledger.out, ...dc.in.priorDiags].some((d) => !d.code.startsWith("W") && spanWithin(d.span, span));
+export const errReportedAt = (dc: DeclCheckCtx, span: SourceSpan): boolean => {
+  syncErrIndex(dc);
+  const fi = dc.cache.diagIdx.byFile.get(span.file);
+  if (fi === undefined || fi.startsL.length === 0) return false;
+  ensureFileErrIndexClean(fi);
+  const m = fi.startsL.length;
+  let lo = 0;
+  let hi = m;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cmpSpanPos(fi.startsL[mid]!, fi.startsC[mid]!, span.startLine, span.startCol) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < m && cmpSpanPos(fi.suffixMinEndL[lo]!, fi.suffixMinEndC[lo]!, span.endLine, span.endCol) <= 0;
+};
 
 /**
  * 外部不透明节点（surface/02 §7 第 7 条）的定型只有这一处写入：`ty` 加来源 `ext`（所有权检查据来源按保守规则处理）。

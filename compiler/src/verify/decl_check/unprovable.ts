@@ -57,6 +57,52 @@ export const unresolvedHost = (dc: DeclCheckCtx, target: Expr, env: ReadonlyMap<
 };
 
 export const probeRef = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<string, TypeExpr>): "external" | "reported" | "gated" | null => {
+  const prMemo = dc.state.extentMemo?.probeRef ?? null;
+  if (prMemo !== null && root.kind === "BinaryExpr" && shellOf(root) === null) {
+    const hit = prMemo.get(root);
+    if (hit !== undefined && hit.env === rootEnv && hit.envSize === rootEnv.size) {
+      if (hit.verdict === "gated") dc.state.lastGatedOwner = hit.gatedOwner;
+      return hit.verdict;
+    }
+    // 设计卡 P4 / FC-R4A-8：对非壳 BinaryExpr 链显式后序自底向上计算并缓存归因，消除带错深链 O(N^2) 重扫
+    type BinPrFrame =
+      | { readonly tag: "visit"; readonly e: Expr }
+      | { readonly tag: "bin_right"; readonly e: Extract<Expr, { kind: "BinaryExpr" }> }
+      | { readonly tag: "bin_done"; readonly e: Extract<Expr, { kind: "BinaryExpr" }> };
+    const bStack: BinPrFrame[] = [{ tag: "visit", e: root }];
+    let lastVerdict: "external" | "reported" | "gated" | null = null;
+    while (bStack.length > 0) {
+      const f = bStack.pop()!;
+      if (f.tag === "visit") {
+        if (f.e.kind === "BinaryExpr" && shellOf(f.e) === null) {
+          const cached = prMemo.get(f.e);
+          if (cached !== undefined && cached.env === rootEnv && cached.envSize === rootEnv.size) {
+            if (cached.verdict === "gated") dc.state.lastGatedOwner = cached.gatedOwner;
+            lastVerdict = cached.verdict;
+            continue;
+          }
+          bStack.push({ tag: "bin_right", e: f.e }, { tag: "visit", e: f.e.left });
+        } else {
+          lastVerdict = probeRefUncached(dc, f.e, rootEnv);
+        }
+        continue;
+      }
+      if (f.tag === "bin_right") {
+        if (lastVerdict !== null) {
+          prMemo.set(f.e, { env: rootEnv, envSize: rootEnv.size, verdict: lastVerdict, gatedOwner: dc.state.lastGatedOwner });
+          continue;
+        }
+        bStack.push({ tag: "bin_done", e: f.e }, { tag: "visit", e: f.e.right });
+        continue;
+      }
+      prMemo.set(f.e, { env: rootEnv, envSize: rootEnv.size, verdict: lastVerdict, gatedOwner: dc.state.lastGatedOwner });
+    }
+    return lastVerdict;
+  }
+  return probeRefUncached(dc, root, rootEnv);
+};
+
+const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<string, TypeExpr>): "external" | "reported" | "gated" | null => {
   const nameResolvable = (x: Expr & { kind: "IdentExpr" }, env: ReadonlyMap<string, TypeExpr>): boolean => {
     const n = identName(x); // 声明表按唯一名登记；局部绑定与常量形参按源码名
     return env.has(x.name) || dc.state.ctx.constParams.has(x.name) || dc.in.idx.constDecls.has(n) || dc.in.idx.statics.has(n) || dc.in.idx.fns.has(n) ||
@@ -184,10 +230,10 @@ export const reportUnprovable = (dc: DeclCheckCtx, want: TypeExpr | null, e: Exp
   if (pr === "reported" && errReportedAt(dc, e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
   // 本表达式已发实体级诊断（E0339/E0515/E0518 等）→ 不再级联 E0348 能力缺口
   if (errReportedAt(dc, e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
-  if (literalOnly(e) || literalValued(e)) {
+  if (literalOnly(e, dc) || literalValued(e, dc)) {
     const w = okWant(dc, want); // D106：目的地是 `T ! E` 时数值位按 `T` 判（`return 1 + 1` 进 `u8 ! E`）
     // 纯标量/字面量值表达式 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判；容器字面量（[1,2]、(1,2)）不得进标量数值位
-    if ((scalarLiteralOnly(e) || literalValued(e)) && w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
+    if ((scalarLiteralOnly(e, dc) || literalValued(e, dc)) && w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
     // 纯字面量 + 非数值位：按自然型判（`1 + 1` → i64，进 str/bool 位即 E0345）；
     // 无自然型的字面量形态（`null`、未覆盖复合式）由 checkRules/literalCompat 在位置类型上判，不重复
     const nt = resolveExprType(dc, e, env, { allowFallback: true });

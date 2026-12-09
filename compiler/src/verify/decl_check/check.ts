@@ -132,6 +132,7 @@ import {
   literalOnly,
   scalarLiteralOnly,
   literalValued,
+  litFitsScalar,
   literalTyOf,
   litRangeCheck,
   negLitRangeCheck,
@@ -695,7 +696,7 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
   };
   const badLitOperand = (x: Expr): TypeExpr | null => {
     if (e.op === "==" || e.op === "!=") return null;
-    if (!literalOnly(x)) return null;
+    if (!literalOnly(x, dc)) return null;
     if (typedByOther(x)) return null;
       if (x.kind === "NullExpr") return { kind: "TypeName", path: ["null"], segArgs: [[]], span: x.span } as TypeName;
     // 台账 D164（next/01 §1.2）：有序比较（< / <= / > / >=）由 satisfiesTrait(..., "Ord") 统一判定，不限于数值类型
@@ -752,22 +753,9 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
     return null;
   }
   if (compat(dc, ltF, rtF) || compat(dc, rtF, ltF)) return null;
-  // 标量字面量侧按对方类型定向（设计卡 §3.6 显式栈迭代，去除 d > 24 截断）
-  const litFits = (root: Expr, other: TypeExpr): boolean => {
-    const stack: Expr[] = [root];
-    while (stack.length > 0) {
-      const x = stack.pop()!;
-      if (x.kind === "LiteralExpr") { if (!literalCompat(dc, other, x.litKind)) return false; continue; }
-      if (x.kind === "NullExpr") { if (!literalCompat(dc, other, "null")) return false; continue; }
-      if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
-      if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
-      if (x.kind === "CastExpr") { stack.push(x.target); continue; }
-      return false; // 容器字面量等非标量叶子不定向
-    }
-    return true;
-  };
-  if (literalOnly(e.left) && scalarLiteralOnly(e.left) && litFits(e.left, rtF)) return null;
-  if (literalOnly(e.right) && scalarLiteralOnly(e.right) && litFits(e.right, ltF)) return null;
+  // 标量字面量侧按对方类型定向（设计卡 P4 / FC-R4A-7：复用 extentMemo.litFlags 位掩码 O(1) 判定）
+  if (literalOnly(e.left, dc) && litFitsScalar(dc, e.left, rtF)) return null;
+  if (literalOnly(e.right, dc) && litFitsScalar(dc, e.right, ltF)) return null;
     diag(dc, E0345, `\`${e.op}\` 两侧类型 \`${showType(dc, ltF)}\` 与 \`${showType(dc, rtF)}\` 没有公共无损拓宽类型`, e.span);
   return null;
 }
@@ -901,6 +889,8 @@ function checkNewExprRules(
     commitTy(dc, e.operand, { kind: "TypeArray", len: "", lenExpr: h.len, elem: h.elem, span: e.operand.span } as TypeExpr);
   }
   // 兼容判定在 `new` 节点上对 `heap T` 等做；操作数按 `innerWant` 单趟定型并落盘 ty / inst
+  const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+  const hadConcreteOpndTy = opnd.ty !== undefined && !tyHasOpaque(opnd.ty);
   if (e.operand.kind === "OwnExpr") {
     const ownInner = e.operand.inner;
     checkRules(dc, ownInner, innerWant, env);
@@ -910,7 +900,13 @@ function checkNewExprRules(
   }
   dc.state.newStackOperand = prevInNew;
 
-  const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+  // 设计卡 FC-R4A-5：NewExpr 是 synthRaw 唯一读取子节点 .ty 的位置；操作数由未定/占位转为具体时，清空旧记忆防读陈旧占位
+  if (!hadConcreteOpndTy && opnd.ty !== undefined && !tyHasOpaque(opnd.ty)) {
+    dc.state.synthMemo?.clear();
+    dc.state.extentMemo?.binInfer.clear();
+    dc.state.extentMemo?.probeRef.clear();
+  }
+
   const opTy = opnd.ty !== undefined && !tyHasOpaque(opnd.ty) ? opnd.ty : synth(dc, opnd, env);
   if (e.operand.kind === "OwnExpr" && opTy !== null && !tyHasOpaque(opTy) && (e.operand.ty === undefined || tyHasOpaque(e.operand.ty))) {
     commitTy(dc, e.operand, opTy);
@@ -1379,13 +1375,16 @@ function checkBinaryExprRules(
   const defScalar = scalarOf(operand);
   if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
   const lOperand = operand ?? (rightUndetCall ? OPAQUE : null);
-  const leftWant = ltC === null && rtC !== null && scalarLiteralOnly(e.left) ? rtC : (lt ?? lOperand);
+  const leftWant = ltC === null && rtC !== null && scalarLiteralOnly(e.left, dc) ? rtC : (lt ?? lOperand);
   const runRight = (): void => {
     // 若左操作数本身为未定泛型调用或在单趟规则检查中报了非 E0312 的实体级错误，右侧字面量（如 null）不再级联 E0312；
     // 若左侧自身报的是 E0312（如 null == null），右侧仍照常独立报 E0312
-    const leftNonLitErr = dc.ledger.out.some((d) => !d.code.startsWith("W") && d.code !== E0312 && spanWithin(d.span, e.left.span));
-    const rOperand = operand ?? (leftUndetCall || leftNonLitErr ? OPAQUE : null);
-    const rightWant = rtC === null && ltC !== null && scalarLiteralOnly(e.right) ? ltC : (rt ?? rOperand);
+    const rOperand =
+      operand ??
+      (leftUndetCall || dc.ledger.out.some((d) => !d.code.startsWith("W") && d.code !== E0312 && spanWithin(d.span, e.left.span))
+        ? OPAQUE
+        : null);
+    const rightWant = rtC === null && ltC !== null && scalarLiteralOnly(e.right, dc) ? ltC : (rt ?? rOperand);
     scheduleRules(dc, workStack, e.right, rightWant, env);
   };
   if (workStack !== undefined) {

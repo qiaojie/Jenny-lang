@@ -83,6 +83,12 @@
       "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-09T18:54:35.502Z"
+    },
+    {
+      "seed": 847416013,
+      "task_id": "T-20261209-ref-4a-d393-solver-linear",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T19:37:25.000Z"
     }
   ]
 }
