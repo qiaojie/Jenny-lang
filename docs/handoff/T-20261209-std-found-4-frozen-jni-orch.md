@@ -67,3 +67,16 @@
 - jenny-std-frozen.json 的生命周期请写进设计卡：doPrepare 写入（复用 worktree 时也补写）；与 jenny-std-design.json 互斥，冻结模式下不应出现后者；任务到 MERGED、ABORTED 或 worktree 清理时删除。真实 git commit 测试请注明测的是手动提交路径（编排器 commitPaths 带 --no-verify）；按 acceptance_sop 用非 -acc 分支 clone --shared，测完删除。
 - normalizeOptionNextStage 现在只接收 workflow，冻结判定要按任务取有效模式：请改签名，传入 spec 与 task，或传 effectiveBlueprintMode 的结果，并同步改 blockFromReceipt 等全部调用点；compiler 工作流把 DESIGNING/BLUEPRINT_REVIEW 映射成 STEP0_IMPL 的现有行为与单测保持不变。decideTask 的守卫要在 applyDecision 落状态之前拦截；orchestrator.ts 约 L256 后台拉起前的 applyDecision 预检也要同口径拒绝，或者明确由 stepTask 兜底并写进设计卡。
 - 撤回变异建议在 3 刀之外再加两刀（可选，不卡准出）：④ 撤回 normalizeJnForDisk 调用 → D5 变红；⑤ 撤回 validateBatchDir 的冻结模式 .jni 存在性和 FC-1 检查 → 真实 CLI validate 反例变红。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-12-09
+- **结果：** 在 `std_factory` 新增 `blueprint_mode: "frozen" | "design"` 模式（缺省兼容 `"design"` 与历史 Pilot 批次），实现 `frozen` 下免 `design_*` 校验、`validateBatchDir` / `PREPARE` 基准冻结 `.jni` 强检并直通 `IMPLEMENTING`、`FC-3`/`FC-5`/`pre-commit` 单一真值源零字节蓝图只读铁锁、`ACCEPTING` 拦截 `rework_target: "DESIGNING"` 转 `BLOCKED_HUMAN(SPEC_RULING)` 以及 `compiler_loop.ts` `.jn` 与快照落盘 UTF-8 无 BOM / LF / 单尾换行归一化；同时落实第 0 步核对全部 9 条补充（含 SIGKILL 脱敏残留入口拦阻、对齐合并基准推进不误报、`gates.ts` 空 `merge-base` 失败关闭、`context_packer.ts` 孤立 CR 切行）。
+- **提交：** `96c0c963`（实现与单测）、`264391c2`（第 0 步设计卡），另附本笔 `docs(tasks)` 闭环提交。
+- **验证：** 提交态 `96c0c963` 实测 `node tools/orchestrator.ts verify` 全绿（`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **50/50**、`--catalog` 一致）；`tsc -p tools/tsconfig.json --noEmit` 0 错误；全量 `tools/tests/*test.ts` **18/18** 通过（含新建 `orch_std_frozen_jni_test.ts` **22/22**、既有 `orch_std_1_schema_test.ts` 49/49、`orch_std_2b_loop_test.ts` 79/79、`orchestrator_std_factory_test.ts` 14/14、`preflight_hooks_tickets_test.ts` 209/209 等）；真实 CLI `validate`（正例 + 缺 `.jni` / 空壳 `.jni` 反例 + 历史 Pilot 批次）与临时 `git clone --shared` 真实 `git commit` 钩子拦截/放行全过；`/tmp` 导出副本 **5/5** 刀撤回变异全杀；`docs_audit.ts` 0 失效链接。
+- **没做 / 遗留：** 无（零触碰 `compiler/`、`library/`、`runtime/`、`docs/design/specs/` 与 `tools/std_test.ts`；无需更新台账）。
+- **下一步：** 交 `claude-acceptance` 进行独立验收。
+- **任务日志：** [`docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md`](../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md)

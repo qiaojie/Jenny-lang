@@ -1,7 +1,7 @@
 # T-20261209-std-found-4-frozen-jni-orch：`Std-Found-4` 编排器 `frozen_jni` 仅盲写 `.jn` 模式与落盘卫生归一化
 
 - **Agent：** agy-code
-- **状态：** 🚧 进行中（第 0 步设计卡已落盘，待 `claude-acceptance` 第 0 步核对）
+- **状态：** 🔎 自检通过，待独立验收
 - **来源：** [交接单](../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)、[标准库前置地基清障与正式版建设执行计划](../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.2 / §3.5、[Orch-Std-4 试水复盘报告](../../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)
 - **分支和起点：** `orch/T-20261209-std-found-4-frozen-jni-orch`，基准 `HEAD` = `d49f9235`（对照基准 `develop`）
 
@@ -89,6 +89,15 @@ grep -rnlE "std_factory|DESIGNING|BLUEPRINT_REVIEW|design_cli|validateBlueprintF
 5. **自动化单测、真实 CLI 与真实 `git commit` 钩子测试（`tools/tests/`）**：
    - 新建 `tools/tests/orch_std_frozen_jni_test.ts`，覆盖全部 6 类场景、真实 `node tools/orchestrator.ts validate`（正反例 + 历史批次回归）与临时 `git clone --shared` 真实 `git commit` 钩子拦截/放行验证。
 
+#### 连带修复项（实施 SOP §4.3，第 0 步核对确认纳入）
+1. **`tools/orchestrator/gates.ts`（`runStdPreflightGate` L1678、`computeStdAcceptanceFacts` L1845）**：原实现在 `merge-base` 返回空串时将 `changed` 静默置 `[]`（潜在绕过 `FC-5`）；本单同触点改为失败关闭报错，配套正反例见 `orch_std_frozen_jni_test.ts` 用例 `3.5`。
+2. **`tools/orchestrator/context_packer.ts`（`extractReplyFenceBlocks` L676）**：原切行正则 `/\r?\n/` 未处理孤立 `\r` 换行，导致全 CR 回复提前判 `malformed` 无法到达 `normalizeJnForDisk`；本单扩为 `/\r\n|\r|\n/`，配套正反例见 `orch_std_frozen_jni_test.ts` 用例 `5.2`。
+
+#### `jenny-std-frozen.json` 生命周期（第 0 步核对补充落实）
+- **写入与续写**：`doPrepare`（含 `prep.reused === true`）核验 `<effectiveBaseRef>:<target_module>.jni` 存在、通过 `FC-1` 且与工作树磁盘字节一致后写入 `jenny-std-frozen.json`；`doStdImplementing` 入口核验后再次刷新/补写（兜底断点续跑）。
+- **与 `jenny-std-design.json` 互斥**：`writeStdFrozenContext` 自动调用 `removeStdDesignContext`，`writeStdDesignContext` 自动调用 `removeStdFrozenContext`，确保二者绝不同时存在。
+- **清理**：任务合入关闭（`completeAcceptedTask`、`finishMerged`、`doReadyToMerge`）或终止（`abortTask`）清理 worktree 前调用 `removeStdFrozenContext` 清除。
+
 #### 不改什么
 - 严禁修改 `compiler/`、`library/`、`runtime/`、`docs/design/specs/` 任何文件；
 - 不修改 `tools/std_test.ts` 与 `tools/std_test/*`（归 `Std-Found-3`）；
@@ -169,28 +178,85 @@ grep -rnlE "std_factory|DESIGNING|BLUEPRINT_REVIEW|design_cli|validateBlueprintF
 
 ## 做了什么
 
-- 完成第 0 步全量触点扫描（`tools/orchestrator/`、`tools/preflight.ts`、`tools/orchestrator.ts`、`tools/githooks/`、`tools/tests/`），实测基线 `validate B-20261208-orch-std-4-pilot` 与 `tsc -p tools/tsconfig.json --noEmit` 均退出码 `0`。
-- 落盘结构设计卡、触点矩阵、12 条必做失败关闭防线（`FC-F1`～`FC-F12`）、测试与真实入口方案、3 刀撤回变异计划及 `impact-predict`。
+1. **第 0 步设计卡与核对补充全量落地（根本解决，零临时补丁）**：
+   - **Schema 与静态校验（`types.ts`、`store.ts`、`orchestrator.ts`）**：新增 `BLUEPRINT_MODES`、`BlueprintMode`、`effectiveBlueprintMode(spec, task)`（单一真值源，零平行状态表）；`frozen` 模式下免填 `design_*` 且不预填 `design_cli`/`design_agent_id`/`design_timeout_sec`；`validateBatchDir` 对 `frozen` 任务强检 `<target_module>.jni` 存在、为常规文件且通过 `validateBlueprintFile`；`validateBatchWarnings` 隔离 `frozen` 与 `design` 告警口径；`orchestrator.ts validate` 输出显式标注 `workflow=std_factory，blueprint_mode=...`。
+   - **状态机直通 `IMPLEMENTING` 与禁入 `DESIGNING`（`state_machine.ts`、`orchestrator.ts`）**：`doPrepare` 以原始字节读取 `<effectiveBaseRef>:<target_module>.jni`、过 `FC-1` 并与工作树磁盘字节比对一致后记录 `blueprint_commit = <baseSha>`、写 `jenny-std-frozen.json` 并直通 `IMPLEMENTING`；`stepTask` / `doStdDesigning` / `applyDecision` / `decideTask` / `orchestrator.ts` 后台预检全入口拦截进入 `DESIGNING`/`BLUEPRINT_REVIEW`；`normalizeOptionNextStage` 在 `frozen` 下将 `DESIGNING`/`BLUEPRINT_REVIEW` 收口为 `HOLD`；`REPORTED_ISSUE` 去除 `DESIGNING` 选项。
+   - **`FC-3` / `FC-5` 零字节铁锁、`pre-commit` 与 `ACCEPTING` 收紧（`accept_rules.ts`、`preflight.ts`、`gates.ts`、`prompts.ts`、`state_machine.ts`）**：`checkStdFactoryTaskScope`（`blueprintMode: "frozen"`）作为唯一白名单真值源，严禁任何 `.jni`、`library/std/Tapestry.toml`、`library/std/**/CHECKLIST.md`；`checkStdFrozenChange` / `stdFrozenStagedViolations` 直接委托 `checkStdFactoryTaskScope` 并接入 `preflight.ts:hookPreCommit`；`doStdImplementing` 入口（防 SIGKILL 残留脱敏 `.jni`）与出口统一相对 `merge-base(effBase, HEAD)` 校验提交态 + 工作树脏改动 + 未追踪文件（兼容基准前进对齐合并其他模块 `.jni`）；`doAccepting` 拦截误填 `rework_target: "DESIGNING"` 转 `BLOCKED_HUMAN(SPEC_RULING)`；`promptStdAccepting` 告知验收线 `frozen` 规则。
+   - **落盘代码卫生归一化（`compiler_loop.ts`、`context_packer.ts`）**：导出 `normalizeJnForDisk`（剥前导 UTF-8 BOM、CRLF/CR → LF、非空末尾单 `\n`）并在写 `<target_module>.jn` 与 `writeAttemptSnapshot` 前统一执行；`extractReplyFenceBlocks` 扩为 `/\r\n|\r|\n/` 兼容孤立 CR 回复。
+   - **测试与台账**：新建 [`tools/tests/orch_std_frozen_jni_test.ts`](../../../tools/tests/orch_std_frozen_jni_test.ts)（22 条全场景单测，含 SIGKILL 脱敏残留、基准前进对齐合并后返工、空 `merge-base`、孤立 CR、真实 CLI 与真实钩子）。本单未点名任何台账编号或提案，**无需更新台账**。
+
+2. **必做失败关闭防线逐号对照（提交态 `96c0c963`）**：
+
+| 编号 | 落地 `文件:行号` | 验证用例 |
+| :-: | :--- | :--- |
+| **FC-F1** | `tools/orchestrator/types.ts:523-534, 610-615, 718-722, 795-797, 907-910` | `orch_std_frozen_jni_test.ts` 1.1–1.3 |
+| **FC-F2** | `tools/orchestrator/store.ts:503-520` | `orch_std_frozen_jni_test.ts` 1.4, 6.1 |
+| **FC-F3** | `tools/orchestrator/state_machine.ts:1248-1305` | `orch_std_frozen_jni_test.ts` 2.1, 2.2 |
+| **FC-F4** | `tools/orchestrator/state_machine.ts:2696-2710, 2785-2788, 3329-3332, 3408-3434` + `tools/orchestrator.ts:261` | `orch_std_frozen_jni_test.ts` 2.3 |
+| **FC-F5** | `tools/orchestrator/state_machine.ts:446-459, 493-498, 3076-3095` | `orch_std_frozen_jni_test.ts` 2.3, 2.4, 4.3 |
+| **FC-F6** | `tools/orchestrator/state_machine.ts:2417-2435` + `tools/orchestrator/prompts.ts:38, 339-344` | `orch_std_frozen_jni_test.ts` 4.1, 4.2, 4.3 |
+| **FC-F7** | `tools/orchestrator/state_machine.ts:2656-2694, 2962-3011, 3100-3114` | `orch_std_frozen_jni_test.ts` 3.2, 3.3, 3.4 |
+| **FC-F8** | `tools/orchestrator/accept_rules.ts:387-446` | `orch_std_frozen_jni_test.ts` 3.1 |
+| **FC-F9** | `tools/orchestrator/gates.ts:1674-1701, 1842-1853` | `orch_std_frozen_jni_test.ts` 3.4, 3.5 |
+| **FC-F10** | `tools/orchestrator/accept_rules.ts:452-593` + `tools/preflight.ts:1126-1135` | `orch_std_frozen_jni_test.ts` 3.1, 6.2 + 真实 `git clone --shared` 实测 |
+| **FC-F11** | `tools/orchestrator/compiler_loop.ts:181-186, 629` + `tools/orchestrator/context_packer.ts:675-676` | `orch_std_frozen_jni_test.ts` 5.1–5.3 |
+| **FC-F12** | `tools/orchestrator/store.ts:582-600` | `orch_std_frozen_jni_test.ts` 1.5 |
 
 ## 提交
 
-- 待第 0 步设计卡提交后见 `git log --grep='^Task: T-20261209-std-found-4-frozen-jni-orch'`。
+- `264391c2`：`[agy-code] docs(tasks): Std-Found-4 第 0 步设计卡——frozen_jni 模式触点扫描、12 条失败关闭防线与 impact-predict`
+- `96c0c963`：`[agy-code] feat(orchestrator): Std-Found-4 新增 frozen_jni 仅盲写 .jn 模式、FC-3/FC-5 零字节铁锁与落盘卫生归一化——tools tsc 0 错误 / 18 套件全绿（frozen_jni 22/22）`
+- 补全任务日志与交接汇总的 `docs(tasks)` 提交见 `git log --grep='^Task: T-20261209-std-found-4-frozen-jni-orch'`。
 
 ## 验证
 
-- 基线实测（`HEAD` = `d49f9235`）：
-  - `node tools/orchestrator.ts validate B-20261208-orch-std-4-pilot` → 退出码 `0`（通过，2 条既有同族非阻断预警）；
-  - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit` → 退出码 `0`。
+以下全部为提交态 `96c0c963`（或同代码态）实测结果：
+
+1. **主控统一自检（`node tools/orchestrator.ts verify` @ `96c0c963`，耗时 232.6s，已入账）**：
+   - `preflight`：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 核对）
+   - `[PASS] 6 impact_scan`：0 预测外变化
+   - `[SKIP] 8 patch_census`（改动未触及 `compiler/`）
+   - `[SKIP] 9 formal_check`（未触及 `formal/`）
+   - `regress`：**50/50**
+   - `regress --catalog`：**一致**
+2. **类型检查与全量 `tools/tests/*test.ts`（18/18 套件全绿）**：
+   - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：退出码 `0`（0 错误）
+   - `orch_std_frozen_jni_test.ts`：**22/22**（新增）
+   - `orch_std_1_schema_test.ts`：**49/49**；`orch_std_2b_loop_test.ts`：**79/79**；`orchestrator_std_factory_test.ts`：**14/14**
+   - `orchestrator_v1_test.ts`：**305/305**；`orchestrator_v1_1_test.ts`：**242/242**
+   - `orch_verify_and_cache_test.ts`：**38/38**（`env -u JENNY_ORCH_VERIFY_URL -u JENNY_ORCH_VERIFY_TOKEN` 模拟编排会话外环境）
+   - `preflight_hooks_tickets_test.ts`：**209/209**；`context_packer_test.ts`：**64/64**；`formal_check_test.ts`：**126/126**；`std_test_test.ts`：**26/26**；`regress_efficiency_test.ts`：**33/33**；`v0_2_friction_test.ts`：**27/27**；`orch_gc_fault_fuzz_test.ts`：**17/17**；`orch_regress_only_test.ts`：**16/16**；`tickets_parse_test.ts`：**17/17**；`ledger_seq_test.ts`：**14/14**；`corpus_bundle_test.ts`：**4/4**
+3. **真实 CLI 与临时 `git clone --shared` 真实 `git commit` 钩子实测（提交态 `96c0c963`，测完已删临时目录）**：
+   - 历史批次兼容：`node tools/orchestrator.ts validate B-20261208-orch-std-4-pilot` → 退出码 `0`，输出 `validate 通过：docs/orchestrator/batches/B-20261208-orch-std-4-pilot（workflow=std_factory，blueprint_mode=design）`；
+   - `frozen` 正例：`node tools/orchestrator.ts validate B-20261209-tmp-ok` → 退出码 `0`，输出 `validate 通过：docs/orchestrator/batches/B-20261209-tmp-ok（workflow=std_factory，blueprint_mode=frozen）`；
+   - `frozen` 缺 `.jni` 反例：`node tools/orchestrator.ts validate B-20261209-tmp-miss` → 退出码 `1`（报错 `frozen 模式下目标蓝图 library/std/no_such_mod/mod.jni 不存在`）；
+   - `frozen` 空壳 `.jni` 反例：`node tools/orchestrator.ts validate B-20261209-tmp-shell` → 退出码 `1`（报错 `未通过 FC-1 校验（蓝图缺少非空 jenny_test 验收测试段（FC-1））`）；
+   - 临时 `git clone --shared` 非 `-acc` 分支（`orch/T-20261209-real-hook`）启用 `core.hooksPath=tools/githooks` + 写入 `jenny-std-frozen.json`（测试手动提交路径；编排器内部 `commitPaths` 使用 `--no-verify`）：
+     - 暂存篡改 `library/std/cmp/mod.jni` → 真实 `git commit` 退出码 `1`（`[pre-commit] 拒绝提交：frozen 蓝图只读模式写入越界`）；
+     - 暂存篡改 `library/std/Tapestry.toml` → 真实 `git commit` 退出码 `1`（`[pre-commit] 拒绝提交：frozen 蓝图只读模式写入越界`）；
+     - 仅暂存修改 `library/std/cmp/mod.jn` → 真实 `git commit` 退出码 `0`（提交成功）。
+4. **撤回变异自证（`/tmp` `git archive 96c0c963` 导出副本，5/5 刀全部击杀，测完已删）**：
+   - 刀 1（撤回 `state_machine.ts:doPrepare` 中 `frozen` 直通 `IMPLEMENTING` 分支）→ `orch_std_frozen_jni_test.ts` 退出码 `1`（17 通过，5 失败：2.1/3.2/3.3/3.4/4.2 变红）；
+   - 刀 2（撤回 `accept_rules.ts:checkStdFactoryTaskScope` 中 `frozen` 禁改 `.jni` 检查）→ 退出码 `1`（19 通过，3 失败：3.1/3.4/6.2 变红）；
+   - 刀 3（撤回 `state_machine.ts:doAccepting` 中 `frozen` 拦截 `rework_target: "DESIGNING"`）→ 退出码 `1`（21 通过，1 失败：4.2 变红）；
+   - 刀 4（可选加强：撤回 `compiler_loop.ts:normalizeJnForDisk` 调用）→ 退出码 `1`（21 通过，1 失败：5.3 变红）；
+   - 刀 5（可选加强：撤回 `store.ts:validateBatchDir` 的 `frozen` `.jni` 存在性与 `FC-1` 检查）→ 退出码 `1`（20 通过，2 失败：1.4/6.1 变红）。
+5. **文档链接审计**：`node compiler/tools/docs_audit.ts` → 失效链接 `0` 个（提交后复跑确认）。
 
 ## 没做 / 交接
 
-- 第 0 步未写实现代码，等待 `claude-acceptance` 完成第 0 步核对并确认上述 3 项工程口径后进入编码实施。
+- **提交号**：实现 `96c0c963`（设计卡 `264391c2`，文档收口见后续 `docs(tasks)` 提交）。
+- **声称达成项**：交接单全部 5 项实施内容与 6 项完成标准，以及 `claude-acceptance` 第 0 步核对全部 9 条补充均已落盘并自检通过。
+- **G2 / G4 实测**：G2 跑红（未实现前因缺少 `BLUEPRINT_MODES` 等导出直接失败）；G4 提交态 `96c0c963` 实测 `verify` 全绿（`regress 50/50`、`--catalog` 一致）、18/18 工具套件全绿、真实 CLI 与真实 `git clone --shared` 提交钩子全绿、5/5 刀撤回变异全杀。
+- **修法性质汇总**：全部 12 项防线与 2 项连带修复均为**根本解决**（单一真值源、零平行表），补丁 0 项、临时措施 0 项（纯 `tools/` 改动，按实施 SOP §4.1 第 4 条不跑 `patch_census`）。
+- **已知未做**：无。状态：**🔎 自检通过，待独立验收**（下一步交 `claude-acceptance` 独立验收）。
 
 ## 需留意事项（告知）
 
-- **触点纠偏**：交接单第 2、3 条与必读清单提及 `tools/orchestrator/daemon.ts` 承担状态流转与拦截，实查该文件仅负责后台心跳与看门狗，真实状态机触点在 `tools/orchestrator/state_machine.ts`；同时落实交接单要求的 `pre-commit` 拦截与 `validate` 模式展示需轻改 `tools/preflight.ts`（约 10 行）与 `tools/orchestrator.ts`（约 6 行），均位于 `tools/` 内且与并行批 `B-20261209-ref-wave0` 零文件冲突。
-- **同源防线收口**：扫描发现 `tools/orchestrator/gates.ts` 的 `runStdPreflightGate` 与 `computeStdAcceptanceFacts` 在 `merge-base` 返回空串时将改动集静默置空（潜在跳过 `FC-5`），本单将同触点改为失败关闭报错（见 `FC-F9`）。
+- **触点纠偏**：交接单第 2、3 条与必读清单提及 `tools/orchestrator/daemon.ts` 承担状态流转与拦截，实查该文件仅负责后台心跳与看门狗，真实状态机触点在 `tools/orchestrator/state_machine.ts`；同时落实交接单要求的 `pre-commit` 拦截与 `validate` 模式展示轻改了 `tools/preflight.ts`（`hookPreCommit`）与 `tools/orchestrator.ts`（`validate` 输出与 `decide` 后台预检），均位于 `tools/` 内且与并行批 `B-20261209-ref-wave0` 零文件冲突。
+- **连带修复项**：① `tools/orchestrator/gates.ts` 的 `runStdPreflightGate` 与 `computeStdAcceptanceFacts` 在 `merge-base` 返回空串时改为失败关闭报 `FC-5` 违规（不再静默置空改动集）；② `tools/orchestrator/context_packer.ts` 的 `extractReplyFenceBlocks` 扩充切行正则支持孤立 `\r` 换行，与 `normalizeJnForDisk` 闭环。
+- **`orch_verify_and_cache_test.ts` 环境提示**：该套件第 5 组校验“编排会话外调用 `orchestrator.ts verify`”，在编排器 `IMPLEMENTING` 子会话内因已注入 `JENNY_ORCH_VERIFY_URL` 须以 `env -u JENNY_ORCH_VERIFY_URL -u JENNY_ORCH_VERIFY_TOKEN` 运行（验证 38/38 通过）。
 
 ## 流程摩擦
 
-- 交接单模板/起草口径摩擦：`docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md` 第 2、3 条与必读清单引用 `tools/orchestrator/daemon.ts` 承担状态流转与拦截，但该文件实际仅管后台心跳与看门狗，真实触点为 `tools/orchestrator/state_machine.ts` 与 `tools/preflight.ts`（未按 `docs/rules/agent_collaboration.md` §4 自查第 10 条核对文件职责）；已在设计卡触点矩阵与请验收线确认项中纠偏处理。
+- （第 0 步已上报，编码阶段无新增流程摩擦）交接单模板/起草口径摩擦：`docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md` 第 2、3 条与必读清单引用 `tools/orchestrator/daemon.ts` 承担状态流转与拦截，实际该文件仅管后台心跳与看门狗，真实触点为 `tools/orchestrator/state_machine.ts` 与 `tools/preflight.ts`（已在第 0 步核对确认放行）。
