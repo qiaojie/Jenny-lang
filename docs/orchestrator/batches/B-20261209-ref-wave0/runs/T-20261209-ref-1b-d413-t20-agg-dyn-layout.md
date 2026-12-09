@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：3879dfbc
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 47m36s（Agent 31m9s + 测试 16m28s）；消耗：agy 461.2k · claude 6.09M ($3.26)
+- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：4536832b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 49m（Agent 32m33s + 测试 16m28s）；消耗：agy 490.0k · claude 6.09M ($3.26)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-10 02:57:33 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-10 03:06:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ce8cce71 |
 | 2026-12-10 03:07:10 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-10 03:08:37 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8b307893 |
 
 ## 主控实测
 
