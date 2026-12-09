@@ -10,6 +10,7 @@ import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, ren
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
+import { checkHandoffFile } from "../lib/handoff_check.ts";
 import { batchSeedRange } from "./seed_range.ts";
 import {
   AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveDefaults, isPreflightFormalSummary, isPreflightImpactSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
@@ -566,6 +567,37 @@ export function validateBatchWarnings(root: string, batchId: string): string[] {
           "）解析到同一模型族（" + designFamily + "），存在盲点重合风险，建议设计线与验收线采用异构模型族",
         );
       }
+    } else {
+      // compiler 工作流：实施线与验收线同模型族只预警（用户 2026-12-09 定，T-20261209-v0-2-friction）
+      const eff = effectiveDefaults(spec, t);
+      const implFamily = modelFamilyOf(eff.impl_cli, eff.impl_model);
+      const acceptFamily = modelFamilyOf(eff.accept_cli, eff.accept_model);
+      if (implFamily !== null && acceptFamily !== null && implFamily === acceptFamily) {
+        warnings.push(
+          t.id + "：实施线（" + eff.impl_cli + (eff.impl_model ? "/" + eff.impl_model : "") + "）与验收线（" + eff.accept_cli + (eff.accept_model ? "/" + eff.accept_model : "") +
+          "）解析到同一模型族（" + implFamily + "），独立验收存在盲点重合风险，建议验收线采用异构模型族",
+        );
+      }
+    }
+    // 交接单机械自查（tools/lib/handoff_check.ts；起草时用 node tools/handoff_check.ts 跑全量）
+    if (t.handoff_path !== "" && existsSync(join(root, t.handoff_path))) {
+      const findings = checkHandoffFile(root, t.handoff_path);
+      for (const f of findings.slice(0, 5)) warnings.push(t.id + "：交接单自查 " + t.handoff_path + " 第 " + f.line + " 行：" + f.message);
+      if (findings.length > 5) warnings.push(t.id + "：交接单自查共 " + findings.length + " 条，其余见 node tools/handoff_check.ts " + t.handoff_path);
+    }
+  }
+  // 批次 fuzz 种子登记表号段须与 seed_range.ts 一致（B-20261208-c99-p0-safety 预建表号段写错的先例）
+  const seedsRel = batchSeedsRel(batchId);
+  if (existsSync(join(root, seedsRel))) {
+    try {
+      const reg = JSON.parse(readFileSync(join(root, seedsRel), "utf8")) as { seed_range?: unknown };
+      const [lo, hi] = batchSeedRange(batchId);
+      const sr = reg.seed_range;
+      if (!Array.isArray(sr) || sr[0] !== lo || sr[1] !== hi) {
+        warnings.push(seedsRel + "：seed_range " + JSON.stringify(sr) + " 与 tools/orchestrator/seed_range.ts 算出的本批次号段 [" + lo + ", " + hi + "] 不一致，实施方取号以 seed_range.ts 为准");
+      }
+    } catch {
+      warnings.push(seedsRel + "：不是合法 JSON，无法核对 seed_range");
     }
   }
   return warnings;

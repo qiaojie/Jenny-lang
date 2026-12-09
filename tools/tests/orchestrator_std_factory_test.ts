@@ -68,6 +68,13 @@ import {
   type WorkerRunner,
 } from "../orchestrator/types.ts";
 
+// 进程级 git 环境隔离（T-20261209-v0-2-friction，与 preflight_hooks_tickets_test.ts 8aeb2226 同法）：编排器给验收子进程注入
+// GIT_CONFIG_COUNT/KEY_n/VALUE_n（core.hooksPath 指向验收 worktree 钩子），这些变量优先于夹具仓库自己写的 core.hooksPath，
+// 曾让 2.1“真实 git commit 拒绝暂存 .jn”在验收会话里误报（B-20261205-spec-clean-cutover、B-20261206-std-lightweight-runner）。
+for (const k of Object.keys(process.env)) {
+  if (/^GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(k)) delete process.env[k];
+}
+
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const REAL_JENNY_TS = join(REPO_ROOT, "compiler", "src", "jenny.ts");
 const REAL_PREFLIGHT_TS = join(REPO_ROOT, "tools", "preflight.ts");

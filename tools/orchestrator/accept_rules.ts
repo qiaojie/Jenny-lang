@@ -28,7 +28,7 @@ export const ACCEPT_WRITE_RULES: readonly AcceptWriteRule[] = [
   { id: "own-handoff", scope: "本单交接单 {handoff}", how: "只许在末尾追加（验收结论 / 复核结论），不得改动或删除前文" },
   { id: "new-handoff", scope: "docs/handoff/T-<日期>-<名称>.md（新建）", how: "可新建后续交接单；不得修改或删除其他既有交接单" },
   { id: "ledger", scope: "docs/ledger/*.md（不含 README.md）", how: "只许追加：卡片式台账可更新总览表短状态、在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写、删除既有内容，不得删除台账文件" },
-  { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首“> **状态”行与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
+  { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首状态行（以“> **状态”或“- **状态”开头）与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
   { id: "todo", scope: "docs/plan/todo.md", how: "只许勾选既有 `- [ ]` 待办为 `- [x]` 并在原条目末尾追加验收结论/报告链接、在既有 `- [x]` 行末尾补注，或新增 `- [ ]` 后续待办行；严禁删除既有条目、改回 `[ ]`、改写原正文、改标题/普通说明/顶部 `> **最后更新：**` 行，不得触碰 `docs/plan/` 下其他文件" },
 ];
 
@@ -129,11 +129,12 @@ export function todoCheckOnlyViolation(oldText: string, newText: string): string
 }
 
 /**
- * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”开头的行；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
+ * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”或“- **状态”开头的行（卷首两种写法并存，
+ * P-12 / P-36 / P-40 等用列表格式，T-20261209-v0-2-friction 放开）；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
  * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
  */
 export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
-  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^> \*\*状态/.test(l));
+  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^(?:> |- )\*\*状态/.test(l));
   const count = new Map<string, number>();
   for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
   for (const l of newText.split("\n")) {

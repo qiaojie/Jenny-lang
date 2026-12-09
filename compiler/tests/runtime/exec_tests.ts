@@ -32,7 +32,11 @@ import { runJennyInProcess } from "../cli_inproc.ts";
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let passed = 0;
+// 定向复测（撤回变异时只跑相关用例，T-20261209-v0-2-friction）：JENNY_EXEC_ONLY=<子串> 只跑名字含该子串的用例
+const ONLY = process.env["JENNY_EXEC_ONLY"] ?? "";
+let skipped = 0;
 function test(name: string, fn: () => void): void {
+  if (ONLY !== "" && !name.includes(ONLY)) { skipped += 1; return; }
   fn();
   passed += 1;
   console.log(`ok ${passed} - ${name}`);
@@ -12478,3 +12482,7 @@ pub fn check_bits() -> isize {
 });
 
 console.log(`\n${passed} passed`);
+if (ONLY !== "") {
+  console.log(`（JENNY_EXEC_ONLY=${ONLY}：跳过 ${skipped} 个不匹配的用例）`);
+  if (passed === 0) { console.error(`JENNY_EXEC_ONLY=${ONLY} 没有匹配任何用例`); process.exit(1); }
+}

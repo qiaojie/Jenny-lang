@@ -71,6 +71,7 @@
 5. **形式化预言机联动（`E42`）：** 规范变更触及类型谓词或引用组合矩阵时，`regress` 的 `E42` 会显出编译器与派生向量 `formal/vectors/f1_predicates.json` 的差异。向量是派生预言机、不是真值源，处理方式二选一：
    - **有 `lake` 时同批改 `formal/`：** 改 Lean 模型后运行 `node tools/formal_check.ts sync` 重新导出向量，与生成源同批提交；`preflight` 第 9 项会按 `--mode lean` 跑 `X1`–`X5` 核验。
    - **先行合入（登记 `formal_lags`）：** 本单不改 `formal/`，或执行机没有形式化工具链时，在 [`docs/ledger/formal.md`](../ledger/formal.md) 登记一条 `FMxx`，并在 `compiler/tools/formal_diff.gaps.json` 加一条 `direction: "formal_lags"`、`owner: "FMxx"` 的豁免后先行合入，不阻塞规范与编译器的同批切换；波次出口前须清零或逐条经用户批准延期（[`acceptance_sop.md`](./acceptance_sop.md) §7）。
+   - **只在 `E42` 实际报出差异时加豁免**：`formal_diff.gaps.json` 是双向棘轮，没有实际向量差异的豁免条目本身会被 `E42` 判红；预计以后才出现差异（如提案分步落地的前一步）时，只在 `formal.md` 登记 `FMxx`，等差异出现的那一单再加豁免（2026-12-09 补，`P38-1` 先例）。
 
    `formal/vectors/*.json` 禁止手改（`pre-commit` 钩子会拒绝只暂存向量的提交）。差异若是编译器偏离规范，按 `compiler_lags` 或本单修复处理；若是规范空白或矛盾，停下请用户裁定。分诊规则的权威来源是 [`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.3 与 §7 Q7。
 

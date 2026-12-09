@@ -46,7 +46,7 @@
 
 | 内容 | 处理 |
 | :--- | :--- |
-| `docs/log/`、`docs/log/tasks/`、`docs/tests/` | 不归档，它们本身就是记录 |
+| `docs/log/`、`docs/log/tasks/`、`docs/tests/` | 不归档，它们本身就是记录。确需移动或改名 `docs/tests/` 下文件时，先 `rg -n "docs/tests/" compiler tools` 查引用：常驻用例与工具直接读其中一些文件（如 `exec_tests.ts`、`c99/p1b_codegen_tests.ts`、`soundness_matrix.ts`、转换网格生成器），移走会让门禁变红（2026-12-09 补） |
 | `docs/ledger/` | 现行台账里已关闭的条目（状态轨迹已追加“已验收”“已关闭”“已回填”）、已退役的临时措施，归档到同模块归档台账（编译器：`compiler.md` → `compiler_archive.md`；规范缺口：`spec_gap_ledger.md` → `spec_gap_ledger_archive.md`）：卡片模式将总览行与整张 `### <ID>` 卡片一并剪切到归档对应节（`## 总览` 与 `## 条目详情（已关闭）`），表格模式（含临时措施）整行剪切到归档对应表末尾；状态轨迹原样保留，在现行台账“变更记录”记一行；部分关闭、还有余项的条目留在现行。单独一个 `docs(archive)` 提交，`preflight` 第 7 项按编号跨文件核对 |
 | `docs/handoff/` | 阶段收尾时，把已闭环（有完成情况汇总，需要验收的还要有验收结论）的文档用 `docs_links.ts --move` 移到 `docs/handoff/archive/`（[`agent_collaboration.md`](./agent_collaboration.md) §4） |
 

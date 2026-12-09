@@ -86,13 +86,13 @@
 ## 5. 环境与常用命令
 
 - **工具链命名**：Spinning Jenny / Jenny；`.jni` 文学化蓝图（`jenny_decl` / `jenny_test` 围栏），`.jn` 实现；包管理 `spindle`（`Tapestry.toml` / `Tapestry.lock`）；`@spin`；`Fiber`；顶层 C99 运行时 `runtime/c99/`。
-- **本机（Windows）**：仓库 `f:\projects\jenny`（`develop`），`C:\Tools\LLVM\bin\clang.exe`（Clang 18.1.8，支持 `64` 位与 `--target=i686-pc-windows-msvc` 真 32 位 + `llvm-nm`）、MSYS2 UCRT64 `gcc`、Python 3.11 + `uv`、Ollama、Node v24（注意：本机主工作区默认未装 `compiler/node_modules`）。
-- **远程会话机（Linux）**：仓库 `/home/ubuntu/workspace/jenny`，nvm 管理 Node（默认 v26.12.1 + v24 LTS），已装 `clang 18`、`gcc 13`、32 位 multilib 与全套 ASan/UBSan/LSan；在 `compiler/` 下 `npm ci`、`npm run typecheck`、`node tools/regress.ts`。
+- **本机（Windows）**：仓库 `f:\projects\jenny`（`develop`），`C:\Tools\LLVM\bin\clang.exe`（Clang 18.1.8，支持 `64` 位与 `--target=i686-pc-windows-msvc` 真 32 位 + `llvm-nm`）、MSYS2 UCRT64 `gcc`、Python 3.11 + `uv`、Ollama、Node v24（注意：本机主工作区默认未装 `compiler/node_modules`）。只作编译器门禁与 Windows / 真 32 位补测宿主：`tools/tests/` 依赖 POSIX shell、`chmod`、`tar`，Windows 下有环境假红，以 Linux 结果为准；一次性脚本写成文件再 `node <脚本>` 跑，不用 PowerShell 内联 `node -e`（反引号会被提前解释）。
+- **远程会话机（Linux `aarch64`，2 核）**：仓库 `/home/ubuntu/workspace/jenny`，nvm 管理 Node（默认 v26.12.1 + v24 LTS），`clang 21.1.8`、`gcc 15.2.0` 与 ASan/UBSan/LSan（2026-12-09 实测）；**没有 32 位工具链**（`E48` 32 位档、`c99_diff` 原生 32 位运行跳过）；GCC 15 默认把 `-Wincompatible-pointer-types` 当错误（[`D436`](./docs/ledger/compiler.md#d436)）；在 `compiler/` 下 `npm ci`、`npm run typecheck`、`node tools/regress.ts`。
 - **常用验证命令**：
   - 四大真值源（`cd compiler`）：`node src/jenny.ts {grammar,diag,attr,builtin}-{sync,check}`；
-  - 回归门禁（`cd compiler`）：`node tools/regress.ts`（**48 项**，含 `E37` 状态守卫、`E40` 约束展开、`E42` `formal` 预言机、`E43` 导入方向守卫、`E44` 降级层、`E45` `JrtProfiler`、`E46` GC/故障模糊算子、`E47` 约束求解器、`E48` `libjenny_rt v1` 纯 C 单测；`--catalog` 核对清单；常规验收 `--full --fast`，敏感入口/波次出口 `--full`；`--with-cli` 已退役）；
+  - 回归门禁（`cd compiler`）：`node tools/regress.ts`（**50 项**，含 `E37` 状态守卫、`E40` 约束展开、`E42` `formal` 预言机、`E43` 导入方向守卫、`E44` 降级层、`E45` `JrtProfiler`、`E46` GC/故障模糊算子、`E47` 约束求解器、`E48` `libjenny_rt v1` 纯 C 单测、`E49` C99 ABI 与降级层、`E50` `jrt` ↔ C99 黄金差分；`--catalog` 核对清单；常规验收 `--full --fast`，敏感入口/波次出口 `--full`；`--with-cli` 已退役）；
   - 专项检查：`node compiler/tests/c99_rt/run_tests.ts`、`node compiler/tools/docs_audit.ts`、`node compiler/tools/impact_scan.ts <基准树> <当前树>`、`node compiler/tools/fuzz.ts --n 3000 --seed <新种子> [--gc-fault] --show 0`；
-  - 流程与编排（仓库根）：`node tools/preflight.ts --task <ID> --base origin/develop`、`node tools/tickets.ts status --active-only`、`node tools/orchestrator.ts {status,validate,run,decide,retry,abort,watch}`。
+  - 流程与编排（仓库根）：`node tools/preflight.ts --task <ID> --base develop`、`node tools/handoff_check.ts <交接单>`（派发前自查）、`node tools/tickets.ts status --active-only`、`node tools/orchestrator.ts {status,validate,run,decide,retry,abort,watch}`。
 
 ---
 
