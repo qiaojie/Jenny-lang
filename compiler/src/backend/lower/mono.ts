@@ -1400,17 +1400,6 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
         recordVTable(eraseConcrete, c.trait, item.depth, item.chain);
       }
     }
-    // TEMP(T22)：前端 compat.ts:177 对 heap T -> dyn Trait 返回空 OK 未挂 ToDyn（台账 D424），
-    // 按期望类型补记虚表；退役条件：前端补挂 ToDyn 后删除本补偿分支
-    if (expectedTy !== undefined && expectedTy !== null && e.ty !== undefined) {
-      const expR = input.typeAliases !== undefined && input.typeAliases.size > 0
-        ? expandAliasWithMap(expectedTy, input.typeAliases)
-        : expectedTy;
-      const actR = subTy(e.ty);
-      if (expR.kind === "TypeDyn" && actR.kind === "TypeRef" && actR.ctor === "heap" && actR.inner.kind !== "TypeDyn") {
-        recordVTable(actR.inner, expR.target, item.depth, item.chain);
-      }
-    }
 
     switch (e.kind) {
       case "LiteralExpr":

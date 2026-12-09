@@ -25,7 +25,7 @@ import { load, runOne } from "../../src/backend/js/run.ts";
 import { LowerUnsupportedError } from "../../src/backend/lower/index.ts";
 import { LayoutRegistry } from "../../src/backend/lower/layout.ts";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
-import type { TypeExpr } from "../../src/core/ast.ts";
+import type { Expr, FnDecl, TypeExpr } from "../../src/core/ast.ts";
 import { runJennyInProcess } from "../cli_inproc.ts";
 import { evalLayout, type TypeQueryContext } from "../../src/sema/type_id.ts";
 
@@ -954,6 +954,263 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
         "utf8",
       );
       assertDualPassInt(dir, sharedCache, fEnum, "sum_enum", 382, sanFlags);
+    });
+
+    // =========================================================================
+    // Ref-1a（D424 / 退役 T22）：heap T -> dyn Trait 统一挂 ToDyn 与三端矩阵锁
+    // =========================================================================
+    runCase("Ref1a_D424_E0203-P4_ast_todyn_and_heap_dyn_passthrough_lock", () => {
+      const collectExprs = (node: unknown, out: Expr[]): void => {
+        if (node === null || node === undefined || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          for (const it of node) collectExprs(it, out);
+          return;
+        }
+        const obj = node as Record<string, unknown>;
+        if (typeof obj["kind"] === "string" && obj["kind"].endsWith("Expr")) {
+          out.push(node as Expr);
+        }
+        for (const v of Object.values(obj)) collectExprs(v, out);
+      };
+
+      // 1. E0203-P4.jn：show(c) 实参必须挂 ToDyn（eraseTy = heap C, to = dyn D），take(c) 挂 ToHeapDyn
+      const p4 = resolve(COMPILER_ROOT, "tests/spec_corpus/E0203/E0203-P4.jn");
+      const prep4 = prepareCheckedCoreProgram(p4, { targetPtrBytes: 8 });
+      assert.equal(prep4.totalErrors, 0, formatCheckDiags(prep4));
+      const p4File = prep4.coreFiles.find((f) => resolve(f.span.file) === p4);
+      assert.ok(p4File !== undefined, "未找到 E0203-P4 AST");
+      const callerFn = p4File.items.find((d): d is FnDecl => d.kind === "FnDecl" && d.name === "caller");
+      assert.ok(callerFn !== undefined && callerFn.body !== null, "未找到 caller 函数");
+      const exprs4: Expr[] = [];
+      collectExprs(callerFn.body, exprs4);
+      const showCall = exprs4.find((e) => e.kind === "CallExpr" && e.callee.kind === "IdentExpr" && e.callee.name === "show");
+      assert.ok(showCall !== undefined && showCall.kind === "CallExpr", "未找到 show(c) 调用");
+      const showArg = showCall.args[0]!.value;
+      assert.ok(showArg.coerce !== undefined && showArg.coerce.length > 0, "E0203-P4 show(c) 实参 e.coerce 不得为 undefined");
+      const toDynC = showArg.coerce.find((c) => c.kind === "ToDyn");
+      assert.ok(toDynC !== undefined && toDynC.kind === "ToDyn", "E0203-P4 show(c) 实参必须含 ToDyn");
+      assert.equal(toDynC.mut, false, "show(d: dyn D) 的 ToDyn.mut 应为 false");
+      assert.equal(toDynC.to.kind, "TypeDyn", "ToDyn.to 应为 TypeDyn");
+      assert.equal(toDynC.eraseTy.kind, "TypeRef", "ToDyn.eraseTy 应保留 heap C");
+      if (toDynC.eraseTy.kind === "TypeRef") assert.equal(toDynC.eraseTy.ctor, "heap");
+      const takeCall = exprs4.find((e) => e.kind === "CallExpr" && e.callee.kind === "IdentExpr" && e.callee.name === "take");
+      assert.ok(takeCall !== undefined && takeCall.kind === "CallExpr", "未找到 take(c) 调用");
+      assert.ok(takeCall.args[0]!.value.coerce?.some((c) => c.kind === "ToHeapDyn") === true, "take(c) 实参应保持 ToHeapDyn");
+
+      // 2. AST 细粒度锁定：mut dyn 挂 ToDyn(mut: true)、四壳叶子挂 ToDyn（壳本身无 ToDyn）、heap dyn -> dyn 直通不挂多余 ToDyn
+      const dir = mkdtempSync(join(rootTmp, "ref1a-ast-"));
+      const fAst = join(dir, "ast_todyn.jn");
+      writeFileSync(
+        fAst,
+        [
+          "error E { Fail }",
+          "trait Tr { fn get(self) -> i64; fn inc(mut self) -> void }",
+          "struct A { pub v: i64 }",
+          "impl Tr for A { fn get(self) -> i64 { return self.v }; fn inc(mut self) -> void { self.v = self.v + 1 } }",
+          "fn rd(d: dyn Tr) -> i64 { return d.get() }",
+          "fn wr(d: mut dyn Tr) -> void { d.inc() }",
+          "fn mk_res() -> (heap A) ! E { return new heap A { v: 1 } }",
+          "fn check_sites(flag: bool, tag: i64, mut a1: heap A, a2: heap A, opt: (heap A)?, hd: heap dyn Tr) -> i64 {",
+          "  wr(mut a1)",
+          "  val _p: i64 = rd(hd)",
+          "  val res: (heap A) ! E = mk_res()",
+          "  val d_if: dyn Tr = if flag { a1 } else { a2 }",
+          "  val d_mat: dyn Tr = match tag {",
+          "    0 -> a1",
+          "    _ -> a2",
+          "  }",
+          "  val d_coal: dyn Tr = opt ?? a2",
+          "  val d_cat: dyn Tr = res catch _ { a2 }",
+          "  return d_if.get() + d_mat.get() + d_coal.get() + d_cat.get() + _p",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      const prepAst = prepareCheckedCoreProgram(fAst, { targetPtrBytes: 8 });
+      assert.equal(prepAst.totalErrors, 0, formatCheckDiags(prepAst));
+      const astFile = prepAst.coreFiles.find((f) => resolve(f.span.file) === resolve(fAst));
+      assert.ok(astFile !== undefined);
+      const fnSites = astFile.items.find((d): d is FnDecl => d.kind === "FnDecl" && d.name === "check_sites");
+      assert.ok(fnSites !== undefined && fnSites.body !== null);
+      const allExprs: Expr[] = [];
+      collectExprs(fnSites.body, allExprs);
+
+      // mut dyn 实参
+      const wrCall = allExprs.find((e) => e.kind === "CallExpr" && e.callee.kind === "IdentExpr" && e.callee.name === "wr");
+      assert.ok(wrCall !== undefined && wrCall.kind === "CallExpr");
+      const wrToDyn = wrCall.args[0]!.value.coerce?.find((c) => c.kind === "ToDyn");
+      assert.ok(wrToDyn !== undefined && wrToDyn.kind === "ToDyn" && wrToDyn.mut === true, "mut heap A -> mut dyn Tr 应挂 ToDyn(mut: true)");
+
+      // heap dyn Tr -> dyn Tr 直通不挂多余 ToDyn
+      const rdCall = allExprs.find((e) => e.kind === "CallExpr" && e.callee.kind === "IdentExpr" && e.callee.name === "rd");
+      assert.ok(rdCall !== undefined && rdCall.kind === "CallExpr");
+      assert.equal(rdCall.args[0]!.value.coerce?.some((c) => c.kind === "ToDyn") ?? false, false, "heap dyn Tr -> dyn Tr 直通不得挂多余 ToDyn");
+
+      // 四壳：壳自身无 ToDyn，叶子节点均挂 ToDyn
+      const ifExpr = allExprs.find((e) => e.kind === "IfExpr");
+      assert.ok(ifExpr !== undefined && ifExpr.kind === "IfExpr");
+      assert.equal(ifExpr.coerce?.some((c) => c.kind === "ToDyn") ?? false, false, "IfExpr 壳本身不得挂 ToDyn");
+      assert.ok(ifExpr.then.tail?.coerce?.some((c) => c.kind === "ToDyn") === true, "IfExpr then 叶子应挂 ToDyn");
+      assert.ok(
+        ifExpr.elseBranch?.kind === "Block" && ifExpr.elseBranch.tail?.coerce?.some((c) => c.kind === "ToDyn") === true,
+        "IfExpr else 叶子应挂 ToDyn",
+      );
+
+      const matchExpr = allExprs.find((e) => e.kind === "MatchExpr");
+      assert.ok(matchExpr !== undefined && matchExpr.kind === "MatchExpr");
+      assert.equal(matchExpr.coerce?.some((c) => c.kind === "ToDyn") ?? false, false, "MatchExpr 壳本身不得挂 ToDyn");
+      for (const arm of matchExpr.arms) {
+        const leaf = arm.body.kind === "Block" ? arm.body.tail : arm.body;
+        assert.ok(leaf?.coerce?.some((c) => c.kind === "ToDyn") === true, "MatchExpr 臂尾叶子应挂 ToDyn");
+      }
+
+      const coalExpr = allExprs.find((e) => e.kind === "BinaryExpr" && e.op === "??");
+      assert.ok(coalExpr !== undefined && coalExpr.kind === "BinaryExpr");
+      assert.equal(coalExpr.coerce?.some((c) => c.kind === "ToDyn") ?? false, false, "?? 壳本身不得挂 ToDyn");
+      assert.ok(coalExpr.left.coerce?.some((c) => c.kind === "ToDyn") === true, "?? 左侧叶子应挂 ToDyn");
+      assert.ok(coalExpr.right.coerce?.some((c) => c.kind === "ToDyn") === true, "?? 右侧叶子应挂 ToDyn");
+
+      const catchExpr = allExprs.find((e) => e.kind === "CatchExpr");
+      assert.ok(catchExpr !== undefined && catchExpr.kind === "CatchExpr");
+      assert.equal(catchExpr.coerce?.some((c) => c.kind === "ToDyn") ?? false, false, "CatchExpr 壳本身不得挂 ToDyn");
+      assert.ok(catchExpr.inner.coerce?.some((c) => c.kind === "ToDyn") === true, "CatchExpr 成功侧叶子应挂 ToDyn");
+      const catchTail = catchExpr.body.kind === "Block" ? catchExpr.body.tail : catchExpr.body;
+      assert.ok(catchTail?.coerce?.some((c) => c.kind === "ToDyn") === true, "CatchExpr 失败侧叶子应挂 ToDyn");
+
+      // 3. 反例保护：D182（heap dyn Tr -> dyn Other 报 E0345）与 D97（heap A -> A 报 E0216）
+      const fCross = join(dir, "cross_heap_dyn.jn");
+      writeFileSync(
+        fCross,
+        [
+          "trait T1 { fn a(self) -> i64 }",
+          "trait T2 { fn b(self) -> i64 }",
+          "fn take2(d: dyn T2) -> i64 { return d.b() }",
+          "fn bad(hd: heap dyn T1) -> i64 { return take2(hd) }",
+        ].join("\n"),
+        "utf8",
+      );
+      const prepCross = prepareCheckedCoreProgram(fCross, { targetPtrBytes: 8 });
+      const crossCodes = prepCross.checks.flatMap((c) => c.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)));
+      assert.ok(crossCodes.includes("E0345_TYPE_MISMATCH"), `heap dyn T1 -> dyn T2 应报 E0345，实得：${crossCodes.join(",")}`);
+
+      const fUnbox = join(dir, "heap_unbox_e0216.jn");
+      writeFileSync(
+        fUnbox,
+        [
+          "struct S { pub k: i64 }",
+          "fn take_s(s: S) -> i64 { return s.k }",
+          "fn bad(hs: heap S) -> i64 { return take_s(hs) }",
+        ].join("\n"),
+        "utf8",
+      );
+      const prepUnbox = prepareCheckedCoreProgram(fUnbox, { targetPtrBytes: 8 });
+      const unboxCodes = prepUnbox.checks.flatMap((c) => c.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)));
+      assert.ok(unboxCodes.includes("E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN"), `heap S -> S 应报 E0216，实得：${unboxCodes.join(",")}`);
+    });
+
+    runCase("Ref1a_D424_heap_to_dyn_dual_backend_matrix", () => {
+      const dir = mkdtempSync(join(rootTmp, "ref1a-dual-"));
+      const f = join(dir, "heap_to_dyn_matrix.jn");
+      writeFileSync(
+        f,
+        [
+          "error Bad { Oops }",
+          "trait Counter {",
+          "  fn read(self) -> i64",
+          "  fn add(mut self, delta: i64) -> void",
+          "}",
+          "struct DropLog { pub count: i64 }",
+          "fn bump_log(log: handle DropLog) -> void ! HandleError { log.get_mut()?.count += 1 }",
+          "struct Tracked { pub v: i64, pub log: handle DropLog }",
+          "impl Tracked {",
+          "  pub fn drop(own self) -> void {",
+          "    bump_log(self.log) catch _ {}",
+          "  }",
+          "}",
+          "impl Counter for Tracked {",
+          "  fn read(self) -> i64 { return self.v }",
+          "  fn add(mut self, delta: i64) -> void { self.v = self.v + delta }",
+          "}",
+          "struct Alt { pub v: i64 }",
+          "impl Counter for Alt {",
+          "  fn read(self) -> i64 { return self.v * 10 }",
+          "  fn add(mut self, delta: i64) -> void { self.v = self.v + delta }",
+          "}",
+          "struct Holder { pub d: dyn Counter }",
+          "fn rd(d: dyn Counter) -> i64 { return d.read() }",
+          "fn bump(d: mut dyn Counter, n: i64) -> void { d.add(n) }",
+          "fn rd_via_mut_dyn(d: mut dyn Counter) -> i64 { return rd(d) }",
+          "fn as_dyn(c: heap Tracked) -> dyn Counter { return c }",
+          "fn mk_opt_tracked(some_flag: bool, v: i64, log: handle DropLog) -> (heap Tracked)? {",
+          "  if some_flag { return new heap Tracked { v: v, log: log } }",
+          "  return null",
+          "}",
+          "fn mk_res_tracked(ok_flag: bool, v: i64, log: handle DropLog) -> (heap Tracked) ! Bad {",
+          "  if ok_flag { return new heap Tracked { v: v, log: log } }",
+          "  raise Bad.Oops",
+          "}",
+          "fn run_core(log: handle DropLog) -> i64 {",
+          "  var acc: i64 = 0",
+          "  var t1: heap Tracked = new heap Tracked { v: 10, log: log }",
+          "  val t2: heap Tracked = new heap Tracked { v: 20, log: log }",
+          "  val a1: heap Alt = new heap Alt { v: 3 }",
+          "  // 1. 自由函数借用 + mut dyn 原地修改 + mut dyn 只读降级",
+          "  acc = acc + rd(t1)",
+          "  bump(mut t1, 5)",
+          "  acc = acc + t1.v",
+          "  acc = acc + rd_via_mut_dyn(mut t1)",
+          "  // 2. 结构体字段位与函数返回 dyn 位置",
+          "  val h: Holder = Holder { d: t2 }",
+          "  acc = acc + h.d.read()",
+          "  val d_ret: dyn Counter = as_dyn(t2)",
+          "  acc = acc + d_ret.read()",
+          "  // 3. 控制流四壳：if（已有位置 + 右值临时）、match（双具体 heap 类型）、??、catch",
+          "  val d_if1: dyn Counter = if true { t1 } else { t2 }",
+          "  val d_if2: dyn Counter = if false { t1 } else { t2 }",
+          "  acc = acc + d_if1.read() + d_if2.read()",
+          "  acc = acc + rd(if true { new heap Tracked { v: 7, log: log } } else { new heap Tracked { v: 8, log: log } })",
+          "  acc = acc + rd(if false { new heap Tracked { v: 7, log: log } } else { new heap Tracked { v: 8, log: log } })",
+          "  val d_m1: dyn Counter = match 0 {",
+          "    0 -> t1",
+          "    _ -> a1",
+          "  }",
+          "  val d_m2: dyn Counter = match 1 {",
+          "    0 -> t1",
+          "    _ -> a1",
+          "  }",
+          "  acc = acc + d_m1.read() + d_m2.read()",
+          "  val opt_some: (heap Tracked)? = mk_opt_tracked(true, 4, log)",
+          "  val opt_none: (heap Tracked)? = mk_opt_tracked(false, 9, log)",
+          "  acc = acc + rd(opt_some ?? t2)",
+          "  acc = acc + rd(opt_none ?? t2)",
+          "  val res_ok: (heap Tracked) ! Bad = mk_res_tracked(true, 6, log)",
+          "  val res_err: (heap Tracked) ! Bad = mk_res_tracked(false, 9, log)",
+          "  acc = acc + rd(res_ok catch _ { t2 })",
+          "  acc = acc + rd(res_err catch _ { t2 })",
+          "  // 4. heap dyn Counter -> dyn Counter 透传",
+          "  val hd: heap dyn Counter = new heap Tracked { v: 11, log: log }",
+          "  acc = acc + rd(hd)",
+          "  // 5. 语句丢弃位控制流壳",
+          "  if true { rd(t1) } else { rd(t2) }",
+          "  // 6. 此时仅 2 个右值临时 if 分支内的 Tracked 已析构，其余 5 个活对象尚未析构",
+          "  val mid_drops: i64 = if log.get() is ok(g) { g.count } else { -999 }",
+          "  return acc * 100 + mid_drops",
+          "}",
+          "pub fn entry() -> i64 {",
+          "  val log_own: handle(own) DropLog = new handle DropLog { count: 0 }",
+          "  val log: handle DropLog = log_own.weak()",
+          "  val part: i64 = run_core(log)",
+          "  // run_core 退出后：t1, t2, opt_some, res_ok, hd 这 5 个 Tracked 均精确析构 1 次，总计 2 + 5 = 7 次",
+          "  val total_drops: i64 = if log.get() is ok(g) { g.count } else { -999 }",
+          "  return part * 100 + total_drops",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      // acc = 10 + 15 + 15 + 20 + 20 + (15 + 20) + 7 + 8 + (15 + 30) + (4 + 20) + (6 + 20) + 11 = 236
+      // mid_drops = 2 (2 个右值临时 if 臂尾), total_drops = 7 (2 + 5)
+      // 返回 = (236 * 100 + 2) * 100 + 7 = 2360207
+      assertDualPassInt(dir, sharedCache, f, "entry", 2360207, sanFlags);
     });
   } finally {
     rmSync(rootTmp, { recursive: true, force: true });
