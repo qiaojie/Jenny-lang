@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
-| T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 3/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
+| T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
 | T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
@@ -26,7 +26,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261209-ref-1a-d424-t22-todyn | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词建议单个变异用 spec_corpus.ts --only= 加速，但本单的核心回 | 低 | 已处理 | [issues/T-20261209-ref-1a-d424-t22-todyn.md](issues/T-20261209-ref-1a-d424-t22-todyn.md) | — |
-| P02 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | 验收线退回：在 compiler/tests/c99/p1a_lower_tests.ts（经 c99_abi_lower_tests T12 进入 E49）新 | 低 | 待处理 | [issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) | — |
+| P02 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | 验收线退回：在 compiler/tests/c99/p1a_lower_tests.ts（经 c99_abi_lower_tests T12 进入 E49）新 | 低 | 已处理 | [issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) | — |
+| P03 | T-20261209-ref-1b-d413-t20-agg-dyn-layout |         \| `backend/c99/emit_gc.ts` \| 0 \| 0 \| 1 \| 0 \| 6 \| 0 \| 0 \| /      | 低 | 待处理 | [issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -141,6 +142,11 @@
 - **做了什么**：按独立验收返工清单，给多态切片元素降级补上了常驻的三端实跑对拍用例，纳入常规回归门禁。在导出副本上撤回这一处改动后，新用例立刻在 C 后端报错变红，证明漏洞已经锁牢。全量 50 项回归、影响面扫描和文档审计再次全部通过，交接单也已追加返工汇总，可以进入复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m1s · 测试耗时 6m15s · Token 56.6k（in 46.3k / out 10.2k / think 2.2k / cache 4.77M） · 2 轮
 - **相关产出**：提交 `ce8cce71` · [docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](../../../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [docs/handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)
+
+#### 步骤 5：主控预检未通过（2026-12-10 03:07:10 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -184,8 +190,8 @@
 
 #### T-20261209-ref-1b-d413-t20-agg-dyn-layout · Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 47m25s（Agent 31m9s + 测试 16m17s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 47m36s（Agent 31m9s + 测试 16m28s）
 - **累计 Token 与费用**：agy 461.2k · claude 6.09M ($3.26)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [详细流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)
 - **需你留意的任务事项（共 4 项）**：
