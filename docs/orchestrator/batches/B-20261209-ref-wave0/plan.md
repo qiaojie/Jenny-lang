@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
-| T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
+| T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
 | T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
@@ -25,7 +25,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261209-ref-1a-d424-t22-todyn | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词建议单个变异用 spec_corpus.ts --only= 加速，但本单的核心回 | 低 | 已处理 | [issues/T-20261209-ref-1a-d424-t22-todyn.md](issues/T-20261209-ref-1a-d424-t22-todyn.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -88,6 +88,32 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（51103a29，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `51103a29`
+
+#### 任务 T-20261209-ref-1a-d424-t22-todyn · Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22
+
+#### 步骤 1：编码与自检（2026-12-10 01:58:03 +09:00）
+
+- **做了什么**：已经在类型兼容判定的唯一入口为堆对象擦除成特征对象补齐了前端隐式转换标记，并彻底删掉了后端和单态化层里所有过渡补丁，把兜底逻辑收紧成缺少标记就立刻报错。过程中还顺手排掉了借用视图误接管临时对象所有权以及分支里临时堆对象过早释放这两个同源隐患，并通过四组撤回实验逐一确认防线有效。提交态全量回归五十项全绿、没有预测外影响、新种子模糊测试零缺陷，台账和任务日志也已同步更新，可以交给独立验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m30s · 测试耗时 6m55s · Token 402.9k（in 336.6k / out 66.3k / think 32.0k / cache 12.59M） · 1 轮
+- **相关产出**：提交 `1fe50f8e` · [docs/log/tasks/T-20261209-ref-1a-d424-t22-todyn.md](../../../log/tasks/T-20261209-ref-1a-d424-t22-todyn.md) · [docs/handoff/T-20261209-ref-1a-d424-t22-todyn.md](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-10 02:01:41 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 cf3ed7c7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-1a-d424-t22-todyn。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m29s
+- **相关产出**：提交 `bdcc2d7a`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-10 02:19:01 +09:00）
+
+- **做了什么**：这一单把“堆上对象当作 dyn 接口借出去”这条转换补到了前端唯一的判定点上，后端那段临时补偿（T22）全部删掉了，C99 后端现在缺转换就直接报错，不会再悄悄自己补。我拿合并基线对照时发现，这个漏洞原来比台账写的严重：基线在 7 类写法上会放过“借出去的视图还在用，原对象已经被移走、改写或者逃出函数”的程序，C99 运行时会读已释放的内存（heap-use-after-free）。这一单把这些情况一并堵住了。门禁全绿；撤回 5 处关键改动后测试都准确变红；我新写的正例在两个后端算出的值一致，反例全部被正确拒绝，所以判通过。另外发现一个和本单无关、基线就有的小问题：形参写成 heap T 的泛型函数推不出 T，已登记为 D438，不影响合并。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m27s · 测试耗时 48s · Token 8.52M（in 130 / out 48.0k / think 10.1k / cache 8.30M） · $4.00 · 67 轮
+- **相关产出**：提交 `fd330de4` · [docs/tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance.md](../../../tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance.md) · [docs/tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance_probes/README.md](../../../tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance_probes/README.md)（共 35 个探针文件） · [docs/handoff/T-20261209-ref-1a-d424-t22-todyn.md](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-10 02:19:04 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（12cc9834，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `12cc9834`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -112,11 +138,22 @@
 
 #### T-20261209-ref-1a-d424-t22-todyn · Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 46m9s（Agent 34m57s + 测试 11m13s）
+- **累计 Token 与费用**：agy 402.9k · claude 8.52M ($4.00)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-1a-d424-t22-todyn.md) · [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [详细流水](runs/T-20261209-ref-1a-d424-t22-todyn.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 9 项）**：
+  - 清理 T22 并收窄 C99 后端 coerceValToExpected 为 MISSING_TODYN_COERCION 失败关闭时，顺手根治了两处同源的栈 ToDyn 临时生命周期隐患：一是 ?? 与 catch 延迟 ToDyn 解包后改由显式 applyCoercions 执行，二是栈 ToDyn 置 tempAliveFlag 为 null 并配合 emit_stmt.ts 提升控制流臂尾 Temp_stmt 临时槽（由撤回变异 M3 捕获 2 处堆泄漏、M4 捕获 ASan UAF 双重实证）。
+  - 前端补挂 ToDyn 后，ownership_checker.ts 同步在结构体字段与 if/match/??/catch 四壳中正确识别 heap T -> dyn Trait 借用擦除（消除原 17 处 E0211 误报），且全仓 impact_scan 保持 0 变化。
+  - D424 的实际影响大于台账口径：基线缺 ToDyn，heap T 擦除成栈 dyn 后的移走、重赋值、原地改写、返回本地或 own 形参或语句临时视图等 7 类写法零诊断通过，C99 实测 heap-use-after-free；本单的根因修复已一并关闭，不另立条目。
+  - 行为变化：结构体 dyn 字段与 if/match/??/catch 叶子位的 heap T 借用擦除，基线误报 E0211，本单起按 R03 §2 放行；现有语料 impact_scan 为 0 变化，留出探针 H01～H05 已补上覆盖。
+  - coerceValToExpected 不再兜底缺 ToDyn 的擦除，以后前端漏挂会在 C99 直接报 MISSING_TODYN_COERCION（失败关闭）。
+  - 新登记 D438（范围外、基线既有、非健全性能力缺口）：fn g<T: Boxable>(x: heap T) 以 heap A 实参调用推不出 T，报 E0345，显式写 g<A>(h) 正常。
+  - 规范空白提示（未登记）：泛型体内把受 Tr 约束的类型形参擦除为 dyn Tr 报 E0512，基线相同；R03 §2 只规定具体类型擦除，是否允许待规范线另定。
+  - C99 临时生命周期的两处修正（臂尾临时槽提升、栈 ToDyn 不继承 tempAliveFlag）目前只有 Ref1a_D424_heap_to_dyn_dual_backend_matrix 一个用例能撤回变红，覆盖面偏窄。
+  - docs/plan/todo.md 只有批次级待办（覆盖 Ref-0～Ref-4a），没有本单独立待办行，本次不勾选，留波次出口处理。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词建议单个变异用 spec_corpus.ts --only= 加速，但本单的核心回归锁在 compiler/tests/c99/p1b_codegen_tests.ts，这个脚本不支持按用例过滤，每刀只能整套跑（约 20～50 秒）；照做完成，没有受阻。
 
 #### T-20261209-ref-1b-d413-t20-agg-dyn-layout · Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20
 

@@ -1,0 +1,15 @@
+trait Tr { fn get(self) -> i64; fn inc(mut self) -> void }
+struct A { pub v: i64 }
+impl Tr for A {
+  fn get(self) -> i64 { return self.v }
+  fn inc(mut self) -> void { self.v = self.v + 1 }
+}
+fn mk(s: bool) -> (heap A)? {
+  if s { return new heap A { v: 7 } }
+  return null
+}
+pub fn entry() -> i64 {
+  val a: heap A = new heap A { v: 2 }
+  val d: dyn Tr = mk(true) ?? a
+  return d.get()
+}
