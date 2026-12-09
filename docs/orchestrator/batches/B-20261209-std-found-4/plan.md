@@ -1,0 +1,58 @@
+# 批次 `B-20261209-std-found-4` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未入队 | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+*暂无问题记录。*
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+*暂无人工决策记录。*
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：在 `Orch-Std-4` 试水复盘后，您已拍板裁定二（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.2 & §3.5）：**官方 `library/std/` 的 `.jni` 蓝图全部由人工交互精雕冻结，编排器 `std_factory` 改造为 `frozen_jni` 模式仅负责在严格只读蓝图下盲写 `.jn` 实现与跑门禁**。本批次（**批 A′**）仅修改 `tools/orchestrator/` 与 `tools/tests/`，与编译器批 **批 A（`B-20261209-ref-wave0`）零文件冲突，可完全并行推进**。
+- **本单核心交付**：
+  1. **新增 `blueprint_mode: "frozen" | "design"` 配置**：`frozen` 模式下无需填 `design_cli`，`validateBatchDir` 与 `PREPARE` 强制静态校验目标 `.jni` 已存在且通过 `FC-1`（非空 `jenny_decl` + `jenny_test`），直接跳入 `IMPLEMENTING`（彻底跳过 `DESIGNING` 与 `BLUEPRINT_REVIEW`）；同时向后兼容既有 `"design"` 模式不破坏历史批次与旧测试；
+  2. **强化只读蓝图铁锁与 `SPEC_RULING` 挂起**：`frozen` 模式下 `FC-3`/`FC-5` 强制 `<target_module>.jni`、`library/std/Tapestry.toml`、`library/std/mod.jni` 及所有其他 `.jni` 零字节改动；`ACCEPTING` 禁止 `rework_target: "DESIGNING"`，若发现已冻结 `.jni` 契约确有缺陷，必须挂起 `NEED_HUMAN(SPEC_RULING)` 交人工修订；
+  3. **落盘卫生归一化**：`compiler_loop.ts` 写 `.jn` 与快照时自动去 BOM、统一 LF 换行并保留单个尾随 `\n`；
+  4. **单测 + 真实 CLI 与 `git commit` 验证**：除 `tools/tests/` 全绿外，经真实命令行跑通 `node tools/orchestrator.ts validate` 与临时克隆真实 `git commit` 钩子核验。
+- **明确不做什么**：不改 `compiler/`、`library/`、`runtime/`、`docs/design/specs/` 与 `tools/std_test.ts`（`Std-Found-3` 另单处理）。
+- **开跑前置**：请审阅本节并推送 `develop`，随后即可与 `B-20261209-ref-wave0` 并行启动 `node tools/orchestrator.ts run B-20261209-std-found-4`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->

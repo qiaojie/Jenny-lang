@@ -1,0 +1,65 @@
+{
+  "batch_id": "B-20261209-ref-wave0",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261209-ref-0-guards-and-win-regress",
+      "title": "Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检",
+      "handoff_path": "docs/handoff/T-20261209-ref-0-guards-and-win-regress.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261209-ref-1a-d424-t22-todyn",
+      "title": "Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22",
+      "handoff_path": "docs/handoff/T-20261209-ref-1a-d424-t22-todyn.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261209-ref-0-guards-and-win-regress"
+      ]
+    },
+    {
+      "id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "title": "Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20",
+      "handoff_path": "docs/handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261209-ref-1a-d424-t22-todyn"
+      ]
+    },
+    {
+      "id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "title": "Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419）",
+      "handoff_path": "docs/handoff/T-20261209-ref-1d-d412-d419-const-eval.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261209-ref-1b-d413-t20-agg-dyn-layout"
+      ]
+    },
+    {
+      "id": "T-20261209-ref-4a-d393-solver-linear",
+      "title": "Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）",
+      "handoff_path": "docs/handoff/T-20261209-ref-4a-d393-solver-linear.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261209-ref-1d-d412-d419-const-eval"
+      ]
+    }
+  ]
+}
