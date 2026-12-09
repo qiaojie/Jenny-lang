@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261209-std-found-4-frozen-jni-orch | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-j | 低 | 已处理 | [issues/T-20261209-std-found-4-frozen-jni-orch.md](issues/T-20261209-std-found-4-frozen-jni-orch.md) | — |
+| P02 | T-20261209-std-found-4-frozen-jni-orch | 验收线退回：F1：frozen 模式下的 .jni 禁令（accept_rules.ts:checkStdFactoryTaskScope 的 frozen 分 | 低 | 待处理 | [issues/T-20261209-std-found-4-frozen-jni-orch.md](issues/T-20261209-std-found-4-frozen-jni-orch.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +88,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-std-found-4-frozen-jni-orch。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m6s
 - **相关产出**：提交 `bc36894f`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-10 02:31:54 +09:00）
+
+- **做了什么**：这一单给标准库流水线加了“冻结蓝图、只写实现”模式，大部分做得扎实：工具测试全绿，命令行和 git 提交钩子经真实入口实测也都正常。问题出在新加的“禁改任何 .jni”锁太宽，把验收线放在 docs/tests 下的探针 .jni 也算成篡改。结果是一旦验收要求返工，返工轮直接卡死停单。这和第 0 步说好的“docs/tests 原样放行”冲突，属于根因清晰的小范围修复，所以退回实施线修改并补测试，不需要你拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 24m18s · 测试耗时 26s · Token 4.86M（in 74 / out 32.3k / think 9.5k / cache 4.66M） · $2.90 · 39 轮
+- **相关产出**：提交 `4f2a17e7` · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance.md](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance.md) · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts) · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,9 +101,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-std-found-4-frozen-jni-orch · Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 57m37s（Agent 49m39s + 测试 7m58s）
-- **累计 Token 与费用**：agy 634.9k · claude 1.21M ($1.23)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h22m（Agent 1h13m + 测试 8m24s）
+- **累计 Token 与费用**：agy 634.9k · claude 6.06M ($4.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [详细流水](runs/T-20261209-std-found-4-frozen-jni-orch.md)
 - **需你留意的任务事项（共 3 项）**：
   - 按第 0 步核对放行口径，未修改 tools/orchestrator/daemon.ts，真实触点落盘在 state_machine.ts、preflight.ts 与 orchestrator.ts，全部位于 tools/ 内与并行批 B-20261209-ref-wave0 零文件冲突。
