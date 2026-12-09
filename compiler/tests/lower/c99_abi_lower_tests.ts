@@ -8,12 +8,13 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
+import { cConstPtr } from "../../src/backend/c99/context.ts";
 import { runC99CoreTests } from "../c99/core_tests.ts";
 import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
 import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
@@ -1559,6 +1560,38 @@ fn main() -> i64 { return inf(1) }
     const summary = runC99P1bCodegenTests(true);
     assert.equal(summary.failed, 0, `C99-P1b p1b_codegen_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T14：D436 只读指针唯一拼写入口与 -Werror=incompatible-pointer-types 守卫
+  // -------------------------------------------------------------------------
+  runTest("T14 D436 只读指针经 cConstPtr 唯一入口拼写，驱动把不兼容指针升级为错误", () => {
+    assert.equal(cConstPtr("void*"), "void* const*", "指针类型的只读指针必须是 void* const*（不是 const void**）");
+    assert.equal(cConstPtr("int64_t"), "int64_t const*");
+    const c99Dir = resolve(dirname(fileURLToPath(import.meta.url)), "../../src/backend/c99");
+    const lowerDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../src/backend/lower");
+    const scanFiles = [c99Dir, lowerDir].flatMap((d) => readdirSync(d).filter((n) => n.endsWith(".ts")).sort().map((n) => join(d, n)));
+    const offenders: string[] = [];
+    for (const path of scanFiles) {
+      const name = path.slice(path.indexOf("backend/"));
+      const lines = readFileSync(path, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (name === "backend/lower/layout.ts" && line.includes("return `${cTypeName} const*`;")) return;
+        if (/const \$\{[^{}]+\}\s*\*/.test(line) || /\$\{[^{}]+\}\s*const\s*\*/.test(line)) offenders.push(`${name}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    assert.deepEqual(offenders, [], "backend/c99、backend/lower 出现按字符串拼的只读指针（应改用 cConstPtr）：\n" + offenders.join("\n"));
+    // 也不许从生成的 C 类型字符串反推语义（原 emit_stmt 用 cFieldType.startsWith("const ") 判指针捕获，换拼写即静默错码）
+    const reparse: string[] = [];
+    for (const path of scanFiles) {
+      const name = path.slice(path.indexOf("backend/"));
+      readFileSync(path, "utf8").split("\n").forEach((line, i) => {
+        if (/(?:TypeName|FieldType|cType)\.(?:startsWith|endsWith|includes)\("const/.test(line)) reparse.push(`${name}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    assert.deepEqual(reparse, [], "backend/c99 不得按 const 拼写反推 C 类型语义：\n" + reparse.join("\n"));
+    const driverSrc = readFileSync(join(c99Dir, "driver.ts"), "utf8");
+    assert.ok(driverSrc.includes('"-Werror=incompatible-pointer-types"'), "driver.ts 公共编译标志须含 -Werror=incompatible-pointer-types（Clang 默认只警告）");
   });
 
   rmSync(tmp, { recursive: true, force: true });

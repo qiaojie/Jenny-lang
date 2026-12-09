@@ -14,7 +14,7 @@ import {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
-import { C99CodegenCtx } from "./context.ts";
+import { C99CodegenCtx, cConstPtr } from "./context.ts";
 import {
   emitNullableIsSomeExpr,
   emitNullableNullExpr,
@@ -276,7 +276,7 @@ function ensureVecExtendSliceFn(ctx: C99CodegenCtx, elemRawTy: TypeExpr): string
   if (elemDesc.isZst) {
     lines.push(`    ${T} __z = { 0u }; ${prefix}_push(v, ${elemClone}(&__z), site);`);
   } else {
-    lines.push(`    const ${T}* src = (const ${T}*)sl.data;`);
+    lines.push(`    ${cConstPtr(T)} src = (${cConstPtr(T)})sl.data;`);
     lines.push(`    ((${T}*)v->data)[v->len] = ${elemClone}(&src[i]);`);
     lines.push(`    v->len += 1;`);
   }
@@ -746,7 +746,7 @@ export function tryEmitBuiltinInstanceCall(
       if (elemDesc.isZst) {
         ctx.emitLine(`  ${out} = ${emitResultOkExpr(null, resDesc)};`);
       } else {
-        ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ((const ${elemDesc.cTypeName}*)${sl}.data)[${idx}];`);
+        ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ((${cConstPtr(elemDesc.cTypeName)})${sl}.data)[${idx}];`);
         if (elemTy.kind === "TypeName" && nomName(elemTy) === "String") ctx.emitLine(`  __jn_str_retain(__gv);`);
         ctx.emitLine(`  ${out} = ${emitResultOkExpr("__gv", resDesc)};`);
       }
@@ -764,7 +764,7 @@ export function tryEmitBuiltinInstanceCall(
       if (elemDesc.isZst) {
         ctx.emitLine(`if (${idx} >= 0 && (uint64_t)${idx} < (uint64_t)${sl}.meta) { ${elemDesc.cTypeName} __z = { 0u }; ${out} = ${emitNullableWrapExpr("__z", optDesc)}; }`);
       } else {
-        ctx.emitLine(`if (${idx} >= 0 && (uint64_t)${idx} < (uint64_t)${sl}.meta) { ${elemDesc.cTypeName} __gv = ((const ${elemDesc.cTypeName}*)${sl}.data)[${idx}]; ${elemTy.kind === "TypeName" && nomName(elemTy) === "String" ? "__jn_str_retain(__gv); " : ""}${out} = ${emitNullableWrapExpr("__gv", optDesc)}; }`);
+        ctx.emitLine(`if (${idx} >= 0 && (uint64_t)${idx} < (uint64_t)${sl}.meta) { ${elemDesc.cTypeName} __gv = ((${cConstPtr(elemDesc.cTypeName)})${sl}.data)[${idx}]; ${elemTy.kind === "TypeName" && nomName(elemTy) === "String" ? "__jn_str_retain(__gv); " : ""}${out} = ${emitNullableWrapExpr("__gv", optDesc)}; }`);
       }
       return out;
     }
@@ -1051,7 +1051,7 @@ export function tryEmitBuiltinInstanceCall(
         if (elemDesc.isZst) {
           ctx.emitLine(`  ${out} = ${emitResultOkExpr(null, resDesc)};`);
         } else {
-          ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ((const ${elemDesc.cTypeName}*)${v}.data)[${i}];`);
+          ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ((${cConstPtr(elemDesc.cTypeName)})${v}.data)[${i}];`);
           if (elemTy.kind === "TypeName" && nomName(elemTy) === "String") ctx.emitLine(`  __jn_str_retain(__gv);`);
           ctx.emitLine(`  ${out} = ${emitResultOkExpr("__gv", resDesc)};`);
         }
@@ -1069,7 +1069,7 @@ export function tryEmitBuiltinInstanceCall(
         if (elemDesc.isZst) {
           ctx.emitLine(`if (${i} >= 0 && ${i} < (int64_t)${v}.len) { ${elemDesc.cTypeName} __z = { 0u }; ${out} = ${emitNullableWrapExpr("__z", optDesc)}; }`);
         } else {
-          ctx.emitLine(`if (${i} >= 0 && ${i} < (int64_t)${v}.len) { ${out} = ${emitNullableWrapExpr(`((const ${elemDesc.cTypeName}*)${v}.data)[${i}]`, optDesc)}; }`);
+          ctx.emitLine(`if (${i} >= 0 && ${i} < (int64_t)${v}.len) { ${out} = ${emitNullableWrapExpr(`((${cConstPtr(elemDesc.cTypeName)})${v}.data)[${i}]`, optDesc)}; }`);
         }
         return out;
       }

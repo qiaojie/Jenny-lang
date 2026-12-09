@@ -139,6 +139,9 @@ function buildCommonCFlags(opts: {
     "-Wall",
     "-Wextra",
     "-Werror=implicit-function-declaration",
+    // D436：只读指针形参与实参类型不一致（如 const void** 传给 void* const*）在 ISO C 属约束违例，GCC ≥ 14 默认报错、Clang 默认只警告；
+    // 统一升级为错误，只装 Clang 的宿主也能拦住同类拼写回归
+    "-Werror=incompatible-pointer-types",
     "-Wno-unused-function",
     "-Wno-unused-parameter",
     "-Wno-unused-variable",

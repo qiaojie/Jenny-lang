@@ -193,6 +193,9 @@ export function unquoteJennyChar(raw: string): number {
   return raw.codePointAt(0) ?? 0;
 }
 
+/** 只读指针唯一拼写入口定义在中立层 lower/layout.ts（abi.ts 的形参类型也要用），此处再导出供 backend/c99 各发射模块使用（D436） */
+export { cConstPtr } from "../lower/layout.ts";
+
 /** 将原始文本安全转义为 C 字符串字面量（带引号） */
 export function cStringLiteral(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -384,6 +387,8 @@ export interface ClosureRecord {
     readonly mode: "mut" | "own" | "copy" | null;
     readonly ty: TypeExpr;
     readonly cFieldType: string;
+    /** env 里按指针存放（栈闭包的 mut / 默认只读借用捕获）；D436 起由生成处直接记录，不再从 cFieldType 字符串反推 */
+    readonly isPtrField: boolean;
     readonly dropAction: DropActionKind;
   }[];
   readonly paramAbis: readonly C99ParamInfo[];

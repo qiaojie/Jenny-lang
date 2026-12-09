@@ -21,7 +21,7 @@ import type { PredIndex } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandAliasWithMap } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
-import { LayoutRegistry, type CLayoutDesc } from "./layout.ts";
+import { cConstPtr, LayoutRegistry, type CLayoutDesc } from "./layout.ts";
 
 export type CParamPassKind = "by_value" | "by_const_ptr" | "by_mut_ptr";
 
@@ -158,7 +158,7 @@ export function lowerParamAbi(param: LowerParamAbiInput, ctx: AbiLoweringContext
     passKind === "by_mut_ptr"
       ? `${valueCType}*`
       : passKind === "by_const_ptr"
-        ? `const ${valueCType}*`
+        ? cConstPtr(valueCType)
         : valueCType;
 
   const passByteWidth = passKind === "by_value" ? valueLogicalSize : P;

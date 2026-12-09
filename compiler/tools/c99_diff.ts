@@ -17,6 +17,7 @@
 //     --json <path>                写出结构化实测 JSON 报告（含逐用例过滤/未对齐计数）
 //     --cache-dir <dir>            复用 libjenny_rt.a 缓存目录
 //     --help                       打印本帮助
+//   默认档另跑 GCC 常驻档（D436，规则见 USAGE 末段与 runGccTier）
 //
 // 退出码：0 = 全通；1 = 存在差分分叉/编译失败/裁剪残留/消毒器或活块报错；2 = CLI 参数错误
 // ============================================================================
@@ -36,6 +37,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  detectC99Toolchain,
   buildC99Binary,
   checkC99CompileOnly,
   C99CodegenError,
@@ -280,7 +282,11 @@ const USAGE = `用法：node tools/c99_diff.ts [选项]
   --fuzz-samples <N> --seed <S> 确定性生成并双后端差分 >= N 个合法同步样本
   --json <path>                输出结构化实测 JSON 报告
   --cache-dir <dir>            复用 libjenny_rt.a 缓存目录
-  --help                       打印本说明`;
+  --help                       打印本说明
+
+GCC 常驻档（D436）：默认档（不带 --full/--filter/--sanitize/--bits32/--fuzz-samples/--json）且未用 JENNY_CC 指定编译器、
+主档编译器不是 gcc、宿主有 gcc 时，主档跑完后用 JENNY_CC=gcc 再跑一遍默认档，两档都通过才退出 0；宿主没有 gcc 时打印跳过。
+设 JENNY_C99_DIFF_NO_GCC_TIER=1 可关闭（只用于本地定向调试，门禁不得设置）。`;
 
 function usageError(msg: string): never {
   console.error(`c99_diff 参数错误：${msg}\n\n${USAGE}`);
@@ -3497,7 +3503,43 @@ async function main(): Promise<void> {
     console.log(`JSON 报告已写入：${outPath}`);
   }
 
-  process.exit(failed.length > 0 ? 1 : 0);
+  const gccTierRc = runGccTier(opts);
+  process.exit(failed.length > 0 || gccTierRc !== 0 ? 1 : 0);
+}
+
+/**
+ * GCC 常驻档（D436 关闭条件）：Clang 默认只把不兼容指针当警告，GCC ≥ 14 当错误；只跑一个编译器时另一个的拒绝面漏测。
+ * 只在默认档（regress E50 的调用方式）触发，以子进程 JENNY_CC=gcc 重跑同一默认档；返回子进程退出码（跳过时为 0）。
+ */
+function runGccTier(opts: CliOptions): number {
+  if (process.env.JENNY_C99_DIFF_GCC_TIER === "1") return 0; // 本身就是 GCC 档子进程
+  if (process.env.JENNY_C99_DIFF_NO_GCC_TIER === "1") {
+    console.log("GCC 常驻档：已由 JENNY_C99_DIFF_NO_GCC_TIER=1 关闭");
+    return 0;
+  }
+  const defaultTier = !opts.full && opts.filter === null && !opts.sanitize && !opts.bits32 && opts.fuzzSamples === 0 && opts.jsonOut === null;
+  const envCc = (process.env.JENNY_CC ?? "").trim();
+  if (!defaultTier || envCc !== "") return 0;
+  let primaryCc = "";
+  try {
+    primaryCc = detectC99Toolchain().cc;
+  } catch {
+    return 0; // 主档已因无编译器失败关闭
+  }
+  if (primaryCc === "gcc") return 0;
+  const probe = spawnSync("gcc", ["--version"], { encoding: "utf8" });
+  if (probe.status !== 0) {
+    console.log("GCC 常驻档：跳过（宿主未探测到 gcc）");
+    return 0;
+  }
+  console.log(`\n=== GCC 常驻档（D436）：JENNY_CC=gcc 重跑默认档（${(probe.stdout || "").split(/\r?\n/)[0]?.trim() ?? "gcc"}）===`);
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+    stdio: "inherit",
+    env: { ...getCompileCacheEnv(), JENNY_CC: "gcc", JENNY_C99_DIFF_GCC_TIER: "1" },
+  });
+  const rc = child.status ?? 1;
+  console.log(rc === 0 ? "GCC 常驻档：通过" : `GCC 常驻档：失败（退出码 ${rc}）`);
+  return rc;
 }
 
 main().catch((err) => {

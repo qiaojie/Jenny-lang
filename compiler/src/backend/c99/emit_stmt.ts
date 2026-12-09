@@ -44,6 +44,7 @@ import {
   type MonoFnInst,
 } from "../lower/index.ts";
 import {
+  cConstPtr,
   C99CodegenCtx,
   cStringLiteral,
   unquoteJennyString,
@@ -1524,7 +1525,7 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
   ctx.pushScope();
   const iterDepth = ctx.currentScopeDepth();
   emitLoopIterStackSave();
-  const itemExpr = eDesc.isZst ? `((${eDesc.cTypeName}){ 0u })` : `((const ${eDesc.cTypeName}*)${dataPtrExpr})[${idxVar}]`;
+  const itemExpr = eDesc.isZst ? `((${eDesc.cTypeName}){ 0u })` : `((${cConstPtr(eDesc.cTypeName)})${dataPtrExpr})[${idxVar}]`;
   bindLoopVars(`((jn_isize_t)${idxVar})`, itemExpr, elemTy, ownVecCleanup !== null || ownArrayCleanup !== null);
   emitBlock(ctx, s.body, undefined, true);
   emitScopeExitDrops(ctx, iterDepth);
@@ -2093,7 +2094,7 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
     ctx.emitLine(`${rec.envStructName}* __env = (${rec.envStructName}*)__env_raw; (void)__env;`);
     // 注册捕获变量（仅栈闭包的 mut / 默认只读捕获以指针存放在 env 中；堆/GC 闭包一律按值存放！）
     for (const c of rec.captures) {
-      const isPtrField = !rec.isHeap && (c.mode === "mut" || (c.mode === null && c.cFieldType.startsWith("const ")));
+      const isPtrField = !rec.isHeap && (c.mode === "mut" || (c.mode === null && c.isPtrField));
       ctx.registerLocal({
         name: c.name,
         cName: c.fieldName,
@@ -2451,7 +2452,7 @@ function emitStructuredValueInline(ctx: C99CodegenCtx, varExpr: string, rawTy: T
         if (elemDesc.isZst) {
           lines.push(`  printf("void");`);
         } else {
-          lines.push(...emitStructuredValueInline(ctx, `((const ${elemDesc.cTypeName}*)${vTmp}.data)[${iTmp}]`, elem, depth + 1).map((l) => `  ${l}`));
+          lines.push(...emitStructuredValueInline(ctx, `((${cConstPtr(elemDesc.cTypeName)})${vTmp}.data)[${iTmp}]`, elem, depth + 1).map((l) => `  ${l}`));
         }
         lines.push(`} printf("]"); }`);
         return lines;
@@ -2612,7 +2613,7 @@ function emitStructuredValueInline(ctx: C99CodegenCtx, varExpr: string, rawTy: T
     if (elemDesc.isZst) {
       lines.push(`  printf("void");`);
     } else {
-      lines.push(...emitStructuredValueInline(ctx, `((const ${elemDesc.cTypeName}*)${vTmp}.data)[${iTmp}]`, ty.elem, depth + 1).map((l) => `  ${l}`));
+      lines.push(...emitStructuredValueInline(ctx, `((${cConstPtr(elemDesc.cTypeName)})${vTmp}.data)[${iTmp}]`, ty.elem, depth + 1).map((l) => `  ${l}`));
     }
     lines.push(`} printf("]"); }`);
     return lines;
@@ -2630,7 +2631,7 @@ function emitStructuredValueInline(ctx: C99CodegenCtx, varExpr: string, rawTy: T
       const innerDesc = ctx.lowerLayout(inner);
       const pTmp = `__sp_${depth}_${ctx.nextTmp("rf")}`;
       return [
-        `{ const ${innerDesc.cTypeName}* ${pTmp} = (const ${innerDesc.cTypeName}*)(${varExpr}); if (${pTmp} == NULL) printf("null"); else { printf("${ty.ctor}(");`,
+        `{ ${cConstPtr(innerDesc.cTypeName)} ${pTmp} = (${cConstPtr(innerDesc.cTypeName)})(${varExpr}); if (${pTmp} == NULL) printf("null"); else { printf("${ty.ctor}(");`,
         ...(innerDesc.isZst ? [`printf("void");`] : emitStructuredValueInline(ctx, `(*${pTmp})`, inner, depth + 1)),
         `printf(")"); } }`,
       ];

@@ -69,6 +69,7 @@ import {
   type SafepointReason,
 } from "../lower/index.ts";
 import {
+  cConstPtr,
   C99CodegenCtx,
   cStringLiteral,
   FAULT_CODE_MAP,
@@ -293,12 +294,12 @@ export function consumeValOwnership(ctx: C99CodegenCtx, val: EmittedVal): string
 /** 为只读/可变借用物化右值到具名临时变量并返回指针表达式 */
 export function materializePtr(ctx: C99CodegenCtx, val: EmittedVal, isMut: boolean): string {
   if (val.addrExpr !== null) {
-    return isMut ? val.addrExpr : `(const ${ctx.lowerLayout(val.ty).cTypeName}*)(${val.addrExpr})`;
+    return isMut ? val.addrExpr : `(${cConstPtr(ctx.lowerLayout(val.ty).cTypeName)})(${val.addrExpr})`;
   }
   const desc = ctx.lowerLayout(val.ty);
   const tmp = ctx.nextTmp("__mat_");
   ctx.emitLine(`${desc.cTypeName} ${tmp} = ${val.expr};`);
-  return isMut ? `&${tmp}` : `(const ${desc.cTypeName}*)&${tmp}`;
+  return isMut ? `&${tmp}` : `(${cConstPtr(desc.cTypeName)})&${tmp}`;
 }
 
 /** 辅助：从 AST 节点读取具体化后的类型 */
@@ -2451,7 +2452,7 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
       const innerTy = ctx.substType(curTy.inner);
       const innerDesc = ctx.lowerLayout(innerTy);
       const p = ctx.nextTmp("__ocp_");
-      ctx.emitLine(`const ${innerDesc.cTypeName}* ${p} = (const ${innerDesc.cTypeName}*)(${curExpr});`);
+      ctx.emitLine(`${cConstPtr(innerDesc.cTypeName)} ${p} = (${cConstPtr(innerDesc.cTypeName)})(${curExpr});`);
       curExpr = `(*${p})`;
       curAddr = p;
       curTy = innerTy;
@@ -2459,7 +2460,7 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
       const innerTy = ctx.substType(curTy.inner);
       const innerDesc = ctx.lowerLayout(innerTy);
       const p = ctx.nextTmp("__ocp_");
-      ctx.emitLine(`const ${innerDesc.cTypeName}* ${p} = (const ${innerDesc.cTypeName}*)((${curExpr}).ptr);`);
+      ctx.emitLine(`${cConstPtr(innerDesc.cTypeName)} ${p} = (${cConstPtr(innerDesc.cTypeName)})((${curExpr}).ptr);`);
       curExpr = `(*${p})`;
       curAddr = p;
       curTy = innerTy;
@@ -2471,7 +2472,7 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
       const innerTy = ctx.substType(curTy.inner);
       const innerDesc = ctx.lowerLayout(innerTy);
       const p = ctx.nextTmp("__ocp_");
-      ctx.emitLine(`const ${innerDesc.cTypeName}* ${p} = (const ${innerDesc.cTypeName}*)(${aTmp}.obj);`);
+      ctx.emitLine(`${cConstPtr(innerDesc.cTypeName)} ${p} = (${cConstPtr(innerDesc.cTypeName)})(${aTmp}.obj);`);
       curExpr = `(*${p})`;
       curAddr = p;
       curTy = innerTy;
@@ -3827,6 +3828,7 @@ function emitClosureExpr(ctx: C99CodegenCtx, e: ClosureExpr, mode: "stack" | "he
     readonly mode: "mut" | "own" | "copy" | null;
     readonly ty: TypeExpr;
     readonly cFieldType: string;
+    readonly isPtrField: boolean;
     readonly dropAction: ReturnType<C99CodegenCtx["classifyDrop"]>;
     readonly initExpr: string;
   }[] = [];
@@ -3873,9 +3875,9 @@ function emitClosureExpr(ctx: C99CodegenCtx, e: ClosureExpr, mode: "stack" | "he
     }
     const cDesc = ctx.lowerLayout(capTy);
     const isPtrField = !isOwnedEnv && (cap.mode === "mut" || (cap.mode === null && cap.init === null));
-    const cFieldType = isPtrField ? (cap.mode === "mut" ? `${cDesc.cTypeName}*` : `const ${cDesc.cTypeName}*`) : cDesc.cTypeName;
+    const cFieldType = isPtrField ? (cap.mode === "mut" ? `${cDesc.cTypeName}*` : `${cConstPtr(cDesc.cTypeName)}`) : cDesc.cTypeName;
     const dropAct = isPtrField ? "none" : ctx.classifyDrop(capTy);
-    captures.push({ name: cap.name, fieldName, mode: cap.mode, ty: capTy, cFieldType, dropAction: dropAct, initExpr });
+    captures.push({ name: cap.name, fieldName, mode: cap.mode, ty: capTy, cFieldType, isPtrField, dropAction: dropAct, initExpr });
   }
 
   // 环境结构体定义放公共头（jn_common.c 里的 gc 闭包 trace/detach 需要见到 typedef）
@@ -4525,7 +4527,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         `${traitName}.${fieldName}`,
         dynReserveGuards,
       );
-      const callStr = `((const ${vtStruct}*)((${recvVal.expr}).vtable))->m_${sanitizeCIdent(fieldName)}(${cArgs.join(", ")})`;
+      const callStr = `((${cConstPtr(vtStruct)})((${recvVal.expr}).vtable))->m_${sanitizeCIdent(fieldName)}(${cArgs.join(", ")})`;
       if (ctx.isVoidOrNever(resTy)) {
         ctx.emitLine(`${callStr};`);
         return makeVoidVal();

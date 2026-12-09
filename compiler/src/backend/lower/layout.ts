@@ -34,6 +34,16 @@ import { nomName } from "../../sema/type_names.ts";
 import { AssocProjUnresolvedError, expandAliasWithMap } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError } from "./gc_typeinfo.ts";
 
+/**
+ * “指向只读 T 的指针”的唯一 C 拼写入口（D436）：一律写成 `T const*`。
+ * T 本身是指针类型（如可空 `handle` 的 `void*`）时得到 `void* const*`（指向只读指针的指针），
+ * 与函数声明一致；按字符串前缀拼 `const T*` 会得到 `const void**`，ISO C 下与 `void* const*` 不兼容（GCC ≥ 14 报错）。
+ * `backend/lower/` 与 `backend/c99/` 不得再按字符串前缀拼 `const T*`，由 E49 T14 静态守卫。
+ */
+export function cConstPtr(cTypeName: string): string {
+  return `${cTypeName} const*`;
+}
+
 export type CLayoutKind =
   | "scalar"
   | "ptr"

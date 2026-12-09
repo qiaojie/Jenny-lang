@@ -22,6 +22,7 @@ import { nomName } from "../../sema/type_names.ts";
 import { resolveStaticTypePathHead } from "../../sema/type_subst.ts";
 import { sanitizeCIdent } from "../lower/index.ts";
 import {
+  cConstPtr,
   C99CodegenCtx,
   FAULT_CODE_MAP,
   unquoteJennyChar,
@@ -647,7 +648,7 @@ export function emitPatternTestAndBind(
             const vVar = ctx.nextTmp("__pdynv_");
             ctx.emitLine(`${cDesc.cTypeName} ${vVar}; memset(&${vVar}, 0, sizeof(${vVar}));`);
             if (!cDesc.isZst) {
-              ctx.emitLine(`if (${matchVar}) { ${vVar} = *(const ${cDesc.cTypeName}*)(${scrutExpr}).data_ptr; }`);
+              ctx.emitLine(`if (${matchVar}) { ${vVar} = *(${cConstPtr(cDesc.cTypeName)})(${scrutExpr}).data_ptr; }`);
             }
             emitPatternTestAndBind(ctx, pat.tuple[0]!, vVar, targetTy, matchVar, opts);
           }
@@ -656,8 +657,8 @@ export function emitPatternTestAndBind(
           if (st !== undefined) {
             const cDesc = ctx.lowerLayout(targetTy);
             const ptrVar = ctx.nextTmp("__pdyn_");
-            ctx.emitLine(`const ${cDesc.cTypeName}* ${ptrVar} = NULL;`);
-            ctx.emitLine(`if (${matchVar}) { ${ptrVar} = (const ${cDesc.cTypeName}*)(${scrutExpr}).data_ptr; }`);
+            ctx.emitLine(`${cConstPtr(cDesc.cTypeName)} ${ptrVar} = NULL;`);
+            ctx.emitLine(`if (${matchVar}) { ${ptrVar} = (${cConstPtr(cDesc.cTypeName)})(${scrutExpr}).data_ptr; }`);
             const env = new Map<string, TypeExpr>();
             const args = lastTypeArgs(targetTy);
             st.typeParams.forEach((tp, i) => {
@@ -701,8 +702,8 @@ export function emitPatternTestAndBind(
         if (pat.record !== null && pat.record.length > 0) {
           if (meta.hasNode && meta.nodeStructName !== null) {
             const np = ctx.nextTmp("__pen_");
-            ctx.emitLine(`const ${meta.nodeStructName}* ${np} = NULL;`);
-            ctx.emitLine(`if (${matchVar}) { ${np} = (const ${meta.nodeStructName}*)(intptr_t)(${scrutExpr}).payload; }`);
+            ctx.emitLine(`${cConstPtr(meta.nodeStructName)} ${np} = NULL;`);
+            ctx.emitLine(`if (${matchVar}) { ${np} = (${cConstPtr(meta.nodeStructName)})(intptr_t)(${scrutExpr}).payload; }`);
             for (const fp of pat.record) {
               if (fp.name === meta.parentFieldName && meta.hasParent) {
                 const pVar = ctx.nextTmp("__pepar_");
@@ -757,8 +758,8 @@ export function emitPatternTestAndBind(
         } else if (pat.tuple !== null && pat.tuple.length > 0) {
           if (meta.hasNode && meta.nodeStructName !== null) {
             const np = ctx.nextTmp("__pen_");
-            ctx.emitLine(`const ${meta.nodeStructName}* ${np} = NULL;`);
-            ctx.emitLine(`if (${matchVar}) { ${np} = (const ${meta.nodeStructName}*)(intptr_t)(${scrutExpr}).payload; }`);
+            ctx.emitLine(`${cConstPtr(meta.nodeStructName)} ${np} = NULL;`);
+            ctx.emitLine(`if (${matchVar}) { ${np} = (${cConstPtr(meta.nodeStructName)})(intptr_t)(${scrutExpr}).payload; }`);
             pat.tuple.forEach((subPat, idx) => {
               const tf = meta.tupleFields[idx];
               if (tf === undefined) return;

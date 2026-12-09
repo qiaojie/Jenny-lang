@@ -21,6 +21,7 @@ import {
   type MonoVTableInst,
 } from "../lower/index.ts";
 import {
+  cConstPtr,
   cStringLiteral,
   type C99CodegenCtx,
   type ErrorVariantMeta,
@@ -945,10 +946,10 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedHashFns.set(cacheKey, fnName);
-  ctx.bufCommonExterns.push(`extern uint32_t ${fnName}(${desc.cTypeName} const* p);`);
+  ctx.bufCommonExterns.push(`extern uint32_t ${fnName}(${cConstPtr(desc.cTypeName)} p);`);
 
   const body: string[] = [];
-  body.push(`uint32_t ${fnName}(${desc.cTypeName} const* p) {`);
+  body.push(`uint32_t ${fnName}(${cConstPtr(desc.cTypeName)} p) {`);
   body.push(`  (void)p;`);
 
   const manual = findManualTraitMethod(ctx, "Hash", "hash", ty);
@@ -1076,7 +1077,7 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         const inner = ctx.resolveType(ty.inner);
         const innerDesc = ctx.lowerLayout(inner);
         const ih = ensureHashFn(ctx, inner);
-        body.push(`  return ${ih}((const ${innerDesc.cTypeName}*)(*p));`);
+        body.push(`  return ${ih}((${cConstPtr(innerDesc.cTypeName)})(*p));`);
       } else if (ty.ctor === "gc" && !ty.params.includes("weak")) {
         const inner = ctx.resolveType(ty.inner);
         if (inner.kind === "TypeDyn") {
@@ -1133,7 +1134,7 @@ export function ensureHashFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  size_t __len = (size_t)p->meta;`);
       body.push(`  uint32_t h = __jn_hash_mix32(JN_HASH32_BASIS, (uint32_t)__len);`);
       if (!ed.isZst) {
-        body.push(`  for (size_t i = 0u; i < __len; i++) h = __jn_hash_mix32(h, ${elemHash}(&((const ${ed.cTypeName}*)p->data)[i]));`);
+        body.push(`  for (size_t i = 0u; i < __len; i++) h = __jn_hash_mix32(h, ${elemHash}(&((${cConstPtr(ed.cTypeName)})p->data)[i]));`);
       } else {
         body.push(`  for (size_t i = 0u; i < __len; i++) { ${ed.cTypeName} __z = { 0u }; h = __jn_hash_mix32(h, ${elemHash}(&__z)); }`);
       }
@@ -1214,10 +1215,10 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedEqFns.set(cacheKey, fnName);
-  ctx.bufCommonExterns.push(`extern bool ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b);`);
+  ctx.bufCommonExterns.push(`extern bool ${fnName}(${cConstPtr(desc.cTypeName)} a, ${cConstPtr(desc.cTypeName)} b);`);
 
   const body: string[] = [];
-  body.push(`bool ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b) {`);
+  body.push(`bool ${fnName}(${cConstPtr(desc.cTypeName)} a, ${cConstPtr(desc.cTypeName)} b) {`);
   body.push(`  (void)a; (void)b;`);
 
   const manual = findManualTraitMethod(ctx, "Eq", "eq", ty) ?? tryFindMonoOperator(ctx, ty, "==", 2);
@@ -1325,7 +1326,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         const inner = ctx.resolveType(ty.inner);
         const id = ctx.lowerLayout(inner);
         const ie = ensureEqFn(ctx, inner);
-        body.push(`  return ${ie}((const ${id.cTypeName}*)(*a), (const ${id.cTypeName}*)(*b));`);
+        body.push(`  return ${ie}((${cConstPtr(id.cTypeName)})(*a), (${cConstPtr(id.cTypeName)})(*b));`);
       } else if (ty.ctor === "arena") {
         if (desc.kind === "arena_slice") {
           body.push(`  return __jn_arena_slice_eq(*a, *b);`);
@@ -1387,7 +1388,7 @@ export function ensureEqFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       const ee = ensureEqFn(ctx, ty.elem);
       body.push(`  if (a->meta != b->meta) return false;`);
       if (!ed.isZst) {
-        body.push(`  for (size_t i = 0u; i < (size_t)a->meta; i++) { if (!${ee}(&((const ${ed.cTypeName}*)a->data)[i], &((const ${ed.cTypeName}*)b->data)[i])) return false; }`);
+        body.push(`  for (size_t i = 0u; i < (size_t)a->meta; i++) { if (!${ee}(&((${cConstPtr(ed.cTypeName)})a->data)[i], &((${cConstPtr(ed.cTypeName)})b->data)[i])) return false; }`);
       }
       body.push(`  return true;`);
       break;
@@ -1441,10 +1442,10 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedOrdFns.set(cacheKey, fnName);
-  ctx.bufCommonExterns.push(`extern uint8_t ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b);`);
+  ctx.bufCommonExterns.push(`extern uint8_t ${fnName}(${cConstPtr(desc.cTypeName)} a, ${cConstPtr(desc.cTypeName)} b);`);
 
   const body: string[] = [];
-  body.push(`uint8_t ${fnName}(${desc.cTypeName} const* a, ${desc.cTypeName} const* b) {`);
+  body.push(`uint8_t ${fnName}(${cConstPtr(desc.cTypeName)} a, ${cConstPtr(desc.cTypeName)} b) {`);
   body.push(`  (void)a; (void)b;`);
 
   const manual = findManualTraitMethod(ctx, "Ord", "cmp", ty);
@@ -1548,7 +1549,7 @@ export function ensureOrdFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     body.push(`  size_t __na = (size_t)a->meta, __nb = (size_t)b->meta;`);
     body.push(`  size_t __n = __na < __nb ? __na : __nb;`);
     if (!ed.isZst) {
-      body.push(`  for (size_t i = 0u; i < __n; i++) { uint8_t __c = ${eo}(&((const ${ed.cTypeName}*)a->data)[i], &((const ${ed.cTypeName}*)b->data)[i]); if (__c != 1u) return __c; }`);
+      body.push(`  for (size_t i = 0u; i < __n; i++) { uint8_t __c = ${eo}(&((${cConstPtr(ed.cTypeName)})a->data)[i], &((${cConstPtr(ed.cTypeName)})b->data)[i]); if (__c != 1u) return __c; }`);
     }
     body.push(`  return __na < __nb ? 0u : (__na > __nb ? 2u : 1u);`);
   } else if (ty.kind === "TypeTuple") {
@@ -1584,10 +1585,10 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     monoTypeArgs: [cacheKey],
   });
   ctx.emittedCloneFns.set(cacheKey, fnName);
-  ctx.bufCommonExterns.push(`extern ${desc.cTypeName} ${fnName}(${desc.cTypeName} const* p);`);
+  ctx.bufCommonExterns.push(`extern ${desc.cTypeName} ${fnName}(${cConstPtr(desc.cTypeName)} p);`);
 
   const body: string[] = [];
-  body.push(`${desc.cTypeName} ${fnName}(${desc.cTypeName} const* p) {`);
+  body.push(`${desc.cTypeName} ${fnName}(${cConstPtr(desc.cTypeName)} p) {`);
 
   const manual = findManualTraitMethod(ctx, "Clone", "clone", ty);
   if (manual !== null) {
@@ -1612,7 +1613,7 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       if (stride > 0) {
         body.push(`  if (p->len > 0) {`);
         body.push(`    out.data = __jn_alloc((size_t)p->len * (size_t)${stride}u, (size_t)${ed.align}u);`);
-        body.push(`    for (intptr_t i = 0; i < p->len; i++) ((${ed.cTypeName}*)out.data)[i] = ${ec}(&((const ${ed.cTypeName}*)p->data)[i]);`);
+        body.push(`    for (intptr_t i = 0; i < p->len; i++) ((${ed.cTypeName}*)out.data)[i] = ${ec}(&((${cConstPtr(ed.cTypeName)})p->data)[i]);`);
         body.push(`  }`);
       }
       body.push(`  return out;`);
@@ -1698,7 +1699,7 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
     const id = ctx.lowerLayout(inner);
     const ic = ensureCloneFn(ctx, inner);
     body.push(`  void* __np = __jn_alloc((size_t)${id.cSize}u, (size_t)${id.align}u);`);
-    body.push(`  *(${id.cTypeName}*)__np = ${ic}((const ${id.cTypeName}*)(*p));`);
+    body.push(`  *(${id.cTypeName}*)__np = ${ic}((${cConstPtr(id.cTypeName)})(*p));`);
     body.push(`  return __np;`);
   } else if (ty.kind === "TypeRef" && ty.ctor === "gc" && !ty.params.includes("weak")) {
     const inner = ctx.resolveType(ty.inner);
@@ -2058,10 +2059,10 @@ export function emitAllVTables(ctx: C99CodegenCtx): void {
       } else {
         const selfAbi = sig.params[0]!;
         const selfArg = selfAbi.passKind === "by_value"
-          ? `*(const ${concreteDesc.cTypeName}*)__self_raw`
+          ? `*(${cConstPtr(concreteDesc.cTypeName)})__self_raw`
           : selfAbi.passKind === "by_mut_ptr"
             ? `(${concreteDesc.cTypeName}*)__self_raw`
-            : `(const ${concreteDesc.cTypeName}*)__self_raw`;
+            : `(${cConstPtr(concreteDesc.cTypeName)})__self_raw`;
         const callExpr = `${targetMono.mangledName}(${[selfArg, ...forwardArgs].join(", ")})`;
         ctx.bufHelpers.push(
           `static ${sig.ret.cReturnType} ${thunkName}(${cParams.join(", ")}) {`,
