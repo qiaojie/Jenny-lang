@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：a0c52813
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 38m10s（Agent 28m8s + 测试 10m2s）；消耗：agy 404.7k · claude 6.09M ($3.26)
+- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：f1dd61a1
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 47m25s（Agent 31m9s + 测试 16m17s）；消耗：agy 461.2k · claude 6.09M ($3.26)
 
 ## 状态迁移
 
@@ -17,11 +17,12 @@
 | 2026-12-10 02:39:10 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c7a60d43 |
 | 2026-12-10 02:39:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout |
 | 2026-12-10 02:57:33 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-10 03:06:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ce8cce71 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 2m9s · regress 4m24s · regress --catalog 0s；合计 6m33s
-- verify：通过 @0efe49f8（第 1 次，393.5s；regress 50/50）
+- 自检分步耗时：preflight 1m21s · regress 4m54s · regress --catalog 0s；合计 6m15s
+- verify：通过 @d633b107（第 1 次，375.0s；regress 50/50）
 - 预检分步耗时：preflight 7s · regress --catalog 0s；合计 7s
 - preflight：退出码 0；regress 50/50（复用 0efe49f8）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -37,3 +38,4 @@
 - 交接单示例中的 struct MutPair { d: mut dyn Show, k: i64 } 依现行 P-38 Q4（E0203，首版仅允许元组持有独占视图）本身不合法，正例改以 (mut dyn Show, i64) 与 mut dyn Show ! QueryErr 覆盖 mut dyn、以 struct Pair / Hb 覆盖结构体栈 dyn 字段。
 - 统一聚合内 TypeDyn 布局时顺手对 evalLayout 与 layout.ts 的 TypeResult ok 载荷及 layout.ts 的 TypeSlice 元素校验一并传入 inAggregate=true，根治了 dyn Show ! Err 在 check/jrt 通过但 C99 报 LAYOUT_UNRESOLVED 的同源分叉（已由变异 M3 实证），同时保持 TypeNullable 传 false 以守住裸 (dyn)? 的 E0302 拒绝。
 - 本单仅向本批次 fuzz_seeds.json 追加登记实施期新种子 847416005，未改动全局 docs/tests/fuzz_seeds.json。
+- 本轮返工仅补齐 E49（p1a_lower_tests 61/61）常驻三端对拍锁及文档，未改动编译器实现与台账状态；M4 撤回变异确认可精准捕获 TypeSlice 元素 inAggregate 回归。

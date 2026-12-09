@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
-| T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
+| T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 3/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
 | T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
@@ -135,6 +135,12 @@
 - **做了什么**：这一单让编译器的三端（检查器、参考执行、C 后端）对“结构体、枚举、元组里带栈上 dyn 字段”的类型给出同一个尺寸：64 位 16 字节、32 位 8 字节。顶层的裸 dyn 仍然禁止求尺寸，原来的临时开关 T20 已经删干净。我自己写的跨模块、同名类型、蓝图配对等探针，在两个后端上结果一致，也没有内存问题。退回的原因只有一个：实施方声称顺手统一的“切片元素”这条路径（`[]dyn Show` 在 C 后端由原来的拒绝改为接受）没有任何常驻测试；把这处改动撤掉，所有门禁仍然全绿。实施方补一条三端对拍用例，并验证撤掉这处改动时新用例会变红，就可以收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m45s · 测试耗时 3m21s · Token 6.09M（in 108 / out 43.9k / think 9.7k / cache 5.90M） · $3.26 · 56 轮
 - **相关产出**：提交 `a0c52813` · [docs/tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance.md](../../../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance.md) · [docs/tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_probes/README.md](../../../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_probes/README.md)（共 25 个探针文件） · [docs/handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)
+
+#### 步骤 4：返工修改（第 1 轮）（2026-12-10 03:06:54 +09:00）
+
+- **做了什么**：按独立验收返工清单，给多态切片元素降级补上了常驻的三端实跑对拍用例，纳入常规回归门禁。在导出副本上撤回这一处改动后，新用例立刻在 C 后端报错变红，证明漏洞已经锁牢。全量 50 项回归、影响面扫描和文档审计再次全部通过，交接单也已追加返工汇总，可以进入复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m1s · 测试耗时 6m15s · Token 56.6k（in 46.3k / out 10.2k / think 2.2k / cache 4.77M） · 2 轮
+- **相关产出**：提交 `ce8cce71` · [docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](../../../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [docs/handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -178,14 +184,15 @@
 
 #### T-20261209-ref-1b-d413-t20-agg-dyn-layout · Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 38m10s（Agent 28m8s + 测试 10m2s）
-- **累计 Token 与费用**：agy 404.7k · claude 6.09M ($3.26)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 47m25s（Agent 31m9s + 测试 16m17s）
+- **累计 Token 与费用**：agy 461.2k · claude 6.09M ($3.26)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [详细流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 4 项）**：
   - 交接单示例中的 struct MutPair { d: mut dyn Show, k: i64 } 依现行 P-38 Q4（E0203，首版仅允许元组持有独占视图）本身不合法，正例改以 (mut dyn Show, i64) 与 mut dyn Show ! QueryErr 覆盖 mut dyn、以 struct Pair / Hb 覆盖结构体栈 dyn 字段。
   - 统一聚合内 TypeDyn 布局时顺手对 evalLayout 与 layout.ts 的 TypeResult ok 载荷及 layout.ts 的 TypeSlice 元素校验一并传入 inAggregate=true，根治了 dyn Show ! Err 在 check/jrt 通过但 C99 报 LAYOUT_UNRESOLVED 的同源分叉（已由变异 M3 实证），同时保持 TypeNullable 传 false 以守住裸 (dyn)? 的 E0302 拒绝。
   - 本单仅向本批次 fuzz_seeds.json 追加登记实施期新种子 847416005，未改动全局 docs/tests/fuzz_seeds.json。
+  - 本轮返工仅补齐 E49（p1a_lower_tests 61/61）常驻三端对拍锁及文档，未改动编译器实现与台账状态；M4 撤回变异确认可精准捕获 TypeSlice 元素 inAggregate 回归。
 
 #### T-20261209-ref-1d-d412-d419-const-eval · Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419）
 
