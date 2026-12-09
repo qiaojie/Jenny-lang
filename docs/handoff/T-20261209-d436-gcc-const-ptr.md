@@ -38,3 +38,26 @@
 - **撤回变异 2～4 刀：** 恢复一处前缀拼写，或去掉 `-Werror` 标志后，门禁或守卫变红。
 - **门禁：** `cd compiler && node tools/regress.ts` 与 `--catalog` 全绿（实施方不跑 `--full`）；`node compiler/node_modules/typescript/bin/tsc -p compiler/tsconfig.json --noEmit` 0 错。
 - **收尾：** `node tools/preflight.ts --task T-20261209-d436-gcc-const-ptr --base develop` 退出码 0；任务日志写在 `docs/log/tasks/T-20261209-d436-gcc-const-ptr.md`；本文末写完成情况汇总，状态只写“🔎 自检通过，待独立验收”。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-09
+- **结果：** 修复了 `D436`。
+  - 新增只读指针唯一拼写入口 `cConstPtr`（`T const*`），`lower/abi.ts` 与 `backend/c99` 共 63 处改读该入口。
+  - 去掉了按 `const` 拼写反推闭包捕获的字符串判定，改为显式记录 `isPtrField`。
+  - `E49` 新增 T14 守卫，`E50` 默认档新增 GCC 常驻档。
+  - 新登记 [`D437`](../ledger/compiler.md#d437)：基线既有，句柄运行时经只读接收者槽位写回。
+- **与本交接单的偏差：** `-Werror=incompatible-pointer-types` 只对 GCC 加，没有对 Clang 加。Clang 把本类与 `D437` 的“丢弃 `const`”放在同一诊断子组，无法分开升级，对 Clang 升级会扩大报错面。详见任务日志同名节。
+- **提交：** `6e233fab`、`897746b7`、`a3f2caf7`、本日志与汇总提交。
+- **验证：**
+  - GCC 默认档：先红 6 项 → 转绿 75 / 4 / 0 / 0。
+  - `regress` 50 / 50，`E50` 摘要为“主档 clang 75 / 4 / 0 / 0；GCC 常驻档：通过”；`--catalog` 314 / 314。
+  - `--full --sanitize`：Clang 660 / 92 / 8 / 0，GCC 660 / 92 / 8 / 0；GCC `--full` 660 / 92 / 8 / 0。
+  - `E49` 在 GCC 下 14 / 14；撤回变异 4 / 4 全红；`tsc` 0 错。
+  - `preflight` 结果见本节末行。
+- **没做 / 遗留：** `D437` 待定口径；原生 32 位与 Windows 宿主未测。
+- **下一步：** 交验收线独立验收；通过后由用户合入 `develop`。
+- **任务日志：** [`docs/log/tasks/T-20261209-d436-gcc-const-ptr.md`](../log/tasks/T-20261209-d436-gcc-const-ptr.md)
