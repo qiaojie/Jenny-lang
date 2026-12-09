@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：2c97cf5f
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 44m20s（Agent 38m44s + 测试 5m36s）；消耗：agy 927.3k · claude 3.46M ($2.06)
+- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：58e7ef17
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h14m（Agent 1h8m + 测试 6m14s）；消耗：agy 927.3k · claude 13.97M ($7.93)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-10 04:24:35 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-10 04:50:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c40523e4 |
 | 2026-12-10 04:50:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261209-ref-4a-d393-solver-linear |
+| 2026-12-10 06:33:52 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -25,7 +26,12 @@
 - verify：通过 @96a5a6e3（第 1 次，330.9s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
 - preflight：退出码 0；regress 50/50（复用 96a5a6e3）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 23s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 14s；合计 38s
+- regress --full --fast：50/50（全量复用 PREFLIGHT 在 96a5a6e3 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 98（+1） | 38 | 6 | 215 | 161 | 53 | 13 |
+- impact_scan：可比 8924 个，预测外 0 处
+- fuzz：种子 847416014，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
