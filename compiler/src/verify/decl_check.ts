@@ -24,7 +24,7 @@
 // ============================================================================
 
 import type { ImplDecl, ModuleFile } from "../core/ast.ts";
-import type { SemaDiagnostic } from "./ownership_checker.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 
 import type { DeclRef } from "../resolve/module_paths.ts";
 import type { ImplVisibilityFilter } from "../module/package.ts";

@@ -146,7 +146,8 @@ function buildAndRunC99Fn(
       lineDirectives: true,
     },
   );
-  const binPath = join(workDir, `bin_${Math.random().toString(16).slice(2, 10)}`);
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const binPath = join(workDir, `bin_${Math.random().toString(16).slice(2, 10)}${exeExt}`);
   const build = buildC99Binary(gen, {
     outputPath: binPath,
     cacheDir,

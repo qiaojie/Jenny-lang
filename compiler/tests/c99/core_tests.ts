@@ -128,7 +128,8 @@ function buildAndRunC99(
       lineDirectives: opts.lineDirectives ?? true,
     },
   );
-  const binPath = join(workDir, `app_${ptrBytes * 8}_${Math.random().toString(16).slice(2, 8)}`);
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const binPath = join(workDir, `app_${ptrBytes * 8}_${Math.random().toString(16).slice(2, 8)}${exeExt}`);
   const build = buildC99Binary(gen, {
     outputPath: binPath,
     cacheDir,
@@ -774,7 +775,8 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
 
       // 2. build + --emit-c + 缓存未命中 -> 二次构建缓存命中且 mtime 不变
       const emitDir1 = join(dir, "emit1");
-      const outBin1 = join(dir, "cli_bin1");
+      const exeExt = process.platform === "win32" ? ".exe" : "";
+      const outBin1 = join(dir, `cli_bin1${exeExt}`);
       const cliCache = join(dir, "cli-cache");
       const b1 = captureCli(["build", jn, "-o", outBin1, `--emit-c=${emitDir1}`, `--cache-dir=${cliCache}`, "--rt-audit=alloc"]);
       assert.equal(b1.code, 0, `build 1 失败：${b1.stderr}`);
@@ -797,7 +799,7 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
 
       // 二次构建 + --no-line-directives
       const emitDir2 = join(dir, "emit2");
-      const outBin2 = join(dir, "cli_bin2");
+      const outBin2 = join(dir, `cli_bin2${exeExt}`);
       const b2 = captureCli(["build", jn, "-o", outBin2, `--emit-c=${emitDir2}`, `--cache-dir=${cliCache}`, "--rt-audit=alloc", "--no-line-directives"]);
       assert.equal(b2.code, 0, `build 2 失败：${b2.stderr}`);
       assert.ok(b2.stdout.includes("rtCache=hit"), `二次构建应命中缓存：${b2.stdout}`);

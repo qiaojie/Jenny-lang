@@ -5,5 +5,18 @@
     847416000,
     847417000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 847416000,
+      "task_id": "T-20261209-ref-0-guards-and-win-regress",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T16:28:32.236Z"
+    },
+    {
+      "seed": 847416001,
+      "task_id": "T-20261209-ref-0-guards-and-win-regress",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T16:28:46.288Z"
+    }
+  ]
 }

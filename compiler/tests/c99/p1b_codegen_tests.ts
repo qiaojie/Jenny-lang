@@ -125,7 +125,8 @@ function buildAndRunC99Fn(
       lineDirectives: true,
     },
   );
-  const binPath = join(workDir, `bin_${Math.random().toString(16).slice(2, 10)}`);
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const binPath = join(workDir, `bin_${Math.random().toString(16).slice(2, 10)}${exeExt}`);
   const build = buildC99Binary(gen, {
     outputPath: binPath,
     cacheDir,
@@ -537,7 +538,8 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
         { entryMode: { kind: "all_fns" }, auditAlloc: true },
       );
       assert.ok(gen.cSource.includes("typedef struct __jn_vt_struct_Show_t"), "应发射无实例 dyn Trait 的虚表结构体 typedef");
-      buildC99Binary(gen, { outputPath: join(dir, "e0335_p2_bin"), cacheDir: sharedCache, sanitize: sanFlags });
+      const exeExt = process.platform === "win32" ? ".exe" : "";
+      buildC99Binary(gen, { outputPath: join(dir, `e0335_p2_bin${exeExt}`), cacheDir: sharedCache, sanitize: sanFlags });
       // 2. 带驱动运行对拍
       assertWrappedCorpusDualInt(
         dir,
@@ -818,7 +820,8 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
         { files: prep3.coreFiles, blueprintFiles: prep3.blueprintFiles, entryBlueprintFiles: prep3.entryBlueprintFiles, entryFile: p3Entry, targetPtrBytes: 8 },
         { entryMode: { kind: "all_fns" }, auditAlloc: true },
       );
-      buildC99Binary(gen3, { outputPath: join(dir, "e0322_p3_bin"), cacheDir: sharedCache, sanitize: sanFlags });
+      const exeExt = process.platform === "win32" ? ".exe" : "";
+      buildC99Binary(gen3, { outputPath: join(dir, `e0322_p3_bin${exeExt}`), cacheDir: sharedCache, sanitize: sanFlags });
       // 覆盖全部结构体空位类型（borrow / arena / arena slice / handle / gc weak）的空 Vec.pop()
       const fPop = join(dir, "struct_niche_pops.jn");
       writeFileSync(

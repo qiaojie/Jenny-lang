@@ -27,6 +27,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import type { Block as CoreBlock, Expr as CoreExpr, TypeExpr } from "../core/ast.ts";
 import { keyOf } from "../core/ast.ts";
 import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
@@ -134,13 +135,6 @@ export type SemaCode =
   | "W0306_ARENA_MUT_SLICE_NARROWING"
   | "E0227_RCHECK_GUARD_ESCAPES_FENCE"
   | "W0202_FLOW_IMPL_WIDENED";
-
-export interface SemaDiagnostic {
-  readonly code: string;
-  readonly message: string;
-  readonly fixRecipe: string;
-  readonly span: SourceSpan;
-}
 
 const FIX: Record<SemaCode, string> = {
   E0106_READONLY_PARAM_MUTATION: "只读借用或只读视图（如 `[]T`）不能改。需要写切片元素请用 `mut []T` / `.as_mut_slice()`；普通形参改成 `mut` 并在调用处写 `f(mut x)`；本地重绑用 `var`；若命中独占视图借用期禁读，请改为行内临时值传参（如 `f(v.as_mut_slice())`）或抽成小函数缩窄借用作用域。",

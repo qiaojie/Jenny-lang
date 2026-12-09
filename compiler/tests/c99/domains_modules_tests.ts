@@ -78,11 +78,15 @@ function captureCli(args: readonly string[]): { readonly code: number; readonly 
 }
 
 function listBinarySymbols(binPath: string): string {
-  const nm = spawnSync("nm", ["-gU", binPath], { encoding: "utf8" });
-  const all = spawnSync("nm", [binPath], { encoding: "utf8" });
-  if (all.status === 0) return all.stdout;
-  if (nm.status === 0) return nm.stdout;
-  throw new Error(`nm 执行失败：${all.stderr || nm.stderr}`);
+  let lastErr = "";
+  for (const tool of ["nm", "llvm-nm"]) {
+    const all = spawnSync(tool, [binPath], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (all.status === 0) return all.stdout;
+    const nm = spawnSync(tool, ["-gU", binPath], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (nm.status === 0) return nm.stdout;
+    lastErr = all.stderr || nm.stderr || all.error?.message || nm.error?.message || `exit=${all.status}`;
+  }
+  throw new Error(`nm / llvm-nm 执行失败：${lastErr}`);
 }
 
 function checkAndBuildRun(
@@ -131,7 +135,8 @@ function checkAndBuildRun(
       ...opts.codegen,
     },
   );
-  const outPath = join(workDir, `bin_${Date.now()}_${Math.floor(Math.random() * 1e6)}`);
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const outPath = join(workDir, `bin_${Date.now()}_${Math.floor(Math.random() * 1e6)}${exeExt}`);
   const build = buildC99Binary(gen, {
     outputPath: outPath,
     cacheDir,

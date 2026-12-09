@@ -464,7 +464,7 @@ type ImpMap = Map<string, Map<string, boolean>>; // 模块说明符 → (说明�
 const CTX_EXTRA: [string, string[]][] = [
   ["../../core/ast.ts", ["type ModuleFile", "type Expr", "type TypeExpr", "type CallInst as CallInstNote"]],
   ["../../frontend/span.ts", ["type SourceSpan"]],
-  ["../ownership_checker.ts", ["type SemaDiagnostic"]],
+  ["../../diagnostics/sema_diag.ts", ["type SemaDiagnostic"]],
   ["../../resolve/module_paths.ts", ["type DeclRef"]],
   ["../predicates.ts", ["type PredIndex"]],
   ["../../sema/type_id.ts", ["type TypeIdEntry"]],

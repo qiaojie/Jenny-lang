@@ -55,3 +55,40 @@
 4. `node tools/orchestrator.ts verify` 全量 **`E1`–`E50`（50 / 50）** + `preflight` 通过，且 **`impact_scan` 四类差异全为 `0`**（本单只改基础设施，出现任何预测外诊断变化须停单排查）；
 5. 撤回变异自证（在 `/tmp` 临时副本完成并清理，至少 2 刀）：① 在 `backend/c99/emit_expr.ts` 注入一条 `switch (x.kind)` 验证 `patch_census.py` 双目录对照 `W +1`；② 核验 `git grep "from.*ownership_checker" compiler/src/` 不再出现仅导入 `SemaDiagnostic` 的行；
 6. 补全任务日志 `docs/log/tasks/T-20261209-ref-0-guards-and-win-regress.md`（写明提交态实测数字、修法性质、`impact-predict` 空变化预测、架构图纸抽检结果及 Linux 实测口径说明——Windows 50/50 由用户本机补验），并在本交接单末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent**：`agy-code`
+- **提交**：`c9b04226`（`feat(compiler)` 主体实现与自测锁）、`4fa14a88`（`docs(rules)` 架构图纸抽检修订）、及本汇总与任务日志所在 `docs(tasks)` 提交
+- **完成内容**：
+  1. 扩展 [`docs/tests/patch_census.py`](../tests/patch_census.py) 为 `DYNAMIC_DIRS` 动态扫描，补齐 `backend/c99/*.ts`、`backend/lower/*.ts`、`verify/gc/*.ts`、`verify/arena/*.ts`（排除 `*.gen.ts`、去重防复计），默认普查覆盖 60 个文件（原 35 个）；
+  2. 新建 [`compiler/src/diagnostics/sema_diag.ts`](../../compiler/src/diagnostics/sema_diag.ts) 承接 `SemaDiagnostic` 纯类型定义（零 `verify/` 依赖），更新 `ownership_checker.ts`（不留转发壳）及全部 9 处 `compiler/src/` 与 `compiler/tools/` 导入，`sema/check.ts` 保持类型重导出兼容；
+  3. 修平 Windows 本地 `regress.ts` 5 处脚本兼容断口（`E12` `"junction"`、`E31` `corpus.ts` 与 `typed_core_tests.ts` 路径 `/` 归一、`E37` `state_scan.ts` `canonScanPath`/`relPosixPath` 跨平台盘符/斜杠归一、`E38` `check_perf_guard.ts` `--import` 改用 `pathToFileURL(preloadPath).href`、`E49` 5 份 `tests/c99/*.ts` 补 `win32` `.exe` 及 `domains_modules_tests.ts` `llvm-nm` 回退）；
+  4. 抽检并修订 [`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) 7 处实质错漏与漂移（更正 `arena_elide.ts` 不随 `Ref-4b` 平移、删除过时“Arena 品牌”措辞、同步 `Ref-1d`、`sema_diag.ts`、告警码范围、`E43` 受管 `sema/` 口径与 `driver.ts` 行号）；
+  5. 新增 [`tools/tests/ref0_guards_test.ts`](../../tools/tests/ref0_guards_test.ts)（先红 5/22 败 17 项 → 实现后 27/27 全绿）。
+- **提交态实测**：
+  - `node tools/orchestrator.ts verify`（@ `4fa14a88`，291.3s，已入账）：`preflight` 通过、`impact_scan` 四类差异全 `0`、`patch_census` 60 文件 `S=97 F=38 T=6 R=215 W=163 K=53 G=13`（7 列差分全 `0`）、`regress` **50 / 50**、`regress --catalog` 一致；
+  - 导出副本 `spec_corpus.ts --cross-check`：**3216 条 × 5 遍 + CLI 壳 16 条差异 0**（50.8s）；
+  - `tsc -p compiler/tsconfig.json --noEmit` 0 错、`tsc -p tools/tsconfig.json --noEmit` 0 错、`lower_import_guard.ts` 43 文件 0 违规（自检 37/37）、`docs_audit.ts` 264 文件 0 断链、`state_guard.ts` 16/16 一致（自检 27/27）、`ref0_guards_test` 27/27、`v0_2_friction_test` 27/27、`preflight_hooks_tickets_test` 209/209；
+  - 导出副本撤回变异 3 刀全红（`emit_expr.ts` 注入 `switch (x.kind)` 报 `W +1`；`ownership_checker.ts` 补转发壳与 `state_scan.ts` 回退大小写归一均使 `ref0_guards_test` 失败）；`git grep "from.*ownership_checker" compiler/src/` 0 行导入 `SemaDiagnostic`；
+  - Windows 本地 `regress.ts` 50/50 为**目标值（待实测）**，待合入后于用户 Windows 本机补测。
+- **台账与详情**：无需更新台账；完整记录见任务日志 [`docs/log/tasks/T-20261209-ref-0-guards-and-win-regress.md`](../log/tasks/T-20261209-ref-0-guards-and-win-regress.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收 Agent：** `claude-acceptance`（2026-12-10）
+- **报告：** [`2026-12-09_ref_0_guards_and_win_regress_acceptance.md`](../tests/2026-12-09_ref_0_guards_and_win_regress_acceptance.md)
+- **依据：**
+  - 主控实测：`regress --full` 50/50（`E16x` 3216 条 × 5 遍加 CLI 壳 16 条，差异 0），`--catalog` 一致；`impact_scan` 预测外变化 0；新种子 fuzz `847416000` / `847416001`（`--gc-fault`）健全性缺陷和审计缺陷都是 0；
+  - 验收线复测：两份 tsc 都是 0 错误；`ref0_guards_test` 27/27；`E43` 0 违规；`state_guard` 一致；`docs_audit` 0 断链；`patch_census` 单目录 60 个文件、0 重复，双目录 7 列差分都是 0；`E37` 的 `scanState()` 输出与基线逐字节一致；
+  - 撤回变异 11 刀：10 刀转红或被精准检出（包括 `emit_expr.ts` 注入后报 `W +1`），1 刀是等价变异（去掉 `dict.fromkeys` 后，`census()` 的 dict 仍会自动去重）；
+  - 架构图纸 7 处更正，逐条对照 `registry.gen.ts` 和源码核实属实。
+- **修法性质：** 4 项根本修复，图纸是一次性更正；没有补丁或临时措施。
+- **台账与提案：** 交接单没有点名，本单不需要收尾。
+- **告知：** Windows 本机 50/50 仍是目标值（待实测），合入后需要用户在本机补测；`E12`、`E31`、`E38`、`E49` 的自测锁只检查源码文本，没有在 Windows 上实际执行；`patch_census` 单目录绝对基线已上调到 60 个文件的口径。

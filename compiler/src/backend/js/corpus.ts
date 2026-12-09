@@ -51,10 +51,10 @@ export function specCorpus(): Unit[] {
           const files = readdirSync(p)
             .filter((f) => f.endsWith(".jn") || f.endsWith(".jni"))
             .map((f) => ({ name: f, text: readFileSync(join(p, f), "utf8") }));
-          out.push({ ...unitOf(relative(root, p), files), src: p });
+          out.push({ ...unitOf(relative(root, p).replace(/\\/g, "/"), files), src: p });
         } else walk(p);
       } else if (name.endsWith(".jn")) {
-        out.push({ ...unitOf(relative(root, p), [{ name, text: readFileSync(p, "utf8") }]), src: p });
+        out.push({ ...unitOf(relative(root, p).replace(/\\/g, "/"), [{ name, text: readFileSync(p, "utf8") }]), src: p });
       }
     }
   };
