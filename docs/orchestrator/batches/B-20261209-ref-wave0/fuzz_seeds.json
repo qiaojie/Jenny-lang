@@ -17,6 +17,12 @@
       "task_id": "T-20261209-ref-0-guards-and-win-regress",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-09T16:28:46.288Z"
+    },
+    {
+      "seed": 847416002,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T16:45:00.000Z"
     }
   ]
 }
