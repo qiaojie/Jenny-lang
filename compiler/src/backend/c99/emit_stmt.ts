@@ -229,9 +229,21 @@ export function promoteEscapingArenaViewGuards(
   const targetDepth = Math.max(0, fromDepth - 1);
   for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
     const slot = fn.frameSlots[i]!;
-    if (slot.customDropFn === "__jn_arena_guard_cleanup" && slot.scopeDepth === fromDepth) {
+    if (slot.scopeDepth !== fromDepth) continue;
+    if (slot.customDropFn === "__jn_arena_guard_cleanup") {
       slot.isTemp = true;
       slot.scopeDepth = targetDepth;
+    } else if (slot.isTemp) {
+      // 控制流臂尾擦除为借用视图（如 dyn Trait）时，被借用的右值语句临时（Temp_stmt）须随视图提升至外层深度，由语句末 emitTempDropsSince 释放
+      slot.scopeDepth = targetDepth;
+    }
+  }
+  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && fn.tempShadowCleanups.length > 0) {
+    for (let i = 0; i < fn.tempShadowCleanups.length; i += 1) {
+      const tc = fn.tempShadowCleanups[i]!;
+      if (tc.scopeDepth === fromDepth && tc.frameMark >= startIdx) {
+        fn.tempShadowCleanups[i] = { ...tc, scopeDepth: targetDepth };
+      }
     }
   }
 }

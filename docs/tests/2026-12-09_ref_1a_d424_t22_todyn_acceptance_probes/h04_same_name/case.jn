@@ -1,0 +1,21 @@
+// H04：同名异源——两个模块各自的 trait Shape / struct Cell；heap ga.Cell → dyn ga.Shape 与 heap gb.Cell → dyn gb.Shape 各取各的虚表；
+// 局部绑定名 cell（小写）与形参名 Shape 风格无关，遮蔽版（局部名 ga_cell 与模块名前缀相近）与改名版结论一致
+module case
+import case.ga
+import case.gb
+
+fn both_shadow(ga_cell: heap ga.Cell, gb_cell: heap gb.Cell) -> i64 {
+  return ga.ma(ga_cell) * 10000 + gb.mb(gb_cell)
+}
+fn both_renamed(x: heap ga.Cell, y: heap gb.Cell) -> i64 {
+  return ga.ma(x) * 10000 + gb.mb(y)
+}
+pub fn same_name() -> i64 {
+  val a: heap ga.Cell = new heap ga.Cell { s: 3 }
+  val b: heap gb.Cell = new heap gb.Cell { w: 2, h: 5 }
+  val r1: i64 = both_shadow(a, b)
+  val r2: i64 = both_renamed(a, b)
+  assert(r1 == 91410)
+  assert(r1 == r2)
+  return r1
+}

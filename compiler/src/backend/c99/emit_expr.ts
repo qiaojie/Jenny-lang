@@ -397,7 +397,7 @@ export function emitResultConvertExpr(
   return ownTempVal(ctx, dstVar, toTy, "rcvt");
 }
 
-/** 按期望目标类型做后端兼容转换（Result 扩宽/提升、Nullable 包装、dyn 适配与 T22 补偿，严禁与 e.coerce 重复执行） */
+/** 按期望目标类型做后端兼容转换（Result 扩宽/提升、Nullable 包装、dyn 透传与 heap/gc dyn 适配，严禁与 e.coerce 重复执行） */
 export function coerceValToExpected(
   ctx: C99CodegenCtx,
   val: EmittedVal,
@@ -431,7 +431,7 @@ export function coerceValToExpected(
     return ownTempVal(ctx, emitNullableWrapExpr(ownedInner, optDesc), exp, "opt");
   }
 
-  // 3. 目标是非拥有 dyn Trait：允许 heap/gc dyn 直通，以及 TEMP(T22) 补偿 heap T -> dyn Trait（台账 D424）
+  // 3. 目标是非拥有 dyn Trait：仅允许已是 dyn 或 heap/gc dyn 直通（D182）；具体类型擦除单一依赖前端 ToDyn 转换链（D424）
   if (exp.kind === "TypeDyn") {
     if (curTy.kind === "TypeDyn") return val;
     if (
@@ -442,25 +442,11 @@ export function coerceValToExpected(
       // heap dyn / gc dyn 物理布局同为 jn_dyn_t，作为非拥有借用视图透传（不偷走原 tempAliveFlag 以免泄漏）
       return { expr: val.expr, ty: exp, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
     }
-    // TEMP(T22)：前端 compat.ts:177 对 heap T -> dyn Trait 未挂 ToDyn（D424），退役条件：D424 修复后删除本分支
-    const eraseTy =
-      curTy.kind === "TypeRef" &&
-      (curTy.ctor === "heap" || curTy.ctor === "gc" || curTy.ctor === "borrow" || curTy.ctor === "arena")
-        ? ctx.substType(curTy.inner)
-        : curTy;
-    const vt = findVTable(ctx, nomName(exp.target), eraseTy, span);
-    let ptr: string;
-    if (curTy.kind === "TypeRef" && (curTy.ctor === "heap" || (curTy.ctor === "gc" && !curTy.params.includes("weak")))) {
-      ptr = `(void*)(${val.expr})`;
-    } else if (curTy.kind === "TypeRef" && curTy.ctor === "borrow") {
-      ptr = `(${val.expr}).ptr`;
-    } else if (curTy.kind === "TypeRef" && curTy.ctor === "arena") {
-      ptr = `(${val.expr}).obj`;
-    } else {
-      ptr = materializePtr(ctx, val, exp.mode === "mut");
-    }
-    const dExpr = `((jn_dyn_t){ (void*)(${ptr}), &(${vt.mangledName}.hdr) })`;
-    return { expr: dExpr, ty: exp, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+    throw new C99CodegenError(
+      "MISSING_TODYN_COERCION",
+      `擦除为栈 dyn 目标 \`${nomName(exp.target)}\` 缺少前端 ToDyn 隐式转换链（来源类型：${curTy.kind}）`,
+      span,
+    );
   }
 
   // 4. 目标是 heap dyn Trait / gc dyn Trait，来源尚未擦除
@@ -849,7 +835,8 @@ export function applyCoercions(
           ptr = materializePtr(ctx, cur, c.mut);
         }
         const dExpr = `((jn_dyn_t){ (void*)(${ptr}), &(${vt.mangledName}.hdr) })`;
-        cur = { expr: dExpr, ty: toTy, tempAliveFlag: cur.tempAliveFlag, addrExpr: null, sourceLocalAliveFlag: null };
+        // 栈 dyn 为非拥有借用视图，不得偷走原临时槽 tempAliveFlag（由原语句临时槽在语句末释放）
+        cur = { expr: dExpr, ty: toTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
         break;
       }
 
@@ -1624,11 +1611,11 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr, expectedTy?: TypeExpr
   // 2. 空合并 ??（右侧短路，可为 DivergeExpr；若前端将 ToDyn 标在可空左壳上，先按可空解包再对内层原地擦除）
   if (e.op === "??") {
     const coalResTy = resTy ?? exprTypeOf(ctx, e, expectedTy);
-    const deferLeftToDyn =
-      e.left.ty !== undefined &&
-      ctx.substType(e.left.ty).kind === "TypeNullable" &&
-      e.left.coerce !== undefined &&
-      e.left.coerce.some((c) => c.kind === "ToDyn");
+    const deferredLeftToDyn =
+      e.left.ty !== undefined && ctx.substType(e.left.ty).kind === "TypeNullable" && e.left.coerce !== undefined
+        ? e.left.coerce.filter((c) => c.kind === "ToDyn")
+        : [];
+    const deferLeftToDyn = deferredLeftToDyn.length > 0;
     const lhs = emitExpr(ctx, e.left, undefined, false, false, undefined, deferLeftToDyn);
     const lDesc = ctx.lowerLayout(lhs.ty);
     const isVoid = ctx.isVoidOrNever(coalResTy);
@@ -1670,7 +1657,8 @@ function emitBinaryExpr(ctx: C99CodegenCtx, e: BinaryExpr, expectedTy?: TypeExpr
         tempCompRootAliveFlag: lhs.tempCompRootAliveFlag,
         tempCompRootAccessExpr: lhs.tempCompRootAccessExpr,
       };
-      const coercedL = coerceValToExpected(ctx, unwrappedL, coalResTy, e.left.span);
+      const dynAppliedL = deferLeftToDyn ? applyCoercions(ctx, unwrappedL, deferredLeftToDyn, e.left.span) : unwrappedL;
+      const coercedL = coerceValToExpected(ctx, dynAppliedL, coalResTy, e.left.span);
       const ownedL = consumeValOwnership(ctx, coercedL);
       ctx.emitLine(`${outExpr} = ${ownedL};`);
       if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);
@@ -3028,11 +3016,11 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
 
 /** `expr catch [err] body`（支持 discardResult 丢弃位防 UAF 且区分 valueIsVoid 防临时 Result 泄漏，设计卡 FC-6/FC-12） */
 function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr, discardResult = false, expectedTy?: TypeExpr): EmittedVal {
-  const deferInnerToDyn =
-    e.inner.ty !== undefined &&
-    ctx.substType(e.inner.ty).kind === "TypeResult" &&
-    e.inner.coerce !== undefined &&
-    e.inner.coerce.some((c) => c.kind === "ToDyn");
+  const deferredInnerToDyn =
+    e.inner.ty !== undefined && ctx.substType(e.inner.ty).kind === "TypeResult" && e.inner.coerce !== undefined
+      ? e.inner.coerce.filter((c) => c.kind === "ToDyn")
+      : [];
+  const deferInnerToDyn = deferredInnerToDyn.length > 0;
   const inner = emitExpr(ctx, e.inner, undefined, false, false, undefined, deferInnerToDyn);
   const iDesc = ctx.lowerLayout(inner.ty);
   const resTy = resolveShellResultType(ctx, e, expectedTy);
@@ -3071,7 +3059,8 @@ function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr, discardResult = false, 
       tempCompRootAliveFlag: inner.tempCompRootAliveFlag,
       tempCompRootAccessExpr: inner.tempCompRootAccessExpr,
     };
-    const coercedOk = coerceValToExpected(ctx, rawOk, resTy, e.inner.span);
+    const dynAppliedOk = deferInnerToDyn ? applyCoercions(ctx, rawOk, deferredInnerToDyn, e.inner.span) : rawOk;
+    const coercedOk = coerceValToExpected(ctx, dynAppliedOk, resTy, e.inner.span);
     const ownedOk = consumeValOwnership(ctx, coercedOk);
     ctx.emitLine(`${outExpr} = ${ownedOk};`);
     if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);

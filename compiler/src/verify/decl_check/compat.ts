@@ -174,6 +174,8 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     // 相容才是隐式脱壳（E0216，由叶子上的 `HeapUnbox` 报）
     // 台账 D182：`heap dyn Tr` → `dyn Tr2` 与栈 dyn 同一条 trait 身份判定（不是脱壳，不走 HeapUnbox）
     if (want.kind === "TypeDyn" && act.inner.kind === "TypeDyn") return yes(dynTraitSame(dc, want, act.inner));
+    // 台账 D424：`heap T` → `dyn Trait` / `mut dyn Trait` 与 `arena` / `gc` 对称挂出 `ToDyn` 隐式转换链
+    if (want.kind === "TypeDyn") return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
     if (!heapUnboxSite(dc, want, act)) return OK;
     const inner = compatCo(dc, want, act.inner);
     return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];

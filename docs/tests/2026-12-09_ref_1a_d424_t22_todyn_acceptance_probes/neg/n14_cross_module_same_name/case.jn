@@ -1,0 +1,9 @@
+// 反例：heap ga.Cell 擦除进 dyn gb.Shape——同名 trait 异源，须报 E0512（基线同）
+module case
+import case.ga
+import case.gb
+
+pub fn entry() -> i64 {
+  val a: heap ga.Cell = new heap ga.Cell { s: 3 }
+  return gb.mb(a)
+}

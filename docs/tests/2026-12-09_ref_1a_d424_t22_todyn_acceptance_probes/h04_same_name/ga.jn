@@ -1,0 +1,6 @@
+module case.ga
+
+pub trait Shape { fn area(self) -> i64 }
+pub struct Cell { pub s: i64 }
+impl Shape for Cell { fn area(self) -> i64 { return self.s * self.s } }
+pub fn ma(d: dyn Shape) -> i64 { return d.area() }

@@ -1,0 +1,11 @@
+```jenny_decl
+module case.lib
+
+pub trait Meter { fn read(self) -> i64; fn tick(mut self) -> void }
+pub struct Gauge { pub n: i64 }
+pub fn sum2(a: dyn Meter, b: dyn Meter) -> i64
+pub fn bump(m: mut dyn Meter) -> void
+impl Gauge {
+  pub fn plus(self, other: dyn Meter) -> i64
+}
+```

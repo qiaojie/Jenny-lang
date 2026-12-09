@@ -1,0 +1,25 @@
+// H05：.jni 蓝图签名（dyn / mut dyn 形参、impl 方法）+ .jn 实现；调用方在方法实参、闭包体、struct invariant 相关构造中把 heap T 擦除进 dyn
+module case
+import case.lib
+import case.lib.{Gauge, Meter}
+
+struct Pos { pub v: i64 invariant self.v >= 0 }
+impl Meter for Pos {
+  fn read(self) -> i64 { return self.v * 3 }
+  fn tick(mut self) -> void { self.v = self.v + 2 }
+}
+pub fn paired() -> i64 {
+  var g: heap Gauge = new heap Gauge { n: 4 }
+  var p: heap Pos = new heap Pos { v: 1 }
+  lib.bump(mut g)
+  lib.bump(mut p)
+  val s: i64 = lib.sum2(g, p)
+  val host: Gauge = Gauge { n: 7 }
+  val m: i64 = host.plus(p) + host.plus(g)
+  val f = fn[g, p]() -> i64 { return lib.sum2(p, g) }
+  val c: i64 = f()
+  assert(s == 14)
+  assert(m == 1414)
+  assert(c == 14)
+  return s * 10000 + m + c
+}

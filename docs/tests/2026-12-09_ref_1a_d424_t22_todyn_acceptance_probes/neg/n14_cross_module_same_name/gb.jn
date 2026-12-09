@@ -1,0 +1,9 @@
+module case.gb
+
+pub trait Shape { fn per(self) -> i64; fn area(self) -> i64 }
+pub struct Cell { pub w: i64, pub h: i64 }
+impl Shape for Cell {
+  fn per(self) -> i64 { return 2 * (self.w + self.h) }
+  fn area(self) -> i64 { return self.w * self.h }
+}
+pub fn mb(d: dyn Shape) -> i64 { return d.per() * 100 + d.area() }

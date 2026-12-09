@@ -1,0 +1,76 @@
+// H01：本作用域——heap T 借用擦除进 dyn Trait / mut dyn Trait（自由函数、mut 降级、结构体字段、if/match/??/catch 叶子、闭包体、方法实参；泛型 heap T 擦除见 gap/）
+error Bad { Oops }
+trait Tr { fn get(self) -> i64; fn inc(mut self) -> void }
+struct A { pub v: i64 }
+impl Tr for A {
+  fn get(self) -> i64 { return self.v }
+  fn inc(mut self) -> void { self.v = self.v + 1 }
+}
+struct B { pub w: i64 }
+impl Tr for B {
+  fn get(self) -> i64 { return self.w * 100 }
+  fn inc(mut self) -> void { self.w = self.w + 2 }
+}
+struct Holder { pub d: dyn Tr }
+struct Meter { pub base: i64 }
+impl Meter {
+  pub fn probe(self, x: dyn Tr) -> i64 { return self.base + x.get() }
+}
+fn rd(d: dyn Tr) -> i64 { return d.get() }
+fn wr(d: mut dyn Tr) -> void { d.inc() }
+fn rd_via_mut(d: mut dyn Tr) -> i64 { return rd(d) }
+fn pick(flag: bool, a: heap A, b: heap B) -> i64 {
+  val d: dyn Tr = if flag { a } else { b }
+  return d.get()
+}
+fn pick_m(tag: i64, a: heap A, b: heap B) -> i64 {
+  val d: dyn Tr = match tag {
+    0 -> a
+    _ -> b
+  }
+  return d.get()
+}
+fn mk_opt(some: bool) -> (heap A)? {
+  if some { return new heap A { v: 70 } }
+  return null
+}
+fn mk_res(ok: bool) -> (heap A) ! Bad {
+  if ok { return new heap A { v: 80 } }
+  raise Bad.Oops
+}
+pub fn h01_basic() -> i64 {
+  var a: heap A = new heap A { v: 1 }
+  val b: heap B = new heap B { w: 3 }
+  wr(mut a)
+  wr(mut a)
+  assert(a.v == 3)
+  val rm: i64 = rd_via_mut(mut a)
+  val h: Holder = Holder { d: a }
+  val r: i64 = rd(a) * 1000 + h.d.get() + rm
+  assert(r == 3006)
+  return r + pick(true, a, b) + pick(false, a, b) + pick_m(0, a, b) + pick_m(1, a, b)
+}
+pub fn h01_shells() -> i64 {
+  val b: heap A = new heap A { v: 5 }
+  val o1: (heap A)? = mk_opt(true)
+  val o2: (heap A)? = mk_opt(false)
+  val r1: (heap A) ! Bad = mk_res(true)
+  val r2: (heap A) ! Bad = mk_res(false)
+  val s: i64 = rd(o1 ?? b) + rd(o2 ?? b) + rd(r1 catch _ { b }) + rd(r2 catch _ { b })
+  assert(s == 160)
+  return s
+}
+pub fn h01_closure_method() -> i64 {
+  var a: heap A = new heap A { v: 10 }
+  val b: heap B = new heap B { w: 2 }
+  wr(mut a)
+  val g: i64 = rd(a) + rd(b)
+  assert(g == 211)
+  val m: Meter = Meter { base: 1000 }
+  val pm: i64 = m.probe(a) + m.probe(b)
+  assert(pm == 2211)
+  val f = fn[a]() -> i64 { return rd(a) }
+  val c: i64 = f()
+  assert(c == 11)
+  return g * 10000 + pm + c
+}
