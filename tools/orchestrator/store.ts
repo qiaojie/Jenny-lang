@@ -11,9 +11,10 @@ import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import { checkHandoffFile } from "../lib/handoff_check.ts";
+import { validateBlueprintFile } from "./context_packer.ts";
 import { batchSeedRange } from "./seed_range.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveDefaults, isPreflightFormalSummary, isPreflightImpactSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
+  AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveBlueprintMode, effectiveDefaults, isPreflightFormalSummary, isPreflightImpactSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
   type AgentCli, type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
@@ -490,11 +491,33 @@ export function validateBatchDir(root: string, batchId: string): string[] {
     for (const id of inPlan) if (!inBatch.has(id)) out.push("plan.md 任务总表里有任务 " + id + "，batch.json 里没有");
   }
   for (const t of spec.tasks) {
-    if (t.handoff_path === "") continue;
-    const p = join(root, t.handoff_path);
-    if (!existsSync(p)) { out.push(t.id + "：交接单 " + t.handoff_path + " 不存在（V1 要求先有交接单再启动）"); continue; }
-    const marks = findUnconfirmedPreRunMarkers(readFileSync(p, "utf8"));
-    if (marks.length > 0) out.push(t.id + "：交接单 " + t.handoff_path + " 有开跑前待用户确认的标记（用户拍板后移除标记或勾选 [x]，并在“## 用户已定”落盘）：" + marks.join("；"));
+    if (t.handoff_path !== "") {
+      const p = join(root, t.handoff_path);
+      if (!existsSync(p)) {
+        out.push(t.id + "：交接单 " + t.handoff_path + " 不存在（V1 要求先有交接单再启动）");
+      } else {
+        const marks = findUnconfirmedPreRunMarkers(readFileSync(p, "utf8"));
+        if (marks.length > 0) out.push(t.id + "：交接单 " + t.handoff_path + " 有开跑前待用户确认的标记（用户拍板后移除标记或勾选 [x]，并在“## 用户已定”落盘）：" + marks.join("；"));
+      }
+    }
+    if (spec.workflow === "std_factory" && effectiveBlueprintMode(spec, t) === "frozen" && t.target_module !== undefined) {
+      const jniRel = t.target_module + ".jni";
+      const jniAbs = join(root, jniRel);
+      if (!existsSync(jniAbs)) {
+        out.push(t.id + "：frozen 模式下目标蓝图 " + jniRel + " 不存在（须先人工交互共创并冻结入库）");
+      } else {
+        let isRegularFile = false;
+        try { isRegularFile = statSync(jniAbs).isFile(); } catch { isRegularFile = false; }
+        if (!isRegularFile) {
+          out.push(t.id + "：frozen 模式下目标蓝图 " + jniRel + " 不是常规文件");
+        } else {
+          const bpVal = validateBlueprintFile(readFileSync(jniAbs, "utf8"), jniAbs);
+          if (!bpVal.ok) {
+            out.push(t.id + "：frozen 模式下目标蓝图 " + jniRel + " 未通过 FC-1 校验（" + bpVal.reason + "）");
+          }
+        }
+      }
+    }
   }
   return out;
 }
@@ -556,16 +579,35 @@ export function validateBatchWarnings(root: string, batchId: string): string[] {
     }
     if (spec.workflow === "std_factory") {
       const eff = effectiveDefaults(spec, t);
-      const designCli = eff.design_cli ?? "agy";
-      const designFamily = modelFamilyOf(designCli, eff.design_model);
-      const acceptFamily = modelFamilyOf(eff.accept_cli, eff.accept_model);
-      if (designFamily !== null && acceptFamily !== null && designFamily === acceptFamily) {
-        const designLabel = designCli + (eff.design_model ? "/" + eff.design_model : "");
-        const acceptLabel = eff.accept_cli + (eff.accept_model ? "/" + eff.accept_model : "");
-        warnings.push(
-          t.id + "：std_factory 设计线（" + designLabel + "）与验收线（" + acceptLabel +
-          "）解析到同一模型族（" + designFamily + "），存在盲点重合风险，建议设计线与验收线采用异构模型族",
-        );
+      const bpMode = effectiveBlueprintMode(spec, t);
+      if (bpMode === "frozen") {
+        const implFamily = modelFamilyOf(eff.impl_cli, eff.impl_model);
+        const acceptFamily = modelFamilyOf(eff.accept_cli, eff.accept_model);
+        if (implFamily !== null && acceptFamily !== null && implFamily === acceptFamily) {
+          const implLabel = eff.impl_cli + (eff.impl_model ? "/" + eff.impl_model : "");
+          const acceptLabel = eff.accept_cli + (eff.accept_model ? "/" + eff.accept_model : "");
+          warnings.push(
+            t.id + "：std_factory(frozen) 编码线（" + implLabel + "）与验收线（" + acceptLabel +
+            "）解析到同一模型族（" + implFamily + "），建议编码线与验收线采用异构模型族",
+          );
+        }
+        if (t.confirm_blueprint === true) {
+          warnings.push(
+            t.id + "：std_factory(frozen) 模式下跳过 DESIGNING 与 BLUEPRINT_REVIEW，confirm_blueprint: true 不会生效",
+          );
+        }
+      } else {
+        const designCli = eff.design_cli ?? "agy";
+        const designFamily = modelFamilyOf(designCli, eff.design_model);
+        const acceptFamily = modelFamilyOf(eff.accept_cli, eff.accept_model);
+        if (designFamily !== null && acceptFamily !== null && designFamily === acceptFamily) {
+          const designLabel = designCli + (eff.design_model ? "/" + eff.design_model : "");
+          const acceptLabel = eff.accept_cli + (eff.accept_model ? "/" + eff.accept_model : "");
+          warnings.push(
+            t.id + "：std_factory 设计线（" + designLabel + "）与验收线（" + acceptLabel +
+            "）解析到同一模型族（" + designFamily + "），存在盲点重合风险，建议设计线与验收线采用异构模型族",
+          );
+        }
       }
     } else {
       // compiler 工作流：实施线与验收线同模型族只预警（用户 2026-12-09 定，T-20261209-v0-2-friction）

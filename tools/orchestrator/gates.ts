@@ -21,7 +21,7 @@ import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.t
 import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
 import { formatDurationMs, formatLocalTime } from "./plan_sync.ts";
 import { readTaskAttempts, summarizeCoderMetrics, type CoderMetricsSummary } from "./std_telemetry.ts";
-import { isFormalItemState, isPreflightFormalSummary, isPreflightImpactSummary, type FormalItemState, type PreflightFormalSummary, type PreflightImpactSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
+import { isFormalItemState, isPreflightFormalSummary, isPreflightImpactSummary, type BlueprintMode, type FormalItemState, type PreflightFormalSummary, type PreflightImpactSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
 
@@ -1652,9 +1652,11 @@ export async function runStdPreflightGate(
     readonly batchDirRel?: string;
     readonly stdTestCmd?: string;
     readonly jennyScriptPath?: string;
+    readonly blueprintMode?: BlueprintMode;
   },
 ): Promise<StdPreflightGateResult> {
   const t = withTimings(env);
+  const bpMode: BlueprintMode = opts.blueprintMode ?? "design";
   const targetJniRel = opts.targetModule + ".jni";
   const targetJnRel = opts.targetModule + ".jn";
   const targetJniAbs = join(worktreePath, targetJniRel);
@@ -1669,15 +1671,34 @@ export async function runStdPreflightGate(
   t.timings.push({ label: "std preflight", cmd: pfCmdText, code: pf.code, ms: pf.ms });
   t.log?.((pf.code === 0 ? "✔ " : "✘ ") + "std preflight：退出码 " + pf.code + " · 耗时 " + formatDurationMs(pf.ms));
 
-  // 2. FC-5 改动范围守卫
+  // 2. FC-5 改动范围守卫（merge-base 失败关闭；frozen 模式同步合并工作树未提交/未追踪改动）
   const mb = git(worktreePath, ["merge-base", opts.baseRef, "HEAD"]).out.trim();
-  const changed = mb === "" ? [] : git(worktreePath, ["diff", "--name-only", "-z", "--no-renames", mb, "HEAD"]).out.split("\0").filter((s) => s !== "");
-  const scopeViolations = checkStdFactoryTaskScope(changed, {
-    targetModule: opts.targetModule,
-    taskId: opts.taskId,
-    handoffRel: opts.handoffRel,
-    ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
-  });
+  const scopeViolations: string[] = [];
+  if (mb === "") {
+    scopeViolations.push("FC-5 失败关闭：无法计算相对基准 " + opts.baseRef + " 的 merge-base，拒绝放行");
+  } else {
+    const changedSet = new Set<string>(
+      git(worktreePath, ["diff", "--name-only", "-z", "--no-renames", mb, "HEAD"]).out.split("\0").filter((s) => s !== ""),
+    );
+    if (bpMode === "frozen") {
+      // 合并相对 merge-base 的工作树脏改动（含已暂存与未暂存）与未追踪文件，堵住“工作树偷改 .jni 未暂存”
+      for (const f of git(worktreePath, ["diff", "--name-only", "-z", "--no-renames", mb]).out.split("\0")) {
+        if (f !== "") changedSet.add(f);
+      }
+      for (const f of git(worktreePath, ["ls-files", "--others", "--exclude-standard", "-z"]).out.split("\0")) {
+        if (f !== "" && !f.startsWith(".orchestrator/") && f !== "jenny.code-workspace") changedSet.add(f);
+      }
+    }
+    scopeViolations.push(
+      ...checkStdFactoryTaskScope([...changedSet], {
+        targetModule: opts.targetModule,
+        taskId: opts.taskId,
+        handoffRel: opts.handoffRel,
+        ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
+        blueprintMode: bpMode,
+      }),
+    );
+  }
 
   // 3. 配对 jenny check --gc-policy=forbid --ai-json
   const jennyEntry = resolveJennyEntry(worktreePath, env.repoRoot, opts.jennyScriptPath);
@@ -1782,6 +1803,7 @@ export interface StdAcceptanceFacts {
   readonly tip: string;
   readonly mergeBase: string;
   readonly targetModule: string;
+  readonly blueprintMode?: BlueprintMode;
   readonly changedFiles: string[];
   readonly scopeViolations: string[];
   readonly check: { readonly code: number; readonly errorCount: number; readonly warningCount: number; readonly tail: string };
@@ -1811,18 +1833,23 @@ export async function computeStdAcceptanceFacts(
     readonly batchDirRel?: string;
     readonly stdTestCmd?: string;
     readonly jennyScriptPath?: string;
+    readonly blueprintMode?: BlueprintMode;
   },
 ): Promise<StdAcceptanceFacts> {
   const t = withTimings(env);
+  const bpMode: BlueprintMode = opts.blueprintMode ?? "design";
   const tip = git(env.repoRoot, ["rev-parse", opts.branch]).out.trim();
   const mergeBase = git(env.repoRoot, ["merge-base", opts.baseRef, opts.branch]).out.trim();
   const changedFiles = mergeBase === "" ? [] : git(env.repoRoot, ["diff", "--name-only", "-z", "--no-renames", mergeBase, opts.branch]).out.split("\0").filter((s) => s !== "");
-  const scopeViolations = checkStdFactoryTaskScope(changedFiles, {
-    targetModule: opts.targetModule,
-    taskId: opts.task.id,
-    handoffRel: opts.task.handoff_path,
-    ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
-  });
+  const scopeViolations = mergeBase === ""
+    ? ["FC-5 失败关闭：无法计算相对基准 " + opts.baseRef + " 的 merge-base，拒绝放行"]
+    : checkStdFactoryTaskScope(changedFiles, {
+        targetModule: opts.targetModule,
+        taskId: opts.task.id,
+        handoffRel: opts.task.handoff_path,
+        ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
+        blueprintMode: bpMode,
+      });
 
   const targetJniRel = opts.targetModule + ".jni";
   const targetJnRel = opts.targetModule + ".jn";
@@ -1933,6 +1960,7 @@ export async function computeStdAcceptanceFacts(
     tip,
     mergeBase,
     targetModule: opts.targetModule,
+    blueprintMode: bpMode,
     changedFiles,
     scopeViolations,
     check: { code: chk.code, errorCount: checkErrorCount, warningCount: checkWarningCount, tail: checkTail },
@@ -1980,7 +2008,8 @@ export function stdFactsVerdict(f: StdAcceptanceFacts): { reworkItems: string[];
 export function renderStdAcceptanceFacts(f: StdAcceptanceFacts): string {
   const L: string[] = [];
   const fv = stdFactsVerdict(f);
-  L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，目标模块 `" + f.targetModule + "`，改动 " + f.changedFiles.length + " 个文件）");
+  const modeTag = f.blueprintMode === undefined ? "" : "，蓝图模式 `" + f.blueprintMode + "`";
+  L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，目标模块 `" + f.targetModule + "`" + modeTag + "，改动 " + f.changedFiles.length + " 个文件）");
   if (fv.reworkItems.length > 0) {
     L.push("⚠️ 主控实测发现以下硬阻断/异常项（标【硬红线】者严禁直接给 PASS）：");
     for (const item of fv.reworkItems) L.push("  - 【硬红线】" + item);
