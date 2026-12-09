@@ -133,6 +133,7 @@
 | [**D434**](#d434) | `for_unique_iter` 迭代托管容器时，C99 在循环外一次性进入/退出 `gc_guard(Read)`（空容器 1 次），而 `jrt` 在迭代每轮各自进入/退出（空容器 0 次、$N$ 轮 $N$ 次），属可观察 `gc_guard` 事件粒度差异（C99 绝不发 `Reserve`/`upgrade`/`Write`，与 `jrt` 安全语义等价） | `T-20261209-c99-3-diff-exit` 第 0 步设计卡 `R3` 与黄金流对拍实测 | `compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 守卫作用域粒度） | ⚪ 能力缺口 | 开放 | 待排期（非健全性；安全不变量已由 `E49 D20` 锁死） |
 | [**D435**](#d435) | 检查器对经类型别名路径头的**记录变体**构造误拒：`type C = Color; C.Rec { x: 9 }` 报 `E0345`“`C.Rec` 不能进入 `Color` 位置”，`type EA = MyErr; raise EA.Rec { code: 7 }` 报 `E0203`“视图不得进入错误载荷”（元组/无载荷变体 `C.Val(7)`、`EA.Code(1)` 与原名 `Color.Rec { … }` 均正常） | `T-20261209-c99-3-diff-exit` 独立验收留出探针（[`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md) `H03`），merge-base `144dde9a` 基线 1:1 复现 | 检查器（构造表达式记录变体头的别名展开） | 🟡 Minor | 开放 | 待排期 |
 | [**D436**](#d436) | C99 后端把只读指针形参写成在 `cTypeName` 前直接拼 `const`：载荷 C 类型本身是指针（`void*`，如 `handle S` / `gc? S` / `gc(weak) S` 的 `Clone`/`Eq` 字典调用）时生成 `const void **`，而被调函数形参是 `void * const *`，GCC 15 默认把 `-Wincompatible-pointer-types` 当错误拒绝编译（`C_COMPILE_FAILED`）；Clang 只警告、照常通过 | `T-20261209-v0-2-exit-check` 独立核对 GCC 补测（[`2026-12-09_v0_2_exit_check.md`](../tests/2026-12-09_v0_2_exit_check.md) §3.3），基线 `22ad8856` 1:1 复现 | backend/c99 只读指针拼写（`emit_expr.ts` 只读实参取址、`emit_decl.ts` 合成 `Clone`/`Eq`/`Hash` 包装的 `(const ${cTypeName}*)` 强转） | 🟡 Minor | 待验收 | `T-20261209-d436-gcc-const-ptr`（已修，待独立验收） |
+| [**D437**](#d437) | 句柄运行时 `__jn_handle_get` / `__jn_handle_get_mut` / `__jn_handle_is_borrowed` 在弱柄失效时经 `h_slot` 写回 `JN_HANDLE_NULL`（`rt_handle.c` `handle_normalize_weak`），而 `get_mut` 等的接收者按规范是默认只读形式：C99 生成码把只读接收者的 `const jn_handle_t*` 传给 `jn_handle_t*` 形参（丢弃 `const`），Clang / GCC 均只告警；语义上是运行时改写只读绑定的槽位 | `T-20261209-d436-gcc-const-ptr` 自检（Clang `-Werror=incompatible-pointer-types` 试验时 `c99_diff --full` 的 `E0106-P6`、`E0216-P17` 报 `-Wincompatible-pointer-types-discards-qualifiers`） | `runtime/c99/rt_handle.{h,c}` 句柄取用 API 签名与弱柄归一化；`backend/c99/emit_stmt.ts` / `emit_domains.ts` 句柄调用点 | 🟡 Minor | 开放 | 待排期（需先定：弱柄归一化是否允许写回只读接收者槽位；定后改运行时签名为 `jn_handle_t const*` 并去掉写回，或在规范写明该写回不算对只读绑定的修改；修好后可对 Clang 也加 `-Werror=incompatible-pointer-types`） |
 
 ## 条目详情
 
@@ -1756,6 +1757,20 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 随 `T-20261209-v0-2-exit-check` 登记；基线既有、范围外，不计入两笔待验提交的缺陷）
   - → **已修，待独立验收**（2026-12-09 `claude-code` 随 [`T-20261209-d436-gcc-const-ptr`](../log/tasks/T-20261209-d436-gcc-const-ptr.md)：只读指针唯一拼写入口 `cConstPtr`（`backend/lower/layout.ts`，`T const*`），`backend/lower/abi.ts` 形参与 `backend/c99/` 各发射模块改读该入口；去掉 `emit_stmt.ts` 按 `cFieldType.startsWith("const ")` 反推指针捕获的字符串判定，改由生成处记录 `isPtrField`；驱动公共标志加 `-Werror=incompatible-pointer-types`；`E49` T14 静态守卫；`E50` 默认档增 GCC 常驻档）
+  - → 补正（2026-12-09 同单）：`-Werror=incompatible-pointer-types` 改为只对 GCC 加；Clang 把本条与基线既有的丢弃 `const` 告警同归一个诊断子组，无法分开升级（后者另登 [`D437`](#d437)）。Clang 宿主上由 `E49` T14 静态守卫拦同类拼写回归
+
+### D437
+
+> **句柄运行时经只读接收者槽位写回（弱柄归一化），C99 生成码丢弃 `const` 传参**
+
+- **来源**：2026-12-09 `claude-code` 于 [`T-20261209-d436-gcc-const-ptr`](../log/tasks/T-20261209-d436-gcc-const-ptr.md) 自检：试验对 Clang 加 `-Werror=incompatible-pointer-types` 时，`node tools/c99_diff.ts --full --sanitize` 的 `G5:corpus:E0106-P6`、`G5:corpus:E0216-P17` 报 `passing 'const jn_handle_t *' to parameter of type 'jn_handle_t *' discards qualifiers`；经发号器领号（用户 2026-12-09 授权推送 `meta/ledger-seq`）
+- **归属**：`runtime/c99/rt_handle.h:50` 起 `__jn_handle_get` / `__jn_handle_get_mut` / `__jn_handle_is_borrowed` / `__jn_handle_eq_weak` 形参为 `jn_handle_t*`；`rt_handle.c` `handle_normalize_weak` 在弱柄失效时写 `*h_slot = JN_HANDLE_NULL`。生成端 `backend/c99/emit_stmt.ts`（`__jn_handle_get_mut(${curPtr}, …)`）对只读接收者传 `const` 指针
+- **运行违例**：否（被指对象不是 `const` 定义，C 层面不是未定义行为；两编译器均只告警）。语义层面：按规范只读的接收者绑定，其槽位可能被运行时改写为 `null`
+- **现象**：基线即有告警（Clang `-Wincompatible-pointer-types-discards-qualifiers`、GCC `-Wdiscarded-qualifiers`），不影响编译与运行结果。Clang 把这一类与 `D436` 的嵌套指针不兼容同归一个子组，无法只对 `D436` 那类升级为错误，因此 `D436` 修复只对 GCC 加 `-Werror=incompatible-pointer-types`
+- **复现**：`cd compiler && node tools/c99_diff.ts --full --filter E0106-P6`，在生成的 `mod_main.c` 编译输出里看到上述告警（加 `-Werror=incompatible-pointer-types` 时 Clang 报错）
+- **修法 / 关闭条件**：先定口径：弱柄失效归一化是否允许写回只读接收者槽位。若不允许，运行时只读取用 API 改为 `jn_handle_t const*` 且不写回（失效时只返回错误码）；若允许，在规范写明该写回不算对只读绑定的修改，并在生成端显式转换、注明依据。完成后对 Clang 也加 `-Werror=incompatible-pointer-types`，`c99_diff --full --sanitize` 两编译器全绿后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-code` 随 `T-20261209-d436-gcc-const-ptr` 登记；基线既有，非本单引入）
 
 ## 临时措施
 

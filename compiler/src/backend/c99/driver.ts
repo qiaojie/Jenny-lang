@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   C99CodegenError,
@@ -128,7 +128,13 @@ function buildTargetFlags(targetPtrBytes: 4 | 8, targetTriple?: string): string[
 }
 
 /** 构建公共 C11 编译标志 */
+/** 工具链是否 Clang（按 --version 首行判断，覆盖 cc 软链到 clang 的情形） */
+function isClangToolchain(tc: ToolchainInfo): boolean {
+  return /clang/i.test(tc.ccVersionLine) || /clang/i.test(basename(tc.cc));
+}
+
 function buildCommonCFlags(opts: {
+  readonly toolchain: ToolchainInfo;
   readonly targetPtrBytes: 4 | 8;
   readonly targetTriple?: string;
   readonly release: boolean;
@@ -139,9 +145,11 @@ function buildCommonCFlags(opts: {
     "-Wall",
     "-Wextra",
     "-Werror=implicit-function-declaration",
-    // D436：只读指针形参与实参类型不一致（如 const void** 传给 void* const*）在 ISO C 属约束违例，GCC ≥ 14 默认报错、Clang 默认只警告；
-    // 统一升级为错误，只装 Clang 的宿主也能拦住同类拼写回归
-    "-Werror=incompatible-pointer-types",
+    // D436：只读指针形参与实参类型不一致（如 const void** 传给 void* const*）在 ISO C 属约束违例，GCC ≥ 14 默认报错；
+    // 对 GCC 显式升级为错误（GCC 13 及更早也拦）。Clang 不加：Clang 把 D436 这类与“丢弃 const”（const T* 传给 T*）同归
+    // -Wincompatible-pointer-types-discards-qualifiers 子组、无法分开，而后者在基线生成码里仍有（句柄运行时经只读接收者槽位写回，
+    // 见台账 D437），升级会扩大报错面。Clang 宿主上的复发由 E49 T14 静态守卫与 E50 GCC 常驻档拦截
+    ...(isClangToolchain(opts.toolchain) ? [] : ["-Werror=incompatible-pointer-types"]),
     "-Wno-unused-function",
     "-Wno-unused-parameter",
     "-Wno-unused-variable",
@@ -212,6 +220,7 @@ export function ensureRuntimeStaticLib(params: {
   try {
     writeFileSync(join(tmpDir, "jenny_build_cfg.h"), params.buildCfgHeader, "utf8");
     const cflags = buildCommonCFlags({
+      toolchain: params.toolchain,
       targetPtrBytes: params.targetPtrBytes,
       targetTriple: params.targetTriple,
       release: params.release,
@@ -325,6 +334,7 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
   mkdirSync(dirname(binaryPath), { recursive: true });
 
   const cflags = buildCommonCFlags({
+    toolchain,
     targetPtrBytes: codegen.targetPtrBytes,
     targetTriple: opts.targetTriple,
     release,
@@ -447,6 +457,7 @@ export function checkC99CompileOnly(codegen: C99CodegenResult, opts: C99BuildOpt
       unitCPaths.push(p);
     }
     const cflags = buildCommonCFlags({
+      toolchain,
       targetPtrBytes: codegen.targetPtrBytes,
       targetTriple: opts.targetTriple,
       release,
