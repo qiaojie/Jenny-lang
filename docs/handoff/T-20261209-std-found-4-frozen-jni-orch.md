@@ -80,3 +80,15 @@
 - **没做 / 遗留：** 无（零触碰 `compiler/`、`library/`、`runtime/`、`docs/design/specs/` 与 `tools/std_test.ts`；无需更新台账）。
 - **下一步：** 交 `claude-acceptance` 进行独立验收。
 - **任务日志：** [`docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md`](../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md)
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线和时间：** claude-acceptance，2026-12-10；验收对象 `b4330f65`；报告 [`2026-12-09_std_found_4_frozen_jni_orch_acceptance.md`](../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance.md)；留出探针 `docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts`
+- **实测：** 主控事实块 `regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0 处；验收线复跑 `tsc` 0 错误、`tools/tests` 19 个套件全绿；真实 CLI `validate`（正例 / 缺 `.jni` / 空壳）与 `git clone --shared` 真实 `git commit` 钩子行为符合预期；撤回变异 5 刀里 M1、M2、M5 变红，M3 漏测（H03 能补杀），M4 是双重防线
+- **退回原因（F1，本单引入）：** frozen 模式的 `.jni` 禁令（`accept_rules.ts:checkStdFactoryTaskScope` 与 `state_machine.ts:findFrozenBlueprintViolations`）连验收产物 `docs/tests/**/*.jni` 也一起拦了，和本单第 0 步核对补充第 2 条“`docs/tests/**` 原样保留”冲突。验收线按惯例提交配对探针 `.jni` 并给 `REWORK(IMPLEMENTING)` 后，返工轮会在 `doStdImplementing` 入口卡成 `BLOCKED_HUMAN`（探针 H02 实测复现）
+- **返工清单：**
+  1. frozen 下的 `.jni` 禁令对 `docs/tests/**` 豁免；`library/**` 等其他 `.jni`、`Tapestry.toml`、`CHECKLIST.md` 的 0 字节铁锁不变；scope / pre-commit / FC-3 入口与出口 / PREFLIGHT / ACCEPTING 事实口径保持一致
+  2. 把“frozen 禁改路径”提成 `accept_rules.ts` 的导出谓词作为唯一定义处，`findFrozenBlueprintViolations` 复用它，删掉重复的 `FROZEN_NESTED_CHECKLIST_RE`（F2）
+  3. 补测试：端到端“验收探针 `.jni` + REWORK → MERGED”；单元“frozen 下 `docs/tests/**/*.jni` 放行、`library/std/**/*.jni` 仍拦”；`runStdPreflightGate(frozen)` 工作树未追踪 / 已暂存未提交拦截（锁住 M3）
+  4. 复跑验收探针脚本，H01–H06 全部通过；在本文末尾追加 `## 完成情况汇总（返工）`
