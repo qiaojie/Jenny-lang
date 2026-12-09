@@ -53,6 +53,18 @@
       "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-09T17:42:37.530Z"
+    },
+    {
+      "seed": 847416008,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:18:05.611Z"
+    },
+    {
+      "seed": 847416009,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:18:19.015Z"
     }
   ]
 }
