@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：f83b469d
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 18m12s（Agent 18m12s + 测试 0s）；消耗：agy 475.5k · claude 3.46M ($2.06)
+- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：88421295
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 44m15s（Agent 38m44s + 测试 5m31s）；消耗：agy 927.3k · claude 3.46M ($2.06)
 
 ## 状态迁移
 
@@ -16,7 +16,17 @@
 | 2026-12-10 04:06:16 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261209-ref-4a-d393-solver-linear 与独立 worktree，先做第 0 步 |
 | 2026-12-10 04:20:50 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 3d007d11 并推送 |
 | 2026-12-10 04:24:35 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-10 04:50:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c40523e4 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m54s · regress 3m37s · regress --catalog 0s；合计 5m31s
+- verify：通过 @96a5a6e3（第 1 次，330.9s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 同根超线性路径纯字面量移位链 lit_shift 与禁算符占位链 vec_err 已一并压至 18–20ms（900 项），无语义变化且未扩范围
+- E38 新增报错探针采用 --ai-json 重定向临时文件做精确诊断多重集校验（lit_u8_ovf450 为 E0313×1、err_field300 为 E0345×300），规避大量文本诊断在管道上的截断问题
+- 响应核对补充将两项诊断索引合并为单字段 cache.diagIdx，DeclCheckCtx 叶字段实测为 28（原设计卡误写为 27，仍在上限 32 内）
+- patch_census 实测 S=98(+1)（仅 literals.ts 新增显式后序栈位掩码器 litFlagsOf），其余 F/T/R/W/K/G 全 +0
+- 已在本批次 fuzz_seeds.json 登记种子 847416013、更新 regression_catalog.md 的 E38/E47 行并在 compiler.md 为 D393 追加“已修，待独立验收”轨迹
