@@ -76,3 +76,19 @@
   - 导出副本撤回变异 3 刀全红（`emit_expr.ts` 注入 `switch (x.kind)` 报 `W +1`；`ownership_checker.ts` 补转发壳与 `state_scan.ts` 回退大小写归一均使 `ref0_guards_test` 失败）；`git grep "from.*ownership_checker" compiler/src/` 0 行导入 `SemaDiagnostic`；
   - Windows 本地 `regress.ts` 50/50 为**目标值（待实测）**，待合入后于用户 Windows 本机补测。
 - **台账与详情**：无需更新台账；完整记录见任务日志 [`docs/log/tasks/T-20261209-ref-0-guards-and-win-regress.md`](../log/tasks/T-20261209-ref-0-guards-and-win-regress.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收 Agent：** `claude-acceptance`（2026-12-10）
+- **报告：** [`2026-12-09_ref_0_guards_and_win_regress_acceptance.md`](../tests/2026-12-09_ref_0_guards_and_win_regress_acceptance.md)
+- **依据：**
+  - 主控实测：`regress --full` 50/50（`E16x` 3216 条 × 5 遍加 CLI 壳 16 条，差异 0），`--catalog` 一致；`impact_scan` 预测外变化 0；新种子 fuzz `847416000` / `847416001`（`--gc-fault`）健全性缺陷和审计缺陷都是 0；
+  - 验收线复测：两份 tsc 都是 0 错误；`ref0_guards_test` 27/27；`E43` 0 违规；`state_guard` 一致；`docs_audit` 0 断链；`patch_census` 单目录 60 个文件、0 重复，双目录 7 列差分都是 0；`E37` 的 `scanState()` 输出与基线逐字节一致；
+  - 撤回变异 11 刀：10 刀转红或被精准检出（包括 `emit_expr.ts` 注入后报 `W +1`），1 刀是等价变异（去掉 `dict.fromkeys` 后，`census()` 的 dict 仍会自动去重）；
+  - 架构图纸 7 处更正，逐条对照 `registry.gen.ts` 和源码核实属实。
+- **修法性质：** 4 项根本修复，图纸是一次性更正；没有补丁或临时措施。
+- **台账与提案：** 交接单没有点名，本单不需要收尾。
+- **告知：** Windows 本机 50/50 仍是目标值（待实测），合入后需要用户在本机补测；`E12`、`E31`、`E38`、`E49` 的自测锁只检查源码文本，没有在 Windows 上实际执行；`patch_census` 单目录绝对基线已上调到 60 个文件的口径。
