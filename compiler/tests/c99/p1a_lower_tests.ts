@@ -29,9 +29,16 @@ import { checkFile, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import type { FnDecl, ModuleFile, TypeExpr } from "../../src/core/ast.ts";
 import {
   buildConstIntIndex,
+  evalBuiltinIntConst,
+  evalConstIntBinary,
+  evalConstIntCast,
+  evalConstIntExpr,
+  evalConstIntUnary,
+  makeEvalConstInt,
+} from "../../src/sema/const_eval.ts";
+import {
   canonicalTypeParts,
   evalLayout,
-  makeEvalConstInt,
   type TypeQueryContext,
 } from "../../src/sema/type_id.ts";
 
@@ -718,7 +725,15 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       const ciIdx = buildConstIntIndex([ovFile]);
       const mkEval = (pb: 4 | 8) => {
         const q: TypeQueryContext = { targetPtrBytes: pb, structs: new Map(), enums: new Map(), errors: new Map() };
-        return makeEvalConstInt(ciIdx, () => q);
+        return makeEvalConstInt(
+          ciIdx,
+          (tq) => {
+            if (tq.op !== "sizeof" && tq.op !== "alignof") return null;
+            const l = evalLayout(tq.targetType, q);
+            return l !== null ? { kind: "int", v: BigInt(tq.op === "sizeof" ? l.size : l.align), ty: "usize" } : null;
+          },
+          () => pb,
+        );
       };
       const eval64 = mkEval(8);
       const eval32 = mkEval(4);
@@ -729,6 +744,213 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       assert.equal(eval64({ kind: "FieldExpr", target: { kind: "IdentExpr", name: "i8", span: sp }, name: "MAX", span: sp }), 127);
       assert.equal(eval64({ kind: "FieldExpr", target: { kind: "IdentExpr", name: "isize", span: sp }, name: "BITS", span: sp }), 64);
       assert.equal(eval32({ kind: "FieldExpr", target: { kind: "IdentExpr", name: "isize", span: sp }, name: "BITS", span: sp }), 32);
+    });
+
+    test("Ref-1d（D412）：中立层 sema/const_eval.ts 32/64 位边界、位宽截断、歧义裸名失败关闭与防环", () => {
+      const sp = { file: "synthetic.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+      // 1. 32/64 位 isize / usize 边界与移位
+      assert.equal(evalBuiltinIntConst("isize", "MAX", 4)?.v, 2147483647n);
+      assert.equal(evalBuiltinIntConst("isize", "MIN", 4)?.v, -2147483648n);
+      assert.equal(evalBuiltinIntConst("usize", "MAX", 4)?.v, 4294967295n);
+      assert.equal(evalBuiltinIntConst("isize", "BITS", 4)?.v, 32n);
+      assert.equal(evalBuiltinIntConst("isize", "BITS", 8)?.v, 64n);
+      assert.equal(evalBuiltinIntConst("f32", "BITS", 8)?.v, 32n);
+      assert.equal(evalBuiltinIntConst("f64", "BITS", 8)?.v, 64n);
+      assert.equal(evalBuiltinIntConst("char", "BITS", 8)?.v, 32n);
+      assert.equal(evalBuiltinIntConst("f32", "MIN", 8), null, "浮点常量 f32.MIN 不可误算为整型");
+
+      const oneIsize = { kind: "int", v: 1n, ty: "isize" } as const;
+      const sh32 = { kind: "int", v: 32n, ty: null } as const;
+      const sh64 = { kind: "int", v: 64n, ty: null } as const;
+      const s32Fail = evalConstIntBinary("<<", oneIsize, sh32, "isize", sp, 4);
+      assert.equal(s32Fail.kind, "err");
+      if (s32Fail.kind === "err") assert.equal(s32Fail.errKind, "shift_out_of_range");
+      const s64Ok = evalConstIntBinary("<<", oneIsize, sh32, "isize", sp, 8);
+      assert.equal(s64Ok.kind, "int");
+      if (s64Ok.kind === "int") assert.equal(s64Ok.v, 1n << 32n);
+      const s64Fail = evalConstIntBinary("<<", oneIsize, sh64, "isize", sp, 8);
+      assert.equal(s64Fail.kind, "err");
+
+      // 32 位 isize.MAX + 1 溢出 & isize.MIN % -1 溢出
+      const ov32 = evalConstIntBinary("+", { kind: "int", v: 2147483647n, ty: "isize" }, oneIsize, "isize", sp, 4);
+      assert.equal(ov32.kind, "err");
+      if (ov32.kind === "err") assert.equal(ov32.errKind, "overflow");
+      const modMin32 = evalConstIntBinary("%", { kind: "int", v: -2147483648n, ty: "isize" }, { kind: "int", v: -1n, ty: null }, "isize", sp, 4);
+      assert.equal(modMin32.kind, "err");
+      if (modMin32.kind === "err") assert.equal(modMin32.errKind, "mod_min_neg1");
+
+      // ~0 位宽截断与 .as<u8>() 截断
+      const invU8 = evalConstIntUnary("~", { kind: "int", v: 0n, ty: "u8" }, "u8", sp, 8);
+      assert.equal(invU8.kind, "int");
+      if (invU8.kind === "int") assert.equal(invU8.v, 255n);
+      const invI8 = evalConstIntUnary("~", { kind: "int", v: 0n, ty: "i8" }, "i8", sp, 8);
+      assert.equal(invI8.kind, "int");
+      if (invI8.kind === "int") assert.equal(invI8.v, -1n);
+      assert.equal(evalConstIntCast(256n, "u8", 8).v, 0n);
+      assert.equal(evalConstIntCast(255n, "i8", 8).v, -1n);
+
+      // 2. 多模块同名 const K 歧义裸名失败关闭 + StructDecl 成员 const + 循环依赖检测
+      const modA: ModuleFile = {
+        kind: "ModuleFile",
+        module: { kind: "ModuleDecl", path: ["case", "a"], span: sp },
+        items: [
+          {
+            kind: "ConstDecl",
+            attrs: [],
+            vis: "pub",
+            name: "K",
+            type: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: sp },
+            value: { kind: "LiteralExpr", litKind: "int", value: "3", span: sp },
+            span: sp,
+          },
+          {
+            kind: "StructDecl",
+            attrs: [],
+            vis: "pub",
+            name: "Boxed",
+            typeParams: [],
+            members: [
+              {
+                kind: "ConstDecl",
+                attrs: [],
+                vis: "pub",
+                name: "N",
+                type: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: sp },
+                value: { kind: "LiteralExpr", litKind: "int", value: "4", span: sp },
+                span: sp,
+              },
+            ],
+            span: sp,
+          },
+        ],
+        span: sp,
+      };
+      const modRoot: ModuleFile = {
+        kind: "ModuleFile",
+        module: { kind: "ModuleDecl", path: ["case"], span: sp },
+        items: [
+          {
+            kind: "ConstDecl",
+            attrs: [],
+            vis: null,
+            name: "K",
+            type: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: sp },
+            value: { kind: "LiteralExpr", litKind: "int", value: "5", span: sp },
+            span: sp,
+          },
+          {
+            kind: "ConstDecl",
+            attrs: [],
+            vis: null,
+            name: "CYC_A",
+            type: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: sp },
+            value: { kind: "IdentExpr", name: "CYC_B", declKey: "case:CYC_B", span: sp },
+            span: sp,
+          },
+          {
+            kind: "ConstDecl",
+            attrs: [],
+            vis: null,
+            name: "CYC_B",
+            type: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: sp },
+            value: { kind: "IdentExpr", name: "CYC_A", declKey: "case:CYC_A", span: sp },
+            span: sp,
+          },
+        ],
+        span: sp,
+      };
+      const idx = buildConstIntIndex([modRoot, modA]);
+      const ev = makeEvalConstInt(idx, () => null, () => 8);
+      assert.equal(ev({ kind: "IdentExpr", name: "K", declKey: "case.a:K", span: sp }), 3);
+      assert.equal(ev({ kind: "IdentExpr", name: "K", declKey: "case:K", span: sp }), 5);
+      assert.equal(ev({ kind: "IdentExpr", name: "K", span: sp }), null, "多模块同名 const K 缺 declKey 时必须失败关闭，绝不静默串台");
+      assert.equal(ev({ kind: "IdentExpr", name: "K", declKey: "case.missing:K", span: sp }), null, "已带 declKey 缺失时绝不回退裸名");
+      assert.equal(
+        ev({ kind: "FieldExpr", target: { kind: "IdentExpr", name: "Boxed", declKey: "case.a:Boxed", span: sp }, name: "N", span: sp }),
+        4,
+        "StructDecl 成员 const 必须入索引",
+      );
+      const cycRes = evalConstIntExpr(
+        { kind: "IdentExpr", name: "CYC_A", declKey: "case:CYC_A", span: sp },
+        {
+          targetPtrBytes: 8,
+          lookupTopConst: (dk) => {
+            if (dk === undefined) return null;
+            const d = idx.topConstsByKey.get(dk);
+            return d !== undefined ? { cycleKey: `const:${dk}`, decl: d } : null;
+          },
+        },
+        null,
+      );
+      assert.equal(cycRes.kind, "err");
+      if (cycRes.kind === "err") assert.equal(cycRes.errKind, "cycle");
+    });
+
+    test("Ref-1d（D419）：同包多模块同名顶层 const K、跨模块限定 a.K、关联常量与三端（check/jrt/C99）一致执行", () => {
+      const dir = mkdtempSync(join(rootTmp, "ref1d_d419_"));
+      writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "case"\n', "utf8");
+      writeFileSync(
+        join(dir, "b.jn"),
+        [
+          "module case.b",
+          "pub struct Base { pub v: i64 }",
+          "impl Base {",
+          "  pub const STEP: i64 = 4",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "a.jn"),
+        [
+          "module case.a",
+          "import case.b",
+          "pub const K: i64 = 3",
+          "pub struct Lim { pub x: i64 }",
+          "impl Lim {",
+          "  pub const A: i64 = K * 2",
+          "  pub const C: i64 = b.Base.STEP + K",
+          "}",
+          "pub struct Boxed {",
+          "  pub const N: i64 = K + 1",
+          "  pub v: i64",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const entry = join(dir, "case.jn");
+      writeFileSync(
+        entry,
+        [
+          "module case",
+          "import case.a",
+          "import case.a.{Lim, Boxed}",
+          "const K: i64 = 5",
+          "struct Gn<const N: i64> { d: [N]u8 }",
+          "struct Lim2 { x: i64 }",
+          "impl Lim2 {",
+          "  pub const A: i64 = K + 2",
+          "  pub const B: i64 = a.K + K",
+          "}",
+          "pub fn main() -> i64 {",
+          "  val arr_k: [K]u8 = [K]u8 { fill: 0 }",
+          "  val arr_ak: [a.K]u8 = [a.K]u8 { fill: 0 }",
+          "  val s1: usize = sizeof<Gn<Lim.A>>()",
+          "  val s2: usize = sizeof<Gn<Lim.C>>()",
+          "  val s3: usize = sizeof<Gn<Lim2.A>>()",
+          "  val s4: usize = sizeof<Gn<Lim2.B>>()",
+          "  val s5: usize = sizeof<Gn<Boxed.N>>()",
+          "  val tid_ok: i64 = if typeid<Gn<Lim.A>>() == typeid<Gn<6>>() && typeid<Gn<Lim2.B>>() == typeid<Gn<8>>() { 1 } else { 0 }",
+          "  return K + a.K + Lim.A + Lim.C + Lim2.A + Lim2.B + Boxed.N + arr_k.len().as<i64>() + arr_ak.len().as<i64>() + s1.as<i64>() + s2.as<i64>() + s3.as<i64>() + s4.as<i64>() + s5.as<i64>() + tid_ok",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      // 5 + 3 + 6 + 7 + 7 + 8 + 4 + 5 + 3 + 6 + 7 + 7 + 8 + 4 + 1 = 81
+      assertDualPassInt(dir, sharedCache, entry, "main", 81, sanFlags);
     });
 
     // ------------------------------------------------------------------------

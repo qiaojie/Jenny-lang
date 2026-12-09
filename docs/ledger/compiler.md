@@ -108,14 +108,14 @@
 | [**D408**](#d408) | `impl Trait for 别名`（`type A = S; impl Eq for A { pub fn eq(self, o: S) -> bool }`）方法形参写展开后的真实类型 `S` 时误报 `E0511`“未满足 trait 方法 `eq`（缺失或签名不符）”；形参写 `A` 则通过；`type T = String; impl Eq for T { fn eq(self, o: String) }` 因此在 `E0513` 之外叠报 `E0511` | `T-20261208-pre-c99-3-red-majors` 独立验收留出探针 `d396/n06_string_trait_builtin.jn`、`baseline/x02_trait_impl_alias_sig_e0511.jn`（[`2026-12-07_pre_c99_3_red_majors_acceptance.md`](../tests/2026-12-07_pre_c99_3_red_majors_acceptance.md)），merge-base `484c2a53` 基线 1:1 复现 | decl_check trait impl 方法签名比对（`Self` 与别名展开） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；`D396` 只覆盖固有 `impl`，trait `impl` 签名比对未展开别名） |
 | [**D410**](#d410) | arena 切片 `s.get()?` 派生视图经区间下标（`s.get()?[0..2]`）或视图返回调用（`head(s.get()?)`）落入局部绑定后，`jrt` 在语句末释放读守卫、C99 保持到作用域末，同一程序两后端结果不同（`get_mut()` 一侧成功、一侧 `ArenaError.Borrowed`）；哪一侧符合规范待定 | `T-20261208-c99-p0-safety` 验收 | 规范 + backend/js + c99/emit_domains | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前判定） |
 | [**D411**](#d411) | C99 后端：内层块里给外层声明的视图变量重绑 arena 视图（`var v: []i64 = s2.get()?` 后在 `if` 块内 `v = s1.get()?`，或 `v = if c { s1.get()? } else { … }`）时，读守卫在内层块出口就释放，外层 `v` 仍存活时 `s1.get_mut()` 成功；`jrt` 返回 `ArenaError.Borrowed`（C99 运行期借用检查漏报） | `T-20261208-c99-p0-safety` 复核验收 | c99/emit_stmt（赋值守卫按赋值所在作用域而非目标绑定作用域） | 🔴 Major | 已验收 | `T-20261208-c99-p1b-codegen`（`var` 视图声明层三步覆写 `arenaGuardSlots` 根本解决，自检通过待独立验收） |
-| [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 开放 | 待排期（M0.2.3 后统一收敛） |
+| [**D412**](#d412) | 编译期整型常量求值存在三份平行实现（`verify/decl_check/ctfe.ts` 整型子集、`backend/js/gen.ts#evalConstExpr` 与中立层 `sema/type_id.ts#evalConstInt`），后续须收敛至中立层单一真值源 | `T-20261208-c99-p1a-lower` 第 0 步核对（R2） | sema/const_eval.ts + sema/type_id.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts | ⚪ 结构债 | 已修，待独立验收 | `v0.3` **`Ref-1d`**（`T-20261209-ref-1d-d412-d419-const-eval` 已修，待独立验收） |
 | [**D413**](#d413) | 规范与编译器不一致：`R03 §2.2` 仅禁止裸 `dyn Trait` 作 `sizeof`/`alignof` 目标，但 `verify` 侧 `evalLayout` 对含栈 `dyn` 视图字段的聚合类型（如 `struct Pair { d: dyn Show }`）求 `sizeof<Pair>()` 亦返回 `null` 报 `E0340` | `T-20261208-c99-p1a-lower` 第 0 步核对（R4） | 规范（R03 §2.2）+ sema/type_id.ts + verify/decl_check/check.ts | ⚪ 议题 | 已验收 | `v0.3` **`Ref-1b`**（`T-20261209-ref-1b-d413-t20-agg-dyn-layout` 已修，待独立验收） |
 | [**D414**](#d414) | `verify` 与 `jrt` 尚未接入中立层具体关联类型投影归约器：`sizeof<Holder.Item>()` / `alignof<Holder.Item>()` 在基线经 `verify` 后被 `jrt` 静默退化到宿主 `Holder` 布局（如 `u8` 错算为 `24`），`typeid<Holder.Item>()` 已被 `E0344` 拒绝；按 Q1 选项 A 先在 `sema/type_id.ts` `evalLayout` 保留失败关闭守卫（`T21`），使 `verify` 对 `sizeof`/`alignof<具体投影>()` 临时报 `E0340`，待后续专单接入投影归约后放行 | `T-20261208-c99-p1a-lower` 第 0 步核对（R1⑤ / 决策单 Q1 选项 A） | verify/decl_check/decl_index.ts + backend/js/gen.ts + sema/type_id.ts | 🟡 Minor | 已排单 | `v0.3` **`Std-Found-2a`**（用户 2026-12-09 拍板 `REF-Q2 = B`：与 `D421` 同单接入 `sema/type_subst.ts` 关联投影归约器并退役 `T21`） |
 | [**D415**](#d415) | 多段模块限定路径调用跨模块泛型自由函数（如 `import std.cmp` 后 `std.cmp.min(10, 20)`，或同包 `import foo.bar` 后 `foo.bar.id(42)`）`jenny check` 零诊断放行，`jrt` 失败关闭报 `unrunnable`“泛型函数 `<name>` 缺检查器实例化注解”；短模块名 `cmp.min` / `bar.id` 与成员导入 `min` 均正常（`std.mem` 因 `gen.ts` 特判未暴露） | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | decl_check / backend/js/gen.ts 多段模块限定路径泛型函数调用实例化注解 | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；Wave 1A 跨模块全路径调用标准库泛型函数前建议修复） |
 | [**D416**](#d416) | `.jni` 文件在 `jenny_decl` 中 `import <mod>`（如 `import std.cmp` / `import foo.cmp`）且在 `jenny_test` 中声明辅助 `struct` 时，`jenny check` 零诊断放行，`jrt` 执行 `jenny_test` 内模块限定构造/调用（`cmp.Reverse<i64> { ... }`、`cmp.min(...)`）失败关闭报 `unrunnable`“未知的记录变体”/“缺检查器实例化注解”；无 `struct` 或改用成员导入 `import std.cmp.{...}` 正常 | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | backend/js/gen.ts（`.jni` `jenny_test` 含 `struct` 时的模块导入上下文合并） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性） |
 | [**D417**](#d417) | 经泛型类型别名作路径头调用关联函数（如 `pub type MyWrap<T> = Wrap<T>; val w: MyWrap<i64> = MyWrap.default()`）检查器保守报 `E0348_TYPE_NOT_PROVABLE`“关联调用宿主：类型在本位置推不出（检查器能力缺口）”；经原类型名 `Wrap.default()` 正常 | `T-20261208-std-pilot-cmp` 独立验收留出探针（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)），merge-base `7c404899` 基线副本 1:1 复现 | decl_check 泛型类型别名关联调用宿主展开 | ⚪ 能力缺口 | 开放 | 待排期（基线既有、检查器保守误拒、非健全性） |
 | [**D418**](#d418) | `jrt` 不执行结构体 `invariant` 运行期断言：`R05 §2.2` 要求 Debug 构建在“构造完成时与任何 `pub fn` 调用前后”织入断言、违例报 `CONTRACT_VIOLATION`，`backend/js/` 全无 `invariant` 织入，构造违反不变式的值 `jrt` 判 pass、C99 报 `CONTRACT_VIOLATION`（两后端分叉） | `T-20261208-c99-p1a-lower` 验收（探针 `H08`/`H08b`） | backend/js（契约织入） | 🟡 Minor | 开放 | 待排期（C99-3 全量差分前） |
-| [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | verify/decl_check/ctfe.ts（同名异源常量解析） | 🟡 Minor | 开放 | 待排期（可并入 `D412` 常量求值收敛单） |
+| [**D419**](#d419) | 同一包两个模块各自声明同名顶层 `const K`，且两边都有 `impl` 关联常量初始值引用本模块 `K` 时，`verify` 对其中一侧误报 `E0344_NON_CONST_EXPR`（误拒） | `T-20261208-c99-p1a-lower` 验收（探针 `H05e`） | resolve/resolver.ts + verify/decl_check/ctfe.ts + backend/js/gen.ts + backend/c99/emit_expr.ts（同名异源常量解析） | 🟡 Minor | 已修，待独立验收 | `v0.3` **`Ref-1d`**（`T-20261209-ref-1d-d412-d419-const-eval` 已修，待独立验收） |
 | [**D420**](#d420) | 多态递归泛型结构体（`struct P<T: Boxable> { a: heap? P<(T, T)>, v: T }`）检查耗时约 15～18 秒，字段增至 3 个递归分支时 `jenny check` 超 120 秒不终止；C99 后端单字段即超 120 秒不终止（基线同样） | `T-20261208-c99-p1a-lower` 验收（探针 `H01`/`H01b`/`H01c`） | verify（实例化展开）+ backend/lower/mono.ts（单态化无多态递归上限） | 🟡 Minor | 开放 | 待排期（与 `D302` 多态递归定界同批） |
 | [**D421**](#d421) | 泛型函数内将 Trait 关联类型投影值（如 `T.Unsigned`，其中 `type Unsigned: UnsignedInt`）传入受类型集约束的泛型函数（如 `gcd_u<U: UnsignedInt>(a.to_uabs(), b.to_uabs())`）时，`jenny check` 零诊断通过，`jrt` 失败关闭报 `unrunnable`（把投影末段名 `"Unsigned"` 直接当字典类型名而非解析后的具体类型字典） | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估实测（`develop` @ `c6348346`，`ledger_seq.ts alloc D 1` 领号） | backend/js/gen.ts 关联类型投影 `T.Assoc` 传入类型集函数字典生成 | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭、非健全性；与 [`G-60`](./spec_gap_ledger.md#g-60) 协同） |
 | [**D422**](#d422) | 前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型（如 `i64`）出现在 `T ! E` 错误通道或 `raise 1` 中，导致非法写法零诊断漏过（原 `E0313-P5.jn` 暴露，按 `REM-Q2 ①` 已先勘误语料） | `T-20261208-c99-p1b-codegen`（`REM-Q2 ①`，`ledger_seq.ts alloc` 领号） | verify/decl_check（错误通道类型与 `raise` 操作数校验） | 🟡 Minor | 开放 | 待排期（另单择定诊断码并在 `verify/decl_check/` 补齐拦截） |
@@ -1443,6 +1443,7 @@
 - **修法 / 关闭条件**：在允许触碰 `verify/` 与 `backend/js/` 的重构单中，将 `backend/js/gen.ts#evalConstExpr` 整体替换为复用中立层求值器，并将 `verify/decl_check/ctfe.ts` 的整型算术/位运算/移位/内建整型常量求值子集收敛至中立层唯一实现（保留 `ctfe.ts` 诊断发射与浮/字/串/布尔扩展）；回归与 `impact_scan` 零差异后关闭
 - **状态轨迹**：
   - 开放（⚪ 结构债，2026-12-08 `agy-code` 随 `T-20261208-c99-p1a-lower` 第 0 步登记）
+  - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261209-ref-1d-d412-d419-const-eval` 新建中立层单一真值源 `compiler/src/sema/const_eval.ts` 并纳入 `E43` 双向守卫与反 `sema/type_id.ts` 单向 DAG 守卫；收敛范围：整型元数据/溢出/位宽截断/内建标量整型与 `.BITS`/一元 `-`/`~`/二元算术位运算移位/整型 `.as<T>()` 运算原语及递归整型求值器统一至 `sema/const_eval.ts`，`sema/type_id.ts`、`backend/c99/context.ts` 与 `backend/js/gen.ts#evalConstExpr` 全数改调该中立层入口且零转发壳，`verify/decl_check/ctfe.ts` 委托第 1 层整型原语并保留非整型扩展与 `E0342`/`E0344` 诊断发射遍历）
 
 ### D413
 
@@ -1525,6 +1526,7 @@
 - **修法 / 关闭条件**：`jrt` 在结构体构造完成处（及 `pub fn` 入口 / 出口）织入 `invariant` 断言并报 `CONTRACT_VIOLATION`，与 C99 对拍一致后关闭；`jrt` 作抽象机预言机，修前 C99-3 全量差分须把此类分叉列为已知差异
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+  - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261209-ref-1d-d412-d419-const-eval` 根治 `resolve/resolver.ts:959-962` 对 `ImplDecl` 成员 `ConstDecl` 漏走 `walkExpr` 的第一根因，同步收口 `backend/js/gen.ts:4466,5387`、`backend/c99/emit_expr.ts:1134,2084`、`verify/decl_check/decl_rules.ts:976-981`、`bounds.ts:936`、`ctfe.ts:177` 裸名查表与跨模块限定 `a.K` 消费断口，`h05e/case.jn` 与新增多模块语料 `E0344-P2` 及 `p1a_lower_tests` 双后端执行锁在 `check`/`jrt`/C99 三端均通过）
 
 ### D419
 
@@ -1538,6 +1540,7 @@
 - **修法 / 关闭条件**：关联常量初始值中的标识符按 `declKey` 而非裸名解析（可并入 `D412` 常量求值器收敛）；补同名异源正例语料后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+  - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261209-ref-1d-d412-d419-const-eval` 根治 `resolve/resolver.ts:959-962` 对 `ImplDecl` 成员 `ConstDecl` 漏走 `walkExpr` 的第一根因，同步收口 `backend/js/gen.ts:4466,5387`、`backend/c99/emit_expr.ts:1134,2084`、`verify/decl_check/decl_rules.ts:976-981`、`bounds.ts:936`、`ctfe.ts:177` 裸名查表与跨模块限定 `a.K` 消费断口，`h05e/case.jn` 与新增多模块语料 `E0344-P2` 及 `p1a_lower_tests` 双后端执行锁在 `check`/`jrt`/C99 三端均通过）
 
 ### D420
 
@@ -1551,6 +1554,7 @@
 - **修法 / 关闭条件**：规范先定界多态递归（与 `D302` 同批），检查器与单态化按定界报诊断或设硬上限失败关闭；加入 `E38` 检查耗时守卫探针后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `claude-acceptance` 随 `T-20261208-c99-p1a-lower` 验收登记；基线既有，非本单引入）
+  - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261209-ref-1d-d412-d419-const-eval` 根治 `resolve/resolver.ts:959-962` 对 `ImplDecl` 成员 `ConstDecl` 漏走 `walkExpr` 的第一根因，同步收口 `backend/js/gen.ts:4466,5387`、`backend/c99/emit_expr.ts:1134,2084`、`verify/decl_check/decl_rules.ts:976-981`、`bounds.ts:936`、`ctfe.ts:177` 裸名查表与跨模块限定 `a.K` 消费断口，`h05e/case.jn` 与新增多模块语料 `E0344-P2` 及 `p1a_lower_tests` 双后端执行锁在 `check`/`jrt`/C99 三端均通过）
 
 ### D421
 

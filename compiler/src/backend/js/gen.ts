@@ -78,6 +78,7 @@ import {
 import { createArenaElidePolicy } from "./arena_elide.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
+import { constIntToSafeNumber, evalConstIntExpr, intScalarOfType, type ConstIntEvalEnv } from "../../sema/const_eval.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import { expandAliasWithMap, resolveImplTargetType } from "../../sema/type_subst.ts";
@@ -1566,137 +1567,67 @@ export class JsGen {
       resolveType: (t) => this.resolveTypeFull(t),
       evalConstInt: (e) => {
         const v = this.evalConstExpr(e);
-        return v !== null ? Number(v) : null;
+        return v !== null ? constIntToSafeNumber(v) : null;
       },
     };
   }
 
-  private evalConstExpr(e: Expr, seen = new Set<string>()): bigint | null {
-    switch (e.kind) {
-      case "LiteralExpr":
-        if (e.litKind === "int") {
-          try {
-            return BigInt(e.value.replaceAll("_", ""));
-          } catch {
-            return null;
-          }
+  /** 委托中立层单一真值源 sema/const_eval.ts#evalConstIntExpr（关闭 D412） */
+  private constEvalEnv(): ConstIntEvalEnv {
+    return {
+      targetPtrBytes: 8,
+      lookupTopConst: (declKey, bareName) => {
+        if (declKey !== undefined) {
+          const ukey = unameOfKey(declKey);
+          const c = this.consts.get(ukey);
+          return c !== undefined ? { cycleKey: `const:${declKey}`, decl: c.decl } : null;
         }
-        return null;
-      case "IdentExpr": {
-        const key = identName(e);
-        const c = this.consts.get(key) ?? this.consts.get(e.name);
-        if (c === undefined || seen.has(key)) return null;
-        seen.add(key);
-        try {
-          return this.evalConstExpr(c.decl.value, seen);
-        } finally {
-          seen.delete(key);
-        }
-      }
-      case "FieldExpr": {
-        if (e.declKey !== undefined) {
-          const key = unameOfKey(e.declKey);
-          const c = this.consts.get(key);
-          if (c !== undefined && !seen.has(key)) {
-            seen.add(key);
-            try {
-              return this.evalConstExpr(c.decl.value, seen);
-            } finally {
-              seen.delete(key);
-            }
-          }
-        }
-        const so = this.staticOwnerOf(e.target);
+        const c = this.consts.get(bareName);
+        return c !== undefined ? { cycleKey: `const:${bareName}`, decl: c.decl } : null;
+      },
+      resolveHostName: (target) => {
+        const so = this.staticOwnerOf(target);
+        return so !== null ? so.owner : null;
+      },
+      lookupAssocConst: (target, memberName) => {
+        const so = this.staticOwnerOf(target);
         if (so === null) return null;
         const owner = so.owner;
-        const rawName = so.raw;
-        const key = `${owner}.${e.name}`;
-        const c = this.consts.get(key) ?? this.consts.get(`${rawName}.${e.name}`);
-        if (c !== undefined && !seen.has(key)) {
-          seen.add(key);
-          try {
-            return this.evalConstExpr(c.decl.value, seen);
-          } finally {
-            seen.delete(key);
-          }
-        }
+        const key = `${owner}.${memberName}`;
+        const c = this.consts.get(key) ?? this.consts.get(`${so.raw}.${memberName}`);
+        if (c !== undefined) return { cycleKey: `assoc:${key}`, decl: c.decl };
         // 台账 D217：用户类型固有 impl 上的关联常量（如 impl Lim { pub const A: i64 = 6 }）登记在 implConstList，按唯一属主名求值
-        if (!seen.has(key)) {
-          const ic = this.implConstList.find(
-            (x) =>
-              x.impl.forType === null &&
-              x.impl.typeParams.length === 0 &&
-              (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
-              implOwner(x.impl, this.rawTypeAliases) === owner &&
-              x.decl.name === e.name,
-          );
-          if (ic !== undefined) {
-            seen.add(key);
-            try {
-              return this.evalConstExpr(ic.decl.value, seen);
-            } finally {
-              seen.delete(key);
-            }
-          }
-        }
-        if (SCALARS.has(owner)) {
-          const bitsMap: Record<string, bigint> = {
-            i8: 8n, u8: 8n, i16: 16n, u16: 16n, i32: 32n, u32: 32n, f32: 32n, char: 32n,
-            i64: 64n, u64: 64n, isize: 64n, usize: 64n, f64: 64n,
-          };
-          const bits = bitsMap[owner];
-          if (bits === undefined) return null;
-          if (e.name === "BITS") return bits;
-          const signed = owner.startsWith("i");
-          if (e.name === "MIN") return signed ? -(1n << (bits - 1n)) : 0n;
-          if (e.name === "MAX") return signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n;
-        }
-        return null;
-      }
-      case "TypeQueryExpr": {
+        const ic = this.implConstList.find(
+          (x) =>
+            x.impl.forType === null &&
+            x.impl.typeParams.length === 0 &&
+            (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
+            implOwner(x.impl, this.rawTypeAliases) === owner &&
+            x.decl.name === memberName,
+        );
+        return ic !== undefined ? { cycleKey: `assoc:${key}`, decl: ic.decl } : null;
+      },
+      resolveIntType: (t) => intScalarOfType(this.resolveTypeFull(t)),
+      evalTypeQuery: (tq) => {
         const qCtx = this.queryCtx();
-        if (e.op === "typeid") {
+        if (tq.op === "typeid") {
           try {
-            return evalTypeId(e.targetType, qCtx).id;
+            return { kind: "int", v: evalTypeId(tq.targetType, qCtx).id, ty: "u64" };
           } catch (err) {
             if (err instanceof UnresolvedConstArgError) return null;
             throw err;
           }
         }
-        const layout = evalLayout(e.targetType, qCtx);
+        const layout = evalLayout(tq.targetType, qCtx);
         if (layout === null) return null;
-        return e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
-      }
-      case "CastExpr":
-        return !e.checked ? this.evalConstExpr(e.target, seen) : null;
-      case "UnaryExpr": {
-        const v = this.evalConstExpr(e.operand, seen);
-        if (v === null) return null;
-        if (e.op === "-") return -v;
-        if (e.op === "~") return ~v;
-        return null;
-      }
-      case "BinaryExpr": {
-        const l = this.evalConstExpr(e.left, seen);
-        const r = this.evalConstExpr(e.right, seen);
-        if (l === null || r === null) return null;
-        switch (e.op) {
-          case "+": return l + r;
-          case "-": return l - r;
-          case "*": return l * r;
-          case "/": return r === 0n ? null : l / r;
-          case "%": return r === 0n ? null : l % r;
-          case "<<": return r < 0n || r >= 64n ? null : l << r;
-          case ">>": return r < 0n || r >= 64n ? null : l >> r;
-          case "&": return l & r;
-          case "|": return l | r;
-          case "^": return l ^ r;
-          default: return null;
-        }
-      }
-      default:
-        return null;
-    }
+        return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+      },
+    };
+  }
+
+  private evalConstExpr(e: Expr): bigint | null {
+    const res = evalConstIntExpr(e, this.constEvalEnv(), null);
+    return res.kind === "int" ? res.v : null;
   }
 
   /** impl 常量发射体：泛型 impl 的常量按 __td 前导取字典（`impl<T> W<T> { const K = sizeof<T>() }`） */
@@ -4463,7 +4394,7 @@ export class JsGen {
       case "IdentExpr": {
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
-        const k = this.consts.get(e.name);
+        const k = e.declKey !== undefined ? this.consts.get(unameOfKey(e.declKey)) : this.consts.get(e.name);
         if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
         const f = this.fns.get(e.name);
         if (f !== undefined) {
@@ -5383,9 +5314,14 @@ export class JsGen {
 
   /** E.V（单元变体）、关联常量、标量关联常量、跨模块函数值（mod.fn）与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
-    // D341：跨模块限定函数名作一等函数值（`mod.fn` 及泛型 `mod.fn` 按作值点注解补前导）
+    // D341 + D419：跨模块限定函数名作一等函数值（`mod.fn`）与跨模块限定顶层常量（`mod.K`）均按 declKey 查唯一名
     if (e.declKey !== undefined) {
-      const f = this.fns.get(unameOfKey(e.declKey));
+      const ukey = unameOfKey(e.declKey);
+      const kc = this.consts.get(ukey);
+      if (kc !== undefined) {
+        return { code: this.tmp(`rt.copy(${kc.js}())`), isPlace: false };
+      }
+      const f = this.fns.get(ukey);
       if (f !== undefined) {
         const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
         if (tps.length > 0) {

@@ -34,14 +34,13 @@ import {
   type DropEffEnv,
 } from "../../sema/drop_eff.ts";
 import { baseIndex, isBuiltinDeferredHost, type PredIndex } from "../../sema/predicates.ts";
+import { buildConstIntIndex, makeEvalConstInt } from "../../sema/const_eval.ts";
 import {
-  buildConstIntIndex,
   canonicalTypeParts,
   computeTypeId64,
   evalLayout,
   evalTypeId,
   hashModKey,
-  makeEvalConstInt,
   type TypeQueryContext,
 } from "../../sema/type_id.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
@@ -773,10 +772,16 @@ export class C99CodegenCtx {
     const projTraitLookup = makeProjTraitLookup(this.traits, boundAliasCtx);
     this.projTraitLookup = projTraitLookup;
     const assocIndex = buildAssocTypeIndex(allFilesForIndex, this.typeAliases);
-    const constIntIndex = buildConstIntIndex(allFilesForIndex, this.typeAliases);
+    const constIntIndex = buildConstIntIndex(allFilesForIndex, this.typeAliases, this.headKey);
     const evalConstInt = makeEvalConstInt(
       constIntIndex,
-      () => this.query,
+      (tq) => {
+        if (tq.op !== "sizeof" && tq.op !== "alignof") return null;
+        const layout = evalLayout(tq.targetType, this.query);
+        if (layout === null) return null;
+        return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+      },
+      () => this.ptrBytes,
       () => {
         const top = this.substOverrideStack[this.substOverrideStack.length - 1];
         return top !== undefined ? top.typeEnv : this.activeFn?.typeEnv;

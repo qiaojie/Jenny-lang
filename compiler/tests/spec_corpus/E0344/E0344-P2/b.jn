@@ -1,0 +1,7 @@
+module case.b
+
+pub struct Base { pub v: i64 }
+
+impl Base {
+  pub const STEP: i64 = 4
+}

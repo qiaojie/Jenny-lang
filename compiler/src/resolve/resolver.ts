@@ -958,7 +958,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkType(inner, d.forType);
         for (const m of d.members) {
           if (m.kind === "FnDecl") walkFn(inner, m);
-          else walkLooseTypes(inner, m);
+          else if (m.kind === "ConstDecl") {
+            // D419 / FC-10：impl 关联常量初值与顶层/struct 常量同口径走 walkExpr，写入 DeclKey 与 declRefs
+            walkType(inner, m.type);
+            walkExpr(inner, m.value);
+          } else walkLooseTypes(inner, m);
         }
         return;
       }

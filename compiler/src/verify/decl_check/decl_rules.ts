@@ -12,7 +12,7 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
 import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
@@ -973,12 +973,12 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
   // 常量实参 `W<(2 + 2)>`）也是值位置，期望类型为 `isize` 或对应常量形参的类型。它们的取值规则（E0344 等）由常量求值
   // 判定，这里只把类型写上：常量形参取其声明类型，全局 / 关联常量取其声明类型，整数字面量与算术按 `isize`，其余按 synth
   {
-    const constTyOf = (name: string, cps: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
-      cps.get(name) ?? dc.in.idx.constDecls.get(name)?.type ?? null;
+    const constTyOf = (x: Extract<Expr, { kind: "IdentExpr" }>, cps: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
+      cps.get(x.name) ?? dc.in.idx.constDecls.get(identName(x))?.type ?? null;
     const typeConstExpr = (x: Expr, want: TypeExpr, cps: ReadonlyMap<string, TypeExpr>): void => {
       if (x.ty !== undefined) return;
       let t: TypeExpr | null = null;
-      if (x.kind === "IdentExpr") t = constTyOf(x.name, cps);
+      if (x.kind === "IdentExpr") t = constTyOf(x, cps);
       else if (x.kind === "LiteralExpr" && x.litKind === "int") t = want;
       else if (x.kind === "UnaryExpr" && x.op === "-") { typeConstExpr(x.operand, want, cps); t = x.operand.ty ?? want; }
       else if (x.kind === "BinaryExpr") {

@@ -1,0 +1,43 @@
+// case: E0344-P2
+// spec: R01 §1.4、R03 §3（关闭 D419 + D412）：同包多模块同名顶层 const K 在各自 impl 关联常量初值（K、a.K、跨模块 b.Base.STEP）与 struct 成员常量、数组长度、常量泛型实参中按 DeclKey 精确解析且三端一致求值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+import case.a.{Lim, Boxed}
+
+const K: i64 = 5
+struct Gn<const N: i64> { d: [N]u8 }
+struct Lim2 { x: i64 }
+impl Lim2 {
+  pub const A: i64 = K + 2
+  pub const B: i64 = a.K + K
+}
+
+fn good() -> i64 {
+  assert(K == 5)
+  assert(a.K == 3)
+  assert(Lim.A == 6)
+  assert(Lim.C == 7)
+  assert(Lim2.A == 7)
+  assert(Lim2.B == 8)
+  assert(Boxed.N == 4)
+  val arr_k: [K]u8 = [K]u8 { fill: 0 }
+  val arr_ak: [a.K]u8 = [a.K]u8 { fill: 0 }
+  assert(arr_k.len() == 5)
+  assert(arr_ak.len() == 3)
+  assert(sizeof<Gn<K>>() == 5)
+  assert(sizeof<Gn<a.K>>() == 3)
+  assert(sizeof<Gn<Lim.A>>() == 6)
+  assert(sizeof<Gn<Lim.C>>() == 7)
+  assert(sizeof<Gn<Lim2.A>>() == 7)
+  assert(sizeof<Gn<Lim2.B>>() == 8)
+  assert(sizeof<Gn<Boxed.N>>() == 4)
+  assert(typeid<Gn<Lim.A>>() == typeid<Gn<6>>())
+  assert(typeid<Gn<Lim2.A>>() == typeid<Gn<7>>())
+  assert(typeid<Gn<Lim2.B>>() == typeid<Gn<8>>())
+  assert(typeid<Gn<Boxed.N>>() == typeid<Gn<4>>())
+  return 1
+}

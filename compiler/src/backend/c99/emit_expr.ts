@@ -1129,9 +1129,8 @@ function emitIdentExpr(ctx: C99CodegenCtx, e: IdentExpr, expectedTy?: TypeExpr):
     return emitExpr(ctx, constParamVal.expr, exprTypeOf(ctx, e), true);
   }
 
-  // 2. 顶层 const 常量
-  const key = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
-  const cd = ctx.constDecls.get(key) ?? ctx.constDecls.get(e.name);
+  // 2. 顶层 const 常量（已带 declKey 时严格按唯一名查表，绝不回退裸名防串台）
+  const cd = e.declKey !== undefined ? ctx.constDecls.get(unameOfKey(e.declKey)) : ctx.constDecls.get(e.name);
   if (cd !== undefined) {
     return emitExpr(ctx, cd.value, cd.type, true);
   }
@@ -2081,7 +2080,7 @@ function emitFieldExpr(
   // 1. 模块限定常量 / 函数值（declKey；精确单态匹配 + 统一 TypeFn ABI 桥接，设计卡 FC-7/FC-8）
   if (e.declKey !== undefined) {
     const un = unameOfKey(e.declKey);
-    const cd = ctx.constDecls.get(un) ?? ctx.constDecls.get(e.name);
+    const cd = ctx.constDecls.get(un);
     if (cd !== undefined) return emitExpr(ctx, cd.value, cd.type, true);
     const fnDecl = ctx.fns.get(un) ?? ctx.fns.get(e.name);
     if (fnDecl !== undefined && fnDecl.body !== null) {
