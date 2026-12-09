@@ -62,3 +62,13 @@
 - **下一步：** 交验收线独立验收；通过后由用户合入 `develop`。
 - **任务日志：** [`docs/log/tasks/T-20261209-d436-gcc-const-ptr.md`](../log/tasks/T-20261209-d436-gcc-const-ptr.md)
 - **preflight：** `node tools/preflight.ts --task T-20261209-d436-gcc-const-ptr --base develop` 退出码 0：8 项通过（含第 7 项台账只追加），第 9 项跳过（未触及 `formal/`）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线与时间：** `agy-acceptance`，2026-12-09
+- **验收对象：** `T-20261209-d436-gcc-const-ptr` @ `7b5ca3d8`（merge-base `e3a6c6dc`，与最新 `develop` `ab412e72` `merge-tree` 零冲突）
+- **验收报告：** [`docs/tests/2026-12-09_d436_gcc_const_ptr_acceptance.md`](../tests/2026-12-09_d436_gcc_const_ptr_acceptance.md)
+- **实测摘要：** 导出副本 `regress --full --fast` 50/50 + `E16x` 差异 0（`E49` 14/14、`E50` 主档 clang 75/4/0/0 + GCC 常驻档通过）、`--catalog` 314/314、`tsc` 0 错、`preflight` 退出码 0（`impact_scan` 8849 文件 0 变化）；GCC 15 实测 `E48` 11/11、`E49` 14/14、`c99_diff --full --sanitize` 660/92/8/0，Clang 21 `c99_diff --full --sanitize` 660/92/8/0；五维留出探针 H01–H05 三方（`jrt` ↔ Clang ↔ GCC）精确一致；H06 独立复现 `D437` 证实 `-Werror=incompatible-pointer-types` 仅对 GCC 开启的偏差理由属实；WM1–WM3 撤回变异 3/3 精准变红。台账 `D436` 已收尾关闭（根本修复）；`emit_stmt.ts:538` 现行不可达的一处三元 `const` 拼写遗漏已记入报告“需留意事项”。可由用户合入 `develop`。
