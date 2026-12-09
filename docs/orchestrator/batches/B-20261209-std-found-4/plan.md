@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -94,6 +94,12 @@
 - **做了什么**：这一单给标准库流水线加了“冻结蓝图、只写实现”模式，大部分做得扎实：工具测试全绿，命令行和 git 提交钩子经真实入口实测也都正常。问题出在新加的“禁改任何 .jni”锁太宽，把验收线放在 docs/tests 下的探针 .jni 也算成篡改。结果是一旦验收要求返工，返工轮直接卡死停单。这和第 0 步说好的“docs/tests 原样放行”冲突，属于根因清晰的小范围修复，所以退回实施线修改并补测试，不需要你拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 24m18s · 测试耗时 26s · Token 4.86M（in 74 / out 32.3k / think 9.5k / cache 4.66M） · $2.90 · 39 轮
 - **相关产出**：提交 `4f2a17e7` · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance.md](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance.md) · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts) · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-10 02:47:58 +09:00）
+
+- **做了什么**：已完成首轮验收退回的 3 项返工修复：把冻结蓝图模式的禁改路径判定收敛成唯一一处真值函数并删去重复正则，明确豁免验收探针目录而不放松任何库蓝图与清单的零字节铁锁，同时补齐了返工端到端用例与此前漏测的两处门禁锁。提交态实测主控统一自检（50 项回归与清单一致）、验收留出探针 6 项全过、专项单测 24 项全过、真实克隆提交钩子与 3 刀返工撤回变异全部通过，现已补齐任务日志修复表与交接返工汇总，交验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m21s · 测试耗时 5m36s · Token 89.3k（in 70.3k / out 19.0k / think 4.7k / cache 8.76M） · 3 轮
+- **相关产出**：提交 `75cc1591` · [docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,14 +107,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-std-found-4-frozen-jni-orch · Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h22m（Agent 1h13m + 测试 8m24s）
-- **累计 Token 与费用**：agy 634.9k · claude 6.06M ($4.14)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h38m（Agent 1h24m + 测试 14m1s）
+- **累计 Token 与费用**：agy 724.2k · claude 6.06M ($4.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [详细流水](runs/T-20261209-std-found-4-frozen-jni-orch.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 5 项）**：
   - 按第 0 步核对放行口径，未修改 tools/orchestrator/daemon.ts，真实触点落盘在 state_machine.ts、preflight.ts 与 orchestrator.ts，全部位于 tools/ 内与并行批 B-20261209-ref-wave0 零文件冲突。
   - 已按第 0 步核对完成两项同源连带修复并配正反例：gates.ts 在 merge-base 为空时改为失败关闭报 FC-5 违规；context_packer.ts 围栏切行兼容孤立 CR 换行。
   - 验证覆盖提醒：orch_verify_and_cache_test.ts 第 5 组测试“编排会话外调 verify”，在 IMPLEMENTING 子会话内须清除 JENNY_ORCH_VERIFY_URL/TOKEN 环境变量运行（实测 38/38 全过）。
+  - F1/F2 通过导出单一真值谓词 accept_rules.ts:frozenBlueprintForbiddenReason 根本收口（删除 state_machine.ts 重复正则 FROZEN_NESTED_CHECKLIST_RE），路径穿越与绝对路径不享受 docs/tests/ 豁免，6 处门禁与钩子口径完全一致。
+  - F3 补齐了 M3（runStdPreflightGate 工作树脏改动与未追踪 .jni/Tapestry.toml 合并）与 M4（doStdImplementing 入口字节比对精确标题）两道测试锁，提交态撤回变异 M3/M4/F1 3/3 全部击杀。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md 第 2、3 条与必读清单引用 tools/orchestrator/daemon.ts 承担状态流转与拦截，实际该文件仅管后台心跳与看门狗（未按 docs/rules/agent_collaboration.md §4 自查第 10 条核对文件职责），已在设计卡触点矩阵与请验收线确认项中纠偏至 state_machine.ts 与 preflight.ts。
 <!-- ORCH:END:human_summary -->
