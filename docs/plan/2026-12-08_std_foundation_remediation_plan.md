@@ -8,7 +8,7 @@
   - 正式接管并修正 [`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)（`v4`）§4 的波次切分与执行模式；
   - 对 [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)（`v3`）追加 **`frozen_jni`（禁用自动 `DESIGNING`、仅盲写 `.jn`）** 正式生产模式；
   - 对 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v3`）确立“按底座就绪度分批人工精雕冻结 `.jni`、淘汰 `std.math` 单态后缀与过渡 `*_to_vec` 妥协接口”的演进口径；
-  - 与主线 [`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md) / [`2026-12-08_c99_3_remediation_plan.md`](./2026-12-08_c99_3_remediation_plan.md)（`C99-P1b` → `C99-3`）及 `v0.3` 入口 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) 严格错峰协同。
+  - 与主线 [`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md) / [`2026-12-08_c99_3_remediation_plan.md`](./2026-12-08_c99_3_remediation_plan.md)（`v0.2` 已满足出口条件 `33eed879`）、[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](./2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)（`v2` 定案：按 `REF-Q2 = B` 将 `D414`/`T21` 并入本计划 `Std-Found-2a`，与 `Ref-0`/`1a`/`1b`/`1d` 串行、与 `Ref-2` 并行）及 `v0.3` 入口 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) 严格错峰协同。
 
 ---
 
@@ -108,9 +108,9 @@ flowchart LR
   3. **收紧 `__jn_mem_*` 内部原语可见性（落实 `BG7` 安全前置）**：
      - 在前端解析/声明检查层将 `__jn_mem_swap` / `__jn_mem_replace` / `__jn_mem_take` 收紧为**仅 `pkgId === STD_PKG_ID`（官方 `library/std/`）允许调用**，非 `std` 包直接裸调内部 `__jn_*` 原语一律报静态诊断拒绝（全量核查 `compiler/tests/spec_corpus/` 确认无非 `std` 裸调后补正反例语料锁死）。
 
-### 3.2 `Std-Found-2a`：编译器泛型、结构体不变式与 `std.math` 类型集泛型清障单（7 项一次性根治）
+### 3.2 `Std-Found-2a`：编译器泛型、结构体不变式与 `std.math` 类型集泛型清障单（8 项一次性根治，含 `REF-Q2 = B` 并入 `D414`/`T21`）
 
-为确保裁定三（在 `std.math` 内用 `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Int>` + 扩展 Trait 彻底消灭 `_i64` 后缀）零阻碍落地，我们在制定本计划前用真实泛型探针对 `check × jrt × C99` 做了全路径预演，**除已立账的 `D415`～`D418`、`D421` 外，又提前揪出 3 处之前未登记的类型集泛型拦路虎（下表 `N1`～`N3`）**，全部并入本单一次性清零：
+为确保裁定三（在 `std.math` 内用 `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Int>` + 扩展 Trait 彻底消灭 `_i64` 后缀）零阻碍落地，我们在制定本计划前用真实泛型探针对 `check × jrt × C99` 做了全路径预演，**除已立账的 `D415`～`D418`、`D421` 外，又提前揪出 3 处之前未登记的类型集泛型拦路虎（下表 `N1`～`N3`），并按 2026-12-09 用户拍板 `REF-Q2 = B` 将同改 `sema/type_subst.ts` 关联投影归约器的 `D414`/`T21` 一并纳入本单（共 8 项）一次性清零**：
 
 | 序号 | 台账 / 代号 | 三端实测症状 | 精确根因与根本修法 |
 | :-: | :--- | :--- | :--- |
@@ -119,8 +119,9 @@ flowchart LR
 | 3 | **[`D417`](../ledger/compiler.md#d417)** | `pub type Rev<T> = Reverse<T>` 后调 `val d: Rev<i64> = Rev.default()`：**`check` 误报 `E0348`** | `verify/decl_check/` 解析关联函数路径头 `Alias.assoc()` 时先展开泛型类型别名至目标名义类型，再与期望返回类型合一推导类型实参 |
 | 4 | **[`D418`](../ledger/compiler.md#d418)** | 结构体声明 `invariant` 违例：`C99` 报 `CONTRACT_VIOLATION`、**`jrt` 静默判 `pass`（零织入）** | 在 `backend/js/` 为结构体构造完成点及 `pub fn` 入口/出口完整织入 `InvariantClause` / `InvariantBlock` 运行期断言，违例抛出 `CONTRACT_VIOLATION` 与 C99 1:1 对齐 |
 | 5 | **[`D421`](../ledger/compiler.md#d421)**<br>*(三端同修)* | 原语标量 `impl SignedMathExt for i64 { type Unsigned = u64 }` 后，在泛型体内把 `T.Unsigned` 传给 `<U: UnsignedInt>`：`check` 过、**`jrt` 报 `字典名 Unsigned 不在候选`**、**`C99` 报 `[ASSOC_PROJ_UNRESOLVED] i64.Unsigned`** | ① **中立层 `sema/type_subst.ts`**：扩展具体关联类型投影归约器覆盖原语标量宿主（`TypeInt`/`TypeFloat`/`TypeBool`/`TypeChar` 等）上的 `impl Trait for Scalar`；<br>② **`backend/js/gen.ts`**：泛型调用实参类型为 `T.Assoc` 时从外层见证/类型字典解引槽位真实字典（禁发字面名 `"Assoc"`）；<br>③ **`backend/lower/mono.ts`**：单态化代换后确保 `i64.Unsigned → u64` 彻底归约 |
-| 6 | **新探明 `N1`**<br>*(开工前领 `D` 号)* | 在 `fn ilog2<T: UnsignedInt>(n: T) -> isize` 内调用 `n.leading_zeros()`：`check` 过、`C99` 过、**`jrt` 报 `illtyped: 整数 isize 不能隐式进入 u8`**（当 `T = u8` 时） | **本次计划预演新检出**：`scalars.jni` 中 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones` 返回固定类型 `isize`（而非 `Self`），但 `backend/js/gen.ts` 对类型集接收者 `n: T` 的标量方法调用误将结果按 `T`（`__td.T`）做 `coerce` 定型；改为严格按内建签名真实返回类型（非 `Self` 时取固定返回类型 `"isize"`）定型 |
-| 7 | **新探明 `N2` + `N3`**<br>*(开工前领 `D` 号)* | ① **`N2`**：在 `<T: UnsignedInt>` / `<T: SignedInt>` 内读 `T.BITS` / `T.MAX` / `T.MIN`：`check` 过、`jrt` 过、**`C99` 报 `[UNRESOLVED_IDENT] 未解析标识符 T`**；<br>② **`N3`**：在 `<T: Int>` 内调 `T.default()` 报 `E0339`（须额外叠写 `+ Default`） | **本次计划预演新检出**：<br>① `backend/c99/emit_expr.ts`（`emitFieldExpr`）：单态化函数体内对已绑定为具体标量的类型形参访问内建关联常量 `.MIN`/`.MAX`/`.BITS`（及浮点常量）时，直接发射具体标量常量值而非按局部变量名查找 `T`；<br>② `verify/decl_check/`：核查类型集（`Int`/`SignedInt`/`UnsignedInt`/`Float`/`Numeric`）全体候选成员共有的内建协议特征（`Default`/`Clone`/`Eq`/`Ord`/`Hash`）静态关联调用 `T.default()` 支持，使 `<T: Int>` 无需冗余叠写 `+ Default` 即可调用 `T.default()`（双后端同步跑通） |
+| 6 | **[`D414`](../ledger/compiler.md#d414) / 退役 `T21`**<br>*(2026-12-09 `REF-Q2 = B` 并入)* | `sizeof`/`alignof<Holder.Item>()` 暂以 `T21` 在 `sema/type_id.ts` 失败关闭报 `E0340`（`verify` 与 `jrt` 未接入中立层具体关联类型投影归约器） | 与上条 `D421` 共用中立层 `sema/type_subst.ts` 关联投影归约器：将 `verify/decl_check/decl_index.ts:160` 与 `backend/js/gen.ts` 接入该归约器，使 `sizeof`/`alignof`/`typeid<Holder.Item>()` 三端按目标类型放行求值，移除 `sema/type_id.ts:697` `// TEMP(T21)` 临时标注并关闭 `D414` |
+| 7 | **新探明 `N1`**<br>*(开工前领 `D` 号)* | 在 `fn ilog2<T: UnsignedInt>(n: T) -> isize` 内调用 `n.leading_zeros()`：`check` 过、`C99` 过、**`jrt` 报 `illtyped: 整数 isize 不能隐式进入 u8`**（当 `T = u8` 时） | **本次计划预演新检出**：`scalars.jni` 中 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones` 返回固定类型 `isize`（而非 `Self`），但 `backend/js/gen.ts` 对类型集接收者 `n: T` 的标量方法调用误将结果按 `T`（`__td.T`）做 `coerce` 定型；改为严格按内建签名真实返回类型（非 `Self` 时取固定返回类型 `"isize"`）定型 |
+| 8 | **新探明 `N2` + `N3`**<br>*(开工前领 `D` 号)* | ① **`N2`**：在 `<T: UnsignedInt>` / `<T: SignedInt>` 内读 `T.BITS` / `T.MAX` / `T.MIN`：`check` 过、`jrt` 过、**`C99` 报 `[UNRESOLVED_IDENT] 未解析标识符 T`**；<br>② **`N3`**：在 `<T: Int>` 内调 `T.default()` 报 `E0339`（须额外叠写 `+ Default`） | **本次计划预演新检出**：<br>① `backend/c99/emit_expr.ts`（`emitFieldExpr`）：单态化函数体内对已绑定为具体标量的类型形参访问内建关联常量 `.MIN`/`.MAX`/`.BITS`（及浮点常量）时，直接发射具体标量常量值而非按局部变量名查找 `T`；<br>② `verify/decl_check/`：核查类型集（`Int`/`SignedInt`/`UnsignedInt`/`Float`/`Numeric`）全体候选成员共有的内建协议特征（`Default`/`Clone`/`Eq`/`Ord`/`Hash`）静态关联调用 `T.default()` 支持，使 `<T: Int>` 无需冗余叠写 `+ Default` 即可调用 `T.default()`（双后端同步跑通） |
 
 ### 3.3 `Std-Found-2b`：标量硬件内建指令真化（`emit_builtin.ts`）与 `scalars.jni` 不可替代硬件算术原语补齐（微型提案 [`P-42`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)）
 
