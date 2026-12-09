@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：58e7ef17
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h14m（Agent 1h8m + 测试 6m14s）；消耗：agy 927.3k · claude 13.97M ($7.93)
+- 工作分支：orch/T-20261209-ref-4a-d393-solver-linear；最新提交：803fd85b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h25m（Agent 1h14m + 测试 10m45s）；消耗：agy 1.07M · claude 13.97M ($7.93)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-10 04:50:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c40523e4 |
 | 2026-12-10 04:50:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261209-ref-4a-d393-solver-linear |
 | 2026-12-10 06:33:52 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-10 06:44:41 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c81fa39e |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m54s · regress 3m37s · regress --catalog 0s；合计 5m31s
-- verify：通过 @96a5a6e3（第 1 次，330.9s；regress 50/50）
+- 自检分步耗时：preflight 1m1s · regress 3m29s · regress --catalog 0s；合计 4m31s
+- verify：通过 @4b1f3fd8（第 1 次，270.9s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
 - preflight：退出码 0；regress 50/50（复用 96a5a6e3）；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -40,3 +41,4 @@
 - 响应核对补充将两项诊断索引合并为单字段 cache.diagIdx，DeclCheckCtx 叶字段实测为 28（原设计卡误写为 27，仍在上限 32 内）
 - patch_census 实测 S=98(+1)（仅 literals.ts 新增显式后序栈位掩码器 litFlagsOf），其余 F/T/R/W/K/G 全 +0
 - 已在本批次 fuzz_seeds.json 登记种子 847416013、更新 regression_catalog.md 的 E38/E47 行并在 compiler.md 为 D393 追加“已修，待独立验收”轨迹
+- 返工仅补 E47 单测 #52/#53 并同步 regression_catalog.md（51→53 项），零编译器实现改动、零语料期望改动；A9 两条端到端用例在撤回 unprovable.ts:64 与 :80（双删或分别单删）时均 100% 精准变红
