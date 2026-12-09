@@ -23,6 +23,18 @@
       "task_id": "T-20261209-ref-1a-d424-t22-todyn",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-09T16:45:00.000Z"
+    },
+    {
+      "seed": 847416003,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:02:08.377Z"
+    },
+    {
+      "seed": 847416004,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:02:22.138Z"
     }
   ]
 }
