@@ -1,0 +1,7 @@
+// N6：mut dyn 作泛型实参违反 ¬IsExclusiveView（E0515），不因布局放开而放行
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn sz<T>() -> usize { return sizeof<T>() }
+fn f() -> usize { return sz<Wrap<mut dyn Show>>() }

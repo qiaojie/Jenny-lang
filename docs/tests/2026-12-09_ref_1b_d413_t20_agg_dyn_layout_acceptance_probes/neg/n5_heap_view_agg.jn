@@ -1,0 +1,6 @@
+// N5：含 dyn 聚合不得装进 heap（E0203），sizeof 放开不影响视图驻堆禁令
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn f() -> usize { return sizeof<heap Pair>() }

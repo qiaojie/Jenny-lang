@@ -1,0 +1,48 @@
+// H01：本作用域——嵌套聚合、字段经别名为 dyn、元组数组、多变体 enum、
+// 泛型 sz<T> / al<T> 以含 dyn 聚合实例化、[sizeof<Pair>()]u8 做真实缓冲区，并真实构造 / 读取含 dyn 字段的值（布局与运行一致）
+trait Show { fn show(self) -> i64 }
+struct Num { v: i64 }
+impl Show for Num { fn show(self) -> i64 { return self.v } }
+type DA = dyn Show
+struct Pair { d: dyn Show }
+struct PA { d: DA }
+struct Outer { p: Pair, k: u8 }
+struct Hb { d: dyn Show, k: i64 }
+enum E2 { A(dyn Show, i64), B(dyn Show), C }
+struct Wrap<T> { d: T }
+fn sz<T>() -> usize { return sizeof<T>() }
+fn al<T>() -> usize { return alignof<T>() }
+const BUF_LEN: usize = sizeof<Hb>()
+fn h01_layout() -> i64 {
+  assert(sizeof<PA>() == 16 && alignof<PA>() == 8)
+  assert(sizeof<Outer>() == 24 && alignof<Outer>() == 8)
+  assert(sizeof<[3](dyn Show, u8)>() == 72)
+  assert(sizeof<E2>() == 32 && alignof<E2>() == 8)
+  assert(sz<Outer>() == 24 && al<Outer>() == 8)
+  assert(sz<E2>() == 32)
+  assert(sz<Wrap<dyn Show>>() == 16 && al<Wrap<(dyn Show, u8)>>() == 8)
+  assert(BUF_LEN == 24)
+  val buf: [sizeof<Pair>()]u8 = [16]u8 { fill: 1 }
+  assert(buf.len() == 16)
+  return (sizeof<PA>() + sizeof<Outer>() + sizeof<[3](dyn Show, u8)>() + sizeof<E2>() + sz<Wrap<dyn Show>>() + BUF_LEN).as<i64>()
+}
+fn h01_values() -> i64 {
+  val n: Num = Num { v: 7 }
+  val m: Num = Num { v: 5 }
+  val p: Pair = Pair { d: n }
+  val h: Hb = Hb { d: m, k: 100 }
+  val o: Outer = Outer { p: Pair { d: m }, k: 3 }
+  val e: E2 = E2.A(n, 9)
+  val t: (dyn Show, i64) = (m, 2)
+  val a: [2]dyn Show = [n, m]
+  val (td, tk) = t
+  val base: i64 = p.d.show() + h.d.show() * 10 + h.k + o.p.d.show() * 1000 + o.k.as<i64>() + td.show() * tk + a[0].show() + a[1].show()
+  val extra: i64 = match e {
+    E2.A(d, k) -> d.show() * k
+    E2.B(d) -> d.show()
+    E2.C -> 0
+  }
+  val r: i64 = base + extra
+  assert(r == 7 + 50 + 100 + 5000 + 3 + 10 + 12 + 63)
+  return r
+}

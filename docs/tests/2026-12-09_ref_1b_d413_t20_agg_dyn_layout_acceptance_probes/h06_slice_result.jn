@@ -1,0 +1,31 @@
+// H06：降级层顺手统一的两条同源路径——①切片元素为栈 dyn（[]dyn Show，经 layout.ts TypeSlice 元素校验）；
+// ②Result ok 载荷为栈 dyn（dyn Show ! QErr，经 evalLayout / lowerInternal TypeResult）。check / jrt / C99 三端一致
+error QErr { Fail }
+trait Show { fn show(self) -> i64 }
+struct Num { v: i64 }
+impl Show for Num { fn show(self) -> i64 { return self.v } }
+fn total(xs: []dyn Show) -> i64 {
+  var s: i64 = 0
+  for x in xs { s = s + x.show() }
+  return s
+}
+fn pick(d: dyn Show, fail: bool) -> dyn Show ! QErr {
+  if fail { raise QErr.Fail }
+  return d
+}
+fn try_show(d: dyn Show, fail: bool) -> i64 {
+  val v: dyn Show = pick(d, fail) catch { return 500 }
+  return v.show()
+}
+fn h06() -> i64 {
+  val a: Num = Num { v: 3 }
+  val b: Num = Num { v: 40 }
+  val arr: [2]dyn Show = [a, b]
+  val t: i64 = total(arr[0..2])
+  val ok: dyn Show = pick(b, false) catch { return -1 }
+  val bad: i64 = try_show(a, true) + try_show(a, false)
+  assert(sizeof<[]dyn Show>() == 16 && sizeof<dyn Show ! QErr>() == 24)
+  val r: i64 = t * 1000 + ok.show() + bad
+  assert(r == 43000 + 40 + 503)
+  return r
+}

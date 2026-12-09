@@ -1,0 +1,15 @@
+// H05：.jni 蓝图声明含栈 dyn 字段的 struct / enum 与 const SLOT_SIZE = sizeof<Slot>()，.jn 实现；调用方跨模块求布局并按值传递含 dyn 聚合
+module case
+import case.lib
+import case.lib.{Slot, Probe, Gauge, SLOT_SIZE}
+
+pub fn paired() -> i64 {
+  assert(SLOT_SIZE == 24 && lib.slot_size() == 24)
+  assert(sizeof<Slot>() == 24 && alignof<Probe>() == 8 && lib.probe_align() == 8)
+  assert(sizeof<lib.Probe>() == 32)
+  val g: Gauge = Gauge { n: 40 }
+  val s: Slot = Slot { m: g, tag: 2 }
+  val r: i64 = SLOT_SIZE.as<i64>() * 1000 + sizeof<Probe>().as<i64>() * 100 + lib.read_slot(s)
+  assert(r == 27242)
+  return r
+}

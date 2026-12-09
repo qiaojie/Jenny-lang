@@ -1,0 +1,6 @@
+// N3：含 dyn 载荷的 enum 是视图，typeid 仍拒绝（E0340）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+fn f() -> u64 { return typeid<Ed>() }

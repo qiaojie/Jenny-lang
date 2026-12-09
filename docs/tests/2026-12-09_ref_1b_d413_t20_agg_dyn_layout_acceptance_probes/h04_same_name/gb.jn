@@ -1,0 +1,5 @@
+module case.gb
+
+// 同名 Pair：gb 版是纯值聚合（i64 + u8，64 位 16B / align 8 但内容不同）；同名 Show 另一 trait
+pub trait Show { fn show(self) -> i64 }
+pub struct Pair { pub a: i64, pub b: u8, pub c: i64 }

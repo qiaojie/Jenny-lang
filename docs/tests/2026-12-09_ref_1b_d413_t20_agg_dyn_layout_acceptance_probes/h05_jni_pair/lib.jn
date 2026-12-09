@@ -1,0 +1,10 @@
+module case.lib
+
+pub trait Meter { fn read(self) -> i64 }
+pub struct Gauge { pub n: i64 }
+impl Meter for Gauge { fn read(self) -> i64 { return self.n } }
+pub struct Slot { pub m: dyn Meter, pub tag: u16 }
+pub enum Probe { On(dyn Meter, i64), Off }
+pub fn slot_size() -> usize { return sizeof<Slot>() }
+pub fn probe_align() -> usize { return alignof<Probe>() }
+pub fn read_slot(s: Slot) -> i64 { return s.m.read() + s.tag.as<i64>() }

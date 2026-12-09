@@ -1,0 +1,19 @@
+// H01b：32 位目标（--target-bits=32）——同一组聚合在 check 前端按定长数组长度精确核验（2P = 8B / align 4B），
+// 并由 C99 32 位实跑返回值对拍
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+struct Outer { p: Pair, k: u8 }
+struct Hb { d: dyn Show, k: i64 }
+struct Wrap<T> { d: T }
+fn sz<T>() -> usize { return sizeof<T>() }
+const A_PAIR: [sizeof<Pair>()]u8 = [8]u8 { fill: 0 }
+const AL_PAIR: [alignof<Pair>()]u8 = [4]u8 { fill: 0 }
+const A_OUTER: [sizeof<Outer>()]u8 = [12]u8 { fill: 0 }
+const AL_OUTER: [alignof<Outer>()]u8 = [4]u8 { fill: 0 }
+const A_TARR: [sizeof<[3](dyn Show, u8)>()]u8 = [36]u8 { fill: 0 }
+const A_MTUP: [sizeof<(mut dyn Show, u16)>()]u8 = [12]u8 { fill: 0 }
+const A_WRAP: [sizeof<Wrap<dyn Show>>()]u8 = [8]u8 { fill: 0 }
+fn h01b_32() -> i64 {
+  assert(sz<Outer>() == 12 && sz<Hb>() == 16 && sz<Wrap<dyn Show>>() == 8)
+  return (sizeof<Pair>() * 1000000 + sizeof<Outer>() * 10000 + sizeof<[3](dyn Show, u8)>() * 100 + sizeof<Hb>()).as<i64>()
+}
