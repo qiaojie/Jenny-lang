@@ -53,3 +53,19 @@
 3. `node tools/orchestrator.ts verify` 全量 **`E1`–`E50`（50 / 50）** + `preflight` + `docs_audit` 通过，`impact_scan` **0 预测外变化**；
 4. 撤回变异自证（`/tmp` 副本，至少 2 刀）：① 撤回聚合内 `TypeDyn` 放行 → 新增正例报 `E0340` 变红；② 撤回顶层裸 `TypeDyn` 拒绝 → `E0340-N7` 与裸 `dyn` 反例变红；
 5. 补全任务日志 `docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`（含 `impact-predict`、实测数字、修法性质与变异结果）并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：
+  - `1442d6b3`：`[agy-code] feat(compiler): Ref-1b 按 REF-Q1=A 统一聚合内栈 dyn 2P 布局并退役 T20——TEMP(T20) 归零、p1a_lower 60/60、p1b_codegen 47/47 通过`
+  - `0efe49f8`：`[agy-code] docs(tasks): Ref-1b 更新 D413/T20 台账状态、登记批次 fuzz 种子 847416005 并建立任务日志骨架`
+  - 详见任务日志 [`docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`](../log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)。
+- **完成项核对**：
+  1. **零 `TEMP(T20)` / `allowStackDynInAggregate`**：`git grep "TEMP(T20)" compiler/` 与 `git grep "allowStackDynInAggregate" compiler/` 均为 **0 命中**；
+  2. **三端与 64/32 位统一**：`sema/type_id.ts#evalLayout` 与 `backend/lower/layout.ts#lowerInternal` 统一仅拒绝顶层裸 `dyn`/`mut dyn`，聚合内部（`struct`/`enum`/元组/定长数组/`Pair?`/`TypeResult` ok 载荷/泛型结构体实例）统一按 `2P` 胖指针布局（64 位 `16/8`，32 位 `8/4`）；新增 `E0340-P6.jn`、`E0340-N10`～`N13.jn` 与 `p1a_lower_tests.ts`（60/60，`sanitize=true`）及 `p1b_codegen_tests.ts`（47/47，`sanitize=true`）；
+  3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `0efe49f8`，393.5s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致；
+  4. **新种子 fuzz 与撤回变异**：导出副本 `seed = 847416005`（3000 轮，2056 变异体，**0 内存/0 类型健全性缺陷，0 审计缺陷**）；`/tmp` 导出副本 3 刀撤回变异（M1 撤回聚合放行、M2 撤回顶层裸 `dyn` 拒绝、M3 撤回 `TypeResult` `inAggregate` 传递）全部变红；
+  5. **台账**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D413` 已追加 `→ **已修，待独立验收**`，`T20` 已追加 `→ **已退役，待独立验收**`。
