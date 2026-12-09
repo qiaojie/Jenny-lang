@@ -47,3 +47,15 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261209-ref-wave0/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 2 刀）：① 撤回左深链复用/记忆化优化 → `E38` 新增 2 条深链守卫超阈值变红；② 撤回 `E36` 重复提交保护或边界校验 → 对应单测/门禁变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-09）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【答复请验收线确认项 1：E38 新探针规格】同意给 Probe 增加 expectCodes，并同步改 regression_catalog.md 的 E38 行（3 探针→5 探针、报错探针的判定口径、阈值标定数据）。交接单的“如 N = 300”只是举例，lit_u8_ovf450 取 N=450 可以接受，但要在任务日志写明理由，并实测“有缓存 / 无缓存冷启”两种口径下的 CPU 值。补充一点：报错探针按精确诊断多重集判定，不能只看期望码有没有出现——lit_u8_ovf450 只能有 E0313×1，err_field300 只能有 E0345×300（条数以基线 develop 实测为准），出现其他码或条数不符一律判红。原有 3 条探针仍要求零诊断，语义不变。
+- 【答复请验收线确认项 2：allowSummary 边界】划分认可：只有 solveInferExpr / solveBinaryOperandsInfer / solveRangeEndpointsInfer 开启；solveArrayLitInfer、solveShellValueJoin、collectProbeInfers 和直接调用 collectIter 的单测保持 false。collectProbeInfers 返回的 ProbeInferPack 会把 SolveSession 带出 withProbe，必须保持 false。补一道失败关闭断言：allowSummary=true 时，会话必须是在同一个 withProbe 入口里创建、也在里面丢弃（会话或它的 InferTy 一旦外泄就抛内部错误）。以后新增的会话入口默认是 false。
+- 【P2 证据补强】设计卡说“synthRaw 只在 NewExpr 读子节点 .ty”，依据只是对 synth.ts 一个文件 grep。要把检索扩到 synthRaw 的全部传递调用点：call_sig.ts 的 sigOf/instantiateSig、memberTyOf、opCallOf、unaryOp、derefOf、resolveExprType，以及 sigOf↔synth 互递归经过的 memCallKind 等。确认这些路径不会读子节点已落盘的 .ty/.inst/.coerce/.ext，把检索命令和逐条结论写进日志。另找到的读点要么把对应节点种类排除出 null/OPAQUE 记忆化，要么补同等的失效护栏（参照 FC-R4A-5）。
+- 【e.ty 等价的实测口径】impact_scan 只比诊断，管不到交接单要求的 e.ty/e.coerce/e.inst 100% 一致。实施方需加跑现成的离线逐节点对拍工具：cd compiler && node tools/solver_diff.ts --base develop --sets spec_corpus,k0,library,benchmarks,matrix,grid --fuzz-seed 847416013，要求白名单外差异为 0；再对 docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/ 的 m01～m13、d02/d03/d17 和设计卡 §5 五维深链探针（放 /tmp，不入库）做同口径的前后对拍。数字按实测写进日志。
+- 【DeclCheckCtx 叶字段计数更正】现行 in 13 + ledger 4 + state 7 + cache 2 = 26 个叶字段。设计卡新增 state.extentMemo，另在 dc.cache 加 errSpanIdx、diagSpanBuckets，合计 26→29（不是卡里写的 27），仍在上限 32 以内。请在日志里更正；也可以把两个诊断索引并进一个 cache 子字段，少占叶字段。patch_census 的 S/F/T/R/W/K/G 以实测为准。
+- 【E47 单测口径】solver_tests.ts 里 N=900 的深链用例只断言诊断等价、没有 RangeError、没有重复提交，不要写死墙钟或 CPU 阈值，性能锁统一交给 E38，免得单测抖动。若 E47 的用例数或覆盖面描述有变，同步改 regression_catalog.md 的 E47 行。
+- 【撤回变异补刀】在已规划的 M1、M2 之外，再给 FC-R4A-5 补一条有针对性的用例：NewExpr 操作数由未定转为具体后，清掉 synthMemo / extentMemo 的失效护栏，例如在二元链或调用实参里嵌 new heap X {…} 再访问其字段。在 /tmp 副本里撤回这道护栏时，该用例或 E16 / E36 必须变红，结果写进撤回变异表。
