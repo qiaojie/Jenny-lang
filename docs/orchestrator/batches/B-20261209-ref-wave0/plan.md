@@ -15,7 +15,7 @@
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
-| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
+| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -235,6 +235,12 @@
 - **做了什么**：已经彻底解决了深度算术与带错长表达式链检查耗时爆炸的老问题，把原先跑几百秒甚至近千秒的 900 项深链全部压到了二三十毫秒级，而且和改动前的报错及类型结果完全一模一样。同时在性能守卫里补上了两条专门盯着深链报错的回归锁，撤回优化时它们会立刻超时报警。全套 50 项回归、34 万多节点的逐节点比对、新种子模糊测试和三刀撤回实验都已一把过关，现已交给验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m32s · 测试耗时 5m31s · Token 451.8k（in 339.1k / out 112.7k / think 27.5k / cache 18.98M） · 2 轮
 - **相关产出**：提交 `c40523e4` · [docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-10 04:50:49 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 96a5a6e3 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-4a-d393-solver-linear。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `2c97cf5f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -309,8 +315,8 @@
 
 #### T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 44m15s（Agent 38m44s + 测试 5m31s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 44m20s（Agent 38m44s + 测试 5m36s）
 - **累计 Token 与费用**：agy 927.3k · claude 3.46M ($2.06)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [详细流水](runs/T-20261209-ref-4a-d393-solver-linear.md)
 - **需你留意的任务事项（共 5 项）**：
