@@ -92,3 +92,16 @@
   2. 把“frozen 禁改路径”提成 `accept_rules.ts` 的导出谓词作为唯一定义处，`findFrozenBlueprintViolations` 复用它，删掉重复的 `FROZEN_NESTED_CHECKLIST_RE`（F2）
   3. 补测试：端到端“验收探针 `.jni` + REWORK → MERGED”；单元“frozen 下 `docs/tests/**/*.jni` 放行、`library/std/**/*.jni` 仍拦”；`runStdPreflightGate(frozen)` 工作树未追踪 / 已暂存未提交拦截（锁住 M3）
   4. 复跑验收探针脚本，H01–H06 全部通过；在本文末尾追加 `## 完成情况汇总（返工）`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-12-10
+- **结果：** 根本解决首轮验收发现 F1/F2/F3：在 `tools/orchestrator/accept_rules.ts` 导出单一真值谓词 `frozenBlueprintForbiddenReason(path)`（先拦 `..`/绝对路径，再对 `docs/tests/**` 验收产物豁免，其余任意位置 `.jni`、`library/std/Tapestry.toml`、`library/std/**/CHECKLIST.md` 维持 0 字节铁锁），由 `checkStdFactoryTaskScope`、`checkStdFrozenChange`/`pre-commit`、`findFrozenBlueprintViolations`（FC-3 入口与出口，删除重复的 `FROZEN_NESTED_CHECKLIST_RE`）、`runStdPreflightGate` 与 `computeStdAcceptanceFacts` 统一复用；同步在 `tools/tests/orch_std_frozen_jni_test.ts` 补齐 F1 返工端到端（`3.6`）、`docs/tests/**/*.jni` 单元/钩子放行（`3.1`/`6.2`）以及 M3/M4 测试锁（`3.7`/`3.2`）。
+- **提交：** `0de51098`（返工修复与测试，首轮实现 `96c0c963`），另附本笔 `docs(tasks)` 返工收口提交。
+- **验证：** 提交态 `0de51098` 实测 `node tools/orchestrator.ts verify` 全绿（`preflight` 通过、`impact_scan` 0 预测外变化、`regress` **50/50**、`--catalog` 一致）；验收留出探针 `frozen_holdout_probes.ts` **H01–H06 6/6 通过**（`H02` `state=MERGED acceptRound=2`）；`orch_std_frozen_jni_test.ts` **24/24**、`tsc -p tools/tsconfig.json --noEmit` 0 错误、相关编排套件（`orch_std_1_schema_test` 49/49、`orch_std_2b_loop_test` 79/79、`orchestrator_std_factory_test` 14/14、`orchestrator_v1_1_test` 242/242、`v0_2_friction_test` 27/27）全绿；`/tmp` 导出副本撤回变异 `M3`/`M4`/`F1` **3/3 全杀**；临时 `git clone --shared` 真实 `git commit` 钩子放行 `docs/tests/**/*.jni` 且拦截 `library/std/cmp/mod.jni`；`docs_audit.ts` 0 失效链接。
+- **没做 / 遗留：** 无（无需更新台账）。
+- **下一步：** 交 `claude-acceptance` 独立返工复核。
+- **任务日志：** [`docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md`](../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md)

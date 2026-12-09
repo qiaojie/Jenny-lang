@@ -243,13 +243,45 @@ grep -rnlE "std_factory|DESIGNING|BLUEPRINT_REVIEW|design_cli|validateBlueprintF
    - 刀 5（可选加强：撤回 `store.ts:validateBatchDir` 的 `frozen` `.jni` 存在性与 `FC-1` 检查）→ 退出码 `1`（20 通过，2 失败：1.4/6.1 变红）。
 5. **文档链接审计**：`node compiler/tools/docs_audit.ts` → 失效链接 `0` 个（提交后复跑确认）。
 
+## 返工第 1 轮修复记录（2026-12-10，针对首轮验收发现 F1/F2/F3）
+
+### 返工修复表（实施 SOP §4 / §4.1）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例与关闭结论 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **F1**（`frozen` 误拦 `docs/tests/**/*.jni` 验收探针致返工轮卡死）+ **F2**（`findFrozenBlueprintViolations` 另立平行规则表 `FROZEN_NESTED_CHECKLIST_RE`） | 禁改路径判定散落两处且 `.jni` 禁令未豁免 `docs/tests/**` 验收产物 | 全部 6 处消费入口：① `accept_rules.ts:checkStdFactoryTaskScope`；② `accept_rules.ts:checkStdFrozenChange` / `stdFrozenStagedViolations` / `preflight.ts:hookPreCommit`；③ `state_machine.ts:doStdImplementing` 入口 `FC-3`；④ `state_machine.ts:doStdImplementing` 出口 `FC-3`；⑤ `gates.ts:runStdPreflightGate`；⑥ `gates.ts:computeStdAcceptanceFacts` | 在 `tools/orchestrator/accept_rules.ts:387` 导出唯一真值谓词 `frozenBlueprintForbiddenReason(path)`：先拦 `..` / 绝对路径，再对 `docs/tests/**` 豁免，其余任意位置 `.jni`（`/\.jni$/i`）、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 与 `STD_NESTED_CHECKLIST_RE` 一律拦截；`checkStdFactoryTaskScope` 与 `state_machine.ts:findFrozenBlueprintViolations` 共用该谓词并删除重复 `FROZEN_NESTED_CHECKLIST_RE` | **根本**（唯一真值谓词 `accept_rules.ts:387`，6 处消费路径一次收口，平行规则表净减 1） | `orch_std_frozen_jni_test.ts` 用例 `3.1`、`3.6`、`6.2` + 验收探针 `H01`、`H02`；**关闭** |
+| **F3**（M3 撤回 `runStdPreflightGate` 脏/未追踪合并后实施方单测未变红；M4 入口字节比对未区分标题） | 门禁测试锁缺口 | `gates.ts:runStdPreflightGate`（frozen 工作树脏改动/未追踪合并）、`state_machine.ts:doStdImplementing`（入口目标 `.jni` 字节比对） | 在 `orch_std_frozen_jni_test.ts` 新增用例 `3.7`（嵌套未追踪 `.jni` + 已暂存未提交 `Tapestry.toml` 锁 M3），收紧用例 `3.2` 断言精确标题 `FC-3 入口硬拦截：目标蓝图与基准字节不一致`（锁 M4） | **根本**（补齐直接针对门禁分支的自动化回归锁） | `orch_std_frozen_jni_test.ts` 用例 `3.7`、`3.2` + 撤回变异 `M3`/`M4` 全杀；**关闭** |
+
+### 返工提交
+
+- `0de51098`：`[agy-code] feat(orchestrator): Std-Found-4 返工修复 F1/F2/F3——导出 frozenBlueprintForbiddenReason 单一真值谓词豁免 docs/tests 探针 .jni 并补齐 M3/M4 测试锁（H01-H06 6/6 · frozen_jni 24/24）`
+- 本轮 `docs(tasks)` 闭环提交见 `git log --grep='^Task: T-20261209-std-found-4-frozen-jni-orch'`。
+
+### 返工验证（提交态 `0de51098` 实测）
+
+1. **主控统一自检（`node tools/orchestrator.ts verify` @ `0de51098`，耗时 336.4s，已入账）**：
+   - `preflight`：通过（跳过第 2 项三件套闭环留待 `PREFLIGHT` 核对）
+   - `[PASS] 6 impact_scan`：0 预测外变化；`[SKIP] 8 patch_census`；`[SKIP] 9 formal_check`
+   - `regress`：**50/50**；`regress --catalog`：**一致**
+2. **留出探针、工具单测与类型检查**：
+   - `node docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts`：**H01–H06 6/6 通过**（`H02` 实测 `state=MERGED acceptRound=2`）；
+   - `node tools/tests/orch_std_frozen_jni_test.ts`：**24/24 通过**（新增 `3.6` 返工探针端到端、`3.7` 锁 M3、`3.1`/`6.2` 豁免 `docs/tests/**/*.jni`、`3.2` 锁 M4）；
+   - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：**0 错误**；
+   - 相关编排器回归套件全绿：`orch_std_1_schema_test.ts` **49/49**、`orch_std_2b_loop_test.ts` **79/79**、`orchestrator_std_factory_test.ts` **14/14**、`orchestrator_v1_1_test.ts` **242/242**、`v0_2_friction_test.ts` **27/27**。
+3. **撤回变异自证与真实克隆钩子复测（`/tmp` `git archive 0de51098` 副本与 `git clone --shared`，测完已删）**：
+   - 刀 `M3_pf_dirty`（撤回 `gates.ts:runStdPreflightGate` frozen 脏/未追踪合并）→ `orch_std_frozen_jni_test.ts` 退出码 `1`（23 通过，1 失败：`3.7` 变红）；
+   - 刀 `M4_entry_bytes`（撤回 `state_machine.ts:doStdImplementing` 入口目标 `.jni` 字节比对）→ 退出码 `1`（23 通过，1 失败：`3.2` 变红）；
+   - 刀 `F1_docs_tests_exempt`（撤回 `accept_rules.ts:frozenBlueprintForbiddenReason` 对 `docs/tests/` 的豁免）→ 退出码 `1`（21 通过，3 失败：`3.1`/`3.6`/`6.2` 变红）；
+   - 临时 `git clone --shared` 启用 `core.hooksPath=tools/githooks` + `jenny-std-frozen.json`：暂存 `docs/tests/2026-12-10_tmp_probes/holdout.jni` → 真实 `git commit` 退出码 `0`（放行）；暂存 `library/std/cmp/mod.jni` → 真实 `git commit` 退出码 `1`（`[pre-commit] 拒绝提交：frozen 蓝图只读模式写入越界`）。
+4. **文档链接审计**：`node compiler/tools/docs_audit.ts` → 失效链接 `0` 个；无需更新台账。
+
 ## 没做 / 交接
 
-- **提交号**：实现 `96c0c963`（设计卡 `264391c2`，文档收口见后续 `docs(tasks)` 提交）。
-- **声称达成项**：交接单全部 5 项实施内容与 6 项完成标准，以及 `claude-acceptance` 第 0 步核对全部 9 条补充均已落盘并自检通过。
-- **G2 / G4 实测**：G2 跑红（未实现前因缺少 `BLUEPRINT_MODES` 等导出直接失败）；G4 提交态 `96c0c963` 实测 `verify` 全绿（`regress 50/50`、`--catalog` 一致）、18/18 工具套件全绿、真实 CLI 与真实 `git clone --shared` 提交钩子全绿、5/5 刀撤回变异全杀。
-- **修法性质汇总**：全部 12 项防线与 2 项连带修复均为**根本解决**（单一真值源、零平行表），补丁 0 项、临时措施 0 项（纯 `tools/` 改动，按实施 SOP §4.1 第 4 条不跑 `patch_census`）。
-- **已知未做**：无。状态：**🔎 自检通过，待独立验收**（下一步交 `claude-acceptance` 独立验收）。
+- **提交号**：首轮实现 `96c0c963`，返工实现 `0de51098`（设计卡 `264391c2`，返工文档收口见后续 `docs(tasks)` 提交）。
+- **声称关闭的发现项**：F1（关闭）、F2（关闭）、F3（关闭，含 M3 与 M4 测试锁）。
+- **G2 / G4 实测**：返工前 G2 跑红（`frozen_holdout_probes.ts` 4/6、`H01`/`H02` 失败，`orch_std_frozen_jni_test.ts` 缺 `frozenBlueprintForbiddenReason`）；G4 提交态 `0de51098` 实测 `verify` 全绿（`regress 50/50`、`--catalog` 一致）、`H01–H06` **6/6**、`orch_std_frozen_jni_test.ts` **24/24**、`M3`/`M4`/`F1` 撤回变异 **3/3** 全杀、真实克隆钩子放行 `docs/tests/**/*.jni` 且仍拦截 `library/std/cmp/mod.jni`。
+- **修法性质汇总**：全部为**根本解决**（单一真值谓词 `frozenBlueprintForbiddenReason`，消除 `FROZEN_NESTED_CHECKLIST_RE` 平行表），补丁 0 项、临时措施 0 项。
+- **已知未做**：无。状态：**🔎 自检通过，待独立验收**（下一步交 `claude-acceptance` 返工复核）。
 
 ## 需留意事项（告知）
 
