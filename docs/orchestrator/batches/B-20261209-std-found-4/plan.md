@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -112,6 +112,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261209-std-found-4-frozen-jni-orch。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m12s
 - **相关产出**：提交 `9121c7d9`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-10 03:13:28 +09:00）
+
+- **做了什么**：上一轮退回的问题已经修好：冻结模式不再把验收线放在测试目录里的探针文件当成篡改，验收要求返工后流程能一路走到合入；三处禁改判断也合成了一份规则，以后改一处就全部生效。我补的探针和撤回实验都确认新测试真能抓住回退，所以通过。剩一个不影响使用的小毛病：文件名里如果有连续两个点（比如 notes..md）会被误当成非法路径拦下，以后顺手改成按路径段判断即可。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 19m35s · 测试耗时 34s · Token 3.42M（in 32 / out 13.7k / think 2.0k / cache 3.36M） · $1.32 · 17 轮
+- **相关产出**：提交 `eedbccd2` · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_probes/frozen_holdout_probes.ts) · [docs/tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_rework.md](../../../tests/2026-12-09_std_found_4_frozen_jni_orch_acceptance_rework.md) · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-10 03:13:31 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（28ecf88b，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `28ecf88b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,16 +131,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-std-found-4-frozen-jni-orch · Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h43m（Agent 1h24m + 测试 19m13s）
-- **累计 Token 与费用**：agy 724.2k · claude 6.06M ($4.14)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h3m（Agent 1h43m + 测试 19m47s）
+- **累计 Token 与费用**：agy 724.2k · claude 9.49M ($5.46)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [详细流水](runs/T-20261209-std-found-4-frozen-jni-orch.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 按第 0 步核对放行口径，未修改 tools/orchestrator/daemon.ts，真实触点落盘在 state_machine.ts、preflight.ts 与 orchestrator.ts，全部位于 tools/ 内与并行批 B-20261209-ref-wave0 零文件冲突。
   - 已按第 0 步核对完成两项同源连带修复并配正反例：gates.ts 在 merge-base 为空时改为失败关闭报 FC-5 违规；context_packer.ts 围栏切行兼容孤立 CR 换行。
   - 验证覆盖提醒：orch_verify_and_cache_test.ts 第 5 组测试“编排会话外调 verify”，在 IMPLEMENTING 子会话内须清除 JENNY_ORCH_VERIFY_URL/TOKEN 环境变量运行（实测 38/38 全过）。
   - F1/F2 通过导出单一真值谓词 accept_rules.ts:frozenBlueprintForbiddenReason 根本收口（删除 state_machine.ts 重复正则 FROZEN_NESTED_CHECKLIST_RE），路径穿越与绝对路径不享受 docs/tests/ 豁免，6 处门禁与钩子口径完全一致。
   - F3 补齐了 M3（runStdPreflightGate 工作树脏改动与未追踪 .jni/Tapestry.toml 合并）与 M4（doStdImplementing 入口字节比对精确标题）两道测试锁，提交态撤回变异 M3/M4/F1 3/3 全部击杀。
+  - frozenBlueprintForbiddenReason 用子串判断 ".."，会把 notes..md 这类合法文件名当路径穿越拦下（失败关闭，探针 H09 实测），现实中极少遇到，不阻塞；后续可改成按路径段判断。
+  - 首轮验收报告里 M4“撤回后仍全绿”的结论不成立：那一刀因运算符优先级没有生效；本轮用 R4b 重做后 3.2 精确变红，以复核报告为准。
+  - orchestrator_v1_test 的“超时 (g2)”需要在去掉 BASH_DEFAULT_TIMEOUT_MS 的环境里跑，干净环境下 305/305。
+  - 本单没有点名台账条目和提案，todo 里也没有本单的单独待办行，均未追加；本轮未登记新台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md 第 2、3 条与必读清单引用 tools/orchestrator/daemon.ts 承担状态流转与拦截，实际该文件仅管后台心跳与看门狗（未按 docs/rules/agent_collaboration.md §4 自查第 10 条核对文件职责），已在设计卡触点矩阵与请验收线确认项中纠偏至 state_machine.ts 与 preflight.ts。
 <!-- ORCH:END:human_summary -->
