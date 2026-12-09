@@ -61,3 +61,4 @@
 - **没做 / 遗留：** `D437` 待定口径；原生 32 位与 Windows 宿主未测。
 - **下一步：** 交验收线独立验收；通过后由用户合入 `develop`。
 - **任务日志：** [`docs/log/tasks/T-20261209-d436-gcc-const-ptr.md`](../log/tasks/T-20261209-d436-gcc-const-ptr.md)
+- **preflight：** `node tools/preflight.ts --task T-20261209-d436-gcc-const-ptr --base develop` 退出码 0：8 项通过（含第 7 项台账只追加），第 9 项跳过（未触及 `formal/`）。
