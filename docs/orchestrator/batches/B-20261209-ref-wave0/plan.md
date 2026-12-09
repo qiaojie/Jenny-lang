@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
+| T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
@@ -70,6 +70,12 @@
 - **做了什么**：本单补齐了补丁普查脚本原先漏扫的四片源码目录，把语义诊断类型从庞大的所有权检查器独立迁出，并修平了回归套件在 Windows 下的五处路径与后缀兼容断口。顺带抽检编译器架构图纸时，查出并更正了“Arena 消除器随重构平移”与过时“Arena 品牌”等七处实质错漏。全量 50 项回归、影响面零变化扫描、五遍语料交叉校验以及三刀撤回变异全部通过，已具备进入独立验收的条件（Windows 本地 50 项全绿待合入后在本机补测确认）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m33s · 测试耗时 4m51s · Token 354.0k（in 299.1k / out 54.9k / think 24.5k / cache 9.40M） · 1 轮
 - **相关产出**：提交 `61741b97` · [docs/log/tasks/T-20261209-ref-0-guards-and-win-regress.md](../../../log/tasks/T-20261209-ref-0-guards-and-win-regress.md) · [docs/handoff/T-20261209-ref-0-guards-and-win-regress.md](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md)
+
+#### 步骤 2：主控预检（复用上一轮回归结果）（2026-12-10 01:27:38 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 4fa14a88 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-0-guards-and-win-regress。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `3b1ce3c5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -77,8 +83,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-ref-0-guards-and-win-regress · Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 21m24s（Agent 16m33s + 测试 4m51s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 21m40s（Agent 16m33s + 测试 5m7s）
 - **累计 Token 与费用**：agy 354.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-0-guards-and-win-regress.md) · [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [详细流水](runs/T-20261209-ref-0-guards-and-win-regress.md)
 - **需你留意的任务事项（共 4 项）**：
