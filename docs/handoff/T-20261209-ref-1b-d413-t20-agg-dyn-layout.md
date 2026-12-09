@@ -95,3 +95,13 @@
   1. **补齐 `TypeSlice` 元素 `inAggregate = true` 常驻锁**：在 [`compiler/tests/c99/p1a_lower_tests.ts`](../../compiler/tests/c99/p1a_lower_tests.ts)（经 [`compiler/tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts) T12 进入 `E49`）新增 `assertDualPassInt` 三端（`check`/`jrt`/C99 ASan+UBSan）实跑对拍用例（`fn total(xs: []dyn Show) -> i64` 遍历 `[2]dyn Show` 的 `arr[0..2]`、覆盖 `dyn Show ! QErr` 并断言 `sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8`、`sizeof<dyn Show ! QErr>() == 24`，返回 `43543`）；`p1a_lower_tests` **61 / 61 通过**（19.7s，`sanitize=true`）；
   2. **撤回变异 `M4`（对应验收报告 `A4`）自证**：在 `/tmp` 导出副本 @ `d633b107` 撤回 `backend/lower/layout.ts` `case "TypeSlice"` 的 `inAggregate = true`，实跑 `p1a_lower_tests` 降至 **60 / 61（1 FAIL）**，新增用例精准在 C99 报 `LAYOUT_UNRESOLVED`（`切片元素类型无确定物理布局`）变红，已记入任务日志；
   3. **主控提交态自检（`node tools/orchestrator.ts verify` @ `d633b107`，375.0s，已入账）**：`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` 7 列差分全 **0**（`S=97 F=38 T=6 R=215 W=163 K=53 G=13`）、`regress` **50 / 50**、`regress --catalog` 一致。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-10），验收对象 `b96b6466`；报告 [`2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_rework.md`](../tests/2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_rework.md)。
+- **判定摘要：** 返工新增 `p1a_lower_tests` “Ref-1b（返工补锁）”项，验收线实跑 61 / 61；在 `/tmp` 副本撤回 `layout.ts` `TypeSlice` 元素的 `inAggregate = true` 后，`p1a` 60 / 61、`E49` 13 / 14 精准变红（首轮同刀全绿）。编译器实现相对首轮零改动；门禁 50 / 50、`impact_scan` 0、新种子 fuzz `847416008` / `847416009` 健全性缺陷 0；首轮留出探针 H01～H06 与反例 N1～N10 在合并基准后的新树上复跑全部一致。
+- **修法性质：** 根本（`evalLayout` / `lowerInternal` 唯一布局入口统一聚合内栈 `dyn` 为 `2P`，临时措施 `T20` 删除）。
+- **台账：** `D413` → 已验收（根本）；`T20` → 已验收（根本，已退役）。未新增台账条目。
