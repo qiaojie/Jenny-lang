@@ -21,7 +21,7 @@
 // 退出码：0 = 全通；1 = 存在差分分叉/编译失败/裁剪残留/消毒器或活块报错；2 = CLI 参数错误
 // ============================================================================
 
-import { spawnSync } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -289,7 +289,11 @@ function usageError(msg: string): never {
 
 function parseCli(argv: readonly string[]): CliOptions {
   let full = false;
-  let jobs = Math.max(1, Math.min(4, cpus().length || 2));
+  const envJobs = Number(process.env.JENNY_C99_DIFF_JOBS ?? "");
+  let jobs =
+    Number.isInteger(envJobs) && envJobs >= 1 && envJobs <= 64
+      ? envJobs
+      : Math.max(1, Math.min(4, cpus().length || 2));
   let filter: string | null = null;
   let sanitize = false;
   let bits32 = false;
@@ -1763,21 +1767,176 @@ interface CaseResult {
   readonly extra?: Record<string, unknown>;
 }
 
-async function runPool<T, R>(items: readonly T[], jobs: number, worker: (item: T) => R): Promise<R[]> {
-  // Node 单线程中用分批同步/微任务调度保证并发上限并维持输出有序（C99 编译为子进程，可由调用方控制）
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const n = Math.min(jobs, Math.max(1, items.length));
-  await Promise.all(
-    Array.from({ length: n }, async () => {
-      for (;;) {
-        const idx = next++;
-        if (idx >= items.length) break;
-        out[idx] = worker(items[idx]!);
+type DiffTask =
+  | {
+      readonly kind: "immediate";
+      readonly result: CaseResult;
+    }
+  | {
+      readonly kind: "blueprint";
+      readonly group: string;
+      readonly id: string;
+      readonly jniPath: string;
+      readonly check32Bit: { readonly mode: "native" | "codegen_only" | "off"; readonly expectE0345Only?: boolean };
+    }
+  | {
+      readonly kind: "single_file";
+      readonly group: string;
+      readonly id: string;
+      readonly filePath: string;
+      readonly fnFilter?: readonly string[];
+      readonly alsoBits32Native?: boolean;
+    }
+  | {
+      readonly kind: "g3_unharnessed";
+      readonly id: string;
+      readonly exId: string;
+      readonly fullSrc: string;
+      readonly fPath: string;
+      readonly tmpRoot: string;
+    }
+  | {
+      readonly kind: "g4_sub";
+      readonly id: string;
+      readonly subKind: "cyclic" | "rc_only_debug" | "rc_only_release" | "forbid_reject" | "forbid_clean" | "k7";
+      readonly fx?: { readonly id: string; readonly file: string; readonly entryFn: string; readonly expectVal: string };
+      readonly tmpRoot: string;
+    }
+  | {
+      readonly kind: "g5_corpus";
+      readonly caseId: string;
+      readonly sc: { readonly id: string; readonly path: string; readonly rawText: string };
+      readonly tmpRoot: string;
+    }
+  | {
+      readonly kind: "g6_prune";
+      readonly id: string;
+      readonly source: string;
+      readonly codegen: C99CodegenOptions;
+      readonly release: boolean;
+      readonly forbiddenPrefixes: readonly string[];
+      readonly scanRtArchive: boolean;
+      readonly tmpRoot: string;
+    };
+
+interface DiffTaskOut {
+  readonly result: CaseResult;
+  readonly g4FilterKey?: string;
+  readonly g4FilterVal?: unknown;
+  readonly g5ExpectE0109Id?: string;
+}
+
+type WorkerReq =
+  | { readonly type: "init"; readonly opts: CliOptions }
+  | { readonly type: "run"; readonly idx: number; readonly task: DiffTask }
+  | { readonly type: "stop" };
+
+type WorkerResp = { readonly type: "done"; readonly idx: number; readonly out: DiffTaskOut };
+
+function rmTempSafe(p: string): void {
+  rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+}
+
+function getCompileCacheEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? join(COMPILER_DIR, ".jenny-cache", "node-compile"),
+  };
+}
+
+/** 真实多进程工作池（fork + IPC 动态抢占队列；jobs===1 时零开销直跑，保持结果按输入序完全确定） */
+async function runTasksParallel(tasks: readonly DiffTask[], opts: CliOptions): Promise<DiffTaskOut[]> {
+  if (tasks.length === 0) return [];
+  if (opts.jobs <= 1 || tasks.length <= 1) {
+    const nmCache = { val: null as string | null };
+    return tasks.map((t) => executeDiffTask(t, opts, nmCache));
+  }
+
+  const workerCount = Math.min(opts.jobs, tasks.length);
+  const outs: DiffTaskOut[] = new Array(tasks.length);
+  let nextIdx = 0;
+  let completed = 0;
+  const selfPath = fileURLToPath(import.meta.url);
+  const workerEnv: NodeJS.ProcessEnv = {
+    ...getCompileCacheEnv(),
+    JENNY_C99_DIFF_WORKER: "1",
+  };
+
+  await new Promise<void>((resolveAll) => {
+    let settled = false;
+    const finishIfDone = (): void => {
+      if (!settled && completed >= tasks.length) {
+        settled = true;
+        resolveAll();
       }
-    }),
-  );
-  return out;
+    };
+
+    const spawnOneWorker = (): void => {
+      const child = fork(selfPath, [], {
+        cwd: COMPILER_DIR,
+        env: workerEnv,
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+      });
+      let activeIdx: number | null = null;
+
+      const dispatchNext = (): void => {
+        if (nextIdx >= tasks.length) {
+          activeIdx = null;
+          try {
+            child.send({ type: "stop" } satisfies WorkerReq);
+          } catch {
+            // worker already closing
+          }
+          return;
+        }
+        const k = nextIdx++;
+        activeIdx = k;
+        child.send({ type: "run", idx: k, task: tasks[k]! } satisfies WorkerReq);
+      };
+
+      child.on("message", (msg: WorkerResp) => {
+        if (msg?.type !== "done") return;
+        outs[msg.idx] = msg.out;
+        activeIdx = null;
+        completed += 1;
+        finishIfDone();
+        if (!settled) dispatchNext();
+      });
+
+      const handleWorkerFail = (reason: string): void => {
+        if (activeIdx !== null && outs[activeIdx] === undefined) {
+          const t = tasks[activeIdx]!;
+          const grp = t.kind === "immediate" ? t.result.group : t.kind === "g3_unharnessed" ? "G3" : t.kind === "g4_sub" ? "G4" : t.kind === "g5_corpus" ? "G5" : t.kind === "g6_prune" ? "G6" : t.group;
+          const id = t.kind === "immediate" ? t.result.id : t.kind === "g5_corpus" ? t.caseId : t.id;
+          outs[activeIdx] = {
+            result: { group: grp, id, status: "fail", detail: reason, elapsedMs: 0 },
+          };
+          activeIdx = null;
+          completed += 1;
+          finishIfDone();
+        }
+        if (!settled && nextIdx < tasks.length) {
+          spawnOneWorker();
+        }
+      };
+
+      child.on("error", (err) => handleWorkerFail(`并发 worker 异常：${err.message}`));
+      child.on("exit", (code, signal) => {
+        if (activeIdx !== null) {
+          handleWorkerFail(`并发 worker 意外退出（code=${code ?? "null"} signal=${signal ?? "null"}）`);
+        }
+      });
+
+      child.send({ type: "init", opts } satisfies WorkerReq);
+      dispatchNext();
+    };
+
+    for (let w = 0; w < workerCount; w += 1) {
+      spawnOneWorker();
+    }
+  });
+
+  return outs;
 }
 
 // ============================================================================
@@ -1808,6 +1967,7 @@ function diffSingleFileAllFns(
   extraCodegen: Partial<C99CodegenOptions> = {},
   fnFilter?: readonly string[],
   jrtExtraOpts: { readonly gcPolicy?: GcRuntimePolicy; readonly gcAuditMode?: GcAuditMode; readonly gcRcMax?: number } = {},
+  alsoBits32Native = false,
 ): CaseResult {
   const t0 = Date.now();
   try {
@@ -1824,52 +1984,56 @@ function diffSingleFileAllFns(
     }
 
     const jrtRes = runJrtStructuredAllFns(filePath, targetFns, jrtExtraOpts);
-    const cg = generateC99Program(
-      { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: filePath, targetPtrBytes: 8 },
-      {
-        entryMode: { kind: "all_fns", structuredValues: true },
-        gcPolicy: jrtExtraOpts.gcPolicy ?? "cyclic",
-        auditAlloc: true,
-        ...extraCodegen,
-      },
-    );
+    const runAndCompare = (targetPtrBytes: 4 | 8, sanitizers: readonly string[]): string | null => {
+      const p = targetPtrBytes === 8 ? prep : prepareCheckedCoreProgram(filePath, { targetPtrBytes: 4 });
+      if (p.totalErrors > 0) return `32 位前端 check 失败（${p.totalErrors} 错误）`;
+      const cg = generateC99Program(
+        { files: p.coreFiles, blueprintFiles: p.blueprintFiles, entryBlueprintFiles: p.entryBlueprintFiles, entryFile: filePath, targetPtrBytes },
+        {
+          entryMode: { kind: "all_fns", structuredValues: true },
+          gcPolicy: jrtExtraOpts.gcPolicy ?? "cyclic",
+          auditAlloc: true,
+          ...extraCodegen,
+        },
+      );
+      const build = buildC99Binary(cg, { cacheDir: opts.cacheDir, sanitize: sanitizers });
+      try {
+        const run = runC99Binary(build.binaryPath, { auditAlloc: true });
+        const sanErr = checkSanitizerOutput(run.stderr);
+        if (sanErr !== null) return `触发 ${sanErr}：\n${run.stderr.slice(0, 600)}`;
+        if (run.auditLiveAllocs !== 0) {
+          return `C99 ${targetPtrBytes * 8} 位活块审计未清零：live_allocs=${run.auditLiveAllocs}\n${run.stderr.slice(0, 400)}`;
+        }
+        const c99Res = parseC99StructuredAllFnsStdout(run.stdout);
+        for (const fnName of targetFns) {
+          const j = jrtRes.get(fnName);
+          const c = c99Res.get(fnName);
+          if (j === undefined || c === undefined) {
+            return `函数 ${fnName} 缺少结果（${targetPtrBytes * 8} 位）：jrt=${j !== undefined} c99=${c !== undefined}`;
+          }
+          if (j.status === "unrunnable" || j.status === "timeout") {
+            return `jrt ${fnName} 不可比对状态：${j.status} (${j.value})`;
+          }
+          const normC = c.status === "ok" ? normalizeErrText(c.value) : c.value;
+          const normJ = j.status === "ok" ? normalizeErrText(j.value) : j.value;
+          if (j.status !== c.status || normJ !== normC) {
+            return `首个分叉 ${fnName}（${targetPtrBytes * 8} 位）：jrt=(${j.status} ${j.value}) vs c99=(${c.status} ${c.value})`;
+          }
+        }
+        return null;
+      } finally {
+        rmTempSafe(dirname(build.binaryPath));
+      }
+    };
+
     const sanitizers = opts.sanitize && process.platform === "linux" ? ["address", "undefined", "leak"] : [];
-    const build = buildC99Binary(cg, { cacheDir: opts.cacheDir, sanitize: sanitizers });
-    try {
-      const run = runC99Binary(build.binaryPath, { auditAlloc: true });
-      const sanErr = checkSanitizerOutput(run.stderr);
-      if (sanErr !== null) {
-        return { group, id, status: "fail", detail: `触发 ${sanErr}：\n${run.stderr.slice(0, 600)}`, elapsedMs: Date.now() - t0 };
-      }
-      if (run.auditLiveAllocs !== 0) {
-        return { group, id, status: "fail", detail: `C99 活块审计未清零：live_allocs=${run.auditLiveAllocs}\n${run.stderr.slice(0, 400)}`, elapsedMs: Date.now() - t0 };
-      }
-      const c99Res = parseC99StructuredAllFnsStdout(run.stdout);
-      for (const fnName of targetFns) {
-        const j = jrtRes.get(fnName);
-        const c = c99Res.get(fnName);
-        if (j === undefined || c === undefined) {
-          return { group, id, status: "fail", detail: `函数 ${fnName} 缺少结果：jrt=${j !== undefined} c99=${c !== undefined}`, elapsedMs: Date.now() - t0 };
-        }
-        if (j.status === "unrunnable" || j.status === "timeout") {
-          return { group, id, status: "fail", detail: `jrt ${fnName} 不可比对状态：${j.status} (${j.value})`, elapsedMs: Date.now() - t0 };
-        }
-        const normC = c.status === "ok" ? normalizeErrText(c.value) : c.value;
-        const normJ = j.status === "ok" ? normalizeErrText(j.value) : j.value;
-        if (j.status !== c.status || normJ !== normC) {
-          return {
-            group,
-            id,
-            status: "fail",
-            detail: `首个分叉 ${fnName}：jrt=(${j.status} ${j.value}) vs c99=(${c.status} ${c.value})`,
-            elapsedMs: Date.now() - t0,
-          };
-        }
-      }
-      return { group, id, status: "pass", detail: `${targetFns.length} fns 1:1`, elapsedMs: Date.now() - t0 };
-    } finally {
-      rmSync(dirname(build.binaryPath), { recursive: true, force: true });
+    const err64 = runAndCompare(8, sanitizers);
+    if (err64 !== null) return { group, id, status: "fail", detail: err64, elapsedMs: Date.now() - t0 };
+    if (alsoBits32Native) {
+      const err32 = runAndCompare(4, []);
+      if (err32 !== null) return { group, id, status: "fail", detail: err32, elapsedMs: Date.now() - t0 };
     }
+    return { group, id, status: "pass", detail: `${targetFns.length} fns 1:1${alsoBits32Native ? ", 32b=native_ok" : ""}`, elapsedMs: Date.now() - t0 };
   } catch (err) {
     return {
       group,
@@ -1994,44 +2158,56 @@ function diffBlueprintModule(
   }
 }
 
-/** G1：benchmarks/seed_10 全部 10 项 */
-function runGroupG1(opts: CliOptions, has32: boolean): CaseResult[] {
+/** G1：benchmarks/seed_10 全部 10 项（任务收集） */
+function collectGroupG1Tasks(opts: CliOptions, has32: boolean): DiffTask[] {
   const seedRoot = join(REPO_ROOT, "benchmarks", "seed_10");
   const dirs = readdirSync(seedRoot).filter((d) => /^B\d\d_/.test(d)).sort();
-  const out: CaseResult[] = [];
+  const out: DiffTask[] = [];
   for (const d of dirs) {
     const id = `G1:${d}`;
     if (opts.filter !== null && !id.includes(opts.filter)) continue;
     const jni = readdirSync(join(seedRoot, d)).find((f) => f.endsWith(".jni"));
     if (jni === undefined) {
-      out.push({ group: "G1", id, status: "fail", detail: "缺少 .jni 文件", elapsedMs: 0 });
+      out.push({ kind: "immediate", result: { group: "G1", id, status: "fail", detail: "缺少 .jni 文件", elapsedMs: 0 } });
       continue;
     }
     const mode = has32 ? "native" : "codegen_only";
-    out.push(diffBlueprintModule("G1", id, join(seedRoot, d, jni), opts, { mode, expectE0345Only: SEED10_64BIT_ONLY_E0345.has(d) }));
+    out.push({
+      kind: "blueprint",
+      group: "G1",
+      id,
+      jniPath: join(seedRoot, d, jni),
+      check32Bit: { mode, expectE0345Only: SEED10_64BIT_ONLY_E0345.has(d) },
+    });
   }
   return out;
 }
 
-/** G2：library/std 纯安全模块（std.math / std.math.int / std.mem / std.cmp） */
-function runGroupG2(opts: CliOptions, has32: boolean): CaseResult[] {
+/** G2：library/std 纯安全模块（std.math / std.math.int / std.mem / std.cmp，任务收集） */
+function collectGroupG2Tasks(opts: CliOptions, has32: boolean): DiffTask[] {
   const stdMods = [
     { id: "G2:std.math", rel: "library/std/math/mod.jni" },
     { id: "G2:std.math.int", rel: "library/std/math/int.jni" },
     { id: "G2:std.mem", rel: "library/std/mem/mod.jni" },
     { id: "G2:std.cmp", rel: "library/std/cmp/mod.jni" },
   ];
-  const out: CaseResult[] = [];
+  const out: DiffTask[] = [];
   for (const m of stdMods) {
     if (opts.filter !== null && !m.id.includes(opts.filter)) continue;
-    out.push(diffBlueprintModule("G2", m.id, join(REPO_ROOT, m.rel), opts, { mode: has32 ? "native" : "codegen_only" }));
+    out.push({
+      kind: "blueprint",
+      group: "G2",
+      id: m.id,
+      jniPath: join(REPO_ROOT, m.rel),
+      check32Bit: { mode: has32 ? "native" : "codegen_only" },
+    });
   }
   return out;
 }
 
-/** G3：35_k0_axiom_examples.md 同步公理正例（含 HARNESS）与 A13-R 8 条域退出故障注入场景 */
-function runGroupG3(opts: CliOptions, tmpRoot: string): CaseResult[] {
-  const out: CaseResult[] = [];
+/** G3：35_k0_axiom_examples.md 同步公理正例（含 HARNESS）与 A13-R 8 条域退出故障注入场景（任务收集） */
+function collectGroupG3Tasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
+  const out: DiffTask[] = [];
   const docPath = join(REPO_ROOT, "docs/design/specs/tests/35_k0_axiom_examples.md");
   const text = readFileSync(docPath, "utf8");
   const lines = text.split(/\r?\n/);
@@ -2189,36 +2365,9 @@ fn __rt_a16_p1() -> i64 {
     writeFileSync(fPath, fullSrc, "utf8");
 
     if (h !== undefined) {
-      out.push(diffSingleFileAllFns("G3", caseId, fPath, opts, {}, h.fns));
+      out.push({ kind: "single_file", group: "G3", id: caseId, filePath: fPath, fnFilter: h.fns });
     } else {
-      // 无 HARNESS 的同步正例：若有 0 参函数或可包装带参函数则运行差分，否则强制 C99 -c 编译校验
-      const prep = prepareCheckedCoreProgram(fPath, { targetPtrBytes: 8 });
-      if (prep.totalErrors > 0) {
-        out.push({ group: "G3", id: caseId, status: "fail", detail: `check 失败（${prep.totalErrors} 错误）`, elapsedMs: 0 });
-        continue;
-      }
-      const wrapped = buildWrappedParamFnSource(fullSrc, prep.coreFiles[0]!);
-      if (wrapped.entryFnNames.length > 0) {
-        const wPath = join(tmpRoot, `g3_${exId.replace(/[^A-Za-z0-9_]/g, "_")}_w.jn`);
-        writeFileSync(wPath, wrapped.wrappedSource, "utf8");
-        const wPrep = prepareCheckedCoreProgram(wPath, { targetPtrBytes: 8 });
-        if (wPrep.totalErrors === 0) {
-          out.push(diffSingleFileAllFns("G3", caseId, wPath, opts, {}, wrapped.entryFnNames));
-          continue;
-        }
-      }
-      // DRIVER_LIMIT 强制全 TU 编译校验
-      const t0 = Date.now();
-      try {
-        const cg = generateC99Program(
-          { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: fPath, targetPtrBytes: 8 },
-          { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
-        );
-        checkC99CompileOnly(cg, {});
-        out.push({ group: "G3", id: caseId, status: "compile_only_driver_limit", detail: "DRIVER_LIMIT compile-only ok", elapsedMs: Date.now() - t0 });
-      } catch (err) {
-        out.push({ group: "G3", id: caseId, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 });
-      }
+      out.push({ kind: "g3_unharnessed", id: caseId, exId, fullSrc, fPath, tmpRoot });
     }
   }
 
@@ -2302,8 +2451,12 @@ fn __rt_a16_p1() -> i64 {
       ].join("\n"),
       "utf8",
     );
-    out.push(
-      diffSingleFileAllFns("G3", a13Id, a13Path, opts, {}, [
+    out.push({
+      kind: "single_file",
+      group: "G3",
+      id: a13Id,
+      filePath: a13Path,
+      fnFilter: [
         "a13_r1_clean_teardown",
         "a13_r2_drop_hook_panic",
         "a13_r3_cycle_teardown",
@@ -2312,19 +2465,17 @@ fn __rt_a16_p1() -> i64 {
         "a13_r6_gc_drop_panic",
         "a13_r7_pair_boom_panic",
         "a13_r8_arena_and_gc_teardown",
-      ]),
-    );
+      ],
+      alsoBits32Native: has32,
+    });
   }
 
   return out;
 }
 
-/** G4：黄金事件流 01..04（四策略全覆盖 + 透明过滤计数）与 B3 K7 形式化向量核验 */
-function runGroupG4(opts: CliOptions, tmpRoot: string): {
-  readonly results: CaseResult[];
-  readonly goldenSummary: Record<string, unknown>;
-} {
-  const results: CaseResult[] = [];
+/** G4：黄金事件流 01..04（四策略全覆盖 + 透明过滤计数）与 B3 K7 形式化向量核验（任务收集） */
+function collectGroupG4Tasks(opts: CliOptions, tmpRoot: string): DiffTask[] {
+  const tasks: DiffTask[] = [];
   const goldenDir = join(COMPILER_DIR, "tests", "golden_events", "gc");
   const fixtures = [
     { id: "01", file: "01_lifecycle_shadow_weak.jn", entryFn: "lifecycle_weak", expectVal: "21" },
@@ -2333,11 +2484,54 @@ function runGroupG4(opts: CliOptions, tmpRoot: string): {
     { id: "04", file: "04_fallback_sweep_cycle.jn", entryFn: "sweep_cycle_flow", expectVal: "64" },
   ] as const;
 
-  const filterReportByFixture: Record<string, unknown> = {};
+  for (const fx of fixtures) {
+    const fxPath = join(goldenDir, fx.file);
+    const srcText = readFileSync(fxPath, "utf8");
+    // 静态核对 test 块确以 assert(<entryFn>() == <expectVal>) 调用该入口（设计卡 §3.3 #2）
+    if (!srcText.includes(`assert(${fx.entryFn}() == ${fx.expectVal})`)) {
+      tasks.push({
+        kind: "immediate",
+        result: {
+          group: "G4",
+          id: `G4:${fx.id}_entry_check`,
+          status: "fail",
+          detail: `夹具 ${fx.file} 缺少预期入口断言 assert(${fx.entryFn}() == ${fx.expectVal})`,
+          elapsedMs: 0,
+        },
+      });
+      continue;
+    }
 
+    const subs: readonly { readonly id: string; readonly subKind: "cyclic" | "rc_only_debug" | "rc_only_release" | "forbid_reject" }[] = [
+      { id: `G4:${fx.id}_cyclic_stress`, subKind: "cyclic" },
+      { id: `G4:${fx.id}_rc_only_debug`, subKind: "rc_only_debug" },
+      { id: `G4:${fx.id}_rc_only_release`, subKind: "rc_only_release" },
+      { id: `G4:${fx.id}_forbid_reject`, subKind: "forbid_reject" },
+    ];
+    for (const sub of subs) {
+      if (opts.filter === null || sub.id.includes(opts.filter)) {
+        tasks.push({ kind: "g4_sub", id: sub.id, subKind: sub.subKind, fx, tmpRoot });
+      }
+    }
+  }
+
+  const forbidCleanId = "G4:forbid_pure_sync_zero_gc";
+  if (opts.filter === null || forbidCleanId.includes(opts.filter)) {
+    tasks.push({ kind: "g4_sub", id: forbidCleanId, subKind: "forbid_clean", tmpRoot });
+  }
+  const k7Id = "G4:B3_k7_formal_vectors";
+  if (opts.filter === null || k7Id.includes(opts.filter)) {
+    tasks.push({ kind: "g4_sub", id: k7Id, subKind: "k7", tmpRoot });
+  }
+  return tasks;
+}
+
+function executeG4SubTask(task: Extract<DiffTask, { kind: "g4_sub" }>, opts: CliOptions): DiffTaskOut {
+  const goldenDir = join(COMPILER_DIR, "tests", "golden_events", "gc");
   const runCliSub = (args: readonly string[]): { readonly code: number; readonly stdout: string; readonly stderr: string } => {
     const r = spawnSync(process.execPath, [join(COMPILER_DIR, "src", "jenny.ts"), ...args], {
       cwd: COMPILER_DIR,
+      env: getCompileCacheEnv(),
       encoding: "utf8",
       timeout: 60_000,
       maxBuffer: 16 * 1024 * 1024,
@@ -2345,201 +2539,8 @@ function runGroupG4(opts: CliOptions, tmpRoot: string): {
     return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
   };
 
-  for (const fx of fixtures) {
-    const fxPath = join(goldenDir, fx.file);
-    const srcText = readFileSync(fxPath, "utf8");
-    // 静态核对 test 块确以 assert(<entryFn>() == <expectVal>) 调用该入口（设计卡 §3.3 #2）
-    if (!srcText.includes(`assert(${fx.entryFn}() == ${fx.expectVal})`)) {
-      results.push({
-        group: "G4",
-        id: `G4:${fx.id}_entry_check`,
-        status: "fail",
-        detail: `夹具 ${fx.file} 缺少预期入口断言 assert(${fx.entryFn}() == ${fx.expectVal})`,
-        elapsedMs: 0,
-      });
-      continue;
-    }
-
-    // 1. cyclic + --gc-audit=stress 双侧实时流 13 类深度比对
-    const cycId = `G4:${fx.id}_cyclic_stress`;
-    if (opts.filter === null || cycId.includes(opts.filter)) {
-      const t0 = Date.now();
-      const jOut = join(tmpRoot, `g4_${fx.id}_cyc_jrt.ndjson`);
-      const cOut = join(tmpRoot, `g4_${fx.id}_cyc_c99.ndjson`);
-      const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=cyclic", "--gc-audit=stress", `--golden-events=${jOut}`]);
-      const rC = runCliSub([
-        "run",
-        fxPath,
-        "--backend=c99",
-        "--fn",
-        fx.entryFn,
-        "--gc-policy=cyclic",
-        "--gc-audit=stress",
-        "--rt-audit=alloc",
-        `--cache-dir=${opts.cacheDir}`,
-        `--golden-events=${cOut}`,
-      ]);
-      if (rJ.code !== 0 || rC.code !== 0) {
-        results.push({
-          group: "G4",
-          id: cycId,
-          status: "fail",
-          detail: `cyclic 运行失败：jrt(rc=${rJ.code})=${rJ.stderr.slice(0, 200)} | c99(rc=${rC.code})=${rC.stderr.slice(0, 200)}`,
-          elapsedMs: Date.now() - t0,
-        });
-      } else if (rC.stdout.trim() !== fx.expectVal) {
-        results.push({
-          group: "G4",
-          id: cycId,
-          status: "fail",
-          detail: `返回值不符：C99 输出 "${rC.stdout.trim()}"，期望 "${fx.expectVal}"`,
-          elapsedMs: Date.now() - t0,
-        });
-      } else {
-        const cmp = compareGoldenStreams(fx.id, fx.entryFn, "cyclic", readFileSync(jOut, "utf8"), readFileSync(cOut, "utf8"));
-        filterReportByFixture[`${fx.id}_cyclic`] = {
-          jrtTotalEvents: cmp.jrtTotalEvents,
-          c99TotalEvents: cmp.c99TotalEvents,
-          filterCounts: cmp.filterCounts,
-        };
-        results.push({
-          group: "G4",
-          id: cycId,
-          status: cmp.ok ? "pass" : "fail",
-          detail: cmp.ok
-            ? `jrt=${cmp.jrtTotalEvents} c99=${cmp.c99TotalEvents} unaligned_audit=(${cmp.filterCounts.jrt.gc_safepoint_audit_unaligned},${cmp.filterCounts.c99.gc_safepoint_audit_unaligned}) shadow_idem=(${cmp.filterCounts.jrt.gc_shadow_filtered_idempotent_null},${cmp.filterCounts.c99.gc_shadow_filtered_idempotent_null}) comp_tmp=(${cmp.filterCounts.jrt.gc_comp_root_stack_temp},${cmp.filterCounts.c99.gc_comp_root_stack_temp})`
-            : cmp.detail,
-          elapsedMs: Date.now() - t0,
-          extra: { filterCounts: cmp.filterCounts },
-        });
-      }
-    }
-
-    // 2. rc_only Debug（C99 MODE=2）同策略实时流比对 + 4 类物理裁剪事件归零断言
-    const rcDbgId = `G4:${fx.id}_rc_only_debug`;
-    if (opts.filter === null || rcDbgId.includes(opts.filter)) {
-      const t0 = Date.now();
-      const jOut = join(tmpRoot, `g4_${fx.id}_rc_jrt.ndjson`);
-      const cOut = join(tmpRoot, `g4_${fx.id}_rc_c99.ndjson`);
-      const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=rc_only", `--golden-events=${jOut}`]);
-      const rC = runCliSub([
-        "run",
-        fxPath,
-        "--backend=c99",
-        "--fn",
-        fx.entryFn,
-        "--gc-policy=rc_only",
-        `--cache-dir=${opts.cacheDir}`,
-        `--golden-events=${cOut}`,
-      ]);
-      const jText = `${rJ.stdout}\n${rJ.stderr}`;
-      const cText = `${rC.stdout}\n${rC.stderr}`;
-      const expectFail04 = fx.id === "04";
-      if ((rJ.code !== 0) !== expectFail04 || (rC.code !== 0) !== expectFail04) {
-        results.push({
-          group: "G4",
-          id: rcDbgId,
-          status: "fail",
-          detail: `rc_only Debug 退出码不符：jrt=${rJ.code} c99=${rC.code} expectFail=${expectFail04}`,
-          elapsedMs: Date.now() - t0,
-        });
-      } else if (
-        expectFail04 &&
-        (!((jText.includes("assert 失败") || jText.includes("CONTRACT_VIOLATION")) && jText.includes(":41:3")) ||
-          !(cText.includes("CONTRACT_VIOLATION") && cText.includes(":41:3")))
-      ) {
-        results.push({
-          group: "G4",
-          id: rcDbgId,
-          status: "fail",
-          detail: `04 rc_only 期望双侧均在 41:3 报断言违例：jrt=${jText.slice(0, 120)} | c99=${cText.slice(0, 120)}`,
-          elapsedMs: Date.now() - t0,
-        });
-      } else {
-        const cmp = compareGoldenStreams(fx.id, fx.entryFn, "rc_only", readFileSync(jOut, "utf8"), readFileSync(cOut, "utf8"));
-        filterReportByFixture[`${fx.id}_rc_only_debug`] = {
-          jrtTotalEvents: cmp.jrtTotalEvents,
-          c99TotalEvents: cmp.c99TotalEvents,
-          filterCounts: cmp.filterCounts,
-        };
-        results.push({
-          group: "G4",
-          id: rcDbgId,
-          status: cmp.ok ? "pass" : "fail",
-          detail: cmp.ok ? `jrt=${cmp.jrtTotalEvents} c99=${cmp.c99TotalEvents} (4 pruned kinds = 0)` : cmp.detail,
-          elapsedMs: Date.now() - t0,
-          extra: { filterCounts: cmp.filterCounts },
-        });
-      }
-    }
-
-    // 3. rc_only Release（C99 MODE=1）同策略返回值与退出态对拍
-    const rcRelId = `G4:${fx.id}_rc_only_release`;
-    if (opts.filter === null || rcRelId.includes(opts.filter)) {
-      const t0 = Date.now();
-      const rC = runCliSub([
-        "run",
-        fxPath,
-        "--backend=c99",
-        "--fn",
-        fx.entryFn,
-        "--gc-policy=rc_only",
-        "--release",
-        `--cache-dir=${opts.cacheDir}`,
-      ]);
-      const expectFail04 = fx.id === "04";
-      if ((rC.code !== 0) !== expectFail04) {
-        results.push({ group: "G4", id: rcRelId, status: "fail", detail: `rc_only Release 退出码不符：rc=${rC.code} expectFail=${expectFail04}`, elapsedMs: Date.now() - t0 });
-      } else if (!expectFail04 && rC.stdout.trim() !== fx.expectVal) {
-        results.push({ group: "G4", id: rcRelId, status: "fail", detail: `rc_only Release 返回值不符：${rC.stdout.trim()} vs ${fx.expectVal}`, elapsedMs: Date.now() - t0 });
-      } else {
-        results.push({ group: "G4", id: rcRelId, status: "pass", detail: expectFail04 ? "CONTRACT_VIOLATION (A10 cycle)" : `val=${fx.expectVal}`, elapsedMs: Date.now() - t0 });
-      }
-    }
-
-    // 4. forbid 编译期双侧拒绝（E0520_GC_FORBIDDEN_BY_POLICY）
-    const fbdId = `G4:${fx.id}_forbid_reject`;
-    if (opts.filter === null || fbdId.includes(opts.filter)) {
-      const t0 = Date.now();
-      const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=forbid"]);
-      const rC = runCliSub(["run", fxPath, "--backend=c99", "--fn", fx.entryFn, "--gc-policy=forbid", `--cache-dir=${opts.cacheDir}`]);
-      const jHas = `${rJ.stdout}\n${rJ.stderr}`.includes("E0520_GC_FORBIDDEN_BY_POLICY");
-      const cHas = `${rC.stdout}\n${rC.stderr}`.includes("E0520_GC_FORBIDDEN_BY_POLICY");
-      if (rJ.code === 0 || rC.code === 0 || !jHas || !cHas) {
-        results.push({ group: "G4", id: fbdId, status: "fail", detail: `forbid 应双侧编译拒检 E0520：jrt=(rc=${rJ.code},E0520=${jHas}) c99=(rc=${rC.code},E0520=${cHas})`, elapsedMs: Date.now() - t0 });
-      } else {
-        results.push({ group: "G4", id: fbdId, status: "pass", detail: "both rejected E0520_GC_FORBIDDEN_BY_POLICY", elapsedMs: Date.now() - t0 });
-      }
-    }
-  }
-
-  // 5. forbid 纯无 GC 夹具双侧运行对拍 + 零 gc_* 事件
-  const forbidCleanId = "G4:forbid_pure_sync_zero_gc";
-  if (opts.filter === null || forbidCleanId.includes(opts.filter)) {
-    const t0 = Date.now();
-    const fPath = join(tmpRoot, "g4_forbid_clean.jn");
-    writeFileSync(fPath, `fn pure_sync() -> i64 {\n  val s: String = String.from_str("hello")\n  return s.len() + 37\n}\n`, "utf8");
-    const jOut = join(tmpRoot, "g4_forbid_clean_jrt.ndjson");
-    const cOut = join(tmpRoot, "g4_forbid_clean_c99.ndjson");
-    const rJ = runCliSub(["run", fPath, "--backend=js", "--fn", "pure_sync", "--gc-policy=forbid", `--golden-events=${jOut}`]);
-    const rC = runCliSub(["run", fPath, "--backend=c99", "--fn", "pure_sync", "--gc-policy=forbid", `--cache-dir=${opts.cacheDir}`, `--golden-events=${cOut}`]);
-    if (rJ.code !== 0 || rC.code !== 0 || rC.stdout.trim() !== "42") {
-      results.push({ group: "G4", id: forbidCleanId, status: "fail", detail: `forbid 纯同步夹具运行失败：jrt=${rJ.code} c99=${rC.code} out=${rC.stdout.trim()}`, elapsedMs: Date.now() - t0 });
-    } else {
-      const cStream = parseNdjsonStream(readFileSync(cOut, "utf8"), "forbid_clean:c99");
-      const gcEvs = cStream.events.filter((e) => e.kind.startsWith("gc_"));
-      if (gcEvs.length !== 0) {
-        results.push({ group: "G4", id: forbidCleanId, status: "fail", detail: `forbid 纯同步夹具不应产生 gc_* 事件，实得 ${gcEvs.length}`, elapsedMs: Date.now() - t0 });
-      } else {
-        results.push({ group: "G4", id: forbidCleanId, status: "pass", detail: "val=42, gc_* events=0", elapsedMs: Date.now() - t0 });
-      }
-    }
-  }
-
-  // 6. B3 K7 形式化向量校验（formal/vectors/gc_teardown_k7_vectors.json）
-  const k7Id = "G4:B3_k7_formal_vectors";
-  if (opts.filter === null || k7Id.includes(opts.filter)) {
-    const t0 = Date.now();
+  const t0 = Date.now();
+  if (task.subKind === "k7") {
     try {
       const vecPath = join(REPO_ROOT, "formal", "vectors", "gc_teardown_k7_vectors.json");
       const raw = JSON.parse(readFileSync(vecPath, "utf8")) as {
@@ -2551,42 +2552,198 @@ function runGroupG4(opts: CliOptions, tmpRoot: string): {
       const a13rSeen = new Set(raw.vectors.flatMap((v) => v.a13r));
       const missingPol = ["cyclic", "rc_only_debug", "rc_only_release"].filter((p) => !policiesSeen.has(p));
       if (raw.schemaVersion !== 1 || raw.vectors.length === 0 || missingPol.length > 0) {
-        results.push({ group: "G4", id: k7Id, status: "fail", detail: `K7 向量校验失败：count=${raw.vectors.length} missingPolicies=[${missingPol.join(",")}]`, elapsedMs: Date.now() - t0 });
-      } else {
-        results.push({
+        return { result: { group: "G4", id: task.id, status: "fail", detail: `K7 向量校验失败：count=${raw.vectors.length} missingPolicies=[${missingPol.join(",")}]`, elapsedMs: Date.now() - t0 } };
+      }
+      return {
+        result: {
           group: "G4",
-          id: k7Id,
+          id: task.id,
           status: "pass",
           detail: `vectors=${raw.vectors.length} policies=[${[...policiesSeen].join(",")}] a13r_tags=${a13rSeen.size}`,
           elapsedMs: Date.now() - t0,
-        });
-      }
+        },
+      };
     } catch (err) {
-      results.push({ group: "G4", id: k7Id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 });
+      return { result: { group: "G4", id: task.id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 } };
     }
   }
 
-  return {
-    results,
-    goldenSummary: {
-      frozenBaselineNote: "固化 01..04.ndjson 逐字节锁由 E20（tests/runtime/exec_tests.ts）守护；本门禁执行 jrt ↔ C99 四策略实时双后端对拍",
-      normalizationRuleCount: GOLDEN_NORMALIZATION_RULES.length,
-      perFixtureFilterCounts: filterReportByFixture,
-    },
-  };
+  if (task.subKind === "forbid_clean") {
+    const fPath = join(task.tmpRoot, "g4_forbid_clean.jn");
+    writeFileSync(fPath, `fn pure_sync() -> i64 {\n  val s: String = String.from_str("hello")\n  return s.len() + 37\n}\n`, "utf8");
+    const jOut = join(task.tmpRoot, "g4_forbid_clean_jrt.ndjson");
+    const cOut = join(task.tmpRoot, "g4_forbid_clean_c99.ndjson");
+    const rJ = runCliSub(["run", fPath, "--backend=js", "--fn", "pure_sync", "--gc-policy=forbid", `--golden-events=${jOut}`]);
+    const rC = runCliSub(["run", fPath, "--backend=c99", "--fn", "pure_sync", "--gc-policy=forbid", `--cache-dir=${opts.cacheDir}`, `--golden-events=${cOut}`]);
+    if (rJ.code !== 0 || rC.code !== 0 || rC.stdout.trim() !== "42") {
+      return { result: { group: "G4", id: task.id, status: "fail", detail: `forbid 纯同步夹具运行失败：jrt=${rJ.code} c99=${rC.code} out=${rC.stdout.trim()}`, elapsedMs: Date.now() - t0 } };
+    }
+    const cStream = parseNdjsonStream(readFileSync(cOut, "utf8"), "forbid_clean:c99");
+    const gcEvs = cStream.events.filter((e) => e.kind.startsWith("gc_"));
+    if (gcEvs.length !== 0) {
+      return { result: { group: "G4", id: task.id, status: "fail", detail: `forbid 纯同步夹具不应产生 gc_* 事件，实得 ${gcEvs.length}`, elapsedMs: Date.now() - t0 } };
+    }
+    return { result: { group: "G4", id: task.id, status: "pass", detail: "val=42, gc_* events=0", elapsedMs: Date.now() - t0 } };
+  }
+
+  const fx = task.fx!;
+  const fxPath = join(goldenDir, fx.file);
+  if (task.subKind === "cyclic") {
+    const jOut = join(task.tmpRoot, `g4_${fx.id}_cyc_jrt.ndjson`);
+    const cOut = join(task.tmpRoot, `g4_${fx.id}_cyc_c99.ndjson`);
+    const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=cyclic", "--gc-audit=stress", `--golden-events=${jOut}`]);
+    const rC = runCliSub([
+      "run",
+      fxPath,
+      "--backend=c99",
+      "--fn",
+      fx.entryFn,
+      "--gc-policy=cyclic",
+      "--gc-audit=stress",
+      "--rt-audit=alloc",
+      `--cache-dir=${opts.cacheDir}`,
+      `--golden-events=${cOut}`,
+    ]);
+    if (rJ.code !== 0 || rC.code !== 0) {
+      return {
+        result: {
+          group: "G4",
+          id: task.id,
+          status: "fail",
+          detail: `cyclic 运行失败：jrt(rc=${rJ.code})=${rJ.stderr.slice(0, 200)} | c99(rc=${rC.code})=${rC.stderr.slice(0, 200)}`,
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    }
+    if (rC.stdout.trim() !== fx.expectVal) {
+      return {
+        result: {
+          group: "G4",
+          id: task.id,
+          status: "fail",
+          detail: `返回值不符：C99 输出 "${rC.stdout.trim()}"，期望 "${fx.expectVal}"`,
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    }
+    const cmp = compareGoldenStreams(fx.id, fx.entryFn, "cyclic", readFileSync(jOut, "utf8"), readFileSync(cOut, "utf8"));
+    return {
+      g4FilterKey: `${fx.id}_cyclic`,
+      g4FilterVal: {
+        jrtTotalEvents: cmp.jrtTotalEvents,
+        c99TotalEvents: cmp.c99TotalEvents,
+        filterCounts: cmp.filterCounts,
+      },
+      result: {
+        group: "G4",
+        id: task.id,
+        status: cmp.ok ? "pass" : "fail",
+        detail: cmp.ok
+          ? `jrt=${cmp.jrtTotalEvents} c99=${cmp.c99TotalEvents} unaligned_audit=(${cmp.filterCounts.jrt.gc_safepoint_audit_unaligned},${cmp.filterCounts.c99.gc_safepoint_audit_unaligned}) shadow_idem=(${cmp.filterCounts.jrt.gc_shadow_filtered_idempotent_null},${cmp.filterCounts.c99.gc_shadow_filtered_idempotent_null}) comp_tmp=(${cmp.filterCounts.jrt.gc_comp_root_stack_temp},${cmp.filterCounts.c99.gc_comp_root_stack_temp})`
+          : cmp.detail,
+        elapsedMs: Date.now() - t0,
+        extra: { filterCounts: cmp.filterCounts },
+      },
+    };
+  }
+
+  if (task.subKind === "rc_only_debug") {
+    const jOut = join(task.tmpRoot, `g4_${fx.id}_rc_jrt.ndjson`);
+    const cOut = join(task.tmpRoot, `g4_${fx.id}_rc_c99.ndjson`);
+    const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=rc_only", `--golden-events=${jOut}`]);
+    const rC = runCliSub([
+      "run",
+      fxPath,
+      "--backend=c99",
+      "--fn",
+      fx.entryFn,
+      "--gc-policy=rc_only",
+      `--cache-dir=${opts.cacheDir}`,
+      `--golden-events=${cOut}`,
+    ]);
+    const jText = `${rJ.stdout}\n${rJ.stderr}`;
+    const cText = `${rC.stdout}\n${rC.stderr}`;
+    const expectFail04 = fx.id === "04";
+    if ((rJ.code !== 0) !== expectFail04 || (rC.code !== 0) !== expectFail04) {
+      return {
+        result: {
+          group: "G4",
+          id: task.id,
+          status: "fail",
+          detail: `rc_only Debug 退出码不符：jrt=${rJ.code} c99=${rC.code} expectFail=${expectFail04}`,
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    }
+    if (
+      expectFail04 &&
+      (!((jText.includes("assert 失败") || jText.includes("CONTRACT_VIOLATION")) && jText.includes(":41:3")) ||
+        !(cText.includes("CONTRACT_VIOLATION") && cText.includes(":41:3")))
+    ) {
+      return {
+        result: {
+          group: "G4",
+          id: task.id,
+          status: "fail",
+          detail: `04 rc_only 期望双侧均在 41:3 报断言违例：jrt=${jText.slice(0, 120)} | c99=${cText.slice(0, 120)}`,
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    }
+    const cmp = compareGoldenStreams(fx.id, fx.entryFn, "rc_only", readFileSync(jOut, "utf8"), readFileSync(cOut, "utf8"));
+    return {
+      g4FilterKey: `${fx.id}_rc_only_debug`,
+      g4FilterVal: {
+        jrtTotalEvents: cmp.jrtTotalEvents,
+        c99TotalEvents: cmp.c99TotalEvents,
+        filterCounts: cmp.filterCounts,
+      },
+      result: {
+        group: "G4",
+        id: task.id,
+        status: cmp.ok ? "pass" : "fail",
+        detail: cmp.ok ? `jrt=${cmp.jrtTotalEvents} c99=${cmp.c99TotalEvents} (4 pruned kinds = 0)` : cmp.detail,
+        elapsedMs: Date.now() - t0,
+        extra: { filterCounts: cmp.filterCounts },
+      },
+    };
+  }
+
+  if (task.subKind === "rc_only_release") {
+    const rC = runCliSub([
+      "run",
+      fxPath,
+      "--backend=c99",
+      "--fn",
+      fx.entryFn,
+      "--gc-policy=rc_only",
+      "--release",
+      `--cache-dir=${opts.cacheDir}`,
+    ]);
+    const expectFail04 = fx.id === "04";
+    if ((rC.code !== 0) !== expectFail04) {
+      return { result: { group: "G4", id: task.id, status: "fail", detail: `rc_only Release 退出码不符：rc=${rC.code} expectFail=${expectFail04}`, elapsedMs: Date.now() - t0 } };
+    }
+    if (!expectFail04 && rC.stdout.trim() !== fx.expectVal) {
+      return { result: { group: "G4", id: task.id, status: "fail", detail: `rc_only Release 返回值不符：${rC.stdout.trim()} vs ${fx.expectVal}`, elapsedMs: Date.now() - t0 } };
+    }
+    return { result: { group: "G4", id: task.id, status: "pass", detail: expectFail04 ? "CONTRACT_VIOLATION (A10 cycle)" : `val=${fx.expectVal}`, elapsedMs: Date.now() - t0 } };
+  }
+
+  // forbid_reject
+  const rJ = runCliSub(["run", fxPath, "--backend=js", "--fn", fx.entryFn, "--gc-policy=forbid"]);
+  const rC = runCliSub(["run", fxPath, "--backend=c99", "--fn", fx.entryFn, "--gc-policy=forbid", `--cache-dir=${opts.cacheDir}`]);
+  const jHas = `${rJ.stdout}\n${rJ.stderr}`.includes("E0520_GC_FORBIDDEN_BY_POLICY");
+  const cHas = `${rC.stdout}\n${rC.stderr}`.includes("E0520_GC_FORBIDDEN_BY_POLICY");
+  if (rJ.code === 0 || rC.code === 0 || !jHas || !cHas) {
+    return { result: { group: "G4", id: task.id, status: "fail", detail: `forbid 应双侧编译拒检 E0520：jrt=(rc=${rJ.code},E0520=${jHas}) c99=(rc=${rC.code},E0520=${cHas})`, elapsedMs: Date.now() - t0 } };
+  }
+  return { result: { group: "G4", id: task.id, status: "pass", detail: "both rejected E0520_GC_FORBIDDEN_BY_POLICY", elapsedMs: Date.now() - t0 } };
 }
 
-/** G5：五存储域 + P-40 32 位哈希逐位一致 + spec_corpus（默认精选 / --full 全量） */
-function runGroupG5(opts: CliOptions, tmpRoot: string): {
-  readonly results: CaseResult[];
-  readonly runtimeDiffPassed: number;
-  readonly compileOnlyDriverLimitPassed: number;
-  readonly exemptCount: number;
-} {
-  const results: CaseResult[] = [];
-  let runtimeDiffPassed = 0;
-  let compileOnlyDriverLimitPassed = 0;
-  let exemptCount = 0;
+/** G5：五存储域 + P-40 32 位哈希逐位一致 + spec_corpus（默认精选 / --full 全量，任务收集） */
+function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
+  const tasks: DiffTask[] = [];
 
   // 1. 五存储域 + P-40 32 位哈希逐位一致（覆盖标量/String/str/struct/enum/tuple/数组/切片，排除 gc 地址哈希）
   const p40Id = "G5:five_domains_and_p40_hash32";
@@ -2647,9 +2804,7 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
       ].join("\n"),
       "utf8",
     );
-    const r = diffSingleFileAllFns("G5", p40Id, p40Path, opts);
-    results.push(r);
-    if (r.status === "pass") runtimeDiffPassed += 1;
+    tasks.push({ kind: "single_file", group: "G5", id: p40Id, filePath: p40Path, alsoBits32Native: has32 });
   }
 
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
@@ -2671,12 +2826,15 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
   const allDiskIds = new Set(allPosCases.map((c) => c.id));
   for (const exId of Object.keys(EXPLICIT_EXEMPTIONS)) {
     if (!allDiskIds.has(exId)) {
-      results.push({
-        group: "G5",
-        id: `G5:exemption_ghost_${exId}`,
-        status: "fail",
-        detail: `EXPLICIT_EXEMPTIONS 含磁盘不存在的幽灵 ID：${exId}`,
-        elapsedMs: 0,
+      tasks.push({
+        kind: "immediate",
+        result: {
+          group: "G5",
+          id: `G5:exemption_ghost_${exId}`,
+          status: "fail",
+          detail: `EXPLICIT_EXEMPTIONS 含磁盘不存在的幽灵 ID：${exId}`,
+          elapsedMs: 0,
+        },
       });
     }
   }
@@ -2685,140 +2843,119 @@ function runGroupG5(opts: CliOptions, tmpRoot: string): {
     ? allPosCases
     : allPosCases.filter((c) => DEFAULT_SPEC_CORPUS_SAMPLE_IDS.includes(c.id));
 
-  const expectE0109Ids = new Set<string>();
   for (const sc of selectedCases) {
     const caseId = `G5:corpus:${sc.id}`;
     if (opts.filter !== null && !caseId.includes(opts.filter)) continue;
-    const t0 = Date.now();
+    tasks.push({ kind: "g5_corpus", caseId, sc, tmpRoot });
+  }
 
-    const ex = EXPLICIT_EXEMPTIONS[sc.id];
-    if (ex !== undefined) {
-      exemptCount += 1;
-      results.push({ group: "G5", id: caseId, status: "exempt", detail: `${ex.category}: ${ex.reason}`, elapsedMs: 0 });
-      continue;
+  return tasks;
+}
+
+function executeG5CorpusTask(task: Extract<DiffTask, { kind: "g5_corpus" }>, opts: CliOptions): DiffTaskOut {
+  const { sc, caseId, tmpRoot } = task;
+  const t0 = Date.now();
+
+  const ex = EXPLICIT_EXEMPTIONS[sc.id];
+  if (ex !== undefined) {
+    return { result: { group: "G5", id: caseId, status: "exempt", detail: `${ex.category}: ${ex.reason}`, elapsedMs: 0 } };
+  }
+
+  // 前端 check：仅对用例头 `// expect:` 明文含 E0109 的门禁正例自动豁免，其余一切错误（含未预期 E0109）一律失败关闭
+  const prep = prepareCheckedCoreProgram(sc.path, { targetPtrBytes: 8 });
+  if (prep.totalErrors > 0) {
+    const codes = prep.checks.flatMap((c) => [
+      ...c.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "")),
+      ...c.paired.map((p) => p.diag.code ?? ""),
+    ]);
+    const headerExpectsE0109 = /^\/\/\s*expect:.*\bE0109\b/m.test(sc.rawText);
+    if (headerExpectsE0109 && codes.some((c) => c.startsWith("E0109"))) {
+      return {
+        g5ExpectE0109Id: sc.id,
+        result: { group: "G5", id: caseId, status: "exempt", detail: `expect_e0109 (${codes.filter(Boolean).join(",")})`, elapsedMs: Date.now() - t0 },
+      };
     }
+    return { result: { group: "G5", id: caseId, status: "fail", detail: `正例 check 报错（${prep.totalErrors}）：${codes.filter(Boolean).join(",")}`, elapsedMs: Date.now() - t0 } };
+  }
 
-    // 前端 check：仅对用例头 `// expect:` 明文含 E0109 的门禁正例自动豁免，其余一切错误（含未预期 E0109）一律失败关闭
-    const prep = prepareCheckedCoreProgram(sc.path, { targetPtrBytes: 8 });
-    if (prep.totalErrors > 0) {
-      const codes = prep.checks.flatMap((c) => [
-        ...c.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code ?? "")),
-        ...c.paired.map((p) => p.diag.code ?? ""),
-      ]);
-      const headerExpectsE0109 = /^\/\/\s*expect:.*\bE0109\b/m.test(sc.rawText);
-      if (headerExpectsE0109 && codes.some((c) => c.startsWith("E0109"))) {
-        expectE0109Ids.add(sc.id);
-        exemptCount += 1;
-        results.push({ group: "G5", id: caseId, status: "exempt", detail: `expect_e0109 (${codes.filter(Boolean).join(",")})`, elapsedMs: Date.now() - t0 });
-        continue;
-      }
-      results.push({ group: "G5", id: caseId, status: "fail", detail: `正例 check 报错（${prep.totalErrors}）：${codes.filter(Boolean).join(",")}`, elapsedMs: Date.now() - t0 });
-      continue;
-    }
+  // 1. 优先尝试直接运行 0 参入口，或同源带参包装（双后端跑同一份包装源码）
+  const entryAst = prep.coreFiles[0]!;
+  const hasExtern = entryAst.items.some((it) => it.kind === "FnDecl" && it.body === null);
+  const hasBlueprintTests = prep.entryBlueprintFiles.some((bp) => bp.items.some((it) => it.kind === "BlueprintAssert" || it.kind === "BlueprintTestBlock"));
 
-    // 1. 优先尝试直接运行 0 参入口，或同源带参包装（双后端跑同一份包装源码）
-    const entryAst = prep.coreFiles[0]!;
-    const hasExtern = entryAst.items.some((it) => it.kind === "FnDecl" && it.body === null);
-    const hasBlueprintTests = prep.entryBlueprintFiles.some((bp) => bp.items.some((it) => it.kind === "BlueprintAssert" || it.kind === "BlueprintTestBlock"));
+  // 蓝图测试型正例（配对 .jni）
+  if (hasBlueprintTests && existsSync(sc.path.replace(/\.jn$/, ".jni"))) {
+    return { result: diffBlueprintModule("G5", caseId, sc.path.replace(/\.jn$/, ".jni"), opts, { mode: "off" }) };
+  }
 
-    // 蓝图测试型正例（配对 .jni）
-    if (hasBlueprintTests && existsSync(sc.path.replace(/\.jn$/, ".jni"))) {
-      const r = diffBlueprintModule("G5", caseId, sc.path.replace(/\.jn$/, ".jni"), opts, { mode: "off" });
-      results.push(r);
-      if (r.status === "pass") runtimeDiffPassed += 1;
-      continue;
-    }
+  const wrapped = !hasExtern ? buildWrappedParamFnSource(sc.rawText, entryAst) : { wrappedSource: sc.rawText, entryFnNames: [] };
+  if (wrapped.entryFnNames.length > 0) {
+    const isSingleFile = prep.coreFiles.length === 1 && prep.blueprintFiles.length === 0;
+    const runFile =
+      wrapped.wrappedSource === sc.rawText
+        ? sc.path
+        : isSingleFile
+          ? (() => {
+              const wp = join(tmpRoot, `g5_${sc.id.replace(/[^A-Za-z0-9_]/g, "_")}_w.jn`);
+              writeFileSync(wp, wrapped.wrappedSource, "utf8");
+              return wp;
+            })()
+          : sc.path;
+    const targetNames = runFile === sc.path
+      ? entryAst.items
+          .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0 && it.params.length === 0)
+          .map((f) => f.name)
+      : wrapped.entryFnNames;
 
-    const wrapped = !hasExtern ? buildWrappedParamFnSource(sc.rawText, entryAst) : { wrappedSource: sc.rawText, entryFnNames: [] };
-    let ranRuntime = false;
-    if (wrapped.entryFnNames.length > 0) {
-      const isSingleFile = prep.coreFiles.length === 1 && prep.blueprintFiles.length === 0;
-      const runFile =
-        wrapped.wrappedSource === sc.rawText
-          ? sc.path
-          : isSingleFile
-            ? (() => {
-                const wp = join(tmpRoot, `g5_${sc.id.replace(/[^A-Za-z0-9_]/g, "_")}_w.jn`);
-                writeFileSync(wp, wrapped.wrappedSource, "utf8");
-                return wp;
-              })()
-            : sc.path;
-      const targetNames = runFile === sc.path
-        ? entryAst.items
-            .filter((it): it is FnDecl => it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0 && it.params.length === 0)
-            .map((f) => f.name)
-        : wrapped.entryFnNames;
-
-      if (targetNames.length > 0) {
-        const wPrep = runFile === sc.path ? prep : prepareCheckedCoreProgram(runFile, { targetPtrBytes: 8 });
-        if (wPrep.totalErrors === 0) {
-          // 若 jrt 侧所有入口都 unrunnable（例如调用了依赖外部桩），转 DRIVER_LIMIT 编译校验
-          const jTry = runJrtStructuredAllFns(runFile, targetNames);
-          const runnableNames = targetNames.filter((n) => {
-            const st = jTry.get(n)?.status;
-            return st === "ok" || st === "fault";
-          });
-          if (runnableNames.length > 0) {
-            const r = diffSingleFileAllFns("G5", caseId, runFile, opts, {}, runnableNames);
-            results.push(r);
-            if (r.status === "pass") runtimeDiffPassed += 1;
-            ranRuntime = true;
-          }
+    if (targetNames.length > 0) {
+      const wPrep = runFile === sc.path ? prep : prepareCheckedCoreProgram(runFile, { targetPtrBytes: 8 });
+      if (wPrep.totalErrors === 0) {
+        // 若 jrt 侧所有入口都 unrunnable（例如调用了依赖外部桩），转 DRIVER_LIMIT 编译校验
+        const jTry = runJrtStructuredAllFns(runFile, targetNames);
+        const runnableNames = targetNames.filter((n) => {
+          const st = jTry.get(n)?.status;
+          return st === "ok" || st === "fault";
+        });
+        if (runnableNames.length > 0) {
+          return { result: diffSingleFileAllFns("G5", caseId, runFile, opts, {}, runnableNames) };
         }
       }
     }
+  }
 
-    if (ranRuntime) continue;
-
-    // 2. DRIVER_LIMIT：强制对全部非泛型函数执行 generateC99Program + clang -std=c11 -c 编译校验（设计卡 FC-9）
-    try {
-      const cg = generateC99Program(
-        { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: sc.path, targetPtrBytes: 8 },
-        { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
-      );
-      checkC99CompileOnly(cg, {});
-      compileOnlyDriverLimitPassed += 1;
-      results.push({
+  // 2. DRIVER_LIMIT：强制对全部非泛型函数执行 generateC99Program + clang -std=c11 -c 编译校验（设计卡 FC-9）
+  try {
+    const cg = generateC99Program(
+      { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: sc.path, targetPtrBytes: 8 },
+      { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
+    );
+    checkC99CompileOnly(cg, {});
+    return {
+      result: {
         group: "G5",
         id: caseId,
         status: "compile_only_driver_limit",
         detail: `DRIVER_LIMIT compile-only ok (${cg.units.length} TU)`,
         elapsedMs: Date.now() - t0,
-      });
-    } catch (err) {
-      // 失败关闭：只有已登记在 EXPLICIT_EXEMPTIONS 里的用例 ID 才允许豁免，未登记用例命中 C99UnsupportedError(v0.3/v0.4) 一律判 fail
-      results.push({
+      },
+    };
+  } catch (err) {
+    // 失败关闭：只有已登记在 EXPLICIT_EXEMPTIONS 里的用例 ID 才允许豁免，未登记用例命中 C99UnsupportedError(v0.3/v0.4) 一律判 fail
+    return {
+      result: {
         group: "G5",
         id: caseId,
         status: "fail",
         detail: err instanceof Error ? err.message : String(err),
         elapsedMs: Date.now() - t0,
-      });
-    }
+      },
+    };
   }
-
-  // 汇总不变量断言：实际 exempt 集合 ⊆ EXPLICIT_EXEMPTIONS ∪ expectE0109Ids，否则失败关闭
-  for (const r of results) {
-    if (r.status !== "exempt") continue;
-    const shortId = r.id.startsWith("G5:corpus:") ? r.id.slice("G5:corpus:".length) : r.id;
-    if (EXPLICIT_EXEMPTIONS[shortId] === undefined && !expectE0109Ids.has(shortId)) {
-      results.push({
-        group: "G5",
-        id: `G5:exempt_invariant_violation:${shortId}`,
-        status: "fail",
-        detail: `未授权豁免项 ${shortId}：既不在 EXPLICIT_EXEMPTIONS 中也非 // expect: E0109 用例`,
-        elapsedMs: 0,
-      });
-    }
-  }
-
-  return { results, runtimeDiffPassed, compileOnlyDriverLimitPassed, exemptCount };
 }
 
-/** G6：物理裁剪符号门禁（P1–P5，对 .o 与最终二进制扫描，设计卡 §3.5 / FC-13） */
-function runGroupG6(opts: CliOptions, tmpRoot: string): CaseResult[] {
-  const results: CaseResult[] = [];
-  const nmTool = findNmTool();
+/** G6：物理裁剪符号门禁（P1–P5，对 .o 与最终二进制扫描，设计卡 §3.5 / FC-13，任务收集） */
+function collectGroupG6Tasks(opts: CliOptions, tmpRoot: string): DiffTask[] {
+  const tasks: DiffTask[] = [];
 
   const specs: {
     readonly id: string;
@@ -2879,73 +3016,89 @@ function runGroupG6(opts: CliOptions, tmpRoot: string): CaseResult[] {
 
   for (const sp of specs) {
     if (opts.filter !== null && !sp.id.includes(opts.filter)) continue;
-    const t0 = Date.now();
+    tasks.push({
+      kind: "g6_prune",
+      id: sp.id,
+      source: sp.source,
+      codegen: sp.codegen,
+      release: sp.release,
+      forbiddenPrefixes: sp.forbiddenPrefixes,
+      scanRtArchive: sp.scanRtArchive,
+      tmpRoot,
+    });
+  }
+  return tasks;
+}
+
+function executeG6PruneTask(task: Extract<DiffTask, { kind: "g6_prune" }>, opts: CliOptions, nmCache: { val: string | null }): DiffTaskOut {
+  const t0 = Date.now();
+  try {
+    if (nmCache.val === null) nmCache.val = findNmTool();
+    const nmTool = nmCache.val;
+    const fPath = join(task.tmpRoot, `${task.id.replace(/[^A-Za-z0-9_]/g, "_")}.jn`);
+    writeFileSync(fPath, task.source, "utf8");
+    const prep = prepareCheckedCoreProgram(fPath, { targetPtrBytes: 8 });
+    if (prep.totalErrors > 0) {
+      return { result: { group: "G6", id: task.id, status: "fail", detail: `check 失败（${prep.totalErrors}）`, elapsedMs: Date.now() - t0 } };
+    }
+    const cg = generateC99Program(
+      { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: fPath, targetPtrBytes: 8 },
+      task.codegen,
+    );
+    const build = buildC99Binary(cg, { cacheDir: opts.cacheDir, release: task.release });
     try {
-      const fPath = join(tmpRoot, `${sp.id.replace(/[^A-Za-z0-9_]/g, "_")}.jn`);
-      writeFileSync(fPath, sp.source, "utf8");
-      const prep = prepareCheckedCoreProgram(fPath, { targetPtrBytes: 8 });
-      if (prep.totalErrors > 0) {
-        results.push({ group: "G6", id: sp.id, status: "fail", detail: `check 失败（${prep.totalErrors}）`, elapsedMs: Date.now() - t0 });
-        continue;
+      const run = runC99Binary(build.binaryPath);
+      if (run.exitCode !== 0) {
+        return { result: { group: "G6", id: task.id, status: "fail", detail: `运行失败 exit=${run.exitCode}: ${run.stderr}`, elapsedMs: Date.now() - t0 } };
       }
-      const cg = generateC99Program(
-        { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: fPath, targetPtrBytes: 8 },
-        sp.codegen,
-      );
-      const build = buildC99Binary(cg, { cacheDir: opts.cacheDir, release: sp.release });
-      try {
-        const run = runC99Binary(build.binaryPath);
-        if (run.exitCode !== 0) {
-          results.push({ group: "G6", id: sp.id, status: "fail", detail: `运行失败 exit=${run.exitCode}: ${run.stderr}`, elapsedMs: Date.now() - t0 });
-          continue;
-        }
-        const targets: { label: string; path: string }[] = [{ label: "binary", path: build.binaryPath }];
-        if (sp.scanRtArchive && existsSync(build.rtLibPath)) {
-          targets.push({ label: "libjenny_rt.a", path: build.rtLibPath });
-        }
-        const hits: string[] = [];
-        for (const tgt of targets) {
-          const syms = listAllSymbols(nmTool, tgt.path);
-          for (const line of syms.split(/\r?\n/)) {
-            for (const pfx of sp.forbiddenPrefixes) {
-              if (line.includes(pfx)) {
-                hits.push(`${tgt.label}:${line.trim()}`);
-                break;
-              }
+      const targets: { label: string; path: string }[] = [{ label: "binary", path: build.binaryPath }];
+      if (task.scanRtArchive && existsSync(build.rtLibPath)) {
+        targets.push({ label: "libjenny_rt.a", path: build.rtLibPath });
+      }
+      const hits: string[] = [];
+      for (const tgt of targets) {
+        const syms = listAllSymbols(nmTool, tgt.path);
+        for (const line of syms.split(/\r?\n/)) {
+          for (const pfx of task.forbiddenPrefixes) {
+            if (line.includes(pfx)) {
+              hits.push(`${tgt.label}:${line.trim()}`);
+              break;
             }
           }
         }
-        if (hits.length > 0) {
-          results.push({
+      }
+      if (hits.length > 0) {
+        return {
+          result: {
             group: "G6",
-            id: sp.id,
+            id: task.id,
             status: "fail",
             detail: `物理裁剪符号门禁命中禁止前缀（${hits.length} 条）：${hits.slice(0, 5).join(" | ")}`,
             elapsedMs: Date.now() - t0,
-          });
-        } else {
-          results.push({
-            group: "G6",
-            id: sp.id,
-            status: "pass",
-            detail: `0 forbidden symbols across binary + libjenny_rt.a (${sp.forbiddenPrefixes.length} prefixes)`,
-            elapsedMs: Date.now() - t0,
-          });
-        }
-      } finally {
-        rmSync(dirname(build.binaryPath), { recursive: true, force: true });
+          },
+        };
       }
-    } catch (err) {
-      results.push({ group: "G6", id: sp.id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 });
+      return {
+        result: {
+          group: "G6",
+          id: task.id,
+          status: "pass",
+          detail: `0 forbidden symbols across binary + libjenny_rt.a (${task.forbiddenPrefixes.length} prefixes)`,
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    } finally {
+      rmTempSafe(dirname(build.binaryPath));
     }
+  } catch (err) {
+    return { result: { group: "G6", id: task.id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 } };
   }
-  return results;
 }
 
-/** G7：确定性模糊差分抽样（--fuzz-samples N --seed S） */
-function runGroupG7(opts: CliOptions, tmpRoot: string): CaseResult[] {
+/** G7：确定性模糊差分抽样（--fuzz-samples N --seed S，任务收集） */
+function collectGroupG7Tasks(opts: CliOptions, tmpRoot: string): DiffTask[] {
   if (opts.fuzzSamples <= 0 || opts.fuzzSeed === null) return [];
-  const results: CaseResult[] = [];
+  const tasks: DiffTask[] = [];
   let state = opts.fuzzSeed >>> 0;
   const rng = (): number => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -3100,12 +3253,74 @@ function runGroupG7(opts: CliOptions, tmpRoot: string): CaseResult[] {
 
   for (let i = 0; i < opts.fuzzSamples; i += 1) {
     const id = `G7:fuzz_${String(i).padStart(3, "0")}`;
+    const sample = genSample(i);
     if (opts.filter !== null && !id.includes(opts.filter)) continue;
     const fPath = join(tmpRoot, `g7_fuzz_${i}.jn`);
-    writeFileSync(fPath, `${genSample(i)}\n`, "utf8");
-    results.push(diffSingleFileAllFns("G7", id, fPath, opts));
+    writeFileSync(fPath, `${sample}\n`, "utf8");
+    tasks.push({ kind: "single_file", group: "G7", id, filePath: fPath });
   }
-  return results;
+  return tasks;
+}
+
+function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: string | null }): DiffTaskOut {
+  switch (task.kind) {
+    case "immediate":
+      return { result: task.result };
+    case "blueprint":
+      return { result: diffBlueprintModule(task.group, task.id, task.jniPath, opts, task.check32Bit) };
+    case "single_file":
+      return { result: diffSingleFileAllFns(task.group, task.id, task.filePath, opts, {}, task.fnFilter, {}, task.alsoBits32Native === true) };
+    case "g3_unharnessed": {
+      const prep = prepareCheckedCoreProgram(task.fPath, { targetPtrBytes: 8 });
+      if (prep.totalErrors > 0) {
+        return { result: { group: "G3", id: task.id, status: "fail", detail: `check 失败（${prep.totalErrors} 错误）`, elapsedMs: 0 } };
+      }
+      const wrapped = buildWrappedParamFnSource(task.fullSrc, prep.coreFiles[0]!);
+      if (wrapped.entryFnNames.length > 0) {
+        const wPath = join(task.tmpRoot, `g3_${task.exId.replace(/[^A-Za-z0-9_]/g, "_")}_w.jn`);
+        writeFileSync(wPath, wrapped.wrappedSource, "utf8");
+        const wPrep = prepareCheckedCoreProgram(wPath, { targetPtrBytes: 8 });
+        if (wPrep.totalErrors === 0) {
+          return { result: diffSingleFileAllFns("G3", task.id, wPath, opts, {}, wrapped.entryFnNames) };
+        }
+      }
+      const t0 = Date.now();
+      try {
+        const cg = generateC99Program(
+          { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: task.fPath, targetPtrBytes: 8 },
+          { entryMode: { kind: "all_fns" }, gcPolicy: "cyclic" },
+        );
+        checkC99CompileOnly(cg, {});
+        return { result: { group: "G3", id: task.id, status: "compile_only_driver_limit", detail: "DRIVER_LIMIT compile-only ok", elapsedMs: Date.now() - t0 } };
+      } catch (err) {
+        return { result: { group: "G3", id: task.id, status: "fail", detail: err instanceof Error ? err.message : String(err), elapsedMs: Date.now() - t0 } };
+      }
+    }
+    case "g4_sub":
+      return executeG4SubTask(task, opts);
+    case "g5_corpus":
+      return executeG5CorpusTask(task, opts);
+    case "g6_prune":
+      return executeG6PruneTask(task, opts, nmCache);
+  }
+}
+
+async function runWorkerMain(): Promise<void> {
+  let opts: CliOptions | null = null;
+  const nmCache = { val: null as string | null };
+  await new Promise<void>((resolveDone) => {
+    process.on("message", (msg: WorkerReq) => {
+      if (msg.type === "init") {
+        opts = msg.opts;
+      } else if (msg.type === "run") {
+        const out = executeDiffTask(msg.task, opts!, nmCache);
+        process.send!({ type: "done", idx: msg.idx, out } satisfies WorkerResp);
+      } else if (msg.type === "stop") {
+        resolveDone();
+      }
+    });
+  });
+  process.exit(0);
 }
 
 // ============================================================================
@@ -3113,6 +3328,11 @@ function runGroupG7(opts: CliOptions, tmpRoot: string): CaseResult[] {
 // ============================================================================
 
 async function main(): Promise<void> {
+  if (process.env.JENNY_C99_DIFF_WORKER === "1") {
+    await runWorkerMain();
+    return;
+  }
+
   const tStart = Date.now();
   const opts = parseCli(process.argv.slice(2));
   const has32 = probeHost32BitSupport();
@@ -3128,39 +3348,62 @@ async function main(): Promise<void> {
   mkdirSync(opts.cacheDir, { recursive: true });
   const tmpRoot = mkdtempSync(join(tmpdir(), "jenny-c99-diff-"));
   const allResults: CaseResult[] = [];
-  let g4Meta: Record<string, unknown> = {};
+  const filterReportByFixture: Record<string, unknown> = {};
+  const expectE0109Ids = new Set<string>();
   let g5RuntimeDiffPassed = 0;
   let g5CompileOnlyDriverLimitPassed = 0;
   let g5ExemptCount = 0;
 
   try {
-    const g1 = runGroupG1(opts, has32);
-    allResults.push(...g1);
+    const allTasks: DiffTask[] = [
+      ...collectGroupG1Tasks(opts, has32),
+      ...collectGroupG2Tasks(opts, has32),
+      ...collectGroupG3Tasks(opts, tmpRoot, has32),
+      ...collectGroupG4Tasks(opts, tmpRoot),
+      ...collectGroupG5Tasks(opts, tmpRoot, has32),
+      ...collectGroupG6Tasks(opts, tmpRoot),
+      ...collectGroupG7Tasks(opts, tmpRoot),
+    ];
 
-    const g2 = runGroupG2(opts, has32);
-    allResults.push(...g2);
+    const outs = await runTasksParallel(allTasks, opts);
+    for (const o of outs) {
+      allResults.push(o.result);
+      if (o.g4FilterKey !== undefined) {
+        filterReportByFixture[o.g4FilterKey] = o.g4FilterVal;
+      }
+      if (o.g5ExpectE0109Id !== undefined) {
+        expectE0109Ids.add(o.g5ExpectE0109Id);
+      }
+      if (o.result.group === "G5") {
+        if (o.result.status === "pass") g5RuntimeDiffPassed += 1;
+        else if (o.result.status === "compile_only_driver_limit") g5CompileOnlyDriverLimitPassed += 1;
+        else if (o.result.status === "exempt") g5ExemptCount += 1;
+      }
+    }
 
-    const g3 = runGroupG3(opts, tmpRoot);
-    allResults.push(...g3);
-
-    const g4 = runGroupG4(opts, tmpRoot);
-    allResults.push(...g4.results);
-    g4Meta = g4.goldenSummary;
-
-    const g5 = runGroupG5(opts, tmpRoot);
-    allResults.push(...g5.results);
-    g5RuntimeDiffPassed = g5.runtimeDiffPassed;
-    g5CompileOnlyDriverLimitPassed = g5.compileOnlyDriverLimitPassed;
-    g5ExemptCount = g5.exemptCount;
-
-    const g6 = runGroupG6(opts, tmpRoot);
-    allResults.push(...g6);
-
-    const g7 = runGroupG7(opts, tmpRoot);
-    allResults.push(...g7);
+    // 汇总不变量断言：实际 exempt 集合 ⊆ EXPLICIT_EXEMPTIONS ∪ expectE0109Ids，否则失败关闭
+    for (const r of [...allResults]) {
+      if (r.group !== "G5" || r.status !== "exempt") continue;
+      const shortId = r.id.startsWith("G5:corpus:") ? r.id.slice("G5:corpus:".length) : r.id;
+      if (EXPLICIT_EXEMPTIONS[shortId] === undefined && !expectE0109Ids.has(shortId)) {
+        allResults.push({
+          group: "G5",
+          id: `G5:exempt_invariant_violation:${shortId}`,
+          status: "fail",
+          detail: `未授权豁免项 ${shortId}：既不在 EXPLICIT_EXEMPTIONS 中也非 // expect: E0109 用例`,
+          elapsedMs: 0,
+        });
+      }
+    }
   } finally {
-    rmSync(tmpRoot, { recursive: true, force: true });
+    rmTempSafe(tmpRoot);
   }
+
+  const g4Meta: Record<string, unknown> = {
+    frozenBaselineNote: "固化 01..04.ndjson 逐字节锁由 E20（tests/runtime/exec_tests.ts）守护；本门禁执行 jrt ↔ C99 四策略实时双后端对拍",
+    normalizationRuleCount: GOLDEN_NORMALIZATION_RULES.length,
+    perFixtureFilterCounts: filterReportByFixture,
+  };
 
   const totalElapsedMs = Date.now() - tStart;
   const passed = allResults.filter((r) => r.status === "pass").length;

@@ -250,11 +250,11 @@ export function ensureRuntimeStaticLib(params: {
       renameSync(tmpDir, finalDir);
     } catch {
       if (!existsSync(finalLib)) throw new C99CodegenError("RT_CACHE_RENAME_FAILED", `无法原子写入运行时缓存 ${finalDir}`);
-      rmSync(tmpDir, { recursive: true, force: true });
+      rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
     return { libPath: finalLib, cfgDir: finalDir, cacheHit: false, cacheHash };
   } catch (err) {
-    rmSync(tmpDir, { recursive: true, force: true });
+    rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     throw err;
   }
 }
@@ -366,7 +366,7 @@ export function buildC99Binary(codegen: C99CodegenResult, opts: C99BuildOptions 
 
   const linkRes = spawnSync(toolchain.cc, linkArgs, { encoding: "utf8" });
   if (shouldCleanWorkDir && linkRes.status === 0) {
-    rmSync(workDir, { recursive: true, force: true });
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
   if (linkRes.status !== 0) {
     throw new C99CodegenError(

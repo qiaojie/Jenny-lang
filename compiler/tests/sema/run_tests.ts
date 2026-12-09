@@ -1213,6 +1213,34 @@ await import("../operators/run_tests.ts");
 await import("../mem_and_traits/run_tests.ts");
 
 
+test("32 位目标字长下全字面量下标表达式按 isize（i32）定向与越界/异类拦截", () => {
+  const check32 = (src: string): string[] => {
+    const { ast, diagnostics } = parseSrc(src);
+    assert.deepEqual(diagnostics.map((d) => d.message), []);
+    return [...new Set(checkModule(ast, [], null, null, false, undefined, 4).map((d) => d.code))];
+  };
+  assert.deepEqual(
+    check32(`fn f() -> i64 {\n  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }\n  return a[0] + a[1 + 2]\n}\n`),
+    [],
+  );
+  assert.deepEqual(
+    check32(`fn f() -> i64 {\n  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }\n  return a[4294967296]\n}\n`),
+    ["E0313_LITERAL_OUT_OF_RANGE"],
+  );
+  assert.deepEqual(
+    check32(`fn f() -> i64 {\n  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }\n  return a[true && true]\n}\n`),
+    ["E0345_TYPE_MISMATCH"],
+  );
+  assert.deepEqual(
+    check32(`fn f() -> i64 {\n  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }\n  return a[1.5]\n}\n`),
+    ["E0313_LITERAL_OUT_OF_RANGE", "E0345_TYPE_MISMATCH"],
+  );
+  assert.deepEqual(
+    check32(`fn f() -> i64 {\n  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }\n  return a["hi"]\n}\n`),
+    ["E0345_TYPE_MISMATCH"],
+  );
+});
+
 // 结构设计卡 §5 FC-10：循环不动点重跑前要回滚检查器状态。Checker 的每个可变成员字段必须在下面两张清单之一里，
 // 新增字段忘了归类（因而可能忘了回滚）时这条用例失败
 test("FC-10 Checker 可变成员字段都已归入“回滚点覆盖 / 明确无需回滚”", () => {

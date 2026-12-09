@@ -795,8 +795,8 @@ export function checkIndexExpr(dc: DeclCheckCtx, ix: Expr, env: Map<string, Type
     return;
   }
   if (literalValued(ixU)) {
-    // 全字面量式：checkRules 定向为权威，但结果形须兼容 isize（`a[true && true]` → bool 拒——二次复验 R-B3）
-    const nt = resolveExprType(dc, ixU, env, { allowFallback: true });
+    // 全字面量式：checkRules 定向为权威（含 32 位 isize == i32 定型），结果形须兼容 isize（`a[true && true]` → bool 拒——二次复验 R-B3）
+    const nt = ixU.ty ?? resolveExprType(dc, ixU, env, { allowFallback: true });
     if (nt !== null && nt.kind === "TypeName" && (nomName(nt) === "Range" || nomName(nt) === "RangeInclusive")) return;
     if (nt !== null && !compat(dc, ISIZE, nt)) {
         diag(dc, E0345, `下标表达式：\`${showType(dc, nt)}\` 不能作为下标（须兼容 \`isize\`，无符号整型写 \`.as<isize>()\`）`, ix.span);

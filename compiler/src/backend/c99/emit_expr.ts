@@ -19,6 +19,8 @@ import {
 import {
   lastTypeArgs,
   parseTupleFieldIndex,
+  splitPkgModKey,
+  stdMemIntrinsicOf,
   type ArrayLitExpr,
   type BinaryExpr,
   type CallArg,
@@ -4169,8 +4171,12 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       return ownTempVal(ctx, emitResultErrExpr(consumeValOwnership(ctx, ev), rDesc), hintResTy, "rerr");
     }
 
-    // 1c-0. std.mem 原语（__jn_mem_swap / __jn_mem_replace / __jn_mem_take）
-    if (name === "__jn_mem_swap") {
+    // 1c-0. std.mem 原语（__jn_mem_swap / __jn_mem_replace / __jn_mem_take，仅限官方 std 包且无用户 declKey）
+    const stdMemIntr =
+      e.callee.declKey === undefined && ctx.activeFn !== null
+        ? stdMemIntrinsicOf(name, splitPkgModKey(ctx.activeFn.modKey).pkgId)
+        : null;
+    if (stdMemIntr === "swap") {
       const memReserve: string[] = [];
       const a = emitSingleCallArg(ctx, e.args[0]!, "mut", arenaCallScoped, undefined, memReserve);
       const b = emitSingleCallArg(ctx, e.args[1]!, "mut", arenaCallScoped, undefined, memReserve);
@@ -4184,7 +4190,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       }
       return makeVoidVal();
     }
-    if (name === "__jn_mem_replace") {
+    if (stdMemIntr === "replace") {
       const resTy = requireResTy();
       const memReserve: string[] = [];
       const dst = emitSingleCallArg(ctx, e.args[0]!, "mut", arenaCallScoped, undefined, memReserve);
@@ -4201,7 +4207,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       ctx.emitLine(`*(${pd}) = ${ownedSrc};`);
       return ownTempVal(ctx, oldVar, resTy, "mrep");
     }
-    if (name === "__jn_mem_take") {
+    if (stdMemIntr === "take") {
       const resTy = requireResTy();
       const memReserve: string[] = [];
       const dst = emitSingleCallArg(ctx, e.args[0]!, "mut", arenaCallScoped, undefined, memReserve);
