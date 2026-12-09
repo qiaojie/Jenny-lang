@@ -15,7 +15,7 @@
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
-| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
+| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,8 @@
 | P01 | T-20261209-ref-1a-d424-t22-todyn | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词建议单个变异用 spec_corpus.ts --only= 加速，但本单的核心回 | 低 | 已处理 | [issues/T-20261209-ref-1a-d424-t22-todyn.md](issues/T-20261209-ref-1a-d424-t22-todyn.md) | — |
 | P02 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | 验收线退回：在 compiler/tests/c99/p1a_lower_tests.ts（经 c99_abi_lower_tests T12 进入 E49）新 | 低 | 已处理 | [issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) | — |
 | P03 | T-20261209-ref-1b-d413-t20-agg-dyn-layout |         \| `backend/c99/emit_gc.ts` \| 0 \| 0 \| 1 \| 0 \| 6 \| 0 \| 0 \| /      | 低 | 已处理 | [issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md](issues/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) | — |
+| P04 | T-20261209-ref-4a-d393-solver-linear | claude 撞上额度上限（You've hit your 5-hour limit · resets 6am (Asia/Tokyo)），自动等待至 2026 | 低 | 已处理 | [issues/T-20261209-ref-4a-d393-solver-linear.md](issues/T-20261209-ref-4a-d393-solver-linear.md) | — |
+| P05 | T-20261209-ref-4a-d393-solver-linear | 验收线退回：在 E47（compiler/tests/sema/solver_tests.ts）补一个用例锁住 FC-R4A-8 的右操作数分支（A7）：配 i | 低 | 已处理 | [issues/T-20261209-ref-4a-d393-solver-linear.md](issues/T-20261209-ref-4a-d393-solver-linear.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -215,6 +217,55 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（7539d195，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `7539d195`
+
+#### 任务 T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-10 04:20:47 +09:00）
+
+- **做了什么**：已完成 Ref-4a 的第 0 步调研与结构设计卡，暂未改动任何编译器源码。我们在当前基线上实测拆解了左深二元链呈立方级变慢的全部 9 处放大根因，还顺带定位到纯字面量移位链和不支持算符链也踩在同一根因上。设计卡给出了不新增平行状态表、100% 保持既有诊断与类型结论的线性化方案、10 条失败关闭防线以及 2 条新增的性能常驻守卫规格，现提交核对线复核后再进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m29s · 测试耗时 0s · Token 475.5k（in 389.5k / out 86.0k / think 63.7k / cache 11.17M） · 1 轮
+- **相关产出**：提交 `3d007d11` · [docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-10 04:24:35 +09:00）
+
+- **做了什么**：这一单只做提速：左深加法链等表达式越长，检查越慢，耗时约按长度的三次方增长，要把它压到线性，同时给性能守卫加两条深链探针，防止以后退化。我对照现行源码逐条核了设计卡，它指出的重复计算点都真实存在；改动只落在类型检查的几个文件里，缓存都跟随单条语句或单次求解，用完即弃，没有另起平行状态表，诊断结果和类型结论的影响预测也是全 0，方向和结构都对，所以放行。另外补了几条要求：除比对诊断外，再用现成的逐节点对拍工具核对每个节点的类型标注完全一致；“缓存推不出的结果”所依据的安全性证据要扩到所有被调用的函数，不能只查一个文件；新增的报错型性能探针要精确核对诊断条数。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m43s · 测试耗时 0s · Token 3.46M（in 70 / out 21.9k / think 12.6k / cache 3.32M） · $2.06 · 37 轮
+- **相关产出**：提交 `f83b469d` · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 3：编码与自检（2026-12-10 04:50:40 +09:00）
+
+- **做了什么**：已经彻底解决了深度算术与带错长表达式链检查耗时爆炸的老问题，把原先跑几百秒甚至近千秒的 900 项深链全部压到了二三十毫秒级，而且和改动前的报错及类型结果完全一模一样。同时在性能守卫里补上了两条专门盯着深链报错的回归锁，撤回优化时它们会立刻超时报警。全套 50 项回归、34 万多节点的逐节点比对、新种子模糊测试和三刀撤回实验都已一把过关，现已交给验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m32s · 测试耗时 5m31s · Token 451.8k（in 339.1k / out 112.7k / think 27.5k / cache 18.98M） · 2 轮
+- **相关产出**：提交 `c40523e4` · [docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-10 04:50:49 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 96a5a6e3 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-4a-d393-solver-linear。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `2c97cf5f`
+
+#### 步骤 5：独立验收与对齐基准（额度上限，自动等待）（2026-12-10 04:52:31 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 6am (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-10 06:05:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 6：独立验收（REWORK）（2026-12-10 06:33:52 +09:00）
+
+- **做了什么**：这一单把编译器检查超长加法链（比如几百个数连加）的耗时从"几秒到几分钟"压到了几十毫秒。我用自己写的 9 组探针加上现有 3222 条语料，和改动前的版本逐个节点对比，诊断和类型推导结果完全一致，性能也复测属实。退回只有一个原因：新加的一块缓存逻辑，我故意把它改坏两处之后，全部 50 项回归仍然全绿。其中一处在我的探针上确实会多报 2 条错误，说明这段代码有实际作用，却没有测试保护。实施方只需在单测里补两个用例锁住它，不用改实现。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 29m53s · 测试耗时 38s · Token 9.45M（in 106 / out 49.1k / think 16.1k / cache 9.17M） · $4.60 · 54 轮
+- **相关产出**：提交 `58e7ef17` · [docs/tests/2026-12-09_ref_4a_d393_solver_linear_acceptance.md](../../../tests/2026-12-09_ref_4a_d393_solver_linear_acceptance.md) · [docs/tests/2026-12-09_ref_4a_d393_solver_linear_acceptance_probes/README.md](../../../tests/2026-12-09_ref_4a_d393_solver_linear_acceptance_probes/README.md)（共 16 个探针文件） · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-10 06:44:41 +09:00）
+
+- **做了什么**：本次返工按验收清单补齐了两条单测锁，没有改动任何编译器实现或语料期望：一条锁住二元链左空时必须继续检查右操作数上的外部名，另一条用两条端到端同语句用例分别锁住缓存顶层命中与子树命中时归属切片的准确还原。在独立副本上把这两处逻辑逐一撤回时，新补的测试全部精准报警变红。全套 50 项回归（含 53 项求解器单测）、零差异检查和文档审计都已一把通过，可以交回验收线复核了。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m15s · 测试耗时 4m31s · Token 138.7k（in 106.4k / out 32.2k / think 15.2k / cache 4.72M） · 3 轮
+- **相关产出**：提交 `c81fa39e` · [docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 8：主控预检（复用上一轮回归结果）（2026-12-10 06:44:50 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 4b1f3fd8 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-4a-d393-solver-linear。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `da36cf29`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -289,9 +340,15 @@
 
 #### T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h25m（Agent 1h14m + 测试 10m50s）
+- **累计 Token 与费用**：agy 1.07M · claude 13.97M ($7.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [详细流水](runs/T-20261209-ref-4a-d393-solver-linear.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 6 项）**：
+  - 同根超线性路径纯字面量移位链 lit_shift 与禁算符占位链 vec_err 已一并压至 18–20ms（900 项），无语义变化且未扩范围
+  - E38 新增报错探针采用 --ai-json 重定向临时文件做精确诊断多重集校验（lit_u8_ovf450 为 E0313×1、err_field300 为 E0345×300），规避大量文本诊断在管道上的截断问题
+  - 响应核对补充将两项诊断索引合并为单字段 cache.diagIdx，DeclCheckCtx 叶字段实测为 28（原设计卡误写为 27，仍在上限 32 内）
+  - patch_census 实测 S=98(+1)（仅 literals.ts 新增显式后序栈位掩码器 litFlagsOf），其余 F/T/R/W/K/G 全 +0
+  - 已在本批次 fuzz_seeds.json 登记种子 847416013、更新 regression_catalog.md 的 E38/E47 行并在 compiler.md 为 D393 追加“已修，待独立验收”轨迹
+  - 返工仅补 E47 单测 #52/#53 并同步 regression_catalog.md（51→53 项），零编译器实现改动、零语料期望改动；A9 两条端到端用例在撤回 unprovable.ts:64 与 :80（双删或分别单删）时均 100% 精准变红
 <!-- ORCH:END:human_summary -->

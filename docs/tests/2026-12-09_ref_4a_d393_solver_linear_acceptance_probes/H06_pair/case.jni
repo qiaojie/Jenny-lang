@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub struct Acc { pub v: u8 }
+pub trait Sum { fn sum(self) -> u8 }
+pub fn tot<T: u8 | u16>(x: T) -> T
+pub fn lit() -> u8
+```

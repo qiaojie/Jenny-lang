@@ -215,55 +215,147 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   }
 }
 
-/** 整棵表达式全是字面量叶子（无 ident/field/call 等引用；设计卡 §3.6 显式栈迭代，避免深树 d > 24 截断） */
-export const literalOnly = (root: Expr): boolean => {
-  const stack: Expr[] = [root];
+const LIT_FLAG_ONLY = 1;
+const LIT_FLAG_SCALAR = 2;
+const LIT_FLAG_VALUED = 4;
+const LIT_FAM_INT = 8;
+const LIT_FAM_FLOAT = 16;
+const LIT_FAM_STRING = 32;
+const LIT_FAM_CHAR = 64;
+const LIT_FAM_BOOL = 128;
+const LIT_FAM_NULL = 256;
+const LIT_FAM_MASK = LIT_FAM_INT | LIT_FAM_FLOAT | LIT_FAM_STRING | LIT_FAM_CHAR | LIT_FAM_BOOL | LIT_FAM_NULL;
+
+function litKindBit(k: "int" | "float" | "string" | "char" | "bool" | "null"): number {
+  switch (k) {
+    case "int": return LIT_FAM_INT;
+    case "float": return LIT_FAM_FLOAT;
+    case "string": return LIT_FAM_STRING;
+    case "char": return LIT_FAM_CHAR;
+    case "bool": return LIT_FAM_BOOL;
+    case "null": return LIT_FAM_NULL;
+  }
+}
+
+/**
+ * 显式后序栈计算表达式的 9 位字面量结构位掩码（设计卡 P4 / FC-R4A-7）：
+ *   bit 0: literalOnly，bit 1: scalarLiteralOnly，bit 2: literalValued，bits 3–8: 标量叶子族掩码（供 litFits O(1) 判定）。
+ * 在 inSettleExtent 内将沿途全部节点回填至 extentMemo.litFlags，消除深链逐层 O(N^2) 重扫。
+ */
+export function litFlagsOf(dc: DeclCheckCtx | undefined, root: Expr): number {
+  const cache = dc?.state.extentMemo?.litFlags ?? null;
+  if (cache !== null) {
+    const hit = cache.get(root);
+    if (hit !== undefined) return hit;
+  }
+  const local = cache ?? new Map<object, number>();
+  type Frame = { readonly expr: Expr; readonly post: boolean };
+  const stack: Frame[] = [{ expr: root, post: false }];
   while (stack.length > 0) {
-    const x = stack.pop()!;
-    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
-    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
-    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
-    if (x.kind === "TupleExpr" || x.kind === "ArrayLitExpr") {
-      for (let i = x.items.length - 1; i >= 0; i--) stack.push(x.items[i]!);
+    const { expr: x, post } = stack.pop()!;
+    if (!post) {
+      if (local.has(x)) continue;
+      if (x.kind === "LiteralExpr") {
+        local.set(x, LIT_FLAG_ONLY | LIT_FLAG_SCALAR | LIT_FLAG_VALUED | litKindBit(x.litKind));
+        continue;
+      }
+      if (x.kind === "NullExpr") {
+        local.set(x, LIT_FLAG_ONLY | LIT_FLAG_SCALAR | LIT_FLAG_VALUED | LIT_FAM_NULL);
+        continue;
+      }
+      if (x.kind === "UnaryExpr") {
+        stack.push({ expr: x, post: true }, { expr: x.operand, post: false });
+        continue;
+      }
+      if (x.kind === "BinaryExpr") {
+        stack.push({ expr: x, post: true }, { expr: x.right, post: false }, { expr: x.left, post: false });
+        continue;
+      }
+      if (x.kind === "CastExpr") {
+        stack.push({ expr: x, post: true }, { expr: x.target, post: false });
+        continue;
+      }
+      if (x.kind === "TupleExpr" || x.kind === "ArrayLitExpr") {
+        stack.push({ expr: x, post: true });
+        for (let i = x.items.length - 1; i >= 0; i--) stack.push({ expr: x.items[i]!, post: false });
+        continue;
+      }
+      const sh = shellOf(x);
+      if (sh !== null && sh.form !== "catch" && sh.form !== "coalesce") {
+        let allArmHaveVal = true;
+        const armVals: Expr[] = [];
+        for (let i = 0; i < sh.arms.length; i++) {
+          const v = armValue(sh.arms[i]!);
+          if (v === null) { allArmHaveVal = false; break; }
+          armVals.push(v);
+        }
+        if (!allArmHaveVal) {
+          local.set(x, 0);
+          continue;
+        }
+        stack.push({ expr: x, post: true });
+        for (let i = armVals.length - 1; i >= 0; i--) stack.push({ expr: armVals[i]!, post: false });
+        continue;
+      }
+      // 未识别节点失败关闭返回 0（非字面量）
+      local.set(x, 0);
       continue;
     }
-    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
-    return false;
-  }
-  return true;
-};
-
-/** 表达式值由字面量叶子决定（含全字面量臂的 if/match/复合式；设计卡 §3.6 显式栈迭代，避免深树 d > 24 截断） */
-export const literalValued = (root: Expr): boolean => {
-  const stack: Expr[] = [root];
-  while (stack.length > 0) {
-    const x = stack.pop()!;
-    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
-    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
-    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
-    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
-    // if / match 经通用壳拆解，各臂值都是字面量值才算；catch、`??` 的成功侧不是字面量
-    const sh = shellOf(x);
-    if (sh === null || sh.form === "catch" || sh.form === "coalesce") return false;
-    for (let i = sh.arms.length - 1; i >= 0; i--) {
-      const v = armValue(sh.arms[i]!);
-      if (v === null) return false;
-      stack.push(v);
+    // post === true
+    if (x.kind === "UnaryExpr") {
+      local.set(x, local.get(x.operand) ?? 0);
+    } else if (x.kind === "CastExpr") {
+      local.set(x, local.get(x.target) ?? 0);
+    } else if (x.kind === "BinaryExpr") {
+      const lf = local.get(x.left) ?? 0;
+      const rf = local.get(x.right) ?? 0;
+      const flags = (lf & rf) & (LIT_FLAG_ONLY | LIT_FLAG_SCALAR | LIT_FLAG_VALUED);
+      const mask = (flags & LIT_FLAG_SCALAR) !== 0 ? ((lf | rf) & LIT_FAM_MASK) : 0;
+      local.set(x, flags | mask);
+    } else if (x.kind === "TupleExpr" || x.kind === "ArrayLitExpr") {
+      let ok = true;
+      for (let i = 0; i < x.items.length; i++) {
+        if (((local.get(x.items[i]!) ?? 0) & LIT_FLAG_ONLY) === 0) { ok = false; break; }
+      }
+      local.set(x, ok ? LIT_FLAG_ONLY : 0);
+    } else {
+      const sh = shellOf(x);
+      if (sh !== null && sh.form !== "catch" && sh.form !== "coalesce") {
+        let ok = true;
+        for (let i = 0; i < sh.arms.length; i++) {
+          const v = armValue(sh.arms[i]!);
+          if (v === null || ((local.get(v) ?? 0) & LIT_FLAG_VALUED) === 0) { ok = false; break; }
+        }
+        local.set(x, ok ? LIT_FLAG_VALUED : 0);
+      } else {
+        local.set(x, 0);
+      }
     }
   }
-  return true;
-};
+  return local.get(root) ?? 0;
+}
 
-/** 标量字面量态：与 literalOnly 同构但不含容器字面量（设计卡 §3.6 显式栈迭代） */
-export const scalarLiteralOnly = (root: Expr): boolean => {
-  const stack: Expr[] = [root];
-  while (stack.length > 0) {
-    const x = stack.pop()!;
-    if (x.kind === "LiteralExpr" || x.kind === "NullExpr") continue;
-    if (x.kind === "UnaryExpr") { stack.push(x.operand); continue; }
-    if (x.kind === "BinaryExpr") { stack.push(x.right, x.left); continue; }
-    if (x.kind === "CastExpr") { stack.push(x.target); continue; }
-    return false;
-  }
+/** O(1) 判定标量字面量表达式的全部字面量族是否兼容 other（与原逐叶遍历 litFits 100% 等价） */
+export function litFitsScalar(dc: DeclCheckCtx, root: Expr, other: TypeExpr): boolean {
+  const flags = litFlagsOf(dc, root);
+  if ((flags & LIT_FLAG_SCALAR) === 0) return false;
+  if ((flags & LIT_FAM_INT) !== 0 && !literalCompat(dc, other, "int")) return false;
+  if ((flags & LIT_FAM_FLOAT) !== 0 && !literalCompat(dc, other, "float")) return false;
+  if ((flags & LIT_FAM_STRING) !== 0 && !literalCompat(dc, other, "string")) return false;
+  if ((flags & LIT_FAM_CHAR) !== 0 && !literalCompat(dc, other, "char")) return false;
+  if ((flags & LIT_FAM_BOOL) !== 0 && !literalCompat(dc, other, "bool")) return false;
+  if ((flags & LIT_FAM_NULL) !== 0 && !literalCompat(dc, other, "null")) return false;
   return true;
-};
+}
+
+/** 整棵表达式全是字面量叶子（无 ident/field/call 等引用；设计卡 §3.6 显式栈迭代，接入 extentMemo.litFlags 摊还 O(1)） */
+export const literalOnly = (root: Expr, dc?: DeclCheckCtx): boolean =>
+  (litFlagsOf(dc, root) & LIT_FLAG_ONLY) !== 0;
+
+/** 表达式值由字面量叶子决定（含全字面量臂的 if/match/复合式；接入 extentMemo.litFlags 摊还 O(1)） */
+export const literalValued = (root: Expr, dc?: DeclCheckCtx): boolean =>
+  (litFlagsOf(dc, root) & LIT_FLAG_VALUED) !== 0;
+
+/** 标量字面量态：与 literalOnly 同构但不含容器字面量（接入 extentMemo.litFlags 摊还 O(1)） */
+export const scalarLiteralOnly = (root: Expr, dc?: DeclCheckCtx): boolean =>
+  (litFlagsOf(dc, root) & LIT_FLAG_SCALAR) !== 0;

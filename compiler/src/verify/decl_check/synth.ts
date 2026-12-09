@@ -43,7 +43,7 @@ import {
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup, variantOwnerTypeName } from "./decl_index.ts";
-import { expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
+import { createExtentMemo, expandTypeAlias, effect, diag, modFnOf, typeHostNameOf, resolveNominalHost, writeCallInst, variantOf, patHeadName, type DeclCheckCtx, type SynthMemoEntry } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily } from "./literals.ts";
 import { compat, derefOf, joinCompatTy } from "./compat.ts";
@@ -199,9 +199,11 @@ export function inSettleExtent<R>(dc: DeclCheckCtx, f: () => R): R {
   if (dc.state.settleCover !== null) return f();
   dc.state.settleCover = new Set();
   dc.state.synthMemo = new Map();
+  dc.state.extentMemo = createExtentMemo();
   try { return f(); } finally {
     dc.state.settleCover = null;
     dc.state.synthMemo = null;
+    dc.state.extentMemo = null;
   }
 }
 
@@ -305,10 +307,10 @@ function synthOneNode(
       (e as { ty?: TypeExpr }).ty = normalizeTy(dc, t) ?? t;
     }
   });
-  if (!isProbe && dc.state.synthMemo !== null && dc.ledger.out.length === diagBefore && t !== null && !tyHasOpaque(t) && SYNTH_MEMO_KINDS.has(e.kind)) {
+  if (!isProbe && dc.state.synthMemo !== null && dc.ledger.out.length === diagBefore && SYNTH_MEMO_KINDS.has(e.kind) && shellOf(e) === null) {
     dc.state.synthMemo.set(e, { env, envSize: env.size, ty: t });
   }
-  if (localSpineMemo !== null) {
+  if (localSpineMemo !== null && shellOf(e) === null) {
     localSpineMemo.set(e, { env, envSize: env.size, ty: t });
   }
   return t;

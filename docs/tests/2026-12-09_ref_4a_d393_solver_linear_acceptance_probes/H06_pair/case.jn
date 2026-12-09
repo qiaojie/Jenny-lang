@@ -1,0 +1,15 @@
+// case: H06
+// expect: -
+// mode: check
+module case
+pub struct Acc { pub v: u8 }
+pub trait Sum { fn sum(self) -> u8 }
+impl Sum for Acc {
+  fn sum(self) -> u8 { return self.v + 1 + 2 + 3 + 300 }
+}
+impl Acc {
+  fn add(self, k: u8) -> u8 { return k + self.v + 1 + 2 }
+  fn bad(self) -> u8 { return self.v + 1 + 1.5 }
+}
+pub fn tot<T: u8 | u16>(x: T) -> T { return x + 1 + 2 + 3 }
+pub fn lit() -> u8 { val f = fn(a: u8) -> u8 => a + 1 + 2 + 300; return f(1) }
