@@ -1,0 +1,31 @@
+// H02 / H03：成员导入（含类型别名）与模块限定路径——heap T 擦除进 dyn 本模块 / 跨模块 trait
+module case
+import case.ops
+import case.ops.{Shape, Cell, measure}
+
+type HC = heap Cell
+type DS = dyn ops.Shape
+struct Sq { pub k: i64 }
+impl ops.Shape for Sq {
+  fn area(self) -> i64 { return self.k * 10 }
+  fn grow(mut self) -> void { self.k = self.k + 5 }
+}
+struct Box2 { pub d: DS }
+fn local_rd(d: dyn Shape) -> i64 { return d.area() }
+fn qual_rd(d: dyn ops.Shape) -> i64 { return d.area() + 1 }
+pub fn member_import() -> i64 {
+  var c: HC = new heap Cell { s: 3 }
+  ops.widen(mut c)
+  val r: i64 = local_rd(c) + measure(c)
+  assert(r == 48)
+  return r
+}
+pub fn qualified() -> i64 {
+  var q: heap Sq = new heap Sq { k: 2 }
+  val c: heap ops.Cell = new heap ops.Cell { s: 4 }
+  ops.widen(mut q)
+  val b: Box2 = Box2 { d: q }
+  val r: i64 = qual_rd(c) + ops.measure(q) + b.d.area()
+  assert(r == 227)
+  return r
+}

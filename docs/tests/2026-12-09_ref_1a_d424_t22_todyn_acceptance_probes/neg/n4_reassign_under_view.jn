@@ -1,0 +1,14 @@
+trait Tr { fn get(self) -> i64; fn inc(mut self) -> void }
+struct A { pub v: i64 }
+impl Tr for A {
+  fn get(self) -> i64 { return self.v }
+  fn inc(mut self) -> void { self.v = self.v + 1 }
+}
+struct Holder { pub d: dyn Tr }
+fn sink(own a: heap A) -> void { }
+pub fn entry() -> i64 {
+  var a: heap A = new heap A { v: 1 }
+  val d: dyn Tr = a
+  a = new heap A { v: 2 }
+  return d.get()
+}

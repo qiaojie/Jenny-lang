@@ -1,0 +1,13 @@
+trait Tr { fn get(self) -> i64 }
+struct A { pub v: i64 }
+impl Tr for A { fn get(self) -> i64 { return self.v } }
+fn rd(d: dyn Tr) -> i64 { return d.get() }
+fn g_plain<T: Tr>(x: T) -> i64 { return rd(x) }
+fn g_heap<T: Tr + Boxable>(x: heap T) -> i64 { return rd(x) }
+fn g_heapdyn<T: Tr + Boxable>(x: heap T) -> heap dyn Tr { return new heap A { v: 1 } }
+fn g_id<T: Boxable>(x: heap T) -> i64 { return 1 }
+pub fn entry() -> i64 {
+  val a: A = A { v: 2 }
+  val h: heap A = new heap A { v: 3 }
+  return g_plain(a) + g_heap(h) + g_id(h)
+}
