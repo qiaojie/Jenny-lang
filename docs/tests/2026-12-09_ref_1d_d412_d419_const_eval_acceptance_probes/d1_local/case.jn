@@ -1,0 +1,29 @@
+// d1 本地：impl 关联常量引用本模块 K，含移位/位反/截断转换，三端一致
+module case
+const K: i64 = 5
+const SH: i64 = (1 << 3) | 1
+const TR: i64 = (300).as<u8>().as<i64>()
+const NOT8: i64 = (~(0).as<u8>()).as<i64>()
+struct Gn<const N: i64> { d: [N]u8 }
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = K * 2
+  pub const B: i64 = SH + Lim.A
+  pub const C: i64 = TR + NOT8
+}
+pub fn main() -> i64 {
+  assert(Lim.A == 10)
+  assert(Lim.B == 19)
+  assert(TR == 44)
+  assert(NOT8 == 255)
+  assert(Lim.C == 299)
+  assert(sizeof<Gn<Lim.A>>() == 10)
+  assert(sizeof<Gn<Lim.B>>() == 19)
+  assert(sizeof<Gn<TR>>() == 44)
+  assert(sizeof<Gn<NOT8>>() == 255)
+  assert(typeid<Gn<Lim.B>>() == typeid<Gn<19>>())
+  assert(typeid<Gn<TR>>() == typeid<Gn<44>>())
+  val arr: [Lim.A]u8 = [Lim.A]u8 { fill: 0 }
+  assert(arr.len() == 10)
+  return 0
+}

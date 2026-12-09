@@ -1,0 +1,15 @@
+// 观察（本单连带变化）：多跳别名宿主 `L2 -> L1 -> L` 上的关联常量；基线检查器单跳展开误拒 E0344，本单起 check/jrt/C99 三端一致通过
+module alias_multihop_host
+struct L { x: i64 }
+type L1 = L
+type L2 = L1
+impl L { pub const A: i64 = 3 }
+const X: i64 = L2.A
+struct Gn<const N: i64> { d: [N]u8 }
+pub fn main() -> i64 {
+  assert(X == 3)
+  assert(L2.A == 3)
+  assert(sizeof<Gn<L2.A>>() == 3)
+  assert(sizeof<Gn<X>>() == 3)
+  return 0
+}

@@ -1,0 +1,21 @@
+// d2 成员导入：import case.a.{K, Lim}，impl 常量引用导入的 K 与 Lim.A
+module case
+import case.a.{K, Lim}
+struct Gn<const N: i64> { d: [N]u8 }
+struct Lim2 { x: i64 }
+impl Lim2 {
+  pub const A: i64 = K + 2
+  pub const B: i64 = Lim.A + K
+}
+pub fn main() -> i64 {
+  assert(K == 3)
+  assert(Lim2.A == 5)
+  assert(Lim2.B == 15)
+  assert(sizeof<Gn<Lim2.A>>() == 5)
+  assert(sizeof<Gn<Lim2.B>>() == 15)
+  assert(sizeof<Gn<K>>() == 3)
+  assert(typeid<Gn<Lim2.B>>() == typeid<Gn<15>>())
+  val arr: [Lim2.B]u8 = [Lim2.B]u8 { fill: 0 }
+  assert(arr.len() == 15)
+  return 0
+}

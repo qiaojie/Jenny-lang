@@ -1,0 +1,7 @@
+// 观察（本单连带变化）：泛型 impl 关联常量初值含 `typeid<T>()`；基线 check 抛 TypeKeyCoverageError 内部错误，本单起零诊断、jrt/C99 运行通过
+module generic_impl_const_typeid
+struct W<T> { v: T }
+impl<T> W<T> {
+  pub const A: u64 = typeid<T>()
+}
+pub fn main() -> i64 { return 0 }

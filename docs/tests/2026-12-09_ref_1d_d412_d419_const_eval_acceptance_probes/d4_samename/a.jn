@@ -1,0 +1,6 @@
+module case.a
+pub const K: i64 = 3
+pub struct LA { pub x: i64 }
+impl LA {
+  pub const V: i64 = K * 10
+}

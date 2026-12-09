@@ -83,3 +83,16 @@
   - 新种子 `fuzz`（批次号段领号 `847416010`，`--n 3000`）：健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
   - 撤回变异（`/tmp` 导出副本 3 刀）：M1（破坏 `sema/const_eval.ts` `<<` → `verify`/`jrt`/C99 三端同步变红）、M2（撤回 `resolver.ts:961` → `h05e` 与 `E0344-P2` 报 `E0344` 变红）、M3（`const_eval.ts` 导 `verify/` → `E43` 拦截变红）。
 
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-10；验收对象 `93af587e`（merge-base `54821fb1`）
+- **报告：** [`docs/tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md`](../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md)；留出探针 [`2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/`](../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/README.md)
+- **门禁：** `regress --full --fast` 50 / 50、`regress --catalog` 一致、`impact_scan` 预测外变化 0、新种子 fuzz `847416011` / `847416012`（`--gc-fault`）健全性缺陷 0 / 0；验收线实跑 `p1a_lower_tests` 63 / 63、`E43` 39 / 39、`spec_corpus --only=E0344` 7 / 7
+- **对抗：** 五维留出探针（本模块 / 成员导入 / 模块限定 / 同名异源 / `.jni`·`.jn` 配对）check、`jrt`、C99 三端全过，基线 3 组 `E0344` 误拒、1 组 `D412` 三端漂移；撤回变异 8 刀，6 刀精准变红（含 `const_eval.ts` 破坏 `*` 三端同步变红），2 刀对应当前不可观测 / 冗余的防御性对齐
+- **修法性质：** 全部根本（主干 2 项 + 连带 7 项），补丁 0，新增临时措施 0
+- **台账：** `D412`、`D419` → 已验收（根本）；更正实施方误贴到 `D418`、`D420` 卡片的状态行（两条目仍开放）；新登记范围外基线既有缺陷 [`D439`](../ledger/compiler.md#d439)（数组长度 / const 泛型实参位 `.as<T>()` 触发 `TyCoverageError`）
+- **需留意：** 本单连带的检查器行为变化（多跳别名宿主关联常量转接受、`impl` 常量未声明名多报 `E0347`、泛型 `impl` 常量类型查询由内部崩溃转为 `E0340` / 接受）均为改善，详见报告 §6
