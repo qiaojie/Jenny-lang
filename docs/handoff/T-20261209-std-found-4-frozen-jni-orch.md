@@ -53,3 +53,17 @@
 4. `node tools/orchestrator.ts verify` 全绿（`preflight` + 回归 + `docs_audit` 0 失效链接）；
 5. 撤回变异自证（`/tmp` 副本，至少 3 刀）：① 撤回 `frozen` 模式下跳过 `DESIGNING` 的分支 → 状态机单测变红；② 撤回 `frozen` 模式下 `FC-3`/`FC-5` 禁改 `.jni` 检查 → 篡改 `.jni` 反例测试变红；③ 撤回 `ACCEPTING` 拦截 `rework_target: "DESIGNING"` → 返工路由拦截测试变红；
 6. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-09）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 答复确认项 1（放行）：daemon.ts 不改；tools/preflight.ts:hookPreCommit、tools/orchestrator.ts 的 validate 输出、context_packer.ts:extractReplyFenceBlocks 切行这三处小改，是交接单第 3 条（pre-commit 拦截）和第 1 条（提示信息区分模式）的必经入口，同意纳入。请在设计卡“改什么”下单列“连带修复项”，写明 gates.ts merge-base 为空时改为失败关闭、context_packer 认孤立 \r 两项，各配正反例（implementation_sop §4.3 落盘要求）。
+- 答复确认项 2（放行）：冻结模式下禁改 library/std/**/CHECKLIST.md，与计划 §3.5“只允许新建或替换 <target_module>.jn 与任务日志/交接单/验收产物”一致；design 模式保持现状。冻结白名单其余放行项（本单交接单、任务日志、docs/tests/**、docs/ledger/*.md 含 ai_friction.md、docs/plan/todo.md、本批次编排目录）原样保留，免得误拦验收产物和摩擦台账写入。
+- 答复确认项 3（放行，补一处细化）：validateBatchDir 查仓库工作树，这样可以。doPrepare 要核的是基准提交上的 blob（即 <effectiveBaseRef>:<target_module>.jni 存在且通过 validateBlueprintFile），再与 worktree 磁盘字节比对，不能只看 worktree HEAD：复用的 worktree（prep.reused）的 HEAD 可能已带本单提交。blueprint_commit 记成基准提交的 SHA。
+- FC-F7 / FC-F9 的比较基点：全仓 .jni、library/std/Tapestry.toml、library/std/mod.jni 的零字节校验，统一按计划 §3.5 相对 merge-base(effBase, HEAD) 做。设计卡写的“或 blueprint_commit”请收窄：PREFLIGHT/ACCEPTING 前会做基准对齐合并（state_machine.ts 约 L1584、L1857），之后再拿 blueprint_commit..HEAD 比，会把 develop 自身合法的 .jni 变化误判成篡改。需补一条探针：基准分支前进并改了别的模块的 .jni，对齐合并后再进入 REWORK→IMPLEMENTING，不能误报；同时目标 .jni 被真实篡改时仍要拦下。
+- FC-F7 必须同时覆盖工作树（未暂存和未追踪）：compiler_loop.ts:withStrippedJniInPlace 会把去掉 jenny_test 的 .jni 原位写到磁盘，进程被 SIGKILL 时这份残留会留下来，下一轮读到的 originalJniBuf 就成了脱敏版。建议在 doStdImplementing 入口、读 originalJniBuf 之前，先断言磁盘上的目标 .jni 与基准 blob 字节一致，不一致就失败关闭；补一条“磁盘残留脱敏 .jni”反例探针。
+- 单一真值源：checkStdFrozenChange / stdFrozenStagedViolations 判定越界时请直接调用 checkStdFactoryTaskScope(..., blueprintMode: "frozen")，STD_FROZEN_WRITE_RULES 只负责生成给人看的规则文本，并从同一份放行规则派生，不要另维护第二份白名单。
+- jenny-std-frozen.json 的生命周期请写进设计卡：doPrepare 写入（复用 worktree 时也补写）；与 jenny-std-design.json 互斥，冻结模式下不应出现后者；任务到 MERGED、ABORTED 或 worktree 清理时删除。真实 git commit 测试请注明测的是手动提交路径（编排器 commitPaths 带 --no-verify）；按 acceptance_sop 用非 -acc 分支 clone --shared，测完删除。
+- normalizeOptionNextStage 现在只接收 workflow，冻结判定要按任务取有效模式：请改签名，传入 spec 与 task，或传 effectiveBlueprintMode 的结果，并同步改 blockFromReceipt 等全部调用点；compiler 工作流把 DESIGNING/BLUEPRINT_REVIEW 映射成 STEP0_IMPL 的现有行为与单测保持不变。decideTask 的守卫要在 applyDecision 落状态之前拦截；orchestrator.ts 约 L256 后台拉起前的 applyDecision 预检也要同口径拒绝，或者明确由 stepTask 兜底并写进设计卡。
+- 撤回变异建议在 3 刀之外再加两刀（可选，不卡准出）：④ 撤回 normalizeJnForDisk 调用 → D5 变红；⑤ 撤回 validateBatchDir 的冻结模式 .jni 存在性和 FC-1 检查 → 真实 CLI validate 反例变红。
