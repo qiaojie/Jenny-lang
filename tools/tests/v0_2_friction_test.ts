@@ -74,6 +74,27 @@ try {
       "11. 缓存 `formal/.lake`。",                                             // 16 点目录
     ].join("\n");
     const fs = checkHandoffText(doc, opts);
+    // 返工：围栏按 CommonMark 记完整长度——四反引号围栏里的三反引号行是内容；闭合须同字符、长度 >= 且无尾随文本
+    const doc2 = [
+      "````markdown",                          // 1 开四反引号围栏
+      "```bash",                                // 2 内容
+      "E9999_NOT_REAL",                           // 3 围栏内不查
+      "```",                                    // 4 内容（短于开围栏，不闭合）
+      "````",                                   // 5 闭合
+      "正文 `tools/not_here_after_fence.ts` 与 E8888_NOT_REAL。", // 6 必须查到
+      "~~~~",                                     // 7 开波浪线围栏
+      "`tools/inside_tilde.ts`",                 // 8 围栏内不查
+      "~~~~ 尾随文本",                             // 9 有尾随文本，不闭合
+      "`````",                                  // 10 字符不同，不闭合
+      "~~~~~",                                    // 11 同字符且更长，闭合
+      "`tools/after_tilde.ts`",                  // 12 必须查到
+    ].join("\n");
+    const fs2 = checkHandoffText(doc2, opts);
+    const at2 = (line: number, kind: string): boolean => fs2.some((f) => f.line === line && f.kind === kind);
+    expect("四反引号围栏不被内部三反引号提前关闭，闭合后的正文照查（路径、诊断名）",
+      at2(6, "path") && at2(6, "diag") && !fs2.some((f) => f.line === 3), JSON.stringify(fs2));
+    expect("闭合行须同字符、长度 >= 开围栏且无尾随文本",
+      !fs2.some((f) => f.line === 8) && at2(12, "path"), JSON.stringify(fs2));
     const at = (line: number, kind: string): boolean => fs.some((f) => f.line === line && f.kind === kind);
     expect("不存在的路径报 path（tools/corpus.ts、docs/ledger/formal_lags.md）", at(2, "path") && at(4, "path"), JSON.stringify(fs));
     expect("存在的路径不报（行号后缀、compiler/ 基准）", !fs.some((f) => f.line === 3), JSON.stringify(fs));
@@ -166,6 +187,7 @@ try {
       "// 新版卷限定引用：R08 §3.1、R10 §2",
       "// R4-B4：递归位相同性（验收轮次标记，照计）",
       "// R11：这些码出现即算未通过（验收轮次标记，照计）",
+      "// 修法——R5-B8/Q2：全角破折号后的轮次标记（照计；返工：首版把 —— 当区间符号误排除）",
       "",
     ].join("\n"));
     put(base, "src/resolve/resolver.ts", "\n");
@@ -173,7 +195,7 @@ try {
     const sum = r.stdout.split("\n").find((l) => l.startsWith("| **合计**")) ?? "";
     const cells = sum.split("|").map((s) => s.trim()).filter((s) => s !== "");
     const rCell = cells[4] ?? "";
-    expect("R 列只计真正的验收轮次标记（2 行），不计 R01–R17 / R03 § / R08 § 卷号", /^2(（\+2）)?$/.test(rCell), sum + r.stderr);
+    expect("R 列只计真正的验收轮次标记（3 行，含全角破折号后的 R5-B8），不计 R01–R17 / R03 § / R08 § 卷号", /^3(（\+3）)?$/.test(rCell), sum + r.stderr);
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

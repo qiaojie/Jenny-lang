@@ -114,14 +114,23 @@ export function checkHandoffText(text: string, opts: HandoffCheckOptions): Hando
     if (!seen.has(k)) { seen.add(k); out.push(f); }
   };
   const lines = text.split("\n");
-  let fence: string | null = null;
+  // 围栏按 CommonMark 记完整开围栏（字符与长度）：闭合行须同字符、长度 >= 开围栏且其后只有空白；
+  // 反引号开围栏的信息串不得含反引号（否则是行内代码，不是围栏）。四反引号围栏里的三反引号行是内容，不闭合。
+  let fence: { readonly ch: string; readonly len: number } | null = null;
   lines.forEach((line, idx) => {
     const ln = idx + 1;
-    const fm = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fm !== null) {
-      if (fence === null) fence = fm[1]!.slice(0, 3);
-      else if (fm[1]!.startsWith(fence)) fence = null;
-      return;
+    if (fence === null) {
+      const om = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+      if (om !== null && !(om[1]![0] === "`" && om[2]!.includes("`"))) {
+        fence = { ch: om[1]![0]!, len: om[1]!.length };
+        return;
+      }
+    } else {
+      const cm = /^\s*(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (cm !== null && cm[1]![0] === fence.ch && cm[1]!.length >= fence.len) {
+        fence = null;
+        return;
+      }
     }
     if (BASE_RE.test(line)) push({ line: ln, kind: "base", token: "--base origin/develop", message: "写了 --base origin/develop：编排只合入本地 develop、不推送，应写 --base develop" });
     if (fence !== null) return;
