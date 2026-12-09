@@ -30,7 +30,7 @@ flowchart TD
   subgraph SemaVerify["4. 静态验证层 (verify/*)"]
     G --> H["verify/type_wellformed.ts<br/>引用构造器良构 E0301-E0303"]
     G --> I["verify/decl_check.ts → verify/decl_check/* (20 模块)<br/>buildIndex / solver 局部双向求解 / synth & check / CTFE / post_inst"]
-    I --> A_GC["verify/arena/* (4 模块) & verify/gc/* (5 模块)<br/>Arena 品牌与逃逸、GC 策略与强引用环 G_S"]
+    I --> A_GC["verify/arena/* (4 模块) & verify/gc/* (5 模块)<br/>Arena 可存性/逃逸与借用溯源、GC 策略与强引用环 G_S"]
     I --> J["verify/borrow_cfg/* → verify/ownership_checker.ts<br/>借用/移动 σ 状态机、Origin 溯源、冻结锁 E02xx"]
     I --> K["verify/bounds_prover.ts & verify/effect_inferencer.ts<br/>下标证明 E0711、全函数图 Effect 推导 E0204"]
   end
@@ -75,6 +75,7 @@ flowchart TD
 | [`core/lower.ts`](../../compiler/src/core/lower.ts) | 102 | `Surface → Core` 零拷贝去糖：`coreOf(file)` (`:99`，`WeakMap` 记忆化，保证各通道共享同一批 Core 节点引用) |
 | [`resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts) | 368 | **模块路径单一解析入口**：`canSeeInModule` (`:32`)、`ModulePaths` (`:104`，返回 `unloaded`/`module`/`member`/`missing` 四态与 `pub`/`pkg`/私有可见性判定，供 `resolver` 建 `DeclRef`，`decl_check` 不自行解析路径) |
 | **中立纯语义层**（[`sema/type_names.ts`](../../compiler/src/sema/type_names.ts) 181L、[`sema/bound_alias.ts`](../../compiler/src/sema/bound_alias.ts)、[`sema/predicates.ts`](../../compiler/src/sema/predicates.ts)、[`sema/type_subst.ts`](../../compiler/src/sema/type_subst.ts)、[`sema/type_id.ts`](../../compiler/src/sema/type_id.ts)、[`sema/drop_eff.ts`](../../compiler/src/sema/drop_eff.ts)、[`sema/param_placement.ts`](../../compiler/src/sema/param_placement.ts)） | — | **零 `verify/` 依赖**（由 `E43` 常驻守卫），供前端、检查器、`backend/lower/` 与双后端共用。关键入口：`unameOfKey` (`type_names.ts:39`)、`declKeyOfDecl` (`:44`)、`nomName` (`:48`)；所有按类型/声明索引的表一律用 `DeclKey` / `unameOfKey`，禁按末段裸名建表（[`lessons.md`](./lessons.md) 第 13 条） |
+| **语义诊断纯类型**（[`diagnostics/sema_diag.ts`](../../compiler/src/diagnostics/sema_diag.ts)） | 12 | `SemaDiagnostic` 接口唯一定义处（零 `verify/` 依赖；`sema/check.ts` 保留类型重导出，`ownership_checker.ts` 不留转发壳） |
 | **四大单一真值源生成物**（[`syntax/index.gen.ts`](../../compiler/src/syntax/index.gen.ts)、[`diagnostics/registry.gen.ts`](../../compiler/src/diagnostics/registry.gen.ts)、[`attributes/registry.gen.ts`](../../compiler/src/attributes/registry.gen.ts)、[`sema/builtins.gen.ts`](../../compiler/src/sema/builtins.gen.ts) & [`sema/builtins_ast.gen.ts`](../../compiler/src/sema/builtins_ast.gen.ts)） | 生成物 | 分别由 `R14`、`R15`、`R16`、`library/builtin/*.jni`（回填 `R17`）经 `*-sync` 生成、由 `E1`/`E2`/`E3`/`E26` 校零漂移，**严禁手改** |
 
 ### 2.2 前端解析与名字解析（[`rd_parser.ts`](../../compiler/src/frontend/rd_parser.ts) 1,921 行 · [`resolver.ts`](../../compiler/src/resolve/resolver.ts) 1,062 行）
@@ -101,7 +102,7 @@ flowchart TD
 | [`impl_pat.ts`](../../compiler/src/verify/decl_check/impl_pat.ts) | 334 | `impl` 目标模式与不相交特化匹配（`Ref-5b` 计划下沉至 `sema/`） | `patOfType` (`:87`)、`serPat` (`:164`)、`matchPat` (`:180`)、`unifyPat` (`:256`)、`implIdOf` (`:305`) |
 | [`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) | 765 | 按 `DeclKey` 唯一名建表 `buildIndex` 与 `impl` 提供者选择 | `buildIndex` (`:102`)、`pickProvider` (`:511`)、`traitImplMatch` (`:570`)、`inherentProviderFor` (`:716`) |
 | [`context.ts`](../../compiler/src/verify/decl_check/context.ts) | 717 | `DeclCheckCtx` 构造、唯一效应写入 `effect`、诊断与名字查询 | `createDeclCheckCtx` (`:93`)、`effect` (`:268`)、`diag` (`:273`)、`resolveTypeName` (`:496`) |
-| [`ctfe.ts`](../../compiler/src/verify/decl_check/ctfe.ts) | 828 | 别名环检测、CTFE 常量求值（`Ref-1` 收敛 `D412`）、唯一规范化 `normalizeTy` 与提交写入 `commitTy` | `evalConstVal` (`:105`)、`normalizeTy` (`:486`)、`commitTy` (`:620`)、`showType` (`:664`)、`checkAliasCycles` (`:722`) |
+| [`ctfe.ts`](../../compiler/src/verify/decl_check/ctfe.ts) | 828 | 别名环检测、CTFE 常量求值（`Ref-1d` 收敛 `D412` + `D419`）、唯一规范化 `normalizeTy` 与提交写入 `commitTy` | `evalConstVal` (`:105`)、`normalizeTy` (`:486`)、`commitTy` (`:620`)、`showType` (`:664`)、`checkAliasCycles` (`:722`) |
 | [`bounds.ts`](../../compiler/src/verify/decl_check/bounds.ts) | 1,568 | 泛型约束与类型树良构（`E0304`/`E0305`/`E0515`）、擦除叶子、错误声明 `E0701` | `checkErrorDecl` (`:79`)、`checkErasureLeaf` (`:205`)、`satisfiesTrait` (`:573`)、`implBoundsOk` (`:894`)、`checkErrorDeclsAndTypeTree` (`:1047`) |
 | [`literals.ts`](../../compiler/src/verify/decl_check/literals.ts) | 270 | 字面量家族、上下界与精度检验（`E0312`/`E0313`） | `literalCompat` (`:65`)、`litRangeCheck` (`:92`)、`literalCompatCo` (`:151`) |
 | [`compat.ts`](../../compiler/src/verify/decl_check/compat.ts) | 594 | 类型兼容与相等（`E0345`）、隐式脱壳 `E0216`、显式解引用唯一判定 `derefOf` | `compat` (`:58`)、`compatCo` (`:68`)、`typeSame` (`:334`)、`reportHeapUnbox` (`:530`)、`derefOf` (`:567`) |
@@ -153,7 +154,7 @@ flowchart TD
 | :--- | ---: | :--- |
 | [`backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) | 7,217 | **⚠️ 热点巨石（`K=13, R=51`，排在 `Ref-5b` 拆薄）**：`dictTmpl` (`:158`)、`JsGen` (`:467`)、`generate` (`:575`)、`initBuiltins` (`:767`)、`pushScope` (`:930`)、`emitType` (`:1763`)、`emitEnum` (`:1805`)、`pat` (`:1889`)、`emitImpl` (`:1977`)、`emitFn` (`:2043`)、`closure` (`:2424`)、`block` (`:2822`)、`stmt` (`:2852`)、`assign` (`:3219`)、`whileStmt` (`:3333`)、`forStmt` (`:3477`)、`guardStmt` (`:3873`)、`matchExpr` (`:4377`)、`gp` (`:4443`)、`dynOfExpr` (`:5158`)、`binary` (`:5284`)、`call` (`:5878`)、`arg` (`:6369`)、`construct` (`:6503`)、`generateJs` (`:7214`) |
 | [`backend/js/run.ts`](../../compiler/src/backend/js/run.ts) | 1,120 | 参考执行驱动、蓝图测试收集与参数合成：`load` (`:252`)、`runOne` (`:289`)、`drive` (`:1008`)、`driveRet` (`:1019`) |
-| [`backend/js/arena_elide.ts`](../../compiler/src/backend/js/arena_elide.ts) | 2,318 | Arena 两类检查消除过程内分析器（零 JS 文本依赖，`Ref-4b` 计划平移至 `backend/lower/` 供 C99 共用）：`createArenaElidePolicy` (`:2315`) |
+| [`backend/js/arena_elide.ts`](../../compiler/src/backend/js/arena_elide.ts) | 2,318 | Arena 两类检查消除过程内分析器（零 JS 文本依赖；暂留 `backend/js/` 以守住 `E50` 独立预言机，不随 `Ref-4b` 平移，留待 `M0.3.3` 专项设计卡裁定）：`createArenaElidePolicy` (`:2315`) |
 | [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) | 11,293 | **⚠️ 全仓最大单文件（`K=12, R=61`，排在 `Ref-5a` 拆模块）**：运行期盒/视图/切片独占标签、句柄表、`rcheck`、标量/集合内建与违例故障体系 |
 | [`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts) / [`gc_audit.ts`](../../compiler/runtime/gc_audit.ts) | 3,365 + 905 | 单线程双模式 GC（`cyclic`/`rc_only`）、弱表、7 步域退出与独立四项真值根审计（`jrtExtractTrueGcSlots` `:120`） |
 | [`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts) / [`golden_stream.ts`](../../compiler/runtime/golden_stream.ts) / [`profiler.ts`](../../compiler/runtime/profiler.ts) | 1,392 + 511 + 1,706 | 全局分段 Arena 运行期、`schema_version: 1` 13 类零裸地址黄金事件流协议、`JrtProfiler` 旁路步数/分配分析器（`:611`） |
@@ -164,7 +165,7 @@ flowchart TD
 | :--- | ---: | :--- |
 | [`c99/index.ts`](../../compiler/src/backend/c99/index.ts) / [`types.ts`](../../compiler/src/backend/c99/types.ts) | 174 + 160 | 总入口 `generateC99Program` (`:79`)、`dumpLowerSummary` (`:65`)、`runC99BlueprintTests` (`:133`) 与选项/错误类型 |
 | [`c99/context.ts`](../../compiler/src/backend/c99/context.ts) | 1,576 | `C99CodegenCtx`、静态字符串池与 `P-40` `strHash32NonZeroBytes` (`:125`)、布局/局部槽管理 |
-| [`c99/driver.ts`](../../compiler/src/backend/c99/driver.ts) | 490 | Clang/GCC 工具链探测（64 位与真 32 位 `--target-bits=32`）、`libjenny_rt` 静态库缓存（`ensureRuntimeStaticLib` `:178`）、`buildC99Binary` (`:263`)、`runC99Binary` (`:389`) |
+| [`c99/driver.ts`](../../compiler/src/backend/c99/driver.ts) | 503 | Clang/GCC 工具链探测（64 位与真 32 位 `--target-bits=32`）、`libjenny_rt` 静态库缓存（`ensureRuntimeStaticLib` `:189`）、`buildC99Binary` (`:275`)、`runC99Binary` (`:402`) |
 | [`c99/emit_decl.ts`](../../compiler/src/backend/c99/emit_decl.ts) | 2,159 | 运行期前导头 `renderRuntimePrelude` (`:31`)、`emitAllTypeDefs` (`:440`)、静态串池、可空原语与 `ensureDropFn` (`:604`) |
 | [`c99/emit_expr.ts`](../../compiler/src/backend/c99/emit_expr.ts) | 5,029 | **⚠️ 待拆薄热点（与 `emit_stmt`/`emit_domains` 存在三角值循环，排在 `Ref-3` 拆为 4 模块）**：`coerceValToExpected` (`:400`)、`emitExpr` (`:715`)、`applyCoercions` (`:749`)、`emitCheckedBinaryOp` (`:1790`)、`emitUserOperatorCall` (`:1966`)、`emitCallExprInner` |
 | [`c99/emit_stmt.ts`](../../compiler/src/backend/c99/emit_stmt.ts) | 3,046 | 块与语句发射 `emitBlock` (`:288`)、`emitStmt` (`:357`)、作用域 LIFO 析构 `emitScopeExitDrops` (`:127`)、Arena 视图守卫移交、单态函数体 `emitAllMonoFnDefs` (`:1845`) 与入口 `emitEntryPoint` (`:2174`) |
@@ -186,7 +187,7 @@ flowchart TD
 | **`E40` 约束展开入口** | [`tools/bound_entry_guard.ts`](../../compiler/tools/bound_entry_guard.ts) | 拦截绕过 `sema/bound_alias.ts` 直接读取原始 `TypeParam.bounds` 的未登记代码 |
 | **`E41` Arena 消检差分** | [`tools/arena_elide_diff.ts`](../../compiler/tools/arena_elide_diff.ts) | 校验 Arena 消检开启/关闭前后行为等价与故障注入变异必杀 |
 | **`E42` 形式化预言机** | [`tools/formal_diff.ts`](../../compiler/tools/formal_diff.ts) | Lean 派生向量与编译器谓词/矩阵 1:1 对账（波次出口硬门槛 `formal_lags == 0`） |
-| **`E43` 导入方向守卫** | [`tools/lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts) | TS AST 强制隔离 `backend/lower/**`、`backend/c99/**`、`compiler/runtime/**`、`core/**` 与中立 `sema/` 禁止 import `verify/` 或 `backend/js/` |
+| **`E43` 导入方向守卫** | [`tools/lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts) | TS AST 强制隔离 `backend/lower/**`、`backend/c99/**`、`compiler/runtime/**`、`core/**` 与已登记的中立 `sema/` 纯数据模块（`NEUTRAL_SEMA_GUARDED_FILES`）禁止 import `verify/` 或 `backend/js/` |
 | **`E48` / `E49` / `E50`** | [`tests/c99_rt/run_tests.ts`](../../compiler/tests/c99_rt/run_tests.ts)、[`tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts)、[`tools/c99_diff.ts`](../../compiler/tools/c99_diff.ts) | `libjenny_rt v1` 纯 C 单测（32/64 位）、C99 ABI `_Static_assert` + 核心/域/多模块单测、多核并发 `jrt ↔ C99` 双后端黄金事件流差分与 5 档物理裁剪符号门禁 |
 
 ---
@@ -201,11 +202,11 @@ flowchart TD
 | `E0104`, `E0107`, `E0108`, `E0114`–`E0115` | 蓝图缺 `ensures`、禁用名、`.jni`/`.jn` 签名与成员配对 | [`verify/syntax_checker.ts`](../../compiler/src/verify/syntax_checker.ts)、[`verify/decl_check/decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) |
 | `E0109` | 延迟特性门禁（`shared`/`raw`/`async` 等） | [`frontend/feature_gate.ts`](../../compiler/src/frontend/feature_gate.ts)、[`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts) |
 | `E0111`, `E0316`–`E0318`, `E0347`, `E0350` | 变量遮蔽、路径段混用、同层重名、未声明名（含 `__jn_mem_*` 越界）、模块名歧义 | [`resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts)（经 [`resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts)） |
-| `E0106`, `E0201`–`E0228`, `W0201`–`W0204` | 可变性、所有权移动、冻结锁、视图逃逸、`gc` 移动/视图禁令、`drop` 钩子 | [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`verify/gc/`](../../compiler/src/verify/gc/)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)（`E0203`/`E0205`/`E0208`/`E0213`/`E0215`/`E0228`） |
-| `E0301`–`E0303`, `W0304`–`W0308` | 引用构造器良构、可空括号警告、`@safe`/Arena 告警、GC 强环告警 `W0308` | [`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts)、[`verify/arena/`](../../compiler/src/verify/arena/)、[`verify/gc/gc_cycle_graph.ts`](../../compiler/src/verify/gc/gc_cycle_graph.ts) |
+| `E0106`, `E0201`–`E0228`, `W0201`–`W0203` | 可变性、所有权移动、冻结锁、视图逃逸、`gc` 移动/视图禁令、`drop` 钩子 | [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`verify/gc/`](../../compiler/src/verify/gc/)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)（`E0203`/`E0205`/`E0208`/`E0213`/`E0215`/`E0228`） |
+| `E0301`–`E0303`, `W0302`–`W0308` | 引用构造器良构、可空括号/常量栈分配/未使用值警告、`@safe`/Arena 告警、GC 强环告警 `W0308` | [`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts)、[`verify/safe_attr.ts`](../../compiler/src/verify/safe_attr.ts)、[`verify/arena/`](../../compiler/src/verify/arena/)、[`verify/gc/gc_cycle_graph.ts`](../../compiler/src/verify/gc/gc_cycle_graph.ts) |
 | `E0304`–`E0315`, `E0319`–`E0349`, `E0351`–`E0353` | 类型嵌套、声明可见性 `E0311`、字面量 `E0312`/`E0313`、Arena 规则 `E0321`–`E0329`、`TreeOnly` `E0335`、兼容 `E0345`、可证性 `E0348`、`gc(weak)?` `E0353` | [`verify/decl_check/`](../../compiler/src/verify/decl_check/)、[`verify/arena/`](../../compiler/src/verify/arena/)、[`verify/gc/`](../../compiler/src/verify/gc/) |
 | `E0501`–`E0520` | 模块配对、循环依赖、孤儿 `impl`、`[ffi]` 登记、Trait 契约、泛型约束 `E0515`、不相交特化 `E0516`–`E0518`、字段可见性 `E0519`、`gc_policy = forbid` `E0520` | [`module/package.ts`](../../compiler/src/module/package.ts)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)、[`verify/gc/gc_policy.ts`](../../compiler/src/verify/gc/gc_policy.ts) |
-| `E0701`–`E0713`, `W0708`–`W0710` | 错误声明、未声明错误传播、`mask`/Effect 推导、`uncheck` 下标证明 `E0711`、`ThreadLocal` `E0713` | [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)、[`verify/decl_check/post_inst.ts`](../../compiler/src/verify/decl_check/post_inst.ts) |
+| `E0701`–`E0713`, `W0708`, `W0710` | 错误声明、未声明错误传播、`mask`/Effect 推导、`uncheck` 下标证明 `E0711`、`ThreadLocal` `E0713` | [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)、[`verify/decl_check/post_inst.ts`](../../compiler/src/verify/decl_check/post_inst.ts) |
 
 ---
 

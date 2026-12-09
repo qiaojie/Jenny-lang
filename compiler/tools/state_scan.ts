@@ -36,7 +36,7 @@
 
 import ts from "typescript";
 import { readdirSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -137,8 +137,27 @@ function calleeText(c: ts.CallExpression | ts.NewExpression): string {
   return c.expression.getText();
 }
 
+/** 将路径统一为 POSIX 斜杠；Windows 下不区分大小写，供 TS SourceFile.fileName 比对 */
+export function canonScanPath(p: string, isWin: boolean = process.platform === "win32"): string {
+  const norm = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return isWin ? norm.toLowerCase() : norm;
+}
+
+/** 从绝对基目录裁剪出相对 POSIX 路径（兼容 Windows 反斜杠与盘符大小写差异） */
+export function relPosixPath(baseDir: string, filePath: string, isWin: boolean = process.platform === "win32"): string {
+  const normBase = baseDir.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normFile = filePath.replace(/\\/g, "/");
+  const prefix = `${normBase}/`;
+  const matches = isWin
+    ? normFile.length >= prefix.length && normFile.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()
+    : normFile.startsWith(prefix);
+  return matches ? normFile.slice(prefix.length) : relative(baseDir, filePath).replace(/\\/g, "/");
+}
+
 export function scanState(dir: string = srcDir): StateFinding[] {
-  const files = listTs(dir);
+  const absDir = resolve(dir);
+  const files = listTs(absDir);
+  const fileSet = new Set(files.map((f) => canonScanPath(resolve(f))));
   const program = ts.createProgram(files, {
     target: ts.ScriptTarget.ES2024,
     lib: ["lib.es2024.d.ts"],
@@ -153,7 +172,7 @@ export function scanState(dir: string = srcDir): StateFinding[] {
   });
   const checker = program.getTypeChecker();
   const findings: StateFinding[] = [];
-  const rel = (f: string): string => relative(dir, f).replace(/\\/g, "/");
+  const rel = (f: string): string => relPosixPath(absDir, resolve(f));
   const lineOf = (sf: ts.SourceFile, n: ts.Node): number => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 
   /** 容器候选：符号 → 声明信息 */
@@ -161,7 +180,7 @@ export function scanState(dir: string = srcDir): StateFinding[] {
   const cands: Cand[] = [];
 
   for (const sf of program.getSourceFiles()) {
-    if (!files.includes(sf.fileName)) continue;
+    if (!fileSet.has(canonScanPath(resolve(sf.fileName)))) continue;
     for (const st of sf.statements) {
       if (ts.isVariableStatement(st)) {
         const isConst = (st.declarationList.flags & ts.NodeFlags.Const) !== 0;
@@ -237,7 +256,7 @@ export function scanState(dir: string = srcDir): StateFinding[] {
   };
 
   for (const sf of program.getSourceFiles()) {
-    if (!files.includes(sf.fileName)) continue;
+    if (!fileSet.has(canonScanPath(resolve(sf.fileName)))) continue;
     const visit = (n: ts.Node): void => {
       // global 写入：函数体里 `globalThis.x = …` / `process.env.X = …`
       if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&

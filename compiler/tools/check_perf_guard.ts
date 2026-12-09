@@ -27,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -81,7 +81,7 @@ interface RunResult {
 function runOnce(file: string, preloadPath: string, rusagePath: string): RunResult {
   rmSync(rusagePath, { force: true });
   const env = { ...process.env, E38_RUSAGE_FILE: rusagePath };
-  const nodeArgs = ["--import", preloadPath, join(compilerDir, "src", "jenny.ts"), "check", file];
+  const nodeArgs = ["--import", pathToFileURL(preloadPath).href, join(compilerDir, "src", "jenny.ts"), "check", file];
   const t0 = process.hrtime.bigint();
   const r =
     process.platform === "win32"
@@ -111,7 +111,7 @@ function runOnce(file: string, preloadPath: string, rusagePath: string): RunResu
       sysSec: 0,
       wallSec,
       ok: false,
-      note: `检查未通过（退出码 ${r.status}）：${(r.stdout + r.stderr).split("\n").filter((l) => l.trim() !== "").slice(-2).join(" / ")}`,
+      note: `检查未通过（退出码 ${r.status}）：${(r.stdout + r.stderr).split(/\r?\n/).filter((l) => l.trim() !== "").slice(-2).join(" / ")}`,
     };
   }
   if (!existsSync(rusagePath)) {
