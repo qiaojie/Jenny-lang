@@ -14,7 +14,7 @@
 | T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
-| T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
+| T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
 | T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
 
@@ -191,6 +191,12 @@
 - **做了什么**：这一单要把编译器里四份各写各的“编译期整数计算”合成一份，同时修掉“同一个包里两个模块都定义了同名常量 K 时被误报错”的问题。我逐条核对了设计卡说的根因，在临时副本上只改了名字解析那一行，然后把仓库里 99 个含 impl 常量的文件全部跑了一遍：只有那个误报探针从报错变成通过，其他文件结果都没变，和实施方的预测一致。方案结构清楚，不另建状态表，三条请确认的事项我都同意。另外补了几条执行要求，比如既有报错文案一字不改、语料里的常量类型要选对，可以直接开始编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m36s · 测试耗时 0s · Token 2.76M（in 68 / out 20.0k / think 9.8k / cache 2.63M） · $1.79 · 36 轮
 - **相关产出**：提交 `ec77ec21` · [docs/handoff/T-20261209-ref-1d-d412-d419-const-eval.md](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md)
+
+#### 步骤 3：编码与自检（2026-12-10 03:53:46 +09:00）
+
+- **做了什么**：已完成编译期整型常量求值的统一收敛，并根治了多模块同名常量在关联常量中误报的缺陷。我们把原本分散在检查器、参考后端与类型查询层的三套整型常量计算收束到一个中立模块，同时补上了名字解析遗漏关联常量初值表达式和双后端按裸名查表的同源断口，并加强了架构导入守卫防止循环依赖。主控自检全量回归 50 项全绿、影响面扫描零预测外变化、新种子模糊测试健全性缺陷归零，三刀撤回变异均按预期变红，已提交待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m36s · 测试耗时 4m58s · Token 182.7k（in 120.2k / out 62.6k / think 16.4k / cache 11.70M） · 2 轮
+- **相关产出**：提交 `f9a5539b` · [docs/log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md](../../../log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md) · [docs/handoff/T-20261209-ref-1d-d412-d419-const-eval.md](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -249,11 +255,14 @@
 
 #### T-20261209-ref-1d-d412-d419-const-eval · Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 17m26s（Agent 17m26s + 测试 0s）
-- **累计 Token 与费用**：agy 457.7k · claude 2.76M ($1.79)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 32m（Agent 27m2s + 测试 4m58s）
+- **累计 Token 与费用**：agy 640.4k · claude 2.76M ($1.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md) · [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [详细流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - D419 根因位于 resolve/resolver.ts:961 对 ImplDecl 成员 ConstDecl 跳过 walkExpr，已一并根治并连带收口 backend/js/gen.ts:4397,5319（含跨模块限定 a.K）、backend/c99/emit_expr.ts:1133,2083、verify/decl_check/{decl_rules,bounds,ctfe}.ts 同源裸名断口
+  - 迁入 sema/const_eval.ts#buildConstIntIndex 时顺手补齐原 type_id.ts 遗漏的 StructDecl 成员 ConstDecl 索引与 headKey 透传，并对多模块同名裸名歧义实施失败关闭
+  - E43 守卫规则 8 新增显式禁止 src/sema/const_eval.ts 导入 src/sema/type_id.ts 的单向 DAG 硬约束（自检 39/39），全仓 TS 值循环维持 2 处不增，patch_census 指标净减 W: -2
 
 #### T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
 
