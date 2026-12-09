@@ -1,0 +1,12 @@
+# lib
+
+```jenny_decl
+module lib
+
+pub const K: i64 = 6
+pub struct Lim { pub x: i64 }
+impl Lim {
+  pub const A: i64 = K * 3
+}
+pub fn get() -> i64
+```

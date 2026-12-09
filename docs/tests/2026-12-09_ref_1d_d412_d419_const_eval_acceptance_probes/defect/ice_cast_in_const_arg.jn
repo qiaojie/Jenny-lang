@@ -1,0 +1,7 @@
+// 基线既有缺陷探针（非本单引入）：const 泛型实参位的 `.as<T>()` 让 check 抛 TyCoverageError
+module ice_cast_in_const_arg
+struct Gn<const N: i64> { d: [N]u8 }
+pub fn main() -> i64 {
+  assert(sizeof<Gn<((3).as<i64>())>>() == 3)
+  return 0
+}

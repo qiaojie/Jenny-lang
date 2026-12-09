@@ -13,7 +13,7 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   arenaStorableType,
   boxableType,
@@ -933,13 +933,14 @@ export const checkConstGenericArg = (dc: DeclCheckCtx,
     if (BUILTIN_CONST_MAP[ident] !== undefined) {
       return;
     }
-    if (dc.in.idx.constDecls.has(ident)) {
-      const cv = evalConstDeclByKey(dc, ident, new Set(), true);
+    const constKey = arg.declKey !== undefined ? unameOfKey(arg.declKey) : ident;
+    if (dc.in.idx.constDecls.has(constKey)) {
+      const cv = evalConstDeclByKey(dc, constKey, new Set(), true);
       if (cv !== null && cv.kind === "int" && wantScalar !== null && wantScalar in INT_RANGES) {
         fitConstInt(dc, cv.v, wantScalar, span, true);
       }
-        return;
-      }
+      return;
+    }
     }
     if (errReportedAt(dc, span)) return;
     diag(dc, E0344, `泛型形参 \`const ${tp.name}\` 需要编译期常量实参，不能传入类型或运行期变量 \`${typeHeadName(arg)}\``, span);

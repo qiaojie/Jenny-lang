@@ -3,32 +3,24 @@
 // 规范依据：docs/design/specs/reference/03_traits_and_generics.md §2.2、§3.2、§4.1
 // ============================================================================
 
-import { declKeyOfDecl, nomName, unameOfKey } from "./type_names.ts";
+import { nomName } from "./type_names.ts";
 import {
   lastTypeArgs,
-  moduleKeyOf,
-  type ConstDecl,
   type EnumDecl,
   type ErrorDecl,
   type Expr,
   type FieldDecl,
-  type ImplDecl,
-  type ModuleFile,
   type StructDecl,
-  type TypeAliasDecl,
   type TypeExpr,
   type TypeName,
 } from "../core/ast.ts";
 import { posix } from "node:path";
 import type { SourceSpan } from "../frontend/span.ts";
-import { BUILTIN_CONST_MAP } from "./builtins.ts";
 import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
+import { constIntToSafeNumber, evalConstIntExpr } from "./const_eval.ts";
 import {
-  expandAliasWithMap,
-  intLitValue,
   isAbstractAssocProj,
   isConcreteAssocProj,
-  resolveImplTargetType,
   substTypeParamsStatic,
   type ProjTraitLookup,
 } from "./type_subst.ts";
@@ -150,41 +142,29 @@ export function evalConstTypeQuery(
     const v = ctx.evalConstInt(e);
     if (v !== null) return v >= 0 ? v : null;
   }
-  const evalSigned = (expr: Expr): number | null => {
-    if (ctx.evalConstInt !== undefined) {
-      const v = ctx.evalConstInt(expr);
-      if (v !== null) return v;
-    }
-    if (expr.kind === "LiteralExpr" && expr.litKind === "int") {
-      const n = Number(expr.value.replaceAll("_", ""));
-      return Number.isFinite(n) ? n : null;
-    }
-    if (expr.kind === "UnaryExpr" && expr.op === "-") {
-      const v = evalSigned(expr.operand);
-      return v !== null ? -v : null;
-    }
-    if (expr.kind === "BinaryExpr") {
-      const l = evalSigned(expr.left);
-      const r = evalSigned(expr.right);
-      if (l === null || r === null) return null;
-      switch (expr.op) {
-        case "+": return l + r;
-        case "-": return l - r;
-        case "*": return l * r;
-        case "/": return r !== 0 ? Math.trunc(l / r) : null;
-        case "%": return r !== 0 ? Math.trunc(l % r) : null;
-        default: return null;
-      }
-    }
-    if (expr.kind === "TypeQueryExpr" && (expr.op === "sizeof" || expr.op === "alignof")) {
-      const layout = evalLayout(expr.targetType, ctx, typeParams, seen);
-      if (layout === null) return null;
-      return expr.op === "sizeof" ? layout.size : layout.align;
-    }
-    return null;
-  };
-  const res = evalSigned(e);
-  return res !== null && res >= 0 ? res : null;
+  // 收敛至中立层唯一整型常量求值器（关闭 D412）：委托 sizeof/alignof 经当前 typeParams/seen 求布局
+  const res = evalConstIntExpr(
+    e,
+    {
+      targetPtrBytes: ctx.targetPtrBytes ?? 8,
+      evalTypeQuery: (tq) => {
+        if (tq.op !== "sizeof" && tq.op !== "alignof") return null;
+        const layout = evalLayout(tq.targetType, ctx, typeParams, seen);
+        if (layout === null) return null;
+        return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+      },
+      fallbackLeaf:
+        ctx.evalConstInt !== undefined
+          ? (leaf) => {
+              const v = ctx.evalConstInt!(leaf);
+              return v !== null && Number.isSafeInteger(v) ? { kind: "int", v: BigInt(v), ty: null } : null;
+            }
+          : undefined,
+    },
+    null,
+  );
+  if (res.kind !== "int" || res.v < 0n) return null;
+  return constIntToSafeNumber(res.v);
 }
 
 /** 算子 1：`scalar(N)` —— 12 个定宽标量原语与 `isize`/`usize` 平台透明别名 */
@@ -968,274 +948,4 @@ export function detectTypeIdCollisions(entries: Iterable<TypeIdEntry>): TypeIdCo
     }
   }
   return collisions;
-}
-
-// ============================================================================
-// 中立层确定性整型常量求值器（设计卡 R2，台账 D412：与 verify/decl_check/ctfe.ts 整型子集严格对齐）
-// ============================================================================
-
-const FIXED_INT_BYTES: Readonly<Record<string, number>> = {
-  i8: 1, u8: 1,
-  i16: 2, u16: 2,
-  i32: 4, u32: 4,
-  i64: 8, u64: 8,
-  i128: 16, u128: 16,
-};
-
-function constIntBytesOf(ty: string, ptrBytes: 4 | 8): number | undefined {
-  if (ty === "isize" || ty === "usize") return ptrBytes;
-  return FIXED_INT_BYTES[ty];
-}
-
-function constIntRangeOf(ty: string, ptrBytes: 4 | 8): readonly [bigint, bigint] | undefined {
-  const bytes = constIntBytesOf(ty, ptrBytes);
-  if (bytes === undefined) return undefined;
-  const bits = BigInt(bytes * 8);
-  if (ty.startsWith("i")) {
-    const hi = (1n << (bits - 1n)) - 1n;
-    return [-(hi + 1n), hi];
-  }
-  return [0n, (1n << bits) - 1n];
-}
-
-function wrapConstIntBig(v: bigint, ty: string, ptrBytes: 4 | 8): bigint {
-  const bits = (constIntBytesOf(ty, ptrBytes) ?? 8) * 8;
-  return ty.startsWith("i") ? BigInt.asIntN(bits, v) : BigInt.asUintN(bits, v);
-}
-
-function fitConstIntBig(v: bigint, ty: string | null, ptrBytes: 4 | 8): { readonly v: bigint; readonly ty: string | null } | null {
-  if (ty !== null) {
-    const rng = constIntRangeOf(ty, ptrBytes);
-    if (rng !== undefined && (v < rng[0] || v > rng[1])) {
-      return null;
-    }
-  }
-  return { v, ty };
-}
-
-function evalBuiltinIntConst(host: string, name: string, ptrBytes: 4 | 8): { readonly v: bigint; readonly ty: string } | null {
-  if (BUILTIN_CONST_MAP[`${host}.${name}`] === undefined) return null;
-  const rng = constIntRangeOf(host, ptrBytes);
-  if (rng === undefined) return null;
-  if (name === "MIN") return { v: rng[0], ty: host };
-  if (name === "MAX") return { v: rng[1], ty: host };
-  if (name === "BITS") return { v: BigInt((constIntBytesOf(host, ptrBytes) ?? 8) * 8), ty: "usize" };
-  return null;
-}
-
-export interface ConstIntIndex {
-  readonly topConsts: ReadonlyMap<string, ConstDecl>;
-  readonly assocConsts: ReadonlyMap<string, ConstDecl>;
-  readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
-}
-
-/** 收集所有顶层 `const` 与固有/Trait `impl` 关联 `const` 声明，供中立层确定性整型常量求值器消费。 */
-export function buildConstIntIndex(
-  files: readonly ModuleFile[],
-  typeAliases: ReadonlyMap<string, TypeAliasDecl> = new Map(),
-): ConstIntIndex {
-  const topConsts = new Map<string, ConstDecl>();
-  const assocConsts = new Map<string, ConstDecl>();
-
-  for (const file of files) {
-    const mk = moduleKeyOf(file);
-    const isImplFile = !file.span.file.endsWith(".jni");
-    for (const item of file.items) {
-      if (item.kind === "ConstDecl") {
-        const key = declKeyOfDecl(mk, item.name);
-        const ukey = unameOfKey(key);
-        if (!topConsts.has(key) || isImplFile) topConsts.set(key, item);
-        if (!topConsts.has(ukey) || isImplFile) topConsts.set(ukey, item);
-        if (!topConsts.has(item.name) || isImplFile) topConsts.set(item.name, item);
-      } else if (item.kind === "ImplDecl") {
-        const resolved = resolveImplTargetType(item, typeAliases);
-        if (resolved.kind !== "TypeName") continue;
-        const hostKey = nomName(resolved);
-        const rawHostKey = resolved.declKey;
-        const shortHost = resolved.path[resolved.path.length - 1] ?? hostKey;
-        for (const m of item.members) {
-          if (m.kind !== "ConstDecl") continue;
-          const k1 = `${hostKey}.${m.name}`;
-          if (!assocConsts.has(k1) || isImplFile) assocConsts.set(k1, m);
-          if (rawHostKey !== undefined) {
-            const kRaw = `${rawHostKey}.${m.name}`;
-            if (!assocConsts.has(kRaw) || isImplFile) assocConsts.set(kRaw, m);
-          }
-          const k2 = `${shortHost}.${m.name}`;
-          if (!assocConsts.has(k2)) assocConsts.set(k2, m);
-        }
-      }
-    }
-  }
-  return { topConsts, assocConsts, typeAliases };
-}
-
-function intScalarOfType(t: TypeExpr, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string | null {
-  const exp = typeAliases.size > 0 ? expandAliasWithMap(t, typeAliases) : t;
-  if (exp.kind !== "TypeName" || exp.path.length !== 1 || (exp.segArgs[0]?.length ?? 0) !== 0) return null;
-  const n = exp.path[0]!;
-  return n === "isize" || n === "usize" || n in FIXED_INT_BYTES ? n : null;
-}
-
-/**
- * 构造确定性无副作用整型常量求值器（接入 `TypeQueryContext.evalConstInt`）。
- * 语义与 `verify/decl_check/ctfe.ts` 整型子集严格一致（台账 D412）：
- * 全程 BigInt、带类型越界返回 null、除零与 `MIN / -1` / `MIN % -1` 返回 null、
- * `~` 与 `<<` 按有效类型位宽截断且校验移位量 `[0, bitWidth)`、最终校验安全整数范围。
- */
-export function makeEvalConstInt(
-  index: ConstIntIndex,
-  getQueryCtx: () => TypeQueryContext,
-  getActiveEnv?: () => ReadonlyMap<string, TypeExpr> | undefined,
-): (e: Expr) => number | null {
-  const evalBig = (
-    expr: Expr,
-    expTy: string | null,
-    visiting: Set<string>,
-  ): { readonly v: bigint; readonly ty: string | null } | null => {
-    const queryCtx = getQueryCtx();
-    const ptrBytes: 4 | 8 = queryCtx.targetPtrBytes ?? 8;
-
-    const evalDecl = (key: string, cd: ConstDecl): { readonly v: bigint; readonly ty: string | null } | null => {
-      if (visiting.has(key)) return null;
-      const declTy = intScalarOfType(cd.type, index.typeAliases);
-      const nextVisiting = new Set(visiting);
-      nextVisiting.add(key);
-      const val = evalBig(cd.value, declTy, nextVisiting);
-      if (val === null) return null;
-      return fitConstIntBig(val.v, declTy ?? val.ty, ptrBytes);
-    };
-
-    switch (expr.kind) {
-      case "LiteralExpr": {
-        if (expr.litKind !== "int") return null;
-        const bv = intLitValue(expr.value);
-        if (bv === null) return null;
-        return fitConstIntBig(bv, expTy, ptrBytes);
-      }
-      case "UnaryExpr": {
-        const opnd = evalBig(expr.operand, expTy, visiting);
-        if (opnd === null) return null;
-        const ty = opnd.ty ?? expTy;
-        if (expr.op === "-") {
-          return fitConstIntBig(-opnd.v, ty, ptrBytes);
-        }
-        if (expr.op === "~") {
-          const effTy = ty ?? "i64";
-          return { v: wrapConstIntBig(~opnd.v, effTy, ptrBytes), ty: effTy };
-        }
-        return null;
-      }
-      case "BinaryExpr": {
-        const lv = evalBig(expr.left, expTy, visiting);
-        const rv = evalBig(expr.right, expTy, visiting);
-        if (lv === null || rv === null) return null;
-        const ty = lv.ty ?? rv.ty ?? expTy;
-        switch (expr.op) {
-          case "+": return fitConstIntBig(lv.v + rv.v, ty, ptrBytes);
-          case "-": return fitConstIntBig(lv.v - rv.v, ty, ptrBytes);
-          case "*": return fitConstIntBig(lv.v * rv.v, ty, ptrBytes);
-          case "/": {
-            if (rv.v === 0n) return null;
-            return fitConstIntBig(lv.v / rv.v, ty, ptrBytes);
-          }
-          case "%": {
-            if (rv.v === 0n) return null;
-            if (ty !== null) {
-              const rng = constIntRangeOf(ty, ptrBytes);
-              if (rng !== undefined && rng[0] < 0n && lv.v === rng[0] && rv.v === -1n) return null;
-            }
-            return fitConstIntBig(lv.v % rv.v, ty, ptrBytes);
-          }
-          case "&": return fitConstIntBig(lv.v & rv.v, ty, ptrBytes);
-          case "|": return fitConstIntBig(lv.v | rv.v, ty, ptrBytes);
-          case "^": return fitConstIntBig(lv.v ^ rv.v, ty, ptrBytes);
-          case "<<": {
-            const effTy = ty ?? "i64";
-            const bw = BigInt((constIntBytesOf(effTy, ptrBytes) ?? 8) * 8);
-            if (rv.v < 0n || rv.v >= bw) return null;
-            return { v: wrapConstIntBig(lv.v << rv.v, effTy, ptrBytes), ty };
-          }
-          case ">>": {
-            const effTy = ty ?? "i64";
-            const bw = BigInt((constIntBytesOf(effTy, ptrBytes) ?? 8) * 8);
-            if (rv.v < 0n || rv.v >= bw) return null;
-            return { v: lv.v >> rv.v, ty };
-          }
-          default:
-            return null;
-        }
-      }
-      case "IdentExpr": {
-        const activeEnv = getActiveEnv?.();
-        if (activeEnv !== undefined && activeEnv.has(expr.name)) {
-          const bound = activeEnv.get(expr.name)!;
-          if (bound.kind !== "TypeConstArg") {
-            // 被非 const 类型形参遮蔽（如 id_shadow<K>）：不穿透同名顶层常量
-            return null;
-          }
-          const pk = `$param:${expr.name}`;
-          if (visiting.has(pk)) return null;
-          const nextVisiting = new Set(visiting);
-          nextVisiting.add(pk);
-          return evalBig(bound.expr, expTy, nextVisiting);
-        }
-        const key = expr.declKey ?? expr.name;
-        const cd = (expr.declKey !== undefined ? index.topConsts.get(expr.declKey) : undefined) ?? index.topConsts.get(expr.name);
-        if (cd === undefined) return null;
-        return evalDecl(`const:${key}`, cd);
-      }
-      case "FieldExpr": {
-        if (expr.declKey !== undefined) {
-          const topCd = index.topConsts.get(expr.declKey);
-          if (topCd !== undefined) {
-            return evalDecl(`const:${expr.declKey}`, topCd);
-          }
-        }
-        let hostKey: string | null = null;
-        if (expr.target.kind === "IdentExpr") {
-          const bi = evalBuiltinIntConst(expr.target.name, expr.name, ptrBytes);
-          if (bi !== null) return bi;
-          hostKey = expr.target.declKey ?? expr.target.name;
-        } else if (expr.target.kind === "FieldExpr" && expr.target.declKey !== undefined) {
-          hostKey = expr.target.declKey;
-        }
-        if (hostKey === null) return null;
-        const uHostKey = unameOfKey(hostKey);
-        // 别名宿主展开（如 type MyLim = Lim; MyLim.A）
-        const ta = index.typeAliases.get(uHostKey) ?? index.typeAliases.get(hostKey);
-        let effHost = uHostKey;
-        if (ta !== undefined && ta.targets.length === 1 && ta.typeParams.length === 0) {
-          const exp = expandAliasWithMap(ta.targets[0]!, index.typeAliases);
-          if (exp.kind === "TypeName") {
-            const bi = evalBuiltinIntConst(nomName(exp), expr.name, ptrBytes);
-            if (bi !== null) return bi;
-            effHost = nomName(exp);
-          }
-        }
-        const assocKey = `${effHost}.${expr.name}`;
-        const cd = index.assocConsts.get(assocKey) ?? index.assocConsts.get(`${hostKey}.${expr.name}`);
-        if (cd === undefined) return null;
-        return evalDecl(`assoc:${assocKey}`, cd);
-      }
-      case "TypeQueryExpr": {
-        if (expr.op !== "sizeof" && expr.op !== "alignof") return null;
-        const layout = evalLayout(expr.targetType, queryCtx);
-        if (layout === null) return null;
-        const v = BigInt(expr.op === "sizeof" ? layout.size : layout.align);
-        return { v, ty: "usize" };
-      }
-      default:
-        return null;
-    }
-  };
-
-  return (e: Expr): number | null => {
-    const res = evalBig(e, null, new Set());
-    if (res === null) return null;
-    if (res.v < BigInt(Number.MIN_SAFE_INTEGER) || res.v > BigInt(Number.MAX_SAFE_INTEGER)) {
-      return null;
-    }
-    return Number(res.v);
-  };
 }

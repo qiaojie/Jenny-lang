@@ -1,0 +1,13 @@
+module case.a
+import case.b
+
+pub const K: i64 = 3
+pub struct Lim { pub x: i64 }
+impl Lim {
+  pub const A: i64 = K * 2
+  pub const C: i64 = b.Base.STEP + K
+}
+pub struct Boxed {
+  pub const N: i64 = K + 1
+  pub v: i64
+}

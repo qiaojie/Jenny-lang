@@ -63,12 +63,14 @@ const LOWER_ALLOWED_SEMA_FILES: ReadonlySet<string> = new Set([
   "src/sema/predicates.ts",
   "src/sema/type_subst.ts",
   "src/sema/type_id.ts",
+  "src/sema/const_eval.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
 ]);
 
-/** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15：防止经白名单文件间接导入 verify/ 或 backend/） */
+/** 新增中立 sema 纯数据模块反向守卫（C99-0 核对项 3 / FC-15；Ref-1d FC-11：防止经白名单文件间接导入 verify/ 或 backend/） */
 const NEUTRAL_SEMA_GUARDED_FILES: ReadonlySet<string> = new Set([
+  "src/sema/const_eval.ts",
   "src/sema/drop_eff.ts",
   "src/sema/param_placement.ts",
 ]);
@@ -378,8 +380,11 @@ export function checkSingleImport(
     return { ok: true };
   }
 
-  // 8. 新增中立 sema 纯数据模块反向约束（C99-0 核对项 3 / FC-15）
+  // 8. 新增中立 sema 纯数据模块反向约束（C99-0 核对项 3 / FC-15；Ref-1d FC-11）
   if (NEUTRAL_SEMA_GUARDED_FILES.has(file)) {
+    if (file === "src/sema/const_eval.ts" && target === "src/sema/type_id.ts") {
+      return { ok: false, rule: "src/sema/const_eval.ts 禁止导入 sema/type_id.ts（保持单向 DAG，防值循环）" };
+    }
     if (target.startsWith("src/verify/")) return { ok: false, rule: `${file} 禁止导入 verify/` };
     if (target === "src/sema/check.ts") return { ok: false, rule: `${file} 禁止导入 sema/check.ts` };
     if (target.startsWith("src/backend/")) return { ok: false, rule: `${file} 禁止导入 backend/` };
@@ -737,6 +742,31 @@ const SELF_TESTS: readonly SelfTestCase[] = [
       `import { nomName } from "./type_names.ts";`,
       `import { expandTypeParamConstraints } from "./bound_alias.ts";`,
       `import type { SourceSpan } from "../frontend/span.ts";`,
+    ].join("\n"),
+    expectViolations: 0,
+  },
+  {
+    name: "R8 正例（Ref-1d FC-11）：sema/const_eval.ts 禁止导入 verify/、backend/、runtime/、sema/check.ts 与 sema/type_id.ts",
+    file: "src/sema/const_eval.ts",
+    code: [
+      `import { evalConstVal } from "../verify/decl_check/ctfe.ts";`,
+      `import { lowerModuleGc } from "../backend/lower/index.ts";`,
+      `import { Runtime } from "../../runtime/jrt.ts";`,
+      `import { checkModule } from "./check.ts";`,
+      `import { evalLayout } from "./type_id.ts";`,
+    ].join("\n"),
+    expectViolations: 5,
+    expectRuleSubstr: "sema/type_id.ts",
+  },
+  {
+    name: "R8 反例（Ref-1d FC-11）：sema/const_eval.ts 合法导入 core/、sema 白名单与 frontend/span.ts",
+    file: "src/sema/const_eval.ts",
+    code: [
+      `import type { Expr } from "../core/ast.ts";`,
+      `import type { SourceSpan } from "../frontend/span.ts";`,
+      `import { BUILTIN_CONST_MAP } from "./builtins.ts";`,
+      `import { unameOfKey } from "./type_names.ts";`,
+      `import { intLitValue } from "./type_subst.ts";`,
     ].join("\n"),
     expectViolations: 0,
   },

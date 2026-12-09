@@ -65,6 +65,24 @@
       "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-09T18:18:19.015Z"
+    },
+    {
+      "seed": 847416010,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T18:46:00.000Z"
+    },
+    {
+      "seed": 847416011,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:54:21.824Z"
+    },
+    {
+      "seed": 847416012,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:54:35.502Z"
     }
   ]
 }

@@ -1,0 +1,32 @@
+// d4 同名异源：a.K=3、b.K=7、根模块 K=5，各自 impl 常量引用本模块 K，根模块混合引用
+module case
+import case.a
+import case.b
+import case.a.{LA}
+import case.b.{LB}
+const K: i64 = 5
+struct Gn<const N: i64> { d: [N]u8 }
+struct LR { x: i64 }
+impl LR {
+  pub const V: i64 = K * 10
+  pub const MIX: i64 = K + a.K + b.K
+}
+pub fn main() -> i64 {
+  assert(K == 5)
+  assert(a.K == 3)
+  assert(b.K == 7)
+  assert(LA.V == 30)
+  assert(LB.V == 70)
+  assert(LR.V == 50)
+  assert(LR.MIX == 15)
+  assert(sizeof<Gn<LA.V>>() == 30)
+  assert(sizeof<Gn<LB.V>>() == 70)
+  assert(sizeof<Gn<LR.V>>() == 50)
+  assert(sizeof<Gn<LR.MIX>>() == 15)
+  assert(sizeof<Gn<b.K>>() == 7)
+  assert(typeid<Gn<LB.V>>() == typeid<Gn<70>>())
+  assert(typeid<Gn<LA.V>>() != typeid<Gn<LB.V>>())
+  val arr: [LB.V]u8 = [LB.V]u8 { fill: 0 }
+  assert(arr.len() == 70)
+  return 0
+}

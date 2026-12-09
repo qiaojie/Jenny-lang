@@ -1,0 +1,21 @@
+// d5 配对 .jni/.jn：依赖包蓝图声明 K 与 Lim，实现文件 impl 常量引用 K；根包同名 K 与之并存
+module case
+import lib
+import lib.{Lim}
+const K: i64 = 2
+struct Gn<const N: i64> { d: [N]u8 }
+struct L2 { x: i64 }
+impl L2 {
+  pub const A: i64 = lib.K + K
+}
+pub fn main() -> i64 {
+  assert(lib.K == 6)
+  assert(Lim.A == 18)
+  assert(lib.get() == 24)
+  assert(L2.A == 8)
+  assert(sizeof<Gn<Lim.A>>() == 18)
+  assert(sizeof<Gn<L2.A>>() == 8)
+  assert(sizeof<Gn<lib.K>>() == 6)
+  assert(typeid<Gn<L2.A>>() == typeid<Gn<8>>())
+  return 0
+}
