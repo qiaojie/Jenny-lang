@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261209-std-found-4-frozen-jni-orch | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-j | 低 | 已处理 | [issues/T-20261209-std-found-4-frozen-jni-orch.md](issues/T-20261209-std-found-4-frozen-jni-orch.md) | — |
+| P01 | T-20261209-std-found-4-frozen-jni-orch | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-j | 低 | 待处理 | [issues/T-20261209-std-found-4-frozen-jni-orch.md](issues/T-20261209-std-found-4-frozen-jni-orch.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -63,6 +63,12 @@
 - **做了什么**：已完成编排器冻结蓝图模式改造的第 0 步调研与方案落盘，确认不新增任何平行状态表，梳理出 12 条防误入自动设计与防篡改蓝图的失败关闭防线，并规划了真实命令行校验、真实提交钩子拦截与 3 刀撤回变异验证方案。调研同时发现交接单把状态流转误写在了负责后台心跳与看门狗的模块里，已在设计卡中纠正到真实的状态机与提交钩子入口，且完全不与并行编译器重构批次冲突。本单无规范空白或待拍板争议，仅留 3 条工程口径请验收线核对确认，现提交进入第 0 步核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m42s · 测试耗时 0s · Token 350.8k（in 305.4k / out 45.3k / think 29.9k / cache 6.42M） · 1 轮
 - **相关产出**：提交 `264391c2` · [docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-10 01:20:25 +09:00）
+
+- **做了什么**：这一单要把标准库编排器改成“蓝图冻结、只写实现”：冻结模式下不再自动设计 .jni，所有 .jni 和 Tapestry.toml 一个字节都不许改；验收线不能把单子退回设计阶段，蓝图有毛病只能停下来交人改；模型写出来的 .jn 统一成 LF 换行，结尾只留一个换行。我逐个对照了现行代码，实施方列的改动点、行号和缺口都对得上，交接单把 daemon.ts 当成状态机写错了，实施方的纠正也成立。我放行进入编码，同时补了几条工程要求：防篡改比较要以 merge-base 为基准，免得基准分支前进后误报；进程崩溃后磁盘上残留的脱敏 .jni 要能拦住；钩子的白名单不能另起一份。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m23s · 测试耗时 0s · Token 1.21M（in 34 / out 12.9k / think 6.8k / cache 1.10M） · $1.23 · 20 轮
+- **相关产出**：提交 `95908ad8` · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -70,9 +76,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-std-found-4-frozen-jni-orch · Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 8m42s（Agent 8m42s + 测试 0s）
-- **累计 Token 与费用**：agy 350.8k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 11m4s（Agent 11m4s + 测试 0s）
+- **累计 Token 与费用**：agy 350.8k · claude 1.21M ($1.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [详细流水](runs/T-20261209-std-found-4-frozen-jni-orch.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
