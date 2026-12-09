@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-std-found-4
-- 工作分支：orch/T-20261209-std-found-4-frozen-jni-orch；最新提交：ae1a109c
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h38m（Agent 1h24m + 测试 14m1s）；消耗：agy 724.2k · claude 6.06M ($4.14)
+- 工作分支：orch/T-20261209-std-found-4-frozen-jni-orch；最新提交：9121c7d9
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h43m（Agent 1h24m + 测试 19m13s）；消耗：agy 724.2k · claude 6.06M ($4.14)
 
 ## 状态迁移
 
@@ -20,14 +20,15 @@
 | 2026-12-10 02:07:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261209-std-found-4-frozen-jni-orch |
 | 2026-12-10 02:31:54 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-10 02:47:58 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 75cc1591 |
+| 2026-12-10 02:53:16 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261209-std-found-4-frozen-jni-orch |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 18s · regress 3m54s · regress --catalog 0s；合计 4m12s
 - verify：通过 @0de51098（第 1 次，336.4s；regress 50/50）
-- 预检分步耗时：preflight 16s · regress 3m49s · regress --catalog 0s；合计 4m6s
+- 预检分步耗时：preflight 21s · regress 4m50s · regress --catalog 0s；合计 5m12s
 - preflight：退出码 0；regress 50/50；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 25s · regress --catalog 0s · 导出基准树 0s；合计 26s
 - regress --full --fast：50/50（全量复用 PREFLIGHT 在 bc36894f 上的实测；E16x --full --fast 本次实跑通过）
 - impact_scan：可比 8849 个，预测外 0 处
