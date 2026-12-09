@@ -1,0 +1,7 @@
+module case.util
+pub fn __jn_mem_take(x: i64) -> i64 {
+  return x * 7
+}
+pub fn __jn_mem_swap(x: i64, y: i64) -> i64 {
+  return x - y
+}

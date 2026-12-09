@@ -1,0 +1,9 @@
+fn useit(__jn_mem_take: i64) -> i64 {
+  return __jn_mem_take + 1
+}
+pub fn h04a() -> i64 {
+  val __jn_mem_swap: i64 = 40
+  val r: i64 = useit(__jn_mem_swap)
+  assert(r == 41)
+  return r
+}

@@ -1,0 +1,4 @@
+```jenny_decl
+module case.util
+pub fn __jn_mem_replace(x: i64, y: i64) -> i64
+```

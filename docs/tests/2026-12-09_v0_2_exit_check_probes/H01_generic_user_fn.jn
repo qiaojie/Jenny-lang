@@ -1,0 +1,11 @@
+fn __jn_mem_swap<T>(mut a: T, mut b: T) -> i64 {
+  return 99
+}
+
+pub fn h01() -> i64 {
+  var a: i64 = 10
+  var b: i64 = 25
+  val r: i64 = __jn_mem_swap(mut a, mut b)
+  assert(a == 10 && b == 25 && r == 99)
+  return a + b + r
+}

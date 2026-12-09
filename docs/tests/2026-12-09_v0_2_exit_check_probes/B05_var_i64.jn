@@ -1,0 +1,5 @@
+pub fn b05() -> i64 {
+  val a: [4]i64 = [4]i64 { 1, 2, 3, 4 }
+  val i: i64 = 1
+  return a[i]
+}

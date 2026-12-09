@@ -1,6 +1,6 @@
 # Spinning Jenny (`Jenny`) 全局实施计划（v2 · 路线图对齐版）
 
-> **状态**：🚧 **进行中**（v2，2026-11-22 按 [`ROADMAP.md`](../../ROADMAP.md) 与 [`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) 重新誊写；当前处于 `v0.2` 阶段 `S2`：`S2.2` 已验收合入，下一切片 `S2.3`）
+> **状态**：🚧 **进行中**（2026-12-09：`v0.2` 的 `S2` 与 `M0.2.3` 均已独立验收，出口核对技术门禁全绿、待用户拍板，见[报告](../tests/2026-12-09_v0_2_exit_check.md)；下一阶段 `v0.3`，`Std-Found-2a` 起跑。以下为 v2 原状态）（v2，2026-11-22 按 [`ROADMAP.md`](../../ROADMAP.md) 与 [`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) 重新誊写；当前处于 `v0.2` 阶段 `S2`：`S2.2` 已验收合入，下一切片 `S2.3`）
 > **历史旧版**：原 2026-10-29 起草的 v1 全量规划（含 `S1.1`–`S2.1b` 期间的 `F3`–`F10`、`G1`–`G2`、`S1-1`–`S1-13`、`J1`–`J5` 等历史裁定原文与调整前的 M6 排期）已原封归档至 [`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md)，仅供历史查证；现行执行一律以本计划为准。
 > **上级路线**：[`ROADMAP.md`](../../ROADMAP.md) · [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) · [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) · [`roadmap_v0.4.md`](../roadmap/roadmap_v0.4.md) · [`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md)
 > **工程流程与实时状态**：[`AGENTS.md`](../../AGENTS.md) · [`MEMORY.md`](../../MEMORY.md) §1 · [`implementation_sop.md`](../rules/implementation_sop.md) · [`acceptance_sop.md`](../rules/acceptance_sop.md) · [`agent_collaboration.md`](../rules/agent_collaboration.md) · [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md)

@@ -132,6 +132,7 @@
 | [**D433**](#d433) | `gc_weak(upgrade)` 黄金事件流跨后端双侧根因差异：① `jrt` `compiler/src/runtime/jrt.ts:9653` 调用 `gcWeakUpgrade` 漏传 `this.gcHost`，致 `jrt` 侧未向黄金流发射 `gc_weak(upgrade)`；② C99 `compiler/src/backend/c99/emit_domains.ts` `tryEmitGcInstanceCall` 先将弱引用拷贝到临时 `__gw_` 再调 `__jn_gc_weak_upgrade(&__gw_, ...)`，规范化清零仅落在临时副本上未写回原弱变量（但仍发射了 `gc_weak(upgrade)`） | `T-20261209-c99-3-diff-exit` 第 0 步复核（`claude-acceptance` `step0_notes` #1）与黄金事件流实测 | `compiler/src/runtime/jrt.ts`（`gcWeakUpgrade` 传 `this.gcHost`）+ `compiler/src/backend/c99/emit_domains.ts`（弱引用原地传址规范化写回） | ⚪ 能力缺口 | 开放 | 待排期（双侧都修好并撤掉 `c99_diff.ts` 的 `gc_weak(upgrade)` 跨后端排除后关闭） |
 | [**D434**](#d434) | `for_unique_iter` 迭代托管容器时，C99 在循环外一次性进入/退出 `gc_guard(Read)`（空容器 1 次），而 `jrt` 在迭代每轮各自进入/退出（空容器 0 次、$N$ 轮 $N$ 次），属可观察 `gc_guard` 事件粒度差异（C99 绝不发 `Reserve`/`upgrade`/`Write`，与 `jrt` 安全语义等价） | `T-20261209-c99-3-diff-exit` 第 0 步设计卡 `R3` 与黄金流对拍实测 | `compiler/src/backend/c99/emit_stmt.ts`（`for_unique_iter` 守卫作用域粒度） | ⚪ 能力缺口 | 开放 | 待排期（非健全性；安全不变量已由 `E49 D20` 锁死） |
 | [**D435**](#d435) | 检查器对经类型别名路径头的**记录变体**构造误拒：`type C = Color; C.Rec { x: 9 }` 报 `E0345`“`C.Rec` 不能进入 `Color` 位置”，`type EA = MyErr; raise EA.Rec { code: 7 }` 报 `E0203`“视图不得进入错误载荷”（元组/无载荷变体 `C.Val(7)`、`EA.Code(1)` 与原名 `Color.Rec { … }` 均正常） | `T-20261209-c99-3-diff-exit` 独立验收留出探针（[`2026-12-08_c99_3_diff_exit_acceptance.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance.md) `H03`），merge-base `144dde9a` 基线 1:1 复现 | 检查器（构造表达式记录变体头的别名展开） | 🟡 Minor | 开放 | 待排期 |
+| [**D436**](#d436) | C99 后端把只读指针形参写成在 `cTypeName` 前直接拼 `const`：载荷 C 类型本身是指针（`void*`，如 `handle S` / `gc? S` / `gc(weak) S` 的 `Clone`/`Eq` 字典调用）时生成 `const void **`，而被调函数形参是 `void * const *`，GCC 15 默认把 `-Wincompatible-pointer-types` 当错误拒绝编译（`C_COMPILE_FAILED`）；Clang 只警告、照常通过 | `T-20261209-v0-2-exit-check` 独立核对 GCC 补测（[`2026-12-09_v0_2_exit_check.md`](../tests/2026-12-09_v0_2_exit_check.md) §3.3），基线 `22ad8856` 1:1 复现 | backend/c99 只读指针拼写（`emit_expr.ts` 只读实参取址、`emit_decl.ts` 合成 `Clone`/`Eq`/`Hash` 包装的 `(const ${cTypeName}*)` 强转） | 🟡 Minor | 开放 | 待排期（`v0.3` C99 可移植性小单；是否计入 `v0.2` 路线图 §5.1 第 3 条 GCC 口径待用户裁定） |
 
 ## 条目详情
 
@@ -1741,6 +1742,19 @@
 - **修法 / 关闭条件**：检查器记录变体构造头与 `raise` 载荷判定前经唯一别名展开入口解析到真实名义类型（与 `D396`/`D407` 同一入口，不另立平行表），补 `spec_corpus` 别名记录变体构造正例（本地别名、成员导入别名、模块限定别名、`error` 别名经 `raise`）并跑通 `jrt` ↔ C99 对拍后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 随 `T-20261209-c99-3-diff-exit` 独立验收登记，基线既有、范围外）
+
+### D436
+
+> **C99 生成码把 `const void **` 传给 `void * const *` 形参，GCC 15 编译失败（Clang 只警告）**
+
+- **来源**：2026-12-09 `claude-acceptance` 于 `T-20261209-v0-2-exit-check` 核对路线图 [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §5.1 第 3 条“Clang / GCC 消毒器”口径时补测（报告 [`2026-12-09_v0_2_exit_check.md`](../tests/2026-12-09_v0_2_exit_check.md) §3.3）；基线 `22ad8856` 导出副本同样 6 项失败，非 `d0fbcd81` / `7defd11f` 引入；经发号器 `origin/meta/ledger-seq` 领号（用户 2026-12-09 授权推送）
+- **归属**：`compiler/src/backend/c99/`：只读形参与合成字典包装用字符串在 C 类型名前拼 `const`（如 `emit_expr.ts:296`/`:301` 只读实参取址、`emit_decl.ts:1079`/`:1328`/`:1701` 可空内层 `Clone`/`Eq` 包装的 `(const ${cTypeName}*)`）。`cTypeName` 本身是指针类型（`void*`）时，结果是“指向 const void 的指针的指针”，不是“指向 const 指针的指针”
+- **运行违例**：否（编译期失败关闭，不会生成错误代码；ISO C 下属约束违例，Clang 以警告放行，GCC ≥ 14 默认报错）
+- **现象**：Linux `aarch64`、`gcc 15.2.0`，`JENNY_CC=gcc node tools/c99_diff.ts` 常驻档 `69/4/0/6`，`--full` 档 `652/89/8/11`；11 项全部是同一条 `error: passing argument 1 of 'jn_dv_Clone_voidu2a_…' from incompatible pointer type [-Wincompatible-pointer-types]`（`expected 'void * const*' but argument is of type 'const void **'`）。失败用例：`G3:A13-R_8_scenarios`、`G4:01_cyclic_stress`、`G4:01_rc_only_debug`、`G4:01_rc_only_release`、`G4:04_cyclic_stress`、`G4:04_rc_only_debug`、`E0335-P3`、`E0345-P105`、`E0515-P42`、`E0515-P47`、`W0308-P5`。同命令用默认 Clang `21.1.8` 全绿
+- **复现**：`node compiler/src/jenny.ts run compiler/tests/spec_corpus/E0335/E0335-P3.jn --all --backend=c99 --cc=gcc`（`val local_h: handle S = null` 处报错）
+- **修法 / 关闭条件**：C 类型描述符提供唯一的“只读指针类型”拼写入口（指针类型用 `T * const *` 或 typedef 后再加 `const`），后端各处改读这一入口，不再按字符串前缀拼 `const`；`E48`/`E50` 增加 GCC 档（`JENNY_CC=gcc`，至少常驻档）并全绿后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 随 `T-20261209-v0-2-exit-check` 登记；基线既有、范围外，不计入两笔待验提交的缺陷）
 
 ## 临时措施
 

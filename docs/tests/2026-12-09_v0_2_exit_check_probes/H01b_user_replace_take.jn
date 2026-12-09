@@ -1,0 +1,12 @@
+fn __jn_mem_replace(x: i64, y: i64) -> i64 {
+  return x * 100 + y
+}
+fn __jn_mem_take(x: i64) -> i64 {
+  return x - 1
+}
+pub fn h01b() -> i64 {
+  val r: i64 = __jn_mem_replace(3, 4)
+  val t: i64 = __jn_mem_take(9)
+  assert(r == 304 && t == 8)
+  return r + t
+}
