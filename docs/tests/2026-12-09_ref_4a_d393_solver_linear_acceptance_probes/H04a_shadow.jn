@@ -1,0 +1,7 @@
+// case: H04a
+// expect: -
+
+fn n() -> i64 { return 1 }
+fn s1(x: i64) -> u8 { val n: u8 = 2; return n + 1 + 2 + 300 }
+fn s2(n: u8) -> u8 { return n + n + 1 + 2 + 3 }
+fn main() -> i64 { return 0 }

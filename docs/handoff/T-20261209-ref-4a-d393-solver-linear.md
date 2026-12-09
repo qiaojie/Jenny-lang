@@ -78,3 +78,17 @@
   - 撤回变异（`/tmp` 导出副本，3 刀）：M1（撤回 `BinInferSummary` + `probeSpineMemo` + `synthMemo` `null`/`OPAQUE`）→ `E38` 2/5 超阈值变红（`10.81s`/`19.13s`）；M2（撤回 `FC-R4A-1` 4 处断言）→ `E47` Test 48 变红；M3（撤回 `FC-R4A-5` 护栏）→ `E47` Test 50 变红。
 - **未做 / 边界**：未碰 `D420` / `D302`，未改任何诊断码/文案/语料期望。
 
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 日期**：claude-acceptance，2026-12-10；报告 [`docs/tests/2026-12-09_ref_4a_d393_solver_linear_acceptance.md`](../tests/2026-12-09_ref_4a_d393_solver_linear_acceptance.md)，留出探针 `docs/tests/2026-12-09_ref_4a_d393_solver_linear_acceptance_probes/`
+- **已核实**：实现与 merge-base 基线逐节点等价（五维 + 对抗留出探针 9 个单元、连同 3222 条现有语料共 41223 个 Core 节点 0 差异）；`N = 900` 深链 34–152ms；修法 P1–P6 与 `E38` 守卫均判根本解决；主控事实块 `regress` 50 / 50、`impact_scan` 预测外 0、`fuzz` 847416014 健全性 0 / 0；组合撤回 M1 复现 `E38` 变红（10.77s / 19.05s），A5（`litFlagsOf` 合取改析取）、A8（撤回 `FC-R4A-5`）被 `E47` 抓到。
+- **退回原因（漏测，验收 SOP §4 第 3 条）**：`probeRef` 记忆化（`FC-R4A-8`）两条分支撤回后 `regress` 全量 50 / 50 仍全绿——A7（左侧判定为空时不再下探右操作数）在验收探针 `H08` 上会多报 2 条 `E0348_TYPE_NOT_PROVABLE` 并改变 `e.ty`，A9（缓存命中时不还原 `lastGatedOwner`）影响跳过审计的归属切片。
+- **返工清单**（只补测试，不改实现、不改语料期望）：
+  1. 在 `E47`（`compiler/tests/sema/solver_tests.ts`）补一例锁 A7：取 `H08_probe_ref.jn` 的 `r6` / `r7`（`import nowhere`；`1 + 2 + nowhere.k`），断言无 `E0348_TYPE_NOT_PROVABLE` 且 `r6` 返回表达式 `e.ty` 为 `bool`；`/tmp` 副本把 `unprovable.ts` `bin_right` 帧的 `if (lastVerdict !== null)` 改恒真时必须变红。
+  2. 在 `E47` 补一例锁 A9：同一语句对含延迟域宿主的二元链先后两次走 `probeRef`，中间夹另一归属切片的 `gated` 判定，断言第二次跳过审计记录的归属切片与基线一致；`/tmp` 副本删掉两处缓存命中还原 `lastGatedOwner` 时必须变红。若实测证明不可观测，在任务日志给出检索命令与证据，交验收线复核。
+  3. 同步 `regression_catalog.md` `E47` 行，任务日志撤回变异表补 A7 / A9 实测，文末追加 `## 完成情况汇总（返工）`。
+- **告知**：`E38` 只锁三层组合撤回，单支柱撤回（A1 / A2 / A3）`E38` 仍绿、`N = 900` 退化到约二次方（1.2s / 0.5s 级），满足 `D393` 关闭条件但属门禁覆盖面提醒；`binInfer` 的 `hintDep` 键区分（A6）撤回后无可观测差异，属防御性设计，不要求补锁。`D393` 台账本轮不追加“已验收”。

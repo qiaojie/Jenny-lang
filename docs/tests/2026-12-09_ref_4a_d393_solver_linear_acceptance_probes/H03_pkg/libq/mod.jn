@@ -1,0 +1,6 @@
+module libq
+pub type Byte = u8
+pub const K: u8 = 3
+pub struct Q { pub v: u8, pub w: i64 }
+pub fn mk(v: u8) -> Q { return Q { v: v, w: 1 } }
+pub fn idb(x: u8) -> u8 { return x }
