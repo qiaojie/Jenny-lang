@@ -3503,7 +3503,7 @@ async function main(): Promise<void> {
     console.log(`JSON 报告已写入：${outPath}`);
   }
 
-  const gccTierRc = runGccTier(opts);
+  const gccTierRc = runGccTier(opts, `runtimeDiffPassed=${passed}，compileOnlyDriverLimitPassed=${compileOnly}，exempt=${exempt}，failed=${failed.length}`);
   process.exit(failed.length > 0 || gccTierRc !== 0 ? 1 : 0);
 }
 
@@ -3511,7 +3511,7 @@ async function main(): Promise<void> {
  * GCC 常驻档（D436 关闭条件）：Clang 默认只把不兼容指针当警告，GCC ≥ 14 当错误；只跑一个编译器时另一个的拒绝面漏测。
  * 只在默认档（regress E50 的调用方式）触发，以子进程 JENNY_CC=gcc 重跑同一默认档；返回子进程退出码（跳过时为 0）。
  */
-function runGccTier(opts: CliOptions): number {
+function runGccTier(opts: CliOptions, primaryTotals: string): number {
   if (process.env.JENNY_C99_DIFF_GCC_TIER === "1") return 0; // 本身就是 GCC 档子进程
   if (process.env.JENNY_C99_DIFF_NO_GCC_TIER === "1") {
     console.log("GCC 常驻档：已由 JENNY_C99_DIFF_NO_GCC_TIER=1 关闭");
@@ -3529,7 +3529,7 @@ function runGccTier(opts: CliOptions): number {
   if (primaryCc === "gcc") return 0;
   const probe = spawnSync("gcc", ["--version"], { encoding: "utf8" });
   if (probe.status !== 0) {
-    console.log("GCC 常驻档：跳过（宿主未探测到 gcc）");
+    console.log(`E50 主档 ${primaryCc}：${primaryTotals}；GCC 常驻档：跳过（宿主未探测到 gcc）`);
     return 0;
   }
   console.log(`\n=== GCC 常驻档（D436）：JENNY_CC=gcc 重跑默认档（${(probe.stdout || "").split(/\r?\n/)[0]?.trim() ?? "gcc"}）===`);
@@ -3538,7 +3538,8 @@ function runGccTier(opts: CliOptions): number {
     env: { ...getCompileCacheEnv(), JENNY_CC: "gcc", JENNY_C99_DIFF_GCC_TIER: "1" },
   });
   const rc = child.status ?? 1;
-  console.log(rc === 0 ? "GCC 常驻档：通过" : `GCC 常驻档：失败（退出码 ${rc}）`);
+  // 末行供 regress 摘要列读取：同时给出主档实测与 GCC 档结论
+  console.log(`E50 主档 ${primaryCc}：${primaryTotals}；GCC 常驻档：${rc === 0 ? "通过" : `失败（退出码 ${rc}）`}`);
   return rc;
 }
 
