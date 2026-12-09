@@ -15,11 +15,11 @@ import { checkModuleReport } from "../../src/sema/check.ts";
 import { checkDeclRules } from "../../src/verify/decl_check.ts";
 import { resetCompilerState } from "../../src/state_reset.ts";
 import { load, parseSource, runOne } from "../../src/backend/js/run.ts";
-import { probeBegin, probeEnd } from "../../src/verify/skip_audit.ts";
+import { probeBegin, probeEnd, skipEvents } from "../../src/verify/skip_audit.ts";
 import { createDeclCheckCtx, type DeclCheckCtx } from "../../src/verify/decl_check/context.ts";
 import { inSettleExtent, settleOptChains, SOLVER_EXPR_HOOKS, synth } from "../../src/verify/decl_check/synth.ts";
 import { checkNode } from "../../src/verify/decl_check/check.ts";
-import { E0312, E0313, E0339, E0345, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
+import { E0312, E0313, E0339, E0345, E0348, E0518, NULL_ARG_FIX } from "../../src/verify/decl_check/codes.ts";
 import { showType } from "../../src/verify/decl_check/ctfe.ts";
 import { patOfType } from "../../src/verify/decl_check/impl_pat.ts";
 import { nameTy, type CandSet } from "../../src/verify/decl_check/type_utils.ts";
@@ -1961,6 +1961,82 @@ test("Ref-4a D393：五维左深链（N=900）等价性与零爆栈（纯字面�
     "d393_d16_900.jn",
   );
   assert.deepEqual(rD16.diags, []);
+});
+
+test("Ref-4a D393（FC-R4A-8 右操作数锁 / A7）：左子树 probeRef 为空且右操作数为外部名时须下探右侧，不报 E0348 且 r6.ty 为 bool", () => {
+  const src = [
+    "import nowhere",
+    "struct S { v: i64 }",
+    "fn r6(s: S) -> bool { return 1 + 2 + nowhere.k }",
+    "fn r7() -> i64 { return 1 + 2 + nowhere.k + 3 }",
+    "",
+  ].join("\n");
+  const r = checkDeclOnly(src, "fc_r4a_8_bin_right.jn");
+  assert.ok(
+    !r.diags.some((d) => d.startsWith(E0348)),
+    `左子树为空而右侧为外部名时不得报 E0348，实得 ${r.diags.join(" | ")}`,
+  );
+  const dc = createDeclCheckCtx(r.core, [], [], new Map());
+  const fnR6 = r.core.items.find(
+    (it): it is Extract<(typeof r.core.items)[number], { kind: "FnDecl" }> => it.kind === "FnDecl" && it.name === "r6",
+  );
+  assert.ok(fnR6?.body, "应找到 fn r6");
+  const retStmt = fnR6.body.stmts[0] as Extract<NonNullable<typeof fnR6.body>["stmts"][number], { kind: "ReturnStmt" }>;
+  assert.ok(retStmt.value?.ty, "r6 返回表达式应已定型");
+  assert.equal(showType(dc, retStmt.value.ty), "bool", `r6 返回表达式 e.ty 应为 bool，实得 ${showType(dc, retStmt.value.ty)}`);
+  assert.equal(retStmt.value.ext, "package", `r6 返回表达式应标记 ext=package，实得 ${String(retStmt.value.ext)}`);
+});
+
+test("Ref-4a D393（FC-R4A-8 lastGatedOwner 还原锁 / A9）：probeRef 顶层与子树缓存命中均须还原归属切片", () => {
+  // 1) 顶层命中还原（unprovable.ts:64）：外层 leafCompat 缓存 (tl.v + tl.v) 为 S3.4，
+  //    随后 (*rw + *rw) 将 lastGatedOwner 覆盖为 S4.1，再检查内层 (tl.v + tl.v) 命中顶层缓存须还原为 S3.4
+  checkDeclOnly(
+    `fn g(tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return ((tl.v + tl.v) + tl.v) + (*rw + *rw) }\n`,
+    "fc_r4a_8_gated_hit.jn",
+  );
+  const hitSkips = skipEvents().map((e) => `${e.category}/${e.rule}:${e.site}`);
+  assert.deepEqual(
+    hitSkips,
+    [
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:57 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:58 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:83 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:74 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:66 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:66 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:74 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:83 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:89 [S4.1]",
+    ],
+    `顶层缓存命中须将 lastGatedOwner 从 S4.1 还原为 S3.4，实得 ${JSON.stringify(hitSkips)}`,
+  );
+
+  // 2) 子树命中还原（unprovable.ts:80）：下标内层 checkRules 先缓存左子链 (tl.v + tl.v) 为 S3.4，
+  //    再经 (*rw + *rw) 覆盖为 S4.1；随后 reportUnprovable 对未缓存的外层下标和式调 probeRef，
+  //    在 visit 帧命中左子链缓存时须将 lastGatedOwner 还原为 S3.4
+  checkDeclOnly(
+    `fn f(a: []i64, tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return a[(tl.v + tl.v) + (*rw + *rw)] }\n`,
+    "fc_r4a_8_gated_cached.jn",
+  );
+  const cachedSkips = skipEvents().map((e) => `${e.category}/${e.rule}:${e.site}`);
+  assert.deepEqual(
+    cachedSkips,
+    [
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:86 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:77 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_cached.jn:1:77 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:86 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:92 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:69 [S3.4]",
+    ],
+    `子树缓存命中须将 lastGatedOwner 从 S4.1 还原为 S3.4，实得 ${JSON.stringify(cachedSkips)}`,
+  );
 });
 
 console.log(`求解器底座单测：${passed} 项全部通过。`);
