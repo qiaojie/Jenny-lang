@@ -15,7 +15,7 @@
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
-| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
+| T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -223,6 +223,12 @@
 - **做了什么**：已完成 Ref-4a 的第 0 步调研与结构设计卡，暂未改动任何编译器源码。我们在当前基线上实测拆解了左深二元链呈立方级变慢的全部 9 处放大根因，还顺带定位到纯字面量移位链和不支持算符链也踩在同一根因上。设计卡给出了不新增平行状态表、100% 保持既有诊断与类型结论的线性化方案、10 条失败关闭防线以及 2 条新增的性能常驻守卫规格，现提交核对线复核后再进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m29s · 测试耗时 0s · Token 475.5k（in 389.5k / out 86.0k / think 63.7k / cache 11.17M） · 1 轮
 - **相关产出**：提交 `3d007d11` · [docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-10 04:24:35 +09:00）
+
+- **做了什么**：这一单只做提速：左深加法链等表达式越长，检查越慢，耗时约按长度的三次方增长，要把它压到线性，同时给性能守卫加两条深链探针，防止以后退化。我对照现行源码逐条核了设计卡，它指出的重复计算点都真实存在；改动只落在类型检查的几个文件里，缓存都跟随单条语句或单次求解，用完即弃，没有另起平行状态表，诊断结果和类型结论的影响预测也是全 0，方向和结构都对，所以放行。另外补了几条要求：除比对诊断外，再用现成的逐节点对拍工具核对每个节点的类型标注完全一致；“缓存推不出的结果”所依据的安全性证据要扩到所有被调用的函数，不能只查一个文件；新增的报错型性能探针要精确核对诊断条数。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m43s · 测试耗时 0s · Token 3.46M（in 70 / out 21.9k / think 12.6k / cache 3.32M） · $2.06 · 37 轮
+- **相关产出**：提交 `f83b469d` · [docs/handoff/T-20261209-ref-4a-d393-solver-linear.md](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -297,9 +303,9 @@
 
 #### T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 14m29s（Agent 14m29s + 测试 0s）
-- **累计 Token 与费用**：agy 475.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 18m12s（Agent 18m12s + 测试 0s）
+- **累计 Token 与费用**：agy 475.5k · claude 3.46M ($2.06)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) · [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [详细流水](runs/T-20261209-ref-4a-d393-solver-linear.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
