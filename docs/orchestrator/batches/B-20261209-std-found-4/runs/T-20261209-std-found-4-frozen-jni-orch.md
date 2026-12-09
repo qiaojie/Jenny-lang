@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-std-found-4
-- 工作分支：orch/T-20261209-std-found-4-frozen-jni-orch；最新提交：95908ad8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 11m4s（Agent 11m4s + 测试 0s）；消耗：agy 350.8k · claude 1.21M ($1.23)
+- 工作分支：orch/T-20261209-std-found-4-frozen-jni-orch；最新提交：d40778d5
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 53m31s（Agent 49m39s + 测试 3m53s）；消耗：agy 634.9k · claude 1.21M ($1.23)
 
 ## 状态迁移
 
@@ -16,10 +16,18 @@
 | 2026-12-10 01:09:13 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261209-std-found-4-frozen-jni-orch 与独立 worktree，先做第 0 步 |
 | 2026-12-10 01:17:59 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 264391c2 并推送 |
 | 2026-12-10 01:20:25 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-10 02:02:56 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4b1f845e |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 16s · regress 3m36s · regress --catalog 0s；合计 3m52s
+- verify：通过 @96c0c963（第 1 次，232.6s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 按第 0 步核对放行口径，未修改 tools/orchestrator/daemon.ts，真实触点落盘在 state_machine.ts、preflight.ts 与 orchestrator.ts，全部位于 tools/ 内与并行批 B-20261209-ref-wave0 零文件冲突。
+- 已按第 0 步核对完成两项同源连带修复并配正反例：gates.ts 在 merge-base 为空时改为失败关闭报 FC-5 违规；context_packer.ts 围栏切行兼容孤立 CR 换行。
+- 验证覆盖提醒：orch_verify_and_cache_test.ts 第 5 组测试“编排会话外调 verify”，在 IMPLEMENTING 子会话内须清除 JENNY_ORCH_VERIFY_URL/TOKEN 环境变量运行（实测 38/38 全过）。
 
 ## 流程摩擦
 

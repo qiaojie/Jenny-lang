@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
+| T-20261209-std-found-4-frozen-jni-orch | Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261209-std-found-4-frozen-jni-orch | [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [流水](runs/T-20261209-std-found-4-frozen-jni-orch.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：这一单要把标准库编排器改成“蓝图冻结、只写实现”：冻结模式下不再自动设计 .jni，所有 .jni 和 Tapestry.toml 一个字节都不许改；验收线不能把单子退回设计阶段，蓝图有毛病只能停下来交人改；模型写出来的 .jn 统一成 LF 换行，结尾只留一个换行。我逐个对照了现行代码，实施方列的改动点、行号和缺口都对得上，交接单把 daemon.ts 当成状态机写错了，实施方的纠正也成立。我放行进入编码，同时补了几条工程要求：防篡改比较要以 merge-base 为基准，免得基准分支前进后误报；进程崩溃后磁盘上残留的脱敏 .jni 要能拦住；钩子的白名单不能另起一份。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m23s · 测试耗时 0s · Token 1.21M（in 34 / out 12.9k / think 6.8k / cache 1.10M） · $1.23 · 20 轮
 - **相关产出**：提交 `95908ad8` · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
+
+#### 步骤 3：编码与自检（2026-12-10 02:02:56 +09:00）
+
+- **做了什么**：已完成标准库编排器冻结蓝图模式改造和落盘卫生归一化，全部 12 条失败关闭防线与第 0 步核对补充均按根本解法落盘且零平行状态表。在提交态实测中，主控统一自检（50 项回归与清单一致）、全部 18 套工具自动化测试（含新增 22 条专项用例）、真实命令行校验与真实提交钩子拦截均 100% 通过，5 刀撤回变异全部击杀。现已完成任务日志与交接汇总收口，交由验收线独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 38m34s · 测试耗时 3m53s · Token 284.1k（in 194.4k / out 89.8k / think 19.0k / cache 18.90M） · 2 轮
+- **相关产出**：提交 `4b1f845e` · [docs/log/tasks/T-20261209-std-found-4-frozen-jni-orch.md](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,11 +82,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-std-found-4-frozen-jni-orch · Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 11m4s（Agent 11m4s + 测试 0s）
-- **累计 Token 与费用**：agy 350.8k · claude 1.21M ($1.23)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 53m31s（Agent 49m39s + 测试 3m53s）
+- **累计 Token 与费用**：agy 634.9k · claude 1.21M ($1.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-std-found-4-frozen-jni-orch.md) · [交接单](../../../handoff/T-20261209-std-found-4-frozen-jni-orch.md) · [详细流水](runs/T-20261209-std-found-4-frozen-jni-orch.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 按第 0 步核对放行口径，未修改 tools/orchestrator/daemon.ts，真实触点落盘在 state_machine.ts、preflight.ts 与 orchestrator.ts，全部位于 tools/ 内与并行批 B-20261209-ref-wave0 零文件冲突。
+  - 已按第 0 步核对完成两项同源连带修复并配正反例：gates.ts 在 merge-base 为空时改为失败关闭报 FC-5 违规；context_packer.ts 围栏切行兼容孤立 CR 换行。
+  - 验证覆盖提醒：orch_verify_and_cache_test.ts 第 5 组测试“编排会话外调 verify”，在 IMPLEMENTING 子会话内须清除 JENNY_ORCH_VERIFY_URL/TOKEN 环境变量运行（实测 38/38 全过）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单起草自查摩擦：docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md 第 2、3 条与必读清单引用 tools/orchestrator/daemon.ts 承担状态流转与拦截，实际该文件仅管后台心跳与看门狗（未按 docs/rules/agent_collaboration.md §4 自查第 10 条核对文件职责），已在设计卡触点矩阵与请验收线确认项中纠偏至 state_machine.ts 与 preflight.ts。
 <!-- ORCH:END:human_summary -->
