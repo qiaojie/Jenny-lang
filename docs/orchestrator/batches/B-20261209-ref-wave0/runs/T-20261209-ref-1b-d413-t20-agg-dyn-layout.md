@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261209-ref-wave0
-- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：8a61e68d
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 54m20s（Agent 32m33s + 测试 21m47s）；消耗：agy 490.0k · claude 6.09M ($3.26)
+- 工作分支：orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout；最新提交：227c1516
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 1h1m（Agent 35m35s + 测试 26m10s）；消耗：agy 490.0k · claude 7.81M ($4.06)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-10 03:07:10 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-10 03:08:37 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8b307893 |
 | 2026-12-10 03:14:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout |
+| 2026-12-10 03:21:34 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS），已合入本地 develop（d93c7cb7，未推送） |
 
 ## 主控实测
 
@@ -29,12 +30,12 @@
 - 预检分步耗时：preflight 10s · regress 5m9s · regress --catalog 0s；合计 5m19s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 37s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · fuzz 2m33s · fuzz --gc-fault 9s；合计 3m21s
-- regress --full --fast：50/50（全量复用 PREFLIGHT 在 0efe49f8 上的实测；E16x --full --fast 本次实跑通过）
+- 验收事实分步耗时：导出待验树 0s · regress --full --fast 3m58s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 1s · fuzz 13s · fuzz --gc-fault 9s；合计 4m23s
 - patch_census：| 合计 | 97 | 38 | 6 | 215 | 163 | 53 | 13 |
 - impact_scan：可比 8879 个，预测外 0 处
-- fuzz：种子 847416006，健全性缺陷 0/0
-- fuzz_gc_fault：种子 847416007，健全性缺陷 0/0
+- fuzz：种子 847416008，健全性缺陷 0/0
+- fuzz_gc_fault：种子 847416009，健全性缺陷 0/0
+- regress --full --fast：50/50
 
 ## 任务告知与需留意事项
 
@@ -42,3 +43,6 @@
 - 统一聚合内 TypeDyn 布局时顺手对 evalLayout 与 layout.ts 的 TypeResult ok 载荷及 layout.ts 的 TypeSlice 元素校验一并传入 inAggregate=true，根治了 dyn Show ! Err 在 check/jrt 通过但 C99 报 LAYOUT_UNRESOLVED 的同源分叉（已由变异 M3 实证），同时保持 TypeNullable 传 false 以守住裸 (dyn)? 的 E0302 拒绝。
 - 本单仅向本批次 fuzz_seeds.json 追加登记实施期新种子 847416005，未改动全局 docs/tests/fuzz_seeds.json。
 - 本轮返工仅补齐 E49（p1a_lower_tests 61/61）常驻三端对拍锁及文档，未改动编译器实现与台账状态；M4 撤回变异确认可精准捕获 TypeSlice 元素 inAggregate 回归。
+- 本单让 C99 后端开始接受 `[]dyn Trait` 切片和 `dyn Trait ! E` 返回值。基线里这两类程序在 C99 上失败关闭，前端早已接受；impact_scan 只比对检查器诊断，看不到这类后端变化。
+- 32 位一致性只核到前端定长数组和 C99 发射的常数：本机缺 32 位 C 头文件，E48 同样跳过了 32 位档。
+- docs/plan/todo.md 第 27 行是批 A 五单合并成的一条待办，本单没有勾选，留给批次最后一单或波次出口处理。
