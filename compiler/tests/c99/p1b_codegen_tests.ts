@@ -579,14 +579,13 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
         structs: new Map(),
         enums: new Map(),
         errors: new Map(),
-        allowStackDynInAggregate: true,
       };
       assert.equal(evalLayout(dynTy, emptyQuery), null, "顶层 evalLayout(TypeDyn) 必须仍返回 null");
       const reg = new LayoutRegistry({ query: emptyQuery });
       assert.throws(
         () => reg.lower(dynTy),
         (err: unknown) => err instanceof LowerUnsupportedError && err.code === "LAYOUT_UNRESOLVED",
-        "顶层 LayoutRegistry.lower(TypeDyn) 必须继续抛 LAYOUT_UNRESOLVED（守护 T20/E49）",
+        "顶层 LayoutRegistry.lower(TypeDyn) 必须继续抛 LAYOUT_UNRESOLVED（守护 R03 §2.2 / E49）",
       );
     });
 

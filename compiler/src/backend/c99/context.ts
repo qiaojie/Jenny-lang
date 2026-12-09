@@ -812,8 +812,6 @@ export class C99CodegenCtx {
       resolveType,
       evalConstInt,
       projTraitLookup,
-      // TEMP(T20)：仅 C99/mono 后端开启聚合字段内栈 dyn 视图布局，待 D413 裁定统一后退役
-      allowStackDynInAggregate: true,
     };
 
     this.predIndex = baseIndex({
@@ -1141,7 +1139,7 @@ export class C99CodegenCtx {
     const t = this.substType(raw);
     this.checkTypeSupported(t, raw.span);
     // 设计卡 FC-7（复用 layout.ts 单一真值构造函数）：局部变量/控制流合并槽的栈 dyn 降级为 2P jn_dyn_t，
-    // 保持顶层 LayoutRegistry.lower(TypeDyn) 与 evalLayout(TypeDyn) 失败关闭不触碰 T20/E49
+    // 保持顶层 LayoutRegistry.lower(TypeDyn) 与 evalLayout(TypeDyn) 失败关闭（守住 R03 §2.2 / E49）
     if (t.kind === "TypeDyn") {
       const dynKey = `${this.ptrBytes}:${this.serializeTypeKey(t)}`;
       return makeStackDynLayoutDesc(this.ptrBytes, dynKey);
