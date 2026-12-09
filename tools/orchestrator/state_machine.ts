@@ -16,10 +16,12 @@
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支（或合入后本地 develop）提交
 // ============================================================================
 
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { addedLinesText, allocLedgerIds, applyPlaceholderMap, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
-import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, removeStdDesignContext, renderAcceptWriteRules, writeStdDesignContext } from "./accept_rules.ts";
+import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, frozenBlueprintForbiddenReason, removeStdDesignContext, removeStdFrozenContext, renderAcceptWriteRules, writeStdDesignContext, writeStdFrozenContext } from "./accept_rules.ts";
+import { validateBlueprintFile } from "./context_packer.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, withHeavyGateLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
@@ -34,8 +36,8 @@ import { appendAcceptanceFrictions, exportBatchCorpus, readTaskAttempts, type Co
 import { startVerifyServer, type VerifyResponse } from "./verify_rpc.ts";
 import {
   DEFAULT_STD_DESIGN_TIMEOUT_SEC, DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS, DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS, DEFAULT_STD_PREFIX_TIER,
-  DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
-  AUTO_REWORK_KINDS, type OptionNextStage, type ReworkAssessment, type WorkflowKind,
+  DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveBlueprintMode, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
+  AUTO_REWORK_KINDS, type BlueprintMode, type OptionNextStage, type ReworkAssessment, type WorkflowKind,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner, type RunAgentResult,
 } from "./types.ts";
@@ -436,18 +438,22 @@ async function blockSafe(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promi
 }
 
 /**
- * 按批次工作流规范化决策选项的 next_stage：
- * `DESIGNING` / `BLUEPRINT_REVIEW` 是 `std_factory` 专属蓝图阶段；
- * 普通 `compiler` 批次里验收线误填 `DESIGNING`（意图“先写结构方案再返工”）或 `BLUEPRINT_REVIEW` 时，
- * 自动映射为 `STEP0_IMPL`（第 0 步结构设计卡与核对），防止把编译器单送进 `doStdDesigning`。
+ * 按批次工作流与蓝图模式规范化决策选项的 next_stage：
+ * `DESIGNING` / `BLUEPRINT_REVIEW` 是 `std_factory`（`design` 模式）专属蓝图阶段；
+ * - 普通 `compiler` 批次里验收线误填 `DESIGNING` / `BLUEPRINT_REVIEW` 时，自动映射为 `STEP0_IMPL`；
+ * - `std_factory` 的 `frozen` 模式下严禁进入 `DESIGNING` / `BLUEPRINT_REVIEW`，自动收口为 `HOLD` 交人工修订冻结蓝图。
  */
 export function normalizeOptionNextStage(
   workflow: WorkflowKind | undefined,
   stage: OptionNextStage,
+  blueprintMode?: BlueprintMode,
 ): TaskState | "HOLD" | "ABORT" {
   if (stage === "HOLD" || stage === "ABORT") return stage;
   if (workflow !== "std_factory" && (stage === "DESIGNING" || stage === "BLUEPRINT_REVIEW")) {
     return "STEP0_IMPL";
+  }
+  if (workflow === "std_factory" && blueprintMode === "frozen" && (stage === "DESIGNING" || stage === "BLUEPRINT_REVIEW")) {
+    return "HOLD";
   }
   return stage;
 }
@@ -484,11 +490,12 @@ async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentRecei
   for (const item of carried) {
     if (!t.pendingNotes.includes(item)) t.pendingNotes.push(item);
   }
+  const bpMode = effectiveBlueprintMode(ctx.spec, taskSpec(ctx, t.id));
   await blockSafe(ctx, t, {
     gate: g.gate_type, title: r.summary.slice(0, 60), background: g.background, evidence: g.evidence, resume,
     options: g.options.map((x) => {
       if (x.next_stage !== undefined) {
-        const mapped = normalizeOptionNextStage(ctx.spec.workflow, x.next_stage);
+        const mapped = normalizeOptionNextStage(ctx.spec.workflow, x.next_stage, bpMode);
         if (mapped === "HOLD") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "hold" as const };
         if (mapped === "ABORT") return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "abort" as const };
         return { key: x.key, label: x.label, pros_cons: x.pros_cons, action: "resume" as const, resume: mapped };
@@ -1238,15 +1245,72 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     });
     return "stop";
   }
-  const next: TaskState = ctx.spec.workflow === "std_factory"
-    ? "DESIGNING"
-    : ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
+  const isStdFrozen = ctx.spec.workflow === "std_factory" && effectiveBlueprintMode(ctx.spec, ts) === "frozen";
+  let next: TaskState;
+  let prepNote: string;
+  if (isStdFrozen) {
+    const wt = t.worktreePath!;
+    const effBase = effectiveBaseRef(ctx);
+    const targetModule = ts.target_module!;
+    const targetJniRel = targetModule + ".jni";
+    const targetJniAbs = join(wt, targetJniRel);
+    const baseSha = git(wt, ["rev-parse", "--verify", "--quiet", effBase + "^{commit}"]).out.trim() || headOf(wt);
+    const baseBlob = gitBlobBuffer(wt, effBase, targetJniRel);
+    if (baseBlob === null) {
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "frozen 模式缺少冻结蓝图 " + targetJniRel,
+        resume: "PREPARE",
+        background: "本单处于 frozen 蓝图模式，但在基准提交 " + effBase + "（" + shortOf(baseSha) + "）上找不到冻结蓝图 " + targetJniRel + "。请先通过人工交互会话冻结并合入蓝图后再启动。",
+        evidence: "ref=" + effBase + " (" + shortOf(baseSha) + "), missing=" + targetJniRel,
+        note: "frozen 蓝图缺失",
+      });
+      return "stop";
+    }
+    const bpVal = validateBlueprintFile(baseBlob.toString("utf8"), targetJniAbs);
+    if (!bpVal.ok) {
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "frozen 模式蓝图未通过 FC-1 校验（" + targetJniRel + "）",
+        resume: "PREPARE",
+        background: "基准提交 " + effBase + "（" + shortOf(baseSha) + "）上的冻结蓝图 " + targetJniRel + " 未通过 FC-1 结构校验，拒绝进入编码环。",
+        evidence: bpVal.reason,
+        note: "frozen 蓝图 FC-1 失败",
+      });
+      return "stop";
+    }
+    if (!existsSync(targetJniAbs) || Buffer.compare(baseBlob, readFileSync(targetJniAbs)) !== 0) {
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "frozen 模式工作树蓝图与基准提交字节不一致",
+        resume: "PREPARE",
+        background: "工作树（" + (reused ? "复用 worktree" : "新建 worktree") + "）中的 " + targetJniRel + " 与基准提交 " + effBase + "（" + shortOf(baseSha) + "）存在字节差异，按 frozen 只读铁锁失败关闭。",
+        evidence: targetJniRel + " 磁盘内容与 " + shortOf(baseSha) + ":" + targetJniRel + " 不一致",
+        note: "frozen 蓝图工作树漂移",
+      });
+      return "stop";
+    }
+    t.measurements["blueprint_commit"] = baseSha;
+    writeStdFrozenContext(wt, {
+      task: t.id,
+      handoff: ts.handoff_path,
+      targetModule,
+      baseTip: baseSha,
+      batchDirRel: batchDirRel(ctx.spec.batch_id),
+    });
+    next = "IMPLEMENTING";
+    prepNote = "建好 " + t.branch + " 与独立 worktree，已核验基准冻结蓝图 " + targetJniRel + "（" + shortOf(baseSha) + "），直通 IMPLEMENTING（跳过 DESIGNING / BLUEPRINT_REVIEW）";
+  } else {
+    next = ctx.spec.workflow === "std_factory"
+      ? "DESIGNING"
+      : ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
+    prepNote = ctx.spec.workflow === "std_factory"
+      ? "建好 " + t.branch + " 与独立 worktree，进入 std_factory 蓝图设计（DESIGNING）"
+      : "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步");
+  }
   const decisions = adoptPendingDecisions(ctx, t);
   let stop: StopSignal | null = null;
   try {
-    const prepNote = ctx.spec.workflow === "std_factory"
-      ? "建好 " + t.branch + " 与独立 worktree，进入 std_factory 蓝图设计（DESIGNING）"
-      : "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步");
     transition(ctx, t, next, prepNote, decisions);
   } catch (e) {
     if (e instanceof StopSignal) stop = e; else throw e;
@@ -2027,6 +2091,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   let factsText = "";
 
   const isStd = ctx.spec.workflow === "std_factory";
+  const bpMode: BlueprintMode = isStd ? effectiveBlueprintMode(ctx.spec, ts) : "design";
   try {
     if (resumeRun) {
       const mb = git(wt, ["merge-base", effBase, t.accRun!.tip]).out.trim();
@@ -2051,6 +2116,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         branch: t.branch!,
         exportDir,
         batchDirRel: batchDirRel(ctx.spec.batch_id),
+        blueprintMode: bpMode,
         ...(stdTestCmd === undefined ? {} : { stdTestCmd }),
         ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
       });
@@ -2166,6 +2232,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
               facts: factsText,
               rework: isRework,
               reportName,
+              blueprintMode: bpMode,
               ...(t.mergeResolution === undefined ? {} : { mergeResolution: t.mergeResolution }),
             })
           : promptAccepting(pctx, {
@@ -2347,6 +2414,24 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       case "REWORK": {
         t.mergeResolution = undefined;
         recordAccept(landedSha);
+        if (isStd && bpMode === "frozen" && r.rework_target === "DESIGNING") {
+          const items = r.rework_items ?? [r.summary];
+          addIssue(ctx, t, "frozen 模式拦截 rework_target=DESIGNING", "验收回执（" + r.verdict + "）误填 rework_target: DESIGNING：" + items.join("；"));
+          await blockSafe(ctx, t, {
+            gate: "SPEC_RULING",
+            title: "frozen 模式禁止退回 DESIGNING：验收线报告蓝图缺陷",
+            resume: "IMPLEMENTING",
+            background: "本单处于 frozen 蓝图模式，严禁编排器自动进入 DESIGNING 篡改已冻结蓝图。验收线在 " + r.verdict + " 回执中填写了 rework_target: \"DESIGNING\"，主控已失败关闭拦截并挂起为 SPEC_RULING，请人工确认是否需要修订并重新冻结 " + ts.target_module + ".jni。",
+            evidence: items.join("\n"),
+            options: [
+              { key: "A", label: "A（推荐）：暂停，人工交互修订并重新冻结 .jni 后处理", pros_cons: "保持冻结铁锁，由人工会话修改并重新冻结蓝图。", action: "hold" },
+              { key: "B", label: "B：保持冻结蓝图不变，仅退回 IMPLEMENTING 修订 .jn", pros_cons: "不改动 .jni，仅把问题清单交给编码环重跑 .jn 实现。", action: "resume", resume: "IMPLEMENTING" },
+              { key: "C", label: "C：终止本单", pros_cons: "终止本单，待重新冻结蓝图入库后重开批次。", action: "abort" },
+            ],
+            note: "frozen 模式拦截 rework_target=DESIGNING",
+          });
+          return "stop";
+        }
         const why = sd > 0 ? "验收线退回（含健全性缺陷 " + sd + " 个，自主返工）" : "验收线退回";
         const reworkTarget: "DESIGNING" | "IMPLEMENTING" = isStd ? (r.rework_target ?? "IMPLEMENTING") : "IMPLEMENTING";
         return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, {
@@ -2454,6 +2539,7 @@ async function completeAcceptedTask(ctx: OrchContext, t: TaskRunState, verdict: 
         });
         markStep(ctx, t, "merge", { commit: mergeSha, note: "已合入本地 " + guard.local });
         if (t.worktreePath !== null && t.branch !== null) {
+          removeStdFrozenContext(t.worktreePath);
           try { await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch); } catch (e) { log(ctx, "清理 worktree 失败：" + String((e as Error).message)); }
         }
         removeLock(ctx.root, t.id);
@@ -2503,6 +2589,7 @@ async function finishMerged(ctx: OrchContext, t: TaskRunState, note: string): Pr
   const effBase = effectiveBaseRef(ctx);
   markStep(ctx, t, "merge", { note: "已合入 " + effBase });
   if (t.worktreePath !== null && t.branch !== null) {
+    removeStdFrozenContext(t.worktreePath);
     try { await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch); } catch (e) { log(ctx, "清理 worktree 失败：" + String((e as Error).message)); }
   }
   removeLock(ctx.root, t.id);
@@ -2534,6 +2621,7 @@ async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOu
         });
         markStep(ctx, t, "merge", { commit: mergeSha, note: "已合入本地 " + guard.local });
         if (t.worktreePath !== null) {
+          removeStdFrozenContext(t.worktreePath);
           try { await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch); } catch (e) { log(ctx, "清理 worktree 失败：" + String((e as Error).message)); }
         }
         removeLock(ctx.root, t.id);
@@ -2560,6 +2648,64 @@ async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOu
 // ---------------------------------------------------------------------------
 // std_factory 专用阶段：DESIGNING / IMPLEMENTING（packed_loop）/ PREFLIGHT / 语料导出
 // ---------------------------------------------------------------------------
+
+/** 读取 git 对象原始字节（零 UTF-8 转码失真，用于 frozen 蓝图 0 字节防篡改比对） */
+function gitBlobBuffer(root: string, rev: string, rel: string): Buffer | null {
+  const r = spawnSync("git", ["-c", "core.quotepath=false", "cat-file", "-p", rev + ":" + rel], {
+    cwd: root,
+    maxBuffer: 1 << 29,
+    windowsHide: true,
+  });
+  if (r.status !== 0 || !Buffer.isBuffer(r.stdout)) return null;
+  return r.stdout;
+}
+
+/**
+ * FC-3 冻结模式全量零字节防篡改核查（统一相对 merge-base(effBase, HEAD)，兼顾已提交、工作树脏改动与未追踪文件）。
+ * 禁改路径判定唯一委托 accept_rules.ts:frozenBlueprintForbiddenReason（与 FC-5 / pre-commit 共用单一真值源，豁免 docs/tests/** 验收产物）。
+ */
+function findFrozenBlueprintViolations(wt: string, baseRef: string): { readonly mergeBase: string; readonly violations: string[] } {
+  const mb = git(wt, ["merge-base", baseRef, "HEAD"]).out.trim();
+  if (mb === "") {
+    return { mergeBase: "", violations: ["FC-3 失败关闭：无法计算相对基准 " + baseRef + " 的 merge-base"] };
+  }
+  const touched = new Set<string>();
+  for (const args of [
+    ["diff", "--name-only", "-z", "--no-renames", mb, "HEAD"],
+    ["diff", "--name-only", "-z", "--no-renames", mb],
+    ["ls-files", "--others", "--exclude-standard", "-z"],
+  ] as const) {
+    for (const raw of git(wt, [...args]).out.split("\0")) {
+      const p = raw.replace(/\\/g, "/").trim();
+      if (p !== "" && !p.startsWith(".orchestrator/") && p !== "jenny.code-workspace") touched.add(p);
+    }
+  }
+  const violations: string[] = [];
+  for (const p of touched) {
+    const why = frozenBlueprintForbiddenReason(p);
+    if (why !== null) {
+      violations.push(p + "：" + why + "（相对 merge-base " + shortOf(mb) + "）");
+    }
+  }
+  return { mergeBase: mb, violations };
+}
+
+async function blockFrozenDesigningAttempt(ctx: OrchContext, t: TaskRunState, why: string, evidence: string): Promise<void> {
+  addIssue(ctx, t, "frozen 模式禁止进入 DESIGNING", why);
+  await blockSafe(ctx, t, {
+    gate: "SPEC_RULING",
+    title: "frozen 模式禁止进入 DESIGNING 阶段",
+    resume: "IMPLEMENTING",
+    background: why + " 本单处于 frozen 蓝图模式，严禁由编排器自动执行 DESIGNING 修改已冻结蓝图。",
+    evidence,
+    options: [
+      { key: "A", label: "A（推荐）：暂停，人工交互修订并重新冻结 .jni 后处理", pros_cons: "保持冻结铁锁，不自动改蓝图。", action: "hold" },
+      { key: "B", label: "B：保持冻结蓝图不变，进入 IMPLEMENTING 仅盲写 .jn", pros_cons: "不改动 .jni，继续或重跑 .jn 编码环。", action: "resume", resume: "IMPLEMENTING" },
+      { key: "C", label: "C：终止本单", pros_cons: "终止本单，待重新冻结蓝图后重开批次。", action: "abort" },
+    ],
+    note: "frozen 模式禁止进入 DESIGNING",
+  });
+}
 
 function formatStdCoderMetricsSummary(metrics: readonly CoderMetricsSummary[]): string {
   return metrics
@@ -2633,6 +2779,10 @@ function appendOrCreateStdTaskLog(
 
 async function doStdDesigning(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const ts = taskSpec(ctx, t.id);
+  if (effectiveBlueprintMode(ctx.spec, ts) === "frozen") {
+    await blockFrozenDesigningAttempt(ctx, t, "doStdDesigning 入口拦截到 frozen 任务尝试进入 DESIGNING。", "task=" + t.id + ", target_module=" + (ts.target_module ?? ""));
+    return "stop";
+  }
   const d = defaultsOf(ctx, t.id);
   const wt = wtOf(t);
   const targetModule = ts.target_module!;
@@ -2803,8 +2953,60 @@ async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<Ste
   const d = defaultsOf(ctx, t.id);
   const wt = wtOf(t);
   const targetModule = ts.target_module!;
-  // 确保离开 DESIGNING 后写限制上下文已清除，允许合法落盘 .jn
+  const bpMode = effectiveBlueprintMode(ctx.spec, ts);
+  const effBase = effectiveBaseRef(ctx);
+  // 确保离开 DESIGNING 后写限制上下文已清除，允许合法落盘 .jn；frozen 模式同步写入/维持 jenny-std-frozen.json
   removeStdDesignContext(wt);
+  if (bpMode === "frozen") {
+    const mb = git(wt, ["merge-base", effBase, "HEAD"]).out.trim();
+    if (mb === "") {
+      addIssue(ctx, t, "FC-3 入口拦截", "无法计算相对基准 " + effBase + " 的 merge-base");
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "FC-3 入口硬拦截：无法定位基准 merge-base",
+        resume: "IMPLEMENTING",
+        background: "frozen 模式下进入编码环前无法计算相对 " + effBase + " 的 merge-base，按失败关闭策略拒绝启动编码环。",
+        evidence: "baseRef=" + effBase + ", HEAD=" + shortOf(headOf(wt)),
+        note: "FC-3 入口 merge-base 失败",
+      });
+      return "stop";
+    }
+    const targetJniRel = targetModule + ".jni";
+    const targetJniAbs = join(wt, targetJniRel);
+    const baseBlob = gitBlobBuffer(wt, mb, targetJniRel);
+    if (baseBlob === null || !existsSync(targetJniAbs) || Buffer.compare(baseBlob, readFileSync(targetJniAbs)) !== 0) {
+      addIssue(ctx, t, "FC-3 入口蓝图不一致", targetJniRel + " 磁盘字节与 merge-base(" + shortOf(mb) + ") 不一致（可能存在上次 SIGKILL 残留的脱敏 .jni）");
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "FC-3 入口硬拦截：目标蓝图与基准字节不一致",
+        resume: "IMPLEMENTING",
+        background: "进入打包编码环读取 originalJniBuf 前检测到工作树 " + targetJniRel + " 与 merge-base " + shortOf(mb) + " 存在字节差异（可能为上次进程异常中断残留的脱敏 .jni 或未授权篡改），已按 FC-3 失败关闭中止。",
+        evidence: "merge-base=" + shortOf(mb) + ", file=" + targetJniRel,
+        note: "FC-3 入口蓝图不一致",
+      });
+      return "stop";
+    }
+    const preCheck = findFrozenBlueprintViolations(wt, effBase);
+    if (preCheck.violations.length > 0) {
+      addIssue(ctx, t, "FC-3 入口蓝图篡改拦截", preCheck.violations.join("；"));
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "FC-3 入口硬拦截：frozen 模式下检测到蓝图或清单未授权变更",
+        resume: "IMPLEMENTING",
+        background: "进入编码环前检测到相对 merge-base " + shortOf(preCheck.mergeBase) + " 存在禁止修改的蓝图或清单文件，已失败关闭中止。",
+        evidence: preCheck.violations.join("\n"),
+        note: "FC-3 入口蓝图篡改拦截",
+      });
+      return "stop";
+    }
+    writeStdFrozenContext(wt, {
+      task: t.id,
+      handoff: ts.handoff_path,
+      targetModule,
+      baseTip: mb,
+      batchDirRel: batchDirRel(ctx.spec.batch_id),
+    });
+  }
 
   const designCommit = t.measurements["blueprint_commit"] ?? headOf(wt);
   const modelName = d.impl_model ?? "default";
@@ -2910,33 +3112,56 @@ async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<Ste
     await blockSafe(ctx, t, {
       gate: "SPEC_RULING",
       title: "编码器上报 " + (ri?.issue_kind ?? "REPORT_ISSUE") + "，请裁定",
-      resume: "DESIGNING",
+      resume: bpMode === "frozen" ? "IMPLEMENTING" : "DESIGNING",
       background: "std_factory 编码环主编码器（" + coderLabel + "）诚实中止并上报上下文/契约问题：" + summaryText,
       evidence: "目标模块：" + targetModule + "\n" + summaryText,
-      options: [
-        { key: "A", label: "A（推荐）：退回 DESIGNING 补齐蓝图契约或依赖声明", pros_cons: "交蓝图设计线修订 .jni 后重新进入编码环。", action: "resume", resume: "DESIGNING" },
-        { key: "B", label: "B：保持蓝图不变，退回 IMPLEMENTING 重试", pros_cons: "带着你的补充说明重新运行打包编码环。", action: "resume", resume: "IMPLEMENTING" },
-        { key: "C", label: "C：暂停，等你人工处理", pros_cons: "保持暂停，保留现场与遥测。", action: "hold" },
-      ],
+      options: bpMode === "frozen"
+        ? [
+            { key: "A", label: "A（推荐）：暂停，人工交互修订并重新冻结 .jni 后处理", pros_cons: "本单处于 frozen 模式，禁止自动 DESIGNING；保持现场交人工修订冻结蓝图。", action: "hold" },
+            { key: "B", label: "B：保持冻结蓝图不变，退回 IMPLEMENTING 重试", pros_cons: "带着你的补充说明重新运行打包编码环。", action: "resume", resume: "IMPLEMENTING" },
+            { key: "C", label: "C：终止本单", pros_cons: "终止本单，待重新冻结蓝图入库后重开批次。", action: "abort" },
+          ]
+        : [
+            { key: "A", label: "A（推荐）：退回 DESIGNING 补齐蓝图契约或依赖声明", pros_cons: "交蓝图设计线修订 .jni 后重新进入编码环。", action: "resume", resume: "DESIGNING" },
+            { key: "B", label: "B：保持蓝图不变，退回 IMPLEMENTING 重试", pros_cons: "带着你的补充说明重新运行打包编码环。", action: "resume", resume: "IMPLEMENTING" },
+            { key: "C", label: "C：暂停，等你人工处理", pros_cons: "保持暂停，保留现场与遥测。", action: "hold" },
+          ],
       note: "编码器上报 report_issue",
     });
     return "stop";
   }
 
   if (loopRes.status === "PASSED") {
-    // FC-3 硬断言：编码阶段绝不得篡改 DESIGNING 提交态的目标蓝图 .jni
-    const jniDiff = git(wt, ["diff", "--quiet", designCommit, "--", targetModule + ".jni"]);
-    if (jniDiff.code !== 0) {
-      addIssue(ctx, t, "FC-3 蓝图篡改拦截", targetModule + ".jni 相对 DESIGNING 提交 " + shortOf(designCommit) + " 存在未授权变更");
-      await blockSafe(ctx, t, {
-        gate: "RUNTIME_ERROR",
-        title: "FC-3 硬拦截：编码阶段意外修改了目标蓝图 .jni",
-        resume: "IMPLEMENTING",
-        background: "编码环结束后检测到 " + targetModule + ".jni 与 DESIGNING 提交态（" + shortOf(designCommit) + "）存在差异，按 FC-3 铁锁强制中止。",
-        evidence: git(wt, ["diff", "--stat", designCommit, "--", targetModule + ".jni"]).out.trim() || targetModule + ".jni 已变化",
-        note: "FC-3 蓝图篡改拦截",
-      });
-      return "stop";
+    // FC-3 硬断言：frozen 模式按 merge-base 核验全仓 .jni / Tapestry.toml / CHECKLIST.md 零字节改动（含工作树未暂存与未追踪）；
+    // design 模式保持原 DESIGNING 提交态目标 .jni 比对
+    if (bpMode === "frozen") {
+      const fc3 = findFrozenBlueprintViolations(wt, effBase);
+      if (fc3.violations.length > 0) {
+        addIssue(ctx, t, "FC-3 蓝图篡改拦截", fc3.violations.join("；"));
+        await blockSafe(ctx, t, {
+          gate: "RUNTIME_ERROR",
+          title: "FC-3 硬拦截：frozen 模式下检测到蓝图或清单未授权变更",
+          resume: "IMPLEMENTING",
+          background: "编码环结束后检测到相对 merge-base（" + shortOf(fc3.mergeBase) + "）存在被禁止修改的 .jni / Tapestry.toml / CHECKLIST.md 文件，按 FC-3 铁锁强制中止。",
+          evidence: fc3.violations.join("\n"),
+          note: "FC-3 蓝图篡改拦截",
+        });
+        return "stop";
+      }
+    } else {
+      const jniDiff = git(wt, ["diff", "--quiet", designCommit, "--", targetModule + ".jni"]);
+      if (jniDiff.code !== 0) {
+        addIssue(ctx, t, "FC-3 蓝图篡改拦截", targetModule + ".jni 相对 DESIGNING 提交 " + shortOf(designCommit) + " 存在未授权变更");
+        await blockSafe(ctx, t, {
+          gate: "RUNTIME_ERROR",
+          title: "FC-3 硬拦截：编码阶段意外修改了目标蓝图 .jni",
+          resume: "IMPLEMENTING",
+          background: "编码环结束后检测到 " + targetModule + ".jni 与 DESIGNING 提交态（" + shortOf(designCommit) + "）存在差异，按 FC-3 铁锁强制中止。",
+          evidence: git(wt, ["diff", "--stat", designCommit, "--", targetModule + ".jni"]).out.trim() || targetModule + ".jni 已变化",
+          note: "FC-3 蓝图篡改拦截",
+        });
+        return "stop";
+      }
     }
 
     const metricsLine = formatStdCoderMetricsSummary(loopRes.metrics);
@@ -3030,6 +3255,7 @@ async function doStdPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOu
     handoffRel: ts.handoff_path,
     baseRef: effBase,
     batchDirRel: batchDirRel(ctx.spec.batch_id),
+    blueprintMode: effectiveBlueprintMode(ctx.spec, ts),
     ...(stdTestCmd === undefined ? {} : { stdTestCmd }),
     ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
   });
@@ -3096,6 +3322,10 @@ export async function stepTask(ctx: OrchContext, t: TaskRunState): Promise<StepO
         if (ctx.spec.workflow !== "std_factory") {
           transition(ctx, t, "STEP0_IMPL", "非 std_factory 批次不支持 DESIGNING，自动纠正为 STEP0_IMPL");
           return await doStep0Impl(ctx, t);
+        }
+        if (effectiveBlueprintMode(ctx.spec, taskSpec(ctx, t.id)) === "frozen") {
+          await blockFrozenDesigningAttempt(ctx, t, "stepTask 拦截到 frozen 模式任务进入 DESIGNING。", "task=" + t.id);
+          return "stop";
         }
         return await doStdDesigning(ctx, t);
       case "BLUEPRINT_REVIEW": return "stop";
@@ -3172,7 +3402,13 @@ export interface ApplyDecisionResult {
  * resume → 回到暂停前的阶段（说明追加进下次实施调用的补充）；abort → 终止；hold → 只记录、保持暂停。
  * V2 的 Lark WS 回复直接调用它（设计 §5.4）。
  */
-export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionInput, nowIso: string): ApplyDecisionResult {
+export function applyDecision(
+  stateIn: BatchState,
+  taskId: string,
+  d: DecisionInput,
+  nowIso: string,
+  spec?: BatchSpec,
+): ApplyDecisionResult {
   const state = structuredClone(stateIn);
   const t = state.tasks[taskId];
   if (t === undefined) return { state: stateIn, action: null, error: "批次里没有任务 " + taskId };
@@ -3183,6 +3419,17 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   const opt = t.block.options.find((o) => o.key.toUpperCase() === key);
   if (opt === undefined) return { state: stateIn, action: null, error: "选项 " + d.choice + " 不存在，可选：" + t.block.options.map((o) => o.key).join(" / ") };
   const action = opt.action ?? (/暂停|hold/i.test(opt.label) ? "hold" : "resume");
+  if (action === "resume" && spec !== undefined && spec.workflow === "std_factory") {
+    const ts = spec.tasks.find((x) => x.id === taskId);
+    const targetResume = opt.resume ?? t.block.resume;
+    if (ts !== undefined && effectiveBlueprintMode(spec, ts) === "frozen" && (targetResume === "DESIGNING" || targetResume === "BLUEPRINT_REVIEW")) {
+      return {
+        state: stateIn,
+        action: null,
+        error: "frozen 模式下禁止通过决策恢复到 " + targetResume + " 阶段（冻结蓝图只读，须人工修订并重新冻结 .jni 后处理）",
+      };
+    }
+  }
   const note = d.note ?? "";
   const actor = d.actor ?? "human";
   t.block.decision = { choice: opt.key, note, actor, at: nowIso, action };
@@ -3271,7 +3518,7 @@ function recordDecisionFiles(ctx: OrchContext, t: TaskRunState, blockBefore: Non
 export async function decideTask(ctx: OrchContext, taskId: string, d: DecisionInput, o: { run: boolean }): Promise<{ ok: boolean; message: string; summary?: RunSummary }> {
   const t = findTask(ctx, taskId);
   const blockBefore = t.block === null ? null : structuredClone(t.block);
-  const r = applyDecision(ctx.state, taskId, d, iso(ctx));
+  const r = applyDecision(ctx.state, taskId, d, iso(ctx), ctx.spec);
   if (r.error !== undefined) return { ok: false, message: r.error };
   ctx.state = r.state;
   const nt = ctx.state.tasks[taskId]!;
@@ -3350,6 +3597,9 @@ export async function abortTask(ctx: OrchContext, taskId: string, reason: string
     await tryPush(ctx, t);
   }
   removeLock(ctx.root, taskId);
+  if (t.worktreePath !== null && existsSync(t.worktreePath)) {
+    removeStdFrozenContext(t.worktreePath);
+  }
   if (o.cleanup && t.accRun !== undefined) {
     removeAcceptWorktree(ctx, t.accRun.path, t.accRun.branch);
     t.accRun = undefined;

@@ -172,6 +172,19 @@ function toPosix(p: string): string {
   return p.replace(/\\/g, "/");
 }
 
+/**
+ * 落盘代码卫生归一化（Std-Found-4）：
+ * 1. 剥离前导 UTF-8 BOM（\uFEFF）；
+ * 2. 将 CRLF（\r\n）与孤立 CR（\r）统一归一化为 LF（\n）；
+ * 3. 非空内容折叠末尾多余换行并确保末尾恰好保留 1 个 \n（空串原样返回 ""）。
+ */
+export function normalizeJnForDisk(raw: string): string {
+  const noBom = raw.replace(/^\uFEFF+/, "");
+  const lf = noBom.replace(/\r\n?/g, "\n");
+  const trimmedTrailingNl = lf.replace(/\n+$/, "");
+  return trimmedTrailingNl === "" ? "" : trimmedTrailingNl + "\n";
+}
+
 function canonicalForCompare(p: string): string {
   const abs = resolve(p);
   let real: string;
@@ -613,7 +626,7 @@ async function runCompileSubLoopInPlace(
         }
 
         // parsed.kind === "code"
-        const jnCode = parsed.jnCode;
+        const jnCode = normalizeJnForDisk(parsed.jnCode);
         const snapshotRelPath = writeAttemptSnapshot(
           rt.repoRoot,
           rt.batchId,

@@ -5,7 +5,7 @@
 // 验收线不必重跑、也不得改写这些数字。回执 JSON 的字段与 AGENT_RECEIPT_SCHEMA 一致，由 CLI 的 --json-schema 约束。
 // ============================================================================
 
-import type { TaskSpec } from "./types.ts";
+import type { BlueprintMode, TaskSpec } from "./types.ts";
 import { renderAcceptWriteRules, renderStdDesignWriteRules } from "./accept_rules.ts";
 import { batchSeedRange } from "./seed_range.ts";
 
@@ -35,7 +35,7 @@ const RECEIPT = [
   "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}、",
   "        rework_assessment{auto_rework_ok, kind, same_root_cause, reason}（验收线 verdict 为 REWORK / MINOR_FIX 时必填，口径见验收提示词）、",
   "        friction_items[{category, summary, diag_codes?, root_cause?, action_taken?, ledger_id?}]（std_factory 验收线可选：AI 编码五向摩擦归因条目，category 取 SKILL_GAP | DIAG_RECIPE_WEAK | COMPILER_DEFECT | SPEC_FRICTION | MODEL_FLOOR）、",
-  "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING）",
+  "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；design 模式蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING；frozen 模式严禁填 DESIGNING，蓝图缺陷须改报 NEED_HUMAN(SPEC_RULING)）",
   "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons,next_stage?}]}，",
   "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
   "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：普通编译器单“先出结构方案/重写第 0 步设计卡”填 STEP0_IMPL（DESIGNING 与 BLUEPRINT_REVIEW 仅限 std_factory 蓝图流水线，普通单严禁填 DESIGNING），“直接退回编码修改/扩大范围”填 IMPLEMENTING，“确认放行/直接按已验收收尾”填 ACCEPTING，“暂停”填 HOLD，“终止”填 ABORT，避免选放行或选设计卡被路由到错误阶段。",
@@ -300,8 +300,10 @@ export function promptStdAccepting(
     readonly accTip: string;
     readonly baseDir?: string;
     readonly mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
+    readonly blueprintMode?: BlueprintMode;
   },
 ): string {
+  const isFrozen = o.blueprintMode === "frozen";
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   const baseLine = o.baseDir !== undefined && o.baseDir !== ""
     ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（严禁修改基线副本）。"]
@@ -316,12 +318,18 @@ export function promptStdAccepting(
     "",
     COMMON_RULES,
     "",
-    "本单属于标准库流水线 `std_factory`（目标模块 `" + o.targetModule + "`），按 docs/rules/acceptance_sop.md 与 std_factory 异构双审规则验收：",
+    "本单属于标准库流水线 `std_factory`（目标模块 `" + o.targetModule + "`" + (isFrozen ? "，蓝图模式：`frozen`——冻结蓝图只读，仅盲写 `.jn` 实现" : "，蓝图模式：`design`") + "），按 docs/rules/acceptance_sop.md 与 std_factory 异构双审规则验收：",
     ...baseLine,
     ...mergeLine,
     acceptWorktreeNote(c, o),
     "- **异构双向审查（蓝图 + 实现 + 独立留出探针）**：",
-    "  1) 审查 `" + o.targetModule + ".jni`：检查签名合理性、前置/后置契约密度（`requires`/`ensures`/`invariant` 与 `E0108`）、`--gc-policy=forbid` 内存域选择、以及 `jenny_test` 是否存在弱断言或偷懒放水；",
+    ...(isFrozen
+      ? [
+          "  1) 核验冻结蓝图只读铁锁：确认 `" + o.targetModule + ".jni`、`library/std/Tapestry.toml`、`library/std/mod.jni`、仓内任意其他 `.jni` 与 `CHECKLIST.md` 相对 merge-base 均保持 **0 字节改动**，并审阅冻结蓝图契约与隐藏测试是否存在不可满足的规格缺陷；",
+        ]
+      : [
+          "  1) 审查 `" + o.targetModule + ".jni`：检查签名合理性、前置/后置契约密度（`requires`/`ensures`/`invariant` 与 `E0108`）、`--gc-policy=forbid` 内存域选择、以及 `jenny_test` 是否存在弱断言或偷懒放水；",
+        ]),
     "  2) 审查 `" + o.targetModule + ".jn`：检查实现是否正确、有无绕过契约/硬编码过测试/内存或句柄隐患；",
     "  3) 编写独立留出探针并放入 `docs/tests/`，验证边界条件、配对调用、别名/所有权场景；",
     "  4) 不修改 `compiler/`、`library/` 与 `docs/design/specs/`；只写上面“验收线可写范围”列出的文件。",
@@ -330,9 +338,17 @@ export function promptStdAccepting(
     "  · 对发现的摩擦按 5 类归因填入回执 `friction_items[]`：`SKILL_GAP`（文档/Skill 表达不清）| `DIAG_RECIPE_WEAK`（编译器诊断缺修复配方）| `COMPILER_DEFECT`（编译器本身缺陷）| `SPEC_FRICTION`（语言规范摩擦）| `MODEL_FLOOR`（纯模型能力上限）；",
     "  · 确需立项登记的新摩擦条目，按只追加规则写入 `docs/ledger/ai_friction.md`：优先运行 `node tools/ledger_seq.ts alloc AF <数量> --task " + c.task.id + "` 领正式号，领号失败退回填占位号 `AF_NEW_1`（主控收单时自动领号替换），并把对应 `AF<N>` / `AF_NEW_1` 填入 `friction_items[].ledger_id`。",
     "- **精确返工路由（`rework_target`）**：",
-    "  · 当 `verdict` 为 `REWORK` 或 `MINOR_FIX` 时，除必填 `rework_items` 与 `rework_assessment` 外，必须显式填写 `rework_target`：",
-    "    - 若根因在 `.jni` 蓝图设计、签名契约或隐藏测试缺陷 → 填 `rework_target: \"DESIGNING\"`（退回蓝图设计线修订）；",
-    "    - 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 填 `rework_target: \"IMPLEMENTING\"`（退回编码环重跑，自动带 `-rework<N>` 标签不覆盖首轮快照）。",
+    ...(isFrozen
+      ? [
+          "  · **本单处于 `frozen` 模式，严禁填写 `rework_target: \"DESIGNING\"`**（主控会失败关闭拦截，绝不自动进入 `DESIGNING` 篡改已冻结蓝图）；",
+          "  · 若你认定已冻结的 `.jni` 蓝图自身存在契约、签名或隐藏测试缺陷，**必须返回 `verdict: \"NEED_HUMAN\"` 且 `human_gate.gate_type: \"SPEC_RULING\"`**，写明精确证据与修订建议，停单交人工交互会话修订并重新冻结蓝图（选项 `next_stage` 严禁填 `DESIGNING`/`BLUEPRINT_REVIEW`，建议提供 `HOLD` / `ABORT`）；",
+          "  · 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 返回 `verdict: \"REWORK\"` 或 `\"MINOR_FIX\"` 并填写 `rework_target: \"IMPLEMENTING\"`（连同 `rework_items` 与 `rework_assessment`，退回编码环重跑并自动带 `-rework<N>` 标签）。",
+        ]
+      : [
+          "  · 当 `verdict` 为 `REWORK` 或 `MINOR_FIX` 时，除必填 `rework_items` 与 `rework_assessment` 外，必须显式填写 `rework_target`：",
+          "    - 若根因在 `.jni` 蓝图设计、签名契约或隐藏测试缺陷 → 填 `rework_target: \"DESIGNING\"`（退回蓝图设计线修订）；",
+          "    - 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 填 `rework_target: \"IMPLEMENTING\"`（退回编码环重跑，自动带 `-rework<N>` 标签不覆盖首轮快照）。",
+        ]),
     "- **验收报告与交接单收尾**：",
     "  · 验收报告写入 `docs/tests/" + o.reportName + "`（文件名以本提示词为准；交接单另写了报告名的，照本提示词写并在报告里注明）；",
     "  · 在交接单 `" + c.handoffPath + "` 末尾追加 `" + sect + "`，第一行固定写 `- **结论：** 已验收`（或 `退回返工` / `待用户裁定`）；",
