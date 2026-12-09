@@ -1077,6 +1077,49 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       }
     });
 
+    test("Ref-1b（返工补锁）：[]dyn Show 切片元素降级与 dyn Show ! QErr 三端（check/jrt/C99）实跑对拍", () => {
+      const dir = mkdtempSync(join(rootTmp, "p1a_ref1b_slice_dyn_"));
+      const f = join(dir, "slice_dyn.jn");
+      writeFileSync(
+        f,
+        [
+          "error QErr { Fail }",
+          "trait Show { fn show(self) -> i64 }",
+          "struct Num { v: i64 }",
+          "impl Show for Num { fn show(self) -> i64 { return self.v } }",
+          "fn total(xs: []dyn Show) -> i64 {",
+          "  var s: i64 = 0",
+          "  for x in xs { s = s + x.show() }",
+          "  return s",
+          "}",
+          "fn pick(d: dyn Show, fail: bool) -> dyn Show ! QErr {",
+          "  if fail { raise QErr.Fail }",
+          "  return d",
+          "}",
+          "fn try_show(d: dyn Show, fail: bool) -> i64 {",
+          "  val v: dyn Show = pick(d, fail) catch { return 500 }",
+          "  return v.show()",
+          "}",
+          "fn ok() -> i64 {",
+          "  val a: Num = Num { v: 3 }",
+          "  val b: Num = Num { v: 40 }",
+          "  val arr: [2]dyn Show = [a, b]",
+          "  val t: i64 = total(arr[0..2])",
+          "  val okv: dyn Show = pick(b, false) catch { return -1 }",
+          "  val bad: i64 = try_show(a, true) + try_show(a, false)",
+          "  assert(sizeof<[]dyn Show>() == 16 && alignof<[]dyn Show>() == 8)",
+          "  assert(sizeof<dyn Show ! QErr>() == 24 && alignof<dyn Show ! QErr>() == 8)",
+          "  val r: i64 = t * 1000 + okv.show() + bad",
+          "  assert(r == 43000 + 40 + 503)",
+          "  return r",
+          "}",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      assertDualPassInt(dir, sharedCache, f, "ok", 43543, sanFlags);
+    });
+
     test("DEFERRED_HOSTS：用户 struct ThreadLocal<T> 放行 + 内建 ThreadLocal<i64> 仍报 DOMAIN_DEFERRED_TO_V0_4", () => {
       const dir = mkdtempSync(join(rootTmp, "p1a_deferred_"));
       const userF = join(dir, "user_tl.jn");
