@@ -3,7 +3,7 @@
 - **任务**：`Ref-4a`：根治 `solver.ts` 左深二元链 $O(N^3)$ 性能退化并补齐 `E38` 守卫（关闭 [`D393`](../../ledger/compiler.md#d393)）
 - **批次 / 分支**：`B-20261209-ref-wave0` 第 5 单 / `orch/T-20261209-ref-4a-d393-solver-linear`
 - **基线 `HEAD`**：`38353c8b`（对照基准 `develop`）
-- **状态**：🔎 自检通过，待独立验收（实现提交 `96a5a6e3`，`orchestrator.ts verify` 全量通过）
+- **状态**：🔎 自检通过，待独立验收（实现提交 `96a5a6e3`，返工补锁提交 `4b1f3fd8`，`orchestrator.ts verify` 全量通过）
 - **交接单**：[`docs/handoff/T-20261209-ref-4a-d393-solver-linear.md`](../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
 - **上位计划**：[`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5 与附录 A.2-2（明确不含 `D420` / `D302`）
 - **台账与复现来源**：[`D393`](../../ledger/compiler.md#d393)、[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md)
@@ -393,13 +393,15 @@
 - `python3 docs/tests/patch_census.py`（提交 `96a5a6e3` vs `develop` 导出副本，及 `orchestrator.ts verify` 第 8 项实测）：
   - 合计：**`S=98(+1) F=38(0) T=6(0) R=215(0) W=161(0) K=53(0) G=13(0)`**（仅 `literals.ts` `S +1` 来自显式栈 `litFlagsOf`）。
 
-### 8.5 撤回变异自证（3 刀，`/tmp` 导出副本，测完已删除）
+### 8.5 撤回变异自证（5 刀，含返工补刀 A7 / A9，`/tmp` 导出副本，测完已删除）
 
 | 刀号 | 变异方式 | 运行套件 | 实测结果 |
 | :-: | :--- | :--- | :--- |
 | **M1** | 撤回 `BinInferSummary`（`allowSummary = false`）+ `probeSpineMemo` + `synthMemo` 缓存 `null`/`OPAQUE` | `node tools/check_perf_guard.ts`（`E38`） | **精准变红**（exit 1，`2/5` FAIL：`lit_u8_ovf450` CPU `10.81s > 5.0s`、`err_field300` CPU `19.13s > 6.0s`） |
 | **M2** | 撤回 `solver.ts` 4 处 `FC-R4A-1` `allowSummary`/`summaryUsed` 逃逸断言 | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 48 FAIL：`Missing expected exception: 非探阶段启用 allowSummary 必须触发 FC-R4A-1 内部错误`） |
 | **M3** | 撤回 `check.ts` `checkNewExprRules` 中 `FC-R4A-5` 缓存失效护栏 | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 50 FAIL：`FC-R4A-5 失效护栏生效后应返回具体 heap Vec<i64>，实得 heap Vec<<opaque>>`） |
+| **A7（返工）** | 将 `unprovable.ts:91` `bin_right` 帧 `if (lastVerdict !== null)` 改为 `if (true)`（左子树为空时不再下探右操作数） | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 52 FAIL：`左子树为空而右侧为外部名时不得报 E0348，实得 E0348_TYPE_NOT_PROVABLE ×2`） |
+| **A9（返工）** | 删掉 `unprovable.ts:64`（顶层 `hit`）与 `unprovable.ts:80`（子树 `cached`）两处 `dc.state.lastGatedOwner` 还原（另分别单删 `:64` 与 `:80` 独立复测） | `node tests/sema/solver_tests.ts`（`E47`） | **精准变红**（exit 1，Test 53 FAIL：双删/单删 `:64` 时子例 1 `1:59` 归属切片由 `[S3.4]` 污染为 `[S4.1]`；单删 `:80` 时子例 2 下标整体 `1:69` 由 `[S3.4]` 污染为 `[S4.1]`） |
 
 ### 8.6 主控自检 `node tools/orchestrator.ts verify` 全量实测（提交 `96a5a6e3`）
 
@@ -415,5 +417,31 @@
 ### 8.7 没做 / 交接
 
 - 按计划排除项未触碰 [`D420`](../../ledger/compiler.md#d420) / [`D302`](../../ledger/compiler.md#d302)，未触碰 `ownership_checker.ts` 递归深度，未修改任何诊断文案或语料期望。
-- 实现提交：`96a5a6e3`；文档收口提交紧随其后。状态：**🔎 自检通过，待独立验收**。
+- 实现提交：`96a5a6e3`；返工补锁提交：`4b1f3fd8`；文档收口提交紧随其后。状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 9. 返工轮记录（2026-12-10，`agy-code`，补齐 `E47` `FC-R4A-8` 单测锁）
+
+### 9.1 返工改动（只补测试与目录，不改实现、不改语料期望）
+
+1. **[`compiler/tests/sema/solver_tests.ts`](../../../compiler/tests/sema/solver_tests.ts)**（`E47` 51 → 53 项，提交 `4b1f3fd8`）：
+   - **#52（锁 A7）**：构造 `import nowhere` + `struct S { v: i64 }` + `H08_probe_ref.jn` 的 `r6`（`fn r6(s: S) -> bool { return 1 + 2 + nowhere.k }`）与 `r7`（`fn r7() -> i64 { return 1 + 2 + nowhere.k + 3 }`），断言诊断不含 `E0348_TYPE_NOT_PROVABLE`，且 `r6` 返回表达式 `e.ty` 为 `bool`、`ext === "package"`。
+   - **#53（锁 A9）**：两条端到端同语句用例，均经与 `develop` 基线双树比对确认 `skipEvents()` 100% 一致：
+     - 子例 1（锁 `unprovable.ts:64` 顶层 `hit` 还原）：`fn g(tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return ((tl.v + tl.v) + tl.v) + (*rw + *rw) }`，中途 `(*rw + *rw)` 将 `lastGatedOwner` 覆写为 `S4.1` 后，内层 `(tl.v + tl.v)` 命中顶层缓存须还原为 `[S3.4]`；
+     - 子例 2（锁 `unprovable.ts:80` 子树 `cached` 还原）：`fn f(a: []i64, tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return a[(tl.v + tl.v) + (*rw + *rw)] }`，内层先缓存 `(tl.v + tl.v)` 为 `S3.4` 并由 `(*rw + *rw)` 覆写为 `S4.1`，随后下标外层和式进 `reportUnprovable` 命中左子树缓存须还原为 `[S3.4]`。
+2. **[`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)**：同步 `E47` 行（51 → 53 项，补 #52/#53 覆盖面）。
+
+### 9.2 返工提交态实测（提交 `4b1f3fd8`）
+
+- `npm run typecheck`：0 错误；`node tests/sema/solver_tests.ts`：**53 / 53 通过**。
+- 撤回变异（`/tmp` 导出副本）：A7、A9（双删）、A9-64（单删 `:64`）、A9-80（单删 `:80`）**4 / 4 精准变红**（详表见 §8.5）。
+- **`node tools/orchestrator.ts verify`**：**`✅ verify 通过（提交 4b1f3fd8，耗时 270.9s，已由主控入账）`**
+  - `preflight`：通过（跳过第 2 项三件套闭环，留待 `PREFLIGHT` 核对）
+  - `impact_scan` 预测比对：**PASS**（四类差异全 `0`）
+  - `patch_census` 自动实跑：**PASS**（`S=98(+1) F=38 T=6 R=215 W=161 K=53 G=13`）
+  - `formal_check`：SKIP（未触及 `formal/`）
+  - `regress`：**50 / 50**（`E47` 53/53、`E38` 5/5）
+  - `regress --catalog`：**一致**
+
 

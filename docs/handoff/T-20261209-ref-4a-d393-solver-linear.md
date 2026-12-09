@@ -92,3 +92,19 @@
   2. 在 `E47` 补一例锁 A9：同一语句对含延迟域宿主的二元链先后两次走 `probeRef`，中间夹另一归属切片的 `gated` 判定，断言第二次跳过审计记录的归属切片与基线一致；`/tmp` 副本删掉两处缓存命中还原 `lastGatedOwner` 时必须变红。若实测证明不可观测，在任务日志给出检索命令与证据，交验收线复核。
   3. 同步 `regression_catalog.md` `E47` 行，任务日志撤回变异表补 A7 / A9 实测，文末追加 `## 完成情况汇总（返工）`。
 - **告知**：`E38` 只锁三层组合撤回，单支柱撤回（A1 / A2 / A3）`E38` 仍绿、`N = 900` 退化到约二次方（1.2s / 0.5s 级），满足 `D393` 关闭条件但属门禁覆盖面提醒；`binInfer` 的 `hintDep` 键区分（A6）撤回后无可观测差异，属防御性设计，不要求补锁。`D393` 台账本轮不追加“已验收”。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **提交**：返工测试与目录提交 `4b1f3fd8`（紧接实现提交 `96a5a6e3`，**未改动任何编译器实现或语料期望**），详表见任务日志 [`docs/log/tasks/T-20261209-ref-4a-d393-solver-linear.md`](../log/tasks/T-20261209-ref-4a-d393-solver-linear.md) §8.5 与 §9。
+- **返工补锁内容**：
+  1. **`E47` #52（锁 A7 / `FC-R4A-8` 右操作数分支）**：在 [`compiler/tests/sema/solver_tests.ts`](../../compiler/tests/sema/solver_tests.ts) 纳入 `import nowhere` + `H08_probe_ref.jn` 的 `r6` / `r7`，断言诊断不含 `E0348_TYPE_NOT_PROVABLE`，且 `r6` 返回表达式 `e.ty === bool`、`ext === "package"`。
+  2. **`E47` #53（锁 A9 / `probeRef` 两处 `lastGatedOwner` 还原）**：两条端到端同语句用例（经 `develop` 基线双树比对 100% 一致）分别精确锁住 `unprovable.ts:64` 顶层 `hit` 命中（`((tl.v + tl.v) + tl.v) + (*rw + *rw)`）与 `unprovable.ts:80` 子树 `cached` 命中（`a[(tl.v + tl.v) + (*rw + *rw)]`）在被 `S4.1` 覆盖后均将跳过审计归属切片还原为 `[S3.4]`。
+  3. **目录同步**：已更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) `E47` 行（51 → 53 项）；[`docs/ledger/compiler.md`](../ledger/compiler.md#d393) `D393` 保持 `已修，待独立验收` 不变。
+- **验证实测（提交 `4b1f3fd8`）**：
+  - `npm run typecheck`：0 错误；`node tests/sema/solver_tests.ts`：**53 / 53 通过**。
+  - `/tmp` 导出副本撤回变异：**A7**（`bin_right` `if (lastVerdict !== null)` → `if (true)`）→ Test 52 精准变红（多报 `E0348×2`）；**A9**（同时删 `unprovable.ts:64` 与 `:80`，以及分别单删 `:64`、单删 `:80`）→ Test 53 对应子例 3/3 精准变红（`[S3.4]` 污染为 `[S4.1]`）。
+  - `node tools/orchestrator.ts verify`（270.9s）：**通过**——`regress` **50 / 50**、`regress --catalog` 一致、`impact_scan` 0 预测外差异、`patch_census` `S=98(+1) F=38 T=6 R=215 W=161 K=53 G=13`。
+
