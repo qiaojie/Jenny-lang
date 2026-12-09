@@ -14,7 +14,7 @@
 | T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
-| T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
+| T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
 | T-20261209-ref-4a-d393-solver-linear | Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393） | T-20261209-ref-1d-d412-d419-const-eval | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-4a-d393-solver-linear | [交接单](../../../handoff/T-20261209-ref-4a-d393-solver-linear.md) · [流水](runs/T-20261209-ref-4a-d393-solver-linear.md) |
 <!-- ORCH:END:tasks -->
 
@@ -203,6 +203,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 6e41f35d 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-1d-d412-d419-const-eval。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `d86c101e`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-10 04:06:10 +09:00）
+
+- **做了什么**：这一单把编译器里三份各写各的“编译期整数常量计算”合成了一份，检查器、参考执行和 C 后端现在用同一段代码。另外修好了一个误报：同一个包里两个模块各有一个同名常量时，检查器会把其中一边误判成不是常量。我自己写了 5 组没给实施方看过的测试，三端都算对了；旧代码在其中 3 组上报错，还有 1 组三端结果不一致。往代码里故意埋错后测试能准确变红，所以判通过。另外顺手发现一个旧代码就有、和本单无关的编译器崩溃，已登记为 D439。实施方把 D419 的状态行误贴到了 D418、D420 两条无关台账上，我已追加更正说明。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m16s · 测试耗时 56s · Token 11.55M（in 150 / out 55.3k / think 19.1k / cache 11.28M） · $5.12 · 77 轮
+- **相关产出**：提交 `03de0fac` · [docs/tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md](../../../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md) · [docs/tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/README.md](../../../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/README.md)（共 22 个探针文件） · [docs/handoff/T-20261209-ref-1d-d412-d419-const-eval.md](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-10 04:06:13 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（7539d195，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `7539d195`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -261,14 +273,19 @@
 
 #### T-20261209-ref-1d-d412-d419-const-eval · Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 32m5s（Agent 27m2s + 测试 5m3s）
-- **累计 Token 与费用**：agy 640.4k · claude 2.76M ($1.79)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 44m16s（Agent 38m18s + 测试 5m58s）
+- **累计 Token 与费用**：agy 640.4k · claude 14.31M ($6.90)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-1d-d412-d419-const-eval.md) · [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [详细流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - D419 根因位于 resolve/resolver.ts:961 对 ImplDecl 成员 ConstDecl 跳过 walkExpr，已一并根治并连带收口 backend/js/gen.ts:4397,5319（含跨模块限定 a.K）、backend/c99/emit_expr.ts:1133,2083、verify/decl_check/{decl_rules,bounds,ctfe}.ts 同源裸名断口
   - 迁入 sema/const_eval.ts#buildConstIntIndex 时顺手补齐原 type_id.ts 遗漏的 StructDecl 成员 ConstDecl 索引与 headKey 透传，并对多模块同名裸名歧义实施失败关闭
   - E43 守卫规则 8 新增显式禁止 src/sema/const_eval.ts 导入 src/sema/type_id.ts 的单向 DAG 硬约束（自检 39/39），全仓 TS 值循环维持 2 处不增，patch_census 指标净减 W: -2
+  - New ledger entry D439 (out of scope, reproduces 1:1 on baseline, not a soundness defect): writing .as<T>() directly in an array-length or const-generic-argument position makes check throw the internal error TyCoverageError. Root cause is in decl_rules.ts typeConstExpr and is independent of this task.
+  - The implementer appended D419's '已修，待独立验收' status line to the D418 and D420 cards by mistake. I appended correction sub-items to both cards; both entries stay open and their overview-table rows are unchanged.
+  - Checker behavior changes caused by this task that no corpus file covers (so impact_scan cannot see them): associated constants on a multi-hop alias host (e.g. L2 → L1 → L) are now accepted instead of wrongly rejected; an undeclared name in an impl const initializer now also reports E0347, matching top-level const; sizeof/alignof<T> in a generic impl const changed from an internal crash to E0340, and typeid<T> changed from a crash to accepted. Whether sizeof<T> should be allowed in a generic impl const is not stated in the spec.
+  - Implementer fixes ③ (C99 no longer falls back to the bare name), ④ (decl_rules type filling), ⑤ (ctfe host fallback) and ⑥ (bounds fallback) are defensive or currently unobservable alignments, and withdrawing them turns nothing red. The task log's claim that E0344-P2 covers ④ and ⑤ is inaccurate; this does not change the verdict.
+  - docs/plan/todo.md only has a batch-level item for this task (spanning Ref-0 to Ref-4a), so I did not tick it; it is left for the wave-exit check.
 
 #### T-20261209-ref-4a-d393-solver-linear · Ref-4a：根治 solver.ts 左深二元链 O(N^3) 性能退化并补齐 E38 守卫（关闭 D393）
 
