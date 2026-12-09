@@ -108,3 +108,14 @@
   - `/tmp` 导出副本撤回变异：**A7**（`bin_right` `if (lastVerdict !== null)` → `if (true)`）→ Test 52 精准变红（多报 `E0348×2`）；**A9**（同时删 `unprovable.ts:64` 与 `:80`，以及分别单删 `:64`、单删 `:80`）→ Test 53 对应子例 3/3 精准变红（`[S3.4]` 污染为 `[S4.1]`）。
   - `node tools/orchestrator.ts verify`（270.9s）：**通过**——`regress` **50 / 50**、`regress --catalog` 一致、`impact_scan` 0 预测外差异、`patch_census` `S=98(+1) F=38 T=6 R=215 W=161 K=53 G=13`。
 
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：claude-acceptance，2026-12-10；报告 [`docs/tests/2026-12-09_ref_4a_d393_solver_linear_acceptance_rework.md`](../tests/2026-12-09_ref_4a_d393_solver_linear_acceptance_rework.md)
+- **复核要点**：返工只补测试（编译器源码与 `library/` 零改动）；`E47` 53 / 53。验收线在 `/tmp` 副本逐刀撤回：`bin_right` 右操作数下探（A7）→ Test 52 红，多报 `E0348` ×2；单删 `unprovable.ts:64` 的还原 → Test 53 顶层命中子例红；单删 `:80` 的还原 → Test 53 子树命中子例红，共 3 / 3。新用例三段源码在 merge-base 基线与待验树上的诊断与跳过审计序列逐条相同。主控事实块：`regress` 50 / 50、`impact_scan` 预测外 0、`fuzz` 847416015 健全性 0 / 0。
+- **修法性质**：P1–P6 与 `E38` 守卫均为根本解决（沿用首轮判定）。
+- **台账**：`D393` 总览改“已验收”，状态轨迹追加“→ **已验收（根本，报告 2026-12-09_ref_4a_d393_solver_linear_acceptance_rework.md）**”。
+- **告知**：`E38` 只锁三层组合撤回，单层撤回退化到约二次方不在门禁覆盖面内（满足 `D393` 关闭条件）。
