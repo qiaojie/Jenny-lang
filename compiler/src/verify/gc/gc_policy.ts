@@ -17,7 +17,7 @@ import {
   type LoadedPackage,
   type PkgBuildConfig,
 } from "../../module/package.ts";
-import type { SemaDiagnostic } from "../ownership_checker.ts";
+import type { SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { E0520, FIX } from "../decl_check/codes.ts";
 
 export { isValidGcPolicy, type GcPolicy, type PkgBuildConfig };

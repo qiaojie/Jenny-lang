@@ -11,7 +11,7 @@
 
 import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { SemaDiagnostic } from "./ownership_checker.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 import {
   E0104,
   E0107,

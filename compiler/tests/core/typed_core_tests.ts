@@ -363,7 +363,7 @@ test("S5e 覆盖不变式：被接受程序的值位置全部带 ty；人为去�
 });
 
 test("D226（M5 锁死）：corpus.ts checkerVerdict 对导入闭包破损的目录语料返回 parse/['E0105']，未导入破损兄弟返回 accepted", () => {
-  const byId = new Map(specCorpus().map((u) => [u.id, u]));
+  const byId = new Map(specCorpus().map((u) => [u.id.replace(/\\/g, "/"), u]));
   for (const id of ["E0105/E0105-N13", "E0105/E0105-N14", "E0105/E0105-N15"]) {
     const u = byId.get(id);
     assert.ok(u !== undefined, `缺少语料目录单元 ${id}`);

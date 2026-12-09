@@ -36,7 +36,7 @@ import { coreOf } from "../../core/lower.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { reachableModules, type LoadedModule, type LoadedPackage } from "../../module/package.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
-import type { SemaDiagnostic } from "../ownership_checker.ts";
+import type { SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { STRUCTURAL_BUILTIN, WHITE_BOX } from "../../sema/predicates.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
 import { expandAliasWithMap, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";

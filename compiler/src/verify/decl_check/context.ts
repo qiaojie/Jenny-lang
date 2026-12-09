@@ -22,7 +22,7 @@ import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing } from "../skip_audit.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../../sema/predicates.ts";
 import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
-import { type SemaDiagnostic } from "../ownership_checker.ts";
+import { type SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { type TypeIdEntry } from "../../sema/type_id.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "../type_wellformed.ts";

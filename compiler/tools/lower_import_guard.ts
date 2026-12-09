@@ -620,7 +620,7 @@ const SELF_TESTS: readonly SelfTestCase[] = [
     file: "src/core/gc_type.ts",
     code: [
       `import { nomName } from "../sema/type_names.ts";`,
-      `import type { SemaDiagnostic } from "../verify/ownership_checker.ts";`,
+      `import type { FlowImpl } from "../verify/ownership_checker.ts";`,
       `import { generateJs } from "../backend/js/gen.ts";`,
       `import { Runtime } from "../../runtime/jrt.ts";`,
     ].join("\n"),
