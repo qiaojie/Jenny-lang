@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
+| T-20261209-ref-0-guards-and-win-regress | Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261209-ref-0-guards-and-win-regress | [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [流水](runs/T-20261209-ref-0-guards-and-win-regress.md) |
 | T-20261209-ref-1a-d424-t22-todyn | Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22 | T-20261209-ref-0-guards-and-win-regress | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1a-d424-t22-todyn | [交接单](../../../handoff/T-20261209-ref-1a-d424-t22-todyn.md) · [流水](runs/T-20261209-ref-1a-d424-t22-todyn.md) |
 | T-20261209-ref-1b-d413-t20-agg-dyn-layout | Ref-1b：按 REF-Q1=A 统一聚合内栈 dyn 2P 布局，关闭 D413 并退役 T20 | T-20261209-ref-1a-d424-t22-todyn | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout | [交接单](../../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) · [流水](runs/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md) |
 | T-20261209-ref-1d-d412-d419-const-eval | Ref-1d：编译期整型常量求值收敛至中立层 sema/const_eval.ts（关闭 D412 + D419） | T-20261209-ref-1b-d413-t20-agg-dyn-layout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261209-ref-1d-d412-d419-const-eval | [交接单](../../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md) · [流水](runs/T-20261209-ref-1d-d412-d419-const-eval.md) |
@@ -76,6 +76,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 4fa14a88 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261209-ref-0-guards-and-win-regress。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `3b1ce3c5`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-10 01:32:27 +09:00）
+
+- **做了什么**：这一单做了四件事：补丁统计脚本多扫了 C99 后端、共用降级层、GC 和 Arena 四个目录（从 35 个文件扩到 60 个）；把语义诊断的类型定义挪到一个中立文件；修了 Windows 下 5 个回归脚本的路径和后缀问题；顺手更正了架构图纸里 7 处过时或写错的内容。全量回归 50/50、诊断影响面 0 变化、两轮随机测试零缺陷；我又逐个撤回这些修改做了 11 次反向测试，10 次都能被检出，剩下 1 次撤回前后输出完全一样，本来就测不出差别。所以判定通过。需要提醒的是，Windows 上是否真的能 50/50 只能在 Windows 机器上确认，合入后请在你的 Windows 本机跑一次回归。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m30s · 测试耗时 1m15s · Token 1.76M（in 42 / out 15.5k / think 2.7k / cache 1.64M） · $1.47 · 22 轮
+- **相关产出**：提交 `88245bd4` · [docs/tests/2026-12-09_ref_0_guards_and_win_regress_acceptance.md](../../../tests/2026-12-09_ref_0_guards_and_win_regress_acceptance.md) · [docs/handoff/T-20261209-ref-0-guards-and-win-regress.md](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-10 01:32:29 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（51103a29，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `51103a29`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,15 +95,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261209-ref-0-guards-and-win-regress · Ref-0：patch_census 补盲、SemaDiagnostic 归位、Windows 回归 5 脚本兼容与架构图纸抽检
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 21m40s（Agent 16m33s + 测试 5m7s）
-- **累计 Token 与费用**：agy 354.0k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 26m25s（Agent 20m3s + 测试 6m22s）
+- **累计 Token 与费用**：agy 354.0k · claude 1.76M ($1.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261209-ref-0-guards-and-win-regress.md) · [交接单](../../../handoff/T-20261209-ref-0-guards-and-win-regress.md) · [详细流水](runs/T-20261209-ref-0-guards-and-win-regress.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 补丁普查新增覆盖 25 个文件后，单目录绝对基线升至 60 文件（S=97 F=38 T=6 R=215 W=163 K=53 G=13），双目录同口径差分全 0。
   - E31 跨平台修复同步落在 specCorpus() 唯一生产点归一反斜杠为正斜杠，使全部语料消费方在 Windows 均受益且 Linux 零变化。
   - 因修改敏感入口 state_scan.ts，已在导出副本加跑全量 spec_corpus --cross-check（3216×5+16 条差异 0），验收阶段将自动升档全量 regress --full。
   - Windows 本地 50 项回归全绿目前为目标值（待实测），需合入后在用户 Windows 本机补测确认。
+  - Windows 本机 regress 50/50 仍是目标值（待实测），合入后需要用户在 Windows 本机补测 E12、E31、E37、E38、E49。
+  - 门禁覆盖面提醒：ref0_guards_test 对 E12、E31、E38、E49 的锁只检查源码文本，没有在 Windows 上实际执行，只有 E37 的路径归一有行为级单测。
+  - patch_census 默认普查从 35 个文件扩到 60 个，单目录合计从 79/29/5/211/122/47/12 上调到 97/38/6/215/163/53/13；双目录对照两侧口径可比，但不能直接和历史报告里的单目录绝对数比较。
+  - 架构图纸 §3 速查表对 W0302 到 W0308 的概括漏写了 W0302_NONCANONICAL_SHARED 的含义，码段范围本身正确，不阻塞，留给后续图纸维护顺手补。
+  - todo.md 第 27 行的“批 A”是整批 5 个单的汇总待办，不是本单专属，所以没有勾选，留到波次出口收口。
 
 #### T-20261209-ref-1a-d424-t22-todyn · Ref-1a：compat.ts 补挂 heap T -> dyn Trait ToDyn 链，关闭 D424 并退役 T22
 
