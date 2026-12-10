@@ -1,0 +1,72 @@
+module demo7
+
+error Bad { X }
+
+fn may(c: bool) -> i64 ! Bad {
+  if c { raise Bad.X }
+  return 1
+}
+
+struct Pos {
+  pub x: i64,
+  invariant {
+    self.x > 0
+    self.x < 1000
+  }
+}
+
+struct Outer {
+  pub p: Pos,
+  pub n: i64,
+}
+
+impl Pos {
+  pub fn q_break(mut self, c: bool) -> i64 ! Bad
+    ensures true
+  {
+    self.x = -1
+    val y: i64 = may(c)?
+    self.x = 5
+    return y
+  }
+  pub fn early(self, k: i64) -> i64 {
+    var i: i64 = 0
+    while i < 10 {
+      if i == k {
+        return i
+      }
+      i = i + 1
+    }
+    return -1
+  }
+  pub fn consume(own self) -> i64 {
+    return self.x
+  }
+}
+
+fn q_ok() -> i64 {
+  var p: Pos = Pos { x: 5 }
+  val r: i64 = p.q_break(false) catch e { 100 }
+  return r * 10 + p.x
+}
+
+fn q_err() -> i64 {
+  var p: Pos = Pos { x: 5 }
+  val r: i64 = p.q_break(true) catch e { 100 }
+  return r
+}
+
+fn early_ok() -> i64 {
+  val p: Pos = Pos { x: 7 }
+  return p.early(3) + p.consume() * 10
+}
+
+fn nested_bad() -> i64 {
+  val o: Outer = Outer { p: Pos { x: 1000 }, n: 1 }
+  return o.n
+}
+
+fn block_bad2() -> i64 {
+  val p: Pos = Pos { x: 2000 }
+  return p.x
+}

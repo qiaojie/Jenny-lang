@@ -1,0 +1,60 @@
+module demo
+import demo.util
+import demo.util.{pick}
+import demo.shapes.geo
+import demo.shapes.geo.{Holder, GW, Pos}
+import std.mem
+
+fn d415() -> i64 {
+  var a: i64 = 1
+  var b: i64 = 2
+  std.mem.swap(mut a, mut b)
+  val s1: i64 = util.swap(3, 4)
+  val s2: i64 = demo.util.swap(5, 6)
+  val t1: i64 = demo.util.take(7)
+  val p1: i64 = pick(4, 9)
+  val p2: i64 = demo.util.pick(8, 3)
+  val p3: i64 = util.pick(2, 1)
+  return a * 1000000 + b * 100000 + s1 + s2 + t1 + p1 + p2 + p3
+}
+
+fn d417() -> i64 {
+  val w1: GW<i64> = GW.default()
+  val w2: geo.GW<i64> = geo.GW.make(5)
+  val w3: demo.shapes.geo.GW<i64> = demo.shapes.geo.GW.make(7)
+  return w1.v + w2.v * 10 + w3.v * 100
+}
+
+fn d414() -> usize {
+  val s1: usize = sizeof<Holder.Item>()
+  val s2: usize = sizeof<geo.Holder.Item>()
+  val s3: usize = alignof<demo.shapes.geo.Holder.Item>()
+  val ok: bool = typeid<geo.Holder.Item>() == typeid<u16>()
+  return s1 * 100 + s2 * 10 + s3 + (if ok { 1000 } else { 0 })
+}
+
+fn d442_441_440() -> i64 {
+  val z: i32 = util.zero_of()
+  val b8: u32 = util.bits_of(3.as<u8>())
+  val b64: u32 = demo.util.bits_of(3.as<usize>())
+  val g: isize = util.lz_gap(1.as<u16>())
+  return z.as<i64>() + b8.as<i64>() * 100 + b64.as<i64>() * 10000 + g.as<i64>()
+}
+
+fn d418_ok() -> i64 {
+  var p: Pos = Pos { x: 5 }
+  p.bump(3)
+  val r: i64 = p.poke_then_fix()
+  return p.get() * 1000 + r
+}
+
+fn d418_ctor_bad() -> i64 {
+  val p: geo.Pos = geo.Pos { x: 0 }
+  return p.get()
+}
+
+fn d418_method_bad() -> i64 {
+  var p: Pos = Pos { x: 5 }
+  p.bump(-10)
+  return p.get()
+}

@@ -1,0 +1,37 @@
+trait HasU {
+  type U: UnsignedInt
+  fn to_u(self) -> Self.U
+}
+
+impl HasU for i64 {
+  type U = u64
+  pub fn to_u(self) -> u64 {
+    return self.as<u64>()
+  }
+}
+
+fn conc() -> i64 {
+  val x: i64.U = 3.as<u64>()
+  return x.as<i64>()
+}
+
+fn gen1<T: HasU>(x: T) -> i64 {
+  var v: Vec<T.U> = Vec.new()
+  val u: T.U = x.to_u()
+  v.push(u)
+  return v.len().as<i64>()
+}
+
+fn gen2<T: HasU>(x: T) -> i64 {
+  val u: T.U = x.to_u()
+  val w: T.U = u
+  return w.as<i64>()
+}
+
+fn g1() -> i64 {
+  return gen1(5)
+}
+
+fn g2() -> i64 {
+  return gen2(5)
+}

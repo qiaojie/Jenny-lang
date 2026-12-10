@@ -1,0 +1,46 @@
+```jenny_decl
+module demo6
+import std.cmp
+import demo6.sub
+
+pub fn top(x: i64) -> i64
+```
+
+```jenny_test
+struct Aux {
+  k: i64,
+}
+
+enum Color {
+  Red,
+  Blue(i64),
+}
+
+impl Aux {
+  fn dbl(self) -> i64 {
+    return self.k * 2
+  }
+}
+
+fn helper(c: Color) -> i64 {
+  return match c {
+    Color.Red -> 1
+    Color.Blue(v) -> v
+  }
+}
+
+test "entry aux struct with std.cmp" {
+  val a: Aux = Aux { k: 3 }
+  val r: cmp.Reverse<i64> = cmp.Reverse { value: 5 }
+  assert(a.dbl() == 6)
+  assert(cmp.min(1, 2) == 1)
+  assert(std.cmp.max(4, 9) == 9)
+  assert(helper(Color.Blue(7)) == 7 && helper(Color.Red) == 1)
+  assert(top(sub.twice(2)) == 5)
+  assert(r.value == 5)
+}
+
+test "entry second" {
+  assert(top(1) == 2)
+}
+```

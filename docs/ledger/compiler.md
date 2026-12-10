@@ -139,6 +139,10 @@
 | [**D440**](#d440) | 类型集泛型 `<T: UnsignedInt>` / `<T: Int>` 函数内调用返回固定类型 `isize`（非 `Self`）的标量内建方法（如 `n.leading_zeros()`、`n.count_ones()`）时，`check` 与 C99 通过，`jrt` 在 `T != isize`（如 `u8`）下报 `illtyped: 整数 isize 不能隐式进入 u8`（误按 `__td.T` 定型返回值） | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N1`，`ledger_seq.ts alloc D 3` 领号） | backend/js/gen.ts（类型集接收者标量内建方法返回类型定型） | 🟡 Minor | 已修，待独立验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
 | [**D441**](#d441) | 类型集泛型 `<T: UnsignedInt>` / `<T: SignedInt>` / `<T: Int>` / `<T: Float>` 函数体内读取标量内建关联常量 `T.BITS` / `T.MIN` / `T.MAX` 时，`check` 与 `jrt` 通过，C99 后端报 `[UNRESOLVED_IDENT] 未解析标识符 T` | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N2`，`ledger_seq.ts alloc D 3` 领号） | backend/c99/emit_expr.ts（单态化后标量类型形参关联常量发射） | ⚪ 能力缺口 | 已修，待独立验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
 | [**D442**](#d442) | 类型集泛型 `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>` / `<T: Numeric>` 函数体内调用全体候选成员共有的内建协议关联函数（如 `T.default()`）时误报 `E0339`，必须额外冗余叠写 `+ Default` 才放行 | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N3`，`ledger_seq.ts alloc D 3` 领号） | verify/decl_check/ + backend/js/gen.ts + backend/lower/mono.ts（类型集共有内建协议关联调用） | ⚪ 能力缺口 | 已修，待独立验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
+| [**D443**](#d443) | C99 后端按**裸函数名**回退查找 `.jni` 蓝图契约（`blueprintContracts.get(decl.name)`），跨模块同名函数会被挂上别的模块的 `requires`/`ensures`：用户模块 `demo.util.take(a: i64)` 与 `import std.mem` 同时出现时，C99 把 `std.mem.take` 的 `ensures dest == null` 织进用户函数，代码生成失败关闭报 `UNRESOLVED_IDENT dest`；`jrt` 正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d443_pkg_contract_bare_name`） | backend/c99/context.ts + emit_stmt.ts（`collectFnContracts`） | 🟡 Minor | 开放 | 待排期 |
+| [**D444**](#d444) | 具体关联类型投影写在泛型类型实参位（`Vec<Holder.Item>`、`Vec<i64.U>`）被误拒 `E0347`“既不是类型也不是已知的关联常量”；同一投影写在 `val x: Holder.Item`、`sizeof<Holder.Item>()` 位置均正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d444_vec_concrete_proj_typearg`） | resolve/resolver.ts（类型实参位点分路径判定） | 🟡 Minor | 开放 | 待排期 |
+| [**D445**](#d445) | C99 后端对 `var v: Vec<T.U>` 直接 `v.push(x.to_u())`（实参是返回关联投影的 trait 方法调用）代码生成报 `EXT_OPAQUE_UNSUPPORTED`“不支持外部不透明表达式（package）”；先绑定 `val u: T.U = x.to_u()` 再 `push(u)` 正常；`jrt` 两种写法都正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d445_c99_vec_assoc_push`） | backend/c99/emit_expr.ts（容器方法实参定型） | ⚪ 能力缺口 | 开放 | 待排期 |
+| [**D446**](#d446) | 无 `module` 头、无 `Tapestry.toml` 的单文件只要 `import std.mem`（或其他 `std` 模块），文件内自己声明的 `struct` 写固有 `impl` 就被误报 `E0513`“孤儿固有 impl——类型属包 std”；去掉 `import` 后零诊断 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d446_solo/orphan.jn`） | module/package.ts + decl_check 孤儿规则（单文件包归属） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1867,6 +1871,58 @@
 - **状态轨迹**：
   - 已排单（⚪ 能力缺口，2026-12-10 正式登记，排入 `v0.3` `Std-Found-2a` `T-20261210-std-found-2a-generics-invariant`）
   - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261210-std-found-2a-generics-invariant`〔提交 `2961248a` / `a38d3ed0`〕根治：`verify/decl_check/member_access.ts` 与 `call_sig.ts#typeSetAssocFuncSig` 在全体候选满足 `Default` 时直接放行 `T.default() -> T`，`gen.ts#call` 经 `__td` 动态分派，`mono.ts` 同步登记派生 `Default`；新增 `E0339-P64`/`E0339-N219` 与 `std_found_2a_tests` 双端全绿）
+
+### D443
+
+> **C99 按裸函数名回退查找蓝图契约，跨模块同名函数串挂契约**
+
+- **来源**：`T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) §5，探针 `2026-12-10_std_found_2a_generics_invariant_probes/x_d443_pkg_contract_bare_name`）；2026-12-10 经 `ledger_seq.ts alloc D 4` 领号
+- **归属**：`compiler/src/backend/c99/context.ts`（`blueprintContracts` 同时按唯一名和裸名登记）与 `compiler/src/backend/c99/emit_stmt.ts`（`collectFnContracts` 先查 `Owner.name` 再回退裸名 `decl.name`）
+- **运行违例**：否（代码生成失败关闭；若同名函数形参恰好同名，可能把别的模块的契约织进来，造成误报 `CONTRACT_VIOLATION`）
+- **现象**：包内模块 `demo3.util` 定义 `pub fn take(a: i64) -> i64`，入口 `import std.mem` 后调用 `util.take(7)`：`check` 零诊断，`jrt` 返回 `1007`，C99 报 `[UNRESOLVED_IDENT] 未解析标识符 dest (library/std/mem/mod.jni:11:11)`，即把 `std.mem.take` 的 `ensures dest == null` 织进了用户函数。merge-base 基线副本同样复现，与 `Std-Found-2a` 根因独立
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/x_d443_pkg_contract_bare_name/demo3.jn m3`
+- **修法 / 关闭条件**：契约查找只按声明唯一身份（唯一名或 `Owner.name`）匹配，删除裸名回退；补跨模块同名函数正反例，`jrt` 与 C99 对拍一致后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+
+### D444
+
+> **具体关联类型投影写在泛型类型实参位被误拒 `E0347`**
+
+- **来源**：`T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) §5，探针 `2026-12-10_std_found_2a_generics_invariant_probes/x_d444_vec_concrete_proj_typearg.jn`）；2026-12-10 经 `ledger_seq.ts alloc D 4` 领号
+- **归属**：`compiler/src/resolve/resolver.ts`（类型实参位点分路径先按关联常量判定）
+- **运行违例**：否（保守误拒）
+- **现象**：`impl Tr for Holder { type Item = u16 }` 后，`var v: Vec<Holder.Item> = Vec.new()` 报 `E0347`“`Holder.Item` 既不是类型也不是已知的关联常量”；`Vec<i64.U>`（原语宿主）同样被拒。同一投影写在 `val x: Holder.Item`、`sizeof<Holder.Item>()` 位置均正常。R03 §1.1 把具体关联投影当类型，类型实参位应同样接受。merge-base 基线副本同样复现
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/x_d444_vec_concrete_proj_typearg.jn conc`
+- **修法 / 关闭条件**：类型实参位的点分路径先按类型（含具体关联投影）解析，解析不到再按关联常量；与 [`D218`](#d218) 同一入口一并处理，补正反例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+
+### D445
+
+> **C99 对 `Vec<T.U>` 直接 `push(x.to_u())` 报 `EXT_OPAQUE_UNSUPPORTED`**
+
+- **来源**：`T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) §5，探针 `2026-12-10_std_found_2a_generics_invariant_probes/x_d445_c99_vec_assoc_push.jn`）；2026-12-10 经 `ledger_seq.ts alloc D 4` 领号
+- **归属**：`compiler/src/backend/c99/emit_expr.ts`（容器方法实参为返回关联投影的 trait 方法调用时的定型）
+- **运行违例**：否（代码生成失败关闭）
+- **现象**：`fn gen3<T: HasU>(x: T) -> i64 { var v: Vec<T.U> = Vec.new(); v.push(x.to_u()); return v.len().as<i64>() }`，以用户结构体 `MyInt` 实例化时 `check` 零诊断、`jrt` 返回 `1`，C99 报 `[EXT_OPAQUE_UNSUPPORTED] C99-2a 不支持外部不透明表达式（package）`；改成先 `val u: T.U = x.to_u()` 再 `v.push(u)` 则 C99 正常。用户宿主在 merge-base 基线副本同样复现，与本单原语宿主归约无关
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/x_d445_c99_vec_assoc_push.jn g_user,g_prim`
+- **修法 / 关闭条件**：容器方法实参按单态化后的元素类型定型，不落入外部不透明表达式分支；`jrt` 与 C99 对拍一致后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+
+### D446
+
+> **单文件 `import std.*` 后自声明结构体的固有 `impl` 被误报 `E0513`**
+
+- **来源**：`T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) §5，探针 `2026-12-10_std_found_2a_generics_invariant_probes/x_d446_solo/orphan.jn`）；2026-12-10 经 `ledger_seq.ts alloc D 4` 领号
+- **归属**：`compiler/src/module/package.ts`（无 `module` 头、无 `Tapestry.toml` 单文件的包归属）+ 检查器孤儿规则
+- **运行违例**：否（保守误拒）
+- **现象**：单文件 `import std.mem` 后声明 `struct Pt2 { pub x: i64 }` 与 `impl Pt2 { pub fn get(self) -> i64 }`，报 `E0513`“孤儿固有 impl——类型属包 std，不得在包 <目录名> 内编写固有 impl”；删掉 `import std.mem` 后零诊断、`jrt` 返回 `5`。文件自己声明的类型被算进了 `std` 包。merge-base 基线副本同样复现
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/x_d446_solo/orphan.jn main_check --no-c99`
+- **修法 / 关闭条件**：单文件自身声明的类型归属单文件所在的隐式包，不受导入的 `std` 模块影响；补正反例语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
 
 ## 临时措施
 

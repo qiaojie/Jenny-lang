@@ -1,0 +1,8 @@
+fn lims<T: SignedInt>(_x: T) -> i64 {
+  val hi: T = T.MAX
+  return hi.as<i64>() + T.BITS.as<i64>()
+}
+
+fn main() -> i64 {
+  return lims(1.as<isize>())
+}

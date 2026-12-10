@@ -1,0 +1,24 @@
+trait Tr {
+  type Item
+  fn get(self) -> Self.Item
+}
+
+struct S {
+  pub v: i64,
+}
+
+impl Tr for S {
+  type Item = i64
+  pub fn get(self) -> i64 {
+    return self.v
+  }
+}
+
+fn pick<Range: Tr>(x: Range) -> Range.Item {
+  return x.get()
+}
+
+fn main_check() -> i64 {
+  val s: S = S { v: 42 }
+  return pick(s)
+}

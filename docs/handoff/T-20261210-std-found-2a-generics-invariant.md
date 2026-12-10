@@ -107,3 +107,19 @@
   - `fuzz --n 3000 --seed 855662000 --show 0`：变异体 `2036`，健全性缺陷 **0 / 0**，审计缺陷 **0**
   - 7 刀撤回变异（含 M7 `Q1=A`）：**7 / 7 KILLED**
   - 详细日志、FC-1～FC-15 落实表与第 0 步核对补充逐项处置见 [`docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md`](../log/tasks/T-20261210-std-found-2a-generics-invariant.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-10；验收对象 `004608ad`（merge-base `93d8445c`）
+- **报告**：[`docs/tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md`](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md)；留出探针 [`docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/`](../tests/2026-12-10_std_found_2a_generics_invariant_probes/)
+- **门禁（主控实测）**：`regress --full` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `855662001` / `855662002`（`--gc-fault`）健全性 0/0、审计 0
+- **已核实正确**：8 项主体修复与 `T21` 退役（五维留出探针 H01～H16 除 H15 外均符合预期；验收线 5 刀撤回变异全部精准变红；`TEMP(T` 与 `declSegs!` 均为 0）
+- **退回原因**：`D418` 的 C99 连带织入引入 1 处 `jrt` ↔ C99 分叉。`compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef` 判断方法是否 `pub` 时，蓝图声明先查 `Owner.name`、查不到就按裸函数名回退，于是别的模块 `.jni` 里同名带契约的 `pub fn` 会让结构体的**私有**方法也被织入 `invariant`；探针 `pkg5_d418_c99_private_method_regression` 新树 `jrt` 返回 −9496、C99 误报 `CONTRACT_VIOLATION`，基线两端都是 −9496。不是内存 / 类型健全性缺陷，但违反本单 `D418` “双后端 1:1 对齐”的要求
+- **返工清单**：
+  1. `emit_stmt.ts` 的 `bpDeclForInv` 不再回退裸名，实例方法只按 `${ownerKey}.${name}` 取蓝图声明（与 `jrt` `gen.ts` 同口径，最好收进中立层两端共用）；在 `compiler/tests/c99/std_found_2a_tests.ts` 补常驻双端回归（形态同探针 `pkg5`，两端都返回 −9496）
+  2. 为 `Q1=A` 补包内非入口模块的双端条数断言（形态同探针 `pkg6` 的 `jenny test sub/mod.jni`，两端都只跑 1 条），锁住 `entryFilePathsOf` 与 `check_file.ts` `entryBlueprintFiles` 的等价性
+  3. 返工方须在本文末尾追加 `## 完成情况汇总（返工）`（`preflight` 第 2 项按此标题识别），任务日志补返工记录与提交态实测数字
+- **新登记台账（基线既有、范围外，不计入本单）**：`D443`（C99 契约按裸函数名串挂，与返工第 1 条同源，本体留后续单）、`D444`（类型实参位具体关联投影误拒 `E0347`）、`D445`（C99 `Vec<T.U>.push(x.to_u())` 报 `EXT_OPAQUE_UNSUPPORTED`）、`D446`（单文件 `import std.*` 后固有 `impl` 误报 `E0513`）
