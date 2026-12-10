@@ -127,3 +127,12 @@
 5. **新种子 `fuzz`**：从 `docs/orchestrator/batches/B-20261211-ffi-1/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. **撤回变异自证（导出副本，至少 5 刀）**：① 撤回 `member_access` 拦截 `raw` 自动脱壳 → `D385`/`FFI-P6` 回归锁立刻变红；② 撤回 `@unsafe_api` 禁值位置退化检查 → `E0611` 反例变红；③ 撤回 `@safe_send` 对非 `raw` 字段的递归检查 → 含 `Phantom<RcLike>` 的 `@safe_send` 反例变红；④ 将 `bool` 放回 `FfiSafe` → `E0515`/`E0601` 反例变红；⑤ 撤回 `Phantom<T>` `MayContainStrongGc` 穿透 → `RawVec<GcWrap>` `E0213` 反例变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭）
+
+- **选择：** A（全按推荐裁定：(1) 闭包体按词法算在块内，继承外层 mask [Unsafe]，与效果推导和 P-02 字面一致，闭包捕获借出指针的问题由 FFI-2 的 E0202 兜底；(2) Phantom 只登记规范推得出的协议：Eq/Hash 按空结构体自动合成，Clone 以 T: Clone 为条件（同 SlotPut<T>），不登记 Default；(3) E0601 在 R15 标“已分配（待 FFI-3/FFI-4）”，ffi_safe.ts 入口用单元测试覆盖，FfiSafe 约束仍按 E0515 现行实现，偏离交接单的这一点写进告知。连同 step0_notes 一起直接进入编码。）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-11 02:35:06 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md`

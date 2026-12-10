@@ -1,15 +1,15 @@
 # T-20261211-ffi-1-raw-phantom-unsafe-api · 决策单 Q1：规范裁定 · FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭
 
 - **卡点类型：** SPEC_RULING（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261211-ffi-1
 - 任务：T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）
-- 分支与最新提交：orch/T-20261211-ffi-1-raw-phantom-unsafe-api @ ffb943b8
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261211-ffi-1-raw-phantom-unsafe-api @ ba726d04
 
 ## 2. 完整背景与具体现象
 
@@ -36,4 +36,6 @@ FFI-1 第 0 步设计卡（任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phan
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-11 02:35:06 +09:00
