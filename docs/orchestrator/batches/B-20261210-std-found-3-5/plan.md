@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
+| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
 | T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
@@ -25,6 +25,7 @@
 | P01 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_rati | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 | P02 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止 | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 | P03 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·编码与自检】tools/tests/orch_verify_and_cache_test.ts 第 5 节“编排会话外调用 ver | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
+| P04 | T-20261210-std-found-3-std-test-gates | 验收线退回：R1：tools/std_test/budget.ts#parseBlueprintHeaderMeta 对两种情况失败关闭——.jni 首个代码围 | 低 | 待处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +95,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261210-std-found-3-std-test-gates。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m55s
 - **相关产出**：提交 `90b5406f`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-10 23:06:00 +09:00）
+
+- **做了什么**：这一单把 std_test 升级成正式版硬门禁：新增 C99 原生 64 位跑测、按 .jni 头部声明的分配和复杂度硬预算、全英文零中文检查。大部分边界都能正确拦截，实施方报的数字也能复现。退回有两类原因。第一，预算声明 `&lt;!-- std_test: max_allocs=0 --&gt;` 只要写在首个代码块后面或注释没写完，就会被悄悄忽略，有分配的实现照样通过。第二，有三处关键判断（C99 与 jrt 结果对拍的接线、规模点零分配检查、按计数对拍）被撤掉后，测试仍然全绿，说明没有锁住。改动都是工具内的小修和补测试，可以直接自动返工。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m39s · 测试耗时 25s · Token 8.69M（in 126 / out 51.2k / think 18.3k / cache 8.45M） · $4.20 · 66 轮
+- **相关产出**：提交 `3ec98c40` · [docs/tests/2026-12-10_std_found_3_std_test_gates_acceptance.md](../../../tests/2026-12-10_std_found_3_std_test_gates_acceptance.md) · [docs/tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh](../../../tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh) · [docs/handoff/T-20261210-std-found-3-std-test-gates.md](../../../handoff/T-20261210-std-found-3-std-test-gates.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,9 +108,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-3-std-test-gates · Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 34m26s（Agent 23m25s + 测试 11m1s）
-- **累计 Token 与费用**：agy 563.7k · claude 1.11M ($1.13)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 53m29s（Agent 42m4s + 测试 11m26s）
+- **累计 Token 与费用**：agy 563.7k · claude 9.80M ($5.33)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md) · [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [详细流水](runs/T-20261210-std-found-3-std-test-gates.md)
 - **需你留意的任务事项（共 2 项）**：
   - 当前 Linux aarch64 会话机无 32 位原生编链，实测验证了 auto 档醒目提示 skipped_no_toolchain 与 on 档失败关闭；按 R-Std-6 升 Production 前须在具备 32 位工具链的宿主上以 --c99-bits32 on 复验真 32 位闭环。
