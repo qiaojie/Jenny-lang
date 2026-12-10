@@ -69,3 +69,23 @@
 - jrt_tests.ts:2115–2173、:2315 的 1 参 expandSurfaceTypeAlias 回调：设计卡说“调用前本身未运行 buildBorrowCfg”，这不准确，同进程前序用例 :2078 跑过 buildBorrowCfg(dCore)，原来会读到全局残留。须更正这条说法，并在 G4 实测 jrt_tests 中 Arena 一致性用例的 checkedFiles / totalMatchedBorrowGets 与基线一致，写进日志。
 - FC-3 读写矩阵复核脚本和 FC-1 / FC-2 的顶层名唯一性、导入图脚本，都要落盘到本单 docs/tests 探针目录，保证可复现；提交态逐字段对照 §3.2 的结果表回填进日志。可选加固（不强制）：给非 flow 模块的 ctx.fn 用只读视图类型，在类型层面锁住“flow.ts 单写”。
 - FC-10 守卫迁移：新正则要能识别接口里的字段声明（readonly x: T; / x: T;）。covered 清单须显式加入 dropLog、tmps（拆后会被扫描识别），并删掉已消除的 contractAccum / erasing；exempt 清单同步删去已消除的项。“fields.size >= 25”的下限按 fn 8 + ledger 7 + state 10 + FlowState 2 = 27 实测后回填。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **提交记录**：
+  - 第 0 步结构设计卡：`4d8245a6`
+  - 实施提交：`23cb7b69`（`verify/ownership/` 7 层无环 DAG + 薄入口 `ownership_checker.ts` + `borrow_cfg/build.ts` 去 7 全局变量 + `state_reset.ts` 净减 7 项 + `patch_census.py` / `lower_import_guard.ts` / `run_tests.ts` `FC-10` / `type_tests.ts` / `jrt_tests.ts` / `ref0_guards_test.ts` / `compiler_architecture_guide.md` / `audit.ts` / 批次 `fuzz_seeds.json`）
+- **核心交付与核对补充落实**：
+  1. **`verify/ownership/` 7 层严格无环 DAG（0 值循环 / 0 类型循环）**：拆出 `context.ts`（1,245L）→ `origin.ts`（1,434L，含 `callApply`/`calleeKey` 8 方法 SCC 内聚与 `FFI-2` 扩展 Seam）→ `freeze.ts`（575L，唯一经 `withCallReserve` 读写 `callReserve`）→ `move.ts`（738L，预留 `P39-2` Seam）→ `call.ts`（526L）→ `bind.ts`（453L）→ `flow.ts`（1,054L，私有 `FlowState` + 唯一写 `ctx.fn`）+ 薄入口 `ownership_checker.ts`（40L，0 运行期转发壳，保留既有公开签名）。`OwnershipCtx` 收窄至 28 叶字段（`erasing` / `contractAccum` 转为 `OriginWalk` 纯参数，`resolveCoreExprTy` 转纯函数，`flow`/`stmtHookMarks` 下沉为 `flow.ts` 私有），`ctx.fn` 8 字段由类型系统 `Readonly<OwnershipFnCtx>` 锁死仅 `flow.ts` 可写，17 个跨层调用函数全部经显式形参 `evalExpr` 透传。
+  2. **`verify/borrow_cfg/build.ts` 清零 7 个模块级全局变量**：收敛为单次调用显式 `BorrowCfgBuildCtx`，仅在 `BcModule` 挂只读元数据 `typeEnv?: BcTypeEnv`（零修改 `BcStmt`/`BcExpr`/`BcFn`/`BcParam` 与 `borrow_cfg/types.ts`），删除 `resetBorrowCfgState` 并从 `state_reset.ts` 移除登记（`E37` `src` 扫描由 16 → 9 项，复位 13 → 6 项）。
+  3. **监控、守卫与图纸同步**：`patch_census.py` `DYNAMIC_DIRS` 新增 `"verify/ownership"`；`lower_import_guard.ts`（40/40）、`jrt_tests.ts:1984`、`tools/tests/ref0_guards_test.ts`（27/27）同步覆盖新目录；`tests/sema/run_tests.ts` `FC-10` 迁至扫描 27 字段（含下限与过期项断言）；同步刷新 `docs/rules/compiler_architecture_guide.md`；可复现审计脚本落盘于 `docs/tests/2026-12-10_ref2_ownership_audit/audit.ts`。并行禁区（`sema/`、`decl_check/`、`backend/`、`compiler/runtime/`、`library/`、`runtime/`、`docs/ledger/`）改动数为 **0**。
+- **提交态实测（`23cb7b69`）**：
+  - `node tools/orchestrator.ts verify`：✅ 通过（耗时 311.0s，已入账），`regress` **50 / 50**、`regress --catalog` 一致、`impact_scan` 四类差异全 **0**、`patch_census` `S=98 F=41(+3) T=5(-1) R=214(-1) W=161 K=31(-22) G=13`；
+  - `spec_corpus --cross-check`（`E16x`，5 遍 + CLI 16 条）：差异 **0**（50.7s）；
+  - `E37` 9/9（0 处不一致）、`E43` 44 文件 0 违规（40/40）、`E38` 5/5、`skip_gate --census` 与基线一致、`jrt_tests` Arena R3 一致性 `checkedFiles=265 / totalMatchedBorrowGets=18` 与基线一致、`audit.ts` 9/9 通过、`ref0_guards_test.ts` 27/27 通过、`docs_audit` 0 失效链接；
+  - 新种子 `fuzz`（批次表种子 `843416000`）：2,058 变异体 / 389,295 步，健全性缺陷 **0 / 0**、审计缺陷 **0**；
+  - 撤回变异（`/tmp` 副本 4 刀全红）：M1 `origin.ts` `E0207`（93/125，`EXIT=1`）、M2 `move.ts` `E0201`（77/94，`EXIT=1`）、M3 `borrow_cfg/build.ts` 未登记 `let`（`E37` `EXIT=1`）、M4 `context.ts` `OwnershipState` 未归类字段（`FC-10` `EXIT=1`）。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md`](../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md)。

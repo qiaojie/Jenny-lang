@@ -5,7 +5,7 @@
 - **交接单：** [`docs/handoff/T-20261210-ref-2-ownership-dag-and-cfg.md`](../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md)
 - **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6、附录 A.3-5
 - **合规依据：** [`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.4、§5 坑 9、[`decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md)
-- **状态：** 第 0 步结构设计卡已落盘，待 `claude-acceptance` 独立核对通过后开工编码
+- **状态：** 🔎 自检通过，待独立验收（实现提交 `23cb7b69`）
 
 ---
 
@@ -42,13 +42,13 @@ git rev-parse --short HEAD && git status --short \
 
 ### 2.1 全仓检索命令与逐文件触点矩阵
 
-使用可在无 `.git` 导出副本复现的 `grep -rn` 命令在 `compiler/src`、`compiler/tests`、`compiler/tools` 全量检索：
+使用可在无 `.git` 导出副本复现的 `grep -rn` 命令在 `compiler/src`、`compiler/tests`、`compiler/tools`、仓库根 `tools/` 与 `docs/tests/` 全量检索：
 
 ```bash
-grep -rn "ownership_checker" compiler/src compiler/tests compiler/tools
-grep -rn "borrow_cfg/build" compiler/src compiler/tests compiler/tools
-grep -rn "resetBorrowCfgState" compiler/src compiler/tests compiler/tools
-grep -rn -E '\b(buildBcExpr|toCoreType|expandSurfaceTypeAlias)\b' compiler/src compiler/tests compiler/tools
+grep -rn "ownership_checker" compiler/src compiler/tests compiler/tools tools/ docs/tests/
+grep -rn "borrow_cfg/build" compiler/src compiler/tests compiler/tools tools/
+grep -rn "resetBorrowCfgState" compiler/src compiler/tests compiler/tools tools/
+grep -rn -E '\b(buildBcExpr|toCoreType|expandSurfaceTypeAlias)\b' compiler/src compiler/tests compiler/tools tools/
 ```
 
 全部命中文件逐一核定如下（未遗漏任何命中文件）：
@@ -58,7 +58,7 @@ grep -rn -E '\b(buildBcExpr|toCoreType|expandSurfaceTypeAlias)\b' compiler/src c
 | `compiler/src/verify/ownership_checker.ts` | 5,761L 主文件；导入 `expandSurfaceTypeAlias`/`toCoreType` (`:48`) | **改** | 瘦身为薄编排入口（定义 `checkOwnership` 与 `OwnershipReport`，重导出 5 个公开 `type`：`SemaCode`, `DropStep`, `DropFact`, `FnDropFacts`, `FlowImpl`），主体拆入 `verify/ownership/*.ts`（7 文件） |
 | `compiler/src/verify/ownership/*.ts`（新建 7 文件） | 拟新建 `context.ts` / `origin.ts` / `freeze.ts` / `move.ts` / `call.ts` / `bind.ts` / `flow.ts` | **新建** | 严格无环 7 层 DAG |
 | `compiler/src/verify/borrow_cfg/build.ts` | 7 个模块级 `let`（`:288,:290,:291,:299,:300,:301,:593`）、`resetBorrowCfgState` (`:304`)、`buildBcExpr` (`:634`)、`toCoreType` (`:674`)、`expandSurfaceTypeAlias` (`:679`)、`buildBorrowCfg` (`:1473`) | **改** | 7 全局变量收敛为显式 `BorrowCfgBuildCtx`；删除 `resetBorrowCfgState`；`buildBcExpr` 转内部；`toCoreType`/`expandSurfaceTypeAlias` 接可选 `BcTypeEnv`/`ReadonlyMap` 参数并默认只读空表 |
-| `compiler/src/verify/borrow_cfg/ir.ts` | `BcModule` 定义（`:253-274`） | **微改（仅只读元数据）** | 仅在 `BcModule` 新增可选只读字段 `readonly typeEnv?: BcTypeEnv`（纯数据接口，含 `typeAliases` 与 `declIdx`），**绝不修改**任何 IR 语义节点（`BcStmt`/`BcExpr`/`BcFn`/`BcParam`）或 `borrow_cfg/types.ts`（详见「请验收线确认项」#1） |
+| `compiler/src/verify/borrow_cfg/ir.ts` | `BcModule` 定义（`:253-274`） | **微改（仅只读元数据）** | 仅在 `BcModule` 新增可选只读字段 `readonly typeEnv?: BcTypeEnv`（纯数据接口，含 `typeAliases` 与 `declIdx`，系交接单“禁触 `sema/check.ts`、清零 `build.ts` 全局状态、不改 `ir.ts` 语义结构”三项约束交汇下的工程裁断，经第 0 步核对补充 #1 放行），**绝不修改**任何 IR 语义节点（`BcStmt`/`BcExpr`/`BcFn`/`BcParam`）或 `borrow_cfg/types.ts` |
 | `compiler/src/state_reset.ts` | 导入 `resetBorrowCfgState` (`:18`)、登记项 (`:48-54`) | **改** | 删除导入与 `verify/borrow_cfg/build.ts` 登记项，`STATE_REGISTRY` 净减 7 个全局变量（16 → 9 项，复位 13 → 6、豁免 3 不变） |
 | `docs/tests/patch_census.py` | `DYNAMIC_DIRS` (`:26-32`) | **改** | 新增 `"verify/ownership"`，使 `patch_census.py` 自动扫描 `verify/ownership/*.ts` |
 | `compiler/tools/lower_import_guard.ts` | `BACKEND_JS_FORBIDDEN_VERIFY_RE` (`:93`) 与报错文案 (`:356`) | **改** | 正则将 `ownership_checker` 扩为 `ownership(?:_checker)?`，覆盖新目录 `verify/ownership/` 并补 1 条自检用例 |
@@ -66,6 +66,8 @@ grep -rn -E '\b(buildBcExpr|toCoreType|expandSurfaceTypeAlias)\b' compiler/src c
 | `compiler/tests/sema/type_tests.ts` | `toCoreType(s.init.src?.ty ?? null)` (`:30,:97`) | **改** | 第 97 行透传 `model.typeEnv`：`toCoreType(s.init.src?.ty ?? null, model.typeEnv)`，不再依赖已消除的模块全局变量 |
 | `compiler/tests/runtime/jrt_tests.ts` | 导入 `checkOwnership`/`buildBorrowCfg`/`expandSurfaceTypeAlias` (`:1553-1556`)；独立性断言 `!imp.includes("verify/ownership_checker")` (`:1984`)；`expandSurfaceTypeAlias` 1 参回调 (`:2115,:2122,:2127,:2167,:2173,:2315`) | **微改（1 行）** | `:1984` 改为 `!imp.includes("verify/ownership")` 覆盖新目录；其余调用处因 `expandSurfaceTypeAlias` 保持 1 参默认兼容与 `checkOwnership` 签名不变，零改动 |
 | `docs/rules/compiler_architecture_guide.md` | §1 图 (`:34`)、§2.4 表 (`:129-130`)、§3 速查表 (`:205`)、§5 坑 9 (`:252`) | **改** | 刷新 `verify/ownership/` 7 模块架构与 `borrow_cfg/build.ts` 零全局状态说明（注：§3 L206 已有 `W0302` 非规范 `shared` 说明，无需重复补行） |
+| `tools/tests/ref0_guards_test.ts` | 第 `[2]` 段（`:136-152`）仅检查 `ownership_checker.ts` 不定义/不转出/不被导入 `SemaDiagnostic` | **改** | 按第 0 步核对补充 #3 扩展覆盖 `verify/ownership/*.ts`（路径正则匹配 `ownership(?:_checker\|/[^"']*)?\.ts`），并在 G4 实跑全过 |
+| `docs/tests/**`（79 个历史验收报告与一次性变异探针脚本，如 `mutations.mjs`、`r_mutate.py`） | 历史存档引用 `ownership_checker.ts` 路径 | **不改** | 历史存证与只读记录，不在常驻 `regress` 内，不改写 |
 | `compiler/src/sema/check.ts` | `import { buildBorrowCfg }` (`:14`)、`import { checkOwnership, type FlowImpl, type FnDropFacts }` (`:18`) | **不改** | 并行零冲突禁区；保持 `buildBorrowCfg` 与 `checkOwnership` 导出签名 100% 不变 |
 | `compiler/src/verify/flow_summary.ts` | `import type { FlowImpl } from "./ownership_checker.ts"` (`:15`) | **不改** | `ownership_checker.ts` 保持 `export type { FlowImpl }` |
 | `compiler/src/verify/effect_inferencer.ts` | `import type { DropStep, FnDropFacts } from "./ownership_checker.ts"` (`:21`) | **不改** | `ownership_checker.ts` 保持 `export type { DropStep, FnDropFacts }` |
@@ -252,7 +254,7 @@ flowchart TD
      - 无参调用退回只读空表，零全局依赖。
   3. `export function expandSurfaceTypeAlias(t: TypeExpr | null, typeAliases: ReadonlyMap<string, TypeAliasDecl> = EMPTY_TYPE_ALIASES, seenAliases: Set<string> = new Set()): TypeExpr | null`:
      - `verify/ownership/context.ts`（`resolveCoreExprTy`）与 `origin.ts` / `bind.ts`（原 `:1912`, `:3069` 传入 `classifyArenaGetRole`）统一传入闭包 `(ty) => expandSurfaceTypeAlias(ty, ctx.in.model.typeEnv?.typeAliases)`；
-     - `compiler/tests/runtime/jrt_tests.ts`（6 处 1 参回调传递 `:2115,:2122,:2127,:2167,:2173,:2315`，调用前本身未运行 `buildBorrowCfg`）保持 1 参回调兼容，安全命中只读空表，零改动。
+     - `compiler/tests/runtime/jrt_tests.ts`（6 处 1 参回调传递 `:2115,:2122,:2127,:2167,:2173,:2315`；更正第 0 步原述：同进程前序用例 `:2078` 曾调用 `buildBorrowCfg(dCore)`，故原来会隐式读到 `dCore` 的全局残留；改为只读空表默认参数后经实测与基线完全等价：`checkedFiles = 265`、`totalMatchedBorrowGets = 18`，BASE === CUR）。
 
 ---
 
@@ -364,3 +366,123 @@ flowchart TD
 ## 流程摩擦
 
 无。
+
+---
+
+## 10. 实施记录与提交态自检实测（G4，实现提交 `23cb7b69`）
+
+### 10.1 交付文件与实测规模（`23cb7b69`）
+
+| 文件 | 实测行数 | 角色说明 |
+| :--- | --: | :--- |
+| `compiler/src/verify/ownership/context.ts` | 1,245 | L1：`OwnershipCtx`（非 `flow` 模块只读 `fn: Readonly<OwnershipFnCtx>`）/ `OwnershipFlowCtx`、四分组 28 叶字段、诊断码表、`Binding` 帧栈、Drop 账本与基础查询 |
+| `compiler/src/verify/ownership/origin.ts` | 1,434 | L2：`Origin`/`Loan` 溯源、`erasedOrigin`、`OriginWalk`（彻底消除 `erasing` / `contractAccum`）、`callApply`/`calleeKey`（与 `originOfCore`/`loanOf` 构成 8 方法互递归 SCC，按无环要求归入本层而非 `call.ts`，同步记入 `compiler_architecture_guide.md`）、`checkRetView`、`absorbDest`、Arena/Guard 溯源（预留 `FFI-2` Seam） |
+| `compiler/src/verify/ownership/freeze.ts` | 575 | L3：视图冻结锁 `E0202`、独占切片锁、语句析构锁、预约冲突与唯一 `ctx.state.callReserve` 封装 `withCallReserve` |
+| `compiler/src/verify/ownership/move.ts` | 738 | L4：`ownPlace`、`copyPlace`、`placeWriteError`、`consumeInit`、`checkReturn*`（预留 `P39-2` Seam） |
+| `compiler/src/verify/ownership/call.ts` | 526 | L5：`checkArg`、`evalSiblings`、`zipArgs`、`checkReceiver`、`checkCall`、`checkCallModes`（`:509` `stack.pop()` 保持在 `withCallReserve` 回调内于恢复 `callReserve` 前执行）、`applyCallAbsorb` |
+| `compiler/src/verify/ownership/bind.ts` | 453 | L6：`borrowTy`、`checkBind`、`checkAssign` |
+| `compiler/src/verify/ownership/flow.ts` | 1,054 | L7：`runOwnership`、`checkFn`、`checkBranch`、`checkLoop`、`loopRollbackPoint`、`checkStmt`、`checkExpr`、私有 `FlowState`（`flow`/`stmtHookMarks`）、唯一写 `ctx.fn` |
+| `compiler/src/verify/ownership_checker.ts` | 40 | L8：薄编排入口 `checkOwnership` + `OwnershipReport` + 5 个既有纯 `export type` 重导出（0 运行期转发壳） |
+| `compiler/src/verify/borrow_cfg/build.ts` | 1,737 | 7 个模块级 `let` 全局变量收敛为显式 `BorrowCfgBuildCtx`，删除 `resetBorrowCfgState`，`buildBcExpr` 转内部，`toCoreType`/`expandSurfaceTypeAlias` 显式接 `BcTypeEnv`/`ReadonlyMap` 并默认只读空表 |
+| `compiler/src/verify/borrow_cfg/ir.ts` | 283 | 仅增 `BcTypeEnv` 接口与 `BcModule.typeEnv?: BcTypeEnv` 可选只读元数据（+10/-1 行，0 IR 语义结构改动；交接单约束交汇裁断，经第 0 步核对补充 #1 放行） |
+| `compiler/src/state_reset.ts` | 56 | 移除 `resetBorrowCfgState` 与 `verify/borrow_cfg/build.ts` 7 全局变量登记（16 → 9 项） |
+| `compiler/tools/lower_import_guard.ts` | 934 | `BACKEND_JS_FORBIDDEN_VERIFY_RE` 扩展覆盖 `verify/ownership/` 并新增自检用例（40/40） |
+| `compiler/tests/sema/run_tests.ts` | 1,286 | `FC-10` 守卫迁移扫描 `context.ts`（`OwnershipFnCtx`/`OwnershipLedger`/`OwnershipState`）+ `flow.ts`（`FlowState`），下限 `fields.size >= 27` 且校验 `unclassified=[]` & `stale=[]` |
+| `compiler/tests/sema/type_tests.ts` | 632 | `:97` `toCoreType(..., model.typeEnv)` 显式透传 `typeEnv` |
+| `compiler/tests/runtime/jrt_tests.ts` | 8,781 | `:1984` 独立性断言扩为 `!imp.includes("verify/ownership")` |
+| `tools/tests/ref0_guards_test.ts` | 218 | `[2]` 段 `SemaDiagnostic` 守卫扩展覆盖 `verify/ownership/*.ts`（27/27 通过） |
+| `docs/tests/patch_census.py` | 101 | `DYNAMIC_DIRS` 新增 `"verify/ownership"` |
+| `docs/tests/2026-12-10_ref2_ownership_audit/audit.ts` | 269 | 可复现 FC-1 / FC-2 / FC-3 TS AST 审计脚本 |
+| `docs/rules/compiler_architecture_guide.md` | 252 | 刷新 §1、§2.4、§3、§5 反映 7 层无环 DAG（含 `callApply` 归 `origin.ts` 理由）与 `borrow_cfg/build.ts` 零全局状态 |
+| `docs/orchestrator/batches/B-20261210-ref-ownership/fuzz_seeds.json` | 16 | 追加登记本单新种子 `843416000`（`phase: "IMPLEMENTING"`） |
+
+### 10.2 拆后提交态 TS AST 实测读写矩阵与 `evalExpr` 透传清单（`audit.ts` 实测）
+
+运行 `node docs/tests/2026-12-10_ref2_ownership_audit/audit.ts`（全部 9 项硬断言 `PASS`，退出码 0）：
+
+| 分组.字段 | 拆后实测 W/M 模块 | 拆后实测 R 模块 | 与 §3.2 设计对照 |
+| :--- | :--- | :--- | :--- |
+| `in.model` | — | bind, call, context, flow, freeze, move, origin | ✅ 只读输入 |
+| `in.dropEffEnv` | — | freeze | ✅ 只读输入 |
+| `in.env` | — | call, context, origin | ✅ 只读输入 |
+| `fn.curFn` | flow | context, flow, move | ✅ `flow` 单写（类型级锁定） |
+| `fn.curRet` | flow | flow, move, origin | ✅ `flow` 单写（类型级锁定） |
+| `fn.curTypeParams` | flow | context, flow, origin | ✅ `flow` 单写（类型级锁定） |
+| `fn.viewParams` | flow | context, origin | ✅ `flow` 单写（类型级锁定） |
+| `fn.legalRet` | flow | flow, origin | ✅ `flow` 单写（类型级锁定） |
+| `fn.inDrop` | flow | bind, context, move | ✅ `flow` 单写（类型级锁定） |
+| `fn.selfType` | flow | move | ✅ `flow` 单写（类型级锁定） |
+| `fn.movedOutLocalArenas` | flow | bind, call, flow, move | ✅ `flow` 单写（类型级锁定） |
+| `ledger.diagnostics` | context, flow | bind, entry, flow | ✅ 输出账本 |
+| `ledger.unknownSites` | bind, flow | entry, flow | ✅ 输出账本 |
+| `ledger.impls` | flow | entry, origin | ✅ 输出账本 |
+| `ledger.dropLog` | context, flow | flow | ✅ 输出账本 |
+| `ledger.tmps` | context, flow | context, flow | ✅ 输出账本 |
+| `ledger.dropFacts` | flow | entry | ✅ `flow` 单写 |
+| `ledger.gcViewReported` | context | context | ✅ `context` 单模块封装 |
+| `state.stack` | call, flow（另 `bind.checkBind` 经局部 `frame.push` 向栈顶追加绑定） | bind, context, flow, freeze, origin | ✅ 帧结构写面收窄至 3 模块 |
+| `state.loops` | flow | context, flow | ✅ `flow` 单写 |
+| `state.curImpl` | flow, origin | flow, origin | ✅ 2 模块 |
+| `state.armOrg` | flow | flow, origin | ✅ `flow` 单写 |
+| `state.seqCounter` | bind, flow | flow | ✅ 2 模块 |
+| `state.stmtHooks` | flow, freeze | flow, freeze | ✅ 2 模块 |
+| `state.frameScopeSeqs` | flow | flow, origin | ✅ `flow` 单写 |
+| `state.closureBoundary` | flow | context, flow, origin | ✅ `flow` 单写 |
+| `state.fences` | flow | origin | ✅ `flow` 单写 |
+| `state.callReserve` | freeze | freeze | ✅ `freeze` 单模块封装（`withCallReserve`） |
+| `flowState.flow` | flow | flow | ✅ `flow` 私有（不在 `OwnershipCtx`） |
+| `flowState.stmtHookMarks` | flow | flow | ✅ `flow` 私有（不在 `OwnershipCtx`） |
+
+**实测 `evalExpr` 显式形参透传函数全集（17 个，零存入 `OwnershipCtx`）**：
+- `move.ts`（9）：`checkReturn`, `checkReturnArmTail`, `checkReturnConsume`, `consumeInit`（间接）, `consumeInitBody`, `copyPlace`, `copyTempSliceIndex`, `evalProducedValue`, `ownPlace`；
+- `call.ts`（6）：`checkArg`, `checkCall`（间接）, `checkCallModes`, `checkReceiver`（间接）, `evalSiblings`（间接）, `zipArgs`；
+- `bind.ts`（2）：`checkAssign`, `checkBind`。
+
+### 10.3 提交态全量门禁与专检实测（`23cb7b69`）
+
+| 门禁 / 专检 | 实测结果 |
+| :--- | :--- |
+| **`node tools/orchestrator.ts verify`** | ✅ **通过**（提交 `23cb7b69`，耗时 311.0s，已由主控入账）：`preflight` 通过、`impact_scan` 四类差异全 **`0`**、`regress` **`50 / 50`**、`regress --catalog` 一致、`patch_census` 相对基线 `S=98 F=41(+3) T=5(-1) R=214(-1) W=161 K=31(-22) G=13` |
+| **`E16x` 5 遍交叉校验（`spec_corpus.ts --cross-check`）** | ✅ **3,222 条 × 5 遍（顺序 / 倒序 / 3 固定种子）+ CLI 壳抽检 16 条，差异 0**（50.7s） |
+| **`E37` 全局状态守卫（`state_guard.ts`）** | ✅ `src` 扫描 **9 项**（登记 9 项：复位 **6**、豁免 **3**；原 16 → 9，净减 `borrow_cfg/build.ts` 全部 7 个全局变量），`runtime` 0 项，自检 27/27 通过 |
+| **`E43` 导入方向守卫（`lower_import_guard.ts`）** | ✅ 扫描 44 文件 **0 违规**（白名单 2/2），规则自检 **40 / 40** 通过 |
+| **`E38` 检查耗时守卫（`check_perf_guard.ts`）** | ✅ 5/5 通过：`opt16` 0.57s、`add500` 0.71s、`meth400` 0.73s、`lit_u8_ovf450` 0.72s、`err_field300` 0.72s（与基线持平略优） |
+| **`skip_gate.ts --census`（BASE vs CUR 导出副本）** | ✅ 完全一致：`reported 180/14`、`gated 37/0`、`external 132/79`、`capability 126/0` |
+| **`jrt_tests.ts` Arena R3 一致性（BASE vs CUR 导出副本）** | ✅ 完全一致：BASE `checkedFiles=265, totalMatchedBorrowGets=18` === CUR `checkedFiles=265, totalMatchedBorrowGets=18` |
+| **`tools/tests/ref0_guards_test.ts`** | ✅ **27 passed, 0 failed**（含扩展后的 `verify/ownership/*.ts` `SemaDiagnostic` 校验） |
+| **`audit.ts`（FC-1 / FC-2 / FC-3）** | ✅ **9 / 9 全部通过**（0 运行期转发壳、`DUPLICATES=0`、0 值循环、0 类型循环、全仓值循环维持 2 处、28 叶字段、`ctx.fn` 单写、`callReserve` 单模块） |
+| **新种子 `fuzz`（批次表种子 `843416000`）** | ✅ `node tools/fuzz.ts --n 3000 --seed 843416000 --show 0`：2,058 变异体（跳过 942），参考执行 389,295 步，接受 307 / 拒绝 1,751，**健全性缺陷 `0`（内存）/ `0`（类型）**、**审计缺陷 `0`**、不可达变多 `0` |
+| **`docs_audit.ts`** | ✅ 失效链接 0 个 |
+
+*注：`patch_census` 合计 `T: 6 → 5 (-1)` 系 `armOrg` 类型标注迁至 `OwnershipState` 接口而构造点变为 `new Map()`（不再触发字面 `new Map<BcExpr` 正则）；`R: 215 → 214 (-1)` 系注释清理 1 处旧轮次号；`F: 38 → 41 (+3)` 系原类多行方法变为顶层 `export function` 被 `FUNC` 正则精确分桶（与 `decl_check` 拆分先例一致）；`S/W/G` 全为 `+0`，`K` 净减 `22` 且由 §10.2 读写矩阵背书非数字游戏。*
+
+### 10.4 撤回变异自证（`/tmp` 导出副本，4 刀全红）
+
+| 刀号 | 变异位置与手法 | 门禁实测响应 | 结论 |
+| :---: | :--- | :--- | :---: |
+| **M1** | `verify/ownership/origin.ts` `checkRetView` 屏蔽 `err(ctx, E0207, ...)` | `spec_corpus --only E0207`：`93 / 125`（32 条 `E0207` 失败），`EXIT=1` | ✅ 精准变红 |
+| **M2** | `verify/ownership/move.ts` `ownPlace` 屏蔽 `err(ctx, E0201, ...)` | `spec_corpus --only E0201`：`77 / 94`（17 条 `E0201` 失败），`EXIT=1` | ✅ 精准变红 |
+| **M3** | `verify/borrow_cfg/build.ts` 文件尾新增未登记模块级 `let __mut_leak = 0;` | `state_guard.ts`（`E37`）：`❌ 未登记的模块级状态：verify/borrow_cfg/build.ts#__mut_leak`，`src 扫描 10 vs 登记 9`，`EXIT=1` | ✅ 精准变红 |
+| **M4** | `verify/ownership/context.ts` `OwnershipState` 新增未归类字段 `mutProbeUnclassified: number;` | `tests/sema/run_tests.ts` `FC-10`：`ERR_ASSERTION actual: ['mutProbeUnclassified'], expected: []`，`EXIT=1` | ✅ 精准变红 |
+
+### 10.5 必做防线清单（FC-1 ～ FC-10）逐号回填
+
+| 防线 | 核验位置与实测结论 | 状态 |
+| :---: | :--- | :---: |
+| **FC-1** | `audit.ts` 实测 `verify/ownership*` 0 运行期转发壳、`DUPLICATES=0`；`ownership_checker.ts:17` 仅保留 5 个既有纯 `export type` | ✅ |
+| **FC-2** | `audit.ts` 实测 `verify/ownership*` 0 值循环、0 类型循环、`upward=0`；全仓值循环维持 2 处 | ✅ |
+| **FC-3** | `audit.ts` 实测 `OwnershipCtx` 28 叶字段（`erasing`/`contractAccum`/`resolveCoreExprTy`/`flow`/`stmtHookMarks` 均消除或私有）、`ctx.fn` 8 字段仅 `flow.ts` 单写（类型级 `Readonly<OwnershipFnCtx>` 锁死）、`callReserve` 仅 `freeze.ts:17-24` 读写、`evalExpr` 17 处仅作形参透传 | ✅ |
+| **FC-4** | `compiler/tests/sema/run_tests.ts:1246-1285` 扫描 27 字段（`>= 27`、`unclassified=[]`、`stale=[]`），M4 撤回变异精准变红；`flow.ts:401-435` `loopRollbackPoint` 成对回滚 10 字段 + `skipRollback` | ✅ |
+| **FC-5** | `state_guard.ts` 实测 `src` 9/9（复位 6、豁免 3），`borrow_cfg/build.ts` 与 `verify/ownership*` 均 0 模块级可变状态；M3 撤回变异精准变红 | ✅ |
+| **FC-6** | `context.ts`（`tyOf`/`effTyOf`/`resolveCoreExprTy`/`expandAliasOf`）与 `tests/sema/type_tests.ts:97` 全部显式传入 `model.typeEnv` / `typeAliases`；`jrt_tests.ts` Arena R3 一致性 `265 / 18` 与基线一致 | ✅ |
+| **FC-7** | 9 种 `BcStmt` 与 20 种 `BcExpr` 全量搬迁，`switch (*.kind)` `W = 14` 守恒；9 处 `withCallReserve` 与 `call.ts:509` `pushedTempRecvLock` 弹栈顺序原样保持 | ✅ |
+| **FC-8** | `impact_scan` 四类全 `0`、`E16x` 5 遍 0 差异、`skip_gate --census` 完全一致、`E38` 5/5 在阈值内 | ✅ |
+| **FC-9** | `patch_census.py:32` 已加 `"verify/ownership"`；`lower_import_guard.ts:93,356,652`（40/40）、`jrt_tests.ts:1984`、`tools/tests/ref0_guards_test.ts:136-162`（27/27）同步覆盖 | ✅ |
+| **FC-10** | `git diff --name-only develop...23cb7b69` 实测 **0 个文件**命中 `compiler/src/sema/`、`verify/decl_check/`、`backend/`、`compiler/runtime/`、`library/`、`runtime/`、`docs/ledger/` | ✅ |
+
+### 10.6 修法性质、台账与交接
+
+- **修法性质汇总**：纯结构重构 **根本解决 2 项**（`verify/ownership/` 7 层无环 DAG 拆解与读写矩阵收窄 + `verify/borrow_cfg/build.ts` 7 全局变量收敛为 `BorrowCfgBuildCtx`）；补丁 0 项；临时措施 0 项（无新登记、无待退役）。
+- **台账与提案**：无需更新台账（本单为纯结构重构，交接单未点名任何 `D/T/G` 台账编号，且 `docs/ledger/` 属并行禁区）；无落地提案。
+- **没做 / 交接**：交接单全部 7 项完成标准与第 0 步核对补充全部 10 条均已落实，无遗留项；提交态自检全部通过，交 `claude-acceptance` 独立验收。
+
