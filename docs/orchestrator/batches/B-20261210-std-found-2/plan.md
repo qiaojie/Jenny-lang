@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
 | T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
@@ -23,7 +23,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
-| P02 | T-20261210-std-found-2a-generics-invariant | 完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-：本单交接单第 2 项（D416）要求“ | 中 | 待处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
+| P02 | T-20261210-std-found-2a-generics-invariant | 完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-：本单交接单第 2 项（D416）要求“ | 中 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261210-std-found-2a-generics-invariant | 规范裁定：完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact- | 待拍板 | — | [decisions/T-20261210-std-found-2a-generics-invariant_Q1.md](decisions/T-20261210-std-found-2a-generics-invariant_Q1.md) |
+| Q01 | T-20261210-std-found-2a-generics-invariant | 规范裁定：完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact- | 已拍板 | 选 A：按推荐 | [decisions/T-20261210-std-found-2a-generics-invariant_Q1.md](decisions/T-20261210-std-found-2a-generics-invariant_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -70,6 +70,12 @@
 - **做了什么**：我已完成这 8 项编译器清障的全面摸底，把每一项的精确根因、改造方案和防线清单写进了第 0 步设计卡，顺带还查出 C99 侧目前漏了公开方法出入口的不变式检查，可以同单补齐对齐双后端。停下来请你拍板是因为发现了一处前后两张单子的规则打架：本单要求运行蓝图测试时只跑当前模块自己的用例，但前两天刚合入的 C99 单子为了对齐旧行为，反过来把 C99 改成了连带运行所有被导入依赖的用例并锁进了回归门禁；实测混跑依赖用例还会导致导入标准库时把库里私有的测试辅助函数编崩。建议按选项 A 把两个后端统一改成默认只跑入口模块自己的测试、同时保留全依赖开关，拍板后我就立刻更新设计卡进入核对与编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m16s · 测试耗时 0s · Token 998.9k（in 908.7k / out 90.2k / think 54.6k / cache 16.26M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-10 15:39:30 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261210-std-found-2/decisions/T-20261210-std-found-2a-generics-invariant_Q1.md](decisions/T-20261210-std-found-2a-generics-invariant_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -77,7 +83,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-2a-generics-invariant · Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）
 
-- **结论**：当前等待你拍板（规范裁定：完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 16m16s（Agent 16m16s + 测试 0s）
 - **累计 Token 与费用**：agy 998.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [详细流水](runs/T-20261210-std-found-2a-generics-invariant.md)

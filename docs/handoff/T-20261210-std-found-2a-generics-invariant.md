@@ -63,3 +63,12 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261210-std-found-2/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 5 刀覆盖不同核心项：`D414`/`T21`、`D418` `invariant`、`D421` 标量投影、`D440` 返回定型、`D441` C99 `T.BITS`）全部精准变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-）
+
+- **选择：** A（（推荐）jrt 与 C99 双端统一默认仅收集入口模块自身蓝图测试（entryOnly=true），保留全依赖可选开关）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-10 15:39:30 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261210-std-found-2/decisions/T-20261210-std-found-2a-generics-invariant_Q1.md`
