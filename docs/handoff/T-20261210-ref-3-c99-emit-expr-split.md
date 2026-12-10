@@ -49,3 +49,16 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261210-ref-c99-lower/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 3 刀）：① 在 `emit_coerce.ts` 破坏一处转换路径 → `E49`/`E50` 精准变红；② 在 `emit_call.ts` 或 `emit_agg.ts` 破坏一处发射路径 → `E49`/`E50` 精准变红；③ 在 `backend/c99/` 临时新增一条反向循环或 `verify/` 导入 → AST 环检测 / `E43` 守卫精准变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【签名纠正·必改】context.ts 里的 C99EmitOps 回调签名必须和现行函数逐字一致，不能按设计卡 §4.2 写：① emitExpr 应为 (ctx, e, expectedTy?, allowReemitExternal?, discardResult?, arenaChainForceTemp?, suppressToDyn?) => EmittedVal，共 7 个参数（现有调用点用到第 6、7 个参数，例如 emitFieldExpr 原 :2188、emitIndexExpr 原 :2551、emitBinaryExpr 原 :1618、emitPropagateExpr 原 :3025）；② emitExprWithArenaParent 应为 (ctx, e, parent: ArenaGetParent, expectedTy?, arenaForceTempGuard?) => { readonly val: EmittedVal; readonly arenaRole: ArenaGetRole | null; readonly arenaInPlace: boolean }。ArenaGetParent、ArenaGetRole 用 import type 从 core/arena_access.ts 引入（不引入任何其他 c99/*.ts，保持 context.ts 位于 L1）。emitIdentExpr、emitBlock、emitDivergeJump、emitClosureBodyDef 四个签名与现行代码一致。实现侧保留原有默认参数值。
+- 【确认项 1 答复·放行】同意采用“emit_common.ts 下沉 + C99EmitOps 只读回调表”组合破环方案。验收线用 TS AST 逐函数调用图独立复核：按 §4.3 归属，emit_expr、emit_stmt、emit_domains 三个文件的 145 个顶层声明全覆盖、无重复、无遗漏；所有上行边恰为 6 个回调（common→emitExpr 1 处、coerce→emitExpr 3 处、call→emitExpr/emitExprWithArenaParent/emitIdentExpr 6 处与 emitClosureBodyDef 1 处、agg→emitExpr 7 处、expr→emitBlock/emitDivergeJump 4 处），没有其他上行边，emit_domains 只剩到 emit_common 的下行边。回调表只存一次性绑定的不可变函数引用，不属于平行状态表。
+- 【确认项 2 答复·放行】同意 emit_call（L8）在 emit_agg（L9）之下，emitEnumTupleConstruct、emitErrorTupleConstruct 留在 emit_call；emitPropagateExpr、emitCatchExpr、makeDomainExprBridge 留在 emit_expr（复核确认 makeDomainExprBridge 的 6 个调用点都在 emit_expr 自身的函数里）。
+- 【确认项 3 答复·放行】同意删除 emit_expr.ts:165 的 export type { EmittedVal } 转发壳（全仓唯一消费方是 emit_stmt.ts:89，改为直接从 context.ts 导入）；context.ts:197 的 cConstPtr 导出和 index.ts 的对外导出原样保留。
+- 【确认项 4 答复·放行】同意在 docs/tests/2026-12-10_ref3_c99_audit/audit.ts 落盘只读审计脚本（不在并行禁区内）。脚本须同时硬断言两件事：全仓 compiler/src 值循环 SCC 恰为 1（只剩 verify/decl_check/{call_sig,synth}.ts）；backend/c99 的值导入图与含 import type 的全导入图均为 0 SCC。
+- 【告知项 3 答复】findMonoMethod 虽无调用方，本单按纯结构重构原样迁入 emit_call.ts，不删除。
+- 【体量兜底】emit_call.ts 函数体实测约 1,400 行（含注释），emit_expr.ts 约 1,353 行，加导入头后余量有限。若提交态任一目标文件超过 1,600 行，只允许在现有层序里做“下沉”调整（把被多层使用的纯辅助函数移到更低层），不得新增 C99EmitOps 回调，也不得引入上行静态导入；调整须回填 §4.3 归属表。
+- 【撤回变异补充】刀 4（EMIT_OPS_UNBOUND）只在 /tmp 副本中用临时脚本验证即可，不新增入库单测文件，以免扩大范围。若要入库，只能放 compiler/tests/c99/ 下的现有测试文件，并在日志里登记。
