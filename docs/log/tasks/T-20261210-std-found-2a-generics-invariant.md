@@ -3,8 +3,8 @@
 - **任务 ID**：`T-20261210-std-found-2a-generics-invariant`
 - **交接单**：[`docs/handoff/T-20261210-std-found-2a-generics-invariant.md`](../../handoff/T-20261210-std-found-2a-generics-invariant.md)
 - **工作分支**：`orch/T-20261210-std-found-2a-generics-invariant`
-- **基准 `HEAD`**：`6a239535`（对照基准 `develop`）
-- **当前阶段**：第 0 步（结构设计卡落盘；因存在 1 项跨单契约冲突挂起 `NEED_HUMAN` 待裁定）
+- **基准 `HEAD`**：`6a239535`（对照基准 `develop`；Q1 拍板提交 `724d0eb8`）
+- **当前阶段**：第 0 步（结构设计卡定稿，已合入用户决策 `Q1 = A`，待 `claude-acceptance` 独立核对）
 - **实施方**：`agy-code`
 
 ---
@@ -16,7 +16,7 @@
 | 项 | 台账 | 基线实测输出（`6a239535`） | 精确根因（`文件:行号`） | 根本修法与修法性质 |
 | :-: | :--- | :--- | :--- | :--- |
 | 1 | **`D415`** | `import std.cmp; std.cmp.min(10, 20)`：`check` 0 诊断；`jrt` 报 `unrunnable: 泛型函数 min 缺检查器实例化注解` | `resolver.ts:622` 已在多段 `FieldExpr` 成员节点 `c` 写 `c.declKey = "std::std.cmp:min"`，`call_sig.ts:340` 已在 `CallExpr` `e` 写 `e.inst.call`；但 `gen.ts:5872` `staticOwnerOf(c.target)` 对 `std.cmp` 返回 `null`（且 `gen.ts:5984` 仅允许单段 `identOwner && importAliases.has(rawOwner)`），导致掉进 `gen.ts:6192` 函数值路径 `staticPath(c)`，把 **`c`（`FieldExpr`）** 错传给 `genericFnLead(f, tps, c, st)` 而非 **`e`（`CallExpr`）** | **根本**：在 `gen.ts` `call(e)` 中统一对 `c.kind === "FieldExpr" && c.declKey !== undefined` 先查 `this.fns.get(unameOfKey(c.declKey))` 直走 `emitGenericFnCall(f, e, st, want)`（任意段数模块路径一次覆盖），同步处理多段未装载外部模块路径 `rt.extern`；移除 `gen.ts:5829` 对 `std::std.mem:${name}` 的硬编码特判，仅保留官方 `STD_PKG_ID` 内部 `__jn_mem_*` 原语与无包单文件内联测试（`c.declKey === undefined` 且 `this.fns` 无该声明）的兼容入口 |
-| 2 | **`D416`** | `.jni` `jenny_decl` 含 `import std.cmp` 且 `jenny_test` 含 `struct Aux { k: i64 }` + `cmp.Reverse<i64>` + `cmp.min(1, 2)`：`check` 0 诊断；`jrt` 报 `13 项，通过 12，未通过 1（unrunnable 1）`（`未知的记录变体 cmp.Reverse` / `缺检查器实例化注解`）且混跑 `std.cmp` 12 条测试；C99 `jenny test` 报 `[C_COMPILE_FAILED]: undeclared function 'jn_fn_cmp_mod10_...'` | ① `resolve/stamp_package.ts:111-114` `isBlueprintTestSeg` 靠启发式 `m.items.every(it => it.kind === "BlueprintTestBlock" \|\| it.kind === "BlueprintAssert")` 猜测 `jenny_test` 段，一旦出现辅助 `struct`/`enum`/`fn`/`impl` 立即误判为 `false`，使 `pair = []`，`jenny_test` 丢失同文件 `jenny_decl` 的全部 `import` 与声明；② `gen.ts:590,811` 在 `pkg === null` 时无 `module` 头测试段盲取 `inputs[0]` 的 `modHead` 而非同物理文件 `jenny_decl` 的 `modKey`；③ `gen.ts:681` 收集 `inputs` 全量测试块（含被导入依赖包）——**该项与 `C99-P1b` `P2-B` 存在跨单口径冲突，见 `## 待用户裁定项`** | **根本**：`stampInputs(files, pkg, testSegs?)` 接收由 `gen.ts` 按 `inp.fenceKind === "jenny_test"` 精确构造的 `ReadonlySet<ModuleFile>`（零启发式猜测），并让无 `module` 头测试段按同物理文件 `jenny_decl` 继承 `modKey`；测试收集默认口径待用户裁定后双端统一 |
+| 2 | **`D416`** | `.jni` `jenny_decl` 含 `import std.cmp` 且 `jenny_test` 含 `struct Aux { k: i64 }` + `cmp.Reverse<i64>` + `cmp.min(1, 2)`：`check` 0 诊断；`jrt` 报 `13 项，通过 12，未通过 1（unrunnable 1）`（`未知的记录变体 cmp.Reverse` / `缺检查器实例化注解`）且混跑 `std.cmp` 12 条测试；C99 `jenny test` 报 `[C_COMPILE_FAILED]: undeclared function 'jn_fn_cmp_mod10_...'` | ① `resolve/stamp_package.ts:111-114` `isBlueprintTestSeg` 靠启发式 `m.items.every(it => it.kind === "BlueprintTestBlock" \|\| it.kind === "BlueprintAssert")` 猜测 `jenny_test` 段，一旦出现辅助 `struct`/`enum`/`fn`/`impl` 立即误判为 `false`，使 `pair = []`，`jenny_test` 丢失同文件 `jenny_decl` 的全部 `import` 与声明；② `gen.ts:590,811` 在 `pkg === null` 时无 `module` 头测试段盲取 `inputs[0]` 的 `modHead` 而非同物理文件 `jenny_decl` 的 `modKey`；③ `gen.ts:681` 与 `c99/{context,emit_stmt}.ts` 默认收集全依赖测试块（用户决策 **`Q1 = A`** 已拍板双端统一默认 `entryOnly = true`） | **根本**：① `stampInputs(files, pkg, testSegs?)` 接收由 `gen.ts` 按 `inp.fenceKind === "jenny_test"` 精确构造的 `ReadonlySet<ModuleFile>`（零启发式猜测），并让无 `module` 头测试段按同物理文件 `jenny_decl` 继承 `modKey`；② 按用户决策 **`Q1 = A`**（[`T-20261210-std-found-2a-generics-invariant_Q1.md`](../../orchestrator/batches/B-20261210-std-found-2/decisions/T-20261210-std-found-2a-generics-invariant_Q1.md)），`jrt`（`GenOptions.testEntryOnly`）与 `C99`（`C99EntryMode.entryOnly`）双端统一默认 **`true`**（仅收集入口模块自身的 `BlueprintTestBlock` / `BlueprintAssert`），保留显式 `false` 全依赖开关（按 AST 对象身份去重），同步更新 `p1b_codegen_tests.ts:850-914` |
 | 3 | **`D417`** | `pub type MyWrap<T> = Wrap<T>; val w: MyWrap<i64> = MyWrap.default()`：`check` 报 `E0348: 关联调用宿主：类型在本位置推不出` | ① `verify/decl_check/context.ts:573-580` `resolveNominalHost` 写死 `al.typeParams.length === 0`，遇到泛型类型别名原样返回 `"MyWrap"`，在 `member_access.ts:106` 落入 `unresolvedHost` 报 `E0348`；② `backend/js/gen.ts:1362-1375` `resolveOwnerName`（及 `lower/gc_guards.ts:253` `resolveOwnerNameInCtx`）只查非泛型 `this.typeAliases`，不查 `this.rawTypeAliases`；③ `sema/type_subst.ts:1076` `resolveStaticTypePathHead` 在部分特化别名（`probeAlias.typeParams.length !== implArgs.length`，如 `type IntPair<T> = Pair<i64, T>`）下实参对齐错位 | **根本**：① `context.ts:resolveNominalHost` 对所有单目标值类型别名（排除 `typeSets` / `boundAliases`，带 `seen` 防环）循环展开至目标名义类型，并在 `call_sig.ts` 保留部分特化别名的固定类型实参约束；② `gen.ts:resolveOwnerName` 与 `gc_guards.ts:resolveOwnerNameInCtx` 同步支持经 `rawTypeAliases` 展开泛型值类型别名；③ `sema/type_subst.ts:resolveStaticTypePathHead` 补齐部分特化别名的实参对齐 |
 | 4 | **`D418`** | `struct Pos { pub x: i64; invariant self.x > 0 }`：`Pos { x: -1 }` 在 `jrt` 判 `pass`、C99 报 `CONTRACT_VIOLATION`；`pub fn corrupt(mut self)` 将 `self.x = -5` 在 `jrt` 与 C99 均返回 `-5`（未拦截） | `backend/js/` 对 `InvariantClause`/`InvariantBlock` 零命中；且 `gen.ts:818` 配对收集 `.jni`/`.jn` 时后读入的 `.jn` 重述 `StructDecl` 若省略 `invariant` 会覆盖 `.jni` 的 `invariant`；另 `c99/emit_stmt.ts` 虽在构造点（`emit_expr.ts:3591`）织入了 `invariant`，但未在 `pub fn` 实例方法入口/出口织入（连带修复，见 §3） | **根本**：① `gen.ts:collect()` 合并保留 `.jni` `StructDecl` 的 `InvariantClause`/`InvariantBlock`（同核查 `c99/context.ts`）；② `gen.ts` 为每个带 `invariant` 的 `StructDecl` 生成唯一辅助函数 `INV_<struct>(...__td, ...__ts, $self)`，在 `construct(e)` 完成点（已入 `rt.tmp` 托管保零泄漏）与所有非 `drop` 钩子的 `pub fn` 实例方法入口及正常/`raise` 出口（`own self` 仅入口）调用，违例抛 `J.Fault("CONTRACT_VIOLATION", ...)`；③ 连带在 `c99/emit_stmt.ts` 同步为非 `drop` 钩子 `pub fn` 实例方法入口/出口织入 `invariant`（与 `jrt` 1:1 对齐 `R05 §2.2`） |
 | 5a | **`D421`** | `impl HasU for i64 { type Unsigned = u64 }`; `fn f<T: SignedInt + HasU>(a: T) -> T.Unsigned { return id_u(a.to_u()) }`：`check` 0 诊断；`jrt` 报 `unrunnable: 字典名 Unsigned 不在候选 [u16, u32, u64, u8] 中`；C99 报 `[ASSOC_PROJ_UNRESOLVED] 单态化实参残留未归约关联类型投影 i64.Unsigned` | ① **中立层 `sema/type_subst.ts:93-98, 121`**：`isConcreteAssocProj` 要求 `t.declKey !== undefined`，原语/内建宿主（`i8..i64`/`u8..u64`/`isize`/`usize`/`f32`/`f64`/`bool`/`char`/`str`/`String`/`Vec` 等）无 `declKey`，导致 `i64.Unsigned` 被误判为抽象投影而不归约；`sema/type_names.ts:49` `nomName` 对无 `declKey` 的 `i64.Unsigned` 取末段 `"Unsigned"`；`tryResolveConcreteAssocProj` 未对 `isize`/`usize` 按 `targetPtrBytes` 归一查找桶；② **`backend/js/gen.ts:5540` `dictCode`**：对抽象关联投影 `T.Unsigned` 未从运行期类型字典解引，直接发 `rt.dictOfType("Unsigned")` | **根本**：① 中立层 `sema/type_subst.ts` 扩展 `isConcreteAssocProj` / `concreteAssocProjDeclSegs` / `replaceProjHead` / `tryResolveConcreteAssocProj` 覆盖原语与内建具体宿主（含 32/64 位 `isize`/`usize` 桶归一），并同步修正 `sema/type_names.ts:nomName` 与全仓 `isConcreteAssocProj` 消费点对 `declSegs` 的读取；② `gen.ts` `emitImpl` 为每个 `AssocTypeBinding` 发射 `rt.defineAssoc(...)`，`dictCode` 对 `T.Assoc`（含多跳 `T.A.B`）发射 `rt.dictOfAssoc(__td<i>, "Assoc", traitKey, st)`，经 `jrt.ts` 解引真实运行期 `TypeDict`（`name: "u64"`）供 `tsIndexArg` 与 `sizeof`/`typeid` 消费；③ `mono.ts` 自动复用扩展后的 `reduceTypeWithAssoc` 将 `i64.Unsigned` 彻底归约为 `u64` |
@@ -66,6 +66,14 @@
    - `compiler/src/backend/c99/emit_expr.ts`：**改**（L2104, 4277 传 `(t) => ctx.substType(t)` 给 `resolveStaticTypePathHead`）
    - `compiler/src/backend/c99/emit_pat.ts`：**不改**（L148 仅用于错误变体模式，不涉类型形参静态常量/关联调用）
    - `compiler/src/backend/js/run.ts`：**不改**（仅注释引用 `stampInputs`）
+5. **`BlueprintTestBlock` / `entryOnly` 测试收集口径扫描（按用户决策 `Q1 = A`）**（`cd compiler && grep -rn "entryOnly\|entryBlueprintFiles" src/ tests/`）：
+   - `compiler/src/backend/js/gen.ts`：**改**（`GenOptions` 新增 `testEntryOnly?: boolean`，默认 `true`，仅收集入口模块自身 `BlueprintTestBlock`/`BlueprintAssert`；`testEntryOnly === false` 收集全部并按 AST 身份去重）
+   - `compiler/src/backend/c99/types.ts`：**改**（更新 `C99EntryMode` `entryOnly` 注释为默认 `true`）
+   - `compiler/src/backend/c99/context.ts`：**改**（L865 改为 `this.entryMode.entryOnly !== false` 走 `entryBlueprintFiles ?? blueprintFiles ?? []`）
+   - `compiler/src/backend/c99/emit_stmt.ts`：**改**（L2826 改为 `ctx.entryMode.entryOnly !== false` 走 `entryBlueprintFiles ?? blueprintFiles ?? []`）
+   - `compiler/src/backend/c99/index.ts`：**改**（L135 `runC99BlueprintTests` 支持透传可选 `entryOnly?: boolean`，默认 `true`）
+   - `compiler/src/check_file.ts` / `compiler/src/jenny_cli.ts` / `compiler/tools/c99_diff.ts`：**不改**（`check_file.ts:622` 已精确区分 `entryBlueprintFiles`；`jenny_cli.ts` 与 `c99_diff.ts` 均以入口文件为第 0 输入，双端默认 `entryOnly = true` 后天然 1:1 对齐）
+   - `compiler/tests/c99/p1b_codegen_tests.ts`：**改**（L850-914 默认对拍改为 1 条，显式 `entryOnly: false` 保留全依赖 2 条与菱形去重 3 条回归锁）
 
 ### 2.2 零平行状态表与 `E37` / `E43` 守卫证明
 
@@ -86,7 +94,7 @@
 
 1. **主线 8 项**（见 §1 矩阵）：
    - `D415`：多段模块路径泛型函数调用与移除 `gen.ts` `std::std.mem` 局部特判；
-   - `D416`：`.jni` `jenny_test` 含辅助 `struct`/`enum`/`fn`/`impl` 时的模块导入上下文合并 +（按用户裁定口径落地的）测试收集口径；
+   - `D416`：`.jni` `jenny_test` 含辅助 `struct`/`enum`/`fn`/`impl` 时的模块导入上下文合并 + 按用户决策 **`Q1 = A`** 将 `jrt`（`GenOptions.testEntryOnly`）与 `C99`（`C99EntryMode.entryOnly`）双端默认统一为仅收集入口模块自身蓝图测试（默认 `true`，保留显式 `false` 全依赖开关与 AST 身份去重）；
    - `D417`：泛型类型别名作路径头调用关联函数（`verify` + `jrt` + `mono`/`C99` 三端闭环）；
    - `D418`：`jrt` 结构体构造完成点与 `pub fn` 实例方法入口/出口 `invariant` 运行期断言织入；
    - `D421` + `D414` + 退役 `T21`：中立层 `sema/type_subst.ts` 扩展原语/内建宿主关联类型投影归约（含 32/64 位 `isize`/`usize`）、`decl_index.ts` 与 `gen.ts` 接入归约器、`gen.ts`/`jrt.ts` 补齐运行期 `T.Assoc` 字典解引 `rt.dictOfAssoc`、删除 `sema/type_id.ts:676` `// TEMP(T21)`；
@@ -101,6 +109,7 @@
      - *边界可控*：零前端诊断变化（`impact-predict` 为空），避免仅在 `jrt` 织入 `pub fn` `invariant` 而在 C99 漏织反而制造新双后端分叉。
 3. **测试与台账收口**：
    - 更新 `compiler/tests/c99/p1a_lower_tests.ts:304-410` 三条 `Holder.Item` 探针为三端放行并断言 `sizeof=1`/`alignof=1`/`typeid==typeid<u8>()`；
+   - 按 `Q1 = A` 更新 `compiler/tests/c99/p1b_codegen_tests.ts:850-914`（默认双端对拍 1 条，显式 `entryOnly: false` 保留全依赖 2 条与菱形去重 3 条锁；不动既有语料文件 `E0339-P54/case.jn`，保证 `impact_scan` 零改动文件）；
    - 为 8 项分别补齐正反例语料（`spec_corpus`）与双后端（`jrt` + `C99` 64/32 位）常驻回归锁（纳入 `E9`/`E16`/`E49`/`E50`）；
    - 更新 `docs/ledger/compiler.md` 中 `D414`～`D418`、`D421`、`D440`～`D442` 为 `→ **已修，待独立验收**`，`T21` 为 `→ **已退役，待独立验收**`。
 
@@ -132,6 +141,7 @@
 | **FC-12** | `D440` | `backend/js/gen.ts#exprTypeSetParam`（覆盖 `ValStmt`、`VarStmt`、`UnaryExpr`、`BinaryExpr`、`CallExpr` 接收者、`IfExpr`、`MatchExpr`、`FieldExpr`） | 优先读取前端 `e.ty` 并经 `bareTypeSetParam(e.ty)` 判定，非 `T` 返回类型一律返回 `null`；无 `e.ty` 回退分支严禁对未知/非 `Self` 返回方法盲返接收者类型集形参 |
 | **FC-13** | `D441` | `backend/c99/emit_expr.ts#emitFieldExpr`（L2104）与 `mono.ts`（L1522, 1542） | 静态类型路径头必经 `ctx.substType` / `subTy` 代换后再查 `tryEmitScalarAssocConst`（按 `ctx.ptrBytes` 区分 32/64 位 `isize`/`usize` 的 `BITS`/`MIN`/`MAX`）与关联常量表；代换后确为已知类型名但成员不存在时触发既有 `STATIC_MEMBER_UNRESOLVED` 失败关闭，绝不掉入 `emitIdentExpr` |
 | **FC-14** | `D442` | `verify/decl_check/{member_access,call_sig}.ts`、`backend/js/gen.ts#call`、`backend/lower/mono.ts`、`backend/c99/emit_expr.ts`（类型集静态调用 `T.default()`） | 要求候选集非空且**每一个**候选均满足 `satisfiesTrait(dc, cand, "Default", ...)`，任一候选不满足（如 `<T: i64 \| NoDef>`、`<T: i64 \| heap i64>`）仍静态报 `E0339`；禁止为未实现 `Default` 的类型集放行 |
+| **FC-15** | `D416`/`Q1=A` | `backend/js/gen.ts#generate`（L681）+ `backend/c99/{context,emit_stmt,index}.ts`（`BlueprintTestBlock`/`BlueprintAssert` 收集） | 双端默认 `entryOnly = true` 仅收集入口模块自身测试块，绝不混跑依赖包测试（彻底消除下游导入 `std.cmp` 等含私有测试辅助函数模块时的 C99 编译失败）；显式 `entryOnly: false` 时双端均按 AST 对象身份去重防菱形重复执行 |
 
 ---
 
@@ -140,7 +150,7 @@
 ### 5.1 常驻正反例与双后端对拍维度
 
 1. **`D415`**：多段模块路径 `std.cmp.min(10, 20)`、`std.cmp.min_by`、自建两段/三段包 `foo.bar.id(42)`（无约束 + Trait 约束 + 类型集约束）、多段模块泛型函数作值 `val g: fn(i64, i64) -> i64 = std.cmp.min`、管道 `10 |> std.cmp.min(20)`、`std.mem.swap`/`replace`/`take` 经多段与短路径在 `jrt` + C99 64/32 位全绿。
-2. **`D416`**：`.jni` `jenny_decl` 含 `import std.cmp`（及自建跨包模块）、`jenny_test` 含辅助 `struct`/`enum`/`impl`/`fn` + `cmp.Reverse<i64>` + `cmp.min(1, 2)`；成对同构探针（有辅助 `struct` vs 无辅助 `struct`）；以及按用户裁定口径锁定的测试收集条数断言。
+2. **`D416`**：`.jni` `jenny_decl` 含 `import std.cmp`（及自建跨包模块）、`jenny_test` 含辅助 `struct`/`enum`/`impl`/`fn` + `cmp.Reverse<i64>` + `cmp.min(1, 2)`；成对同构探针（有辅助 `struct` vs 无辅助 `struct`）；按 `Q1 = A` 锁定双端默认仅跑入口模块自身测试（`d416.jni` 双端均跑 1 条且通过，`E0339-P54` 双端默认 1 条、`entryOnly: false` 2 条、菱形去重 3 条）。
 3. **`D417`**：泛型别名 `pub type Rev<T> = Reverse<T>`、`pub type R2<T> = Rev<T>`（多级别名）、部分特化别名 `pub type IntPair<T> = Pair<i64, T>`、内建泛型别名 `pub type MyVec<T> = Vec<T>` 调用 `Rev.default()` / `MyVec.new()` / 固有泛型关联函数；反例：类型集/约束别名作宿主仍报 `E0343`，实参推不出仍报 `E0345`。
 4. **`D418`**：`H08`（泛型类型集 `struct W<T: A \| B> { v: T; invariant need(self.v) }`）与 `H08b`（普通结构体构造违例）、`InvariantBlock` 多子句合取、`new heap`/`new gc` 构造违例（断言 0 泄漏）、`.jni` 声明 `invariant` + `.jn` 省略重述的配对继承、`pub fn(mut self)` 出口破坏 `invariant`、`pub fn(own self)` 合法消费不误报、`drop(own self)` 不误触，全部在 `jrt` 与 C99 1:1 对拍。
 5. **`D421` + `D414`/`T21`**：
@@ -183,15 +193,10 @@
 
 ## 待用户裁定项
 
-1. **`D416` 子项 2（`jenny run <entry.jni>` / `jenny test` 蓝图测试默认收集口径）与已合入 `C99-P1b` `P2-B` 存在直接冲突，请拍板统一口径**：
-   - **冲突事实（精确到提交、文件与实测）**：
-     - 本单交接单 `T-20261210-std-found-2a-generics-invariant.md` 第 2 项要求：“同步确保 `jenny run <entry.jni>` 在 `jrt` 侧仅收集入口模块自身的 `BlueprintTestBlock`，不混跑被导入依赖包的测试块。”（源自 2026-12-08 `2026-12-08_std_pilot_problem_and_production_gap_analysis.md:46`，当时 `C99-2b` 默认仅跑入口测试）。
-     - 但随后 2026-12-09 合入的 `C99-P1b`（`9dfece67`）将 C99 `tests` 模式默认口径反过来改为“全依赖 `blueprintFiles`（按 AST 对象身份去重）”以对齐当时 `jrt`（保留 `entryOnly: true` 作可选隔离），并在 **`compiler/tests/c99/p1b_codegen_tests.ts:850-914`（`P2B_E0339-P54_blueprint_tests_parity_and_dedup`）** 锁死了三条硬断言：① `E0339-P54/case.jn`（导入 `std.mem`）默认跑 **2 条**；② `jenny test E0339-P54/case.jn --backend=js` 与 `--backend=c99` 测试名列表完全一致（且 `jenny_cli.ts:1030` `cmdTest --backend=js` 直接透传调用 `cmdRun`）；③ 菱形重复导入默认跑 **3 条**。同时 **`compiler/tools/c99_diff.ts:2106`** 硬断言 `c99Res.passed === jrtPass`。
-     - **实测补证**：在 `6a239535` 上对导入 `std.cmp` 的下游 `.jni` 跑 `jenny test d416.jni --backend=c99` 时，因为默认收集了 `std/cmp/mod.jni` 的 `jenny_test` 块，而该测试块内部含私有辅助函数 `mod10`（未导出至 `std.cmp` 头文件），C99 编译当场失败报 `[C_COMPILE_FAILED]: call to undeclared function 'jn_fn_cmp_mod10_edcf3c807aacee9b'`。
-     - 若仅改 `jrt` 侧 `jenny run` 为仅入口收集而不动 C99，将必然击穿 `E49`（`p1b_codegen_tests.ts:880`）与 `E50`（`c99_diff.ts:2106`）。
-   - **可选方案**：
-     - **选项 A（推荐）：双端（`jrt` + `C99`）统一默认 `entryOnly = true`（`jenny run <entry.jni>` 与 `jenny test <entry.jni>` 默认只运行入口模块自身的 `BlueprintTestBlock`/`BlueprintAssert`），保留可选 `allDeps` / `entryOnly: false` 开关**。同步更新 `p1b_codegen_tests.ts:850-914`（默认双端对拍 1 条；显式 `entryOnly: false` 保留全依赖 2 条与菱形去重 3 条回归锁）、`c99_diff.ts:2076`（双端均按入口文件隔离）与 `E0339-P54/case.jn:2` 注释。同时天然根除“下游 `.jni` 导入含私有测试辅助函数的库（如 `std.cmp`）在 C99 测试编不过”的架构缺陷。
-     - **选项 B：维持 `C99-P1b` `P2-B` 已落地的全依赖默认口径，本单缩小范围仅修 `D416` 的 `jenny_test` 辅助 `struct` 导入作用域缺陷（并在 `jrt` 新增可选 `entryOnly` 开关镜像 C99），不改 `jenny run` 默认收集行为**（注：需另登记 C99 下游导入 `std.cmp` 时 `jenny_test` 私有辅助函数未声明编译失败为新台账）。
+无。
+
+> **已拍板裁定记录（2026-12-10，决策单 [`T-20261210-std-found-2a-generics-invariant_Q1.md`](../../orchestrator/batches/B-20261210-std-found-2/decisions/T-20261210-std-found-2a-generics-invariant_Q1.md)，提交 `724d0eb8`）**：
+> - **`Q1`（`D416` `jenny run`/`jenny test` 蓝图测试默认收集口径）→ 选 A**：`jrt`（`GenOptions.testEntryOnly`）与 `C99`（`C99EntryMode.entryOnly`）双端统一默认 **`true`**（仅收集入口模块自身的 `BlueprintTestBlock` / `BlueprintAssert`），保留全依赖可选开关（`false`，按 AST 身份去重），并同步更新 `p1b_codegen_tests.ts:850-914` 默认断言为 1 条（显式 `entryOnly: false` 保留 2 条与菱形 3 条回归锁）。
 
 ---
 
@@ -208,11 +213,11 @@
 
 ## 需留意事项（告知）
 
-1. **实测新暴露的下游 `.jni` 导入 `std.cmp` 时 C99 `jenny test` 编译失败**：在基线 `6a239535` 复现 `D416` 时发现，因当前默认收集全依赖 `jenny_test`，下游 `.jni` 导入 `std.cmp` 并运行 `jenny test --backend=c99` 会尝试编译 `std/cmp/mod.jni` 的 `jenny_test` 块，而其私有辅助函数 `mod10` 未导出导致 `[C_COMPILE_FAILED]: undeclared function 'jn_fn_cmp_mod10_...'`；若待裁定项选择选项 A（默认 `entryOnly = true`），该问题在默认测试路径下自然消除；若选择选项 B，后续需单独登记 C99 跨模块依赖 `jenny_test` 私有辅助函数导出缺陷。
-2. **`D418` 在 C99 侧的基线现状**：基线 C99 仅在结构体构造点（`c99/emit_expr.ts:3591`）织入了 `invariant`，未在 `pub fn` 实例方法入口/出口织入（`6a239535` 实测 `pub fn corrupt(mut self)` 违例返回 `-5`）；本单已按 `implementation_sop.md §4.3` 纳入连带修复以保证 `jrt ↔ C99` 1:1 对齐。
+1. **业务裁定补记（`Q1 = A`，`724d0eb8`）**：经用户拍板，`jenny run <entry.jni>` 与 `jenny test <entry.jni>` 在 `jrt` 与 `C99` 双端统一默认切换为仅收集入口模块自身的 `BlueprintTestBlock`/`BlueprintAssert`（`entryOnly = true`），保留显式 `entryOnly: false`（`jrt` 侧 `testEntryOnly: false`）全依赖模式及 AST 对象身份去重，同步更新 `p1b_codegen_tests.ts:850-914` 默认断言为 1 条；该切换同时在默认测试路径下自然消除下游 `.jni` 导入 `std.cmp` 时混编其 `jenny_test` 私有辅助函数 `mod10` 导致的 C99 编译失败。
+2. **`D418` 连带补齐 C99 `pub fn` 实例方法入口/出口 `invariant` 织入**：基线 C99 仅在结构体构造点（`c99/emit_expr.ts:3591`）织入了 `invariant`，未在 `pub fn` 实例方法入口/出口织入（`6a239535` 实测 `pub fn corrupt(mut self)` 违例返回 `-5`）；本单已按 `implementation_sop.md §4.3` 纳入连带修复以保证 `jrt ↔ C99` 1:1 对齐。
 
 ---
 
 ## 流程摩擦
 
-1. **`docs/rules/implementation_sop.md §4.2 #3` 优先提及 `rg` / `grep`，本 Linux 环境未安装 `rg`（`command not found`）**：实际使用 `grep -rn` 完成全仓检索并在设计卡中统一记录为 `grep -rn` 命令，保证只读验收线同口径复核。
+无（前序轮次已上报的 `rg` 未安装摩擦不重复上报）。
