@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
+| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -70,6 +70,12 @@
 - **做了什么**：这一步只读审查了实施方给 5 个缺陷写的修复方案。方案找准了根因，还比交接单多挖出几处同源问题：mono.ts 里有第 3 处按裸名查契约的地方，字符串问题的真正原因是运行时没区分 literal、str、String 三种类型，竞技场切片缺字典的问题已另登记为 D450，这些处理都对。不过有几个细节必须在编码时补上，所以给“通过附条件”：契约查找的新键格式要让 JS 和 C99 两个后端一致，不能只改一边；孤儿规则的修法不能在查不到属主时悄悄放行；字符串三态还要补泛型场景的探针。整体方向正确，不需要退回重写，可以直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m22s · 测试耗时 0s · Token 1.18M（in 38 / out 14.6k / think 7.8k / cache 1.09M） · $1.15 · 20 轮
 - **相关产出**：提交 `921199a2` · [docs/handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
+
+#### 步骤 3：编码与自检（2026-12-11 04:47:43 +09:00）
+
+- **做了什么**：本次把标准库清障包 1 的 5 个阻塞缺陷（定长数组派生切片调扩展 Trait、字符串三态分派、双后端蓝图契约同名串挂、无清单单文件导入 std 误报孤儿 impl、run --all 枚举依赖与测试辅助函数）全部按根因修通，零临时补丁，并补齐了 13 组双后端回归用例。另外顺手修了同源文件里 new stack、as_bytes、to_le_bytes/to_be_bytes 的切片元素字典透传，以及基线 f062e498b 扩充 std.mem 测试数导致的两处既有硬编码计数断言漂移；arena 切片问题则登记为 D450 留作另案。提交态下主控 verify（回归 50/50、catalog 一致、impact_scan 零意外、补丁指标零新增）、跨序 cross-check（3238×5+16 差异 0）、3000 轮新种子 fuzz（0 健全性缺陷）和 8 项撤回变异均全部通过，现交付独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m15s · 测试耗时 33m42s · Token 937.3k（in 799.8k / out 137.4k / think 42.3k / cache 34.86M） · 2 轮
+- **相关产出**：提交 `9e37c0f5` · [docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [docs/handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -77,11 +83,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-1-slice-str-contract-cli · 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 18m42s（Agent 18m42s + 测试 0s）
-- **累计 Token 与费用**：agy 476.9k · claude 1.18M ($1.15)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h37m（Agent 1h3m + 测试 33m42s）
+- **累计 Token 与费用**：agy 1.41M · claude 1.18M ($1.15)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [详细流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 新登记台账 D450：arena []T / arena(mut) []T 视图缺失元素字典涉及 arena_rt.ts 与 ArenaPtrV 结构，按 SOP §4.3 另案登记不扩本单范围。
+  - D429 顺手连带根治三处同源极小触点：new stack allocStack、str/String.as_bytes() 与标量 to_le_bytes/to_be_bytes 均已透传元素字典。
+  - D443 采用第 0 步核对方案 (a)：JS 后端 gen.ts、单态化 lower/mono.ts 与 C99 后端全部对齐 sema/type_subst.ts 唯一中立入口 blueprintContractKey / lookupFnBlueprintDecl（退役 lookupMethodBlueprintDecl）。
+  - 顺手同步基线提交 f062e498b 扩充 library/std/mem/mod.jni 测试数（1→3 项）导致的两处既有硬编码断言漂移（p1b_codegen_tests.ts:869 与 exec_tests.ts:9504），恢复 E20/E49 全绿。
+  - 本单触及敏感入口 jenny_cli.ts（E16X_FULL_TRIGGERS），实施期已实跑 spec_corpus --cross-check（3238×5 遍 + CLI 16 条差异 0），建议验收线同步复核 regress --full。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单验收标准第 1 条要求跑 node compiler/tools/regress.ts --full --with-cli，但 regress.ts 已于 2026-12-06 退役 --with-cli 并直接报错退出；设计卡已按现行 regress.ts --full 规划并在任务日志“流程摩擦”单列。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】本批次 docs/orchestrator/batches/B-20261211-std-bugfix-1/fuzz_seeds.json 初始结构为 {batch_id, seed_range, entries: []}，与提示词 4b 及 tools/orchestrator/store.ts 要求的 {schema_version: 1, allocations: [...]} 不一致；当前表为空，实施阶段写回种子 331177000 时将按 store.ts 规范格式落盘。

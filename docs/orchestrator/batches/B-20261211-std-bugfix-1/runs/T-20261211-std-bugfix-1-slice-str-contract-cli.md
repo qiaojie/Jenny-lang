@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-std-bugfix-1
-- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：921199a2
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 18m42s（Agent 18m42s + 测试 0s）；消耗：agy 476.9k · claude 1.18M ($1.15)
+- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：4f93b250
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 1h3m + 测试 33m42s）；消耗：agy 1.41M · claude 1.18M ($1.15)
 
 ## 状态迁移
 
@@ -16,10 +16,20 @@
 | 2026-12-11 03:09:45 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261211-std-bugfix-1-slice-str-contract-cli 与独立 worktree，先做第 0 步 |
 | 2026-12-11 03:26:13 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 e63cc8d5 并推送 |
 | 2026-12-11 03:28:41 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-11 04:47:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9e37c0f5 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m17s · regress 8m54s · regress --catalog 0s；合计 11m12s
+- verify：通过 @a84abc62（第 3 次，671.8s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 新登记台账 D450：arena []T / arena(mut) []T 视图缺失元素字典涉及 arena_rt.ts 与 ArenaPtrV 结构，按 SOP §4.3 另案登记不扩本单范围。
+- D429 顺手连带根治三处同源极小触点：new stack allocStack、str/String.as_bytes() 与标量 to_le_bytes/to_be_bytes 均已透传元素字典。
+- D443 采用第 0 步核对方案 (a)：JS 后端 gen.ts、单态化 lower/mono.ts 与 C99 后端全部对齐 sema/type_subst.ts 唯一中立入口 blueprintContractKey / lookupFnBlueprintDecl（退役 lookupMethodBlueprintDecl）。
+- 顺手同步基线提交 f062e498b 扩充 library/std/mem/mod.jni 测试数（1→3 项）导致的两处既有硬编码断言漂移（p1b_codegen_tests.ts:869 与 exec_tests.ts:9504），恢复 E20/E49 全绿。
+- 本单触及敏感入口 jenny_cli.ts（E16X_FULL_TRIGGERS），实施期已实跑 spec_corpus --cross-check（3238×5 遍 + CLI 16 条差异 0），建议验收线同步复核 regress --full。
 
 ## 流程摩擦
 
