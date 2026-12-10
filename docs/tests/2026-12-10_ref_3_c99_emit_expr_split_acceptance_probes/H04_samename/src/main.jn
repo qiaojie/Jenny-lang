@@ -1,0 +1,28 @@
+// H04 维度 4 同名异源与局部遮蔽：本模块 Num / Rect / eval / maybe 与 m1 同名不同义
+import pk.m1
+struct Num { pub v: i64, pub k: i64 }
+struct Rect { pub side: i64 }
+fn eval(o: m1.Op) -> i64 { return m1.eval(o) * 100 }
+fn maybe(x: i64) -> i64? {
+    if x > 10 { return x }
+    return null
+}
+impl Num {
+    fn twice(self) -> i64 { return (self.v + self.k) * 2 }
+}
+fn main() -> i64 {
+    var acc: i64 = 0
+    val r = Rect { side: 6 }
+    val mr = m1.Rect { w: 3, h: 4 }
+    acc += r.side + mr.w * mr.h                          // 6 + 12
+    val n = Num { v: 1, k: 2 }
+    val mn: m1.Num = m1.Num { v: 4 } + m1.Num.make(6)
+    acc += n.twice() + mn.twice()                        // 6 + 20
+    acc += eval(m1.Op.Lit(2)) + m1.eval(m1.Op.Lit(2))    // 200 + 2
+    acc += (maybe(5) ?? 1) + (m1.maybe(5) ?? 1)          // 1 + 5
+    val cnt: i64 = 3
+    val cl = fn[copy cnt](y: i64) -> i64 => y + cnt
+    acc += cl(4)                                         // 7
+    assert(acc == 259)
+    return acc
+}

@@ -1,0 +1,60 @@
+// H05 对抗：经 C99EmitOps 回调的表达式 / 语句互递归最深路径
+//   struct invariant（emit_common → emitOps.emitExpr）
+//   match / if 表达式分支里 break / continue / return（emit_expr → emitOps.emitDivergeJump / emitBlock）
+//   catch 处理块早退（emit_expr → emitOps.emitBlock）
+//   闭包体内再嵌 match + 闭包（emit_call → emitOps.emitClosureBodyDef → emit_stmt → emit_expr）
+//   方法链 / 字段 / 下标链（emit_agg ↔ emit_call 经 emitOps.emitExpr / emitExprWithArenaParent）
+struct Pos {
+    v: i64
+    invariant self.v >= 0
+}
+impl Pos {
+    fn bump(self, d: i64) -> Pos { return Pos { v: self.v + d } }
+    fn get(self) -> i64 { return self.v }
+}
+struct Bag { pub items: [4]Pos }
+error E { Stop }
+fn risky(x: i64) -> i64 ! E {
+    guard x < 50 else { raise E.Stop }
+    return x
+}
+fn scan(limit: i64) -> i64 {
+    var total: i64 = 0
+    var i: i64 = 0
+    while i < limit {
+        i += 1
+        val step: i64 = match i % 4 {
+            0 -> { continue }
+            3 -> {
+                if i > 9 { break }
+                i * 2
+            }
+            _ -> i
+        }
+        val r: i64 = risky(step * 10) catch _ { return total + 10000 }
+        total += if r > 20 { r } else { 1 }
+    }
+    return total
+}
+fn run_closures(seed: i64) -> i64 {
+    val outer = fn[copy seed](x: i64) -> i64 {
+        val inner = fn[copy x](y: i64) -> i64 => match y {
+            0 -> x
+            _ -> x * y
+        }
+        return inner(seed) + inner(0)
+    }
+    return outer(3)
+}
+fn main() -> i64 {
+    var acc: i64 = 0
+    val p = Pos { v: 1 }
+    acc += p.bump(2).bump(3).get()                      // 6
+    val b = Bag { items: [4]Pos { Pos { v: 1 }, Pos { v: 2 }, Pos { v: 3 }, Pos { v: 4 } } }
+    acc += b.items[2].bump(10).get() + b.items[0].v      // 13 + 1
+    acc += scan(3)                                       // i=1:r=10 ->1; i=2:r=20 ->1; i=3:step=6 r=60 -> E -> return 2+10000
+    acc += scan(2)                                       // 2
+    acc += run_closures(5)                               // 3*5 + 3 = 18
+    assert(acc == 10042)
+    return acc
+}

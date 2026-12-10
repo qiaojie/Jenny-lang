@@ -81,3 +81,15 @@
   - 撤回变异与失败关闭自证（`/tmp` 导出副本，6 项全验）：`M1`（`emit_coerce.ts` `ToDyn` → `core_tests` 12/13）、`M2a`（`emit_call.ts` `emitMonoFnCall` → 3/13）、`M2b`（`emit_agg.ts` `emitConstructExpr` → 6/13）、`M3a`（`emit_domains -> emit_stmt` 环 → `audit.ts` FC-2 全红）、`M3b`（`emit_call -> verify/` → `E43` 变红）、`M4`（未注入 `emitOps` → 抛 `EMIT_OPS_UNBOUND`）；
   - `docs_audit.ts` 失效链接 0 个（272 文件）；`git diff --name-only develop...3b0c6fe2` 严格满足并行零冲突红线。
 - **详细记录与交接：** 见任务日志 [`docs/log/tasks/T-20261210-ref-3-c99-emit-expr-split.md`](../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) §9；无需更新台账、无遗留项，交 `claude-acceptance` 独立验收。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** claude-acceptance（2026-12-10），验收对象 `506b72a2`（实现提交 `3b0c6fe2`）；报告 [`docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance.md`](../tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance.md)，留出探针 [`docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/`](../tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/README.md)。
+- **主控事实：** `regress --full --fast` 50/50、`--catalog` 一致、`patch_census` 7 项全 `+0`、`impact_scan` 预测外变化 0、新种子 fuzz `246930001` 健全性缺陷 0/0。
+- **独立核查：** 基线 145 个顶层声明逐个比对，函数体 0 改动（104 个逐字节相同，41 个只差 `export` 或改走 `ctx.emitOps` 回调）；全仓 7,945 个 `.jn` × 5 种生成配置共 39,725 次 C99 生成与基线全部一致；`audit.ts` 14/14；7 组五维留出探针在基线和待验上逐字节一致，C99 与 jrt 结果相同；5 刀撤回变异（V1～V5）全部变红或失败关闭。
+- **修法性质：** 根本解决（纯结构），无补丁、无临时措施；`soundness_defects = 0`。
+- **台账 / 提案 / 待办：** 交接单没有点名台账与提案，验收线不做台账与提案收尾；`todo.md` 只有批 C 整批一行（含未做的 `Ref-4b`），不勾选。
+- **需留意（不阻塞）：** ① “`backend/c99/` 0 值循环”目前只有 `docs/tests/2026-12-10_ref3_c99_audit/audit.ts` 守着，`regress` 抓不到（V1 实测），建议后续可改 `tools/` 的单把它并入常驻门禁；② `compiler/tests/c99/` 7 个套件（176 例，本单实跑全过）不在 `regress` 里，基线就是这样；③ 任务日志 §9.1 把 `audit.ts` 行数写成 288，实测 347。

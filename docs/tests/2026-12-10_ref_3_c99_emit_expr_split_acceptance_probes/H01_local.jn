@@ -1,0 +1,93 @@
+// H01 维度 1 本作用域：同一程序覆盖拆出的 4 个模块
+//   emit_coerce：NullLift / ResultLift / ToDyn / ToHeapDyn / NumWiden / Cast
+//   emit_call：自由函数、方法、关联函数、闭包（栈 / heap）、用户算符、枚举元组变体构造
+//   emit_agg：结构体 / 元组 / 数组构造、字段、下标、可选链
+//   emit_expr：一元 / 二元 / 短路 / if / match / ? / catch
+trait Shape {
+    fn area(self) -> i64
+}
+trait Addable {
+    fn add(self, o: Self) -> Self
+}
+struct Rect { pub w: i64, pub h: i64 }
+impl Shape for Rect {
+    fn area(self) -> i64 { return self.w * self.h }
+}
+struct Num { pub v: i64 }
+impl Addable for Num {
+    @operator("+") fn add(self, o: Num) -> Num { return Num { v: self.v + o.v } }
+}
+impl Num {
+    fn twice(self) -> i64 { return self.v * 2 }
+    fn make(v: i64) -> Num { return Num { v: v } }
+}
+enum Op { Lit(i64), Neg(i64), Nop }
+struct Node { pub v: i64, pub next: i64? }
+error ParseError { Bad, Empty }
+
+fn area_dyn(s: dyn Shape) -> i64 { return s.area() }
+fn widen(x: i32) -> i64 { return x }
+fn maybe(x: i64) -> i64? {
+    if x > 0 { return x }
+    return null
+}
+fn parse(x: i64) -> i64 ! ParseError {
+    guard x != 0 else { raise ParseError.Empty }
+    guard x > 0 else { raise ParseError.Bad }
+    return x * 10
+}
+fn chain(x: i64) -> i64 ! ParseError {
+    val a: i64 = parse(x)?
+    return a + 1
+}
+fn eval(o: Op) -> i64 {
+    return match o {
+        Op.Lit(v) -> v
+        Op.Neg(v) -> -v
+        Op.Nop -> 0
+    }
+}
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn mk_adder(base: i64) -> heap fn(i64) -> i64 {
+    return new heap fn[copy base](x: i64) -> i64 => x + base
+}
+
+fn main() -> i64 {
+    var acc: i64 = 0
+    // emit_coerce
+    val r = Rect { w: 3, h: 4 }
+    acc += area_dyn(r)                                  // 12
+    val hs: heap dyn Shape = new heap Rect { w: 2, h: 5 }
+    acc += hs.area()                                    // 10
+    acc += widen(7.as<i32>())                           // 7
+    val m: i64? = maybe(5)
+    if m is some(mv) { acc += mv }                      // 5
+    val n: i64? = maybe(-1)
+    acc += n ?? 100                                     // 100
+    acc += (3.5).as<i64>()                              // 3
+    // emit_call
+    val a: Num = Num { v: 4 } + Num.make(6)
+    acc += a.v + a.twice()                              // 10 + 20
+    var cnt: i64 = 1
+    val cl = fn[mut cnt](x: i64) -> i64 { cnt += x; return cnt }
+    acc += apply(cl, 9)                                 // 10
+    acc += cnt                                          // 10
+    val ad: heap fn(i64) -> i64 = mk_adder(1000)
+    acc += ad(1)                                        // 1001
+    acc += eval(Op.Lit(8)) + eval(Op.Neg(3)) + eval(Op.Nop) // 5
+    // emit_agg
+    val t: (i64, bool) = (21, true)
+    if t.p1 { acc += t.p0 }                               // 21
+    val xs = [3]i64 { 2, 4, 6 }
+    acc += xs[1] + xs[2]                                // 10
+    val nd = Node { v: 9, next: 50 }
+    acc += nd.next ?? 0                                 // 50
+    // emit_expr
+    val ok: bool = acc > 0 && !(acc < 0) || false
+    if ok { acc += 1 } else { acc -= 1 }                // 1
+    acc += chain(2) catch _ { -1 }                      // 21
+    acc += chain(-2) catch e { 500 }                    // 500
+    acc += chain(0) catch _ { 7 }                       // 7
+    assert(acc == 1803)
+    return acc
+}

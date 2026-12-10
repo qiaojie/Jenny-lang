@@ -1,0 +1,21 @@
+```jenny_decl
+module m1
+pub trait Shape {
+    fn area(self) -> i64
+}
+pub trait Addable {
+    fn add(self, o: Self) -> Self
+}
+pub struct Rect { pub w: i64, pub h: i64 }
+pub struct Num { pub v: i64 }
+impl Num {
+    pub fn twice(self) -> i64
+    pub fn make(v: i64) -> Num
+}
+pub enum Op { Lit(i64), Neg(i64), Nop }
+pub error ParseError { Bad, Empty }
+pub fn eval(o: Op) -> i64
+pub fn parse(x: i64) -> i64 ! ParseError
+pub fn maybe(x: i64) -> i64?
+pub fn mk_adder(base: i64) -> heap fn(i64) -> i64
+```
