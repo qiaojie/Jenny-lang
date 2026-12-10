@@ -1,0 +1,10 @@
+module bitlen
+
+pub fn bit_len<T: UnsignedInt>(n: T) -> isize {
+  return T.BITS.as<isize>() - n.leading_zeros()
+}
+
+pub fn hi_word<T: UnsignedInt>(a: T, b: T) -> T {
+  val (_, hi) = a.widening_mul(b)
+  return hi
+}

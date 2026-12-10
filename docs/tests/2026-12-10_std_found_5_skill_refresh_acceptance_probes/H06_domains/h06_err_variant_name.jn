@@ -1,0 +1,20 @@
+pub error AppError {
+  NotFound = "item not found",
+  BadCode(i32) = "invalid status code",
+  Wrapped { code: i32, parent: AnyError } = "upstream failure",
+}
+
+pub fn probe_err() -> void {
+  val e = AppError.NotFound
+  assert(e.declared_message() == "item not found")
+  val any: AnyError = AppError.BadCode(7).to_any_error()
+  assert(any.error_code() == AppError.BadCode(7).error_code())
+  val w = AppError.Wrapped { code: 3, parent: AppError.NotFound.to_any_error() }
+  val p: AnyError = w.into_parent()
+  assert(p.error_code() == AppError.NotFound.error_code())
+}
+
+pub fn probe_vname() -> void {
+  val n: str = AppError.NotFound.variant_name()
+  assert(n == "NotFound")
+}

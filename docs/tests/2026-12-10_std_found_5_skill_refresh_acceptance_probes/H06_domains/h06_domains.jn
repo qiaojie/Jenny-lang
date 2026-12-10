@@ -1,0 +1,68 @@
+struct Node { v: i64 }
+struct Item { k: i64 }
+
+pub fn gc_rows() -> void {
+  val g: gc Node = new gc Node { v: 1 }
+  val g2: gc Node = g.clone()
+  assert(g == g2 && g.hash() == g2.hash())
+  val w: gc(weak) Node = g.weak()
+  assert(w != null && w.is_alive())
+  val up: gc? Node = w.upgrade()
+  if up is some(r) {
+    assert(r.v == 1)
+  } else {
+    assert(false)
+  }
+  val nw: gc(weak) Node = null
+  assert(nw == null && !nw.is_alive())
+  val mg: gc? Node = null
+  assert(mg == null)
+}
+
+pub fn slot_rows() -> void {
+  var pool: SlotBuf<Item> = SlotBuf.new(4)
+  val r0: SlotPut<Item> = pool.put(Item { k: 1 })
+  val r1: SlotPut<Item> = pool.put(Item { k: 2 })
+  val prev: Item? = pool.set(0, Item { k: 10 })
+  if prev is some(p) {
+    assert(p.k == 1)
+  } else {
+    assert(false)
+  }
+  pool.swap_slots(0, 1)
+  val t: Item? = pool.take(1)
+  if t is some(x) {
+    assert(x.k == 10)
+  } else {
+    assert(false)
+  }
+  pool.clear()
+  assert(pool.len() == 0 && !pool.is_occupied(0))
+}
+
+pub fn handle_default() -> void {
+  val h: handle Node = null
+  assert(h == null)
+}
+
+pub fn arena_rows() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(4096)
+  val lbl: arena str = a.alloc_str("item")
+  assert(lbl.get()? == "item")
+  var v: Vec<arena Item> = Vec.new()
+  v.push(new arena(a) Item { k: 5 })
+  v.push(new arena(a) Item { k: 6 })
+  val e: Item = v[1].get()?
+  return e.k
+}
+
+pub fn drive() -> void {
+  gc_rows()
+  slot_rows()
+  handle_default()
+  val r: i64 = arena_rows() catch {
+    assert(false)
+    return
+  }
+  assert(r == 6)
+}

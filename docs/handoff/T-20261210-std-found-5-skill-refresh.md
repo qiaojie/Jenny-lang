@@ -76,3 +76,12 @@
   - `node tools/orchestrator.ts verify`（@ `41290ff0`，287.7s，已入账）：`preflight` 通过、`regress` **50/50**、`regress --catalog` 一致。
 - **需留意事项**：双端验证 `AppError` 样例时顺带发现 `AppError.NotFound.variant_name()` 在 `jrt` 返回 `"NotFound"` 而在 `--backend=c99` 返回 `"AppError.NotFound"`，因本单红线禁止改动编译器与台账，已在任务日志 §6 登记告知供后续排期跟进。
 - **任务日志**：[`docs/log/tasks/T-20261210-std-found-5-skill-refresh.md`](../log/tasks/T-20261210-std-found-5-skill-refresh.md)
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线**：`claude-acceptance`（2026-12-10，验收对象 `e37a6025`，实现提交 `41290ff0`）
+- **报告**：[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)；留出探针 [`run_probes.sh`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance_probes/run_probes.sh)（`H01`～`H06`，25/25）
+- **要点**：知识包里 `P-42` 76 处签名、类型集泛型写法、`R-Std-1`～`R-Std-7`、`std_test` 参数、存储域表格的新增行与改正行，逐项对照 `scalars.jni` / `R02` / `R17` / `std_production_bar.md` / `tools/README.md` §6 / `domains.jni` / `slots.jni` 一致；样例真实实例化后在 `check`、`jrt`、C99 64 位上全部通过；4 刀样例断言变异全部被杀；修法性质为根本（纯文档对齐）。
+- **新登记台账（均为基线既有、范围外，不阻塞本单）**：`D448`（`variant_name()` 双后端返回值不一致，实施线首先发现）、`D449`（`run --all` 枚举依赖模块的 `jenny_test` 辅助函数，导入 `std.cmp` 的文件在 `jrt` 误报 `fail`、在 C99 编译失败）、`G-61`（规范要求裸布尔实参写标签，但没有诊断码、编译器不检查）。
+- **台账收尾**：交接单没有点名由本单关闭或推进的条目；无提案状态需更新；`docs/plan/todo.md` 无本单专属待办行，不勾选。

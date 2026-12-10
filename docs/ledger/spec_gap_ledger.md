@@ -14,6 +14,7 @@
 | ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 / 下一步 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- |
 | [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 待裁定 | 留 `v0.3` 提案评估（先观察 `Wave 1A` 真实需求频率；关联 [`D421`](./compiler.md#d421)） |
+| [**G-61**](#g-61) | `R01` 要求裸布尔字面量实参（`true` / `false`）必须写形参名标签，但没有登记对应诊断码，编译器对用户函数、方法与内建方法（如 `u8 { 1 }.carrying_add(u8 { 2 }, true)`）一律零诊断放行 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H02_negative/n5_carry_unlabeled.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线相同 | 规范-编译器口径差 | R01 §1（第 32 行）、R15 | 待裁定 | 定口径：补登记诊断码并实现检查，或把规范措辞降为风格建议 |
 
 ## 条目详情
 
@@ -34,6 +35,21 @@
   - **方案 C（维持现行边界）**：类型集限定用于输入输出同型运算，跨符号/跨宽度标准库函数保持具体类型后缀（如 `gcd_i64`）或标准 Trait。
 - **状态轨迹**：
   - **待裁定**（2026-12-08 `agy-code` 按用户指示登记，待 `v0.3` 结合 `Wave 1A` 数值与编解码模块实践频率立提案论证；关联编译器缺陷 [`D421`](./compiler.md#d421)）
+
+### G-61
+
+> **“裸布尔实参必须写形参标签”只有规范条文，没有诊断码，编译器不检查**
+
+- **来源**：2026-12-10 `claude-acceptance` 于 `T-20261210-std-found-5-skill-refresh` 独立验收中核对知识包“`carrying_add` / `borrowing_sub` 的裸布尔实参须写 `carry:` / `borrow:` 标签”说法时发现（探针 `2026-12-10_std_found_5_skill_refresh_acceptance_probes/H02_negative/n5_carry_unlabeled.jn`，报告 [`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)）；经 `node tools/ledger_seq.ts alloc G 1 --task T-20261210-std-found-5-skill-refresh` 领号
+- **类别**：规范-编译器口径差（不构成健全性隐患：只影响调用处可读性）
+- **触及卷**：[`R01`](../design/specs/reference/01_declarations_expressions_and_control_flow.md) 第 32 行“具名参数与默认参数”、[`R15`](../design/specs/reference/15_diagnostics_registry.md)（无对应登记码）
+- **缺口**：
+  1. `R01` 写明“实参为裸布尔字面量（`true` / `false`）或跳过前方默认参数时，必须书写参数名标签”；
+  2. `R15` 没有为“裸布尔实参缺标签”登记诊断码，编译器也没有实现检查：用户函数 `g(1, true)`、方法 `s.m(false)`、内建方法 `u8 { 1 }.carrying_add(u8 { 2 }, true)` 均 `check` 零诊断（待验树与 merge-base `2b1631b4` 基线相同）；
+  3. `jenny-coding` 知识包按规范要求写了带标签的用法，没有错；但 AI 编码模型写出不带标签的代码时不会收到任何提示。
+- **待论证要点**：方案 A：登记新诊断码（错误或警告）并实现检查，补规范语料正反例；方案 B：把 `R01` 措辞改为风格建议（“建议”），与现行编译器行为一致。
+- **状态轨迹**：
+  - **待裁定**（2026-12-10 `claude-acceptance` 登记；基线既有，非本单引入）
 
 ## 不入台账的已裁定项
 

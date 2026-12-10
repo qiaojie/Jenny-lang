@@ -1,0 +1,25 @@
+# `bitlen` -- holdout paired blueprint for type-set generics
+
+<!-- std_test: max_allocs=0, max_steps=5000, tier=Frozen-Blueprint -->
+
+```jenny_decl
+module bitlen
+
+pub fn bit_len<T: UnsignedInt>(n: T) -> isize
+
+pub fn hi_word<T: UnsignedInt>(a: T, b: T) -> T
+```
+
+```jenny_test
+test "bit_len across widths" {
+  assert(bit_len(u8 { 0 }) == 0)
+  assert(bit_len(u8 { 255 }) == 8)
+  assert(bit_len(u64 { 1 }) == 1)
+  assert(bit_len(usize.MAX) == usize.BITS.as<isize>())
+}
+
+test "hi_word via widening_mul" {
+  assert(hi_word(u8 { 16 }, u8 { 16 }) == u8 { 1 })
+  assert(hi_word(u64.MAX, u64.MAX) == u64.MAX - 1)
+}
+```

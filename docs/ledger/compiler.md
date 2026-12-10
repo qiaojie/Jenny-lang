@@ -144,6 +144,8 @@
 | [**D445**](#d445) | C99 后端对 `var v: Vec<T.U>` 直接 `v.push(x.to_u())`（实参是返回关联投影的 trait 方法调用）代码生成报 `EXT_OPAQUE_UNSUPPORTED`“不支持外部不透明表达式（package）”；先绑定 `val u: T.U = x.to_u()` 再 `push(u)` 正常；`jrt` 两种写法都正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d445_c99_vec_assoc_push`） | backend/c99/emit_expr.ts（容器方法实参定型） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D446**](#d446) | 无 `module` 头、无 `Tapestry.toml` 的单文件只要 `import std.mem`（或其他 `std` 模块），文件内自己声明的 `struct` 写固有 `impl` 就被误报 `E0513`“孤儿固有 impl——类型属包 std”；去掉 `import` 后零诊断 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d446_solo/orphan.jn`） | module/package.ts + decl_check 孤儿规则（单文件包归属） | 🟡 Minor | 开放 | 待排期 |
 | [**D447**](#d447) | C99 后端：顶层 / 模块限定常量作接收者调用**带实参**的内建标量方法（`K.rotate_left(1)`、`LIM.rotate_left(1)`、`ar.LIM.wrapping_add(ar.LIM)`，`P-42` 新方法 `ar.LIM.widening_mul(ar.LIM)` 同样）时代码生成失败关闭 `GC_EXPR_DUPLICATE_EMIT`“对同一函数体表达式节点重复调用了 emitExpr”；无实参（`ar.LIM.count_ones()`）或先绑定局部再调用正常；`check` 零诊断、`jrt` 通过 | `T-20261210-std-found-2b-p42-hw-intrinsics` 独立验收留出探针 `x01_d447_const_recv_args/`（[`2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md)），merge-base `f9ea0d63` 基线 1:1 复现 | backend/c99/emit_expr.ts（路径头为常量时静态调用分支先发射实参、未命中后落入 2c 实例调用再次发射实参） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随批 C `Ref-3` `emit_expr.ts` 拆分一并处理） |
+| [**D448**](#d448) | 具名错误合成方法 `variant_name()` 双后端口径分歧：`AppError.NotFound.variant_name()` 在 `jrt` 返回短名 `"NotFound"`（与 `R17` 错误表 `variantKey` 一致），`--backend=c99` 返回限定名 `"AppError.NotFound"`；断言 `== "NotFound"` 在 `jrt` 通过、C99 报 `CONTRACT_VIOLATION`；`check` 零诊断 | `T-20261210-std-found-5-skill-refresh` 实施线顺带发现（任务日志 §6），独立验收留出探针 `H06_domains/h06_err_variant_name.jn` 复现（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | backend/c99/emit_builtin.ts（`variant_name` 取 `qualified_name`）；规范 R04 §1.1 未写明短名 / 限定名 | 🟡 Minor | 开放 | 待排期（基线既有、非内存违例；先定口径再统一双后端并补 `E50` 差分锁） |
+| [**D449**](#d449) | `jenny run --all` 把导入依赖模块 `.jni` 中 `jenny_test` 围栏内的私有辅助函数也当入口枚举：单文件只要 `import std.cmp`（含成员导入），`jrt` `--all` 执行 `std/cmp/mod.jni` 测试辅助 `must_not_call()` 报 `fail`（另列 9 条依赖模块泛型/构造不出实参的 `unrunnable`），`--backend=c99 --all` 生成对未定义函数 `jn_fn_must_not_call_*` 的调用，C 编译失败关闭；`--fn <名>` 正常 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H03_member_import/h03.jn`、`H04_qualified_samename/h04.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | CLI `run --all` 入口枚举（`jenny_cli.ts` js / c99 两路） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；影响 Skill 推荐自检命令 `jenny run --backend=c99 --all` 在导入 `std.cmp` 的文件上的可用性） |
 
 ## 条目详情
 
@@ -1948,6 +1950,32 @@
 - **修法 / 关闭条件**：路径头为常量值（非类型头）时不进入静态调用实参发射，或静态分支未命中时复用已发射实参而不重发；补 `E49` / `E50` 常量接收者 × 带实参内建方法的双后端回归锁后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+
+### D448
+
+> **具名错误 `variant_name()` 在 `jrt` 返回短名、在 C99 返回限定名**
+
+- **来源**：`T-20261210-std-found-5-skill-refresh` 实施线 `agy-code` 双后端核对知识包 `AppError` 样例时顺带发现（任务日志 §6，本单红线禁改台账未登记）；独立验收线 `claude-acceptance` 留出探针 `2026-12-10_std_found_5_skill_refresh_acceptance_probes/H06_domains/h06_err_variant_name.jn` 复现（报告 [`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)）；2026-12-10 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/backend/c99/emit_builtin.ts` 错误方法分支 `variant_name` 取变体描述符 `qualified_name`；`compiler/runtime/jrt.ts` `variant_name` 取变体短名。规范 `R04 §1.1` / `R17 §4` 只写 `variant_name(self) -> str`（静态池字符串切片），未明文规定短名或限定名；`R17` 错误表的 `variantKey` 为短名
+- **运行违例**：否（无内存 / 类型违例；同一程序在两后端观察到不同字符串，属双后端行为分歧）
+- **现象**：`pub error AppError { NotFound = "item not found", ... }` 后 `val n: str = AppError.NotFound.variant_name()`，`assert(n == "NotFound")` 在 `jenny run`（`jrt`）通过、在 `jenny run --backend=c99` 报 `fault(CONTRACT_VIOLATION)`（C99 得 `"AppError.NotFound"`）；`check` 零诊断
+- **复现**：`cd docs/tests/2026-12-10_std_found_5_skill_refresh_acceptance_probes/H06_domains && node <树>/compiler/src/jenny.ts run --all h06_err_variant_name.jn`（2/2 通过）与 `... run --backend=c99 --all h06_err_variant_name.jn`（`probe_vname => fault(CONTRACT_VIOLATION)`）
+- **修法 / 关闭条件**：先在 `R04 §1.1` 明写 `variant_name` 返回短名（与 `variantKey` 一致）或限定名，再统一两后端并补 `E50` 双后端差分锁与规范语料
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记；merge-base `2b1631b4` 基线副本 1:1 复现，非本单引入、与本单纯文档改动根因独立）
+
+### D449
+
+> **`run --all` 枚举并执行导入依赖模块 `jenny_test` 围栏内的私有辅助函数**
+
+- **来源**：`T-20261210-std-found-5-skill-refresh` 独立验收线 `claude-acceptance` 留出探针 `2026-12-10_std_found_5_skill_refresh_acceptance_probes/H03_member_import/h03.jn`、`H04_qualified_samename/h04.jn`（报告 [`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)）；2026-12-10 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：CLI `run --all` 入口函数枚举（`compiler/src/jenny_cli.ts` 的 `--backend=js` 与 `--backend=c99` 两路），枚举范围未限定为入口文件自身的顶层自由函数，且未排除依赖模块 `.jni` `jenny_test` 围栏内声明
+- **运行违例**：否（`jrt` 误报 `fail`；C99 代码生成后 C 编译失败关闭）
+- **现象**：只含 `import std.cmp.{min}` 与一个 `drive()` 的单文件：`jenny run --all` 列 17 项（通过 7、`fail` 1、`unrunnable` 9），`fail` 为 `library/std/cmp/mod.jni` 第 123 行 `jenny_test` 辅助 `must_not_call()`（体内 `assert(false)`）；`jenny run --backend=c99 --all` 报 `[C_COMPILE_FAILED] call to undeclared function 'jn_fn_must_not_call_…'`。`import std.mem` 时 `jrt` 另列 3 条依赖泛型 `unrunnable`、`import std.math` 时 `jrt` 列 5 项，C99 两者正常；`--fn drive` 在两后端均通过
+- **复现**：`cd docs/tests/2026-12-10_std_found_5_skill_refresh_acceptance_probes/H03_member_import && node <树>/compiler/src/jenny.ts run --backend=c99 --all h03.jn`（编译失败）与 `... run --backend=c99 --fn drive h03.jn`（退出码 0）
+- **修法 / 关闭条件**：`run --all` 只枚举入口文件（或入口模块）自身的顶层非泛型自由函数，排除依赖模块与 `jenny_test` 围栏内声明；两后端补回归用例后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记；merge-base `2b1631b4` 基线副本 1:1 复现，非本单引入、与本单纯文档改动根因独立）
 
 ## 临时措施
 
