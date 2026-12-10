@@ -133,10 +133,20 @@ try {
       expect("sema_diag.ts 导出 interface SemaDiagnostic", /export\s+interface\s+SemaDiagnostic\b/.test(text));
       expect("sema_diag.ts 零 verify/ 依赖", !/from\s+["'][^"']*verify\//.test(text));
     }
-    const ownerText = readFileSync(join(REPO, "compiler", "src", "verify", "ownership_checker.ts"), "utf8");
-    expect("ownership_checker.ts 不再定义或重导出 SemaDiagnostic",
-      !/export\s+interface\s+SemaDiagnostic\b/.test(ownerText) &&
-      !/export\s+(?:type\s+)?\{[^}]*\bSemaDiagnostic\b/.test(ownerText));
+    const ownershipDir = join(REPO, "compiler", "src", "verify", "ownership");
+    const ownershipFiles = [
+      join(REPO, "compiler", "src", "verify", "ownership_checker.ts"),
+      ...(existsSync(ownershipDir) ? listTsFiles(ownershipDir) : []),
+    ];
+    const badOwnDefs: string[] = [];
+    for (const f of ownershipFiles) {
+      const text = readFileSync(f, "utf8");
+      if (/export\s+interface\s+SemaDiagnostic\b/.test(text) || /export\s+(?:type\s+)?\{[^}]*\bSemaDiagnostic\b/.test(text)) {
+        badOwnDefs.push(f);
+      }
+    }
+    expect("ownership_checker.ts 与 verify/ownership/*.ts 均不定义或重导出 SemaDiagnostic",
+      badOwnDefs.length === 0, badOwnDefs.join(", "));
     const checkText = readFileSync(join(REPO, "compiler", "src", "sema", "check.ts"), "utf8");
     expect("sema/check.ts 保持重导出 export type { ..., SemaDiagnostic }",
       /export\s+type\s*\{[^}]*\bSemaDiagnostic\b/.test(checkText));
@@ -145,11 +155,11 @@ try {
     const badImports: string[] = [];
     for (const f of srcFiles) {
       const content = readFileSync(f, "utf8");
-      if (/import\b[^;]*\bSemaDiagnostic\b[^;]*from\s+["'][^"']*ownership_checker\.ts["']/.test(content)) {
+      if (/import\b[^;]*\bSemaDiagnostic\b[^;]*from\s+["'][^"']*ownership(?:_checker|\/[^"']*)?\.ts["']/.test(content)) {
         badImports.push(f);
       }
     }
-    expect("compiler/src/ 不存在从 ownership_checker.ts 导入 SemaDiagnostic 的文件", badImports.length === 0, badImports.join(", "));
+    expect("compiler/src/ 不存在从 ownership_checker.ts 或 verify/ownership/*.ts 导入 SemaDiagnostic 的文件", badImports.length === 0, badImports.join(", "));
   }
 
   // ---------------------------------------------------------------------------

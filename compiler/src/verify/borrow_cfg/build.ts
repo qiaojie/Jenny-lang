@@ -50,7 +50,7 @@ import { declKeyOf, moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
-import type { AssocBindingInfo, BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
+import type { AssocBindingInfo, BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule, BcTypeEnv } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
 
@@ -110,33 +110,34 @@ function substSurfaceType(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): Type
   }
 }
 
-function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): CoreType | null {
+function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<string> = new Set()): CoreType | null {
   if (t === null) return null;
   switch (t.kind) {
     case "TypeName": {
+      const selfAlias = bctx.selfAlias ?? null;
       // impl 体内 Self 解析为宿主目标模式（P-24：含 impl 形参实参位）
       if (t.path[0] === "Self" && selfAlias !== null && t.path.length === 1) return selfAlias.core;
       // 关联类型投影（impl 体内 Self.Name、具体宿主 Holder.Item / Foo<i64>.Item、抽象 T.Item / Self.Item / T.It.Item）：
       // 共用 decl_check/decl_index.ts 的 resolveAssocChain 唯一真值源归一；无法解析者编码为专用哨兵 <assoc:...> 由 isView 失败关闭
       if (t.declKey === undefined && t.path.length >= 2) {
-        if (t.path[0] === "Self" && selfAlias !== null && selfAlias.ast !== null && declIdx !== null) {
-          const resolved = resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), t.projTrait ?? selfAlias.traitKey ?? undefined);
-          if (resolved !== null) return coreType(resolved, seenAliases);
-        } else if (t.path[0] !== "Self" && declIdx !== null) {
+        if (t.path[0] === "Self" && selfAlias !== null && selfAlias.ast !== null && bctx.declIdx !== null) {
+          const resolved = resolveAssocChain(bctx.declIdx, selfAlias.ast, t.path.slice(1), t.projTrait ?? selfAlias.traitKey ?? undefined);
+          if (resolved !== null) return coreType(bctx, resolved, seenAliases);
+        } else if (t.path[0] !== "Self" && bctx.declIdx !== null) {
           const base: TypeExpr = { ...t, path: t.path.slice(0, 1), segArgs: t.segArgs.slice(0, 1), projTrait: undefined };
-          const resolved = resolveAssocChain(declIdx, base, t.path.slice(1), t.projTrait);
-          if (resolved !== null) return coreType(resolved, seenAliases);
+          const resolved = resolveAssocChain(bctx.declIdx, base, t.path.slice(1), t.projTrait);
+          if (resolved !== null) return coreType(bctx, resolved, seenAliases);
         }
         const head = t.path[0] === "Self" && selfAlias !== null && selfAlias.core.kind === "name" ? selfAlias.core.name : t.path[0]!;
         const firstTrait = t.projTrait ?? (t.path[0] === "Self" ? (selfAlias?.traitKey ?? undefined) : undefined);
         return {
           kind: "name",
           name: assocProjName([head, ...t.path.slice(1)], firstTrait),
-          args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
+          args: lastTypeArgs(t).map((a) => coreType(bctx, a, seenAliases) ?? unknown()),
         };
       }
       if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
-        if (declIdx !== null) {
+        if (bctx.declIdx !== null) {
           const base: TypeExpr = {
             ...t,
             path: t.path.slice(0, t.declSegs),
@@ -144,17 +145,17 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
             declSegs: t.declSegs,
             projTrait: undefined,
           };
-          const resolved = resolveAssocChain(declIdx, base, t.path.slice(t.declSegs), t.projTrait);
-          if (resolved !== null) return coreType(resolved, seenAliases);
+          const resolved = resolveAssocChain(bctx.declIdx, base, t.path.slice(t.declSegs), t.projTrait);
+          if (resolved !== null) return coreType(bctx, resolved, seenAliases);
         }
         return {
           kind: "name",
           name: assocProjName([unameOfKey(t.declKey), ...t.path.slice(t.declSegs)]),
-          args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
+          args: lastTypeArgs(t).map((a) => coreType(bctx, a, seenAliases) ?? unknown()),
         };
       }
       const name = nomName(t);
-      const alias = typeAliases.get(name);
+      const alias = bctx.typeAliases.get(name);
       if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
         seenAliases.add(name);
         const args = lastTypeArgs(t);
@@ -163,7 +164,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         tps.forEach((tp, i) => {
           if (args[i] !== undefined) env.set(tp.name, args[i]!);
         });
-        const expanded = coreType(substSurfaceType(alias.targets[0]!, env), seenAliases);
+        const expanded = coreType(bctx, substSurfaceType(alias.targets[0]!, env), seenAliases);
         seenAliases.delete(name);
         return expanded;
       }
@@ -172,28 +173,28 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       return {
         kind: "name",
         name,
-        args: lastTypeArgs(t).map((a) => coreType(a, seenAliases) ?? unknown()),
+        args: lastTypeArgs(t).map((a) => coreType(bctx, a, seenAliases) ?? unknown()),
       };
     }
     case "TypeRef":
       // MVP 语义只认 heap（原 *T）；其余构造器 deferred，语义层按未知处理
       if (t.ctor === "heap" && t.inner.kind !== "TypeDyn" && t.inner.kind !== "TypeFn") {
-        return { kind: "star", inner: coreType(t.inner, seenAliases) ?? unknown() };
+        return { kind: "star", inner: coreType(bctx, t.inner, seenAliases) ?? unknown() };
       }
       // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
       // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
       if (t.ctor === "heap" && t.inner.kind === "TypeDyn") {
-        const targs = lastTypeArgs(t.inner.target).map((a) => coreType(a, seenAliases) ?? unknown());
+        const targs = lastTypeArgs(t.inner.target).map((a) => coreType(bctx, a, seenAliases) ?? unknown());
         return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] } };
       }
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
         const f = t.inner;
-        return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
+        return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(bctx, p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(bctx, f.ret.type, seenAliases) } };
       }
       // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a/1b：arena 族有完整核心类型；
       // S2.4-1：gc 族（gc T / gc(weak) T / gc dyn / gc fn）有完整核心类型；shared / raw 仍 deferred
       if (t.ctor === "handle" || t.ctor === "borrow") {
-        return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(t.inner, seenAliases) ?? unknown()] };
+        return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
       }
       if (t.ctor === "arena") {
         const isMut = t.params.includes("mut");
@@ -201,50 +202,50 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
           return { kind: "name", name: ARENA_STR, args: [] };
         }
         if (t.inner.kind === "TypeSlice" && !t.inner.mutable) {
-          return { kind: "name", name: isMut ? ARENA_MUT_SLICE : ARENA_SLICE, args: [coreType(t.inner.elem, seenAliases) ?? unknown()] };
+          return { kind: "name", name: isMut ? ARENA_MUT_SLICE : ARENA_SLICE, args: [coreType(bctx, t.inner.elem, seenAliases) ?? unknown()] };
         }
-        return { kind: "name", name: isMut ? ARENA_MUT : ARENA_READ, args: [coreType(t.inner, seenAliases) ?? unknown()] };
+        return { kind: "name", name: isMut ? ARENA_MUT : ARENA_READ, args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
       }
       if (t.ctor === "gc") {
         if (t.params.includes("weak")) {
-          return { kind: "name", name: GC_WEAK, args: [coreType(t.inner, seenAliases) ?? unknown()] };
+          return { kind: "name", name: GC_WEAK, args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
         }
         if (t.inner.kind === "TypeDyn") {
-          const targs = lastTypeArgs(t.inner.target).map((a) => coreType(a, seenAliases) ?? unknown());
+          const targs = lastTypeArgs(t.inner.target).map((a) => coreType(bctx, a, seenAliases) ?? unknown());
           return { kind: "name", name: GC_DYN, args: [{ kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] }] };
         }
         if (t.inner.kind === "TypeFn") {
           const f = t.inner;
-          return { kind: "name", name: GC_FN, args: [{ kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) }] };
+          return { kind: "name", name: GC_FN, args: [{ kind: "closure", params: f.params.map((p) => coreType(bctx, p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(bctx, f.ret.type, seenAliases) }] };
         }
-        return { kind: "name", name: GC_REF, args: [coreType(t.inner, seenAliases) ?? unknown()] };
+        return { kind: "name", name: GC_REF, args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
       }
       return unknown();
     case "TypeNullable":
-      return { kind: "nullable", inner: coreType(t.inner, seenAliases) ?? unknown() };
+      return { kind: "nullable", inner: coreType(bctx, t.inner, seenAliases) ?? unknown() };
     case "TypeSlice":
-      return { kind: "slice", ...(t.mutable === true ? { mutable: true } : {}), elem: coreType(t.elem, seenAliases) ?? unknown() };
+      return { kind: "slice", ...(t.mutable === true ? { mutable: true } : {}), elem: coreType(bctx, t.elem, seenAliases) ?? unknown() };
     case "TypeArray":
-      return { kind: "array", elem: coreType(t.elem, seenAliases) ?? unknown() };
+      return { kind: "array", elem: coreType(bctx, t.elem, seenAliases) ?? unknown() };
     case "TypeTuple":
       // 单元素圆括号是分组，不是一元组（core/01 §7；附录 A“元组 / 分组”）
-      if (t.items.length === 1) return coreType(t.items[0], seenAliases);
-      return { kind: "tuple", items: t.items.map((i) => coreType(i, seenAliases) ?? unknown()) };
+      if (t.items.length === 1) return coreType(bctx, t.items[0], seenAliases);
+      return { kind: "tuple", items: t.items.map((i) => coreType(bctx, i, seenAliases) ?? unknown()) };
     case "TypeFn":
       return {
         kind: "closure",
-        params: t.params.map((p) => coreType(p, seenAliases) ?? unknown()),
+        params: t.params.map((p) => coreType(bctx, p, seenAliases) ?? unknown()),
         modes: t.paramModes,
-        ret: coreType(t.ret.type, seenAliases),
+        ret: coreType(bctx, t.ret.type, seenAliases),
       };
     case "TypeResult":
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
-      return coreType(t.ok, seenAliases);
+      return coreType(bctx, t.ok, seenAliases);
     case "TypeConstArg":
       return { kind: "const", value: constExprKey(t.expr) };
     case "TypeDyn": {
       // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名与泛型实参）；借用语义由检查侧承担
-      const targs = lastTypeArgs(t.target).map((a) => coreType(a, seenAliases) ?? unknown());
+      const targs = lastTypeArgs(t.target).map((a) => coreType(bctx, a, seenAliases) ?? unknown());
       return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: nomName(t.target), args: targs }] };
     }
   }
@@ -270,14 +271,14 @@ function seq(span: SourceSpan, exprs: readonly BcExpr[]): BcExpr {
   return { kind: "seq", exprs, span };
 }
 
-function initExprs(init: InitList): BcExpr[] {
+function initExprs(bctx: BorrowCfgBuildCtx, init: InitList): BcExpr[] {
   switch (init.kind) {
     case "FieldInits":
-      return fieldExprs(init.items);
+      return fieldExprs(bctx, init.items);
     case "PosInits":
-      return init.items.map(buildBcExpr);
+      return init.items.map((x) => buildBcExpr(bctx, x));
     case "FillInit":
-      return [buildBcExpr(init.value)];
+      return [buildBcExpr(bctx, init.value)];
   }
 }
 
@@ -285,44 +286,44 @@ function initExprs(init: InitList): BcExpr[] {
 //   opaquePaths：resolver 判定为非字段链的点分路径节点；
 //   enumNames：枚举 / 错误名表（变体构造头的宿主名识别）；
 //   selfAlias：impl 体内 Self 的宿主名。
-let opaquePaths: ReadonlySet<object> = new Set();
-/** resolver 解析到声明的点分链节点（`declRefs`）：类型成员的宿主用声明身份，不用写法里的前缀（`io.IoError.X` 与 `std.io.IoError.X` 同路径） */
-let chainRefs: ReadonlyMap<object, DeclRef> = new Map();
-let enumNames: Set<string> = new Set();
-//   selfAlias：impl/trait 体内 Self 的宿主核心类型（P-24：impl 用完整目标模式，
-//   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
 interface SelfAliasInfo {
   readonly core: CoreType;
   readonly ast: TypeExpr | null;
   readonly traitKey: string | null;
 }
-let selfAlias: SelfAliasInfo | null = null;
-let typeAliases: Map<string, TypeAliasDecl> = new Map();
-let declIdx: DeclIndex | null = null;
 
-/** 统一复位入口（`state_reset.ts`）：各项回到刚加载时的初值（与上面的声明一致；`buildBorrowCfg` 每次调用仍会自行重设，这里保证两次检查之间不留上一次的表） */
-export function resetBorrowCfgState(): void {
-  opaquePaths = new Set();
-  chainRefs = new Map();
-  enumNames = new Set();
-  selfAlias = null;
-  typeAliases = new Map();
-  declIdx = null;
-  narrowSeq = 0;
+/** 单次 buildBorrowCfg 构造期显式上下文（消除原 7 个模块级可变全局变量，E37 零状态） */
+interface BorrowCfgBuildCtx {
+  readonly opaquePaths: ReadonlySet<object>;
+  readonly chainRefs: ReadonlyMap<object, DeclRef>;
+  readonly enumNames: Set<string>;
+  selfAlias: SelfAliasInfo | null;
+  readonly typeAliases: Map<string, TypeAliasDecl>;
+  readonly declIdx: DeclIndex | null;
+  narrowSeq: number;
 }
 
-function isOpaquePath(e: Expr): boolean {
-  return opaquePaths.has(e);
+interface CoreTypeLookupCtx {
+  readonly typeAliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly declIdx: DeclIndex | null;
+  readonly selfAlias?: SelfAliasInfo | null;
+}
+
+const EMPTY_TYPE_ALIASES: ReadonlyMap<string, TypeAliasDecl> = new Map();
+const EMPTY_TYPE_ENV: BcTypeEnv = { typeAliases: EMPTY_TYPE_ALIASES, declIdx: null };
+
+function isOpaquePath(bctx: BorrowCfgBuildCtx, e: Expr): boolean {
+  return bctx.opaquePaths.has(e);
 }
 
 /**
  * opaque 点分链的路径段（`String.from_str` → ["String","from_str"]）。类型成员的宿主取声明的唯一名：首段是写过身份的类型名，
  * 或链里有节点被解析到类型（`io.IoError.BrokenPipe` → ["IoError","BrokenPipe"]，同名异源时是带模块的唯一名）
  */
-function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
+function opaquePath(bctx: BorrowCfgBuildCtx, e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
   const links: (Expr & { kind: "FieldExpr" })[] = [e];
   let cur = e.target;
-  while (cur.kind === "FieldExpr" && isOpaquePath(cur)) {
+  while (cur.kind === "FieldExpr" && isOpaquePath(bctx, cur)) {
     links.unshift(cur);
     cur = cur.target;
   }
@@ -332,7 +333,7 @@ function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
   else return null;
   // 链里解析到类型或函数的节点（模块限定的成员）：其前缀整体换成声明的唯一名（`a.mk()` 的 `mk` 按声明区分，不按调用处写的模块别名）
   for (let i = 0; i < links.length; i++) {
-    const r = chainRefs.get(links[i]!);
+    const r = bctx.chainRefs.get(links[i]!);
     if (r !== undefined && (r.member.kind === "type" || r.member.kind === "fn") && r.rest.length === 0) {
       return [unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name)), ...links.slice(i + 1).map((l) => l.name)];
     }
@@ -341,23 +342,23 @@ function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
 }
 
 /** 构造点的检查器实参（ctorInst）。Core 字面量带着它，后面的 IsView 不用再猜。 */
-function ctorTypeArgs(e: Expr): CoreType[] | undefined {
+function ctorTypeArgs(bctx: BorrowCfgBuildCtx, e: Expr): CoreType[] | undefined {
   const args = e.inst?.ctor;
   if (args === undefined || args.length === 0) return undefined;
-  return args.map((a) => coreType(a) ?? unknown());
+  return args.map((a) => coreType(bctx, a) ?? unknown());
 }
 
-function fieldExprs(fields: readonly FieldInit[]): BcExpr[] {
+function fieldExprs(bctx: BorrowCfgBuildCtx, fields: readonly FieldInit[]): BcExpr[] {
   const out: BcExpr[] = [];
   for (const f of fields) {
-    out.push(f.value !== null ? buildBcExpr(f.value) : { kind: "ident", name: f.name, span: f.span });
+    out.push(f.value !== null ? buildBcExpr(bctx, f.value) : { kind: "ident", name: f.name, span: f.span });
   }
   return out;
 }
 
-function armStmts(body: Expr | Block): BcStmt[] {
-  if (body.kind === "Block") return [desugarBlock(body)];
-  return [{ kind: "expr", expr: buildBcExpr(body), span: body.span }];
+function armStmts(bctx: BorrowCfgBuildCtx, body: Expr | Block): BcStmt[] {
+  if (body.kind === "Block") return [desugarBlock(bctx, body)];
+  return [{ kind: "expr", expr: buildBcExpr(bctx, body), span: body.span }];
 }
 
 function exprStmt(e: BcExpr): BcStmt {
@@ -380,7 +381,7 @@ interface ProducedBind {
 }
 
 /** 收集模式的全部绑定，base 为从宿主到本模式的选择前缀 */
-function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[], hostTy: TypeExpr | null = null, inheritOwn = false): void {
+function patternBinds(bctx: BorrowCfgBuildCtx, p: Pattern, base: readonly BindSel[], out: ProducedBind[], hostTy: TypeExpr | null = null, inheritOwn = false): void {
   // D85（next/01 §2.3）：dyn 被匹配值上的 `Concrete(v)` 是向下转型——`v` 借用 / 接管整个宿主，类型是还原后的具体类型
   const dc = dynDowncast(p, hostTy);
   if (dc !== null && dc.inner.kind === "PatternBinding") {
@@ -412,7 +413,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
       let owner: string | undefined;
       if (qualified) {
         const segs = p.type.declSegs !== undefined && p.type.declSegs < p.type.path.length ? p.type.declSegs : p.type.path.length - 1;
-        const headTy = coreType({
+        const headTy = coreType(bctx, {
           kind: "TypeName",
           path: p.type.path.slice(0, segs),
           segArgs: p.type.segArgs.slice(0, segs),
@@ -423,7 +424,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
       }
       if (p.tuple !== null) {
         p.tuple.forEach((sub, i) =>
-          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i, ...(owner !== undefined ? { owner } : {}) }], out),
+          patternBinds(bctx, sub, [...base, { kind: "variantIndex", variant: last, index: i, ...(owner !== undefined ? { owner } : {}) }], out),
         );
       }
       if (p.record !== null) {
@@ -434,23 +435,23 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
           if (f.pattern === null) {
             out.push({ name: f.name, borrow: f.mode === "own" ? "consume" : "borrow", sel: [...base, seg], span: f.span });
           } else {
-            patternBinds(f.pattern, [...base, seg], out, null, f.mode === "own");
+            patternBinds(bctx, f.pattern, [...base, seg], out, null, f.mode === "own");
           }
         }
       }
       return;
     }
     case "PatternSome":
-      patternBinds(p.inner, [...base, { kind: "some" }], out);
+      patternBinds(bctx, p.inner, [...base, { kind: "some" }], out);
       return;
     case "PatternOk":
-      patternBinds(p.inner, [...base, { kind: "ok" }], out);
+      patternBinds(bctx, p.inner, [...base, { kind: "ok" }], out);
       return;
     case "PatternErr":
-      patternBinds(p.inner, [...base, { kind: "err" }], out);
+      patternBinds(bctx, p.inner, [...base, { kind: "err" }], out);
       return;
     case "PatternTuple":
-      p.items.forEach((sub, i) => patternBinds(sub, [...base, { kind: "tupleIndex", index: i }], out));
+      p.items.forEach((sub, i) => patternBinds(bctx, sub, [...base, { kind: "tupleIndex", index: i }], out));
       return;
     case "PatternWildcard":
     case "PatternLiteral":
@@ -458,7 +459,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
   }
 }
 
-function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false, itemTy?: TypeExpr | null): BcStmt {
+function bindStmt(bctx: BorrowCfgBuildCtx, b: ProducedBind, host: BcExpr, hostConsumed = false, itemTy?: TypeExpr | null): BcStmt {
   // 析构点的类型来源（D133）：向下转型取还原后的类型；`for` 元组模式取元素类型、去掉打头的 `elem`；其余由检查器按宿主类型加 sel 推
   const dropSrc = b.ty !== undefined ? { ty: b.ty, sel: [] } : itemTy !== undefined ? { ty: itemTy, sel: b.sel.slice(1) } : undefined;
   return {
@@ -471,7 +472,7 @@ function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false, itemTy?: 
     ...(hostConsumed ? { hostConsumed: true as const } : {}),
     host,
     sel: b.sel,
-    ty: b.ty !== undefined ? toCoreType(b.ty) : null,
+    ty: b.ty !== undefined ? toCoreType(b.ty, bctx) : null,
     init: opaque(b.span),
     ...(dropSrc !== undefined ? { dropSrc } : {}),
     span: b.span,
@@ -493,7 +494,7 @@ function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceS
  * - 无消费绑定时：按需先求值宿主（ValStmt），再发全部借用绑定。
  */
 function patternBindStmts(
-  binds: readonly ProducedBind[],
+  bctx: BorrowCfgBuildCtx, binds: readonly ProducedBind[],
   host: BcExpr,
   patSpan: SourceSpan,
   evalHostIfNonConsuming: boolean,
@@ -502,7 +503,7 @@ function patternBindStmts(
     return [
       ...ownHostStmt(binds, host, patSpan),
       ...binds.map((b) => {
-        const bs = bindStmt(b, host, true);
+        const bs = bindStmt(bctx, b, host, true);
         return evalHostIfNonConsuming ? { ...bs, outlivesStmt: true as const } : bs;
       }),
     ];
@@ -511,7 +512,7 @@ function patternBindStmts(
   return [
     ...head,
     ...binds.map((b) => {
-      const bs = bindStmt(b, host, false);
+      const bs = bindStmt(bctx, b, host, false);
       return evalHostIfNonConsuming ? { ...bs, outlivesStmt: true as const } : bs;
     }),
   ];
@@ -520,19 +521,19 @@ function patternBindStmts(
 type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
 
 /** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主 */
-function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
+function collectCond(bctx: BorrowCfgBuildCtx, cond: Expr, out: ProducedBindWithHost[]): void {
   switch (cond.kind) {
     case "IsTestExpr": {
-      const host = buildBcExpr(cond.target);
+      const host = buildBcExpr(bctx, cond.target);
       const local: ProducedBind[] = [];
-      patternBinds(cond.pattern, [], local, cond.target.ty ?? null);
+      patternBinds(bctx, cond.pattern, [], local, cond.target.ty ?? null);
       for (const b of local) out.push({ ...b, hostExpr: host });
       return;
     }
     case "BinaryExpr":
       if (cond.op === "&&") {
-        collectCond(cond.left, out);
-        collectCond(cond.right, out);
+        collectCond(bctx, cond.left, out);
+        collectCond(bctx, cond.right, out);
       }
       return;
     default:
@@ -589,19 +590,17 @@ function narrowHosts(cond: Expr): { t: Expr[]; f: Expr[] } {
       return none;
   }
 }
-
-let narrowSeq = 0;
-function narrowBind(e: Expr): ProducedBindWithHost {
+function narrowBind(bctx: BorrowCfgBuildCtx, e: Expr): ProducedBindWithHost {
   return {
-    name: `__narrow_${narrowSeq++}`,
+    name: `__narrow_${bctx.narrowSeq++}`,
     borrow: "borrow",
     sel: [{ kind: "whole" }],
     span: e.span,
-    hostExpr: buildBcExpr(e),
+    hostExpr: buildBcExpr(bctx, e),
   };
 }
 
-function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
+function buildBindStmts(bctx: BorrowCfgBuildCtx, binds: readonly ProducedBindWithHost[]): BcStmt[] {
   const stmts: BcStmt[] = [];
   // 先扫出所有含 consume 绑定的宿主（避免 `(b, own a)` 顺序导致先绑 b 后消费），按 Q1=B 统一给同宿主兄弟标 hostConsumed=true
   const consumed = new Map<BcExpr, SourceSpan>();
@@ -615,24 +614,24 @@ function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
       const sp = consumed.get(b.hostExpr)!;
       stmts.push({ kind: "expr", expr: { kind: "own", inner: b.hostExpr, span: sp }, span: sp });
     }
-    stmts.push(bindStmt(b, b.hostExpr, consumed.has(b.hostExpr)));
+    stmts.push(bindStmt(bctx, b, b.hostExpr, consumed.has(b.hostExpr)));
   }
   return stmts;
 }
 
 /** is 条件绑定 + 窄化锁：返回真侧 / 假侧绑定语句（借用绑定产生点，core/02 §4.3） */
-function isBindStmts(cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } {
+function isBindStmts(bctx: BorrowCfgBuildCtx, cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } {
   const binds: ProducedBindWithHost[] = [];
-  collectCond(cond, binds);
+  collectCond(bctx, cond, binds);
   const { t, f } = narrowHosts(cond);
-  for (const e of t) binds.push(narrowBind(e));
-  const falseBinds = f.map(narrowBind);
-  return { trueStmts: buildBindStmts(binds), falseStmts: buildBindStmts(falseBinds) };
+  for (const e of t) binds.push(narrowBind(bctx, e));
+  const falseBinds = f.map((x) => narrowBind(bctx, x));
+  return { trueStmts: buildBindStmts(bctx, binds), falseStmts: buildBindStmts(bctx, falseBinds) };
 }
 
 /** S5d-1：Core 节点构造 BcExpr，并把 Core 节点挂到 `src`（透明包装返回内层节点时保留内层的 `src`） */
-export function buildBcExpr(e: Expr): BcExpr {
-  const b = buildBcExprNode(e);
+function buildBcExpr(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
+  const b = buildBcExprNode(bctx, e);
   if (b.src === undefined) (b as { src?: Expr }).src = e;
   return b;
 }
@@ -644,13 +643,13 @@ export function buildBcExpr(e: Expr): BcExpr {
  * - 台账 D207（core/02 §4.1、next/00 §5）：左侧 `is` 的普通借用绑定同样传入右侧作用域，按 `bindStmt(b, b.hostExpr)` 原样登记，
  *   载荷四分流（UniqueMove 锁宿主、TrivialCopy / SharedValue 不锁、视图按 origin 锁源）复用 `checkBind` 同一口径。
  */
-function andBranch(leftExpr: Expr, left: BcExpr, right: BcExpr, span: SourceSpan): BcExpr {
+function andBranch(bctx: BorrowCfgBuildCtx, leftExpr: Expr, left: BcExpr, right: BcExpr, span: SourceSpan): BcExpr {
   const leftBinds: ProducedBindWithHost[] = [];
-  collectCond(leftExpr, leftBinds);
+  collectCond(bctx, leftExpr, leftBinds);
   const asBorrow = leftBinds.map((b) =>
     b.borrow === "consume"
-      ? bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr)
-      : bindStmt(b, b.hostExpr),
+      ? bindStmt(bctx, { ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr)
+      : bindStmt(bctx, b, b.hostExpr),
   );
   return { kind: "branch", cond: left, arms: [[...asBorrow, exprStmt(right)]], fallthrough: true, span };
 }
@@ -660,24 +659,25 @@ function andBranch(leftExpr: Expr, left: BcExpr, right: BcExpr, span: SourceSpan
  * 条件本身是 `is`，或是只经 `&&` 连起来的 `is` 链（括号透明）。其余任何位置的 `is`（`||` / `!` 之内、值位置、调用实参、match 臂守卫）都经 `buildBcExpr`，
  * 带 own 绑定的建成 `unscopedOwn`。作用域由“从哪个入口构造”承载，没有旁注表。
  */
-function buildCondBcExpr(c: Expr): BcExpr {
-  if (c.kind === "IsTestExpr") return buildBcExpr(c.target);
+function buildCondBcExpr(bctx: BorrowCfgBuildCtx, c: Expr): BcExpr {
+  if (c.kind === "IsTestExpr") return buildBcExpr(bctx, c.target);
   if (c.kind === "BinaryExpr" && c.op === "&&") {
-    const b = andBranch(c.left, buildCondBcExpr(c.left), buildCondBcExpr(c.right), c.span);
+    const b = andBranch(bctx, c.left, buildCondBcExpr(bctx, c.left), buildCondBcExpr(bctx, c.right), c.span);
     (b as { src?: Expr }).src = c;
     return b;
   }
-  return buildBcExpr(c);
+  return buildBcExpr(bctx, c);
 }
 
 /** S5d-1：带类型 Core 的 `ty` 经纯函数派生 CoreType（S5 设计 §3.2 的 toCoreType：就是本文件的 coreType） */
-export function toCoreType(t: TypeExpr | null): CoreType | null {
-  return coreType(t);
+export function toCoreType(t: TypeExpr | null, typeEnv?: BcTypeEnv): CoreType | null {
+  return coreType(typeEnv ?? EMPTY_TYPE_ENV, t);
 }
 
 /** S2.3-2 R3 方案 (a)：沿当前模块的 `typeAliases` 展开表层 `TypeExpr` 别名，供 `core/arena_access.ts` 回调注入 */
 export function expandSurfaceTypeAlias(
   t: TypeExpr | null,
+  typeAliases: ReadonlyMap<string, TypeAliasDecl> = EMPTY_TYPE_ALIASES,
   seenAliases: Set<string> = new Set(),
 ): TypeExpr | null {
   if (t === null) return null;
@@ -692,12 +692,12 @@ export function expandSurfaceTypeAlias(
   tps.forEach((tp, i) => {
     if (args[i] !== undefined) env.set(tp.name, args[i]!);
   });
-  const expanded = expandSurfaceTypeAlias(substSurfaceType(alias.targets[0]!, env), seenAliases);
+  const expanded = expandSurfaceTypeAlias(substSurfaceType(alias.targets[0]!, env), typeAliases, seenAliases);
   seenAliases.delete(name);
   return expanded;
 }
 
-function buildBcExprNode(e: Expr): BcExpr {
+function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
       return { kind: "literal", lit: e.litKind, span: e.span };
@@ -706,7 +706,7 @@ function buildBcExprNode(e: Expr): BcExpr {
     case "ResultExpr":
       return { kind: "literal", lit: "other", span: e.span };
     case "IdentExpr":
-      if (e.declKey !== undefined && declIdx !== null && declIdx.statics.has(unameOfKey(e.declKey))) {
+      if (e.declKey !== undefined && bctx.declIdx !== null && bctx.declIdx.statics.has(unameOfKey(e.declKey))) {
         return { kind: "ident", name: e.declKey, span: e.span };
       }
       return { kind: "ident", name: e.name, span: e.span };
@@ -715,58 +715,58 @@ function buildBcExprNode(e: Expr): BcExpr {
     case "ErrorExpr":
       return opaque(e.span);
     case "OwnExpr":
-      return { kind: "own", inner: buildBcExpr(e.inner), span: e.span };
+      return { kind: "own", inner: buildBcExpr(bctx, e.inner), span: e.span };
     case "UnaryExpr":
       if (e.op === "-" || e.op === "~") {
-        return { kind: "seq", exprs: [buildBcExpr(e.operand)], op: e.op, span: e.span };
+        return { kind: "seq", exprs: [buildBcExpr(bctx, e.operand)], op: e.op, span: e.span };
       }
       // P-28：显式顶层解引用是位置投影，单列节点（`!` 仍透明）
-      if (e.op === "*") return { kind: "deref", inner: buildBcExpr(e.operand), span: e.span };
-      return buildBcExpr(e.operand);
+      if (e.op === "*") return { kind: "deref", inner: buildBcExpr(bctx, e.operand), span: e.span };
+      return buildBcExpr(bctx, e.operand);
     case "AwaitExpr":
-      return { kind: "unwrap", inner: buildBcExpr(e.inner), await: true, span: e.span };
+      return { kind: "unwrap", inner: buildBcExpr(bctx, e.inner), await: true, span: e.span };
     case "OldExpr":
-      return buildBcExpr(e.inner);
+      return buildBcExpr(bctx, e.inner);
     case "PropagateExpr":
-      return { kind: "unwrap", inner: buildBcExpr(e.inner), span: e.span };
+      return { kind: "unwrap", inner: buildBcExpr(bctx, e.inner), span: e.span };
     case "CastExpr":
-      return buildBcExpr(e.target);
+      return buildBcExpr(bctx, e.target);
     case "TypeQueryExpr":
       return { kind: "literal", lit: "int", span: e.span };
     case "OptChainExpr":
-      return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: true, span: e.span };
+      return { kind: "field", target: buildBcExpr(bctx, e.target), name: e.name, optional: true, span: e.span };
     case "FieldExpr": {
       // 台账 D245 ② 返工 F1（设计卡 FC-7）：模块限定静态（如 pkga.T_DOC / pkga.T_DOC.inc）按声明身份还原为静态根与字段/方法投影，不压成 opaque
-      const ref = chainRefs.get(e);
+      const ref = bctx.chainRefs.get(e);
       if (ref !== undefined && ref.member.kind === "static") {
         if (ref.rest.length === 0) {
           return { kind: "ident", name: declKeyOf(ref.member.modKey, ref.member.name), span: e.span };
         }
-        return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+        return { kind: "field", target: buildBcExpr(bctx, e.target), name: e.name, optional: false, span: e.span };
       }
       // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
       // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
-      if (isOpaquePath(e)) return opaque(e.span, opaquePath(e));
-      return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+      if (isOpaquePath(bctx, e)) return opaque(e.span, opaquePath(bctx, e));
+      return { kind: "field", target: buildBcExpr(bctx, e.target), name: e.name, optional: false, span: e.span };
     }
     case "IndexExpr":
-      return { kind: "index", target: buildBcExpr(e.target), index: buildBcExpr(e.index), span: e.span };
+      return { kind: "index", target: buildBcExpr(bctx, e.target), index: buildBcExpr(bctx, e.index), span: e.span };
     case "BinaryExpr": {
-      const left = buildBcExpr(e.left);
+      const left = buildBcExpr(bctx, e.left);
       // `x ?? return/break/continue`：失败边在检查器里单独走一遍再还原。
       if (e.op === "??" && e.right.kind === "DivergeExpr") {
         return {
           kind: "coalesce",
           left,
           form: e.right.form,
-          value: e.right.form === "return" && e.right.value !== null ? buildBcExpr(e.right.value) : null,
+          value: e.right.form === "return" && e.right.value !== null ? buildBcExpr(bctx, e.right.value) : null,
           label: e.right.label,
           span: e.span,
         };
       }
-      const right = buildBcExpr(e.right);
+      const right = buildBcExpr(bctx, e.right);
       // && / || 收成 branch：右臂只在条件满足时求值，复用 branch 的路径汇合。
-      if (e.op === "&&") return andBranch(e.left, left, right, e.span);
+      if (e.op === "&&") return andBranch(bctx, e.left, left, right, e.span);
       if (e.op === "||") {
         return { kind: "branch", cond: left, arms: [[], [exprStmt(right)]], fallthrough: false, span: e.span };
       }
@@ -784,22 +784,22 @@ function buildBcExprNode(e: Expr): BcExpr {
       // 台账 D159（core/02 §4.3）：走到这里的 is 都在没有作用域的位置（if / while / guard 语句条件的根与 && 链由 buildCondBcExpr 直接处理，不经这里）；
       // 带 own 绑定的，own 只会消费被测值，检查器报 E0211
       const ps: ProducedBind[] = [];
-      patternBinds(e.pattern, [], ps, e.target.ty ?? null);
+      patternBinds(bctx, e.pattern, [], ps, e.target.ty ?? null);
       const first = ps.find((b) => b.borrow === "consume");
-      if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(e.target), span: first.span };
+      if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(bctx, e.target), span: first.span };
       // 台账 D200：值位置的 `is` 取 bool 值，对被测值只做只读借用——带 op 的 seq 就是“算符操作数只读求值”（与二元算符同口径），
       // 不能返回被测值本身：`val b = e is …` 会把 e 当初始化器，UniqueMove 被当成隐式复制（E0211）
-      return { kind: "seq", exprs: [buildBcExpr(e.target)], op: "is", span: e.span };
+      return { kind: "seq", exprs: [buildBcExpr(bctx, e.target)], op: "is", span: e.span };
     }
     case "TupleExpr":
-      return seq(e.span, e.items.map(buildBcExpr));
+      return seq(e.span, e.items.map((x) => buildBcExpr(bctx, x)));
     case "ArrayLitExpr":
       return {
         kind: "arrlit",
         len: null,
         elem: null,
         fill: null,
-        items: e.items.map(buildBcExpr),
+        items: e.items.map((x) => buildBcExpr(bctx, x)),
         span: e.span,
       };
     case "CallExpr": {
@@ -807,9 +807,9 @@ function buildBcExprNode(e: Expr): BcExpr {
       // S5d（台账 D11）：管道去糖后就是普通调用（next/00 §8.1），只记左端下标供 `mut` 合成
       return {
         kind: "call",
-        callee: buildBcExpr(e.callee),
+        callee: buildBcExpr(bctx, e.callee),
         args: e.args.map(
-          (a): BcArg => ({ mode: a.mode, expr: buildBcExpr(a.value), span: a.span }),
+          (a): BcArg => ({ mode: a.mode, expr: buildBcExpr(bctx, a.value), span: a.span }),
         ),
         ...(e.pipe !== undefined ? { pipeAt: e.pipe.leftIndex } : {}),
         span: e.span,
@@ -819,13 +819,13 @@ function buildBcExprNode(e: Expr): BcExpr {
     case "ConstructExpr": {
       if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
         const hv = variantPathOf(e.head.type);
-        const isVariant = hv.owner !== null && enumNames.has(hv.owner);
+        const isVariant = hv.owner !== null && bctx.enumNames.has(hv.owner);
         const tn = isVariant ? hv.owner! : nomName(e.head.type);
-        const typeArgs = ctorTypeArgs(e);
+        const typeArgs = ctorTypeArgs(bctx, e);
         return {
           kind: "struct",
           typeName: tn,
-          fields: fieldExprs(e.init.items),
+          fields: fieldExprs(bctx, e.init.items),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
         };
@@ -834,24 +834,24 @@ function buildBcExprNode(e: Expr): BcExpr {
         // S2.1b-2 N1：`[n]T { … }` 数组构造保型到 Core，定型为 array<elem>
         return {
           kind: "arrlit",
-          len: buildBcExpr(e.head.len),
-          elem: coreType(e.head.elem) ?? { kind: "unknown" },
-          fill: e.init.kind === "FillInit" ? buildBcExpr(e.init.value) : null,
-          items: e.init.kind === "FillInit" ? [] : initExprs(e.init),
+          len: buildBcExpr(bctx, e.head.len),
+          elem: coreType(bctx, e.head.elem) ?? { kind: "unknown" },
+          fill: e.init.kind === "FillInit" ? buildBcExpr(bctx, e.init.value) : null,
+          items: e.init.kind === "FillInit" ? [] : initExprs(bctx, e.init),
           span: e.span,
         };
       }
-      return seq(e.span, initExprs(e.init));
+      return seq(e.span, initExprs(bctx, e.init));
     }
     case "NewExpr": {
       const op = e.operand;
       // new heap 记录构造：沿用分配节点（原 heap T{...}）；其余为操作数求值（own 照常移交）
       if (e.head.ctor === "heap" && op.kind === "ConstructExpr" && op.head.kind === "RecordHead" && op.init.kind === "FieldInits") {
-        const typeArgs = ctorTypeArgs(op);
+        const typeArgs = ctorTypeArgs(bctx, op);
         return {
           kind: "alloc",
           typeName: nomName(op.head.type),
-          fields: fieldExprs(op.init.items),
+          fields: fieldExprs(bctx, op.init.items),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
         };
@@ -860,9 +860,9 @@ function buildBcExprNode(e: Expr): BcExpr {
       if (e.head.ctor === "stack" && op.kind === "ConstructExpr" && op.head.kind === "ArrayHead" && op.init.kind === "FillInit") {
         return {
           kind: "stackalloc",
-          len: buildBcExpr(op.head.len),
-          fill: buildBcExpr(op.init.value),
-          elem: coreType(op.head.elem) ?? { kind: "unknown" },
+          len: buildBcExpr(bctx, op.head.len),
+          fill: buildBcExpr(bctx, op.init.value),
+          elem: coreType(bctx, op.head.elem) ?? { kind: "unknown" },
           span: e.span,
         };
       }
@@ -871,8 +871,8 @@ function buildBcExprNode(e: Expr): BcExpr {
       if (e.head.ctor === "stack") return { kind: "opaque", path: null, span: e.span };
       const parts = [
         ...(e.head.ctor === "arena" && e.head.arena !== null ? [{ kind: "ident" as const, name: e.head.arena, span: e.head.span }] : []),
-        ...e.options.map((o) => buildBcExpr(o.value)),
-        buildBcExpr(op),
+        ...e.options.map((o) => buildBcExpr(bctx, o.value)),
+        buildBcExpr(bctx, op),
       ];
       // 非 heap/stack 类型头（gc / handle / arena 已放开；shared / raw 仍 deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；避免退化为裸操作数导致漏查消费或借用语义。
@@ -882,28 +882,28 @@ function buildBcExprNode(e: Expr): BcExpr {
       return { kind: "seq", exprs: parts, span: e.span };
     }
     case "IfExpr": {
-      const { trueStmts, falseStmts } = isBindStmts(e.cond);
-      const arms: BcStmt[][] = [[...trueStmts, ...armStmts(e.then)]];
-      if (e.elseBranch !== null) arms.push([...falseStmts, ...armStmts(e.elseBranch)]);
-      return { kind: "branch", cond: buildCondBcExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
+      const { trueStmts, falseStmts } = isBindStmts(bctx, e.cond);
+      const arms: BcStmt[][] = [[...trueStmts, ...armStmts(bctx, e.then)]];
+      if (e.elseBranch !== null) arms.push([...falseStmts, ...armStmts(bctx, e.elseBranch)]);
+      return { kind: "branch", cond: buildCondBcExpr(bctx, e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     case "MatchExpr": {
-      const scrut = buildBcExpr(e.scrutinee);
+      const scrut = buildBcExpr(bctx, e.scrutinee);
       return {
         kind: "branch",
         fallthrough: false,
         cond: scrut,
         arms: e.arms.map((arm) => {
           const binds: ProducedBind[] = [];
-          patternBinds(arm.pattern, [], binds, e.scrutinee.ty ?? null);
-          const head: BcStmt[] = patternBindStmts(binds, scrut, arm.pattern.span, false);
-          const body = armStmts(arm.body);
+          patternBinds(bctx, arm.pattern, [], binds, e.scrutinee.ty ?? null);
+          const head: BcStmt[] = patternBindStmts(bctx, binds, scrut, arm.pattern.span, false);
+          const body = armStmts(bctx, arm.body);
           if (arm.guard === null) return [...head, ...body];
-          const guardStmt: BcStmt = { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span };
+          const guardStmt: BcStmt = { kind: "expr", expr: buildBcExpr(bctx, arm.guard), span: arm.guard.span };
           // 台账 D156（core/02 §4.3）：带 own 绑定的臂，守卫求值期间 own 绑定是只读借用，选中该臂之后才移出（被匹配值这时才整体置 Moved）
           if (binds.some((b) => b.borrow === "consume")) {
             // 借用阶段放进自己的块：块出口借用结束，之后的 own 移出才不与它冲突
-            const guardBlock: BcStmt = { kind: "block", stmts: [...binds.map((b) => bindStmt({ ...b, borrow: "borrow", ...(b.borrow === "consume" ? { deferredOwn: true } : {}) }, scrut)), guardStmt], span: arm.guard.span };
+            const guardBlock: BcStmt = { kind: "block", stmts: [...binds.map((b) => bindStmt(bctx, { ...b, borrow: "borrow", ...(b.borrow === "consume" ? { deferredOwn: true } : {}) }, scrut)), guardStmt], span: arm.guard.span };
             return [guardBlock, ...head, ...body];
           }
           return [...head, guardStmt, ...body];
@@ -912,7 +912,7 @@ function buildBcExprNode(e: Expr): BcExpr {
       };
     }
     case "CatchExpr": {
-      const body = armStmts(e.body);
+      const body = armStmts(bctx, e.body);
       if (e.binder !== null) {
         // catch 绑定持有错误值（owning 绑定，非借用）
         body.unshift({
@@ -923,7 +923,7 @@ function buildBcExprNode(e: Expr): BcExpr {
           borrow: null,
           host: null,
           sel: null,
-          ty: toCoreType(e.binderTy ?? null),
+          ty: toCoreType(e.binderTy ?? null, bctx),
           init: opaque(e.span),
           dropSrc: { ty: e.binderTy ?? null, sel: [] },
           span: e.span,
@@ -931,7 +931,7 @@ function buildBcExprNode(e: Expr): BcExpr {
       }
       return {
         kind: "branch",
-        cond: buildBcExpr(e.inner),
+        cond: buildBcExpr(bctx, e.inner),
         arms: [body],
         fallthrough: true,
         valueFromCond: true,
@@ -940,7 +940,7 @@ function buildBcExprNode(e: Expr): BcExpr {
     }
     case "ClosureExpr": {
       const captures = e.captures.map((c) => {
-        const ref = c.init === null ? chainRefs.get(c) : undefined;
+        const ref = c.init === null ? bctx.chainRefs.get(c) : undefined;
         const srcName =
           ref !== undefined && ref.member.kind === "static"
             ? declKeyOf(ref.member.modKey, ref.member.name)
@@ -949,7 +949,7 @@ function buildBcExprNode(e: Expr): BcExpr {
           name: c.name,
           ...(srcName !== undefined ? { srcName } : {}),
           mode: c.mode,
-          init: c.init !== null ? buildBcExpr(c.init) : null,
+          init: c.init !== null ? buildBcExpr(bctx, c.init) : null,
           span: c.span,
         };
       });
@@ -957,11 +957,11 @@ function buildBcExprNode(e: Expr): BcExpr {
         name: p.name,
         isSelf: p.isSelf,
         mode: p.mode,
-        ty: coreType(p.type),
+        ty: coreType(bctx, p.type),
         srcTy: p.type,
         span: p.span,
       }));
-      const cbody = armStmts(e.body);
+      const cbody = armStmts(bctx, e.body);
       // S2.1b-2 O3：尾表达式脱糖为 `return e`，逃逸检查与显式 return 同口径
       // （箭头 `=> e` 与块尾值同规则：块尾 expr 语句改写为 return 语句）
       const clast = cbody[cbody.length - 1];
@@ -978,15 +978,15 @@ function buildBcExprNode(e: Expr): BcExpr {
         kind: "closure",
         captures,
         params,
-        ret: coreType(e.ret !== null ? e.ret.type : null),
+        ret: coreType(bctx, e.ret !== null ? e.ret.type : null),
         body: cbody,
         span: e.span,
       };
     }
     case "SpinExpr": {
-      const arms: BcStmt[][] = [armStmts(e.then)];
-      if (e.elseBranch !== null) arms.push(armStmts(e.elseBranch));
-      const cond = e.cond !== null ? buildBcExpr(e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
+      const arms: BcStmt[][] = [armStmts(bctx, e.then)];
+      if (e.elseBranch !== null) arms.push(armStmts(bctx, e.elseBranch));
+      const cond = e.cond !== null ? buildBcExpr(bctx, e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
       return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     default:
@@ -994,19 +994,19 @@ function buildBcExprNode(e: Expr): BcExpr {
   }
 }
 
-function desugarBlock(b: Block): Extract<BcStmt, { kind: "block" }> {
+function desugarBlock(bctx: BorrowCfgBuildCtx, b: Block): Extract<BcStmt, { kind: "block" }> {
   const stmts: BcStmt[] = [];
-  for (const s of b.stmts) stmts.push(...desugarStmt(s));
-  if (b.tail !== null) stmts.push({ kind: "expr", expr: buildBcExpr(b.tail), span: b.tail.span });
+  for (const s of b.stmts) stmts.push(...desugarStmt(bctx, s));
+  if (b.tail !== null) stmts.push({ kind: "expr", expr: buildBcExpr(bctx, b.tail), span: b.tail.span });
   return { kind: "block", stmts, span: b.span };
 }
 
-function desugarStmt(s: Stmt): BcStmt[] {
+function desugarStmt(bctx: BorrowCfgBuildCtx, s: Stmt): BcStmt[] {
   switch (s.kind) {
     case "AnnotatedStmt":
-      return desugarStmt(s.stmt);
+      return desugarStmt(bctx, s.stmt);
     case "ValStmt": {
-      const init = buildBcExpr(s.value);
+      const init = buildBcExpr(bctx, s.value);
       if (s.pattern.kind === "PatternBinding") {
         return [
           {
@@ -1017,7 +1017,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
             borrow: null,
             host: null,
             sel: null,
-            ty: coreType(s.typeAnn),
+            ty: coreType(bctx, s.typeAnn),
             init,
             srcStmt: s,
             span: s.span,
@@ -1026,9 +1026,9 @@ function desugarStmt(s: Stmt): BcStmt[] {
       }
       // 解构绑定（`val (a, b) = pair` / `val H { own v, n } = h`）：复用单一绑定产生点 patternBindStmts（关 D165/D276/D167）
       const binds: ProducedBind[] = [];
-      patternBinds(s.pattern, [], binds, s.value.ty ?? null);
+      patternBinds(bctx, s.pattern, [], binds, s.value.ty ?? null);
       if (binds.length === 0) return [{ kind: "expr", expr: init, produced: true, span: s.span }];
-      return patternBindStmts(binds, init, s.span, true);
+      return patternBindStmts(bctx, binds, init, s.span, true);
     }
     case "VarStmt":
       return [
@@ -1040,14 +1040,14 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: null,
           host: null,
           sel: null,
-          ty: coreType(s.typeAnn),
-          init: buildBcExpr(s.value),
+          ty: coreType(bctx, s.typeAnn),
+          init: buildBcExpr(bctx, s.value),
           srcStmt: s,
           span: s.span,
         },
       ];
     case "AssignStmt": {
-      const ref = chainRefs.get(s.target);
+      const ref = bctx.chainRefs.get(s.target);
       let assignBase = s.target.base;
       let rawPath = s.target.path;
       if (ref !== undefined && ref.member.kind === "static") {
@@ -1088,7 +1088,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
             afterPath.push({ kind: "field", name: seg.name });
           }
         } else {
-          const ix = buildBcExpr(seg.index);
+          const ix = buildBcExpr(bctx, seg.index);
           if (recv === null) {
             recvExpr = { kind: "index", target: recvExpr, index: ix, span: s.span };
             path.push({ kind: "index" });
@@ -1107,7 +1107,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           indexed,
           indexes,
           op: s.op,
-          value: buildBcExpr(s.value),
+          value: buildBcExpr(bctx, s.value),
           ...(recv !== null ? { placeCall: { recv, afterPath } } : {}),
           path,
           ...(throughDeref ? { deref: true } : {}),
@@ -1119,27 +1119,27 @@ function desugarStmt(s: Stmt): BcStmt[] {
       return [
         {
           kind: "return",
-          value: s.value !== null ? buildBcExpr(s.value) : null,
+          value: s.value !== null ? buildBcExpr(bctx, s.value) : null,
           span: s.span,
         },
       ];
     case "RaiseStmt":
-      return [{ kind: "raise", value: buildBcExpr(s.value), span: s.span }];
+      return [{ kind: "raise", value: buildBcExpr(bctx, s.value), span: s.span }];
     case "DropStmt":
       // drop x ≡ 提前执行作用域出口动作：按 own 消费处理，σ → Moved，出口不再析构（drop 提案 §1）
-      return [{ kind: "expr", expr: { kind: "own", inner: buildBcExpr(s.target), drop: true, span: s.span }, span: s.span }];
+      return [{ kind: "expr", expr: { kind: "own", inner: buildBcExpr(bctx, s.target), drop: true, span: s.span }, span: s.span }];
     case "YieldStmt":
     case "ExprStmt":
-      return [{ kind: "expr", expr: buildBcExpr(s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
+      return [{ kind: "expr", expr: buildBcExpr(bctx, s.kind === "ExprStmt" ? s.expr : s.value), span: s.span }];
     case "GuardStmt": {
-      const { trueStmts } = isBindStmts(s.cond);
+      const { trueStmts } = isBindStmts(bctx, s.cond);
       return [
         {
           kind: "expr",
           expr: {
             kind: "branch",
-            cond: buildCondBcExpr(s.cond),
-            arms: [[desugarBlock(s.elseBlock)]],
+            cond: buildCondBcExpr(bctx, s.cond),
+            arms: [[desugarBlock(bctx, s.elseBlock)]],
             fallthrough: true,
             span: s.span,
           },
@@ -1149,14 +1149,14 @@ function desugarStmt(s: Stmt): BcStmt[] {
       ];
     }
     case "WhileStmt": {
-      const { trueStmts } = isBindStmts(s.cond);
-      const inner = desugarBlock(s.body);
+      const { trueStmts } = isBindStmts(bctx, s.cond);
+      const inner = desugarBlock(bctx, s.body);
       return [
         {
           kind: "expr",
           expr: {
             kind: "loop",
-            cond: buildCondBcExpr(s.cond),
+            cond: buildCondBcExpr(bctx, s.cond),
             body: [{ kind: "block", stmts: [...trueStmts, ...inner.stmts], span: inner.span }],
             label: s.label,
             iter: null,
@@ -1172,16 +1172,16 @@ function desugarStmt(s: Stmt): BcStmt[] {
         s.iterFn !== undefined && s.iter.kind === "CallExpr" && s.iter.callee.kind === "FieldExpr"
           ? s.iter.callee.target
           : s.iter;
-      const iterExpr = buildBcExpr(iterSrc);
+      const iterExpr = buildBcExpr(bctx, iterSrc);
       const binds: BcStmt[] = [];
       const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
       if (s.itemPattern !== null) {
         // P-29 FC-10：for 元组模式遍历（借用遍历各分量按 elem + tupleIndex 借用；for own 消费遍历全部叶绑定为 consume）
         const pbinds: ProducedBind[] = [];
-        patternBinds(s.itemPattern, [{ kind: "elem" }], pbinds);
+        patternBinds(bctx, s.itemPattern, [{ kind: "elem" }], pbinds);
         const forceConsume = s.itemMode === "own";
         for (const b of pbinds) {
-          binds.push(bindStmt(forceConsume ? { ...b, borrow: "consume" } : b, iterExpr, false, s.itemType ?? s.itemTy ?? null));
+          binds.push(bindStmt(bctx, forceConsume ? { ...b, borrow: "consume" } : b, iterExpr, false, s.itemType ?? s.itemTy ?? null));
         }
       } else if (isRange && s.item !== null) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
@@ -1206,7 +1206,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: s.itemMode === "own" ? "consume" : "borrow",
           host: iterExpr,
           sel: [{ kind: "elem" }],
-          ty: coreType(s.itemType) ?? toCoreType(s.itemTy ?? null),
+          ty: coreType(bctx, s.itemType) ?? toCoreType(s.itemTy ?? null, bctx),
           init: opaque(s.span),
           dropSrc: { ty: s.itemType ?? s.itemTy ?? null, sel: [] },
           span: s.span,
@@ -1221,7 +1221,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: null,
           host: null,
           sel: null,
-          ty: coreType(s.itemType) ?? toCoreType(s.itemTy ?? null) ?? { kind: "name", name: "i64", args: [] },
+          ty: coreType(bctx, s.itemType) ?? toCoreType(s.itemTy ?? null, bctx) ?? { kind: "name", name: "i64", args: [] },
           init: opaque(s.span),
           span: s.span,
         });
@@ -1233,13 +1233,13 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: s.secondMode === "own" ? "consume" : "borrow",
           host: iterExpr,
           sel: [{ kind: "elem" }],
-          ty: coreType(s.secondType) ?? toCoreType(s.secondTy ?? null),
+          ty: coreType(bctx, s.secondType) ?? toCoreType(s.secondTy ?? null, bctx),
           init: opaque(s.span),
           dropSrc: { ty: s.secondType ?? s.secondTy ?? null, sel: [] },
           span: s.span,
         });
       }
-      const inner = desugarBlock(s.body);
+      const inner = desugarBlock(bctx, s.body);
       return [
         {
           kind: "expr",
@@ -1261,9 +1261,9 @@ function desugarStmt(s: Stmt): BcStmt[] {
     case "MaskStmt":
     case "UncheckStmt":
       // 词法块（next/00 §2.2 第 5 条“透明块”）：块内的移交、drop、break / continue、return 都对外层生效（台账 D111）
-      return [desugarBlock(s.body)];
+      return [desugarBlock(bctx, s.body)];
     case "RcheckStmt":
-      return [{ kind: "fence", names: s.names, body: desugarBlock(s.body).stmts, span: s.span }];
+      return [{ kind: "fence", names: s.names, body: desugarBlock(bctx, s.body).stmts, span: s.span }];
     case "BreakStmt":
       return [{ kind: "break", label: s.label, span: s.span }];
     case "ContinueStmt":
@@ -1273,26 +1273,26 @@ function desugarStmt(s: Stmt): BcStmt[] {
   }
 }
 
-function structInfo(d: StructDecl, uname: string = d.name): StructInfo {
+function structInfo(bctx: BorrowCfgBuildCtx, d: StructDecl, uname: string = d.name): StructInfo {
   return {
     name: uname,
     typeParams: d.typeParams.map((tp) => tp.name),
     fields: d.members
       .filter((m) => m.kind === "FieldDecl")
-      .map((m) => ({ name: m.name, ty: coreType(m.type) ?? unknown() })),
+      .map((m) => ({ name: m.name, ty: coreType(bctx, m.type) ?? unknown() })),
   };
 }
 
 /** 变体表：tuple 负载逐个类型，record 负载取字段类型并记录字段名 */
-function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
+function variantInfos(bctx: BorrowCfgBuildCtx, d: EnumDecl | ErrorDecl): VariantInfo[] {
   return d.variants.map((v) => {
     if (v.tuplePayload !== null) {
-      return { name: v.name, payload: v.tuplePayload.map((t) => coreType(t) ?? unknown()), fieldNames: null };
+      return { name: v.name, payload: v.tuplePayload.map((t) => coreType(bctx, t) ?? unknown()), fieldNames: null };
     }
     if (v.recordPayload !== null) {
       return {
         name: v.name,
-        payload: v.recordPayload.map((f) => coreType(f.type) ?? unknown()),
+        payload: v.recordPayload.map((f) => coreType(bctx, f.type) ?? unknown()),
         fieldNames: v.recordPayload.map((f) => f.name),
       };
     }
@@ -1301,9 +1301,9 @@ function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
 }
 
 /** impl 目标模式（P-24 + D396 方案 A1）：经唯一入口 resolveImplTargetType 展开别名后的完整核心类型 */
-function implTarget(d: ImplDecl): CoreType {
-  const t = resolveImplTargetType(d, typeAliases);
-  return coreType(t) ?? unknown();
+function implTarget(bctx: BorrowCfgBuildCtx, d: ImplDecl): CoreType {
+  const t = resolveImplTargetType(d, bctx.typeAliases);
+  return coreType(bctx, t) ?? unknown();
 }
 
 /** 方法/算符分桶键（与 types.ts receiverKey 同口径；不能按头归一的形态进 "*" 桶） */
@@ -1333,8 +1333,8 @@ function serCore(t: CoreType): string {
   }
 }
 
-function implOwner(d: ImplDecl): string | null {
-  return typeNameOf(resolveImplTargetType(d, typeAliases));
+function implOwner(bctx: BorrowCfgBuildCtx, d: ImplDecl): string | null {
+  return typeNameOf(resolveImplTargetType(d, bctx.typeAliases));
 }
 
 interface SigTables {
@@ -1352,7 +1352,7 @@ function pushBucket(m: Map<string, MethodSig[]>, key: string, ms: MethodSig): vo
 
 /** 第 1 遍：登记签名与 drop（不看函数体）；implCtx 非空=该成员属某 impl 实体 */
 function registerSig(
-  fn: FnDecl,
+  bctx: BorrowCfgBuildCtx, fn: FnDecl,
   owner: string | null,
   selfTy: CoreType | null,
   implCtx: { readonly implId: string; readonly target: CoreType; readonly implTps: readonly string[] } | null,
@@ -1366,18 +1366,18 @@ function registerSig(
   selfAst: TypeExpr | null = null,
   selfTraitKey: string | null = null,
 ): void {
-  const prevAlias = selfAlias;
-  selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
+  const prevAlias = bctx.selfAlias;
+  bctx.selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
   try {
     const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
-      ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
+      ty: p.isSelf && selfTy !== null ? selfTy : coreType(bctx, p.type),
       srcTy: paramSrcTy(p, selfAst),
       span: p.span,
     }));
-    const ret = coreType(fn.ret !== null ? fn.ret.type : null);
+    const ret = coreType(bctx, fn.ret !== null ? fn.ret.type : null);
     const sig: FnSig = {
       typeParams: [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst).map((tp) => tp.name),
       params,
@@ -1395,7 +1395,7 @@ function registerSig(
     }
     tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : (freeKey ?? fn.name), sig);
   } finally {
-    selfAlias = prevAlias;
+    bctx.selfAlias = prevAlias;
   }
 }
 
@@ -1422,16 +1422,16 @@ function paramSrcTy(p: Param, selfAst: TypeExpr | null): TypeExpr | null {
 }
 
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
-function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null, traitSelfBounds?: readonly string[], selfAst: TypeExpr | null = null, selfTraitKey: string | null = null): void {
+function pushFn(bctx: BorrowCfgBuildCtx, fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null, traitSelfBounds?: readonly string[], selfAst: TypeExpr | null = null, selfTraitKey: string | null = null): void {
   if (fn.body === null) return;
-  const prevAlias = selfAlias;
-  selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
+  const prevAlias = bctx.selfAlias;
+  bctx.selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
   try {
     const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
       isSelf: p.isSelf,
       mode: p.mode,
-      ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
+      ty: p.isSelf && selfTy !== null ? selfTy : coreType(bctx, p.type),
       srcTy: paramSrcTy(p, selfAst),
       span: p.span,
     }));
@@ -1456,13 +1456,13 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       typeParams,
       typeParamBounds,
       params,
-      ret: coreType(fn.ret !== null ? fn.ret.type : null),
-      body: desugarBlock(fn.body),
+      ret: coreType(bctx, fn.ret !== null ? fn.ret.type : null),
+      body: desugarBlock(bctx, fn.body),
       srcBody: fn.body,
       span: fn.span,
     });
   } finally {
-    selfAlias = prevAlias;
+    bctx.selfAlias = prevAlias;
   }
 }
 
@@ -1480,23 +1480,25 @@ export function buildBorrowCfg(
   sharedDeclIdx?: DeclIndex,
   implFilter?: ImplVisibilityFilter,
 ): BcModule {
-  opaquePaths = opaque;
-  chainRefs = declRefs;
-  // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands）；独立单测未传入时经同一 buildIndex 构造
-  declIdx = sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles, implFilter);
+  const bctx: BorrowCfgBuildCtx = {
+    opaquePaths: opaque,
+    chainRefs: declRefs,
+    enumNames: new Set(),
+    selfAlias: null,
+    typeAliases: new Map(),
+    // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands）；独立单测未传入时经同一 buildIndex 构造
+    declIdx: sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles, implFilter),
+    // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5）
+    narrowSeq: 0,
+  };
   // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同。
   // 依赖模块的流摘要与被检单元用同一个文件集（`nameFiles`）建表，两处的唯一名一致，摘要的键才对得上（跨包同名函数 / 类型不串）
   installNameTable(nameFiles ?? [file, ...externalDecls], [], pkgLabels);
   const headKey = moduleKeyOf(file);
   const U = (mod: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyIn(mod, headKey), name));
-  // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5：模块级计数跨调用递增，会让同一输入的产物随调用次数变化）
-  narrowSeq = 0;
-  enumNames = new Set();
-  selfAlias = null;
-  typeAliases = new Map();
   for (const mod of [...externalDecls, file]) {
     for (const item of mod.items) {
-      if (item.kind === "TypeAliasDecl") typeAliases.set(U(mod, item.name), item);
+      if (item.kind === "TypeAliasDecl") bctx.typeAliases.set(U(mod, item.name), item);
     }
   }
   const structs = new Map<string, StructInfo>();
@@ -1535,13 +1537,13 @@ export function buildBorrowCfg(
       { name: "Greater", payload: [], fieldNames: null },
     ],
   });
-  enumNames.add("Ordering");
+  bctx.enumNames.add("Ordering");
   enums.set("FaultCode", {
     name: "FaultCode",
     typeParams: [],
     variants: FAULT_CODE_VARIANTS.map((v) => ({ name: v, payload: [], fieldNames: null })),
   });
-  enumNames.add("FaultCode");
+  bctx.enumNames.add("FaultCode");
   enums.set("SlotPut", {
     name: "SlotPut",
     typeParams: ["T"],
@@ -1550,7 +1552,7 @@ export function buildBorrowCfg(
       { name: "Full", payload: [tParam], fieldNames: null },
     ],
   });
-  enumNames.add("SlotPut");
+  bctx.enumNames.add("SlotPut");
   for (const err of BUILTIN_ERRORS_ACTIVE) {
     enums.set(err.name, {
       name: err.name,
@@ -1558,7 +1560,7 @@ export function buildBorrowCfg(
       variants: err.variants.map((v) => ({ name: v, payload: [], fieldNames: null })),
       isError: true,
     });
-    enumNames.add(err.name);
+    bctx.enumNames.add(err.name);
   }
   // 提前构造 boundAliasCtx（台账 D340 #1）：固有 impl 实体 ID 纳入规范约束后缀，与 decl_index / gen 单源同口径
   const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
@@ -1572,39 +1574,39 @@ export function buildBorrowCfg(
     for (const item of mod.items) {
       switch (item.kind) {
         case "StructDecl":
-          structs.set(U(mod, item.name), structInfo(item, U(mod, item.name)));
+          structs.set(U(mod, item.name), structInfo(bctx, item, U(mod, item.name)));
           break;
         case "EnumDecl":
         case "ErrorDecl":
           enums.set(U(mod, item.name), {
             name: U(mod, item.name),
             typeParams: item.kind === "EnumDecl" ? item.typeParams.map((tp) => tp.name) : [],
-            variants: variantInfos(item),
+            variants: variantInfos(bctx, item),
             isError: item.kind === "ErrorDecl",
           });
-          enumNames.add(U(mod, item.name));
+          bctx.enumNames.add(U(mod, item.name));
           break;
         case "FnDecl":
-          registerSig(item, null, null, null, false, tab, U(mod, item.name));
+          registerSig(bctx, item, null, null, null, false, tab, U(mod, item.name));
           if (mod !== file && modShort !== null && modShort !== "") {
-            registerSig(item, modShort, null, null, false, tab);
+            registerSig(bctx, item, modShort, null, null, false, tab);
           }
           if (mod !== file && modPath !== null && modPath !== "" && modPath !== modShort) {
-            registerSig(item, modPath, null, null, false, tab);
+            registerSig(bctx, item, modPath, null, null, false, tab);
           }
           break;
         case "ImplDecl": {
           if (implFilter !== undefined && !implFilter(mod, item)) break;
-          const target = implTarget(item);
+          const target = implTarget(bctx, item);
           const owner = implBucket(target);
           const implTps = item.typeParams.map((tp) => tp.name);
           const traitName = item.forType !== null ? nomName(item.target) : null;
           const implId = coreImplId(traitName, target, item, boundCtx);
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
-          const selfAst = resolveImplTargetType(item, typeAliases);
+          const selfAst = resolveImplTargetType(item, bctx.typeAliases);
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
+            if (m.kind === "FnDecl") registerSig(bctx, m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
           break;
         }
@@ -1612,7 +1614,7 @@ export function buildBorrowCfg(
           // D236（核对补充 N2）：Trait 成员签名中的 Self 位一律用独立哨兵名 "Self" 编码（不与 trait 名混用），
           // 防止 subst 深层代换时把签名里显式写的 `dyn Tr` / `heap dyn Tr` 误改写成畸形类型；同时纳入 trait 级 typeParams
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: "Self", args: [] }, null, false, tab, null, "trait", null, item.typeParams);
+            if (m.kind === "FnDecl") registerSig(bctx, m, U(mod, item.name), { kind: "name", name: "Self", args: [] }, null, false, tab, null, "trait", null, item.typeParams);
           }
           break;
         default:
@@ -1631,10 +1633,10 @@ export function buildBorrowCfg(
       const covered = implDecls.some(
         (h) => h.d.forType === null &&
           h.d.members.some((m) => m.kind === "FnDecl" && m.name === tm.name) &&
-          matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
+          matchCorePattern(h.target, new Set(h.implTps), ie.target, new Map(), bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8) !== null,
       );
       if (covered) continue;
-      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, typeAliases), nomName(ie.d.target));
+      registerSig(bctx, tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], resolveImplTargetType(ie.d, bctx.typeAliases), nomName(ie.d.target));
     }
   }
   const assocBounds = new Map<string, readonly string[]>();
@@ -1651,13 +1653,13 @@ export function buildBorrowCfg(
   for (const ie of implDecls) {
     if (ie.d.forType === null) continue;
     const traitKey = nomName(ie.d.target);
-    const selfAst = resolveImplTargetType(ie.d, typeAliases);
-    const prevAlias: typeof selfAlias = selfAlias;
-    selfAlias = { core: ie.target, ast: selfAst, traitKey };
+    const selfAst = resolveImplTargetType(ie.d, bctx.typeAliases);
+    const prevAlias: SelfAliasInfo | null = bctx.selfAlias;
+    bctx.selfAlias = { core: ie.target, ast: selfAst, traitKey };
     try {
       for (const m of ie.d.members) {
         if (m.kind !== "AssocTypeBinding") continue;
-        const bound = coreType(m.bound);
+        const bound = coreType(bctx, m.bound);
         if (bound === null) continue;
         const dedup = `${traitKey}|${serCore(ie.target)}|${m.name}|${serCore(bound)}`;
         if (seenAssocBind.has(dedup)) continue;
@@ -1675,27 +1677,27 @@ export function buildBorrowCfg(
         list.push({ traitKey, target: ie.target, implTps: ie.implTps, assocName: m.name, bound });
       }
     } finally {
-      selfAlias = prevAlias;
+      bctx.selfAlias = prevAlias;
     }
   }
   // 第 2 遍：函数体
   for (const item of file.items) {
     switch (item.kind) {
       case "FnDecl":
-        pushFn(item, null, null, [], fns, boundCtx, U(file, item.name));
+        pushFn(bctx, item, null, null, [], fns, boundCtx, U(file, item.name));
         break;
       case "BlueprintTestBlock":
         // 台账 D262：surface/02 §2 规定测试块体按 `-> void!` 函数体处理，所有权检查同样要走一遍（此前不进 fns，块内移交、模态全部漏检）
-        pushFn(testBlockAsFn(item), null, null, [], fns, boundCtx, null);
+        pushFn(bctx, testBlockAsFn(item), null, null, [], fns, boundCtx, null);
         break;
       case "ImplDecl": {
-        const owner = implOwner(item);
-        const target = implTarget(item);
+        const owner = implOwner(bctx, item);
+        const target = implTarget(bctx, item);
         const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = coreImplId(traitName, target, item, boundCtx);
-        const selfAst = resolveImplTargetType(item, typeAliases);
+        const selfAst = resolveImplTargetType(item, bctx.typeAliases);
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
+          if (m.kind === "FnDecl") pushFn(bctx, m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
         }
         break;
       }
@@ -1703,7 +1705,7 @@ export function buildBorrowCfg(
         const trKey = U(file, item.name);
         const selfBounds = [...expandTraitSelfBounds(trKey, item, boundCtx)];
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, trKey, { kind: "name", name: "Self", args: [] }, item.typeParams, fns, boundCtx, null, "trait", selfBounds, null, trKey);
+          if (m.kind === "FnDecl") pushFn(bctx, m, trKey, { kind: "name", name: "Self", args: [] }, item.typeParams, fns, boundCtx, null, "trait", selfBounds, null, trKey);
         }
         break;
       }
@@ -1715,11 +1717,11 @@ export function buildBorrowCfg(
   for (const f of [...externalDecls, file]) {
     for (const item of f.items) {
       if (item.kind === "StaticDecl") {
-        statics.set(declKeyOf(modKeyIn(f, headKey), item.name), coreType(item.type));
+        statics.set(declKeyOf(modKeyIn(f, headKey), item.name), coreType(bctx, item.type));
       }
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, pkgId: file.pkgId, targetPtrBytes: declIdx?.typeQueryContext.targetPtrBytes ?? 8, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, pkgId: file.pkgId, targetPtrBytes: bctx.declIdx?.typeQueryContext.targetPtrBytes ?? 8, typeEnv: { typeAliases: bctx.typeAliases, declIdx: bctx.declIdx }, fns };
 }
 
 /** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */

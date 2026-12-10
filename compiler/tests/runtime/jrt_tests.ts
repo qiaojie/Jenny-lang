@@ -1981,7 +1981,7 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
       assert.ok(
         !imp.includes("verify/safe_attr") &&
           !imp.includes("verify/arena") &&
-          !imp.includes("verify/ownership_checker") &&
+          !imp.includes("verify/ownership") &&
           !imp.includes("verify/borrow_cfg") &&
           !imp.includes("verify/gc/gc_runtime_guard"),
         `${rel} 禁止导入检查器内部模块或已退役的 T15 守卫：${imp}`,

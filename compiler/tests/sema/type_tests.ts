@@ -94,7 +94,7 @@ function bindTypes(model: BcModule, fnName: string): Map<string, CoreType | null
     for (const s of stmts) {
       if (s.kind === "bind") {
         // S5e：初值的类型读 Core 节点的 `ty`（toCoreType 派生，S5 设计 §5.3）
-        const ty = s.ty ?? toCoreType(s.init.src?.ty ?? null);
+        const ty = s.ty ?? toCoreType(s.init.src?.ty ?? null, model.typeEnv);
         out.set(s.name, ty);
       } else if (s.kind === "block") {
         walk(s.stmts);

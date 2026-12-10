@@ -29,6 +29,7 @@ DYNAMIC_DIRS = [
     "backend/lower",       # 2026-12-09 Ref-0 动态覆盖既有 4 文件 + abi/cleanup/layout/mono 及未来子模块
     "verify/gc",           # 2026-12-09 Ref-0 补齐 GC 验证子模块监控
     "verify/arena",        # 2026-12-09 Ref-0 补齐 Arena 验证子模块监控
+    "verify/ownership",    # 2026-12-10 Ref-2 覆盖拆出的 7 个所有权检查 DAG 子模块
 ]
 SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
 TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core|Bc)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')   # S4：旧 Core 的 CoreExpr 改名 BcExpr

@@ -1,0 +1,29 @@
+// case: H04（维度 5 .jni/.jn 配对）
+// expect: -
+// mode: check
+module case
+pub type V = []i64
+pub type S = String
+pub struct Box2 { pub s: S }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for Box2 {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s.as_str() }
+}
+pub fn esc() -> V {
+  val v: Vec<i64> = Vec.new()
+  return keep(v.as_slice())
+}
+pub fn keep(v: V) -> V { return v }
+pub fn uao() -> i64 {
+  val a: S = String.from_str("x")
+  val b: S = own a
+  return a.len() + b.len()
+}
+fn box_esc() -> str {
+  val b: Box2 = Box2 { s: String.from_str("z") }
+  return b.get()
+}
