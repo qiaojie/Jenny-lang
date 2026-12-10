@@ -218,6 +218,7 @@
 3. **`D415` 未装载单文件内联测试兼容说明（实施 SOP §4.1）**：`backend/js/gen.ts#call` 已彻底删除 `std::std.mem` 与 `"std"`/`"mem"` 字面串硬编码，所有已装载多模块调用经 `c.declKey` 直达 `library/std/mem/mod.jn`（其体内 `__jn_mem_*` 走 `stdMemIntrinsicOf`）；仅保留结构性无包单文件内联回退（`c.declKey === undefined && !this.fns.has(name)` 且为未解析裸名或未装载导入根/别名）以兼容 `tests/mem_and_traits/run_tests.ts` 与 `tests/runtime/exec_tests.ts:5526,5883`（属既有测试夹具兼容，非编译器热补丁；待单文件测试统一接入 `loadPackage` 后可一并移除）。
 4. **基线 E49 发现的试探性路径与标量常量边界**：扩展 `isConcreteAssocProj` 覆盖封闭内建具体宿主后，`mono.ts` 与 `c99/emit_expr.ts` 试探性将 `f64.NAN.is_nan()` 的接收者 `f64.NAN` 当静态类型头解析会误触发 `ASSOC_PROJ_UNRESOLVED`；已通过试探性调用传入 `strictAssoc = false` 且在 `c99/emit_expr.ts` 遇到未归约 `isConcreteAssocProj(hostTy)` 时直落实例方法路径根治，全部真实类型位维持严格失败关闭。
 5. **`TEMP(T21)` 正式退役**：全仓 `git grep "TEMP(T" compiler/` 实测为 **0**，剩余活跃临时措施清零。
+6. **第 1 轮返工范围边界与中立收口**：`bpDeclForInv`（`c99/emit_stmt.ts#emitMonoFnDef`）与 `gen.ts#emitFn` 现统一通过中立层 `sema/type_subst.ts#lookupMethodBlueprintDecl` 仅按 `${ownerKey}.${fnName}` 查找实例方法蓝图声明，彻底消除跨模块同名顶层 `pub fn` 对私有方法不变式判定的串扰；验收线另行登记的基线既有缺陷 `D443`（`emit_stmt.ts#collectFnContracts` 裸名回退）按验收清单要求保持未触碰，留待后续专单处理。
 
 ---
 
@@ -302,3 +303,39 @@
   1. `D414`–`D418`、`D421`、`D440`–`D442` 8 项根治及 `T21` 退役（全仓 `TEMP(T*) = 0`）；
   2. `Q1 = A` 双端默认 `entryOnly = true` 与显式 `entryOnly = false` 全依赖菱形去重；
   3. 32 位原生宿主真机编译运行（当前 Linux arm64 宿主无 32 位链接器，本单已实测 32 位前端 check + 中立 layout/typeid + C99 32 位代码生成）。
+
+---
+
+## 返工记录（第 1 轮）
+
+### 1. 返工根因与范围（根本解决）
+
+验收报告指出 `D418` 在 C99 连带织入中存在 1 处 `jrt ↔ C99` 行为分叉：`compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef` 解析 `bpDeclForInv` 时，先查 `${ownerKeyForInv}.${inst.decl.name}`，未命中时错误回退到裸名 `ctx.blueprintContracts.get(inst.decl.name)`；当另一模块 `.jni` 存在同名带契约的顶层 `pub fn`（如 `pub fn shift`）时，结构体私有方法 `Pt2.shift` 会被误判为 `pub` 并织入 `invariant`（探针 `pkg5_d418_c99_private_method_regression` 中 `jrt` 返回 `-9496`，C99 误报 `CONTRACT_VIOLATION`）。
+
+本轮按返工清单 1～3 根本解决（不触碰基线既有且范围外的 `D443` `collectFnContracts`）：
+1. **中立层单源收口（根本解决）**：在 `compiler/src/sema/type_subst.ts` 新增 `lookupMethodBlueprintDecl<T>(blueprints, ownerKey, fnName)`（紧邻 `structInvariantWeavePolicy`），实例方法严格仅查 `${ownerKey}.${fnName}`、永不回退裸名；`compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef`（`bpDeclForInv`）与 `compiler/src/backend/js/gen.ts#emitFn` 两端同步改调该中立函数，保证实例方法蓝图声明查找语义 1:1 同源。
+2. **双端常驻回归锁（`compiler/tests/c99/std_found_2a_tests.ts`，15 → 17 项；`c99_abi_lower_tests.ts` `T15` 标签同步更新）**：
+   - `D418_private_method_no_bare_name_blueprint_collision`：按探针 `pkg5` 形态构造多模块包（另一模块 `.jni` 声明带 `requires` 的 `pub fn shift`，入口带 `invariant` 的结构体 `Pt2` 私有方法 `shift` 中途破坏不变式、`pub fn` 收尾恢复），断言 `jrt` 与 C99 均返回 `-9496`；
+   - `D416_Q1A_pkg_non_entry_module_entry_only_parity`：按探针 `pkg6` 形态构造包根 `demo6.jni`（2 条蓝图测试）+ 子模块 `sub/mod.jni`（1 条 `"sub twice"`），对 `jenny test demo6.jni`（双端均跑 2 条）与 `jenny test sub/mod.jni`（双端均只跑 `"sub twice"` 1 条）做双端条数与标题断言，锁住 `entryFilePathsOf` 与 `check_file.ts#entryBlueprintFiles` 等价性。
+3. **台账与文档闭环**：更新 `docs/ledger/compiler.md` `D418` 状态轨迹、本任务日志与交接单 `## 完成情况汇总（返工）`。
+
+### 2. G2 先红后绿实测
+
+- **先写用例跑红（修复代码前，仅含 2 条新回归）**：`std_found_2a_tests.ts` 实测 **16 / 17 通过、1 失败**——仅 `D418_private_method_no_bare_name_blueprint_collision` 精准变红（`jrt` 返回 `-9496`，C99 退出码 `1`，stderr 报 `CONTRACT_VIOLATION at demo5.jn:6:13: invariant`）。
+- **修复后跑绿（提交 `9d3027ca`）**：
+  - `npm run typecheck`：**0 错误**；
+  - `std_found_2a_tests.ts`：**17 / 17 通过**（`9895ms`，`san=address+undefined`）；
+  - `lower_import_guard.ts`：**44 个文件，0 违规，40/40 自检通过**；
+  - 验收留出探针 `pkg5_d418_c99_private_method_regression` 经 `dual.ts` 复核：`main_check | check=0 | jrt=pass:-9496 | c99=0:-9496`。
+
+### 3. 返工提交清单与提交态实测数字（基于代码提交 `9d3027ca`）
+
+- **返工代码提交**：`9d3027ca` `[agy-code] fix(compiler): D418 返工收口实例方法蓝图查表去裸名回退并补非入口模块 Q1=A 回归锁`（5 files changed, +195/-7，根本解决，零新增 `// TEMP(...)`；本轮未触及 `E16X_FULL_TRIGGERS` 文件）。
+- **返工文档提交**：本提交（严格仅含 `docs/ledger/compiler.md`、任务日志与交接单，零代码变动，PREFLIGHT 复用 `9d3027ca` `verify` 入账）。
+- **提交态实测数字（基于 `9d3027ca`）**：
+  1. **`node tools/orchestrator.ts verify`**：✅ **通过**（耗时 `294.7s`，主控已入账）：
+     - `preflight`：通过（`impact_scan` 预期外变化 **0**；`patch_census` `S=98 F=41 T=5 R=214 W=161 K=32(+1) G=13`；`formal/` 未触及跳过）；
+     - `regress`：**50 / 50 通过**（含 `E49` `T15 std_found_2a_tests 17/17`）；
+     - `regress --catalog`：**一致**。
+  2. **撤回变异 M8（`/tmp` `git archive HEAD` 导出副本实跑）**：将 `c99/emit_stmt.ts#emitMonoFnDef` 的 `bpDeclForInv` 撤回至旧逻辑（加回 `?? ctx.blueprintContracts.get(inst.decl.name)`）→ `std_found_2a_tests.ts` 精准变红（**M8 KILLED**）。
+  3. **状态**：🔎 **自检通过，待独立验收**。

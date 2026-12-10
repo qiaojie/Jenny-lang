@@ -123,3 +123,20 @@
   2. 为 `Q1=A` 补包内非入口模块的双端条数断言（形态同探针 `pkg6` 的 `jenny test sub/mod.jni`，两端都只跑 1 条），锁住 `entryFilePathsOf` 与 `check_file.ts` `entryBlueprintFiles` 的等价性
   3. 返工方须在本文末尾追加 `## 完成情况汇总（返工）`（`preflight` 第 2 项按此标题识别），任务日志补返工记录与提交态实测数字
 - **新登记台账（基线既有、范围外，不计入本单）**：`D443`（C99 契约按裸函数名串挂，与返工第 1 条同源，本体留后续单）、`D444`（类型实参位具体关联投影误拒 `E0347`）、`D445`（C99 `Vec<T.U>.push(x.to_u())` 报 `EXT_OPAQUE_UNSUPPORTED`）、`D446`（单文件 `import std.*` 后固有 `impl` 误报 `E0513`）
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **返工代码提交**：`9d3027ca`（另含纯文档/台账提交；工作区干净、零未追踪文件）
+- **返工清单逐项处置**：
+  1. **`D418` 实例方法蓝图查表去裸名回退并收进中立层（根本解决）**：在 `compiler/src/sema/type_subst.ts` 新增共用辅助函数 `lookupMethodBlueprintDecl`，`compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef`（`bpDeclForInv`）与 `compiler/src/backend/js/gen.ts#emitFn` 统一严格按 `${ownerKey}.${fnName}` 检索实例方法蓝图声明、不再回退裸名 `fnName`；在 `compiler/tests/c99/std_found_2a_tests.ts` 补常驻双端回归 `D418_private_method_no_bare_name_blueprint_collision`（`pkg5` 形态：另一模块 `.jni` 含带契约 `pub fn shift`，入口结构体私有方法 `shift` 中途破坏不变式、`pub fn` 收尾恢复，断言 `jrt` 与 C99 均返回 `-9496`；修复前实测 C99 复现 `CONTRACT_VIOLATION`、修复后双端均返回 `-9496`）。基线既有 `D443`（`collectFnContracts` 裸名回退）按验收指引保持未越界触碰。
+  2. **`Q1 = A` 包内非入口模块双端条数回归锁**：在 `compiler/tests/c99/std_found_2a_tests.ts` 新增 `D416_Q1A_pkg_non_entry_module_entry_only_parity`（`pkg6` 形态：`jenny test demo6.jni` 双端均跑 2 条，`jenny test sub/mod.jni` 双端均只跑 `"sub twice"` 1 条），锁住 `entryFilePathsOf` 与 `check_file.ts#entryBlueprintFiles` 等价性；套件扩容为 `17 / 17` 并同步 `c99_abi_lower_tests.ts` `T15` 标签。
+  3. **文档与台账同步**：更新 `docs/ledger/compiler.md` `D418` 状态轨迹、任务日志返工记录与本汇总。
+- **提交态实测数字（基于 `9d3027ca`）**：
+  - `node tools/orchestrator.ts verify`：✅ 通过（`294.7s`，已入账；`regress` **50 / 50**，`regress --catalog` **一致**，`impact_scan` 预期外 **0**，`patch_census` `S=98 F=41 T=5 R=214 W=161 K=32(+1) G=13`）
+  - `compiler/tests/c99/std_found_2a_tests.ts`：**17 / 17 通过**（`9895ms`，`san=address+undefined`）；验收探针 `pkg5` 经 `dual.ts` 实测 `main_check | check=0 | jrt=pass:-9496 | c99=0:-9496`
+  - `lower_import_guard.ts`：**44 文件 0 违规，40/40 自检通过**
+  - 撤回变异 `M8`（导出副本还原 `bpDeclForInv` 裸名回退）：**KILLED**（`std_found_2a_tests.ts` 精准变红）
+  - 详细返工记录见 [`docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md`](../log/tasks/T-20261210-std-found-2a-generics-invariant.md)。
