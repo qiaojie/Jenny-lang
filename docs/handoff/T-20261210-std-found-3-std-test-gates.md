@@ -127,3 +127,14 @@
      - `node tools/orchestrator.ts verify`（提交 `c5df73ba`，291.4s）：`preflight` 通过、`regress` **`50 / 50`**、`regress --catalog` 一致、`impact_scan` 0 预测外变化。
 - **台账**：两项临时措施留待复核通过时由验收线统一登记 `T` 号（本单继续严守禁改 `docs/ledger/` 红线）。
 - **详细记录**：[`docs/log/tasks/T-20261210-std-found-3-std-test-gates.md`](../log/tasks/T-20261210-std-found-3-std-test-gates.md) §11。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-10；验收对象 `fb6967cd`（返工实现 `c5df73ba`）；报告 [`2026-12-10_std_found_3_std_test_gates_acceptance_rework.md`](../tests/2026-12-10_std_found_3_std_test_gates_acceptance_rework.md)
+- **门禁**：`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0（主控实测）；验收线复测 `std_test_test.ts` 42/42、`tools` tsc 0 错误；留出探针 H01–H16 全部符合期望（`TOTAL_MISMATCH=0`）。
+- **返工核对**：R1（围栏后 / 未闭合 / 漏冒号的预算标记失败关闭）属根本修复；R2–R4 补锁后，撤回变异 W2、W2b、W7、W8、W9、W10 共 6 刀全部被击杀。
+- **修法性质**：`C5` / `C6` / `R-Std-7` 三个门禁都是根本实现；仓外 holdout C99 分段装配、`BlueprintAssert` 用例名归一化两项是临时措施，已登记台账 **`T23`** / **`T24`**（`docs/ledger/compiler.md` 临时措施表；代码里的 `// TEMP` 标注待退役单或下一张碰 `c99_gate.ts` 的单补挂）。
+- **告知**：没有 32 位工具链的宿主，真 32 位尚未闭环；`.jni` 正文里出现 `<!-- std_test` 字样一律判失败（保守口径）；`preflight` / `accepting` 现在默认跑 C99 64 位和 ASan/UBSan。

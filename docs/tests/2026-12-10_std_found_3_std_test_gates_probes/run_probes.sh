@@ -271,4 +271,25 @@ printf 'module std.zz\n// ideographic space\xe3\x80\x80here\npub fn one() -> i64
 (cd "$C" && node tools/std_test.ts library/std/zz/mod --stage coding >/dev/null 2>&1); check H10b_unlisted_std_u3000_blocked 1 $?
 (cd "$C" && node tools/std_test.ts "$C/library/std/zz/mod.jn" --stage coding >/dev/null 2>&1); check H10c_unlisted_std_abs_path_blocked 1 $?
 
+# ======== Rework round (2026-12-10 review) : R1 edge shapes ========
+E="$T/h11"; pkg "$E" epkg
+mk_e() { # $1 = header line(s) ; $2 = line ending (lf|crlf) ; $3 = fence indent
+  printf '# E\n\n%b\n\n%s```jenny_decl\nmodule epkg.m\npub fn g(x: i64) -> i64\n%s```\n\n```jenny_test\ntest "g case" {\n  assert(g(1) == 2)\n}\n```\n' "$1" "$3" "$3" > "$E/m.jni"
+  if [ "$2" = crlf ]; then sed -i 's/$/\r/' "$E/m.jni"; fi
+}
+printf 'module epkg.m\npub fn g(x: i64) -> i64 {\n  var v: Vec<i64> = Vec.new()\n  v.push(x)\n  return v[0] + 1\n}\n' > "$E/m.jn"
+mk_e '<!-- std_test max_allocs=0 -->' lf ''
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H11_header_missing_colon 1 $?
+mk_e '<!-- std_test: max_allocs=0\n\n<!-- unrelated note -->' lf ''
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H12_unterminated_then_other_comment 1 $?
+mk_e '<!-- std_test: max_allocs=0 -->' crlf ''
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H13_crlf_valid_header_enforced 1 $?
+mk_e '<!-- std_test: max_allocs=0 -->' lf '   '
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H14_indented_fence_valid_header_enforced 1 $?
+printf 'module epkg.m\npub fn g(x: i64) -> i64 {\n  return x + 1\n}\n' > "$E/m.jn"
+mk_e '<!-- std_test: max_allocs=0 -->' crlf ''
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H15_crlf_valid_header_zero_alloc_passes 0 $?
+mk_e '<!-- unrelated note -->\n<!-- std_test: max_allocs=0, tier=Prototype -->' lf ''
+"${CLI[@]}" "$E/m" --stage coding >/dev/null 2>&1; check H16_valid_header_with_other_comment_passes 0 $?
+
 echo "TOTAL_MISMATCH=$FAILS"
