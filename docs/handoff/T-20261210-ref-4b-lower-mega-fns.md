@@ -52,3 +52,17 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261210-ref-c99-lower/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 4 刀，每文件 1 刀）：分别在 `mono.ts`、`gc_roots.ts`、`gc_guards.ts`、`layout.ts` 拆出的阶段函数中破坏一处逻辑 → `E44`/`E49`/`E50` 精准变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：同意】按“同文件顶层具名阶段函数 + 文件内私有显式上下文接口”拆解，不新建子文件或子目录。依据：patch_census DYNAMIC_DIRS 和 E49 T14 都只扫 backend/lower/ 顶层 .ts，且 T14 按路径 backend/lower/layout.ts 豁免 cConstPtr 那一行；同文件拆解天然处在全部守卫覆盖下。新拆出的布局器函数里，只读指针一律经 cConstPtr 拼写，不得新写 `${x} const*` 或 `const ${x}*` 字符串（T14 会扫全部 backend/lower/*.ts）。
+- 【确认项 2 答复：同意，附约束】三个插槽 gc_roots#dispatchCompositeRootHost、gc_guards#runGuardElisionPass、layout#lowerStructLayout/lowerBuiltinNominalLayout/lowerRefCtorLayout 本单只能是纯结构位：dispatchCompositeRootHost 只做现行 allocComposite 的等价转发；runGuardElisionPass 必须是恒等直通，不能复制或重排 allSites，也不能改写任何 elided/elideReason（gc_guards.ts:1227-1228 和汇总 :1976 的 elided:0 保持原状）；不许加入识别 InlineBuf、repr(C)、raw T 的分支或带行为的 TODO 桩。插槽说明只写在注释里。
+- 【确认项 3 答复：同意】审计脚本落在 docs/tests/2026-12-10_ref4b_lower_audit/audit.ts（不在并行禁区 tools/ 内），复用 Ref-2/Ref-3 范式。G2 先跑红：应精确报出 7 个超限函数（mono 2、gc_roots 2、gc_guards 2、layout 1；walkExpr 497L 是贴线，不算超限，不要计进红项）。实测后在日志里写出准确数字。
+- 【E49 口径裁断】交接单完成标准第 4 条“E49 14/14”与现行代码不符：c99_abi_lower_tests.ts 现有 T1～T16。按“现行代码 > 泛泛概括”裁断，以 16/16 为准，设计卡 §5 写的 16/16 正确。G4 和完成汇总统一写 16/16。
+- 【patch_census 口径】FC-8 写的“7 项全部 +0”应视为目标值（待实测）。F 指标按 FUNC 行首正则归属函数，现有 SHAPE 行分别归到 if/for/switch/hasUserBinaryOperatorInCtx 名下（mono :1958/1967/1976，gc_roots :509-517/882/924/1052，gc_guards :471-473/918/1513/1544/1656）。拆分后如果只是归属变化导致 F 漂移，在日志里逐条说明“纯搬迁、启发式归属变化”即可，严禁为保 F 不变而扭曲代码结构。S/T/W/K 必须严格 +0：不新增 switch(x.kind)，不新增以 AST 为键的 Map/Set（tempRootByExpr / ownConsumedArgExprs 原样迁进 UnitRootCtx），不新增非 readonly 的 private 字段。
+- 【gc_roots 上下文补全】设计卡 §1.2 列出了 lowerUnit 内层状态 returnTransitRoot（:432），但 §3.2 的 UnitRootCtx 字段表漏了它。另外 params、retTy、isHook、outerTypeScopes、extraExpr、body 只在初始化帧或单元编排时使用。实施时要明确：returnTransitRoot 由 initUnitShadowFrame 返回值带出，或者进 ctx，二选一并在日志写清；可变计数器 tempSeq（let）迁进 ctx 后必须以 ctx.tempSeq++ 原位自增，保持命名序号逐字一致（<temp_ctor_field#N> 等槽名会进入 lowerModuleGc 快照）。
+- 【mono 可变状态】totalInstCount 和 9 个 usage/has* 标志原来都是 let 闭包变量，迁进 MonoCtx 或 MonoUsageState 后，所有读写点必须改成通过 ctx 引用，不能残留局部副本（防止读到陈旧值）。阶段函数之间的调用顺序和入队顺序要与原闭包一致，保证 queue 的展开顺序和 fnMap/structMap 的插入顺序逐字节不变（这些顺序会影响 --dump-lower 和 --emit-c 输出）。
+- 【layout env 绑定】resolve 和 register 是 private 方法，放进 LayoutFamilyEnv 时必须绑定 this（箭头函数或 .bind(this)）；递归一律经 env.registry.lowerInternal(..., activeValueStack, inAggregate) 回到主分派，保留缓存查表和 activeValueStack 的 try/finally 语义。buildCFieldLayouts(detail.fields, this, activeValueStack) 现有签名不变。
+- 【零差异补维度】§5 维度 3 的 lowerModuleGc 快照里，GcGuardAuditReport.sites 要按原有排序整体序列化，含 kind/capabilities/elided/elideReason/span；同时把 compositeRoots 的 name/hostKind/typeIdx、safepoints 和 nullifyPoints 的顺序纳入比对，确保 tempSeq 序号和安全点发射顺序都被覆盖。
