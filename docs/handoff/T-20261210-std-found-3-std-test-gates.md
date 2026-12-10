@@ -106,3 +106,24 @@
   - R5：在 `/tmp` 副本重跑 W2 / W7 / W8 和 R1 的撤回自证，日志补实测数字。
 - **返工方须在本文末尾追加 `## 完成情况汇总（返工）`**（`preflight` 第 2 项按该标题识别）。
 - **台账**：本轮结论为退回，不追加台账；两项临时措施（仓外 holdout C99 分段装配、`BlueprintAssert` 用例名归一化）留到复核轮验收通过时，由验收线登记 `T` 号。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工实现提交**：`c5df73ba`（`feat(tools): Std-Found-3 返工收口 R1–R4`，仅改 `tools/std_test/budget.ts`、`tools/README.md`、`tools/tests/std_test_test.ts`，红线目录继续 0 改动）
+- **返工清单 R1–R5 逐项收口**：
+  1. **R1（修复 H03 / H05 失败开放）**：`tools/std_test/budget.ts#parseBlueprintHeaderMeta` 拆出 `header` 与 `afterFence`，对首个代码围栏之后出现 `<!--\s*std_test\b` 标记及头部残留未闭合（或漏冒号）`<!--\s*std_test\b` 均记 `parse_errors` 并失败关闭（退出码 `1`，诊断写明“预算标记必须位于首个代码围栏之前”）；补单测 `8f` 并同步更新 `tools/README.md` 第 6 节；
+  2. **R2（锁住 W2）**：新增 `7f`，对真实模块及留出探针调用 `runC6C99Gate` 并传入伪造 `jrtTestRecords`（多用例 / 改名 / 翻转通过态 / 留出改名），断言 `report.passed === false`、`bits64.parity_mismatches` 非空、`failures` 含“双端分叉”；
+  3. **R3（锁住 W7）**：新增 `8g`（H04 形状），验证 `max_allocs=0` 下蓝图零分配但 `@N=` 规模点分配时 `preflight` 返回 `1` 且 `violations` 含 `scope=scale` & `metric=max_allocs`，同一夹具 `coding` 返回 `0` 且终端不泄规模探针名；
+  4. **R4（锁住 W8）**：`7e` 补总数(3)、通过数(3)与去重键集合均相等但键频次分布不同的反例（`{L10, L10, L12}` vs `{L10, L12, L12}`），彻底击杀 Set 去重变异；
+  5. **R5（撤回自证与全量验证）**：
+     - 返工 G2 先红：`41 / 42`（`8f` 复现 H03 失败）；
+     - `tsc -p tools/tsconfig.json --noEmit`：**0 错误**；
+     - `tools/tests/std_test_test.ts`：**42 / 42 通过**；
+     - 验收留出探针 `run_probes.sh`：**18 / 18 OK（`TOTAL_MISMATCH=0`）**；
+     - `/tmp` 导出副本 5 刀返工撤回变异 **5 / 5 击杀**：`W2`（`7f` 红）、`W7`（`8g` 红）、`W8`（`7e` 红）、`R1-H03`（`8f` 红）、`R1-H05`（`8f` 红）；
+     - `node tools/orchestrator.ts verify`（提交 `c5df73ba`，291.4s）：`preflight` 通过、`regress` **`50 / 50`**、`regress --catalog` 一致、`impact_scan` 0 预测外变化。
+- **台账**：两项临时措施留待复核通过时由验收线统一登记 `T` 号（本单继续严守禁改 `docs/ledger/` 红线）。
+- **详细记录**：[`docs/log/tasks/T-20261210-std-found-3-std-test-gates.md`](../log/tasks/T-20261210-std-found-3-std-test-gates.md) §11。

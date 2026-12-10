@@ -5,7 +5,7 @@
 - **交接单**：[`docs/handoff/T-20261210-std-found-3-std-test-gates.md`](../../handoff/T-20261210-std-found-3-std-test-gates.md)
 - **工作分支**：`orch/T-20261210-std-found-3-std-test-gates`
 - **基准 `HEAD`**：`0e4e955f`（工作区干净）
-- **状态**：🔎 自检通过，待独立验收（实现提交 `4476e5c4`，`orchestrator.ts verify` 50/50 已入账）
+- **状态**：🔎 自检通过，待独立验收（返工实现提交 `c5df73ba`，`orchestrator.ts verify` 50/50 已入账）
 
 ---
 
@@ -380,3 +380,36 @@ rg -l "std_test|StdStepReport|StdTestCliOptions|parseStdTestCli|runStdTestPipeli
   2. 上述 2 项临时适配因本单禁止修改 `docs/ledger/`，列为“合入后待登记台账”；
   3. 交接单明确不修改现有 `library/std/` 任何模块内容或 `CHECKLIST.md`。
 - **结论**：**🔎 自检通过，待独立验收**。
+
+---
+
+## 11. 返工轮（R1–R5）修复表与实测记录（提交 `c5df73ba`）
+
+针对独立验收报告 [`docs/tests/2026-12-10_std_found_3_std_test_gates_acceptance.md`](../../tests/2026-12-10_std_found_3_std_test_gates_acceptance.md) §6 的 5 项返工清单逐项根治并补齐测试锁：
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例 | 状态 |
+| :--- | :--- | :--- | :--- | :---: | :--- | :---: |
+| **R1**（H03/H05 失败开放） | `parseBlueprintHeaderMeta` 仅用闭合正则扫描头部，围栏后标记与头部未闭合标记被静默忽略 | `tools/std_test/budget.ts#splitJniHeaderAndBody` 与 `parseBlueprintHeaderMeta` 唯一解析入口 | 拆出 `header` 与 `afterFence`：① 剥离已闭合合法标记后检查 `remainingHeader` 是否残留 `<!--\s*std_test\b`（缺闭合 `-->` 或漏冒号 `:` 均记 `parse_errors`）；② 检查 `afterFence` 是否含 `<!--\s*std_test\b` 并记“预算标记必须位于首个代码围栏之前”；同步 `tools/README.md` 第 6 节 | **根本**（改在唯一解析入口 `budget.ts`，零旁注表） | `8f`（H03 围栏后 + H05 未闭合） | 关闭 |
+| **R2**（W2 蓝图分叉接线漏测） | `7e` 仅单测纯函数，未测 `runC6C99Gate` 接线 | `c99_gate.ts#runC99ForTargetBits` 蓝图与留出探针双路 `checkBackendParity` 接线 | 在 `std_test_test.ts` 新增 `7f`，对真实小模块与留出探针调 `runC6C99Gate` 传入伪造 `jrtTestRecords`（多用例 / 改名 / 翻转通过态 / 留出改名），断言 `passed===false`、`parity_mismatches` 非空、`failures` 含“双端分叉” | **根本**（纯测试锁） | `7f` | 关闭 |
+| **R3**（W7 规模点零分配漏测） | `budget.ts` 规模点 `max_allocs===0` 分支无端到端单测覆盖 | `budget.ts#evaluateC5Budget` 规模点零分配检查 + `coding` 阶段防泄题 | 在 `std_test_test.ts` 新增 `8g`（H04 形状），验证 `preflight` 返回 1 且 `violations` 含 `scope=scale` + `metric=max_allocs`，同夹具 `coding` 返回 0 且终端不泄规模探针名 | **根本**（纯测试锁） | `8g` | 关闭 |
+| **R4**（W8 多重集合计数漏测） | `7e` 原反例总数不同，可被总数检查兜住，杀不死 Set 去重变异 | `c99_gate.ts#checkBackendParity` 多重集合计数比较 | 在 `7e` 追加总数(3)、通过数(3)与去重键集合(`{assert@L10, assert@L12}`)均相等、仅各键频次分布不同的反例 | **根本**（纯测试锁） | `7e` 扩充 | 关闭 |
+| **R5**（返工自证） | 需验证 W2/W7/W8 与 R1 撤回全杀 | `/tmp` 导出副本 5 刀撤回变异 | 见下方实测 | — | 5 刀全杀 | 关闭 |
+
+### 返工提交态实测数字（提交 `c5df73ba`）
+
+1. **返工 G2 先红**：先合入 `7e`/`7f`/`8f`/`8g` 测试、未改 `budget.ts` 前运行 `node tools/tests/std_test_test.ts` → **`41 / 42`（`8f` 复现 H03 实得退出码 0 失败）**。
+2. **类型检查**：`node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit` → **退出码 0（0 错误）**。
+3. **`tools/tests/std_test_test.ts`**：**`42 / 42` 通过，0 失败**。
+4. **验收留出探针脚本**：`bash docs/tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh` → **18 / 18 项 OK（`TOTAL_MISMATCH=0`，含 H03 / H05 转绿）**。
+5. **返工撤回变异自证（`/tmp` `git archive c5df73ba` 导出副本，5 / 5 全部精准击杀）**：
+   - `W2`（撤回 `c99_gate.ts` 蓝图 `checkBackendParity` 接线）→ `exit=1`（41/42，`7f` 变红）；
+   - `W7`（撤回 `budget.ts` `max_allocs===0` 规模点零分配校验）→ `exit=1`（41/42，`8g` 变红）；
+   - `W8`（把 `checkBackendParity` 改为 Set 去重、计数固定为 1）→ `exit=1`（41/42，`7e` 变红）；
+   - `R1-H03`（撤回 `budget.ts` 首个代码围栏后 `<!-- std_test` 拦截）→ `exit=1`（41/42，`8f` 变红）；
+   - `R1-H05`（撤回 `budget.ts` 头部未闭合 `<!-- std_test` 拦截）→ `exit=1`（41/42，`8f` 变红）。
+6. **主控自检 `node tools/orchestrator.ts verify`（提交 `c5df73ba`，耗时 291.4s，已由主控入账）**：
+   - `preflight`：通过（`impact_scan` 0 预测外变化；`patch_census` / `formal_check` 按未触及正确 SKIP）；
+   - `regress`：**`50 / 50`**；
+   - `regress --catalog`：**一致**。
+7. **台账说明**：本单严守红线未改 `docs/ledger/`，**无需更新台账**（两项临时措施按验收报告安排留待复核通过时由验收线登记 `T` 号）。
+8. **返工结论**：**🔎 自检通过，待独立验收**。
