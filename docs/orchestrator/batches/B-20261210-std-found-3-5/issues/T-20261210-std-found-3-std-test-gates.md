@@ -7,3 +7,8 @@
 - 发现于：STEP0_IMPL，2026-12-10 20:36:25 +09:00
 - 现象：【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_ratio=2.0 与 --check-english，另一处和完成标准写了 --max-step-ratio 与 --english-only），已在设计卡收敛为唯一键名 max_step_ratio 并以 --english-only 为主开关兼容 --check-english 别名，同步交验收线确认。
 
+## P2：流程摩擦
+
+- 发现于：STEP0_REVIEW，2026-12-10 20:38:41 +09:00
+- 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止改 docs/ledger/，holdout C99 装配和 assert 名归一化这两项临时措施没法当场登记台账；step0_notes 已改为先记入任务日志和交接汇总，合入后另行补登记。
+

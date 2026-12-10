@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
+| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
 | T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
@@ -23,6 +23,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_rati | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
+| P02 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止 | 低 | 待处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -68,6 +69,12 @@
 - **做了什么**：这一步已经摸清了标准库测试工具的全部触点并写好了详细设计方案，确认可以在完全不碰编译器核心代码、不和并行重构批次撞车的前提下，把原生 C99 测试、内存和复杂度硬预算以及全英文检查三大硬门禁接进去。我们在设计前做了真机实测，提前发现并解决了两个容易踩的坑：一是两个后端对顶层裸断言的命名格式不同，需要在对拍前按行号统一对齐；二是仓外留出探针直接送进原生后端会缺类型标注，需要先借用目标包的环境过一遍类型检查。目前没有需要拍板的规范分歧，只列了 6 处具体工程口径请验收线复核，核对通过就能直接开始写代码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m14s · 测试耗时 0s · Token 315.3k（in 272.6k / out 42.7k / think 22.2k / cache 5.08M） · 1 轮
 - **相关产出**：提交 `4cb69746` · [docs/log/tasks/T-20261210-std-found-3-std-test-gates.md](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-10 20:38:41 +09:00）
+
+- **做了什么**：这一单是把标准库测试工具 std_test 升级成正式门禁，加三道关：C 后端 64/32 位真编译运行、在蓝图里声明“零分配/步数上限”的硬预算、标准库文件不许出现中文。设计卡方向对，要改的文件列全了，也确认不碰编译器和标准库。核对时发现一个会放水的地方：分配数或步数没测到时，设计里按 0 算，结果直接放行，已要求改成缺数据就判失败。另外补了几条：成熟度等级以 CHECKLIST.md 为准、蓝图头里写的等级不能往宽松方向改；本机没有 32 位工具链跳过 32 位时，终端要显式打出提示。补完即可进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m11s · 测试耗时 0s · Token 1.11M（in 34 / out 13.3k / think 7.6k / cache 1.02M） · $1.13 · 20 轮
+- **相关产出**：提交 `349716b9` · [docs/handoff/T-20261210-std-found-3-std-test-gates.md](../../../handoff/T-20261210-std-found-3-std-test-gates.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -75,13 +82,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-3-std-test-gates · Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 8m14s（Agent 8m14s + 测试 0s）
-- **累计 Token 与费用**：agy 315.3k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 10m26s（Agent 10m26s + 测试 0s）
+- **累计 Token 与费用**：agy 315.3k · claude 1.11M ($1.13)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md) · [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [详细流水](runs/T-20261210-std-found-3-std-test-gates.md)
 - **需你留意的任务事项**：无。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_ratio=2.0 与 --check-english，另一处和完成标准写了 --max-step-ratio 与 --english-only），已在设计卡收敛为唯一键名 max_step_ratio 并以 --english-only 为主开关兼容 --check-english 别名，同步交验收线确认。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止改 docs/ledger/，holdout C99 装配和 assert 名归一化这两项临时措施没法当场登记台账；step0_notes 已改为先记入任务日志和交接汇总，合入后另行补登记。
 
 #### T-20261210-std-found-5-skill-refresh · Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7）
 
