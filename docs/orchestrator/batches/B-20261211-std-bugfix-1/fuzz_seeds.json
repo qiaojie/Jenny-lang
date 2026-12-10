@@ -1,8 +1,16 @@
 {
+  "schema_version": 1,
   "batch_id": "B-20261211-std-bugfix-1",
   "seed_range": [
     331177000,
     331178000
   ],
-  "entries": []
+  "allocations": [
+    {
+      "seed": 331177000,
+      "task_id": "T-20261211-std-bugfix-1-slice-str-contract-cli",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-11T03:52:00.000Z"
+    }
+  ]
 }
