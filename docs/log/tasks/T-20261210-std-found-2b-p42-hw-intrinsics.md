@@ -5,7 +5,7 @@
 - **对照基准**：`develop @ f9ea0d63`；本单起点 `HEAD @ 62fb5dcd`（`Std-Found-2a` 已合入 `9fc55e8e`）
 - **交接单**：[`docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md`](../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 - **落地提案**：[`P-42 v1.1`](../../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（2026-12-10 用户全选 A 整案拍板：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘与进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全 10 整数）
-- **当前状态**：第 0 步结构设计卡落盘，待 `claude-acceptance` 核对
+- **当前状态**：第 0 步结构设计卡（v2，已吸收 `claude-acceptance` 首轮核对 8 项修订与口径答复），待复核放行
 
 ---
 
@@ -15,9 +15,13 @@
 
 - **`builtin-check`**：`57 类 / 3 错误 / 50 常量 / 564 方法`，`builtins.gen.ts`、`builtins_ast.gen.ts` 与 `R17` 全部一致；
 - **宿主 C 编译器**：`Ubuntu clang version 21.1.8`、`gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0`（Linux `aarch64`，无 32 位原生链接工具链）；
-- **既有 `emit_builtin.ts` 软件循环与连带缺陷实证**：
+- **既有 C99 标量辅助函数双定义与软件循环实测**：
   - `compiler/src/backend/c99/emit_builtin.ts:1439-1541`：`checked_{add,sub}` 为多分支比较，`count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones` 为最多 64 步 `while`/`for` 循环，`swap_bytes` 为逐字节拼接，`rotate_{left,right}` 含 `n == 0u` 分支；
-  - `compiler/src/backend/c99/emit_builtin.ts:1296`（`wrapping_shr`）与 `:1431`（`checked_shr`）存在 C 窄无符号整提升缺陷：`(~(uint8_t)a) >> s` 在 `a = (int8_t)-128, s = 1` 时因 `~` 提升为负 `int`（`0xFFFFFF7F`）算术右移后取反得 **`+64`**（期望 **`-64`**），已在 `/tmp` 用 `clang -std=c11 -fsanitize=undefined` 实测复现（`buggy=64 fixed=-64`）；同仓 `emit_decl.ts:107` 的 `__jn_shr_i8` 已正确写为 `(${s.ut})(~(${s.ut})a) >> (unsigned)b`。该缺陷满足 [`implementation_sop.md`](../../rules/implementation_sop.md) §4.3 全部 4 项门槛，单列为本单连带修复项（见 §4.3）。
+  - `compiler/src/backend/c99/emit_decl.ts`（`renderRuntimePrelude`）现状：
+    - `L60-L180`：零 UB 恐慌算术原语（`__jn_{add,sub,mul,div,rem,neg,shl,shr}_*`，由 `emit_expr.ts` 运算符调用）及无调用者的 `__jn_{wrap,sat}_*` 预置原语；
+    - `L215-L234`：5 个**无任何调用者**的软件逐位循环辅助函数（`__jn_popcount64`、`__jn_clz_n`、`__jn_ctz_n`、`__jn_rotl_n`、`__jn_rotr_n`）——其中 `__jn_popcount64` 与 `rt_core.h` 计划新增的同名函数返回类型不同（`jn_isize_t` vs `uint32_t`），且同入编译单元必致 C 重定义错误，本单统一删除；
+    - `L393-L417`：6 个 64 位受检辅助函数（`__jn_{s,u}64_{add,sub,mul}_checked`）——其中 `add`/`sub` 4 个零调用者，`mul` 2 个仅被 `emit_builtin.ts:1369/1378/1453/1457`（`saturating_mul` 与 `checked_mul`）调用 4 处，本单将全部 4 处调用迁移至 `rt_core.h` 的 `__jn_ovf_mul_{i64,u64}` 并删除这 6 个旧函数，彻底消除双定义；
+  - `compiler/src/backend/c99/emit_builtin.ts:1296`（`wrapping_shr`）与 `:1431`（`checked_shr`）存在 C 窄无符号整提升缺陷：`(~(uint8_t)a) >> s` 在 `a = (int8_t)-128, s = 1` 时因 `~` 提升为负 `int`（`0xFFFFFF7F`）算术右移后取反得 **`+64`**（期望 **`-64`**），已在 `/tmp` 用 `clang -std=c11 -fsanitize=undefined` 实测复现（`buggy=64 fixed=-64`）；同仓 `emit_decl.ts:107` 的 `__jn_shr_i8` 已正确写为 `(${s.ut})(~(${s.ut})a) >> (unsigned)b`。该缺陷满足 [`implementation_sop.md`](../../rules/implementation_sop.md) §4.3 全部 4 项门槛，已获验收线确认纳入本单连带修复（见 §4.3）。
 
 ### 0.2 并行零冲突守界确认（与并行批 `B-20261210-ref-ownership` 零文件交集）
 
@@ -105,15 +109,16 @@
 - `call_sig.ts:1681-1684`（`memberTyOf`）已支持 `TypeTuple` 的 `.p0`/`.p1` 投影，推导 `p.p0: T`、`p.p1: T | bool`。
 - **结论**：`verify/decl_check/` 无需补丁式改动；实施阶段用 `C-01`–`C-08` 及 `<T: UnsignedInt>`/`<T: SignedInt>`/`<T: Int>`/`<T: Float>` 完整语料实测锁定零 `E0345` 误报与精准 `E0339` 拦截。
 
-### 2.3 参考后端：`backend/js/gen.ts` 联动加固
+### 2.3 参考后端：`backend/js/gen.ts` 联动加固（按验收线核对口径收紧）
 
-核查 `compiler/src/backend/js/gen.ts` 定位出 2 处类型集元组返回与解构边界需同步收口：
-1. **`gen.ts:5710-5722`（`exprTypeSetParam` `--unchecked` 回退）**：
+1. **`gen.ts:5710-5722`（`exprTypeSetParam` `--unchecked` 回退，确定修改）**：
    - 现行 `allFixedNonSelf` 仅判断 `bm.sig.ret.kind === "name"`，导致 `--unchecked` 下无 `e.ty` 时对返回 `CoreType.tuple` 的 `a.widening_mul(b)` / `a.overflowing_add(b)` 误把结果表达式归为类型集形参 `T`；
    - 改为 `allNonSelfRet`：凡 `bm.sig.ret === null || bm.sig.ret.kind !== "name" || (bm.sig.ret.name !== cand.head && bm.sig.ret.name !== "Self")`，均返回 `null`（不误当标量 `T` 做 `coerce`）。
-2. **`gen.ts:4031-4047`（`declareMatches` 元组/模式解构元数据传播）**：
-   - 现行 `declareMatches` 仅写 `this.declTypes.set(js, n.ty)`，未同步写入 `bindScalars`、`bindTypeSetParams`、`bindTypeParams`；
-   - 当 `val (lo, hi): (T, T) = a.widening_mul(b)` 或 `val (r, ov) = a.overflowing_add(b)` 解构后再对 `lo`/`r` 调方法或算术时，在 `declareMatches` 对每个绑定 `n.ty !== null` 同步填充 `bindScalars` / `bindTypeSetParams` / `bindTypeParams`（与 `ValStmt` 单绑定分支 `:2984-2994` 同源对齐），保证 checked 与 `--unchecked` 双模式一致。
+2. **`gen.ts:4031-4047`（`declareMatches` 元组/模式解构元数据传播，按先红原则有条件触发）**：
+   - 因 `declareMatches` 为 `match`、`if is`、`for`、`val` 解构等全部模式绑定共用，影响面大；按验收线口径执行**严格先红门槛**：
+     - 实施期先编写 `jrt` 探针（覆盖 checked 与 `--unchecked` 下 `val (lo, hi): (T, T) = a.widening_mul(b)` 后调 `lo.reverse_bits()`、`lo + hi` 与 `val (r, ov): (f32, bool) = ...` 后调 `r.mul_add(...)`）；
+     - **只有能跑出明确红用例证明确有需要时才改 `declareMatches`**，且登记范围严格限定为 `n.ty` 为标量、裸类型集形参或裸类型形参的绑定，并经 `E16` 与 `E50` 全量确认既有程序零行为漂移；
+     - **若跑不出红用例，则绝不触碰 `declareMatches`**。
 3. **已有机制复核**：
    - `gen.ts:1501-1513`（`slotTyCode`）已支持含类型形参的元组：`(T, T)` 发射 `` `(${(__td0?.name ?? null) ?? "_"}, ${(__td0?.name ?? null) ?? "_"})` ``，`(T, bool)` 发射 `` `(${(__td0?.name ?? null) ?? "_"}, ${"bool" ?? "_"})` ``，与 `jrt.ts:7640` `coerceTupleRec` 无缝对接；
    - `gen.ts:6398-6419`（`emitTypeSetSwitch` → `rt.callForType`）与 `jrt.ts:9145`（`typeName === "f32" ? "f32" : undefined`）已覆盖 `<T: Float>` 的 `f32`/`f64` 精度分派与 `<T: UnsignedInt>`/`<T: Int>` 分派。
@@ -182,32 +187,45 @@
 
 ---
 
-## 4. 改什么（④ C99 硬件内建真化 + `runtime/c99/rt_core.h` + §4.3 连带修复）
+## 4. 改什么（④ C99 单一定义处收口：`runtime/c99/rt_core.h` + `emit_decl.ts` 清理 + `emit_builtin.ts` 真化 + §4.3 连带修复）
 
-### 4.1 `runtime/c99/rt_core.h` 新增第 7 节 `RT-05` 零 UB 硬件标量算术内联原语
+### 4.1 单一定义处裁定与 `emit_decl.ts` 冲突/死代码清理
 
-所有辅助函数均为 `static inline`（零运行时符号膨胀，不破 `E50` 裁剪门禁，且天然可被 `E48` `test_rt_core.c` 直接单测），统一使用条件编译门控：
-```c
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(JN_FORCE_PORTABLE_ARITH)
-```
-在 `E48` 中除默认档外增跑一档 `-DJN_FORCE_PORTABLE_ARITH=1`（Clang + GCC + UBSan），确保 64 位 Linux 上亦 100% 实测覆盖 32 位四乘拼装与 ISO C99 无 UB 回退路径！
+**确立 `runtime/c99/rt_core.h`（第 7 节 `RT-Arith`）为全部标量位运算与受检/溢出/全宽算术内联原语的唯一定义处**（`RT-05` 为 `rt_stack.h` 旁路帧栈占用编号，改用不冲突标签 **`RT-Arith`（P-42）**，并同步更新 `runtime/c99/rt_core.h:5` 文件头覆盖范围注释为 `RT-01 / RT-02 / RT-03 / RT-04 / RT-12a / RT-Arith (P-42)`）。
+
+同步清理 `compiler/src/backend/c99/emit_decl.ts`（`renderRuntimePrelude`）消除同名冲突与双定义：
+1. **删除 `emit_decl.ts:215-234`** 的 5 个无调用者旧软件循环辅助函数：`__jn_popcount64`（与 `rt_core.h` 同名且返回类型冲突）、`__jn_clz_n`、`__jn_ctz_n`、`__jn_rotl_n`、`__jn_rotr_n`；
+2. **删除 `emit_decl.ts:393-417`** 的 6 个 64 位受检算术辅助函数：`__jn_s64_add_checked`、`__jn_s64_sub_checked`、`__jn_s64_mul_checked`、`__jn_u64_add_checked`、`__jn_u64_sub_checked`、`__jn_u64_mul_checked`；
+   - 其中 `add`/`sub` 4 处全仓零调用；
+   - `emit_builtin.ts` 中既有调用 `__jn_s64_mul_checked` / `__jn_u64_mul_checked` 的全部 4 处（`saturating_mul` L1369/L1378、`checked_mul` L1453/L1457）全部改走 `rt_core.h` 的 `!__jn_ovf_mul_i64` / `!__jn_ovf_mul_u64`，确保全仓仅保留**一套**溢出判定定义处；
+3. **`emit_decl.ts:60-180` 保留说明**：其中 `__jn_{add,sub,mul,div,rem,neg,shl,shr}_*` 是 `emit_expr.ts` 普通二元/一元恐慌运算符（`+`/`-`/`*`/`/`/`%`/`<<`/`>>`）的唯一原语定义处，不含位计数/软件循环，本单保持不动（`__jn_{wrap,sat}_*` 亦无循环且不与 `rt_core.h` 重名，保持不动）。
+
+### 4.2 `runtime/c99/rt_core.h` 新增第 7 节 `RT-Arith` 零 UB 硬件标量算术内联原语
+
+**编译兼容与警告硬红线**：
+- 条件编译统一采用两层安全守卫：
+  - 编译器硬件内建：`#if (defined(__GNUC__) || defined(__clang__)) && !defined(JN_FORCE_PORTABLE_ARITH)`；
+  - `__has_builtin` 探测：**必须先外层 `#if defined(__has_builtin)` 再内层 `#if __has_builtin(...)`**，严禁单行混写，兼容老版本 GCC；
+  - 128 位无符号整数：`#if defined(__SIZEOF_INT128__) && !defined(JN_FORCE_PORTABLE_ARITH)`；
+- **纯整数禁浮点 `a*b+c` 红线**：`rt_core.h` 新增代码严格仅含整数位运算与溢出/全宽原语，**严禁**出现任何浮点 `a * b + c` 单表达式（浮点 `mul_add`/`round_ties_even` 仅由 `emit_builtin.ts` 直接调用 `<math.h>` 的 `fma`/`fmaf`/`nearbyint`/`nearbyintf`）；
+- **零告警硬门禁**：硬件路径与 `-DJN_FORCE_PORTABLE_ARITH=1` 便携回退路径均须在 `E48` `prod_all` 档（`-std=c11 -Werror -Wall -Wextra`）下 **0 告警通过**（Clang + GCC 双编译器）。
 
 | 辅助函数族 | GCC / Clang 硬件指令路径 | ISO C99 无 UB 回退路径（`#else`） | 防 UB 要点 |
 | :--- | :--- | :--- | :--- |
-| `__jn_popcount32/64` | `__builtin_popcount((unsigned int)v)` / `__builtin_popcountll((unsigned long long)v)` | 5 步 SWAR 无分支掩码计数 | 返回 `uint32_t`；8/16 位先零扩展至 `uint32_t`；`_Static_assert(sizeof(unsigned int) >= 4)` |
-| `__jn_clz8/16/32/64` | **`if (v == 0u) return N;`** 后调用 `__builtin_clz` 减 `(sizeof(unsigned int)*8u - N)` / `__builtin_clzll` 减 `(sizeof(unsigned long long)*8u - 64u)` | $O(\log N)$ 分治移位计数（无 64 步循环） | **严禁对 `0` 调 `__builtin_clz*`**；`leading_ones` 传 `(uintN_t)(~(uintN_t)v)`，`v == ALL_1` 时转为 `0` 同样命中短路 |
+| `__jn_popcount32/64` | `__builtin_popcount((unsigned int)v)` / `__builtin_popcountll((unsigned long long)v)` | 5 步 SWAR 无分支掩码计数 | 返回 `uint32_t`；8/16 位先零扩展至 `uint32_t`；`_Static_assert(sizeof(unsigned int) >= 4, ...)` |
+| `__jn_clz8/16/32/64` | **`if (v == 0u) return N;`** 后调用 `__builtin_clz` 减 `(uint32_t)(sizeof(unsigned int)*8u - N)` / `__builtin_clzll` 减 `(uint32_t)(sizeof(unsigned long long)*8u - 64u)` | $O(\log N)$ 分治移位计数（无 64 步循环） | **严禁对 `0` 调 `__builtin_clz*`**；`leading_ones` 传 `(uintN_t)(~(uintN_t)v)`，`v == ALL_1` 时转为 `0` 同样命中短路 |
 | `__jn_ctz8/16/32/64` | **`if (v == 0u) return N;`** 后调用 `__builtin_ctz` / `__builtin_ctzll` | $O(\log N)$ 分治移位计数（无 64 步循环） | **严禁对 `0` 调 `__builtin_ctz*`**；`trailing_ones` 同理传 `(uintN_t)(~(uintN_t)v)` |
 | `__jn_bswap16/32/64` | `__builtin_bswap16` / `32` / `64` | 常量掩码移位重组 | 仅 16/32/64 位无符号输入 |
-| `__jn_rotl{8,16,32,64}`<br>`__jn_rotr{8,16,32,64}` | Clang（`__has_builtin(__builtin_rotateleft*)`）直调 `__builtin_rotate*`；GCC 与 ISO C99 统一无分支掩码移位：`s = n & (N-1u); r = (0u - s) & (N-1u);` | 同无分支掩码移位 | 8/16 位先转 `(uint32_t)v` 再移位，消除有符号 `int` 提升；`s == 0` 时 `r == 0`，移位量恒在 `[0, N-1]`，零 UB 且 GCC `-O2` 直接折叠为 `ROL`/`ROR` |
-| `__jn_bitreverse{8,16,32,64}` | Clang（`__has_builtin(__builtin_bitreverse*)`）直调 `__builtin_bitreverse{8,16,32,64}`（ARM64 单条 `RBIT`） | 常数时间 $O(1)$ 无分支分治位掩码（16/32/64 位先 `__jn_bswap*` 再做 4/2/1 掩码交换） | 零循环、零分支、无符号位运算 |
-| `__jn_u64_widening_mul(a, b, *out_hi)` | `#if defined(__SIZEOF_INT128__) && !defined(JN_FORCE_PORTABLE_ARITH)`：`__extension__ unsigned __int128 p = (unsigned __int128)a * b; *out_hi = (uint64_t)(p >> 64u); return (uint64_t)p;` | 32×32→64 四乘拼装（`a_lo/a_hi × b_lo/b_hi`，`mid <= 3*(2^32-1) < 2^34`、`*out_hi <= 2^64-1`，数学证明零溢出） | 32 位目标无 `__int128` 时无缝切换；`__extension__` 消除 `-Wpedantic` 告警 |
-| `__jn_ovf_{add,sub,mul}_{i8,i16,i32,i64,u8,u16,u32,u64}` | 直接调用 `__builtin_{add,sub,mul}_overflow(a, b, out)` | 零 UB 标准 C99 实现：通过无符号运算写回绕值 `*out`，按有/无符号数学边界判定溢出（`u64` 乘复用 `__jn_u64_widening_mul`，`i64` 乘用安全除法边界检查） | 返回 `bool`（溢出标志）并恒写入 2 补码回绕值 `*out`；`checked_*` 与 `overflowing_*` 共用此单一定义处 |
+| `__jn_rotl{8,16,32,64}`<br>`__jn_rotr{8,16,32,64}` | 嵌套 `#if defined(__has_builtin)` + `__has_builtin(__builtin_rotateleft*)` 直调 Clang `__builtin_rotate*`；GCC 与 ISO C99 统一无分支掩码移位：`s = n & (N-1u); r = (0u - s) & (N-1u);` | 同无分支掩码移位 | 8/16 位先转 `(uint32_t)v` 再移位，消除有符号 `int` 提升；`s == 0` 时 `r == 0`，移位量恒在 `[0, N-1]`，零 UB 且 GCC `-O2` 直接折叠为 `ROL`/`ROR` |
+| `__jn_bitreverse{8,16,32,64}` | 嵌套 `#if defined(__has_builtin)` + `__has_builtin(__builtin_bitreverse*)` 直调 Clang `__builtin_bitreverse{8,16,32,64}`（ARM64 单条 `RBIT`） | 常数时间 $O(1)$ 无分支分治位掩码（16/32/64 位先 `__jn_bswap*` 再做 4/2/1 掩码交换） | 零循环、零分支、无符号位运算 |
+| `__jn_u64_widening_mul(a, b, *out_hi)` | `#if defined(__SIZEOF_INT128__) && !defined(JN_FORCE_PORTABLE_ARITH)`：`__extension__ unsigned __int128 p = ((__extension__ unsigned __int128)a) * ((__extension__ unsigned __int128)b); *out_hi = (uint64_t)(p >> 64u); return (uint64_t)p;` | 32×32→64 四乘拼装（`a_lo/a_hi × b_lo/b_hi`，`mid <= 3*(2^32-1) < 2^34`、`*out_hi <= 2^64-1`，数学证明零溢出） | 32 位目标无 `__int128` 时无缝切换；`__extension__` 消除 `-Wpedantic` 告警 |
+| `__jn_ovf_{add,sub,mul}_{i8,i16,i32,i64,u8,u16,u32,u64}` | 直接调用 `__builtin_{add,sub,mul}_overflow(a, b, out)` | 零 UB 标准 C99 实现：通过无符号运算写回绕值 `*out`，按有/无符号数学边界判定溢出（`u64` 乘复用 `__jn_u64_widening_mul`，`i64` 乘用安全除法边界检查） | 返回 `bool`（溢出标志）并恒写入 2 补码回绕值 `*out`；`checked_*`、`overflowing_*` 与 `saturating_mul`(64 位) 全部共用此单一定义处 |
 | `__jn_carrying_add_{u8,u16,u32,u64}`<br>`__jn_borrowing_sub_{u8,u16,u32,u64}` | 两步 `__builtin_{add,sub}_overflow` 组合 `c1 \|\| c2` / `b1 \|\| b2` | 无符号模加/减比较 `r1 < a` / `a < b` 组合两步进借位 | 严格处理 `MAX + MAX + true -> (MAX, true)` 与 `0 - 0 - true -> (MAX, true)` |
 
-### 4.2 `compiler/src/backend/c99/emit_builtin.ts` 升级与新增发射
+### 4.3 `compiler/src/backend/c99/emit_builtin.ts` 升级、新增发射与 §4.3 连带修复
 
-1. **既有位运算与受检算术升级**（`emit_builtin.ts:1439-1541`）：
-   - `checked_{add,sub,mul}` → 统一调用 `__jn_ovf_{add,sub,mul}_${tag}(a, b, &__r)`（按 `signed` + `bits` 取 `tag ∈ {i8..i64, u8..u64}`，自动覆盖 32/64 位 `isize`/`usize`）；
+1. **既有位运算与受检/饱和算术升级**（`emit_builtin.ts:1369/1378` 及 `:1439-1541`）：
+   - `saturating_mul`（64 位 `L1369/L1378`）与 `checked_{add,sub,mul}` → 统一调用 `__jn_ovf_{add,sub,mul}_${tag}(a, b, &__r)`（按 `signed` + `bits` 取 `tag ∈ {i8..i64, u8..u64}`，自动覆盖 32/64 位 `isize`/`usize`）；
    - `count_ones` / `count_zeros` → `(jn_isize_t)__jn_popcount{32,64}(...)`；
    - `leading_zeros` / `leading_ones` → `(jn_isize_t)__jn_clz{8,16,32,64}(...)`（`leading_ones` 传 `(${uT})(~(${uT})${v})`）；
    - `trailing_zeros` / `trailing_ones` → `(jn_isize_t)__jn_ctz{8,16,32,64}(...)`；
@@ -222,18 +240,15 @@
      - `overflowing_{add,sub,mul}`：调 `__jn_ovf_{add,sub,mul}_${tag}(a, b, &__r)` 装入 `tupDesc`；
      - `overflowing_neg`：有符号 `ov = (a == lim.min)`、无符号 `ov = (a != 0)`，回绕值 `(${cT})((${uT})0u - (${uT})a)`，零有符号溢出 UB；
      - `overflowing_abs`（若 `!signed` 返回 `null`）：`ov = (a == lim.min)`，`r = (a < 0 ? (${cT})((${uT})0u - (${uT})a) : a)`，零有符号溢出 UB；
-     - `overflowing_shl` / `overflowing_shr`：`uint32_t raw_s = (uint32_t)(args[0].expr); bool ov = (raw_s >= bits); uint32_t s = raw_s & (bits - 1u);`，左移（8/16 位经 `(uint32_t)` 无符号左移防提升 UB）、右移（有符号经 `(${uT})(~(${uT})a) >> s` 零 UB 算术右移）。
-
-### 4.3 第 0 步显式连带修复项（遵守 `implementation_sop.md §4.3` 全部 4 项门槛）
-
-- **触点**：`compiler/src/backend/c99/emit_builtin.ts:1296`（`wrapping_shr`）与 `:1431`（`checked_shr`）——同文件、同函数 `emitIntMethod`；
-- **规范依据**：[`R02 §1.3`](../../design/specs/reference/02_type_system.md)（有符号右移为算术右移，与同仓 `emit_decl.ts:107` 及 `jrt.ts:10227/10277` 严格一致，零规范争议）；
-- **改动量**：2 处各补内层 `(${uT})` 强转：`(${cT})(~((${uT})(~(${uT})${a}) >> ${s}))`（约 2 行改动 + `i8`/`i16` 负数移位双后端差分用例）；
-- **边界可控**：纯 C99 运行期修复，不改变任何前端诊断，`impact-predict` 为空。
+     - `overflowing_shl` / `overflowing_shr`：`uint32_t raw_s = (uint32_t)(args[0].expr); bool ov = (raw_s >= bits); uint32_t s = raw_s & (bits - 1u);`，左移（8/16 位经 `(uint32_t)(uT)a << s` 防提升 UB）、右移（有符号严格对齐 `emit_decl.ts:107`：`(${cT})(~((${uT})(~(${uT})${a}) >> (unsigned)${s}))`）。
+3. **第 0 步显式连带修复项（已获验收线确认，满足 `implementation_sop.md §4.3` 全部 4 项门槛）**：
+   - 触点：`compiler/src/backend/c99/emit_builtin.ts:1296`（`wrapping_shr`）与 `:1431`（`checked_shr`）；
+   - 修法：对齐 `emit_decl.ts:107` 与新增 `overflowing_shr`，补内层 `(${uT})` 强转为 `(${cT})(~((${uT})(~(${uT})${a}) >> (unsigned)${s}))`；
+   - 验证：`E50` 明确覆盖 `i8` 与 `i16` 负数的 `wrapping_shr`/`checked_shr`/`overflowing_shr`。
 
 ---
 
-## 5. 全链路触点矩阵与检索命令（核对无平行状态表）
+## 5. 全链路触点矩阵与检索命令（核对唯一定义处与无平行状态表）
 
 ### 5.1 可复现检索命令（不依赖 `.git`，适用于导出副本）
 
@@ -249,11 +264,14 @@ grep -rnE "\b(mul_add|round_ties_even|widening_mul|carrying_add|borrowing_sub|re
 
 # 命令 D：检索 C99 后端窄无符号位反右移整提升风险点
 grep -rnE "~\(\(~" compiler/src/backend/c99/
+
+# 命令 E：检索全仓 C99 标量位运算与受检/溢出/饱和辅助函数名定义与调用点
+grep -rnE "__jn_(popcount|clz|ctz|rot|bswap|bitreverse|ovf|carrying|borrowing|[su]64_(add|sub|mul)_checked|sat_mul|u64_widening_mul)" compiler/src/ runtime/c99/
 ```
 
-命令 C 实测仅命中已归档的 `library/archive/v2.0_std/`（只读归档目录，不参与检查或回归），现行代码与语料 **0 命中**。
+命令 C 实测仅命中已归档的 `library/archive/v2.0_std/`（只读归档目录），现行代码与语料 **0 命中**；命令 E 实测命中 `compiler/src/backend/c99/emit_builtin.ts`（4 处）与 `compiler/src/backend/c99/emit_decl.ts`（13 处定义），`runtime/c99/` 当前 **0 命中**。
 
-### 5.2 全流水线逐文件触点矩阵（覆盖命令 A + B + D 全部命中文件）
+### 5.2 全流水线逐文件触点矩阵（覆盖命令 A + B + D + E 全部命中文件）
 
 | 流水线阶段 | 文件路径 | 改 / 不改 | 依据与说明 |
 | :--- | :--- | :-: | :--- |
@@ -273,14 +291,15 @@ grep -rnE "~\(\(~" compiler/src/backend/c99/
 | **4. 静态验证 `verify/`** | `compiler/src/verify/borrow_cfg/types.ts` | **不改** | 经 `BUILTIN_METHODS` 读取纯值方法签名，已支持 `CoreType.tuple` |
 | **4. 静态验证 `verify/`** | `compiler/src/verify/ownership/context.ts`（及 `ownership/`、`ownership_checker.ts`、`borrow_cfg/build.ts`） | **绝不改** | 并行批零冲突红线；新方法均只读 `self` 返回 `TrivialCopy` 标量/元组，不涉及独占切片或移动 |
 | **5. 共用降级 `lower/`** | `compiler/src/backend/lower/{mono,layout,abi,cleanup,gc_*}.ts` | **不改** | `mono.ts` 与 `layout.ts:656` 已原生支持单态化二元组结构体 `(T, T)` / `(T, bool)` |
-| **6. 参考后端 `js/` + `jrt`** | `compiler/src/backend/js/gen.ts` | **改** | 2 处收口：`exprTypeSetParam:5710` `--unchecked` 元组返回回退；`declareMatches:4031` 解构绑定传播 `bindScalars`/`bindTypeSetParams`/`bindTypeParams` |
+| **6. 参考后端 `js/` + `jrt`** | `compiler/src/backend/js/gen.ts` | **改** | `exprTypeSetParam:5710` 排除元组返回；`declareMatches:4031` 按先红原则仅在可复现红用例时针对标量/裸形参补充登记（否则不改） |
 | **6. 参考后端 `js/` + `jrt`** | `compiler/runtime/jrt.ts` | **改** | 新增 `BigInt` 精确 `ieeeFma`、`floatRoundTiesToEven` 及组 2–4 整数原语（严格 `TypeConfusion` 防线） |
-| **6. C99 后端与运行时** | `runtime/c99/rt_core.h` | **改** | 新增第 7 节 `RT-05` `static inline` 硬件标量算术原语（`__builtin_*` + `__jn_u64_widening_mul` 4 乘拼装 + ISO C99 无 UB 回退） |
-| **6. C99 后端与运行时** | `compiler/src/backend/c99/emit_builtin.ts` | **改** | 升级既有位运算/`checked_{add,sub,mul}` 为硬件内建、发射新增 4 组原语、连带修复 `:1296`/`:1431` 窄负整数右移整提升 bug |
+| **6. C99 后端与运行时** | `runtime/c99/rt_core.h` | **改** | 更新文件头注释并新增第 7 节 `RT-Arith (P-42)` `static inline` 硬件标量算术原语（唯一定义处，含 `JN_FORCE_PORTABLE_ARITH` 回退与嵌套 `__has_builtin` 守卫） |
+| **6. C99 后端与运行时** | `compiler/src/backend/c99/emit_decl.ts` | **改** | **删去** `L215-L234` 5 个无调用者位循环辅助（消除 `__jn_popcount64` 重定义冲突与死循环）及 `L393-L417` 6 个 `__jn_{s,u}64_{add,sub,mul}_checked`（全部溢出检测归一至 `rt_core.h` `__jn_ovf_*`）；`L60-L180` 运算符恐慌原语保持不动 |
+| **6. C99 后端与运行时** | `compiler/src/backend/c99/emit_builtin.ts` | **改** | 升级既有位运算/`checked_{add,sub,mul}`/`saturating_mul`(64 位) 为 `rt_core.h` 硬件内建、发射新增 4 组原语、连带修复 `:1296`/`:1431` 窄负整数右移整提升 bug |
 | **6. C99 后端与运行时** | `compiler/src/backend/c99/emit_stmt.ts` | **不改** | 仅查 `BUILTIN_METHODS.get(...)?.isIter`，不涉非迭代标量方法 |
-| **测试与门禁** | `compiler/tests/runtime/jrt_tests.ts`、`compiler/tests/sema/`、`compiler/tests/spec_corpus/`、`runtime/c99/tests/test_rt_core.c`、`compiler/tests/c99_rt/run_tests.ts`、`compiler/tests/lower/c99_abi_lower_tests.ts`、`compiler/tools/c99_diff.ts` | **改** | 按 §7 补齐 `E9`/`E16`/`E48`/`E49`/`E50` 全量正反例、极值网格与双路径验证 |
+| **测试与门禁** | `compiler/tests/runtime/jrt_tests.ts`、`compiler/tests/builtins/run_tests.ts`、`compiler/tests/spec_corpus/`、`runtime/c99/tests/test_rt_core.c`、`compiler/tests/c99_rt/run_tests.ts`、`compiler/tests/lower/c99_abi_lower_tests.ts`、`compiler/tools/c99_diff.ts` | **改** | 按 §7 补齐 `E9`/`E16`/`E48`/`E49`/`E50` 全量正反例、极值网格、`-ffp-contract` 对照探针与双路径验证 |
 
-- **平行状态表确认**：无任何新增平行方法表或第二套签名/类型推导表；`builtin_target_alias.ts` 保持为 32/64 位别名映射单一定义处，`rt_core.h` `__jn_ovf_*` 成为 `checked_*` 与 `overflowing_*` 共同的单一定义处；无新增模块级可变状态（`E37` 安全）。
+- **单一定义处与平行实现收口确认**：删除 `emit_decl.ts:215-234` 与 `L393-L417` 后，全仓标量位运算与溢出/全宽算术内联原语**唯一定义于 `runtime/c99/rt_core.h`（`RT-Arith` 节）**，消除原有 `emit_decl.ts` 与 `emit_builtin.ts` 的双套实现及 `__jn_popcount64` 符号冲突；`builtin_target_alias.ts` 保持为 32/64 位别名映射单一定义处；无新增平行表、无新增模块级可变状态（`E37` 安全）。
 
 ---
 
@@ -292,14 +311,14 @@ grep -rnE "~\(\(~" compiler/src/backend/c99/
 | **FC-2** | `sema/builtin_index.ts` (`rewriteAliasTypeExpr`) | 必须按 `TypeTuple`/`TypeNullable`/`TypeName` 结构递归重写 AST，严禁将元组字符串包装为 `TypeName`；若遇未覆盖 AST 节点但 `mapTargetAliasType` 发生改写则立即抛错 | `BASE_BUILTIN_INDEX.methods.usize` 中 `widening_mul` 返回真实 `TypeTuple([usize, usize])`；异常节点抛 `Error` |
 | **FC-3** | `verify/decl_check/member_access.ts`（具体标量与类型集调用点） | 有符号整数（`i8..i64`/`isize`/`<T: SignedInt>`/`<T: Int>`）调 `widening_mul`/`carrying_add`/`borrowing_sub` 必须静态拒绝；无符号整数（`u8..u64`/`usize`/`<T: UnsignedInt>`/`<T: Int>`）调 `overflowing_abs` 必须静态拒绝 | 统一报 `E0339_UNKNOWN_MEMBER_OR_METHOD` |
 | **FC-4** | `verify/decl_check/call_sig.ts`（类型集消费点：直接返回、变量标注、`.p0`/`.p1` 投影、`val (lo, hi)` 模式解构） | `<T: UnsignedInt>`/`<T: Int>`/`<T: SignedInt>`/`<T: Float>` 内调用 4 组方法后，元组分量里的候选类型必须一致归约为 `T`（固定 `bool`/`u32` 保持具体类型），禁止滑入 `OPAQUE` 或误报 `E0345` | `val (lo, hi): (T, T) = a.widening_mul(b)`、`val (r, ov): (T, bool) = a.overflowing_shl(1)` 等零诊断通过，且错误类型标注（如 `(u8, bool)`）仍报 `E0345` |
-| **FC-5** | `backend/js/gen.ts` (`exprTypeSetParam` & `declareMatches`) | 返回元组的内建方法在 `--unchecked` 下绝不归为标量类型集形参 `T`；解构绑定 `val (lo, hi) = ...` 同步登记 `bindScalars`/`bindTypeSetParams`/`bindTypeParams`，下游方法调用与字段访问不丢动态字典或 `f32` 提示 | checked 与 `--unchecked` 双模式零 `TypeConfusion` 错型强转 |
-| **FC-6** | `compiler/runtime/jrt.ts`（浮点 `mul_add` / `round_ties_even`） | 非 `number` 跨族实参抛 `TypeConfusion`；`mul_add` 必须走 `BigInt` 精确单次舍入，严禁 `x * a + b` 双次舍入近似；`0 * Inf + b`、`Inf + (-Inf)` 必返 `NaN`；`round_ties_even(-0.5)` 与 `(-0.4)` 必保留 `-0.0` | 与 C99 `<math.h>` `fma`/`fmaf`/`nearbyint`/`nearbyintf` 达到 **0 ULP 逐位一致** |
+| **FC-5** | `backend/js/gen.ts` (`exprTypeSetParam` & 有条件的 `declareMatches`) | 返回元组的内建方法在 `--unchecked` 下绝不归为标量类型集形参 `T`；`declareMatches` 先写 `jrt` 探针验证，仅在跑出红用例时对标量/裸形参补充登记（并跑全量 `E16`/`E50` 确认无副作用），跑不出红用例则保持不动 | checked 与 `--unchecked` 双模式零 `TypeConfusion` 错型强转 |
+| **FC-6** | `compiler/runtime/jrt.ts` 与 `E50`（浮点 `mul_add` / `round_ties_even` 与非融合对照） | 非 `number` 跨族实参抛 `TypeConfusion`；`mul_add` 走 `BigInt` 精确单次舍入；`0 * Inf + b`、`Inf + (-Inf)` 必返 `NaN`；`round_ties_even(-0.5)`/`(-0.4)` 保留 `-0.0`；同时 `E50` 锁定普通 `(a * b) + (-1.0)` 在 Clang `-O2` 与 GCC 下同 `jrt` 一致得 `0.0`（不被 `-ffp-contract=on` 误融合），且 `rt_core.h` 新增代码严禁出现浮点 `a * b + c` 单表达式 | `mul_add`/`round_ties_even` 双端 **0 ULP 逐位一致**，普通 `(a*b)+(-1.0)` 双端同得 `0.0` |
 | **FC-7** | `compiler/runtime/jrt.ts`（整数 4 组原语） | 有符号调 `widening_mul`/`carrying_add`/`borrowing_sub`、无符号调 `overflowing_abs`、非 `boolean` 进 `carry`/`borrow`、非 `IntV` 进整数形参一律抛 `TypeConfusion`；返回元组显式携带 `fieldTys: [w, w]` 或 `[w, "bool"]` | 绝不静默兜底 `0n`/`false`；元组槽位类型与 `coerceTupleRec` 严格对齐 |
-| **FC-8** | `runtime/c99/rt_core.h`（`__jn_clz*` / `__jn_ctz*`） | 调用 `__builtin_clz*` / `__builtin_ctz*` 前**必须**有 `if (v == 0u) return N;` 短路守卫；`leading_ones`/`trailing_ones` 对全 1 值取反得 `0` 同样经此守卫 | Clang & GCC + `-fsanitize=undefined` 在 `v == 0`、`v == MAX`、`v == -1` 下 **0 UBSan 报警** |
+| **FC-8** | `runtime/c99/rt_core.h`（`__jn_clz*` / `__jn_ctz*` 与 `__has_builtin` 便携守卫） | 调用 `__builtin_clz*` / `__builtin_ctz*` 前**必须**有 `if (v == 0u) return N;` 短路守卫；`leading_ones`/`trailing_ones` 对全 1 值取反得 `0` 同样经此守卫；所有 `__has_builtin(...)` 必须嵌套在 `#if defined(__has_builtin)` 内 | Clang & GCC + `-fsanitize=undefined` 在 `v == 0`/`MAX`/`-1` 下 **0 UBSan 报警**；`-std=c11 -Werror -Wall -Wextra` 双路径 0 告警 |
 | **FC-9** | `backend/c99/emit_builtin.ts`（元组返回与符号守卫） | `widening_mul`/`carrying_add`/`borrowing_sub` 对有符号宿主、`overflowing_abs` 对无符号宿主返回 `null` 触发 `C99UnsupportedError`；元组返回必校验 `resTy.kind === "TypeTuple" && tupDesc.fields.length === 2`，否则抛 `C99CodegenError` | 绝不发射错位字段或静默丢弃高位/溢出标志 |
-| **FC-10** | `runtime/c99/rt_core.h` & `emit_builtin.ts`（有符号最小负值与移位零 UB） | `iN.MIN.overflowing_neg()` / `overflowing_abs()` 一律经无符号补码减法计算，绝不执行 C 有符号 `-INT_MIN`；`i8`/`i16` 的 `wrapping_shr`/`checked_shr`/`overflowing_shr` 与 `rotate_*` 绝不触发有符号 `int` 提升右移/左移 UB | Clang & GCC + `-fsanitize=undefined` 全 10 整数极值网格 **0 UBSan 报警** |
-| **FC-11** | `runtime/c99/rt_core.h`（`__jn_u64_widening_mul` 双路径等价） | 64 位 `__uint128_t` 路径与 32 位 4 乘拼装路径（`-DJN_FORCE_PORTABLE_ARITH=1`）在 `E48` 中对同一组全极值网格逐位等价 | 两种路径产出 100% 相同 `(lo, hi)`，零溢出 UB |
-| **FC-12** | `--emit-c` 硬件指令真化核验 | 检查生成的 `.c` 产物：`count_ones`/`leading_zeros`/`trailing_zeros`/`swap_bytes`/`checked_add` 不再出现 64 步 `while`/`for` 位移循环，全部落到 `rt_core.h` 硬件内联原语 | 实测 grep 生成 `.c` 确认零软件逐位循环 |
+| **FC-10** | `runtime/c99/rt_core.h` & `emit_builtin.ts`（有符号最小负值与移位零 UB） | `iN.MIN.overflowing_neg()` / `overflowing_abs()` 一律经无符号补码减法计算，绝不执行 C 有符号 `-INT_MIN`；`i8`/`i16` 的 `wrapping_shr`/`checked_shr`/`overflowing_shr`（统一对齐 `emit_decl.ts:107`）与 `rotate_*` 绝不触发有符号 `int` 提升右移/左移 UB | Clang & GCC + `-fsanitize=undefined` 全 10 整数极值网格（含 `i8`/`i16` 负右移）**0 UBSan 报警** |
+| **FC-11** | `runtime/c99/rt_core.h`（`__jn_u64_widening_mul` 与全部原语双路径等价） | 64 位 `__uint128_t` / `__builtin_*` 硬件路径与 `-DJN_FORCE_PORTABLE_ARITH=1` 便携回退路径（含 32 位 4 乘拼装）在 `E48` 下均通过 `-Werror -Wall -Wextra` + UBSan 且对同一全极值网格逐位等价 | 两种路径 0 告警、0 UBSan、产出 100% 相同结果 |
+| **FC-12** | `--emit-c` 产物全范围核验（**含 `jn_common.c` / `renderRuntimePrelude` 前导段**与生成函数体） | 检查 `--emit-c` 生成的全部 `.c` 文件（包含 `jn_common.c` 前导段与业务模块 `.c`）：不得残留任何逐位 `while`/`for` 位计数或移位循环辅助函数（含原 `emit_decl.ts` 中无调用者的 `__jn_popcount64`/`__jn_clz_n`/`__jn_ctz_n`/`__jn_rotl_n`/`__jn_rotr_n` 以及旧 `__jn_{s,u}64_*_checked`），全部位运算与受检/溢出算术统一落到 `rt_core.h` `RT-Arith` 硬件内联原语 | `E49` 静态扫描生成的 `.c` 全文（含前导段）断言零软件逐位循环、零旧函数残留 |
 
 ---
 
@@ -310,17 +329,18 @@ grep -rnE "~\(\(~" compiler/src/backend/c99/
 1. **`E9`（`compiler/tests/runtime/jrt_tests.ts` 与 `compiler/tests/builtins/run_tests.ts`）**：
    - `target_alias` 32/64 位元组对称性单测：`usize.widening_mul -> (usize, usize)`、`carrying_add`/`borrowing_sub -> (usize, bool)`、`usize`/`isize.overflowing_{add,sub,mul,neg,shl,shr}`（重点锁 32 位 `shl`/`shr` 形参仍为 `u32`）、`isize.overflowing_abs -> (isize, bool)`、`isize`/`usize.reverse_bits`；
    - `BASE_BUILTIN_INDEX.methods.{isize,usize}` 预解析 AST `TypeTuple` 结构断言（锁 FC-2）；
-   - `jrt` 独立探针：覆盖 `P-42` §4 `C-01`–`C-08`、FMA 边界（双舍入鉴别 `(1+ε)(1-ε)-1`、次正规进位升最小正规、负零下溢、中间乘积超 `MAX` 被 `b` 拉回有限域、`0*Inf`/`Inf-Inf`/`-0.0+-0.0`）、`round_ties_even`（`±0.5`/`±1.5`/`±2.5`/`±3.5`/`0.5-eps`/`-0.4`/`2^52`/`2^23`/`±Inf`/`NaN`）。
+   - `jrt` 独立探针：覆盖 `P-42` §4 `C-01`–`C-08`、FMA 边界（双舍入鉴别 `(1+ε)(1-ε)-1`、次正规进位升最小正规、负零下溢、中间乘积超 `MAX` 被 `b` 拉回有限域、`0*Inf`/`Inf-Inf`/`-0.0+-0.0`）、`round_ties_even`（`±0.5`/`±1.5`/`±2.5`/`±3.5`/`0.5-eps`/`-0.4`/`2^52`/`2^23`/`±Inf`/`NaN`）；以及 `declareMatches` 先红探针（若跑红则修并锁，跑不红则保留为回归正例而不改 `declareMatches`）。
 2. **`E16`（`compiler/tests/spec_corpus/`）**：
    - 正例与单分支反例覆盖 `C-01`–`C-08`（单文件分离反例：`E0339` 分别测有符号 `widening_mul`、有符号 `carrying_add`、有符号 `borrowing_sub`、无符号 `overflowing_abs`、`<T: Int>` 调 `widening_mul`、`<T: Int>` 调 `overflowing_abs`；正例覆盖全 4 组与 `<T: UnsignedInt>`/`<T: SignedInt>`/`<T: Int>`/`<T: Float>` 含 `val (lo, hi): (T, T) = ...` 与 `usize`/`isize` 实例化，内置 `jrt` 实值断言）。
 3. **`E48`（`runtime/c99/tests/test_rt_core.c` + `compiler/tests/c99_rt/run_tests.ts`）**：
-   - 新增 `test_rt_core` 纯 C 单测覆盖 `RT-05` 全部硬件原语（含 `v == 0` 的 `clz`/`ctz`、`v == ALL_1` 的 `leading_ones`/`trailing_ones`、`bswap`、`rotl`/`rotr`、`bitreverse`、`__jn_u64_widening_mul`、`__jn_ovf_*`、`__jn_carrying_add_*`/`__jn_borrowing_sub_*`）；
-   - 在 `compiler/tests/c99_rt/run_tests.ts` 新增 `-DJN_FORCE_PORTABLE_ARITH=1` 档（含 UBSan），在 64 位 Linux 上同时把 32 位 4 乘拼装与全套 ISO C99 回退路径实测跑绿。
+   - 新增 `test_rt_core` 纯 C 单测覆盖 `RT-Arith` 全部硬件原语（含 `v == 0` 的 `clz`/`ctz`、`v == ALL_1` 的 `leading_ones`/`trailing_ones`、`bswap`、`rotl`/`rotr`、`bitreverse`、`__jn_u64_widening_mul`、`__jn_ovf_*`、`__jn_carrying_add_*`/`__jn_borrowing_sub_*`）；
+   - 在 `compiler/tests/c99_rt/run_tests.ts` 硬件默认档与新增 `-DJN_FORCE_PORTABLE_ARITH=1` 便携回退档均在 `-std=c11 -Werror -Wall -Wextra` + UBSan 下跑绿，验证两路径 0 告警、0 UB、逐位等价。
 4. **`E49`（`compiler/tests/lower/c99_abi_lower_tests.ts`）**：
    - 64 位与 `--target-bits=32` 的 `(usize, usize)` / `(usize, bool)` / `(isize, bool)` 单态化布局与 C 代码生成测试；
-   - 断言 `--emit-c` 生成物中 `leading_zeros`/`trailing_zeros`/`count_ones`/`swap_bytes`/`checked_add` 均调用 `__jn_*` 内建原语且不含软件移位循环（锁 FC-12）。
+   - 扫描 `--emit-c` 全量生成的 `.c`（**含 `jn_common.c` 前导段**与模块 `.c`），断言 `leading_zeros`/`trailing_zeros`/`count_ones`/`swap_bytes`/`checked_add` 全部调用 `rt_core.h` 原语，且**零软件逐位循环**、零残留 `__jn_clz_n`/`__jn_ctz_n`/`__jn_rotl_n`/`__jn_rotr_n`/`__jn_{s,u}64_*_checked`（锁 FC-12）。
 5. **`E50`（`compiler/tools/c99_diff.ts`）**：
-   - 新增黄金差分用例覆盖 `C-01`–`C-08`、全 10 整数 × 2 浮点极值网格、FMA `f32`/`f64` 0 ULP 位模式对比（经 `.to_bits()` 逐位比对，防打印精度遮掩 1 ULP 差异！）、`round_ties_even` 符号位与 `-0.0` 对比（经 `.to_bits()`）、`v == 0` 与 `ALL_1` 的位计数、`i8`/`i16` 负数 `wrapping_shr`/`checked_shr`/`overflowing_shr`（连带修复锁），在 Clang + GCC + ASan/UBSan 下 0 差异、0 报警。
+   - 新增黄金差分用例覆盖 `C-01`–`C-08`、全 10 整数 × 2 浮点极值网格、FMA `f32`/`f64` 0 ULP 位模式对比（经 `.to_bits()` 逐位比对）、`round_ties_even` 符号位与 `-0.0` 对比（经 `.to_bits()`）、`v == 0` 与 `ALL_1` 的位计数、`i8` 与 `i16` 负数 `wrapping_shr`/`checked_shr`/`overflowing_shr`（连带修复锁）；
+   - **必增 `-ffp-contract` 对照探针**：普通表达式 `(a * b) + (-1.0)`（`a = 1.0 + f64.EPSILON`, `b = 1.0 - f64.EPSILON`，及 `f32` 对照组）在 Clang（含 `-O2`）与 GCC 下均须与 `jrt` 一致得 **`0.0`**（锁住 `emit_expr.ts:1791` 拆临时变量策略不被 Clang 默认 `-ffp-contract=on` 融合为 FMA），与 `a.mul_add(b, -1.0)` 的 `-2^-104` 形成鲜明双轨对照。
 
 ### 7.2 编排模式新种子 `fuzz` 规划
 
@@ -339,7 +359,7 @@ grep -rnE "~\(\(~" compiler/src/backend/c99/
 
 ## 8. `impact-predict`
 
-经命令 C 全仓扫描，现行语料、测试、库与基准中零文件出现本次新增的 13 个方法名；既有位运算与受检算术的静态语义零变化；连带修复仅影响 C99 运行期 `i8`/`i16` 负移位求值，不影响任何静态诊断。预期语料静态诊断变化为空集：
+经命令 C 全仓扫描，现行语料、测试、库与基准中零文件出现本次新增的 13 个方法名；既有位运算与受检算术的静态语义零变化；连带修复与 `emit_decl.ts` 死辅助清理仅影响 C99 运行期，不影响任何静态诊断。预期语料静态诊断变化为空集：
 
 ```json impact-predict
 {
@@ -359,16 +379,15 @@ grep -rnE "~\(\(~" compiler/src/backend/c99/
 
 ## 请验收线确认项
 
-1. **C99 硬件内建辅助函数落点与便携回退双路径实测口径**：依据交接单“内联辅助函数可置于 `runtime/c99/rt_core.h` 或同层头文件”，本设计将 `RT-05` 全部 `static inline` 标量硬件原语置于 `runtime/c99/rt_core.h`，并以 `#if (defined(__GNUC__) || defined(__clang__)) && !defined(JN_FORCE_PORTABLE_ARITH)` 与 `#if defined(__SIZEOF_INT128__) && !defined(JN_FORCE_PORTABLE_ARITH)` 双层门控，在 `E48` 中同时编译实测硬件路径与 `-DJN_FORCE_PORTABLE_ARITH=1` 便携回退路径（含 32 位 4 乘拼装 `__jn_u64_widening_mul`），请核对线确认该工程落点与测试钩子命名可接受。
-2. **第 0 步连带修复 `emit_builtin.ts` `i8`/`i16` 负整数右移整提升 bug（SOP §4.3）**：扫描 `emit_builtin.ts` 时发现 `:1296`（`wrapping_shr`）与 `:1431`（`checked_shr`）缺少内层 `(${uT})` 强转导致 `i8 { -128 }.wrapping_shr(1)` 产出 `+64` 而非 `-64`（与 `R02 §1.3` 及同仓 `emit_decl.ts:107` 矛盾）。该项满足 SOP §4.3 全部 4 项门槛（同文件同函数、规范明文、2 行小改动、零 `impact-predict` 扩散），拟随本单根治并补 `E50` 差分锁，请核对线确认纳入本单。
-3. **`gen.ts` 两处 `--unchecked` / 解构元数据收口**：交接单要求 `gen.ts` 在动态字典传递下正确构造与消费 `(T, T)` / `(T, bool)` 元组槽位；扫描确认除既有 `slotTyCode` 已覆盖动态模板外，补齐 `exprTypeSetParam:5710`（排除元组返回）与 `declareMatches:4031`（解构绑定同步写入 `bindScalars`/`bindTypeSetParams`/`bindTypeParams`）即可闭环 checked 与 `--unchecked` 双模式，请核对线确认口径。
+已于第 0 步首轮核对全部收口确认（① `rt_core.h` 落点与 `JN_FORCE_PORTABLE_ARITH` 同意，并按本版 §4.1/§4.2 删去 `emit_decl.ts` 同名/双定义、加嵌套 `#if defined(__has_builtin)` 守卫及 `-Werror -Wall -Wextra` 零告警；② `wrapping_shr`/`checked_shr` 窄负右移连带修复同意纳入；③ `gen.ts` `exprTypeSetParam` 同意，`declareMatches` 改按先红原则仅在复现红用例时针对标量/裸形参补充登记，否则不动；④ `E50` 增补普通 `(a*b)+(-1.0)` 防 `-ffp-contract=on` 融合对照探针）。本轮无新增待确认项。
 
 ---
 
 ## 需留意事项（告知）
 
-1. **第 0 步连带修复（SOP §4.3）**：`compiler/src/backend/c99/emit_builtin.ts:1296` 与 `:1431` 既有 `wrapping_shr`/`checked_shr` 存在 `i8`/`i16` 负数算术右移 C 整提升缺陷（实测 `-128 >> 1` 返回 `+64`），已按 §4.3 门槛纳入本单同源根治并在 `E50` 锁死。
-2. **Linux `aarch64` 32 位工具链覆盖面提醒**：当前会话机（Linux `aarch64`）无原生 32 位 C 链接工具链，`E48` 32 位档与 `c99_diff` 原生 32 位运行按既定口径跳过；为防 32 位无 `__uint128_t` 路径形成盲区，本单通过 `E9` 32 位 `target_alias` 对称单测、`E49` `--target-bits=32` 布局/代码生成测试，以及 `E48` `-DJN_FORCE_PORTABLE_ARITH=1`（强制走 32×32→64 四乘拼装与全套 ISO C99 回退 + UBSan）三重实测兜底。
+1. **第 0 步连带修复（SOP §4.3）**：`compiler/src/backend/c99/emit_builtin.ts:1296` 与 `:1431` 既有 `wrapping_shr`/`checked_shr` 存在 `i8`/`i16` 负数算术右移 C 整提升缺陷（实测 `-128 >> 1` 返回 `+64`），已获验收线确认纳入本单对齐 `emit_decl.ts:107` 根治，并在 `E50` 覆盖 `i8`/`i16` 负右移锁死。
+2. **清理 `emit_decl.ts` 历史双定义与死循环**：删除 `emit_decl.ts:215-234` 5 个无调用者位循环辅助（消除与 `rt_core.h` `__jn_popcount64` 同名冲突）及 `L393-L417` 6 个 `__jn_{s,u}64_*_checked`（全部 4 处调用迁移至 `rt_core.h` `__jn_ovf_mul_*`），确立 `rt_core.h` `RT-Arith` 节为全仓唯一标量硬件算术定义处。
+3. **Linux `aarch64` 32 位工具链覆盖面与 `-ffp-contract` 防护**：当前会话机无原生 32 位 C 链接工具链，通过 `E9` 32 位 `target_alias` 单测、`E49` `--target-bits=32` 布局/代码生成测试及 `E48` `-DJN_FORCE_PORTABLE_ARITH=1`（强制走 32×32→64 四乘拼装与全套 ISO C99 回退 + `-Werror -Wall -Wextra` + UBSan）三重实测兜底；`E50` 另增普通 `(a*b)+(-1.0)` 对照探针防止 Clang `-O2` 默认 `-ffp-contract=on` 误将非 FMA 表达式融合。
 
 ---
 
