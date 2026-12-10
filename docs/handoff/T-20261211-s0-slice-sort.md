@@ -1,0 +1,48 @@
+# T-20261211-s0-slice-sort：批次 S0 样板第 3 单——`std.slice.sort`（`frozen_jni` 仅盲写 `.jn`）
+
+- **来自 / 交给：** agy-design（起草，蓝图已冻结） → agy-code（`IMPLEMENTING` 盲写 `library/std/slice/sort.jn`） → claude-acceptance（`ACCEPTING` 独立留出探针、退化输入复杂度与 `max_allocs=0` 探针、双后端双字长与 5 刀撤回变异验收）
+- **分支和起点：** `develop`（`f062e498` 已冻结 [`library/std/slice/sort.jni`](../../library/std/slice/sort.jni)）
+- **工作位置：** 编排器独立 worktree（`orch/T-20261211-s0-slice-sort`，属批次 `B-20261211-s0-slice`）
+- **蓝图模式：** **`frozen`**（严禁修改任何 `.jni`、`library/std/Tapestry.toml` 与 `library/std/CHECKLIST.md`，仅允许新建/更新 `library/std/slice/sort.jn`！）
+- **必读：**
+  - 已冻结蓝图（只读契约）：[`library/std/slice/sort.jni`](../../library/std/slice/sort.jni)（`vis = "pkg"`，`tier=Frozen-Blueprint`）
+  - 正式版七条红线：[`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）
+  - Jenny 编码指南：[`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) 与 [`builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)
+- **结构设计卡：** 不适用（`step0_required: false`，`workflow: "std_factory"` + `blueprint_mode: "frozen"`）。
+- **落地的提案：** 无（标准库批次 S0 实现单）。
+
+---
+
+## 要做什么
+
+### 1. `IMPLEMENTING`（`frozen_jni` 盲写 `library/std/slice/sort.jn`）
+
+严格按已冻结蓝图 [`library/std/slice/sort.jni`](../../library/std/slice/sort.jni) 实现全部 9 个纯排序与有序判定函数（`module std.slice.sort`）：
+
+1. **有序检查（`max_allocs = 0`，最坏 $O(N)$）**：`is_sorted`、`is_sorted_by`、`is_sorted_by_key`；
+2. **原地零分配不稳定排序（`max_allocs = 0`，最坏 $O(N \log N)$）**：`sort_unstable`、`sort_unstable_by`、`sort_unstable_by_key`；
+   - **算法要求**：采用 **Introsort**（三数取中 + 3 路划分或标准 Hoare/Lomuto 划分，递归深度上限 $2 \lfloor \log_2 n \rfloor$ 触顶自动切换 **原地堆排序 Heapsort**，小段 $n \le 16$ 走插入排序），全部元素移动仅用 `s.swap(i, j)`（零堆分配、支持任意 `T` 含 `UniqueMove` 与视图），保证全等、逆序、风琴管（organ-pipe）等对抗输入最坏 $O(N \log N)$、不退化 $O(N^2)$；
+3. **最坏 $O(N \log N)$ 稳定排序（零 `Clone`/`NonView` 要求）**：`sort`、`sort_by`、`sort_by_key`；
+   - **算法要求**：采用 **`Vec<isize>` 下标归并排序 + 原地 `s.swap` 轮换置换**：
+     1. 长度 $\le 1$ 直接返回（不分配）；
+     2. 分配 `idx: Vec<isize>`（初值 `0..n`）与 `tmp: Vec<isize>`，自底向上或递归稳定归并排序 `idx`（相等元素严格按原下标偏左保留顺序）；
+     3. 对排好序的置换 `idx` 做原地轮换分解（可用 `idx[cur] = -1` 标记已归位，或先算逆置换再按环做 `s.swap`），以最多 $N - 1$ 次 `s.swap` 将 `s` 原地重排到位——**全程不移动/克隆 `T` 到外部容器**，因此无 `T: NonView` / `T: Clone` 约束，对 `UniqueMove`（`heap` 结构体）和视图（`[]str`）均零泄漏且严格稳定！
+
+**其他硬实现约束**：
+- **防 32 位下标溢出**：所有中点与堆子节点下标运算在 32 位 `isize` 下安全无溢出；
+- **`R-Std-7` 全英文注释**：`library/std/slice/sort.jn` 严禁出现任何中文或全角标点；
+- **零警告与精确签名配对**：严格匹配 `.jni` 签名，零警告。
+
+### 2. `ACCEPTING`（`claude-acceptance` 独立验收）
+
+1. 核查 `.jni` / `Tapestry.toml` / `CHECKLIST.md` 为 **0 字节改动**，`sort.jn` 零 CJK、零泄漏；
+2. 编写独立外部 `--holdout` 留出探针（覆盖空/单/2 元素/全等/已序/逆序/风琴管/随机伪随机序列、稳定排序大规模相等键序列的保序性、`UniqueMove` `heap` 载荷与 `[]str` 视图排序的零泄漏）以及独立 `--scale-probe` 规模探针：
+   - 单独验证 `is_sorted*` 与 `sort_unstable*` 在对抗输入（全等/逆序/风琴管）下 **`--max-allocs 0`** 且幂律指数满足 $O(N \log N)$（绝不退化为 $O(N^2)$）；
+   - 单独验证 `sort*` 稳定排序满足 $O(N \log N)$ 且 `C99` 64/32 位 `live_allocs == 0`；
+3. 执行 $\ge 5$ 刀关键语义撤回变异（如破坏稳定排序相等元素偏左条件 `<=` 改 `<`、撤除 Introsort 深度触顶 Heapsort 兜底、破坏轮换置换最后一步、破坏 `is_sorted` 相邻相等放行、破坏 `sort_by_key` 比较方向）验证 100% 被击杀。
+
+---
+
+## 不做什么
+
+- **严禁修改** `library/std/slice/sort.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件。
