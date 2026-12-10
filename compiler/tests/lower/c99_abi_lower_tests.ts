@@ -1573,7 +1573,8 @@ fn main() -> i64 { return inf(1) }
     const scanFiles = [c99Dir, lowerDir].flatMap((d) => readdirSync(d).filter((n) => n.endsWith(".ts")).sort().map((n) => join(d, n)));
     const offenders: string[] = [];
     for (const path of scanFiles) {
-      const name = path.slice(path.indexOf("backend/"));
+      const normPath = path.replaceAll("\\", "/");
+      const name = normPath.slice(normPath.indexOf("backend/"));
       const lines = readFileSync(path, "utf8").split("\n");
       lines.forEach((line, i) => {
         if (name === "backend/lower/layout.ts" && line.includes("return `${cTypeName} const*`;")) return;
@@ -1584,7 +1585,8 @@ fn main() -> i64 { return inf(1) }
     // 也不许从生成的 C 类型字符串反推语义（原 emit_stmt 用 cFieldType.startsWith("const ") 判指针捕获，换拼写即静默错码）
     const reparse: string[] = [];
     for (const path of scanFiles) {
-      const name = path.slice(path.indexOf("backend/"));
+      const normPath = path.replaceAll("\\", "/");
+      const name = normPath.slice(normPath.indexOf("backend/"));
       readFileSync(path, "utf8").split("\n").forEach((line, i) => {
         if (/(?:TypeName|FieldType|cType)\.(?:startsWith|endsWith|includes)\("const/.test(line)) reparse.push(`${name}:${i + 1}: ${line.trim()}`);
       });

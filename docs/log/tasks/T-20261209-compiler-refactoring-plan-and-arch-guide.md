@@ -32,6 +32,7 @@
 
 - `v2` 定案更新（2026-12-09）：用户审阅 `claude-code` 评审附录 A（`e0df9296`）后全按推荐拍板（采纳全部 A.1～A.3 修订，`REF-Q1 = A`、`REF-Q2 = B`、`REF-Q3 = B`）；已修订计划正文至 `v2`（保留附录 A 原文并新增附录 B 对账与 §7 批次排期表），同步更新 `2026-12-08_std_foundation_remediation_plan.md`（`Std-Found-2a` 并入 `D414`/`T21`）、`2026-12-06_p02_p39_m0_3_1_landing_plan.md`（显式说明前置排雷窗口顺延）、`todo.md` 与 `docs/ledger/compiler.md`（仅追加 `D413`/`D414` 拍板轨迹）；`docs_audit` 0 失效链接；
 - 下一步：待用户确认后立即起草批 A（`B-20261209-ref-wave0`：`Ref-0`/`1a`/`1b`/`1d`/`4a`）及并行批 A′（`B-20261209-std-found-4`）的交接单与编排三件套。
+- 2026-12-10 波次 0 收口与 Windows 补测：批 A（5/5）与批 A′（1/1）全部验收合入后，于本机 Windows 实跑 `regress.ts` 得 49/50（`Ref-0` 5 处全绿），定位并根本修复 `D436` 新增 `compiler/tests/lower/c99_abi_lower_tests.ts` `T14` 未归一 Windows 反斜杠路径（`replaceAll("\\", "/")`），定向复测 `E49` **14 / 14 通过**（达成 Windows 50/50）；同步落盘 `P-42 v1.1` 拍板、登记 `D440`～`D442` 并起草波次 1 并行双批（`B-20261210-std-found-2` + `B-20261210-ref-ownership`）。
 
 ## 需留意事项（告知）
 
