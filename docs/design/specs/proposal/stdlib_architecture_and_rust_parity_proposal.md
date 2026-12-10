@@ -96,7 +96,7 @@ flowchart TD
 | **L1** | `std.math` | $\emptyset$ | `math/{int, float}` + `mod` | 数学常量、欧几里得除余、`gcd`/`lcm`/`midpoint`、2 的幂次、初等浮点数学函数 | `P-37` (`BG4`, `BG5`) |
 | **L1** | `std.slice` | $\emptyset$ | `slice/{ops, search, sort}` + `mod` | 切片匹配/切分、二分与上下界查找、原地反转/旋转/填充、稳定与不稳定排序 | `P-37` (`BG1`), `D340`, `D341` |
 | **L1** | `std.str` | $\emptyset$ | `str/{ascii, search, transform, num, builder}` + `mod` | 字符串查找/修剪/切分/替换、ASCII 分类转换、数值严格解析、`StringBuilder` | `P-37` (`BG2`, `BG6`, `D170`), `BI1` |
-| **L2** | `std.hash` | $\emptyset$ | `hash/mod` | 流式 `Hasher` trait、`Fnv1a64`、`SipHasher13` | `P-37` (`BG4`) |
+| **L2** | `std.hash` | $\emptyset$ | `hash/mod` | 流式 `Hasher` trait（`finish -> u32`，按已落地 `P-40 v1.1`）、`Fnv1a32`、`fmix32`/`mix32`、64 位 `Fnv1a64`/`SipHasher13`（`finish_u64 -> u64`） | `P-37` (`BG4`), `P-40` |
 | **L2** | `std.collections` | $\emptyset$ | `collections/{bit_set, vec_deque, binary_heap, flat_map, hash_map, hash_set, lru_cache}` + `mod` | 位图、环形双端队列、二叉堆、有序紧凑表、键值映射、集合、定容 LRU | `P-37` (`BG1`, `BG3`, `BG4`), `D133`, `D339`, `D340` |
 | **L2** | `std.codec` | $\emptyset$ | `codec/{hex, base64, varint}` + `mod` | Hex、标准/URL-Safe Base64、LEB128/ZigZag 变长整数无状态编解码 | `P-37` (`BG2`, `BG6`, `D170`) |
 | **L2** | `std.fmt` | $\emptyset$ | `fmt/mod` | 结构化格式化缓冲 `Formatter` 与 `Format` 契约 | `P-06` |
@@ -239,7 +239,7 @@ pub fn is_sorted_by_key<T, K: Ord>(s: []T, f: fn(T) -> K) -> bool
 
 ### 4.3 Layer 2 核心模块接口契约
 
-1. **`std.hash`**：`pub trait Hasher`（`write`、`write_u8`/`u32`/`u64`/`i64`/`isize`、`finish -> u64`）、`Fnv1a64`、`SipHasher13`。
+1. **`std.hash`**（2026-12-10 按已落地 [`P-40 v1.1`](./u32_hash_contract_proposal.md) `P40-Q3 = A` 及 [`std` 规划 §4.1](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) 同步对齐）：`pub trait Hasher`（`write`、`write_u8`/`u32`/`u64`/`i64`/`isize`、`finish(self) -> u32`）、32 位默认流式 `Fnv1a32` + 纯函数 `fnv1a_32`/`fmix32`/`mix32`，以及 64 位扩展 `Fnv1a64`、`SipHasher13`（固有 `finish_u64(self) -> u64`，实现 `Hasher.finish -> u32` 经 `fmix32(lo ^ hi)` 折叠）。
 2. **`std.collections`（前置依赖 `P-37` `BG1`/`BG3`/`BG4` 及编译器 `D133`/`D339`/`D340`）**：
    - **`HashMap<K: NonView + Eq + Hash, V: NonView>`**：`new`、`with_capacity`、`len`、`cap`、`is_empty`、`clear`、`reserve`、`contains_key`、`insert -> V?`、`remove -> V?`；双轨访问 `get -> V?`（`V: Clone`）、`with<R>`、`modify<R>`（基于 `SlotBuf` 已占用槽 `index_mut_place` 零搬移原地修改）、`get_or_insert_with(mut self, own k: K, init: fn() -> V) -> V`（`V: Clone`）与通用 `modify_or_insert_with<R>(mut self, own k: K, init: fn() -> V, f: fn(mut V) -> R) -> R`；
    - **`HashSet<T: NonView + Eq + Hash>`**、**`VecDeque<T: NonView>`**（提供 `front`/`back`/`get`（`T: Clone`）及通用 `with_at`/`modify_at`/`with_front`/`modify_front`）、**`BinaryHeap<T: NonView + Ord>`**、**`FlatMap<K: NonView + Ord, V: NonView>`**、**`BitSet`**；
