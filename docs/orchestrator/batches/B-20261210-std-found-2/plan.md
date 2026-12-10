@@ -1,0 +1,60 @@
+# 批次 `B-20261210-std-found-2` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 待开工 | 待指派 | — | — | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | — | — | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：批 A（`B-20261209-ref-wave0` 5 单）与并行批 A′（`B-20261209-std-found-4` 1 单）已全部验收合入 `develop`，您也已于 2026-12-10 按推荐全选 A 拍板微型提案 [`P-42 v1.1`](../../../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P42-Q1=A` / `P42-Q2=A` / `P42-Q3=A`）。本批次（**批 B**）紧接其后，一次性补齐正式版标准库 `std.math` / `std.cmp` / `std.rand` / `std.hash` / `std.time.Duration` 所需的全部编译器泛型与硬件算术原语地基，并彻底清零全仓最后一个在用临时措施 `TEMP(T21)`。**本批次与并行批 B′（`B-20261210-ref-ownership`，纯 `verify/ownership*` + `borrow_cfg/build.ts`）零源码文件冲突，可完全并行启动。**
+- **2 张单子逐一做什么（串行顺序，均走第 0 步设计卡 + 独立核对）**：
+  1. **`Std-Found-2a`（8 项一次性根治 + `TEMP` 归零）**：
+     - 根治 `D415`（多段模块路径泛型调用，顺删 `std.mem` 特判）、`D416`（`.jni` `jenny_test` 含辅助 `struct` 导入作用域与测试收集）、`D417`（泛型类型别名关联函数调用）、`D418`（`jrt` 补齐结构体 `invariant` 运行期断言与 C99 1:1 对齐）；
+     - 在中立层 `sema/type_subst.ts` 扩展原语标量关联类型投影归约，同单关闭 `D421`（`T.Unsigned` 传入 `<U: UnsignedInt>`）与按 `REF-Q2 = B` 并入的 `D414` 并**退役最后一个临时措施 `T21`**；
+     - 根治新正式领号的 3 项类型集泛型障碍：`D440`（`jrt` `n.leading_zeros()` 返回 `isize` 误按 `T` 定型）、`D441`（C99 `T.BITS`/`T.MIN`/`T.MAX` 报 `UNRESOLVED_IDENT`）、`D442`（`<T: Int>` 直接调 `T.default()`）。
+  2. **`Std-Found-2b`（落地已拍板 `P-42 v1.1`）**：
+     - 将 C99 `emit_builtin.ts` 现有位计数/字节反转/旋转/受检加减乘从 64 步软件循环升级为真 GCC/Clang `__builtin_*`（含 `v == 0` 防 UB 守卫 + 标准 C99 回退）；
+     - 在 `library/builtin/scalars.jni` 下沉 4 组共 76 处硬件算术原语（`mul_add` FMA、`round_ties_even`、`widening_mul`/`carrying_add`/`borrowing_sub`、`reverse_bits`、`overflowing_*`），跑 `builtin-sync` 同步 `builtins*.gen.ts` 与 `R17`、`R02 §1.3`，打通 `builtin_target_alias.ts` 元组映射与类型集泛型元组返回 `(Self, Self)` / `(Self, bool)` 四端闭环（`jrt.ts` 用 `BigInt` 精确单次舍入确保 FMA 0 ULP 分叉）。
+- **明确不做什么**：两单均严格禁触 `verify/ownership_checker.ts`、`verify/ownership/`、`verify/borrow_cfg/build.ts`、`state_reset.ts` 与 `patch_census.py`（保与批 B′ 零冲突）；不修改 `library/std/` 业务代码（`Std-Found-3`/`5` 与首批正式版 `.jni` 冻结紧接本批后推进）。
+- **开跑前置**：请审阅本节并推送 `develop`，随后即可与 `B-20261210-ref-ownership` 并行启动 `node tools/orchestrator.ts run B-20261210-std-found-2`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
