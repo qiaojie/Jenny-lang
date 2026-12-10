@@ -237,13 +237,110 @@
 ## 需留意事项（告知）
 
 1. **新登记台账 [`D450`](../../ledger/compiler.md#d450)**：第 0 步全扫 `jrt` 所有切片 `View` 构造点时发现，`arena []T` / `arena(mut) []T` 经 `.get()?`/`.get_mut()?` 派生的视图同样缺失元素 `dicts`（调用 `impl Trait for []T` 在 C99 返回 `30`、`jrt` 报 `illtyped：未定义的方法 view.total`），因涉及 `compiler/runtime/arena_rt.ts` 与 `ArenaPtrV` 结构变动，按 SOP §4.3 领号登记 `D450` 另案处理，不在本单扩单。
-2. **`D429` 连带修复两处同源文件极小触点**：`new stack [n]T { fill: v }`（`gen.ts:4995–5004` + `jrt.ts:4932–4950`）与 `str`/`String.as_bytes()`（`jrt.ts:9874, 9880`）在基线同样报 `illtyped：未定义的方法 view.*`，满足 SOP §4.3 四项门槛，一并纳入本单根治。
-3. **`D443` 发现同源第 3 处消费点**：除交接单列出的 `c99/context.ts` 与 `c99/emit_stmt.ts` 外，`backend/lower/mono.ts:2209–2219` 同样按裸名回退查 `blueprintContracts`，已纳入统一中立入口 `sema/type_subst.ts:lookupFnBlueprintDecl` 一并根治。
-4. **敏感入口触发 `--full`**：本单改动 `compiler/src/jenny_cli.ts`（`E16X_FULL_TRIGGERS`），实施期 G4 与验收期均须执行 `regress --full`（或补跑 `spec_corpus.ts --cross-check`）。
+2. **`D429` 连带修复三处同源文件极小触点**：`new stack [n]T { fill: v }`（`gen.ts:5041–5048` + `jrt.ts:4936–4954`）、`str`/`String.as_bytes()`（`jrt.ts:9969–9977`）以及标量 `to_le_bytes`/`to_be_bytes`（`jrt.ts:10274, 10556, 10565`）在基线均未向产出切片/定长数组透传元素字典，满足 SOP §4.3 四项门槛，一并纳入本单根治。
+3. **`D443` 统一中立层单源契约键（含 JS 后端与 `mono.ts` 对齐）**：按第 0 步核对补充采用方案 (a)，将 `backend/c99/context.ts`、`backend/c99/emit_stmt.ts`、`backend/lower/mono.ts` 与 `backend/js/gen.ts` 全部收敛至 `sema/type_subst.ts:blueprintContractKey` + `lookupFnBlueprintDecl`（退役 `lookupMethodBlueprintDecl`），彻底消灭裸名回退与双端键分叉。
+4. **基线 `f062e498b` 引入的两处既有测试数硬编码漂移已顺手同步**：基准提交 `f062e498b` 将 `library/std/mem/mod.jni` 从 1 项蓝图测试扩充为 3 项，致使基线 `compiler/tests/c99/p1b_codegen_tests.ts:869`（硬编码 `2`）与 `compiler/tests/runtime/exec_tests.ts:9504`（硬编码 `通过 1，未通过 0`）在回归门禁中失败；本单分别改为动态按 `prep.blueprintFiles` 统计测试数与正则匹配 `run：N 项，通过 N，未通过 0`（`N >= 1`），顺手恢复 E20 与 E49 全绿。
+5. **敏感入口 `jenny_cli.ts` 已补跑 `spec_corpus.ts --cross-check`**：本单改动 `compiler/src/jenny_cli.ts`（`E16X_FULL_TRIGGERS`），实施期已完成 `node tools/orchestrator.ts verify`（`regress 50/50`、`regress --catalog` 一致、`impact_scan` 0 预测外、`patch_census` 零新增）与 `spec_corpus.ts --cross-check`（3238 条 × 5 遍 + CLI 16 条差异 0），建议独立验收线同步核验 `regress --full`。
 
 ---
 
 ## 流程摩擦
 
-1. **交接单验收命令引用已退役参数**：`docs/handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md` 验收标准第 1 条要求 `node compiler/tools/regress.ts --full --with-cli 全绿`，但 `compiler/tools/regress.ts:351` 已于 2026-12-06 退役 `--with-cli` 并直接报错退出（`--with-cli 已于 2026-12-06 退役，用 --full`）；本单设计卡已按现行有效命令 `regress.ts --full` 规划，待实施与验收同口径执行。
-2. **本批次 `fuzz_seeds.json` 初始字段与编排器/提示词口径不一致**：`docs/orchestrator/batches/B-20261211-std-bugfix-1/fuzz_seeds.json` 现有内容为 `{"batch_id": ..., "seed_range": ..., "entries": []}`（缺 `schema_version` 且键名为 `entries`），而提示词第 4b 条与 `tools/orchestrator/store.ts:973–982` 均要求 `schema_version: 1` 与 `allocations: [...]`（`store.ts` 仅读写 `allocations`）；因当前数组为空，实施阶段写回种子 `331177000` 时将按 `store.ts` 规范格式落盘。
+- **第 0 步（已在上轮回执上报，本轮实施不重复上报）**：
+  1. 交接单验收标准第 1 条引用已退役参数 `--with-cli`（已由核对线裁断改用 `regress.ts --full` + `spec_corpus.ts --cross-check`）；
+  2. 批次 `fuzz_seeds.json` 初始为 `entries` 键缺 `schema_version`（本轮已按 `store.ts` 规范格式落盘 `schema_version: 1` + `allocations` 并写入种子 `331177000`）。
+- **实施阶段（IMPLEMENTING）**：无新增流程摩擦。
+
+---
+
+## 实施记录（2026-12-11，agy-code）
+
+### 1. 做了什么与修法性质
+
+全部 5 项缺陷及第 0 步核对补充均按根本原因修复，**零临时补丁（0 `TEMP`）**，不修改任何 `library/builtin/*.jni`、`*.gen.ts`、`docs/design/specs/reference/`、`library/std/` 或 `arena_rt.ts`：
+
+| 台账 / 补充项 | 修法性质 | 核心改动（文件与符号） |
+| :--- | :--- | :--- |
+| **D429**（含连带修复 `allocStack`/`as_bytes`/`to_*_bytes`） | 根本解决 | `backend/js/gen.ts`（`ArrayLitExpr:5024–5028`、`ConstructExpr ArrayHead:6811–6828`、`coerce TypeArray:1588–1594`、`NewExpr stack:5041–5048`）统一在构造/定型侧下发 `elemDict`；`backend/js/run.ts`（`mapArr:60–70` 失败关闭不继承旧数组陈旧 `dicts`、`fillArr:73–89`、`sampleValue`）；`runtime/jrt.ts`（`arr:8255–8275`、`arrayElemDicts:8284–8288` 仅信任构造方 `dicts` 剔除启发式首元素/elemTy 兜底、`demote:6952`、`allocStack:4936–4954`、`as_bytes:9969–9977`、`to_le_bytes`/`to_be_bytes:10274,10556,10565`、`defaultOfType("arr"):9507–9516`） |
+| **D351**（含泛型边界与内建返回普查） | 根本解决 | `runtime/jrt.ts`：`StrV` 增加 `lit?: true`（`literal:6472`、`copy:6018`、`defaultOfType("literal"):9535`、`valClone`），`valueTypeName`/`recvNode` 精确分派 `literal`/`String`/`str` 并保留 `typeof base === "string"` 防御分支，`normalizeSlotTy:11190` 纳入 `"str"|"String"|"literal"`，`Runtime.coerce` 仅放行 `literal → str`（转 `View`）与 `literal → String`（剥 `lit`）、拒绝 `str ↔ String`；`backend/js/gen.ts`：`slotTyCode:1501` 纳入三态、`dynHintArg:5280` 补充三态提示避免 `dyn` 擦除误转 `literal` |
+| **D443**（含双后端对齐与 `mono.ts` 根治） | 根本解决 | `sema/type_subst.ts:1264–1294` 新增唯一中立入口 `blueprintImplTargetKey` / `blueprintContractKey` / `lookupFnBlueprintDecl`（退役 `lookupMethodBlueprintDecl`），自由函数仅用 `unameOfKey(declKeyOfDecl(modKey, fnName))`，方法用 `${traitKey}#${targetKey}.${fnName}` 或 `${targetKey}.${fnName}`，彻底禁止裸名写入与回退；`backend/c99/context.ts`、`backend/c99/emit_stmt.ts:1590,1786`、`backend/lower/mono.ts:2213`、`backend/js/gen.ts:2010,2150` 全部改走该单一入口 |
+| **D446**（含不失败放行与双入口校验） | 根本解决 | `module/package.ts:1320–1325`：`declOwner` 先查 `pkg.moduleByKey.get(mod)`，未命中时仅对 `mod === "<main>"` 回退 `pkg.entry`，既放行无清单单文件 `import std.*` 后本文件类型的固有 `impl`，又保留对外部导出类型（如 `std.cmp.Reverse`）在 `jenny check` 与 `jenny run`（`pkgAnchor`）双入口均报 `E0513` |
+| **D449**（含 `.jni` `jenny_test` 排除与历史断言同步） | 根本解决 | `jenny_cli.ts:729–780`（`--backend=js --all`）：仅枚举 `entryFiles.has(resolve(inp.file)) && inp.fenceKind !== "jenny_test"` 的顶层非泛型有体自由函数；`backend/c99/context.ts` + `backend/c99/emit_stmt.ts:2644`（`all_fns`）：单态化入口与发射侧双防线仅枚举 `modKey === headKey` 且属于入口 `.jn` 的顶层非泛型自由函数，排除所有导入模块与 `.jni` `jenny_test` 辅助函数（`jenny test <file.jni>` 与 `entryOnly: false` 不受影响） |
+
+### 2. 失败关闭（FC-1..FC-7）落点核对表
+
+| 编号 | 防线要求 | 实际代码落点 | 对应测试 / 变异靶标 |
+| :--- | :--- | :--- | :--- |
+| FC-1 | 数组切片仅信构造方下发 `elemDict`，禁止首元素/elemTy 启发式兜底 | `jrt.ts:8284–8288`（`arrayElemDicts`）、`run.ts:67`（`mapArr` 不复用旧 `dicts`） | `D429_1`、`D429_2` + 撤回变异 M1/M2/M3/M4 |
+| FC-2 | 切片所有子视图与 `mut → ro` 降级透传 `dicts` 且维持 `mut` 不可误派 | `jrt.ts:6952`（`demote`）、`jrt.ts:4936`（`allocStack`）、`jrt.ts:9976`（`as_bytes`） | `D429_1`、`D429_3` |
+| FC-3 | `str` / `String` / `literal` 走唯一边界通道，`str ↔ String` 拒绝并抛 `TypeConfusion` | `gen.ts:1501,5280`、`jrt.ts:6018,6472,9535,11190` | `D351_1`、`D351_2`、`D351_3` + 撤回变异 M5 |
+| FC-4 | `recvNode` 保留 `typeof base === "string"` 防御兜底，内建返回表示满足白名单 | `jrt.ts`（`recvNode` + 下节内建普查表） | `D351_2`、`jrt_tests.ts` |
+| FC-5 | 双后端与单态化层共用唯一 `blueprintContractKey` / `lookupFnBlueprintDecl`，严禁裸名注册/回退 | `sema/type_subst.ts:1264–1294`、`c99/context.ts`、`c99/emit_stmt.ts:1590,1786`、`lower/mono.ts:2213`、`js/gen.ts:2010,2150` | `D443_1`、`D443_2` + 撤回变异 M6b |
+| FC-6 | `declOwner` 先查 `moduleByKey`，未命中不失败放行，真实孤儿在 check/run 双入口均报 `E0513` | `module/package.ts:1320–1325` | `D446_1`、`D446_2` + 撤回变异 M7 |
+| FC-7 | `--all` 双后端仅枚举入口非泛型有体自由函数，排除依赖模块与 `.jni` `jenny_test` 辅助函数 | `jenny_cli.ts:729–780`、`c99/context.ts`、`c99/emit_stmt.ts:2644` | `D449_1`、`D449_2`、`D449_3` + 撤回变异 M8 |
+
+### 3. `D351` 内建字符串返回表示普查表（第 0 步核对补充）
+
+已逐一核查 `compiler/runtime/jrt.ts` 中所有声明返回 `str` / `String` / `literal` 的内建方法，均可通过新的严格 `coerce` 白名单，零 `TypeConfusion` 误抛：
+
+| 声明返回类型 | 内建方法与 `jrt.ts` 位置 | 运行时返回表示 | 是否通过严格白名单 |
+| :--- | :--- | :--- | :--- |
+| `str` | `as_str()`（`:6505`）、`trim`/`trim_start`/`trim_end`/`slice`（`:9938–10016`）、`str.default()`（`:9392`）、`FaultCode.name()`（`:10507`）、`variant_name()`（`:10544`） | `View(sb !== null)` | 是（`str` 精确匹配） |
+| `String` | `String.new`/`with_capacity`/`from_str`/`from_utf8`/`from_utf8_lossy`（`:8883–8894`）、`String.default()`（`:9391`）、`clearStr`（`:6573`）、`to_string`/`to_uppercase`/`to_lowercase`/`repeat`/`replace`/`sub_string`/`+`、`message()`/`declared_message()`（`:10514`，经 `litStr` 不带 `lit`）、`format()`（`:10523`） | `StrV`（无 `lit`） | 是（`String` 精确匹配） |
+| `literal` | `get_literal()`/`create_literal()`（`:9898, 9903`）、`literal.default()`（已由 `litStr("")` 修正为 `literal("")`，`:9535`） | `StrV`（`lit: true`） | 是（`literal` 精确匹配且可退化至 `str`/`String`） |
+
+### 4. 按口径变更的既有断言
+
+1. **按 `D449` 口径变更的既有断言（第 0 步核对确认项 3）**：
+   - `compiler/tests/sema/type_identity_tests.ts:118`（`d56_multimod`）：改为断言对 `case.jn` 跑 `--all` 仅执行 `case.jn` 入口函数（`1 项`），同时保留对 `a.jn` 与 `b.jn` 各自独立 `--all` 驱动同名函数 `mk`/`get` 的断言；
+   - `compiler/tests/sema/type_identity_tests.ts:151`（`d66_dep_assoc`）：改为断言对 `case.jn` 跑 `--all` 仅执行入口函数（`1 项`），不再期待驱动依赖包辅助函数。
+2. **按 `D351` 归一化口径调整的单元测试**：
+   - `compiler/tests/runtime/jrt_tests.ts:3073–3091`：原用例拿 `String` 当未归一化不透明类型验证 `(i64, _)`，纳入 `String` 后改用 `MyOpaqueStruct` 测不透明元组，并新增断言 `normalizeSlotTy("tup<i64,String>") === "(i64, String)"`。
+3. **顺手同步基线 `f062e498b` 引入的两处既有测试数硬编码漂移**：
+   - `compiler/tests/c99/p1b_codegen_tests.ts:863–875`：从硬编码 `2` 改为按 `prep.blueprintFiles` 动态统计 `BlueprintTestBlock`/`BlueprintAssert`（基线 `f062e498b` 将 `library/std/mem/mod.jni` 从 1 项扩至 3 项，合计 4 项）；
+   - `compiler/tests/runtime/exec_tests.ts:9502–9505`：从硬编码 `通过 1，未通过 0` 改为正则匹配 `run：N 项，通过 N，未通过 0` 且 `N >= 1`。
+
+### 5. 提交记录
+
+- `e63cc8d5b`：第 0 步设计卡、基线探针（`docs/tests/2026-12-11_std_bugfix_1_step0/`）与新台账 `D450` 登记；
+- `2e5634c3d`：5 项主修复实现、`compiler/tests/c99/std_bugfix_1_tests.ts`（13 项，接入 E49 T17）、`type_identity_tests.ts`/`jrt_tests.ts`/`p1b_codegen_tests.ts` 同步、`docs/ledger/compiler.md` 5 项状态推进至 `待验收`、批次 `fuzz_seeds.json` 写入种子 `331177000`；
+- `77d1aa791`：同步 `exec_tests.ts:9504` 对 `std.mem` 冻结蓝图测试数的断言；
+- `fb8270812`：收紧 `mapArr` 失败关闭、补齐 `to_le_bytes`/`to_be_bytes` 的 `u8` 字典并加强 `D429_1` 撤回靶标；
+- `a84abc62b`：`D429_1` 改用右值 `ConstructExpr` 切片直调锁定 M2 撤回靶标（最终代码态）；
+- 本文档收口提交（仅改任务日志与交接单完成情况汇总）。
+
+### 6. 验证与实测数字（全部基于最终代码提交 `a84abc62b`）
+
+1. **G2 红测基线（实施前）**：
+   - `compiler/tests/c99/std_bugfix_1_tests.ts` 13 项用例在修改编译器前运行：**12 / 13 真实转红**（仅基线既有反例 `D446_2` 通过）。
+2. **新增双后端套件与 5 项原始探针**：
+   - `cd compiler && node tests/c99/std_bugfix_1_tests.ts`：**13 / 13 通过**（`D429_1..3`、`D351_1..3`、`D443_1..2`、`D446_1..2`、`D449_1..3`，均含 `jenny check` 0 诊断前置与 `jrt` ↔ `C99` 1:1 对拍及 0 活块泄漏）；
+   - 5 项原始台账探针 + 2 份 Step 0 探针（`str_lit_dispatch.jn` 5/5 1:1、`slice_sources.jn` 2/2 1:1）全部通过。
+3. **主控提交态门禁（`node tools/orchestrator.ts verify` on `a84abc62b`）**：
+   - **通过（耗时 671.8s，已由主控入账）**；
+   - `preflight`：通过；`impact_scan`：预测外差异 **0**；
+   - `regress`：**50 / 50 通过**（含 E16 规范语料、E20 `exec_tests` 201/201、E23/E24 健全性缺陷 0/0、E37 模块态清洁、E48 18/18、E49 17/17 含 T17、E50 76/76 + GCC）；
+   - `regress --catalog`：**一致**。
+4. **敏感入口交叉校验（`cd compiler && node tools/spec_corpus.ts --cross-check` on `a84abc62b`）**：
+   - `3238 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0`，耗时 121.4 秒。
+5. **新种子 Fuzz 差分（批次号段首号 `331177000`，已登记至 `docs/orchestrator/batches/B-20261211-std-bugfix-1/fuzz_seeds.json`）**：
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 331177000 --show 0`：语料种子 2824、变异体 2090（跳过 910）、参考执行累计 443010 步、变异后不可达语句变多 0、接受 317（干净 228，未验证 89，**健全性缺陷 0（内存）/ 0（类型）**）、拒绝 1773、**审计缺陷 0**。
+6. **补丁指标普查（`python3 docs/tests/patch_census.py`，导出 `a84abc62b` vs `develop`）**：
+   - `develop` 基准：`S=98 F=41 T=5 R=214 W=161 K=32 G=13`；
+   - `a84abc62b` 当前：`S=98 F=41 T=5 R=214 W=161 K=32 G=13`；
+   - **7 项增减全为 0（`ΔS=0, ΔF=0, ΔT=0, ΔR=0, ΔW=0, ΔK=0, ΔG=0`）**。
+7. **撤回变异实测（在 `git archive a84abc62b` 导出副本上逐项执行，8 / 8 检出转红）**：
+   - `M1`（撤回 `gen.ts` `ArrayLitExpr` `elemDict`）：转红（`FAIL D429_1`）；
+   - `M2`（撤回 `gen.ts` `ConstructExpr(ArrayHead)` `elemDict`）：转红（`FAIL D429_1`）；
+   - `M3`（撤回 `gen.ts` `coerce(TypeArray)` `elemDict`）：转红（`FAIL D429_1` / `D429_2` / `D443_2`）；
+   - `M4`（撤回 `gen.ts` `NewExpr(stack)` `elemDict`）：转红（`FAIL D429_3`）；
+   - `M5`（撤回 `jrt.ts` `literal()` `lit: true`）：转红（`FAIL D429_2` / `D429_3` / `D351_1`）；
+   - `M6b`（撤回 `sema/type_subst.ts` 自由函数键改回裸名）：转红（`FAIL D443_1`）；
+   - `M7`（撤回 `module/package.ts` `declOwner` 先查 `moduleByKey`）：转红（`FAIL D446_1` / `D446_2`）；
+   - `M8`（撤回 `jenny_cli.ts` `--all` `entryFiles` 过滤）：转红（`FAIL D449_1` / `D449_3`）。
+
+### 7. 没做 / 交接
+
+- `arena []T` / `arena(mut) []T` 视图缺失元素字典已登记 [`D450`](../../ledger/compiler.md#d450)，不在本单范围，留作后续专项处理；
+- `D448`、`D400`/`D401`、`D350` 均按交接单“不做什么”原样未动；
+- 5 项台账（`D351`、`D429`、`D443`、`D446`、`D449`）状态已推进至 `待验收`，请独立验收线对 5 项复核留出探针、撤回变异与 `regress --full` 并最终收口台账状态。

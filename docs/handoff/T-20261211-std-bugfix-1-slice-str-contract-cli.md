@@ -82,3 +82,23 @@
 - 【D429 兜底不能遮蔽根治，必做变异】arrayElemDicts 保留 elemTy 和首元素 f["0"] 两级兜底。首元素推断是启发式的（比如 [2]str 的字面量元素在运行时带 lit 标志），可能静默错派。需补探针：[2]str（字面量初始化）、[2]String、[2]literal 分别配 impl Tag for []str、[]String，验证走的是构造方下发的 elemDict。撤回变异时逐一去掉 ArrayLitExpr、ConstructExpr ArrayHead、coerce TypeArray 中某一处的 elemDict 下发，确认对应用例转红、没有被兜底掩盖；如果被掩盖，说明兜底遮蔽了根治，要把兜底收窄。
 - 【D449 补探针】补一条入口文件自带同名 .jni，且其 jenny_test 区含 0 参辅助函数的用例，断言 jenny run --all 和 jenny run --backend=c99 --all 都不执行该辅助函数，同时 jenny test <file.jni> 仍能执行它。
 - 【交接单验收命令裁断】交接单验收标准第 1 条的 regress.ts --full --with-cli 中的参数已退役（regress.ts 遇到它直接报错退出），按工具现状改用 node compiler/tools/regress.ts --full。本单改了 jenny_cli.ts 敏感入口，另需跑 spec_corpus.ts --cross-check。fuzz 种子 331177000 按 tools/orchestrator/store.ts 的 schema_version 加 allocations 格式写入批次 fuzz_seeds.json。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261211-std-bugfix-1-slice-str-contract-cli`，最终代码提交 `a84abc62b`）
+- **核心产出**（全部为根本修复，0 临时补丁）：
+  1. **`D429`**（含连带修复 `new stack`/`as_bytes`/`to_le_bytes`/`to_be_bytes`）：数组构造与定型侧统一显式下发 `elemDict`，`arrayElemDicts` 剔除启发式首元素/elemTy 兜底，`mapArr` 失败关闭不复用旧 `dicts`，`demote` 透传字典；`arena []T` 另行登记 [`D450`](../ledger/compiler.md#d450)；
+  2. **`D351`**：`StrV.lit` 区分 `literal`/`String` 并与 `View(str)` 经单一 `slotTyCode → normalizeSlotTy → Runtime.coerce` 通道按规范退化格转换，拒绝 `str ↔ String` 隐式互转，补齐 `dynHintArg` 三态提示与内建字符串返回值白名单普查；
+  3. **`D443`**：在 `sema/type_subst.ts` 建立单一中立入口 `blueprintContractKey` / `lookupFnBlueprintDecl`（退役 `lookupMethodBlueprintDecl`），C99（`context.ts`/`emit_stmt.ts`）、单态化（`lower/mono.ts`）与 JS（`js/gen.ts`）全部对齐唯一身份键，彻底消灭裸名回退与多 Trait 碰撞；
+  4. **`D446`**：`module/package.ts:declOwner` 先查 `pkg.moduleByKey.get(mod)`、未命中仅对 `mod === "<main>"` 回退 `pkg.entry`，放行无清单单文件 `import std.*` 后本文件固有 `impl` 且保留外部类型在 `check`/`run` 双入口报 `E0513`；
+  5. **`D449`**：`jenny_cli.ts`（JS `--all`）与 `c99/context.ts` + `c99/emit_stmt.ts`（C99 `all_fns`）双端收紧为仅枚举入口文件/模块自身顶层非泛型有体自由函数，排除导入依赖与 `.jni` `jenny_test` 辅助函数（保留 `jenny test <file.jni>` 与 `entryOnly: false`）；
+  6. **双后端回归与台账**：新增 [`compiler/tests/c99/std_bugfix_1_tests.ts`](../../compiler/tests/c99/std_bugfix_1_tests.ts)（13 项，接入 E49 T17），同步 `type_identity_tests.ts` 两条 `D449` 历史断言、`jrt_tests.ts` 归一化断言及基线 `f062e498b` 遗留的两处 `std.mem` 测试数漂移断言（`p1b_codegen_tests.ts:869`、`exec_tests.ts:9504`）；[`docs/ledger/compiler.md`](../ledger/compiler.md) 5 项推进至 `待验收`，批次 `fuzz_seeds.json` 写入种子 `331177000`。
+- **提交态实测（`a84abc62b`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（`preflight` 通过、`impact_scan` 预测外 0、`patch_census` 7 项增减全为 0：`S=98 F=41 T=5 R=214 W=161 K=32 G=13`、`regress` **50/50**、`regress --catalog` 一致）；
+  - `cd compiler && node tests/c99/std_bugfix_1_tests.ts`：**13 / 13 通过**；
+  - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3238 条 × 5 遍 + CLI 壳 16 条差异 0**；
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 331177000 --show 0`：变异体 2090、**健全性缺陷 0（内存）/ 0（类型）**、**审计缺陷 0**；
+  - 导出副本撤回变异：**8 / 8 项全部检出转红**（详见任务日志 [`T-20261211-std-bugfix-1-slice-str-contract-cli.md`](../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md)）。
