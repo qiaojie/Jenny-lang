@@ -132,6 +132,8 @@ flowchart TB
 4. **独立复验通过**：`S2.8` 与 `M0.2.3`（第一版 C99 后端）均经独立验收线只读复验通过并落盘报告。
 
 > **出口核对实测（2026-12-09，`develop` `bb6373c6`，Linux `aarch64`，[报告](../tests/2026-12-09_v0_2_exit_check.md)）**：第 1 条——`R01`–`R17` 全入 `ZERO_DEBT_VOLUMES`，`E15` 受控五维全 `0`；`RT-Vol.1`～`04` 均 `v2.2` 已拍板。第 2 条——`regress --full` 50/50（`E16` run 3194/3194、`E14` run 50/50、`E23`/`E24` 健全性缺陷 0/0、`E34` capability 跳过 0、`E16x` 5 遍 + CLI 抽检差异 0），新种子 `fuzz` 20280040 健全性缺陷 0/0、审计缺陷 0。第 3 条——`c99_diff --full --sanitize`（Clang 21.1.8，ASan/UBSan/LSan）760/92/8/0、`G6` 5 档裁剪 5/5；**GCC 15.2.0 未达标**：生成码 `const void **` 传 `void * const *` 编译失败（常驻档 6 项、全量 11 项，基线既有，登记 [`D436`](../ledger/compiler.md#d436)），是否计入本条待用户裁定；Windows `x64`/`i686` 数字为实施方宿主自测，验收宿主无法复现。第 4 条——满足。另 `formal_lags=0`、开放 🔴 Major 0；在用临时措施 `T20`～`T22` 待用户拍板延期。
+>
+> **出口收口补记（2026-12-10）**：GCC [`D436`](../ledger/compiler.md#d436) 已修复并验收（`bfebdb21`，Clang/GCC 双编译器全量消毒器全绿，`E50` 增 GCC 常驻档）；全部 3 项在用临时措施 `T20`～`T22` 已随 `Ref-1a`/`Ref-1b`/`Std-Found-2a` 退役归零；Windows 本机 `regress` 达成 50/50（`1cfe16fe`）；`jenny test` 默认后端已按用户裁定改为 `jrt`（`--backend=js`，显式 `--backend=c99` 走 C99）。用户选定以当前零 `TEMP` 的 `develop` 合入 `master` 并打 `v0.2.0` 标签。
 
 ### 5.2 明确后置到后续版本的非目标
 

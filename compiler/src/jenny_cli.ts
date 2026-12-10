@@ -68,7 +68,7 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     支持 -o <out>、--release、--target-bits=<32|64>、--target=<triple>、--cc=<cc>、
                                     --dump-lower、--emit-c[=<dir>]、--no-line-directives、--rt-audit=alloc、
                                     --gc-audit=stress、--golden-events、--sanitize=<asan,ubsan,lsan>、--cache-dir=<dir>
-  node src/jenny.ts test <file>     运行配对 .jni 蓝图测试（默认 --backend=c99，支持 --backend=js 切回 jrt）；
+  node src/jenny.ts test <file>     运行配对 .jni 蓝图测试（默认 --backend=js 走 jrt，支持 --backend=c99 走原生 C99 编译运行）；
                                     支持与 build 相同的原生编译与审计选项，以及 --json 输出
   node src/jenny.ts run <file>      参考执行（默认 --backend=js；支持 --backend=c99 走原生 C99 编译运行）：先跑 check，有错误即拒绝执行、非零退出；
                                     支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles（透传前置 check）。
@@ -1012,7 +1012,7 @@ function cmdRunC99(
 
 function cmdTest(args: readonly string[]): number {
   const testUsage =
-    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<c99|js>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) { console.error(gcCli.error); console.error(testUsage); return 1; }
   const runCli = parseGcRunCliArgs(args);
@@ -1032,8 +1032,8 @@ function cmdTest(args: readonly string[]): number {
   const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownTestFlags.has(a) && !a.startsWith("-"));
   if (file === undefined) { console.error(testUsage); return 1; }
 
-  // 若显式 --backend=js，透传至既有 jrt 蓝图测试引擎
-  if (c99Cli.backend === "js") {
+  // 默认走 --backend=js（jrt 蓝图测试引擎）；仅显式 --backend=c99 走原生 C99 通道
+  if (c99Cli.backend !== "c99") {
     return cmdRun(args);
   }
 

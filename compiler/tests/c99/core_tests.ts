@@ -821,7 +821,11 @@ export function runC99CoreTests(quiet = false): CoreTestSummary {
       assert.equal(runJs.code, 0, `默认 run(js) 失败：${runJs.stderr}`);
       assert.ok(runJs.stdout.includes("通过 1"));
 
-      // 5. jenny test --backend=c99 与 --backend=js
+      // 5. jenny test 默认走 js（jrt），显式 --backend=c99 与 --backend=js 均通过
+      const testDefault = captureCli(["test", jni]);
+      assert.equal(testDefault.code, 0, `默认 test(js/jrt) 失败：${testDefault.stderr}`);
+      assert.ok(testDefault.stdout.includes("通过 1"), `默认 test 应走 jrt 输出通过数，实得：${testDefault.stdout}`);
+
       const testC99 = captureCli(["test", jni, "--backend=c99", `--cache-dir=${cliCache}`, "--json"]);
       assert.equal(testC99.code, 0, `test --backend=c99 失败：${testC99.stderr}`);
       const parsedTest = JSON.parse(testC99.stdout) as { passed: number; failed: number; auditLiveAllocs: number };
