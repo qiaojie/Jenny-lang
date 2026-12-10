@@ -1,0 +1,70 @@
+# T-20261211-p06v2-p23b-proposals-review：`P-06 v2`（字符串与格式化）与 `P-23b v1`（`iter fn`/`yield` 原位展开）联合独立红队评审
+
+- **来自 / 交给：** agy-design（提案起草与修订）→ `claude-acceptance`（`opus-high`，独立红队评审，非提案作者）
+- **执行模式：** 手动独立评审单（不改现行规范卷、四大真值源生成物、编译器源码或语料；在两份提案文末分别追加独立红队评审附录，并补齐本单末尾“完成情况汇总”）。
+- **分支和起点：** 从当前 `develop` 创建独立 worktree 分支 `T-20261211-p06v2-p23b-proposals-review`，评审完成后本地提交待用户审阅合入。
+- **评审对象（`v0.3` Wave 2B 标准库 `std.fmt`/`std.str`/`std.path`/`std.collections` 两大前置提案）：**
+  1. **[`P-06 v2`（$2\times 2$ 字符串与插值字面量、零拷贝 `StringBuf` 与 `Display`/`pub`-only `Debug`）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)**（在用户 2026-12-09 预确认的三大主轴之上，核验词法/脱糖/借用/Trait 兼容性、附录 A 对账及 `P06-Q1`～`Q5`）；
+  2. **[`P-23b v1`（`iter fn` / `yield` 原位展开、控制流析构与开放范围）](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)**（核验 L0 控制流/析构/视图溯源推演、跨模块 IR 展开、多 `yield` 降级、与 `P-39 v1.2` `P39-2` 协同及 `P23b-Q1`～`Q4`）。
+- **规范变更 SOP 依据：** [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 2 步（独立红队评审，按 **Blocker / Major / Minor** 分级，给出每项待裁定问题独立建议并补列任何遗漏的待裁定项）。
+
+---
+
+## 1. 必读
+
+- 评审对象两份提案：
+  - [`docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（`P-06 v2`）
+  - [`docs/design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（`P-23b v1`）
+- 历史评审与协同提案对照：
+  - [`docs/tests/2026-11-02_stage2_proposals_review.md`](../tests/2026-11-02_stage2_proposals_review.md) §3.7（`P-06 v1` 历史评审）
+  - [`docs/design/archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md`](../design/archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md)（`P-23a` 已归档原件）
+  - [`docs/design/specs/proposal/container_extensibility_and_inline_buf_proposal.md`](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md)（`P-39 v1.2` `P39-2` `into_iterate`）
+  - [`docs/design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（`P-16 v2` `@meta("debug_skip")` 交界）
+- 现行规范与代码只读对照：
+  - [`R01`](../design/specs/reference/01_declarations_expressions_and_control_flow.md) §2/§6.2、[`R02` §3](../design/specs/reference/02_type_system.md)、[`R03` §1.2/§1.5](../design/specs/reference/03_traits_and_generics.md)、[`R04` §1.1/§2.3/§5](../design/specs/reference/04_errors_and_effects.md)、[`R08` §4.4–§4.5](../design/specs/reference/08_ownership_and_borrowing.md)、[`R09` §3–§4](../design/specs/reference/09_views_and_origin.md)、[`R14`](../design/specs/reference/14_grammar_reference.md)–[`R17`](../design/specs/reference/17_builtins_registry.md)、[`RT-Vol.1`](../design/specs/runtime/01_allocator_and_string_rt.md)
+  - `compiler/src/frontend/{lexer,rd_parser,fence_extractor}.ts`、`library/builtin/{scalars,string,marker}.jni`、`compiler/src/verify/decl_check/bounds.ts`、`compiler/src/backend/lower/`、`compiler/src/backend/c99/`
+
+---
+
+## 2. 重点红队攻击面（请逐项挑刺、绝不放水）
+
+### 2.1 `P-06 v2` 重点攻击面
+
+1. **$2 \times 2$ 词法与多行插值边界**：
+   - 多行插值 `` f`...` `` 内如果某个 `{expr}` 表达式自身跨越多行（例如包含换行和内部缩进），闭合反引号缩进剥离算法与词法插值栈如何交互（是先扫描文本/插值切分再只对静态文本行剥缩进，还是先整体剥缩进再切 `{expr}`）？边界是否无歧义？
+   - 嵌套插值如 `f"outer {f"inner {x}"}"`、文本内含 `{{{x}}}`（字面 `{` 紧贴插值 `{x}`）、以及与 `.jni` `fence_extractor.ts` 的兼容性；
+   - `E0119_MULTILINE_STRING_INDENT` 是否与 `R15` 及全部活跃提案完全无撞号。
+2. **`Display.to_string` 与现行内建固有 `.to_string()` 的冲突风险（重要！）**：
+   - 核查 `library/builtin/scalars.jni` 与 `string.jni`：标量与 `String`/`str` 当前是否已有固有方法 `to_string(self) -> String`？若 `Display` trait 也声明默认方法 `fn to_string(self) -> String`（`P06-Q2 = A`），对照 `R03 §1.5` 与 `builtin_sync.ts` 会不会触发同名方法冲突（`E0317`）或解析歧义？如何优雅统一（迁移固有方法入 `impl Display`，还是保留固有优先/去掉 trait 默认 `to_string`）？
+3. **`FmtWrite.write_char` 零堆宣称与 `fmt.write(mut out, f"...")` 识别机制**：
+   - §3.3.1 `FmtWrite.write_char` 代码块内写了 `val s: String = String.from_utf8(tmp[0..n]) catch { return }`，这与下方注释“0 堆分配”不一致——请核查如何用内建零分配 UTF-8 栈切片视图或 `@builtin` 写清；
+   - `fmt.write(mut out, f"...")` 编译期流式下沉：编译器如何识别目标函数（按规范路径 `std.fmt.write` 还是 `@builtin` 标记？用户写 `import std.fmt.write as w; w(mut out, f"...")` 时是否生效？若第 2 参不是字面量而是运行期 `String` 怎样降级？）。
+4. **`StringBuf` 布局、`ptr - 8` 零拷贝冻结与 `Debug` 自动合成**：
+   - 核查 `StringBuf` `into_string` 原地冻结后，多余 `cap - len` 字节对 `libjenny_rt` 释放（`free(data - 8)` 无需知 `cap` 还是分配器需记录真实块大小，对齐 `RT-Vol.1`）与 32/64 位 `is_ascii`/`is_rc` 位域是否完全一致；
+   - 核查 `Debug` 自动合成与 `R03 §1.5 IT-8`、泛型结构体部分实例不可 `Debug`、递归结构体（含 `gc` 环对象调用 `Debug` 会否无限递归栈溢出？）以及 `P-16 v2` `@meta("debug_skip")` 的交互；
+   - 核查 `P06-Q1`～`Q5` 并补充任何遗漏裁定项。
+
+### 2.2 `P-23b v1` 重点攻击面
+
+1. **检查器阶段 vs `backend/lower/` 展开阶段的 L0 健全性脱节风险（最关键！）**：
+   - 提案 §3.4 主张在 `iter fn` 定义处完成静态检查、在 `backend/lower/` 原位展开。请红队严查：
+     - ① 在消费迭代 `into_iterate(own self)` 中，如果 `iter fn` 在 `while` 循环里逐个 `yield own` 槽位元素，或存在 `if`/`else` 多条 `yield` 路径，`ownership_checker` 如何在**不展开调用方 `body`** 的前提下独立证明 `iter fn` 体内没有二次移动或漏析构，同时又在调用方证明 `body` 不会在 `break`/`return` 时漏拆或双拆？
+     - ② 当 `iter fn` 体内多次 `yield` 不同来源的视图（如 `if c { yield a } else { yield b }` 或 `var tmp = ...; yield tmp.as_str()`）时，`YieldOrigin` 并集抽象与局部帧视图逃逸（`E0202`/`E0207`）能否 100% 闭环？
+2. **多 `yield` 站点在 C99 `goto`/状态标签降级下的合法性与 LIFO 析构**：
+   - 在 C99 中，若 `iter fn` 的某个 `yield` 嵌套在带局部变量的 `if`/`while` 块内，用 `goto` 跳转回该 `yield` 之后执行，C99 规则禁止 `goto` 跳过 VLA、且跳入块内会跳过局部变量初始化！如何将 `iter fn` 局部状态提升到展开块顶层（配合标志位或显式作用域槽）以保证 100% 合法严格 C99（`-Werror -Wall -Wextra` + UBSan 0 报警）且严格 LIFO 析构？
+3. **跨模块 IR 原位展开时的 C99 私有符号链接问题（高危！）**：
+   - 提案 §3.4 允许 `pub iter fn` 调用本模块私有辅助函数（如 `HashMap.iterate` 调私有辅助函数）。但在 C99 多模块 `.h` 防火墙模式下（`C99-2b`），本模块私有函数默认发 `static` 内部链接；一旦下游模块在 `lower` 阶段内联展开了 `HashMap.iterate`，下游 TU 调用那个私有辅助函数就会链接失败！请评估两种解法：① 递归内联或将可达私有辅助函数提升为带包前缀的内部符号导出；② 要求 `pub iter fn` 只调用 `pub` / 内建方法（结构体私有字段的直接读写在 C99 struct 布局暴露给下游时是否同样受 `.h` 头文件可见性制约，须一并核实 `C99-2b` 现行策略！）。
+4. **语法、诊断码与 `P39-2` 协同边界**：
+   - 核查 `iter fn` 禁止 `! E`、`iter fn` 内 `return expr` 报 `E0345`、嵌套闭包内禁 `yield`、递归环复用 `E0342` 是否合理；
+   - 核查 `P23b-Q1`～`Q4` 并补充任何遗漏裁定项。
+
+---
+
+## 3. 交付与完成标准
+
+1. 在 [`string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) 文末追加 **`## 附录 B：独立红队评审报告（claude-acceptance，2026-12-11）`**（因已有附录 A），在 [`iter_fn_yield_inlining_and_opening_proposal.md`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) 文末追加 **`## 附录 A：独立红队评审报告（claude-acceptance，2026-12-11）`**，均包含：
+   - 总体结论（可直接拍板 / 需修订后再拍板 / 退回）；
+   - 按 **Blocker / Major / Minor** 分级的逐条发现（附具体反例或现行规范/源码位置证据）；
+   - 对各自待裁定项（`P06-Q1`～`Q5`、`P23b-Q1`～`Q4`）的逐项独立建议及任何新增待裁定项；
+2. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料；
+3. 运行 `node compiler/tools/docs_audit.ts` 退出码 `0`；补齐本单末尾“完成情况汇总”。
