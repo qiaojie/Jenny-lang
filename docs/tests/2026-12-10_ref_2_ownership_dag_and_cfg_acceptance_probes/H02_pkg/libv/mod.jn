@@ -1,0 +1,21 @@
+module libv
+pub type V = []i64
+pub type MB = mut []u8
+pub type S = String
+pub struct Node { pub x: i64 }
+pub type AR = arena Node
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub struct Holder { pub s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+pub fn first(v: V) -> V { return v }
+pub fn lib_esc() -> V {
+  val v: Vec<i64> = Vec.new()
+  return v.as_slice()
+}

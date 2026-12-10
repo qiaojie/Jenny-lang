@@ -1,0 +1,65 @@
+// case: H01
+// expect: -
+// mode: check
+type V = []i64
+type MB = mut []u8
+type AR = arena Node
+type S = String
+struct Node { x: i64 }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn esc() -> V {
+  val v: Vec<i64> = Vec.new()
+  return v.as_slice()
+}
+fn lock() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  val b: MB = v.as_mut_slice()
+  val b2: MB = b
+  b[0] = 9
+  return b2[0]
+}
+fn arena_get(p: AR) -> i64 ! ArenaError {
+  val g = p.get()?
+  return g.x
+}
+fn narrow(o: S?) -> i64 {
+  if o is some(s) { return s.len() }
+  return 0
+}
+fn loopy() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  val s: V = v.as_slice()
+  while i < 3 {
+    v.push(i)
+    i = i + 1
+  }
+  return s.len()
+}
+fn uao() -> i64 {
+  val a: S = String.from_str("x")
+  val b: S = own a
+  return a.len() + b.len()
+}
+fn gt_esc() -> i64 {
+  var buf: S = String.from_str("hello")
+  val v: str = via_gt(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+fn two(mut a: S, mut b: S) -> i64 { return a.len() + b.len() }
+fn alias_call() -> i64 {
+  var x: S = String.from_str("q")
+  return two(mut x, mut x)
+}
+fn main() -> i64 { return 0 }

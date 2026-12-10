@@ -15,7 +15,6 @@
 // 登记键是“相对 src 的路径#变量名”；`vars` 里的名字与扫描键一致。复位后的初值必须与声明处的初值完全相同。
 // ============================================================================
 
-import { resetBorrowCfgState } from "./verify/borrow_cfg/build.ts";
 import { resetBoundsProverState } from "./verify/bounds_prover.ts";
 import { resetSkipAuditState } from "./verify/skip_audit.ts";
 import { resetTypeNamesState } from "./sema/type_names.ts";
@@ -44,14 +43,6 @@ export const STATE_REGISTRY: readonly StateRegistration[] = [
   { file: "verify/skip_audit.ts", vars: ["events", "probeDepth"], kind: "reset", resetName: "resetSkipAuditState", reset: resetSkipAuditState, reason: "" },
   { file: "verify/bounds_prover.ts", vars: ["SEQ"], kind: "reset", resetName: "resetBoundsProverState", reset: resetBoundsProverState, reason: "" },
   { file: "sema/type_names.ts", vars: ["activeNames"], kind: "reset", resetName: "resetTypeNamesState", reset: resetTypeNamesState, reason: "" },
-  {
-    file: "verify/borrow_cfg/build.ts",
-    vars: ["opaquePaths", "chainRefs", "enumNames", "selfAlias", "typeAliases", "declIdx", "narrowSeq"],
-    kind: "reset",
-    resetName: "resetBorrowCfgState",
-    reset: resetBorrowCfgState,
-    reason: "",
-  },
   { file: "frontend/rd_parser.ts", vars: ["defaultRegistry"], kind: "reset", resetName: "resetParserRegistry", reset: resetParserRegistry, reason: "" },
   { file: "core/ast.ts", vars: ["stampJournal"], kind: "reset", resetName: "resetStampJournalState", reset: resetStampJournalState, reason: "" },
   { file: "core/lower.ts", vars: ["memo"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },

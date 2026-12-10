@@ -1,0 +1,44 @@
+// case: H02（维度 2 成员导入 + 维度 3 模块限定）
+// expect: -
+// mode: check
+module case
+import libv
+import libv.{V, MB, S, Holder, via_gt, first}
+fn m_esc() -> V {
+  val v: Vec<i64> = Vec.new()
+  return first(v.as_slice())
+}
+fn q_esc() -> libv.V {
+  val v: Vec<i64> = Vec.new()
+  return libv.first(v.as_slice())
+}
+fn m_lock() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  val b: MB = v.as_mut_slice()
+  val b2: libv.MB = b
+  b[0] = 9
+  return b2[0]
+}
+fn m_uao() -> i64 {
+  val a: S = String.from_str("x")
+  val b: libv.S = own a
+  return a.len() + b.len()
+}
+fn m_gt() -> i64 {
+  var buf: S = String.from_str("hello")
+  val v: str = via_gt(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+fn q_gt() -> i64 {
+  var buf: libv.S = String.from_str("hello")
+  val v: str = libv.via_gt(libv.Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+fn q_arena(p: libv.AR) -> i64 ! ArenaError {
+  val g = p.get()?
+  return g.x
+}
+fn main() -> i64 { return 0 }
