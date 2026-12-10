@@ -11,6 +11,18 @@
       "task_id": "T-20261210-std-found-2a-generics-invariant",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-10T07:38:00Z"
+    },
+    {
+      "seed": 855662001,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:02.595Z"
+    },
+    {
+      "seed": 855662002,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:16.262Z"
     }
   ]
 }
