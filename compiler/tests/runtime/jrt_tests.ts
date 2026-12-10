@@ -1981,7 +1981,7 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
       assert.ok(
         !imp.includes("verify/safe_attr") &&
           !imp.includes("verify/arena") &&
-          !imp.includes("verify/ownership_checker") &&
+          !imp.includes("verify/ownership") &&
           !imp.includes("verify/borrow_cfg") &&
           !imp.includes("verify/gc/gc_runtime_guard"),
         `${rel} 禁止导入检查器内部模块或已退役的 T15 守卫：${imp}`,
@@ -8670,6 +8670,227 @@ test("D372（M1b 靶标）：gcEnterMethodGuard 三处 take→Reserve 分支（v
   rt.exit(S);
   rt.endGcDomain();
   assert.deepEqual(rt.leaks(0), [], "D372 gcEnterMethodGuard 三分支单测应 0 泄漏");
+});
+
+test("D387：decl preserveExcl=true 退出作用域保活独占标签，preserveExcl=false 正常释放，abortReturnOnFault 精确清理零泄漏", () => {
+  const rt = new Runtime(100_000, { gcAuditMode: "off" });
+  rt.beginGcDomain();
+  rt.enter();
+  const vCell = rt.decl("v", rt.vec("i64", S), true, S);
+  const vLoc = rt.place(vCell, S);
+  rt.push(vLoc, rt.int(10n, "i64"), S);
+  rt.push(vLoc, rt.int(20n, "i64"), S);
+
+  // 1) preserveExcl=true（模拟 ensures 的 result 观察槽）：退出 ensures 作用域不释放返回切片标签
+  const sl = rt.asSlice(vLoc, S, true);
+  rt.enter();
+  rt.decl("result", sl, false, S, null, true);
+  rt.exit(S);
+  assert.equal(rt.leakedExclusiveTags(0), 1, "preserveExcl=true 退出作用域后返回切片标签须仍存活");
+  // 标签仍有效，可经该切片写入，且直接经原 Vec 写入仍触发 EXCLUSIVE_VIOLATION
+  rt.lwrite(rt.index(sl, rt.int(0n, "isize"), S), rt.int(99n, "i64"), S);
+  assert.throws(
+    () => rt.push(vLoc, rt.int(30n, "i64"), S),
+    (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+    "返回切片活跃期间写入宿主须仍触发 EXCLUSIVE_VIOLATION",
+  );
+
+  // 2) preserveExcl=false（默认，模拟普通借用/接收槽）：退出作用域后精确释放标签
+  rt.enter();
+  rt.decl("ms", sl, false, S);
+  rt.exit(S);
+  assert.equal(rt.leakedExclusiveTags(0), 0, "preserveExcl=false 退出作用域后标签须精确释放");
+  rt.push(vLoc, rt.int(30n, "i64"), S);
+
+  // 3) ensures 失败走 abortReturnOnFault：标签零残留
+  const sl2 = rt.asSlice(vLoc, S, true);
+  assert.throws(
+    () => rt.abortReturnOnFault(new Fault("CONTRACT_VIOLATION", "ensures 不成立", S), sl2, false, null, null, -1, S),
+    (e: unknown) => e instanceof Fault && e.fault === "CONTRACT_VIOLATION",
+  );
+  assert.equal(rt.leakedExclusiveTags(0), 0, "abortReturnOnFault 后须 0 独占标签泄漏");
+
+  rt.exit(S);
+  rt.endGcDomain();
+  assert.deepEqual(rt.leaks(0), [], "D387 单测退出后须 0 资源泄漏");
+});
+
+test("D396 arena_elide：经类型别名写 mut self 与 drop 钩子不得被错误消除 Arena 检查（FC-19）", () => {
+  const checkElideCounts = (src: string, file: string) => {
+    const p = parseSource(src, file);
+    assert.deepEqual(p.parseErrors, [], p.parseErrors.join("; "));
+    const res = generateJs(p.inputs, null, { elideArenaChecks: true });
+    return res.arenaStats;
+  };
+
+  // 1) 经多级别名写 fn drop 钩子在借用区间内必须阻断第 ② 类消除（直接锁死 M5 撤回变异）
+  const aliasDropStats = checkElideCounts(
+    `
+struct Leaf { kind: i64, opt: i64? }
+struct HookWriter { target: arena(mut) Leaf, flag: i64 }
+type HookWriterA1 = HookWriter
+type HookWriterA2 = HookWriterA1
+impl HookWriterA2 {
+  fn drop(own self) -> void {
+    @safe("别名钩子写")
+    self.target.opt = null
+  }
+}
+fn c1(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val _hw = HookWriter { target: q, flag: 1 }
+  return g.kind
+}
+fn c2(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val fl: i64 = HookWriter { target: q, flag: 2 }.flag
+  return g.kind + fl
+}
+`,
+    "d396_alias_drop_elide.jn",
+  );
+  assert.equal(aliasDropStats.elidedBorrowEntries, 0, `经别名写用户 drop 钩子的区间不得消除第 ② 类：${JSON.stringify(aliasDropStats)}`);
+
+  // 2) 经别名写 mut self 方法：不得被误判为无副作用只读调用（且运行期结果与关闭消除一致）
+  const mutAliasSrc = `
+struct Leaf { pub kind: i64 }
+type LeafAlias = Leaf
+impl LeafAlias {
+  fn bump(mut self) -> void { self.kind = self.kind + 1 }
+}
+fn alias_mut_self_ok() -> i64 ! ArenaError {
+  var a = BumpArena.new(4096)
+  val p: arena(mut) Leaf = new arena(a) Leaf { kind: 10 }
+  val g = p.get_mut()?
+  g.bump()
+  return g.kind
+}
+`;
+  const mutAliasStats = checkElideCounts(mutAliasSrc, "d396_alias_mut_elide.jn");
+  assert.equal(mutAliasStats.elidedBorrowEntries, 0, `经别名写 mut self 方法调用不得消除第 ② 类：${JSON.stringify(mutAliasStats)}`);
+  const pMut = parseSource(mutAliasSrc, "d396_alias_mut_elide.jn");
+  assert.deepEqual(pMut.parseErrors, [], pMut.parseErrors.join("; "));
+  const modOff = load(pMut.inputs, 1_000_000, null, {}, { elideArenaChecks: false });
+  const modOn = load(pMut.inputs, 1_000_000, null, {}, { elideArenaChecks: true });
+  const rOff = runOne(modOff, "alias_mut_self_ok", () => modOff.fns["alias_mut_self_ok"]!());
+  const rOn = runOne(modOn, "alias_mut_self_ok", () => modOn.fns["alias_mut_self_ok"]!());
+  assert.equal(rOff.kind, "pass", `关闭消除应通过：${JSON.stringify(rOff)}`);
+  assert.equal(rOn.kind, "pass", `开启消除应通过：${JSON.stringify(rOn)}`);
+});
+
+test("Std-Found-2b（P-42 v1.1）：jrt IEEE 754 单舍入 mul_add / round_ties_even、多字/位反转/overflowing 原语与 FC-7 TypeConfusion", () => {
+  const rt = new Runtime();
+  const f64Bits = (v: number): bigint => {
+    const b = new ArrayBuffer(8);
+    new DataView(b).setFloat64(0, v, true);
+    return new DataView(b).getBigUint64(0, true);
+  };
+  const f32Bits = (v: number): number => {
+    const b = new ArrayBuffer(4);
+    new DataView(b).setFloat32(0, v, true);
+    return new DataView(b).getUint32(0, true);
+  };
+  const callF64 = (a: number, m: string, args: number[]): number => {
+    const res = rt.call(a, m, args, S, "f64");
+    assert.equal(typeof res, "number");
+    return res as number;
+  };
+  const callF32 = (a: number, m: string, args: number[]): number => {
+    const res = rt.call(Math.fround(a), m, args.map((x) => Math.fround(x)), S, "f32");
+    assert.equal(typeof res, "number");
+    return res as number;
+  };
+  const pairInt = (v: unknown): [bigint, bigint] => {
+    const p0 = rt.field(v as Rec, "p0", S) as { v: bigint };
+    const p1 = rt.field(v as Rec, "p1", S) as { v: bigint };
+    return [p0.v, p1.v];
+  };
+  const pairIntBool = (v: unknown): [bigint, boolean] => {
+    const p0 = rt.field(v as Rec, "p0", S) as { v: bigint };
+    const p1 = rt.field(v as Rec, "p1", S) as boolean;
+    return [p0.v, p1];
+  };
+
+  // 1) f64 / f32 mul_add 单舍入探针（彻底区分 (a*b)+c 双舍入）
+  const eps64 = 2 ** -52;
+  const fma64 = callF64(1 + eps64, "mul_add", [1 - eps64, -1.0]);
+  assert.equal(f64Bits(fma64), f64Bits(-(2 ** -104)), "f64 (1+eps).mul_add(1-eps, -1) 必须得精确 -2^-104");
+  const fma64Cancel = callF64(Number.MAX_VALUE, "mul_add", [2.0, -Number.MAX_VALUE]);
+  assert.equal(f64Bits(fma64Cancel), f64Bits(Number.MAX_VALUE), "f64 MAX.mul_add(2, -MAX) 不得中间溢出成 Inf");
+  // 零符号律
+  assert.equal(f64Bits(callF64(-0.0, "mul_add", [0.0, -0.0])), 0x8000_0000_0000_0000n, "(-0)*0 + (-0) = -0");
+  assert.equal(f64Bits(callF64(0.0, "mul_add", [0.0, -0.0])), 0n, "(+0)*(+0) + (-0) = +0");
+  assert.equal(f64Bits(callF64(-0.0, "mul_add", [-0.0, -0.0])), 0n, "(-0)*(-0) + (-0) = +0");
+  assert.equal(f64Bits(callF64(1e-308, "mul_add", [-1e-308, 0.0])), 0x8000_0000_0000_0000n, "负乘积下溢 + 0 = -0");
+  assert.ok(Number.isNaN(callF64(0.0, "mul_add", [Infinity, 1.0])), "0 * Inf + 1 = NaN");
+  assert.ok(Number.isNaN(callF64(Infinity, "mul_add", [1.0, -Infinity])), "Inf * 1 + (-Inf) = NaN");
+  assert.equal(callF64(Infinity, "mul_add", [2.0, -1.0]), Infinity);
+
+  const eps32 = 2 ** -23;
+  const fma32 = callF32(1 + eps32, "mul_add", [1 - eps32, -1.0]);
+  assert.equal(f32Bits(fma32), f32Bits(-(2 ** -46)), "f32 (1+eps32).mul_add(1-eps32, -1) 必须得精确 -2^-46");
+  const f32Max = Math.fround(3.4028234663852886e38);
+  assert.equal(f32Bits(callF32(f32Max, "mul_add", [2.0, -f32Max])), f32Bits(f32Max), "f32 MAX.mul_add(2, -MAX) 不得溢出");
+
+  // 2) f64 / f32 round_ties_even（银行家舍入 + -0.0 保留）
+  assert.equal(callF64(2.5, "round_ties_even", []), 2.0);
+  assert.equal(callF64(3.5, "round_ties_even", []), 4.0);
+  assert.equal(callF64(-2.5, "round_ties_even", []), -2.0);
+  assert.equal(callF64(-3.5, "round_ties_even", []), -4.0);
+  assert.equal(f64Bits(callF64(0.5, "round_ties_even", [])), 0n);
+  assert.equal(f64Bits(callF64(-0.5, "round_ties_even", [])), 0x8000_0000_0000_0000n);
+  assert.equal(f64Bits(callF64(-0.4, "round_ties_even", [])), 0x8000_0000_0000_0000n);
+  assert.equal(callF64(0.5 - 2 ** -54, "round_ties_even", []), 0.0);
+  assert.equal(callF64(Infinity, "round_ties_even", []), Infinity);
+  assert.ok(Number.isNaN(callF64(NaN, "round_ties_even", [])));
+  assert.equal(callF32(2.5, "round_ties_even", []), 2.0);
+  assert.equal(callF32(3.5, "round_ties_even", []), 4.0);
+  assert.equal(f32Bits(callF32(-0.5, "round_ties_even", [])), 0x8000_0000);
+
+  // 3) 整数多字原语 / reverse_bits / overflowing_* + (low, high) 序（P42-Q1=A）
+  const [wmLo, wmHi] = pairInt(rt.call(rt.int(0xFFFF_FFFF_FFFF_FFFFn, "u64"), "widening_mul", [rt.int(0xFFFF_FFFF_FFFF_FFFFn, "u64")], S));
+  assert.equal(wmLo, 1n, "widening_mul p0 应为 low=1");
+  assert.equal(wmHi, 0xFFFF_FFFF_FFFF_FFFEn, "widening_mul p1 应为 high=MAX-1");
+
+  const [caVal, caFlag] = pairIntBool(rt.call(rt.int(255n, "u8"), "carrying_add", [rt.int(255n, "u8"), true], S));
+  assert.equal(caVal, 255n);
+  assert.equal(caFlag, true);
+
+  const [bsVal, bsFlag] = pairIntBool(rt.call(rt.int(0n, "u8"), "borrowing_sub", [rt.int(0n, "u8"), true], S));
+  assert.equal(bsVal, 255n);
+  assert.equal(bsFlag, true);
+
+  const rb8 = rt.call(rt.int(0b1011_0001n, "u8"), "reverse_bits", [], S) as { v: bigint };
+  assert.equal(rb8.v, 0b1000_1101n);
+  const rbI8 = rt.call(rt.int(-128n, "i8"), "reverse_bits", [], S) as { v: bigint };
+  assert.equal(rbI8.v, 1n);
+
+  const [oaVal, oaFlag] = pairIntBool(rt.call(rt.int(-128n, "i8"), "overflowing_abs", [], S));
+  assert.equal(oaVal, -128n);
+  assert.equal(oaFlag, true);
+
+  const [onVal, onFlag] = pairIntBool(rt.call(rt.int(1n, "u8"), "overflowing_neg", [], S));
+  assert.equal(onVal, 255n);
+  assert.equal(onFlag, true);
+  const [onZVal, onZFlag] = pairIntBool(rt.call(rt.int(0n, "u8"), "overflowing_neg", [], S));
+  assert.equal(onZVal, 0n);
+  assert.equal(onZFlag, false);
+
+  const [osVal, osFlag] = pairIntBool(rt.call(rt.int(-128n, "i8"), "overflowing_shr", [rt.int(9n, "u32")], S));
+  assert.equal(osVal, -64n);
+  assert.equal(osFlag, true);
+
+  // 4) FC-7 失败关闭：异构接收者/非布尔进位/跨族实参必须抛 TypeConfusion
+  const expectTypeConfusion = (fn: () => void, label: string) => {
+    assert.throws(fn, (e: unknown) => e instanceof TypeConfusion, label);
+  };
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "widening_mul", [rt.int(2n, "i64")], S), "有符号 widening_mul");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "carrying_add", [rt.int(2n, "i64"), false], S), "有符号 carrying_add");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "borrowing_sub", [rt.int(2n, "i64"), false], S), "有符号 borrowing_sub");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "overflowing_abs", [], S), "无符号 overflowing_abs");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "carrying_add", [rt.int(2n, "u64"), rt.int(1n, "u64")], S), "非 bool carry");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "widening_mul", [true], S), "非整数 widening_mul");
+  expectTypeConfusion(() => rt.call(1.0, "mul_add", [rt.int(2n, "i64"), 3.0], S, "f64"), "非浮点 mul_add");
 });
 
 console.log(`\n${passed} passed`);

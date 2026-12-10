@@ -1,0 +1,13 @@
+// case: E0345-N437
+// spec: R03 §3.5（台账 D347 / D122 / 切片 C-3 返工第 1 项，c14 形态）：调用方自身有同名类型形参 T 时，体内 `wrap(null) == wrap(null)` 两侧被调 T 均无来源，严禁自绑定为调用方 T 误报 E0339，须按未定形参报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn wrap<T>(x: T?) -> T? {
+  return x
+}
+
+fn bad_same_tp_both<T>(a: T) -> bool {
+  return wrap(null) == wrap(null)
+}

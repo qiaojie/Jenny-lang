@@ -1,0 +1,5 @@
+import pk.m1
+fn q1(r: m1.R) -> i64 { match r { m1.R { a, b } -> { return a * 10 + b } } }
+fn main() -> void {
+  assert(q1(m1.R { a: 3, b: 4 }) == 34)
+}

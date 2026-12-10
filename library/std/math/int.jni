@@ -1,0 +1,540 @@
+# `std.math.int` —— 整数算术、欧几里得除余、数论与 2 的幂次（`Pure` 零能力域）
+
+`std.math.int` 提供与内存域正交的纯整数计算原语（效果集 $\varepsilon = \emptyset$，严格满足 `--gc-policy=forbid`），覆盖有符号安全绝对值与夹逼、四象限无假溢出欧几里得除余、无符号/有符号最大公约数与受检最小公倍数、无溢出向下取整中点、受检整数幂与底 2 整数对数，以及兼容 32/64 位 `isize` 的 2 的幂次原语。
+
+## 契约与语义约定
+
+1. **基础与安全绝对值**：
+   - `abs_i64(x)`：前置契约 `requires x > i64.MIN`，返回 $|x| \ge 0$。
+   - `checked_abs_i64(x)`：当 `x == i64.MIN` 时因 $+2^{63}$ 超出 `i64` 表示范围返回 `null`，其余所有输入返回非负绝对值 $|x|$。
+   - `min_i64(a, b)` / `max_i64(a, b)`：返回 `a` 与 `b` 中的较小值 / 较大值。
+   - `clamp_i64(x, lo, hi)`：前置契约 `requires lo <= hi`，将 `x` 夹逼至闭区间 `[lo, hi]`（`x < lo` 返回 `lo`，`x > hi` 返回 `hi`，否则返回 `x`）。
+2. **欧几里得除余（对齐 Rust `div_euclid` / `rem_euclid`）**：
+   - 对任意整数 $a$ 与非零除数 $b \ne 0$，唯一确定商 $q$ 与余数 $r$，满足 $a = q \cdot b + r$ 且 $0 \le r < |b|$（余数恒非负，区别于向零截断的 `/`、`%` 在 $a < 0$ 时产生负余数）。
+   - `div_euclid_i64(a, b)`（`requires b != 0`）：返回欧几里得商 $q$。唯一合法溢出情形为 `a == i64.MIN && b == -1`（真实数学商 $+2^{63}$ 超出 `i64.MAX`），此时触发 `INTEGER_OVERFLOW` 运行期故障；其余全部边界组合（含 `b == i64.MIN` 与 `a < 0`，例如 `div_euclid_i64(-7, i64.MIN) == 1`、`div_euclid_i64(i64.MIN, i64.MIN) == 1`、`div_euclid_i64(i64.MAX, i64.MIN) == 0`、`div_euclid_i64(i64.MIN, 3) == -3074457345618258603`）均不得因内部误算 `-b` 或中间算术越界而假溢出。
+   - `rem_euclid_i64(a, b)`（`requires b != 0`，`ensures result >= 0`）：返回非负欧几里得余数 $r \in [0, |b|)$。**特别注意**：`rem_euclid_i64(i64.MIN, -1)` 数学余数恒为 `0`（严禁因直接计算 `i64.MIN % -1` 或 `-b` 触发溢出故障）；当 `b == i64.MIN` 且 `a < 0` 时，应无溢出返回 $a + |b| = a + 2^{63} \in [0, 2^{63} - 1]$（例如 `rem_euclid_i64(-7, i64.MIN) == i64.MAX - 6`、`rem_euclid_i64(-1, i64.MIN) == i64.MAX`、`rem_euclid_i64(i64.MIN, i64.MIN) == 0`）。
+   - `div_euclid_isize(a, b)` / `rem_euclid_isize(a, b)`：语义与 `i64` 版完全一致，按平台字长 `isize.MIN` / `isize.MAX` 适配 32 位与 64 位目标（`rem_euclid_isize(isize.MIN, -1) == 0`，且 `b == isize.MIN` 零假溢出）。
+3. **数论与无溢出下整中点**：
+   - `gcd_u64(a, b)`：计算无符号最大公约数；约定 `gcd_u64(0, 0) == 0`、`gcd_u64(x, 0) == x`、`gcd_u64(0, y) == y`。
+   - `gcd_i64(a, b)`：基于无符号绝对值 $|a|$、$|b|$ 计算最大公约数并返回 `u64`，安全覆盖 `i64.MIN`（例如 `gcd_i64(i64.MIN, 0) == 2^63`、`gcd_i64(i64.MIN, i64.MIN) == 2^63`、`gcd_i64(0, 0) == 0`）。
+   - `lcm_u64(a, b)`：当 `a == 0 || b == 0` 时返回 `0`；其余情况按 $(a / \gcd(a, b)) \times b$ 先除后乘并受检计算，避免中间假溢出（如 `lcm_u64(u64.MAX, u64.MAX) == u64.MAX`），最终结果超出 `u64.MAX` 时返回 `null`。
+   - `midpoint_i64(a, b)` / `midpoint_isize(a, b)`：无溢出向下取整中点 $\lfloor (a + b) / 2 \rfloor$（满足交换律 `midpoint(a, b) == midpoint(b, a)`，对齐 Rust `i64::midpoint`）：例如 `midpoint_i64(1, 2) == 1`、`midpoint_i64(-1, 0) == -1`、`midpoint_i64(-3, -2) == -3`、`midpoint_i64(i64.MAX, i64.MAX) == i64.MAX`、`midpoint_i64(i64.MIN, i64.MIN) == i64.MIN`、`midpoint_i64(i64.MIN, i64.MAX) == -1`。
+4. **整数受检幂与底 2 对数**：
+   - `checked_pow_i64(base, exp)`（`requires exp >= 0`）：计算受检整数幂 $\text{base}^{\text{exp}}$，结果落在 `i64` 范围内时返回精确值，溢出返回 `null`。约定 `exp == 0` 恒返 `1`（含 `base == 0`、`base == i64.MIN`）；`exp == 1` 恒返 `base`；对大指数（如 `base` 为 `0` / `1` / `-1` 配大 `exp`）应以对数步数收敛。须精确支持 `checked_pow_i64(-2, 63) == i64.MIN`、`checked_pow_i64(-2097152, 3) == i64.MIN` 等合法极值，严禁因快速幂末轮在指数已处理完毕后多余平方导致假溢出误返 `null`。
+   - `checked_pow_u64(base, exp)`（`requires exp >= 0`）：无符号受检整数幂，溢出返回 `null`；`exp == 0` 恒返 `1`；同样严禁快速幂末轮多余平方误判溢出（如 `checked_pow_u64(3, 40) == 12157665459056928801` 合法，而 `checked_pow_u64(3, 41) == null`）。
+   - `ilog2_u64(n)`（`requires n > 0`，`ensures 0 <= result && result < 64`）：返回 $\lfloor \log_2(n) \rfloor$（`ilog2_u64(1) == 0`、`ilog2_u64(u64.MAX) == 63`）。
+5. **2 的幂次（兼容 32/64 位 `isize.BITS`）**：
+   - `is_power_of_two(n)`：仅当 `n > 0` 且存在整数 $k \ge 0$ 使 $n = 2^k$ 时返回 `true`；对 `n <= 0`（含 `0`、`-1`、`isize.MIN`）恒返 `false` 且不溢出。
+   - `next_power_of_two(n)`：当 `n <= 0`（含 `0`、`-1`、`isize.MIN`）时返回 `1`；当 $1 \le n \le 2^{\text{isize.BITS} - 2}$ 时返回不小于 `n` 的最小 2 的幂（64 位最大合法值为 $2^{62}$，32 位为 $2^{30}$）；当 `n` 超过有符号最大 2 的幂 `1 << (isize.BITS - 2)` 时返回 `null`。
+
+```jenny_decl
+module std.math.int
+
+pub fn abs_i64(x: i64) -> i64
+  requires x > i64.MIN
+  ensures result >= 0
+
+pub fn checked_abs_i64(x: i64) -> i64?
+  ensures (x == i64.MIN && result == null) || (x > i64.MIN && result != null)
+
+pub fn min_i64(a: i64, b: i64) -> i64
+  ensures result <= a && result <= b && (result == a || result == b)
+
+pub fn max_i64(a: i64, b: i64) -> i64
+  ensures result >= a && result >= b && (result == a || result == b)
+
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64
+  requires lo <= hi
+  ensures result >= lo && result <= hi
+
+pub fn div_euclid_i64(a: i64, b: i64) -> i64
+  requires b != 0
+
+pub fn rem_euclid_i64(a: i64, b: i64) -> i64
+  requires b != 0
+  ensures result >= 0 && result.as<u64>() < b.unsigned_abs()
+
+pub fn div_euclid_isize(a: isize, b: isize) -> isize
+  requires b != 0
+
+pub fn rem_euclid_isize(a: isize, b: isize) -> isize
+  requires b != 0
+  ensures result >= 0 && result.as<usize>() < b.unsigned_abs()
+
+pub fn gcd_u64(a: u64, b: u64) -> u64
+  ensures (a == 0 && b == 0 && result == 0) || ((a != 0 || b != 0) && result > 0 && a % result == 0 && b % result == 0)
+
+pub fn gcd_i64(a: i64, b: i64) -> u64
+  ensures (a == 0 && b == 0 && result == 0) || ((a != 0 || b != 0) && result > 0 && a.unsigned_abs() % result == 0 && b.unsigned_abs() % result == 0)
+
+pub fn lcm_u64(a: u64, b: u64) -> u64?
+  ensures (a != 0 && b != 0) || result == 0
+
+pub fn midpoint_i64(a: i64, b: i64) -> i64
+  ensures (a <= b && a <= result && result <= b) || (b <= a && b <= result && result <= a)
+
+pub fn midpoint_isize(a: isize, b: isize) -> isize
+  ensures (a <= b && a <= result && result <= b) || (b <= a && b <= result && result <= a)
+
+pub fn checked_pow_i64(base: i64, exp: isize) -> i64?
+  requires exp >= 0
+
+pub fn checked_pow_u64(base: u64, exp: isize) -> u64?
+  requires exp >= 0
+
+pub fn ilog2_u64(n: u64) -> isize
+  requires n > 0
+  ensures 0 <= result && result < 64
+
+pub fn is_power_of_two(n: isize) -> bool
+  ensures !result || n > 0
+
+pub fn next_power_of_two(n: isize) -> isize?
+  ensures n > 0 || result == 1
+```
+
+```jenny_test
+fn check_euclid_i64(a: i64, b: i64, want_q: i64, want_r: i64) -> void {
+  val q: i64 = div_euclid_i64(a, b)
+  val r: i64 = rem_euclid_i64(a, b)
+  assert(q == want_q)
+  assert(r == want_r)
+  assert(r >= 0 && r.as<u64>() < b.unsigned_abs())
+  assert(q.wrapping_mul(b).wrapping_add(r) == a)
+}
+
+fn check_euclid_exact_i64(a: i64, b: i64, want_q: i64, want_r: i64) -> void {
+  check_euclid_i64(a, b, want_q, want_r)
+  val q: i64 = div_euclid_i64(a, b)
+  val r: i64 = rem_euclid_i64(a, b)
+  assert(q * b + r == a)
+}
+
+fn check_euclid_isize(a: isize, b: isize, want_q: isize, want_r: isize) -> void {
+  val q: isize = div_euclid_isize(a, b)
+  val r: isize = rem_euclid_isize(a, b)
+  assert(q == want_q)
+  assert(r == want_r)
+  assert(r >= 0 && r.as<usize>() < b.unsigned_abs())
+  assert(q.wrapping_mul(b).wrapping_add(r) == a)
+}
+
+fn check_euclid_exact_isize(a: isize, b: isize, want_q: isize, want_r: isize) -> void {
+  check_euclid_isize(a, b, want_q, want_r)
+  val q: isize = div_euclid_isize(a, b)
+  val r: isize = rem_euclid_isize(a, b)
+  assert(q * b + r == a)
+}
+
+abs_i64(-42) => 42
+checked_abs_i64(i64.MIN) => null
+min_i64(3, 9) => 3
+max_i64(3, 9) => 9
+clamp_i64(15, 0, 10) => 10
+div_euclid_i64(-7, 4) => -2
+rem_euclid_i64(-7, 4) => 1
+gcd_u64(48, 18) => 6
+midpoint_i64(-1, 0) => -1
+ilog2_u64(1) => 0
+is_power_of_two(16) => true
+next_power_of_two(5) => 8
+
+test "abs, checked_abs, min, max, and clamp boundary semantics" {
+  assert(abs_i64(0) == 0)
+  assert(abs_i64(1) == 1)
+  assert(abs_i64(-1) == 1)
+  assert(abs_i64(42) == 42)
+  assert(abs_i64(-42) == 42)
+  assert(abs_i64(i64.MAX) == i64.MAX)
+  assert(abs_i64(i64.MIN + 1) == i64.MAX)
+
+  assert(checked_abs_i64(i64.MIN) == null)
+  assert(checked_abs_i64(i64.MIN + 1) == i64.MAX)
+  assert(checked_abs_i64(i64.MAX) == i64.MAX)
+  assert(checked_abs_i64(0) == 0)
+  assert(checked_abs_i64(1) == 1)
+  assert(checked_abs_i64(-1) == 1)
+  assert(checked_abs_i64(-999) == 999)
+
+  assert(min_i64(10, 20) == 10)
+  assert(min_i64(20, 10) == 10)
+  assert(min_i64(-5, -5) == -5)
+  assert(min_i64(i64.MIN, i64.MAX) == i64.MIN)
+  assert(min_i64(i64.MAX, i64.MIN) == i64.MIN)
+
+  assert(max_i64(10, 20) == 20)
+  assert(max_i64(20, 10) == 20)
+  assert(max_i64(-5, -5) == -5)
+  assert(max_i64(i64.MIN, i64.MAX) == i64.MAX)
+  assert(max_i64(i64.MAX, i64.MIN) == i64.MAX)
+
+  assert(clamp_i64(-10, -5, 5) == -5)
+  assert(clamp_i64(-5, -5, 5) == -5)
+  assert(clamp_i64(0, -5, 5) == 0)
+  assert(clamp_i64(5, -5, 5) == 5)
+  assert(clamp_i64(10, -5, 5) == 5)
+  assert(clamp_i64(1, 7, 7) == 7)
+  assert(clamp_i64(7, 7, 7) == 7)
+  assert(clamp_i64(99, 7, 7) == 7)
+  assert(clamp_i64(i64.MIN, i64.MIN, i64.MAX) == i64.MIN)
+  assert(clamp_i64(i64.MAX, i64.MIN, i64.MAX) == i64.MAX)
+  assert(clamp_i64(0, i64.MIN, i64.MAX) == 0)
+}
+
+test "div_euclid_i64 and rem_euclid_i64 four quadrants and two's complement extremes" {
+  // 四象限非整除与整除
+  check_euclid_exact_i64(7, 4, 1, 3)
+  check_euclid_exact_i64(7, -4, -1, 3)
+  check_euclid_exact_i64(-7, 4, -2, 1)
+  check_euclid_exact_i64(-7, -4, 2, 1)
+
+  check_euclid_exact_i64(8, 4, 2, 0)
+  check_euclid_exact_i64(8, -4, -2, 0)
+  check_euclid_exact_i64(-8, 4, -2, 0)
+  check_euclid_exact_i64(-8, -4, 2, 0)
+
+  check_euclid_exact_i64(0, 5, 0, 0)
+  check_euclid_exact_i64(0, -5, 0, 0)
+  check_euclid_exact_i64(-1, 1, -1, 0)
+  check_euclid_exact_i64(-1, -1, 1, 0)
+  check_euclid_exact_i64(1, -1, -1, 0)
+  check_euclid_exact_i64(-1, 2, -1, 1)
+  check_euclid_exact_i64(-1, -2, 1, 1)
+
+  // 四象限小网格恒等式校验
+  for a: i64 in -13..=13 {
+    for b: i64 in -7..=7 {
+      if b != 0 {
+        val q: i64 = div_euclid_i64(a, b)
+        val r: i64 = rem_euclid_i64(a, b)
+        assert(r >= 0 && r.as<u64>() < b.unsigned_abs())
+        assert(q * b + r == a)
+      }
+    }
+  }
+
+  // 二补数极值暗礁：rem_euclid(i64.MIN, -1) == 0 且 b == i64.MIN 零假溢出
+  assert(rem_euclid_i64(i64.MIN, -1) == 0)
+
+  check_euclid_exact_i64(i64.MIN, 1, i64.MIN, 0)
+  check_euclid_exact_i64(i64.MIN, 2, -4611686018427387904, 0)
+  check_euclid_exact_i64(i64.MIN, -2, 4611686018427387904, 0)
+  check_euclid_i64(i64.MIN, 3, -3074457345618258603, 1)
+  check_euclid_i64(i64.MIN, -3, 3074457345618258603, 1)
+  check_euclid_i64(i64.MIN, i64.MAX, -2, i64.MAX - 1)
+  check_euclid_i64(i64.MIN, -i64.MAX, 2, i64.MAX - 1)
+
+  check_euclid_exact_i64(0, i64.MIN, 0, 0)
+  check_euclid_exact_i64(7, i64.MIN, 0, 7)
+  check_euclid_exact_i64(i64.MAX, i64.MIN, 0, i64.MAX)
+  check_euclid_exact_i64(i64.MIN, i64.MIN, 1, 0)
+  check_euclid_exact_i64(i64.MIN + 1, i64.MIN, 1, 1)
+  check_euclid_exact_i64(-7, i64.MIN, 1, i64.MAX - 6)
+  check_euclid_exact_i64(-1, i64.MIN, 1, i64.MAX)
+
+  check_euclid_exact_i64(i64.MAX, 1, i64.MAX, 0)
+  check_euclid_exact_i64(i64.MAX, -1, -i64.MAX, 0)
+  check_euclid_exact_i64(i64.MAX, i64.MAX, 1, 0)
+  check_euclid_exact_i64(i64.MAX, -i64.MAX, -1, 0)
+  check_euclid_exact_i64(-i64.MAX, i64.MAX, -1, 0)
+  check_euclid_exact_i64(-i64.MAX, -i64.MAX, 1, 0)
+}
+
+test "div_euclid_isize and rem_euclid_isize portable four quadrants and extremes" {
+  check_euclid_exact_isize(7, 4, 1, 3)
+  check_euclid_exact_isize(7, -4, -1, 3)
+  check_euclid_exact_isize(-7, 4, -2, 1)
+  check_euclid_exact_isize(-7, -4, 2, 1)
+  check_euclid_exact_isize(-8, 4, -2, 0)
+  check_euclid_exact_isize(-8, -4, 2, 0)
+
+  for a: isize in -11..=11 {
+    for b: isize in -5..=5 {
+      if b != 0 {
+        val q: isize = div_euclid_isize(a, b)
+        val r: isize = rem_euclid_isize(a, b)
+        assert(r >= 0 && r.as<usize>() < b.unsigned_abs())
+        assert(q * b + r == a)
+      }
+    }
+  }
+
+  assert(rem_euclid_isize(isize.MIN, -1) == 0)
+
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  check_euclid_exact_isize(isize.MIN, 1, isize.MIN, 0)
+  check_euclid_exact_isize(isize.MIN, 2, -max_pow2, 0)
+  check_euclid_exact_isize(isize.MIN, -2, max_pow2, 0)
+  check_euclid_isize(isize.MIN, 3, (isize.MIN / 3) - 1, 1)
+  check_euclid_isize(isize.MIN, -3, (isize.MIN / -3) + 1, 1)
+  check_euclid_isize(isize.MIN, isize.MAX, -2, isize.MAX - 1)
+  check_euclid_isize(isize.MIN, -isize.MAX, 2, isize.MAX - 1)
+
+  check_euclid_exact_isize(0, isize.MIN, 0, 0)
+  check_euclid_exact_isize(7, isize.MIN, 0, 7)
+  check_euclid_exact_isize(isize.MAX, isize.MIN, 0, isize.MAX)
+  check_euclid_exact_isize(isize.MIN, isize.MIN, 1, 0)
+  check_euclid_exact_isize(isize.MIN + 1, isize.MIN, 1, 1)
+  check_euclid_exact_isize(-7, isize.MIN, 1, isize.MAX - 6)
+  check_euclid_exact_isize(-1, isize.MIN, 1, isize.MAX)
+}
+
+test "gcd_u64, gcd_i64, and lcm_u64 number theory and overflow boundaries" {
+  // gcd_u64
+  assert(gcd_u64(0, 0) == 0)
+  assert(gcd_u64(0, 42) == 42)
+  assert(gcd_u64(42, 0) == 42)
+  assert(gcd_u64(u64.MAX, 0) == u64.MAX)
+  assert(gcd_u64(0, u64.MAX) == u64.MAX)
+  assert(gcd_u64(u64.MAX, u64.MAX) == u64.MAX)
+  assert(gcd_u64(u64.MAX, u64.MAX - 1) == 1)
+  assert(gcd_u64(48, 18) == 6)
+  assert(gcd_u64(18, 48) == 6)
+  assert(gcd_u64(1071, 462) == 21)
+  assert(gcd_u64(75025, 46368) == 1)
+  val pow2_63: u64 = (1).as<u64>() << 63
+  val pow2_62: u64 = (1).as<u64>() << 62
+  assert(gcd_u64(pow2_63, pow2_62) == pow2_62)
+  assert(gcd_u64(pow2_63, 1) == 1)
+
+  // gcd_i64（安全覆盖 i64.MIN）
+  assert(gcd_i64(0, 0) == 0)
+  assert(gcd_i64(0, -17) == 17)
+  assert(gcd_i64(-17, 0) == 17)
+  assert(gcd_i64(-48, 18) == 6)
+  assert(gcd_i64(48, -18) == 6)
+  assert(gcd_i64(-48, -18) == 6)
+  assert(gcd_i64(i64.MIN, 0) == pow2_63)
+  assert(gcd_i64(0, i64.MIN) == pow2_63)
+  assert(gcd_i64(i64.MIN, i64.MIN) == pow2_63)
+  assert(gcd_i64(i64.MIN, 2) == 2)
+  assert(gcd_i64(i64.MIN, -2) == 2)
+  assert(gcd_i64(i64.MIN, -4611686018427387904) == pow2_62)
+  assert(gcd_i64(i64.MIN, i64.MAX) == 1)
+  assert(gcd_i64(i64.MIN, -i64.MAX) == 1)
+  assert(gcd_i64(i64.MAX, i64.MAX) == i64.MAX.as<u64>())
+
+  // lcm_u64：含零返回 0、先除后乘防假溢出、超 u64.MAX 返回 null
+  assert(lcm_u64(0, 0) == 0)
+  assert(lcm_u64(0, 1) == 0)
+  assert(lcm_u64(1, 0) == 0)
+  assert(lcm_u64(0, u64.MAX) == 0)
+  assert(lcm_u64(u64.MAX, 0) == 0)
+  assert(lcm_u64(6, 8) == 24)
+  assert(lcm_u64(12, 18) == 36)
+  assert(lcm_u64(21, 6) == 42)
+  assert(lcm_u64(7, 13) == 91)
+  assert(lcm_u64(1, u64.MAX) == u64.MAX)
+  assert(lcm_u64(u64.MAX, 1) == u64.MAX)
+  assert(lcm_u64(u64.MAX, u64.MAX) == u64.MAX)
+  assert(lcm_u64(u64.MAX / 3, u64.MAX / 5) == u64.MAX)
+  assert(lcm_u64(pow2_63, pow2_62) == pow2_63)
+  assert(lcm_u64(4294967295, 4294967297) == u64.MAX)
+  val near_max_lcm: u64 = 18446744069414584320
+  assert(lcm_u64(4294967296, 4294967295) == near_max_lcm)
+
+  assert(lcm_u64(u64.MAX, 2) == null)
+  assert(lcm_u64(u64.MAX - 1, u64.MAX) == null)
+  assert(lcm_u64(4294967296, 4294967297) == null)
+  assert(lcm_u64(pow2_63, 3) == null)
+}
+
+test "midpoint_i64 and midpoint_isize floor midpoint and overflow-free extremes" {
+  assert(midpoint_i64(0, 0) == 0)
+  assert(midpoint_i64(1, 2) == 1)
+  assert(midpoint_i64(2, 1) == 1)
+  assert(midpoint_i64(1, 3) == 2)
+  assert(midpoint_i64(0, 1) == 0)
+  assert(midpoint_i64(1, 0) == 0)
+  assert(midpoint_i64(-1, 0) == -1)
+  assert(midpoint_i64(0, -1) == -1)
+  assert(midpoint_i64(-3, -2) == -3)
+  assert(midpoint_i64(-2, -3) == -3)
+  assert(midpoint_i64(-4, -2) == -3)
+  assert(midpoint_i64(-1, 1) == 0)
+  assert(midpoint_i64(-2, 1) == -1)
+  assert(midpoint_i64(-1, 2) == 0)
+
+  assert(midpoint_i64(i64.MAX, i64.MAX) == i64.MAX)
+  assert(midpoint_i64(i64.MIN, i64.MIN) == i64.MIN)
+  assert(midpoint_i64(i64.MIN, i64.MAX) == -1)
+  assert(midpoint_i64(i64.MAX, i64.MIN) == -1)
+  assert(midpoint_i64(i64.MAX - 1, i64.MAX) == i64.MAX - 1)
+  assert(midpoint_i64(i64.MAX, i64.MAX - 1) == i64.MAX - 1)
+  assert(midpoint_i64(i64.MIN, i64.MIN + 1) == i64.MIN)
+  assert(midpoint_i64(i64.MIN + 1, i64.MIN) == i64.MIN)
+  assert(midpoint_i64(i64.MIN, 0) == -4611686018427387904)
+  assert(midpoint_i64(0, i64.MAX) == 4611686018427387903)
+  assert(midpoint_i64(i64.MAX, 1) == 4611686018427387904)
+  assert(midpoint_i64(i64.MIN, 1) == -4611686018427387904)
+  assert(midpoint_i64(i64.MIN, 2) == -4611686018427387903)
+
+  for a: i64 in -8..=8 {
+    for b: i64 in -8..=8 {
+      val m: i64 = midpoint_i64(a, b)
+      assert(m == midpoint_i64(b, a))
+      assert(2 * m <= a + b && a + b <= 2 * m + 1)
+    }
+  }
+
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  assert(midpoint_isize(1, 2) == 1)
+  assert(midpoint_isize(-1, 0) == -1)
+  assert(midpoint_isize(0, -1) == -1)
+  assert(midpoint_isize(-3, -2) == -3)
+  assert(midpoint_isize(isize.MAX, isize.MAX) == isize.MAX)
+  assert(midpoint_isize(isize.MIN, isize.MIN) == isize.MIN)
+  assert(midpoint_isize(isize.MIN, isize.MAX) == -1)
+  assert(midpoint_isize(isize.MAX, isize.MIN) == -1)
+  assert(midpoint_isize(isize.MIN, isize.MIN + 1) == isize.MIN)
+  assert(midpoint_isize(isize.MAX - 1, isize.MAX) == isize.MAX - 1)
+  assert(midpoint_isize(isize.MIN, 0) == -max_pow2)
+  assert(midpoint_isize(0, isize.MAX) == max_pow2 - 1)
+  assert(midpoint_isize(isize.MAX, 1) == max_pow2)
+  assert(midpoint_isize(isize.MIN, 1) == -max_pow2)
+  assert(midpoint_isize(isize.MIN, 2) == -max_pow2 + 1)
+
+  for a: isize in -6..=6 {
+    for b: isize in -6..=6 {
+      val m: isize = midpoint_isize(a, b)
+      assert(m == midpoint_isize(b, a))
+      assert(2 * m <= a + b && a + b <= 2 * m + 1)
+    }
+  }
+}
+
+test "checked_pow_i64, checked_pow_u64, and ilog2_u64 edge cases" {
+  // checked_pow_i64：exp == 0 / 1、大指数特殊底数、尾轮防多余平方假溢出
+  assert(checked_pow_i64(0, 0) == 1)
+  assert(checked_pow_i64(1, 0) == 1)
+  assert(checked_pow_i64(-1, 0) == 1)
+  assert(checked_pow_i64(i64.MIN, 0) == 1)
+  assert(checked_pow_i64(i64.MAX, 0) == 1)
+  assert(checked_pow_i64(0, 1) == 0)
+  assert(checked_pow_i64(0, isize.MAX) == 0)
+  assert(checked_pow_i64(1, isize.MAX) == 1)
+  assert(checked_pow_i64(-1, 1) == -1)
+  assert(checked_pow_i64(-1, 2) == 1)
+  assert(checked_pow_i64(-1, isize.MAX) == -1)
+  assert(checked_pow_i64(-1, isize.MAX - 1) == 1)
+  assert(checked_pow_i64(i64.MIN, 1) == i64.MIN)
+  assert(checked_pow_i64(i64.MAX, 1) == i64.MAX)
+  assert(checked_pow_i64(i64.MIN, 2) == null)
+  assert(checked_pow_i64(i64.MAX, 2) == null)
+
+  assert(checked_pow_i64(2, 62) == 4611686018427387904)
+  assert(checked_pow_i64(2, 63) == null)
+  assert(checked_pow_i64(2, isize.MAX) == null)
+  assert(checked_pow_i64(-2, 62) == 4611686018427387904)
+  assert(checked_pow_i64(-2, 63) == i64.MIN)
+  assert(checked_pow_i64(-2, 64) == null)
+  assert(checked_pow_i64(-2097152, 3) == i64.MIN)
+  assert(checked_pow_i64(2097151, 3) == 9223358842721533951)
+  assert(checked_pow_i64(2097152, 3) == null)
+  assert(checked_pow_i64(3, 39) == 4052555153018976267)
+  assert(checked_pow_i64(3, 40) == null)
+  assert(checked_pow_i64(-3, 39) == -4052555153018976267)
+  assert(checked_pow_i64(-3, 40) == null)
+  assert(checked_pow_i64(3037000499, 2) == 9223372030926249001)
+  assert(checked_pow_i64(3037000500, 2) == null)
+
+  // checked_pow_u64
+  assert(checked_pow_u64(0, 0) == 1)
+  assert(checked_pow_u64(u64.MAX, 0) == 1)
+  assert(checked_pow_u64(u64.MAX, 1) == u64.MAX)
+  assert(checked_pow_u64(u64.MAX, 2) == null)
+  assert(checked_pow_u64(0, isize.MAX) == 0)
+  assert(checked_pow_u64(1, isize.MAX) == 1)
+  val pow2_63: u64 = (1).as<u64>() << 63
+  assert(checked_pow_u64(2, 63) == pow2_63)
+  assert(checked_pow_u64(2, 64) == null)
+  assert(checked_pow_u64(2, isize.MAX) == null)
+  val pow3_40: u64 = 12157665459056928801
+  assert(checked_pow_u64(3, 40) == pow3_40)
+  assert(checked_pow_u64(3, 41) == null)
+  val sq_u32_max: u64 = 18446744065119617025
+  assert(checked_pow_u64(4294967295, 2) == sq_u32_max)
+  assert(checked_pow_u64(4294967296, 2) == null)
+  val pow10_19: u64 = 10000000000000000000
+  assert(checked_pow_u64(10, 19) == pow10_19)
+  assert(checked_pow_u64(10, 20) == null)
+
+  // ilog2_u64：全 64 位幂次与邻域遍历
+  assert(ilog2_u64(1) == 0)
+  assert(ilog2_u64(2) == 1)
+  assert(ilog2_u64(3) == 1)
+  assert(ilog2_u64(4) == 2)
+  assert(ilog2_u64(7) == 2)
+  assert(ilog2_u64(8) == 3)
+  assert(ilog2_u64(u64.MAX) == 63)
+
+  for k: isize in 0..64 {
+    val p: u64 = (1).as<u64>() << k
+    assert(ilog2_u64(p) == k)
+    if k > 0 {
+      assert(ilog2_u64(p - 1) == k - 1)
+      assert(ilog2_u64(p + 1) == k)
+    }
+    assert(ilog2_u64(p | (p - 1)) == k)
+  }
+}
+
+test "is_power_of_two and next_power_of_two 32/64-bit portable boundaries" {
+  assert(!is_power_of_two(isize.MIN))
+  assert(!is_power_of_two(-8))
+  assert(!is_power_of_two(-2))
+  assert(!is_power_of_two(-1))
+  assert(!is_power_of_two(0))
+  assert(is_power_of_two(1))
+  assert(is_power_of_two(2))
+  assert(!is_power_of_two(3))
+  assert(is_power_of_two(4))
+  assert(!is_power_of_two(isize.MAX))
+
+  val max_exp: isize = isize.BITS.as<isize>() - 2
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  assert(is_power_of_two(max_pow2))
+  assert(!is_power_of_two(max_pow2 - 1))
+  assert(!is_power_of_two(max_pow2 + 1))
+
+  for k: isize in 0..=max_exp {
+    val p: isize = (1).as<isize>() << k
+    assert(is_power_of_two(p))
+    assert(!is_power_of_two(-p))
+    if k >= 2 {
+      assert(!is_power_of_two(p - 1))
+      assert(!is_power_of_two(p + 1))
+    }
+  }
+
+  assert(next_power_of_two(isize.MIN) == 1)
+  assert(next_power_of_two(-1024) == 1)
+  assert(next_power_of_two(-1) == 1)
+  assert(next_power_of_two(0) == 1)
+  assert(next_power_of_two(1) == 1)
+  assert(next_power_of_two(2) == 2)
+  assert(next_power_of_two(3) == 4)
+  assert(next_power_of_two(4) == 4)
+  assert(next_power_of_two(5) == 8)
+  assert(next_power_of_two(7) == 8)
+  assert(next_power_of_two(8) == 8)
+  assert(next_power_of_two(9) == 16)
+
+  for k: isize in 1..=max_exp {
+    val p: isize = (1).as<isize>() << k
+    assert(next_power_of_two(p) == p)
+    if k >= 2 {
+      assert(next_power_of_two(p - 1) == p)
+    }
+    if k < max_exp {
+      assert(next_power_of_two(p + 1) == p * 2)
+    }
+  }
+
+  assert(next_power_of_two(max_pow2 - 1) == max_pow2)
+  assert(next_power_of_two(max_pow2) == max_pow2)
+  assert(next_power_of_two(max_pow2 + 1) == null)
+  assert(next_power_of_two(isize.MAX - 1) == null)
+  assert(next_power_of_two(isize.MAX) == null)
+}
+```

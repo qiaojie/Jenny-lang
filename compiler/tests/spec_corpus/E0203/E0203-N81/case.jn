@@ -1,0 +1,16 @@
+// case: E0203-N81
+// spec: R02 §8.2、R09 §3.1（D381 + 核对补充 2c：跨模块导入视图结构体经别名包装后的局部 gc? Alias 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+module case
+import dep.{Box}
+
+type Alias = Box
+
+pub fn bad() -> i64 {
+  var k: gc? Alias = null
+  if k is some(x) { return x.s[0] }
+  return 0
+}

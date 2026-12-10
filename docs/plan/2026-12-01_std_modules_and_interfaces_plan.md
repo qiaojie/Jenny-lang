@@ -121,12 +121,14 @@
 
 ## 4. Layer 2 模块与接口详细规划（Wave 1A 后半）
 
-### 4.1 `std.hash`（`hash/mod.{jni,jn}`）
-- **公开协议**：
-  - `pub trait Hasher`：`write(mut self, bytes: []u8)`、`write_u8(mut self, v: u8)`、`write_u32(mut self, v: u32)`、`write_u64(mut self, v: u64)`、`write_i64(mut self, v: i64)`、`write_isize(mut self, v: isize)`、`finish(self) -> u64`。
-- **具体哈希器**：
-  - `pub struct Fnv1a64`：`new() -> Fnv1a64` + `impl Hasher for Fnv1a64` + 便捷纯函数 `fnv1a_64(bytes: []u8) -> u64`；
-  - `pub struct SipHasher13`：`new() -> SipHasher13`、`new_with_keys(k0: u64, k1: u64) -> SipHasher13` + `impl Hasher for SipHasher13` + 便捷纯函数 `siphash13(bytes: []u8, k0: u64, k1: u64) -> u64`。
+### 4.1 `std.hash`（`hash/mod.{jni,jn}`，按 `P-40 v1.1` `P40-Q3 = A` 双层切分）
+- **第一层：面向内建 `Hash` 特征与容器键的 32 位全雪崩流式协议**：
+  - `pub trait Hasher`：`write(mut self, bytes: []u8)`、`write_u8(mut self, v: u8)`、`write_u32(mut self, v: u32)`、`write_u64(mut self, v: u64)`、`write_i64(mut self, v: i64)`、`write_isize(mut self, v: isize)`、`finish(self) -> u32`（手写 `impl Hash` 可直接 `return h.finish()`）；
+  - `pub struct Fnv1a32`：`new() -> Fnv1a32` + `impl Hasher for Fnv1a32`（`finish(self) -> u32` 含 `fmix32` 终混，对齐容器 `h & mask` 全位雪崩契约）+ 固有方法 `finish_raw(self) -> u32`（返回未终混标准 FNV-1a-32 向量）；
+  - 零分配纯函数：`fnv1a_32(bytes: []u8) -> u32`（标准未终混 FNV-1a-32 向量）、`fmix32(h: u32) -> u32`、`mix32(seed: u32, word: u32) -> u32`（基于 `R02 §1.3` `wrapping_mul`/`wrapping_add` 纯 Jenny 实现，零溢出故障）。
+- **第二层：面向数据校验指纹与带密钥防 HashDoS 的 64 位专用哈希器**：
+  - `pub struct Fnv1a64`：`new() -> Fnv1a64` + 固有方法 `finish_u64(self) -> u64` + `impl Hasher for Fnv1a64`（`finish(self) -> u32` 经 `fmix32(lo ^ hi)` 折叠输出）+ 便捷纯函数 `fnv1a_64(bytes: []u8) -> u64`；
+  - `pub struct SipHasher13`：`new() -> SipHasher13`、`new_with_keys(k0: u64, k1: u64) -> SipHasher13` + 固有方法 `finish_u64(self) -> u64` + `impl Hasher for SipHasher13`（`finish(self) -> u32` 经 `fmix32(lo ^ hi)` 折叠输出）+ 便捷纯函数 `siphash13(bytes: []u8, k0: u64, k1: u64) -> u64`。
 
 ### 4.2 `std.path`（纯词法跨平台路径，$\varepsilon = \emptyset$，`path/mod.{jni,jn}`）
 - 兼容 POSIX `/` 与 Windows `\`、盘符前缀 `C:\` 及 UNC 前缀 `\\server\share`，零系统调用：
@@ -171,7 +173,7 @@
    - `new<T: NonView + Ord>() -> BinaryHeap<T>`、`with_capacity`、`from_vec(own v: Vec<T>) -> BinaryHeap<T>`（$O(N)$ Floyd 建堆）、`len`、`cap`、`is_empty`、`clear`、`push(mut self, own item: T)`、`pop(mut self) -> T?`、`peek`（`T: Clone`）/ `with_peek`、`into_vec(own self) -> Vec<T>`、`into_sorted_vec(own self) -> Vec<T>`。
 4. **`collections/flat_map.{jni,jn}`（`FlatMap<K: NonView + Ord, V: NonView>`，有序紧凑映射）**：
    - `new`、`with_capacity`、`len`、`is_empty`、`clear`、`contains_key(self, k: K) -> bool`、`insert(mut self, own k: K, own v: V) -> V?`、`remove(mut self, k: K) -> V?`、`get`（`V: Clone`）、`with`、`modify`、`keys_to_vec`（`K: Clone`）。
-5. **`collections/hash_map.{jni,jn}`（`HashMap<K: NonView + Eq + Hash, V: NonView>`，Robin-Hood + `SlotBuf`）**：
+5. **`collections/hash_map.{jni,jn}`（`HashMap<K: NonView + Eq + Hash, V: NonView>`，Robin-Hood + `SlotBuf`；按 `P-40 v1.1` 直接取 `k.hash() & mask` 寻址，不做重复混淆）**：
    - `new`、`with_capacity(cap: isize)`、`len(self) -> isize`、`cap(self) -> isize`、`is_empty(self) -> bool`、`clear(mut self)`、`reserve(mut self, additional: isize)`；
    - `contains_key(self, k: K) -> bool`、`insert(mut self, own k: K, own v: V) -> V?`、`remove(mut self, k: K) -> V?`；
    - 双轨访问（前置 `D340` 配对双固有 `impl` + `P-37` `SlotBuf` 已占用槽 `index_mut_place`）：`get(self, k: K) -> V?`与`get_or_insert_with(mut self, own k: K, init: fn() -> V) -> V`（`V: Clone`），以及任意 `V` 的 `with<R>(self, k: K, f: fn(V) -> R) -> R?`、`modify<R>(mut self, k: K, f: fn(mut V) -> R) -> R?`、`modify_or_insert_with<R>(mut self, own k: K, init: fn() -> V, f: fn(mut V) -> R) -> R`。

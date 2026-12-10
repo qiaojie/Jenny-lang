@@ -1,0 +1,7 @@
+module std
+pub fn bad() -> i64 {
+  var x: i64 = 1
+  var y: i64 = 2
+  __jn_mem_swap(mut x, mut y)
+  return x
+}

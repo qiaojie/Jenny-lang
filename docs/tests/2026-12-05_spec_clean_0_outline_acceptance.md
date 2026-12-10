@@ -3,7 +3,7 @@
 - **验收方**：`agy-acceptance`（独立验收，手动文档线）
 - **日期**：2026-12-05
 - **验收对象**：分支 `T-20261205-spec-clean-0-outline`，待验提交 `c2aa20cd`（相对基准 `develop` `2188ae5b` 共 2 笔：`0b994a4f` `docs(plan)` 方案正文、`c2aa20cd` `docs(tasks)` 日志与交接汇总；改动严格限于 3 份文档，+792 / -0）
-- **交接单**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../handoff/T-20261205-spec-clean-0-outline.md)；任务日志：[`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)；交付方案：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)
+- **交接单**：[`docs/handoff/T-20261205-spec-clean-0-outline.md`](../handoff/T-20261205-spec-clean-0-outline.md)；任务日志：[`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)；交付方案：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)
 - **结论**：**已验收**（`PASS_WITH_NOTES`）。方案 §1～§6 六节完整，20 份规范源卷 + 总索引全部 187 个顶层 `##` 节与附录 + 44 个展开 `###` 子节在导出副本经独立脚本复核达到 **100.0% 覆盖、0 遗漏、0 虚构、0 悬空目标、0 空章**；6 项机读契约（`MC-1`–`MC-6`）与并存期零干扰均经源码与实测验证成立；改动范围严格零越界。另查出 5 条不阻塞合入的细节勘误与第 3/4 批防漏提醒（见“需留意事项（告知）”），交付后续拍板与起草第 3 批交接单时直接吸收。
 
 ---
@@ -12,7 +12,7 @@
 
 | 项 | 命令与运行环境 | 实测结果 |
 | :--- | :--- | :--- |
-| 改动范围与越界检查 | `git diff --stat develop..T-20261205-spec-clean-0-outline` | 仅改动 3 份文档：`docs/plan/spec_clean_outline_and_mapping.md`（+697）、`docs/log/tasks/T-20261205-spec-clean-0-outline.md`（+78）、`docs/handoff/T-20261205-spec-clean-0-outline.md`（+17）；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/`、`formal/`、`docs/ledger/` **严格零改动** |
+| 改动范围与越界检查 | `git diff --stat develop..T-20261205-spec-clean-0-outline` | 仅改动 3 份文档：`docs/plan/archive/spec_clean_outline_and_mapping.md`（+697）、`docs/log/tasks/T-20261205-spec-clean-0-outline.md`（+78）、`docs/handoff/T-20261205-spec-clean-0-outline.md`（+17）；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/`、`formal/`、`docs/ledger/` **严格零改动** |
 | 提交格式与尾标 | `git log develop..T-20261205-spec-clean-0-outline` | 2 笔提交按 `docs(plan)` → `docs(tasks)` 拆分，均带 `[agy-code]` 前缀及 `Agent:` / `Task:` / `Co-Authored-By:` 三行尾标 |
 | `preflight.ts` | 临时共享克隆 `node tools/preflight.ts --task T-20261205-spec-clean-0-outline --base develop` | **退出码 0**（41.5 秒）：第 1 项四大真值源零漂移 PASS（26.6s）、第 2 项三件套闭环 PASS、第 3 项防越界/归档只读/密钥扫描 PASS、第 4 项 `TEMP(` PASS、第 5 项尾标 PASS；第 6–9 项 SKIP（未触及源码/台账/规范/`formal/`） |
 | `docs_audit.ts --all` | 导出副本 `node compiler/tools/docs_audit.ts --all` | **退出码 0**：核心文档失效链接 **0 个**（224 文件）；全仓非归档失效链接 179 个（与基线 `2188ae5b` 一致，本单 **0 新增失效链接**） |

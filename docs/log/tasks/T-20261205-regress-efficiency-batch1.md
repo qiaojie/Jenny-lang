@@ -3,7 +3,7 @@
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立复核（首轮退回后已完成 R1～R6 与 E38 去墙钟改造返工）
 - **分支：** `T-20261205-regress-efficiency-batch1`（独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`，起点 `develop` `1182a735`；计划 `1fd8a565`，首轮实现 `bcf7db39`、日志 `8443d1b0`、首轮验收 `00cf54fe`、交接单与勘误 `8ddd8f0d`..`ee15abae`；**返工实现 `50acc4a1`**）
-- **计划：** [`2026-12-05_regress_efficiency_batch1_plan.md`](../../plan/2026-12-05_regress_efficiency_batch1_plan.md)
+- **计划：** [`2026-12-05_regress_efficiency_batch1_plan.md`](../../plan/archive/2026-12-05_regress_efficiency_batch1_plan.md)
 - **性质：** 纯工具与测试执行层提速；不改语言规则、不改 `compiler/src/` 语义通道、不改语料与期望码。
 
 ## 1. 基线与动机（2026-12-05 实测）
@@ -59,7 +59,7 @@
 
 ## 6. 首轮验收返工（R1～R6）与 E38 去墙钟改造（提交 `50acc4a1`）
 
-依据交接单 [`T-20261205-regress-efficiency-batch1.md`](../../handoff/T-20261205-regress-efficiency-batch1.md)（含 2026-12-06 勘误与 `RLIMIT_CPU` 拍板）及先写的设计节 [`2026-12-05_regress_efficiency_batch1_plan.md` §3](../../plan/2026-12-05_regress_efficiency_batch1_plan.md)（双向链接），本轮完整关闭 R1～R6 与 E38 进程 CPU 计时改造。
+依据交接单 [`T-20261205-regress-efficiency-batch1.md`](../../handoff/T-20261205-regress-efficiency-batch1.md)（含 2026-12-06 勘误与 `RLIMIT_CPU` 拍板）及先写的设计节 [`2026-12-05_regress_efficiency_batch1_plan.md` §3](../../plan/archive/2026-12-05_regress_efficiency_batch1_plan.md)（双向链接），本轮完整关闭 R1～R6 与 E38 进程 CPU 计时改造。
 
 ### 6.1 逐项修复与修法性质汇总（实施 SOP §4.1）
 
@@ -71,7 +71,7 @@
 | **R4 规则与设计文档同步** | `docs/rules/acceptance_sop.md`、`implementation_sop.md`、`agent_collaboration.md`、`docs/design/tools/agent_orchestrator_design.md`、`docs/design/specs/tests/regression_catalog.md` | 同步常规 `--full --fast` / 敏感入口 `--full --with-cli`（注明唯一触发定义在 `tools/orchestrator/gates.ts` `E16X_FULL_CLI_TRIGGERS`）/ **波次出口 §7 统跑 `regress --full --with-cli`**、`withHeavyGateLock`（`.orchestrator/locks/heavy-gate.lock`）与 `lastPreflightImpact` 复用口径，并登记 `agent_orchestrator_design.md` 修改日志与 `regression_catalog.md` E13/E38/E16x 行。 | **根本解决** |
 | **R5 交接单闭环** | `docs/handoff/T-20261205-regress-efficiency-batch1.md` | 交接单已由验收线补齐（`8ddd8f0d`..`ee15abae`），本轮文末补写 `## 返工完成情况汇总` 通过 `preflight.ts` 第 2 项。 | **根本解决** |
 | **R6 锁竞态加固与 `--catalog` 免挡** | `tools/orchestrator/store.ts`、`compiler/tools/regress.ts`、`tools/tests/regress_efficiency_test.ts` | `withHeavyGateLock` 新增 `inspectHeavyGateLock` 与 `corruptGraceMs`（默认 `3000ms`），空文件/半写截断 JSON 锁文件宽限期内绝不立刻抢删；僵死/超期坏锁采用原子 `renameSync` 抢占后二次核对 token/PID 再 `rmSync`，消除多等待者误删竞态。`JENNY_REGRESS_JOBS` 移至 `wantCatalog` 之后解析，环境变量非法值不再阻断只读 `--catalog`（显式 `--jobs=0 --catalog` 仍报用法错误退出 2）。 | **根本解决** |
-| **E38 进程 CPU 计时 + `RLIMIT_CPU` 卡死兜底** | `compiler/tools/check_perf_guard.ts`、`docs/plan/2026-12-05_regress_efficiency_batch1_plan.md` §3、`regression_catalog.md` | 零改动 `compiler/src/`；每个探针独立起 `node --import <preload.mjs> src/jenny.ts check <file>` 子进程，在 `exit` 回调读取 `process.resourceUsage()`（`getrusage(RUSAGE_SELF)` 的 `userCPUTime + systemCPUTime`，含 V8 GC 与后台编译/辅助线程 CPU）写私有临时文件；POSIX 下经 `sh -c 'ulimit -c 0; ulimit -S -t 60; ulimit -H -t 62; exec "$@"'` 设纯 CPU 卡死上限（不设墙钟超时），识别 `SIGXCPU`（152）/ `SIGKILL`（137）并报“疑似卡死（CPU 超 60 秒上限）”；阈值按无编译缓存冷启与三刀退化实测标定为 **`opt16: 5.0s` / `add500: 6.0s` / `meth400: 12.0s`**（超阈值重跑 1 次取较小 CPU 值）；保留 `opt16`/`add500`/`meth400` 探针名并照常打印墙钟供切片 C-4 使用。 | **根本解决** |
+| **E38 进程 CPU 计时 + `RLIMIT_CPU` 卡死兜底** | `compiler/tools/check_perf_guard.ts`、`docs/plan/archive/2026-12-05_regress_efficiency_batch1_plan.md` §3、`regression_catalog.md` | 零改动 `compiler/src/`；每个探针独立起 `node --import <preload.mjs> src/jenny.ts check <file>` 子进程，在 `exit` 回调读取 `process.resourceUsage()`（`getrusage(RUSAGE_SELF)` 的 `userCPUTime + systemCPUTime`，含 V8 GC 与后台编译/辅助线程 CPU）写私有临时文件；POSIX 下经 `sh -c 'ulimit -c 0; ulimit -S -t 60; ulimit -H -t 62; exec "$@"'` 设纯 CPU 卡死上限（不设墙钟超时），识别 `SIGXCPU`（152）/ `SIGKILL`（137）并报“疑似卡死（CPU 超 60 秒上限）”；阈值按无编译缓存冷启与三刀退化实测标定为 **`opt16: 5.0s` / `add500: 6.0s` / `meth400: 12.0s`**（超阈值重跑 1 次取较小 CPU 值）；保留 `opt16`/`add500`/`meth400` 探针名并照常打印墙钟供切片 C-4 使用。 | **根本解决** |
 
 本单全部 7 项均为**根本解决**，零临时补丁（0 个 `// TEMP(`），未触及 `compiler/src/` 语义、降级与运行时逻辑。**无需更新台账**（交接单提及的 `D107` 为历史已归档条目，见 `docs/ledger/compiler_archive.md`，本单不关闭任何开放台账条目）。
 

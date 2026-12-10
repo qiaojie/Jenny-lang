@@ -1,0 +1,4 @@
+module case.ops
+
+
+pub trait Shape { fn area(self) -> i64 }

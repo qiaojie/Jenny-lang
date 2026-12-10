@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261209-ref-wave0",
+  "seed_range": [
+    847416000,
+    847417000
+  ],
+  "allocations": [
+    {
+      "seed": 847416000,
+      "task_id": "T-20261209-ref-0-guards-and-win-regress",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T16:28:32.236Z"
+    },
+    {
+      "seed": 847416001,
+      "task_id": "T-20261209-ref-0-guards-and-win-regress",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T16:28:46.288Z"
+    },
+    {
+      "seed": 847416002,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T16:45:00.000Z"
+    },
+    {
+      "seed": 847416003,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:02:08.377Z"
+    },
+    {
+      "seed": 847416004,
+      "task_id": "T-20261209-ref-1a-d424-t22-todyn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:02:22.138Z"
+    },
+    {
+      "seed": 847416005,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T17:30:00.000Z"
+    },
+    {
+      "seed": 847416006,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:40:04.591Z"
+    },
+    {
+      "seed": 847416007,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T17:42:37.530Z"
+    },
+    {
+      "seed": 847416008,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:18:05.611Z"
+    },
+    {
+      "seed": 847416009,
+      "task_id": "T-20261209-ref-1b-d413-t20-agg-dyn-layout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:18:19.015Z"
+    },
+    {
+      "seed": 847416010,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T18:46:00.000Z"
+    },
+    {
+      "seed": 847416011,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:54:21.824Z"
+    },
+    {
+      "seed": 847416012,
+      "task_id": "T-20261209-ref-1d-d412-d419-const-eval",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T18:54:35.502Z"
+    },
+    {
+      "seed": 847416013,
+      "task_id": "T-20261209-ref-4a-d393-solver-linear",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-09T19:37:25.000Z"
+    },
+    {
+      "seed": 847416014,
+      "task_id": "T-20261209-ref-4a-d393-solver-linear",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T19:51:16.010Z"
+    },
+    {
+      "seed": 847416015,
+      "task_id": "T-20261209-ref-4a-d393-solver-linear",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-09T21:45:16.582Z"
+    }
+  ]
+}

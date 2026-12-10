@@ -23,6 +23,7 @@ import type {
   Expr,
   FnDecl,
   ForStmt,
+  ImplDecl,
   LValue,
   ModuleFile as CoreModuleFile,
   Pattern,
@@ -158,6 +159,9 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
   private readonly dropHookKeys = new Set<string>();
   private readonly dropHookBares = new Set<string>();
   private readonly mutSelfMethods = new Map<string, Set<string>>();
+  /** D396 / FC-19：若存在无法解析宿主名的 drop / mut self impl，保守回退为不可省略检查 */
+  private hasUnresolvedDropImpl = false;
+  private readonly unresolvedMutSelfMethods = new Set<string>();
   private expandAlias: (t: TypeExpr | null) => TypeExpr | null = (t) => t;
 
   // 当前分析函数的词法作用域栈与绑定计数器
@@ -190,9 +194,12 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
     this.dropHookKeys.clear();
     this.dropHookBares.clear();
     this.mutSelfMethods.clear();
+    this.hasUnresolvedDropImpl = false;
+    this.unresolvedMutSelfMethods.clear();
     this.expandAlias = expandAlias;
 
-    // 1) 收集全编译单元的类型声明与带用户 fn drop 钩子的类型（零 verify/ 导入）
+    // 1) 收集全编译单元的类型声明（零 verify/sema/ 导入；ImplDecl 延后到 1b 步以先就绪全部别名表）
+    const pendingImpls: ImplDecl[] = [];
     for (const f of files) {
       const modKey = f.pkgModKey ?? (f.module !== null ? f.module.path.join(".") : "<main>");
       for (const it of f.items) {
@@ -224,24 +231,35 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
             this.aliasesByBare.set(it.name, it);
           }
         } else if (it.kind === "ImplDecl") {
-          const hostTy = it.forType ?? it.target;
-          const hostBare = hostTy.kind === "TypeName" ? lastSeg(hostTy.path) : null;
-          const hostKey = hostTy.kind === "TypeName" ? (hostTy.declKey ?? hostBare) : null;
-          for (const m of it.members) {
-            if (m.kind !== "FnDecl") continue;
-            if (m.name === "drop") {
-              if (hostKey !== null) this.dropHookKeys.add(hostKey);
-              if (hostBare !== null) this.dropHookBares.add(hostBare);
+          pendingImpls.push(it);
+        }
+      }
+    }
+
+    // 1b) D396 / FC-19：在全部别名登记后展开 ImplDecl 宿主，登记 drop 钩子与 mut self 方法表
+    for (const it of pendingImpls) {
+      const rawHostTy: TypeExpr = it.forType ?? it.target;
+      const hostTy = this.expandType(rawHostTy) ?? rawHostTy;
+      const hostBare = hostTy.kind === "TypeName" ? lastSeg(hostTy.path) : null;
+      const hostKey = hostTy.kind === "TypeName" ? (hostTy.declKey ?? hostBare) : null;
+      for (const m of it.members) {
+        if (m.kind !== "FnDecl") continue;
+        if (m.name === "drop") {
+          if (hostKey !== null) this.dropHookKeys.add(hostKey);
+          if (hostBare !== null) this.dropHookBares.add(hostBare);
+          if (hostKey === null || hostBare === null) this.hasUnresolvedDropImpl = true;
+        }
+        const selfP = m.params.find((p) => p.isSelf);
+        if (selfP?.mode === "mut") {
+          if (hostBare !== null) {
+            let ms = this.mutSelfMethods.get(hostBare);
+            if (ms === undefined) {
+              ms = new Set<string>();
+              this.mutSelfMethods.set(hostBare, ms);
             }
-            const selfP = m.params.find((p) => p.isSelf);
-            if (selfP?.mode === "mut" && hostBare !== null) {
-              let ms = this.mutSelfMethods.get(hostBare);
-              if (ms === undefined) {
-                ms = new Set<string>();
-                this.mutSelfMethods.set(hostBare, ms);
-              }
-              ms.add(m.name);
-            }
+            ms.add(m.name);
+          } else {
+            this.unresolvedMutSelfMethods.add(m.name);
           }
         }
       }
@@ -253,7 +271,8 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         if (it.kind === "FnDecl" && it.body !== null) {
           this.analyzeFn(it, null);
         } else if (it.kind === "ImplDecl") {
-          const selfTy: TypeExpr = it.forType ?? it.target;
+          const rawSelfTy: TypeExpr = it.forType ?? it.target;
+          const selfTy: TypeExpr = this.expandType(rawSelfTy) ?? rawSelfTy;
           for (const m of it.members) {
             if (m.kind === "FnDecl" && m.body !== null) {
               this.analyzeFn(m, selfTy);
@@ -352,10 +371,19 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
       const k = typeNameKey(cur);
       if (seen.has(k)) return cur;
       const al = this.resolveLocalAlias(cur);
-      if (al !== null && al.targets.length === 1 && al.typeParams.length === 0) {
-        const next = new Set(seen);
-        next.add(k);
-        return this.expandType(al.targets[0]!, next);
+      if (al !== null && al.targets.length === 1) {
+        const args = cur.segArgs[cur.segArgs.length - 1] ?? [];
+        if (al.typeParams.length === args.length) {
+          const next = new Set(seen);
+          next.add(k);
+          let body = al.targets[0]!;
+          if (al.typeParams.length > 0) {
+            const env = new Map<string, TypeExpr>();
+            for (let i = 0; i < al.typeParams.length; i++) env.set(al.typeParams[i]!.name, args[i]!);
+            body = this.substTypeParams(body, env);
+          }
+          return this.expandType(body, next);
+        }
       }
     }
     return cur;
@@ -482,7 +510,7 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
           return args.some((a) => this.mayHaveUserDropHook(a, seen));
         }
         const key = typeNameKey(r);
-        if (this.dropHookKeys.has(key) || this.dropHookBares.has(bare)) return true;
+        if (this.hasUnresolvedDropImpl || this.dropHookKeys.has(key) || this.dropHookBares.has(bare)) return true;
         if (seen.has(key)) return true;
         const next = new Set(seen);
         next.add(key);
@@ -632,6 +660,7 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
   }
 
   private isTargetMethodMutSelf(recvInnerTy: TypeExpr | null, methodName: string): boolean {
+    if (this.unresolvedMutSelfMethods.has(methodName)) return true;
     const r = this.expandType(recvInnerTy);
     if (r === null || r.kind !== "TypeName") return false;
     return this.mutSelfMethods.get(lastSeg(r.path))?.has(methodName) === true;

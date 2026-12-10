@@ -1,0 +1,9 @@
+struct A { pub v: i64 }
+fn g_opt<T>(x: T?) -> i64 { return 1 }
+fn g_heap<T: Boxable>(x: heap T) -> i64 { return 2 }
+fn g_heap_own<T: Boxable>(own x: heap T) -> i64 { return 3 }
+pub fn entry() -> i64 {
+  val o: A? = A { v: 1 }
+  val h: heap A = new heap A { v: 3 }
+  return g_opt(o) + g_heap(h) + g_heap_own(new heap A { v: 4 })
+}

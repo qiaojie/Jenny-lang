@@ -2,7 +2,7 @@
 
 - **核对：** `agy-acceptance`，2026-12-02
 - **对象：** 分支 `DropEff` 提交 `9204fc26`（`claude-code`），基准 `develop` @ `cfec213f`
-  - 结构设计卡：[`docs/plan/dropeff_inference_design.md`](../plan/dropeff_inference_design.md)（v1）
+  - 结构设计卡：[`docs/plan/archive/dropeff_inference_design.md`](../plan/archive/dropeff_inference_design.md)（v1）
   - 任务日志：[`docs/log/tasks/T-20261112-dropeff-inference.md`](../log/tasks/T-20261112-dropeff-inference.md)
   - 基线探针：[`docs/tests/2026-12-02_dropeff_baseline_probes/`](./2026-12-02_dropeff_baseline_probes/README.md)
 - **结论：** **待用户裁定（`NEED_HUMAN`：设计卡含 2 项待用户裁定项 Q1 / Q2）**。架构主方向通过（无平行 σ 实现）；**用户拍板 Q1 / Q2 后，实施方按 §2 补齐 `R1`～`R6` 升版设计卡 v2 即可直接进入编码（G2 → G3 → G4），无需再折返停单复审第 0 步**；实现完成后的正式独立验收（G5）将逐项核验 `R1`～`R6` 与 `FC-1`～`FC-14`。

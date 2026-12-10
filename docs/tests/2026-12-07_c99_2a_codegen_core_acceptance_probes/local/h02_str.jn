@@ -1,0 +1,140 @@
+struct Pt { pub x: i64, pub y: i64 }
+enum E3 { A, B(i64), C { s: String, n: i32 } }
+fn p_hash_str() -> i64 {
+    val s: String = String.from_str("héllo, 世界")
+    return s.hash().as<i64>()
+}
+fn p_hash_empty() -> i64 {
+    val s: String = String.from_str("")
+    return s.hash().as<i64>()
+}
+fn p_hash_lit() -> i64 {
+    val a: str = "q"
+    return a.hash().as<i64>()
+}
+fn p_hash_i64() -> i64 {
+    val a: i64 = -5
+    return a.hash().as<i64>()
+}
+fn p_hash_u8() -> i64 {
+    val a: u8 = 200
+    return a.hash().as<i64>()
+}
+fn p_hash_bool_char() -> i64 {
+    val b: bool = true
+    val c: char = 'Z'
+    return b.hash().as<i64>() * 7 + c.hash().as<i64>()
+}
+fn p_hash_tuple() -> i64 {
+    val t: (i64, String) = (3, String.from_str("x"))
+    return t.hash().as<i64>()
+}
+fn p_hash_struct() -> i64 {
+    val p = Pt { x: 1, y: 2 }
+    return p.hash().as<i64>()
+}
+fn p_hash_enum() -> i64 {
+    val a = E3.B(7)
+    val c = E3.C { s: String.from_str("zz"), n: 4 }
+    return a.hash().as<i64>() * 3 + c.hash().as<i64>() + E3.A.hash().as<i64>()
+}
+fn p_hash_nullable() -> i64 {
+    val a: i64? = null
+    val b: i64? = 4
+    return a.hash().as<i64>() * 5 + b.hash().as<i64>()
+}
+fn p_hash_array() -> i64 {
+    val a = [3]i32 { 1, 2, 3 }
+    return a.hash().as<i64>()
+}
+fn p_str_find() -> i64 {
+    val s: String = String.from_str("abc世界def")
+    val r: isize? = s.find("界d")
+    if r is some(v) { return v.as<i64>() }
+    return -1
+}
+fn p_str_slice_bad() -> i64 {
+    val s: String = String.from_str("世界")
+    val r: str = s.slice(1, 2) catch e { return 77 }
+    return r.len().as<i64>()
+}
+fn p_str_slice_ok() -> i64 {
+    val s: String = String.from_str("ab世界")
+    val r: str = s.slice(2, 3) catch e { return 77 }
+    return r.len().as<i64>() * 10 + (if r == "世" { 1 } else { 0 })
+}
+fn p_str_trim() -> i64 {
+    val s: String = String.from_str("\t\u{0B}  hi there \n")
+    val t: str = s.trim()
+    return t.len().as<i64>()
+}
+fn p_str_iter() -> i64 {
+    val s: String = String.from_str("aé世😀")
+    var acc: i64 = 0
+    for c in s {
+        acc = acc * 31 + c.as<u32>().as<i64>()
+    }
+    return acc
+}
+fn p_str_concat() -> i64 {
+    var s: String = String.from_str("x")
+    for i in 0..10 {
+        s.push_str("ab")
+        s = s + i.to_string()
+    }
+    return s.len().as<i64>() * 1000 + s.byte_at(5).as<i64>()
+}
+fn p_str_cmp() -> i64 {
+    val a: String = String.from_str("abc")
+    val b: String = String.from_str("abd")
+    var r: i64 = 0
+    if a < b { r += 1 }
+    if a.cmp(b) is Ordering.Less { r += 10 }
+    if "b" > "abc" { r += 100 }
+    return r
+}
+fn p_str_range_idx() -> i64 {
+    val s: String = String.from_str("hello world")
+    val t: str = s[6..11]
+    val u: str = s[0..=4]
+    return t.len().as<i64>() * 100 + u.len().as<i64>() + (if t == "world" { 1000 } else { 0 })
+}
+fn p_str_range_oob() -> i64 {
+    val s: String = String.from_str("hi")
+    val t: str = s[0..5]
+    return t.len().as<i64>()
+}
+fn p_char_utf8() -> i64 {
+    val c: char = '世'
+    return c.len_utf8().as<i64>() * 1000000 + c.as<u32>().as<i64>()
+}
+fn p_char_ws() -> i64 {
+    val c: char = '\u{0B}'
+    var r: i64 = 0
+    if c.is_ascii_whitespace() { r += 1 }
+    return r
+}
+fn p_from_utf8_bad() -> i64 {
+    val b = [3]u8 { 0xE4, 0xB8, 0x41 }
+    val s: String = String.from_utf8(b[0..3]) catch e { return 5 }
+    return s.len().as<i64>()
+}
+fn p_from_utf8_lossy() -> i64 {
+    val b = [3]u8 { 0xE4, 0xB8, 0x41 }
+    val s: String = String.from_utf8_lossy(b[0..3])
+    return s.len().as<i64>()
+}
+fn p_i_to_string() -> i64 {
+    val a: i64 = -9223372036854775807 - 1
+    val s: String = a.to_string()
+    return s.len().as<i64>()
+}
+fn p_starts_ends() -> i64 {
+    val s: String = String.from_str("prefix-mid-suffix")
+    var r: i64 = 0
+    if s.starts_with("prefix") { r += 1 }
+    if s.ends_with("suffix") { r += 10 }
+    if s.contains("-mid-") { r += 100 }
+    if s.contains("") { r += 1000 }
+    return r
+}

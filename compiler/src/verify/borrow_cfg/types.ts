@@ -6,13 +6,14 @@
 // 读 decl_check 写在 Core 节点上的 `ty`，本模块不自己推。
 // ============================================================================
 
-import { parseTupleFieldIndex } from "../../core/ast.ts";
+import { parseTupleFieldIndex, stdMemIntrinsicOf } from "../../core/ast.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { armTailExpr } from "./ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
+import { classifyParamPlacement } from "../../sema/param_placement.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK, gcBuiltinCoreSig, isGcSentinel, isStrongGcSentinel } from "../gc/gc_ownership.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
@@ -81,6 +82,7 @@ function serCoreType(t: CoreType): string {
     case "array": return `[${t.len ?? "_"}]${serCoreType(t.elem)}`;
     case "tuple": return `(${t.items.map(serCoreType).join(",")})`;
     case "closure": return `fn(${t.params.map(serCoreType).join(",")})->${t.ret !== null ? serCoreType(t.ret) : "void"}`;
+    case "const": return `#${t.value}`;
     case "unknown": return "?";
   }
 }
@@ -110,7 +112,7 @@ export function resolveConcreteCoreAssoc(
     const seen = new Set<string>();
     for (const c of cands) {
       if (i === 0 && firstTrait !== undefined && c.traitKey !== firstTrait) continue;
-      const theta = matchCorePattern(c.target, new Set(c.implTps), cur);
+      const theta = matchCorePattern(c.target, new Set(c.implTps), cur, new Map(), model.targetPtrBytes ?? 8);
       if (theta === null) continue;
       const env = new Map<string, CoreType>(theta);
       env.set("Self", cur);
@@ -183,6 +185,7 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>, model?: 
         modes: ty.modes,
         ret: ty.ret !== null ? subst(ty.ret, env, model) : null,
       };
+    case "const":
     case "unknown":
       return ty;
   }
@@ -330,6 +333,7 @@ export function storageClass(
 ): Storage {
   if (ty === null) return "trivial";
   switch (ty.kind) {
+    case "const":
     case "unknown":
     case "slice":
       // str / []T 在本片按描述符的平凡复制处理。E0207 归 C3。
@@ -406,6 +410,7 @@ export function storageClass(
 export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): boolean {
   if (ty === null) return false;
   switch (ty.kind) {
+    case "const":
     case "unknown":
     case "slice":
     case "closure":
@@ -466,6 +471,8 @@ export function hasUnknown(
 ): boolean {
   if (ty === null) return true;
   switch (ty.kind) {
+    case "const":
+      return false;
     case "unknown":
       return true;
     case "slice":
@@ -636,6 +643,7 @@ export function isView(
 ): boolean {
   if (ty === null) return false;
   switch (ty.kind) {
+    case "const":
     case "unknown":
       return false; // Q4：未知类型不报
     case "slice":
@@ -703,13 +711,21 @@ export function placeCanEscape(
   p: { readonly mode: ParamMode; readonly ty: CoreType | null },
   typeParams: ReadonlySet<string> = new Set(),
 ): boolean {
-  if (p.mode === "own") return false;
-  if (p.mode === "mut") return true;
-  // S1.3 B1：`mut dyn` 形参（mut 写在类型里）是调用方位置的独占借用
   const pk = p.ty !== null ? peelNullable(p.ty) : null;
-  if (pk !== null && pk.kind === "name" && pk.name === "mutdyn") return true;
-  if (p.ty !== null && p.ty.kind === "name" && (typeParams.has(p.ty.name) || isAssocProjName(p.ty.name))) return true; // 泛型/Self/未归一投影只读形参按地址
-  return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
+  const isMutDyn = pk !== null && pk.kind === "name" && pk.name === "mutdyn";
+  const isTypeParamOrAssocProj =
+    p.ty !== null && p.ty.kind === "name" && (typeParams.has(p.ty.name) || isAssocProjName(p.ty.name));
+  const isHeapBox = pk !== null && pk.kind === "star";
+  const st = p.ty === null || p.ty.kind === "unknown" ? "unknown" : storageClass(model, p.ty);
+  return (
+    classifyParamPlacement({
+      mode: p.mode,
+      isMutDyn,
+      isTypeParamOrAssocProj,
+      isHeapBox,
+      storage: st,
+    }) === "caller_place"
+  );
 }
 
 export interface FlowContractEdge {
@@ -810,9 +826,8 @@ function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "tak
     if (joined === "mem.take" || joined === "std.mem.take") return "take";
   }
   if (c.kind === "ident") {
-    if (c.name === "__jn_mem_swap") return "swap";
-    if (c.name === "__jn_mem_replace") return "replace";
-    if (c.name === "__jn_mem_take") return "take";
+    const intr = stdMemIntrinsicOf(c.name, model.pkgId);
+    if (intr !== null) return intr;
     if (c.name === "swap" || c.name === "replace" || c.name === "take") {
       const userSig = model.sigs.get(c.name);
       if (userSig === undefined || userSig.typeParams.length === 1) {
@@ -889,9 +904,9 @@ function traitMethodFallbackSig(rt: CoreType, methodName: string): BuiltinSig | 
     const sig: FnSig = {
       typeParams: [],
       params: [{ name: "self", isSelf: true, mode: null, ty: selfTy }],
-      ret: name("u64"),
+      ret: name("u32"),
     };
-    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "next/01 §1.2", isIter: false };
+    return { sig, err: null, retView: null, typeParamBounds: {}, doc: "R03 §1.2", isIter: false };
   }
   return null;
 }
@@ -1110,7 +1125,7 @@ export function selectMethodSig(
     const hits: { ms: MethodSig; env: ReadonlyMap<string, CoreType> }[] = [];
     for (const ms of cands) {
       if (readonlySelfOnly && (ms.sig.params[0]?.isSelf !== true || ms.sig.params[0]?.mode !== null)) continue;
-      const env = matchCorePattern(ms.target, new Set(ms.implTps), targetTy);
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), targetTy, new Map(), model.targetPtrBytes ?? 8);
       if (env !== null) hits.push({ ms, env });
     }
     if (hits.length === 0) return null;
@@ -1147,7 +1162,7 @@ export function selectOperator(
   ];
   for (const pass of [cands.filter((m) => !m.viaDefault), cands]) {
     for (const ms of pass) {
-      const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), t, new Map(), model.targetPtrBytes ?? 8);
       if (env !== null) return { ms, substEnv: env };
     }
   }
@@ -1157,7 +1172,7 @@ export function selectOperator(
     for (const pass of [roCands.filter((m) => !m.viaDefault), roCands]) {
       for (const ms of pass) {
         if (ms.sig.params[0]?.mode !== null) continue;
-        const env = matchCorePattern(ms.target, new Set(ms.implTps), roTarget);
+        const env = matchCorePattern(ms.target, new Set(ms.implTps), roTarget, new Map(), model.targetPtrBytes ?? 8);
         if (env !== null) return { ms, substEnv: env };
       }
     }
@@ -1173,7 +1188,7 @@ export function hasCustomDrop(model: BcModule, ty: CoreType): boolean {
     ...(key !== null ? (model.userDrop.get(key) ?? []) : []),
     ...(model.userDrop.get("*") ?? []),
   ];
-  return cands.some((ms) => matchCorePattern(ms.target, new Set(ms.implTps), t) !== null);
+  return cands.some((ms) => matchCorePattern(ms.target, new Set(ms.implTps), t, new Map(), model.targetPtrBytes ?? 8) !== null);
 }
 
 /** 方法 / 调用的返回类型（实参代换后） */
@@ -1389,31 +1404,33 @@ export function builtinSig(
   return calleeClosureSig(model, c, env);
 }
 
-function normScalarName(n: string): string {
-  if (n === "isize") return "i64";
-  if (n === "usize") return "u64";
+function normScalarName(n: string, ptrBytes: 4 | 8 = 8): string {
+  if (n === "isize") return ptrBytes === 4 ? "i32" : "i64";
+  if (n === "usize") return ptrBytes === 4 ? "u32" : "u64";
   return n;
 }
 
-export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
+export function typeEq(a: CoreType | null, b: CoreType | null, ptrBytes: 4 | 8 = 8): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "name":
-      return normScalarName(a.name) === normScalarName((b as { name: string }).name) && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
-        a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i]));
+      return normScalarName(a.name, ptrBytes) === normScalarName((b as { name: string }).name, ptrBytes) && a.args.length === (b as { args: readonly CoreType[] }).args.length &&
+        a.args.every((x, i) => typeEq(x, (b as { args: readonly CoreType[] }).args[i], ptrBytes));
     case "star":
     case "nullable":
-      return typeEq(a.inner, (b as { inner: CoreType }).inner);
+      return typeEq(a.inner, (b as { inner: CoreType }).inner, ptrBytes);
     case "slice":
-      return Boolean(a.mutable) === Boolean((b as { mutable?: boolean }).mutable) && typeEq(a.elem, (b as { elem: CoreType }).elem);
+      return Boolean(a.mutable) === Boolean((b as { mutable?: boolean }).mutable) && typeEq(a.elem, (b as { elem: CoreType }).elem, ptrBytes);
     case "array":
-      return typeEq(a.elem, (b as { elem: CoreType }).elem);
+      return typeEq(a.elem, (b as { elem: CoreType }).elem, ptrBytes);
     case "tuple":
       return a.items.length === (b as { items: readonly CoreType[] }).items.length &&
-        a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i]));
+        a.items.every((x, i) => typeEq(x, (b as { items: readonly CoreType[] }).items[i], ptrBytes));
     case "closure":
       return true; // 闭包类型一致性的精确判定留给需要处
+    case "const":
+      return a.value === (b as { readonly kind: "const"; readonly value: string }).value;
     case "unknown":
       return true;
   }

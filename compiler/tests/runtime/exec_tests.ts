@@ -32,7 +32,11 @@ import { runJennyInProcess } from "../cli_inproc.ts";
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let passed = 0;
+// 定向复测（撤回变异时只跑相关用例，T-20261209-v0-2-friction）：JENNY_EXEC_ONLY=<子串> 只跑名字含该子串的用例
+const ONLY = process.env["JENNY_EXEC_ONLY"] ?? "";
+let skipped = 0;
 function test(name: string, fn: () => void): void {
+  if (ONLY !== "" && !name.includes(ONLY)) { skipped += 1; return; }
   fn();
   passed += 1;
   console.log(`ok ${passed} - ${name}`);
@@ -6760,9 +6764,6 @@ ret_single(5) => err(MyErr.Other)
 ret_single(1) => err(MyErrAlias)
 ret_single(1) => err(MyErrAlias.Bad)
 ret_single(1) => err(MyErrAlias.Other)
-ret_single(1) => err(MyErr.Nope)
-ret_single(1) => err(ArenaError.Invalid)
-ret_single(1) => err(MyErr.Bad.Extra)
 ret_union(2) => err(ArenaError)
 ret_union(2) => err(ArenaError.Invalid)
 ret_union(2) => err(ArenaError.Borrowed)
@@ -6869,9 +6870,6 @@ pub fn mk_owned_str() -> String {
       "pass", // ret_single(1) => err(MyErrAlias)
       "pass", // ret_single(1) => err(MyErrAlias.Bad)
       "fail", // ret_single(1) => err(MyErrAlias.Other)
-      "fail", // ret_single(1) => err(MyErr.Nope)
-      "fail", // ret_single(1) => err(ArenaError.Invalid)
-      "fail", // ret_single(1) => err(MyErr.Bad.Extra) (FC-8)
       "pass", // ret_union(2) => err(ArenaError)
       "pass", // ret_union(2) => err(ArenaError.Invalid)
       "fail", // ret_union(2) => err(ArenaError.Borrowed)
@@ -6897,6 +6895,34 @@ pub fn mk_owned_str() -> String {
       const t = ld.tests[i]!;
       const o = runOne(ld, t.name, t.fn);
       assert.equal(o.kind, expected[i], `断言 #${i + 1}（${t.name}）期望 ${expected[i]}，实得 ${o.kind}: ${o.detail}`);
+    }
+
+    // 1b) G-47（R05 §2.1）：不存在变体 / 越域错误 / 多余路径段静态分别报 E0339 / E0345 / E0339，绕过检查器时 jrt 仍兜底判 fail
+    const badJniSrc = jniSrc.replace(
+      "ret_single(1) => err(MyErrAlias.Other)",
+      "ret_single(1) => err(MyErr.Nope)\nret_single(1) => err(ArenaError.Invalid)\nret_single(1) => err(MyErr.Bad.Extra)",
+    );
+    const badDir = join(dir, "g47_bad");
+    mkdirSync(badDir, { recursive: true });
+    const badJniPath = join(badDir, "case.jni");
+    const badJnPath = join(badDir, "case.jn");
+    writeFileSync(badJniPath, badJniSrc);
+    writeFileSync(badJnPath, jnSrc);
+    const badChk = checkFile(badJniPath, false);
+    const badCodes = badChk.current.segs.flatMap((s) => s.diagnostics).map((d) => d.code);
+    assert.deepEqual(
+      badCodes,
+      ["E0339_UNKNOWN_MEMBER_OR_METHOD", "E0345_TYPE_MISMATCH", "E0339_UNKNOWN_MEMBER_OR_METHOD"],
+      `G-47 三条非法 => err(...) 断言期望 [E0339, E0345, E0339]，实得 ${JSON.stringify(badCodes)}`,
+    );
+    const pBadJni = parseSource(badJniSrc, badJniPath);
+    const pBadJn = parseSource(jnSrc, badJnPath);
+    const ldBad = load([...pBadJni.inputs, ...pBadJn.inputs]);
+    // 第 12、13、14 条（0-based）即上述三条非法断言，绕过检查器时 jrt 兜底判 fail
+    for (const idx of [12, 13, 14]) {
+      const t = ldBad.tests[idx]!;
+      const o = runOne(ldBad, t.name, t.fn);
+      assert.equal(o.kind, "fail", `绕过检查器时 G-47 非法断言 #${idx}（${t.name}）仍应兜底 fail，实得 ${o.kind}`);
     }
     assert.deepEqual(ld.rt.leaks(), []);
 
@@ -12182,4 +12208,281 @@ fn run_d379() -> i64 {
   assert.equal(runInt(ld, "run_d379"), 4n + 6n + 4n + 8n + 4n + 9n);
 });
 
+test("D386：常量泛型结构体 <T, const N> / <const N, T> / 多常量 <T, const N, const M> / 嵌套 Wrap<ConstBuf<T, N>> 运行正例（检查零诊断 + jrt 可区分返回值）", () => {
+  const ld = compileChecked(`
+const CAP: isize = 4
+pub trait Resettable {
+  fn reset(mut self)
+  fn reset_twice(mut self) { self.reset(); self.reset() }
+}
+pub struct ConstBuf<T: NonView, const N: isize> {
+  pub backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn push_val(mut self, own x: T) { self.backing.push(own x) }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) -> i64 { return self.backing.len().as<i64>() }
+}
+pub struct FrontConst<const N: isize, T: NonView> {
+  pub v: Vec<T>,
+}
+impl<const N: isize, T: NonView> FrontConst<N, T> {
+  @operator("[]")
+  pub fn at(self, i: isize) -> []T { return self.v.as_slice() }
+}
+impl<const N: isize, T: NonView> Resettable for FrontConst<N, T> {
+  fn reset(mut self) { self.v.clear() }
+}
+pub struct Matrix<T: NonView, const R: isize, const C: isize> {
+  pub data: Vec<T>,
+}
+impl<T: NonView, const R: isize, const C: isize> Matrix<T, R, C> {
+  pub fn add_val(mut self, own x: T) { self.data.push(own x) }
+  pub fn dims_sum(self) -> i64 { return (R + C).as<i64>() + self.data.len().as<i64>() }
+}
+pub struct Wrap<X: NonView> { pub inner: X }
+impl<T: NonView, const N: isize> Wrap<ConstBuf<T, N>> {
+  pub fn clear_inner(mut self) { self.inner.clear() }
+}
+pub fn run_d386() -> i64 {
+  var b: ConstBuf<i64, CAP> = ConstBuf<i64, CAP> { backing: Vec.new() }
+  b.push_val(10)
+  b.push_val(20)
+  val head: i64 = b.as_slice()[0]
+  val consumed_len: i64 = b.consume()
+  var fc: FrontConst<CAP, i64> = FrontConst<CAP, i64> { v: Vec.new() }
+  fc.v.push(7)
+  val second: i64 = fc[0][0]
+  fc.reset_twice()
+  var mat: Matrix<i64, 2, 3> = Matrix<i64, 2, 3> { data: Vec.new() }
+  mat.add_val(9)
+  val m_res: i64 = mat.dims_sum()
+  var w: Wrap<ConstBuf<i64, 4>> = Wrap<ConstBuf<i64, 4>> { inner: ConstBuf<i64, 4> { backing: Vec.new() } }
+  w.inner.push_val(5)
+  w.clear_inner()
+  return head + consumed_len + second + m_res + w.inner.backing.len().as<i64>()
+}
+`, "d386_const_generic_exec.jn");
+  assert.equal(runInt(ld, "run_d386"), 10n + 2n + 7n + 6n + 0n);
+});
+
+test("D387（M3 靶标）：ensures + 返回 mut []T / mut dyn / mut []T ! E / 元组（含 result 只读重借、old、出口释放再借、反向对照与 CONTRACT_VIOLATION 零泄漏）", () => {
+  const ld = compileChecked(`
+pub trait Counter {
+  fn get(self) -> i64
+  fn inc(mut self)
+}
+pub struct Cnt { pub n: i64 }
+impl Counter for Cnt {
+  fn get(self) -> i64 { return self.n }
+  fn inc(mut self) { self.n = self.n + 1 }
+}
+pub error E { Bad }
+pub struct Holder {
+  pub v: Vec<i64>,
+  pub c: Cnt,
+}
+impl Holder {
+  pub fn as_mut_slice(mut self) -> mut []i64
+    ensures true
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_checked(mut self) -> mut []i64
+    ensures result.len() == old(self.v.len())
+    ensures result.len() > 0
+    ensures result[0] >= 0
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_slice_fail(mut self) -> mut []i64
+    ensures result.len() > 999
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn as_mut_dyn(mut self) -> mut dyn Counter
+    ensures result.get() >= 0
+  {
+    return self.c
+  }
+  pub fn try_mut_slice(mut self) -> mut []i64 ! E
+    ensures result.len() > 0
+    ensures result[0] >= 0
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn split_checked(mut self) -> (mut []i64, mut []i64)
+    ensures true
+  {
+    return self.v.as_mut_slice().split_at_mut(1)
+  }
+}
+fn bump_param(mut h: Holder) -> i64 {
+  val m: mut []i64 = h.as_mut_slice()
+  m[0] = m[0] + 1
+  return m[0]
+}
+pub fn run_all() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 5 } }
+  h.v.push(10)
+  h.v.push(20)
+  if true {
+    val ms: mut []i64 = h.as_mut_slice()
+    ms[0] = 30
+  }
+  // 退出内层作用域后独占标签须已归还，支持再次独占借用与 ensures 内 result[0] 只读重借
+  if true {
+    val ms2: mut []i64 = h.as_mut_slice_checked()
+    ms2[0] = ms2[0] + 5
+  }
+  // mut dyn + ensures + 释放后再借
+  if true {
+    val md: mut dyn Counter = h.as_mut_dyn()
+    md.inc()
+  }
+  var dyn_v: i64 = 0
+  if true {
+    val md2: mut dyn Counter = h.as_mut_dyn()
+    md2.inc()
+    dyn_v = md2.get()
+  }
+  // 元组 (mut []i64, mut []i64) + ensures
+  if true {
+    val (l, r) = h.split_checked()
+    l[0] = l[0] + 1
+    r[0] = r[0] + 2
+  }
+  // 反向对照（核对补充 6）：普通 mut 形参与栈闭包借用捕获（preserveExcl=false）退出后须正常释放标签
+  val bumped: i64 = bump_param(mut h)
+  if true {
+    val ms3: mut []i64 = h.as_mut_slice()
+    val rd = fn[ms3]() -> i64 { return ms3[0] }
+    val _snap: i64 = rd()
+  }
+  // 若上述闭包捕获未释放标签，下面再次独占借用会报 EXCLUSIVE_VIOLATION
+  val ms4: mut []i64 = h.as_mut_slice()
+  return ms4[0] + ms4[1] + dyn_v + bumped
+}
+pub fn run_fallible() -> i64 ! E {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(40)
+  val ms: mut []i64 = h.try_mut_slice()?
+  ms[0] = ms[0] + 2
+  return ms[0]
+}
+pub fn run_fail_contract() -> i64 {
+  var h: Holder = Holder { v: Vec.new(), c: Cnt { n: 1 } }
+  h.v.push(1)
+  val ms: mut []i64 = h.as_mut_slice_fail()
+  return ms[0]
+}
+`, "d387_ensures_excl_view.jn");
+  // h.v[0]: 10 -> 30 -> 35 -> 36 -> 37 (bump_param); h.v[1]: 20 -> 22; dyn_v: 5 -> 6 -> 7
+  assert.equal(runInt(ld, "run_all"), 37n + 22n + 7n + 37n);
+  const resFallible = run(ld, "run_fallible");
+  assert.equal(resFallible.kind, "pass", `run_fallible 须 pass，实得 ${JSON.stringify(resFallible)}`);
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "D387 正常路径结束后应 0 独占标签泄漏");
+
+  // ensures 失败触发 CONTRACT_VIOLATION，退栈后 activeExclTags 与堆泄漏均归零
+  const failRes = run(ld, "run_fail_contract");
+  assert.equal(failRes.kind, "fault");
+  assert.equal(failRes.fault, "CONTRACT_VIOLATION");
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "D387 ensures 失败拆栈后应 0 独占标签泄漏");
+  assert.deepEqual(ld.rt.leaks(0), [], "D387 ensures 失败拆栈后应 0 资源泄漏");
+
+  // 绕过检查器验证：返回的 mut []i64 标签确实保持活跃，重复独占借用仍准确触发 EXCLUSIVE_VIOLATION
+  const ldUnchecked = compile(`
+pub struct Holder { pub v: Vec<i64> }
+impl Holder {
+  pub fn as_mut_slice(mut self) -> mut []i64
+    ensures result.len() > 0
+  {
+    return self.v.as_mut_slice()
+  }
+}
+pub fn dup_conflict() -> i64 {
+  var h: Holder = Holder { v: Vec.new() }
+  h.v.push(10)
+  val m1: mut []i64 = h.as_mut_slice()
+  val m2: mut []i64 = h.as_mut_slice()
+  m1[0] = 1
+  m2[0] = 2
+  return m1[0]
+}
+`, "d387_dup_conflict_unchecked.jn");
+  const dupRes = run(ldUnchecked, "dup_conflict");
+  assert.equal(dupRes.kind, "fault", `重复独占借用须报 fault，实得 ${JSON.stringify(dupRes)}`);
+  assert.equal(dupRes.fault, "EXCLUSIVE_VIOLATION", `须报 EXCLUSIVE_VIOLATION，实得 ${JSON.stringify(dupRes)}`);
+  assert.equal(ldUnchecked.rt.leakedExclusiveTags(0), 0, "冲突退栈后应 0 标签泄漏");
+});
+
+test("jrt 标量 BITS 为 u32（可移位与拓宽至 usize）且蓝图单行断言 => null 区分 null 与 Result.err", () => {
+  // 1. 标量 BITS 为 u32：与 library/builtin/scalars.jni 真值源对齐，支持 u32 算术/移位及无损拓宽至 usize
+  const ldBits = compile(`
+pub fn check_bits() -> isize {
+  val b_i8: u32 = i8.BITS
+  val b_i64: u32 = i64.BITS
+  val b_isize: u32 = isize.BITS
+  val b_f32: u32 = f32.BITS
+  val b_f64: u32 = f64.BITS
+  val b_char: u32 = char.BITS
+  val wide: usize = i64.BITS
+  assert(b_i8 == 8 && b_i64 == 64 && b_isize == 64)
+  assert(b_f32 == 32 && b_f64 == 64 && b_char == 32 && wide == 64)
+  val max_pow2: isize = (1).as<isize>() << (isize.BITS - 2)
+  return max_pow2
+}
+`, "jrt_bits_u32.jn");
+  const rBits = run(ldBits, "check_bits");
+  assert.equal(rBits.kind, "pass", `check_bits 须通过，实得 ${JSON.stringify(rBits)}`);
+  assert.equal(call(ldBits, "check_bits"), 1n << 62n);
+
+  // 2. 蓝图单行断言 expr => null：T? 返回 null 须 pass，非空 T? => null 须 fail，Result.err => null 须 fail（不可误判 pass 或 illtyped）
+  const jniSrc = [
+    "```jenny_decl",
+    "pub error E { Boom = \"boom\" }",
+    "pub fn opt_none() -> i64?",
+    "pub fn opt_some() -> i64?",
+    "pub fn res_ok_null() -> i64? ! E",
+    "pub fn res_err() -> i64? ! E",
+    "```",
+    "",
+    "```jenny_test",
+    "opt_none() => null",
+    "opt_some() => 7",
+    "opt_some() => null",
+    "res_ok_null() => null",
+    "res_err() => null",
+    "res_err() => err(E)",
+    "res_err() => err(E.Boom)",
+    "opt_none() => err(E)",
+    "```",
+    "",
+  ].join("\n");
+  const jnSrc = [
+    "pub fn opt_none() -> i64? { return null }",
+    "pub fn opt_some() -> i64? { return 7 }",
+    "pub fn res_ok_null() -> i64? ! E { return null }",
+    "pub fn res_err() -> i64? ! E { raise E.Boom }",
+    "",
+  ].join("\n");
+  const pJni = parseSource(jniSrc, "jrt_arrow_null.jni");
+  const pJn = parseSource(jnSrc, "jrt_arrow_null.jn");
+  assert.deepEqual(pJni.parseErrors, []);
+  assert.deepEqual(pJn.parseErrors, []);
+  const ldArrow = load([...pJni.inputs, ...pJn.inputs]);
+  assert.deepEqual(ldArrow.unsupported, []);
+  const outs = ldArrow.tests.map((t) => runOne(ldArrow, t.name, t.fn));
+  assert.deepEqual(
+    outs.map((o) => o.kind),
+    ["pass", "pass", "fail", "pass", "fail", "pass", "pass", "fail"],
+    `蓝图箭头断言结果不符：${JSON.stringify(outs)}`,
+  );
+});
+
 console.log(`\n${passed} passed`);
+if (ONLY !== "") {
+  console.log(`（JENNY_EXEC_ONLY=${ONLY}：跳过 ${skipped} 个不匹配的用例）`);
+  if (passed === 0) { console.error(`JENNY_EXEC_ONLY=${ONLY} 没有匹配任何用例`); process.exit(1); }
+}

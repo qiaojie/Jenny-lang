@@ -1,0 +1,9 @@
+```jenny_decl
+module m2
+import pk.m1.{S}
+pub type A = S
+impl A {
+  pub fn tw(self) -> i64
+  @operator("+") pub fn add(self, o: S) -> S
+}
+```

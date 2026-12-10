@@ -1,0 +1,9 @@
+// case: E0339-N220
+// spec: R02 §1.3（P-42 Q2=A，C-07 分支 1）：widening_mul 严格限无符号整数，有符号整数 i64 调用须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad_signed_wmul() -> (i64, i64) {
+  return i64 { 3 }.widening_mul(i64 { 4 })
+}

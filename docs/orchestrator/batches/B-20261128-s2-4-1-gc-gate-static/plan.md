@@ -71,7 +71,7 @@
 #### 详细文档链接
 - 交接单：[T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 - 台账：[`D297`](../../../ledger/compiler.md#d297)、[`G-43` / `G-44`](../../../ledger/spec_gap_ledger.md)
-- 依据：[排雷文档](../../../plan/2026-11-26_wave2_gc_readiness.md) §6、§9.2
+- 依据：[排雷文档](../../../plan/archive/2026-11-26_wave2_gc_readiness.md) §6、§9.2
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

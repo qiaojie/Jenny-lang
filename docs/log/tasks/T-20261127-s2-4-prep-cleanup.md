@@ -2,7 +2,7 @@
 
 - **Agent：** `agy-code`
 - **状态：** 🔎 自检通过，待独立验收（用户决策 Q1 选 A 已确认 5 处 `docs/tests/` 历史反例探针变化并更新 `impact-predict`，`preflight` 全部 8 项通过）
-- **来源：** [交接单](../../handoff/T-20261127-s2-4-prep-cleanup.md)、[排雷文档](../../plan/2026-11-26_wave2_gc_readiness.md) `W2-16` / `§9.2 Q8`、台账 [`D127`](../../ledger/compiler.md#d127) / [`D232`](../../ledger/compiler.md#d232) / [`D289`](../../ledger/compiler.md#d289) / [`D291`](../../ledger/compiler.md#d291)
+- **来源：** [交接单](../../handoff/T-20261127-s2-4-prep-cleanup.md)、[排雷文档](../../plan/archive/2026-11-26_wave2_gc_readiness.md) `W2-16` / `§9.2 Q8`、台账 [`D127`](../../ledger/compiler.md#d127) / [`D232`](../../ledger/compiler.md#d232) / [`D289`](../../ledger/compiler.md#d289) / [`D291`](../../ledger/compiler.md#d291)
 - **分支和起点：** `orch/T-20261127-s2-4-prep-cleanup`，基准 `HEAD` = `70900f3d`（对照 `origin/develop`）
 
 ---

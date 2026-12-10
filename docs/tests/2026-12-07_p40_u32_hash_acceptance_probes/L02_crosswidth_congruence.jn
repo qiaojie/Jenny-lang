@@ -1,0 +1,75 @@
+// L02（维度 1：本地）：跨宽度同值同哈希（0、±1、2^31-1、-2^31）、混写判等同余、T? 直透、gc 身份同余、SlotPut.Full、typeid 仍为 u64。
+// 期望：run --fn main 通过；run --fn n2 以可恢复故障 INTEGER_OVERFLOW 结束（提案 §4 N2）；run --fn n2w 通过
+pub struct G {
+  pub g: gc i64
+}
+pub enum MyPut {
+  Placed(isize),
+  Full(i64),
+}
+pub fn main() {
+  // 跨宽度同值
+  assert(i8 { 0 }.hash() == i16 { 0 }.hash() && i16 { 0 }.hash() == i32 { 0 }.hash() && i32 { 0 }.hash() == i64 { 0 }.hash())
+  assert(i8 { 1 }.hash() == i16 { 1 }.hash() && i16 { 1 }.hash() == i32 { 1 }.hash() && i32 { 1 }.hash() == i64 { 1 }.hash())
+  assert(i8 { -1 }.hash() == i16 { -1 }.hash() && i16 { -1 }.hash() == i32 { -1 }.hash() && i32 { -1 }.hash() == i64 { -1 }.hash())
+  assert(i32.MAX.hash() == i64 { 2147483647 }.hash() && i32.MAX.hash() == isize { 2147483647 }.hash())
+  assert(i32.MIN.hash() == i64 { -2147483648 }.hash() && i32.MIN.hash() == isize { -2147483648 }.hash())
+  assert(u8 { 200 }.hash() == u16 { 200 }.hash() && u16 { 200 }.hash() == u32 { 200 }.hash() && u32 { 200 }.hash() == u64 { 200 }.hash())
+  assert(u32.MAX.hash() == u64 { 4294967295 }.hash() && u32.MAX.hash() == i64 { 4294967295 }.hash())
+  assert(i8 { 100 }.hash() == u8 { 100 }.hash() && i64 { 100 }.hash() == usize { 100 }.hash())
+  // 高 32 位参与雪崩
+  assert((i64 { 1 } << 40).hash() != (i64 { 2 } << 40).hash())
+  assert((i64 { 1 } << 32).hash() != i64 { 0 }.hash())
+  assert(i64 { 0x100000001 }.hash() != i64 { 1 }.hash())
+  // 混写判等同余：x: i64 == y: i32 ⇒ hash 相等
+  val x: i64 = -7
+  val y: i32 = -7
+  assert(x == y)
+  assert(x.hash() == y.hash())
+  val ux: u64 = 3000000000
+  val uy: u32 = 3000000000
+  assert(ux == uy && ux.hash() == uy.hash())
+  // T? 直透与 null
+  val sx: i64? = -7
+  assert(sx == x && sx.hash() == x.hash())
+  val ns: String? = null
+  assert(ns.hash() == u32 { 0xffffffff })
+  val ss: String? = String.from_str("q")
+  assert(ss.hash() == "q".hash())
+  // 字符串三态恒等（拼接产生的 String 与 literal / str 切片）
+  val owned: String = String.from_str("x") + String.from_str("a")
+  val v: str = owned.as_str()
+  assert(owned.hash() == "xa".hash() && v.hash() == "xa".hash())
+  // gc 身份同余
+  val g1: gc i64 = new gc i64 { 5 }
+  val g2: gc i64 = g1
+  val g3: gc i64 = new gc i64 { 5 }
+  assert(g1 == g2 && g1.hash() == g2.hash())
+  assert(g1 != g3)
+  // 身份哈希值域必须在 u32 内（撤回变异 W6：返回 64 位身份值时变红）
+  assert(g1.hash() <= u32.MAX && g3.hash() <= u32.MAX)
+  val gw: u64 = g3.hash()
+  assert(gw <= u64 { 4294967295 })
+  val o1: G = G { g: g1 }
+  val o2: G = G { g: g2 }
+  assert(o1 == o2 && o1.hash() == o2.hash())
+  val gn: gc? i64 = null
+  assert(gn.hash() == u32.MAX)
+  // SlotPut.Full 与同形用户枚举
+  var buf: SlotBuf<i64> = SlotBuf.new(1)
+  val p0: SlotPut<i64> = buf.put(10)
+  val p1: SlotPut<i64> = buf.put(-3)
+  assert(p0.hash() == MyPut.Placed(0).hash())
+  assert(p1.hash() == MyPut.Full(-3).hash())
+  // typeid 仍为 u64
+  val t: u64 = typeid<i32>()
+  assert(t != u64 { 0 })
+}
+pub fn n2() -> bool {
+  val a: u32 = u32 { 1 }
+  return (a.hash() * 2654435761) == 1
+}
+pub fn n2w() -> bool {
+  val a: u32 = u32 { 1 }
+  return a.hash().wrapping_mul(2654435761) != 1
+}

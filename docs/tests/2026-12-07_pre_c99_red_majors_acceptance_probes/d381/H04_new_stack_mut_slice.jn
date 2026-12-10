@@ -1,0 +1,7 @@
+// H04（维度 1）：new stack 产出的 mut []i64 装入视图结构体再 new gc → 期望 E0203
+struct MB { s: mut []i64 }
+pub fn bad(n: i64) -> i64 {
+  val buf = new stack [n]i64 { fill: 0 }
+  val g = new gc MB { s: buf }
+  return 0
+}

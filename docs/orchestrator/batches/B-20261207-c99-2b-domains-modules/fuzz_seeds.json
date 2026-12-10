@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261207-c99-2b-domains-modules",
+  "seed_range": [
+    257757000,
+    257758000
+  ],
+  "allocations": [
+    {
+      "seed": 257757000,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-07T10:25:00.000Z"
+    },
+    {
+      "seed": 257757001,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T11:12:01.759Z"
+    },
+    {
+      "seed": 257757002,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T11:12:35.653Z"
+    },
+    {
+      "seed": 257757003,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T12:04:42.000Z"
+    },
+    {
+      "seed": 257757004,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T12:05:13.608Z"
+    },
+    {
+      "seed": 257757005,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T12:41:00.499Z"
+    },
+    {
+      "seed": 257757006,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T12:41:39.512Z"
+    },
+    {
+      "seed": 257757007,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T16:21:27.497Z"
+    },
+    {
+      "seed": 257757008,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T16:21:53.885Z"
+    },
+    {
+      "seed": 257757009,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T17:15:18.706Z"
+    },
+    {
+      "seed": 257757010,
+      "task_id": "T-20261207-c99-2b-domains-modules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-07T17:15:46.619Z"
+    }
+  ]
+}

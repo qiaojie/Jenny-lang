@@ -2304,6 +2304,8 @@ async function case19(): Promise<void> {
   mkdirSync(repo, { recursive: true });
   G(repo, ["init", "-q", "-b", "develop"]);
   put(repo, "docs/handoff/T-20261125-bad.md", "# T-20261125-bad\n\n### 完成标准\n- `regress --full` 全绿\n");
+  // validate 另对交接单做路径存在性自查（T-20261209-v0-2-friction）：夹具仓库补上 ok 单引用的 compiler/tools/regress.ts，本断言仍只看 --full 预警
+  put(repo, "compiler/tools/regress.ts", "");
   put(repo, "docs/handoff/T-20261125-ok.md", "# T-20261125-ok\n\n## 完成标准\n- `cd compiler && node tools/regress.ts` 与 `--catalog` 全绿（改动 `state_reset.ts` 例外时跑 `regress --full --with-cli`）\n");
   put(repo, "docs/orchestrator/batches/B-20261125-warn/batch.json", JSON.stringify({
     batch_id: "B-20261125-warn", base_branch: "origin/develop", mode: "serial",

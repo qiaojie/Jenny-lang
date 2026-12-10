@@ -1,0 +1,14 @@
+// case: E0347-N49
+// spec: R05 §8.1（Std-Found-1 / BG7 安全前置）：带 Tapestry.toml 的第三方用户包（pkgId != "std"）裸调 __jn_mem_swap 报 E0347
+// expect: E0347
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn bad() -> i64 {
+  var x: i64 = 1
+  var y: i64 = 2
+  __jn_mem_swap(mut x, mut y)
+  return x
+}

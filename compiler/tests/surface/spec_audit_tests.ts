@@ -231,8 +231,9 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
       mkdirSync(join(tmp, "compiler", "tools"), { recursive: true });
       cpSync(specAuditScript, join(tmp, "compiler", "tools", "spec_audit.ts"));
       cpSync(specAuditLibScript, join(tmp, "compiler", "tools", "spec_audit_lib.ts"));
-      symlinkSync(join(compilerDir, "src"), join(tmp, "compiler", "src"));
-      symlinkSync(join(compilerDir, "node_modules"), join(tmp, "compiler", "node_modules"));
+      const dirLinkType = process.platform === "win32" ? "junction" : undefined;
+      symlinkSync(join(compilerDir, "src"), join(tmp, "compiler", "src"), dirLinkType);
+      symlinkSync(join(compilerDir, "node_modules"), join(tmp, "compiler", "node_modules"), dirLinkType);
       cpSync(join(repoRoot, "docs", "design", "specs"), join(tmp, "docs", "design", "specs"), { recursive: true });
 
       const r10 = join(tmp, "docs", "design", "specs", "reference", "10_stack_dynamic_alloc.md");

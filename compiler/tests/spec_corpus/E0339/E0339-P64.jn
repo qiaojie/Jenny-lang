@@ -1,0 +1,62 @@
+// case: E0339-P64
+// spec: R03 §3.3、§1.2（Std-Found-2a 关闭 D442）：类型集（Int / SignedInt / UnsignedInt / Float / Numeric 与用户 Default 候选集）全体候选共同实现 Default 时，可直接调用 T.default() 无需叠写 + Default
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（main_check 已真执行）
+
+struct A {
+  pub x: i64,
+}
+
+struct B {
+  pub y: i64,
+}
+
+impl Default for A {
+  pub fn default() -> A {
+    return A { x: 11 }
+  }
+}
+
+impl Default for B {
+  pub fn default() -> B {
+    return B { y: 22 }
+  }
+}
+
+fn z_int<T: Int>() -> T {
+  return T.default()
+}
+
+fn z_signed<T: SignedInt>() -> T {
+  return T.default()
+}
+
+fn z_unsigned<T: UnsignedInt>() -> T {
+  return T.default()
+}
+
+fn z_float<T: Float>() -> T {
+  return T.default()
+}
+
+fn z_numeric<T: Numeric>() -> T {
+  return T.default()
+}
+
+fn z_user<T: A | B>() -> T {
+  return T.default()
+}
+
+fn main_check() -> i64 {
+  val a: i64 = z_int()
+  val b: i8 = z_signed()
+  val c: u16 = z_unsigned()
+  val d: f64 = z_float()
+  val e: f32 = z_numeric()
+  val ua: A = z_user()
+  val ub: B = z_user()
+  val _f: bool = d == 0.0 && e == 0.0
+  return a + b.as<i64>() + c.as<i64>() + ua.x + ub.y
+}

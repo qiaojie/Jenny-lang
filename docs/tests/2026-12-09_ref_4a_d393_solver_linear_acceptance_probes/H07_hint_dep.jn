@@ -1,0 +1,17 @@
+// case: H07
+// expect: -
+fn h1(c: bool, b: u8) -> bool { return (if c { 1 } else { 300 }) + 1 == b }
+fn h2(c: bool, b: u8) -> bool { return b == (if c { 1 } else { 300 }) + 1 }
+fn h3(c: bool) -> u8 { val x: u8 = (if c { 1 } else { 300 }) + 1; return x }
+fn h4(c: bool, b: u8) -> bool { return (if c { 1 } else { 2.5 }) + 1 < b }
+fn h5(c: bool, b: f32) -> bool { return (if c { 1 } else { 16777217 }) + 1 == b }
+fn h6(c: bool, b: u8) -> bool { return ((if c { 1 } else { 300 }) + 1) + 2 == b }
+fn h7(c: bool, b: u8) -> u8 { return (if c { 1 } else { 300 }) + 1 + b }
+fn h8(c: bool, b: u8) -> u8 { return b + (if c { 1 } else { 300 }) + 1 }
+fn h9(c: bool, b: u8) -> bool { return (match c { true -> 1
+ false -> 300 }) + 1 == b }
+fn h10(p: u8?, b: u8) -> bool { return (p ?? 300) + 1 == b }
+fn h11(b: u8) -> bool { return (null ?? 300) + 1 == b }
+fn h12(c: bool, b: i8) -> bool { return (if c { -128 } else { 127 }) - 1 == b }
+fn h13(c: bool, b: u8) -> u8 { return ((if c { 1 } else { 300 }) + 1) << 1 }
+fn main() -> i64 { return 0 }

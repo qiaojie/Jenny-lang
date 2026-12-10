@@ -1,0 +1,12 @@
+```jenny_decl
+module case
+import case.lib
+import case.mid
+
+pub fn top() -> i64
+```
+
+```jenny_test
+top() => 52
+test "case_block" { assert(top() == 52) }
+```

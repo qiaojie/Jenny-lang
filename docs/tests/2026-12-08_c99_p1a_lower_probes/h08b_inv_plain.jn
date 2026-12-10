@@ -1,0 +1,10 @@
+struct B { y: i64 }
+fn pos(b: B) -> bool { return b.y > 0 }
+struct W {
+  v: B
+  invariant pos(self.v)
+}
+fn main() -> i64 {
+  val b: W = W { v: B { y: -4 } }
+  return b.v.y
+}

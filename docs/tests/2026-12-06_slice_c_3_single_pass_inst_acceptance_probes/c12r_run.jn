@@ -1,0 +1,4 @@
+// C12R：C12 的被接受程序实跑（观察是否运行期类型混淆）（实跑）
+fn wrap<T>(x: T?) -> T? { return x }
+fn g<T>(a: T) -> bool { return wrap(null) == null }
+fn run() { assert(g(5)) }

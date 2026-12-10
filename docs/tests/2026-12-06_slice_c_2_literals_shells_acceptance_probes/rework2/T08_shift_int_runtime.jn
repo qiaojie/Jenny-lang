@@ -1,0 +1,11 @@
+// T08 对照：整数字面量移位在合法整数位置实跑值准确（与 u8 合流、三元素数组、显式转 f64 后参与浮点运算）
+// expect: -
+// run: test=：pass
+fn a(u: u8) -> i64 { return [1 << 1, 2 << 1, u][1].as<i64>() }
+fn b() -> f64 { return ((1 << 1) + (2 << 1)).as<f64>() * 1.5 }
+fn c(x: i64) -> i64 { return (if x > 0 { 1 << 2 } else { 3 }).as<i64>() }
+test "t" {
+  assert(a(9) == 4)
+  assert(b() == 9.0)
+  assert(c(1) == 4)
+}

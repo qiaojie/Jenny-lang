@@ -12,14 +12,14 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
 import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { sendType } from "../../sema/predicates.ts";
-import { isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -43,7 +43,7 @@ import {
   E0339,
   E0518,
 } from "./codes.ts";
-import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
+import { BUILTIN_HOSTS, keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
@@ -61,7 +61,7 @@ import { expandAssocTypeBounds, expandTraitSelfBounds, expandTraitSupertraits } 
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
-import { checkReturnExits, synth, probeType } from "./synth.ts";
+import { checkReturnExits, synth, probeType, resolveExprType } from "./synth.ts";
 import { probeInvariantCheck, probeSelfCheck } from "./probe_guard.ts";
 import { checkGuardParamModes, check, blockLits } from "./check.ts";
 import { settlePostInstantiations } from "./post_inst.ts";
@@ -111,12 +111,13 @@ export function keyNorm(
       }
     } else if (idx !== undefined && isUnresolvedConcreteProj(t)) {
       // 台账 D266（设计卡 FC-5）：具体关联类型投影（含宿主即本 impl 目标如 Holder.Item）统一走 resolveAssocChain 唯一归一，不借用本 impl 的 Self 绑定
-      const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+      const concSegs = concreteAssocProjDeclSegs(t);
+      const segs = concSegs ?? 1;
       const base: TypeExpr = {
         ...t,
         path: t.path.slice(0, segs),
         segArgs: t.segArgs.slice(0, segs),
-        declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+        declSegs: concSegs ?? undefined,
         projTrait: undefined,
       };
       const resolved = resolveAssocChain(idx, base, t.path.slice(segs), t.projTrait);
@@ -295,10 +296,17 @@ export function checkTraitImpl(
   // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
   const assoc = new Map<string, TypeExpr>();
   const assocBindings = new Map<string, AssocTypeBinding>();
+  const declaredAssoc = new Set<string>(
+    tr.members.filter((mem) => mem.kind === "AssocTypeDecl").map((mem) => mem.name),
+  );
   for (const m of d.members) {
     if (m.kind === "AssocTypeBinding") {
       assoc.set(m.name, m.bound);
       assocBindings.set(m.name, m);
+      // R03 §1.1（台账 G-38）：impl Trait for Type 禁止编写该 trait 未声明的关联类型绑定（E0511）
+      if (!declaredAssoc.has(m.name)) {
+        diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 绑定了 trait \`${tr.name}\` 未声明的关联类型 \`${m.name}\``, m.span);
+      }
     }
   }
   // `delegate Trait to self.x` 合成整个协议（impl 块内或目标类型结构体内均可声明）
@@ -533,36 +541,65 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       const tps = d.kind === "EnumDecl" ? d.typeParams : [];
       for (const v of d.variants) for (const f of v.recordPayload ?? []) checkFieldDefault(dc, f, tps);
     } else if (d.kind === "ImplDecl") {
-      // S1.4c-1：E0513_ORPHAN_IMPL 孤儿规则（单文件与包级通用：内建固有 impl / 自动派生标记 trait / 内建×内建）
+      // S1.4c-1 + D396（方案 A1 / FC-15 / FC-16）：展开类型别名后判孤儿规则（内建/原语/非名义固有 impl、自动派生标记 trait、内建×内建）
+      const expandedHost = resolveImplTargetType(d, dc.in.idx.typeAliases);
+      const isUserShadowedName = (n: string): boolean => {
+        const uDecl = dc.in.idx.structs.get(n) ?? dc.in.idx.onlyEnums.get(n) ?? dc.in.idx.errors.get(n);
+        return uDecl !== undefined && uDecl.span.file !== "" && !uDecl.span.file.startsWith("<");
+      };
+      let emittedInherentOrphan = false;
       if (d.forType === null) {
-        const tname = nomName(d.target);
-        if (NOMINAL_BUILTIN_TYPES.has(tname)) {
-          diag(dc, E0513, `禁止为内建名义类型 \`${tname}\` 编写固有 impl（孤儿规则，next/01 §1.4）`, d.span);
+        const rawName = nomName(d.target);
+        const tpNames = new Set(d.typeParams.map((tp) => tp.name));
+        const skipOrphanForOtherDiag =
+          tpNames.has(rawName) ||
+          dc.in.idx.typeSets.has(rawName) ||
+          dc.in.idx.boundAliases.has(rawName) ||
+          dc.in.idx.traits.has(rawName);
+        if (!skipOrphanForOtherDiag) {
+          if (expandedHost.kind === "TypeRef") {
+            // 方案 A1：展开为引用构造器维持 E0516（IT-1(h)），由下方 illegalTarget 报
+          } else if (expandedHost.kind === "TypeName") {
+            const en = nomName(expandedHost);
+            if (dc.in.idx.typeAliases.has(en)) {
+              // 循环别名（已有 E0342）或泛型别名缺实参（下方 E0516），不叠报 E0513
+            } else if (
+              NOMINAL_BUILTIN_TYPES.has(en) ||
+              (!isUserShadowedName(en) && (BUILTIN_HOSTS.has(en) || en === "void" || en === "never"))
+            ) {
+              diag(dc, E0513, `禁止为内建或原语类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
+              emittedInherentOrphan = true;
+            }
+          } else {
+            // 非名义类型（[]T / mut []T / [N]T / 元组 / T? / T!E / fn / dyn）统一报 E0513
+            diag(dc, E0513, `禁止为非名义类型 \`${showType(dc, expandedHost)}\` 编写固有 impl（孤儿规则，R03 §1.1）`, d.span);
+            emittedInherentOrphan = true;
+          }
         }
       } else {
         const trName = nomName(d.target);
         if (AUTO_MARKER_TRAITS.has(trName)) {
           diag(dc, E0513, `自动派生标记 trait \`${trName}\` 由编译器封闭推导，禁止手写 impl（next/01 §4.1）`, d.span);
         } else if (BUILTIN_TRAITS.has(trName)) {
-          const ft = d.forType;
+          const ft = expandedHost;
           const isBuiltinTarget =
             ft.kind === "TypeSlice" ||
             ft.kind === "TypeArray" ||
             ft.kind === "TypeTuple" ||
             (ft.kind === "TypeName" &&
+              !isUserShadowedName(nomName(ft)) &&
               (SCALARS.has(nomName(ft)) ||
                 nomName(ft) === "str" ||
                 nomName(ft) === "literal" ||
+                BUILTIN_HOSTS.has(nomName(ft)) ||
                 NOMINAL_BUILTIN_TYPES.has(nomName(ft))));
           if (isBuiltinTarget) {
             diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${showType(dc, ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
           }
         }
       }
-      // S1.3 验收 M3：`impl Trait for C` 的 self 定型为 for 后的具体类型（d.target 是 trait 名）
-      const selfT: TypeExpr =
-        d.forType ??
-        ({ kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+      // S1.3 验收 M3 + D396：self 定型为展开别名后的真实目标类型
+      const selfT: TypeExpr = expandedHost;
       const ownerName = selfT.kind === "TypeName" ? nomName(selfT) : typeHeadName(selfT);
       // P-24：impl 实体提前取——重复判定按结构目标（`impl Tr for Vec<i64>`/`Vec<u8>` 不同实体）
       const me = dc.in.idx.implEntities.find((x) => x.decl === d);
@@ -594,7 +631,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         }
       }
       // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
-      const ownerDecl = dc.in.idx.enums.get(nomName(d.target));
+      const ownerDecl = selfT.kind === "TypeName" ? dc.in.idx.enums.get(nomName(selfT)) : undefined;
       if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {
         for (const m of d.members) {
           if (m.kind === "FnDecl" && (SYNTH_ERROR_METHODS as readonly string[]).includes(m.name)) {
@@ -617,11 +654,11 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             // P-20 裁定 9（next/05 §1.1）：引用构造器（heap / handle / handle(own) / borrow 等）一律不是 impl 目标，不止裸形参内层
             p.k === "ref";
           const hasPackParam = d.typeParams.some((tp) => tp.isPack === true);
-          if (!hasPackParam && (illegalTarget(me.target) || me.malformed !== null)) {
+          if (!hasPackParam && !emittedInherentOrphan && (illegalTarget(me.target) || me.malformed !== null)) {
             const why = me.malformed !== null ? `（${me.malformed}）` : "（裸形参/dyn/不可匹配形态不允许作 impl 目标，P-24 IT-1…9）";
             diag(dc, E0516, `impl 目标 \`${showType(dc, me.forType)}\` 不是合法实现目标${why}`, d.target.span);
-          } else if (!hasPackParam && me.target.k === "t") {
-            const hd = dc.in.idx.structs.get(me.target.name) ?? dc.in.idx.onlyEnums.get(me.target.name);
+          } else if (!hasPackParam && !emittedInherentOrphan && me.target.k === "t") {
+            const hd = dc.in.idx.structs.get(me.target.name) ?? dc.in.idx.onlyEnums.get(me.target.name) ?? dc.in.idx.typeAliases.get(me.target.name);
             const need = hd !== undefined && hd.typeParams.length > 0;
             if (need && me.target.args.length === 0) {
               diag(dc, E0516, `impl 目标 \`${showType(dc, me.forType)}\` 缺泛型实参：泛型头须写全形参模式（如 \`impl<T> ${me.target.name}<T>\`，P-24 IT-1）`, d.target.span);
@@ -764,12 +801,14 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       // S5b1-6（第 2 类值位置）：static 初值走 check——按声明类型兼容
       check(dc, d.value, d.type, new Map(), "static 初值");
     } else if (d.kind === "BlueprintAssert") {
-      // 台账 D65：蓝图测试围栏的单行断言 `expr => expected` / `expr => err(E)` 的表达式是值位置，与测试块里的语句同样定型。
-      // 左侧无期望类型；右侧的期望值按左侧的成功类型（`T ! E` 取 `T`）检查。`err(E)` 的类型名由 jrt 比较运行期标签，这里不另查
+      // 台账 D65 + G-47（R05 §2.1）：蓝图测试围栏的单行断言 `expr => expected` / `expr => err(E[.Variant])` 的表达式是值位置，与测试块里的语句同样定型。
+      // 左侧无期望类型；右侧的期望值按左侧的成功类型（`T ! E` 取 `T`）检查；`=> err(...)` 静态校验路径段、错误类型与返回错误域
       check(dc, d.expr, null, new Map(), "蓝图断言");
       if (d.expected !== null) {
         const lt = expandTypeAlias(dc, synth(dc, d.expr, new Map()));
         check(dc, d.expected, lt === null ? OPAQUE : lt.kind === "TypeResult" ? lt.ok : lt, new Map(), "蓝图断言的期望值"); // 左侧推不出时不再级联
+      } else if (d.errorType !== null) {
+        checkBlueprintAssertError(dc, d.expr, d.errorType);
       }
     } else if (d.kind === "BlueprintTestBlock") {
       // surface/02 §3：测试块体按 `-> void!` 函数体处理——`?` 传播出的错误即该测试失败，错误通道是 AnyError
@@ -780,6 +819,77 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
     } else if (d.kind === "SpinFnDecl") {
       blockLits(dc, d.body, null, new Map());
     }
+  }
+}
+
+/**
+ * R05 §2.1（台账 G-47）：校验 `.jni` `jenny_test` 单行错误断言 `expr => err(E)` / `expr => err(E.Variant)`：
+ * - 未声明错误名已由 resolver 报 E0347（errReportedAt 跳过不级联）；外部未装载模块（declKey 以 `?` 开头）跳过；
+ * - 多余路径段（rest.length > 1）或不存在的变体名（含 AnyError.X）报 E0339；
+ * - 操作数不是错误类型（非 ErrorDecl 且非 AnyError）、左侧不是可失败结果 `T ! E_ret`、或目标错误类型不在 `E_ret` 允许范围内报 E0345。
+ */
+function checkBlueprintAssertError(dc: DeclCheckCtx, expr: Expr, et: TypeName): void {
+  if (errReportedAt(dc, et.span)) return;
+  if (et.declKey?.startsWith("?")) return;
+  const ownerSegs = et.declSegs !== undefined ? et.declSegs : et.path.length > 1 ? 1 : et.path.length;
+  const rest = et.path.slice(ownerSegs);
+  if (rest.length > 1) {
+    diag(dc, E0339, `错误断言 \`err(${et.path.join(".")})\` 包含多余路径段 \`${rest.slice(1).join(".")}\`（只允许 \`err(E)\` 或 \`err(E.Variant)\`）`, et.span);
+    return;
+  }
+  const headTn: TypeName = ownerSegs === et.path.length
+    ? et
+    : {
+        ...et,
+        path: et.path.slice(0, ownerSegs),
+        segArgs: et.segArgs.slice(0, ownerSegs),
+        declSegs: et.declSegs,
+      };
+  const expanded = expandTypeAlias(dc, headTn) ?? headTn;
+  const ownerKey = expanded.kind === "TypeName" ? nomName(expanded) : null;
+  const isAnyErr = ownerKey === "AnyError";
+  const errDecl = ownerKey !== null ? dc.in.idx.enums.get(ownerKey) : undefined;
+  const isErrDecl = errDecl !== undefined && errDecl.kind === "ErrorDecl";
+  if (!isAnyErr && !isErrDecl) {
+    diag(dc, E0345, `错误断言 \`err(${et.path.join(".")})\` 的操作数 \`${headTn.path.join(".")}\` 不是错误类型`, et.span);
+    return;
+  }
+  if (rest.length === 1) {
+    const vname = rest[0]!;
+    if (isAnyErr) {
+      diag(dc, E0339, `\`AnyError\` 是擦除错误类型，没有变体 \`${vname}\``, et.span);
+      return;
+    }
+    if (!errDecl!.variants.some((v) => v.name === vname)) {
+      diag(dc, E0339, `错误类型 \`${errDecl!.name}\` 没有变体 \`${vname}\``, et.span);
+      return;
+    }
+  }
+  const rawLt = synth(dc, expr, new Map())
+    ?? (errReportedAt(dc, expr.span) ? null : resolveExprType(dc, expr, new Map(), { allowFallback: true }));
+  const lt = expandTypeAlias(dc, rawLt);
+  if (lt === null || lt === OPAQUE) return;
+  if (lt.kind !== "TypeResult") {
+    diag(dc, E0345, `\`=> err(${et.path.join(".")})\` 左侧表达式类型为 \`${showType(dc, lt)}\`，不是可失败结果 \`T ! E\``, et.span);
+    return;
+  }
+  const errSpec = lt.error;
+  if (errSpec.kind === "ErrorAny") return;
+  const allowedTargets = errSpec.kind === "ErrorSingle" ? [errSpec.target] : errSpec.targets;
+  const allowedKeys = new Set<string>();
+  let allowsAny = false;
+  for (const tgt of allowedTargets) {
+    const exTgt = expandTypeAlias(dc, tgt) ?? tgt;
+    if (exTgt.kind === "TypeName") {
+      const k = nomName(exTgt);
+      if (k === "AnyError") allowsAny = true;
+      allowedKeys.add(k);
+    }
+  }
+  if (allowsAny) return;
+  if (ownerKey === null || !allowedKeys.has(ownerKey)) {
+    const chanStr = allowedTargets.map((t) => showType(dc, t)).join(" | ");
+    diag(dc, E0345, `错误类型 \`${headTn.path.join(".")}\` 不在左侧表达式返回错误域 \`${chanStr}\` 内`, et.span);
   }
 }
 
@@ -857,81 +967,19 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
     }
   }
 
-  // R8：泛型实例化结算——多趟归并后仍是占位（合一始终落空）的实参槽不可运行，
-  // 按 §10.7 第 2 项以 E0345 收口（`nn()`、`p.mm<T>()`、`W.az()` 未定向 T）
-  const undetSeen = new Set<string>();
-
-  const reportUndet = (e: Expr, ph: readonly boolean[] | undefined): void => {
-    if (ph === undefined || !ph.some((x) => x)) return;
-    const key = `${e.span.file}:${e.span.startLine}:${e.span.startCol}:${e.kind}`;
-    if (undetSeen.has(key)) return;
-    undetSeen.add(key);
-    diag(dc, E0345, "调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）", e.span);
-  };
-
-  // ph 对齐 [implArgs, dictArgs]——impl 层占位只在「形参是目标模式变量且匹配未绑定」
-  // 时记入（`W.az()` 的 T 无来源）；具体 impl 的 tpPos 回退槽不记
-  for (const [e, n] of dc.ledger.callInst) reportUndet(e, n.ph);
-
-  for (const [e, n] of dc.ledger.ctorInst) reportUndet(e, n.ph);
-
-  // 台账 D127 + D232（设计卡 FC-1）：全部调用、构造、泛型函数作值与泛型算符的实例化后复查统一收口到唯一入口
+  // 台账 D127 + D232（设计卡 FC-1）：全部调用、构造、泛型函数作值与泛型算符的实例化后复查统一收口到唯一入口（直接读 Core AST e.inst，退役 D41 四表）
   settlePostInstantiations(dc, (ty) => satisfiesTrait(dc, ty, "Boxable", new Map(), new Map()));
-
-  for (const [e, msg] of dc.ledger.assocAmbig) {
-    if (dc.ledger.assocOverlap.has(e)) continue;
-    if (dc.ledger.callInst.get(e)?.v.implId === undefined) diag(dc, E0518, msg, e.kind === "CallExpr" ? e.callee.span : e.span);
-  }
-
-  // R9-M5（next/01 §3.4）：泛型函数名作值而没有经 fn 期望类型实例化（无注解）——前导无从补，拒绝
-  {
-    const genericFns = new Set([...dc.in.idx.fns.values()].filter((f) => f.typeParams.length > 0).map((f) => f.name));
-    const scan = (body: unknown, bound: ReadonlySet<string>): void => {
-      const walk = (x: unknown, calleeSkip: unknown): void => {
-        if (Array.isArray(x)) { for (const y of x) walk(y, calleeSkip); return; }
-        if (x === null || typeof x !== "object") return;
-        const o = x as Record<string, unknown>;
-        if (o.kind === "IdentExpr" && x !== calleeSkip && typeof o.name === "string" && genericFns.has(o.name) && !bound.has(o.name)) {
-          if (!dc.ledger.callInst.has(x as Expr) && !errReportedAt(dc, (x as Expr).span)) {
-            diag(dc, E0345, `泛型函数 \`${o.name}\` 作值须进入 fn 类型位置，由期望类型确定类型实参`, (x as Expr).span);
-          }
-          return;
-        }
-        for (const k of Object.keys(o)) {
-          if (NON_CHILD_KEYS.has(k)) continue;
-          walk(o[k], o.kind === "CallExpr" ? o.callee : null);
-        }
-      };
-      walk(body, null);
-    };
-    const boundNames = (fn: FnDecl): Set<string> => {
-      const s = new Set<string>(fn.params.map((p) => p.name));
-      const col = (x: unknown): void => {
-        if (Array.isArray(x)) { for (const y of x) col(y); return; }
-        if (x === null || typeof x !== "object") return;
-        const o = x as Record<string, unknown>;
-        if ((o.kind === "VarStmt" || (typeof o.kind === "string" && (o.kind.endsWith("Pattern") || o.kind === "ClosureParam"))) && typeof o.name === "string") s.add(o.name);
-        for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) col(o[k]);
-      };
-      col(fn.body);
-      return s;
-    };
-    for (const it of dc.in.file.items) {
-      if (it.kind === "FnDecl" && it.body !== null) scan(it.body, boundNames(it));
-      if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body !== null) scan(m.body, boundNames(m));
-    }
-  }
 
   // S5e（覆盖不变式，S5 设计 §4 表第 10 类）：类型里内嵌的常量表达式（数组长度 `[N]T`、`[1 + 2]T`、`[sizeof<U>()]T`，
   // 常量实参 `W<(2 + 2)>`）也是值位置，期望类型为 `isize` 或对应常量形参的类型。它们的取值规则（E0344 等）由常量求值
   // 判定，这里只把类型写上：常量形参取其声明类型，全局 / 关联常量取其声明类型，整数字面量与算术按 `isize`，其余按 synth
   {
-    const constTyOf = (name: string, cps: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
-      cps.get(name) ?? dc.in.idx.constDecls.get(name)?.type ?? null;
+    const constTyOf = (x: Extract<Expr, { kind: "IdentExpr" }>, cps: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
+      cps.get(x.name) ?? dc.in.idx.constDecls.get(identName(x))?.type ?? null;
     const typeConstExpr = (x: Expr, want: TypeExpr, cps: ReadonlyMap<string, TypeExpr>): void => {
       if (x.ty !== undefined) return;
       let t: TypeExpr | null = null;
-      if (x.kind === "IdentExpr") t = constTyOf(x.name, cps);
+      if (x.kind === "IdentExpr") t = constTyOf(x, cps);
       else if (x.kind === "LiteralExpr" && x.litKind === "int") t = want;
       else if (x.kind === "UnaryExpr" && x.op === "-") { typeConstExpr(x.operand, want, cps); t = x.operand.ty ?? want; }
       else if (x.kind === "BinaryExpr") {

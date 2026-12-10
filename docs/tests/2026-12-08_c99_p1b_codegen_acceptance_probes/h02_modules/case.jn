@@ -1,0 +1,45 @@
+// H02：成员导入 / 模块限定维度——导入函数名作一等函数值、跨模块 dyn 形参（本模块擦除）、函数字段调用接收者单次求值
+module case
+import case.ops
+import case.ops.{add_one, Shape}
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+  return f(x)
+}
+struct Sq { s: i64 }
+impl Shape for Sq { fn area(self) -> i64 { return self.s * self.s } }
+struct Holder { cb: fn(i64) -> i64, tag: i64 }
+struct Ctr { n: i64 }
+fn bump(mut c: Ctr) -> isize {
+  c.n = c.n + 1
+  return 0
+}
+pub fn member_import_fn_value() -> i64 {
+  val a: i64 = apply(add_one, 10)
+  val b: i64 = apply(ops.add_one, 20)
+  assert(a == 11)
+  assert(b == 21)
+  return a * 100 + b
+}
+pub fn qualified_generic_fn_value() -> i64 {
+  val f: fn(i64) -> (i64, i64) = ops.twice
+  val t: (i64, i64) = f(7)
+  assert(t.p0 + t.p1 == 14)
+  return t.p0 + t.p1
+}
+pub fn cross_module_dyn() -> i64 {
+  val q: Sq = Sq { s: 3 }
+  val r: i64 = ops.measure(q)
+  assert(r == 18)
+  return r
+}
+pub fn fn_field_single_eval() -> i64 {
+  var c: Ctr = Ctr { n: 0 }
+  val hs: [1]Holder = [Holder { cb: add_one, tag: 1 }]
+  val r: i64 = (hs[bump(mut c)].cb)(5)
+  val r2: i64 = hs[bump(mut c)].cb(6)
+  assert(r == 6)
+  assert(r2 == 7)
+  assert(c.n == 2)
+  return c.n * 100 + r + r2
+}

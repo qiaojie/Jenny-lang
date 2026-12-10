@@ -1,0 +1,22 @@
+// X01（D447，基线既有）：C99 后端对“顶层 / 模块限定常量作接收者 + 带实参的内建方法”（K.rotate_left(1)、LIM.rotate_left(1)）报 GC_EXPR_DUPLICATE_EMIT 失败关闭；jrt 正常；e3–e5 为对照（无实参或先绑定局部）
+module case
+import ar
+import ar.{LIM}
+const K: u64 = 0xFFFFFFFFFFFFFFFF
+pub fn e1() -> i64 { val x: u64 = K.rotate_left(1)
+  assert(x == K)
+  return 1 }
+pub fn e2() -> i64 { val x: u64 = LIM.rotate_left(1)
+  assert(x == LIM)
+  return 1 }
+pub fn e3() -> i64 { val x: u64 = ar.LIM + 0
+  assert(x == ar.LIM)
+  return 1 }
+pub fn e4() -> i64 { val y: u64 = ar.LIM
+  val x: u64 = y.rotate_left(1)
+  return 1 }
+pub fn e5() -> i64 { val x: isize = ar.LIM.count_ones()
+  return 1 }
+pub fn e6() -> i64 { val x: u64 = ar.LIM.wrapping_add(ar.LIM)
+  assert(x == ar.LIM - 1)
+  return 1 }

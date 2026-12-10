@@ -1,0 +1,2 @@
+// H07 反例：类型集 <T: u8 | i8> 调仅无符号的 widening_mul，期望 E0339
+fn f<T: u8 | i8>(a: T, b: T) -> (T, T) { return a.widening_mul(b) }

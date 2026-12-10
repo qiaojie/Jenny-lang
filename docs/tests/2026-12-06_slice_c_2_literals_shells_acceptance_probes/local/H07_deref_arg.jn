@@ -1,0 +1,6 @@
+// H07_deref_arg FC-9：实参位 g(*3) 报 E0345
+// expect: E0345
+fn g(x: i64) -> i64 { return x }
+fn bad() -> i64 {
+  return g(*3)
+}

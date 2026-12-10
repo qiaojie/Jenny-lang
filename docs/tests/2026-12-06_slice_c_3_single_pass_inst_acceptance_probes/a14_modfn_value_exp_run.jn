@@ -1,0 +1,9 @@
+// A14：模块限定泛型函数名作值进 fn 期望位（std.mem.replace → fn(mut i64, own i64) -> i64）→ 合法；对照 A13（实跑）
+import std.mem
+fn run() {
+  val g: fn(mut i64, own i64) -> i64 = std.mem.replace
+  var a: i64 = 1
+  val prev: i64 = g(mut a, 2)
+  assert(prev == 1)
+  assert(a == 2)
+}

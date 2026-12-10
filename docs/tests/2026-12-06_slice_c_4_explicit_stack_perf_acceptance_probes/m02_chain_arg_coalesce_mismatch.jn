@@ -1,0 +1,4 @@
+// M02：方法链实参 `o ?? "x"`（o: i64?）两侧不同型 → 必须拒绝
+struct S { x: i64 }
+impl S { fn m(self, v: i64) -> S { return self } }
+fn f(s: S, o: i64?) -> S { return s.m(o ?? "x").m(2).m(3) }

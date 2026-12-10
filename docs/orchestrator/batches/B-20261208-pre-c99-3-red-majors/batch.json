@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261208-pre-c99-3-red-majors",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261208-pre-c99-3-red-majors",
+      "title": "C99-3 前红牌清零与用户算符闭环单：关闭 🔴 D404 + 🔴 D406 + ⚪ D405 + 🔴 D396（A1）",
+      "handoff_path": "docs/handoff/T-20261208-pre-c99-3-red-majors.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261208-c99-p1a-lower",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261208-c99-p1a-lower",
+      "title": "C99-P1a：中立层与 lower 单态化/布局闭环（关联类型、常量泛型、泛型结构体推断、切片虚表/invariant 与 DEFERRED_HOSTS）",
+      "handoff_path": "docs/handoff/T-20261208-c99-p1a-lower.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

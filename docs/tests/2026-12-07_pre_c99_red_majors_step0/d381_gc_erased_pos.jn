@@ -1,0 +1,18 @@
+// Step 0 探针（D381 正例对照）：gc dyn / gc fn / gc Plain / gc String / heap dyn / heap fn / arena []i64 豁免项零误拒且 jrt 跑通
+// 规范依据：R02 §8.2、R09 §3.1 第 1 条、R11 §6
+pub trait Show { fn id(self) -> i64 }
+pub struct Plain { pub x: i64 }
+impl Show for Plain { fn id(self) -> i64 { return self.x } }
+
+pub fn ok_gc_erased() -> i64 {
+  val d: gc dyn Show = new gc Plain { x: 7 }
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 5 }
+  val p: gc Plain = new gc Plain { x: 3 }
+  val s: gc String = new gc "hello"
+  val h: heap dyn Show = new heap Plain { x: 2 }
+  val hf: heap fn() -> i64 = new heap fn() -> i64 { return 1 }
+  var a: BumpArena = BumpArena.new(4096)
+  val base: [2]i64 = [4, 4]
+  val arr: arena []i64 = a.alloc_slice(base.as_slice())
+  return d.id() + f() + p.x + h.id() + hf() + arr.len().as<i64>() + s.len().as<i64>()
+}

@@ -1,0 +1,7 @@
+// H34_shift_lit 【本单回归】(1 << 3).as<i64>() 须零诊断；待验树 TyCoverageError（基线通过）
+// expect: -
+// run: test=：pass
+fn ok1() -> i64 {
+  return (1 << 3).as<i64>()
+}
+test "t" { assert(ok1() == 8) }

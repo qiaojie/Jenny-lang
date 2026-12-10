@@ -13,7 +13,7 @@
 
 ## 2. 完整背景与具体现象
 
-S2.3-2 第 1 单（Arena 的 jrt 运行期语义）的第 0 步设计卡 docs/plan/s2_3_2_arena_jrt_design.md 已交。卡的 §10 列了 6 个待裁定项：A1 runtime/03 §1 是否本单同步；A2 gen 饱和与 BORROW_COUNT_OVERFLOW 用测试专用上限参数触达；A3 OUT_OF_MEMORY 用测试专用 arenaAllocCap 触发；A4 ARENA_STALE_ACCESS 在 jrt 结果里归为故障（fault）类；A5(i) W0307-P2 只含 test 块，怎么执行；A5(ii) BumpArena.new 收到负 cap 怎么处理；A6 第 2 单的消除开关默认关。实施 SOP 规定待裁定项“未决不动相关代码”。另外验收线核对出 6 条返工项（R1～R6，见回执 rework_items）。
+S2.3-2 第 1 单（Arena 的 jrt 运行期语义）的第 0 步设计卡 docs/plan/archive/s2_3_2_arena_jrt_design.md 已交。卡的 §10 列了 6 个待裁定项：A1 runtime/03 §1 是否本单同步；A2 gen 饱和与 BORROW_COUNT_OVERFLOW 用测试专用上限参数触达；A3 OUT_OF_MEMORY 用测试专用 arenaAllocCap 触发；A4 ARENA_STALE_ACCESS 在 jrt 结果里归为故障（fault）类；A5(i) W0307-P2 只含 test 块，怎么执行；A5(ii) BumpArena.new 收到负 cap 怎么处理；A6 第 2 单的消除开关默认关。实施 SOP 规定待裁定项“未决不动相关代码”。另外验收线核对出 6 条返工项（R1～R6，见回执 rework_items）。
 
 ## 3. 实测证据与影响面
 

@@ -1,0 +1,9 @@
+// M04 成员导入 opt：(if c { opt(c) } else { 1.5 }) 合流进 i64?，浮点叶子报 E0313
+// expect: E0313
+module case
+import lib.{opt}
+
+fn bad(c: bool) -> i64 {
+  val r: i64? = if c { opt(c) } else { 1.5 }
+  return r ?? 0
+}

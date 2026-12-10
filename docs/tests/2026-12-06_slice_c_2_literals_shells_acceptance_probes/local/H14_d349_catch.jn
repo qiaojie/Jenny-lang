@@ -1,0 +1,11 @@
+// H14_d349_catch D349：catch 恢复臂 1.5 进 i64?
+// expect: E0313
+error E { Boom }
+fn may(b: bool) -> i64? ! E {
+  if b { raise E.Boom }
+  return null
+}
+fn bad(b: bool) -> i64? {
+  val r: i64? = may(b) catch 1.5
+  return r
+}

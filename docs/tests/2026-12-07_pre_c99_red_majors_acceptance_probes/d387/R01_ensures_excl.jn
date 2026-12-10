@@ -1,0 +1,128 @@
+// R01（D387 留出）：ensures 返回独占视图的多形态运行正例，每个函数内 assert 断言可区分的计算值
+pub trait Counter {
+  fn get(self) -> i64
+  fn inc(mut self)
+}
+pub struct Cnt { pub n: i64 }
+impl Counter for Cnt {
+  fn get(self) -> i64 { return self.n }
+  fn inc(mut self) { self.n = self.n + 1 }
+}
+pub error E { Bad }
+pub struct H { pub v: Vec<i64>, pub c: Cnt }
+impl H {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == old(self.v.len())
+    ensures result.len() > 0
+  {
+    return self.v.as_mut_slice()
+  }
+  // 嵌套：外层 ensures 返回内层 ensures 的结果
+  pub fn ms_outer(mut self) -> mut []i64
+    ensures result[0] >= 0
+  {
+    return self.ms()
+  }
+  pub fn md(mut self) -> mut dyn Counter
+    ensures result.get() >= 0
+  {
+    return self.c
+  }
+  pub fn try_ms(mut self, fail: bool) -> mut []i64 ! E
+    ensures result.len() > 0
+  {
+    if fail { raise E.Bad }
+    return self.v.as_mut_slice()
+  }
+}
+// 自由函数 + mut 形参 + ensures
+fn free_ms(mut v: Vec<i64>) -> mut []i64
+  ensures result.len() == old(v.len())
+{
+  return v.as_mut_slice()
+}
+fn mk() -> H {
+  var h: H = H { v: Vec.new(), c: Cnt { n: 0 } }
+  h.v.push(1)
+  h.v.push(2)
+  return h
+}
+// 循环内反复独占借用并写入：若标签泄漏/未释放，第 2 轮起报 EXCLUSIVE_VIOLATION
+pub fn loop_borrow() -> i64 {
+  var h: H = mk()
+  var i: i64 = 0
+  while i < 3 {
+    val m: mut []i64 = h.ms()
+    m[0] = m[0] + 10
+    i = i + 1
+  }
+  assert(h.v[0] == 31)
+  return h.v[0]
+}
+// 弃值：返回值直接丢弃后再次独占借用
+pub fn discard_then_borrow() -> i64 {
+  var h: H = mk()
+  h.ms()
+  val m: mut []i64 = h.ms()
+  m[1] = 7
+  assert(m[1] == 7)
+  return m[1]
+}
+// 行内临时：返回值作为实参直接写入
+fn poke(s: mut []i64) { s[0] = 99 }
+pub fn inline_tmp() -> i64 {
+  var h: H = mk()
+  poke(h.ms())
+  poke(h.ms_outer())
+  assert(h.v[0] == 99)
+  return h.v[0]
+}
+pub fn nested_outer() -> i64 {
+  var h: H = mk()
+  if true {
+    val m: mut []i64 = h.ms_outer()
+    m[1] = m[1] * 5
+  }
+  val m2: mut []i64 = h.ms_outer()
+  assert(m2[1] == 10)
+  return m2[1]
+}
+pub fn dyn_loop() -> i64 {
+  var h: H = mk()
+  var i: i64 = 0
+  while i < 4 {
+    val d: mut dyn Counter = h.md()
+    d.inc()
+    i = i + 1
+  }
+  assert(h.c.n == 4)
+  return h.c.n
+}
+fn fail_len(mut h: H) -> i64 ! E {
+  val m: mut []i64 = h.try_ms(true)?
+  return m.len().as<i64>()
+}
+pub fn fallible() -> i64 ! E {
+  var h: H = mk()
+  if true {
+    val m: mut []i64 = h.try_ms(false)?
+    m[0] = 5
+  }
+  // 失败分支：raise 后经 catch 吞掉，随后仍能再次独占借用
+  val n: i64 = fail_len(mut h) catch -1
+  assert(n == -1)
+  val m2: mut []i64 = h.try_ms(false)?
+  assert(m2[0] == 5)
+  return m2[0]
+}
+pub fn free_fn() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  if true {
+    val m: mut []i64 = free_ms(mut v)
+    m[0] = m[0] * 2
+  }
+  val m2: mut []i64 = free_ms(mut v)
+  assert(m2[0] == 6)
+  return m2[0]
+}

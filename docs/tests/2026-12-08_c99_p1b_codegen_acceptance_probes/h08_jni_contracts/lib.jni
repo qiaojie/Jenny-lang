@@ -1,0 +1,29 @@
+```jenny_decl
+module case.lib
+
+pub struct Stack<T: NonView> {
+  items: Vec<T>,
+}
+
+impl<T: NonView> Stack<T> {
+  pub fn new() -> Stack<T>
+    ensures result.depth() == 0
+  pub fn depth(self) -> isize
+    ensures result >= 0
+  pub fn push(mut self, own x: T)
+    ensures self.depth() >= 1
+}
+
+pub struct Meter {
+  v: i64,
+}
+
+impl Meter {
+  pub fn new(k: i64) -> Meter
+    ensures result.read() == 5
+  pub fn read(self) -> i64
+}
+
+pub fn depth() -> i64
+  ensures result == 1
+```

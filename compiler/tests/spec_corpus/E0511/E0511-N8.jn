@@ -1,0 +1,18 @@
+// case: E0511-N8
+// spec: R03 §1.1（台账 G-38）：impl Trait for Type 块中编写该 trait 未声明的关联类型绑定（type Extra）报 E0511
+// expect: E0511
+// mode: run
+// milestone: M5
+
+struct Holder { v: i64 }
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+
+impl Gt for Holder {
+  type Item = i64
+  type Extra = bool
+  fn get(self) -> i64 { return self.v }
+}

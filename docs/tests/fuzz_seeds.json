@@ -2,7 +2,7 @@
   "schema_version": 1,
   "description": "差分模糊测试（compiler/tools/fuzz.ts）种子单一登记表。每次新种子验证从 next_seed 起单调递增分配（若命中 historical_used_seeds 则继续 +1），禁止复用历史已用种子。",
   "default_n": 3000,
-  "next_seed": 20280038,
+  "next_seed": 20280042,
   "historical_used_seeds": [
     42, 777, 888,
     1000, 1346, 1355, 1414, 1591, 1606, 1611, 1612, 1619, 1626, 1630, 1633, 1637,
@@ -67,6 +67,10 @@
     { "seed": 20280034, "task_id": "T-20261202-wave2-exit-check", "phase": "ACCEPTING", "allocated_at": "2026-12-02T11:47:30.000Z" },
     { "seed": 20280035, "task_id": "T-20261202-fuzz-gc-fault-ops", "phase": "ACCEPTING", "allocated_at": "2026-12-02T17:28:00.000Z" },
     { "seed": 20280036, "task_id": "T-20261202-fuzz-gc-fault-ops", "phase": "ACCEPTING", "allocated_at": "2026-12-02T17:24:00.000Z" },
-    { "seed": 20280037, "task_id": "T-20261202-fuzz-gc-fault-ops", "phase": "REWORK_REVIEW", "allocated_at": "2026-12-03T05:27:00.000Z" }
+    { "seed": 20280037, "task_id": "T-20261202-fuzz-gc-fault-ops", "phase": "REWORK_REVIEW", "allocated_at": "2026-12-03T05:27:00.000Z" },
+    { "seed": 20280038, "task_id": "T-20261207-spec-gaps-g38-g47-g53-g54", "phase": "ACCEPTING", "allocated_at": "2026-12-07T01:48:00.000Z" },
+    { "seed": 20280039, "task_id": "T-20261207-spec-gaps-g38-g47-g53-g54", "phase": "REWORK_REVIEW", "allocated_at": "2026-12-07T05:05:00.000Z" },
+    { "seed": 20280040, "task_id": "T-20261209-v0-2-exit-check", "phase": "ACCEPTING", "allocated_at": "2026-12-09T04:08:52.000Z", "note": "fuzz.ts --n 3000" },
+    { "seed": 20280041, "task_id": "T-20261209-v0-2-exit-check", "phase": "ACCEPTING", "allocated_at": "2026-12-09T04:08:52.000Z", "note": "c99_diff.ts --full --sanitize --fuzz-samples 100" }
   ]
 }

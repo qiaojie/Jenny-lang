@@ -1,0 +1,7 @@
+module case.ga
+
+pub trait Show { fn show(self) -> i64 }
+pub struct Num { pub v: i64 }
+impl Show for Num { fn show(self) -> i64 { return self.v } }
+// 同名 Pair：ga 版含栈 dyn 字段（64 位 16B）
+pub struct Pair { pub d: dyn Show }

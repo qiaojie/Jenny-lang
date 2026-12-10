@@ -1,0 +1,10 @@
+// K10c（维度 2，对抗）：具体常量 impl<T> CB<T, 4> 与具名常量实参 CB<i64, K>（K = 4）→ 期望 E0106（或类型层拒绝），不得零诊断
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+const K: isize = 4
+impl<T: NonView> CB<T, 4> {
+  pub fn clear(mut self) { self.backing.clear() }
+}
+pub fn bad() {
+  val ro: CB<i64, K> = CB<i64, K> { backing: Vec.new() }
+  ro.clear()
+}

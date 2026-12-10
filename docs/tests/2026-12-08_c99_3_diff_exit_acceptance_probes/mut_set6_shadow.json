@@ -1,0 +1,4 @@
+[
+ {"id":"V12a_shadow_set_emit_drop","file":"runtime/c99/rt_gc.c","old":"    uint64_t oid = (obj != NULL) ? gc_obj_golden_id(gc_hdr_from_payload(obj)) : 0ULL;\n    __jn_golden_emit_gc_shadow(","new":"    uint64_t oid = (obj != NULL) ? gc_obj_golden_id(gc_hdr_from_payload(obj)) : 0ULL;\n    if (obj != NULL) return;\n    __jn_golden_emit_gc_shadow(","cmds":["node tools/c99_diff.ts --filter G4"]},
+ {"id":"V12b_shadow_missed_root","file":"runtime/c99/rt_gc.c","old":"    frame->slots[slot_idx] = obj;\n#if JENNY_RT_GOLDEN_STREAM","new":"    frame->slots[slot_idx] = (slot_idx == 0u) ? NULL : obj;\n#if JENNY_RT_GOLDEN_STREAM","cmds":["node tools/c99_diff.ts --filter G4"]}
+]

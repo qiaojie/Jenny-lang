@@ -1,0 +1,11 @@
+// case: E0347-N48
+// spec: R05 §8.1（Std-Found-1 / BG7 安全前置）：非官方 std 包的单文件用户代码直接裸调内部原语 __jn_mem_take 报 E0347
+// expect: E0347
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var slot: i64? = 42
+  val prev: i64? = __jn_mem_take(mut slot)
+  return prev ?? 0
+}

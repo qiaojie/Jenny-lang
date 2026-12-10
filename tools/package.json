@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "typecheck": "node ../compiler/node_modules/typescript/bin/tsc -p tsconfig.json",
-    "test": "cd .. && rc=0; for f in tools/tests/*_test.ts; do echo \"== $f\"; node \"$f\" || { echo \"== FAILED $f\"; rc=1; }; done; exit $rc"
+    "test": "cd .. && rc=0; ok=0; bad=''; for f in tools/tests/*_test.ts; do echo \"== $f\"; if node \"$f\"; then ok=$((ok+1)); else echo \"== FAILED $f\"; bad=\"$bad $f\"; rc=1; fi; done; echo; echo \"== 汇总：通过 $ok 个文件\"; for x in $bad; do echo \"== 失败 $x\"; done; exit $rc"
   }
 }

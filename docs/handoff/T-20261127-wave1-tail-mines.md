@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261127-wave1-tail-mines`，一单。
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B1**（用户 2026-11-27 拍板 `B-3step` + `顺序 1`）。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B1**（用户 2026-11-27 拍板 `B-3step` + `顺序 1`）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261127-wave1-tail-mines`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §5。

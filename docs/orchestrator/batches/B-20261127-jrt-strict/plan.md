@@ -43,7 +43,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第二张 **B2a**（你 2026-11-27 拍板 `B-3step`）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。
+本批次是 [Wave 1 尾部复盘与系统性加固方案](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) 切片 B 的第二张 **B2a**（你 2026-11-27 拍板 `B-3step`）。一单，实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施 90 分钟、验收 60 分钟。
 
 **开跑前置（两条都要满足）：**
 1. 编排器单 A-gate（`T-20261127-orch-fuzz-baseline-replay`，主控 fuzz 缺陷先在基线上重放）已合入，且编排器已重启；
@@ -69,7 +69,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
-- 计划：[加固方案 §2 B2a / B2b](../../../plan/2026-11-27_wave1_tail_hardening_plan.md)
+- 计划：[加固方案 §2 B2a / B2b](../../../plan/archive/2026-11-27_wave1_tail_hardening_plan.md)
 - 前置单：[A-gate 交接单](../../../handoff/T-20261127-orch-fuzz-baseline-replay.md)、[B1 交接单](../../../handoff/T-20261127-wave1-tail-mines.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

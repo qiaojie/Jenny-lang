@@ -1,0 +1,8 @@
+// H42_coal_null_float_f64 (if c { null } else { 1.5 }) ?? 2.0 合法
+// expect: -
+// run: test=：pass
+fn ok1(c: bool) -> f64 {
+  return (if c { null } else { 1.5 }) ?? 2.0
+}
+test "t" { assert(ok1(false) == 1.5) 
+ assert(ok1(true) == 2.0) }

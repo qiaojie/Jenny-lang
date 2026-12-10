@@ -172,7 +172,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。第 1 单 `S2.3-0` 已于 2026-11-23 验收并合入 `develop`。`ArenaStorable` 的泛型检查方式你已在 2026-11-23 拍板（P-33 §9，A1～A5 全按推荐），所以现在加进第 2、3 单：原计划的 `S2.3-1` 拆成 **1a**（无品牌部分）和 **1b**（品牌部分）两单，串行执行；之后插入第 4 单 **D236** 健全性修复（你 2026-11-23 定）。`S2.3-2`（`jrt` 运行时）、`S2.3-3`（矩阵、Fuzz、语料收口）、`P-26`、`P-29` 等前一单验收后再起草加入。独立验收模型 **`opus-high`**，每单都含**第 0 步先审方案再写**。实施模型 **`gemini-4-neon-high`**（你 2026-11-23 定；第 1 单实际是用 `gemini-4-neon-medium` 跑的）。第 2、3 单改动面大，实施时限放宽到 90 分钟、验收 60 分钟。
+本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。第 1 单 `S2.3-0` 已于 2026-11-23 验收并合入 `develop`。`ArenaStorable` 的泛型检查方式你已在 2026-11-23 拍板（P-33 §9，A1～A5 全按推荐），所以现在加进第 2、3 单：原计划的 `S2.3-1` 拆成 **1a**（无品牌部分）和 **1b**（品牌部分）两单，串行执行；之后插入第 4 单 **D236** 健全性修复（你 2026-11-23 定）。`S2.3-2`（`jrt` 运行时）、`S2.3-3`（矩阵、Fuzz、语料收口）、`P-26`、`P-29` 等前一单验收后再起草加入。独立验收模型 **`opus-high`**，每单都含**第 0 步先审方案再写**。实施模型 **`gemini-4-neon-high`**（你 2026-11-23 定；第 1 单实际是用 `gemini-4-neon-medium` 跑的）。第 2、3 单改动面大，实施时限放宽到 90 分钟、验收 60 分钟。
 
 #### 任务 1：`T-20261122-s2-3-0-arena-spec` —— 先把 Arena 的规则写进规范，再动编译器
 
@@ -244,7 +244,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
-- 提案 P-35（废除品牌）：[brandless_arena_and_safe_direct_access_proposal.md](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) · [落地计划](../../../plan/2026-11-24_p35_landing_plan.md)
+- 提案 P-35（废除品牌）：[brandless_arena_and_safe_direct_access_proposal.md](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) · [落地计划](../../../plan/archive/2026-11-24_p35_landing_plan.md)
 - 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)
 - 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)
 - 提案 P-21：[arena_cross_thread_transfer_and_global_table_proposal.md](../../../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md)

@@ -1,0 +1,59 @@
+# 批次 `B-20261210-std-found-3-5` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 待开工 | 待指派 | — | — | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) |
+| T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 待开工 | 待指派 | — | — | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：`Std-Found-1`（正式版 7 条红线）、`Std-Found-4`（编排器 `frozen_jni` 蓝图冻结模式）、`Std-Found-2a`（8 项泛型/不变式清障 + `T21` 退役）与 `Std-Found-2b`（`P-42 v1.1` 76 处硬件算术原语 + C99 硬件指令真化）已全部验收合入 `develop`。本批次（**并行批 C′**）收尾标准库前置地基清障计划（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §3.4 & §3.6）的最后两块拼图，收官后即可立刻进入**第一批正式版标准库 `.jni` 人工交互共创冻结与 `frozen_jni` 生产**。**本批次仅触碰 `tools/std_test*`、`tools/tests/`、`tools/README.md` 与 `.agents/skills/jenny-coding/`，与并行批 C（`B-20261210-ref-c99-lower`，纯 `compiler/src/backend/{c99,lower}/`）零文件冲突，可完全并行启动。**
+- **2 张单子逐一做什么（串行顺序）**：
+  1. **`Std-Found-3`（`step0: true`，`tools/std_test.ts` 正式版硬门禁升档）**：
+     - 接入 **`C6` 原生 C99 双字长硬门禁**（`preflight`/`accepting` 必跑 64 位 C99 + `--strict-handles` + `--rt-audit=alloc`，支持 `--c99-bits32 auto|on|off` 与 `--c99-sanitize auto|on|off`，双端用例数与结果 1:1 对齐，显式 `on` 时缺工具链失败关闭）；
+     - 升级 **`C5`（`JrtProfiler`）可声明硬预算守卫**（支持 `.jni` 头部元数据注释与 CLI 声明 `max_allocs = 0` 与步数倍率上限，超标直接拦截并输出可自愈脱敏诊断，未声明时保持向后兼容）；
+     - 新增 **`R-Std-7` 全英文零 CJK 静态门禁**（正则 `[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]`，支持 `--english-only auto|on|off`）。
+  2. **`Std-Found-5`（`step0: false`，刷新 `jenny-coding` Skill 知识包）**：
+     - 紧接 `Std-Found-3` 落地后，将 `.agents/skills/jenny-coding/SKILL.md` 与 `references/builtins_and_stdlib.md` 同步刷新至最新真值源：纳入 `P-42` 4 组 76 处硬件算术原语、最新可用的类型集泛型标准范式、`R-Std-1`～`R-Std-7` 正式版编码红线与全英文纪律，以及 `std_test` `C5`/`C6`/`R-Std-7` 最新命令；新增/修改的每一段 Jenny 代码示例均实跑 `check` + `jrt` + `C99` 验真。
+- **明确不做什么**：两单均严格不触碰 `compiler/src/`、`compiler/runtime/`、`runtime/c99/`、`library/`、`docs/design/specs/` 与 `docs/ledger/`。
+- **开跑前置**：请审阅本节并推送 `develop`，随后即可与 `B-20261210-ref-c99-lower` 并行启动 `node tools/orchestrator.ts run B-20261210-std-found-3-5`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->

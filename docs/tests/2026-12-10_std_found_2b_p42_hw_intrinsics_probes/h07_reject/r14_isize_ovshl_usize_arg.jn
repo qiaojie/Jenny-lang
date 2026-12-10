@@ -1,0 +1,2 @@
+// H07 反例：isize.overflowing_shl 移位量传 usize（形参固定 u32），64 位期望 E0345；32 位 usize→u32 同宽零诊断（基线 rotate_left / wrapping_shl 同口径）
+fn f(x: isize, s: usize) -> (isize, bool) { return x.overflowing_shl(s) }

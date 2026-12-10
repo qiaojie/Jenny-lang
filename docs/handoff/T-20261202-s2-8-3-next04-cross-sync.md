@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 第 3 单，依赖 [`T-20261202-s2-8-2-next05-closeout`](./T-20261202-s2-8-2-next05-closeout.md)，**带第 0 步（`step0_required: true`）**（因触及 `core/00`、`core/05`、`next/00`、`next/01`，保持全量回归开启，不设 `skip_regress`）。
-- **所属计划：** [`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) §2.3、§2.5、§3.2 `S2.8-3`、§4.1（`Q5 = A`），并顺手落盘同批拍板的 [`G-46`](../ledger/spec_gap_ledger.md)（`next/01 §3.3` 类型集字段访问追认回填）。
+- **所属计划：** [`s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md) §2.3、§2.5、§3.2 `S2.8-3`、§4.1（`Q5 = A`），并顺手落盘同批拍板的 [`G-46`](../ledger/spec_gap_ledger.md)（`next/01 §3.3` 类型集字段访问追认回填）。
 - **分支和起点：** 编排器从合入第 2 单后的基准创建 `orch/T-20261202-s2-8-3-next04-cross-sync`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** B 级跨卷滞后与矛盾纠正（全部依据已拍板落地的 `P-07 §3.3`、`P-35`、`G-04`、`P-33 §9`、`Q5=A` 及 `G-46` 追认，零编译器行为变更）。

@@ -1,0 +1,8 @@
+// H09：蓝图测试收集口径——入口与中间模块都导入 lib（菱形），jenny test 两后端测试项数与名称须一致且 lib 测试不重复执行
+module case
+import case.lib
+import case.mid
+
+pub fn top() -> i64 {
+  return lib.base(1) + mid.twice(0) + 2 * 10 + 1
+}

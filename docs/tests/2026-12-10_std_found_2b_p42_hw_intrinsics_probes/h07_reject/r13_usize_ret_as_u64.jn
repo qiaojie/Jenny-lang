@@ -1,0 +1,5 @@
+// H07 对照：usize.widening_mul 结果标注为 (u64, u64)——usize→u64 无损拓宽，期望零诊断（32 / 64 位同）
+fn f(x: usize) -> u64 {
+  val (a, b): (u64, u64) = x.widening_mul(x)
+  return a
+}

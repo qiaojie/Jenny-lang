@@ -5,7 +5,7 @@
 - **开工条件：** [`T-20261202-d332-release-abort`](./T-20261202-d332-release-abort.md) 已验收合入 `develop`，且主工作区干净处于本地 `develop`。
 - **对象：** 开工时的本地 `develop` 提交，`git archive` 导出副本（补链 `compiler/node_modules`）。
 - **工作位置：** 实测在导出副本；文档改动在主工作区 `develop` 上直接提交（与 Wave 1 核对同做法），只提交本单文件。
-- **必读：** [收官计划](../plan/s2_closure_execution_plan.md) §5 与 **§5.1 Wave 2 出口门槛**（本单逐条核对的依据）；[验收 SOP](../rules/acceptance_sop.md) §7。
+- **必读：** [收官计划](../plan/archive/s2_closure_execution_plan.md) §5 与 **§5.1 Wave 2 出口门槛**（本单逐条核对的依据）；[验收 SOP](../rules/acceptance_sop.md) §7。
 - **结构设计卡：** 不适用。
 - **落地的提案：** 无（核对 `P-04` 状态，见下）。
 

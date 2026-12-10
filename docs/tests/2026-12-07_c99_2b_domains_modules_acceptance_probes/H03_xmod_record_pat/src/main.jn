@@ -1,0 +1,15 @@
+import pk.m1
+import pk.m2.{R}
+fn q1(r: m1.R) -> i64 { match r { m1.R { a, b } -> { return a * 10 + b } } }
+fn q2(r: R) -> i64 { match r { R { a } -> { return a + 1000 } } }
+fn q3(r: m1.R) -> i64 { if r is m1.R { b: 4 } { return 1 } return 0 }
+fn q4(e: m1.E) -> i64 { match e { m1.E.V { a } -> { return a } _ -> { return -1 } } }
+fn q5(r: R) -> bool { return r is R { a: 9 } }
+fn main() -> void {
+  assert(q1(m1.R { a: 3, b: 4 }) == 34)
+  assert(q2(R { a: 5 }) == 1005)
+  assert(q3(m1.R { a: 3, b: 4 }) == 1)
+  assert(q4(m1.E.V { a: 8 }) == 8)
+  assert(q5(R { a: 9 }))
+  assert(!q5(R { a: 8 }))
+}

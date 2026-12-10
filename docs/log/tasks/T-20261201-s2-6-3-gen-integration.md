@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261201-s2-6-3-gen-integration`
 - **批次：** `B-20261201-s2-6-3-gen-integration`
 - **交接单：** [`docs/handoff/T-20261201-s2-6-3-gen-integration.md`](../../handoff/T-20261201-s2-6-3-gen-integration.md)
-- **结构设计卡：** [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md) v3（§3.5、§4.1、§4.2 C、§4.3、§4.5、§4.6、§5.2、§6、§7.1～§7.3 及勘误）
+- **结构设计卡：** [`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md) v3（§3.5、§4.1、§4.2 C、§4.3、§4.5、§4.6、§5.2、§6、§7.1～§7.3 及勘误）
 - **工作分支：** `orch/T-20261201-s2-6-3-gen-integration`（起点 `307371b6`，对照基准 `develop` = `origin/develop` = `ef362225`，已含 `S2.6-2a` `c3e9ae54` 与 `S2.6-2b` `0d23b7bf`）
 - **执行方：** `agy-code`
 - **状态：** 🔎 自检通过，待独立验收

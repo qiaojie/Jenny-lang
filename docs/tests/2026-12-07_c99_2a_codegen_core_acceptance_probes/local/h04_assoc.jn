@@ -1,0 +1,33 @@
+struct Cnt { pub n: i64 }
+impl Cnt {
+    pub fn new() -> Cnt { return Cnt { n: 0 } }
+    pub fn with(n: i64) -> Cnt { return Cnt { n: n } }
+    fn bump(mut self) { self.n += 1 }
+    pub fn get(self) -> i64 { return self.n }
+}
+fn p_assoc_new() -> i64 {
+    var c: Cnt = Cnt.new()
+    c.bump()
+    c.bump()
+    return c.get()
+}
+fn p_assoc_with() -> i64 {
+    val c: Cnt = Cnt.with(41)
+    return c.get() + 1
+}
+fn p_closure_own_plain() -> i64 {
+    val s: String = String.from_str("captured")
+    val f = fn[own s](k: i64) -> i64 { return s.len().as<i64>() * k }
+    return f(1)
+}
+fn p_closure_own_unused() -> i64 {
+    val s: String = String.from_str("captured")
+    val f = fn[own s](k: i64) -> i64 { return k }
+    return 3
+}
+fn p_opt_i64_local() -> i64 {
+    val a: i64? = 4
+    val t: (i64, i64?) = (1, a)
+    if t.p1 is some(v) { return v }
+    return 0
+}

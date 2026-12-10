@@ -1,0 +1,43 @@
+// H05：维度 2（成员导入与类型别名）+ 维度 3（模块限定路径：ar.LIM / ar.wide / ar.Limb）
+module case
+
+import ar
+import ar.{Word, SWord, OvPair, LIM, wide, ovabs}
+
+pub fn h05_member_import_alias() -> i64 {
+  val w: Word = LIM
+  assert(LIM.reverse_bits() == LIM)
+  val (lo, hi): (Word, Word) = w.widening_mul(w)
+  assert(lo == 1 && hi == LIM - 1)
+  val p: OvPair = w.overflowing_add(1)
+  assert(p.p0 == 0 && p.p1)
+  val two: Word = 2
+  val (lo2, hi2): (Word, Word) = wide(w, two)
+  assert(lo2 == LIM - 1 && hi2 == 1)
+  val s: SWord = SWord.MIN
+  val (a, f): (SWord, bool) = ovabs(s)
+  assert(a == SWord.MIN && f)
+  val one: Word = 1
+  assert(one.reverse_bits() == 0x8000000000000000)
+  return 1
+}
+
+pub fn h05_module_qualified() -> i64 {
+  val big: ar.Word = ar.LIM
+  val (lo, hi): (ar.Word, ar.Word) = big.widening_mul(ar.LIM)
+  assert(lo == 1 && hi == ar.LIM - 1)
+  val three: ar.Word = 3
+  val q: ar.OvPair = big.overflowing_mul(three)
+  val nb: (ar.Word, bool) = ar.LIM.overflowing_neg()
+  assert(nb.p0 == 1 && nb.p1)
+  assert(q.p0 == ar.LIM - 2 && q.p1)
+  val (lo2, hi2): (u16, u16) = ar.wide(u16 { 0xFFFF }, u16 { 0xFFFF })
+  assert(lo2 == 1 && hi2 == 0xFFFE)
+  val l: ar.Limb = ar.Limb { v: ar.LIM }
+  val (r, c): (ar.Limb, bool) = l.add_c(ar.Limb { v: 0 }, true)
+  assert(r.v == 0 && c)
+  val m7: ar.SWord = -7
+  val (ab, af): (ar.SWord, bool) = ar.ovabs(m7)
+  assert(ab == 7 && !af)
+  return 1
+}

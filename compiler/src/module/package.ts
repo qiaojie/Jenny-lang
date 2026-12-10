@@ -28,9 +28,10 @@ import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import { makeSpan, type SourceSpan } from "../frontend/span.ts";
 import { E0501, FIX_E0105, parseErrorCode } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
-import { declKeyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, STD_PKG_ID, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl } from "../core/ast.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
 import { BUILTIN_TRAITS } from "../sema/builtins.ts";
+import { resolveImplTargetType } from "../sema/type_subst.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
@@ -61,8 +62,7 @@ export interface PkgDiag {
 
 /** 包实例标识：`""` 无清单单文件模式；`"std"` 工具链内置标准库）；`path:<规范化绝对路径>` 本地路径包（surface/02 §4.3）。只在本文件铸造（`mintPkgId`） */
 export type PkgId = string;
-/** 保留的标准库包标识（用户 2026-11-11 裁定：工具链内置，免在 `[dependencies]` 声明） */
-export const STD_PKG_ID: PkgId = "std";
+export { STD_PKG_ID };
 
 /** 包目录内装载的一个模块单元（同干 .jni 蓝图与 .jn 实现合并为一个模块节点） */
 export interface LoadedModule {
@@ -1352,12 +1352,26 @@ function typeBaseName(t: { readonly kind: string; readonly path?: readonly strin
  */
 export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) => readonly { readonly kind: string }[] = (m) => m.file.items): PkgDiag[] {
   const diags: PkgDiag[] = [];
+  // D396 / FC-16：先收集全包 TypeAliasDecl 映射，经唯一入口 resolveImplTargetType 展开后再判包属主
+  const typeAliases = new Map<string, CoreTypeAliasDecl>();
+  for (const m of pkg.modules) {
+    const mk = m.pkgModKey || moduleKeyOf(m.file);
+    for (const it0 of itemsOf(m)) {
+      if (it0.kind !== "TypeAliasDecl") continue;
+      const ta = it0 as unknown as CoreTypeAliasDecl;
+      if (ta.targets.length === 1) {
+        typeAliases.set(declKeyOf(mk, ta.name), ta);
+        if (mk === "<main>" && !typeAliases.has(ta.name)) typeAliases.set(ta.name, ta);
+      }
+    }
+  }
   for (const m of pkg.modules) {
     for (const it0 of itemsOf(m)) {
       if (it0.kind !== "ImplDecl") continue;
-      const it = it0 as unknown as { readonly target: KeyedType & { readonly path: readonly string[] }; readonly forType: (KeyedType & { readonly kind: string }) | null; readonly span: SourceSpan };
+      const it = it0 as unknown as CoreImplDecl;
+      const resolvedHost = resolveImplTargetType(it, typeAliases, keyOf) as unknown as KeyedType;
       if (it.forType === null) {
-        const typeMod = declOwner(pkg, it.target);
+        const typeMod = declOwner(pkg, resolvedHost);
         if (typeMod !== null && typeMod.pkgId !== m.pkgId) {
           diags.push({
             code: E0513,
@@ -1369,9 +1383,9 @@ export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) 
         continue;
       }
       const traitName = it.target.path.join(".");
-      const typeName = typeBaseName(it.forType);
-      const traitMod = declOwner(pkg, it.target);
-      const typeMod = declOwner(pkg, it.forType);
+      const typeName = typeBaseName(resolvedHost as unknown as { kind: string; path?: readonly string[]; inner?: unknown });
+      const traitMod = declOwner(pkg, it.target as unknown as KeyedType);
+      const typeMod = declOwner(pkg, resolvedHost);
       if (traitMod === null && typeMod === null) continue;
       const pImpl = m.pkgId;
       const pTrait = traitMod !== null ? traitMod.pkgId : null;

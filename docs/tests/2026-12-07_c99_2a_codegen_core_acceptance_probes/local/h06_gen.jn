@@ -1,0 +1,46 @@
+struct W<T: NonView> { pub v: T, pub n: i64 }
+impl<T: NonView> W<T> {
+    fn peek_n(self) -> i64 { return self.n + sizeof<T>().as<i64>() * 0 }
+    fn count(self) -> i64 { return self.n }
+}
+struct Stack<T: NonView> { pub items: Vec<T> }
+impl<T: NonView> Stack<T> {
+    fn push(mut self, own x: T) { self.items.push(own x) }
+    fn size(self) -> i64 { return self.items.len().as<i64>() }
+}
+fn p_gen_method_take() -> i64 {
+    val a = W<String> { v: String.from_str("abcd"), n: 3 }
+    return a.count()
+}
+fn p_gen_method_count() -> i64 {
+    val a = W<i8> { v: 1, n: 3 }
+    val b = W<String> { v: String.from_str("x"), n: 4 }
+    return a.count() * 10 + b.count()
+}
+fn p_gen_stack() -> i64 {
+    var s = Stack<String> { items: Vec.new() }
+    s.push(own String.from_str("a"))
+    s.push(own String.from_str("b"))
+    var t = Stack<i64> { items: Vec.new() }
+    t.push(own 5)
+    return s.size() * 10 + t.size()
+}
+fn gsize<T: NonView>(x: T) -> i64 { return sizeof<T>().as<i64>() }
+fn p_gen_fn_sizeof() -> i64 {
+    val a: i16 = 1
+    val s: String = String.from_str("x")
+    return gsize<i16>(a) * 100 + gsize<String>(s)
+}
+fn first<T: NonView, const N: isize>(xs: [N]T) -> isize { return N }
+fn p_const_generic() -> i64 {
+    val a = [5]i64 { 1, 2, 3, 4, 5 }
+    val b = [2]i8 { 1, 2 }
+    return (first<i64, 5>(a) * 10 + first<i8, 2>(b)).as<i64>()
+}
+fn addn<T: i32 | i64>(a: T, b: T) -> T { return a + b }
+fn p_typeset() -> i64 {
+    val a: i32 = 2147483600
+    val b: i32 = 40
+    val c: i64 = 5
+    return addn<i32>(a, b).as<i64>() + addn<i64>(c, c)
+}

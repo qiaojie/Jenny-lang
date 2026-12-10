@@ -1,0 +1,95 @@
+fn bump(mut log: i64, d: i64) -> i64 { log = log * 10 + d; return d }
+fn pair(a: i64, b: i64) -> i64 { return a * 100 + b }
+fn p_arg_order() -> i64 {
+    var log: i64 = 0
+    val r: i64 = pair(bump(mut log, 1), bump(mut log, 2))
+    return log * 10000 + r
+}
+fn p_short_circuit() -> i64 {
+    var log: i64 = 0
+    val a: bool = bump(mut log, 1) == 0 && bump(mut log, 2) == 2
+    val b: bool = bump(mut log, 3) == 3 || bump(mut log, 4) == 4
+    var r: i64 = log * 10
+    if a { r += 1 }
+    if b { r += 2 }
+    return r
+}
+fn p_index_compound() -> i64 {
+    var log: i64 = 0
+    var v: Vec<i64> = Vec.new()
+    v.push(10)
+    v.push(20)
+    v[bump(mut log, 1)] += bump(mut log, 5)
+    return log * 1000 + v[1]
+}
+fn p_oob_vec() -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(1)
+    return v[1]
+}
+fn p_oob_neg() -> i64 {
+    val a = [3]i64 { 1, 2, 3 }
+    val i: isize = -1
+    return a[i]
+}
+fn p_nested_struct_update() -> i64 {
+    var t: (i64, (i64, String)) = (1, (2, String.from_str("abc")))
+    t.p1.p0 += 40
+    t.p1.p1 = t.p1.p1 + "d"
+    return t.p0 * 1000 + t.p1.p0 * 10 + t.p1.p1.len().as<i64>()
+}
+fn p_while_break_cleanup() -> i64 {
+    var total: i64 = 0
+    var i: i64 = 0
+    while i < 10 {
+        val s: String = String.from_str("x") + i.to_string()
+        i += 1
+        if i == 3 { continue }
+        if i == 7 { break }
+        total += s.len().as<i64>()
+    }
+    return total * 100 + i
+}
+fn early(n: i64) -> i64 {
+    val a: String = String.from_str("aa")
+    if n > 0 {
+        val b: String = String.from_str("bbb")
+        if n > 1 { return b.len().as<i64>() }
+        return a.len().as<i64>()
+    }
+    return 0
+}
+fn p_early_return_cleanup() -> i64 { return early(2) * 100 + early(1) * 10 + early(0) }
+fn p_vec_vec() -> i64 {
+    var vv: Vec<Vec<String>> = Vec.new()
+    for i in 0..3 {
+        var inner: Vec<String> = Vec.new()
+        for j in 0..i { inner.push(j.to_string()) }
+        vv.push(own inner)
+    }
+    var n: i64 = 0
+    for row in vv { n = n * 10 + row.len().as<i64>() }
+    val last: Vec<String>? = vv.pop()
+    return n
+}
+fn p_float() -> i64 {
+    val a: f64 = 0.1 + 0.2
+    val b: f64 = a * 1000000.0
+    val c: f32 = 1.5
+    return b.as<i64>() * 100 + (c * 2.0).as<i64>()
+}
+fn p_float_to_int_nan() -> i64 {
+    val z: f64 = 0.0
+    val n: f64 = z / z
+    return n.as<i64>()
+}
+fn p_float_str() -> i64 {
+    val a: f64 = 0.1 + 0.2
+    val s: String = a.to_string()
+    return s.len().as<i64>()
+}
+fn p_float_str2() -> i64 {
+    val a: f64 = 1.0e21
+    val b: f64 = 100.0
+    return a.to_string().len().as<i64>() * 100 + b.to_string().len().as<i64>()
+}

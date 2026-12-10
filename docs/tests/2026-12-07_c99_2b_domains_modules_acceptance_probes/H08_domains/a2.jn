@@ -1,0 +1,30 @@
+struct Node { pub v: i64 }
+fn relock(mut a: BumpArena) -> void { a = BumpArena.new(64) }
+@safe("probe stale")
+fn rd(p: arena(mut) Node) -> i64 { return p.v }
+fn stale() -> i64 {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { v: 3 }
+  relock(mut a)
+  return rd(p)
+}
+fn loop_stack(n: isize) -> i64 {
+  var tot: i64 = 0
+  var i: isize = 0
+  while i < 50 {
+    val s: mut []i64 = new stack [n]i64 { fill: 2 }
+    i = i + 1
+    if i % 3 == 0 { continue }
+    if i == 40 { break }
+    tot = tot + s[0] + s[n - 1]
+  }
+  return tot
+}
+fn neg_len() -> i64 {
+  val n: isize = 0 - 1
+  val s: mut []i64 = new stack [n]i64 { fill: 0 }
+  return 1
+}
+fn main() -> void {
+  assert(loop_stack(4) == 104)
+}

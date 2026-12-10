@@ -1,0 +1,6 @@
+struct Pair<T> { pub a: T, pub b: T }
+fn first<T>(p: Pair<T>) -> T { return p.a }
+fn main() -> void {
+  val p: Pair<i64> = Pair { a: 2, b: 5 }
+  assert(first(p) == 2)
+}

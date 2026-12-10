@@ -1,0 +1,39 @@
+struct Node { pub id: i64, pub label: String }
+struct W { pub s: String, pub g: gc Node }
+fn takes(own s: String) -> i64 { return s.len() }
+fn takeg(own g: gc Node) -> i64 { return g.id }
+fn rets(w: W) -> String { return w.s }
+fn retg(w: W) -> gc Node { return w.g }
+fn retp(s: String) -> String { val c: String = s; return own c }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n { val t: gc Node = new gc Node { id: i, label: String.from_str("t") }; s = s + t.id; i = i + 1 }
+  return s
+}
+fn main() -> void {
+  val w: W = W { s: String.from_str("hello"), g: new gc Node { id: 5, label: String.from_str("n5") } }
+  val s1: String = w.s
+  val g1: gc Node = w.g
+  val s2: String = rets(w)
+  val g2: gc Node = retg(w)
+  val s3: String = retp(w.s)
+  var vs: Vec<String> = Vec.new()
+  vs.push(own s1)
+  vs.push(own s2)
+  var vg: Vec<gc Node> = Vec.new()
+  vg.push(own g1)
+  vg.push(own g2)
+  val arr: [2]String = [String.from_str("ab"), String.from_str("cde")]
+  val a1: String = arr[1]
+  val x: String = arr[0]
+  val tup: (String, gc Node) = (w.s, w.g)
+  val tc: (String, gc Node) = tup
+  assert(tup.p0.len() == 5 && tc.p1.id == 5)
+  val op: String? = w.s
+  if op is some(z) { assert(z.len() == 5) }
+  val w2: W = W { s: w.s, g: w.g }
+  val c: i64 = churn(300)
+  assert(c == 44850)
+  assert(vs[0].len() + vs[1].len() + vg[0].id + vg[1].id + x.len() + s3.len() + w2.s.len() + w2.g.label.len() + a1.len() == 37)
+}

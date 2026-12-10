@@ -1,8 +1,8 @@
 # 运行期设计 · 05：结构化纤程调度器、地址恒定异步帧与拆除续点运行时
 
 > **所属分卷**：`RT-Vol.5`（覆盖 `RT-09` 结构化纤程调度器与异步帧、`RT-11` 分层时间轮）
-> **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md)、[`../core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) §10–§11（A7 地址恒定、A13 终止次序）、[`../proposal/time_clock_and_fiber_timeout_proposal.md`](../proposal/time_clock_and_fiber_timeout_proposal.md)（P-09）
+> **状态**：远期架构草案 v1.1（2026-10-30 起草，2026-12-06 清理旧卷名引用；**归属 `v0.4` `libjenny_rt v2`，不纳入 `v0.2` `M0.2.3` 首版同步 C99 评审拍板范围**，待 [`C01`](../candidate/01_concurrency_and_fiber.md) 经 `jrt` `DeterministicSim` 推熟后再审）
+> **关联语言规范**：[`C01`](./../candidate/01_concurrency_and_fiber.md)、[`R06`](./../reference/06_memory_model_and_axioms.md) §8–§9（`A7` 地址恒定、`A13` 终止次序）、[`P-09`](../proposal/time_clock_and_fiber_timeout_proposal.md)
 
 ---
 
@@ -50,7 +50,7 @@ typedef struct jn_async_frame {
 
 ## 3. 结构化并发 `FiberScope` 与拆除续点（Teardown Continuation）状态机
 
-对应 [`core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md) A13（子任务必须先于父帧终止）与 [`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §3：
+对应 [`R06` §9.3](../reference/06_memory_model_and_axioms.md) `A13`（子任务必须先于父帧终止）与 [`C01` §4](../candidate/01_concurrency_and_fiber.md)：
 
 ```c
 typedef struct jn_fiber_scope {

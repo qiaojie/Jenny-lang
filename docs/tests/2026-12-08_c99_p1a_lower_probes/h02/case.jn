@@ -1,0 +1,19 @@
+module case
+import case.a
+import case.b
+import case.a.{Tr}
+
+type AH = a.Holder
+
+fn ga<T: Tr>(t: T) -> T.Item { return t.get() }
+fn gb<T: b.Tr>(t: T) -> T.Item { return t.get() }
+fn pa(x: AH.Item) -> i64 { return x.as<i64>() }
+fn pb(x: b.Holder.Item) -> i64 { return x }
+
+pub fn main() -> i64 {
+  val x: u8 = ga(AH { v: 3 })
+  val y: i64 = gb(b.Holder { v: 3 })
+  val z: i64 = pa(ga(a.Holder { v: 1 })) + pb(gb(b.Holder { v: 2 }))
+  if x == 200 && y == 3000 && z == 2200 { return 0 }
+  return 1
+}

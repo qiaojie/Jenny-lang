@@ -1,0 +1,13 @@
+import std.mem
+struct P { a: i64, b: i64 }
+fn rot<T>(mut x: T, mut y: T, own z: T) -> T {
+  mem.swap(mut x, mut y)
+  return mem.replace(mut x, own z)
+}
+pub fn h07() -> i64 {
+  var p: P = P { a: 1, b: 2 }
+  var q: P = P { a: 3, b: 4 }
+  val pv: P = rot(mut p, mut q, P { a: 9, b: 9 })
+  assert(pv.a == 3 && p.a == 9 && q.a == 1)
+  return pv.a * 100 + p.b * 10 + q.b
+}

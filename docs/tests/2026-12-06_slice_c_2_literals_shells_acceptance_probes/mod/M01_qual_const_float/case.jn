@@ -1,0 +1,8 @@
+// M01 模块限定常量 lib.K（i64，已定型）与浮点字面量同 if 壳合流作 .as 接收者：FC-3 报 E0313
+// expect: E0313
+module case
+import lib
+
+fn bad(c: bool) -> i64 {
+  return (if c { lib.K } else { 2.5 }).as<i64>()
+}

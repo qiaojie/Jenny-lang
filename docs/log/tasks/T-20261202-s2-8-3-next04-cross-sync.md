@@ -7,7 +7,7 @@
 - **工作分支**：`orch/T-20261202-s2-8-3-next04-cross-sync`
 - **对照基准 `HEAD`**：`53701647`（基于 `develop` `316700f8`，干净工作树）
 - **交接单**：[`docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md`](../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
-- **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.3、§2.5、§3.2 `S2.8-3`、§4.1（`Q5 = A`）与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-36` / `G-52` / `G-46` / `G-05`
+- **所属计划**：[`docs/plan/archive/s2_8_promotion_plan.md`](../../plan/archive/s2_8_promotion_plan.md) §2.3、§2.5、§3.2 `S2.8-3`、§4.1（`Q5 = A`）与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-36` / `G-52` / `G-46` / `G-05`
 - **规范变更级别**：B 级跨卷滞后与矛盾纠正（全部依据已拍板落地的 `P-07 §3.3`、`P-35`、`G-04`、`P-33 §9`、`Q5=A` 及 `G-46` 追认，零编译器行为变更）
 - **状态**：🔎 自检通过，待独立验收（实现提交 `1b584505`）
 

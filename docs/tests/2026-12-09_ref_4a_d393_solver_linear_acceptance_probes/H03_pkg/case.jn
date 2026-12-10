@@ -1,0 +1,15 @@
+// case: H03
+// expect: -
+// mode: check
+module case
+import libq
+import libq.{Byte, Q, idb}
+fn m1() -> Byte { return 1 + 2 + 3 + 300 }
+fn m2() -> libq.Byte { return 1 + 2 + 1.5 }
+fn m3() -> u8 { return libq.K + 1 + 2 + 300 }
+fn m4() -> u8 { return libq.idb(1 + 2 + 300) + 1 }
+fn m5() -> u8 { return idb(1 + 2 + 3) + 1 + 2 + 250 }
+fn m6(q: Q) -> u8 { return q.v + 1 + 2 + q.v }
+fn m7(q: libq.Q) -> u8 { return q.w + 1 + 2 }
+fn m8() -> u8 { val q = libq.mk(1 + 2 + 300); return q.v + 1 }
+fn main() -> i64 { return 0 }

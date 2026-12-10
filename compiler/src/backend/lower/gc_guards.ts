@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/gc_guards —— 引理 W O 定位、方法 self 模态判定与 next/03 §8.6 #10 守卫点位审计报告
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.5 第 5 条、§4.5；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.5 第 5 条、§4.5；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 4 条、§2.2；
 //       docs/design/specs/reference/13_gc_and_managed_heap.md §8.3、§8.5 第 1/10 条。
 //
@@ -44,13 +44,14 @@ import {
   type TypeParam,
 } from "../../core/ast.ts";
 import { isGcWeak, isStrongGc } from "../../core/gc_type.ts";
+import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { printExpr, printType } from "../../frontend/ast_printer.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
 import { uniqueMoveType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
 import { identName, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
-import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, resolveImplTargetType, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError, substSelfType } from "./gc_typeinfo.ts";
 
 /** 与 gen.ts:284 保持一致的标量集合 */
@@ -250,7 +251,7 @@ export function resolveTypeFullInCtx(
 }
 
 export function resolveOwnerNameInCtx(
-  ctx: Pick<GcGuardCtx, "simpleTypeAliases">,
+  ctx: Pick<GcGuardCtx, "simpleTypeAliases"> & Partial<Pick<GcGuardCtx, "rawTypeAliases" | "boundAliasCtx">>,
   name: string,
 ): string {
   const seen = new Set<string>();
@@ -260,9 +261,15 @@ export function resolveOwnerNameInCtx(
     const t = ctx.simpleTypeAliases.get(cur);
     if (t !== undefined && t.kind === "TypeName" && t.path.length >= 1) {
       cur = nomName(t);
-    } else {
-      break;
+      continue;
     }
+    if (ctx.boundAliasCtx?.boundAliases.has(cur)) break;
+    const rawAl = ctx.rawTypeAliases?.get(cur);
+    if (rawAl !== undefined && rawAl.targets.length === 1 && rawAl.targets[0]?.kind === "TypeName" && rawAl.targets[0].path.length >= 1) {
+      cur = nomName(rawAl.targets[0]);
+      continue;
+    }
+    break;
   }
   return cur;
 }
@@ -738,24 +745,256 @@ function printLValue(lv: LValue): string {
   return out;
 }
 
-function hasUserBinaryOperatorInCtx(ctx: GcGuardCtx, ty: TypeExpr | null, op: string): boolean {
-  if (op === "==" || op === "!=") return false;
-  let r = resolveTypeInCtx(ctx, ty);
-  while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
-  if (r === null || r.kind !== "TypeName") return false;
-  const owner = resolveOwnerNameInCtx(ctx, nomName(r));
-  if (SCALARS.has(owner) || owner === "String" || owner === "str") return false;
-  return ctx.structs.has(owner) || ctx.enums.has(owner);
+/**
+ * D406 / FC-6 闭世界用户 Eq / Ord / `@operator("==")` 收集索引（单一真值源，供 gc_guards 与 gc_roots 共用）：
+ * 扫描全部输入文件中的 ImplDecl（展开目标别名后取类型头），纳入：
+ * - `impl Eq for T` / `impl Ord for T`（含泛型 `impl<T> Eq for W<T>` 的类型头 `W`）；
+ * - 固有或 trait impl 成员（含 trait 默认方法织入）上的 `@operator("==")`。
+ */
+export interface ManualEqOrdIndex {
+  readonly eqTypes: ReadonlySet<string>;
+  readonly ordTypes: ReadonlySet<string>;
 }
 
-function hasUserUnaryOperatorInCtx(ctx: GcGuardCtx, ty: TypeExpr | null, op: string): boolean {
+export function collectManualEqOrdTypes(
+  files: readonly ModuleFile[],
+  traits: ReadonlyMap<string, TraitDecl>,
+  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
+): ManualEqOrdIndex {
+  const eqTypes = new Set<string>();
+  const ordTypes = new Set<string>();
+  for (const f of files) {
+    for (const it of f.items) {
+      if (it.kind !== "ImplDecl") continue;
+      const target = resolveImplTargetType(it, typeAliases);
+      const owner =
+        target.kind === "TypeName"
+          ? nomName(target)
+          : target.kind === "TypeSlice"
+            ? (target.mutable ? "mut []" : "[]")
+            : target.kind === "TypeArray"
+              ? "arr"
+              : nomName(it.target);
+      if (it.forType !== null) {
+        const trName = nomName(it.target);
+        if (trName === "Eq") eqTypes.add(owner);
+        if (trName === "Ord") ordTypes.add(owner);
+        const trait = traits.get(trName);
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && operatorOf(m, traitMemberOf(trait, m)) === "==") {
+            eqTypes.add(owner);
+          }
+        }
+        if (trait !== undefined) {
+          for (const tm of trait.members) {
+            if (tm.kind === "FnDecl" && tm.body !== null && operatorOf(tm, null) === "==") {
+              eqTypes.add(owner);
+            }
+          }
+        }
+      } else {
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && operatorOf(m, null) === "==") {
+            eqTypes.add(owner);
+          }
+        }
+      }
+    }
+  }
+  return { eqTypes, ordTypes };
+}
+
+/**
+ * D406 / FC-6 失败关闭判等/比较安全点谓词：判定 `==`/`!=`（mode="eq"）或 `< <= > >=`（mode="ord"）
+ * 在给定操作数类型上是否可能触发用户代码（自定义 `impl Eq`/`impl Ord`/`@operator("==")` 或其嵌套字段/变体载荷）。
+ * 规则：不剥离 `gc`/`weak`/`handle`/`arena`（指针/句柄判等不调用户算符）；未知类型/泛型形参/`dyn`/递归环一律返回 true（fail-closed）。
+ */
+export function typeMayHaveUserEqOrOrd(
+  ty: TypeExpr | null,
+  mode: "eq" | "ord",
+  structs: ReadonlyMap<string, StructDecl>,
+  enums: ReadonlyMap<string, EnumDecl | ErrorDecl>,
+  typeAliases: ReadonlyMap<string, TypeAliasDecl>,
+  manualEqOrd: ManualEqOrdIndex,
+  seen: ReadonlySet<string> = new Set(),
+): boolean {
+  if (ty === null) return true;
+  const r = expandAliasWithMap(ty, typeAliases);
+  switch (r.kind) {
+    case "TypeNullable":
+      return typeMayHaveUserEqOrOrd(r.inner, mode, structs, enums, typeAliases, manualEqOrd, seen);
+    case "TypeArray":
+    case "TypeSlice":
+      return typeMayHaveUserEqOrOrd(r.elem, mode, structs, enums, typeAliases, manualEqOrd, seen);
+    case "TypeTuple":
+      return r.items.some((x) => typeMayHaveUserEqOrOrd(x, mode, structs, enums, typeAliases, manualEqOrd, seen));
+    case "TypeRef":
+      // gc / weak / handle / arena 判等为句柄/指针身份比较，不触发用户 Eq/Ord；heap 值可能解引用比较
+      if (r.ctor === "heap") {
+        return typeMayHaveUserEqOrOrd(r.inner, mode, structs, enums, typeAliases, manualEqOrd, seen);
+      }
+      return false;
+    case "TypeResult":
+      return typeMayHaveUserEqOrOrd(r.ok, mode, structs, enums, typeAliases, manualEqOrd, seen);
+    case "TypeFn":
+      return false;
+    case "TypeDyn":
+      return true;
+    case "TypeName": {
+      const n = nomName(r);
+      if (
+        SCALARS.has(n) ||
+        n === "str" ||
+        n === "String" ||
+        n === "literal" ||
+        n === "void" ||
+        n === "never" ||
+        n === "Ordering" ||
+        n === "FaultCode"
+      ) {
+        return false;
+      }
+      const args = r.segArgs[r.segArgs.length - 1] ?? [];
+      if (
+        (n === "Vec" || n === "SlotBuf" || n === "Range" || n === "RangeInclusive" || n === "SlotPut") &&
+        !structs.has(n) &&
+        !enums.has(n)
+      ) {
+        if (args.length === 0) return true;
+        return args.some((a) => typeMayHaveUserEqOrOrd(a, mode, structs, enums, typeAliases, manualEqOrd, seen));
+      }
+      if (mode === "eq" && manualEqOrd.eqTypes.has(n)) return true;
+      if (mode === "ord" && manualEqOrd.ordTypes.has(n)) return true;
+      if (seen.has(n)) return true;
+      const nextSeen = new Set(seen);
+      nextSeen.add(n);
+      const st = structs.get(n);
+      if (st !== undefined) {
+        const tps = st.typeParams.filter((tp) => !tp.isConst);
+        if (tps.length > 0 && args.length !== st.typeParams.length) return true;
+        for (const m of st.members) {
+          if (m.kind !== "FieldDecl") continue;
+          const ft = st.typeParams.length > 0 ? substTypeParamsStatic(m.type, st.typeParams, args) : m.type;
+          if (typeMayHaveUserEqOrOrd(ft, mode, structs, enums, typeAliases, manualEqOrd, nextSeen)) return true;
+        }
+        return false;
+      }
+      const en = enums.get(n);
+      if (en !== undefined) {
+        if (en.kind === "ErrorDecl") return false;
+        const tps = en.typeParams.filter((tp) => !tp.isConst);
+        if (tps.length > 0 && args.length !== en.typeParams.length) return true;
+        for (const v of en.variants) {
+          if (v.tuplePayload !== null) {
+            for (const p of v.tuplePayload) {
+              const pt = en.typeParams.length > 0 ? substTypeParamsStatic(p, en.typeParams, args) : p;
+              if (typeMayHaveUserEqOrOrd(pt, mode, structs, enums, typeAliases, manualEqOrd, nextSeen)) return true;
+            }
+          }
+          if (v.recordPayload !== null) {
+            for (const f of v.recordPayload) {
+              const ft = en.typeParams.length > 0 ? substTypeParamsStatic(f.type, en.typeParams, args) : f.type;
+              if (typeMayHaveUserEqOrOrd(ft, mode, structs, enums, typeAliases, manualEqOrd, nextSeen)) return true;
+            }
+          }
+        }
+        return false;
+      }
+      // 未识别名（泛型形参 T、抽象投影 T.Item 或外部未载入类型）：失败关闭
+      return true;
+    }
+    default:
+      return true;
+  }
+}
+
+export function hasUserBinaryOperatorInCtx(
+  ctx: GcGuardCtx,
+  left: Expr,
+  right: Expr,
+  op: string,
+  manualEqOrd: ManualEqOrdIndex,
+): boolean {
+  if (op === "&&" || op === "||" || op === ".." || op === "..=" || op === "??") return false;
+  if (op === "==" || op === "!=") {
+    if (left.kind === "NullExpr" || right.kind === "NullExpr") return false;
+    const lt = resolveExprGcTyInCtx(ctx, left);
+    const rt = resolveExprGcTyInCtx(ctx, right);
+    return (
+      typeMayHaveUserEqOrOrd(lt, "eq", ctx.structs, ctx.enums, ctx.rawTypeAliases, manualEqOrd) ||
+      typeMayHaveUserEqOrOrd(rt, "eq", ctx.structs, ctx.enums, ctx.rawTypeAliases, manualEqOrd)
+    );
+  }
+  if (op === "<" || op === "<=" || op === ">" || op === ">=") {
+    const lt = resolveExprGcTyInCtx(ctx, left);
+    return typeMayHaveUserEqOrOrd(lt, "ord", ctx.structs, ctx.enums, ctx.rawTypeAliases, manualEqOrd);
+  }
+  let r = resolveExprGcTyInCtx(ctx, left);
+  while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
+  if (r === null) return true;
+  if (r.kind !== "TypeName") return false;
+  const owner = resolveOwnerNameInCtx(ctx, nomName(r));
+  if (SCALARS.has(owner) || owner === "String" || owner === "str") return false;
+  return true;
+}
+
+export function hasUserUnaryOperatorInCtx(ctx: GcGuardCtx, ty: TypeExpr | null, op: string): boolean {
   if (op === "*") return false;
   let r = resolveTypeInCtx(ctx, ty);
   while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
-  if (r === null || r.kind !== "TypeName") return false;
+  if (r === null) return op === "-" || op === "~";
+  if (r.kind !== "TypeName") return false;
   const owner = resolveOwnerNameInCtx(ctx, nomName(r));
   if (SCALARS.has(owner)) return false;
-  return ctx.structs.has(owner) || ctx.enums.has(owner);
+  return ctx.structs.has(owner) || ctx.enums.has(owner) || !SCALARS.has(owner);
+}
+
+/** D406 / FC-5：判定下标宿主类型是否可能触发用户 `@operator("[]")` / `@operator("[]=")`（内置序列/容器返回 false，未知类型失败关闭 true） */
+export function hasUserIndexTargetInCtx(ctx: GcGuardCtx, targetTy: TypeExpr | null): boolean {
+  let r = resolveTypeInCtx(ctx, targetTy);
+  while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
+  if (r === null) return true;
+  if (r.kind === "TypeArray" || r.kind === "TypeSlice") return false;
+  if (r.kind === "TypeName") {
+    const owner = resolveOwnerNameInCtx(ctx, nomName(r));
+    if (SCALARS.has(owner) || owner === "String" || owner === "str") return false;
+    if ((owner === "Vec" || owner === "SlotBuf") && !ctx.structs.has(owner)) return false;
+    return true;
+  }
+  return false;
+}
+
+/** D406 / FC-5：判定 AssignStmt 是否含用户 `@operator("[]")` / `@operator("[]=")` 或用户复合赋值 `op=` */
+export function hasUserAssignOpInCtx(
+  ctx: GcGuardCtx,
+  s: Extract<Stmt, { kind: "AssignStmt" }>,
+): { readonly hasUserAssignOp: boolean; readonly userIndexSegs: readonly boolean[] } {
+  let curTy: TypeExpr | null = ctx.lookupLocalType(s.target.base);
+  const userIndexSegs: boolean[] = [];
+  for (const seg of s.target.path) {
+    if (seg.kind === "index") {
+      userIndexSegs.push(hasUserIndexTargetInCtx(ctx, curTy));
+    } else {
+      userIndexSegs.push(false);
+    }
+    curTy = advanceLValueTy(ctx, curTy, seg);
+  }
+  let compoundIsUser = false;
+  if (s.op !== "=") {
+    let r = resolveTypeInCtx(ctx, curTy);
+    while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
+    if (r === null) {
+      compoundIsUser = true;
+    } else if (r.kind === "TypeName") {
+      const owner = resolveOwnerNameInCtx(ctx, nomName(r));
+      compoundIsUser = !(SCALARS.has(owner) || owner === "String" || owner === "str");
+    }
+  }
+  const lastSegIsUserIdx = userIndexSegs.length > 0 && userIndexSegs[userIndexSegs.length - 1] === true;
+  return {
+    hasUserAssignOp: compoundIsUser || lastSegIsUserIdx,
+    userIndexSegs,
+  };
 }
 
 /** 提取模式中的全部绑定及其推导类型（与 gen.ts:3059 patNames 同口径） */
@@ -859,6 +1098,8 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
   readonly guardAuditReport: GcGuardAuditReport;
 } {
   const allSites: GcGuardSiteInfo[] = [];
+  const manualEqOrd = collectManualEqOrdTypes(input.files, input.traits, input.rawTypeAliases);
+
   const byNode = new Map<object, GcGuardSiteInfo[]>();
   const byFn = new Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, GcGuardSiteInfo[]>();
   const byDefaultMethod = new Map<ImplDecl, Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, GcGuardSiteInfo[]>>();
@@ -1227,8 +1468,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         }
 
         case "BinaryExpr": {
-          const lt = resolveExprGcTyInCtx(ctx, e.left);
-          const customOp = hasUserBinaryOperatorInCtx(ctx, lt, e.op);
+          const customOp = hasUserBinaryOperatorInCtx(ctx, e.left, e.right, e.op, manualEqOrd);
           if (customOp) {
             for (const side of [e.left, e.right]) {
               const peeled = peelLastGcEdge(ctx, side);
@@ -1382,10 +1622,28 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         case "OptChainExpr":
           walkExpr(e.target);
           break;
-        case "IndexExpr":
+        case "IndexExpr": {
+          const tt = resolveExprGcTyInCtx(ctx, e.target);
+          if (hasUserIndexTargetInCtx(ctx, tt)) {
+            for (const side of [e.target, e.index]) {
+              const peeled = peelLastGcEdge(ctx, side);
+              if (peeled !== null) {
+                emitBodyGuard(
+                  side,
+                  "call_arg_read",
+                  printExpr(side, 0, ""),
+                  peeled.gcTy,
+                  ["KA", "KB_Read"],
+                  e.span,
+                  { peeled },
+                );
+              }
+            }
+          }
           walkExpr(e.target);
           walkExpr(e.index);
           break;
+        }
         case "PropagateExpr":
         case "OwnExpr":
         case "OldExpr":
@@ -1652,10 +1910,10 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         for (const p of it.params) s0.set(p.name, p.type);
         analyzeBody(it, it.name, [s0], new Set(), it, [], null, it.body);
       } else if (it.kind === "ImplDecl") {
-        const selfTy: TypeExpr = it.forType ?? it.target;
-        const ownerName = it.forType !== null && it.forType.kind === "TypeName"
-          ? nomName(it.forType)
-          : it.forType !== null && it.forType.kind === "TypeSlice"
+        const selfTy: TypeExpr = resolveImplTargetType(it, input.rawTypeAliases);
+        const ownerName = selfTy.kind === "TypeName"
+          ? nomName(selfTy)
+          : selfTy.kind === "TypeSlice"
             ? "[]"
             : nomName(it.target);
         const overridden = new Set<string>();

@@ -1,0 +1,6 @@
+// B05：Bag { items: Vec.new() } 无任何期望（T 无来源）→ 应报 E0345（不得 TyCoverageError / 不得零诊断）
+struct Bag<T: NonView> { items: Vec<T>, n: i64 }
+fn f() -> i64 {
+  val b = Bag { items: Vec.new(), n: 1 }
+  return 0
+}

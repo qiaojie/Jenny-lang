@@ -13,7 +13,7 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   arenaStorableType,
   boxableType,
@@ -45,7 +45,7 @@ import {
   resolveAbstractTypeBounds,
   type ResolvedAbstractBounds,
 } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -53,6 +53,7 @@ import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E
 import { checkExpandedHostTree, checkPostInstantiation, checkRefCtorTreeOnlyHost, checkThreadLocalDomainBound, hasDiagAt } from "./post_inst.ts";
 import {
   INT_BYTES,
+  intBytesOf,
   SCALARS,
   BUILTIN_HOSTS,
   lastSeg,
@@ -92,7 +93,7 @@ export function checkErrorDecl(
     switch (t.kind) {
       case "TypeName": {
         const n = nomName(t);
-        if (n in INT_BYTES) return INT_BYTES[n];
+        if (n in INT_BYTES) return intBytesOf(n, idx.typeQueryContext.targetPtrBytes ?? 8)!;
         if (n === "String") return 0;
         const st = idx.structs.get(n);
         if (st) {
@@ -488,10 +489,10 @@ export const autoMarkerFailMsg = (
 };
 
 /**
- * P-33：引用构造器直接内层定义处唯一检查入口（`walkTypes` 的 `TypeRef` 与 `check.ts` 的无标注 `NewExpr` 共用）：
+ * P-33 + D381：引用构造器直接内层定义处唯一检查入口（`walkTypes` 的 `TypeRef` 与 `check.ts` 的 `NewExpr` 共用）：
  * - 豁免 `shared`/`raw`（`E0109` 门禁 / v0.4）、`heap`/`gc` 擦除载体（`dyn`/`fn`）与 `arena str`；
  * - 已触发 `E0304`/`E0306` 的嵌套引用构造器或内层 `T?` 不重报；
- * - 具体视图：`handle`/`borrow` 直接报 `E0203`；`heap`/`gc`/`arena` 在非函数体位置（结构体字段/枚举载荷/无体蓝图，顺带关闭既有漏报）直接报 `E0203`，在函数体内交由 `ownership_checker.checkViewContainer` 唯一报 `E0203`；
+ * - 具体视图：`heap`/`gc`/`handle`/`borrow` 统一在此唯一定义处报 `E0203`（`dedupSameLine` 避免同行标注与 `new` 叠报）；
  * - 泛型形参 / `Self` / 关联类型投影不满足 `Boxable` 时在定义处直接报 `E0515`。
  */
 export const checkRefCtorInnerBoxable = (
@@ -501,7 +502,6 @@ export const checkRefCtorInnerBoxable = (
   span: SourceSpan,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   tpSets: ReadonlyMap<string, CandSet>,
-  inFnWithBody: boolean,
   dedupSameLine = false,
 ): void => {
   if (ctor === "shared" || ctor === "raw") return;
@@ -557,9 +557,10 @@ export const checkRefCtorInnerBoxable = (
   if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return;
   const predIx = buildMarkerPredIx(dc, tpBounds, tpSets);
   if (isViewType(predIx, innerResolved) === "yes") {
+    if (dedupSameLine && hasDiagAt(dc, E0203, span, true)) return;
     if (ctor === "handle" || ctor === "borrow") {
       diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, span);
-    } else if (!inFnWithBody) {
+    } else {
       diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（视图不得驻留堆上）`, span);
     }
     return;
@@ -805,7 +806,8 @@ export const extractCandidateSets = (dc: DeclCheckCtx,
 };
 
 /** 类型规范化后按身份键比较（`typeSame` 依赖函数声明提升后才就绪的上下文，这里在 walkTypes 期就会被调，所以用结构键） */
-export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr => normalizeTy(dc, t) ?? expandTargetAlias(expandTypeAlias(dc, t) ?? t);
+export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr =>
+  normalizeTy(dc, t) ?? expandTargetAlias(expandTypeAlias(dc, t) ?? t, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
 
 export const mentionsOpaqueTy = (t: TypeExpr): boolean =>
   (t.kind === "TypeName" && nomName(t) === "<opaque>") || typeChildren(t).some(mentionsOpaqueTy);
@@ -931,13 +933,14 @@ export const checkConstGenericArg = (dc: DeclCheckCtx,
     if (BUILTIN_CONST_MAP[ident] !== undefined) {
       return;
     }
-    if (dc.in.idx.constDecls.has(ident)) {
-      const cv = evalConstDeclByKey(dc, ident, new Set(), true);
+    const constKey = arg.declKey !== undefined ? unameOfKey(arg.declKey) : ident;
+    if (dc.in.idx.constDecls.has(constKey)) {
+      const cv = evalConstDeclByKey(dc, constKey, new Set(), true);
       if (cv !== null && cv.kind === "int" && wantScalar !== null && wantScalar in INT_RANGES) {
         fitConstInt(dc, cv.v, wantScalar, span, true);
       }
-        return;
-      }
+      return;
+    }
     }
     if (errReportedAt(dc, span)) return;
     diag(dc, E0344, `泛型形参 \`const ${tp.name}\` 需要编译期常量实参，不能传入类型或运行期变量 \`${typeHeadName(arg)}\``, span);
@@ -1075,46 +1078,66 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       ? substTypeParams(ty, [{ kind: "TypeParam", name: "Self", bounds: null, span: OPAQUE_SPAN }], [selfTy])
       : ty;
 
-  const walkTypes = (
-    v: unknown,
-    tpBounds: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-    tpSets: ReadonlyMap<string, CandSet> = new Map(),
-    constParams: ReadonlyMap<string, TypeExpr> = new Map(),
-    inBoundOrAliasDef = false,
-    inTraitPos = false,
-    inImplTraitTarget = false,
-    inDynTarget = false,
-    inGenericAliasBody = false,
-    inFnWithBody = false,
-    curSelfType: TypeExpr | null = null,
-    spanOverride: SourceSpan | null = null,
-  ): void => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const i of v) {
-        walkTypes(
-          i,
-          tpBounds,
-          tpSets,
-          constParams,
-          inBoundOrAliasDef,
-          inTraitPos,
-          inImplTraitTarget,
-          inDynTarget,
-          inGenericAliasBody,
-          inFnWithBody,
-          curSelfType,
-          spanOverride,
-        );
+  interface WalkFrame {
+    readonly v: unknown;
+    readonly tpBounds: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly tpSets: ReadonlyMap<string, CandSet>;
+    readonly constParams: ReadonlyMap<string, TypeExpr>;
+    readonly inBoundOrAliasDef: boolean;
+    readonly inTraitPos: boolean;
+    readonly inImplTraitTarget: boolean;
+    readonly inDynTarget: boolean;
+    readonly inGenericAliasBody: boolean;
+    readonly curSelfType: TypeExpr | null;
+    readonly spanOverride: SourceSpan | null;
+  }
+
+  // 设计卡 §3.6（D139）：显式栈前序遍历整棵文件 AST，消除深层表达式树导致的 JS 调用栈溢出
+  const walkTypes = (root: unknown): void => {
+    const stack: WalkFrame[] = [
+      {
+        v: root,
+        tpBounds: new Map(),
+        tpSets: new Map(),
+        constParams: new Map(),
+        inBoundOrAliasDef: false,
+        inTraitPos: false,
+        inImplTraitTarget: false,
+        inDynTarget: false,
+        inGenericAliasBody: false,
+        curSelfType: null,
+        spanOverride: null,
+      },
+    ];
+    while (stack.length > 0) {
+      const frame = stack.pop()!;
+      const {
+        v,
+        tpBounds,
+        tpSets,
+        constParams,
+        inBoundOrAliasDef,
+        inTraitPos,
+        inImplTraitTarget,
+        inDynTarget,
+        inGenericAliasBody,
+        curSelfType,
+        spanOverride,
+      } = frame;
+      if (v === null || typeof v !== "object" || seen.has(v)) continue;
+      seen.add(v);
+      if (Array.isArray(v)) {
+        for (let idx = v.length - 1; idx >= 0; idx--) {
+          stack.push({ ...frame, v: v[idx] });
+        }
+        continue;
       }
-      return;
-    }
     const rec = v as Record<string, unknown>;
     let curBounds = tpBounds;
     let curSets = tpSets;
     let curConstParams = constParams;
     let nextSelfType = curSelfType;
+    let expandedAliasToWalk: { readonly node: TypeExpr; readonly span: SourceSpan } | null = null;
     if (
       Array.isArray(rec.typeParams) &&
       rec.typeParams.length > 0 &&
@@ -1188,7 +1211,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       nextSelfType = null;
     } else if (rec.kind === "ImplDecl") {
       const id = v as ImplDecl;
-      nextSelfType = id.forType ?? id.target;
+      nextSelfType = resolveImplTargetType(id, dc.in.idx.typeAliases);
     }
     if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
       const t = v as TypeExpr;
@@ -1222,9 +1245,9 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
           // 别名展开后的 `arena(mut) str` 同样报 E0323（直接写出的由 type_wellformed 报，不重复）
           diag(dc, E0323, "`arena(mut) str` 不合法：`arena str` 恒只读（类型别名展开后同样检查，next/04 §6.5）", tSpan);
         }
-        // P-33 + D89：统一走 checkRefCtorInnerBoxable（泛型类型别名体在定义处豁免，展开使用点全检）
+        // P-33 + D89 + D381：统一走 checkRefCtorInnerBoxable 唯一定义处（泛型类型别名体在定义处豁免，展开使用点全检）
         if (!inGenericAliasBody) {
-          checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets, inFnWithBody);
+          checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets);
         }
         // D301（设计卡 FC-1/FC-3/FC-4/FC-5）：handle / handle(own) / gc / gc(weak) 按类型位置统一判 TreeOnly，与 post_inst 共用单源入口
         const treeOnlyMsg = checkRefCtorTreeOnlyHost(dc, resolveSelfIn(nextSelfType, t));
@@ -1261,20 +1284,19 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (t.lenExpr !== undefined) {
           if (t.lenExpr.kind === "TypeQueryExpr") {
             // D301（设计卡 FC-2）：定长数组长度表达式内 `sizeof<...>` / `alignof<...>` / `typeid<...>` 的目标类型同样走 walkTypes
-            walkTypes(
-              t.lenExpr.targetType,
-              curBounds,
-              curSets,
-              curConstParams,
+            stack.push({
+              v: t.lenExpr.targetType,
+              tpBounds: curBounds,
+              tpSets: curSets,
+              constParams: curConstParams,
               inBoundOrAliasDef,
               inTraitPos,
               inImplTraitTarget,
               inDynTarget,
               inGenericAliasBody,
-              inFnWithBody,
-              nextSelfType,
+              curSelfType: nextSelfType,
               spanOverride,
-            );
+            });
             if (evalArrayLen(t, dc.in.idx.typeQueryContext, new Set(curBounds.keys())) === null) {
               diag(dc, E0340, `定长数组长度 \`${t.len}\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或开放泛型类型形参）`, t.lenExpr.span);
             }
@@ -1353,12 +1375,13 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         // 台账 D266（用户决策 Q1 选 A、设计卡 FC-5）：具体关联类型投影存在多 impl 同名绑定歧义时，在声明/类型位直接报 E0345
         if (isUnresolvedConcreteProj(t) && !(t.declKey !== undefined && t.declKey.startsWith("?"))) {
-          const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+          const concSegs = concreteAssocProjDeclSegs(t);
+          const segs = concSegs ?? 1;
           const base: TypeExpr = {
             ...t,
             path: t.path.slice(0, segs),
             segArgs: t.segArgs.slice(0, segs),
-            declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+            declSegs: concSegs ?? undefined,
             projTrait: undefined,
           };
           const ar = resolveAssocChainResult(dc.in.idx, base, t.path.slice(segs), t.projTrait);
@@ -1405,7 +1428,12 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         if (decl && args.length === decl.typeParams.length && args.length > 0) {
           decl.typeParams.forEach((tp, i) => {
-            if (exclusiveRejectedIdx.has(i)) return;
+            if (exclusiveRejectedIdx.has(i)) {
+              if (head === "Vec" || head === "SlotBuf" || head === "SlotPut") {
+                diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
+              }
+              return;
+            }
             const arg = args[i]!;
             if (tp.isConst) {
               checkConstGenericArg(dc, arg, tp, curConstParams, spanOverride ?? arg.span);
@@ -1425,17 +1453,14 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               if (inGenericAliasBody && (tr.key === "NonView" || tr.key === "Boxable" || tr.key === "ArenaStorable")) continue;
               if (!satisfiesTrait(dc, argForCheck, tr.key, curBounds, curSets)) {
                 if (tr.key === "Boxable") failedBoxableParams.add(tp.name);
-                // P-33 Q2-A：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参在函数体内交由 checkViewContainer 唯一报 E0203；
-                // 结构体字段/枚举载荷/无体蓝图位（checkViewContainer 不覆盖，顺带关闭既有漏报）在此直接报 E0203
+                // P-33 Q2-A + D381：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参统一在 walkTypes 唯一定义处报 E0203
                 if (
                   tr.key === "NonView" &&
                   (head === "Vec" || head === "SlotBuf" || head === "SlotPut")
                 ) {
                   const argResolved = expandTypeAlias(dc, argForCheck) ?? argForCheck;
                   if (isViewType(dc.in.predIx, argResolved) === "yes") {
-                    if (!inFnWithBody) {
-                      diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
-                    }
+                    diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
                     continue;
                   }
                 }
@@ -1475,33 +1500,16 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         // P-33 §3.4 #4（第 0 步核对补充 #7）：泛型值类型别名在使用点复用 expandTypeAlias 展开后复走 walkTypes 全检
         if (!inGenericAliasBody && !reportedE0305 && isGenericValueAlias && args.length === decl.typeParams.length) {
           const expanded = expandTypeAlias(dc, t);
-          if (expanded !== null && expanded !== t) {
-            walkTypes(
-              expanded,
-              curBounds,
-              curSets,
-              curConstParams,
-              inBoundOrAliasDef,
-              inTraitPos,
-              inImplTraitTarget,
-              inDynTarget,
-              false,
-              inFnWithBody,
-              nextSelfType,
-              tSpan,
-            );
-          }
+          if (expanded !== null && expanded !== t) expandedAliasToWalk = { node: expanded, span: tSpan };
         }
       }
     }
     const isAliasDecl = rec.kind === "TypeAliasDecl";
     const isTypeParam = rec.kind === "TypeParam";
     const isTypeName = rec.kind === "TypeName";
-    const childBaseInFnWithBody =
-      rec.kind === "StructDecl" || rec.kind === "EnumDecl"
-        ? false
-        : inFnWithBody || (rec.kind === "FnDecl" && rec.body !== null);
-    for (const [k, val] of Object.entries(rec)) {
+    const entries = Object.entries(rec);
+    for (let idx = entries.length - 1; idx >= 0; idx--) {
+      const [k, val] = entries[idx]!;
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
       // 豁免（bound_entry_guard）：walkTypes 按 AST 键名区分约束位与值位，不求约束语义集合
       const childInBoundOrAlias =
@@ -1525,20 +1533,35 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       const childInGenericAliasBody =
         inGenericAliasBody ||
         (isAliasDecl && Array.isArray(rec.typeParams) && rec.typeParams.length > 0 && k === "targets");
-      walkTypes(
-        val,
-        curBounds,
-        curSets,
-        curConstParams,
-        childInBoundOrAlias,
-        childInTraitPos,
-        childInImplTraitTarget,
-        childInDynTarget,
-        childInGenericAliasBody,
-        childBaseInFnWithBody,
-        nextSelfType,
+      stack.push({
+        v: val,
+        tpBounds: curBounds,
+        tpSets: curSets,
+        constParams: curConstParams,
+        inBoundOrAliasDef: childInBoundOrAlias,
+        inTraitPos: childInTraitPos,
+        inImplTraitTarget: childInImplTraitTarget,
+        inDynTarget: childInDynTarget,
+        inGenericAliasBody: childInGenericAliasBody,
+        curSelfType: nextSelfType,
         spanOverride,
-      );
+      });
+    }
+    if (expandedAliasToWalk !== null) {
+      stack.push({
+        v: expandedAliasToWalk.node,
+        tpBounds: curBounds,
+        tpSets: curSets,
+        constParams: curConstParams,
+        inBoundOrAliasDef,
+        inTraitPos,
+        inImplTraitTarget,
+        inDynTarget,
+        inGenericAliasBody: false,
+        curSelfType: nextSelfType,
+        spanOverride: expandedAliasToWalk.span,
+      });
+    }
     }
   };
 

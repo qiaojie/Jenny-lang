@@ -1,7 +1,7 @@
 # 验收报告：T-20261202-slice-c-solver-design（切片 C 结构设计卡评审）
 
 - **验收方：** `claude-acceptance`（独立验收，设计评审）
-- **验收对象：** 分支 `orch/T-20261202-slice-c-solver-design` @ `8856979c`（相对 merge-base `699aaf6a` 改动 6 个文件，全部在 `docs/`）；交付物 [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（设计卡 `c0a63db8`，570 行）、[任务日志](../log/tasks/T-20261202-slice-c-solver-design.md)
+- **验收对象：** 分支 `orch/T-20261202-slice-c-solver-design` @ `8856979c`（相对 merge-base `699aaf6a` 改动 6 个文件，全部在 `docs/`）；交付物 [`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md)（设计卡 `c0a63db8`，570 行）、[任务日志](../log/tasks/T-20261202-slice-c-solver-design.md)
 - **卡首基准 `HEAD`：** `b0381a12`；实测确认 `git diff b0381a12 8856979c -- compiler library` 为空，本报告在验收 worktree 上的编译器实测等价于在 `b0381a12` 上实测
 - **基线对照副本：** `/tmp/jenny_orch_export_Nu4TZY`（merge-base `699aaf6a`，只读）
 - **交接单：** [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md)

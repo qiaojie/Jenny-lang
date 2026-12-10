@@ -75,7 +75,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的最后两张编码单，串行：先修健全性漏洞 `D287` 和 P-29 的前置小缺陷 `D164`，合入后再做 `P-29` 第一步（两单都改检查器的所有权与元组一带）。配对比较收口单另开批次 [`B-20261126-paired-sig-closeout`](../B-20261126-paired-sig-closeout/plan.md)，与本批并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**。
+本批次是 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) Wave 1 的最后两张编码单，串行：先修健全性漏洞 `D287` 和 P-29 的前置小缺陷 `D164`，合入后再做 `P-29` 第一步（两单都改检查器的所有权与元组一带）。配对比较收口单另开批次 [`B-20261126-paired-sig-closeout`](../B-20261126-paired-sig-closeout/plan.md)，与本批并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**。
 
 #### 第 1 单：`T-20261126-d287-d164-call-moved-tuple-cmp` —— 释放或移交 `heap` 闭包后再调用没拦住；字面量元组比较崩溃
 

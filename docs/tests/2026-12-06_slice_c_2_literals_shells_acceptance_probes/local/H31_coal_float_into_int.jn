@@ -1,0 +1,5 @@
+// H31_coal_float_into_int o ?? 2.5 进 i64
+// expect: E0313
+fn bad(o: i64?) -> i64 {
+  return o ?? 2.5
+}

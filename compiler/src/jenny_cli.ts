@@ -6,8 +6,8 @@
 // 同时通过 `runJennySync(argv)` 暴露给测试进程内复用，避免重复 Node 冷启动。
 // ============================================================================
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
@@ -16,12 +16,31 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
-import type { GcGuardAuditReport } from "./backend/lower/index.ts";
+import {
+  buildC99Binary,
+  C99CodegenError,
+  C99UnsupportedError,
+  dumpLowerSummary,
+  generateC99Program,
+  runC99Binary,
+  runC99BlueprintTests,
+  type C99EntryMode,
+} from "./backend/c99/index.ts";
+import { LowerUnsupportedError, type GcGuardAuditReport } from "./backend/lower/index.ts";
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
+import { entryFilePathsOf } from "./resolve/stamp_package.ts";
 import { resolveEffectiveGcPolicy } from "./verify/gc/gc_policy.ts";
-import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
+import {
+  frontendRun,
+  frontendRunAll,
+  prepareCheckedCoreProgram,
+  siblingPath,
+  toFileSpan,
+  type CliDiagnostic,
+  type GcPolicyOptions,
+} from "./check_file.ts";
 import { parseErrorCode } from "./frontend/forbid.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
@@ -44,12 +63,19 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
                                     同目录同茎的 .jni 与 .jn 会配对。
                                     带 E0105 的段跳过语义，避免在残缺 AST 上误报；
-                                    支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles
-  node src/jenny.ts run <file>      参考执行（M2b-1）：先跑 check，有错误即拒绝执行、非零退出；
+                                    支持 --gc-policy=<cyclic|rc_only|forbid>、--allow-gc-self-cycles 与 --target-bits=<32|64>
+  node src/jenny.ts build <file>    C99 原生编译（C99-2a）：先跑 check，通过后生成纯 ISO C11 并链接原生二进制；
+                                    支持 -o <out>、--release、--target-bits=<32|64>、--target=<triple>、--cc=<cc>、
+                                    --dump-lower、--emit-c[=<dir>]、--no-line-directives、--rt-audit=alloc、
+                                    --gc-audit=stress、--golden-events、--sanitize=<asan,ubsan,lsan>、--cache-dir=<dir>
+  node src/jenny.ts test <file>     运行配对 .jni 蓝图测试（默认 --backend=js 走 jrt，支持 --backend=c99 走原生 C99 编译运行）；
+                                    支持与 build 相同的原生编译与审计选项，以及 --json 输出
+  node src/jenny.ts run <file>      参考执行（默认 --backend=js；支持 --backend=c99 走原生 C99 编译运行）：先跑 check，有错误即拒绝执行、非零退出；
                                     支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles（透传前置 check）。
                                     通过后生成 JS，在审计运行时上执行，判定内存违例。
                                     默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
-                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
+                                    全部自由函数（--backend=c99 --all 逐函数隔离可恢复故障并输出汇总，
+                                    任一函数故障即非零退出）；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
                                     pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
                                     不可执行的声明，即非零退出；--json 输出机器可读结果，其中
                                     check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
@@ -162,15 +188,203 @@ function parseGcPolicyCliArgs(args: readonly string[]): ParsedGcCli {
   return { ok: true, opts, consumed };
 }
 
+type ParsedTargetBitsCli =
+  | { readonly ok: true; readonly targetPtrBytes: 4 | 8; readonly consumed: ReadonlySet<number> }
+  | { readonly ok: false; readonly error: string };
+
+function parseTargetBitsCliArgs(args: readonly string[]): ParsedTargetBitsCli {
+  let targetPtrBytes: 4 | 8 = 8;
+  const consumed = new Set<number>();
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === "--target-bits") {
+      const next = args[i + 1];
+      if (next !== "32" && next !== "64") {
+        return { ok: false, error: `参数错误：--target-bits 仅允许 32 或 64（收到 "${next ?? ""}"）` };
+      }
+      targetPtrBytes = next === "32" ? 4 : 8;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--target-bits=")) {
+      const val = a.slice("--target-bits=".length);
+      if (val !== "32" && val !== "64") {
+        return { ok: false, error: `参数错误：--target-bits 仅允许 32 或 64（收到 "${val}"）` };
+      }
+      targetPtrBytes = val === "32" ? 4 : 8;
+      consumed.add(i);
+      continue;
+    }
+  }
+  return { ok: true, targetPtrBytes, consumed };
+}
+
+type ParsedC99Cli =
+  | {
+      readonly ok: true;
+      readonly backend: "js" | "c99" | undefined;
+      readonly targetPtrBytes: 4 | 8;
+      readonly targetTriple: string | undefined;
+      readonly cc: string | undefined;
+      readonly outputPath: string | undefined;
+      readonly release: boolean;
+      readonly dumpLower: boolean;
+      readonly emitC: boolean;
+      readonly emitCDir: string | null;
+      readonly noLineDirectives: boolean;
+      readonly rtAuditAlloc: boolean;
+      readonly sanitize: readonly string[];
+      readonly cacheDir: string | undefined;
+      readonly consumed: ReadonlySet<number>;
+    }
+  | { readonly ok: false; readonly error: string };
+
+function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
+  const tb = parseTargetBitsCliArgs(args);
+  if (!tb.ok) return tb;
+  let backend: "js" | "c99" | undefined;
+  let targetTriple: string | undefined;
+  let cc: string | undefined;
+  let outputPath: string | undefined;
+  let release = false;
+  let dumpLower = false;
+  let emitC = false;
+  let emitCDir: string | null = null;
+  let noLineDirectives = false;
+  let rtAuditAlloc = false;
+  const sanitize: string[] = [];
+  let cacheDir: string | undefined;
+  const consumed = new Set<number>(tb.consumed);
+
+  for (let i = 0; i < args.length; i += 1) {
+    if (consumed.has(i)) continue;
+    const a = args[i]!;
+    if (a === "--release") { release = true; consumed.add(i); continue; }
+    if (a === "--dump-lower") { dumpLower = true; consumed.add(i); continue; }
+    if (a === "--no-line-directives") { noLineDirectives = true; consumed.add(i); continue; }
+    if (a === "--emit-c") { emitC = true; consumed.add(i); continue; }
+    if (a.startsWith("--emit-c=")) {
+      const dir = a.slice("--emit-c=".length);
+      if (dir === "") return { ok: false, error: "参数错误：--emit-c= 后须提供输出目录路径" };
+      emitC = true;
+      emitCDir = dir;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--backend") {
+      const next = args[i + 1];
+      if (next !== "js" && next !== "c99") return { ok: false, error: `参数错误：--backend 仅允许 js 或 c99（收到 "${next ?? ""}"）` };
+      backend = next;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--backend=")) {
+      const val = a.slice("--backend=".length);
+      if (val !== "js" && val !== "c99") return { ok: false, error: `参数错误：--backend 仅允许 js 或 c99（收到 "${val}"）` };
+      backend = val;
+      consumed.add(i); continue;
+    }
+    if (a === "-o" || a === "--out") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("-")) return { ok: false, error: `参数错误：${a} 缺少输出文件路径` };
+      outputPath = next;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--out=")) {
+      const val = a.slice("--out=".length);
+      if (val === "") return { ok: false, error: "参数错误：--out= 缺少输出文件路径" };
+      outputPath = val;
+      consumed.add(i); continue;
+    }
+    if (a === "--target") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) return { ok: false, error: "参数错误：--target 缺少目标三元组" };
+      targetTriple = next;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--target=")) {
+      targetTriple = a.slice("--target=".length);
+      consumed.add(i); continue;
+    }
+    if (a === "--cc") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) return { ok: false, error: "参数错误：--cc 缺少编译器路径" };
+      cc = next;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--cc=")) {
+      cc = a.slice("--cc=".length);
+      consumed.add(i); continue;
+    }
+    if (a === "--rt-audit") {
+      const next = args[i + 1];
+      if (next !== "alloc") return { ok: false, error: `参数错误：--rt-audit 仅支持 alloc（收到 "${next ?? ""}"）` };
+      rtAuditAlloc = true;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--rt-audit=")) {
+      const val = a.slice("--rt-audit=".length);
+      if (val !== "alloc") return { ok: false, error: `参数错误：--rt-audit 仅支持 alloc（收到 "${val}"）` };
+      rtAuditAlloc = true;
+      consumed.add(i); continue;
+    }
+    if (a === "--sanitize") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) return { ok: false, error: "参数错误：--sanitize 缺少取值" };
+      sanitize.push(next);
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--sanitize=")) {
+      sanitize.push(a.slice("--sanitize=".length));
+      consumed.add(i); continue;
+    }
+    if (a === "--cache-dir") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) return { ok: false, error: "参数错误：--cache-dir 缺少路径" };
+      cacheDir = next;
+      consumed.add(i); consumed.add(i + 1); i += 1; continue;
+    }
+    if (a.startsWith("--cache-dir=")) {
+      cacheDir = a.slice("--cache-dir=".length);
+      consumed.add(i); continue;
+    }
+  }
+
+  return {
+    ok: true,
+    backend,
+    targetPtrBytes: tb.targetPtrBytes,
+    targetTriple,
+    cc,
+    outputPath,
+    release,
+    dumpLower,
+    emitC,
+    emitCDir,
+    noLineDirectives,
+    rtAuditAlloc,
+    sanitize,
+    cacheDir,
+    consumed,
+  };
+}
+
 function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
-  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]`;
+  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--target-bits=<32|64>]`;
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
     console.error(usageLine);
     return 1;
   }
-  const files = args.filter((a, i) => !gcCli.consumed.has(i) && !a.startsWith("--"));
+  const tbCli = parseTargetBitsCliArgs(args);
+  if (!tbCli.ok) {
+    console.error(tbCli.error);
+    console.error(usageLine);
+    return 1;
+  }
+  const files = args.filter((a, i) => !gcCli.consumed.has(i) && !tbCli.consumed.has(i) && !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
   if (files.length === 0) {
@@ -178,8 +392,8 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
     return 1;
   }
   const results = files.length === 1
-    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts)]
-    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts);
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes)]
+    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes);
   const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
     file: r.file,
     fenceDiagnostics: r.current.fenceDiags,
@@ -426,7 +640,7 @@ function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
 
 function cmdRun(args: readonly string[]): number {
   const runUsage =
-    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
+    "用法：node src/jenny.ts run <file.jn|.jni> [--backend=<js|c99>] [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--release] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--sanitize=<list>]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -439,20 +653,32 @@ function cmdRun(args: readonly string[]): number {
     console.error(runUsage);
     return 1;
   }
+  const c99Cli = parseC99CliArgs(args);
+  if (!c99Cli.ok) {
+    console.error(c99Cli.error);
+    console.error(runUsage);
+    return 1;
+  }
   // FC-S272-2：拒绝未识别的 -- 开关（确保 Release 模拟等内部测试选项绝不进 CLI）
   const knownRunFlags = new Set(["--fn", "--all", "--json", "--profile", "--unchecked", "--strict-handles", "--elide-arena-checks"]);
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
     if (!a.startsWith("--")) continue;
-    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || knownRunFlags.has(a)) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || c99Cli.consumed.has(i) || knownRunFlags.has(a)) continue;
     console.error(`未知选项：${a}`);
     console.error(runUsage);
     return 1;
   }
-  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !a.startsWith("--") && args[i - 1] !== "--fn");
+  const file = args.find(
+    (a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !a.startsWith("-") && args[i - 1] !== "--fn",
+  );
   if (file === undefined) {
     console.error(runUsage);
     return 1;
+  }
+  // 默认保持 --backend=js 100% 原样行为；仅显式 --backend=c99 走原生 C99 通道
+  if (c99Cli.backend === "c99") {
+    return cmdRunC99(file, args, gcCli.opts, runCli, c99Cli);
   }
   const json = args.includes("--json");
   const profile = args.includes("--profile");
@@ -500,6 +726,7 @@ function cmdRun(args: readonly string[]): number {
   const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
   // 核对补充 2（next/03 §13.2）：唯一有效策略解析入口，同时供运行期后备收集门控与黄金事件流流头使用
   const { effectivePolicy } = resolveEffectiveGcPolicy(pkg, gcCli.opts);
+  const entryFiles = entryFilePathsOf(file, pkg);
   const ld = load(
     inputs,
     undefined,
@@ -512,7 +739,11 @@ function cmdRun(args: readonly string[]): number {
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
       ...(profile ? { profile: true } : {}),
     },
-    profile ? { elideArenaChecks, emitProfileHooks: true } : { elideArenaChecks },
+    {
+      elideArenaChecks,
+      ...(profile ? { emitProfileHooks: true } : {}),
+      testEntryFiles: entryFiles,
+    },
   );
   // 切片 A2（核对补充 4）：使用与 inputs[].file 完全一致的入口/配对路径从 ld.fileModKeys 构造去重 targetModKeys
   let targetModKeys: string[] | undefined;
@@ -599,6 +830,297 @@ function cmdRun(args: readonly string[]): number {
   }
   // 任何一项不是 pass，或有生成不了的声明（◇ 不可执行），都不能报成功
   return bad.length > 0 || ld.unsupported.length > 0 ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// build / run --backend=c99 / test 子命令（C99-2a 原生编译与执行通道）
+// ---------------------------------------------------------------------------
+
+function resolveDefaultEmitCDir(entryFile: string, emitCDir: string | null): string {
+  if (emitCDir !== null) return emitCDir;
+  const stem = basename(entryFile, extname(entryFile));
+  return join(dirname(resolve(entryFile)), `.jenny-emit-${stem}`);
+}
+
+function resolveDefaultBinPath(entryFile: string): string {
+  const stem = basename(entryFile, extname(entryFile));
+  const ext = process.platform === "win32" ? ".exe" : "";
+  return join(dirname(resolve(entryFile)), `${stem}${ext}`);
+}
+
+function cmdBuild(args: readonly string[]): number {
+  const buildUsage =
+    "用法：node src/jenny.ts build <file.jn|.jni> [-o <out>] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) { console.error(gcCli.error); console.error(buildUsage); return 1; }
+  const runCli = parseGcRunCliArgs(args);
+  if (!runCli.ok) { console.error(runCli.error); console.error(buildUsage); return 1; }
+  const c99Cli = parseC99CliArgs(args);
+  if (!c99Cli.ok) { console.error(c99Cli.error); console.error(buildUsage); return 1; }
+
+  const knownBuildFlags = new Set(["--strict-handles"]);
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (!a.startsWith("-")) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || c99Cli.consumed.has(i) || knownBuildFlags.has(a)) continue;
+    console.error(`未知选项：${a}`);
+    console.error(buildUsage);
+    return 1;
+  }
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownBuildFlags.has(a) && !a.startsWith("-"));
+  if (file === undefined) { console.error(buildUsage); return 1; }
+
+  const prepared = prepareCheckedCoreProgram(file, { gcOpts: gcCli.opts, targetPtrBytes: c99Cli.targetPtrBytes });
+  if (prepared.totalErrors > 0) {
+    for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
+    console.error(`build：check 未通过（${prepared.totalErrors} 错误），拒绝编译。`);
+    return 1;
+  }
+  const { effectivePolicy } = resolveEffectiveGcPolicy(prepared.pkg, gcCli.opts);
+  const codegenInput = {
+    files: prepared.coreFiles,
+    blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
+    entryFile: file,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+  };
+  const codegenOpts = {
+    entryMode: { kind: "main" as const },
+    release: c99Cli.release,
+    gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
+    auditAlloc: c99Cli.rtAuditAlloc,
+    auditGc: runCli.gcAuditMode === "stress",
+    goldenStream: runCli.goldenEvents,
+    lineDirectives: !c99Cli.noLineDirectives && !c99Cli.release,
+  };
+
+  try {
+    if (c99Cli.dumpLower) {
+      process.stdout.write(dumpLowerSummary(codegenInput, codegenOpts));
+      return 0;
+    }
+    const gen = generateC99Program(codegenInput, codegenOpts);
+    const res = buildC99Binary(gen, {
+      cc: c99Cli.cc,
+      targetTriple: c99Cli.targetTriple,
+      release: c99Cli.release,
+      outputPath: c99Cli.outputPath ?? resolveDefaultBinPath(file),
+      emitCDir: c99Cli.emitC ? resolveDefaultEmitCDir(file, c99Cli.emitCDir) : null,
+      sanitize: c99Cli.sanitize,
+      cacheDir: c99Cli.cacheDir,
+    });
+    console.log(
+      `build：已生成 ${res.binaryPath}（${c99Cli.targetPtrBytes * 8}-bit，${c99Cli.release ? "release" : "debug"}，rtCache=${res.rtCacheHit ? "hit" : "miss"}，${res.compileMs}ms）` +
+        (res.emittedDir !== null ? `，C 源码保留于 ${res.emittedDir}` : ""),
+    );
+    return 0;
+  } catch (err) {
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`build 失败：${msg}`);
+      return 1;
+    }
+    throw err;
+  }
+}
+
+function cmdRunC99(
+  file: string,
+  args: readonly string[],
+  gcOpts: GcPolicyOptions,
+  runCli: Extract<ParsedGcRunCli, { ok: true }>,
+  c99Cli: Extract<ParsedC99Cli, { ok: true }>,
+): number {
+  const fnIdx = args.indexOf("--fn");
+  const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
+  const prepared = prepareCheckedCoreProgram(file, { gcOpts, targetPtrBytes: c99Cli.targetPtrBytes });
+  if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
+    for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
+    console.error(`run(--backend=c99)：check 未通过（${prepared.totalErrors} 错误），拒绝执行。`);
+    return 1;
+  }
+  const hasMain = prepared.coreFiles.some((f) =>
+    f.items.some((it) => it.kind === "FnDecl" && it.name === "main" && it.body !== null),
+  );
+  const entryMode: C99EntryMode = fnName !== null
+    ? { kind: "fn", fnName }
+    : args.includes("--all")
+      ? { kind: "all_fns" }
+      : hasMain
+        ? { kind: "main" }
+        : { kind: "tests" };
+
+  const { effectivePolicy } = resolveEffectiveGcPolicy(prepared.pkg, gcOpts);
+  const codegenInput = {
+    files: prepared.coreFiles,
+    blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
+    entryFile: file,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+  };
+  const codegenOpts = {
+    entryMode,
+    release: c99Cli.release,
+    gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
+    auditAlloc: c99Cli.rtAuditAlloc,
+    auditGc: runCli.gcAuditMode === "stress",
+    goldenStream: runCli.goldenEvents,
+    lineDirectives: !c99Cli.noLineDirectives && !c99Cli.release,
+  };
+
+  try {
+    if (c99Cli.dumpLower) {
+      process.stdout.write(dumpLowerSummary(codegenInput, codegenOpts));
+      return 0;
+    }
+    const gen = generateC99Program(codegenInput, codegenOpts);
+    const build = buildC99Binary(gen, {
+      cc: c99Cli.cc,
+      targetTriple: c99Cli.targetTriple,
+      release: c99Cli.release,
+      outputPath: c99Cli.outputPath,
+      emitCDir: c99Cli.emitC ? resolveDefaultEmitCDir(file, c99Cli.emitCDir) : null,
+      sanitize: c99Cli.sanitize,
+      cacheDir: c99Cli.cacheDir,
+    });
+    try {
+      const run = runC99Binary(build.binaryPath, {
+        auditAlloc: c99Cli.rtAuditAlloc,
+        goldenOutPath: runCli.goldenEventsPath,
+      });
+      if (run.stdout.length > 0) process.stdout.write(run.stdout);
+      if (run.stderr.length > 0) process.stderr.write(run.stderr);
+      return run.exitCode;
+    } finally {
+      if (c99Cli.outputPath === undefined) {
+        rmSync(dirname(build.binaryPath), { recursive: true, force: true });
+      }
+    }
+  } catch (err) {
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`run(--backend=c99) 失败：${msg}`);
+      return 1;
+    }
+    throw err;
+  }
+}
+
+function cmdTest(args: readonly string[]): number {
+  const testUsage =
+    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) { console.error(gcCli.error); console.error(testUsage); return 1; }
+  const runCli = parseGcRunCliArgs(args);
+  if (!runCli.ok) { console.error(runCli.error); console.error(testUsage); return 1; }
+  const c99Cli = parseC99CliArgs(args);
+  if (!c99Cli.ok) { console.error(c99Cli.error); console.error(testUsage); return 1; }
+
+  const knownTestFlags = new Set(["--json", "--unchecked", "--strict-handles"]);
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (!a.startsWith("-")) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || c99Cli.consumed.has(i) || knownTestFlags.has(a)) continue;
+    console.error(`未知选项：${a}`);
+    console.error(testUsage);
+    return 1;
+  }
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownTestFlags.has(a) && !a.startsWith("-"));
+  if (file === undefined) { console.error(testUsage); return 1; }
+
+  // 默认走 --backend=js（jrt 蓝图测试引擎）；仅显式 --backend=c99 走原生 C99 通道
+  if (c99Cli.backend !== "c99") {
+    return cmdRun(args);
+  }
+
+  const json = args.includes("--json");
+  const prepared = prepareCheckedCoreProgram(file, { gcOpts: gcCli.opts, targetPtrBytes: c99Cli.targetPtrBytes });
+  if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
+    for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
+    console.error(`test：check 未通过（${prepared.totalErrors} 错误），拒绝测试。`);
+    return 1;
+  }
+  const { effectivePolicy } = resolveEffectiveGcPolicy(prepared.pkg, gcCli.opts);
+  const codegenInput = {
+    files: prepared.coreFiles,
+    blueprintFiles: prepared.blueprintFiles,
+    entryBlueprintFiles: prepared.entryBlueprintFiles,
+    entryFile: file,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+  };
+  const auditAlloc = c99Cli.rtAuditAlloc || !c99Cli.release;
+  const codegenOpts = {
+    release: c99Cli.release,
+    gcPolicy: effectivePolicy,
+    strictHandles: args.includes("--strict-handles"),
+    strictGcCycles: runCli.strictGcCycles,
+    auditAlloc,
+    auditGc: runCli.gcAuditMode === "stress",
+    goldenStream: runCli.goldenEvents,
+    lineDirectives: !c99Cli.noLineDirectives && !c99Cli.release,
+  };
+
+  try {
+    if (c99Cli.dumpLower) {
+      process.stdout.write(dumpLowerSummary(codegenInput, { ...codegenOpts, buildTarget: "test", entryMode: { kind: "tests" } }));
+      return 0;
+    }
+    const suite = runC99BlueprintTests(
+      codegenInput,
+      codegenOpts,
+      {
+        cc: c99Cli.cc,
+        targetTriple: c99Cli.targetTriple,
+        release: c99Cli.release,
+        outputPath: c99Cli.outputPath,
+        emitCDir: c99Cli.emitC ? resolveDefaultEmitCDir(file, c99Cli.emitCDir) : null,
+        sanitize: c99Cli.sanitize,
+        cacheDir: c99Cli.cacheDir,
+      },
+      { auditAlloc, goldenOutPath: runCli.goldenEventsPath },
+    );
+    if (c99Cli.outputPath === undefined) {
+      rmSync(dirname(suite.build.binaryPath), { recursive: true, force: true });
+    }
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            file,
+            backend: "c99",
+            targetBits: c99Cli.targetPtrBytes * 8,
+            passed: suite.passed,
+            failed: suite.failed,
+            total: suite.total,
+            rtCacheHit: suite.build.rtCacheHit,
+            auditLiveAllocs: suite.run.auditLiveAllocs,
+            cases: suite.cases,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      for (const c of suite.cases) {
+        console.log(`${c.passed ? "✓" : "✗"} ${c.name}${c.detail !== "" ? `：${c.detail}` : ""}`);
+      }
+      console.log(
+        `test(c99)：${suite.total} 项，通过 ${suite.passed}，失败 ${suite.failed}（${c99Cli.targetPtrBytes * 8}-bit，rtCache=${suite.build.rtCacheHit ? "hit" : "miss"}）。`,
+      );
+    }
+    return suite.failed > 0 || suite.run.exitCode !== 0 ? 1 : 0;
+  } catch (err) {
+    if (err instanceof C99UnsupportedError || err instanceof C99CodegenError || err instanceof LowerUnsupportedError) {
+      const msg = err instanceof LowerUnsupportedError ? `[${err.code}] ${err.message}` : err.message;
+      console.error(`test(c99) 失败：${msg}`);
+      return 1;
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -690,6 +1212,10 @@ export function runJennySync(argv: readonly string[]): number {
       return cmdFrontend(argv.slice(1), "parse");
     case "check":
       return cmdFrontend(argv.slice(1), "check");
+    case "build":
+      return cmdBuild(argv.slice(1));
+    case "test":
+      return cmdTest(argv.slice(1));
     case "run":
       return cmdRun(argv.slice(1));
     case "type-terms":

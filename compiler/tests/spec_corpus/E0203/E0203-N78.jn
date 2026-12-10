@@ -1,0 +1,12 @@
+// case: E0203-N78
+// spec: R02 §8.2、R09 §3.1（D381：函数体内局部 gc(weak) 视图结构体标注须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+
+pub fn bad() -> i64 {
+  var gw: gc(weak) Box = null
+  return 0
+}

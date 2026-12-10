@@ -2,7 +2,7 @@
 // jrt —— M2b-1 参考执行的审计运行时
 //
 // 依据：docs/plan/archive/m2b_reference_execution_plan.md；语义以
-// docs/plan/m2b_reference_execution_semantics.md（R0 对照表）为准，表中每行注明规范出处。
+// docs/plan/archive/m2b_reference_execution_semantics.md（R0 对照表）为准，表中每行注明规范出处。
 //
 // 两层实体：
 //   Cell（存储单元）：栈槽、字段、缓冲区元素、堆块内容。带代际号；移出、覆写、
@@ -46,6 +46,7 @@ import {
   type BumpArenaV,
 } from "./arena_rt.ts";
 import {
+  HASH32_BASIS,
   JN_GC_COLLECT_DEFAULT_GROWTH,
   JN_GC_COLLECT_DEFAULT_THRESHOLD,
   JN_GC_COLLECT_MAX_THRESHOLD,
@@ -58,6 +59,8 @@ import {
   JN_GC_WEAK_NULL_IDX,
   assertTraceableLiveCountConsistent,
   closeGcDomain,
+  fmix32,
+  mixHash32,
   commitTeardownFatal,
   createGcDomain,
   defineGcType,
@@ -311,6 +314,8 @@ export class Cell {
   readonly site: string;
   /** 绑定是否拥有其值；只有拥有的单元在出口析构（core/02 §3.2） */
   readonly owned: boolean;
+  /** D387：只读契约观察槽（ensures 的 result 绑定）：退出时不释放值携带的独占借用标签，标签所有权归外层返回或 abortReturnOnFault 清理路径 */
+  readonly preserveExcl: boolean;
   state: CellState;
   value: Value;
   gen = 0;
@@ -349,7 +354,7 @@ export class Cell {
     readonly hostCell: Cell;
     readonly hostPath: readonly string[];
   };
-  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
+  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null, preserveExcl = false) {
     this.id = id;
     this.name = name;
     this.value = value;
@@ -357,6 +362,7 @@ export class Cell {
     this.owned = owned;
     this.site = site;
     this.ty = normalizeSlotTy(ty);
+    this.preserveExcl = preserveExcl;
   }
 }
 
@@ -689,6 +695,12 @@ export interface ImplMeta {
   readonly id?: string;
   /** P-24 §10.8：trait 默认织入的提供者——固有/写明候选先行匹配 */
   readonly viaDefault?: boolean;
+}
+
+export interface AssocDef {
+  readonly traitKey: string | null;
+  readonly fn: (...implDicts: Value[]) => TypeDict;
+  readonly impl?: ImplMeta;
 }
 
 export interface MethodDef {
@@ -1096,6 +1108,7 @@ export class Runtime {
   private readonly enumVariants = new Map<string, readonly string[]>([
     ["Ordering", ["Less", "Equal", "Greater"]],
     ["FaultCode", FAULT_CODE_VARIANTS],
+    ["SlotPut", ["Placed", "Full"]],
   ]);
   private readonly operators = new Map<string, Map<string, OperatorDef[]>>();
   readonly events: DropEvent[] = [];
@@ -4657,7 +4670,7 @@ export class Runtime {
   }
 
   /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构）；ty 为声明族标签（B2b，设计卡 FC-4） */
-  decl(name: string, value: Value, owned: boolean, site: string, ty: string | null = null): Cell {
+  decl(name: string, value: Value, owned: boolean, site: string, ty: string | null = null, preserveExcl = false): Cell {
     const norm = normalizeSlotTy(ty);
     let v = value;
     if (norm !== null) {
@@ -4673,7 +4686,7 @@ export class Runtime {
         v = this.coerce(v, norm, site);
       }
     }
-    const c = new Cell(this.nextId++, name, v, v === undefined ? "uninit" : "alive", owned, site, norm);
+    const c = new Cell(this.nextId++, name, v, v === undefined ? "uninit" : "alive", owned, site, norm, preserveExcl);
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：decl 前须 enter");
     top.cells.push(c);
@@ -4736,7 +4749,7 @@ export class Runtime {
           cellErr = err;
           hasCellErr = true;
         } finally {
-          if (wasAlive) this.releaseExclTagsInValue(c.value);
+          if (wasAlive && !c.preserveExcl) this.releaseExclTagsInValue(c.value);
           c.state = "moved";
           c.dead = true;
           c.gen++;
@@ -4856,7 +4869,7 @@ export class Runtime {
         for (let i = top.cells.length - 1; i >= 0; i--) {
           const c = top.cells[i]!;
           const wasAlive = c.state === "alive";
-          if (wasAlive) this.releaseExclTagsInValue(c.value);
+          if (wasAlive && !c.preserveExcl) this.releaseExclTagsInValue(c.value);
           c.state = "moved";
           c.dead = true;
           c.gen++;
@@ -8063,69 +8076,68 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持的全序比较 ${describe(a)} cmp ${describe(b)} @${site}`);
   }
 
-  /** Hash 哈希计算（next/01 §1.2；core/01 §3.1/§3.2）：支持标量、字符串非零 FNV-1a、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
+  /** Hash 哈希计算（P-40 v1.1，R03 §1.2；R02 §3.1/§3.2）：全类型 32 位全雪崩散列，支持标量、字符串缓存前 fmix32 非零哈希、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
   valHash(v0: Value, site: string): bigint {
     const rawV = this.val(v0, site);
-    // FC-8（next/01 §1.2 / Q4）：gc T 按指针身份散列，不经 deref 脱壳内层；gc(weak) T 禁 Hash
+    // FC-8（R03 §1.2）：gc T 按指针身份散列，不经 deref 脱壳内层；gc(weak) T 禁 Hash
     if (isGcRef(rawV)) return gcRefHash(rawV, site);
     if (isGcWeak(rawV)) throw new TypeConfusion(`jrt：gc(weak) 不支持 Hash.hash() @${site}`);
     const v = this.deref(rawV, site);
-    // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（现行 `u64` 签名下即 `0x00000000ffffffff`）；
-    // 非空值直接取内层 `T.hash()`、不混标签——下面各分支对非空值本来就是内层的哈希。区分：`null`（可空类型的空值）在 jrt 里是 JS `null`，
-    // `void`（单元值）是 `undefined`（`decl` 以 `undefined` 表示未初始化 / 无值），两者不混——`void` 保持原基值
+    // 台账 D142 / P-40（R03 §1.2）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（`u32::MAX`）；
+    // 非空值直接取内层 `T.hash()`、不混标签。`null` 是 JS `null`，`void` 是 `undefined`（保持 HASH32_BASIS）
     if (v === null) return NULL_HASH;
-    if (v === undefined) return FNV64_BASIS;
-    if (isInt(v)) return mixHash(FNV64_BASIS, v.v);
-    if (typeof v === "boolean") return mixHash(FNV64_BASIS, v ? 1n : 0n);
-    if (isChar(v)) return mixHash(FNV64_BASIS, BigInt(v.c.codePointAt(0) ?? 0));
-    if (isText(v)) return fnv1a32NonZero(this.text(v, site));
+    if (v === undefined) return BigInt(HASH32_BASIS);
+    if (isInt(v)) return hashInt32(v.v);
+    if (typeof v === "boolean") return BigInt(fmix32(((v ? 1 : 0) ^ HASH32_BASIS) >>> 0));
+    if (isChar(v)) return BigInt(fmix32((((v.c.codePointAt(0) ?? 0) >>> 0) ^ HASH32_BASIS) >>> 0));
+    if (isText(v)) return strHash32NonZero(this.text(v, site));
     if (isView(v) && v.sb === null) {
       const cs = this.viewCells(v, site);
-      let h = mixHash(FNV64_BASIS, BigInt(cs.length));
+      let h = mixHash32(HASH32_BASIS, cs.length >>> 0);
       for (const c of cs) {
         const elem = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
-        h = mixHash(h, this.valHash(elem, site));
+        h = mixHash32(h, Number(this.valHash(elem, site)) >>> 0);
       }
-      return h;
+      return BigInt(h);
     }
     if (typeof v === "object" && "k" in v) {
       if (v.k === "rec") {
         if (v.t === "[]") {
           const keys = Object.keys(v.f);
-          let h = mixHash(FNV64_BASIS, BigInt(keys.length));
+          let h = mixHash32(HASH32_BASIS, keys.length >>> 0);
           for (let i = 0; i < keys.length; i++) {
-            h = mixHash(h, this.valHash(v.f[String(i)], site));
+            h = mixHash32(h, Number(this.valHash(v.f[String(i)], site)) >>> 0);
           }
-          return h;
+          return BigInt(h);
         }
         const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
-          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+          return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
-        let h = FNV64_BASIS;
+        let h = HASH32_BASIS;
         for (const f of order) {
-          h = mixHash(h, this.valHash(v.f[f], site));
+          h = mixHash32(h, Number(this.valHash(v.f[f], site)) >>> 0);
         }
-        return h;
+        return BigInt(h);
       }
       if (v.k === "enum") {
         const mHash = (this.methods.get(v.t)?.get("hash")?.length ?? 0) > 0;
         if (mHash) {
           const selfArg = isLoc(v0) ? v0 : this.tmpBorrow(v, site);
           const res = this.call(selfArg, "hash", [], site);
-          return isInt(res) ? BigInt.asUintN(64, res.v) : 0n;
+          return isInt(res) ? BigInt.asUintN(32, res.v) : 0n;
         }
         const variants = this.enumVariants.get(v.t);
         const tag = variants !== undefined ? variants.indexOf(v.v) : -1;
-        const tagVal = tag >= 0 ? BigInt(tag) : fnv1a32(v.v);
-        let h = mixHash(FNV64_BASIS, tagVal);
+        const tagVal = tag >= 0 ? tag >>> 0 : Number(fnv1a32(v.v)) >>> 0;
+        let h = mixHash32(HASH32_BASIS, tagVal);
         for (const p of v.p) {
-          h = mixHash(h, this.valHash(p, site));
+          h = mixHash32(h, Number(this.valHash(p, site)) >>> 0);
         }
-        return h;
+        return BigInt(h);
       }
     }
     throw new TypeConfusion(`jrt：不支持哈希计算的值 ${describe(v)} @${site}`);
@@ -8434,6 +8446,48 @@ export class Runtime {
   private readonly methods = new Map<string, Map<string, MethodDef[]>>();
   /** R8：结构性 impl 标识 → 提供者（`implId#member`；callStatic 静态直选） */
   private readonly methodById = new Map<string, MethodDef>();
+  /** 关闭 D421：运行期关联类型绑定表（normHead(owner) → assocName → AssocDef[]，复用 selectDef/implDictsOf） */
+  private readonly assocDefs = new Map<string, Map<string, AssocDef[]>>();
+
+  defineAssoc(owner: string, assocName: string, traitKey: string | null, fn: (...implDicts: Value[]) => TypeDict, impl?: ImplMeta): void {
+    const key = owner === "*" ? "*" : this.normHead(owner);
+    let m = this.assocDefs.get(key);
+    if (m === undefined) {
+      m = new Map();
+      this.assocDefs.set(key, m);
+    }
+    const def: AssocDef = { traitKey, fn, impl };
+    const list = m.get(assocName);
+    if (list === undefined) m.set(assocName, [def]);
+    else list.push(def);
+  }
+
+  /**
+   * 关闭 D421（FC-11）：将运行期泛型类型字典上的关联类型投影 `T.Assoc` 解引用为真实目标 `TypeDict`。
+   * 复用 `dictNode` / `normHead` / `selectDef` / `implDictsOf` 既有 impl 分派匹配路径；缺失绑定抛 Unrunnable 失败关闭。
+   */
+  dictOfAssoc(td: Value, assocName: string, traitKey: string | null, site: string): TypeDict {
+    if (td === null || typeof td !== "object" || !("k" in td) || td.k !== "tdict") {
+      throw new Unrunnable(`关联类型投影 ${assocName} 缺少合法宿主类型字典 @${site}`);
+    }
+    const node = this.dictNode(td as TypeDict);
+    const normH = this.normHead(node.head);
+    const direct = this.assocDefs.get(normH)?.get(assocName) ?? [];
+    const blanket = normH === "*" ? [] : (this.assocDefs.get("*")?.get(assocName) ?? []);
+    let cands: readonly AssocDef[] = [...direct, ...blanket];
+    if (traitKey !== null) {
+      const filtered = cands.filter((c) => c.traitKey === traitKey || c.traitKey === null);
+      cands = filtered;
+    }
+    const sel = this.selectDef(cands, node);
+    if (sel === null) {
+      throw new Unrunnable(
+        `未找到宿主 ${node.head} 的关联类型绑定 ${assocName}${traitKey !== null ? `（trait ${traitKey}）` : ""} @${site}`,
+      );
+    }
+    const implDicts = this.implDictsOf(sel.m.impl, sel.env, sel.node);
+    return sel.m.fn(...implDicts);
+  }
 
   defineMethod(
     t: string,
@@ -8688,7 +8742,7 @@ export class Runtime {
     if (isIntTy(ty)) {
       if (name === "MIN") return this.int(intRange(ty).min, ty);
       if (name === "MAX") return this.int(intRange(ty).max, ty);
-      if (name === "BITS") return this.int(bitsOf(ty).bits, "usize");
+      if (name === "BITS") return this.int(bitsOf(ty).bits, "u32");
     }
     if (ty === "f32" || ty === "f64") {
       if (name === "MIN") return ty === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE;
@@ -8698,13 +8752,13 @@ export class Runtime {
       if (name === "INFINITY") return Infinity;
       if (name === "NEG_INFINITY") return -Infinity;
       if (name === "NAN") return NaN;
-      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "usize");
+      if (name === "BITS") return this.int(ty === "f32" ? 32n : 64n, "u32");
     }
     if (ty === "char") {
       if (name === "MIN") return this.char("\u0000");
       if (name === "MAX") return this.char("\u{10FFFF}");
       if (name === "REPLACEMENT_CHAR") return this.char("\uFFFD");
-      if (name === "BITS") return this.int(32n, "usize");
+      if (name === "BITS") return this.int(32n, "u32");
     }
     throw new TypeConfusion(`jrt：未定义的标量常量 ${ty}.${name} @${site}`);
   }
@@ -8903,7 +8957,7 @@ export class Runtime {
       return { handled: true, value: gcRetain(v0, site) };
     }
     if (name === "eq" && args.length === 1) return { handled: true, value: this.eq(recv, args[0], site) };
-    if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u64") };
+    if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u32") };
     if (v0.obj.isFn) {
       if (name === "take" && args.length === 0 && isLoc(recv)) {
         return { handled: true, value: this.memTake(recv, site) };
@@ -9667,7 +9721,7 @@ export class Runtime {
       return this.enumv("Ordering", this.valCmp(recv, a0, site), []);
     }
     if (name === "hash" && args.length === 0) {
-      return this.int(this.valHash(recv, site), "u64");
+      return this.int(this.valHash(recv, site), "u32");
     }
     if (name === "clone" && args.length === 0) {
       const cloned = this.valClone(recv, site);
@@ -10058,6 +10112,8 @@ export class Runtime {
         case "floor": return nar(Math.floor(x));
         case "ceil": return nar(Math.ceil(x));
         case "round": return floatRoundTiesToAway(x, isF32);
+        case "round_ties_even": return floatRoundTiesToEven(x, isF32);
+        case "mul_add": return ieeeFma(x, expectFlt(this.val(a0, site)), expectFlt(this.val(args[1], site)), isF32);
         case "trunc": return nar(Math.trunc(x));
         case "fract": return nar(x - Math.trunc(x));
         case "sqrt": return nar(Math.sqrt(x));
@@ -10303,6 +10359,76 @@ export class Runtime {
           const uw: IntTy =
             w === "i8" ? "u8" : w === "i16" ? "u16" : w === "i32" ? "u32" : w === "isize" ? "usize" : "u64";
           return this.int(base.v < 0n ? -base.v : base.v, uw);
+        }
+        case "widening_mul": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 widening_mul @${site}`);
+          const nBits = Number(bits);
+          const p = BigInt.asUintN(nBits, base.v) * BigInt.asUintN(nBits, bVal());
+          const lo = BigInt.asUintN(nBits, p);
+          const hi = p >> bits;
+          return this.arr([this.int(lo, w), this.int(hi, w)], { fieldTys: [w, w] });
+        }
+        case "carrying_add": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 carrying_add @${site}`);
+          const cv = this.val(args[1], site);
+          if (typeof cv !== "boolean") throw new TypeConfusion(`jrt：carrying_add 期望 bool 进位，得到 ${describe(cv)} @${site}`);
+          const nBits = Number(bits);
+          const sum = BigInt.asUintN(nBits, base.v) + BigInt.asUintN(nBits, bVal()) + (cv ? 1n : 0n);
+          const mask = (1n << bits) - 1n;
+          return this.arr([this.int(sum & mask, w), sum > mask], { fieldTys: [w, "bool"] });
+        }
+        case "borrowing_sub": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 borrowing_sub @${site}`);
+          const bv = this.val(args[1], site);
+          if (typeof bv !== "boolean") throw new TypeConfusion(`jrt：borrowing_sub 期望 bool 借位，得到 ${describe(bv)} @${site}`);
+          const nBits = Number(bits);
+          const diff = BigInt.asUintN(nBits, base.v) - BigInt.asUintN(nBits, bVal()) - (bv ? 1n : 0n);
+          return this.arr([this.int(BigInt.asUintN(nBits, diff), w), diff < 0n], { fieldTys: [w, "bool"] });
+        }
+        case "reverse_bits": {
+          const nBits = Number(bits);
+          let u = BigInt.asUintN(nBits, base.v);
+          let rev = 0n;
+          for (let i = 0; i < nBits; i++) {
+            rev = (rev << 1n) | (u & 1n);
+            u >>= 1n;
+          }
+          return this.int(wrap(rev, w), w);
+        }
+        case "overflowing_add": {
+          const s = base.v + bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_sub": {
+          const s = base.v - bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_mul": {
+          const s = base.v * bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_neg": {
+          const ov = signed ? base.v === min : base.v !== 0n;
+          return this.arr([this.int(wrap(-base.v, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_shl": {
+          const n = bVal();
+          const ov = n < 0n || n >= bits;
+          const s = n & (bits - 1n);
+          return this.arr([this.int(wrap(base.v << s, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_shr": {
+          const n = bVal();
+          const ov = n < 0n || n >= bits;
+          const s = n & (bits - 1n);
+          const u = signed ? base.v : BigInt.asUintN(Number(bits), base.v);
+          return this.arr([this.int(wrap(u >> s, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 overflowing_abs @${site}`);
+          const ov = base.v === min;
+          const abs = base.v < 0n ? -base.v : base.v;
+          return this.arr([this.int(wrap(abs, w), w), ov], { fieldTys: [w, "bool"] });
         }
         case "is_power_of_two": {
           const u = BigInt.asUintN(Number(bits), base.v);
@@ -10634,6 +10760,9 @@ export class Runtime {
         const e = this.deref(v, site);
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec" || e.t !== pat.t) return false;
         for (const f of pat.fields) {
+          if (!Object.prototype.hasOwnProperty.call(e.f, f.name)) {
+            throw new TypeConfusion(`jrt：结构体 ${pat.t} 没有字段 ${f.name} @${site}`);
+          }
           if (!this.matchAt(this.subLoc(p, f.name), f.p, out, site)) return false;
         }
         return true;
@@ -10672,6 +10801,12 @@ export class Runtime {
     const v = this.val(v0, site);
     if (v === null) return true;
     return v !== undefined && typeof v === "object" && "k" in v && v.k === "res" && !v.ok;
+  }
+
+  /** 仅判定 Result 的 err 分支（不含可空类型 T? 的合法空值 null，供蓝图单行断言使用） */
+  isResultErr(v0: Value, site: string): boolean {
+    const v = this.val(v0, site);
+    return v !== null && v !== undefined && typeof v === "object" && "k" in v && v.k === "res" && !v.ok;
   }
 
   unwrap(v0: Value, site: string): Value {
@@ -11004,19 +11139,24 @@ function fnv1a32(s: string): bigint {
   return BigInt(h);
 }
 
-function fnv1a32NonZero(s: string): bigint {
-  const h = fnv1a32(s);
-  return h === 0n ? 1n : h;
+/** P-40 v1.1 方案 1a：字符串三态共享的非零全雪崩 32 位哈希（缓存前 fmix32 终混，0 -> 1；不改动裸 fnv1a32） */
+function strHash32NonZero(s: string): bigint {
+  const h = fmix32(Number(fnv1a32(s)));
+  return BigInt(h === 0 ? 1 : h);
 }
 
-/** 可空类型 `null` 的哈希（台账 D142）：`0xffffffff` */
+/** P-40 v1.1 §3.2 第 2 条：全整数标量 32 位全雪崩哈希（32 位范围内跨宽度同值逐位恒等，64 位高 32 位完整参与雪崩） */
+function hashInt32(v: bigint): bigint {
+  const bits = BigInt.asUintN(64, v);
+  const lo = Number(bits & 0xffff_ffffn) >>> 0;
+  const hi = Number((bits >> 32n) & 0xffff_ffffn) >>> 0;
+  const h = fmix32((lo ^ HASH32_BASIS) >>> 0);
+  if (hi === 0) return BigInt(h);
+  return BigInt(fmix32((h ^ ((hi + 0x9e3779b9) >>> 0)) >>> 0));
+}
+
+/** 可空类型 `null` 的哈希（台账 D142 / P-40）：`0xffffffff`（`u32::MAX`） */
 const NULL_HASH = 0xffff_ffffn;
-const FNV64_BASIS = 0xcbf29ce484222325n;
-const FNV64_PRIME = 0x100000001b3n;
-
-function mixHash(seed: bigint, val: bigint): bigint {
-  return BigInt.asUintN(64, (seed ^ BigInt.asUintN(64, val)) * FNV64_PRIME);
-}
 
 function floatTotalKey32(x: number): number {
   const buf = new ArrayBuffer(4);
@@ -11076,6 +11216,178 @@ function floatRoundTiesToAway(x0: number, isF32: boolean): number {
   }
   const res = t - x >= 0.5 ? t - 1 : t;
   return isF32 ? Math.fround(res) : res;
+}
+
+/** IEEE 754 roundTiesToEven（C99 nearbyint / Rust f64::round_ties_even）：半值向偶数舍入，保留 -0.0（设计卡 FC-6） */
+function floatRoundTiesToEven(x0: number, isF32: boolean): number {
+  const x = isF32 ? Math.fround(x0) : x0;
+  if (!Number.isFinite(x) || x === 0) return x;
+  const ax = Math.abs(x);
+  const limit = isF32 ? 8388608 : 4503599627370496; // 2^23 / 2^52
+  if (ax >= limit) return x;
+  const lo = Math.floor(ax);
+  const diff = ax - lo;
+  let mag: number;
+  if (diff < 0.5) mag = lo;
+  else if (diff > 0.5) mag = lo + 1;
+  else mag = lo % 2 === 0 ? lo : lo + 1;
+  const res = floatSignBit(x, isF32) ? -mag : mag;
+  return isF32 ? Math.fround(res) : res;
+}
+
+function bigIntBitLength(n: bigint): number {
+  let bits = 0;
+  let cur = n;
+  while (cur > 0n) {
+    if (cur > 0xffffffffn) {
+      cur >>= 32n;
+      bits += 32;
+    } else {
+      bits += 32 - Math.clz32(Number(cur));
+      break;
+    }
+  }
+  return bits;
+}
+
+/**
+ * IEEE 754-2008 精确单次舍入 fusedMultiplyAdd（f32 / f64，设计卡 FC-6）：
+ * - 零模块级可变状态，用局部 DataView 解包为二进有理 BigInt 精确计算 (x * a) + b 后执行单次 roundTiesToEven；
+ * - 完整覆盖 NaN / ±Inf / 0*Inf / Inf+(-Inf) / ±0.0 / 次正规进位升最小正规 / 负零下溢 / 中间积上溢回拉有限域，
+ *   保证与 C99 `<math.h>` `fma` / `fmaf` 达到 0 ULP 逐位一致。
+ */
+function ieeeFma(x0: number, a0: number, b0: number, isF32: boolean): number {
+  const p = isF32 ? 24 : 53;
+  const bias = isF32 ? 127 : 1023;
+  const eMin = isF32 ? -126 : -1022;
+  const eMax = isF32 ? 127 : 1023;
+  const expMaxField = isF32 ? 0xff : 0x7ff;
+  const qMin = eMin - (p - 1);
+  const fracBits = p - 1;
+  const fracMask = (1n << BigInt(fracBits)) - 1n;
+  const implicitBit = 1n << BigInt(fracBits);
+
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  const unpack = (v0: number): { sign: 0 | 1; exp: number; frac: bigint; isNaN: boolean; isInf: boolean; isZero: boolean } => {
+    let sign: 0 | 1;
+    let exp: number;
+    let frac: bigint;
+    if (isF32) {
+      dv.setFloat32(0, Math.fround(v0), true);
+      const u = dv.getUint32(0, true);
+      sign = (u >>> 31) as 0 | 1;
+      exp = (u >>> 23) & 0xff;
+      frac = BigInt(u & 0x7fffff);
+    } else {
+      dv.setFloat64(0, v0, true);
+      const u = dv.getBigUint64(0, true);
+      sign = Number(u >> 63n) as 0 | 1;
+      exp = Number((u >> 52n) & 0x7ffn);
+      frac = u & 0xfffffffffffffn;
+    }
+    return {
+      sign,
+      exp,
+      frac,
+      isNaN: exp === expMaxField && frac !== 0n,
+      isInf: exp === expMaxField && frac === 0n,
+      isZero: exp === 0 && frac === 0n,
+    };
+  };
+
+  const x = unpack(x0);
+  const a = unpack(a0);
+  const b = unpack(b0);
+
+  if ((x.isZero && a.isInf) || (x.isInf && a.isZero)) return Number.NaN;
+  if (x.isNaN || a.isNaN || b.isNaN) return Number.NaN;
+
+  const prodSign: 0 | 1 = (x.sign ^ a.sign) as 0 | 1;
+  if (x.isInf || a.isInf) {
+    if (b.isInf && b.sign !== prodSign) return Number.NaN;
+    return prodSign === 1 ? -Infinity : Infinity;
+  }
+  if (b.isInf) return b.sign === 1 ? -Infinity : Infinity;
+
+  if (x.isZero || a.isZero) {
+    if (b.isZero) return prodSign === 1 && b.sign === 1 ? -0.0 : 0.0;
+    return isF32 ? Math.fround(b0) : b0;
+  }
+
+  const mX = x.exp === 0 ? x.frac : implicitBit | x.frac;
+  const qX = x.exp === 0 ? qMin : x.exp - bias - fracBits;
+  const mA = a.exp === 0 ? a.frac : implicitBit | a.frac;
+  const qA = a.exp === 0 ? qMin : a.exp - bias - fracBits;
+
+  const mP = mX * mA;
+  const qP = qX + qA;
+
+  let q: number;
+  let total: bigint;
+  if (b.isZero) {
+    q = qP;
+    total = prodSign === 1 ? -mP : mP;
+  } else {
+    const mB = b.exp === 0 ? b.frac : implicitBit | b.frac;
+    const qB = b.exp === 0 ? qMin : b.exp - bias - fracBits;
+    q = qP < qB ? qP : qB;
+    const sp = prodSign === 1 ? -(mP << BigInt(qP - q)) : (mP << BigInt(qP - q));
+    const sb = b.sign === 1 ? -(mB << BigInt(qB - q)) : (mB << BigInt(qB - q));
+    total = sp + sb;
+  }
+
+  if (total === 0n) return 0.0;
+
+  const resSign: 0 | 1 = total < 0n ? 1 : 0;
+  const mag = total < 0n ? -total : total;
+  const bitLen = bigIntBitLength(mag);
+  let e = q + bitLen - 1;
+  const wasSubnormal = e < eMin;
+  const targetQ = wasSubnormal ? qMin : e - fracBits;
+  const shift = targetQ - q;
+
+  let sig: bigint;
+  if (shift <= 0) {
+    sig = mag << BigInt(-shift);
+  } else {
+    const sBig = BigInt(shift);
+    const quot = mag >> sBig;
+    const half = 1n << BigInt(shift - 1);
+    const rem = mag & ((1n << sBig) - 1n);
+    const roundUp = rem > half || (rem === half && (quot & 1n) === 1n);
+    sig = roundUp ? quot + 1n : quot;
+  }
+
+  let finalExp: number;
+  let finalFrac: bigint;
+  if (wasSubnormal) {
+    if (sig === 0n) return resSign === 1 ? -0.0 : 0.0;
+    if (sig === implicitBit) {
+      finalExp = 1;
+      finalFrac = 0n;
+    } else {
+      finalExp = 0;
+      finalFrac = sig;
+    }
+  } else {
+    if (sig === (1n << BigInt(p))) {
+      sig >>= 1n;
+      e += 1;
+    }
+    if (e > eMax) return resSign === 1 ? -Infinity : Infinity;
+    finalExp = e + bias;
+    finalFrac = sig & fracMask;
+  }
+
+  if (isF32) {
+    const bits32 = ((resSign << 31) | (finalExp << 23) | Number(finalFrac)) >>> 0;
+    dv.setUint32(0, bits32, true);
+    return dv.getFloat32(0, true);
+  }
+  const bits64 = (BigInt(resSign) << 63n) | (BigInt(finalExp) << 52n) | finalFrac;
+  dv.setBigUint64(0, bits64, true);
+  return dv.getFloat64(0, true);
 }
 
 /** IEEE 754-2008 minNum：单侧 NaN 返回非 NaN 侧，保留 -0.0 < +0.0 */

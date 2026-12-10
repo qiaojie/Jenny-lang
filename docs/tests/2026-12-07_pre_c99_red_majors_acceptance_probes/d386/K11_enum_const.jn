@@ -1,0 +1,10 @@
+// K11（维度 1）：常量泛型枚举 enum EV<T, const N> 的 impl own self 二次消费 → 期望 E0201/E0211
+pub enum EV<T: NonView, const N: isize> { A(T), B }
+impl<T: NonView, const N: isize> EV<T, N> {
+  pub fn consume(own self) -> i64 { return 1 }
+}
+pub fn bad() -> i64 {
+  val e: EV<heap i64, 3> = EV.B
+  val a: i64 = e.consume()
+  return a + e.consume()
+}

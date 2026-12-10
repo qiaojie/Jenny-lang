@@ -1,0 +1,3 @@
+// C15：调用方形参名 K，wrap(null) == wrap(null) → 应报 E0345
+fn wrap<T>(x: T?) -> T? { return x }
+fn g<K>(a: K) -> bool { return wrap(null) == wrap(null) }

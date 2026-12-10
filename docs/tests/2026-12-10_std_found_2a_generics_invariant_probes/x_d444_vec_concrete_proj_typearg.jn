@@ -1,0 +1,17 @@
+trait Tr {
+  type Item: NonView
+}
+
+struct Holder {
+  pub a: i64,
+}
+
+impl Tr for Holder {
+  type Item = u16
+}
+
+fn conc() -> i64 {
+  var v: Vec<Holder.Item> = Vec.new()
+  v.push(3.as<u16>())
+  return v.len().as<i64>()
+}

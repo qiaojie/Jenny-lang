@@ -12,6 +12,8 @@ import {
 } from "../../core/ast.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
   isAbstractAssocProj,
   isConcreteAssocProj,
   replaceProjHead,
@@ -38,6 +40,28 @@ export const INT_RANGES: Readonly<Record<string, readonly [bigint, bigint]>> = {
   isize: [-9223372036854775808n, 9223372036854775807n],
   u8: [0n, 255n], u16: [0n, 65535n], u32: [0n, 4294967295n],
   u64: [0n, 18446744073709551615n], usize: [0n, 18446744073709551615n],
+};
+
+/** 按目标指针字长展开 isize / usize 透明目标别名（R02 §1；默认 8 字节 64 位） */
+export const targetAliasOf = (n: string, ptrBytes: 4 | 8 = 8): string => {
+  if (n === "isize") return ptrBytes === 4 ? "i32" : "i64";
+  if (n === "usize") return ptrBytes === 4 ? "u32" : "u64";
+  return n;
+};
+
+/** 按目标指针字长取标量字节宽（32 位下 isize/usize 为 4 字节） */
+export const intBytesOf = (n: string, ptrBytes: 4 | 8 = 8): number | undefined => {
+  if (ptrBytes === 4 && (n === "isize" || n === "usize")) return 4;
+  return INT_BYTES[n];
+};
+
+/** 按目标指针字长取整型闭区间范围（32 位下 isize/usize 为 i32/u32 范围） */
+export const intRangesOf = (n: string, ptrBytes: 4 | 8 = 8): readonly [bigint, bigint] | undefined => {
+  if (ptrBytes === 4) {
+    if (n === "isize") return INT_RANGES["i32"];
+    if (n === "usize") return INT_RANGES["u32"];
+  }
+  return INT_RANGES[n];
 };
 
 export const FLOATS: ReadonlySet<string> = new Set(["f32", "f64"]);
@@ -223,10 +247,12 @@ export function nullableInner(ctor: string, inner: TypeExpr): boolean {
 
 export function typeHeadName(t: TypeExpr): string {
   switch (t.kind) {
-    case "TypeName":
+    case "TypeName": {
       if (isAbstractAssocProj(t)) return t.path.join(".");
-      if (isConcreteAssocProj(t)) return `${nomName(t)}.${t.path.slice(t.declSegs!).join(".")}`;
+      const segs = concreteAssocProjDeclSegs(t);
+      if (segs !== null) return `${concreteAssocProjHostName(t, segs)}.${t.path.slice(segs).join(".")}`;
       return nomName(t);
+    }
     case "TypeRef": return t.ctor;
     case "TypeArray": return "array";
     case "TypeSlice": return "slice";
@@ -403,15 +429,22 @@ export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
 
 export const nameTy = (n: string, span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span } as TypeName);
 
-/** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化。 */
+/** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化（设计卡 §3.6 迭代实现防深字段链爆栈）。 */
 export function placeKey(e: Expr): string | null {
   if (e.kind === "IdentExpr") return e.name;
   if (e.kind === "SelfExpr") return "self";
-  if (e.kind === "FieldExpr") {
-    const base = placeKey(e.target);
-    return base === null ? null : `${base}.${e.name}`;
+  if (e.kind !== "FieldExpr") return null;
+  const parts: string[] = [];
+  let cur: Expr = e;
+  while (cur.kind === "FieldExpr") {
+    parts.push(cur.name);
+    cur = cur.target;
   }
-  return null;
+  const base = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
+  if (base === null) return null;
+  parts.push(base);
+  parts.reverse();
+  return parts.join(".");
 }
 
 export const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);

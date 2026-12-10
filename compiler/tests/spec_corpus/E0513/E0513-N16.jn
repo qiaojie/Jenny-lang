@@ -1,0 +1,10 @@
+// case: E0513-N16
+// spec: R03 §1.1 第 2 条、R03 §1.5 IT-1(f)、R15 E0513（D396 连带：impl BuiltinTrait for Alias 展开后仅报 E0513，不叠 E0511）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+type V = Vec<i64>
+impl Eq for V {
+  pub fn eq(self, other: V) -> bool { return true }
+}

@@ -1,0 +1,20 @@
+// case: H02
+// expect: -
+
+struct N { next: N?, v: i64 }
+struct B { v: u8 }
+fn b1(c: bool) -> u8 { return (if c { 1 } else { 2 }) + 1 + 2 + 300 }
+fn b2(c: bool) -> u8 { return (if c { 1 } else { 2.5 }) + 1 + 2 }
+fn b3(c: bool) -> u8? { return (if c { null } else { 1 }) + 1 }
+fn b4() -> u8 { return (null ?? 1) + 2 + 3 + 300 }
+fn b5(p: u8?) -> u8 { return (p ?? 1) + 2 + 3 }
+fn b6(n: N) -> i64 { return n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v + n.next.v }
+fn b7(n: N) -> i64 { if n.next != null { return n.next.v + n.next.v + 1 + 2 } return 0 }
+fn b8() -> i64 { val h = new heap B { v: 1 + 2 + 3 }; return h.v + 1 + 2 }
+fn b9() -> u8 { val h = new heap B { v: 1 + 2 + 300 }; return h.v + 1 + 2 }
+fn b10(c: bool) -> i64 { val x = if c { 1 + 2 + 3 } else { 4 + 5 }; return x + 1 }
+fn b11() -> i64 { val f = fn(a: i64) -> i64 => a + 1 + 2 + 3; return f(1) + 2 + 3 }
+fn b12(c: bool) -> u8 { return match c { true -> 1 + 2 + 300
+ false -> 3 } + 1 }
+fn b13() -> i64 { val v = new heap Vec.new(); return 1 + 2 }
+fn main() -> i64 { return 0 }

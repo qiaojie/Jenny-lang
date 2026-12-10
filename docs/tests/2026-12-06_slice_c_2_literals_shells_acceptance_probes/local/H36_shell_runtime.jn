@@ -1,0 +1,17 @@
+// H36_shell_runtime 嵌套壳合流 f64 实跑（基线 pick2 TyCoverageError）
+// expect: -
+// run: test=：pass
+fn pick(c: bool, d: bool) -> f64 {
+  val v: f64 = if c { if d { 1 } else { 2 } } else { 3.5 }
+  return v
+}
+fn pick2(c: bool, d: bool) -> f64 {
+  return (if c { if d { 1 } else { 2 } } else { 3.5 }).as<f64>()
+}
+test "t" {
+  assert(pick(true, true) == 1.0)
+  assert(pick(true, false) == 2.0)
+  assert(pick(false, true) == 3.5)
+  assert(pick2(true, false) == 2.0)
+  assert(pick2(false, false) == 3.5)
+}

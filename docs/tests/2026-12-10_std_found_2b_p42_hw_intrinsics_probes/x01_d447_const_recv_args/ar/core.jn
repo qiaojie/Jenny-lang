@@ -1,0 +1,3 @@
+module ar.core
+pub type Word = u64
+pub const LIM: Word = 0xFFFFFFFFFFFFFFFF

@@ -1,0 +1,55 @@
+// case: E0345-P124
+// spec: R03 §3.3（台账 D308 / 切片 C-3 TypeSetLit）：类型集泛型体（`<T: Numeric>` / `<T: Float>` / `<T: SF>`）内字面量经 TypeSetLit 校验通过后定型为 `T`，后端经 `rt.litForType` 正确实例化运行
+// expect: -
+// mode: run
+// exec: driver 覆盖 Numeric/Float/SF 类型集泛型体内的二元、比较、total_cmp、负号、数组与 if 壳，并按 i64/u8/f64/f32 实跑断言
+// milestone: M5
+
+type SF = i64 | f64
+
+fn generic_numeric<T: Numeric>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  if x < 2 { return y }
+  return x
+}
+
+fn generic_float<T: Float>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  assert(x.total_cmp(1) == Ordering.Greater)
+  return y
+}
+
+fn generic_sf<T: SF>(x: T, c: bool) -> T {
+  val neg: T = -1
+  val arr: [2]T = [1, x]
+  val sh: T = if c { 1 } else { x }
+  return arr[0] + sh + neg
+}
+
+fn run_d308() -> i64 {
+  val a: i64 = generic_numeric(1)
+  val b: u8 = generic_numeric(1.as<u8>())
+  val c: f64 = generic_numeric(1.0)
+  val d: f32 = generic_float(2.5.as<f32>())
+  val e: f64 = generic_float(2.5)
+  val f1: f64 = generic_sf(2.5, false)
+  val f2: f64 = generic_sf(2.5, true)
+  val f3: i64 = generic_sf(5, false)
+  val f4: i64 = generic_sf(5, true)
+  assert(a == 2)
+  assert(b == 2)
+  assert(c == 2.0)
+  assert(d == 3.5)
+  assert(e == 3.5)
+  assert(f1 == 2.5)
+  assert(f2 == 1.0)
+  assert(f3 == 5)
+  assert(f4 == 1)
+  return a + f3 + f4
+}
+
+test "D308 type-set generic literal typed as T" {
+  assert(run_d308() == 8)
+}

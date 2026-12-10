@@ -1,0 +1,11 @@
+// case: E0343-N10
+// spec: R03 §1.5 IT-5（Std-Found-2a FC-4，D417 反例）：类型集别名（非单一目标名义类型别名）禁止作关联函数路径头，报 E0343
+// expect: E0343
+// mode: run
+// milestone: M5
+
+type MyIntSet = i32 | i64
+
+fn bad_typeset_alias_assoc() {
+  val _x: i64 = MyIntSet.default()
+}

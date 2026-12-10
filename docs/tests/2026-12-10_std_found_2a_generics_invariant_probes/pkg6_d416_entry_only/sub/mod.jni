@@ -1,0 +1,16 @@
+```jenny_decl
+module demo6.sub
+
+pub fn twice(x: i64) -> i64
+```
+
+```jenny_test
+struct SubAux {
+  k: i64,
+}
+
+test "sub twice" {
+  val a: SubAux = SubAux { k: 4 }
+  assert(twice(a.k) == 8)
+}
+```

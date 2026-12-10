@@ -28,7 +28,7 @@ export const ACCEPT_WRITE_RULES: readonly AcceptWriteRule[] = [
   { id: "own-handoff", scope: "本单交接单 {handoff}", how: "只许在末尾追加（验收结论 / 复核结论），不得改动或删除前文" },
   { id: "new-handoff", scope: "docs/handoff/T-<日期>-<名称>.md（新建）", how: "可新建后续交接单；不得修改或删除其他既有交接单" },
   { id: "ledger", scope: "docs/ledger/*.md（不含 README.md）", how: "只许追加：卡片式台账可更新总览表短状态、在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写、删除既有内容，不得删除台账文件" },
-  { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首“> **状态”行与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
+  { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首状态行（以“> **状态”或“- **状态”开头）与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
   { id: "todo", scope: "docs/plan/todo.md", how: "只许勾选既有 `- [ ]` 待办为 `- [x]` 并在原条目末尾追加验收结论/报告链接、在既有 `- [x]` 行末尾补注，或新增 `- [ ]` 后续待办行；严禁删除既有条目、改回 `[ ]`、改写原正文、改标题/普通说明/顶部 `> **最后更新：**` 行，不得触碰 `docs/plan/` 下其他文件" },
 ];
 
@@ -129,11 +129,12 @@ export function todoCheckOnlyViolation(oldText: string, newText: string): string
 }
 
 /**
- * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”开头的行；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
+ * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”或“- **状态”开头的行（卷首两种写法并存，
+ * P-12 / P-36 / P-40 等用列表格式，T-20261209-v0-2-friction 放开）；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
  * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
  */
 export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
-  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^> \*\*状态/.test(l));
+  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^(?:> |- )\*\*状态/.test(l));
   const count = new Map<string, number>();
   for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
   for (const l of newText.split("\n")) {
@@ -307,6 +308,8 @@ export function stdDesignContextPath(root: string): string {
 }
 
 export function writeStdDesignContext(root: string, ctx: StdDesignContextFile): string {
+  // 与 frozen 模式上下文互斥，确保两者不同时存在
+  removeStdFrozenContext(root);
   const abs = stdDesignContextPath(root);
   if (abs === "") throw new Error("无法解析 worktree gitdir 路径以写入 " + STD_DESIGN_CONTEXT_FILE);
   writeFileSync(abs, JSON.stringify(ctx, null, 2) + "\n", "utf8");
@@ -367,14 +370,46 @@ export interface StdFactoryScopeCtx {
   readonly handoffRel: string;
   /** 可选：本批次编排器目录相对路径（如 docs/orchestrator/batches/B-...），用于放行编排器自动同步的 plan.md / runs / decisions / issues */
   readonly batchDirRel?: string;
+  /** 蓝图模式：默认 "design"；"frozen" 模式下严禁修改任何 .jni、library/std/Tapestry.toml 与标准库 CHECKLIST.md */
+  readonly blueprintMode?: "frozen" | "design";
 }
 
 const ORCH_BATCH_DIR_RE = /^docs\/orchestrator\/batches\/B-\d{8}-[a-z0-9-]+\//;
 
 /**
- * FC-5：std_factory 全任务改动范围守卫。
- * 校验任务分支相对 merge-base 的全部改动文件，仅放行目标模块 .jni/.jn、Tapestry.toml、CHECKLIST.md、
- * 本单交接单、本单任务日志、docs/tests/**、docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 及编排器批次同步目录；
+ * frozen 模式禁改路径的唯一真值谓词（Std-Found-4 返工 F1/F2 单一真值源）：
+ * - 对验收产物目录 docs/tests/** 豁免（放行验收线留出探针 .jni，不阻塞 REWORK 返工轮）；
+ * - 严禁仓内其他任何位置的 .jni（大小写不敏感，含 library/std/**、benchmarks/** 等）、
+ *   library/std/Tapestry.toml 与 library/std/CHECKLIST.md / 嵌套 CHECKLIST.md；
+ * - 路径穿越（..）或绝对路径（/ 开头）一律失败关闭，不享受 docs/tests/ 豁免。
+ * 允许返回 null，禁改返回原因（不含路径前缀）。
+ */
+export function frozenBlueprintForbiddenReason(path: string): string | null {
+  const p = path.replace(/\\/g, "/").trim();
+  if (p === "") return null;
+  if (p.includes("..") || p.startsWith("/")) {
+    return "非法路径（禁止路径穿越或绝对路径）";
+  }
+  if (p.startsWith("docs/tests/")) return null;
+  if (/\.jni$/i.test(p)) {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动或新增任何 .jni 蓝图文件（须保持 0 字节改动；验收探针 docs/tests/** 除外）";
+  }
+  if (p === "library/std/Tapestry.toml") {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动 library/std/Tapestry.toml（须保持 0 字节改动）";
+  }
+  if (p === "library/std/CHECKLIST.md" || STD_NESTED_CHECKLIST_RE.test(p)) {
+    return "FC-3/FC-5 拦截——frozen 模式下严禁改动标准库 CHECKLIST.md";
+  }
+  return null;
+}
+
+/**
+ * FC-5：std_factory 全任务改动范围守卫（单一真值源）。
+ * - design 模式（默认）：放行目标模块 .jni/.jn、Tapestry.toml、CHECKLIST.md、本单交接单/任务日志、docs/tests/**、
+ *   docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 及编排器批次同步目录；
+ * - frozen 模式（Std-Found-4）：禁改路径统一委托 frozenBlueprintForbiddenReason（豁免验收产物 docs/tests/**，
+ *   严禁 library/** 及其他位置的 .jni、library/std/Tapestry.toml 与标准库 CHECKLIST.md 的 0 字节铁锁），
+ *   仅放行目标 .jn 及任务日志/交接单/验收产物/批次同步目录；
  * 任何触及 compiler/**、formal/**、docs/design/specs/**、无关 docs/plan/*.md 或无关 library/std/ 模块的改动一律失败关闭拦截。
  */
 export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: StdFactoryScopeCtx): string[] {
@@ -383,6 +418,7 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
   const handoff = ctx.handoffRel.replace(/\\/g, "/");
   const taskLog = "docs/log/tasks/" + ctx.taskId + ".md";
   const batchPrefix = ctx.batchDirRel !== undefined ? ctx.batchDirRel.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : null;
+  const frozen = ctx.blueprintMode === "frozen";
 
   const violations: string[] = [];
   for (const raw of changedFiles) {
@@ -396,12 +432,18 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
       violations.push(p + "：FC-5 拦截——std_factory 任务严禁修改 compiler/、formal/ 或 docs/design/specs/");
       continue;
     }
+    if (frozen) {
+      const frozenWhy = frozenBlueprintForbiddenReason(p);
+      if (frozenWhy !== null) {
+        violations.push(p + "：" + frozenWhy);
+        continue;
+      }
+    }
     const allowed =
-      p === targetJni ||
+      (!frozen && p === targetJni) ||
       p === targetJn ||
-      p === "library/std/Tapestry.toml" ||
-      p === "library/std/CHECKLIST.md" ||
-      STD_NESTED_CHECKLIST_RE.test(p) ||
+      (!frozen && p === "library/std/Tapestry.toml") ||
+      (!frozen && (p === "library/std/CHECKLIST.md" || STD_NESTED_CHECKLIST_RE.test(p))) ||
       p === handoff ||
       p === taskLog ||
       p.startsWith("docs/tests/") ||
@@ -410,13 +452,166 @@ export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: S
       (batchPrefix !== null ? p.startsWith(batchPrefix) : ORCH_BATCH_DIR_RE.test(p));
     if (!allowed) {
       if (p.startsWith("library/std/")) {
-        violations.push(p + "：FC-5 拦截——不在本单目标模块 " + ctx.targetModule + ".{jni,jn} 或允许的标准库清单范围内");
+        violations.push(
+          frozen
+            ? p + "：FC-5 拦截——frozen 模式下仅允许新建或替换目标实现 " + targetJn + "（严禁触碰其他标准库文件）"
+            : p + "：FC-5 拦截——不在本单目标模块 " + ctx.targetModule + ".{jni,jn} 或允许的标准库清单范围内",
+        );
       } else {
         violations.push(p + "：FC-5 拦截——不在 std_factory 任务允许改动范围内");
       }
     }
   }
   return violations;
+}
+
+// ---------------------------------------------------------------------------
+// std_factory frozen 模式工作树提交前铁锁（与 STD_DESIGN_CONTEXT_FILE 互斥，直接复用 checkStdFactoryTaskScope 单一真值源）
+// ---------------------------------------------------------------------------
+
+/** frozen 模式可写范围说明（仅用于报错/提示展示，判定一律委托 checkStdFactoryTaskScope(..., blueprintMode: "frozen")） */
+export const STD_FROZEN_WRITE_RULES: readonly { readonly id: string; readonly scope: string; readonly how: string }[] = [
+  { id: "target-jn", scope: "{targetModule}.jn", how: "目标模块实现文件，可新建或替换，严禁删除（library/** 及其他位置 .jni、library/std/Tapestry.toml、CHECKLIST.md 均须保持 0 字节改动；验收探针 docs/tests/** 除外）" },
+  { id: "task-log", scope: "docs/log/tasks/{taskId}.md", how: "本单任务日志，可新建或修改，严禁删除" },
+  { id: "own-handoff", scope: "本单交接单 {handoff}", how: "可追加完成情况汇总，严禁删除" },
+  { id: "accept-artifacts", scope: "docs/tests/**、docs/ledger/*.md（不含 README.md）、docs/plan/todo.md 与本批次编排目录", how: "验收产物与编排同步文档" },
+];
+
+export interface StdFrozenCheckCtx {
+  readonly handoffRel: string;
+  readonly taskId: string;
+  readonly targetModule: string;
+  readonly batchDirRel?: string;
+}
+
+export function renderStdFrozenWriteRules(ctx: Pick<StdFrozenCheckCtx, "targetModule" | "taskId"> & { readonly handoffRel?: string }): string {
+  const handoff = ctx.handoffRel ?? "docs/handoff/" + ctx.taskId + ".md";
+  return STD_FROZEN_WRITE_RULES.map(
+    (r) =>
+      "- " +
+      r.scope
+        .replace("{targetModule}", ctx.targetModule)
+        .replace("{taskId}", ctx.taskId)
+        .replace("{handoff}", handoff) +
+      "：" +
+      r.how,
+  ).join("\n");
+}
+
+/** frozen 模式写范围守卫上下文文件（存在任务 worktree 的 gitdir 下，与 jenny-std-design.json 互斥） */
+export const STD_FROZEN_CONTEXT_FILE = "jenny-std-frozen.json";
+
+export interface StdFrozenContextFile {
+  readonly task: string;
+  readonly handoff: string;
+  readonly targetModule: string;
+  readonly baseTip: string;
+  readonly batchDirRel?: string;
+}
+
+export function stdFrozenContextPath(root: string): string {
+  const p = git(root, ["rev-parse", "--git-path", STD_FROZEN_CONTEXT_FILE]).out.trim();
+  return p === "" ? "" : isAbsolute(p) ? p : join(root, p);
+}
+
+export function writeStdFrozenContext(root: string, ctx: StdFrozenContextFile): string {
+  // 与 DESIGNING 上下文互斥，确保 frozen 模式下不存在 jenny-std-design.json
+  removeStdDesignContext(root);
+  const abs = stdFrozenContextPath(root);
+  if (abs === "") throw new Error("无法解析 worktree gitdir 路径以写入 " + STD_FROZEN_CONTEXT_FILE);
+  writeFileSync(abs, JSON.stringify(ctx, null, 2) + "\n", "utf8");
+  return abs;
+}
+
+export function readStdFrozenContext(root: string): StdFrozenContextFile | null {
+  const abs = stdFrozenContextPath(root);
+  if (abs === "" || !existsSync(abs)) return null;
+  try {
+    const j = JSON.parse(readFileSync(abs, "utf8")) as Partial<StdFrozenContextFile>;
+    if (
+      typeof j.task === "string" && j.task !== "" &&
+      typeof j.handoff === "string" && j.handoff !== "" &&
+      typeof j.targetModule === "string" && j.targetModule !== "" &&
+      typeof j.baseTip === "string" && j.baseTip !== ""
+    ) {
+      return {
+        task: j.task,
+        handoff: j.handoff,
+        targetModule: j.targetModule,
+        baseTip: j.baseTip,
+        ...(typeof j.batchDirRel === "string" && j.batchDirRel !== "" ? { batchDirRel: j.batchDirRel } : {}),
+      };
+    }
+  } catch { /* 格式损坏时按缺失处理 */ }
+  return null;
+}
+
+export function removeStdFrozenContext(root: string): void {
+  const abs = stdFrozenContextPath(root);
+  if (abs !== "" && existsSync(abs)) {
+    rmSync(abs, { force: true });
+  }
+}
+
+/**
+ * frozen 模式单文件改动守卫：路径范围唯一委托 checkStdFactoryTaskScope(..., blueprintMode: "frozen")，
+ * 另禁删目标 .jn、本单交接单与任务日志。合法返回 null，否则返回违规原因。
+ */
+export function checkStdFrozenChange(
+  path: string,
+  _oldText: string | null,
+  newText: string | null,
+  ctx: StdFrozenCheckCtx,
+): string | null {
+  const scopeErrs = checkStdFactoryTaskScope([path], {
+    targetModule: ctx.targetModule,
+    taskId: ctx.taskId,
+    handoffRel: ctx.handoffRel,
+    ...(ctx.batchDirRel === undefined ? {} : { batchDirRel: ctx.batchDirRel }),
+    blueprintMode: "frozen",
+  });
+  if (scopeErrs.length > 0) {
+    const prefix = path.replace(/\\/g, "/").trim() + "：";
+    const first = scopeErrs[0]!;
+    return first.startsWith(prefix) ? first.slice(prefix.length) : first;
+  }
+  const norm = path.replace(/\\/g, "/").trim();
+  if (newText === null) {
+    if (norm === ctx.targetModule.replace(/\\/g, "/") + ".jn") return "frozen 模式下不得删除目标实现文件 " + norm;
+    if (norm === ctx.handoffRel.replace(/\\/g, "/")) return "frozen 模式下不得删除本单交接单";
+    if (norm === "docs/log/tasks/" + ctx.taskId + ".md") return "frozen 模式下不得删除本单任务日志";
+  }
+  return null;
+}
+
+/**
+ * pre-commit 钩子：当 worktree 存在 STD_FROZEN_CONTEXT_FILE 时，对暂存区每个改动调用
+ * checkStdFrozenChange（底层委托 checkStdFactoryTaskScope(..., blueprintMode: "frozen")），
+ * 暂存任何 .jni、library/std/Tapestry.toml、CHECKLIST.md 或越界路径当场拒绝提交。
+ */
+export function stdFrozenStagedViolations(root: string): {
+  readonly context: StdFrozenContextFile | null;
+  readonly violations: string[];
+} {
+  const c = readStdFrozenContext(root);
+  if (c === null) return { context: null, violations: [] };
+  const ctx: StdFrozenCheckCtx = {
+    handoffRel: c.handoff,
+    targetModule: c.targetModule,
+    taskId: c.task,
+    ...(c.batchDirRel === undefined ? {} : { batchDirRel: c.batchDirRel }),
+  };
+  const raw = git(root, ["diff", "--cached", "--name-status", "-z", "--no-renames"]).out.split("\0").filter((s) => s !== "");
+  const violations: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const status = raw[i]!;
+    const path = raw[i + 1]!;
+    const oldText = showAt(root, c.baseTip, path);
+    const newText = status.startsWith("D") ? null : showAt(root, "", path);
+    const why = checkStdFrozenChange(path, oldText, newText, ctx);
+    if (why !== null) violations.push(path + "：" + why);
+  }
+  return { context: c, violations };
 }
 
 const showAt = (root: string, rev: string, path: string): string | null => {

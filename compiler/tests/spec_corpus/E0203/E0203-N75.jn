@@ -1,0 +1,14 @@
+// case: E0203-N75
+// spec: R02 §8.2、R09 §3.1（D381：调用实参位直传 new gc Box { ... } 须报 E0203）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Box { s: []i64 }
+fn take_any<T>(x: T) {}
+
+pub fn bad() {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  take_any(new gc Box { s: v.as_slice() })
+}

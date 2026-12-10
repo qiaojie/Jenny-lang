@@ -1,0 +1,22 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+struct Box { pub o: gc? Node, pub s: String? }
+enum E { A { g: gc Node }, B(String), C }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn sink(own g: gc Node) -> i64 { return g.id }
+fn sinks(own s: String) -> i64 { return s.len() }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }
+  return s
+}
+fn main() -> void {
+  val b: Box = Box { o: mk(5), s: String.from_str("ab") }
+  var r: i64 = 0
+  if b.o is some(x) { r = sink(own x) }
+  if b.s is some(y) { r = r + sinks(own y) }
+  assert(r == 7)
+  if b.o is some(z) { r = r + z.id }
+  assert(r == 12)
+  assert(churn(80) > 0)
+}

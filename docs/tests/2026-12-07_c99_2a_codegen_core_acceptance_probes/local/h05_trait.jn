@@ -1,0 +1,45 @@
+trait Alpha { fn pick(self) -> i64 }
+trait Beta { fn pick2(self) -> i64 }
+struct X { pub n: i64 }
+impl Alpha for X { fn pick(self) -> i64 { return self.n + 1 } }
+impl Beta for X { fn pick2(self) -> i64 { return self.n + 1000 } }
+fn via_a<T: Alpha>(x: T) -> i64 { return x.pick() }
+fn via_b<T: Beta>(x: T) -> i64 { return x.pick2() }
+fn p_two_traits_generic() -> i64 {
+    val x = X { n: 5 }
+    return via_a<X>(x) * 10000 + via_b<X>(x)
+}
+fn dyn_a(d: dyn Alpha) -> i64 { return d.pick() }
+fn dyn_b(d: dyn Beta) -> i64 { return d.pick2() }
+fn p_two_traits_dyn() -> i64 {
+    val x = X { n: 7 }
+    return dyn_a(x) * 10000 + dyn_b(x)
+}
+struct W<T: NonView> { pub v: T }
+impl<T: NonView> W<T> {
+    fn get(self) -> i64 { return sizeof<T>().as<i64>() }
+}
+fn p_generic_impl() -> i64 {
+    val a = W<i8> { v: 1 }
+    val b = W<i64> { v: 2 }
+    val c = W<String> { v: String.from_str("s") }
+    return a.get() * 10000 + b.get() * 100 + c.get()
+}
+trait Named { fn id(self) -> i64 }
+impl Named for i64 { fn id(self) -> i64 { return 1 } }
+impl Named for i32 { fn id(self) -> i64 { return 2 } }
+impl Named for String { fn id(self) -> i64 { return 3 } }
+fn ids<T: Named>(x: T) -> i64 { return x.id() }
+fn p_impl_on_builtin() -> i64 {
+    val a: i64 = 0
+    val b: i32 = 0
+    val c: String = String.from_str("")
+    return ids<i64>(a) * 100 + ids<i32>(b) * 10 + ids<String>(c)
+}
+trait Sz { fn sz(self) -> i64 }
+impl<T: NonView> Sz for W<T> { fn sz(self) -> i64 { return sizeof<T>().as<i64>() } }
+fn p_trait_on_generic() -> i64 {
+    val a = W<i16> { v: 1 }
+    val b = W<i64> { v: 1 }
+    return a.sz() * 100 + b.sz()
+}

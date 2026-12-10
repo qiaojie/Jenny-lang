@@ -2,7 +2,7 @@
 
 - **执行方：** `agy-code`（实施线）；独立验收：`claude-acceptance`（`opus-high`）
 - **交接单：** [`docs/handoff/T-20261202-d332-release-abort.md`](../../handoff/T-20261202-d332-release-abort.md)
-- **所属波次：** [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) Wave 2 收尾（Wave 2 出口核对前置单）
+- **所属波次：** [`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) Wave 2 收尾（Wave 2 出口核对前置单）
 - **工作分支：** `orch/T-20261202-d332-release-abort`（对照基准：`develop` / `origin/develop` @ `9ec7f5e6`）
 - **规范变更级别：** B（规范与编译器不一致，用户 2026-12-02 已裁定统一为“二次故障立即升格中止”；仅澄清 `next/03 §4.2` 措辞，不改真值源、不新增诊断码）
 - **关闭台账：** [`D332`](../../ledger/compiler.md#d332)

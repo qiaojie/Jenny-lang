@@ -1,0 +1,14 @@
+// M03（维度 3：模块限定）：import case.a，a.Key / a.Plain / a.mk 限定访问，哈希值与 M02 一致
+module case
+import case.a
+pub fn h32<K: Hash>(k: K) -> u32 { return k.hash() }
+pub fn main() {
+  val k: a.Key = a.mk(u32 { 0x01 })
+  val hk: u32 = k.hash()
+  assert(hk == u32 { 0x5a5a5a5b })
+  assert(h32(k) == hk)
+  val wide: u64 = k.hash()
+  assert(wide == u64 { 0x5a5a5a5b })
+  val p: a.Plain = a.Plain { x: 9, s: String.from_str("jenny") }
+  assert(h32(p) == u32 { 0x456cdb22 })
+}

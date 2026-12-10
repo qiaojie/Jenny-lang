@@ -1,0 +1,18 @@
+// case: E0345-P121
+// spec: R02 §1.1 第 3 条、R03 §3.3（切片 C-2 返工）：泛型实参元组中的字面量移位经探阶段克隆与自然型兜底推导为 (i64, i64)，零诊断且实跑通过
+// expect: -
+// mode: run
+// exec: driver 含泛型辅助函数 id（shift_generic_tuple 与 test 均已真执行断言）
+// milestone: M5
+
+fn id<T>(x: T) -> T {
+  return x
+}
+
+fn shift_generic_tuple() -> i64 {
+  return id((1 << 3, 2)).p0
+}
+
+test "literal shift in generic tuple argument" {
+  assert(shift_generic_tuple() == 8)
+}

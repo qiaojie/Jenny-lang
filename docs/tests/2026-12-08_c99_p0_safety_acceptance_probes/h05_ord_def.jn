@@ -1,0 +1,82 @@
+const BASE: i64 = 100
+fn seven() -> i64 { return 7 }
+enum Shape {
+  Rect { w: i64 = 3, h: i64 = 4 }
+  Lab { name: String = String.from_str("default-label-long-string"), k: i64 = seven() }
+  Unit
+}
+error Fail {
+  Small { code: i32 = 9, line: i32 }
+  Big { msg: String = String.from_str("default-error-message-long"), a: i32 = 100, b: i32 }
+}
+enum GE<T> {
+  Has { v: T, k: i64 = 11 }
+  No
+}
+fn shape_val(s: Shape) -> i64 {
+  if s is Shape.Rect { w, h } { return w * h }
+  if s is Shape.Lab { name, k } { return name.len() * 10 + k }
+  return 0
+}
+fn fail_val(e: Fail) -> i64 {
+  if e is Fail.Small { code, line } { return code.as<i64>() * 100 + line.as<i64>() }
+  if e is Fail.Big { msg, a, b } { return msg.len() * 1000 + a.as<i64>() + b.as<i64>() }
+  return -1
+}
+fn raise_big() -> i64 ! Fail { raise Fail.Big { b: 5 } }
+pub fn h05a() -> i64 {
+  val a: i64 = shape_val(Shape.Lab { }) + shape_val(Shape.Lab { k: 1 }) + shape_val(Shape.Lab { name: String.from_str("x") })
+  val b: i64 = fail_val(Fail.Big { b: 1 }) + fail_val(Fail.Small { line: 2 })
+  val g: GE<String> = GE.Has { v: String.from_str("vv") }
+  var c: i64 = 0
+  if g is GE.Has { v, k } { c = v.len() + k }
+  val d: i64 = raise_big() catch e { fail_val(e) }
+  return a + b + c + d
+}
+// Ord：[N]String、[N][N]i64、[]T、含数组元组
+pub fn h05b() -> i64 {
+  val s1: [2]String = [String.from_str("a"), String.from_str("b")]
+  val s2: [2]String = [String.from_str("a"), String.from_str("c")]
+  val n1: [2][2]i64 = [[1, 2], [3, 4]]
+  val n2: [2][2]i64 = [[1, 2], [3, 5]]
+  val t1: (i64, [2]u8) = (1, [2, 3])
+  val t2: (i64, [2]u8) = (1, [2, 2])
+  var r: i64 = 0
+  if s1 < s2 { r += 1 }
+  if s2 >= s1 { r += 2 }
+  if n1 < n2 { r += 4 }
+  if !(n2 <= n1) { r += 8 }
+  if t1 > t2 { r += 16 }
+  val a3: [3]i64 = [1, 2, 3]
+  val a4: [3]i64 = [1, 2, 3]
+  if a3 <= a4 && a3 >= a4 && !(a3 < a4) { r += 32 }
+  return r
+}
+fn cmp_slices(a: []i64, b: []i64) -> i64 {
+  var r: i64 = 0
+  if a < b { r += 1 }
+  if a > b { r += 2 }
+  if a <= b { r += 4 }
+  return r
+}
+pub fn h05c() -> i64 {
+  val x: [3]i64 = [1, 2, 3]
+  val y: [2]i64 = [1, 2]
+  val z: [2]i64 = [1, 3]
+  return cmp_slices(x[0..2], x[0..3]) * 100 + cmp_slices(x[0..3], y[0..2]) * 10 + cmp_slices(z[0..2], x[0..3])
+}
+pub fn h05d() -> i64 {
+  val r1: Range<i64> = 0..3
+  val r2: Range<i64> = 0..3
+  val r3: Range<i64> = 0..4
+  var r: i64 = 0
+  if r1 == r2 { r += 1 }
+  if r1 != r3 { r += 2 }
+  return r
+}
+pub fn h05_all() {
+  assert(h05a() == (257 + 251 + 17) + (26101 + 902) + 13 + 26105)
+  assert(h05b() == 63)
+  assert(h05c() == 520 + 2)
+  assert(h05d() == 3)
+}

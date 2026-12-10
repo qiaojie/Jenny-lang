@@ -4,7 +4,7 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts              跑清单 §1 的 E1–E47，逐项打印摘要
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E48，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
 //                                           （进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑复验）
@@ -212,6 +212,9 @@ const items: readonly [string, string, () => Promise<Run>][] = [
   ["E45", "jrt 旁路计数分析器", () => simple(["tests/runtime/profiler_tests.ts"])],
   ["E46", "差分模糊·GC 与故障算子单测", () => simple(["tests/runtime/fuzz_ops_tests.ts"])],
   ["E47", "局部双向约束求解器底座单测", () => simple(["tests/sema/solver_tests.ts"])],
+  ["E48", "libjenny_rt v1 全同步域与 GC/黄金流 C 单测", () => simple(["tests/c99_rt/run_tests.ts"])],
+  ["E49", "C99-0 物理 ABI 布局、调用约定、清理计划与单态化单测", () => simple(["tests/lower/c99_abi_lower_tests.ts"])],
+  ["E50", "C99-3 双后端（jrt ↔ C99）黄金差分、物理裁剪与公理回归门禁", () => simple(["tools/c99_diff.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -295,7 +298,7 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E47，默认并发 + 共享检查束，E38 独占收尾）
+  node tools/regress.ts                  全量门禁（E1–E50，默认并发 + 共享检查束，E38 独占收尾）
   node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
@@ -449,7 +452,7 @@ async function main(): Promise<void> {
     }),
   );
 
-  // 回填共享检查束成员结果（严格保持 E1–E47 原表格行序）
+  // 回填共享检查束成员结果（严格保持 E1–E48 原表格行序）
   if (useBundle) {
     const bOut = bundleOut as { ok: boolean; payload: BundleJsonPayload | null; err: string } | null;
     for (const id of bundledIds) {

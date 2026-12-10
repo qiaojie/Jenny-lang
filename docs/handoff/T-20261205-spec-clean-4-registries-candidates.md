@@ -1,11 +1,11 @@
 # T-20261205-spec-clean-4-registries-candidates：`Spec-Clean-4`——第四篇机读真值源章（`R14`–`R17`）与远期候选卷（`C01`–`C02`）净版誊写
 
 - **来自 / 交给：** agy-acceptance（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
-- **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 1 单**（无批内前置；先落地 4 份真值源章与 2 份候选卷，为后续 `Spec-Clean-2`/`1`/`3` 提供卷首固定相对链接目标），**不跑第 0 步（`step0_required: false`）**（完整章节大纲、100% 映射表与体例卡已在已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 中冻结）。
-- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §1.2（`MC-1`–`MC-4`）、§2.2、§3.11（`§1.1`–`§1.6` & 附录 A）、§3.13、§3.14（`§3.3` 并发衔接）、§3.17、§3.19–§3.21、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
+- **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 1 单**（无批内前置；先落地 4 份真值源章与 2 份候选卷，为后续 `Spec-Clean-2`/`1`/`3` 提供卷首固定相对链接目标），**不跑第 0 步（`step0_required: false`）**（完整章节大纲、100% 映射表与体例卡已在已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) 中冻结）。
+- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §1.2（`MC-1`–`MC-4`）、§2.2、§3.11（`§1.1`–`§1.6` & 附录 A）、§3.13、§3.14（`§3.3` 并发衔接）、§3.17、§3.19–§3.21、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
 - **分支和起点：** 编排器从最新 `origin/develop` 创建 `orch/T-20261205-spec-clean-4-registries-candidates`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
+- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
 - **规范变更级别：** 纯重排誊写（仅在新增子目录 `docs/design/specs/reference/` 与 `docs/design/specs/candidate/` 新建 6 份文档；旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码、生成物、台账、`library/` 均严格零改动）。
 - **落地的提案：** 无。
 - **台账：** 本单不修改台账（`G-05` / `G-55` 留第 4 单 `Spec-Clean-Cutover` 统一关闭；如誊写中发现源卷间新的实质语义矛盾，按体例卡 §4.2 第 3 条停报 `NEED_HUMAN`）。
@@ -21,7 +21,7 @@
 
 ## 1. 必读
 
-- 权威蓝图与体例卡：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（§1.2 `MC-1`–`MC-4`、§2.1–§2.2、§3.11/§3.13/§3.14/§3.17/§3.19–§3.21、§4、§5.1、§7）
+- 权威蓝图与体例卡：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)（§1.2 `MC-1`–`MC-4`、§2.1–§2.2、§3.11/§3.13/§3.14/§3.17/§3.19–§3.21、§4、§5.1、§7）
 - 本单对应源卷（只读参照，严禁修改）：
   - `docs/design/specs/next/00_syntax_and_control_flow.md`（§1.1–§1.6、附录 A、以及核查附录 B.2 第 7 条中与 `§1.4` ASI 块尾值相关的消歧规则）
   - `docs/design/specs/next/08_diagnostics_registry.md`（全卷）
@@ -34,7 +34,7 @@
 
 ## 2. 要做什么
 
-严格按 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **6 份文档**：
+严格按 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **6 份文档**：
 
 1. **`docs/design/specs/reference/14_grammar_reference.md`（`R14`：词法、优先级与完整 ISO EBNF）**：
    - 承接 `next/00` §1.1–§1.6 与附录 A，并吸收 `surface/01` §1.2–§1.3 去重内容；
@@ -73,7 +73,7 @@
    - `R17`：`backfillNext10Doc(R17, parseBuiltinJniFiles(root))` 输出与 `R17` 自身字节级完全一致。
 3. **诊断码与 `@属性` 补盲扫检**：用只读 Node 命令调用 `diagnostics/registry_sync.ts` 的 `scanSpecDocs` 与 `attributes/registry_sync.ts` 的 `scanSpecAttributes` 扫检本单新建的 6 份文档，确认 0 未登记诊断码、0 错全名、0 未登记 `@属性`。
 4. **文档链接与编排预检**：
-   - 任务日志必须含与 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 的双向链接，以及空 `impact-predict` 代码块（`{"expected_new_reject":[],"expected_new_accept":[],"expected_other_change":[]}`）；
+   - 任务日志必须含与 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) 的双向链接，以及空 `impact-predict` 代码块（`{"expected_new_reject":[],"expected_new_accept":[],"expected_other_change":[]}`）；
    - `node compiler/tools/docs_audit.ts --all` 退出码 `0`（核心文档 0 失效链接，本单 0 新增失效链接）；
    - `node tools/preflight.ts --task T-20261205-spec-clean-4-registries-candidates --base origin/develop` 退出码 `0`（全仓 `impact_scan` 0 变化）；
    - `cd compiler && node tools/regress.ts` 与 `--catalog` 全部通过（并存期旧门禁零受扰）。
@@ -82,7 +82,7 @@
 ## 验收线核查要点（给独立验收）
 
 - **机读对拍复测**：在导出副本独立重跑上述四套机读解析器对拍与 `--check-file --zero-debt`，确认 `R14`–`R17` 与旧真值源逻辑数据 0 差异；
-- **1:1 防漏条核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.11（§1.1–§1.6 & 附录 A）、§3.13、§3.14（§3.3）、§3.17、§3.19–§3.21，重点抽查 `R14 §1.4` ASI 块尾值规则、`R15`/`R16` 新短代号映射准确性、`C01 §1.6` 异步帧完整度与 `C01 §5`/`§7.2` 并发边界；
+- **1:1 防漏条核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3.11（§1.1–§1.6 & 附录 A）、§3.13、§3.14（§3.3）、§3.17、§3.19–§3.21，重点抽查 `R14 §1.4` ASI 块尾值规则、`R15`/`R16` 新短代号映射准确性、`C01 §1.6` 异步帧完整度与 `C01 §5`/`§7.2` 并发边界；
 - **范围检查**：确认旧 `core/`、`surface/`、`next/`、`specs/README.md`、`archive/`、编译器源码与 `library/` 严格零改动。
 
 ---

@@ -7,7 +7,7 @@
 - **工作分支**：`orch/T-20261202-s2-8-2-next05-closeout`
 - **对照基准 `HEAD`**：`6466509f`（基于 `develop` `788c23af`，干净工作树）
 - **交接单**：[`docs/handoff/T-20261202-s2-8-2-next05-closeout.md`](../../handoff/T-20261202-s2-8-2-next05-closeout.md)
-- **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.2、§3.2 `S2.8-2`、§4.1（`Q1=A`、`Q2=A`、`Q3=A`、`Q4=A`）
+- **所属计划**：[`docs/plan/archive/s2_8_promotion_plan.md`](../../plan/archive/s2_8_promotion_plan.md) §2.2、§3.2 `S2.8-2`、§4.1（`Q1=A`、`Q2=A`、`Q3=A`、`Q4=A`）
 - **规范变更级别**：B 级规范缺陷裁定回填（`G-49`/`G-50`/`G-51` 已于 2026-12-02 由用户拍板，追认现行已验收编译器行为；同批更新 `next/05`、`core/02 §3.5`、`next/08` `E0348` 并跑 `diag-sync` + 补 `spec_corpus/E0348`；**不修改 `next/05` 卷首成熟度与 `next/08` 诊断码状态列**，留 `S2.8-Z` 统一翻转）
 - **状态**：🔎 自检通过，待独立验收（实现提交 `7f8cc39a`）
 
@@ -221,7 +221,7 @@
 
 ## 需留意事项（告知）
 
-1. **交接单/计划 `E0348` 全名与 `PlaceCall` 语法笔误纠偏**：`docs/plan/s2_8_promotion_plan.md` §4 `Q2`、`docs/ledger/spec_gap_ledger.md` `G-50` 与交接单将 `E0348` 误记为未登记全名 `E0348_INVALID_LVALUE` 且 `PlaceCall` 样例漏写 `?`；现行注册表（`next/08` L129）与编译器实际发出的是 `E0348_TYPE_NOT_PROVABLE`，且仅 `.name()?` 走 `PlaceCall`（无 `?` 报 `E0105`）。本单按真值源与核对补充 #1 落地 `E0348_TYPE_NOT_PROVABLE` 与 `.name()?` 形态，并在 `G-50` 台账格内注明拍板原文差异，不修改 `s2_8_promotion_plan.md` 历史拍板文本。
+1. **交接单/计划 `E0348` 全名与 `PlaceCall` 语法笔误纠偏**：`docs/plan/archive/s2_8_promotion_plan.md` §4 `Q2`、`docs/ledger/spec_gap_ledger.md` `G-50` 与交接单将 `E0348` 误记为未登记全名 `E0348_INVALID_LVALUE` 且 `PlaceCall` 样例漏写 `?`；现行注册表（`next/08` L129）与编译器实际发出的是 `E0348_TYPE_NOT_PROVABLE`，且仅 `.name()?` 走 `PlaceCall`（无 `?` 报 `E0105`）。本单按真值源与核对补充 #1 落地 `E0348_TYPE_NOT_PROVABLE` 与 `.name()?` 形态，并在 `G-50` 台账格内注明拍板原文差异，不修改 `s2_8_promotion_plan.md` 历史拍板文本。
 2. **`MEMORY_CODES` 评估结论**：经全量语料实测（40 条 `E0335` 语料中 30 条将落入 `suspectedFalseReject`），`E0335` 不适合纳入 `compiler/src/backend/js/corpus.ts` 的 `MEMORY_CODES`，保留于 `s2_8_bypass_tests.ts` 专项验证（核对补充 #3 同意）。
 3. **`call_sig.ts:960/971` 历史文案残留**：本单严守“不改编译器语义检查代码”边界，未改动 `call_sig.ts:960/971` 中仍含“规范未规定其余写法的诊断码”的提示文案，已按核对补充 #4 同步登记在 `spec_gap_ledger.md` `G-50` 格中，退役时机为下次触碰 `call_sig.ts` 时顺手改为引用 `core/02 §3.5`。
 4. **新登记规范缺口台账 `G-53`（Arena `p.get()?.f = v` 诊断码不一致）**：按核对补充 #5 实测，`p.get()?.f = 1`（`p: arena(mut) S` 与 `p: arena S`）在现行编译器 `compiler/src/verify/arena/arena_typing.ts:277–286`（`arenaPlaceCallType`）均报 `E0324_ARENA_WRITE_THROUGH_READONLY`，与 `core/02 §3.5` L297“经 `get()` 的只读借用不形成可写位置（`E0106`）”存在不一致（另 `arena` 非 `get_mut`/`get` 方法报 `E0339`、`arena str` 调 `.get_mut()?` 报 `E0323`）。已通过 `node tools/ledger_seq.ts alloc G 1 --task T-20261202-s2-8-2-next05-closeout` 领号登记为 **`G-53`** 交用户裁定，本单不解决。

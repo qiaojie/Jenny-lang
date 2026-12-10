@@ -1,0 +1,22 @@
+// B04：Bag { items: Vec.new() } 出现在实参位、返回位、push 实参位、if 两臂与 match 臂（单趟字段期望下推）→ 合法并实跑
+struct Bag<T: NonView> { items: Vec<T>, n: i64 }
+fn take(b: Bag<i64>) -> i64 { return b.n + b.items.len().as<i64>() }
+fn mk() -> Bag<i64> { return Bag { items: Vec.new(), n: 5 } }
+fn run() {
+  assert(take(Bag { items: Vec.new(), n: 2 }) == 2)
+  var m: Bag<i64> = mk()
+  m.items.push(1)
+  assert(m.items[0] == 1)
+  var vs: Vec<Bag<i64>> = Vec.new()
+  vs.push(Bag { items: Vec.new(), n: 3 })
+  vs[0].items.push(4)
+  assert(vs[0].items[0] == 4)
+  val c: bool = true
+  var x: Bag<i64> = if c { Bag { items: Vec.new(), n: 6 } } else { Bag { items: Vec.new(), n: 7 } }
+  x.items.push(8)
+  val k: i64 = 1
+  var y: Bag<u8> = match k { 1 -> Bag { items: Vec.new(), n: 9 }  _ -> Bag { items: Vec.new(), n: 10 } }
+  y.items.push(255)
+  assert(x.n + y.n == 15)
+  assert(y.items[0] == 255)
+}

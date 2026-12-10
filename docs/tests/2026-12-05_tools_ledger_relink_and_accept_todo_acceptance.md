@@ -36,7 +36,7 @@
 | `ledger_rules.ts` 单一真值源仅归一化相对 Markdown 链接路径、保留显示文字与 `#锚点`，供第 7 项、`pre-commit`、`accept_rules.ts` 共用 | 代码已改在唯一入口 `normStatus` → `normalizeMarkdownLinkPaths`；全仓 `docs/ledger/*.md` 35 处 `../design/specs/` 模拟重定位 0 报错（`H11`）；真实 `preflight.ts` 第 7 项 `E01`/`E02a`/`E02b` 全按预期。**但**存在两处漏洞：① 协议相对 URL `//...` 漏排（`H08`）；② 外链单测写成了裸 URL 导致撤回变异 `M2` 逃逸（`R2`） | ⚠️ |
 | `accept_rules.ts` / `prompts.ts` / `acceptance_sop.md` 新增 `todo` 规则（仅限 `docs/plan/todo.md`）并由唯一规则生成提示词 | 常规验收线 + `pre-commit` + `inspectAcceptance` 单一真值源全打通（`E03a`–`E05` 全通过）。**但**本次主动修改 `promptStdAccepting` 指导 `std_factory` 验收线勾选 `docs/plan/todo.md`，却漏放开同一文件 `accept_rules.ts` 的 `checkStdFactoryTaskScope`（`H21` 实测触发 FC-5 硬红线，`R1`）；另 `todoCheckOnlyViolation` 存在前缀包含反序误拒（`H18`，`R4`） | ❌ |
 | `orch_std_1_schema_test.ts` 修复基线 2 败（动态 `AF<afMax+1>`） | 49/0 全绿，撤回变异 `M4` 精准变红 | ✅ |
-| 不触碰 `compiler/`、`library/`、`docs/design/specs/`、`docs/design/archive/`、`docs/ledger/`、`formal/`；不放开其他 `docs/plan/*.md` | `git diff` 严格为空；`H17`/`E05` 实测修改 `docs/plan/s2_closure_execution_plan.md` 与 `docs/plan/other.md` 均被拒绝 | ✅ |
+| 不触碰 `compiler/`、`library/`、`docs/design/specs/`、`docs/design/archive/`、`docs/ledger/`、`formal/`；不放开其他 `docs/plan/*.md` | `git diff` 严格为空；`H17`/`E05` 实测修改 `docs/plan/archive/s2_closure_execution_plan.md` 与 `docs/plan/other.md` 均被拒绝 | ✅ |
 
 ## 3. 修法性质独立判定
 
@@ -87,7 +87,7 @@
 | E02b | 同上入口：`BG1` 状态轨迹改中文 `#锚点` | 非 0，第 7 项 FAIL | **拦截**（`[FAIL] 7 台账状态列只追加`，点名 `BG1` 第 26 行） |
 | E03a/b | 真实验收分支 `orch/T-20261205-probe-acc`（`jenny-acceptance.json` + `tools/githooks/pre-commit`）：真实 `git commit` 勾选 `docs/plan/todo.md` `Step A` 待办行并追加结论 | 放行并提交成功 | **放行**（`--hook pre-commit` 与真实 `git commit` 均退出码 0） |
 | E04 | 同上真实 `git commit`：修改 `docs/plan/todo.md` 顶部 `> **最后更新：**` 行 | `pre-commit` 拒绝 | **拒绝**（`todo.md 越界：不得改动或删除非待办行`） |
-| E05 | 同上真实 `git commit`：修改 `docs/plan/s2_closure_execution_plan.md` | `pre-commit` 拒绝 | **拒绝**（`不在验收线可写范围内`） |
+| E05 | 同上真实 `git commit`：修改 `docs/plan/archive/s2_closure_execution_plan.md` | `pre-commit` 拒绝 | **拒绝**（`不在验收线可写范围内`） |
 
 ## 5. 撤回变异测试（4 刀，临时克隆内执行，每刀测完还原）
 

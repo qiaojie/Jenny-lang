@@ -1,8 +1,8 @@
 # 运行期设计 · 07：C FFI 边界防火墙、跨平台异步 I/O 反应器与宿主 PAL
 
-> **所属分卷**：`RT-Vol.7`（覆盖 `RT-12` C FFI 防火墙、OS 异步 I/O 反应器与平台抽象层）
-> **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../next/06_domain_boundary.md`](../candidate/02_domain_boundary_and_ffi.md)、[`../proposal/c_ffi_and_domain_boundary_completion_proposal.md`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md)（P-02）、[`../proposal/string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)（P-05）
+> **所属分卷**：`RT-Vol.7`（覆盖 `RT-12b` C FFI 防火墙与同步宿主 PAL、`RT-12c` OS 异步 I/O 反应器）
+> **状态**：分期草案 v1.2（§1 回调防火墙、§3 Windows `WCStr` 栈缓冲及同步宿主 PAL 归属 **`v0.3` `M0.3.1` `FFI-4`**，已对齐已拍板的 [`P-02 v3.2`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md)；§2 跨平台异步 I/O 反应器归属 **`v0.4` `libjenny_rt v2`**）
+> **关联语言规范**：[`C02`](./../candidate/02_domain_boundary_and_ffi.md)、[`P-02 v3.2`](../proposal/c_ffi_and_domain_boundary_completion_proposal.md)、[`C01`](./../candidate/01_concurrency_and_fiber.md)
 
 ---
 
@@ -32,7 +32,7 @@ int32_t my_cb(int32_t x) {
 
 ## 2. 跨平台异步 I/O 反应器（OS I/O Reactor PAL）
 
-服务 `std.net`、`std.fs` 与 `next/02` 纤程调度器的非阻塞挂起与事件唤醒：
+服务 `std.net`、`std.fs` 与 [`C01`](../candidate/01_concurrency_and_fiber.md) 纤程调度器的非阻塞挂起与事件唤醒：
 
 ### 2.1 平台多路复用后端映射
 

@@ -1,0 +1,26 @@
+// case: E0513-P2
+// spec: R03 §1.1 第 2 条、R03 §1.5 IT-1(f)（D396 方案 A1 正例：本包用户结构体多级别名与泛型别名写固有 impl 合法）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { pub v: i64 }
+type A1 = S
+type A2 = A1
+impl A2 {
+  pub const K: i64 = 4
+  pub fn n(self) -> i64 { return self.v + S.K }
+}
+
+struct Wrap<T> { pub v: T }
+type WrapA<T> = Wrap<T>
+impl<T: TrivialCopy> WrapA<T> {
+  pub fn get(self) -> T { return self.v }
+}
+
+fn check_use() -> i64 {
+  val s: S = S { v: 3 }
+  val b: Wrap<i64> = Wrap<i64> { v: 5 }
+  val arr: [S.K]i64 = [S.K]i64 { fill: 1 }
+  return s.n() + b.get() + arr[0]
+}

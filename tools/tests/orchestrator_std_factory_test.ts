@@ -68,6 +68,13 @@ import {
   type WorkerRunner,
 } from "../orchestrator/types.ts";
 
+// 进程级 git 环境隔离（T-20261209-v0-2-friction，与 preflight_hooks_tickets_test.ts 8aeb2226 同法）：编排器给验收子进程注入
+// GIT_CONFIG_COUNT/KEY_n/VALUE_n（core.hooksPath 指向验收 worktree 钩子），这些变量优先于夹具仓库自己写的 core.hooksPath，
+// 曾让 2.1“真实 git commit 拒绝暂存 .jn”在验收会话里误报（B-20261205-spec-clean-cutover、B-20261206-std-lightweight-runner）。
+for (const k of Object.keys(process.env)) {
+  if (/^GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(k)) delete process.env[k];
+}
+
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const REAL_JENNY_TS = join(REPO_ROOT, "compiler", "src", "jenny.ts");
 const REAL_PREFLIGHT_TS = join(REPO_ROOT, "tools", "preflight.ts");
@@ -1944,6 +1951,140 @@ await check("8.5 R3(H09)：验收占位号 AF_NEW_1 领号替换为 AF1 后同�
   assert.equal(fricLines.length, 1);
   const ev = JSON.parse(fricLines[0]!) as Record<string, unknown>;
   assert.equal(ev["ledger_id"], "AF1", "H09：friction_events.jsonl 的 ledger_id 必须同步映射为 AF1");
+});
+
+await check("8.6 续跑多 epoch 隔离：旧 epoch 失败记录与同名覆写快照不产生假 DPO 对，最新 epoch 指标与语料纯净", () => {
+  const fx = createFixtureRepo("resume_epoch_dpo");
+  const taskId = "T-20261208-std-epoch-dpo";
+  const batchId = "B-20261208-std-epoch-dpo";
+  const targetMod = "library/std/cmp/mod";
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: true,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "claude",
+      impl_agent_id: "claude-code",
+      impl_model: "haiku-low",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "agy",
+      accept_agent_id: "agy-acceptance",
+      prefix_tier: "full_skill",
+      max_preflight_retries: 1,
+      max_auto_rework: 1,
+      max_rework_rounds: 3,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      {
+        id: taskId,
+        title: "续跑多 epoch DPO 防污染",
+        handoff_path: "docs/handoff/" + taskId + ".md",
+        step0_required: false,
+        depends_on: [],
+        target_module: targetMod,
+      },
+    ],
+  };
+  const chosenJn = VALID_CMP_JN;
+  const altValidShadowJn = VALID_CMP_JN + "\n// shadow variant\n";
+  addBatchToFixture(fx, spec, {
+    ["docs/handoff/" + taskId + ".md"]: `# ${taskId}\n`,
+    [targetMod + ".jni"]: VALID_CMP_JNI,
+    [targetMod + ".jn"]: chosenJn,
+  });
+
+  // 写入跨两个 epoch 的 attempts.jsonl（Epoch 1 因基线缺陷误失败；Epoch 2 覆写 seq_001.jn 且全绿通过）
+  const runDir = join(fx.repoDir, ".orchestrator/std_runs", batchId, taskId);
+  writeText(join(runDir, "snapshots/shadow-coder/seq_001.jn"), altValidShadowJn);
+  writeText(join(runDir, "snapshots/primary-coder/seq_001.jn"), chosenJn);
+  const mk = (over: Record<string, unknown>) => ({
+    schema_version: 1,
+    ts: "2026-12-08T12:00:00.000Z",
+    batch_id: batchId,
+    task_id: taskId,
+    target_module: targetMod,
+    spec_commit: "deadbeef",
+    coder_role: "shadow",
+    coder_label: "shadow-coder",
+    cli: "agy",
+    model: "gemini-4-hydrogen-medium",
+    model_version: null,
+    prefix_tier: "full_skill",
+    prefix_sha256: "0123456789abcdef",
+    temperature: 0,
+    seed: null,
+    max_tokens: null,
+    phase: "initial",
+    seq: 1,
+    compile_heal_round: 0,
+    blind_heal_round: 0,
+    reply_kind: "code",
+    snapshot_rel_path: "snapshots/shadow-coder/seq_001.jn",
+    report_issue: null,
+    check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+    blind_test_result: null,
+    shr_hallucination: { hit: false, patterns: [] },
+    usage: null,
+    cost_usd: 0,
+    latency_ms: 10,
+    ...over,
+  });
+  const rows = [
+    // Epoch 1（受基线缺陷影响假失败）
+    mk({}),
+    mk({ phase: "shadow_final_eval", blind_test_result: { exit_code: 1, passed: false, check_status: "passed", total_count: 10, pass_count: 8, fail_count: 2, unsupported_count: 0, summary_text: "old bug" } }),
+    // Epoch 2（修复后一次全过）
+    mk({}),
+    mk({ phase: "shadow_final_eval", blind_test_result: { exit_code: 0, passed: true, check_status: "passed", total_count: 10, pass_count: 10, fail_count: 0, unsupported_count: 0, summary_text: "ok" } }),
+    mk({ coder_role: "primary", coder_label: "primary-coder", snapshot_rel_path: "snapshots/primary-coder/seq_001.jn", blind_test_result: { exit_code: 0, passed: true, check_status: "passed", total_count: 10, pass_count: 10, fail_count: 0, unsupported_count: 0, summary_text: "ok" } }),
+  ];
+  writeText(join(runDir, "attempts.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+
+  const st: BatchState = {
+    schema_version: 1,
+    batch_id: batchId,
+    updated_at: "2026-12-08T12:00:00.000Z",
+    tasks: {
+      [taskId]: {
+        id: taskId,
+        state: "MERGED",
+        branch: "orch/" + taskId,
+        worktreePath: null,
+        lastCommit: null,
+        reworkCount: 0,
+        preflightRetries: 0,
+        step0Fixes: 0,
+        steps: {},
+        updatedAt: "2026-12-08T12:00:00.000Z",
+        block: null,
+        pendingNotes: [],
+        issues: [],
+        decisionLog: [],
+        stepLogs: [],
+        measurements: {},
+        unexpected: [],
+        frictions: [],
+        sessionSnapshots: {},
+        usageTotals: {},
+        agentMsTotal: 0,
+        testMsTotal: 0,
+        history: [],
+      },
+    },
+  };
+  const outDir = trackTmp("jenny_epoch_dpo_");
+  const exp = exportBatchCorpus({ repoRoot: fx.repoDir, batchId, spec, state: st, outDir });
+  assert.equal(exp.counts.sft, 1);
+  assert.equal(exp.counts.dpo, 0, "旧 epoch 假失败不得导出为 DPO 负样本");
+  const md = readFileSync(exp.files.metrics, "utf8");
+  assert.ok(md.includes("| shadow-coder |") && md.includes("| PASS | PASS | 0 | 0 |"), "指标表应反映最新 epoch PASS/PASS");
 });
 
 // ---------------------------------------------------------------------------

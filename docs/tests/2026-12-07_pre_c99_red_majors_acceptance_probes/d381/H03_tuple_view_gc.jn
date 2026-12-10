@@ -1,0 +1,6 @@
+// H03（维度 1）：元组含视图 gc? ([]i64, i64) 局部标注 → 期望 E0203
+pub fn bad() -> i64 {
+  var k: gc? ([]i64, i64) = null
+  if k is some(t) { return t.p1 }
+  return 0
+}

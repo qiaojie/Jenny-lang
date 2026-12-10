@@ -1,0 +1,20 @@
+// case: E0345-P126
+// spec: R05 §2.1（台账 G-47 正例对照）：jenny_test 单行断言 => err(E) / => err(E.Variant) 在单错误、别名、错误联合与全擦除下均合法并可执行
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn fail_one() -> i64 ! MyErr {
+  raise MyErr.Bad
+}
+
+pub fn fail_union(flag: bool) -> i64 ! (MyErr | ArenaError) {
+  if flag { raise MyErr.Bad }
+  raise ArenaError.Invalid
+}
+
+pub fn fail_any() -> i64! {
+  raise MyErr.Other
+}

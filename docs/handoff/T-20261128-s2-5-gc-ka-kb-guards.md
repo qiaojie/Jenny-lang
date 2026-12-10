@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261128-s2-5-gc-ka-kb-guards`，一单。依赖 `S2.4` 三单（已于 2026-11-28 全部合入 `develop`，收口 `c784e17c`）。可与 `D301` 收口单（批次 `B-20261128-d301-tree-only-type-position`）并行：本单改 `compiler/runtime/`、`backend/js/`、`tests/runtime/`，`D301` 改 `verify/decl_check`、规范与静态语料；两边都会改回测清单与台账，后合入的一方解冲突。
-- **所属波次：** Wave 2 `S2.5`（[S2 收官计划](../plan/s2_closure_execution_plan.md) §5）。
+- **所属波次：** Wave 2 `S2.5`（[S2 收官计划](../plan/archive/s2_closure_execution_plan.md) §5）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-s2-5-gc-ka-kb-guards`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
@@ -20,7 +20,7 @@
 ## 用户已定
 
 - **开跑前两项按推荐确认**（用户 2026-11-28）：① `KB` 读计数上限选 **A**——取 `u32::MAX - 1`（与普通对象通道同一载体），同批在 next/08 `BORROW_COUNT_OVERFLOW` 行补“`gc` 访问侧表同普通对象通道”一句（只补措辞，四个 `*-check` 零漂移），测试注入加 `gcKbReadMax`；② 守卫点位调试审计报告选 **A**——本单不做，随 `S2.6` 四项独立审计排期，本单只保证 `jrt` 能枚举当前活跃守卫。
-- **Wave 2 排雷两批拍板**（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §6、§9.2）：
+- **Wave 2 排雷两批拍板**（[排雷文档](../plan/archive/2026-11-26_wave2_gc_readiness.md) §6、§9.2）：
   - **W2-2**：v0.2 一律执行 `KA` `retain` / `release` 与 `KB` 登记，**不做 `E-2` / `E-3` 静态消除**；借用源是直接、具名 owning 局部时的零计数属 `E-3`，同样推后到 v0.3。唯一可观察差异：`rc` 临界上限处可能早一次报 `REFCOUNT_OVERFLOW`（next/03 §2.2 第 3 条加注已落卷）。
   - **W2-3**：经 `gc` 路径的可空窄化登记 `KA + KB(Read)` 是已定规则（M-K3-06；core/05 §7 第 16 行已删“候选”）。
   - **Q2**：`*g = rhs` / `*g op= rhs` 原位整值覆写合法，`S2.4-3` 已落地“保身份、先写后析构”，`KB` 写检查点随本单。

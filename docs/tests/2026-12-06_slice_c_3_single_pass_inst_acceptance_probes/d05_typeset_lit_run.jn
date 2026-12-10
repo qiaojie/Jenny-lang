@@ -1,0 +1,17 @@
+// D05：类型集字面量在比较、方法实参、元组、可空去向与 match 臂下按 T 定型 → 合法并实跑（i64 / u8 / f32 三实例）（实跑）
+fn pick<T: u8 | i64 | f32>(x: T, c: i64) -> T {
+  val o: T? = 3
+  val t: (T, T) = (1, x)
+  val m: T = match c { 0 -> 2  _ -> x }
+  if x == 1 { return t.p0 + m }
+  return (o ?? x) + 0
+}
+fn run() {
+  assert(pick(1, 0) == 3)
+  val u: u8 = 1
+  assert(pick(u, 0) == 3)
+  val w: u8 = 9
+  assert(pick(w, 5) == 3)
+  val ff: f32 = 1.0
+  assert(pick(ff, 0) == 3.0)
+}

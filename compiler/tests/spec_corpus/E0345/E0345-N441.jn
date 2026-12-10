@@ -1,0 +1,14 @@
+// case: E0345-N441
+// spec: R03 §3.5（台账 D347 / 切片 C-3 返工第 3 项，FC-4 顺序对称）：比较运算 `null == id(null)` 右侧报 E0345 后左侧 `null` 对称免报 E0312，仅报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn id<T>(x: T) -> T {
+  return x
+}
+
+fn bad_cmp_null_reversed() -> i64 {
+  val b: bool = null == id(null)
+  return 0
+}

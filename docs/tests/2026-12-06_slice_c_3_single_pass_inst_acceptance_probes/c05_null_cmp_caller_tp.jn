@@ -1,0 +1,3 @@
+// C05：调用方自身有同名类型形参 T，体内 id(null) == null → id 的 T 仍无来源，应报 E0345（不得把 id.T 自绑定为调用方 T）
+fn id<T>(x: T) -> T { return x }
+fn g<T: Eq>(a: T) -> bool { return id(null) == null }

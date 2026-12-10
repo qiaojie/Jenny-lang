@@ -1,0 +1,12 @@
+// case: E0340-N13
+// spec: R03 §2.2、REF-Q1=A（关闭 D413、退役 T20）：含栈 dyn 字段的视图结构体仍禁止 typeid<Pair>()，报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+
+fn bad_view_agg_typeid() -> u64 {
+  return typeid<Pair>()
+}

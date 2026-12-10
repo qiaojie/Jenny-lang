@@ -1,0 +1,98 @@
+// D406 留出（c01 去别名对照版：impl Key 直接写，用于基线对照）
+// 一元 -、二元 *、[]= 赋值、+= 复合赋值、泛型 <T: Eq> 形参判等、可空 Key? 判等、枚举载荷含 Key 的自动 Eq
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }
+  return s
+}
+struct Key { pub k: i64 }
+type KA = Key
+impl Key {
+  @operator("==") pub fn eq(self, o: Key) -> bool { return churn(6) * 0 + self.k == o.k }
+  @operator("-") pub fn neg(self) -> i64 { return churn(6) * 0 - self.k }
+  @operator("*") pub fn mul(self, o: Key) -> i64 { return churn(6) * 0 + self.k * o.k }
+}
+struct Rk { pub r: i64 }
+impl Eq for Rk { pub fn eq(self, o: Rk) -> bool { return self.r == o.r } }
+impl Ord for Rk {
+  pub fn cmp(self, o: Rk) -> Ordering {
+    val _c: i64 = churn(6)
+    if self.r < o.r { return Ordering.Less }
+    if self.r > o.r { return Ordering.Greater }
+    return Ordering.Equal
+  }
+}
+enum Box1 { Has { key: Key }, Nope }
+struct Cell { pub v: i64 }
+impl Cell {
+  @operator("+") pub fn plus(self, o: Cell) -> Cell { return Cell { v: churn(6) * 0 + self.v + o.v } }
+}
+struct Bag { pub a: i64 }
+impl Bag {
+  @operator("[]=") fn put(mut self, i: isize, v: i64) -> void { self.a = churn(6) * 0 + v + i }
+}
+fn s_eq(i: i64) -> i64 {
+  val k1: Key = Key { k: 2 }
+  val k2: Key = Key { k: 2 }
+  if mk(i).id >= 0 && k1 == k2 { return 1 }
+  return 0
+}
+fn s_ne(i: i64) -> i64 {
+  val k1: Key = Key { k: 2 }
+  val k2: Key = Key { k: 3 }
+  if mk(i).id >= 0 && k1 != k2 { return 1 }
+  return 0
+}
+fn s_ord(i: i64) -> i64 {
+  val r1: Rk = Rk { r: 1 }
+  val r2: Rk = Rk { r: 2 }
+  if mk(i).id >= 0 && r1 < r2 { return 1 }
+  return 0
+}
+fn s_unary(i: i64) -> i64 {
+  val k1: Key = Key { k: 2 }
+  return mk(i).id * 0 + -k1 + 3
+}
+fn s_mul(i: i64) -> i64 {
+  val k1: Key = Key { k: 2 }
+  return mk(i).id * 0 + k1 * k1 - 3
+}
+fn s_nullable(i: i64) -> i64 {
+  val k1: Key? = Key { k: 2 }
+  val k2: Key? = Key { k: 2 }
+  if mk(i).id >= 0 && k1 == k2 { return 1 }
+  return 0
+}
+fn s_enum(i: i64) -> i64 {
+  val b1: Box1 = Box1.Has { key: Key { k: 4 } }
+  val b2: Box1 = Box1.Has { key: Key { k: 4 } }
+  if mk(i).id >= 0 && b1 == b2 { return 1 }
+  return 0
+}
+fn same<T: Eq>(a: T, b: T, i: i64) -> i64 {
+  if mk(i).id >= 0 && a == b { return 1 }
+  return 0
+}
+fn s_assign_index(i: i64) -> i64 {
+  var b: Bag = Bag { a: 0 }
+  b[mk(i).id * 0 + 1] = mk(i).id * 0 + 1
+  return b.a - 1
+}
+fn s_compound(i: i64) -> i64 {
+  var c: Cell = Cell { v: 0 }
+  c += Cell { v: mk(i).id * 0 + 1 }
+  return c.v
+}
+fn main() -> void {
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 30 {
+    s = s + s_eq(i) + s_ne(i) + s_ord(i) + s_unary(i) + s_mul(i) + s_nullable(i) + s_enum(i)
+    s = s + same(Key { k: 1 }, Key { k: 1 }, i) + s_assign_index(i) + s_compound(i)
+    i = i + 1
+  }
+  assert(s == 300)
+}

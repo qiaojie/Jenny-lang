@@ -1,0 +1,46 @@
+// D404 留出：泛型方法 / 泛型自由函数里 var 局部 Vec<T> 在 for / while 循环体内早退 return；同作用域另有活局部
+struct W<T> { pub x: T }
+impl<T: TrivialCopy> W<T> {
+  pub fn rep(self, n: i64) -> Vec<T> {
+    var keep: Vec<T> = Vec.new()
+    keep.push(self.x)
+    var i: i64 = 0
+    while true {
+      var v: Vec<T> = Vec.new()
+      v.push(self.x)
+      if i >= n { return v }
+      i = i + 1
+    }
+    return keep
+  }
+}
+fn first_big<T: TrivialCopy>(xs: []T, n: isize) -> Vec<T> {
+  var other: Vec<T> = Vec.new()
+  for x in xs {
+    var v: Vec<T> = Vec.new()
+    v.push(x)
+    other.push(x)
+    if other.len() >= n { return v }
+  }
+  return other
+}
+fn mk_s(n: i64) -> String {
+  var keep: String = String.from_str("k")
+  var i: i64 = 0
+  while i < 10 {
+    var s: String = String.from_str("s")
+    s.push_str("t")
+    if i == n { return s }
+    i = i + 1
+  }
+  return keep
+}
+fn main() -> void {
+  val w: W<i64> = W<i64> { x: 9 }
+  val r: Vec<i64> = w.rep(3)
+  var base: Vec<i64> = Vec.new()
+  base.push(1); base.push(2); base.push(3)
+  val f: Vec<i64> = first_big(base.as_slice(), 2)
+  val s: String = mk_s(4)
+  assert(r.len() == 1 && r[0] == 9 && f[0] == 2 && s.len() == 2)
+}

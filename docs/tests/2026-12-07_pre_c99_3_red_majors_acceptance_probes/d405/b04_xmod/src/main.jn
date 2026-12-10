@@ -1,0 +1,17 @@
+// D405 留出：同名异源 m1.V / m2.V / 本地 V 各有 +（m2 走 .jni/.jn 配对，m3 经成员导入 {V} 用 m2.V 的算符），模块限定路径
+import pk.m1
+import pk.m2
+import pk.m3
+struct V { pub x: i64 }
+impl V {
+  @operator("+") pub fn add(self, o: V) -> V { return V { x: self.x - o.x } }
+}
+fn main() -> void {
+  val a: m1.V = m1.V { x: 3 } + m1.V { x: 4 }
+  val b: m2.V = m2.V { x: 3 } + m2.V { x: 4 }
+  val c: V = V { x: 3 } + V { x: 4 }
+  assert(a.x == 7 && b.x == 34 && c.x == -1)
+  assert(m1.V { x: 3 } != m1.V { x: 5 } && m2.V { x: 3 } == m2.V { x: 5 })
+  assert(b[2] == 36)
+  assert(m3.combo(3, 5) == 35 + 36 && m3.combo(3, 4) == 34)
+}

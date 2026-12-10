@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub error MyErr { Bad }
+```
+
+```jenny_test
+true => err(MyErr)
+```

@@ -1,0 +1,11 @@
+// R04：合法对照——泛型调用由实参定型后取字段 / 比较（含调用方同名形参 T 由实参转发）→ 零诊断并实跑（实跑）
+struct B<T> { v: i64, w: T? }
+fn mk<T>(own x: T?) -> B<T> { return B { v: 1, w: own x } }
+fn fv<T>(own a: T) -> i64 { return mk(own a).v }
+fn run() {
+  val p: i64? = 3
+  assert(mk(p).v == 1)
+  assert(mk(p).w == 3)
+  assert(fv(4) == 1)
+  assert(mk<i64>(null).w == null)
+}

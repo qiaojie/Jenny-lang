@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排（批次 `B-20261122-s2-wave1` 第 3 单，依赖第 2 单 [`T-20261123-s2-3-1a-arena-gate-typing`](./T-20261123-s2-3-1a-arena-gate-typing.md)）
-- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §4 Wave 1 `S2.3-1` 的后半（拆分理由见 1a 交接单“为什么拆成 1a / 1b”）
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §4 Wave 1 `S2.3-1` 的后半（拆分理由见 1a 交接单“为什么拆成 1a / 1b”）
 - **分支和起点：** 编排器从最新 `origin/develop`（含 1a 合入）自动创建 `orch/T-20261123-s2-3-1b-arena-brand-rules`
 - **工作位置：** 编排模式独立 worktree（不碰主工作区）
 - **规范变更级别：** 按现行规范补编译器检查（next/04 已是 S2.3-0 合入后的文字，本单不改语言规则）；若做下来发现规范缺口，登记后停下问

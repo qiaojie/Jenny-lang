@@ -1,0 +1,343 @@
+# P-41：用户级渐进形式化验证（规约扩展、SMT/Lean 双轨验证器与 `@refines` 等价证明）提案
+
+- **编号**：P-41
+- **状态**：📋 **`v1` 草案（2026-12-08），待独立评审与用户论证拍板**（按 `AGENTS.md` §3 铁律 3，拍板前不修改现行规范卷、文法真值源、编译器与语料）
+- **级别**：A 级语言变更（新增规约层上下文关键字与语法产生式、新增验证属性与诊断码、新增可选验证子命令 `jenny verify` 与独立验证管线 `compiler/src/fv/`；**不新增运行期存储域或运行期引用构造器**，不适用构造器四张微矩阵）
+- **优先级**：**P1（高保障业务/标准库正确性与 AI 多轮性能收敛底座，不阻塞 `v0.2` / `M0.2.3` 准出）**
+- **建议实施阶段**：`v0.3` 后期 ～ `v0.4`（按 MVP → V1 → V2 三步渐进落地；MVP 不依赖并发 `C01` 或 FFI `C02`，可在 `M0.2.3` 收官且 `library/std` 初成后独立启动）
+- **关联规范与设计文档**：
+  - 正式语言参考：[`R01` §1–§4](../reference/01_declarations_expressions_and_control_flow.md)、[`R03` §1.1](../reference/03_traits_and_generics.md)、[`R04` §5.3 & §6.5](../reference/04_errors_and_effects.md)、[`R05` §2.2](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R06` §8–§9](../reference/06_memory_model_and_axioms.md)、[`R08`](../reference/08_ownership_and_borrowing.md)、[`R09`](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)、[`R16`](../reference/16_attributes_registry.md)
+  - 同级工具链与调研依据：[`formal_pipeline_integration_design.md`](../../tools/formal_pipeline_integration_design.md)、[`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md)（§2.3 `safety` / §2.4 `perf` / §6 等价棘轮收敛闭环）、[`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../../research/static_dynamic_program_analysis_and_convergence_survey.md)
+
+---
+
+## 1. 背景、动机与基线实测
+
+### 1.1 为什么 Jenny 既需要、又极其适合提供用户级形式化验证？
+
+1. **现行契约体系的“半程停步”**：
+   - Jenny 现行规范已在 `.jni` 蓝图中内建了 `requires`、`ensures`、`invariant`、`old(expr)`、`result`（[`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证)）以及 Trait 前置逆变/后置协变检查（`E0507`/`E0508`，[`R03`](../reference/03_traits_and_generics.md)），并在 [`R04 §5.3`](../reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover) 内建了 `uncheck(seq...)` 围栏与朴素 `BoundsProver`；
+   - 然而，当前用户契约在编译期**仅做朴素区间求证、证不出不报错**，本质上仍依赖 Debug 期的运行期断言（`CONTRACT_VIOLATION`）与有限测试用例覆盖；对于循环不变量、停机性、整数防溢出、全称量词性质以及非单调下标计算（如二分查找中点 `lo + (hi - lo) / 2`），用户目前既无法在源码中表达，也无法在编译期获得数学级证明。
+2. **AI 编码时代的两大刚需**：
+   - **高保障业务与 `library/std` 底座**：金融、协议解析、密码学与基础容器需要超越“跑通几个单测”的零越界、零溢出、零违约保证；
+   - **Agent 多轮性能优化的语义兜底**：如 [`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md) 与 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) §6 所述，当 Coding Agent 对热点函数进行多轮激进重构（降域、快慢双轨、`uncheck` 免检）时，仅靠有限单测极易漏掉边角语义回归；若能由工具链提供 SMT 自动验证与面向首版参考实现 $P_0$ 的等价证明，即可打通“写对 → 棘轮求快”的零信任闭环。
+3. **Jenny 先天具备极低成本的验证底座**：
+   - 相比 C/C++（裸指针任意别名，需庞大分离逻辑堆模型）和 Rust（`&'a mut T` 存入结构体需 Prophecy 预言变量建模），Jenny 的**参数三态（只读 / `mut` / `own`）+ 显式独占切片 `mut []T` + 禁结构体存视图 + Effect 全量推导 + 无环模块 DAG（`E0502`）与 `.jni`/`.jn` 物理分离**，使纯同步子集的 `mut` 修改可以直接纯函数化为 `(in_state) -> (out_state, ret)`，大幅降低验证 IR（VIR）与验证条件生成（VCGen）的工程复杂度。
+
+### 1.2 当前 `develop` 基线（`996afaff`，2026-12-08）实测记录
+
+在当前主线分支上对 4 组探针运行 `node compiler/src/jenny.ts check`（UTF-8 无 BOM 独立单文件）实测结果如下：
+
+| 探针 | 代码形态摘要 | 现行 `jenny check` 实测结果 | 暴露的现状缺口 |
+| :---: | :--- | :--- | :--- |
+| **B1** | 二分查找中 `val mid: isize = lo + (hi - lo) / 2` 后接语句块 `uncheck(haystack) { v = haystack[mid] }` | 退出码 `1`，报 1 条 **`E0711_UNPROVEN_BOUNDS_CONTAINMENT`** | 朴素 `BoundsProver` 仅支持简单线性偏移与正步长单调递增，无法对二分缩放区间与除法中点证出 `0 <= mid < haystack.len()` |
+| **B2** | `while i < n` 后换行接 `invariant 0 <= i && i <= n` | 退出码 `1`，报 5 条 **`E0105_JN_PARSE_ERROR`**（`while i < n` 尾触发 ASI 补 `;`，期望 `{`） | `invariant` 仅限 `struct` 体内；循环无 `invariant` / `decreases` 产生式，且 `R14 §1.4` ASI 续行集未含 `invariant` / `decreases` |
+| **B3** | 函数声明前标注 `@verify` | 退出码 `1`，报 1 条 **`E0112_UNKNOWN_ATTRIBUTE`**（未在 `R16` 登记） | 缺少声明级验证入口与显式信任边界属性 |
+| **B4** | `bad_abs(x: i64)` 写 `requires x >= 0` / `ensures result >= x`，函数体内藏 `if x == 100 { return 0 }` | 退出码 **`0`（零诊断通过）** | 用户契约仅作运行期断言织入；若单测未覆盖 `x == 100`，明显违约静默逃过编译 |
+
+---
+
+## 2. A/B/C 三角取舍
+
+严格遵循 [`AGENTS.md`](../../../../AGENTS.md) §4 与 [`design_principles.md`](../../../rules/design_principles.md) 的三层取舍：
+
+1. **A（编码心智负担）**：**日常零新增负担，高保障按需 Opt-in**。
+   - 未标注 `@verify` 的普通模块与函数**完全不受本提案影响**，不强制书写循环不变量、停机度量或量词；日常 `jenny check` 保持纯静态毫秒级、**零 SMT / Lean 外部依赖**；
+   - 新增规约关键字全部采用**上下文关键字**（0 个新全局保留字，不破坏现有 49 保留字集合与用户变量/字段命名），规约与证明辅助代码严格在编译期擦除；
+   - 通过 `@refines(ref_fn)` 允许用户以一眼看懂的朴素实现 $P_0$ 作为可执行参考锚点，大幅缓解“手写全称量词业务规约难”的心智负担；失败时由反例解码器自动输出合法 Jenny 构造表达式（可一键转 `jenny_test`），同时方便人类与 Coding Agent 迭代修补。
+2. **B（L0 形式化安全与验证健全性）**：**单调增强，严守 L0 零退化与验证健全性（Soundness）**。
+   - L0 内存模型公理 `A1`–`A16` 保持 100% 不变；所有新增验证原语均在 L0 静态借用与视图检查**之后**运行，绝不放宽任何现有安全门禁；
+   - 验证器本身坚持 **Soundness 优先**：遇到不在当前可证子集内的语言特性（如裸 FFI、`gc` 环、未验证外部调用），**绝不静默假定为真**，必须显式拒绝或要求通过 `@trusted` 登记进 TCB 审计账本；
+   - `uncheck` 围栏在接入 SMT 增强证明时仍严守 `E0711` 铁律（证明失败即拒绝编译，绝不静默回退运行期检查）。
+3. **C（实现期零成本）**：**所有规约与幽灵代码 100% 零运行期开销，并反哺热路径消检（收益为目标值，待实测）**。
+   - `spec fn`、`ghost` 变量、`proof` 块、循环 `invariant`、`decreases` 与量词在进入代码生成（`jrt` / C99）前彻底擦除，生成零字节生产代码；
+   - 经 `jenny verify` 证毕的算术防溢出、除零与数组边界（含 `binary_search` 这类非单调中点 `uncheck`），可安全消除内层热循环运行期检查分支（具体提速与体积收益归 L2 **目标值（待实测）**）。
+
+---
+
+## 3. 语言表面扩展规范（Opt-in 零污染设计）
+
+### 3.1 新增属性（拟登记于 `R16`）
+
+所有验证控制均通过 `R16` 标准属性语法承载，状态初始为 `vnext`（受 `E0109` 门禁，按阶段逐步转 `现行`）：
+
+| 属性 | 类别 | 附着位置 | 参数形态 | 语义摘要 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`@verify`** | 声明 | `FnDecl`、`StructDecl`、`TraitDecl` | 无参数，或单字符串档位（`"panic_free"` / `"contracts"` / `"full"`，缺省 `"contracts"`） | 标记该声明纳入 `jenny verify` 形式化验证集合；`StructDecl` 标注时要求对其全部构造函数与 `pub` 方法静态证毕 `invariant`；`TraitDecl` 标注时要求其方法契约按静态蕴含严格核验 |
+| **`@trusted`** | 实现 | `FnDecl`、`Stmt` | 一个非空字符串字面量（必填理由，同 `@safe` 规则，空串报 `E0112`） | 显式划定验证可信基（TCB）边界：跳过目标函数体或单条语句的静态证明，直接信任其 `.jni` 契约或外围假设，并强制记入 `jenny query --lens safety` 与 `jenny verify --tcb-report` 担保账本 |
+| **`@refines`** | 实现 | `FnDecl` | 一个模块内可见的函数路径（如 `@refines(find_linear_p0)`） | 声明当前函数在自身 `requires` 满足时，与目标参考函数具有完全一致的可观测返回结果与 `mut` 实参终态（用于免手写复杂业务 `ensures` 的等价性验证与多轮性能收敛） |
+
+> **声明 vs 实现属性配对规则（对齐 `R16 §3` 第 6 条）**：`@verify` 属于对外承诺的**声明属性**，写在 `.jni` 中、`.jn` 可省略沿用；`@trusted` 与 `@refines` 属于实现策略的**实现属性**，只允许写在 `.jn` 实现侧（误写于 `.jni` 报 `E0112`）。
+
+### 3.2 循环不变量、停机度量与失败路径后置条件
+
+1. **复用保留字 `invariant` 与新增上下文关键字 `decreases`**：
+   - `while` 与 `for` 循环头在条件/源表达式与块起始 `{` 之间，允许附着零条或多条 `invariant <SpecExpr>` 子句及至多一条 `decreases <ExprList>` 子句；
+   - 递归函数签名（`requires` / `ensures` 之后、`{` 之前）同样允许附着 `decreases <ExprList>` 子句，用于按字典序良基度量证明全停机（Total Correctness）；
+   - **`decreases` 良基性规则**：度量表达式须为整型（要求静态证明每轮/每次递归非负且严格递减）或由整型组成的有限元组（按字典序严格递减且各分量非负）。
+2. **失败路径后置条件（上下文关键字 `ensures_err`）**：
+   - 仅允许出现在返回类型为 `T ! E` / `T ! (E | AnyError)` / `T!` 的函数契约位（与 `requires` / `ensures` 并列，否则报类型诊断）；
+   - 语义：当函数以错误通道（`raise` 或 `?` 传播）返回时必须成立的约束；子句内可用 `err` 绑定错误值与 `old(expr)` 比较入前状态（如表达强异常安全：`ensures_err self.len() == old(self.len())`）。
+3. **ASI 续行规则同步（`R14 §1.4` 第 3 条）**：
+   - 将 `invariant`、`decreases`、`ensures_err` 纳入换行续行触发首词集合（与现有 `mask`、`requires`、`ensures`、`else` 同级），确保多行循环契约与函数契约不断句；
+   - 条件位抑制构造表达式规则（`R14 §1.4.1` 第 2 条）自然覆盖 `decreases` 与 `ensures_err` 子句。
+
+### 3.3 规约世界原语（零新全局保留字，避开 `E0110`）
+
+全部新语法词项均设计为**上下文关键字**，不增加 `R14 §1.2` 的 49 个全局保留字：
+
+1. **纯规约函数（`spec fn`）**：
+   - 语法：`[pub|pkg] spec fn <Ident>[<GenericParams>](<Params>) -> <Type> { <SpecExpr> }`（`spec` 仅在顶层或 `impl`/`trait` 成员声明处紧跟 `fn` 时生效）；
+   - 约束：纯只读（禁止 `mut`/`own` 参数）、`EffectSummary == ∅`（零副作用、零 I/O、零 `Unsafe`）、必停机（递归须带 `decreases`）、**禁止被常规生产代码调用**（违者报诊断，只能在契约、`spec fn`、`ghost` 或 `proof` 上下文中调用）；
+   - 编译期完全擦除，不进入运行时代码生成。
+2. **量词与逻辑蕴含（仅限规约表达式 `SpecExpr`）**：
+   - **严格避开禁用符号 `::`（`E0110`）**：全称与存在量词统一采用 `=>` 分隔绑定变量与谓词体，复用现有箭头记号：
+     - `forall (<BinderList>) => <SpecExpr>`（单变量简写允许 `forall i: isize => <SpecExpr>` 或区间语法糖 `forall i in a..b => <SpecExpr>`）
+     - `exists (<BinderList>) => <SpecExpr>`（同上）
+   - **逻辑蕴含运算符 `==>`**：仅在 `SpecExpr` 上下文合法，优先级低于 `||`（`R14 §1.5` 拟扩展为第 12 级，右结合：`A ==> B ==> C` 等价于 `A ==> (B ==> C)`），词法上为独立三字符算符，与 `==`、`=>` 无歧义。
+3. **幽灵代码与证明辅助块（`ghost` / `proof` / `assume`）**：
+   - **`ghost val` / `ghost var`**：声明仅在验证期存在的幽灵绑定，可持有抽象数学类型（无界数学整数 `int`、数学序列 `Seq<T>`、`Set<T>`、`Map<K, V>`，见待裁定项 `P41-Q3`），严禁流入任何非幽灵控制流条件或非幽灵变量写操作（无信息流泄漏，保证擦除后生产程序语义 100% 不变）；
+   - **`proof { ... }` 块**：仅在验证期求值的语句块，用于书写中间 `assert` 引理、调用归纳引理函数或更新 `ghost var`；生产构建整块擦除；
+   - **`assume(<SpecExpr>)`**：仅允许出现在 `@trusted("理由")` 覆盖的 `proof` 块内，用于引入求解器无法自动推导的外部公理，并强制记入 TCB 审计账本。
+4. **`old(expr)` 在验证模式下的逻辑快照扩展**：
+   - 现行 [`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 为保障运行期断言可执行，限制 `old(expr)` 仅支持 `TrivialCopy` / `SharedValue`；
+   - 在编译期验证上下文中，对于具有确定数学值模型的独占类型（如 `mut []T`、`Vec<T>`、纯值 `struct`），允许在纯规约表达式内对逻辑投影取入前值（如 `old(s.view())` 或 `old(s[i])`），由 VIR 直接绑定至函数入口状态 `s_in`，零运行期拷贝成本。
+
+### 3.4 可证子集边界与 TCB 隔离规则
+
+遵循“Soundness 优先，渐进扩面”纪律，验证器将全语言划分为三个清晰层次：
+
+| 层次 | 包含的语言特性 | 验证器处置规则 |
+| :--- | :--- | :--- |
+| **Tier V-Core（首批全自动可证子集）** | 定宽/平台标量算术与位运算、`bool`/`char`、`struct`/`enum`/`T?`/元组、`if`/`match`/`guard`/`while`/`for`、三层错误通道 `T ! E`、`[]T`/`mut []T`/`[N]T`/`Vec<T>`/`String`/`str`/`heap T`、参数三态（只读/`mut`/`own`）、单态化泛型与纯函数调用 | 100% 翻译为精确 VIR 与数学值模型，自动验证无溢出、无除零、无越界、契约与停机性 |
+| **Tier V-Axiom（公理化抽象建模层，后续扩展）** | `SlotBuf<T>`、`InlineBuf<T, N>`、`BumpArena`/`arena T`、`handle(own)`/`handle`、`f32`/`f64` 浮点运算 | 首期按内建 `.jni` 契约 + 抽象状态公理建模；`f32`/`f64` 默认按未解释函数或 IEEE-754 选开档（`P41-Q4`） |
+| **Tier V-External（信任边界外）** | `raw T`、C FFI、`mask [Unsafe]`、循环强引用 `gc T`、并发纤程 `async`/`shared`、外部 I/O 副作用函数、以及未标 `@verify` 的函数体 | **禁止静默放行**：`@verify` 函数调用此类目标时，仅按其 `.jni` 契约引入假设，并在 `--tcb-report` 中明确列出依赖的未验证假设清单；若目标在 `@verify` 函数体内直接使用不在可证子集内的构造（如 `raw T`），必须经 `@trusted("理由")` 显式圈定，否则报不支持验证诊断 |
+
+### 3.5 规范合规端到端示例（对比传统规约验证与 `@refines` 等价验证）
+
+#### 示例 A：二分查找（`.jni` 蓝图契约 + `.jn` 循环不变量与 `uncheck` 免检）
+
+````markdown
+```jenny_decl
+module search
+
+spec fn is_sorted(s: []i64) -> bool {
+    forall i: isize, j: isize => (0 <= i && i <= j && j < s.len()) ==> s[i] <= s[j]
+}
+
+@verify("full")
+pub fn binary_search(haystack: []i64, target: i64) -> isize?
+    requires is_sorted(haystack)
+    ensures match result {
+        some(idx) => 0 <= idx && idx < haystack.len() && haystack[idx] == target,
+        null      => forall k in 0..haystack.len() => haystack[k] != target
+    }
+```
+````
+
+```jenny
+module search
+
+pub fn binary_search(haystack: []i64, target: i64) -> isize? {
+    var lo: isize = 0
+    var hi: isize = haystack.len()
+
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= haystack.len()
+        invariant forall k in 0..lo => haystack[k] < target
+        invariant forall k in hi..haystack.len() => haystack[k] > target
+        decreases hi - lo
+    {
+        val mid: isize = lo + (hi - lo) / 2
+        var v: i64 = 0
+        uncheck(haystack) {
+            v = haystack[mid]
+        }
+        if v == target {
+            return mid
+        } else if v < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return null
+}
+```
+
+> 注：`uncheck(haystack) { v = haystack[mid] }` 严格遵守现行 [`R04 §5.3`](../reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover) 语句块语法；`some(idx)` 严格遵守现行 [`R02 §6`](../reference/02_type_system.md) 可空模式语法；量词用 `=>` 避开禁用符号 `::`（`E0110`）。
+
+#### 示例 B：免手写全量业务规约的 `@refines(P0)` 等价验证（对接多轮性能收敛）
+
+```jenny
+module codec_fast
+
+// Round 0：简洁直观的参考实现 P0（易人工审查）
+fn count_ascii_p0(buf: []u8) -> isize {
+    var cnt: isize = 0
+    var i: isize = 0
+    while i < buf.len() {
+        if buf[i] < 0x80u8 {
+            cnt = cnt + 1
+        }
+        i = i + 1
+    }
+    return cnt
+}
+
+// Round k：激进优化实现，声明与 P0 观察等价（支持快路径 + Fallback 回退 P0）
+@verify
+@refines(count_ascii_p0)
+pub fn count_ascii_fast(buf: []u8) -> isize {
+    // 快路径处理对齐块并经 uncheck 消检，剩余尾部直接调用 count_ascii_p0(buf[tail..len]) 兜底
+    ...
+}
+```
+
+---
+
+## 4. 验证器架构与形式化推演（`compiler/src/fv/`）
+
+### 4.1 端到端管线与分层边界
+
+```mermaid
+flowchart LR
+    Src[".jni + .jn"] --> Base["现行前端与 L0 检查\nfrontend → sema → verify → core"]
+    Base --> VIR["1. VIR 构造器\n(fv/vir_lower.ts)\nmut 纯函数化 / 显式失败边 / 调用摘要化"]
+    VIR --> Cut["2. 循环消解\n(fv/loop_cut.ts)\nBase / Havoc / Inductive+Decreases / Exit"]
+    Cut --> VC["3. 被动化 SSA & VCGen\n(fv/vcgen.ts)\n线性规模公式 + GoalId→Span 映射"]
+    VC --> Cache{"4. 函数级缓存\n.jenny-cache/fv/"}
+    Cache -- "未命中" --> SMT["5a. 自动轨：SMT-LIB2\n(fv/smt_emit.ts + z3/cvc5 子进程)"]
+    VC -. "非线性 / 复杂归纳 / 高保障" .-> Lean["5b. 高保障轨：Lean 4 导出\n(fv/lean_emit.ts → formal/)"]
+    SMT -- "unsat" --> Pass["✅ 证毕（回写缓存）"]
+    SMT -- "sat + model" --> CE["6. 反例解码器 (fv/counterexample.ts)\n还原 Jenny 值 + 一键生成 jenny_test"]
+```
+
+- **严格遵守 `E43` 模块依赖方向与 `E37` 无全局状态铁律**：`compiler/src/fv/` 单向只读依赖 `core/`、`sema/`、`verify/` 与 `cache/`；现有 `frontend/`、`sema/`、`verify/`、`backend/` 与 `runtime/` 不反向依赖 `fv/`（唯一可选扩展点为 `jenny verify` 驱动 `BoundsProver` 增强模式，见 `P41-Q5`）。
+
+### 4.2 VIR 纯函数化与数学值模型推演
+
+1. **`mut` 形参状态传递（Functionalization）**：
+   - 由 [`R08`](../reference/08_ownership_and_borrowing.md) 与 [`R09`](../reference/09_views_and_origin.md) 静态保证：进入函数时，所有 `mut` 形参及 `mut []T` 切片彼此内存不相交，且不与任何只读形参或只读视图共享可写位置；同时结构体与枚举字段不能存储任何借用视图（`IsView` 封锁）。
+   - 因此，对于任意 Tier V-Core 函数 $f(r_1, \dots, r_p,\; \text{mut } m_1, \dots, \text{mut } m_q) \to R$，VIR 将其等价重写为无副作用纯关系：
+     $$(r_1, \dots, r_p, m_1^{\text{in}}, \dots, m_q^{\text{in}}) \;\mapsto\; (m_1^{\text{out}}, \dots, m_q^{\text{out}}, \text{outcome})$$
+     其中 $\text{outcome} \in \{ \text{Ok}(v), \text{Err}(e), \text{Fault}(k) \}$。
+   - **关键收益**：彻底免除通用堆指针别名建模与 Rust 式 Prophecy 预言变量，单个函数的验证条件复杂度仅取决于自身控制流与逻辑切片长度。
+2. **序列与聚合体值模型**：
+   - `[]T` / `mut []T` / `Vec<T>` / `[N]T` 统一映射为 SMT 数学序列理论（`(len: Int, elems: Array Int T)`）；元素读取 `s[i]` 生成 `assert(0 <= i && i < len(s))` 后取 `(select elems i)`；`mut []T` 原地写 `s[i] = v` 生成 `elems' = (store elems i v)` 且 `len' = len`。
+   - `struct` / `enum` / `T?` / `T ! E` 映射为 SMT-LIB2 代数数据类型（`declare-datatypes`），天然支持穷尽 `match` 与字段更新。
+3. **模块化调用摘要**：
+   - 在验证函数 $f$ 时，对内部调用 $g(\vec{a})$ 绝不内联展开 $g$ 的函数体，而是：
+     1. 发射前置验证目标 `assert(g.requires(a))`；
+     2. 若 $g$ 为纯 `spec fn` 或 `@verify` 递归基例，按其公理定义展开一层（受 Fuel 控制防无限展开，默认 `fuel = 1`）；
+     3. 否则对返回结果及 `g` 的 `mut` 实参赋予新符号变量，并注入 `assume(g.ensures(...))`（若 $g$ 返回 `T ! E`，分别对正常分支注入 `ensures`、错误分支注入 `ensures_err`）。
+
+### 4.3 循环消解与被动化 SSA 线性 VCGen
+
+1. **四步循环剪切（Loop Cutting）**：
+   - 对每个带 `invariant I` 与 `decreases D` 的循环，先静态收集循环体写入变量集 $W = \text{Modifies}(\text{body})$：
+     - **① 归纳基例**：入口处发射 `assert(I)`；
+     - **② Havoc**：对 $W$ 中所有变量重新分配全新符号变量，注入 `assume(I)`；
+     - **③ 归纳步与停机性**：进入循环条件为真分支，记录 `d0 = D` 并检查 `assert(d0 >= 0)`；执行循环体；末尾发射 `assert(I)` 与 `assert(0 <= D && D < d0)`，随后 `assume(false)` 终止该路径；
+     - **④ 循环出口**：在循环条件为假分支上仅保留 `assume(I && !cond)`，继续验证后续语句与函数 `ensures`。
+   - 对未写 `decreases` 的循环：在 `"panic_free"` / `"contracts"` 档位下仅证部分正确性（跳过停机目标），在 `"full"` 档位下强制要求 `decreases` 并证全停机。
+2. **被动化 SSA（Passification）与逐目标归因**：
+   - 在无环 CFG 上执行线性 SSA 转换（避免朴素最弱前置条件 WP 在连续分支下产生指数级公式膨胀），并为每条隐式/显式 `assert` 分配唯一 `GoalId`（关联源码 `Span`、故障/契约类别与人类可读提示）；
+   - 按目标拆分查询（或利用 SMT `push`/`pop` 增量栈共享公共前导公理），确保任意失败都能精确指向具体行号与失败子句（区分“循环基例失败”“循环归纳步失败”“停机度量未递减”“加法溢出”“后置条件不成立”）。
+
+### 4.4 双轨后端：SMT 自动轨 + Lean 4 高保障轨
+
+1. **自动轨（SMT-LIB2 → Z3 / cvc5）**：
+   - **数值分层编码**：默认采用线性整数算术 `Int` + 显式范围约束 `[T.MIN, T.MAX]`（求解速度高且便于处理下标/长度代数）；当表达式或函数含位运算（`&` / `|` / `^` / `~` / `<<` / `>>`）时，自动对相关子图切换为精确位向量理论 `BitVec`（`QF_BV` / `ABV`）；
+   - **量词 Trigger 推导**：对 `forall` / `exists` 自动从体内的数组读取 `select(s, k)` 或 `spec fn` 调用提取 E-matching `:pattern`，若无法安全提取则报结构化警告提示用户补充锚点，防止 SMT 无控实例化超时；
+   - **反例还原**：查询 $\neg \text{VC}$ 返回 `sat` 时，调用 `(get-model)`，经由 SSA 变量反向表解码出原始参数、切片元素与循环状态，支持 `--emit-test` 一键输出合法的 `.jni` `jenny_test` 回归用例。
+2. **高保障轨（VIR → Lean 4 导出）与 `@refines(P0)` 等价验证**：
+   - **`@refines(P0)`**：先尝试在 SMT 轨中将 $P_0$ 与 $P_k$ 编码为同上下文双纯函数，直接求解 `requires(x) ==> f0(x) == fk(x)`（对快慢双轨且冷路径回退调用 $P_0$ 的结构，SMT 可自动消去回退分支）；
+   - **Lean 4 导出**：当 SMT 对非线性大数算术、复杂结构归纳或密码学算子返回 `unknown` / timeout 时，通过 `jenny verify --emit-lean` 将同一份 VIR 导出为 Lean 4 函数定义与预先固定的顶层定理骨架（对接 [`formal_pipeline_integration_design.md`](../../tools/formal_pipeline_integration_design.md) 的 `X1`–`X5` 零 `sorry` / 零自定义 `axiom` 审计门禁），由人类或 Coding Agent 补齐证明并交 Lean 内核从零校验。
+
+### 4.5 增量证明缓存与验证器自身 Soundness 变异门禁
+
+1. **无 Span 函数级缓存（`.jenny-cache/fv/`）**：缓存键为 `hash(FV_VER, solver_ver, verify_level, normalized_vir_no_span, [callee_contract_hashes])`，与 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) §4.2 的无 Span Early Cutoff 同构，保证改注释或改无关函数零重跑 SMT。
+2. **验证器自身反例变异守卫（Mutation Soundness Gate）**：在 `regress.ts` 中为验证器建立专属正反例矩阵，每支持一类检查（溢出、除零、越界、基例、归纳步、停机、异常后置、等价），都必须配套“故意注入 1 处缺陷的负例”，强制断言验证器返回 `sat` 反例而绝不误判 `unsat`。
+
+### 4.6 对 L0 内存模型公理（`A1`–`A16`）的零破坏推演
+
+1. **擦除透明性**：`spec fn`、`ghost`、`proof`、`invariant`、`decreases`、`ensures_err` 与量词均在 `backend/lower/` 之前完全剥离，且类型系统禁止非幽灵表达式读取幽灵绑定、禁止 `spec fn` 触发任何写操作或 `DropEff`，因此**对所有现行运行期语义、析构顺序（`A13`）、借用状态机（`σ` 五态）与视图溯源（`A1`–`A7`）零改变**；
+2. **安全门禁单向只增不减**：`jenny verify` 不豁免任何现有编译错误；即使在 `uncheck` 中启用 SMT 增强证明，仍维持“围栏内序列结构冻结（`E0202`）”与“未证毕报 `E0711` 不回退”两项铁律。
+
+---
+
+## 5. 正反例对照表（现状实测 vs 落地后）
+
+> 现状列中 B1–B4 已在 `develop @ 996afaff` 上经 `node compiler/src/jenny.ts check` 实测；其余为依据现行 `R04`/`R05`/`R14`/`R16` 规范推导的基线行为，进入独立评审时需全量实测复核。
+
+| # | 用例形态 | 现状（`jenny check` / `jrt`） | 落地后（`jenny check` / `jenny verify` / `jrt`） |
+| :-: | :--- | :--- | :--- |
+| **P1** | 二分查找含循环 `invariant` + `decreases hi - lo` + `mid = lo + (hi - lo) / 2` + `uncheck(haystack) { v = haystack[mid] }` | `check` 报 `E0105`（B2）与 `E0711`（B1） | `check` 零诊断（或按 `P41-Q5` 交 `verify` 放行 `uncheck`）；`verify` 返回 `unsat` 全项证毕；`jrt`/C99 零边界检查分支运行 |
+| **N1** | 二分查找误写 `val mid: isize = (lo + hi) / 2` | `check` 对普通受检下标零诊断；`jrt` 仅在超大长度实跑时才暴露溢出 | `verify` 毫秒级返回 `sat`，精准报整数溢出诊断并给出反例 `lo = 4611686018427387904, hi = 4611686018427387905` |
+| **N2** | 二分查找误写 `lo = mid`（漏 `+ 1`）导致死循环 | `check` 零诊断；`jrt` 跑边界输入时挂死 | `verify` 报停机度量 `decreases hi - lo` 未严格递减，给出反例 `haystack = [0], target = 1` |
+| **N3** | `bad_abs` 含 `requires x >= 0` / `ensures result >= x` 与 `if x == 100 { return 0 }`（探针 B4） | `check` **零诊断通过**（B4 实测）；`jrt` 仅在测试恰好传入 `100` 时触发 `CONTRACT_VIOLATION` | `check` 仍零诊断（零 SMT 负担）；`verify` 报 `ensures` 违例并吐出反例 `x = 100`，支持 `--emit-test` 一键落入 `jenny_test` |
+| **P2** | `mut Vec<i64>` 方法写 `ensures_err self.len() == old(self.len())` 且出错路径无提前修改 | `check` 报 `E0105`（无 `ensures_err` 语法） | `check` 通过；`verify` 经 `mut` 纯函数化证明错误返回路径保持强异常安全 |
+| **N4** | `spec fn` 内部试图调用 `IO` 函数或声明 `mut` 参数 | `check` 报 `E0105`（无 `spec fn` 语法） | `check` 静态报错拒绝（规约函数必须零副作用且全只读） |
+| **N5** | 生产代码非 `ghost` 分支试图读取 `ghost var` 的值 | `check` 报 `E0105` | `check` 静态报错拒绝（禁止幽灵信息流泄漏至生产代码） |
+| **N6** | `@verify` 函数体内直接出现 `raw T` 裸指针操作且未标 `@trusted` | `check` 报 `E0112`（B3，`@verify` 未登记） | `verify` 明确报“不在可证子集内，需显式 `@trusted("理由")` 圈定”，绝不静默假定安全 |
+| **P3** | `@verify @refines(p0)` 快路径 + 旁路 `guard` 回退调用 `p0` | `check` 报 `E0112` | `verify` 自动消解回退分支并证明快路径与 `p0` 返回值 100% 观察等价 |
+| **N7** | `@verify @refines(p0)` 快路径在某边界字符上多算 1 | `check` 报 `E0112` | `verify` 报等价性证伪并输出令 `fast(x) != p0(x)` 的具体最小反例输入 `x` |
+
+---
+
+## 6. 落地触点清单
+
+| 维度 | 具体受影响文件 / 模块 | 变更内容摘要 |
+| :--- | :--- | :--- |
+| **语言规范卷** | [`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../reference/03_traits_and_generics.md)、[`R04`](../reference/04_errors_and_effects.md)、[`R05`](../reference/05_modules_blueprints_and_stdlib_surface.md) 及拟建专章（或 `candidate/03_formal_verification.md`） | 写入循环 `invariant`/`decreases`、`ensures_err`、`spec fn`、量词、`ghost`/`proof`、`@verify`/`@trusted`/`@refines`、可证子集及 `uncheck` 联动规则 |
+| **文法真值源与生成物** | [`R14`](../reference/14_grammar_reference.md) §1.2、§1.4、§1.5、附录 A → `grammar-sync` 生成物三件套 | 新增上下文关键字清单、ASI 续行补充 `invariant`/`decreases`/`ensures_err`、新增 `SpecExpr` / `LoopContract` / `SpecFnDecl` / `GhostStmt` / `ProofBlock` / `==>` 产生式 |
+| **属性真值源与生成物** | [`R16`](../reference/16_attributes_registry.md) → `attr-sync` (`attributes/registry.gen.ts`) | 登记 `@verify`、`@trusted`、`@refines`（初始状态 `vnext`） |
+| **诊断真值源与生成物** | [`R15`](../reference/15_diagnostics_registry.md) → `diag-sync` (`diagnostics/registry.gen.ts`) | 登记验证语法/纯度/幽灵隔离静态错误码与 `jenny verify` 验证失败/超时/反例诊断码（码段见 `P41-Q6`） |
+| **编译器前端与核心** | `compiler/src/frontend/{lexer,parser,surface_ast,ast_printer}.ts`、`compiler/src/core/{ast,lower}.ts`、`compiler/src/sema/`、`compiler/src/verify/` | 解析与打印新规约语法；`spec`/`ghost`/`proof` 类型与纯度/非泄漏检查；降级前完整擦除确保 `backend/js` 与 `backend/c99` 零感知 |
+| **独立验证管线（新增）** | `compiler/src/fv/{vir,vir_lower,loop_cut,vcgen,smt_emit,solver_proc,counterexample,lean_emit,cache}.ts` | 实现 VIR、四步循环消解、SSA 被动化、SMT-LIB2 编码与 `z3`/`cvc5` 子进程通信、反例解码、函数级缓存与 Lean 4 导出器 |
+| **CLI 与审计联动** | `compiler/src/jenny.ts`、`compiler/src/query/`（规划中）、`tools/formal_check.ts` | 新增 `jenny verify <target> [--level=...] [--solver=z3|cvc5] [--emit-test] [--emit-lean] [--tcb-report] [--json]`；对接 `safety` TCB 账本与 `formal/` |
+| **语料与门禁** | `compiler/tests/spec_corpus/`、`compiler/tests/fv/`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md` | 新增规约语法往返/正反例语料与验证器自身 Soundness 变异反例测试套件 |
+
+---
+
+## 7. 分阶段实施拆分（MVP → V1 → V2）
+
+严格防止一次性过度工程化，拆为三个独立可验收的递进阶段：
+
+| 阶段 | 范围与交付物 | 依赖前置 | 阶段验收标尺 |
+| :--- | :--- | :--- | :--- |
+| **Phase 1：MVP**<br>*(零溢出/越界与核心契约 SMT 闭环)* | • 上下文语法：循环 `invariant` + `decreases`、`@verify`、`@trusted`<br>• `compiler/src/fv/` 核心链：`Tier V-Core` 纯标量 + `[]T` + `mut []T` → VIR → Loop Cut → SSA → SMT-LIB2 → `z3`<br>• `jenny verify` CLI（`--level=panic_free\|contracts`、`--json`、基本反例文本还原） | `M0.2.3` 收官（与 `C99` 零冲突） | 能对完整 `binary_search`（含非单调中点 `lo + (hi - lo) / 2`）证毕零溢出/零越界/停机；对 N1/N2/N3 变异反例 100% 检出精确 `sat` 模型 |
+| **Phase 2：V1**<br>*(面向 `library/std` 的完整功能验证与 AI 闭环)* | • 补齐 `spec fn`、`forall`/`exists`（自动 Trigger）、`==>`、`ghost`/`proof`/`assume`、`ensures_err` 与容器逻辑投影<br>• 上线 `.jenny-cache/fv/` 函数级缓存、反例一键生成 `jenny_test`（`--emit-test`）与 `--tcb-report`（对接 `compiler_query_and_audit_design.md` `safety`）<br>• 支持 `z3` / `cvc5` 双求解器切换 | Phase 1 验收 + `library/std` Wave 1A/1B 初成 | 对 `library/std` 选定核心纯模块（如 `std.slice` 搜索/分区、`std.math` 饱和算术、`std.codec` 边界校验）跑通功能契约证毕 + 缓存零漂移 + 变异反例 100% 拦下 |
+| **Phase 3：V2**<br>*(高保障 Lean 4 导出与 `@refines` 等价收敛闭环)* | • 落地 `@refines(ref_fn)` 等价性验证（SMT 快慢双轨自动消解 + 不等价反例）<br>• 落地 `fv/lean_emit.ts`（VIR → Lean 4 导出器），接入 `formal_check.ts` 零 `sorry` 核验<br>• 与 `compiler_query_and_audit_design.md` §6 的多轮等价棘轮收敛流程合流 | Phase 2 验收 + `compiler_query_and_audit_design.md` Phase C | 至少 2 个 `std` 极热算子跑通“$P_0 \to P_k$ `@refines` 证毕 + C99 实测提速”端到端闭环（具体加速比待实测） |
+
+---
+
+## 8. 回测反查（对照 [`regression_catalog.md`](../tests/regression_catalog.md) §2）
+
+落地本提案时，按改动规范位置反查须联动回归以下公理与套件：
+
+| 触及规范位置 | 关联公理 | 必跑回归与核验项 |
+| :--- | :--- | :--- |
+| `R14` 文法 / 关键字 / ASI / 优先级 | 前端解析与往返恒等 | `E1`（`grammar-check`）、`E5`（文法自检）、`E6`（词法与 ASI）、`E8`（解析与往返打印，验证新上下文关键字不误伤普通标识符） |
+| `R15` / `R16` 诊断与属性注册表 | 真值源一致性 | `E2`（`diag-check`）、`E3`（`attr-check`）、`E11`（诊断计数快照）、`E15`（`spec_audit` 零债门禁） |
+| `R04 §5.3`（`uncheck` 围栏与 `BoundsProver`） | `A8` | `E14`（35 号 K0 公理语料）、`E16`（`E0711` / `E0202` 语料，严防增强证明时误放行越界或结构修改） |
+| `R05 §2.2`（契约与 `.jni`/`.jn` 配对）与 `R03`（Trait 契约继承） | 契约一致与运行期兜底 | `E9`（语义）、`E16`（`E0114`/`E0507`/`E0508`）、`E20`（`jrt` 参考执行，确保擦除后常规运行与 Debug 契约断言 100% 零退化） |
+| `compiler/src/fv/` 与 `formal/` 边界 | `E37` / `E42` / `E43` | `E37`（无模块级可变状态守卫）、`E43`（导入方向守卫，严防 `fv/` 污染 `backend/lower/` 与 `runtime/`）、`E42` + `formal_check.ts`（Phase 3 接入 Lean 4 导出时） |
+
+---
+
+## 9. 待裁定项清单（`P41-Q1`～`P41-Q8`）
+
+进入正式独立评审与拍板前，需对以下 8 项核心设计决策作出裁定：
+
+| 编号 | 待裁定议题 | 备选方案与推荐建议 |
+| :-: | :--- | :--- |
+| **`P41-Q1`** | **量词语法定型（严守 `E0110` 禁 `::` 铁律）** | **(A) 推荐**：采用 `forall i: isize => <expr>` / `forall (i: isize, j: isize) => <expr>` 及区间语法糖 `forall i in a..b => <expr>`，与 `match` 臂箭头一致，0 词法冲突；<br>**(B)** 采用类函数闭包写法 `forall(i: isize) { <expr> }`（易与块表达式及条件位 `{` 消歧冲突）。 |
+| **`P41-Q2`** | **逻辑蕴含运算符记号与优先级** | **(A) 推荐**：引入三字符规约专用算符 `==>`（仅在 `SpecExpr` 合法，第 12 级右结合，低于 `\|\|`），业界（Dafny / Verus / Why3 / Boogie）辨识度最高且与 `=>` / `==` 无歧义；<br>**(B)** 不引入新算符，强制写 `!A \|\| B` 或 `implies(A, B)`（可读性较差）。 |
+| **`P41-Q3`** | **规约层抽象数学类型（`int` / `Seq<T>` / `Set<T>` / `Map<K, V>`）的命名空间定位** | **(A) 推荐**：在 `library/builtin/spec.jni`（或内建 `std.spec`）中以 `@builtin(spec_type)` 声明，仅在 `spec` / `ghost` / `proof` 上下文允许出现，不污染普通生产类型命名空间（避免与用户自建 `Map`/`Set` 冲突）；<br>**(B)** 设为全局保留类型名（易与 `std.collections` 冲突）。 |
+| **`P41-Q4`** | **浮点数 `f32`/`f64` 在首期验证中的建模策略** | **(A) 推荐**：默认将浮点算术按未解释函数（Uninterpreted Function，仅保等式替换）处理并标明浮点精度不参与 SMT 证明，提供显式 `--fp-ieee` 选开档切至 SMT `FloatingPoint` 理论（防默认开启导致 Z3 极度缓慢）；<br>**(B)** 默认全量开启 IEEE-754 位精确 SMT 求解。 |
+| **`P41-Q5`** | **`uncheck(seq...)` 在 `jenny check` 与 `jenny verify` 之间的职责边界** | **(A) 推荐（分档清晰、零拖慢日常）**：`jenny check` 继续仅运行毫秒级内置 `BoundsProver`；对于内置证明器证不出、但依赖循环 `invariant` + SMT 才能证出的复杂 `uncheck`（如二分中点 B1），要求在函数上标 `@verify` 并由 `jenny verify` 负责签发证明凭证（`jenny check` 对此类位点给提示或要求通过 `jenny verify` 构建门禁），不把 Z3 拉进普通 `jenny check`；<br>**(B)** 让 `jenny check` 遇到 `E0711` 时自动静默调用 Z3 兜底（会令 `jenny check` 产生外部二进制强依赖与非确定性延迟，违背 `formal_pipeline_integration_design.md` 零拖慢原则）。 |
+| **`P41-Q6`** | **形式化验证专用诊断码的归属码族（`R15 §1`）** | **(A) 推荐**：语法/纯度/幽灵信息流静态错误纳入既有 `E07xx` 尾段（`E0715` 起，与 `E0711` 边界证明同族），`jenny verify` 求解器反例与超时诊断独立开辟 **`E08xx` / `W08xx`** 码族（验证目标证伪、停机未证、超时未决、依赖未验证假设），一眼与常规编译错误区分；<br>**(B)** 全部混入 `E07xx`。 |
+| **`P41-Q7`** | **SMT 求解器分发与跨平台探测策略** | **(A) 推荐**：复用 `tools/formal_check.ts` 经验证的“零入库二进制 + 自动探测 + 失败关闭”模式——优先读取环境变量 `JENNY_SMT_BIN` / `.jenny-cache/tools/z3` / `PATH` 中的 `z3`（或 `--solver=cvc5`），缺失时给出精确安装指引并失败关闭，不把数十 MB 原生二进制打入仓库或 `compiler/node_modules`；<br>**(B)** 通过 npm wasm 包捆绑 `z3-solver`（体积大且性能显著慢于原生二进制）。 |
+| **`P41-Q8`** | **契约运行期断言（Debug）与 `jenny verify` 静态证毕之间的联动** | **(A) 推荐**：即便函数经 `jenny verify` 证毕，Debug 构建下对可执行 `requires`/`ensures` 仍可选择保留断言（作为 TCB 与编码正确性的双保险，且含 `forall`/幽灵项的纯规约子句天然擦除）；Release 构建下允许编译器对已证毕且零 `@trusted` 依赖的 `requires`/`ensures` 与边界检查安全消除（收益待实测）；<br>**(B)** 只要过 `jenny verify` 连 Debug 断言也一并关闭（不利于捕获外部未验证调用方传入的违约实参）。 |

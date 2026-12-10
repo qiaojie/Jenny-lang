@@ -1,0 +1,33 @@
+// D405/D406 留出：trait 默认体 @operator("==") / "+" 经 impl 织入（impl 不重写算符、不写方法），C99 须单态化织入的默认方法；== 体内分配 gc 作后续安全点
+struct Node { pub id: i64, pub label: String }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x") } }
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n { val t: gc Node = mk(i); s = s + t.id; i = i + 1 }
+  return s
+}
+trait Keyed {
+  fn key(self) -> i64
+  @operator("==") fn same(self, o: Self) -> bool { return churn(8) * 0 + self.key() == o.key() }
+  @operator("-") fn neg(self) -> i64 { return 0 - self.key() }
+}
+struct P { pub k: i64 }
+impl Keyed for P {
+  pub fn key(self) -> i64 { return self.k }
+}
+fn body(i: i64) -> i64 {
+  val a: P = P { k: 3 }
+  val b: P = P { k: 3 }
+  if mk(i).id >= 0 && a == b { return 1 }
+  return 0
+}
+fn main() -> void {
+  val a: P = P { k: 4 }
+  val c: P = P { k: 5 }
+  assert(a != c && !(a == c) && -a == -4)
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 50 { s = s + body(i); i = i + 1 }
+  assert(s == 50)
+}

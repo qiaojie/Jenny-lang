@@ -25,7 +25,7 @@
 - `docs/design/specs/proposal/README.md`：§4.2 2B′ 三行改为已落地并验收；§4.1 移出已拍板的 `P-04`
 - `docs/design/specs/tests/regression_catalog.md`：`E2`、`E11` 计数同步
 - `docs/ledger/compiler.md`：`D147` 总览行排期列更正
-- `docs/plan/s2_closure_execution_plan.md`、`docs/plan/todo.md`、`MEMORY.md`
+- `docs/plan/archive/s2_closure_execution_plan.md`、`docs/plan/todo.md`、`MEMORY.md`
 
 ## 需留意事项（告知）
 

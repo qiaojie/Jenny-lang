@@ -1,0 +1,40 @@
+// case: H05（对抗：dyn 擦除 erasedOrigin × 前向引用 FlowContract via 累积 × 循环不动点回滚 × 嵌套调用预约）
+// expect: -
+// mode: check
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+type H = Holder
+type D = dyn Tr
+fn caller() -> i64 {
+  var buf: String = String.from_str("hello")
+  var n: i64 = 0
+  var i: i64 = 0
+  while i < 3 {
+    val v: str = fwd(pick(H { s: buf.as_str() }))
+    buf = String.from_str("x")
+    n = n + v.len()
+    i = i + 1
+  }
+  return n
+}
+fn nested() -> i64 {
+  var buf: String = String.from_str("hello")
+  val d: D = H { s: buf.as_str() }
+  val v: str = fwd(via(d))
+  buf = String.from_str("y")
+  return v.len()
+}
+fn ret_esc() -> str {
+  val buf: String = String.from_str("z")
+  return fwd(via(H { s: buf.as_str() }))
+}
+fn two(mut a: String, b: str) -> i64 { return b.len() }
+fn reserve() -> i64 {
+  var s: String = String.from_str("q")
+  return two(mut s, fwd(s.as_str())) + two(mut s, via(H { s: s.as_str() }))
+}
+fn via(t: D) -> str { return t.name() }
+fn pick(t: D) -> str { return t.name() }
+fn fwd(x: str) -> str { return x }
+fn main() -> i64 { return 0 }

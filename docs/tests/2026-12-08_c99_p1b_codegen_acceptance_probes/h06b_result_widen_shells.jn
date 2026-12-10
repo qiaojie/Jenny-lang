@@ -1,0 +1,31 @@
+// H06b：Result 错误联合拓宽（return / if / match 壳）载荷搬运，期望 ta=68 tb=68 tc=6775 td=68
+error E1 { A(i64) }
+error E2 { B(i64) }
+fn r1(b: bool) -> i64 ! E1 {
+  if b { raise E1.A(42) }
+  return 7
+}
+fn r2(b: bool) -> i64 ! E2 {
+  if b { raise E2.B(9) }
+  return 8
+}
+fn wa(b: bool) -> i64 ! (E1 | E2) { return r1(b) }
+fn wb(k: i64) -> i64 ! (E1 | E2) { return if k == 0 { r1(false) } else { r2(true) } }
+fn wc(k: i64) -> i64 ! (E1 | E2) {
+  return match k {
+    0 -> r1(false)
+    1 -> r1(true)
+    2 -> r2(true)
+    _ -> 5
+  }
+}
+fn wd(k: i64) -> i64 ! (E1 | E2) {
+  return match k {
+    0 -> r1(false)
+    _ -> r2(true)
+  }
+}
+pub fn ta() -> i64 { return (wa(false) catch -1) * 10 + (wa(true) catch -2) }
+pub fn tb() -> i64 { return (wb(0) catch -1) * 10 + (wb(1) catch -2) }
+pub fn tc() -> i64 { return (wc(0) catch -1) * 1000 + (wc(1) catch -2) * 100 + (wc(2) catch -3) * 10 + (wc(3) catch -4) }
+pub fn td() -> i64 { return (wd(0) catch -1) * 10 + (wd(1) catch -2) }

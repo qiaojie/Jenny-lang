@@ -1,0 +1,10 @@
+// K02（维度 1）：常量在前 <const N, T> 上 own self 二次消费 → 期望 E0201/E0211
+pub struct FC<const N: isize, T: NonView> { pub v: Vec<T> }
+impl<const N: isize, T: NonView> FC<N, T> {
+  pub fn consume(own self) -> i64 { return self.v.len().as<i64>() }
+}
+pub fn bad() -> i64 {
+  val f: FC<4, heap i64> = FC<4, heap i64> { v: Vec.new() }
+  val a: i64 = f.consume()
+  return a + f.consume()
+}

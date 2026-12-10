@@ -1,0 +1,11 @@
+module m1
+pub const K: i64 = 40
+pub struct P { pub x: i64 }
+pub trait Sh { fn sh(self) -> i64 }
+impl Sh for P { fn sh(self) -> i64 { return self.x + K } }
+impl P { pub fn dbl(self) -> i64 { return self.x * 2 } }
+pub error Fail { Bad { code: i64 }, Worse }
+pub fn chk(n: i64) -> i64 ! Fail {
+  if n < 0 { raise Fail.Bad { code: n } }
+  return n
+}

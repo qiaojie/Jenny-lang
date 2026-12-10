@@ -116,6 +116,7 @@ export interface CoderMetricsSummary {
   readonly modelVersion: string | null;
   readonly prefixTier: SkillPrefixTier;
   readonly prefixSha256: string;
+  readonly runEpochs: number;
   readonly totalAttempts: number;
   readonly staticPassAt1: boolean;
   readonly functionalPassAt1: boolean;
@@ -514,7 +515,23 @@ function effectivePromptTokens(u: TokenUsage): number {
   return u.input_tokens;
 }
 
-/** 按 coder_label 汇总 Static/Functional Pass@1、最终通过率、自愈轮次、SHR、缓存命中率与累计费用 */
+/** 按原始追加序切分同一 coder_label 的多轮运行 epoch（每次新出现的 phase==="initial" 标志一次续跑/重跑新轮次） */
+export function splitCoderEpochs(list: readonly StdAttemptRecord[]): readonly (readonly StdAttemptRecord[])[] {
+  const epochs: StdAttemptRecord[][] = [];
+  let cur: StdAttemptRecord[] = [];
+  for (const r of list) {
+    if (r.phase === "initial" && cur.length > 0) {
+      epochs.push(cur);
+      cur = [r];
+    } else {
+      cur.push(r);
+    }
+  }
+  if (cur.length > 0) epochs.push(cur);
+  return epochs;
+}
+
+/** 按 coder_label 汇总 Static/Functional Pass@1、最终通过率、自愈轮次、SHR、缓存命中率与累计费用（续跑时质量/自愈取最新有效 epoch，资源账单累计全历史） */
 export function summarizeCoderMetrics(attempts: readonly StdAttemptRecord[]): readonly CoderMetricsSummary[] {
   const grouped = new Map<string, StdAttemptRecord[]>();
   for (const rec of attempts) {
@@ -529,43 +546,29 @@ export function summarizeCoderMetrics(attempts: readonly StdAttemptRecord[]): re
   const summaries: CoderMetricsSummary[] = [];
 
   for (const [coderLabel, list] of grouped) {
-    const first = list[0]!;
-    const modelTurns = list.filter((r) => r.phase !== "shadow_final_eval");
+    const epochs = splitCoderEpochs(list);
+    const active = epochs[epochs.length - 1]!;
+    const first = active[0]!;
+    const modelTurns = active.filter((r) => r.phase !== "shadow_final_eval");
     const firstDraft = modelTurns.find((r) => r.phase === "initial" || r.seq === 1) ?? modelTurns[0];
-    const shadowEvalForFirst = list.find((r) => r.phase === "shadow_final_eval" && r.seq === 1);
+    const shadowEvalForFirst = active.find((r) => r.phase === "shadow_final_eval" && r.seq === 1);
 
     const staticPassAt1 = firstDraft?.check_result?.passed === true;
     const functionalPassAt1 =
       firstDraft?.blind_test_result?.passed === true ||
       (staticPassAt1 && shadowEvalForFirst?.blind_test_result?.passed === true);
 
-    const reportedIssue = list.some((r) => r.reply_kind === "report_issue");
+    const reportedIssue = active.some((r) => r.reply_kind === "report_issue");
     const shrFirstDraftHit = firstDraft?.shr_hallucination?.hit === true;
 
     let compileHealRoundsUsed = 0;
     let blindHealRoundsUsed = 0;
-    let totalInputTokens = 0;
-    let totalOutputTokens = 0;
-    let totalCachedTokens = 0;
-    let totalCostUsd = 0;
-    let modelVersion: string | null = null;
-
     let finalStaticPass = false;
     let finalFunctionalPass = false;
 
-    for (const r of list) {
+    for (const r of active) {
       if (r.compile_heal_round > compileHealRoundsUsed) compileHealRoundsUsed = r.compile_heal_round;
       if (r.blind_heal_round > blindHealRoundsUsed) blindHealRoundsUsed = r.blind_heal_round;
-      if (r.model_version !== null && r.model_version !== "") modelVersion = r.model_version;
-
-      if (r.usage !== null) {
-        totalInputTokens += effectivePromptTokens(r.usage);
-        totalOutputTokens += r.usage.output_tokens;
-        totalCachedTokens += r.usage.cache_read_tokens;
-      }
-      if (r.cost_usd !== null && Number.isFinite(r.cost_usd)) {
-        totalCostUsd += r.cost_usd;
-      }
 
       if (r.phase === "shadow_final_eval") {
         if (r.check_result !== null) finalStaticPass = r.check_result.passed;
@@ -584,6 +587,24 @@ export function summarizeCoderMetrics(attempts: readonly StdAttemptRecord[]): re
       }
     }
 
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalCachedTokens = 0;
+    let totalCostUsd = 0;
+    let modelVersion: string | null = null;
+
+    for (const r of list) {
+      if (r.model_version !== null && r.model_version !== "") modelVersion = r.model_version;
+      if (r.usage !== null) {
+        totalInputTokens += effectivePromptTokens(r.usage);
+        totalOutputTokens += r.usage.output_tokens;
+        totalCachedTokens += r.usage.cache_read_tokens;
+      }
+      if (r.cost_usd !== null && Number.isFinite(r.cost_usd)) {
+        totalCostUsd += r.cost_usd;
+      }
+    }
+
     const cacheHitRate = totalInputTokens > 0 ? totalCachedTokens / totalInputTokens : 0;
 
     summaries.push({
@@ -594,6 +615,7 @@ export function summarizeCoderMetrics(attempts: readonly StdAttemptRecord[]): re
       modelVersion,
       prefixTier: first.prefix_tier,
       prefixSha256: first.prefix_sha256,
+      runEpochs: epochs.length,
       totalAttempts: modelTurns.length,
       staticPassAt1,
       functionalPassAt1,
@@ -863,9 +885,11 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
     const isMerged = ts?.state === "MERGED";
     const isHoldout = targetModule !== "" && isHoldoutCorpusPath(targetModule, extraExclude);
     const attempts = readTaskAttempts(absRepoRoot, opts.batchId, task.id);
-    const sortedAttempts = [...attempts].sort(
-      (a, b) => cmpAscii(a.coder_label, b.coder_label) || a.seq - b.seq || cmpAscii(a.phase, b.phase),
-    );
+    // 按 coder_label 稳定分组排序，保留同一 coder_label 内 attempts.jsonl 原始追加时间序（防止跨 epoch 续跑时同 seq 记录交错）
+    const sortedAttempts = attempts
+      .map((a, idx) => ({ a, idx }))
+      .sort((x, y) => cmpAscii(x.a.coder_label, y.a.coder_label) || x.idx - y.idx)
+      .map((x) => x.a);
     const specCommit = sortedAttempts.find((a) => a.spec_commit !== "" && a.spec_commit !== "unknown")?.spec_commit ?? headShort;
 
     const jniRel = targetModule !== "" ? targetModule + ".jni" : "";
@@ -951,10 +975,12 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
       const totalHealRounds = sum.compileHealRoundsUsed + sum.blindHealRoundsUsed;
       const converged = sum.finalStaticPass || sum.finalFunctionalPass;
       if (!isHoldout && !blueprintStripFailed && totalHealRounds >= 1 && converged) {
+        const epochs = splitCoderEpochs(list);
+        const latestEpoch = epochs[epochs.length - 1] ?? list;
         const conv = readConversationJson(absRepoRoot, opts.batchId, task.id, sum.coderLabel);
         const turns = conv !== null
           ? conv.map((m) => ({ role: m.role, content: m.content }))
-          : list
+          : latestEpoch
               .filter((a) => a.phase !== "shadow_final_eval")
               .map((a) => ({
                 seq: a.seq,
@@ -986,67 +1012,73 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
       }
     }
 
-    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径且 FC-2 脱敏成功的 acceptedImplJn 才可作 chosen_jn）
+    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径且 FC-2 脱敏成功的 acceptedImplJn 才可作 chosen_jn；
+    //    同一 coder_label 经历续跑多 epoch 时只从最新有效 epoch 采样，防止被覆写快照或基线故障旧 epoch 产假负样本；
+    //    验收返工轮因 coder_label 附带 -reworkN 后缀天然独立成组，仍完整保留 holdout_probe DPO 对）
     if (isMerged && !isHoldout && !blueprintStripFailed && acceptedImplJn !== null && blueprintDeclMd !== "") {
       const chosenNorm = acceptedImplJn.trim();
       const seenRejected = new Set<string>();
-      for (const a of sortedAttempts) {
-        if (a.reply_kind !== "code") continue;
-        if (a.phase === "shadow_final_eval") continue;
-        const rej = readSnapshotText(absRepoRoot, opts.batchId, task.id, a.snapshot_rel_path);
-        if (rej === null || rej.trim() === "" || rej.trim() === chosenNorm) continue;
+      for (const [, coderAttempts] of attemptsByCoder) {
+        const epochs = splitCoderEpochs(coderAttempts);
+        const epoch = epochs[epochs.length - 1];
+        if (epoch === undefined) continue;
+        for (const a of epoch) {
+          if (a.reply_kind !== "code") continue;
+          if (a.phase === "shadow_final_eval") continue;
+          const rej = readSnapshotText(absRepoRoot, opts.batchId, task.id, a.snapshot_rel_path);
+          if (rej === null || rej.trim() === "" || rej.trim() === chosenNorm) continue;
 
-        let failureStage: "check" | "hidden_test" | "holdout_probe" | null = null;
-        let reasonCodes: string[] = [];
+          let failureStage: "check" | "hidden_test" | "holdout_probe" | null = null;
+          let reasonCodes: string[] = [];
 
-        if (a.check_result !== null && !a.check_result.passed) {
-          failureStage = "check";
-          reasonCodes = a.check_result.error_codes.length > 0 ? [...a.check_result.error_codes] : ["CHECK_ERROR"];
-        } else if (a.blind_test_result !== null && !a.blind_test_result.passed) {
-          failureStage = "hidden_test";
-          reasonCodes = ["BLIND_TEST_FAIL"];
-        } else if (
-          a.coder_role === "shadow" &&
-          sortedAttempts.some(
-            (s) =>
-              s.coder_label === a.coder_label &&
-              s.phase === "shadow_final_eval" &&
-              s.seq === a.seq &&
-              s.blind_test_result !== null &&
-              !s.blind_test_result.passed,
-          )
-        ) {
-          failureStage = "hidden_test";
-          reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
-        } else if (
-          a.coder_role === "primary" &&
-          a.check_result?.passed === true &&
-          a.blind_test_result?.passed === true
-        ) {
-          // 静态与隐藏测试均通过，但与最终采纳稿不同（含首轮与中间返工轮被独立验收探针退回的草稿）
-          failureStage = "holdout_probe";
-          reasonCodes = ["ACCEPTANCE_REWORK"];
+          if (a.check_result !== null && !a.check_result.passed) {
+            failureStage = "check";
+            reasonCodes = a.check_result.error_codes.length > 0 ? [...a.check_result.error_codes] : ["CHECK_ERROR"];
+          } else if (a.blind_test_result !== null && !a.blind_test_result.passed) {
+            failureStage = "hidden_test";
+            reasonCodes = ["BLIND_TEST_FAIL"];
+          } else if (
+            a.coder_role === "shadow" &&
+            epoch.some(
+              (s) =>
+                s.phase === "shadow_final_eval" &&
+                s.seq === a.seq &&
+                s.blind_test_result !== null &&
+                !s.blind_test_result.passed,
+            )
+          ) {
+            failureStage = "hidden_test";
+            reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
+          } else if (
+            a.coder_role === "primary" &&
+            a.check_result?.passed === true &&
+            a.blind_test_result?.passed === true
+          ) {
+            // 静态与隐藏测试均通过，但与最终采纳稿不同（含首轮与中间返工轮被独立验收探针退回的草稿）
+            failureStage = "holdout_probe";
+            reasonCodes = ["ACCEPTANCE_REWORK"];
+          }
+
+          if (failureStage === null) continue;
+          const dedupKey = `${a.coder_label}:${failureStage}:${rej.trim()}`;
+          if (seenRejected.has(dedupKey)) continue;
+          seenRejected.add(dedupKey);
+
+          dpoRows.push({
+            schema_version: 1,
+            pair_id: `${opts.batchId}:${task.id}:${a.coder_label}:seq_${String(a.seq).padStart(3, "0")}`,
+            batch_id: opts.batchId,
+            task_id: task.id,
+            spec_commit: specCommit,
+            target_module: targetModule,
+            coder_label: a.coder_label,
+            blueprint_decl_md: blueprintDeclMd,
+            chosen_jn: acceptedImplJn,
+            rejected_jn: rej,
+            rejected_reason_codes: reasonCodes,
+            failure_stage: failureStage,
+          });
         }
-
-        if (failureStage === null) continue;
-        const dedupKey = `${a.coder_label}:${failureStage}:${rej.trim()}`;
-        if (seenRejected.has(dedupKey)) continue;
-        seenRejected.add(dedupKey);
-
-        dpoRows.push({
-          schema_version: 1,
-          pair_id: `${opts.batchId}:${task.id}:${a.coder_label}:seq_${String(a.seq).padStart(3, "0")}`,
-          batch_id: opts.batchId,
-          task_id: task.id,
-          spec_commit: specCommit,
-          target_module: targetModule,
-          coder_label: a.coder_label,
-          blueprint_decl_md: blueprintDeclMd,
-          chosen_jn: acceptedImplJn,
-          rejected_jn: rej,
-          rejected_reason_codes: reasonCodes,
-          failure_stage: failureStage,
-        });
       }
     }
 

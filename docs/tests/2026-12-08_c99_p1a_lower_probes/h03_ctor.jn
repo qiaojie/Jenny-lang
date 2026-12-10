@@ -1,0 +1,27 @@
+struct W<T> { v: T }
+type WA = W<i32>
+struct Outer { w: W<u8>, k: i64 }
+struct Acc { base: i64 }
+impl Acc {
+  fn take(self, w: W<i32>) -> i64 { return self.base + w.v.as<i64>() }
+}
+fn take_u8(w: W<u8>) -> i64 { return w.v.as<i64>() }
+fn pick(b: bool) -> W<i32> {
+  return match b {
+    true -> W { v: 3 }
+    false -> W { v: 4 }
+  }
+}
+fn main() -> i64 {
+  val acc: Acc = Acc { base: 100 }
+  val r1: i64 = acc.take(W { v: 5 })
+  var w2: W<i32> = W { v: 1 }
+  w2 = W { v: 6 }
+  val o: Outer = Outer { w: W { v: 7 }, k: 1 }
+  val wa: WA = W { v: 8 }
+  val r2: i64 = take_u8(W { v: 9 })
+  val p: W<i32> = pick(true)
+  val s: i64 = r1 + w2.v.as<i64>() + o.w.v.as<i64>() + wa.v.as<i64>() + r2 + p.v.as<i64>()
+  if s == 105 + 6 + 7 + 8 + 9 + 3 { return 0 }
+  return 1
+}

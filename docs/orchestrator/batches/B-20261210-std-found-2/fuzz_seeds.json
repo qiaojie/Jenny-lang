@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261210-std-found-2",
+  "seed_range": [
+    855662000,
+    855663000
+  ],
+  "allocations": [
+    {
+      "seed": 855662000,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T07:38:00Z"
+    },
+    {
+      "seed": 855662001,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:02.595Z"
+    },
+    {
+      "seed": 855662002,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:16.262Z"
+    },
+    {
+      "seed": 855662003,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T08:18:53.138Z"
+    },
+    {
+      "seed": 855662004,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T08:19:06.927Z"
+    },
+    {
+      "seed": 855662005,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T09:10:00Z"
+    },
+    {
+      "seed": 855662006,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T09:17:17.942Z"
+    },
+    {
+      "seed": 855662007,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T09:17:31.600Z"
+    }
+  ]
+}

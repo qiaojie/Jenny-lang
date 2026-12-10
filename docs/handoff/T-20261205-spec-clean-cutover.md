@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户拍板（2026-12-02 `SC-Q1=A`/`SC-Q2=A`/`SC-Q3=B` + 2026-12-05 `SC0-Q1`～`SC0-Q7=A` + `G-56`/`G-57`/`G-58=A`）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-spec-clean-cutover`](../orchestrator/batches/B-20261205-spec-clean-cutover/plan.md)（单任务收官批次，`step0_required: false`）
 - **分支和起点：** `orch/T-20261205-spec-clean-cutover`，起点为 `develop`（须包含 `B-20261205-spec-clean-rewrite` 收口 `9b703eb2` 与小工具单 `04043902`）
-- **结构设计卡：** 不适用（不改语言语义、AST 结构或运行期行为；全部切流路径、零债范围、链接分流与 3 项措辞修订均已在 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §5.2–§7 及 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-56`–`G-58` 拍板冻结）。
+- **结构设计卡：** 不适用（不改语言语义、AST 结构或运行期行为；全部切流路径、零债范围、链接分流与 3 项措辞修订均已在 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §5.2–§7 及 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-56`–`G-58` 拍板冻结）。
 - **前置已全部满足：**
   1. 第 1 单归档冻结与历史改链（`f0082f3d`）✅；
   2. 第 2 单 `Spec-Clean-0` 大纲与 100% 映射表（`9133f4bb`，`SC0-Q1`～`SC0-Q7 = A`）✅；
@@ -24,7 +24,7 @@
 2. **`G-57`（选 A：`??` 对 `heap? T` / `handle(own)? T` 不做空位特例）**：
    - 修订 [`R02`](../design/specs/reference/02_type_system.md) `§6` 解包三分流条文：明确 `??` 作用于 `heap? T` / `handle(own)? T` 位置按普通 `UniqueMove` 消费处理（须显式 `own`，消费后宿主整体 `Moved`）；“取出并原地置 `null`、保持宿主 `Alive`”的空位特例仅限 `is some(own ...)` 消费型模式与 `.take()` 方法（与 `R08 §4.3` / `§5.1` 及现行编译器一致）。
 3. **`G-58`（选 A：修正 4 处交叉引用 `R03 §3.2 → R03 §2.2`）**：
-   - 将 [`R14`](../design/specs/reference/14_grammar_reference.md) `§1.2`（`typeid`/`sizeof`/`alignof` 处）、[`R15`](../design/specs/reference/15_diagnostics_registry.md) `E0340` 与 `E0341` 两行“定义处”列、以及 [`C02`](../design/specs/candidate/02_domain_boundary_and_ffi.md) 附录 A 第 13 行（§B.5 条）中的 `R03 §3.2` 统一更正为 **`R03 §2.2`**（并同步更正 [`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.12 对应备忘注记，避免误导）。
+   - 将 [`R14`](../design/specs/reference/14_grammar_reference.md) `§1.2`（`typeid`/`sizeof`/`alignof` 处）、[`R15`](../design/specs/reference/15_diagnostics_registry.md) `E0340` 与 `E0341` 两行“定义处”列、以及 [`C02`](../design/specs/candidate/02_domain_boundary_and_ffi.md) 附录 A 第 13 行（§B.5 条）中的 `R03 §3.2` 统一更正为 **`R03 §2.2`**（并同步更正 [`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3.12 对应备忘注记，避免误导）。
 
 ### 1.2 切流四大单一真值源、`library/builtin/*.jni` 与 `spec_audit.ts`（`SC0-Q5=A`、`SC0-Q7=A`）
 
@@ -106,9 +106,9 @@
    - **`G-55`**：末尾追加引用 `Spec-Clean-3`（报告 `2026-12-05_spec_clean_3_domains_acceptance.md`）在 `R10 §2` 修正及本单移除旧 `next/07`，自检通过待验收关闭；
    - **`G-56`、`G-57`、`G-58`**：逐条追加本单已按 2026-12-05 拍板选 A 完成修订，自检通过待验收关闭。
 2. **计划与 `MEMORY.md` 同步刷新**：
-   - 更新 [`docs/plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md) 第 4 单行状态（写“🔎 自检通过，待独立验收”，勿自报“已验收”）；
+   - 更新 [`docs/plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md`](../plan/archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) 第 4 单行状态（写“🔎 自检通过，待独立验收”，勿自报“已验收”）；
    - 更新 [`MEMORY.md`](../../MEMORY.md) §1（严格控制在 ≤ 8.0 KB，整体 ≤ 40.0 KB）：记录正式规范 4 步重排切流收官与 `S2.8-Z` 状态同步；
-   - 顺手同步 [`docs/plan/s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) 与 [`docs/plan/s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) 头部滞后尾注（见 `todo.md` L43 备忘）。
+   - 顺手同步 [`docs/plan/archive/s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) 与 [`docs/plan/archive/s2_8_promotion_plan.md`](../plan/archive/s2_8_promotion_plan.md) 头部滞后尾注（见 `todo.md` L43 备忘）。
 
 ---
 

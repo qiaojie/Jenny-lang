@@ -1,0 +1,22 @@
+fn p_nan_len() -> i64 {
+    val z: f64 = 0.0
+    val s: String = (z / z).to_string()
+    return s.len().as<i64>() * 1000 + s.byte_at(0).as<i64>()
+}
+fn p_inf_len() -> i64 {
+    val z: f64 = 0.0
+    val s: String = (1.0 / z).to_string()
+    return s.len().as<i64>() * 1000 + s.byte_at(0).as<i64>()
+}
+fn p_f32_len() -> i64 {
+    val a: f32 = 1.1
+    return a.to_string().len().as<i64>()
+}
+fn p_whole_len() -> i64 {
+    val a: f64 = 3.0
+    return a.to_string().len().as<i64>()
+}
+fn p_small_len() -> i64 {
+    val a: f64 = 0.000001
+    return a.to_string().len().as<i64>()
+}

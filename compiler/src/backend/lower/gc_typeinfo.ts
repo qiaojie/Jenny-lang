@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/gc_typeinfo —— 单一谓词消费、next/03 §7 全类型 GcTypeDesc 合成与范围外宿主分类
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.3、§6 FC-2～FC-6；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §3.3、§6 FC-2～FC-6；
 //       docs/design/specs/reference/13_gc_and_managed_heap.md §3.2、§7、§9 第 1 条。
 //
 // 铁律：
@@ -43,8 +43,10 @@ import {
   intLitValue,
   isAbstractAssocProj,
   isConcreteAssocProj,
+  substSelfType,
   substTypeParamsStatic,
 } from "../../sema/type_subst.ts";
+export { substSelfType };
 
 /** 共用降级层失败关闭错误（设计卡 §3.3 C、§6 FC-3 / FC-4） */
 export class LowerUnsupportedError extends Error {
@@ -151,56 +153,6 @@ export function makeWhiteboxDesc(
       return { kind: "whitebox", container, elemIdx };
     default:
       throw new Error(`gc_typeinfo: 未知白盒容器 ${container}（FC-5 失败关闭）`);
-  }
-}
-
-/** 将 Self 替换为当前 impl 目标类型 */
-export function substSelfType(t: TypeExpr, selfTy: TypeExpr | null | undefined): TypeExpr {
-  if (selfTy === null || selfTy === undefined) return t;
-  switch (t.kind) {
-    case "TypeName": {
-      if (t.declKey === undefined && t.path.length === 1 && t.path[0] === "Self") {
-        return selfTy;
-      }
-      if (t.declKey === undefined && t.path.length >= 2 && t.path[0] === "Self" && selfTy.kind === "TypeName") {
-        const restArgs = t.segArgs.slice(1).map((sa) => sa.map((a) => substSelfType(a, selfTy)));
-        return {
-          ...t,
-          path: [...selfTy.path, ...t.path.slice(1)],
-          segArgs: [...selfTy.segArgs, ...restArgs],
-          declKey: selfTy.declKey,
-          declSegs: selfTy.declKey !== undefined ? (selfTy.declSegs ?? selfTy.path.length) : undefined,
-        };
-      }
-      const nextArgs = t.segArgs.map((sa) => sa.map((a) => substSelfType(a, selfTy)));
-      return { ...t, segArgs: nextArgs };
-    }
-    case "TypeNullable":
-      return { ...t, inner: substSelfType(t.inner, selfTy) };
-    case "TypeRef":
-      return { ...t, inner: substSelfType(t.inner, selfTy) };
-    case "TypeArray":
-      return { ...t, elem: substSelfType(t.elem, selfTy) };
-    case "TypeSlice":
-      return { ...t, elem: substSelfType(t.elem, selfTy) };
-    case "TypeTuple":
-      return { ...t, items: t.items.map((x) => substSelfType(x, selfTy)) };
-    case "TypeResult":
-      return { ...t, ok: substSelfType(t.ok, selfTy) };
-    case "TypeFn":
-      return {
-        ...t,
-        params: t.params.map((p) => substSelfType(p, selfTy)),
-        ret: { ...t.ret, type: substSelfType(t.ret.type, selfTy) },
-      };
-    case "TypeDyn": {
-      const target = substSelfType(t.target, selfTy);
-      return target.kind === "TypeName" ? { ...t, target } : t;
-    }
-    case "TypeConstArg":
-      return t;
-    default:
-      throw new Error(`gc_typeinfo: 未知 TypeExpr ${(t as { kind?: string }).kind ?? "?"}（FC-2）`);
   }
 }
 

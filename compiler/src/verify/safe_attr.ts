@@ -18,7 +18,7 @@ import {
   spanContains,
   type SafeScopeInfo,
 } from "../core/safe_scope.ts";
-import type { SemaDiagnostic } from "./ownership_checker.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
 
 export { isValidSafeAttr };
 

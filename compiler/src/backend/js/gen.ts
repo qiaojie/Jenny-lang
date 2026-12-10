@@ -2,7 +2,7 @@
 // backend/js/gen —— M2b-1 参考执行：Surface AST → JS（R2）
 //
 // 依据：docs/plan/archive/m2b_reference_execution_plan.md §2；语义以 R0 对照表为准
-// （docs/plan/m2b_reference_execution_semantics.md）。生成的 JS 只表达动态语义，
+// （docs/plan/archive/m2b_reference_execution_semantics.md）。生成的 JS 只表达动态语义，
 // 每次内存操作都调用 jrt；不使用检查器的任何结论（不 import verify/、sema/）。
 //
 // 约定：
@@ -13,7 +13,8 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey } from "../../core/ast.ts";
+import { resolve as resolvePath } from "node:path";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
@@ -78,9 +79,22 @@ import {
 import { createArenaElidePolicy } from "./arena_elide.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
+import { constIntToSafeNumber, evalConstIntExpr, intScalarOfType, type ConstIntEvalEnv } from "../../sema/const_eval.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
-import { expandAliasWithMap } from "../../sema/type_subst.ts";
+import {
+  buildAssocTypeIndex,
+  expandAliasWithMap,
+  isAbstractAssocProj,
+  isConcreteAssocProj,
+  lookupMethodBlueprintDecl,
+  makeProjTraitLookup,
+  reduceTypeWithAssoc,
+  resolveImplTargetType,
+  structInvariantWeavePolicy,
+  type AssocReduceContext,
+  type StructInvariantWeavePolicy,
+} from "../../sema/type_subst.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 import {
   buildLowerGcInput,
@@ -127,6 +141,10 @@ export interface GenOptions {
   readonly onArenaBorrowGet?: (span: SourceSpan) => void;
   /** JrtProfiler 切片 A2：是否发射函数/闭包帧、循环标签后退栈与 Arena 动态消检计数钩子（默认 false，关态逐字节 0 diff） */
   readonly emitProfileHooks?: boolean;
+  /** 用户决策 Q1=A（关闭 D416）：是否仅收集入口模块自身蓝图测试（默认 true；显式 false 时收集全依赖并按 AST 身份去重） */
+  readonly testEntryOnly?: boolean;
+  /** 入口模块及其配对 `.jni`/`.jn` 的规范化绝对路径集合（来自 entryFilePathsOf / entryBlueprintFiles，禁止 inputs[0] 启发式） */
+  readonly testEntryFiles?: ReadonlySet<string>;
 }
 
 export interface GenResult {
@@ -298,6 +316,14 @@ export function tsDictKeyOf(
   }
 }
 
+interface StructInvHelperInfo {
+  readonly js: string;
+  readonly name: string;
+  readonly decl: StructDecl;
+  readonly invExprs: readonly Expr[];
+  readonly typeSetParams: ReadonlyMap<string, readonly TsCand[]>;
+}
+
 interface FnCtx {
   readonly fallible: boolean;
   readonly ret: ReturnSpec | null;
@@ -308,6 +334,12 @@ interface FnCtx {
   /** JrtProfiler 切片 A2：当前函数/闭包帧标识变量名（仅 emitProfileHooks=true 且非测试壳时设置） */
   readonly profFrameVar?: string;
   readonly ensures: readonly Expr[];
+  /** 关闭 D418：当前 pub 实例方法的宿主结构体 invariant 编织策略与辅助函数 */
+  structInv?: {
+    readonly helper: StructInvHelperInfo;
+    readonly policy: StructInvariantWeavePolicy;
+    readonly selfJs: string;
+  };
   readonly olds: Map<Expr, string>;
   readonly typeParams: readonly string[];
   readonly typeSetParams: ReadonlyMap<string, readonly TsCand[]>;
@@ -379,13 +411,13 @@ function referencedKeys(files: readonly unknown[]): Set<string> {
   return out;
 }
 
-/** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（S1.3：trait impl 方法须可被 dyn 分发命中） */
-function implOwner(d: ImplDecl): string {
-  const f = d.forType;
-  if (f !== null && f.kind === "TypeName") return nomName(f);
+/** impl 的方法表属主：`impl Trait for T` 挂 T；`impl T` 挂 T（D396：先经 resolveImplTargetType 展开别名） */
+function implOwner(d: ImplDecl, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string {
+  const f = resolveImplTargetType(d, typeAliases);
+  if (f.kind === "TypeName") return nomName(f);
   // 切片与定长数组没有名义头。运行期 recvNode 分别用 "[]" / "arr"，impl 必须登记在同一个头上才能分派（D341）。
-  if (f !== null && f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
-  if (f !== null && f.kind === "TypeArray") return "arr";
+  if (f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
+  if (f.kind === "TypeArray") return "arr";
   return nomName(d.target);
 }
 
@@ -508,6 +540,14 @@ export class JsGen {
   private implEntityN = 0;
   private implEntity: ImplEntityInfo | null = null;
   private readonly importAliases = new Set<string>();
+  /** 关闭 D415：所有导入声明的首段名（如 `import std.cmp` 登记 `std`），用于未装载多段导入回退与结构判定，零硬编码包名 */
+  private readonly importRoots = new Set<string>();
+  /** 关闭 D414/D421：中立层具体关联类型投影归约上下文（供 resolveTypeFull / typeQuery 共用） */
+  private assocReduceCtx: AssocReduceContext | null = null;
+  /** 关闭 D418：含 invariant 的结构体唯一校验辅助函数表（struct 唯一名 → helper） */
+  private readonly structInvHelpers = new Map<string, StructInvHelperInfo>();
+  private readonly testEntryOnly: boolean;
+  private readonly testEntryFiles: ReadonlySet<string> | undefined;
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
   private readonly contracts = new Map<string, FnDecl>();
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值重借（换所指，S1.3 B3） */
@@ -526,6 +566,7 @@ export class JsGen {
   /** 绑定类型为具体名义类型时记录类型名，供调用点推导候选序号 `__ts_T` */
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
+  private readonly filePkgIds = new Map<string, string>();
   private readonly unsupported: string[] = [];
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
@@ -550,6 +591,11 @@ export class JsGen {
     this.emitProfileHooks = opts.emitProfileHooks === true;
     this.arenaEmit = new ArenaEmitter(policy, this.emitProfileHooks);
     this.onArenaBorrowGet = opts.onArenaBorrowGet;
+    this.testEntryOnly = opts.testEntryOnly !== false;
+    this.testEntryFiles =
+      opts.testEntryFiles !== undefined && opts.testEntryFiles.size > 0
+        ? new Set([...opts.testEntryFiles].map((p) => resolvePath(p)))
+        : undefined;
   }
 
   private readonly resolveExprArenaTy = (x: Expr): TypeExpr | null => {
@@ -578,12 +624,14 @@ export class JsGen {
     // 运行期标签 = 唯一名：声明名在这次生成的全部用户类型（输入里声明的 + 输入里引用到的外部类型）里只对应一个键就取声明名，
     // 否则取带模块的完整形式；标签只由键和本次生成的输入决定，与“哪个是本单元”无关
     // 名字解析的结果（模块限定路径的解析：`aj.mk(1)` 的 `mk` 是哪个模块的哪个声明）同时交给下面就地跑的检查器，否则经别名的跨模块调用定不了型
-    const stamped = stampInputs(inputs.map((i) => i.ast), pkg);
+    const testSegs = new Set(inputs.filter((i) => i.fenceKind === "jenny_test").map((i) => i.ast));
+    const stamped = stampInputs(inputs.map((i) => i.ast), pkg, testSegs);
     this.pkgRootId = inputs[0]?.ast.pkgId;
     // 第一个输入的模块键：无 `module` 头的输入（配对蓝图）与它同模块
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
     const fileModKeys: Record<string, string> = {};
     for (const inp of inputs) {
+      if (inp.ast.pkgId !== undefined) this.filePkgIds.set(inp.file, inp.ast.pkgId);
       const mk = modKeyIn(inp.ast, modHead);
       if (fileModKeys[inp.file] === undefined || inp.ast.module !== null) {
         fileModKeys[inp.file] = mk;
@@ -599,6 +647,32 @@ export class JsGen {
       this.arenaEmit.registerFile(inp.file, inp.ast);
     }
     this.classifyTypeAliases();
+    // 关闭 D414 / 退役 T21 / 关闭 D421：jrt 与检查器/C99 共享同一中立层具体关联类型投影归约引擎
+    this.assocReduceCtx = {
+      assocIndex: buildAssocTypeIndex(genFiles, this.rawTypeAliases),
+      traits: this.traits,
+      typeAliases: this.rawTypeAliases,
+      boundAliasCtx: this.boundAliasCtx,
+      projTraitLookup: makeProjTraitLookup(this.traits, this.boundAliasCtx),
+      targetPtrBytes: 8,
+    };
+    // 预登记全部含 invariant 的结构体辅助函数名（关闭 D418）
+    for (const [sName, sDecl] of this.structs) {
+      const invExprs: Expr[] = [];
+      for (const m of sDecl.members) {
+        if (m.kind === "InvariantClause") invExprs.push(m.expr);
+        else if (m.kind === "InvariantBlock") invExprs.push(...m.exprs);
+      }
+      if (invExprs.length > 0) {
+        const tsMap = new Map<string, readonly TsCand[]>();
+        for (const tp of sDecl.typeParams) {
+          const cands = this.getTypeParamCandidates(tp);
+          if (cands !== null) tsMap.set(tp.name, cands);
+        }
+        const js = this.claimJs(`INV_${ident(sName)}`, `#inv:${sName}`);
+        this.structInvHelpers.set(sName, { js, name: sName, decl: sDecl, invExprs, typeSetParams: tsMap });
+      }
+    }
     // 台账 D340 #1：ImplDecl 登记延后至 classifyTypeAliases() 之后，保证 implInfoOf() 读到完整 boundAliasCtx（含跨模块绑定别名展开）
     for (const it of pendingImpls) {
       this.collectImpl(it);
@@ -674,11 +748,22 @@ export class JsGen {
         if (it.kind === "ImplDecl") this.emitImpl(it);
       }
     }
+    for (const helper of this.structInvHelpers.values()) {
+      this.emitStructInvariantHelper(helper);
+    }
     const tests: string[] = [];
+    const seenTestNodes = new Set<object>();
     for (const inp of inputs) {
+      if (this.testEntryOnly && this.testEntryFiles !== undefined && !this.testEntryFiles.has(resolvePath(inp.file))) {
+        continue;
+      }
       this.file = inp.file;
       this.curModKey = "<test>";
       inp.ast.items.forEach((it, i) => {
+        if (it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert") {
+          if (seenTestNodes.has(it)) return;
+          seenTestNodes.add(it);
+        }
         if (it.kind === "BlueprintTestBlock") tests.push(this.emitTest(it, `T_${tests.length}_${i}`));
         if (it.kind === "BlueprintAssert") tests.push(this.emitAssert(it, `A_${tests.length}_${i}`));
       });
@@ -811,14 +896,22 @@ export class JsGen {
         this.declKeys.set(it, key);
       }
       switch (it.kind) {
-        case "StructDecl":
-          this.structs.set(un, it);
-          for (const m of it.members) {
+        case "StructDecl": {
+          // 关闭 D418：配对 .jn 重述 struct 省略 invariant 时，继承 .jni 蓝图结构体声明中的 InvariantClause/InvariantBlock
+          const prevStruct = this.structs.get(un);
+          const hasOwnInv = it.members.some((m) => m.kind === "InvariantClause" || m.kind === "InvariantBlock");
+          const prevInvs = prevStruct !== undefined && !hasOwnInv
+            ? prevStruct.members.filter((m) => m.kind === "InvariantClause" || m.kind === "InvariantBlock")
+            : [];
+          const mergedStruct: StructDecl = prevInvs.length > 0 ? { ...it, members: [...it.members, ...prevInvs] } : it;
+          this.structs.set(un, mergedStruct);
+          for (const m of mergedStruct.members) {
             if (m.kind === "ConstDecl") {
               this.consts.set(`${un}.${m.name}`, { decl: m, js: this.claimJs(`C_${ident(un)}_${ident(m.name)}`, `${un}.${m.name}`) });
             }
           }
           break;
+        }
         case "TypeAliasDecl":
           // R8：泛型别名也要登记——expandAliasWithMap 靠它展开 `AG<u8>`（sizeof/布局唯一真值）
           this.rawTypeAliases.set(un, it);
@@ -851,6 +944,7 @@ export class JsGen {
           break;
         case "ImportDecl":
           this.importAliases.add(lastSeg(it.path));
+          if (it.path.length > 0) this.importRoots.add(it.path[0]!);
           break;
         case "ImportCDecl":
           this.importAliases.add(it.alias);
@@ -866,7 +960,7 @@ export class JsGen {
   }
 
   private collectImpl(it: ImplDecl): void {
-    const owner = implOwner(it);
+    const owner = implOwner(it, this.rawTypeAliases);
     for (const m of it.members) {
       if (m.kind === "ConstDecl") {
         // P-24：impl 常量按实体分发射体——`impl W<i32>.K`/`impl W<u8>.K` 不同值
@@ -1160,8 +1254,11 @@ export class JsGen {
     this.emit(`J.bindKaGuard(rt, ${this.fn.sfVar}, ${slot.slotIdx}, ${cellExpr}, ${st});`);
   }
 
-  private emitFnExitUnwind(st: string, heldVal?: string): void {
+  private emitFnExitUnwind(st: string, heldVal?: string, checkRaiseInv = true): void {
     const f = this.fn;
+    if (checkRaiseInv && f?.structInv !== undefined && f.structInv.policy.raiseExit) {
+      this.emitStructInvCall(f.structInv.helper, `rt.place(${f.structInv.selfJs}, ${st})`, st);
+    }
     const d0 = f?.d0 ?? "0";
     const smark = f?.smark ?? "0";
     if (heldVal !== undefined) {
@@ -1357,6 +1454,7 @@ export class JsGen {
     return null;
   }
   private resolveOwnerName(name: string): string {
+    // 关闭 D417：同时展开非泛型与泛型单目标值别名（排除类型集别名与约束别名，FC-4）
     const seen = new Set<string>();
     let cur = name;
     while (!seen.has(cur)) {
@@ -1364,9 +1462,15 @@ export class JsGen {
       const t = this.typeAliases.get(cur);
       if (t !== undefined && t.kind === "TypeName" && t.path.length >= 1) {
         cur = nomName(t);
-      } else {
-        break;
+        continue;
       }
+      if (this.typeSets.has(cur) || this.boundAliases.has(cur)) break;
+      const rawAl = this.rawTypeAliases.get(cur);
+      if (rawAl !== undefined && rawAl.targets.length === 1 && rawAl.targets[0]?.kind === "TypeName" && rawAl.targets[0].path.length >= 1) {
+        cur = nomName(rawAl.targets[0]);
+        continue;
+      }
+      break;
     }
     return cur;
   }
@@ -1520,10 +1624,14 @@ export class JsGen {
     return hit;
   }
 
-  /** R8：先展泛型别名（`AG<u8>`→`W<u8>`），再走裸名别名——sizeof/布局见真实主体 */
+  /** R8 + D414/D421：先展泛型别名（`AG<u8>`→`W<u8>`），再经中立层归约具体关联类型投影，再走裸名别名——sizeof/布局/typeid 见真实主体 */
   private resolveTypeFull(t: TypeExpr): TypeExpr {
     const s = this.substSelfTy(t);
-    const x = expandAliasWithMap(s, this.rawTypeAliases);
+    let x = expandAliasWithMap(s, this.rawTypeAliases);
+    if (this.assocReduceCtx !== null) {
+      const reduced = reduceTypeWithAssoc(x, this.assocReduceCtx, { strict: false });
+      if (reduced !== x) x = expandAliasWithMap(reduced, this.rawTypeAliases);
+    }
     return this.resolveType(x) ?? x;
   }
 
@@ -1564,137 +1672,67 @@ export class JsGen {
       resolveType: (t) => this.resolveTypeFull(t),
       evalConstInt: (e) => {
         const v = this.evalConstExpr(e);
-        return v !== null ? Number(v) : null;
+        return v !== null ? constIntToSafeNumber(v) : null;
       },
     };
   }
 
-  private evalConstExpr(e: Expr, seen = new Set<string>()): bigint | null {
-    switch (e.kind) {
-      case "LiteralExpr":
-        if (e.litKind === "int") {
-          try {
-            return BigInt(e.value.replaceAll("_", ""));
-          } catch {
-            return null;
-          }
+  /** 委托中立层单一真值源 sema/const_eval.ts#evalConstIntExpr（关闭 D412） */
+  private constEvalEnv(): ConstIntEvalEnv {
+    return {
+      targetPtrBytes: 8,
+      lookupTopConst: (declKey, bareName) => {
+        if (declKey !== undefined) {
+          const ukey = unameOfKey(declKey);
+          const c = this.consts.get(ukey);
+          return c !== undefined ? { cycleKey: `const:${declKey}`, decl: c.decl } : null;
         }
-        return null;
-      case "IdentExpr": {
-        const key = identName(e);
-        const c = this.consts.get(key) ?? this.consts.get(e.name);
-        if (c === undefined || seen.has(key)) return null;
-        seen.add(key);
-        try {
-          return this.evalConstExpr(c.decl.value, seen);
-        } finally {
-          seen.delete(key);
-        }
-      }
-      case "FieldExpr": {
-        if (e.declKey !== undefined) {
-          const key = unameOfKey(e.declKey);
-          const c = this.consts.get(key);
-          if (c !== undefined && !seen.has(key)) {
-            seen.add(key);
-            try {
-              return this.evalConstExpr(c.decl.value, seen);
-            } finally {
-              seen.delete(key);
-            }
-          }
-        }
-        const so = this.staticOwnerOf(e.target);
+        const c = this.consts.get(bareName);
+        return c !== undefined ? { cycleKey: `const:${bareName}`, decl: c.decl } : null;
+      },
+      resolveHostName: (target) => {
+        const so = this.staticOwnerOf(target);
+        return so !== null ? so.owner : null;
+      },
+      lookupAssocConst: (target, memberName) => {
+        const so = this.staticOwnerOf(target);
         if (so === null) return null;
         const owner = so.owner;
-        const rawName = so.raw;
-        const key = `${owner}.${e.name}`;
-        const c = this.consts.get(key) ?? this.consts.get(`${rawName}.${e.name}`);
-        if (c !== undefined && !seen.has(key)) {
-          seen.add(key);
-          try {
-            return this.evalConstExpr(c.decl.value, seen);
-          } finally {
-            seen.delete(key);
-          }
-        }
+        const key = `${owner}.${memberName}`;
+        const c = this.consts.get(key) ?? this.consts.get(`${so.raw}.${memberName}`);
+        if (c !== undefined) return { cycleKey: `assoc:${key}`, decl: c.decl };
         // 台账 D217：用户类型固有 impl 上的关联常量（如 impl Lim { pub const A: i64 = 6 }）登记在 implConstList，按唯一属主名求值
-        if (!seen.has(key)) {
-          const ic = this.implConstList.find(
-            (x) =>
-              x.impl.forType === null &&
-              x.impl.typeParams.length === 0 &&
-              (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
-              implOwner(x.impl) === owner &&
-              x.decl.name === e.name,
-          );
-          if (ic !== undefined) {
-            seen.add(key);
-            try {
-              return this.evalConstExpr(ic.decl.value, seen);
-            } finally {
-              seen.delete(key);
-            }
-          }
-        }
-        if (SCALARS.has(owner)) {
-          const bitsMap: Record<string, bigint> = {
-            i8: 8n, u8: 8n, i16: 16n, u16: 16n, i32: 32n, u32: 32n, f32: 32n, char: 32n,
-            i64: 64n, u64: 64n, isize: 64n, usize: 64n, f64: 64n,
-          };
-          const bits = bitsMap[owner];
-          if (bits === undefined) return null;
-          if (e.name === "BITS") return bits;
-          const signed = owner.startsWith("i");
-          if (e.name === "MIN") return signed ? -(1n << (bits - 1n)) : 0n;
-          if (e.name === "MAX") return signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n;
-        }
-        return null;
-      }
-      case "TypeQueryExpr": {
+        const ic = this.implConstList.find(
+          (x) =>
+            x.impl.forType === null &&
+            x.impl.typeParams.length === 0 &&
+            (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
+            implOwner(x.impl, this.rawTypeAliases) === owner &&
+            x.decl.name === memberName,
+        );
+        return ic !== undefined ? { cycleKey: `assoc:${key}`, decl: ic.decl } : null;
+      },
+      resolveIntType: (t) => intScalarOfType(this.resolveTypeFull(t)),
+      evalTypeQuery: (tq) => {
         const qCtx = this.queryCtx();
-        if (e.op === "typeid") {
+        if (tq.op === "typeid") {
           try {
-            return evalTypeId(e.targetType, qCtx).id;
+            return { kind: "int", v: evalTypeId(tq.targetType, qCtx).id, ty: "u64" };
           } catch (err) {
             if (err instanceof UnresolvedConstArgError) return null;
             throw err;
           }
         }
-        const layout = evalLayout(e.targetType, qCtx);
+        const layout = evalLayout(tq.targetType, qCtx);
         if (layout === null) return null;
-        return e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
-      }
-      case "CastExpr":
-        return !e.checked ? this.evalConstExpr(e.target, seen) : null;
-      case "UnaryExpr": {
-        const v = this.evalConstExpr(e.operand, seen);
-        if (v === null) return null;
-        if (e.op === "-") return -v;
-        if (e.op === "~") return ~v;
-        return null;
-      }
-      case "BinaryExpr": {
-        const l = this.evalConstExpr(e.left, seen);
-        const r = this.evalConstExpr(e.right, seen);
-        if (l === null || r === null) return null;
-        switch (e.op) {
-          case "+": return l + r;
-          case "-": return l - r;
-          case "*": return l * r;
-          case "/": return r === 0n ? null : l / r;
-          case "%": return r === 0n ? null : l % r;
-          case "<<": return r < 0n || r >= 64n ? null : l << r;
-          case ">>": return r < 0n || r >= 64n ? null : l >> r;
-          case "&": return l & r;
-          case "|": return l | r;
-          case "^": return l ^ r;
-          default: return null;
-        }
-      }
-      default:
-        return null;
-    }
+        return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+      },
+    };
+  }
+
+  private evalConstExpr(e: Expr): bigint | null {
+    const res = evalConstIntExpr(e, this.constEvalEnv(), null);
+    return res.kind === "int" ? res.v : null;
   }
 
   /** impl 常量发射体：泛型 impl 的常量按 __td 前导取字典（`impl<T> W<T> { const K = sizeof<T>() }`） */
@@ -1725,7 +1763,7 @@ export class JsGen {
       if (!(e instanceof Unsupported)) throw e;
       this.lines.length = mark;
       this.indent = savedIndent;
-      const why = `const ${implOwner(impl)}.${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      const why = `const ${implOwner(impl, this.rawTypeAliases)}.${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
       this.unsupported.push(why);
       this.emit(`function ${js}(${dicts.join(", ")}) { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
     } finally {
@@ -1882,7 +1920,7 @@ export class JsGen {
   private implInfoOf(d: ImplDecl): ImplEntityInfo {
     const cached = this.implEntities.get(d);
     if (cached !== undefined) return cached;
-    const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+    const ownerT = resolveImplTargetType(d, this.rawTypeAliases);
     const tpSet = new Set(d.typeParams.map((tp) => tp.name));
     const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n));
     const trait = d.forType !== null ? nomName(d.target) : "";
@@ -1977,7 +2015,7 @@ export class JsGen {
     const savedSelf = this.implSelf;
     const savedEntity = this.implEntity;
     this.implTps = this.implTypeParamsOf(d);
-    this.implSelf = d.forType ?? d.target;
+    this.implSelf = resolveImplTargetType(d, this.rawTypeAliases);
     this.implEntity = this.implInfoOf(d);
     try {
       this.emitImplBody(d);
@@ -1989,7 +2027,7 @@ export class JsGen {
   }
 
   private emitImplBody(d: ImplDecl): void {
-    const owner = implOwner(d);
+    const owner = implOwner(d, this.rawTypeAliases);
     const ie = this.implEntity!;
     const overridden = new Set(d.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
     // trait 默认方法：impl 未覆写时登记为 viaDefault 候选（分派让位给写明/固有候选，P-24 §10.8）
@@ -2009,6 +2047,41 @@ export class JsGen {
       }
     }
     for (const m of d.members) {
+      if (m.kind === "AssocTypeBinding") {
+        // 关闭 D421：向 jrt 注册运行期关联类型绑定，复用 implMeta（tps/pat/tpPos）与现有 selectDef/implDictsOf 匹配路径
+        const traitKey = d.forType !== null ? nomName(d.target) : null;
+        const implMeta = `{tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, id: ${JSON.stringify(ie.id)}}`;
+        const st = this.site(m.span);
+        const savedFn = this.fn;
+        this.fn = {
+          fallible: false,
+          ret: null,
+          d0: "0",
+          smark: "0",
+          ensures: [],
+          olds: new Map(),
+          typeParams: this.implTps.map((tp) => tp.name),
+          typeSetParams: new Map(),
+          emittedTsMaps: new Map(),
+          ...this.buildFnGcFields(null, null, null),
+        };
+        const boundTy = substSelfType(m.bound, this.implSelf, traitKey ?? undefined);
+        let dictExpr: string | null = null;
+        try {
+          dictExpr = this.dictCode(boundTy, null, st);
+        } finally {
+          this.fn = savedFn;
+        }
+        const tdParams = this.implTps.map((_, i) => `__td${i}`).join(", ");
+        const bodyExpr =
+          dictExpr !== null
+            ? dictExpr
+            : `(() => { throw new J.Unrunnable(${JSON.stringify(`关联类型绑定 ${owner}.${m.name} 无法构造运行期字典`)}); })()`;
+        this.emit(
+          `rt.defineAssoc(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${JSON.stringify(traitKey)}, (${tdParams}) => ${bodyExpr}, ${implMeta});`,
+        );
+        continue;
+      }
       if (m.kind !== "FnDecl") continue;
       if (m.body === null) {
         // 纯 .jni 外部蓝图方法无实现体时登记不可执行桩（记 unrunnable 而非 illtyped，与外部自由函数同口径）
@@ -2046,7 +2119,7 @@ export class JsGen {
       this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(this.gcState.lowerError)}); }`);
       return;
     }
-    const blueprint = this.contracts.get(owner === null ? dn : `${owner}.${d.name}`);
+    const blueprint = owner !== null ? lookupMethodBlueprintDecl(this.contracts, owner, d.name) : this.contracts.get(dn);
     const own = this.effectiveTypeParams(d, blueprint);
     // R7-B2：impl 层形参进发射体 __td 序前段——`impl<T> W<T>` 的方法体里 `sizeof<T>()`
     // 直接取 __td 槽；同名形参（方法声明遮蔽 impl）不重复占位
@@ -2115,6 +2188,18 @@ export class JsGen {
         );
       });
       this.declParams(d.params, isCurDropHook);
+      // 关闭 D418：复用中立层唯一 structInvariantWeavePolicy 判定是否编织宿主结构体 invariant（入口/出口/raiseExit）
+      if (owner !== null && info.implDecl !== undefined) {
+        const invHelper = this.structInvHelpers.get(owner);
+        const invPolicy = structInvariantWeavePolicy(d, blueprint, info.implDecl, invHelper !== undefined);
+        const selfJs = this.lookup("self");
+        if (invPolicy.weave && invHelper !== undefined && selfJs !== null) {
+          this.fn.structInv = { helper: invHelper, policy: invPolicy, selfJs };
+          if (invPolicy.entry) {
+            this.emitStructInvCall(invHelper, `rt.place(${selfJs}, ${this.site(d.span)})`, this.site(d.span));
+          }
+        }
+      }
       for (const c of contracts) {
         if (c.kind !== "RequiresClause") continue;
         const m = `$m${this.tmpN++}`;
@@ -2123,7 +2208,7 @@ export class JsGen {
         this.open(`if (!rt.truth(${t}, ${this.site(c.span)}))`);
         if (c.elseExpr !== null) {
           const e = this.gv(c.elseExpr);
-          this.emitFnExitUnwind(this.site(c.span), e);
+          this.emitFnExitUnwind(this.site(c.span), e, false);
           this.emit(`return rt.err(${e});`);
         } else {
           this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "requires 不成立", ${this.site(c.span)});`);
@@ -2676,11 +2761,14 @@ export class JsGen {
       }
     }
     if (code !== null) this.open(`try`);
+    if (f.structInv !== undefined && f.structInv.policy.exit) {
+      this.emitStructInvCall(f.structInv.helper, `rt.place(${f.structInv.selfJs}, ${st})`, st);
+    }
     if (f.ensures.length > 0) {
       this.emit(`rt.enter();`);
       this.pushScope();
       const r = this.bind("result");
-      this.emit(`const ${r} = rt.decl("result", ${v}, false, ${st});`);
+      this.emit(`const ${r} = rt.decl("result", ${v}, false, ${st}, null, true);`);
       for (const e of f.ensures) {
         const t = this.gv(e);
         this.emit(`if (!rt.truth(${t}, ${st})) throw new J.Fault("CONTRACT_VIOLATION", "ensures 不成立", ${st});`);
@@ -2791,16 +2879,16 @@ export class JsGen {
             this.emit(`const $ok = rt.match(${got}, ${this.pat(errPat)}, ${this.site(span)}) !== null;`);
           } else {
             const want = JSON.stringify(this.resolveOwnerName(nomName(a.errorType)));
-            this.emit(`const $ok = rt.isFail(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+            this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
           }
         }
       } else if (a.expected !== null) {
         const exp = this.gplace(a.expected);
-        this.emit(`const $ok = rt.eq(rt.isFail(${got}, ${this.site(span)}) ? undefined : rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
+        this.emit(`const $ok = rt.isResultErr(${got}, ${this.site(span)}) ? false : rt.eq(rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
       } else {
         this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
       }
-      this.emitFnExitUnwind(this.site(span));
+      this.emitFnExitUnwind(this.site(span), undefined, false);
       this.emit(`if (!$ok) throw new J.TestFail("蓝图断言不成立 @" + ${this.site(span)});`);
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e;
@@ -4076,6 +4164,16 @@ export class JsGen {
       }
       case "PatternVariant": {
         const out: { name: string; own: boolean; ty: TypeExpr | null; node: object }[] = [];
+        const structRecName = this.resolveStructRecordPatName(p);
+        if (structRecName !== null) {
+          const stTy: TypeExpr = rty ?? p.type;
+          for (const f of p.record ?? []) {
+            const ft = this.memberTy(stTy, f.name);
+            if (f.pattern === null) out.push({ name: f.name, own: f.mode === "own", ty: ft, node: f });
+            else out.push(...this.patNames(f.pattern, ft, f.mode === "own"));
+          }
+          return out;
+        }
         const pv = variantPathOf(p.type);
         const vName = pv.member;
         const ownerName =
@@ -4113,6 +4211,14 @@ export class JsGen {
     }
   }
 
+  /** 唯一判定 PatternVariant 是否为结构体记录模式（优先于枚举变体扫描，防同名变体抢占；关闭 D79/D138） */
+  private resolveStructRecordPatName(p: Extract<Pattern, { kind: "PatternVariant" }>): string | null {
+    if (p.record === null) return null;
+    if (p.type.declSegs !== undefined && p.type.declSegs < p.type.path.length) return null;
+    const stName = this.resolveOwnerName(nomName(p.type));
+    return this.structs.has(stName) ? stName : null;
+  }
+
   /** 模式描述（jrt.Pat） */
   private pat(p: Pattern, inheritOwn = false): string {
     switch (p.kind) {
@@ -4132,11 +4238,23 @@ export class JsGen {
       case "PatternTuple":
         return `{ k: "tuple", ps: [${p.items.map((it) => this.pat(it)).join(", ")}] }`;
       case "PatternVariant": {
+        // 结构体记录模式优先识别（D79 / D138 / 设计卡 FC-11）：防止同名枚举变体经 ownerOfVariant 抢占
+        const structRecName = this.resolveStructRecordPatName(p);
+        if (structRecName !== null) {
+          const fields = p.record!.map((f) => {
+            const fp =
+              f.pattern === null
+                ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }`
+                : this.pat(f.pattern, f.mode === "own");
+            return `{ name: ${JSON.stringify(f.name)}, p: ${fp} }`;
+          });
+          return `{ k: "record", t: ${JSON.stringify(structRecName)}, fields: [${fields.join(", ")}] }`;
+        }
         const pv = variantPathOf(p.type);
         const vname = pv.member;
         const owner = pv.owner !== null ? this.resolveOwnerName(pv.owner) : this.ownerOfVariant(vname);
         const info = owner !== null ? this.variants.get(`${owner}.${vname}`) : undefined;
-        // 结构体记录模式（val Hold { own slot } = ... / match h { Hold { a, b } -> ... }，P-29 / D147 FC-16）
+        // 兜底：未入 this.structs 的记录模式（保持与既有行为一致）
         if (info === undefined && p.record !== null) {
           const stName = this.resolveOwnerName(nomName(p.type));
           const fields = p.record.map((f) => {
@@ -4431,7 +4549,7 @@ export class JsGen {
       case "IdentExpr": {
         const c = this.lookup(e.name);
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
-        const k = this.consts.get(e.name);
+        const k = e.declKey !== undefined ? this.consts.get(unameOfKey(e.declKey)) : this.consts.get(e.name);
         if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
         const f = this.fns.get(e.name);
         if (f !== undefined) {
@@ -4640,14 +4758,27 @@ export class JsGen {
           this.emit(`rt.releaseTempExclFrom(${rngMark}, ${res});`);
           return { code: res, isPlace: true };
         }
-        const t = this.gplace(e.target);
+        const idxGuardVars: string[] = [];
+        const tGuardSite = this.lookupGuardSites(e.target, "call_arg_read")[0];
+        const tPeeled = tGuardSite?.peeled ?? null;
+        const t = tPeeled !== null
+          ? this.emitGcReadArg(tPeeled, idxGuardVars, st, e.target)
+          : this.gplace(e.target);
         if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
         const ixMark = this.emitExclMark();
-        const ixRaw = this.gp(e.index);
+        const ixGuardSite = this.lookupGuardSites(e.index, "call_arg_read")[0];
+        const ixPeeled = ixGuardSite?.peeled ?? null;
+        const ixRaw = ixPeeled !== null
+          ? { code: this.emitGcReadArg(ixPeeled, idxGuardVars, st, e.index), isPlace: false }
+          : this.gp(e.index);
         const ixCode = this.tmp(`rt.evalOperand(${ixRaw.code}, ${ixMark}, ${st})`);
         this.emit(`rt.releaseTempExclFrom(${ixMark}, ${ixCode});`);
-        return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${ixCode}, ${st})`), isPlace: true };
+        const idxCall = `rt.${unchk ? "uindex" : "index"}(${t}, ${ixCode}, ${st})`;
+        const code = idxGuardVars.length > 0
+          ? this.wrapCallWithGuards(idxCall, idxGuardVars, null, st, [], [], [])
+          : this.tmp(idxCall);
+        return { code, isPlace: true };
       }
       case "CallExpr":
         // S5d（台账 T5）：管道去糖后就是普通调用（next/00 §8.1）；左端模态不合成 own，mut 与只读同样传位置
@@ -5338,9 +5469,14 @@ export class JsGen {
 
   /** E.V（单元变体）、关联常量、标量关联常量、跨模块函数值（mod.fn）与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
-    // D341：跨模块限定函数名作一等函数值（`mod.fn` 及泛型 `mod.fn` 按作值点注解补前导）
+    // D341 + D419：跨模块限定函数名作一等函数值（`mod.fn`）与跨模块限定顶层常量（`mod.K`）均按 declKey 查唯一名
     if (e.declKey !== undefined) {
-      const f = this.fns.get(unameOfKey(e.declKey));
+      const ukey = unameOfKey(e.declKey);
+      const kc = this.consts.get(ukey);
+      if (kc !== undefined) {
+        return { code: this.tmp(`rt.copy(${kc.js}())`), isPlace: false };
+      }
+      const f = this.fns.get(ukey);
       if (f !== undefined) {
         const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
         if (tps.length > 0) {
@@ -5375,6 +5511,24 @@ export class JsGen {
         }
         return { code: this.unr(`泛型 impl 常量 ${owner}.${e.name} 的字典无法发射`), isPlace: false };
       }
+      // 常量位（如 [S.K]i64 长度表达式）未走 synth 写 implId 时，按唯一非泛型固有 impl 常量兜底（与 evalConstExpr 同口径）
+      if (implId === undefined) {
+        const matched = this.implConstList.filter(
+          (x) =>
+            x.impl.forType === null &&
+            x.impl.typeParams.length === 0 &&
+            (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
+            implOwner(x.impl, this.rawTypeAliases) === owner &&
+            x.decl.name === e.name,
+        );
+        if (matched.length === 1) {
+          const ie = this.implInfoOf(matched[0]!.impl);
+          const mkc = this.implConstJs.get(`${ie.id}#${e.name}`);
+          if (mkc !== undefined && mkc.arity === 0) {
+            return { code: this.tmp(`rt.copy(${mkc.js}())`), isPlace: false };
+          }
+        }
+      }
     }
     const k = this.consts.get(`${owner}.${e.name}`) ?? this.consts.get(`${rawName}.${e.name}`);
     if (k !== undefined) {
@@ -5402,8 +5556,123 @@ export class JsGen {
     return null;
   }
 
+  private emitStructInvCall(helper: StructInvHelperInfo, selfLocCode: string, st: string): void {
+    const tps = helper.decl.typeParams;
+    if (tps.length === 0) {
+      this.emit(`${helper.js}(${selfLocCode});`);
+      return;
+    }
+    const dv = `$id${this.tmpN++}`;
+    this.emit(`const ${dv} = rt.deref(rt.val(${selfLocCode}, ${st}), ${st}).dicts ?? [];`);
+    const tdArgs = tps.map((_, i) => `${dv}[${i}]`);
+    const tsArgs: string[] = [];
+    for (const [tpName, cands] of helper.typeSetParams) {
+      const tpIdx = tps.findIndex((tp) => tp.name === tpName);
+      tsArgs.push(`rt.tsIndexOfName(${dv}[${tpIdx}]?.name ?? null, ${JSON.stringify(cands.map((c) => c.dictKey))})`);
+    }
+    this.emit(`${helper.js}(${[...tdArgs, ...tsArgs, selfLocCode].join(", ")});`);
+  }
+
+  private emitStructInvariantHelper(helper: StructInvHelperInfo): void {
+    const s = helper.decl;
+    const tps = s.typeParams;
+    const dicts = tps.map((_, i) => `__td${i}`);
+    const tsParams = [...helper.typeSetParams.keys()].map((name) => `__ts_${ident(name)}`);
+    const savedFile = this.file;
+    const savedFn = this.fn;
+    const savedCurFnDecl = this.curFnDecl;
+    const savedImplSelf = this.implSelf;
+    const savedImplTps = this.implTps;
+    const savedScopes = [...this.scopes];
+    const savedLoops = [...this.loops];
+    const mark = this.lines.length;
+    const savedIndent = this.indent;
+    this.file = s.span.file;
+    this.curFnDecl = null;
+    this.implTps = tps;
+    const dk = this.declKeys.get(s);
+    this.implSelf = {
+      kind: "TypeName",
+      path: [helper.name],
+      segArgs: [tps.map((tp): TypeExpr => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: tp.span }))],
+      ...(dk !== undefined ? { declKey: dk, declSegs: 1 } : {}),
+      span: s.span,
+    };
+    this.scopes.length = 0;
+    this.loops.length = 0;
+    try {
+      this.open(`function ${helper.js}(${[...dicts, ...tsParams, "$self"].join(", ")})`);
+      const d0 = `$d${this.tmpN++}`;
+      const smark = `$sm${this.tmpN++}`;
+      const st = this.site(s.span);
+      this.emit(`const ${d0} = rt.depth;`);
+      this.emit(`const ${smark} = rt.stackMark();`);
+      this.emit(`rt.enter(true);`);
+      this.pushScope();
+      this.fn = {
+        fallible: false,
+        ret: null,
+        d0,
+        smark,
+        ensures: [],
+        olds: new Map(),
+        typeParams: tps.map((tp) => tp.name),
+        typeSetParams: helper.typeSetParams,
+        emittedTsMaps: new Map(),
+        ...this.buildFnGcFields(null, null, null),
+      };
+      const selfJs = this.bind("self");
+      this.declTypes.set(selfJs, this.implSelf);
+      this.bindConcreteTypes.set(selfJs, helper.name);
+      this.emit(`const ${selfJs} = rt.decl("self", $self, false, ${st});`);
+      for (const inv of helper.invExprs) {
+        const invSt = this.site(inv.span);
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        const t = this.gv(inv);
+        this.open(`if (!rt.truth(${t}, ${invSt}))`);
+        this.emit(`rt.unwindTo(${d0}, ${invSt});`);
+        this.emit(`rt.stackRestore(${smark}, ${invSt});`);
+        this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "invariant 不成立", ${invSt});`);
+        this.close();
+        this.emit(`rt.tend(${m}, ${invSt});`);
+      }
+      this.emit(`rt.unwindTo(${d0}, ${st});`);
+      this.emit(`rt.stackRestore(${smark}, ${st});`);
+      this.popScope();
+      this.close();
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      this.lines.length = mark;
+      this.indent = savedIndent;
+      const why = `${helper.name} invariant：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      this.unsupported.push(why);
+      this.emit(`function ${helper.js}() { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
+    } finally {
+      this.file = savedFile;
+      this.fn = savedFn;
+      this.curFnDecl = savedCurFnDecl;
+      this.implSelf = savedImplSelf;
+      this.implTps = savedImplTps;
+      this.scopes.length = 0;
+      this.scopes.push(...savedScopes);
+      this.loops.length = 0;
+      this.loops.push(...savedLoops);
+    }
+  }
+
+  private rootIdentOf(e: Expr): string | null {
+    if (e.kind === "IdentExpr") return e.name;
+    if (e.kind === "FieldExpr") return this.rootIdentOf(e.target);
+    return null;
+  }
+
   private exprTypeSetParam(e: Expr): string | null {
     if (this.fn === null || this.fn.typeSetParams.size === 0) return null;
+    // 关闭 D440：优先信任检查器注解 e.ty（如 x: T 调 x.leading_zeros() 返回固定标量 isize，绝非 T），
+    // 杜绝沿 CallExpr.callee.target 盲目反推接收者类型集形参导致错型强制转换
+    const annTy = this.tyOf(e);
+    if (annTy !== null) return this.bareTypeSetParam(annTy);
     switch (e.kind) {
       case "IdentExpr": {
         const js = this.lookup(e.name);
@@ -5430,14 +5699,32 @@ export class JsGen {
         return null;
       case "CallExpr":
         if (e.callee.kind === "FieldExpr") {
+          const cf = e.callee;
           if (
-            e.callee.target.kind === "IdentExpr" &&
-            this.lookup(e.callee.target.name) === null &&
-            this.fn.typeSetParams.has(e.callee.target.name)
+            cf.target.kind === "IdentExpr" &&
+            this.lookup(cf.target.name) === null &&
+            this.fn.typeSetParams.has(cf.target.name)
           ) {
-            return e.callee.target.name;
+            return cf.target.name;
           }
-          return this.exprTypeSetParam(e.callee.target);
+          // 未定型（--unchecked）回退（设计卡 FC-5）：若方法在类型集候选内建表里返回非 Self 类型（固定标量如 leading_zeros -> isize，或元组如 widening_mul/overflowing_*），不归为类型集形参
+          const recvTs = this.exprTypeSetParam(cf.target);
+          if (recvTs !== null) {
+            const cands = this.fn.typeSetParams.get(recvTs);
+            if (cands !== undefined && cands.length > 0) {
+              const allNonSelfRet = cands.every((cand) => {
+                const bm = BUILTIN_METHODS.get(`${cand.head}.${cf.name}`);
+                return (
+                  bm !== undefined &&
+                  (bm.sig.ret === null ||
+                    bm.sig.ret.kind !== "name" ||
+                    (bm.sig.ret.name !== cand.head && bm.sig.ret.name !== "Self"))
+                );
+              });
+              if (allNonSelfRet) return null;
+            }
+          }
+          return recvTs;
         }
         return null;
       default:
@@ -5564,6 +5851,22 @@ export class JsGen {
     const tm = (nm: string | null): string => `, null, ${JSON.stringify(dictTmpl(r, nm))}`;
     switch (r.kind) {
       case "TypeName": {
+        // 关闭 D421：泛型形参上的抽象关联类型投影（如 `T.Unsigned` / `X.Inner` / `T.A.B`）在运行期经 rt.dictOfAssoc 逐跳解引用为真实 TypeDict
+        if (isAbstractAssocProj(r)) {
+          const headTpIdx = this.fn?.typeParams.indexOf(r.path[0]!) ?? -1;
+          if (headTpIdx >= 0) {
+            let expr = `__td${headTpIdx}`;
+            for (let i = 1; i < r.path.length; i++) {
+              const traitKey = i === 1 ? (r.projTrait ?? null) : null;
+              expr = `rt.dictOfAssoc(${expr}, ${JSON.stringify(r.path[i]!)}, ${JSON.stringify(traitKey)}, ${st})`;
+            }
+            if (allowed !== null) expr = `rt.withAllowed(${expr}, ${JSON.stringify(allowed)})`;
+            return wrapGc(expr);
+          }
+          return null;
+        }
+        // 失败关闭（D414/FC-11）：经 resolveTypeFull 归约后仍残留未归约具体关联投影时返回 null，严禁静默退化到宿主名
+        if (isConcreteAssocProj(r)) return null;
         const nm = this.resolveOwnerName(nomName(r));
         const targs = r.segArgs[r.segArgs.length - 1] ?? [];
         if (targs.length > 0) {
@@ -5815,23 +6118,30 @@ export class JsGen {
   private call(e: Extract<Expr, { kind: "CallExpr" }>, want: TypeExpr | null = null): string {
     const st = this.site(e.span);
     const c = e.callee;
-    const isMemPath =
-      c.kind === "FieldExpr" &&
-      ((c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null && c.target.name === "mem") ||
-        (c.target.kind === "FieldExpr" &&
-          c.target.target.kind === "IdentExpr" &&
-          this.lookup(c.target.target.name) === null &&
-          c.target.target.name === "std" &&
-          c.target.name === "mem"));
-    const isStdMemIdent = (name: "swap" | "replace" | "take"): boolean =>
-      c.kind === "IdentExpr" &&
-      this.lookup(c.name) === null &&
-      (c.name === `__jn_mem_${name}` ||
-        (c.name === name && (c.declKey === `std::std.mem:${name}` || !this.fns.has(name))));
-    if (
-      (isMemPath && c.kind === "FieldExpr" && c.name === "swap") ||
-      isStdMemIdent("swap")
-    ) {
+    // 关闭 D415：任意深度的已解析模块限定函数调用（如 `std.cmp.min(...)` / `std.mem.swap(...)` / `a.b.c.f(...)`）
+    // 统一经 resolver 写入的 `c.declKey` 直接命中 `this.fns` 并走 `emitGenericFnCall`（将 `e` CallExpr 的实例化注解交给泛型前导）
+    if (c.kind === "FieldExpr" && c.declKey !== undefined) {
+      const modFn = this.fns.get(unameOfKey(c.declKey));
+      if (modFn !== undefined) {
+        return this.emitGenericFnCall(modFn, e, st, want);
+      }
+    }
+    // 标准库实现体内 `__jn_mem_{swap,replace,take}` 内建原语（零硬编码模块路径字符串）；
+    // 对单文件未装载依赖的内联测试，仅当 `c.declKey === undefined && !this.fns.has(name)` 且为未解析裸名/未装载导入别名时回退原语
+    const intrinsicMem =
+      c.kind === "IdentExpr" && this.lookup(c.name) === null && c.declKey === undefined
+        ? stdMemIntrinsicOf(c.name, this.filePkgIds.get(this.file))
+        : null;
+    const isUnloadedMemFallback = (name: "swap" | "replace" | "take"): boolean => {
+      if (this.fns.has(name)) return false;
+      if (c.kind === "IdentExpr") return c.declKey === undefined && this.lookup(c.name) === null && c.name === name;
+      if (c.kind === "FieldExpr" && c.declKey === undefined && c.name === name) {
+        const root = this.rootIdentOf(c.target);
+        return root !== null && this.lookup(root) === null && (this.importAliases.has(root) || this.importRoots.has(root));
+      }
+      return false;
+    };
+    if (intrinsicMem === "swap" || isUnloadedMemFallback("swap")) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];
       const exclMark = this.emitExclMark();
@@ -5842,10 +6152,7 @@ export class JsGen {
       const a1 = e.args[1] !== undefined ? this.arg(e.args[1], guardVars, dynVar, reserveVars, mutRefreshSlots) : "undefined";
       return this.wrapCallWithGuards(`rt.memSwap(${a0}, ${a1}, ${st})`, guardVars, dynVar, st, reserveVars, [], mutRefreshSlots, exclMark);
     }
-    if (
-      (isMemPath && c.kind === "FieldExpr" && c.name === "replace") ||
-      isStdMemIdent("replace")
-    ) {
+    if (intrinsicMem === "replace" || isUnloadedMemFallback("replace")) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];
       const exclMark = this.emitExclMark();
@@ -5856,10 +6163,7 @@ export class JsGen {
       const a1 = e.args[1] !== undefined ? this.arg(e.args[1], guardVars, dynVar, reserveVars, mutRefreshSlots) : "undefined";
       return this.wrapCallWithGuards(`rt.memReplace(${a0}, ${a1}, ${st})`, guardVars, dynVar, st, reserveVars, [], mutRefreshSlots, exclMark);
     }
-    if (
-      (isMemPath && c.kind === "FieldExpr" && c.name === "take") ||
-      isStdMemIdent("take")
-    ) {
+    if (intrinsicMem === "take" || isUnloadedMemFallback("take")) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];
       const exclMark = this.emitExclMark();
@@ -5893,6 +6197,11 @@ export class JsGen {
       }
       const tsStaticCands = identOwner ? this.fn?.typeSetParams.get(rawOwner) : undefined;
       if (tsStaticCands !== undefined && tsStaticCands.length > 0) {
+        // 关闭 D442：类型集形参 `T.default()` 直接经运行期真实类型字典 `__td<tpIdx>` 分派，完整覆盖内建标量/isize/usize/容器与用户 impl Default
+        const tsTpIdx = this.fn?.typeParams.indexOf(rawOwner) ?? -1;
+        if (c.name === "default" && e.args.length === 0 && tsTpIdx >= 0) {
+          return this.tmp(`rt.callStatic(__td${tsTpIdx}, "default", [], ${st})`);
+        }
         const guardVars: string[] = [];
         const reserveVars: string[] = [];
         const exclMark = this.emitExclMark();
@@ -6512,7 +6821,20 @@ export class JsGen {
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     // R7-B2：泛型结构体的实例字典（ctorInst）；非泛型留 undefined
     const dd = this.ctorDicts(e, st);
-    return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st}${dd !== null ? `, ${dd}` : ""})`);
+    const recVal = this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st}${dd !== null ? `, ${dd}` : ""})`);
+    // 关闭 D418：结构体构造完成后先以 rt.tmp 托管再调用 INV_<struct>，违约抛 CONTRACT_VIOLATION 时自动拆栈释放零泄漏
+    const invHelper = this.structInvHelpers.get(name);
+    if (invHelper !== undefined) {
+      const m = `$m${this.tmpN++}`;
+      const recLoc = `$rl${this.tmpN++}`;
+      this.emit(`const ${m} = rt.tmark();`);
+      this.emit(`const ${recLoc} = rt.tmp(${recVal}, ${st});`);
+      this.emitStructInvCall(invHelper, recLoc, st);
+      const outVal = this.tmp(`rt.take(${recLoc}, ${st})`);
+      this.emit(`rt.tend(${m}, ${st});`);
+      return outVal;
+    }
+    return recVal;
   }
 
   /**

@@ -1,0 +1,11 @@
+// D430（基线既有，范围外）：C99 对 `new heap <自由函数名>` 装箱为 heap fn 生成非法 C（jn_fn_heap_t 赋 void*），原生编译失败关闭；jrt 通过
+fn add3(x: i64) -> i64 { return x + 3 }
+fn call_it(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+pub fn t() -> i64 {
+  val g: heap fn(i64) -> i64 = new heap add3
+  return call_it(*g, 9)
+}
+pub fn t2() -> i64 {
+  val g: heap fn(i64) -> i64 = new heap add3
+  return 1
+}

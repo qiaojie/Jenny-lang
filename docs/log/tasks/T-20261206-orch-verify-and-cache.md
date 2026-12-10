@@ -1,7 +1,7 @@
 # 任务日志：T-20261206-orch-verify-and-cache
 
 > **任务**：编排实施期 Verify RPC（`node tools/orchestrator.ts verify`）、`impact_scan.ts` 双树缓存与 2 核分片、以及 `formal_check` / `impact_scan` 中性合入缓存保活
-> **短计划**：[`docs/plan/2026-12-06_orch_verify_and_cache_plan.md`](../../plan/2026-12-06_orch_verify_and_cache_plan.md)
+> **短计划**：[`docs/plan/archive/2026-12-06_orch_verify_and_cache_plan.md`](../../plan/archive/2026-12-06_orch_verify_and_cache_plan.md)
 > **分支与提交**：`T-20261206-orch-verify-and-cache`（基线 `develop` `6120b428`；计划 `e4f819c4`、实现 `597d96ce`、初版日志 `09ebedce`、验收报告 `c452c667`、返工修复 `a41e9301`）
 > **状态**：🔎 返工自检通过，待独立复核
 > **台账**：无需更新台账（本单为编排器与工具链提效，不涉及编译器缺陷台账或临时措施）

@@ -1,0 +1,8 @@
+// C10：泛型枚举元组变体对侧期望下推（78143758 新增的 hasForeignPlaceholder 路径）：已标注一侧 == 未标注 Opt.S(1) → 合法并实跑；两侧都未标注 → 应报 E0345
+enum Opt<T> { S(T), N }
+fn run() {
+  val a: Opt<u8> = Opt.S(1)
+  assert(a == Opt.S(1))
+  assert(Opt.S(1) == a)
+  assert(a != Opt.N)
+}

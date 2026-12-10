@@ -1,0 +1,8 @@
+// S08_float_shift 【健全性】整数字面量移位进浮点去向（val a: [2]f64 = [1 << 1, 2.0]）：f64/f32 不支持内建 <<、>>（next/01 §1.2），基线报 E0339，须拒绝（码按 R02 §1.1 移位条款由实施方论证）；C-2 待验树零诊断放行、jrt illtyped
+// expect: REJECT
+fn g(x: f64) -> f64 { return x }
+fn h() -> f64 {
+  val a: [2]f64 = [1 << 1, 2.0]
+  return a[0]
+}
+test "t" { assert(h() >= 0.0) }

@@ -1,7 +1,7 @@
 // ============================================================================
 // backend/lower/index —— 共用降级层唯一对外入口 lowerModuleGc() 与公共类型再导出
 //
-// 依据：docs/plan/s2_6_lower_layer_design.md v3 §0 第 1 条、§3.1；
+// 依据：docs/plan/archive/s2_6_lower_layer_design.md v3 §0 第 1 条、§3.1；
 //       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.1 第 1 条。
 //
 // 铁律：
@@ -34,7 +34,13 @@ import {
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type { PredAnswer, PredIndex } from "../../sema/predicates.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { substTypeParamsStatic } from "../../sema/type_subst.ts";
+import {
+  buildAssocTypeIndex,
+  makeProjTraitLookup,
+  resolveImplTargetType,
+  tryResolveConcreteAssocProj,
+  type AssocReduceContext,
+} from "../../sema/type_subst.ts";
 import {
   analyzeGcGuards,
   type GcGuardAuditReport,
@@ -124,6 +130,77 @@ export {
   type ShadowSlotSpec,
 } from "./gc_roots.ts";
 
+export {
+  emitLayoutStaticAssertUnit,
+  LayoutRegistry,
+  lowerTypeLayout,
+  makeStackDynLayoutDesc,
+  sanitizeCIdent,
+  type CEnumVariantLayout,
+  type CFieldLayout,
+  type CLayoutDesc,
+  type CLayoutKind,
+  type LayoutLoweringContext,
+  type StaticAssertEmitOptions,
+} from "./layout.ts";
+
+export {
+  createMangleTable,
+  lowerParamAbi,
+  lowerReturnAbi,
+  mangleSymbol,
+  type AbiLoweringContext,
+  type CParamAbi,
+  type CParamPassKind,
+  type CReturnAbi,
+  type LowerParamAbiInput,
+  type MangleDeclKind,
+  type MangleRequest,
+  type MangleTable,
+} from "./abi.ts";
+
+export {
+  lowerModuleCleanup,
+  type BindingInactivation,
+  type CleanupBindingSlot,
+  type CleanupLoweringInput,
+  type ConstructTxnPlan,
+  type ConstructTxnSlot,
+  type DropActionKind,
+  type EarlyExitCleanup,
+  type EarlyExitKind,
+  type ExplicitDropAction,
+  type FnCleanupPlan,
+  type LexicalScopePlan,
+  type LoweredCleanupProgram,
+  type OverwritePlan,
+  type OverwriteStepKind,
+  type PhiJoinDrop,
+} from "./cleanup.ts";
+
+export {
+  analyzeBuildCfg,
+  buildErrorRegistry,
+  collectMonoProgram,
+  inferFnValueTypeArgs,
+  renderBuildCfgHeader,
+  type AutoDerivedTrait,
+  type BuildCfgMacros,
+  type BuildCfgOptions,
+  type ErrorRegistryEntry,
+  type MonoDerivedTraitInst,
+  type MonoEnumInst,
+  type MonoExplicitSeed,
+  type MonoFnInst,
+  type MonoInput,
+  type MonoLimits,
+  type MonoProgram,
+  type MonoStructInst,
+  type MonoUsageFlags,
+  type MonoVTableInst,
+  type MonoVTableMethodSlot,
+} from "./mono.ts";
+
 export type CoreModuleFile = ModuleFile;
 
 /** 共用降级层输入（设计卡 §3.1；可选只读字段 constKeys / implConstKeys / implConstNames / variants 供 isStaticPath 精准复现 gen.ts） */
@@ -184,10 +261,10 @@ export interface BuildLowerGcInputOptions {
   readonly gcPolicy?: "cyclic" | "rc_only" | "forbid";
 }
 
-function implOwnerName(d: ImplDecl): string {
-  const f = d.forType;
-  if (f !== null && f.kind === "TypeName") return nomName(f);
-  if (f !== null && f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
+function implOwnerName(d: ImplDecl, typeAliases: ReadonlyMap<string, TypeAliasDecl>): string {
+  const f = resolveImplTargetType(d, typeAliases);
+  if (f.kind === "TypeName") return nomName(f);
+  if (f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
   return nomName(d.target);
 }
 
@@ -231,10 +308,6 @@ export function buildLowerGcInput(
   const implConstNames = new Set<string>();
   const variants = buildBuiltinVariants();
   const userDropTypes = new Set<string>();
-  const assocBindings = new Map<
-    string,
-    { readonly traitKey: string | null; readonly typeParams: readonly TypeParam[]; readonly target: TypeExpr }[]
-  >();
 
   for (const f of files) {
     const mk = modKeyIn(f, headKey);
@@ -282,66 +355,8 @@ export function buildLowerGcInput(
         case "ConstDecl":
           constKeys.add(un);
           break;
-        case "ImplDecl": {
-          const owner = implOwnerName(it);
-          const host = hostOfImpl(it);
-          const implTraitKey = it.forType !== null ? nomName(it.target) : null;
-          for (const m of it.members) {
-            if (m.kind === "AssocTypeBinding") {
-              const bk = `${owner}.${m.name}`;
-              const list = assocBindings.get(bk) ?? [];
-              list.push({ traitKey: implTraitKey, typeParams: it.typeParams, target: m.bound });
-              assocBindings.set(bk, list);
-              continue;
-            }
-            if (m.kind === "ConstDecl") {
-              implConstNames.add(`${owner}.${m.name}`);
-              continue;
-            }
-            if (m.kind !== "FnDecl") continue;
-            if (isDropHook(m, host)) {
-              userDropTypes.add(owner);
-            }
-            if (m.body === null) continue;
-            let tbl = methods.get(owner);
-            if (tbl === undefined) {
-              tbl = new Map();
-              methods.set(owner, tbl);
-            }
-            const list = tbl.get(m.name);
-            const info: LowerMethodInfo = { decl: m, owner, implDecl: it };
-            if (list === undefined) tbl.set(m.name, [info]);
-            else list.push(info);
-          }
-          break;
-        }
         default:
           break;
-      }
-    }
-  }
-
-  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts:1528-1541 viaDefault）
-  for (const f of files) {
-    for (const it of f.items) {
-      if (it.kind !== "ImplDecl" || it.forType === null) continue;
-      const trait = traits.get(nomName(it.target));
-      if (trait === undefined) continue;
-      const owner = implOwnerName(it);
-      const overridden = new Set(
-        it.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name),
-      );
-      for (const m of trait.members) {
-        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
-        let tbl = methods.get(owner);
-        if (tbl === undefined) {
-          tbl = new Map();
-          methods.set(owner, tbl);
-        }
-        const list = tbl.get(m.name);
-        const info: LowerMethodInfo = { decl: m, owner, implDecl: it, viaDefault: true };
-        if (list === undefined) tbl.set(m.name, [info]);
-        else list.push(info);
       }
     }
   }
@@ -362,6 +377,63 @@ export function buildLowerGcInput(
     userTraitSupertraits,
     builtinTypeSets,
   });
+
+  // D396 / FC-15：ImplDecl 归属扫描延后至 classifyTypeAliases 之后，经唯一入口 resolveImplTargetType 展开别名
+  for (const f of files) {
+    for (const it of f.items) {
+      if (it.kind !== "ImplDecl") continue;
+      const owner = implOwnerName(it, classified.valueAliases);
+      const host = hostOfImpl(it);
+      for (const m of it.members) {
+        if (m.kind === "AssocTypeBinding") {
+          continue;
+        }
+        if (m.kind === "ConstDecl") {
+          implConstNames.add(`${owner}.${m.name}`);
+          continue;
+        }
+        if (m.kind !== "FnDecl") continue;
+        if (isDropHook(m, host)) {
+          userDropTypes.add(owner);
+        }
+        if (m.body === null) continue;
+        let tbl = methods.get(owner);
+        if (tbl === undefined) {
+          tbl = new Map();
+          methods.set(owner, tbl);
+        }
+        const list = tbl.get(m.name);
+        const info: LowerMethodInfo = { decl: m, owner, implDecl: it };
+        if (list === undefined) tbl.set(m.name, [info]);
+        else list.push(info);
+      }
+    }
+  }
+
+  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts:1528-1541 viaDefault）
+  for (const f of files) {
+    for (const it of f.items) {
+      if (it.kind !== "ImplDecl" || it.forType === null) continue;
+      const trait = traits.get(nomName(it.target));
+      if (trait === undefined) continue;
+      const owner = implOwnerName(it, classified.valueAliases);
+      const overridden = new Set(
+        it.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name),
+      );
+      for (const m of trait.members) {
+        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+        let tbl = methods.get(owner);
+        if (tbl === undefined) {
+          tbl = new Map();
+          methods.set(owner, tbl);
+        }
+        const list = tbl.get(m.name);
+        const info: LowerMethodInfo = { decl: m, owner, implDecl: it, viaDefault: true };
+        if (list === undefined) tbl.set(m.name, [info]);
+        else list.push(info);
+      }
+    }
+  }
   const boundAliasCtx: BoundAliasContext = {
     typeSets: classified.typeSets,
     boundAliases: classified.boundAliases,
@@ -370,34 +442,15 @@ export function buildLowerGcInput(
     userTraitSupertraits,
   };
 
-  const defaultResolveAssoc = (t: TypeName): TypeExpr | null => {
-    if (t.declKey === undefined || t.declSegs === undefined || t.declSegs >= t.path.length) return null;
-    let cur: TypeExpr = {
-      ...t,
-      path: t.path.slice(0, t.declSegs),
-      segArgs: t.segArgs.slice(0, t.declSegs),
-      declSegs: t.declSegs,
-      projTrait: undefined,
-    };
-    const assocSegs = t.path.slice(t.declSegs);
-    for (let i = 0; i < assocSegs.length; i++) {
-      if (cur.kind !== "TypeName") return null;
-      const hostName = nomName(cur);
-      const cands = assocBindings.get(`${hostName}.${assocSegs[i]!}`);
-      if (cands === undefined || cands.length === 0) return null;
-      const filtered =
-        i === 0 && t.projTrait !== undefined
-          ? cands.filter((c) => c.traitKey === t.projTrait)
-          : cands;
-      if (filtered.length !== 1) return null;
-      const hit = filtered[0]!;
-      const hostArgs: readonly TypeExpr[] = cur.segArgs[cur.segArgs.length - 1] ?? [];
-      cur = hit.typeParams.length > 0 && hostArgs.length > 0
-        ? substTypeParamsStatic(hit.target, hit.typeParams, hostArgs)
-        : hit.target;
-    }
-    return cur;
+  const assocReduceCtx: AssocReduceContext = {
+    assocIndex: buildAssocTypeIndex(files, classified.valueAliases),
+    traits,
+    typeAliases: classified.valueAliases,
+    boundAliasCtx,
+    projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
   };
+  const defaultResolveAssoc = (t: TypeName): TypeExpr | null =>
+    tryResolveConcreteAssocProj(t, assocReduceCtx);
 
   return {
     files,
@@ -450,7 +503,7 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     for (const f of input.files) {
       for (const it of f.items) {
         if (it.kind === "ImplDecl") {
-          const owner = implOwnerName(it);
+          const owner = implOwnerName(it, input.typeAliases);
           for (const m of it.members) {
             if (m.kind === "ConstDecl") out.add(`${owner}.${m.name}`);
           }

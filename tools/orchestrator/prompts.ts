@@ -5,7 +5,7 @@
 // 验收线不必重跑、也不得改写这些数字。回执 JSON 的字段与 AGENT_RECEIPT_SCHEMA 一致，由 CLI 的 --json-schema 约束。
 // ============================================================================
 
-import type { TaskSpec } from "./types.ts";
+import type { BlueprintMode, TaskSpec } from "./types.ts";
 import { renderAcceptWriteRules, renderStdDesignWriteRules } from "./accept_rules.ts";
 import { batchSeedRange } from "./seed_range.ts";
 
@@ -35,10 +35,10 @@ const RECEIPT = [
   "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}、",
   "        rework_assessment{auto_rework_ok, kind, same_root_cause, reason}（验收线 verdict 为 REWORK / MINOR_FIX 时必填，口径见验收提示词）、",
   "        friction_items[{category, summary, diag_codes?, root_cause?, action_taken?, ledger_id?}]（std_factory 验收线可选：AI 编码五向摩擦归因条目，category 取 SKILL_GAP | DIAG_RECIPE_WEAK | COMPILER_DEFECT | SPEC_FRICTION | MODEL_FLOOR）、",
-  "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING）",
+  "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；design 模式蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING；frozen 模式严禁填 DESIGNING，蓝图缺陷须改报 NEED_HUMAN(SPEC_RULING)）",
   "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons,next_stage?}]}，",
   "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
-  "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：例如验收挂起后“确认放行/直接按已验收收尾”填 ACCEPTING，“退回修改/扩大范围”填 IMPLEMENTING（或 std_factory 改蓝图填 DESIGNING），“暂停”填 HOLD，“终止”填 ABORT，避免选放行也被误打回实施线空跑。",
+  "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：普通编译器单“先出结构方案/重写第 0 步设计卡”填 STEP0_IMPL（DESIGNING 与 BLUEPRINT_REVIEW 仅限 std_factory 蓝图流水线，普通单严禁填 DESIGNING），“直接退回编码修改/扩大范围”填 IMPLEMENTING，“确认放行/直接按已验收收尾”填 ACCEPTING，“暂停”填 HOLD，“终止”填 ABORT，避免选放行或选设计卡被路由到错误阶段。",
   "  background / evidence / options 写成能让用户直接拍板的完整文字：精确到规范条款、文件与符号、报错码和实测数字；不要贴源码片段或 diff。",
 ].join("\n");
 
@@ -155,7 +155,7 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；新增反例语料一个分支一个文件（spec_corpus 按文件比较诊断码集合，合写会让撤回变异查不出漏测）；代码注释引用设计卡条款号写成“设计卡 R3”，不要写裸 R3（patch_census 会把裸 R<数字> 计为轮次补丁标记）；",
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新对应台账（卡片式台账如 compiler.md：在总览表更新短状态/排期，并在详情卡片的“- **状态轨迹**：”末尾追加新子项，不删改既有轨迹；表格台账：状态列只追加；新增 D/T/G 条目须先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁手编防撞号；返工拆语料时可同步更新本单新增条目的用例说明），否则在任务日志里写“无需更新台账”；",
-    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
+    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”（卷首用“- **状态”列表格式的提案沿用列表格式），提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
     "4. 优先用主控自检命令 `node tools/orchestrator.ts verify` 完成提交态回归与预检（代码与局部单测提交干净后直接运行，默认跳过第 2 项三件套闭环、由主控在重型门禁锁下统一跑 preflight + 实施期回归 + --catalog 并把结果入账；`verify` 需跑约 5～10 分钟，务必显式传足够长的 shell 超时〔≥ 15 分钟〕前台等待完成、不要后台化，且返回前不要改动或提交工作区，否则本次自检会因工作区/HEAD 漂移作废不入账；失败就在当前回合原地修复提交再重跑 `verify`，无需走预检返工；通过后把 `verify` 回传的实测数字写入任务日志与交接单完成情况汇总、仅提交文档改动，PREFLIGHT 将秒级复用本次实测结果；按实施 SOP §5 默认不跑 --full，除非改动触及 state_reset.ts / check_file.ts / jenny.ts / jenny_cli.ts / spec_corpus.ts / regress.ts / corpus_bundle.ts / corpus_bundle_lib.ts / state_scan.ts / state_guard.ts〔见 gates.ts E16X_FULL_TRIGGERS〕或新增模块级可变状态等例外，此时可另跑 `cd compiler && node tools/spec_corpus.ts --cross-check`）；若不在编排会话内无法调 `verify`，退回手动跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与 cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；" + seedRangeNote(c),
     "   改动触及 formal/（Lean 源、formal/tla/、formal/vectors/）时，preflight 第 9 项会跑 node tools/formal_check.ts（--mode lean 需要 lake，--mode tla 需要 TLC），缺工具即判失败；不许手改 formal/vectors/*.json——登记差异豁免改 compiler/tools/formal_diff.gaps.json，改了生成源就运行 node tools/formal_check.ts sync 并与生成源同批提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
@@ -214,8 +214,8 @@ export function promptAccepting(
     "按 docs/rules/acceptance_sop.md 验收：", ...baseLine, ...mergeLine, acceptWorktreeNote(c, o),
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
     "- 不要改 compiler/、library/ 与规范；只写上面“验收线可写范围”列出的文件；",
-    "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态轨迹末尾追加“→ **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”），卡片式台账同时将总览表对应行“状态”更新为“已验收”；结论为退回返工或不通过时不追加；",
-    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
+    "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单写明由本单关闭的台账条目在状态轨迹末尾追加“→ **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”），卡片式台账同时将总览表对应行“状态”更新为“已验收”；交接单写明本单只推进、不关闭的条目，只在状态轨迹末尾追加“→ 本单范围已验收（报告 " + o.reportName + "），条目仍开放”，不改总览表状态；结论为退回返工或不通过时不追加；",
+    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条状态行（以“> **状态”或“- **状态”开头）末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；提案只被本单部分落地（交接单写明只落地其中某步 / 某几节）时改为追加“ → **本单部分已验收（报告 " + o.reportName + "）**”；只许改这两类状态行（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
     "- 待办总表收尾：结论为“已验收”时，若 `docs/plan/todo.md` 中存在本单对应的 `- [ ]` 待办行，顺手将其勾选为 `- [x]` 并在原条目末尾追加“ ✅ <日期> · 已验收（报告 `" + o.reportName + "`）”（仅改该待办行，严禁删改其他条目、标题或顶部 `> **最后更新：**` 行，避免并行批次合并冲突）；",
     "- 验收中发现的、不是本单引入的问题，在对应台账新增条目：新编号直接运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支领正式号（严禁凭本地最大号手编）；领号失败时才退回填占位号 D_NEW_1 / T_NEW_1 / G_NEW_1，由主控收单后领号替换（会记一条流程摩擦）；卡片式台账须同时补总览行与详情卡片（来源写本报告名与探针名，状态轨迹写“开放（…）”），并在报告与 unexpected_notes 里醒目列出；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
     "- 验收报告写入 docs/tests/" + o.reportName + "（文件名以本提示词为准；交接单另写了报告名的，照本提示词写并在报告里注明）；",
@@ -300,8 +300,10 @@ export function promptStdAccepting(
     readonly accTip: string;
     readonly baseDir?: string;
     readonly mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
+    readonly blueprintMode?: BlueprintMode;
   },
 ): string {
+  const isFrozen = o.blueprintMode === "frozen";
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   const baseLine = o.baseDir !== undefined && o.baseDir !== ""
     ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（严禁修改基线副本）。"]
@@ -316,12 +318,18 @@ export function promptStdAccepting(
     "",
     COMMON_RULES,
     "",
-    "本单属于标准库流水线 `std_factory`（目标模块 `" + o.targetModule + "`），按 docs/rules/acceptance_sop.md 与 std_factory 异构双审规则验收：",
+    "本单属于标准库流水线 `std_factory`（目标模块 `" + o.targetModule + "`" + (isFrozen ? "，蓝图模式：`frozen`——冻结蓝图只读，仅盲写 `.jn` 实现" : "，蓝图模式：`design`") + "），按 docs/rules/acceptance_sop.md 与 std_factory 异构双审规则验收：",
     ...baseLine,
     ...mergeLine,
     acceptWorktreeNote(c, o),
     "- **异构双向审查（蓝图 + 实现 + 独立留出探针）**：",
-    "  1) 审查 `" + o.targetModule + ".jni`：检查签名合理性、前置/后置契约密度（`requires`/`ensures`/`invariant` 与 `E0108`）、`--gc-policy=forbid` 内存域选择、以及 `jenny_test` 是否存在弱断言或偷懒放水；",
+    ...(isFrozen
+      ? [
+          "  1) 核验冻结蓝图只读铁锁：确认 `" + o.targetModule + ".jni`、`library/std/Tapestry.toml`、`library/std/mod.jni`、仓内任意其他 `.jni` 与 `CHECKLIST.md` 相对 merge-base 均保持 **0 字节改动**，并审阅冻结蓝图契约与隐藏测试是否存在不可满足的规格缺陷；",
+        ]
+      : [
+          "  1) 审查 `" + o.targetModule + ".jni`：检查签名合理性、前置/后置契约密度（`requires`/`ensures`/`invariant` 与 `E0108`）、`--gc-policy=forbid` 内存域选择、以及 `jenny_test` 是否存在弱断言或偷懒放水；",
+        ]),
     "  2) 审查 `" + o.targetModule + ".jn`：检查实现是否正确、有无绕过契约/硬编码过测试/内存或句柄隐患；",
     "  3) 编写独立留出探针并放入 `docs/tests/`，验证边界条件、配对调用、别名/所有权场景；",
     "  4) 不修改 `compiler/`、`library/` 与 `docs/design/specs/`；只写上面“验收线可写范围”列出的文件。",
@@ -330,9 +338,17 @@ export function promptStdAccepting(
     "  · 对发现的摩擦按 5 类归因填入回执 `friction_items[]`：`SKILL_GAP`（文档/Skill 表达不清）| `DIAG_RECIPE_WEAK`（编译器诊断缺修复配方）| `COMPILER_DEFECT`（编译器本身缺陷）| `SPEC_FRICTION`（语言规范摩擦）| `MODEL_FLOOR`（纯模型能力上限）；",
     "  · 确需立项登记的新摩擦条目，按只追加规则写入 `docs/ledger/ai_friction.md`：优先运行 `node tools/ledger_seq.ts alloc AF <数量> --task " + c.task.id + "` 领正式号，领号失败退回填占位号 `AF_NEW_1`（主控收单时自动领号替换），并把对应 `AF<N>` / `AF_NEW_1` 填入 `friction_items[].ledger_id`。",
     "- **精确返工路由（`rework_target`）**：",
-    "  · 当 `verdict` 为 `REWORK` 或 `MINOR_FIX` 时，除必填 `rework_items` 与 `rework_assessment` 外，必须显式填写 `rework_target`：",
-    "    - 若根因在 `.jni` 蓝图设计、签名契约或隐藏测试缺陷 → 填 `rework_target: \"DESIGNING\"`（退回蓝图设计线修订）；",
-    "    - 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 填 `rework_target: \"IMPLEMENTING\"`（退回编码环重跑，自动带 `-rework<N>` 标签不覆盖首轮快照）。",
+    ...(isFrozen
+      ? [
+          "  · **本单处于 `frozen` 模式，严禁填写 `rework_target: \"DESIGNING\"`**（主控会失败关闭拦截，绝不自动进入 `DESIGNING` 篡改已冻结蓝图）；",
+          "  · 若你认定已冻结的 `.jni` 蓝图自身存在契约、签名或隐藏测试缺陷，**必须返回 `verdict: \"NEED_HUMAN\"` 且 `human_gate.gate_type: \"SPEC_RULING\"`**，写明精确证据与修订建议，停单交人工交互会话修订并重新冻结蓝图（选项 `next_stage` 严禁填 `DESIGNING`/`BLUEPRINT_REVIEW`，建议提供 `HOLD` / `ABORT`）；",
+          "  · 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 返回 `verdict: \"REWORK\"` 或 `\"MINOR_FIX\"` 并填写 `rework_target: \"IMPLEMENTING\"`（连同 `rework_items` 与 `rework_assessment`，退回编码环重跑并自动带 `-rework<N>` 标签）。",
+        ]
+      : [
+          "  · 当 `verdict` 为 `REWORK` 或 `MINOR_FIX` 时，除必填 `rework_items` 与 `rework_assessment` 外，必须显式填写 `rework_target`：",
+          "    - 若根因在 `.jni` 蓝图设计、签名契约或隐藏测试缺陷 → 填 `rework_target: \"DESIGNING\"`（退回蓝图设计线修订）；",
+          "    - 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 填 `rework_target: \"IMPLEMENTING\"`（退回编码环重跑，自动带 `-rework<N>` 标签不覆盖首轮快照）。",
+        ]),
     "- **验收报告与交接单收尾**：",
     "  · 验收报告写入 `docs/tests/" + o.reportName + "`（文件名以本提示词为准；交接单另写了报告名的，照本提示词写并在报告里注明）；",
     "  · 在交接单 `" + c.handoffPath + "` 末尾追加 `" + sect + "`，第一行固定写 `- **结论：** 已验收`（或 `退回返工` / `待用户裁定`）；",

@@ -1,0 +1,7 @@
+module m2
+import pk.m1.{S}
+pub type A = S
+impl A {
+  pub fn tw(self) -> i64 { return self.v * 2 }
+  @operator("+") pub fn add(self, o: S) -> S { return S { v: self.v + o.v } }
+}

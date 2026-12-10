@@ -1,0 +1,8 @@
+// case: E0345-N447
+// spec: R05 §2.1（台账 G-47）：jenny_test 单行断言左侧为字符串字面量（非可失败 T ! E）写 => err(MyErr) 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0345 的反例，不执行
+
+module case

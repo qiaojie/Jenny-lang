@@ -1,0 +1,9 @@
+struct Node { pub id: i64, pub label: String }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x") } }
+fn sink(own g: gc Node) -> i64 { return g.id }
+fn sink0(own g: gc Node) -> i64 { return 1 }
+fn peek(g: gc Node) -> i64 { return g.id }
+fn main() -> void {
+  val r2: i64 = peek(mk(9))
+  assert(r2 == 9)
+}

@@ -54,7 +54,7 @@ import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../verify/decl_check/decl_index.ts";
 import { isUnresolvedConcreteProj, substSelf } from "../verify/decl_check/type_utils.ts";
-import { isConcreteAssocProj, substTypeParamsStatic } from "../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, substTypeParamsStatic } from "../sema/type_subst.ts";
 import { getActiveNames, setActiveNames } from "../sema/type_names.ts";
 
 export interface SigMismatch {
@@ -153,7 +153,8 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
       // 台账 D265/D266（设计卡 FC-3/FC-4）：全部具体关联类型投影（模块内、跨模块、泛型实参宿主、内建宿主）
       // 统一复用 decl_index.resolveAssocChain 归一；多 impl 歧义或缺失时返回 null，失败关闭保留字面尾段
       if (env.assocIdx !== undefined && isUnresolvedConcreteProj(t)) {
-        const pSegs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+        const concSegs = concreteAssocProjDeclSegs(t);
+        const pSegs = concSegs ?? 1;
         const tailArgsEmpty = t.segArgs.slice(pSegs).every((a) => a.length === 0);
         if (tailArgsEmpty) {
           const assocSegs = t.path.slice(pSegs);
@@ -161,8 +162,8 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
             ...t,
             path: t.path.slice(0, pSegs),
             segArgs: t.segArgs.slice(0, pSegs),
-            declKey: isConcreteAssocProj(t) ? t.declKey : undefined,
-            declSegs: isConcreteAssocProj(t) ? pSegs : undefined,
+            declKey: concSegs !== null ? t.declKey : undefined,
+            declSegs: concSegs ?? undefined,
             projTrait: undefined,
           };
           const hostExpr: TypeExpr = env.selfAst !== undefined ? (substSelf(rawHost, env.selfAst) ?? rawHost) : rawHost;

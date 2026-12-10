@@ -1,0 +1,16 @@
+// case: E0511-N9
+// spec: R03 §1.1（台账 G-38）：无关联类型的 trait 上编写额外关联类型绑定报 E0511
+// expect: E0511
+// mode: run
+// milestone: M5
+
+struct Ping { n: i64 }
+
+trait Runner {
+  fn run(self) -> i64
+}
+
+impl Runner for Ping {
+  type Extra = i64
+  fn run(self) -> i64 { return self.n }
+}

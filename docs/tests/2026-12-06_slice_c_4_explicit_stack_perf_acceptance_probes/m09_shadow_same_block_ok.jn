@@ -1,0 +1,9 @@
+// M09：M08 的改名无冲突对照（遮蔽后仍为 i64）→ 接受（实跑：返回 5）
+fn f() -> i64 {
+  val x: i64 = 1
+  val y: i64 = x + x + x
+  val x: i64 = 1
+  val z: i64 = x + 1
+  return y + z
+}
+fn run() -> i64 { return f() }

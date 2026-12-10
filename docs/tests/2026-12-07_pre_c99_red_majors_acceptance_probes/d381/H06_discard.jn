@@ -1,0 +1,7 @@
+// H06（维度 1）：弃值语句位 new gc Box → 期望 E0203
+struct Box { s: []i64 }
+pub fn bad() {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  new gc Box { s: v.as_slice() }
+}

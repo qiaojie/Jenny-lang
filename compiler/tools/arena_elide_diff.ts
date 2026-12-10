@@ -2,7 +2,7 @@
 // tools/arena_elide_diff —— Arena 后端检查消除“开消除 vs 关消除”差分对抗测试（E41）
 //
 // 依据：next/04 §4.3、§4.5、§9.2；P-35 R2、Q3、§7 第 2.2 步；
-//      设计卡 docs/plan/s2_3_2_arena_jrt_design.md §11（含步骤 0 补充 #1～#4）。
+//      设计卡 docs/plan/archive/s2_3_2_arena_jrt_design.md §11（含步骤 0 补充 #1～#4）。
 //
 // 覆盖：
 //   A) 5 类核心对抗家族 × 4 种形态（原形 / 类型别名 / 括号透明 / 跨模块依赖包）：

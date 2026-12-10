@@ -152,14 +152,14 @@ Jenny 不设 `&T` / `&mut T` / `<'a>` 引用类型。函数签名通过参数模
 
 - `mut x: T`（栈值）：传调用方位置的地址；
 - `own x: T`：按值移交（被调方析构）；`own x: heap T`：移交 8B 指针（被调方释放壳）；返回拥有值同规则；
-- 默认借用不产生所有者：`UniqueMove` 与“内部地址须在调用期保持有效”的类型传地址；`x: heap T` 传 8B 指针；`TrivialCopy` 可进寄存器；`x: String` 按 16B 值传入（零计数位模式副本，字符由调用方实参保活）；
+- 默认借用不产生所有者：`UniqueMove` 与“内部地址须在调用期保持有效”的类型（含 `String` / `String?`，按 `const jn_str_t*` 只读指针传入，零计数，字符与栈槽均由调用方实参保活，使 `String` 擦除为 `dyn Trait` 后返回视图不会悬垂）传地址；`x: heap T` / `x: gc T` 传指针；`TrivialCopy` 可进寄存器；
 - 不设额外传参关键字；要副本须显式拷贝或 retain。
 
 **形参落点表（单一出处）**：形参落点决定被调方从形参非视图部分派生的视图借的是哪块存储（[`R09 §2`](./09_views_and_origin.md) 的 `Place(p)`），[`R09 §3.3`](./09_views_and_origin.md)、[`C01 §1.3`](../candidate/01_concurrency_and_fiber.md) 与 `Fiber` 借用实参的判定均引用本表：
 
 | 落点 | 形参 | `Place(p)` 指向 |
 | :--- | :--- | :--- |
-| **调用方位置** | 同步函数：默认只读的 `UniqueMove` 值与须保持地址的类型、`String`（物理按 16B 值传入，逻辑落点不变：视图的字节在调用方实参保活的块上）、`heap T`、`mut` 形参、泛型默认只读形参；`async fn`（`v0.4`）：默认只读、按指针传入者（`heap T` 等）与全部 `mut` 形参（原地借用，§2.1 第 4 条） | 调用方的实参位置 |
+| **调用方位置** | 同步函数：默认只读的 `UniqueMove` 值与须保持地址的类型（含 `String` / `String?`，按只读地址 `const jn_str_t*` 传入，字符与调用方实参槽均在调用期保活，支持擦除为 `dyn Trait` 后安全返回视图）、`heap T`、`gc T`、`mut` 形参、泛型默认只读形参；`async fn`（`v0.4`）：默认只读、按指针传入者（`heap T` 等）与全部 `mut` 形参（原地借用，§2.1 第 4 条） | 调用方的实参位置 |
 | **被调方副本** | 默认只读、按位复制的 `TrivialCopy`（`i64`、`[N]u8`、平凡结构体、`arena T`）以及纯视图或仅由视图与 `TrivialCopy` 字段组成的记录（[`R09 §3.1`](./09_views_and_origin.md)） | 被调方的副本，出口即失效 |
 | **异步帧**（`v0.4`） | `async fn` 中按值搬入帧的默认只读形参：`String`、> 16B 值（位模式副本，调用方仍是所有者） | 被调帧内的存储，帧随完成释放 |
 | **被调方所有** | `own` 形参 | 被调方拥有，出口析构 |
@@ -292,7 +292,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 1. **白名单**：接收者是 `handle(own) T` / `handle T` 或 `arena(mut) T` / `arena(mut) []T`（切片带单元素下标作左值前缀，或经 `get_mut()?` 得到一等 `mut []T` 后直接作为 `mut []T` 实参 / 方法接收者），方法为内建 `get_mut`；`?` 按 `expr?` 的错误通道规则检查（错误类型须被当前函数 / 闭包错误通道接收，否则报 `E0345`）；
 2. **结果与用途**：结果位置是 guard 覆盖的 `T`（或切片单元素 `T`），字段与下标继续往下延展——既可作赋值左值前缀（`h.get_mut()?.f = v`、`p.get_mut()?.f = v`），也可作调用作用域可写 `mut self` 方法接收者（`p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)`、`h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`，调用期持运行期借用锁并在出口释放）。静态锁定边界：Arena 侧同函数词法可判的 `own` / `drop` 销毁所属 `BumpArena` 仍报 `E0202`；句柄临时 guard 不加静态主柄位置锁、冲突走运行期 `Deferred`。不得直接作 `mut` 实参 `f(mut p.get_mut()?)`（报 `E0106`）；整段可写切片 `s.get_mut()?` 产出一等 `mut []T`，可直接传入 `mut []T` 形参（如 `sort(s.get_mut()?)`）；
-3. **接收者可变性与非白名单报错**：接收者按 `get_mut` 的默认只读接收者求值，不要求接收者所在绑定可变；经 `get()` 的只读借用不形成可写位置或 `mut self` 接收者（`E0106`）；经只读 `arena T` / `arena []T` 调 `get_mut()` 报 `E0324`；可空主柄未窄化调用报 `E0339`；句柄不存在的方法报 `E0339`。句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`）以及既不是句柄也不是 Arena 的接收者作位置调用前缀（`.name()?`，如 `h.weak()?.f = v`、`s.foo()?.f = v`），统一报 **`E0348_TYPE_NOT_PROVABLE`**；不带 `?` 的 `h.weak().f = v` / `s.foo().f = v` 在文法层不构成 `LValue` / `PlaceCall`，报 `E0105`（[`R14 附录 A`](./14_grammar_reference.md)）。
+3. **接收者可变性与非白名单报错**：接收者按 `get_mut` 的默认只读接收者求值，不要求接收者所在绑定可变；句柄侧经 `h.get()?` 的只读借用不形成可写位置或 `mut self` 接收者（报 `E0106`）；Arena 侧经 `p.get()?.m()` 调用 `mut self` 方法同样报 `E0106`（见 [`R11 §4.2`](./11_arena_domain.md) 第 1 条），`arena str` 恒只读、任意位置调 `get_mut()` 一律报 **`E0323_ARENA_MUT_NON_TRIVIAL`**，经只读 `arena T` / `arena []T` 调 `get_mut()` 或经任意 Arena 指针的 `.get()?` 作位置调用左值前缀（`p.get()?.f = v`）统一报 **`E0324_ARENA_WRITE_THROUGH_READONLY`**，Arena 指针上其余非白名单位置调用（如 `p.get_opt()?.f = v`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**；可空主柄未窄化调用报 `E0339`；句柄不存在的方法报 `E0339`。句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`）以及既不是句柄也不是 Arena 的接收者作位置调用前缀（`.name()?`，如 `h.weak()?.f = v`、`s.foo()?.f = v`），统一报 **`E0348_TYPE_NOT_PROVABLE`**；不带 `?` 的 `h.weak().f = v` / `s.foo().f = v` 在文法层不构成 `LValue` / `PlaceCall`，报 `E0105`（[`R14 附录 A`](./14_grammar_reference.md)）。
 
 ---
 

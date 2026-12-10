@@ -1,0 +1,25 @@
+struct Box<T: NonView> { pub v: T }
+impl<T: NonView> Box<T> {
+    fn pair_size<U: NonView>(self, u: U) -> i64 { return sizeof<T>().as<i64>() * 100 + sizeof<U>().as<i64>() }
+}
+struct K { pub n: i64 }
+impl K {
+    pub const BASE: i64 = 40
+    fn plus(self) -> i64 { return self.n + K.BASE }
+}
+fn p_method_generic_two_inst() -> i64 {
+    val b = Box<i8> { v: 1 }
+    val x: i16 = 2
+    val y: i64 = 3
+    return b.pair_size<i16>(x) * 10000 + b.pair_size<i64>(y)
+}
+fn p_method_generic_outer_two() -> i64 {
+    val a = Box<i32> { v: 1 }
+    val b = Box<String> { v: String.from_str("z") }
+    val y: i8 = 3
+    return a.pair_size<i8>(y) * 10000 + b.pair_size<i8>(y)
+}
+fn p_assoc_const() -> i64 {
+    val k = K { n: 2 }
+    return k.plus() + K.BASE
+}

@@ -1,0 +1,19 @@
+```jenny_decl
+module case
+
+pub error MyErr { Bad, Other }
+pub type MyErrAlias = MyErr
+pub fn fail_one() -> i64 ! MyErr
+pub fn fail_union(flag: bool) -> i64 ! (MyErr | ArenaError)
+pub fn fail_any() -> i64!
+```
+
+```jenny_test
+fail_one() => err(MyErr)
+fail_one() => err(MyErr.Bad)
+fail_one() => err(MyErrAlias)
+fail_one() => err(MyErrAlias.Bad)
+fail_union(true) => err(MyErr.Bad)
+fail_union(false) => err(ArenaError.Invalid)
+fail_any() => err(MyErr.Other)
+```

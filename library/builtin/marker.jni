@@ -95,7 +95,7 @@ pub enum Ordering {
 
 impl Eq for Ordering { pub fn eq(self, other: Ordering) -> bool }
 impl Ord for Ordering { pub fn cmp(self, other: Ordering) -> Ordering }
-impl Hash for Ordering { pub fn hash(self) -> u64 }
+impl Hash for Ordering { pub fn hash(self) -> u32 }
 impl Clone for Ordering { pub fn clone(self) -> Ordering }
 
 @builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
@@ -124,7 +124,7 @@ impl FaultCode {
 }
 
 impl Eq for FaultCode { pub fn eq(self, other: FaultCode) -> bool }
-impl Hash for FaultCode { pub fn hash(self) -> u64 }
+impl Hash for FaultCode { pub fn hash(self) -> u32 }
 impl Clone for FaultCode { pub fn clone(self) -> FaultCode }
 
 @builtin(builtin_trait, auto_derive = "true")
@@ -139,7 +139,7 @@ pub trait Ord: Eq {
 
 @builtin(builtin_trait, auto_derive = "true")
 pub trait Hash {
-  fn hash(self) -> u64
+  fn hash(self) -> u32
 }
 
 @builtin(builtin_trait, auto_derive = "false")

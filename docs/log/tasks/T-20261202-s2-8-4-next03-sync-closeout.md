@@ -7,7 +7,7 @@
 - **工作分支**：`orch/T-20261202-s2-8-4-next03-sync-closeout`
 - **对照基准 `HEAD`**：`343a48c9`（基于 `develop` `4895bf34`，干净工作树）
 - **交接单**：[`docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md`](../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
-- **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.4、§3.2 `S2.8-4` 与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-05`
+- **所属计划**：[`docs/plan/archive/s2_8_promotion_plan.md`](../../plan/archive/s2_8_promotion_plan.md) §2.4、§3.2 `S2.8-4` 与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-05`
 - **规范变更级别**：C 级同步主体文书闭环与绕检测试补齐（不将 `next/03` 升格为“现行”，成熟度维持“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 v0.4）”）
 - **状态**：🔎 自检通过，待独立验收（实现提交 `e5138a05`）
 

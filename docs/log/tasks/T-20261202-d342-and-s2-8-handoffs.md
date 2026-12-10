@@ -16,7 +16,7 @@
    - [`T-20261202-s2-8-4-next03-sync-closeout.md`](../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)：完成 `next/03` 同步主体文书闭环、四卷 `G-05` 全面清零与 `E0208`/`E0213`/`E0215` 三条绕检测试。
 3. **起草 `S2.8-Z` 正式升格收口单 [`T-20261202-s2-8-z-promotion-closeout.md`](../../handoff/T-20261202-s2-8-z-promotion-closeout.md) 与独立汇合批次 [`B-20261202-s2-8-z-closeout`](../../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md)**：
    - 单独拆批避免在 `Builtin-Prep-3` 与 `D342` 关闭全部 🔴 Major 之前提前抢跑；吸收验收报告 §5 第 2 条补入 `ARENA_STALE_ACCESS` 状态翻转。
-4. **回填 [`todo.md`](../../plan/todo.md) 与 [`s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) 交接单及批次链接**。
+4. **回填 [`todo.md`](../../plan/todo.md) 与 [`s2_8_promotion_plan.md`](../../plan/archive/s2_8_promotion_plan.md) 交接单及批次链接**。
 
 ## 验证
 

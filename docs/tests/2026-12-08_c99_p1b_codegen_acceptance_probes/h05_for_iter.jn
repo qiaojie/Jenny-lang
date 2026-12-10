@@ -1,0 +1,101 @@
+// H05：P1-I 留出探针——内建 .iterate()/.enumerate() 在 str/String(UTF-8)/gc Vec/mut []T/Range 上，用户同名方法遮蔽，for own 提前 break 析构剩余元素
+struct Bag { n: i64 }
+impl Bag {
+  fn iterate(self) -> Vec<i64> {
+    var v: Vec<i64> = Vec.new()
+    v.push(self.n)
+    v.push(self.n * 2)
+    return v
+  }
+  fn enumerate(self) -> [3]i64 { return [self.n, 0, 1] }
+}
+fn utf8_str_iter(s: str) -> i64 {
+  var cnt: i64 = 0
+  var last: char = 'x'
+  for ch in s.iterate() {
+    cnt = cnt + 1
+    last = ch
+  }
+  return cnt * 1000000 + last.as<i64>()
+}
+pub fn utf8_str_iterate() -> i64 {
+  return utf8_str_iter("aé中")
+}
+pub fn utf8_string_iterate() -> i64 {
+  val s: String = String.from_str("é中b")
+  var cnt: i64 = 0
+  for ch in s.iterate() { cnt = cnt + 1 }
+  return cnt
+}
+pub fn gc_vec_enumerate() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  v.push(7)
+  val g: gc Vec<i64> = new gc own v
+  var acc: i64 = 0
+  for i, x in g.enumerate() { acc = acc + i.as<i64>() * 100 + x }
+  return acc
+}
+fn mut_slice_enum(m: mut []i64) -> i64 {
+  var acc: i64 = 0
+  for i, x in m.enumerate() { acc = acc + i.as<i64>() * 10 + x }
+  return acc
+}
+pub fn mut_slice_enumerate() -> i64 {
+  var arr: [3]i64 = [1, 2, 3]
+  return mut_slice_enum(arr.as_mut_slice())
+}
+pub fn range_incl_iterate() -> i64 {
+  var acc: i64 = 0
+  for x: i64 in (10..=13).iterate() { acc = acc * 10 + x % 10 }
+  return acc
+}
+pub fn user_shadow_methods() -> i64 {
+  val b: Bag = Bag { n: 4 }
+  var acc: i64 = 0
+  for x in b.iterate() { acc = acc + x }
+  for x in b.enumerate() { acc = acc * 10 + x }
+  return acc
+}
+pub fn own_heap_array_break() -> i64 {
+  val ha: heap [3]String = new heap [String.from_str("a"), String.from_str("bb"), String.from_str("ccc")]
+  var acc: i64 = 0
+  for own s in own ha {
+    acc = acc + s.len().as<i64>()
+    if acc >= 1 { break }
+  }
+  return acc
+}
+pub fn own_heap_vec_break() -> i64 {
+  var v: Vec<String> = Vec.new()
+  v.push(String.from_str("xy"))
+  v.push(String.from_str("z"))
+  v.push(String.from_str("w"))
+  val h: heap Vec<String> = new heap own v
+  var acc: i64 = 0
+  for own s in own h {
+    acc = acc + s.len().as<i64>()
+    break
+  }
+  return acc
+}
+pub fn own_array_break() -> i64 {
+  val a: [3]String = [String.from_str("a"), String.from_str("bb"), String.from_str("ccc")]
+  var acc: i64 = 0
+  for own s in own a {
+    acc = acc + s.len().as<i64>()
+    if acc >= 3 { break }
+  }
+  return acc
+}
+pub fn expect_all() {
+  assert(utf8_str_iterate() == 3020013)
+  assert(utf8_string_iterate() == 3)
+  assert(gc_vec_enumerate() == 112)
+  assert(mut_slice_enumerate() == 36)
+  assert(range_incl_iterate() == 123)
+  assert(user_shadow_methods() == 12401)
+  assert(own_heap_array_break() == 1)
+  assert(own_heap_vec_break() == 2)
+  assert(own_array_break() == 3)
+}

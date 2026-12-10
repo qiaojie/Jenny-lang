@@ -11,7 +11,8 @@ import type { FnSig } from "../core/types.ts";
 import type { GcPolicy } from "../module/package.ts";
 import type { BcModule } from "../verify/borrow_cfg/ir.ts";
 import { flowContractEdges, isExclusiveViewCore } from "./borrow_cfg/types.ts";
-import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
+import type { FlowImpl } from "./ownership_checker.ts";
 
 /** 构建档位（next/03 §13.2 第 2 条：(gc_policy, build_profile) 纳入 .jnsum 缓存键） */
 export type BuildProfile = "debug" | "release";

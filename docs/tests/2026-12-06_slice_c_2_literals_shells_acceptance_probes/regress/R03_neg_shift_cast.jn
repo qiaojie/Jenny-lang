@@ -1,0 +1,8 @@
+// R03_neg_shift_cast 【本单回归】(-(1 << 2)).as<i64>()；基线零诊断，待验树 TyCoverageError
+// expect: -
+// run: test=：pass
+fn id<T>(x: T) -> T { return x }
+fn f(x: i64) -> i64 {
+  return (-(1 << 2)).as<i64>()
+}
+test "t" { assert(f(1) == -4) }

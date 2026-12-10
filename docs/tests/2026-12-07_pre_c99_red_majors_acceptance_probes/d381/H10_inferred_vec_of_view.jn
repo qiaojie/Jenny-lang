@@ -1,0 +1,9 @@
+// H10（维度 1，原 checkViewContainer 局部推断类型路径）：无标注 Vec 经 push 推断为 Vec<[]i64> → 期望拒绝
+pub fn bad() -> i64 {
+  var src: Vec<i64> = Vec.new()
+  src.push(1)
+  var vv = Vec.new()
+  vv.push(src.as_slice())
+  src.clear()
+  return 0
+}

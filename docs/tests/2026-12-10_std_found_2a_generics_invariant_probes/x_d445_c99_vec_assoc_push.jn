@@ -1,0 +1,36 @@
+trait HasU {
+  type U: NonView
+  fn to_u(self) -> Self.U
+}
+
+struct MyInt {
+  pub v: i64,
+}
+
+impl HasU for MyInt {
+  type U = u64
+  pub fn to_u(self) -> u64 {
+    return self.v.as<u64>()
+  }
+}
+
+impl HasU for i64 {
+  type U = u64
+  pub fn to_u(self) -> u64 {
+    return self.as<u64>()
+  }
+}
+
+fn gen3<T: HasU>(x: T) -> i64 {
+  var v: Vec<T.U> = Vec.new()
+  v.push(x.to_u())
+  return v.len().as<i64>()
+}
+
+fn g_user() -> i64 {
+  return gen3(MyInt { v: 4 })
+}
+
+fn g_prim() -> i64 {
+  return gen3(4)
+}

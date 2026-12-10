@@ -1,0 +1,71 @@
+// case: E0339-P66
+// spec: R02 §1.3、R03 §3.3（P-42 v1.1，C-05/C-08）：类型集泛型 <T: UnsignedInt>/<T: SignedInt>/<T: Int>/<T: Float> 调用 4 组硬件算术原语含元组返回 (T, T)/(T, bool) 解构与 isize/usize 实例化
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型辅助函数由 main_check 实跑验证
+
+fn wmul_ts<T: UnsignedInt>(a: T, b: T) -> (T, T) {
+  val (lo, hi): (T, T) = a.widening_mul(b)
+  return (lo, hi)
+}
+
+fn cadd_ts<T: UnsignedInt>(a: T, b: T, c: bool) -> (T, bool) {
+  val (s, co): (T, bool) = a.carrying_add(b, c)
+  return (s, co)
+}
+
+fn bsub_ts<T: UnsignedInt>(a: T, b: T, b_in: bool) -> (T, bool) {
+  val (d, bo): (T, bool) = a.borrowing_sub(b, b_in)
+  return (d, bo)
+}
+
+fn rev_any<T: Int>(x: T) -> T {
+  return x.reverse_bits()
+}
+
+fn ovf_add_ts<T: Int>(a: T, b: T) -> (T, bool) {
+  val (r, ov): (T, bool) = a.overflowing_add(b)
+  return (r, ov)
+}
+
+fn ovf_shl_ts<T: Int>(a: T, s: u32) -> (T, bool) {
+  val p: (T, bool) = a.overflowing_shl(s)
+  return (p.p0, p.p1)
+}
+
+fn ovf_abs_ts<T: SignedInt>(a: T) -> (T, bool) {
+  val (r, ov): (T, bool) = a.overflowing_abs()
+  return (r, ov)
+}
+
+fn fma_round_ts<T: Float>(x: T, a: T, b: T) -> (T, T) {
+  return (x.mul_add(a, b), x.round_ties_even())
+}
+
+fn main_check() -> i64 {
+  val (lo_u, hi_u): (usize, usize) = wmul_ts(usize.MAX, usize.MAX)
+  assert(lo_u == usize { 1 } && hi_u == usize.MAX - usize { 1 })
+  val (lo_8, hi_8): (u8, u8) = wmul_ts(u8 { 200 }, u8 { 3 })
+  assert(lo_8 == u8 { 88 } && hi_8 == u8 { 2 })
+  val (cs, cc): (usize, bool) = cadd_ts(usize.MAX, usize { 1 }, true)
+  assert(cs == usize { 1 } && cc == true)
+  val (bd, bb): (u8, bool) = bsub_ts(u8 { 0 }, u8 { 0 }, true)
+  assert(bd == u8 { 255 } && bb == true)
+
+  assert(rev_any(u8 { 0b10110000 }) == u8 { 0b00001101 })
+  assert(rev_any(isize { 1 }) == isize.MIN)
+
+  val (oa, oaf): (i8, bool) = ovf_add_ts(i8.MAX, i8 { 1 })
+  assert(oa == i8.MIN && oaf == true)
+  val (os, osf): (u16, bool) = ovf_shl_ts(u16 { 1 }, u32 { 17 })
+  assert(os == u16 { 2 } && osf == true)
+  val (ab, abf): (isize, bool) = ovf_abs_ts(isize.MIN)
+  assert(ab == isize.MIN && abf == true)
+
+  val (fm, rn): (f64, f64) = fma_round_ts(2.5, 2.0, 1.0)
+  assert(fm == 6.0 && rn == 2.0)
+  val (fm32, rn32): (f32, f32) = fma_round_ts(f32 { 3.5 }, f32 { 2.0 }, f32 { 1.0 })
+  assert(fm32 == 8.0 && rn32 == 4.0)
+  return 1
+}

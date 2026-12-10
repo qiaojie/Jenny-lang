@@ -1,0 +1,5 @@
+// H15_d349_return D349：return 位 if c { null } else { 1.5 } 进 i64?
+// expect: E0313
+fn bad(c: bool) -> i64? {
+  return if c { null } else { 1.5 }
+}

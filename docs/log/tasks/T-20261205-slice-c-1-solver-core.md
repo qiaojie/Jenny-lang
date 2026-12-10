@@ -1,7 +1,7 @@
 # 任务日志：`T-20261205-slice-c-1-solver-core`（切片 C-1：局部双向约束求解器底座、单测 `E47` 与离线双树对拍工具）
 
 - **交接单：** [`docs/handoff/T-20261205-slice-c-1-solver-core.md`](../../handoff/T-20261205-slice-c-1-solver-core.md)
-- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../../plan/slice_c_inference_engine_design.md) `v3`（`0c416d2d`）
+- **权威结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../../plan/archive/slice_c_inference_engine_design.md) `v3`（`0c416d2d`）
 - **所属批次：** [`B-20261205-slice-c-solver`](../../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 1 / 4 单，串行，`step0_required: false`）
 - **工作分支：** `orch/T-20261205-slice-c-1-solver-core`
 - **基准提交：** `c4863fdd`（`merge-base develop HEAD` = `1182a735`）

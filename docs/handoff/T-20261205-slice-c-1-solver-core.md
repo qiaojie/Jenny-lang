@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户拍板（2026-12-02 确认 `C-1`～`C-4` 四单串行拆法与 `Q1`/`Q2`/`Q3` 全选 A）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-slice-c-solver`](../orchestrator/batches/B-20261205-slice-c-solver/plan.md)（第 1 / 4 单，串行，`step0_required: false`）
 - **分支和起点：** `orch/T-20261205-slice-c-1-solver-core`，起点 `origin/develop`
-- **权威结构设计卡：** [`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d`，[复核报告 3](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
+- **权威结构设计卡：** [`docs/plan/archive/slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) `v3`（已验收定案 `0c416d2d`，[复核报告 3](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
 - **落地的提案：** 无（不改语言语义的内部架构重构铺垫单）。
 - **关联台账：** 本单为底座铺垫，**不关闭任何台账**（`D41`/`D139`/`D308`/`D282`/`D331`/`D327`/`D347`/`D348`/`D349` 分别在 `C-2`/`C-3`/`C-4` 关闭）。
 

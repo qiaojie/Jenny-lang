@@ -1,0 +1,9 @@
+fn mkv() -> Vec<i64> {
+  val v: Vec<i64> = Vec.new()
+  return v
+}
+fn main() -> void {
+  var w: Vec<i64> = mkv()
+  w.push(1)
+  assert(w.len() == 1)
+}

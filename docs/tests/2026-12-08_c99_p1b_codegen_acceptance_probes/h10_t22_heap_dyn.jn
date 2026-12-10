@@ -1,0 +1,23 @@
+// H10：T22 临时措施路径留出探针——借用 heap T 经实参 / 绑定 / 控制流壳进入栈 dyn，调用后原值仍可用且无双重释放
+trait Show { fn show(self) -> i64 }
+struct C { v: i64, name: String }
+impl Show for C { fn show(self) -> i64 { return self.v + self.name.len().as<i64>() } }
+fn show(d: dyn Show) -> i64 { return d.show() }
+fn take(h: heap C) -> i64 {
+  return show(h) + show(h)
+}
+pub fn heap_arg_twice() -> i64 {
+  val h: heap C = new heap C { v: 10, name: "abc".to_string() }
+  val a: i64 = take(h)
+  val b: i64 = show(h)
+  return a * 100 + b + h.v
+}
+pub fn heap_bind_local_dyn() -> i64 {
+  val h: heap C = new heap C { v: 1, name: "z".to_string() }
+  val d: dyn Show = h
+  return d.show() * 10 + h.v
+}
+pub fn expect_all() {
+  assert(heap_arg_twice() == 2623)
+  assert(heap_bind_local_dyn() == 21)
+}

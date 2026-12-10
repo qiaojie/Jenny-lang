@@ -1,0 +1,5 @@
+```jenny_decl
+module case.b
+pub struct Key { pub id: u32 }
+pub fn mk(id: u32) -> Key
+```

@@ -1,0 +1,6475 @@
+{
+  "schema_version": 1,
+  "mode": "full",
+  "host": {
+    "platform": "linux",
+    "arch": "arm64",
+    "has32BitNative": false,
+    "bits32Status": "SKIP(arm64, codegen32_ok)"
+  },
+  "options": {
+    "full": true,
+    "jobs": 2,
+    "filter": null,
+    "sanitize": true,
+    "bits32": false,
+    "fuzzSamples": 100,
+    "fuzzSeed": 1031843001
+  },
+  "summary": {
+    "runtimeDiffPassed": 759,
+    "compileOnlyDriverLimitPassed": 92,
+    "exemptCount": 8,
+    "failedCount": 0,
+    "elapsedMs": 220913,
+    "g5": {
+      "runtimeDiffPassed": 603,
+      "compileOnlyDriverLimitPassed": 91,
+      "exemptCount": 8
+    },
+    "byGroup": {
+      "G1": {
+        "pass": 10,
+        "compileOnly": 0,
+        "exempt": 0,
+        "fail": 0
+      },
+      "G2": {
+        "pass": 4,
+        "compileOnly": 0,
+        "exempt": 0,
+        "fail": 0
+      },
+      "G3": {
+        "pass": 19,
+        "compileOnly": 1,
+        "exempt": 0,
+        "fail": 0
+      },
+      "G4": {
+        "pass": 18,
+        "compileOnly": 0,
+        "exempt": 0,
+        "fail": 0
+      },
+      "G5": {
+        "pass": 603,
+        "compileOnly": 91,
+        "exempt": 8,
+        "fail": 0
+      },
+      "G6": {
+        "pass": 5,
+        "compileOnly": 0,
+        "exempt": 0,
+        "fail": 0
+      },
+      "G7": {
+        "pass": 100,
+        "compileOnly": 0,
+        "exempt": 0,
+        "fail": 0
+      }
+    }
+  },
+  "golden": {
+    "frozenBaselineNote": "固化 01..04.ndjson 逐字节锁由 E20（tests/runtime/exec_tests.ts）守护；本门禁执行 jrt ↔ C99 四策略实时双后端对拍",
+    "normalizationRuleCount": 14,
+    "perFixtureFilterCounts": {
+      "01_cyclic": {
+        "jrtTotalEvents": 29,
+        "c99TotalEvents": 36,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 4,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 1,
+            "gc_shadow_filtered_idempotent_null": 9,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 2,
+            "gc_retain_upgrade_d433": 1
+          }
+        }
+      },
+      "01_rc_only_debug": {
+        "jrtTotalEvents": 29,
+        "c99TotalEvents": 15,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 2,
+            "gc_retain_upgrade_d433": 1
+          }
+        }
+      },
+      "02_cyclic": {
+        "jrtTotalEvents": 21,
+        "c99TotalEvents": 20,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 2,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 1,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 2,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      },
+      "02_rc_only_debug": {
+        "jrtTotalEvents": 21,
+        "c99TotalEvents": 9,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 2,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      },
+      "03_cyclic": {
+        "jrtTotalEvents": 32,
+        "c99TotalEvents": 43,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 4,
+            "gc_shadow_filtered_idempotent_null": 3,
+            "gc_shadow_filtered_temp_slot": 2,
+            "gc_comp_root_stack_temp": 2,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      },
+      "03_rc_only_debug": {
+        "jrtTotalEvents": 32,
+        "c99TotalEvents": 19,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      },
+      "04_cyclic": {
+        "jrtTotalEvents": 510,
+        "c99TotalEvents": 510,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 4,
+            "gc_comp_root_stack_temp": 8,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 3,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 2,
+            "gc_shadow_filtered_idempotent_null": 9,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 6,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 1,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      },
+      "04_rc_only_debug": {
+        "jrtTotalEvents": 430,
+        "c99TotalEvents": 265,
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    }
+  },
+  "explicitExemptions": {
+    "E0204-P1": {
+      "category": "v0.3_ffi",
+      "reason": "import c / raw 指针 FFI 留待 v0.3（P-02）"
+    },
+    "E0204-P2": {
+      "category": "v0.3_ffi",
+      "reason": "import c / raw 指针 FFI 留待 v0.3（P-02）"
+    },
+    "E0505-P1": {
+      "category": "v0.3_ffi",
+      "reason": "import c / raw 指针 FFI 留待 v0.3（P-02）"
+    },
+    "E0305-P3": {
+      "category": "v0.3_poly_rec",
+      "reason": "已拍板 REM-Q1=A（D432）：无界多态递归深度 > 64 归属 v0.3 动态字典传递"
+    },
+    "E0318-P1": {
+      "category": "external_stub_type",
+      "reason": "纯语法/检查器测试：引用磁盘不存在的外部桩类型 std.codec.Foo<i64>（storage=deferred）"
+    },
+    "E0345-P12": {
+      "category": "external_stub_type",
+      "reason": "纯检查器测试：引用磁盘不存在的外部桩模块 foo.bar.Channel（storage=deferred）"
+    }
+  },
+  "failures": [],
+  "cases": [
+    {
+      "group": "G1",
+      "id": "G1:B01_ring_buffer",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=64only(E0345)",
+      "elapsedMs": 398
+    },
+    {
+      "group": "G1",
+      "id": "G1:B02_http_parser",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 278
+    },
+    {
+      "group": "G1",
+      "id": "G1:B03_expr_evaluator",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 269
+    },
+    {
+      "group": "G1",
+      "id": "G1:B04_lru_ttl_cache",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 274
+    },
+    {
+      "group": "G1",
+      "id": "G1:B05_order_pipeline",
+      "status": "pass",
+      "detail": "tests=1/1 live=0, 32b=codegen32_ok",
+      "elapsedMs": 271
+    },
+    {
+      "group": "G1",
+      "id": "G1:B06_log_aggregator",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 263
+    },
+    {
+      "group": "G1",
+      "id": "G1:B07_audio_normalizer",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 262
+    },
+    {
+      "group": "G1",
+      "id": "G1:B08_storage_decorator",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 264
+    },
+    {
+      "group": "G1",
+      "id": "G1:B09_order_fsm",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 263
+    },
+    {
+      "group": "G1",
+      "id": "G1:B10_concurrent_aggregator",
+      "status": "pass",
+      "detail": "tests=2/2 live=0, 32b=codegen32_ok",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G2",
+      "id": "G2:std.math",
+      "status": "pass",
+      "detail": "tests=1/1 live=0, 32b=codegen32_ok",
+      "elapsedMs": 481
+    },
+    {
+      "group": "G2",
+      "id": "G2:std.math.int",
+      "status": "pass",
+      "detail": "tests=19/19 live=0, 32b=codegen32_ok",
+      "elapsedMs": 1090
+    },
+    {
+      "group": "G2",
+      "id": "G2:std.mem",
+      "status": "pass",
+      "detail": "tests=1/1 live=0, 32b=codegen32_ok",
+      "elapsedMs": 356
+    },
+    {
+      "group": "G2",
+      "id": "G2:std.cmp",
+      "status": "pass",
+      "detail": "tests=12/12 live=0, 32b=codegen32_ok",
+      "elapsedMs": 1132
+    },
+    {
+      "group": "G3",
+      "id": "G3:A1-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G3",
+      "id": "G3:A1-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G3",
+      "id": "G3:A2-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G3",
+      "id": "G3:A2-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G3",
+      "id": "G3:A3-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 198
+    },
+    {
+      "group": "G3",
+      "id": "G3:A5-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G3",
+      "id": "G3:A8-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G3",
+      "id": "G3:A8-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 197
+    },
+    {
+      "group": "G3",
+      "id": "G3:A3-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G3",
+      "id": "G3:A3-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G3",
+      "id": "G3:A4-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G3",
+      "id": "G3:A4-P2",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G3",
+      "id": "G3:A6-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 196
+    },
+    {
+      "group": "G3",
+      "id": "G3:A9-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G3",
+      "id": "G3:A10-P1",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 271
+    },
+    {
+      "group": "G3",
+      "id": "G3:A11-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G3",
+      "id": "G3:A11-N2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G3",
+      "id": "G3:A15-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 254
+    },
+    {
+      "group": "G3",
+      "id": "G3:A16-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 265
+    },
+    {
+      "group": "G3",
+      "id": "G3:A13-R_8_scenarios",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 332
+    },
+    {
+      "group": "G4",
+      "id": "G4:01_cyclic_stress",
+      "status": "pass",
+      "detail": "jrt=29 c99=36 unaligned_audit=(0,1) shadow_idem=(4,9) comp_tmp=(0,0)",
+      "elapsedMs": 1129,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 4,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 1,
+            "gc_shadow_filtered_idempotent_null": 9,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 2,
+            "gc_retain_upgrade_d433": 1
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:01_rc_only_debug",
+      "status": "pass",
+      "detail": "jrt=29 c99=15 (4 pruned kinds = 0)",
+      "elapsedMs": 1121,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 2,
+            "gc_retain_upgrade_d433": 1
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:01_rc_only_release",
+      "status": "pass",
+      "detail": "val=21",
+      "elapsedMs": 632
+    },
+    {
+      "group": "G4",
+      "id": "G4:01_forbid_reject",
+      "status": "pass",
+      "detail": "both rejected E0520_GC_FORBIDDEN_BY_POLICY",
+      "elapsedMs": 906
+    },
+    {
+      "group": "G4",
+      "id": "G4:02_cyclic_stress",
+      "status": "pass",
+      "detail": "jrt=21 c99=20 unaligned_audit=(0,1) shadow_idem=(0,0) comp_tmp=(0,2)",
+      "elapsedMs": 1102,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 2,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 1,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 2,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:02_rc_only_debug",
+      "status": "pass",
+      "detail": "jrt=21 c99=9 (4 pruned kinds = 0)",
+      "elapsedMs": 1082,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 2,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:02_rc_only_release",
+      "status": "pass",
+      "detail": "val=16",
+      "elapsedMs": 613
+    },
+    {
+      "group": "G4",
+      "id": "G4:02_forbid_reject",
+      "status": "pass",
+      "detail": "both rejected E0520_GC_FORBIDDEN_BY_POLICY",
+      "elapsedMs": 887
+    },
+    {
+      "group": "G4",
+      "id": "G4:03_cyclic_stress",
+      "status": "pass",
+      "detail": "jrt=32 c99=43 unaligned_audit=(0,4) shadow_idem=(0,3) comp_tmp=(0,2)",
+      "elapsedMs": 1125,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 4,
+            "gc_shadow_filtered_idempotent_null": 3,
+            "gc_shadow_filtered_temp_slot": 2,
+            "gc_comp_root_stack_temp": 2,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:03_rc_only_debug",
+      "status": "pass",
+      "detail": "jrt=32 c99=19 (4 pruned kinds = 0)",
+      "elapsedMs": 1107,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:03_rc_only_release",
+      "status": "pass",
+      "detail": "val=31",
+      "elapsedMs": 634
+    },
+    {
+      "group": "G4",
+      "id": "G4:03_forbid_reject",
+      "status": "pass",
+      "detail": "both rejected E0520_GC_FORBIDDEN_BY_POLICY",
+      "elapsedMs": 899
+    },
+    {
+      "group": "G4",
+      "id": "G4:04_cyclic_stress",
+      "status": "pass",
+      "detail": "jrt=510 c99=510 unaligned_audit=(0,2) shadow_idem=(4,9) comp_tmp=(8,6)",
+      "elapsedMs": 1147,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 4,
+            "gc_comp_root_stack_temp": 8,
+            "gc_comp_root_handle_table": 2,
+            "drop_event_unmanaged_d431": 3,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 2,
+            "gc_shadow_filtered_idempotent_null": 9,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 6,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 1,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:04_rc_only_debug",
+      "status": "pass",
+      "detail": "jrt=430 c99=265 (4 pruned kinds = 0)",
+      "elapsedMs": 1148,
+      "extra": {
+        "filterCounts": {
+          "jrt": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "drop_event_unmanaged_d431": 0,
+            "diag_event_exclusive_violation": 0
+          },
+          "c99": {
+            "gc_safepoint_audit_unaligned": 0,
+            "gc_shadow_filtered_idempotent_null": 0,
+            "gc_shadow_filtered_temp_slot": 0,
+            "gc_comp_root_stack_temp": 0,
+            "gc_comp_root_handle_table": 0,
+            "gc_weak_upgrade_d433": 0,
+            "gc_retain_upgrade_d433": 0
+          }
+        }
+      }
+    },
+    {
+      "group": "G4",
+      "id": "G4:04_rc_only_release",
+      "status": "pass",
+      "detail": "CONTRACT_VIOLATION (A10 cycle)",
+      "elapsedMs": 653
+    },
+    {
+      "group": "G4",
+      "id": "G4:04_forbid_reject",
+      "status": "pass",
+      "detail": "both rejected E0520_GC_FORBIDDEN_BY_POLICY",
+      "elapsedMs": 984
+    },
+    {
+      "group": "G4",
+      "id": "G4:forbid_pure_sync_zero_gc",
+      "status": "pass",
+      "detail": "val=42, gc_* events=0",
+      "elapsedMs": 1056
+    },
+    {
+      "group": "G4",
+      "id": "G4:B3_k7_formal_vectors",
+      "status": "pass",
+      "detail": "vectors=16 policies=[cyclic,rc_only_debug,rc_only_release] a13r_tags=11",
+      "elapsedMs": 2
+    },
+    {
+      "group": "G5",
+      "id": "G5:five_domains_and_p40_hash32",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 379
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0101-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 198
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0102-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 194
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0103-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 195
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0104-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 194
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0104-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0104-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0105-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 194
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0105-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 234
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0105-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 196
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P10",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 241
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P11",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 302
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P18",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 258
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P19",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 138
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P22",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 131
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P23",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P24",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 250
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P25",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P27",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 198
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P28",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P29",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 156
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P30",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 247
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P4",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 247
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P5",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P6",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 298
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P7",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 122
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P8",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0106-P9",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 261
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0107-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0109-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0109-P4",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0109-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0110-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 196
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0111-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0112-P1",
+      "status": "exempt",
+      "detail": "expect_e0109 (E0109_DEFERRED_FEATURE_NOT_IN_MVP)",
+      "elapsedMs": 1
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0112-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0113-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P11",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 240
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P18",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P19",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P20",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P22",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P23",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P24",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 241
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P25",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 328
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 319
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P27",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 284
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0114-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0115-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0116-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0117-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0118-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P10",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 280
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P12",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P13",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P14",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P15",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 269
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P16",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 256
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P17",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P18",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 242
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P19",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 270
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 125
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P20",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P21",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P22",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P23",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P24",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 257
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0201-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P10",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 131
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P11",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 317
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P12",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P13",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 248
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P14",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P15",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 346
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P16",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 265
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P17",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 270
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P18",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 339
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P19",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 244
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P20",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P21",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P22",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P23",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 256
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P24",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P25",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P27",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P28",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 235
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P29",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P30",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P31",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P32",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 147
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P33",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 248
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P5",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P6",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P7",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 138
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P8",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0202-P9",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P11",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 126
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 227
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 255
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 119
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 252
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0203-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P1",
+      "status": "exempt",
+      "detail": "v0.3_ffi: import c / raw 指针 FFI 留待 v0.3（P-02）",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 599
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P11",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 493
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 507
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 500
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P14",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 398
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 642
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 502
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P17",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 428
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P18",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 495
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P19",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 492
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P2",
+      "status": "exempt",
+      "detail": "v0.3_ffi: import c / raw 指针 FFI 留待 v0.3（P-02）",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P20",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 369
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 637
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P22",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 439
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P23",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 509
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P24",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 492
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P25",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 601
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 517
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P27",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 527
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P28",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 630
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P29",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 820
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 350
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P30",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 384
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P31",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 385
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P32",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 676
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P33",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 586
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P34",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (7 TU)",
+      "elapsedMs": 722
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P35",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 389
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P36",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 375
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P37",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 369
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P7",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (5 TU)",
+      "elapsedMs": 362
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P8",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 124
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0204-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 316
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0205-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0205-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0205-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0205-P4",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 135
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0205-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 128
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P10",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P11",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 131
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P13",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P14",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 227
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P15",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (4 TU)",
+      "elapsedMs": 162
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 225
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P18",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P19",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P20",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P22",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 225
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P23",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P25",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P29",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P3",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P30",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P31",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P32",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P33",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 240
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P35",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P36",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P37",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 147
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P38",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 261
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P39",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P4",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 124
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P40",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P5",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 123
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P6",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 128
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P7",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0207-P9",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 126
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0208-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0208-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0208-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0208-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P10",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 271
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P11",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 251
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P12",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 284
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P13",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P16",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P17",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P18",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 420
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P19",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 284
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P20",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 296
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P21",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 293
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P22",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 266
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P23",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 250
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P25",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P26",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 244
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P27",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 287
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P28",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 279
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P29",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P6",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P7",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P8",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 270
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0211-P9",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 163
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0212-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0212-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0213-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0214-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0214-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0214-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0214-P4",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 262
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0215-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0215-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 233
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0215-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 227
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P10",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 150
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P11",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 281
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P12",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 274
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P13",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 276
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P14",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 279
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P15",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 298
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P16",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 298
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P17",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 299
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P18",
+      "status": "pass",
+      "detail": "10 fns 1:1",
+      "elapsedMs": 296
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P19",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 272
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P2",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 257
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P20",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 288
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P21",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 271
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 129
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P4",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 274
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P5",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 274
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P6",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 274
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P7",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 273
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P8",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 275
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0216-P9",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 154
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0219-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0220-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 323
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0221-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0223-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0225-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0226-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0226-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0226-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0227-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0227-P2",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 250
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0227-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0227-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 238
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0227-P5",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0228-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0228-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0228-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0301-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0301-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 122
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0302-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 119
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0304-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 119
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0304-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 124
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0304-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0305-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0305-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0305-P3",
+      "status": "exempt",
+      "detail": "v0.3_poly_rec: 已拍板 REM-Q1=A（D432）：无界多态递归深度 > 64 归属 v0.3 动态字典传递",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0306-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0307-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0309-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0309-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0310-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0311-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0311-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0311-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 198
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P10",
+      "status": "pass",
+      "detail": "11 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P11",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P12",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P6",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 227
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0312-P9",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 197
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P5",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0313-P6",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0314-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0314-P2",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0315-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0316-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 197
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0316-P2",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 197
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P4",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P8",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0317-P9",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0318-P1",
+      "status": "exempt",
+      "detail": "external_stub_type: 纯语法/检查器测试：引用磁盘不存在的外部桩类型 std.codec.Foo<i64>（storage=deferred）",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 123
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P3",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P4",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 318
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0319-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 251
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0320-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0322-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 126
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0322-P2",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 240
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0322-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 132
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0322-P4",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 266
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0322-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0323-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0324-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0325-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0325-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0325-P3",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0325-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0325-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0326-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0326-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0327-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0328-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0329-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 143
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0329-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 234
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0329-P4",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 125
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0329-P6",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0331-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0335-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0335-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 128
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0335-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 131
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0336-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0336-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0337-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0337-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0338-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P11",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P18",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P19",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P20",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P22",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P23",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P24",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P25",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P27",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 123
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P28",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P29",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P30",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P31",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 122
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P32",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P33",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P34",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P35",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P36",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P37",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P38",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P39",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P4",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P40",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P41",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P42",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P43",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P44",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P46",
+      "status": "pass",
+      "detail": "15 fns 1:1",
+      "elapsedMs": 248
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P47",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 241
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P48",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 251
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P49",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P50",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 255
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P51",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P52",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 286
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P53",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 279
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P54",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 417
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P55",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 279
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P56",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 286
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P57",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 287
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P58",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P59",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 253
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P60",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 277
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P61",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 251
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P62",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P63",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 244
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P7",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0339-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 290
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0340-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0340-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0340-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0340-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0340-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0341-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0342-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0343-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 120
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0343-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0343-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0343-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0343-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0344-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P1",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 233
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P10",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P100",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 248
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P101",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 235
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P102",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 242
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P103",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 238
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P104",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P105",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 135
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P106",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P107",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P108",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P109",
+      "status": "pass",
+      "detail": "tests=3/3 live=0",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P11",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P110",
+      "status": "pass",
+      "detail": "tests=3/3 live=0",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P111",
+      "status": "pass",
+      "detail": "tests=4/4 live=0",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P112",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 251
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P113",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 248
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P114",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P115",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P116",
+      "status": "pass",
+      "detail": "tests=2/2 live=0",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P117",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P118",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P119",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P12",
+      "status": "exempt",
+      "detail": "external_stub_type: 纯检查器测试：引用磁盘不存在的外部桩模块 foo.bar.Channel（storage=deferred）",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P120",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P121",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P122",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 267
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P123",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 241
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P124",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P125",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 361
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P126",
+      "status": "pass",
+      "detail": "tests=7/7 live=0",
+      "elapsedMs": 233
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 225
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P2",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P29",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P34",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P36",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P37",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P38",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 283
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P39",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 315
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P40",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 284
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P41",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 260
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P42",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P43",
+      "status": "pass",
+      "detail": "11 fns 1:1",
+      "elapsedMs": 323
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P44",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 334
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P45",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P46",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P47",
+      "status": "pass",
+      "detail": "11 fns 1:1",
+      "elapsedMs": 321
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P48",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 235
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P49",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P5",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P6",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P60",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 142
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P61",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 284
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P62",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 267
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P63",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 254
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P64",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 296
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P65",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 273
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P66",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P67",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 255
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P68",
+      "status": "pass",
+      "detail": "8 fns 1:1",
+      "elapsedMs": 238
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P69",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P7",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P70",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P71",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P72",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P73",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P74",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P75",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P76",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P77",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P78",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P79",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P8",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 129
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P80",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P81",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P82",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P83",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P84",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P85",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P86",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P87",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P88",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P89",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P9",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 124
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P90",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P91",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 243
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P92",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P93",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P97",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 245
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P98",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0345-P99",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0346-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0346-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0346-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0347-P1",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0347-P12",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0347-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 320
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0347-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 350
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0348-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0348-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0348-P3",
+      "status": "pass",
+      "detail": "tests=1/1 live=0",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0348-P5",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P5",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 120
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P6",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 127
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0349-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P1",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P2",
+      "status": "pass",
+      "detail": "7 fns 1:1",
+      "elapsedMs": 280
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P3",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P4",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P5",
+      "status": "pass",
+      "detail": "5 fns 1:1",
+      "elapsedMs": 267
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P6",
+      "status": "pass",
+      "detail": "11 fns 1:1",
+      "elapsedMs": 372
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0351-P7",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P4",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 227
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 324
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0352-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0353-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0501-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 361
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0502-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0504-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0504-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0505-P1",
+      "status": "exempt",
+      "detail": "v0.3_ffi: import c / raw 指针 FFI 留待 v0.3（P-02）",
+      "elapsedMs": 0
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0506-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 541
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0507-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0507-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 200
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0507-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0511-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0512-P1",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0512-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0513-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 125
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0513-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0514-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0514-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0514-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0514-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P10",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P11",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P13",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P14",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P15",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P16",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P17",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 205
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P18",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P19",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 234
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P20",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P21",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 207
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P22",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P23",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P24",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P25",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P26",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P27",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P28",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 289
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P29",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 246
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P30",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 239
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P31",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 254
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P32",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 133
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P33",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P34",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P35",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 125
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P36",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 126
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P37",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 154
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P38",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P39",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P40",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P41",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P42",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 134
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P43",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P44",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (4 TU)",
+      "elapsedMs": 162
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P45",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P46",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 249
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P47",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 264
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P48",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 348
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P7",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0515-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0516-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0517-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0517-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0518-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0518-P2",
+      "status": "pass",
+      "detail": "tests=3/3 live=0",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P11",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (4 TU)",
+      "elapsedMs": 176
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P12",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 265
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 263
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 265
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P5",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (4 TU)",
+      "elapsedMs": 182
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P6",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (4 TU)",
+      "elapsedMs": 173
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 240
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0519-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 240
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0520-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 210
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0520-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0520-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 242
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0711-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 204
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0711-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 203
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0711-P3",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 202
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0711-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:E0713-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0201-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 126
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0201-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0201-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 225
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0201-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0202-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P1",
+      "status": "pass",
+      "detail": "3 fns 1:1",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P2",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P3",
+      "status": "pass",
+      "detail": "4 fns 1:1",
+      "elapsedMs": 250
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 238
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P5",
+      "status": "pass",
+      "detail": "6 fns 1:1",
+      "elapsedMs": 290
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0203-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0302-P1",
+      "status": "exempt",
+      "detail": "expect_e0109 (E0109_DEFERRED_FEATURE_NOT_IN_MVP)",
+      "elapsedMs": 1
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0303-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 135
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P2",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P3",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P4",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P5",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P6",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P7",
+      "status": "pass",
+      "detail": "2 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P8",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0304-P9",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 206
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0305-P1",
+      "status": "pass",
+      "detail": "9 fns 1:1",
+      "elapsedMs": 280
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0306-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 122
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0307-P1",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 121
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0307-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P1",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 201
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P2",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 199
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P3",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P4",
+      "status": "compile_only_driver_limit",
+      "detail": "DRIVER_LIMIT compile-only ok (3 TU)",
+      "elapsedMs": 130
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P5",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G5",
+      "id": "G5:corpus:W0308-P6",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G6",
+      "id": "G6:P1_no_gc_forbid",
+      "status": "pass",
+      "detail": "0 forbidden symbols across binary + libjenny_rt.a (1 prefixes)",
+      "elapsedMs": 176
+    },
+    {
+      "group": "G6",
+      "id": "G6:P2_rc_only_release_mode1",
+      "status": "pass",
+      "detail": "0 forbidden symbols across binary + libjenny_rt.a (6 prefixes)",
+      "elapsedMs": 176
+    },
+    {
+      "group": "G6",
+      "id": "G6:P3_no_arena",
+      "status": "pass",
+      "detail": "0 forbidden symbols across binary + libjenny_rt.a (1 prefixes)",
+      "elapsedMs": 169
+    },
+    {
+      "group": "G6",
+      "id": "G6:P4_no_handle_rcheck",
+      "status": "pass",
+      "detail": "0 forbidden symbols across binary + libjenny_rt.a (3 prefixes)",
+      "elapsedMs": 169
+    },
+    {
+      "group": "G6",
+      "id": "G6:P5_no_frame_stack",
+      "status": "pass",
+      "detail": "0 forbidden symbols across binary + libjenny_rt.a (1 prefixes)",
+      "elapsedMs": 170
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_000",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 211
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_001",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_002",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_003",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_004",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_005",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_006",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_007",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_008",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_009",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_010",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_011",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 237
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_012",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_013",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_014",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_015",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_016",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_017",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_018",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_019",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_020",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_021",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_022",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_023",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_024",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_025",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_026",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_027",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 236
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_028",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_029",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_030",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_031",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_032",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 213
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_033",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_034",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_035",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 234
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_036",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_037",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 225
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_038",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_039",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_040",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_041",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_042",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_043",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_044",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_045",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_046",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_047",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_048",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_049",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_050",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 218
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_051",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_052",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 235
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_053",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_054",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_055",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_056",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 212
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_057",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_058",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_059",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 234
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_060",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_061",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 224
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_062",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_063",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_064",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_065",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_066",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_067",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_068",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 229
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_069",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 228
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_070",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_071",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_072",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_073",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_074",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 220
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_075",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 232
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_076",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_077",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_078",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_079",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 208
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_080",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_081",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 221
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_082",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_083",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 230
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_084",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 233
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_085",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_086",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 217
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_087",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 215
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_088",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 216
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_089",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 223
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_090",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 219
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_091",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 231
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_092",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 233
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_093",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_094",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 214
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_095",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 209
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_096",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 316
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_097",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 222
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_098",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 226
+    },
+    {
+      "group": "G7",
+      "id": "G7:fuzz_099",
+      "status": "pass",
+      "detail": "1 fns 1:1",
+      "elapsedMs": 229
+    }
+  ]
+}

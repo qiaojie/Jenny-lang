@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草，用户 2026-11-27 拍板 `A-split`）→ 实施方待用户指派（建议 `claude-code`）→ `claude-acceptance`（轻量独立验收）
 - **执行模式：** 手动单，**不走编排**。本单改的是编排器自己的提示词，用编排器跑自己风险太大。
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 的子切片 **A-fast**。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 的子切片 **A-fast**。
 - **分支和起点：** 从最新 `develop` 建 `T-20261127-orch-prompt-friction`。
 - **工作位置：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261127-orch-prompt-friction`，不碰主工作区。
 - **合入时机：** 编排器后台进程启动时加载 `tools/`。合入后正在跑的批次仍用旧提示词，要等下次 `run` / `watch` 重启才生效；在任务日志写明合入时各批次所处阶段。

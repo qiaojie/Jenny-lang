@@ -1,0 +1,3 @@
+// C14：泛型调用方 g<T> 内 wrap(null) == wrap(null)（两侧 wrap 的 T 都无来源）→ 应报 E0345；对照 C15 换名 K
+fn wrap<T>(x: T?) -> T? { return x }
+fn g<T>(a: T) -> bool { return wrap(null) == wrap(null) }

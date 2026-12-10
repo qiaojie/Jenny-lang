@@ -1,0 +1,6 @@
+// 基线既有缺陷探针（非本单引入）：数组长度位的 `.as<T>()` 让 check 抛 TyCoverageError
+module ice_cast_in_array_len
+pub fn main() -> i64 {
+  val a: [((3).as<isize>())]u8 = [3]u8 { fill: 0 }
+  return a.len()
+}

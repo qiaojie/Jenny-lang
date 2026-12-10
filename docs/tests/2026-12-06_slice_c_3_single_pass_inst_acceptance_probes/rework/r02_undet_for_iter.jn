@@ -1,0 +1,6 @@
+// R02：未定泛型调用作 for 迭代源（调用方同名形参 T）→ 应报 E0345
+fn mk<T: NonView>(x: T?) -> Vec<T> { return Vec.new() }
+fn g<T>(a: T) -> i64 {
+  for x in mk(null) { }
+  return 0
+}

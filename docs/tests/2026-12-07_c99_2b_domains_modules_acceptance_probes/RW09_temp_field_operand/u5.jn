@@ -1,0 +1,7 @@
+struct Node { pub id: i64, pub label: String, pub next: gc? Node }
+fn mk(i: i64) -> gc Node { return new gc Node { id: i, label: String.from_str("x"), next: null } }
+fn peek(g: gc Node) -> i64 { return g.id }
+fn main() -> void {
+  val a: i64 = peek(mk(3)) + peek(mk(4))
+  assert(a == 7)
+}

@@ -24,7 +24,8 @@ import {
   okWant,
   expandTypeAlias,
   knownName,
-  noteCall,
+  writeCallInst,
+  reportUndetInst,
   tyNoteKey,
   extSourceOf,
   type DeclCheckCtx,
@@ -55,104 +56,158 @@ export const unresolvedHost = (dc: DeclCheckCtx, target: Expr, env: ReadonlyMap<
     diag(dc, E0348, `${what}：类型在本位置推不出（检查器能力缺口）`, span);
 };
 
-export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>, depth = 0): "external" | "reported" | "gated" | null => {
-  if (depth > 24) return null;
-  const nameResolvable = (x: Expr & { kind: "IdentExpr" }): boolean => {
+export const probeRef = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<string, TypeExpr>): "external" | "reported" | "gated" | null => {
+  const prMemo = dc.state.extentMemo?.probeRef ?? null;
+  if (prMemo !== null && root.kind === "BinaryExpr" && shellOf(root) === null) {
+    const hit = prMemo.get(root);
+    if (hit !== undefined && hit.env === rootEnv && hit.envSize === rootEnv.size) {
+      if (hit.verdict === "gated") dc.state.lastGatedOwner = hit.gatedOwner;
+      return hit.verdict;
+    }
+    // 设计卡 P4 / FC-R4A-8：对非壳 BinaryExpr 链显式后序自底向上计算并缓存归因，消除带错深链 O(N^2) 重扫
+    type BinPrFrame =
+      | { readonly tag: "visit"; readonly e: Expr }
+      | { readonly tag: "bin_right"; readonly e: Extract<Expr, { kind: "BinaryExpr" }> }
+      | { readonly tag: "bin_done"; readonly e: Extract<Expr, { kind: "BinaryExpr" }> };
+    const bStack: BinPrFrame[] = [{ tag: "visit", e: root }];
+    let lastVerdict: "external" | "reported" | "gated" | null = null;
+    while (bStack.length > 0) {
+      const f = bStack.pop()!;
+      if (f.tag === "visit") {
+        if (f.e.kind === "BinaryExpr" && shellOf(f.e) === null) {
+          const cached = prMemo.get(f.e);
+          if (cached !== undefined && cached.env === rootEnv && cached.envSize === rootEnv.size) {
+            if (cached.verdict === "gated") dc.state.lastGatedOwner = cached.gatedOwner;
+            lastVerdict = cached.verdict;
+            continue;
+          }
+          bStack.push({ tag: "bin_right", e: f.e }, { tag: "visit", e: f.e.left });
+        } else {
+          lastVerdict = probeRefUncached(dc, f.e, rootEnv);
+        }
+        continue;
+      }
+      if (f.tag === "bin_right") {
+        if (lastVerdict !== null) {
+          prMemo.set(f.e, { env: rootEnv, envSize: rootEnv.size, verdict: lastVerdict, gatedOwner: dc.state.lastGatedOwner });
+          continue;
+        }
+        bStack.push({ tag: "bin_done", e: f.e }, { tag: "visit", e: f.e.right });
+        continue;
+      }
+      prMemo.set(f.e, { env: rootEnv, envSize: rootEnv.size, verdict: lastVerdict, gatedOwner: dc.state.lastGatedOwner });
+    }
+    return lastVerdict;
+  }
+  return probeRefUncached(dc, root, rootEnv);
+};
+
+const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<string, TypeExpr>): "external" | "reported" | "gated" | null => {
+  const nameResolvable = (x: Expr & { kind: "IdentExpr" }, env: ReadonlyMap<string, TypeExpr>): boolean => {
     const n = identName(x); // 声明表按唯一名登记；局部绑定与常量形参按源码名
     return env.has(x.name) || dc.state.ctx.constParams.has(x.name) || dc.in.idx.constDecls.has(n) || dc.in.idx.statics.has(n) || dc.in.idx.fns.has(n) ||
       dc.in.idx.structs.has(n) || dc.in.idx.enums.has(n) || dc.in.idx.traits.has(n) || dc.in.idx.typeAliases.has(n) || dc.in.idx.typeSets.has(n);
-    };
-    let verdict: "external" | "reported" | "gated" | null = null;
-  const walk = (x: Expr, d: number): void => {
-    if (verdict !== null || d > 24) return;
-    switch (x.kind) {
-        case "LiteralExpr":
-        return;
-      case "IdentExpr":
-        // 延迟域宿主（ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
-        if (DEFERRED_HOSTS.has(x.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.name)); return; }
-        // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
-        if (!nameResolvable(x)) { verdict = dc.in.importedNames.has(x.name) || dc.in.importPathSegs.has(x.name) ? "external" : "reported"; return; }
-        // 绑定类型落在延迟域（`shared T`、`static c: FiberLocal<i64>`）→ gated
-        { const bt = env.get(x.name) ?? dc.in.idx.statics.get(identName(x))?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S3.3–S4.1"); }
-        return;
-      case "FieldExpr": {
-        if (x.target.kind === "IdentExpr") {
-          if (DEFERRED_HOSTS.has(x.target.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.target.name)); return; }
-          if (!nameResolvable(x.target)) { verdict = dc.in.importedNames.has(x.target.name) || dc.in.importPathSegs.has(x.target.name) ? "external" : "reported"; return; }
-        }
-        // 延迟存储域（raw/shared）宿主 → gated（特性未放开，E0109 域）
-        const tt = synth(dc, x.target, env);
-        if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S3.3–S4.1"); return; }
-        const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
-          if (bt?.kind === "TypeName") {
-          const h = nomName(bt);
-          if (DEFERRED_HOSTS.has(h)) { verdict = gatedBy(dc, gatedOwnerOfHost(h)); return; }
-          const absRecv = abstractBoundsOf(dc, bt);
-          if (absRecv !== null) {
-            if (absRecv.isProj) {
-              verdict = "reported";
-            } else {
-              const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(h));
-              if (cands === undefined || cands.size === 0) verdict = "external";
-              else for (const cname of cands) {
-                if (!hostVisible(dc, cname)) { verdict = "external"; break; }
-                if (!memberVisible(dc, cname, x.name)) { verdict = "reported"; break; }
-              }
-            }
-          } else if (!hostVisible(dc, h)) {
-            // 失败关闭（设计 §5.1 第 5 条）：名字解析已把类型指到一个声明（键含 `:`）却查不到它，不是外部成员——外部成员只有蓝图不可用的
-            // 模块上的类型（`?` 键）和没有身份的名字；宿主解析不出又不是外部的，落到末尾的 E0348，不放行
-            verdict = isExternalType(dc, bt) ? "external" : null;
-          } else if (!memberVisible(dc, h, x.name) && dc.in.idx.variants.get(`${h}.${x.name}`) === undefined) {
-              verdict = "reported";
+  };
+  let verdict: "external" | "reported" | "gated" | null = null;
+  // 设计卡 §3.6（D139）：显式栈遍历替代递归 walk，避免深层表达式树截断或爆栈
+  const stack: { readonly expr: Expr; readonly env: ReadonlyMap<string, TypeExpr> }[] = [{ expr: root, env: rootEnv }];
+  while (stack.length > 0 && verdict === null) {
+    const { expr: x, env } = stack.pop()!;
+    if (x.kind === "LiteralExpr") continue;
+    if (x.kind === "IdentExpr") {
+      // 延迟域宿主（ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
+      if (DEFERRED_HOSTS.has(x.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.name)); break; }
+      // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
+      if (!nameResolvable(x, env)) { verdict = dc.in.importedNames.has(x.name) || dc.in.importPathSegs.has(x.name) ? "external" : "reported"; break; }
+      // 绑定类型落在延迟域（`shared T`、`static c: FiberLocal<i64>`）→ gated
+      const bt = env.get(x.name) ?? dc.in.idx.statics.get(identName(x))?.type;
+      if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S3.3–S4.1");
+      continue;
+    }
+    if (x.kind === "FieldExpr") {
+      if (x.target.kind === "IdentExpr") {
+        if (DEFERRED_HOSTS.has(x.target.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.target.name)); break; }
+        if (!nameResolvable(x.target, env)) { verdict = dc.in.importedNames.has(x.target.name) || dc.in.importPathSegs.has(x.target.name) ? "external" : "reported"; break; }
+      }
+      // 延迟存储域（raw/shared）宿主 → gated（特性未放开，E0109 域）
+      const tt = synth(dc, x.target, env);
+      if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S3.3–S4.1"); break; }
+      const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
+      if (bt?.kind === "TypeName") {
+        const h = nomName(bt);
+        if (DEFERRED_HOSTS.has(h)) { verdict = gatedBy(dc, gatedOwnerOfHost(h)); break; }
+        const absRecv = abstractBoundsOf(dc, bt);
+        if (absRecv !== null) {
+          if (absRecv.isProj) {
+            verdict = "reported";
           } else {
-            // 成员本身可见但其声明类型是延迟域（如 `Vec<shared T>`、`shared T`）→ gated
-            const fd = dc.in.idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
-            if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(dc, deferredOwnerIn(fd.type) ?? "S3.3–S4.1");
+            const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(h));
+            if (cands === undefined || cands.size === 0) verdict = "external";
+            else for (const cname of cands) {
+              if (!hostVisible(dc, cname)) { verdict = "external"; break; }
+              if (!memberVisible(dc, cname, x.name)) { verdict = "reported"; break; }
+            }
           }
-        } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
-          verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类
+        } else if (!hostVisible(dc, h)) {
+          // 失败关闭（设计 §5.1 第 5 条）：名字解析已把类型指到一个声明（键含 `:`）却查不到它，不是外部成员——外部成员只有蓝图不可用的
+          // 模块上的类型（`?` 键）和没有身份的名字；宿主解析不出又不是外部的，落到末尾的 E0348，不放行
+          verdict = isExternalType(dc, bt) ? "external" : null;
+        } else if (!memberVisible(dc, h, x.name) && dc.in.idx.variants.get(`${h}.${x.name}`) === undefined) {
+          verdict = "reported";
+        } else {
+          // 成员本身可见但其声明类型是延迟域（如 `Vec<shared T>`、`shared T`）→ gated
+          const fd = dc.in.idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
+          if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(dc, deferredOwnerIn(fd.type) ?? "S3.3–S4.1");
         }
-        walk(x.target, d + 1);
-        return;
-        }
-      case "ClosureExpr": {
-        // D105：捕获的初始化器在外层环境里判；闭包体里的名字按闭包体的环境（捕获名、形参遮蔽外层同名局部）判，不用外层 env
-        for (const c of x.captures) if (c.init !== null && c.init !== undefined) walk(c.init, d + 1);
-        const inner = x.body.kind === "Block" ? x.body.tail : x.body;
-        if (inner !== null && inner !== undefined) {
-          const r = probeRef(dc, inner, closureBodyEnv(dc, x, env), d + 1);
-          if (r !== null) verdict = r;
-        }
-        return;
+      } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
+        verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类
       }
-        case "CallExpr": case "IndexExpr": case "OptChainExpr": {
-          const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
-          if (callee.kind === "IdentExpr" && !env.has(callee.name) && !dc.in.idx.fns.has(identName(callee)) &&
-            !dc.state.ctx.constParams.has(callee.name) && !dc.in.idx.constDecls.has(identName(callee)) && !dc.in.idx.statics.has(identName(callee))) {
-          verdict = dc.in.importedNames.has(callee.name) || dc.in.importPathSegs.has(callee.name) ? "external" : "reported";
-        }
-        const kids: readonly Expr[] =
-          x.kind === "CallExpr" ? [x.callee, ...x.args.map((a) => a.value)]
-          : x.kind === "IndexExpr" ? [x.target, x.index]
-          : [x.target];
-        for (const k of kids) walk(k, d + 1);
-        return;
+      if (verdict === null) stack.push({ expr: x.target, env });
+      continue;
+    }
+    if (x.kind === "ClosureExpr") {
+      // D105：捕获的初始化器在外层环境里判；闭包体里的名字按闭包体的环境（捕获名、形参遮蔽外层同名局部）判，不用外层 env
+      const inner = x.body.kind === "Block" ? x.body.tail : x.body;
+      if (inner !== null && inner !== undefined) {
+        stack.push({ expr: inner, env: closureBodyEnv(dc, x, env) });
       }
-      default: {
-        for (const [key, v] of Object.entries(x)) {
-          if (NON_CHILD_KEYS.has(key)) continue;
-          if (v === null || v === undefined) continue;
-          if (Array.isArray(v)) { for (const it of v) if (it !== null && typeof it === "object" && "kind" in (it as object)) walk(it as Expr, d + 1); }
-            else if (typeof v === "object" && "kind" in (v as object) && (v as { kind: string }).kind.endsWith("Expr")) walk(v as Expr, d + 1);
-            else if (typeof v === "object" && "tail" in (v as object)) { const t = (v as { tail?: Expr | null }).tail; if (t) walk(t, d + 1); }
+      for (let i = x.captures.length - 1; i >= 0; i--) {
+        const init = x.captures[i]!.init;
+        if (init !== null && init !== undefined) stack.push({ expr: init, env });
+      }
+      continue;
+    }
+    if (x.kind === "CallExpr" || x.kind === "IndexExpr" || x.kind === "OptChainExpr") {
+      const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
+      if (callee.kind === "IdentExpr" && !env.has(callee.name) && !dc.in.idx.fns.has(identName(callee)) &&
+        !dc.state.ctx.constParams.has(callee.name) && !dc.in.idx.constDecls.has(identName(callee)) && !dc.in.idx.statics.has(identName(callee))) {
+        verdict = dc.in.importedNames.has(callee.name) || dc.in.importPathSegs.has(callee.name) ? "external" : "reported";
+      }
+      if (verdict !== null) break;
+      const kids: readonly Expr[] =
+        x.kind === "CallExpr" ? [x.callee, ...x.args.map((a) => a.value)]
+        : x.kind === "IndexExpr" ? [x.target, x.index]
+        : [x.target];
+      for (let i = kids.length - 1; i >= 0; i--) stack.push({ expr: kids[i]!, env });
+      continue;
+    }
+    const entries = Object.entries(x);
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const [key, v] = entries[i]!;
+      if (NON_CHILD_KEYS.has(key) || v === null || v === undefined) continue;
+      if (Array.isArray(v)) {
+        for (let j = v.length - 1; j >= 0; j--) {
+          const it = v[j];
+          if (it !== null && typeof it === "object" && "kind" in (it as object)) stack.push({ expr: it as Expr, env });
         }
-        return;
+      } else if (typeof v === "object" && "kind" in (v as object) && (v as { kind: string }).kind.endsWith("Expr")) {
+        stack.push({ expr: v as Expr, env });
+      } else if (typeof v === "object" && "tail" in (v as object)) {
+        const t = (v as { tail?: Expr | null }).tail;
+        if (t) stack.push({ expr: t, env });
       }
     }
-  };
-  walk(e, depth);
+  }
   return verdict;
 };
 
@@ -173,14 +228,12 @@ export const reportUnprovable = (dc: DeclCheckCtx, want: TypeExpr | null, e: Exp
   }
   if (pr === "gated") { skip("E0345", "gated", `${siteOf(e.span)} [${dc.state.lastGatedOwner}]`); effect(() => dc.ledger.gatedPending.push({ span: e.span, where })); return; }
   if (pr === "reported" && errReportedAt(dc, e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
-  // R8：本表达式已发实体级诊断（E0339/E0515 等）→ 不再级联 E0348 能力缺口
+  // 本表达式已发实体级诊断（E0339/E0515/E0518 等）→ 不再级联 E0348 能力缺口
   if (errReportedAt(dc, e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
-  // R9-M1：多候选关联函数调用点的 E0518 在结算时报（或被另一趟按期望类型消解），不级联 E0348
-  if (dc.ledger.assocAmbig.has(e)) { skip("E0348", "reported", siteOf(e.span)); return; }
-  if (literalOnly(e) || literalValued(e)) {
+  if (literalOnly(e, dc) || literalValued(e, dc)) {
     const w = okWant(dc, want); // D106：目的地是 `T ! E` 时数值位按 `T` 判（`return 1 + 1` 进 `u8 ! E`）
     // 纯标量/字面量值表达式 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判；容器字面量（[1,2]、(1,2)）不得进标量数值位
-    if ((scalarLiteralOnly(e) || literalValued(e)) && w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
+    if ((scalarLiteralOnly(e, dc) || literalValued(e, dc)) && w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
     // 纯字面量 + 非数值位：按自然型判（`1 + 1` → i64，进 str/bool 位即 E0345）；
     // 无自然型的字面量形态（`null`、未覆盖复合式）由 checkRules/literalCompat 在位置类型上判，不重复
     const nt = resolveExprType(dc, e, env, { allowFallback: true });
@@ -225,8 +278,9 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
       diag(dc, E0345, `${where}：泛型函数 \`${e.name}\` 有 ${fd.params.length} 个形参，期望的 fn 类型有 ${w.params.length} 个`, e.span);
     return;
   }
-  const args = instantiateSig(dc, e.span, e.name, fd.typeParams, undefined, fd.params.map((p) => p.type), w.params, fd.ret?.type ?? null, w.ret.type);
-  // 期望类型里还带着外层泛型被调的占位形参（`ap(szv, n)` 早一趟 ap 的 T 未定）——按占位计，让位给实解
+  const inst = instantiateSig(dc, e.span, e.name, fd.typeParams, undefined, fd.params.map((p) => p.type), w.params, fd.ret?.type ?? null, w.ret.type);
+  const args = inst.args;
+  // 期望类型里还带着外层泛型被调的占位形参时视为未定，单趟直接报 E0345
   const unknownIn = (t: TypeExpr): boolean => {
     const x = expandTypeAlias(dc, t) ?? t;
       if (x.kind === "TypeName") {
@@ -242,9 +296,9 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
     ];
     return sub.some(unknownIn);
   };
-  const undet = dc.ledger.instUndet.map((u, i) => u || unknownIn(args[i]!));
-  noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: args, recvDicts: false }, undet, want);
-  if (undet.some((x) => x)) return;
+  const undet = inst.undet.map((u, i) => u || unknownIn(args[i]!));
+  if (reportUndetInst(dc, e, undet)) return;
+  writeCallInst(e, { recvTy: null, implArgs: [], dictArgs: args, recvDicts: false });
   const same = (a: TypeExpr | null, b: TypeExpr | null): boolean =>
     tyNoteKey(a === null ? null : expandTypeAlias(dc, a) ?? a) === tyNoteKey(b === null ? null : expandTypeAlias(dc, b) ?? b);
   const VOID: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr;

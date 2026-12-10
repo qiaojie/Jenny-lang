@@ -1,0 +1,18 @@
+// case: E0201-N86
+// spec: R08 §3（D386：常量泛型结构体 impl<T: NonView, const N: isize> ConstBuf<T, N> 两次 own self 消费须报 E0201）
+// expect: E0201
+// mode: run
+// milestone: M5
+
+pub struct ConstBuf<T: NonView, const N: isize> {
+  backing: Vec<T>,
+}
+impl<T: NonView, const N: isize> ConstBuf<T, N> {
+  pub fn consume(own self) {}
+}
+
+pub fn bad() {
+  val ro: ConstBuf<heap i64, 4> = ConstBuf<heap i64, 4> { backing: Vec.new() }
+  ro.consume()
+  ro.consume()
+}

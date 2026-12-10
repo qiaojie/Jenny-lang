@@ -1,0 +1,7 @@
+// H17_d349_assign D349：赋值位进 i64? 变量
+// expect: E0313
+fn bad(c: bool) -> i64 {
+  var r: i64? = 1
+  r = if c { null } else { 1.5 }
+  return r ?? 0
+}

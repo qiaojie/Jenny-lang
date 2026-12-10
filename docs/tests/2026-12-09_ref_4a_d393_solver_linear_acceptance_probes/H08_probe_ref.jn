@@ -1,0 +1,14 @@
+// case: H08
+// expect: -
+import nowhere
+struct S { v: i64 }
+fn r1(s: S) -> i64 { return s.v + nowhere.k }
+fn r2(s: S) -> i64 { return s.v + nowhere.f(1) }
+fn r3(s: S) -> i64 { return s.v + s.v + undefined_name }
+fn r4(s: S) -> i64 { return s.v + s.w + nowhere.k }
+fn r5(s: S) -> str { return s.v + nowhere.k }
+fn r6(s: S) -> bool { return 1 + 2 + nowhere.k }
+fn r7() -> i64 { return 1 + 2 + nowhere.k + 3 }
+fn r8(s: S) -> i64 { return s.v * nowhere.k + nowhere.j }
+fn r9(s: S) -> str { return 1 + s.v + nowhere.g() }
+fn main() -> i64 { return 0 }

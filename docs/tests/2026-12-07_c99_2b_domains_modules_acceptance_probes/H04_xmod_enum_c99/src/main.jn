@@ -1,0 +1,7 @@
+import pk.m1
+fn main() -> void {
+  val e: m1.E = m1.mk(8)
+  assert(m1.get(e) == 8)
+  val f: m1.E = m1.E.W(9)
+  assert(m1.get(f) == 9)
+}

@@ -64,7 +64,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
-- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/s2_6_lower_layer_design.md) §1.4、§3.4、§7.1
+- 结构设计卡：[s2_6_lower_layer_design.md](../../../plan/archive/s2_6_lower_layer_design.md) §1.4、§3.4、§7.1
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

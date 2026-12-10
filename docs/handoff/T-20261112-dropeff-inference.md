@@ -24,7 +24,7 @@
 - 新增的 `E0204` 拒绝先测影响面（语料、`library/`、规范示例），成片出现先报用户。
 
 ## 完成后
-1. 设计卡放 `docs/plan/dropeff_inference_design.md`，交验收线评审；评审通过后实现。
+1. 设计卡放 `docs/plan/archive/dropeff_inference_design.md`，交验收线评审；评审通过后实现。
 2. 补全任务日志 `docs/log/tasks/T-20261112-dropeff-inference.md`，在本文档末尾写“完成情况汇总”，提交带 `Agent:`、`Task:` 标记。状态只写到“自检通过，待独立验收”。
 
 ---
@@ -76,7 +76,7 @@
 
 （claude-code，2026-12-02）
 
-- **状态：** 返工自检通过，待独立验收。详见[任务日志](../log/tasks/T-20261112-dropeff-inference.md)“返工”一节、[设计卡](../plan/dropeff_inference_design.md) §10.11。
+- **状态：** 返工自检通过，待独立验收。详见[任务日志](../log/tasks/T-20261112-dropeff-inference.md)“返工”一节、[设计卡](../plan/archive/dropeff_inference_design.md) §10.11。
 - **提交：**
   - `c9b3250f`：B1～B4 修复；
   - `bcc1266f`：语料与单测；

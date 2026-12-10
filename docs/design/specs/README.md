@@ -2,7 +2,7 @@
 
 > **适用版本**：`v0.2` 同步语言基线（正式语言参考 4 篇 17 章 `R01`–`R17` + 远期候选 2 卷 `C01`–`C02`）。
 > **成熟度口径**：**现行**（`reference/`）= 编译器实现、回归语料与独立验收的权威依据；**候选 / 草案**（`candidate/`）= 面向 `v0.3` / `v0.4` 的评审对象，非现行实现依据（具体升格准出门禁见 [`vnext_domain_maturation_plan.md`](../../plan/vnext_domain_maturation_plan.md) §2）。
-> **历史底稿与归档查证入口（唯一）**：本索引为现行活规范中唯一指向只读历史归档的查证入口——`v0.2` 阶段带演进批注的工作底稿（原 `core/`、`surface/`、`next/` 目录及 20 份已完结/已撤回提案）冻结存档于 [`../archive/v0.2-working-specs/README.md`](../archive/v0.2-working-specs/README.md)（含完整旧目录与新章映射查证入口，另见 [`spec_clean_outline_and_mapping.md`](../../plan/spec_clean_outline_and_mapping.md)）；早期 v2.0 规范快照冻结于 [`../archive/v2.0/README.md`](../archive/v2.0/README.md)。历史归档文件只读，不作现行规范引用（铁律 11）。
+> **历史底稿与归档查证入口（唯一）**：本索引为现行活规范中唯一指向只读历史归档的查证入口——`v0.2` 阶段带演进批注的工作底稿（原 `core/`、`surface/`、`next/` 目录及 20 份已完结/已撤回提案）冻结存档于 [`../archive/v0.2-working-specs/README.md`](../archive/v0.2-working-specs/README.md)（含完整旧目录与新章映射查证入口，另见 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)）；早期 v2.0 规范快照冻结于 [`../archive/v2.0/README.md`](../archive/v2.0/README.md)。历史归档文件只读，不作现行规范引用（铁律 11）。
 
 ---
 

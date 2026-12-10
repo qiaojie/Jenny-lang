@@ -1,0 +1,18 @@
+// H04：同名异源——本模块、ga、gb 各有 struct Pair（本模块版为含两个 dyn 分量的元组字段，ga 版含 dyn 字段，gb 版纯值），各按自身定义求布局，互不串
+module case
+import case.ga
+import case.gb
+
+struct Pair { t: (dyn ga.Show, i64, dyn ga.Show) }
+fn sz<T>() -> usize { return sizeof<T>() }
+pub fn same_name() -> i64 {
+  assert(sizeof<ga.Pair>() == 16)
+  assert(sizeof<gb.Pair>() == 24)
+  assert(sizeof<Pair>() == 40)
+  assert(sz<ga.Pair>() == 16 && sz<gb.Pair>() == 24 && sz<Pair>() == 40)
+  val n: ga.Num = ga.Num { v: 3 }
+  val p: ga.Pair = ga.Pair { d: n }
+  val r: i64 = (sizeof<ga.Pair>() * 10000 + sizeof<gb.Pair>() * 100 + sizeof<Pair>()).as<i64>() + p.d.show()
+  assert(r == 162443)
+  return r
+}

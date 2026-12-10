@@ -1,0 +1,7 @@
+// A10：泛型函数名作值传给泛型高阶函数（T 由另一实参推出）→ 合法并实跑（对照 E0345-P17）
+fn gid<T>(a: T) -> T { return a }
+fn ap<T>(g: fn(T) -> T, a: T) -> T { return g(a) }
+fn run() {
+  val m: u8 = 3
+  assert(ap(gid, m) == 3)
+}

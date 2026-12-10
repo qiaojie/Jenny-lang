@@ -1,0 +1,4 @@
+// M04：泛型方法链实参 `o ?? "x"` 两侧不同型 → 必须拒绝
+struct S { x: i64 }
+impl S { fn g<T>(self, t: T) -> S { return self } }
+fn f(s: S, o: i64?) -> S { return s.g(o ?? "x").g(2).g(3) }

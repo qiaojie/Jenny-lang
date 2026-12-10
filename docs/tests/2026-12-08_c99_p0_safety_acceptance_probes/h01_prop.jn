@@ -1,0 +1,89 @@
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail, Rec { msg: String, code: i64 } }
+impl Res {
+  fn val_of(self) -> i64 { return *self.p + self.n }
+}
+struct Holder { o: Res?, q: Res? }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_box(p: heap i64) -> i64 { return *p }
+fn sink(own r: Res) -> i64 { return *r.p }
+fn mk_bad() -> Res ! MyErr { raise MyErr.Rec { msg: String.from_str("boom-long-string-payload"), code: 3 } }
+
+// 字段 ? 错误路径（错误含 String 堆节点），字段宿主为局部
+fn field_null_path() -> i64? {
+  val h: Holder = Holder { o: mk(), q: null }
+  val a: i64 = (h.o?).n
+  val b: i64 = (h.q?).n
+  return a + b
+}
+pub fn h01a() -> i64 {
+  val x: i64 = field_null_path() ?? 5
+  return x
+}
+// 局部 ? 错误路径
+fn local_err_path() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk_bad()
+  val a: i64 = r?.n
+  return a
+}
+pub fn h01b() -> i64 {
+  val x: i64 = local_err_path() catch e { 6 }
+  return x
+}
+// 数组元素 / heap 解引用基址 ? 两次
+pub fn h01c() -> i64? {
+  val arr: [2](Res?) = [mk(), null]
+  val a: i64 = (arr[0]?).n
+  val b: i64 = (arr[0]?).val_of()
+  val hp: heap Holder = new heap Holder { o: mk(), q: mk() }
+  val c: i64 = ((*hp).o?).n
+  val d: i64 = ((*hp).q?).val_of() + (hp.o?).n
+  return a + b + c + d
+}
+// own 实参消费可空局部 ?
+pub fn h01d() -> i64? {
+  val o: Res? = mk()
+  return sink((own o)?)
+}
+// Vec 元素 ? 投影
+pub fn h01e() -> i64? {
+  var v: Vec<Res?> = Vec.new()
+  v.push(mk())
+  val a: i64 = (v[0]?).n
+  val b: i64 = peek_box((v[0]?).p) + (v[0]?).val_of()
+  return a + b
+}
+// 字段 ? 双次 + 方法
+pub fn h01f() -> i64? {
+  val h: Holder = Holder { o: mk(), q: mk() }
+  val a: i64 = (h.o?).n + (h.q?).val_of()
+  val b: i64 = peek_box((h.o?).p) + (h.q?).n
+  return a + b
+}
+// 嵌套字段：holder 内含 holder
+struct Outer { h: Holder, k: i64 }
+pub fn h01g() -> i64? {
+  val ou: Outer = Outer { h: Holder { o: mk(), q: mk() }, k: 1 }
+  val a: i64 = (ou.h.o?).n + peek_box((ou.h.q?).p)
+  val b: i64 = (ou.h.o?).val_of()
+  return a + b + ou.k
+}
+// SharedValue 字段 ? 绑定
+struct SH { s: String? }
+pub fn h01i() -> i64? {
+  val sh: SH = SH { s: String.from_str("hello-long-shared-string") }
+  val s1: String = sh.s?
+  val s2: String = sh.s?
+  return s1.len() + s2.len()
+}
+pub fn h01_all() {
+  assert(h01a() == 5)
+  assert(h01b() == 6)
+  assert((h01c() ?? -1) == 119)
+  assert((h01d() ?? -1) == 42)
+  assert((h01e() ?? -1) == 98)
+  assert((h01f() ?? -1) == 105)
+  assert((h01g() ?? -1) == 99)
+  assert((h01i() ?? -1) == 48)
+}

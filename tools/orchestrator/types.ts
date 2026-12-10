@@ -42,6 +42,11 @@ export type OptionNextStage = (typeof OPTION_NEXT_STAGES)[number];
 export const WORKFLOW_KINDS = ["compiler", "std_factory"] as const;
 export type WorkflowKind = (typeof WORKFLOW_KINDS)[number];
 
+/** std_factory 蓝图模式："frozen"（人工交互冻结 .jni，仅盲写 .jn）| "design"（兼容自动 DESIGNING，供二期非标包/旧测试） */
+export const BLUEPRINT_MODES = ["frozen", "design"] as const;
+export type BlueprintMode = (typeof BLUEPRINT_MODES)[number];
+export const DEFAULT_STD_BLUEPRINT_MODE: BlueprintMode = "design";
+
 export const AGENT_CLIS = ["agy", "claude", "openai-chat"] as const;
 export type AgentCli = (typeof AGENT_CLIS)[number];
 
@@ -115,13 +120,30 @@ export interface BatchDefaults {
    */
   skip_regress?: boolean;
   /**
+   * 定向门禁回归白名单（如 `["E19", "E37", "E43", "E48"]`，用于独立纯 C 运行时等不触及编译器前端的批次）：
+   * 仅在改动全部位于回归中性路径内（按 `regress_affecting_paths` 或默认口径）时生效，主控在 VERIFY / PREFLIGHT / ACCEPTING
+   * 执行 `node tools/regress.ts --only <ids>` 与 `--catalog`（跳过其余前端套组与 E16x），不写入全量 regress 复用缓存；
+   * 失败关闭：改动只要触及任一回归影响路径即自动失效、照常跑全量回归。与 `skip_regress: true` 互斥。
+   */
+  regress_only?: string[];
+  /**
    * 影响回归/门禁测试的路径白名单（可选，支持在 batch.json defaults 或单任务 override 中配置）：
    * - 以 `/` 结尾按目录前缀匹配（如 `"compiler/"`），不以 `/` 结尾按精确路径匹配（如 `"docs/design/specs/README.md"`）；
    * - 未配置时走 `tools/lib/neutral_paths.ts` 的失败关闭默认口径（`docs/design/specs/proposal/*.md` 默认中性）；
    * - 配置时按纯白名单覆写（`validate` 若发现未覆盖 `compiler/` 或 `library/` 仅报预警不阻塞）。
    */
   regress_affecting_paths?: string[];
+  /**
+   * ACCEPTING 阶段是否加跑 GC/故障注入选开档 `fuzz.ts --gc-fault`（T-20261207-orch-gc-fault-fuzz）：
+   * - `"auto"`（缺省）：改动触及 `GC_FAULT_FUZZ_PATHS`（`compiler/runtime/`、`compiler/src/backend/lower/`、`compiler/src/backend/js/`、`compiler/tools/fuzz.ts`）时自动加跑；
+   * - `"on"`：改动触及 `FUZZ_DIRS` 或 `GC_FAULT_FUZZ_PATHS` 即强制加跑；
+   * - `"off"`：显式关闭 `--gc-fault` 选开档（仍照常跑常规默认档 fuzz）。
+   */
+  fuzz_gc_fault?: "auto" | "on" | "off";
+  /** `--gc-fault` 选开档变异体数（缺省 1000，正整数，上限 20000） */
+  fuzz_gc_fault_n?: number;
   // ---- 以下为 workflow === "std_factory" 扩展字段（compiler 工作流下不使用） ----
+  blueprint_mode?: BlueprintMode;
   design_cli?: "agy" | "claude";
   design_agent_id?: string;
   design_model?: string;
@@ -152,6 +174,7 @@ export interface TaskSpec {
   override?: Partial<BatchDefaults>;
   // ---- 以下为 workflow === "std_factory" 扩展字段 ----
   target_module?: string;
+  blueprint_mode?: BlueprintMode;
   confirm_blueprint?: boolean;
   std_test_cmd?: string;
   design_cli?: "agy" | "claude";
@@ -400,6 +423,48 @@ function validateShadowMatrix(
   return out;
 }
 
+const FUZZ_GC_FAULT_MODES: readonly string[] = ["auto", "on", "off"];
+
+function validateFuzzGcFault(raw: unknown, field: string, errors: string[]): "auto" | "on" | "off" | undefined {
+  if (typeof raw !== "string" || !FUZZ_GC_FAULT_MODES.includes(raw)) {
+    errors.push(field + ' 必须为 "auto" | "on" | "off"，实得 ' + JSON.stringify(raw));
+    return undefined;
+  }
+  return raw as "auto" | "on" | "off";
+}
+
+function validateFuzzGcFaultN(raw: unknown, field: string, errors: string[]): number | undefined {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > 20000) {
+    errors.push(field + " 必须是 [1, 20000] 范围内的正整数，实得 " + JSON.stringify(raw));
+    return undefined;
+  }
+  return raw;
+}
+
+function validateRegressOnly(raw: unknown, field: string, errors: string[]): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    errors.push(field + " 必须是非空字符串数组（每项形如 E19、E48）");
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let ok = true;
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== "string" || !/^E\d+$/.test(item.trim())) {
+      errors.push(field + "[" + i + "] 必须形如 E<数字>（如 E48），实得 " + JSON.stringify(item));
+      ok = false;
+      continue;
+    }
+    const id = item.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return ok && out.length > 0 ? out : undefined;
+}
+
 function validateRegressAffectingPaths(raw: unknown, field: string, errors: string[]): string[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) {
     errors.push(field + " 必须是非空字符串数组（目录前缀以 / 结尾，或精确文件路径）");
@@ -460,9 +525,13 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
   const allowedHosts = new Set<string>();
   if (isStd) {
-    defaults.design_cli = "agy";
-    defaults.design_agent_id = "agy-design";
-    defaults.design_timeout_sec = DEFAULT_STD_DESIGN_TIMEOUT_SEC;
+    const rawBpMode = isObj(dIn) ? dIn["blueprint_mode"] : undefined;
+    const isFrozenDefault = rawBpMode === "frozen";
+    if (!isFrozenDefault) {
+      defaults.design_cli = "agy";
+      defaults.design_agent_id = "agy-design";
+      defaults.design_timeout_sec = DEFAULT_STD_DESIGN_TIMEOUT_SEC;
+    }
     defaults.prefix_tier = DEFAULT_STD_PREFIX_TIER;
     defaults.max_compile_heal_rounds = DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS;
     defaults.max_blind_heal_rounds = DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS;
@@ -500,9 +569,24 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
       else defaults.skip_regress = dIn["skip_regress"];
     }
+    if (dIn["regress_only"] !== undefined) {
+      const ro = validateRegressOnly(dIn["regress_only"], "defaults.regress_only", errors);
+      if (ro !== undefined) defaults.regress_only = ro;
+    }
+    if (defaults.skip_regress === true && defaults.regress_only !== undefined) {
+      errors.push("defaults.skip_regress 与 defaults.regress_only 互斥，不得同时开启");
+    }
     if (dIn["regress_affecting_paths"] !== undefined) {
       const rap = validateRegressAffectingPaths(dIn["regress_affecting_paths"], "defaults.regress_affecting_paths", errors);
       if (rap !== undefined) defaults.regress_affecting_paths = rap;
+    }
+    if (dIn["fuzz_gc_fault"] !== undefined) {
+      const fgf = validateFuzzGcFault(dIn["fuzz_gc_fault"], "defaults.fuzz_gc_fault", errors);
+      if (fgf !== undefined) defaults.fuzz_gc_fault = fgf;
+    }
+    if (dIn["fuzz_gc_fault_n"] !== undefined) {
+      const fgfn = validateFuzzGcFaultN(dIn["fuzz_gc_fault_n"], "defaults.fuzz_gc_fault_n", errors);
+      if (fgfn !== undefined) defaults.fuzz_gc_fault_n = fgfn;
     }
     if (dIn["accept_cli"] !== undefined) {
       if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
@@ -522,6 +606,11 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
         if (typeof dIn["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(dIn["impl_cli"])) {
           errors.push("defaults.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(dIn["impl_cli"]));
         } else defaults.impl_cli = dIn["impl_cli"] as AgentCli;
+      }
+      if (dIn["blueprint_mode"] !== undefined) {
+        if (typeof dIn["blueprint_mode"] !== "string" || !(BLUEPRINT_MODES as readonly string[]).includes(dIn["blueprint_mode"])) {
+          errors.push('defaults.blueprint_mode 必须为 "frozen" | "design"，实得 ' + JSON.stringify(dIn["blueprint_mode"]));
+        } else defaults.blueprint_mode = dIn["blueprint_mode"] as BlueprintMode;
       }
       if (dIn["design_cli"] !== undefined) {
         if (typeof dIn["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["design_cli"])) {
@@ -632,6 +721,11 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (isStd) {
         const tm = validateTargetModule(t["target_module"], id, errors);
         if (tm !== undefined) spec.target_module = tm;
+        if (t["blueprint_mode"] !== undefined) {
+          if (typeof t["blueprint_mode"] !== "string" || !(BLUEPRINT_MODES as readonly string[]).includes(t["blueprint_mode"])) {
+            errors.push(id + '.blueprint_mode 必须为 "frozen" | "design"，实得 ' + JSON.stringify(t["blueprint_mode"]));
+          } else spec.blueprint_mode = t["blueprint_mode"] as BlueprintMode;
+        }
         if (t["confirm_blueprint"] !== undefined) {
           if (typeof t["confirm_blueprint"] !== "boolean") errors.push(id + ".confirm_blueprint 必须是布尔值");
           else spec.confirm_blueprint = t["confirm_blueprint"];
@@ -683,9 +777,19 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           }
         }
         if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
+        const ovRo = ov["regress_only"] === undefined
+          ? undefined
+          : validateRegressOnly(ov["regress_only"], id + ".override.regress_only", errors);
+        const effSkip = typeof ov["skip_regress"] === "boolean" ? ov["skip_regress"] : defaults.skip_regress === true;
+        const effOnly = ovRo !== undefined ? ovRo : defaults.regress_only;
+        if (effSkip && effOnly !== undefined) {
+          errors.push(id + "：skip_regress 与 regress_only 互斥，不得同时生效");
+        }
         const ovRap = ov["regress_affecting_paths"] === undefined
           ? undefined
           : validateRegressAffectingPaths(ov["regress_affecting_paths"], id + ".override.regress_affecting_paths", errors);
+        if (ov["fuzz_gc_fault"] !== undefined) validateFuzzGcFault(ov["fuzz_gc_fault"], id + ".override.fuzz_gc_fault", errors);
+        if (ov["fuzz_gc_fault_n"] !== undefined) validateFuzzGcFaultN(ov["fuzz_gc_fault_n"], id + ".override.fuzz_gc_fault_n", errors);
         if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
           errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
         }
@@ -693,6 +797,9 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           errors.push(id + ".override.accept_agent_id 必须是非空字符串");
         }
         if (isStd) {
+          if (ov["blueprint_mode"] !== undefined && (typeof ov["blueprint_mode"] !== "string" || !(BLUEPRINT_MODES as readonly string[]).includes(ov["blueprint_mode"]))) {
+            errors.push(id + '.override.blueprint_mode 必须为 "frozen" | "design"，实得 ' + JSON.stringify(ov["blueprint_mode"]));
+          }
           if (ov["impl_cli"] !== undefined && (typeof ov["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(ov["impl_cli"]))) {
             errors.push(id + ".override.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(ov["impl_cli"]));
           }
@@ -731,9 +838,11 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           validateEnvNameField(ov["impl_api_key_env"], id + ".override.impl_api_key_env", errors);
           validateShadowMatrix(ov["impl_matrix"], id + ".override.impl_matrix", allowedHosts, errors);
         }
-        spec.override = ovRap === undefined
-          ? (ov as Partial<BatchDefaults>)
-          : ({ ...ov, regress_affecting_paths: ovRap } as Partial<BatchDefaults>);
+        spec.override = {
+          ...(ov as Partial<BatchDefaults>),
+          ...(ovRap === undefined ? {} : { regress_affecting_paths: ovRap }),
+          ...(ovRo === undefined ? {} : { regress_only: ovRo }),
+        };
       }
       tasks.push(spec);
     });
@@ -776,6 +885,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
 /** 任务的生效参数：defaults 被任务级字段与 override 逐项覆盖 */
 export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefaults {
   const taskLevel: Partial<BatchDefaults> = {};
+  if (task.blueprint_mode !== undefined) taskLevel.blueprint_mode = task.blueprint_mode;
   if (task.std_test_cmd !== undefined) taskLevel.std_test_cmd = task.std_test_cmd;
   if (task.design_cli !== undefined) taskLevel.design_cli = task.design_cli;
   if (task.design_agent_id !== undefined) taskLevel.design_agent_id = task.design_agent_id;
@@ -791,6 +901,12 @@ export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefault
     else if (merged.accept_cli === "claude" && merged.accept_agent_id === "agy-acceptance") merged.accept_agent_id = "claude-acceptance";
   }
   return merged;
+}
+
+/** 任务生效的 std_factory 蓝图模式（单一真值源：task.override > task > batch.defaults > "design"） */
+export function effectiveBlueprintMode(spec: BatchSpec, task: TaskSpec): BlueprintMode {
+  if (spec.workflow !== "std_factory") return DEFAULT_STD_BLUEPRINT_MODE;
+  return effectiveDefaults(spec, task).blueprint_mode ?? DEFAULT_STD_BLUEPRINT_MODE;
 }
 
 const MODEL_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;

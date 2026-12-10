@@ -266,7 +266,7 @@ test("S5b1-1：probeBegin/probeEnd 成对且可嵌套，probing() 只在探阶�
 test("S5b1-1：probeInvariantCheck——全文件 Expr 过探阶段后诊断/注解/记账/字段零变化", () => {
   probeInvariantCheck.on = true;
   try {
-    // 接受路径：泛型调用（instUndet/noteCall）、构造（noteCtor）、typeid（typeIdEntries）、
+    // 接受路径：泛型调用（单趟 e.inst.call）、构造（单趟 e.inst.ctor）、typeid（typeIdEntries）、
     // range 迭代、?? 与管道——覆盖效应入口最密的一类程序
     const ok = check([{ name: "t.jn", text:
       "struct Point { x: i64\n  y: i64\n}\n" +
@@ -363,7 +363,7 @@ test("S5e 覆盖不变式：被接受程序的值位置全部带 ty；人为去�
 });
 
 test("D226（M5 锁死）：corpus.ts checkerVerdict 对导入闭包破损的目录语料返回 parse/['E0105']，未导入破损兄弟返回 accepted", () => {
-  const byId = new Map(specCorpus().map((u) => [u.id, u]));
+  const byId = new Map(specCorpus().map((u) => [u.id.replace(/\\/g, "/"), u]));
   for (const id of ["E0105/E0105-N13", "E0105/E0105-N14", "E0105/E0105-N15"]) {
     const u = byId.get(id);
     assert.ok(u !== undefined, `缺少语料目录单元 ${id}`);

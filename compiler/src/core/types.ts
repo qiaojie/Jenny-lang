@@ -8,6 +8,7 @@ export type ParamMode = "mut" | "own" | null;
 
 export type CoreType =
   | { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] }
+  | { readonly kind: "const"; readonly value: string }
   | { readonly kind: "star"; readonly inner: CoreType }
   | { readonly kind: "nullable"; readonly inner: CoreType }
   | { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType }
@@ -77,37 +78,41 @@ export interface MethodSig {
   readonly viaDefault: boolean;
 }
 
-/** 头名归一（P-23：isize→i64、usize→u64 目标别名） */
-export function coreNameEq(a: string, b: string): boolean {
-  const n = (s: string): string => (s === "isize" ? "i64" : s === "usize" ? "u64" : s);
+/** 头名归一（R02 §1：64 位 isize→i64/usize→u64；32 位 isize→i32/usize→u32 目标别名） */
+export function coreNameEq(a: string, b: string, ptrBytes: 4 | 8 = 8): boolean {
+  const iT = ptrBytes === 4 ? "i32" : "i64";
+  const uT = ptrBytes === 4 ? "u32" : "u64";
+  const n = (s: string): string => (s === "isize" ? iT : s === "usize" ? uT : s);
   return n(a) === n(b);
 }
 
-export function coreTypeEq(a: CoreType, b: CoreType): boolean {
+export function coreTypeEq(a: CoreType, b: CoreType, ptrBytes: 4 | 8 = 8): boolean {
   if (a.kind === "unknown" || b.kind === "unknown") return true;
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case "name": {
       const t = b as { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] };
-      return coreNameEq(a.name, t.name) && a.args.length === t.args.length && a.args.every((x, i) => coreTypeEq(x, t.args[i]!));
+      return coreNameEq(a.name, t.name, ptrBytes) && a.args.length === t.args.length && a.args.every((x, i) => coreTypeEq(x, t.args[i]!, ptrBytes));
     }
+    case "const":
+      return a.value === (b as { readonly kind: "const"; readonly value: string }).value;
     case "array": {
       const t = b as { readonly kind: "array"; readonly elem: CoreType; readonly len?: string };
-      return (a.len === undefined || t.len === undefined || a.len === t.len) && coreTypeEq(a.elem, t.elem);
+      return (a.len === undefined || t.len === undefined || a.len === t.len) && coreTypeEq(a.elem, t.elem, ptrBytes);
     }
     case "slice": {
       const t = b as { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType };
-      return Boolean(a.mutable) === Boolean(t.mutable) && coreTypeEq(a.elem, t.elem);
+      return Boolean(a.mutable) === Boolean(t.mutable) && coreTypeEq(a.elem, t.elem, ptrBytes);
     }
     case "tuple": {
       const t = b as { readonly items: readonly CoreType[] };
-      return a.items.length === t.items.length && a.items.every((x, i) => coreTypeEq(x, t.items[i]!));
+      return a.items.length === t.items.length && a.items.every((x, i) => coreTypeEq(x, t.items[i]!, ptrBytes));
     }
-    case "nullable": case "star": return coreTypeEq(a.inner, (b as { inner: CoreType }).inner);
+    case "nullable": case "star": return coreTypeEq(a.inner, (b as { inner: CoreType }).inner, ptrBytes);
     case "closure": {
       const t = b as { readonly params: readonly CoreType[]; readonly ret: CoreType | null };
-      return a.params.length === t.params.length && a.params.every((x, i) => coreTypeEq(x, t.params[i]!)) &&
-        (a.ret === null || t.ret === null || coreTypeEq(a.ret, t.ret));
+      return a.params.length === t.params.length && a.params.every((x, i) => coreTypeEq(x, t.params[i]!, ptrBytes)) &&
+        (a.ret === null || t.ret === null || coreTypeEq(a.ret, t.ret, ptrBytes));
     }
     default: return true;
   }
@@ -123,11 +128,12 @@ export function matchCorePattern(
   vars: ReadonlySet<string>,
   ty: CoreType,
   env: Map<string, CoreType> = new Map(),
+  ptrBytes: 4 | 8 = 8,
 ): Map<string, CoreType> | null {
   if (pat.kind === "unknown" || ty.kind === "unknown") return env;
   if (pat.kind === "name" && pat.args.length === 0 && vars.has(pat.name)) {
     const prev = env.get(pat.name);
-    if (prev !== undefined) return coreTypeEq(prev, ty) ? env : null;
+    if (prev !== undefined) return coreTypeEq(prev, ty, ptrBytes) ? env : null;
     env.set(pat.name, ty);
     return env;
   }
@@ -135,44 +141,46 @@ export function matchCorePattern(
   switch (pat.kind) {
     case "name": {
       const t = ty as { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] };
-      if (!coreNameEq(pat.name, t.name) || pat.args.length !== t.args.length) return null;
+      if (!coreNameEq(pat.name, t.name, ptrBytes) || pat.args.length !== t.args.length) return null;
       for (let i = 0; i < pat.args.length; i++) {
-        if (matchCorePattern(pat.args[i]!, vars, t.args[i]!, env) === null) return null;
+        if (matchCorePattern(pat.args[i]!, vars, t.args[i]!, env, ptrBytes) === null) return null;
       }
       return env;
     }
+    case "const":
+      return pat.value === (ty as { readonly kind: "const"; readonly value: string }).value ? env : null;
     case "array": {
       const t = ty as { readonly kind: "array"; readonly elem: CoreType; readonly len?: string };
       if (pat.len !== undefined && t.len !== undefined && pat.len !== t.len && !vars.has(pat.len)) {
         return null;
       }
       if (pat.len !== undefined && vars.has(pat.len)) env.set(pat.len, { kind: "name", name: `len:${t.len ?? ""}`, args: [] });
-      return matchCorePattern(pat.elem, vars, t.elem, env);
+      return matchCorePattern(pat.elem, vars, t.elem, env, ptrBytes);
     }
     case "slice": {
       const t = ty as { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType };
       if (Boolean(pat.mutable) !== Boolean(t.mutable)) return null;
-      return matchCorePattern(pat.elem, vars, t.elem, env);
+      return matchCorePattern(pat.elem, vars, t.elem, env, ptrBytes);
     }
     case "tuple": {
       const t = ty as { readonly kind: "tuple"; readonly items: readonly CoreType[] };
       if (pat.items.length !== t.items.length) return null;
       for (let i = 0; i < pat.items.length; i++) {
-        if (matchCorePattern(pat.items[i]!, vars, t.items[i]!, env) === null) return null;
+        if (matchCorePattern(pat.items[i]!, vars, t.items[i]!, env, ptrBytes) === null) return null;
       }
       return env;
     }
     case "nullable": case "star": {
       const t = ty as { readonly inner: CoreType };
-      return matchCorePattern(pat.inner, vars, t.inner, env);
+      return matchCorePattern(pat.inner, vars, t.inner, env, ptrBytes);
     }
     case "closure": {
       const t = ty as { readonly kind: "closure"; readonly params: readonly CoreType[]; readonly ret: CoreType | null };
       if (pat.params.length !== t.params.length) return null;
       for (let i = 0; i < pat.params.length; i++) {
-        if (matchCorePattern(pat.params[i]!, vars, t.params[i]!, env) === null) return null;
+        if (matchCorePattern(pat.params[i]!, vars, t.params[i]!, env, ptrBytes) === null) return null;
       }
-      if (pat.ret !== null && t.ret !== null) return matchCorePattern(pat.ret, vars, t.ret, env);
+      if (pat.ret !== null && t.ret !== null) return matchCorePattern(pat.ret, vars, t.ret, env, ptrBytes);
       return env;
     }
     default: return env;

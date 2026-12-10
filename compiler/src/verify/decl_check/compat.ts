@@ -30,7 +30,8 @@ export const WIDEN: Readonly<Record<string, readonly string[]>> = {
   f32: ["f64"], f64: [],
 };
 
-export const normScalar = (n: string): string => (n === "isize" ? "i64" : n === "usize" ? "u64" : n);
+export const normScalar = (n: string, ptrBytes: 4 | 8 = 8): string =>
+  n === "isize" ? (ptrBytes === 4 ? "i32" : "i64") : n === "usize" ? (ptrBytes === 4 ? "u32" : "u64") : n;
 
 // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
 /**
@@ -51,83 +52,6 @@ export function joinCompatTy(dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeEx
   if (compat(dc, a, b)) return a;
   if (compat(dc, b, a)) return b;
   return null;
-}
-
-/**
- * G-41（Q3 结构方案）：字面量兜底来源掩码——区分无约束数值字面量自然型与已定型值类型，
- * 递归对应标量 / 元组 / 定长数组结构，杜绝已定型 i64 分量在容器兜底合并中被静默并成 f64（S2）。
- */
-export type FlexMask =
-  | "flexInt"
-  | "flexFloat"
-  | "fixed"
-  | { readonly kind: "tuple"; readonly items: readonly FlexMask[] }
-  | { readonly kind: "array"; readonly elem: FlexMask };
-
-export interface FlexType {
-  readonly ty: TypeExpr;
-  readonly mask: FlexMask;
-}
-
-export const fixedFlex = (ty: TypeExpr): FlexType => ({ ty, mask: "fixed" });
-
-/**
- * G-41（core/01 §1.1 第 2、4 条，Q3 结构方案）：来源感知对称兜底合并（严格交换律、结合律）。
- * - `"flexInt"` 可适配任意数值标量（整型或浮点型）；
- * - `"flexFloat"` 仅可适配浮点标量（绝不与 `"fixed"` 整型合并，杜绝 S2）；
- * - 同长元组 / 同长定长数组逐位递归合并；
- * - 双侧均为 `"fixed"` 或其余类型仅走常规无损拓宽 `joinCompatTy`。
- */
-export function joinFlexFallbackTy(dc: DeclCheckCtx, a: FlexType, b: FlexType): FlexType | null {
-  if (a.mask === "flexInt") {
-    if (b.mask === "flexInt") return a;
-    const sb = scalarOf(expandTypeAlias(dc, b.ty) ?? b.ty);
-    if (sb !== null && (sb in INT_RANGES || FLOATS.has(sb))) return b;
-    return null;
-  }
-  if (b.mask === "flexInt") {
-    const sa = scalarOf(expandTypeAlias(dc, a.ty) ?? a.ty);
-    if (sa !== null && (sa in INT_RANGES || FLOATS.has(sa))) return a;
-    return null;
-  }
-  if (a.mask === "flexFloat") {
-    if (b.mask === "flexFloat") return a;
-    const sb = scalarOf(expandTypeAlias(dc, b.ty) ?? b.ty);
-    if (sb !== null && FLOATS.has(sb)) return b;
-    return null;
-  }
-  if (b.mask === "flexFloat") {
-    const sa = scalarOf(expandTypeAlias(dc, a.ty) ?? a.ty);
-    if (sa !== null && FLOATS.has(sa)) return a;
-    return null;
-  }
-  const ae = expandTypeAlias(dc, a.ty) ?? a.ty;
-  const be = expandTypeAlias(dc, b.ty) ?? b.ty;
-  if (ae.kind === "TypeTuple" && be.kind === "TypeTuple" && ae.items.length === be.items.length) {
-    const items: TypeExpr[] = [];
-    const masks: FlexMask[] = [];
-    for (let i = 0; i < ae.items.length; i++) {
-      const ma: FlexMask = typeof a.mask === "object" && a.mask.kind === "tuple" ? (a.mask.items[i] ?? "fixed") : "fixed";
-      const mb: FlexMask = typeof b.mask === "object" && b.mask.kind === "tuple" ? (b.mask.items[i] ?? "fixed") : "fixed";
-      const j = joinFlexFallbackTy(dc, { ty: ae.items[i]!, mask: ma }, { ty: be.items[i]!, mask: mb });
-      if (j === null) return null;
-      items.push(j.ty);
-      masks.push(j.mask);
-    }
-    return { ty: { kind: "TypeTuple", items, span: ae.span } as TypeExpr, mask: { kind: "tuple", items: masks } };
-  }
-  if (ae.kind === "TypeArray" && be.kind === "TypeArray") {
-    const la = lenValOf(dc, ae);
-    const lb = lenValOf(dc, be);
-    if (la !== null && lb !== null && la !== lb) return null;
-    const ma: FlexMask = typeof a.mask === "object" && a.mask.kind === "array" ? a.mask.elem : "fixed";
-    const mb: FlexMask = typeof b.mask === "object" && b.mask.kind === "array" ? b.mask.elem : "fixed";
-    const elem = joinFlexFallbackTy(dc, { ty: ae.elem, mask: ma }, { ty: be.elem, mask: mb });
-    if (elem === null) return null;
-    return { ty: { kind: "TypeArray", len: ae.len || be.len, elem: elem.ty, span: ae.span } as TypeExpr, mask: { kind: "array", elem: elem.mask } };
-  }
-  const direct = joinCompatTy(dc, a.ty, b.ty);
-  return direct !== null ? { ty: direct, mask: "fixed" } : null;
 }
 
 /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */
@@ -250,6 +174,8 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     // 相容才是隐式脱壳（E0216，由叶子上的 `HeapUnbox` 报）
     // 台账 D182：`heap dyn Tr` → `dyn Tr2` 与栈 dyn 同一条 trait 身份判定（不是脱壳，不走 HeapUnbox）
     if (want.kind === "TypeDyn" && act.inner.kind === "TypeDyn") return yes(dynTraitSame(dc, want, act.inner));
+    // 台账 D424：`heap T` → `dyn Trait` / `mut dyn Trait` 与 `arena` / `gc` 对称挂出 `ToDyn` 隐式转换链
+    if (want.kind === "TypeDyn") return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
     if (!heapUnboxSite(dc, want, act)) return OK;
     const inner = compatCo(dc, want, act.inner);
     return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
@@ -358,8 +284,9 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     if (w === a) return OK;
       return a === "literal" && (w === "str" || w === "String") ? [{ kind: "LitWiden", to: want }] : null;
   }
-  const nw = normScalar(w);
-  const na = normScalar(a);
+  const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+  const nw = normScalar(w, pb);
+  const na = normScalar(a, pb);
   if (nw !== na) return (WIDEN[na] ?? []).includes(nw) ? [{ kind: "NumWiden", to: want }] : null;
   // S2.1b-3 三次复验 R3-B3：同名名义类型的实例实参逐个比较（`B<bool>` ≠ `B<i64>`、`A<3>` ≠ `A<4>`、enum 同规）
   // 写法的路径段数不是类型的一部分（`io.IoError` / `IoError`）：只比末段的实参

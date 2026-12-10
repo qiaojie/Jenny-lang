@@ -1,0 +1,16 @@
+// case: E0345-P120
+// spec: R02 §1.1 第 3 条（切片 C-2 返工）：两元素均为字面量移位的无期望数组字面量与数组内元组移位按自然型 i64 合流定型，零诊断且实跑通过
+// expect: -
+// mode: run
+// milestone: M5
+
+fn shift_array() -> i64 {
+  val a: i64 = [1 << 1, 2 << 1][0]
+  val b: i64 = [1 << 1, 2 << 1][1]
+  val c: i64 = [(1 << 1, 2)][0].p0
+  return a + b + c
+}
+
+test "literal shift in array literal" {
+  assert(shift_array() == 8)
+}

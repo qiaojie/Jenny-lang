@@ -1,0 +1,8 @@
+// N8：泛型实参经别名为裸 dyn，实例化点 sizeof<T> 仍拒绝（E0340）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+type DA = dyn Show
+fn sz<T>() -> usize { return sizeof<T>() }
+fn f() -> usize { return sz<DA>() }

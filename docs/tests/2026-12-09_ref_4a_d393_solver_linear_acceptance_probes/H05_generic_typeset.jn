@@ -1,0 +1,12 @@
+// case: H05
+// expect: -
+
+fn g1<T: u8 | u16>() -> T { return 1 + 2 + 3 + 300 }
+fn g2<T: u8 | u16>() -> T { return 1 + 2 + 3 + 70000 }
+fn g3<T: f32 | f64>() -> T { return 16777217 + 1.0 + 2.0 }
+fn g4<T: i8 | i16>() -> T { return -128 + 1 - 1 }
+fn id<T>(x: T) -> T { return x }
+fn g5(b: u8) -> u8 { return id(1 + 2 + 300) + b }
+fn g6(b: u8) -> u8 { return b + id(1 + 2 + 3) + 1 + 2 }
+struct P { v: u8 invariant self.v + 1 + 2 < 200 }
+fn main() -> i64 { return 0 }

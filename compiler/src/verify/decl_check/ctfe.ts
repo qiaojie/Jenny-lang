@@ -5,11 +5,28 @@ import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.t
 import { displayName, identName, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { isViewType } from "../../sema/predicates.ts";
 import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
+import {
+  constIntRangeOf,
+  evalBuiltinIntConst,
+  evalConstIntBinary,
+  evalConstIntCast,
+  evalConstIntUnary,
+  fitConstIntVal,
+  resolveConstHostAlias,
+  wrapConstInt as wrapConstIntNeutral,
+  type ConstIntErr,
+} from "../../sema/const_eval.ts";
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
-import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
+import {
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
+  intLitValue,
+  isAbstractAssocProj,
+  resolveImplTargetType,
+} from "../../sema/type_subst.ts";
+import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
 
@@ -25,38 +42,61 @@ export const isValidConstType = (dc: DeclCheckCtx, t0: TypeExpr | null): boolean
   return false;
 };
 
-export const wrapConstInt = (v: bigint, ty: string): bigint => {
-  const bits = BigInt((INT_BYTES[ty] ?? 8) * 8);
-  const signed = ty.startsWith("i");
-  return signed ? BigInt.asIntN(Number(bits), v) : BigInt.asUintN(Number(bits), v);
+export const wrapConstInt = (v: bigint, ty: string, ptrBytes: 4 | 8 = 8): bigint =>
+  wrapConstIntNeutral(v, ty, ptrBytes);
+
+const emitConstIntErr = (dc: DeclCheckCtx, err: ConstIntErr, emitDiag: boolean): null => {
+  if (!emitDiag) return null;
+  switch (err.errKind) {
+    case "overflow":
+      diag(
+        dc,
+        E0344,
+        `编译期常量求值整数溢出：\`${err.detail?.v}\` 超出 \`${err.detail?.ty}\` 表示范围 [${err.detail?.lo}, ${err.detail?.hi}]`,
+        err.span,
+      );
+      break;
+    case "div_by_zero":
+      diag(dc, E0344, `编译期常量整数除零错误`, err.span);
+      break;
+    case "mod_by_zero":
+      diag(dc, E0344, `编译期常量整数取模除零错误`, err.span);
+      break;
+    case "mod_min_neg1":
+      diag(dc, E0344, `编译期常量求值整数溢出：\`${err.detail?.ty}.MIN % -1\``, err.span);
+      break;
+    case "shift_out_of_range":
+      diag(
+        dc,
+        E0344,
+        `编译期常量移位位数 \`${err.detail?.v}\` 超出 \`${err.detail?.ty}\` 位宽范围 [0, ${err.detail?.bitWidth})`,
+        err.span,
+      );
+      break;
+    default:
+      break;
+  }
+  return null;
 };
 
-export const fitConstInt = (dc: DeclCheckCtx, 
+export const fitConstInt = (dc: DeclCheckCtx,
   v: bigint,
   ty: string | null,
   span: SourceSpan,
   emitDiag: boolean,
 ): ConstVal | null => {
-  if (ty !== null && ty in INT_RANGES) {
-    const [lo, hi] = INT_RANGES[ty];
-    if (v < lo || v > hi) {
-      if (emitDiag) {
-          diag(dc, E0344, `编译期常量求值整数溢出：\`${v}\` 超出 \`${ty}\` 表示范围 [${lo}, ${hi}]`, span);
-      }
-      return null;
-    }
-    }
-  return { kind: "int", v, ty };
+  const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+  const effTy = ty !== null && ty in INT_RANGES ? ty : null;
+  const res = fitConstIntVal(v, effTy, span, pb);
+  if (res.kind === "err") return emitConstIntErr(dc, res, emitDiag);
+  return { kind: "int", v: res.v, ty };
 };
 
-export const evalBuiltinConst = (host: string, name: string): ConstVal | null => {
+export const evalBuiltinConst = (host: string, name: string, ptrBytes: 4 | 8 = 8): ConstVal | null => {
   const cTy = BUILTIN_CONST_MAP[`${host}.${name}`];
   if (cTy === undefined) return null;
-  if (host in INT_RANGES) {
-    if (name === "MIN") return { kind: "int", v: INT_RANGES[host][0], ty: host };
-    if (name === "MAX") return { kind: "int", v: INT_RANGES[host][1], ty: host };
-    if (name === "BITS") return { kind: "int", v: BigInt((INT_BYTES[host] ?? 8) * 8), ty: "usize" };
-  }
+  const intVal = evalBuiltinIntConst(host, name, ptrBytes);
+  if (intVal !== null) return intVal;
   if (host === "f32" || host === "f64") {
     if (name === "MIN") return { kind: "float", v: host === "f32" ? -3.4028234663852886e38 : -Number.MAX_VALUE, ty: host };
     if (name === "MAX") return { kind: "float", v: host === "f32" ? 3.4028234663852886e38 : Number.MAX_VALUE, ty: host };
@@ -65,13 +105,11 @@ export const evalBuiltinConst = (host: string, name: string): ConstVal | null =>
     if (name === "INFINITY") return { kind: "float", v: Infinity, ty: host };
     if (name === "NEG_INFINITY") return { kind: "float", v: -Infinity, ty: host };
     if (name === "NAN") return { kind: "float", v: NaN, ty: host };
-    if (name === "BITS") return { kind: "int", v: host === "f32" ? 32n : 64n, ty: "usize" };
   }
   if (host === "char") {
     if (name === "MIN") return { kind: "char", v: "\u0000" };
     if (name === "MAX") return { kind: "char", v: "\u{10FFFF}" };
     if (name === "REPLACEMENT_CHAR") return { kind: "char", v: "\uFFFD" };
-    if (name === "BITS") return { kind: "int", v: 32n, ty: "usize" };
   }
   void BUILTIN_CONST_EXPR_MAP;
   return null;
@@ -171,19 +209,18 @@ export function evalConstVal(dc: DeclCheckCtx,
           return v;
         }
       }
-      const hostRaw = hostNameOf(dc, e.target);
+      const hostRaw =
+        hostNameOf(dc, e.target) ??
+        (e.target.kind === "FieldExpr" && e.target.declKey !== undefined ? unameOfKey(e.target.declKey) : null);
       if (hostRaw !== null) {
-        const hostAlias = dc.in.idx.typeAliases.get(hostRaw);
-        const host = hostAlias !== undefined && hostAlias.typeParams.length === 0 && hostAlias.targets[0]?.kind === "TypeName"
-          ? nomName(hostAlias.targets[0]!)
-          : hostRaw;
-        const bVal = evalBuiltinConst(host, e.name);
+        const host = resolveConstHostAlias(hostRaw, dc.in.idx.typeAliases);
+        const bVal = evalBuiltinConst(host, e.name, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
         if (bVal !== null) return bVal;
         const assocKey = `${host}.${e.name}`;
         if (dc.in.idx.constDecls.has(assocKey)) {
           return evalConstDeclByKey(dc, assocKey, visiting, emitDiag);
-          }
         }
+      }
       if (emitDiag) {
         diag(dc, E0344, `属性访问 \`.${e.name}\` 不是编译期关联常量`, e.span);
       }
@@ -217,16 +254,20 @@ export function evalConstVal(dc: DeclCheckCtx,
       if (opnd.kind === "abstract") return opnd;
       if (e.op === "-") {
         if (opnd.kind === "int") {
-          const ty = opnd.ty ?? (expScalar !== null && expScalar in INT_RANGES ? expScalar : null);
-          return fitConstInt(dc, -opnd.v, ty, e.span, emitDiag);
+          const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+          const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
+          const res = evalConstIntUnary("-", opnd, expIntTy, e.span, pb);
+          return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
         }
         if (opnd.kind === "float") {
           return { kind: "float", v: -opnd.v, ty: opnd.ty ?? (expScalar !== null && FLOATS.has(expScalar) ? expScalar : null) };
         }
       }
       if (e.op === "~" && opnd.kind === "int") {
-        const ty = opnd.ty ?? (expScalar !== null && expScalar in INT_RANGES ? expScalar : "i64");
-          return { kind: "int", v: wrapConstInt(~opnd.v, ty), ty };
+        const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+        const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
+        const res = evalConstIntUnary("~", opnd, expIntTy, e.span, pb);
+        return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
       }
       if (e.op === "!" && opnd.kind === "bool") {
         return { kind: "bool", v: !opnd.v };
@@ -253,58 +294,22 @@ export function evalConstVal(dc: DeclCheckCtx,
         if (e.op === "!=") return { kind: "bool", v: lv.v !== rv.v };
       }
       if (lv.kind === "int" && rv.kind === "int") {
-        const ty = lv.ty ?? rv.ty ?? (expScalar !== null && expScalar in INT_RANGES ? expScalar : null);
-          switch (e.op) {
+        switch (e.op) {
           case "+":
-            return fitConstInt(dc, lv.v + rv.v, ty, e.span, emitDiag);
           case "-":
-            return fitConstInt(dc, lv.v - rv.v, ty, e.span, emitDiag);
           case "*":
-            return fitConstInt(dc, lv.v * rv.v, ty, e.span, emitDiag);
           case "/":
-            if (rv.v === 0n) {
-              if (emitDiag) diag(dc, E0344, `编译期常量整数除零错误`, e.span);
-              return null;
-            }
-            return fitConstInt(dc, lv.v / rv.v, ty, e.span, emitDiag);
-          case "%": {
-            if (rv.v === 0n) {
-              if (emitDiag) diag(dc, E0344, `编译期常量整数取模除零错误`, e.span);
-              return null;
-            }
-            if (ty !== null && ty in INT_RANGES) {
-                const [lo] = INT_RANGES[ty];
-              if (lo < 0n && lv.v === lo && rv.v === -1n) {
-                if (emitDiag) diag(dc, E0344, `编译期常量求值整数溢出：\`${ty}.MIN % -1\``, e.span);
-                return null;
-              }
-            }
-            return fitConstInt(dc, lv.v % rv.v, ty, e.span, emitDiag);
-          }
+          case "%":
           case "&":
-            return fitConstInt(dc, lv.v & rv.v, ty, e.span, emitDiag);
           case "|":
-            return fitConstInt(dc, lv.v | rv.v, ty, e.span, emitDiag);
           case "^":
-            return fitConstInt(dc, lv.v ^ rv.v, ty, e.span, emitDiag);
-          case "<<": {
-            const effTy = ty ?? "i64";
-              const bw = BigInt((INT_BYTES[effTy] ?? 8) * 8);
-            if (rv.v < 0n || rv.v >= bw) {
-              if (emitDiag) diag(dc, E0344, `编译期常量移位位数 \`${rv.v}\` 超出 \`${effTy}\` 位宽范围 [0, ${bw})`, e.span);
-              return null;
-            }
-            return { kind: "int", v: wrapConstInt(lv.v << rv.v, effTy), ty };
-          }
+          case "<<":
           case ">>": {
-            const effTy = ty ?? "i64";
-              const bw = BigInt((INT_BYTES[effTy] ?? 8) * 8);
-            if (rv.v < 0n || rv.v >= bw) {
-                if (emitDiag) diag(dc, E0344, `编译期常量移位位数 \`${rv.v}\` 超出 \`${effTy}\` 位宽范围 [0, ${bw})`, e.span);
-              return null;
-            }
-            return { kind: "int", v: lv.v >> rv.v, ty };
-            }
+            const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+            const expIntTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : null;
+            const res = evalConstIntBinary(e.op, lv, rv, expIntTy, e.span, pb);
+            return res.kind === "err" ? emitConstIntErr(dc, res, emitDiag) : res;
+          }
           case "==": return { kind: "bool", v: lv.v === rv.v };
           case "!=": return { kind: "bool", v: lv.v !== rv.v };
           case "<": return { kind: "bool", v: lv.v < rv.v };
@@ -361,10 +366,11 @@ export function evalConstVal(dc: DeclCheckCtx,
         if (inner === null) return null;
       if (inner.kind === "abstract") return { kind: "abstract", ty: toSc };
       if (toSc in INT_RANGES) {
-        if (inner.kind === "int") return { kind: "int", v: wrapConstInt(inner.v, toSc), ty: toSc };
-        if (inner.kind === "char") return { kind: "int", v: wrapConstInt(BigInt(inner.v.codePointAt(0) ?? 0), toSc), ty: toSc };
+        const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+        if (inner.kind === "int") return evalConstIntCast(inner.v, toSc, pb);
+        if (inner.kind === "char") return evalConstIntCast(BigInt(inner.v.codePointAt(0) ?? 0), toSc, pb);
         if (inner.kind === "float") {
-          const [lo, hi] = INT_RANGES[toSc];
+          const [lo, hi] = constIntRangeOf(toSc, pb)!;
           if (Number.isNaN(inner.v)) return { kind: "int", v: 0n, ty: toSc };
           if (inner.v === Infinity) return { kind: "int", v: hi, ty: toSc };
           if (inner.v === -Infinity) return { kind: "int", v: lo, ty: toSc };
@@ -483,19 +489,20 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
       case "TypeName": {
         const segArgs = x.segArgs.map((sa) => sa.map(lens));
         const cur: TypeName = segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
-        if (isConcreteAssocProj(cur)) {
+        const curSegs = concreteAssocProjDeclSegs(cur);
+        if (curSegs !== null) {
           const base: TypeExpr = {
             ...cur,
-            path: cur.path.slice(0, cur.declSegs!),
-            segArgs: cur.segArgs.slice(0, cur.declSegs!),
-            declSegs: cur.declSegs,
+            path: cur.path.slice(0, curSegs),
+            segArgs: cur.segArgs.slice(0, curSegs),
+            declSegs: curSegs,
             projTrait: undefined,
           };
-          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(cur.declSegs!), cur.projTrait);
-          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(curSegs), cur.projTrait);
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8));
         } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
           const resolved = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, cur.path.slice(1), cur.projTrait ?? dc.state.ctx.selfTraitKey ?? undefined);
-          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8));
         } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] !== "Self" && !dc.state.ctx.typeParams.has(cur.path[0]!)) {
           const base: TypeExpr = {
             ...cur,
@@ -504,7 +511,7 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
             projTrait: undefined,
           };
           const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(1), cur.projTrait);
-          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8));
         }
         return cur;
       }
@@ -542,7 +549,7 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
       default: return x;
     }
   };
-  return lens(expandTargetAlias(expandTypeAlias(dc, t) ?? t));
+  return lens(expandTargetAlias(expandTypeAlias(dc, t) ?? t, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8));
 }
 
 /** 类型里含 OPAQUE 哨兵（`<opaque>`：自下而上推导没定下来的位置，如 `Vec.new()` 的元素类型） */
@@ -615,14 +622,15 @@ export const commitTy = (dc: DeclCheckCtx, e: Expr, t: TypeExpr | null): void =>
   effect(() => { (e as { ty?: TypeExpr }).ty = normalizeTy(dc, t) ?? t; });
 };
 
-/** R5-M5：递归展开透明目标别名（`isize`→`i64`、`usize`→`u64`，64 位目标）——比较位不设特判，先规范化再比较 */
-// 函数声明提升：`satisfiesCandidateSet` 在 walkTypes 期（本 const 初始化位之前）即被调用——箭头函数会触发 TDZ
-export function expandTargetAlias(t: TypeExpr): TypeExpr {
+/** 递归展开透明目标别名（R02 §1：64 位 `isize`→`i64`/`usize`→`u64`，32 位 `isize`→`i32`/`usize`→`u32`） */
+export function expandTargetAlias(t: TypeExpr, ptrBytes: 4 | 8 = 8): TypeExpr {
+  const iT = ptrBytes === 4 ? "i32" : "i64";
+  const uT = ptrBytes === 4 ? "u32" : "u64";
   switch (t.kind) {
     case "TypeName": {
       const n = nomName(t);
-      const target = n === "isize" ? "i64" : n === "usize" ? "u64" : null;
-      const expandedArgs = t.segArgs.map((sa) => sa.map((a) => expandTargetAlias(a)));
+      const target = n === "isize" ? iT : n === "usize" ? uT : null;
+      const expandedArgs = t.segArgs.map((sa) => sa.map((a) => expandTargetAlias(a, ptrBytes)));
       if (target !== null && t.path.length === 1) {
         return { ...t, path: [target], segArgs: [[]] } as TypeExpr;
       }
@@ -630,18 +638,18 @@ export function expandTargetAlias(t: TypeExpr): TypeExpr {
       return { ...t, segArgs: expandedArgs };
     }
     case "TypeDyn": {
-      const target = expandTargetAlias(t.target);
+      const target = expandTargetAlias(t.target, ptrBytes);
       return target === t.target || target.kind !== "TypeName" ? t : { ...t, target };
     }
-    case "TypeNullable": return { ...t, inner: expandTargetAlias(t.inner) };
-    case "TypeRef": return { ...t, inner: expandTargetAlias(t.inner) };
-    case "TypeArray": case "TypeSlice": return { ...t, elem: expandTargetAlias(t.elem) };
-    case "TypeTuple": return { ...t, items: t.items.map(expandTargetAlias) };
-    case "TypeResult": return { ...t, ok: expandTargetAlias(t.ok) };
+    case "TypeNullable": return { ...t, inner: expandTargetAlias(t.inner, ptrBytes) };
+    case "TypeRef": return { ...t, inner: expandTargetAlias(t.inner, ptrBytes) };
+    case "TypeArray": case "TypeSlice": return { ...t, elem: expandTargetAlias(t.elem, ptrBytes) };
+    case "TypeTuple": return { ...t, items: t.items.map((x) => expandTargetAlias(x, ptrBytes)) };
+    case "TypeResult": return { ...t, ok: expandTargetAlias(t.ok, ptrBytes) };
     case "TypeFn": return {
       ...t,
-      params: t.params.map(expandTargetAlias),
-      ret: { ...t.ret, type: expandTargetAlias(t.ret.type) },
+      params: t.params.map((x) => expandTargetAlias(x, ptrBytes)),
+      ret: { ...t.ret, type: expandTargetAlias(t.ret.type, ptrBytes) },
     };
     default: return t;
   }
@@ -665,10 +673,12 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
         }
         return showType(dc, a);
       };
-      if (isConcreteAssocProj(t)) {
-        const hostArgs = t.segArgs[t.declSegs! - 1] ?? [];
-        const hostStr = hostArgs.length === 0 ? displayName(nomName(t)) : `${displayName(nomName(t))}<${hostArgs.map(showArg).join(", ")}>`;
-        return `${hostStr}.${t.path.slice(t.declSegs!).join(".")}`;
+      const tSegs = concreteAssocProjDeclSegs(t);
+      if (tSegs !== null) {
+        const hostArgs = t.segArgs[tSegs - 1] ?? [];
+        const hostName = displayName(concreteAssocProjHostName(t, tSegs));
+        const hostStr = hostArgs.length === 0 ? hostName : `${hostName}<${hostArgs.map(showArg).join(", ")}>`;
+        return `${hostStr}.${t.path.slice(tSegs).join(".")}`;
       }
       if (isAbstractAssocProj(t)) {
         return t.path
@@ -808,7 +818,8 @@ export function checkConstDecls(dc: DeclCheckCtx): void {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${uOf(dc, d.name)}.${m.name}`, m);
       }
     } else if (d.kind === "ImplDecl") {
-      const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+      // D396 / FC-20：与 decl_index.ts 同源经 resolveImplTargetType 展开别名后再校验关联常量
+      const ownerT = resolveImplTargetType(d, dc.in.idx.typeAliases);
       const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
       for (const m of d.members) {
         if (m.kind === "ConstDecl") verifyConstDecl(dc, `${owner}.${m.name}`, m);

@@ -82,13 +82,17 @@
    - `wrapping_add` / `wrapping_sub` / `wrapping_mul` / `wrapping_neg` / `wrapping_shl` / `wrapping_shr`（按模 $2^n$）；
    - `saturating_add` / `saturating_sub` / `saturating_mul`（饱和到类型边界）；
    - `checked_add` / `checked_sub` / `checked_mul` / `checked_div` / `checked_rem` / `checked_neg` / `checked_shl` / `checked_shr`（返回 `T?`，溢出或除零得 `null`）；
-   - 全体整数提供位计数 `count_ones` / `count_zeros` / `leading_zeros` / `trailing_zeros` / `leading_ones` / `trailing_ones`（统一返回 `isize`，`0 <= result <= BITS`）与无符号位数循环移位 `rotate_left(self, n: u32) -> Self` / `rotate_right(self, n: u32) -> Self`（按 `n % BITS` 位模式循环移位，零负值故障）；
-   - 有符号整数额外提供安全绝对值 `checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`、`saturating_abs(self) -> Self` 与 `unsigned_abs(self) -> UnsignedSelf`（`isize.unsigned_abs()` 返回平台对称的 `usize`）。以上均为标量方法，如 `a.wrapping_add(b)`；
+   - `overflowing_add` / `overflowing_sub` / `overflowing_mul` / `overflowing_neg` / `overflowing_shl` / `overflowing_shr`（返回 `(Self, bool)`，`.p0` 恒为对应 `wrapping_*` 回绕结果，`.p1` 为是否溢出或移位量 $\ge \text{BITS}$；无符号 `overflowing_neg` 仅 `0` 不溢出）；
+   - 无符号整数（`u8`–`u64`、`usize`）额外提供全宽双字乘法 `widening_mul(self, rhs: Self) -> (Self, Self)`（固定逻辑序 `(low, high)`）与进位/借位链 `carrying_add(self, rhs: Self, carry: bool) -> (Self, bool)`、`borrowing_sub(self, rhs: Self, borrow: bool) -> (Self, bool)`；
+   - 全体整数提供位计数 `count_ones` / `count_zeros` / `leading_zeros` / `trailing_zeros` / `leading_ones` / `trailing_ones`（统一返回 `isize`，`0 <= result <= BITS`）、无符号位数循环移位 `rotate_left(self, n: u32) -> Self` / `rotate_right(self, n: u32) -> Self`（按 `n % BITS` 位模式循环移位，零负值故障）与位序镜像反转 `reverse_bits(self) -> Self`；
+   - 有符号整数额外提供安全绝对值 `checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`、`saturating_abs(self) -> Self`、`overflowing_abs(self) -> (Self, bool)` 与 `unsigned_abs(self) -> UnsignedSelf`（`isize.unsigned_abs()` 返回平台对称的 `usize`）。以上均为标量方法，如 `a.wrapping_add(b)`；
 5. **静态消除**：证明器（[`R04 §5.3`](./04_errors_and_effects.md) 的区间代数）能证明不溢出、除数非零时省去运行期检查；消除率为**目标值（待实测）**；
-6. **浮点与 IEEE-754 数学原语**：IEEE-754 算术运算不产生故障（除零得 `±∞` 或 `NaN`）；`f32` / `f64` 提供 29 个纯确定性数学原语（`is_sign_positive`、`is_sign_negative`、`abs`、`copysign`、`min`、`max`、`clamp`、`floor`、`ceil`、`trunc`、`round`、`fract`、`sqrt`、`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi(self, n: i32)`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`），锁定三项边界语义：
+6. **浮点与 IEEE-754 数学原语**：IEEE-754 算术运算不产生故障（除零得 `±∞` 或 `NaN`）；`f32` / `f64` 提供 31 个纯确定性数学原语（`is_sign_positive`、`is_sign_negative`、`abs`、`copysign`、`min`、`max`、`clamp`、`floor`、`ceil`、`trunc`、`round`、`round_ties_even`、`mul_add`、`fract`、`sqrt`、`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi(self, n: i32)`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`），锁定五项边界语义：
    - ① `round` 采用 IEEE-754 **`roundTiesToAway`**（半值远离零，如 `(-2.5).round() == -3.0`，且保留 `-0.0` 符号位）；
-   - ② `min` / `max` 采用 IEEE-754 **`minNum` / `maxNum`**（单侧 `NaN` 返另一侧，双侧 `NaN` 返 `NaN`，保留 `-0.0 < +0.0`）；
-   - ③ `clamp(self, min_val, max_val)` 违反 `requires min_val <= max_val`（含 `min_val` 或 `max_val` 为 `NaN`，即 `!(min_val <= max_val)`）时触发可恢复级故障 `CONTRACT_VIOLATION`，`self` 为 `NaN` 且边界合法时返回 `NaN`；`f32` 全部运算结果窄化到 IEEE-754 binary32；
+   - ② `round_ties_even` 采用 IEEE-754 **`roundTiesToEven`**（半值向偶数舍入，如 `2.5 -> 2.0`、`3.5 -> 4.0`，`(-0.5, -0.0)` 与 `-0.5` 保留 `-0.0` 符号位）；
+   - ③ `mul_add(self, a: Self, b: Self) -> Self` 采用 IEEE-754 **`fusedMultiplyAdd`**（中间积无限精度、仅加 `b` 后单次 `roundTiesToEven` 舍入；`0 × ±∞ + b` 与 `∞ + (-∞)` 返静默 `NaN`，精确抵消返 `+0.0`，双 `-0.0` 相加返 `-0.0`）；
+   - ④ `min` / `max` 采用 IEEE-754 **`minNum` / `maxNum`**（单侧 `NaN` 返另一侧，双侧 `NaN` 返 `NaN`，保留 `-0.0 < +0.0`）；
+   - ⑤ `clamp(self, min_val, max_val)` 违反 `requires min_val <= max_val`（含 `min_val` 或 `max_val` 为 `NaN`，即 `!(min_val <= max_val)`）时触发可恢复级故障 `CONTRACT_VIOLATION`，`self` 为 `NaN` 且边界合法时返回 `NaN`；`f32` 全部运算结果窄化到 IEEE-754 binary32；
 7. **`.as<T>()` 永不产生故障**：整数 → 整数（窄化或跨符号）取低位截断，按二进制补码重新解释；浮点 → 整数向零取整后饱和到目标类型范围，`NaN` 得 `0`；整数 → 浮点、`f64` → `f32` 按 IEEE-754 就近取偶，超出范围得 `±∞`；
 8. **`.try_as<T>() -> T ! CastError`**：结果不在目标类型范围内（含浮点的 `NaN`、`±∞`）时返回 `CastError.OutOfRange`（64 位复合码高 32 位键 `"builtin.CastError"`），不截断、不饱和；
 9. **标量关联常量与方法真值源**：标量关联常量（10 个整数的 `MIN`/`MAX`/`BITS`，`f32`/`f64` 的 `MIN`/`MAX`/`MIN_POSITIVE`/`EPSILON`/`INFINITY`/`NEG_INFINITY`/`NAN`/`BITS`，`char` 的 `MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`）与标量方法（含定宽整数 `u16`/`i16`/`u32`/`i32`/`u64`/`i64` 的小端 / 大端字节序转换 `to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`/`swap_bytes`，`f32`/`f64` 的 `is_nan`/`is_infinite`/`is_finite`、IEEE-754 `totalOrder` 全序比较 `total_cmp`、位模式转换 `to_bits`/`from_bits` 与字节序转换，以及 **`char` UTF-8 编解码与 ASCII 谓词**：`char.from_u32(v: u32) -> char?`［合法 Unicode 标量值 `0x0000..=0xD7FF` 或 `0xE000..=0x10FFFF` 返回 `char`，代理项与超界返 `null`］、`len_utf8(self) -> isize`［`1..=4`］、`encode_utf8(self, dst: mut []u8) -> isize`［`requires dst.len() >= self.len_utf8()`，不足触发可恢复级故障 `INDEX_OUT_OF_BOUNDS`］、`is_ascii`［`<= 0x7F`］、`is_ascii_digit`［`'0'..='9'`］、`is_ascii_alphabetic`［`'A'..='Z'` 或 `'a'..='z'`］、`is_ascii_whitespace`［**仅 `{0x09, 0x0A, 0x0C, 0x0D, 0x20}`，不含 `0x0B` 垂直制表符**；注意与 §3 `str.trim()` 剥离的 `0x09..=0x0D | 0x20` 集合有别］）以 [`R17 §3`](./17_builtins_registry.md)–[`§4`](./17_builtins_registry.md) 及 `library/builtin/scalars.jni` 为唯一真值源。
@@ -204,8 +208,8 @@
 
 ### 3.1 `literal`（$2P$ 全局唯一驻留字面量，`TrivialCopy`）
 
-- 布局：`{ ro_ptr, meta }`（`is_rc = 0`，第二字见本节开头），`ro_ptr - 4` 预置 32-bit 非零 FNV-1a 哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5`、质数 `0x01000193` 计算，若算得 `0` 则归一化为 `1`）；
-- `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u64` 恒为单条 32 位加载指令并无符号零扩展至 64 位（`h32.as<u64>()`，高 32 位为 `0`）；
+- 布局：`{ ro_ptr, meta }`（`is_rc = 0`，第二字见本节开头），`ro_ptr - 4` 预置 32-bit 非零全雪崩哈希 `h32: u32`（对 UTF-8 字节序列按基值 `0x811c9dc5u`、质数 `0x01000193u` 计算 32 位 FNV-1a 后，立即经 MurmurHash3 终混器 `__jn_fmix32` 全位雪崩，若算得 `0u` 则归一化为 `1u`）；
+- `lit1 == lit2` 恒为单条指针比较；公开 `lit.hash() -> u32` 恒为单条 32 位加载指令直接返回 `[ro_ptr - 4]` 中的 `h32`（无需运行期额外混淆或位扩展）；
 - 默认仅编译期 `.rodata` 静态池（只读无锁）；运行期动态池须显式 `literal.enable_dynamic_pool()` 开启；
 - `s.get_literal() -> literal?` 只读探测（不存在返回 `null`，0 分配）；`s.create_literal() -> literal ! StrError` 查找或注册（动态池未开启时报 `StrError.DynamicLiteralPoolDisabled`）；
 - `literal?` 以 `ro_ptr == 0x0` 空位优化，保持 $2P$（64 位 16B）。
@@ -224,7 +228,7 @@
 - **`SharedValue` 语义**：赋值 `val b = a` 自动 `retain`（`0b01` 态 `rc++`，`0b00` 态为空操作），`own` 为零计数移动，**绝不隐式 Move 失效**；
 - **计数溢出**：递增将越过上限时撤回本次递增，报可恢复级故障 `REFCOUNT_OVERFLOW`（[`R06 §9.2`](./06_memory_model_and_axioms.md) `A16`、[`R04 §6`](./04_errors_and_effects.md)），新的强持有位置不产生；计数原子增减，并发递增在撤回前可能暂时多出，但只会多、不会少，不导致提前释放；计数永不停止、永不回绕（上限与余量属实现）；
 - **跨线程前提**：`0b01` 态 `rc` 的增减是原子操作；`hash_cache` 的读写是 relaxed 原子操作——值幂等，多个线程首次同时调用 `hash()` 时的同值写入由此成为有定义行为。`String` 因此满足 `Send ∧ Sync`（[`R06 §6.1`](./06_memory_model_and_axioms.md)）；原子指令成本归**目标值（待实测）**；
-- **`==` 与 `hash` 求值序及跨形态 `h32.as<u64>()` 零扩展恒等**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u64` 统一基于 UTF-8 字节序列的非零 32 位 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1`）：`0b00` 态直接读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 `h32.as<u64>()`（32 位无符号零扩展至 64 位），保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的 `u64` 哈希值；
+- **`==` 与 `hash` 求值序及跨形态 `h32: u32` 全雪崩恒等**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u32` 统一基于 UTF-8 字节序列的非零全雪崩 32 位哈希 `h32: u32`（先算 32 位 FNV-1a，再立即执行 `__jn_fmix32` 终混，若结果为 `0u` 归约为 `1u`）：`0b00` 态直接单条 32 位加载读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存，命中路径同样为单条 32 位加载指令），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 `h32: u32`（且因 `u32 ⪯ u64` 自动无损拓宽可零改动进入 `u64` 位置），保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的全位雪崩 `u32` 哈希值；
 - **物理传参约定**：默认借用传参 `s: String` 按 $2P$ 双寄存器传值（零计数借用：调用方实参在调用期冻结并保活底层块）；`own` 与返回同样按 $2P$ 传值；视图来源与逃逸规则见 [`R09 §3.3`](./09_views_and_origin.md)–[`§3.5`](./09_views_and_origin.md)；
 - **拼接与子串**：`String` 支持 `String + String -> String` 内建拼接运算符（`@operator("+")`）；字符串 `+` 等操作产生堆分配，属推导型诊断事实（[`R04 §5.1`](./04_errors_and_effects.md)），不进签名；`sub_string` 为独立拥有型子串：`len == 0` 返回静态空串，取全串时 `retain` 返回原串，其余分配新的 `0b01` 块并拷贝（零拷贝切片由 `str` 视图 `slice` 承载，Arena 文本由 `arena str` 承载）；
 - **`drop s`**：按上表两态执行释放语义——`0b01` 态计数减 1、归零释放；`0b00` 字面量态为空操作；之后 $\sigma(s) = \texttt{Moved}$（[`R08 §3.4`](./08_ownership_and_borrowing.md)）。

@@ -1,0 +1,14 @@
+// case: E0345-N439
+// spec: R03 §3.4（切片 C-3 返工第 2 项，ME1 撤回锁）：无标注绑定 `val g = gid` 中泛型函数名作值无 fn 期望，除 E0311 外须当场报 E0345
+// expect: E0311, E0345
+// mode: run
+// milestone: M5
+
+fn gid<T>(a: T) -> T {
+  return a
+}
+
+fn bad_gfv_no_ann() -> i64 {
+  val g = gid
+  return 0
+}

@@ -2,7 +2,7 @@
 
 - **任务 ID：** `T-20261129-s2-6-lower-design`（批次 `B-20261129-s2-6-lower-design`，纯文档）
 - **交接单：** [`docs/handoff/T-20261129-s2-6-lower-design.md`](../../handoff/T-20261129-s2-6-lower-design.md)
-- **结构设计卡：** [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（双向链接）
+- **结构设计卡：** [`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md)（双向链接）
 - **工作分支：** `orch/T-20261129-s2-6-lower-design`（对照基准 `origin/develop` @ `5ccdce49`，起草基准 `HEAD` = `b00515e9`）
 - **设计卡提交：** v1 `760c8533`；v2 返工 `b37e0764`；v3 第 2 轮返工 `eea9f4cd`（`[agy-code] docs(plan): S2.6 结构设计卡 v3 返工修订——按 Q1 落地 JRT-INV-1 结构性不变式、FC-17 与 R6 勘误`）
 - **当前状态：** 🔎 自检通过，待独立验收（第 2 轮返工完成，待 `claude-acceptance` `opus-high` 按实施 SOP §4.2 复审）
@@ -12,7 +12,7 @@
 
 ## 1. 做了什么
 
-在基准 `HEAD = b00515e9`（已合入 `S2.4`、`S2.5` 与形式化 `B2` `0c854b22`）上逐项盘点编译器源码、运行时、规范卷（`next/03`、`runtime/04`、`core/05`）与 `B2` 定理/向量，完成并提交 `S2.6` 结构设计卡 [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（746 行，`760c8533`），完整回答交接单 A～F 与实施 SOP §4.2 四项必备内容：
+在基准 `HEAD = b00515e9`（已合入 `S2.4`、`S2.5` 与形式化 `B2` `0c854b22`）上逐项盘点编译器源码、运行时、规范卷（`next/03`、`runtime/04`、`core/05`）与 `B2` 定理/向量，完成并提交 `S2.6` 结构设计卡 [`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md)（746 行，`760c8533`），完整回答交接单 A～F 与实施 SOP §4.2 四项必备内容：
 
 1. **现状盘点（§1，对应 A.1～A.3 + SOP §4.2 第 1 项）**：
    - 核实并逐行验证 60+ 处 `文件:行号` 断言与 `gen.ts`（6,130 行）全部 `gc` 运行期调用统计，明确迁入 `backend/lower/` 与留驻 `backend/js/` 的边界；
@@ -40,11 +40,11 @@
 
 ## 2. 提交记录
 
-1. `760c8533`：`[agy-code] docs(plan): S2.6 结构设计卡——共用降级层 backend/lower/、jrt 独立真值四项审计、B2 衔接、黄金流 v1 与四单拆分`（`docs/plan/s2_6_lower_layer_design.md`，v1）
+1. `760c8533`：`[agy-code] docs(plan): S2.6 结构设计卡——共用降级层 backend/lower/、jrt 独立真值四项审计、B2 衔接、黄金流 v1 与四单拆分`（`docs/plan/archive/s2_6_lower_layer_design.md`，v1）
 2. `5b18c357`：`[agy-code] docs(tasks): T-20261129-s2-6-lower-design 任务日志与交接单完成情况汇总`（v1 日志与交接汇总）
-3. `b37e0764`：`[agy-code] docs(plan): S2.6 结构设计卡 v2 返工修订——关闭评审 R1～R6 与 CLI 默认审计口径`（`docs/plan/s2_6_lower_layer_design.md`，v2，782 行）
+3. `b37e0764`：`[agy-code] docs(plan): S2.6 结构设计卡 v2 返工修订——关闭评审 R1～R6 与 CLI 默认审计口径`（`docs/plan/archive/s2_6_lower_layer_design.md`，v2，782 行）
 4. `0aaceffb`：`[agy-code] docs(tasks): T-20261129-s2-6-lower-design 返工日志与交接单返工汇总`（v2 日志与交接汇总）
-5. `eea9f4cd`：`[agy-code] docs(plan): S2.6 结构设计卡 v3 返工修订——按 Q1 落地 JRT-INV-1 结构性不变式、FC-17 与 R6 勘误`（`docs/plan/s2_6_lower_layer_design.md`，v3，808 行）
+5. `eea9f4cd`：`[agy-code] docs(plan): S2.6 结构设计卡 v3 返工修订——按 Q1 落地 JRT-INV-1 结构性不变式、FC-17 与 R6 勘误`（`docs/plan/archive/s2_6_lower_layer_design.md`，v3，808 行）
 6. 本轮返工日志提交（`docs(tasks)`）：`docs/log/tasks/T-20261129-s2-6-lower-design.md`、`docs/handoff/T-20261129-s2-6-lower-design.md`
 
 ---
@@ -92,7 +92,7 @@
 
 - **按交接单“不做什么”未做**：未编写任何实现代码，未改规范、真值源、编译器、运行时与语料，未起草 `S2.6` 后续实施单（待 `claude-acceptance` 独立复审通过并经用户确认拆单后再起草）。
 - **交接给独立验收线（`claude-acceptance` `opus-high`）**：
-  - 交付物：[`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（v3 `eea9f4cd`，808 行）；
+  - 交付物：[`docs/plan/archive/s2_6_lower_layer_design.md`](../../plan/archive/s2_6_lower_layer_design.md)（v3 `eea9f4cd`，808 行）；
   - `## 待用户裁定项`：**无**；
   - `## 请验收线确认项`：第 1、2、4、5 项已确认；第 3 项（默认 `gcAuditMode: "normal"`，含 `jenny run` CLI 与 `S2.6-2b ("off") → S2.6-3 ("normal")` 切换）在 R7 以 `JRT-INV-1` + `FC-17` 关闭后请于复审确认；
   - **无需更新台账**（本单纯设计文档，无新增/修改台账编号或提案状态）。

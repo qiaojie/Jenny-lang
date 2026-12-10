@@ -1,0 +1,7 @@
+// H02b（维度 2）：非泛型别名 type GB = gc? Box 局部标注 → 期望 E0203
+struct Box { s: []i64 }
+type GB = gc? Box
+pub fn bad() -> i64 {
+  var k: GB = null
+  return 0
+}

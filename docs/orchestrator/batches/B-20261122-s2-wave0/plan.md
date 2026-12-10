@@ -43,7 +43,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次对应 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 0 编码线**，共两单：第 1 单是两项清障修复（`D72` + `D226`），第 2 单落地已拍板的提案 `P-33`，含 **第 0 步先审方案再写代码**，实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。
+本批次对应 [`S2` 收官总计划](../../../plan/archive/s2_closure_execution_plan.md) 的 **Wave 0 编码线**，共两单：第 1 单是两项清障修复（`D72` + `D226`），第 2 单落地已拍板的提案 `P-33`，含 **第 0 步先审方案再写代码**，实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**。
 
 > **范围调整说明（2026-11-22）**：原计划的第 2 单（`D125` + `D127` + `D128`，靠隐式派生事实和实例化后复查函数体）已由提案 `P-33` 取代。`P-33` 当天经三轮评审后由负责人拍板（全部按推荐），作为本批次第 2 单 `T-20261122-p33-nonview-boxable` 加回，排在第 1 单之后。
 
@@ -74,7 +74,7 @@
 - **为什么给更长的时限？** 本单改动面较大（规范多卷 + 内建蓝图 + 编译器多处 + 大量语料），实施时限放宽到 60 分钟，验收时限放宽到 45 分钟。
 
 #### 详细文档链接
-- S2 四波次收官总计划：[s2_closure_execution_plan.md](../../../plan/s2_closure_execution_plan.md)
+- S2 四波次收官总计划：[s2_closure_execution_plan.md](../../../plan/archive/s2_closure_execution_plan.md)
 - 任务 1 交接单：[T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 - 任务 2 交接单：[T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
 - 提案 P-33（拍板结论见附录 F）：[owned_and_boxable_marker_traits_proposal.md](../../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)

@@ -154,6 +154,11 @@ export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
   "Sender", "Receiver", "CompletionSender", "CompletionFuture", "Channel",
   "SyncContext", "WorkPool", "Atomic", "WaitGroup",
 ]);
+/** 判定某类型名是否为内建 v0.4 延迟宿主：带模块声明键（含 `:`）的用户同名声明按普通用户类型放行（D301） */
+export function isBuiltinDeferredHost(t: TypeName): boolean {
+  if (t.declKey !== undefined && t.declKey.includes(":")) return false;
+  return DEFERRED_HOSTS.has(nomName(t));
+}
 /** resolver 认识但特性未放开的延迟域内建错误名（next/02–05 各卷）；类型位置（`! HandleError`、`err(HandleError)`）出现不报未声明，特性回归时进 next/10 */
 export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["ChannelError", "SyncError", "TaskError"]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
@@ -309,28 +314,50 @@ function resultParts(t: Extract<TypeExpr, { kind: "TypeResult" }>): TypeExpr[] {
   return [t.ok, anyErr];
 }
 
-/** 具名声明各部分类型（实参代换后）：未知名 null；自递归命中 CYCLIC */
+/** 具名声明各部分类型（实参代换后）：未知名 null；自递归或超深命中 CYCLIC */
 const CYCLIC: unique symbol = Symbol("cyclic");
+const MAX_PRED_DEPTH = 16;
+
+function predInstKey(t: TypeExpr): string {
+  switch (t.kind) {
+    case "TypeName": {
+      const args = lastArgs(t);
+      const base = nomName(t);
+      return args.length === 0 ? base : `${base}<${args.map((a) => predInstKey(a)).join(",")}>`;
+    }
+    case "TypeNullable": return `(${predInstKey(t.inner)})?`;
+    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${predInstKey(t.inner)}`;
+    case "TypeArray": return `[${t.len}]${predInstKey(t.elem)}`;
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${predInstKey(t.elem)}`;
+    case "TypeTuple": return `(${t.items.map((x) => predInstKey(x)).join(",")})`;
+    case "TypeDyn": return `${t.mode ?? ""} dyn ${predInstKey(t.target)}`;
+    case "TypeResult": return `${predInstKey(t.ok)}!`;
+    case "TypeFn": return `fn(${t.params.map((p) => predInstKey(p)).join(",")})->${predInstKey(t.ret.type)}`;
+    case "TypeConstArg": return t.expr.kind === "LiteralExpr" ? `#${t.expr.value}` : `#${t.expr.kind}`;
+  }
+}
+
 function namedPartsLabeled(
   ix: PredIndex, t: TypeName, seen: Set<string>,
 ): NamedPart[] | null | typeof CYCLIC {
   const name = nomName(t);
-  if (seen.has(name)) return CYCLIC;
+  const instKey = predInstKey(t);
+  if (seen.has(instKey) || seen.size >= MAX_PRED_DEPTH) return CYCLIC;
   const sub = (parts: NamedPart[], env: ReadonlyMap<string, TypeExpr>): NamedPart[] =>
     parts.map((p) => ({ label: p.label, type: subst(p.type, env) }));
   const st = ix.struct(name);
   if (st !== undefined) {
-    seen.add(name);
+    seen.add(instKey);
     return sub(structMemberParts(st), declEnv(st.typeParams, lastArgs(t)));
   }
   const en = ix.enum(name);
   if (en !== undefined) {
-    seen.add(name);
+    seen.add(instKey);
     return sub(enumPayloadParts(en), en.kind === "EnumDecl" ? declEnv(en.typeParams, lastArgs(t)) : new Map());
   }
   const ta = ix.typeAlias?.(name);
   if (ta !== undefined && ta.targets.length === 1) {
-    seen.add(name);
+    seen.add(instKey);
     const env = declEnv(ta.typeParams, lastArgs(t));
     return [{ label: "别名目标", type: subst(ta.targets[0]!, env) }];
   }
@@ -349,14 +376,14 @@ type P = (ctx: PredCtx, t: TypeExpr) => PredAnswer;
 
 /**
  * 具名声明折叠：代换出各部分类型后对每部分递归求值再合并。
- * `seen` 记当前祖先链——成员求值期间保持，求值完释放，供兄弟位置复用；
+ * `seen` 记当前祖先链（按结构实例化键，限深 16）——成员求值期间保持，求值完释放，供兄弟位置复用；
  * 自递归命中 CYCLIC 与未知名一样给 DEF（不出结论）。
  */
 function foldNamed(ctx: PredCtx, t: TypeName, pred: P, comb: (xs: readonly PredAnswer[]) => PredAnswer): PredAnswer {
   const parts = namedParts(ctx.ix, t, ctx.seen);
   if (parts === null || parts === CYCLIC) return DEF;
   const ans = parts.map((p) => pred(ctx, p));
-  ctx.seen.delete(nomName(t));
+  ctx.seen.delete(predInstKey(t));
   return comb(ans);
 }
 
@@ -761,7 +788,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       const parts = namedParts(ctx.ix, t, ctx.seen);
       if (parts === null || parts === CYCLIC) return "deferred";
       const ans = combineStorage(parts.map((p) => classifyStorage(ctx, p)));
-      ctx.seen.delete(n);
+      ctx.seen.delete(predInstKey(t));
       if (en !== undefined && en.kind === "ErrorDecl" && ans !== "trivial" && ans !== "deferred" && ans !== "param_unknown") {
         return "unique";
       }

@@ -1,0 +1,13 @@
+// M07 成员导入常量参与移位后作 .as 接收者：(K << 2).as<i64>() 合法；(1 << 2).as<i64>() 合法（字面量移位，不得 TyCoverageError）
+// expect: -
+// run: test=pass
+module case
+import lib.{K}
+
+fn a() -> i64 { return (K << 2).as<i64>() }
+fn b() -> i64 { return (1 << 2).as<i64>() }
+
+test "m07" {
+  assert(a() == 12)
+  assert(b() == 4)
+}

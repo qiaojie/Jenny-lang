@@ -3,7 +3,7 @@
 - **执行方：** `agy-code`（实施线）；独立验收：`claude-acceptance`（`opus-high`）
 - **交接单：** [`docs/handoff/T-20261127-formal-b1-gc-rc-guard.md`](../../handoff/T-20261127-formal-b1-gc-rc-guard.md)（含 2026-11-28 勘误）
 - **所属设计：** [`formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §3.2、§4.2（`X6`）、§5（`GcRcGuard.tla`）、§7（Q1/Q3/Q5）
-- **服务目标：** [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（共享路径 `KA`/`KB` 隐式守卫与可空窄化 `M-K3-06`）
+- **服务目标：** [`s2_closure_execution_plan.md`](../../plan/archive/s2_closure_execution_plan.md) §5 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（共享路径 `KA`/`KB` 隐式守卫与可空窄化 `M-K3-06`）
 - **工作分支：** `orch/T-20261127-formal-b1-gc-rc-guard`（对照基准：`develop` @ `45d8497d`）
 - **状态：** 🔎 自检通过，待独立验收（第 0 步设计卡见 §0，实施交付与提交态实测见 §1～§4）
 

@@ -1,0 +1,9 @@
+module lib
+
+pub fn id2<T>(a: T, b: T) -> T { return a }
+pub fn opt(c: bool) -> i64? { if c { return null } 
+ return 4 }
+pub fn may(b: bool) -> i64 ! E {
+  if b { raise E.Boom }
+  return 9
+}

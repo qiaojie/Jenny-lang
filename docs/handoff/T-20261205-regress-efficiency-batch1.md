@@ -4,7 +4,7 @@
 - **分支和起点：** `T-20261205-regress-efficiency-batch1`，本文档所在提交（首轮实现 `bcf7db39`、日志 `8443d1b0`、首轮验收 `00cf54fe`）
 - **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`
 - **必读：**
-  - 计划 [`2026-12-05_regress_efficiency_batch1_plan.md`](../plan/2026-12-05_regress_efficiency_batch1_plan.md)
+  - 计划 [`2026-12-05_regress_efficiency_batch1_plan.md`](../plan/archive/2026-12-05_regress_efficiency_batch1_plan.md)
   - 任务日志 [`T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md)
   - 首轮验收报告 [`2026-12-06_regress_efficiency_batch1_acceptance.md`](../tests/2026-12-06_regress_efficiency_batch1_acceptance.md) §3～§7
   - 回测清单 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) E38 行
@@ -132,7 +132,7 @@ B.3 撤回变异（三刀都必须按 CPU 时间判红）、B.4 回测清单与�
 - **状态：** 🔎 自检通过，待独立复核
 - **执行方与日期：** `agy-code`，2026-12-06
 - **分支与提交：** `T-20261205-regress-efficiency-batch1`（worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261205-regress-efficiency-batch1`），返工代码/测试/文档提交 **`50acc4a1`**（任务日志与本汇总随后续 `docs(tasks)` 提交）
-- **详细记录：** [`docs/log/tasks/T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md) §6 与设计节 [`docs/plan/2026-12-05_regress_efficiency_batch1_plan.md`](../plan/2026-12-05_regress_efficiency_batch1_plan.md) §3
+- **详细记录：** [`docs/log/tasks/T-20261205-regress-efficiency-batch1.md`](../log/tasks/T-20261205-regress-efficiency-batch1.md) §6 与设计节 [`docs/plan/archive/2026-12-05_regress_efficiency_batch1_plan.md`](../plan/archive/2026-12-05_regress_efficiency_batch1_plan.md) §3
 
 ### 逐项落实情况
 

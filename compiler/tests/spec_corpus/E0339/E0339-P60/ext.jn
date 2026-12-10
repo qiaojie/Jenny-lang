@@ -15,7 +15,7 @@ impl<T: Eq> SliceExt<T> for []T {
   }
 }
 
-impl<T: Eq> MutSliceExt<T> for mut []T {
+impl<T: Eq + TrivialCopy> MutSliceExt<T> for mut []T {
   pub fn zero_first(self, v: T) {
     if self.len() > 0 { self[0] = v }
   }

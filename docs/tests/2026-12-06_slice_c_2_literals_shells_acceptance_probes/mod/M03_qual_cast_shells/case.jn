@@ -1,0 +1,20 @@
+// M03 模块限定：四壳（if / match / catch / ??）直接作 .as<T>() 接收者，接收者含 lib.K / lib.may / lib.opt；零诊断且实跑值准确
+// expect: -
+module case
+import lib
+
+fn a(c: bool) -> i64 { return (if c { lib.K } else { 2 }).as<i64>() }
+fn b(k: i64) -> f64 { return (match k { 0 -> { lib.K } _ -> { 7 } }).as<f64>() }
+fn d(x: bool) -> i64 { return (lib.may(x) catch 4).as<i64>() }
+fn e(c: bool) -> i64 { return (lib.opt(c) ?? 7).as<i64>() }
+
+test "m03" {
+  assert(a(true) == 3)
+  assert(a(false) == 2)
+  assert(b(0) == 3.0)
+  assert(b(1) == 7.0)
+  assert(d(false) == 9)
+  assert(d(true) == 4)
+  assert(e(true) == 7)
+  assert(e(false) == 4)
+}

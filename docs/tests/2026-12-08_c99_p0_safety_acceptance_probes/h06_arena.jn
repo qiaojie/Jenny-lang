@@ -1,0 +1,66 @@
+struct Sub { v: i64 }
+impl Sub {
+  fn bump(mut self, d: i64) -> i64 {
+    self.v = self.v + d
+    return self.v
+  }
+  fn get_v(self) -> i64 { return self.v }
+}
+struct Node { kind: i64, sub: Sub }
+impl Node {
+  fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+}
+fn peek_sub(s: Sub) -> i64 { return s.v }
+fn head(x: []i64) -> []i64 { return x[0..1] }
+fn try_mut_slice(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  val hit: i64 = try_mut_slice(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+  return hit
+}
+fn may(n: i64) -> i64 ! ArenaError {
+  if n < 0 { raise ArenaError.Invalid }
+  return n
+}
+// 只读实参链 + 同句写调用：调用期守卫必须在本次调用返回前释放
+pub fn h06a() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, sub: Sub { v: 3 } }
+  val r1: i64 = peek_sub(p.get()?.sub) + p.get_mut()?.bump(1)
+  val r2: i64 = p.get()?.sub.get_v() + p.get_mut()?.sub.bump(2)
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 3 {
+    acc += p.get_mut()?.bump(1) + p.get()?.sub.get_v()
+    i += 1
+  }
+  return r1 + r2 + acc
+}
+// 逃逸视图反向保护：嵌套 if 壳（区间下标 / 调用返回视图两格见 ../d410/）
+pub fn h06b() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  val c: bool = true
+  var r: i64 = 0
+  if true {
+    val v1: []i64 = if c { if c { s1.get()? } else { s2.get()? } } else { s2.get()? }
+    r += probe(s1) + v1[0]
+  }
+  r += probe(s1) * 1000
+  return r
+}
+pub fn h06_all() {
+  assert((h06a() catch e { -1 }) == 76)
+  assert((h06b() catch e { -1 }) == 110 + 10000)
+}

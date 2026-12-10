@@ -1,0 +1,7 @@
+// M09 配对 .jni/.jn（以 .jni 为入口）：.jni 声明 pick -> i64?，.jn 体 D349 形态 if c { null } else { 1.5 } 须报 E0313
+// expect: E0313
+module case
+
+pub fn pick(c: bool) -> i64? {
+  return if c { null } else { 1.5 }
+}

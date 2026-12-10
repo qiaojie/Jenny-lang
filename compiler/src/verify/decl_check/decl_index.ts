@@ -19,7 +19,7 @@ import {
 import { type TypeQueryContext } from "../../sema/type_id.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, NOMINAL_BUILTIN_TYPES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
   canonImplBoundsSuffix,
@@ -30,13 +30,23 @@ import {
   type ResolvedBoundAlias,
 } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
-import { expandAliasWithMap, isConcreteAssocProj, type ProjTraitLookup } from "../../sema/type_subst.ts";
+import {
+  buildAssocTypeIndex,
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
+  expandAliasWithMap,
+  makeProjTraitLookup,
+  reduceTypeWithAssoc,
+  resolveImplTargetType,
+  type AssocReduceContext,
+  type ProjTraitLookup,
+} from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
 import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
+import { BUILTIN_HOSTS, OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 
@@ -44,7 +54,24 @@ export interface VariantInfo {
   readonly owner: EnumDecl | ErrorDecl;
   /** 属主类型的唯一名（`owner.name` 是声明名；同名异源的属主靠它区分，合成属主类型名节点时用它） */
   readonly ownerName: string;
+  /** 属主类型的声明身份键（用户 enum/error 跨模块合成属主 TypeName 时携带，与结构体构造同口径） */
+  readonly ownerDeclKey?: string;
   readonly variant: VariantDecl;
+}
+
+/** 从 VariantInfo 合成带声明身份键的属主 TypeName（统一 unit / tuple / record 变体构造定型） */
+export function variantOwnerTypeName(
+  vi: VariantInfo,
+  args: readonly TypeExpr[],
+  span: SourceSpan,
+): TypeName {
+  return {
+    kind: "TypeName",
+    path: [vi.ownerName],
+    segArgs: [[...args]],
+    ...(vi.ownerDeclKey !== undefined ? { declKey: vi.ownerDeclKey, declSegs: 1 } : {}),
+    span,
+  };
 }
 
 export interface DeclIndex {
@@ -87,6 +114,7 @@ export function buildIndex(
   pkgLabels?: ReadonlyMap<string, string>,
   nameFiles?: readonly ModuleFile[],
   implFilter?: ImplVisibilityFilter,
+  targetPtrBytes: 4 | 8 = 8,
 ): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
   // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
@@ -132,13 +160,20 @@ export function buildIndex(
   const pkgModPrefix = files[0]?.module !== null && files[0]?.module !== undefined
     ? `<main>::${files[0].module.path.join(".")}`
     : "<main>";
+  let assocReduceCtx: AssocReduceContext | null = null;
   const typeQueryContext: TypeQueryContext = {
     pkgModPrefix,
     pkgRootId: files[0]?.pkgId,
+    targetPtrBytes,
     structs,
     enums: onlyEnums,
     errors,
-    resolveType: (t) => expandAliasWithMap(t, typeAliases),
+    resolveType: (t) => {
+      const expanded = expandAliasWithMap(t, typeAliases);
+      if (assocReduceCtx === null) return expanded;
+      const reduced = reduceTypeWithAssoc(expanded, assocReduceCtx, { strict: false });
+      return reduced === expanded ? expanded : expandAliasWithMap(reduced, typeAliases);
+    },
   };
   const idx: DeclIndex = {
     structs,
@@ -220,13 +255,15 @@ export function buildIndex(
           if (m.kind === "ConstDecl") idx.constDecls.set(`${un}.${m.name}`, m);
         }
       } else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
-        const un = U(f, d.name);
+        const dk = declKeyOfDecl(modKeyOf(f), d.name);
+        const ownerDeclKey = dk.includes(":") ? dk : undefined;
+        const un = unameOfKey(dk);
         idx.enums.set(un, d);
         if (d.kind === "EnumDecl") idx.onlyEnums.set(un, d);
         else idx.errors.set(un, d);
         for (const v of d.variants) {
-          idx.variants.set(`${un}.${v.name}`, { owner: d, ownerName: un, variant: v });
-          if (!idx.variants.has(v.name)) idx.variants.set(v.name, { owner: d, ownerName: un, variant: v });
+          idx.variants.set(`${un}.${v.name}`, { owner: d, ownerName: un, ownerDeclKey, variant: v });
+          if (!idx.variants.has(v.name)) idx.variants.set(v.name, { owner: d, ownerName: un, ownerDeclKey, variant: v });
         }
       } else if (d.kind === "TraitDecl") {
         idx.traits.set(U(f, d.name), d);
@@ -243,38 +280,6 @@ export function buildIndex(
         idx.constDecls.set(U(f, d.name), d);
       } else if (d.kind === "StaticDecl") {
         idx.statics.set(U(f, d.name), d);
-      } else if (d.kind === "ImplDecl") {
-        if (implFilter !== undefined && !implFilter(f, d)) continue;
-        // S1.3：impl Trait for Type 的方法归在具体类型名下（与 desugar implOwner 同口径）；目标节点上的身份键随合成节点带过去
-        const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
-        const owner =
-          ownerT.kind === "TypeName"
-            ? nomName(ownerT)
-            : ownerT.kind === "TypeSlice"
-              ? (ownerT.mutable ? "mut []T" : "[]T")
-              : ownerT.kind === "TypeArray"
-                ? "[N]T"
-                : nomName(d.target);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl") {
-            idx.constDecls.set(`${owner}.${m.name}`, m);
-          } else if (m.kind === "FnDecl") {
-            const mk = `${owner}.${m.name}`;
-            const prevM = idx.methods.get(mk);
-            if (prevM === undefined || m.body !== null || prevM.body === null) {
-              idx.methods.set(mk, m);
-              idx.methodImpls.set(mk, d);
-            }
-            if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
-          }
-        }
-        // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
-        if (d.forType !== null) {
-          const key = nomName(d.target);
-          if (!idx.impls.has(key)) idx.impls.set(key, new Set());
-          idx.impls.get(key)!.add(owner);
-          if (key === "Eq") idx.explicitEq.add(owner);
-        }
       }
     }
   }
@@ -293,6 +298,42 @@ export function buildIndex(
     for (const [k, list] of classified.typeSets) idx.typeSets.set(k, list);
     for (const [k, ba] of classified.boundAliases) idx.boundAliases.set(k, ba);
   }
+  // D396 / FC-13：ImplDecl 必须在 typeAliases 就绪后登记，经唯一入口 resolveImplTargetType 展开别名再归属宿主表
+  for (const f of files) {
+    for (const d of f.items) {
+      if (d.kind !== "ImplDecl") continue;
+      if (implFilter !== undefined && !implFilter(f, d)) continue;
+      const ownerT = resolveImplTargetType(d, idx.typeAliases);
+      const owner =
+        ownerT.kind === "TypeName"
+          ? nomName(ownerT)
+          : ownerT.kind === "TypeSlice"
+            ? (ownerT.mutable ? "mut []T" : "[]T")
+            : ownerT.kind === "TypeArray"
+              ? "[N]T"
+              : nomName(d.target);
+      for (const m of d.members) {
+        if (m.kind === "ConstDecl") {
+          idx.constDecls.set(`${owner}.${m.name}`, m);
+        } else if (m.kind === "FnDecl") {
+          const mk = `${owner}.${m.name}`;
+          const prevM = idx.methods.get(mk);
+          if (prevM === undefined || m.body !== null || prevM.body === null) {
+            idx.methods.set(mk, m);
+            idx.methodImpls.set(mk, d);
+          }
+          if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
+        }
+      }
+      // E0512：impl 关系登记（仅 `impl Trait for Type`；裸 `impl Type` 不是 trait 实现）
+      if (d.forType !== null) {
+        const key = nomName(d.target);
+        if (!idx.impls.has(key)) idx.impls.set(key, new Set());
+        idx.impls.get(key)!.add(owner);
+        if (key === "Eq") idx.explicitEq.add(owner);
+      }
+    }
+  }
   // P-24/R8：impl 实体表——每个 impl 解析为完整目标模式；提供者含 trait 默认织入，
   // 织入时固有 impl 覆盖即不登记（P-24 §10.8 固有方法优先于 trait 默认）。
   {
@@ -300,13 +341,15 @@ export function buildIndex(
       for (const d of f.items) {
         if (d.kind !== "ImplDecl") continue;
         if (implFilter !== undefined && !implFilter(f, d)) continue;
-        const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
+        const rawOwnerT: TypeExpr = d.forType ?? d.target;
+        const ownerT = resolveImplTargetType(d, idx.typeAliases);
         const tpSet = new Set(d.typeParams.map((tp) => tp.name));
         const knownHead = (n: string): boolean =>
           SCALARS.has(n) || n === "str" || n === "String" || n === "bool" || n === "literal" || n === "void" || n === "never" ||
+          BUILTIN_HOSTS.has(n) || NOMINAL_BUILTIN_TYPES.has(n) ||
           idx.structs.has(n) || idx.onlyEnums.has(n) || idx.errors.has(n) || idx.typeAliases.has(n) || idx.constDecls.has(n);
         const implicit = new Set<string>();
-        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit);
+        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit, targetPtrBytes);
         // P-24 IT-1(b)/IT-3：目标里的名字必须是已声明的 impl 形参或可见类型——
         // 撤销隐式绑定（`impl Gb<T>` 未声明 T 不再是 `impl<T> Gb<T>` 简写，报 E0516）；
         // impl<…> 声明了未在目标出现的形参，或目标含关联类型投影 → malformed
@@ -355,7 +398,7 @@ export function buildIndex(
               }
               return false;
             };
-            if (hasProj(ownerT)) malformed = "目标含关联类型投影";
+            if (hasProj(rawOwnerT) || hasProj(ownerT)) malformed = "目标含关联类型投影";
           }
         }
         idx.implEntities.push({
@@ -382,7 +425,7 @@ export function buildIndex(
         if (h.trait !== null || h.id === e.id) continue;
         const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
         if (hm === undefined) continue;
-        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases)) return hm;
+        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes)) return hm;
       }
       return null;
     };
@@ -474,6 +517,15 @@ export function buildIndex(
       }
     }
   }
+  // 关闭 D414 / 退役 T21 / 关闭 D421：typeQueryContext 统一复用中立层 reduceTypeWithAssoc（非严格模式，未归约投影留给 evalLayout/check.ts 失败关闭）
+  assocReduceCtx = {
+    assocIndex: buildAssocTypeIndex(files, typeAliases),
+    traits,
+    typeAliases,
+    boundAliasCtx,
+    projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
+    targetPtrBytes,
+  };
   return idx;
 }
 
@@ -486,7 +538,8 @@ export function pickProvider(
   key: ProvKey,
   recvTy: TypeExpr,
 ): { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null {
-  const b = recvBucketOf(recvTy, idx.typeAliases);
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const b = recvBucketOf(recvTy, idx.typeAliases, pb);
   const table = key.kind === "member" ? idx.memberCands : idx.opCands;
   const suffix = key.kind === "member" ? key.name : `${key.op}.${key.arity}`;
   const cands = [
@@ -496,7 +549,7 @@ export function pickProvider(
   const hits: { prov: ImplProvider; env: Map<string, TypeExpr> }[] = [];
   for (const p of cands) {
     const env = new Map<string, TypeExpr>();
-    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
   }
   if (hits.length === 0) {
     // P-38 Q6：mut []T 无专属 impl 时，仅回退 impl Ext for []T 的只读 self 方法（绝不回退 mut self 重绑头方法）
@@ -508,7 +561,7 @@ export function pickProvider(
         const sp = p.fn.params[0];
         if (!(sp?.isSelf === true && sp.mode === null)) continue;
         const env = new Map<string, TypeExpr>();
-        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
       }
     }
   }
@@ -545,10 +598,11 @@ export function traitImplMatch(
   ty: TypeExpr,
   boundsOk: ((e: ImplEntity, theta: ReadonlyMap<string, TypeExpr>) => boolean) | null,
 ): ImplEntity | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   for (const e of idx.implEntities) {
     if (e.trait !== trait) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases)) continue;
+    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases, pb)) continue;
     if (boundsOk === null || boundsOk(e, theta)) return e;
   }
   return null;
@@ -576,8 +630,9 @@ export function assocTraitLookup(idx: DeclIndex): ProjTraitLookup {
 function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string {
   const x = expandAliasWithMap(t, aliases) ?? t;
   if (x.kind === "TypeName") {
-    const head = isConcreteAssocProj(x)
-      ? `${nomName(x)}.${x.path.slice(x.declSegs!).join(".")}`
+    const segs = concreteAssocProjDeclSegs(x);
+    const head = segs !== null
+      ? `${concreteAssocProjHostName(x, segs)}.${x.path.slice(segs).join(".")}`
       : x.declKey !== undefined ? nomName(x) : x.path.join(".");
     const args = (x.segArgs[x.segArgs.length - 1] ?? []).map((a) => assocBoundKey(a, aliases)).join(",");
     return args.length > 0 ? `${head}<${args}>` : head;
@@ -605,8 +660,9 @@ export function resolveAssocBindingResult(
   assocName: string,
   traitKey?: string,
 ): AssocResolveResult {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   const expHost = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
-  const bucket = recvBucketOf(expHost, idx.typeAliases);
+  const bucket = recvBucketOf(expHost, idx.typeAliases, pb);
   const cands = [
     ...(bucket !== null ? (idx.assocCands.get(`${bucket}.${assocName}`) ?? []) : []),
     ...(idx.assocCands.get(`*.${assocName}`) ?? []),
@@ -617,7 +673,7 @@ export function resolveAssocBindingResult(
   for (const c of cands) {
     if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases)) continue;
+    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases, pb)) continue;
     let bound = c.binding.bound;
     const tps = c.entity.decl.typeParams;
     if (tps.length > 0) {
@@ -638,17 +694,6 @@ export function resolveAssocBindingResult(
   return { kind: "missing" };
 }
 
-/** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
-export function resolveAssocBinding(
-  idx: DeclIndex,
-  hostTy: TypeExpr,
-  assocName: string,
-  traitKey?: string,
-): TypeExpr | null {
-  const r = resolveAssocBindingResult(idx, hostTy, assocName, traitKey);
-  return r.kind === "ok" ? r.type : null;
-}
-
 /** 连续解析多段关联类型投影链（三态返回，供 decl_check / bounds / borrow_cfg / blueprint_signature 共用，唯一真值源） */
 export function resolveAssocChainResult(
   idx: DeclIndex,
@@ -663,15 +708,16 @@ export function resolveAssocChainResult(
     const next = resolveAssocBindingResult(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
     if (next.kind !== "ok") return next;
     const exp = expandAliasWithMap(next.type, idx.typeAliases) ?? next.type;
-    if (exp.kind === "TypeName" && isConcreteAssocProj(exp)) {
+    const expSegs = concreteAssocProjDeclSegs(exp);
+    if (exp.kind === "TypeName" && expSegs !== null) {
       const base: TypeExpr = {
         ...exp,
-        path: exp.path.slice(0, exp.declSegs!),
-        segArgs: exp.segArgs.slice(0, exp.declSegs!),
-        declSegs: exp.declSegs,
+        path: exp.path.slice(0, expSegs),
+        segArgs: exp.segArgs.slice(0, expSegs),
+        declSegs: expSegs,
         projTrait: undefined,
       };
-      const sub = resolveAssocChainResult(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait, depth + 1);
+      const sub = resolveAssocChainResult(idx, base, exp.path.slice(expSegs), exp.projTrait, depth + 1);
       if (sub.kind === "ambiguous") return sub;
       cur = sub.kind === "ok" ? sub.type : exp;
     } else {
@@ -695,23 +741,25 @@ export function resolveAssocChain(
 
 /** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
 export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeExpr): FnDecl | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   for (const h of idx.implEntities) {
     if (h.trait !== null) continue;
     const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
     if (hm === undefined) continue;
-    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases)) return hm;
+    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases, pb)) return hm;
   }
   return null;
 }
 
 /** drop 提供者匹配（实例级） */
 export function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | null {
+  const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
   const all = idx.memberAll.get("drop") ?? [];
   for (const p of all) {
     if (p.viaDefault) continue;
     // 钩子认定只此一处（core/drop_hook.ts）：非钩子的同名成员（E0228 另报）不让类型变成“有 drop”
     if (!isDropHook(p.fn, hostOfImpl(p.entity.decl))) continue;
-    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases)) return p;
+    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases, pb)) return p;
   }
   return null;
 }

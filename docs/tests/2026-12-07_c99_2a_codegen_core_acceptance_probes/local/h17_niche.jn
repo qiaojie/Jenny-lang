@@ -1,0 +1,45 @@
+enum Color { Red, Green, Blue }
+struct Holder { pub c: Color?, pub b: bool?, pub ch: char? }
+fn p_enumopt() -> i64 {
+    val a: Color? = null
+    val b: Color? = Color.Blue
+    var r: i64 = 0
+    if a is some(x) { r += 1 }
+    if b is some(Color.Blue) { r += 10 }
+    return r
+}
+fn p_charopt() -> i64 {
+    val a: char? = null
+    val b: char? = 'x'
+    var r: i64 = 0
+    if a is some(x) { r += 1 }
+    if b is some(y) { r += 10 }
+    return r
+}
+fn p_struct_niche_fields() -> i64 {
+    val h = Holder { c: null, b: null, ch: null }
+    var r: i64 = 0
+    if h.c == null { r += 1 }
+    if h.b == null { r += 10 }
+    if h.ch == null { r += 100 }
+    return r
+}
+fn p_bool_field_default() -> i64 {
+    val h = Holder { c: Color.Red, b: false, ch: 'q' }
+    var r: i64 = 0
+    if h.b is some(v) { if !v { r += 5 } }
+    return r
+}
+fn p_boolopt_take() -> i64 {
+    var a: bool? = true
+    val t: bool? = a.take()
+    var r: i64 = 0
+    if a == null { r += 1 }
+    if t is some(v) { if v { r += 10 } }
+    return r
+}
+fn p_boolopt_coalesce() -> i64 {
+    val a: bool? = null
+    val b: bool = a ?? false
+    return if b { 1 } else { 2 }
+}

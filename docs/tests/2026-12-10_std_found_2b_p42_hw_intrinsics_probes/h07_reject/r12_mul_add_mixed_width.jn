@@ -1,0 +1,2 @@
+// H07 对照：f64.mul_add 传 f32 实参——R02 §1 同符号无损拓宽 f32→f64，期望零诊断（与 atan2 等既有方法同口径）
+fn f(x: f64, y: f32) -> f64 { return x.mul_add(y, x) }

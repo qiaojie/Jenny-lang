@@ -1,0 +1,6 @@
+// A08：泛型函数名作值在 match 臂、外层无期望 → 应报 E0345
+fn gid<T>(a: T) -> T { return a }
+fn f(n: i64) -> i64 {
+  val g = match n { 0 -> gid  _ -> gid }
+  return 0
+}

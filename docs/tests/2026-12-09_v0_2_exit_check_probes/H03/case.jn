@@ -1,0 +1,7 @@
+module case
+import case.util
+pub fn h03() -> i64 {
+  val v: i64 = util.__jn_mem_swap(50, 8)
+  assert(v == 42)
+  return v
+}

@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草，用户 2026-11-27 拍板 `A-split`）→ 实施方待用户指派（建议 `claude-code`）→ `claude-acceptance`（独立验收）
 - **执行模式：** 手动单，**不走编排**。本单改的就是编排器的验收阶段，用编排器跑自己风险太大。
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 的子切片 **A-gate**（取代原“回退 `reworkCount`”方案，见计划附录 A.2.1、附录 B）。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 A 的子切片 **A-gate**（取代原“回退 `reworkCount`”方案，见计划附录 A.2.1、附录 B）。
 - **前置：** [`T-20261127-orch-prompt-friction`](./T-20261127-orch-prompt-friction.md)（A-fast）已合入 `develop`（两单都动 `prompts.ts`）。
 - **分支和起点：** A-fast 合入后，从最新 `develop` 建 `T-20261127-orch-fuzz-baseline-replay`。
 - **工作位置：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261127-orch-fuzz-baseline-replay`，不碰主工作区。

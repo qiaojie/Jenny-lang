@@ -1,0 +1,11 @@
+struct R { a: i64 }
+enum E { R { b: bool }, S }
+fn fv(e: E) -> i64 {
+  match e {
+    R { b } -> { if b { return 1 } return 2 }
+    _ -> { return 0 }
+  }
+}
+fn main() -> void {
+  assert(fv(E.R { b: true }) == 1)
+}

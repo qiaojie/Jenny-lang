@@ -1,0 +1,15 @@
+// case: E0345-P119
+// spec: R02 §1.1 第 3 条（切片 C-2 返工）：无期望元组分量中的字面量移位按自然型 i64 定型，零诊断且实跑通过
+// expect: -
+// mode: run
+// milestone: M5
+
+fn shift_tuple(x: i64) -> i64 {
+  val a: i64 = (1 << 3, 2).p0
+  val b: i64 = (x << 1, 1 << 1).p1
+  return a + b
+}
+
+test "literal shift in tuple component" {
+  assert(shift_tuple(5) == 10)
+}

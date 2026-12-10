@@ -1,0 +1,8 @@
+// N7：别名链展开到顶层裸 mut dyn（E0340）
+trait Show { fn show(self) -> i64 }
+struct Pair { d: dyn Show }
+enum Ed { A(dyn Show), B }
+struct Wrap<T> { d: T }
+type A1 = mut dyn Show
+type A2 = A1
+fn f() -> usize { return alignof<A2>() }

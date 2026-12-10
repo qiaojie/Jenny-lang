@@ -1,0 +1,34 @@
+// D426（基线既有/残余，范围外）：结构体视图字段（路径左值）arena 视图重绑——同层旧守卫不释放（jrt 释放，期望 jrt_released 通过）；跨层 C99 起失败关闭 VIEW_REBIND_GUARD_UNTRACKED（基线为 D411 同类漏报）
+fn try_mut(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}
+fn probe(s: arena(mut) []i64) -> i64 {
+  return try_mut(s) catch e {
+    match e {
+      ArenaError.Borrowed -> 100
+      ArenaError.Invalid -> -1
+    }
+  }
+}
+struct W { f: []i64 }
+fn fw() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var w: W = W { f: s2.get()? }
+  w.f = s1.get()?
+  return probe(s1) * 1000 + probe(s2) * 10 + w.f[0]
+}
+pub fn jrt_released() { assert((fw() catch e { -1 }) == 100210) }
+fn fw_cross() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(512)
+  val s1: arena(mut) []i64 = a.alloc_slice_fill(3, 10)
+  val s2: arena(mut) []i64 = a.alloc_slice_fill(3, 20)
+  var w: W = W { f: s2.get()? }
+  if true {
+    w.f = s1.get()?
+  }
+  return probe(s1) * 1000 + w.f[0]
+}
+pub fn cross_scope() { assert((fw_cross() catch e { -1 }) == 100 * 1000 + 10) }

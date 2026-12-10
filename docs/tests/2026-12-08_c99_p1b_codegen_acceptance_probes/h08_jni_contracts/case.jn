@@ -1,0 +1,22 @@
+// H08：.jni/.jn 配对维度——外部 .jni 契约只在 ensures 中调用的泛型方法（Stack<String>.depth）须被单态化织入；
+// 同名方法/自由函数（depth / new）各自取对的契约；Meter.new(6) 违反 ensures result.read() == 5 须在两后端都判契约失败
+module case
+import case.lib
+import case.lib.{Stack, Meter}
+
+pub fn ok_path() -> i64 {
+  var s: Stack<String> = Stack.new()
+  s.push("a".to_string())
+  s.push("b".to_string())
+  val m: Meter = Meter.new(5)
+  return s.depth().as<i64>() * 100 + m.read() * 10 + lib.depth()
+}
+pub fn contract_only_generic() -> i64 {
+  var s: Stack<heap i64> = Stack.new()
+  s.push(new heap 3)
+  return 7
+}
+pub fn bad_path() -> i64 {
+  val m: Meter = Meter.new(6)
+  return m.read()
+}

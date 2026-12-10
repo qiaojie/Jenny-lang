@@ -1,0 +1,7 @@
+// T07 健全性对照：更多浮点去向（f64 实参位的 id2、泛型结构字段、一元负号、-(1 << 1) 进 f64）须拒绝
+// expect: REJECT
+fn id2<T>(a: T, b: T) -> T { return a }
+struct P<T> { a: T, b: T }
+fn a() -> f64 { return id2(1 << 1, 2.5) }
+fn b() -> f64 { return P { a: 1 << 1, b: 2.5 }.a }
+fn c() -> f64 { return -(1 << 1) }

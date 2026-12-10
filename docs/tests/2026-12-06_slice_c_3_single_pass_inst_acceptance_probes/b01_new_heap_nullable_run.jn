@@ -1,0 +1,5 @@
+// B01：new heap Vec.new() 进可空期望 heap? Vec<i64>（剥外层 ?）→ 合法并实跑
+fn run() {
+  val h: heap? Vec<i64> = new heap Vec.new()
+  assert(h != null)
+}

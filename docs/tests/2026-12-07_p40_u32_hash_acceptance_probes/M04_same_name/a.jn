@@ -1,0 +1,8 @@
+module case.a
+impl Eq for Key {
+  pub fn eq(self, other: Key) -> bool { return self.id == other.id }
+}
+impl Hash for Key {
+  pub fn hash(self) -> u32 { return (self.id ^ u32 { 0x5a5a5a5a }) }
+}
+pub fn mk(id: u32) -> Key { return Key { id: id } }

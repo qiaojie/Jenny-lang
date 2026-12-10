@@ -388,10 +388,10 @@ P-18 §6 称显式底层类型枚举“无需再叠加 `@repr(C)`”，但 P-02 
 - `E0311` 的出处写错了。§5.1 代码块注释（第 160 行）和 A.7 表 1 第 1 行都写“`core/01` §4.1 `E0311`”；实际出处是 next/00 §2.1（next/08 `E0311` 行），core/01 §4 讲的是 `struct`。任务日志和交接汇总里的同一处写法随之更正。
 - 另：A.7 表 2 里的代码块行号（“第 47–52 行”“第 161–182 行”）与 v3 实际位置（第 45–50 行、第 157–178 行）有偏差，顺手改正。
 
-**下一步：** 交用户拍板。拍板后按[并入计划](../../../plan/stage2_proposal_integration_plan.md)批次 2D 第 2 步随 S2.7b 落地：
+**下一步：** 交用户拍板。拍板后按[并入计划](../../../plan/archive/stage2_proposal_integration_plan.md)批次 2D 第 2 步随 S2.7b 落地：
 - 诊断码由 next/08 分配；
 - 文法改 next/00 附录 A 的 `EnumDecl` / `EnumVariant`，并跑 `grammar-sync`。
 
 ### A.9 用户拍板（2026-11-10）
 
-用户拍板 v3。附录 A.8 的 Minor 不在提案上改，合入规范时一并改正。落地切片 S2.7b（[并入计划](../../../plan/stage2_proposal_integration_plan.md)批次 2D 第 2 步）。
+用户拍板 v3。附录 A.8 的 Minor 不在提案上改，合入规范时一并改正。落地切片 S2.7b（[并入计划](../../../plan/archive/stage2_proposal_integration_plan.md)批次 2D 第 2 步）。

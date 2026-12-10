@@ -1,0 +1,2 @@
+// H07 反例：usize 调 overflowing_abs，期望 E0339
+fn f(x: usize) -> (usize, bool) { return x.overflowing_abs() }

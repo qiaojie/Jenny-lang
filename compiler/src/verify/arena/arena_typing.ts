@@ -243,7 +243,8 @@ export function noteArenaCompat(
 /**
  * Arena 的位置调用前缀 `.get_mut()?`（`a.get_mut()?.succ = b`、`s.get_mut()?[i] = v`）：
  * - 可写 `arena(mut) T` / `arena(mut) []T` 的 `.get_mut()?` 校验 `ArenaError` 通道后返回内层 `T` / `[]T`；
- * - 只读 `arena T` / `arena []T` 或 `.get()?` 报 `E0324`；
+ * - `arena str` 恒只读，调 `.get_mut()?` 统一报 `E0323`（与值位置/语句/实参一致，台账 G-53）；
+ * - 只读 `arena T` / `arena []T` 调 `.get_mut()?` 或任意 `.get()?` 报 `E0324`；
  * - 其余方法名报 `E0339`。
  */
 export function arenaPlaceCallType(
@@ -254,6 +255,10 @@ export function arenaPlaceCallType(
   report: boolean,
 ): TypeExpr | null {
   if (seg.name === "get_mut") {
+    if (isArenaStr(dc, rc)) {
+      if (report) diag(dc, E0323, `\`arena str\` 恒只读，不支持 \`.get_mut()?\``, seg.span);
+      return null;
+    }
     if (!isArenaMut(rc)) {
       if (report) {
         diag(
@@ -263,10 +268,6 @@ export function arenaPlaceCallType(
           seg.span,
         );
       }
-      return null;
-    }
-    if (isArenaStr(dc, rc)) {
-      if (report) diag(dc, E0323, `\`arena str\` 恒只读，不支持 \`.get_mut()?\``, seg.span);
       return null;
     }
     if (report) {

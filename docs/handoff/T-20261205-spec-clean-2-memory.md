@@ -2,10 +2,10 @@
 
 - **来自 / 交给：** agy-acceptance（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 2 单**（依赖 `T-20261205-spec-clean-4-registries-candidates` 合入后启动，届时 `R14`–`R17` 与 `C01`–`C02` 已落盘），**不跑第 0 步（`step0_required: false`）**。
-- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §2.2、§3.2、§3.4、§3.5、§3.7、§3.13（`§5` & `§7.2` 同步现行节选）、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
+- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §2.2、§3.2、§3.4、§3.5、§3.7、§3.13（`§5` & `§7.2` 同步现行节选）、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
 - **分支和起点：** 编排器从最新 `origin/develop`（含 `Spec-Clean-4`）创建 `orch/T-20261205-spec-clean-2-memory`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
+- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
 - **规范变更级别：** 纯重排誊写 + 2 处 `G-05` 示例块拆清（仅新建 `docs/design/specs/reference/06`～`09_*.md` 4 份文档；旧目录、`archive/`、编译器源码、生成物、台账、`library/` 均严格零改动）。
 - **落地的提案：** 无。
 - **台账：** 推进 `G-05`（拆清 `core/02:430` 与 `core/03:247` 两处混写块；本单不修改台账，留第 4 单统一关闭）。
@@ -19,7 +19,7 @@
 
 ## 1. 必读
 
-- 权威蓝图与体例卡：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（§2.2、§3.2、§3.4、§3.5、§3.7、§3.13 `§5`/`§7.2`、§4、§5.1、§7）
+- 权威蓝图与体例卡：[`docs/plan/archive/spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md)（§2.2、§3.2、§3.4、§3.5、§3.7、§3.13 `§5`/`§7.2`、§4、§5.1、§7）
 - 本单对应源卷（只读参照，严禁修改）：
   - `docs/design/specs/core/00_memory_model.md`（全卷）
   - `docs/design/specs/next/02_concurrency_and_fiber.md`（仅 `§5.1`、`§5.2`、`§7.2` 现行条款）
@@ -29,7 +29,7 @@
 
 ## 2. 要做什么
 
-严格按 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **4 份正式章**：
+严格按 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **4 份正式章**：
 
 1. **`docs/design/specs/reference/06_memory_model_and_axioms.md`（`R06`：内存模型总纲、公理层与联合接口表）**：
    - 完整承接 `core/00` §1–§8、§9.3（核心仲裁原则与重绘为 `R06`–`R13` 新章依赖图）、§10（基本概念、$\Omega_1$–$\Omega_4$、$\Omega_{\text{strat}}$、象限）、§11（工作公理 **`A1`–`A16`**，含 `A10` `rc_only` Release 受控例外明文）、§12（三张规则归属总表更新为新短代号）与 `附录 D`（更名 **`R06 附录 A`**，`A.0`–`A.6` 联合接口表零漏行，清除旧 `memory/draft/` 过程引用）；
@@ -61,7 +61,7 @@
    每章退出码均为 `0`（`D1=D3=D3f=D5=0`），且不存在任何 `✅`/`❌` 混写块或 `~~...~~` 删除线。
 2. **诊断码与 `@属性` 补盲扫检**：用只读 Node 命令调用 `scanSpecDocs` / `scanSpecAttributes` 扫检 `R06`–`R09`，确认 0 未登记诊断码、0 错全名、0 未登记 `@属性`。
 3. **文档链接与编排预检**：
-   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
+   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
    - `node compiler/tools/docs_audit.ts --all` 退出码 `0`（0 新增失效链接）；
    - `node tools/preflight.ts --task T-20261205-spec-clean-2-memory --base origin/develop` 退出码 `0`（`impact_scan` 0 变化）；
    - `cd compiler && node tools/regress.ts` 与 `--catalog` 全部通过。
@@ -69,7 +69,7 @@
 
 ## 验收线核查要点（给独立验收）
 
-- **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.2、§3.4、§3.5、§3.7 及 §3.13（`§5`/`§7.2`），重点核查：`A1`–`A16` 零重编、`R06 附录 A` 零漏行、`R07` 17 行卡片行序与 `KA`/`KB` 不写反、`core/00 §7.1`/`§7.2` 与 `next/02 §5`/`§7.2` 融合完整性、`R09 附录 A` 保留 `from` 第二动机判据；
+- **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/archive/spec_clean_outline_and_mapping.md) §3.2、§3.4、§3.5、§3.7 及 §3.13（`§5`/`§7.2`），重点核查：`A1`–`A16` 零重编、`R06 附录 A` 零漏行、`R07` 17 行卡片行序与 `KA`/`KB` 不写反、`core/00 §7.1`/`§7.2` 与 `next/02 §5`/`§7.2` 融合完整性、`R09 附录 A` 保留 `from` 第二动机判据；
 - **零债与示例核查**：在导出副本对 `R06`–`R09` 逐章重跑 `--check-file --zero-debt` 及诊断/属性扫检，确认原 `core/02:430` 与 `core/03:247` 混写块拆清且反例块 `expect=` 精准覆盖原规则。
 
 ---

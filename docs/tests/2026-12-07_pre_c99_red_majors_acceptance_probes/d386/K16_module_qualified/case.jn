@@ -1,0 +1,14 @@
+// K16（维度 3）：模块限定 a.CB<i64, 4>：只读调 mut self（E0106）、活跃视图期 clear（E0202）
+module case
+import case.a
+pub fn bad_mut() {
+  val ro: a.CB<i64, 4> = a.CB<i64, 4> { backing: Vec.new() }
+  ro.clear()
+}
+pub fn bad_freeze() -> i64 {
+  var b: a.CB<i64, 4> = a.CB<i64, 4> { backing: Vec.new() }
+  b.backing.push(1)
+  val s: []i64 = b.as_slice()
+  b.clear()
+  return s[0]
+}

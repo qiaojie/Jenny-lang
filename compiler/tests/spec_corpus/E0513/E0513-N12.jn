@@ -1,0 +1,10 @@
+// case: E0513-N12
+// spec: R03 §1.1 第 2 条、R15 E0513（D396 方案 A1：类型别名展开为定长数组写固有 impl 报 E0513）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+type Arr = [2]i64
+impl Arr {
+  pub fn n(self) -> i64 { return 0 }
+}

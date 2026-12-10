@@ -1,0 +1,8 @@
+// M06 同名异源：本地 id2 形参为 (T, f64)；本地 id2(lib.K, 2.5) 合法推 T=i64，lib.id2(lib.K, 2.5) 仍报 E0313
+// expect: E0313
+module case
+import lib
+
+fn id2<T>(a: T, b: f64) -> T { return a }
+fn ok1() -> i64 { return id2(lib.K, 2.5) }
+fn bad() -> i64 { return lib.id2(lib.K, 2.5).as<i64>() }

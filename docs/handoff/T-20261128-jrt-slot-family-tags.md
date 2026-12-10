@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 `B-20261128-jrt-slot-family`，一单。
-- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B2b**（用户 2026-11-27 拍板 `B-3step`；“B2b 交接单等 B2a 合入后再起草”）。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B2b**（用户 2026-11-27 拍板 `B-3step`；“B2b 交接单等 B2a 合入后再起草”）。
 - **开跑前置：** B2a [`T-20261127-jrt-strict-eq-binop`](./T-20261127-jrt-strict-eq-binop.md) 已合入 `develop`（2026-11-28，收口 `54ec38fb`），已满足。A-gate（主控 fuzz 缺陷基线重放）已合入，编排器新进程会加载。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-jrt-slot-family-tags`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。

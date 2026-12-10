@@ -12,6 +12,7 @@
 | :--- | :--- | :--- |
 | [`preflight.ts`](./preflight.ts) | Node/TS CLI | 提交前与验收前统一查漏脚本（9 项机械门禁，第 9 项为形式化门禁），同时提供 Git 钩子规则实现 |
 | [`formal_check.ts`](./formal_check.ts) | Node/TS CLI | 形式化验证统一入口：`check` 跑 `X1`–`X6`（Lean 构建 / 探针 / 公理审计 / 向量零漂移，TLA+ 穷举与变异杀伤），`sync` 重新导出 `formal/vectors/` 派生向量（见第 2 节） |
+| [`handoff_check.ts`](./handoff_check.ts) | Node/TS CLI | 交接单机械自查：行内代码路径存在性、诊断全名注册表核对、`--base origin/develop`（规则在 `lib/handoff_check.ts`；`orchestrator.ts validate` 复用作 `[WARN]`；起草自查清单第 10 条，`T-20261209-v0-2-friction`） |
 | [`ledger_seq.ts`](./ledger_seq.ts) | Node/TS CLI | 基于远端孤儿分支 `origin/meta/ledger-seq` 的跨机分布式台账连续发号器（CAS 重试、不污染工作区） |
 | [`githooks/`](./githooks/) | Bash 壳脚本 | 仓库内 `pre-commit` 与 `commit-msg` 钩子，直接委托给 `preflight.ts` |
 | [`tickets.ts`](./tickets.ts) | Node/TS CLI | 只读任务状态总览（扫描交接单、git 分支与排他锁）及 `plan.md` 一致性检查 |

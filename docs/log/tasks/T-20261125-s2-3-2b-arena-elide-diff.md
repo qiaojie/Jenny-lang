@@ -4,13 +4,13 @@
 - **状态：** 🔎 自检通过，待独立验收
 - **来源：** [`docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md`](../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 - **分支和起点：** `orch/T-20261125-s2-3-2b-arena-elide-diff`，`77700254`（对照基准 `origin/develop` `6e0b9fd8`）
-- **完整共用结构设计卡（第 2 单已增补于 §11，不另起新卡）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md#11-第-2-单设计t-20261125-s2-3-2b-arena-elide-diffarena-后端检查消除开关与差分对抗)
+- **完整共用结构设计卡（第 2 单已增补于 §11，不另起新卡）：** [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../../plan/archive/s2_3_2_arena_jrt_design.md#11-第-2-单设计t-20261125-s2-3-2b-arena-elide-diffarena-后端检查消除开关与差分对抗)
 
 ---
 
 ## 第 0 步设计卡（触点扫描、起点复核与防线清单）
 
-完整规范摘录、算法细节与矩阵见共用设计卡 [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md) §11；本节列出评审与实施所需的核心摘要。
+完整规范摘录、算法细节与矩阵见共用设计卡 [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../../plan/archive/s2_3_2_arena_jrt_design.md) §11；本节列出评审与实施所需的核心摘要。
 
 ### 1. 起点复核实测（`HEAD` @ `77700254`）
 
@@ -55,7 +55,7 @@
 
 ### 4. 失败关闭（FC）防线清单（按 AST 消费点与运行期不变量清点，共 12 条）
 
-完整对照表见设计卡 [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md) §11.8：
+完整对照表见设计卡 [`docs/plan/archive/s2_3_2_arena_jrt_design.md`](../../plan/archive/s2_3_2_arena_jrt_design.md) §11.8：
 
 | 编号 | AST 消费点 / 不变量 | 失败关闭动作 |
 | :- | :--- | :--- |

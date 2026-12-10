@@ -3,7 +3,7 @@
 - **验收线：** `claude-acceptance`（编排批次 `B-20261205-slice-c-solver` 第 1 / 4 单，`ACCEPTING`）
 - **验收对象提交：** `0ec626e5`（实现 `9482757a` + 日志 `118eb9c8`；相对 merge-base `1182a735` 改动 12 个文件）
 - **交接单：** [`docs/handoff/T-20261205-slice-c-1-solver-core.md`](../handoff/T-20261205-slice-c-1-solver-core.md)；**任务日志：** [`docs/log/tasks/T-20261205-slice-c-1-solver-core.md`](../log/tasks/T-20261205-slice-c-1-solver-core.md)
-- **权威设计卡：** [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) `v3` §3.1–§3.2、§4、§5.1、§5.4
+- **权威设计卡：** [`slice_c_inference_engine_design.md`](../plan/archive/slice_c_inference_engine_design.md) `v3` §3.1–§3.2、§4、§5.1、§5.4
 - **留出探针：** [`2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts`](./2026-12-05_slice_c_1_solver_core_probes/solver_probes.ts)
 - **结论：** **退回返工**（求解器合流等价类的数值叶子记账有缺陷：叶子注解随合流顺序变化，且一种合法约束组合会让等价类绑定到包含自身的类型，提交时栈溢出；局部修复，可自动返工）
 

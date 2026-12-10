@@ -3,7 +3,7 @@
 - **来自 / 交给：** agy-design（起草）→ agy-code → claude-acceptance（`opus-high`）
 - **执行模式：** 支持自动编排（批次 `B-20261127-formal-b1-gc-rc-guard`，执行机须具备免 JVM 静态二进制 `tlc` 或本地 `java` + `tla2tools.jar`），亦支持在本地独立 worktree 手动执行后交独立验收。**与 `A1`、`A2` 零文件重叠，可立即并行开工。**
 - **所属设计：** [`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.2、§5、§6 切片 **`B1`**、§7 **Q1/Q3/Q5** 拍板结论（在 `S2.4` 开工前先行跑通）。
-- **服务目标：** 紧扣 [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §5 的 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（共享路径 `KA`/`KB` 隐式守卫与可空窄化），在编码前用 TLC 穷举验证状态转移与异常回滚协议，产出不变量核对单与代表轨迹。
+- **服务目标：** 紧扣 [`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §5 的 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（共享路径 `KA`/`KB` 隐式守卫与可空窄化），在编码前用 TLC 穷举验证状态转移与异常回滚协议，产出不变量核对单与代表轨迹。
 - **分支和起点：** 从最新 `origin/develop`（或本地最新 `develop`）创建 `orch/T-20261127-formal-b1-gc-rc-guard`（手动模式可用 `T-20261127-formal-b1-gc-rc-guard`）。
 - **工作位置：** 独立 worktree，绝不触碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §2。
@@ -14,7 +14,7 @@
 ## 1. 必读规范与对标条款
 
 - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（§1、§2 统一 `rc` 与零计数 `own`、§4、§5 C15 弱引用表、§8.4 `for` 遍历 `KB` 读登记、§8.6 共享路径最后 `gc` 对象 $O$ 的 `KA`/`KB` 守卫与可空窄化引理 W）；
-- [`docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与 [`docs/plan/2026-11-26_wave2_gc_readiness.md`](../plan/2026-11-26_wave2_gc_readiness.md)（两批已拍板口径 `W2-1`～`W2-11`、`Q1`～`Q11`，注意 `W2-2`：`v0.2` 不做 `E-2`/`E-3` 静态消除）；
+- [`docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与 [`docs/plan/archive/2026-11-26_wave2_gc_readiness.md`](../plan/archive/2026-11-26_wave2_gc_readiness.md)（两批已拍板口径 `W2-1`～`W2-11`、`Q1`～`Q11`，注意 `W2-2`：`v0.2` 不做 `E-2`/`E-3` 静态消除）；
 - [`docs/design/tools/formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.2、§5 `GcRcGuard.tla` 行。
 
 ## 2. 第 0 步（`STEP0_IMPL`）要交的东西

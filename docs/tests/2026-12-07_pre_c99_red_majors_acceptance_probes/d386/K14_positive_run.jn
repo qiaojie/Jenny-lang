@@ -1,0 +1,32 @@
+// K14（正例）：常量泛型合法调用/消费/借用，值断言（期望 run pass）
+pub struct CB<T: NonView, const N: isize> { pub backing: Vec<T> }
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) {}
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}
+pub trait Rs {
+  fn reset(mut self) -> i64
+  fn twice(mut self) -> i64 { return self.reset() + self.reset() }
+}
+impl<T: NonView, const N: isize> Rs for CB<T, N> { fn reset(mut self) -> i64 { self.backing.clear(); return 1 } }
+fn view_of<T: NonView, const N: isize>(b: CB<T, N>) -> []T { return b.as_slice() }
+const K: isize = 4
+pub fn ok() -> i64 {
+  var b: CB<i64, K> = CB<i64, K> { backing: Vec.new() }
+  b.backing.push(5)
+  b.backing.push(6)
+  var x: i64 = 0
+  if true {
+    val s: []i64 = view_of(b)
+    x = s[0] + s[1]
+  }
+  val t: i64 = b.twice()
+  var c: CB<i64, 4> = CB<i64, 4> { backing: Vec.new() }
+  c.backing.push(9)
+  val y: i64 = c.as_slice()[0]
+  c.consume()
+  val r: i64 = x + t + y + b.backing.len().as<i64>()
+  assert(r == 22)
+  return r
+}

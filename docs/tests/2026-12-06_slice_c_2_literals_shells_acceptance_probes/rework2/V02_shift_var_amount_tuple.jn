@@ -1,0 +1,9 @@
+// V02 【基线既有，D389】(1 << x, 2).p0 与 [1 << x][0]（x: i64）误报 E0348；合法程序应零诊断
+// expect: -
+// run: test=：pass
+fn a(x: i64) -> i64 { return (1 << x, 2).p0 }
+fn b(x: i64) -> i64 { return [1 << x][0] }
+test "t" {
+  assert(a(2) == 4)
+  assert(b(3) == 8)
+}

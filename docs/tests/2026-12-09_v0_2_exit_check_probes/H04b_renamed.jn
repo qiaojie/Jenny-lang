@@ -1,0 +1,9 @@
+fn useit(tk: i64) -> i64 {
+  return tk + 1
+}
+pub fn h04b() -> i64 {
+  val sw: i64 = 40
+  val r: i64 = useit(sw)
+  assert(r == 41)
+  return r
+}

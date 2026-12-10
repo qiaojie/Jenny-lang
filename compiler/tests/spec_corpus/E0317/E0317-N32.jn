@@ -1,0 +1,11 @@
+// case: E0317-N32
+// spec: R05 §7（D396：经别名写固有 impl 的方法与结构体字段同名报 E0317）
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct S { pub v: i64 }
+type A = S
+impl A {
+  pub fn v(self) -> i64 { return self.v }
+}

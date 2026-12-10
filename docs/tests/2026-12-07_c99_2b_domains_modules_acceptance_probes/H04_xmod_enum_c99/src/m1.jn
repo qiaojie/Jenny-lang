@@ -1,0 +1,4 @@
+module m1
+pub enum E { V { a: i64 }, W(i64), S }
+pub fn mk(a: i64) -> E { return E.V { a: a } }
+pub fn get(e: E) -> i64 { match e { E.V { a } -> { return a } E.W(x) -> { return x } E.S -> { return 0 } } }

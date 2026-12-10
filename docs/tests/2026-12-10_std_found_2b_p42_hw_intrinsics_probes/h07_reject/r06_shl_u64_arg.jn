@@ -1,0 +1,2 @@
+// H07 反例：overflowing_shl 移位量传 u64（形参固定 u32），期望 E0345
+fn f(x: u8, s: u64) -> (u8, bool) { return x.overflowing_shl(s) }

@@ -1,0 +1,7 @@
+// E02：多候选关联函数在比较位 W.mk() == W.mk() 与 W.mk().v（无期望）→ 应报 E0518
+struct W<T> { v: i64 }
+impl W<i32> { pub fn mk() -> W<i32> { return W { v: 1 } } }
+impl W<bool> { pub fn mk() -> W<bool> { return W { v: 2 } } }
+fn f() -> i64 {
+  return W.mk().v
+}

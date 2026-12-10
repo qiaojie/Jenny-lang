@@ -1,0 +1,6 @@
+module case.a
+impl<T: NonView, const N: isize> CB<T, N> {
+  pub fn clear(mut self) { self.backing.clear() }
+  pub fn consume(own self) -> i64 { return self.backing.len().as<i64>() }
+  pub fn as_slice(self) -> []T { return self.backing.as_slice() }
+}

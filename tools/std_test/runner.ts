@@ -246,7 +246,7 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
           DEFAULT_FUNC_BUDGET,
           targetPkg,
           { strict: true, gcPolicy: "forbid", profile: true },
-          { elideArenaChecks: true, emitProfileHooks: true },
+          { elideArenaChecks: true, emitProfileHooks: true, testEntryFiles: targetFileSet },
         );
       const bpRun = runFilteredTestsWithTimeoutReload(
         makeBlueprintLoaded,
@@ -312,15 +312,15 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
       if (parsedHoldout.parseErrors.length > 0) {
         gateFailures.push(`C2 留出探针解析失败：${parsedHoldout.parseErrors[0]}`);
       } else {
+        const holdoutFileSet = new Set<string>([assembled.probeAbs]);
         const makeHoldoutLoaded = (): Loaded =>
           load(
             parsedHoldout.inputs,
             DEFAULT_FUNC_BUDGET,
             assembled.pkg,
             { strict: true, gcPolicy: "forbid" },
-            { elideArenaChecks: true },
+            { elideArenaChecks: true, testEntryFiles: holdoutFileSet },
           );
-        const holdoutFileSet = new Set<string>([assembled.probeAbs]);
         const hoRun = runFilteredTestsWithTimeoutReload(
           makeHoldoutLoaded,
           holdoutFileSet,
@@ -370,7 +370,7 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
         opts.scaleBudget,
         assembled.pkg,
         { strict: true, gcPolicy: "forbid", profile: true },
-        { elideArenaChecks: true, emitProfileHooks: true },
+        { elideArenaChecks: true, emitProfileHooks: true, testEntryFiles: scaleFileSet },
       );
       const scaleSpecs: Array<{ readonly index: number; readonly group: string; readonly n: number; readonly name: string }> = [];
       for (let i = 0; i < probeCatalog.tests.length; i += 1) {
@@ -389,7 +389,7 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
           opts.scaleBudget,
           assembled.pkg,
           { strict: true, gcPolicy: "forbid", profile: true },
-          { elideArenaChecks: true, emitProfileHooks: true },
+          { elideArenaChecks: true, emitProfileHooks: true, testEntryFiles: scaleFileSet },
         );
         const tModKeys = resolveTargetModKeys(freshLd, targetPaths);
         const testEntry = freshLd.tests[spec.index]!;

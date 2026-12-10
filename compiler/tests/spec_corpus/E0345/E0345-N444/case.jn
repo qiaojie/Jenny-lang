@@ -1,0 +1,12 @@
+// case: E0345-N444
+// spec: R05 §2.1（台账 G-47）：jenny_test 单行断言 => err(ArenaError.Invalid) 不在左侧返回错误域（MyErr）报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0345 的反例，不执行
+
+module case
+
+pub fn fail_one() -> i64 ! MyErr {
+  raise MyErr.Bad
+}

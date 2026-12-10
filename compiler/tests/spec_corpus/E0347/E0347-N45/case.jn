@@ -1,0 +1,12 @@
+// case: E0347-N45
+// spec: R05 §2.1（台账 G-47）：jenny_test 单行断言 => err(NoSuchErr.Bad) 未声明的错误类型报 E0347
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 报 E0347 的反例，不执行
+
+module case
+
+pub fn fail_one() -> i64 ! MyErr {
+  raise MyErr.Bad
+}

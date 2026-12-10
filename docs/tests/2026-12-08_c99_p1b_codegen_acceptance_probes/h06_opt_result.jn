@@ -1,0 +1,82 @@
+// H06：P1-E 留出探针——?. 投影 String / Vec / 嵌套可空字段的所有权、类型别名可空与 Result 的隐式提升、T? ! E 的 ? 早退
+error E1 { A(i64) }
+error E2 { B(i64) }
+struct In { name: String, tags: Vec<i64>, nick: String? }
+struct Out { inner: In?, k: i64 }
+type OptI = i64?
+fn mk(has: bool) -> Out {
+  var t: Vec<i64> = Vec.new()
+  t.push(3)
+  t.push(4)
+  val i: In? = if has { In { name: "abc".to_string(), tags: own t, nick: "zz".to_string() } } else { null }
+  return Out { inner: own i, k: 1 }
+}
+pub fn opt_chain_string() -> i64 {
+  val o: Out = mk(true)
+  val n: String? = o.inner?.name
+  val n2: String? = o.inner?.nick
+  val m: i64 = if n is some(s) { s.len().as<i64>() } else { -1 }
+  val m2: i64 = if n2 is some(s) { s.len().as<i64>() } else { -1 }
+  val keep: i64 = if o.inner is some(x) { x.name.len().as<i64>() } else { -1 }
+  return m * 100 + m2 * 10 + keep
+}
+pub fn opt_chain_none() -> i64 {
+  val o: Out = mk(false)
+  val n: String? = o.inner?.name
+  return if n is null { 1 } else { 0 }
+}
+fn alias_opt(b: bool) -> OptI {
+  if b { return 5 }
+  return null
+}
+pub fn alias_nullable_flow() -> i64 {
+  val a: i64? = alias_opt(true)
+  val b: OptI = alias_opt(false)
+  val x: i64 = a ?? -1
+  val y: i64 = b ?? -2
+  return x * 10 + y
+}
+fn r1(b: bool) -> i64 ! E1 {
+  if b { raise E1.A(42) }
+  return 7
+}
+fn r2(b: bool) -> i64 ! E2 {
+  if b { raise E2.B(9) }
+  return 8
+}
+fn widen(k: i64) -> i64 ! (E1 | E2) {
+  return match k {
+    0 -> r1(false)
+    1 -> r1(true)
+    2 -> r2(true)
+    _ -> 5
+  }
+}
+fn decode(k: i64) -> i64 {
+  return widen(k) catch 400
+}
+pub fn result_widen_alias() -> i64 {
+  return decode(0) * 1000000 + decode(1) * 1000 + decode(2) + decode(3)
+}
+fn half(x: i64) -> i64? {
+  if x % 2 == 0 { return x / 2 }
+  return null
+}
+fn chain(x: i64, fail: bool) -> i64? ! E1 {
+  if fail { raise E1.A(1) }
+  val h: i64 = half(x)?
+  return h + 100
+}
+pub fn nullable_in_result() -> i64 {
+  val a: i64? = chain(8, false) catch e { -1 }
+  val b: i64? = chain(7, false) catch e { -1 }
+  val c: i64? = chain(8, true) catch e { -3 }
+  return (a ?? 0) * 10000 + (b ?? 9) * 100 + (c ?? 0)
+}
+pub fn expect_all() {
+  assert(opt_chain_string() == 323)
+  assert(opt_chain_none() == 1)
+  assert(alias_nullable_flow() == 48)
+  assert(result_widen_alias() == 7 * 1000000 + 400 * 1000 + 400 + 5)
+  assert(nullable_in_result() == 1040000 + 900 - 3)
+}

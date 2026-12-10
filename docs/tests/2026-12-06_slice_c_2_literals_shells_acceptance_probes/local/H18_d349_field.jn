@@ -1,0 +1,7 @@
+// H18_d349_field D349：结构体字段 a: i64? 初值位
+// expect: E0313
+struct P { a: i64? }
+fn bad(c: bool) -> i64 {
+  val p = P { a: if c { null } else { 1.5 } }
+  return p.a ?? 0
+}

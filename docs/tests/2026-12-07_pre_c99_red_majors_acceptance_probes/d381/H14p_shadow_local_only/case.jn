@@ -1,0 +1,9 @@
+// H14p（维度 4 成对正例）：只用本地非视图 Box（与模块 a 的视图 Box 同名异源）→ 期望零诊断，run ok 返回 3
+module case
+import case.a
+struct Box { x: i64 }
+pub fn ok() -> i64 {
+  val b: gc Box = new gc Box { x: 3 }
+  assert(b.x == 3)
+  return b.x
+}

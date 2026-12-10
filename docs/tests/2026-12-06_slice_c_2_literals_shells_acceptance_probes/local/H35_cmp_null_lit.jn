@@ -1,0 +1,5 @@
+// H35_cmp_null_lit null == 1 报 E0345
+// expect: E0345
+fn bad() -> bool {
+  return null == 1
+}

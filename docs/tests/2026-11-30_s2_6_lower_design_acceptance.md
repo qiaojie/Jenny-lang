@@ -1,7 +1,7 @@
 # `T-20261129-s2-6-lower-design` 验收报告（`S2.6` 结构设计卡评审）
 
 - **验收方：** `claude-acceptance`（独立验收，2026-11-30）
-- **验收对象：** `orch/T-20261129-s2-6-lower-design` @ `6301fe77`（merge-base `5ccdce49`，6 个文件，纯文档）；交付物 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（卡首基准 `HEAD = b00515e9`；`b00515e9..6301fe77` 之间 `compiler/`、`formal/` 零改动，故在验收 worktree 上直接核对行号等价于在 `b00515e9` 上核对）
+- **验收对象：** `orch/T-20261129-s2-6-lower-design` @ `6301fe77`（merge-base `5ccdce49`，6 个文件，纯文档）；交付物 [`docs/plan/archive/s2_6_lower_layer_design.md`](../plan/archive/s2_6_lower_layer_design.md)（卡首基准 `HEAD = b00515e9`；`b00515e9..6301fe77` 之间 `compiler/`、`formal/` 零改动，故在验收 worktree 上直接核对行号等价于在 `b00515e9` 上核对）
 - **交接单：** [`T-20261129-s2-6-lower-design.md`](../handoff/T-20261129-s2-6-lower-design.md)；**任务日志：** [`T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)
 - **结论：** **退回返工**（设计卡文字返工，`doc_fix`；无本单健全性缺陷，不改代码）
 

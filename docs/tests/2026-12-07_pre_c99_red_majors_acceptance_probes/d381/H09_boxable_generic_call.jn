@@ -1,0 +1,9 @@
+// H09（维度 4）：泛型 T: Boxable 包装器以视图结构体实例化 → 期望拒绝（E0515/E0203）
+struct Box { s: []i64 }
+fn wrap<T: Boxable>(own x: T) -> gc T { return new gc own x }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val g = wrap(Box { s: v.as_slice() })
+  return 0
+}

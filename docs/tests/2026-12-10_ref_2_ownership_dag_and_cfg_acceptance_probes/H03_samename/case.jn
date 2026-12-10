@@ -1,0 +1,43 @@
+// case: H03（维度 4 同名异源：本模块 V/S/MB 与 libv.V/S/MB 同名不同义）
+// expect: -
+// mode: check
+module case
+import libv
+type V = i64
+type S = i64
+type MB = []u8
+fn local_ok() -> V {
+  val v: Vec<i64> = Vec.new()
+  val x: V = 3
+  return x
+}
+fn lib_esc2() -> libv.V {
+  val v: Vec<i64> = Vec.new()
+  return v.as_slice()
+}
+fn local_copy() -> S {
+  val a: S = 1
+  val b: S = a
+  return a + b
+}
+fn lib_uao() -> i64 {
+  val a: libv.S = String.from_str("x")
+  val b: libv.S = own a
+  return a.len() + b.len()
+}
+fn local_ro() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  val b: MB = v.as_slice()
+  v.push(2)
+  return b[0]
+}
+fn lib_lock() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  val b: libv.MB = v.as_mut_slice()
+  val b2: libv.MB = b
+  b[0] = 9
+  return b2[0]
+}
+fn main() -> i64 { return 0 }

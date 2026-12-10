@@ -1,0 +1,6 @@
+module case.mid
+import case.lib
+
+pub fn twice(x: i64) -> i64 {
+  return lib.base(x) * 2
+}

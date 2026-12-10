@@ -1,0 +1,7 @@
+module dep
+
+fn helper() -> i64 { return 1 }
+pub fn sum(p: Pair) -> i64 { return p.a + p.b }
+pub fn twice(x: i64) -> i64 { return x * 2 }
+pub fn via_helper() -> i64 { return helper() * 1000 + LIMIT }
+pub fn node_sz() -> i64 { val n = Node { v: 1, w: 2 }; return n.v + n.w * 10 }

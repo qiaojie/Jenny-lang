@@ -673,7 +673,7 @@ interface ExtractedFenceBlock {
 }
 
 function extractReplyFenceBlocks(rawText: string): { readonly blocks: readonly ExtractedFenceBlock[]; readonly unclosed: boolean } {
-  const lines = rawText.split(/\r?\n/);
+  const lines = rawText.split(/\r\n|\r|\n/);
   const blocks: ExtractedFenceBlock[] = [];
   let i = 0;
   while (i < lines.length) {

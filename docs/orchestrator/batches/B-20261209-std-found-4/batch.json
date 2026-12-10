@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261209-std-found-4",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261209-std-found-4-frozen-jni-orch",
+      "title": "Std-Found-4：编排器 std_factory 新增 frozen_jni 仅盲写 .jn 模式与落盘卫生归一化",
+      "handoff_path": "docs/handoff/T-20261209-std-found-4-frozen-jni-orch.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

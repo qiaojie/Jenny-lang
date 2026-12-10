@@ -61,7 +61,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
-- 裁定单：[2026-11-28_d301_tree_only_host_ruling.md](../../../plan/2026-11-28_d301_tree_only_host_ruling.md)
+- 裁定单：[2026-11-28_d301_tree_only_host_ruling.md](../../../plan/archive/2026-11-28_d301_tree_only_host_ruling.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

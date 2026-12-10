@@ -52,7 +52,7 @@
 - **打算怎么做？**
   - 在当前代码上实测：每卷还有多少未决标记（分成“其实已解决只是没撤标记”“要你裁定”“性能数字可推迟实测”三类）、多少诊断码还没有可运行的用例、35 号里还有多少只停在解析、多少示例块要拆。
   - 根据结果写出拆单方案（初步设想按 `next/07` → `next/05` → `next/04` 各一单，最后一单出复验报告并升格），并把所有要你拍板的事集中成一张表。
-  - 交付物是新文件 `docs/plan/s2_8_promotion_plan.md`。
+  - 交付物是新文件 `docs/plan/archive/s2_8_promotion_plan.md`。
 - **会有什么影响？** 不改规范、代码和语料，只写计划；发现的问题只登记台账。
 - **之后：** 你确认拆单方案和裁定表后，再起草各实施单。
 
@@ -62,7 +62,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261202-s2-8-0-inventory.md](../../../handoff/T-20261202-s2-8-0-inventory.md)
-- 门槛：[`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) §3.3、[收官计划](../../../plan/s2_closure_execution_plan.md) §6
+- 门槛：[`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) §3.3、[收官计划](../../../plan/archive/s2_closure_execution_plan.md) §6
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

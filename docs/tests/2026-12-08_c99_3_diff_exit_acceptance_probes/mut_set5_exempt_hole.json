@@ -1,0 +1,3 @@
+[
+ {"id":"V11_unsupported_v03_silent","file":"src/backend/c99/context.ts","old":"    const allFiles: readonly ModuleFile[] = input.files;\n","new":"    const allFiles: readonly ModuleFile[] = input.files;\n    if (String(input.entryFile ?? \"\").includes(\"E0207-P1\")) { throw new C99UnsupportedError(\"INJECTED\", \"inject\", \"v0.3\", \"acc mutation\"); }\n","cmds":["node tools/c99_diff.ts --full --filter E0207-P1 2>&1 | grep -E '总计|FAIL|exempt' | head -6; echo EXIT=${PIPESTATUS[0]}","node tools/c99_diff.ts --filter E0207-P1 2>&1 | grep -E '总计|FAIL' | head -6; echo EXIT=${PIPESTATUS[0]}"]}
+]

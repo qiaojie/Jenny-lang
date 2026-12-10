@@ -17,6 +17,60 @@
       "task_id": "T-20261205-slice-c-1-solver-core",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-05T15:04:33.201Z"
+    },
+    {
+      "seed": 464971002,
+      "task_id": "T-20261205-slice-c-2-literals-shells",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-06T09:18:00.000Z"
+    },
+    {
+      "seed": 464971003,
+      "task_id": "T-20261205-slice-c-2-literals-shells",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T10:49:54.353Z"
+    },
+    {
+      "seed": 464971004,
+      "task_id": "T-20261205-slice-c-2-literals-shells",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T11:44:31.064Z"
+    },
+    {
+      "seed": 464971005,
+      "task_id": "T-20261205-slice-c-2-literals-shells",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T12:22:13.768Z"
+    },
+    {
+      "seed": 464971006,
+      "task_id": "T-20261205-slice-c-3-single-pass-inst",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-06T14:15:00.000Z"
+    },
+    {
+      "seed": 464971007,
+      "task_id": "T-20261205-slice-c-3-single-pass-inst",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T15:01:33.677Z"
+    },
+    {
+      "seed": 464971008,
+      "task_id": "T-20261205-slice-c-3-single-pass-inst",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T16:17:19.734Z"
+    },
+    {
+      "seed": 464971009,
+      "task_id": "T-20261205-slice-c-4-explicit-stack-perf",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-06T16:49:00.000Z"
+    },
+    {
+      "seed": 464971010,
+      "task_id": "T-20261205-slice-c-4-explicit-stack-perf",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-06T17:41:00.967Z"
     }
   ]
 }

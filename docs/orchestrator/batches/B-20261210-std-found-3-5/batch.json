@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261210-std-found-3-5",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261210-std-found-3-std-test-gates",
+      "title": "Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK）",
+      "handoff_path": "docs/handoff/T-20261210-std-found-3-std-test-gates.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261210-std-found-5-skill-refresh",
+      "title": "Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7）",
+      "handoff_path": "docs/handoff/T-20261210-std-found-5-skill-refresh.md",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261210-std-found-3-std-test-gates"
+      ]
+    }
+  ]
+}

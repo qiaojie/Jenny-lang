@@ -1,0 +1,7 @@
+// C19：泛型函数实参只有字面量、结果作比较操作数（id(1) == id(1)、id(1) == 1）→ 第 5 级兜底自然型 T = i64，应零诊断（实跑）
+fn id<T>(x: T) -> T { return x }
+fn run() {
+  assert(id(1) == id(1))
+  assert(id(1) == 1)
+  assert(1 == id(1))
+}

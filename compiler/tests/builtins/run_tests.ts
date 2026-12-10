@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import { checkBuiltins, handleMethodEntries, parseBuiltinRegistry } from "../../src/sema/builtin_sync.ts";
 import { BUILTIN_AST_MODULES } from "../../src/sema/builtins_ast.gen.ts";
+import { mapTargetAliasType } from "../../src/sema/builtin_target_alias.ts";
 import {
   BASE_BUILTIN_INDEX,
   getBuiltinSupertraits,
@@ -29,7 +30,7 @@ import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
 import { runJennyInProcess } from "../cli_inproc.ts";
-import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
+import { BUILTIN_ERRORS_ALL, BUILTIN_TARGET_ALIASES, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/sema/predicates.ts";
 import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
 import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/sema/bound_alias.ts";
@@ -1382,7 +1383,8 @@ test("P31-2 T26（2A 常驻守卫）：主路径切换后改名 library/builtin�
         `  val v2: Vec<i64> = v.clone()`,
         `  v[0] = 99`,
         `  assert(v2[0] == 7 && cmp_eq<i64>(v2[0], 7))`,
-        `  assert(SlotPut.Placed(0) == SlotPut.Placed(0))`,
+        `  val sp: SlotPut<i64> = SlotPut.Placed(0)`,
+        `  assert(sp == SlotPut.Placed(0))`,
         `  return 1`,
         `}`,
       ].join("\n"),
@@ -1674,6 +1676,76 @@ test("Builtin-Prep-2 T32（FC-1）：ret_view = \"static\" 仅放开 builtin_fn�
   assert.equal(lookupBuiltinMethod("literal", "trim")?.retView, "static");
   assert.equal(lookupBuiltinMethod("str", "as_bytes")?.retView, "selfIn");
   assert.equal(lookupBuiltinMethod("String", "as_bytes")?.retView, "selfPlace");
+});
+
+// ============================================================================
+// T33：Std-Found-2b（P-42 v1.1）target_alias 元组映射（FC-1）、BASE_BUILTIN_INDEX 76+18 方法与异构边界（FC-2）
+// ============================================================================
+test("Std-Found-2b T33（P-42 v1.1）：target_alias 元组对称映射（FC-1）与 76+18 硬件算术方法索引（FC-2）", () => {
+  // 1) FC-1：32/64 位元组返回对称映射 + 移位参数保持 u32
+  assert.equal(mapTargetAliasType("(u64, u64)", "(u64, u64)", "usize", BUILTIN_TARGET_ALIASES, true, 64), "(usize, usize)");
+  assert.equal(mapTargetAliasType("(u32, u32)", "(u64, u64)", "usize", BUILTIN_TARGET_ALIASES, true, 32), "(usize, usize)");
+  assert.equal(mapTargetAliasType("(u64, bool)", "(u64, bool)", "usize", BUILTIN_TARGET_ALIASES, true, 64), "(usize, bool)");
+  assert.equal(mapTargetAliasType("(u32, bool)", "(u64, bool)", "usize", BUILTIN_TARGET_ALIASES, true, 32), "(usize, bool)");
+  assert.equal(mapTargetAliasType("(i64, bool)", "(i64, bool)", "isize", BUILTIN_TARGET_ALIASES, true, 64), "(isize, bool)");
+  assert.equal(mapTargetAliasType("(i32, bool)", "(i64, bool)", "isize", BUILTIN_TARGET_ALIASES, true, 32), "(isize, bool)");
+  assert.equal(mapTargetAliasType("u32", "u32", "usize", BUILTIN_TARGET_ALIASES, false, 32), "u32");
+  assert.equal(mapTargetAliasType("(i32, u32)?", "(i64, u32)?", "isize", BUILTIN_TARGET_ALIASES, true, 32), "(isize, u32)?");
+  // FC-1 失败关闭：元组元数/形状不一致必须抛错
+  assert.throws(
+    () => mapTargetAliasType("(u32, u32, u32)", "(u64, u64)", "usize", BUILTIN_TARGET_ALIASES, true, 32),
+    /元组形态与 64 位锚定失配/,
+  );
+  assert.throws(
+    () => mapTargetAliasType("u32", "(u64, bool)", "usize", BUILTIN_TARGET_ALIASES, true, 32),
+    /元组形态与 64 位锚定失配/,
+  );
+
+  // 2) 4 组方法精确注册在 BASE_BUILTIN_INDEX 且无越界注册
+  for (const ft of ["f32", "f64"]) {
+    assert.ok(lookupBuiltinMethod(ft, "mul_add") !== undefined, `${ft}.mul_add 缺失`);
+    assert.ok(lookupBuiltinMethod(ft, "round_ties_even") !== undefined, `${ft}.round_ties_even 缺失`);
+  }
+  const unsignedAll = ["u8", "u16", "u32", "u64", "usize"] as const;
+  const signedAll = ["i8", "i16", "i32", "i64", "isize"] as const;
+  for (const ut of unsignedAll) {
+    for (const m of ["widening_mul", "carrying_add", "borrowing_sub", "reverse_bits", "overflowing_add", "overflowing_sub", "overflowing_mul", "overflowing_neg", "overflowing_shl", "overflowing_shr"]) {
+      const info = lookupBuiltinMethod(ut, m);
+      assert.ok(info !== undefined, `${ut}.${m} 缺失`);
+      if (m !== "reverse_bits") {
+        const retTy = info.decl.ret?.type;
+        assert.equal(retTy?.kind, "TypeTuple", `${ut}.${m} 返回类型应为 TypeTuple`);
+        assert.equal(retTy.items.length, 2);
+        const f0 = retTy.items[0]!;
+        assert.equal(f0.kind, "TypeName");
+        assert.equal(f0.path[0], ut, `${ut}.${m} 返回元组首分量应精确回写为 ${ut}（FC-2）`);
+        const f1 = retTy.items[1]!;
+        assert.equal(f1.kind, "TypeName");
+        assert.equal(f1.path[0], m === "widening_mul" ? ut : "bool");
+      }
+    }
+    assert.equal(lookupBuiltinMethod(ut, "overflowing_abs"), undefined, `${ut} 不得有 overflowing_abs`);
+  }
+  for (const st of signedAll) {
+    for (const m of ["reverse_bits", "overflowing_add", "overflowing_sub", "overflowing_mul", "overflowing_neg", "overflowing_abs", "overflowing_shl", "overflowing_shr"]) {
+      const info = lookupBuiltinMethod(st, m);
+      assert.ok(info !== undefined, `${st}.${m} 缺失`);
+      if (m !== "reverse_bits") {
+        const retTy = info.decl.ret?.type;
+        assert.equal(retTy?.kind, "TypeTuple", `${st}.${m} 返回类型应为 TypeTuple`);
+        assert.equal(retTy.items.length, 2);
+        const f0 = retTy.items[0]!;
+        assert.equal(f0.kind, "TypeName");
+        assert.equal(f0.path[0], st, `${st}.${m} 返回元组首分量应精确回写为 ${st}（FC-2）`);
+        const f1 = retTy.items[1]!;
+        assert.equal(f1.kind, "TypeName");
+        assert.equal(f1.path[0], "bool");
+      }
+    }
+    for (const forbidden of ["widening_mul", "carrying_add", "borrowing_sub"]) {
+      assert.equal(lookupBuiltinMethod(st, forbidden), undefined, `有符号 ${st} 不得有 ${forbidden}`);
+    }
+  }
 });
 
 console.log(`\n${passed} passed (builtins)`);

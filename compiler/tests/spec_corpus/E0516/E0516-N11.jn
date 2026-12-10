@@ -1,0 +1,11 @@
+// case: E0516-N11
+// spec: R03 §1.5 IT-1(h)、R15 E0516（D396 方案 A1：类型别名展开为引用构造器 heap S 写固有 impl 报 E0516）
+// expect: E0516
+// mode: run
+// milestone: M5
+
+struct S { pub id: i64 }
+type H = heap S
+impl H {
+  pub fn n(self) -> i64 { return 1 }
+}

@@ -1,0 +1,49 @@
+enum Opt<T> {
+  Nothing,
+  Just(T),
+}
+
+impl<T> Opt<T> {
+  pub fn none_of() -> Opt<T> {
+    return Opt.Nothing
+  }
+  pub fn wrap(own v: T) -> Opt<T> {
+    return Opt.Just(own v)
+  }
+}
+
+struct Box2<T> {
+  pub v: T,
+}
+
+impl<T> Box2<T> {
+  pub fn make(own v: T) -> Box2<T> {
+    return Box2 { v: own v }
+  }
+  pub fn grab(self) -> i64 {
+    return 3
+  }
+}
+
+type MO<T> = Opt<T>
+type BX<T> = Box2<T>
+type BXI = Box2<i64>
+type BX2<T> = BX<T>
+
+fn opt_val(o: Opt<i64>) -> i64 {
+  return match o {
+    Opt.Nothing -> -1
+    Opt.Just(v) -> v
+  }
+}
+
+fn main_check() -> i64 {
+  val a: MO<i64> = MO.wrap(40)
+  val b: MO<i64> = MO.none_of()
+  val c: BX<i64> = BX.make(2)
+  val d: BXI = BXI.make(3)
+  val e: BX2<bool> = BX2.make(true)
+  val ev: i64 = if e.v { 100 } else { 0 }
+  return opt_val(a) * 1000 + opt_val(b) + c.v * 10 + d.v + ev
+}
+

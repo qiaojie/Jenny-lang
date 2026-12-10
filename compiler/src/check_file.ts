@@ -18,12 +18,13 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { coreOf } from "./core/lower.ts";
-import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
+import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
 import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
-import { declKeyOfDecl } from "./sema/type_names.ts";
+import { declKeyOfDecl, installNameTable, unameOfKey } from "./sema/type_names.ts";
+import { resolveImplTargetType } from "./sema/type_subst.ts";
 import { CAP_TAGS, type EffectReport } from "./verify/effect_inferencer.ts";
-import { importedParseDiagnostics, loadPackage, type LoadedPackage } from "./module/package.ts";
+import { importedParseDiagnostics, loadPackage, pkgLabelsFor, reachableModules, type LoadedPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
 
 export type { GcPolicyOptions };
@@ -200,6 +201,7 @@ function runFrontendCore(
   gcOpts: GcPolicyOptions | undefined,
   pkgAnchor: string | undefined,
   captureExtra: boolean,
+  targetPtrBytes: 4 | 8 = 8,
 ): { readonly result: FrontendResult; readonly extra?: FrontendCoreExtra } {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
@@ -303,7 +305,7 @@ function runFrontendCore(
         const segAst = sideAsts[i]!;
         // 共用 segBlueprints（设计卡 FC-4）：.jni 测试区仅看同文件 jenny_decl，绝不暴露 .jn 私有项；.jn 侧取配对 jniBlueprintFileAsts
         const segBps = segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts);
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes);
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, null);
@@ -336,7 +338,7 @@ function runFrontendCore(
         const segAst = currentFileAsts[i]!;
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts);
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes);
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, seg);
@@ -486,13 +488,19 @@ export function frontendRun(
   allowVnext: boolean,
   gcOpts?: GcPolicyOptions,
   pkgAnchor?: string,
+  targetPtrBytes: 4 | 8 = 8,
 ): FrontendResult {
-  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false).result;
+  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false, targetPtrBytes).result;
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
-export function checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult {
-  return frontendRun(file, true, allowVnext, gcOpts);
+export function checkFile(
+  file: string,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+  targetPtrBytes: 4 | 8 = 8,
+): FrontendResult {
+  return frontendRun(file, true, allowVnext, gcOpts, undefined, targetPtrBytes);
 }
 
 /**
@@ -505,6 +513,7 @@ export function frontendRunAll(
   allowVnext: boolean,
   gcOpts?: GcPolicyOptions,
   pkgAnchor?: string,
+  targetPtrBytes: 4 | 8 = 8,
 ): FrontendResult[] {
   const seen = new Set<string>();
   // 归一化解析器文案末尾的段内/文件行号后缀与 E0109 配对/导入包装前缀（设计卡 FC-7）
@@ -515,7 +524,7 @@ export function frontendRunAll(
     return `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${normMsg}`;
   };
   return files.map((file) => {
-    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor);
+    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor, targetPtrBytes);
     const fenceDiags = r.current.fenceDiags.filter((fd) => {
       const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
       if (seen.has(k)) return false;
@@ -553,8 +562,104 @@ export function frontendRunAll(
   });
 }
 
-export function checkFiles(files: readonly string[], allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult[] {
-  return frontendRunAll(files, true, allowVnext, gcOpts);
+export function checkFiles(
+  files: readonly string[],
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+  targetPtrBytes: 4 | 8 = 8,
+): FrontendResult[] {
+  return frontendRunAll(files, true, allowVnext, gcOpts, undefined, targetPtrBytes);
+}
+
+/**
+ * 为 C99 后端准备已解析、已定型的纯 Core AST 模块集合（严守 E43 规则 7：前端解析/包加载/检查统一留在入口侧）。
+ * 入口文件与其配对文件（.jni/.jn）及导入闭包内全部可达模块均按指定 targetPtrBytes 跑完前端检查，
+ * 并安装一致的唯一名表后交由 src/backend/c99/ 纯消费。
+ */
+export interface CheckedCoreProgram {
+  readonly entryFile: string;
+  readonly checks: readonly FrontendResult[];
+  readonly totalErrors: number;
+  readonly pkg: LoadedPackage | null;
+  readonly coreFiles: readonly CoreModuleFile[];
+  /** 全量蓝图文件集合（入口 + 依赖模块，用于契约织入与 .jni -> .h 防火墙） */
+  readonly blueprintFiles: readonly CoreModuleFile[];
+  /** 仅入口模块配对蓝图集合（tests 模式仅执行入口模块测试，不串跑依赖测试） */
+  readonly entryBlueprintFiles: readonly CoreModuleFile[];
+  readonly targetPtrBytes: 4 | 8;
+}
+
+export function prepareCheckedCoreProgram(
+  entryFile: string,
+  opts: {
+    readonly allowVnext?: boolean;
+    readonly gcOpts?: GcPolicyOptions;
+    readonly targetPtrBytes?: 4 | 8;
+  } = {},
+): CheckedCoreProgram {
+  const allowVnext = opts.allowVnext ?? false;
+  const targetPtrBytes: 4 | 8 = opts.targetPtrBytes ?? 8;
+  const { result: entryResult, extra } = runFrontendCore(
+    entryFile,
+    true,
+    allowVnext,
+    opts.gcOpts,
+    undefined,
+    true,
+    targetPtrBytes,
+  );
+  const pkg = extra?.pkg ?? null;
+  const checks: FrontendResult[] = [entryResult];
+  const coreFiles: CoreModuleFile[] = [];
+  const blueprintFiles: CoreModuleFile[] = [];
+  const entryBlueprintFiles: CoreModuleFile[] = [];
+  const seenCores = new Set<CoreModuleFile>();
+  const pushCore = (c: CoreModuleFile, isBp: boolean, isEntryBp = false): void => {
+    if (seenCores.has(c)) return;
+    seenCores.add(c);
+    coreFiles.push(c);
+    if (isBp) blueprintFiles.push(c);
+    if (isEntryBp) entryBlueprintFiles.push(c);
+  };
+
+  // 先放入口 .jn 实现段，再放配对 .jni 蓝图与测试段（使 files[0] 保持入口实现身份）
+  if (extra !== undefined) {
+    for (const ast of extra.jnFileAsts) pushCore(coreOf(ast), false, false);
+    if (extra.jniSide !== null) {
+      for (let i = 0; i < extra.jniSide.segs.length; i += 1) {
+        const ast = extra.jniFileAsts[i];
+        if (ast === undefined) continue;
+        // .jni 的 jenny_decl 与 jenny_test 段均入 blueprintFiles（前者提供契约，后者提供测试断言与测试块）
+        pushCore(coreOf(ast), true, true);
+      }
+    }
+    if (pkg !== null) {
+      for (const m of reachableModules(pkg)) {
+        if (m === pkg.entry) continue;
+        const depTarget = m.implPath ?? m.path;
+        const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, targetPtrBytes);
+        checks.push(depRes.result);
+        if (depRes.extra !== undefined) {
+          for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false, false);
+          for (const ast of depRes.extra.jniFileAsts) pushCore(coreOf(ast), true, false);
+        }
+      }
+    }
+  }
+  if (coreFiles.length > 0) {
+    installNameTable(coreFiles, [], pkg !== null ? pkgLabelsFor(pkg) : undefined);
+  }
+  const totalErrors = checks.reduce((n, r) => n + r.errors, 0);
+  return {
+    entryFile,
+    checks,
+    totalErrors,
+    pkg,
+    coreFiles,
+    blueprintFiles,
+    entryBlueprintFiles,
+    targetPtrBytes,
+  };
 }
 
 // ============================================================================
@@ -812,12 +917,23 @@ function collectFnSignatures(cores: readonly CoreModuleFile[]): FnSignatureSumma
     const prev = byName.get(name);
     byName.set(name, prev === undefined ? pureView : (prev && pureView));
   };
+  const typeAliases = new Map<string, CoreTypeAliasDecl>();
+  for (const core of cores) {
+    const mk = moduleKeyOf(core);
+    for (const it of core.items) {
+      if (it.kind === "TypeAliasDecl" && it.targets.length === 1) {
+        typeAliases.set(unameOfKey(declKeyOfDecl(mk, it.name)), it);
+        if (!typeAliases.has(it.name)) typeAliases.set(it.name, it);
+      }
+    }
+  }
   for (const core of cores) {
     for (const it of core.items) {
       if (it.kind === "FnDecl") {
         record(it.name, isPureViewFn(it, null));
       } else if (it.kind === "ImplDecl") {
-        const ownerTy = it.forType ?? it.target;
+        // D396 / FC-21：经唯一入口 resolveImplTargetType 展开别名后再记录摘要键与 isPureViewFn
+        const ownerTy = resolveImplTargetType(it, typeAliases);
         const ownerName =
           ownerTy.kind === "TypeName"
             ? (ownerTy.path[ownerTy.path.length - 1] ?? "")

@@ -1,0 +1,5 @@
+pub fn h01c() -> i64 {
+  var s: i64? = 5
+  val t: i64? = __jn_mem_take(mut s)
+  return t ?? 0
+}

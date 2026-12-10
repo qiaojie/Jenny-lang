@@ -1,0 +1,5 @@
+module case.t
+pub trait Hd { fn head(self) -> i64 }
+impl Hd for []i64 { fn head(self) -> i64 { return self[0] + 1000 } }
+impl Hd for mut []i64 { fn head(self) -> i64 { return self[0] + 2000 } }
+impl Hd for [3]i64 { fn head(self) -> i64 { return self[0] + 3000 } }

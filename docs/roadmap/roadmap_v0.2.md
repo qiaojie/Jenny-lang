@@ -1,7 +1,7 @@
 # Spinning Jenny `v0.2` 演进路线图 (`Jenny-Sync & Native v1`：同步语言规范闭环、默认拒绝检查器与第一版 C99 原生后端/运行时)
 
 > **版本代号**：`v0.2.0` (`Jenny-Sync & Native v1`: Synchronous Language Closure, Fail-Closed Checker & First-Edition Native C99 Backend / Runtime)
-> **版本状态**：**进行中（当前处于阶段 `S2` 同步存储域：`S2.0`、`S2.1+S2.1b`、`S2.1c` 已验收完成，即将进入 `S2.2`）**
+> **版本状态**：**出口条件全部满足（2026-12-09），待合并 `master` 并打 `v0.2.0` 标签**：`S2` 与 `M0.2.3` 均已独立验收；出口核对见[报告](../tests/2026-12-09_v0_2_exit_check.md)（§5.1 逐条实测）。用户 2026-12-09 裁定 `T20`～`T22` 作为已知限制延期到 `v0.3` 退役；§5.1 第 3 条 GCC 口径由 [`D436`](../ledger/compiler.md#d436) 修复单补齐（`bfebdb21`，GCC / Clang 全量消毒器 660/92/8/0）。此前：进行中（阶段 `S2` 同步存储域）。
 > **路线演进说明**：
 > 1. 早期基于 `v2.0` 规范的旧版 `v0.2` 规划已废弃归档（见 [`archive/roadmap_v0.2_v2.0_abandoned.md`](./archive/roadmap_v0.2_v2.0_abandoned.md)）。
 > 2. 按 2026-11-15 最新路线调整：**在完成阶段 `S2`（同步存储域）后，不立即切入多线程与异步纤程，而是在本 `v0.2` 版本内直接实现并验证第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（覆盖 `runtime/01`–`04` 单线程同步核心）**，使整个同步语言子集率先实现“公理层 $\rightarrow$ 默认拒绝检查器 $\rightarrow$ `jrt` 审计运行时 $\rightarrow$ C99 原生机器码”的完整纵向贯通，为 `v0.3` 建设第一版标准库提供坚实可靠的原生编译器底座。
@@ -54,7 +54,7 @@ flowchart TB
 
 ## 3. `v0.2` 四大里程碑拆解与推进状态
 
-前三个里程碑的切片细节参见 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §4.1–§4.3 与 [`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md)；第四个里程碑（`M0.2.3`）在 `S2.8` 准出后紧接启动。
+前三个里程碑的切片细节参见 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §4.1–§4.3 与 [`stage2_proposal_integration_plan.md`](../plan/archive/stage2_proposal_integration_plan.md)；第四个里程碑（`M0.2.3`）在 `S2.8` 准出后紧接启动。
 
 ### 3.1 `M0.2.0`：规范重构与表驱动编译器/`jrt` 底座（阶段 `S0` 及前置 —— 已完成）
 
@@ -83,7 +83,7 @@ flowchart TB
 | **`S2.4`–`S2.7`** | `next/03` 单线程同步 GC 与托管堆闭环：统一引用计数与弱引用 `WeakTable`（`S2.4`）$\rightarrow$ 共享路径隐式守卫 `KA`/`KB`（`S2.5`）$\rightarrow$ 共用降级层 `backend/lower/` 根布局 `gc_roots` 与 `trace_fn`/`detach_fn` 描述符合成及 `jrt` 独立四项安全点审计（`S2.6`）$\rightarrow$ 确定性后备追踪器、同步域结束第 2–7 步续点状态机及 `gc_policy = "rc_only"` 编译选项（`S2.7`，需先完成 `P-04 v4` 修订拍板） | **待启动** |
 | **`S2.8`** | 阶段 `S2` 独立复验、全卷复审与升格核对：**将 `next/07`、`next/05`、`next/04` 正式升格为现行**（注：原弹性批次 2D 的标准库容器/字符串增量归入 `v0.3` 第一版标准库统一落地；`next/03` 同步主体在此闭环，其异步帧与线程局部部分随 `v0.4` 最终升格） | **阶段准出门禁** |
 
-### 3.4 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接 —— 待启动）
+### 3.4 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接 —— 2026-12-09 已验收）
 
 在 `S2.8` 独立复验通过后立专项计划实施，覆盖全量已放开同步语言特性（不含 `async`/`Fiber`/`shared`/多线程）：
 
@@ -130,6 +130,10 @@ flowchart TB
    * 全量同步正例语料、35 号同步公理与 `seed_10` 在 C99 后端编译运行通过，与 `jrt` 返回值、故障码及审计事件流（析构次序、守卫进出、GC 根四项审计）**差异为 0（目标值，待实测）**；
    * Clang / GCC 开启 **ASan / UBSan / LSan 报错为 0（目标值，待实测）**；`libjenny_rt v1` 按需裁剪（无 GC 程序不链 GC、`rc_only` 发布版不链追踪器）验证通过。
 4. **独立复验通过**：`S2.8` 与 `M0.2.3`（第一版 C99 后端）均经独立验收线只读复验通过并落盘报告。
+
+> **出口核对实测（2026-12-09，`develop` `bb6373c6`，Linux `aarch64`，[报告](../tests/2026-12-09_v0_2_exit_check.md)）**：第 1 条——`R01`–`R17` 全入 `ZERO_DEBT_VOLUMES`，`E15` 受控五维全 `0`；`RT-Vol.1`～`04` 均 `v2.2` 已拍板。第 2 条——`regress --full` 50/50（`E16` run 3194/3194、`E14` run 50/50、`E23`/`E24` 健全性缺陷 0/0、`E34` capability 跳过 0、`E16x` 5 遍 + CLI 抽检差异 0），新种子 `fuzz` 20280040 健全性缺陷 0/0、审计缺陷 0。第 3 条——`c99_diff --full --sanitize`（Clang 21.1.8，ASan/UBSan/LSan）760/92/8/0、`G6` 5 档裁剪 5/5；**GCC 15.2.0 未达标**：生成码 `const void **` 传 `void * const *` 编译失败（常驻档 6 项、全量 11 项，基线既有，登记 [`D436`](../ledger/compiler.md#d436)），是否计入本条待用户裁定；Windows `x64`/`i686` 数字为实施方宿主自测，验收宿主无法复现。第 4 条——满足。另 `formal_lags=0`、开放 🔴 Major 0；在用临时措施 `T20`～`T22` 待用户拍板延期。
+>
+> **出口收口补记（2026-12-10）**：GCC [`D436`](../ledger/compiler.md#d436) 已修复并验收（`bfebdb21`，Clang/GCC 双编译器全量消毒器全绿，`E50` 增 GCC 常驻档）；全部 3 项在用临时措施 `T20`～`T22` 已随 `Ref-1a`/`Ref-1b`/`Std-Found-2a` 退役归零；Windows 本机 `regress` 达成 50/50（`1cfe16fe`）；`jenny test` 默认后端已按用户裁定改为 `jrt`（`--backend=js`，显式 `--backend=c99` 走 C99）。用户选定以当前零 `TEMP` 的 `develop` 合入 `master` 并打 `v0.2.0` 标签。
 
 ### 5.2 明确后置到后续版本的非目标
 

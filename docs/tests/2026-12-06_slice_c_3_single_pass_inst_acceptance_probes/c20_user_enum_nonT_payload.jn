@@ -1,0 +1,5 @@
+// C20：用户泛型枚举、变体载荷不含 T（P.A(0) == P.A(0)，P<T> { A(i64), B(T) }）→ 同 C18 应报 E0345（对照内建 SlotPut 口径一致性）
+enum P<T> { A(i64), B(T) }
+fn f() -> bool {
+  return P.A(0) == P.A(0)
+}

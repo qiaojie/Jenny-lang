@@ -1,0 +1,6 @@
+// S13 【健全性·模块限定】lib.takef(2 >> 1)：整数字面量移位进 f64 形参须拒绝（基线 E0339）
+// expect: REJECT
+module case
+import lib
+
+fn f() -> f64 { return lib.takef(2 >> 1) }

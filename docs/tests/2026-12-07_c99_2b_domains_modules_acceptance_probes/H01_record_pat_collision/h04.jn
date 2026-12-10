@@ -1,0 +1,6 @@
+struct R { a: i64 }
+enum E { R { a: i64 }, S }
+fn fv(e: E) -> bool { return e is R { a: 5 } }
+fn main() -> void {
+  assert(fv(E.R { a: 5 }))
+}

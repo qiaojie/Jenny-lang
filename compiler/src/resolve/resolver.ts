@@ -12,12 +12,13 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
+import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey, STD_PKG_ID, stdMemIntrinsicName } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
+import { expandAliasWithMap, resolveImplTargetType } from "../sema/type_subst.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
@@ -131,7 +132,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const prelude: Scope = { names: new Map() };
   for (const t of PRELUDE_TYPES) prelude.names.set(t, "type");
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
-  for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
+  if (file.pkgId === STD_PKG_ID) {
+    for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
+  }
   const moduleScope: Scope = { names: new Map() };
   /** 模块级声明与成员导入（名字 → 种类、导入来源、是否来自配对蓝图）：同层重名判定用，单文件与配对共用同一规则 */
   const modDecls = new Map<string, { readonly kind: NameKind; readonly origin: string | undefined; readonly fromBlueprint: boolean }>();
@@ -202,29 +205,6 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (s === undefined) { s = new Set(); assocConstByKey.set(ownerKey, s); }
     s.add(member);
   };
-  const collectAssocConsts = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
-    const canSeeConst = (vis: string | null): boolean =>
-      isLocal || scope?.sharedPackage === true || vis === "pub" || (vis === "pub(pkg)" && (f.pkgId ?? "") === (file.pkgId ?? ""));
-    for (const d of f.items) {
-      if (d.kind === "StructDecl") {
-        const ownerKey = declKeyOf(modKey, d.name);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
-        }
-      } else if (
-        d.kind === "ImplDecl" &&
-        d.forType === null &&
-        d.typeParams.length === 0 &&
-        d.target.path.length === 1 &&
-        d.target.segArgs.every((sa) => sa.length === 0)
-      ) {
-        const ownerKey = d.target.declKey ?? declKeyOf(modKey, d.target.path[0]!);
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
-        }
-      }
-    }
-  };
   const staticMembers = new Map<string, DeclRef["member"]>();
   for (const f of [...blueprints, file]) {
     const modKey = moduleKeyIn(f, thisModKey);
@@ -233,10 +213,6 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       if (d.kind === "StaticDecl" && !staticMembers.has(d.name)) staticMembers.set(d.name, { name: d.name, kind: "static", modKey, decl: d });
       if (d.kind === "ConstDecl") constNames.add(d.name);
     }
-    collectAssocConsts(f, modKey, true);
-  }
-  for (const f of loaded) {
-    collectAssocConsts(f, moduleKeyOf(f), false);
   }
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
@@ -261,6 +237,71 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       for (const msg of r.problems) diag(E0347, msg, "检查导入路径和成员名；成员须是 pub 声明", d.span);
     }
   }
+  // D396 / FC-20：在 typeKeys 就绪后构造适配 TypeAliasDecl 映射，经唯一入口 resolveImplTargetType / expandAliasWithMap 展开别名关联常量键
+  const keyForResolverTypeName = (tn: TypeName, modKey: string, isLocal: boolean): TypeName => {
+    if (tn.declKey !== undefined) return tn;
+    let dk: string | undefined;
+    if (tn.path.length === 1) {
+      dk = isLocal ? (typeKeys.get(tn.path[0]!) ?? declKeyOf(modKey, tn.path[0]!)) : declKeyOf(modKey, tn.path[0]!);
+    } else if (isLocal && !paths.ambiguous(tn.path)) {
+      const pr = paths.resolve(tn.path);
+      if (pr.kind === "member" && pr.member.kind === "type" && pr.rest.length === 0) {
+        dk = paths.keyOfMember(pr.member);
+      }
+    }
+    if (dk === undefined) return tn;
+    return { ...tn, declKey: dk, declSegs: tn.path.length };
+  };
+  const resolverAliases = new Map<string, TypeAliasDecl>();
+  const registerResolverAliases = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
+    for (const d of f.items) {
+      if (d.kind !== "TypeAliasDecl" || d.targets.length !== 1) continue;
+      const t0 = d.targets[0]!;
+      const adaptedTarget: TypeExpr = t0.kind === "TypeName" ? keyForResolverTypeName(t0, modKey, isLocal) : t0;
+      const adapted: TypeAliasDecl = adaptedTarget === t0 ? d : { ...d, targets: [adaptedTarget] };
+      const dk = declKeyOf(modKey, d.name);
+      resolverAliases.set(dk, adapted);
+    }
+  };
+  for (const f of [...blueprints, file]) registerResolverAliases(f, moduleKeyIn(f, thisModKey), true);
+  for (const f of loaded) registerResolverAliases(f, moduleKeyOf(f), false);
+  const expandResolverOwnerKey = (ownerKey: string, span: SourceSpan): string => {
+    if (resolverAliases.size === 0) return ownerKey;
+    const probe: TypeName = { kind: "TypeName", path: [ownerKey], segArgs: [[]], declKey: ownerKey, declSegs: 1, span };
+    const exp = expandAliasWithMap(probe, resolverAliases, new Set(), keyOf);
+    return exp.kind === "TypeName" && exp.declKey !== undefined ? exp.declKey : ownerKey;
+  };
+  const collectAssocConsts = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
+    const canSeeConst = (vis: string | null): boolean =>
+      isLocal || scope?.sharedPackage === true || vis === "pub" || (vis === "pub(pkg)" && (f.pkgId ?? "") === (file.pkgId ?? ""));
+    for (const d of f.items) {
+      if (d.kind === "StructDecl") {
+        const ownerKey = declKeyOf(modKey, d.name);
+        for (const m of d.members) {
+          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+        }
+      } else if (
+        d.kind === "ImplDecl" &&
+        d.forType === null &&
+        d.typeParams.length === 0 &&
+        d.target.segArgs.every((sa) => sa.length === 0)
+      ) {
+        const keyedTarget = keyForResolverTypeName(d.target, modKey, isLocal);
+        const expanded = resolveImplTargetType({ target: keyedTarget, forType: null }, resolverAliases, keyOf);
+        const ownerKey =
+          expanded.kind === "TypeName"
+            ? (expanded.declKey ?? (expanded.path.length === 1 ? declKeyOf(modKey, expanded.path[0]!) : null))
+            : null;
+        if (ownerKey !== null) {
+          for (const m of d.members) {
+            if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+          }
+        }
+      }
+    }
+  };
+  for (const f of [...blueprints, file]) collectAssocConsts(f, moduleKeyIn(f, thisModKey), true);
+  for (const f of loaded) collectAssocConsts(f, moduleKeyOf(f), false);
   const memberKindOf = (d: ImportDecl, n: string): NameKind => {
     const k = importKinds.get(d)?.get(n);
     return k === undefined ? "external" : k === "type" ? "type" : k === "module" ? "module" : "value-decl";
@@ -306,7 +347,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     if (a.path.length === 2 && hit.kind === "type" && (hit.owner === prelude || hit.owner === moduleScope)) {
       const member = a.path[1]!;
-      const ownerKey = typeKeys.get(head);
+      const rawOwnerKey = typeKeys.get(head);
+      const ownerKey = rawOwnerKey !== undefined ? expandResolverOwnerKey(rawOwnerKey, a.span) : undefined;
       if (BUILTIN_CONST_MAP[`${head}.${member}`] !== undefined || (ownerKey !== undefined && assocConstByKey.get(ownerKey)?.has(member))) {
         return { kind: "FieldExpr", target: { kind: "IdentExpr", name: head, span: a.span }, name: member, span: a.span };
       }
@@ -319,7 +361,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         r.kind === "member" &&
         r.member.kind === "type" &&
         r.rest.length === 1 &&
-        (assocConstByKey.get(paths.keyOfMember(r.member))?.has(r.rest[0]!) ?? false);
+        (assocConstByKey.get(expandResolverOwnerKey(paths.keyOfMember(r.member), a.span))?.has(r.rest[0]!) ?? false);
       if (isModConst || isModTypeAssocConst) {
         let cur: Expr = { kind: "IdentExpr", name: a.path[0]!, span: a.span };
         for (let k = 1; k < a.path.length; k++) {
@@ -507,6 +549,16 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     // 管道右侧顶层实参位的 `_` 在去糖时已换成左端值（next/00 §8.1），还留在 Core 里的 `_` 都在非占位位置（台账 D34 ②）
     if (name === "_") {
       diag(E0347, "`_` 只能作管道 `|>` 右侧调用的顶层实参占位，其他位置它不是值", "`_` 要放在 `x |> f(a, _)` 这样的右侧调用实参位；其他位置写具名绑定", span);
+      return;
+    }
+    const stdMem = stdMemIntrinsicName(name);
+    if (stdMem !== null) {
+      diag(
+        E0347,
+        `内部原语 \`${name}\` 仅限官方标准库 \`std\` 内部使用（在当前作用域不可见）`,
+        `请导入标准库公开模块 \`import std.mem\` 并改用 \`mem.${stdMem}(...)\`（或 \`std.mem.${stdMem}(...)\`）。`,
+        span,
+      );
       return;
     }
     diag(E0347, `名字 \`${name}\` 未声明`, FIX_E0347, span);
@@ -906,7 +958,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkType(inner, d.forType);
         for (const m of d.members) {
           if (m.kind === "FnDecl") walkFn(inner, m);
-          else walkLooseTypes(inner, m);
+          else if (m.kind === "ConstDecl") {
+            // D419 / FC-10：impl 关联常量初值与顶层/struct 常量同口径走 walkExpr，写入 DeclKey 与 declRefs
+            walkType(inner, m.type);
+            walkExpr(inner, m.value);
+          } else walkLooseTypes(inner, m);
         }
         return;
       }

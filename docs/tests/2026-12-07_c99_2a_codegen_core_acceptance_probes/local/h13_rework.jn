@@ -1,0 +1,122 @@
+struct W<T: NonView> { pub v: T, pub n: i64 }
+impl<T: NonView> W<T> {
+    pub fn make(own v: T, n: i64) -> W<T> { return W<T> { v: own v, n: n } }
+    fn sz(self) -> i64 { return sizeof<T>().as<i64>() * 100 + self.n }
+}
+impl W<i64> { fn special(self) -> i64 { return self.v + 1000 } }
+impl W<String> { fn special(self) -> i64 { return self.v.len().as<i64>() + 2000 } }
+trait Mk { fn mk() -> Self }
+struct A { pub x: i64 }
+struct B { pub y: String }
+impl Mk for A { fn mk() -> A { return A { x: 7 } } }
+impl Mk for B { fn mk() -> B { return B { y: String.from_str("bee") } } }
+fn build<T: Mk>() -> T { return T.mk() }
+fn p_generic_static_make() -> i64 {
+    val a: W<i8> = W.make(own 3, 5)
+    val b: W<String> = W.make(own String.from_str("xy"), 6)
+    return a.sz() * 10000 + b.sz()
+}
+fn p_disjoint_spec() -> i64 {
+    val a = W<i64> { v: 5, n: 0 }
+    val b = W<String> { v: String.from_str("abc"), n: 0 }
+    return a.special() * 10000 + b.special()
+}
+fn p_trait_static_generic() -> i64 {
+    val a: A = build<A>()
+    val b: B = build<B>()
+    return a.x * 100 + b.y.len().as<i64>()
+}
+fn p_neg_lit_paren() -> i64 {
+    val a: i8 = -(127)
+    val b: i8 = -(-127)
+    return a.as<i64>() * 1000 + b.as<i64>()
+}
+fn p_neg_lit_match() -> i64 {
+    val a: i8 = -128
+    if a == -128 { return 1 }
+    return 2
+}
+fn p_neg_lit_overflow_paren() -> i64 {
+    val a: i8 = -(-128)
+    return a.as<i64>()
+}
+fn p_neg_zero() -> i64 {
+    val z: f64 = -0.0
+    val s: String = z.to_string()
+    val inv: f64 = 1.0 / z
+    return s.len().as<i64>() * 10 + (if inv < 0.0 { 1 } else { 0 })
+}
+fn mk_closure_in_loop() -> i64 {
+    var t: i64 = 0
+    for i in 0..4 {
+        val s: String = i.to_string() + "abc"
+        val f = fn[own s](k: i64) -> i64 { return s.len().as<i64>() + k }
+        if i == 2 { continue }
+        t += f(i)
+    }
+    return t
+}
+fn p_closure_loop() -> i64 { return mk_closure_in_loop() }
+fn early_closure(flag: bool) -> i64 {
+    val s: String = String.from_str("hello")
+    val f = fn[own s](k: i64) -> i64 { return s.len().as<i64>() * k }
+    if flag { return f(10) }
+    return f(1)
+}
+fn p_closure_early() -> i64 { return early_closure(true) * 100 + early_closure(false) }
+fn p_closure_fault() -> i64 {
+    val s: String = String.from_str("hello")
+    val f = fn[own s](k: i64) -> i64 { return s.len().as<i64>() / k }
+    return f(0)
+}
+fn p_closure_vec_capture() -> i64 {
+    var v: Vec<String> = Vec.new()
+    v.push(String.from_str("a"))
+    v.push(String.from_str("bb"))
+    val f = fn[own v]() -> i64 { return v.len().as<i64>() * 10 + v[1].len().as<i64>() }
+    return f()
+}
+fn p_nullable_mix() -> i64 {
+    val xs = [3](String?, bool?, char?) { (null, true, 'a'), (String.from_str("q"), null, null), (null, null, 'z') }
+    var r: i64 = 0
+    for t in xs {
+        r = r * 10
+        if t.p0 is some(s) { r += s.len().as<i64>() }
+        if t.p1 is some(b) { if b { r += 2 } }
+        if t.p2 is some(c) { r += 4 }
+    }
+    return r
+}
+fn p_nullable_hash_mix() -> i64 {
+    val a: String? = null
+    val b: bool? = false
+    val c: char? = null
+    val d: u8? = 3
+    return a.hash().as<i64>() + b.hash().as<i64>() * 3 + c.hash().as<i64>() * 5 + d.hash().as<i64>() * 7
+}
+fn p_cmp_ord() -> i64 {
+    val a: i64 = 3
+    val b: i64 = 9
+    var r: i64 = 0
+    r += match a.cmp(b) {
+        Ordering.Less -> 1
+        Ordering.Equal -> 2
+        Ordering.Greater -> 3
+    }
+    r = r * 10 + match b.cmp(a) {
+        Ordering.Less -> 1
+        Ordering.Equal -> 2
+        Ordering.Greater -> 3
+    }
+    return r
+}
+fn p_two_slices_loop() -> i64 {
+    val s: String = String.from_str("abcdefghij")
+    var t: i64 = 0
+    for i in 0..5 {
+        val a: str = s[i..i + 2]
+        val b: str = s[i..=i + 3]
+        t = t * 10 + a.len().as<i64>() + b.len().as<i64>()
+    }
+    return t
+}

@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261210-std-found-2",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261210-std-found-2a-generics-invariant",
+      "title": "Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）",
+      "handoff_path": "docs/handoff/T-20261210-std-found-2a-generics-invariant.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "title": "Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）",
+      "handoff_path": "docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261210-std-found-2a-generics-invariant"
+      ]
+    }
+  ]
+}

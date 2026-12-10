@@ -1,0 +1,10 @@
+// H27_join_ok_widen 对照：(1, 2) ⊔ (2.5, 3) 全字面量合流宽化 f64 合法
+// expect: -
+// run: test=：pass
+fn ok1(c: bool) -> f64 {
+  return (if c { (1, 2) } else { (2.5, 3) }).p0
+}
+test "t" {
+  assert(ok1(true) == 1.0)
+  assert(ok1(false) == 2.5)
+}

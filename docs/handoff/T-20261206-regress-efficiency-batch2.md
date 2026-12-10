@@ -3,7 +3,7 @@
 - **来自 / 交给：** 用户 2026-12-06 拍板合并方向 A 与方向 B 为一单推进 → `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **分支和起点：** `T-20261206-regress-efficiency-batch2`，起点 `develop` `8ddf1be3`
 - **工作位置：** worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261206-regress-efficiency-batch2`（已补链 `compiler/node_modules`）
-- **结构设计卡：** [`docs/plan/2026-12-06_regress_efficiency_batch2_plan.md`](../plan/2026-12-06_regress_efficiency_batch2_plan.md)
+- **结构设计卡：** [`docs/plan/archive/2026-12-06_regress_efficiency_batch2_plan.md`](../plan/archive/2026-12-06_regress_efficiency_batch2_plan.md)
 - **落地的提案：** 无
 
 ## 要做什么

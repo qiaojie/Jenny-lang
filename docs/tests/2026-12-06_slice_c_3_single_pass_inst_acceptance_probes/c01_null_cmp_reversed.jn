@@ -1,0 +1,4 @@
+// C01：比较位泛型 null 实参在右侧（null == id(null)、5 != id(null)）→ 规范 R03 §3.5 D122 应各报 E0345，不叠报 E0312
+fn id<T>(x: T) -> T { return x }
+fn f1() -> i64 { val b: bool = null == id(null)  return 0 }
+fn f2() -> i64 { val b: bool = 5 != id(null)  return 0 }

@@ -42,7 +42,7 @@ import {
 import { exportBatchCorpus } from "./orchestrator/std_telemetry.ts";
 import { Store, batchDir, loadBatch, validateBatchDir, validateBatchWarnings, writeTimeoutAction } from "./orchestrator/store.ts";
 import { runVerifyClient } from "./orchestrator/verify_rpc.ts";
-import { DEFAULT_TIMEOUT_GRACE_SEC, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
+import { DEFAULT_TIMEOUT_GRACE_SEC, effectiveBlueprintMode, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
 
 export interface CliDeps {
   /** 工作目录（默认 process.cwd()） */
@@ -144,7 +144,13 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     const errs = validateBatchDir(root, id);
     if (errs.length > 0) { out("validate 失败（" + errs.length + " 项）：\n" + errs.map((e) => "  - " + e).join("\n")); return 1; }
     const warns = validateBatchWarnings(root, id);
-    out("validate 通过：" + batchDir(root, id).slice(root.length + 1));
+    const loaded = loadBatch(root, id);
+    let modeSuffix = "";
+    if (loaded.spec?.workflow === "std_factory") {
+      const modes = [...new Set(loaded.spec.tasks.map((t) => effectiveBlueprintMode(loaded.spec!, t)))];
+      modeSuffix = "（workflow=std_factory，blueprint_mode=" + modes.join("/") + "）";
+    }
+    out("validate 通过：" + batchDir(root, id).slice(root.length + 1) + modeSuffix);
     if (warns.length > 0) out("validate 预警（" + warns.length + " 项，不阻塞）：\n" + warns.map((w) => "  [WARN] " + w).join("\n"));
     return 0;
   }
@@ -253,7 +259,7 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
       const st = new Store(root, batchId).load();
       if (st === null) { out("任务 " + taskId + " 尚未运行，不在 BLOCKED_HUMAN / BLUEPRINT_REVIEW，没有待决策的决策单"); return 1; }
       const note = flags.get("--note");
-      const check = applyDecision(st, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, new Date().toISOString());
+      const check = applyDecision(st, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, new Date().toISOString(), loaded.spec);
       if (check.error !== undefined) { out(check.error); return 1; }
     } else if (cmd === "retry") {
       const taskId = pos[0];

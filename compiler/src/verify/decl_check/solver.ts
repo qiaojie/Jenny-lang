@@ -1,7 +1,7 @@
 // ============================================================================
 // decl_check/solver.ts —— 切片 C-1 局部双向约束求解器底座
 //
-// 依据：docs/plan/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1～FC-5、FC-10、FC-12）。
+// 依据：docs/plan/archive/slice_c_inference_engine_design.md v3 §3.1–§3.2、§4（FC-1～FC-5、FC-10、FC-12）。
 // 约束：
 //   - 严格零模块级可变状态（FC-12 / E37）；SolveSession 仅存于单条语句的调用栈上，语句末即销毁；
 //   - 绝不向 Core AST 泄露任何 InferVar / 内部推断构造器（FC-1：assertNoInferVar）；
@@ -9,36 +9,56 @@
 // ============================================================================
 
 import {
+  type Block,
   type CallInst,
   type Coercion,
   type ErrorSpec,
   type Expr,
   type Inst,
+  type Shell,
+  type ShellArm,
   type TypeExpr,
   type TypeName,
   type TypeParam,
   lastTypeArgs,
+  shellOf,
   tyEquals,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { intLitValue } from "../../sema/type_subst.ts";
+import { probeBegin, probeEnd, probing } from "../skip_audit.ts";
 import { E0312, E0313, E0345, E0518, NULL_ARG_FIX } from "./codes.ts";
 import { joinCompatTy, compatCo } from "./compat.ts";
-import { diag, effect, expandTypeAlias, type DeclCheckCtx } from "./context.ts";
+import {
+  diag,
+  effect,
+  errReportedAt,
+  expandTypeAlias,
+  tyNoteKey,
+  type BinInferCacheEntry,
+  type BinInferSummary,
+  type DeclCheckCtx,
+  type IntClassSummary,
+  type IntLitSpec,
+} from "./context.ts";
 import { lenValOf, normalizeTy, showType } from "./ctfe.ts";
 import { type ImplPat, type ImplPatArg, matchPat, patOfType, unifyPat } from "./impl_pat.ts";
-import { literalCompat, literalCompatCo, literalOnly, litRangeCheck, negLitRangeCheck } from "./literals.ts";
+import { literalCompat, literalCompatCo, literalFamily, literalOnly, litRangeCheck, negLitRangeCheck } from "./literals.ts";
 import {
+  BINARY_ARITH_BIT_OPS,
   type CandSet,
   candTypes,
   exactInFloat,
   FLOATS,
   INT_BYTES,
   INT_RANGES,
+  intBytesOf,
+  intRangesOf,
   nameTy,
   OPAQUE,
   scalarOf,
+  STR_NAMES,
   substTypeParams,
   typeHeadName,
 } from "./type_utils.ts";
@@ -62,20 +82,57 @@ export interface GenericParamMeta {
   readonly span: SourceSpan;
 }
 
+/** 不可变 O(1) 拼接树：消除 unifyTwoFreeVars 反复拷贝 dedupVarIds 的 O(N^2) 退化，显式栈展平保持左到右去重序 */
+type VarIdList =
+  | { readonly kind: "empty" }
+  | { readonly kind: "one"; readonly id: VarId }
+  | { readonly kind: "cat"; readonly left: VarIdList; readonly right: VarIdList };
+
+const EMPTY_VAR_LIST: VarIdList = { kind: "empty" };
+const oneVarList = (id: VarId): VarIdList => ({ kind: "one", id });
+const catVarIds = (a: VarIdList, b: VarIdList): VarIdList =>
+  a.kind === "empty" ? b : b.kind === "empty" ? a : { kind: "cat", left: a, right: b };
+
+function varListFromArray(ids: readonly VarId[]): VarIdList {
+  let acc: VarIdList = EMPTY_VAR_LIST;
+  for (let i = 0; i < ids.length; i++) acc = catVarIds(acc, oneVarList(ids[i]!));
+  return acc;
+}
+
+function flattenVarIds(xs: VarIdList): VarId[] {
+  if (xs.kind === "empty") return [];
+  if (xs.kind === "one") return [xs.id];
+  const seen = new Set<VarId>();
+  const out: VarId[] = [];
+  const stack: VarIdList[] = [xs];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur.kind === "one") {
+      if (!seen.has(cur.id)) {
+        seen.add(cur.id);
+        out.push(cur.id);
+      }
+    } else if (cur.kind === "cat") {
+      stack.push(cur.right, cur.left);
+    }
+  }
+  return out;
+}
+
 export type InferVarKind =
   | {
       readonly tag: "int";
       readonly litExpr: Expr;
       readonly negLit?: { readonly negExpr: Expr; readonly digits: string };
-      readonly numVars?: readonly VarId[];
+      readonly numVarList?: VarIdList;
     }
-  | { readonly tag: "float"; readonly litExpr: Expr; readonly numVars?: readonly VarId[] }
-  | { readonly tag: "null"; readonly nullLeaves: readonly Expr[]; readonly nullVars?: readonly VarId[] }
+  | { readonly tag: "float"; readonly litExpr: Expr; readonly numVarList?: VarIdList }
+  | { readonly tag: "null"; readonly firstNullLeaf: Expr; readonly nullVarList?: VarIdList }
   | {
       readonly tag: "opt_int" | "opt_float";
-      readonly nullLeaves: readonly Expr[];
-      readonly numVars: readonly VarId[];
-      readonly nullVars?: readonly VarId[];
+      readonly firstNullLeaf: Expr;
+      readonly numVarList: VarIdList;
+      readonly nullVarList?: VarIdList;
     }
   | {
       readonly tag: "general";
@@ -198,6 +255,7 @@ export interface JoinCtx {
   readonly where: string;
   readonly shellForm?: "if" | "match";
   readonly hasOuterWant?: boolean;
+  readonly mismatchSpan?: SourceSpan;
 }
 
 export interface SolveSession {
@@ -212,6 +270,8 @@ export interface SolveSession {
   readonly pendingInsts: { readonly expr: Expr; readonly inst: Inst }[];
   /** 叶子级待写入的转换链（如 NullLift、LitWiden、NumWiden） */
   readonly pendingCoerces: { readonly expr: Expr; readonly coerce: readonly Coercion[] }[];
+  /** 是否在探阶段消费过 BinInferSummary 压缩摘要（FC-R4A-1：置真后严禁逃逸出 withProbe 或进入 commitSession） */
+  summaryUsed: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -251,20 +311,21 @@ export function createSolveSession(dc: DeclCheckCtx): SolveSession {
     done: [],
     pendingInsts: [],
     pendingCoerces: [],
+    summaryUsed: false,
   };
 }
 
 function allocVar(s: SolveSession, kind: InferVarKind): VarId {
   const id = s.vars.length;
   let fullKind: InferVarKind = kind;
-  if (kind.tag === "null" && kind.nullVars === undefined) {
-    fullKind = { tag: "null", nullLeaves: kind.nullLeaves, nullVars: [id] };
-  } else if (kind.tag === "int" && kind.numVars === undefined) {
+  if (kind.tag === "null" && kind.nullVarList === undefined) {
+    fullKind = { tag: "null", firstNullLeaf: kind.firstNullLeaf, nullVarList: oneVarList(id) };
+  } else if (kind.tag === "int" && kind.numVarList === undefined) {
     fullKind = kind.negLit !== undefined
-      ? { tag: "int", litExpr: kind.litExpr, negLit: kind.negLit, numVars: [id] }
-      : { tag: "int", litExpr: kind.litExpr, numVars: [id] };
-  } else if (kind.tag === "float" && kind.numVars === undefined) {
-    fullKind = { tag: "float", litExpr: kind.litExpr, numVars: [id] };
+      ? { tag: "int", litExpr: kind.litExpr, negLit: kind.negLit, numVarList: oneVarList(id) }
+      : { tag: "int", litExpr: kind.litExpr, numVarList: oneVarList(id) };
+  } else if (kind.tag === "float" && kind.numVarList === undefined) {
+    fullKind = { tag: "float", litExpr: kind.litExpr, numVarList: oneVarList(id) };
   }
   s.vars.push({ id, state: { tag: "free", kind: fullKind }, errored: false, initialKind: fullKind, litChecked: false });
   return id;
@@ -285,7 +346,7 @@ export function freshFloatVar(s: SolveSession, litExpr: Expr): VarId {
 }
 
 export function freshNullVar(s: SolveSession, nullExpr: Expr): VarId {
-  return allocVar(s, { tag: "null", nullLeaves: [nullExpr] });
+  return allocVar(s, { tag: "null", firstNullLeaf: nullExpr });
 }
 
 export function freshGeneralVar(
@@ -381,28 +442,24 @@ function occursIn(s: SolveSession, varRoot: VarId, t: InferTy): boolean {
   return false;
 }
 
-function nullVarsOf(s: SolveSession, rootId: VarId, kind: InferVarKind): readonly VarId[] {
-  if (kind.tag === "null") return kind.nullVars ?? [rootId];
-  if (kind.tag === "opt_int" || kind.tag === "opt_float") return kind.nullVars ?? [];
-  return [];
+function nullVarListOf(rootId: VarId, kind: InferVarKind): VarIdList {
+  if (kind.tag === "null") return kind.nullVarList ?? oneVarList(rootId);
+  if (kind.tag === "opt_int" || kind.tag === "opt_float") return kind.nullVarList ?? EMPTY_VAR_LIST;
+  return EMPTY_VAR_LIST;
+}
+
+function numVarListOf(rootId: VarId, kind: InferVarKind): VarIdList {
+  if (kind.tag === "int" || kind.tag === "float") return kind.numVarList ?? oneVarList(rootId);
+  if (kind.tag === "opt_int" || kind.tag === "opt_float") return kind.numVarList;
+  return EMPTY_VAR_LIST;
+}
+
+function nullVarsOf(_s: SolveSession, rootId: VarId, kind: InferVarKind): readonly VarId[] {
+  return flattenVarIds(nullVarListOf(rootId, kind));
 }
 
 function numVarsOf(rootId: VarId, kind: InferVarKind): readonly VarId[] {
-  if (kind.tag === "int" || kind.tag === "float") return kind.numVars ?? [rootId];
-  if (kind.tag === "opt_int" || kind.tag === "opt_float") return kind.numVars;
-  return [];
-}
-
-function dedupVarIds(xs: readonly VarId[]): VarId[] {
-  const seen = new Set<VarId>();
-  const out: VarId[] = [];
-  for (const v of xs) {
-    if (!seen.has(v)) {
-      seen.add(v);
-      out.push(v);
-    }
-  }
-  return out;
+  return flattenVarIds(numVarListOf(rootId, kind));
 }
 
 function markErrored(s: SolveSession, ids: readonly VarId[]): void {
@@ -417,7 +474,7 @@ function litExprOfVar(s: SolveSession, id: VarId): Expr | null {
   const ik = s.vars[id]!.initialKind;
   if (ik.tag === "int") return ik.negLit !== undefined ? ik.negLit.negExpr : ik.litExpr;
   if (ik.tag === "float") return ik.litExpr;
-  if (ik.tag === "null") return ik.nullLeaves[0] ?? null;
+  if (ik.tag === "null") return ik.firstNullLeaf;
   if (ik.tag === "general") return ik.expr;
   return null;
 }
@@ -555,7 +612,7 @@ function checkTypeSetLit(
       const v0 = raw !== null ? intLitValue(raw) : null;
       if (v0 !== null) {
         const v = ik.negLit !== undefined ? -v0 : v0;
-        const [lo, hi] = INT_RANGES[sn]!;
+        const [lo, hi] = intRangesOf(sn, s.dc.in.idx.typeQueryContext.targetPtrBytes ?? 8)!;
         if (v < lo || v > hi) {
           diag(s.dc, E0313, `整数字面量 \`${litTextOfVar(s, litVar)}\` 超出 \`${sn}\` 范围${via}`, spanOfVar(s, litVar, span));
           ok = false;
@@ -660,7 +717,7 @@ function bindNumericVarToFixed(
         runLiteralCheck(s, numVarId, inner);
         return true;
       }
-      diag(dc, E0345, `${ctx.where}：浮点字面量不能进入 \`${showType(dc, outerOpt ?? inner)}\` 位置`, spanOfVar(s, numVarId, ctx.span));
+      diag(dc, E0345, `${ctx.where}：浮点字面量不能进入 \`${showType(dc, outerOpt ?? inner)}\` 位置`, ctx.mismatchSpan ?? spanOfVar(s, numVarId, ctx.span));
       node.litChecked = true;
       markErrored(s, [numVarId]);
       return false;
@@ -691,7 +748,7 @@ function bindNumericVarToFixed(
       runLiteralCheck(s, numVarId, inner);
       return true;
     }
-    diag(dc, E0345, `${ctx.where}：整数字面量不能进入 \`${showType(dc, outerOpt ?? inner)}\` 位置`, spanOfVar(s, numVarId, ctx.span));
+    diag(dc, E0345, `${ctx.where}：整数字面量不能进入 \`${showType(dc, outerOpt ?? inner)}\` 位置`, ctx.mismatchSpan ?? spanOfVar(s, numVarId, ctx.span));
     node.litChecked = true;
     markErrored(s, [numVarId]);
     return false;
@@ -816,45 +873,45 @@ function unifyTwoFreeVars(s: SolveSession, rA: VarId, rB: VarId, ctx: JoinCtx): 
     return inferVar(rA);
   }
 
-  // 2) int ⊔ int → 合并全部数值叶子的 ?int 等价类（保证顺序无关的逐叶子记账）
+  // 2) int ⊔ int → O(1) 拼接全部数值叶子的 ?int 等价类（保证顺序无关的逐叶子记账）
   if (kA.tag === "int" && kB.tag === "int") {
     const merged = allocVar(s, {
       tag: "int",
       litExpr: kA.litExpr,
-      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+      numVarList: catVarIds(numVarListOf(rA, kA), numVarListOf(rB, kB)),
     });
     s.vars[rA]!.state = { tag: "link", target: merged };
     s.vars[rB]!.state = { tag: "link", target: merged };
     return inferVar(merged);
   }
-  // 3) int ⊔ float → 合并全部数值叶子的 ?float 等价类（整数无损进浮点）
+  // 3) int ⊔ float → O(1) 拼接全部数值叶子的 ?float 等价类（整数无损进浮点）
   if (kA.tag === "int" && kB.tag === "float") {
     const merged = allocVar(s, {
       tag: "float",
       litExpr: kB.litExpr,
-      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+      numVarList: catVarIds(numVarListOf(rA, kA), numVarListOf(rB, kB)),
     });
     s.vars[rA]!.state = { tag: "link", target: merged };
     s.vars[rB]!.state = { tag: "link", target: merged };
     return inferVar(merged);
   }
-  // 4) float ⊔ float → 合并全部数值叶子的 ?float 等价类
+  // 4) float ⊔ float → O(1) 拼接全部数值叶子的 ?float 等价类
   if (kA.tag === "float" && kB.tag === "float") {
     const merged = allocVar(s, {
       tag: "float",
       litExpr: kA.litExpr,
-      numVars: dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]),
+      numVarList: catVarIds(numVarListOf(rA, kA), numVarListOf(rB, kB)),
     });
     s.vars[rA]!.state = { tag: "link", target: merged };
     s.vars[rB]!.state = { tag: "link", target: merged };
     return inferVar(merged);
   }
-  // 5) null ⊔ null → 合并 nullLeaves 与 nullVars 的新 ?null
+  // 5) null ⊔ null → O(1) 拼接 nullVarList 的新 ?null
   if (kA.tag === "null" && kB.tag === "null") {
     const merged = allocVar(s, {
       tag: "null",
-      nullLeaves: [...kA.nullLeaves, ...kB.nullLeaves],
-      nullVars: dedupVarIds([...nullVarsOf(s, rA, kA), ...nullVarsOf(s, rB, kB)]),
+      firstNullLeaf: kA.firstNullLeaf,
+      nullVarList: catVarIds(nullVarListOf(rA, kA), nullVarListOf(rB, kB)),
     });
     s.vars[rA]!.state = { tag: "link", target: merged };
     s.vars[rB]!.state = { tag: "link", target: merged };
@@ -862,16 +919,15 @@ function unifyTwoFreeVars(s: SolveSession, rA: VarId, rB: VarId, ctx: JoinCtx): 
   }
   // 6) 任何 (int|float|null|opt_int|opt_float) 跨族含 null 组合 → ?opt_int 或 ?opt_float（无自然型！）
   const hasFloat = kA.tag === "float" || kB.tag === "float" || kA.tag === "opt_float" || kB.tag === "opt_float";
-  const allNullLeaves: Expr[] = [];
-  if (kA.tag === "null" || kA.tag === "opt_int" || kA.tag === "opt_float") allNullLeaves.push(...kA.nullLeaves);
-  if (kB.tag === "null" || kB.tag === "opt_int" || kB.tag === "opt_float") allNullLeaves.push(...kB.nullLeaves);
-  const allNullVars = dedupVarIds([...nullVarsOf(s, rA, kA), ...nullVarsOf(s, rB, kB)]);
-  const allNumVars = dedupVarIds([...numVarsOf(rA, kA), ...numVarsOf(rB, kB)]);
+  const firstNullLeaf =
+    kA.tag === "null" || kA.tag === "opt_int" || kA.tag === "opt_float"
+      ? kA.firstNullLeaf
+      : (kB as Extract<InferVarKind, { tag: "null" | "opt_int" | "opt_float" }>).firstNullLeaf;
   const merged = allocVar(s, {
     tag: hasFloat ? "opt_float" : "opt_int",
-    nullLeaves: allNullLeaves,
-    nullVars: allNullVars,
-    numVars: allNumVars,
+    firstNullLeaf,
+    nullVarList: catVarIds(nullVarListOf(rA, kA), nullVarListOf(rB, kB)),
+    numVarList: catVarIds(numVarListOf(rA, kA), numVarListOf(rB, kB)),
   });
   s.vars[rA]!.state = { tag: "link", target: merged };
   s.vars[rB]!.state = { tag: "link", target: merged };
@@ -936,8 +992,8 @@ function unifyFreeWithOther(s: SolveSession, r: VarId, other: InferTy, ctx: Join
       const innerNumVar = allocVar(
         s,
         hasFloat
-          ? { tag: "float", litExpr: seedLit, numVars: mVars }
-          : { tag: "int", litExpr: seedLit, numVars: mVars },
+          ? { tag: "float", litExpr: seedLit, numVarList: varListFromArray(mVars) }
+          : { tag: "int", litExpr: seedLit, numVarList: varListFromArray(mVars) },
       );
       const innerJ = unifyJoin(s, inferVar(innerNumVar), other.inner, ctx);
       if (innerJ === null) {
@@ -1324,7 +1380,7 @@ function stepInstCall(
           if (cand.retPat === null) return false;
           const tpSet = new Set(cand.typeParams.map((tp) => tp.name));
           const rPat = patOfType(cand.retPat, tpSet, dc.in.idx.typeAliases);
-          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases);
+          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
         });
         if (hits.length === 1) matched = hits;
       }
@@ -1484,7 +1540,7 @@ function stepInstCall(
     unifyJoin(s, inferVar(spec.retVar), exp, { span: spec.span, where: spec.label });
   }
 
-  const callInst: CallInst = {
+  const ci: CallInst = {
     recvTy: null,
     implArgs: [],
     dictArgs: resolvedArgs,
@@ -1494,7 +1550,7 @@ function stepInstCall(
   s.pendingInsts.push({
     expr: call,
     inst: {
-      call: callInst,
+      call: ci,
       ...(spec.paramModes !== undefined ? { callParamModes: spec.paramModes } : {}),
     },
   });
@@ -1647,14 +1703,16 @@ function defaultNaturalVarsIn(s: SolveSession, t: InferTy): boolean {
   return changed;
 }
 
-/** Phase 2a：单轮约束定点消解（返回是否有约束或变量推进） */
-function runPhase2a(s: SolveSession): void {
-  const MAX_ROUNDS = Math.max(8, s.constraints.length * 4 + 8);
+/** Phase 2a：单轮约束定点消解（支持从 startIdx 起局部定点，避免重扫已消解前缀） */
+function runPhase2aRange(s: SolveSession, startIdx: number): void {
+  const len = s.constraints.length;
+  if (startIdx >= len) return;
+  const MAX_ROUNDS = Math.max(8, (len - startIdx) * 4 + 8);
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let progressed = false;
     const beforeSolved = countSolvedVars(s);
 
-    for (let i = 0; i < s.constraints.length; i++) {
+    for (let i = startIdx; i < s.constraints.length; i++) {
       if (s.done[i]) continue;
       const c = s.constraints[i]!;
       if (c.kind === "Equal") {
@@ -1726,7 +1784,7 @@ function runPhase2a(s: SolveSession): void {
           applyCompat(s, resConcrete, c.right, c.rightExpr, "?? 右侧");
           s.done[i] = true;
           progressed = true;
-        } else if (literalOnly(c.leftExpr) && isNullishFreeVar(s, c.left) !== null) {
+        } else if (literalOnly(c.leftExpr, s.dc) && isNullishFreeVar(s, c.left) !== null) {
           // 规则 P.2（r10）：left 为纯字面量 null → res 复用 right（等 res 定型后再回推 T? 给 left）
           const rRight = resolveTy(s, c.right);
           if (resT.kind === "InferVar" && (rRight.kind !== "InferVar" || findRoot(s, resT.id) !== findRoot(s, rRight.id))) {
@@ -1744,11 +1802,12 @@ function runPhase2a(s: SolveSession): void {
           }
         }
       } else if (c.kind === "Shift") {
+        // 设计卡 §3.1.4：数值期望（含整型与浮点标量）下推至 lhs；若为浮点标量，使 lhs 定型为 f64/f32 由 check.ts 按规范 03 §1.2 第三类报 E0339
         if (c.optWant !== null) {
           const w = expandIfConcrete(s.dc, resolveTy(s, c.optWant));
           if (!isInferWrapper(w)) {
             const sn = scalarOf(w);
-            if (sn !== null && sn in INT_RANGES) {
+            if (sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) {
               applyCompat(s, w, c.lhs, { kind: "IdentExpr", name: "lhs", span: c.span } as Expr, "移位运算");
             }
           }
@@ -1768,13 +1827,17 @@ function runPhase2a(s: SolveSession): void {
                 const v0 = raw !== null ? intLitValue(raw) : null;
                 if (v0 !== null) {
                   const v = ik.negLit !== undefined ? -v0 : v0;
-                  const bits = BigInt((INT_BYTES[sn] ?? 8) * 8);
+                  const bits = BigInt((intBytesOf(sn, s.dc.in.idx.typeQueryContext.targetPtrBytes ?? 8) ?? 8) * 8);
                   if (v < 0n || v >= bits) {
                     diag(s.dc, E0313, `移位量 \`${v}\` 超出 \`${sn}\` 位宽范围 [0, ${bits - 1n}]`, spanOfVar(s, rVar, c.span));
                   }
                 }
               }
             }
+            s.done[i] = true;
+            progressed = true;
+          } else if (sn !== null && FLOATS.has(sn)) {
+            unifyJoin(s, inferVar(c.res), lT, { span: c.span, where: "移位运算" });
             s.done[i] = true;
             progressed = true;
           }
@@ -1807,6 +1870,10 @@ function runPhase2a(s: SolveSession): void {
   }
 }
 
+function runPhase2a(s: SolveSession): void {
+  runPhase2aRange(s, 0);
+}
+
 function countSolvedVars(s: SolveSession): number {
   let n = 0;
   for (const v of s.vars) if (v.state.tag === "solved") n += 1;
@@ -1815,6 +1882,9 @@ function countSolvedVars(s: SolveSession): number {
 
 /** 完整两阶段求解：Phase 2a 定点 → Phase 2b 整侧 hasNaturalType 门控兜底 → Phase 2c 失败关闭与校验 */
 export function solveSession(s: SolveSession): void {
+  if (s.summaryUsed && !probing()) {
+    throw new Error("内部错误（FC-R4A-1）：使用 BinInferSummary 压缩摘要的 SolveSession 严禁逃逸出 withProbe 进入 solveSession");
+  }
   // Phase 2a：硬类型与结构约束定点求解
   runPhase2a(s);
 
@@ -1877,7 +1947,7 @@ export function solveSession(s: SolveSession): void {
       const nVars = nullVarsOf(s, v.id, k);
       for (const nv of nVars) {
         if (!s.vars[nv]!.errored) {
-          diag(s.dc, E0312, "null 字面量没有任何类型约束，无法确定类型", spanOfVar(s, nv, k.nullLeaves[0]?.span ?? { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 }));
+          diag(s.dc, E0312, "null 字面量没有任何类型约束，无法确定类型", spanOfVar(s, nv, k.firstNullLeaf.span));
           s.vars[nv]!.errored = true;
         }
       }
@@ -1979,14 +2049,33 @@ export function zonk(s: SolveSession, t: InferTy): TypeExpr {
   return normalizeTy(s.dc, res) ?? res;
 }
 
+/** 合并同一叶子上的转换链（保持内→外顺序，去重重复尾随 NullLift） */
+function combineCoerces(
+  base: readonly Coercion[] | undefined,
+  extra: readonly Coercion[] | undefined,
+): readonly Coercion[] | undefined {
+  if (base === undefined || base.length === 0) return extra !== undefined && extra.length > 0 ? extra : undefined;
+  if (extra === undefined || extra.length === 0) return base;
+  const out: Coercion[] = [...base];
+  for (const c of extra) {
+    if (c.kind === "NullLift" && out.some((x) => x.kind === "NullLift")) continue;
+    out.push(c);
+  }
+  return out;
+}
+
 /**
  * 一次性提交本语句全部注解到 Core AST（经唯一效应出口 effect()，满足 FC-1 / FC-2 / FC-12）：
  * - 对每个 slot 解析最终 TypeExpr（若节点源变量带 leafTy 如数值进可空位，优先取其精确叶子类型）；
  * - 写入前执行 assertNoInferVar（FC-1）与同节点非空类型冲突检查（FC-2）；
+ * - 合并 slot.coerce / extraCoerce 与 pendingCoerces 为每节点单次写入，杜绝二次覆写（C-2 确认项 3）；
  * - 所有写入受 effect() 包装，探阶段 probeBegin() 期间零副作用（FC-12）。
  */
 export function commitSession(s: SolveSession): void {
-  const resolvedSlots: { readonly expr: Expr; readonly ty: TypeExpr; readonly coerce?: readonly Coercion[]; readonly inst?: Inst }[] = [];
+  if (s.summaryUsed && !probing()) {
+    throw new Error("内部错误（FC-R4A-1）：使用 BinInferSummary 压缩摘要的 SolveSession 严禁逃逸出 withProbe 或执行提交");
+  }
+  const resolvedSlots: { readonly expr: Expr; readonly ty: TypeExpr; coerce?: readonly Coercion[]; inst?: Inst }[] = [];
 
   for (const slot of s.slots) {
     let rawTy: TypeExpr | null = null;
@@ -2012,18 +2101,46 @@ export function commitSession(s: SolveSession): void {
     if (rawTy === null) continue;
     const norm = normalizeTy(s.dc, rawTy) ?? rawTy;
     assertNoInferVar(norm);
-    const mergedCoerce = slot.coerce !== undefined ? slot.coerce : extraCoerce;
+    const mergedCoerce = combineCoerces(slot.coerce, extraCoerce);
     if (mergedCoerce !== undefined) assertNoInferVar(mergedCoerce);
     if (slot.inst !== undefined) assertNoInferVar(slot.inst);
-    resolvedSlots.push({
-      expr: slot.expr,
-      ty: norm,
-      ...(mergedCoerce !== undefined ? { coerce: mergedCoerce } : {}),
-      ...(slot.inst !== undefined ? { inst: slot.inst } : {}),
-    });
+    const existing = resolvedSlots.find((r) => r.expr === slot.expr);
+    if (existing !== undefined) {
+      if (!tyEquals(existing.ty, norm)) {
+        throw new Error(
+          `内部错误（FC-2）：节点 ${slot.expr.kind} 在 ${slot.expr.span.file}:${slot.expr.span.startLine}:${slot.expr.span.startCol} 发生重复提交冲突（${showType(s.dc, existing.ty)} vs ${showType(s.dc, norm)}）`,
+        );
+      }
+      existing.coerce = combineCoerces(existing.coerce, mergedCoerce);
+      if (slot.inst !== undefined) existing.inst = { ...(existing.inst ?? {}), ...slot.inst };
+    } else {
+      resolvedSlots.push({
+        expr: slot.expr,
+        ty: norm,
+        ...(mergedCoerce !== undefined ? { coerce: mergedCoerce } : {}),
+        ...(slot.inst !== undefined ? { inst: slot.inst } : {}),
+      });
+    }
   }
 
-  for (const c of s.pendingCoerces) assertNoInferVar(c.coerce);
+  // 合并 pendingCoerces 到对应节点（若节点在 resolvedSlots 中则并入单次写入；否则合并到 standaloneCoerces 单次写入）
+  const standaloneCoerces: { readonly expr: Expr; coerce: readonly Coercion[] }[] = [];
+  for (const c of s.pendingCoerces) {
+    assertNoInferVar(c.coerce);
+    if (c.coerce.length === 0) continue;
+    const slotItem = resolvedSlots.find((r) => r.expr === c.expr);
+    if (slotItem !== undefined) {
+      // 内层叶子级转换（如 ToDyn）在前，外层可空提升（如 InferNullable 补挂的 NullLift）在后
+      slotItem.coerce = combineCoerces(c.coerce, slotItem.coerce);
+      continue;
+    }
+    const prev = standaloneCoerces.find((x) => x.expr === c.expr);
+    if (prev !== undefined) {
+      prev.coerce = combineCoerces(prev.coerce, c.coerce) ?? prev.coerce;
+    } else {
+      standaloneCoerces.push({ expr: c.expr, coerce: c.coerce });
+    }
+  }
   for (const p of s.pendingInsts) assertNoInferVar(p.inst);
 
   effect(() => {
@@ -2042,7 +2159,7 @@ export function commitSession(s: SolveSession): void {
         (item.expr as { inst?: Inst }).inst = { ...(item.expr.inst ?? {}), ...item.inst };
       }
     }
-    for (const c of s.pendingCoerces) {
+    for (const c of standaloneCoerces) {
       if (c.coerce.length > 0) {
         (c.expr as { coerce?: readonly Coercion[] }).coerce = c.coerce;
       }
@@ -2052,6 +2169,10 @@ export function commitSession(s: SolveSession): void {
     }
   });
 }
+
+// ---------------------------------------------------------------------------
+// 切片 C-2：统一 ShellContext、表达式收集与只读/生产求解入口
+// ---------------------------------------------------------------------------
 
 function isSlotErrored(s: SolveSession, t: InferTy): boolean {
   const r = resolveTy(s, t);
@@ -2065,6 +2186,1627 @@ function isSlotErrored(s: SolveSession, t: InferTy): boolean {
   if (r.kind === "InferResult") return isSlotErrored(s, r.ok);
   if (r.kind === "InferNominal") return r.args.some((x) => isSlotErrored(s, x));
   return false;
+}
+
+/** 设计卡 §3.3：控制流四壳统一三态上下文（取代分散的 where/discarded/unified 标志） */
+export type ShellContext =
+  | { readonly kind: "expected"; readonly want: TypeExpr; readonly where?: string }
+  | { readonly kind: "value"; readonly where?: string }
+  | { readonly kind: "discard" };
+
+/** 供 solver.ts 在保持 decl_check 无环分层的前提下委托非 C-2 叶子与壳臂作用域查询 */
+export interface SolverExprHooks {
+  readonly synthLeaf: (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>) => TypeExpr | null;
+  readonly shellArmEnv: (dc: DeclCheckCtx, arm: ShellArm, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan) => ReadonlyMap<string, TypeExpr>;
+  readonly blockDiverges: (dc: DeclCheckCtx, block: Block, env: ReadonlyMap<string, TypeExpr>) => boolean;
+  readonly isNeverTy: (t: TypeExpr | null | undefined) => boolean;
+  readonly builtinLacksOp: (t: TypeExpr, op: string) => boolean;
+  readonly wrapCastChecked: (toType: TypeExpr, span: SourceSpan) => TypeExpr | null;
+}
+
+export interface SolveExprOpts {
+  readonly hint?: TypeExpr | null;
+  readonly peer?: Expr | null;
+  readonly allowFallback: boolean;
+  readonly depth?: number;
+}
+
+/** 探阶段批量实参/字段 InferTy 收集包（C-2 确认项 2：过渡至 C-3 单趟实例化） */
+export interface ProbeInferPack {
+  readonly session: SolveSession;
+  readonly tys: readonly (InferTy | null)[];
+}
+
+function withProbe<T>(dc: DeclCheckCtx, fn: () => T): T {
+  const wasProbing = probing();
+  const ownSpineMemo = dc.state.probeSpineMemo === null;
+  if (ownSpineMemo) dc.state.probeSpineMemo = new Map();
+  if (!wasProbing) probeBegin();
+  try {
+    return fn();
+  } finally {
+    if (!wasProbing) probeEnd();
+    if (ownSpineMemo) dc.state.probeSpineMemo = null;
+  }
+}
+
+function summarizeIntVarIds(s: SolveSession, ids: readonly VarId[]): IntClassSummary | null {
+  let hasAny = false;
+  let minVal = 0n;
+  let minSpec: IntLitSpec | null = null;
+  let maxVal = 0n;
+  let maxSpec: IntLitSpec | null = null;
+  let inexactF32Spec: IntLitSpec | null = null;
+  let inexactF64Spec: IntLitSpec | null = null;
+  for (let i = 0; i < ids.length; i++) {
+    const ik = s.vars[ids[i]!]!.initialKind;
+    if (ik.tag !== "int") continue;
+    const raw = ik.negLit !== undefined ? ik.negLit.digits : ik.litExpr.kind === "LiteralExpr" ? ik.litExpr.value : null;
+    const v0 = raw !== null ? intLitValue(raw) : null;
+    if (v0 === null) return null;
+    const v = ik.negLit !== undefined ? -v0 : v0;
+    const spec: IntLitSpec = ik.negLit !== undefined ? { litExpr: ik.litExpr, negLit: ik.negLit } : { litExpr: ik.litExpr };
+    if (!hasAny) {
+      hasAny = true;
+      minVal = v;
+      minSpec = spec;
+      maxVal = v;
+      maxSpec = spec;
+    } else {
+      if (v < minVal) { minVal = v; minSpec = spec; }
+      if (v > maxVal) { maxVal = v; maxSpec = spec; }
+    }
+    if (inexactF32Spec === null && !exactInFloat(v, "f32")) inexactF32Spec = spec;
+    if (inexactF64Spec === null && !exactInFloat(v, "f64")) inexactF64Spec = spec;
+  }
+  if (!hasAny || minSpec === null || maxSpec === null) return null;
+  return { minVal, minSpec, maxVal, maxSpec, inexactF32Spec, inexactF64Spec };
+}
+
+function summarizeFloatInexactInts(
+  s: SolveSession,
+  ids: readonly VarId[],
+): { readonly inexactF32Spec: IntLitSpec | null; readonly inexactF64Spec: IntLitSpec | null } | null {
+  let inexactF32Spec: IntLitSpec | null = null;
+  let inexactF64Spec: IntLitSpec | null = null;
+  for (let i = 0; i < ids.length; i++) {
+    const ik = s.vars[ids[i]!]!.initialKind;
+    if (ik.tag !== "int") continue;
+    const raw = ik.negLit !== undefined ? ik.negLit.digits : ik.litExpr.kind === "LiteralExpr" ? ik.litExpr.value : null;
+    const v0 = raw !== null ? intLitValue(raw) : null;
+    if (v0 === null) return null;
+    const v = ik.negLit !== undefined ? -v0 : v0;
+    const spec: IntLitSpec = ik.negLit !== undefined ? { litExpr: ik.litExpr, negLit: ik.negLit } : { litExpr: ik.litExpr };
+    if (inexactF32Spec === null && !exactInFloat(v, "f32")) inexactF32Spec = spec;
+    if (inexactF64Spec === null && !exactInFloat(v, "f64")) inexactF64Spec = spec;
+  }
+  return { inexactF32Spec, inexactF64Spec };
+}
+
+/** 从探阶段单子树的最终 InferTy 提取封闭 8 态压缩摘要（任一未识别或复合结构失败关闭返回 uncacheable） */
+function summarizeInferTy(s: SolveSession, t: InferTy | null): BinInferSummary {
+  if (t === null) return { tag: "null_res" };
+  if (isSlotErrored(s, t)) return { tag: "errored" };
+  const r = resolveTy(s, t);
+  if (!isInferWrapper(r)) return { tag: "concrete", ty: r };
+  if (r.kind !== "InferVar") return { tag: "uncacheable" };
+  const root = findRoot(s, r.id);
+  const st = s.vars[root]!.state;
+  if (st.tag !== "free") return { tag: "uncacheable" };
+  const k = st.kind;
+  if (k.tag === "int") {
+    const cls = summarizeIntVarIds(s, numVarsOf(root, k));
+    return cls !== null ? { tag: "free_int", cls } : { tag: "uncacheable" };
+  }
+  if (k.tag === "float") {
+    const inx = summarizeFloatInexactInts(s, numVarsOf(root, k));
+    return inx !== null
+      ? { tag: "free_float", repFloatExpr: k.litExpr, inexactF32Spec: inx.inexactF32Spec, inexactF64Spec: inx.inexactF64Spec }
+      : { tag: "uncacheable" };
+  }
+  if (k.tag === "null") {
+    return { tag: "free_null", firstNullLeaf: k.firstNullLeaf };
+  }
+  if (k.tag === "opt_int") {
+    const cls = summarizeIntVarIds(s, numVarsOf(root, k));
+    return cls !== null ? { tag: "free_opt_int", firstNullLeaf: k.firstNullLeaf, cls } : { tag: "uncacheable" };
+  }
+  if (k.tag === "opt_float") {
+    const ids = numVarsOf(root, k);
+    let repFloatExpr: Expr | null = null;
+    for (let i = 0; i < ids.length; i++) {
+      const ik = s.vars[ids[i]!]!.initialKind;
+      if (ik.tag === "float") { repFloatExpr = ik.litExpr; break; }
+    }
+    if (repFloatExpr === null) return { tag: "uncacheable" };
+    const inx = summarizeFloatInexactInts(s, ids);
+    return inx !== null
+      ? { tag: "free_opt_float", firstNullLeaf: k.firstNullLeaf, repFloatExpr, inexactF32Spec: inx.inexactF32Spec, inexactF64Spec: inx.inexactF64Spec }
+      : { tag: "uncacheable" };
+  }
+  return { tag: "uncacheable" };
+}
+
+function materializeIntClass(s: SolveSession, cls: IntClassSummary, span: SourceSpan): InferTy {
+  const specs: IntLitSpec[] = [cls.minSpec];
+  const addUnique = (sp: IntLitSpec | null): void => {
+    if (sp === null) return;
+    if (specs.some((x) => x.litExpr === sp.litExpr && x.negLit?.negExpr === sp.negLit?.negExpr)) return;
+    specs.push(sp);
+  };
+  addUnique(cls.maxSpec);
+  addUnique(cls.inexactF32Spec);
+  addUnique(cls.inexactF64Spec);
+  let acc: InferTy = inferVar(freshIntVar(s, specs[0]!.litExpr, specs[0]!.negLit));
+  for (let i = 1; i < specs.length; i++) {
+    const nxt = inferVar(freshIntVar(s, specs[i]!.litExpr, specs[i]!.negLit));
+    acc = unifyJoin(s, acc, nxt, { span, where: "合流" }) ?? acc;
+  }
+  return acc;
+}
+
+function materializeFloatClass(
+  s: SolveSession,
+  repFloatExpr: Expr,
+  inexactF32Spec: IntLitSpec | null,
+  inexactF64Spec: IntLitSpec | null,
+  span: SourceSpan,
+): InferTy {
+  let acc: InferTy = inferVar(freshFloatVar(s, repFloatExpr));
+  if (inexactF32Spec !== null) {
+    const v = inferVar(freshIntVar(s, inexactF32Spec.litExpr, inexactF32Spec.negLit));
+    acc = unifyJoin(s, acc, v, { span, where: "合流" }) ?? acc;
+  }
+  if (
+    inexactF64Spec !== null &&
+    (inexactF32Spec === null ||
+      inexactF64Spec.litExpr !== inexactF32Spec.litExpr ||
+      inexactF64Spec.negLit?.negExpr !== inexactF32Spec.negLit?.negExpr)
+  ) {
+    const v = inferVar(freshIntVar(s, inexactF64Spec.litExpr, inexactF64Spec.negLit));
+    acc = unifyJoin(s, acc, v, { span, where: "合流" }) ?? acc;
+  }
+  return acc;
+}
+
+/** 将压缩摘要在目标探阶段会话 s 内以 O(1) 物化为等价 InferTy（至多 1–5 个 VarId） */
+function materializeBinSummary(s: SolveSession, summary: BinInferSummary, spanExpr: Expr): InferTy | null {
+  switch (summary.tag) {
+    case "null_res":
+      return null;
+    case "errored": {
+      const v = freshGeneralVar(s, spanExpr, "container_elem");
+      markErrored(s, [v]);
+      return inferVar(v);
+    }
+    case "concrete":
+      return summary.ty;
+    case "free_int":
+      return materializeIntClass(s, summary.cls, spanExpr.span);
+    case "free_float":
+      return materializeFloatClass(s, summary.repFloatExpr, summary.inexactF32Spec, summary.inexactF64Spec, spanExpr.span);
+    case "free_null":
+      return inferVar(freshNullVar(s, summary.firstNullLeaf));
+    case "free_opt_int": {
+      const nv = inferVar(freshNullVar(s, summary.firstNullLeaf));
+      const iv = materializeIntClass(s, summary.cls, spanExpr.span);
+      return unifyJoin(s, nv, iv, { span: spanExpr.span, where: "合流" }) ?? nv;
+    }
+    case "free_opt_float": {
+      const nv = inferVar(freshNullVar(s, summary.firstNullLeaf));
+      const fv = materializeFloatClass(s, summary.repFloatExpr, summary.inexactF32Spec, summary.inexactF64Spec, spanExpr.span);
+      return unifyJoin(s, nv, fv, { span: spanExpr.span, where: "合流" }) ?? nv;
+    }
+    case "uncacheable":
+      return null;
+  }
+}
+
+function lookupBinInfer(
+  binMap: Map<object, BinInferCacheEntry[]>,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  hasOuterWant: boolean,
+  constrainedOnly: boolean,
+  hint: TypeExpr | null,
+): BinInferCacheEntry | null {
+  const entries = binMap.get(e);
+  if (entries === undefined) return null;
+  let computedHintKey: string | null = null;
+  for (let i = 0; i < entries.length; i++) {
+    const ent = entries[i]!;
+    if (ent.env !== env || ent.envSize !== env.size) continue;
+    if (!ent.hintDep) return ent;
+    if (ent.hasOuterWant !== hasOuterWant || ent.constrainedOnly !== constrainedOnly) continue;
+    if (ent.hint === hint) return ent;
+    if (ent.hint === null || hint === null) continue;
+    if (computedHintKey === null) computedHintKey = tyNoteKey(hint);
+    if (ent.hintKey === computedHintKey) return ent;
+  }
+  return null;
+}
+
+function storeBinInfer(
+  binMap: Map<object, BinInferCacheEntry[]>,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  hintDep: boolean,
+  hasOuterWant: boolean,
+  constrainedOnly: boolean,
+  hint: TypeExpr | null,
+  summary: BinInferSummary,
+): void {
+  const hintKey = hintDep && hint !== null ? tyNoteKey(hint) : "";
+  const entry: BinInferCacheEntry = { env, envSize: env.size, hintDep, hasOuterWant, constrainedOnly, hint, hintKey, summary };
+  const entries = binMap.get(e);
+  if (entries === undefined) {
+    binMap.set(e, [entry]);
+    return;
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const old = entries[i]!;
+    if (
+      old.env === env &&
+      old.envSize === env.size &&
+      (!old.hintDep && !hintDep ||
+        (old.hintDep === hintDep &&
+          old.hasOuterWant === hasOuterWant &&
+          old.constrainedOnly === constrainedOnly &&
+          (old.hint === hint || (old.hint !== null && hint !== null && old.hintKey === hintKey))))
+    ) {
+      entries[i] = entry;
+      return;
+    }
+  }
+  if (entries.length < 4) entries.push(entry);
+}
+
+interface CollectOpts {
+  readonly hint?: TypeExpr | null;
+  readonly hasOuterWant?: boolean;
+  readonly depth?: number;
+  readonly constrainedOnly?: boolean;
+  /** 仅限 withProbe 只读会话（solveInferExpr / solveBinaryOperandsInfer / solveRangeEndpointsInfer）开启 */
+  readonly allowSummary?: boolean;
+}
+
+type CollectFrame =
+  | { readonly tag: "catch"; readonly span: SourceSpan }
+  | { readonly tag: "coalesce_left"; readonly e: Expr; readonly rightExpr: Expr; readonly env: ReadonlyMap<string, TypeExpr>; readonly hint: TypeExpr | null; readonly hasOuterWant: boolean }
+  | { readonly tag: "coalesce_right"; readonly e: Expr; readonly leftExpr: Expr; readonly rightExpr: Expr; readonly lInf: InferTy }
+  | {
+      readonly tag: "shell_arm";
+      readonly e: Expr;
+      readonly sh: ReturnType<typeof shellOf> & object;
+      readonly shellForm: "if" | "match";
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hint: TypeExpr | null;
+      readonly hasOuterWant: boolean;
+      readonly members: InferTy[];
+      armIdx: number;
+    }
+  | { readonly tag: "unary_bang"; readonly e: Extract<Expr, { kind: "UnaryExpr" }> }
+  | { readonly tag: "unary_arith"; readonly e: Extract<Expr, { kind: "UnaryExpr" }>; readonly env: ReadonlyMap<string, TypeExpr> }
+  | { readonly tag: "cast"; readonly e: Extract<Expr, { kind: "CastExpr" }> }
+  | {
+      readonly tag: "tuple_item";
+      readonly e: Extract<Expr, { kind: "TupleExpr" }>;
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hTup: Extract<TypeExpr, { kind: "TypeTuple" }> | null;
+      readonly items: InferTy[];
+      itemIdx: number;
+    }
+  | {
+      readonly tag: "array_item";
+      readonly e: Extract<Expr, { kind: "ArrayLitExpr" }>;
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hElem: TypeExpr | null;
+      readonly hasOuterWant: boolean;
+      readonly itemTys: InferTy[];
+      itemIdx: number;
+    }
+  | { readonly tag: "range_left"; readonly e: Extract<Expr, { kind: "BinaryExpr" }>; readonly env: ReadonlyMap<string, TypeExpr>; readonly hEp: TypeExpr | null }
+  | { readonly tag: "range_right"; readonly e: Extract<Expr, { kind: "BinaryExpr" }>; readonly hEp: TypeExpr | null; readonly l: InferTy | null }
+  | {
+      readonly tag: "binary_shift";
+      readonly e: Extract<Expr, { kind: "BinaryExpr" }>;
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hint: TypeExpr | null;
+      readonly hasOuterWant: boolean;
+      readonly constrainedOnly: boolean;
+      readonly constraintStart: number;
+    }
+  | {
+      readonly tag: "binary_left";
+      readonly e: Extract<Expr, { kind: "BinaryExpr" }>;
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hint: TypeExpr | null;
+      readonly hasOuterWant: boolean;
+      readonly constrainedOnly: boolean;
+      readonly constraintStart: number;
+    }
+  | {
+      readonly tag: "binary_right";
+      readonly e: Extract<Expr, { kind: "BinaryExpr" }>;
+      readonly env: ReadonlyMap<string, TypeExpr>;
+      readonly hint: TypeExpr | null;
+      readonly hasOuterWant: boolean;
+      readonly constrainedOnly: boolean;
+      readonly constraintStart: number;
+      readonly leftHintDep: boolean;
+      readonly l: InferTy | null;
+    };
+
+/**
+ * 设计卡 §3.6（D139）+ Ref-4a（D393）：显式堆工作栈迭代版表达式收集器，JS 调用栈深度恒为 O(1)。
+ * 在探阶段 allowSummary=true 时对二元链做自底向上 O(1) 摘要压缩与缓存，消除左深链 O(N^3) 重复收集。
+ * 严禁提前对未约束数值字面量自然型兜底；固定部分（如 `(x: i64, 1)` 的 `x`）保持具体 TypeExpr。
+ */
+export function collectIter(
+  s: SolveSession,
+  rootExpr: Expr,
+  rootEnv: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+  rootOpts?: CollectOpts,
+): InferTy | null {
+  const dc = s.dc;
+  const allowSummary = rootOpts?.allowSummary === true;
+  if (allowSummary && !probing()) {
+    throw new Error("内部错误（FC-R4A-1）：allowSummary 仅允许在 withProbe 探阶段会话内启用");
+  }
+  const binMap = allowSummary ? (dc.state.extentMemo?.binInfer ?? null) : null;
+  const work: CollectFrame[] = [];
+  let curExpr: Expr = rootExpr;
+  let curEnv: ReadonlyMap<string, TypeExpr> = rootEnv;
+  let curHint: TypeExpr | null = rootOpts?.hint ?? null;
+  let curHasOuterWant = rootOpts?.hasOuterWant ?? false;
+  let curConstrainedOnly = rootOpts?.constrainedOnly ?? false;
+  let mode: "enter" | "return" = "enter";
+  let retVal: InferTy | null = null;
+  let retHintDep = false;
+
+  const unwrapOk = (t: InferTy | null): InferTy | null => {
+    if (t === null) return null;
+    const r = expandIfConcrete(dc, resolveTy(s, t));
+    if (r.kind === "TypeResult") return r.ok;
+    if (r.kind === "InferResult") return r.ok;
+    if (r.kind === "TypeNullable") return r.inner;
+    if (r.kind === "InferNullable") return r.inner;
+    return r;
+  };
+
+  const allConstraintsDoneFrom = (start: number): boolean => {
+    for (let i = start; i < s.constraints.length; i++) {
+      if (!s.done[i]) return false;
+    }
+    return true;
+  };
+
+  const finishBinaryNode = (
+    e: Extract<Expr, { kind: "BinaryExpr" }>,
+    env: ReadonlyMap<string, TypeExpr>,
+    hint: TypeExpr | null,
+    hasOuterWant: boolean,
+    constrainedOnly: boolean,
+    constraintStart: number,
+    hintDep: boolean,
+    val: InferTy | null,
+  ): InferTy | null => {
+    if (binMap === null) return val;
+    if (s.constraints.length > constraintStart) runPhase2aRange(s, constraintStart);
+    if (!allConstraintsDoneFrom(constraintStart)) {
+      storeBinInfer(binMap, e, env, hintDep, hasOuterWant, constrainedOnly, hint, { tag: "uncacheable" });
+      return val;
+    }
+    const summary = summarizeInferTy(s, val);
+    storeBinInfer(binMap, e, env, hintDep, hasOuterWant, constrainedOnly, hint, summary);
+    if (summary.tag === "uncacheable") return val;
+    s.summaryUsed = true;
+    return materializeBinSummary(s, summary, e);
+  };
+
+  for (;;) {
+    if (mode === "enter") {
+      // 剥离透明包装（尾迭代，不增帧）
+      while (curExpr.kind === "OwnExpr") curExpr = curExpr.inner;
+      const e = curExpr;
+      const env = curEnv;
+
+      const sh = shellOf(e);
+      if (sh !== null) {
+        const NEVERTY: TypeExpr = nameTy("never", e.span);
+        const VOIDTY: TypeExpr = nameTy("void", e.span);
+        if (sh.form === "catch") {
+          const inner = sh.arms[0];
+          if (inner === undefined || inner.kind !== "unwrap") {
+            retVal = null;
+            retHintDep = true;
+            mode = "return";
+            continue;
+          }
+          work.push({ tag: "catch", span: e.span });
+          curExpr = inner.expr;
+          curConstrainedOnly = false;
+          continue;
+        }
+        if (sh.form === "coalesce") {
+          const leftExpr = (sh.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr;
+          const rightExpr = (sh.arms[1] as Extract<ShellArm, { kind: "expr" }>).expr;
+          const lSyn = hooks.synthLeaf(dc, leftExpr, env);
+          if (lSyn !== null) {
+            const lExp = expandTypeAlias(dc, lSyn) ?? lSyn;
+            retVal = lExp.kind === "TypeNullable" ? lExp.inner : lExp;
+            retHintDep = true;
+            mode = "return";
+            continue;
+          }
+          work.push({ tag: "coalesce_left", e, rightExpr, env, hint: curHint, hasOuterWant: curHasOuterWant });
+          curExpr = leftExpr;
+          curHint = null;
+          curHasOuterWant = false;
+          curConstrainedOnly = false;
+          continue;
+        }
+        // if / match 壳：被匹配式须可定型（无自然型如 `match null` 返回 null）
+        if (sh.scrutinee !== null) {
+          const scTy = solveInferExpr(dc, sh.scrutinee, env, hooks, { allowFallback: true });
+          if (scTy === null) {
+            retVal = null;
+            retHintDep = true;
+            mode = "return";
+            continue;
+          }
+        }
+        const frame: Extract<CollectFrame, { tag: "shell_arm" }> = {
+          tag: "shell_arm",
+          e,
+          sh,
+          shellForm: sh.form === "if" ? "if" : "match",
+          env,
+          hint: curHint,
+          hasOuterWant: curHasOuterWant,
+          members: [],
+          armIdx: 0,
+        };
+        // 推进至首个需要求值的臂，或直接结算
+        let enteredArm = false;
+        let failed = false;
+        while (frame.armIdx < sh.arms.length) {
+          const a = sh.arms[frame.armIdx]!;
+          if (a.kind === "missing") { failed = true; break; }
+          if (a.kind === "block") {
+            const benv = hooks.shellArmEnv(dc, a, env, e.span);
+            if (a.block.tail !== null) {
+              work.push(frame);
+              curExpr = a.block.tail;
+              curEnv = benv;
+              curHint = frame.hint;
+              curHasOuterWant = frame.hasOuterWant;
+              curConstrainedOnly = false;
+              enteredArm = true;
+              break;
+            }
+            if (hooks.blockDiverges(dc, a.block, benv)) {
+              frame.armIdx++;
+              continue;
+            }
+            if (sh.form === "match") {
+              if (!hooks.isNeverTy(VOIDTY)) frame.members.push(VOIDTY);
+              frame.armIdx++;
+              continue;
+            }
+            failed = true;
+            break;
+          }
+          if (a.kind === "expr") {
+            work.push(frame);
+            curExpr = a.expr;
+            curEnv = hooks.shellArmEnv(dc, a, env, e.span);
+            curHint = frame.hint;
+            curHasOuterWant = frame.hasOuterWant;
+            curConstrainedOnly = false;
+            enteredArm = true;
+            break;
+          }
+          failed = true;
+          break;
+        }
+        if (enteredArm) continue;
+        if (failed) {
+          retVal = null;
+        } else if (frame.members.length === 0) {
+          retVal = NEVERTY;
+        } else if (frame.members.length === 1) {
+          retVal = frame.members[0]!;
+        } else {
+          const resVar = freshGeneralVar(s, e, "shell_result");
+          addConstraint(s, {
+            kind: "Join",
+            res: resVar,
+            members: frame.members,
+            shellForm: sh.form,
+            hasOuterWant: frame.hasOuterWant,
+            span: e.span,
+            where: `${sh.form} 分支`,
+          });
+          retVal = inferVar(resVar);
+        }
+        retHintDep = true;
+        mode = "return";
+        continue;
+      }
+
+      if (e.kind === "LiteralExpr") {
+        if (e.litKind === "int") { retVal = inferVar(freshIntVar(s, e)); retHintDep = false; mode = "return"; continue; }
+        if (e.litKind === "float") { retVal = inferVar(freshFloatVar(s, e)); retHintDep = false; mode = "return"; continue; }
+        retHintDep = true;
+        const h0 = curHint !== null ? (expandTypeAlias(dc, curHint) ?? curHint) : null;
+        const h1 = h0?.kind === "TypeResult" ? (expandTypeAlias(dc, h0.ok) ?? h0.ok) : h0;
+        const h2 = h1?.kind === "TypeNullable" ? (expandTypeAlias(dc, h1.inner) ?? h1.inner) : h1;
+        if (curConstrainedOnly) {
+          retVal = h2 !== null && literalCompat(dc, h2, e.litKind) ? h2 : null;
+          mode = "return";
+          continue;
+        }
+        if (e.litKind === "bool") { retVal = nameTy("bool", e.span); mode = "return"; continue; }
+        if (e.litKind === "char") { retVal = nameTy("char", e.span); mode = "return"; continue; }
+        if (e.litKind === "string") {
+          retVal = h2 !== null && h2.kind === "TypeName" && STR_NAMES.has(nomName(h2)) ? h2 : nameTy("literal", e.span);
+          mode = "return";
+          continue;
+        }
+        retVal = null;
+        mode = "return";
+        continue;
+      }
+
+      if (e.kind === "NullExpr") {
+        retVal = inferVar(freshNullVar(s, e));
+        retHintDep = false;
+        mode = "return";
+        continue;
+      }
+
+      if (e.kind === "UnaryExpr") {
+        if (e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "int") {
+          retVal = inferVar(freshIntVar(s, e.operand, { negExpr: e, digits: e.operand.value }));
+          retHintDep = false;
+          mode = "return";
+          continue;
+        }
+        if (e.op === "-" && e.operand.kind === "LiteralExpr" && e.operand.litKind === "float") {
+          retVal = inferVar(freshFloatVar(s, e.operand));
+          retHintDep = false;
+          mode = "return";
+          continue;
+        }
+        if (e.op === "!") {
+          work.push({ tag: "unary_bang", e });
+          curExpr = e.operand;
+          curHint = null;
+          curHasOuterWant = false;
+          curConstrainedOnly = false;
+          continue;
+        }
+        if (e.op === "-" || e.op === "~") {
+          const syn = hooks.synthLeaf(dc, e, env);
+          if (syn !== null) { retVal = syn; retHintDep = false; mode = "return"; continue; }
+          work.push({ tag: "unary_arith", e, env });
+          curExpr = e.operand;
+          curConstrainedOnly = false;
+          continue;
+        }
+        retVal = hooks.synthLeaf(dc, e, env);
+        retHintDep = false;
+        mode = "return";
+        continue;
+      }
+
+      if (e.kind === "CastExpr") {
+        work.push({ tag: "cast", e });
+        curExpr = e.target;
+        curHint = null;
+        curHasOuterWant = false;
+        curConstrainedOnly = false;
+        continue;
+      }
+
+      if (e.kind === "TupleExpr") {
+        const h0 = curHint !== null ? (expandTypeAlias(dc, curHint) ?? curHint) : null;
+        const h1 = h0?.kind === "TypeResult" ? (expandTypeAlias(dc, h0.ok) ?? h0.ok) : h0;
+        const h2 = h1?.kind === "TypeNullable" ? (expandTypeAlias(dc, h1.inner) ?? h1.inner) : h1;
+        const hTup = h2 !== null && h2.kind === "TypeTuple" && h2.items.length === e.items.length ? h2 : null;
+        if (e.items.length === 0) {
+          retVal = { kind: "TypeTuple", items: [], span: e.span } as TypeExpr;
+          retHintDep = true;
+          mode = "return";
+          continue;
+        }
+        work.push({ tag: "tuple_item", e, env, hTup, items: [], itemIdx: 0 });
+        curExpr = e.items[0]!;
+        curHint = hTup !== null ? hTup.items[0]! : null;
+        curHasOuterWant = hTup !== null;
+        curConstrainedOnly = false;
+        continue;
+      }
+
+      if (e.kind === "ArrayLitExpr") {
+        if (e.items.length === 0) {
+          retVal = inferArray("0", inferVar(freshGeneralVar(s, e, "empty_array_elem")), e.span);
+          retHintDep = true;
+          mode = "return";
+          continue;
+        }
+        const h0 = curHint !== null ? (expandTypeAlias(dc, curHint) ?? curHint) : null;
+        const h1 = h0?.kind === "TypeResult" ? (expandTypeAlias(dc, h0.ok) ?? h0.ok) : h0;
+        const h2 = h1?.kind === "TypeNullable" ? (expandTypeAlias(dc, h1.inner) ?? h1.inner) : h1;
+        const hElem = h2 !== null && h2.kind === "TypeArray" ? h2.elem : null;
+        work.push({ tag: "array_item", e, env, hElem, hasOuterWant: curHasOuterWant, itemTys: [], itemIdx: 0 });
+        curExpr = e.items[0]!;
+        curHint = hElem;
+        curHasOuterWant = hElem !== null;
+        curConstrainedOnly = false;
+        continue;
+      }
+
+      if (e.kind === "BinaryExpr") {
+        if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" || e.op === "&&" || e.op === "||") {
+          retVal = nameTy("bool", e.span);
+          retHintDep = false;
+          mode = "return";
+          continue;
+        }
+        if (e.op === ".." || e.op === "..=") {
+          const h0 = curHint !== null ? (expandTypeAlias(dc, curHint) ?? curHint) : null;
+          const hEp = h0 !== null && h0.kind === "TypeName" && (nomName(h0) === "Range" || nomName(h0) === "RangeInclusive")
+            ? (lastTypeArgs(h0)[0] ?? null)
+            : null;
+          work.push({ tag: "range_left", e, env, hEp });
+          curExpr = e.left;
+          curHint = hEp;
+          curHasOuterWant = hEp !== null;
+          curConstrainedOnly = false;
+          continue;
+        }
+        // 设计卡 P3 / FC-R4A-1：探阶段只读会话先查 extentMemo.binInfer，命中直接 O(1) 物化返回
+        if (binMap !== null) {
+          const hit = lookupBinInfer(binMap, e, env, curHasOuterWant, curConstrainedOnly, curHint);
+          if (hit !== null && hit.summary.tag !== "uncacheable") {
+            s.summaryUsed = true;
+            retVal = materializeBinSummary(s, hit.summary, e);
+            retHintDep = hit.hintDep;
+            mode = "return";
+            continue;
+          }
+        }
+        // 优先检查用户算符或内建禁算符（保持 D179 / D204 语义）
+        const lSyn = hooks.synthLeaf(dc, e.left, env);
+        if (lSyn !== null) {
+          const synBin = hooks.synthLeaf(dc, e, env);
+          if (synBin !== null) { retVal = synBin; retHintDep = false; mode = "return"; continue; }
+          const lx = expandTypeAlias(dc, lSyn) ?? lSyn;
+          if (BINARY_ARITH_BIT_OPS.has(e.op) && hooks.builtinLacksOp(lx, e.op)) {
+            retVal = OPAQUE;
+            retHintDep = false;
+            mode = "return";
+            continue;
+          }
+        }
+        if (e.op === "<<" || e.op === ">>") {
+          // 设计卡 §3.1.4 / Ref-4a：移位结果类型即左操作数类型；探阶段压 binary_shift 帧回填沿途摘要防纯字面量移位链 O(N^3)
+          if (binMap !== null) {
+            work.push({
+              tag: "binary_shift",
+              e,
+              env,
+              hint: curHint,
+              hasOuterWant: curHasOuterWant,
+              constrainedOnly: curConstrainedOnly,
+              constraintStart: s.constraints.length,
+            });
+          }
+          curExpr = e.left;
+          continue;
+        }
+        // 算术/位运算：先沿左操作数压入显式栈，再收集右操作数并通过 Join 合流
+        work.push({
+          tag: "binary_left",
+          e,
+          env,
+          hint: curHint,
+          hasOuterWant: curHasOuterWant,
+          constrainedOnly: curConstrainedOnly,
+          constraintStart: s.constraints.length,
+        });
+        curExpr = e.left;
+        curConstrainedOnly = false;
+        continue;
+      }
+
+      retVal = hooks.synthLeaf(dc, e, env);
+      retHintDep = false;
+      mode = "return";
+      continue;
+    }
+
+    // mode === "return"：把 retVal 回传给栈顶续体帧
+    if (work.length === 0) return retVal;
+    const frame = work.pop()!;
+
+    if (frame.tag === "catch") {
+      retVal = unwrapOk(retVal);
+      retHintDep = true;
+      continue;
+    }
+
+    if (frame.tag === "coalesce_left") {
+      if (retVal === null) { retHintDep = true; continue; }
+      work.push({
+        tag: "coalesce_right",
+        e: frame.e,
+        leftExpr: (shellOf(frame.e)!.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr,
+        rightExpr: frame.rightExpr,
+        lInf: retVal,
+      });
+      curExpr = frame.rightExpr;
+      curEnv = frame.env;
+      curHint = frame.hint;
+      curHasOuterWant = frame.hasOuterWant;
+      curConstrainedOnly = false;
+      mode = "enter";
+      continue;
+    }
+
+    if (frame.tag === "coalesce_right") {
+      retHintDep = true;
+      if (retVal === null) continue;
+      const resVar = freshGeneralVar(s, frame.e, "shell_result");
+      addConstraint(s, { kind: "Coalesce", res: resVar, left: frame.lInf, right: retVal, leftExpr: frame.leftExpr, rightExpr: frame.rightExpr, span: frame.e.span });
+      retVal = inferVar(resVar);
+      continue;
+    }
+
+    if (frame.tag === "shell_arm") {
+      if (retVal === null) { retHintDep = true; continue; }
+      if (!isInferWrapper(retVal) && hooks.isNeverTy(retVal)) {
+        // never 吸收
+      } else {
+        frame.members.push(retVal);
+      }
+      frame.armIdx++;
+      const sh = frame.sh;
+      const NEVERTY: TypeExpr = nameTy("never", frame.e.span);
+      const VOIDTY: TypeExpr = nameTy("void", frame.e.span);
+      let enteredNext = false;
+      let failed = false;
+      while (frame.armIdx < sh.arms.length) {
+        const a = sh.arms[frame.armIdx]!;
+        if (a.kind === "missing") { failed = true; break; }
+        if (a.kind === "block") {
+          const benv = hooks.shellArmEnv(dc, a, frame.env, frame.e.span);
+          if (a.block.tail !== null) {
+            work.push(frame);
+            curExpr = a.block.tail;
+            curEnv = benv;
+            curHint = frame.hint;
+            curHasOuterWant = frame.hasOuterWant;
+            curConstrainedOnly = false;
+            mode = "enter";
+            enteredNext = true;
+            break;
+          }
+          if (hooks.blockDiverges(dc, a.block, benv)) {
+            frame.armIdx++;
+            continue;
+          }
+          if (sh.form === "match") {
+            if (!hooks.isNeverTy(VOIDTY)) frame.members.push(VOIDTY);
+            frame.armIdx++;
+            continue;
+          }
+          failed = true;
+          break;
+        }
+        if (a.kind === "expr") {
+          work.push(frame);
+          curExpr = a.expr;
+          curEnv = hooks.shellArmEnv(dc, a, frame.env, frame.e.span);
+          curHint = frame.hint;
+          curHasOuterWant = frame.hasOuterWant;
+          curConstrainedOnly = false;
+          mode = "enter";
+          enteredNext = true;
+          break;
+        }
+        failed = true;
+        break;
+      }
+      if (enteredNext) continue;
+      if (failed) {
+        retVal = null;
+      } else if (frame.members.length === 0) {
+        retVal = NEVERTY;
+      } else if (frame.members.length === 1) {
+        retVal = frame.members[0]!;
+      } else {
+        const resVar = freshGeneralVar(s, frame.e, "shell_result");
+        addConstraint(s, {
+          kind: "Join",
+          res: resVar,
+          members: frame.members,
+          shellForm: frame.shellForm,
+          hasOuterWant: frame.hasOuterWant,
+          span: frame.e.span,
+          where: `${sh.form} 分支`,
+        });
+        retVal = inferVar(resVar);
+      }
+      retHintDep = true;
+      continue;
+    }
+
+    if (frame.tag === "unary_bang") {
+      retVal = retVal === null && !literalOnly(frame.e.operand, dc) ? null : nameTy("bool", frame.e.span);
+      retHintDep = false;
+      continue;
+    }
+
+    if (frame.tag === "unary_arith") {
+      if (retVal === null) continue;
+      if (!isInferWrapper(retVal)) retVal = hooks.synthLeaf(dc, frame.e, frame.env);
+      continue;
+    }
+
+    if (frame.tag === "cast") {
+      retHintDep = false;
+      if (retVal === null && !literalOnly(frame.e.target, dc)) { retVal = null; continue; }
+      const toResolved = expandTypeAlias(dc, frame.e.toType) ?? frame.e.toType;
+      retVal = frame.e.checked ? hooks.wrapCastChecked(toResolved, frame.e.span) : toResolved;
+      continue;
+    }
+
+    if (frame.tag === "tuple_item") {
+      if (retVal === null) { retHintDep = true; continue; }
+      frame.items.push(retVal);
+      frame.itemIdx++;
+      if (frame.itemIdx < frame.e.items.length) {
+        work.push(frame);
+        curExpr = frame.e.items[frame.itemIdx]!;
+        curEnv = frame.env;
+        curHint = frame.hTup !== null ? frame.hTup.items[frame.itemIdx]! : null;
+        curHasOuterWant = frame.hTup !== null;
+        curConstrainedOnly = false;
+        mode = "enter";
+        continue;
+      }
+      retVal = frame.items.every((x) => !isInferWrapper(x))
+        ? ({ kind: "TypeTuple", items: frame.items as TypeExpr[], span: frame.e.span } as TypeExpr)
+        : inferTuple(frame.items, frame.e.span);
+      retHintDep = true;
+      continue;
+    }
+
+    if (frame.tag === "array_item") {
+      if (retVal === null) { retHintDep = true; continue; }
+      frame.itemTys.push(retVal);
+      frame.itemIdx++;
+      if (frame.itemIdx < frame.e.items.length) {
+        work.push(frame);
+        curExpr = frame.e.items[frame.itemIdx]!;
+        curEnv = frame.env;
+        curHint = frame.hElem;
+        curHasOuterWant = frame.hElem !== null;
+        curConstrainedOnly = false;
+        mode = "enter";
+        continue;
+      }
+      const elemVar = freshGeneralVar(s, frame.e, "container_elem");
+      if (frame.itemTys.length === 1) {
+        addConstraint(s, { kind: "Equal", a: inferVar(elemVar), b: frame.itemTys[0]!, span: frame.e.span, where: "数组字面量元素" });
+      } else {
+        addConstraint(s, {
+          kind: "Join",
+          res: elemVar,
+          members: frame.itemTys,
+          hasOuterWant: frame.hasOuterWant,
+          span: frame.e.span,
+          where: "数组字面量元素",
+        });
+      }
+      retVal = inferArray(String(frame.e.items.length), inferVar(elemVar), frame.e.span);
+      retHintDep = true;
+      continue;
+    }
+
+    if (frame.tag === "range_left") {
+      work.push({ tag: "range_right", e: frame.e, hEp: frame.hEp, l: retVal });
+      curExpr = frame.e.right;
+      curEnv = frame.env;
+      curHint = frame.hEp;
+      curHasOuterWant = frame.hEp !== null;
+      curConstrainedOnly = false;
+      mode = "enter";
+      continue;
+    }
+
+    if (frame.tag === "range_right") {
+      retHintDep = true;
+      const eps: InferTy[] = [];
+      if (frame.l !== null) eps.push(frame.l);
+      if (retVal !== null) eps.push(retVal);
+      if (eps.length === 0) { retVal = null; continue; }
+      const epVar = freshGeneralVar(s, frame.e, "container_elem");
+      if (eps.length === 1) {
+        addConstraint(s, { kind: "Equal", a: inferVar(epVar), b: eps[0]!, span: frame.e.span, where: "区间端点" });
+      } else {
+        addConstraint(s, { kind: "Join", res: epVar, members: eps, hasOuterWant: frame.hEp !== null, span: frame.e.span, where: "区间端点" });
+      }
+      const base: TypeName = { kind: "TypeName", path: [frame.e.op === "..=" ? "RangeInclusive" : "Range"], segArgs: [[]], span: frame.e.span };
+      retVal = inferNominal(base, [inferVar(epVar)]);
+      continue;
+    }
+
+    if (frame.tag === "binary_shift") {
+      retVal = finishBinaryNode(
+        frame.e,
+        frame.env,
+        frame.hint,
+        frame.hasOuterWant,
+        frame.constrainedOnly,
+        frame.constraintStart,
+        retHintDep,
+        retVal,
+      );
+      continue;
+    }
+
+    if (frame.tag === "binary_left") {
+      work.push({
+        tag: "binary_right",
+        e: frame.e,
+        env: frame.env,
+        hint: frame.hint,
+        hasOuterWant: frame.hasOuterWant,
+        constrainedOnly: frame.constrainedOnly,
+        constraintStart: frame.constraintStart,
+        leftHintDep: retHintDep,
+        l: retVal,
+      });
+      curExpr = frame.e.right;
+      curEnv = frame.env;
+      curHint = frame.hint;
+      curHasOuterWant = frame.hasOuterWant;
+      curConstrainedOnly = false;
+      mode = "enter";
+      continue;
+    }
+
+    // frame.tag === "binary_right"
+    const nodeHintDep: boolean = frame.leftHintDep || retHintDep;
+    const l: InferTy | null = frame.l;
+    const r: InferTy | null = retVal;
+    retHintDep = nodeHintDep;
+    if (l === null && r === null) {
+      retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, null);
+      continue;
+    }
+    if (l === null) {
+      retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, r);
+      continue;
+    }
+    if (r === null) {
+      retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, l);
+      continue;
+    }
+    if (BINARY_ARITH_BIT_OPS.has(frame.e.op)) {
+      if (l.kind === "InferTuple" || l.kind === "InferArray" || l.kind === "InferNullable") {
+        retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, OPAQUE);
+        continue;
+      }
+      if (!isInferWrapper(l) && hooks.builtinLacksOp(expandTypeAlias(dc, l) ?? l, frame.e.op)) {
+        retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, OPAQUE);
+        continue;
+      }
+    }
+    if (binMap !== null) {
+      if (s.constraints.length > frame.constraintStart) runPhase2aRange(s, frame.constraintStart);
+      const j = unifyJoin(s, l, r, {
+        span: frame.e.span,
+        where: `运算符 \`${frame.e.op}\``,
+        hasOuterWant: frame.hasOuterWant,
+      });
+      let joined: InferTy;
+      if (j === null) {
+        const errVar = freshGeneralVar(s, frame.e, "container_elem");
+        markErrored(s, [errVar]);
+        joined = inferVar(errVar);
+      } else {
+        joined = j;
+      }
+      retVal = finishBinaryNode(frame.e, frame.env, frame.hint, frame.hasOuterWant, frame.constrainedOnly, frame.constraintStart, nodeHintDep, joined);
+      continue;
+    }
+    const resVar = freshGeneralVar(s, frame.e, "container_elem");
+    addConstraint(s, {
+      kind: "Join",
+      res: resVar,
+      members: [l, r],
+      hasOuterWant: frame.hasOuterWant,
+      span: frame.e.span,
+      where: `运算符 \`${frame.e.op}\``,
+    });
+    retVal = inferVar(resVar);
+  }
+}
+
+/**
+ * 将表达式树单趟收集为 SolveSession 内的 InferTy（薄委托至显式堆工作栈 collectIter）。
+ */
+export function collectExprInfer(
+  s: SolveSession,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+  opts?: CollectOpts,
+): InferTy | null {
+  return collectIter(s, e, env, hooks, opts);
+}
+
+/** 剥除 hint 外层 Result/Nullable 用于标量提示判定 */
+function numericHintOf(dc: DeclCheckCtx, hint: TypeExpr | null | undefined): TypeExpr | null {
+  if (hint === null || hint === undefined) return null;
+  const h0 = expandTypeAlias(dc, hint) ?? hint;
+  const h1 = h0.kind === "TypeResult" ? (expandTypeAlias(dc, h0.ok) ?? h0.ok) : h0;
+  const h2 = h1.kind === "TypeNullable" ? (expandTypeAlias(dc, h1.inner) ?? h1.inner) : h1;
+  const sn = scalarOf(h2);
+  if (sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) return h2;
+  return null;
+}
+
+/**
+ * 唯一只读表达式类型查询入口（由 solver.ts 统一驱动）。
+ * 始终在 probeBegin/probeEnd 保护下运行（零诊断、零 AST 写入，FC-12）。
+ */
+export function solveInferExpr(
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+  opts: SolveExprOpts,
+): TypeExpr | null {
+  return withProbe(dc, () => {
+    // 快速路径：非容器/非壳/非字面量的常规表达式已可由 synthLeaf 直接定型时立即返回
+    if (
+      e.kind !== "LiteralExpr" &&
+      e.kind !== "NullExpr" &&
+      e.kind !== "TupleExpr" &&
+      e.kind !== "ArrayLitExpr" &&
+      e.kind !== "BinaryExpr" &&
+      e.kind !== "UnaryExpr" &&
+      e.kind !== "CastExpr" &&
+      e.kind !== "OwnExpr" &&
+      shellOf(e) === null
+    ) {
+      return hooks.synthLeaf(dc, e, env);
+    }
+    const s = createSolveSession(dc);
+    const rawHint = opts.hint !== undefined && opts.hint !== null ? (expandTypeAlias(dc, opts.hint) ?? opts.hint) : null;
+    const unwrappedHint = rawHint?.kind === "TypeResult" ? (expandTypeAlias(dc, rawHint.ok) ?? rawHint.ok) : rawHint;
+    const ty = collectExprInfer(s, e, env, hooks, {
+      hint: unwrappedHint,
+      hasOuterWant: unwrappedHint !== null,
+      depth: opts.depth ?? 0,
+      constrainedOnly: !opts.allowFallback,
+      allowSummary: true,
+    });
+    if (ty === null) return null;
+    if (unwrappedHint !== null) {
+      // 仅在 hint 与结构相容或数值标量时下推（防把非数值 hint 如 String 误推入字面量算术）
+      const effHint = e.kind === "BinaryExpr" && BINARY_ARITH_BIT_OPS.has(e.op) ? numericHintOf(dc, unwrappedHint) : unwrappedHint;
+      if (effHint !== null) addConstraint(s, { kind: "Compat", want: effHint, act: ty, leaf: e, where: "期望" });
+    }
+    if (opts.peer !== undefined && opts.peer !== null) {
+      const peerTy = collectExprInfer(s, opts.peer, env, hooks, { depth: (opts.depth ?? 0) + 1, allowSummary: true });
+      if (peerTy !== null) {
+        addConstraint(s, { kind: "PeerEq", lhs: ty, rhs: peerTy, lhsExpr: e, rhsExpr: opts.peer, span: e.span });
+      }
+    }
+    runPhase2a(s);
+    if (isSlotErrored(s, ty)) return null;
+    if (opts.allowFallback) {
+      // Phase 2b：仅对 hasNaturalType === true 的整式兜底；先看 PeerEq 另一侧是否可提供自然型
+      let defaulted = false;
+      for (let i = 0; i < s.constraints.length; i++) {
+        if (s.done[i]) continue;
+        const c = s.constraints[i]!;
+        if (c.kind === "PeerEq") {
+          if (hasNaturalType(s, c.lhs) && !isFullyConcrete(s, c.lhs) && defaultNaturalVarsIn(s, c.lhs)) defaulted = true;
+          if (hasNaturalType(s, c.rhs) && !isFullyConcrete(s, c.rhs) && defaultNaturalVarsIn(s, c.rhs)) defaulted = true;
+        }
+      }
+      if (defaulted) runPhase2a(s);
+      if (isSlotErrored(s, ty)) return null;
+      if (hasNaturalType(s, ty) && !isFullyConcrete(s, ty)) {
+        if (defaultNaturalVarsIn(s, ty)) runPhase2a(s);
+      }
+      if (isSlotErrored(s, ty)) return null;
+    }
+    const z = zonkInternal(s, ty, false);
+    if (z === null) return null;
+    return z;
+  });
+}
+
+/** C-2 确认项 2：探阶段批量收集实参 / 字段的 InferTy（仅跑 Phase 2a，不提前默认化） */
+export function collectProbeInfers(
+  dc: DeclCheckCtx,
+  exprs: readonly (Expr | null)[],
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+): ProbeInferPack {
+  return withProbe(dc, () => {
+    const s = createSolveSession(dc);
+    const tys = exprs.map((e) => (e === null ? null : collectExprInfer(s, e, env, hooks)));
+    runPhase2a(s);
+    if (s.summaryUsed) {
+      throw new Error("内部错误（FC-R4A-1）：collectProbeInfers 会话将外泄出 withProbe，严禁启用摘要压缩");
+    }
+    const clean = tys.map((t) => (t !== null && !isSlotErrored(s, t) ? resolveTy(s, t) : null));
+    return { session: s, tys: clean };
+  });
+}
+
+/** 递归将泛型形参模式 pt 与 InferTy 合一，提取形参 tp 对应的子 InferTy */
+export function unifyInferForParam(
+  s: SolveSession,
+  pt: TypeExpr,
+  act0: InferTy | null,
+  tp: TypeParam,
+  span: SourceSpan,
+): InferTy | null {
+  if (act0 === null) return null;
+  const dc = s.dc;
+  const pe = expandTypeAlias(dc, pt) ?? pt;
+  const ae = expandIfConcrete(dc, resolveTy(s, act0));
+  if (tp.isConst) {
+    if (pe.kind === "TypeArray" && pe.lenExpr?.kind === "IdentExpr" && pe.lenExpr.name === tp.name) {
+      if (ae.kind === "TypeArray") {
+        const lenE = ae.lenExpr ?? (ae.len !== "" ? ({ kind: "LiteralExpr", litKind: "int", value: ae.len, span } as unknown as Expr) : null);
+        return lenE !== null ? ({ kind: "TypeConstArg", expr: lenE, span } as TypeExpr) : null;
+      }
+      if (ae.kind === "InferArray" && ae.len !== "") {
+        const lenE = { kind: "LiteralExpr", litKind: "int", value: ae.len, span } as unknown as Expr;
+        return { kind: "TypeConstArg", expr: lenE, span } as TypeExpr;
+      }
+    }
+    return null;
+  }
+  if (pe.kind === "TypeName" && pe.path.length === 1 && (pe.segArgs[0]?.length ?? 0) === 0 && pe.path[0] === tp.name) {
+    // 设计卡 FC-5（D122）：null / ?opt_* 绝不参与泛型形参推断
+    if (isNullishFreeVar(s, ae) !== null) return null;
+    return ae;
+  }
+  if ((pe.kind === "TypeArray") && (ae.kind === "TypeArray" || ae.kind === "InferArray")) {
+    return unifyInferForParam(s, pe.elem, ae.elem, tp, span);
+  }
+  if (pe.kind === "TypeSlice" && ae.kind === "TypeSlice") {
+    return unifyInferForParam(s, pe.elem, ae.elem, tp, span);
+  }
+  if (pe.kind === "TypeNullable" && (ae.kind === "TypeNullable" || ae.kind === "InferNullable")) {
+    return unifyInferForParam(s, pe.inner, ae.inner, tp, span);
+  }
+  if (pe.kind === "TypeResult" && (ae.kind === "TypeResult" || ae.kind === "InferResult")) {
+    return unifyInferForParam(s, pe.ok, ae.ok, tp, span);
+  }
+  if (pe.kind === "TypeTuple" && (ae.kind === "TypeTuple" || ae.kind === "InferTuple")) {
+    for (let i = 0; i < pe.items.length && i < ae.items.length; i++) {
+      const r = unifyInferForParam(s, pe.items[i]!, ae.items[i]!, tp, span);
+      if (r !== null) return r;
+    }
+    return null;
+  }
+  if (pe.kind === "TypeName" && (ae.kind === "TypeName" || ae.kind === "InferNominal")) {
+    const baseA = ae.kind === "InferNominal" ? ae.base : ae;
+    if (nomName(pe) !== nomName(baseA)) return null;
+    const pArgs = lastTypeArgs(pe);
+    const aArgs: readonly InferTy[] = ae.kind === "InferNominal" ? ae.args : lastTypeArgs(ae);
+    for (let i = 0; i < pArgs.length && i < aArgs.length; i++) {
+      const r = unifyInferForParam(s, pArgs[i]!, aArgs[i]!, tp, span);
+      if (r !== null) return r;
+    }
+    return null;
+  }
+  if (pe.kind === "TypeFn" && ae.kind === "TypeFn") {
+    for (let i = 0; i < pe.params.length && i < ae.params.length; i++) {
+      const r = unifyInferForParam(s, pe.params[i]!, ae.params[i]!, tp, span);
+      if (r !== null) return r;
+    }
+    if (pe.ret !== null && ae.ret !== null) return unifyInferForParam(s, pe.ret.type, ae.ret.type, tp, span);
+  }
+  return null;
+}
+
+/** 探阶段克隆子 InferTy 到独立临时会话，确保某对合流失败不污染其他形参槽 */
+function cloneInferInto(src: SolveSession, dst: SolveSession, t: InferTy, varMap: { from: VarId; to: VarId }[]): InferTy {
+  const r = resolveTy(src, t);
+  if (r.kind === "InferVar") {
+    const root = findRoot(src, r.id);
+    const hit = varMap.find((x) => x.from === root);
+    if (hit !== undefined) return inferVar(hit.to);
+    const st = src.vars[root]!.state;
+    if (st.tag === "free") {
+      const k = st.kind;
+      let nid: VarId;
+      if (k.tag === "int") nid = freshIntVar(dst, k.litExpr, k.negLit);
+      else if (k.tag === "float") nid = freshFloatVar(dst, k.litExpr);
+      else if (k.tag === "null") nid = freshNullVar(dst, k.firstNullLeaf);
+      else if (k.tag === "opt_int" || k.tag === "opt_float") {
+        // 保留无自然型可空待定语义
+        const nv = freshNullVar(dst, k.firstNullLeaf);
+        const mv = k.tag === "opt_float"
+          ? freshFloatVar(dst, k.firstNullLeaf)
+          : freshIntVar(dst, k.firstNullLeaf);
+        const merged = unifyJoin(dst, inferVar(nv), inferVar(mv), { span: k.firstNullLeaf.span, where: "合流" });
+        nid = merged !== null && merged.kind === "InferVar" ? merged.id : nv;
+      } else {
+        const gk = k as Extract<InferVarKind, { tag: "general" }>;
+        nid = freshGeneralVar(dst, gk.expr, gk.origin, gk.paramMeta);
+      }
+      varMap.push({ from: root, to: nid });
+      return inferVar(nid);
+    }
+    return cloneInferInto(src, dst, resolveTy(src, inferVar(root)), varMap);
+  }
+  if (r.kind === "InferTuple") return inferTuple(r.items.map((x) => cloneInferInto(src, dst, x, varMap)), r.span);
+  if (r.kind === "InferArray") return inferArray(r.len, cloneInferInto(src, dst, r.elem, varMap), r.span);
+  if (r.kind === "InferNullable") return inferNullable(cloneInferInto(src, dst, r.inner, varMap), r.span);
+  if (r.kind === "InferResult") return inferResult(cloneInferInto(src, dst, r.ok, varMap), r.error, r.span);
+  if (r.kind === "InferNominal") return inferNominal(r.base, r.args.map((x) => cloneInferInto(src, dst, x, varMap)));
+  return r;
+}
+
+/**
+ * C-2 确认项 2：合并同一泛型形参来自多个实参/字段的 InferTy 兜底候选。
+ * 严格运行在 probeBegin/probeEnd 下：零诊断、零 AST 写入、零 Map 旁注表。
+ */
+export function solveParamFallbackInfer(
+  pack: ProbeInferPack,
+  candidates: readonly InferTy[],
+  span: SourceSpan,
+): TypeExpr | null {
+  if (candidates.length === 0) return null;
+  return withProbe(pack.session.dc, () => {
+    const tmp = createSolveSession(pack.session.dc);
+    const varMap: { from: VarId; to: VarId }[] = [];
+    const cloned = candidates.map((c) => cloneInferInto(pack.session, tmp, c, varMap));
+    let chosen: InferTy = cloned[0]!;
+    for (let i = 1; i < cloned.length; i++) {
+      // 在独立尝试会话里测试合流是否兼容，兼容则应用到 tmp；不兼容（如 Fixed(i64) ⊔ ?float）保留原 chosen（与原 3b 语义一致）
+      const probe = createSolveSession(pack.session.dc);
+      const pm: { from: VarId; to: VarId }[] = [];
+      const aTest = cloneInferInto(tmp, probe, chosen, pm);
+      const bTest = cloneInferInto(tmp, probe, cloned[i]!, pm);
+      const ok = unifyJoin(probe, aTest, bTest, { span, where: "泛型实参" });
+      if (ok !== null) {
+        const j = unifyJoin(tmp, chosen, cloned[i]!, { span, where: "泛型实参" });
+        if (j !== null) chosen = j;
+      }
+    }
+    if (!hasNaturalType(tmp, chosen)) return null;
+    defaultNaturalVarsIn(tmp, chosen);
+    runPhase2a(tmp);
+    const z = zonkInternal(tmp, chosen, false);
+    return z;
+  });
+}
+
+/**
+ * 切片 C-2：二元运算操作数统一约束求解。
+ * 在单一 SolveSession 内完成约束传播与 hasNaturalType 整侧门控兜底。
+ */
+export function solveBinaryOperandsInfer(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "BinaryExpr" }>,
+  expected: TypeExpr | null,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+): { lt0: TypeExpr | null; ltC: TypeExpr | null; rtC: TypeExpr | null; lt1: TypeExpr | null; rt1: TypeExpr | null } {
+  const isCmpOp = e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=";
+  const isShiftOp = e.op === "<<" || e.op === ">>";
+  const lt0 = hooks.synthLeaf(dc, e.left, env);
+  const rt0 = hooks.synthLeaf(dc, e.right, env);
+  const expSn = expected !== null ? scalarOf(expected) : null;
+  const expHint = !isCmpOp && expSn !== null && (expSn in INT_RANGES || FLOATS.has(expSn)) ? expected : null;
+
+  return withProbe(dc, () => {
+    const s = createSolveSession(dc);
+    const ltC = lt0 ?? solveInferExpr(dc, e.left, env, hooks, { allowFallback: false });
+    const rtC = rt0 ?? solveInferExpr(dc, e.right, env, hooks, { allowFallback: false });
+    const lHint = isCmpOp ? rtC : expHint;
+    const rHint = isShiftOp ? null : isCmpOp ? ltC : expHint;
+    const lInf = collectExprInfer(s, e.left, env, hooks, { hint: lHint, hasOuterWant: lHint !== null, allowSummary: true });
+    const rInf = collectExprInfer(s, e.right, env, hooks, { hint: rHint, hasOuterWant: rHint !== null, allowSummary: true });
+
+    if (isShiftOp) {
+      if (lInf !== null) {
+        const resVar = freshGeneralVar(s, e, "container_elem");
+        addConstraint(s, {
+          kind: "Shift",
+          res: resVar,
+          lhs: lInf,
+          rhs: rInf ?? inferVar(freshIntVar(s, e.right)),
+          optWant: expHint,
+          span: e.span,
+        });
+        runPhase2a(s);
+        if (hasNaturalType(s, lInf) && !isFullyConcrete(s, lInf)) {
+          defaultNaturalVarsIn(s, lInf);
+          runPhase2a(s);
+        }
+        if (rInf !== null && hasNaturalType(s, rInf) && !isFullyConcrete(s, rInf)) {
+          defaultNaturalVarsIn(s, rInf);
+          runPhase2a(s);
+        }
+      }
+      const lt1 = (lInf !== null && !isSlotErrored(s, lInf) ? zonkInternal(s, lInf, false) : null) ?? ltC;
+      const ltSn = lt1 !== null ? scalarOf(lt1) : null;
+      // 规范 02 §1.1 第 4 条：左操作数已定为整型且右操作数为浮点字面量（如 `1 << 2.5`）时，保持 rt1 = null，由 check.ts 将整型期望下推给右操作数报 E0313
+      const rt1 =
+        rtC !== null
+          ? rtC
+          : ltSn !== null && ltSn in INT_RANGES && literalFamily(e.right) === "float"
+            ? null
+            : solveInferExpr(dc, e.right, env, hooks, { hint: lt1 ?? expHint, allowFallback: true }) ??
+              (rInf !== null && !isSlotErrored(s, rInf) ? zonkInternal(s, rInf, false) : null);
+      return { lt0, ltC, rtC, lt1, rt1 };
+    }
+
+    if (isCmpOp) {
+      if (lInf !== null && rInf !== null) {
+        addConstraint(s, { kind: "PeerEq", lhs: lInf, rhs: rInf, lhsExpr: e.left, rhsExpr: e.right, span: e.span });
+      }
+      runPhase2a(s);
+      // Phase 2b-1：仅对 hasNaturalType === true 的侧默认化，绝不对 ?null / ?opt_* 侧默认化（r04～r09 / s01～s02）
+      let defaulted = false;
+      if (lInf !== null && !isSlotErrored(s, lInf) && hasNaturalType(s, lInf) && !isFullyConcrete(s, lInf)) {
+        if (defaultNaturalVarsIn(s, lInf)) defaulted = true;
+      }
+      if (rInf !== null && !isSlotErrored(s, rInf) && hasNaturalType(s, rInf) && !isFullyConcrete(s, rInf)) {
+        if (defaultNaturalVarsIn(s, rInf)) defaulted = true;
+      }
+      if (defaulted) runPhase2a(s);
+      const ltZ = lInf !== null && !isSlotErrored(s, lInf) ? zonkInternal(s, lInf, false) : null;
+      const rtZ = rInf !== null && !isSlotErrored(s, rInf) ? zonkInternal(s, rInf, false) : null;
+      // 若一侧因对侧不兼容（如 `p != 1` 中 `p: heap i64`）而 errored，但自身有自然型，回退为自身自然型，避免把对侧类型错复制到字面量
+      const lt1 =
+        ltZ ??
+        ltC ??
+        (lInf !== null && isSlotErrored(s, lInf) && hasNaturalType(s, lInf)
+          ? solveInferExpr(dc, e.left, env, hooks, { allowFallback: true })
+          : null);
+      const rt1 =
+        rtZ ??
+        rtC ??
+        (rInf !== null && isSlotErrored(s, rInf) && hasNaturalType(s, rInf)
+          ? solveInferExpr(dc, e.right, env, hooks, { allowFallback: true })
+          : null);
+      return { lt0, ltC, rtC, lt1, rt1 };
+    }
+
+    // 算术/位运算：先尝试两侧按 PeerEq / Join 合并，再施加数值 expHint 与自然型兜底
+    if (lInf !== null && rInf !== null) {
+      const resVar = freshGeneralVar(s, e, "container_elem");
+      addConstraint(s, { kind: "Join", res: resVar, members: [lInf, rInf], hasOuterWant: expHint !== null, span: e.span, where: `运算符 \`${e.op}\`` });
+      if (expHint !== null && ltC === null && rtC === null) {
+        addConstraint(s, { kind: "Compat", want: expHint, act: inferVar(resVar), leaf: e, where: `运算符 \`${e.op}\`` });
+      }
+      runPhase2a(s);
+      if (!isSlotErrored(s, inferVar(resVar)) && hasNaturalType(s, inferVar(resVar)) && !isFullyConcrete(s, inferVar(resVar))) {
+        defaultNaturalVarsIn(s, inferVar(resVar));
+        runPhase2a(s);
+      }
+      const resZ = !isSlotErrored(s, inferVar(resVar)) ? zonkInternal(s, inferVar(resVar), false) : null;
+      const resExp = resZ !== null ? (expandTypeAlias(dc, resZ) ?? resZ) : null;
+      // 算术/位运算不允许把字面量隐式提升到 TypeNullable / TypeResult（如 `1 + a` 中 `a: i64?` 不得将 `1` 提升为 `i64?`）
+      if (resZ !== null && resExp !== null && resExp.kind !== "TypeNullable" && resExp.kind !== "TypeResult") {
+        return { lt0, ltC, rtC, lt1: ltC ?? resZ, rt1: rtC ?? resZ };
+      }
+    }
+    const arithPeer = (t: TypeExpr | null): TypeExpr | null => {
+      const e0 = t !== null ? (expandTypeAlias(dc, t) ?? t) : null;
+      return e0 !== null && (e0.kind === "TypeNullable" || e0.kind === "TypeResult") ? null : t;
+    };
+    // 两侧不兼容或一侧缺失时，各自在剩余约束下独立求解（优先对侧无回退定型，不兼容时退回自身 expHint 与自然型）
+    const ltIndep =
+      ltC ??
+      solveInferExpr(dc, e.left, env, hooks, { hint: arithPeer(rtC) ?? expHint, allowFallback: false }) ??
+      solveInferExpr(dc, e.left, env, hooks, { hint: expHint, allowFallback: true });
+    const rtIndep =
+      rtC ??
+      solveInferExpr(dc, e.right, env, hooks, { hint: arithPeer(ltIndep) ?? expHint, allowFallback: false }) ??
+      solveInferExpr(dc, e.right, env, hooks, { hint: expHint, allowFallback: true });
+    return { lt0, ltC, rtC, lt1: ltIndep, rt1: rtIndep };
+  });
+}
+
+/**
+ * 切片 C-2：区间端点统一合流（BinaryExpr(".."/"..=") 与 ForStmt 区间共用）。
+ */
+export function solveRangeEndpointsInfer(
+  dc: DeclCheckCtx,
+  left: Expr,
+  right: Expr,
+  elemExpected: TypeExpr | null,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+): TypeExpr | null {
+  return withProbe(dc, () => {
+    const s = createSolveSession(dc);
+    const l = collectExprInfer(s, left, env, hooks, { hint: elemExpected, hasOuterWant: elemExpected !== null, allowSummary: true });
+    const r = collectExprInfer(s, right, env, hooks, { hint: elemExpected, hasOuterWant: elemExpected !== null, allowSummary: true });
+    const eps: InferTy[] = [];
+    if (l !== null) eps.push(l);
+    if (r !== null) eps.push(r);
+    if (eps.length === 0) return elemExpected;
+    const epVar = freshGeneralVar(s, left, "container_elem");
+    if (eps.length === 1) {
+      addConstraint(s, { kind: "Equal", a: inferVar(epVar), b: eps[0]!, span: left.span, where: "区间端点" });
+    } else {
+      addConstraint(s, { kind: "Join", res: epVar, members: eps, hasOuterWant: elemExpected !== null, span: left.span, where: "区间端点" });
+    }
+    runPhase2a(s);
+    if (!isSlotErrored(s, inferVar(epVar))) {
+      const z0 = zonkInternal(s, inferVar(epVar), false);
+      if (z0 !== null) return z0;
+      if (elemExpected !== null) {
+        addConstraint(s, { kind: "Compat", want: elemExpected, act: inferVar(epVar), leaf: left, where: "区间端点" });
+        runPhase2a(s);
+        const zE = !isSlotErrored(s, inferVar(epVar)) ? zonkInternal(s, inferVar(epVar), false) : null;
+        if (zE !== null) return zE;
+      }
+      if (hasNaturalType(s, inferVar(epVar))) {
+        defaultNaturalVarsIn(s, inferVar(epVar));
+        runPhase2a(s);
+        const z1 = !isSlotErrored(s, inferVar(epVar)) ? zonkInternal(s, inferVar(epVar), false) : null;
+        if (z1 !== null) return z1;
+      }
+    }
+    const concreteL = l !== null && !isInferWrapper(l) ? l : null;
+    const concreteR = r !== null && !isInferWrapper(r) ? r : null;
+    return concreteL ?? concreteR ?? elemExpected ?? solveInferExpr(dc, left, env, hooks, { allowFallback: true }) ?? solveInferExpr(dc, right, env, hooks, { allowFallback: true });
+  });
+}
+
+/**
+ * 切片 C-2：数组字面量元素统一合流与 FC-3 失败关闭。
+ * 正常合流返回完整 TypeArray；合流失败时在真实会话中按 FC-3 精准归责（Fixed(Int) ⊔ ?float 报 E0313，异族报 E0345）。
+ */
+export function solveArrayLitInfer(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "ArrayLitExpr" }>,
+  expected: TypeExpr | null,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+): TypeExpr | null {
+  if (e.items.length === 0) return null;
+  const s = createSolveSession(dc);
+  const h0 = expected !== null ? (expandTypeAlias(dc, expected) ?? expected) : null;
+  const hElem = h0 !== null && h0.kind === "TypeArray" ? h0.elem : null;
+  const itemTys: InferTy[] = [];
+  for (const it of e.items) {
+    // 收集子表达式在探阶段进行，避免收集过程中产生副作用（保持 allowSummary=false 保留各叶 span）
+    const t = withProbe(dc, () => collectExprInfer(s, it, env, hooks, { hint: hElem, hasOuterWant: hElem !== null }));
+    if (t === null) return null;
+    itemTys.push(t);
+  }
+  const elemVar = freshGeneralVar(s, e, "container_elem");
+  if (itemTys.length === 1) {
+    addConstraint(s, { kind: "Equal", a: inferVar(elemVar), b: itemTys[0]!, span: e.span, where: "数组字面量元素" });
+    runPhase2a(s);
+  } else {
+    // 逐元素折叠合流：FC-3（Fixed(Int) ⊔ ?float）在浮点叶报 E0313，异族不兼容在冲突元素 span 报 E0345
+    let acc: InferTy = itemTys[0]!;
+    let failed = false;
+    for (let i = 1; i < itemTys.length; i++) {
+      const j = unifyJoin(s, acc, itemTys[i]!, {
+        span: e.span,
+        mismatchSpan: e.items[i]!.span,
+        where: "数组字面量元素",
+        hasOuterWant: expected !== null,
+      });
+      if (j === null) {
+        failed = true;
+        break;
+      }
+      acc = j;
+    }
+    if (failed) {
+      markErrored(s, [elemVar]);
+      return null;
+    }
+    addConstraint(s, { kind: "Equal", a: inferVar(elemVar), b: acc, span: e.span, where: "数组字面量元素" });
+    runPhase2a(s);
+  }
+  if (isSlotErrored(s, inferVar(elemVar))) return null;
+  if (hElem !== null) {
+    addConstraint(s, { kind: "Compat", want: hElem, act: inferVar(elemVar), leaf: e, where: "数组字面量元素" });
+    runPhase2a(s);
+    if (isSlotErrored(s, inferVar(elemVar))) return null;
+  }
+  if (!hasNaturalType(s, inferVar(elemVar))) return null;
+  if (!isFullyConcrete(s, inferVar(elemVar))) {
+    defaultNaturalVarsIn(s, inferVar(elemVar));
+    runPhase2a(s);
+  }
+  if (isSlotErrored(s, inferVar(elemVar))) return null;
+  const elemTy = zonkInternal(s, inferVar(elemVar), false);
+  if (elemTy === null) return null;
+  return { kind: "TypeArray", len: String(e.items.length), elem: elemTy, span: e.span } as TypeExpr;
+}
+
+/**
+ * 切片 C-2：无外层期望且非丢弃位的 if / match 壳统一合流求解。
+ * - 成功合流且具备自然型 → 返回规范化合流类型（供下推各臂 checkNode 校验范围与转换链）；
+ * - 含 Fixed(Int) ⊔ ?float → 按 FC-3 精准报 E0313（s03 / E0313-N33 / N34 / N35 / H11 s2b）；
+ * - 无外层期望的 if 壳遇 Fixed(non-Opt) ⊔ ?null → 按规则 N.2 在壳 span 报 E0345 且保留 null 叶子（保 s04 2 条与 a3 1 条）；
+ * - 含无自然型自由合流（如 ?opt_int / ?null）→ 不报错、返回 null，由各臂后续检查按 E0312 收口。
+ */
+export function solveShellValueJoin(
+  dc: DeclCheckCtx,
+  e: Expr,
+  sh: Shell,
+  env: ReadonlyMap<string, TypeExpr>,
+  hooks: SolverExprHooks,
+): TypeExpr | null {
+  if (sh.form !== "if" && sh.form !== "match") return null;
+  if (sh.arms.some((a) => a.kind === "missing")) return null;
+  const syn = withProbe(dc, () => hooks.synthLeaf(dc, e, env));
+  if (syn !== null) return syn;
+  if (errReportedAt(dc, e.span)) return null;
+  const NEVERTY: TypeExpr = nameTy("never", e.span);
+  const VOIDTY: TypeExpr = nameTy("void", e.span);
+  const s = createSolveSession(dc);
+  const members: InferTy[] = [];
+  for (const a of sh.arms) {
+    if (a.kind !== "block" && a.kind !== "expr") return null;
+    const armTy = withProbe(dc, () => {
+      const aenv = hooks.shellArmEnv(dc, a, env, e.span);
+      if (a.kind === "block") {
+        if (a.block.tail !== null) return collectExprInfer(s, a.block.tail, aenv, hooks);
+        if (hooks.blockDiverges(dc, a.block, aenv)) return NEVERTY;
+        return sh.form === "match" ? VOIDTY : null;
+      }
+      return collectExprInfer(s, a.expr, aenv, hooks);
+    });
+    if (armTy === null) return null;
+    if (!isInferWrapper(armTy) && hooks.isNeverTy(armTy)) continue;
+    members.push(armTy);
+  }
+  if (members.length === 0) return NEVERTY;
+  const resVar = freshGeneralVar(s, e, "shell_result");
+  if (members.length === 1) {
+    addConstraint(s, { kind: "Equal", a: inferVar(resVar), b: members[0]!, span: e.span, where: `${sh.form} 分支` });
+  } else {
+    addConstraint(s, {
+      kind: "Join",
+      res: resVar,
+      members,
+      shellForm: sh.form,
+      hasOuterWant: false,
+      span: e.span,
+      where: `${sh.form} 分支`,
+    });
+  }
+  runPhase2a(s);
+  if (isSlotErrored(s, inferVar(resVar))) return null;
+  if (!hasNaturalType(s, inferVar(resVar))) return null;
+  if (!isFullyConcrete(s, inferVar(resVar))) {
+    defaultNaturalVarsIn(s, inferVar(resVar));
+    runPhase2a(s);
+  }
+  if (isSlotErrored(s, inferVar(resVar))) return null;
+  const z = zonkInternal(s, inferVar(resVar), false);
+  return z;
 }
 
 // 供未来 C-2/C-3 直接复用的类型代换透传导出

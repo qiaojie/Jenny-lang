@@ -1,0 +1,5 @@
+[package]
+allow_effects = []
+
+[dependencies]
+ar = { path = "ar", allow_effects = [] }

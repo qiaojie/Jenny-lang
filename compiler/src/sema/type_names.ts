@@ -44,9 +44,13 @@ export function unameOfKey(key: string): string {
 export function declKeyOfDecl(modKey: string, name: string): string {
   return PRELUDE_BUILTIN_NAMES.has(name) ? name : declKeyOf(modKey, name);
 }
-/** 类型名节点的唯一名（检查器判等、查表的唯一入口）。没有键的是内建名、泛型形参、`Self`，取末段名 */
+/** 类型名节点的唯一名（检查器判等、查表的唯一入口）。有 declKey 时取唯一名；无 declKey 且标了 declSegs（如内建具体宿主关联投影）取第 declSegs 段；其余取末段名 */
 export function nomName(t: TypeName): string {
-  return t.declKey !== undefined ? unameOfKey(t.declKey) : t.path[t.path.length - 1]!;
+  if (t.declKey !== undefined) return unameOfKey(t.declKey);
+  if (t.declSegs !== undefined && t.declSegs >= 1 && t.declSegs <= t.path.length) {
+    return t.path[t.declSegs - 1]!;
+  }
+  return t.path[t.path.length - 1]!;
 }
 /** 点分链首段（`IoError.BrokenPipe`、`open()`）的宿主 / 值名：名字解析写过键就取唯一名，否则是内建名、局部绑定、泛型形参的名字 */
 export function identName(e: Expr & { kind: "IdentExpr" }): string {

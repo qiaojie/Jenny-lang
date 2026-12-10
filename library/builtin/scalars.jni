@@ -123,6 +123,14 @@
 | `i8.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i8.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i8.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `i8.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i8.overflowing_abs` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `i16.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `i16.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `i16.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -160,6 +168,14 @@
 | `i16.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i16.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i16.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `i16.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i16.overflowing_abs` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `i32.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `i32.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `i32.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -197,6 +213,14 @@
 | `i32.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i32.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i32.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `i32.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `i32.overflowing_abs` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `i64.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `i64.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `i64.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -234,6 +258,14 @@
 | `i64.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i64.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `i64.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | 经 `target_alias` 在 `isize` 上展开为返回 `usize` | `R02 §1.3` |
+| `i64.reverse_bits` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 覆盖 `isize` | `R02 §1.3` |
+| `i64.overflowing_add` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `i64.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `i64.overflowing_abs` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
 | `u8.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `u8.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `u8.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -262,6 +294,16 @@
 | `u8.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u8.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u8.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `u8.widening_mul` | `现行` | 阶段 1 (`P-42`) | 返回 `(low, high)` | `R02 §1.3` |
+| `u8.carrying_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.borrowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u8.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `u16.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `u16.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `u16.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -295,6 +337,16 @@
 | `u16.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u16.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u16.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `u16.widening_mul` | `现行` | 阶段 1 (`P-42`) | 返回 `(low, high)` | `R02 §1.3` |
+| `u16.carrying_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.borrowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u16.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `u32.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `u32.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `u32.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -328,6 +380,16 @@
 | `u32.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u32.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u32.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `u32.widening_mul` | `现行` | 阶段 1 (`P-42`) | 返回 `(low, high)` | `R02 §1.3` |
+| `u32.carrying_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.borrowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.reverse_bits` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_add` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
+| `u32.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | — | `R02 §1.3` |
 | `u64.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `u64.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `u64.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -361,6 +423,16 @@
 | `u64.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u64.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `u64.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
+| `u64.widening_mul` | `现行` | 阶段 1 (`P-42`) | 返回 `(low, high)`；经 `target_alias` 在 `usize` 上展开为返回 `(usize, usize)` | `R02 §1.3` |
+| `u64.carrying_add` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.borrowing_sub` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.reverse_bits` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 覆盖 `usize` | `R02 §1.3` |
+| `u64.overflowing_add` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.overflowing_sub` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.overflowing_mul` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.overflowing_neg` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64.overflowing_shl` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `u64.overflowing_shr` | `现行` | 阶段 1 (`P-42`) | 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)`，移位量保持 `u32` | `R02 §1.3` |
 | `f32.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `f32.as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
 | `f32.try_as` | `现行` | 阶段 1 (MVP) | — | `R02 §1.3` |
@@ -385,6 +457,8 @@
 | `f32.ceil` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f32.trunc` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f32.round` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `roundTiesToAway` | `R02 §1.3` |
+| `f32.round_ties_even` | `现行` | 阶段 1 (`P-42`) | IEEE 754 `roundTiesToEven`，保留 `-0.0` | `R02 §1.3` |
+| `f32.mul_add` | `现行` | 阶段 1 (`P-42`) | IEEE 754 单次舍入 `fusedMultiplyAdd` | `R02 §1.3` |
 | `f32.fract` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f32.sqrt` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f32.cbrt` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
@@ -427,6 +501,8 @@
 | `f64.ceil` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f64.trunc` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f64.round` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `roundTiesToAway` | `R02 §1.3` |
+| `f64.round_ties_even` | `现行` | 阶段 1 (`P-42`) | IEEE 754 `roundTiesToEven`，保留 `-0.0` | `R02 §1.3` |
+| `f64.mul_add` | `现行` | 阶段 1 (`P-42`) | IEEE 754 单次舍入 `fusedMultiplyAdd` | `R02 §1.3` |
 | `f64.fract` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f64.sqrt` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
 | `f64.cbrt` | `现行` | 阶段 1 (`P-37`) | — | `R02 §1.3` |
@@ -652,6 +728,14 @@ impl i8 {
   pub fn wrapping_abs(self) -> i8
   pub fn saturating_abs(self) -> i8
   pub fn unsigned_abs(self) -> u8
+  pub fn reverse_bits(self) -> i8
+  pub fn overflowing_add(self, rhs: i8) -> (i8, bool)
+  pub fn overflowing_sub(self, rhs: i8) -> (i8, bool)
+  pub fn overflowing_mul(self, rhs: i8) -> (i8, bool)
+  pub fn overflowing_neg(self) -> (i8, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (i8, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (i8, bool)
+  pub fn overflowing_abs(self) -> (i8, bool)
   @operator("+")
   pub fn (self, rhs: i8) -> i8
   @operator("-")
@@ -680,7 +764,7 @@ impl i8 {
 
 impl Eq for i8 { pub fn eq(self, other: i8) -> bool }
 impl Ord for i8 { pub fn cmp(self, other: i8) -> Ordering }
-impl Hash for i8 { pub fn hash(self) -> u64 }
+impl Hash for i8 { pub fn hash(self) -> u32 }
 impl Default for i8 { pub fn default() -> i8 }
 impl Clone for i8 { pub fn clone(self) -> i8 }
 
@@ -728,6 +812,14 @@ impl i16 {
   pub fn wrapping_abs(self) -> i16
   pub fn saturating_abs(self) -> i16
   pub fn unsigned_abs(self) -> u16
+  pub fn reverse_bits(self) -> i16
+  pub fn overflowing_add(self, rhs: i16) -> (i16, bool)
+  pub fn overflowing_sub(self, rhs: i16) -> (i16, bool)
+  pub fn overflowing_mul(self, rhs: i16) -> (i16, bool)
+  pub fn overflowing_neg(self) -> (i16, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (i16, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (i16, bool)
+  pub fn overflowing_abs(self) -> (i16, bool)
   @operator("+")
   pub fn (self, rhs: i16) -> i16
   @operator("-")
@@ -756,7 +848,7 @@ impl i16 {
 
 impl Eq for i16 { pub fn eq(self, other: i16) -> bool }
 impl Ord for i16 { pub fn cmp(self, other: i16) -> Ordering }
-impl Hash for i16 { pub fn hash(self) -> u64 }
+impl Hash for i16 { pub fn hash(self) -> u32 }
 impl Default for i16 { pub fn default() -> i16 }
 impl Clone for i16 { pub fn clone(self) -> i16 }
 
@@ -804,6 +896,14 @@ impl i32 {
   pub fn wrapping_abs(self) -> i32
   pub fn saturating_abs(self) -> i32
   pub fn unsigned_abs(self) -> u32
+  pub fn reverse_bits(self) -> i32
+  pub fn overflowing_add(self, rhs: i32) -> (i32, bool)
+  pub fn overflowing_sub(self, rhs: i32) -> (i32, bool)
+  pub fn overflowing_mul(self, rhs: i32) -> (i32, bool)
+  pub fn overflowing_neg(self) -> (i32, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (i32, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (i32, bool)
+  pub fn overflowing_abs(self) -> (i32, bool)
   @operator("+")
   pub fn (self, rhs: i32) -> i32
   @operator("-")
@@ -832,7 +932,7 @@ impl i32 {
 
 impl Eq for i32 { pub fn eq(self, other: i32) -> bool }
 impl Ord for i32 { pub fn cmp(self, other: i32) -> Ordering }
-impl Hash for i32 { pub fn hash(self) -> u64 }
+impl Hash for i32 { pub fn hash(self) -> u32 }
 impl Default for i32 { pub fn default() -> i32 }
 impl Clone for i32 { pub fn clone(self) -> i32 }
 
@@ -880,6 +980,14 @@ impl i64 {
   pub fn wrapping_abs(self) -> i64
   pub fn saturating_abs(self) -> i64
   pub fn unsigned_abs(self) -> u64
+  pub fn reverse_bits(self) -> i64
+  pub fn overflowing_add(self, rhs: i64) -> (i64, bool)
+  pub fn overflowing_sub(self, rhs: i64) -> (i64, bool)
+  pub fn overflowing_mul(self, rhs: i64) -> (i64, bool)
+  pub fn overflowing_neg(self) -> (i64, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (i64, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (i64, bool)
+  pub fn overflowing_abs(self) -> (i64, bool)
   @operator("+")
   pub fn (self, rhs: i64) -> i64
   @operator("-")
@@ -908,7 +1016,7 @@ impl i64 {
 
 impl Eq for i64 { pub fn eq(self, other: i64) -> bool }
 impl Ord for i64 { pub fn cmp(self, other: i64) -> Ordering }
-impl Hash for i64 { pub fn hash(self) -> u64 }
+impl Hash for i64 { pub fn hash(self) -> u32 }
 impl Default for i64 { pub fn default() -> i64 }
 impl Clone for i64 { pub fn clone(self) -> i64 }
 
@@ -947,6 +1055,16 @@ impl u8 {
     ensures 0 <= result && result <= 8
   pub fn rotate_left(self, n: u32) -> u8
   pub fn rotate_right(self, n: u32) -> u8
+  pub fn widening_mul(self, rhs: u8) -> (u8, u8)
+  pub fn carrying_add(self, rhs: u8, carry: bool) -> (u8, bool)
+  pub fn borrowing_sub(self, rhs: u8, borrow: bool) -> (u8, bool)
+  pub fn reverse_bits(self) -> u8
+  pub fn overflowing_add(self, rhs: u8) -> (u8, bool)
+  pub fn overflowing_sub(self, rhs: u8) -> (u8, bool)
+  pub fn overflowing_mul(self, rhs: u8) -> (u8, bool)
+  pub fn overflowing_neg(self) -> (u8, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (u8, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (u8, bool)
   @operator("+")
   pub fn (self, rhs: u8) -> u8
   @operator("-")
@@ -973,7 +1091,7 @@ impl u8 {
 
 impl Eq for u8 { pub fn eq(self, other: u8) -> bool }
 impl Ord for u8 { pub fn cmp(self, other: u8) -> Ordering }
-impl Hash for u8 { pub fn hash(self) -> u64 }
+impl Hash for u8 { pub fn hash(self) -> u32 }
 impl Default for u8 { pub fn default() -> u8 }
 impl Clone for u8 { pub fn clone(self) -> u8 }
 
@@ -1017,6 +1135,16 @@ impl u16 {
     ensures 0 <= result && result <= 16
   pub fn rotate_left(self, n: u32) -> u16
   pub fn rotate_right(self, n: u32) -> u16
+  pub fn widening_mul(self, rhs: u16) -> (u16, u16)
+  pub fn carrying_add(self, rhs: u16, carry: bool) -> (u16, bool)
+  pub fn borrowing_sub(self, rhs: u16, borrow: bool) -> (u16, bool)
+  pub fn reverse_bits(self) -> u16
+  pub fn overflowing_add(self, rhs: u16) -> (u16, bool)
+  pub fn overflowing_sub(self, rhs: u16) -> (u16, bool)
+  pub fn overflowing_mul(self, rhs: u16) -> (u16, bool)
+  pub fn overflowing_neg(self) -> (u16, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (u16, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (u16, bool)
   @operator("+")
   pub fn (self, rhs: u16) -> u16
   @operator("-")
@@ -1043,7 +1171,7 @@ impl u16 {
 
 impl Eq for u16 { pub fn eq(self, other: u16) -> bool }
 impl Ord for u16 { pub fn cmp(self, other: u16) -> Ordering }
-impl Hash for u16 { pub fn hash(self) -> u64 }
+impl Hash for u16 { pub fn hash(self) -> u32 }
 impl Default for u16 { pub fn default() -> u16 }
 impl Clone for u16 { pub fn clone(self) -> u16 }
 
@@ -1087,6 +1215,16 @@ impl u32 {
     ensures 0 <= result && result <= 32
   pub fn rotate_left(self, n: u32) -> u32
   pub fn rotate_right(self, n: u32) -> u32
+  pub fn widening_mul(self, rhs: u32) -> (u32, u32)
+  pub fn carrying_add(self, rhs: u32, carry: bool) -> (u32, bool)
+  pub fn borrowing_sub(self, rhs: u32, borrow: bool) -> (u32, bool)
+  pub fn reverse_bits(self) -> u32
+  pub fn overflowing_add(self, rhs: u32) -> (u32, bool)
+  pub fn overflowing_sub(self, rhs: u32) -> (u32, bool)
+  pub fn overflowing_mul(self, rhs: u32) -> (u32, bool)
+  pub fn overflowing_neg(self) -> (u32, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (u32, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (u32, bool)
   @operator("+")
   pub fn (self, rhs: u32) -> u32
   @operator("-")
@@ -1113,7 +1251,7 @@ impl u32 {
 
 impl Eq for u32 { pub fn eq(self, other: u32) -> bool }
 impl Ord for u32 { pub fn cmp(self, other: u32) -> Ordering }
-impl Hash for u32 { pub fn hash(self) -> u64 }
+impl Hash for u32 { pub fn hash(self) -> u32 }
 impl Default for u32 { pub fn default() -> u32 }
 impl Clone for u32 { pub fn clone(self) -> u32 }
 
@@ -1157,6 +1295,16 @@ impl u64 {
     ensures 0 <= result && result <= 64
   pub fn rotate_left(self, n: u32) -> u64
   pub fn rotate_right(self, n: u32) -> u64
+  pub fn widening_mul(self, rhs: u64) -> (u64, u64)
+  pub fn carrying_add(self, rhs: u64, carry: bool) -> (u64, bool)
+  pub fn borrowing_sub(self, rhs: u64, borrow: bool) -> (u64, bool)
+  pub fn reverse_bits(self) -> u64
+  pub fn overflowing_add(self, rhs: u64) -> (u64, bool)
+  pub fn overflowing_sub(self, rhs: u64) -> (u64, bool)
+  pub fn overflowing_mul(self, rhs: u64) -> (u64, bool)
+  pub fn overflowing_neg(self) -> (u64, bool)
+  pub fn overflowing_shl(self, rhs: u32) -> (u64, bool)
+  pub fn overflowing_shr(self, rhs: u32) -> (u64, bool)
   @operator("+")
   pub fn (self, rhs: u64) -> u64
   @operator("-")
@@ -1183,7 +1331,7 @@ impl u64 {
 
 impl Eq for u64 { pub fn eq(self, other: u64) -> bool }
 impl Ord for u64 { pub fn cmp(self, other: u64) -> Ordering }
-impl Hash for u64 { pub fn hash(self) -> u64 }
+impl Hash for u64 { pub fn hash(self) -> u32 }
 impl Default for u64 { pub fn default() -> u64 }
 impl Clone for u64 { pub fn clone(self) -> u64 }
 
@@ -1213,6 +1361,8 @@ impl f32 {
   pub fn ceil(self) -> f32
   pub fn trunc(self) -> f32
   pub fn round(self) -> f32
+  pub fn round_ties_even(self) -> f32
+  pub fn mul_add(self, a: f32, b: f32) -> f32
   pub fn fract(self) -> f32
   pub fn sqrt(self) -> f32
   pub fn cbrt(self) -> f32
@@ -1274,6 +1424,8 @@ impl f64 {
   pub fn ceil(self) -> f64
   pub fn trunc(self) -> f64
   pub fn round(self) -> f64
+  pub fn round_ties_even(self) -> f64
+  pub fn mul_add(self, a: f64, b: f64) -> f64
   pub fn fract(self) -> f64
   pub fn sqrt(self) -> f64
   pub fn cbrt(self) -> f64
@@ -1321,7 +1473,7 @@ impl bool {
 
 impl Eq for bool { pub fn eq(self, other: bool) -> bool }
 impl Ord for bool { pub fn cmp(self, other: bool) -> Ordering }
-impl Hash for bool { pub fn hash(self) -> u64 }
+impl Hash for bool { pub fn hash(self) -> u32 }
 impl Default for bool { pub fn default() -> bool }
 impl Clone for bool { pub fn clone(self) -> bool }
 
@@ -1343,7 +1495,7 @@ impl char {
 
 impl Eq for char { pub fn eq(self, other: char) -> bool }
 impl Ord for char { pub fn cmp(self, other: char) -> Ordering }
-impl Hash for char { pub fn hash(self) -> u64 }
+impl Hash for char { pub fn hash(self) -> u32 }
 impl Default for char { pub fn default() -> char }
 impl Clone for char { pub fn clone(self) -> char }
 
@@ -1381,7 +1533,7 @@ impl<T> Slice<T> {
 
 impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
 impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
-impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u32 }
 
 @builtin(type_ctor, syntax = "mut []T", ownership = "View", layout = "fields")
 struct MutSlice<T> {
@@ -1459,7 +1611,7 @@ impl<T, const N: isize> Array<T, N> {
 
 impl<T: Eq, const N: isize> Eq for Array<T, N> { pub fn eq(self, other: [N]T) -> bool }
 impl<T: Ord, const N: isize> Ord for Array<T, N> { pub fn cmp(self, other: [N]T) -> Ordering }
-impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u32 }
 impl<T: Default, const N: isize> Default for Array<T, N> { pub fn default() -> [N]T }
 impl<T: Clone, const N: isize> Clone for Array<T, N> { pub fn clone(self) -> [N]T }
 
@@ -1473,7 +1625,7 @@ impl<T> Nullable<T> {
 }
 
 impl<T: Eq> Eq for Nullable<T> { pub fn eq(self, other: T?) -> bool }
-impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u32 }
 impl<T> Default for Nullable<T> { pub fn default() -> T? }
 impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
 
@@ -1506,7 +1658,7 @@ impl<T: Int> Range<T> {
 }
 
 impl<T: Eq> Eq for Range<T> { pub fn eq(self, other: Range<T>) -> bool }
-impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
 
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
@@ -1525,7 +1677,7 @@ impl<T: Int> RangeInclusive<T> {
 }
 
 impl<T: Eq> Eq for RangeInclusive<T> { pub fn eq(self, other: RangeInclusive<T>) -> bool }
-impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u64 }
+impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u32 }
 impl<T: Clone> Clone for RangeInclusive<T> { pub fn clone(self) -> RangeInclusive<T> }
 
 @builtin(type_query, query = "sizeof")

@@ -1,0 +1,6 @@
+// A05：泛型函数名作值传给非 fn 形参 → 应拒绝
+fn gid<T>(a: T) -> T { return a }
+fn take(n: i64) -> i64 { return n }
+fn f() -> i64 {
+  return take(gid)
+}

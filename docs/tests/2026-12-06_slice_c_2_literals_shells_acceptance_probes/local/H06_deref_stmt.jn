@@ -1,0 +1,6 @@
+// H06_deref_stmt FC-9：语句位 *2 报 E0345（丢弃位 W0305）
+// expect: E0345,W0305
+fn bad() -> i64 {
+  *2
+  return 0
+}
