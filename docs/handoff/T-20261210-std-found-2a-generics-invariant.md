@@ -140,3 +140,16 @@
   - `lower_import_guard.ts`：**44 文件 0 违规，40/40 自检通过**
   - 撤回变异 `M8`（导出副本还原 `bpDeclForInv` 裸名回退）：**KILLED**（`std_found_2a_tests.ts` 精准变红）
   - 详细返工记录见 [`docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md`](../log/tasks/T-20261210-std-found-2a-generics-invariant.md)。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-10；验收对象 `9433f7ed`（返工代码提交 `9d3027ca`）
+- **报告**：[`docs/tests/2026-12-10_std_found_2a_generics_invariant_acceptance_rework.md`](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance_rework.md)（首轮报告 [`2026-12-10_std_found_2a_generics_invariant_acceptance.md`](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md)）
+- **门禁（主控实测）**：`regress --full` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `fuzz` `855662003` / `855662004`（`--gc-fault`）健全性 0/0、审计 0
+- **返工核对**：3 条返工清单全部落实。C99 与 `jrt` 现在共用中立层 `lookupMethodBlueprintDecl`，只按 `宿主.方法名` 取蓝图声明；探针 `pkg5` 两端都返回 −9496；`std_found_2a_tests` 17/17；复核轮新增 2 刀撤回变异全部变红；首轮五维探针逐行复跑结果不变
+- **修法性质**：8 项与 `T21` 退役、返工修复均为根本解决，没有新增临时措施
+- **台账收尾**：`D414`～`D418`、`D421`、`D440`～`D442` 总览改“已验收”并追加状态轨迹；`T21` 状态列追加“已验收”
+- **仍开放（范围外、基线既有）**：`D443`～`D446`
