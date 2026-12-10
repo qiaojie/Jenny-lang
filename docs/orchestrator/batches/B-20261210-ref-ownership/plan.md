@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261210-ref-2-ownership-dag-and-cfg | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md) |
+| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-ref-2-ownership-dag-and-cfg | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：实施方计划把 5,700 多行的所有权检查器拆成 7 个分层的小文件，同时把借用图构造里 7 个全局变量改成显式传参，前提是不改变任何行为。我自己写脚本复核了关键判断：178 个方法都分到了层；跨层只剩一类往上的调用，就是调用表达式检查入口（13 个函数、36 处），按计划改成参数传入后整张依赖图不会成环。原先每个字段谁都能改，拆后 22 个可变字段里有 18 个只剩一个模块写或被彻底去掉，不是把字段原样搬进一个大对象凑数。结构方向正确，予以放行。另外提醒了几处细节：一个守卫测试漏列；两个递归状态改成参数后要保持原先“整段调用期间都生效”的语义；一个运行期测试过去会读到上一次构造残留的别名表，需要实测确认结果不变。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m5s · 测试耗时 0s · Token 2.49M（in 56 / out 26.1k / think 13.2k / cache 2.34M） · $1.95 · 32 轮
 - **相关产出**：提交 `7180c284` · [docs/handoff/T-20261210-ref-2-ownership-dag-and-cfg.md](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md)
+
+#### 步骤 3：编码与自检（2026-12-10 13:57:18 +09:00）
+
+- **做了什么**：已把 5,761 行的所有权检查器拆成 7 层零循环依赖的子模块，并彻底清掉了借用构造器里的 7 个模块全局变量，整个重构严格做到零行为变化。拆完后把原本混在一个大类里的 33 个成员字段消掉了 5 个、用类型系统锁死了 8 个函数级字段单处可写、并把预约栈收回单一模块封装，为后续 FFI 和容器新特性留出了清晰插槽。全套 50 项回归、5 遍语料交叉校验、全仓诊断零差异比对、3,000 次新种子模糊测试以及 4 刀撤回变异验证均已通过，且完全没有碰触并行批次的禁区文件，现提交给独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m7s · 测试耗时 5m11s · Token 259.5k（in 186.2k / out 73.3k / think 19.0k / cache 17.03M） · 2 轮
+- **相关产出**：提交 `b66815b2` · [docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md](../../../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md) · [docs/handoff/T-20261210-ref-2-ownership-dag-and-cfg.md](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,11 +82,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-ref-2-ownership-dag-and-cfg · Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 14m27s（Agent 14m27s + 测试 0s）
-- **累计 Token 与费用**：agy 342.7k · claude 2.49M ($1.95)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 34m45s（Agent 29m34s + 测试 5m11s）
+- **累计 Token 与费用**：agy 602.2k · claude 2.49M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md) · [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [详细流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - verify/borrow_cfg/ir.ts 在 BcModule 上新增了 1 个可选只读元数据字段 typeEnv?: BcTypeEnv（未改任何 IR 语义节点或 borrow_cfg/types.ts），系交接单“禁触 sema/check.ts、清零 build.ts 全局状态、不改 IR 语义结构”约束交汇下的工程裁断（已获第 0 步核对补充 #1 放行）。
+  - callApply 与 calleeKey 因与 originOfCore / loanOf 构成 8 方法互递归 SCC，按无环要求归入 verify/ownership/origin.ts（偏离计划 §4.6 原列于 call.ts），理由已同步记入任务日志与 compiler_architecture_guide.md。
+  - 同步更新了 4 处受拆层影响的既有测试与守卫（run_tests.ts FC-10 迁至扫描 27 字段并加下限断言、lower_import_guard.ts 40/40 与 jrt_tests.ts:1984 覆盖 verify/ownership/、tools/tests/ref0_guards_test.ts 27/27 扩扫 verify/ownership/*.ts、type_tests.ts:97 透传 model.typeEnv），并行禁区改动为 0。
+  - 已更正第 0 步中关于 jrt_tests.ts Arena 一致性用例调用前未跑 buildBorrowCfg 的描述，并在导出副本实测确认 BASE 与 CUR 的 checkedFiles=265、totalMatchedBorrowGets=18 完全一致。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单自身口径冲突：一边写“不修改 ir.ts 语义结构，仅在 build.ts 内部消除全局状态”，一边禁止改 sema/check.ts，又要求 build.ts 零模块级可变状态。三条同时满足就只能经 BcModule 挂元数据、改动 ir.ts，实施方只好列成请验收线确认项，本轮在 step0_notes 裁断放行。
 <!-- ORCH:END:human_summary -->

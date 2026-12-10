@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-ref-ownership
-- 工作分支：orch/T-20261210-ref-2-ownership-dag-and-cfg；最新提交：7180c284
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 14m27s（Agent 14m27s + 测试 0s）；消耗：agy 342.7k · claude 2.49M ($1.95)
+- 工作分支：orch/T-20261210-ref-2-ownership-dag-and-cfg；最新提交：689f401f
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 34m45s（Agent 29m34s + 测试 5m11s）；消耗：agy 602.2k · claude 2.49M ($1.95)
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-10 13:22:25 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261210-ref-2-ownership-dag-and-cfg 与独立 worktree，先做第 0 步 |
 | 2026-12-10 13:32:50 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4d8245a6 并推送 |
 | 2026-12-10 13:36:58 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-10 13:57:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b66815b2 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m32s · regress 3m39s · regress --catalog 0s；合计 5m11s
+- verify：通过 @23cb7b69（第 1 次，311.0s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- verify/borrow_cfg/ir.ts 在 BcModule 上新增了 1 个可选只读元数据字段 typeEnv?: BcTypeEnv（未改任何 IR 语义节点或 borrow_cfg/types.ts），系交接单“禁触 sema/check.ts、清零 build.ts 全局状态、不改 IR 语义结构”约束交汇下的工程裁断（已获第 0 步核对补充 #1 放行）。
+- callApply 与 calleeKey 因与 originOfCore / loanOf 构成 8 方法互递归 SCC，按无环要求归入 verify/ownership/origin.ts（偏离计划 §4.6 原列于 call.ts），理由已同步记入任务日志与 compiler_architecture_guide.md。
+- 同步更新了 4 处受拆层影响的既有测试与守卫（run_tests.ts FC-10 迁至扫描 27 字段并加下限断言、lower_import_guard.ts 40/40 与 jrt_tests.ts:1984 覆盖 verify/ownership/、tools/tests/ref0_guards_test.ts 27/27 扩扫 verify/ownership/*.ts、type_tests.ts:97 透传 model.typeEnv），并行禁区改动为 0。
+- 已更正第 0 步中关于 jrt_tests.ts Arena 一致性用例调用前未跑 buildBorrowCfg 的描述，并在导出副本实测确认 BASE 与 CUR 的 checkedFiles=265、totalMatchedBorrowGets=18 完全一致。
 
 ## 流程摩擦
 
