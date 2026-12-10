@@ -37,7 +37,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { isViewType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { structInvariantWeavePolicy } from "../../sema/type_subst.ts";
+import { lookupMethodBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
 import {
   lowerReturnAbi,
   sanitizeCIdent,
@@ -1894,9 +1894,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
       else if (m.kind === "InvariantBlock") ownerInvExprs.push(...m.exprs);
     }
   }
-  const bpDeclForInv =
-    (ownerKeyForInv !== null ? ctx.blueprintContracts.get(`${ownerKeyForInv}.${inst.decl.name}`) : undefined) ??
-    ctx.blueprintContracts.get(inst.decl.name);
+  const bpDeclForInv = lookupMethodBlueprintDecl(ctx.blueprintContracts, ownerKeyForInv, inst.decl.name);
   const invPolicy = structInvariantWeavePolicy(inst.decl, bpDeclForInv, inst.implDecl ?? null, ownerInvExprs.length > 0);
   const structInvariant =
     invPolicy.weave && ownerStructForInv !== undefined && inst.selfType !== null

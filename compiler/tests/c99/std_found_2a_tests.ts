@@ -481,6 +481,117 @@ test "entry_test_only" {
       assert.equal(c99All.failed, 0);
     });
 
+    runCase("D416_Q1A_pkg_non_entry_module_entry_only_parity", () => {
+      // 返工补充 2（同探针 pkg6_d416_entry_only）：包内根模块与非入口子模块 sub/mod.jni 双端条数严格对齐，
+      // 锁住 entryFilePathsOf 与 check_file.ts#entryBlueprintFiles 等价性
+      const dir = mkdtempSync(join(rootTmp, "d416-pkg6-"));
+      mkdirSync(join(dir, "sub"), { recursive: true });
+      writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "demo6"\nversion = "0.1.0"\n', "utf8");
+      const subJni = join(dir, "sub", "mod.jni");
+      writeFileSync(
+        subJni,
+        `\`\`\`jenny_decl
+module demo6.sub
+
+pub fn twice(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+struct SubAux {
+  k: i64,
+}
+
+test "sub twice" {
+  val a: SubAux = SubAux { k: 4 }
+  assert(twice(a.k) == 8)
+}
+\`\`\`
+`,
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "sub", "mod.jn"),
+        "module demo6.sub\npub fn twice(x: i64) -> i64 {\n  return x * 2\n}\n",
+        "utf8",
+      );
+      const rootJni = join(dir, "demo6.jni");
+      writeFileSync(
+        rootJni,
+        `\`\`\`jenny_decl
+module demo6
+import std.cmp
+import demo6.sub
+
+pub fn top(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+struct Aux {
+  k: i64,
+}
+
+impl Aux {
+  fn dbl(self) -> i64 {
+    return self.k * 2
+  }
+}
+
+test "entry aux struct with std.cmp" {
+  val a: Aux = Aux { k: 3 }
+  val r: cmp.Reverse<i64> = cmp.Reverse { value: 5 }
+  assert(a.dbl() == 6)
+  assert(cmp.min(1, 2) == 1)
+  assert(std.cmp.max(4, 9) == 9)
+  assert(top(sub.twice(2)) == 5)
+  assert(r.value == 5)
+}
+
+test "entry second" {
+  assert(top(1) == 2)
+}
+\`\`\`
+`,
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "demo6.jn"),
+        "module demo6\nimport demo6.sub\npub fn top(x: i64) -> i64 {\n  return x + 1\n}\n",
+        "utf8",
+      );
+
+      // 1. 包内根入口：双端各跑 2 条入口测试（不含 sub 与 std.cmp 测试）
+      const rootJs = runJennyInProcess(["test", rootJni, "--backend=js"]);
+      assert.equal(rootJs.status, 0, `root jenny test --backend=js 失败：\n${rootJs.stdout}\n${rootJs.stderr}`);
+      const rootC99 = runJennyInProcess(["test", rootJni, "--backend=c99"]);
+      assert.equal(rootC99.status, 0, `root jenny test --backend=c99 失败：\n${rootC99.stdout}\n${rootC99.stderr}`);
+      assert.deepEqual(
+        extractTestNames(rootJs.stdout),
+        ["entry aux struct with std.cmp", "entry second"],
+        `root jrt 应仅跑入口 2 条，实得：${extractTestNames(rootJs.stdout).join(", ")}`,
+      );
+      assert.deepEqual(
+        extractTestNames(rootC99.stdout),
+        ["entry aux struct with std.cmp", "entry second"],
+        `root C99 应仅跑入口 2 条，实得：${extractTestNames(rootC99.stdout).join(", ")}`,
+      );
+
+      // 2. 包内非入口子模块 sub/mod.jni：双端各只跑该模块自己的 1 条测试（不含根模块 demo6 测试）
+      const subJs = runJennyInProcess(["test", subJni, "--backend=js"]);
+      assert.equal(subJs.status, 0, `sub/mod.jni jenny test --backend=js 失败：\n${subJs.stdout}\n${subJs.stderr}`);
+      const subC99 = runJennyInProcess(["test", subJni, "--backend=c99"]);
+      assert.equal(subC99.status, 0, `sub/mod.jni jenny test --backend=c99 失败：\n${subC99.stdout}\n${subC99.stderr}`);
+      assert.deepEqual(
+        extractTestNames(subJs.stdout),
+        ["sub twice"],
+        `sub/mod.jni jrt 应仅跑本模块 1 条，实得：${extractTestNames(subJs.stdout).join(", ")}`,
+      );
+      assert.deepEqual(
+        extractTestNames(subC99.stdout),
+        ["sub twice"],
+        `sub/mod.jni C99 应仅跑本模块 1 条，实得：${extractTestNames(subC99.stdout).join(", ")}`,
+      );
+    });
+
     // -------------------------------------------------------------------------
     // 3. D417：泛型类型别名作关联函数宿主（单级 / 多级 / 部分特化 / 内建泛型别名）
     // -------------------------------------------------------------------------
@@ -756,6 +867,71 @@ fn entry_bad_pub_mut_raise_exit() -> i64 {
       assertDualInvariantTrap(dir, sharedCache, jn, "entry_bad_pub_entry", sanFlags);
       assertDualInvariantTrap(dir, sharedCache, jn, "entry_bad_pub_mut_exit", sanFlags);
       assertDualInvariantTrap(dir, sharedCache, jn, "entry_bad_pub_mut_raise_exit", sanFlags);
+    });
+
+    runCase("D418_private_method_no_bare_name_blueprint_collision", () => {
+      // 返工补充 1（同探针 pkg5_d418_c99_private_method_regression）：
+      // 另一模块 .jni 有带契约的同名顶层 `pub fn shift`，入口结构体 Pt2 的私有方法 `shift` 中途破坏不变式、
+      // `pub fn dip` 收尾恢复；实例方法只按 `${owner}.${name}` 查蓝图，不得回退裸名误将私有方法判为 pub 织入 invariant
+      const dir = mkdtempSync(join(rootTmp, "d418-pkg5-"));
+      mkdirSync(join(dir, "lib"), { recursive: true });
+      writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "demo5"\nversion = "0.1.0"\n', "utf8");
+      writeFileSync(
+        join(dir, "lib", "mod.jni"),
+        `\`\`\`jenny_decl
+module demo5.lib
+
+pub fn shift(d: i64) -> i64
+  requires d >= -1000
+\`\`\`
+`,
+        "utf8",
+      );
+      writeFileSync(
+        join(dir, "lib", "mod.jn"),
+        `module demo5.lib
+
+pub fn shift(d: i64) -> i64 {
+  return d + 1
+}
+`,
+        "utf8",
+      );
+      const entry = join(dir, "demo5.jn");
+      writeFileSync(
+        entry,
+        `module demo5
+import demo5.lib
+
+struct Pt2 {
+  pub x: i64,
+  invariant self.x > 0
+}
+
+impl Pt2 {
+  fn shift(mut self, d: i64) {
+    self.x = self.x - d
+  }
+  pub fn dip(mut self) -> i64
+    ensures self.x == old(self.x)
+  {
+    self.shift(100)
+    val r: i64 = self.x
+    self.shift(-100)
+    return r
+  }
+}
+
+fn main_check() -> i64 {
+  var p: Pt2 = Pt2 { x: 5 }
+  val r: i64 = p.dip()
+  return r * 100 + lib.shift(3)
+}
+`,
+        "utf8",
+      );
+      // r = 5 - 100 = -95; -95 * 100 + (3 + 1) = -9496
+      assertDualPassInt(dir, sharedCache, entry, "main_check", -9496, sanFlags);
     });
 
     runCase("D418_release_erasure_parity_with_contracts", () => {

@@ -87,6 +87,7 @@ import {
   expandAliasWithMap,
   isAbstractAssocProj,
   isConcreteAssocProj,
+  lookupMethodBlueprintDecl,
   makeProjTraitLookup,
   reduceTypeWithAssoc,
   resolveImplTargetType,
@@ -2118,7 +2119,7 @@ export class JsGen {
       this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(this.gcState.lowerError)}); }`);
       return;
     }
-    const blueprint = this.contracts.get(owner === null ? dn : `${owner}.${d.name}`);
+    const blueprint = owner !== null ? lookupMethodBlueprintDecl(this.contracts, owner, d.name) : this.contracts.get(dn);
     const own = this.effectiveTypeParams(d, blueprint);
     // R7-B2：impl 层形参进发射体 __td 序前段——`impl<T> W<T>` 的方法体里 `sizeof<T>()`
     // 直接取 __td 槽；同名形参（方法声明遮蔽 impl）不重复占位

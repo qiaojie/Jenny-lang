@@ -1598,9 +1598,9 @@ fn main() -> i64 { return inf(1) }
   });
 
   // -------------------------------------------------------------------------
-  // T15：Std-Found-2a 泛型、结构体不变式与类型集清障 8 项根治双端端到端套件（15 项全绿）
+  // T15：Std-Found-2a 泛型、结构体不变式与类型集清障 8 项根治双端端到端套件（17 项全绿）
   // -------------------------------------------------------------------------
-  runTest("T15 Std-Found-2a 八项根治双端端到端套件（D414~D418/D421/D440~D442，15 项全绿）", () => {
+  runTest("T15 Std-Found-2a 八项根治双端端到端套件（D414~D418/D421/D440~D442，17 项全绿）", () => {
     const summary = runStdFound2aTests(true);
     assert.equal(summary.failed, 0, `Std-Found-2a std_found_2a_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);

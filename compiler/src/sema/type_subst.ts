@@ -1191,6 +1191,19 @@ export interface StructInvariantWeavePolicy {
 }
 
 /**
+ * 单一中立层实例方法蓝图声明查表（关闭 D418 返工）：
+ * 实例方法仅按 `${ownerKey}.${fnName}` 查配对 `.jni` 蓝图声明，严禁回退裸名 `fnName` 撞到他模块同名顶层自由函数。
+ * 由 `backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts` 共用。
+ */
+export function lookupMethodBlueprintDecl<T>(
+  blueprints: ReadonlyMap<string, T>,
+  ownerKey: string | null,
+  fnName: string,
+): T | undefined {
+  return ownerKey !== null ? blueprints.get(`${ownerKey}.${fnName}`) : undefined;
+}
+
+/**
  * 单一中立层 `struct invariant` 方法编织判定（R02 §4 / R03 §4.2，关闭 D418；jrt 与 C99 共用，禁止双端各写一份）：
  * 仅对含 `invariant` 声明的名义 `struct` 的显式 `pub` 实例方法编织（`impl Trait for S` 省略 `pub` 不编织；
  * `drop(own self)` 析构钩子不编织）；入口必检，`own self` 出口不检，`mut self` 异常/错误出口亦须检查。
