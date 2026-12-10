@@ -254,10 +254,14 @@ export function runStdBugfix1Tests(quiet = false): StdBugfix1TestSummary {
           "}",
           "",
           "fn t_fill_and_pos_construct() -> i64 {",
-          "  val a1: [3]i64 = [3]i64 { fill: 7 }",
-          "  val a2: [3]i64 = [3]i64 { 2, 4, 6 }",
+          "  val a1 = [3]i64 { fill: 7 }",
+          "  val a2 = [3]i64 { 2, 4, 6 }",
           "  val a3: [3]i64 = pass_arr([5, 6, 7])",
-          "  return a1.as_slice().sum_i64() + a2.as_slice().sum_i64() + a3.as_slice().sum_i64()",
+          "  val x1: i64 = 10",
+          "  val x2: i64 = 20",
+          "  val x3: i64 = 30",
+          "  val a4_sum: i64 = [x1, x2, x3].as_slice().sum_i64()",
+          "  return a1.as_slice().sum_i64() + a2.as_slice().sum_i64() + a3.as_slice().sum_i64() + a4_sum",
           "}",
           "",
           "fn t_empty_nested_and_generic() -> i64 {",
@@ -275,11 +279,11 @@ export function runStdBugfix1Tests(quiet = false): StdBugfix1TestSummary {
       // t_lit_and_subviews:
       // s1=10, s2=5, gc1=20, fallback_ro=10, mt=400, b1=11 (a=[11,2,3,4]),
       // b2=103 (a=[11,2,103,4]), s_left=13, s_right=107 => total = 679
-      // t_fill_and_pos_construct: 21 + 12 + 18 = 51
+      // t_fill_and_pos_construct: 21 + 12 + 18 + 60 = 111
       // t_empty_nested_and_generic: 0 + 20 + 20 + 20 = 60
       runDualInt(dir, sharedCache, f, ["t_lit_and_subviews", "t_fill_and_pos_construct", "t_empty_nested_and_generic"], {
         t_lit_and_subviews: 679n,
-        t_fill_and_pos_construct: 51n,
+        t_fill_and_pos_construct: 111n,
         t_empty_nested_and_generic: 60n,
       });
     });

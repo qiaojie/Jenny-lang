@@ -10271,7 +10271,7 @@ export class Runtime {
           if (isF32) dv.setFloat32(0, x, le);
           else dv.setFloat64(0, x, le);
           const u8 = new Uint8Array(buf);
-          return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")));
+          return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")), { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "total_cmp": {
           const b = expectFlt(this.val(a0, site), true);
@@ -10553,7 +10553,7 @@ export class Runtime {
           for (let i = 0; i < byteLen; i++) {
             items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
           }
-          return this.arr(items);
+          return this.arr(items, { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "to_be_bytes": {
           const byteLen = Number(bits) / 8;
@@ -10562,7 +10562,7 @@ export class Runtime {
           for (let i = byteLen - 1; i >= 0; i--) {
             items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
           }
-          return this.arr(items);
+          return this.arr(items, { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "swap_bytes": {
           const byteLen = Number(bits) / 8;

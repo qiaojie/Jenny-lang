@@ -64,7 +64,7 @@ const J = {
         Object.keys(v.f).map((k) => f(v.f[k])),
         {
           ...(et !== null ? { elemTy: et } : {}),
-          ...(elemDict !== undefined ? { elemDict } : v.dicts !== undefined ? { dicts: v.dicts } : {}),
+          ...(elemDict !== undefined ? { elemDict } : {}),
         },
       );
     }
