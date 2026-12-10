@@ -11,9 +11,9 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { coreOf } from "../../src/core/lower.ts";
@@ -58,7 +58,9 @@ function checkPkg(
   const dir = mkdtempSync(join(tmpdir(), "jenny-ffi1-pkg-"));
   try {
     for (const [rel, content] of Object.entries(files)) {
-      writeFileSync(join(dir, rel), content, "utf8");
+      const full = join(dir, rel);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content, "utf8");
     }
     const r = checkFile(join(dir, entryRel), allowVnext);
     const codes: string[] = [];
@@ -155,6 +157,55 @@ fn ok(pm: raw(mut) i32, pmo: raw(mut)? i32, a: raw i32, b: raw i32) -> bool {
     "main.jn",
   );
   assert.ok(hasCode(mutPtrRetBad.codes, "E0345"), `Vec<i32>.as_ptr() 赋给 raw(mut) i32 应报 E0345，实得 ${JSON.stringify(mutPtrRetBad.codes)}`);
+
+  // F2 控制流壳正交矩阵（SOP §5 G2 ④）：非可空 raw / raw(mut) / raw (i32?) 在 == / != / 对称 null == p / 绑定 / if / match / catch 拒收 null
+  const nullNonNullableCases: readonly (readonly [string, string])[] = [
+    ["raw == null", `fn f(p: raw i32) -> bool { return p == null }\n`],
+    ["null == raw", `fn f(p: raw i32) -> bool { return null == p }\n`],
+    ["raw(mut) != null", `fn f(p: raw(mut) i32) -> bool { return p != null }\n`],
+    ["raw (i32?) == null", `fn f(p: raw (i32?)) -> bool { return p == null }\n`],
+    ["bind null to raw", `fn f() -> void { val _p: raw i32 = null }\n`],
+    ["if shell null -> raw", `fn f(c: bool, q: raw i32) -> raw i32 { return if c { q } else { null } }\n`],
+    ["match shell null -> raw", `fn f(k: i64, q: raw i32) -> raw i32 { return match k { 0 -> q _ -> null } }\n`],
+    ["catch shell null -> raw", `error E { Bad }\nfn mk(q: raw i32) -> raw i32 ! E { return q }\nfn f(q: raw i32) -> raw i32 { return mk(q) catch { null } }\n`],
+  ];
+  for (const [label, src] of nullNonNullableCases) {
+    const codes = checkRawCodes(src);
+    assert.ok(hasCode(codes, "E0345"), `[${label}] 须报 E0345，实得 ${JSON.stringify(codes)}`);
+  }
+
+  // 可空 raw? / raw(mut)? 在控制流壳与判空窄化中合法
+  const nullNullableOk = checkRawCodes(`
+error E { Bad }
+fn mk(q: raw i32) -> raw i32 ! E { return q }
+fn ok(c: bool, k: i64, p: raw? i32, pm: raw(mut)? i32, q: raw i32) -> usize {
+  val _a: raw? i32 = if c { q } else { null }
+  val _b: raw? i32 = match k { 0 -> q _ -> null }
+  val _c: raw? i32 = mk(q) catch { null }
+  if p != null && pm != null {
+    val ro: raw i32 = p
+    val rw: raw(mut) i32 = pm
+    return ro.addr() + rw.addr()
+  }
+  return 0
+}
+`);
+  assert.deepEqual(nullNullableOk, [], `可空 raw?/raw(mut)? 壳与窄化应零诊断，实得 ${JSON.stringify(nullNullableOk)}`);
+
+  // F1 多跳别名 + 跨模块导出别名（m.Al.make / import sub.m.{Al}）
+  const multiHopAliasBad = checkPkg(
+    {
+      "Tapestry.toml": `[package]\nallow_effects = ["Unsafe"]\n`,
+      "sub/m.jn": `module sub.m\npub struct S { pub v: i64 }\nimpl S {\n  @unsafe_api("pre")\n  pub fn make() -> S { return S { v: 1 } }\n}\npub type ExportAl = S\n`,
+      "main.jn": `module main\nimport sub.m.{ExportAl}\nimport sub.m\ntype Hop2 = ExportAl\nfn a() -> i64 { return ExportAl.make().v }\nfn b() -> i64 { return m.ExportAl.make().v }\nfn c() -> i64 { return Hop2.make().v }\n`,
+    },
+    "main.jn",
+  );
+  assert.equal(
+    multiHopAliasBad.codes.filter((c) => c.startsWith("E0611")).length,
+    3,
+    `多跳与跨模块别名调用 @unsafe_api 须各报 1 次 E0611，实得 ${JSON.stringify(multiHopAliasBad.codes)}`,
+  );
 });
 
 test("FFI-1 T2：raw 杂项语义边界（非 TrivialCopy read/write、drop、own、new raw、impl raw、dyn 擦除、模式匹配）", () => {

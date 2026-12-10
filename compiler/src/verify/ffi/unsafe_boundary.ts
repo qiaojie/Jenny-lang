@@ -247,17 +247,38 @@ export function checkUnsafeBoundary(opts: UnsafeBoundaryOptions): SemaDiagnostic
     hasNamedAttr(idx.declAttrs.get(`method:${owner}.${methodName}`), "unsafe_api") ||
     hasNamedAttr(idx.methods.get(`${owner}.${methodName}`)?.attrs, "unsafe_api");
 
+  /** 将类型宿主名（含本地/跨模块/多跳/泛型单目标类型别名）展开到最终名义宿主键（带环保护） */
+  const resolveTypeHostKey = (initialKey: string): string => {
+    let cur = initialKey;
+    const seen = new Set<string>();
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      const alias = idx.typeAliases.get(cur);
+      if (alias === undefined || alias.targets.length !== 1) break;
+      const target = alias.targets[0]!;
+      if (target.kind !== "TypeName") break;
+      cur = nomName(target);
+    }
+    return cur;
+  };
+
   const typeHostOfExpr = (e: Expr, locals: ReadonlySet<string>): string | null => {
     if (e.kind === "IdentExpr") {
       if (locals.has(e.name)) return null;
+      const r = declRefs.get(e);
+      if (r !== undefined && r.rest.length === 0 && r.member.kind === "type") {
+        return resolveTypeHostKey(unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name)));
+      }
       const key = identName(e);
-      if (idx.structs.has(key) || idx.enums.has(key) || idx.typeAliases.has(key)) return key;
+      if (idx.structs.has(key) || idx.enums.has(key) || idx.typeAliases.has(key)) {
+        return resolveTypeHostKey(key);
+      }
       return null;
     }
     if (e.kind === "FieldExpr") {
       const r = declRefs.get(e);
       if (r !== undefined && r.rest.length === 0 && r.member.kind === "type") {
-        return unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name));
+        return resolveTypeHostKey(unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name)));
       }
     }
     return null;

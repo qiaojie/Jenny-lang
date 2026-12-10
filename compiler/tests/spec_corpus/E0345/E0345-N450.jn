@@ -1,0 +1,10 @@
+// case: E0345-N450
+// spec: P-02 §8.2 微矩阵 2: 只读 raw T 不得隐式转为可变 raw(mut) T（报 E0345）
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad(p: raw i32) -> raw(mut) i32 {
+  return p
+}

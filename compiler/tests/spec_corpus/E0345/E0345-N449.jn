@@ -1,0 +1,10 @@
+// case: E0345-N449
+// spec: P-02 §8.3 微矩阵 3: 非可空 raw(mut) T 与 null 做 != 比较报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad(p: raw(mut) i32) -> bool {
+  return p != null
+}

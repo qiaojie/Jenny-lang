@@ -1,0 +1,15 @@
+// case: E0611-N14
+// spec: P-02 §4.1 (R-2b): 经成员导入类型别名调用 @unsafe_api 关联函数在 mask [Unsafe] 块外须报 E0611
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import sub.m.{S}
+
+type Al = S
+
+fn bad() -> i64 {
+  return Al.make().v
+}
