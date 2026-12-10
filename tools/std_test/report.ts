@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FnHotspotEntry, LoopHotspotEntry, ProfileCounterSet } from "../../compiler/runtime/profiler.ts";
-import type { StdStepReport } from "./types.ts";
+import type { C5BudgetKey, StdStepReport } from "./types.ts";
 
 function cmpCodePoint(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -36,7 +36,7 @@ export function resolveCompilerCommit(repoRoot: string): string {
 }
 
 /**
- * 多测试 ProfileCounterSet 聚合（第 0 步核对确认项 2）：
+ * 多测试 ProfileCounterSet 聚合：
  * - 可加项（T1 全部计数、T2 步数/调用/循环/扩容）累加；
  * - 水位项（maxCallDepth / peakLiveSemanticRes / peakTempCells）取最大值；
  * - memoryDomain 取 simPeakFootprintBytes 最大的峰值快照（守住五分量加和恒等式），
@@ -279,10 +279,22 @@ export function writeReportAtomic(outPath: string, report: StdStepReport): void 
   renameSync(tmpPath, outPath);
 }
 
+function formatBudgetRelaxNotice(report: StdStepReport): string | null {
+  const keys = report.c5_budget.cli_relaxed_keys;
+  if (keys.length === 0) return null;
+  const details = keys.map((k: C5BudgetKey) => {
+    const bpVal = report.c5_budget.blueprint_budget[k];
+    const cliVal = report.c5_budget.cli_budget[k];
+    return `${k}: 蓝图=${bpVal} -> CLI 覆盖放宽=${cliVal}`;
+  });
+  return `  ⚠ C5 预算覆盖提示（CLI 放宽了蓝图声明）：${details.join("；")}`;
+}
+
 /**
  * 按阶段渲染终端摘要：
- * - coding 阶段严守 Q3 / FC-3：仅输出黑盒相容精简摘要，绝不泄露留出信息，也不混入规模探针结果；
- * - preflight / accepting 阶段输出完整 C1~C5 摘要（明确标定 C5 为 jrt 参考指标、纯记录零拦截）。
+ * - coding 阶段严守 Q3 / FC-3 / FC-12：仅输出黑盒相容精简摘要与脱敏蓝图级预算诊断，绝不泄露留出信息，也不混入规模探针结果；
+ * - preflight / accepting 阶段输出完整 C1~C6 + C5 硬预算 + R-Std-7 英文门禁摘要，且对 bits32_status=skipped_no_toolchain
+ *   与 CLI 预算放宽覆盖单独打印醒目提示行（核对补充 4 / 5）。
  */
 export function formatTerminalSummary(report: StdStepReport): string {
   const lines: string[] = [];
@@ -299,6 +311,23 @@ export function formatTerminalSummary(report: StdStepReport): string {
     lines.push(
       `  C3 安全：leaks=${report.c3_safety.leaks}, violations=${report.c3_safety.violations}, faults=${report.c3_safety.faults}, minor=${report.c3_safety.minor_events}`,
     );
+    if (report.c5_budget.enforced) {
+      lines.push(
+        `  C5 硬预算：${report.c5_budget.passed ? "通过" : `未通过（${report.c5_budget.violations.length} 项超标）`}（source=${report.c5_budget.declared_source}）`,
+      );
+      const relax = formatBudgetRelaxNotice(report);
+      if (relax !== null) lines.push(relax);
+    }
+    if (report.c6.ran) {
+      lines.push(
+        `  C6 C99：${report.c6.passed ? "通过" : "未通过"}（bits32=${report.c6.bits32_status}, sanitize=${report.c6.sanitize_status}）`,
+      );
+    }
+    if (report.english_gate.enforced) {
+      lines.push(
+        `  R-Std-7 英文：${report.english_gate.passed ? "通过" : `未通过（${report.english_gate.total_hits} 处 CJK）`}`,
+      );
+    }
     if (!report.gate_passed) {
       for (const f of report.gate_failures) lines.push(`  ✘ ${f}`);
     }
@@ -326,9 +355,45 @@ export function formatTerminalSummary(report: StdStepReport): string {
   const ti = report.c5_profile.targetInclusive;
   const sp = ti?.t2.memoryDomain.spaceEfficiency;
   const loc = ti?.t2.memoryDomain.localityScore;
+  const c5ModeTag = report.c5_budget.enforced
+    ? `硬预算已启用=${report.c5_budget.passed ? "PASS" : "FAIL"}，source=${report.c5_budget.declared_source}`
+    : "纯记录零拦截";
   lines.push(
-    `  C5 jrt参考计数（jrt_reference，costModelVersion=1，纯记录零拦截）：steps=${ti?.t2.abstractSteps ?? 0}, allocs=${ti?.t1.totalSemanticAllocs ?? 0}, space=${sp == null ? "n/a" : sp.toFixed(3)}, locality=${loc == null ? "n/a" : loc.toFixed(3)}, scaling=${report.c5_profile.scaling_groups.length} 组, perf_notes=[${report.c5_profile.perf_notes.join(",")}]`,
+    `  C5 jrt参考计数（jrt_reference，costModelVersion=1，${c5ModeTag}）：steps=${ti?.t2.abstractSteps ?? 0}, allocs=${ti?.t1.totalSemanticAllocs ?? 0}, space=${sp == null ? "n/a" : sp.toFixed(3)}, locality=${loc == null ? "n/a" : loc.toFixed(3)}, scaling=${report.c5_profile.scaling_groups.length} 组, perf_notes=[${report.c5_profile.perf_notes.join(",")}]`,
   );
+  const relaxNotice = formatBudgetRelaxNotice(report);
+  if (relaxNotice !== null) lines.push(relaxNotice);
+
+  // C6 原生 C99 双字长摘要（核对补充 4：bits32_status=skipped_no_toolchain 单独打一行醒目提示）
+  if (report.c6.ran) {
+    const b64 = report.c6.bits64;
+    const b64Text = b64 === null
+      ? "n/a"
+      : `${b64.passed ? "PASS" : "FAIL"}(bp=${b64.blueprint?.passed_count ?? 0}/${b64.blueprint?.total ?? 0},live=${b64.blueprint?.audit_live_allocs ?? "n/a"}${b64.holdout !== null ? `,ho=${b64.holdout.passed_count}/${b64.holdout.total}` : ""})`;
+    const b32Text = report.c6.bits32 !== null
+      ? `${report.c6.bits32.passed ? "PASS" : "FAIL"}(bp=${report.c6.bits32.blueprint?.passed_count ?? 0}/${report.c6.bits32.blueprint?.total ?? 0})`
+      : report.c6.bits32_status;
+    lines.push(
+      `  C6 C99原生：${report.c6.passed ? "PASS" : "FAIL"}，64-bit=${b64Text}，32-bit=${b32Text}，sanitize=${report.c6.sanitize_status}${report.c6.sanitizers_applied.length > 0 ? `[${report.c6.sanitizers_applied.join(",")}]` : ""}`,
+    );
+    if (report.c6.bits32_status === "skipped_no_toolchain") {
+      lines.push(
+        "  ⚠ C6 32-bit 跳过（skipped_no_toolchain）：当前宿主无 32 位原生工具链；按 R-Std-6 升 Production 前须在具备 32 位工具链的宿主上以 --c99-bits32 on 复验",
+      );
+    }
+  } else {
+    lines.push(
+      `  C6 C99原生：未运行（${report.c6.skipped_reason ?? "skipped"}，bits32=${report.c6.bits32_status}，sanitize=${report.c6.sanitize_status}）`,
+    );
+  }
+
+  // R-Std-7 全英文零 CJK 门禁摘要
+  const eg = report.english_gate;
+  const relaxTag = eg.header_relax_ignored ? "，已拦截头部放宽" : "";
+  lines.push(
+    `  R-Std-7 英文：${eg.enforced ? (eg.passed ? "PASS" : "FAIL") : "INFO"}（mode=${eg.mode}, tier=${eg.tier}${relaxTag}, hits=${eg.total_hits}）`,
+  );
+
   if (!report.gate_passed) {
     for (const f of report.gate_failures) lines.push(`  ✘ ${f}`);
   }

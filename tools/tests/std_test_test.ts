@@ -18,6 +18,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectModuleStaticSummary } from "../../compiler/src/check_file.ts";
+import { evaluateC5Budget, EMPTY_BUDGET_LIMITS } from "../std_test/budget.ts";
+import { checkBackendParity, normalizeCaseKey, runC6C99Gate } from "../std_test/c99_gate.ts";
+import { evaluateEnglishGate } from "../std_test/english_gate.ts";
 import { fitScalingGroup, parseScaleTestName, type ScalePointInput } from "../std_test/ols.ts";
 import { resolveCompilerCommit } from "../std_test/report.ts";
 import type { StdStepReport } from "../std_test/types.ts";
@@ -1265,6 +1268,876 @@ runCase("6c. 无 .git 导出目录 resolveCompilerCommit 安全回退 \"unknown\
     } else {
       assert.equal(cur, "unknown", "无 .git 导出副本的仓库根应回退 \"unknown\"");
     }
+  });
+});
+
+console.log("\n[7] C6 原生 C99 双字长与零泄漏硬门禁（R-Std-6）");
+
+runCase("7a. preflight 默认跑 C99 64 位（strict-handles + rt-audit=alloc + 32位状态显式提示）", () => {
+  withTempDir("jenny-stdtest-7a-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const repPath = join(dir, "c6_pre.json");
+    const r = runStdTestCli([fx.modA, "--stage", "preflight", "--no-revdeps", "--report-out", repPath]);
+    assert.equal(r.code, 0, `preflight C6 应通过，实得 ${r.code}:\n${r.out}`);
+    const rep = readReport(repPath) as unknown as Record<string, unknown>;
+    const c6 = rep.c6 as Record<string, unknown> | undefined;
+    assert.ok(c6 !== undefined, "StdStepReport 必须含 c6 字段");
+    assert.equal(c6.ran, true);
+    assert.equal(c6.passed, true);
+    const bits64 = c6.bits64 as Record<string, unknown> | null;
+    assert.ok(bits64 !== null);
+    assert.equal(bits64.passed, true);
+    const bp = bits64.blueprint as Record<string, unknown>;
+    assert.equal(bp.passed, true);
+    assert.equal(bp.passed_count, 1);
+    assert.equal(bp.audit_live_allocs, 0);
+    if (c6.bits32_status === "skipped_no_toolchain") {
+      assert.ok(
+        r.stdout.includes("skipped_no_toolchain") || r.stdout.includes("32-bit 跳过"),
+        `bits32_status=skipped_no_toolchain 时终端摘要必须单独醒目提示：\n${r.stdout}`,
+      );
+    }
+  });
+});
+
+runCase("7b. accepting 挂仓外 --holdout：C99 64 位精确只跑留出探针且零泄漏零分叉", () => {
+  withTempDir("jenny-stdtest-7b-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const repPath = join(dir, "c6_ho.json");
+    const r = runStdTestCli([
+      fx.modA,
+      "--stage", "accepting",
+      "--no-revdeps",
+      "--holdout", fx.extHoldout,
+      "--report-out", repPath,
+    ]);
+    assert.equal(r.code, 0, `accepting+holdout C6 应通过，实得 ${r.code}:\n${r.out}`);
+    const rep = readReport(repPath) as unknown as Record<string, unknown>;
+    const c6 = rep.c6 as Record<string, unknown>;
+    assert.equal(c6.ran, true);
+    assert.equal(c6.passed, true);
+    const bits64 = c6.bits64 as Record<string, unknown>;
+    const ho = bits64.holdout as Record<string, unknown> | null;
+    assert.ok(ho !== null, "C6 bits64 必须执行留出探针");
+    assert.equal(ho.ran, true);
+    assert.equal(ho.passed, true);
+    assert.equal(ho.total, 2, "C6 留出探针 total 必须精确等于 2，不混入蓝图用例");
+    assert.equal(ho.audit_live_allocs, 0);
+    assert.deepEqual(bits64.parity_mismatches, []);
+  });
+});
+
+runCase("7c. --c99-bits32 on 在无 32 位工具链宿主上失败关闭（退出码 1）", () => {
+  withTempDir("jenny-stdtest-7c-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const repPath = join(dir, "c6_b32.json");
+    const r = runStdTestCli([
+      fx.modA,
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--c99-bits32", "on",
+      "--report-out", repPath,
+    ]);
+    const rep = readReport(repPath) as unknown as Record<string, unknown>;
+    const c6 = rep.c6 as Record<string, unknown> | undefined;
+    assert.ok(c6 !== undefined, "报告须含 c6 字段");
+    if (c6.bits32_status === "failed_no_toolchain") {
+      assert.equal(r.code, 1, "缺 32 位工具链且 --c99-bits32 on 必返退出码 1");
+      assert.equal(rep.gate_passed, false);
+      assert.equal(c6.passed, false);
+    } else {
+      assert.equal(c6.bits32_status, "passed");
+      assert.equal(r.code, 0);
+    }
+  });
+});
+
+runCase("7d. coding 默认跳过 C99，--c99 显式启用，--no-c99 与 --c99-bits32 on 互斥报错", () => {
+  withTempDir("jenny-stdtest-7d-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const rep1 = join(dir, "coding_default.json");
+    const r1 = runStdTestCli([fx.modA, "--stage", "coding", "--report-out", rep1]);
+    assert.equal(r1.code, 0, `coding 默认应通过：\n${r1.out}`);
+    const j1 = readReport(rep1) as unknown as Record<string, unknown>;
+    assert.equal((j1.c6 as Record<string, unknown> | undefined)?.ran, false);
+
+    const rep2 = join(dir, "coding_c99.json");
+    const r2 = runStdTestCli([fx.modA, "--stage", "coding", "--c99", "--report-out", rep2]);
+    assert.equal(r2.code, 0, `coding --c99 应通过：\n${r2.out}`);
+    const j2 = readReport(rep2) as unknown as Record<string, unknown>;
+    assert.equal((j2.c6 as Record<string, unknown> | undefined)?.ran, true);
+    assert.equal((j2.c6 as Record<string, unknown> | undefined)?.passed, true);
+
+    const rConflict = runStdTestCli([fx.modA, "--stage", "preflight", "--no-c99", "--c99-bits32", "on"]);
+    assert.equal(rConflict.code, 1, "--no-c99 与 --c99-bits32 on 冲突必返退出码 1");
+  });
+});
+
+runCase("7e. 双端对拍 checkBackendParity：assert 归一化、同行多 assert 多重集合计数与分叉拦截", () => {
+  assert.equal(normalizeCaseKey("library/std/cmp/mod.jni:128", "jrt"), "assert@L128");
+  assert.equal(normalizeCaseKey("assert#1@L128", "c99"), "assert@L128");
+  assert.equal(normalizeCaseKey("Reverse<T> test", "jrt"), "Reverse<T> test");
+  assert.equal(normalizeCaseKey("Reverse<T> test", "c99"), "Reverse<T> test");
+
+  // 正常对齐（含同行两个裸 assert）
+  const okMismatches = checkBackendParity(
+    "bp",
+    [
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:10", passed: true },
+      { name: "case a", passed: true },
+    ],
+    [
+      { name: "assert#1@L10", passed: true },
+      { name: "assert#2@L10", passed: true },
+      { name: "case a", passed: true },
+    ],
+  );
+  assert.deepEqual(okMismatches, []);
+
+  // 同行两个 assert：jrt 2 个、c99 1 个（多重集合必拦，绝不被 Set 去重掩盖）
+  const dupCountDiff = checkBackendParity(
+    "bp",
+    [
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:10", passed: true },
+    ],
+    [{ name: "assert#1@L10", passed: true }],
+  );
+  assert.ok(dupCountDiff.length >= 1, "同行多 assert 数量不一致必须报分叉");
+
+  // 同行两个 assert：总数同为 2，但一方 2 过、另一方 1 过 1 挂 -> 必拦
+  const dupPassDiff = checkBackendParity(
+    "bp",
+    [
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:10", passed: true },
+    ],
+    [
+      { name: "assert#1@L10", passed: true },
+      { name: "assert#2@L10", passed: false },
+    ],
+  );
+  assert.ok(dupPassDiff.length >= 1, "同行多 assert 通过态分叉必须拦截");
+
+  // 用例名分叉 -> 必拦
+  const nameDiff = checkBackendParity(
+    "bp",
+    [{ name: "alpha", passed: true }],
+    [{ name: "beta", passed: true }],
+  );
+  assert.ok(nameDiff.length >= 1, "用例名不一致必须报分叉");
+
+  // 返工 R4（击杀 W8）：总数(3)与通过数(3)及去重键集合({assert@L10, assert@L12})均相等，但各键计数分布不同 -> 必须报分叉
+  const distDiff = checkBackendParity(
+    "bp",
+    [
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:12", passed: true },
+    ],
+    [
+      { name: "assert#1@L10", passed: true },
+      { name: "assert#2@L12", passed: true },
+      { name: "assert#3@L12", passed: true },
+    ],
+  );
+  assert.ok(distDiff.length >= 1, "总数与去重键集相同但计数分布不同必须报分叉（多重集合锁）");
+});
+
+runCase("7f. C6 门禁接线锁：runC6C99Gate 接收伪造 jrtTestRecords 必报双端分叉（击杀 W2）", () => {
+  withTempDir("jenny-stdtest-7f-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+
+    // 1. 蓝图伪造：多一条用例 -> 必判失败且报双端分叉
+    const bpExtra = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "pass", detail: "" },
+        { source: "blueprint", name: "ghost extra case", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(bpExtra.report.passed, false, "蓝图多一条 jrt 用例必判 C6 失败");
+    assert.ok((bpExtra.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpExtra.failures.some((f) => f.includes("双端分叉")));
+
+    // 2. 蓝图伪造：改用例名 -> 必判失败且报双端分叉
+    const bpRenamed = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "renamed blueprint case", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(bpRenamed.report.passed, false, "蓝图改名必判 C6 失败");
+    assert.ok((bpRenamed.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpRenamed.failures.some((f) => f.includes("双端分叉")));
+
+    // 3. 蓝图伪造：改通过态为 fail -> 必判失败且报双端分叉
+    const bpFlip = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "fail", detail: "fake" },
+      ],
+    });
+    assert.equal(bpFlip.report.passed, false, "蓝图单端通过态分叉必判 C6 失败");
+    assert.ok((bpFlip.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpFlip.failures.some((f) => f.includes("双端分叉")));
+
+    // 4. 留出探针伪造：蓝图一致、留出探针改名 -> 必判失败且报双端分叉
+    const hoRenamed = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: fx.extHoldout,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "pass", detail: "" },
+        { source: "holdout", name: "holdout zero and boundary", kind: "pass", detail: "" },
+        { source: "holdout", name: "fake renamed holdout", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(hoRenamed.report.passed, false, "留出探针改名必判 C6 失败");
+    assert.ok((hoRenamed.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(hoRenamed.failures.some((f) => f.includes("双端分叉")));
+  });
+});
+
+console.log("\n[8] C5 可声明硬预算守卫（R-Std-3）");
+
+runCase("8a. 蓝图头声明 max_allocs=0 放行零分配、拦截意外 Vec 分配并输出脱敏诊断", () => {
+  withTempDir("jenny-stdtest-8a-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "budpkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# Pure zero-alloc module
+
+<!-- std_test: max_allocs=0 -->
+
+\`\`\`jenny_decl
+module budpkg.m
+pub fn add_one(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "add_one basic" {
+  assert(add_one(41) == 42)
+}
+\`\`\`
+`,
+      "m.jn": `module budpkg.m
+pub fn add_one(x: i64) -> i64 {
+  return x + 1
+}
+`,
+    });
+    const repOk = join(dir, "ok.json");
+    const rOk = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--report-out", repOk]);
+    assert.equal(rOk.code, 0, `零分配实现应通过 max_allocs=0：\n${rOk.out}`);
+    const jOk = readReport(repOk) as unknown as Record<string, unknown>;
+    const bOk = jOk.c5_budget as Record<string, unknown>;
+    assert.equal(bOk.enforced, true);
+    assert.equal(bOk.passed, true);
+
+    // 破坏实现：引入意外 Vec 分配
+    writeFileSync(join(dir, "m.jn"), `module budpkg.m
+pub fn add_one(x: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v[0] + 1
+}
+`);
+    const repBad = join(dir, "bad.json");
+    const rBad = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--report-out", repBad]);
+    assert.equal(rBad.code, 1, `意外 Vec 分配必须被 max_allocs=0 拦截：\n${rBad.out}`);
+    const jBad = readReport(repBad) as unknown as Record<string, unknown>;
+    assert.equal(jBad.gate_passed, false);
+    const bBad = jBad.c5_budget as Record<string, unknown>;
+    assert.equal(bBad.enforced, true);
+    assert.equal(bBad.passed, false);
+    assert.ok((bBad.violations as unknown[]).length >= 1);
+    assert.ok(rBad.stdout.includes("add_one basic"), `终端诊断应含超标用例名：\n${rBad.stdout}`);
+  });
+});
+
+runCase("8b. CLI --max-allocs 覆盖与放宽审计提示（含未知键失败关闭）", () => {
+  withTempDir("jenny-stdtest-8b-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "clipkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# CLI override test
+
+<!-- std_test: max_allocs=0 -->
+
+\`\`\`jenny_decl
+module clipkg.m
+pub fn bump(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "bump case" {
+  assert(bump(5) == 6)
+}
+\`\`\`
+`,
+      "m.jn": `module clipkg.m
+pub fn bump(x: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v[0] + 1
+}
+`,
+    });
+    const repRelax = join(dir, "relax.json");
+    const rRelax = runStdTestCli([
+      join(dir, "m"),
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--max-allocs", "10",
+      "--report-out", repRelax,
+    ]);
+    assert.equal(rRelax.code, 0, `CLI --max-allocs 10 覆盖放宽应放行：\n${rRelax.out}`);
+    const jRelax = readReport(repRelax) as unknown as Record<string, unknown>;
+    const bRelax = jRelax.c5_budget as Record<string, unknown>;
+    assert.equal(bRelax.passed, true);
+    assert.deepEqual(bRelax.cli_relaxed_keys, ["max_allocs"]);
+    assert.ok(
+      rRelax.stdout.includes("放宽") || rRelax.stdout.includes("覆盖"),
+      `CLI 放宽蓝图硬预算时终端必须输出覆盖提示：\n${rRelax.stdout}`,
+    );
+
+    // 未知键名（拼错 max_alloc=0）必须失败关闭
+    writeFileSync(join(dir, "m.jni"), `# Bad key\n\n<!-- std_test: max_alloc=0 -->\n\n\`\`\`jenny_decl\nmodule clipkg.m\npub fn bump(x: i64) -> i64\n\`\`\`\n\`\`\`jenny_test\ntest "bump case" { assert(bump(5) == 6) }\n\`\`\`\n`);
+    const rBadKey = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps"]);
+    assert.equal(rBadKey.code, 1, "未知预算键名必须失败关闭");
+  });
+});
+
+runCase("8c. max_step_ratio 放行 O(1) 实现、拦截慢循环，且缺规模探针时失败关闭", () => {
+  withTempDir("jenny-stdtest-8c-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "ratiopkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# O(1) budget test
+
+<!-- std_test: max_allocs=0, max_step_ratio=2.0 -->
+
+\`\`\`jenny_decl
+module ratiopkg.m
+pub fn fast_or_slow(n: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "basic" {
+  assert(fast_or_slow(8) >= 0)
+}
+\`\`\`
+`,
+      "m.jn": `module ratiopkg.m
+pub fn fast_or_slow(n: i64) -> i64 {
+  return n * 2 + 1
+}
+`,
+    });
+    const probePath = join(dir, "probes", "m_scale.jni");
+    writeFiles(dir, {
+      "probes/m_scale.jni": `\`\`\`jenny_decl
+import ratiopkg.m
+\`\`\`
+\`\`\`jenny_test
+test "scale_op@N=16" { assert(m.fast_or_slow(16) >= 0) }
+test "scale_op@N=64" { assert(m.fast_or_slow(64) >= 0) }
+test "scale_op@N=256" { assert(m.fast_or_slow(256) >= 0) }
+\`\`\`
+`,
+    });
+    // 缺规模探针时，声明了 max_step_ratio 必须失败关闭
+    const rMissing = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps"]);
+    assert.equal(rMissing.code, 1, "声明 max_step_ratio 但无规模探针必返退出码 1");
+
+    // O(1) 实现应通过
+    const rFast = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--scale-probe", probePath]);
+    assert.equal(rFast.code, 0, `O(1) 实现应通过 max_step_ratio=2.0：\n${rFast.out}`);
+
+    // 改为 O(N) 慢循环：步数倍率远超 2.0，必须被拦截
+    writeFileSync(join(dir, "m.jn"), `module ratiopkg.m
+pub fn fast_or_slow(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    s = s + i
+    i = i + 1
+  }
+  return s
+}
+`);
+    const rSlow = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--scale-probe", probePath]);
+    assert.equal(rSlow.code, 1, `慢循环必须被 max_step_ratio=2.0 拦截：\n${rSlow.out}`);
+  });
+});
+
+runCase("8d. C5 硬预算缺数据失败关闭锁（targetInclusive=null 或缺 profile 绝不按 0 放行，击杀撤回变异 M5）", () => {
+  const zeroCounter = {
+    t1: {
+      totalSemanticAllocs: 0,
+      inLoopSemanticAllocs: 0,
+      byDomain: {
+        heapBoxes: 0, vecInstances: 0, strBufs: 0, slotBufs: 0, stackBufs: 0,
+        stackSlots: 0, arenaInstances: 0, arenaChunks: 0, arenaBytes: 0,
+        handleFreshSlots: 0, handleReusedSlots: 0, gcObjs: 0,
+      },
+      traffic: {
+        aggCopyInstances: 0, aggCopyFields: 0, inLoopAggCopyFields: 0,
+        explicitClones: 0, inLoopClones: 0, userDropHooks: 0,
+      },
+      safetyChecks: {
+        handleGuardAcquires: 0, inLoopHandleGuards: 0, arenaRtChecks: 0,
+        inLoopArenaChecks: 0, arenaDynamicElidedHits: 0, fenceBorrows: 0,
+        gcKaGuards: 0, gcKbGuards: 0, boundsChecks: 0,
+      },
+      topology: {
+        l1WindowOrSeqHits: 0, l2ContigRandomJumps: 0,
+        l3SingleHopChases: 0, l4DoubleHopHandleChases: 0,
+      },
+    },
+    t2: {
+      abstractSteps: 10, inLoopAbstractSteps: 0, totalCalls: 1, closureCalls: 0,
+      maxCallDepth: 1, totalLoopTrips: 0, simVecReallocs: 0, simVecCopiedElems: 0,
+      peakLiveSemanticRes: 0, peakTempCells: 0,
+      memoryDomain: {
+        simPeakPayloadBytes: 0, simPeakLinkBytes: 0, simPeakHeaderTaxBytes: 0,
+        simPeakSlackBytes: 0, simPeakPaddingBytes: 0, simPeakFootprintBytes: 0,
+        spaceEfficiency: null, localityScore: null,
+      },
+    },
+  };
+
+  // 情形 1：targetInclusive === null 时，max_allocs=0 与 max_steps=100 均必须判失败
+  const resNullTarget = evaluateC5Budget({
+    stage: "preflight",
+    staticErrors: 0,
+    blueprintMeta: {
+      budget: { ...EMPTY_BUDGET_LIMITS, max_allocs: 0, max_steps: 100 },
+      tier: null,
+      parseErrors: [],
+    },
+    cliBudget: EMPTY_BUDGET_LIMITS,
+    blueprintTests: [{ source: "blueprint", name: "t_missing_target", kind: "pass", detail: "" }],
+    perTestEntries: [
+      {
+        name: "t_missing_target",
+        kind: "pass",
+        aborted: false,
+        extern_calls: 0,
+        has_extern_stubs: false,
+        raw_jrt_budget_steps: 10,
+        targetInclusive: null,
+        wholeTest: zeroCounter,
+        top_functions: [],
+        top_loops: [],
+        perf_notes: [],
+      },
+    ],
+    scalingGroups: [],
+  });
+  assert.equal(resNullTarget.enforced, true);
+  assert.equal(resNullTarget.passed, false, "targetInclusive=null 绝不可按 0 放行");
+  assert.ok(resNullTarget.violations.some((v) => v.metric === "max_allocs" && v.actual === null));
+  assert.ok(resNullTarget.violations.some((v) => v.metric === "max_steps" && v.actual === null));
+
+  // 情形 2：蓝图用例 2 条但 profile 仅 1 条（缺 profile）-> 必须判失败
+  const resMissingProf = evaluateC5Budget({
+    stage: "preflight",
+    staticErrors: 0,
+    blueprintMeta: {
+      budget: { ...EMPTY_BUDGET_LIMITS, max_allocs: 0 },
+      tier: null,
+      parseErrors: [],
+    },
+    cliBudget: EMPTY_BUDGET_LIMITS,
+    blueprintTests: [
+      { source: "blueprint", name: "t1", kind: "pass", detail: "" },
+      { source: "blueprint", name: "t2", kind: "pass", detail: "" },
+    ],
+    perTestEntries: [
+      {
+        name: "t1",
+        kind: "pass",
+        aborted: false,
+        extern_calls: 0,
+        has_extern_stubs: false,
+        raw_jrt_budget_steps: 10,
+        targetInclusive: zeroCounter,
+        wholeTest: zeroCounter,
+        top_functions: [],
+        top_loops: [],
+        perf_notes: [],
+      },
+    ],
+    scalingGroups: [],
+  });
+  assert.equal(resMissingProf.passed, false, "蓝图用例与 profile 条数不等必须判失败");
+});
+
+runCase("8e. coding 阶段硬预算超标返回退出码 1 并输出脱敏蓝图诊断，绝不泄露规模探针", () => {
+  withTempDir("jenny-stdtest-8e-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "codbud"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# Coding budget test
+
+<!-- std_test: max_allocs=0, max_step_ratio=2.0 -->
+
+\`\`\`jenny_decl
+module codbud.m
+pub fn work(x: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "coding alloc case" { assert(work(1) == 2) }
+\`\`\`
+`,
+      "m.jn": `module codbud.m
+pub fn work(x: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v[0] + 1
+}
+`,
+      "probes/secret_scale.jni": `\`\`\`jenny_decl
+import codbud.m
+\`\`\`
+\`\`\`jenny_test
+test "secret_scale_group@N=4" { assert(m.work(4) == 5) }
+test "secret_scale_group@N=8" { assert(m.work(8) == 9) }
+test "secret_scale_group@N=16" { assert(m.work(16) == 17) }
+\`\`\`
+`,
+    });
+    const r = runStdTestCli([
+      join(dir, "m"),
+      "--stage", "coding",
+      "--scale-probe", join(dir, "probes", "secret_scale.jni"),
+    ]);
+    assert.equal(r.code, 1, "coding 阶段违反 max_allocs=0 必须返回退出码 1");
+    assert.ok(r.stdout.includes("coding alloc case"), `coding 应输出脱敏蓝图超标用例名：\n${r.stdout}`);
+    assert.ok(!r.stdout.includes("secret_scale_group"), `coding 终端绝不可泄露规模探针名：\n${r.stdout}`);
+  });
+});
+
+runCase("8f. 返工 R1（H03 / H05）：围栏后出现 std_test 标记或头部标记未闭合必须失败关闭", () => {
+  withTempDir("jenny-stdtest-8f-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "r1pkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# R1 H03 test
+
+\`\`\`jenny_decl
+module r1pkg.m
+pub fn bump(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "bump" { assert(bump(1) == 2) }
+\`\`\`
+
+<!-- std_test: max_allocs=0 -->
+`,
+      "m.jn": `module r1pkg.m
+pub fn bump(x: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v[0] + 1
+}
+`,
+    });
+    // H03：预算标记写在首个代码围栏之后 -> 退出码 1 且 parse_errors 写明“预算标记必须位于首个代码围栏之前”
+    const repH03 = join(dir, "h03.json");
+    const rH03 = runStdTestCli([join(dir, "m"), "--stage", "coding", "--report-out", repH03]);
+    assert.equal(rH03.code, 1, `H03 围栏后预算标记必须失败关闭，实得 ${rH03.code}:\n${rH03.out}`);
+    const jH03 = readReport(repH03);
+    assert.equal(jH03.gate_passed, false);
+    assert.equal(jH03.c5_budget.passed, false);
+    assert.ok(
+      jH03.c5_budget.parse_errors.some((e) => e.includes("预算标记必须位于首个代码围栏之前")),
+      `H03 诊断应写明“预算标记必须位于首个代码围栏之前”，实得：${JSON.stringify(jH03.c5_budget.parse_errors)}`,
+    );
+
+    // H05：头部出现 <!-- std_test 但缺少闭合 --> -> 退出码 1 且 parse_errors 非空
+    writeFileSync(
+      join(dir, "m.jni"),
+      `# R1 H05 test
+
+<!-- std_test: max_allocs=0
+
+\`\`\`jenny_decl
+module r1pkg.m
+pub fn bump(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "bump" { assert(bump(1) == 2) }
+\`\`\`
+`,
+    );
+    const repH05 = join(dir, "h05.json");
+    const rH05 = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--no-c99", "--report-out", repH05]);
+    assert.equal(rH05.code, 1, `H05 未闭合头部预算标记必须失败关闭，实得 ${rH05.code}:\n${rH05.out}`);
+    const jH05 = readReport(repH05);
+    assert.equal(jH05.gate_passed, false);
+    assert.equal(jH05.c5_budget.passed, false);
+    assert.ok(jH05.c5_budget.parse_errors.length >= 1, `H05 必须记录 parse_errors，实得：${JSON.stringify(jH05.c5_budget)}`);
+  });
+});
+
+runCase("8g. 返工 R3（H04 / 击杀 W7）：max_allocs=0 蓝图零分配但 @N= 规模点分配 -> preflight 拦截、coding 放行且不泄题", () => {
+  withTempDir("jenny-stdtest-8g-", (dir) => {
+    writeFiles(dir, {
+      "pkg/Tapestry.toml": `[package]\nname = "zpkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "pkg/m.jni": `# Zero alloc scale check
+
+<!-- std_test: max_allocs=0 -->
+
+\`\`\`jenny_decl
+module zpkg.m
+pub fn f(n: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "small f" {
+  assert(f(3) == 3)
+}
+\`\`\`
+`,
+      "pkg/m.jn": `module zpkg.m
+pub fn f(n: i64) -> i64 {
+  if n > 10 {
+    var v: Vec<i64> = Vec.new()
+    v.push(n)
+    return v[0]
+  }
+  return n
+}
+`,
+      "scale.jni": `# Scale probe
+
+\`\`\`jenny_decl
+import zpkg.m
+\`\`\`
+
+\`\`\`jenny_test
+test "scale_zero_alloc_secret@N=16" { assert(m.f(16) == 16) }
+test "scale_zero_alloc_secret@N=64" { assert(m.f(64) == 64) }
+test "scale_zero_alloc_secret@N=256" { assert(m.f(256) == 256) }
+\`\`\`
+`,
+    });
+    const modPath = join(dir, "pkg", "m");
+    const scalePath = join(dir, "scale.jni");
+
+    // preflight 必须拦下规模点分配，且违规 scope=scale, metric=max_allocs
+    const repPre = join(dir, "pre.json");
+    const rPre = runStdTestCli([
+      modPath,
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--no-c99",
+      "--scale-probe", scalePath,
+      "--report-out", repPre,
+    ]);
+    assert.equal(rPre.code, 1, `preflight 下 max_allocs=0 必须拦截规模点分配，实得 ${rPre.code}:\n${rPre.out}`);
+    const jPre = readReport(repPre);
+    assert.equal(jPre.gate_passed, false);
+    assert.equal(jPre.c5_budget.passed, false);
+    assert.ok(
+      jPre.c5_budget.violations.some((v) => v.scope === "scale" && v.metric === "max_allocs"),
+      `违规列表必须含 scope=scale & metric=max_allocs，实得：${JSON.stringify(jPre.c5_budget.violations)}`,
+    );
+
+    // 同一夹具在 coding 阶段必须退出码 0 且终端不泄露规模探针名
+    const rCod = runStdTestCli([modPath, "--stage", "coding", "--scale-probe", scalePath]);
+    assert.equal(rCod.code, 0, `coding 阶段不执行规模预算应返回 0，实得 ${rCod.code}:\n${rCod.out}`);
+    assert.ok(
+      !rCod.stdout.includes("scale_zero_alloc_secret"),
+      `coding 阶段终端绝不可出现规模探针名：\n${rCod.stdout}`,
+    );
+  });
+});
+
+console.log("\n[9] R-Std-7 全英文零 CJK 静态门禁");
+
+runCase("9a. 纯英文模块 --english-only on 通过；中文注释与中文测试名/全角标点精准拦截", () => {
+  withTempDir("jenny-stdtest-9a-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "engpkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# Pure English blueprint
+
+<!-- std_test: max_allocs=0 -->
+
+\`\`\`jenny_decl
+module engpkg.m
+pub fn double_it(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "double_it basic" {
+  assert(double_it(21) == 42)
+}
+\`\`\`
+`,
+      "m.jn": `module engpkg.m
+// Pure English comment
+pub fn double_it(x: i64) -> i64 {
+  return x * 2
+}
+`,
+    });
+    const repOk = join(dir, "ok.json");
+    const rOk = runStdTestCli([
+      join(dir, "m"),
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--english-only", "on",
+      "--max-allocs", "0",
+      "--report-out", repOk,
+    ]);
+    assert.equal(rOk.code, 0, `纯英文零分配模块应通过：\n${rOk.out}`);
+    const jOk = readReport(repOk) as unknown as Record<string, unknown>;
+    const egOk = jOk.english_gate as Record<string, unknown>;
+    assert.equal(egOk.enforced, true);
+    assert.equal(egOk.passed, true);
+    assert.equal(egOk.total_hits, 0);
+
+    // 混入中文注释 -> 拦截
+    writeFileSync(join(dir, "m.jn"), `module engpkg.m\n// 这里混入了中文注释\npub fn double_it(x: i64) -> i64 {\n  return x * 2\n}\n`);
+    const repCn = join(dir, "cn.json");
+    const rCn = runStdTestCli([
+      join(dir, "m"),
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--english-only", "on",
+      "--report-out", repCn,
+    ]);
+    assert.equal(rCn.code, 1, "混入中文注释必返退出码 1");
+    const jCn = readReport(repCn) as unknown as Record<string, unknown>;
+    const egCn = jCn.english_gate as Record<string, unknown>;
+    assert.equal(egCn.passed, false);
+    assert.ok((egCn.total_hits as number) >= 1);
+
+    // 还原 .jn，改 .jni 测试名混入全角标点 -> --check-english 同样拦截
+    writeFileSync(join(dir, "m.jn"), `module engpkg.m\npub fn double_it(x: i64) -> i64 { return x * 2 }\n`);
+    writeFileSync(join(dir, "m.jni"), `# English\n\`\`\`jenny_decl\nmodule engpkg.m\npub fn double_it(x: i64) -> i64\n\`\`\`\n\`\`\`jenny_test\ntest "double_it，fullwidth" { assert(double_it(2) == 4) }\n\`\`\`\n`);
+    const rFw = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--check-english"]);
+    assert.equal(rFw.code, 1, "全角逗号必须被 --check-english 拦截");
+  });
+});
+
+runCase("9b. 真实仓库 library/std/cmp/mod 端到端通过 C99 64 位 + BlueprintAssert 12/12 双端对齐", () => {
+  withTempDir("jenny-stdtest-9b-", (dir) => {
+    const repPath = join(dir, "cmp.json");
+    const r = runStdTestCli(["library/std/cmp/mod", "--stage", "preflight", "--no-revdeps", "--report-out", repPath]);
+    assert.equal(r.code, 0, `library/std/cmp 应通过双端对拍：\n${r.out}`);
+    const j = readReport(repPath) as unknown as Record<string, unknown>;
+    const c6 = j.c6 as Record<string, unknown>;
+    assert.equal(c6.ran, true);
+    assert.equal(c6.passed, true);
+    const bp = (c6.bits64 as Record<string, unknown>).blueprint as Record<string, unknown>;
+    assert.equal(bp.total, 12);
+    assert.equal(bp.passed_count, 12);
+    assert.equal(bp.audit_live_allocs, 0);
+  });
+});
+
+runCase("9c. R-Std-7 auto 模式成熟度权威锁：CHECKLIST.md 优先，头部往宽松改被拦截，未登记 std 拦截，存量 Prototype 放行提示", () => {
+  withTempDir("jenny-stdtest-9c-", (dir) => {
+    const checklistPath = join(dir, "CHECKLIST.md");
+    writeFileSync(
+      checklistPath,
+      `# Checklist\n| Module | Cap | Tier |\n| :--- | :---: | :---: |\n| \`std.mem\` | Pure | \`Production\` |\n| \`std.math\` | Pure | \`Prototype\` |\n`,
+      "utf8",
+    );
+    const cnFile = join(dir, "sample.jn");
+    writeFileSync(cnFile, "module std.mem\n// 中文注释\n", "utf8");
+
+    // 1. CHECKLIST=Production，头部企图降级为 Prototype -> 忽略放宽并强制拦截（核对补充 2）
+    const relaxBlocked = evaluateEnglishGate({
+      mode: "auto",
+      normalizedModule: "library/std/mem/mod",
+      headerTier: "Prototype",
+      targetFiles: [cnFile],
+      repoRoot: dir,
+      checklistPath,
+    });
+    assert.equal(relaxBlocked.checklist_tier, "Production");
+    assert.equal(relaxBlocked.header_tier, "Prototype");
+    assert.equal(relaxBlocked.header_relax_ignored, true);
+    assert.equal(relaxBlocked.tier, "Production");
+    assert.equal(relaxBlocked.enforced, true);
+    assert.equal(relaxBlocked.passed, false);
+    assert.equal(relaxBlocked.total_hits, 1);
+
+    // 2. CHECKLIST=Prototype，头部升级为 Frozen-Blueprint -> 按更严一方拦截
+    const strictUpgraded = evaluateEnglishGate({
+      mode: "auto",
+      normalizedModule: "library/std/math/mod",
+      headerTier: "Frozen-Blueprint",
+      targetFiles: [cnFile],
+      repoRoot: dir,
+      checklistPath,
+    });
+    assert.equal(strictUpgraded.checklist_tier, "Prototype");
+    assert.equal(strictUpgraded.header_tier, "Frozen-Blueprint");
+    assert.equal(strictUpgraded.header_relax_ignored, false);
+    assert.equal(strictUpgraded.tier, "Frozen-Blueprint");
+    assert.equal(strictUpgraded.enforced, true);
+    assert.equal(strictUpgraded.passed, false);
+
+    // 3. library/std/ 下未登记模块 -> 默认 unlisted_std 强制拦截
+    const unlisted = evaluateEnglishGate({
+      mode: "auto",
+      normalizedModule: "library/std/brand_new/mod",
+      headerTier: "Prototype",
+      targetFiles: [cnFile],
+      repoRoot: dir,
+      checklistPath,
+    });
+    assert.equal(unlisted.checklist_tier, "unlisted_std");
+    assert.equal(unlisted.header_relax_ignored, true);
+    assert.equal(unlisted.enforced, true);
+    assert.equal(unlisted.passed, false);
+
+    // 4. 真实仓库 library/std/math/mod（Prototype）：auto 放行记提示，on 强制拦截
+    const repAuto = join(dir, "math_auto.json");
+    const rAuto = runStdTestCli(["library/std/math/mod", "--stage", "preflight", "--no-revdeps", "--report-out", repAuto]);
+    assert.equal(rAuto.code, 0, `存量 Prototype 在 auto 档不应误杀：\n${rAuto.out}`);
+    const jAuto = readReport(repAuto);
+    assert.equal(jAuto.english_gate.enforced, false);
+    assert.equal(jAuto.english_gate.passed, true);
+    assert.ok(jAuto.english_gate.total_hits >= 1, "应如实记录 Prototype 存量中文命中提示");
+
+    const rOn = runStdTestCli(["library/std/math/mod", "--stage", "preflight", "--no-revdeps", "--english-only", "on"]);
+    assert.equal(rOn.code, 1, "存量含中文模块在 --english-only on 下必须拦截");
   });
 });
 

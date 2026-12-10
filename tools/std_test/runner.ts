@@ -1,11 +1,10 @@
 // ============================================================================
-// tools/std_test/runner.ts —— 四步单进程标准库轻量测试与观测流水线（C1~C5）
+// tools/std_test/runner.ts —— 标准库正式版硬门禁与观测流水线（C1~C6 + R-Std-7）
 //
 // 依据：
 //   - docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 (§2.1, §3.4-§3.5, §4)
-//   - docs/handoff/T-20261206-std-lightweight-runner.md（含第 0 步核对补充）
-//   - A1 复核告知 #2：规模探针逐规模点独立 load()；
-//   - A2 复核告知 #4：经 ld.fileModKeys 获取目标模块精确 modKey 传入 targetModKeys。
+//   - docs/plan/2026-12-08_std_foundation_remediation_plan.md §3.4（Std-Found-3）
+//   - docs/rules/std_production_bar.md（R-Std-3 / R-Std-6 / R-Std-7）
 // ============================================================================
 
 import { readFileSync } from "node:fs";
@@ -17,7 +16,10 @@ import { inspectModuleStaticSummary } from "../../compiler/src/check_file.ts";
 import { collectRunFiles, RUN_NOT_PASS } from "../../compiler/src/jenny_cli.ts";
 import type { LoadedPackage } from "../../compiler/src/module/package.ts";
 import type { ProfileCounterSet } from "../../compiler/runtime/profiler.ts";
+import { evaluateC5Budget, loadBlueprintHeaderMeta } from "./budget.ts";
+import { runC6C99Gate } from "./c99_gate.ts";
 import { STD_TEST_REPO_ROOT } from "./cli.ts";
+import { evaluateEnglishGate } from "./english_gate.ts";
 import { fitScalingGroup, parseScaleTestName, type ScalePointInput } from "./ols.ts";
 import { buildPureViewFnMap, evaluateTestPerfTags, mergeAllPerfTags } from "./perf_tags.ts";
 import {
@@ -94,7 +96,7 @@ function resolveTargetModKeys(ld: Loaded, targetPaths: readonly string[]): strin
 }
 
 /**
- * 外部探针（--holdout / --scale-probe）装载装配（第 0 步核对补充第 2 条）：
+ * 外部探针（--holdout / --scale-probe）装载装配：
  * ① inputs 取探针文件并上 collectRunFiles(target).files（以及探针自身可达依赖），按 resolve 去重；
  * ② 若探针位于独立清单包内用探针包，否则（如 /tmp 或 benchmarks/std_probes/ 无清单探针）复用目标模块包；
  * ③ 后续仅执行并统计 ld.tests 中 site 属于探针文件的用例，绝不混入目标蓝图测试。
@@ -141,7 +143,7 @@ function runFilteredTestsWithTimeoutReload(
     const t = ld.tests[idx]!;
     const o = runOne(ld, t.name, t.fn, targetModKeys.length > 0 ? targetModKeys : undefined);
     outcomes.push(o);
-    // 第 0 步核对答复 6：确定性重建规则——仅在出现 timeout 时为后续测试重建 Loaded，避免共享预算污染
+    // 确定性重建规则：仅在出现 timeout 时为后续测试重建 Loaded，避免共享预算污染
     if (o.kind === "timeout" && pos + 1 < indices.length) {
       ld = makeLoaded();
       targetModKeys = withTargetModKeys ? resolveTargetModKeys(ld, targetPaths) : [];
@@ -150,10 +152,32 @@ function runFilteredTestsWithTimeoutReload(
   return { ld, targetModKeys, outcomes };
 }
 
-/** 执行完整单进程四步流水线并产出 StdStepReport */
+/** 执行完整单进程正式版硬门禁流水线并产出 StdStepReport */
 export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
   const t0 = Date.now();
   const gateFailures: string[] = [];
+
+  const targetPaths: string[] = [];
+  if (opts.targetJniPath !== null) targetPaths.push(resolve(opts.targetJniPath));
+  if (opts.targetJnPath !== null) targetPaths.push(resolve(opts.targetJnPath));
+  const targetFileSet = new Set<string>(targetPaths);
+
+  // ---- Step 0: 蓝图头部元数据解析与 R-Std-7 全英文零 CJK 静态门禁 ----
+  const blueprintMeta = loadBlueprintHeaderMeta(opts.targetJniPath);
+  const englishGate = evaluateEnglishGate({
+    mode: opts.englishOnlyMode,
+    normalizedModule: opts.targetModule,
+    headerTier: blueprintMeta.tier,
+    targetFiles: targetPaths,
+    repoRoot: STD_TEST_REPO_ROOT,
+  });
+  if (!englishGate.passed) {
+    const first = englishGate.violations[0];
+    gateFailures.push(
+      `R-Std-7 英文门禁失败：检出 ${englishGate.total_hits} 处 CJK/全角字符` +
+        (first !== undefined ? `（首处 ${first.file}:${first.line}:${first.col} "${first.snippet}"）` : ""),
+    );
+  }
 
   // ---- Step 1: C1 静态契约与域洁净度（硬门禁） ----
   const staticSum = inspectModuleStaticSummary(opts.primaryCheckPath, {
@@ -188,10 +212,6 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
     );
   }
 
-  const targetPaths: string[] = [];
-  if (opts.targetJniPath !== null) targetPaths.push(resolve(opts.targetJniPath));
-  if (opts.targetJnPath !== null) targetPaths.push(resolve(opts.targetJnPath));
-  const targetFileSet = new Set<string>(targetPaths);
   const pureViewFnMap = buildPureViewFnMap(staticSum.fnSignatures);
 
   // 收集目标运行装载清单（复用 jenny_cli.ts 唯一入口）
@@ -213,6 +233,8 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
   let faults = 0;
   let minorEvents = 0;
   let timeouts = 0;
+  let blueprintTimeouts = 0;
+  let holdoutTimeouts = 0;
   let illtyped = 0;
   let unrunnable = 0;
 
@@ -225,12 +247,15 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
   const allTopLoops = [];
   let totalExternCalls = 0;
 
-  const tallySafety = (o: TestOutcome): void => {
+  const tallySafety = (o: TestOutcome, source: "blueprint" | "holdout"): void => {
     if (o.kind === "leak") leaks += 1;
     else if (o.kind === "violation") violations += 1;
     else if (o.kind === "fault") faults += 1;
-    else if (o.kind === "timeout") timeouts += 1;
-    else if (o.kind === "illtyped") illtyped += 1;
+    else if (o.kind === "timeout") {
+      timeouts += 1;
+      if (source === "blueprint") blueprintTimeouts += 1;
+      else holdoutTimeouts += 1;
+    } else if (o.kind === "illtyped") illtyped += 1;
     else if (o.kind === "unrunnable") unrunnable += 1;
     if (o.minor !== undefined && o.minor > 0) minorEvents += o.minor;
   };
@@ -264,7 +289,7 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
       for (const o of bpRun.outcomes) {
         const isPass = !RUN_NOT_PASS.includes(o.kind) && (o.minor ?? 0) === 0;
         if (isPass) blueprintPassed += 1;
-        tallySafety(o);
+        tallySafety(o, "blueprint");
         testRecords.push({
           source: "blueprint",
           name: o.name,
@@ -338,7 +363,7 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
         for (const o of hoRun.outcomes) {
           const isPass = !RUN_NOT_PASS.includes(o.kind) && (o.minor ?? 0) === 0;
           if (isPass) holdoutPassed += 1;
-          tallySafety(o);
+          tallySafety(o, "holdout");
           testRecords.push({
             source: "holdout",
             name: o.name,
@@ -357,14 +382,13 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
     }
   }
 
-  // ---- Step 3b: 专用 @N= 规模探针（旁路纯记录，逐规模点独立 load()，绝不阻断退出码） ----
+  // ---- Step 3b: 专用 @N= 规模探针（逐规模点独立 load()；未声明硬预算时纯记录零拦截） ----
   const scalingGroups: ScalingGroupReport[] = [];
   if (staticSum.errors === 0 && opts.scaleProbePath !== null) {
     const assembled = assembleProbeInputs(opts.scaleProbePath, targetRunFiles, targetPkg);
     const parsedScale = parseFilesToInputs(assembled.files);
     if (parsedScale.parseErrors.length === 0) {
       const scaleFileSet = new Set<string>([assembled.probeAbs]);
-      // 先轻量发现探针文件中的 @N= 测试列表（不执行）
       const probeCatalog = load(
         parsedScale.inputs,
         opts.scaleBudget,
@@ -383,7 +407,6 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
 
       const grouped = new Map<string, ScalePointInput[]>();
       for (const spec of scaleSpecs) {
-        // A1 复核告知 #2：逐规模点独立 load()，单点撞 scaleBudget 超时不污染同文件其余规模点
         const freshLd = load(
           parsedScale.inputs,
           opts.scaleBudget,
@@ -415,6 +438,22 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
     }
   }
 
+  // ---- Step 3c: C5 可声明硬预算守卫（落实 R-Std-3；未声明时严格零拦截向后兼容） ----
+  const c5Budget = evaluateC5Budget({
+    stage: opts.stage,
+    staticErrors: staticSum.errors,
+    blueprintMeta,
+    cliBudget: opts.cliBudget,
+    blueprintTests: testRecords,
+    perTestEntries,
+    scalingGroups,
+  });
+  if (!c5Budget.passed) {
+    for (const v of c5Budget.violations) {
+      gateFailures.push(v.message);
+    }
+  }
+
   // ---- Step 4: C4 包内反向依赖增量联调（preflight / accepting 必跑，硬门禁） ----
   let revdeps: RevDepReport;
   if (opts.runRevdeps) {
@@ -434,6 +473,27 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
       checked_modules: [],
       failed_modules: [],
     };
+  }
+
+  // ---- Step 5: C6 原生 C99 双字长与零泄漏硬门禁（落实 R-Std-6） ----
+  const c6Result = runC6C99Gate({
+    enabled: opts.runC99,
+    staticErrors: staticSum.errors,
+    jrtBlueprintTimeouts: blueprintTimeouts,
+    jrtHoldoutTimeouts: holdoutTimeouts,
+    runEntryPath,
+    holdoutPath: opts.stage === "accepting" ? opts.holdoutPath : null,
+    bits32Mode: opts.c99Bits32Mode,
+    sanitizeMode: opts.c99SanitizeMode,
+    repoRoot: STD_TEST_REPO_ROOT,
+    jrtTestRecords: testRecords,
+  });
+  if (!c6Result.report.passed) {
+    if (c6Result.failures.length > 0) {
+      for (const f of c6Result.failures) gateFailures.push(f);
+    } else if (c6Result.report.skipped_reason !== "c1_static_errors") {
+      gateFailures.push("C6 原生 C99 门禁未通过");
+    }
   }
 
   const blueprintPassRate = blueprintTotal > 0 ? blueprintPassed / blueprintTotal : 1;
@@ -508,6 +568,9 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
       top_loops: mergeTopLoops(allTopLoops),
       per_test: perTestEntries,
     },
+    c5_budget: c5Budget,
+    c6: c6Result.report,
+    english_gate: englishGate,
     m3_static: {
       jn_loc: staticSum.jnLoc,
       jni_decl_loc: staticSum.jniDeclLoc,
