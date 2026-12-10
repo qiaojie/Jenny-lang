@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
-| T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
+| T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -125,6 +125,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（4918bbb4，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `4918bbb4`
+
+#### 任务 T-20261210-std-found-5-skill-refresh · Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7）
+
+#### 步骤 1：编码与自检（2026-12-10 23:45:41 +09:00）
+
+- **做了什么**：已把 AI 编码知识包整体刷新到最新语言与标准库实盘：补全了四组共 76 处硬件算术原语、类型集泛型写法，以及标准库正式版七条红线和最新测试工具预算头用法，并顺手清掉了旧手册里几处已经过时或会报错的写法。知识包里全部 6 组代码样例都在参考执行器和 C99 原生后端上实际跑通，主控自检和 50 项回归也全部通过。另外在验真错误样例时顺带发现了一个既有小差异：具名错误的 variant_name 方法在参考执行器和 C99 后端返回格式不完全一致，按本单红线未动编译器，已记进需留意事项供后续排查。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m17s · 测试耗时 4m48s · Token 419.7k（in 370.3k / out 49.4k / think 20.5k / cache 9.72M） · 1 轮
+- **相关产出**：提交 `88afcce6` · [docs/log/tasks/T-20261210-std-found-5-skill-refresh.md](../../../log/tasks/T-20261210-std-found-5-skill-refresh.md) · [docs/handoff/T-20261210-std-found-5-skill-refresh.md](../../../handoff/T-20261210-std-found-5-skill-refresh.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -151,9 +159,11 @@
 
 #### T-20261210-std-found-5-skill-refresh · Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 14m4s（Agent 9m17s + 测试 4m48s）
+- **累计 Token 与费用**：agy 419.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-5-skill-refresh.md) · [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [详细流水](runs/T-20261210-std-found-5-skill-refresh.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 在双后端验证知识包 AppError 样例时顺带发现既有差异：无载荷具名错误调用 variant_name() 在 jrt 返回 "NotFound"，而在 --backend=c99 返回 "AppError.NotFound"；按本单零冲突红线未改编译器与台账，建议后续编译器清债单建卡统一。
+  - 核查 memory_domains.md 时同步修正了 4 处与现行规范/编译器漂移的条目（移除触发 E0347 的 WeakHandle.default()、补齐 R13 的 gc T/gc(weak) T 矩阵行、清理已过时的两条 jrt 规避提示、补全 SlotBuf 的 P-37 方法）。
 <!-- ORCH:END:human_summary -->
