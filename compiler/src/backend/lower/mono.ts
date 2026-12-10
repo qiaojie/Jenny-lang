@@ -59,6 +59,7 @@ import {
   implTargetHeadKey,
   isAbstractAssocProj,
   isConcreteAssocProj,
+  lookupFnBlueprintDecl,
   matchImplTargetPattern,
   pickMatchingImplDecl,
   resolveImplTargetType,
@@ -231,6 +232,7 @@ interface WorkItem {
   readonly ownerTypeKey: string | null;
   readonly traitKey: string | null;
   readonly selfType: TypeExpr | null;
+  readonly implDecl?: ImplDecl | null;
   readonly typeEnv: ReadonlyMap<string, TypeExpr>;
   readonly typeParams: readonly TypeParam[];
   readonly typeArgs: readonly TypeExpr[];
@@ -1040,6 +1042,7 @@ function enqueueFn(
     ownerTypeKey: selfKey || ownerTypeKey,
     traitKey,
     selfType,
+    implDecl: opts?.implDecl ?? null,
     typeEnv: env,
     typeParams: combinedTypeParams,
     typeArgs,
@@ -2205,11 +2208,16 @@ function expandWorklist(ctx: MonoCtx): void {
         scanExpr(ctx, c.expr, item);
         if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(ctx, c.elseExpr, item);
       }
-      // 设计卡 FC-10：同步扫描配对外部 .jni 蓝图契约（如 E0114-P25 ensures result.len() == 0）
+      // 设计卡 FC-5（关闭 D443）：统一经中立层 lookupFnBlueprintDecl 按唯一身份键查配对 .jni 蓝图契约，严禁裸名回退
       if (input.blueprintContracts !== undefined) {
-        const bpOwner = item.selfType !== null && item.selfType.kind === "TypeName" ? nomName(item.selfType) : null;
-        const bpDecl = (bpOwner !== null ? input.blueprintContracts.get(`${bpOwner}.${item.decl.name}`) : undefined)
-          ?? input.blueprintContracts.get(item.decl.name);
+        const bpDecl = lookupFnBlueprintDecl(input.blueprintContracts, {
+          modKey: ctx.fnModKeys.get(item.decl) ?? ctx.headKey,
+          fnName: item.decl.name,
+          implDecl: item.implDecl ?? null,
+          selfType: item.selfType,
+          traitKey: item.traitKey,
+          typeAliases: input.typeAliases,
+        });
         if (bpDecl !== undefined && bpDecl !== item.decl) {
           for (const c of bpDecl.contracts) {
             scanExpr(ctx, c.expr, item);

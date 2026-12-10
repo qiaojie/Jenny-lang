@@ -1,0 +1,6 @@
+module h04.b
+pub struct Bag { pub v: i64 }
+impl Bag {
+  pub fn get(self) -> i64 { return self.v }
+}
+pub fn mk() -> i64 { return 2 }

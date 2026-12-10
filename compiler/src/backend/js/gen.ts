@@ -83,11 +83,12 @@ import { constIntToSafeNumber, evalConstIntExpr, intScalarOfType, type ConstIntE
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import {
+  blueprintContractKey,
   buildAssocTypeIndex,
   expandAliasWithMap,
   isAbstractAssocProj,
   isConcreteAssocProj,
-  lookupMethodBlueprintDecl,
+  lookupFnBlueprintDecl,
   makeProjTraitLookup,
   reduceTypeWithAssoc,
   resolveImplTargetType,
@@ -969,9 +970,14 @@ export class JsGen {
       }
       if (m.kind !== "FnDecl") continue;
       if (m.body === null) {
-        const ie = this.implInfoOf(it);
-        this.contracts.set(`${owner}.${m.name}`, m);
-        this.contracts.set(`${ie.id}#${m.name}`, m);
+        // 关闭 D443（设计卡 FC-5）：双后端共用中立层 blueprintContractKey，按目标类型形状与 traitKey 建键
+        const k = blueprintContractKey({
+          modKey: this.curModKey,
+          fnName: m.name,
+          implDecl: it,
+          typeAliases: this.rawTypeAliases,
+        });
+        if (k !== null) this.contracts.set(k, m);
         continue;
       }
       let tbl = this.methods.get(owner);
@@ -1492,6 +1498,15 @@ export class JsGen {
     }
     const s = this.scalarOf(rt);
     if (s !== null) return JSON.stringify(s);
+    // 关闭 D351（设计卡 FC-3）：字符串三态走既有 slotTyCode -> normalizeSlotTy -> Runtime.coerce 单一边界通道（不改 scalarOf）
+    if (
+      rt.kind === "TypeName" &&
+      rt.path.length === 1 &&
+      (rt.segArgs[0]?.length ?? 0) === 0 &&
+      (rt.path[0] === "str" || rt.path[0] === "String" || rt.path[0] === "literal")
+    ) {
+      return JSON.stringify(rt.path[0]);
+    }
     if (rt.kind === "TypeNullable") {
       const inner = this.slotTyCode(rt.inner);
       if (inner === null) return null;
@@ -1570,8 +1585,12 @@ export class JsGen {
     const rt = this.resolveTypeFull(t);
     if (rt.kind === "TypeArray") {
       const elemSlot = this.slotTyCode(rt.elem);
+      const elemDict = this.dictCode(rt.elem, null, this.site(span));
       if (elemSlot !== null) {
-        return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${elemSlot}, ${this.site(span)}), ${elemSlot})`;
+        return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${elemSlot}, ${this.site(span)}), ${elemSlot}${elemDict !== null ? `, ${elemDict}` : ""})`;
+      }
+      if (elemDict !== null) {
+        return `J.mapArr(rt, ${v}, (x) => x, null, ${elemDict})`;
       }
     }
     if (
@@ -1985,8 +2004,17 @@ export class JsGen {
     const self = m.params.find((p) => p.isSelf);
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
     this.emitFn(m, owner);
-    const js = this.methodInfo(owner, m.name, m)?.js ?? "";
-    const own = this.effectiveTypeParams(m, this.contracts.get(`${owner}.${m.name}`));
+    const mInfo = this.methodInfo(owner, m.name, m);
+    const js = mInfo?.js ?? "";
+    const bpContract =
+      lookupFnBlueprintDecl(this.contracts, {
+        modKey: this.curModKey,
+        fnName: m.name,
+        implDecl: mInfo?.implDecl ?? null,
+        selfType: this.implSelf,
+        typeAliases: this.rawTypeAliases,
+      }) ?? null;
+    const own = this.effectiveTypeParams(m, bpContract ?? undefined);
     const implArity = this.implTps.length;
     const dictArity = own.length;
     const tsCands = own.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
@@ -1998,7 +2026,6 @@ export class JsGen {
     this.emit(
       `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js}, ${implArity}, ${dictArity}, ${JSON.stringify(tsCands)}${implMeta});`,
     );
-    const bpContract = (ie !== null ? this.contracts.get(`${ie.id}#${m.name}`) : undefined) ?? this.contracts.get(`${owner}.${m.name}`) ?? null;
     const opSym = operatorOf(m, traitMember) ?? (bpContract !== null ? operatorOf(bpContract, null) : null);
     if (opSym !== null) {
       const arity = m.params.length;
@@ -2119,7 +2146,15 @@ export class JsGen {
       this.emit(`function ${info.js}() { throw new J.Unrunnable(${JSON.stringify(this.gcState.lowerError)}); }`);
       return;
     }
-    const blueprint = owner !== null ? lookupMethodBlueprintDecl(this.contracts, owner, d.name) : this.contracts.get(dn);
+    const blueprint = owner !== null
+      ? lookupFnBlueprintDecl(this.contracts, {
+          modKey: this.curModKey,
+          fnName: d.name,
+          implDecl: info.implDecl ?? null,
+          selfType: this.implSelf,
+          typeAliases: this.rawTypeAliases,
+        })
+      : this.contracts.get(dn);
     const own = this.effectiveTypeParams(d, blueprint);
     // R7-B2：impl 层形参进发射体 __td 序前段——`impl<T> W<T>` 的方法体里 `sizeof<T>()`
     // 直接取 __td 槽；同名形参（方法声明遮蔽 impl）不重复占位
@@ -4986,7 +5021,11 @@ export class JsGen {
           if (tags.some((t) => t !== "null")) meta = `, { fieldTys: [${tags.join(", ")}] }`;
         } else if (!isTup && contTy !== null && contTy.kind === "TypeArray") {
           const et = this.slotTyCode(contTy.elem);
-          if (et !== null) meta = `, { elemTy: ${et} }`;
+          const ed = this.dictCode(contTy.elem, null, st);
+          const metaParts: string[] = [];
+          if (et !== null) metaParts.push(`elemTy: ${et}`);
+          if (ed !== null) metaParts.push(`elemDict: ${ed}`);
+          if (metaParts.length > 0) meta = `, { ${metaParts.join(", ")} }`;
         }
         return { code: this.tmp(`rt.arr([${items.join(", ")}]${meta})`), isPlace: false };
       }
@@ -5000,7 +5039,13 @@ export class JsGen {
           const n = this.gv(op.head.len);
           const v = this.gv(op.init.value, op.head.elem);
           const elemSlot = this.slotTyCode(op.head.elem);
-          return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st}${elemSlot !== null ? `, ${elemSlot}` : ""})`), isPlace: false };
+          const elemDict = this.dictCode(op.head.elem, null, st);
+          const tail = elemDict !== null
+            ? `, ${elemSlot ?? "null"}, ${elemDict}`
+            : elemSlot !== null
+              ? `, ${elemSlot}`
+              : "";
+          return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st}${tail})`), isPlace: false };
         }
         const newRefTy = this.resolveType(this.tyOf(e));
         const newInnerTy =
@@ -5234,7 +5279,13 @@ export class JsGen {
   /** 检查器在擦除点记下的源类型（叶子上 ToDyn 的 `eraseTy`，没有再看注解表）及是否 `mut dyn`。没有记录就不猜。 */
   private dynHintArg(e: Expr, want: TypeExpr | null = null): string {
     const ty = this.dynEraseTy(e);
-    const hint = ty !== null && ty.kind === "TypeSlice" ? this.dictCode(ty, null, this.site(e.span)) : null;
+    const isStrFamily =
+      ty !== null &&
+      ty.kind === "TypeName" &&
+      ty.path.length === 1 &&
+      (ty.segArgs[0]?.length ?? 0) === 0 &&
+      (ty.path[0] === "str" || ty.path[0] === "String" || ty.path[0] === "literal");
+    const hint = ty !== null && (ty.kind === "TypeSlice" || isStrFamily) ? this.dictCode(ty, null, this.site(e.span)) : null;
     const isMut = this.isMutDynTarget(e, want);
     if (hint !== null) return isMut ? `, ${hint}, true` : `, ${hint}`;
     return isMut ? `, undefined, true` : "";
@@ -6757,16 +6808,26 @@ export class JsGen {
     }
     if (h.kind === "ArrayHead") {
       const elemSlot = this.slotTyCode(h.elem);
+      const elemDict = this.dictCode(h.elem, null, st);
       const co = (v: string, span: SourceSpan): string => this.coerce(v, h.elem, span);
       const slotVal = (x: Expr): string => co(this.gv(x, h.elem), x.span);
       if (e.init.kind === "FillInit") {
         const n = this.gv(h.len);
         const v = co(this.gv(e.init.value, h.elem), e.init.value.span);
-        return this.tmp(`J.fillArr(rt, ${n}, ${v}, ${st}${elemSlot !== null ? `, ${elemSlot}` : ""})`);
+        const tail = elemDict !== null
+          ? `, ${elemSlot ?? "null"}, ${elemDict}`
+          : elemSlot !== null
+            ? `, ${elemSlot}`
+            : "";
+        return this.tmp(`J.fillArr(rt, ${n}, ${v}, ${st}${tail})`);
       }
       if (e.init.kind !== "PosInits") throw new Unsupported("数组构造的初始化项", e.span);
       const items = e.init.items.map((x) => this.held(slotVal(x), x.span, this.lookupNonKaTempRoot(x)));
-      return this.tmp(`rt.arr([${items.join(", ")}]${elemSlot !== null ? `, { elemTy: ${elemSlot} }` : ""})`);
+      const metaParts: string[] = [];
+      if (elemSlot !== null) metaParts.push(`elemTy: ${elemSlot}`);
+      if (elemDict !== null) metaParts.push(`elemDict: ${elemDict}`);
+      const meta = metaParts.length > 0 ? `, { ${metaParts.join(", ")} }` : "";
+      return this.tmp(`rt.arr([${items.join(", ")}]${meta})`);
     }
     const path = h.type.path;
     const hv = variantPathOf(h.type);

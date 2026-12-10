@@ -19,6 +19,7 @@ import {
   type FnDecl,
   type ForStmt,
   type GuardStmt,
+  type ImplDecl,
   type LValue,
   type OldExpr,
   type Pattern,
@@ -33,8 +34,8 @@ import {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { isViewType } from "../../sema/predicates.ts";
-import { nomName } from "../../sema/type_names.ts";
-import { lookupMethodBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
+import { modKeyIn, nomName } from "../../sema/type_names.ts";
+import { lookupFnBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
 import { sanitizeCIdent, type CReturnAbi, type MonoFnInst } from "../lower/index.ts";
 import {
   C99CodegenCtx,
@@ -1574,11 +1575,26 @@ export function emitDivergeJump(
   ctx.emitLine(`goto ${form === "break" ? target.breakLabel : target.continueLabel};`);
 }
 
-/** 收集函数（含配对 .jni 蓝图）上的全部契约子句 */
-function collectFnContracts(ctx: C99CodegenCtx, decl: FnDecl, ownerKey: string | null): readonly ContractClause[] {
+/** 收集函数（含配对 .jni 蓝图）上的全部契约子句（关闭 D443，设计卡 FC-5：仅按声明唯一身份键查找，严禁裸名回退） */
+function collectFnContracts(
+  ctx: C99CodegenCtx,
+  decl: FnDecl,
+  spec: {
+    readonly modKey: string;
+    readonly implDecl: ImplDecl | null;
+    readonly selfType: TypeExpr | null;
+    readonly traitKey: string | null;
+  },
+): readonly ContractClause[] {
   const out: ContractClause[] = [...decl.contracts];
-  const bp = (ownerKey !== null ? ctx.blueprintContracts.get(`${ownerKey}.${decl.name}`) : undefined)
-    ?? ctx.blueprintContracts.get(decl.name);
+  const bp = lookupFnBlueprintDecl(ctx.blueprintContracts, {
+    modKey: spec.modKey,
+    fnName: decl.name,
+    implDecl: spec.implDecl,
+    selfType: spec.selfType,
+    traitKey: spec.traitKey,
+    typeAliases: ctx.typeAliases,
+  });
   if (bp !== undefined && bp !== decl) {
     for (const c of bp.contracts) out.push(c);
   }
@@ -1607,7 +1623,12 @@ function collectOldExprs(node: unknown, out: OldExpr[]): void {
 function emitEnsuresChecks(ctx: C99CodegenCtx, retVar: string | null): void {
   const fn = ctx.activeFn!;
   if (fn.decl === null) return;
-  const contracts = collectFnContracts(ctx, fn.decl, fn.selfType !== null && fn.selfType.kind === "TypeName" ? nomName(fn.selfType) : null);
+  const contracts = collectFnContracts(ctx, fn.decl, {
+    modKey: fn.modKey,
+    implDecl: fn.implDecl,
+    selfType: fn.selfType,
+    traitKey: fn.traitKey ?? null,
+  });
   const ensures = contracts.filter((c) => c.kind === "EnsuresClause");
   if (ensures.length === 0) return;
 
@@ -1762,7 +1783,14 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
       else if (m.kind === "InvariantBlock") ownerInvExprs.push(...m.exprs);
     }
   }
-  const bpDeclForInv = lookupMethodBlueprintDecl(ctx.blueprintContracts, ownerKeyForInv, inst.decl.name);
+  const bpDeclForInv = lookupFnBlueprintDecl(ctx.blueprintContracts, {
+    modKey: inst.modKey,
+    fnName: inst.decl.name,
+    implDecl: inst.implDecl ?? null,
+    selfType: inst.selfType,
+    traitKey: inst.traitKey,
+    typeAliases: ctx.typeAliases,
+  });
   const invPolicy = structInvariantWeavePolicy(inst.decl, bpDeclForInv, inst.implDecl ?? null, ownerInvExprs.length > 0);
   const structInvariant =
     invPolicy.weave && ownerStructForInv !== undefined && inst.selfType !== null
@@ -1868,8 +1896,12 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
 
     // 2. 函数入口 struct invariant + requires 契约检查 + old(...) 快照采集
     emitActiveFnStructInvariantCheck(ctx, "entry");
-    const ownerKey = inst.selfType !== null && inst.selfType.kind === "TypeName" ? nomName(inst.selfType) : null;
-    const contracts = collectFnContracts(ctx, inst.decl, ownerKey);
+    const contracts = collectFnContracts(ctx, inst.decl, {
+      modKey: inst.modKey,
+      implDecl: inst.implDecl ?? null,
+      selfType: inst.selfType,
+      traitKey: inst.traitKey,
+    });
     for (const c of contracts) {
       if (c.kind !== "RequiresClause") continue;
       const mark = fnState.frameSlots.length;
@@ -2610,7 +2642,21 @@ function emitSingleFnEntry(ctx: C99CodegenCtx, fnName: string, structuredValues 
 }
 
 function emitAllFnsEntry(ctx: C99CodegenCtx, structuredValues = false): void {
-  const fns = ctx.mono.fns.filter((f) => f.ownerTypeKey === null && f.typeArgs.length === 0 && f.decl.params.length === 0);
+  // 关闭 D449（设计卡 FC-7）：仅执行入口模块自身非蓝图文件中的 0 参非泛型自由函数，绝不执行传递单态化的依赖函数或 jenny_test 辅助
+  const bpSet = new Set(ctx.input.blueprintFiles ?? []);
+  const entryFnDecls = new Set<FnDecl>();
+  for (const f of ctx.input.files) {
+    if (bpSet.has(f)) continue;
+    if (modKeyIn(f, ctx.headKey) !== ctx.headKey) continue;
+    for (const it of f.items) {
+      if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+        entryFnDecls.add(it);
+      }
+    }
+  }
+  const fns = ctx.mono.fns.filter(
+    (f) => f.ownerTypeKey === null && f.typeArgs.length === 0 && f.decl.params.length === 0 && f.modKey === ctx.headKey && entryFnDecls.has(f.decl),
+  );
   const lines: string[] = [
     ...emitGoldenSinkHelperLines(),
     `int main(void) {`,

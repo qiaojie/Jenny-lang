@@ -1318,8 +1318,10 @@ function declOwner(pkg: LoadedPackage, t: KeyedType | undefined): LoadedModule |
   const i = key.lastIndexOf(":");
   if (i < 0) return null;
   const mod = key.slice(0, i);
+  const found = pkg.moduleByKey.get(mod);
+  if (found !== undefined) return found;
   if (mod === "<main>") return pkg.entry;
-  return pkg.moduleByKey.get(mod) ?? null;
+  return null;
 }
 
 /** 孤儿规则读的类型节点：名字解析写过 `declKey` 的 Core 节点 */

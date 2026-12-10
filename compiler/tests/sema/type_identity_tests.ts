@@ -115,12 +115,18 @@ test("D56 运行期（多模块）：同包两个模块各有同名 struct、同
   assert.deepEqual(r.outcomes.map((o) => o.kind), ["pass"]);
 });
 
-test("D56 驱动（多模块）：jenny run --all 按声明位置找函数，两个模块里同名的 mk、get 都被驱动并通过", () => {
+test("D56 驱动（多模块）：按 D449 口径 jenny run --all 仅驱动入口模块函数；a.jn 与 b.jn 各自独立 --all 均驱动同名 mk、get 并通过", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_multimod");
   const r = jennyRun(join(dir, "case.jn"), ["--all"]);
   assert.deepEqual(r.unsupported, []);
-  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["get", "get", "main", "mk", "mk"]);
+  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["main"]);
   assert.ok(r.outcomes.every((o) => o.kind === "pass"), JSON.stringify(r.outcomes));
+  for (const modFile of ["a.jn", "b.jn"]) {
+    const rm = jennyRun(join(dir, modFile), ["--all"]);
+    assert.deepEqual(rm.unsupported, []);
+    assert.deepEqual(rm.outcomes.map((o) => o.name).sort(), ["get", "mk"]);
+    assert.ok(rm.outcomes.every((o) => o.kind === "pass"), `${modFile}: ${JSON.stringify(rm.outcomes)}`);
+  }
 });
 
 test("D56 运行期（单模块）：蓝图断言 `=> err(Msg)` 比较运行期错误类型标签，本地类型的标签不变", () => {
@@ -148,12 +154,12 @@ test("D56 检查器（多模块）：上一条的同一单元检查器零诊断�
   assert.match(r.stdout, /零诊断通过/);
 });
 
-test("D66 运行（依赖包）：jenny run 装载依赖包模块，模块限定的关联函数 `a.Box.make(3)`、变体构造 `a.Sh.Circle(4)` 可生成并跑出正确的值", () => {
+test("D66 运行（依赖包）：jenny run 装载依赖包模块，模块限定的关联函数 `a.Box.make(3)`、变体构造 `a.Sh.Circle(4)` 可生成并跑出正确的值（按 D449 口径 --all 仅枚举入口函数）", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d66_dep_assoc");
   // 三个函数都用 assert 比较返回值：103 = 3 + 100（make 的实现）、12 = 4 * 3（area 的实现），跑通即值对
   const r = jennyRun(join(dir, "case.jn"), ["--all"]);
   assert.deepEqual(r.unsupported, []);
-  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["dep_assoc", "dep_fn", "dep_variant", "twice"]); // twice 是依赖包里的自由函数，--all 一并驱动
+  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["dep_assoc", "dep_fn", "dep_variant"]);
   assert.ok(r.outcomes.every((o) => o.kind === "pass"), JSON.stringify(r.outcomes));
 });
 

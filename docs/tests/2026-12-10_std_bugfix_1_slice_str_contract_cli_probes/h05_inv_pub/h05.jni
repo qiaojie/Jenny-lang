@@ -1,0 +1,11 @@
+```jenny_decl
+pub struct S {
+  pub x: i64,
+  invariant self.x > 0
+}
+impl S {
+  pub fn bump(mut self, d: i64) -> i64
+}
+pub fn h05_inv_ok() -> i64
+pub fn h05_inv_bad() -> i64
+```
