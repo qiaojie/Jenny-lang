@@ -72,3 +72,17 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-10 15:39:30 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261210-std-found-2/decisions/T-20261210-std-found-2a-generics-invariant_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 1（C99 emit_stmt.ts 补 pub fn 实例方法 invariant 织入）：同意按实施 SOP §4.3 作连带修复。依据 R05 第 80 行“构造完成时与任何 pub fn 调用前后恒成立”，4 项门槛都满足。要求：哪些方法需要织入（显式 pub、非 drop 钩子、实例方法；own self 出口不查）只能有一个判断函数，放在 jrt 与 C99 都能引用的中立位置或 lower 层，两个后端共用，不能各写一份。trait impl 中省略 pub 的方法按字面不织入；如认为有歧义，登记规范缺口，不自行扩大。
+- 确认项 2（删除 gen.ts:5829 的 std::std.mem 硬编码特判）：同意。剩下的兜底条件只能是“c.declKey 为空且 this.fns 里没有该声明”这类结构性判断，不能出现 std.mem 字面串。这条兜底要在日志里按实施 SOP §4.1 标明是根本修法还是临时兼容；如果是临时兼容，要登记退役计划。还要用 tests/mem_and_traits/run_tests.ts 和 tests/runtime/exec_tests.ts:5526、5883 两类单文件内联用例，加上已装载 std.mem 的多模块用例，做双向回归。
+- 确认项 3（isize/usize 按 targetPtrBytes 归一后再查找关联类型绑定）：同意，依据 R03 §1.5 IT-6（匹配按当前目标字长展开）。由于不相交判定按全部目标字长的并集算，同一 trait 不会同时出现 isize 与 i64 两个 impl，所以不存在歧义。探针要覆盖 --target-bits=32 和 64 两种字长下 sizeof<isize.Unsigned>() 与 D421 的执行结果。
+- 触点补全（D421）：除设计卡列出的位置外，还有几处直接读 declSegs! 的地方，也要改用 concreteAssocProjDeclSegs 或同等处理：context.ts:488-489（expandTypeAlias）、ctfe.ts:670-672（showType）、gc_cycle_graph.ts:140-145（normType，设计卡写的是“核对/小改”，实际确有解引用，改为必改）、type_subst.ts:872（tryResolveConcreteAssocProj 内部）。逐处在日志 §2.1 补处置结论。
+- D421 原语宿主闭集：设计卡写的“String/Vec 等”要改成明确枚举的闭集，并直接复用仓库里已有的内建标量或内建类型名单一来源，不要再手写一份新名单。闭集判定必须排除类型形参、Self 和模块限定路径头。另外，verify 里现有的两个兜底分支（context.ts:495-499 和 ctfe.ts:499-508：头不是类型形参的无 declKey 投影）要并入中立层，并证明新闭集覆盖面不比这两个分支窄，否则 impact_scan 会出现预测外的新报错。
+- D416 jrt 入口判定：GenInput 目前没有入口标记。testEntryOnly 判断“入口模块”必须复用 check_file.ts:615-622 已经算好的 entryBlueprintFiles（或者让加载器把同一份入口集合透传给 gen.ts），不能用 inputs[0] 或模块名之类的启发式另做一套判断，保证 jrt 和 C99 同源。同时 grep tools/、compiler/tools/c99_diff.ts 和各门禁基线里依赖“连带跑依赖包测试”计数的地方，在日志里写明处置结论。
+- D418 补充探针：invariant 的开关和擦除口径要与现有 requires/ensures 完全一致（gen.ts:2062、2619 的织入方式；C99 --release 或擦除契约时同步擦除 invariant）。补一条成对探针：同一个违例分别在 Debug 和擦除模式下跑 jrt 和 C99，结果要对得上。另外补“同类型的 pub fn 内部调用另一个 pub fn”的探针，确认两个后端的检查次数和报错位置一致。
+- D421 运行期字典：rt.defineAssoc/rt.dictOfAssoc 的 impl 匹配必须复用 jrt 现有的 impl 分派和匹配逻辑（与 callStatic、见证字典同一路径），不能另写一套匹配规则。补泛型 impl 的关联类型绑定探针（如 impl<T> Tr for W<T> { type A = T }），确认解引用后是代入后的真实字典，找不到绑定时按 FC-11 报 Unrunnable，失败关闭。
+- 撤回变异：交接单要求至少 5 刀，设计卡已列 6 刀。再加 1 刀“撤回 jrt 只跑入口测试的默认值（testEntryOnly 恢复全依赖）”，验证 p1b_codegen_tests 和 D416 成对探针确实会变红，覆盖 Q1=A 这条路径。
