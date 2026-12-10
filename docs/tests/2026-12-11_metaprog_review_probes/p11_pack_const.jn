@@ -1,0 +1,1 @@
+fn f<const N: isize, ...T>() -> i64 { return 0 }

@@ -1,0 +1,5 @@
+module main
+import models
+fn mk2() -> models.Acct {
+    return models.Acct { id: 1 }
+}

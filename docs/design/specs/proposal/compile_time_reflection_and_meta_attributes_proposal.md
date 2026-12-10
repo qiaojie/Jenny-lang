@@ -438,3 +438,143 @@ fn decode_struct__spin_app_models_User(mut p: JsonParser) -> User ! JsonError {
 | **`P16-Q3`** | **反序列化构造 `struct T` 的底层机制（§3.3.3）** | **✅ 已由用户 2026-12-11 确认方向**：采用 **显式注册（`impl FromJson` + 可选运行期 `JsonRegistry`）+ 编译期结构体字面量展开（`@spin var $slot($f)` 暂存槽 + `T { @spin for $f ... }` 一次性构造）**——无需 `T: Default`、自动检必填字段并守恒 `struct invariant` 与模块可见性。 | **已确认（显式注册 + 字面量展开）** |
 | **`P16-Q4`** | **`@meta` 是否支持与 `P-06 v2` 自动合成 `Debug` 联动（`@meta("debug_skip")`）** | **A（推荐）**：约定字段级 `@meta("debug_skip")` 指示编译器自动合成 `Debug` 跳过该 `pub` 字段并尾随 `, ..`；<br>**B**：`@meta` 完全对编译器透明，不设任何内建约定键名，跳过字段须用户手写 `impl Debug`。 | **选 A** |
 | **`P16-Q5`** | **只读运行期 `TypeInfo` 是否为全程序每个类型生成表** | **A（推荐）**：**按需生成**——仅对实际存在运行期 `typeinfo<T>()` 求值的具体类型发射 `.rodata` 表，纯编译期 `@spin for` 消费 `fields_of<T>()` 零二进制体积开销；<br>**B**：为全程序全部名义类型生成全局反射表（按 `typeid` 运行期动态查找）。 | **选 A** |
+
+---
+
+## 附录 A：独立红队评审报告（claude-acceptance，2026-12-11）
+
+> **评审范围**：本提案 `v2` 全文（`develop` @ `df7d0c6eb`）。依据 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步。评审期间未改动本提案正文、任何现行规范卷、真值源、生成物、编译器或语料。
+> **证据口径**：标“实测”的结论来自当前编译器（`node compiler/src/jenny.ts check|run`，`jrt` 与 `--backend=c99`）在探针上的实际输出，探针与复现命令见 [`docs/tests/2026-12-11_metaprog_review_probes/`](../../../tests/2026-12-11_metaprog_review_probes/README.md)；标“条文”的结论只引现行规范原文与行号；其余为推导，单独注明。
+> **未独立核实的前提**：交接单与 §3.3.3、`P16-Q3` 写“2026-12-11 用户确认方向”。评审线没有看到这次确认的原始记录，本报告按“方向已定”处理，只审机制能否落地，不重议方向。如与用户实际意见不符，请用户指正。
+
+### A.1 总体结论
+
+**需修订后再拍板（建议修订后复审一轮）。**
+
+- 2026-11-02 退回的 `B1`、`Major ②`、`Minor` 在**方向上**已闭环：反射只进 `@spin fn<T>`，普通泛型不受影响；可见性按模板定义模块过滤。`Major ①` 没有闭环，新示例又出现 4 处不合法写法（见 B2、M4）。`Major ③` 的闭环结论成立，但引用的章节号写错（见 m3）。
+- 有 2 项 **Blocker**：
+  - **B1**：反射描述符含切片字段，按现行 `R09 §1` 属于视图类型。§3.2 的“100% `TrivialCopy ∧ ArenaStorable ∧ Send ∧ Sync`”不成立；
+  - **B2**：§3.3.3 / §4.4 的反序列化机制（用户已确认的方向）在现行规范与编译器下有 4 处独立故障，按原文写不出 `std.json` 试金石。
+- 另有 **Major** 6 项、**Minor** 8 项。两项 Blocker 都有明确的根本修法，修法见各条。
+
+### A.2 Blocker
+
+**B1　反射描述符是视图类型，与 §3.2 的属性声明及 `P-30` 可回填值域直接矛盾（条文 + 实测）**
+
+- **条文**：`R09 §1` 第 13 行定义 $\text{IsView}(\tau) \iff \tau \in \{\texttt{str}, \texttt{[]T}, \dots\} \lor \exists f \in \text{Fields}(\tau),\ \text{IsView}(\text{Type}(f))$。`FieldInfo.metas: []MetaAttr`、`VariantInfo.metas`、`TypeInfo.fields` / `variants` / `metas` 都是切片字段，所以这三个类型都满足 `IsView = true`。
+- **后果**：
+  - `R03 §4.1` 第 622 行写明 `TrivialCopy` 蕴含 `NonView`，`ArenaStorable` 同样蕴含 `NonView`，所以 §3.2 声称的属性组合不成立；
+  - `P-30 v2` §3.3.2 规定可回填值域为 `TrivialCopy ∧ ¬IsView`，`typeinfo<T>()` 因此不能作 `const` 初值，与 §3.2 第 2 条“编译期常量，可进入 `const` 计算”矛盾；
+  - `R09 §2` 第 66 行的 `Static` 令牌只覆盖“字符串字面量、`literal` 驻留池”。“切片指向 `.rodata`”在现行溯源演算里没有对应令牌，返回 `typeinfo<T>().fields` 的函数没有合法的 `Legal(ret)`。
+- **实测**：用同构的用户 `struct FI { pub name: literal, pub metas: []Meta }` 做替身——
+  - `typeid<FI>()` 报 `E0340`（探针 `p04`）；
+  - `const M: FI = ...` 报 `E0344`（“不在编译期常量允许的…集合内”，`p05`）；
+  - `Vec<FI>` 报 `E0203`（“`Vec<视图类型>` 在 MVP 不得构造”，`p06`）。
+  也就是说，按 §3.2 原样登记后，用户既不能把 `FieldInfo` 放进容器，也不能取它的 `typeid`，还不能写成 `const`。
+- **建议根本修法（任选其一，建议 ①）**：
+  1. **描述符不持有切片，改用 `const fn` 访问器**：`TypeInfo` / `FieldInfo` / `VariantInfo` 只保留标量与 `literal` 字段，外加一个不透明的 `u32` 表索引。集合类信息改为 `field_count(self) -> isize`、`field_at(self, i: isize) -> FieldInfo`、`meta_count` / `meta_at` 等内建 `const fn`，越界报 `INDEX_OUT_OF_BOUNDS`。这样三类描述符真正满足 `TrivialCopy ∧ ¬IsView`，可以 `const`、可以入 `Vec`、可以取 `typeid`，也不必扩 `R09` 令牌。代价是遍历要写下标循环，`@spin for $f in fields_of<T>()` 不受影响。
+  2. **新增“静态只读切片”类别**：在 `R09 §1` / `§2` 为编译器发射的 `.rodata` 切片引入 `Static` 来源，并把仅含 `Static` 切片的内建描述符明文定为 `IsView = false`。这样要改 L0 视图公理、`R06` 与 `formal` 触点，影响面大，不建议为反射单独开这个口。
+
+**B2　§3.3.3 / §4.4 的“暂存槽 + 字面量展开”机制按原文不可落地（实测 + 条文）**
+
+用户确认的方向（显式注册、不要求 `Default`、一次性 `StructLit` 构造）可以保留，但下面 4 处机制缺陷必须先修：
+
+1. **槽位作用域与 `P-30` “每轮独立块作用域”冲突（条文）**：
+   - §4.4 第 1 步在 `@spin for $f` 体内、再套一层 `@spin if` 声明 `@spin var $slot($f)`，第 2、3 步却在该循环之外的 `while` 与 `return T { ... }` 里使用这些槽位；
+   - `P-30` 附录 E 文末第 3 条与附录 F.1 第 3 条都把“每轮为独立块作用域”定为语言语义，§3.3.2 第 3 条也照抄了这一条，按此规则槽位出了本轮就不可见；
+   - §4.4 的 `.spun` 输出却把 `__spin_slot_*` 平铺到函数顶层，与 §3.3.2 第 3 条自相矛盾；
+   - §3.3.3 第 2 条“或外包 `@spin for` 声明作用域提升”只有一句话，没有提升规则、防重名规则，也没写跨循环怎样把 `$slot($f)` 绑定到同一字段。
+   - **建议**：仿照 `P-30` §3.2.2 第 2 条“顶层 `@spin if` 的花括号只作声明分组、不引入块作用域”，定义一种**声明透明的 `@spin for`**：它只能出现在函数体顶层，体内只允许 `@spin if` 与 `@spin var`，展开结果并入外层块。槽位族按 `(族名, 字段名)` 编号，同一族在同一函数内只能声明一次（重复报 `E0317`）。在其他 `@spin for` 里用 `$slot($f)` 引用时，要求 `$f` 迭代同一个 `T` 的字段，否则报错。生成名用用户标识符写不出的保留前缀（见 m6）。
+2. **嵌套可空 `(T?)?` 现行规范未定义，`jrt` 塌缩、C99 编译失败（实测）**：
+   - 原文 `@spin var $slot($f): ($f.type)? = null` 遇到 `email: String?` 这类可空字段时得到 `(String?)?`。检查器接受（`p01`、`p02` 零诊断），`R02 §6` 却没有定义嵌套可空的语义；
+   - **`jrt` 实测塌缩**：`p01b` 先把 `inner: i64? = null` 赋给 `x: (i64?)?`，再测 `x == null`，结果为真（`r = 11`；不塌缩应为 `101`）。`p02b` 里 `mem.take` 一个外层 `some(null)` 的槽位，返回值同样 `== null`；
+   - **C99 实测编译失败**：`p01`、`p02` 在 `--backend=c99` 下报 `C_COMPILE_FAILED`（`assigning to 'jn_opt_8_opt_opt_i64_…' from incompatible type 'jn_opt_8_opt_i64_…'`）；
+   - **后果**：JSON 里显式写出的 `"email": null` 会被当成“缺字段”而报 `MissingField`，C99 端则根本编译不过；
+   - **建议**：本提案不要依赖嵌套可空。改为“布尔已见标记 + 载荷槽”两槽位，例如 `var __seen_f: bool = false` 加 `var __val_f: ($f.type)? = null`；可空字段则直接用 `($f.type)` 加 `__seen_f`。嵌套可空的语义与 C99 失败属于现行缺口，与本提案无关，建议另行登记（`spec_gap_ledger` + `compiler.md`）。
+3. **`?? raise ...` 不合文法（条文 + 实测）**：
+   - `R14` 第 285–286 行 `CoalesceRhs = LogicOrExpr | "return" … | "break" … | "continue" …` 不含 `raise`，探针 `p03` 报 `E0105`（“期望表达式，得到 `raise`”）；
+   - **建议**：
+     - 要么把 `"raise" , Expr` 作为一项文法变更显式列入本提案的触点与待裁定项（它和 `return` / `break` / `continue` 同属发散右支，语义上自然）；
+     - 要么改写示例：先用 `if __seen_f == false { raise ... }` 逐字段校验，再构造。
+   - 另外 `std.mem.take(mut $slot($f))` 不必要：`R02 §6` 第 313 行已经规定 `x ?? d` 按载荷类型三分流，`UniqueMove` 写 `own x ?? d`，`T?` 也有内建 `.take()`（`R02` 第 384 行）。改用 `own` 或 `.take()` 还能顺带去掉对 `std.mem` 的名字依赖（见 M2）。
+4. **`$f.name` 一身二用（推导）**：
+   - `const { $f.get_meta("json") ?? $f.name }` 里 `$f.name` 是 `literal` 值，`T { $f.name: ... }` 里却要打印成标识符。`FieldInit = Ident , [ ":" , Expr ]`（`R14` 第 345 行）只接受标识符；
+   - `P-30` §3.7 第 2 条原本预留的是成员拼接 `expr.$f`，即元变量直接出现在标识符位；
+   - **建议**：标识符位一律写 `$f`（`T { $f: ... }`、`expr.$f`），`$f.name` 永远是 `literal` 值，两者不再混用。`SpinStructInit` 应改为 `InitList` 内的一个 `SpinInitItem` 分支，并补上未定义的 `SpinStructFieldItem`。
+
+### A.3 Major
+
+**M1　文法增量不完整，`R14` 无法据此同步（条文）**
+
+- `$f.type` 要出现在类型位置（`($f.type)?`、`parse_registered<$f.type>`），但 `type` 是保留字（`R14` 第 158 行 `TypeAliasDecl`），`PostfixOp = "." , Ident` 不接受它。`TypeExpr` / `TypePath` 也没有以 `MetaIdent` 开头的产生式。§3.3.1 没有补这两处。
+- `$slot($f)` 要作赋值左值（`LValue`，`R14` 第 260 行）、`mut` 实参与值，同样没有产生式。
+- `SpinIterable` 的第一支 `Expr , ( ".." | "..=" ) , Expr` 有二义：`Expr` 已经包含 `RangeExpr`（`R14` 第 291 行）。`P-30` 原文是 `"in" , Expr`。
+- `<$f.type>.from_json(mut p)`（§3.3.3 第 1 条）不是合法表达式（`PrimaryExpr` 不以 `<` 开头）。按 `R03` 静态路径应写 `$f.type.from_json(mut p)`，前提是上一条的 `TypePath` 产生式补齐。
+- `typename` / `typeinfo` 要登记进 `R14 §1.2` 第 34 行的上下文关键字清单（与 `sizeof` 同列）。**兼容性实测**：现行用户代码 `fn typeinfo<T>() -> i64` 加 `typeinfo<i64>()` 调用零诊断通过（`p24`），落地后这种写法会被上下文关键字截走，应写明迁移口径。
+- **建议**：§3.3.1 按 `R14 附录 A` 的写法给出完整增量，至少包括 `TypeExpr` / `LValue` / `PrimaryExpr` 的 `MetaIdent` 分支、`SpinInitItem`、上下文关键字。再与 `P-29b` 的 `pack` / `$a.type` 合成同一份增量（见 `P-29b` 附录 A M1）。
+
+**M2　模板体自由名字在 `.spun` 中的解析上下文未定义（`P-30` 缺口，本提案首次在跨包场景触发）（条文 + 实测 + 推导）**
+
+- §4.4 的 `.spun` 输出落在调用方模块 `app.models`，正文却直接写着 `parse_registered<i64>`、`JsonError.MissingField`、`std.mem.take`。`User` 所在模块只导入了 `std.json.{FromJson, JsonParser, JsonError, decode_struct}`，`parse_registered` 与 `std.mem` 都不在作用域里。
+- 实测：不导入 `std.mem` 而直接写 `std.mem.take(...)` 报 `E0348`（`p14`）。导入后才通过（`p14b`）。
+- `P-30` §3.5 第 3 条只规定了**可见性**（定义处禁引私有项、实参成员按模板定义模块核验），附录 B.7 `DM4` 指出的“自由名字在哪里解析、会不会被调用方同名声明截获”在附录 C 中只对 `@spin dsl` 后置，`@spin fn<T>` 至今没有规则。拍板 8A 要求“定义处对模板体跑名字解析”，这蕴含**定义处绑定**，但 `.spun` 文本在调用方模块里“二次解析”时，这一绑定会丢失。
+- **建议**：新增待裁定项 `P16-Q6`（或回填 `P-30` 附录 F 新条），明定：模板体内非 `$`、非 `T` 依赖的自由名字按模板定义模块解析，并在 `.spun` 中打印为不依赖调用方导入的绝对限定形式（例如带包身份前缀的内部路径）。生成名不得被调用方同名声明截获。这是 `S3-Spin-4` 的前置条件。
+
+**M3　安全边界表述过度：“显式注册”不是强制的，`invariant` 在 Release 可关，不可见字段被静默跳过（条文 + 实测）**
+
+- **注册不强制**：`decode_struct` 是 `pub @spin fn<T>`，无约束。任何模块都可以对未 `impl FromJson` 的类型直接写 `decode_struct<AuthToken>(mut p)`，§4.4 只有一行注释声称“仅供已显式 impl FromJson 的类型委托调用”。真正兜底的是可见性：`std.json` 只能构造它能构造的 `StructLit`。“严禁对任意未登记的 struct 开放无条件反射构造”这句话因此不成立。**建议**：给 `decode_struct<T: FromJson>` 加约束（`@spin fn` 不禁止带约束），并改写 §3.3.3 第 1 条的表述。
+- **`invariant` 不是 Release 防线**：`R05` 第 81 行写明用户契约（含 `invariant`）是 Debug 运行期断言，“Release 构建可关闭”。§3.3.3 第 3 条“自动触发 `struct invariant` 校验”作为对不可信输入的安全收益，只在 Debug 成立。必须如实写出这一点，或要求 `std.json` 对 `invariant` 类型在 Release 也保留检查。
+- **不可见字段被静默跳过（实测）**：
+  - 跨模块 `models.User { id: 1, name: "a" }`（`User` 另有私有 `secret: String = ""`）零诊断通过；私有字段无默认值时报 `E0519`（“省略了不可见且无默认值的字段 `secret`”），探针 `xm/`；
+  - 因此 `impl FromJson for User` 即使写在 `User` 自己的模块里，委托给 `std.json.decode_struct` 后，带默认值的私有字段会**静默**保持默认值，不读也不报。无默认值的私有字段则在 `.spun` 里报 `E0519`，用户无法用 `decode_struct` 解码该类型。
+  - **建议**新增待裁定项 `P16-Q7`：
+    - A. 写明这是设计行为；
+    - B（推荐）. 提供不泄露名字的编译期查询 `has_hidden_fields<T>() -> bool`（或 `TypeInfo.hidden_field_count`），由 `std.json` 默认对含隐藏字段的类型编译期报错，类型级 `@meta("json_allow_hidden")` 才放行。
+
+**M4　示例仍有不合法写法（`Major ①` 未闭环）（实测）**
+
+- §4.2 正文“调用 `write_json(user, buf)` 时”：把非独占位置擦除为 `mut dyn` 却漏写 `mut`，实测报 `E0106`（“调用 mut 形参 out 必须写 mut”，`p19`）。应写 `write_json(user, mut buf)`。模板体内 `write_json($v, out)` 把已有的 `mut dyn` 原样转传、不写 `mut`，这一处是对的。
+- §4.4 `val key: str = p.read_string_key()?`：`read_string_key` 若按零拷贝返回借自 `p` 的 `str`，`key` 存活期间 `p` 被冻结，后续每一轮 `parse_registered(mut p)` 都报 `E0202`（同构探针 `p20`，两处 `E0202`）。必须写明 `read_string_key` 返回拥有值（`String`），或把比较改为解析器内部的键匹配 API。这直接关系到 `std.json` 的 API 设计，不只是示例笔误。
+- B2 第 3 条的 `?? raise`，以及 M1 的 `<$f.type>.from_json`。
+
+**M5　`P16-Q1` 推荐的口径随调用点变化，与 `P16-Q5` 的单表与常量语义冲突；元变量 `$f` 的展开表示未定义（推导）**
+
+- Q1-A 写“跨模块调用 `typeinfo<T>()` 仅收录 `pub` 字段”，同时“本模块内反射仍可访问本模块全部字段”。这样同一个 `T` 的 `typeinfo<T>()` 在不同调用模块返回不同的 `fields`，Q5“每类型按需发射一张 `.rodata` 表”就要变成每个“（类型, 观察者可见性）”一张，“编译期常量”的身份也随调用点变化。
+- **建议**：`typeinfo<T>()` 与调用点无关，**一律只收 `pub` 字段**（单表、单身份，与 `P-06 v2` `pub`-only `Debug` 同口径）。需要看全部字段的场景走 `fields_of<T>()`，它按模板定义模块可见性过滤。这样 `is_pub` 恒真可删。若确需区分 `pkg`，改为可见性枚举而不是 `bool`。
+- `$f` 本身是 `FieldInfo`（B1 修法前还是视图），无法打印成 `.spun` 字面量。须明定：`$f` 只可出现在会被完全折叠的位置，包括 `$f.name` / `$f.index` 等标量与 `literal` 成员、`$f.type` 类型位、标识符拼接位、`const fn` 调用接收者；作为运行期值单独出现时报 `E0344`。
+
+**M6　`R16` 附着位置与触点清单（条文 + 实测）**
+
+- `R16` 第 8 行与 §3 第 2 条把附着位置写死为“文法允许的九类位置”，不含 `FieldDecl` / `EnumVariant` / `ErrorVariant`。本提案除了改 `R14`，还要同改这两处正文和 `attr-check` 的位置枚举。
+- §5.2 触点写的 `attr_sync.ts` 不存在，实际是 `compiler/src/attributes/registry_sync.ts`。交接单 §1 也沿用了这个错误路径。
+- `R15` 没进触点：`E0340` 要覆盖普通泛型内的 `typename` / `typeinfo`，`E0344` 要覆盖 `fields_of` / `variants_of`，两个码的条文都要扩。
+- `@meta` 登记了 `FnDecl` / `StaticDecl` 附着位置，但本提案没有任何读取函数或静态项元数据的 API（`typeinfo` 只覆盖类型）。建议首版删去这两个位置，或补上查询入口，避免登记了却读不到的元数据。
+
+### A.4 Minor
+
+1. **m1**　`VariantInfo.discr: i64?` 装不下 `P-18 v3` 允许的 `: u64` 底层类型的大判别值（`P-18` 第 98、107 行）。建议改为 `discr_bits: u64` 加 `discr_signed: bool`，或按底层类型给两个字段。
+2. **m2**　`FieldInfo.offset` 注释引用 `@repr(C)`，该属性在 `R16` 第 32 行仍为 `vnext`（`C02 Part B`）。应注明随 `P-02` / `R18` 生效。
+3. **m3**　§1.2 `Major ③` 与卷首“关联规范”把 `P-01` 布局落点写成 `R02 §9`。现行 `R02 §9` 是“语言内建底座映射”，布局在 `R02 §4`（“`struct`：字段默认值、内存布局与三态接收者”）。
+4. **m4**　模板里的 `own $v` 或 `own $slot($f)` 遇到 `TrivialCopy` 字段时，展开后的 `.spun` 会产生 `W0203` 噪音（同构探针 `p13`：`own` 形参 `i64` 再 `own` 转传，报 `W0203`）。建议规定：`W0203` 只在模板源层面判定，类型依赖 `T` 的 `own` 在 `.spun` 中不报。
+5. **m5**　§5.1 `N2` 应注明模板所在模块：`Account` 自己模块里的 `pub @spin fn` 能看到私有字段，并经调用方 `.spun` 读出。按 5A 这是允许的，相当于作者自愿提供的 getter，但应写明，免得读者以为“外部调用点永远看不到”。
+6. **m6**　`__spin_slot_<field>` 等生成名可被用户手写标识符撞上（用户可声明 `__spin_slot_id`）。建议统一使用用户标识符写不出的保留前缀，并给出撞名的诊断（`E0317`）。
+7. **m7**　`TypeKind` 未说明 `literal` / `str` / `String` 归哪一类（是否属 `Scalar`），也缺 `Fiber` 等 `v0.4` 类型的扩展策略。建议标为“非穷尽，`match` 须带兜底臂”。
+8. **m8**　§1.2 表中 `Minor` 一行写“`FieldInfo`/`VariantInfo`/`TypeInfo` 为 `TrivialCopy` 常量值”，与 B1 冲突，随 B1 一并修正。
+
+### A.5 对待裁定项的独立建议
+
+| 编号 | 评审建议 | 理由与条件 |
+| :-: | :--- | :--- |
+| `P16-Q1` | **改良 A**：`typeinfo<T>()` 与调用点无关，一律只收 `pub` 字段；`fields_of<T>()` 按模板定义模块可见性过滤 | 见 M5，保证单表单身份，与 Q5、`P-06 v2` 一致 |
+| `P16-Q2` | **A**（内建 `reflect.jni`），**以 B1 修法 ① 为前提** | 内建层可零导入，避免 `std` 与编译器循环真值源；但描述符结构必须先改为 `¬IsView` |
+| `P16-Q3` | **方向维持（按交接单所述用户已确认）；机制须按 B2 修订** | 不重议方向；B2 四处缺陷不修，`std.json` 写不出来 |
+| `P16-Q4` | **A** | 已与 `P-06 v2` 第 349 行 `F_pub` 定义互相引用，口径一致 |
+| `P16-Q5` | **A（按需生成）** | 前提是 Q1 改良 A，否则“按需”的单位不清 |
+| **新增 `P16-Q6`** | 模板体自由名字的解析与打印规则（M2） | 建议定义处绑定 + `.spun` 打印绝对限定名，作为 `S3-Spin-4` 前置 |
+| **新增 `P16-Q7`** | 不可见字段在字面量展开中的处置（M3） | 建议 B：`has_hidden_fields<T>()` + 库侧默认拒绝 |
+| **新增 `P16-Q8`** | `?? raise` 是否作为文法变更纳入本案（B2 第 3 条） | 建议纳入 `CoalesceRhs`，与 `return` / `break` / `continue` 同列；否则示例改写 |
+| **新增 `P16-Q9`** | 嵌套可空 `(T?)?` 的语义归属（B2 第 2 条） | 本提案改用两槽位，不依赖它；现行缺口另行登记，由用户决定“禁止”还是“定义不塌缩语义” |
+
+### A.6 复测清单（修订稿复审时逐条回放）
+
+`p01`–`p06`、`p13`、`p14`/`p14b`、`p19`、`p20`、`p24`、`xm/`（见 [`docs/tests/2026-12-11_metaprog_review_probes/README.md`](../../../tests/2026-12-11_metaprog_review_probes/README.md)）。修订稿须给出 §4.4 `.spun` 展开结果的**手写等价程序**，并在当前编译器上 `jrt` 与 `--backend=c99` 双端零诊断运行（仿 `P-30` 附录 D 的原型实测口径）。

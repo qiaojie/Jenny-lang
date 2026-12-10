@@ -71,3 +71,41 @@
 2. 在 [`spin_metaprogramming_proposal.md`](../design/specs/proposal/spin_metaprogramming_proposal.md) 文末追加 **`## 附录 G：附录 F 现行基线校订独立核对（claude-acceptance，2026-12-11）`**，确认附录 F 核对结果与须补正之处；
 3. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料；
 4. 运行 `node compiler/tools/docs_audit.ts` 退出码 `0`；补齐本单末尾“完成情况汇总”。
+
+---
+
+## 完成情况汇总（claude-acceptance，2026-12-11）
+
+**状态：评审完成，提交在本地分支 `T-20261211-metaprog-proposals-review`，等用户审阅后合入。**（本单是独立评审单，评审结论本身就是交付物。）
+
+| 评审对象 | 结论 | 分级计数 | 新增待裁定项 |
+| :--- | :--- | :--- | :--- |
+| [`P-16 v2` 附录 A](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) | **需修订后再拍板**（建议修订后复审） | Blocker 2 / Major 6 / Minor 8 | `P16-Q6` 自由名字解析，`Q7` 不可见字段，`Q8` `?? raise`，`Q9` 嵌套可空 |
+| [`P-29b v1` 附录 A](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) | **需修订后再拍板** | Blocker 0 / Major 6 / Minor 6 | `P29b-Q5` 实例名单射编码，`Q6` 转发给定元函数 |
+| [`P-30 v2` 附录 G](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-g附录-f-现行基线校订独立核对claude-acceptance2026-12-11) | 附录 F 总体准确；5 处补正、3 处补写 | — | — |
+
+**两项 Blocker（`P-16`）：**
+- **B1**：`FieldInfo` / `VariantInfo` / `TypeInfo` 含切片字段，按 `R09 §1` 是视图类型。§3.2 声称的 `TrivialCopy ∧ ArenaStorable` 不成立，也进不了 `P-30` 的可回填值域。实测同构结构体的 `typeid` / `const` / `Vec` 分别报 `E0340` / `E0344` / `E0203`。
+- **B2**：§3.3.3 / §4.4 的暂存槽方案有 4 处不能落地：
+  1. 槽位作用域与“每轮独立块作用域”冲突；
+  2. 嵌套可空 `(T?)?` 在 `jrt` 塌缩，C99 编译失败；
+  3. `?? raise` 不合文法（`E0105`）；
+  4. `$f.name` 同时当标识符和值用。
+- 方向（显式注册 + 字面量展开）不变，机制要按附录给出的根本修法修订。
+
+**顺带发现的现行缺口（与提案无关，建议另行登记；本单没有改台账）：**
+- 嵌套可空 `(T?)?` 的语义规范没有定义，`jrt` 塌缩，C99 `C_COMPILE_FAILED`（探针 `p01`/`p01b`/`p02`/`p02b`）；
+- 同构变参 `fn f(...xs: i64)` 声明零诊断，调用却报 `E0346`，形参被静默丢弃（`p25`）；
+- 两份计划文档有残留口径：`next_full_implementation_plan.md` 第 64 行写“`C01 → R19`”，`v0.3` 总计划第 115 行写 `"tracing"`。
+- 本交接单 §1 与 `P-16` §5.2 引用的 `compiler/src/attributes/attr_sync.ts` 不存在，实际文件是 `registry_sync.ts`。
+
+**完成标准逐项：**
+1. ✅ `P-16 v2`、`P-29b v1` 文末分别追加了附录 A，含总体结论、分级发现（附反例、行号或实测证据）、逐项裁定建议与新增待裁定项；
+2. ✅ `P-30 v2` 文末追加了附录 G；
+3. ✅ 未修改任何提案正文、现行规范卷、真值源、生成物、编译器源码或语料（`git diff` 只有三份提案的文末追加），新增的只有探针目录 [`docs/tests/2026-12-11_metaprog_review_probes/`](../tests/2026-12-11_metaprog_review_probes/README.md) 与任务日志 [`docs/log/tasks/T-20261211-metaprog-proposals-review.md`](../log/tasks/T-20261211-metaprog-proposals-review.md)；
+4. ✅ `node compiler/tools/docs_audit.ts` 退出码 `0`（279 个文件，失效链接 0）；`node compiler/tools/spec_audit.ts` 退出码 `0`。
+
+**未做与交给下一步：**
+- 两份提案的修订由起草线（`agy-design`）按附录执行；修订后建议由 `claude-acceptance` 用附录 A.6 / A.5 的复测清单复审；
+- 新增待裁定项要等修订稿与复审结论出来后再请用户拍板；
+- 附录 G.3 第 3–5 条要在 `S3-Spin-3` / `S3-Spin-4` 设计卡第 0 步回答。

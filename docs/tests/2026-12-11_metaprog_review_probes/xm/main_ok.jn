@@ -1,0 +1,5 @@
+module main
+import models
+fn mk() -> models.User {
+    return models.User { id: 1, name: "a" }
+}

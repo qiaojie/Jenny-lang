@@ -837,4 +837,55 @@ MetaIdent       = "$" , Ident ;
 | **`S3-Spin-3`**（`const fn` + `const { ... }`） | **Wave 1** | 解锁 **标准库批次 S1**（`std.cmp`/`math`/`hash`/`rand`/`Duration`/`codec`）完整 `pub const fn` 终态冻结 |
 | **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，解锁 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b`](./user_variadic_type_params_proposal.md) |
 
+---
 
+## 附录 G：附录 F 现行基线校订独立核对（claude-acceptance，2026-12-11）
+
+> **核对范围**：只核对[附录 F](#附录-f2026-12-11-v03-前移与现行基线校订附记) 与已拍板的[附录 E](#附录-e拍板结论2026-11-18)、现行 `R01`–`R17` 及 `runtime/c99/rt_core.h` 是否一致（`develop` @ `df7d0c6eb`）；**不重审附录 E 的 9 项结论**。评审期间未改动本提案正文或附录 F。
+> **证据口径**：标“实测”的结论来自 C 编译器静态断言或当前 Jenny 编译器的实际输出，探针见 [`docs/tests/2026-12-11_metaprog_review_probes/`](../../../tests/2026-12-11_metaprog_review_probes/README.md)；标“条文”的结论引现行规范原文与行号。
+
+### G.1 总体结论
+
+**附录 F 的事实核对总体准确，未推翻附录 E；有 5 处须补正、3 处须补写，均不影响 `S3-Spin-1` 开工。** `S3-Spin-3`、`S3-Spin-4` 开工前须先处理 G.3 第 3、4 条，否则这两刀会在实施中碰到未定规则。
+
+### G.2 逐条核对
+
+| 附录 F 条目 | 核对结论 | 证据 |
+| :--- | :--- | :--- |
+| F.1 第 1 条：旧卷号 → `R01`–`R17` | ✅ 属实 | `docs/design/specs/README.md` 现行体系 |
+| F.1 第 2 条：专章定为 `R19`，排在 `C02 → R18` 之后 | ✅ 与 `P-02 v3.2` `P02-Q13` 已拍板 `R18` 一致（`c_ffi_and_domain_boundary_completion_proposal.md` 第 475 行）。⚠️ “`C01` 顺延为 `R20`”与 [`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) 第 64 行“`C01 → R19`”冲突（同文件第 110 行已写 `R20`），须同步修正第 64 行 | 条文 |
+| F.1 第 2 条：“兑现 `R01 §2` 对元编程专章的导览承诺” | ⚠️ 表述不准：现行 `R01 §2.6`（第 120–122 行）与第 425 行只说“落盘 `.spun/`”，指向 `R14`，没有“元编程专章”的承诺。而且第 122 行仍列已由拍板 4A 退役的 `@spin expr`，`R03 §2.2` 第 416 行也仍写 `@spin expr` / `@spin fn` 可用 `sizeof`。应改为：`R19` 落卷时同批把 `R01 §2.6`、第 425 行与 `R03 §2.2` 第 416 行改指 `R19`，并删去 `@spin expr` | 条文 |
+| F.1 第 2 条：关闭 `D166` | ✅ `D166` 仍开放（`compiler.md` 第 31 行）。⚠️ 遗漏同单的 `D241`（第 43 行，“随 `D166`”，语句位 `@spin if` / `@spin expr` 引发内部异常），应一并列入 `S3-Spin-1` 的关闭范围 | 条文 |
+| F.1 第 3 条：3 条历史 Minor | ✅ 与附录 E 文末第 1、2、4 条一致 | 条文 |
+| F.2 第 1 条：`spin.gc_policy` 锁为 `{"cyclic", "rc_only", "forbid"}` | ✅ 与 `R13 §11` 第 533 行完全一致。⚠️ [`v0.3` 协同总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 第 115 行仍写 `"tracing"` / `"rc_only"` / `"forbid"`，须同步修正 | 条文 |
+| F.2 第 2 条：`target_pointer_width` 与 `--target-bits` 同源 | ✅ 合理。⚠️ 补写：`R13 §11` 第 543–544 行要求“根包有效策略全域统一”，并把 `(gc_policy, build_profile)` 纳入缓存与 ABI 指纹。本提案 §3.4.4 的 `CacheKey` 只写 `target_triple_and_features`，应显式加入**有效 `gc_policy`** 与 **`spin.profile`**；否则依赖包模板里的 `@spin if spin.gc_policy == ...` 会命中错误缓存 | 条文 |
+| F.3 第 1 条：现行 `jn_type_dict_t` 十元组、64 位 80B / 32 位 56B | ✅ `rt_core.h` 第 280–306 行逐字核对属实 | 条文 |
+| F.3 第 2 条：追加 `uint32_t pred_mask` 后 64 位维持 80B | ✅ **实测**：按 `rt_core.h` 布局（`JN_ALIGN8 = _Alignas(8)`，`rt_config.h` 第 83 行）追加 `uint32_t pred_mask`，`clang -m64` 静态断言 `sizeof == 80`、`offsetof(is_direct_gc) == 72`、`offsetof(pred_mask) == 76` 全部通过 | `td.c` |
+| F.3 第 2 条：32 位留待 `S3-Spin-2` 第 0 步核对 | ✅ **本次已核对，可直接写入**：`clang -m32` 与 `gcc -m32` 静态断言 `sizeof == 56`（**不变**）、`offsetof(is_direct_gc) == 48`、`offsetof(pred_mask) == 52` 全部通过。`rt_core.h` 两条 `_Static_assert` 的尺寸数字都不用改，只需追加偏移断言 | `td.c` |
+| F.3：`GcTrace` ↔ `MayContainStrongGc` | ✅ 与 `R03 §4.1` 第 612 行“`GcTrace`……按 `MayContainStrongGc` 判定”一致。⚠️ 补写：`Send` / `Sync` / `DomainBound` / `MayContainStrongGc` 在擦除载体上是“D：保守真，构造点能证明时为假”（`R03 §4.2` 第 650–658 行）。字典是按**类型**发射的，`pred_mask` 对擦除类型只能取保守值，应写明 | 条文 |
+| F.3：同步更新 `R03 §3.2` | ⚠️ 须写明口径：`R03 §3.2` 第 472–474 行标题与正文都是“十元组（槽位 0–9）”，第 281 行还写着“`JnTypeDict` 十元组不变”。落地时须把这几处统一改为“十一元组（槽 10 `pred_mask`）”，或者正文明定“十元组 + 尾随谓词掩码”，二选一 | 条文 |
+| F.4 第 1 条：`S3-Spin-1`～`4` 纳入 C99 与 `E50` | ✅ 触点文件均存在：`backend/lower/mono.ts`、`sema/const_eval.ts`；`E49` / `E50` 见 `regress.ts` 第 217–218 行 | 条文 |
+| F.4 第 1 条：`ConstEval` 覆盖 `<T: UnsignedInt>` | ⚠️ **须补正**，见 G.3 第 3 条 | 条文 |
+| F.4 第 2 条：`SPIN_EVAL_ERROR` 与 `SPIN_TEMPLATE_PRIVATE_REF` 拆分 | ✅ 与附录 E 第 6 项及附录 D.3 第 5 条一致；`E05xx` 是可见性码族（`E0519`） | 条文 |
+| F.4 第 3 条：`SpinIterable` 统一扩展口 | ✅ 方向正确。⚠️ 补写：`P-16 v2` 与 `P-29b` 都改动了 `@spin for` 的绑定形态（可选第二个 `MetaIdent`），两案的绑定次序不一致。建议本附录预先定下“迭代源 × 绑定位”的统一约定（见两案附录 A） | 推导 |
+| F.5 分波 | ✅ 与总计划一致 | 条文 |
+
+### G.3 须补正 / 补写事项
+
+1. **（补正）`C01` 章号与 `gc_policy` 旧值在两份计划文档中残留**：`next_full_implementation_plan.md` 第 64 行，`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md` 第 115 行。
+2. **（补正）F.1 的“`R01 §2` 导览承诺”改为可执行的同批改写清单**，把 `R01 §2.6` 第 122 行、第 425 行与 `R03 §2.2` 第 416 行的 `@spin expr` 一起处理。关闭范围加上 `D241`。
+3. **（补正，`S3-Spin-3` 前置）泛型 `const fn` 的口径边界**。F.4 要求 `ConstEval` 覆盖 `pub const fn ilog2<T: UnsignedInt>(n: T) -> isize`。`UnsignedInt` 是类型集别名（`R17` 第 62 行，`scalars.jni` 第 588 行），不是 trait。应补写三条：
+   - **求值时机**：`ConstEval` 只在**具体调用点**对代入后的 `T` 求值，例如 `const { ilog2(16u64) }`。泛型 `const fn` 的定义处按普通泛型检查，类型集形参逐候选判定（`R03 §3.3` 第 508 行）；
+   - **与 §3.3.2 第 3 条的边界**：在泛型 `const fn` 体内，`sizeof<T>()` 作普通表达式是合法的（`R03 §2.2` 第 416 行：运行期退化为读 `__td.size`，编译期在具体调用点折叠）。但体内再写 `const { sizeof<T>() }` 或 `[sizeof<T>()]u8` 仍报 `E0340`，这正是 §3.3.2 第 3 条禁止的“未实例化 `T`”；
+   - **内建算子与原语的 const 资格（触点缺口）**：§3.3.2 第 2 条“严禁调用非 `const fn` 的运行期函数”，而实现 `ilog2` 必然调用 `leading_zeros` 这类 `P-37` / `P-42` 内建原语。`R17` 第 227 行起的内建方法表没有“const 资格”这一列，`builtin-sync` 也没有对应模式。须在 F.4 增列触点：在 `library/builtin/*.jni` 与 `builtin-sync` 中为内建标量算符与原语标记 `const fn`（或定一条“纯标量内建方法一律 const”的规则），否则 `S3-Spin-3` 写不出批次 S1 的泛型 `std.math`。
+4. **（补写，`S3-Spin-4` 前置）模板体自由名字的解析上下文**：
+   - 附录 C 对附录 B.7 `DM4` 的回复只落实了可见性（§3.5 第 3 条）。“自由名字在哪里解析、会不会被调用方同名声明截获”只对 `@spin dsl` 后置了，没有覆盖 `@spin fn<T>`；
+   - 拍板 8A 的“定义处名字解析”蕴含定义处绑定，但 `.spun` 文本落在调用方模块后被“二次解析”时，这一绑定会丢失；
+   - **实测**：调用方没有 `import std.mem` 时，`std.mem.take(...)` 报 `E0348`（`p14`）；
+   - `P-16 v2` §4.4 的跨包 `std.json` 示例正好碰到这一点（见 `P-16` 附录 A M2）；
+   - **建议**在附录 F 增列 F.6：模板体内的自由名字按模板定义模块绑定，`.spun` 打印成不依赖调用方导入的绝对限定形式，且不被调用方同名声明截获。作为 `S3-Spin-4` 设计卡第 0 步的必答项。
+5. **（补写）`W0203` 在 `.spun` 中的判定层级**：模板体内对类型依赖 `T` 的位置写 `own`，在 `T` 代入 `TrivialCopy` 后，`.spun` 中会出现用户无法修改的 `W0203`（同构实测 `p13`）。建议 `S3-Spin-4` 统一规定：只在模板源层面判定。`P-16` / `P-29b` 共用这条规则。
+
+### G.4 对附录 F 的处置建议
+
+附录 F 可作为 `S3-Spin-1`、`S3-Spin-2` 的现行基线直接使用，32 位布局已由本附录 G.2 核清。`S3-Spin-3` 开工前补正 G.3 第 3 条，`S3-Spin-4` 开工前补写 G.3 第 4、5 条。G.3 第 1、2 条属文档同步，可随任一刀顺带完成。

@@ -1,0 +1,28 @@
+error JE { Bad }
+struct P { pub buf: String, pub pos: isize }
+impl P {
+    pub fn read_key(mut self) -> str ! JE {
+        self.pos += 1
+        return self.buf.as_str()
+    }
+    pub fn parse_i64(mut self) -> i64 ! JE {
+        self.pos += 1
+        return 1
+    }
+}
+fn dec(mut p: P) -> i64 ! JE {
+    var slot_a: i64? = null
+    var slot_b: i64? = null
+    val key: str = p.read_key()?
+    if true {
+        if key == "a" {
+            slot_a = p.parse_i64()?
+        }
+    }
+    if true {
+        if key == "b" {
+            slot_b = p.parse_i64()?
+        }
+    }
+    return 0
+}

@@ -1,0 +1,12 @@
+trait W { fn w(mut self, s: str) -> i64 }
+struct B { pub n: i64 }
+impl W for B { pub fn w(mut self, s: str) -> i64 { self.n += 1
+ return self.n } }
+fn f(out: mut dyn W) -> i64 { return out.w("x") }
+fn g(out: mut dyn W) -> i64 { return f(out) }
+fn main() -> i64 {
+    var b: B = B { n: 0 }
+    val a: i64 = f(b)
+    val c: i64 = f(mut b)
+    return g(mut b)
+}

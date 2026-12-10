@@ -1,0 +1,6 @@
+struct Meta { pub key: literal, pub value: literal }
+struct FI { pub name: literal, pub metas: []Meta }
+fn main() -> i64 {
+    val t: u64 = typeid<FI>()
+    return 0
+}
