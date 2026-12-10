@@ -58,3 +58,21 @@
 3. `SKILL.md` 篇幅精炼（≤ 240 行），且保留标准 YAML frontmatter（`name` / `description`）完整有效；
 4. `node tools/orchestrator.ts verify`（快速核验 + `preflight` + `docs_audit`）全部通过；
 5. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent**：`agy-code`
+- **实现提交**：`41290ff0`（刷新 `.agents/skills/jenny-coding/{SKILL.md,references/builtins_and_stdlib.md,references/memory_domains.md}`，零触碰 `compiler/`、`runtime/c99/`、`library/`、`docs/design/specs/`、`docs/ledger/`）
+- **核心产出**：
+  1. [`builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)（209 行）：对照 `library/builtin/scalars.jni` 与 `R17` 完整增补 `P-42 v1.1` 四组 76 处硬件算术原语（13 个方法名 100% 覆盖），修正 `isize`/`usize` 误列字节序方法的漂移，增补 `Std-Found-2a` 类型集泛型范式与可运行样例，补齐 `__jn_mem_*` 仅 `std` 包可见（外部报 `E0347`）及 `std.cmp`/`std.math.int`/`Stub` 分级说明；
+  2. [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md)（199 行 ≤ 240 行，保留完整 YAML frontmatter）：增补 `R-Std-1`～`R-Std-7` 标准库正式版硬纪律、`tools/std_test.ts` `<!-- std_test: ... -->` 预算头唯一语法与 `C5`/`C6`/`R-Std-7` 完整参数（精确对齐 `tools/README.md` §6），并补充双后端验证命令；
+  3. [`memory_domains.md`](../../.agents/skills/jenny-coding/references/memory_domains.md)（119 行）：移除失效的 `WeakHandle.default()`（`E0347`）及两条已过时 `jrt` 规避注释，补齐 `gc T`/`gc(weak) T` 矩阵行与 `SlotBuf` `P-37` 方法。
+- **实测验证**：
+  - 6 组提取自知识包的 Jenny 代码样例在 `/tmp` 实跑 `jenny check`（全 0 诊断）、`jenny run`（`jrt` 全 `pass`）与 `jenny run --backend=c99 --all`（全 `pass`），`__jn_mem_swap` 非 `std` 调用确认报 `E0347`，`std_test.ts` 头部语法与 `C5`/`C6`/`R-Std-7` 实跑 `PASS`；
+  - `node compiler/tools/docs_audit.ts`：0 失效链接（272 个文件）；
+  - `node tools/orchestrator.ts verify`（@ `41290ff0`，287.7s，已入账）：`preflight` 通过、`regress` **50/50**、`regress --catalog` 一致。
+- **需留意事项**：双端验证 `AppError` 样例时顺带发现 `AppError.NotFound.variant_name()` 在 `jrt` 返回 `"NotFound"` 而在 `--backend=c99` 返回 `"AppError.NotFound"`，因本单红线禁止改动编译器与台账，已在任务日志 §6 登记告知供后续排期跟进。
+- **任务日志**：[`docs/log/tasks/T-20261210-std-found-5-skill-refresh.md`](../log/tasks/T-20261210-std-found-5-skill-refresh.md)
