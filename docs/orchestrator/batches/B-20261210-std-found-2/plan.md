@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
 | T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
@@ -24,6 +24,8 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P02 | T-20261210-std-found-2a-generics-invariant | 完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-：本单交接单第 2 项（D416）要求“ | 中 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
+| P03 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run  | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
+| P04 | T-20261210-std-found-2a-generics-invariant | 验收线退回：compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef：bpDeclForInv 不再回退裸名 ct | 低 | 待处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +108,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261210-std-found-2a-generics-invariant。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m44s
 - **相关产出**：提交 `ef3346c0`
+
+#### 步骤 8：独立验收（REWORK）（2026-12-10 17:02:48 +09:00）
+
+- **做了什么**：这一单一次修了 8 个编译器问题，涉及泛型、结构体不变式和类型集。验收线自己写了 17 组新探针，在新旧编译器上逐一对比，又故意撤回 5 处关键修复，每次测试都正确变红，可以确认 8 项主体修复是真修好了。但发现一处新引入的问题：C99 后端判断方法是不是 pub 时会按函数名去别的模块找同名声明，结果把结构体的私有方法也当成 pub 去检查不变式。同一个合法程序，jrt 正常跑完，C99 却报违约中止，旧版本两端都正常。修法只要改一行，所以退回实施方修复并补回归测试。另外顺带发现 4 个旧版本就有、和本单无关的小问题，已登记为 D443～D446，留给后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m22s · 测试耗时 1m15s · Token 18.51M（in 196 / out 77.0k / think 25.5k / cache 18.14M） · $7.48 · 102 轮
+- **相关产出**：提交 `10143495` · [docs/tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md](../../../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) · [docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/README.md](../../../tests/2026-12-10_std_found_2a_generics_invariant_probes/README.md)（共 37 个探针文件） · [docs/handoff/T-20261210-std-found-2a-generics-invariant.md](../../../handoff/T-20261210-std-found-2a-generics-invariant.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,17 +121,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-2a-generics-invariant · Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h22m（Agent 1h7m + 测试 15m30s）
-- **累计 Token 与费用**：agy 2.40M · claude 1.75M ($1.51)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h39m（Agent 1h22m + 测试 16m44s）
+- **累计 Token 与费用**：agy 2.40M · claude 20.25M ($8.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [详细流水](runs/T-20261210-std-found-2a-generics-invariant.md)
 - **需你留意的任务事项（共 4 项）**：
   - 按用户决策 Q1=A（724d0eb8），jrt 与 C99 双端默认仅收集入口模块自身蓝图测试（entryOnly=true，保留显式 false 全依赖 AST 去重），并已同步更新 p1b_codegen_tests 默认断言为 1 条。
   - D418 按实施 SOP §4.3 连带补齐了 C99 端 pub fn 实例方法入口/出口/错误出口 invariant 编织与配对 .jni 不变式继承，并通过中立层唯一判定函数与现有 requires/ensures 契约开关保持双端 1:1 一致。
   - D415 已彻底移除 std::std.mem 硬编码特判，仅对未装载依赖的单文件内联测试夹具保留结构性回退（c.declKey 为空且 this.fns 无该声明），待单文件测试统一接入包装载器后可退役。
   - 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep 检索，但当前 Linux 环境未安装 rg（command not found），已改用 grep -rn 并在设计卡统一记录同口径命令。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run --fn（含 --json）只输出 pass / fault、不输出返回值；验收线只能自写进程内对拍脚本 dual.ts（check→jrt 取返回值→C99 取 stdout）绕路，已随探针入库供复用
 
 #### T-20261210-std-found-2b-p42-hw-intrinsics · Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）
 
