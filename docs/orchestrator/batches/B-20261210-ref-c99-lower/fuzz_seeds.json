@@ -5,5 +5,18 @@
     246930000,
     246931000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 246930000,
+      "task_id": "T-20261210-ref-3-c99-emit-expr-split",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T11:45:00.000Z"
+    },
+    {
+      "seed": 246930001,
+      "task_id": "T-20261210-ref-3-c99-emit-expr-split",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T12:02:58.302Z"
+    }
+  ]
 }

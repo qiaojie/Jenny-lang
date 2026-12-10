@@ -24,7 +24,7 @@ import {
 } from "./emit_decl.ts";
 import { emitGcTypeTableDef, ensureGcTraceAndDetachFns } from "./emit_gc.ts";
 import { assembleMultiModuleOutputs } from "./emit_modules.ts";
-import { emitAllMonoFnDefs, emitEntryPoint } from "./emit_stmt.ts";
+import { createC99EmitOps, emitAllMonoFnDefs, emitEntryPoint } from "./emit_stmt.ts";
 import type {
   C99BuildOptions,
   C99BuildResult,
@@ -77,7 +77,7 @@ export function dumpLowerSummary(input: C99CodegenInput, opts: C99CodegenOptions
  *    prelude → typedefs → rodata → fwdDecls → helpers → vtables → defs → entry
  */
 export function generateC99Program(input: C99CodegenInput, opts: C99CodegenOptions = {}): C99CodegenResult {
-  const ctx = new C99CodegenCtx(input, opts);
+  const ctx = new C99CodegenCtx(input, opts, createC99EmitOps());
 
   // 1. 发射前向声明、单态化函数体与入口/测试驱动（会触发延迟布局、辅助函数与静态串池注册）
   emitMonoFnFwdDecls(ctx);

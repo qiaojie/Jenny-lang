@@ -6,10 +6,7 @@
 // 约束：零模块级可变状态（E37 安全）；严守 E43 规则 7；纯 ISO C11。
 // ============================================================================
 
-import {
-  isArenaStrType,
-  type ArenaRefType,
-} from "../../core/arena_access.ts";
+import { isArenaStrType, type ArenaRefType } from "../../core/arena_access.ts";
 import {
   lastTypeArgs,
   parseTupleFieldIndex,
@@ -38,24 +35,33 @@ import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { isViewType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { lookupMethodBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
+import { sanitizeCIdent, type CReturnAbi, type MonoFnInst } from "../lower/index.ts";
 import {
-  lowerReturnAbi,
-  sanitizeCIdent,
-  type CReturnAbi,
-  type MonoFnInst,
-} from "../lower/index.ts";
-import {
-  cConstPtr,
   C99CodegenCtx,
+  cConstPtr,
   cStringLiteral,
   unquoteJennyString,
   type ActiveFnState,
+  type C99EmitOps,
   type ClosureRecord,
+  type EmittedVal,
 } from "./context.ts";
+import { ensureSlotBufHelperPrefix, isIntTypeName } from "./emit_builtin.ts";
+import { emitUserOperatorCall } from "./emit_call.ts";
+import { coerceValToExpected } from "./emit_coerce.ts";
 import {
-  ensureSlotBufHelperPrefix,
-  isIntTypeName,
-} from "./emit_builtin.ts";
+  condContainsIsTest,
+  consumeMatchedScrutineeIfOwned,
+  consumeValOwnership,
+  emitActiveFnStructInvariantCheck,
+  emitScopeExitDrops,
+  emitTempDropsSince,
+  flattenAndConjuncts,
+  makeVoidVal,
+  materializePtr,
+  promoteEscapingArenaViewGuards,
+  stripOuterParen,
+} from "./emit_common.ts";
 import {
   emitNullableIsSomeExpr,
   emitNullableUnwrapExpr,
@@ -70,25 +76,6 @@ import {
   tryFindMonoOperator,
 } from "./emit_decl.ts";
 import {
-  coerceValToExpected,
-  condContainsIsTest,
-  consumeMatchedScrutineeIfOwned,
-  consumeValOwnership,
-  emitActiveFnStructInvariantCheck,
-  emitCheckedBinaryOp,
-  emitExpr,
-  emitExprWithArenaParent,
-  emitUserOperatorCall,
-  exprFinalTypeOf,
-  exprTypeOf,
-  flattenAndConjuncts,
-  makeVoidVal,
-  materializePtr,
-  ownTempVal,
-  stripOuterParen,
-  type EmittedVal,
-} from "./emit_expr.ts";
-import {
   emitArenaByteRangeExprs,
   emitArenaErrToJnErrorExpr,
   emitArenaSafeDirectCheck,
@@ -96,6 +83,12 @@ import {
   emitRcheckAssertUnborrowedIfRoot,
   subtreeContainsNewStack,
 } from "./emit_domains.ts";
+import {
+  emitCheckedBinaryOp,
+  emitExpr,
+  emitExprWithArenaParent,
+  emitIdentExpr,
+} from "./emit_expr.ts";
 import {
   bindLocalGcRoot,
   bindParamGcRoot,
@@ -108,7 +101,6 @@ import {
   emitGcOverwriteRefreshForNode,
   emitGcSafepointAuditForNode,
   emitGcShadowSetSlot,
-  emitGcUserDropSafepointAudit,
   emitGcWriteCheck,
   extractGcRawPtrExpr,
   isStrongGcType,
@@ -125,130 +117,6 @@ import {
   type DeferredOwnBind,
 } from "./emit_pat.ts";
 import { C99CodegenError, C99UnsupportedError } from "./types.ts";
-
-/** 按 LIFO 逆序清理当前函数中所有 `scopeDepth >= minDepth` 的仍存活帧槽（RT-Vol.4 §5：先 drop 再摘除直接影子槽与复合根） */
-export function emitScopeExitDrops(ctx: C99CodegenCtx, minDepth: number): void {
-  const fn = ctx.activeFn!;
-  const hasScopeUserDropSp =
-    ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 &&
-    (fn.gcShadowIndex?.safepointsByReason.get("user_drop_hook")?.some((sp) => sp.detail.startsWith("scope_exit drop ")) ?? false);
-  // 第一遍（LIFO）：先 drop 全部值/守卫槽，紧随其后摘除该槽绑定的直接影子槽与复合根
-  for (let i = fn.frameSlots.length - 1; i >= 0; i -= 1) {
-    const slot = fn.frameSlots[i]!;
-    if (slot.scopeDepth < minDepth) continue;
-    if (slot.customDropFn === "__jn_gc_comp_cleanup") continue;
-    const dropFn = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
-    if (dropFn === null) continue;
-    if (hasScopeUserDropSp && slot.customDropFn === undefined && slot.ty !== null && slot.dropAction !== "none") {
-      ctx.emitLine(`if (__fr.${slot.fieldName}_alive) {`);
-      fn.indent += 1;
-      emitGcUserDropSafepointAudit(ctx, null, `"scope_exit_drop"`);
-      ctx.emitLine(`__fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName});`);
-      fn.indent -= 1;
-      ctx.emitLine(`}`);
-    } else {
-      ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName}); }`);
-    }
-    if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && slot.gcShadowSlotIdx !== undefined && slot.gcShadowSlotIdx !== null) {
-      ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${slot.gcShadowSlotIdx}u, (void*)(NULL), "scope_exit");`);
-    }
-    if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && slot.gcCompRootAliveFlagExpr != null && slot.gcCompRootAccessExpr != null) {
-      ctx.emitLine(`if (${slot.gcCompRootAliveFlagExpr}) { ${slot.gcCompRootAliveFlagExpr} = false; __jn_gc_comp_cleanup(&${slot.gcCompRootAccessExpr}); }`);
-    }
-  }
-  // 第二遍（LIFO）：摘除其余独立复合根（如借用复合形参 stack_param）
-  for (let i = fn.frameSlots.length - 1; i >= 0; i -= 1) {
-    const slot = fn.frameSlots[i]!;
-    if (slot.scopeDepth < minDepth || slot.customDropFn !== "__jn_gc_comp_cleanup") continue;
-    ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; __jn_gc_comp_cleanup(&__fr.${slot.fieldName}); }`);
-  }
-  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && fn.tempShadowCleanups.length > 0) {
-    for (let i = fn.tempShadowCleanups.length - 1; i >= 0; i -= 1) {
-      const tc = fn.tempShadowCleanups[i]!;
-      if (tc.scopeDepth < minDepth) continue;
-      ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${tc.slotIdx}u, (void*)(NULL), "scope_exit_temp");`);
-    }
-  }
-}
-
-/** 语句末尾清理该语句期间新分配的且未被消费的临时帧槽（按 LIFO 逆序，RT-Vol.4 §5 先 drop 再摘除影子槽与复合根，FC-18） */
-export function emitTempDropsSince(ctx: C99CodegenCtx, startIdx: number): void {
-  const fn = ctx.activeFn!;
-  for (let i = fn.frameSlots.length - 1; i >= startIdx; i -= 1) {
-    const slot = fn.frameSlots[i]!;
-    if (!slot.isTemp || slot.customDropFn === "__jn_gc_comp_cleanup") continue;
-    const dropFn = slot.customDropFn ?? (slot.ty !== null ? ensureDropFn(ctx, slot.ty) : null);
-    if (dropFn === null) continue;
-    ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; ${dropFn}(&__fr.${slot.fieldName}); }`);
-    if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && slot.gcShadowSlotIdx !== undefined && slot.gcShadowSlotIdx !== null) {
-      ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${slot.gcShadowSlotIdx}u, (void*)(NULL), "temp_drop");`);
-    }
-    if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && slot.gcCompRootAliveFlagExpr != null && slot.gcCompRootAccessExpr != null) {
-      ctx.emitLine(`if (${slot.gcCompRootAliveFlagExpr}) { ${slot.gcCompRootAliveFlagExpr} = false; __jn_gc_comp_cleanup(&${slot.gcCompRootAccessExpr}); }`);
-    }
-  }
-  for (let i = fn.frameSlots.length - 1; i >= startIdx; i -= 1) {
-    const slot = fn.frameSlots[i]!;
-    if (!slot.isTemp || slot.customDropFn !== "__jn_gc_comp_cleanup") continue;
-    ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; __jn_gc_comp_cleanup(&__fr.${slot.fieldName}); }`);
-  }
-  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && fn.tempShadowCleanups.length > 0) {
-    for (let i = fn.tempShadowCleanups.length - 1; i >= 0; i -= 1) {
-      const tc = fn.tempShadowCleanups[i]!;
-      if (tc.frameMark < startIdx) continue;
-      ctx.emitLine(`if (__fr.__gc_sf_active) __jn_gc_shadow_set(&__fr.__gc_sf, ${tc.slotIdx}u, (void*)(NULL), "temp_drop_slot");`);
-      fn.tempShadowCleanups.splice(i, 1);
-    }
-  }
-}
-
-/** 调用期立即释放 [startIdx, frameSlots.length) 内临时 arena 借用守卫（对齐 jrt wrapCallWithGuards，设计卡 FC-11） */
-export function emitArenaTempGuardDropsSince(ctx: C99CodegenCtx, startIdx: number): void {
-  const fn = ctx.activeFn!;
-  for (let i = fn.frameSlots.length - 1; i >= startIdx; i -= 1) {
-    const slot = fn.frameSlots[i]!;
-    if (!slot.isTemp || slot.customDropFn !== "__jn_arena_guard_cleanup") continue;
-    ctx.emitLine(`if (__fr.${slot.fieldName}_alive) { __fr.${slot.fieldName}_alive = false; __jn_arena_guard_cleanup(&__fr.${slot.fieldName}); }`);
-  }
-}
-
-/**
- * 逃逸视图守卫提升为外层临时守卫槽（设计卡 FC-12 / 返工统一生命周期模型）：
- * 当控制流块/分支臂向外部产出视图（三值 isViewType !== "no"，deferred 按视图保守处理）时，
- * 将该尾/臂表达式在 fromDepth 登记的 arena 守卫槽提升为外层深度 targetDepth = max(0, fromDepth - 1) 的**临时**守卫槽（isTemp = true）。
- * - 若外层仅作语句内临时消费（下标、算术、实参、while/if/guard 条件、for 迭代源），由外层 emitTempDropsSince / emitArenaTempGuardDropsSince 及时释放；
- * - 若外层真正进入 ValStmt / VarStmt / 视图重绑赋值，由 adoptViewBindingArenaGuards 收为作用域级（isTemp = false）。
- * 严格按 slot.scopeDepth === fromDepth 匹配，绝不误触内层已关闭作用域的局部守卫。
- */
-export function promoteEscapingArenaViewGuards(
-  ctx: C99CodegenCtx,
-  startIdx: number,
-  fromDepth: number,
-  ty: TypeExpr,
-): void {
-  if (isViewType(ctx.predIndex, ctx.substType(ty)) === "no") return;
-  const fn = ctx.activeFn!;
-  const targetDepth = Math.max(0, fromDepth - 1);
-  for (let i = startIdx; i < fn.frameSlots.length; i += 1) {
-    const slot = fn.frameSlots[i]!;
-    if (slot.scopeDepth !== fromDepth) continue;
-    if (slot.customDropFn === "__jn_arena_guard_cleanup") {
-      slot.isTemp = true;
-      slot.scopeDepth = targetDepth;
-    } else if (slot.isTemp) {
-      // 控制流臂尾擦除为借用视图（如 dyn Trait）时，被借用的右值语句临时（Temp_stmt）须随视图提升至外层深度，由语句末 emitTempDropsSince 释放
-      slot.scopeDepth = targetDepth;
-    }
-  }
-  if (ctx.buildCfgMacros.JENNY_RT_GC_MODE === 3 && fn.tempShadowCleanups.length > 0) {
-    for (let i = 0; i < fn.tempShadowCleanups.length; i += 1) {
-      const tc = fn.tempShadowCleanups[i]!;
-      if (tc.scopeDepth === fromDepth && tc.frameMark >= startIdx) {
-        fn.tempShadowCleanups[i] = { ...tc, scopeDepth: targetDepth };
-      }
-    }
-  }
-}
 
 /** 收集 `[startIdx..end)` 中位于 `depth` 且属于本次求值的 arena 守卫帧槽（不限 isTemp，统一覆盖直接 get()? 与控制流壳提升槽） */
 function collectViewArenaGuardCandidates(
@@ -3080,4 +2948,16 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
     `}`,
   ];
   ctx.bufEntry.push(mainLines.join("\n"));
+}
+
+/** 装配只读表达式/语句互递归回调表（由 index.ts 在 generateC99Program 构造上下文时一次性注入，打破三角值循环） */
+export function createC99EmitOps(): C99EmitOps {
+  return {
+    emitExpr,
+    emitExprWithArenaParent,
+    emitIdentExpr,
+    emitBlock,
+    emitDivergeJump,
+    emitClosureBodyDef,
+  };
 }

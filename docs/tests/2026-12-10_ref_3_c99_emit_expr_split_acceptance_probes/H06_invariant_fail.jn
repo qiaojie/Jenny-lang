@@ -1,0 +1,14 @@
+// H06 反例：struct invariant 发射路径（原 emit_expr → 现 emit_common 经 emitOps.emitExpr）
+// bump(-5) 产生 v = -4，两个后端都必须报 invariant 违例并以非零退出
+struct Pos {
+    v: i64
+    invariant self.v >= 0
+}
+impl Pos {
+    fn bump(self, d: i64) -> Pos { return Pos { v: self.v + d } }
+}
+fn main() -> i64 {
+    val p = Pos { v: 1 }
+    val q: Pos = p.bump(-5)
+    return q.v
+}

@@ -40,7 +40,7 @@ import {
   ensureDropFn,
   lookupErrorVariantMeta,
 } from "./emit_decl.ts";
-import { emitScopeExitDrops } from "./emit_stmt.ts";
+import { emitScopeExitDrops } from "./emit_common.ts";
 import {
   emitGcSafepointAuditForNode,
   ensureGcTypeIdx,

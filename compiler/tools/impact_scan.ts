@@ -16,7 +16,7 @@
 //                    缓存文件名再并入本脚本自身内容哈希与 --allow-vnext，脚本或口径一变自动失效。命中的文件不再检查，只补查缺的；
 //                    每棵树每个文件的结果只由该树内容决定（每个文件前复位编译器状态，与顺序无关，见 --reverse），所以可安全复用。
 //                    目录里按 LRU 保留最近 24 份缓存（命中时刷新 mtime）。每组 cache/key 须同时给；--reverse 时不读写缓存。
-//     --jobs <正整数> 子进程并发上限（默认 min(2, availableParallelism())）；单侧全命中时把全部并发配额给另一侧按轮转分片检查。
+//     --jobs <正整数> 子进程并发上限（默认按运行时 CPU 与空闲内存自动检测）；单侧全命中时把全部并发配额给另一侧按轮转分片检查。
 //
 // 做法：
 //   · 文件清单取“当前”树里全部 .jn / .jni，排除 docs/design/archive/、perf_probes/、node_modules/、.git/；
@@ -41,7 +41,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
+import { detectAutoConcurrency } from "./runtime_concurrency.ts";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -175,7 +176,7 @@ function parseArgs(argv: readonly string[]): Args {
   let json: string | null = null;
   let baseCache: string | null = null, baseKey: string | null = null;
   let curCache: string | null = null, curKey: string | null = null;
-  let jobs = Math.max(1, Math.min(2, availableParallelism()));
+  let jobs = detectAutoConcurrency({ perWorkerMB: 512, maxCap: 16 }).jobs;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]!;
     if (a === "--allow-vnext") allowVnext = true;
