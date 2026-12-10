@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+pub type V = []i64
+pub type S = String
+pub struct Box2 { pub s: S }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub fn esc() -> V
+pub fn keep(v: V) -> V
+pub fn uao() -> i64
+```

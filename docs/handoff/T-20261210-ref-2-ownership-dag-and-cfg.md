@@ -89,3 +89,18 @@
   - 新种子 `fuzz`（批次表种子 `843416000`）：2,058 变异体 / 389,295 步，健全性缺陷 **0 / 0**、审计缺陷 **0**；
   - 撤回变异（`/tmp` 副本 4 刀全红）：M1 `origin.ts` `E0207`（93/125，`EXIT=1`）、M2 `move.ts` `E0201`（77/94，`EXIT=1`）、M3 `borrow_cfg/build.ts` 未登记 `let`（`E37` `EXIT=1`）、M4 `context.ts` `OwnershipState` 未归类字段（`FC-10` `EXIT=1`）。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md`](../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** claude-acceptance · 2026-12-10
+- **验收对象：** `e9dc4a4f`（实现 `23cb7b69`，相对 merge-base `52203896` 改动 25 个文件）
+- **报告：** [`docs/tests/2026-12-10_ref_2_ownership_dag_and_cfg_acceptance.md`](../tests/2026-12-10_ref_2_ownership_dag_and_cfg_acceptance.md)；留出探针 [`docs/tests/2026-12-10_ref_2_ownership_dag_and_cfg_acceptance_probes/`](../tests/2026-12-10_ref_2_ownership_dag_and_cfg_acceptance_probes/README.md)
+- **主控事实：** `regress --full` 50/50（`E16x` 5 遍 + CLI 16 条差异 0）、`--catalog` 一致、`impact_scan` 预测外变化 0、新种子 fuzz `843416001` 健全性缺陷 0/0、审计缺陷 0。
+- **验收线独立核查：** 基线 178 个方法与拆后函数逐函数归一化比对，141 个逐字等价、37 个差异全部是等价改写（`readonly` 标注、`arenaEmit` 访问器转函数、`evalExpr` 显式形参、9 处 `withCallReserve` 封装、`erasing` / `contractAccum` 转 `OriginWalk` 形参等）；`originSet` / `erasedOrigin` 可达集合内 `walk` 全程透传；`build.ts` 7 个全局变量收敛等价；导入图严格 DAG；并行禁区改动 0；`jrt_tests` Arena 一致性两侧均 265 / 18。
+- **留出探针：** 5 组（本作用域 / 成员导入 + 模块限定 / 同名异源 / `.jni`+`.jn` 配对 / 擦除 × 签名契约对抗）`jenny check --ai-json` 输出与基线逐字节一致。
+- **撤回变异：** W4（`withCallReserve` 不压帧）E16 3174/3200 变红；W7（`callApply` 不累积契约令牌）E9 与探针变红；M3′（`build.ts` 未登记 `let`）E37 变红；M4′（`FlowState` 未归类字段）FC-10 变红。W1/W2/W3/W5/W6/W8 存活，基线等价变异 BW1/BW2/BW3/BW8 同样存活，属基线既有门禁覆盖面缺口（详见报告“需留意事项”第 1 条）。
+- **修法性质：** 两项均为根本（纯结构重构），无补丁、无临时措施。
+- **台账 / 提案：** 交接单未点名台账条目、无落地提案，均不改；验收中未发现需登记的缺陷。`docs/plan/todo.md` 批 B′ 一行已勾选。
