@@ -35,6 +35,24 @@
       "task_id": "T-20261210-std-found-2a-generics-invariant",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-10T08:19:06.927Z"
+    },
+    {
+      "seed": 855662005,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T09:10:00Z"
+    },
+    {
+      "seed": 855662006,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T09:17:17.942Z"
+    },
+    {
+      "seed": 855662007,
+      "task_id": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T09:17:31.600Z"
     }
   ]
 }

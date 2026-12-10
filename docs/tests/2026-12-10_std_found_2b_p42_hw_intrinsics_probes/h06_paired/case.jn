@@ -1,0 +1,45 @@
+// H06：维度 5（.jni 蓝图 + .jn 实现配对、struct invariant 子句、闭包体、类型集并集 <T: u8 | i64>）
+module case
+
+struct Guarded {
+  v: u32
+  invariant !self.v.overflowing_add(1).p1 && self.v.reverse_bits() != 1
+}
+
+fn mul_wide(a: u64, b: u64) -> (u64, u64) { return a.widening_mul(b) }
+fn ovf_union<T: u8 | i64>(a: T, b: T) -> (T, bool) { return a.overflowing_mul(b) }
+
+fn t_mul() -> i64 {
+  val (lo, hi): (u64, u64) = mul_wide(0xFFFFFFFFFFFFFFFF, 3)
+  assert(lo == 0xFFFFFFFFFFFFFFFD && hi == 2)
+  return 1
+}
+fn t_union() -> i64 {
+  val (a, fa): (u8, bool) = ovf_union(u8 { 16 }, u8 { 17 })
+  assert(a == 16 && fa)
+  val (b, fb): (i64, bool) = ovf_union(i64.MIN, -1)
+  assert(b == i64.MIN && fb)
+  val (c, fc): (i64, bool) = ovf_union(-3, 7)
+  assert(c == -21 && !fc)
+  return 1
+}
+fn t_closure() -> i64 {
+  val sh = fn(x: u16, n: u32) -> (u16, bool) { return x.overflowing_shl(n) }
+  val (r, o): (u16, bool) = sh(u16 { 3 }, 17)
+  assert(r == 6 && o)
+  val fm = fn(x: f32) -> f32 { return x.mul_add(x, f32 { -1.0 }).round_ties_even() }
+  assert(fm(f32 { 2.5 }) == 5.0)
+  val bs = fn(a: u8, b: u8, c: bool) -> (u8, bool) { return a.borrowing_sub(b, c) }
+  val (d, br): (u8, bool) = bs(u8 { 3 }, u8 { 3 }, true)
+  assert(d == 255 && br)
+  return 1
+}
+fn t_invariant_ok() -> i64 {
+  val g: Guarded = Guarded { v: 7 }
+  assert(g.v == 7)
+  return 1
+}
+fn t_invariant_bad() -> i64 {
+  val g: Guarded = Guarded { v: u32.MAX }
+  return 1
+}

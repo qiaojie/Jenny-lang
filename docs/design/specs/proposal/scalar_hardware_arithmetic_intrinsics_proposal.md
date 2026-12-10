@@ -1,6 +1,7 @@
 # P-42：标量不可替代硬件算术内建原语下沉（`scalars.jni`）与 C99 硬件指令真化提案
 
 - **编号**：P-42
+- **状态（2026-12-10 实施完成）**：🔎 **实施单 `T-20261210-std-found-2b-p42-hw-intrinsics` 自检通过，待独立验收**（已按拍板 `P42-Q1/Q2/Q3 = A` 同批切流 `scalars.jni`、`R02 §1.3`、`R17`、`builtins*.gen.ts`、中立别名层、`jrt` 与 C99 硬件内建）。 → **已验收（报告 2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md）**
 - **状态（2026-12-10 已整案拍板待落地）**：✅ **`v1.1` 已整案拍板（2026-12-10 用户按推荐全选 A：`P42-Q1 = A`、`P42-Q2 = A`、`P42-Q3 = A`），待 `Std-Found-2b` 单一切片原子切流落地**——承接 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.3（裁定三）与 §3.3（`Std-Found-2b`），按“硬件不可替代性”唯一准则将 4 组共 76 处标量方法下沉至 [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni)，并同批将 C99 后端既有位运算/受检算术升级为真硬件编译器内建指令。**现行规范卷（`R01`–`R17`）、`scalars.jni` 与编译器由 `Std-Found-2b` 同批切换，本修订仅落拍板结论。**
 - **级别**：A 级语言变更（在 `library/builtin/scalars.jni` 既有标量原语上新增 4 组纯值内建方法；0 新关键字、0 新语法产生式、0 新编译期诊断码、0 新运行期故障名、0 新存储构造器）
 - **优先级**：**P0（标准库第一批正式版 `std.math` / `std.rand` / `std.hash` / `std.time.Duration` 及二期 `std.str.parse_f64` 前置清障项 `Std-Found-2b`）**

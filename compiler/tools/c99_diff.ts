@@ -2820,6 +2820,82 @@ function collectGroupG5Tasks(opts: CliOptions, tmpRoot: string, has32: boolean):
     tasks.push({ kind: "single_file", group: "G5", id: p40Id, filePath: p40Path, alsoBits32Native: has32 });
   }
 
+  // 1b. P-42 v1.1 硬件内建真化 + 4 组 76 原语全矩阵对拍（含 -ffp-contract 对照探针与 i8/i16 负数右移）
+  const p42Id = "G5:p42_hw_intrinsics_and_scalar_arith";
+  if (opts.filter === null || p42Id.includes(opts.filter)) {
+    const p42Path = join(tmpRoot, "g5_p42_hw_intrinsics.jn");
+    writeFileSync(
+      p42Path,
+      [
+        "fn p42_bitops_zero_all1() -> (isize, isize, isize, isize, u64, u8) {",
+        "  val z8: u8 = 0",
+        "  val f8: u8 = 255",
+        "  val z64: u64 = 0",
+        "  val f64u: u64 = 0xFFFFFFFFFFFFFFFF",
+        "  val c1: isize = z8.leading_zeros() + z8.trailing_zeros() + z8.count_zeros() + z8.count_ones()",
+        "  val c2: isize = f8.leading_ones() + f8.trailing_ones() + f8.count_ones() + f8.count_zeros()",
+        "  val c3: isize = z64.leading_zeros() + z64.trailing_zeros() + f64u.leading_ones() + f64u.trailing_ones()",
+        "  val ni64: i64 = -1",
+        "  val c4: isize = ni64.leading_ones() + ni64.trailing_ones() + ni64.count_ones()",
+        "  val x64: u64 = 0x0123456789ABCDEF",
+        "  val r64: u64 = x64.swap_bytes().reverse_bits().rotate_left(13).rotate_right(13)",
+        "  val x8: u8 = 0xB1",
+        "  val r8: u8 = x8.reverse_bits().rotate_left(3).rotate_right(3)",
+        "  return (c1, c2, c3, c4, r64, r8)",
+        "}",
+        "fn p42_float_fma_and_ties_even() -> (u64, u64, u64, u64, u32, u32, u64, u64) {",
+        "  val a: f64 = f64.from_bits(0x3FF0000000000001)",
+        "  val b: f64 = f64.from_bits(0x3FEFFFFFFFFFFFFE)",
+        "  val fma_bits: u64 = a.mul_add(b, -1.0).to_bits()",
+        "  val plain_bits: u64 = ((a * b) + (-1.0)).to_bits()",
+        "  val cancel_bits: u64 = f64.MAX.mul_add(2.0, -f64.MAX).to_bits()",
+        "  val neg0: f64 = f64.from_bits(0x8000000000000000)",
+        "  val neg0_fma: u64 = neg0.mul_add(0.0, neg0).to_bits()",
+        "  val a32: f32 = f32.from_bits(0x3F800001)",
+        "  val b32: f32 = f32.from_bits(0x3F7FFFFE)",
+        "  val fma32_bits: u32 = a32.mul_add(b32, -1.0).to_bits()",
+        "  val plain32_bits: u32 = ((a32 * b32) + (-1.0)).to_bits()",
+        "  val te1: u64 = (2.5).round_ties_even().to_bits() ^ (3.5).round_ties_even().to_bits()",
+        "  val te2: u64 = (-0.5).round_ties_even().to_bits() ^ (-2.5).round_ties_even().to_bits()",
+        "  return (fma_bits, plain_bits, cancel_bits, neg0_fma, fma32_bits, plain32_bits, te1, te2)",
+        "}",
+        "fn p42_multiword_and_overflowing() -> (u64, u64, u64, bool, i8, bool, u8, bool) {",
+        "  val (lo, hi): (u64, u64) = u64.MAX.widening_mul(u64.MAX)",
+        "  val (s, c): (u64, bool) = u64.MAX.carrying_add(u64.MAX, true)",
+        "  val z64: u64 = 0",
+        "  val (d, br): (u64, bool) = z64.borrowing_sub(u64.MAX, c)",
+        "  val (i8v, i8ov): (i8, bool) = i8.MIN.overflowing_abs()",
+        "  val o8: u8 = 1",
+        "  val (u8v, u8ov): (u8, bool) = o8.overflowing_neg()",
+        "  return (lo, hi, s ^ d, br, i8v, i8ov, u8v, u8ov)",
+        "}",
+        "fn p42_narrow_signed_shr() -> (i8, i8, i8, i16, i16, i16, bool) {",
+        "  val a8: i8 = -128",
+        "  val a16: i16 = -32768",
+        "  val w8: i8 = a8.wrapping_shr(1)",
+        "  val c8: i8 = a8.checked_shr(1) ?? 0",
+        "  val (o8, ov8): (i8, bool) = a8.overflowing_shr(9)",
+        "  val w16: i16 = a16.wrapping_shr(1)",
+        "  val c16: i16 = a16.checked_shr(1) ?? 0",
+        "  val (o16, ov16): (i16, bool) = a16.overflowing_shr(17)",
+        "  return (w8, c8, o8, w16, c16, o16, ov8 && ov16)",
+        "}",
+        "fn gen_wide<T: UnsignedInt>(a: T, b: T) -> (T, T) { return a.widening_mul(b) }",
+        "fn gen_ovf<T: SignedInt>(x: T) -> (T, bool) { return x.overflowing_abs() }",
+        "fn gen_flt<T: Float>(a: T, b: T, c: T) -> T { return a.mul_add(b, c).round_ties_even() }",
+        "fn p42_typeset_generics() -> (u64, u64, i64, bool, u64) {",
+        "  val (lo, hi): (u64, u64) = gen_wide<u64>(0x123456789ABCDEF0, 0xFEDCBA9876543210)",
+        "  val (av, ao): (i64, bool) = gen_ovf<i64>(i64.MIN)",
+        "  val fv: u64 = gen_flt<f64>(1.5, 2.0, -0.5).to_bits()",
+        "  return (lo, hi, av, ao, fv)",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    tasks.push({ kind: "single_file", group: "G5", id: p42Id, filePath: p42Path, alsoBits32Native: has32 });
+  }
+
   // 2. 启动校验：经 specCorpus() 递归扫描全量同步正例 + EXPLICIT_EXEMPTIONS 零幽灵 ID（设计卡 FC-11）
   const allPosCases: { readonly id: string; readonly path: string; readonly rawText: string }[] = [];
   for (const unit of specCorpus()) {

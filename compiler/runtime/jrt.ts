@@ -10112,6 +10112,8 @@ export class Runtime {
         case "floor": return nar(Math.floor(x));
         case "ceil": return nar(Math.ceil(x));
         case "round": return floatRoundTiesToAway(x, isF32);
+        case "round_ties_even": return floatRoundTiesToEven(x, isF32);
+        case "mul_add": return ieeeFma(x, expectFlt(this.val(a0, site)), expectFlt(this.val(args[1], site)), isF32);
         case "trunc": return nar(Math.trunc(x));
         case "fract": return nar(x - Math.trunc(x));
         case "sqrt": return nar(Math.sqrt(x));
@@ -10357,6 +10359,76 @@ export class Runtime {
           const uw: IntTy =
             w === "i8" ? "u8" : w === "i16" ? "u16" : w === "i32" ? "u32" : w === "isize" ? "usize" : "u64";
           return this.int(base.v < 0n ? -base.v : base.v, uw);
+        }
+        case "widening_mul": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 widening_mul @${site}`);
+          const nBits = Number(bits);
+          const p = BigInt.asUintN(nBits, base.v) * BigInt.asUintN(nBits, bVal());
+          const lo = BigInt.asUintN(nBits, p);
+          const hi = p >> bits;
+          return this.arr([this.int(lo, w), this.int(hi, w)], { fieldTys: [w, w] });
+        }
+        case "carrying_add": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 carrying_add @${site}`);
+          const cv = this.val(args[1], site);
+          if (typeof cv !== "boolean") throw new TypeConfusion(`jrt：carrying_add 期望 bool 进位，得到 ${describe(cv)} @${site}`);
+          const nBits = Number(bits);
+          const sum = BigInt.asUintN(nBits, base.v) + BigInt.asUintN(nBits, bVal()) + (cv ? 1n : 0n);
+          const mask = (1n << bits) - 1n;
+          return this.arr([this.int(sum & mask, w), sum > mask], { fieldTys: [w, "bool"] });
+        }
+        case "borrowing_sub": {
+          if (signed) throw new TypeConfusion(`jrt：有符号整数 ${w} 不支持 borrowing_sub @${site}`);
+          const bv = this.val(args[1], site);
+          if (typeof bv !== "boolean") throw new TypeConfusion(`jrt：borrowing_sub 期望 bool 借位，得到 ${describe(bv)} @${site}`);
+          const nBits = Number(bits);
+          const diff = BigInt.asUintN(nBits, base.v) - BigInt.asUintN(nBits, bVal()) - (bv ? 1n : 0n);
+          return this.arr([this.int(BigInt.asUintN(nBits, diff), w), diff < 0n], { fieldTys: [w, "bool"] });
+        }
+        case "reverse_bits": {
+          const nBits = Number(bits);
+          let u = BigInt.asUintN(nBits, base.v);
+          let rev = 0n;
+          for (let i = 0; i < nBits; i++) {
+            rev = (rev << 1n) | (u & 1n);
+            u >>= 1n;
+          }
+          return this.int(wrap(rev, w), w);
+        }
+        case "overflowing_add": {
+          const s = base.v + bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_sub": {
+          const s = base.v - bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_mul": {
+          const s = base.v * bVal();
+          return this.arr([this.int(wrap(s, w), w), s < min || s > max], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_neg": {
+          const ov = signed ? base.v === min : base.v !== 0n;
+          return this.arr([this.int(wrap(-base.v, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_shl": {
+          const n = bVal();
+          const ov = n < 0n || n >= bits;
+          const s = n & (bits - 1n);
+          return this.arr([this.int(wrap(base.v << s, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_shr": {
+          const n = bVal();
+          const ov = n < 0n || n >= bits;
+          const s = n & (bits - 1n);
+          const u = signed ? base.v : BigInt.asUintN(Number(bits), base.v);
+          return this.arr([this.int(wrap(u >> s, w), w), ov], { fieldTys: [w, "bool"] });
+        }
+        case "overflowing_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 overflowing_abs @${site}`);
+          const ov = base.v === min;
+          const abs = base.v < 0n ? -base.v : base.v;
+          return this.arr([this.int(wrap(abs, w), w), ov], { fieldTys: [w, "bool"] });
         }
         case "is_power_of_two": {
           const u = BigInt.asUintN(Number(bits), base.v);
@@ -11144,6 +11216,178 @@ function floatRoundTiesToAway(x0: number, isF32: boolean): number {
   }
   const res = t - x >= 0.5 ? t - 1 : t;
   return isF32 ? Math.fround(res) : res;
+}
+
+/** IEEE 754 roundTiesToEven（C99 nearbyint / Rust f64::round_ties_even）：半值向偶数舍入，保留 -0.0（设计卡 FC-6） */
+function floatRoundTiesToEven(x0: number, isF32: boolean): number {
+  const x = isF32 ? Math.fround(x0) : x0;
+  if (!Number.isFinite(x) || x === 0) return x;
+  const ax = Math.abs(x);
+  const limit = isF32 ? 8388608 : 4503599627370496; // 2^23 / 2^52
+  if (ax >= limit) return x;
+  const lo = Math.floor(ax);
+  const diff = ax - lo;
+  let mag: number;
+  if (diff < 0.5) mag = lo;
+  else if (diff > 0.5) mag = lo + 1;
+  else mag = lo % 2 === 0 ? lo : lo + 1;
+  const res = floatSignBit(x, isF32) ? -mag : mag;
+  return isF32 ? Math.fround(res) : res;
+}
+
+function bigIntBitLength(n: bigint): number {
+  let bits = 0;
+  let cur = n;
+  while (cur > 0n) {
+    if (cur > 0xffffffffn) {
+      cur >>= 32n;
+      bits += 32;
+    } else {
+      bits += 32 - Math.clz32(Number(cur));
+      break;
+    }
+  }
+  return bits;
+}
+
+/**
+ * IEEE 754-2008 精确单次舍入 fusedMultiplyAdd（f32 / f64，设计卡 FC-6）：
+ * - 零模块级可变状态，用局部 DataView 解包为二进有理 BigInt 精确计算 (x * a) + b 后执行单次 roundTiesToEven；
+ * - 完整覆盖 NaN / ±Inf / 0*Inf / Inf+(-Inf) / ±0.0 / 次正规进位升最小正规 / 负零下溢 / 中间积上溢回拉有限域，
+ *   保证与 C99 `<math.h>` `fma` / `fmaf` 达到 0 ULP 逐位一致。
+ */
+function ieeeFma(x0: number, a0: number, b0: number, isF32: boolean): number {
+  const p = isF32 ? 24 : 53;
+  const bias = isF32 ? 127 : 1023;
+  const eMin = isF32 ? -126 : -1022;
+  const eMax = isF32 ? 127 : 1023;
+  const expMaxField = isF32 ? 0xff : 0x7ff;
+  const qMin = eMin - (p - 1);
+  const fracBits = p - 1;
+  const fracMask = (1n << BigInt(fracBits)) - 1n;
+  const implicitBit = 1n << BigInt(fracBits);
+
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  const unpack = (v0: number): { sign: 0 | 1; exp: number; frac: bigint; isNaN: boolean; isInf: boolean; isZero: boolean } => {
+    let sign: 0 | 1;
+    let exp: number;
+    let frac: bigint;
+    if (isF32) {
+      dv.setFloat32(0, Math.fround(v0), true);
+      const u = dv.getUint32(0, true);
+      sign = (u >>> 31) as 0 | 1;
+      exp = (u >>> 23) & 0xff;
+      frac = BigInt(u & 0x7fffff);
+    } else {
+      dv.setFloat64(0, v0, true);
+      const u = dv.getBigUint64(0, true);
+      sign = Number(u >> 63n) as 0 | 1;
+      exp = Number((u >> 52n) & 0x7ffn);
+      frac = u & 0xfffffffffffffn;
+    }
+    return {
+      sign,
+      exp,
+      frac,
+      isNaN: exp === expMaxField && frac !== 0n,
+      isInf: exp === expMaxField && frac === 0n,
+      isZero: exp === 0 && frac === 0n,
+    };
+  };
+
+  const x = unpack(x0);
+  const a = unpack(a0);
+  const b = unpack(b0);
+
+  if ((x.isZero && a.isInf) || (x.isInf && a.isZero)) return Number.NaN;
+  if (x.isNaN || a.isNaN || b.isNaN) return Number.NaN;
+
+  const prodSign: 0 | 1 = (x.sign ^ a.sign) as 0 | 1;
+  if (x.isInf || a.isInf) {
+    if (b.isInf && b.sign !== prodSign) return Number.NaN;
+    return prodSign === 1 ? -Infinity : Infinity;
+  }
+  if (b.isInf) return b.sign === 1 ? -Infinity : Infinity;
+
+  if (x.isZero || a.isZero) {
+    if (b.isZero) return prodSign === 1 && b.sign === 1 ? -0.0 : 0.0;
+    return isF32 ? Math.fround(b0) : b0;
+  }
+
+  const mX = x.exp === 0 ? x.frac : implicitBit | x.frac;
+  const qX = x.exp === 0 ? qMin : x.exp - bias - fracBits;
+  const mA = a.exp === 0 ? a.frac : implicitBit | a.frac;
+  const qA = a.exp === 0 ? qMin : a.exp - bias - fracBits;
+
+  const mP = mX * mA;
+  const qP = qX + qA;
+
+  let q: number;
+  let total: bigint;
+  if (b.isZero) {
+    q = qP;
+    total = prodSign === 1 ? -mP : mP;
+  } else {
+    const mB = b.exp === 0 ? b.frac : implicitBit | b.frac;
+    const qB = b.exp === 0 ? qMin : b.exp - bias - fracBits;
+    q = qP < qB ? qP : qB;
+    const sp = prodSign === 1 ? -(mP << BigInt(qP - q)) : (mP << BigInt(qP - q));
+    const sb = b.sign === 1 ? -(mB << BigInt(qB - q)) : (mB << BigInt(qB - q));
+    total = sp + sb;
+  }
+
+  if (total === 0n) return 0.0;
+
+  const resSign: 0 | 1 = total < 0n ? 1 : 0;
+  const mag = total < 0n ? -total : total;
+  const bitLen = bigIntBitLength(mag);
+  let e = q + bitLen - 1;
+  const wasSubnormal = e < eMin;
+  const targetQ = wasSubnormal ? qMin : e - fracBits;
+  const shift = targetQ - q;
+
+  let sig: bigint;
+  if (shift <= 0) {
+    sig = mag << BigInt(-shift);
+  } else {
+    const sBig = BigInt(shift);
+    const quot = mag >> sBig;
+    const half = 1n << BigInt(shift - 1);
+    const rem = mag & ((1n << sBig) - 1n);
+    const roundUp = rem > half || (rem === half && (quot & 1n) === 1n);
+    sig = roundUp ? quot + 1n : quot;
+  }
+
+  let finalExp: number;
+  let finalFrac: bigint;
+  if (wasSubnormal) {
+    if (sig === 0n) return resSign === 1 ? -0.0 : 0.0;
+    if (sig === implicitBit) {
+      finalExp = 1;
+      finalFrac = 0n;
+    } else {
+      finalExp = 0;
+      finalFrac = sig;
+    }
+  } else {
+    if (sig === (1n << BigInt(p))) {
+      sig >>= 1n;
+      e += 1;
+    }
+    if (e > eMax) return resSign === 1 ? -Infinity : Infinity;
+    finalExp = e + bias;
+    finalFrac = sig & fracMask;
+  }
+
+  if (isF32) {
+    const bits32 = ((resSign << 31) | (finalExp << 23) | Number(finalFrac)) >>> 0;
+    dv.setUint32(0, bits32, true);
+    return dv.getFloat32(0, true);
+  }
+  const bits64 = (BigInt(resSign) << 63n) | (BigInt(finalExp) << 52n) | finalFrac;
+  dv.setBigUint64(0, bits64, true);
+  return dv.getFloat64(0, true);
 }
 
 /** IEEE 754-2008 minNum：单侧 NaN 返回非 NaN 侧，保留 -0.0 < +0.0 */

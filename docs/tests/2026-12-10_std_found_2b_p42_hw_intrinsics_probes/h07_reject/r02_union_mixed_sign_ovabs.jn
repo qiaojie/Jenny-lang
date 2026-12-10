@@ -1,0 +1,2 @@
+// H07 反例：类型集 <T: u32 | i32> 调仅有符号的 overflowing_abs，期望 E0339
+fn f<T: u32 | i32>(a: T) -> (T, bool) { return a.overflowing_abs() }

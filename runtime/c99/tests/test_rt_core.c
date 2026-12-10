@@ -389,10 +389,124 @@ static void test_rt03_errors_faults_and_telemetry(void) {
     JN_TEST_ASSERT(strstr(g_telemetry_buf, "0x") == NULL);
 }
 
+static void test_rt_arith_p42(void) {
+    /* 1. popcount32 / popcount64 */
+    JN_TEST_ASSERT(__jn_popcount32(0u) == 0u);
+    JN_TEST_ASSERT(__jn_popcount32(1u) == 1u);
+    JN_TEST_ASSERT(__jn_popcount32(0x55555555u) == 16u);
+    JN_TEST_ASSERT(__jn_popcount32(0xFFFFFFFFu) == 32u);
+    JN_TEST_ASSERT(__jn_popcount64(0ULL) == 0u);
+    JN_TEST_ASSERT(__jn_popcount64(0x5555555555555555ULL) == 32u);
+    JN_TEST_ASSERT(__jn_popcount64(0xFFFFFFFFFFFFFFFFULL) == 64u);
+
+    /* 2. clz / ctz：v == 0 强制返回位宽且零 UB */
+    JN_TEST_ASSERT(__jn_clz8(0u) == 8u && __jn_clz8(1u) == 7u && __jn_clz8(0x80u) == 0u && __jn_clz8(0xFFu) == 0u);
+    JN_TEST_ASSERT(__jn_clz16(0u) == 16u && __jn_clz16(1u) == 15u && __jn_clz16(0x8000u) == 0u);
+    JN_TEST_ASSERT(__jn_clz32(0u) == 32u && __jn_clz32(1u) == 31u && __jn_clz32(0x80000000u) == 0u);
+    JN_TEST_ASSERT(__jn_clz64(0ULL) == 64u && __jn_clz64(1ULL) == 63u && __jn_clz64(0x8000000000000000ULL) == 0u);
+    JN_TEST_ASSERT(__jn_clz64(0x0000000100000000ULL) == 31u);
+
+    JN_TEST_ASSERT(__jn_ctz8(0u) == 8u && __jn_ctz8(1u) == 0u && __jn_ctz8(0x80u) == 7u);
+    JN_TEST_ASSERT(__jn_ctz16(0u) == 16u && __jn_ctz16(1u) == 0u && __jn_ctz16(0x8000u) == 15u);
+    JN_TEST_ASSERT(__jn_ctz32(0u) == 32u && __jn_ctz32(1u) == 0u && __jn_ctz32(0x80000000u) == 31u);
+    JN_TEST_ASSERT(__jn_ctz64(0ULL) == 64u && __jn_ctz64(1ULL) == 0u && __jn_ctz64(0x8000000000000000ULL) == 63u);
+    JN_TEST_ASSERT(__jn_ctz64(0x0000000100000000ULL) == 32u);
+
+    /* 3. bswap / rotate / bitreverse */
+    JN_TEST_ASSERT(__jn_bswap16(0x1234u) == 0x3412u);
+    JN_TEST_ASSERT(__jn_bswap32(0x12345678u) == 0x78563412u);
+    JN_TEST_ASSERT(__jn_bswap64(0x0123456789ABCDEFULL) == 0xEFCDAB8967452301ULL);
+
+    JN_TEST_ASSERT(__jn_rotl8(0x81u, 0u) == 0x81u && __jn_rotl8(0x81u, 1u) == 0x03u && __jn_rotl8(0x81u, 9u) == 0x03u);
+    JN_TEST_ASSERT(__jn_rotr8(0x81u, 0u) == 0x81u && __jn_rotr8(0x81u, 1u) == 0xC0u && __jn_rotr8(0x81u, 25u) == 0xC0u);
+    JN_TEST_ASSERT(__jn_rotl16(0x8001u, 1u) == 0x0003u && __jn_rotr16(0x8001u, 1u) == 0xC000u);
+    JN_TEST_ASSERT(__jn_rotl32(0x80000001u, 1u) == 0x00000003u && __jn_rotr32(0x80000001u, 1u) == 0xC0000000u);
+    JN_TEST_ASSERT(__jn_rotl32(0x12345678u, 0u) == 0x12345678u && __jn_rotr32(0x12345678u, 32u) == 0x12345678u);
+    JN_TEST_ASSERT(__jn_rotl64(0x8000000000000001ULL, 1u) == 0x0000000000000003ULL);
+    JN_TEST_ASSERT(__jn_rotr64(0x8000000000000001ULL, 1u) == 0xC000000000000000ULL);
+    JN_TEST_ASSERT(__jn_rotl64(0x0123456789ABCDEFULL, 64u) == 0x0123456789ABCDEFULL);
+
+    JN_TEST_ASSERT(__jn_bitreverse8(0x00u) == 0x00u && __jn_bitreverse8(0xB1u) == 0x8Du && __jn_bitreverse8(0x8Du) == 0xB1u);
+    JN_TEST_ASSERT(__jn_bitreverse16(0x8001u) == 0x8001u && __jn_bitreverse16(0x1234u) == 0x2C48u);
+    JN_TEST_ASSERT(__jn_bitreverse32(0x12345678u) == 0x1E6A2C48u && __jn_bitreverse32(0x1E6A2C48u) == 0x12345678u);
+    JN_TEST_ASSERT(__jn_bitreverse64(0x0123456789ABCDEFULL) == 0xF7B3D591E6A2C480ULL);
+    JN_TEST_ASSERT(__jn_bitreverse64(0xF7B3D591E6A2C480ULL) == 0x0123456789ABCDEFULL);
+
+    /* 4. u64 widening_mul（__int128 与 32×32→64 四乘拼装完全一致） */
+    uint64_t hi = 0u;
+    uint64_t lo = __jn_u64_widening_mul(0ULL, 0ULL, &hi);
+    JN_TEST_ASSERT(lo == 0ULL && hi == 0ULL);
+    lo = __jn_u64_widening_mul(UINT64_MAX, 2ULL, &hi);
+    JN_TEST_ASSERT(lo == UINT64_MAX - 1ULL && hi == 1ULL);
+    lo = __jn_u64_widening_mul(UINT64_MAX, UINT64_MAX, &hi);
+    JN_TEST_ASSERT(lo == 1ULL && hi == UINT64_MAX - 1ULL);
+    lo = __jn_u64_widening_mul(0x123456789ABCDEF0ULL, 0xFEDCBA9876543210ULL, &hi);
+    JN_TEST_ASSERT(lo == 0x236D88FE5618CF00ULL && hi == 0x121FA00AD77D7422ULL);
+
+    /* 5. overflowing add/sub/mul（有符号 + 无符号全宽边界） */
+    uint8_t u8r = 0u;
+    JN_TEST_ASSERT(__jn_ovf_add_u8(200u, 100u, &u8r) && u8r == 44u);
+    JN_TEST_ASSERT(!__jn_ovf_add_u8(200u, 55u, &u8r) && u8r == 255u);
+    JN_TEST_ASSERT(__jn_ovf_sub_u8(0u, 1u, &u8r) && u8r == 255u);
+    JN_TEST_ASSERT(__jn_ovf_mul_u8(20u, 20u, &u8r) && u8r == 144u);
+
+    int8_t i8r = 0;
+    JN_TEST_ASSERT(__jn_ovf_add_i8(100, 50, &i8r) && i8r == -106);
+    JN_TEST_ASSERT(__jn_ovf_add_i8(-128, -1, &i8r) && i8r == 127);
+    JN_TEST_ASSERT(__jn_ovf_sub_i8(-128, 1, &i8r) && i8r == 127);
+    JN_TEST_ASSERT(__jn_ovf_mul_i8(-128, -1, &i8r) && i8r == -128);
+    JN_TEST_ASSERT(!__jn_ovf_mul_i8(-128, 1, &i8r) && i8r == -128);
+
+    int16_t i16r = 0;
+    JN_TEST_ASSERT(__jn_ovf_add_i16(INT16_MAX, 1, &i16r) && i16r == INT16_MIN);
+    JN_TEST_ASSERT(__jn_ovf_sub_i16(INT16_MIN, 1, &i16r) && i16r == INT16_MAX);
+    JN_TEST_ASSERT(__jn_ovf_mul_i16(INT16_MIN, -1, &i16r) && i16r == INT16_MIN);
+
+    int32_t i32r = 0;
+    JN_TEST_ASSERT(__jn_ovf_add_i32(INT32_MAX, 1, &i32r) && i32r == INT32_MIN);
+    JN_TEST_ASSERT(__jn_ovf_sub_i32(INT32_MIN, 1, &i32r) && i32r == INT32_MAX);
+    JN_TEST_ASSERT(__jn_ovf_mul_i32(INT32_MIN, -1, &i32r) && i32r == INT32_MIN);
+
+    int64_t i64r = 0;
+    JN_TEST_ASSERT(__jn_ovf_add_i64(INT64_MAX, 1, &i64r) && i64r == INT64_MIN);
+    JN_TEST_ASSERT(__jn_ovf_sub_i64(INT64_MIN, 1, &i64r) && i64r == INT64_MAX);
+    JN_TEST_ASSERT(__jn_ovf_mul_i64(INT64_MIN, -1, &i64r) && i64r == INT64_MIN);
+    JN_TEST_ASSERT(!__jn_ovf_mul_i64(INT64_MIN, 1, &i64r) && i64r == INT64_MIN);
+    JN_TEST_ASSERT(__jn_ovf_mul_i64(INT64_MIN, 2, &i64r) && i64r == 0);
+    JN_TEST_ASSERT(!__jn_ovf_mul_i64(INT64_MIN, 0, &i64r) && i64r == 0);
+    JN_TEST_ASSERT(__jn_ovf_mul_i64(-3037000500LL, 3037000500LL, &i64r));
+
+    uint64_t u64r = 0u;
+    JN_TEST_ASSERT(__jn_ovf_add_u64(UINT64_MAX, 1ULL, &u64r) && u64r == 0ULL);
+    JN_TEST_ASSERT(__jn_ovf_sub_u64(0ULL, 1ULL, &u64r) && u64r == UINT64_MAX);
+    JN_TEST_ASSERT(__jn_ovf_mul_u64(UINT64_MAX, 2ULL, &u64r) && u64r == UINT64_MAX - 1ULL);
+    JN_TEST_ASSERT(!__jn_ovf_mul_u64(UINT64_MAX, 1ULL, &u64r) && u64r == UINT64_MAX);
+
+    /* 6. carrying_add / borrowing_sub（无符号全宽） */
+    JN_TEST_ASSERT(__jn_carrying_add_u8(255u, 255u, true, &u8r) && u8r == 255u);
+    JN_TEST_ASSERT(__jn_carrying_add_u8(255u, 0u, true, &u8r) && u8r == 0u);
+    JN_TEST_ASSERT(!__jn_carrying_add_u8(100u, 50u, true, &u8r) && u8r == 151u);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u8(0u, 0u, true, &u8r) && u8r == 255u);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u8(0u, 255u, true, &u8r) && u8r == 0u);
+    JN_TEST_ASSERT(!__jn_borrowing_sub_u8(10u, 5u, true, &u8r) && u8r == 4u);
+
+    JN_TEST_ASSERT(__jn_carrying_add_u64(UINT64_MAX, UINT64_MAX, true, &u64r) && u64r == UINT64_MAX);
+    JN_TEST_ASSERT(__jn_carrying_add_u64(UINT64_MAX, 0ULL, true, &u64r) && u64r == 0ULL);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u64(0ULL, 0ULL, true, &u64r) && u64r == UINT64_MAX);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u64(0ULL, UINT64_MAX, true, &u64r) && u64r == 0ULL);
+    uint16_t u16r = 0u;
+    JN_TEST_ASSERT(__jn_carrying_add_u16(UINT16_MAX, 0u, true, &u16r) && u16r == 0u);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u16(0u, 0u, true, &u16r) && u16r == UINT16_MAX);
+    uint32_t u32r = 0u;
+    JN_TEST_ASSERT(__jn_carrying_add_u32(UINT32_MAX, 0u, true, &u32r) && u32r == 0u);
+    JN_TEST_ASSERT(__jn_borrowing_sub_u32(0u, 0u, true, &u32r) && u32r == UINT32_MAX);
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt01_alloc_and_zero_size);
     JN_RUN_TEST(test_rt02_p40_hash_and_bare_fnv1a);
     JN_RUN_TEST(test_rt02_string_rc_utf8_and_litpool);
     JN_RUN_TEST(test_rt03_errors_faults_and_telemetry);
+    JN_RUN_TEST(test_rt_arith_p42);
     return jn_test_finish("test_rt_core");
 }

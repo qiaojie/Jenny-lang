@@ -1,0 +1,2 @@
+// H07 反例：f32 调整数专属 reverse_bits，期望 E0339
+fn f(x: f32) -> f32 { return x.reverse_bits() }

@@ -1257,6 +1257,21 @@ export function tryEmitBuiltinInstanceCall(
   return null;
 }
 
+/** 校验 2 元组返回布局并提取 C 字段名（设计卡 FC-9 失败关闭） */
+function lowerPairTuple(
+  ctx: C99CodegenCtx,
+  resTy: TypeExpr,
+): { cTypeName: string; f0: string; f1: string } | null {
+  if (resTy.kind !== "TypeTuple" || resTy.items.length !== 2) return null;
+  const tupDesc = ctx.lowerLayout(resTy);
+  if (!tupDesc.fields || tupDesc.fields.length !== 2) return null;
+  return {
+    cTypeName: tupDesc.cTypeName,
+    f0: tupDesc.fields[0]!.cFieldName,
+    f1: tupDesc.fields[1]!.cFieldName,
+  };
+}
+
 /** 整数内建方法（零 C11 UB，严格按位宽与符号性语义） */
 function emitIntMethod(
   ctx: C99CodegenCtx,
@@ -1271,6 +1286,8 @@ function emitIntMethod(
   const bits = intBitWidth(typeName, ctx.ptrBytes);
   const cT = ctx.lowerLayout({ kind: "TypeName", path: [typeName], segArgs: [[]], span }).cTypeName;
   const uT = unsignedCTypeFor(typeName, ctx.ptrBytes);
+  const fixedT = `${signed ? "int" : "uint"}${bits}_t`;
+  const tag = `${signed ? "i" : "u"}${bits}`;
   const lim = intLimitsExpr(typeName, ctx.ptrBytes);
   const site = ctx.siteLit(span);
 
@@ -1293,7 +1310,7 @@ function emitIntMethod(
       const a = ctx.nextTmp("__wsa_");
       ctx.emitLine(`${cT} ${a} = (${recvExpr}); uint32_t ${s} = (uint32_t)(${args[0]!.expr}) & ${bits - 1}u;`);
       if (!signed) return `((${cT})((${uT})${a} >> ${s}))`;
-      return `(${a} >= 0 ? (${cT})((${uT})${a} >> ${s}) : (${cT})(~((~(${uT})${a}) >> ${s})))`;
+      return `(${a} >= 0 ? (${cT})((${uT})${a} >> ${s}) : (${cT})(~((${uT})(~(${uT})${a}) >> (unsigned)${s})))`;
     }
     case "wrapping_div": {
       const a = ctx.nextTmp("__wd_a_");
@@ -1366,7 +1383,7 @@ function emitIntMethod(
           ctx.emitLine(`${res64} = (int64_t)${a} * (int64_t)${b};`);
           ctx.emitLine(`if (${res64} > (int64_t)${lim.max}) ${out} = ${lim.max}; else if (${res64} < (int64_t)${lim.min}) ${out} = ${lim.min}; else ${out} = (${cT})${res64};`);
         } else {
-          ctx.emitLine(`if (!__jn_s64_mul_checked(${a}, ${b}, &${res64})) { ${out} = ((${a} > 0) == (${b} > 0)) ? INT64_MAX : INT64_MIN; } else { ${out} = ${res64}; }`);
+          ctx.emitLine(`if (__jn_ovf_mul_i64(${a}, ${b}, &${res64})) { ${out} = ((${a} > 0) == (${b} > 0)) ? INT64_MAX : INT64_MIN; } else { ${out} = ${res64}; }`);
         }
       } else {
         const res64 = ctx.nextTmp("__sm_u_");
@@ -1375,7 +1392,7 @@ function emitIntMethod(
           ctx.emitLine(`${res64} = (uint64_t)${a} * (uint64_t)${b};`);
           ctx.emitLine(`${out} = (${res64} > (uint64_t)${lim.max}) ? ${lim.max} : (${cT})${res64};`);
         } else {
-          ctx.emitLine(`${out} = __jn_u64_mul_checked(${a}, ${b}, &${res64}) ? ${res64} : UINT64_MAX;`);
+          ctx.emitLine(`${out} = __jn_ovf_mul_u64(${a}, ${b}, &${res64}) ? UINT64_MAX : ${res64};`);
         }
       }
       return out;
@@ -1428,7 +1445,7 @@ function emitIntMethod(
         if (methodName === "checked_shl") {
           ctx.emitLine(`if (${s} >= 0 && ${s} < ${bits}) { ${cT} __r = (${cT})((${uT})${a} << (uint32_t)${s}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
         } else if (signed) {
-          ctx.emitLine(`if (${s} >= 0 && ${s} < ${bits}) { ${cT} __r = ${a} >= 0 ? (${cT})((${uT})${a} >> (uint32_t)${s}) : (${cT})(~((~(${uT})${a}) >> (uint32_t)${s})); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
+          ctx.emitLine(`if (${s} >= 0 && ${s} < ${bits}) { ${cT} __r = ${a} >= 0 ? (${cT})((${uT})${a} >> (uint32_t)${s}) : (${cT})(~((${uT})(~(${uT})${a}) >> (uint32_t)${s})); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
         } else {
           ctx.emitLine(`if (${s} >= 0 && ${s} < ${bits}) { ${cT} __r = (${cT})((${uT})${a} >> (uint32_t)${s}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
         }
@@ -1437,27 +1454,11 @@ function emitIntMethod(
       const b = ctx.nextTmp("__cb_");
       ctx.emitLine(`${cT} ${b} = (${args[0]!.expr});`);
       if (methodName === "checked_add") {
-        if (signed) {
-          ctx.emitLine(`if (!((${b} > 0 && ${a} > ${lim.max} - ${b}) || (${b} < 0 && ${a} < ${lim.min} - ${b}))) { ${cT} __r = (${cT})(${a} + ${b}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        } else {
-          ctx.emitLine(`if (${a} <= ${lim.max} - ${b}) { ${cT} __r = (${cT})(${a} + ${b}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        }
+        ctx.emitLine(`{ ${fixedT} __r = 0; if (!__jn_ovf_add_${tag}((${fixedT})${a}, (${fixedT})${b}, &__r)) { ${cT} __rv = (${cT})__r; ${out} = ${emitNullableWrapExpr("__rv", optDesc)}; } }`);
       } else if (methodName === "checked_sub") {
-        if (signed) {
-          ctx.emitLine(`if (!((${b} < 0 && ${a} > ${lim.max} + ${b}) || (${b} > 0 && ${a} < ${lim.min} + ${b}))) { ${cT} __r = (${cT})(${a} - ${b}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        } else {
-          ctx.emitLine(`if (${a} >= ${b}) { ${cT} __r = (${cT})(${a} - ${b}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        }
+        ctx.emitLine(`{ ${fixedT} __r = 0; if (!__jn_ovf_sub_${tag}((${fixedT})${a}, (${fixedT})${b}, &__r)) { ${cT} __rv = (${cT})__r; ${out} = ${emitNullableWrapExpr("__rv", optDesc)}; } }`);
       } else if (methodName === "checked_mul") {
-        if (signed && bits === 64) {
-          ctx.emitLine(`{ int64_t __r = 0; if (__jn_s64_mul_checked(${a}, ${b}, &__r)) ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        } else if (signed) {
-          ctx.emitLine(`{ int64_t __r = (int64_t)${a} * (int64_t)${b}; if (__r >= (int64_t)${lim.min} && __r <= (int64_t)${lim.max}) { ${cT} __rv = (${cT})__r; ${out} = ${emitNullableWrapExpr("__rv", optDesc)}; } }`);
-        } else if (bits === 64) {
-          ctx.emitLine(`{ uint64_t __r = 0u; if (__jn_u64_mul_checked(${a}, ${b}, &__r)) ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
-        } else {
-          ctx.emitLine(`{ uint64_t __r = (uint64_t)${a} * (uint64_t)${b}; if (__r <= (uint64_t)${lim.max}) { ${cT} __rv = (${cT})__r; ${out} = ${emitNullableWrapExpr("__rv", optDesc)}; } }`);
-        }
+        ctx.emitLine(`{ ${fixedT} __r = 0; if (!__jn_ovf_mul_${tag}((${fixedT})${a}, (${fixedT})${b}, &__r)) { ${cT} __rv = (${cT})__r; ${out} = ${emitNullableWrapExpr("__rv", optDesc)}; } }`);
       } else if (methodName === "checked_div") {
         if (signed) {
           ctx.emitLine(`if (${b} != 0 && !(${a} == ${lim.min} && ${b} == -1)) { ${cT} __r = (${cT})(${a} / ${b}); ${out} = ${emitNullableWrapExpr("__r", optDesc)}; }`);
@@ -1473,71 +1474,130 @@ function emitIntMethod(
       }
       return out;
     }
-    case "count_ones": {
-      const v = ctx.nextTmp("__co_");
-      const c = ctx.nextTmp("__coc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = 0;`);
-      ctx.emitLine(`while (${v} != 0u) { ${c} += (jn_isize_t)(${v} & 1u); ${v} >>= 1; }`);
-      return c;
-    }
-    case "count_zeros": {
-      const v = ctx.nextTmp("__cz_");
-      const c = ctx.nextTmp("__czc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = 0;`);
-      ctx.emitLine(`while (${v} != 0u) { ${c} += (jn_isize_t)(${v} & 1u); ${v} >>= 1; }`);
-      return `((jn_isize_t)${bits} - ${c})`;
-    }
-    case "leading_zeros": {
-      const v = ctx.nextTmp("__lz_");
-      const c = ctx.nextTmp("__lzc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = ${bits};`);
-      ctx.emitLine(`if (${v} != 0u) { ${c} = 0; for (int __k = ${bits - 1}; __k >= 0; __k--) { if (((${v} >> (unsigned)__k) & 1u) != 0u) break; ${c}++; } }`);
-      return c;
-    }
-    case "trailing_zeros": {
-      const v = ctx.nextTmp("__tz_");
-      const c = ctx.nextTmp("__tzc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = ${bits};`);
-      ctx.emitLine(`if (${v} != 0u) { ${c} = 0; while ((${v} & 1u) == 0u) { ${v} >>= 1; ${c}++; } }`);
-      return c;
-    }
-    case "leading_ones": {
-      const v = ctx.nextTmp("__lo_");
-      const c = ctx.nextTmp("__loc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = 0;`);
-      ctx.emitLine(`for (int __k = ${bits - 1}; __k >= 0; __k--) { if (((${v} >> (unsigned)__k) & 1u) == 0u) break; ${c}++; }`);
-      return c;
-    }
-    case "trailing_ones": {
-      const v = ctx.nextTmp("__to_");
-      const c = ctx.nextTmp("__toc_");
-      ctx.emitLine(`uint64_t ${v} = (uint64_t)(${uT})(${recvExpr}); jn_isize_t ${c} = 0;`);
-      ctx.emitLine(`for (int __k = 0; __k < ${bits}; __k++) { if (((${v} >> (unsigned)__k) & 1u) == 0u) break; ${c}++; }`);
-      return c;
-    }
-    case "rotate_left": {
-      const v = ctx.nextTmp("__rlv_");
-      const n = ctx.nextTmp("__rln_");
-      ctx.emitLine(`${uT} ${v} = (${uT})(${recvExpr}); uint32_t ${n} = (uint32_t)(${args[0]!.expr}) & ${bits - 1}u;`);
-      return `(${n} == 0u ? (${cT})${v} : (${cT})((${uT})(${v} << ${n}) | (${uT})(${v} >> (${bits}u - ${n}))))`;
-    }
-    case "rotate_right": {
-      const v = ctx.nextTmp("__rrv_");
-      const n = ctx.nextTmp("__rrn_");
-      ctx.emitLine(`${uT} ${v} = (${uT})(${recvExpr}); uint32_t ${n} = (uint32_t)(${args[0]!.expr}) & ${bits - 1}u;`);
-      return `(${n} == 0u ? (${cT})${v} : (${cT})((${uT})(${v} >> ${n}) | (${uT})(${v} << (${bits}u - ${n}))))`;
-    }
-    case "swap_bytes": {
-      const nBytes = bits / 8;
-      const v = ctx.nextTmp("__sbv_");
-      const o = ctx.nextTmp("__sbo_");
-      ctx.emitLine(`${uT} ${v} = (${uT})(${recvExpr}); ${uT} ${o} = 0;`);
-      for (let i = 0; i < nBytes; i += 1) {
-        const srcShift = i * 8;
-        const dstShift = (nBytes - 1 - i) * 8;
-        ctx.emitLine(`${o} |= ((${uT})((${v} >> ${srcShift}u) & 0xFFu)) << ${dstShift}u;`);
+    case "count_ones":
+      return bits === 64
+        ? `((jn_isize_t)__jn_popcount64((uint64_t)(${uT})(${recvExpr})))`
+        : `((jn_isize_t)__jn_popcount32((uint32_t)(${uT})(${recvExpr})))`;
+    case "count_zeros":
+      return bits === 64
+        ? `((jn_isize_t)(64u - __jn_popcount64((uint64_t)(${uT})(${recvExpr}))))`
+        : `((jn_isize_t)(${bits}u - __jn_popcount32((uint32_t)(${uT})(${recvExpr}))))`;
+    case "leading_zeros":
+      return `((jn_isize_t)__jn_clz${bits}((${uT})(${recvExpr})))`;
+    case "trailing_zeros":
+      return `((jn_isize_t)__jn_ctz${bits}((${uT})(${recvExpr})))`;
+    case "leading_ones":
+      return `((jn_isize_t)__jn_clz${bits}((${uT})(~(${uT})(${recvExpr}))))`;
+    case "trailing_ones":
+      return `((jn_isize_t)__jn_ctz${bits}((${uT})(~(${uT})(${recvExpr}))))`;
+    case "rotate_left":
+      return `((${cT})__jn_rotl${bits}((${uT})(${recvExpr}), (uint32_t)(${args[0]!.expr})))`;
+    case "rotate_right":
+      return `((${cT})__jn_rotr${bits}((${uT})(${recvExpr}), (uint32_t)(${args[0]!.expr})))`;
+    case "swap_bytes":
+      if (bits === 8) return `((${cT})(${recvExpr}))`;
+      return `((${cT})__jn_bswap${bits}((${uT})(${recvExpr})))`;
+    case "reverse_bits":
+      return `((${cT})__jn_bitreverse${bits}((${uT})(${recvExpr})))`;
+    case "widening_mul": {
+      if (signed) return null;
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const out = ctx.nextTmp("__wm_o_");
+      if (bits === 64) {
+        const hi = ctx.nextTmp("__wm_hi_");
+        const lo = ctx.nextTmp("__wm_lo_");
+        ctx.emitLine(`uint64_t ${hi} = 0u; uint64_t ${lo} = __jn_u64_widening_mul((uint64_t)(${recvExpr}), (uint64_t)(${args[0]!.expr}), &${hi});`);
+        ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})${lo}; ${out}.${tup.f1} = (${cT})${hi};`);
+      } else {
+        const wideT = bits === 8 ? "uint16_t" : (bits === 16 ? "uint32_t" : "uint64_t");
+        const p = ctx.nextTmp("__wm_p_");
+        ctx.emitLine(`${wideT} ${p} = (${wideT})(${uT})(${recvExpr}) * (${wideT})(${uT})(${args[0]!.expr});`);
+        ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})(${uT})${p}; ${out}.${tup.f1} = (${cT})(${uT})(${p} >> ${bits}u);`);
       }
-      return `((${cT})${o})`;
+      return out;
+    }
+    case "carrying_add": {
+      if (signed) return null;
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const r = ctx.nextTmp("__ca_r_");
+      const c = ctx.nextTmp("__ca_c_");
+      const out = ctx.nextTmp("__ca_o_");
+      ctx.emitLine(`${uT} ${r} = 0u; bool ${c} = __jn_carrying_add_${tag}((${uT})(${recvExpr}), (${uT})(${args[0]!.expr}), (bool)(${args[1]!.expr}), &${r});`);
+      ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})${r}; ${out}.${tup.f1} = ${c};`);
+      return out;
+    }
+    case "borrowing_sub": {
+      if (signed) return null;
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const r = ctx.nextTmp("__bs_r_");
+      const b = ctx.nextTmp("__bs_b_");
+      const out = ctx.nextTmp("__bs_o_");
+      ctx.emitLine(`${uT} ${r} = 0u; bool ${b} = __jn_borrowing_sub_${tag}((${uT})(${recvExpr}), (${uT})(${args[0]!.expr}), (bool)(${args[1]!.expr}), &${r});`);
+      ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})${r}; ${out}.${tup.f1} = ${b};`);
+      return out;
+    }
+    case "overflowing_add":
+    case "overflowing_sub":
+    case "overflowing_mul": {
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const op = methodName === "overflowing_add" ? "add" : (methodName === "overflowing_sub" ? "sub" : "mul");
+      const r = ctx.nextTmp("__ov_r_");
+      const ov = ctx.nextTmp("__ov_f_");
+      const out = ctx.nextTmp("__ov_o_");
+      ctx.emitLine(`${fixedT} ${r} = 0; bool ${ov} = __jn_ovf_${op}_${tag}((${fixedT})(${recvExpr}), (${fixedT})(${args[0]!.expr}), &${r});`);
+      ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})${r}; ${out}.${tup.f1} = ${ov};`);
+      return out;
+    }
+    case "overflowing_neg": {
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const a = ctx.nextTmp("__ovn_a_");
+      const out = ctx.nextTmp("__ovn_o_");
+      ctx.emitLine(`${cT} ${a} = (${recvExpr}); ${tup.cTypeName} ${out};`);
+      ctx.emitLine(`${out}.${tup.f0} = (${cT})((${uT})0u - (${uT})${a});`);
+      ctx.emitLine(`${out}.${tup.f1} = ${signed ? `(${a} == ${lim.min})` : `(${a} != 0u)`};`);
+      return out;
+    }
+    case "overflowing_abs": {
+      if (!signed) return null;
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const a = ctx.nextTmp("__ova_a_");
+      const out = ctx.nextTmp("__ova_o_");
+      ctx.emitLine(`${cT} ${a} = (${recvExpr}); ${tup.cTypeName} ${out};`);
+      ctx.emitLine(`${out}.${tup.f0} = ${a} < 0 ? (${cT})((${uT})0u - (${uT})${a}) : ${a};`);
+      ctx.emitLine(`${out}.${tup.f1} = (${a} == ${lim.min});`);
+      return out;
+    }
+    case "overflowing_shl": {
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const a = ctx.nextTmp("__ovs_a_");
+      const n = ctx.nextTmp("__ovs_n_");
+      const s = ctx.nextTmp("__ovs_s_");
+      const out = ctx.nextTmp("__ovs_o_");
+      ctx.emitLine(`${cT} ${a} = (${recvExpr}); uint32_t ${n} = (uint32_t)(${args[0]!.expr}); uint32_t ${s} = ${n} & ${bits - 1}u;`);
+      ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})((${uT})${a} << ${s}); ${out}.${tup.f1} = (${n} >= ${bits}u);`);
+      return out;
+    }
+    case "overflowing_shr": {
+      const tup = lowerPairTuple(ctx, resTy);
+      if (!tup) return null;
+      const a = ctx.nextTmp("__ovr_a_");
+      const n = ctx.nextTmp("__ovr_n_");
+      const s = ctx.nextTmp("__ovr_s_");
+      const out = ctx.nextTmp("__ovr_o_");
+      ctx.emitLine(`${cT} ${a} = (${recvExpr}); uint32_t ${n} = (uint32_t)(${args[0]!.expr}); uint32_t ${s} = ${n} & ${bits - 1}u;`);
+      if (!signed) {
+        ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = (${cT})((${uT})${a} >> ${s}); ${out}.${tup.f1} = (${n} >= ${bits}u);`);
+      } else {
+        ctx.emitLine(`${tup.cTypeName} ${out}; ${out}.${tup.f0} = ${a} >= 0 ? (${cT})((${uT})${a} >> ${s}) : (${cT})(~((${uT})(~(${uT})${a}) >> (unsigned)${s})); ${out}.${tup.f1} = (${n} >= ${bits}u);`);
+      }
+      return out;
     }
     case "to_le_bytes":
     case "to_be_bytes": {
@@ -1620,6 +1680,8 @@ function emitFloatMethod(
     case "ceil": return `ceil${suf}(${recvExpr})`;
     case "trunc": return `trunc${suf}(${recvExpr})`;
     case "round": return `round${suf}(${recvExpr})`;
+    case "round_ties_even": return `nearbyint${suf}((${cT})(${recvExpr}))`;
+    case "mul_add": return `fma${suf}((${cT})(${recvExpr}), (${cT})(${args[0]!.expr}), (${cT})(${args[1]!.expr}))`;
     case "fract": {
       const x = ctx.nextTmp("__frx_");
       ctx.emitLine(`${cT} ${x} = (${recvExpr});`);

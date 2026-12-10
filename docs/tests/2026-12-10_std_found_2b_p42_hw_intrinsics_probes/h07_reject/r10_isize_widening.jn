@@ -1,0 +1,2 @@
+// H07 反例：isize 调 widening_mul，期望 E0339
+fn f(x: isize) -> (isize, isize) { return x.widening_mul(x) }

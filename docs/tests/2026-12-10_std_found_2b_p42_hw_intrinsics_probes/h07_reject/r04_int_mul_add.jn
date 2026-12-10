@@ -1,0 +1,2 @@
+// H07 反例：i32 调浮点专属 mul_add，期望 E0339
+fn f(x: i32) -> i32 { return x.mul_add(x, x) }

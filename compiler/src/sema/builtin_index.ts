@@ -339,21 +339,38 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
     }
   }
 
-  // 平台字长透明别名（isize / usize）继承 target64 的常量、非定宽字节序方法、Trait 实现与运算符（设计卡 FC-5 伴随类型映射同步至 decl）
+  // 平台字长透明别名（isize / usize）继承 target64 的常量、非定宽字节序方法、Trait 实现与运算符（设计卡 FC-2 结构递归同步至 decl）
   const rewriteAliasTypeExpr = (
     te: TypeExpr,
     aliasName: string,
     allowCompanion: boolean,
   ): TypeExpr => {
+    if (te.kind === "TypeTuple") {
+      let changed = false;
+      const nextItems = te.items.map((item) => {
+        const mappedItem = rewriteAliasTypeExpr(item, aliasName, allowCompanion);
+        if (mappedItem !== item) changed = true;
+        return mappedItem;
+      });
+      return changed ? Object.freeze({ ...te, items: Object.freeze(nextItems) }) : te;
+    }
+    if (te.kind === "TypeNullable") {
+      const nextInner = rewriteAliasTypeExpr(te.inner, aliasName, allowCompanion);
+      return nextInner !== te.inner ? Object.freeze({ ...te, inner: nextInner }) : te;
+    }
+    if (te.kind === "TypeName" && te.path.length === 1 && (te.segArgs[0]?.length ?? 0) === 0) {
+      const printed = te.path[0]!;
+      const mapped = mapTargetAliasType(printed, printed, aliasName, targetAliases, allowCompanion, 64);
+      if (mapped === printed) return te;
+      return Object.freeze({ kind: "TypeName", path: [mapped], segArgs: [[]], span: te.span } as TypeName);
+    }
+    // 设计卡 FC-2：若对未覆盖 AST 节点调用 mapTargetAliasType 发生改写则抛错失败关闭
     const printed = printType(te);
     const mapped = mapTargetAliasType(printed, printed, aliasName, targetAliases, allowCompanion, 64);
-    if (mapped === printed) return te;
-    if (mapped.endsWith("?")) {
-      const innerName = mapped.slice(0, -1);
-      const innerNode: TypeName = { kind: "TypeName", path: [innerName], segArgs: [[]], span: te.span };
-      return Object.freeze({ kind: "TypeNullable", inner: Object.freeze(innerNode), span: te.span });
+    if (mapped !== printed) {
+      throw new Error(`builtin_index：rewriteAliasTypeExpr 未覆盖可重写节点 ${te.kind}（${printed} -> ${mapped}）`);
     }
-    return Object.freeze({ kind: "TypeName", path: [mapped], segArgs: [[]], span: te.span } as TypeName);
+    return te;
   };
   const rewriteAliasFnDecl = (decl: FnDecl, aliasName: string): FnDecl => {
     const newParams = decl.params.map((p) =>

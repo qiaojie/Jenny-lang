@@ -1,0 +1,9 @@
+// case: E0339-N225
+// spec: R02 §1.3、R03 §3.3（P-42 §3.4，C-07 分支 6）：类型集 <T: Int> 含无符号候选，调用仅有符号提供的 overflowing_abs 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad_ts_int_oabs<T: Int>(a: T) -> (T, bool) {
+  return a.overflowing_abs()
+}

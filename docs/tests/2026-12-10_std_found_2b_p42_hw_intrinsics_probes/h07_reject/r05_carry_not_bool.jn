@@ -1,0 +1,2 @@
+// H07 反例：carrying_add 的 carry 传整数，期望 E0345
+fn f(x: u32) -> (u32, bool) { return x.carrying_add(x, 1) }

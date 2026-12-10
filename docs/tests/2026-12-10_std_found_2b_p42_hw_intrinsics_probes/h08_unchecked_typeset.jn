@@ -1,0 +1,22 @@
+// H08：--unchecked 下类型集泛型内返回元组的内建方法结果不被误归为类型集形参 T（FC-5 锁）
+fn wm<T: UnsignedInt>(a: T, b: T) -> u64 {
+  val p = a.widening_mul(b)
+  val q = a.overflowing_add(b)
+  val c = a.carrying_add(b, true)
+  return 1
+}
+fn ws<T: UnsignedInt>(a: T, b: T) -> (T, T) {
+  return a.widening_mul(b)
+}
+fn ov<T: Int>(a: T, b: T) -> bool {
+  val r = a.overflowing_sub(b)
+  return r.p1
+}
+fn drive() -> i64 {
+  assert(wm(u8 { 200 }, u8 { 3 }) == 1)
+  val (lo, hi): (u16, u16) = ws(u16 { 0xFFFF }, u16 { 2 })
+  assert(lo == 0xFFFE && hi == 1)
+  assert(ov(u32 { 0 }, u32 { 1 }))
+  assert(!ov(i8 { 5 }, i8 { 1 }))
+  return 1
+}

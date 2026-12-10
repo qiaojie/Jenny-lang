@@ -1,0 +1,9 @@
+// case: E0339-N223
+// spec: R02 §1.3（P-42 §3.4，C-07 分支 4）：overflowing_abs 严格限有符号整数，无符号整数 u32 调用须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad_unsigned_oabs() -> (u32, bool) {
+  return u32 { 5 }.overflowing_abs()
+}

@@ -143,6 +143,7 @@
 | [**D444**](#d444) | 具体关联类型投影写在泛型类型实参位（`Vec<Holder.Item>`、`Vec<i64.U>`）被误拒 `E0347`“既不是类型也不是已知的关联常量”；同一投影写在 `val x: Holder.Item`、`sizeof<Holder.Item>()` 位置均正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d444_vec_concrete_proj_typearg`） | resolve/resolver.ts（类型实参位点分路径判定） | 🟡 Minor | 开放 | 待排期 |
 | [**D445**](#d445) | C99 后端对 `var v: Vec<T.U>` 直接 `v.push(x.to_u())`（实参是返回关联投影的 trait 方法调用）代码生成报 `EXT_OPAQUE_UNSUPPORTED`“不支持外部不透明表达式（package）”；先绑定 `val u: T.U = x.to_u()` 再 `push(u)` 正常；`jrt` 两种写法都正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d445_c99_vec_assoc_push`） | backend/c99/emit_expr.ts（容器方法实参定型） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D446**](#d446) | 无 `module` 头、无 `Tapestry.toml` 的单文件只要 `import std.mem`（或其他 `std` 模块），文件内自己声明的 `struct` 写固有 `impl` 就被误报 `E0513`“孤儿固有 impl——类型属包 std”；去掉 `import` 后零诊断 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d446_solo/orphan.jn`） | module/package.ts + decl_check 孤儿规则（单文件包归属） | 🟡 Minor | 开放 | 待排期 |
+| [**D447**](#d447) | C99 后端：顶层 / 模块限定常量作接收者调用**带实参**的内建标量方法（`K.rotate_left(1)`、`LIM.rotate_left(1)`、`ar.LIM.wrapping_add(ar.LIM)`，`P-42` 新方法 `ar.LIM.widening_mul(ar.LIM)` 同样）时代码生成失败关闭 `GC_EXPR_DUPLICATE_EMIT`“对同一函数体表达式节点重复调用了 emitExpr”；无实参（`ar.LIM.count_ones()`）或先绑定局部再调用正常；`check` 零诊断、`jrt` 通过 | `T-20261210-std-found-2b-p42-hw-intrinsics` 独立验收留出探针 `x01_d447_const_recv_args/`（[`2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md)），merge-base `f9ea0d63` 基线 1:1 复现 | backend/c99/emit_expr.ts（路径头为常量时静态调用分支先发射实参、未命中后落入 2c 实例调用再次发射实参） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随批 C `Ref-3` `emit_expr.ts` 拆分一并处理） |
 
 ## 条目详情
 
@@ -1933,6 +1934,19 @@
 - **修法 / 关闭条件**：单文件自身声明的类型归属单文件所在的隐式包，不受导入的 `std` 模块影响；补正反例语料后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+
+### D447
+
+> **C99 后端：常量接收者调用带实参的内建方法时实参被重复发射，失败关闭 `GC_EXPR_DUPLICATE_EMIT`**
+
+- **来源**：`T-20261210-std-found-2b-p42-hw-intrinsics` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md) §5，探针 `2026-12-10_std_found_2b_p42_hw_intrinsics_probes/x01_d447_const_recv_args/`）；2026-12-10 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/backend/c99/emit_expr.ts` 方法调用路径头分支（路径头命中 `ctx.constDecls` 时，静态关联函数分支先经 `emitSingleCallArg` 发射全部实参，未命中静态调用后不失败关闭、继续落入“2c 实例方法调用”再次发射同一批实参）
+- **运行违例**：否（代码生成失败关闭，拒绝产出二进制）
+- **现象**：`const K: u64 = 0xFFFFFFFFFFFFFFFF` 后 `K.rotate_left(1)`、经成员导入的 `LIM.rotate_left(1)`、模块限定 `ar.LIM.wrapping_add(ar.LIM)` 在 `jenny run --backend=c99` 报 `[GC_EXPR_DUPLICATE_EMIT] … 对同一函数体表达式节点（LiteralExpr / FieldExpr）重复调用了 emitExpr`；`P-42` 新增的 `ar.LIM.widening_mul(ar.LIM)` 同样触发。无实参调用（`ar.LIM.count_ones()`）、先绑定局部 `val y: u64 = ar.LIM` 再 `y.rotate_left(1)`、算术 `ar.LIM + 0` 均正常；`check` 零诊断、`jrt` 全部通过。merge-base `f9ea0d63` 基线副本对 `e1`/`e2`/`e6` 1:1 复现，与 `P-42` 改动根因独立
+- **复现**：`cd compiler && node src/jenny.ts run ../docs/tests/2026-12-10_std_found_2b_p42_hw_intrinsics_probes/x01_d447_const_recv_args/case.jn --fn e1 --backend=c99`（`e2`、`e6` 同；`e3`～`e5` 为通过对照）
+- **修法 / 关闭条件**：路径头为常量值（非类型头）时不进入静态调用实参发射，或静态分支未命中时复用已发射实参而不重发；补 `E49` / `E50` 常量接收者 × 带实参内建方法的双后端回归锁后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
 
 ## 临时措施
 

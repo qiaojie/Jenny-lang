@@ -1,0 +1,17 @@
+module ar.core
+
+pub type Word = u64
+pub type SWord = i32
+pub type OvPair = (Word, bool)
+pub const LIM: Word = 0xFFFFFFFFFFFFFFFF
+
+pub fn wide<T: UnsignedInt>(a: T, b: T) -> (T, T) { return a.widening_mul(b) }
+pub fn ovabs<T: SignedInt>(a: T) -> (T, bool) { return a.overflowing_abs() }
+
+pub struct Limb { pub v: Word }
+impl Limb {
+  pub fn add_c(self, rhs: Limb, c: bool) -> (Limb, bool) {
+    val (s, co): (Word, bool) = self.v.carrying_add(rhs.v, c)
+    return (Limb { v: s }, co)
+  }
+}

@@ -2,9 +2,9 @@
 #define JENNY_RT_CORE_H
 
 /* ============================================================================
- * runtime/c99/rt_core.h —— Layer 0 核心底座（RT-01 / RT-02 / RT-03 / RT-04 / RT-12a）
+ * runtime/c99/rt_core.h —— Layer 0 核心底座（RT-01 / RT-02 / RT-03 / RT-04 / RT-12a / RT-Arith (P-42)）
  *
- * 依据：R02 §1.5/§3、R03 §2.2/§3.2、R04 §1-§2/§6、R15 §4、P-12 v2.1、P-40 v1.1、RT-Vol.1/02
+ * 依据：R02 §1.5/§3、R03 §2.2/§3.2、R04 §1-§2/§6、R15 §4、P-12 v2.1、P-40 v1.1、P-42 v1.1、RT-Vol.1/02
  * ============================================================================ */
 
 #include <setjmp.h>
@@ -318,5 +318,453 @@ void __jn_lit_pool_shutdown_for_test(void);
 void __jn_audit_reset_for_test(void);
 #  endif
 #endif
+
+/* ============================================================================
+ * 7. RT-Arith (P-42)：硬件位操作与溢出/进位/宽乘标量内建原语（唯一定义源）
+ * ============================================================================ */
+
+_Static_assert(sizeof(unsigned int) >= 4, "RT-Arith requires unsigned int >= 32 bits");
+_Static_assert(sizeof(unsigned long long) >= 8, "RT-Arith requires unsigned long long >= 64 bits");
+
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(JN_FORCE_PORTABLE_ARITH)
+#  define JN_HAVE_GNU_ARITH_BUILTINS 1
+#else
+#  define JN_HAVE_GNU_ARITH_BUILTINS 0
+#endif
+
+#if defined(__has_builtin) && !defined(JN_FORCE_PORTABLE_ARITH)
+#  if __has_builtin(__builtin_bitreverse8) && __has_builtin(__builtin_bitreverse16) \
+      && __has_builtin(__builtin_bitreverse32) && __has_builtin(__builtin_bitreverse64)
+#    define JN_HAVE_BUILTIN_BITREVERSE 1
+#  endif
+#  if __has_builtin(__builtin_rotateleft8) && __has_builtin(__builtin_rotateleft16) \
+      && __has_builtin(__builtin_rotateleft32) && __has_builtin(__builtin_rotateleft64) \
+      && __has_builtin(__builtin_rotateright8) && __has_builtin(__builtin_rotateright16) \
+      && __has_builtin(__builtin_rotateright32) && __has_builtin(__builtin_rotateright64)
+#    define JN_HAVE_BUILTIN_ROTATE 1
+#  endif
+#endif
+#ifndef JN_HAVE_BUILTIN_BITREVERSE
+#  define JN_HAVE_BUILTIN_BITREVERSE 0
+#endif
+#ifndef JN_HAVE_BUILTIN_ROTATE
+#  define JN_HAVE_BUILTIN_ROTATE 0
+#endif
+
+/* ---- 7.1 位计数：popcount / clz / ctz（v == 0 强制短路防 __builtin_clz/ctz UB） ---- */
+
+static inline uint32_t __jn_popcount32(uint32_t v) {
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_popcount((unsigned int)v);
+#else
+    v = v - ((v >> 1u) & 0x55555555u);
+    v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u);
+    v = (v + (v >> 4u)) & 0x0F0F0F0Fu;
+    return (v * 0x01010101u) >> 24u;
+#endif
+}
+
+static inline uint32_t __jn_popcount64(uint64_t v) {
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_popcountll((unsigned long long)v);
+#else
+    return __jn_popcount32((uint32_t)v) + __jn_popcount32((uint32_t)(v >> 32u));
+#endif
+}
+
+static inline uint32_t __jn_clz32(uint32_t v) {
+    if (v == 0u) return 32u;
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_clz((unsigned int)v)
+         - (uint32_t)(sizeof(unsigned int) * 8u - 32u);
+#else
+    uint32_t n = 0u;
+    if ((v & 0xFFFF0000u) == 0u) { n += 16u; v <<= 16u; }
+    if ((v & 0xFF000000u) == 0u) { n += 8u;  v <<= 8u;  }
+    if ((v & 0xF0000000u) == 0u) { n += 4u;  v <<= 4u;  }
+    if ((v & 0xC0000000u) == 0u) { n += 2u;  v <<= 2u;  }
+    if ((v & 0x80000000u) == 0u) { n += 1u; }
+    return n;
+#endif
+}
+
+static inline uint32_t __jn_clz16(uint16_t v) {
+    if (v == 0u) return 16u;
+    return __jn_clz32((uint32_t)v) - 16u;
+}
+
+static inline uint32_t __jn_clz8(uint8_t v) {
+    if (v == 0u) return 8u;
+    return __jn_clz32((uint32_t)v) - 24u;
+}
+
+static inline uint32_t __jn_clz64(uint64_t v) {
+    if (v == 0u) return 64u;
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_clzll((unsigned long long)v)
+         - (uint32_t)(sizeof(unsigned long long) * 8u - 64u);
+#else
+    uint32_t hi = (uint32_t)(v >> 32u);
+    if (hi != 0u) return __jn_clz32(hi);
+    return 32u + __jn_clz32((uint32_t)v);
+#endif
+}
+
+static inline uint32_t __jn_ctz32(uint32_t v) {
+    if (v == 0u) return 32u;
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_ctz((unsigned int)v);
+#else
+    uint32_t n = 0u;
+    if ((v & 0x0000FFFFu) == 0u) { n += 16u; v >>= 16u; }
+    if ((v & 0x000000FFu) == 0u) { n += 8u;  v >>= 8u;  }
+    if ((v & 0x0000000Fu) == 0u) { n += 4u;  v >>= 4u;  }
+    if ((v & 0x00000003u) == 0u) { n += 2u;  v >>= 2u;  }
+    if ((v & 0x00000001u) == 0u) { n += 1u; }
+    return n;
+#endif
+}
+
+static inline uint32_t __jn_ctz16(uint16_t v) {
+    if (v == 0u) return 16u;
+    return __jn_ctz32((uint32_t)v);
+}
+
+static inline uint32_t __jn_ctz8(uint8_t v) {
+    if (v == 0u) return 8u;
+    return __jn_ctz32((uint32_t)v);
+}
+
+static inline uint32_t __jn_ctz64(uint64_t v) {
+    if (v == 0u) return 64u;
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return (uint32_t)__builtin_ctzll((unsigned long long)v);
+#else
+    uint32_t lo = (uint32_t)v;
+    if (lo != 0u) return __jn_ctz32(lo);
+    return 32u + __jn_ctz32((uint32_t)(v >> 32u));
+#endif
+}
+
+/* ---- 7.2 字节交换 / 循环移位 / 位反转 ---- */
+
+static inline uint16_t __jn_bswap16(uint16_t v) {
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return __builtin_bswap16(v);
+#else
+    return (uint16_t)(((uint32_t)(v & 0x00FFu) << 8u) | ((uint32_t)v >> 8u));
+#endif
+}
+
+static inline uint32_t __jn_bswap32(uint32_t v) {
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return __builtin_bswap32(v);
+#else
+    return ((v & 0x000000FFu) << 24u)
+         | ((v & 0x0000FF00u) << 8u)
+         | ((v & 0x00FF0000u) >> 8u)
+         | ((v & 0xFF000000u) >> 24u);
+#endif
+}
+
+static inline uint64_t __jn_bswap64(uint64_t v) {
+#if JN_HAVE_GNU_ARITH_BUILTINS
+    return __builtin_bswap64(v);
+#else
+    return ((uint64_t)__jn_bswap32((uint32_t)v) << 32u)
+         | (uint64_t)__jn_bswap32((uint32_t)(v >> 32u));
+#endif
+}
+
+static inline uint8_t __jn_rotl8(uint8_t v, uint32_t n) {
+    uint32_t k = n & 7u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateleft8(v, (uint8_t)k);
+#else
+    return (uint8_t)(((uint32_t)v << k) | ((uint32_t)v >> ((8u - k) & 7u)));
+#endif
+}
+
+static inline uint16_t __jn_rotl16(uint16_t v, uint32_t n) {
+    uint32_t k = n & 15u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateleft16(v, (uint16_t)k);
+#else
+    return (uint16_t)(((uint32_t)v << k) | ((uint32_t)v >> ((16u - k) & 15u)));
+#endif
+}
+
+static inline uint32_t __jn_rotl32(uint32_t v, uint32_t n) {
+    uint32_t k = n & 31u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateleft32(v, k);
+#else
+    return (v << k) | (v >> ((32u - k) & 31u));
+#endif
+}
+
+static inline uint64_t __jn_rotl64(uint64_t v, uint32_t n) {
+    uint32_t k = n & 63u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateleft64(v, (uint64_t)k);
+#else
+    return (v << k) | (v >> ((64u - k) & 63u));
+#endif
+}
+
+static inline uint8_t __jn_rotr8(uint8_t v, uint32_t n) {
+    uint32_t k = n & 7u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateright8(v, (uint8_t)k);
+#else
+    return (uint8_t)(((uint32_t)v >> k) | ((uint32_t)v << ((8u - k) & 7u)));
+#endif
+}
+
+static inline uint16_t __jn_rotr16(uint16_t v, uint32_t n) {
+    uint32_t k = n & 15u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateright16(v, (uint16_t)k);
+#else
+    return (uint16_t)(((uint32_t)v >> k) | ((uint32_t)v << ((16u - k) & 15u)));
+#endif
+}
+
+static inline uint32_t __jn_rotr32(uint32_t v, uint32_t n) {
+    uint32_t k = n & 31u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateright32(v, k);
+#else
+    return (v >> k) | (v << ((32u - k) & 31u));
+#endif
+}
+
+static inline uint64_t __jn_rotr64(uint64_t v, uint32_t n) {
+    uint32_t k = n & 63u;
+#if JN_HAVE_BUILTIN_ROTATE
+    return __builtin_rotateright64(v, (uint64_t)k);
+#else
+    return (v >> k) | (v << ((64u - k) & 63u));
+#endif
+}
+
+static inline uint8_t __jn_bitreverse8(uint8_t v) {
+#if JN_HAVE_BUILTIN_BITREVERSE
+    return __builtin_bitreverse8(v);
+#else
+    uint32_t x = (uint32_t)v;
+    x = ((x & 0x55u) << 1u) | ((x & 0xAAu) >> 1u);
+    x = ((x & 0x33u) << 2u) | ((x & 0xCCu) >> 2u);
+    x = ((x & 0x0Fu) << 4u) | ((x & 0xF0u) >> 4u);
+    return (uint8_t)x;
+#endif
+}
+
+static inline uint16_t __jn_bitreverse16(uint16_t v) {
+#if JN_HAVE_BUILTIN_BITREVERSE
+    return __builtin_bitreverse16(v);
+#else
+    uint32_t x = (uint32_t)v;
+    x = ((x & 0x5555u) << 1u) | ((x & 0xAAAAu) >> 1u);
+    x = ((x & 0x3333u) << 2u) | ((x & 0xCCCCu) >> 2u);
+    x = ((x & 0x0F0Fu) << 4u) | ((x & 0xF0F0u) >> 4u);
+    return __jn_bswap16((uint16_t)x);
+#endif
+}
+
+static inline uint32_t __jn_bitreverse32(uint32_t v) {
+#if JN_HAVE_BUILTIN_BITREVERSE
+    return __builtin_bitreverse32(v);
+#else
+    v = ((v & 0x55555555u) << 1u) | ((v & 0xAAAAAAAAu) >> 1u);
+    v = ((v & 0x33333333u) << 2u) | ((v & 0xCCCCCCCCu) >> 2u);
+    v = ((v & 0x0F0F0F0Fu) << 4u) | ((v & 0xF0F0F0F0u) >> 4u);
+    return __jn_bswap32(v);
+#endif
+}
+
+static inline uint64_t __jn_bitreverse64(uint64_t v) {
+#if JN_HAVE_BUILTIN_BITREVERSE
+    return __builtin_bitreverse64(v);
+#else
+    v = ((v & 0x5555555555555555ULL) << 1u) | ((v & 0xAAAAAAAAAAAAAAAAULL) >> 1u);
+    v = ((v & 0x3333333333333333ULL) << 2u) | ((v & 0xCCCCCCCCCCCCCCCCULL) >> 2u);
+    v = ((v & 0x0F0F0F0F0F0F0F0FULL) << 4u) | ((v & 0xF0F0F0F0F0F0F0F0ULL) >> 4u);
+    return __jn_bswap64(v);
+#endif
+}
+
+/* ---- 7.3 64×64→128 无符号宽乘（__int128 与 32×32→64 四乘拼装便携回退） ---- */
+
+static inline uint64_t __jn_u64_widening_mul(uint64_t a, uint64_t b, uint64_t* out_hi) {
+#if defined(__SIZEOF_INT128__) && !defined(JN_FORCE_PORTABLE_ARITH)
+    __extension__ unsigned __int128 p =
+        (__extension__ (unsigned __int128)a) * (__extension__ (unsigned __int128)b);
+    *out_hi = (uint64_t)(p >> 64u);
+    return (uint64_t)p;
+#else
+    uint64_t a_lo = (uint32_t)a;
+    uint64_t a_hi = a >> 32u;
+    uint64_t b_lo = (uint32_t)b;
+    uint64_t b_hi = b >> 32u;
+
+    uint64_t p0 = a_lo * b_lo;
+    uint64_t p1 = a_lo * b_hi;
+    uint64_t p2 = a_hi * b_lo;
+    uint64_t p3 = a_hi * b_hi;
+
+    uint64_t mid = (p0 >> 32u) + (uint32_t)p1 + (uint32_t)p2;
+    *out_hi = p3 + (p1 >> 32u) + (p2 >> 32u) + (mid >> 32u);
+    return (p0 & 0xFFFFFFFFULL) | (mid << 32u);
+#endif
+}
+
+/* ---- 7.4 溢出判定原语（__builtin_*_overflow + 零 UB 便携回退，返回 true 表示溢出） ---- */
+
+#if JN_HAVE_GNU_ARITH_BUILTINS
+
+#define JN_DEF_OVF_ALL(SUF, CT)                                                   \
+static inline bool __jn_ovf_add_##SUF(CT a, CT b, CT* out) {                      \
+    return __builtin_add_overflow(a, b, out);                                     \
+}                                                                                 \
+static inline bool __jn_ovf_sub_##SUF(CT a, CT b, CT* out) {                      \
+    return __builtin_sub_overflow(a, b, out);                                     \
+}                                                                                 \
+static inline bool __jn_ovf_mul_##SUF(CT a, CT b, CT* out) {                      \
+    return __builtin_mul_overflow(a, b, out);                                     \
+}
+
+JN_DEF_OVF_ALL(u8,  uint8_t)
+JN_DEF_OVF_ALL(u16, uint16_t)
+JN_DEF_OVF_ALL(u32, uint32_t)
+JN_DEF_OVF_ALL(u64, uint64_t)
+JN_DEF_OVF_ALL(i8,  int8_t)
+JN_DEF_OVF_ALL(i16, int16_t)
+JN_DEF_OVF_ALL(i32, int32_t)
+JN_DEF_OVF_ALL(i64, int64_t)
+
+#undef JN_DEF_OVF_ALL
+
+#else /* !JN_HAVE_GNU_ARITH_BUILTINS */
+
+#define JN_DEF_OVF_U_NARROW(SUF, UT, UMAX)                                        \
+static inline bool __jn_ovf_add_##SUF(UT a, UT b, UT* out) {                      \
+    UT r = (UT)(a + b);                                                           \
+    *out = r;                                                                     \
+    return r < a;                                                                 \
+}                                                                                 \
+static inline bool __jn_ovf_sub_##SUF(UT a, UT b, UT* out) {                      \
+    UT r = (UT)(a - b);                                                           \
+    *out = r;                                                                     \
+    return a < b;                                                                 \
+}                                                                                 \
+static inline bool __jn_ovf_mul_##SUF(UT a, UT b, UT* out) {                      \
+    uint64_t p = (uint64_t)a * (uint64_t)b;                                       \
+    *out = (UT)p;                                                                 \
+    return p > (uint64_t)(UMAX);                                                  \
+}
+
+JN_DEF_OVF_U_NARROW(u8,  uint8_t,  UINT8_MAX)
+JN_DEF_OVF_U_NARROW(u16, uint16_t, UINT16_MAX)
+JN_DEF_OVF_U_NARROW(u32, uint32_t, UINT32_MAX)
+#undef JN_DEF_OVF_U_NARROW
+
+static inline bool __jn_ovf_add_u64(uint64_t a, uint64_t b, uint64_t* out) {
+    uint64_t r = a + b;
+    *out = r;
+    return r < a;
+}
+
+static inline bool __jn_ovf_sub_u64(uint64_t a, uint64_t b, uint64_t* out) {
+    uint64_t r = a - b;
+    *out = r;
+    return a < b;
+}
+
+static inline bool __jn_ovf_mul_u64(uint64_t a, uint64_t b, uint64_t* out) {
+    uint64_t hi = 0u;
+    *out = __jn_u64_widening_mul(a, b, &hi);
+    return hi != 0u;
+}
+
+#define JN_DEF_OVF_S_NARROW(SUF, ST, UT, BITS, SMIN, SMAX)                        \
+static inline bool __jn_ovf_add_##SUF(ST a, ST b, ST* out) {                      \
+    UT ua = (UT)a;                                                                \
+    UT ub = (UT)b;                                                                \
+    UT ur = (UT)(ua + ub);                                                        \
+    *out = (ST)ur;                                                                \
+    return ((((uint32_t)(ua ^ ur) & (uint32_t)(ub ^ ur)) >> ((BITS) - 1u)) & 1u) != 0u; \
+}                                                                                 \
+static inline bool __jn_ovf_sub_##SUF(ST a, ST b, ST* out) {                      \
+    UT ua = (UT)a;                                                                \
+    UT ub = (UT)b;                                                                \
+    UT ur = (UT)(ua - ub);                                                        \
+    *out = (ST)ur;                                                                \
+    return ((((uint32_t)(ua ^ ub) & (uint32_t)(ua ^ ur)) >> ((BITS) - 1u)) & 1u) != 0u; \
+}                                                                                 \
+static inline bool __jn_ovf_mul_##SUF(ST a, ST b, ST* out) {                      \
+    int64_t p = (int64_t)a * (int64_t)b;                                          \
+    *out = (ST)(UT)p;                                                             \
+    return p < (int64_t)(SMIN) || p > (int64_t)(SMAX);                            \
+}
+
+JN_DEF_OVF_S_NARROW(i8,  int8_t,  uint8_t,  8u,  INT8_MIN,  INT8_MAX)
+JN_DEF_OVF_S_NARROW(i16, int16_t, uint16_t, 16u, INT16_MIN, INT16_MAX)
+JN_DEF_OVF_S_NARROW(i32, int32_t, uint32_t, 32u, INT32_MIN, INT32_MAX)
+#undef JN_DEF_OVF_S_NARROW
+
+static inline bool __jn_ovf_add_i64(int64_t a, int64_t b, int64_t* out) {
+    uint64_t ua = (uint64_t)a;
+    uint64_t ub = (uint64_t)b;
+    uint64_t ur = ua + ub;
+    *out = (int64_t)ur;
+    return ((((ua ^ ur) & (ub ^ ur)) >> 63u) & 1u) != 0u;
+}
+
+static inline bool __jn_ovf_sub_i64(int64_t a, int64_t b, int64_t* out) {
+    uint64_t ua = (uint64_t)a;
+    uint64_t ub = (uint64_t)b;
+    uint64_t ur = ua - ub;
+    *out = (int64_t)ur;
+    return ((((ua ^ ub) & (ua ^ ur)) >> 63u) & 1u) != 0u;
+}
+
+static inline bool __jn_ovf_mul_i64(int64_t a, int64_t b, int64_t* out) {
+    uint64_t ua = (uint64_t)a;
+    uint64_t ub = (uint64_t)b;
+    *out = (int64_t)(ua * ub);
+    if (a == 0 || b == 0) return false;
+    bool neg = (a < 0) != (b < 0);
+    uint64_t mag_a = (a < 0) ? ((uint64_t)0u - ua) : ua;
+    uint64_t mag_b = (b < 0) ? ((uint64_t)0u - ub) : ub;
+    uint64_t hi = 0u;
+    uint64_t lo = __jn_u64_widening_mul(mag_a, mag_b, &hi);
+    if (hi != 0u) return true;
+    return neg ? (lo > 0x8000000000000000ULL) : (lo > 0x7FFFFFFFFFFFFFFFULL);
+}
+
+#endif /* JN_HAVE_GNU_ARITH_BUILTINS */
+
+/* ---- 7.5 带进位加 / 带借位减（无符号全宽） ---- */
+
+#define JN_DEF_CARRY_BORROW(SUF, UT)                                              \
+static inline bool __jn_carrying_add_##SUF(UT a, UT b, bool carry, UT* out) {     \
+    UT s1 = 0u;                                                                   \
+    bool c1 = __jn_ovf_add_##SUF(a, b, &s1);                                      \
+    bool c2 = __jn_ovf_add_##SUF(s1, (UT)(carry ? 1u : 0u), out);                 \
+    return c1 || c2;                                                              \
+}                                                                                 \
+static inline bool __jn_borrowing_sub_##SUF(UT a, UT b, bool borrow, UT* out) {   \
+    UT d1 = 0u;                                                                   \
+    bool b1 = __jn_ovf_sub_##SUF(a, b, &d1);                                      \
+    bool b2 = __jn_ovf_sub_##SUF(d1, (UT)(borrow ? 1u : 0u), out);                \
+    return b1 || b2;                                                              \
+}
+
+JN_DEF_CARRY_BORROW(u8,  uint8_t)
+JN_DEF_CARRY_BORROW(u16, uint16_t)
+JN_DEF_CARRY_BORROW(u32, uint32_t)
+JN_DEF_CARRY_BORROW(u64, uint64_t)
+#undef JN_DEF_CARRY_BORROW
 
 #endif /* JENNY_RT_CORE_H */

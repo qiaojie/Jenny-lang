@@ -1,0 +1,2 @@
+// H07 反例：类型集 <T: Int> 调 carrying_add，期望 E0339
+fn f<T: Int>(a: T, b: T) -> (T, bool) { return a.carrying_add(b, false) }
