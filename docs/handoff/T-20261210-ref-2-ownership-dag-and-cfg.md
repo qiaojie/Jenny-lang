@@ -54,3 +54,18 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261210-ref-ownership/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 3 刀）：① 在 `verify/ownership/origin.ts` 破坏一项 `E0207` 检查 → `E16` 精准变红；② 在 `verify/ownership/move.ts` 破坏一项 `E0201`/`E0211` 检查 → `E16` 精准变红；③ 在 `verify/borrow_cfg/build.ts` 临时重新引入一个未登记模块级 `let` → `E37` 守卫立刻变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 #1 放行：BcModule 新增可选字段 readonly typeEnv?: BcTypeEnv，延续现有 statics / pkgId / targetPtrBytes 可选元数据的做法，不算改 IR 语义结构。已核实 sema/check.ts 7 处调用和测试里的调用，都是 buildBorrowCfg 产出后立即交给同一模块的 checkOwnership，所以按模块挂 typeEnv 与原来读全局残留等价。约束：不得改 BcStmt / BcExpr / BcFn / BcParam 和 borrow_cfg/types.ts；任务日志须注明 ir.ts 这一处改动是交接单口径冲突下的裁断结果。
+- 确认项 #2 放行：7 个子模块加薄入口的拓扑成立。验收线用 TS AST 独立复核：178 个方法按 §4.3 全部有归属；比本层更高的调用只有指向 flow.ts:checkExpr 的 13 个函数、36 处（move 8、call 3、bind 2），与设计卡一致。callApply / calleeKey 放 origin.ts 偏离了计划 §4.6 的列举（原列在 call.ts），须在任务日志和 compiler_architecture_guide.md 里写明理由：callApply 与 originOfCore 互相递归，SCC 须留在同一模块内。
+- 确认项 #3 放行：run_tests.ts FC-10、lower_import_guard.ts:93/356、jrt_tests.ts:1984、type_tests.ts:97 都纳入本单。另补一个漏列触点：tools/tests/ref0_guards_test.ts 第 [2] 段（:136–:152）只读 ownership_checker.ts。须把“不定义、不转出 SemaDiagnostic，也不从所有权模块导入 SemaDiagnostic”两项检查扩到 verify/ownership/*.ts，路径正则匹配 ownership(?:_checker)?，并在 G4 实跑该脚本、回填结果。docs/tests/** 下历史探针脚本（mutate.mjs、mx.py 等）也引用 ownership_checker.ts 路径，它们是存证不改，但要在触点矩阵里列一行写明“不改，理由：历史存证”。设计卡 §2.1 的检索范围也须补上仓库根 tools/ 与 docs/tests/。
+- 确认项 #4 放行：compiler_architecture_guide.md:206 已有 W0302 说明，不必重复补行，只刷新 verify/ownership/ 与 borrow_cfg/build.ts 的描述。
+- evalExpr 显式形参：除直接调用 checkExpr 的 13 个函数外，move / call / bind 内凡间接走到这些函数的调用方（如 consumeInit、checkCall、checkReceiver、evalSiblings 等）也要透传 evalExpr。G4 时按提交态实测这个透传集合并回填，不得为图省事把它存进 OwnershipCtx。
+- erasing 改成形参时要保留原字段“在整段调用期间都生效”的语义：原字段从 erasedOrigin 设置起，到 originOf 下层整条递归链（含经 callApply / loanOf / placeRoots 等再回到 originOfCore 的路径）都可见。只在 originOf → originOfCore 的直接调用上传参不等价，必须沿 originSet 可达集合（验收线已实测：只含 context + origin 的方法）全程透传。contractAccum 改成局部 via 集合同理：从 originSet 到 callApply 的所有路径都要透传，originSet 之外调 callApply 时传 null。原 loopRollbackPoint 的 contract 回滚可以删：已实测 originSet 走不到 checkLoop / checkExpr / loopRollbackPoint，回滚时它恒为 null。
+- withCallReserve：原代码共 9 处成对保存与恢复（:2008、:2050、:2083、:4685、:5106、:5157、:5224、:5232、:5650），中间都没有提前 return / throw，封装后等价。:5217 的 this.stack.pop()（pushedTempRecvLock）必须仍在恢复 callReserve 之前、在回调内执行，顺序不变。
+- jrt_tests.ts:2115–2173、:2315 的 1 参 expandSurfaceTypeAlias 回调：设计卡说“调用前本身未运行 buildBorrowCfg”，这不准确，同进程前序用例 :2078 跑过 buildBorrowCfg(dCore)，原来会读到全局残留。须更正这条说法，并在 G4 实测 jrt_tests 中 Arena 一致性用例的 checkedFiles / totalMatchedBorrowGets 与基线一致，写进日志。
+- FC-3 读写矩阵复核脚本和 FC-1 / FC-2 的顶层名唯一性、导入图脚本，都要落盘到本单 docs/tests 探针目录，保证可复现；提交态逐字段对照 §3.2 的结果表回填进日志。可选加固（不强制）：给非 flow 模块的 ctx.fn 用只读视图类型，在类型层面锁住“flow.ts 单写”。
+- FC-10 守卫迁移：新正则要能识别接口里的字段声明（readonly x: T; / x: T;）。covered 清单须显式加入 dropLog、tmps（拆后会被扫描识别），并删掉已消除的 contractAccum / erasing；exempt 清单同步删去已消除的项。“fields.size >= 25”的下限按 fn 8 + ledger 7 + state 10 + FlowState 2 = 27 实测后回填。
