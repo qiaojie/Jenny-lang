@@ -113,6 +113,7 @@
 | [**D447**](#d447) | C99 后端：顶层 / 模块限定常量作接收者调用**带实参**的内建标量方法（`K.rotate_left(1)`、`LIM.rotate_left(1)`、`ar.LIM.wrapping_add(ar.LIM)`，`P-42` 新方法 `ar.LIM.widening_mul(ar.LIM)` 同样）时代码生成失败关闭 `GC_EXPR_DUPLICATE_EMIT`“对同一函数体表达式节点重复调用了 emitExpr”；无实参（`ar.LIM.count_ones()`）或先绑定局部再调用正常；`check` 零诊断、`jrt` 通过 | `T-20261210-std-found-2b-p42-hw-intrinsics` 独立验收留出探针 `x01_d447_const_recv_args/`（[`2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md)），merge-base `f9ea0d63` 基线 1:1 复现 | backend/c99/emit_expr.ts（路径头为常量时静态调用分支先发射实参、未命中后落入 2c 实例调用再次发射实参） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随批 C `Ref-3` `emit_expr.ts` 拆分一并处理） |
 | [**D448**](#d448) | 具名错误合成方法 `variant_name()` 双后端口径分歧：`AppError.NotFound.variant_name()` 在 `jrt` 返回短名 `"NotFound"`（与 `R17` 错误表 `variantKey` 一致），`--backend=c99` 返回限定名 `"AppError.NotFound"`；断言 `== "NotFound"` 在 `jrt` 通过、C99 报 `CONTRACT_VIOLATION`；`check` 零诊断 | `T-20261210-std-found-5-skill-refresh` 实施线顺带发现（任务日志 §6），独立验收留出探针 `H06_domains/h06_err_variant_name.jn` 复现（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | backend/c99/emit_builtin.ts（`variant_name` 取 `qualified_name`）；规范 R04 §1.1 未写明短名 / 限定名 | 🟡 Minor | 开放 | 待排期（基线既有、非内存违例；先定口径再统一双后端并补 `E50` 差分锁） |
 | [**D449**](#d449) | `jenny run --all` 把导入依赖模块 `.jni` 中 `jenny_test` 围栏内的私有辅助函数也当入口枚举：单文件只要 `import std.cmp`（含成员导入），`jrt` `--all` 执行 `std/cmp/mod.jni` 测试辅助 `must_not_call()` 报 `fail`（另列 9 条依赖模块泛型/构造不出实参的 `unrunnable`），`--backend=c99 --all` 生成对未定义函数 `jn_fn_must_not_call_*` 的调用，C 编译失败关闭；`--fn <名>` 正常 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H03_member_import/h03.jn`、`H04_qualified_samename/h04.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | CLI `run --all` 入口枚举（`jenny_cli.ts` js / c99 两路） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；影响 Skill 推荐自检命令 `jenny run --backend=c99 --all` 在导入 `std.cmp` 的文件上的可用性） |
+| [**D450**](#d450) | `jrt`：`arena []T` / `arena(mut) []T` 经 `.get()?` / `.get_mut()?` 派生的切片视图缺少元素字典 `dicts`，调用用户 `impl Trait for []T` / `mut []T` 报 `illtyped：未定义的方法 view.*`；`check` 零诊断、C99 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步触点全扫（[`slice_sources.jn`](../tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn)） | compiler/runtime/arena_rt.ts（`ArenaPtrV` + `makeSliceView`）+ backend/js/gen.ts | 🟡 Minor | 开放 | 待排期（基线既有、跨 `arena_rt.ts` 数据结构，按 SOP §4.3 另案登记） |
 
 ## 条目详情
 
@@ -1438,6 +1439,19 @@
 - **修法 / 关闭条件**：`run --all` 只枚举入口文件（或入口模块）自身的顶层非泛型自由函数，排除依赖模块与 `jenny_test` 围栏内声明；两后端补回归用例后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记；merge-base `2b1631b4` 基线副本 1:1 复现，非本单引入、与本单纯文档改动根因独立）
+
+### D450
+
+> **`jrt`：`arena []T` / `arena(mut) []T` 派生切片视图调用用户 `impl Trait for []T` / `mut []T` 报 `illtyped`**
+
+- **来源**：`T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步触点全扫（`agy-code`，探针 [`docs/tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn`](../tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn) `from_arena_slice`）；2026-12-11 经 `node tools/ledger_seq.ts alloc D 1 --task T-20261211-std-bugfix-1-slice-str-contract-cli` 领号
+- **归属**：`compiler/runtime/arena_rt.ts`（`ArenaPtrV`、`arenaAllocSlice`、`arenaAllocSliceFill`、`arenaEmptySlice`、`makeSliceView`）+ `compiler/src/backend/js/gen.ts`（`BumpArena` 泛型切片分配方法下发元素字典）
+- **运行违例**：否（参考执行失败关闭 `illtyped`）
+- **现象**：`val a: BumpArena = BumpArena.new(256); val p: arena []i64 = a.alloc_slice(src.as_slice()); (p.get() catch _ { return -1 }).total()`（其中 `impl Sum for []i64`）：`check` 零诊断、C99 返回 `30`，`jrt` 报 `illtyped：jrt：未定义的方法 view.total`（`makeSliceView` 构造的 `View` 缺少元素 `dicts`，与 `D429` 同族但跨 `arena_rt.ts` 与 `ArenaPtrV` 结构）
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn from_arena_slice`
+- **修法 / 关闭条件**：在 `ArenaPtrV` 挂载可选元素 `dicts`，`arenaAllocSlice` / `arenaAllocSliceFill` / `arenaEmptySlice` 写入元素字典（分别由源视图或调用点 `mdicts` 透传），`makeSliceView` 透传到 `View.dicts`；补 `arena []T` / `arena(mut) []T`（含空切片）双后端回归对拍后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `agy-code` 于 `T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步登记；基线 `6f2670e8c` 1:1 复现，跨 `arena_rt.ts` 不满足 SOP §4.3 小改动门槛，另案排期）
 
 ## 临时措施
 
