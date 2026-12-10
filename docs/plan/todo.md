@@ -40,7 +40,7 @@
 
 ## 3. 工具与规范小单（随时可插队）
 
-- [ ] **编译器台账已验收条目归档（单独 `docs(archive)` 提交）**：将 [`docs/ledger/compiler.md`](../ledger/compiler.md) 中已验收关闭的 33 条 `D` 条目与已退役的 `T20`～`T22` 迁入 [`compiler_archive.md`](../ledger/compiler_archive.md)。
+- [x] **编译器台账已验收条目归档（单独 `docs(archive)` 提交）**：将 [`docs/ledger/compiler.md`](../ledger/compiler.md) 中已验收关闭的 33 条 `D` 条目与已退役的 `T20`～`T22` 迁入 [`compiler_archive.md`](../ledger/compiler_archive.md) 并同步刷新 `spec_gap_ledger.md` 统计表。 ✅ 2026-12-11 · 已归档（见 [`T-20261211-ledger-archive`](../log/tasks/T-20261211-ledger-archive.md)）
 - [ ] **工具侧临时措施 `T23` / `T24` 退役单**：[`tools/std_test/c99_gate.ts`](../../tools/std_test/c99_gate.ts) 的 `T23`（仓外 holdout 自定义包装配）与 `T24`（`BlueprintAssert` 双后端用例名归一）在 `compiler/src/` 开放官方包覆盖入口与统一 `BlueprintAssert` 命名后退役（下次触碰 `c99_gate.ts` 时顺手补标 `// TEMP(T23|T24)`）。
 - [ ] **`Spec-Clean-Cutover` 验收后续 ①**（来源[验收报告](../tests/2026-12-05_spec_clean_cutover_acceptance.md) §8 第 1、2 条）：`spec_audit_tests.ts` 第 7 条补断言 `ZERO_DEBT_VOLUMES` 逐章包含 `R01`–`R17` 并修注释；`d1()` 卷号正则补认全角左括号写法 `Rxx（§y）` / `core/0x（§y）`。
 - [ ] **`Spec-Clean-Cutover` 验收后续 ②**（来源同上报告 §8 第 3、4 条）：清理编译器诊断文案、`jenny.ts` 帮助 / `builtin-check` 提示、源码注释与 `docs/rules/` 中残留旧卷号标签为新短代号 `Rxx §y`。

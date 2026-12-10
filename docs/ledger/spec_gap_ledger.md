@@ -67,11 +67,12 @@
 | 状态 | 条数 | 位置 |
 | :--- | :-: | :--- |
 | 已回填 / 已验收 / 已关闭 | 59 | [`spec_gap_ledger_archive.md`](./spec_gap_ledger_archive.md) |
-| 待裁定 | 0 | 本文件 |
+| 待裁定 | 2 | 本文件（`G-60`、`G-61`） |
 | 待验收（已回填落地） | 0 | 本文件 |
-| **合计** | **59** | `G-01`～`G-59` |
+| **合计** | **61** | `G-01`～`G-61` |
 
 ## 变更记录
 
 - 2026-12-07：台账卡片化与首次归档（`agy-code`，[任务日志](../log/tasks/T-20261207-spec-gap-ledger-archive.md)）：将本文件升级为与 `compiler.md` 一致的“7 列总览表 + `### G-xx` 详情卡片”格式（同步扩展 `tools/lib/ledger_rules.ts` 支持带连字符编号 `G-xx` 纳入 `preflight` 第 7 项守卫）；修复 `G-03` 历史未转义 `|` 导致的列错位；为已于 `P-12 v2.1` / `C99-1` 对齐 `RT-Vol.3` v2.2 的 `G-35` 追加已回填轨迹；将全部 55 条已回填/已验收/已关闭条目归档至 [`spec_gap_ledger_archive.md`](./spec_gap_ledger_archive.md)，本文件仅留 4 条开放待裁定项（`G-38`、`G-47`、`G-53`、`G-54`）并刷新统计表。
 - 2026-12-07：归档 `G-38`、`G-47`、`G-53`、`G-54`（`claude-acceptance`，[返工复核报告](../tests/2026-12-07_spec_gaps_g38_g47_g53_g54_acceptance_rework.md)）：四项随 `T-20261207-spec-gaps-g38-g47-g53-g54` 落地并验收（根本），总览行与整卡移至 [`spec_gap_ledger_archive.md`](./spec_gap_ledger_archive.md)，状态轨迹原样保留；本文件暂无开放条目，统计表同步刷新。
+- 2026-12-11：台账核对整理（`agy-code`，[任务日志](../log/tasks/T-20261211-ledger-archive.md)）：刷新统计表（`G-60`/`G-61` 2 条待裁定，全口径合计 61 条 `G-01`～`G-61`），卡片内容与状态轨迹零改动。
