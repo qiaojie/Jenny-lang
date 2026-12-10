@@ -12,5 +12,9 @@ env = { vis = "pub" }
 process = { vis = "pub" }
 math = { vis = "pub" }
 mem = { vis = "pub" }
+slice = { vis = "pub" }
+"std.slice.ops" = { vis = "pkg" }
+"std.slice.search" = { vis = "pkg" }
+"std.slice.sort" = { vis = "pkg" }
 "std.cmp" = { vis = "pub" }
 "std.math.int" = { vis = "pub" }

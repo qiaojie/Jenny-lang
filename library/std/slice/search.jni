@@ -1,0 +1,166 @@
+<!-- std_test: max_allocs=0, tier=Frozen-Blueprint -->
+# `std.slice.search` -- Linear Search, Binary Search, and Partition Points (`pkg`)
+
+Internal package submodule (`vis = "pkg"`) re-exported publicly by `std.slice`. All functions are pure (`effects = []`, `--gc-policy=forbid` clean) and zero-allocation (`max_allocs = 0`). All binary searches use overflow-safe midpoint arithmetic (`lo + (hi - lo) / 2`) so 32-bit and 64-bit `isize` indices never overflow.
+
+## API Contract & Complexity
+
+| Item | Worst-Case Time | Extra Space | Semantics |
+| :--- | :---: | :---: | :--- |
+| `enum SearchResult` | — | — | `Found(isize)` when an equal element exists, or `NotFound(isize)` giving the sorted insertion index. Implements `Eq`, `Hash`, `Clone`, plus `is_found(self) -> bool` and `index(self) -> isize`. |
+| `position<T: Eq>(s: []T, target: T) -> isize?` | $O(N)$ | $O(1)$ | First index `i` with `s[i] == target`, or `null`. |
+| `rposition<T: Eq>(s: []T, target: T) -> isize?` | $O(N)$ | $O(1)$ | Last index `i` with `s[i] == target`, or `null`. |
+| `position_by<T>(s: []T, pred: fn(T) -> bool) -> isize?` | $O(N)$ | $O(1)$ | First index `i` where `pred(s[i])` is `true`, or `null`. |
+| `rposition_by<T>(s: []T, pred: fn(T) -> bool) -> isize?` | $O(N)$ | $O(1)$ | Last index `i` where `pred(s[i])` is `true`, or `null`. |
+| `count_eq<T: Eq>(s: []T, target: T) -> isize` | $O(N)$ | $O(1)$ | Number of elements equal to `target`. |
+| `binary_search<T: Ord>(s: []T, target: T) -> SearchResult` | $O(\log N)$ | $O(1)$ | Binary search on a slice sorted in ascending order. If duplicates exist, any matching index may be returned. |
+| `binary_search_by<T>(s: []T, cmp_elem: fn(T) -> Ordering) -> SearchResult` | $O(\log N)$ | $O(1)$ | Binary search where `cmp_elem(elem)` compares `elem` against the desired target (`Less` means `elem < target`). |
+| `binary_search_by_key<T, K: Ord>(s: []T, target_key: K, key_fn: fn(T) -> K) -> SearchResult` | $O(\log N)$ | $O(1)$ | Binary search comparing `key_fn(elem).cmp(target_key)`. |
+| `partition_point<T>(s: []T, pred: fn(T) -> bool) -> isize` | $O(\log N)$ | $O(1)$ | Index of the first element where `pred(elem)` is `false` (assuming `s` is partitioned with all `true` before all `false`), or `s.len()`. |
+| `lower_bound<T: Ord>(s: []T, target: T) -> isize` | $O(\log N)$ | $O(1)$ | First index `i` where `s[i] >= target`, or `s.len()` (C++ `std::lower_bound`). |
+| `upper_bound<T: Ord>(s: []T, target: T) -> isize` | $O(\log N)$ | $O(1)$ | First index `i` where `s[i] > target`, or `s.len()` (C++ `std::upper_bound`). |
+
+```jenny_decl
+module std.slice.search
+
+pub enum SearchResult {
+  Found(isize),
+  NotFound(isize),
+}
+
+impl SearchResult {
+  pub fn is_found(self) -> bool
+  pub fn index(self) -> isize
+}
+
+impl Clone for SearchResult {
+  pub fn clone(self) -> SearchResult
+}
+
+pub fn position<T: Eq>(s: []T, target: T) -> isize?
+
+pub fn rposition<T: Eq>(s: []T, target: T) -> isize?
+
+pub fn position_by<T>(s: []T, pred: fn(T) -> bool) -> isize?
+
+pub fn rposition_by<T>(s: []T, pred: fn(T) -> bool) -> isize?
+
+pub fn count_eq<T: Eq>(s: []T, target: T) -> isize
+  ensures 0 <= result && result <= s.len()
+
+pub fn binary_search<T: Ord>(s: []T, target: T) -> SearchResult
+
+pub fn binary_search_by<T>(s: []T, cmp_elem: fn(T) -> Ordering) -> SearchResult
+
+pub fn binary_search_by_key<T, K: Ord>(s: []T, target_key: K, key_fn: fn(T) -> K) -> SearchResult
+
+pub fn partition_point<T>(s: []T, pred: fn(T) -> bool) -> isize
+  ensures 0 <= result && result <= s.len()
+
+pub fn lower_bound<T: Ord>(s: []T, target: T) -> isize
+  ensures 0 <= result && result <= s.len()
+
+pub fn upper_bound<T: Ord>(s: []T, target: T) -> isize
+  ensures 0 <= result && result <= s.len()
+```
+
+```jenny_test
+struct Record {
+  pub key: i64,
+  pub label: str,
+}
+
+fn is_even(x: i64) -> bool {
+  return (x % 2) == 0
+}
+
+fn lt_30(x: i64) -> bool {
+  return x < 30
+}
+
+fn record_key(r: Record) -> i64 {
+  return r.key
+}
+
+test "SearchResult helpers, Eq, Hash, and Clone" {
+  val f1: SearchResult = SearchResult.Found(3)
+  val f2: SearchResult = f1.clone()
+  val n1: SearchResult = SearchResult.NotFound(3)
+
+  assert(f1.is_found() && f1.index() == 3)
+  assert(!n1.is_found() && n1.index() == 3)
+  assert(f1 == f2 && f1 != n1)
+  assert(f1.hash() == f2.hash())
+}
+
+test "linear search: position, rposition, position_by, rposition_by, count_eq" {
+  val empty: [0]i64 = [0]i64 {}
+  assert(position(empty.as_slice(), 1) == null)
+  assert(rposition(empty.as_slice(), 1) == null)
+  assert(position_by(empty.as_slice(), is_even) == null)
+  assert(rposition_by(empty.as_slice(), is_even) == null)
+  assert(count_eq(empty.as_slice(), 1) == 0)
+
+  val a: [6]i64 = [6]i64 { 5, 2, 7, 2, 8, 2 }
+  assert(position(a.as_slice(), 2) == 1)
+  assert(rposition(a.as_slice(), 2) == 5)
+  assert(position(a.as_slice(), 5) == 0)
+  assert(rposition(a.as_slice(), 5) == 0)
+  assert(position(a.as_slice(), 99) == null)
+  assert(rposition(a.as_slice(), 99) == null)
+
+  assert(position_by(a.as_slice(), is_even) == 1)
+  assert(rposition_by(a.as_slice(), is_even) == 5)
+  assert(count_eq(a.as_slice(), 2) == 3)
+  assert(count_eq(a.as_slice(), 7) == 1)
+  assert(count_eq(a.as_slice(), 99) == 0)
+}
+
+test "binary_search, binary_search_by, binary_search_by_key, partition_point, lower/upper_bound" {
+  val empty: [0]i64 = [0]i64 {}
+  assert(binary_search(empty.as_slice(), 10) == SearchResult.NotFound(0))
+  assert(partition_point(empty.as_slice(), lt_30) == 0)
+  assert(lower_bound(empty.as_slice(), 10) == 0)
+  assert(upper_bound(empty.as_slice(), 10) == 0)
+
+  val a: [7]i64 = [7]i64 { 10, 20, 20, 20, 30, 40, 50 }
+
+  assert(binary_search(a.as_slice(), 10) == SearchResult.Found(0))
+  assert(binary_search(a.as_slice(), 50) == SearchResult.Found(6))
+  assert(binary_search(a.as_slice(), 5) == SearchResult.NotFound(0))
+  assert(binary_search(a.as_slice(), 25) == SearchResult.NotFound(4))
+  assert(binary_search(a.as_slice(), 60) == SearchResult.NotFound(7))
+
+  val dup_res: SearchResult = binary_search(a.as_slice(), 20)
+  assert(dup_res.is_found())
+  assert(dup_res.index() >= 1 && dup_res.index() <= 3 && a[dup_res.index()] == 20)
+
+  val target30: i64 = 30
+  val by_hit: SearchResult = binary_search_by(a.as_slice(), fn[target30](x: i64) -> Ordering => x.cmp(target30))
+  assert(by_hit == SearchResult.Found(4))
+
+  val target35: i64 = 35
+  val by_miss: SearchResult = binary_search_by(a.as_slice(), fn[target35](x: i64) -> Ordering => x.cmp(target35))
+  assert(by_miss == SearchResult.NotFound(5))
+
+  val recs: [4]Record = [4]Record {
+    Record { key: 10, label: "a" },
+    Record { key: 25, label: "b" },
+    Record { key: 40, label: "c" },
+    Record { key: 80, label: "d" }
+  }
+  assert(binary_search_by_key(recs.as_slice(), 40, record_key) == SearchResult.Found(2))
+  assert(binary_search_by_key(recs.as_slice(), 30, record_key) == SearchResult.NotFound(2))
+
+  assert(partition_point(a.as_slice(), lt_30) == 4)
+  assert(lower_bound(a.as_slice(), 5) == 0)
+  assert(lower_bound(a.as_slice(), 20) == 1)
+  assert(lower_bound(a.as_slice(), 25) == 4)
+  assert(lower_bound(a.as_slice(), 99) == 7)
+
+  assert(upper_bound(a.as_slice(), 5) == 0)
+  assert(upper_bound(a.as_slice(), 20) == 4)
+  assert(upper_bound(a.as_slice(), 25) == 4)
+  assert(upper_bound(a.as_slice(), 50) == 7)
+}
+```
