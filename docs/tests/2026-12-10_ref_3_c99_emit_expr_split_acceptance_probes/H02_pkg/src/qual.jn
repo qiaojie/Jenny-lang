@@ -1,0 +1,26 @@
+// H03 维度 3 模块限定路径（m1.Type / m1.Type.assoc / m1.Enum.Var / m1.fn / 类型位 m1.Tr）
+import pk.m1
+fn area_dyn(s: dyn m1.Shape) -> i64 { return s.area() }
+fn chain(x: i64) -> i64 ! m1.ParseError {
+    val a: i64 = m1.parse(x)?
+    return a + 1
+}
+fn main() -> i64 {
+    var acc: i64 = 0
+    acc += area_dyn(m1.Rect { w: 3, h: 4 })             // 12
+    val hs: heap dyn m1.Shape = new heap m1.Rect { w: 2, h: 5 }
+    acc += hs.area()                                    // 10
+    val m: i64? = m1.maybe(5)
+    if m is some(mv) { acc += mv }                      // 5
+    acc += m1.maybe(-1) ?? 100                          // 100
+    val a: m1.Num = m1.Num { v: 4 } + m1.Num.make(6)
+    acc += a.v + a.twice()                              // 30
+    val ad: heap fn(i64) -> i64 = m1.mk_adder(1000)
+    acc += ad(1)                                        // 1001
+    acc += m1.eval(m1.Op.Lit(8)) + m1.eval(m1.Op.Neg(3)) + m1.eval(m1.Op.Nop) // 5
+    acc += chain(2) catch _ { -1 }                      // 21
+    acc += chain(-2) catch e { 500 }                    // 500
+    acc += chain(0) catch _ { 7 }                       // 7
+    assert(acc == 1691)
+    return acc
+}

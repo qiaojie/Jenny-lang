@@ -4,8 +4,10 @@
 // 约束：零模块级可变状态（E37 安全）；严守 E43 规则 7（零 verify/、backend/js/ 导入）。
 // ============================================================================
 
+import type { ArenaGetParent, ArenaGetRole } from "../../core/arena_access.ts";
 import {
   lastTypeArgs,
+  type Block,
   type BlueprintAssert,
   type BlueprintTestBlock,
   type ClosureExpr,
@@ -14,6 +16,7 @@ import {
   type ErrorDecl,
   type Expr,
   type FnDecl,
+  type IdentExpr,
   type ImplDecl,
   type ModuleFile,
   type StructDecl,
@@ -491,6 +494,52 @@ export interface ActiveFnState {
   usesFrameStackMark: boolean;
 }
 
+/**
+ * 表达式/语句/闭包互递归的只读发射回调表（Ref-3 破环注入）：
+ * 由顶层 `index.ts` 在 `generateC99Program` 构造 `C99CodegenCtx` 时一次性传入，不可变；
+ * 仅依赖 `core/ast.ts`、`core/arena_access.ts`、`frontend/span.ts` 与本文件类型，保持 `context.ts` 位于 Layer 1（0 兄弟导入）。
+ */
+export interface C99EmitOps {
+  readonly emitExpr: (
+    ctx: C99CodegenCtx,
+    e: Expr,
+    expectedTy?: TypeExpr,
+    allowReemitExternal?: boolean,
+    discardResult?: boolean,
+    arenaChainForceTemp?: boolean,
+    suppressToDyn?: boolean,
+  ) => EmittedVal;
+  readonly emitExprWithArenaParent: (
+    ctx: C99CodegenCtx,
+    e: Expr,
+    parent: ArenaGetParent,
+    expectedTy?: TypeExpr,
+    arenaForceTempGuard?: boolean,
+  ) => { readonly val: EmittedVal; readonly arenaRole: ArenaGetRole | null; readonly arenaInPlace: boolean };
+  readonly emitIdentExpr: (
+    ctx: C99CodegenCtx,
+    e: IdentExpr,
+    expectedTy?: TypeExpr,
+  ) => EmittedVal;
+  readonly emitBlock: (
+    ctx: C99CodegenCtx,
+    blk: Block,
+    expectedTy?: TypeExpr,
+    discardResult?: boolean,
+  ) => EmittedVal;
+  readonly emitDivergeJump: (
+    ctx: C99CodegenCtx,
+    form: "return" | "break" | "continue",
+    value: Expr | null,
+    label: string | null,
+    span: SourceSpan,
+  ) => void;
+  readonly emitClosureBodyDef: (
+    ctx: C99CodegenCtx,
+    rec: ClosureRecord,
+  ) => void;
+}
+
 export class C99CodegenCtx {
   readonly input: C99CodegenInput;
   readonly opts: C99CodegenOptions;
@@ -592,13 +641,25 @@ export class C99CodegenCtx {
 
   /** 正在生成的当前函数状态 */
   activeFn: ActiveFnState | null = null;
+  private readonly boundEmitOps: C99EmitOps | null;
   private tmpSeq = 0;
   private labelSeq = 0;
   private closureSeq = 0;
 
-  constructor(input: C99CodegenInput, opts: C99CodegenOptions = {}) {
+  get emitOps(): C99EmitOps {
+    if (this.boundEmitOps === null) {
+      throw new C99CodegenError(
+        "EMIT_OPS_UNBOUND",
+        "C99CodegenCtx 未注入只读发射回调表 C99EmitOps（请经 generateC99Program 或显式传入 emitOps 构造）",
+      );
+    }
+    return this.boundEmitOps;
+  }
+
+  constructor(input: C99CodegenInput, opts: C99CodegenOptions = {}, emitOps?: C99EmitOps) {
     this.input = input;
     this.opts = opts;
+    this.boundEmitOps = emitOps ?? null;
     this.ptrBytes = input.targetPtrBytes ?? 8;
     this.headKey = input.files[0] !== undefined ? modKeyIn(input.files[0], "<main>") : "<main>";
     this.entryMode = opts.entryMode ?? { kind: "main" };
