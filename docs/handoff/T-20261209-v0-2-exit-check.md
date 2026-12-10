@@ -20,7 +20,7 @@
   - [`docs/tests/2026-12-09_m0_2_3_c99_l2_benchmarks.md`](../tests/2026-12-09_m0_2_3_c99_l2_benchmarks.md)（Linux 64 位 + Windows 64/32 位 L2 基准报告）
   - [`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md) §2–§7
 - **结构设计卡：** 不适用。
-- **落地的提案：** 核对并补齐 `P-12` 卷首状态行漏写“已验收”（[`runtime_library_architecture_proposal.md`](../design/specs/proposal/runtime_library_architecture_proposal.md#L4)；提案总表行已写“已验收”，正文头因列表格式未命中自动回写）；复核 `P-04` 与 `P-01 §4` 状态均已是“已验收”。
+- **落地的提案：** 核对并补齐 `P-12` 卷首状态行漏写“已验收”（[`runtime_library_architecture_proposal.md`](../design/archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md#L4)；提案总表行已写“已验收”，正文头因列表格式未命中自动回写）；复核 `P-04` 与 `P-01 §4` 状态均已是“已验收”。
 
 ---
 
@@ -69,7 +69,7 @@
    - **`## 需留意事项（告知）`**（汇总 `M0.2.3` 各单非阻塞告知项、Windows 本地 `regress.ts` 5 项脚本兼容备忘、`tickets.ts` 旧活跃票据清点）与 **`## 流程摩擦`**（汇总 `M0.2.3` 期间各批次 `plan.md` 与验收报告中的流程摩擦清单，交用户定夺）；
    - 明确结论（含两笔提交各自的 `已验收` / `退回返工` 结论，以及 `v0.2` 出口结论）。
 2. **汇总文档状态同步（仅在两笔代码提交均通过验收且所有技术硬门禁全绿时执行）**：
-   - [`runtime_library_architecture_proposal.md`](../design/specs/proposal/runtime_library_architecture_proposal.md#L4)（`P-12` 卷首状态行）补追加 `已验收`；
+   - [`runtime_library_architecture_proposal.md`](../design/archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md#L4)（`P-12` 卷首状态行）补追加 `已验收`；
    - [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 刷新落后于本次提交态实测的基线行（至少含 `E9`、`E16`、`E48`、`E49`、`E50`）；
    - [`MEMORY.md`](../../MEMORY.md) §1 刷新至 `M0.2.3` 与 `v0.2` 出口实测态，标明下阶段进入 `v0.3`（`Std-Found-2a` 起跑）；
    - [`ROADMAP.md`](../../ROADMAP.md)、[`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md)、[`docs/plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) 同步 `v0.2` 状态栏；[`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2 补记出口验收结论与报告链接；

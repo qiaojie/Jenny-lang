@@ -1,8 +1,8 @@
 # 运行期设计 · 03：全局分段 Arena 表、代际句柄表与运行期借用守卫运行时（Arena, Handle & Runtime Borrow）
 
 > **所属分卷**：`RT-Vol.3`（覆盖 `RT-06` 进程级全局分段 `ArenaTable` 与 `BumpArena`、`RT-07` 统一代际句柄表与 `rcheck` 借用表）
-> **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板；**2026-12-07 v2.2 留痕补充**：按用户拍板方案 A 在 §1.2 第 4 条明确零尺寸 Arena 单对象与非空零尺寸元素切片最小步进 `1B` 分配唯一地址及借用区间口径，对齐 [`P-01` §3.1](../proposal/target_abi_and_32_64_layout_proposal.md) 与 `jrt` `arena_rt.ts`）
-> **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；Arena 跨线程 `Send` 认领协议随 `v0.4` [`P-21 丙`](../proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 落地）
+> **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../../archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板；**2026-12-07 v2.2 留痕补充**：按用户拍板方案 A 在 §1.2 第 4 条明确零尺寸 Arena 单对象与非空零尺寸元素切片最小步进 `1B` 分配唯一地址及借用区间口径，对齐 [`P-01` §3.1](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与 `jrt` `arena_rt.ts`）
+> **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步 `libjenny_rt v1`；Arena 跨线程 `Send` 认领协议随 `v0.4` [`P-21 丙`](../../archive/v0.2-landed-proposals/arena_cross_thread_transfer_and_global_table_proposal.md) 落地）
 > **关联语言规范**：[`R11`](./../reference/11_arena_domain.md)、[`R12`](./../reference/12_handle_and_runtime_borrow.md)、[`R07`](./../reference/07_storage_classes.md) §5–§7、[`R15` §4](../reference/15_diagnostics_registry.md)
 
 ---
@@ -85,7 +85,7 @@ typedef struct JnArenaEntry {
    * **第二步（立即释放 vs 延迟释放）**：
      - 若 **`entry->borrow == 0`**：立即沿 `head->tail_chunk` 逐块调用 `__jn_free`（`ArenaStorable` 保证零元素析构），未退役表项归还载体 LIFO 空闲表；
      - 若 **`entry->borrow > 0`**：置 `entry->pending = 1; entry->pending_head = head;` **暂不释放底层块、暂不归还 freelist**（已存活的派生切片/`str` 继续安全读取有效内存）；当最后一个活跃借用退出使 `entry->borrow` 递减至 `0` 且见 `entry->pending == 1` 时，当场释放 `pending_head` 全部分块并归还表项！
-4. **零尺寸类型（ZST）身份与借用区间口径（`v2.2` 对齐 [`P-01` §3.1](../proposal/target_abi_and_32_64_layout_proposal.md) 与 `jrt`）**：
+4. **零尺寸类型（ZST）身份与借用区间口径（`v2.2` 对齐 [`P-01` §3.1](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与 `jrt`）**：
    * 单对象 `__jn_arena_alloc_obj(size == 0)` 与非空零尺寸元素切片 `__jn_arena_alloc_slice(count > 0, elem_size == 0)` 在块内按最小 `1B` 步进分配唯一地址，保证同域内两个零尺寸对象的 C15 身份判等 `z1 == z2` 为 `false`，且单对象/元素借用区间 `[obj, obj + max(sizeof(T), 1))` 与 `jrt`（`arena_rt.ts` 槽位身份）在默认轨 `ArenaError.Borrowed` 及 `@safe` 轨 `RUNTIME_BORROW_VIOLATION` 上完全零分叉（`__jn_arena_enter_borrow` 对 `OBJ_READ`/`OBJ_MUT` 传入的非零地址空区间 `[lo, lo)` 亦防御性归一化为 `[lo, lo + 1)`）；
    * 空切片（`count == 0`）与空串（`len == 0`）继续严格按 [`R11` §6.6](../reference/11_arena_domain.md) 不分配块内存、空区间 `[lo, lo)` 不冲突。
 

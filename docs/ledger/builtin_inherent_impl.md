@@ -1,7 +1,7 @@
 # 内建类型禁止外部固有 `impl` 现状评估与方案论证单（`BIxx`）
 
 > **定位：** 记录并论证“内建类型禁止外部包编写固有 `impl`（`E0513` / `E0105`）”对标准库（`library/std/`）接口形态、AI 首稿命中率及用户调用人体工学的影响面与候选解决方案（编号前缀 `BIxx`），由 [`tools/preflight.ts`](../../tools/preflight.ts) 第 7 项自动守卫。
-> **当前成熟度：** **已拍板（2026-12-02 用户随 [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3` 裁定选方案 C：9 个最高频零分配字符串/字符方法下沉 `library/builtin/` 免 `import` 即用 + 其余走 `std` 扩展 Trait + 保留同名模块自由函数双轨；随 `Builtin-Prep-2`/`3` 与 `std` Wave 1A 分步落地）**。
+> **当前成熟度：** **已拍板（2026-12-02 用户随 [`P-36` 附录 D](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3` 裁定选方案 C：9 个最高频零分配字符串/字符方法下沉 `library/builtin/` 免 `import` 即用 + 其余走 `std` 扩展 Trait + 保留同名模块自由函数双轨；随 `Builtin-Prep-2`/`3` 与 `std` Wave 1A 分步落地）**。
 
 ## 总览
 
@@ -159,7 +159,7 @@
 - 在 **方案 B（纯标准库扩展 Trait，保持 `builtin` 极简纯正）** 与 **方案 C（约 10 个最高频方法下沉 `builtin` 免导入 + 其余走方案 B）** 之间如何取舍？
 
 ### 5.2 决策点二：扩展 Trait 的导入粒度与视图溯源安全核验（若选 B 或 C）
-1. **导入可见性（探针 `P4` 已实测确认）**：在提案 [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.2 基线实测中已验证——现行编译器下，调用方仅写模块级 `import std.str`（无需花括号点名 `StrExt`）即可直接对 `str` 与 `String` 激活点号方法调用并通过 `jenny run`；评审确认维持该模块级导入可见性即可（配合编译器内建 `jenny query` 反查命令，进一步消除找模块负担）。
+1. **导入可见性（探针 `P4` 已实测确认）**：在提案 [`P-36`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §1.2 基线实测中已验证——现行编译器下，调用方仅写模块级 `import std.str`（无需花括号点名 `StrExt`）即可直接对 `str` 与 `String` 激活点号方法调用并通过 `jenny run`；评审确认维持该模块级导入可见性即可（配合编译器内建 `jenny query` 反查命令，进一步消除找模块负担）。
 2. **`FlowImpl` 视图溯源与默认方法细节（探针 `P4b` / `P5` 实测结论）**：
    - ✅ **悬垂拦截已实测健全（`P5`）**：对临时 `String` 调用扩展方法 `make_string().head2()` 返回 `str` 视图时，现行编译器已准确识别 `Place(self) → ret` 并静态拦截报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**；
    - ⚠️ **默认方法查找细节（`P4b`）**：实测发现当方法仅写在 `Trait` 默认体而未在 `impl StrExt for str` / `String` 块中显式写出时，`member_access.ts` 对 `BUILTIN_HOSTS` 会漏查未覆写默认方法误报 `E0339`（在 `impl` 块内写单行转发则 100% 正常）。若拍板采纳方案 B/C，实施时顺带补齐该处默认方法查找即可。
@@ -188,10 +188,10 @@
   3. 将拍板结论同步写入标准库设计规范（若触及 `builtin` 或语言规则，按 [`spec_change_sop.md`](../rules/spec_change_sop.md) 同批落地）。
 - **状态轨迹**：
   - 2026-12-01：待裁定（完成代码现状核实、影响面分级与 A/B/C/D 四方案对比立项，待评审论证后拍板）
-  - → 2026-12-01：已在标准库提案 [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.2 完成探针 `P4`/`P4b`/`P5` 基线实测（确认 `Place(self) → ret` `E0207` 拦截健全，并定位 `BUILTIN_HOSTS` 默认方法查找小缺口），并入 `P-36` §8 `Q3` 等待独立评审与定案
-  - → 2026-12-02：完成独立红队多模块实测评审（[`P-36` 附录 A](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-a独立红队评审报告2026-12-02)）：补测发现 `[]T` / `[N]T` 扩展 Trait 分派尚未打通、管道右侧须用成员导入裸名（已登记 [`D341`](./compiler.md#d341) 并修正上文 §2/§4/§5 表述），随 `P-36 v2` 呈请拍板
-  - → 2026-12-02：`v2` 独立定点复核通过（[`P-36` 附录 C](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-c独立红队-v2-定点复核结论2026-12-02)），待用户拍板 `P36-Q3`
-  - → 2026-12-02：**用户拍板选定方案 C**（[`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：字符串 5 项 `trim`/`starts_with`/`ends_with`/`contains`/`find` + `char` 4 项 `is_ascii*` 下沉 `builtin` 随 `Builtin-Prep-2` 落地；其余方法走 `std` 扩展 Trait + 模块自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`；待随上述切片与 Wave 1A 落地后关闭）
+  - → 2026-12-01：已在标准库提案 [`P-36`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §1.2 完成探针 `P4`/`P4b`/`P5` 基线实测（确认 `Place(self) → ret` `E0207` 拦截健全，并定位 `BUILTIN_HOSTS` 默认方法查找小缺口），并入 `P-36` §8 `Q3` 等待独立评审与定案
+  - → 2026-12-02：完成独立红队多模块实测评审（[`P-36` 附录 A](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md#附录-a独立红队评审报告2026-12-02)）：补测发现 `[]T` / `[N]T` 扩展 Trait 分派尚未打通、管道右侧须用成员导入裸名（已登记 [`D341`](./compiler.md#d341) 并修正上文 §2/§4/§5 表述），随 `P-36 v2` 呈请拍板
+  - → 2026-12-02：`v2` 独立定点复核通过（[`P-36` 附录 C](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md#附录-c独立红队-v2-定点复核结论2026-12-02)），待用户拍板 `P36-Q3`
+  - → 2026-12-02：**用户拍板选定方案 C**（[`P-36` 附录 D](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：字符串 5 项 `trim`/`starts_with`/`ends_with`/`contains`/`find` + `char` 4 项 `is_ascii*` 下沉 `builtin` 随 `Builtin-Prep-2` 落地；其余方法走 `std` 扩展 Trait + 模块自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`；待随上述切片与 Wave 1A 落地后关闭）
   - → 2026-12-03：第一层 9 项高频方法（`String`/`str`/`literal` `trim`/`starts_with`/`ends_with`/`contains`/`find` + `char` `is_ascii`/`is_ascii_digit`/`is_ascii_alphabetic`/`is_ascii_whitespace`，含 `0x0B` 双口径）已随 `T-20261202-builtin-prep-2`（`Builtin-Prep-2`）落地至 `library/builtin/`、`core/01_types.md`、`surface/03_stdlib_surface.md` 与 `jrt.ts`（🔎 自检通过，待独立验收）；`BI1` 整体留待 `Builtin-Prep-3`（`BG1`/`D341`）与 Wave 1A 落地后关闭
   - → 2026-12-03：第一层 9 项高频方法**已验收（根本，报告 2026-12-03_builtin_prep_2_acceptance.md）**（`claude-acceptance`；`trim` 含 `0x0B` 与 `char.is_ascii_whitespace` 不含 `0x0B` 双口径、`find` 字节偏移闭环经留出探针 `R01` 复核）；`BI1` 整体仍开放，留待 `Builtin-Prep-3`（`BG1`/`D341`）与 Wave 1A
   - → 2026-12-03：第一层序列收尾（`BG1`：`Vec`/`[]T`/`[N]T.swap` 与 `Vec`/`[N]T.as_mut_slice`）及第二层基础设施（`D341`：`[]T`/`[N]T` 扩展 Trait 分派、`BUILTIN_HOSTS` 默认方法 `P4b`、模块限定函数值 `mod.fn`）已随 `T-20261202-builtin-prep-3`（`Builtin-Prep-3`）落地（🔎 自检通过，待独立验收）；`BI1` 整体保持开放，留待 `std` Wave 1A 落地 `StrExt`/`SliceExt`/`CharExt` 后关闭

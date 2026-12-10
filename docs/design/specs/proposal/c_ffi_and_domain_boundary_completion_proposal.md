@@ -8,7 +8,7 @@
 - **建议实施阶段**：**`v0.3` 入口 `M0.3.1`（`FFI-1`～`FFI-4`，原 v1 阶段 4 `S4.1`–`S4.2` 前移；接 `M0.2.3` C99 v1 准出后、`std` Wave 1B 开工前集中落地，见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)）**
 - **关联规范与提案**：
   - 正式参考：[`R02` §6/§8](../reference/02_type_system.md)、[`R03` §1/§4](../reference/03_traits_and_generics.md)、[`R04` §5/§6](../reference/04_errors_and_effects.md)、[`R05` §3/§4](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R06` §3/§4/§6](../reference/06_memory_model_and_axioms.md)、[`R07` §10](../reference/07_storage_classes.md)、[`R08` §2/§3](../reference/08_ownership_and_borrowing.md)、[`R09` §3/§4](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
-  - 候选卷、运行期与协同提案：[`C01`](../candidate/01_concurrency_and_fiber.md)、[`C02`](../candidate/02_domain_boundary_and_ffi.md)、[`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md)、[`P-01`](./target_abi_and_32_64_layout_proposal.md)、[`P-18`](./enum_backing_type_and_discriminants_proposal.md)、[`P-38`](./explicit_mut_slice_proposal.md)、[`P-39`](./container_extensibility_and_inline_buf_proposal.md)
+  - 候选卷、运行期与协同提案：[`C01`](../candidate/01_concurrency_and_fiber.md)、[`C02`](../candidate/02_domain_boundary_and_ffi.md)、[`RT-Vol.7`](../runtime/07_ffi_firewall_and_os_pal_rt.md)、[`P-01`](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md)、[`P-18`](./enum_backing_type_and_discriminants_proposal.md)、[`P-38`](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-39`](./container_extensibility_and_inline_buf_proposal.md)
 - **拍板前**：不修改任何现行规范卷、`library/builtin/*.jni` 真值源、编译器或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
 ---

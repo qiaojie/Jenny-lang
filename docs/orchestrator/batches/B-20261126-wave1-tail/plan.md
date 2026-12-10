@@ -120,7 +120,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)、[T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
-- 提案：[P-29](../../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)（§5 正反例表、§6 触点清单、§7 实施拆分、附录 E 拍板结论）
+- 提案：[P-29](../../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)（§5 正反例表、§6 触点清单、§7 实施拆分、附录 E 拍板结论）
 - 交接单（第 3 单）：[T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)；起草实测：[探针与结果表](../../../tests/2026-11-26_g41_drafting_probes/README.md)
 - 台账：[`G-41`](../../../ledger/spec_gap_ledger.md)、[`D288`](../../../ledger/compiler.md#d288)、[`D295`](../../../ledger/compiler.md#d295)、[`D287`](../../../ledger/compiler.md#d287)、[`D164`](../../../ledger/compiler.md#d164)、[`D153`](../../../ledger/compiler.md#d153)、[`D165`](../../../ledger/compiler.md#d165)、[`D167`](../../../ledger/compiler.md#d167)、[`D276`](../../../ledger/compiler.md#d276)、[`D147`](../../../ledger/compiler.md#d147)
 

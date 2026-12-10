@@ -248,7 +248,7 @@ impl World {
 #### 方案 B：基于 `gc Node` + `gc(weak) Node`（适合纯内存共享图，配合 `gc_policy = "rc_only"`）
 
 - **结构**：父节点持有 `children: Vec<gc Node>`，子节点持有 `parent: gc(weak) Node`（经 `node.weak()` 派生，内建 `null`）；
-- **优势**：读取字段时无需显式写 `.get()?` 解包 `borrow` guard（编译器自动织入 `KA`/`KB` 隐式守卫）；因为父强子弱不构成强引用环，在 `Tapestry.toml` `[build]` 中配置 `gc_policy = "rc_only"`（[`P-04`](../specs/proposal/gc_acyclic_compile_option_proposal.md)）即可获得**纯引用计数即时回收、发布版零后备追踪器**的运行表现。
+- **优势**：读取字段时无需显式写 `.get()?` 解包 `borrow` guard（编译器自动织入 `KA`/`KB` 隐式守卫）；因为父强子弱不构成强引用环，在 `Tapestry.toml` `[build]` 中配置 `gc_policy = "rc_only"`（[`P-04`](../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)）即可获得**纯引用计数即时回收、发布版零后备追踪器**的运行表现。
 
 ---
 
@@ -319,7 +319,7 @@ Jenny 内建了 `SlotBuf<T: NonView>`（[`surface/03 §3`](../specs/reference/05
    - 现行规范中 `BumpArena`、`handle`、`gc` 均为 `DomainBound`（`!Send`）；且若需要将图放进 **`shared Graph` 让所有 OS 线程同时无锁并发读取**：
    - 用 `Vec<Node>` 集中连续存储节点，节点间的边用 `u32` 或 `isize` 下标表示（`-1` 或 `u32.MAX` 表示空）；
    - 整个 `IndexGraph` 同时满足 **`Send + Sync`**，在 `v0.4` 可直接通过 `new shared own graph` 全线程零锁共享！
-2. **范式 B（阶段 3 提案 [`P-21 丙`](../specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 拟支持：单线程独占移交 `Send`）：`BumpArena` + 无品牌 `arena Node` 对象树宿主**
+2. **范式 B（阶段 3 提案 [`P-21 丙`](../archive/v0.2-landed-proposals/arena_cross_thread_transfer_and_global_table_proposal.md) 拟支持：单线程独占移交 `Send`）：`BumpArena` + 无品牌 `arena Node` 对象树宿主**
    - 当目标是“后台线程在 `BumpArena` 中构建节点树（持无品牌 `arena Node`），完成后**通过 `own` 整包移交给主线程或下一阶段线程独占使用**”时：
    - 提案 `P-21` 通过进程级全局 `ArenaTable` 与 `owner_domain` 归属迁移，支持将静态字段路径上的 `BumpArena` 与无品牌 `arena Node` 引用一起通过 `own` 跨线程发送（发送端校验零活跃借用，接收端切换 `owner_domain`），无需修改节点内的胖指针。
 

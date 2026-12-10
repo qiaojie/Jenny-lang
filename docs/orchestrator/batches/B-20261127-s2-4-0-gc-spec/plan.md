@@ -65,7 +65,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
-- 依据：[GC 现状与开工前排雷](../../../plan/archive/2026-11-26_wave2_gc_readiness.md)（§6、§9.2）、[P-04](../../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 附录 C
+- 依据：[GC 现状与开工前排雷](../../../plan/archive/2026-11-26_wave2_gc_readiness.md)（§6、§9.2）、[P-04](../../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md) 附录 C
 - 台账：[`G-42`](../../../ledger/spec_gap_ledger.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

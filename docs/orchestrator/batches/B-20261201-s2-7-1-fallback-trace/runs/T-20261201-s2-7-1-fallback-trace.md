@@ -43,7 +43,7 @@
 - 新登记台账 D333（开放，点名交 S2.7-2 第 0 步第 2 条评估）：首次可恢复故障抛出后外层 rt.exit/tend 栈展开期间局部析构再发可恢复故障尚无单元级升格 FAULT_DURING_TEARDOWN。
 - 新登记台账 D334（开放，基线既有）：实施期新种子 fuzz（seed=538787000，已登记至批次 fuzz_seeds.json，全局表未动）默认与 stress 两档均健全性缺陷 0/0，仅在检查器已拒变异体 E0345-P105.jn（形参模态→mut）上报 1 条 GC_AUDIT_DANGLING_ROOT，已在 origin/develop（f965b620）导出副本逐字 1:1 复现，非本单引入。
 - 顺手连带修复（实施 SOP §4.3，核对补充 2）：compiler/src/jenny.ts:424 改用唯一入口 resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy 同步透传至 load(...) 与 goldenHeader.gc_policy，并补 E20 #149 断言。
-- P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
+- P-12 待评审提案草案 docs/design/archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
 - jrt 故障出口不回收 rt.temps（probes/p6.jn 与 probes/p7.jn 表现与 origin/develop 基线一致），已按实测更正任务日志 FC-S271-2 表述，与 D333 同属故障拆除片区并交 S2.7-2 第 0 步一并评估，本轮未另登记新台账。
 - 返工补齐 FC-S271-2 四刀撤回验证（M-FC2-1～M-FC2-4）与 vec/slotbuf 故障路径基线等价锁后，E18 增至 131 passed，patch_census 7 列增量仍为 0。
 - 本轮没有新登记台账；实施期登记的 D332（待裁定）、D333、D334（开放）仍开放，不是本单的关闭对象。

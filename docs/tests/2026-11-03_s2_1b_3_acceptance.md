@@ -945,7 +945,7 @@ fn c() -> i64 { val a: [2]i64 = [1000, 2]; for x: u8 in a { val y: u8 = x } retu
 
 **已裁定（2026-11-03）：按建议收窄**，记入 P-22 §4 第 12 项。
 
-**补充（同日）：** 用户要求 `enumerate` 和 `iter` 在 `builtin` 中显式声明，Q2、Q3、Q4 并入 [P-23](../design/specs/proposal/builtin_iteration_declaration_proposal.md)。Q4 的建议有更正：之前建议确认“`String` 须先 `.as_str()`”，后来查到蓝图 `string.jni` 早已写 `iter_elem = "char"`，而 `literal <: String <: str`，这条例外本身不一致，现建议撤销。
+**补充（同日）：** 用户要求 `enumerate` 和 `iter` 在 `builtin` 中显式声明，Q2、Q3、Q4 并入 [P-23](../design/archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md)。Q4 的建议有更正：之前建议确认“`String` 须先 `.as_str()`”，后来查到蓝图 `string.jni` 早已写 `iter_elem = "char"`，而 `literal <: String <: str`，这条例外本身不一致，现建议撤销。
 
 ### 10.7 处置建议
 

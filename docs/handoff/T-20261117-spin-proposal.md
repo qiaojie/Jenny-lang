@@ -19,7 +19,7 @@
 | surface/02 第 69 行 | “代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`” |
 | [P-07](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §2.1、§2.2 | `@spin if` 封闭谓词集、`@spin fn` / `@spin expr` 纯确定性编译期求值的初步设计，状态“留到阶段 3 之后”，要先解决与 P-17 编译期常量求值的关系；§2.3（裁撤 `@spin dsl`、`@apply`）已合入 |
 | [P-16](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) | `typeinfo<T>()` / `@spin for` / `@meta`，**已退回**：`@spin for` 在无约束 `T` 上展开字段，与 next/01 §3.3 定义处检查和字典传递冲突 |
-| [P-29](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) §4.5 | `...T` 参数包“后期开放给 `@spin`”，只预留接口 |
+| [P-29](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) §4.5 | `...T` 参数包“后期开放给 `@spin`”，只预留接口 |
 | 编译器（台账 [`D166`](../tests/2026-11-06_r15_deferred_issues.md)） | 只能解析；无门禁（不报 `E0109`）；检查器把 `@spin if` 当运行期分支（`E0348`），`@spin fn` 名字不进作用域（`E0347`）；`jrt` 记不支持。门禁与悬空引用由 `D166` 另行处理，**不在本单** |
 | v2.0 归档 `docs/design/archive/v2.0/specs/06_spin_metaprogramming.md` 与推演 `archive/v2.0/tests/06_09_11_spin_and_contracts_dry_run.md` | 历史设计。**只读、不是现行规范**（`AGENTS.md` 铁律 11），只能作参考，不能当依据引用 |
 

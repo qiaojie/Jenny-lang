@@ -2,7 +2,7 @@
 
 - **Agent：** agy-design
 - **状态：** ✅ 已完成（架构设计 `v1` 待评审论证）
-- **来源：** 用户对话直接指派（统一收敛 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md) 与 [`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)）
+- **来源：** 用户对话直接指派（统一收敛 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §5、[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md) 与 [`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)）
 - **分支和起点：** `develop`，`355adc6e`（先行解决 `ef362225` 变基中 `MEMORY.md` 与 `todo.md` 冲突并完成 autostash 恢复）
 
 ## 做了什么
@@ -26,7 +26,7 @@
 ## 没做 / 交接
 
 - 按“定案前不改现行规范与编译器”原则，未修改任何 `compiler/` 源码或现行规范卷。
-- 下一步待对 [`compiler_query_and_audit_design.md`](../../design/tools/compiler_query_and_audit_design.md) §7 `Q1`～`Q7`（及关联提案 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)）进行评审与拍板后，优先拆出 Phase A（Tier 0 倒排索引 + `contract` 视角）实施单。
+- 下一步待对 [`compiler_query_and_audit_design.md`](../../design/tools/compiler_query_and_audit_design.md) §7 `Q1`～`Q7`（及关联提案 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)）进行评审与拍板后，优先拆出 Phase A（Tier 0 倒排索引 + `contract` 视角）实施单。
 
 ## 需留意事项（告知）
 

@@ -20,7 +20,7 @@
 | :-- | :-- | :-- |
 | [next/03 GC 与托管堆](../../design/specs/reference/13_gc_and_managed_heap.md) | **候选**卷；回收策略 2026-10-26 已裁定（语义 D、首版 D-a，附录 C）；根枚举 R1～R7、终结规则 §11、域结束 §12、访问独占 §8.6 均已成文；升现行前须完成全量纸面推演（Wave 3 `S2.8`） | S2.4～S2.7 的主依据 |
 | [core/05 托管堆卡片](../../design/specs/reference/07_storage_classes.md) | 第 6、7 行定义 `KA`（保活）/ `KB`（访问登记）；第 16 行“未决”仍列 M-K3-06（窄化）为候选、D-a 待实测、本类别处于 G1 / G4 预警区 | S2.5 的语义依据 |
-| [P-04 `rc_only` 编译选项](../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) `v4` | 2026-11-23 拍板（附录 C：Q1～Q7 按推荐，Q8 跨界环所有档位都警告）；**正文未按 Q8 改写，规范卷未落卷**；落地分三步：S2.4、S2.7、`M0.2.3` | S2.4 第 1 步、S2.7 第 2 步 |
+| [P-04 `rc_only` 编译选项](../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md) `v4` | 2026-11-23 拍板（附录 C：Q1～Q7 按推荐，Q8 跨界环所有档位都警告）；**正文未按 Q8 改写，规范卷未落卷**；落地分三步：S2.4、S2.7、`M0.2.3` | S2.4 第 1 步、S2.7 第 2 步 |
 | [runtime/04 双模式 GC 引擎](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md) | 草案 v1（2026-10-30），口径落后（§3.3 第 1 条） | S2.6 `jrt` 审计模式、C99 原型的参照 |
 | [实施计划](../next_full_implementation_plan.md) S2.4～S2.7 四行 | 切片范围、护栏 G1（`jrt` 审计独立真值）、G2（v0.2 不做 GC 静态消除）有效；措辞多处落后（§3.3 第 2 条） | 交接单起草依据 |
 | [存储域成熟化计划](./vnext_domain_maturation_plan.md) §8 | “2a gc”一行仍写“回收策略候选 A–E 待裁定” | 只是记录滞后 |
@@ -116,7 +116,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 | **2** | **W2-2：`KA` 零计数与静态消除延后** | 严格对齐实施计划护栏 G2：v0.2 一律执行 `KA` retain/release 与 `KB` 访问登记（不做 `E-2` / `E-3` 静态消除，随静态消除推后至 v0.3）；在 [next/03 §2.2](../../design/specs/reference/13_gc_and_managed_heap.md) 第 3 条加注说明 `REFCOUNT_OVERFLOW` 边界差 1 次 `rc++` 的可观察差异。 |
 | **3** | **W2-3：M-K3-06 可空窄化确认** | 确认经 `gc` 路径的可空窄化登记 `KB` 为已定规则，删除 [core/05 §7](../../design/specs/reference/07_storage_classes.md) 第 16 行的“候选”字样。 |
 | **4** | **W2-4：影子帧两条待定回填** | 放进 `S2.4-0` 一次收口：① [next/03](../../design/specs/reference/13_gc_and_managed_heap.md) 附录 B 第 5 条（死槽置 `NULL` 边界）定 L0 语义下界为“`Moved` 死槽与离开词法生命期的槽位不晚于其后首个分配安全点置 `NULL`”；② 附录 B 第 6 条（借用形参免登记影子槽）写明属可选优化，v0.2（`S2.6` 首版）一律进本帧影子槽、不做豁免，消除 `jrt` 独立审计判漏根 / 悬根的歧义。 |
-| **5** | **立 `S2.4-0` 规范前置单 + 同步滞后文本** | 在 `S2.4` 前单立纯规范与真值源前置单 **`S2.4-0`**（只改规范与真值源、不放开 `E0109` 门禁，四个 `*-check` 零漂移）。`W2-6`（[P-04](../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 落卷）、`W2-8`～`W2-11` 与 §3.4（附录 B 页首注明实测档条目 v0.2 不依赖）一并随 `S2.4-0` 处理；其中 **`W2-8` [runtime/04](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 同步修订**，除统一 `tracing → cyclic`、`strong_rc → rc`、`W_RT_GC_CYCLE → GC_CYCLE_LEAK_DETECTED` 外，一并修正其 §1 / §2 将 `KA` 与 `KB` 职责写反的错误（统一对齐 [core/05 §7](../../design/specs/reference/07_storage_classes.md) 的“`KA` 保活、`KB` 访问登记”）。 |
+| **5** | **立 `S2.4-0` 规范前置单 + 同步滞后文本** | 在 `S2.4` 前单立纯规范与真值源前置单 **`S2.4-0`**（只改规范与真值源、不放开 `E0109` 门禁，四个 `*-check` 零漂移）。`W2-6`（[P-04](../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md) 落卷）、`W2-8`～`W2-11` 与 §3.4（附录 B 页首注明实测档条目 v0.2 不依赖）一并随 `S2.4-0` 处理；其中 **`W2-8` [runtime/04](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 同步修订**，除统一 `tracing → cyclic`、`strong_rc → rc`、`W_RT_GC_CYCLE → GC_CYCLE_LEAK_DETECTED` 外，一并修正其 §1 / §2 将 `KA` 与 `KB` 职责写反的错误（统一对齐 [core/05 §7](../../design/specs/reference/07_storage_classes.md) 的“`KA` 保活、`KB` 访问登记”）。 |
 
 ---
 
@@ -130,7 +130,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 
 - **冲突现场**：
   1. [next/03 §2.2](../../design/specs/reference/13_gc_and_managed_heap.md) 与 §8.3 将 `gc T` 定义为**可变共享引用**，且 [next/00 §1.7](../../design/specs/reference/02_type_system.md) 禁止书写 `gc(mut) T`（报 `E0105`）。
-  2. 规范与提案中的核心正例均直接经 **`val` 绑定**或**默认只读形参**修改 `gc` 对象内容：例如 [35 号](../../design/specs/tests/35_k0_axiom_examples.md) `A16-P1`（`val root = new gc DomNode ...; root.children.push(own child)`）以及 [P-04 §3.3.3](../../design/specs/proposal/gc_acyclic_compile_option_proposal.md)（只读形参 `c: gc Controller` 写 `c.on_event = ...`、`val n: gc Node` 写 `n.owned = ...`）。
+  2. 规范与提案中的核心正例均直接经 **`val` 绑定**或**默认只读形参**修改 `gc` 对象内容：例如 [35 号](../../design/specs/tests/35_k0_axiom_examples.md) `A16-P1`（`val root = new gc DomNode ...; root.children.push(own child)`）以及 [P-04 §3.3.3](../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)（只读形参 `c: gc Controller` 写 `c.on_event = ...`、`val n: gc Node` 写 `n.owned = ...`）。
   3. 但 [core/02 §2.5](../../design/specs/reference/08_ownership_and_borrowing.md) 第 3 条（`P-28 Q2` / `D99`）与 §3.5 位置表只规定了 `heap T` 要求根绑定为 `var` / `mut` / `own`（否则报 `E0106`），未列 `gc T` 行；更直接的碰撞在刚随 `D245 Q5` 更新的 [core/02 §3.1](../../design/specs/reference/08_ownership_and_borrowing.md) 第 9 条：前文写 `@tls static` 字段赋值与调 `mut self` 报 `E0106`，末句却写“可变全局状态只经**内部可变的** `shared(mode) T`、**`gc` 对象**或 `FiberLocal` / `ThreadLocal` 槽表达”。
 - **讨论选项（对应 `Q1`）**：
   - **方案 A（推荐：跨越 `gc` 共享边即获内部可变权限，由运行期 `KB` 把关）**：`val g: gc T`、默认只读形参 `g: gc T`、`@tls static G: gc T` 及只读容器元素持有的 `gc T`，均允许修改所指托管对象的字段（`g.f = v`）、调用 `mut self` 方法（`g.mut_m()`）与可变解引用（`bar(mut *g)`），动态别名冲突由 `KB` 检出 `RUNTIME_BORROW_VIOLATION`；`var g` / `mut g: gc T` 只约束重指向指针槽位自身（`g = other_gc`）。`S2.4-0` 同步回填 `core/02` §2.5、§3.1 第 9 条（明确 `@tls static` 的 `E0106` 仅拦静态绑定自身及其全所有权子路径，穿过 `gc` 共享边后按 `gc` 规则放行）与 §3.5 位置表。
@@ -237,7 +237,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 ### 9.1 最后两项补充核查（`agy-design`，2026-11-27）
 
 1. **`W2-18`（对应 `Q10`）：`new gc fn[...]` 捕获写法与 `new heap fn` 对齐**
-   - **冲突现场**：现行编译器（[check.ts](../../../compiler/src/verify/decl_check/check.ts) `E0205`）对 `new heap fn` 强制要求捕获项只许写 `[own x]` 或 `[copy x]`（裸写 `[s]` 即使 `s: String` 也按栈借用捕获报 `E0205`）；而 [next/00 §6.3](../../design/specs/reference/01_declarations_expressions_and_control_flow.md) 写了 `new gc fn[copy k, h]`、[next/01 §4.3](../../design/specs/reference/03_traits_and_generics.md) 写了“只收零捕获、`copy`、`gc` 引用捕获”、[P-04 §3.3.3](../../design/specs/proposal/gc_acyclic_compile_option_proposal.md) 示例写了裸 `new gc fn[c]()`，且漏列 `[own v]`。
+   - **冲突现场**：现行编译器（[check.ts](../../../compiler/src/verify/decl_check/check.ts) `E0205`）对 `new heap fn` 强制要求捕获项只许写 `[own x]` 或 `[copy x]`（裸写 `[s]` 即使 `s: String` 也按栈借用捕获报 `E0205`）；而 [next/00 §6.3](../../design/specs/reference/01_declarations_expressions_and_control_flow.md) 写了 `new gc fn[copy k, h]`、[next/01 §4.3](../../design/specs/reference/03_traits_and_generics.md) 写了“只收零捕获、`copy`、`gc` 引用捕获”、[P-04 §3.3.3](../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md) 示例写了裸 `new gc fn[c]()`，且漏列 `[own v]`。
    - **另核实**：`next/00 §6.3` 第 447 行已明文规定“`gc fn(A) -> B` 保持托管类型传递，禁止脱壳擦除为栈接口”，直接印证 `Q3` 方案 A。
 2. **`W2-19`（对应 `Q11`）：`new <非 heap 头> own p`（`p: heap T`）旧“隐式消费式解壳”与 `P-28` / `P-33` 对齐**
    - **冲突现场**：[core/02 §2.2.1](../../design/specs/reference/08_ownership_and_borrowing.md) 第 3 条（写于 `P-28` `*p` 诞生前）规定 `new gc own p` / `new handle own p`（`p: heap T`）隐式剥离一层 `heap`；而现行编译器（[synth.ts](../../../compiler/src/verify/decl_check/synth.ts)、[check.ts](../../../compiler/src/verify/decl_check/check.ts)）在 `S2.2`（Handle）与 `S2.3`（Arena）中均未做隐式剥壳，直接由 `P-33` 报 `E0515`（`heap T` 不满足 `Boxable`），显式跨壳移入统一写 `new <域头> own *p`。

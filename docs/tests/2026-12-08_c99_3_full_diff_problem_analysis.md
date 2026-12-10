@@ -74,7 +74,7 @@
 #### `P0-4`：泛型函数值 thunk 与间接调用 ABI 失配导致野指针解引用 `SIGSEGV`
 - **失败用例（1）**：[`E0345-P69.jn`](../../compiler/tests/spec_corpus/E0345/E0345-P69.jn)（`jrt=pass(5)` vs `c99=fail() [exit=128]`）
 - **代码级根因（已检视生成 `mod_main.c` 实锤）**：
-  - 依 [`P-01 v2.2` §4.1](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md)，`fn gid<T: Copy>(a: T) -> T` 的裸泛型只读形参 `a` 按规范降级为 `const int64_t*`（`by_const_ptr`），**该规则本身完全正确且由 `E49` 锁定，严禁修改 `lowerFnSignature`**（纠偏 v1.0 质疑，见附录 A.2 #2）。
+  - 依 [`P-01 v2.2` §4.1](../design/archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md)，`fn gid<T: Copy>(a: T) -> T` 的裸泛型只读形参 `a` 按规范降级为 `const int64_t*`（`by_const_ptr`），**该规则本身完全正确且由 `E49` 锁定，严禁修改 `lowerFnSignature`**（纠偏 v1.0 质疑，见附录 A.2 #2）。
   - 真正缺陷在于 `ensureFreeFnClosureThunk`（`emit_expr.ts:897-914`）直接照搬了 `mono` 的 `const int64_t*` 签名作为 thunk 外壳，而闭包体（L3033-3041）与间接调用点 `g(5)`（L3647-3651）均遵循擦除后的 `TypeFn` ABI（标量按值传 `5LL`），导致运行期解引用地址 `0x5` 触发 `SIGSEGV`。
 - **定稿修法**：抽取单一 `lowerFnTypeAbi(expectedFnTy)` 供闭包体、间接调用点与 `ensureFreeFnClosureThunk(ctx, mono, expectedFnTy)` 共用；thunk 外壳严格按 `expectedFnTy` 生成，内部完成 `outerParamAbi.passKind ↔ monoParamAbi.passKind` 的值/指针桥接（同步覆盖 `i64` 标量与 `String`/`heap`/`gc` 泛型实参）。
 

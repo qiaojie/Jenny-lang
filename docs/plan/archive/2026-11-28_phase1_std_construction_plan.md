@@ -3,7 +3,7 @@
 > **状态**：📦 **已归档 / 被取代（2026-12-11：Phase 1.0/1.1 前置清障与 `Orch-Std-4` Pilot 均已验收完成；原 Wave 1A 自动 `DESIGNING` 冲量方案已被 [`2026-12-08_std_foundation_remediation_plan.md`](../2026-12-08_std_foundation_remediation_plan.md) 正式接管取代，正式版质量红线已升格为 [`std_production_bar.md`](../../rules/std_production_bar.md)）** *(原修订态：`v4`，2026-12-01)*
 > **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 定稿 `v3`；2026-12-01 修订 `v4`
 > **历史任务单**：[`T-20261128-ai-std-orch-plans`](../../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../../handoff/T-20261129-orch-std-plan-v3.md)
-> **上位总纲与架构依据**：[`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md) §3.1、[`P-36`（四层架构与 Rust/C++ 映射总则）](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`2026-12-01_std_modules_and_interfaces_plan.md`](../2026-12-01_std_modules_and_interfaces_plan.md)
+> **上位总纲与架构依据**：[`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md) §3.1、[`P-36`（四层架构与 Rust/C++ 映射总则）](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`2026-12-01_std_modules_and_interfaces_plan.md`](../2026-12-01_std_modules_and_interfaces_plan.md)
 > **前置清障台账**：[`builtin_gaps.md`](../../ledger/builtin_gaps.md)（`BG1`～`BG7`）、[`builtin_inherent_impl.md`](../../ledger/builtin_inherent_impl.md)（`BI1`）、[`compiler.md`](../../ledger/compiler.md)（`D133`、`D170`）
 > **工具支撑**：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`compiler_query_and_audit_design.md`](../../design/tools/compiler_query_and_audit_design.md)
 > **遵循纪律**：[`library/std/CHECKLIST.md`](../../../library/std/CHECKLIST.md)、[`project_discipline.md`](../../rules/project_discipline.md) 第 2 条、[`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md) §3.2
@@ -14,7 +14,7 @@
 
 在暂不启动模型权重微调的第一阶段，我们以打造生产级标准库 `library/std/` 为实战主战场，依托已建成的三角色异构编排器 `std_factory`（**强模型设计 `.jni` $\rightarrow$ 廉价快速模型盲写 `.jn` $\rightarrow$ 强模型对抗验收**），一次性达成三项目标：
 
-1. **交付高质量、Rust/C++ 平滑对标的 `library/std` 基础底座**：严格遵守 [`project_discipline.md`](../../rules/project_discipline.md) 四阶分形闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> Verify`）与 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 六条机械映射总则（1:1 命名直通、全线有符号 `isize`、参数三态最小化、零 `'a` 子视图返回、双轨单元素访问、精确错误分域），一次性把接口做稳做正交；
+1. **交付高质量、Rust/C++ 平滑对标的 `library/std` 基础底座**：严格遵守 [`project_discipline.md`](../../rules/project_discipline.md) 四阶分形闭环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> Verify`）与 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 六条机械映射总则（1:1 命名直通、全线有符号 `isize`、参数三态最小化、零 `'a` 子视图返回、双轨单元素访问、精确错误分域），一次性把接口做稳做正交；
 2. **高灵敏度压测语言、诊断与 Skill**：让廉价快速大模型在完全隔离、看不到 `jenny_test` 的沙箱内实战写遍值域、`heap`、`SlotBuf`、`handle(own)`/`borrow`、泛型 Trait 约束与多层错误处理，把隐藏的编译器 bug、含糊的 `fixRecipe`、Skill 盲点与反直觉语法全部逼出来；
 3. **零人工标注积累黄金训练语料**：每合入一个 `std` 子单元，通过 `export-corpus` 自动沉淀高契约密度 `<.jni, .jn>` SFT 样本、真实的“编译报错 $\rightarrow$ 修复通过”自愈轨迹、DPO 正负偏好对以及 `JrtProfiler` 抽象机计数轨迹。
 
@@ -26,7 +26,7 @@
 
 1. **编排生产线（轨 A）已就绪**：`Orch-Std-1`、`Orch-Std-2a`、`Orch-Std-2b`、`Orch-Std-3` 四切片已全部通过独立验收合入 `develop`（`std_factory` 状态机、原位连围栏脱敏、黑盒续聊、可插拔 `std_test_cmd` 门禁钩子与幂等 `export-corpus` 均已跑通）；
 2. **Phase 1.0 编译器清障已全清**：先导盲测暴露的 `D290`/`D320`、`D321`～`D323` 及全闭包检查 `D324` 全部合入 `develop`；
-3. **顶层模块架构与内建缺口已摸底立账**：[`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 确立了四层 16 模块无环拓扑与两级扁平门面；实测探针照出 [`library/builtin/`](../../../library/builtin) 尚存 `BG1`～`BG7` 共 7 项底座原语缺口、内置类型点调用机制 `BI1` 待裁定，以及编译器 `D170`（`jrt` UTF-8 字节长不一致）与 `D133`（自定义 `drop` 效果推导）两项前置缺口；
+3. **顶层模块架构与内建缺口已摸底立账**：[`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 确立了四层 16 模块无环拓扑与两级扁平门面；实测探针照出 [`library/builtin/`](../../../library/builtin) 尚存 `BG1`～`BG7` 共 7 项底座原语缺口、内置类型点调用机制 `BI1` 待裁定，以及编译器 `D170`（`jrt` UTF-8 字节长不一致）与 `D133`（自定义 `drop` 效果推导）两项前置缺口；
 4. **`library/std/` 存量状态**：现仅有 Stage 1 最小桩（`mem` 三原语已完备，`math` 仅 4 个 `i64` 函数，`io`/`fs`/`net`/`env`/`process` 为服务 `E0204` 门禁的宿主契约桩）；全量模块拆分与接口签名已在 [`2026-12-01_std_modules_and_interfaces_plan.md`](../2026-12-01_std_modules_and_interfaces_plan.md) 规划完毕。
 
 ### 2.2 为什么要调整为“先完成 Phase 1.1 清障与接口定案，再开跑 `std` 量产”？
@@ -98,7 +98,7 @@ flowchart LR
 遵循 [`AGENTS.md`](../../../AGENTS.md) 铁律 2（单一真值源）与铁律 3（拍板前不改现行规范），以及主线 `S2.7` 对 `jrt.ts` 的文件防撞调度，按以下 4 道门禁有序清障：
 
 #### 门禁 G1：架构提案、模块接口清单与内建补缺提案拍板（✅ 2026-12-02 已全部完成拍板）
-1. ✅ **已拍板 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02)（`P36-Q1`～`Q12`）与 [`BI1`](../../ledger/builtin_inherent_impl.md)**：确立四层 19 模块边界、两级扁平门面（显式花括号 `pub import`）、全线 `isize` 口径、`SlotBuf` 版 `LruCache`（`Q9 = A`），以及内建类型点调用**方案 C**（9 个高频零分配字符串/字符方法下沉 `builtin` + 其余走 `std` 扩展 Trait + 保留自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`）；
+1. ✅ **已拍板 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02)（`P36-Q1`～`Q12`）与 [`BI1`](../../ledger/builtin_inherent_impl.md)**：确立四层 19 模块边界、两级扁平门面（显式花括号 `pub import`）、全线 `isize` 口径、`SlotBuf` 版 `LruCache`（`Q9 = A`），以及内建类型点调用**方案 C**（9 个高频零分配字符串/字符方法下沉 `builtin` + 其余走 `std` 扩展 Trait + 保留自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`）；
 2. ✅ **已审定锁定 [`2026-12-01_std_modules_and_interfaces_plan.md`](../2026-12-01_std_modules_and_interfaces_plan.md)（`v2`）**：冻结 Wave 1A 全部 25 个子文件单元的路径命名、公开类型与函数签名契约；
 3. ✅ **已拍板 [`P-37`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02)（`P37-Q1`～`Q9`）**：锁定 `BG1`～`BG6`、`D170` 与 `D335`～`D338` 的完整真值源、契约与三切片落地拆分（其中 `as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](../../ledger/ai_friction.md#af1)）。
 
@@ -208,7 +208,7 @@ flowchart LR
 
 ### 6.1 单个 `std` 模块的四步生产流（Worktree 原位脱敏 + 缺口直报协议）
 
-> **模块门面与文件布局约定**：严格遵循 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §2.2“对外两级扁平门面（`library/std/<domain>/mod.jni` 经 `pub import` 聚合重导出）+ 对内 150～300 行独立子文件”；每批次开工前由主控预先在 [`library/std/Tapestry.toml`](../../../library/std/Tapestry.toml) 登记子模块路由，防止同批并行写冲突。
+> **模块门面与文件布局约定**：严格遵循 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §2.2“对外两级扁平门面（`library/std/<domain>/mod.jni` 经 `pub import` 聚合重导出）+ 对内 150～300 行独立子文件”；每批次开工前由主控预先在 [`library/std/Tapestry.toml`](../../../library/std/Tapestry.toml) 登记子模块路由，防止同批并行写冲突。
 
 ```mermaid
 sequenceDiagram

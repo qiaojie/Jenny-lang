@@ -9,7 +9,7 @@
 
 1. **建立内建底座缺口台账 [`builtin_gaps.md`](../../ledger/builtin_gaps.md)（`BG1`～`BG7`）**：逐一核查 `library/builtin/*.jni` 全部 7 份真值文件与 `compiler/runtime/jrt.ts`，锁定全库长度/容量/下标/偏移统一采用有符号 `isize`（`usize` 仅限物理布局查询），分级登记 P0 阻塞项 `BG1`（序列原地 `.swap` 与可写切片借出）、`BG2`（字符串族 UTF-8 只读字节视图与字节构造，绑定 `D170` 同批关闭）、`BG3`（`SlotBuf` 定点写入与只读下标）及 P1 原语/宿主桥接项 `BG4`～`BG7`。
 2. **建立内建外部固有 `impl` 评估单 [`builtin_inherent_impl.md`](../../ledger/builtin_inherent_impl.md)（`BI1`）**：核实编译器 `decl_rules.ts`（`E0513`）、解析器（`E0105`）与已打通的跨模块本包扩展 Trait 点调用链路，评估与 `String ↛ str` / `Vec<T> ↛ []T` 叠加后的影响面，并给出方案 A～D 四路线 7 维对比与 3 项评审决策点；同步登记 [`docs/ledger/README.md`](../../ledger/README.md)。
-3. **起草语言提案 [`P-36`（`stdlib_architecture_and_rust_parity_proposal.md`）](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 并登记 [`proposal/README.md`](../../design/specs/proposal/README.md)**：确立 `library/std` 四层 16 模块无环架构（两级门面 + 对内小文件聚合、纯计算与宿主效果硬隔离、合并 `bits`→`std.math` 与 `ascii`→`std.str`、剔除 `arena_kv`）、Rust/C++ 平滑迁移 6 条机械映射总则、L1/L2 核心模块契约草案及编译器内建 `jenny query` 符号/蓝图/AST 查询机制。
+3. **起草语言提案 [`P-36`（`stdlib_architecture_and_rust_parity_proposal.md`）](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 并登记 [`proposal/README.md`](../../design/specs/proposal/README.md)**：确立 `library/std` 四层 16 模块无环架构（两级门面 + 对内小文件聚合、纯计算与宿主效果硬隔离、合并 `bits`→`std.math` 与 `ascii`→`std.str`、剔除 `arena_kv`）、Rust/C++ 平滑迁移 6 条机械映射总则、L1/L2 核心模块契约草案及编译器内建 `jenny query` 符号/蓝图/AST 查询机制。
 
 ## 提交
 

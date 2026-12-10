@@ -9,7 +9,7 @@
   - 调研报告：[`docs/research/koka_language_survey.md`](../../../research/koka_language_survey.md)
   - 正式参考：[`R02` §3](../reference/02_type_system.md)、[`R04` §5.4](../reference/04_errors_and_effects.md)、[`R06` A10/A16](../reference/06_memory_model_and_axioms.md)、[`R08` §2–§3](../reference/08_ownership_and_borrowing.md)、[`R09`](../reference/09_views_and_origin.md)、[`R13` §4–§5](../reference/13_gc_and_managed_heap.md)、[`R17`](../reference/17_builtins_registry.md)
   - 运行期专卷与候选卷：[`RT-Vol.1` `v2.2`](../runtime/01_allocator_and_string_rt.md)、[`RT-Vol.4`](../runtime/04_gc_dual_mode_engine_rt.md)、[`C01`（并发与纤程）](../candidate/01_concurrency_and_fiber.md)、[`C02`（域边界与 FFI）](../candidate/02_domain_boundary_and_ffi.md)
-  - 协同提案：[`P-01 v2.2`](./target_abi_and_32_64_layout_proposal.md)、[`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md)、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)、[`P-12 v2.2`](./runtime_library_architecture_proposal.md)、[`P-30 v2`](./spin_metaprogramming_proposal.md)、[`P-41 v1`](./user_formal_verification_proposal.md)
+  - 协同提案：[`P-01 v2.2`](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md)、[`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md)、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)、[`P-12 v2.2`](../../archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md)、[`P-30 v2`](./spin_metaprogramming_proposal.md)、[`P-41 v1`](./user_formal_verification_proposal.md)
 
 ---
 

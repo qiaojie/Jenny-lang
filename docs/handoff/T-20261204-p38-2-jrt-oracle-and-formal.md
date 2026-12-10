@@ -5,7 +5,7 @@
 - **分支和起点：** 编排器在 `P38-1` 合入 `develop` 后，从最新 `origin/develop` 自动创建 `orch/T-20261204-p38-2-jrt-oracle-and-formal`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** A 级已拍板提案收尾落地（第 2/2 步：在 `next/08` 与 `library/builtin/` 登记可恢复运行期故障码 `EXCLUSIVE_VIOLATION` / `FaultCode.ExclusiveViolation`，跑 `diag-sync` 与 `builtin-sync`，同步 `formal/` 与 `regression_catalog.md`）。
-- **落地的提案：** [`P-38 v2.2`](../design/specs/proposal/explicit_mut_slice_proposal.md)（全案 2/2 步收官，落实 `P38-Q16=A`、§4.2、§5 四张微矩阵、附录 A.9 双轨探针锁死与 §7.2 `P38-2`；完成后将 `P-38` 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 更新为“实施完成，待独立验收”，验收通过后追加“已验收”）。
+- **落地的提案：** [`P-38 v2.2`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（全案 2/2 步收官，落实 `P38-Q16=A`、§4.2、§5 四张微矩阵、附录 A.9 双轨探针锁死与 §7.2 `P38-2`；完成后将 `P-38` 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 更新为“实施完成，待独立验收”，验收通过后追加“已验收”）。
 - **台账与规划联动：** 清零 `P38-1` 期间可能暂登的 `formal_lags` `FMxx` 条目；同步完成 [`todo.md`](../plan/todo.md) §4.2 `Phase 1.1-G4a`（编码知识包 `SKILL.md` 与 `jenny_syntax_card.md` 同步刷新，合并 `Builtin-Prep-1`～`3` 与 `P-38` 全部新规则）。
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
@@ -21,7 +21,7 @@
 
 ## 1. 必读
 
-- 提案与附录：[`docs/design/specs/proposal/explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md) §4.2、§5、§7.2、附录 A.9、附录 F（`P38-Q16=A`）
+- 提案与附录：[`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) §4.2、§5、§7.2、附录 A.9、附录 F（`P38-Q16=A`）
 - 形式化协同：[`docs/design/tools/formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md)、`formal/JennyCore/Predicates.lean`、`formal/vectors/f1_predicates.json`、`docs/ledger/formal_lags.md`
 - 运行时与测试：`compiler/runtime/jrt.ts`、`compiler/src/backend/js/gen.ts`、`compiler/tests/runtime/{jrt_tests,exec_tests,fuzz_ops_tests}.ts`、`compiler/tools/fuzz.ts`
 - 知识包：`.agents/skills/jenny-coding/SKILL.md`、`benchmarks/eval/jenny_syntax_card.md`

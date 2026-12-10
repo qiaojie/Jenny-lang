@@ -7,8 +7,8 @@
 - **优先级**：**P0（标准库第一批正式版 `std.math` / `std.rand` / `std.hash` / `std.time.Duration` 及二期 `std.str.parse_f64` 前置清障项 `Std-Found-2b`）**
 - **建议实施阶段**：在主线 `M0.2.3` `C99-3` 与编译器泛型清障单 `Std-Found-2a` 合入后，由 **`Std-Found-2b` 单一切片原子切流落地**
 - **关联规范与设计文档**：
-  - 正式参考：[`R02` §1.3](../reference/02_type_system.md)、[`R03` §3.3（类型集约束）](../reference/03_traits_and_generics.md)、[`R17`](../reference/17_builtins_registry.md)
-  - 协同计划与归档前序：[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §3.3、[`P-01 v2.2`（32/64 位数据模型）](./target_abi_and_32_64_layout_proposal.md)、[`P-37`（`BG4`/`BG5` 标量底座前序）](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)
+  - 正式参考：[`R02` §1.3](../../specs/reference/02_type_system.md)、[`R03` §3.3（类型集约束）](../../specs/reference/03_traits_and_generics.md)、[`R17`](../../specs/reference/17_builtins_registry.md)
+  - 协同计划与归档前序：[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §3.3、[`P-01 v2.2`（32/64 位数据模型）](./target_abi_and_32_64_layout_proposal.md)、[`P-37`（`BG4`/`BG5` 标量底座前序）](../v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)
 
 ---
 
@@ -197,8 +197,8 @@ pub fn reverse_bits(self) -> Self   // 各具体块写对应标量类型如 -> i
 
 | 类别 | 触点文件 / 目录 | 变更内容说明 |
 | :--- | :--- | :--- |
-| **内建蓝图真值源与生成物** | `library/builtin/scalars.jni`<br>`compiler/src/sema/builtin_target_alias.ts`<br>`compiler/src/sema/builtin_index.ts`<br>`compiler/src/sema/builtins.gen.ts` *(生成)*<br>`compiler/src/sema/builtins_ast.gen.ts` *(生成)*<br>[`R17`（`17_builtins_registry.md`）](../reference/17_builtins_registry.md) *(生成表)* | 1. `scalars.jni` 方法文档表与声明区新增 4 组共 **76** 处方法声明（`E26` 方法总数 `564 → 640`）；<br>2. 扩展 `builtin_target_alias.ts` 与 `builtin_index.ts` 支持元组返回类型 `(T0, T1)` 的 `isize`/`usize` 32/64 位递归映射并补齐对称性单测；<br>3. 运行 `node src/jenny.ts builtin-sync` 刷新生成物与 `R17` 表。 |
-| **正式规范正文** | [`R02` §1.3](../reference/02_type_system.md) | 同步补齐标量算术四族（`wrapping_*` / `saturating_*` / `checked_*` / `overflowing_*`）、无符号全宽/进借位算术（`widening_mul` / `carrying_add` / `borrowing_sub`）、`reverse_bits` 及浮点 `mul_add` / `round_ties_even` 的语义说明。 |
+| **内建蓝图真值源与生成物** | `library/builtin/scalars.jni`<br>`compiler/src/sema/builtin_target_alias.ts`<br>`compiler/src/sema/builtin_index.ts`<br>`compiler/src/sema/builtins.gen.ts` *(生成)*<br>`compiler/src/sema/builtins_ast.gen.ts` *(生成)*<br>[`R17`（`17_builtins_registry.md`）](../../specs/reference/17_builtins_registry.md) *(生成表)* | 1. `scalars.jni` 方法文档表与声明区新增 4 组共 **76** 处方法声明（`E26` 方法总数 `564 → 640`）；<br>2. 扩展 `builtin_target_alias.ts` 与 `builtin_index.ts` 支持元组返回类型 `(T0, T1)` 的 `isize`/`usize` 32/64 位递归映射并补齐对称性单测；<br>3. 运行 `node src/jenny.ts builtin-sync` 刷新生成物与 `R17` 表。 |
+| **正式规范正文** | [`R02` §1.3](../../specs/reference/02_type_system.md) | 同步补齐标量算术四族（`wrapping_*` / `saturating_*` / `checked_*` / `overflowing_*`）、无符号全宽/进借位算术（`widening_mul` / `carrying_add` / `borrowing_sub`）、`reverse_bits` 及浮点 `mul_add` / `round_ties_even` 的语义说明。 |
 | **检查器与 `jrt` 参考后端** | `compiler/src/verify/decl_check/`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. 核验并打通类型集 `<T: Int>` / `<T: UnsignedInt>` / `<T: SignedInt>` / `<T: Float>` 下元组返回含 `Self` 分量的候选签名归一与 `gen.ts` 动态字典定型；<br>2. `jrt.ts` 实现 `BigInt` 精确单次舍入 `fma`（`f32`/`f64`）、`round_ties_even`、`widening_mul`、`carrying_add`、`borrowing_sub`、`reverse_bits` 与 `overflowing_*`。 |
 | **C99 降级与原生后端** | `compiler/src/backend/lower/mono.ts`<br>`compiler/src/backend/c99/emit_builtin.ts`<br>`runtime/c99/` | 1. `emit_builtin.ts` 将既有位计数/字节反转/旋转/受检加减乘升级为 GCC/Clang `__builtin_*`（含 `v == 0` 防 UB 守卫 + 标准 C99 回退）；<br>2. 发射新增 4 组原语 C99 代码（含 `runtime/c99` 32 位目标 `__jn_u64_widening_mul` 内联辅助函数）。 |
 | **测试、差分与知识包** | `compiler/tests/sema/`、`compiler/tests/c99/`<br>`compiler/tests/spec_corpus/`<br>`.agents/skills/jenny-coding/` | 新增全 10 整数 + 2 浮点极值网格、FMA 双舍入鉴别探针、类型集泛型实例化与 `jrt ↔ C99`（64 位 + 32 位）差分测试；同步在 `Std-Found-5` 刷新 `jenny-coding` Skill。 |
@@ -211,9 +211,9 @@ pub fn reverse_bits(self) -> Self   // 各具体块写对应标量类型如 -> i
 
 ---
 
-## 7. 回测反查（对照 [`regression_catalog.md`](../tests/regression_catalog.md) §2）
+## 7. 回测反查（对照 [`regression_catalog.md`](../../specs/tests/regression_catalog.md) §2）
 
-- 触及 [`library/builtin/scalars.jni` / `R17`](../reference/17_builtins_registry.md) 与 [`R02` §1.3](../reference/02_type_system.md)：反查公理 **`A1`、`A4`、`A12`**，必跑 **`E9`（`builtins` 与 `target_alias` 单测）、`E15`（`spec_audit` `R02`/`R17` 零债核验）、`E16`（规范语料）、`E23`、`E25`、`E26`（`builtin-check`）、`E28`（类型矩阵）、`E42`（`formal_check.ts`）**；
+- 触及 [`library/builtin/scalars.jni` / `R17`](../../specs/reference/17_builtins_registry.md) 与 [`R02` §1.3](../../specs/reference/02_type_system.md)：反查公理 **`A1`、`A4`、`A12`**，必跑 **`E9`（`builtins` 与 `target_alias` 单测）、`E15`（`spec_audit` `R02`/`R17` 零债核验）、`E16`（规范语料）、`E23`、`E25`、`E26`（`builtin-check`）、`E28`（类型矩阵）、`E42`（`formal_check.ts`）**；
 - 触及 C99 后端 `emit_builtin.ts` 与 `runtime/c99/`：必跑 **`E48`（C99 runtime 64/32 位）、`E49`（ABI 布局）、`E50`（`jrt ↔ C99` 64/32 位黄金事件流与数值逐位差分，重点核验 `v == 0` 的 `clz`/`ctz` UBSan 零报警及 FMA 0 ULP 一致性）**。
 
 ---

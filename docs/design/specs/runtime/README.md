@@ -4,7 +4,7 @@
 > **与正式语言规范（[`reference/01`–`17`](../README.md)）的职责边界**：
 > * 语言规范卷只承诺 **L0 安全公理、L1 语言表面语义与跨模块值布局 ABI**；
 > * 本目录下的专卷负责将语言公理落地为**精确的运行期数据结构、C99 导出原语（`__jn_*`）、状态机转换协议、按需物理裁剪宏与双后端黄金事件流对账协议**。
-> **总纲提案**：[`../proposal/runtime_library_architecture_proposal.md`](../proposal/runtime_library_architecture_proposal.md)（`P-12 v2.2`） · **配套调用约定提案**：[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（`P-01 v2.2` §4）
+> **总纲提案**：[`../proposal/runtime_library_architecture_proposal.md`](../../archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md)（`P-12 v2.2`） · **配套调用约定提案**：[`../proposal/target_abi_and_32_64_layout_proposal.md`](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md)（`P-01 v2.2` §4）
 
 ---
 

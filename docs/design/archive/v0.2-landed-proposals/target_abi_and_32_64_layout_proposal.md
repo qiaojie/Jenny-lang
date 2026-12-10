@@ -1,25 +1,25 @@
 # 目标平台 32/64 位数据模型与物理布局 ABI 规范提案（Target Data Model & 32/64-bit ABI Specification Proposal）
 
 > **状态（2026-12-09 实施完成）**：§4 单态化 C99 内部调用约定与 32/64 位布局降级（含 `D425` `Q2=A` 修订：`String`/`String?` 收归 `const jn_str_t*`）已随 `M0.2.3` 实施完成，实施单 [`T-20261209-c99-3-diff-exit`](../../../handoff/T-20261209-c99-3-diff-exit.md) 自检通过，待独立验收。下一行是此前的状态记录。 → **已验收（报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**
-> **状态**：**§2–§3 已合入 [`R02`](../reference/02_type_system.md) / [`R04`](../reference/04_errors_and_effects.md)（v2，2026-11-02，`S2.0`）**；**§4（`v2.2`）已随 [`P-12 v2.1`](./runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（`P12-Q5`/`Q6`）于 2026-12-06 拍板，冻结为 `M0.2.3` `C99-0` 实施基准**（评审与复核见 [`P-12` 附录 B](./runtime_library_architecture_proposal.md#附录-b独立评审claude-acceptance2026-12-06)、[附录 D](./runtime_library_architecture_proposal.md#附录-dv21-定点复核claude-acceptance2026-12-06)）；`@repr(C)` 细则以已拍板的 [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
+> **状态**：**§2–§3 已合入 [`R02`](../../specs/reference/02_type_system.md) / [`R04`](../../specs/reference/04_errors_and_effects.md)（v2，2026-11-02，`S2.0`）**；**§4（`v2.2`）已随 [`P-12 v2.1`](./runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（`P12-Q5`/`Q6`）于 2026-12-06 拍板，冻结为 `M0.2.3` `C99-0` 实施基准**（评审与复核见 [`P-12` 附录 B](./runtime_library_architecture_proposal.md#附录-b独立评审claude-acceptance2026-12-06)、[附录 D](./runtime_library_architecture_proposal.md#附录-dv21-定点复核claude-acceptance2026-12-06)）；`@repr(C)` 细则以已拍板的 [`P-02 v3.2`](../../specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) 为准，本文 §3.1 第 2、3 条不再是依据
 > **优先级**：**P0（架构底座级）**
 > **建议实施阶段**：**§2–§3 已落地；§4 已于 2026-12-06 随 `P-12 v2.1` 拍板冻结，由 `M0.2.3` `C99-0` 落地**
-> **关联规范卷**：[`R02`](./../reference/02_type_system.md) §1–§6、[`R03`](./../reference/03_traits_and_generics.md) §2–§3、[`R04`](./../reference/04_errors_and_effects.md) §2、[`R07`](./../reference/07_storage_classes.md)、[`R08`](./../reference/08_ownership_and_borrowing.md) §2.6、[`R09`](./../reference/09_views_and_origin.md) §3.3、[`R11`](./../reference/11_arena_domain.md) §1–§3、[`R12`](./../reference/12_handle_and_runtime_borrow.md) §1–§2
+> **关联规范卷**：[`R02`](../../specs/reference/02_type_system.md) §1–§6、[`R03`](../../specs/reference/03_traits_and_generics.md) §2–§3、[`R04`](../../specs/reference/04_errors_and_effects.md) §2、[`R07`](../../specs/reference/07_storage_classes.md)、[`R08`](../../specs/reference/08_ownership_and_borrowing.md) §2.6、[`R09`](../../specs/reference/09_views_and_origin.md) §3.3、[`R11`](../../specs/reference/11_arena_domain.md) §1–§3、[`R12`](../../specs/reference/12_handle_and_runtime_borrow.md) §1–§2
 
 ---
 
 ## 1. 背景与动机
 
-检视起草基线时的规范（现净版 [`R01`–`R17`](../README.md)）及已起草的特性提案，规范体系在**物理内存布局与目标平台 ABI** 上曾存在三处结构性缺口：
+检视起草基线时的规范（现净版 [`R01`–`R17`](../../specs/README.md)）及已起草的特性提案，规范体系在**物理内存布局与目标平台 ABI** 上曾存在三处结构性缺口：
 
 1. **64 位尺寸硬编码与 32 位目标平台失配**：
-   * [`R02`](./../reference/02_type_system.md) §1 定义了随指针字长变化的 `usize` / `isize`（“与指针等宽，专用于内存偏移”），但早期条文在 §2、§3、§6 中曾将指针写死为 `8B`、切片 `[]T` 与 `String`/`str` 写死为 `16B { ptr, len: 62bit, tag: 2bit }`、`Vec<T>` 写死为 `24B`；
+   * [`R02`](../../specs/reference/02_type_system.md) §1 定义了随指针字长变化的 `usize` / `isize`（“与指针等宽，专用于内存偏移”），但早期条文在 §2、§3、§6 中曾将指针写死为 `8B`、切片 `[]T` 与 `String`/`str` 写死为 `16B { ptr, len: 62bit, tag: 2bit }`、`Vec<T>` 写死为 `24B`；
    * 在 32 位目标平台（如 `wasm32`、`armv7`、`riscv32`、`i686`）上，指针宽度为 32 位（4B），若缺乏统一的 32/64 位参数化数据模型，编译器前端与 C99 后端无法生成自洽的物理布局。
 2. **宿主平台调用约定（Calling Convention）混同**：
    * 早期条文多处直接将“16B 双寄存器传值（常驻 `RAX` + `RDX`）”写进语言级描述；
    * 然而在 **Windows x64 ABI (`LLP64`)** 下，C 编译器对 `> 8B` 的聚合体（如 16B 的 `str`、`String`、`[]T`、`AnyError`）默认采用**调用方栈分配 + 隐藏指针传递**，仅在 **System V AMD64 ABI**（Linux/macOS x86_64）、**ARM64 AAPCS64** 与 **RISC-V LP64** 下才原生拆入两个 64 位寄存器。必须将“语言抽象传值语义”与“目标平台物理调用约定”解耦。
 3. **结构体与枚举的字节级对齐/重排算法未形式化**：
-   * [`R02`](./../reference/02_type_system.md) §4–§5 早期仅原则性提及“默认允许编译器重排字段消除对齐空洞”与“`enum` 布局为 `{ tag, payload union }`”，缺少确定性的字段重排规则、`sizeof`/`alignof` 计算公式及字节序（Endianness）前提。
+   * [`R02`](../../specs/reference/02_type_system.md) §4–§5 早期仅原则性提及“默认允许编译器重排字段消除对齐空洞”与“`enum` 布局为 `{ tag, payload union }`”，缺少确定性的字段重排规则、`sizeof`/`alignof` 计算公式及字节序（Endianness）前提。
 
 ### A/B/C 三角取舍
 * **A（编码心智负担）**：**零增加**。`isize` / `usize` 正式定义为目标字长条件透明类型别名（64 位下为 `i64` / `u64`，32 位下为 `i32` / `u32`），所有序列的 `.len()` / `.cap()` 与下标验证域统一使用有符号 **`isize`**（配合 `R02 §1` 同符号无损自动拓宽 `i8 → i16 → i32 → i64`），32 位与 64 位代码天然兼容且消除空容器无符号下溢陷阱。
@@ -47,12 +47,12 @@
 
 | 类型族 | 具体类型 | 64 位布局 ($P = 8\text{B}$) | 32 位布局 ($P = 4\text{B}$) | 对齐 ($\text{alignof}$) | 核心布局不变量与跨字长规则 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
+| **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](../v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
 | **单指针与独占/托管引用** | `raw T` / `raw(mut) T`<br>`heap T` / `gc T` / `shared T`<br>`AtomicHeap<T>` / 函数指针 | `8B` ($1P$) | `4B` ($1P$) | $P$ (`8B` / `4B`) | 可空形态（`heap? T` 等）统一以 `0x0` 空位编码 `null`，**零字节膨胀** |
 | **切片视图** | `[]T` | `16B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | $P$ (`8B` / `4B`) | `meta` 最高 2 位为 `tag = 0b00`；`len` 在 64 位下占低 62 位，32 位下占低 **30 位**（最大元素数 $2^{30}-1 \approx 10.7\times 10^8$），`.len()` 返回 `isize` |
 | **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | $P$ (`8B` / `4B`) | 见 §2.3：高 2 位为 `is_ascii(1b) + is_rc(1b)`；64 位 `len` 占 62 位，**32 位 `len` 占低 30 位（单串上限 `1 GiB`）**，`.len()` 返回 `isize` |
 | **动态连续容器** | `Vec<T>` / `SlotBuf<T>` / `StringBuf` | `24B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | `12B` ($3P$)<br>`{ buf: ptr<T>, len: isize, cap: isize }` | $P$ (`8B` / `4B`) | 见 §2.4：内部字段与**表面方法 `.len()` / `.cap()` 统一为有符号 `isize`**（64 位 `i64`，32 位 `i32`），物理布局与公开 API 100% 同构 |
-| **擦除胖引用与闭包** | `dyn Trait` / `mut dyn Trait`<br>`fn(...)` 栈闭包<br>（`borrow T` 布局为实现定义，[`R12`](../reference/12_handle_and_runtime_borrow.md)） | `16B` ($2P$)<br>`{ data_ptr: 8B, vtable_or_fn: 8B }` | `8B` ($2P$)<br>`{ data_ptr: 4B, vtable_or_fn: 4B }` | $P$ (`8B` / `4B`) | 严格按 $2P$ 缩放，在 32/64 位下均占两个通用寄存器字宽 |
+| **擦除胖引用与闭包** | `dyn Trait` / `mut dyn Trait`<br>`fn(...)` 栈闭包<br>（`borrow T` 布局为实现定义，[`R12`](../../specs/reference/12_handle_and_runtime_borrow.md)） | `16B` ($2P$)<br>`{ data_ptr: 8B, vtable_or_fn: 8B }` | `8B` ($2P$)<br>`{ data_ptr: 4B, vtable_or_fn: 4B }` | $P$ (`8B` / `4B`) | 严格按 $2P$ 缩放，在 32/64 位下均占两个通用寄存器字宽 |
 | **双字无锁共享槽** | `AtomicShared<T>` | `16B` ($2P$)<br>`{ ctrl: u64, local: u64 }` | `8B` ($2P$)<br>`{ ctrl: u32, local: u32 }` | $2P$ (`16B` / `8B`) | 64 位用 16B DWCAS（`cmpxchg16b`/`CASP`）；32 位用 **8B 双字 CAS**（`CMPXCHG8B`/`LDREXD`），全局差值 `local_borrow` 为 `u32` |
 | **代数句柄** | `handle T` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `8B`（固定）<br>`{ idx: u32, gen: u32 }` | `4B` | 与指针字宽无关；`handle T` 内建 `null`（`idx == u32.MAX`），`handle? T` 报 `E0301`；对齐按两个 `u32` 为 4B |
 | **Arena 校验胖指针** | `arena T` / `arena('a) T` | `16B`<br>`{ idx: u32, gen: u32, obj: u64 }` | `12B`<br>`{ idx: u32, gen: u32, obj: u32 }` | $P$ (`8B` / `4B`) | 32 位下 `{ idx: u32, gen: u32, obj: u32 }` 紧凑为 `12B`（`arena str` 为 `16B` `{ idx: u32, gen: u32, ptr: u32, len: u32 }`） |
@@ -62,7 +62,7 @@
 
 ### 2.3 字符串在 32 位与 64 位下的位域与前置头同构规则
 
-结合 [`string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)，`literal`、`str`、`String` 的第二字 `meta`（位宽 $W \in \{32, 64\}$）定义为：
+结合 [`string_encoding_ascii_tag_and_utf16_proposal.md`](../v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)，`literal`、`str`、`String` 的第二字 `meta`（位宽 $W \in \{32, 64\}$）定义为：
 
 $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 2)) \;\mid\; \text{byte\_len}$$
 
@@ -84,7 +84,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
      * 32 位目标（$P = 4\text{B}$）下：`pub type isize = i32`、`pub type usize = u32`；
    * 二者作为透明类型别名，直接继承对应定宽标量的全部关联常量（`isize.MIN`/`MAX`/`BITS`）、内建方法与 Trait，使基础标量原语从 14 个收敛为 **12 个定宽原语**。
 2. **内部字段与表面 `.len()` / `.cap()` / 下标 100% 统一为有符号 `isize`**：
-   * 将 [`R02`](./../reference/02_type_system.md) `S1-PATCH-1` 的有符号长度契约统一为 **`isize`**：
+   * 将 [`R02`](../../specs/reference/02_type_system.md) `S1-PATCH-1` 的有符号长度契约统一为 **`isize`**：
      * 既完整保留有符号整数防空容器下溢（`0 .. v.len() - 1` 在 `v.len() == 0` 时为合法空区间 `0 .. -1`）的安全公理；
      * 又使 `Vec<T> { data: ptr<T>, len: isize, cap: isize }` 在 64 位下为 `24B`、32 位下自动收敛为 `12B`，且 `v.len() -> isize` / `v.cap() -> isize` 直接读取 `len`/`cap` 字段，在 32 位与 64 位 CPU 上均为原生单寄存器操作；
      * 配合 `R02 §1` 的**同符号无损自动拓宽铁律（`i8 → i16 → i32 → i64`）**，`val n: i64 = v.len()` 与 `v[idx_i32]` 在 32 位与 64 位平台下均无需 `.as<...>()` 即可无损通过。
@@ -93,7 +93,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ### 2.5 错误 ABI（`16B` 同构错误）在 32 位下的零分歧规则
 
-[`R04`](./../reference/04_errors_and_effects.md) §2 规定所有具名 `error` 与 `AnyError` 均为 `{ code: u64, payload: i64 }`（16B）：
+[`R04`](../../specs/reference/04_errors_and_effects.md) §2 规定所有具名 `error` 与 `AnyError` 均为 `{ code: u64, payload: i64 }`（16B）：
 * 在 32 位平台上，**保持 `{ code: u64, payload: i64 }` 16B 不变**。理由：
   1. `ErrorCode64` 是高 32 位类型哈希 + 低 32 位变体哈希的 64 位固定复合码；
   2. Tier-1 错误变体允许打包 `≤ 8B` 的平凡标量载荷（如 `TimedOut(i64)` 或 `SyntaxError { line: i32, col: i32 }`），若在 32 位下缩为 4B 会导致合法的 Tier-1 错误在 32 位目标上编译失败（违反平台可移植性）；
@@ -114,12 +114,12 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
    - **第三键**：源码声明序 $i$；
    - 结构体总对齐 $\text{alignof}(S) = \max_i \text{alignof}(F_i)$，总大小向上取整到 $\text{alignof}(S)$ 的整数倍；空结构体大小 `0B`、对齐 `1B`（需要非零地址时最小分配 `1B`）。
 
-   **追踪描述符**：`{ 起始偏移, 数量 }` 只覆盖直接强 `gc` 指针。内联 `struct` 里的 `gc`、`heap` 盒、`Vec<gc T>`、`gc dyn` / `gc fn` 不在这个连续段内，仍按 [`R13` §7](../reference/13_gc_and_managed_heap.md) 由 `trace_fn` / `detach_fn` 覆盖。描述符的具体格式属实现细节，规范只固定上面的排序键。
+   **追踪描述符**：`{ 起始偏移, 数量 }` 只覆盖直接强 `gc` 指针。内联 `struct` 里的 `gc`、`heap` 盒、`Vec<gc T>`、`gc dyn` / `gc fn` 不在这个连续段内，仍按 [`R13` §7](../../specs/reference/13_gc_and_managed_heap.md) 由 `trace_fn` / `detach_fn` 覆盖。描述符的具体格式属实现细节，规范只固定上面的排序键。
 
    **适用范围与边界**：
-   - 元组与枚举变体载荷用同一规则（枚举判别式位置见 §3.2）；定长数组不重排；内建类型的布局由 [`R17`](../reference/17_builtins_registry.md) 固定，不参与；
-   - **重排只改物理偏移，不改语义次序**：构造初始化式求值、字段析构（[`R08` §3.2](../reference/08_ownership_and_borrowing.md) 声明逆序）、自动合成的 `Eq` / `Ord` / `Hash`、结构化输出一律按**声明序**；
-   - **泛型按实例化后的类型计算**：`struct W<T> { n: i64, inner: T }` 在 `T = gc G` 与 `T = i64` 时字段顺序不同。字典传递模式要求出同一结果，`JnTypeDict` 除尺寸、对齐外须能判定“是否直接强 `gc` 指针”（[`R03` §3.2](../reference/03_traits_and_generics.md) 槽 9 `is_direct_gc`），两种模式布局必须一致；
+   - 元组与枚举变体载荷用同一规则（枚举判别式位置见 §3.2）；定长数组不重排；内建类型的布局由 [`R17`](../../specs/reference/17_builtins_registry.md) 固定，不参与；
+   - **重排只改物理偏移，不改语义次序**：构造初始化式求值、字段析构（[`R08` §3.2](../../specs/reference/08_ownership_and_borrowing.md) 声明逆序）、自动合成的 `Eq` / `Ord` / `Hash`、结构化输出一律按**声明序**；
+   - **泛型按实例化后的类型计算**：`struct W<T> { n: i64, inner: T }` 在 `T = gc G` 与 `T = i64` 时字段顺序不同。字典传递模式要求出同一结果，`JnTypeDict` 除尺寸、对齐外须能判定“是否直接强 `gc` 指针”（[`R03` §3.2](../../specs/reference/03_traits_and_generics.md) 槽 9 `is_direct_gc`），两种模式布局必须一致；
    - 此规则属于 ABI 口径，改动它会改变 `sizeof` 与跨包布局，按破坏性变更处理；
    - **性能属 L2**：相对声明序的空间与追踪收益是目标值（待实测）。
 2. **`@repr(C)` 布局**：
@@ -145,26 +145,26 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ## 4. 调用约定分层：Jenny 内部 ABI vs 宿主 C ABI
 
-> **`v2.2`（2026-12-06 评审修订）**：本节按独立评审 `B.1` / `B.5 #1` 修订单态化形参三态 C99 映射（改为以 [`R08` §2.6](../reference/08_ownership_and_borrowing.md) 形参落点表为主键，消除 `<= 2P` 非平凡形参返回视图悬垂）与 `T ! E` 返回结构体平台表述，联动 [`P-12 v2.1`](./runtime_library_architecture_proposal.md) `P12-Q5`/`Q6` 同批复核拍板。
+> **`v2.2`（2026-12-06 评审修订）**：本节按独立评审 `B.1` / `B.5 #1` 修订单态化形参三态 C99 映射（改为以 [`R08` §2.6](../../specs/reference/08_ownership_and_borrowing.md) 形参落点表为主键，消除 `<= 2P` 非平凡形参返回视图悬垂）与 `T ! E` 返回结构体平台表述，联动 [`P-12 v2.1`](./runtime_library_architecture_proposal.md) `P12-Q5`/`Q6` 同批复核拍板。
 
 为消除规范中将“语言按值传递语义”与“特定 OS 寄存器分配”混为一谈的问题，并为 `M0.2.3` `C99-0` 代码生成提供 100% 确定性的函数签名映射规则，明确划分两层 ABI：
 
 ### 4.1 Jenny 内部调用约定（Jenny Internal C99 Lowering ABI）
 
-1. **语言层不变量与寄存器解耦**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`R08`](./../reference/08_ownership_and_borrowing.md) 与 [`R09`](./../reference/09_views_and_origin.md) 定义，**不硬编码特定 CPU 物理寄存器名**。
-2. **单态化 C99 形参三态精确映射表（以 [`R08` §2.6](../reference/08_ownership_and_borrowing.md) 形参落点表为主键，与检查器 [`placeCanEscape`](../../../../compiler/src/verify/borrow_cfg/types.ts) 1:1 同构）**：
-   - **落点一：调用方位置（`Place(x)` 允许经返回视图流出函数，[`R09` §3.3](../reference/09_views_and_origin.md)）**：
+1. **语言层不变量与寄存器解耦**：只读借用传参 `x: T`、可变借用 `mut x: T`、所有权移动 `own x: T` 以及返回值 `-> T` 和 `-> T ! E` 的语义由 [`R08`](../../specs/reference/08_ownership_and_borrowing.md) 与 [`R09`](../../specs/reference/09_views_and_origin.md) 定义，**不硬编码特定 CPU 物理寄存器名**。
+2. **单态化 C99 形参三态精确映射表（以 [`R08` §2.6](../../specs/reference/08_ownership_and_borrowing.md) 形参落点表为主键，与检查器 [`placeCanEscape`](../../../../compiler/src/verify/borrow_cfg/types.ts) 1:1 同构）**：
+   - **落点一：调用方位置（`Place(x)` 允许经返回视图流出函数，[`R09` §3.3](../../specs/reference/09_views_and_origin.md)）**：
      - **可变借用形参 `mut x: T`**（含 `mut self`）：统一映射为非空可写槽位指针 **`T* x`**，原地读写调用方位置（注：栈独占胖指针 `mut dyn Trait` 的 `mut` 在类型内部且自身已持目标地址，按 `$2P$` 胖指针传值）；
      - **默认只读形参 `x: T` 中落点为“调用方位置”者**：
        - **非平凡值与须保址类型**（满足 `UniqueMove(T)` 或 `SharedValue(T)` 的 `struct` / `enum` / 元组 / `String` / `String?` / `Vec<U>` / `SlotBuf<U>` / `InlineBuf<U, N>` / `BumpArena` / 宽带可空包装等，例如 `16B` 的 `struct S { buf: [8]u8, h: heap i64 }` 与 `String`）以及**泛型函数单态化实例中原声明为类型形参或关联类型（`x: T_param` / `self: Self`）的默认只读形参**：**不论 `sizeof(T)` 大小（即使 `sizeof(T) <= 2P`），C99 签名一律映射为只读地址 `const T* x`**（`String` / `String?` 传 `const jn_str_t*`，见 `D425` / `Q2=A`），保证从形参非视图部分派生的视图或 `dyn Trait` 擦除指针（如 `s.buf.as_slice()`、`p -> dyn Show`）锚定调用方实参槽，绝不指向被调方退栈即销毁的局部副本；
        - **`R08 §2.6` 明文规定的两项真堆指针例外**（非泛型声明位）：裸 **`heap U` / `heap? U`** 与裸 **`gc U` / `gc? U`**（含 `heap dyn` / `gc dyn` / `heap fn` / `gc fn`）本身即为指向堆对象的指针或胖指针，直接按 `$1P$` / `$2P$` 值传入（被借对象在堆上地址恒定）。
    - **落点二：被调方副本（非泛型声明位上的默认只读 `TrivialCopy` 值、纯视图及仅含视图与 `TrivialCopy` 字段的记录，`Place(x)` 静态禁止流出函数 `E0207`）**：
      - 当 **`sizeof(T) <= 2P`**（标量、`1P` `raw`/`handle`/`gc(weak)`/C 函数指针、`2P` 视图 `[]T`/`mut []T`/`str`/`literal`/`dyn`/`fn`、`AnyError`、`<= 2P` 的 `TrivialCopy` 结构体/元组/定长数组/`ArenaRef` `16B`）时：C99 签名直接**按值传参 `T x`**（零间接寻址）；
-     - 当 **`sizeof(T) > 2P`**（如 `[64]u8`、大型 `TrivialCopy` / `@repr(C)` 结构体、`ArenaSliceRef` `24B`）时：C99 签名映射为只读指针 **`const T* x`**（即 `P12-Q6`：[`R06`](./../reference/06_memory_model_and_axioms.md) `A5` 借用冻结与 [`R13` §8.5](./../reference/13_gc_and_managed_heap.md) `KB` 访问独占保证调用期间源位置绝不被别名改写，对语言层可观察行为与按值副本完全等价，同时省去大结构体栈拷贝）。
+     - 当 **`sizeof(T) > 2P`**（如 `[64]u8`、大型 `TrivialCopy` / `@repr(C)` 结构体、`ArenaSliceRef` `24B`）时：C99 签名映射为只读指针 **`const T* x`**（即 `P12-Q6`：[`R06`](../../specs/reference/06_memory_model_and_axioms.md) `A5` 借用冻结与 [`R13` §8.5](../../specs/reference/13_gc_and_managed_heap.md) `KB` 访问独占保证调用期间源位置绝不被别名改写，对语言层可观察行为与按值副本完全等价，同时省去大结构体栈拷贝）。
    - **落点三：被调方所有（所有权消费形参 `own x: T`，含 `own self`）**：C99 签名映射为按值传参 **`T x`**（`own x: heap U` 移交 `$1P$` 指针；源位置在调用点已静态置 `Moved`，被调函数接管析构责任；超 `2P` 大结构体由宿主 C 编译器按平台 ABI 处理）。
-3. **Debug / `@dynamic` 字典传递模式的隐藏前导形参顺序（对齐 [`R03` §3.2–§3.3](../reference/03_traits_and_generics.md)）**：
+3. **Debug / `@dynamic` 字典传递模式的隐藏前导形参顺序（对齐 [`R03` §3.2–§3.3](../../specs/reference/03_traits_and_generics.md)）**：
    - 存在泛型形参的函数/方法在字典模式下，前导隐藏形参固定按 **`[impl 层在前, 方法层在后]`** 顺序排列：① 每个类型形参 `T_i` 传 `const jn_type_dict_t* __td_Ti`（10 槽描述符）；② `T_i` 的每个 Trait 约束按声明序传 `const void* const* __tw_Ti_Bk`（`JnWitnessDict`）；③ 若 `T_i` 带类型集约束 `<T_i: A | B>`，传候选序号 `uint32_t __ts_Ti`；④ 每个常量泛型形参 `const N: T_c` 传标量 `T_c __const_N`；动态尺寸形参 `T_i` 在 C99 参数位统一擦除为 `void*` / `const void*`。
-4. **`T ! E` 结果返回通道 C99 统一布局（100% 同构 [`evalResultLayout`](../../../../compiler/src/sema/type_id.ts)，对齐 [`R04` §2.1](../reference/04_errors_and_effects.md)）**：
+4. **`T ! E` 结果返回通道 C99 统一布局（100% 同构 [`evalResultLayout`](../../../../compiler/src/sema/type_id.ts)，对齐 [`R04` §2.1](../../specs/reference/04_errors_and_effects.md)）**：
    - 所有 `T ! E` 返回类型统一生成偏移 `0` 为 `uint64_t code`（`0` 表示 `ok`，非 `0` 表示 `ErrorCode64`）的标准 C99 值结构体按值返回，**物理返回传递机制由目标平台宿主 C ABI 决定**（见 §4.2 与 `P12-Q5`）：
      ```c
      // 1) void ! E：直接返回 16B jn_error_t（code == 0 为 ok(void)）
@@ -176,7 +176,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
      ```
 
 ### 4.2 宿主 C99 / Native FFI 调用约定（Host C ABI）
-* 在 C99 后端生成代码及 `v0.3` [`P-02 v3.2`](./c_ffi_and_domain_boundary_completion_proposal.md) 的 `import c` / `@export_c` / `extern("C") fn` 边界，严格遵循目标三元组（Target Triple）的宿主 C ABI：
+* 在 C99 后端生成代码及 `v0.3` [`P-02 v3.2`](../../specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) 的 `import c` / `@export_c` / `extern("C") fn` 边界，严格遵循目标三元组（Target Triple）的宿主 C ABI：
   * **Linux / macOS / BSD (`x86_64` System V AMD64 ABI)**：$\le 16\text{B}$ 的双字聚合体（如 `jn_str_t`、`jn_error_t`、`sizeof(T) <= 8` 的 `jn_res_T_t`）由 C 编译器自动分配至双寄存器传参与 `RAX/RDX` 返回；`> 16B` 聚合体自动经隐藏 `RDI` sret 指针原地构造（RVO）；
   * **ARM64 (`AAPCS64`) / RISC-V (`LP64D`)**：$\le 16\text{B}$ 聚合体自动分配至 `X0/X1` 或 `a0/a1` 双寄存器；`> 16B` 经 `X8` 或首参隐藏指针返回；
   * **Windows x64 (`MSVC / Clang-CL LLP64 ABI`)**：宿主 C ABI 对 `> 8B` 聚合体采用调用方栈槽 + 寄存器传址，C99 后端直接输出标准 C 结构体按值返回，同模块/LTO 内联后由 C 编译器自动消解栈槽拷贝；
@@ -186,6 +186,6 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
 
 ## 5. 规范回填触点清单
 
-- **已随 `S2.0` 合入**：[`R02`](./../reference/02_type_system.md)（§2、§3、§4、§6 字长 $P \in \{4, 8\}$ 参数化、`String?` `2P` 空位优化、字段重排规则）与 [`R04`](./../reference/04_errors_and_effects.md)（§2.1 16B 同构错误与平台返回约定）；
-- **随 `P-02 v3.2` 合入**：[`C02`](./../candidate/02_domain_boundary_and_ffi.md)（`→ R18`）`@repr(C)` / `pack` / `align` 布局与空结构体禁令 `E0602`；
+- **已随 `S2.0` 合入**：[`R02`](../../specs/reference/02_type_system.md)（§2、§3、§4、§6 字长 $P \in \{4, 8\}$ 参数化、`String?` `2P` 空位优化、字段重排规则）与 [`R04`](../../specs/reference/04_errors_and_effects.md)（§2.1 16B 同构错误与平台返回约定）；
+- **随 `P-02 v3.2` 合入**：[`C02`](../../specs/candidate/02_domain_boundary_and_ffi.md)（`→ R18`）`@repr(C)` / `pack` / `align` 布局与空结构体禁令 `E0602`；
 - **§4 落地位置**：属 C99 后端内部降级 ABI 规范，随 [`P-12 v2.1`](./runtime_library_architecture_proposal.md) 拍板后直接指导 `M0.2.3` `C99-0` 实现（不改变 `R08 §2.6` 语言层形参落点规则）。

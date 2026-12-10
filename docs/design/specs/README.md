@@ -2,7 +2,7 @@
 
 > **适用版本**：`v0.2` 同步语言基线（正式语言参考 4 篇 17 章 `R01`–`R17` + 远期候选 2 卷 `C01`–`C02`）。
 > **成熟度口径**：**现行**（`reference/`）= 编译器实现、回归语料与独立验收的权威依据；**候选 / 草案**（`candidate/`）= 面向 `v0.3` / `v0.4` 的评审对象，非现行实现依据（具体升格准出门禁见 [`vnext_domain_maturation_plan.md`](../../plan/archive/vnext_domain_maturation_plan.md) §2）。
-> **历史底稿与归档查证入口（唯一）**：本索引为现行活规范中唯一指向只读历史归档的查证入口——`v0.2` 阶段带演进批注的工作底稿（原 `core/`、`surface/`、`next/` 目录及 20 份已完结/已撤回提案）冻结存档于 [`../archive/v0.2-working-specs/README.md`](../archive/v0.2-working-specs/README.md)（含完整旧目录与新章映射查证入口，另见 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)）；早期 v2.0 规范快照冻结于 [`../archive/v2.0/README.md`](../archive/v2.0/README.md)。历史归档文件只读，不作现行规范引用（铁律 11）。
+> **历史底稿与归档查证入口（唯一）**：本索引为现行活规范中唯一指向只读历史归档的查证入口——`v0.2` 阶段带演进批注的工作底稿（原 `core/`、`surface/`、`next/` 目录及首批 20 份已完结/已撤回提案）冻结存档于 [`../archive/v0.2-working-specs/README.md`](../archive/v0.2-working-specs/README.md)（含完整旧目录与新章映射查证入口，另见 [`spec_clean_outline_and_mapping.md`](../../plan/archive/spec_clean_outline_and_mapping.md)）；`v0.2` 发布与前置排雷已合入的第二批 10 份提案冻结存档于 [`../archive/v0.2-landed-proposals/README.md`](../archive/v0.2-landed-proposals/README.md)；早期 v2.0 规范快照冻结于 [`../archive/v2.0/README.md`](../archive/v2.0/README.md)。历史归档文件只读，不作现行规范引用（铁律 11）。
 
 ---
 
@@ -15,7 +15,7 @@
 | [`runtime/`](./runtime/README.md) | **运行期库设计专卷（7 卷）**：`libjenny_rt` 与 `jrt` 底层数据结构、状态机与 C99 导出原语（`__jn_*`） | **设计草案**；详见 [`runtime/README.md`](./runtime/README.md) |
 | [`proposal/`](./proposal/README.md) | **活跃语言特性设计提案**：尚未完结、分阶段推进或待评审的活跃提案（已完结提案统一归档） | 单一索引见 [`proposal/README.md`](./proposal/README.md) |
 | [`tests/`](./tests/) | **回测清单、公理语料、缺陷台账与纸面推演档案**：回归映射、35 号 K0 公理例集与历史推演报告 | 活门禁入口与历史证据共存，见 §4 |
-| [`../archive/`](../archive/) | **只读历史归档快照**：`v0.2-working-specs/` 工作底稿与提案快照、`v2.0/` 历史规范快照 | **永久只读**（铁律 11），仅作查证存档 |
+| [`../archive/`](../archive/) | **只读历史归档快照**：`v0.2-landed-proposals/` 已合入提案、`v0.2-working-specs/` 工作底稿与提案快照、`v2.0/` 历史规范快照 | **永久只读**（铁律 11），仅作查证存档 |
 
 ---
 

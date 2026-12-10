@@ -98,7 +98,7 @@
 
 ### S2.1b-3 追加项：P-23 内建部分（2026-11-03 拍板）
 
-[P-23](../../design/specs/proposal/builtin_iteration_declaration_proposal.md) §8.0 第 1 步并入本切片，关闭 `R5-B9`、`J8`：内建 `iter fn` 登记、调用位置规则、负载配对、消费式遍历、`Range` 的 `T: Int`、字符串与区间的 `jrt` 补齐。
+[P-23](../../design/archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) §8.0 第 1 步并入本切片，关闭 `R5-B9`、`J8`：内建 `iter fn` 登记、调用位置规则、负载配对、消费式遍历、`Range` 的 `T: Int`、字符串与区间的 `jrt` 补齐。
 
 - **前置**：P-23 复审通过后才能改规范与编译器（AGENTS §3.3）。
 - **不含**：`yield`（S2.7a）、`HashMap` 等标准库容器（S2.7b）。

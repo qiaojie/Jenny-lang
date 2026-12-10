@@ -46,7 +46,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：批 A（`B-20261209-ref-wave0` 5 单）与并行批 A′（`B-20261209-std-found-4` 1 单）已全部验收合入 `develop`，您也已于 2026-12-10 按推荐全选 A 拍板微型提案 [`P-42 v1.1`](../../../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P42-Q1=A` / `P42-Q2=A` / `P42-Q3=A`）。本批次（**批 B**）紧接其后，一次性补齐正式版标准库 `std.math` / `std.cmp` / `std.rand` / `std.hash` / `std.time.Duration` 所需的全部编译器泛型与硬件算术原语地基，并彻底清零全仓最后一个在用临时措施 `TEMP(T21)`。**本批次与并行批 B′（`B-20261210-ref-ownership`，纯 `verify/ownership*` + `borrow_cfg/build.ts`）零源码文件冲突，可完全并行启动。**
+- **背景与目标**：批 A（`B-20261209-ref-wave0` 5 单）与并行批 A′（`B-20261209-std-found-4` 1 单）已全部验收合入 `develop`，您也已于 2026-12-10 按推荐全选 A 拍板微型提案 [`P-42 v1.1`](../../../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P42-Q1=A` / `P42-Q2=A` / `P42-Q3=A`）。本批次（**批 B**）紧接其后，一次性补齐正式版标准库 `std.math` / `std.cmp` / `std.rand` / `std.hash` / `std.time.Duration` 所需的全部编译器泛型与硬件算术原语地基，并彻底清零全仓最后一个在用临时措施 `TEMP(T21)`。**本批次与并行批 B′（`B-20261210-ref-ownership`，纯 `verify/ownership*` + `borrow_cfg/build.ts`）零源码文件冲突，可完全并行启动。**
 - **2 张单子逐一做什么（串行顺序，均走第 0 步设计卡 + 独立核对）**：
   1. **`Std-Found-2a`（8 项一次性根治 + `TEMP` 归零）**：
      - 根治 `D415`（多段模块路径泛型调用，顺删 `std.mem` 特判）、`D416`（`.jni` `jenny_test` 含辅助 `struct` 导入作用域与测试收集）、`D417`（泛型类型别名关联函数调用）、`D418`（`jrt` 补齐结构体 `invariant` 运行期断言与 C99 1:1 对齐）；

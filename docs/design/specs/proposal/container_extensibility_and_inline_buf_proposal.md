@@ -4,10 +4,10 @@
 - **状态**：✅ **已整案拍板（`v1.2`，2026-12-06；待分 `P39-1`～`P39-3` 三步正交落地）**——① `v1.1` 落实首轮[独立评审](#附录-a独立评审claude-acceptance2026-12-06)及用户 `R-1`/`R-5`/`R-6` 裁定，见[附录 B](#附录-bv11-独立评审修订对账与用户裁定记录2026-12-06)；② `v1.2` 落实[定点复核](#附录-cv11-定点复核claude-acceptance2026-12-06)同步修订（`E0613` 覆盖全部 6 个裸内存值/视图原语、`SmallVec.push` 换为真实后置契约 `ensures self.len() >= 1`），并对 `P39-Q1`～`Q7` 全项拍板定案，完整对账与拍板记录见[附录 D](#附录-dv12-定点复核修订对账与整案拍板结论2026-12-06)
 - **级别**：A 级语言与内建底座扩展（补齐用户与标准库在纯安全层及未来 `Unsafe` 层编写一等容器的三块正交原语，不改参数三态、不引入 `&'a T` 生命周期参数）
 - **优先级**：**P1**（`v0.3` 标准库高性能容器与 `v0.4` `C02` 底层扩展前置拼图）
-- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（接 `M0.2.3` 首版 C99 后端准出后、`std` Wave 1B 前分三步正交推进，详见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)：前置 `D386` 在 `C99-0` 前清零；`P39-1` `InlineBuf<T, N>` 全栈落地；`P39-2` `into_iterate(own self)` 随 [`P-23`](./builtin_iteration_declaration_proposal.md) 第 3～5 步落地；`P39-3` `Phantom<T>` 并入 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md) 首片 `FFI-1`）
+- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（接 `M0.2.3` 首版 C99 后端准出后、`std` Wave 1B 前分三步正交推进，详见 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)：前置 `D386` 在 `C99-0` 前清零；`P39-1` `InlineBuf<T, N>` 全栈落地；`P39-2` `into_iterate(own self)` 随 [`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 第 3～5 步落地；`P39-3` `Phantom<T>` 并入 [`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md) 首片 `FFI-1`）
 - **关联规范与提案**：
   - 正式参考：[`R01` §4/§6](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §2/§9](../reference/02_type_system.md)、[`R03` §1.2/§4](../reference/03_traits_and_generics.md)、[`R04` §5.4](../reference/04_errors_and_effects.md)、[`R05` §7](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R06` §3/§4/§6](../reference/06_memory_model_and_axioms.md)、[`R08` §3/§4](../reference/08_ownership_and_borrowing.md)、[`R09` §3/§4](../reference/09_views_and_origin.md)、[`R13` §3/§7/§9](../reference/13_gc_and_managed_heap.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
-  - 候选卷与活跃提案：[`C02`](../candidate/02_domain_boundary_and_ffi.md)、[`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md)、[`P-23`](./builtin_iteration_declaration_proposal.md)、[`P-36`](./stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`](./explicit_mut_slice_proposal.md)
+  - 候选卷与活跃提案：[`C02`](../candidate/02_domain_boundary_and_ffi.md)、[`P-02`](./c_ffi_and_domain_boundary_completion_proposal.md)、[`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md)、[`P-36`](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)
   - 内建真值源蓝图：[`slots.jni`](../../../../library/builtin/slots.jni)、[`vec.jni`](../../../../library/builtin/vec.jni)、[`marker.jni`](../../../../library/builtin/marker.jni)
 - **拍板前**：不修改任何现行规范卷、`library/builtin/*.jni` 真值源、编译器或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
@@ -17,12 +17,12 @@
 
 ### 1.1 问题背景：内建容器与用户自定义容器的能力边界审视
 
-Jenny 在 `v0.2` 通过第 0 层内建槽位缓冲 **`SlotBuf<T>`**（[`R05` §7.2](../reference/05_modules_blueprints_and_stdlib_surface.md)）+ **`std.mem.{swap, replace, take}`**（[`R05` §8.1](../reference/05_modules_blueprints_and_stdlib_surface.md)）+ 两层视图流摘要 **`FlowImpl` / `FlowContract`**（[`R09` §4](../reference/09_views_and_origin.md)），使标准库与用户代码无需裸指针即可安全实现 `HashMap`、`HashSet`、`VecDeque`、`BinaryHeap`、`LruCache`、B-Tree 与图结构（[`P-36`](./stdlib_architecture_and_rust_parity_proposal.md)）。
+Jenny 在 `v0.2` 通过第 0 层内建槽位缓冲 **`SlotBuf<T>`**（[`R05` §7.2](../reference/05_modules_blueprints_and_stdlib_surface.md)）+ **`std.mem.{swap, replace, take}`**（[`R05` §8.1](../reference/05_modules_blueprints_and_stdlib_surface.md)）+ 两层视图流摘要 **`FlowImpl` / `FlowContract`**（[`R09` §4](../reference/09_views_and_origin.md)），使标准库与用户代码无需裸指针即可安全实现 `HashMap`、`HashSet`、`VecDeque`、`BinaryHeap`、`LruCache`、B-Tree 与图结构（[`P-36`](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)）。
 
 但对照内建 [`Vec<T>`](../../../../library/builtin/vec.jni) 享有的编译器白盒能力，审视未来 `v0.3`～`v1.0` 的容器生态扩展性，当前语言仍存在**四项能力落差**：
 
-1. **借用遍历落差（已由 [`P-23`](./builtin_iteration_declaration_proposal.md) 承接）**：用户 `iter fn` 与 `yield` 当前受 `E0109` 门禁保护，待 `P-23` 第 3～5 步放开后，自定义容器即可支持 `for x in c`；
-2. **消费式遍历落差（`P-23` 未覆盖）**：现行 [`R08` §4.5](../reference/08_ownership_and_borrowing.md) 与 [`P-23` §2.1](./builtin_iteration_declaration_proposal.md) 将消费式遍历 `for own x in own c` **硬编码限定于 `Vec<T>` 与 `[N]T`**（不经协议方法）。即使未来 `P-23` 放开用户 `iter fn iterate(self)`，用户编写的 `VecDeque<T>`、`SmallVec<T, N>`、`HashMap<K, V>` 依然无法支持 `for own x in own c`；
+1. **借用遍历落差（已由 [`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 承接）**：用户 `iter fn` 与 `yield` 当前受 `E0109` 门禁保护，待 `P-23` 第 3～5 步放开后，自定义容器即可支持 `for x in c`；
+2. **消费式遍历落差（`P-23` 未覆盖）**：现行 [`R08` §4.5](../reference/08_ownership_and_borrowing.md) 与 [`P-23` §2.1](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 将消费式遍历 `for own x in own c` **硬编码限定于 `Vec<T>` 与 `[N]T`**（不经协议方法）。即使未来 `P-23` 放开用户 `iter fn iterate(self)`，用户编写的 `VecDeque<T>`、`SmallVec<T, N>`、`HashMap<K, V>` 依然无法支持 `for own x in own c`；
 3. **栈内联未初始化容量与连续视图天花板（安全层缺失原语）**：
    - 定长数组 `[N]T` 强制全量初始化，且 `[N]T { fill: v }` 要求 `T: TrivialCopy`（`E0352`），无法承载未填满的 `UniqueMove` / `NeedsDrop` 元素；
    - 若改用 `[N](T?)` 模拟定容缓冲，每个槽位均需付出可空标签与对齐填充开销（64 位下 `[8](i64?)` 实测膨胀至 `128B`，为 `[8]i64` `64B` 的 **2 倍**），且因内存布局含 tag 而**无法零拷贝投影为连续切片 `[]T` / `mut []T`**；
@@ -52,7 +52,7 @@ Jenny 在 `v0.2` 通过第 0 层内建槽位缓冲 **`SlotBuf<T>`**（[`R05` §7
 ## 2. A / B / C 三角取舍（遵循 [`design_principles.md`](../../../rules/design_principles.md) 与 [`lessons.md`](../../../rules/lessons.md) 第 1 条）
 
 1. **保 A（极低心智负担，坚守“零生命周期参数 `'a`、零 `&T` 引用类型”红线）**：
-   - **明确不开放用户级 `@operator("[]")` 返回 `UniqueMove` 左值位置**：一旦允许普通用户函数返回容器内部槽位的左值引用，为阻止“持引用期间调用 `rehash` / `push` 导致悬垂”，语言必然滑向生命周期参数 `'a` 或复杂的签名借用约束。用户容器统一沿用 `@operator("[]")`（服务标量 / `SharedValue` / 子视图）+ `with` / `modify` 作用域闭包（服务任意 `UniqueMove` 原地读写，[`P-36` `R-Map-5`](./stdlib_architecture_and_rust_parity_proposal.md)）。
+   - **明确不开放用户级 `@operator("[]")` 返回 `UniqueMove` 左值位置**：一旦允许普通用户函数返回容器内部槽位的左值引用，为阻止“持引用期间调用 `rehash` / `push` 导致悬垂”，语言必然滑向生命周期参数 `'a` 或复杂的签名借用约束。用户容器统一沿用 `@operator("[]")`（服务标量 / `SharedValue` / 子视图）+ `with` / `modify` 作用域闭包（服务任意 `UniqueMove` 原地读写，[`P-36` `R-Map-5`](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)）。
    - **安全层优先用正交内建原语消除 `Unsafe` 需求**：引入 `InlineBuf<T, const N: isize>`，让 99% 的高性能栈内联容器（`SmallVec`、`ArrayVec`、B-Tree 节点、SSO 缓冲）在纯安全 `.jn` 中即可写出，不必逼开发者下沉到 `raw T`。
 2. **保 B（L0 静态内存安全公理与 `K4-I1` 谓词封闭不变式 100% 闭合）**：
    - `InlineBuf<T, N>` 在编译期与运行期严格维护**前缀初始化不变量 `0 <= len <= N`**：切片投影、下标访问、析构与 GC 复合根扫描均严格限制在已初始化前缀 `[0, len)` 内，从构造上杜绝读取未初始化内存（`READ_UNINIT`）与 GC 误扫垃圾字节；
@@ -242,11 +242,11 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
 
 ---
 
-### 3.2 组件二：统一消费式迭代协议 `into_iterate(own self)`（协同 [`P-23`](./builtin_iteration_declaration_proposal.md)）
+### 3.2 组件二：统一消费式迭代协议 `into_iterate(own self)`（协同 [`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md)）
 
 #### 3.2.1 协议规则
 
-在 [`P-23`](./builtin_iteration_declaration_proposal.md) 确立默认借用迭代方法名为 `iterate(self)` 的基础上，补齐消费式移交路径（`for own pat in own c`）的协议化定义：
+在 [`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 确立默认借用迭代方法名为 `iterate(self)` 的基础上，补齐消费式移交路径（`for own pat in own c`）的协议化定义：
 
 1. **协议方法签名**：
    - 约定 **`into_iterate`** 为全语言消费式迭代协议方法名，固定形态为 **`pub iter fn into_iterate(own self) -> Elem`**（`self` 必须带 `own` 模式；若将 `into_iterate` 声明为只读/`mut self` 或非 `iter fn` 则不构成消费迭代协议）；
@@ -355,7 +355,7 @@ impl<T: NonView, const N: isize> SmallVec<T, N> {
    - **前置依赖**：先关闭基线常量泛型方法查找缺陷 [`D386`](../../../ledger/compiler.md#d386)（及 `D387`）；其余 `P-17` `const N: isize`、`P-37` `slots.jni` `SlotPut<T>` 下标机制与 `P-38` `mut []T` 均已就绪；
    - **建议窗口**：`v0.3` `std.collections` 二期高性能容器（`SmallVec` / `BTreeMap`）建设前独立落地。
 2. **切片 `P39-2`（`into_iterate(own self)` 消费式遍历协议）**：
-   - **前置依赖**：依赖 [`P-23`](./builtin_iteration_declaration_proposal.md) 第 3～5 步（`yield` 与用户 `iter fn` 原位展开机制）；
+   - **前置依赖**：依赖 [`P-23`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 第 3～5 步（`yield` 与用户 `iter fn` 原位展开机制）；
    - **建议窗口**：与 `P-23` 开放用户 `iter fn` 同批或紧随其后落地，一次性打通自定义容器的借用遍历与消费遍历。
 3. **切片 `P39-3`（`Phantom<T>` 逻辑持有标记）**：
    - **前置依赖**：无语法阻塞，主要服务 `raw T` 生态；

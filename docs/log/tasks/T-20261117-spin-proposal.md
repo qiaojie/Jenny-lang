@@ -11,12 +11,12 @@
 
 ## 1. 背景与分支基线说明
 
-- 交接单 [`docs/handoff/T-20261117-spin-proposal.md`](../../handoff/T-20261117-spin-proposal.md) 与前置提案 [`P-29`](../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)、台账 `D166` 均位于 `S2.2` 分支（起点提交 `dbc96d60`；`develop` 分支尚在 `S2.2` 合流前的 `a52c8e19`，不含本交接单与 `P-29`）。因此按与 `P-27`（`0c919c58`）、`P-29`（`745fef33`）一致的口径，基于 `S2.2` 最新起点提交开展工作，并同步建立 `P30` 分支指针指向最新提交。
+- 交接单 [`docs/handoff/T-20261117-spin-proposal.md`](../../handoff/T-20261117-spin-proposal.md) 与前置提案 [`P-29`](../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)、台账 `D166` 均位于 `S2.2` 分支（起点提交 `dbc96d60`；`develop` 分支尚在 `S2.2` 合流前的 `a52c8e19`，不含本交接单与 `P-29`）。因此按与 `P-27`（`0c919c58`）、`P-29`（`745fef33`）一致的口径，基于 `S2.2` 最新起点提交开展工作，并同步建立 `P30` 分支指针指向最新提交。
 
 ## 2. 执行步骤与实测发现
 
 1. **规范与编译器源码全链路核查**：
-   - 核查 [`next/00_syntax_and_control_flow.md` §3.6、附录 A.7](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`next/01_traits_and_generics.md` §2.2、§3.1–§3.5、§4.1、§4.2](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`P-07`](../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](../../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)、[`P-17`](../../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)、[`P-29`](../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) 及台账 `D166`。
+   - 核查 [`next/00_syntax_and_control_flow.md` §3.6、附录 A.7](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`next/01_traits_and_generics.md` §2.2、§3.1–§3.5、§4.1、§4.2](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`P-07`](../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](../../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)、[`P-17`](../../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)、[`P-29`](../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) 及台账 `D166`。
    - 核查 [`compiler/src/syntax/spin_meta/index.ts`](../../../compiler/src/syntax/spin_meta/index.ts)、[`compiler/src/resolve/resolver.ts`](../../../compiler/src/resolve/resolver.ts)、[`compiler/src/verify/decl_check.ts`](../../../compiler/src/verify/decl_check.ts)、[`compiler/src/verify/ty_coverage.ts`](../../../compiler/src/verify/ty_coverage.ts)、[`compiler/src/verify/borrow_cfg/build.ts`](../../../compiler/src/verify/borrow_cfg/build.ts)、[`compiler/src/backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts)。
 2. **编写并实测 17 个现状探针（[`docs/tests/2026-11-17_p30_spin_probes/`](../../tests/2026-11-17_p30_spin_probes/README.md)）**：
    - 实测发现除台账 `D166` 已登记的 `E0348` / `E0347` / `E0344` 断链外，还有三项关键现存缺陷：

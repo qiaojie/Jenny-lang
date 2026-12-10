@@ -2,13 +2,13 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 [`B-20261202-std-prep-frontend`](../orchestrator/batches/B-20261202-std-prep-frontend/plan.md)，一单，无批内依赖，**带第 0 步（`step0_required: true`）**。亦可在本地独立 worktree 手动执行后交独立验收。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Std-Prep-Frontend`；落实已拍板提案 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）的前置静态清障部分。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Std-Prep-Frontend`；落实已拍板提案 [`P-36 v2`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（附录 D：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）的前置静态清障部分。
 - **防撞车边界：** 本单**完全不修改 `compiler/runtime/*`（`jrt.ts`、`gc_rt.ts`、`arena_rt.ts`）与 `library/builtin/*.jni`**，因此可与轨 B [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md) 及主线 `S2.8` **零冲突并行执行**；建议抢在重构 `verify/decl_check/` 全目录的切片 C（`C-2`/`C-3`）之前合入。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-std-prep-frontend`（起点须已含 `P-36`/`P-37` 拍板提交与 `D133` 合入提交 `6f53a97c`）。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头完成实时 `HEAD` 触点核对与影响面预测。
 - **规范变更级别：** A 级已拍板提案分步落地（仅同步本单对应的 [`next/02 §5.1`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) 第 8 行与 [`core/04 §5.2`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) 局部条文；`surface/03` 全卷架构更新留标准库模块落地单）。
-- **落地的提案：** [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §7.1–§7.2 Step 0a（部分落地，不改 `P-36` 整体状态为已完成，在状态行或台账补记 Step 0a 进度即可）。
+- **落地的提案：** [`P-36`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §7.1–§7.2 Step 0a（部分落地，不改 `P-36` 整体状态为已完成，在状态行或台账补记 Step 0a 进度即可）。
 - **台账：** 关闭 [`D339`](../ledger/compiler.md#d339)、[`D340`](../ledger/compiler.md#d340)。
 
 ## 用户已定（2026-12-02 `P-36` 附录 D 拍板结论）
@@ -35,7 +35,7 @@
 
 ## 1. 必读
 
-- 提案与台账：[`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.1、§3.1、§7.1、附录 A/C/D；[`compiler.md`](../ledger/compiler.md) `#d339`、`#d340`。
+- 提案与台账：[`P-36 v2`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) §1.1、§3.1、§7.1、附录 A/C/D；[`compiler.md`](../ledger/compiler.md) `#d339`、`#d340`。
 - 归档复现探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r11b_lru_clean`、`r17_effect_std_probe.mjs`、`r09c_dual_inherent_final`、`r01c_private_import_leak`、`r11c_lru_take_run`）。
 - 规范与源码：[`next/02 §5.1`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)、[`core/04 §5.1–§5.2`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`predicates.ts`](../../compiler/src/sema/predicates.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)、[`package.ts`](../../compiler/src/module/package.ts)、[`blueprint_signature.ts`](../../compiler/src/frontend/blueprint_signature.ts)、[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)。
 

@@ -74,7 +74,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
-- 架构提案：[stdlib_architecture_and_rust_parity_proposal.md](../../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P-36 v2`）
+- 架构提案：[stdlib_architecture_and_rust_parity_proposal.md](../../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（`P-36 v2`）
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

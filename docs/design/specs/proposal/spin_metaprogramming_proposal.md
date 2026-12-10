@@ -14,8 +14,8 @@
     - [`P-13`（`package_and_module_system_proposal.md`）](../../archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md)：§2.3 模块三平面模型（蓝图 `.jni` + 实现 `.jn` + 编译产物第三平面 AST / 摘要元数据）。
     - [`P-16`（`compile_time_reflection_and_meta_attributes_proposal.md`）](./compile_time_reflection_and_meta_attributes_proposal.md) 及评审报告 [`docs/tests/2026-11-02_stage2_proposals_review.md` §3.3](../../../tests/2026-11-02_stage2_proposals_review.md)：本提案定死 `@spin fn<T>` 两阶段 `.spun` 纺纱管线与 `$` 元变量语法底座；结构体字段反射 `fields_of<T>()` / `variants_of<T>()` / `@meta` 的具体 API 留给 `P-16` 后续修订接入（2026-11-17 用户讨论选 B）。
     - [`P-17`（`const_and_executable_builtin_jni_proposal.md`）](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)：已拍板并合入标量编译期常量求值（`evalConstVal`）、受控常量泛型 `<T, const N: isize>` 与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`，本提案将纯值编译期函数合流至 `const fn` 与 `const { ... }`。
-    - [`P-29`（`variadic_type_params_and_tuple_declaration_proposal.md`）](./variadic_type_params_and_tuple_declaration_proposal.md)：§4.5 预留的变长类型参数包 `...T` 编译期展开接入本提案 `@spin fn` 两阶段 `.spun` 底座。
-    - [`P-04`（`gc_acyclic_compile_option_proposal.md`）](./gc_acyclic_compile_option_proposal.md)：状态为“未拍板，待修订到 `v4`”，`spin.gc_policy` 候选值集随 `P-04` 最终定稿对齐。
+    - [`P-29`（`variadic_type_params_and_tuple_declaration_proposal.md`）](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)：§4.5 预留的变长类型参数包 `...T` 编译期展开接入本提案 `@spin fn` 两阶段 `.spun` 底座。
+    - [`P-04`（`gc_acyclic_compile_option_proposal.md`）](../../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)：状态为“未拍板，待修订到 `v4`”，`spin.gc_policy` 候选值集随 `P-04` 最终定稿对齐。
   - 关联台账：[`docs/tests/2026-11-06_r15_deferred_issues.md` 第 187 行 `D166`](../../../tests/2026-11-06_r15_deferred_issues.md#L187)
   - 实测探针与导出副本原型集：[`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md)（含 26 个探针、[`run_all.ts`](../../../tests/2026-11-17_p30_spin_probes/run_all.ts)、现行基线输出 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)、导出副本两阶段 `.spun` 原型补丁 [`proto_two_phase_spun.patch`](../../../tests/2026-11-17_p30_spin_probes/proto_two_phase_spun.patch) 与原型实测输出 [`results_proto_spun.txt`](../../../tests/2026-11-17_p30_spin_probes/results_proto_spun.txt)）
 
@@ -123,7 +123,7 @@ Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.sp
      - `spin.target_pointer_width: usize`：`{32, 64}`；
      - `spin.target_endian: literal`：`{"little", "big"}`；
      - `spin.profile: literal`：`{"debug", "release", "test"}`；
-     - `spin.gc_policy: literal`：候选集对齐 [`P-04`](./gc_acyclic_compile_option_proposal.md)（注：`P-04` 当前状态为“未拍板，待修订到 `v4`”，[`P-07` §2.1](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#L44) 曾写 `{"tracing", "rc_only"}`、[`P-04`](./gc_acyclic_compile_option_proposal.md) 讨论 `"rc_only"`，最终枚举值集随 `P-04` 拍板同步锁死，与未知字符串字面量比较时报编译期错误；回应 `B.3 #1`）；
+     - `spin.gc_policy: literal`：候选集对齐 [`P-04`](../../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)（注：`P-04` 当前状态为“未拍板，待修订到 `v4`”，[`P-07` §2.1](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#L44) 曾写 `{"tracing", "rc_only"}`、[`P-04`](../../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md) 讨论 `"rc_only"`，最终枚举值集随 `P-04` 拍板同步锁死，与未知字符串字面量比较时报编译期错误；回应 `B.3 #1`）；
      - `spin.feature(name: literal) -> bool`：`name` 须为字符串字面量且已在当前包 `Tapestry.toml` 的 `[features]` 表中声明（无清单模式下无任何开启的 feature）。
    - **裁剪时机与死分支规则（回应 `M2`）**：
      - **所有分支（含未选中分支）必须 100% 通过词法与语法解析（Parser）**，杜绝 C `#ifdef` 未激活分支语法腐烂（探针 [`p07d`](../../../tests/2026-11-17_p30_spin_probes/p07d_spin_if_platform_syntax_err_neg.jn)，原型已实测拦截）；
@@ -306,7 +306,7 @@ flowchart TD
 ### 3.7 与 `P-29` `...T`、`P-16` 结构反射的预留接口（问题 9、10）
 
 本提案（选 B）在切片 4 铺好 `.spun` 两阶段管线与 `$` 元变量底座，只预留以下精确挂载槽位、不在本案展开其内部语义：
-1. **对接 [`P-29`](./variadic_type_params_and_tuple_declaration_proposal.md) §4.5 变长类型包 `...T`**：未来开放用户级 `...T` 时，仅对 `@spin fn f<...T>(...)` 放开 `PackGenericParam`，在 `.spun` 纺纱阶段将 `...T` 按调用点元组实参展开为定长形参列表 `p0: T0, p1: T1, ...`，复用 `$i` 元变量索引；普通 `fn` 继续禁止 `...T`。
+1. **对接 [`P-29`](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) §4.5 变长类型包 `...T`**：未来开放用户级 `...T` 时，仅对 `@spin fn f<...T>(...)` 放开 `PackGenericParam`，在 `.spun` 纺纱阶段将 `...T` 按调用点元组实参展开为定长形参列表 `p0: T0, p1: T1, ...`，复用 `$i` 元变量索引；普通 `fn` 继续禁止 `...T`。
 2. **对接 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 结构反射**：未来 `P-16 v2` 只需在 `SpinIterable` 中增补 `fields_of<T>()` / `variants_of<T>()` 并在 `PostfixOp` 增补成员拼接 `expr.$f`（在 `.spun` 中直接打印为普通字段访问 `expr.<field_name>`），即可零冲突复用本案 `.spun` 二阶段类型、可见性（`E0519`）与借用检查。
 
 ---

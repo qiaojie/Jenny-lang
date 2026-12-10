@@ -65,7 +65,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
-- 依据：[P-04](../../../design/specs/proposal/gc_acyclic_compile_option_proposal.md)、next/03 §13
+- 依据：[P-04](../../../design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)、next/03 §13
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

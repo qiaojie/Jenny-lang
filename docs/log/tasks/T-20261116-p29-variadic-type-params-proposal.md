@@ -4,7 +4,7 @@
 - **分支和起点：** `S2.2`，`5ca82b00`（实测基线）
 - **交接单：** [`T-20261116-p29-variadic-type-params-proposal`](../../handoff/T-20261116-p29-variadic-type-params-proposal.md)
 - **产出：**
-  - 提案 [`variadic_type_params_and_tuple_declaration_proposal.md`](../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)（`P-29` `v1`，508 行，八项齐全，已登记 [提案总表](../../design/specs/proposal/README.md)，状态“待评审”）；
+  - 提案 [`variadic_type_params_and_tuple_declaration_proposal.md`](../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)（`P-29` `v1`，508 行，八项齐全，已登记 [提案总表](../../design/specs/proposal/README.md)，状态“待评审”）；
   - 探针与数据 [`docs/tests/2026-11-17_p29_probes/`](../../tests/2026-11-17_p29_probes/README.md)（85 个探针、运行器、两个扫描脚本、文法层原型补丁与结果）；
   - 台账：`D134` 补提案链接，新登记 `D164`、`D165`。
 - **提交：** 本日志所在的 `docs` 提交（只含文档与探针，没有改 `compiler/`、规范现行卷）。

@@ -45,7 +45,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批解决什么问题**：一次性清零 Wave 3 `S2.8-Z` 出口前与切片模型无关的全部 **11 条开放 🔴 Major** 与在用临时措施 **`T19`**（剩余第 12 条 `D367` 由同期推进的 [`P-38`](./../../../design/specs/proposal/explicit_mut_slice_proposal.md) 显式 `mut []T` 提案从结构上消灭）：
+- **这批解决什么问题**：一次性清零 Wave 3 `S2.8-Z` 出口前与切片模型无关的全部 **11 条开放 🔴 Major** 与在用临时措施 **`T19`**（剩余第 12 条 `D367` 由同期推进的 [`P-38`](../../../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) 显式 `mut []T` 提案从结构上消灭）：
   1. **第 1 单 [`T-20261203-jrt-fault-teardown-fixes`](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md)**：根治 `fuzz --gc-fault` 挖出的 7 条运行时/故障拆除红牌（`D352` 影子帧提前弹栈、`D353` `inFlightOwners` 漏记 `rc`、`D354` `stackbuf` 泄漏、`D355` `Vec`/`SlotBuf` `buf` 泄漏、`D356` 钩子抛故障跳第 2 阶段合成析构、`D357` `gc? fn.take()` `illtyped`、`D358` 围栏覆写冲突泄漏右值），并退役 `T19` 让 `checkFaultLeaks` 故障后置泄漏守卫全量默认生效；
   2. **第 2 单 [`T-20261203-controlflow-consume-fixes`](../../../handoff/T-20261203-controlflow-consume-fixes.md)**：在第 1 单全量默认开启故障后置泄漏守卫的更强基线上，根治 `D342` 第 0 步扫出的 4 条前端/降级红牌（`D359` `PropagateExpr` `o?`/`r?.n`、`D360` 嵌套无分号丢弃块尾、`D361` `val` 解构临时宿主与壳宿主绕检、`D362` `CatchExpr` 栈 `dyn` 临时），并做完剩余 `BcExpr` 消费核对表（第 0 步如遇 `D361`/`D362` 规范解读二选一，将停下报 `NEED_HUMAN` 请您拍板）。
 - **并发安全性**：两单串行避免在 `gen.ts`、`compiler.md`、`regression_catalog.md` 上并发冲突；与手动单 [`T-20261203-p38-mut-slice-redteam-review`](../../../handoff/T-20261203-p38-mut-slice-redteam-review.md)（`P-38` 独立红队评审）100% 零文件重叠，推送 `develop` 后可立刻并行开跑。

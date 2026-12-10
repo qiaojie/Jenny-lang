@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 第 3 单（收官单），**依赖 `T-20261202-builtin-prep-2` 合入**，**带第 0 步（`step0_required: true`）**。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-3`；收官已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1 及附录 D：`P37-Q1 = 1A`、`P37-Q3`、`P37-Q6`、`P37-Q8 = A`）与 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = C` 第二层 `D341` 分派）。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-3`；收官已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1 及附录 D：`P37-Q1 = 1A`、`P37-Q3`、`P37-Q6`、`P37-Q8 = A`）与 [`P-36 v2`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = C` 第二层 `D341` 分派）。
 - **分支和起点：** 编排器在 `T-20261202-builtin-prep-2` 合入 `develop` 后从最新基准创建 `orch/T-20261202-builtin-prep-3`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头完成 `ownership_checker.ts` `elemFrozen` 全路径形式化落点核对与影响面预测。

@@ -114,7 +114,7 @@ core/01 §7（现行）写元组“`.0` / `.1` 访问，`val (a, b) = pair` 解�
 
 **状态：自检通过，待独立评审。** 任务日志：[`T-20261116-p29-variadic-type-params-proposal`](../log/tasks/T-20261116-p29-variadic-type-params-proposal.md)。
 
-- **产出：** 提案 [`P-29` `v1`](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)（八项齐全，已登记提案总表，状态“待评审”）；探针与数据 [`docs/tests/2026-11-17_p29_probes/`](../tests/2026-11-17_p29_probes/README.md)（85 个探针、运行器、扫描脚本、文法层原型补丁）。没有改 `compiler/`、规范现行卷、语料。
+- **产出：** 提案 [`P-29` `v1`](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)（八项齐全，已登记提案总表，状态“待评审”）；探针与数据 [`docs/tests/2026-11-17_p29_probes/`](../tests/2026-11-17_p29_probes/README.md)（85 个探针、运行器、扫描脚本、文法层原型补丁）。没有改 `compiler/`、规范现行卷、语料。
 - **核心判断：** `t.p0` 今天也不通（`E0348`）——元组没有字段声明。提案让元组有声明：只能用于 `@builtin` 的参数包 `<...T>` + `struct Tuple<...T> { pub ...p: T }`，`(A, B)` 是 `Tuple<A, B>` 的写法，`t.pN` 就是普通字段访问（复用结构体字段的全部规则）；布局、所有权分类、`type_id`、`jrt` 值表示按构造零变化（元组与结构体走同一个布局函数）。
 - **与交接单粗数不同的地方：** 语料里用到元组的文件是 **27 个**（49 处类型位、36 处表达式位），交接单“5 个”对应的是规范围栏的 5 个文件；两种口径下都没有一处读分量。规范里真正需要读分量的是并发库的 `val (tx, rx) = channel<…>()`（12 处），所以提案建议第一步排在 `P-26` 之后、`S3.3` 之前。
 - **待裁定 9 项**（提案 §9，每项带建议）：元数上限、`()` 的码、参数包约束与 `impl`、诊断显示（交接单点名的 4 项）+ 文法小项、穷尽性精度、新码号、第一步范围、`jrt` 字段名映射。

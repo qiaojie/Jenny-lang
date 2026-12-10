@@ -4,7 +4,7 @@
 - **工作分支**：`orch/T-20261210-std-found-2b-p42-hw-intrinsics`
 - **对照基准**：`develop @ f9ea0d63`；本单起点 `HEAD @ 62fb5dcd`（`Std-Found-2a` 已合入 `9fc55e8e`）
 - **交接单**：[`docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md`](../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
-- **落地提案**：[`P-42 v1.1`](../../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（2026-12-10 用户全选 A 整案拍板：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘与进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全 10 整数）
+- **落地提案**：[`P-42 v1.1`](../../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（2026-12-10 用户全选 A 整案拍板：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘与进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全 10 整数）
 - **当前状态**：第 0 步结构设计卡（v2，已吸收 `claude-acceptance` 首轮核对 8 项修订与口径答复），待复核放行
 
 ---
@@ -66,7 +66,7 @@
 2. 同步更新 [`docs/design/specs/reference/02_type_system.md`](../../design/specs/reference/02_type_system.md) §1.3：
    - 第 4 条补齐第四族 `overflowing_{add,sub,mul,neg,shl,shr}`（及有符号专属 `overflowing_abs`）、无符号专属全宽乘与进借位 `widening_mul -> (low, high)` / `carrying_add` / `borrowing_sub`、全整数 `reverse_bits`；
    - 第 6 条将浮点原语数由 `29` 更新为 `31`，补写 `mul_add`（IEEE 754 单次舍入 `fusedMultiplyAdd` 及特殊值契约）与 `round_ties_even`（IEEE 754 `roundTiesToEven` 并保留 `-0.0`）。
-3. 更新 [`docs/design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md`](../../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md) 状态行写到“已实施，待独立验收”（严禁写“已验收”）。
+3. 更新 [`docs/design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md`](../../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md) 状态行写到“已实施，待独立验收”（严禁写“已验收”）。
 
 ---
 
@@ -278,7 +278,7 @@ grep -rnE "__jn_(popcount|clz|ctz|rot|bswap|bitreverse|ovf|carrying|borrowing|[s
 | **真值源与规范** | `library/builtin/scalars.jni` | **改** | 新增 4 组 76 处方法文档表行与 `impl` 声明 |
 | **真值源与规范** | `docs/design/specs/reference/02_type_system.md` | **改** | §1.3 同步补写 4 组标量原语语义 |
 | **真值源与规范** | `docs/design/specs/reference/17_builtins_registry.md` | **生成** | `builtin-sync` 自动刷新（564 → 640 方法），禁手改 |
-| **真值源与规范** | `docs/design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md` | **改** | 状态行更新为“已实施，待独立验收” |
+| **真值源与规范** | `docs/design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md` | **改** | 状态行更新为“已实施，待独立验收” |
 | **1. 前端** | `compiler/src/frontend/ast_printer.ts` | **不改** | 仅命中 `round` 字面注释/测试无关；元组打印已支持 `(T0, T1)` |
 | **3. 中立 `sema/`** | `compiler/src/sema/builtin_target_alias.ts` | **改** | 扩展 `mapTargetAliasType` 递归处理元组 `(T0, T1)` 与可空（64 位锚定，FC-1） |
 | **3. 中立 `sema/`** | `compiler/src/sema/builtin_index.ts` | **改** | 扩展 `rewriteAliasTypeExpr` 对 `TypeTuple`/`TypeNullable`/`TypeName` 结构递归（FC-2） |

@@ -96,7 +96,7 @@ pub enum TlsRecordType {
 
 1. **允许的底层类型集合**：
    * `: IntType` 仅限固定宽度整数或平台字长整数：**`u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64`, `isize`**（共 10 个）；
-   * 当底层类型声明为平台字长整数 `: isize` 或 `: usize` 时，其位宽（$32$ 位或 $64$ 位）与可表示值域（`[isize.MIN, isize.MAX]` 或 `[0, usize.MAX]`）随目标平台字长变化（对齐 [`P-01` §2.1](./target_abi_and_32_64_layout_proposal.md) 与[阶段 2 评审 §6 第 5 条](../../../tests/2026-11-02_stage2_proposals_review.md)）；
+   * 当底层类型声明为平台字长整数 `: isize` 或 `: usize` 时，其位宽（$32$ 位或 $64$ 位）与可表示值域（`[isize.MIN, isize.MAX]` 或 `[0, usize.MAX]`）随目标平台字长变化（对齐 [`P-01` §2.1](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与[阶段 2 评审 §6 第 5 条](../../../tests/2026-11-02_stage2_proposals_review.md)）；
    * 若写出 `f32`、`bool`、`String` 等非整数类型，编译期报 **`INVALID_ENUM_BACKING_TYPE`**（非法枚举底层类型诊断，合入时由 `next/08` 分配码号）。
 2. **与带载荷变体互斥（严禁混用）**：
    * 只有**全体变体均无载荷**的纯枚举，才允许声明 `: IntType` 或在变体上书写 `= Expr`；

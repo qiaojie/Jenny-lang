@@ -1,15 +1,15 @@
 # 运行期设计 · 04：双模式托管堆 GC 引擎（`cyclic` vs `rc_only`）运行时
 
 > **所属分卷**：`RT-Vol.4`（覆盖 `RT-08` 托管堆 GC 引擎与黄金事件流输出）
-> **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
+> **状态**：✅ 已拍板冻结（v2.2，2026-12-06 随 [`P-12 v2.1`](../../archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06) 整案拍板，作为 `M0.2.3` `C99` 实施基准；本版修订与复核见 `P-12` 附录 B～D）
 > **适用里程碑**：`v0.2` `M0.2.3`（`C99-1` 单线程同步双模式 GC 与 `C99-3` 双后端黄金事件流差分）
-> **关联语言规范**：[`R13`](./../reference/13_gc_and_managed_heap.md)、[`R07`](./../reference/07_storage_classes.md) §7、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-04`](../proposal/gc_acyclic_compile_option_proposal.md)、[`S2.6` 共用降级层设计卡](../../../plan/archive/s2_6_lower_layer_design.md)
+> **关联语言规范**：[`R13`](./../reference/13_gc_and_managed_heap.md)、[`R07`](./../reference/07_storage_classes.md) §7、[`R15` §4](../reference/15_diagnostics_registry.md)、[`P-04`](../../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)、[`S2.6` 共用降级层设计卡](../../../plan/archive/s2_6_lower_layer_design.md)
 
 ---
 
 ## 1. 设计总览与编译期 `JENNY_RT_GC_MODE` 四档裁剪
 
-托管堆 `gc T` 属于**执行域局部（Domain-Local，`!Send`）**存储。根据 [`R13`](./../reference/13_gc_and_managed_heap.md)（统一引用计数 + 后备追踪）与提案 [`P-04`](../proposal/gc_acyclic_compile_option_proposal.md)（`gc_policy = "cyclic" | "rc_only" | "forbid"`，见 `R13 §11`），运行期 `RT-08` 统一由 `jenny_build_cfg.h` 中的单一宏 **`JENNY_RT_GC_MODE`**（与 `P-12` §4 及 `RT-Vol.2` §3.1 同口径，不依赖 `NDEBUG` 隐式组合）控制四档物理裁剪：
+托管堆 `gc T` 属于**执行域局部（Domain-Local，`!Send`）**存储。根据 [`R13`](./../reference/13_gc_and_managed_heap.md)（统一引用计数 + 后备追踪）与提案 [`P-04`](../../archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md)（`gc_policy = "cyclic" | "rc_only" | "forbid"`，见 `R13 §11`），运行期 `RT-08` 统一由 `jenny_build_cfg.h` 中的单一宏 **`JENNY_RT_GC_MODE`**（与 `P-12` §4 及 `RT-Vol.2` §3.1 同口径，不依赖 `NDEBUG` 隐式组合）控制四档物理裁剪：
 
 - `JENNY_RT_GC_MODE == 0`（`NONE` / `gc_policy = "forbid"`）：整块裁除 `RT-08` 编译单元；
 - `JENNY_RT_GC_MODE == 1`（`RC_ONLY_RELEASE`）：物理裁除影子栈、复合根双链、`trace_fn`/`detach_fn`、后备收集器与 `debug_live_list`；

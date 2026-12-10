@@ -123,7 +123,7 @@ flowchart LR
 | 7 | **[`D440`](../ledger/compiler.md#d440)**<br>*(原 `N1`)* | 在 `fn ilog2<T: UnsignedInt>(n: T) -> isize` 内调用 `n.leading_zeros()`：`check` 过、`C99` 过、**`jrt` 报 `illtyped: 整数 isize 不能隐式进入 u8`**（当 `T = u8` 时） | **本次计划预演新检出**：`scalars.jni` 中 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones` 返回固定类型 `isize`（而非 `Self`），但 `backend/js/gen.ts` 对类型集接收者 `n: T` 的标量方法调用误将结果按 `T`（`__td.T`）做 `coerce` 定型；改为严格按内建签名真实返回类型（非 `Self` 时取固定返回类型 `"isize"`）定型 |
 | 8 | **[`D441`](../ledger/compiler.md#d441) + [`D442`](../ledger/compiler.md#d442)**<br>*(原 `N2` + `N3`)* | ① **`D441`**：在 `<T: UnsignedInt>` / `<T: SignedInt>` 内读 `T.BITS` / `T.MAX` / `T.MIN`：`check` 过、`jrt` 过、**`C99` 报 `[UNRESOLVED_IDENT] 未解析标识符 T`**；<br>② **`D442`**：在 `<T: Int>` 内调 `T.default()` 报 `E0339`（须额外叠写 `+ Default`） | **本次计划预演新检出**：<br>① `backend/c99/emit_expr.ts`（`emitFieldExpr`）：单态化函数体内对已绑定为具体标量的类型形参访问内建关联常量 `.MIN`/`.MAX`/`.BITS`（及浮点常量）时，直接发射具体标量常量值而非按局部变量名查找 `T`；<br>② `verify/decl_check/`：核查类型集（`Int`/`SignedInt`/`UnsignedInt`/`Float`/`Numeric`）全体候选成员共有的内建协议特征（`Default`/`Clone`/`Eq`/`Ord`/`Hash`）静态关联调用 `T.default()` 支持，使 `<T: Int>` 无需冗余叠写 `+ Default` 即可调用 `T.default()`（双后端同步跑通） |
 
-### 3.3 `Std-Found-2b`：标量硬件内建指令真化（`emit_builtin.ts`）与 `scalars.jni` 不可替代硬件算术原语补齐（已拍板 [`P-42 v1.1`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)）
+### 3.3 `Std-Found-2b`：标量硬件内建指令真化（`emit_builtin.ts`）与 `scalars.jni` 不可替代硬件算术原语补齐（已拍板 [`P-42 v1.1`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)）
 
 遵循铁律 2（单一真值源）与铁律 3（改语言先提案拍板、再同批切换规范/生成物/编译器/语料），本切片由**零规范改动的后端指令真化**与**微型提案驱动的 4 组真硬件原语下沉**两部分组成：
 
@@ -250,7 +250,7 @@ flowchart LR
 1. **`Std-Found-1`（✅ 已验收合入 `d0fbcd81`）**：[`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）、纯英文 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四级标签、`__jn_mem_*` 仅 `STD_PKG_ID === "std"` 可见；
 2. **`Std-Found-4`（✅ 已验收合入 `28ecf88b`）**：编排器 `blueprint_mode: "frozen"`（`frozen_jni` 仅盲写 `.jn`、锁死 `.jni` 零改动）与 `.jn` 尾随 LF 归一化；
 3. **`Std-Found-2a`（✅ 已验收合入 `9fc55e8e`）**：根治 `D414`～`D418`、`D421`、`D440`～`D442` 并退役编译器最后一项 `T21`；
-4. **`Std-Found-2b`（✅ 已验收合入 `094d748b`）**：[`P-42 v1.1`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md) 4 组 76 处硬件算术原语 + C99 `__builtin_*` 统一收口至 `runtime/c99/rt_core.h` §7；
+4. **`Std-Found-2b`（✅ 已验收合入 `094d748b`）**：[`P-42 v1.1`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md) 4 组 76 处硬件算术原语 + C99 `__builtin_*` 统一收口至 `runtime/c99/rt_core.h` §7；
 5. **`Std-Found-3`（✅ 已验收合入 `4918bbb4`）**：`tools/std_test/` 落地 `C6`（C99 64/32 位 + ASan/UBSan + `--rt-audit=alloc`）、`C5`（文档顶可声明 `max_allocs`/`max_step_ratio` 硬预算）与 `R-Std-7` 零 CJK 门禁（附注：远程 `aarch64` 缺 32 位工具链，模块升格 `Production` 时须在支持真 32 位的宿主如本机 Windows Clang 上验真 `--c99-bits32 on`；工具侧登记 `T23`/`T24` 待后续退役）；
 6. **`Std-Found-5`（✅ 已验收合入 `999f8cdf`）**：刷新 [`.agents/skills/jenny-coding/`](../../.agents/skills/jenny-coding/SKILL.md) 全部三份文件，同步 `P-42`、类型集泛型、`R-Std-1`～`7` 与 `std_test` 新门禁。
 

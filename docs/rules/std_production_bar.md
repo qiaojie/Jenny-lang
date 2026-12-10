@@ -2,7 +2,7 @@
 
 > **何时读**：设计或评审 `library/std/` 下的 `.jni` 蓝图、编写或验收 `.jn` 实现、维护 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、开发 `tools/std_test.ts` 标准库门禁时。
 > **状态**：✅ 现行（2026-12-09 随 `Std-Found-1` 落盘生效）。
-> **关系**：语言与架构总则见 [`P-36`（标准库四层架构与映射总则）](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 与 [`R05`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)；清障与分波推进排期见 [`2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md)；对外发布语言纪律衔接 [`project_discipline.md`](./project_discipline.md) 第 2、6 条。
+> **关系**：语言与架构总则见 [`P-36`（标准库四层架构与映射总则）](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 与 [`R05`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)；清障与分波推进排期见 [`2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md)；对外发布语言纪律衔接 [`project_discipline.md`](./project_discipline.md) 第 2、6 条。
 
 ---
 

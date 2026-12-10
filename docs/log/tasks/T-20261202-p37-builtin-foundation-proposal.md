@@ -17,6 +17,6 @@
 ## 2. 自检实测
 
 - **提案围栏语法解析核验**：
-  - `node compiler/src/jenny.ts parse docs/design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md`：2 段共 38 项声明，**0 诊断通过**；
+  - `node compiler/src/jenny.ts parse docs/design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md`：2 段共 38 项声明，**0 诊断通过**；
   - `parseTokens(..., { allowBuiltinAttr: true })` 核验 `P-37` 全部 6 段 `jenny_decl`（16 个顶层块）：**0 条 `E0105` 语法错误**（仅报提案 §3.2.1 / §3.6.1 明确拟扩充的 2 项 `ret_view = "static" | "none"` 封闭 Schema 预期提示）。
 - **台账追加只读守卫与相对链接校验**：见下方收尾核验。

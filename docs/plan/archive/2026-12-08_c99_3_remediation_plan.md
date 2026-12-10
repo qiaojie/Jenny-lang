@@ -4,7 +4,7 @@
 - **上位计划**：[`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md)（`M0.2.3` 与 `v0.2` 正式准出）
 - **权威输入**：
   - 两轮评审定稿问题报告：[`docs/tests/2026-12-08_c99_3_full_diff_problem_analysis.md`](../../tests/2026-12-08_c99_3_full_diff_problem_analysis.md)（v2.0，含 `agy-design` 附录 A 与 `claude-acceptance` 附录 B 全量实证）
-  - 现行零债规范卷：[`R01`–`R17`](../../design/specs/README.md)（尤其 [`R01 §6.2`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)
+  - 现行零债规范卷：[`R01`–`R17`](../../design/specs/README.md)（尤其 [`R01 §6.2`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../../design/archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md)
   - 编译器架构与避坑纪律：[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)
 
 ---
@@ -26,7 +26,7 @@
 ### 1.1 两轮评审锁定的六条架构红线（所有清障单强制遵守）
 
 1. **全程 `compiler/src/verify/` 零修改**：全部 5 条 `MISSING_EXPR_TYPE` 均已核实为 C99 后端实例方法查找失败后误落 `emit_expr.ts` `2c-v` 的假报错，而非前端 `decl_check` 遗漏；3 张清障单严禁触碰 `verify/`，`impact_scan` 预期零变化。
-2. **严禁修改 `lowerFnSignature` 的 `P-01` 泛型只读传参约定**：裸泛型形参 `T`/`Self`/关联类型默认只读走 `by_const_ptr` 是 [`P-01 v2.2` §4.1](../../design/specs/proposal/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md) 的明文规定，由 `E49` 锁定；函数值 ABI 桥接必须在 `ensureFreeFnClosureThunk` 适配器层完成。
+2. **严禁修改 `lowerFnSignature` 的 `P-01` 泛型只读传参约定**：裸泛型形参 `T`/`Self`/关联类型默认只读走 `by_const_ptr` 是 [`P-01 v2.2` §4.1](../../design/archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md) 的明文规定，由 `E49` 锁定；函数值 ABI 桥接必须在 `ensureFreeFnClosureThunk` 适配器层完成。
 3. **严禁破坏 `R04 §1.1` 16B `jn_error_t` 同构 ABI**：不得为 `E0313-P5` 在 C99 后端破例支持 `! i64` 非 `error` 错误类型，须按规范勘误语料并登记前端漏拦台账。
 4. **严禁违背 `D142`**：`T?` 一律不满足 `Ord`，`ensureOrdFn` 严禁补齐 `TypeNullable`（且 `heap T` 等引用类型同样不满足 `Ord`，只补 `library/builtin/scalars.jni` 登记的 `[N]T` 与 `[]T`）。
 5. **严守 `E37` 与 `E43` 导入方向守卫**：`compiler/src/backend/lower/**` 与 `compiler/src/backend/c99/**` 严禁 import `verify/**` 或 `backend/js/**`；多跳具体关联类型投影归约器必须落位中立层 `compiler/src/sema/type_subst.ts`。

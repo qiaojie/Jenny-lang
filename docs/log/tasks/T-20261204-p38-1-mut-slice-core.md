@@ -1,7 +1,7 @@
 # 任务日志：`T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步：`P38-1`）
 
 - **交接单：** [`docs/handoff/T-20261204-p38-1-mut-slice-core.md`](../../handoff/T-20261204-p38-1-mut-slice-core.md)
-- **落地提案：** [`P-38 v2.2`](../../design/specs/proposal/explicit_mut_slice_proposal.md)（2026-12-04 附录 F 已整案拍板 `P38-Q1`～`Q16` 16/16 全选 `A`，附录 G 已签发开工许可）
+- **落地提案：** [`P-38 v2.2`](../../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（2026-12-04 附录 F 已整案拍板 `P38-Q1`～`Q16` 16/16 全选 `A`，附录 G 已签发开工许可）
 - **工作分支：** `orch/T-20261204-p38-1-mut-slice-core`
 - **基准 `HEAD`：** `d9edba98`（对照基准 `develop` / `origin/develop` @ `4e7a94e6`，含 `T-20261203-controlflow-consume-fixes` 合入提交 `59e3e267`）
 - **当前阶段：** 第 0 步（结构设计卡 + 全触点扫描 + `impact-predict`，核对线放行后进入实现）
@@ -598,7 +598,7 @@
    - `docs/ledger/compiler.md`：`D367`、`D369`、`D370`、`D371` 状态更新为 `已修，待验收线关闭`（仅追加状态轨迹）；经 `ledger_seq.ts alloc D` 领号登记两项 fuzz 检出的 `origin/develop` 基线既有缺陷 `D376`、`D377`。
    - `docs/ledger/ai_friction.md`：`AF1` 更新为 `已修，待验收线关闭`（仅追加状态轨迹）。
    - `docs/ledger/formal.md`：按确认项 #1 经 `ledger_seq.ts alloc FM 1` 领号登记 **`FM2`**（Lean 模型缺 `mut []T` / `IsExclusiveView`，归 `P38-2` 清零，不改 `formal/` 与 `formal_diff.gaps.json`）。
-   - `docs/design/specs/proposal/explicit_mut_slice_proposal.md` 与 `docs/design/specs/proposal/README.md` 同步更新为 `第 1 步（P38-1）实施完成，待独立验收`。
+   - `docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md` 与 `docs/design/specs/proposal/README.md` 同步更新为 `第 1 步（P38-1）实施完成，待独立验收`。
 
 ### 2. `Q14` 词法锁新增内层块精确统计（交接单专项要求）
 

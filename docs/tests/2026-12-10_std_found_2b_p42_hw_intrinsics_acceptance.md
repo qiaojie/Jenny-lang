@@ -3,7 +3,7 @@
 - **验收线**：`claude-acceptance`（编排批次 `B-20261210-std-found-2`，`ACCEPTING` 阶段）
 - **日期**：2026-12-10
 - **验收对象**：`927430ca`（相对 merge-base `f9ea0d63` 改动 35 个文件；实施提交 `e2fdc010`）
-- **落地提案**：[`P-42 v1.1`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P42-Q1 = A`、`P42-Q2 = A`、`P42-Q3 = A`，整案落地）
+- **落地提案**：[`P-42 v1.1`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P42-Q1 = A`、`P42-Q2 = A`、`P42-Q3 = A`，整案落地）
 - **交接单**：[`T-20261210-std-found-2b-p42-hw-intrinsics.md`](../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)；任务日志：[`docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md`](../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 - **留出探针**：[`2026-12-10_std_found_2b_p42_hw_intrinsics_probes/`](./2026-12-10_std_found_2b_p42_hw_intrinsics_probes/README.md)
 - **结论**：**已验收**（附 1 条新登记的基线既有台账 `D447` 与若干告知项）

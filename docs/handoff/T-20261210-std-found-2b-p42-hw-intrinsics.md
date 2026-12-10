@@ -4,13 +4,13 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-std-found-2` 第 2 单，紧接 `T-20261210-std-found-2a-generics-invariant` 合入后开跑；与并行批 `B-20261210-ref-ownership` 零文件冲突）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-std-found-2b-p42-hw-intrinsics`）
 - **必读：**
-  - **已拍板提案**：[`docs/design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P-42 v1.1` ✅ 2026-12-10 用户按推荐全选 A：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘/进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全部 10 整数）
+  - **已拍板提案**：[`docs/design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P-42 v1.1` ✅ 2026-12-10 用户按推荐全选 A：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘/进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全部 10 整数）
   - [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.3（`Std-Found-2b` 规格）
   - 单一真值源与现行规范：[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`docs/design/specs/reference/02_type_system.md`](../design/specs/reference/02_type_system.md) §1.3、[`docs/design/specs/reference/17_builtins_registry.md`](../design/specs/reference/17_builtins_registry.md)
   - 关键触点：[`compiler/src/sema/builtin_target_alias.ts`](../../compiler/src/sema/builtin_target_alias.ts)、[`compiler/src/sema/builtin_index.ts`](../../compiler/src/sema/builtin_index.ts)、[`compiler/src/backend/c99/emit_builtin.ts`](../../compiler/src/backend/c99/emit_builtin.ts)（L1439–L1541）、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)、[`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)
   - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)、[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)
 - **结构设计卡：** **必需（`step0_required: true`）**——第 0 步先在 `docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md` 落盘设计卡，写明：① `scalars.jni` 新增 4 组共 76 处方法的精确声明清单与 `builtin-sync` 产出；② `builtin_target_alias.ts` / `builtin_index.ts` / `verify/decl_check/` / `gen.ts` / `mono.ts` / `emit_builtin.ts` 对元组返回 `(Self, Self)` 与 `(Self, bool)` 的四端联动设计（含 32/64 位 `isize`/`usize` 锚定）；③ `jrt.ts` 基于 `BigInt` 精确单次舍入 IEEE 754 `fma(f32/f64)` 与 `round_ties_even`（含 `NaN`/`±Inf`/`±0.0`/次正规数边界）算法证明；④ C99 `emit_builtin.ts` + `runtime/c99/` `__builtin_*` 硬件指令真化方案（含 `v == 0` 防 `clz`/`ctz` UB 守卫、32 位无 `__uint128_t` 时的 `__jn_u64_widening_mul` 四乘拼装、Clang/GCC 兼容回退）；⑤ 并行零冲突守界确认（**绝不修改 `verify/ownership_checker.ts`、`verify/ownership/`、`verify/borrow_cfg/build.ts`、`state_reset.ts`、`patch_census.py`**）、FC 防线与 `impact-predict` 代码块，经 `claude-acceptance` 核对通过后再编码。
-- **落地的提案：** [`P-42 v1.1`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)（已拍板整案同批落地）。
+- **落地的提案：** [`P-42 v1.1`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（已拍板整案同批落地）。
 
 ---
 

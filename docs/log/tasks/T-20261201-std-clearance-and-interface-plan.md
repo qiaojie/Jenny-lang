@@ -2,7 +2,7 @@
 
 - **Agent：** agy-design
 - **状态：** ✅ 已完成并提交 `develop`（`9dd5e62f`）
-- **来源：** 用户对话直接指派（衔接 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`builtin_gaps.md`](../../ledger/builtin_gaps.md) 与 [`todo.md`](../../plan/todo.md) §4）
+- **来源：** 用户对话直接指派（衔接 [`P-36`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`builtin_gaps.md`](../../ledger/builtin_gaps.md) 与 [`todo.md`](../../plan/todo.md) §4）
 - **分支和起点：** `develop`，`268e3b1a`
 
 ## 做了什么

@@ -4,7 +4,7 @@
 - **基准 `HEAD`**：`a13291a2`（分支 `orch/T-20261202-builtin-prep-2`，对照 `develop` `b81bb302`）
 - **当前状态**：📋 第 0 步设计卡完成，待核对线确认后进入实施
 - **交接单**：[`docs/handoff/T-20261202-builtin-prep-2.md`](../../handoff/T-20261202-builtin-prep-2.md)
-- **落实提案**：[`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 2/3 步（§3.2、§6 第 2 片、附录 C.2 #2、附录 D `P37-Q2`）与 [`P-36 v2`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D `P36-Q3 = 方案 C` 第一层 9 项高频零分配方法）
+- **落实提案**：[`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 2/3 步（§3.2、§6 第 2 片、附录 C.2 #2、附录 D `P37-Q2`）与 [`P-36 v2`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（附录 D `P36-Q3 = 方案 C` 第一层 9 项高频零分配方法）
 - **关联台账**：关闭 [`BG2`](../../ledger/builtin_gaps.md#bg2)、[`D170`](../../ledger/compiler.md#d170)，推进 [`BI1`](../../ledger/builtin_inherent_impl.md#bi1) 第一层
 
 ---

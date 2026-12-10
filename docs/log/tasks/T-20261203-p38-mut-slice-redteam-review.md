@@ -29,7 +29,7 @@
 
 - **总体结论：需修订后再拍板（建议出 `v2`）。** 方向认可，`Q1`/`Q2`/`Q5`/`Q6`/`Q7` 同意推荐项；`Q3`/`Q4`/`Q8` 有条件同意；新增 `Q9`～`Q16` 八项待裁定。
 - **Blocker 2**：B1 独占性缺少承载者（借链令牌未定义，`mut dyn` 基线实测 6 处漏洞）；B2 写权随类型走 + 泛型替换可复制独占视图。
-- **Major 7 / Minor 9**：详见 [提案附录 A](../../design/specs/proposal/explicit_mut_slice_proposal.md)。
+- **Major 7 / Minor 9**：详见 [提案附录 A](../../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)。
 - **未登记的基线缺陷**：`mut dyn` 漏洞（Q01、Q01c、Q01d、Q02、Q04、Q05、Q11）属现行规范（core/03 §3.1 第 2 条“按值转发”）与编译器（`ownership_checker.ts:2670` 来源拍平）的既有 🔴 Major。交接单限定只写附录与探针，本单未改台账，待用户确认后领号登记。
 
 ## 4. 范围与门禁

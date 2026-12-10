@@ -6,7 +6,7 @@
 - **分支和起点：** 编排器从最新 `origin/develop`（含 `P-38 v2.2` 附录 F 拍板与附录 G 签发，以及 `T-20261203-controlflow-consume-fixes` 合入提交）自动创建 `orch/T-20261204-p38-1-mut-slice-core`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** **A 级已拍板提案（第 1/2 步主切换）**——同批更新规范卷（`next/00`、`core/01`、`core/02`、`core/03`、`next/01`、`next/04`、`next/07`、`surface/03`、`next/08`、`next/09`）、内建真值源（`library/builtin/{scalars,vec,arena}.jni`）、全部四个 `*-sync` 生成物、编译器、全仓语料/代码与 `std` 接口清单 `v3`（零中间撕裂态）。
-- **落地的提案：** [`P-38 v2.2`](../design/specs/proposal/explicit_mut_slice_proposal.md)（2026-12-04 附录 F 已整案拍板 `P38-Q1`～`Q16` 16/16 全选 `A`，附录 G 已签发开工许可；本单落地核心主切换，完成后将提案卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 更新为“第 1 步（`P38-1`）实施完成，待独立验收”）。
+- **落地的提案：** [`P-38 v2.2`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（2026-12-04 附录 F 已整案拍板 `P38-Q1`～`Q16` 16/16 全选 `A`，附录 G 已签发开工许可；本单落地核心主切换，完成后将提案卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 更新为“第 1 步（`P38-1`）实施完成，待独立验收”）。
 - **台账：** 关闭 [`D367`](../ledger/compiler.md#d367)（同源多切片 `g(r, mut s)`）、[`D369`](../ledger/compiler.md#d369)（`mut dyn` 借链拍平与按值转发 6 处通道）、[`D370`](../ledger/compiler.md#d370)（`mut dyn` 泛型实参复制）、[`D371`](../ledger/compiler.md#d371)（视图/arena 守卫绑定施加 `own` 时 `gen.ts` 错发 `rt.take` 与 `D114`/`P38-Q15` `W0203` 空操作不一致致 `[READ_MOVED]`）共 **4 条 🔴 Major**，以及观察项 [`AF1`](../ledger/ai_friction.md#af1)（`as_slice` 认知割裂彻底消亡）。
 
 ## 用户已定（2026-12-04 `P-38 v2.2` 附录 F 整案拍板，16/16 全选 A）
@@ -40,7 +40,7 @@
 
 ## 1. 必读
 
-- 提案与全部附录：[`docs/design/specs/proposal/explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md)（正文 §1–§8 + 附录 A～G，尤其注意附录 E.3 与附录 G 末尾对 `N47`/`N48`/`N49` 的精确说明）
+- 提案与全部附录：[`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（正文 §1–§8 + 附录 A～G，尤其注意附录 E.3 与附录 G 末尾对 `N47`/`N48`/`N49` 的精确说明）
 - 基线探针与缺陷台账：[`docs/tests/2026-12-03_p38_review_probes/`](../tests/2026-12-03_p38_review_probes/)、[`docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn`](../tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn)、[`compiler.md`](../ledger/compiler.md#d367)（`D367`、`D369`、`D370`、`D371`）、[`ai_friction.md`](../ledger/ai_friction.md#af1)（`AF1`）
 - 规范卷与 `std` 清单：[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`next/04`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)、[`next/07`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`surface/03`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)、[`2026-12-01_std_modules_and_interfaces_plan.md`](../plan/2026-12-01_std_modules_and_interfaces_plan.md)
 

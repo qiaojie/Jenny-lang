@@ -291,7 +291,7 @@ export interface GcSweepState {
    - **`D333`（开放，点名交 `S2.7-2` 第 0 步第 2 条评估）**：首次可恢复故障抛出后，外层 `rt.exit` / `rt.tend` 栈展开期间若局部析构钩子再次发生可恢复故障，当前尚无单元级 `TeardownCursor` 升格为 `FAULT_DURING_TEARDOWN`（通用缺口：`next/02 §11.3` 第 1 条 / `core/04 §7.6`）。
    - **`D334`（开放，基线既有）**：实施期新种子差分模糊（`seed=538787000`，默认档与 `--gc-audit=stress` 档）在检查器已拒变异体 `E0345/E0345-P105.jn`（`形参模态 → mut`）上暴露 `run.ts:889-890` `<驱动持有 g>` 被绕过检查器强跑 `own g` 置 `moved` 后未摘除复合根，报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`；**已在 `origin/develop`（`f965b620`）导出副本上逐字 1:1 复现**（完全相同审计缺陷 #1 与 239173 步统计），非本单引入，健全性缺陷 0/0。
 3. **顺手连带修复（实施 SOP §4.3，`claude-acceptance` 核对补充 2）**：`compiler/src/jenny.ts:424` 统一使用唯一解析入口 `resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy` 透传给 `load(...)` 的 `RuntimeOptions.gcPolicy` 与 `goldenHeader.gc_policy`（同时修正原先 `goldenHeader` 忽略 `Tapestry.toml [build] gc_policy` 的漏透传）；现有 3 份黄金夹具无 `Tapestry.toml`，不受影响；已补 `exec_tests.ts` #149 断言。
-4. **`P-12` 提案草案残留旧措辞未改（核对补充 G-48 裁断）**：`docs/design/specs/proposal/runtime_library_architecture_proposal.md:83, :128` 仍含“DEAD → detach_fn → pending_free”旧次序措辞；该文件系待评审提案草案而非现行规范，本单不改，供后续评审 `P-12` 时同步。
+4. **`P-12` 提案草案残留旧措辞未改（核对补充 G-48 裁断）**：`docs/design/archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md:83, :128` 仍含“DEAD → detach_fn → pending_free”旧次序措辞；该文件系待评审提案草案而非现行规范，本单不改，供后续评审 `P-12` 时同步。
 5. **Pre-`S2.6` 直接 API 单测保护（`jrt_tests.ts:3431`）**：`S2.4-3` 万级深链单测未登记 `defineGcType` / 影子帧（全为 `typeIdx === 0`）；`shouldTriggerFallbackCollect` 的 `traceableLiveCount > 0` 数学必要条件自然豁免，零修改既有测试。
 
 ---

@@ -7,8 +7,8 @@
 - **优先级**：**P0（`M0.2.3` `C99-0`/`C99-1` 与 `std` Wave 1A `1A-4` `std.hash` / `1A-6` `HashMap` 开工前置）**
 - **建议实施阶段**：在 `M0.2.3` `C99-0` 与 `std` `1A-4` 动工前，以**单一切片同批原子切流**落地并关闭 [`D143`](../../../ledger/compiler.md#d143)
 - **关联规范与设计文档**：
-  - 正式参考：[`R02` §1.2、§3.1–§3.2](../reference/02_type_system.md)、[`R03` §1.2、§2.2](../reference/03_traits_and_generics.md)、[`R17`](../reference/17_builtins_registry.md)
-  - 协同提案与计划：[`P-01 v2.2`（32/64 位数据模型）](./target_abi_and_32_64_layout_proposal.md)、[`P-12 v2.1`（`libjenny_rt` `RT-02`）](./runtime_library_architecture_proposal.md)、[`RT-Vol.1` §2.2](../runtime/01_allocator_and_string_rt.md)、[`std` 模块与接口规划 §4.1](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md#41-stdhashhashmodjnijn)
+  - 正式参考：[`R02` §1.2、§3.1–§3.2](../../specs/reference/02_type_system.md)、[`R03` §1.2、§2.2](../../specs/reference/03_traits_and_generics.md)、[`R17`](../../specs/reference/17_builtins_registry.md)
+  - 协同提案与计划：[`P-01 v2.2`（32/64 位数据模型）](./target_abi_and_32_64_layout_proposal.md)、[`P-12 v2.1`（`libjenny_rt` `RT-02`）](./runtime_library_architecture_proposal.md)、[`RT-Vol.1` §2.2](../../specs/runtime/01_allocator_and_string_rt.md)、[`std` 模块与接口规划 §4.1](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md#41-stdhashhashmodjnijn)
 
 ---
 
@@ -17,14 +17,14 @@
 ### 1.1 现行 `Hash.hash(self) -> u64` 的三处结构性错位（台账 [`D143`](../../../ledger/compiler.md#d143)）
 
 1. **字符串底层 32 位缓存与表面 `u64` 签名的“假 64 位”错位及裸 FNV-1a 低位未雪崩缺陷**：
-   - [`R02` §3.1–§3.2](../reference/02_type_system.md) 为将 `String` 与静态池 `literal` 的 `ptr - 8` 前置头严格控制在 `8B { rc: u32, hash_cache: u32 }`，底层只计算并缓存非零 32 位裸 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1u`），公开 `.hash(self) -> u64` 仅对 `h32` 做无符号零扩展 `h32.as<u64>()`；
+   - [`R02` §3.1–§3.2](../../specs/reference/02_type_system.md) 为将 `String` 与静态池 `literal` 的 `ptr - 8` 前置头严格控制在 `8B { rc: u32, hash_cache: u32 }`，底层只计算并缓存非零 32 位裸 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1u`），公开 `.hash(self) -> u64` 仅对 `h32` 做无符号零扩展 `h32.as<u64>()`；
    - 一方面，字符串 `.hash()` 的 `u64` 返回值**高 32 位恒为全 `0`**（下游若取高位作控制指纹将 100% 退化为 `0`）；另一方面，裸 FNV-1a 每步 `(h ^ byte) * 0x01000193u mod 2^32` 的低 `k` 位仅依赖各字节低 `k` 位（实测 `"a"` `0x61` 与 `"q"` `0x71` 的 `raw & 0xf` 同为 `12`，`"xa"` 与 `"xq"` 同为 `2`），导致 Robin-Hood `HashMap` 直接取低位 `h & mask` 时只在字节高位有差异的键固定同桶碰撞，迫使容器对每次 `k.hash()` 额外做二次混淆。
 2. **原生 32 位目标（`armv7` / `riscv32` / `i686`）上的双字乘法与寄存器对负担**：
-   - 按现行 [`R03` §1.2](../reference/03_traits_and_generics.md) 与 `compiler/runtime/jrt.ts:11014`，整数、`struct`、`enum`、`[]T`、元组自动合成的 `Hash` 采用 64 位 FNV-1a 乘法（`* 0x100000001b3ULL`）并返回 `uint64_t`；
+   - 按现行 [`R03` §1.2](../../specs/reference/03_traits_and_generics.md) 与 `compiler/runtime/jrt.ts:11014`，整数、`struct`、`enum`、`[]T`、元组自动合成的 `Hash` 采用 64 位 FNV-1a 乘法（`* 0x100000001b3ULL`）并返回 `uint64_t`；
    - 在真 32 位硬件目标上，每次字段/元素折叠均需拆成多条 32 位乘加指令，且每个 `.hash()` 调用均占用双寄存器对返回。
 3. **容器桶缓存空间与窄化摩擦**：
    - 通用 `Hash` 特征的核心职责是服务内存哈希表桶寻址与快速不等过滤（正确性始终由 `Eq` 兜底；需要 64/128 位抗碰撞摘要或带密钥防 HashDoS 的场景本应由 `std.hash` 专用哈希器承担）；在缓存哈希值的开放寻址表项中，`u32` 较 `u64` 每槽可省 `4B`（属 L2 **目标值（待实测）**）；
-   - 同时，由于 Jenny 支持同符号无损自动拓宽（`u8 → u16 → u32 → u64`，[`R02` §1.2](../reference/02_type_system.md)），现行返回 `u64` 使 `u32` 接收方静态报错，而改为返回 `u32` 后，既可直接作 `u32` 使用，又可零诊断无损拓宽进 `u64` 位置。
+   - 同时，由于 Jenny 支持同符号无损自动拓宽（`u8 → u16 → u32 → u64`，[`R02` §1.2](../../specs/reference/02_type_system.md)），现行返回 `u64` 使 `u32` 接收方静态报错，而改为返回 `u32` 后，既可直接作 `u32` 使用，又可零诊断无损拓宽进 `u64` 位置。
 
 ### 1.2 当前 `develop` 基线（`019fed60`）实测记录
 
@@ -49,7 +49,7 @@
 
 ### 3.1 内建 `Hash` 契约与方法签名统一为 `u32`
 
-1. **核心特征签名（[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) / [`R03` §1.2](../reference/03_traits_and_generics.md)）**：
+1. **核心特征签名（[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni) / [`R03` §1.2](../../specs/reference/03_traits_and_generics.md)）**：
    ```jenny_decl fragment
    @builtin(builtin_trait, auto_derive = "true")
    pub trait Hash {
@@ -58,7 +58,7 @@
    ```
 2. **全部内建固有 `.hash(self)` 与 `impl Hash` 同步切为 `-> u32`**：
    - 涵盖 `String`、`str`、`literal`、`gc T`（固有方法与 `impl Hash`），以及 `i8`..`i64`、`u8`..`u64`、`isize`、`usize`、`bool`、`char`、`Ordering`、`FaultCode`、`[]T`、`[N]T`、`T?`、`Range<T>`、`RangeInclusive<T>`、`SlotPut<T>`（`isize`/`usize` 为透明别名复用定宽整数 `impl`；共 5 个内建 `.jni` 文件 **27** 处声明）；
-   - **明确保持 `u64` 不变的类型反射原语**：编译期 `typeid<T>() -> u64` 与擦除载体 `dyn_type_id(self) -> u64` 承载高 32 位包模块哈希 + 低 32 位类型键哈希的全局唯一复合身份（[`R03` §2.2](../reference/03_traits_and_generics.md)，服务 `dyn` $O(1)$ 向下转型），不属于容器哈希契约，**维持 `u64` 不变**。
+   - **明确保持 `u64` 不变的类型反射原语**：编译期 `typeid<T>() -> u64` 与擦除载体 `dyn_type_id(self) -> u64` 承载高 32 位包模块哈希 + 低 32 位类型键哈希的全局唯一复合身份（[`R03` §2.2](../../specs/reference/03_traits_and_generics.md)，服务 `dyn` $O(1)$ 向下转型），不属于容器哈希契约，**维持 `u64` 不变**。
 
 ### 3.2 统一全位雪崩 32 位混合原语与全类型散列规范（值类型 `jrt` ↔ C99 逐位同构）
 
@@ -97,7 +97,7 @@ static inline uint32_t __jn_hash_mix32(uint32_t seed, uint32_t word) {
 
 各类型类别的 `Hash.hash(self) -> u32` 规则如下：
 
-1. **字符串三态族 `literal`、`str`、`String`（[`R02` §3.1–§3.2](../reference/02_type_system.md)，采纳评审 `A.1` 方案 `1a` 缓存前终混）**：
+1. **字符串三态族 `literal`、`str`、`String`（[`R02` §3.1–§3.2](../../specs/reference/02_type_system.md)，采纳评审 `A.1` 方案 `1a` 缓存前终混）**：
    - **算法（缓存前终混）**：对 UTF-8 字节序列按 32 位 FNV-1a（基值 `0x811c9dc5u`、质数 `0x01000193u`）扫描后，**立即执行一次 `__jn_fmix32` 终混**，若结果为 `0u` 归一化为 `1u` 得 `h32: u32`（即 `__jn_str_hash32_nonzero`）。因 `__jn_fmix32` 是 `uint32_t` 上的严格双射且 `fmix32(0) == 0`，该终混不损失任何熵、不增加任何 32 位碰撞，同时彻底消除裸 FNV-1a 低 `k` 位仅依赖各字节低 `k` 位的缺陷（实测 `"a"`/`"q"` 裸值 `0xe40c292c`/`0xf40c425c` 低 4 位同为 `12`，终混后为 `0x1a80b1b3`/`0x5d088f3a`，低 4 位分别为 `3` 与 `10`；`"xa"`/`"xq"` 低 4 位由同为 `2` 变为 `11` 与 `3`）；
    - **缓存与单指令加载守恒**：`0b00` 字面量态在编译期（动态字面量池在驻留入池时）直接将终混后的 `h32` 预置入 `[ro_ptr - 4]`，`0b01` 态 `String` 在首次未命中（`hash_cache == 0`）时计算并 relaxed 原子写入 `[ptr - 4]` `hash_cache: u32`，`str` 切片直接扫描字节调用 `__jn_str_hash32_nonzero` 算出 `h32`。因此 **`literal.hash()` 与已缓存 `String.hash()` 命中路径依然是单条 32 位加载指令（0 条运行期额外混淆指令）**，跨三态哈希值 100% 相等（需要未终混标准 FNV-1a-32 校验值的外部协议场景使用 `std.hash.fnv1a_32(bytes)`）。
 2. **整数标量（10 类）、`bool`、`char`（跨 32/64 位 `isize`/`usize` 同值恒等，且 32 位目标零 `uint64_t` 指令）**：
@@ -105,7 +105,7 @@ static inline uint32_t __jn_hash_mix32(uint32_t seed, uint32_t word) {
    - **有符号 `<= 32` 位（`i8`、`i16`、`i32`、32 位 `isize`）**：设 `int32_t s = (int32_t)v; uint32_t h = __jn_fmix32(((uint32_t)s) ^ JN_HASH32_BASIS);`，当 `s >= 0` 时返回 `h`，当 `s < 0` 时返回 `__jn_fmix32(h ^ 0x9e3779b8u)`（其中常量 `0x9e3779b8u == (uint32_t)(0xFFFFFFFFu + 0x9e3779b9u)`，全程纯 32 位运算）；
    - **64 位整数（`i64`、`u64` 及 64 位 `isize`/`usize`）**：设 `uint64_t bits = (uint64_t)v; uint32_t lo = (uint32_t)bits, hi = (uint32_t)(bits >> 32); uint32_t h = __jn_fmix32(lo ^ JN_HASH32_BASIS);`，当 `hi == 0u` 时返回 `h`，否则返回 `__jn_fmix32(h ^ (hi + 0x9e3779b9u))`；
    - **关键代数性质**：① `i64`/`u64` 的高 32 位完整参与雪崩（如 `(1_i64 << 40)` 与 `(2_i64 << 40)` 哈希不同）；② 任意落在 32 位范围内的整数值（无论正负）在 `i8`/`i16`/`i32`/`i64`/`isize`（32 位与 64 位）及 `jrt` `BigInt.asUintN(64, v)` 下均产出**逐位完全相同的 `u32` 哈希值**！
-3. **可空类型 `T?`（[`R03` §1.2](../reference/03_traits_and_generics.md)，`D142` 守恒）**：
+3. **可空类型 `T?`（[`R03` §1.2](../../specs/reference/03_traits_and_generics.md)，`D142` 守恒）**：
    - `null` 的哈希恒为 **`0xFFFFFFFFu`（`u32::MAX`）**；
    - 非空值 `some(x)` 直接返回内层 `x.hash() -> u32`、不混标签，严格守恒混写判等 `x: T? == y: T` 下的同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
 4. **序列与复合类型自动合成（`[]T`、`[N]T`、元组、无钩子 `struct` / `enum`、`Range`、`RangeInclusive`、`Ordering`、`FaultCode`、`SlotPut`）**：
@@ -151,11 +151,11 @@ static inline uint32_t __jn_hash_mix32(uint32_t seed, uint32_t word) {
    - [`library/builtin/string.jni`](../../../../library/builtin/string.jni)（6 处：`String`、`str`、`literal` 的固有 `hash` 与 `impl Hash`）；
    - [`library/builtin/slots.jni`](../../../../library/builtin/slots.jni)（1 处：L38 `SlotPut<T>` 的 `impl Hash`）；
    - [`library/builtin/domains.jni`](../../../../library/builtin/domains.jni)（2 处：L112、L116 `GcRef<T>` 的固有 `hash` 与 `impl Hash`）；
-   - 运行 `cd compiler && node src/jenny.ts builtin-sync` 刷新 `compiler/src/sema/builtins.gen.ts`、`builtins_ast.gen.ts` 及 [`R17`（`17_builtins_registry.md`）](../reference/17_builtins_registry.md) 起止标记汇总表。
+   - 运行 `cd compiler && node src/jenny.ts builtin-sync` 刷新 `compiler/src/sema/builtins.gen.ts`、`builtins_ast.gen.ts` 及 [`R17`（`17_builtins_registry.md`）](../../specs/reference/17_builtins_registry.md) 起止标记汇总表。
 2. **现行规范卷、运行期提案与专卷（已拍板文档显式留痕修订）**：
-   - [`R02`（`02_type_system.md`）](../reference/02_type_system.md) §3.1（L207–208）、§3.2（L227）：将非零 `h32: u32` 定义更新为 UTF-8 字节 FNV-1a 经 `__jn_fmix32` 终混后的非零 `u32`（`0 → 1`），`lit.hash() -> u32` / `.hash(self) -> u32` 直接读取 `[ptr - 4]` 单条 32 位加载指令返回 `h32`（删去 `h32.as<u64>()` 零扩展表述）；
-   - [`R03`（`03_traits_and_generics.md`）](../reference/03_traits_and_generics.md) §1.2（L79、L81、L83、L89、L93–L94）：`Hash` 签名改为 `pub fn hash(self) -> u32`，更新标量与 `struct`/`enum`/`[]T` 32 位全雪崩混合规则、`gc` 地址身份散列说明及 `T?` `null` 哈希 `0xffffffff`（`u32::MAX`）；
-   - [`P-12`（`runtime_library_architecture_proposal.md`）](./runtime_library_architecture_proposal.md)（升版 `v2.1 → v2.2`）§1.2 #5、§3.1 `RT-02`、§6 及 [`RT-Vol.1`（`01_allocator_and_string_rt.md`）](../runtime/01_allocator_and_string_rt.md)（升版 `v2 → v2.1`）§2.2（L94–102）、§2.4（L115）、[`runtime/README.md`](../runtime/README.md)（L15）：将 `__jn_fnv1a32_nonzero` 升级为带 `__jn_fmix32` 终混的 `__jn_str_hash32_nonzero` 且公开返回 `uint32_t`，**并在 `P-12` 与 `RT-Vol.1` 卷首状态/版本记录中显式登记“随 `P-40` 拍板同步修订”，不做无痕修改**；
+   - [`R02`（`02_type_system.md`）](../../specs/reference/02_type_system.md) §3.1（L207–208）、§3.2（L227）：将非零 `h32: u32` 定义更新为 UTF-8 字节 FNV-1a 经 `__jn_fmix32` 终混后的非零 `u32`（`0 → 1`），`lit.hash() -> u32` / `.hash(self) -> u32` 直接读取 `[ptr - 4]` 单条 32 位加载指令返回 `h32`（删去 `h32.as<u64>()` 零扩展表述）；
+   - [`R03`（`03_traits_and_generics.md`）](../../specs/reference/03_traits_and_generics.md) §1.2（L79、L81、L83、L89、L93–L94）：`Hash` 签名改为 `pub fn hash(self) -> u32`，更新标量与 `struct`/`enum`/`[]T` 32 位全雪崩混合规则、`gc` 地址身份散列说明及 `T?` `null` 哈希 `0xffffffff`（`u32::MAX`）；
+   - [`P-12`（`runtime_library_architecture_proposal.md`）](./runtime_library_architecture_proposal.md)（升版 `v2.1 → v2.2`）§1.2 #5、§3.1 `RT-02`、§6 及 [`RT-Vol.1`（`01_allocator_and_string_rt.md`）](../../specs/runtime/01_allocator_and_string_rt.md)（升版 `v2 → v2.1`）§2.2（L94–102）、§2.4（L115）、[`runtime/README.md`](../../specs/runtime/README.md)（L15）：将 `__jn_fnv1a32_nonzero` 升级为带 `__jn_fmix32` 终混的 `__jn_str_hash32_nonzero` 且公开返回 `uint32_t`，**并在 `P-12` 与 `RT-Vol.1` 卷首状态/版本记录中显式登记“随 `P-40` 拍板同步修订”，不做无痕修改**；
    - [`2026-12-01_std_modules_and_interfaces_plan.md`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) §4.1–§4.2：按 `P40-Q3` 同步 `std.hash` 双层接口及 `HashMap` 直接使用 `k.hash() & mask` 契约。
 3. **编译器前端与 `jrt` 参考运行时（共 4 个 `.ts` 文件）**：
    - [`compiler/src/verify/decl_check/call_sig.ts`](../../../../compiler/src/verify/decl_check/call_sig.ts)（L527）：合成 `Hash.hash` 返回类型 `U64` → `U32`；
@@ -178,7 +178,7 @@ static inline uint32_t __jn_hash_mix32(uint32_t seed, uint32_t word) {
 
 ---
 
-## 7. 回测反查（[`regression_catalog.md`](../tests/regression_catalog.md)）
+## 7. 回测反查（[`regression_catalog.md`](../../specs/tests/regression_catalog.md)）
 
 - **触及公理与契约**：`R02 §1.2`（同符号无损拓宽 `u32 ⪯ u64`）、`R02 §3.1–§3.2`（字符串 `ptr - 8` 非零 `h32` 恒等）、`R03 §1.2`（`Eq`/`Hash` 成组一致性、同余公理与 `D142` `T?` 空值散列）、`R13 §1`（`gc T` 地址恒定身份散列）；
 - **必跑回归套件**：四大真值源门禁（尤其 `E26` `builtin-check`）、`E9`（`tests/sema/run_tests.ts`，含其带起的 `tests/mem_and_traits/run_tests.ts`）、`E11`（`tests/diagnostics/run_tests.ts`）、`E16`（`spec_corpus --strict`）、`E18`（`tests/runtime/jrt_tests.ts`）、`E20`（`tests/runtime/exec_tests.ts`）、`E23` / `E24`（参考执行差分与差分模糊）、`E42`（形式化预言机差分），全量 `regress.ts --full` 47/47 通过。

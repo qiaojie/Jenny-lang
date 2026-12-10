@@ -4,7 +4,7 @@
 - **基准 `HEAD`**：`34bdd520`（分支 `orch/T-20261202-builtin-prep-3`，对照 `develop` `d497e46b`；依赖 `T-20261202-builtin-prep-2` 已合入）
 - **当前状态**：📋 第 0 步设计卡完成，待核对线确认后进入实施
 - **交接单**：[`docs/handoff/T-20261202-builtin-prep-3.md`](../../handoff/T-20261202-builtin-prep-3.md)
-- **落实提案**：[`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 3/3 步全案收官（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1、附录 D `P37-Q1 = 1A`/`P37-Q3`/`P37-Q6`/`P37-Q8 = A`）与 [`P-36 v2`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = 方案 C` 第二层 `D341` 分派）
+- **落实提案**：[`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 3/3 步全案收官（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1、附录 D `P37-Q1 = 1A`/`P37-Q3`/`P37-Q6`/`P37-Q8 = A`）与 [`P-36 v2`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = 方案 C` 第二层 `D341` 分派）
 - **关联台账**：关闭 [`BG1`](../../ledger/builtin_gaps.md#bg1)、[`BG3`](../../ledger/builtin_gaps.md#bg3)、[`BG6`](../../ledger/builtin_gaps.md#bg6)、[`D335`](../../ledger/compiler.md#d335)、[`D336`](../../ledger/compiler.md#d336)、[`D337`](../../ledger/compiler.md#d337)、[`D338`](../../ledger/compiler.md#d338)、[`D341`](../../ledger/compiler.md#d341)；推进 [`BI1`](../../ledger/builtin_inherent_impl.md#bi1)（追加 `D341` 已打通）；为观察项 [`AF1`](../../ledger/ai_friction.md#af1) 挂载 `E0106` 精确 `fixRecipe`（`AF1` 保持“观察中”）
 
 ---

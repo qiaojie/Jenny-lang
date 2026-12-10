@@ -321,8 +321,8 @@
 | [**D362**](#d362) | `CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）时，`gen.ts:4212-4213,4229` 先经 `rt.use` 将 `r` 复制进语句级临时 `$v` 再对 `rt.unwrap($v)` 调 `rt.dynOf`，使胖指针指向语句级临时并在语句出口后触发 `[UAF]`（检查器未报 `E0207`） | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D362`，基线 `bb865254` 实测） | backend/js/gen.ts `CatchExpr` + verify/ownership_checker.ts `originOf` | 🔴 Major | 已验收 | `T-20261203-controlflow-consume-fixes`（`054f8a1f` 自检通过，待独立验收） |
 | [**D363**](#d363) | 控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`：`val f: fn() -> i64 = if c { *p } else { *q }` 与 `f = if c { *p } else { g }` 零诊断，顶层 `val f = *p` 才报 `E0205`（基线既有） | `T-20261202-d342-shell-implicit-move` 独立验收留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 `baseline_gap/d363_shell_heapfn_deref_r3.jn`，merge-base 基线同样漏报） | verify/ownership_checker.ts `consumeInitBody` R3 检查 | 🟡 Minor | 已验收 | `T-20261203-controlflow-consume-fixes`（`054f8a1f` 连带修复自检通过，待独立验收） |
 | [**D367**](#d367) | 只读切片形参与 `mut` 切片形参同源别名传入同一调用（`val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`），被调方内 `r[0].as_slice()` 元素视图存活期经 `s[0] = …` 覆写元素：`check` 零诊断，`jrt` 报 `[STALE_REF]`（被调方按形参互不别名分析，调用点不按 `Origin` 判两切片实参别名） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d367_param_slices_alias.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | verify/ownership_checker.ts 调用点实参排他（`borrowRoots` / 视图实参 `Origin` 重叠）+ core/02 §3.5 / D233 口径 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
-| [**D369**](#d369) | `mut dyn Trait` 独占锁仅锁宿主不锁独占视图绑定自身（`Origin` 拍平 + `core/03 §3.1` 第 2 条按值转发）：经 `mut dyn` 派生只读视图再写、复制 `mut dyn`、跨函数返回转发或闭包捕获转发均 `check` 零诊断，`jrt` 触发 `[STALE_REF]`（并发双独占写更无故障漏过 `jrt`） | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)），基线探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`（`develop` `62df1396` 实测） | verify/ownership_checker.ts（`originOf` 拍平、`exclusiveHit`、闭包/`FlowImpl`）+ core/03 §3.1 第 2 条 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
-| [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
+| [**D369**](#d369) | `mut dyn Trait` 独占锁仅锁宿主不锁独占视图绑定自身（`Origin` 拍平 + `core/03 §3.1` 第 2 条按值转发）：经 `mut dyn` 派生只读视图再写、复制 `mut dyn`、跨函数返回转发或闭包捕获转发均 `check` 零诊断，`jrt` 触发 `[STALE_REF]`（并发双独占写更无故障漏过 `jrt`） | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B1](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)），基线探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`（`develop` `62df1396` 实测） | verify/ownership_checker.ts（`originOf` 拍平、`exclusiveHit`、闭包/`FlowImpl`）+ core/03 §3.1 第 2 条 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
+| [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
 | [**D371**](#d371) | `arena(mut) []i64.get_mut()?` 派生的局部守卫视图 `m: []i64` 在分支内被 `val _ = own m` 移交后，分支外 `bump(mut m[0])` 检查器零诊断接受，运行期触发 `[READ_MOVED]`（`develop` `6b248469` 基线既有 1:1 复现） | `T-20261203-jrt-fault-teardown-fixes` 实施期常规档新种子 fuzz（`seed=675988000`，种子 `E0325/E0325-P2.jn` 经「分支内新绑定（只在分支内用）」变异） | verify/ownership_checker.ts（`own` 对 `[]T` 视图/arena 守卫绑定未标记移交）+ backend/js/gen.ts | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
 | [**D372**](#d372) | 非 `gc` 宿主位置上的可空托管引用 `.take()`（局部 `var f: gc? fn() -> i64` 或 `var n: gc? Node`、普通结构体字段 `p.cb` / `p.n`）被 `gen.ts` 按 `gc` 载荷方法调用降级（先 `rt.gcRefVal` 解引用再 `rt.call(值, "take")`）：`check` 零诊断，`jrt` 报 `illtyped`（`gc fn 上没有内建方法 take` / `未定义的方法 rec.take`；空值时 `gcRefVal 期望 gc 引用，得到 null`）；经 `gc` 宿主字段路径（`c.cb.take()`、`c.n.take()`）正常 | `T-20261203-jrt-fault-teardown-fixes` 独立验收留出探针 `H05`/`H05b`/`H05c`（[报告](../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md)），merge-base 基线 `50757e0e` 1:1 复现 | backend/js/gen.ts 方法调用降级（`gc?` 接收者 `Nullable.take` 与 `gc` 载荷自动解引用分派）+ runtime/jrt.ts `gcEnterMethodGuard` | 🔴 Major | 已验收 | `T-20261204-wave3-final-red-majors` |
 | [**D373**](#d373) | `while` 条件含模式匹配（`while mk_opt() is some(a)`、`while mk_opt() is some(own a)`、`while true && (mk(), one()) is (a, _)`）时，`gen.ts:3139,3158` 在 `declareMatches` 与循环体 `loopBodyStmts` 之前即发射 `rt.tend(m)` 提前销毁临时被测宿主（且 `IsTestExpr` 路径漏发 `rt.consumeMatchHost`）：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D373a`/`b`/`c`，基线 `b76fa84e` 实测） | backend/js/gen.ts `whileStmt` | 🔴 Major | 已验收 | `T-20261204-wave3-final-red-majors` |
@@ -2005,7 +2005,7 @@
 - **复现**：`2026-11-15_spec_pending_markers_census_probes/t1`、`e320_a`
 - **修法 / 关闭条件**：**待裁定**：规范补文法（并实现），还是改正文删掉这个例子；开放（待裁定）。验收线建议补文法（`PostfixOp` 加 `"." , IntLit`，`Pattern` 加元组模式）并实现，不建议删正文：删了元组就只剩构造和整体传递；`()` 类型随同一批定：文法改成至少两项（`()` 报 `E0105`，或给专用码提示改用 `void`）。**用户 2026-11-16 裁定：分量访问写 `t.p0` / `t.p1`**（不用 `t.0`，避免混淆）；解构 / 模式、内建声明形式与元数上限、`t.0` 的报错见[决策单](../plan/archive/census_rulings_decision_sheet.md)第 3 项，待定。**用户 2026-11-16 定元组声明改用新增的可变个数泛型参数 `...T`（另立提案 `P-29`），验收线建议 `D134` 与 `P-29` 第一步同批落地。** **用户 2026-11-16 按建议拍板决策单 3b、3d 与 `()`：** 元组模式在 `val` / `match` / `is` / `for` 里都补（至少两项）；`t.0` 由解析器专门识别、新开 `E01xx` 专用码提示改写成 `t.p0`；元组类型文法改成至少两项，`()` 报错并提示改用 `void`；`D134` 与 `P-29` 第一步同批落地
 - **状态轨迹**：
-  - 开放（写法全部裁定；声明形式待 `P-29` 拍板，随其第一步落地；**2026-11-17 `P-29` `v1` 已写完，待独立评审**，见 [提案](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)）
+  - 开放（写法全部裁定；声明形式待 `P-29` 拍板，随其第一步落地；**2026-11-17 `P-29` `v1` 已写完，待独立评审**，见 [提案](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)）
   - → `v2` 修订完成（T-20261123-p29-v2-revision），待定点复核与拍板
   - → 2026-11-23 用户拍板 P-29（附录 E），随 P-29 第一步落地关闭
   - → **已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，P-29 第一步全量落地）
@@ -2131,7 +2131,7 @@
 - **修法 / 关闭条件**：写提案评估签名、合成算法与受影响的规范 / 内建登记 / 蓝图 / 语料，由用户拍板；在此之前不改现行规范
 - **状态轨迹**：
   - 开放（待办）
-  - → **已起草提案 P-40（2026-12-06，[`u32_hash_contract_proposal.md`](../design/specs/proposal/u32_hash_contract_proposal.md)），待独立评审与用户拍板**
+  - → **已起草提案 P-40（2026-12-06，[`u32_hash_contract_proposal.md`](../design/archive/v0.2-landed-proposals/u32_hash_contract_proposal.md)），待独立评审与用户拍板**
   - → **P-40 v1.1 已拍板（用户 2026-12-07：`A.1 = 1a`，`P40-Q1`～`Q3` 全 A；`claude-acceptance` 定点复核见提案附录 C），待单一落地切片同批切流后关闭**
   - → **已修，待验收线关闭（2026-12-07 实施单 [`T-20261207-p40-u32-hash`](../handoff/T-20261207-p40-u32-hash.md) 单一切片同批落地 `P-40 v1.1`，自检通过待独立验收）**
   - → **已验收（根本，报告 2026-12-07_p40_u32_hash_acceptance.md）**
@@ -2384,7 +2384,7 @@
 
 > **结构体 `own` 解构后宿主没有置 Moved**
 
-- **来源**：P-29 `v1` 独立评审（[提案附录 B](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md#附录-b评审意见) M2）
+- **来源**：P-29 `v1` 独立评审（[提案附录 B](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md#附录-b评审意见) M2）
 - **归属**：检查器（所有权）
 - **运行违例**：潜在（`D147` 修好后为是）
 - **现象**：`fn f(own h: H) -> i64 { val H { own v, n } = h; return h.v.len() }` 检查器零诊断；`v` 已移走 `h.v`，按 core/02 §4.3 F3 宿主应整体 Moved，读 `h.v` 应报 `E0201`。`jrt` 不支持 `val` 解构（`D147`），所以今天跑不出后果；一旦补上 `val` 解构的运行支持（P-29 第一步计划并入 `D147`），就会变成被接受程序的 `READ_MOVED` / `DOUBLE_DROP`
@@ -4700,7 +4700,7 @@
 
 > **`mut dyn Trait` 独占锁只锁宿主不锁独占视图绑定自身（拍平 `Origin` + 按值转发），经派生只读视图、复制、返回、闭包捕获均可绕检触发 `[STALE_REF]`**
 
-- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B1](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
 - **归属**：`compiler/src/verify/ownership_checker.ts`（`:2670` 标识符 `originOf` 将视图直接拍平为宿主 `Origin`、`:3462` `exclusiveHit` 仅按宿主命中、闭包捕获与 `FlowImpl` 映射均拍平）+ 规范 [`core/03 §3.1`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 第 2 条（L123 规定源已是 `mut dyn` 时“按值转发胖指针，不叠加 `PlaceRoot(d)`”）
 - **运行违例**：**是（`violation [STALE_REF]`，4 个探针 `Q01`/`Q01c`/`Q04`/`Q05` 在无 `@safe`/`@unsafe` 的纯安全代码中零诊断过检后悬垂访问；`Q01d` 并发双独占写因无释放暂未被 `jrt` 检出）**
 - **现象**：以 `val d: mut dyn Tw = outer` 为起点的 5 条通道全部 `jenny check` 零诊断：
@@ -4720,7 +4720,7 @@
 
 > **`mut dyn Trait` 作为泛型实参代入只读泛型形参 `U` 时可被合法多用复制出并发独占视图，触发 `[STALE_REF]`**
 
-- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B2](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
 - **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 泛型实参隐式约束
 - **运行违例**：**是（`violation [STALE_REF]`，探针 `Q02` 与 `Q11` 均在纯安全代码中零诊断过检后悬垂访问）**
 - **现象**：泛型函数体对不透明形参 `u: U` 按“只读借用任意多次皆合法”检查（如 `fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }` 或 `fn id<U>(x: U) -> U { return x }`）；而 `mut dyn Trait` 的写权随类型携带，实例化 `U = mut dyn Tw`（隐式推断或显式 `id<mut dyn Tm>(d)`，`Q08` 实测可解析并实例化）后，单次调用复制出两份并发可写的 `mut dyn Tw`：`both(a, b)` 内 `val ev = a.peek(); b.wipe(); ev[0]` 触发 `[STALE_REF]`。
@@ -5247,14 +5247,14 @@
 > **`R08 §2.6` 与 `P-01 v2.2 §4.1` 文本回填：`String`/`String?` 默认只读形参改按 `const jn_str_t*`（`by_const_ptr`）传入**
 
 - **来源**：2026-12-09 `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（[`T-20261208-c99-p1b-codegen_Q2.md`](../orchestrator/batches/B-20261208-c99-p1b-codegen/decisions/T-20261208-c99-p1b-codegen_Q2.md)）
-- **归属**：`docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6、`docs/design/specs/proposal/target_abi_and_32_64_layout_proposal.md` §4.1（代码侧 `abi.ts` 与 `E49 T03` 已在 `C99-P1b` 落地）
+- **归属**：`docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6、`docs/design/archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md` §4.1（代码侧 `abi.ts` 与 `E49 T03` 已在 `C99-P1b` 落地）
 - **运行违例**：否（代码侧健全性红线已在 `C99-P1b` 根除，本条仅追踪规范/提案文档同步）
 - **现象**：原 `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 同时定为 `caller_place` 与 16B `by_value` 例外，在 `E0207-P5`（`fn good(p: String) -> dyn Show { return p }`）擦除为 `dyn Show` 时取 `&__arg_0_p` 导致退栈悬垂（ASan `stack-use-after-return`）。按用户拍板 `Q2=A`，`C99-P1b` 已将 `abi.ts` 的 `String`/`String?` 移出按值例外（收敛为仅 `heap U`/`gc U` 两项真指针）并更新 `E49 T03`，实测 ASan+UBSan 全绿
 - **复现**：见 `compiler/tests/spec_corpus/E0207/E0207-P5.jn` 及 `compiler/tests/c99/p1b_codegen_tests.ts` `P1F_E0207-P5_wrapped`
 - **修法 / 关闭条件**：复工 `C99-3` 时连同 `REM-Q1=A`（`R03` 多态递归上限）同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 条文后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `agy-code` 按决策单 `Q2=A` 随 `T-20261208-c99-p1b-codegen` 登记；代码与 `E49` 已落地，待 `C99-3` 回填规范文本）
-  - → **已修，待独立验收**（2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 同批回填 `docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6 与 `docs/design/specs/proposal/target_abi_and_32_64_layout_proposal.md` §4.1，将 `String`/`String?` 默认只读传参统一改为 `const jn_str_t*`，按值例外收敛为仅 `heap U`/`gc U` 两项真堆指针，与 `abi.ts` 及 `E49 T03` 1:1 对齐）
+  - → **已修，待独立验收**（2026-12-09 `agy-code` 于 `T-20261209-c99-3-diff-exit` 同批回填 `docs/design/specs/reference/08_ownership_and_borrowing.md` §2.6 与 `docs/design/archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md` §4.1，将 `String`/`String?` 默认只读传参统一改为 `const jn_str_t*`，按值例外收敛为仅 `heap U`/`gc U` 两项真堆指针，与 `abi.ts` 及 `E49 T03` 1:1 对齐）
   - → **已验收（根本，报告 2026-12-08_c99_3_diff_exit_acceptance_rework.md）**（2026-12-09 `claude-acceptance` 返工复核：`R08 §2.6` 与 `P-01 v2.2 §4.1` 回填与 `Q2=A` 及 `abi.ts` `by_const_ptr` 实现一致；全量差分 `--full --sanitize` `759 / 92 / 8 / 0` 零消毒器报错）
 
 ### D436
@@ -5479,7 +5479,7 @@
 - 2026-11-17：规范特性清点（[清点报告](../tests/2026-11-17_spec_feature_inventory.md)）：登记 `D161`（`i128` / `u128` / `f16` 无门禁）、`D162`（next/00 deferred 陈述过时）、`D163`（`GRAMMAR_CHECKLIST` 后 7 列无证据来源）。
 - 2026-11-17：`D163` 由验收线按用户指示实施（[`T-20261117-grammar-checklist-evidence`](../log/tasks/T-20261117-grammar-checklist-evidence.md)，`949a1cc3`），自检通过，待另一条线独立验收。
 - 2026-11-17：登记 `D166`（原误编为 `D164`，与 P-29 登记的 `D164` 撞号后改号；`@spin` 只有解析、无门禁，next/00 §3.6 指向不存在的元编程卷），建议并入 `D161` / `D162` 小单。
-- 2026-11-17：`claude-code` 写完 `P-29`（[提案](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) `v1`，任务 [`T-20261116-p29-variadic-type-params-proposal`](../handoff/T-20261116-p29-variadic-type-params-proposal.md)，自检通过，待独立评审）：`D134` 补提案链接；实测中新登记 `D164`（字面量元组作比较操作数：`==` 检查器内部错误、`<` 误报 `E0345`）、`D165`（`val` 解构的 `own` 绑定不判宿主可消费性）。
+- 2026-11-17：`claude-code` 写完 `P-29`（[提案](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) `v1`，任务 [`T-20261116-p29-variadic-type-params-proposal`](../handoff/T-20261116-p29-variadic-type-params-proposal.md)，自检通过，待独立评审）：`D134` 补提案链接；实测中新登记 `D164`（字面量元组作比较操作数：`==` 检查器内部错误、`<` 误报 `E0345`）、`D165`（`val` 解构的 `own` 绑定不判宿主可消费性）。
 - 2026-11-17：用户按建议拍板：`P-07 §3.3`（Arena 内置活跃 `mut` 根对象栈放开 `mut self` / `mut` 实参、统一 `arena X` 为指针相等与显式 `*` 解引用）与 `P-21 乙`（全局 `ArenaTable` 表项结构）整案拍板；`D126 ①` 改 `next/00 §1.7.1` 矩阵为 `E0203`；`D153` 并入 `D134` / `P-29`（`()` 语法层拒绝、去掉 8 元数上限）；`D161` + `D162` 按建议补 `i128` / `u128` / `f16` 门禁 `E0109` 并更新 `next/00` 过时 `deferred` 陈述；排期顺序定为 `T-20261117-d159-d160` → `P-27` → `P-28`（`S2.2b`） → `S2.3` → `P-26` / `P-29`。
 - 2026-11-17：P-29 `v1` 独立评审（提案附录 B）：须修订到 `v2`（2 Major：`val` 解构绑定方式规范没写、提案默认整体消费与结构体和 core/02 §4.1 不一致，须登记待裁定；结构体 `own` 解构后宿主不置 Moved）；新登记 `D167`。
 - 2026-11-17：用户定总原则“存储 / 引用构造器类型的 `==` 只比较指针，比较内容须显式解引用”，并确认验收线评估（`arena str` 不开特例、唯一所有者与 guard 不提供 `==`）；登记 `D168`（guard `==` 被放行），随 P-28；P-07 §3.3 修订交 `antigravity`。

@@ -8,11 +8,11 @@
 
 ## 1. 当前主线马上要做（`v0.3` 编译器轨 `M0.3.1`）
 
-- [ ] **`v0.3` 入口 `M0.3.1`：`P-02 v3.2`（C FFI 与域边界）+ `P-39 v1.2`（容器扩展与 `InlineBuf`）**（✅ 前置 100% 清零，详见[六切片排期计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：按 `FFI-1`（同步关 [`D385`](../ledger/compiler.md#d385)）→ `P39-1` → `FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` 升格、销项 `BG7`）与 `P39-2`（协同 `P-23` `iter fn`/`yield`）落地；`FFI-1` 收口后再按 `REF-Q3 = B` 评估 `Ref-5`（`jrt`/`gen` 拆分）。
-- [ ] **`M0.3.1` 关联提案评审拍板**：
-  - [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（$2\times 2$ 正交字符串字面量与插值、`FmtWrite`、零拷贝 `StringBuf` 与 `Display`/`pub`-only `Debug`，已按 2026-12-09 裁定修订待拍板）；
-  - [`P-43`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md)（Koka 启发 RC 原地复用与 C99 运行时优化，初稿待评审排期）；
-  - [`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md) 与 [`P-23`](../design/specs/proposal/builtin_iteration_declaration_proposal.md) 第 3～5 步（排入 `M0.3.1` 落地）。
+- [ ] **`v0.3` 入口 `M0.3.1`：`P-02 v3.2`（C FFI 与域边界）+ `P-39 v1.2`（容器扩展与 `InlineBuf`）**（✅ 前置 100% 清零，详见[六切片排期计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：按 `FFI-1`（同步关 [`D385`](../ledger/compiler.md#d385)）→ `P39-1` → `FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` 升格、销项 `BG7`）与 `P39-2`（协同 [`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) `iter fn`/`yield`）落地；`FFI-1` 收口后再按 `REF-Q3 = B` 评估 `Ref-5`（`jrt`/`gen` 拆分）。
+- [ ] **`M0.3.1` / `M0.3.3` 关联提案推进与评审拍板**（详见[活跃提案总索引](../design/specs/proposal/README.md)，共 16 份活跃 / 30 份已归档）：
+  - **可随时单切片插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）；
+  - **待小裁定 / 独立评审后进 `M0.3.1`**：[`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（独立评审 + 拍板 `P06-Q1`～`Q5`）、[`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（补推演 + 拍板 `P23b-Q1`～`Q4`，协同 `P39-2`）；
+  - **`M0.3.1` 间隙评审、排入 `M0.3.3`**：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md)（RC 原地复用 / `gc` 头瘦身 / `.o` 缓存）与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一（`restrict`）。
 - [ ] **红牌清零单验收遗留**（来源 `2026-12-07_pre_c99_red_majors_acceptance.md`）：① [`D394`](../ledger/compiler.md#d394) **✅ 2026-12-10 用户已拍板选 B（契约纯观察只读豁免）**，待随前置小清债单 / `P39-1` 同批落地 `R05 §2.2` + `jrt`/`gen`；② [`D395`](../ledger/compiler.md#d395) 具体常量 `impl` 经具名 / 括号常量实参误报 `E0339`，建议随 `P39-1`；③ `checkRefCtorInnerBoxable` 同行去重分支（`dedupSameLine`）补按诊断条数断言的回归锁。
 - [ ] **`Ref-3` 架构守卫转常驻**：将 `backend/c99/` 0 运行期值循环校验（现行在 [`2026-12-10_ref3_c99_audit/audit.ts`](../tests/2026-12-10_ref3_c99_audit/audit.ts)）并入常驻门禁 `E43`（[`lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts)）。
 

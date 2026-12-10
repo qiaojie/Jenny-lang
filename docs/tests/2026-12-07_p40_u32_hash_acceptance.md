@@ -98,7 +98,7 @@
 
 ## 需留意事项（告知）
 
-1. **`P-36` 正文残留旧签名**：[`stdlib_architecture_and_rust_parity_proposal.md`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 第 242 行的 `std.hash` 概述仍写 `Hasher.finish -> u64`，与 `P40-Q3 = A` 及 `std` 规划 §4.1（`finish(self) -> u32`）不一致。这个文件不在 `P-40` §5 的触点清单里，不算本单遗漏。验收线已在 `todo.md` 新增一条后续待办：`std` Wave 1A `1A-4` 开工时以 `std` 规划 §4.1 为准，`P-36` 下次修订时同步。
+1. **`P-36` 正文残留旧签名**：[`stdlib_architecture_and_rust_parity_proposal.md`](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 第 242 行的 `std.hash` 概述仍写 `Hasher.finish -> u64`，与 `P40-Q3 = A` 及 `std` 规划 §4.1（`finish(self) -> u32`）不一致。这个文件不在 `P-40` §5 的触点清单里，不算本单遗漏。验收线已在 `todo.md` 新增一条后续待办：`std` Wave 1A `1A-4` 开工时以 `std` 规划 §4.1 为准，`P-36` 下次修订时同步。
 2. **`gc` 身份哈希的值域只有探针锁**：撤回变异 W6 说明，`jrt` 的整数标签 `"u32"` 不校验值域，`gcRefHash` 如果退回成超过 32 位的身份值，实施方原有单测和语料都察觉不到。验收线留出探针 `L02:50` 已补上这条断言。如果以后要把它放进回归，可以把这条断言并入 `mem_and_traits`。
 3. **W2 是等价变异**：`borrow_cfg` 回退签名从 `u64` 改为 `u32` 在程序层面观察不到，属于一致性改动，不需要补测。
 4. **版本号口径**：`P-40` §5 写的是 `RT-Vol.1` 从 `v2` 升到 `v2.1`，但落地前该卷已经是 `v2.1`，实施方按交接单升到 `v2.2`，并在卷首留了痕。以交接单为准，合理。

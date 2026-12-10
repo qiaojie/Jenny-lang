@@ -4,16 +4,16 @@
 > **状态（2026-11-23 实施完成）**：乙（全局 `ArenaTable` 表项结构与 `owner_domain` 单线程形态）已合入规范卷（2026-11-22，`S2.3-0`），实现随 `S2.3-1`～`S2.3-3`，实施单 `T-20261122-s2-3-0-arena-spec` 自检通过，待独立验收；丙（跨线程移交、`Send`）仍留 `S3.x`。 → **已验收（报告 2026-11-23_s2_3_0_arena_spec_acceptance_rework.md）**
 > **状态（2026-11-17 用户拍板）**：**甲（已并入 `P-07 §3.3`）与乙（全局 `ArenaTable` 表项结构，`S2.3` 不放开 `Send`）已拍板**，待随 `S2.3` 前置批次 2B′ 合入；丙（跨线程移交、`Send`）方向成立，`S3.x` 合入前补推演。下一行是此前的状态记录。
 > **状态（2026-11-10 核对）**：甲（已并入 P-07 §3.3）、乙（全局 `ArenaTable` 表项结构）复审通过（附录 E），随批次 2B′ 在 S2.3 前合入，**尚未合入**，未见整案拍板记录；丙（跨线程移交、`Send`）方向成立，S3 合入前补推演。下一行是此前的状态记录。
-> **状态**：**v2.1 已完成二轮复审闭环**（2026-11-02：甲部分可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议已并入 [`P-07 §3.3.2`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；乙部分全局 `ArenaTable` 表项结构随 `S2.3` 实现；丙部分跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；复审问题逐项处置见附录 B、附录 D）
+> **状态**：**v2.1 已完成二轮复审闭环**（2026-11-02：甲部分可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议已并入 [`P-07 §3.3.2`](../v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；乙部分全局 `ArenaTable` 表项结构随 `S2.3` 实现；丙部分跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；复审问题逐项处置见附录 B、附录 D）
 > **关联规范卷**：
-> - [`docs/design/specs/next/04_arena.md`](../reference/11_arena_domain.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
-> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md)（§2.1 `WorkStealing` 投递入口检查、§5.1 `Send`/`Sync` 与 `DomainBound` 封闭判定表）
-> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../reference/13_gc_and_managed_heap.md)（§12 域退出第 7 步载体所属 Arena 链表清理）
-> - [`docs/design/specs/next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
-> - [`docs/design/specs/core/00_memory_model.md`](../reference/06_memory_model_and_axioms.md)（§7.1 域亲和条款、§11 公理 A9/A11/A15）
-> - [`docs/design/specs/core/04_errors_and_effects.md`](../reference/04_errors_and_effects.md)（§2.2 错误载荷 `E0217` 判据显式加入 `¬DomainBound`）
-> - [`docs/design/specs/core/05_storage_classes.md`](../reference/07_storage_classes.md)（§6 Arena 存储类卡片第 1、9、12 行）
-> - [`docs/design/specs/runtime/03_arena_and_handle_rt.md`](../runtime/03_arena_and_handle_rt.md)（`ArenaTable` 运行期实现）
+> - [`docs/design/specs/next/04_arena.md`](../../specs/reference/11_arena_domain.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
+> - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../../specs/candidate/01_concurrency_and_fiber.md)（§2.1 `WorkStealing` 投递入口检查、§5.1 `Send`/`Sync` 与 `DomainBound` 封闭判定表）
+> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../specs/reference/13_gc_and_managed_heap.md)（§12 域退出第 7 步载体所属 Arena 链表清理）
+> - [`docs/design/specs/next/01_traits_and_generics.md`](../../specs/reference/03_traits_and_generics.md)（§4.3 类型谓词封闭表 `DomainBound` 与 `Send`/`Sync` 矩阵）
+> - [`docs/design/specs/core/00_memory_model.md`](../../specs/reference/06_memory_model_and_axioms.md)（§7.1 域亲和条款、§11 公理 A9/A11/A15）
+> - [`docs/design/specs/core/04_errors_and_effects.md`](../../specs/reference/04_errors_and_effects.md)（§2.2 错误载荷 `E0217` 判据显式加入 `¬DomainBound`）
+> - [`docs/design/specs/core/05_storage_classes.md`](../../specs/reference/07_storage_classes.md)（§6 Arena 存储类卡片第 1、9、12 行）
+> - [`docs/design/specs/runtime/03_arena_and_handle_rt.md`](../../specs/runtime/03_arena_and_handle_rt.md)（`ArenaTable` 运行期实现）
 > **优先级**：**P0（分阶段推进：甲并入 `P-07 §3.3` → 乙 `S2.3` 全局表结构 → 丙 `S3.x` 跨线程握手与 `Send`）**
 
 ---
@@ -22,7 +22,7 @@
 
 ### 1.1 现行限制与核心工程痛点
 
-在现行 [`next/04_arena.md`](../reference/11_arena_domain.md) §3.2 与 §7 中，`ArenaTable` 被设计为“每个执行载体（线程/并发域）私有的一张表”，导致 `BumpArena`、`BumpArena<'a>` 以及所有 `arena T` / `arena('a) T` / `arena str` / `arena []T` 均被硬编码为 **`DomainBound = true, Send = false, Sync = false`**（跨线程移交报 `E0704_CROSS_DOMAIN_SEND`）。
+在现行 [`next/04_arena.md`](../../specs/reference/11_arena_domain.md) §3.2 与 §7 中，`ArenaTable` 被设计为“每个执行载体（线程/并发域）私有的一张表”，导致 `BumpArena`、`BumpArena<'a>` 以及所有 `arena T` / `arena('a) T` / `arena str` / `arena []T` 均被硬编码为 **`DomainBound = true, Send = false, Sync = false`**（跨线程移交报 `E0704_CROSS_DOMAIN_SEND`）。
 
 这一限制阻碍了两类高频系统工程架构：
 
@@ -189,13 +189,13 @@ stateDiagram-v2
 ## 4. 可写动态切片 `arena(mut) []T` 与窄化警告协议（已拆出并入 `P-07 §3.3.2`）
 
 > **拆分说明（对应评审 A.5“甲”部分与 C.3 修正）**：
-> 关于 Arena 可写动态切片 `arena(mut) []T`、`alloc_slice_fill(n, fill)`、`empty_slice<T>()`、元素指针寻址 `s.at(i)` 以及窄化默认警告 + 语句级 `@safe("...")` 消警协议的完整规范细则，**已直接合入 [`P-07 §3.3.2–§3.4`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)**，随阶段 2 `S2.3` 先行落地。核心要点摘要如下：
+> 关于 Arena 可写动态切片 `arena(mut) []T`、`alloc_slice_fill(n, fill)`、`empty_slice<T>()`、元素指针寻址 `s.at(i)` 以及窄化默认警告 + 语句级 `@safe("...")` 消警协议的完整规范细则，**已直接合入 [`P-07 §3.3.2–§3.4`](../v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)**，随阶段 2 `S2.3` 先行落地。核心要点摘要如下：
 > 1. **分配 API（接收者均为只读 `self`，空切片保留 `{ idx: a.idx, gen: a.gen }`，修复 M5/M6/C.3 #4/C.4 #3）**：
 >    - `a.alloc_slice(src: []T)` $\rightarrow$ 返回只读 `arena('a) []T` / `arena []T`（取 `[]T` 视图零警告）；
 >    - `a.alloc_slice_fill(n: isize, fill: T)`、`a.empty_slice<T>()`（按 `next/00 §2.2 G5` 调用点写 `a.empty_slice()`，元素类型 `T` 由目标类型给出）与 `a.alloc_slice_mut(src: []T)` $\rightarrow$ 返回可写 `arena(mut, 'a) []T` / `arena(mut) []T`（`n < 0` 触发 `FaultCode.ARENA_SLICE_BAD_LENGTH`）。
 > 2. **元素寻址 `s.at(i)`（修复 Blocker A2）**：
 >    - `s.at(i: isize)` 检查 `0 <= i < s.len()`（越界触发 `INDEX_OUT_OF_BOUNDS`），返回指向第 `i` 个元素的单对象胖指针 `arena(mut, 'a) T` / `arena('a) T`（无品牌返回 `arena(mut) T` / `arena T`）。
-> 3. **窄化与取视图警告协议及实现约束（修复 Blocker A3 & C.3 #1/#2/#5，对齐 [39 号推演 §3.3–§3.4](../tests/39_arena_alias_write_rederivation.md)）**：
+> 3. **窄化与取视图警告协议及实现约束（修复 Blocker A3 & C.3 #1/#2/#5，对齐 [39 号推演 §3.3–§3.4](../../specs/tests/39_arena_alias_write_rederivation.md)）**：
 >    - 允许 `arena(mut) []T` 隐式窄化为 `arena []T` 或借用为 `[]T` 视图；
 >    - 窄化或从 `arena(mut) []T` 取 `[]T` 视图时发出默认警告（警告码合入时由 `next/08` 分配，不预占），提醒此处只读借用不排除其他 `arena(mut) []T` 副本写入；用户可通过语句级或函数级 **`@safe("...")`** 申明消除警告（`P-07 §3.4`）；
 >    - 写入两项全语言实现约束：① 原生/C99 后端不得对只读 `[]T` 形参标 `restrict` / `noalias`；② 切片下标路径永不开放可空窄化（保持 `E0345`）。
@@ -204,7 +204,7 @@ stateDiagram-v2
 
 ## 5. 类型谓词表（`next/01 §4.3` & `next/02 §5.1`）更新清单（阶段 3 `S3.x` 合入）
 
-在 [`next/01_traits_and_generics.md`](../reference/03_traits_and_generics.md) §4.3、[`next/02_concurrency_and_fiber.md`](../candidate/01_concurrency_and_fiber.md) §5.1 与 `compiler/src/verify/predicates.ts` 中，保持 `DomainBound = true`，按 §2.4 封闭表更新 `Send`（`Sync` 保持 `false`）：
+在 [`next/01_traits_and_generics.md`](../../specs/reference/03_traits_and_generics.md) §4.3、[`next/02_concurrency_and_fiber.md`](../../specs/candidate/01_concurrency_and_fiber.md) §5.1 与 `compiler/src/verify/predicates.ts` 中，保持 `DomainBound = true`，按 §2.4 封闭表更新 `Send`（`Sync` 保持 `false`）：
 
 | 类型构造器 | 所有权分类 | `NeedsDrop` | `IsView` | `TreeOnly` | `DomainBound` | `ContainsOwningArena` | `ArenaStorable` | `Send` *(阶段 3 `S3.x` 启用)* | `Sync` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -332,7 +332,7 @@ pub fn run_typecheck_on_worker2(own unit: CompilationUnit) -> CompilationUnit {
 
 | 阶段 | 落地内容 | 目标里程碑 | 验证要求 |
 | :--- | :--- | :---: | :--- |
-| **第一步（甲）** | 可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)`、窄化警告 + 语句级 `@safe` 消警协议 | **阶段 2 `S2.3` 前**<br>*(已并入 [`P-07 §3.3.2–§3.4`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md))* | 随批次 2B′ 合入规范，在 `S2.3` 验证正反例语料 |
+| **第一步（甲）** | 可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)`、窄化警告 + 语句级 `@safe` 消警协议 | **阶段 2 `S2.3` 前**<br>*(已并入 [`P-07 §3.3.2–§3.4`](../v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md))* | 随批次 2B′ 合入规范，在 `S2.3` 验证正反例语料 |
 | **第二步（乙）** | 进程级全局分段 `ArenaTable` 数据结构、表项预留 64 位 `owner_domain` 字段、载体活跃链表与不回绕 `domain_id` 分配器 | **阶段 2 `S2.3`**<br>*(实现层先行到位，规范层暂保持 `Send = false`)* | 单线程下 `owner_domain == current_domain` 恒成立，避免阶段 3 重构底层表结构 |
 | **第三步（丙）** | 跨线程两阶段握手（`__jn_arena_pre_send` / `__jn_arena_post_recv`）、§2.4 封闭路径 `Send = true` 放开、`WorkStealing` 投递入口跨 `.await` 检查、`core/04 §2.2` `E0217` 判据更新 | **阶段 3 `S3.x`**<br>*(并发与通道切片)* | 补齐跨线程移交专项纸面推演，并在多域 `jrt` 上运行级验证跨线程移交、残留指针 `Invalid` 与 `borrow != 0` 故障反例 |
 
@@ -400,7 +400,7 @@ annotate_types(n.children[i], ty)    // 形参是 arena(mut, 'a) AstNode，实�
 
 **修复**：增加 `s.at(i) -> arena(mut, 'a) T`。元素指针要带上切片的 `idx`、`gen`，并写明越界行为。
 
-> **更正（2026-11-02，[39 号](../tests/39_arena_alias_write_rederivation.md)）**：§4.2 的“标签撕裂”和下面引用的类型混淆都不成立。`arena(mut) []T` 取只读视图不是内存安全问题，是策略选择。A3 的 Blocker 依据改为“推翻已复审规则且未说明互操作代价”；切片模型的三个选项见 39 号 §3.4。
+> **更正（2026-11-02，[39 号](../../specs/tests/39_arena_alias_write_rederivation.md)）**：§4.2 的“标签撕裂”和下面引用的类型混淆都不成立。`arena(mut) []T` 取只读视图不是内存安全问题，是策略选择。A3 的 Blocker 依据改为“推翻已复审规则且未说明互操作代价”；切片模型的三个选项见 39 号 §3.4。
 
 **A3：§4 推翻了已复审通过的规则，且没有说明代价。** P-07 §3.3.2 和 37 号 §2.2 刚通过独立复审：切片内容只读，可以取 `[]T` 视图。§4 为了可写，禁止**所有** `arena []T` 转成 `[]T`，因为 `arena(mut) []T` 可隐式降级，只读切片也可能有写者。提案称“零妥协闭合”，但代价是：
 

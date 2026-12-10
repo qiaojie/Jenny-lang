@@ -1,6 +1,6 @@
 # P-29 提案探针与数据（`v1` `claude-code` 2026-11-17；`v2` 重测 `agy-design` 2026-11-23）
 
-提案：[`variadic_type_params_and_tuple_declaration_proposal.md`](../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)。`v2` 重测基线：`develop` `ac8d0abe`（分支 `P29-v2`；原 `v1` 起点为分支 `S2.2` `5ca82b00`）。**只测不改**：本目录的东西都不进 `compiler/`。
+提案：[`variadic_type_params_and_tuple_declaration_proposal.md`](../../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)。`v2` 重测基线：`develop` `ac8d0abe`（分支 `P29-v2`；原 `v1` 起点为分支 `S2.2` `5ca82b00`）。**只测不改**：本目录的东西都不进 `compiler/`。
 
 | 文件 | 内容 | 怎么跑（在 `compiler/` 下） |
 | :-- | :-- | :-- |

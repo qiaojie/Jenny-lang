@@ -1,7 +1,7 @@
 # 任务日志：`T-20261204-p38-2-jrt-oracle-and-formal`（`P-38` 第 2 步收官：`P38-2`）
 
 - **交接单：** [`docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md`](../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
-- **落地提案：** [`P-38 v2.2`](../../design/specs/proposal/explicit_mut_slice_proposal.md)（第 2/2 步收官，落实 `P38-Q16=A`、§4.2、§5 四张微矩阵、附录 A.9 双轨探针与 §7.2 `P38-2`）
+- **落地提案：** [`P-38 v2.2`](../../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（第 2/2 步收官，落实 `P38-Q16=A`、§4.2、§5 四张微矩阵、附录 A.9 双轨探针与 §7.2 `P38-2`）
 - **工作分支：** `orch/T-20261204-p38-2-jrt-oracle-and-formal`
 - **基准 `HEAD`：** `a6f1c52b`（对照基准 `develop` @ `9fc3d58f`，已含 `P38-1` 合并提交 `039a3669`）
 - **当前阶段：** 编码实现完成（🔎 自检通过，待独立验收）
@@ -27,7 +27,7 @@
 | **W1. `jrt` 独占标签树与后端** | `compiler/runtime/jrt.ts`、`compiler/runtime/arena_rt.ts`、`compiler/src/backend/js/gen.ts`、`compiler/src/backend/js/run.ts:350,405,995-1008`、`compiler/src/backend/js/corpus.ts:208-221`、`compiler/tools/ref_exec.ts:81-95`、`compiler/tests/runtime/{jrt_tests,exec_tests,fuzz_ops_tests}.ts` | 见 §0.2 详细设计卡（4 类载体、`ExclTagNode` 仙人掌栈、重挂父节点、`rt.demote`、`dynOf`、`stackFn`、`for x in m`、故障拆除全路径、`driveEx` 探针顺序修复、零泄漏审计、`corpus.ts#isBad` 与 `fuzz.ts` 接入） |
 | **W2. 四微矩阵与 A.9 语料** | `compiler/tests/spec_corpus/{E0106,E0114,E0202,E0203,E0205,E0207,E0325,E0345,E0513,E0515,E0519,W0304}/`、`compiler/tests/runtime/exec_tests.ts`、`docs/design/specs/tests/35_k0_axiom_examples.md`、`docs/design/specs/tests/regression_catalog.md` | 见 §0.3 逐项缺口审计；所有新增 `spec_corpus` 文件保持单分支、单目的、可归因，更新 `35_k0_axiom_examples.md` 与 `regression_catalog.md` |
 | **W3. 形式化预言机（`E42`）** | `formal/JennyCore/Predicates.lean`、`formal/Main.lean`、`formal/tools/audit_axioms.lean`、`formal/vectors/f1_predicates.json`、`compiler/tools/formal_diff.ts:50-120`、`docs/ledger/formal.md#fm2` | 见 §0.4 详细设计（`STy.mutSlice` / `STy.mutDyn`、第 16 槽位 `isExclusiveView`、新增矩阵格与定理、`audit_axioms.lean` 全量审计、`formal_check.ts sync` 重导、`formal_diff.ts` 16 槽位对齐、关闭 `FM2`） |
-| **W4. 编码知识包与提案收尾** | `.agents/skills/jenny-coding/SKILL.md`、`.agents/skills/jenny-coding/references/memory_domains.md`、`.agents/skills/jenny-coding/references/builtins_and_stdlib.md`、`benchmarks/eval/jenny_syntax_card.md`、`docs/design/specs/proposal/explicit_mut_slice_proposal.md`、`docs/design/specs/proposal/README.md`、`docs/plan/todo.md` §4.2 | 见 §0.5 清理清单；合并吸收 `Builtin-Prep-1`～`3` 与 `P-38` 全部定型规则，同步更新提案与 `todo.md` 状态 |
+| **W4. 编码知识包与提案收尾** | `.agents/skills/jenny-coding/SKILL.md`、`.agents/skills/jenny-coding/references/memory_domains.md`、`.agents/skills/jenny-coding/references/builtins_and_stdlib.md`、`benchmarks/eval/jenny_syntax_card.md`、`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`、`docs/design/specs/proposal/README.md`、`docs/plan/todo.md` §4.2 | 见 §0.5 清理清单；合并吸收 `Builtin-Prep-1`～`3` 与 `P-38` 全部定型规则，同步更新提案与 `todo.md` 状态 |
 
 #### 知识包旧写法逐文件清理检索口径（供验收线同口径复核）
 
@@ -227,7 +227,7 @@ interface ExclTagNode {
    - `P-38`：`[]T` 恒只读不可写元素、`mut []T` 独占可写切片、`as_mut_slice()` / `slice_mut(a, b)` / `split_at_mut(mid)` / `new stack [n]T { fill: v }` 返回 `mut []T`、`m[i..j]` 区间下标恒产只读 `[]T`、`Q3=3A` 调用点传 `mut []T` / `mut dyn` 不写 `mut`（仅重绑切片头 `mut s: mut []T` 写 `mut`）、`mut []? T` 可空写法与 `W0304`、`IsExclusiveView` 禁作结构体/枚举字段与泛型实参（`E0203`/`E0515`）、`FaultCode.ExclusiveViolation`（`EXCLUSIVE_VIOLATION` 可恢复运行期故障）；
    - **词法块缩窄独占借用作用域的准确写法（CLI 实测纠偏）**：在 `a6f1c52b` 上 CLI 实测确认 Jenny 现行语法**不支持独立裸块语句 `{ val m = ... }`（报 `E0105`）**；知识包中推荐缩窄独占借用生命周期的写法一律使用合法语法 `if true { val m = v.as_mut_slice(); sort(m) }` 或行内直接传参 `sort(v.as_mut_slice())`，并对编写的所有示例代码做编译器实测零错误校验。
 3. **提案与规划收尾（实施阶段标记“待独立验收”，由验收线收口为“已验收”）**：
-   - `docs/design/specs/proposal/explicit_mut_slice_proposal.md` 卷首状态与 `docs/design/specs/proposal/README.md`：`P-38` 标记为“全案实施完成，待独立验收”；
+   - `docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md` 卷首状态与 `docs/design/specs/proposal/README.md`：`P-38` 标记为“全案实施完成，待独立验收”；
    - `docs/plan/todo.md` §4.2 `Phase 1.1-G4a`：注明“已刷新，待独立验收”（复选框留给验收线勾 `[x]`）。
 
 ---
@@ -403,7 +403,7 @@ interface ExclTagNode {
   - **`D378`**（`docs/ledger/compiler.md`）：`ownership_checker.ts:140,142,3357,3668` 的 `E0106`/`E0202` 修复建议推荐不存在的裸块 `{ ... }`（关联 `P38-Q14`）；
   - **`G-54`**（`docs/ledger/spec_gap_ledger.md`）：`P-38` §2.5 微矩阵 2 对 `impl mut []i64` 写 `E0513` 与 `next/00` `ImplDecl` 文法仅收 `TypePath`（实报 `E0105`）的规范内部不一致（待用户裁定）。
 - 提案与规划状态同步：
-  - `docs/design/specs/proposal/explicit_mut_slice_proposal.md` 卷首与 `docs/design/specs/proposal/README.md`：`P-38` 标记为“全案实施完成（`P38-2` 自检通过，待独立验收）”；
+  - `docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md` 卷首与 `docs/design/specs/proposal/README.md`：`P-38` 标记为“全案实施完成（`P38-2` 自检通过，待独立验收）”；
   - `docs/plan/todo.md` §4.2 `Phase 1.1-G4a`：注明已同步刷新，`🔎 自检通过，待独立验收`（复选框保持 `[ ]` 留待验收线收口）。
 
 ---

@@ -3,12 +3,12 @@
 - **来自 / 交给：** agy-code（提案起草）→ `claude-acceptance`（`opus-high`，独立红队评审，非提案作者）
 - **执行模式：** 手动独立评审单（不改现行规范卷、生成物、编译器源码或语料；仅在提案文末追加 `## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）`、按需在 `docs/tests/2026-12-03_p38_review_probes/` 留存只读实测探针、并补齐本单末尾“完成情况汇总”）。
 - **分支和起点：** 从当前 `develop`（含 `0dd2aa1c` `P-38 v1` 草案）直接创建独立 worktree 分支 `T-20261203-p38-mut-slice-redteam-review`，评审完成后提交待用户审阅合入（或直接在本机按手动单流程交用户）。
-- **评审对象：** [`docs/design/specs/proposal/explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md)（`v1`），关联 [`D367`](../ledger/compiler.md#d367)、[`AF1`](../ledger/ai_friction.md#af1)、[`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)。
+- **评审对象：** [`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)（`v1`），关联 [`D367`](../ledger/compiler.md#d367)、[`AF1`](../ledger/ai_friction.md#af1)、[`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)。
 - **规范变更 SOP 依据：** [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 2 步（独立评审 + 四张正交微矩阵边界预扫，评审结论按 **Blocker / Major / Minor** 分级，并核验/补充 §8 `P38-Q1`～`Q8` 待裁定清单）。
 
 ## 1. 必读
 
-- 提案本体：[`docs/design/specs/proposal/explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md)
+- 提案本体：[`docs/design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)
 - 现行规范对照：[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §1.7/附录 A、[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.4/§2、[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §2.1/§3.5/§4.3、[`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §1.1/§3.1–§3.7、[`next/04`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) §6.6、[`next/07`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md) §0–§2、`library/builtin/{scalars,vec,arena,string}.jni`
 - 现行编译器对照（只读核查）：`compiler/src/frontend/rd_parser.ts`（`parseBaseType`/`parseTypeFn`）、`compiler/src/verify/ownership_checker.ts`（`exclusiveHit` / `paramEffMode` / `!ro` / `!ef` / `checkBranch` / `callReserve`）、`compiler/src/verify/decl_check/{compat,member_access,call_sig,decl_index}.ts`、`compiler/src/sema/predicates.ts`
 
@@ -30,7 +30,7 @@
 
 ## 3. 交付与完成标准
 
-1. 在 [`explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md) 末尾追加 `## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）`，包含：
+1. 在 [`explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) 末尾追加 `## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）`，包含：
    - 总体结论（通过 / 需修订后再拍板 / 退回）；
    - 按 **Blocker / Major / Minor** 分级的逐条发现（每条附具体代码反例或源码位置证据）；
    - 对四张正交微矩阵（§5）的逐格核查与缺口清单；
@@ -45,7 +45,7 @@
 - **状态：** ✅ 评审完成，交用户审阅（独立评审单，不走验收线）
 - **工作位置 / 分支：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261203-p38-mut-slice-redteam-review`，分支 `T-20261203-p38-mut-slice-redteam-review`（起点 `develop` @ `62df1396`），未推送、未合入 `develop`。
 - **交付：**
-  1. [`explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md) 文末追加 **附录 A：独立红队评审报告（claude-acceptance，2026-12-03）**；
+  1. [`explicit_mut_slice_proposal.md`](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) 文末追加 **附录 A：独立红队评审报告（claude-acceptance，2026-12-03）**；
   2. 只读实测探针 [`docs/tests/2026-12-03_p38_review_probes/`](../tests/2026-12-03_p38_review_probes/)（16 个 `Q*.jn` + `run_probes.sh`，提交态 16/16 符合，退出码 `0`）；
   3. 任务日志 [`docs/log/tasks/T-20261203-p38-mut-slice-redteam-review.md`](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)。
 - **总体结论：需修订后再拍板（建议出 `v2`）。** 方向认可（`[]T` 恒只读 / `mut []T` 独占可写是 `D233`/`D335`/`D337`/`D367`/`AF1` 的正确根因方向），但：

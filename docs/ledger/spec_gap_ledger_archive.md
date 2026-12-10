@@ -481,7 +481,7 @@
 - **缺口**：**`val` 解构的绑定方式两处现行规范说法相反**：next/00 §2.1 第 211 行“解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定）”；core/02 第 503～504 行 F1 示例 `val (fa, fb) = pair_val  // 组件各成新根，宿主整体 Moved`。现行检查器对结构体按借用处理（P-29 探针 `r1`），与 next/00 一致
 - **待论证要点**：P-29 推荐 A（以 next/00 为准，改 core/02 示例并补覆盖名单）
 - **状态轨迹**：
-  - **待落地**（2026-11-23 用户随 [`P-29`](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) 附录 E 第 10 项裁定取 A：以 next/00 §2.1 为准，随 P-29 第一步改 core/02 第 504 行示例并补 §4.1、§4.3 覆盖名单；原状态：待裁定）
+  - **待落地**（2026-11-23 用户随 [`P-29`](../design/archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) 附录 E 第 10 项裁定取 A：以 next/00 §2.1 为准，随 P-29 第一步改 core/02 第 504 行示例并补 §4.1、§4.3 覆盖名单；原状态：待裁定）
   - → **已落地，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`；已同步 core/02 §4.1 / §4.3 / F1 示例与 next/00 §2.1，并落实 2026-11-26 Q1=B 兄弟分量规则）
   - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
@@ -785,7 +785,7 @@
 - **来源**：2026-12-04 `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`，经 `ledger_seq.ts alloc G 1 --task T-20261204-p38-2-jrt-oracle-and-formal` 领号登记）
 - **类别**：规范内部不一致（文法 vs 提案微矩阵）
 - **触及卷**：`R01` 附录 A `ImplDecl`、`R17`（`scalars.jni`）、`P-38 §2.5` 微矩阵 2
-- **缺口**：**固有 `impl mut []i64 { ... }` 的期望诊断码在 `P-38` 微矩阵 2 与 `next/00` `ImplDecl` 文法 / `next/10` 间不一致**：[`P-38` 提案](../design/specs/proposal/explicit_mut_slice_proposal.md) §2.5 微矩阵 2 写对 `mut []T` 写固有 `impl` 报 `E0513`，而现行 `next/00` 附录 A `ImplDecl` 固有目标位只收 `TypePath`（且 `library/builtin/scalars.jni` / `next/10` 已注明 `[]T` 与 `mut []T` 禁固有 `impl` 报 `E0105`），编译器解析层实测 `impl mut []i64 { ... }` 亦报 **`E0105`**（与 `impl []i64`、`impl str` 一致）
+- **缺口**：**固有 `impl mut []i64 { ... }` 的期望诊断码在 `P-38` 微矩阵 2 与 `next/00` `ImplDecl` 文法 / `next/10` 间不一致**：[`P-38` 提案](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) §2.5 微矩阵 2 写对 `mut []T` 写固有 `impl` 报 `E0513`，而现行 `next/00` 附录 A `ImplDecl` 固有目标位只收 `TypePath`（且 `library/builtin/scalars.jni` / `next/10` 已注明 `[]T` 与 `mut []T` 禁固有 `impl` 报 `E0105`），编译器解析层实测 `impl mut []i64 { ... }` 亦报 **`E0105`**（与 `impl []i64`、`impl str` 一致）
 - **待论证要点**：裁定维持现行文法与 `next/10` 口径（`impl []T` / `impl mut []T` 统一报 `E0105`，并更正 `P-38` 微矩阵 2 历史注记），还是扩展 `ImplDecl` 语法收 `TypeExpr` 并在语义层报 `E0513`
 - **状态轨迹**：
   - **待裁定**（2026-12-04 `agy-code` 按 `P38-2` 第 0 步核对补充实测登记；`P38-2` 不锁 `E0513` 亦不改静态检查器）
@@ -856,7 +856,7 @@
 
 > **运行期故障名 `FAULT_DURING_TEARDOWN` 与 `GC_CYCLE_LEAK_DETECTED` 在 `R15 §4` 状态列仍标 `vnext`，与现行 `R04 §6.5–§6.6`、`R13 §10–§11` 及 `jrt` 已验收实现冲突**
 
-- **来源**：2026-12-06 `T-20261206-p12v2-runtime-arch-revision` 独立评审（`claude-acceptance`，[`P-12 v2`](../design/specs/proposal/runtime_library_architecture_proposal.md) 附录 B.5 第 3 条；经 `ledger_seq.ts alloc G 1 --remote github --task T-20261206-p12v2-runtime-arch-revision` 领号登记）
+- **来源**：2026-12-06 `T-20261206-p12v2-runtime-arch-revision` 独立评审（`claude-acceptance`，[`P-12 v2`](../design/archive/v0.2-landed-proposals/runtime_library_architecture_proposal.md) 附录 B.5 第 3 条；经 `ledger_seq.ts alloc G 1 --remote github --task T-20261206-p12v2-runtime-arch-revision` 领号登记）
 - **类别**：跨卷冲突（登记表状态 vs 现行正文与实现）
 - **触及卷**：R15 §4（L246–L248）、R04 §6.5–§6.6、R13 §10 / §11.4、P-12 §2.2 / §3.1、runtime/02 §2.1
 - **缺口**：**运行期故障名 `FAULT_DURING_TEARDOWN` 与 `GC_CYCLE_LEAK_DETECTED` 在 `R15 §4` 状态列仍标 `vnext`，与现行 `R04 §6.5–§6.6`、`R13 §10–§11` 及 `jrt` 已验收实现冲突**：[`R04 §6.5–§6.6`](../design/specs/reference/04_errors_and_effects.md)（现行 `v0.2`）与 [`R13 §10`、`§11.4`](../design/specs/reference/13_gc_and_managed_heap.md)（现行 `v0.2`）均将 `FAULT_DURING_TEARDOWN` 与 `GC_CYCLE_LEAK_DETECTED` 作为同步单域基线现行规则，`jrt` 亦已在 `S2.7` / `D332` 实现并验收（`R15 §4` L248 判定栏自身亦写“随 `S2.7` 落地”），但 [`R15 §4`](../design/specs/reference/15_diagnostics_registry.md)（L246、L248）状态列在 `S2.8-Z` 升格时漏翻仍为 `vnext`；另 L247 `DOMAIN_SEALED_ACCESS` 仅由 `@tls static` / `FiberLocal` 触发（现行受 `E0109` 门禁留 `v0.4` `C01`），`R15 §4` 标 `vnext` 与 `R13 §10` 一致，`P-12 v2` / `RT-Vol.2` 需区分内建 `FaultCode` 枚举全集（17 项）与 `v0.2` 现行可达发射集（15 项，或扣仅 `jrt` 的 `EXCLUSIVE_VIOLATION` 后 C99 14 项）

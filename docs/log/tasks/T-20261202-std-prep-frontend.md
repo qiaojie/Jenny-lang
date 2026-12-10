@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261202-std-prep-frontend`（批次 `B-20261202-std-prep-frontend`）
 - **交接单**：[`docs/handoff/T-20261202-std-prep-frontend.md`](../../handoff/T-20261202-std-prep-frontend.md)
-- **关联提案与台账**：[`P-36 v2`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D 拍板结论：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）、[`D339`](../../ledger/compiler.md#d339)、[`D340`](../../ledger/compiler.md#d340)、[`D346`](../../ledger/compiler.md#d346)（连带修复 B）
+- **关联提案与台账**：[`P-36 v2`](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)（附录 D 拍板结论：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）、[`D339`](../../ledger/compiler.md#d339)、[`D340`](../../ledger/compiler.md#d340)、[`D346`](../../ledger/compiler.md#d346)（连带修复 B）
 - **工作分支**：`orch/T-20261202-std-prep-frontend`（对照基准 `develop`）
 - **基准 `HEAD`**：`a52d7109`
 - **当前阶段**：第 0 步（实时 `HEAD` 触点核对、设计卡与影响面预测，尚未写实现代码）

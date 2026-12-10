@@ -32,7 +32,7 @@
 - `docs/handoff/T-20261202-wave2-exit-check.md`：文末“完成情况汇总”
 - `docs/ledger/compiler.md`：`D335`、`D337`、`D338`、`D339`、`D342` 状态轨迹追加延期批准记录
 - `docs/ledger/formal.md`：`FM01` 总览排期列“待验收”改“已验收”
-- `docs/design/specs/proposal/gc_acyclic_compile_option_proposal.md`：卷首加“第 1、2 步已落地并验收”状态行
+- `docs/design/archive/v0.2-landed-proposals/gc_acyclic_compile_option_proposal.md`：卷首加“第 1、2 步已落地并验收”状态行
 - `docs/design/specs/proposal/README.md`：`P-04` 行状态改正
 - `docs/design/specs/tests/regression_catalog.md`：`E7`、`E8`、`E15`、`E23`、`E25`、`E29`、`E31`、`E34`、`E36`、`E37`、`E40`、`E41`、`E43`、`E44` 补本次实测
 - `docs/tests/fuzz_seeds.json`：登记种子 `20280034`，`next_seed` → `20280035`

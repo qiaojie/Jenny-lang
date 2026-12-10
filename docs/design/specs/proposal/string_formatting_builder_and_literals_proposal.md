@@ -8,7 +8,7 @@
 - **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（分 `P06-1`～`P06-3` 三切片推进，详见 §6；与 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.4 / §6.1 完全对齐）
 - **关联规范与设计文档**：
   - 正式参考：[`R01` §2](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §3](../reference/02_type_system.md)、[`R03` §1.2、§1.5、§2.1](../reference/03_traits_and_generics.md)、[`R04` §1.1、§2.3](../reference/04_errors_and_effects.md)、[`R05` §7.3](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08` §2–§3](../reference/08_ownership_and_borrowing.md)、[`R09` §2–§3](../reference/09_views_and_origin.md)、[`R14` §1.6、附录 A](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)、[`R17`](../reference/17_builtins_registry.md)
-  - 协同提案与运行期专卷：[`RT-Vol.1`（分配器与字符串运行期）](../runtime/01_allocator_and_string_rt.md)、[`P-36`（标准库四层架构）](./stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `mut []T` 与独占视图双轨模型）](./explicit_mut_slice_proposal.md)、[`P-39`（`InlineBuf<T, N>`）](./container_extensibility_and_inline_buf_proposal.md)
+  - 协同提案与运行期专卷：[`RT-Vol.1`（分配器与字符串运行期）](../runtime/01_allocator_and_string_rt.md)、[`P-36`（标准库四层架构）](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `mut []T` 与独占视图双轨模型）](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-39`（`InlineBuf<T, N>`）](./container_extensibility_and_inline_buf_proposal.md)
 
 ---
 
@@ -20,7 +20,7 @@
 
 1. **高吞吐可变构建与零拷贝冻结缺口**：
    - 循环中通过 `s1 + s2` 或 `s.push_str(...)`（当 `rc > 1` 或反复扩容时）逐步拼接 JSON、SQL、路径或诊断文本会产生多次堆分配与前缀复制；
-   - [`P-36` §4.2.4](./stdlib_architecture_and_rust_parity_proposal.md) 曾尝试在纯 `.jn` 标准库层用 `Vec<u8>` 封装过渡性的 `StringBuilder`，但因纯 `.jn` 无法跨越 `Vec<u8>` 零拷贝借出 `str` 视图，也无法预置 `ptr - 8` RC 头，导致既缺失 `as_str(self) -> str`，又迫使 `into_string(own self)` 发生一次全量 $O(N)$ 二次分配、字节拷贝与 UTF-8 重复校验。
+   - [`P-36` §4.2.4](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 曾尝试在纯 `.jn` 标准库层用 `Vec<u8>` 封装过渡性的 `StringBuilder`，但因纯 `.jn` 无法跨越 `Vec<u8>` 零拷贝借出 `str` 视图，也无法预置 `ptr - 8` RC 头，导致既缺失 `as_str(self) -> str`，又迫使 `into_string(own self)` 发生一次全量 $O(N)$ 二次分配、字节拷贝与 UTF-8 重复校验。
 2. **多行文本与免转义字面量缺口（[`R14` §1.6 第 5 条](../reference/14_grammar_reference.md) 挂账项）**：
    - 现行词法仅支持单行转义双引号 `"..."`；书写正则表达式、Windows 路径、多行 SQL / JSON 夹具或代码生成模板时，多层反斜杠与 `\n` 拼接可读性差，且极易触发 AI 模型斜杠计数错误。
 3. **统一、无堆友好的类型安全格式化与调试自省缺口**：
@@ -167,11 +167,11 @@ val query: literal = `
 
 ### 3.2 组件二：`StringBuf` —— 预置 RC 头的 $O(1)$ 零拷贝可变字符串构建器
 
-`StringBuf` 登记于 [`library/builtin/string.jni`](../../../../library/builtin/string.jni)（属主 `builtin`，免 `import`），正式统一取代 [`P-36` §4.2.4](./stdlib_architecture_and_rust_parity_proposal.md) 中基于 `Vec<u8>` 二次拷贝的 `StringBuilder`（`std.str` 导出 `pub type StringBuilder = StringBuf` 透明类型别名以保持迁移直觉）。
+`StringBuf` 登记于 [`library/builtin/string.jni`](../../../../library/builtin/string.jni)（属主 `builtin`，免 `import`），正式统一取代 [`P-36` §4.2.4](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) 中基于 `Vec<u8>` 二次拷贝的 `StringBuilder`（`std.str` 导出 `pub type StringBuilder = StringBuf` 透明类型别名以保持迁移直觉）。
 
 #### 3.2.1 32/64 位参数化物理布局与 $O(1)$ 冻结不变式
 
-设目标平台指针字长 $P \in \{4, 8\}$、位宽 $W = 8P \in \{32, 64\}$（对齐 [`P-01`](./target_abi_and_32_64_layout_proposal.md) 与 [`R02` §3](../reference/02_type_system.md)）：
+设目标平台指针字长 $P \in \{4, 8\}$、位宽 $W = 8P \in \{32, 64\}$（对齐 [`P-01`](../../archive/v0.2-landed-proposals/target_abi_and_32_64_layout_proposal.md) 与 [`R02` §3](../reference/02_type_system.md)）：
 
 ```text
 StringBuf 值布局（大小 3P：64 位 24B / 对齐 8B；32 位 12B / 对齐 4B）：
