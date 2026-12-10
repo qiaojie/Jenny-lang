@@ -102,3 +102,14 @@
   - `cd compiler && node tools/spec_corpus.ts --cross-check`：**3238 条 × 5 遍 + CLI 壳 16 条差异 0**；
   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 331177000 --show 0`：变异体 2090、**健全性缺陷 0（内存）/ 0（类型）**、**审计缺陷 0**；
   - 导出副本撤回变异：**8 / 8 项全部检出转红**（详见任务日志 [`T-20261211-std-bugfix-1-slice-str-contract-cli.md`](../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md)）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线**：`claude-acceptance`（2026-12-11），验收对象 `ecbc5fb5`；报告 [`2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md`](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md)，留出探针 [`2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/`](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/)
+- **门禁**（主控实测）：`regress --full` 50 / 50、`--catalog` 一致、`impact_scan` 预测外 0、`patch_census` 增减 0、新种子 fuzz `331177001` / `331177002` 健全性缺陷 0
+- **修法性质**：`D429`、`D351`、`D443`、`D446`、`D449` 五项均为根本修复；留出探针 `h01`～`h07` 58 格 + `D449` 5 个 CLI 场景全部符合预期；独立撤回变异 7 刀，5 刀精准转红，2 刀被同单另一道防线兜住（已说明）
+- **台账收尾**：5 条已追加“已验收（根本）”并将总览状态改为“已验收”；`D450` 仍开放；新登记 [`D453`](../ledger/compiler.md#d453)（所有权检查器裸名取签名误报 `E0106`，基线既有、范围外）
+- **告知**：`backend/c99/context.ts` 放宽为登记无契约 `pub` 蓝图方法，属实施日志未申报的正向变更（修好 `D418` 残余的 C99 漏织结构体 `invariant`），目前只有留出探针 `h05_inv_pub` 锁住，已在待办总表登记补回归锁

@@ -1,0 +1,31 @@
+import std.mem
+import std.math
+import std.slice
+
+pub struct Box<T: NonView> { pub v: T }
+impl<U: NonView> Box<U> {
+  pub fn take(self, dest: i64) -> i64 { return dest + 1 }
+}
+pub trait Getter { fn get(self) -> i64 }
+impl Getter for Box<i64> {
+  fn get(self) -> i64 { return self.v }
+}
+fn abs_i64(x: i64) -> i64 { return x }
+pub fn first(a: i64) -> i64 { return a + 2 }
+pub fn h03_local_abs_no_leak() -> i64 { return abs_i64(-5) }
+pub fn h03_std_abs_ok() -> i64 { return math.abs_i64(-6) }
+pub fn h03_method_generic_bad() -> i64 {
+  val b: Box<i64> = Box { v: 1 }
+  return b.take(3)
+}
+pub fn h03_trait_method_bad() -> i64 {
+  val b: Box<i64> = Box { v: 5 }
+  return b.get()
+}
+pub fn h03_std_take_ok() -> i64 {
+  var s: i64? = 4
+  val g: i64? = mem.take(mut s)
+  if s == null { if g is some(x) { return x } }
+  return -1
+}
+pub fn h03_first_bad() -> i64 { return first(1) }

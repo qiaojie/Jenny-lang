@@ -1,0 +1,22 @@
+module h04
+import h04.a
+import h04.b
+import h04.a.{Bag}
+type BB = b.Bag
+
+fn h04_a_ok() -> i64 { return a.Bag { v: 1 }.get() + a.mk() }
+fn h04_b_ok() -> i64 { return b.Bag { v: 2 }.get() + b.mk() }
+fn h04_a_bad() -> i64 { return a.Bag { v: 2 }.get() }
+fn h04_b_bad() -> i64 { return b.Bag { v: 1 }.get() }
+fn h04_member_import_bad() -> i64 {
+  val x: Bag = Bag { v: 5 }
+  return x.get()
+}
+fn h04_alias_bad() -> i64 {
+  val x: BB = BB { v: 5 }
+  return x.get()
+}
+fn h04_alias_ok() -> i64 {
+  val x: BB = BB { v: 2 }
+  return x.get()
+}

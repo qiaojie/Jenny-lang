@@ -1,0 +1,17 @@
+struct S {
+  x: i64,
+}
+impl S {
+  fn bump(mut self, d: i64) -> i64 {
+    self.x = self.x + d
+    return self.x
+  }
+}
+pub fn h05_inv_ok() -> i64 {
+  var s: S = S { x: 5 }
+  return s.bump(1)
+}
+pub fn h05_inv_bad() -> i64 {
+  var s: S = S { x: 5 }
+  return s.bump(-10)
+}

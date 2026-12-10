@@ -1,0 +1,5 @@
+module pk.util
+pub fn take(mut dest: i64) -> i64 {
+  dest = 0
+  return 1
+}

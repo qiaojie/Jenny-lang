@@ -1,0 +1,5 @@
+import std.cmp
+impl cmp.Reverse<i64> {
+  pub fn illegal(self) -> i64 { return self.value }
+}
+fn main_check() -> i64 { return 0 }
