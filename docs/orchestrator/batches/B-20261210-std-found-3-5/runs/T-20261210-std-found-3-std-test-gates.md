@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-3-std-test-gates.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-3-5
-- 工作分支：orch/T-20261210-std-found-3-std-test-gates；最新提交：3ec98c40
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 53m29s（Agent 42m4s + 测试 11m26s）；消耗：agy 563.7k · claude 9.80M ($5.33)
+- 工作分支：orch/T-20261210-std-found-3-std-test-gates；最新提交：0b6cce49
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h8m（Agent 52m23s + 测试 16m17s）；消耗：agy 648.7k · claude 9.80M ($5.33)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-10 22:40:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 178d3b4d |
 | 2026-12-10 22:46:52 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-3-std-test-gates |
 | 2026-12-10 23:06:00 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-10 23:21:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7b2c1e5b |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 17s · regress 4m49s · regress --catalog 0s；合计 5m6s
-- verify：通过 @4476e5c4（第 1 次，306.2s；regress 50/50）
+- 自检分步耗时：preflight 17s · regress 4m34s · regress --catalog 0s；合计 4m51s
+- verify：通过 @c5df73ba（第 1 次，291.4s；regress 50/50）
 - 预检分步耗时：preflight 1m17s · regress 4m38s · regress --catalog 0s；合计 5m55s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -35,6 +36,7 @@
 
 - 当前 Linux aarch64 会话机无 32 位原生编链，实测验证了 auto 档醒目提示 skipped_no_toolchain 与 on 档失败关闭；按 R-Std-6 升 Production 前须在具备 32 位工具链的宿主上以 --c99-bits32 on 复验真 32 位闭环。
 - 仓外 holdout 的 C99 分段检查装配与 BlueprintAssert 双端行号归一化两项工具侧临时适配已按核对补充 6 在日志与交接汇总中列为合入后待登记台账（因本单红线禁止改动 docs/ledger/ 与 compiler/src/）。
+- 两项工具侧临时措施（仓外 holdout C99 分段检查装配、BlueprintAssert 双端行号归一化）按验收报告安排留待复核通过时由验收线统一登记 T 号，本单继续严守不改 docs/ledger/ 红线。
 
 ## 流程摩擦
 
