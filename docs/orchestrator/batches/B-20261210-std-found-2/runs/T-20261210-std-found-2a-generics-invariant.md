@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-2
-- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：8b7a1303
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h54m（Agent 1h28m + 测试 25m35s）；消耗：agy 2.53M · claude 20.25M ($8.99)
+- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：d35f5d57
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h57m（Agent 1h31m + 测试 26m50s）；消耗：agy 2.53M · claude 23.77M ($10.23)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-12-10 17:02:48 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-10 17:13:59 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3ddd4533 |
 | 2026-12-10 17:17:59 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-2a-generics-invariant |
+| 2026-12-10 17:21:40 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（9fc55e8e，未推送） |
 
 ## 主控实测
 
@@ -30,13 +31,13 @@
 - verify：通过 @9d3027ca（第 1 次，294.7s；regress 50/50）
 - 预检分步耗时：preflight 16s · regress 3m39s · regress --catalog 0s；合计 3m56s
 - preflight：退出码 0；regress 50/50；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 51s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 14s · fuzz --gc-fault 9s；合计 1m14s
-- regress --full：50/50（全量复用 PREFLIGHT 在 ef3346c0 上的实测；E16x --full 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 51s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 14s · fuzz --gc-fault 9s；合计 1m15s
 - patch_census：| 合计 | 98 | 41 | 5 | 214 | 161 | 32（+1） | 13 |
 - impact_scan：可比 8943 个，预测外 0 处
-- fuzz：种子 855662001，健全性缺陷 0/0
-- fuzz_gc_fault：种子 855662002，健全性缺陷 0/0
+- fuzz：种子 855662003，健全性缺陷 0/0
+- fuzz_gc_fault：种子 855662004，健全性缺陷 0/0
+- regress --full：50/50（全量复用 PREFLIGHT 在 8b7a1303 上的实测；E16x --full 本次实跑通过）
 
 ## 任务告知与需留意事项
 
@@ -46,6 +47,10 @@
 - 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
 - 中立层 sema/type_subst.ts#lookupMethodBlueprintDecl 现由 jrt（gen.ts#emitFn）与 C99（emit_stmt.ts#emitMonoFnDef）共同消费，实例方法蓝图查找严格按 Owner.name 匹配不再回退裸名。
 - 验收线另行登记的基线既有缺陷 D443（emit_stmt.ts#collectFnContracts 裸名回退）按验收指引保持未触碰，留待后续专单处理。
+- 首轮登记的 D443～D446 仍开放（基线既有、范围外）：D443 是 C99 契约按裸函数名跨模块串挂，与本单返工同源，但本单只修了 invariant 判定
+- 32 位覆盖面：本机 arm64 只核到 C99 生成代码（isize.MAX→INT32_MAX、BITS→32u），没有实跑 32 位二进制
+- 入口判定仍是两份计算（jrt 侧 entryFilePathsOf、C99 侧 check_file entryBlueprintFiles），现在有入口和非入口两条常驻测试锁住等价，以后改其中一处要同步
+- docs/plan/todo.md 没有本单专属待办行（第 39 行是标准库地基清障总条目），未勾选
 
 ## 流程摩擦
 

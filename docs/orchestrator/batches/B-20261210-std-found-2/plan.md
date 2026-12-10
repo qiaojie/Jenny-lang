@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
 | T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
@@ -126,6 +126,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261210-std-found-2a-generics-invariant。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m56s
 - **相关产出**：提交 `8b7a1303`
+
+#### 步骤 11：独立返工复核（PASS_WITH_NOTES）（2026-12-10 17:21:38 +09:00）
+
+- **做了什么**：上一轮退回的原因是 C99 后端把结构体的私有方法错当成公开方法，在里面检查不变式，导致合法程序在 C99 下报错中止，而 jrt 正常。这次实施方把“按什么名字找方法声明”改成两个后端共用的同一个函数，只按“类型名.方法名”查找。同一个程序现在两端都返回 −9496，跟旧版一致。验收线又故意撤回这次的修复，新加的测试都能抓到；首轮写的所有探针也重新跑了一遍，结果没变。本单 8 个问题和最后一个临时措施 T21 正式验收关闭；首轮顺带发现的 4 个旧问题 D443～D446 跟本单无关，继续留给后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m20s · 测试耗时 1m15s · Token 3.52M（in 22 / out 10.4k / think 1.4k / cache 3.47M） · $1.24 · 12 轮
+- **相关产出**：提交 `d35f5d57` · [docs/tests/2026-12-10_std_found_2a_generics_invariant_acceptance_rework.md](../../../tests/2026-12-10_std_found_2a_generics_invariant_acceptance_rework.md) · [docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/README.md](../../../tests/2026-12-10_std_found_2a_generics_invariant_probes/README.md) · [docs/handoff/T-20261210-std-found-2a-generics-invariant.md](../../../handoff/T-20261210-std-found-2a-generics-invariant.md)
+
+#### 步骤 12：合入本地 develop 并关闭（2026-12-10 17:21:40 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9fc55e8e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `9fc55e8e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,17 +145,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-2a-generics-invariant · Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h54m（Agent 1h28m + 测试 25m35s）
-- **累计 Token 与费用**：agy 2.53M · claude 20.25M ($8.99)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h57m（Agent 1h31m + 测试 26m50s）
+- **累计 Token 与费用**：agy 2.53M · claude 23.77M ($10.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [详细流水](runs/T-20261210-std-found-2a-generics-invariant.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 按用户决策 Q1=A（724d0eb8），jrt 与 C99 双端默认仅收集入口模块自身蓝图测试（entryOnly=true，保留显式 false 全依赖 AST 去重），并已同步更新 p1b_codegen_tests 默认断言为 1 条。
   - D418 按实施 SOP §4.3 连带补齐了 C99 端 pub fn 实例方法入口/出口/错误出口 invariant 编织与配对 .jni 不变式继承，并通过中立层唯一判定函数与现有 requires/ensures 契约开关保持双端 1:1 一致。
   - D415 已彻底移除 std::std.mem 硬编码特判，仅对未装载依赖的单文件内联测试夹具保留结构性回退（c.declKey 为空且 this.fns 无该声明），待单文件测试统一接入包装载器后可退役。
   - 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
   - 中立层 sema/type_subst.ts#lookupMethodBlueprintDecl 现由 jrt（gen.ts#emitFn）与 C99（emit_stmt.ts#emitMonoFnDef）共同消费，实例方法蓝图查找严格按 Owner.name 匹配不再回退裸名。
   - 验收线另行登记的基线既有缺陷 D443（emit_stmt.ts#collectFnContracts 裸名回退）按验收指引保持未触碰，留待后续专单处理。
+  - 首轮登记的 D443～D446 仍开放（基线既有、范围外）：D443 是 C99 契约按裸函数名跨模块串挂，与本单返工同源，但本单只修了 invariant 判定
+  - 32 位覆盖面：本机 arm64 只核到 C99 生成代码（isize.MAX→INT32_MAX、BITS→32u），没有实跑 32 位二进制
+  - 入口判定仍是两份计算（jrt 侧 entryFilePathsOf、C99 侧 check_file entryBlueprintFiles），现在有入口和非入口两条常驻测试锁住等价，以后改其中一处要同步
+  - docs/plan/todo.md 没有本单专属待办行（第 39 行是标准库地基清障总条目），未勾选
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep 检索，但当前 Linux 环境未安装 rg（command not found），已改用 grep -rn 并在设计卡统一记录同口径命令。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run --fn（含 --json）只输出 pass / fault、不输出返回值；验收线只能自写进程内对拍脚本 dual.ts（check→jrt 取返回值→C99 取 stdout）绕路，已随探针入库供复用
