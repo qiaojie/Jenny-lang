@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-std-bugfix-1
-- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：4f93b250
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h37m（Agent 1h3m + 测试 33m42s）；消耗：agy 1.41M · claude 1.18M ($1.15)
+- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：5cbdc18e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 1h3m + 测试 33m55s）；消耗：agy 1.41M · claude 1.18M ($1.15)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-11 03:26:13 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 e63cc8d5 并推送 |
 | 2026-12-11 03:28:41 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-11 04:47:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9e37c0f5 |
+| 2026-12-11 04:48:04 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261211-std-bugfix-1-slice-str-contract-cli |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 2m17s · regress 8m54s · regress --catalog 0s；合计 11m12s
 - verify：通过 @a84abc62（第 3 次，671.8s；regress 50/50）
+- 预检分步耗时：preflight 13s · regress --catalog 0s；合计 13s
+- preflight：退出码 0；regress 50/50（复用 a84abc62）；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 

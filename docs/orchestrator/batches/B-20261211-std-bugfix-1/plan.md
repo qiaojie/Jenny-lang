@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
+| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单验收标准第 1 条要求跑 node compiler/tools/regress.ts --full  | 低 | 已处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
-| P02 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】本批次 docs/orchestrator/batches/B-20261211-std-bugfix-1/ | 低 | 待处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
+| P02 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】本批次 docs/orchestrator/batches/B-20261211-std-bugfix-1/ | 低 | 已处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -76,6 +76,12 @@
 - **做了什么**：本次把标准库清障包 1 的 5 个阻塞缺陷（定长数组派生切片调扩展 Trait、字符串三态分派、双后端蓝图契约同名串挂、无清单单文件导入 std 误报孤儿 impl、run --all 枚举依赖与测试辅助函数）全部按根因修通，零临时补丁，并补齐了 13 组双后端回归用例。另外顺手修了同源文件里 new stack、as_bytes、to_le_bytes/to_be_bytes 的切片元素字典透传，以及基线 f062e498b 扩充 std.mem 测试数导致的两处既有硬编码计数断言漂移；arena 切片问题则登记为 D450 留作另案。提交态下主控 verify（回归 50/50、catalog 一致、impact_scan 零意外、补丁指标零新增）、跨序 cross-check（3238×5+16 差异 0）、3000 轮新种子 fuzz（0 健全性缺陷）和 8 项撤回变异均全部通过，现交付独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m15s · 测试耗时 33m42s · Token 937.3k（in 799.8k / out 137.4k / think 42.3k / cache 34.86M） · 2 轮
 - **相关产出**：提交 `9e37c0f5` · [docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [docs/handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-11 04:48:04 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 a84abc62 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-std-bugfix-1-slice-str-contract-cli。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
+- **相关产出**：提交 `5cbdc18e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,8 +89,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-1-slice-str-contract-cli · 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h37m（Agent 1h3m + 测试 33m42s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h37m（Agent 1h3m + 测试 33m55s）
 - **累计 Token 与费用**：agy 1.41M · claude 1.18M ($1.15)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [详细流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
 - **需你留意的任务事项（共 5 项）**：
