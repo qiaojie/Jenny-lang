@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：d6740664
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h35m（Agent 2h1m + 测试 33m35s）；消耗：agy 2.80M · claude 20.82M ($9.64)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：514587b0
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h36m（Agent 2h2m + 测试 33m35s）；消耗：agy 2.81M · claude 20.82M ($9.64)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-12-11 04:31:30 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-12-11 04:45:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c1f64499 |
 | 2026-12-11 04:49:22 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-11 04:50:08 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q2.md |
 
 ## 主控实测
 
