@@ -90,7 +90,7 @@ const RT_ISOLATED_FILES: ReadonlySet<string> = new Set([
   "runtime/profiler.ts",
 ]);
 
-const BACKEND_JS_FORBIDDEN_VERIFY_RE = /^src\/verify\/(?:safe_attr|arena|ownership_checker|borrow_cfg|gc)(?:\/|\.ts$)/;
+const BACKEND_JS_FORBIDDEN_VERIFY_RE = /^src\/verify\/(?:safe_attr|arena|ownership|ownership_checker|borrow_cfg|gc)(?:\/|\.ts$)/;
 
 export interface ExtractedImport {
   readonly line: number;
@@ -353,7 +353,7 @@ export function checkSingleImport(
       const wl = BACKEND_JS_WHITELIST.find((e) => e.file === file && e.target === target);
       if (wl !== undefined) return { ok: true, whitelisted: true };
       if (BACKEND_JS_FORBIDDEN_VERIFY_RE.test(target)) {
-        return { ok: false, rule: "backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}" };
+        return { ok: false, rule: "backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership,ownership_checker,borrow_cfg,gc}" };
       }
       return { ok: false, rule: "backend/js/ 禁止未白名单登记的 verify/ 导入" };
     }
@@ -647,6 +647,13 @@ const SELF_TESTS: readonly SelfTestCase[] = [
       `import { satisfiesTrait } from "../../verify/decl_check/bounds.ts";`,
     ].join("\n"),
     expectViolations: 2,
+  },
+  {
+    name: "R6 正例：backend/js/ 禁止导入 verify/ownership/ 拆分后的子模块",
+    file: "src/backend/js/gen.ts",
+    code: `import { createOwnershipCtx } from "../../verify/ownership/context.ts";\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "ownership",
   },
   {
     name: "R6 正例：白名单精确到文件，run.ts 不可借 gen.ts 白名单导入 verify/decl_check.ts",

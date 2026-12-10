@@ -1241,22 +1241,46 @@ test("32 位目标字长下全字面量下标表达式按 isize（i32）定向�
   );
 });
 
-// 结构设计卡 §5 FC-10：循环不动点重跑前要回滚检查器状态。Checker 的每个可变成员字段必须在下面两张清单之一里，
-// 新增字段忘了归类（因而可能忘了回滚）时这条用例失败
-test("FC-10 Checker 可变成员字段都已归入“回滚点覆盖 / 明确无需回滚”", () => {
-  const src = readFileSync(new URL("../../src/verify/ownership_checker.ts", import.meta.url), "utf8");
-  const cls = src.slice(src.indexOf("class Checker {"), src.indexOf("\nexport function checkOwnership"));
-  const fields = new Set<string>();
-  for (const m of cls.matchAll(/^ {2}(?:private\s+)?(?!readonly)([A-Za-z_]\w*)\s*(?::[^=(]*)?=(?!>)/gm)) fields.add(m[1]!);
-  for (const m of cls.matchAll(/^ {2}readonly\s+([A-Za-z_]\w*)\s*(?::[^=(]*)?=/gm)) fields.add(m[1]!);
-  // loopRollbackPoint 记下并恢复的
-  const covered = ["diagnostics", "unknownSites", "armOrg", "seqCounter", "stmtHooks", "stmtHookMarks", "frameScopeSeqs", "closureBoundary", "contractAccum"];
-  // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段只在 checkFn / 闭包出入口成对设定；
-  // erasing / callReserve / fences（围栏帧）进出成对保存恢复；impls 只在 checkFn 末尾写；model / env 不变
-  const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curSafe", "curFn", "movedOutLocalArenas", "curRet", "curTypeParams", "viewParams",
-    "legalRet", "erasing", "callReserve", "fences", "impls", "model", "env",
-    // D133：dropFacts 只在 checkFn 末尾整函数追加一次（循环不动点重跑不经过它）；dropLog / tmps 在 loopRollbackPoint 截断（private readonly，不被本扫描识别）
-    "dropFacts"];
+// 结构设计卡 §5 FC-10：循环不动点重跑前要回滚检查器状态。OwnershipCtx（OwnershipFnCtx / OwnershipLedger / OwnershipState）与 FlowState
+// 的每个可变成员字段必须在下面两张清单之一里，新增字段忘了归类（因而可能忘了回滚）或正则失配扫空时这条用例失败
+test("FC-10 所有权检查器可变成员字段都已归入“回滚点覆盖 / 明确无需回滚”", () => {
+  const ctxSrc = readFileSync(new URL("../../src/verify/ownership/context.ts", import.meta.url), "utf8");
+  const flowSrc = readFileSync(new URL("../../src/verify/ownership/flow.ts", import.meta.url), "utf8");
+  const extractInterfaceFields = (src: string, ifaceName: string): string[] => {
+    const start = src.indexOf(`interface ${ifaceName} {`);
+    assert.ok(start >= 0, `未找到 interface ${ifaceName}`);
+    const open = src.indexOf("{", start);
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < src.length; i++) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") {
+        depth--;
+        if (depth === 0) { end = i; break; }
+      }
+    }
+    assert.ok(end > open, `未闭合 interface ${ifaceName}`);
+    const body = src.slice(open + 1, end);
+    const out: string[] = [];
+    for (const m of body.matchAll(/^ {2}(?:readonly\s+)?([A-Za-z_]\w*)\s*:/gm)) out.push(m[1]!);
+    return out;
+  };
+  const fields = new Set<string>([
+    ...extractInterfaceFields(ctxSrc, "OwnershipFnCtx"),
+    ...extractInterfaceFields(ctxSrc, "OwnershipLedger"),
+    ...extractInterfaceFields(ctxSrc, "OwnershipState"),
+    ...extractInterfaceFields(flowSrc, "FlowState"),
+  ]);
+  // 下限防静默假绿：fn 8 + ledger 7 + state 10 + FlowState 2 = 27
+  assert.ok(fields.size >= 27, `扫描字段数异常偏少（预期 >= 27，实际 ${fields.size}）`);
+  // loopRollbackPoint 记下并恢复的（含 dropLog / tmps；原 contractAccum 已消除为局部集）
+  const covered = ["diagnostics", "unknownSites", "armOrg", "seqCounter", "stmtHooks", "stmtHookMarks", "frameScopeSeqs", "closureBoundary", "dropLog", "tmps"];
+  // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段（ctx.fn）只在 checkFn / 闭包出入口成对设定；
+  // callReserve（withCallReserve）/ fences（围栏帧）进出成对保存恢复；impls 与 dropFacts 只在 checkFn 末尾写；gcViewReported 为跨度去重集（原 erasing 已消除为形参）
+  const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curFn", "movedOutLocalArenas", "curRet", "curTypeParams", "viewParams",
+    "legalRet", "callReserve", "fences", "impls", "dropFacts", "gcViewReported"];
   const unclassified = [...fields].filter((f) => !covered.includes(f) && !exempt.includes(f));
+  const stale = [...covered, ...exempt].filter((f) => !fields.has(f));
   assert.deepEqual(unclassified, []);
+  assert.deepEqual(stale, []);
 });

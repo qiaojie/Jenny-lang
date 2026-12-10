@@ -9,7 +9,8 @@
 
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, ParamMode, StructInfo } from "../../core/types.ts";
-import type { Block as CoreBlock, Expr as CoreExpr, TypeExpr as CoreTypeExpr, ValStmt as CoreValStmt, VarStmt as CoreVarStmt } from "../../core/ast.ts";
+import type { Block as CoreBlock, Expr as CoreExpr, TypeAliasDecl as CoreTypeAliasDecl, TypeExpr as CoreTypeExpr, ValStmt as CoreValStmt, VarStmt as CoreVarStmt } from "../../core/ast.ts";
+import type { DeclIndex } from "../decl_check/decl_index.ts";
 
 export interface BcArg {
   readonly mode: ParamMode;
@@ -250,6 +251,12 @@ export interface AssocBindingInfo {
   readonly bound: CoreType;
 }
 
+/** 本模块构造期收集的类型别名与声明索引只读视图（纯只读元数据，供 ownership_checker 调用 toCoreType / expandSurfaceTypeAlias，消除 build.ts 模块级全局变量） */
+export interface BcTypeEnv {
+  readonly typeAliases: ReadonlyMap<string, CoreTypeAliasDecl>;
+  readonly declIdx: DeclIndex | null;
+}
+
 export interface BcModule {
   readonly structs: ReadonlyMap<string, StructInfo>;
   /** enum / error 名 → 变体表（名、负载类型、record 字段名） */
@@ -270,5 +277,7 @@ export interface BcModule {
   readonly pkgId?: string;
   /** 目标指针字长（4 | 8，默认 8；透传自 declIdx.typeQueryContext.targetPtrBytes） */
   readonly targetPtrBytes?: 4 | 8;
+  /** 本模块构造期收集的只读类型别名与声明索引视图（不改变 IR 语义结构） */
+  readonly typeEnv?: BcTypeEnv;
   readonly fns: readonly BcFn[];
 }

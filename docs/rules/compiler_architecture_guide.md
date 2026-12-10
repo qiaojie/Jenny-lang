@@ -31,7 +31,7 @@ flowchart TD
     G --> H["verify/type_wellformed.ts<br/>引用构造器良构 E0301-E0303"]
     G --> I["verify/decl_check.ts → verify/decl_check/* (20 模块)<br/>buildIndex / solver 局部双向求解 / synth & check / CTFE / post_inst"]
     I --> A_GC["verify/arena/* (4 模块) & verify/gc/* (5 模块)<br/>Arena 可存性/逃逸与借用溯源、GC 策略与强引用环 G_S"]
-    I --> J["verify/borrow_cfg/* → verify/ownership_checker.ts<br/>借用/移动 σ 状态机、Origin 溯源、冻结锁 E02xx"]
+    I --> J["verify/borrow_cfg/* → verify/ownership/* (7 层无环 DAG)<br/>借用/移动 σ 状态机、Origin 溯源、冻结锁 E02xx"]
     I --> K["verify/bounds_prover.ts & verify/effect_inferencer.ts<br/>下标证明 E0711、全函数图 Effect 推导 E0204"]
   end
 
@@ -65,7 +65,7 @@ flowchart TD
 
 ## 2. 核心子系统与大文件行号地标（禁止整篇读入大文件）
 
-> **检索铁律**：超过 1,000 行的文件（特别是 `jrt.ts`、`gen.ts`、`ownership_checker.ts`、`c99/emit_expr.ts`、`c99/emit_stmt.ts`、`decl_check/solver.ts`、`decl_check/check.ts`、`lower/mono.ts`、`rd_parser.ts`、`package.ts`），**严禁整篇读入上下文**。先用 `node compiler/tools/sym.ts <符号>`（支持 `--in decl_check`、`--in c99`、`--in lower`）或下表地标定位，再只读目标上下 100～200 行。
+> **检索铁律**：超过 1,000 行的文件（特别是 `jrt.ts`、`gen.ts`、`c99/emit_expr.ts`、`c99/emit_stmt.ts`、`decl_check/solver.ts`、`decl_check/check.ts`、`lower/mono.ts`、`rd_parser.ts`、`package.ts`），**严禁整篇读入上下文**。先用 `node compiler/tools/sym.ts <符号>`（支持 `--in decl_check`、`--in ownership`、`--in c99`、`--in lower`）或下表地标定位，再只读目标上下 100～200 行。
 
 ### 2.1 数据结构、身份键与中立纯语义层（优先读）
 
@@ -126,8 +126,8 @@ flowchart TD
 | :--- | ---: | :--- |
 | [`verify/arena/`](../../compiler/src/verify/arena/)（4 模块） | 1,144 | `arena_typing.ts`（642L：`arenaBuiltinMethodSig` `:87`、`checkArenaStorableArg` `:133`、`arenaPlaceCallType` `:250`）、`arena_provenance.ts`（331L：`collectMovedOutLocalArenas` `:71`、`r4LocalSourcesOfExpr` `:242`）、`arena_ownership.ts`（167L：`stampArenaGuardOrigin` `:43`） |
 | [`verify/gc/`](../../compiler/src/verify/gc/)（5 模块） | 2,254 | `gc_cycle_graph.ts`（1,383L：$G_S$ 强引用图 Tarjan SCC 报 `W0308`，`checkGcStrongCycles` `:430`）、`gc_typing.ts`（466L：`gcBuiltinMethodSig` `:107`、`checkGcWeakInner` `:194`）、`gc_ownership.ts`（178L：GC 哨兵与跨边判断）、`gc_policy.ts`（174L：`resolveEffectiveGcPolicy` `:43`、`checkGcForbidPolicy` `:131`） |
-| [`verify/borrow_cfg/`](../../compiler/src/verify/borrow_cfg/)（3 模块） | 3,454 | `ir.ts`（275L：`BcModule`/`BcFn`/`BcStmt`/`BcExpr`）、`types.ts`（1,443L：借用阶段类型/签名查表）、`build.ts`（1,736L：`patternBinds` `:383`、`narrowPlace` `:548`、`buildBcExprNode` `:700`、`desugarStmt` `:1004`、`buildBorrowCfg` `:1473`；⚠️ 含 7 个模块全局变量由 `E37` 复位，排在 `Ref-2` 消除） |
-| [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) | 5,768 | **⚠️ 待拆层重点热点（`K=22, S=28`，排在 `Ref-2` 拆为 `verify/ownership/`）**：`Checker` (`:399`)、`erasedOrigin` (`:803`)、`classify` (`:840`)、`checkFn` (`:1039`)、`checkBranch` (`:1430`)、`checkLoop` (`:1518`)、`checkBind` (`:1790`)、`checkAssign` (`:2008`)、`checkReturn` (`:2605`)、`checkRetView` (`:2713`)、`originSet` (`:2809`)、`originOf` (`:2957`)、`frozenPlace` (`:3349`)、`checkFrozen` (`:3582`)、`reserveConflict` (`:3793`)、`callApply` (`:3873`)、`ownPlace` (`:4163`)、`checkArg` (`:4574`)、`checkCall` (`:5070`)、`checkExpr` (`:5268`)、`checkOwnership` (`:5742`) |
+| [`verify/borrow_cfg/`](../../compiler/src/verify/borrow_cfg/)（3 模块） | 3,474 | `ir.ts`（`BcModule` 含只读 `typeEnv?: BcTypeEnv`、`BcFn`/`BcStmt`/`BcExpr`）、`types.ts`（借用阶段类型/签名查表）、`build.ts`（`patternBinds`、`narrowPlace`、`buildBcExprNode`、`desugarStmt`、`buildBorrowCfg`；显式 `BorrowCfgBuildCtx`，**0 模块级全局变量**） |
+| [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) + [`verify/ownership/`](../../compiler/src/verify/ownership/)（7 层严格无环 DAG，0 值循环 / 0 类型循环） | ~6,090 | **薄编排入口 `ownership_checker.ts`（41L：`checkOwnership`、`OwnershipReport` + 5 个公开 `type`）+ 7 层无环子模块（`K = 0`；`ctx.fn` 类型级锁定仅 `flow.ts` 单写，`evalExpr` 仅作显式形参注入）**：<br>• L1 `context.ts`：`OwnershipCtx` 四分组（`in`/`fn`/`ledger`/`state`）、`SemaCode`/`FIX`、`Binding` 帧栈、`classify`、`tyOf`、Drop 账本；<br>• L2 `origin.ts`：`Origin`/`Loan` 溯源、`erasedOrigin`、`callApply`/`calleeKey`（与 `originOfCore`/`loanOf` 构成 8 方法互递归 SCC，故按无环要求归入本层而非 `call.ts`）、`checkRetView`、`absorbDest`、Arena/Guard 溯源（**预留 `FFI-2` `FfiLoan`/`ffiLoanRet` Seam**）；<br>• L3 `freeze.ts`：视图冻结锁 `frozenPlace`/`E0202`、独占切片锁、语句析构锁、预约冲突 `reserveConflict` 与唯一 `callReserve` 封装 `withCallReserve`；<br>• L4 `move.ts`：`ownPlace`、`copyPlace`、`placeWriteError`、`consumeInit`、`checkReturn*`（**预留 `P39-2` `yield own` Seam**）；<br>• L5 `call.ts`：`checkArg`、`evalSiblings`、`checkReceiver`、`checkCall`、`checkCallModes`、`applyCallAbsorb`；<br>• L6 `bind.ts`：`borrowTy`、`checkBind`、`checkAssign`；<br>• L7 `flow.ts`：`runOwnership`、`checkFn`、`checkBranch`、`checkLoop`、`loopRollbackPoint`、`checkStmt`、`checkExpr`（私有持有 `FlowState`：`flow`/`stmtHookMarks`） |
 | [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) | 2,118 | 全函数图 Effect 推导、析构钩子效果 `DropEff` 计入与边界授予 `E0204`：`dropEdgeGrant` (`:1490`)、`inferEffects` (`:1787`)、`inferSingle` (`:2092`) |
 | [`verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts) | 964 | `uncheck` 围栏内朴素区间边界证明 `E0711`：`resetBoundsProverState` (`:97`)、`checkBounds` (`:874`) |
 
@@ -202,7 +202,7 @@ flowchart TD
 | `E0104`, `E0107`, `E0108`, `E0114`–`E0115` | 蓝图缺 `ensures`、禁用名、`.jni`/`.jn` 签名与成员配对 | [`verify/syntax_checker.ts`](../../compiler/src/verify/syntax_checker.ts)、[`verify/decl_check/decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) |
 | `E0109` | 延迟特性门禁（`shared`/`raw`/`async` 等） | [`frontend/feature_gate.ts`](../../compiler/src/frontend/feature_gate.ts)、[`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts) |
 | `E0111`, `E0316`–`E0318`, `E0347`, `E0350` | 变量遮蔽、路径段混用、同层重名、未声明名（含 `__jn_mem_*` 越界）、模块名歧义 | [`resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts)（经 [`resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts)） |
-| `E0106`, `E0201`–`E0228`, `W0201`–`W0203` | 可变性、所有权移动、冻结锁、视图逃逸、`gc` 移动/视图禁令、`drop` 钩子 | [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)、[`verify/gc/`](../../compiler/src/verify/gc/)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)（`E0203`/`E0205`/`E0208`/`E0213`/`E0215`/`E0228`） |
+| `E0106`, `E0201`–`E0228`, `W0201`–`W0203` | 可变性、所有权移动、冻结锁、视图逃逸、`gc` 移动/视图禁令、`drop` 钩子 | [`verify/ownership/`](../../compiler/src/verify/ownership/)（`origin`/`freeze`/`move`/`call`/`bind`/`flow`）、[`verify/gc/`](../../compiler/src/verify/gc/)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)（`E0203`/`E0205`/`E0208`/`E0213`/`E0215`/`E0228`） |
 | `E0301`–`E0303`, `W0302`–`W0308` | 引用构造器良构、非规范 `shared` 写法 `W0302`、可空括号/常量栈分配/未使用值警告、`@safe`/Arena 告警、GC 强环告警 `W0308` | [`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts)、[`verify/safe_attr.ts`](../../compiler/src/verify/safe_attr.ts)、[`verify/arena/`](../../compiler/src/verify/arena/)、[`verify/gc/gc_cycle_graph.ts`](../../compiler/src/verify/gc/gc_cycle_graph.ts) |
 | `E0304`–`E0315`, `E0319`–`E0349`, `E0351`–`E0353` | 类型嵌套、声明可见性 `E0311`、字面量 `E0312`/`E0313`、Arena 规则 `E0321`–`E0329`、`TreeOnly` `E0335`、兼容 `E0345`、可证性 `E0348`、`gc(weak)?` `E0353` | [`verify/decl_check/`](../../compiler/src/verify/decl_check/)、[`verify/arena/`](../../compiler/src/verify/arena/)、[`verify/gc/`](../../compiler/src/verify/gc/) |
 | `E0501`–`E0520` | 模块配对、循环依赖、孤儿 `impl`、`[ffi]` 登记、Trait 契约、泛型约束 `E0515`、不相交特化 `E0516`–`E0518`、字段可见性 `E0519`、`gc_policy = forbid` `E0520` | [`module/package.ts`](../../compiler/src/module/package.ts)、[`verify/decl_check/`](../../compiler/src/verify/decl_check/)、[`verify/gc/gc_policy.ts`](../../compiler/src/verify/gc/gc_policy.ts) |
@@ -249,4 +249,4 @@ flowchart TD
 - **铁律**：`backend/lower/**`、`backend/c99/**`、`compiler/runtime/**` 严禁 import `verify/`；`jrt` 与 C99 的代码生成/单态化保持独立，双后端差分（`E50`）才具备真值抓错能力。凡需三端共享的纯规则（如谓词、布局、别名代换、整型常量求值），一律下沉至中立层 `sema/` 并纳入 `E43` 反向守卫。
 
 ### 坑 9：结构重构混改语义、忽略现有热区与循环依赖
-- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构热区（`ownership_checker.ts` `K=22`、`borrow_cfg/build.ts` 7 全局变量、`c99/emit_{expr,stmt,domains}` 三角值循环、`lower/` 4 个超长单函数、在用 `TEMP(T20..T22)`）。
+- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构热区（`c99/emit_{expr,stmt,domains}` 三角值循环、`lower/` 4 个超长单函数、在用 `TEMP(T21)`）。
