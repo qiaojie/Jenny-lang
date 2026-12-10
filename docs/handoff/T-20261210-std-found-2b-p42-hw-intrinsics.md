@@ -77,3 +77,16 @@
   - 新种子 `fuzz`（批次登记种子 `855662005`，`n=3000`）：健全性缺陷 **0（内存）/ 0（类型）**、审计缺陷 **0**。
   - `/tmp` 导出副本撤回变异：**5/5 刀全部命中**（`M1` 删 `clz64/ctz64` 零守卫→`E48` 失败、`M2-c99/M2-jrt` 退化 `mul_add`→`E21/E50` 失败、`M3` 互换 `widening_mul` 高低位→`E50` 失败、`M4` 撤回 `target_alias` 元组递归→`E9` 失败、`M5-c07` 放宽 `overflowing_abs` 限有符号→`E16/E9` 失败）。
 - **台账**：无需更新台账；并行零冲突红线文件均零触碰。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-10；验收对象 `927430ca`（实施提交 `e2fdc010`）
+- **报告**：[`2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md)；留出探针 [`2026-12-10_std_found_2b_p42_hw_intrinsics_probes/`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_probes/README.md)
+- **门禁（主控事实）**：`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `855662006` / `855662007`（`--gc-fault`）健全性缺陷 0 / 0、审计缺陷 0；验收线补跑 `E48` GCC 档 13/13。
+- **对抗结果**：整数网格（Python 独立期望，约 1.6 万条断言）与浮点网格（glibc `fma`/`nearbyint` 期望，7600 条）在 `jrt` 与 C99（clang + ASan/UBSan、gcc）全部一致；`RT-Arith` 对朴素参考实现穷举对拍四组合各 3625 万次 0 失败；撤回变异 6 刀全部被既有门禁抓红；五维探针 `H01`～`H08` 全部符合预期。
+- **修法性质**：8 项改动均为根本解决（含 `wrapping_shr` / `checked_shr` 窄负右移连带修复），无新增 `TEMP`，并行红线文件零触碰。
+- **台账 / 提案**：交接单未点名关闭条目；新登记基线既有 `D447`（C99 常量接收者 + 带实参内建方法失败关闭，非健全性，范围外）；`P-42` 提案卷首与总表状态已追加“已验收”。
+- **告知**：`gen.ts` `exprTypeSetParam`（FC-5）为无可观测差异的防御收口、无回归锁；`E50` `G5:p42` 未覆盖 `overflowing_shl` 与进借位链第二步（由 `E48`/`E49` 兜底）；32 位 `isize`/`usize` 运行期语义因本机无 32 位工具链未实跑。

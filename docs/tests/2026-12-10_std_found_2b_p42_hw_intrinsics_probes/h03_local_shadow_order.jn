@@ -1,0 +1,73 @@
+// H03：维度 1（本地直接声明）+ 维度 4（同名异源 / 局部遮蔽成对同构）+ 求值顺序（双后端对拍）
+struct Acc { n: u64 }
+impl Acc {
+  fn overflowing_add(self, rhs: u64) -> u64 { return self.n * 100 + rhs }
+  fn widening_mul(self, rhs: Acc) -> i64 { return -1 }
+}
+fn reverse_bits(x: u8) -> u8 { return x + 1 }
+fn mul_add(a: f64, b: f64, c: f64) -> f64 { return 42.0 }
+
+fn tag(mut log: Vec<u64>, k: u64, v: u64) -> u64 {
+  log.push(k)
+  return v
+}
+
+fn h03_local() -> i64 {
+  val a: u32 = 0xFFFFFFFF
+  val (lo, hi): (u32, u32) = a.widening_mul(a)
+  assert(lo == 1 && hi == 0xFFFFFFFE)
+  val p: (i16, bool) = i16.MIN.overflowing_sub(1)
+  assert(p.p0 == i16.MAX && p.p1)
+  val q: (usize, bool) = usize { 0 }.borrowing_sub(usize { 0 }, true)
+  assert(q.p0 == usize.MAX && q.p1)
+  val r: (isize, bool) = isize.MIN.overflowing_neg()
+  assert(r.p0 == isize.MIN && r.p1)
+  val m: f32 = f32 { 0.1 }
+  assert(m.mul_add(f32 { 10.0 }, f32 { -1.0 }).to_bits() == u32 { 0x32800000 })
+  val neg: f64 = -0.4
+  assert(neg.round_ties_even().is_sign_negative() && neg.round_ties_even() == 0.0)
+  return 1
+}
+
+// 维度 4：遮蔽版（局部绑定与内建方法 / 用户方法 / 自由函数同名）与改名版结论须一致
+fn h04_shadow() -> i64 {
+  val widening_mul: u64 = 0xFFFFFFFFFFFFFFFF
+  val (lo, hi): (u64, u64) = widening_mul.widening_mul(widening_mul)
+  assert(lo == 1 && hi == 0xFFFFFFFFFFFFFFFE)
+  val overflowing_add: Acc = Acc { n: 3 }
+  assert(overflowing_add.overflowing_add(5) == 305)
+  assert(overflowing_add.widening_mul(Acc { n: 1 }) == -1)
+  val one: u8 = 1
+  assert(reverse_bits(one) == 2 && one.reverse_bits() == 128)
+  val x: f64 = 2.0
+  assert(mul_add(x, x, x) == 42.0 && x.mul_add(x, x) == 6.0)
+  return 1
+}
+fn h04_renamed() -> i64 {
+  val w: u64 = 0xFFFFFFFFFFFFFFFF
+  val (lo, hi): (u64, u64) = w.widening_mul(w)
+  assert(lo == 1 && hi == 0xFFFFFFFFFFFFFFFE)
+  val acc: Acc = Acc { n: 3 }
+  assert(acc.overflowing_add(5) == 305)
+  assert(acc.widening_mul(Acc { n: 1 }) == -1)
+  val one: u8 = 1
+  assert(reverse_bits(one) == 2 && one.reverse_bits() == 128)
+  val x: f64 = 2.0
+  assert(mul_add(x, x, x) == 42.0 && x.mul_add(x, x) == 6.0)
+  return 1
+}
+
+// 求值顺序：接收者先于实参求值（jrt 与 C99 须一致）
+fn h03_order() -> i64 {
+  var log: Vec<u64> = Vec.new()
+  val p: (u64, bool) = tag(mut log, 1, 5).overflowing_sub(tag(mut log, 2, 7))
+  assert(p.p0 == 0xFFFFFFFFFFFFFFFE && p.p1)
+  val c: (u64, bool) = tag(mut log, 3, 1).carrying_add(tag(mut log, 4, 2), tag(mut log, 5, 0) == 0)
+  assert(c.p0 == 4 && !c.p1)
+  val f: f64 = f64.from_bits(tag(mut log, 6, 0x4000000000000000)).mul_add(f64.from_bits(tag(mut log, 7, 0x4008000000000000)), f64.from_bits(tag(mut log, 8, 0x3FF0000000000000)))
+  assert(f == 7.0)
+  assert(log.len() == 8)
+  assert((log.get_opt(0) ?? 0) == 1 && (log.get_opt(1) ?? 0) == 2 && (log.get_opt(2) ?? 0) == 3 && (log.get_opt(3) ?? 0) == 4)
+  assert((log.get_opt(4) ?? 0) == 5 && (log.get_opt(5) ?? 0) == 6 && (log.get_opt(6) ?? 0) == 7 && (log.get_opt(7) ?? 0) == 8)
+  return 1
+}

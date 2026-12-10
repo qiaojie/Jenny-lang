@@ -1,0 +1,19 @@
+```jenny_decl
+module case
+
+pub struct Limb { pub v: u32 }
+pub fn mul_wide(a: u64, b: u64) -> (u64, u64)
+pub fn ovf_union<T: u8 | i64>(a: T, b: T) -> (T, bool)
+pub fn t_mul() -> i64
+pub fn t_union() -> i64
+pub fn t_closure() -> i64
+pub fn t_invariant_ok() -> i64
+pub fn t_invariant_bad() -> i64
+```
+
+```jenny_test
+t_mul() => 1
+t_union() => 1
+t_closure() => 1
+t_invariant_ok() => 1
+```

@@ -1,0 +1,5 @@
+// H07 反例：overflowing_add 结果标注成 (u8, u8)，期望 E0345
+fn f(x: u8) -> u8 {
+  val (a, b): (u8, u8) = x.overflowing_add(x)
+  return a
+}
