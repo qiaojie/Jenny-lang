@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 待开工 | 待指派 | — | — | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) |
+| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261210-ref-2-ownership-dag-and-cfg | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -54,3 +54,21 @@
 <!-- ORCH:BEGIN:human_runs -->
 *尚未开始执行。*
 <!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+#### T-20261210-ref-2-ownership-dag-and-cfg · Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md) · [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [详细流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md)
+- **需你留意的任务事项**：无。
+<!-- ORCH:END:human_summary -->
