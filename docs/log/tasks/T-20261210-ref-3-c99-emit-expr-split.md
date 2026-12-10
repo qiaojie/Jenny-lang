@@ -5,7 +5,7 @@
 - **交接单：** [`docs/handoff/T-20261210-ref-3-c99-emit-expr-split.md`](../../handoff/T-20261210-ref-3-c99-emit-expr-split.md)
 - **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2、§4.7
 - **同类范式与合规依据：** [`T-20261210-ref-2-ownership-dag-and-cfg.md`](./T-20261210-ref-2-ownership-dag-and-cfg.md)、[`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.7、§5 坑 9、[`decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md)
-- **状态：** 📝 第 0 步结构设计卡已落盘，待 `claude-acceptance` 核对通过后进入编码（尚未改动任何代码）
+- **状态：** 🔎 自检通过，待独立验收（实现提交 `3b0c6fe2`）
 
 ---
 
@@ -372,3 +372,72 @@ export interface C99EmitOps {
 ## 流程摩擦
 
 无。
+
+---
+
+## 9. 实施记录与提交态自检实测（G4，实现提交 `3b0c6fe2`）
+
+### 9.1 交付文件与实测规模（`3b0c6fe2`）
+
+按第 0 步核对补充落实 `C99EmitOps` 签名纠正（`emitExpr` 7 参、`emitExprWithArenaParent` 5 参及 `{ val, arenaRole, arenaInPlace }` 返回结构，`context.ts` 仅 `import type { ArenaGetParent, ArenaGetRole }` 自 `core/arena_access.ts`，零兄弟导入），全部 16 个 `backend/c99/*.ts` 合计 18,244 行（本次改动/新建 12 文件如下）：
+
+| 文件 | 实测行数 | 角色说明 |
+| :--- | --: | :--- |
+| `compiler/src/backend/c99/context.ts` | 1,665 | L1：新增 `C99EmitOps`（`:502`，6 只读回调逐字对齐现行签名）、`private readonly boundEmitOps`（`:654`，不增 `K`）、失败关闭 `get emitOps()`（`:659`，未绑定抛 `EMIT_OPS_UNBOUND`）与可选 3 参构造；保留 `:197` `cConstPtr` |
+| `compiler/src/backend/c99/emit_common.ts` | 757 | L5（新建）：承接原 `emit_stmt.ts` 4 个帧槽清理/守卫函数（`emitScopeExitDrops` `:52`、`emitTempDropsSince` `:97`、`emitArenaTempGuardDropsSince` `:128`、`promoteEscapingArenaViewGuards` `:145`）+ 原 `emit_expr.ts` 31 项低层值/类型/不变式辅助 |
+| `compiler/src/backend/c99/emit_domains.ts` | 967 | L6：`:43` `emitScopeExitDrops` 导入由 `./emit_stmt.ts` 改指 `./emit_common.ts`（+1/-1 行），彻底切断 `emit_domains -> emit_stmt` |
+| `compiler/src/backend/c99/emit_coerce.ts` | **566** | L7（新建，**≤ 1,600L**）：6 项转换/转型函数（`emitResultConvertExpr` `:53`、`coerceValToExpected` `:116`、`applyCoercions` `:219` 全部 8 类 `Coercion`、`emitOwnUnboxHeap`、`emitOwnExpr`、`emitCastExpr`） |
+| `compiler/src/backend/c99/emit_call.ts` | **1,500** | L8（新建，**≤ 1,600L**）：19 项调用/闭包/算符函数（`emitUserOperatorCall` `:218`、`emitClosureExpr` `:290`、`emitCallExpr` `:619`、原样保留 `findMonoMethod`；**预留 `FFI-4` 与 `P-06 v2` Seam**） |
+| `compiler/src/backend/c99/emit_agg.ts` | **1,113** | L9（新建，**≤ 1,600L**）：8 项聚合构造与成员访问函数（`emitFieldExpr` `:128`、`emitOptChainExpr`、`emitIndexExpr` `:547`、`emitConstructExpr` `:766`、数组/元组/错误记录；**预留 `P39-1` 与 `FFI-3` Seam**） |
+| `compiler/src/backend/c99/emit_expr.ts` | **1,483** | L10（瘦身，5,052L → 1,483L，**≤ 1,600L**）：18 项轻量主分派与标量/短路/控制流函数（`emitExprWithArenaParent` `:147`、`emitExpr` `:197`、`emitExprRaw` 全部 29 类 `Expr`、`emitCheckedBinaryOp` `:804`、`if`/`match`/`catch`/`?`/`new`）；删除原 `:165` `export type { EmittedVal }` 转发壳 |
+| `compiler/src/backend/c99/emit_stmt.ts` | 2,963 | L11（3,083L → 2,963L）：移出 4 清理函数至 `emit_common.ts`，导入直指直接定义模块（`type EmittedVal` 直引 `context.ts`），新增纯工厂 `createC99EmitOps()`（`:2954`） |
+| `compiler/src/backend/c99/index.ts` | 174 | L12：`:80` `generateC99Program` 注入 `createC99EmitOps()`；对外公开导出签名 100% 不变 |
+| `docs/rules/compiler_architecture_guide.md` | 256 | 刷新 §1 图、§2.7（16 模块清单与实测行数、0 值循环与扩展 Seam）、§5 坑 9（移除已消除的 C99 三角值循环与已退役 `TEMP(T21)` 备注） |
+| `docs/tests/2026-12-10_ref3_c99_audit/audit.ts` | 288 | 可复现 TS AST 结构审计脚本（硬断言 FC-1～FC-5；G2 先跑红 10 FAIL / 4 PASS → 实现后 14/14 PASS） |
+| `docs/orchestrator/batches/B-20261210-ref-c99-lower/fuzz_seeds.json` | 16 | 追加登记本批次首号 `246930000`（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json` |
+
+### 9.2 提交态全量门禁与专检实测（`3b0c6fe2`）
+
+| 门禁 / 专检 | 实测结果 |
+| :--- | :--- |
+| **`node tools/orchestrator.ts verify`** | ✅ **通过**（提交 `3b0c6fe2`，耗时 **437.2s**，已由主控入账）：`preflight` 通过、`impact_scan` 四类差异全 **`0`**、`regress` **`50 / 50`**（含 `E43`/`E48`/`E49`/`E50` Clang + GCC）、`regress --catalog` 一致、`patch_census` 全表 **`S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全 `+0`）** |
+| **`tsc -p .`（`npm run typecheck`）** | ✅ 0 错误 |
+| **`audit.ts`（FC-1 ～ FC-5）** | ✅ **14 / 14 全部通过**（4 目标文件 566/1,500/1,113/1,483L 均 ≤ 1,600L、7 发射文件 0 `export ... from`、`DUPLICATES=0`、全仓值循环 SCC 恰为 1 仅 `call_sig <-> synth`、`backend/c99/` 值导入与全导入均 0 SCC、`upward=0`、`C99EmitOps` 6 项只读、`Expr 29 / Coercion 8 / Stmt 17` 完备） |
+| **`E37` 全局状态守卫（`state_guard.ts`）** | ✅ `src` 扫描 **9 项**（登记 9 项：复位 6、豁免 3），`runtime` 0 项，自检 27/27 通过（`backend/c99/` 保持 0 模块级可变状态） |
+| **`E43` 导入方向守卫（`lower_import_guard.ts`）** | ✅ 扫描 **48 个文件**（原 44 → 48，自动纳入 4 个新建 `backend/c99/*.ts`），**0 违规**（白名单 2/2），规则自检 **40 / 40** 通过 |
+| **`E49`（`c99_abi_lower_tests.ts`）** | ✅ **16 / 16 全部通过**（含 `T09`～`T16` 及 `T14` `cConstPtr` 全目录扫描 16 文件零违规） |
+| **零 `--emit-c` 语义差异（`BASE=develop` vs `CUR=3b0c6fe2` 导出副本）** | ✅ **22 组（154 个生成 `.c`/`.h` 文本）+ 3 组 CLI `--emit-c` 目录（`B01`/`B05`/`B10` 配 `-o`）全部逐字节 `0` diff**：覆盖 `benchmarks/seed_10` 全 10 例（`B01`～`B10`）× 64/32 位（20 组）+ 覆盖全部 4 拆出模块与域的综合程序 `synth_all4` × 64/32 位（2 组） |
+| **新种子 `fuzz`（批次表种子 `246930000`，导出副本）** | ✅ `node tools/fuzz.ts --n 3000 --seed 246930000 --show 0`：2,002 变异体（跳过 998），参考执行 172,027 步，接受 300 / 拒绝 1,702，**健全性缺陷 `0`（内存）/ `0`（类型）**、**审计缺陷 `0`**、不可达变多 `0` |
+| **`docs_audit.ts`** | ✅ 失效链接 0 个（272 个文件） |
+
+### 9.3 撤回变异与失败关闭自证（`/tmp` 导出副本，6 项全验）
+
+| 刀号 | 变异位置与手法 | 门禁实测响应 | 结论 |
+| :---: | :--- | :--- | :---: |
+| **M1** | `backend/c99/emit_coerce.ts` `applyCoercions` 短路 `case "ToDyn"`（直接 `break`） | `tests/c99/core_tests.ts`：`12 / 13`（`FAIL C06_traits_dyn_vtable_and_closures`：`MISSING_TODYN_COERCION`），`exit=1` | ✅ 精准变红 |
+| **M2a** | `backend/c99/emit_call.ts` `emitMonoFnCall` 将调用串替换为 `/*MUT*/0` | `tests/c99/core_tests.ts`：`3 / 13`（10 项失败），`exit=1` | ✅ 精准变红 |
+| **M2b** | `backend/c99/emit_agg.ts` `emitConstructExpr` 跳过结构体字段赋值发射 | `tests/c99/core_tests.ts`：`6 / 13`（7 项失败，`C02`/`C03`/`C04` 等），`exit=1` | ✅ 精准变红 |
+| **M3a** | `backend/c99/emit_domains.ts` 顶部临时新增反向导入 `import { emitBlock } from "./emit_stmt.ts"` | `audit.ts`：`FAIL FC-2a/2b/2c/2d`（检出 6 文件循环 SCC 与 `upward=emit_domains.ts(L6) -> emit_stmt.ts(L11)`），`exit=1` | ✅ 精准变红 |
+| **M3b** | `backend/c99/emit_call.ts` 顶部临时新增 `import { checkOwnership } from "../../verify/ownership_checker.ts"` | `lower_import_guard.ts`（`E43`）：`src/backend/c99/emit_call.ts:1 -> ../../verify/ownership_checker.ts（规则：backend/c99/ 禁止导入 verify/（零白名单））`，`exit=1` | ✅ 精准变红 |
+| **M4** | `/tmp` 副本临时脚本构造不传 `emitOps` 的 `C99CodegenCtx` 并访问 `ctx.emitOps` | 精准抛出 `C99CodegenError`（`code === "EMIT_OPS_UNBOUND"`） | ✅ 失败关闭 |
+
+### 9.4 必做防线清单（FC-1 ～ FC-10）逐号回填
+
+| 防线 | 核验位置与实测结论 | 状态 |
+| :---: | :--- | :---: |
+| **FC-1** | `audit.ts` FC-1a/1b 实测 7 发射文件 0 条 `export ... from`、`DUPLICATES=0`（146 项声明）；`context.ts:197` 与 `index.ts:38-62` 既有对外导出原样保留 | ✅ |
+| **FC-2** | `audit.ts` FC-2a/2b/2c/2d 实测全仓值循环 SCC 恰为 1（仅 `verify/decl_check/{call_sig,synth}.ts`）、`backend/c99/` 值导入与全导入均 0 SCC、16 文件 `upward=0`；M3a 撤回变异精准变红 | ✅ |
+| **FC-3** | `wc -l` 实测：`emit_coerce.ts` 566L、`emit_call.ts` 1,500L、`emit_agg.ts` 1,113L、`emit_expr.ts` 1,483L（及 `emit_common.ts` 757L），全部 ≤ 1,600 行 | ✅ |
+| **FC-4** | `context.ts:502-540` 定义 6 项只读 `C99EmitOps`、`:654` `private readonly boundEmitOps`、`:659-666` 未绑定抛 `EMIT_OPS_UNBOUND`；`index.ts:80` 注入 `emit_stmt.ts:2954` `createC99EmitOps()`；M4 实测失败关闭 | ✅ |
+| **FC-5** | `audit.ts` FC-5a/5b/5c 实测 `emit_expr.ts#emitExprRaw` 29 种 `Expr`、`emit_coerce.ts#applyCoercions` 8 种 `Coercion`、`emit_stmt.ts#emitStmt` 17 种 `Stmt` 全量完备 | ✅ |
+| **FC-6** | `state_guard.ts` 9/9（`backend/c99/` 0 模块级可变状态）；`patch_census.py` 全表 `S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全 `+0`） | ✅ |
+| **FC-7** | `lower_import_guard.ts` 扫描 48 文件 0 违规（40/40 自检，M3b 精准变红）；`E49 T14` 扫描全部 16 文件 0 违规（`c99_abi_lower_tests` 16/16） | ✅ |
+| **FC-8** | `BASE=develop` vs `CUR=3b0c6fe2` `B01`～`B10`（64/32 位）+ `synth_all4`（64/32 位）+ 3 组 CLI `--emit-c` 目录逐字节 **0 diff**；`impact_scan` 四类全 **0**；`orchestrator.ts verify` **50/50** | ✅ |
+| **FC-9** | `docs/rules/compiler_architecture_guide.md` §1、§2.7、§5 坑 9 按提交态实测刷新；`docs_audit.ts` 0 断链（272 文件） | ✅ |
+| **FC-10** | `git diff --name-only develop...3b0c6fe2` 实测 **0 个文件**命中 `tools/`、`.agents/`、`library/`、`runtime/c99/`、`compiler/src/backend/lower/`、`compiler/src/backend/js/`、`compiler/src/verify/`、`compiler/src/sema/`、`docs/ledger/` | ✅ |
+
+### 9.5 修法性质、台账与交接
+
+- **修法性质汇总**：纯结构重构 **根本解决 2 项**（`backend/c99/emit_expr.ts` 拆薄为 4 目标模块 + `emit_common.ts`/`C99EmitOps` 彻底打破 `emit_{domains,expr,stmt}` 三角值循环）；补丁 0 项；临时措施 0 项（无新登记、无待退役）。
+- **台账与提案**：无需更新台账（本单为纯结构重构，交接单未点名任何 `D/T/G` 台账编号，且 `docs/ledger/` 属并行禁区）；无落地提案。
+- **没做 / 交接**：交接单全部 7 项完成标准与第 0 步核对补充全部条目均已落实，无遗留项；提交态自检全部通过，交 `claude-acceptance` 独立验收。

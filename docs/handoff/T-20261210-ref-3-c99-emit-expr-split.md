@@ -62,3 +62,22 @@
 - 【告知项 3 答复】findMonoMethod 虽无调用方，本单按纯结构重构原样迁入 emit_call.ts，不删除。
 - 【体量兜底】emit_call.ts 函数体实测约 1,400 行（含注释），emit_expr.ts 约 1,353 行，加导入头后余量有限。若提交态任一目标文件超过 1,600 行，只允许在现有层序里做“下沉”调整（把被多层使用的纯辅助函数移到更低层），不得新增 C99EmitOps 回调，也不得引入上行静态导入；调整须回填 §4.3 归属表。
 - 【撤回变异补充】刀 4（EMIT_OPS_UNBOUND）只在 /tmp 副本中用临时脚本验证即可，不新增入库单测文件，以免扩大范围。若要入库，只能放 compiler/tests/c99/ 下的现有测试文件，并在日志里登记。
+
+---
+
+## 完成情况汇总
+
+- **当前状态：** 🔎 自检通过，待独立验收
+- **实现提交：** `3b0c6fe2`（工作分支 `orch/T-20261210-ref-3-c99-emit-expr-split`，基线 `develop`；第 0 步设计卡提交 `c98625d6`）
+- **结构拆薄与破环实测：**
+  - `compiler/src/backend/c99/emit_expr.ts`（5,052 行）拆薄为 4 个目标模块 + 公共底层 `emit_common.ts`（757 行）：`emit_coerce.ts`（**566 行**）、`emit_call.ts`（**1,500 行**，预留 `FFI-4` / `P-06 v2` Seam）、`emit_agg.ts`（**1,113 行**，预留 `P39-1` / `FFI-3` Seam）、`emit_expr.ts`（**1,483 行**），**每文件均 ≤ 1,600 行**；
+  - 4 个帧槽清理/守卫辅助由 `emit_stmt.ts` 下沉至 `emit_common.ts`（切断 `emit_domains -> emit_stmt`），并在 `context.ts` 定义 6 回调只读接口 `C99EmitOps`（按第 0 步核对补充逐字对齐 `emitExpr` 7 参与 `emitExprWithArenaParent` 5 参签名，未绑定抛 `EMIT_OPS_UNBOUND`，由 `index.ts:80` 经 `emit_stmt.ts:createC99EmitOps()` 一次性注入）；删除原 `emit_expr.ts:165` `export type { EmittedVal }` 转发壳，保持 `index.ts` 对外 API 100% 不变；
+  - `node docs/tests/2026-12-10_ref3_c99_audit/audit.ts` **14 / 14 全部通过**：`backend/c99/` 16 文件 **0 值循环、0 类型循环、`upward = 0`**，全仓 `compiler/src/` 运行期值循环由 2 处降至 **1 处**（仅 `verify/decl_check/{call_sig,synth}.ts`）；
+  - 已同步刷新 `docs/rules/compiler_architecture_guide.md` §1、§2.7 与 §5 坑 9。
+- **提交态验证实测（`3b0c6fe2`）：**
+  - `node tools/orchestrator.ts verify`：**通过**（437.2s，主控已入账）——`preflight` 通过、`impact_scan` 四类差异全 **`0`**、`regress` **`50 / 50`**（含 `E43` 48 文件 0 违规 40/40 自检、`E48`、`E49` 16/16 含 `T14`、`E50` Clang + GCC）、`regress --catalog` 一致、`patch_census` 全表 `S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全 `+0`）；
+  - 零 `--emit-c` 差异（`BASE=develop` vs `CUR=3b0c6fe2` 导出副本）：`benchmarks/seed_10` 全 10 例（`B01`～`B10`）× 64/32 位 + 覆盖全部 4 模块与存储域的综合程序 `synth_all4` × 64/32 位共 **22 组（154 文件）+ 3 组 CLI `--emit-c` 目录（`B01`/`B05`/`B10`）全部逐字节 `0` diff**；
+  - 新种子 `fuzz`（批次表 `docs/orchestrator/batches/B-20261210-ref-c99-lower/fuzz_seeds.json` 顺序分配 `246930000`，导出副本）：`fuzz.ts --n 3000 --seed 246930000 --show 0` 2,002 变异体、172,027 步，**健全性缺陷 `0 / 0`、审计缺陷 `0`**；
+  - 撤回变异与失败关闭自证（`/tmp` 导出副本，6 项全验）：`M1`（`emit_coerce.ts` `ToDyn` → `core_tests` 12/13）、`M2a`（`emit_call.ts` `emitMonoFnCall` → 3/13）、`M2b`（`emit_agg.ts` `emitConstructExpr` → 6/13）、`M3a`（`emit_domains -> emit_stmt` 环 → `audit.ts` FC-2 全红）、`M3b`（`emit_call -> verify/` → `E43` 变红）、`M4`（未注入 `emitOps` → 抛 `EMIT_OPS_UNBOUND`）；
+  - `docs_audit.ts` 失效链接 0 个（272 文件）；`git diff --name-only develop...3b0c6fe2` 严格满足并行零冲突红线。
+- **详细记录与交接：** 见任务日志 [`docs/log/tasks/T-20261210-ref-3-c99-emit-expr-split.md`](../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) §9；无需更新台账、无遗留项，交 `claude-acceptance` 独立验收。
