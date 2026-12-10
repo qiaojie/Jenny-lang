@@ -852,21 +852,23 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
       const p54 = resolve(COMPILER_ROOT, "tests/spec_corpus/E0339/E0339-P54/case.jn");
       const prep = prepareCheckedCoreProgram(p54, { targetPtrBytes: 8 });
       assert.equal(prep.totalErrors, 0, formatCheckDiags(prep));
-      // 1. 默认 runC99BlueprintTests 与 jrt 对齐（2 项全绿）
-      const suiteAll = runC99BlueprintTests(
+      // 1. 用户决策 Q1=A（关闭 D416）：默认 runC99BlueprintTests 与 jrt 对齐仅收集入口模块自身蓝图测试（1 项全绿）
+      const suiteDefault = runC99BlueprintTests(
         { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: p54, targetPtrBytes: 8 },
         { auditAlloc: true },
         { cacheDir: sharedCache, sanitize: sanFlags },
       );
-      assert.equal(suiteAll.total, 2, `期望运行 2 条蓝图测试，实得 ${suiteAll.total}: ${suiteAll.cases.map((c) => c.name).join(", ")}`);
-      assert.equal(suiteAll.failed, 0, `蓝图测试失败：${suiteAll.run.stdout}\n${suiteAll.run.stderr}`);
-      // 2. entryOnly=true 仍保留单入口隔离能力（1 项全绿）
-      const genEntryOnly = generateC99Program(
+      assert.equal(suiteDefault.total, 1, `Q1=A 默认应仅运行入口 1 条蓝图测试，实得 ${suiteDefault.total}: ${suiteDefault.cases.map((c) => c.name).join(", ")}`);
+      assert.equal(suiteDefault.failed, 0, `蓝图测试失败：${suiteDefault.run.stdout}\n${suiteDefault.run.stderr}`);
+      // 2. 显式 entryOnly=false 仍保留全依赖测试能力（2 项全绿）
+      const suiteAll = runC99BlueprintTests(
         { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: p54, targetPtrBytes: 8 },
-        { entryMode: { kind: "tests", entryOnly: true }, auditAlloc: true },
+        { entryOnly: false, auditAlloc: true },
+        { cacheDir: sharedCache, sanitize: sanFlags },
       );
-      assert.equal(genEntryOnly.tests.length, 1, `entryOnly=true 应只收 1 条，实得 ${genEntryOnly.tests.length}`);
-      // 3. 核对项 3 ①：jenny test --backend=js 与 --backend=c99 测试项数与名称一致
+      assert.equal(suiteAll.total, 2, `entryOnly=false 应收集全依赖 2 条，实得 ${suiteAll.total}: ${suiteAll.cases.map((c) => c.name).join(", ")}`);
+      assert.equal(suiteAll.failed, 0, `entryOnly=false 蓝图测试失败：${suiteAll.run.stdout}\n${suiteAll.run.stderr}`);
+      // 3. 核对项 3 ①：jenny test --backend=js 与 --backend=c99 测试项数（默认均仅入口 1 条）与名称一致
       const cliJs = runJennyInProcess(["test", p54, "--backend=js"]);
       const cliC99 = runJennyInProcess(["test", p54, "--backend=c99"]);
       assert.equal(cliJs.status, 0, `jenny test --backend=js 失败：\n${cliJs.stdout}\n${cliJs.stderr}`);
@@ -877,8 +879,11 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
           .map((l) => l.match(/^[✓✗]\s+([^：\r\n]+)/)?.[1]?.trim() ?? l.match(/^(?:PASS|FAIL)\s+(.+)$/)?.[1]?.trim() ?? null)
           .filter((x): x is string => x !== null)
           .sort();
-      assert.deepEqual(extractNames(cliC99.stdout), extractNames(cliJs.stdout), `jenny test --backend=c99 与 --backend=js 测试名列表不一致`);
-      // 4. 核对项 3 ②：入口与依赖导入同一库时按 AST 对象身份去重，不重复执行同一测试
+      const jsNames = extractNames(cliJs.stdout);
+      const c99Names = extractNames(cliC99.stdout);
+      assert.equal(jsNames.length, 1, `Q1=A jenny test --backend=js 默认应仅跑入口 1 条，实得 ${jsNames.length}: ${jsNames.join(", ")}`);
+      assert.deepEqual(c99Names, jsNames, `jenny test --backend=c99 与 --backend=js 测试名列表不一致`);
+      // 4. 核对项 3 ②：入口与依赖导入同一库时，显式 entryOnly=false 按 AST 对象身份去重，不重复执行同一测试
       const dupPkg = join(dir, "dup_pkg");
       mkdtempSync(join(dir, "tmp-"));
       writeFileSync(join(dir, "Tapestry.toml"), '[package]\nname = "dup"\nversion = "0.1.0"\n', "utf8");
@@ -906,10 +911,10 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
       assert.equal(prepDup.totalErrors, 0, formatCheckDiags(prepDup));
       const suiteDup = runC99BlueprintTests(
         { files: prepDup.coreFiles, blueprintFiles: prepDup.blueprintFiles, entryBlueprintFiles: prepDup.entryBlueprintFiles, entryFile, targetPtrBytes: 8 },
-        { auditAlloc: true },
+        { entryOnly: false, auditAlloc: true },
         { cacheDir: sharedCache, sanitize: sanFlags },
       );
-      assert.equal(suiteDup.total, 3, `菱形重复导入应去重为 3 条测试，实得 ${suiteDup.total}: ${suiteDup.cases.map((c) => c.name).join(", ")}`);
+      assert.equal(suiteDup.total, 3, `菱形重复导入（entryOnly=false）应去重为 3 条测试，实得 ${suiteDup.total}: ${suiteDup.cases.map((c) => c.name).join(", ")}`);
       assert.equal(suiteDup.failed, 0);
     });
 

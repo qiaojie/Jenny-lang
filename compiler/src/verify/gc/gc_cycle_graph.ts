@@ -39,7 +39,7 @@ import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import type { SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { STRUCTURAL_BUILTIN, WHITE_BOX } from "../../sema/predicates.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, expandAliasWithMap, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { FIX, W0308 } from "../decl_check/codes.ts";
 import {
   assocTraitLookup,
@@ -134,15 +134,16 @@ function applySubstMap(
 
 function normType(idx: DeclIndex, t: TypeExpr): TypeExpr {
   const exp = expandAliasWithMap(t, idx.typeAliases) ?? t;
-  if (exp.kind === "TypeName" && isConcreteAssocProj(exp)) {
+  const expSegs = concreteAssocProjDeclSegs(exp);
+  if (exp.kind === "TypeName" && expSegs !== null) {
     const base: TypeExpr = {
       ...exp,
-      path: exp.path.slice(0, exp.declSegs!),
-      segArgs: exp.segArgs.slice(0, exp.declSegs!),
-      declSegs: exp.declSegs,
+      path: exp.path.slice(0, expSegs),
+      segArgs: exp.segArgs.slice(0, expSegs),
+      declSegs: expSegs,
       projTrait: undefined,
     };
-    const r = resolveAssocChain(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait);
+    const r = resolveAssocChain(idx, base, exp.path.slice(expSegs), exp.projTrait);
     if (r !== null) return expandAliasWithMap(r, idx.typeAliases) ?? r;
   }
   return exp;

@@ -673,7 +673,7 @@ export function evalLayout(
       return detail !== null ? { size: detail.size, align: detail.align } : null;
     }
     case "TypeName": {
-      // TEMP(T21)：未归约的具体/抽象关联投影在 evalLayout 显式失败关闭，阻断 jrt 静默退化到宿主布局（决策单 Q1 选项 A，台账 D414）
+      // 永久失败关闭防线（关闭 D414、退役 T21）：调用方 resolveType 归约后仍残留未归约的具体/抽象关联投影时返回 null，严禁退化到宿主布局
       if (isConcreteAssocProj(t) || isAbstractAssocProj(t)) return null;
       const declName = nomName(t); // 声明表按唯一名登记（同名异源的类型各一条，S2.1b-4 D56）
       if (declName === "void" || declName === "never") return null;

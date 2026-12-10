@@ -65,6 +65,7 @@ import {
   type Loaded,
 } from "../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../src/check_file.ts";
+import { entryFilePathsOf } from "../src/resolve/stamp_package.ts";
 import {
   lastTypeArgs,
   type EnumDecl,
@@ -2073,7 +2074,13 @@ function diffBlueprintModule(
       ownInputs.push(...p.inputs);
     }
     const deps = dependencyInputs(jniPath, ownFiles);
-    const ld = load([...ownInputs, ...deps.extra], 2_000_000, deps.pkg, { gcPolicy: "cyclic" }, {});
+    const ld = load(
+      [...ownInputs, ...deps.extra],
+      2_000_000,
+      deps.pkg,
+      { gcPolicy: "cyclic" },
+      { testEntryFiles: entryFilePathsOf(jniPath, deps.pkg) },
+    );
     let jrtPass = 0;
     for (const tc of ld.tests) {
       const o = runOne(ld, tc.name, tc.fn);

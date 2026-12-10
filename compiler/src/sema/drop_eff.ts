@@ -33,6 +33,7 @@ import {
 import { BASE_BUILTIN_INDEX } from "./builtin_index.ts";
 import { BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "./builtins.ts";
 import { nomName } from "./type_names.ts";
+import { concreteAssocProjDeclSegs } from "./type_subst.ts";
 
 /** 多态递归展开上限（防止无界展开，超限记 capability 缺口） */
 export const DROP_DEPTH_CAP = 64;
@@ -503,11 +504,11 @@ function decomposeDropEffName<THook>(
     return;
   }
 
-  const declSegs = t.declSegs ?? t.path.length;
-  if (t.declKey !== undefined && declSegs < t.path.length) {
-    // 具体类型上的关联类型投影 C<args>.Item
-    const base: TypeName = { ...t, path: t.path.slice(0, declSegs), segArgs: t.segArgs.slice(0, declSegs) };
-    const member = t.path[declSegs]!;
+  const projSegs = concreteAssocProjDeclSegs(t);
+  if (projSegs !== null) {
+    // 具体类型上的关联类型投影 C<args>.Item / i64.Unsigned
+    const base: TypeName = { ...t, path: t.path.slice(0, projSegs), segArgs: t.segArgs.slice(0, projSegs), declSegs: projSegs };
+    const member = t.path[projSegs]!;
     let hit = false;
     for (const ab of env.assocBindings ?? []) {
       if (ab.name !== member) continue;

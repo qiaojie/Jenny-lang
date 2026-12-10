@@ -20,6 +20,7 @@ import { runC99DomainsModulesTests } from "../c99/domains_modules_tests.ts";
 import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
 import { runC99P1aLowerTests } from "../c99/p1a_lower_tests.ts";
 import { runC99P1bCodegenTests } from "../c99/p1b_codegen_tests.ts";
+import { runStdFound2aTests } from "../c99/std_found_2a_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1594,6 +1595,15 @@ fn main() -> i64 { return inf(1) }
     assert.deepEqual(reparse, [], "backend/c99 不得按 const 拼写反推 C 类型语义：\n" + reparse.join("\n"));
     const driverSrc = readFileSync(join(c99Dir, "driver.ts"), "utf8");
     assert.ok(driverSrc.includes('"-Werror=incompatible-pointer-types"'), "driver.ts 公共编译标志须含 -Werror=incompatible-pointer-types（Clang 默认只警告）");
+  });
+
+  // -------------------------------------------------------------------------
+  // T15：Std-Found-2a 泛型、结构体不变式与类型集清障 8 项根治双端端到端套件（15 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T15 Std-Found-2a 八项根治双端端到端套件（D414~D418/D421/D440~D442，15 项全绿）", () => {
+    const summary = runStdFound2aTests(true);
+    assert.equal(summary.failed, 0, `Std-Found-2a std_found_2a_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
   });
 
   rmSync(tmp, { recursive: true, force: true });

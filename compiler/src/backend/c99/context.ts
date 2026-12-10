@@ -55,6 +55,7 @@ import {
   tryResolveConcreteAssocProj,
   type AssocReduceContext,
   type ProjTraitLookup,
+  type StructInvariantWeavePolicy,
 } from "../../sema/type_subst.ts";
 import {
   analyzeBuildCfg,
@@ -436,6 +437,13 @@ export interface GcC99TypeEntry {
   readonly detachFnName: string | null;
 }
 
+export interface ActiveFnStructInvariant {
+  readonly st: StructDecl;
+  readonly invExprs: readonly Expr[];
+  readonly selfType: TypeExpr;
+  readonly policy: StructInvariantWeavePolicy;
+}
+
 export interface ActiveFnState {
   readonly fnName: string;
   readonly mangledName: string;
@@ -443,6 +451,7 @@ export interface ActiveFnState {
   readonly decl: FnDecl | null;
   readonly implDecl: ImplDecl | null;
   readonly selfType: TypeExpr | null;
+  readonly structInvariant?: ActiveFnStructInvariant | null;
   readonly typeEnv: ReadonlyMap<string, TypeExpr>;
   readonly typeParams?: readonly TypeParam[];
   readonly traitKey?: string | null;
@@ -661,9 +670,18 @@ export class C99CodegenCtx {
             break;
           case "StructDecl": {
             const un = unameOfKey(declKeyOfDecl(mk, it.name));
-            this.structs.set(un, it);
-            if (!this.structs.has(it.name)) this.structs.set(it.name, it);
-            for (const m of it.members) {
+            // 关闭 D418：配对 .jn 重述 struct 省略 invariant 时，继承 .jni 蓝图结构体声明中的 InvariantClause/InvariantBlock，禁止覆写丢失
+            const prev = this.structs.get(un);
+            const hasOwnInv = it.members.some((m) => m.kind === "InvariantClause" || m.kind === "InvariantBlock");
+            const prevInvs = prev !== undefined && !hasOwnInv
+              ? prev.members.filter((m) => m.kind === "InvariantClause" || m.kind === "InvariantBlock")
+              : [];
+            const mergedStruct: StructDecl = prevInvs.length > 0
+              ? { ...it, members: [...it.members, ...prevInvs] }
+              : it;
+            this.structs.set(un, mergedStruct);
+            if (!this.structs.has(it.name) || prevInvs.length > 0 || hasOwnInv) this.structs.set(it.name, mergedStruct);
+            for (const m of mergedStruct.members) {
               if (m.kind === "DelegateClause") {
                 throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "delegate", "v0.3", "委托子句尚未放开", m.span);
               }
@@ -860,9 +878,10 @@ export class C99CodegenCtx {
         }
       }
     } else if (this.entryMode.kind === "tests") {
-      // 把 .jni 蓝图中的全部 BlueprintAssert / BlueprintTestBlock 聚合成合成种子函数交给 mono.ts，
-      // 默认按 blueprintFiles 对齐 jrt 全依赖测试口径（entryOnly=true 保留单入口隔离），按 AST 对象身份去重防菱形重复执行
-      const bpList = this.entryMode.entryOnly === true
+      // 用户决策 Q1=A（关闭 D416）：双端统一默认仅收集入口模块自身蓝图测试（entryOnly 默认 true），
+      // 保留显式 entryOnly=false 全依赖测试模式（按 AST 对象身份去重防菱形重复执行）
+      const entryOnly = this.entryMode.entryOnly !== false;
+      const bpList = entryOnly
         ? (input.entryBlueprintFiles ?? input.blueprintFiles ?? [])
         : (input.blueprintFiles ?? []);
       const seenBpItems = new Set<object>();

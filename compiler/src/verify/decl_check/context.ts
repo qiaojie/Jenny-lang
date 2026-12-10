@@ -21,7 +21,13 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing } from "../skip_audit.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../../sema/predicates.ts";
-import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import {
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
+  expandAliasWithMap,
+  isAbstractAssocProj,
+  isConcreteAssocProj,
+} from "../../sema/type_subst.ts";
 import { type SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { type TypeIdEntry } from "../../sema/type_id.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
@@ -208,15 +214,16 @@ const curModKey = sameFileBp !== undefined ? moduleKeyOf(sameFileBp) : moduleKey
 const predIx = baseIndex({
   ...idx,
   resolveAssoc: (t) => {
-    if (t.declKey === undefined || t.declSegs === undefined || t.declSegs >= t.path.length) return null;
+    const segs = concreteAssocProjDeclSegs(t);
+    if (segs === null) return null;
     const base: TypeExpr = {
       ...t,
-      path: t.path.slice(0, t.declSegs),
-      segArgs: t.segArgs.slice(0, t.declSegs),
-      declSegs: t.declSegs,
+      path: t.path.slice(0, segs),
+      segArgs: t.segArgs.slice(0, segs),
+      declSegs: segs,
       projTrait: undefined,
     };
-    return resolveAssocChain(idx, base, t.path.slice(t.declSegs), t.projTrait);
+    return resolveAssocChain(idx, base, t.path.slice(segs), t.projTrait);
   },
 });
 
@@ -394,8 +401,9 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
   if (t === null) return "~";
   switch (t.kind) {
     case "TypeName": {
-      const namePart = isConcreteAssocProj(t)
-        ? `${nomName(t)}.${t.path.slice(t.declSegs!).join(".")}`
+      const segs = concreteAssocProjDeclSegs(t);
+      const namePart = segs !== null
+        ? `${concreteAssocProjHostName(t, segs)}.${t.path.slice(segs).join(".")}`
         : t.declKey !== undefined ? nomName(t) : t.path.join(".");
       return `N:${namePart}<${(t.segArgs[t.segArgs.length - 1] ?? []).map(tyNoteKey).join(",")}>`;
     }
@@ -484,9 +492,10 @@ export const expandTypeAlias = (dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr 
   if (t === null) return null;
   const exp = expandAliasWithMap(t, dc.in.idx.typeAliases) ?? t;
   if (exp.kind === "TypeName") {
-    if (isConcreteAssocProj(exp)) {
-      const base: TypeExpr = { ...exp, path: exp.path.slice(0, exp.declSegs!), segArgs: exp.segArgs.slice(0, exp.declSegs!), declSegs: exp.declSegs, projTrait: undefined };
-      const r = resolveAssocChain(dc.in.idx, base, exp.path.slice(exp.declSegs!), exp.projTrait);
+    const segs = concreteAssocProjDeclSegs(exp);
+    if (segs !== null) {
+      const base: TypeExpr = { ...exp, path: exp.path.slice(0, segs), segArgs: exp.segArgs.slice(0, segs), declSegs: segs, projTrait: undefined };
+      const r = resolveAssocChain(dc.in.idx, base, exp.path.slice(segs), exp.projTrait);
       if (r !== null) return expandAliasWithMap(r, dc.in.idx.typeAliases) ?? r;
     } else if (exp.declKey === undefined && exp.path.length >= 2) {
       if (exp.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
@@ -571,12 +580,19 @@ export const patHeadName = (dc: DeclCheckCtx, tn: TypeName): string => {
 };
 
 export const resolveNominalHost = (dc: DeclCheckCtx, rawName: string): string => {
-  const al = dc.in.idx.typeAliases.get(rawName);
-  if (al !== undefined && al.typeParams.length === 0) {
-    const resolved = expandTypeAlias(dc, al.targets[0] ?? null);
-      if (resolved?.kind === "TypeName") return nomName(resolved);
+  // 关闭 D417：单目标值别名（含泛型别名与多级别名链）均可追到底层名义宿主；类型集别名与约束别名排除（FC-4）
+  let cur = rawName;
+  const seen = new Set<string>();
+  while (!seen.has(cur)) {
+    seen.add(cur);
+    if (dc.in.idx.typeSets.has(cur) || dc.in.idx.boundAliases.has(cur)) return rawName;
+    const al = dc.in.idx.typeAliases.get(cur);
+    if (al === undefined || al.targets.length !== 1) return cur;
+    const target = al.targets[0]!;
+    if (target.kind !== "TypeName") return cur;
+    cur = nomName(target);
   }
-  return rawName;
+  return cur;
 };
 
 /**

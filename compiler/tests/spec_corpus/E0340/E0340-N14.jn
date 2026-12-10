@@ -1,0 +1,21 @@
+// case: E0340-N14
+// spec: R03 §2.2（Std-Found-2a FC-10，D414/T21）：具体关联类型投影归约为视图类型 str 后，typeid<Holder.Item>() 仍须按 IsView 拦截报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+trait ViewTr {
+  type Item
+}
+
+struct Holder {
+  a: i64,
+}
+
+impl ViewTr for Holder {
+  type Item = str
+}
+
+fn bad_assoc_view_typeid() -> u64 {
+  return typeid<Holder.Item>()
+}

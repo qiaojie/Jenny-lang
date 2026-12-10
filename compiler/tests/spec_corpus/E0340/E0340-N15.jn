@@ -1,0 +1,13 @@
+// case: E0340-N15
+// spec: R03 §2.2（Std-Found-2a FC-10，D414/T21）：无对应 impl 绑定的未归约具体关联投影在 sizeof<Holder.Missing>() 处仍失败关闭报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+struct Holder {
+  a: i64,
+}
+
+fn bad_unresolved_assoc_sizeof() -> usize {
+  return sizeof<Holder.Missing>()
+}

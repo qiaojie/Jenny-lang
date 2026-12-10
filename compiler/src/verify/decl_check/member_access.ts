@@ -55,7 +55,12 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
       if (cands !== undefined) {
         const allHaveAssoc =
           cands.size > 0 &&
-          candTypes(cands).every((cand) => BUILTIN_FUNCS.has(`${typeHeadName(cand)}.${c.name}`) || pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand) !== null);
+          candTypes(cands).every(
+            (cand) =>
+              BUILTIN_FUNCS.has(`${typeHeadName(cand)}.${c.name}`) ||
+              pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand) !== null ||
+              (c.name === "default" && satisfiesTrait(dc, cand, "Default", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets)),
+          );
         if (!allHaveAssoc && !hasUnresolvedTraitBound(dc, host) && findTraitBoundMethod(dc, host, c.name, true) === null) {
             diag(dc, E0339, `类型形参 \`${host}\` 的候选集或 Trait 约束未声明关联函数 \`${c.name}\``, c.span);
         }

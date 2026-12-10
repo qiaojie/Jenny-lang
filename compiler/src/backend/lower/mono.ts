@@ -1525,6 +1525,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             [],
             e.target.span,
             input.typeAliases ?? new Map(),
+            subTy,
           );
           if (resolvedFieldHead.kind === "TypeName") {
             const rn = nomName(resolvedFieldHead);
@@ -1545,6 +1546,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             [],
             e.target.span,
             input.typeAliases ?? new Map(),
+            subTy,
           );
           if (resolvedFieldHead.kind === "TypeName") {
             const rn = nomName(resolvedFieldHead);
@@ -1690,6 +1692,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                   subImplArgs,
                   e.callee.target.span,
                   input.typeAliases ?? new Map(),
+                  subTy,
                 )
               : null;
           const ownerKey = recvConcrete !== null
@@ -1717,6 +1720,9 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             if (mName === "cmp") recordDerivedTrait("Ord", recvConcrete);
             if (mName === "clone") recordDerivedTrait("Clone", recvConcrete);
             if (mName === "default") recordDerivedTrait("Default", recvConcrete);
+          } else if (mName === "default" && resolvedStaticHead !== null) {
+            // 关闭 D442：类型集泛型体内 `T.default()` 经 subTy 展开为具体类型后须同步登记派生 Default
+            recordDerivedTrait("Default", effectiveSelfTy ?? resolvedStaticHead);
           }
 
           if (ownerKey !== null) {

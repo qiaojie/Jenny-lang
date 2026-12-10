@@ -30,6 +30,7 @@ import { LowerUnsupportedError, type GcGuardAuditReport } from "./backend/lower/
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
+import { entryFilePathsOf } from "./resolve/stamp_package.ts";
 import { resolveEffectiveGcPolicy } from "./verify/gc/gc_policy.ts";
 import {
   frontendRun,
@@ -725,6 +726,7 @@ function cmdRun(args: readonly string[]): number {
   const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
   // 核对补充 2（next/03 §13.2）：唯一有效策略解析入口，同时供运行期后备收集门控与黄金事件流流头使用
   const { effectivePolicy } = resolveEffectiveGcPolicy(pkg, gcCli.opts);
+  const entryFiles = entryFilePathsOf(file, pkg);
   const ld = load(
     inputs,
     undefined,
@@ -737,7 +739,11 @@ function cmdRun(args: readonly string[]): number {
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
       ...(profile ? { profile: true } : {}),
     },
-    profile ? { elideArenaChecks, emitProfileHooks: true } : { elideArenaChecks },
+    {
+      elideArenaChecks,
+      ...(profile ? { emitProfileHooks: true } : {}),
+      testEntryFiles: entryFiles,
+    },
   );
   // 切片 A2（核对补充 4）：使用与 inputs[].file 完全一致的入口/配对路径从 ld.fileModKeys 构造去重 targetModKeys
   let targetModKeys: string[] | undefined;

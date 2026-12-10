@@ -2101,7 +2101,7 @@ function emitFieldExpr(
       [],
       e.target.span,
       ctx.typeAliases,
-      (t) => ctx.resolveType(t),
+      (t) => ctx.substType(t),
     );
     const resolvedHeadName = resolvedHead.kind === "TypeName" ? nomName(resolvedHead) : headName;
     const resolvedHeadShort =
@@ -2371,6 +2371,7 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
         emitGcClearRootRef(ctx, rootVal.sourceLocalGcRootRef, ctx.siteLit(e.span));
       }
     }
+    emitActiveFnStructInvariantCheck(ctx, "raise");
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -2888,6 +2889,7 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
         emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
       }
     }
+    emitActiveFnStructInvariantCheck(ctx, "raise");
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -3622,6 +3624,36 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr, expectedTy?: Ty
   throw new C99CodegenError("CONSTRUCT_UNRESOLVED", `无法解析构造表达式`, e.span);
 }
 
+/**
+ * 关闭 D418：在当前 `pub` 实例方法入口 / 正常出口 / `mut self` 错误出口（raise / ?）检查宿主结构体 `invariant` 断言。
+ * 复用 `structInvariantWeavePolicy` 唯一判定；`externalExpr = true` 防 GC 模式重复求值误报。
+ */
+export function emitActiveFnStructInvariantCheck(
+  ctx: C99CodegenCtx,
+  phase: "entry" | "exit" | "raise",
+): void {
+  const fn = ctx.activeFn;
+  if (fn === null || fn.structInvariant === undefined || fn.structInvariant === null) return;
+  const { st, invExprs, selfType, policy } = fn.structInvariant;
+  const shouldRun = phase === "entry" ? policy.entry : phase === "exit" ? policy.exit : policy.raiseExit;
+  if (!shouldRun || invExprs.length === 0) return;
+  const selfArgs = selfType.kind === "TypeName" ? lastTypeArgs(selfType) : [];
+  const env = new Map<string, TypeExpr>();
+  st.typeParams.forEach((tp, idx) => {
+    if (selfArgs[idx] !== undefined) env.set(tp.name, ctx.substType(selfArgs[idx]!));
+  });
+  ctx.withSubstScope({ typeEnv: env, typeParams: st.typeParams, selfType }, () => {
+    for (const inv of invExprs) {
+      const mark = ctx.activeFn!.frameSlots.length;
+      const iv = emitExpr(ctx, inv, undefined, true);
+      ctx.emitLine(
+        `if (!(${iv.expr})) __jn_contract_fail("invariant", ${cStringLiteral(ctx.headKey)}, ${cStringLiteral(st.name)}, "invariant", ${ctx.siteLit(inv.span)}, "ensure struct invariant holds");`,
+      );
+      emitTempDropsSince(ctx, mark);
+    }
+  });
+}
+
 /** 构造错误记录变体（节点分配或 <=8B 标量位打包；在堆节点分配前先补齐全部字段默认值，设计卡 FC-10） */
 function emitErrorRecordConstruct(
   ctx: C99CodegenCtx,
@@ -4274,7 +4306,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         subImplArgs,
         targetExpr.span,
         ctx.typeAliases,
-        (t) => ctx.resolveType(t),
+        (t) => ctx.substType(t),
       );
       const resolvedHeadName = resolvedHead.kind === "TypeName" ? nomName(resolvedHead) : headShort;
       const resolvedHeadShort =

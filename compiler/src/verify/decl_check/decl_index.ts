@@ -30,7 +30,17 @@ import {
   type ResolvedBoundAlias,
 } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
-import { expandAliasWithMap, isConcreteAssocProj, resolveImplTargetType, type ProjTraitLookup } from "../../sema/type_subst.ts";
+import {
+  buildAssocTypeIndex,
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
+  expandAliasWithMap,
+  makeProjTraitLookup,
+  reduceTypeWithAssoc,
+  resolveImplTargetType,
+  type AssocReduceContext,
+  type ProjTraitLookup,
+} from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -150,6 +160,7 @@ export function buildIndex(
   const pkgModPrefix = files[0]?.module !== null && files[0]?.module !== undefined
     ? `<main>::${files[0].module.path.join(".")}`
     : "<main>";
+  let assocReduceCtx: AssocReduceContext | null = null;
   const typeQueryContext: TypeQueryContext = {
     pkgModPrefix,
     pkgRootId: files[0]?.pkgId,
@@ -157,7 +168,12 @@ export function buildIndex(
     structs,
     enums: onlyEnums,
     errors,
-    resolveType: (t) => expandAliasWithMap(t, typeAliases),
+    resolveType: (t) => {
+      const expanded = expandAliasWithMap(t, typeAliases);
+      if (assocReduceCtx === null) return expanded;
+      const reduced = reduceTypeWithAssoc(expanded, assocReduceCtx, { strict: false });
+      return reduced === expanded ? expanded : expandAliasWithMap(reduced, typeAliases);
+    },
   };
   const idx: DeclIndex = {
     structs,
@@ -501,6 +517,15 @@ export function buildIndex(
       }
     }
   }
+  // 关闭 D414 / 退役 T21 / 关闭 D421：typeQueryContext 统一复用中立层 reduceTypeWithAssoc（非严格模式，未归约投影留给 evalLayout/check.ts 失败关闭）
+  assocReduceCtx = {
+    assocIndex: buildAssocTypeIndex(files, typeAliases),
+    traits,
+    typeAliases,
+    boundAliasCtx,
+    projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
+    targetPtrBytes,
+  };
   return idx;
 }
 
@@ -605,8 +630,9 @@ export function assocTraitLookup(idx: DeclIndex): ProjTraitLookup {
 function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string {
   const x = expandAliasWithMap(t, aliases) ?? t;
   if (x.kind === "TypeName") {
-    const head = isConcreteAssocProj(x)
-      ? `${nomName(x)}.${x.path.slice(x.declSegs!).join(".")}`
+    const segs = concreteAssocProjDeclSegs(x);
+    const head = segs !== null
+      ? `${concreteAssocProjHostName(x, segs)}.${x.path.slice(segs).join(".")}`
       : x.declKey !== undefined ? nomName(x) : x.path.join(".");
     const args = (x.segArgs[x.segArgs.length - 1] ?? []).map((a) => assocBoundKey(a, aliases)).join(",");
     return args.length > 0 ? `${head}<${args}>` : head;
@@ -682,15 +708,16 @@ export function resolveAssocChainResult(
     const next = resolveAssocBindingResult(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
     if (next.kind !== "ok") return next;
     const exp = expandAliasWithMap(next.type, idx.typeAliases) ?? next.type;
-    if (exp.kind === "TypeName" && isConcreteAssocProj(exp)) {
+    const expSegs = concreteAssocProjDeclSegs(exp);
+    if (exp.kind === "TypeName" && expSegs !== null) {
       const base: TypeExpr = {
         ...exp,
-        path: exp.path.slice(0, exp.declSegs!),
-        segArgs: exp.segArgs.slice(0, exp.declSegs!),
-        declSegs: exp.declSegs,
+        path: exp.path.slice(0, expSegs),
+        segArgs: exp.segArgs.slice(0, expSegs),
+        declSegs: expSegs,
         projTrait: undefined,
       };
-      const sub = resolveAssocChainResult(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait, depth + 1);
+      const sub = resolveAssocChainResult(idx, base, exp.path.slice(expSegs), exp.projTrait, depth + 1);
       if (sub.kind === "ambiguous") return sub;
       cur = sub.kind === "ok" ? sub.type : exp;
     } else {

@@ -19,7 +19,7 @@ import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../..
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { sendType } from "../../sema/predicates.ts";
-import { isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -111,12 +111,13 @@ export function keyNorm(
       }
     } else if (idx !== undefined && isUnresolvedConcreteProj(t)) {
       // 台账 D266（设计卡 FC-5）：具体关联类型投影（含宿主即本 impl 目标如 Holder.Item）统一走 resolveAssocChain 唯一归一，不借用本 impl 的 Self 绑定
-      const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+      const concSegs = concreteAssocProjDeclSegs(t);
+      const segs = concSegs ?? 1;
       const base: TypeExpr = {
         ...t,
         path: t.path.slice(0, segs),
         segArgs: t.segArgs.slice(0, segs),
-        declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+        declSegs: concSegs ?? undefined,
         projTrait: undefined,
       };
       const resolved = resolveAssocChain(idx, base, t.path.slice(segs), t.projTrait);

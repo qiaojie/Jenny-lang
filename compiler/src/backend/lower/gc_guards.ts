@@ -251,7 +251,7 @@ export function resolveTypeFullInCtx(
 }
 
 export function resolveOwnerNameInCtx(
-  ctx: Pick<GcGuardCtx, "simpleTypeAliases">,
+  ctx: Pick<GcGuardCtx, "simpleTypeAliases"> & Partial<Pick<GcGuardCtx, "rawTypeAliases" | "boundAliasCtx">>,
   name: string,
 ): string {
   const seen = new Set<string>();
@@ -261,9 +261,15 @@ export function resolveOwnerNameInCtx(
     const t = ctx.simpleTypeAliases.get(cur);
     if (t !== undefined && t.kind === "TypeName" && t.path.length >= 1) {
       cur = nomName(t);
-    } else {
-      break;
+      continue;
     }
+    if (ctx.boundAliasCtx?.boundAliases.has(cur)) break;
+    const rawAl = ctx.rawTypeAliases?.get(cur);
+    if (rawAl !== undefined && rawAl.targets.length === 1 && rawAl.targets[0]?.kind === "TypeName" && rawAl.targets[0].path.length >= 1) {
+      cur = nomName(rawAl.targets[0]);
+      continue;
+    }
+    break;
   }
   return cur;
 }

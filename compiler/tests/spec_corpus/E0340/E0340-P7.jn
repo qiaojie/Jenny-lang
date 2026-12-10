@@ -1,0 +1,52 @@
+// case: E0340-P7
+// spec: R03 §1.1 第 3 条、R03 §2.2（Std-Found-2a 关闭 D414 / 退役 T21 / 关闭 D421）：具体关联类型投影（名义宿主、泛型宿主、原语宿主与 isize 目标字长别名）在 sizeof / alignof / typeid 中均按归约目标类型求值放行
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Tr {
+  type Item
+}
+
+trait HasUnsigned {
+  type Unsigned: UnsignedInt
+}
+
+struct Holder {
+  a: i64,
+  b: i64,
+  c: i64,
+}
+
+struct Wrap<T> {
+  v: T,
+}
+
+impl Tr for Holder {
+  type Item = u8
+}
+
+impl<T> Tr for Wrap<T> {
+  type Item = T
+}
+
+impl HasUnsigned for i64 {
+  type Unsigned = u64
+}
+
+impl HasUnsigned for i32 {
+  type Unsigned = u32
+}
+
+fn good_assoc_type_query() -> usize {
+  val s1: usize = sizeof<Holder.Item>()
+  val a1: usize = alignof<Holder.Item>()
+  val id1: u64 = typeid<Holder.Item>()
+  val s2: usize = sizeof<Wrap<u16>.Item>()
+  val id2: u64 = typeid<Wrap<u16>.Item>()
+  val s3: usize = sizeof<i64.Unsigned>()
+  val id3: u64 = typeid<i64.Unsigned>()
+  val s4: usize = sizeof<isize.Unsigned>()
+  val _ok: bool = id1 == typeid<u8>() && id2 == typeid<u16>() && id3 == typeid<u64>()
+  return s1 + a1 + s2 + s3 + s4
+}
