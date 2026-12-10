@@ -210,12 +210,13 @@ rg -l 'kind === "TypeRef"|case "TypeRef"|kind !== "TypeRef"' compiler/src/ | sor
 
 ### 5.2 `impact-predict`（全仓未修改 `.jn`/`.jni` 文件的精确诊断变化预测）
 
-**检索命令（排除 `archive/` / `perf_probes/` / `node_modules/`）：**
+**检索命令（与 `impact_scan` 同口径：仅排除 `docs/design/archive/` / `perf_probes/` / `node_modules/`）：**
 ```bash
-rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!library/archive/**" --glob "!compiler/archive/**" --glob "!perf_probes/**" --glob "!node_modules/**" "\braw\??\s|\braw\(|mask\s*\[[^\]]*Unsafe|import c |Phantom|FfiSafe|\bptr<" . | sort
+rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!perf_probes/**" --glob "!node_modules/**" "\braw\??\s|\braw\(|mask\s*\[[^\]]*Unsafe|import c |Phantom|FfiSafe|\bptr<" . | sort
 ```
+（核对补充 #9 复核：`library/archive/v2.0_std/` 命中 16 份历史归档文件〔含 `slice/ops.jn:163` 函数头 `mask [Unsafe]`〕，经 `impact_scan` 实测全部诊断保持不变、0 变化。）
 
-历史验收探针目录 `docs/tests/**` 保持只读不改，其中以下 11 份文件因 `mask [Unsafe]` 包授权门禁（`E0204`）与 `raw` 放开（移除 `E0109(RefCtor)`）会产生确定性诊断变化：
+历史验收探针目录 `docs/tests/**` 保持只读不改，其中以下 11 份文件因 `mask [Unsafe]` 包授权门禁（`E0204`）与 `raw` 放开（移除 `E0109(RefCtor)`）会产生确定性诊断变化；另 `E0204-N3/sub/io.jn` 随 §5.1 迁移包入 `mask [Unsafe]` 后，`E0204-N3/case.jn` 诊断码仍为 `E0204_EFFECT_GRANT_VIOLATION`，仅行号列号由 `4:28` 移至 `5:19`：
 
 ```json impact-predict
 {
@@ -226,6 +227,7 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!lib
   ],
   "expected_new_accept": [],
   "expected_other_change": [
+    "compiler/tests/spec_corpus/E0204/E0204-N3/case.jn",
     "docs/tests/2026-11-14_d105_acceptance_probes/mask_new_name.jn",
     "docs/tests/2026-11-14_d105_acceptance_probes/widen_mask.jn",
     "docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/i5_mask_own_twice.jn",
