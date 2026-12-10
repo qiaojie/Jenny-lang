@@ -234,6 +234,14 @@
 | `i8` | `wrapping_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i8` | `—` | `—` | `—` | `R02 §1.3` |
 | `i8` | `saturating_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i8` | `—` | `—` | `—` | `R02 §1.3` |
 | `i8` | `unsigned_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `u8` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `i8` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i8)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i8)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i8)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i8` | `overflowing_abs` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `i16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `i16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `i16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -271,6 +279,14 @@
 | `i16` | `wrapping_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `R02 §1.3` |
 | `i16` | `saturating_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `R02 §1.3` |
 | `i16` | `unsigned_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i16)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i16)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i16)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i16` | `overflowing_abs` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `i32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `i32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `i32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -308,6 +324,14 @@
 | `i32` | `wrapping_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `R02 §1.3` |
 | `i32` | `saturating_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `R02 §1.3` |
 | `i32` | `unsigned_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i32)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i32)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i32)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `i32` | `overflowing_abs` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `i64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `i64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `i64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -345,6 +369,14 @@
 | `i64` | `wrapping_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `R02 §1.3` |
 | `i64` | `saturating_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `R02 §1.3` |
 | `i64` | `unsigned_abs` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `usize` | `R02 §1.3` |
+| `i64` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` 经 `target_alias` 覆盖 `isize` | `R02 §1.3` |
+| `i64` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i64)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i64)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: i64)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
+| `i64` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `i64` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `i64` | `overflowing_abs` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(i64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `isize` 上展开为返回 `(isize, bool)` | `R02 §1.3` |
 | `u8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `u8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `u8` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -373,6 +405,16 @@
 | `u8` | `trailing_ones` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= 8` | `R02 §1.3` |
 | `u8` | `rotate_left` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u8` | `—` | `—` | `—` | `R02 §1.3` |
 | `u8` | `rotate_right` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u8` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `widening_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8)` | `(u8, u8)` | `—` | `—` | `—` 返回 `(low, high)` | `R02 §1.3` |
+| `u8` | `carrying_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8, carry: bool)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `borrowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8, borrow: bool)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `u8` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u8)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u8` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u8, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `u16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `u16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `u16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -406,6 +448,16 @@
 | `u16` | `trailing_ones` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= 16` | `R02 §1.3` |
 | `u16` | `rotate_left` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u16` | `—` | `—` | `—` | `R02 §1.3` |
 | `u16` | `rotate_right` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u16` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `widening_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16)` | `(u16, u16)` | `—` | `—` | `—` 返回 `(low, high)` | `R02 §1.3` |
+| `u16` | `carrying_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16, carry: bool)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `borrowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16, borrow: bool)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u16)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u16` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u16, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `u32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `u32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `u32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -439,6 +491,16 @@
 | `u32` | `trailing_ones` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= 32` | `R02 §1.3` |
 | `u32` | `rotate_left` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u32` | `—` | `—` | `—` | `R02 §1.3` |
 | `u32` | `rotate_right` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u32` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `widening_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, u32)` | `—` | `—` | `—` 返回 `(low, high)` | `R02 §1.3` |
+| `u32` | `carrying_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32, carry: bool)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `borrowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32, borrow: bool)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
+| `u32` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u32, bool)` | `—` | `—` | `—` | `R02 §1.3` |
 | `u64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `u64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `u64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -472,6 +534,16 @@
 | `u64` | `trailing_ones` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= 64` | `R02 §1.3` |
 | `u64` | `rotate_left` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u64` | `—` | `—` | `—` | `R02 §1.3` |
 | `u64` | `rotate_right` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, n: u32)` | `u64` | `—` | `—` | `—` | `R02 §1.3` |
+| `u64` | `widening_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64)` | `(u64, u64)` | `—` | `—` | `—` 返回 `(low, high)`；经 `target_alias` 在 `usize` 上展开为返回 `(usize, usize)` | `R02 §1.3` |
+| `u64` | `carrying_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64, carry: bool)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `borrowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64, borrow: bool)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `reverse_bits` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` 经 `target_alias` 覆盖 `usize` | `R02 §1.3` |
+| `u64` | `overflowing_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `overflowing_sub` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `overflowing_mul` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u64)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `overflowing_neg` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)` | `R02 §1.3` |
+| `u64` | `overflowing_shl` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)`，移位量保持 `u32` | `R02 §1.3` |
+| `u64` | `overflowing_shr` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, rhs: u32)` | `(u64, bool)` | `—` | `—` | `—` 经 `target_alias` 在 `usize` 上展开为返回 `(usize, bool)`，移位量保持 `u32` | `R02 §1.3` |
 | `f32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `R02 §3.1` |
 | `f32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `R02 §1.3` |
 | `f32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `R02 §1.3` |
@@ -496,6 +568,8 @@
 | `f32` | `ceil` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` | `R02 §1.3` |
 | `f32` | `trunc` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` | `R02 §1.3` |
 | `f32` | `round` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` IEEE 754 `roundTiesToAway` | `R02 §1.3` |
+| `f32` | `round_ties_even` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` IEEE 754 `roundTiesToEven`，保留 `-0.0` | `R02 §1.3` |
+| `f32` | `mul_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, a: f32, b: f32)` | `f32` | `—` | `—` | `—` IEEE 754 单次舍入 `fusedMultiplyAdd` | `R02 §1.3` |
 | `f32` | `fract` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` | `R02 §1.3` |
 | `f32` | `sqrt` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` | `R02 §1.3` |
 | `f32` | `cbrt` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f32` | `—` | `—` | `—` | `R02 §1.3` |
@@ -538,6 +612,8 @@
 | `f64` | `ceil` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` | `R02 §1.3` |
 | `f64` | `trunc` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` | `R02 §1.3` |
 | `f64` | `round` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` IEEE 754 `roundTiesToAway` | `R02 §1.3` |
+| `f64` | `round_ties_even` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` IEEE 754 `roundTiesToEven`，保留 `-0.0` | `R02 §1.3` |
+| `f64` | `mul_add` | `现行` | 阶段 1 (`P-42`) | `scalars.jni` | `—` | `(self, a: f64, b: f64)` | `f64` | `—` | `—` | `—` IEEE 754 单次舍入 `fusedMultiplyAdd` | `R02 §1.3` |
 | `f64` | `fract` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` | `R02 §1.3` |
 | `f64` | `sqrt` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` | `R02 §1.3` |
 | `f64` | `cbrt` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `f64` | `—` | `—` | `—` | `R02 §1.3` |

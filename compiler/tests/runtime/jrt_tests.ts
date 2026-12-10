@@ -8778,4 +8778,119 @@ fn alias_mut_self_ok() -> i64 ! ArenaError {
   assert.equal(rOn.kind, "pass", `开启消除应通过：${JSON.stringify(rOn)}`);
 });
 
+test("Std-Found-2b（P-42 v1.1）：jrt IEEE 754 单舍入 mul_add / round_ties_even、多字/位反转/overflowing 原语与 FC-7 TypeConfusion", () => {
+  const rt = new Runtime();
+  const f64Bits = (v: number): bigint => {
+    const b = new ArrayBuffer(8);
+    new DataView(b).setFloat64(0, v, true);
+    return new DataView(b).getBigUint64(0, true);
+  };
+  const f32Bits = (v: number): number => {
+    const b = new ArrayBuffer(4);
+    new DataView(b).setFloat32(0, v, true);
+    return new DataView(b).getUint32(0, true);
+  };
+  const callF64 = (a: number, m: string, args: number[]): number => {
+    const res = rt.call(a, m, args, S, "f64");
+    assert.equal(typeof res, "number");
+    return res as number;
+  };
+  const callF32 = (a: number, m: string, args: number[]): number => {
+    const res = rt.call(Math.fround(a), m, args.map((x) => Math.fround(x)), S, "f32");
+    assert.equal(typeof res, "number");
+    return res as number;
+  };
+  const pairInt = (v: unknown): [bigint, bigint] => {
+    const p0 = rt.field(v as Rec, "p0", S) as { v: bigint };
+    const p1 = rt.field(v as Rec, "p1", S) as { v: bigint };
+    return [p0.v, p1.v];
+  };
+  const pairIntBool = (v: unknown): [bigint, boolean] => {
+    const p0 = rt.field(v as Rec, "p0", S) as { v: bigint };
+    const p1 = rt.field(v as Rec, "p1", S) as boolean;
+    return [p0.v, p1];
+  };
+
+  // 1) f64 / f32 mul_add 单舍入探针（彻底区分 (a*b)+c 双舍入）
+  const eps64 = 2 ** -52;
+  const fma64 = callF64(1 + eps64, "mul_add", [1 - eps64, -1.0]);
+  assert.equal(f64Bits(fma64), f64Bits(-(2 ** -104)), "f64 (1+eps).mul_add(1-eps, -1) 必须得精确 -2^-104");
+  const fma64Cancel = callF64(Number.MAX_VALUE, "mul_add", [2.0, -Number.MAX_VALUE]);
+  assert.equal(f64Bits(fma64Cancel), f64Bits(Number.MAX_VALUE), "f64 MAX.mul_add(2, -MAX) 不得中间溢出成 Inf");
+  // 零符号律
+  assert.equal(f64Bits(callF64(-0.0, "mul_add", [0.0, -0.0])), 0x8000_0000_0000_0000n, "(-0)*0 + (-0) = -0");
+  assert.equal(f64Bits(callF64(0.0, "mul_add", [0.0, -0.0])), 0n, "(+0)*(+0) + (-0) = +0");
+  assert.equal(f64Bits(callF64(-0.0, "mul_add", [-0.0, -0.0])), 0n, "(-0)*(-0) + (-0) = +0");
+  assert.equal(f64Bits(callF64(1e-308, "mul_add", [-1e-308, 0.0])), 0x8000_0000_0000_0000n, "负乘积下溢 + 0 = -0");
+  assert.ok(Number.isNaN(callF64(0.0, "mul_add", [Infinity, 1.0])), "0 * Inf + 1 = NaN");
+  assert.ok(Number.isNaN(callF64(Infinity, "mul_add", [1.0, -Infinity])), "Inf * 1 + (-Inf) = NaN");
+  assert.equal(callF64(Infinity, "mul_add", [2.0, -1.0]), Infinity);
+
+  const eps32 = 2 ** -23;
+  const fma32 = callF32(1 + eps32, "mul_add", [1 - eps32, -1.0]);
+  assert.equal(f32Bits(fma32), f32Bits(-(2 ** -46)), "f32 (1+eps32).mul_add(1-eps32, -1) 必须得精确 -2^-46");
+  const f32Max = Math.fround(3.4028234663852886e38);
+  assert.equal(f32Bits(callF32(f32Max, "mul_add", [2.0, -f32Max])), f32Bits(f32Max), "f32 MAX.mul_add(2, -MAX) 不得溢出");
+
+  // 2) f64 / f32 round_ties_even（银行家舍入 + -0.0 保留）
+  assert.equal(callF64(2.5, "round_ties_even", []), 2.0);
+  assert.equal(callF64(3.5, "round_ties_even", []), 4.0);
+  assert.equal(callF64(-2.5, "round_ties_even", []), -2.0);
+  assert.equal(callF64(-3.5, "round_ties_even", []), -4.0);
+  assert.equal(f64Bits(callF64(0.5, "round_ties_even", [])), 0n);
+  assert.equal(f64Bits(callF64(-0.5, "round_ties_even", [])), 0x8000_0000_0000_0000n);
+  assert.equal(f64Bits(callF64(-0.4, "round_ties_even", [])), 0x8000_0000_0000_0000n);
+  assert.equal(callF64(0.5 - 2 ** -54, "round_ties_even", []), 0.0);
+  assert.equal(callF64(Infinity, "round_ties_even", []), Infinity);
+  assert.ok(Number.isNaN(callF64(NaN, "round_ties_even", [])));
+  assert.equal(callF32(2.5, "round_ties_even", []), 2.0);
+  assert.equal(callF32(3.5, "round_ties_even", []), 4.0);
+  assert.equal(f32Bits(callF32(-0.5, "round_ties_even", [])), 0x8000_0000);
+
+  // 3) 整数多字原语 / reverse_bits / overflowing_* + (low, high) 序（P42-Q1=A）
+  const [wmLo, wmHi] = pairInt(rt.call(rt.int(0xFFFF_FFFF_FFFF_FFFFn, "u64"), "widening_mul", [rt.int(0xFFFF_FFFF_FFFF_FFFFn, "u64")], S));
+  assert.equal(wmLo, 1n, "widening_mul p0 应为 low=1");
+  assert.equal(wmHi, 0xFFFF_FFFF_FFFF_FFFEn, "widening_mul p1 应为 high=MAX-1");
+
+  const [caVal, caFlag] = pairIntBool(rt.call(rt.int(255n, "u8"), "carrying_add", [rt.int(255n, "u8"), true], S));
+  assert.equal(caVal, 255n);
+  assert.equal(caFlag, true);
+
+  const [bsVal, bsFlag] = pairIntBool(rt.call(rt.int(0n, "u8"), "borrowing_sub", [rt.int(0n, "u8"), true], S));
+  assert.equal(bsVal, 255n);
+  assert.equal(bsFlag, true);
+
+  const rb8 = rt.call(rt.int(0b1011_0001n, "u8"), "reverse_bits", [], S) as { v: bigint };
+  assert.equal(rb8.v, 0b1000_1101n);
+  const rbI8 = rt.call(rt.int(-128n, "i8"), "reverse_bits", [], S) as { v: bigint };
+  assert.equal(rbI8.v, 1n);
+
+  const [oaVal, oaFlag] = pairIntBool(rt.call(rt.int(-128n, "i8"), "overflowing_abs", [], S));
+  assert.equal(oaVal, -128n);
+  assert.equal(oaFlag, true);
+
+  const [onVal, onFlag] = pairIntBool(rt.call(rt.int(1n, "u8"), "overflowing_neg", [], S));
+  assert.equal(onVal, 255n);
+  assert.equal(onFlag, true);
+  const [onZVal, onZFlag] = pairIntBool(rt.call(rt.int(0n, "u8"), "overflowing_neg", [], S));
+  assert.equal(onZVal, 0n);
+  assert.equal(onZFlag, false);
+
+  const [osVal, osFlag] = pairIntBool(rt.call(rt.int(-128n, "i8"), "overflowing_shr", [rt.int(9n, "u32")], S));
+  assert.equal(osVal, -64n);
+  assert.equal(osFlag, true);
+
+  // 4) FC-7 失败关闭：异构接收者/非布尔进位/跨族实参必须抛 TypeConfusion
+  const expectTypeConfusion = (fn: () => void, label: string) => {
+    assert.throws(fn, (e: unknown) => e instanceof TypeConfusion, label);
+  };
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "widening_mul", [rt.int(2n, "i64")], S), "有符号 widening_mul");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "carrying_add", [rt.int(2n, "i64"), false], S), "有符号 carrying_add");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "i64"), "borrowing_sub", [rt.int(2n, "i64"), false], S), "有符号 borrowing_sub");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "overflowing_abs", [], S), "无符号 overflowing_abs");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "carrying_add", [rt.int(2n, "u64"), rt.int(1n, "u64")], S), "非 bool carry");
+  expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "widening_mul", [true], S), "非整数 widening_mul");
+  expectTypeConfusion(() => rt.call(1.0, "mul_add", [rt.int(2n, "i64"), 3.0], S, "f64"), "非浮点 mul_add");
+});
+
 console.log(`\n${passed} passed`);

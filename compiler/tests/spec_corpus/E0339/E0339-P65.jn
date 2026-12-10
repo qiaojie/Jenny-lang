@@ -1,0 +1,64 @@
+// case: E0339-P65
+// spec: R02 §1.3（P-42 v1.1，C-01/C-02/C-03/C-04/C-06）：标量 4 组硬件算术内建原语具体类型正例（含 FMA 双舍入鉴别、round_ties_even 负零、widening_mul/carrying_add/borrowing_sub、reverse_bits、overflowing_* 与 isize/usize 别名）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn main_p42_concrete() -> i64 {
+  // C-01: f64 / f32 mul_add 单次舍入鉴别（(1+eps)*(1-eps)+(-1.0) == -eps^2 != 0.0）
+  val a64: f64 = 1.0 + f64.EPSILON
+  val b64: f64 = 1.0 - f64.EPSILON
+  val fma64: f64 = a64.mul_add(b64, -1.0)
+  assert(fma64 != 0.0)
+  assert(fma64 < 0.0)
+  val a32: f32 = 1.0 + f32.EPSILON
+  val b32: f32 = 1.0 - f32.EPSILON
+  val fma32: f32 = a32.mul_add(b32, -1.0)
+  assert(fma32 != 0.0)
+  assert(fma32 < 0.0)
+
+  // C-02: round_ties_even 半整数向偶数舍入并保留 -0.0
+  assert((2.5).round_ties_even() == 2.0)
+  assert((3.5).round_ties_even() == 4.0)
+  assert((-2.5).round_ties_even() == -2.0)
+  assert((-3.5).round_ties_even() == -4.0)
+  val nz: f64 = (-0.4).round_ties_even()
+  assert(nz == 0.0 && nz.is_sign_negative())
+  val nz_half: f64 = (-0.5).round_ties_even()
+  assert(nz_half == 0.0 && nz_half.is_sign_negative())
+  val f32_half: f32 = f32 { 2.5 }.round_ties_even()
+  assert(f32_half == 2.0)
+
+  // C-03: u64 / usize widening_mul -> (low, high)
+  val (lo64, hi64): (u64, u64) = u64.MAX.widening_mul(u64.MAX)
+  assert(lo64 == u64 { 1 } && hi64 == u64.MAX - u64 { 1 })
+  val (lo_u, hi_u): (usize, usize) = usize.MAX.widening_mul(usize.MAX)
+  assert(lo_u == usize { 1 } && hi_u == usize.MAX - usize { 1 })
+
+  // C-04: carrying_add & borrowing_sub
+  val (ca_v, ca_c): (u8, bool) = u8.MAX.carrying_add(u8 { 1 }, true)
+  assert(ca_v == u8 { 1 } && ca_c == true)
+  val (bs_v, bs_b): (u8, bool) = u8 { 0 }.borrowing_sub(u8 { 0 }, true)
+  assert(bs_v == u8 { 255 } && bs_b == true)
+  val (cau_v, cau_c): (usize, bool) = usize.MAX.carrying_add(usize { 0 }, true)
+  assert(cau_v == usize { 0 } && cau_c == true)
+
+  // C-05: reverse_bits 覆盖含 i8/u8/isize/usize
+  assert(u8 { 0b10110000 }.reverse_bits() == u8 { 0b00001101 })
+  assert(i8 { -128 }.reverse_bits() == i8 { 1 })
+  assert(isize { 1 }.reverse_bits() == isize.MIN)
+
+  // C-06: overflowing_* 含 signed overflowing_abs
+  val (oa_v, oa_o): (i8, bool) = i8.MAX.overflowing_add(i8 { 1 })
+  assert(oa_v == i8.MIN && oa_o == true)
+  val (on_v, on_o): (u8, bool) = u8 { 5 }.overflowing_neg()
+  assert(on_v == u8 { 251 } && on_o == true)
+  val (oab_v, oab_o): (i8, bool) = i8.MIN.overflowing_abs()
+  assert(oab_v == i8.MIN && oab_o == true)
+  val (osh_v, osh_o): (i8, bool) = i8 { -128 }.overflowing_shr(u32 { 9 })
+  assert(osh_v == i8 { -64 } && osh_o == true)
+  val (osi_v, osi_o): (isize, bool) = isize.MIN.overflowing_abs()
+  assert(osi_v == isize.MIN && osi_o == true)
+
+  return 42
+}

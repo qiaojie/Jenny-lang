@@ -21,6 +21,7 @@ import { runC99P0SafetyTests } from "../c99/p0_safety_tests.ts";
 import { runC99P1aLowerTests } from "../c99/p1a_lower_tests.ts";
 import { runC99P1bCodegenTests } from "../c99/p1b_codegen_tests.ts";
 import { runStdFound2aTests } from "../c99/std_found_2a_tests.ts";
+import { runStdFound2bTests } from "../c99/std_found_2b_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1603,6 +1604,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T15 Std-Found-2a 八项根治双端端到端套件（D414~D418/D421/D440~D442，17 项全绿）", () => {
     const summary = runStdFound2aTests(true);
     assert.equal(summary.failed, 0, `Std-Found-2a std_found_2a_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T16：Std-Found-2b（P-42 v1.1）硬件内建真化 + 4 组 76 原语双端端到端套件（6 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T16 Std-Found-2b（P-42 v1.1）硬件内建真化与标量算术原语双端套件（6 项全绿）", () => {
+    const summary = runStdFound2bTests(true);
+    assert.equal(summary.failed, 0, `Std-Found-2b std_found_2b_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

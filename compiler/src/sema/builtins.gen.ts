@@ -2852,6 +2852,188 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "i8",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "i8",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i8"
+      }
+    ],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i8"
+      }
+    ],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i8"
+      }
+    ],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i8",
+    "name": "overflowing_abs",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "i16",
     "name": "to_string",
     "status": "`现行`",
@@ -3685,6 +3867,188 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "i16",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "i16",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i16"
+      }
+    ],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i16"
+      }
+    ],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i16"
+      }
+    ],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i16",
+    "name": "overflowing_abs",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "i32",
     "name": "to_string",
     "status": "`现行`",
@@ -4518,6 +4882,188 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "i32",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "i32",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i32"
+      }
+    ],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i32"
+      }
+    ],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i32"
+      }
+    ],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i32",
+    "name": "overflowing_abs",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "i64",
     "name": "to_string",
     "status": "`现行`",
@@ -5351,6 +5897,188 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "i64",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "i64",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i64"
+      }
+    ],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i64"
+      }
+    ],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "i64"
+      }
+    ],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "i64",
+    "name": "overflowing_abs",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(i64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "u8",
     "name": "to_string",
     "status": "`现行`",
@@ -5993,6 +6721,254 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
       }
     ],
     "retOk": "u8",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "widening_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      }
+    ],
+    "retOk": "(u8, u8)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "carrying_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      },
+      {
+        "name": "carry",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "borrowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      },
+      {
+        "name": "borrow",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "u8",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u8"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u8, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u8",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u8, bool)",
     "retErr": null,
     "retView": null,
     "contracts": [],
@@ -6758,6 +7734,254 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "u16",
+    "name": "widening_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      }
+    ],
+    "retOk": "(u16, u16)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "carrying_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      },
+      {
+        "name": "carry",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "borrowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      },
+      {
+        "name": "borrow",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "u16",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u16"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u16",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u16, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "u32",
     "name": "to_string",
     "status": "`现行`",
@@ -7515,6 +8739,254 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "u32",
+    "name": "widening_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, u32)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "carrying_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      },
+      {
+        "name": "carry",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "borrowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      },
+      {
+        "name": "borrow",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "u32",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u32",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u32, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
     "host": "u64",
     "name": "to_string",
     "status": "`现行`",
@@ -8264,6 +9736,254 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
       }
     ],
     "retOk": "u64",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "widening_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      }
+    ],
+    "retOk": "(u64, u64)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "carrying_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      },
+      {
+        "name": "carry",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "borrowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      },
+      {
+        "name": "borrow",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "u64",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u64"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u64, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "u64",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(u64, bool)",
     "retErr": null,
     "retView": null,
     "contracts": [],
@@ -8778,6 +10498,55 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isAssocFn": false,
     "recvMode": null,
     "params": [],
+    "retOk": "f32",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "f32",
+    "name": "round_ties_even",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "f32",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "f32",
+    "name": "mul_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "a",
+        "mode": null,
+        "ty": "f32"
+      },
+      {
+        "name": "b",
+        "mode": null,
+        "ty": "f32"
+      }
+    ],
     "retOk": "f32",
     "retErr": null,
     "retView": null,
@@ -9659,6 +11428,55 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isAssocFn": false,
     "recvMode": null,
     "params": [],
+    "retOk": "f64",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "f64",
+    "name": "round_ties_even",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "f64",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "f64",
+    "name": "mul_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "a",
+        "mode": null,
+        "ty": "f64"
+      },
+      {
+        "name": "b",
+        "mode": null,
+        "ty": "f64"
+      }
+    ],
     "retOk": "f64",
     "retErr": null,
     "retView": null,
@@ -14152,6 +15970,188 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "isize",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "isize",
+    "name": "overflowing_abs",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(isize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
     "host": "usize",
     "name": "to_string",
     "status": "`现行`",
@@ -14794,6 +16794,254 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
       }
     ],
     "retOk": "usize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "widening_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      }
+    ],
+    "retOk": "(usize, usize)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "carrying_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      },
+      {
+        "name": "carry",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "borrowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      },
+      {
+        "name": "borrow",
+        "mode": null,
+        "ty": "bool"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "reverse_bits",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "usize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_add",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_sub",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_mul",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "usize"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_neg",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_shl",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(usize, bool)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §1.3`",
+    "isTargetAlias": true,
+    "isIter": false
+  },
+  {
+    "host": "usize",
+    "name": "overflowing_shr",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "rhs",
+        "mode": null,
+        "ty": "u32"
+      }
+    ],
+    "retOk": "(usize, bool)",
     "retErr": null,
     "retView": null,
     "contracts": [],

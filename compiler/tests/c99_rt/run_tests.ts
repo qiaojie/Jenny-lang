@@ -533,6 +533,7 @@ function main(): number {
       { tag: "64_M1", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=1"], link: [] },
       { tag: "64_M2", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=2"], link: [] },
       { tag: "64_M3", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=3", "-DJENNY_RT_AUDIT_GC=1", "-DJENNY_RT_GOLDEN_STREAM=1"], link: [] },
+      { tag: "64_PORTABLE_ARITH", flags: ["-DJENNY_RT_SINGLE_THREADED=1", "-DJENNY_RT_GC_MODE=0", "-DJN_FORCE_PORTABLE_ARITH=1"], link: [] },
     ];
     if (cap32.supported) {
       prodVariants.push(
@@ -612,6 +613,24 @@ function main(): number {
       }
     }
 
+    // 6b) P-42 便携 ISO C99 回退路径（-Werror + JN_FORCE_PORTABLE_ARITH=1，全平台常驻）
+    totalGroups += 1;
+    const portCore = compileAndRunSuite(
+      tc,
+      tmp,
+      "portable_arith_core",
+      rtDir,
+      [...baseRtSources, join(rtDir, "tests", "test_rt_core.c")],
+      ["-Werror", "-DJENNY_RT_TEST_FATAL_TRAP=1", "-DJENNY_RT_AUDIT_ALLOC=1", "-DJENNY_RT_SINGLE_THREADED=1", "-DJN_FORCE_PORTABLE_ARITH=1"],
+    );
+    if (portCore.ok) {
+      passedGroups += 1;
+      notes.push("portable_arith✅");
+    } else {
+      failures.push(`[portable_arith] ${portCore.detail}`);
+      notes.push("portable_arith❌");
+    }
+
     // 7) 真 32 位原生目标（Linux -m32 / Windows clang --target=i686-pc-windows-msvc）含 GC 三档
     if (cap32.supported) {
       runMatrixGroup("32bit_ST1", [...flag32, "-DJENNY_RT_SINGLE_THREADED=1"], [], false);
@@ -632,6 +651,23 @@ function main(): number {
         runMatrixGroup("64bit_ASan_UBSan", [...sanFlags, "-DJENNY_RT_SINGLE_THREADED=1"], [], true);
         runGcModeGroup("gc64_m3_ASan", 3, sanFlags, true, []);
         runGcModeGroup("gc64_m2_ASan", 2, sanFlags, true, []);
+        // P-42 便携 ISO C99 回退路径（含 4 乘 u64 宽乘与无内建溢出/位计数）在 -Werror + ASan/UBSan 下全量实跑
+        totalGroups += 1;
+        const portSan = compileAndRunSuite(
+          tc,
+          tmp,
+          "portable_arith_ASan_UBSan",
+          rtDir,
+          [...baseRtSources, join(rtDir, "tests", "test_rt_core.c")],
+          ["-Werror", "-DJENNY_RT_TEST_FATAL_TRAP=1", "-DJENNY_RT_AUDIT_ALLOC=1", "-DJENNY_RT_SINGLE_THREADED=1", "-DJN_FORCE_PORTABLE_ARITH=1", ...sanFlags],
+        );
+        if (portSan.ok) {
+          passedGroups += 1;
+          notes.push("portable_arith_ASan✅");
+        } else {
+          failures.push(`[portable_arith_ASan] ${portSan.detail}`);
+          notes.push("portable_arith_ASan❌");
+        }
       } else {
         console.log(`sanitize：跳过（${capSan.reason}）`);
         notes.push("sanitize跳过");

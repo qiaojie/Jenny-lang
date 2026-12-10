@@ -5707,16 +5707,21 @@ export class JsGen {
           ) {
             return cf.target.name;
           }
-          // 未定型（--unchecked）回退：若方法在类型集候选内建表里返回固定非 Self 标量（如 leading_zeros -> isize），不归为类型集形参
+          // 未定型（--unchecked）回退（设计卡 FC-5）：若方法在类型集候选内建表里返回非 Self 类型（固定标量如 leading_zeros -> isize，或元组如 widening_mul/overflowing_*），不归为类型集形参
           const recvTs = this.exprTypeSetParam(cf.target);
           if (recvTs !== null) {
             const cands = this.fn.typeSetParams.get(recvTs);
             if (cands !== undefined && cands.length > 0) {
-              const allFixedNonSelf = cands.every((cand) => {
+              const allNonSelfRet = cands.every((cand) => {
                 const bm = BUILTIN_METHODS.get(`${cand.head}.${cf.name}`);
-                return bm !== undefined && bm.sig.ret !== null && bm.sig.ret.kind === "name" && bm.sig.ret.name !== cand.head && bm.sig.ret.name !== "Self";
+                return (
+                  bm !== undefined &&
+                  (bm.sig.ret === null ||
+                    bm.sig.ret.kind !== "name" ||
+                    (bm.sig.ret.name !== cand.head && bm.sig.ret.name !== "Self"))
+                );
               });
-              if (allFixedNonSelf) return null;
+              if (allNonSelfRet) return null;
             }
           }
           return recvTs;
