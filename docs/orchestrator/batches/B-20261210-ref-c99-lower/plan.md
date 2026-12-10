@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
+| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
 | T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
 <!-- ORCH:END:tasks -->
 
@@ -76,6 +76,12 @@
 - **做了什么**：这次重构已经按审核通过的方案全部落地并通过提交态自检。原来的五千多行表达式代码生成器拆成了四个职责清晰的模块和一个底层共享清理模块，四个目标文件都在一千六百行以内，同时彻底拆掉了原生后端的三文件循环依赖，整个编译器剩下的唯一一处运行期循环只剩前端类型推导。我们拿全部十个基准程序在六十四位和三十二位下逐字节比对拆分前后的生成代码，做到了一字节不差，五十项回归门禁、三千次随机变异和六项撤回变异也全部通过。没有顺手夹带任何语义改动，也没有碰并行批次占用的任何目录，现在可以交给验收线独立复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m33s · 测试耗时 7m17s · Token 172.8k（in 125.9k / out 46.9k / think 9.0k / cache 12.02M） · 2 轮
 - **相关产出**：提交 `16452776` · [docs/log/tasks/T-20261210-ref-3-c99-emit-expr-split.md](../../../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) · [docs/handoff/T-20261210-ref-3-c99-emit-expr-split.md](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-10 21:02:10 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 3b0c6fe2 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-ref-3-c99-emit-expr-split。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
+- **相关产出**：提交 `e078de37`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,8 +89,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-ref-3-c99-emit-expr-split · Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 34m5s（Agent 26m47s + 测试 7m17s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 34m18s（Agent 26m47s + 测试 7m30s）
 - **累计 Token 与费用**：agy 530.1k · claude 1.49M ($1.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) · [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [详细流水](runs/T-20261210-ref-3-c99-emit-expr-split.md)
 - **需你留意的任务事项（共 3 项）**：
