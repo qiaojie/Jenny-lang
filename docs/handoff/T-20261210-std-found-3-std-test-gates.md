@@ -52,3 +52,15 @@
 4. `node tools/orchestrator.ts verify` 全量 **`E1`–`E50`（50 / 50）** + `preflight` + `docs_audit` 通过；
 5. 撤回变异自证（`/tmp` 副本，至少 3 刀）：① 撤回 `C6` 对 C99 失败的 `gate_passed = false` 传导 → `std_test_test.ts` 变红；② 撤回 `C5` `max_allocs` 硬拦截 → `std_test_test.ts` 变红；③ 撤回 `R-Std-7` CJK 正则拦截 → `std_test_test.ts` 变红；
 6. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 补充 1（C5 不许因缺数据放行）：设计卡 §2.2 B 写的 `entry.targetInclusive?.t1.totalSemanticAllocs ?? 0` 和 `t2.abstractSteps ?? 0` 会在缺数据时放行（runner 只在 `o.profile !== undefined` 时写入 perTestEntries；profiler 在目标模块键解析为空时 targetInclusive 为 null）。改为：只要硬预算生效，任一蓝图用例缺 profile 或 targetInclusive 为 null，就记一条“预算无法验证”违规并判失败；同时校验每个蓝图用例都有对应计数条目，条数不等也判失败。新增对应单测，撤回变异计划补 M5：恢复 `?? 0` 后 std_test_test.ts 须变红。
+- 补充 2（成熟度只认一个权威来源）：library/std/ 下的目标以 CHECKLIST.md 的 Tier 为准；.jni 头部的 `tier=` 只能和它一致或更严，不能往宽松方向改（例如 CHECKLIST 写 Production、头部写 Prototype 时，按更严的一方强制拦截，并在 english_gate 报告里同时记下两个来源的取值）。`tier=` 头部覆盖只对 library/std/ 以外的模块生效。9c 补一条“头部想往宽松改但被拦下”的单测。
+- 补充 3（assert 对拍按计数比）：把 assert 归一化成 `assert@L<line>` 后，按多重集合比较（同一个键要比出现次数），不要用普通 Set 去重，免得同一行有多个 assert 时互相掩盖；7e 补同一行两个 assert 的用例。
+- 补充 4（32 位跳过不能静默）：bits32_status 为 skipped_no_toolchain 时，preflight/accepting 的终端摘要必须单独打一行醒目提示，不能只写在 JSON 里（对应计划 §3.4“绝不静默跳过”）；tools/README.md 第 6 节注明：按 R-Std-6 升 Production 时，必须在有 32 位工具链的宿主上用 `--c99-bits32 on` 跑。
+- 补充 5（CLI 放宽预算要可审计）：c5_budget 对每个预算键同时记下蓝图头部声明的值、CLI 传入的值和最终生效的值，以及取值来源；CLI 比蓝图声明更宽时（例如 8b 的 `--max-allocs 10` 盖掉 `max_allocs=0`），终端摘要要打出覆盖提示。
+- 补充 6（临时措施要登记）：仓外 holdout 的 C99 分段装配和 assert 名归一化，在任务日志里按实施 SOP §4.1 标成临时措施，写明退役条件（compiler/src 解禁后由编译器提供包覆盖入口和统一的 assert 用例名）。本单不得改 docs/ledger/，所以在交接单完成汇总里列为“合入后待登记台账”。
+- 确认项答复：① assert 归一化口径同意，按补充 3 用多重集合比较；② jrt 已超时就跳过 C6 并判失败，同意；③ 32 位档的 sanitizer 单独探测，auto 档按探测结果开、on 档不支持就失败关闭，同意；④ 唯一键集定为 max_allocs / max_steps / max_scale_alpha / max_step_ratio / tier，未知键失败关闭、不设 max_scale_ratio 别名，同意（交接单里那几个键名本来就是“如”字举例，以“要做什么”一节和完成标准为准）；`max_step_ratio = steps(N_max) / max(1, steps(N_min))` 同意；⑤ coding 阶段只执行 max_allocs / max_steps、规模类预算只在 preflight/accepting 执行并对无探针失败关闭，同意；⑥ library/std/ 下未登记模块按正式版拦截、仓外模块在 auto 档不拦，同意（R-Std-7 本就要求 library/std/ 全部文件用英文），等级来源冲突按补充 2 处理。
