@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
-| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
+| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P02 | T-20261210-std-found-2a-generics-invariant | 完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-：本单交接单第 2 项（D416）要求“ | 中 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P03 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run  | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P04 | T-20261210-std-found-2a-generics-invariant | 验收线退回：compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef：bpDeclForInv 不再回退裸名 ct | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
-| P05 | T-20261210-std-found-2b-p42-hw-intrinsics | 补触点：§5.2 触点矩阵和 §4 都要加上 compiler/src/backend/c99/emit_decl.ts，它是现行标量 C 辅助函数的定义处，包 | 低 | 待处理 | [issues/T-20261210-std-found-2b-p42-hw-intrinsics.md](issues/T-20261210-std-found-2b-p42-hw-intrinsics.md) | — |
+| P05 | T-20261210-std-found-2b-p42-hw-intrinsics | 补触点：§5.2 触点矩阵和 §4 都要加上 compiler/src/backend/c99/emit_decl.ts，它是现行标量 C 辅助函数的定义处，包 | 低 | 已处理 | [issues/T-20261210-std-found-2b-p42-hw-intrinsics.md](issues/T-20261210-std-found-2b-p42-hw-intrinsics.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -171,6 +171,12 @@
 - **做了什么**：本轮已按核对通过的设计卡完整落地 P-42 v1.1：C99 后端的位运算与受检算术已全部切换为真硬件内建并统一收口到单一运行时定义源，同时在标量真值源、检查器、参考执行器与 C99 后端四端补齐了浮点融合乘加、银行家舍入、多字进借位与宽乘、位反转及溢出算术共 4 组 76 处原语，并顺手根治了窄有符号负数右移的历史提升缺陷。提交态主控自检 50 项全量回归、Clang 与 GCC 双工具链的硬件/便携回退双路径测试、新种子 3000 样本 fuzz 以及 5 刀撤回变异全部一次通过，零健全性缺陷且零预测外语料影响，现已整洁提交并转交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 28m57s · 测试耗时 5m16s · Token 619.6k（in 476.4k / out 143.2k / think 35.3k / cache 24.35M） · 3 轮
 - **相关产出**：提交 `26a2e0db` · [docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
+
+#### 步骤 6：主控预检（复用上一轮回归结果）（2026-12-10 18:16:51 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 e2fdc010 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-std-found-2b-p42-hw-intrinsics。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `7dbde339`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -199,8 +205,8 @@
 
 #### T-20261210-std-found-2b-p42-hw-intrinsics · Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 54m44s（Agent 49m28s + 测试 5m16s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 54m49s（Agent 49m28s + 测试 5m21s）
 - **累计 Token 与费用**：agy 1.20M · claude 3.90M ($2.69)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [详细流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 - **需你留意的任务事项（共 5 项）**：
