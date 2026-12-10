@@ -322,6 +322,812 @@ export function makeStackDynLayoutDesc(ptrBytes: 4 | 8, key: string): CLayoutDes
   };
 }
 
+/** 文件内私有布局家族上下文（构造时绑定 LayoutRegistry 实例方法，零新增可变类字段，不增 patch_census K） */
+interface LayoutFamilyEnv {
+  readonly registry: LayoutRegistry;
+  readonly ctx: LayoutLoweringContext;
+  readonly ptrBytes: 4 | 8;
+  readonly resolve: (raw: TypeExpr) => TypeExpr;
+  readonly register: (desc: CLayoutDesc) => CLayoutDesc;
+}
+
+/** 布局器：切片（TypeSlice）与栈闭包（TypeFn）胖指针 */
+function lowerSliceOrFnLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeSlice" | "TypeFn" }>,
+  key: string,
+  tp: ReadonlySet<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  if (t.kind === "TypeSlice") {
+    const elemLayout = evalLayout(t.elem, env.ctx.query, tp, new Set(), true);
+    if (elemLayout === null) {
+      throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "切片元素类型无确定物理布局", t.span);
+    }
+    const sz = evalLayout(t, env.ctx.query, tp)!;
+    const cTypeName = "jn_slice_t";
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "slice",
+      cTypeName,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: `typedef struct { void* data; uintptr_t meta; } ${cTypeName};`,
+      deps: [],
+    });
+  }
+  const sz = evalLayout(t, env.ctx.query, tp)!;
+  const cTypeName = "jn_fn_stack_t";
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: "fn_stack",
+    cTypeName,
+    logicalSize: sz.size,
+    cSize: sz.size,
+    align: sz.align,
+    isZst: false,
+    needsAlignAttr: sz.align >= 8,
+    isZeroByteCopy: false,
+    cTypeDef: `typedef struct { void* env; void* call; } ${cTypeName};`,
+    deps: [],
+  });
+}
+
+/**
+ * 布局器：引用构造器家族（TypeRef：heap/gc 闭包、dyn 胖指针、arena/handle/gc(weak)/borrow 与普通指针）。
+ * 扩展插槽（注释占位）：FFI-1/FFI-3 引入 `raw T` 与 `extern("C") fn` 时直接在此家族入口扩展。
+ */
+function lowerRefCtorLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeRef" }>,
+  key: string,
+  tp: ReadonlySet<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const inner = env.resolve(t.inner);
+  const sz = evalLayout(t, env.ctx.query, tp);
+  if (sz === null) {
+    throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `引用类型 \`${t.ctor}\` 内部类型无确定物理布局`, t.span);
+  }
+  if (t.ctor === "heap" && inner.kind === "TypeFn") {
+    const cTypeName = "jn_fn_heap_t";
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "fn_heap",
+      cTypeName,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: `typedef struct { void* env; void* call; void (*drop_fn)(void*); } ${cTypeName};`,
+      deps: [],
+    });
+  }
+  if (t.ctor === "gc" && !t.params.includes("weak") && inner.kind === "TypeFn") {
+    const cTypeName = "jn_fn_gc_t";
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "fn_gc",
+      cTypeName,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: `typedef struct { void* gc_env; void* call; } ${cTypeName};`,
+      deps: [],
+    });
+  }
+  if (inner.kind === "TypeDyn") {
+    if (t.ctor === "arena") {
+      return env.register({
+        key,
+        ptrBytes: P,
+        kind: "arena_slice",
+        cTypeName: "jn_arena_slice_ref_t",
+        logicalSize: sz.size,
+        cSize: sz.size,
+        align: sz.align,
+        isZst: false,
+        needsAlignAttr: sz.align >= 8,
+        isZeroByteCopy: false,
+        cTypeDef: null,
+        deps: [],
+      });
+    }
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "dyn",
+      cTypeName: "jn_dyn_t",
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (t.ctor === "arena") {
+    const isSlice =
+      (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") ||
+      (inner.kind === "TypeSlice" && !inner.mutable);
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: isSlice ? "arena_slice" : "arena_ref",
+      cTypeName: isSlice ? "jn_arena_slice_ref_t" : "jn_arena_ref_t",
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (t.ctor === "gc" && t.params.includes("weak")) {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "gc_weak",
+      cTypeName: "jn_gc_weak_ref_t",
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: false,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (t.ctor === "handle") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "handle",
+      cTypeName: "jn_handle_t",
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: false,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (t.ctor === "borrow") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "borrow_guard",
+      cTypeName: "jn_borrow_guard_t",
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: "ptr",
+    cTypeName: "void*",
+    logicalSize: sz.size,
+    cSize: sz.size,
+    align: sz.align,
+    isZst: false,
+    needsAlignAttr: sz.align >= 8,
+    isZeroByteCopy: false,
+    cTypeDef: null,
+    deps: [],
+  });
+}
+
+/** 布局器：定长数组（TypeArray，含 ZST `_zst` 垫片） */
+function lowerArrayLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeArray" }>,
+  key: string,
+  tp: ReadonlySet<string>,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const n = evalArrayLen(t, env.ctx.query, tp);
+  if (n === null || n < 0) {
+    throw new LowerUnsupportedError("LAYOUT_INVALID_ARRAY_LEN", `定长数组长度无法求值或非法：\`${t.len}\``, t.span);
+  }
+  const elemDesc = env.registry.lowerInternal(t.elem, activeValueStack, true);
+  const sz = evalLayout(t, env.ctx.query, tp);
+  if (sz === null) {
+    throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "定长数组元素类型无确定物理布局", t.span);
+  }
+  const isZst = sz.size === 0;
+  const cTypeName = makeCTypeName("arr", key);
+  if (isZst) {
+    const attr = sz.align > 1 ? `_Alignas(${sz.align}) ` : "";
+    const cSize = Math.max(1, sz.align);
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "zst",
+      cTypeName,
+      logicalSize: 0,
+      cSize,
+      align: sz.align,
+      isZst: true,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: true,
+      cTypeDef: `typedef struct { ${attr}uint8_t _zst; } ${cTypeName};`,
+      deps: [],
+      arrayLen: n,
+      elemTypeName: elemDesc.cTypeName,
+      elemLogicalSize: elemDesc.logicalSize,
+      elemAlign: elemDesc.align,
+    });
+  }
+  const deps = elemDesc.cTypeDef !== null ? [elemDesc.key] : [];
+  const attr = alignAttr(elemDesc.align);
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: "array",
+    cTypeName,
+    logicalSize: sz.size,
+    cSize: sz.size,
+    align: sz.align,
+    isZst: false,
+    needsAlignAttr: sz.align >= 8,
+    isZeroByteCopy: false,
+    cTypeDef: `typedef struct { ${attr}${elemDesc.cTypeName} items[${n}]; } ${cTypeName};`,
+    deps,
+    arrayLen: n,
+    elemTypeName: elemDesc.cTypeName,
+    elemLogicalSize: elemDesc.logicalSize,
+    elemAlign: elemDesc.align,
+  });
+}
+
+/** 布局器：元组（TypeTuple） */
+function lowerTupleLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeTuple" }>,
+  key: string,
+  tp: ReadonlySet<string>,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const detail = evalTupleLayoutDetail(t.items, env.ctx.query, tp);
+  if (detail === null) {
+    throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "元组分量含无确定布局类型", t.span);
+  }
+  const { fields, deps } = buildCFieldLayouts(detail.fields, env.registry, activeValueStack);
+  const isZst = detail.size === 0;
+  const cTypeName = makeCTypeName("tup", key);
+  const cTypeDef = renderCStructDef(cTypeName, detail.align, fields);
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: isZst ? "zst" : "tuple",
+    cTypeName,
+    logicalSize: detail.size,
+    cSize: isZst ? Math.max(1, detail.align) : detail.size,
+    align: detail.align,
+    isZst,
+    needsAlignAttr: detail.align >= 8,
+    isZeroByteCopy: isZst,
+    cTypeDef,
+    deps,
+    fields,
+    reprC: false,
+  });
+}
+
+/** 布局器：可空类型（TypeNullable：空位优化与外标签双轨） */
+function lowerNullableLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeNullable" }>,
+  key: string,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const innerResolved = env.resolve(t.inner);
+  const innerDesc = env.registry.lowerInternal(innerResolved, activeValueStack);
+  const detail = evalNullableLayoutDetail(innerResolved, { size: innerDesc.logicalSize, align: innerDesc.align }, env.ctx.query);
+  if (detail.niche !== null) {
+    // 空位优化：与内层类型零膨胀同宽；其中 bool? 哨兵值为 2，C11 _Bool 仅允许 0/1，
+    // 故改用 1 字节等价无符号整型 uint8_t（0=false, 1=true, 2=null）承载以消除 clang -O2 / UBSan UB
+    const carrierCType = detail.niche === "bool_2" ? "uint8_t" : innerDesc.cTypeName;
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "nullable_niche",
+      cTypeName: carrierCType,
+      logicalSize: detail.size,
+      cSize: innerDesc.cSize,
+      align: detail.align,
+      isZst: false,
+      needsAlignAttr: detail.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: innerDesc.cTypeDef !== null ? [innerDesc.key] : [],
+      niche: detail.niche,
+      nicheSentinel: detail.nicheSentinel,
+      nullableInnerCType: innerDesc.cTypeName,
+      nullableInnerAlign: innerDesc.align,
+      nullableInnerIsZst: innerDesc.isZst,
+    });
+  }
+  // 带外标签：{ uint8_t has_val; [T val;] }
+  const cTypeName = makeCTypeName("opt", key);
+  const deps = !innerDesc.isZst && innerDesc.cTypeDef !== null ? [innerDesc.key] : [];
+  let cTypeDef: string;
+  if (innerDesc.isZst) {
+    const attr = detail.align > 1 ? `_Alignas(${detail.align}) ` : "";
+    cTypeDef = `typedef struct { ${attr}uint8_t has_val; } ${cTypeName};`;
+  } else {
+    const attr = alignAttr(innerDesc.align);
+    cTypeDef = `typedef struct { uint8_t has_val; ${attr}${innerDesc.cTypeName} val; } ${cTypeName};`;
+  }
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: "nullable_tagged",
+    cTypeName,
+    logicalSize: detail.size,
+    cSize: detail.size,
+    align: detail.align,
+    isZst: false,
+    needsAlignAttr: detail.align >= 8,
+    isZeroByteCopy: false,
+    cTypeDef,
+    deps,
+    niche: null,
+    nullableValOffset: detail.valOffset,
+    nullableInnerCType: innerDesc.cTypeName,
+    nullableInnerAlign: innerDesc.align,
+    nullableInnerIsZst: innerDesc.isZst,
+  });
+}
+
+/** 布局器：结果类型（TypeResult） */
+function lowerResultLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeResult" }>,
+  key: string,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const okResolved = env.resolve(t.ok);
+  const isVoidOk = okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void";
+  const okDesc = isVoidOk ? null : env.registry.lowerInternal(okResolved, activeValueStack, true);
+  const okSizeAlign = okDesc === null ? { size: 0, align: 1 } : { size: okDesc.logicalSize, align: okDesc.align };
+  const detail = evalResultLayoutDetail(okSizeAlign);
+  const isVoidOrZst = okDesc === null || okDesc.isZst;
+  if (isVoidOrZst && detail.align === 8) {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "result",
+      cTypeName: "jn_error_t",
+      logicalSize: detail.size,
+      cSize: detail.size,
+      align: detail.align,
+      isZst: false,
+      needsAlignAttr: true,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+      resultPayloadOffset: detail.payloadOffset,
+      resultOkIsVoidOrZst: true,
+    });
+  }
+  const cTypeName = makeCTypeName("res", key);
+  const deps = okDesc !== null && !okDesc.isZst && okDesc.cTypeDef !== null ? [okDesc.key] : [];
+  const cTypeDef = isVoidOrZst
+    ? `typedef struct { _Alignas(${detail.align}) uint64_t code; _Alignas(8) int64_t err_payload; } ${cTypeName};`
+    : [
+        `typedef struct {`,
+        `    _Alignas(8) uint64_t code;`,
+        `    union {`,
+        `        ${alignAttr(okDesc!.align)}${okDesc!.cTypeName} ok;`,
+        `        _Alignas(8) int64_t err_payload;`,
+        `    } u;`,
+        `} ${cTypeName};`,
+      ].join("\n");
+  return env.register({
+    key,
+    ptrBytes: P,
+    kind: "result",
+    cTypeName,
+    logicalSize: detail.size,
+    cSize: detail.size,
+    align: detail.align,
+    isZst: false,
+    needsAlignAttr: true,
+    isZeroByteCopy: false,
+    cTypeDef,
+    deps,
+    resultPayloadOffset: detail.payloadOffset,
+    resultOkIsVoidOrZst: isVoidOrZst,
+    resultOkCType: okDesc?.cTypeName,
+    resultOkAlign: okDesc?.align,
+  });
+}
+
+/**
+ * 布局器：内建标称类型家族（标量、ptr、错误、String/str/literal、BumpArena、Vec/SlotBuf、Range、SlotPut）。
+ * 扩展插槽（注释占位）：P39-1 引入 `InlineBuf<T, const N>` 内联定容布局时直接在此内建分支补充。
+ * 未命中任何内建名时返回 null，交由用户 struct/enum 布局器处理。
+ */
+function lowerBuiltinNominalLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeName" }>,
+  key: string,
+  declName: string,
+  tp: ReadonlySet<string>,
+  activeValueStack: Set<string>,
+): CLayoutDesc | null {
+  const P = env.ptrBytes;
+  if (declName === "void" || declName === "never") {
+    throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 无物理布局`, t.span);
+  }
+  if (tp.has(declName)) {
+    throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `未单态化类型形参 \`${declName}\` 无具体物理布局`, t.span);
+  }
+  if (declName === "isize" || declName === "usize") {
+    const cTypeName = declName === "isize" ? (P === 4 ? "int32_t" : "int64_t") : (P === 4 ? "uint32_t" : "uint64_t");
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "scalar",
+      cTypeName,
+      logicalSize: P,
+      cSize: P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  const scalarC = SCALAR_C_TYPES[declName];
+  if (scalarC !== undefined) {
+    const sz = evalLayout(t, env.ctx.query, tp)!;
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "scalar",
+      cTypeName: scalarC,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (declName === "ptr") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "ptr",
+      cTypeName: "void*",
+      logicalSize: P,
+      cSize: P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (BUILTIN_ERROR_NAMES.has(declName) || env.ctx.query.errors.has(declName)) {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "error",
+      cTypeName: "jn_error_t",
+      logicalSize: 16,
+      cSize: 16,
+      align: 8,
+      isZst: false,
+      needsAlignAttr: true,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (declName === "String" || declName === "str" || declName === "literal") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "str",
+      cTypeName: "jn_str_t",
+      logicalSize: 2 * P,
+      cSize: 2 * P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (declName === "BumpArena") {
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "bump_arena",
+      cTypeName: "jn_bump_arena_t",
+      logicalSize: 8 + P,
+      cSize: 8 + P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: null,
+      deps: [],
+    });
+  }
+  if (declName === "Vec" || declName === "SlotBuf") {
+    // 校验类型实参可布局
+    for (const a of lastTypeArgs(t)) {
+      if (evalLayout(a, env.ctx.query, tp) === null) {
+        throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 元素类型无确定物理布局`, t.span);
+      }
+    }
+    const cTypeName = declName === "Vec" ? "jn_vec_t" : "jn_slotbuf_t";
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "vec",
+      cTypeName,
+      logicalSize: 3 * P,
+      cSize: 3 * P,
+      align: P,
+      isZst: false,
+      needsAlignAttr: P >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: `typedef struct { void* data; intptr_t len; intptr_t cap; } ${cTypeName};`,
+      deps: [],
+    });
+  }
+  if (declName === "Range" || declName === "RangeInclusive") {
+    const arg0 = lastTypeArgs(t)[0];
+    const elDesc = arg0 !== undefined
+      ? env.registry.lowerInternal(arg0, activeValueStack)
+      : env.registry.lowerInternal({ kind: "TypeName", path: ["isize"], segArgs: [[]], span: t.span }, activeValueStack);
+    const sz = evalLayout(t, env.ctx.query, tp);
+    if (sz === null) throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 布局失败`, t.span);
+    const cTypeName = makeCTypeName("range", key);
+    const attr = alignAttr(elDesc.align);
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "struct",
+      cTypeName,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: `typedef struct { ${attr}${elDesc.cTypeName} start; ${attr}${elDesc.cTypeName} end; } ${cTypeName};`,
+      deps: elDesc.cTypeDef !== null ? [elDesc.key] : [],
+    });
+  }
+  if (declName === "SlotPut") {
+    const arg0 = lastTypeArgs(t)[0];
+    const elDesc = arg0 !== undefined
+      ? env.registry.lowerInternal(arg0, activeValueStack)
+      : env.registry.lowerInternal({ kind: "TypeName", path: ["isize"], segArgs: [[]], span: t.span }, activeValueStack);
+    const sz = evalLayout(t, env.ctx.query, tp);
+    if (sz === null) throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "SlotPut 布局失败", t.span);
+    const cTypeName = makeCTypeName("slotput", key);
+    const payloadAlign = Math.max(P, elDesc.align);
+    const payloadOffset = alignUp(1, payloadAlign);
+    const lines = [
+      `typedef struct {`,
+      `    uint8_t tag;`,
+      `    union {`,
+      `        ${alignAttr(P)}intptr_t placed;`,
+      ...(elDesc.isZst ? [] : [`        ${alignAttr(elDesc.align)}${elDesc.cTypeName} full;`]),
+      `    } u;`,
+      `} ${cTypeName};`,
+    ];
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "enum",
+      cTypeName,
+      logicalSize: sz.size,
+      cSize: sz.size,
+      align: sz.align,
+      isZst: false,
+      needsAlignAttr: sz.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef: lines.join("\n"),
+      deps: !elDesc.isZst && elDesc.cTypeDef !== null ? [elDesc.key] : [],
+      enumTagCType: "uint8_t",
+      enumTagSize: 1,
+      enumPayloadOffset: payloadOffset,
+      enumHasNonZstPayload: true,
+    });
+  }
+  return null;
+}
+
+/**
+ * 布局器：用户结构体（struct）。
+ * 扩展插槽（注释占位）：FFI-3 引入 `@repr(C)` `union` / 位域 / `packed`/`pack(K)` / `align(N)`
+ * 及不透明 `extern struct` 时直接在此布局器与邻近辅助扩展，不侵入其他类型家族。
+ */
+function lowerStructLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeName" }>,
+  key: string,
+  declName: string,
+  tp: ReadonlySet<string>,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const args = lastTypeArgs(t);
+  activeValueStack.add(key);
+  try {
+    const detail = evalStructLayoutDetail(declName, args, env.ctx.query, tp);
+    if (detail === null) {
+      throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `结构体 \`${declName}\` 含未解析字段布局`, t.span);
+    }
+    const { fields, deps } = buildCFieldLayouts(detail.fields, env.registry, activeValueStack);
+    const isZst = detail.size === 0;
+    const cTypeName = makeCTypeName("st", key);
+    const cTypeDef = renderCStructDef(cTypeName, detail.align, fields);
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: isZst ? "zst" : "struct",
+      cTypeName,
+      logicalSize: detail.size,
+      cSize: isZst ? Math.max(1, detail.align) : detail.size,
+      align: detail.align,
+      isZst,
+      needsAlignAttr: detail.align >= 8,
+      isZeroByteCopy: isZst,
+      cTypeDef,
+      deps,
+      fields,
+      reprC: detail.reprC,
+    });
+  } finally {
+    activeValueStack.delete(key);
+  }
+}
+
+/** 布局器：用户枚举（enum） */
+function lowerEnumLayout(
+  env: LayoutFamilyEnv,
+  t: Extract<TypeExpr, { kind: "TypeName" }>,
+  key: string,
+  declName: string,
+  tp: ReadonlySet<string>,
+  activeValueStack: Set<string>,
+): CLayoutDesc {
+  const P = env.ptrBytes;
+  const args = lastTypeArgs(t);
+  activeValueStack.add(key);
+  try {
+    const detail = evalEnumLayoutDetail(declName, args, env.ctx.query, tp);
+    if (detail === null) {
+      throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `枚举 \`${declName}\` 含未解析载荷布局`, t.span);
+    }
+    const cTypeName = makeCTypeName("en", key);
+    const deps: string[] = [];
+    const variantDefs: string[] = [];
+    const variants: CEnumVariantLayout[] = [];
+    let hasNonZstPayload = false;
+
+    for (const v of detail.variants) {
+      const cVariantName = sanitizeCIdent(v.name);
+      const built = buildCFieldLayouts(v.fields, env.registry, activeValueStack);
+      for (const d of built.deps) {
+        if (!deps.includes(d)) deps.push(d);
+      }
+      const isZst = v.size === 0;
+      let cStructDef: string | null = null;
+      if (!isZst) {
+        hasNonZstPayload = true;
+        const vTypeName = `${cTypeName}_v_${cVariantName}`;
+        cStructDef = renderCStructDef(vTypeName, v.align, built.fields);
+        variantDefs.push(cStructDef);
+      }
+      variants.push({
+        name: v.name,
+        cVariantName,
+        tagValue: v.tagValue,
+        logicalSize: v.size,
+        align: v.align,
+        isZst,
+        fields: built.fields,
+        cStructDef,
+      });
+    }
+
+    let cTypeDef: string;
+    if (!hasNonZstPayload) {
+      const attr = detail.align > detail.tagAlign ? `_Alignas(${detail.align}) ` : "";
+      cTypeDef = detail.align > detail.tagAlign
+        ? `typedef struct { ${attr}${detail.tagCType} tag; } ${cTypeName};`
+        : `typedef ${detail.tagCType} ${cTypeName};`;
+    } else {
+      const unionMembers: string[] = [];
+      for (const v of variants) {
+        if (v.isZst) continue;
+        const vTypeName = `${cTypeName}_v_${v.cVariantName}`;
+        const attr = alignAttr(v.align);
+        unionMembers.push(`        ${attr}${vTypeName} ${v.cVariantName};`);
+      }
+      const unionAlignBoost = detail.maxPayloadAlign > detail.variants.reduce((acc, v) => (v.size > 0 ? Math.max(acc, v.align) : acc), 1);
+      const tagAttr = unionAlignBoost && detail.align > detail.tagAlign ? `_Alignas(${detail.align}) ` : "";
+      cTypeDef = [
+        ...variantDefs,
+        `typedef struct {`,
+        `    ${tagAttr}${detail.tagCType} tag;`,
+        `    union {`,
+        ...unionMembers,
+        `    } u;`,
+        `} ${cTypeName};`,
+      ].join("\n");
+    }
+
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "enum",
+      cTypeName,
+      logicalSize: detail.size,
+      cSize: detail.size,
+      align: detail.align,
+      isZst: false,
+      needsAlignAttr: detail.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef,
+      deps,
+      enumTagCType: detail.tagCType,
+      enumTagSize: detail.tagSize,
+      enumPayloadOffset: detail.payloadOffset,
+      enumHasNonZstPayload: hasNonZstPayload,
+      enumVariants: variants,
+    });
+  } finally {
+    activeValueStack.delete(key);
+  }
+}
+
 /**
  * 布局注册表（按单次编译上下文显式实例化，零模块级可变状态，符合 E37）。
  * 缓存同一类型键的 CLayoutDesc 并保留依赖拓扑顺序，供 C99 代码生成与 E49 _Static_assert 直接消费。
@@ -331,10 +1137,18 @@ export class LayoutRegistry {
   readonly ptrBytes: 4 | 8;
   private readonly cache = new Map<string, CLayoutDesc>();
   private readonly order: string[] = [];
+  private readonly env: LayoutFamilyEnv;
 
   constructor(ctx: LayoutLoweringContext) {
     this.ctx = ctx;
     this.ptrBytes = ctx.query.targetPtrBytes ?? 8;
+    this.env = {
+      registry: this,
+      ctx: this.ctx,
+      ptrBytes: this.ptrBytes,
+      resolve: (raw: TypeExpr): TypeExpr => this.resolve(raw),
+      register: (desc: CLayoutDesc): CLayoutDesc => this.register(desc),
+    };
   }
 
   /** 对外主入口：计算并缓存具体类型 T 的 C99 物理布局描述符 */
@@ -366,7 +1180,7 @@ export class LayoutRegistry {
     return this.cache.get(desc.key)!;
   }
 
-  /** 内部递归入口（携带直接值递归栈 activeValueStack 实现 FC-3 失败关闭） */
+  /** 内部递归主分派入口（携带直接值递归栈 activeValueStack 实现 FC-3 失败关闭） */
   lowerInternal(raw: TypeExpr, activeValueStack: Set<string>, inAggregate = false): CLayoutDesc {
     let t: TypeExpr;
     try {
@@ -400,728 +1214,33 @@ export class LayoutRegistry {
     if (cached !== undefined) return cached;
 
     switch (t.kind) {
-      case "TypeSlice": {
-        const elemLayout = evalLayout(t.elem, this.ctx.query, tp, new Set(), true);
-        if (elemLayout === null) {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "切片元素类型无确定物理布局", t.span);
-        }
-        const sz = evalLayout(t, this.ctx.query, tp)!;
-        const cTypeName = "jn_slice_t";
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "slice",
-          cTypeName,
-          logicalSize: sz.size,
-          cSize: sz.size,
-          align: sz.align,
-          isZst: false,
-          needsAlignAttr: sz.align >= 8,
-          isZeroByteCopy: false,
-          cTypeDef: `typedef struct { void* data; uintptr_t meta; } ${cTypeName};`,
-          deps: [],
-        });
-      }
-
-      case "TypeFn": {
-        const sz = evalLayout(t, this.ctx.query, tp)!;
-        const cTypeName = "jn_fn_stack_t";
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "fn_stack",
-          cTypeName,
-          logicalSize: sz.size,
-          cSize: sz.size,
-          align: sz.align,
-          isZst: false,
-          needsAlignAttr: sz.align >= 8,
-          isZeroByteCopy: false,
-          cTypeDef: `typedef struct { void* env; void* call; } ${cTypeName};`,
-          deps: [],
-        });
-      }
-
-      case "TypeRef": {
-        const inner = this.resolve(t.inner);
-        const sz = evalLayout(t, this.ctx.query, tp);
-        if (sz === null) {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `引用类型 \`${t.ctor}\` 内部类型无确定物理布局`, t.span);
-        }
-        if (t.ctor === "heap" && inner.kind === "TypeFn") {
-          const cTypeName = "jn_fn_heap_t";
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "fn_heap",
-            cTypeName,
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: `typedef struct { void* env; void* call; void (*drop_fn)(void*); } ${cTypeName};`,
-            deps: [],
-          });
-        }
-        if (t.ctor === "gc" && !t.params.includes("weak") && inner.kind === "TypeFn") {
-          const cTypeName = "jn_fn_gc_t";
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "fn_gc",
-            cTypeName,
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: `typedef struct { void* gc_env; void* call; } ${cTypeName};`,
-            deps: [],
-          });
-        }
-        if (inner.kind === "TypeDyn") {
-          if (t.ctor === "arena") {
-            return this.register({
-              key,
-              ptrBytes: P,
-              kind: "arena_slice",
-              cTypeName: "jn_arena_slice_ref_t",
-              logicalSize: sz.size,
-              cSize: sz.size,
-              align: sz.align,
-              isZst: false,
-              needsAlignAttr: sz.align >= 8,
-              isZeroByteCopy: false,
-              cTypeDef: null,
-              deps: [],
-            });
-          }
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "dyn",
-            cTypeName: "jn_dyn_t",
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (t.ctor === "arena") {
-          const isSlice =
-            (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") ||
-            (inner.kind === "TypeSlice" && !inner.mutable);
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: isSlice ? "arena_slice" : "arena_ref",
-            cTypeName: isSlice ? "jn_arena_slice_ref_t" : "jn_arena_ref_t",
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (t.ctor === "gc" && t.params.includes("weak")) {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "gc_weak",
-            cTypeName: "jn_gc_weak_ref_t",
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: false,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (t.ctor === "handle") {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "handle",
-            cTypeName: "jn_handle_t",
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: false,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (t.ctor === "borrow") {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "borrow_guard",
-            cTypeName: "jn_borrow_guard_t",
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "ptr",
-          cTypeName: "void*",
-          logicalSize: sz.size,
-          cSize: sz.size,
-          align: sz.align,
-          isZst: false,
-          needsAlignAttr: sz.align >= 8,
-          isZeroByteCopy: false,
-          cTypeDef: null,
-          deps: [],
-        });
-      }
-
-      case "TypeArray": {
-        const n = evalArrayLen(t, this.ctx.query, tp);
-        if (n === null || n < 0) {
-          throw new LowerUnsupportedError("LAYOUT_INVALID_ARRAY_LEN", `定长数组长度无法求值或非法：\`${t.len}\``, t.span);
-        }
-        const elemDesc = this.lowerInternal(t.elem, activeValueStack, true);
-        const sz = evalLayout(t, this.ctx.query, tp);
-        if (sz === null) {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "定长数组元素类型无确定物理布局", t.span);
-        }
-        const isZst = sz.size === 0;
-        const cTypeName = makeCTypeName("arr", key);
-        if (isZst) {
-          const attr = sz.align > 1 ? `_Alignas(${sz.align}) ` : "";
-          const cSize = Math.max(1, sz.align);
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "zst",
-            cTypeName,
-            logicalSize: 0,
-            cSize,
-            align: sz.align,
-            isZst: true,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: true,
-            cTypeDef: `typedef struct { ${attr}uint8_t _zst; } ${cTypeName};`,
-            deps: [],
-            arrayLen: n,
-            elemTypeName: elemDesc.cTypeName,
-            elemLogicalSize: elemDesc.logicalSize,
-            elemAlign: elemDesc.align,
-          });
-        }
-        const deps = elemDesc.cTypeDef !== null ? [elemDesc.key] : [];
-        const attr = alignAttr(elemDesc.align);
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "array",
-          cTypeName,
-          logicalSize: sz.size,
-          cSize: sz.size,
-          align: sz.align,
-          isZst: false,
-          needsAlignAttr: sz.align >= 8,
-          isZeroByteCopy: false,
-          cTypeDef: `typedef struct { ${attr}${elemDesc.cTypeName} items[${n}]; } ${cTypeName};`,
-          deps,
-          arrayLen: n,
-          elemTypeName: elemDesc.cTypeName,
-          elemLogicalSize: elemDesc.logicalSize,
-          elemAlign: elemDesc.align,
-        });
-      }
-
-      case "TypeTuple": {
-        const detail = evalTupleLayoutDetail(t.items, this.ctx.query, tp);
-        if (detail === null) {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "元组分量含无确定布局类型", t.span);
-        }
-        const { fields, deps } = buildCFieldLayouts(detail.fields, this, activeValueStack);
-        const isZst = detail.size === 0;
-        const cTypeName = makeCTypeName("tup", key);
-        const cTypeDef = renderCStructDef(cTypeName, detail.align, fields);
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: isZst ? "zst" : "tuple",
-          cTypeName,
-          logicalSize: detail.size,
-          cSize: isZst ? Math.max(1, detail.align) : detail.size,
-          align: detail.align,
-          isZst,
-          needsAlignAttr: detail.align >= 8,
-          isZeroByteCopy: isZst,
-          cTypeDef,
-          deps,
-          fields,
-          reprC: false,
-        });
-      }
-
-      case "TypeNullable": {
-        const innerResolved = this.resolve(t.inner);
-        const innerDesc = this.lowerInternal(innerResolved, activeValueStack);
-        const detail = evalNullableLayoutDetail(innerResolved, { size: innerDesc.logicalSize, align: innerDesc.align }, this.ctx.query);
-        if (detail.niche !== null) {
-          // 空位优化：与内层类型零膨胀同宽；其中 bool? 哨兵值为 2，C11 _Bool 仅允许 0/1，
-          // 故改用 1 字节等价无符号整型 uint8_t（0=false, 1=true, 2=null）承载以消除 clang -O2 / UBSan UB
-          const carrierCType = detail.niche === "bool_2" ? "uint8_t" : innerDesc.cTypeName;
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "nullable_niche",
-            cTypeName: carrierCType,
-            logicalSize: detail.size,
-            cSize: innerDesc.cSize,
-            align: detail.align,
-            isZst: false,
-            needsAlignAttr: detail.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: innerDesc.cTypeDef !== null ? [innerDesc.key] : [],
-            niche: detail.niche,
-            nicheSentinel: detail.nicheSentinel,
-            nullableInnerCType: innerDesc.cTypeName,
-            nullableInnerAlign: innerDesc.align,
-            nullableInnerIsZst: innerDesc.isZst,
-          });
-        }
-        // 带外标签：{ uint8_t has_val; [T val;] }
-        const cTypeName = makeCTypeName("opt", key);
-        const deps = !innerDesc.isZst && innerDesc.cTypeDef !== null ? [innerDesc.key] : [];
-        let cTypeDef: string;
-        if (innerDesc.isZst) {
-          const attr = detail.align > 1 ? `_Alignas(${detail.align}) ` : "";
-          cTypeDef = `typedef struct { ${attr}uint8_t has_val; } ${cTypeName};`;
-        } else {
-          const attr = alignAttr(innerDesc.align);
-          cTypeDef = `typedef struct { uint8_t has_val; ${attr}${innerDesc.cTypeName} val; } ${cTypeName};`;
-        }
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "nullable_tagged",
-          cTypeName,
-          logicalSize: detail.size,
-          cSize: detail.size,
-          align: detail.align,
-          isZst: false,
-          needsAlignAttr: detail.align >= 8,
-          isZeroByteCopy: false,
-          cTypeDef,
-          deps,
-          niche: null,
-          nullableValOffset: detail.valOffset,
-          nullableInnerCType: innerDesc.cTypeName,
-          nullableInnerAlign: innerDesc.align,
-          nullableInnerIsZst: innerDesc.isZst,
-        });
-      }
-
-      case "TypeResult": {
-        const okResolved = this.resolve(t.ok);
-        const isVoidOk = okResolved.kind === "TypeName" && okResolved.path.length === 1 && okResolved.path[0] === "void";
-        const okDesc = isVoidOk ? null : this.lowerInternal(okResolved, activeValueStack, true);
-        const okSizeAlign = okDesc === null ? { size: 0, align: 1 } : { size: okDesc.logicalSize, align: okDesc.align };
-        const detail = evalResultLayoutDetail(okSizeAlign);
-        const isVoidOrZst = okDesc === null || okDesc.isZst;
-        if (isVoidOrZst && detail.align === 8) {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "result",
-            cTypeName: "jn_error_t",
-            logicalSize: detail.size,
-            cSize: detail.size,
-            align: detail.align,
-            isZst: false,
-            needsAlignAttr: true,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-            resultPayloadOffset: detail.payloadOffset,
-            resultOkIsVoidOrZst: true,
-          });
-        }
-        const cTypeName = makeCTypeName("res", key);
-        const deps = okDesc !== null && !okDesc.isZst && okDesc.cTypeDef !== null ? [okDesc.key] : [];
-        const cTypeDef = isVoidOrZst
-          ? `typedef struct { _Alignas(${detail.align}) uint64_t code; _Alignas(8) int64_t err_payload; } ${cTypeName};`
-          : [
-              `typedef struct {`,
-              `    _Alignas(8) uint64_t code;`,
-              `    union {`,
-              `        ${alignAttr(okDesc!.align)}${okDesc!.cTypeName} ok;`,
-              `        _Alignas(8) int64_t err_payload;`,
-              `    } u;`,
-              `} ${cTypeName};`,
-            ].join("\n");
-        return this.register({
-          key,
-          ptrBytes: P,
-          kind: "result",
-          cTypeName,
-          logicalSize: detail.size,
-          cSize: detail.size,
-          align: detail.align,
-          isZst: false,
-          needsAlignAttr: true,
-          isZeroByteCopy: false,
-          cTypeDef,
-          deps,
-          resultPayloadOffset: detail.payloadOffset,
-          resultOkIsVoidOrZst: isVoidOrZst,
-          resultOkCType: okDesc?.cTypeName,
-          resultOkAlign: okDesc?.align,
-        });
-      }
-
+      case "TypeSlice":
+      case "TypeFn":
+        return lowerSliceOrFnLayout(this.env, t, key, tp);
+      case "TypeRef":
+        return lowerRefCtorLayout(this.env, t, key, tp);
+      case "TypeArray":
+        return lowerArrayLayout(this.env, t, key, tp, activeValueStack);
+      case "TypeTuple":
+        return lowerTupleLayout(this.env, t, key, tp, activeValueStack);
+      case "TypeNullable":
+        return lowerNullableLayout(this.env, t, key, activeValueStack);
+      case "TypeResult":
+        return lowerResultLayout(this.env, t, key, activeValueStack);
       case "TypeName": {
         const declName = nomName(t);
-        if (declName === "void" || declName === "never") {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 无物理布局`, t.span);
-        }
-        if (tp.has(declName)) {
-          throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `未单态化类型形参 \`${declName}\` 无具体物理布局`, t.span);
-        }
-        if (declName === "isize" || declName === "usize") {
-          const cTypeName = declName === "isize" ? (P === 4 ? "int32_t" : "int64_t") : (P === 4 ? "uint32_t" : "uint64_t");
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "scalar",
-            cTypeName,
-            logicalSize: P,
-            cSize: P,
-            align: P,
-            isZst: false,
-            needsAlignAttr: P >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        const scalarC = SCALAR_C_TYPES[declName];
-        if (scalarC !== undefined) {
-          const sz = evalLayout(t, this.ctx.query, tp)!;
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "scalar",
-            cTypeName: scalarC,
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (declName === "ptr") {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "ptr",
-            cTypeName: "void*",
-            logicalSize: P,
-            cSize: P,
-            align: P,
-            isZst: false,
-            needsAlignAttr: P >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (BUILTIN_ERROR_NAMES.has(declName) || this.ctx.query.errors.has(declName)) {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "error",
-            cTypeName: "jn_error_t",
-            logicalSize: 16,
-            cSize: 16,
-            align: 8,
-            isZst: false,
-            needsAlignAttr: true,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (declName === "String" || declName === "str" || declName === "literal") {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "str",
-            cTypeName: "jn_str_t",
-            logicalSize: 2 * P,
-            cSize: 2 * P,
-            align: P,
-            isZst: false,
-            needsAlignAttr: P >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (declName === "BumpArena") {
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "bump_arena",
-            cTypeName: "jn_bump_arena_t",
-            logicalSize: 8 + P,
-            cSize: 8 + P,
-            align: P,
-            isZst: false,
-            needsAlignAttr: P >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: null,
-            deps: [],
-          });
-        }
-        if (declName === "Vec" || declName === "SlotBuf") {
-          // 校验类型实参可布局
-          for (const a of lastTypeArgs(t)) {
-            if (evalLayout(a, this.ctx.query, tp) === null) {
-              throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 元素类型无确定物理布局`, t.span);
-            }
-          }
-          const cTypeName = declName === "Vec" ? "jn_vec_t" : "jn_slotbuf_t";
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "vec",
-            cTypeName,
-            logicalSize: 3 * P,
-            cSize: 3 * P,
-            align: P,
-            isZst: false,
-            needsAlignAttr: P >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: `typedef struct { void* data; intptr_t len; intptr_t cap; } ${cTypeName};`,
-            deps: [],
-          });
-        }
-        if (declName === "Range" || declName === "RangeInclusive") {
-          const arg0 = lastTypeArgs(t)[0];
-          const elDesc = arg0 !== undefined
-            ? this.lowerInternal(arg0, activeValueStack)
-            : this.lowerInternal({ kind: "TypeName", path: ["isize"], segArgs: [[]], span: t.span }, activeValueStack);
-          const sz = evalLayout(t, this.ctx.query, tp);
-          if (sz === null) throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`${declName}\` 布局失败`, t.span);
-          const cTypeName = makeCTypeName("range", key);
-          const attr = alignAttr(elDesc.align);
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "struct",
-            cTypeName,
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: `typedef struct { ${attr}${elDesc.cTypeName} start; ${attr}${elDesc.cTypeName} end; } ${cTypeName};`,
-            deps: elDesc.cTypeDef !== null ? [elDesc.key] : [],
-          });
-        }
-        if (declName === "SlotPut") {
-          const arg0 = lastTypeArgs(t)[0];
-          const elDesc = arg0 !== undefined
-            ? this.lowerInternal(arg0, activeValueStack)
-            : this.lowerInternal({ kind: "TypeName", path: ["isize"], segArgs: [[]], span: t.span }, activeValueStack);
-          const sz = evalLayout(t, this.ctx.query, tp);
-          if (sz === null) throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", "SlotPut 布局失败", t.span);
-          const cTypeName = makeCTypeName("slotput", key);
-          const payloadAlign = Math.max(P, elDesc.align);
-          const payloadOffset = alignUp(1, payloadAlign);
-          const lines = [
-            `typedef struct {`,
-            `    uint8_t tag;`,
-            `    union {`,
-            `        ${alignAttr(P)}intptr_t placed;`,
-            ...(elDesc.isZst ? [] : [`        ${alignAttr(elDesc.align)}${elDesc.cTypeName} full;`]),
-            `    } u;`,
-            `} ${cTypeName};`,
-          ];
-          return this.register({
-            key,
-            ptrBytes: P,
-            kind: "enum",
-            cTypeName,
-            logicalSize: sz.size,
-            cSize: sz.size,
-            align: sz.align,
-            isZst: false,
-            needsAlignAttr: sz.align >= 8,
-            isZeroByteCopy: false,
-            cTypeDef: lines.join("\n"),
-            deps: !elDesc.isZst && elDesc.cTypeDef !== null ? [elDesc.key] : [],
-            enumTagCType: "uint8_t",
-            enumTagSize: 1,
-            enumPayloadOffset: payloadOffset,
-            enumHasNonZstPayload: true,
-          });
-        }
-
+        const builtinDesc = lowerBuiltinNominalLayout(this.env, t, key, declName, tp, activeValueStack);
+        if (builtinDesc !== null) return builtinDesc;
         // FC-3：直接值递归检测（在进入用户 struct/enum 值成员展开前检查）
         if (activeValueStack.has(key)) {
           throw new LowerUnsupportedError("LAYOUT_CYCLIC_VALUE", `检测到非法直接值递归类型环：\`${declName}\``, t.span);
         }
-
-        const st = this.ctx.query.structs.get(declName);
-        if (st !== undefined) {
-          const args = lastTypeArgs(t);
-          activeValueStack.add(key);
-          try {
-            const detail = evalStructLayoutDetail(declName, args, this.ctx.query, tp);
-            if (detail === null) {
-              throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `结构体 \`${declName}\` 含未解析字段布局`, t.span);
-            }
-            const { fields, deps } = buildCFieldLayouts(detail.fields, this, activeValueStack);
-            const isZst = detail.size === 0;
-            const cTypeName = makeCTypeName("st", key);
-            const cTypeDef = renderCStructDef(cTypeName, detail.align, fields);
-            return this.register({
-              key,
-              ptrBytes: P,
-              kind: isZst ? "zst" : "struct",
-              cTypeName,
-              logicalSize: detail.size,
-              cSize: isZst ? Math.max(1, detail.align) : detail.size,
-              align: detail.align,
-              isZst,
-              needsAlignAttr: detail.align >= 8,
-              isZeroByteCopy: isZst,
-              cTypeDef,
-              deps,
-              fields,
-              reprC: detail.reprC,
-            });
-          } finally {
-            activeValueStack.delete(key);
-          }
+        if (this.ctx.query.structs.has(declName)) {
+          return lowerStructLayout(this.env, t, key, declName, tp, activeValueStack);
         }
-
-        const en = this.ctx.query.enums.get(declName);
-        if (en !== undefined) {
-          const args = lastTypeArgs(t);
-          activeValueStack.add(key);
-          try {
-            const detail = evalEnumLayoutDetail(declName, args, this.ctx.query, tp);
-            if (detail === null) {
-              throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `枚举 \`${declName}\` 含未解析载荷布局`, t.span);
-            }
-            const cTypeName = makeCTypeName("en", key);
-            const deps: string[] = [];
-            const variantDefs: string[] = [];
-            const variants: CEnumVariantLayout[] = [];
-            let hasNonZstPayload = false;
-
-            for (const v of detail.variants) {
-              const cVariantName = sanitizeCIdent(v.name);
-              const built = buildCFieldLayouts(v.fields, this, activeValueStack);
-              for (const d of built.deps) {
-                if (!deps.includes(d)) deps.push(d);
-              }
-              const isZst = v.size === 0;
-              let cStructDef: string | null = null;
-              if (!isZst) {
-                hasNonZstPayload = true;
-                const vTypeName = `${cTypeName}_v_${cVariantName}`;
-                cStructDef = renderCStructDef(vTypeName, v.align, built.fields);
-                variantDefs.push(cStructDef);
-              }
-              variants.push({
-                name: v.name,
-                cVariantName,
-                tagValue: v.tagValue,
-                logicalSize: v.size,
-                align: v.align,
-                isZst,
-                fields: built.fields,
-                cStructDef,
-              });
-            }
-
-            let cTypeDef: string;
-            if (!hasNonZstPayload) {
-              const attr = detail.align > detail.tagAlign ? `_Alignas(${detail.align}) ` : "";
-              cTypeDef = detail.align > detail.tagAlign
-                ? `typedef struct { ${attr}${detail.tagCType} tag; } ${cTypeName};`
-                : `typedef ${detail.tagCType} ${cTypeName};`;
-            } else {
-              const unionMembers: string[] = [];
-              for (const v of variants) {
-                if (v.isZst) continue;
-                const vTypeName = `${cTypeName}_v_${v.cVariantName}`;
-                const attr = alignAttr(v.align);
-                unionMembers.push(`        ${attr}${vTypeName} ${v.cVariantName};`);
-              }
-              const unionAlignBoost = detail.maxPayloadAlign > detail.variants.reduce((acc, v) => (v.size > 0 ? Math.max(acc, v.align) : acc), 1);
-              const tagAttr = unionAlignBoost && detail.align > detail.tagAlign ? `_Alignas(${detail.align}) ` : "";
-              cTypeDef = [
-                ...variantDefs,
-                `typedef struct {`,
-                `    ${tagAttr}${detail.tagCType} tag;`,
-                `    union {`,
-                ...unionMembers,
-                `    } u;`,
-                `} ${cTypeName};`,
-              ].join("\n");
-            }
-
-            return this.register({
-              key,
-              ptrBytes: P,
-              kind: "enum",
-              cTypeName,
-              logicalSize: detail.size,
-              cSize: detail.size,
-              align: detail.align,
-              isZst: false,
-              needsAlignAttr: detail.align >= 8,
-              isZeroByteCopy: false,
-              cTypeDef,
-              deps,
-              enumTagCType: detail.tagCType,
-              enumTagSize: detail.tagSize,
-              enumPayloadOffset: detail.payloadOffset,
-              enumHasNonZstPayload: hasNonZstPayload,
-              enumVariants: variants,
-            });
-          } finally {
-            activeValueStack.delete(key);
-          }
+        if (this.ctx.query.enums.has(declName)) {
+          return lowerEnumLayout(this.env, t, key, declName, tp, activeValueStack);
         }
-
         throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `无法解析类型 \`${declName}\` 的物理布局`, t.span);
       }
     }

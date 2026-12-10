@@ -1092,823 +1092,919 @@ export function inferIterElemType(ctx: GcGuardCtx, iterExpr: Expr): TypeExpr | n
   return null;
 }
 
-/** 全模块扫描全部隐式守卫点位，产出 guardSites 与 next/03 §8.6 #10 调试审计报告 */
-export function analyzeGcGuards(input: GuardAnalysisInput): {
-  readonly guardSites: GcGuardSiteIndex;
-  readonly guardAuditReport: GcGuardAuditReport;
-} {
-  const allSites: GcGuardSiteInfo[] = [];
-  const manualEqOrd = collectManualEqOrdTypes(input.files, input.traits, input.rawTypeAliases);
+type ScopeStack = Map<string, TypeExpr | null>[];
 
-  const byNode = new Map<object, GcGuardSiteInfo[]>();
-  const byFn = new Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, GcGuardSiteInfo[]>();
-  const byDefaultMethod = new Map<ImplDecl, Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, GcGuardSiteInfo[]>>();
-  const forGcIterByStmt = new Map<object, GcForIterPlan[]>();
-  const matchGcAnchorByExpr = new Map<object, GcMatchAnchorPlan[]>();
+type GuardOwnerFn = FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert;
 
-  const recordForIter = (stmt: object, plan: GcForIterPlan): void => {
-    const list = forGcIterByStmt.get(stmt) ?? [];
-    list.push(plan);
-    forGcIterByStmt.set(stmt, list);
+/** 文件内私有全模块守卫分析共享上下文 */
+interface GuardAnalysisCtx {
+  readonly input: GuardAnalysisInput;
+  readonly manualEqOrd: ManualEqOrdIndex;
+  readonly allSites: GcGuardSiteInfo[];
+  readonly byNode: Map<object, GcGuardSiteInfo[]>;
+  readonly byFn: Map<GuardOwnerFn, GcGuardSiteInfo[]>;
+  readonly byDefaultMethod: Map<ImplDecl, Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, GcGuardSiteInfo[]>>;
+  readonly forGcIterByStmt: Map<object, GcForIterPlan[]>;
+  readonly matchGcAnchorByExpr: Map<object, GcMatchAnchorPlan[]>;
+}
+
+/** 文件内私有单函数体守卫分析上下文 */
+interface GuardBodyCtx {
+  readonly analysis: GuardAnalysisCtx;
+  readonly ownerFn: GuardOwnerFn;
+  readonly fnName: string;
+  readonly scopes: ScopeStack;
+  readonly uncheckSeqs: Set<string>;
+  readonly curFnDecl: FnDecl | null;
+  readonly implTps: readonly TypeParam[];
+  readonly implSelf: TypeExpr | null;
+  readonly ownerImpl: ImplDecl | undefined;
+  readonly traitTps: readonly TypeParam[] | undefined;
+  readonly traitArgs: readonly TypeExpr[] | undefined;
+  readonly allTps: readonly TypeParam[];
+  readonly guardCtx: GcGuardCtx;
+}
+
+function createGuardAnalysisCtx(input: GuardAnalysisInput): GuardAnalysisCtx {
+  return {
+    input,
+    manualEqOrd: collectManualEqOrdTypes(input.files, input.traits, input.rawTypeAliases),
+    allSites: [],
+    byNode: new Map(),
+    byFn: new Map(),
+    byDefaultMethod: new Map(),
+    forGcIterByStmt: new Map(),
+    matchGcAnchorByExpr: new Map(),
   };
+}
 
-  const recordMatchAnchor = (expr: object, plan: GcMatchAnchorPlan): void => {
-    const list = matchGcAnchorByExpr.get(expr) ?? [];
-    list.push(plan);
-    matchGcAnchorByExpr.set(expr, list);
-  };
+function recordForIter(analysis: GuardAnalysisCtx, stmt: object, plan: GcForIterPlan): void {
+  const list = analysis.forGcIterByStmt.get(stmt) ?? [];
+  list.push(plan);
+  analysis.forGcIterByStmt.set(stmt, list);
+}
 
-  const recordSite = (info: GcGuardSiteInfo): void => {
-    allSites.push(info);
-    const nList = byNode.get(info.astNode) ?? [];
-    nList.push(info);
-    byNode.set(info.astNode, nList);
-    const fList = byFn.get(info.ownerFn) ?? [];
-    fList.push(info);
-    byFn.set(info.ownerFn, fList);
-    if (info.ownerImpl !== undefined && (info.ownerFn.kind === "FnDecl" || info.ownerFn.kind === "ClosureExpr")) {
-      let im = byDefaultMethod.get(info.ownerImpl);
-      if (im === undefined) {
-        im = new Map();
-        byDefaultMethod.set(info.ownerImpl, im);
-      }
-      const dList = im.get(info.ownerFn) ?? [];
-      dList.push(info);
-      im.set(info.ownerFn, dList);
+function recordMatchAnchor(analysis: GuardAnalysisCtx, expr: object, plan: GcMatchAnchorPlan): void {
+  const list = analysis.matchGcAnchorByExpr.get(expr) ?? [];
+  list.push(plan);
+  analysis.matchGcAnchorByExpr.set(expr, list);
+}
+
+function recordGuardSite(analysis: GuardAnalysisCtx, info: GcGuardSiteInfo): void {
+  analysis.allSites.push(info);
+  const nList = analysis.byNode.get(info.astNode) ?? [];
+  nList.push(info);
+  analysis.byNode.set(info.astNode, nList);
+  const fList = analysis.byFn.get(info.ownerFn) ?? [];
+  fList.push(info);
+  analysis.byFn.set(info.ownerFn, fList);
+  if (info.ownerImpl !== undefined && (info.ownerFn.kind === "FnDecl" || info.ownerFn.kind === "ClosureExpr")) {
+    let im = analysis.byDefaultMethod.get(info.ownerImpl);
+    if (im === undefined) {
+      im = new Map();
+      analysis.byDefaultMethod.set(info.ownerImpl, im);
     }
-  };
+    const dList = im.get(info.ownerFn) ?? [];
+    dList.push(info);
+    im.set(info.ownerFn, dList);
+  }
+}
 
-  type ScopeStack = Map<string, TypeExpr | null>[];
-
-  const makeCtx = (
-    scopes: ScopeStack,
-    uncheckSeqs: ReadonlySet<string>,
-    curFnDecl: FnDecl | null,
-    implTps: readonly TypeParam[],
-    implSelf: TypeExpr | null,
-    traitTps?: readonly TypeParam[],
-    traitArgs?: readonly TypeExpr[],
-  ): GcGuardCtx => {
-    const fnTps = [...(curFnDecl?.typeParams ?? []), ...implTps].filter((tp) => !tp.isConst);
-    const fnTypeParamNames = new Set(fnTps.map((tp) => tp.name));
-    const fnTypeSetParamNames = new Set<string>();
-    for (const tp of fnTps) {
-      const exp = expandTypeParamConstraints(tp, input.boundAliasCtx);
-      if (exp.rawUnionTypes !== null && exp.rawUnionTypes.length > 0) {
-        fnTypeSetParamNames.add(tp.name);
-      }
+function makeGuardCtx(
+  input: GuardAnalysisInput,
+  scopes: ScopeStack,
+  uncheckSeqs: ReadonlySet<string>,
+  curFnDecl: FnDecl | null,
+  implTps: readonly TypeParam[],
+  implSelf: TypeExpr | null,
+  traitTps?: readonly TypeParam[],
+  traitArgs?: readonly TypeExpr[],
+): GcGuardCtx {
+  const fnTps = [...(curFnDecl?.typeParams ?? []), ...implTps].filter((tp) => !tp.isConst);
+  const fnTypeParamNames = new Set(fnTps.map((tp) => tp.name));
+  const fnTypeSetParamNames = new Set<string>();
+  for (const tp of fnTps) {
+    const exp = expandTypeParamConstraints(tp, input.boundAliasCtx);
+    if (exp.rawUnionTypes !== null && exp.rawUnionTypes.length > 0) {
+      fnTypeSetParamNames.add(tp.name);
     }
-    return {
-      structs: input.structs,
-      enums: input.enums,
-      rawTypeAliases: input.rawTypeAliases,
-      simpleTypeAliases: input.simpleTypeAliases,
-      traits: input.traits,
-      methods: input.methods,
-      boundAliasCtx: input.boundAliasCtx,
-      userTraitSupertraits: input.userTraitSupertraits,
-      constKeys: input.constKeys,
-      implConstKeys: input.implConstKeys,
-      implConstNames: input.implConstNames,
-      variants: input.variants,
-      curFnDecl,
-      implTps,
-      implSelf,
-      ...(traitTps !== undefined && traitTps.length > 0 ? { traitTps, traitArgs } : {}),
-      fnTypeParamNames,
-      fnTypeSetParamNames,
-      uncheckSeqs,
-      lookupLocalType: (name: string): TypeExpr | null => {
-        for (let i = scopes.length - 1; i >= 0; i--) {
-          if (scopes[i]!.has(name)) return scopes[i]!.get(name) ?? null;
-        }
-        return null;
-      },
-      hasLocal: (name: string): boolean => {
-        for (let i = scopes.length - 1; i >= 0; i--) {
-          if (scopes[i]!.has(name)) return true;
-        }
-        return false;
-      },
-    };
-  };
-
-  const isPossiblyUnique = (ty: TypeExpr | null, tps: readonly TypeParam[]): boolean => {
-    if (ty === null) return false;
-    const ix = tps.length > 0 ? withTypeParams(input.predIndex, tps) : input.predIndex;
-    const ans = uniqueMoveType(ix, ty);
-    return ans === "yes" || ans === "deferred";
-  };
-
-  const emitGuard = (
-    ownerFn: FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert,
-    fnName: string,
-    astNode: object,
-    kind: GcGuardSiteKind,
-    pathText: string,
-    targetGcTy: TypeExpr | null,
-    capabilities: readonly GcGuardCapability[],
-    span: SourceSpan,
-    extra?: {
-      readonly peeled?: PeeledGcEdge;
-      readonly lvaluePeeled?: PeeledLValueGcEdge;
-      readonly selfMode?: "Read" | "Reserve" | "Dynamic";
-      readonly narrowNegated?: boolean;
-      readonly ownerImpl?: ImplDecl;
+  }
+  return {
+    structs: input.structs,
+    enums: input.enums,
+    rawTypeAliases: input.rawTypeAliases,
+    simpleTypeAliases: input.simpleTypeAliases,
+    traits: input.traits,
+    methods: input.methods,
+    boundAliasCtx: input.boundAliasCtx,
+    userTraitSupertraits: input.userTraitSupertraits,
+    constKeys: input.constKeys,
+    implConstKeys: input.implConstKeys,
+    implConstNames: input.implConstNames,
+    variants: input.variants,
+    curFnDecl,
+    implTps,
+    implSelf,
+    ...(traitTps !== undefined && traitTps.length > 0 ? { traitTps, traitArgs } : {}),
+    fnTypeParamNames,
+    fnTypeSetParamNames,
+    uncheckSeqs,
+    lookupLocalType: (name: string): TypeExpr | null => {
+      for (let i = scopes.length - 1; i >= 0; i--) {
+        if (scopes[i]!.has(name)) return scopes[i]!.get(name) ?? null;
+      }
+      return null;
     },
-  ): void => {
-    const entry: GcGuardAuditEntry = {
-      fnName,
-      site: formatSite(span),
-      kind,
-      pathText,
-      targetGcType: targetGcTy !== null ? printType(targetGcTy) : "gc ?",
-      capabilities,
-      elided: false,
-      elideReason: kind === "write_checkpoint" ? "e1_never_elided" : "v0.2_no_elision",
-    };
-    recordSite({
-      ownerFn,
-      ...(extra?.ownerImpl !== undefined ? { ownerImpl: extra.ownerImpl } : {}),
-      astNode,
-      kind,
-      capabilities,
-      peeled: extra?.peeled,
-      lvaluePeeled: extra?.lvaluePeeled,
-      selfMode: extra?.selfMode,
-      ...(extra?.narrowNegated !== undefined ? { narrowNegated: extra.narrowNegated } : {}),
-      span,
-      entry,
-    });
-  };
-
-  const analyzeBody = (
-    ownerFn: FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert,
-    fnName: string,
-    scopes: ScopeStack,
-    uncheckSeqs: Set<string>,
-    curFnDecl: FnDecl | null,
-    implTps: readonly TypeParam[],
-    implSelf: TypeExpr | null,
-    body: Block | Expr,
-    ownerImpl?: ImplDecl,
-    traitTps?: readonly TypeParam[],
-    traitArgs?: readonly TypeExpr[],
-  ): void => {
-    const allTps = [...(curFnDecl?.typeParams ?? []), ...implTps];
-    const ctx = makeCtx(scopes, uncheckSeqs, curFnDecl, implTps, implSelf, traitTps, traitArgs);
-    const emitBodyGuard = (
-      astNode: object,
-      kind: GcGuardSiteKind,
-      pathText: string,
-      targetGcTy: TypeExpr | null,
-      capabilities: readonly GcGuardCapability[],
-      span: SourceSpan,
-      extra?: { readonly peeled?: PeeledGcEdge; readonly lvaluePeeled?: PeeledLValueGcEdge; readonly selfMode?: "Read" | "Reserve" | "Dynamic"; readonly narrowNegated?: boolean },
-    ): void => {
-      emitGuard(ownerFn, fnName, astNode, kind, pathText, targetGcTy, capabilities, span, {
-        ...extra,
-        ...(ownerImpl !== undefined ? { ownerImpl } : {}),
-      });
-    };
-
-    /**
-     * 检查可空窄化条件（U3 对齐 gen.ts 运行期 site）：
-     * - allowNegated：仅 IfExpr 有 elseBranch 时允许 negated（`== null` 在 else 块登记守卫）
-     * - outerStmtSpan：WhileStmt / GuardStmt 非 `&&` 顶层条件沿用语句 span；`&&` 合取链内各合取项沿用自身 span
-     */
-    const checkNarrowCond = (cond: Expr, allowNegated: boolean, outerStmtSpan?: SourceSpan): void => {
-      if (cond.kind === "BinaryExpr" && cond.op === "&&") {
-        checkNarrowCond(cond.left, allowNegated);
-        checkNarrowCond(cond.right, allowNegated);
-        return;
+    hasLocal: (name: string): boolean => {
+      for (let i = scopes.length - 1; i >= 0; i--) {
+        if (scopes[i]!.has(name)) return true;
       }
-      const narrow = extractGcNarrowTarget(ctx, cond);
-      if (narrow !== null && (!narrow.negated || allowNegated)) {
+      return false;
+    },
+  };
+}
+
+function isPossiblyUnique(input: GuardAnalysisInput, ty: TypeExpr | null, tps: readonly TypeParam[]): boolean {
+  if (ty === null) return false;
+  const ix = tps.length > 0 ? withTypeParams(input.predIndex, tps) : input.predIndex;
+  const ans = uniqueMoveType(ix, ty);
+  return ans === "yes" || ans === "deferred";
+}
+
+function emitGuardSite(
+  analysis: GuardAnalysisCtx,
+  ownerFn: GuardOwnerFn,
+  fnName: string,
+  astNode: object,
+  kind: GcGuardSiteKind,
+  pathText: string,
+  targetGcTy: TypeExpr | null,
+  capabilities: readonly GcGuardCapability[],
+  span: SourceSpan,
+  extra?: {
+    readonly peeled?: PeeledGcEdge;
+    readonly lvaluePeeled?: PeeledLValueGcEdge;
+    readonly selfMode?: "Read" | "Reserve" | "Dynamic";
+    readonly narrowNegated?: boolean;
+    readonly ownerImpl?: ImplDecl;
+  },
+): void {
+  const entry: GcGuardAuditEntry = {
+    fnName,
+    site: formatSite(span),
+    kind,
+    pathText,
+    targetGcType: targetGcTy !== null ? printType(targetGcTy) : "gc ?",
+    capabilities,
+    elided: false,
+    elideReason: kind === "write_checkpoint" ? "e1_never_elided" : "v0.2_no_elision",
+  };
+  recordGuardSite(analysis, {
+    ownerFn,
+    ...(extra?.ownerImpl !== undefined ? { ownerImpl: extra.ownerImpl } : {}),
+    astNode,
+    kind,
+    capabilities,
+    peeled: extra?.peeled,
+    lvaluePeeled: extra?.lvaluePeeled,
+    selfMode: extra?.selfMode,
+    ...(extra?.narrowNegated !== undefined ? { narrowNegated: extra.narrowNegated } : {}),
+    span,
+    entry,
+  });
+}
+
+function emitBodyGuard(
+  b: GuardBodyCtx,
+  astNode: object,
+  kind: GcGuardSiteKind,
+  pathText: string,
+  targetGcTy: TypeExpr | null,
+  capabilities: readonly GcGuardCapability[],
+  span: SourceSpan,
+  extra?: {
+    readonly peeled?: PeeledGcEdge;
+    readonly lvaluePeeled?: PeeledLValueGcEdge;
+    readonly selfMode?: "Read" | "Reserve" | "Dynamic";
+    readonly narrowNegated?: boolean;
+  },
+): void {
+  emitGuardSite(b.analysis, b.ownerFn, b.fnName, astNode, kind, pathText, targetGcTy, capabilities, span, {
+    ...extra,
+    ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}),
+  });
+}
+
+/**
+ * 检查可空窄化条件（U3 对齐 gen.ts 运行期 site）：
+ * - allowNegated：仅 IfExpr 有 elseBranch 时允许 negated（`== null` 在 else 块登记守卫）
+ * - outerStmtSpan：WhileStmt / GuardStmt 非 `&&` 顶层条件沿用语句 span；`&&` 合取链内各合取项沿用自身 span
+ */
+function checkNarrowCond(b: GuardBodyCtx, cond: Expr, allowNegated: boolean, outerStmtSpan?: SourceSpan): void {
+  if (cond.kind === "BinaryExpr" && cond.op === "&&") {
+    checkNarrowCond(b, cond.left, allowNegated);
+    checkNarrowCond(b, cond.right, allowNegated);
+    return;
+  }
+  const narrow = extractGcNarrowTarget(b.guardCtx, cond);
+  if (narrow !== null && (!narrow.negated || allowNegated)) {
+    emitBodyGuard(
+      b,
+      cond,
+      "nullable_narrow",
+      printExpr(narrow.expr, 0, ""),
+      narrow.peeled.gcTy,
+      ["KA", "KB_Read"],
+      outerStmtSpan ?? cond.span,
+      { peeled: narrow.peeled, narrowNegated: narrow.negated },
+    );
+  }
+}
+
+function checkPatBorrow(
+  b: GuardBodyCtx,
+  siteNode: object,
+  target: Expr,
+  pat: Pattern,
+  mode: "all" | "borrowAll",
+  span: SourceSpan,
+): { readonly name: string; readonly own: boolean; readonly ty: TypeExpr | null; readonly node: Pattern }[] {
+  const targetTy = resolveExprGcTyInCtx(b.guardCtx, target);
+  const binds = extractPatternBindings(b.guardCtx, pat, targetTy);
+  const peeled = peelLastGcEdge(b.guardCtx, target);
+  if (peeled !== null && !peeled.nullable) {
+    recordMatchAnchor(b.analysis, target, { ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}), peeled });
+    const hasBorrowedUnique = binds.some((bind) => (mode === "borrowAll" || !bind.own) && isPossiblyUnique(b.analysis.input, bind.ty, b.allTps));
+    if (hasBorrowedUnique) {
+      emitBodyGuard(
+        b,
+        siteNode,
+        "match_pat_borrow",
+        printExpr(target, 0, ""),
+        peeled.gcTy,
+        ["KA", "KB_Read"],
+        span,
+        { peeled },
+      );
+    }
+  }
+  return binds;
+}
+
+function isFieldFnValueCall(ctx: GcGuardCtx, fe: Extract<Expr, { kind: "FieldExpr" }>): boolean {
+  const tt = resolveExprGcTyInCtx(ctx, fe.target);
+  if (tt === null) return false;
+  const ft = memberTyInCtx(ctx, tt, fe.name);
+  if (ft === null) return false;
+  let r = resolveTypeInCtx(ctx, ft);
+  if (r !== null && r.kind === "TypeNullable") r = resolveTypeInCtx(ctx, r.inner);
+  if (r !== null && r.kind === "TypeRef") r = resolveTypeInCtx(ctx, r.inner);
+  return r !== null && r.kind === "TypeFn";
+}
+
+/** 阶段 1a：CallExpr 共享路径方法接收者与调用实参守卫识别 */
+function walkCallExprGuards(b: GuardBodyCtx, e: Extract<Expr, { kind: "CallExpr" }>): void {
+  const ctx = b.guardCtx;
+  let handledAsMethod = false;
+  if (e.callee.kind === "FieldExpr" && !isStaticPathInCtx(ctx, e.callee) && !isFieldFnValueCall(ctx, e.callee)) {
+    const c = e.callee;
+    const tgtTy = resolveExprGcTyInCtx(ctx, c.target);
+    // Case A: T?.take()（D372：可空位置上的 Nullable.take 无条件置 handledAsMethod，绝不滑入 Case B 按直接强 gc 解引用）
+    if (c.name === "take" && tgtTy !== null && tgtTy.kind === "TypeNullable") {
+      handledAsMethod = true;
+      const peeled = peelLastGcEdge(ctx, c.target);
+      if (peeled !== null && !peeled.nullable) {
         emitBodyGuard(
-          cond,
-          "nullable_narrow",
-          printExpr(narrow.expr, 0, ""),
-          narrow.peeled.gcTy,
-          ["KA", "KB_Read"],
-          outerStmtSpan ?? cond.span,
-          { peeled: narrow.peeled, narrowNegated: narrow.negated },
+          b,
+          e,
+          "method_recv",
+          printExpr(c.target, 0, ""),
+          peeled.gcTy,
+          ["KA", "KB_Reserve", "KB_Write"],
+          e.span,
+          { peeled, selfMode: "Reserve" },
         );
       }
-    };
-
-    const checkPatBorrow = (
-      siteNode: object,
-      target: Expr,
-      pat: Pattern,
-      mode: "all" | "borrowAll",
-      span: SourceSpan,
-    ): { readonly name: string; readonly own: boolean; readonly ty: TypeExpr | null; readonly node: Pattern }[] => {
-      const targetTy = resolveExprGcTyInCtx(ctx, target);
-      const binds = extractPatternBindings(ctx, pat, targetTy);
-      const peeled = peelLastGcEdge(ctx, target);
-      if (peeled !== null && !peeled.nullable) {
-        recordMatchAnchor(target, { ...(ownerImpl !== undefined ? { ownerImpl } : {}), peeled });
-        const hasBorrowedUnique = binds.some((b) => (mode === "borrowAll" || !b.own) && isPossiblyUnique(b.ty, allTps));
-        if (hasBorrowedUnique) {
+    }
+    // Case B: 接收者本身为强 gc
+    if (!handledAsMethod) {
+      const directGc = asStrongGcForProjection(ctx, tgtTy);
+      if (directGc !== null) {
+        handledAsMethod = true;
+        if (isGcRefBuiltinMethod(c.name)) {
+          const peeled = peelLastGcEdge(ctx, c.target);
+          if (peeled !== null) {
+            emitBodyGuard(
+              b,
+              e,
+              "method_recv",
+              printExpr(c.target, 0, ""),
+              peeled.gcTy,
+              ["KA", "KB_Read"],
+              e.span,
+              { peeled, selfMode: "Read" },
+            );
+          }
+        } else {
+          const sm = resolveMethodSelfMode(ctx, directGc.inner, c.name, e);
+          const caps: readonly GcGuardCapability[] = sm === "Read"
+            ? ["KA", "KB_Read"]
+            : ["KA", "KB_Reserve", "KB_Write"];
           emitBodyGuard(
-            siteNode,
-            "match_pat_borrow",
-            printExpr(target, 0, ""),
+            b,
+            e,
+            "method_recv",
+            printExpr(c.target, 0, ""),
+            directGc,
+            caps,
+            e.span,
+            { peeled: { gcExpr: c.target, gcTy: directGc, nullable: false, suffix: [] }, selfMode: sm },
+          );
+        }
+      }
+    }
+    // Case C: 经 gc 路径到达的子位置方法调用
+    if (!handledAsMethod) {
+      const peeled = peelLastGcEdge(ctx, c.target);
+      if (peeled !== null && !peeled.nullable) {
+        handledAsMethod = true;
+        const sm = resolveMethodSelfMode(ctx, tgtTy, c.name, e);
+        const caps: readonly GcGuardCapability[] = sm === "Read"
+          ? ["KA", "KB_Read"]
+          : ["KA", "KB_Reserve", "KB_Write"];
+        emitBodyGuard(
+          b,
+          e,
+          "method_recv",
+          printExpr(c.target, 0, ""),
+          peeled.gcTy,
+          caps,
+          e.span,
+          { peeled, selfMode: sm },
+        );
+      }
+    }
+    walkExprGuards(b, c.target);
+  } else {
+    // 经 gc 路径的函数值被调者（如 g.cb(1)）：对齐 gen.ts:4849
+    if (e.callee.kind !== "ClosureExpr") {
+      const peeledCallee = peelLastGcEdge(ctx, e.callee);
+      if (peeledCallee !== null) {
+        emitBodyGuard(
+          b,
+          e.callee,
+          "call_arg_read",
+          printExpr(e.callee, 0, ""),
+          peeledCallee.gcTy,
+          ["KA", "KB_Read"],
+          e.span,
+          { peeled: peeledCallee },
+        );
+      }
+    }
+    walkExprGuards(b, e.callee);
+  }
+
+  // 调用实参：call_arg_read / call_arg_mut（span 对齐 gen.ts:5016 arg.value.span）
+  for (const arg of e.args) {
+    if (arg.mode !== "own" && arg.value.kind !== "OwnExpr") {
+      const peeled = peelLastGcEdge(ctx, arg.value);
+      if (peeled !== null) {
+        if (arg.mode === "mut" && !peeled.nullable) {
+          emitBodyGuard(
+            b,
+            arg.value,
+            "call_arg_mut",
+            printExpr(arg.value, 0, ""),
+            peeled.gcTy,
+            ["KA", "KB_Reserve", "KB_Write"],
+            arg.value.span,
+            { peeled },
+          );
+        } else if (arg.mode !== "mut") {
+          emitBodyGuard(
+            b,
+            arg.value,
+            "call_arg_read",
+            printExpr(arg.value, 0, ""),
             peeled.gcTy,
             ["KA", "KB_Read"],
-            span,
+            arg.value.span,
             { peeled },
           );
         }
       }
-      return binds;
-    };
+    }
+    walkExprGuards(b, arg.value);
+  }
+}
 
-    const isFieldFnValueCall = (fe: Extract<Expr, { kind: "FieldExpr" }>): boolean => {
-      const tt = resolveExprGcTyInCtx(ctx, fe.target);
-      if (tt === null) return false;
-      const ft = memberTyInCtx(ctx, tt, fe.name);
-      if (ft === null) return false;
-      let r = resolveTypeInCtx(ctx, ft);
-      if (r !== null && r.kind === "TypeNullable") r = resolveTypeInCtx(ctx, r.inner);
-      if (r !== null && r.kind === "TypeRef") r = resolveTypeInCtx(ctx, r.inner);
-      return r !== null && r.kind === "TypeFn";
-    };
+/** 阶段 1b：29 类 Expr 共享路径借用识别主分派 */
+function walkExprGuards(b: GuardBodyCtx, e: Expr, inBoxedNewClosure = false): void {
+  const ctx = b.guardCtx;
+  switch (e.kind) {
+    case "CallExpr":
+      walkCallExprGuards(b, e);
+      break;
 
-    const walkExpr = (e: Expr, inBoxedNewClosure = false): void => {
-      switch (e.kind) {
-        case "CallExpr": {
-          let handledAsMethod = false;
-          if (e.callee.kind === "FieldExpr" && !isStaticPathInCtx(ctx, e.callee) && !isFieldFnValueCall(e.callee)) {
-            const c = e.callee;
-            const tgtTy = resolveExprGcTyInCtx(ctx, c.target);
-            // Case A: T?.take()（D372：可空位置上的 Nullable.take 无条件置 handledAsMethod，绝不滑入 Case B 按直接强 gc 解引用）
-            if (c.name === "take" && tgtTy !== null && tgtTy.kind === "TypeNullable") {
-              handledAsMethod = true;
-              const peeled = peelLastGcEdge(ctx, c.target);
-              if (peeled !== null && !peeled.nullable) {
-                emitBodyGuard(
-                  e,
-                  "method_recv",
-                  printExpr(c.target, 0, ""),
-                  peeled.gcTy,
-                  ["KA", "KB_Reserve", "KB_Write"],
-                  e.span,
-                  { peeled, selfMode: "Reserve" },
-                );
-              }
-            }
-            // Case B: 接收者本身为强 gc
-            if (!handledAsMethod) {
-              const directGc = asStrongGcForProjection(ctx, tgtTy);
-              if (directGc !== null) {
-                handledAsMethod = true;
-                if (isGcRefBuiltinMethod(c.name)) {
-                  const peeled = peelLastGcEdge(ctx, c.target);
-                  if (peeled !== null) {
-                    emitBodyGuard(
-                      e,
-                      "method_recv",
-                      printExpr(c.target, 0, ""),
-                      peeled.gcTy,
-                      ["KA", "KB_Read"],
-                      e.span,
-                      { peeled, selfMode: "Read" },
-                    );
-                  }
-                } else {
-                  const sm = resolveMethodSelfMode(ctx, directGc.inner, c.name, e);
-                  const caps: readonly GcGuardCapability[] = sm === "Read"
-                    ? ["KA", "KB_Read"]
-                    : ["KA", "KB_Reserve", "KB_Write"];
-                  emitBodyGuard(
-                    e,
-                    "method_recv",
-                    printExpr(c.target, 0, ""),
-                    directGc,
-                    caps,
-                    e.span,
-                    { peeled: { gcExpr: c.target, gcTy: directGc, nullable: false, suffix: [] }, selfMode: sm },
-                  );
-                }
-              }
-            }
-            // Case C: 经 gc 路径到达的子位置方法调用
-            if (!handledAsMethod) {
-              const peeled = peelLastGcEdge(ctx, c.target);
-              if (peeled !== null && !peeled.nullable) {
-                handledAsMethod = true;
-                const sm = resolveMethodSelfMode(ctx, tgtTy, c.name, e);
-                const caps: readonly GcGuardCapability[] = sm === "Read"
-                  ? ["KA", "KB_Read"]
-                  : ["KA", "KB_Reserve", "KB_Write"];
-                emitBodyGuard(
-                  e,
-                  "method_recv",
-                  printExpr(c.target, 0, ""),
-                  peeled.gcTy,
-                  caps,
-                  e.span,
-                  { peeled, selfMode: sm },
-                );
-              }
-            }
-            walkExpr(c.target);
-          } else {
-            // 经 gc 路径的函数值被调者（如 g.cb(1)）：对齐 gen.ts:4849
-            if (e.callee.kind !== "ClosureExpr") {
-              const peeledCallee = peelLastGcEdge(ctx, e.callee);
-              if (peeledCallee !== null) {
-                emitBodyGuard(
-                  e.callee,
-                  "call_arg_read",
-                  printExpr(e.callee, 0, ""),
-                  peeledCallee.gcTy,
-                  ["KA", "KB_Read"],
-                  e.span,
-                  { peeled: peeledCallee },
-                );
-              }
-            }
-            walkExpr(e.callee);
-          }
-
-          // 调用实参：call_arg_read / call_arg_mut（span 对齐 gen.ts:5016 arg.value.span）
-          for (const arg of e.args) {
-            if (arg.mode !== "own" && arg.value.kind !== "OwnExpr") {
-              const peeled = peelLastGcEdge(ctx, arg.value);
-              if (peeled !== null) {
-                if (arg.mode === "mut" && !peeled.nullable) {
-                  emitBodyGuard(
-                    arg.value,
-                    "call_arg_mut",
-                    printExpr(arg.value, 0, ""),
-                    peeled.gcTy,
-                    ["KA", "KB_Reserve", "KB_Write"],
-                    arg.value.span,
-                    { peeled },
-                  );
-                } else if (arg.mode !== "mut") {
-                  emitBodyGuard(
-                    arg.value,
-                    "call_arg_read",
-                    printExpr(arg.value, 0, ""),
-                    peeled.gcTy,
-                    ["KA", "KB_Read"],
-                    arg.value.span,
-                    { peeled },
-                  );
-                }
-              }
-            }
-            walkExpr(arg.value);
-          }
-          break;
-        }
-
-        case "BinaryExpr": {
-          const customOp = hasUserBinaryOperatorInCtx(ctx, e.left, e.right, e.op, manualEqOrd);
-          if (customOp) {
-            for (const side of [e.left, e.right]) {
-              const peeled = peelLastGcEdge(ctx, side);
-              if (peeled !== null) {
-                emitBodyGuard(
-                  side,
-                  "call_arg_read",
-                  printExpr(side, 0, ""),
-                  peeled.gcTy,
-                  ["KA", "KB_Read"],
-                  e.span,
-                  { peeled },
-                );
-              }
-            }
-          }
-          walkExpr(e.left);
-          walkExpr(e.right);
-          break;
-        }
-
-        case "UnaryExpr": {
-          const ot = resolveExprGcTyInCtx(ctx, e.operand);
-          if (hasUserUnaryOperatorInCtx(ctx, ot, e.op)) {
-            const peeled = peelLastGcEdge(ctx, e.operand);
-            if (peeled !== null) {
-              emitBodyGuard(
-                e.operand,
-                "call_arg_read",
-                printExpr(e.operand, 0, ""),
-                peeled.gcTy,
-                ["KA", "KB_Read"],
-                e.span,
-                { peeled },
-              );
-            }
-          }
-          walkExpr(e.operand);
-          break;
-        }
-
-        case "IfExpr": {
-          checkNarrowCond(e.cond, e.elseBranch !== null);
-          walkExpr(e.cond);
-          const condBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
-          const collectCondIs = (c: Expr): void => {
-            if (c.kind === "BinaryExpr" && c.op === "&&") {
-              collectCondIs(c.left);
-              collectCondIs(c.right);
-              return;
-            }
-            if (c.kind === "IsTestExpr") {
-              const bs = checkPatBorrow(c, c.target, c.pattern, "all", c.span);
-              for (const b of bs) condBinds.push({ name: b.name, ty: b.ty });
-            }
-          };
-          collectCondIs(e.cond);
-          scopes.push(new Map(condBinds.map((b) => [b.name, b.ty])));
-          walkBlock(e.then);
-          scopes.pop();
-          if (e.elseBranch !== null) {
-            if (e.elseBranch.kind === "Block") {
-              scopes.push(new Map());
-              walkBlock(e.elseBranch);
-              scopes.pop();
-            } else {
-              walkExpr(e.elseBranch);
-            }
-          }
-          break;
-        }
-
-        case "MatchExpr": {
-          walkExpr(e.scrutinee);
-          const scrutPeeled = peelLastGcEdge(ctx, e.scrutinee);
-          if (scrutPeeled !== null && !scrutPeeled.nullable) {
-            recordMatchAnchor(e.scrutinee, { ...(ownerImpl !== undefined ? { ownerImpl } : {}), peeled: scrutPeeled });
-          }
-          for (const arm of e.arms) {
-            const bs = checkPatBorrow(arm, e.scrutinee, arm.pattern, arm.guard !== null ? "borrowAll" : "all", e.span);
-            scopes.push(new Map(bs.map((b) => [b.name, b.ty])));
-            if (arm.guard !== null) {
-              checkNarrowCond(arm.guard, false);
-              walkExpr(arm.guard);
-            }
-            if (arm.body.kind === "Block") walkBlock(arm.body);
-            else walkExpr(arm.body);
-            scopes.pop();
-          }
-          break;
-        }
-
-        case "IsTestExpr": {
-          walkExpr(e.target);
-          break;
-        }
-
-        case "ClosureExpr": {
-          // 栈闭包经 gc 路径的只读 / mut 借用捕获（排除 copy / own 与 arena mut；span 对齐 gen.ts:1894）
-          if (!inBoxedNewClosure && closureHasGcBorrowCaptures(ctx, e)) {
-            const arenaResolver = (x: Expr): TypeExpr | null => resolveExprArenaTyInCtx(ctx, x);
-            for (const cap of e.captures) {
-              if (cap.init === null || cap.mode === "copy" || cap.mode === "own") continue;
-              if (cap.mode === "mut" && lastArenaIndirectionInExpr(cap.init, arenaResolver) !== null) continue;
-              const peeled = peelLastGcEdge(ctx, cap.init);
-              if (peeled !== null && !peeled.nullable) {
-                const caps: readonly GcGuardCapability[] = cap.mode === "mut"
-                  ? ["KA", "KB_Reserve", "KB_Write"]
-                  : ["KA", "KB_Read"];
-                emitBodyGuard(
-                  cap,
-                  "closure_capture",
-                  printExpr(cap.init, 0, ""),
-                  peeled.gcTy,
-                  caps,
-                  e.span,
-                  { peeled },
-                );
-              }
-            }
-          }
-          for (const cap of e.captures) {
-            if (cap.init !== null) walkExpr(cap.init);
-          }
-          // 递归分析闭包体，以 ClosureExpr 自身作为 ownerFn（trait 默认方法内闭包透传 ownerImpl）
-          const clScope = new Map<string, TypeExpr | null>();
-          for (const cap of e.captures) {
-            const cTy = cap.init !== null ? resolveExprGcTyInCtx(ctx, cap.init) : ctx.lookupLocalType(cap.name);
-            clScope.set(cap.name, cTy);
-          }
-          for (const p of e.params) {
-            clScope.set(p.name, p.type);
-          }
-          const clFnName = `${fnName}::closure@${e.span.startLine}:${e.span.startCol}`;
-          analyzeBody(e, clFnName, [...scopes, clScope], new Set(uncheckSeqs), curFnDecl, implTps, implSelf, e.body, ownerImpl, traitTps, traitArgs);
-          break;
-        }
-
-        case "NewExpr": {
-          const isBoxedFn =
-            (e.head.ctor === "heap" || e.head.ctor === "gc") &&
-            e.operand.kind === "ClosureExpr";
-          for (const o of e.options) walkExpr(o.value);
-          walkExpr(e.operand, isBoxedFn);
-          break;
-        }
-
-        case "FieldExpr":
-          walkExpr(e.target);
-          break;
-        case "OptChainExpr":
-          walkExpr(e.target);
-          break;
-        case "IndexExpr": {
-          const tt = resolveExprGcTyInCtx(ctx, e.target);
-          if (hasUserIndexTargetInCtx(ctx, tt)) {
-            for (const side of [e.target, e.index]) {
-              const peeled = peelLastGcEdge(ctx, side);
-              if (peeled !== null) {
-                emitBodyGuard(
-                  side,
-                  "call_arg_read",
-                  printExpr(side, 0, ""),
-                  peeled.gcTy,
-                  ["KA", "KB_Read"],
-                  e.span,
-                  { peeled },
-                );
-              }
-            }
-          }
-          walkExpr(e.target);
-          walkExpr(e.index);
-          break;
-        }
-        case "PropagateExpr":
-        case "OwnExpr":
-        case "OldExpr":
-        case "AwaitExpr":
-          walkExpr(e.inner);
-          break;
-        case "CastExpr":
-          walkExpr(e.target);
-          break;
-        case "CatchExpr": {
-          walkExpr(e.inner);
-          const cScope = new Map<string, TypeExpr | null>();
-          if (e.binder !== null) cScope.set(e.binder, e.binderTy ?? null);
-          scopes.push(cScope);
-          if (e.body.kind === "Block") walkBlock(e.body);
-          else walkExpr(e.body);
-          scopes.pop();
-          break;
-        }
-        case "ConstructExpr": {
-          if (e.head.kind === "ArrayHead") walkExpr(e.head.len);
-          if (e.init.kind === "FieldInits") {
-            for (const f of e.init.items) {
-              if (f.value !== null) walkExpr(f.value);
-            }
-          } else if (e.init.kind === "PosInits") {
-            for (const item of e.init.items) walkExpr(item);
-          } else if (e.init.kind === "FillInit") {
-            walkExpr(e.init.value);
-          }
-          break;
-        }
-        case "ArrayLitExpr":
-        case "TupleExpr":
-          for (const item of e.items) walkExpr(item);
-          break;
-        case "DivergeExpr":
-          if (e.value !== null) walkExpr(e.value);
-          break;
-        case "SpinExpr":
-          if (e.cond !== null) walkExpr(e.cond);
-          scopes.push(new Map());
-          walkBlock(e.then);
-          scopes.pop();
-          if (e.elseBranch !== null) {
-            scopes.push(new Map());
-            walkBlock(e.elseBranch);
-            scopes.pop();
-          }
-          break;
-        case "IdentExpr":
-        case "SelfExpr":
-        case "ResultExpr":
-        case "LiteralExpr":
-        case "NullExpr":
-        case "TypeQueryExpr":
-        case "ErrorExpr":
-          break;
-      }
-    };
-
-    const walkStmt = (s: Stmt): void => {
-      switch (s.kind) {
-        case "AnnotatedStmt":
-          walkStmt(s.stmt);
-          break;
-        case "ValStmt": {
-          walkExpr(s.value);
-          const valTy = s.typeAnn ?? resolveExprGcTyInCtx(ctx, s.value);
-          const isDestructure = s.pattern.kind !== "PatternBinding";
-          const binds = isDestructure
-            ? checkPatBorrow(s, s.value, s.pattern, "all", s.span)
-            : extractPatternBindings(ctx, s.pattern, valTy);
-          const top = scopes[scopes.length - 1]!;
-          for (const b of binds) top.set(b.name, b.ty);
-          break;
-        }
-        case "VarStmt": {
-          walkExpr(s.value);
-          const valTy = s.typeAnn ?? resolveExprGcTyInCtx(ctx, s.value);
-          scopes[scopes.length - 1]!.set(s.name, valTy);
-          break;
-        }
-        case "AssignStmt": {
-          walkExpr(s.value);
-          for (const seg of s.target.path) {
-            if (seg.kind === "index") walkExpr(seg.index);
-          }
-          const peeled = peelLastGcEdgeInLValue(ctx, s.target, s.target.base);
+    case "BinaryExpr": {
+      const customOp = hasUserBinaryOperatorInCtx(ctx, e.left, e.right, e.op, b.analysis.manualEqOrd);
+      if (customOp) {
+        for (const side of [e.left, e.right]) {
+          const peeled = peelLastGcEdge(ctx, side);
           if (peeled !== null) {
-            const targetGc = lvalueTargetGcType(ctx, s.target, peeled.lastGcIdx);
             emitBodyGuard(
-              s,
-              "write_checkpoint",
-              printLValue(s.target),
-              targetGc,
-              ["KB_WriteCheck"],
-              s.span,
-              { lvaluePeeled: peeled },
+              b,
+              side,
+              "call_arg_read",
+              printExpr(side, 0, ""),
+              peeled.gcTy,
+              ["KA", "KB_Read"],
+              e.span,
+              { peeled },
             );
           }
-          break;
         }
-        case "GuardStmt": {
-          checkNarrowCond(s.cond, false, s.span);
-          walkExpr(s.cond);
-          const guardBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
-          const collectGuardIs = (c: Expr, topLevel: boolean): void => {
-            if (c.kind === "BinaryExpr" && c.op === "&&") {
-              collectGuardIs(c.left, false);
-              collectGuardIs(c.right, false);
-              return;
-            }
-            if (c.kind === "IsTestExpr") {
-              const bs = checkPatBorrow(c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
-              for (const b of bs) guardBinds.push({ name: b.name, ty: b.ty });
-            }
-          };
-          collectGuardIs(s.cond, true);
-          scopes.push(new Map());
-          walkBlock(s.elseBlock);
-          scopes.pop();
-          const top = scopes[scopes.length - 1]!;
-          for (const b of guardBinds) top.set(b.name, b.ty);
-          break;
-        }
-        case "WhileStmt": {
-          checkNarrowCond(s.cond, false, s.span);
-          walkExpr(s.cond);
-          const whileBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
-          const collectWhileIs = (c: Expr, topLevel: boolean): void => {
-            if (c.kind === "BinaryExpr" && c.op === "&&") {
-              collectWhileIs(c.left, false);
-              collectWhileIs(c.right, false);
-              return;
-            }
-            if (c.kind === "IsTestExpr") {
-              const bs = checkPatBorrow(c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
-              for (const b of bs) whileBinds.push({ name: b.name, ty: b.ty });
-            }
-          };
-          collectWhileIs(s.cond, true);
-          scopes.push(new Map(whileBinds.map((b) => [b.name, b.ty])));
-          walkBlock(s.body);
-          scopes.pop();
-          break;
-        }
-        case "ForStmt": {
-          // 解包 .iterate() / .enumerate() iter fn 调用（对齐 gen.ts:2646）
-          let iterTarget = s.iter;
-          if (
-            s.iterFn !== undefined && s.iterFn !== null &&
-            iterTarget.kind === "CallExpr" &&
-            iterTarget.callee.kind === "FieldExpr"
-          ) {
-            iterTarget = iterTarget.callee.target;
-          } else if (
-            !iterTarget.grouped &&
-            iterTarget.kind === "CallExpr" &&
-            iterTarget.args.length === 0 &&
-            iterTarget.callee.kind === "FieldExpr" &&
-            (iterTarget.callee.name === "iterate" || iterTarget.callee.name === "enumerate")
-          ) {
-            iterTarget = iterTarget.callee.target;
-          }
-          walkExpr(iterTarget);
-          const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, iterTarget);
-          const secondTy = s.secondType ?? s.secondTy ?? null;
-          if (s.iterMode !== "own" && s.itemMode !== "own") {
-            const peeled = peelGcForIter(ctx, iterTarget);
-            if (peeled !== null && !peeled.nullable) {
-              const prefix = peelGcForPrefix(ctx, peeled.gcExpr);
-              const elemTyForUnique = s.second !== null ? (secondTy ?? itemTy) : itemTy;
-              const needsGuard = isPossiblyUnique(elemTyForUnique, allTps);
-              recordForIter(s, {
-                ...(ownerImpl !== undefined ? { ownerImpl } : {}),
-                peeled,
-                prefix,
-                needsGuard,
-              });
-              if (needsGuard) {
-                emitBodyGuard(
-                  s,
-                  "for_unique_iter",
-                  printExpr(iterTarget, 0, ""),
-                  peeled.gcTy,
-                  ["KA", "KB_Read"],
-                  s.span,
-                  { peeled },
-                );
-              }
-            }
-          }
-          const fScope = new Map<string, TypeExpr | null>();
-          if (s.item !== null) fScope.set(s.item, itemTy);
-          if (s.second !== null) fScope.set(s.second, secondTy);
-          if (s.itemPattern !== null) {
-            for (const b of extractPatternBindings(ctx, s.itemPattern, itemTy)) {
-              fScope.set(b.name, b.ty);
-            }
-          }
-          scopes.push(fScope);
-          walkBlock(s.body);
-          scopes.pop();
-          break;
-        }
-        case "ReturnStmt":
-          if (s.value !== null) walkExpr(s.value);
-          break;
-        case "RaiseStmt":
-        case "YieldStmt":
-          walkExpr(s.value);
-          break;
-        case "DropStmt":
-          walkExpr(s.target);
-          break;
-        case "ExprStmt":
-          walkExpr(s.expr);
-          break;
-        case "MaskStmt":
-          scopes.push(new Map());
-          walkBlock(s.body);
-          scopes.pop();
-          break;
-        case "UncheckStmt": {
-          const added: string[] = [];
-          for (const seq of s.names) {
-            if (!uncheckSeqs.has(seq)) {
-              uncheckSeqs.add(seq);
-              added.push(seq);
-            }
-          }
-          scopes.push(new Map());
-          walkBlock(s.body);
-          scopes.pop();
-          for (const seq of added) uncheckSeqs.delete(seq);
-          break;
-        }
-        case "RcheckStmt": {
-          scopes.push(new Map());
-          walkBlock(s.body);
-          scopes.pop();
-          break;
-        }
-        case "BreakStmt":
-        case "ContinueStmt":
-          break;
       }
-    };
+      walkExprGuards(b, e.left);
+      walkExprGuards(b, e.right);
+      break;
+    }
 
-    const walkBlock = (b: Block): void => {
-      for (const st of b.stmts) walkStmt(st);
-      if (b.tail !== null) walkExpr(b.tail);
-    };
+    case "UnaryExpr": {
+      const ot = resolveExprGcTyInCtx(ctx, e.operand);
+      if (hasUserUnaryOperatorInCtx(ctx, ot, e.op)) {
+        const peeled = peelLastGcEdge(ctx, e.operand);
+        if (peeled !== null) {
+          emitBodyGuard(
+            b,
+            e.operand,
+            "call_arg_read",
+            printExpr(e.operand, 0, ""),
+            peeled.gcTy,
+            ["KA", "KB_Read"],
+            e.span,
+            { peeled },
+          );
+        }
+      }
+      walkExprGuards(b, e.operand);
+      break;
+    }
 
-    if (body.kind === "Block") walkBlock(body);
-    else walkExpr(body);
+    case "IfExpr": {
+      checkNarrowCond(b, e.cond, e.elseBranch !== null);
+      walkExprGuards(b, e.cond);
+      const condBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
+      const collectCondIs = (c: Expr): void => {
+        if (c.kind === "BinaryExpr" && c.op === "&&") {
+          collectCondIs(c.left);
+          collectCondIs(c.right);
+          return;
+        }
+        if (c.kind === "IsTestExpr") {
+          const bs = checkPatBorrow(b, c, c.target, c.pattern, "all", c.span);
+          for (const bind of bs) condBinds.push({ name: bind.name, ty: bind.ty });
+        }
+      };
+      collectCondIs(e.cond);
+      b.scopes.push(new Map(condBinds.map((bind) => [bind.name, bind.ty])));
+      walkBlockGuards(b, e.then);
+      b.scopes.pop();
+      if (e.elseBranch !== null) {
+        if (e.elseBranch.kind === "Block") {
+          b.scopes.push(new Map());
+          walkBlockGuards(b, e.elseBranch);
+          b.scopes.pop();
+        } else {
+          walkExprGuards(b, e.elseBranch);
+        }
+      }
+      break;
+    }
+
+    case "MatchExpr": {
+      walkExprGuards(b, e.scrutinee);
+      const scrutPeeled = peelLastGcEdge(ctx, e.scrutinee);
+      if (scrutPeeled !== null && !scrutPeeled.nullable) {
+        recordMatchAnchor(b.analysis, e.scrutinee, { ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}), peeled: scrutPeeled });
+      }
+      for (const arm of e.arms) {
+        const bs = checkPatBorrow(b, arm, e.scrutinee, arm.pattern, arm.guard !== null ? "borrowAll" : "all", e.span);
+        b.scopes.push(new Map(bs.map((bind) => [bind.name, bind.ty])));
+        if (arm.guard !== null) {
+          checkNarrowCond(b, arm.guard, false);
+          walkExprGuards(b, arm.guard);
+        }
+        if (arm.body.kind === "Block") walkBlockGuards(b, arm.body);
+        else walkExprGuards(b, arm.body);
+        b.scopes.pop();
+      }
+      break;
+    }
+
+    case "IsTestExpr": {
+      walkExprGuards(b, e.target);
+      break;
+    }
+
+    case "ClosureExpr": {
+      // 栈闭包经 gc 路径的只读 / mut 借用捕获（排除 copy / own 与 arena mut；span 对齐 gen.ts:1894）
+      if (!inBoxedNewClosure && closureHasGcBorrowCaptures(ctx, e)) {
+        const arenaResolver = (x: Expr): TypeExpr | null => resolveExprArenaTyInCtx(ctx, x);
+        for (const cap of e.captures) {
+          if (cap.init === null || cap.mode === "copy" || cap.mode === "own") continue;
+          if (cap.mode === "mut" && lastArenaIndirectionInExpr(cap.init, arenaResolver) !== null) continue;
+          const peeled = peelLastGcEdge(ctx, cap.init);
+          if (peeled !== null && !peeled.nullable) {
+            const caps: readonly GcGuardCapability[] = cap.mode === "mut"
+              ? ["KA", "KB_Reserve", "KB_Write"]
+              : ["KA", "KB_Read"];
+            emitBodyGuard(
+              b,
+              cap,
+              "closure_capture",
+              printExpr(cap.init, 0, ""),
+              peeled.gcTy,
+              caps,
+              e.span,
+              { peeled },
+            );
+          }
+        }
+      }
+      for (const cap of e.captures) {
+        if (cap.init !== null) walkExprGuards(b, cap.init);
+      }
+      // 递归分析闭包体，以 ClosureExpr 自身作为 ownerFn（trait 默认方法内闭包透传 ownerImpl）
+      const clScope = new Map<string, TypeExpr | null>();
+      for (const cap of e.captures) {
+        const cTy = cap.init !== null ? resolveExprGcTyInCtx(ctx, cap.init) : ctx.lookupLocalType(cap.name);
+        clScope.set(cap.name, cTy);
+      }
+      for (const p of e.params) {
+        clScope.set(p.name, p.type);
+      }
+      const clFnName = `${b.fnName}::closure@${e.span.startLine}:${e.span.startCol}`;
+      analyzeGuardBody(
+        b.analysis,
+        e,
+        clFnName,
+        [...b.scopes, clScope],
+        new Set(b.uncheckSeqs),
+        b.curFnDecl,
+        b.implTps,
+        b.implSelf,
+        e.body,
+        b.ownerImpl,
+        b.traitTps,
+        b.traitArgs,
+      );
+      break;
+    }
+
+    case "NewExpr": {
+      const isBoxedFn =
+        (e.head.ctor === "heap" || e.head.ctor === "gc") &&
+        e.operand.kind === "ClosureExpr";
+      for (const o of e.options) walkExprGuards(b, o.value);
+      walkExprGuards(b, e.operand, isBoxedFn);
+      break;
+    }
+
+    case "FieldExpr":
+      walkExprGuards(b, e.target);
+      break;
+    case "OptChainExpr":
+      walkExprGuards(b, e.target);
+      break;
+    case "IndexExpr": {
+      const tt = resolveExprGcTyInCtx(ctx, e.target);
+      if (hasUserIndexTargetInCtx(ctx, tt)) {
+        for (const side of [e.target, e.index]) {
+          const peeled = peelLastGcEdge(ctx, side);
+          if (peeled !== null) {
+            emitBodyGuard(
+              b,
+              side,
+              "call_arg_read",
+              printExpr(side, 0, ""),
+              peeled.gcTy,
+              ["KA", "KB_Read"],
+              e.span,
+              { peeled },
+            );
+          }
+        }
+      }
+      walkExprGuards(b, e.target);
+      walkExprGuards(b, e.index);
+      break;
+    }
+    case "PropagateExpr":
+    case "OwnExpr":
+    case "OldExpr":
+    case "AwaitExpr":
+      walkExprGuards(b, e.inner);
+      break;
+    case "CastExpr":
+      walkExprGuards(b, e.target);
+      break;
+    case "CatchExpr": {
+      walkExprGuards(b, e.inner);
+      const cScope = new Map<string, TypeExpr | null>();
+      if (e.binder !== null) cScope.set(e.binder, e.binderTy ?? null);
+      b.scopes.push(cScope);
+      if (e.body.kind === "Block") walkBlockGuards(b, e.body);
+      else walkExprGuards(b, e.body);
+      b.scopes.pop();
+      break;
+    }
+    case "ConstructExpr": {
+      if (e.head.kind === "ArrayHead") walkExprGuards(b, e.head.len);
+      if (e.init.kind === "FieldInits") {
+        for (const f of e.init.items) {
+          if (f.value !== null) walkExprGuards(b, f.value);
+        }
+      } else if (e.init.kind === "PosInits") {
+        for (const item of e.init.items) walkExprGuards(b, item);
+      } else if (e.init.kind === "FillInit") {
+        walkExprGuards(b, e.init.value);
+      }
+      break;
+    }
+    case "ArrayLitExpr":
+    case "TupleExpr":
+      for (const item of e.items) walkExprGuards(b, item);
+      break;
+    case "DivergeExpr":
+      if (e.value !== null) walkExprGuards(b, e.value);
+      break;
+    case "SpinExpr":
+      if (e.cond !== null) walkExprGuards(b, e.cond);
+      b.scopes.push(new Map());
+      walkBlockGuards(b, e.then);
+      b.scopes.pop();
+      if (e.elseBranch !== null) {
+        b.scopes.push(new Map());
+        walkBlockGuards(b, e.elseBranch);
+        b.scopes.pop();
+      }
+      break;
+    case "IdentExpr":
+    case "SelfExpr":
+    case "ResultExpr":
+    case "LiteralExpr":
+    case "NullExpr":
+    case "TypeQueryExpr":
+    case "ErrorExpr":
+      break;
+  }
+}
+
+/** 阶段 1c：17 类 Stmt 共享路径借用与写检查点收集 */
+function walkStmtGuards(b: GuardBodyCtx, s: Stmt): void {
+  const ctx = b.guardCtx;
+  switch (s.kind) {
+    case "AnnotatedStmt":
+      walkStmtGuards(b, s.stmt);
+      break;
+    case "ValStmt": {
+      walkExprGuards(b, s.value);
+      const valTy = s.typeAnn ?? resolveExprGcTyInCtx(ctx, s.value);
+      const isDestructure = s.pattern.kind !== "PatternBinding";
+      const binds = isDestructure
+        ? checkPatBorrow(b, s, s.value, s.pattern, "all", s.span)
+        : extractPatternBindings(ctx, s.pattern, valTy);
+      const top = b.scopes[b.scopes.length - 1]!;
+      for (const bind of binds) top.set(bind.name, bind.ty);
+      break;
+    }
+    case "VarStmt": {
+      walkExprGuards(b, s.value);
+      const valTy = s.typeAnn ?? resolveExprGcTyInCtx(ctx, s.value);
+      b.scopes[b.scopes.length - 1]!.set(s.name, valTy);
+      break;
+    }
+    case "AssignStmt": {
+      walkExprGuards(b, s.value);
+      for (const seg of s.target.path) {
+        if (seg.kind === "index") walkExprGuards(b, seg.index);
+      }
+      const peeled = peelLastGcEdgeInLValue(ctx, s.target, s.target.base);
+      if (peeled !== null) {
+        const targetGc = lvalueTargetGcType(ctx, s.target, peeled.lastGcIdx);
+        emitBodyGuard(
+          b,
+          s,
+          "write_checkpoint",
+          printLValue(s.target),
+          targetGc,
+          ["KB_WriteCheck"],
+          s.span,
+          { lvaluePeeled: peeled },
+        );
+      }
+      break;
+    }
+    case "GuardStmt": {
+      checkNarrowCond(b, s.cond, false, s.span);
+      walkExprGuards(b, s.cond);
+      const guardBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
+      const collectGuardIs = (c: Expr, topLevel: boolean): void => {
+        if (c.kind === "BinaryExpr" && c.op === "&&") {
+          collectGuardIs(c.left, false);
+          collectGuardIs(c.right, false);
+          return;
+        }
+        if (c.kind === "IsTestExpr") {
+          const bs = checkPatBorrow(b, c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
+          for (const bind of bs) guardBinds.push({ name: bind.name, ty: bind.ty });
+        }
+      };
+      collectGuardIs(s.cond, true);
+      b.scopes.push(new Map());
+      walkBlockGuards(b, s.elseBlock);
+      b.scopes.pop();
+      const top = b.scopes[b.scopes.length - 1]!;
+      for (const bind of guardBinds) top.set(bind.name, bind.ty);
+      break;
+    }
+    case "WhileStmt": {
+      checkNarrowCond(b, s.cond, false, s.span);
+      walkExprGuards(b, s.cond);
+      const whileBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
+      const collectWhileIs = (c: Expr, topLevel: boolean): void => {
+        if (c.kind === "BinaryExpr" && c.op === "&&") {
+          collectWhileIs(c.left, false);
+          collectWhileIs(c.right, false);
+          return;
+        }
+        if (c.kind === "IsTestExpr") {
+          const bs = checkPatBorrow(b, c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
+          for (const bind of bs) whileBinds.push({ name: bind.name, ty: bind.ty });
+        }
+      };
+      collectWhileIs(s.cond, true);
+      b.scopes.push(new Map(whileBinds.map((bind) => [bind.name, bind.ty])));
+      walkBlockGuards(b, s.body);
+      b.scopes.pop();
+      break;
+    }
+    case "ForStmt": {
+      // 解包 .iterate() / .enumerate() iter fn 调用（对齐 gen.ts:2646）
+      let iterTarget = s.iter;
+      if (
+        s.iterFn !== undefined && s.iterFn !== null &&
+        iterTarget.kind === "CallExpr" &&
+        iterTarget.callee.kind === "FieldExpr"
+      ) {
+        iterTarget = iterTarget.callee.target;
+      } else if (
+        !iterTarget.grouped &&
+        iterTarget.kind === "CallExpr" &&
+        iterTarget.args.length === 0 &&
+        iterTarget.callee.kind === "FieldExpr" &&
+        (iterTarget.callee.name === "iterate" || iterTarget.callee.name === "enumerate")
+      ) {
+        iterTarget = iterTarget.callee.target;
+      }
+      walkExprGuards(b, iterTarget);
+      const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, iterTarget);
+      const secondTy = s.secondType ?? s.secondTy ?? null;
+      if (s.iterMode !== "own" && s.itemMode !== "own") {
+        const peeled = peelGcForIter(ctx, iterTarget);
+        if (peeled !== null && !peeled.nullable) {
+          const prefix = peelGcForPrefix(ctx, peeled.gcExpr);
+          const elemTyForUnique = s.second !== null ? (secondTy ?? itemTy) : itemTy;
+          const needsGuard = isPossiblyUnique(b.analysis.input, elemTyForUnique, b.allTps);
+          recordForIter(b.analysis, s, {
+            ...(b.ownerImpl !== undefined ? { ownerImpl: b.ownerImpl } : {}),
+            peeled,
+            prefix,
+            needsGuard,
+          });
+          if (needsGuard) {
+            emitBodyGuard(
+              b,
+              s,
+              "for_unique_iter",
+              printExpr(iterTarget, 0, ""),
+              peeled.gcTy,
+              ["KA", "KB_Read"],
+              s.span,
+              { peeled },
+            );
+          }
+        }
+      }
+      const fScope = new Map<string, TypeExpr | null>();
+      if (s.item !== null) fScope.set(s.item, itemTy);
+      if (s.second !== null) fScope.set(s.second, secondTy);
+      if (s.itemPattern !== null) {
+        for (const bind of extractPatternBindings(ctx, s.itemPattern, itemTy)) {
+          fScope.set(bind.name, bind.ty);
+        }
+      }
+      b.scopes.push(fScope);
+      walkBlockGuards(b, s.body);
+      b.scopes.pop();
+      break;
+    }
+    case "ReturnStmt":
+      if (s.value !== null) walkExprGuards(b, s.value);
+      break;
+    case "RaiseStmt":
+    case "YieldStmt":
+      walkExprGuards(b, s.value);
+      break;
+    case "DropStmt":
+      walkExprGuards(b, s.target);
+      break;
+    case "ExprStmt":
+      walkExprGuards(b, s.expr);
+      break;
+    case "MaskStmt":
+      b.scopes.push(new Map());
+      walkBlockGuards(b, s.body);
+      b.scopes.pop();
+      break;
+    case "UncheckStmt": {
+      const added: string[] = [];
+      for (const seq of s.names) {
+        if (!b.uncheckSeqs.has(seq)) {
+          b.uncheckSeqs.add(seq);
+          added.push(seq);
+        }
+      }
+      b.scopes.push(new Map());
+      walkBlockGuards(b, s.body);
+      b.scopes.pop();
+      for (const seq of added) b.uncheckSeqs.delete(seq);
+      break;
+    }
+    case "RcheckStmt": {
+      b.scopes.push(new Map());
+      walkBlockGuards(b, s.body);
+      b.scopes.pop();
+      break;
+    }
+    case "BreakStmt":
+    case "ContinueStmt":
+      break;
+  }
+}
+
+function walkBlockGuards(b: GuardBodyCtx, blk: Block): void {
+  for (const st of blk.stmts) walkStmtGuards(b, st);
+  if (blk.tail !== null) walkExprGuards(b, blk.tail);
+}
+
+/** 阶段 1d：构造单个可执行体的守卫分析上下文并遍历体 */
+function analyzeGuardBody(
+  analysis: GuardAnalysisCtx,
+  ownerFn: GuardOwnerFn,
+  fnName: string,
+  scopes: ScopeStack,
+  uncheckSeqs: Set<string>,
+  curFnDecl: FnDecl | null,
+  implTps: readonly TypeParam[],
+  implSelf: TypeExpr | null,
+  body: Block | Expr,
+  ownerImpl?: ImplDecl,
+  traitTps?: readonly TypeParam[],
+  traitArgs?: readonly TypeExpr[],
+): void {
+  const allTps = [...(curFnDecl?.typeParams ?? []), ...implTps];
+  const guardCtx = makeGuardCtx(analysis.input, scopes, uncheckSeqs, curFnDecl, implTps, implSelf, traitTps, traitArgs);
+  const bodyCtx: GuardBodyCtx = {
+    analysis,
+    ownerFn,
+    fnName,
+    scopes,
+    uncheckSeqs,
+    curFnDecl,
+    implTps,
+    implSelf,
+    ownerImpl,
+    traitTps,
+    traitArgs,
+    allTps,
+    guardCtx,
   };
+  if (body.kind === "Block") walkBlockGuards(bodyCtx, body);
+  else walkExprGuards(bodyCtx, body);
+}
 
+/** 阶段 1：遍历全模块可执行单元并收集全部保守守卫点位 */
+function collectModuleGuardSites(analysis: GuardAnalysisCtx): void {
+  const input = analysis.input;
   for (const f of input.files) {
     for (const it of f.items) {
       if (it.kind === "FnDecl" && it.body !== null) {
         const s0 = new Map<string, TypeExpr | null>();
         for (const p of it.params) s0.set(p.name, p.type);
-        analyzeBody(it, it.name, [s0], new Set(), it, [], null, it.body);
+        analyzeGuardBody(analysis, it, it.name, [s0], new Set(), it, [], null, it.body);
       } else if (it.kind === "ImplDecl") {
         const selfTy: TypeExpr = resolveImplTargetType(it, input.rawTypeAliases);
         const ownerName = selfTy.kind === "TypeName"
@@ -1923,7 +2019,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           if (m.body === null) continue;
           const s0 = new Map<string, TypeExpr | null>();
           for (const p of m.params) s0.set(p.name, p.isSelf ? selfTy : p.type);
-          analyzeBody(m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body);
+          analyzeGuardBody(analysis, m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body);
         }
         // 按每个 impl 展开未覆写的 trait 默认方法体（对齐 gen.ts:1523-1565 emitImplBody）
         const trait = it.forType !== null ? input.traits.get(nomName(it.target)) : undefined;
@@ -1941,22 +2037,34 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
               if (pTy !== null) pTy = substSelfType(pTy, selfTy);
               s0.set(p.name, pTy);
             }
-            analyzeBody(m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body, it, traitTps, traitArgs);
+            analyzeGuardBody(analysis, m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body, it, traitTps, traitArgs);
           }
         }
       } else if (it.kind === "BlueprintTestBlock") {
-        analyzeBody(it, `test:${it.desc}`, [new Map()], new Set(), null, [], null, it.body);
+        analyzeGuardBody(analysis, it, `test:${it.desc}`, [new Map()], new Set(), null, [], null, it.body);
       } else if (it.kind === "BlueprintAssert") {
-        analyzeBody(it, `assert@${it.span.startLine}:${it.span.startCol}`, [new Map()], new Set(), null, [], null, it.expr);
+        analyzeGuardBody(analysis, it, `assert@${it.span.startLine}:${it.span.startCol}`, [new Map()], new Set(), null, [], null, it.expr);
         if (it.expected !== null) {
-          analyzeBody(it, `assert@${it.span.startLine}:${it.span.startCol}`, [new Map()], new Set(), null, [], null, it.expected);
+          analyzeGuardBody(analysis, it, `assert@${it.span.startLine}:${it.span.startCol}`, [new Map()], new Set(), null, [], null, it.expected);
         }
       }
     }
   }
+}
 
-  // 按确定性源码位置排序（file, line, col, kind, pathText, fnName）
-  const sortedEntries = allSites
+/**
+ * 阶段 2：守卫区间合成与静态消检 Pass 边界（恒等直通）。
+ * 扩展插槽（注释占位）：M0.3.3 接入 E-2（e2_proven_no_alias_write）/ E-3（e3_owning_local）静态消检时，
+ * 仅在本 Pass 边界内消费 GuardAnalysisCtx 更新可消除位点（E-1 write_checkpoint 恒不可消除），
+ * 不侵入阶段 1 AST 收集与阶段 3 报告合成。当前 v0.2 严格恒等直通，不复制、不重排、不改写任何条目。
+ */
+function runGuardElisionPass(_analysis: GuardAnalysisCtx): void {
+  // v0.2 严格保守：零消检，恒等直通
+}
+
+/** 阶段 3：按确定性源码位置排序并合成 next/03 §8.6 #10 调试审计报告 */
+function synthesizeGuardAuditReport(analysis: GuardAnalysisCtx): GcGuardAuditReport {
+  const sortedEntries = analysis.allSites
     .map((s) => ({ s, sp: s.span }))
     .sort((a, b) => {
       if (a.sp.file !== b.sp.file) return a.sp.file < b.sp.file ? -1 : 1;
@@ -1968,7 +2076,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     })
     .map((x) => x.s.entry);
 
-  const guardAuditReport: GcGuardAuditReport = {
+  return {
     schemaVersion: 1,
     entries: sortedEntries,
     summary: {
@@ -1977,9 +2085,27 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       active: sortedEntries.length,
     },
   };
+}
+
+/** 全模块扫描全部隐式守卫点位，产出 guardSites 与 next/03 §8.6 #10 调试审计报告 */
+export function analyzeGcGuards(input: GuardAnalysisInput): {
+  readonly guardSites: GcGuardSiteIndex;
+  readonly guardAuditReport: GcGuardAuditReport;
+} {
+  const analysis = createGuardAnalysisCtx(input);
+  collectModuleGuardSites(analysis);
+  runGuardElisionPass(analysis);
+  const guardAuditReport = synthesizeGuardAuditReport(analysis);
 
   return {
-    guardSites: { sites: allSites, byNode, byFn, byDefaultMethod, forGcIterByStmt, matchGcAnchorByExpr },
+    guardSites: {
+      sites: analysis.allSites,
+      byNode: analysis.byNode,
+      byFn: analysis.byFn,
+      byDefaultMethod: analysis.byDefaultMethod,
+      forGcIterByStmt: analysis.forGcIterByStmt,
+      matchGcAnchorByExpr: analysis.matchGcAnchorByExpr,
+    },
     guardAuditReport,
   };
 }

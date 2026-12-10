@@ -131,20 +131,20 @@ flowchart TD
 | [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) | 2,118 | 全函数图 Effect 推导、析构钩子效果 `DropEff` 计入与边界授予 `E0204`：`dropEdgeGrant` (`:1490`)、`inferEffects` (`:1787`)、`inferSingle` (`:2092`) |
 | [`verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts) | 964 | `uncheck` 围栏内朴素区间边界证明 `E0711`：`resetBoundsProverState` (`:97`)、`checkBounds` (`:874`) |
 
-### 2.5 后端中立共用降级层（[`backend/lower/`](../../compiler/src/backend/lower/)，8 模块，9,925 行）
+### 2.5 后端中立共用降级层（[`backend/lower/`](../../compiler/src/backend/lower/)，8 模块，10,432 行 · 0 值循环严格 DAG · 全函数 ≤ 500 行）
 
 > **硬边界（`E43` 常驻守卫）**：本目录**严禁 import `verify/` 与 `backend/js/`**，仅可读取 `core/`、`frontend/span.ts` 与白名单内的中立 `sema/` 纯数据模块；产物同时服务于 `jrt`（GC 根/守卫/追踪描述符审计）与 C99 原生后端。
 
 | 模块 | 行数 | 负责内容 | 核心入口符号 |
 | :--- | ---: | :--- | :--- |
-| [`index.ts`](../../compiler/src/backend/lower/index.ts) | 600 | 共用降级总入口与 GC 降级输入组装 | `buildLowerGcInput` (`:296`)、`lowerModuleGc` (`:475`) |
-| [`abi.ts`](../../compiler/src/backend/lower/abi.ts) | 350 | 32/64 位形参/返回值调用约定（按 `R08 §2.6` 与 `P-01 §4`）与确定性符号改名 | `lowerParamAbi` (`:96`)、`lowerReturnAbi` (`:183`)、`mangleSymbol` (`:304`)、`createMangleTable` (`:326`) |
-| [`layout.ts`](../../compiler/src/backend/lower/layout.ts) | 1,267 | 32/64 位物理结构体/枚举/胖指针布局注册表（⚠️ `lowerInternal` 759 行，排在 `Ref-4b` 拆解） | `sanitizeCIdent` (`:193`)、`makeStackDynLayoutDesc` (`:298`)、`LayoutRegistry` (`:319`) |
-| [`cleanup.ts`](../../compiler/src/backend/lower/cleanup.ts) | 1,198 | 词法作用域 LIFO 析构计划、早退清理、显式 `drop` 与分支失活位掩码 | `lowerModuleCleanup` (`:1162`) |
-| [`mono.ts`](../../compiler/src/backend/lower/mono.ts) | 2,298 | 静态单态化收集器（深度上限 64）、自动合成 `Eq`/`Ord`/`Hash`、错误注册表与裁剪宏推导（⚠️ `collectMonoProgram` 1,703 行，排在 `Ref-4b` 拆解） | `inferFnValueTypeArgs` (`:384`)、`collectMonoProgram` (`:461`)、`buildErrorRegistry` (`:2169`)、`analyzeBuildCfg` (`:2233`) |
-| [`gc_typeinfo.ts`](../../compiler/src/backend/lower/gc_typeinfo.ts) | 713 | 五类复合根宿主的 `trace_fn`/`detach_fn` 描述符注册表 | `makeWhiteboxDesc` (`:146`)、`canonicalGcTypeKey` (`:195`)、`createGcTypeInfoRegistry` (`:263`) |
-| [`gc_roots.ts`](../../compiler/src/backend/lower/gc_roots.ts) | 1,519 | 安全点活跃集、影子帧槽位布局与死槽提前置空（⚠️ `lowerModuleRoots` 1,258 行，排在 `Ref-4b` 拆解） | `lowerModuleRoots` (`:261`) |
-| [`gc_guards.ts`](../../compiler/src/backend/lower/gc_guards.ts) | 1,980 | 共享路径 `KA`（借用保活）/`KB`（访问独占与两阶段升级）隐式守卫分析（⚠️ `analyzeGcGuards` 890 行，排在 `Ref-4b` 拆解） | `peelLastGcEdge` (`:405`)、`analyzeGcGuards` (`:1090`) |
+| [`index.ts`](../../compiler/src/backend/lower/index.ts) | 599 | 共用降级总入口与 GC 降级输入组装 | `buildLowerGcInput` (`:296`)、`lowerModuleGc` (`:475`) |
+| [`abi.ts`](../../compiler/src/backend/lower/abi.ts) | 349 | 32/64 位形参/返回值调用约定（按 `R08 §2.6` 与 `P-01 §4`）与确定性符号改名 | `lowerParamAbi` (`:96`)、`lowerReturnAbi` (`:183`)、`mangleSymbol` (`:304`)、`createMangleTable` (`:326`) |
+| [`layout.ts`](../../compiler/src/backend/lower/layout.ts) | 1,395 | 32/64 位物理结构体/枚举/胖指针布局注册表（按类型家族拆解，最大单函数 ≤ 201 行；**预留 `FFI-3` `@repr(C)` `union`/位域与 `P39-1` `InlineBuf` 扩展位**） | `cConstPtr` (`:43`)、`sanitizeCIdent` (`:203`)、`lowerRefCtorLayout` (`:386`)、`lowerBuiltinNominalLayout` (`:783`)、`lowerStructLayout` (`:990`)、`lowerEnumLayout` (`:1032`)、`LayoutRegistry` (`:1135`) |
+| [`cleanup.ts`](../../compiler/src/backend/lower/cleanup.ts) | 1,197 | 词法作用域 LIFO 析构计划、早退清理、显式 `drop` 与分支失活位掩码 | `lowerModuleCleanup` (`:1162`) |
+| [`mono.ts`](../../compiler/src/backend/lower/mono.ts) | 2,412 | 静态单态化收集器（深度上限 64）、自动合成 `Eq`/`Ord`/`Hash`、错误注册表与裁剪宏推导（`MonoCtx` 驱动 4 阶段，最大单函数 ≤ 291 行） | `inferFnValueTypeArgs` (`:386`)、`buildMonoDeclIndex` (`:517`)、`seedMonoRoots` (`:1369`)、`resolveCallAndOp` (`:1457`)、`scanExpr` (`:1815`)、`expandWorklist` (`:2186`)、`materializeMonoItems` (`:2243`)、`collectMonoProgram` (`:2273`)、`buildErrorRegistry` (`:2284`)、`analyzeBuildCfg` (`:2348`) |
+| [`gc_typeinfo.ts`](../../compiler/src/backend/lower/gc_typeinfo.ts) | 712 | 五类复合根宿主的 `trace_fn`/`detach_fn` 描述符注册表 | `makeWhiteboxDesc` (`:146`)、`canonicalGcTypeKey` (`:195`)、`createGcTypeInfoRegistry` (`:263`) |
+| [`gc_roots.ts`](../../compiler/src/backend/lower/gc_roots.ts) | 1,657 | 安全点活跃集、影子帧槽位布局与死槽提前置空（`RootsModuleCtx`+`UnitRootCtx` 分阶段，最大单函数 ≤ 284 行；**预留 `P39-1` 第 6 类 `InlineBuf` 复合根插槽 `dispatchCompositeRootHost`**） | `dispatchCompositeRootHost` (`:392`)、`allocRootForType` (`:405`)、`initUnitShadowFrame` (`:430`)、`exprMayHitSafepoint` (`:478`)、`walkExprRoots` (`:902`)、`walkStmtRoots` (`:1188`)、`lowerUnitRoots` (`:1474`)、`lowerModuleRoots` (`:1552`) |
+| [`gc_guards.ts`](../../compiler/src/backend/lower/gc_guards.ts) | 2,111 | 共享路径 `KA`（借用保活）/`KB`（访问独占与两阶段升级）隐式守卫分析（3 阶段 Pass 化，最大单函数 ≤ 261 行；**预留 `M0.3.3` `E-2`/`E-3` 静态消检 Pass 边界 `runGuardElisionPass`**） | `peelLastGcEdge` (`:411`)、`walkCallExprGuards` (`:1366`)、`walkExprGuards` (`:1503`)、`walkStmtGuards` (`:1766`)、`collectModuleGuardSites` (`:2000`)、`runGuardElisionPass` (`:2061`)、`synthesizeGuardAuditReport` (`:2066`)、`analyzeGcGuards` (`:2091`) |
 
 ### 2.6 参考 JS 后端（[`backend/js/`](../../compiler/src/backend/js/) 11,303 行）与 TS 审计运行时（[`compiler/runtime/`](../../compiler/runtime/) 19,172 行）
 
@@ -253,4 +253,4 @@ flowchart TD
 - **铁律**：`backend/lower/**`、`backend/c99/**`、`compiler/runtime/**` 严禁 import `verify/`；`jrt` 与 C99 的代码生成/单态化保持独立，双后端差分（`E50`）才具备真值抓错能力。凡需三端共享的纯规则（如谓词、布局、别名代换、整型常量求值），一律下沉至中立层 `sema/` 并纳入 `E43` 反向守卫。
 
 ### 坑 9：结构重构混改语义、忽略现有热区与循环依赖
-- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构热区（`backend/lower/` 4 个超长单函数待 `Ref-4b`；`verify/ownership/` 与 `backend/c99/` 均已达成 0 值循环严格 DAG，全仓 `TEMP(Txx)` 已归零）。
+- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构状态（`verify/ownership/`、`backend/c99/` 与 `backend/lower/` 均已达成 0 值循环严格 DAG，`backend/lower/` 全函数 ≤ 500 行，全仓 `TEMP(Txx)` 已归零；`jrt.ts` / `gen.ts` 延后至 `Ref-5` 评估）。

@@ -17,6 +17,12 @@
       "task_id": "T-20261210-ref-3-c99-emit-expr-split",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-10T12:02:58.302Z"
+    },
+    {
+      "seed": 246930002,
+      "task_id": "T-20261210-ref-4b-lower-mega-fns",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T14:00:00.000Z"
     }
   ]
 }
