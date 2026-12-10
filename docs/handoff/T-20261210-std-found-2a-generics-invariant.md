@@ -86,3 +86,24 @@
 - D418 补充探针：invariant 的开关和擦除口径要与现有 requires/ensures 完全一致（gen.ts:2062、2619 的织入方式；C99 --release 或擦除契约时同步擦除 invariant）。补一条成对探针：同一个违例分别在 Debug 和擦除模式下跑 jrt 和 C99，结果要对得上。另外补“同类型的 pub fn 内部调用另一个 pub fn”的探针，确认两个后端的检查次数和报错位置一致。
 - D421 运行期字典：rt.defineAssoc/rt.dictOfAssoc 的 impl 匹配必须复用 jrt 现有的 impl 分派和匹配逻辑（与 callStatic、见证字典同一路径），不能另写一套匹配规则。补泛型 impl 的关联类型绑定探针（如 impl<T> Tr for W<T> { type A = T }），确认解引用后是代入后的真实字典，找不到绑定时按 FC-11 报 Unrunnable，失败关闭。
 - 撤回变异：交接单要求至少 5 刀，设计卡已列 6 刀。再加 1 刀“撤回 jrt 只跑入口测试的默认值（testEntryOnly 恢复全依赖）”，验证 p1b_codegen_tests 和 D416 成对探针确实会变红，覆盖 Q1=A 这条路径。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **代码提交**：`2961248a`、`a38d3ed0`（另含纯文档/台账/批次种子登记提交；工作区干净、零未追踪文件）
+- **核心产出**：
+  1. **`D415`**：`backend/js/gen.ts#call` 优先经 `c.declKey` 直达 `this.fns` + `emitGenericFnCall` 解决任意深度模块限定泛型自由函数调用，彻底移除 `std::std.mem` 与 `"std"`/`"mem"` 字面串硬编码。
+  2. **`D416` + 用户决策 `Q1 = A`**：`resolve/stamp_package.ts#stampInputs` 按显式 `fenceKind === "jenny_test"` 识别蓝图测试段（允许辅助 `struct`/`fn`/`impl`）；新增同源 `entryFilePathsOf` 并统一 `jrt`（`GenOptions.testEntryOnly` 默认 `true`）与 C99（`C99EntryMode.entryOnly` 默认 `true`）默认仅收集入口模块自身蓝图测试，保留显式 `false` 全依赖 AST 去重模式。
+  3. **`D417`**：`resolveNominalHost`、`resolveOwnerName`、`resolveOwnerNameInCtx` 与 `resolveStaticTypePathHead` 全链路展开单目标泛型值别名（含多级、部分特化与内建泛型别名），排除类型集与约束别名（FC-4）。
+  4. **`D418`（含 C99 连带齐平）**：中立层 `sema/type_subst.ts#structInvariantWeavePolicy` 唯一判定，`jrt`（`INV_<struct>` + `construct` `rt.tmp`/`rt.take` 零泄漏 + `pub fn` 入口/出口/`raise`/`?`）与 C99（配对 `.jni` 不变式继承 + `pub fn` 入口/正常出口/`raise`/`?`）双端严格对齐，契约开关与 `requires`/`ensures` 保持一致。
+  5. **`D414` + `T21` 退役 + `D421`**：中立层 `sema/type_subst.ts` 动态派生封闭内建具体宿主集与 `concreteAssocProjDeclSegs`（全仓 0 处 `declSegs!`），按 `targetPtrBytes` 双向归一 `isize`/`usize`，接入 `verify/decl_check/decl_index.ts` 与 `gen.ts` `typeQuery` 并移除 `// TEMP(T21)`（全仓 `TEMP(T*) = 0`）；`runtime/jrt.ts` 新增 `defineAssoc`/`dictOfAssoc` 复用 `selectDef`/`implDictsOf`（缺失抛 `Unrunnable` FC-11）。
+  6. **`D440` / `D441` / `D442`**：`gen.ts#exprTypeSetParam` 优先信任 `e.ty` 并收紧未定型 `CallExpr` 固定返回回退；`mono.ts` 与 `c99/emit_expr.ts` 改传 `subTy`/`substType` 展开类型集关联常量（试探性静态头关闭严格关联抛错保 `f64.NAN.is_nan()`）；`member_access.ts` / `call_sig.ts` / `gen.ts` / `mono.ts` 全链路支持全体候选满足 `Default` 时直接调用 `T.default()`。
+- **台账更新**：`docs/ledger/compiler.md` 已追加 `D414`–`D418`、`D421`、`D440`–`D442` → `已修，待独立验收`，`T21` → `已退役，待独立验收`；批次 fuzz 种子 `855662000` 已登记至 `docs/orchestrator/batches/B-20261210-std-found-2/fuzz_seeds.json`。
+- **提交态实测数字（基于 `a38d3ed0`）**：
+  - `node tools/orchestrator.ts verify`：✅ 通过（`290.9s`，已入账；`regress` **50 / 50**，`regress --catalog` **一致**，`impact_scan` 预期外 **0**，`patch_census` `S=98 F=38 T=6 R=215 W=161 K=54(+1) G=13`）
+  - `spec_corpus --cross-check`：✅ 通过（`3230 × 5` 遍 + 16 条 CLI 壳抽检差异 **0**）
+  - `fuzz --n 3000 --seed 855662000 --show 0`：变异体 `2036`，健全性缺陷 **0 / 0**，审计缺陷 **0**
+  - 7 刀撤回变异（含 M7 `Q1=A`）：**7 / 7 KILLED**
+  - 详细日志、FC-1～FC-15 落实表与第 0 步核对补充逐项处置见 [`docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md`](../log/tasks/T-20261210-std-found-2a-generics-invariant.md)。

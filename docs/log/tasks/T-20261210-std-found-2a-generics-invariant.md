@@ -213,11 +213,92 @@
 
 ## 需留意事项（告知）
 
-1. **业务裁定补记（`Q1 = A`，`724d0eb8`）**：经用户拍板，`jenny run <entry.jni>` 与 `jenny test <entry.jni>` 在 `jrt` 与 `C99` 双端统一默认切换为仅收集入口模块自身的 `BlueprintTestBlock`/`BlueprintAssert`（`entryOnly = true`），保留显式 `entryOnly: false`（`jrt` 侧 `testEntryOnly: false`）全依赖模式及 AST 对象身份去重，同步更新 `p1b_codegen_tests.ts:850-914` 默认断言为 1 条；该切换同时在默认测试路径下自然消除下游 `.jni` 导入 `std.cmp` 时混编其 `jenny_test` 私有辅助函数 `mod10` 导致的 C99 编译失败。
-2. **`D418` 连带补齐 C99 `pub fn` 实例方法入口/出口 `invariant` 织入**：基线 C99 仅在结构体构造点（`c99/emit_expr.ts:3591`）织入了 `invariant`，未在 `pub fn` 实例方法入口/出口织入（`6a239535` 实测 `pub fn corrupt(mut self)` 违例返回 `-5`）；本单已按 `implementation_sop.md §4.3` 纳入连带修复以保证 `jrt ↔ C99` 1:1 对齐。
+1. **业务裁定补记（`Q1 = A`，`724d0eb8`）**：经用户拍板，`jenny run <entry.jni>` 与 `jenny test <entry.jni>` 在 `jrt` 与 `C99` 双端统一默认切换为仅收集入口模块自身的 `BlueprintTestBlock`/`BlueprintAssert`（`entryOnly = true`），保留显式 `entryOnly: false`（`jrt` 侧 `testEntryOnly: false`）全依赖模式及 AST 对象身份去重，同步更新 `p1b_codegen_tests.ts:850-914` 默认断言为 1 条；`jrt` 与 C99 共用同一入口文件集定义（`resolve/stamp_package.ts#entryFilePathsOf` 与 `check_file.ts` `entryBlueprintFiles` 同源，禁止 `inputs[0]` 启发式）。
+2. **`D418` 连带补齐 C99 `pub fn` 实例方法入口/出口 `invariant` 织入与配对 `.jni` 继承**：基线 C99 仅在结构体构造点织入 `invariant`，且 `.jn` 重述 `struct` 会覆写丢失 `.jni` 的 `invariant`；本单已按 `implementation_sop.md §4.3` 同单补齐并通过单一中立判定 `sema/type_subst.ts#structInvariantWeavePolicy` 保证 `jrt ↔ C99` 1:1 对齐；同时核实 `requires`/`ensures` 在双端均无 release 擦除开关，故 `invariant` 严格沿用同一契约口径（不设第二套开关）。
+3. **`D415` 未装载单文件内联测试兼容说明（实施 SOP §4.1）**：`backend/js/gen.ts#call` 已彻底删除 `std::std.mem` 与 `"std"`/`"mem"` 字面串硬编码，所有已装载多模块调用经 `c.declKey` 直达 `library/std/mem/mod.jn`（其体内 `__jn_mem_*` 走 `stdMemIntrinsicOf`）；仅保留结构性无包单文件内联回退（`c.declKey === undefined && !this.fns.has(name)` 且为未解析裸名或未装载导入根/别名）以兼容 `tests/mem_and_traits/run_tests.ts` 与 `tests/runtime/exec_tests.ts:5526,5883`（属既有测试夹具兼容，非编译器热补丁；待单文件测试统一接入 `loadPackage` 后可一并移除）。
+4. **基线 E49 发现的试探性路径与标量常量边界**：扩展 `isConcreteAssocProj` 覆盖封闭内建具体宿主后，`mono.ts` 与 `c99/emit_expr.ts` 试探性将 `f64.NAN.is_nan()` 的接收者 `f64.NAN` 当静态类型头解析会误触发 `ASSOC_PROJ_UNRESOLVED`；已通过试探性调用传入 `strictAssoc = false` 且在 `c99/emit_expr.ts` 遇到未归约 `isConcreteAssocProj(hostTy)` 时直落实例方法路径根治，全部真实类型位维持严格失败关闭。
+5. **`TEMP(T21)` 正式退役**：全仓 `git grep "TEMP(T" compiler/` 实测为 **0**，剩余活跃临时措施清零。
 
 ---
 
 ## 流程摩擦
 
 无（前序轮次已上报的 `rg` 未安装摩擦不重复上报）。
+
+---
+
+## 实施记录（编码阶段 `IMPLEMENTING`）
+
+### 1. G2 先红后绿基线实测
+
+在未修改任何编译器源码的 `beef2b96` 基线上先落 8 条 `spec_corpus` 语料与 15 项双端回归套件 `compiler/tests/c99/std_found_2a_tests.ts`：
+- `spec_corpus` 新增 8 条：3 条正例全红（`E0340-P7` 报 `E0340,E0344`；`E0339-P64` 报 `E0339,E0348`；`E0348-P6` 报 `E0348`），5 条反例防线命中预期码（`E0340-N14/N15/N16` 报 `E0340`；`E0339-N219` 报 `E0339`；`E0343-N10` 报 `E0343`）。
+- `std_found_2a_tests.ts`（15 项）：基线 **1 / 15 通过、14 / 15 失败**（仅 `D415_std_mem_swap_replace_take_dual` 因旧 `std::std.mem` 硬编码特判通过）。
+
+### 2. 第 0 步核对补充（#1～#9）逐条处置结论
+
+| 核对项 | 实施处置与落点 |
+| :-- | :-- |
+| 1（`D418` 单一判定） | `compiler/src/sema/type_subst.ts#structInvariantWeavePolicy`（使用 `isDropHook`/`hostOfImpl`），`backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts` 共用，trait impl 省略 `pub` 不编织 |
+| 2（`D415` 删 `std::std.mem` 特判） | `backend/js/gen.ts#call` 删除 `std::std.mem` 与 `"std"`/`"mem"` 字面串；已装载多模块走 `c.declKey` → `this.fns` → `emitGenericFnCall`；结构性回退仅在 `c.declKey === undefined && !this.fns.has(name)` 生效；双向回归 `mem_and_traits`（11/11）+ `exec_tests`（201/201）+ `D415_std_mem_swap_replace_take_dual` 全绿 |
+| 3（`isize`/`usize` 32/64 位归一） | `sema/type_subst.ts#tryResolveConcreteAssocProj` 按 `targetPtrBytes`（8→`i64`/`u64`、4→`i32`/`u32`）双向扩展 `headKeys`；`std_found_2a_tests` 覆盖 64/32 位 `sizeof`/`typeid<isize.Unsigned>()` 与 `gcd_signed` |
+| 4（全仓 `declSegs!` 清理） | 全仓改用 `concreteAssocProjDeclSegs` / `concreteAssocProjHostName`：`sema/type_subst.ts:872`、`sema/drop_eff.ts:506`、`verify/decl_check/context.ts:211,398,488`、`decl_index.ts:609,688`、`decl_rules.ts:114`、`bounds.ts:1378`、`type_utils.ts:250`、`ctfe.ts:489,670`、`verify/gc/gc_cycle_graph.ts:140`、`frontend/blueprint_signature.ts:156`；实测 `grep -rn "declSegs!" compiler/src/` = **0** |
+| 5（封闭内建具体宿主集） | `sema/type_subst.ts` 动态由 `NOMINAL_BUILTIN_TYPES` + `BUILTIN_TYPES`（去泛型实参并排除 `void`/`never`/`literal`/`BUILTIN_TRAITS`/`INTERNAL_BUILTIN_TYPES`/`BUILTIN_TYPE_SET_ALIASES`）+ `BUILTIN_ERRORS_ALL` + `Object.keys(BASE_BUILTIN_INDEX.decls.structs)` 派生，零手写名单；排除 `Self`、类型形参与模块前缀 |
+| 6（`D416` `jrt` 入口判定同源 + 门禁基线扫描） | `resolve/stamp_package.ts#entryFilePathsOf` 与 `check_file.ts` `entryBlueprintFiles` 同源，透传至 `jenny_cli.ts`、`c99_diff.ts`、`tools/std_test/runner.ts` 与 `gen.ts`（`GenOptions.testEntryOnly` 默认 `true`，无 `inputs[0]` 启发式）；全扫 `tools/`、`compiler/tools/`、`compiler/tests/`：除 `p1b_codegen_tests.ts:850-914`（已按 Q1=A 更新默认 1 条 + 显式 `entryOnly:false` 2/3 条）外，`c99_diff.ts:2897` 原本即按 `entryBlueprintFiles` 判入口测试，其余工具零依赖全依赖测试计数 |
+| 7（`D418` 契约擦除口径 + `pub fn` 互调探针） | 核查 `gen.ts:2062,2619` 与 `c99/emit_stmt.ts:1734,1982` 均无 `--release` 擦除开关，`invariant` 严格保持一致（零第二套开关）；`std_found_2a_tests` 补 `D418_release_erasure_parity_with_contracts`（Debug 与 C99 `release:true` 与 `requires` 同口径）与 `outer_calls_inner -> add_good -> get` `pub fn` 互调探针 |
+| 8（`D421` 运行期字典复用匹配 + 泛型 impl / FC-11 探针） | `runtime/jrt.ts#defineAssoc`/`dictOfAssoc` 复用 `dictNode`/`normHead`/`selectDef`/`implDictsOf`，缺失抛 `Unrunnable`；`std_found_2a_tests` `D421_generic_impl_assoc_dict_deref_dual` 覆盖 `impl<T: Score> Boxed for Wrap<T> { type Inner = T }` 静态方法 `U.tag()` 解引用与直接 `dictOfAssoc` 缺失绑定 `Unrunnable` 断言 |
+| 9（7 刀撤回变异含 `Q1=A`） | 导出副本实跑 M1～M7 全部 **7/7 KILLED**（含 M7 撤回 `jrt` `testEntryOnly` 默认值同时令 `std_found_2a_tests` 与 `p1b_codegen_tests` 双红） |
+
+### 3. 失败关闭（FC-1～FC-15）逐条落实对照表
+
+| 编号 | 落实文件与符号 | 验证覆盖 |
+| :-- | :-- | :-- |
+| FC-1 | `backend/js/gen.ts#call`（仅已解析 `c.declKey` 且在 `this.fns` 走直调；未解析多段路径不误入） | `D415_*` + M1 |
+| FC-2 | `backend/js/gen.ts#call`（无 `std::std.mem` 字面串特判；已装载 `std.mem` 走 `library/std/mem/mod.jn`） | `D415_std_mem_*` + `mem_and_traits` + `exec_tests` |
+| FC-3 | `resolve/stamp_package.ts#stampInputs`（`testSegs` 单向可见 `jenny_decl`，不反向泄漏 `.jn` 私有项）+ `entryFilePathsOf` | `D416_*` + `p1b_codegen_tests` + M2/M7 |
+| FC-4 | `verify/decl_check/context.ts#resolveNominalHost`、`gen.ts#resolveOwnerName`、`gc_guards.ts#resolveOwnerNameInCtx`（排除 `typeSets`/`boundAliases`） | `E0343-N10` + `E0348-P6` + M3 |
+| FC-5 | `sema/type_subst.ts#resolveStaticTypePathHead`（部分特化泛型别名先追名义宿主再挂 `implArgs`） | `D417_generic_type_alias_assoc_fn_dual` |
+| FC-6 | `sema/type_subst.ts#structInvariantWeavePolicy`（显式 `pub`、非 `drop`、实例方法、`own self` 不检出口、`mut self` 检 `raise`/`?`） | `D418_pub_fn_*` + M4 |
+| FC-7 | `backend/js/gen.ts#construct`（`rt.tmp` 托管后验 `INV_<struct>`，`rt.take` 移回，`new heap`/`new gc` 违约 0 泄漏） | `D418_construct_*`（ASan+UBSan+LSan / jrt 活块审计） |
+| FC-8 | `backend/js/gen.ts#collect` + `backend/c99/context.ts`（`.jn` 省略 `invariant` 时继承配对 `.jni` 不变式） | `D418_pub_fn_entry_exit_drop_trait_nested_and_jni_merge` |
+| FC-9 | `sema/type_id.ts#evalLayout`、`verify/decl_check/check.ts:1485`（抽象/未归约投影 `sizeof`/`alignof`/`typeid` 失败关闭 `E0340`） | `E0340-N15` + `E0340-N16` |
+| FC-10 | `verify/decl_check/check.ts:1480`（`typeid` 对归约后视图类型 `str` 仍报 `E0340`） | `E0340-N14` |
+| FC-11 | `runtime/jrt.ts#dictOfAssoc`、`backend/js/gen.ts#dictCode`（缺失绑定抛 `Unrunnable`；未归约具体投影返 `null`） | `D421_generic_impl_assoc_dict_deref_dual` |
+| FC-12 | `backend/js/gen.ts#exprTypeSetParam`（优先信任 `e.ty` 并硬化未定型 `CallExpr` 固定返回检查） | `D440_*` + M6 |
+| FC-13 | `backend/lower/mono.ts:241,1382,1522,1542,1687`、`backend/c99/context.ts:1109`、`backend/c99/emit_expr.ts:2104,4277,4365`（真实类型位维持 `strictAssoc=true`，仅试探性静态头放行标量常量） | `D441_*` + `core_tests` C01/C12 |
+| FC-14 | `verify/decl_check/member_access.ts:58`、`call_sig.ts:1592`（存在未实现 `Default` 候选时仍报 `E0339`） | `E0339-N219` |
+| FC-15 | `backend/js/gen.ts#call`（`T.default()` 经 `__td` 动态分派）+ `mono.ts:1720`（静态 `default` 登记派生 `Default`） | `D442_*` + `E0339-P64` |
+
+### 4. 提交清单与 SOP §4.1 性质声明
+
+- **提交 1**：`2961248a` `[agy-code] feat(compiler): Std-Found-2a 泛型、结构体不变式与类型集清障 8 项根治`（全部 8 项为根本解决，零新增 `// TEMP(...)`；退役 `T21`）。
+- **提交 2**：`a38d3ed0` `[agy-code] fix(compiler): 试探性静态路径头不误把标量常量（f64.NAN）当关联投影与语料标注收口`（根本解决 `mono.ts`/`c99` 试探性表达式静态头与标量常量边界 + 语料 `// exec: driver` / 显式返回类型）。
+- **提交 3**：文档、批次 fuzz 种子表与台账更新（本提交，严格仅含 `docs/` 文件，零代码改动，PREFLIGHT 复用 `a38d3ed0` `verify` 入账）。
+- **`patch_census` 实测（`a38d3ed0` vs `develop`）**：`S=98 F=38 T=6 R=215 W=161 K=54(+1) G=13`（仅 `K +1`，零新增 `S`/`F`/`T`/`R`/`W`/`G` 补丁标记，`TEMP(T*) = 0`）。
+
+### 5. 提交态全量实测数字（基于提交 `a38d3ed0`）
+
+1. **`node tools/orchestrator.ts verify`**：✅ **通过**（耗时 `290.9s`，主控已入账）：
+   - `preflight`：通过（`impact_scan` 0 预期外变化；`patch_census` `S=98 F=38 T=6 R=215 W=161 K=54(+1) G=13`；`formal/` 未触及跳过）
+   - `regress`：**50 / 50 通过**（含 `E16` 规范语料 `3230` 条 `run 3208/3208` `128/128` 码、`E19` `tsc 0 错误`、`E20` `exec_tests 201 passed`、`E23` 差分 `0/0` 健全性缺陷、`E24` 模糊 `0/0`、`E34` 能力缺口跳过 `0`、`E37` 状态登记 `16/16`、`E43` 导入守卫 `0` 违规、`E49` `c99_abi_lower_tests 15/15`〔含 `T15 std_found_2a_tests 15/15`、`T12 p1a_lower_tests 63/63`、`T13 p1b_codegen_tests 47/47`、`T09 core_tests 13/13`〕、`E50` C99-3 黄金差分 `75/75 + GCC` 全绿）
+   - `regress --catalog`：**一致**
+2. **`cd compiler && node tools/spec_corpus.ts --cross-check`**（因触及 `jenny_cli.ts`）：✅ **通过**，`3230 条 × 5 遍 + CLI 壳抽检 16 条差异 0`（`49.5s`）。
+3. **批次新种子 Fuzz（`docs/orchestrator/batches/B-20261210-std-found-2/fuzz_seeds.json` 登记种子 `855662000`）**：
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 855662000 --show 0`：变异体 `2036`（跳过 `964`），接受 `326`（干净 `248` / 未验证 `78`），**健全性缺陷 `0`（内存）/ `0`（类型）**，**审计缺陷 `0`**，R5b 不可达语句变多 `0`。
+4. **7 刀撤回变异（`/tmp` `git archive HEAD` 导出副本实跑）**：**7 / 7 KILLED**：
+   - M1（撤回 `gen.ts#call` 多段 `declKey` 直调）：`std_found_2a_tests` 变红
+   - M2（撤回 `stamp_package.ts` `testSegs` 识别）：`std_found_2a_tests` 变红
+   - M3（撤回 `context.ts#resolveNominalHost` 泛型别名展开）：`E0348-P6.jn` 变红
+   - M4（撤回 `type_subst.ts#structInvariantWeavePolicy`）：`std_found_2a_tests` 变红
+   - M5（撤回 `type_subst.ts#concreteAssocProjDeclSegs` 内建具体宿主分支）：`E0340-P7.jn` 变红
+   - M6（撤回 `gen.ts#exprTypeSetParam` `D440` 修复）：`std_found_2a_tests` 变红
+   - M7（撤回 `gen.ts` `testEntryOnly` 默认 `true`）：`std_found_2a_tests` 与 `p1b_codegen_tests` **双红**
+5. **额外自检**：`git grep "TEMP(T" compiler/` = **0**；`grep -rn "declSegs!" compiler/src/` = **0**；`tests/mem_and_traits/run_tests.ts` **11 / 11 通过**；并行批次红线文件零改动。
+
+### 6. 没做 / 交接
+
+- 状态：**🔎 自检通过，待独立验收**。
+- 交接独立验收线重点复核：
+  1. `D414`–`D418`、`D421`、`D440`–`D442` 8 项根治及 `T21` 退役（全仓 `TEMP(T*) = 0`）；
+  2. `Q1 = A` 双端默认 `entryOnly = true` 与显式 `entryOnly = false` 全依赖菱形去重；
+  3. 32 位原生宿主真机编译运行（当前 Linux arm64 宿主无 32 位链接器，本单已实测 32 位前端 check + 中立 layout/typeid + C99 32 位代码生成）。

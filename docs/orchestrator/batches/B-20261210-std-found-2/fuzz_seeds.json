@@ -5,5 +5,12 @@
     855662000,
     855663000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 855662000,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T07:38:00Z"
+    }
+  ]
 }
