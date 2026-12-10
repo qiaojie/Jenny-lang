@@ -18,7 +18,7 @@
 | [`tickets.ts`](./tickets.ts) | Node/TS CLI | 只读任务状态总览（扫描交接单、git 分支与排他锁）及 `plan.md` 一致性检查 |
 | [`orchestrator.ts`](./orchestrator.ts) | Node/TS CLI | 半自动化异构 Agent 编排器（V1.1）命令行入口 |
 | [`orchestrator/`](./orchestrator/) | TS 模块库 | 编排器核心实现（状态机、门禁、本地执行器、后台看门狗、飞书通知、`plan.md` 同步等） |
-| [`std_test.ts`](./std_test.ts) + [`std_test/`](./std_test/) | Node/TS CLI | 标准库针对性轻量测试与 `jrt` 旁路观测运行器（`C1`–`C4` 硬门禁、`C5` 纯记录、`--stage` 防泄题、`@N=` 规模探针 OLS 与包内反向依赖联调；见第 6 节） |
+| [`std_test.ts`](./std_test.ts) + [`std_test/`](./std_test/) | Node/TS CLI | 标准库正式版硬门禁与 `jrt` 旁路观测运行器（`C1`–`C4`、`C6` 原生 C99 双字长与零泄漏、`C5` 可声明硬预算与 `@N=` 规模 OLS、`R-Std-7` 零 CJK、`--stage` 防泄题；见第 6 节） |
 | [`tests/`](./tests/) | Node/TS 单测 | `preflight` / `githooks` / `tickets`、`formal_check`、`std_test` 与 `orchestrator`（V1 / V1.1 / `std_factory`）的自动化单测 |
 | [`vscode-jenny/`](./vscode-jenny/) | VS Code 扩展 + LSP | `.jni` 文学化蓝图与 `.jn` 源码的语法高亮、实时诊断、蓝图预览与 Python LSP 服务 |
 | [`spec_archive_relink.ts`](./spec_archive_relink.ts) | Node/TS CLI | 一次性确定性改链脚本：把历史记录目录里指向现行规范卷的相对链接改指 `docs/design/archive/v0.2-working-specs/specs/`（任务 `T-20261202-spec-archive-v02`；默认只列出，`--write` 才改） |
@@ -280,41 +280,64 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 ---
 
-## 6. 标准库轻量测试与 `jrt` 旁路观测运行器：`std_test.ts`
+## 6. 标准库正式版硬门禁与 `jrt` 旁路观测运行器：`std_test.ts`
 
-> **单一真值源**：本节是 `tools/std_test.ts` 命令行参数、`StdStepReport` JSON Schema 与 `@N=` 规模探针命名约定的**单一真值源**（对应方案 [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3` §3.4–§3.5、§4、§5.1）。
+> **单一真值源**：本节是 `tools/std_test.ts` 命令行参数、`.jni` 头部元数据注释、`StdStepReport` JSON Schema 与 `@N=` 规模探针命名约定的**单一真值源**（对应方案 [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3` §3.4–§3.5、§4、§5.1、[`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../docs/plan/2026-12-08_std_foundation_remediation_plan.md) §3.4 与 [`docs/rules/std_production_bar.md`](../docs/rules/std_production_bar.md)）。
 
 ### 基本用法与 `std_test_cmd` 编排衔接
 
 ```bash
 node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> \
   [--holdout <probe.jni>] [--scale-probe <probe.jni>] [--scale-budget <n>] \
-  [--report-out <path>] [--allow-effects <csv>] [--allow-unsafe] [--no-revdeps]
+  [--report-out <path>] [--allow-effects <csv>] [--allow-unsafe] [--no-revdeps] \
+  [--c99 | --no-c99] [--c99-bits32 <auto|on|off>] [--c99-sanitize <auto|on|off>] \
+  [--max-allocs <n>] [--max-steps <n>] [--max-scale-alpha <f>] [--max-step-ratio <f>] \
+  [--english-only <auto|on|off> | --check-english]
 ```
 
-- **推荐 `std_test_cmd` 模板（`Orch-Std-3` / `Orch-Std-4` 共用）**：
+- **推荐 `std_test_cmd` 模板（`Orch-Std-3` / `Orch-Std-4` / `frozen_jni` 共用）**：
   ```text
   node tools/std_test.ts {target_module} --stage {stage}
   ```
-  该模板由 `PREFLIGHT`（`stage=preflight`）与 `ACCEPTING`（`stage=accepting`）共用，**严禁在模板中写死 `--holdout`**（留出探针的按需注入留待 `Orch-Std-4` 接线定案）。
+  该模板由 `PREFLIGHT`（`stage=preflight`）与 `ACCEPTING`（`stage=accepting`）共用，自动启用 `C6` C99 64 位（及宿主支持时的 32 位与 Linux ASan/UBSan）、蓝图头部 `C5` 硬预算与 `R-Std-7` 英文门禁；**严禁在模板中写死 `--holdout`**。
 - **对称环境变量回退**：省略 `<target_module>` 时回退读 `JENNY_STD_TARGET_MODULE`（编排器已自动注入），省略 `--stage` 时回退读 `JENNY_STD_STAGE`；均缺失或取值非法时直接报用法错退出 `1`。
 
 | 参数 | 说明 |
 | :--- | :--- |
 | `<target_module>` | 目标模块路径（如 `library/std/math/mod` 或 `library/std/math/mod.jni`，自动定位配对 `.jni`/`.jn`）；缺省回退 `JENNY_STD_TARGET_MODULE` |
-| `--stage <coding\|preflight\|accepting>` | 运行阶段（必填，缺省回退 `JENNY_STD_STAGE`）：`coding` 跳过 `C4` 且终端只输出黑盒相容精简摘要；`preflight` 容忍警告但记账、必跑 `C4`；`accepting` 要求零错零警告、必跑 `C4` 且允许挂 `--holdout` |
-| `--holdout <probe.jni>` | **防泄题物理硬门禁（`Q3` / FC-3）**：仅在 `--stage accepting` 允许；`coding` 或 `preflight` 传入时当场报错退出 `1` |
+| `--stage <coding\|preflight\|accepting>` | 运行阶段（必填，缺省回退 `JENNY_STD_STAGE`）：`coding` 默认跳过 `C4` 与 `C6` 且终端只输出黑盒相容精简摘要（含脱敏蓝图级 `C5` 硬预算自愈诊断）；`preflight` 容忍警告但记账、默认必跑 `C4` 与 `C6` 64 位；`accepting` 要求零错零警告、默认必跑 `C4` 与 `C6` 64 位且允许挂 `--holdout` |
+| `--holdout <probe.jni>` | **防泄题物理硬门禁（`Q3` / FC-3）**：仅在 `--stage accepting` 允许；`coding` 或 `preflight` 传入时当场报错退出 `1`；同时驱动 `jrt` 与 `C6` C99 双后端执行并比对用例数、用例名与零内存存活 |
 | `--scale-probe <probe.jni>` | 专用 `@N=` 规模探针；省略时以工具所在仓库根为基准（不依赖 `process.cwd()`）自动探查 `benchmarks/std_probes/<mod>_scale.jni`（不存在则跳过；显式指定但不存在则报参数错退出 `1`） |
 | `--scale-budget <n>` | 规模探针单点步数预算（正整数，默认 `20_000_000`）；每个 `@N=` 规模点独立 `load()`，互不连带污染 |
 | `--report-out <path>` | 以“同目录临时文件 + `rename`”原子写入单份独立 `StdStepReport` JSON（绝不直接追加共享 `.jsonl`，保证影子矩阵并发零写冲突） |
 | `--allow-effects <csv>` | 逗号分隔的允许能力列表（默认空集）；Wave 1A `C1` 门禁集合固定为 `IO`/`FileSystem`/`Net`/`Env`/`Process`/`Unsafe` 六项（`Lock` 仅记入 `inferred_effects` 不拦截）；含 `import c` 等引入 `Unsafe` 能力的模块需显式 `--allow-effects Unsafe` 放行（与 `--allow-unsafe` 分开） |
-| `--allow-unsafe` | 仅放行 `C1` 中的 `unsafe_sites` 纵深计数校验（默认 `false`）；**不放行 `E0112` 等静态编译错误**（`errors === 0` 仍须满足），也不放行 `Unsafe` 能力效果。注：现行 `v0.2` 属性登记表（`R16`）尚未登记 `@unsafe`，源码写出 `@unsafe` 已会触发 `E0112`；`unsafe_sites` 是工具层基于全 AST `Attribute(name === "unsafe")` 扫描的纵深计数，不代表语言已开放该属性 |
+| `--allow-unsafe` | 仅放行 `C1` 中的 `unsafe_sites` 纵深计数校验（默认 `false`）；**不放行 `E0112` 等静态编译错误**（`errors === 0` 仍须满足），也不放行 `Unsafe` 能力效果 |
 | `--no-revdeps` | 跳过 `C4` 包内反向依赖联调（`coding` 默认跳过，`preflight` / `accepting` 默认必跑） |
+| `--c99` / `--no-c99` | 显式启用或关闭 `C6` 原生 C99 门禁（二者互斥）；`preflight`/`accepting` 默认启用，`coding` 默认关闭；与 `--c99-bits32 on` / `--c99-sanitize on` 冲突时当场报参数错退出 `1` |
+| `--c99-bits32 <auto\|on\|off>` | `C6` 32 位原生档策略（默认 `auto`）：宿主支持 32 位编链则必跑 `--target-bits=32`；缺失时 `auto` 在报告记 `bits32_status: "skipped_no_toolchain"` 并在终端单独输出醒目提示、`on` 立即失败关闭退出 `1`。**按 `R-Std-6` 升格 `Production` 前，必须在具备 32 位工具链的宿主上使用 `--c99-bits32 on` 完成真 32 位复验** |
+| `--c99-sanitize <auto\|on\|off>` | `C6` 消毒器策略（默认 `auto`）：Linux 宿主支持时启用 `address,undefined`（64 位与 32 位各自独立探测）；`on` 且宿主不支持时失败关闭退出 `1` |
+| `--max-allocs <n>` | `C5` 硬预算 CLI 覆盖：单测最大目标模块语义分配数（非负整数；`0` 在 `preflight`/`accepting` 同时约束通过规模点零分配） |
+| `--max-steps <n>` | `C5` 硬预算 CLI 覆盖：单测最大目标模块抽象步数（非负整数） |
+| `--max-scale-alpha <f>` | `C5` 硬预算 CLI 覆盖：规模探针最大双对数 OLS 幂律指数 $\hat{\alpha}_{\text{step}}$（非负浮点数，仅 `preflight`/`accepting` 生效） |
+| `--max-step-ratio <f>` | `C5` 硬预算 CLI 覆盖：规模探针最大与最小通过规模点步数比 `steps(N_max) / max(1, steps(N_min))` 上限（`>= 1.0` 浮点数，仅 `preflight`/`accepting` 生效） |
+| `--english-only <auto\|on\|off>` | `R-Std-7` 全英文零 CJK 静态门禁（正则 `[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]`，默认 `auto`；兼容别名 `--check-english` 等价 `on`，与 `off` 冲突报错）：`library/std/` 下以 `CHECKLIST.md` 为权威等级（`Frozen-Blueprint` / `Production` / 未登记模块强制拦截，`Stub`/`Prototype` 仅记提示不误杀，`.jni` 头部 `tier=` 只能一致或更严、不能放宽）；仓外模块 `auto` 放行、`on` 强制拦截 |
 
-### 退出码纪律与观测边界（`Q2` / `P2`）
+### `.jni` 蓝图头部元数据注释唯一语法（`C5` 硬预算与成熟度）
 
-- **`0`**：`C1`～`C4` 全部功能与内存安全硬门禁通过。**任何 `PERF_*` 参考标签命中、规模探针撞 `scaleBudget` 超时（`aborted_timeout: true` + `PERF_STEP_BUDGET_EXCEEDED`）或规模探针单点非超时失败（`fail`/`violation`/`fault` 等），均绝不使退出码非 `0`**。
-- **`1`**：`C1`～`C4` 任一硬门禁失败（含普通蓝图/留出功能测试撞 `1_000_000` 步 `StepLimit`、`--strict-handles` 泄漏/违例/轻微级事件、`accepting` 阶段警告、下游反向依赖失败）、非法 CLI 参数或非 `accepting` 阶段传入 `--holdout`。
+仅扫描目标 `.jni` 文件首个代码围栏（```` ``` ````）之前的 Markdown 头部中的 `<!-- std_test: ... -->` 注释，逗号或换行分隔 `key=value` 对：
+
+```markdown
+<!-- std_test: max_allocs=0, max_steps=5000, max_scale_alpha=0.35, max_step_ratio=2.0, tier=Frozen-Blueprint -->
+```
+
+- **允许键白名单（失败关闭）**：`max_allocs`、`max_steps`、`max_scale_alpha`、`max_step_ratio`、`tier`（`Stub | Prototype | Frozen-Blueprint | Production`）。任何未知键、重复键、缺 `=`、空值或非法数值均直接判硬门禁失败（退出码 `1`）；
+- **缺数据绝不放行**：只要 `max_allocs` 或 `max_steps` 生效，任一蓝图用例缺失 `profile` 或 `targetInclusive === null` 均判“预算无法验证”失败；只要 `max_scale_alpha` 或 `max_step_ratio` 生效，在 `preflight`/`accepting` 下缺少 `@N=` 规模探针、规模点超时或有效通过点不足均失败关闭；
+- **CLI 放宽可审计**：`c5_budget` 同时记录蓝图原值、CLI 传入值、最终生效值、每键来源与 `cli_relaxed_keys`；CLI 放宽蓝图硬预算时终端摘要会输出醒目覆盖提示。
+
+### 退出码纪律与观测边界
+
+- **`0`**：`C1`～`C4`、`C6`（启用时）、显式声明的 `C5` 硬预算及 `R-Std-7`（强制启用时）全部硬门禁通过。**未声明任何 `C5` 硬预算时，严格保持向后兼容：任何 `PERF_*` 参考标签命中、规模探针撞 `scaleBudget` 超时或规模探针单点失败，均绝不使退出码非 `0`**。
+- **`1`**：任一硬门禁失败（含 `C1`～`C4` 失败、`C6` C99 64/32 位编译/运行/泄漏/双端分叉/`--c99-bits32 on` 缺链/`--c99-sanitize on` 不支持、`C5` 显式硬预算超标或蓝图元数据非法、`R-Std-7` 检出 CJK）、非法/冲突 CLI 参数或非 `accepting` 阶段传入 `--holdout`。
 - **已知边界**：
   - `C4` 反向依赖图复用 `compiler/src/module/package.ts` 的 `pkg.edges`（`parseRawModuleFile` 解析模块声明与 `.jn` 实现时跳过 `jenny_test` 段），因此下游模块若仅在 `jenny_test` 段里导入目标模块，不会进入 `RevDeps`；
   - `C4` 对每个受影响下游模块执行配对 `check (--gc-policy=forbid)` + `run (--strict-handles)`（不把目标纯模块的 `--allow-effects` 限制强加给下游宿主模块）；纯门面模块（如 `library/std/mod.{jni,jn}`，`0` 条测试）静态通过且无 `unsupported` 即判通过。
@@ -323,7 +346,7 @@ node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> \
 
 - 规模探针用例须严格命名为 `test "<group>@N=<正整数>"`（正则 `/^(.+)@N=([1-9][0-9]*)$/`），同组至少 3 个互异递增规模点；
 - 每个规模点**逐点独立 `load()`**（防单点超时连带污染后续点），经 `ld.fileModKeys` 按**目标模块**路径构造 `targetModKeys`，仅执行并统计 `site` 属于探针文件的用例；
-- 规模探针若某点为非超时失败（`fail`、`violation`、`fault`、`unrunnable` 等），逐点记录 `kind` 于 `point_results`，**不计入有效通过规模点数、不参与 OLS 拟合**，退出码仍为 `0`；
+- 规模探针若某点为非超时失败（`fail`、`violation`、`fault`、`unrunnable` 等），逐点记录 `kind` 于 `point_results`，**不计入有效通过规模点数、不参与 OLS 拟合**（未声明规模硬预算时退出码仍为 `0`；显式声明了 `max_scale_alpha`/`max_step_ratio` 时若有效点不足则失败关闭）；
 - 仅基于通过点的 `targetInclusive.t2.abstractSteps` 与 `targetInclusive.t1.totalSemanticAllocs` 做双对数 OLS 回归，6 档完整无空洞分类：
   - 有效通过互异规模点 $< 3$、或非全常数且 $R^2_{\text{step}} < 0.90$：`"unclassified"`；
   - 全点步数 $\le 16$ / 恒定、或 $\hat{\alpha}_{\text{step}} \le 0.35$：`"sublinear_or_const"`；
@@ -332,13 +355,13 @@ node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> \
   - $1.35 < \hat{\alpha}_{\text{step}} < 1.75$：`"unclassified"`；
   - $\hat{\alpha}_{\text{step}} \ge 1.75$：`"superlinear"`（附加 `PERF_SUPERLINEAR_STEPS`）。
 
-### `StdStepReport` JSON Schema（及与方案 §5.1 轨迹字段映射）
+### `StdStepReport` JSON Schema（向后兼容 `schema_version: 1`）
 
-所有 `c5_profile` 与 `PERF_*` 字段均标定 `metric_source: "jrt_reference"`、`cost_model_version: 1`，**仅供 `jrt` 抽象机参考观测与纵向轨迹记录，不等同原生硬件耗时，绝不阻断门禁**：
+所有 `c5_profile` 与 `PERF_*` 字段均标定 `metric_source: "jrt_reference"`、`cost_model_version: 1`；硬预算判定单独落于 `c5_budget`，原生双字长对拍落于 `c6`，全英文扫描落于 `english_gate`：
 - 多测试聚合口径：可加计数累加、水位项取最大值、`memoryDomain` 取 `simPeakFootprintBytes` 最大的峰值快照（守住五分量加和恒等式）、`localityScore` 按累加后的 `L1`–`L4` 重算；`PERF_*` 异味标签按单测逐测判定（防止干净用例稀释问题用例）并与规模组标签归并去重；
 - 字段与方案 §5.1 `StdTrajectoryRecord` 的 1:1 映射：
 
-| `StdStepReport` 字段 | 主要子字段 | 对应方案 §5.1 字段 |
+| `StdStepReport` 字段 | 主要子字段 | 对应方案 §5.1 / `Std-Found-3` 职责 |
 | :--- | :--- | :--- |
 | 顶层元数据 | `schema_version` (`1`), `timestamp`, `compiler_commit`（无 `.git` 时 `"unknown"`）, `cost_model_version` (`1`), `metric_source` (`"jrt_reference"`), `target_module`, `stage`, `jn_sha256`, `jni_sha256`, `gate_passed`, `gate_failures`, `duration_ms` | 顶层同名字段（`Orch-Std-4` 归并补齐 `batch_id`/`task_id`/`coder_label`/`seq` 等） |
 | `c1_static` | `errors`, `warnings`, `gc_forbid_ok`, `disallowed_effects`, `safe_sites`, `unsafe_sites`（计数）, 另附 `diag_codes`, `inferred_effects`, `safe_site_list`, `unsafe_site_list` | `c1_static`（同名核心字段直通） |
@@ -346,6 +369,9 @@ node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> \
 | `c3_safety` | `leaks`, `violations`, `faults`, `minor_events`, 另附 `timeouts`, `illtyped`, `unrunnable` | `c3_safety`（同名核心字段直通） |
 | `c4_revdeps` | `ran`, `checked`, `passed`, `failed`, `all_passed`, `checked_modules`, `failed_modules` | `c4_revdeps`（同名核心字段直通） |
 | `c5_profile` | `cost_model_version`, `metric_source`, `scope` (`"targetInclusive"`), `has_extern_stubs`, `extern_calls`, `arena_static_stats`, `targetInclusive`, `wholeTest`, `scaling_groups`, `perf_notes`, `top_functions`, `top_loops`, `per_test` | `c5_jrt_reference`（`targetInclusive.t1`/`t2` 映射 `t1_semantic_upper_bound` / `t2_cost_model_relative`） |
+| `c5_budget` | `declared_source`, `enforced`, `passed`, `parse_errors`, `blueprint_budget`, `cli_budget`, `effective_budget`, `field_sources`, `cli_relaxed_keys`, `violations` | `R-Std-3` 可声明硬预算守卫与 CLI 放宽覆盖审计 |
+| `c6` | `ran`, `passed`, `skipped_reason`, `bits32_mode`, `bits32_status`, `sanitize_mode`, `sanitize_status`, `sanitizers_applied`, `bits64`, `bits32`（每档含 `blueprint`/`holdout`/`parity_mismatches`/`audit_live_allocs`） | `R-Std-6` 原生 C99 双字长、消毒器与零泄漏双端对拍 |
+| `english_gate` | `mode`, `enforced`, `passed`, `tier`, `checklist_tier`, `header_tier`, `header_relax_ignored`, `scanned_files`, `total_hits`, `violations` | `R-Std-7` 全英文零 CJK 静态门禁与 `CHECKLIST.md` 权威等级审计 |
 | `m3_static` | `jn_loc`, `jni_decl_loc`, `jn_ast_nodes`, `jni_decl_ast_nodes`, `impl_bloat_ratio` | `m3_conciseness` 的静态部分（`jn_loc` + `jn_ast_nodes -> ast_nodes`；Token 数由编排器执行器回执补齐） |
 
 ---
