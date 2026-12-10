@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
+| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
 | T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
 <!-- ORCH:END:tasks -->
 
@@ -82,6 +82,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 3b0c6fe2 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-ref-3-c99-emit-expr-split。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 13s
 - **相关产出**：提交 `e078de37`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-10 22:33:26 +09:00）
+
+- **做了什么**：这一步把 5 千行的 C 代码生成文件按职责拆成 4 个文件，加了一个共用底层文件，并用一张只读回调表打破了三个文件互相引用的循环。我逐个函数比对过，搬家时没有改动任何函数内容；又让新旧编译器对仓库里全部 7,945 个程序各生成 5 种配置的 C 代码，结果完全一样。所以判定为纯结构重构，通过。要留意一点：“C 后端没有循环引用”这个结构约束，目前只有本单附带的审计脚本在检查，常驻回归门禁查不出来，建议以后能改工具的单把它并进去。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 24m15s · 测试耗时 0s · Token 10.38M（in 164 / out 55.9k / think 11.8k / cache 10.13M） · $4.69 · 85 轮
+- **相关产出**：提交 `6a0ed028` · [docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance.md](../../../tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance.md) · [docs/tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/README.md](../../../tests/2026-12-10_ref_3_c99_emit_expr_split_acceptance_probes/README.md)（共 21 个探针文件） · [docs/handoff/T-20261210-ref-3-c99-emit-expr-split.md](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-10 22:33:29 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（7329633e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `7329633e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,14 +101,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-ref-3-c99-emit-expr-split · Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 34m18s（Agent 26m47s + 测试 7m30s）
-- **累计 Token 与费用**：agy 530.1k · claude 1.49M ($1.23)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 59m38s（Agent 51m3s + 测试 8m35s）
+- **累计 Token 与费用**：agy 530.1k · claude 11.87M ($5.92)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) · [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [详细流水](runs/T-20261210-ref-3-c99-emit-expr-split.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 按第 0 步核对补充落实 C99EmitOps 逐字签名对齐（emitExpr 7 参、emitExprWithArenaParent 5 参与结构化返回值），原样保留无调用方的 findMonoMethod 并未新增入库单测文件。
   - 现有 E43、E49 T14、patch_census 与 E37 四项守卫均已自动按目录全量覆盖 4 个新建 backend/c99 子模块（E43 扫描文件 44→48、0 违规），全程未触碰任何并行禁区目录。
   - 同步刷新架构图纸 §1、§2.7 与 §5 坑 9，并顺带清理了 §5 坑 9 中已于 Std-Found-2a 退役的 TEMP(T21) 过期备注。
+  - 门禁覆盖面提醒：“backend/c99/ 0 值循环”目前只有 docs/tests/2026-12-10_ref3_c99_audit/audit.ts 守着。撤回变异 V1 实测，加回反向值导入后生成产物不变，regress 50 项都抓不到；建议在后续可改 tools/ 的单里把它并入常驻门禁（比如扩展 E43）。
+  - 门禁覆盖面提醒（基线既有）：compiler/tests/c99/ 下 7 个套件共 176 例不在 regress 里。本单提交态实跑全过；实施方的变异 M1/M2 靠这些套件变红，验收线另做的 V2/V3/V5 证明 E50 也能抓到同类破坏。
+  - 任务日志 §9.1 把 audit.ts 行数写成 288 行，3b0c6fe2 实测是 347 行。只是文档笔误，不影响门禁。
+  - todo.md 里只有批 C 整批一行（Ref-3 + 还没做的 Ref-4b），没有只对应本单的待办行，所以不勾选，留到批次收官。
+  - 全仓 C99 对拍时要注意：生成的 #line 会带标准库绝对路径，跨仓库比较前要先换掉路径。验收线的 scripts/emit_hash.ts 已处理这一点，Ref-4b 等纯结构单可以直接复用。
 
 #### T-20261210-ref-4b-lower-mega-fns · Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts）
 
