@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
+| T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
 | T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
 <!-- ORCH:END:tasks -->
 
@@ -57,7 +57,13 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261210-ref-3-c99-emit-expr-split · Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-10 20:37:37 +09:00）
+
+- **做了什么**：这一步只做摸底和拆解方案，还没有改任何编译器代码。我们用静态扫描把五千多行的表达式发射器、三千多行的语句发射器和存储域发射器之间的全部函数和互相引用摸清了，找到了打破三文件循环依赖的干净做法：把四个通用的作用域清理辅助挪到底层共享模块，再给上下文挂一张六项只读回调表。按这个方案拆成四个目标文件后，每个文件都能压在一千六百行以内，整个原生后端会变成零循环依赖的分层结构，也不碰并行批次占用的任何目录。设计卡已经提交，等核对通过就可以正式动手拆分。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m58s · 测试耗时 0s · Token 357.3k（in 294.3k / out 63.0k / think 26.2k / cache 7.08M） · 1 轮
+- **相关产出**：提交 `c98625d6` · [docs/log/tasks/T-20261210-ref-3-c99-emit-expr-split.md](../../../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,9 +71,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-ref-3-c99-emit-expr-split · Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 9m58s（Agent 9m58s + 测试 0s）
+- **累计 Token 与费用**：agy 357.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-3-c99-emit-expr-split.md) · [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [详细流水](runs/T-20261210-ref-3-c99-emit-expr-split.md)
 - **需你留意的任务事项**：无。
 
