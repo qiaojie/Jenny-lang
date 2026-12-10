@@ -23,6 +23,18 @@
       "task_id": "T-20261210-ref-4b-lower-mega-fns",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-10T14:00:00.000Z"
+    },
+    {
+      "seed": 246930003,
+      "task_id": "T-20261210-ref-4b-lower-mega-fns",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T14:20:49.969Z"
+    },
+    {
+      "seed": 246930004,
+      "task_id": "T-20261210-ref-4b-lower-mega-fns",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T14:21:04.315Z"
     }
   ]
 }
