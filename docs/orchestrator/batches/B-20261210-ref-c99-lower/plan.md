@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
-| T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
+| T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261210-ref-4b-lower-mega-fns | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 4 条写死“E49 14/14”，与现行 c99_abi_lower_ | 低 | 已处理 | [issues/T-20261210-ref-4b-lower-mega-fns.md](issues/T-20261210-ref-4b-lower-mega-fns.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +94,32 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（7329633e，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `7329633e`
+
+#### 任务 T-20261210-ref-4b-lower-mega-fns · Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-10 22:41:01 +09:00）
+
+- **做了什么**：这一步已对共用降级层 4 个待拆巨型函数做了完整的语法树普查，查清了全部外层和深层内嵌闭包及捕获状态，并落盘了第 0 步结构设计卡。方案采用同文件顶层阶段函数加显式上下文结构体，把全部函数压到 300 行以内、保持零循环依赖与对外接口不变，同时为后续内联缓冲区 GC 根、静态消检和 C 布局预留了清晰插槽且不动 Arena 消检。待用户裁定项为空，仅有三项工程口径请验收线核对后即可进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m23s · 测试耗时 0s · Token 328.1k（in 280.5k / out 47.6k / think 19.0k / cache 3.95M） · 1 轮
+- **相关产出**：提交 `2018aa1a` · [docs/log/tasks/T-20261210-ref-4b-lower-mega-fns.md](../../../log/tasks/T-20261210-ref-4b-lower-mega-fns.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-10 22:42:55 +09:00）
+
+- **做了什么**：这张单是纯结构重构：把降级层里 4 个上千行的大函数拆成多个不超过 500 行的阶段函数，行为上不能有任何变化。我重新量了一遍，实施方报的超长函数和行号全部准确；方案只在原文件内部拆分，不新建文件、不新增跨文件依赖，也没动并行禁区和 arena_elide.ts。方向正确，所以放行进入编码。另外补了几条小要求：交接单里写的“E49 14/14”已过时，实际是 16 项；补丁普查的 F 指标按行首正则归属函数，拆完后可能被动跳动，跳了要说明理由，不能为凑数硬扭代码；为 v0.3 预留的三个插槽只能是直通的结构位，不许提前塞新逻辑。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m49s · 测试耗时 0s · Token 1.14M（in 32 / out 11.0k / think 4.0k / cache 1.04M） · $1.14 · 18 轮
+- **相关产出**：提交 `4b50640e` · [docs/handoff/T-20261210-ref-4b-lower-mega-fns.md](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md)
+
+#### 步骤 3：编码与自检（2026-12-10 23:15:22 +09:00）
+
+- **做了什么**：本单已将共用降级层 4 个巨型闭包函数按清晰语义阶段全部拆解为顶层函数加显式上下文，最大单函数从 1,701 行压降至 291 行以内，零循环依赖且原封不动守住了 Arena 消检与全部并行禁区。提交态全量验证 50 项全绿、影响面与补丁指标全部零变动，22 组 64/32 位程序在降级摘要、C99 源码和 GC 根守卫快照三个维度与基线逐字节零差异，新种子模糊测试零缺陷且 4 刀撤回变异全部精准变红。所有文档、架构图纸与交接汇总均已补齐提交，可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m45s · 测试耗时 6m39s · Token 453.1k（in 273.4k / out 179.7k / think 11.9k / cache 16.56M） · 2 轮
+- **相关产出**：提交 `9b36c4c9` · [docs/log/tasks/T-20261210-ref-4b-lower-mega-fns.md](../../../log/tasks/T-20261210-ref-4b-lower-mega-fns.md) · [docs/handoff/T-20261210-ref-4b-lower-mega-fns.md](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-10 23:15:33 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 0dba3697 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-ref-4b-lower-mega-fns。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `17ffca62`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -117,9 +143,14 @@
 
 #### T-20261210-ref-4b-lower-mega-fns · Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 41m41s（Agent 34m57s + 测试 6m45s）
+- **累计 Token 与费用**：agy 781.2k · claude 1.14M ($1.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-4b-lower-mega-fns.md) · [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [详细流水](runs/T-20261210-ref-4b-lower-mega-fns.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - E49 口径按第 0 步核对裁断以现行 16/16 为准（交接单完成标准第 4 条写 14/14），提交态实测 16/16 全绿（Linux arm64 自动跳过原生 32 位编译）。
+  - 四文件拆解后 patch_census 全表 7 项指标（S=98 F=41 T=5 R=214 W=161 K=32 G=13）全部严格 +0，无 F 漂移。
+  - 已按第 0 步核对补充完成 4 维零差异比对（覆盖 --dump-lower、154 份 --emit-c 文本与 22 份含 guardSites/compositeRoots/safepoints/nullifyPoints 顺序的 lowerModuleGc 快照），全部逐字节 0 diff。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 4 条写死“E49 14/14”，与现行 c99_abi_lower_tests.ts 的 16 项（T1～T16）不符，说明交接单模板引用门禁项数时没有随测试增长同步；我按 acceptance_sop §6.1“现行代码 > 泛泛概括”裁断，以 16/16 为准，写进 step0_notes 放行。
 <!-- ORCH:END:human_summary -->

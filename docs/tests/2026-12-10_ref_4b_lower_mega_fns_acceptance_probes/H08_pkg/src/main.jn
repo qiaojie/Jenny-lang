@@ -1,0 +1,19 @@
+// H08 维度 2 成员导入（+ 维度 5 配对）：m2 为 .jni / .jn 配对模块；gc 字段、枚举 gc 载荷、trait 默认方法跨模块展开、heap 闭包捕获 gc
+import pq.m2.{Counter, Leaf, Holder, Slot, Score, slot_val, mk, adder}
+fn main() -> i64 {
+    val h: Holder = mk(3, 7)
+    var acc: i64 = h.c.add(4)                              // 7
+    acc += h.score()                                       // (7 + 7) * 3 + 1 = 43 → 50
+    acc += slot_val(Slot.Full(new gc Counter { n: 11 }))   // 61
+    acc += slot_val(Slot.Pair(5, 6)) + slot_val(Slot.Empty) // 72
+    val f: heap fn(i64) -> i64 = adder(new gc Counter { n: 100 })
+    acc += f(1)                                            // 173
+    var v: Vec<gc Counter> = Vec.new()
+    v.push(new gc Counter { n: 1 })
+    v.push(new gc Counter { n: 2 })
+    for c in v { acc += c.get() }                          // 176
+    val g: gc Counter = new gc Counter { n: 0 }
+    acc += g.add(Counter.make(9).get())                    // 185
+    assert(acc == 185)
+    return acc
+}

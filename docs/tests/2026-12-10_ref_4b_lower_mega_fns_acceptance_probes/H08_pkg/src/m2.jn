@@ -1,0 +1,30 @@
+module m2
+impl Counter {
+    pub fn add(mut self, d: i64) -> i64 {
+        self.n = self.n + d
+        return self.n
+    }
+    pub fn get(self) -> i64 { return self.n }
+    pub fn make(n: i64) -> Counter { return Counter { n: n } }
+}
+impl Leaf {
+    fn drop(own self) -> void {
+        val _x: i64 = self.id
+    }
+}
+impl Score for Holder {
+    fn base(self) -> i64 { return self.c.get() + self.leaf.id }
+}
+pub fn slot_val(s: Slot) -> i64 {
+    return match s {
+        Slot.Empty -> 0
+        Slot.Full(c) -> c.get()
+        Slot.Pair(a, b) -> a + b
+    }
+}
+pub fn mk(n: i64, id: i64) -> Holder {
+    return Holder { c: new gc Counter { n: n }, leaf: new gc Leaf { id: id }, tag: 1 }
+}
+pub fn adder(c: gc Counter) -> heap fn(i64) -> i64 {
+    return new heap fn[copy c](x: i64) -> i64 => x + c.get()
+}

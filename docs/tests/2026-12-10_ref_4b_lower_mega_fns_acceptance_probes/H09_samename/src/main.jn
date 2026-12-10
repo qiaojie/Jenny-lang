@@ -1,0 +1,34 @@
+// H09 维度 4 同名异源：本模块 Counter / Slot / Score / slot_val 与 m2 同名不同义（字段、载荷、默认方法都不同）
+import pq.m2
+struct Counter { n: i64, k: i32 }
+impl Counter {
+    fn get(self) -> i64 { return self.n * 2 + self.k }
+}
+enum Slot { Empty, Full(gc Counter) }
+trait Score {
+    fn base(self) -> i64
+    fn score(self) -> i64 { return self.base() + 1000 }
+}
+struct Box2 { c: gc Counter }
+impl Score for Box2 {
+    fn base(self) -> i64 { return self.c.get() }
+}
+fn slot_val(s: Slot) -> i64 {
+    return match s {
+        Slot.Empty -> -1
+        Slot.Full(c) -> c.get() + 1
+    }
+}
+fn main() -> i64 {
+    val b: Box2 = Box2 { c: new gc Counter { n: 5, k: 1 } }
+    var acc: i64 = b.score()                                    // 11 + 1000 = 1011
+    acc += slot_val(Slot.Full(new gc Counter { n: 2, k: 3 }))   // 8 → 1019
+    acc += slot_val(Slot.Empty)                                 // 1018
+    val h: m2.Holder = m2.mk(3, 7)
+    acc += h.score()                                            // (3 + 7) * 3 + 1 = 31 → 1049
+    acc += m2.slot_val(m2.Slot.Full(new gc m2.Counter { n: 11 })) // 1060
+    val f: fn(i64) -> i64 = fn(q: i64) -> i64 => q + slot_val(Slot.Empty)
+    acc += f(10)                                                // 9 → 1069
+    assert(acc == 1069)
+    return acc
+}
