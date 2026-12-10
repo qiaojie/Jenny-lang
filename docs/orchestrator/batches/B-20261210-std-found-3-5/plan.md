@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
+| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
 | T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
@@ -113,6 +113,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 c5df73ba 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-std-found-3-std-test-gates。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 17s
 - **相关产出**：提交 `1fa02198`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-10 23:31:29 +09:00）
+
+- **做了什么**：这一单把 std_test 升级成正式版硬门禁：C99 原生跑测、分配和复杂度硬预算、全英文检查。上一轮退回的问题是预算声明写错位置会被悄悄忽略，现在这种写法会直接报错拦下。上一轮没锁住的三处关键判断也都补了测试，我故意撤掉相关代码后测试都能变红。另外，两处工具侧的临时做法已登记台账，等编译器那边开放修改后再收掉。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m24s · 测试耗时 25s · Token 4.16M（in 36 / out 14.4k / think 1.6k / cache 4.10M） · $1.49 · 19 轮
+- **相关产出**：提交 `a7188d92` · [docs/tests/2026-12-10_std_found_3_std_test_gates_acceptance_rework.md](../../../tests/2026-12-10_std_found_3_std_test_gates_acceptance_rework.md) · [docs/tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh](../../../tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh) · [docs/handoff/T-20261210-std-found-3-std-test-gates.md](../../../handoff/T-20261210-std-found-3-std-test-gates.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-10 23:31:31 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（4918bbb4，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `4918bbb4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -120,14 +132,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-3-std-test-gates · Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h8m（Agent 52m23s + 测试 16m34s）
-- **累计 Token 与费用**：agy 648.7k · claude 9.80M ($5.33)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h18m（Agent 1h1m + 测试 16m59s）
+- **累计 Token 与费用**：agy 648.7k · claude 13.96M ($6.82)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md) · [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [详细流水](runs/T-20261210-std-found-3-std-test-gates.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 当前 Linux aarch64 会话机无 32 位原生编链，实测验证了 auto 档醒目提示 skipped_no_toolchain 与 on 档失败关闭；按 R-Std-6 升 Production 前须在具备 32 位工具链的宿主上以 --c99-bits32 on 复验真 32 位闭环。
   - 仓外 holdout 的 C99 分段检查装配与 BlueprintAssert 双端行号归一化两项工具侧临时适配已按核对补充 6 在日志与交接汇总中列为合入后待登记台账（因本单红线禁止改动 docs/ledger/ 与 compiler/src/）。
   - 两项工具侧临时措施（仓外 holdout C99 分段检查装配、BlueprintAssert 双端行号归一化）按验收报告安排留待复核通过时由验收线统一登记 T 号，本单继续严守不改 docs/ledger/ 红线。
+  - 新登记临时措施 T23（仓外 holdout C99 分段装配）和 T24（BlueprintAssert 双端用例名归一化）到 docs/ledger/compiler.md；代码里尚未挂 // TEMP 标注，需退役单或下一张碰 tools/std_test/c99_gate.ts 的单补挂。
+  - 预算标记采用保守口径：.jni 首个代码围栏之后只要出现 &lt;!-- std_test 字样就判失败，人工冻结 .jni 时预算注释必须写在头部。
+  - 覆盖面提醒：本宿主没有 32 位工具链，C6 真 32 位编译运行尚未闭环，升 Production 前须在 32 位宿主上跑 --c99-bits32 on；R-Std-7 只扫描目标模块的 .jni/.jn；缺审计行的防御分支无端到端用例锁。
+  - 编排默认行为变化：preflight/accepting 阶段现在默认跑 C99 64 位和 ASan/UBSan，后续 frozen_jni 批次耗时会增加，C99 失败也会直接阻断。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_ratio=2.0 与 --check-english，另一处和完成标准写了 --max-step-ratio 与 --english-only），已在设计卡收敛为唯一键名 max_step_ratio 并以 --english-only 为主开关兼容 --check-english 别名，同步交验收线确认。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止改 docs/ledger/，holdout C99 装配和 assert 名归一化这两项临时措施没法当场登记台账；step0_notes 已改为先记入任务日志和交接汇总，合入后另行补登记。
