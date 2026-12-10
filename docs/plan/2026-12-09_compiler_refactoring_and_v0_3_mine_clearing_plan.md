@@ -265,13 +265,13 @@ flowchart LR
 
 | 指标 | 当前基线（`e0df9296`） | 完成前置波次（`Ref-0`～`Ref-4b` + `Std-Found-2a`）目标 |
 | :--- | :---: | :---: |
-| 在用临时措施 `TEMP(Txx)` | 3 项（`T20`～`T22`，已定 `v0.3` 退役） | **0 项（目标值，待实测）**（`T22` 随 `Ref-1a`、`T20` 随 `Ref-1b`、`T21` 随 `Std-Found-2a`） |
-| `compiler/src/` 真实值循环 | 2 处（含 C99 三角循环） | **1 处**（仅语言级 `call_sig <-> synth`） |
-| `ownership_checker` 跨模块状态耦合 | 单体 5.8K 行、22 个类可变字段 | **按第 0 步读写矩阵收窄、严格无环 DAG** |
-| `borrow_cfg/build.ts` 全局变量 | 7 个 | **0 个**（`E37` 复位表净减 7 项） |
-| `patch_census.py` 源码覆盖盲区 | 26,344 行未覆盖 | **0 行盲区** |
-| `backend/lower/` 4 个巨型函数长度 | 759～1,703 行 | **全部 ≤ 500 行**（按语义阶段拆解） |
-| `solver.ts` 左深链（`D393`） | $O(N^3)$ 超线性退化 | **$O(N)$ 线性并入 `E38` 常驻守卫** |
+| 在用临时措施 `TEMP(Txx)` | 3 项（`T20`～`T22`，已定 `v0.3` 退役） | **✅ 0 项（2026-12-10 实测归零）**（`T22` 随 `Ref-1a`、`T20` 随 `Ref-1b`、`T21` 随 `Std-Found-2a` 全部验收退役，`git grep "TEMP(T" compiler/` 为 0） |
+| `compiler/src/` 真实值循环 | 2 处（含 C99 三角循环） | **1 处（待 `Ref-3` 实测）**（仅语言级 `call_sig <-> synth`） |
+| `ownership_checker` 跨模块状态耦合 | 单体 5.8K 行、22 个类可变字段 | **✅ 已达标（`Ref-2` `9087dc65`）**：拆为 7 子模块严格无环 DAG，消减 5 字段、14 字段单写收窄 |
+| `borrow_cfg/build.ts` 全局变量 | 7 个 | **✅ 0 个（`Ref-2` `9087dc65`）**（`E37` 复位表净减 7 项） |
+| `patch_census.py` 源码覆盖盲区 | 26,344 行未覆盖 | **✅ 0 行盲区（`Ref-0` `51103a29` + `Ref-2` 补入 `verify/ownership`）** |
+| `backend/lower/` 4 个巨型函数长度 | 759～1,703 行 | **全部 ≤ 500 行（待 `Ref-4b` 实测）**（按语义阶段拆解） |
+| `solver.ts` 左深链（`D393`） | $O(N^3)$ 超线性退化 | **✅ $O(N)$ 线性并入 `E38` 常驻守卫（`Ref-4a` `5fb53a84`）** |
 | Windows 本地 `regress.ts`（50 项口径） | 5 处脚本路径兼容断口（50 项待重测） | **✅ 2026-12-10 本机实测达成 50 / 50**（全量 `regress` 49/50，`Ref-0` 5 处全绿；顺手修复 `D436` 新增 `c99_abi_lower_tests.ts` `T14` 反斜杠归一后，定向复测 `E49` **14 / 14 通过**） |
 
 ---
@@ -284,9 +284,10 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **批 A：`B-20261209-ref-wave0`**<br>*(✅ 2026-12-10 5/5 验收合入 `e5399ac2`)* | **编译器轨**（与批 A′ `Std-Found-4` 零冲突并行） | `Ref-0`（`51103a29`）→ `Ref-1a`（`12cc9834`，关 `D424`/退役 `T22`）→ `Ref-1b`（`d93c7cb7`，关 `D413`/退役 `T20`）→ `Ref-1d`（`7539d195`，关 `D412`+`D419`）→ `Ref-4a`（`5fb53a84`，关 `D393` + `E38` 锁） | ✅ 5 单全部验收合入 |
 | **批 A′：`B-20261209-std-found-4`**<br>*(✅ 2026-12-10 验收合入 `28ecf88b`)* | **编排工具轨**（纯 `tools/orchestrator/`，与批 A 零冲突） | `Std-Found-4`（`frozen_jni` 仅盲写 `.jn` 模式 + 尾随 LF 归一化） | ✅ 1 单验收合入 |
-| **批 B：`B-20261210-std-found-2`**<br>*(已起草待开跑，[`plan.md`](../orchestrator/batches/B-20261210-std-found-2/plan.md))* | **标准库前置轨**（与批 B′ `Ref-2` 零冲突并行） | `Std-Found-2a`（`D415`～`D418` + `D421` + `D440`～`D442` + **并入 `D414`/`T21`**）→ `Std-Found-2b`（已拍板 `P-42 v1.1`：`emit_builtin` 硬件指令真化 + 下沉 4 组 76 处硬件算术内建） | 2 单（批 B 完成后 `TEMP` 彻底归零，解锁 `Std-Found-3`/`5` 与首批正式版 `std`） |
-| **批 B′：`B-20261210-ref-ownership`**<br>*(已起草待开跑，[`plan.md`](../orchestrator/batches/B-20261210-ref-ownership/plan.md))* | **所有权拆层轨**（纯 `verify/ownership*` + `borrow_cfg/build.ts`） | `Ref-2`（第 0 步读写矩阵设计卡 → 拆 `verify/ownership/` DAG + 消除 `borrow_cfg/build.ts` 7 全局变量） | 1 单（纯结构拆分，0 行为变化） |
-| **批 C：`B-20261211-ref-c99-lower`**<br>*(紧接 `Std-Found-2b` 合入后)* | **后端拆层轨**（收官后即刻解锁 `M0.3.1`） | `Ref-3`（`c99/emit_expr` 拆 4 模块 + 破三角值循环）→ `Ref-4b`（`backend/lower/` 4 巨函数拆至 ≤ 500 行，不动 `arena_elide.ts`） | 2 单（纯结构拆分，0 行为变化） |
+| **批 B：`B-20261210-std-found-2`**<br>*(✅ 2026-12-10 2/2 合入 `39319877`，[`plan.md`](../orchestrator/batches/B-20261210-std-found-2/plan.md))* | **标准库前置轨**（与批 B′ `Ref-2` 零冲突并行） | `Std-Found-2a`（`9fc55e8e`，关 `D414`～`D418` + `D421` + `D440`～`D442` 并退役 `T21`）→ `Std-Found-2b`（`094d748b`，落地 `P-42 v1.1` 76 处硬件算术原语 + C99 硬件指令真化） | ✅ 2 单全部合入，全仓 `TEMP` 归零 |
+| **批 B′：`B-20261210-ref-ownership`**<br>*(✅ 2026-12-10 合入 `9087dc65`，[`plan.md`](../orchestrator/batches/B-20261210-ref-ownership/plan.md))* | **所有权拆层轨**（纯 `verify/ownership*` + `borrow_cfg/build.ts`） | `Ref-2`（拆 `verify/ownership/` 7 模块无环 DAG + 消除 `borrow_cfg/build.ts` 7 全局变量） | ✅ 1 单合入（0 行为变化） |
+| **批 C：`B-20261210-ref-c99-lower`**<br>*(已起草待开跑，[`plan.md`](../orchestrator/batches/B-20261210-ref-c99-lower/plan.md))* | **后端拆层轨**（与批 C′ `B-20261210-std-found-3-5` 零冲突并行；收官即解锁 `M0.3.1`） | `Ref-3`（`c99/emit_expr` 拆 4 模块 + 破三角值循环）→ `Ref-4b`（`backend/lower/` 4 巨函数拆至 ≤ 500 行，不动 `arena_elide.ts`） | 2 单（纯结构拆分，0 行为变化） |
+| **批 C′：`B-20261210-std-found-3-5`**<br>*(已起草待开跑，[`plan.md`](../orchestrator/batches/B-20261210-std-found-3-5/plan.md))* | **标准库门禁与 Skill 轨**（纯 `tools/` + `.agents/skills/`，与批 C 零冲突并行） | `Std-Found-3`（`std_test` `C6` C99 双字长 + `C5` 硬预算 + `R-Std-7` 零 CJK）→ `Std-Found-5`（刷新 `jenny-coding` Skill） | 2 单（收官即解锁第一批正式版 `.jni` 人工共创冻结） |
 | **独立归档单（随时穿插）** | 纯 `docs(archive)` | `compiler.md` 已验收条目归档迁入 `compiler_archive.md` + 归档 `2026-12-07_m0_2_3_c99_backend_plan.md` 与 `2026-12-08_c99_3_remediation_plan.md` | 1 笔纯文档提交 |
 
 > **实施节奏与验收纪律**：每切片均须走 `plan → 第 0 步设计卡（按 §4 标注）→ G4 导出副本自检 → 独立验收（G5）` 闭环；所有纯结构切片严禁顺手夹带行为改动，所有目标值均须以提交态实测数字回填任务日志与验收报告。

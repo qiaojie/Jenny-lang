@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261210-ref-c99-lower",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261210-ref-3-c99-emit-expr-split",
+      "title": "Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环",
+      "handoff_path": "docs/handoff/T-20261210-ref-3-c99-emit-expr-split.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261210-ref-4b-lower-mega-fns",
+      "title": "Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts）",
+      "handoff_path": "docs/handoff/T-20261210-ref-4b-lower-mega-fns.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261210-ref-3-c99-emit-expr-split"
+      ]
+    }
+  ]
+}

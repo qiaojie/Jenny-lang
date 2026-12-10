@@ -1,6 +1,6 @@
 # 标准库（`library/std/`）前置地基清障、工作流重构与第一批正式版建设执行计划
 
-- **状态**：✅ **已定稿执行中（2026-12-10：`Std-Found-1` `d0fbcd81` 与 `Std-Found-4` `28ecf88b` 均已合入，`P-42 v1.1` 按推荐全选 A 拍板；批 B `B-20261210-std-found-2`（`Std-Found-2a` + `Std-Found-2b`）已起草待开跑）**
+- **状态**：✅ **已定稿执行中（2026-12-10：`Std-Found-1` `d0fbcd81`、`Std-Found-4` `28ecf88b`、`Std-Found-2a` `9fc55e8e`、`Std-Found-2b` `094d748b` 均已合入；批 C′ `B-20261210-std-found-3-5`（`Std-Found-3` + `Std-Found-5`）已起草待开跑）**
 - **制定日期**：2026-12-08
 - **起草 Agent**：`agy-design`
 - **问题诊断依据**：[`docs/tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md`](../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)（`Orch-Std-4` 试水批问题复盘、编译器缺陷三端对拍与正式版差距评估报告）
