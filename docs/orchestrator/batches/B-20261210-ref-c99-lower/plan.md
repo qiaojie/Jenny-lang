@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-ref-3-c99-emit-expr-split | Ref-3：拆薄 backend/c99/emit_expr.ts 为 4 模块并打破 C99 三角值循环 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-ref-3-c99-emit-expr-split | [交接单](../../../handoff/T-20261210-ref-3-c99-emit-expr-split.md) · [流水](runs/T-20261210-ref-3-c99-emit-expr-split.md) |
-| T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
+| T-20261210-ref-4b-lower-mega-fns | Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts） | T-20261210-ref-3-c99-emit-expr-split | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-ref-4b-lower-mega-fns | [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [流水](runs/T-20261210-ref-4b-lower-mega-fns.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -120,6 +120,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 0dba3697 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-ref-4b-lower-mega-fns。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `17ffca62`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-11 00:38:07 +09:00）
+
+- **做了什么**：这一单把共用降级层里 4 个上千行的巨型函数按阶段拆成了小函数，现在最长 291 行，按要求不改任何行为。我用基线和新代码把全部 3,327 个语料单元和 856 个程序入口都跑了一遍，C 代码、降级摘要和 GC 计划逐字节一致。我还故意在 4 个文件里各破坏一处逻辑，现有门禁都能抓到。所以判通过。只发现实施日志里几个审计脚本的统计数字写错了，不影响结论。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1h16m · 测试耗时 5m37s · Token 14.26M（in 206 / out 72.6k / think 15.4k / cache 13.97M） · $6.02 · 106 轮
+- **相关产出**：提交 `6f831171` · [docs/tests/2026-12-10_ref_4b_lower_mega_fns_acceptance.md](../../../tests/2026-12-10_ref_4b_lower_mega_fns_acceptance.md) · [docs/tests/2026-12-10_ref_4b_lower_mega_fns_acceptance_probes/README.md](../../../tests/2026-12-10_ref_4b_lower_mega_fns_acceptance_probes/README.md)（共 19 个探针文件） · [docs/handoff/T-20261210-ref-4b-lower-mega-fns.md](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-11 00:38:09 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f6f39b89，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f6f39b89`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -143,14 +155,18 @@
 
 #### T-20261210-ref-4b-lower-mega-fns · Ref-4b：拆解 backend/lower/ 4 个巨型闭包函数（单函数 ≤ 500 行，不动 arena_elide.ts）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 41m41s（Agent 34m57s + 测试 6m45s）
-- **累计 Token 与费用**：agy 781.2k · claude 1.14M ($1.14)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h4m（Agent 1h51m + 测试 12m22s）
+- **累计 Token 与费用**：agy 781.2k · claude 15.40M ($7.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-4b-lower-mega-fns.md) · [交接单](../../../handoff/T-20261210-ref-4b-lower-mega-fns.md) · [详细流水](runs/T-20261210-ref-4b-lower-mega-fns.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - E49 口径按第 0 步核对裁断以现行 16/16 为准（交接单完成标准第 4 条写 14/14），提交态实测 16/16 全绿（Linux arm64 自动跳过原生 32 位编译）。
   - 四文件拆解后 patch_census 全表 7 项指标（S=98 F=41 T=5 R=214 W=161 K=32 G=13）全部严格 +0，无 F 漂移。
   - 已按第 0 步核对补充完成 4 维零差异比对（覆盖 --dump-lower、154 份 --emit-c 文本与 22 份含 guardSites/compositeRoots/safepoints/nullifyPoints 顺序的 lowerModuleGc 快照），全部逐字节 0 diff。
+  - 实施日志与完成汇总里审计脚本的数字是笔误：写的是“27/27”“G2 先红 15 FAIL / 12 PASS”“360 行”，实测为 26 项检查、445 行、基线 14 FAIL / 12 PASS；关键结论“精确报出 7 个超限函数”正确，不影响门禁。
+  - 基线既有、与本单无关：C99 产物与仓库路径有关——多模块程序的名字修饰哈希含入口绝对路径，#line 带 library/std 绝对路径；跨目录做零差异对拍要统一输入路径并替换仓库根，以后做可复现构建或跨机器缓存需单独评估，本单未登记台账。
+  - 门禁覆盖面提醒：布局类破坏只有 E49 抓到，mono 析构钩子单态化破坏只有 E49/E50 抓到，E44 主要锁 GC 根/守卫；三项合起来覆盖本单 4 个文件。另有一刀“不为蓝图 assert 播种”门禁全绿，查明只改变名字修饰哈希、断言体照常发射，属近似等价变异，不算漏测。
+  - docs/plan/todo.md 批 C（Ref-3 + Ref-4b）整行已勾选：Ref-3 此前已验收合入，本单验收后整批完成。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 4 条写死“E49 14/14”，与现行 c99_abi_lower_tests.ts 的 16 项（T1～T16）不符，说明交接单模板引用门禁项数时没有随测试增长同步；我按 acceptance_sop §6.1“现行代码 > 泛泛概括”裁断，以 16/16 为准，写进 step0_notes 放行。
 <!-- ORCH:END:human_summary -->
