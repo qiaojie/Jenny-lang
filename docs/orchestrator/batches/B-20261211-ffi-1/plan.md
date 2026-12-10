@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
+| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭：FFI-1 第 0 步设计卡（任务日志 | 低 | 待处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261211-ffi-1-raw-phantom-unsafe-api | 规范裁定：FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭 | 待拍板 | — | [decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md](decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -62,6 +62,12 @@
 - **做了什么**：已完成 FFI-1 的第 0 步结构设计卡并提交，把裸指针脱壳漏洞 D385 的根因、全仓清理清单、十六条失败关闭防线和受影响语料预测都核查清楚了。扫描确认没有需要停单请项目负责人拍板的规范空白，本机也已安装 Lean 工具链，实施阶段可直接同步形式化预言机并清空六条旧滞后。只需验收线复核设计卡和五条工程口径细节后，即可进入正式编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m8s · 测试耗时 0s · Token 584.1k（in 509.0k / out 75.2k / think 42.5k / cache 18.48M） · 1 轮
 - **相关产出**：提交 `77aa8b86` · [docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-11 02:34:14 +09:00）
+
+- **做了什么**：这一步只核对实施方的结构设计卡，没有改代码。大方向没有问题：D385 漏洞的两处根因找得准，ptr<T> 退役、raw 放开门禁、块级 mask [Unsafe]、FfiSafe、Phantom 的触点和防线都列全了。不过有三件事规范没写明，不能由我们自己定：一是闭包写在 mask [Unsafe] 块里算不算在块内（实施方想算“不在块内”，这会多报错，而且和现有效果推导的做法相反）；二是要不要给 Phantom 登记默认值（Default）和无条件可克隆（Clone）；三是交接单要求 E0601 标成“已实现”，可本单范围里没有任何代码能触发它。请您三项各选一个答案，我在每项都给了推荐。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m22s · 测试耗时 0s · Token 7.91M（in 108 / out 44.6k / think 26.6k / cache 7.67M） · $4.03 · 57 轮
+- **相关产出**：[docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,9 +75,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 14m8s（Agent 14m8s + 测试 0s）
-- **累计 Token 与费用**：agy 584.1k
+- **结论**：当前等待你拍板（规范裁定：FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭）。
+- **总耗时拆解**：总 21m30s（Agent 21m30s + 测试 0s）
+- **累计 Token 与费用**：agy 584.1k · claude 7.91M ($4.03)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [详细流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
