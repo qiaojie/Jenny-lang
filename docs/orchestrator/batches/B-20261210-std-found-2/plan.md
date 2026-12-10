@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
 | T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
@@ -88,6 +88,12 @@
 - **做了什么**：这一步只核对实施方的修复方案，还没改代码。8 个泛型、结构体不变式相关的编译器缺陷，方案都找到了具体出错位置。修法复用了已有的统一归约逻辑，没有另建一套并行规则；和另一批并行任务独占的 4 个文件也明确不碰。我补了几条遗漏要求：还有几个代码点没列进清单；参考执行器判断“哪个是入口模块”必须和 C99 用同一来源；不变式“织入哪些方法”两个后端要共用同一个判断。这些都是工程层面的补充，不涉及新语言规则，所以带备注放行。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m37s · 测试耗时 0s · Token 1.75M（in 44 / out 16.5k / think 7.1k / cache 1.63M） · $1.51 · 22 轮
 - **相关产出**：提交 `fa475224` · [docs/handoff/T-20261210-std-found-2a-generics-invariant.md](../../../handoff/T-20261210-std-found-2a-generics-invariant.md)
+
+#### 步骤 5：编码与自检（2026-12-10 16:40:20 +09:00）
+
+- **做了什么**：已完成 Std-Found-2a 全部 8 项编译器清障根治（覆盖多段模块泛型调用、蓝图测试辅助结构体与入口隔离、泛型类型别名关联调用、结构体不变式双端编织、关联类型投影归约与运行期字典解引用、类型集标量方法/常量/默认协议）并正式退役全仓最后一个活跃临时措施 T21。按用户 Q1=A 拍板，jrt 与 C99 双端默认改为只执行入口模块自身的蓝图测试，保留全依赖去重开关。提交态统一预检与 50 项全量回归、5 遍乱序交叉核对、3000 轮新种子差分模糊（0 健全性缺陷）及 7 刀撤回变异全部通过，现转交独立验收线核查。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m46s · 测试耗时 9m46s · Token 906.5k（in 706.5k / out 199.9k / think 59.3k / cache 52.17M） · 3 轮
+- **相关产出**：提交 `b3a82361` · [docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [docs/handoff/T-20261210-std-found-2a-generics-invariant.md](../../../handoff/T-20261210-std-found-2a-generics-invariant.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,11 +101,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-2a-generics-invariant · Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 21m25s（Agent 21m25s + 测试 0s）
-- **累计 Token 与费用**：agy 1.50M · claude 1.75M ($1.51)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h16m（Agent 1h7m + 测试 9m46s）
+- **累计 Token 与费用**：agy 2.40M · claude 1.75M ($1.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [详细流水](runs/T-20261210-std-found-2a-generics-invariant.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 按用户决策 Q1=A（724d0eb8），jrt 与 C99 双端默认仅收集入口模块自身蓝图测试（entryOnly=true，保留显式 false 全依赖 AST 去重），并已同步更新 p1b_codegen_tests 默认断言为 1 条。
+  - D418 按实施 SOP §4.3 连带补齐了 C99 端 pub fn 实例方法入口/出口/错误出口 invariant 编织与配对 .jni 不变式继承，并通过中立层唯一判定函数与现有 requires/ensures 契约开关保持双端 1:1 一致。
+  - D415 已彻底移除 std::std.mem 硬编码特判，仅对未装载依赖的单文件内联测试夹具保留结构性回退（c.declKey 为空且 this.fns 无该声明），待单文件测试统一接入包装载器后可退役。
+  - 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep 检索，但当前 Linux 环境未安装 rg（command not found），已改用 grep -rn 并在设计卡统一记录同口径命令。
 

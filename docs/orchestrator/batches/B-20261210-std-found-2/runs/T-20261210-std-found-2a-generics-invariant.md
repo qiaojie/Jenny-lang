@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-2
-- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：fa475224
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 21m25s（Agent 21m25s + 测试 0s）；消耗：agy 1.50M · claude 1.75M ($1.51)
+- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：beef2b96
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h16m（Agent 1h7m + 测试 9m46s）；消耗：agy 2.40M · claude 1.75M ($1.51)
 
 ## 状态迁移
 
@@ -18,10 +18,19 @@
 | 2026-12-10 15:39:30 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-10 15:42:07 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8b31e5d3 并推送 |
 | 2026-12-10 15:44:46 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-10 16:40:20 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b3a82361 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m13s · regress 3m38s · regress --catalog 0s；合计 4m51s
+- verify：通过 @a38d3ed0（第 2 次，290.9s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 按用户决策 Q1=A（724d0eb8），jrt 与 C99 双端默认仅收集入口模块自身蓝图测试（entryOnly=true，保留显式 false 全依赖 AST 去重），并已同步更新 p1b_codegen_tests 默认断言为 1 条。
+- D418 按实施 SOP §4.3 连带补齐了 C99 端 pub fn 实例方法入口/出口/错误出口 invariant 编织与配对 .jni 不变式继承，并通过中立层唯一判定函数与现有 requires/ensures 契约开关保持双端 1:1 一致。
+- D415 已彻底移除 std::std.mem 硬编码特判，仅对未装载依赖的单文件内联测试夹具保留结构性回退（c.declKey 为空且 this.fns 无该声明），待单文件测试统一接入包装载器后可退役。
+- 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
 
 ## 流程摩擦
 
