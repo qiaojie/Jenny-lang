@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：09f77122
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h51m（Agent 1h39m + 测试 12m12s）；消耗：agy 2.63M · claude 7.91M ($4.03)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：f60881c1
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h55m（Agent 1h39m + 测试 16m9s）；消耗：agy 2.63M · claude 7.91M ($4.03)
 
 ## 状态迁移
 
@@ -18,11 +18,15 @@
 | 2026-12-11 02:34:14 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md |
 | 2026-12-11 02:35:06 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-11 04:05:20 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 19cb3074 |
+| 2026-12-11 04:09:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-ffi-1-raw-phantom-unsafe-api |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m12s · regress 3m45s · regress --catalog 0s；合计 4m57s
 - verify：通过 @4a4edd3e（第 4 次，297.4s；regress 50/50）
+- 预检分步耗时：preflight 12s · regress 3m45s · regress --catalog 0s；合计 3m57s
+- preflight：退出码 0；regress 50/50；catalog 一致
+- formal：preflight 第 9 项（f60881c1）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
 
 ## 任务告知与需留意事项
 
