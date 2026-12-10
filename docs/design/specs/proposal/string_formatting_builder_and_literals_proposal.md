@@ -5,10 +5,10 @@
 - **历史状态**：`v1`（2026-10-30 起草；2026-11-02 阶段 2 评审指出码号冲突、解糖非法、`error.format()` 关系未定与 32 位位域写死 64 位，待修订）
 - **级别**：A 级语言变更（新增反引号原始/多行字面量 `` `...` `` 与插值字面量 `f"..."` / `` f`...` `` 词法语法、新增内建可变构建器 `StringBuf`、内建错误 `FmtError` 与特征 `FmtWrite` / `Display` / `Debug` 及 `Debug` 自动合成规则；不新增引用构造器或存储域，不适用构造器四微矩阵，视图与独占借用安全性推演见 §3.2–§3.3）
 - **优先级**：**P1（`v0.3` `M0.3.1` 核心语言体验底座，`std.str` / `std.fmt` / `std.path` / `std.io` 正式版前置）**
-- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（分 `P06-1`～`P06-3` 三切片推进，详见 §6；与 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.4 / §6.1 完全对齐）
+- **建议实施阶段**：**`v0.3` Wave 2B（分 `P06-1`～`P06-3` 三切片推进，详见 §6；与已拍板的 [`v0.3` 协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 完全对齐）**
 - **关联规范与设计文档**：
   - 正式参考：[`R01` §2](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §3](../reference/02_type_system.md)、[`R03` §1.2、§1.5、§2.1](../reference/03_traits_and_generics.md)、[`R04` §1.1、§2.3](../reference/04_errors_and_effects.md)、[`R05` §7.3](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08` §2–§3](../reference/08_ownership_and_borrowing.md)、[`R09` §2–§3](../reference/09_views_and_origin.md)、[`R14` §1.6、附录 A](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)、[`R17`](../reference/17_builtins_registry.md)
-  - 协同提案与运行期专卷：[`RT-Vol.1`（分配器与字符串运行期）](../runtime/01_allocator_and_string_rt.md)、[`P-36`（标准库四层架构）](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `mut []T` 与独占视图双轨模型）](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-39`（`InlineBuf<T, N>`）](./container_extensibility_and_inline_buf_proposal.md)
+  - 协同提案与运行期专卷：[`RT-Vol.1`（分配器与字符串运行期）](../runtime/01_allocator_and_string_rt.md)、[`P-36`（标准库四层架构）](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `mut []T` 与独占视图双轨模型）](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-39`（`InlineBuf<T, N>`）](./container_extensibility_and_inline_buf_proposal.md)、[`P-02 v3.2`（`raw(mut) u8` 退役 `ptr<T>`）](./c_ffi_and_domain_boundary_completion_proposal.md)、[`P-16 v2`（`@meta("debug_skip")` 协作）](./compile_time_reflection_and_meta_attributes_proposal.md)
 
 ---
 
@@ -175,11 +175,11 @@ val query: literal = `
 
 ```text
 StringBuf 值布局（大小 3P：64 位 24B / 对齐 8B；32 位 12B / 对齐 4B）：
-+--------------------------+-------------------------------+--------------------------+
-| data: ptr<u8> (P bytes)  | len_and_flags: usize (P bytes)| cap: isize (P bytes)     |
-+--------------------------+-------------------------------+--------------------------+
-                               ▲
-                               └─ [ is_ascii : 1 | 0 : 1 | byte_len : W-2 ]
++------------------------------+-------------------------------+--------------------------+
+| data: raw(mut) u8 (P bytes)  | len_and_flags: usize (P bytes)| cap: isize (P bytes)     |
++------------------------------+-------------------------------+--------------------------+
+                                   ▲
+                                   └─ [ is_ascii : 1 | 0 : 1 | byte_len : W-2 ]
 
 堆块布局（当 cap > 0 时，起始地址 data - 8 按 8B 对齐，总分配 8 + cap 字节）：
 +-------------------+-----------------------+-----------------------------------------+
@@ -202,7 +202,7 @@ data - 8 (JnStringHeader)                   data
 ```jenny_decl fragment
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct StringBuf {
-  data: ptr<u8>,
+  data: raw(mut) u8,  // 对齐 P-02 v3.2（FFI-1 退役 ptr<T> 合并 RawMutPtr）
   len_and_flags: usize,
   cap: isize,
 }
@@ -346,7 +346,7 @@ pub trait Debug {
    - 引用与句柄构造器：`heap T`（当 `T: Debug`）输出内层 `debug(*p)`；弱柄 `handle T` 与 `arena` 族输出非解引用的安全句柄摘要（如 `"handle(idx=2, gen=1)"` / `"handle(null)"`，绝不隐式读取可能失效的表项内存）。
 2. **用户名义 `struct S<T1..Tn>` 的 `pub`-only 自动合成算法**：
    - **按实例判定与显式覆写优先（对齐 `R03 §1.5 IT-8`）**：若包内对 `S` 的任一目标模式显式编写了 `impl Debug for S<...>`，编译器即停止为 `S` 的全部实例自动合成 `Debug`；
-   - **仅归纳 `pub` 字段**：令 $F_{\text{all}}$ 为 `S` 声明的全部字段序列，$F_{\text{pub}} = [f \in F_{\text{all}} \mid \text{vis}(f) = \texttt{pub}]$，$F_{\text{hidden}} = F_{\text{all}} \setminus F_{\text{pub}}$（即模块私有字段与 `pkg` 包内字段）：
+   - **仅归纳 `pub` 字段（并预留 `P-16 v2` `@meta("debug_skip")` 协作）**：令 $F_{\text{all}}$ 为 `S` 声明的全部字段序列，$F_{\text{pub}} = [f \in F_{\text{all}} \mid \text{vis}(f) = \texttt{pub} \land \neg\text{has\_meta}(f, \texttt{"debug\_skip"})]$，$F_{\text{hidden}} = F_{\text{all}} \setminus F_{\text{pub}}$（含模块私有字段、`pkg` 字段及待 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md) 落地后标有 `@meta("debug_skip")` 的 `pub` 字段）：
      - **满足性条件**：实例化后的 `S<A1..An>` 自动满足 `Debug`，**当且仅当未定义自定义 `drop` 钩子？不——`Debug` 只读借用 `self`、不复制不析构（与 `Eq`/`Hash` 怕资源句柄按位判等不同），故即使有 `drop` 钩子也不影响只读打印 `pub` 字段！唯一条件是：$F_{\text{pub}}$ 中每个公开字段实例化后的类型均递归满足 `Debug`**；
      - **工程推论**：若 `DbConn` 含有 `pub host: String` 以及私有的 `password: String`、`on_close: heap fn() -> void`（函数闭包不实现 `Debug`），因为私有字段被自动排除，$F_{\text{pub}} = [\texttt{host}]$ 满足 `Debug`，`DbConn` 依然**零样板自动获得安全的 `Debug` 实现**！
    - **输出格式（含隐藏字段省略标记 `, ..`）**：
@@ -500,7 +500,7 @@ impl Display for HexBytes {
 2. **切片 `P06-2`（内建 `StringBuf`、`FmtWrite`/`Display`/`pub`-only `Debug` 与 `f"..."` / `` f`...` `` 双后端闭环）**：
    - 同批落地 `library/builtin/*.jni`、`R01`–`R05`/`R17`/`RT-Vol.1`、插值词法栈与定型脱糖、`pub`-only `Debug` 自动合成、`jrt` + `C99`（64/32 位）双后端代码生成与 `E50` 黄金差分；
 3. **切片 `P06-3`（`std.fmt` 正式版蓝图人工冻结与实现 + `InlineTextBuf<N>` 联动）**：
-   - 按 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) 人工精雕冻结 `library/std/fmt/mod.jni`（含 `fmt.write` 编译期流式下沉与 `P-39` 合入后的 `InlineTextBuf<N>`），经 `frozen_jni` 双后端 + `max_allocs = 0` 门禁交付 `std.fmt`。
+   - 按 [`v0.3` 协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 批次 S2b 人工精雕冻结 `library/std/fmt/mod.jni`（含 `fmt.write` 编译期流式下沉与 `P-39` 合入后的 `InlineTextBuf<N>`），经 `frozen_jni` 双后端 + `max_allocs = 0` 门禁交付 `std.fmt`。
 
 ---
 

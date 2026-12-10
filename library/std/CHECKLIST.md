@@ -16,7 +16,8 @@ This checklist tracks the architectural status and verification gates of every m
 | Module | Capability Effect | Tier | Blueprint (`.jni`) | Impl (`.jn`) | `jrt` (64-bit) | `C99` (64/32-bit) | Production Upgrade Blocker / Next Action |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | `std` (root facade) | — | `Prototype` | [`mod.jni`](./mod.jni) | [`mod.jn`](./mod.jn) | Pass | Pending Gate | Export `std.cmp` & Group A–D facades; rewrite comments in English |
-| `std.mem` | Pure | `Prototype` | [`mem/mod.jni`](./mem/mod.jni) | [`mem/mod.jn`](./mem/mod.jn) | Pass | Pass | Group A: translate `.jni` prose to English + 32/64-bit holdout audit |
+| `std.mem` | Pure | `Frozen-Blueprint` | [`mem/mod.jni`](./mem/mod.jni) | [`mem/mod.jn`](./mem/mod.jn) | Pass | Pending 32-bit Gate | Batch S0: frozen English blueprint (`max_allocs=0`); awaiting 64/32-bit & holdout acceptance to promote to `Production` |
+| `std.slice` | Pure | `Frozen-Blueprint` | [`slice/mod.jni`](./slice/mod.jni) (`ops`/`search`/`sort` `pkg`) | Pending (`frozen_jni`) | Pending | Pending | Batch S0: frozen English facade + `ops`/`search`/`sort` (`vis = "pkg"`); ready for `frozen_jni` `.jn` implementation |
 | `std.cmp` | Pure | `Prototype` | [`cmp/mod.jni`](./cmp/mod.jni) | [`cmp/mod.jn`](./cmp/mod.jn) | Pass | Pass | Group A: translate `.jni`/`.jn` to English + lock single key-eval contract + wire into `std/mod.jni` |
 | `std.math` | Pure | `Prototype` | [`math/mod.jni`](./math/mod.jni) | [`math/mod.jn`](./math/mod.jn) | Pass | Pass | Group A: replace monomorphic `*_i64` stubs with type-set generic `int`/`float` + facade re-exports |
 | `std.math.int` | Pure (`pkg` target) | `Prototype` | [`math/int.jni`](./math/int.jni) | [`math/int.jn`](./math/int.jn) | Pass | Holdout Blocked (`C99-P1b`) | Group A: generalize across all 10 integer types (`Int`/`SignedInt`/`UnsignedInt`), enforce $O(1)$ intrinsics, set `vis = "pkg"`, English prose |

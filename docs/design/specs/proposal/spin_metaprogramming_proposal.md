@@ -3,7 +3,7 @@
 - **提案编号**：`P-30`
 - **版本**：`v2`
 - **提案级别**：A 级（跨核心语义、表面文法、泛型特化、编译期常量求值与 `.spun` 两阶段代码生成架构的语言设计提案）
-- **状态（2026-11-18 用户拍板）**：`v2` **已整案拍板，待阶段 3 落地**（9 项按验收线建议，见[附录 E](#附录-e拍板结论2026-11-18)）。下一行是此前的状态记录。
+- **状态（2026-12-11 前移与校订）**：✅ **`v2` 已整案拍板（2026-11-18，9 项全定，见[附录 E](#附录-e拍板结论2026-11-18)）；2026-12-11 按[协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)前移至 `v0.3`（Wave 1 `S3-Spin-1`～`3` → Wave 2B `S3-Spin-4`）并完成现行净版规范与 C99 双后端基线校订，详见[附录 F](#附录-f2026-12-11-v03-前移与现行基线校订附记)**。下一行是此前的状态记录。
 - **状态**：`v2` 修订完成，待复审
 - **起草与修订日期**：2026-11-17（`v1` 初稿；同日按独立评审[附录 B](#附录-b独立评审claude-acceptance2026-11-17) 及与用户的方案架构讨论修订至 `v2`，对账表见[附录 C](#附录-cv2-修订对账表)）
 - **关联任务**：[`docs/handoff/T-20261117-spin-proposal.md`](../../../handoff/T-20261117-spin-proposal.md)、[`docs/handoff/T-20261117-p30-v2-revision.md`](../../../handoff/T-20261117-p30-v2-revision.md)
@@ -787,4 +787,54 @@ MetaIdent       = "$" , Ident ;
 第 3 条（1B）因选了 1A 不再适用；第 5 条已并入第 6 项。
 
 **排期：** 阶段 3，按 §6 的 `S3-Spin-1`～`4` 推进。前置是 `D166` 门禁。拍板前不改现行规范的约束随本次拍板解除，按[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 3 步同批切换。
+
+---
+
+## 附录 F：2026-12-11 `v0.3` 前移与现行基线校订附记
+
+> **校订性质**：本附录**不推翻** 2026-11-18 已整案拍板的 9 项核心结论（见[附录 E](#附录-e拍板结论2026-11-18)），仅在将本提案由远期前移至 **`v0.3`**（见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）开工前，将 2026-11-18 拍板以来的四项重大仓库基线演进（`R01`–`R17` 净版切流、`P-04` 落地、`M0.2.3` C99 原生后端 + `runtime/c99/rt_core.h` 落地、`Ref-0`～`Ref-4b` + `Std-Found-1`～`5` 落地）精确对账，作为 `S3-Spin-1`～`4` 实施单的现行基线依据。
+
+### F.1 规范卷映射与专章编号校订（原拍板 7A 对齐净版）
+
+1. **旧卷号 → 现行净版短代号**：正文各处所引 `next/00`、`next/01`、`next/08`、`next/09`、`surface/02`、`core/01`–`04` 均已于 `2026-12-06` 净版切流为 `R01`–`R17`（见 [`docs/design/specs/README.md`](../README.md)）。
+2. **专章编号定格为 `R19`**：原拍板 7A“新建 `next/11_comptime_and_spin.md`”对齐现行净版参考体系，正式定格为新建 **`R19`（`docs/design/specs/reference/19_comptime_and_spin.md`）**（排在 `P-02 v3.2` `C02 → R18` 之后；`v0.4` 并发卷 `C01` 升格相应顺延为 `R20`），并纳入 `ZERO_DEBT_VOLUMES` 硬门禁；同步兑现 `R01 §2` 对元编程专章的导览承诺并关闭台账 `D166`。
+3. **落卷时同步修正的 3 条历史 Minor（附录 E 文末）**：
+   - 将正文中“普通泛型函数必须受约束”修正为“普通泛型函数可无约束，但体内仅可使用已声明约束及 10 项内建谓词的 `@spin if`”；
+   - `spin.feature(name)` 维持 `E0109` 门禁后置（当前 `R05 §3.3` `Tapestry.toml` 尚无 `[features]` 节，待后续独立补齐 `[features]` 清单规范后再放开）；
+   - `R19` 规范正文对 `@spin for` 仅规定“每轮为独立块作用域、本轮末尾按 LIFO 确定性析构”的语义（展开为 `if true { ... }` 仅作为当前 `.spun` 实现手法，不写入语言语义）。
+
+### F.2 `spin.*` 平台/策略值集与 `P-04` 现行对齐
+
+1. **`spin.gc_policy: literal` 候选值集锁死为 `R13 §11` 现行三档**：`P-04` 已于 `v0.2` 验收合入 [`R13 §11`](../reference/13_gc_and_managed_heap.md#11-编译策略gc_policy与跨界强环)，封闭候选值集正式确定为 **`{"cyclic", "rc_only", "forbid"}`**（取代正文 §3.2.1 残留的 `"tracing"` 与“待定”表述）；与该三档之外的字符串字面量比较直接报编译期错误。
+2. **`spin.target_pointer_width: usize` 与目标三元组同源**：`S3-Spin-1` 读取的 `spin.target_pointer_width`（`32` 或 `64`）必须与编译器现行 `--target-bits=32|64`（`E49`、`std_test --c99-bits32`）使用同一目标配置源，确保 32/64 位双字长条件裁剪与 `isize`/`usize` 透明别名 100% 一致。
+
+### F.3 `JnTypeDict.pred_mask` 的 C99 物理布局校订（对齐 `runtime/c99/rt_core.h`）
+
+1. **现行 C99 物理基线实测**：[`runtime/c99/rt_core.h`](../../../../runtime/c99/rt_core.h#L280-L307) 现行 `jn_type_dict_t` 为十元组（对齐 `8B`），槽 9 为 `bool is_direct_gc`，当前以 `_Static_assert` 锁死 64 位 `sizeof == 80B`、32 位 `sizeof == 56B`。
+2. **按拍板 1A 追加槽 10 `uint32_t pred_mask` 的双字长对齐**：
+   - 在 `S3-Spin-2` 中于 `jn_type_dict_t` 末尾紧接 `bool is_direct_gc` 追加 **`uint32_t pred_mask`**（`bit 0..9` 按正文 §3.2.3 固定位序编码 10 项闭合内建谓词，其中 `GcTrace` 对应现行 `R03 §4` 谓词 `MayContainStrongGc`；高 22 位预留供后续按需扩展 `NonView`/`Boxable`/`FfiSafe`）；
+   - **64 位零体积膨胀**：槽 9 `bool is_direct_gc` 位于偏移 `72`，其后原为 `7B` 尾填充，紧接 `uint32_t pred_mask`（偏移 `76`）后 64 位 `sizeof(jn_type_dict_t)` **维持 `80B` 不变**；32 位端在 `S3-Spin-2` 第 0 步设计卡核对槽位偏移并同步更新 `rt_core.h`、`R03 §3.2` 与 `E49` `_Static_assert`；
+   - `type_id`（槽 0）计算公式保持零影响。
+
+### F.4 C99 双后端协同、`const fn` 标准库契约与诊断码拆分
+
+1. **C99 后端全链路纳入 `S3-Spin-1`～`4` 验收**：
+   - `S3-Spin-1`（平台 `@spin if`）：在 `resolveModule` 之前静态裁剪，C99 与 `jrt` 后端天然零新增运行时节点，但须通过 `E50` 双后端差分验证跨平台与 32/64 位分支；
+   - `S3-Spin-2`（普通泛型 `T is <10谓词>`）：在 C99 单态化路径（`backend/lower/mono.ts`）中直接将具体类型的谓词折叠为编译期布尔常量消除死分支，与 `jrt` 字典 `predMask` 路径跑 `E50` 差分验证 100% 等价；
+   - `S3-Spin-3`（`const fn` / `const { ... }`）：在 `Ref-1d` 已收口的整型 CTFE 引擎基础上升级为统一 `ConstEval`，必须同时支持 ① 纯标量函数、② 带 `struct invariant` 构造与方法（直接服务 `std.time.Duration` 批次 S1 常量契约）、③ 标量类型集泛型（如 `pub const fn ilog2<T: UnsignedInt>(n: T) -> isize`，服务泛型 `std.math` 批次 S1）；并以 `E50`（`jrt ↔ C99`）验证 `const { f(x) } == f(x)` 比特级一致；
+   - `S3-Spin-4`（`@spin fn<T>` + `.spun/`）：按拍板 **9A**，`.spun/<caller>.spun.jn` 产出的具体实例函数进入 `backend/lower/` 与 `backend/c99/` 后统一发射为 C99 **`static` 内部链接函数**，确保跨模块实例化零链接符号冲突；同步经 `E50` 双后端差分验收。
+2. **诊断码拆分（落实拍板 6A + 附录 D.3 #5）**：合入 `R15` 时不预占号，按功能拆分分配两个清晰诊断码：
+   - **`SPIN_EVAL_ERROR`**（`E03xx` 码族下一空号）：编译期纯度违例、求值步数/栈深超限、模板实例化深度/展开数超限、`@spin for` 违禁 `break`/`continue`、编译期 `invariant` 违例；
+   - **`SPIN_TEMPLATE_PRIVATE_REF`**（`E05xx` 可见性码族下一空号）：`pub @spin fn` 模板定义处引用本模块私有项。
+3. **对 `P-16 v2` 与 `P-29b` 的统一纺纱扩展口**：`S3-Spin-4` 在 `sema/spin_weaver.ts` 中将 `@spin for` 的迭代源抽象为可扩展 `SpinIterable` 接口——`S3-Spin-4` 先落地整型区间 `lo..hi` / `lo..=hi`，后续 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`fields_of` / `variants_of`）与 [`P-29b`](./user_variadic_type_params_proposal.md)（`<...T>` 参数包展开）直接复用同一套五步 `.spun/` 管线、三段式诊断回指与防膨胀上限，零平行引擎。
+
+### F.5 `v0.3` 分波落点（对齐协同总计划）
+
+| 切片 | 目标波次 | 核心解锁价值 |
+| :--- | :---: | :--- |
+| **`S3-Spin-1`**（平台/静态 `@spin if` + 关 `D166` 门禁） | **Wave 1**（与 `FFI-1`/`P39-1` 错峰） | 消除语句位 `TyCoverageError` ICE；为 Wave 3 `FFI-2`～`4` 与 Layer 3 OS 模块提供跨平台 `.jn` 绑定能力 |
+| **`S3-Spin-2`**（普通泛型 `T is <10谓词>` + `pred_mask`） | **Wave 1** | 为 `std.collections` / `std.slice` 解锁 `TrivialCopy`/`NeedsDrop`/`GcTrace` 底层分流 |
+| **`S3-Spin-3`**（`const fn` + `const { ... }`） | **Wave 1** | 解锁 **标准库批次 S1**（`std.cmp`/`math`/`hash`/`rand`/`Duration`/`codec`）完整 `pub const fn` 终态冻结 |
+| **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，解锁 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b`](./user_variadic_type_params_proposal.md) |
+
 
