@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
+| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md](decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-11 04:05:20 +09:00）
+
+- **做了什么**：已完成 FFI-1 全栈编码与自检：把旧的 ptr 合并为统一的 raw / raw(mut) 指针家族，彻底封堵了 D385 自动解引用漏洞，落地了块级 mask [Unsafe]、@unsafe_api、@safe_send/@safe_sync、FfiSafe 与零字节 Phantom<T>，同步更新了全部规范真值源与 Lean 形式化证明（零滞后）。主控 verify 50 项全量回归、catalog 一致性、impact_scan 零预测外变化、patch_census 零新增补丁标记、3000 轮新种子模糊测试（836491000，零缺陷）及 6 刀撤回变异全部实测通过，三件套与台账提案已收口，等待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h17m · 测试耗时 12m12s · Token 2.05M（in 1.69M / out 365.6k / think 94.0k / cache 95.21M） · 2 轮
+- **相关产出**：提交 `19cb3074` · [docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,9 +87,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 21m30s（Agent 21m30s + 测试 0s）
-- **累计 Token 与费用**：agy 584.1k · claude 7.91M ($4.03)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h51m（Agent 1h39m + 测试 12m12s）
+- **累计 Token 与费用**：agy 2.63M · claude 7.91M ($4.03)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [详细流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 用户决策 Q1(3) 裁定 E0601 在 R15 标为“已分配”（偏离交接单 §1.1 #2 原要求的“现行”），verify/ffi/ffi_safe.ts 独立检查入口由 tests/ffi/run_tests.ts T4 单测覆盖，泛型 <T: FfiSafe> 约束按现行 E0515 落地。
+  - P-02 v3.2 §8.4 表格将无约束泛型别名 CP<str> 笔误写作 E0203，按 P-02 §3.2 #3、R15 E0305 与核对补充 #4 统一实现为 E0305（源码直接 raw str 仍报 E0203），已记入任务日志备查。
+  - 连带同源根治了 sema/builtins.ts parseCoreTypeStr 与 decl_check/type_utils.ts coreToTypeExpr 漏解析内建 raw 返回型的问题（消除 E34 唯一 compat/ref 能力跳过并防 as_ptr 错型误放），以及 decl_check/check.ts 泛型空结构体构造 e.ty 缺实参问题（确保 Vec<Phantom<i64>>.push(Phantom {}) 在 C99 零平行表复用空结构体路径）。
+  - Phantom<T> 全局预导入后与 c99_abi_lower_tests.ts T04 原夹具 struct Phantom<T> 触发 E0317，已将该测试夹具改名为 DummyTag<T> 保持 T04 五类临时值对照不变；只读历史探针 X0/Q20 在 probe_conform_lib.ts 登记 E0611 豁免；核对补充 #9 复核 library/archive/v2.0_std/ 16 份文件经 impact_scan 确认 0 诊断变化。
 <!-- ORCH:END:human_summary -->

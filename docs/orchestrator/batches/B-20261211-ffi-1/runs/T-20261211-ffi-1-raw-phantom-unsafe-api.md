@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：ba726d04
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 21m30s（Agent 21m30s + 测试 0s）；消耗：agy 584.1k · claude 7.91M ($4.03)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：09f77122
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h51m（Agent 1h39m + 测试 12m12s）；消耗：agy 2.63M · claude 7.91M ($4.03)
 
 ## 状态迁移
 
@@ -17,7 +17,16 @@
 | 2026-12-11 02:26:50 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 77aa8b86 并推送 |
 | 2026-12-11 02:34:14 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md |
 | 2026-12-11 02:35:06 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-11 04:05:20 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 19cb3074 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 1m12s · regress 3m45s · regress --catalog 0s；合计 4m57s
+- verify：通过 @4a4edd3e（第 4 次，297.4s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 用户决策 Q1(3) 裁定 E0601 在 R15 标为“已分配”（偏离交接单 §1.1 #2 原要求的“现行”），verify/ffi/ffi_safe.ts 独立检查入口由 tests/ffi/run_tests.ts T4 单测覆盖，泛型 <T: FfiSafe> 约束按现行 E0515 落地。
+- P-02 v3.2 §8.4 表格将无约束泛型别名 CP<str> 笔误写作 E0203，按 P-02 §3.2 #3、R15 E0305 与核对补充 #4 统一实现为 E0305（源码直接 raw str 仍报 E0203），已记入任务日志备查。
+- 连带同源根治了 sema/builtins.ts parseCoreTypeStr 与 decl_check/type_utils.ts coreToTypeExpr 漏解析内建 raw 返回型的问题（消除 E34 唯一 compat/ref 能力跳过并防 as_ptr 错型误放），以及 decl_check/check.ts 泛型空结构体构造 e.ty 缺实参问题（确保 Vec<Phantom<i64>>.push(Phantom {}) 在 C99 零平行表复用空结构体路径）。
+- Phantom<T> 全局预导入后与 c99_abi_lower_tests.ts T04 原夹具 struct Phantom<T> 触发 E0317，已将该测试夹具改名为 DummyTag<T> 保持 T04 五类临时值对照不变；只读历史探针 X0/Q20 在 probe_conform_lib.ts 登记 E0611 豁免；核对补充 #9 复核 library/archive/v2.0_std/ 16 份文件经 impact_scan 确认 0 诊断变化。
