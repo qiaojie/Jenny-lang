@@ -245,6 +245,7 @@ function substWithEnv(
   query: TypeQueryContext,
   realTypeParams?: readonly TypeParam[],
   selfTraitKey?: string | null,
+  strictAssoc = true,
 ): TypeExpr {
   const withSelf = selfTy !== null ? substSelfType(t, selfTy, selfTraitKey ?? undefined) : t;
   let sub = withSelf;
@@ -276,6 +277,7 @@ function substWithEnv(
       sub = query.resolveType(sub);
     } catch (err) {
       if (err instanceof AssocProjUnresolvedError) {
+        if (!strictAssoc) return sub;
         throw new LowerUnsupportedError("ASSOC_PROJ_UNRESOLVED", err.message, t.span);
       }
       throw err;
@@ -1378,6 +1380,9 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
   function scanExpr(e: Expr, item: WorkItem, expectedTy?: TypeExpr | null): void {
     const subTy = (t: TypeExpr): TypeExpr =>
       substWithEnv(t, item.typeEnv, item.selfType, input.query, item.typeParams, item.traitKey);
+    // 试探性表达式静态路径头展开（如 `f64.NAN.is_nan()` 可能是标量常量而非关联类型投影）：未命中关联绑定时保留原节点，不误报 ASSOC_PROJ_UNRESOLVED
+    const subTySpeculative = (t: TypeExpr): TypeExpr =>
+      substWithEnv(t, item.typeEnv, item.selfType, input.query, item.typeParams, item.traitKey, false);
 
     // 收集节点类型与隐式擦除转换（ToDyn / ToHeapDyn）
     if (e.ty !== undefined) {
@@ -1525,7 +1530,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             [],
             e.target.span,
             input.typeAliases ?? new Map(),
-            subTy,
+            subTySpeculative,
           );
           if (resolvedFieldHead.kind === "TypeName") {
             const rn = nomName(resolvedFieldHead);
@@ -1546,7 +1551,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
             [],
             e.target.span,
             input.typeAliases ?? new Map(),
-            subTy,
+            subTySpeculative,
           );
           if (resolvedFieldHead.kind === "TypeName") {
             const rn = nomName(resolvedFieldHead);
@@ -1692,7 +1697,7 @@ export function collectMonoProgram(input: MonoInput): MonoProgram {
                   subImplArgs,
                   e.callee.target.span,
                   input.typeAliases ?? new Map(),
-                  subTy,
+                  subTySpeculative,
                 )
               : null;
           const ownerKey = recvConcrete !== null

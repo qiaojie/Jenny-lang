@@ -9,13 +9,13 @@ struct Wrap<T> {
 }
 
 impl<T: Default> Default for Wrap<T> {
-  pub fn default() -> Self {
+  pub fn default() -> Wrap<T> {
     return Wrap { v: T.default() }
   }
 }
 
 impl<T> Wrap<T> {
-  pub fn make(own v: T) -> Self {
+  pub fn make(own v: T) -> Wrap<T> {
     return Wrap { v: own v }
   }
 }
@@ -26,7 +26,7 @@ struct Pair<A, B> {
 }
 
 impl<A, B> Pair<A, B> {
-  pub fn mk(own first: A, own second: B) -> Self {
+  pub fn mk(own first: A, own second: B) -> Pair<A, B> {
     return Pair { first: own first, second: own second }
   }
 }

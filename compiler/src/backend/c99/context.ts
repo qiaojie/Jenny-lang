@@ -1112,6 +1112,7 @@ export class C99CodegenCtx {
     selfOverride?: TypeExpr | null,
     typeParamsOverride?: readonly TypeParam[],
     traitKeyOverride?: string | null,
+    strictAssoc = true,
   ): TypeExpr {
     const top = this.substOverrideStack[this.substOverrideStack.length - 1];
     const selfTy = selfOverride !== undefined ? selfOverride : (top !== undefined ? top.selfType : (this.activeFn?.selfType ?? null));
@@ -1144,15 +1145,16 @@ export class C99CodegenCtx {
       }
       cur = substTypeParamsStatic(cur, tps, args, this.projTraitLookup, { substConstArgs: true });
     }
-    return this.resolveType(cur);
+    return this.resolveType(cur, strictAssoc);
   }
 
-  resolveType(raw: TypeExpr): TypeExpr {
+  resolveType(raw: TypeExpr, strictAssoc = true): TypeExpr {
     if (this.query.resolveType === undefined) return raw;
     try {
       return this.query.resolveType(raw);
     } catch (err) {
       if (err instanceof AssocProjUnresolvedError) {
+        if (!strictAssoc) return raw;
         throw new C99CodegenError("ASSOC_PROJ_UNRESOLVED", err.message, raw.span);
       }
       throw err;

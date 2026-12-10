@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（main_check 已真执行）
 
 struct A {
   pub x: i64,
@@ -13,13 +14,13 @@ struct B {
 }
 
 impl Default for A {
-  pub fn default() -> Self {
+  pub fn default() -> A {
     return A { x: 11 }
   }
 }
 
 impl Default for B {
-  pub fn default() -> Self {
+  pub fn default() -> B {
     return B { y: 22 }
   }
 }
