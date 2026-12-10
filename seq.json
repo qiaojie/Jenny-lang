@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 446,
+    "D": 447,
     "T": 22,
     "G": 60,
     "AF": 4,
@@ -1133,6 +1133,14 @@
       ],
       "task": "T-20261210-std-found-2a-generics-invariant",
       "at": "2026-12-10T07:57:48.023Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D447"
+      ],
+      "task": "T-20261210-std-found-2b-p42-hw-intrinsics",
+      "at": "2026-12-10T09:43:53.981Z"
     }
   ]
 }
