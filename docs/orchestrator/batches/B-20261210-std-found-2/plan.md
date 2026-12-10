@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
+| T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
 | T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
@@ -25,7 +25,7 @@
 | P01 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §4.2 #3 建议用 rg / grep | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P02 | T-20261210-std-found-2a-generics-invariant | 完成 Std-Found-2a 第 0 步设计卡（8 项根因、全仓触点矩阵、14 条 FC 防线与零变化 impact-：本单交接单第 2 项（D416）要求“ | 中 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P03 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run  | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
-| P04 | T-20261210-std-found-2a-generics-invariant | 验收线退回：compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef：bpDeclForInv 不再回退裸名 ct | 低 | 待处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
+| P04 | T-20261210-std-found-2a-generics-invariant | 验收线退回：compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef：bpDeclForInv 不再回退裸名 ct | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -120,6 +120,12 @@
 - **做了什么**：第 1 轮返工已全部完成并通过主控自检：已把实例方法的蓝图声明查表统一收进两端共用的中立查找函数，彻底去掉 C99 不变式判定里的裸函数名回退，跨模块同名顶层公开函数不再误伤结构体的私有方法。同时补齐了跨模块私有方法不变式防串扰和包内非入口模块仅跑自身测试两条双端常驻回归测试，修复前精准复现故障、修复后两端结果完全一致，并完成了撤回变异验证与全量 50 项回归。台账、任务日志与交接单返工汇总已同步提交，等待独立验收复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m13s · 测试耗时 4m55s · Token 129.6k（in 107.7k / out 21.9k / think 6.0k / cache 11.10M） · 4 轮
 - **相关产出**：提交 `3ddd4533` · [docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [docs/handoff/T-20261210-std-found-2a-generics-invariant.md](../../../handoff/T-20261210-std-found-2a-generics-invariant.md)
+
+#### 步骤 10：主控预检与全量回归（2026-12-10 17:17:59 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261210-std-found-2a-generics-invariant。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m56s
+- **相关产出**：提交 `8b7a1303`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,8 +133,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-2a-generics-invariant · Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h50m（Agent 1h28m + 测试 21m39s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h54m（Agent 1h28m + 测试 25m35s）
 - **累计 Token 与费用**：agy 2.53M · claude 20.25M ($8.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2a-generics-invariant.md) · [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [详细流水](runs/T-20261210-std-found-2a-generics-invariant.md)
 - **需你留意的任务事项（共 6 项）**：

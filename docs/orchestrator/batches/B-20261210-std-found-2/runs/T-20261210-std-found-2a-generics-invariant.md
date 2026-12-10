@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-2
-- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：b07c4e25
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h50m（Agent 1h28m + 测试 21m39s）；消耗：agy 2.53M · claude 20.25M ($8.99)
+- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：8b7a1303
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h28m + 测试 25m35s）；消耗：agy 2.53M · claude 20.25M ($8.99)
 
 ## 状态迁移
 
@@ -22,14 +22,15 @@
 | 2026-12-10 16:46:08 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-2a-generics-invariant |
 | 2026-12-10 17:02:48 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-10 17:13:59 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3ddd4533 |
+| 2026-12-10 17:17:59 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-2a-generics-invariant |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 1m14s · regress 3m41s · regress --catalog 0s；合计 4m55s
 - verify：通过 @9d3027ca（第 1 次，294.7s；regress 50/50）
-- 预检分步耗时：preflight 2m4s · regress 3m39s · regress --catalog 0s；合计 5m44s
+- 预检分步耗时：preflight 16s · regress 3m39s · regress --catalog 0s；合计 3m56s
 - preflight：退出码 0；regress 50/50；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full） 51s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 14s · fuzz --gc-fault 9s；合计 1m14s
 - regress --full：50/50（全量复用 PREFLIGHT 在 ef3346c0 上的实测；E16x --full 本次实跑通过）
 - patch_census：| 合计 | 98 | 41 | 5 | 214 | 161 | 32（+1） | 13 |
