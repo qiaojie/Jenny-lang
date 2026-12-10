@@ -282,13 +282,13 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
    - 口径：在 `library/builtin/marker.jni` `FaultCode` 增补 `FfiBoundaryFault`，并同步更新 `builtin_sync.ts` `FAULT_CODE_NAME_MAP`、`c99/emit_{agg,builtin,pat}.ts` 与 `jrt` 映射表。
 3. **`RawPtr<T>` / `RawMutPtr<T>` 与 `Phantom<T>` 的基础协议 Trait 登记**：
    - 依据：`P-02 v3.2` §3.2 #4 与 `library/builtin/{domains,arena,scalars}.jni` 全量 `TrivialCopy` 惯例；
-   - 口径：① `RawPtr<T>` / `RawMutPtr<T>` 登记 `Eq`、`Hash`、`Clone`（禁 `Ord`；`Default` 仅由 `Nullable` 赋予 `raw?`/`raw(mut)?`）；② `Phantom<T: NonView>` 登记 `Eq`、`Hash`、`Default`、`Clone`（0B 标记无运行期状态，不影响 `Phantom<T>` 所有权分类严格穿透 `T`）。
+   - 口径：① `RawPtr<T>` / `RawMutPtr<T>` 登记 `Eq`、`Hash`、`Clone`（禁 `Ord`；`Default` 仅由 `Nullable` 赋予 `raw?`/`raw(mut)?`）；② `Phantom<T: NonView>` 登记 `Eq`、`Hash`、`Default`、`Clone`（0B 标记无运行期状态，不影响 `Phantom<T>` 所有权分类严格穿透 `T`）。（已由 Q1 取代，实际口径见 §7.1：`Phantom<T>` 只登记 `Eq` / `Hash` / 条件 `Clone`，不登记 `Default`）
 4. **无约束泛型别名 `type CP<T> = raw T` 代入视图 `CP<str>` 的诊断码**：
    - 依据：`P-02 v3.2` §3.2 #3、交接单 §1.2 #2、`R15` `E0305` 与现有 `post_inst.ts:258-268` 均统一规定无约束泛型别名代入视图报 **`E0305`**（仅 `P-02` §8.4 表格中有一处笔误写成 `E0203`）；
    - 口径：按 §3.2 / `R15` / 交接单 §1.2 #2 执行，源码 `raw str` 与单目标非泛型别名 `type Bad = raw str` 报 `E0203`，无约束泛型别名 `CP<str>` / `CP<dyn Tr>` / `CP<fn()>` 报 `E0305`。
 5. **`E0610_AWAIT_IN_UNSAFE_MASK` 与闭包内不继承 `mask [Unsafe]`**：
    - 依据：`P-02 v3.2` `P02-Q11` 与交接单 §1.1 #2；
-   - 口径：在 `verify/ffi/unsafe_boundary.ts` 的词法 `mask [Unsafe]` 扫描中一并落地 `AwaitExpr` → `E0610`（以 `// vnext: true` 语料覆盖），并在遇到 `ClosureExpr` 时重置 `inUnsafeMask = false`（防止闭包捕获逃逸出 `mask [Unsafe]` 块外执行未受控不安全操作）。
+   - 口径：在 `verify/ffi/unsafe_boundary.ts` 的词法 `mask [Unsafe]` 扫描中一并落地 `AwaitExpr` → `E0610`（以 `// vnext: true` 语料覆盖），并在遇到 `ClosureExpr` 时重置 `inUnsafeMask = false`（防止闭包捕获逃逸出 `mask [Unsafe]` 块外执行未受控不安全操作）。（已由 Q1 取代，实际口径见 §7.1：闭包体按词法位于块内，继承外层 `mask [Unsafe]`）
 
 ---
 
@@ -304,6 +304,7 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
    - `decl_check/check.ts:1946` 泛型空结构体构造在 `leafCompat` 先写入裸 `TypeName`（如 `Phantom`）后允许 `commitTy` 升级为完整实参类型 `Phantom<i64>`，解决 `Vec<Phantom<i64>>.push(Phantom {})` 在 C99 后端的 `e.ty` 缺实参问题；
    - `sema/predicates.ts` 与 `formal/JennyCore/Predicates.lean` 修正 `treeOnly(raw t) = NO`；`decl_check/context.ts` `tyNoteKey` 与 `impl_pat.ts` 补齐 `TypeRef.params` 区分 `raw` 与 `raw(mut)`。
 7. **只读历史探针豁免与归档核查**：`compiler/tools/probe_conform_lib.ts` 为只读历史 `.cases` 中的 `X0`（`2026-11-08_r15_s5a_holdout.cases`）与 `Q20`（`2026-11-09_r15_s5b_impl_probes.cases`）登记 `E0611` 豁免（裸调 `import c` 未包 `mask [Unsafe]`）；核对补充 #9 复核 `library/archive/v2.0_std/` 16 份命中文件经 `impact_scan` 实测 0 诊断变化。
+8. **返工轮 `regress` 48 / 50 的 2 项失败属基准 `develop` 既有 `D451`（非本单范围）**：验收轮合并基准 `develop` `c3fb906e`（含 `f062e498` 为 `library/std/mem/mod.jni` 新增测试块）入任务分支（`7c138054`）后，`E20`（`exec_tests.ts` D340 #3）与 `E49`（`p1b_codegen_tests.ts` T13）因写死旧测试块计数在 `develop` 基线 1:1 复现失败（验收线已登记 `D451`）；本单按铁律 9 不跨单修改这两处基线断言，本单范围内全部 48 项回归门禁、`--catalog`、`preflight`、`impact_scan`、`formal_check` 与 25 组留出探针均全绿。
 
 ---
 
@@ -373,3 +374,47 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
   - `FFI-4`：C99 后端 `raw` 原生访存代码生成、`@export_c` `.h` 导出、`libjenny_rt` `FFI_BOUNDARY_FAULT` 运行期防火墙、同步 OS PAL（`BG7`）与 `C02 → R18` 升格；
   - `P39-1` / `P39-2`：`InlineBuf<T, const N>` 与 `into_iterate`；`D394`/`D395`。
 - 当前状态：**自检通过，待独立验收**。
+
+---
+
+## 8. 返工轮完成记录（2026-12-11，处理验收发现 F1 / F2 / G1 与文档对齐）
+
+### 8.1 做了什么（全部为根本解决，零临时补丁）
+
+1. **F1（根本解决：`@unsafe_api` 经类型别名调用/作值绕过 `E0611`）**：
+   - 在 `compiler/src/verify/ffi/unsafe_boundary.ts` 新增 `resolveTypeHostKey`，于 `typeHostOfExpr` 唯一入口对本地别名（`type Al = S`）、成员导入别名（`import sub.m.{S}; type Al = S` / `import sub.m.{ExportAl}`）、模块限定别名（`type Al2 = m.S` / `m.ExportAl`）、多跳别名链（`type Hop2 = ExportAl`）与泛型别名（`type BoxAl<T> = Box<T>`）统一展开到名义宿主键（带环保护）后再查 `@unsafe_api`；
+   - 新增 6 条独立 `spec_corpus` 用例：`E0611-N13`（本地别名块外调）、`E0611-N14`（成员导入别名块外调）、`E0611-N15`（模块限定别名块外调）、`E0611-N16`（泛型别名块外调）、`E0611-N17`（别名关联函数作值 `Al.make`）、`E0611-P2`（四类别名在 `mask [Unsafe]` 块内调用正例），并在 `compiler/tests/ffi/run_tests.ts` T1 补多跳与跨模块导出别名测试。
+2. **F2（根本解决：非可空 `raw` / `raw(mut)` 与 `null` 比较漏报 `E0345`）**：
+   - 在 `compiler/src/verify/decl_check/literals.ts` `literalCompatCo` 的 `fam === "null"` 唯一入口增加 `if (want.ctor === "raw") return null;`，使非可空 `raw T` / `raw(mut) T` / `raw (T?)` 在 `==`/`!=`/对称 `null == p`/绑定/调用/`if`/`match`/`catch` 控制流壳中统一拒收 `null` 报 `E0345`，同时保持可空 `raw? T` / `raw(mut)? T`（外层为 `TypeNullable`）的 `== null` / `!= null` 窄化与控制流壳完全可用；
+   - 新增 3 条 `spec_corpus` 用例：`E0345-N448`（`raw == null`）、`E0345-N449`（`raw(mut) != null`）、`E0345-P127`（`raw?`/`raw(mut)?` `== null`/`!= null` 窄化正例），并在 `compiler/tests/ffi/run_tests.ts` T1 补全控制流壳正交矩阵（SOP §5 G2 ④，含 `raw == null`、`null == raw`、`raw(mut) != null`、`raw (i32?) == null`、绑定、`if`/`match`/`catch` 8 格反例 + 可空控制流壳与窄化正例）。
+3. **G1（语料补全：`raw → raw(mut)`、`raw? → raw(mut)?` 进 `spec_corpus`）**：
+   - 新增 2 条独立 `spec_corpus` 反例：`E0345-N450`（`raw i32 → raw(mut) i32`）与 `E0345-N451`（`raw? i32 → raw(mut)? i32`），使撤回 `compat.ts` `isRawMut` 方向拦截时 `spec_corpus` 直接变红。
+4. **文档对齐**：
+   - 本日志「## 请验收线确认项」第 3、5 条末尾已补充「已由 Q1 取代，实际口径见 §7.1」；
+   - 交接单文末已追加「## 完成情况汇总（返工）」。
+
+### 8.2 返工提交
+
+- `fcd594f6`：`[agy-code] fix(ffi): 返工修复别名绕过 @unsafe_api（F1）、非可空 raw 判空（F2）并补齐 E0345 语料（G1）`
+- 返工收口文档提交（仅更新任务日志与交接单返工汇总）
+
+### 8.3 返工提交态实测验证（基准 `fcd594f6`）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控自检 | `node tools/orchestrator.ts verify` | `preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `98/41/5/214/161/32/13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）；`regress` **48 / 50**（仅 `E20` / `E49` 失败，经核对为验收合入基准 `develop` `c3fb906e`/`f062e498` 带入的既有 `D451`，本单范围内 48/48 全绿） |
+| E16 规范语料 | `cd compiler && node tools/spec_corpus.ts --strict` | 共 `3289` 条（+11）：`run 3267/3267`、`gap 18/18`、`known 4/4`、`131/131` 码全覆盖 |
+| 覆盖校验 | `cd compiler && node tools/regress.ts --catalog` | 出处 `314` 个 ID，清单 `314` 个 ID，一致 |
+| 关键子项（`verify` 内实测） | `E19`/`E23`/`E24`/`E27`/`E28`/`E29`/`E32`/`E33`/`E34`/`E36`/`E42`/`E48`/`E50` | `tsc` 0 错；`E23`/`E24` 健全性 0/0、审计 0；`E27`–`E29` 0 异常；`E32` 3143/3143；`E33` 1145/1145；`E34` `capability = 0`（3378 单元）；`E36` 冲突 0；`E42` 143/143 & 245/245（`formal_lags=0`）；`E48` 13/13；`E50` `runtimeDiffPassed=76, failed=0` |
+| FFI-1 综合套件 | `cd compiler && node tests/ffi/run_tests.ts` | **`7 / 7`** 通过（含 F2 控制流壳 8 格反例 + 可空壳正例 + F1 多跳/跨模块别名） |
+| 25 组留出探针复现 | `bash docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/run_probes.sh compiler` | `H02`（5 处 `E0611`，含 `Al.make()`）、`H06`（`S.make()`/`Al.make()`/`Al.make` 作值 3 处 `E0611`）、`H06b`（`S.make()`/`Al.make()`/`Al2.make()` 3 处 `E0611`）、`H22b`（`raw == null` / `raw != null` / `raw(mut) == null` / `is null` / `is some` 全报 `E0345`）全部命中，其余探针保持全符合 |
+
+### 8.4 返工导出副本撤回变异自证（3 / 3 全杀，`/tmp/ffi1_rw_mut` 测完已删）
+
+| 编号 | 撤回目标 | 靶标命令 | 实测结果 |
+| :--- | :--- | :--- | :--- |
+| MR1 | 撤回 `unsafe_boundary.ts` `resolveTypeHostKey` 别名展开（F1） | `spec_corpus.ts --filter E0611-N13..N17` | `exit=1`：`E0611-N13`～`N17` 全部 5 条失败（均缺 `E0611`） |
+| MR2 | 撤回 `literals.ts` 非可空 `raw` 拒收 `null`（F2） | `spec_corpus.ts --filter E0345-N448 --filter E0345-N449` | `exit=1`：`E0345-N448` / `E0345-N449` 全部 2 条失败（均缺 `E0345`） |
+| MR3 | 撤回 `compat.ts` `isRawMut(want) && !isRawMut(act)` 拦截（G1 / MA3） | `spec_corpus.ts --filter E0345-N450 --filter E0345-N451` | `exit=1`：`E0345-N450` / `E0345-N451` 全部 2 条失败（均缺 `E0345`） |
+
+- 返工状态：**自检通过，待独立验收**。
