@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-std-bugfix-1
-- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：6f2670e8
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 16m20s（Agent 16m20s + 测试 0s）；消耗：agy 476.9k
+- 工作分支：orch/T-20261211-std-bugfix-1-slice-str-contract-cli；最新提交：921199a2
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 18m42s（Agent 18m42s + 测试 0s）；消耗：agy 476.9k · claude 1.18M ($1.15)
 
 ## 状态迁移
 
@@ -15,6 +15,7 @@
 | 2026-12-11 03:09:44 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-11 03:09:45 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261211-std-bugfix-1-slice-str-contract-cli 与独立 worktree，先做第 0 步 |
 | 2026-12-11 03:26:13 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 e63cc8d5 并推送 |
+| 2026-12-11 03:28:41 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
+| T-20261211-std-bugfix-1-slice-str-contract-cli | 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261211-std-bugfix-1-slice-str-contract-cli | [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单验收标准第 1 条要求跑 node compiler/tools/regress.ts --full  | 低 | 已处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
-| P02 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】本批次 docs/orchestrator/batches/B-20261211-std-bugfix-1/ | 低 | 已处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
+| P02 | T-20261211-std-bugfix-1-slice-str-contract-cli | 【流程摩擦·agy-code·第 0 步：写设计卡】本批次 docs/orchestrator/batches/B-20261211-std-bugfix-1/ | 低 | 待处理 | [issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md](issues/T-20261211-std-bugfix-1-slice-str-contract-cli.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -64,6 +64,12 @@
 - **做了什么**：第 0 步设计卡和全仓排查已经完成，五项阻塞标准库的缺陷都已在当前基线上复现并找到真正根因：除了定位到数组切片、蓝图契约串挂、单文件孤儿误报和全量运行枚举范围外，还查实字符串字面量在参考运行时里其实被当成了 String、而非裸字符串，因此改为统一按 str / String / literal 三态边界转换，彻底对齐检查器和原生后端。同时顺带查出栈动态分配切片和字符串字节切片也有同样的缺字典问题，改动极小、已作为连带修复纳入本单；而 Arena 切片因涉及独立运行时模块，已按规范登记为新缺陷 D450 留作另案。整体无规范争议、无需停单裁定，可进入独立核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m20s · 测试耗时 0s · Token 476.9k（in 386.5k / out 90.4k / think 57.3k / cache 16.17M） · 1 轮
 - **相关产出**：提交 `e63cc8d5` · [docs/log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-11 03:28:41 +09:00）
+
+- **做了什么**：这一步只读审查了实施方给 5 个缺陷写的修复方案。方案找准了根因，还比交接单多挖出几处同源问题：mono.ts 里有第 3 处按裸名查契约的地方，字符串问题的真正原因是运行时没区分 literal、str、String 三种类型，竞技场切片缺字典的问题已另登记为 D450，这些处理都对。不过有几个细节必须在编码时补上，所以给“通过附条件”：契约查找的新键格式要让 JS 和 C99 两个后端一致，不能只改一边；孤儿规则的修法不能在查不到属主时悄悄放行；字符串三态还要补泛型场景的探针。整体方向正确，不需要退回重写，可以直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m22s · 测试耗时 0s · Token 1.18M（in 38 / out 14.6k / think 7.8k / cache 1.09M） · $1.15 · 20 轮
+- **相关产出**：提交 `921199a2` · [docs/handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,9 +77,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-1-slice-str-contract-cli · 标准库清障包 1：根治 D429（jrt 数组切片扩展 Trait）、D351（str 扩展 Trait）、D443（C99 契约串挂）、D446（单文件 import std 误报 E0513）与 D449（run --all 枚举依赖测试辅助）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 16m20s（Agent 16m20s + 测试 0s）
-- **累计 Token 与费用**：agy 476.9k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 18m42s（Agent 18m42s + 测试 0s）
+- **累计 Token 与费用**：agy 476.9k · claude 1.18M ($1.15)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [交接单](../../../handoff/T-20261211-std-bugfix-1-slice-str-contract-cli.md) · [详细流水](runs/T-20261211-std-bugfix-1-slice-str-contract-cli.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 2 项）**：
