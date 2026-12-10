@@ -66,3 +66,26 @@
 - 【mono 可变状态】totalInstCount 和 9 个 usage/has* 标志原来都是 let 闭包变量，迁进 MonoCtx 或 MonoUsageState 后，所有读写点必须改成通过 ctx 引用，不能残留局部副本（防止读到陈旧值）。阶段函数之间的调用顺序和入队顺序要与原闭包一致，保证 queue 的展开顺序和 fnMap/structMap 的插入顺序逐字节不变（这些顺序会影响 --dump-lower 和 --emit-c 输出）。
 - 【layout env 绑定】resolve 和 register 是 private 方法，放进 LayoutFamilyEnv 时必须绑定 this（箭头函数或 .bind(this)）；递归一律经 env.registry.lowerInternal(..., activeValueStack, inAggregate) 回到主分派，保留缓存查表和 activeValueStack 的 try/finally 语义。buildCFieldLayouts(detail.fields, this, activeValueStack) 现有签名不变。
 - 【零差异补维度】§5 维度 3 的 lowerModuleGc 快照里，GcGuardAuditReport.sites 要按原有排序整体序列化，含 kind/capabilities/elided/elideReason/span；同时把 compositeRoots 的 name/hostKind/typeIdx、safepoints 和 nullifyPoints 的顺序纳入比对，确保 tempSeq 序号和安全点发射顺序都被覆盖。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实现提交：** `0dba3697`（`[agy-code] feat(compiler): Ref-4b 拆解 backend/lower 4 个巨型闭包函数——全函数 ≤ 291 行/0 值循环/E44(32/32)/E49(16/16)/审计 27/27 通过`）
+- **任务日志与设计卡：** [`docs/log/tasks/T-20261210-ref-4b-lower-mega-fns.md`](../log/tasks/T-20261210-ref-4b-lower-mega-fns.md)
+- **结构审计脚本：** [`docs/tests/2026-12-10_ref4b_lower_audit/audit.ts`](../tests/2026-12-10_ref4b_lower_audit/audit.ts)
+- **主要完成内容（严格 0 行为变化、严守不动 `backend/js/arena_elide.ts` 与全部并行禁区）：**
+  1. `compiler/src/backend/lower/mono.ts`（2,412L）：`collectMonoProgram`（1,701L）与内嵌 `scanExpr`（626L）拆解为显式 `MonoCtx` 驱动的 4 阶段顶层函数（`buildMonoDeclIndex` / `seedMonoRoots` / `resolveCallAndOp` / `scanConstructExpr` / `scanExpr` / `expandWorklist` / `materializeMonoItems`），全文件最大单函数 **`291L`**；
+  2. `compiler/src/backend/lower/gc_roots.ts`（1,657L）：`lowerModuleRoots`（1,258L）、`lowerUnit`（1,109L）与 `walkExpr`（497L）拆解为 `RootsModuleCtx` + `UnitRootCtx` 驱动的顶层阶段函数（`returnTransitRoot` 由 `initUnitShadowFrame` 返回、`u.tempSeq++` 原位自增），预留 `P39-1` 第 6 类 `InlineBuf` 活前缀根纯结构插槽 `dispatchCompositeRootHost`，全文件最大单函数 **`284L`**；
+  3. `compiler/src/backend/lower/gc_guards.ts`（2,111L）：`analyzeGcGuards`（890L）与 `analyzeBody`（660L）拆解为 `GuardAnalysisCtx` + `GuardBodyCtx` 3 阶段（`collectModuleGuardSites` → 恒等直通 Pass 边界 `runGuardElisionPass`（预留 `M0.3.3` 静态消检）→ `synthesizeGuardAuditReport`），全文件最大单函数 **`261L`**；
+  4. `compiler/src/backend/lower/layout.ts`（1,395L）：`LayoutRegistry.lowerInternal`（759L）拆解为 `LayoutFamilyEnv` + 9 个按类型家族独立的顶层布局器（预留 `FFI-3` `@repr(C)` `union`/位域与 `P39-1` `InlineBuf` 注释扩展位），`cConstPtr`（`:43`）原地留守兼容 `E49 T14`，全文件最大单函数 **`201L`**；
+  5. 同步刷新 [`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §2.5（最新地标与插槽、移除 4 处 `Ref-4b` 警示）与 §5 坑 9。
+- **提交态实测结果（`0dba3697`）：**
+  - `node tools/orchestrator.ts verify`：✅ **通过**（耗时 `399.5s`，已入账）：`preflight` 通过、`impact_scan` 四类差异全 **`0`**、`regress` **`50 / 50`**、`regress --catalog` 一致、`patch_census` 全表 **`S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全 `+0`）**；
+  - `audit.ts`：G2 先红 15 FAIL / 12 PASS（精确 7 个超限函数）→ 实现后 **27 / 27 PASS**（全目录超 500L 函数数 = `0`，`backend/lower/` 0 值/类型循环，全仓值循环维持 `1`）；
+  - `tsc --noEmit` 0 错；`E37` `9/9`（27/27 自检）；`E43` 48 文件 0 违规（40/40 自检）；`E44` **`32 / 32`**；`E49` **`16 / 16`**（含 `T14` `cConstPtr` 守卫）；`docs_audit.ts` 0 断链；
+  - **4 维零输出差异硬证**（`BASE=develop` vs `CUR=0dba3697` 独立进程双树导出副本）：`benchmarks/seed_10` 全 10 例 + `full_feature_lower.jn` × 64/32 位共 22 组（22 份 `--dump-lower`、154 份 `--emit-c` `.c`/`.h` 文件、22 份 `lowerModuleGc` 完整确定性快照）+ 3 组 CLI 抽检（`B01`/`B05`/`B10`）全部逐字节 **`0` diff**；
+  - **新种子 `fuzz`**（批次表追加 `246930002`，导出副本）：`--n 3000 --seed 246930002 --show 0`，2,055 变异体，362,024 步，健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
+  - **撤回变异自证**（`/tmp` 副本，4 刀，每文件 1 刀）：M1（`mono.ts#resolveCallAndOp` → `core_tests` 3/13）、M2（`gc_roots.ts#dispatchCompositeRootHost` → `E44` 23/32）、M3（`gc_guards.ts#walkCallExprGuards` → `E44` 25/32）、M4（`layout.ts#lowerStructLayout` → `E49` 11/16）全部精准变红。
+- **修法性质与台账：** 纯结构重构根本解决 4 项（补丁 0、临时措施 0）；无需更新台账、无落地提案；全部完成标准与第 0 步核对补充无遗留，移交 `claude-acceptance` 独立验收。

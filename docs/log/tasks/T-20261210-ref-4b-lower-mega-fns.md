@@ -5,7 +5,7 @@
 - **交接单：** [`docs/handoff/T-20261210-ref-4b-lower-mega-fns.md`](../../handoff/T-20261210-ref-4b-lower-mega-fns.md)
 - **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2（铁律 1～2）、§4.8、附录 A.2-1 / A.3-8
 - **同类范式与合规依据：** [`T-20261210-ref-3-c99-emit-expr-split.md`](./T-20261210-ref-3-c99-emit-expr-split.md)、[`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.5、§5 坑 9
-- **状态：** 📝 第 0 步设计卡待独立核对（`STEP0_IMPL`）
+- **状态：** 🔎 自检通过，待独立验收（实现提交 `0dba3697`）
 
 ---
 
@@ -368,3 +368,66 @@ flowchart TD
 ## 流程摩擦
 
 无。
+
+---
+
+## 9. 实施记录与提交态自检实测（G4，实现提交 `0dba3697`）
+
+### 9.1 交付文件与实测规模（`0dba3697`）
+
+严格落实第 0 步设计卡与 `claude-acceptance` 全部 9 条核对补充（`returnTransitRoot` 由 `initUnitShadowFrame` 返回值带出、`u.tempSeq++` 原位自增、`MonoCtx` 全部 9 项 `usage.*` 与 `totalInstCount` 原位读写零局部副本、`LayoutFamilyEnv` 经箭头函数绑定 `resolve`/`register`、`dispatchCompositeRootHost` 恒等转发、`runGuardElisionPass` 恒等直通、三大插槽仅留注释不添新行为或 TODO 桩、`cConstPtr` 原地留守），全部 8 个 `backend/lower/*.ts` 合计 10,432 行（本次改动/新建 7 文件如下）：
+
+| 文件 | 实测行数（`wc -l`） | 最大单函数实测（拆前 → 拆后） | 角色说明 |
+| :--- | --: | :--- | :--- |
+| `compiler/src/backend/lower/mono.ts` | 2,412 | `collectMonoProgram` 1,701L / `scanExpr` 626L → **`scanExpr` 291L**（`:1815-2105`） | 拆为显式 `MonoCtx` 驱动 4 阶段：`buildMonoDeclIndex` (`:517`) → `seedMonoRoots` (`:1369`) → `expandWorklist` (`:2186`，含 `resolveCallAndOp` `:1457`、`scanConstructExpr` `:1680`、`scanExpr` `:1815`) → `materializeMonoItems` (`:2243`)；主控 `collectMonoProgram` (`:2273`) 瘦身为 10 行 |
+| `compiler/src/backend/lower/gc_roots.ts` | 1,657 | `lowerModuleRoots` 1,258L / `lowerUnit` 1,109L / `walkExpr` 497L → **`walkExprRoots` 284L**（`:902-1185`） | 拆为 `RootsModuleCtx` + `UnitRootCtx` 驱动：`dispatchCompositeRootHost` (`:392`，**`P39-1` 插槽**)、`allocRootForType` (`:405`)、`initUnitShadowFrame` (`:430`，返回 `returnTransitRoot`)、`exprMayHitSafepoint` (`:478`)、4 组重型表达式根函数 + `walkExprRoots` (`:902`) + `walkStmtRoots` (`:1188`)、`lowerUnitRoots` (`:1474`)、`lowerModuleRoots` (`:1552`) |
+| `compiler/src/backend/lower/gc_guards.ts` | 2,111 | `analyzeGcGuards` 890L / `analyzeBody` 660L → **`walkExprGuards` 261L**（`:1503-1763`） | 拆为 `GuardAnalysisCtx`（`ManualEqOrdIndex`）+ `GuardBodyCtx` 3 阶段：`collectModuleGuardSites` (`:2000`，含 `walkCallExprGuards` `:1366`、`walkExprGuards` `:1503`、`walkStmtGuards` `:1766`) → `runGuardElisionPass` (`:2061`，**`M0.3.3` 恒等直通 Pass 边界**) → `synthesizeGuardAuditReport` (`:2066`)；主控 `analyzeGcGuards` (`:2091`) 瘦身为 21 行 |
+| `compiler/src/backend/lower/layout.ts` | 1,395 | `LayoutRegistry.lowerInternal` 759L → **`lowerBuiltinNominalLayout` 201L**（`:783-983`） | 拆为 `LayoutFamilyEnv`（构造时绑定 `resolve`/`register`，`private readonly env` 不增 `K`）+ 9 个类型家族顶层布局器（`lowerSliceOrFnLayout` `:335`、`lowerRefCtorLayout` `:386`、`lowerArrayLayout` `:548`、`lowerTupleLayout` `:612`、`lowerNullableLayout` `:647`、`lowerResultLayout` `:714`、`lowerBuiltinNominalLayout` `:783`、`lowerStructLayout` `:990`、`lowerEnumLayout` `:1032`）；`cConstPtr` (`:43`) 原地留守兼容 `E49 T14` |
+| `docs/rules/compiler_architecture_guide.md` | 256 | — | 刷新 §2.5（8 模块 10,432L、新地标函数清单与三大扩展插槽，移除 4 处“排在 `Ref-4b` 拆解”警示）及 §5 坑 9；保留 §2.6 `:157` `arena_elide.ts` 不平移说明 |
+| `docs/tests/2026-12-10_ref4b_lower_audit/audit.ts` | 360 | — | 可复现 TS AST 结构审计脚本（硬断言 FC-1～FC-7；G2 先红 **15 FAIL / 12 PASS**，精确报出 7 个超限函数 → 实现后 **27 / 27 PASS**） |
+| `docs/orchestrator/batches/B-20261210-ref-c99-lower/fuzz_seeds.json` | 28 | — | 追加登记本单未用号 **`246930002`**（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json` |
+
+### 9.2 提交态全量门禁与专检实测（`0dba3697`）
+
+| 门禁 / 专检 | 实测结果 |
+| :--- | :--- |
+| **`node tools/orchestrator.ts verify`** | ✅ **通过**（提交 `0dba3697`，耗时 **399.5s**，已由主控入账）：`preflight` 通过、`impact_scan` 四类差异全 **`0`**、`regress` **`50 / 50`**（含 `E43`/`E44`/`E48`/`E49`/`E50` Clang + GCC）、`regress --catalog` 一致、`patch_census` 全表 **`S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全部 `+0` 严格守恒）** |
+| **`tsc --noEmit`（`npm run typecheck`）** | ✅ 0 错误 |
+| **`audit.ts`（FC-1 ～ FC-7）** | ✅ **27 / 27 全部通过**（G2 先红 15 FAIL / 12 PASS，精确报出 7 个超限函数 → 拆后全目录超 500L 为 **0**，最大单函数 291L / 284L / 261L / 201L；0 `export ... from`；`cConstPtr` 原地留守；全仓值循环 SCC 恰为 1 仅 `call_sig <-> synth`；`backend/lower/` 0 值循环 / 0 类型循环 / `upward=0`；AST 消费点 100% 完备） |
+| **`E37` 全局状态守卫（`state_guard.ts`）** | ✅ `src` 扫描 **9 项**（登记 9 项：复位 6、豁免 3），`runtime` 0 项，自检 **27 / 27** 通过（`backend/lower/` 保持 0 模块级可变状态） |
+| **`E43` 导入方向守卫（`lower_import_guard.ts`）** | ✅ 扫描 **48 个文件**，**0 违规**（白名单 2/2），规则自检 **40 / 40** 通过 |
+| **`E44`（`gc_lower_tests.ts`）** | ✅ **32 / 32 全部通过** |
+| **`E49`（`c99_abi_lower_tests.ts`）** | ✅ **16 / 16 全部通过**（含 `T01`～`T16` 及 `T14` `cConstPtr` 守卫零违规；Linux arm64 宿主自动跳过 32 位原生编译） |
+| **4 维零输出差异硬证（`BASE=develop` vs `CUR=0dba3697` 独立进程双树导出副本）** | ✅ **22 组（`benchmarks/seed_10` 全 10 例 `B01`～`B10` + 涵盖泛型/算符/虚表/强 `gc` 影子帧/复合根/守卫的 `full_feature_lower.jn` × 64/32 位）+ 3 组 CLI 抽检（`B01`/`B05`/`B10`）全部 `diff -ru` 退出码 `0`（逐字节 0 diff）**：覆盖 22 份 `--dump-lower`、154 个 `--emit-c` `.c`/`.h` 文件、22 份 `lowerModuleGc` 确定性 JSON 快照（`full_feature_lower` 实测含 `typeTable=10`、`guardSites=3`、`fnPlans=8`、`defaultPlans=1`、`compositeRoots=20`、`safepoints=15`、`nullifyPoints=3`；含 `guardAuditReport.entries`、`guardSites.sites` 与各 `FnShadowPlan` 全部槽位/安全点/清零点有序比对）及 3 组 CLI `--dump-lower` / `--emit-c` |
+| **新种子 `fuzz`（批次表种子 `246930002`，导出副本）** | ✅ `node tools/fuzz.ts --n 3000 --seed 246930002 --show 0`：2,055 变异体（跳过 945），参考执行 362,024 步，接受 323 / 拒绝 1,732，**健全性缺陷 `0`（内存）/ `0`（类型）**、**审计缺陷 `0`**、不可达变多 `0` |
+| **`docs_audit.ts`** | ✅ 失效链接 0 个（272 个文件） |
+
+### 9.3 撤回变异自证（`/tmp` 导出副本，4 刀，每目标文件 1 刀）
+
+| 刀号 | 变异位置与手法 | 门禁实测响应 | 结论 |
+| :---: | :--- | :--- | :---: |
+| **M1** | `backend/lower/mono.ts#resolveCallAndOp` 函数首行短路 `return;`（跳过调用/方法单态化入队） | `tests/c99/core_tests.ts`：**`3 / 13`**（10 失败，`C99CodegenError: [MONO_FN_NOT_FOUND]`），`exit=1` | ✅ 精准变红 |
+| **M2** | `backend/lower/gc_roots.ts#dispatchCompositeRootHost` 短路跳过 `allocCompositeSlot` 登记 | `tests/lower/gc_lower_tests.ts`（`E44`）：**`23 / 32`**（9 失败，含矩阵 ⑮ / 描述符 / F1），`exit=1` | ✅ 精准变红 |
+| **M3** | `backend/lower/gc_guards.ts#walkCallExprGuards` 函数首行短路 `return;`（跳过 `CallExpr` 守卫发射） | `tests/lower/gc_lower_tests.ts`（`E44`）：**`25 / 32`**（7 失败，含守卫边界 / F1 / U3 site 锁），`exit=1` | ✅ 精准变红 |
+| **M4** | `backend/lower/layout.ts#lowerStructLayout` 篡改结构体 `logicalSize: detail.size + 8` | `tests/lower/c99_abi_lower_tests.ts`（`E49`）：**`11 / 16`**（5 失败，含 T08/T09/T13），`exit=1` | ✅ 精准变红 |
+
+### 9.4 必做防线清单（FC-1 ～ FC-10）逐号回填
+
+| 防线 | 核验位置与实测结论 | 状态 |
+| :---: | :--- | :---: |
+| **FC-1** | `audit.ts` FC-1a～1e 实测全目录超 500L 函数数为 **`0`**（`mono.ts` max 291L、`gc_roots.ts` max 284L、`gc_guards.ts` max 261L、`layout.ts` max 201L） | ✅ |
+| **FC-2** | `audit.ts` FC-2a/2b 实测 4 目标文件 0 条 `export ... from`、`layout.ts:43` `cConstPtr` 原地留守；`index.ts` 与 `LayoutRegistry` 公开签名 100% 不变 | ✅ |
+| **FC-3** | `audit.ts` FC-3a～3d 实测全仓值循环 SCC 恰为 1（仅 `call_sig <-> synth`）、`backend/lower/` 值导入与全导入均 0 SCC、`upward=0`；`lower_import_guard.ts` 48 文件 0 违规（40/40 自检） | ✅ |
+| **FC-4** | `audit.ts` FC-4a～4e 实测 `mono.ts` 8 阶段顶层函数齐全（`:517`/`:1369`/`:1457`/`:1680`/`:1815`/`:2186`/`:2243`）、`TypeExpr` 10×2 / `Expr` 29 / `Stmt` 17 全完备、`bumpMonoLimit` 与迭代 BFS 保留；M1 变异精准变红 | ✅ |
+| **FC-5** | `audit.ts` FC-5a～5e 实测 `gc_roots.ts` 8 阶段顶层函数与 `P39-1` 插槽 `dispatchCompositeRootHost` (`:392`) 齐全、`Expr` 29×2 / `Stmt` 17×2 全完备、`ASYNC_FN_UNSUPPORTED` / `AWAIT_UNSUPPORTED` 保留、`u.tempSeq++` 原位自增；M2 变异精准变红 | ✅ |
+| **FC-6** | `audit.ts` FC-6a～6c 实测 `gc_guards.ts` 7 阶段顶层函数与 `M0.3.3` 恒等直通边界 `runGuardElisionPass` (`:2061`) 齐全、`Expr` 29 / `Stmt` 17 全完备、`D372` 与 `E-1` 保留；M3 变异精准变红 | ✅ |
+| **FC-7** | `audit.ts` FC-7a/7b 实测 `layout.ts` 9 个类型家族布局器（`:335`～`:1032`）与 `lowerInternal` 8 类 `switch` + 2 前置完备、`try/finally` 守护 `activeValueStack`、`E49 T14` 全绿；M4 变异精准变红 | ✅ |
+| **FC-8** | `state_guard.ts` 9/9（`backend/lower/` 0 模块级可变状态）；`patch_census.py` 全表 `S=98 F=41 T=5 R=214 W=161 K=32 G=13`（7 项全部 `+0`） | ✅ |
+| **FC-9** | `BASE=develop` vs `CUR=0dba3697` 22 组 4 维输出（`--dump-lower` / 154 份 `--emit-c` / 22 份 `lowerModuleGc` 快照）+ 3 组 CLI 抽检逐字节 **0 diff**；`impact_scan` 四类全 **0**；`orchestrator.ts verify` **50/50** | ✅ |
+| **FC-10** | `git diff --name-only develop...0dba3697` 实测 **0 个文件**命中 `backend/js/`（尤其 `arena_elide.ts`）、`backend/c99/`、`verify/`、`sema/`、`runtime/`、`tools/`、`.agents/`、`library/`、`docs/ledger/`；`compiler_architecture_guide.md` §2.5 & §5 坑 9 已刷新，`docs_audit.ts` 0 断链 | ✅ |
+
+### 9.5 修法性质、台账与交接
+
+- **修法性质汇总**：纯结构重构 **根本解决 4 项**（`mono.ts`、`gc_roots.ts`、`gc_guards.ts`、`layout.ts` 4 个巨型闭包函数按清晰语义阶段拆解为显式上下文驱动的顶层函数，并预留 `P39-1`/`M0.3.3`/`FFI-3` 扩展插槽）；补丁 0 项；临时措施 0 项（无新登记、无待退役）。
+- **台账与提案**：无需更新台账（本单为纯结构重构，交接单未点名任何 `D/T/G` 台账编号，且 `docs/ledger/` 属并行禁区）；无落地提案。
+- **没做 / 交接**：交接单全部 7 项完成标准与第 0 步核对补充全部 9 条要求均已 100% 落实，无遗留项；提交态自检全部通过，交 `claude-acceptance` 独立验收。
