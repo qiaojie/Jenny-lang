@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
-| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
+| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -153,6 +153,12 @@
 - **做了什么**：这一步只审实施方的施工图，没有改任何代码。施工图整体方向对：新增 76 个硬件算术方法的清单、32/64 位类型映射、jrt 的精确 FMA 算法、各后端的改法和防线都核对过，没发现问题。但它漏看了一个关键文件：C 后端生成代码的前导段（emit_decl.ts）里早就有一组同类辅助函数，其中 __jn_popcount64 与施工图计划在 rt_core.h 新加的函数同名。照原方案做，C 编译会直接报重定义，还会多出两套溢出判定逻辑。所以退回让实施方补上这个触点，并确定这类辅助函数只放一处；这类改动预计一轮就能补好。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m31s · 测试耗时 0s · Token 3.06M（in 58 / out 21.7k / think 12.2k / cache 2.90M） · $2.11 · 31 轮
 - **相关产出**：[docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-12-10 17:41:55 +09:00）
+
+- **做了什么**：已按验收线首轮核对的 8 项意见完成第 0 步设计卡修订并提交，仍未改任何实现代码。本次补全了 C99 前导文件里的旧位循环和受检算术触点，拍板由运行期核心头作为唯一硬件原语定义处、删掉前导里会重定义冲突和无人调用的旧函数，并将新节标签改名避开栈模块编号冲突。同时已写清双路径零告警编译要求、模式解构“先跑出红用例再动”原则，以及防止普通浮点乘加被编译器误融合成 FMA 的对照探针，等待验收线复核放行。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m8s · 测试耗时 0s · Token 67.2k（in 42.4k / out 24.8k / think 3.5k / cache 2.58M） · 2 轮
+- **相关产出**：提交 `5e920809` · [docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -181,9 +187,9 @@
 
 #### T-20261210-std-found-2b-p42-hw-intrinsics · Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 16m56s（Agent 16m56s + 测试 0s）
-- **累计 Token 与费用**：agy 515.3k · claude 3.06M ($2.11)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 20m4s（Agent 20m4s + 测试 0s）
+- **累计 Token 与费用**：agy 582.5k · claude 3.06M ($2.11)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [详细流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
