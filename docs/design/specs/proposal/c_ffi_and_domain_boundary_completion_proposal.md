@@ -1,6 +1,7 @@
 # P-02：C FFI 互操作、外源内存 `raw T` 统一与域际边界（`C02`）闭环提案
 
 - **编号**：P-02
+- **状态（2026-12-11 实施完成）**：`FFI-1` 切片（合并 `ptr<T>` 为 `RawPtr`/`RawMutPtr`、`raw(mut)`、块级 `mask [Unsafe]` / `@unsafe_api` / `@safe_send` / `@safe_sync`、`FfiSafe` 与关 `D385`）实施单 `T-20261211-ffi-1-raw-phantom-unsafe-api` 自检通过，待独立验收；`FFI-2`～`FFI-4` 留待后续切片
 - **状态**：✅ **已整案拍板（`v3.2`，2026-12-06；待阶段 4 `S4.1`–`S4.2` 分步落地）**——① `v3` 对齐 `R01`–`R17` 净版规范升级，见[附录 A](#附录-av2--v3-全面复盘与修订对账表2026-12-06)；② `v3.1` 落实首轮[独立评审](#附录-b独立评审claude-acceptance2026-12-06)及用户 `R-1`～`R-5` 裁定，见[附录 C](#附录-cv31-独立评审修订对账与用户裁定记录2026-12-06)；③ `v3.2` 落实[定点复核](#附录-dv31-定点复核claude-acceptance2026-12-06)及用户同日确认的 `R-2b = A`（`@unsafe_api("前置条件")` 声明属性及 3 条防漏细则，零内建特判闭合 `CString.as_ptr` 与 `std.ffi`）、`R-2c = (a)`（保留 `R14` `MaskClause` 仅语义禁 `Unsafe`）、扩展 `E0613` 覆盖全部 6 个裸内存值/视图原语，并对 `P02-Q1`～`Q15` 全项拍板定案，完整对账与拍板记录见[附录 E](#附录-ev32-定点复核修订对账与整案拍板结论2026-12-06)
 - **承接范围补记（2026-12-04，`SC-Q2 = A`）**：[`P-05`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md) 归档时剥离的 Windows 16 位宽字符载体 `WCStr` / `WCString`（16 位 UTF-16LE、`0x0000` 结尾，底层 `raw u16`，不泛化为 POSIX `wchar_t*`）已在本文 §5.4 完整展开，与 `CStr` / `CString` 同批评审。
 - **级别**：A 级语言变更（涉及新引用构造器 `raw T` / `raw(mut) T` 四微矩阵、文法产生式、属性与诊断码登记、`C02` 草案升格）

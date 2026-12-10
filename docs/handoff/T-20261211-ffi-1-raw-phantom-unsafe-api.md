@@ -136,3 +136,24 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-11 02:35:06 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者 / 日期**：`agy-code`，2026-12-11
+- **主要提交**：
+  - `77aa8b86`：第 0 步设计卡、全仓触点扫描与 `impact-predict`
+  - `9e5db8b4`：FFI-1 全栈落地（规范卷 `R02`～`R08`/`R14`～`R17` 与四大真值源同步、`raw(mut)` 语法与 `core/raw_type.ts`、`verify/ffi/{raw_typing,unsafe_boundary,ffi_safe}.ts`、封堵 `D385`、`FfiSafe`/`@safe_send`/`@safe_sync`/`Phantom<T>` 0B 空结构体路径复用、`FaultCode.FfiBoundaryFault` 18 项端到端映射、`jrt`/`C99` 对 `raw` 显式失败关闭、Lean 形式化模型 `formal/JennyCore/Predicates.lean` 与 `f1_predicates.json` 零滞后同步、语料迁移与 37 条新语料、`tests/ffi/run_tests.ts` 双后端探针及批次 fuzz 种子 `836491000`）
+  - `e427814f`：补齐 `E0204-N3` 跨模块迁移（`sub/io.jn` 包入 `mask [Unsafe]` 并切 `[ffi].c.effects = ["IO"]`，避免叠报 `E0611`）
+  - `d5c5027f`：同步任务日志 `impact-predict`（含核对补充 #9 归档目录复核与 `E0204-N3/case.jn` 跨度变化）
+  - `4a4edd3e`：根本修复 `sema/builtins.ts` `parseCoreTypeStr` 与 `decl_check/type_utils.ts` `coreToTypeExpr` 解析内建 `raw`/`raw(mut)`/`raw?`/`raw(mut)?` 返回型（消除 E34 唯一 `compat/ref` capability 跳过）并补齐 E11/E29/E33 回归锁
+  - 后续收口文档提交（仅改任务日志、台账 `D385`、提案 `P-02`/`P-39`/`README` 状态与本交接汇总，不触代码）
+- **提交态实测汇总（基准 `4a4edd3e`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 297.4s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对 `develop` 全列 `+0`、`formal_check --mode lean` X1～X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致**；
+  - 关键子项实测：`E16` 规范语料 `3278` 条（`run 3256/3256`、`131/131` 覆盖）、`E26` 内建 `58 类 / 3 错误 / 50 常量 / 668 方法` 0 漂移、`E34` `capability = 0`、`E42` 形式化预言机 `predicate 143/143, matrix 245/245 (compiler_lags=10, formal_lags=0)`（已移除全部 6 条 `mat.raw.*` 豁免）、`E48` C 运行期 `13/13`（含 ASan+UBSan）、`E49` `16/16`、`E50` 双后端 `runtimeDiffPassed=76, failed=0`、`tests/ffi/run_tests.ts` `7/7`（含 `Phantom<T>` 0B 布局 / `Vec`/`[4]`/`heap` 与 `FaultCode.FfiBoundaryFault` 双后端实跑）；
+  - 新种子 Fuzz（批次表 `docs/orchestrator/batches/B-20261211-ffi-1/fuzz_seeds.json` 取号 **`836491000`**）：`fuzz.ts --n 3000 --seed 836491000 --show 0` → 变异体 `2054`（`307902` 步）、不可达变多 `0`、健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
+  - 导出副本 6 刀撤回变异（M1 `D385` 自动脱壳、M2 `@unsafe_api` 值位置、M3 `@safe_send` 递归、M4 `FfiSafe` 拒 `bool`、M5 `Phantom` `MayContainStrongGc` 穿透、M6 `jrt` `raw` 失败关闭）：**6 / 6 均立红命中**；
+  - 台账与提案：`docs/ledger/compiler.md` `D385` 已标“已实施修复，待独立验收”；`P-02`、`P-39` 与 `proposal/README.md` 已同步本单实施完成状态。
+- **需留意与交接**：详见任务日志 `docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md` 的 `## 需留意事项（告知）` 与 `## 没做 / 交接`（含用户决策 Q1(3) `E0601` 标 `已分配` 偏离交接单 §1.1 #2、`P-02 §8.4` 表格 `CP<str>` `E0203` 笔误记录，以及留给 `FFI-2`～`FFI-4`、`P39-1`、`P39-2` 的边界项）。

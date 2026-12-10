@@ -294,13 +294,82 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
 
 ## 需留意事项（告知）
 
-1. **本机 Lean 工具链可用**：本机已安装 `/home/ubuntu/.elan/bin/{lake,lean}`，实施阶段将直接更新 `formal/JennyCore/Predicates.lean` 并通过 `node tools/formal_check.ts sync` 同步派生向量，清除全部 6 条 `mat.raw.*` `compiler_lags`，不新增任何 `formal_lags`。
-2. **`library/builtin/*.jni` `ptr<T>` 实际计数纠偏**：交接单估算 14 处 `ptr<T>`，全仓 `rg` 实测为 7 个文件内 **17 处字段 + 1 处 `struct ptr<T>` 声明**（`arena.jni` 6、`marker.jni` 2、`slots.jni` 1、`vec.jni` 1、`string.jni` 3、`domains.jni` 1、`scalars.jni` 3 + 1 声明），设计卡 §3.2 已逐行列出并全量替换。
-3. **`c99_abi_lower_tests.ts:718` 存在同名用户 `struct Phantom<T>`**：该单测在局部夹具中定义了 `pub struct Phantom<T> { pub tag: i64 }`，实施时在 `predicates.ts`、`drop_eff.ts`、`type_id.ts`、`lower/layout.ts`、`borrow_cfg/types.ts` 均按 `isBuiltinWhiteBox` 同口径做“未受用户同名 `struct` 遮蔽”保护，确保零破坏。
-4. **发现两处非 `raw` 相关既有细微缺口但不扩单**：`sema/predicates.ts:484` 与 `formal/JennyCore/Predicates.lean:114` 中 `treeOnly(raw t)` 误递归内层（按 `P-02` §3.2 #4 须为 `NO`，本单范围内直接修正）；`compiler/src/verify/decl_check/context.ts:414` `tyNoteKey` 与 `impl_pat.ts:141,239` 原未含 `TypeRef.params`，本单为区分 `raw` 与 `raw(mut)` 一并补齐（同触点、小改动、边界可控）。
+1. **用户决策 Q1(3) 口径偏离交接单 §1.1 #2**：交接单原要求将 `E0601` 标为 `现行`；经 `Q1 = A` 正式裁定，`E0601`（FFI 签名非 `FfiSafe` / 顶层 `[N]U`）在 `R15` 标为 **`已分配`**（`extern("C") fn` / `@export_c` 留待 `FFI-3`/`FFI-4` 触发），`verify/ffi/ffi_safe.ts` 独立检查入口由 `compiler/tests/ffi/run_tests.ts` T4 单元测试覆盖，泛型 `<T: FfiSafe>` 约束仍按现行 `E0515` 落地。
+2. **规范笔误记录（`P-02 v3.2 §8.4`）**：`P-02 §8.4` 表格中将无约束泛型别名 `CP<str>` 笔误写作 `E0203`，按 `P-02 §3.2 #3`、`R15` `E0305` 与核对补充 #4 已统一实现为 **`E0305`**（源码直接 `raw str` 与非泛型单目标别名仍报 `E0203`），提案正文按规则未修改，在此备查。
+3. **本机 Lean 工具链实测零滞后**：已直接更新 `formal/JennyCore/Predicates.lean` 并通过 `node tools/formal_check.ts sync` 同步 `formal/vectors/f1_predicates.json`，清除全部 6 条 `mat.raw.*` `compiler_lags`，`E42` 实测 `predicate 143/143, matrix 245/245 (compiler_lags=10, formal_lags=0)`，`formal_check --mode lean` X1～X5 全绿。
+4. **`library/builtin/*.jni` `ptr<T>` 实际计数纠偏**：交接单估算 14 处 `ptr<T>`，全仓实测为 7 个文件内 **17 处字段 + 1 处 `struct ptr<T>` 声明**，均已全量迁移为 `raw`/`raw(mut)`/`RawPtr`/`RawMutPtr`。
+5. **`Phantom<T>` 零字节复用与 `c99_abi_lower_tests.ts` T04 夹具调整**：`Phantom<T>` 在 `lower/layout.ts`、`gc_typeinfo.ts`、`c99/emit_agg.ts`、`c99/emit_decl.ts` 均复用既有空结构体 ZST 路径（零平行表；仅在 `c99/context.ts`、`lower/index.ts`、`js/gen.ts` 预装载内建空 `StructDecl`）。由于 `Phantom` 现为全局预导入内建类型（重定义报 `E0317`），原 `c99_abi_lower_tests.ts:718` 测试非拥有泛型用户结构体的夹具名 `Phantom<T>` 已同步改名为 `DummyTag<T>`，保持 T04 全部 5 类临时值对照不变。
+6. **连带同源修复（均满足 SOP §4.3 四门槛）**：
+   - `sema/builtins.ts` `parseCoreTypeStr` 与 `decl_check/type_utils.ts` `coreToTypeExpr` 补充解析 `raw`/`raw(mut)`/`raw?`/`raw(mut)?`，根本修复内建 `as_ptr`/`as_mut_ptr` 返回类型落为未知名占位导致的 `E34` `compat/ref` 能力跳过与误放（`E34` 归 0，并在 `tests/ffi/run_tests.ts` T1 补锁）；
+   - `decl_check/check.ts:1946` 泛型空结构体构造在 `leafCompat` 先写入裸 `TypeName`（如 `Phantom`）后允许 `commitTy` 升级为完整实参类型 `Phantom<i64>`，解决 `Vec<Phantom<i64>>.push(Phantom {})` 在 C99 后端的 `e.ty` 缺实参问题；
+   - `sema/predicates.ts` 与 `formal/JennyCore/Predicates.lean` 修正 `treeOnly(raw t) = NO`；`decl_check/context.ts` `tyNoteKey` 与 `impl_pat.ts` 补齐 `TypeRef.params` 区分 `raw` 与 `raw(mut)`。
+7. **只读历史探针豁免与归档核查**：`compiler/tools/probe_conform_lib.ts` 为只读历史 `.cases` 中的 `X0`（`2026-11-08_r15_s5a_holdout.cases`）与 `Q20`（`2026-11-09_r15_s5b_impl_probes.cases`）登记 `E0611` 豁免（裸调 `import c` 未包 `mask [Unsafe]`）；核对补充 #9 复核 `library/archive/v2.0_std/` 16 份命中文件经 `impact_scan` 实测 0 诊断变化。
 
 ---
 
 ## 流程摩擦
 
 无
+
+---
+
+## 7. 实施完成记录（编码阶段，2026-12-11）
+
+### 7.1 做了什么（全部为根本解决，零临时补丁）
+
+1. **规范与四大真值源同步（根本解决）**：
+   - 更新 `R02` / `R03` / `R04` / `R06` / `R07` / `R08` / `R14` / `R15` / `R16` / `R17` 与 `library/builtin/{domains,marker,vec,string,slots,arena,scalars}.jni`；
+   - 新增 `raw(mut)` 文法、`@unsafe_api` / `@safe_send` / `@safe_sync` 三项属性、`E0601`～`E0613`（其中 `E0608` 退役、`E0611`/`E0612` 现行、`E0610` `vnext`、`E0601` 已分配）及 `FaultCode.FfiBoundaryFault`（18 项非退役故障名，含 `R04 §7`、C99 运行期 `rt_core.{h,c}` 与 `jrt` `gc_rt.ts` 1:1 映射）；
+   - 四项 `*-sync` 重生成并校验零漂移（`grammar-check` / `diag-check` / `attr-check` / `builtin-check` 全过）。
+2. **前端、Core 与类型/安全验证闭环（根本解决）**：
+   - 新增单一真值辅助 `compiler/src/core/raw_type.ts` 与 `compiler/src/verify/ffi/{raw_typing,unsafe_boundary,ffi_safe,index}.ts`；
+   - `raw(mut)` 解析、打印、`W0304` 歧义告警、`raw(mut) -> raw` 单向协变、内层 `NonView` / 禁 `dyn` / 禁 `fn`（`E0203`/`E0304`/`E0305`）、封闭方法集（`read`/`write`/`offset`/`byte_offset`/`addr`/`cast`/`as_const`）、彻底封堵 **`D385`**（`member_access.ts` 禁止 `raw` 自动脱壳与裸字段访问，一律报 `E0339`）；
+   - 块级 `mask [Unsafe]` 与 `@unsafe_api` 全触点扫描（`unsafe_boundary.ts` 唯一入口负责 `E0610`/`E0611`/`E0612`，同一属性绝不重复报 `E0612`；按 Q1(1) 闭包词法继承外层 `mask [Unsafe]`；`@unsafe_api` 禁值位置退化 `E0611`、禁 `trait`/`impl Trait` `E0112`、配对 `.jni`/`.jn` 继承与不一致 `E0114`）；
+   - `FfiSafe` 自动标记（12 数值标量 + `isize`/`usize` + 多级 `raw`/`raw?` + `[N]U`，排除 `bool`/`char`/`enum`/`Phantom`，`verify/ffi/ffi_safe.ts` 独立检查入口对顶层 `[N]U` 报 `E0601`）；`@safe_send`/`@safe_sync` 仅豁免直接 `raw`/`raw?` 字段并递归检查其余字段；
+   - `Phantom<T: NonView>` 全谓词穿透（`TrivialCopy`/`SharedValue`/`UniqueMove`/`TreeOnly`/`DomainBound`/`MayContainStrongGc`/`NeedsDrop`/`ArenaStorable`/`Send`/`Sync`/`DropEff`，登记 `Eq`/`Hash`/条件 `Clone`、不登记 `Default`/`Ord`，按 Q1(2)），0B 布局复用空结构体 ZST 路径；
+   - `jrt`（`backend/js/gen.ts`）对 `as_ptr`/`as_mut_ptr`/`raw` 方法/`raw` `==`/`!=`/`import c` 返回 `raw` 显式 `Unrunnable("... 留待 FFI-2 实现")` 失败关闭，`C99` 保持显式 `C99UnsupportedError(DOMAIN_DEFERRED_TO_V0_3)` 失败关闭。
+3. **形式化、语料迁移与测试（根本解决）**：
+   - 更新 `formal/JennyCore/Predicates.lean` 并 `formal_check.ts sync` 生成 `formal/vectors/f1_predicates.json`，移除 `formal_diff.gaps.json` 全部 6 项 `mat.raw.*` 豁免；
+   - 迁移 12 条有清单 `spec_corpus`（含 `E0204-P2` 两包化与 `E0204-N3` 改测 `[ffi].c.effects = ["IO"]`）、将 13 条无清单 `E0201`/`E0345` 转为目录包形态（`Tapestry.toml` `allow_effects = ["Unsafe"]`，保留 `mask [Unsafe]` 原样，按核对补充 #1）、迁移 6 处既有 TS 单测与 `c99_abi_lower_tests.ts` T04 夹具名；
+   - 新增 37 条单分支独立文件 `spec_corpus` 用例与 `compiler/tests/ffi/run_tests.ts`（T1–T7 覆盖全规则、E0612 去重、`ffi_safe.ts`、`Phantom<T>` 协议与双后端 0B/`Vec`/`[4]`/`heap`/`FaultCode` 实跑、`jrt`+`C99` 失败关闭）。
+
+### 7.2 提交列表
+
+- `77aa8b86`：`[agy-code] docs(tasks): 补写 FFI-1 第 0 步设计卡、全仓触点扫描与 impact-predict`
+- `9e5db8b4`：`[agy-code] feat(ffi): 落地 FFI-1 原生指针合并、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385`
+- `e427814f`：`[agy-code] test(corpus): 补齐 E0204-N3 迁移至块级 mask [Unsafe] 避免叠报 E0611`
+- `d5c5027f`：`[agy-code] docs(tasks): 同步 impact-predict 归档复核与 E0204-N3 诊断跨度变化`
+- `4a4edd3e`：`[agy-code] fix(sema+tests): 修复内建 raw 返回型解析并补齐 E11/E29/E33/E34 回归锁`
+- 收口文档提交（仅改任务日志、台账 `D385`、提案 `P-02`/`P-39`/`README` 状态与交接汇总）
+
+### 7.3 验证记录（均为提交态 `4a4edd3e` 实测）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 主控自检全量门禁 | `node tools/orchestrator.ts verify` | **✅ 通过**（耗时 297.4s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对 `develop` 全列 `+0`、`formal_check --mode lean` X1～X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致** |
+| E16 规范语料 | `cd compiler && node tools/spec_corpus.ts --strict` | 共 `3278` 条：`run 3256/3256`、`gap 18/18`、`known 4/4`、`131/131` 码全覆盖 |
+| E34 能力缺口门禁 | `cd compiler && node tools/skip_gate.ts` | `3367` 单元、接受 `923`、`capability` 跳过 **`0`** 次 |
+| E42 形式化差分 | `cd compiler && node tools/formal_diff.ts --no-formal-lags` | `predicate 143/143, matrix 245/245 (compiler_lags=10, formal_lags=0)` |
+| FFI-1 专项双后端套件 | `cd compiler && node tests/ffi/run_tests.ts` | **`7 / 7`** 通过（含 `Phantom<T>` 0B/`Vec`/`[4]`/`heap` 与 `FaultCode.FfiBoundaryFault` `jrt` + `C99` 双端实跑，`auditLiveAllocs = 0`） |
+| E48 / E49 / E50 | `verify` 内执行 | `E48` C 运行期 `13/13`（含 ASan+UBSan）；`E49` `16/16`；`E50` 双后端 `runtimeDiffPassed=76, failed=0` + GCC 档通过 |
+| 新种子 Fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 836491000 --show 0` | 种子 **`836491000`**（登记于 `docs/orchestrator/batches/B-20261211-ffi-1/fuzz_seeds.json`）：语料种子 `2862`、变异体 `2054`、参考执行 `307902` 步、不可达变多 `0`、健全性缺陷 **`0（内存）/ 0（类型）`**、审计缺陷 **`0`** |
+
+### 7.4 导出副本撤回变异自证（6 / 6 全杀，在 `/tmp/ffi1_mut_check` 导出副本执行后已清理）
+
+| 编号 | 撤回目标 | 靶标命令 | 实测结果 |
+| :--- | :--- | :--- | :--- |
+| M1 | 撤回 `member_access.ts` 禁止 `raw` 字段自动脱壳（`D385`） | `spec_corpus.ts --filter E0339-N226 --filter E0339-N227` | `exit=1`：`E0339-N226` / `E0339-N228` 失败（缺 `E0339`；多 `E0348`） |
+| M2 | 撤回 `verify/ffi/unsafe_boundary.ts` `@unsafe_api` 值位置拦截 | `spec_corpus.ts --filter E0611-N11` | `exit=1`：`E0611-N11` 失败（缺 `E0611`） |
+| M3 | 撤回 `sema/predicates.ts` `@safe_send` 对非 `raw` 字段递归检查 | `spec_corpus.ts --filter E0515-N93 --filter E0515-N94` | `exit=1`：`E0515-N93` / `E0515-N94` 失败（缺 `E0515`） |
+| M4 | 撤回 `sema/predicates.ts` `FfiSafe` 拒绝 `bool` | `spec_corpus.ts --filter E0515-N91` | `exit=1`：`E0515-N91` 失败（缺 `E0515`） |
+| M5 | 撤回 `sema/predicates.ts` `Phantom<T>` `MayContainStrongGc` 穿透 | `spec_corpus.ts --filter E0213-N10 --filter E0213-N11` | `exit=1`：`E0213-N10` / `E0213-N11` 失败（缺 `E0213`） |
+| M6 | 撤回 `backend/js/gen.ts` `jrt` 对 `as_ptr`/`as_mut_ptr` 显式失败关闭（核对补充 #7） | `tests/ffi/run_tests.ts` | `exit=1`：T7 断言失败（`Vec.as_ptr` 落入 `illtyped`“未定义的方法 vec.as_ptr”，非 `unrunnable`） |
+
+### 7.5 没做 / 交接
+
+- 按交接单 §2 边界，以下内容明确留待后续切片，本单未触碰：
+  - `FFI-2`：`library/std/ffi/`（`c_*` 别名、6 原语 `E0613`、`CStr`/`CString`/`WCStr`/`WCString`、`with_wcstr`、`StrError.InvalidUtf16`）、`FfiLoan` 直接链借用追踪与 `jrt` `ForeignShadowArena` 预言机（解除本单 `raw` 在 `jrt` 的失败关闭）；
+  - `FFI-3`：`@repr(C)` `union`/位域/`packed`/`align`/`extern struct`、`extern("C") fn` 与 `[ffi]` `.c.jni` 装载（启用 `E0601` 升格现行）；
+  - `FFI-4`：C99 后端 `raw` 原生访存代码生成、`@export_c` `.h` 导出、`libjenny_rt` `FFI_BOUNDARY_FAULT` 运行期防火墙、同步 OS PAL（`BG7`）与 `C02 → R18` 升格；
+  - `P39-1` / `P39-2`：`InlineBuf<T, const N>` 与 `into_iterate`；`D394`/`D395`。
+- 当前状态：**自检通过，待独立验收**。
