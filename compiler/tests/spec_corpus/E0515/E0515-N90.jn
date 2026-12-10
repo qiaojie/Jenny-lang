@@ -1,0 +1,8 @@
+// case: E0515-N90
+// spec: P-39 §4: Phantom<T: NonView> 代入视图 str 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct Bad { m: Phantom<str> }

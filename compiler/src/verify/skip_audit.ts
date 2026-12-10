@@ -41,7 +41,7 @@ export function skip(rule: string, category: SkipCategory, site: string): void {
  * 否则该点退成静默放行。存储域构造器按 next_full_implementation_plan §4 的切片表；宿主名按其所属特性。
  */
 export const GATED_CTOR_OWNER: Readonly<Record<string, string>> = {
-  shared: "S3.3", raw: "S4.1", // handle / borrow 随 S2.2-1 放开，arena 随 S2.3 放开，gc 随 S2.4-1 放开，均不再有门禁内跳过点
+  shared: "S3.3", // handle / borrow 随 S2.2-1 放开，arena 随 S2.3 放开，gc 随 S2.4-1 放开，raw 随 FFI-1 放开，均不再有门禁内跳过点
 };
 export function gatedOwnerOfHost(name: string): string {
   if (name === "ThreadLocal" || name === "FiberLocal") return "S3.4";

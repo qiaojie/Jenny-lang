@@ -30,7 +30,7 @@
 
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（见 `R05 §4`）；
 - **创建、释放与构造**：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
-- **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）；`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)` 中的 `mut` 仍是保留字；
+- **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）；`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)`、`arena(mut)`、`raw(mut)` 中的 `mut` 仍是保留字；
 - **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`expr`（`@spin` 之后）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；
 - **结果与可空构造**：`some` / `ok` / `err` 仅在模式位置与构造表达式位置（其后紧跟 `(`）为终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
@@ -225,7 +225,7 @@ BaseType        = ScalarType
                 | TypePath ;                                          (* 具名类型 / 模块限定 / 关联类型投影，统一点分 *)
 RefCtor         = "heap"                                              (* 原生独占堆 *)
                 | "gc" , [ "(" , "weak" , ")" ]                       (* 托管堆 / 代际弱引用 *)
-                | "raw"                                               (* 外来地址 *)
+                | "raw" , [ "(" , "mut" , ")" ]                       (* 原生外来地址：只读 raw T / 可变 raw(mut) T；raw? T / raw(mut)? T 可空 *)
                 | "arena" , [ "(" , "mut" , ")" ]                     (* Arena 域内引用；mut 仅限非 str 平凡类型 *)
                 | "handle" , [ "(" , "own" , ")" ]                    (* 池槽句柄：handle T 弱柄（内建 null）/ handle(own) T 唯一所有权主柄 *)
                 | "borrow" , [ "(" , "mut" , ")" ]                    (* 运行期读 / 写借用 guard *)

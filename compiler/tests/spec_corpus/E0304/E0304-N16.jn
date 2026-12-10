@@ -1,0 +1,8 @@
+// case: E0304-N16
+// spec: P-02 §3.2 #2: raw fn(...) -> ... 报 E0304
+// expect: E0304
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad(p: raw fn(i64) -> i64) -> void {}

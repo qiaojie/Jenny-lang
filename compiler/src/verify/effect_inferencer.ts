@@ -166,6 +166,8 @@ interface FnNode {
   readonly dropCalls: { readonly tp: string; readonly span: SourceSpan }[];
   /** D133 设计卡 §10.3：经析构点到达的钩子节点 → 首个析构点（门禁落点与文案用） */
   readonly dropEdges: Map<FnNode, { readonly span: SourceSpan; readonly what: string; readonly via: Set<string> }>;
+  /** FFI-1（P-02 §5.4）：块级 `mask [Unsafe]` 书写点（自身须受包级 allow_effects = ["Unsafe"] 授权，但不向上传染 Unsafe） */
+  readonly maskUnsafeSites: SourceSpan[];
 }
 
 type InferredType =
@@ -360,6 +362,7 @@ function collectNodes(pkg: LoadedPackage): {
         genericCalls: [],
         dropCalls: [],
         dropEdges: new Map(),
+        maskUnsafeSites: [],
       };
       if (stdIntrinsicCap !== undefined) {
         n.local.add(stdIntrinsicCap);
@@ -1268,6 +1271,7 @@ function scanStmt(
       return;
     }
     case "MaskStmt": {
+      if (s.capabilities.includes("Unsafe")) node.maskUnsafeSites.push(s.span);
       const nextMask = new Set(masked);
       for (const cap of s.capabilities) nextMask.add(cap);
       scanBlock(node, ctx, all, pkg, s.body, nextMask, env, typeParams);
@@ -1919,6 +1923,20 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
           span: site,
         });
         seen.add(tag);
+      }
+    }
+    // FFI-1（P-02 §5.4）：书写块级 `mask [Unsafe]` 本身须在包级 [package] allow_effects 显式授予 Unsafe（E0204）；
+    // 不把 Unsafe 加入函数推导集 sets，从而不向调用方传染。
+    if (!grant.has("Unsafe") && !seen.has("Unsafe")) {
+      const maskNode = fns.find((x) => x.maskUnsafeSites.length > 0);
+      if (maskNode !== undefined) {
+        diags.push({
+          code: E0204,
+          message: `包 ${pkgDisplayName(pkg, name)} 书写了 \`mask [Unsafe]\` 块，超出 Tapestry.toml [package] allow_effects 授予 {${[...grant].join(", ")}}（fn ${maskNode.decl.name} 引入）`,
+          fixRecipe: FIX_E0204,
+          span: maskNode.maskUnsafeSites[0]!,
+        });
+        seen.add("Unsafe");
       }
     }
   }

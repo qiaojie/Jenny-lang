@@ -114,7 +114,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 | 标量 / 纯标量 `struct` / `[N]i64` | 值（栈内联 / 寄存器） | `TrivialCopy` | 无 | `v0.2` 现行 |
 | `heap T` | 8B 裸指针（非空） | `UniqueMove` | 无（唯一所有者） | `v0.2` 现行 |
 | `heap? T` | 8B，`0x0` = `null` | `UniqueMove` | 无 | `v0.2` 现行 |
-| `raw T`（FFI 裸指针） | 8B 地址值（可空表示细则详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) 草案） | `TrivialCopy`（可自由拷贝，区别于 `heap T`） | 无所有权、无析构；解引用与调用外部函数须 `mask [Unsafe]`（`R04 §5.3`），获取后禁逃逸出 `mask` 作用域 | 草案（[`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md)） |
+| `raw T` / `raw(mut) T`（原生指针） | $P$（64 位 8B）非空地址值；可空写 `raw? T` / `raw(mut)? T`（`0x0` 空位，$P$ 零膨胀） | `TrivialCopy`、`ArenaStorable`、`¬TreeOnly`、`¬DomainBound`、`¬Send ∧ ¬Sync`（可自由拷贝，区别于 `heap T`） | 无所有权、无析构；不自动脱壳（访问内层字段/方法报 `E0339`、`*p` 报 `E0345`）；`read`/`write`/`offset`/`byte_offset` 须在词法块 `mask [Unsafe] { ... }` 内（否则 `E0611`）；`Eq` / `Hash` / `Clone` 按地址实现 | `v0.3` 现行（`FFI-1`；C99 原生执行与 `std.ffi` 桥接随 `C02 Part B` 补齐） |
 | `String` | 16B 两态（字面量态 / RC 堆串，`R02 §3`） | `SharedValue` | `0b01` 态头 `rc: u32`（原子增减，`R02 §3`） | `v0.2` 现行 |
 | `Vec<T>` / `SlotBuf<T>` | 24B `{buf, len, cap}` / 槽位表 + 位图 | `UniqueMove` | 无 / 占用位图 | `v0.2` 现行 |
 | `str` / `[]T` / `mut []T` / 栈闭包 / 栈 `dyn` / `mut dyn` | 16B `{ptr, len}` / 胖指针 | 视图（`IsView`；`mut []T` 与 `mut dyn` 另满足 `IsExclusiveView`） | 无（`Origin` + `Loan` 双轨静态溯源，[`R09 §3.1`](./09_views_and_origin.md)） | `v0.2` 现行 |
@@ -156,17 +156,17 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 
 **补充列**：
 
-| 引用者 ↓ 持有 → | `gc(weak) U` | `BumpArena` | `shared(m, weak) T`（`v0.4`） | `arena str` / `arena []U` / `arena(mut) []U` | `raw U`（草案） |
+| 引用者 ↓ 持有 → | `gc(weak) U` | `BumpArena` | `shared(m, weak) T`（`v0.4`） | `arena str` / `arena []U` / `arena(mut) []U` | `raw U` / `raw(mut) U` |
 | :--- | :-: | :-: | :-: | :-: | :-: |
-| 栈绑定 | ✅ | ✅ | ✅ | ✅ | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md)（解引用须 `mask [Unsafe]`） |
-| `heap T` 字段 | ✅ | ✅ | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
-| `gc T` 字段 | ✅（不入 `trace_fn`） | ✅（域结束时 Arena 表于第 7 步释放，`R13 §10`） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
-| Arena 对象字段 | ✅（`ArenaStorable` 基例，`R11 §6`） | ❌ `E0327` | ❌ `E0327` | ✅（元素须 `ArenaStorable`，`R11 §6`） | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
-| `static` | ❌ `E0704` | ❌ `E0704` | ❌ `E0704`（全局 `static` 仅允许 `ThreadLocal<T>` 及并发下 `shared(mode) T` / `FiberLocal<T>`；编译期常量请改用 `const`） | ❌ `E0704` | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
-| `@tls static`（`v0.4`） | ✅ | ✅（`R11 §6`） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
+| 栈绑定 | ✅ | ✅ | ✅ | ✅ | ✅（`read`/`write`/`offset`/`byte_offset` 须在词法块 `mask [Unsafe]` 内，`E0611`） |
+| `heap T` 字段 | ✅ | ✅ | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | ✅ |
+| `gc T` 字段 | ✅（不入 `trace_fn`） | ✅（域结束时 Arena 表于第 7 步释放，`R13 §10`） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | ✅（不入 `trace_fn`） |
+| Arena 对象字段 | ✅（`ArenaStorable` 基例，`R11 §6`） | ❌ `E0327` | ❌ `E0327` | ✅（元素须 `ArenaStorable`，`R11 §6`） | ✅（`ArenaStorable` 基例） |
+| `static` | ❌ `E0704` | ❌ `E0704` | ❌ `E0704`（全局 `static` 仅允许 `ThreadLocal<T>` 及并发下 `shared(mode) T` / `FiberLocal<T>`；编译期常量请改用 `const`） | ❌ `E0704` | ❌ `E0704`（`¬Send`） |
+| `@tls static`（`v0.4`） | ✅ | ✅（`R11 §6`） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | ✅ |
 | 错误载荷 | ❌ `E0217` | ❌ `E0217` | ❌ `E0217` | ❌ `E0217` | ❌ `E0217`（`¬Send`） |
-| 句柄载荷 | ✅ | ✅（持有它的主柄析构即销毁域） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | 详见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
-| `shared` 载荷（`v0.4`） | ❌ `E0704` | ❌ `E0704` | ✅ | ❌ `E0704` | ❌ `E0704`（`¬Send`） |
+| 句柄载荷 | ✅ | ✅（持有它的主柄析构即销毁域） | ✅ | ✅ 同 `arena T`（访问须 `get()?` 或 `@safe` 直访，`R11 §4`） | ✅ |
+| `shared` 载荷（`v0.4`） | ❌ `E0704` | ❌ `E0704` | ✅ | ❌ `E0704` | ❌ `E0704`（`¬Send`；封装入 `@safe_send`/`@safe_sync` 结构体除外） |
 
 **四条铁律**：
 
@@ -225,7 +225,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 2. **三个否定来源，优先于一切结构归纳**：
    - **视图**：$\text{IsView}(\tau) \Rightarrow \lnot\text{Send}(\tau) \land \lnot\text{Sync}(\tau)$。视图无 retain，离开源所在的帧即悬垂；同域内借给子任务走 `fiber.scope` / `spawn_local` 协议（[`C01 §4`](../candidate/01_concurrency_and_fiber.md)）。
    - **域绑定**：值的有效性依赖所属堆域里的非原子结构（对象头计数、表项、首块头部、复合根链表），基例见下表第 3 行。
-   - **外来指针**：`raw U` 默认否定；显式担保豁免机制随 FFI 草案定义（[`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) §B.4）。
+   - **外来指针**：`raw U` / `raw(mut) U`（含 `raw? U` / `raw(mut)? U`）默认否定；名义 `struct` 可用声明属性 `@safe_send("审计理由")` / `@safe_sync("审计理由")`（所在包须授予 `"Unsafe"`，否则报 `E0612`）**仅豁免直接字段（含单目标别名展开后）为 `raw`/`raw(mut)`/`raw?`/`raw(mut)?` 的默认否定**，任何非 `raw` 字段（包括 `Phantom<T>`、泛型字段 `T`、`gc U`、`handle U`、未标注的内嵌结构体）必须照常递归检查 `Send` / `Sync`。
 3. **`Send` 是许可，不是传递方式**：$\text{Send}(\tau)$ 只回答“`τ` 的值能否交给另一个域”。如何交出由执行点的参数模式决定：内建投递入口接收 `own`，按值特征走 [`R08 §2.1`](./08_ownership_and_borrowing.md) 的 `own` 规则——`UniqueMove` 为所有权移交（发送方置 `Moved`，只交出指针不深拷贝），`TrivialCopy` 按位复制，`SharedValue` 为零计数移动。发送方需保留一份时先赋值得到副本（`String` / `shared` 原子 retain），再 `own` 交出副本，无隐式深拷贝。交出后跨线程仍共享的底层状态（`String` 母串、`shared` 块）必须线程安全。
 4. **`Sync` 的含义**：$\text{Sync}(\tau)$ 指同一个 `τ` 值可以被多个线程**同时只读访问**。Jenny 没有跨线程裸共享引用，`Sync` 在语言让多线程共享同一值的位置被要求：`shared(readonly)` / `shared(rwlock)` 载荷（[`C01 §5.1`](../candidate/01_concurrency_and_fiber.md)）以及 `FiberScope.spawn_parallel` 的只读借用捕获（[`C01 §4`](../candidate/01_concurrency_and_fiber.md)）；全局 `static` 不承载普通编译期常量（编译期常量一律用 `const`，见 §6.2）。`Send` 与 `Sync` 分别判定，互不蕴含。
 
@@ -236,9 +236,9 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 | 1 | 标量、`bool`、`char`、`literal`、`String` | 是 | 是（`String` 的前提：`0b01` 态 RC 原子增减、`hash_cache` relaxed 原子读写，`R02 §3`） |
 | 2 | 视图：`str`、`[]T`、`mut []T`、`fn(A) -> B`（栈接口与栈闭包）、`dyn Trait` / `mut dyn Trait`（栈胖指针）、含视图字段或载荷的聚合 | 否 | 否 |
 | 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle(own) U`、`handle U`（主柄与弱柄）、`borrow U`、`borrow(mut) U`、`arena U`、`arena(mut) U`、`arena str`、`arena []U`、`arena(mut) []U`、`BumpArena` | 否 | 否 |
-| 4 | `raw U` | 否（默认；豁免机制见 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) §B.4） | 否 |
+| 4 | `raw U` / `raw(mut) U` / `raw? U` / `raw(mut)? U` | 否（默认；名义 `struct` 可用 `@safe_send("...")` 仅豁免直接 `raw` 字段，非 `raw` 字段仍递归检查） | 否（默认；名义 `struct` 可用 `@safe_sync("...")` 仅豁免直接 `raw` 字段，非 `raw` 字段仍递归检查） |
 | 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
-| 6 | 聚合与和类型：`struct`、元组、`[N]T`、`enum`、`T?`、`T ! E`、具名 `error` | 全部字段 / 元素 / 变体载荷均 `Send` | 全部均 `Sync` |
+| 6 | 聚合与和类型：`struct`、元组、`[N]T`、`enum`、`T?`、`T ! E`、具名 `error`、`Phantom<T>` | 全部字段 / 元素 / 变体载荷（及 `Phantom<T>` 的 `T`）均 `Send`（`@safe_send` 结构体仅豁免直接 `raw` 字段） | 全部均 `Sync`（`@safe_sync` 结构体仅豁免直接 `raw` 字段） |
 | 7 | 内建白盒容器：`Vec<T>`、`SlotBuf<T>`（纯 `.jn` 标准库容器按第 6 行普通 `struct` 字段归纳） | 按类型实参：`Send(T)`；内部缓冲指针不参与判定（仅限未被用户同名类型遮蔽的内建容器） | 按类型实参的 `Sync` |
 | 8 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send`，且被擦除体（闭包体；`dyn` 为该具体类型对该 trait 的全部方法实现）的推导集不含 `AllocGC`、`AllocHandle`、`AccessDomainLocal`，则放行 | 否（独占值，不被共享） |
 | 9 | `AnyError` | 是：寄存器载荷限定 `TrivialCopy ∧ Send`（`R04 §2.2`–`§2.3`）；节点（`parent` 与 `String` / `literal` 字符串字段）为 `heap ErrorNode`，字段均 `Send`，按第 5 行可发送 | 是 |
@@ -277,7 +277,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 
 | 类型 | `T?` 表示 | 大小 | 适用范围 |
 | :--- | :--- | :--- | :--- |
-| `heap U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） | `v0.2` 现行 |
+| `heap U` / `raw U` / `raw(mut) U` / 函数指针 | 全零地址 `0x0` = `null` | $P$（64 位 8B，零膨胀） | `v0.2` / `v0.3` 现行 |
 | `gc U` | `0x0` = `null` | 8B（零膨胀） | `v0.2` 现行 |
 | `bool` / 有限 `enum` | 非法位模式 | 与原类型等大 | `v0.2` 现行 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签 | 按对齐拓宽 | `v0.2` 现行 |

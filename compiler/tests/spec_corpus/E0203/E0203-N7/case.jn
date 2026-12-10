@@ -10,6 +10,8 @@ import c "libx.so" as m
 
 struct H { s: str }
 pub fn f(mut h: H) -> i64 {
-    h.s = m.name()
+    mask [Unsafe] {
+        h.s = m.name()
+    }
     return 0
 }

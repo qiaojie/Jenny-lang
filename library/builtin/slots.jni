@@ -40,7 +40,7 @@ impl<T: NonView + Clone> Clone for SlotPut<T> { pub fn clone(self) -> SlotPut<T>
 
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct SlotBuf<T: NonView> {
-  buf: ptr<T>,
+  buf: raw(mut) T,
   len: isize,
   cap: isize,
 }

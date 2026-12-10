@@ -187,7 +187,16 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
   // P-28 附录 C `R2`（台账 D100、D242，用户 2026-11-26 Q4 拍板；core/02 §2.3.1 第 5 条）：
   // 被测值是 heap / borrow / gc 壳（含嵌套位置，gc dyn 向下转型已由上方 dcast 放行）时，匹配内层变体 / 结构体模式必须显式写 `*e`。
   // borrow / gc 报 E0345；heap 对齐 D97：内层与模式头异型报 E0345，同型（隐式脱壳）报 E0216
-  if (ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow" || ty.ctor === "gc") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
+  if (ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow" || ty.ctor === "gc" || ty.ctor === "raw") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
+    if (ty.ctor === "raw") {
+      diag(
+        dc,
+        E0345,
+        `被测值是原生指针 \`${showType(dc, ty)}\`：禁止直接用结构体或变体模式 \`${p.type.path.join(".")}\` 解构（请在 \`mask [Unsafe]\` 块内显式调用 \`.read()\` 后再匹配）`,
+        p.span,
+      );
+      return;
+    }
     const inner = expandTypeAlias(dc, ty.inner) ?? ty.inner;
     const vi0 = variantOf(dc, p.type);
     const patHead0 = patHeadName(dc, p.type);
@@ -221,15 +230,26 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       diag(dc, E0216, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式隐式脱壳解构（${hint}）`, p.span);
       return;
     }
-    if (ty.ctor === "borrow" || ty.ctor === "handle" || ty.ctor === "gc") {
+    if (ty.ctor === "borrow" || ty.ctor === "handle" || ty.ctor === "gc" || ty.ctor === "raw") {
       const hint = ty.ctor === "borrow"
         ? "请先显式写 `*g` 再用元组模式解构"
-        : ty.ctor === "gc"
-          ? (ty.params.includes("weak") ? "请先调 `.upgrade()` 判空窄化后再写 `*p` 解构" : "请先显式写 `*g` 再用元组模式解构")
-          : "请先经 `h.get()?` 或 `h.get_mut()?` 取 guard，再写 `*g` 解构";
+        : ty.ctor === "raw"
+          ? "请在 `mask [Unsafe]` 块内显式调用 `.read()` 后再用元组模式解构"
+          : ty.ctor === "gc"
+            ? (ty.params.includes("weak") ? "请先调 `.upgrade()` 判空窄化后再写 `*p` 解构" : "请先显式写 `*g` 再用元组模式解构")
+            : "请先经 `h.get()?` 或 `h.get_mut()?` 取 guard，再写 `*g` 解构";
       diag(dc, E0345, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式解构（${hint}）`, p.span);
       return;
     }
+  }
+  if (ty.kind === "TypeRef" && ty.ctor === "raw" && p.kind === "PatternLiteral" && p.litKind !== "null") {
+    diag(
+      dc,
+      E0345,
+      `被测值是原生指针 \`${showType(dc, ty)}\`：不能直接用字面量模式匹配（请在 \`mask [Unsafe]\` 块内显式调用 \`.read()\` 后再匹配）`,
+      p.span,
+    );
+    return;
   }
   // S2.3-1a/1d FC-7（next/04 §4.1、§6.5）：`arena` 指针不能用结构/变体或非空字面量模式直接解构（绕过 get() 校验即未证直接访问 / 隐式脱壳），
   // 无论顶层还是嵌套模式位置一律失败关闭报 E0216（提示先经 p.get()? / p.get_opt() 取值再匹配）

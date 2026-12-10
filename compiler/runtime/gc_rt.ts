@@ -54,7 +54,7 @@ export const JN_GC_COLLECT_DEFAULT_GROWTH = 2;
 /** S2.7-1 后备追踪动态阈值上限 */
 export const JN_GC_COLLECT_MAX_THRESHOLD = 65_536;
 /**
- * 致命级故障码镜像集合（镜像自 src/diagnostics/registry.gen.ts PANIC_LEVELS 级别为“致命”的 5 项；
+ * 致命级故障码镜像集合（镜像自 src/diagnostics/registry.gen.ts PANIC_LEVELS 级别为“致命”的 6 项；
  * 受 E43 守卫 runtime/ 不得导入 src/diagnostics/，由 E18 jrt_tests.ts 漂移断言锁死与真值源严格相等，见核对补充 1）。
  */
 export const JN_GC_FATAL_FAULT_CODES: ReadonlySet<string> = new Set([
@@ -63,6 +63,7 @@ export const JN_GC_FATAL_FAULT_CODES: ReadonlySet<string> = new Set([
   "DOMAIN_SEALED_ACCESS",
   "HANDLE_POOL_DESTROYING",
   "FAULT_DURING_TEARDOWN",
+  "FFI_BOUNDARY_FAULT",
 ]);
 
 /** P-40 v1.1：统一 32 位全雪崩哈希基值与混合原语（与 C99 __jn_fmix32 / __jn_hash_mix32 逐位同构） */

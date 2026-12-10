@@ -1,0 +1,15 @@
+// case: E0611-N8
+// spec: P-02 §4.1 (R-2b): 调用 @unsafe_api 自由函数位于词法 mask [Unsafe] 块外报 E0611
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+@unsafe_api("调用方须确保索引有效")
+fn unchecked_get(x: i64) -> i64 {
+  return x
+}
+
+fn bad() -> i64 {
+  return unchecked_get(1)
+}

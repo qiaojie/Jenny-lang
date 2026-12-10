@@ -6062,7 +6062,7 @@ test("S2.7-1 补充 1：致命故障码镜像常量与 registry.gen.ts PANIC_LEV
     expectedFatal,
     `JN_GC_FATAL_FAULT_CODES 必须与 PANIC_LEVELS 中全部致命级故障完全一致：actual=${JSON.stringify(actualFatal)} vs expected=${JSON.stringify(expectedFatal)}`,
   );
-  assert.equal(actualFatal.length, 5, "现行注册表致命级故障应恰好为 5 个");
+  assert.equal(actualFatal.length, 6, "现行注册表致命级故障应恰好为 6 个（含 FFI_BOUNDARY_FAULT）");
 });
 
 test("S2.7-1 K7 驱动原语逐拍验证：K7-D7 / K7-D8 / G-48 提交前不置 DEAD / 拆边注入故障不重复 release", () => {

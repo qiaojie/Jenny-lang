@@ -1,0 +1,14 @@
+// case: E0213-N11
+// spec: P-39 §4 / 核对补充 #10: RawVec<gc Node>（含 raw(mut) Node + Phantom<gc Node>）带自定义 drop 触发 E0213
+// expect: E0213
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 反例不执行
+
+struct Node { v: i64 }
+struct RawVec<T: NonView> { p: raw(mut) u8, cap: usize, _marker: Phantom<T> }
+struct Holder { rv: RawVec<gc Node> }
+impl Holder {
+  fn drop(own self) {}
+}

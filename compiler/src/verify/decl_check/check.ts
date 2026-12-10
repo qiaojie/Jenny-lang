@@ -1285,10 +1285,11 @@ function checkBinaryExprRules(
     lt0 !== null &&
     lt0.kind === "TypeRef" &&
     (lt0.ctor === "handle" || lt0.ctor === "raw") &&
-    // 弱柄 `handle T` 实现内建 C15 规范化 `Eq`（next/05 §1.2 第 8 条，P-20）：`==` / `!=` 合法；主柄不实现 Eq，`Ord` / `Hash` 一律禁
-    !(lt0.ctor === "handle" && !lt0.params.includes("own") && (e.op === "==" || e.op === "!="))
+    // 弱柄 `handle T` 实现 C15 规范化 `Eq`；原生指针 `raw T` / `raw(mut) T` 按地址实现 `Eq`（P-02 §3.2 #4），仍禁有序比较 `<`/`<=`/`>`/`>=`
+    !(lt0.ctor === "handle" && !lt0.params.includes("own") && (e.op === "==" || e.op === "!=")) &&
+    !(lt0.ctor === "raw" && (e.op === "==" || e.op === "!="))
   ) {
-    diag(dc, E0339, `类型 \`${lt0.ctor}${lt0.params.includes("own") ? "(own)" : ""} ${showType(dc, lt0.inner)}\` 不支持比较运算符 \`${e.op}\`${lt0.ctor === "handle" && lt0.params.includes("own") ? "（主柄不实现 Eq；与弱柄判等写 owner.weak() == w）" : ""}`, e.span);
+    diag(dc, E0339, `类型 \`${showType(dc, lt0)}\` 不支持比较运算符 \`${e.op}\`${lt0.ctor === "handle" && lt0.params.includes("own") ? "（主柄不实现 Eq；与弱柄判等写 owner.weak() == w）" : lt0.ctor === "raw" ? "（原生指针仅支持按地址判等 == / !=，有序比较请用 .addr()）" : ""}`, e.span);
   }
   if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
     // core/01 §1.1 第 2 条：已定型操作数窄于数值期望类型时拓宽到期望类型（`small + 200` 进 i16）
@@ -1705,7 +1706,7 @@ export function checkRulesAt(
       }
       const postCallTail = (): void => {
         if (e.callee.kind === "FieldExpr") {
-          checkMethodOrAssocCall(dc, e.callee, env);
+          checkMethodOrAssocCall(dc, e.callee, env, e.typeArgs);
           // P-23 §2.3 第 2 条：iter fn 调用非值——for 迭代源位由 ForStmt 直接处理不落此处，
           // 其余一切位置（赋值/实参/链式/裸语句/if·match 分支）统一 E0349
           if (iterCallInfo(dc, e, env) !== null) {
@@ -1942,7 +1943,12 @@ export function checkRulesAt(
           if (!reportUndetInst(dc, e, stUndet)) {
             const resolved = ctorArgs as TypeExpr[];
             writeCtorInst(e, resolved);
-            if (e.ty === undefined || tyHasOpaque(e.ty)) {
+            const eMissingTyArgs =
+              e.ty !== undefined &&
+              e.ty.kind === "TypeName" &&
+              nomName(e.ty) === nomName(headTy) &&
+              (e.ty.segArgs[e.ty.segArgs.length - 1]?.length ?? 0) < resolved.length;
+            if (e.ty === undefined || tyHasOpaque(e.ty) || eMissingTyArgs) {
               commitTy(dc, e, { ...headTy, segArgs: [...headTy.segArgs.slice(0, -1), resolved] });
             }
           }

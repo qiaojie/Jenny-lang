@@ -35,6 +35,7 @@ import {
   resolveEffectiveGcPolicy,
   type GcPolicyOptions,
 } from "../verify/gc/index.ts";
+import { checkUnsafeBoundary } from "../verify/ffi/index.ts";
 
 export type { GcPolicyOptions, SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
@@ -362,6 +363,17 @@ export function checkModuleReport(
     policy: resolvedGcPolicy,
   }).diagnostics;
 
+  // FFI-1（P-02 §4.1/§4.4/§5.4）：块级 mask [Unsafe]、@unsafe_api 与 E0610/E0611/E0612 唯一负责模块
+  const entryPkgGrant = pkg !== null && pkg.entry !== null ? (pkg.grants.get(packageOf(pkg.entry)) ?? new Set<string>()) : null;
+  const ffiUnsafeDiags = checkUnsafeBoundary({
+    file: core,
+    pairedBlueprints: coreBps,
+    idx: declRes.idx,
+    declRefs: resolved.declRefs,
+    hasUnsafeGrant: entryPkgGrant?.has("Unsafe") ?? false,
+    checkSingleFileMaskGrant: pkg === null,
+  });
+
   const rawDiags: SemaDiagnostic[] = [
     ...resolved.diagnostics,
     ...depBpOwnDiags,
@@ -369,6 +381,7 @@ export function checkModuleReport(
     ...checkForbiddenTypes(file),
     ...checkTypeWellformed(core, allowVnext),
     ...declDiags,
+    ...ffiUnsafeDiags,
     ...checkMissingEnsures(file, blueprints),
     ...checkBounds(core),
     ...pkgDiags,

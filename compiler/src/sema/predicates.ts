@@ -57,6 +57,8 @@ export interface PredIndex {
   readonly traits?: ReadonlyMap<string, TraitDecl>;
   /** 可选：具体关联类型投影（如 `Own.Item` / `Foo<i64>.Item`）归一入口，由调用方接入 resolveAssocChain 单源 */
   readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
+  /** 可选：查询结构体是否带指定声明属性（含配对 .jni 继承；FFI-1 `@safe_send`/`@safe_sync`） */
+  hasStructAttr?(name: string, attr: string): boolean;
   /** 该类型是否定义了 `fn drop(own self)`（含 impl 内） */
   hasUserDrop(name: string): boolean;
   /** 当前泛型作用域的形参约束：`T` -> 约束名集合（`T: TrivialCopy + Send`） */
@@ -80,6 +82,7 @@ export interface DeclIndexLike {
   readonly traits?: ReadonlyMap<string, TraitDecl>;
   readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
   readonly boundAliasCtx?: BoundAliasContext;
+  readonly hasStructAttr?: (name: string, attr: string) => boolean;
   readonly methods: ReadonlyMap<string, { readonly kind: "FnDecl"; readonly params: readonly { readonly isSelf: boolean; readonly mode: "mut" | "own" | null }[] }>;
 }
 
@@ -91,6 +94,7 @@ export function baseIndex(idx: DeclIndexLike): PredIndex {
     typeAlias: (n) => idx.typeAliases?.get(n),
     traits: idx.traits,
     resolveAssoc: idx.resolveAssoc,
+    hasStructAttr: idx.hasStructAttr,
     hasUserDrop: (n) => {
       const m = idx.methods.get(`${n}.drop`);
       return m !== undefined && m.params[0]?.isSelf === true && m.params[0]?.mode === "own";
@@ -121,6 +125,10 @@ const SCALARS = new Set([
   "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
   "i64", "u64", "f64", "isize", "usize", "Ordering", "FaultCode",
 ]);
+/** P-02 §6.1（R-4 = A）：全位模式合法的 FfiSafe 数值标量（明确排除 bool / char / Ordering / FaultCode） */
+const FFI_SAFE_SCALARS = new Set([
+  "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "isize", "usize",
+]);
 /** next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：内建白盒容器仅限 Vec / SlotBuf，纯 .jn 标准库容器（VecDeque / HashMap / LruCache）按第 6 行普通 struct 字段归纳 */
 export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf"]);
 /** 设计卡 FC-1：仅未被用户同名声明遮蔽且非带模块 declKey 的内建白盒容器才走白盒规则 */
@@ -130,6 +138,43 @@ function isBuiltinWhiteBox(ix: PredIndex, t: TypeName, n: string): boolean {
     && ix.struct(n) === undefined
     && ix.enum(n) === undefined
     && ix.typeAlias?.(n) === undefined;
+}
+/** P-39-3（FFI-1）：仅未被用户同名声明遮蔽的内建零尺寸标记 Phantom<T> 走全谓词穿透（允许 idx.structs 装入带 @builtin 的内建声明） */
+function isBuiltinPhantom(ix: PredIndex, t: TypeName, n: string): boolean {
+  if (n !== "Phantom" || (t.declKey !== undefined && t.declKey.includes(":"))) return false;
+  const st = ix.struct(n);
+  if (st !== undefined && !(st.attrs?.some((a) => a.name === "builtin") ?? false)) return false;
+  return ix.enum(n) === undefined && ix.typeAlias?.(n) === undefined;
+}
+function structHasAttr(ix: PredIndex, name: string, attr: string): boolean {
+  if (ix.hasStructAttr !== undefined) return ix.hasStructAttr(name, attr);
+  const st = ix.struct(name);
+  return st?.attrs?.some((a) => a.name === attr) ?? false;
+}
+function expandSingleAlias(ix: PredIndex, t: TypeExpr): TypeExpr {
+  let cur = t;
+  const seen = new Set<string>();
+  while (cur.kind === "TypeName") {
+    const assoc = resolveConcreteAssoc(ix, cur);
+    if (assoc !== null) { cur = assoc; continue; }
+    const n = nomName(cur);
+    if (seen.has(n)) break;
+    const ta = ix.typeAlias?.(n);
+    if (ta === undefined || ta.targets.length !== 1) break;
+    seen.add(n);
+    cur = subst(ta.targets[0]!, declEnv(ta.typeParams, lastArgs(cur)));
+  }
+  return cur;
+}
+/** P-02 §4.4：仅结构体直接字段（展开单目标别名后）为 raw / raw(mut) / raw? / raw(mut)? 时才受 @safe_send / @safe_sync 豁免 */
+function isDirectRawFieldType(ix: PredIndex, t: TypeExpr): boolean {
+  const exp = expandSingleAlias(ix, t);
+  if (exp.kind === "TypeRef" && exp.ctor === "raw") return true;
+  if (exp.kind === "TypeNullable") {
+    const inner = expandSingleAlias(ix, exp.inner);
+    return inner.kind === "TypeRef" && inner.ctor === "raw";
+  }
+  return false;
 }
 /** 结构化复合内建类型（Structural(T)）：所有权、NeedsDrop 与 G_S 边穿透按类型实参递归归纳 */
 export const STRUCTURAL_BUILTIN: ReadonlySet<string> = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
@@ -211,6 +256,7 @@ function abstractParamBounds(ix: PredIndex, t: TypeName): ReadonlySet<string> | 
       const allSend = res.rawUnionTypes.every((c) => sendType(emptyIx, c) === YES);
       const allSync = res.rawUnionTypes.every((c) => syncType(emptyIx, c) === YES);
       const allArena = res.rawUnionTypes.every((c) => arenaStorableType(emptyIx, c) === YES);
+      const allFfiSafe = res.rawUnionTypes.every((c) => ffiSafeType(emptyIx, c) === YES);
       if (allNonView) merged.add("NonView");
       if (allBoxable) merged.add("Boxable");
       if (allTrivial) merged.add("TrivialCopy");
@@ -219,6 +265,7 @@ function abstractParamBounds(ix: PredIndex, t: TypeName): ReadonlySet<string> | 
       if (allSend) merged.add("Send");
       if (allSync) merged.add("Sync");
       if (allArena) merged.add("ArenaStorable");
+      if (allFfiSafe) merged.add("FfiSafe");
     }
     return merged;
   }
@@ -424,6 +471,8 @@ function paramAnswer(pred: PredName, bounds: ReadonlySet<string>): PredAnswer {
       return bounds.has("Send") ? YES : NO;
     case "sync":
       return bounds.has("Sync") ? YES : NO;
+    case "ffiSafe":
+      return bounds.has("FfiSafe") ? YES : NO;
   }
 }
 
@@ -431,7 +480,7 @@ function paramAnswer(pred: PredName, bounds: ReadonlySet<string>): PredAnswer {
 
 export type PredName =
   | "isView" | "treeOnly" | "domainBound" | "arenaStorable"
-  | "mayContainStrongGc" | "needsDrop" | "send" | "sync";
+  | "mayContainStrongGc" | "needsDrop" | "send" | "sync" | "ffiSafe";
 
 const isView: P = (ctx, t) => {
   switch (t.kind) {
@@ -460,6 +509,7 @@ const isView: P = (ctx, t) => {
       // 与通道端点 / 域槽均为拥有句柄（载荷经缓冲流动，非端点成员）
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
+      if (isBuiltinPhantom(ctx.ix, t, n)) return NO; // Phantom<T: NonView> 恒非视图
       if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isView(ctx, a)));
       }
@@ -479,7 +529,7 @@ const treeOnly: P = (ctx, t) => {
     case "TypeConstArg": return NO;
     case "TypeRef": {
       if (t.ctor === "borrow") return YES; // §5.3 基例：guard
-      if (t.ctor === "handle") return NO; // P-20 §4（next/05 §5.3，P20-R7）：handle(own) T 与 handle T 都非 TreeOnly，句柄表项不进词法树
+      if (t.ctor === "handle" || t.ctor === "raw") return NO; // handle(own)/handle/raw 均非 TreeOnly（P-02 §3.2 #4）
       if (isErased(t)) return NO; // §4.3 R：擦除点拒绝 TreeOnly 内容
       return treeOnly(ctx, t.inner); // heap U / gc U / shared U 等按实参归纳
     }
@@ -492,7 +542,7 @@ const treeOnly: P = (ctx, t) => {
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (n === "BumpArena" || LOCK_GUARDS.has(n)) return NO; // BumpArena 是域属主而非守卫；锁守卫未列入基例
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => treeOnly(ctx, a)));
       }
@@ -528,7 +578,7 @@ const domainBound: P = (ctx, t) => {
       if (LOCAL_CHANNEL_ENDS.has(n)) return YES; // §5.1 定义基例
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope" || LOCK_GUARDS.has(n)) {
         return orAny(lastArgs(t).map((a) => domainBound(ctx, a)));
       }
@@ -562,7 +612,7 @@ const mayContainStrongGc: P = (ctx, t) => {
       if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => mayContainStrongGc(ctx, a)));
       }
@@ -601,7 +651,7 @@ const needsDrop: P = (ctx, t) => {
       if (BUILTIN_ERRORS.has(n)) return NO; // 平凡载荷错误枚举
       if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return YES; // 拥有缓冲 / 端点 / 锁状态
-      if (STRUCTURAL_BUILTIN.has(n)) return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
+      if (STRUCTURAL_BUILTIN.has(n) || isBuiltinPhantom(ctx.ix, t, n)) return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return YES; // 自定义 drop 优先于字段归纳
       return foldNamed(ctx, t, needsDrop, orAny);
     }
@@ -621,7 +671,8 @@ const arenaStorable: P = (ctx, t) => {
         case "arena": return isErased(t) ? NO : YES; // §6.2 基例；`arena dyn`/`arena fn` 为 E0304 禁用形态
         case "handle": return t.params.includes("own") ? NO : YES; // §6.2 基例：弱柄 TrivialCopy 可入 arena；主柄 NeedsDrop，arena 整块释放不逐个析构（P-20 §4，E0327）
         case "gc": return isErased(t) ? NO : t.params.includes("weak") ? YES : NO; // §6.2 基例含 gc(weak)；gc(weak) dyn 禁用；强 gc E0327
-        case "heap": case "borrow": case "shared": case "raw": return NO; // NeedsDrop / GcTrace / 阶段 4
+        case "raw": return isErased(t) ? NO : YES; // P-02 §3.2 #4：raw / raw(mut) 为 TrivialCopy 且无域绑定，满足 ArenaStorable
+        case "heap": case "borrow": case "shared": return NO; // NeedsDrop / GcTrace / 阶段 4
       }
     }
     case "TypeName": {
@@ -635,7 +686,7 @@ const arenaStorable: P = (ctx, t) => {
       if (BUILTIN_ERRORS.has(n)) return YES;
       if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return NO;
-      if (STRUCTURAL_BUILTIN.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
+      if (STRUCTURAL_BUILTIN.has(n) || isBuiltinPhantom(ctx.ix, t, n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return NO; // 自定义 drop → NeedsDrop → 不可存
       return foldNamed(ctx, t, arenaStorable, andAll);
     }
@@ -675,11 +726,29 @@ const send: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES; // 第 15 / 16 行
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)])); // 第 16″ 行
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
-        return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒按实参
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+        return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒与 Phantom 按实参
       }
       const en = ctx.ix.enum(n);
       if (en !== undefined && en.kind === "ErrorDecl") return YES; // 具名错误恒 Send（§1.5）
+      // P-02 §4.4：@safe_send 仅豁免名义结构体声明时直接为 raw / raw? 的字段，非 raw 字段（含 Phantom<T> 与泛型字段 T）仍递归检查
+      if (structHasAttr(ctx.ix, n, "safe_send")) {
+        const st = ctx.ix.struct(n);
+        if (st !== undefined) {
+          const instKey = predInstKey(t);
+          if (ctx.seen.has(instKey) || ctx.seen.size >= MAX_PRED_DEPTH) return DEF;
+          ctx.seen.add(instKey);
+          const env = declEnv(st.typeParams, lastArgs(t));
+          const ans: PredAnswer[] = [];
+          for (const m of st.members) {
+            if (m.kind !== "FieldDecl") continue;
+            if (isDirectRawFieldType(ctx.ix, m.type)) continue;
+            ans.push(send(ctx, subst(m.type, env)));
+          }
+          ctx.seen.delete(instKey);
+          return andAll(ans);
+        }
+      }
       return foldNamed(ctx, t, send, andAll);
     }
   }
@@ -718,8 +787,26 @@ const sync: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES;
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行「⇔ Send(T)」
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)]));
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => sync(ctx, a)));
+      }
+      // P-02 §4.4：@safe_sync 仅豁免名义结构体声明时直接为 raw / raw? 的字段，非 raw 字段（含 Phantom<T> 与泛型字段 T）仍递归检查
+      if (structHasAttr(ctx.ix, n, "safe_sync")) {
+        const st = ctx.ix.struct(n);
+        if (st !== undefined) {
+          const instKey = predInstKey(t);
+          if (ctx.seen.has(instKey) || ctx.seen.size >= MAX_PRED_DEPTH) return DEF;
+          ctx.seen.add(instKey);
+          const env = declEnv(st.typeParams, lastArgs(t));
+          const ans: PredAnswer[] = [];
+          for (const m of st.members) {
+            if (m.kind !== "FieldDecl") continue;
+            if (isDirectRawFieldType(ctx.ix, m.type)) continue;
+            ans.push(sync(ctx, subst(m.type, env)));
+          }
+          ctx.seen.delete(instKey);
+          return andAll(ans);
+        }
       }
       return foldNamed(ctx, t, sync, andAll);
     }
@@ -780,7 +867,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena"
         || isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return "unique";
-      if (STRUCTURAL_BUILTIN.has(n)) {
+      if (STRUCTURAL_BUILTIN.has(n) || isBuiltinPhantom(ctx.ix, t, n)) {
         return combineStorage(lastArgs(t).map((a) => classifyStorage(ctx, a)));
       }
       if (ctx.ix.hasUserDrop(n)) return "unique";
@@ -797,10 +884,59 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
   }
 }
 
+/**
+ * P-02 §6.1（R-4 = A）：全位模式合法的 FfiSafe 纯类型谓词。
+ * - 12 数值标量 + isize/usize → yes（明确排除 bool / char / enum / Phantom<T> / 普通 struct）
+ * - raw U / raw(mut) U → U == void ∨ FfiSafe(U)
+ * - raw? U / raw(mut)? U → 同 raw U（其余 T? 一律 no）
+ * - [N]U → FfiSafe(U)（FFI 函数参数/返回位禁按值传返 [N]U 由 verify/ffi/ffi_safe.ts 独立检查）
+ */
+const ffiSafe: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": case "TypeTuple": case "TypeResult": case "TypeConstArg":
+      return NO;
+    case "TypeArray":
+      return ffiSafe(ctx, t.elem);
+    case "TypeNullable": {
+      const inner = expandSingleAlias(ctx.ix, t.inner);
+      if (inner.kind === "TypeRef" && inner.ctor === "raw") return ffiSafe(ctx, inner);
+      return NO;
+    }
+    case "TypeRef": {
+      if (t.ctor !== "raw") return NO;
+      const inner = expandSingleAlias(ctx.ix, t.inner);
+      if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "void" && lastArgs(inner).length === 0) {
+        return YES;
+      }
+      return ffiSafe(ctx, inner);
+    }
+    case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return ffiSafe(ctx, assoc);
+      const b = isParam(ctx.ix, t);
+      if (b !== null) return paramAnswer("ffiSafe", b);
+      const n = nomName(t);
+      if (FFI_SAFE_SCALARS.has(n)) return YES;
+      if (isBuiltinPhantom(ctx.ix, t, n)) return NO;
+      // 单目标值类型别名展开（带环保护）
+      const ta = ctx.ix.typeAlias?.(n);
+      if (ta !== undefined && ta.targets.length === 1) {
+        const instKey = predInstKey(t);
+        if (ctx.seen.has(instKey) || ctx.seen.size >= MAX_PRED_DEPTH) return DEF;
+        ctx.seen.add(instKey);
+        const ans = ffiSafe(ctx, subst(ta.targets[0]!, declEnv(ta.typeParams, lastArgs(t))));
+        ctx.seen.delete(instKey);
+        return ans;
+      }
+      return NO;
+    }
+  }
+};
+
 // ---------------- 出口 ----------------
 
 const PREDS: Record<PredName, P> = {
-  isView, treeOnly, domainBound, arenaStorable, mayContainStrongGc, needsDrop, send, sync,
+  isView, treeOnly, domainBound, arenaStorable, mayContainStrongGc, needsDrop, send, sync, ffiSafe,
 };
 
 /** 统一入口：谓词名 + TypeExpr → 三态答案 */
@@ -846,6 +982,7 @@ export function mayContainStrongGcType(ix: PredIndex, t: TypeExpr): PredAnswer {
 export function needsDropType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "needsDrop", t); }
 export function sendType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "send", t); }
 export function syncType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "sync", t); }
+export function ffiSafeType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "ffiSafe", t); }
 
 /**
  * P-38 独占视图谓词 `IsExclusiveView`（与既有 15 槽谓词独立，不破坏 E42 向量对齐）：
@@ -871,6 +1008,7 @@ const isExclusiveView: P = (ctx, t) => {
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
+      if (isBuiltinPhantom(ctx.ix, t, n)) return NO;
       if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isExclusiveView(ctx, a)));
       }
@@ -954,7 +1092,7 @@ function blameChildren(ix: PredIndex, t: TypeExpr): NamedPart[] {
       if (assoc !== null) return [{ label: "", type: assoc }];
       const n = nomName(t);
       if (isParam(ix, t) !== null || ix.hasUserDrop(n)) return [];
-      if (STRUCTURAL_BUILTIN.has(n)) return lastArgs(t).map((type, i) => ({ label: `第 ${i + 1} 个类型实参`, type }));
+      if (STRUCTURAL_BUILTIN.has(n) || isBuiltinPhantom(ix, t, n)) return lastArgs(t).map((type, i) => ({ label: `第 ${i + 1} 个类型实参`, type }));
       const parts = namedPartsLabeled(ix, t, new Set());
       return parts === null || parts === CYCLIC ? [] : parts;
     }

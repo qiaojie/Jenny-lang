@@ -3,6 +3,9 @@ import { parseTupleFieldIndex, type Expr, type TypeExpr } from "../../core/ast.t
 import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj } from "../../sema/type_subst.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
+import { isRawRef } from "../../core/raw_type.ts";
+import { checkRawMethodCall } from "../ffi/index.ts";
+import { autoMarkerFailMsg } from "./bounds.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
 import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
@@ -33,7 +36,12 @@ import { checkGcMethodCall, isGcDyn, isGcFn } from "../gc/index.ts";
 import { satisfiesTrait } from "./bounds.ts";
 
 /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
-export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+export const checkMethodOrAssocCall = (
+  dc: DeclCheckCtx,
+  c: Extract<Expr, { kind: "FieldExpr" }>,
+  env: ReadonlyMap<string, TypeExpr>,
+  callTypeArgs: readonly TypeExpr[] = [],
+): void => {
   // P-23：iter fn 调用的链式/宿主位由 E0349 覆盖——非值调用不再级联 E0339/E0348
   if (iterCallInfo(dc, c.target, env) !== null) return;
   // 模块限定调用 `io.println(…)` / `std.io.println(…)`：已装载模块里查得到的 pub 自由函数，签名由调用定型消费；未知成员 resolver 已报 E0347
@@ -165,6 +173,19 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     if (checkGcMethodCall(dc, bt0, c.name, c.span, (inner, bound) => satisfiesTrait(dc, inner, bound, dc.state.ctx.typeParams))) {
       return;
     }
+  }
+  if (isRawRef(bt0)) {
+    checkRawMethodCall(
+      dc,
+      bt0,
+      c.name,
+      callTypeArgs,
+      c.span,
+      { ...dc.in.predIx, typeParams: dc.state.ctx.typeParams },
+      (t) => satisfiesTrait(dc, t, "NonView", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets),
+      (arg) => autoMarkerFailMsg(dc, arg, "NonView", `\`${showType(dc, bt0)}.cast<${showType(dc, arg)}>()\` 的目标类型`, ""),
+    );
+    return;
   }
   if (bt0.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
     if (lookupBumpArenaMethod(c.name, false) === null) {
@@ -394,6 +415,15 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
   }
   if (isGcDyn(dc, bt0) || isGcFn(dc, bt0)) {
     diag(dc, E0339, `\`${showType(dc, bt0)}\` 没有字段 \`${e.name}\``, e.span);
+    return;
+  }
+  if (isRawRef(bt0)) {
+    diag(
+      dc,
+      E0339,
+      `原生指针 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（\`raw\` 不自动脱壳，请在 \`mask [Unsafe]\` 块内显式调用 \`.read()\` / \`.write()\`；关闭 D385）`,
+      e.span,
+    );
     return;
   }
   // P-35 FC-1：arena 指针字段读先查内层字段存在性（缺字段直接报 E0339 不报 E0329），存在时再报 E0329（由 @safe 统一放行）

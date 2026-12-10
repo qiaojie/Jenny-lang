@@ -1,0 +1,23 @@
+// case: E0515-P49
+// spec: P-02 §4.3-§4.4: @safe_send/@safe_sync 豁免直接 raw 字段通过 Send+Sync，FfiSafe 放行数值标量/raw void/raw?/[4]u8
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含 raw 参数仅静态检查
+
+@safe_send("独占指针")
+@safe_sync("只读共享")
+struct SafeBuf { p: raw u8, q: raw? void, len: usize }
+
+fn need_ss<T: Send + Sync>(x: T) -> void {}
+fn need_ffi<T: FfiSafe>(x: T) -> T { return x }
+
+fn ok(b: SafeBuf, p: raw void, q: raw? i32) -> i32 {
+  need_ss<SafeBuf>(b)
+  val a: i32 = need_ffi<i32>(1)
+  val _p: raw void = need_ffi<raw void>(p)
+  val _q: raw? i32 = need_ffi<raw? i32>(q)
+  val arr: [4]u8 = [1, 2, 3, 4]
+  val _arr: [4]u8 = need_ffi<[4]u8>(arr)
+  return a
+}

@@ -141,8 +141,8 @@ Jenny 不设 `&T` / `&mut T` / `<'a>` 引用类型。函数签名通过参数模
 4. **消费式解壳的唯一性**：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放，语义被调用点存储唯一决定，因此无需接收者存储标注（若后续后端实测大对象拆盒移动拷贝成本不可接受，再另行评估扩展）。
 5. **析构闭环同源**：`drop p`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 LIFO 织入）。
 6. **冻结交互**：宿主处于 $\texttt{FrozenByView}$ 时仅可调用 `self` 方法；`mut self` / `own self` 报 `E0202`。
-7. **句柄不参与自动脱壳，guard 透明投射成员**：
-   - 第 2 条的自动脱壳只对 `heap T`（及托管引用 `gc T`）成立；**`handle(own) T` 与 `handle T` 不脱壳**，对句柄值直接写 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，提示先调 `h.get()?` / `h.get_mut()?` 取 guard；句柄自身的内建方法（`weak`、`get`、`get_mut`、`is_borrowed`、`take` 等，见 [`R17`](./17_builtins_registry.md)）不受此限；
+7. **句柄与原生指针 `raw` 不参与自动脱壳，guard 透明投射成员**：
+   - 第 2 条的自动脱壳只对 `heap T`（及托管引用 `gc T`）成立；**`handle(own) T`、`handle T` 与 `raw T` / `raw(mut) T`（含 `raw?` / `raw(mut)?`）均不脱壳**——对句柄值或原生指针直接写 `T` 的字段或非闭集方法（`h.id`、`h.m()`、`p.x`、`p.foo()`、`p?.x`）一律报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**（句柄提示先调 `h.get()?` / `h.get_mut()?` 取 guard；原生指针提示在 `mask [Unsafe]` 内显式调用 `.read()` / `.write()`，禁止前缀 `*p` 报 `E0345`）；句柄自身的内建方法（`weak`、`get`、`get_mut`、`is_borrowed`、`take` 等）与 `raw` / `raw(mut)` 的封闭内建方法集（`addr`、`cast`、`as_const`、`offset`、`byte_offset`、`read`、`write`、`eq`、`hash`、`clone`，见 [`R17`](./17_builtins_registry.md)）不受此限；
    - **`borrow T`** 透明投射 `T` 的字段读取与 `self` 方法调用（调 `mut self` 报 `E0106`）；**`borrow(mut) T`** 在绑定自身具 `var` / `mut` / `own` 权限（`R12 §4`）时透明支持字段读写及 `self` / `mut self` 方法调用；
    - 经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**：guard 只持表项借用锁，不得把表内对象移出。
 

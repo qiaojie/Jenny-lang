@@ -3,6 +3,7 @@ import { type ErrorSpec, type Expr, type TypeDyn, type TypeExpr, type Coercion, 
 import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../../sema/type_names.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
+import { isRawMut, isRawRef } from "../../core/raw_type.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0215, E0216 } from "./codes.ts";
 import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf, INT_RANGES, FLOATS } from "./type_utils.ts";
@@ -124,15 +125,20 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
         }
         return yes(compat(dc, want.inner, act.inner));
       }
+      if (isRawRef(want) || isRawRef(act)) {
+        if (want.ctor !== act.ctor) return null;
+        if (isRawMut(want) && !isRawMut(act)) return null;
+        return yes(typeSame(dc, want.inner, act.inner));
+      }
       if (want.ctor === "heap" && act.ctor === "heap" && want.inner.kind === "TypeDyn") {
         if (act.inner.kind === "TypeDyn") return yes(dynTraitSame(dc, want.inner, act.inner));
         return [{ kind: "ToHeapDyn", trait: want.inner.target, eraseTy: act, to: want }];
       }
-      if (want.ctor !== act.ctor) return OK; // 其余未放开存储域（raw/shared）归各卷规则
+      if (want.ctor !== act.ctor) return OK; // 其余未放开存储域（shared）归各卷规则
       return yes(compat(dc, want.inner, act.inner));
     }
-    // 裸值进句柄 / guard / arena / gc 位置不成立；未知名按能力域放行
-    if (want.ctor === "handle" || want.ctor === "borrow" || isArenaRef(want) || isGcRef(want)) {
+    // 裸值进句柄 / guard / arena / gc / raw 位置不成立；未知名按能力域放行
+    if (want.ctor === "handle" || want.ctor === "borrow" || isArenaRef(want) || isGcRef(want) || isRawRef(want)) {
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→${want.ctor}`); return OK; }
       return null;
     }
@@ -167,7 +173,12 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       const inner = compatCo(dc, want, act.inner);
       return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
     }
-    // 其余存储域（raw / shared）：门禁内域，兼容规则随各域放开
+    if (isRawRef(act)) {
+      if (want.kind === "TypeDyn") return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
+      if (unknownTypeName(dc, want)) { skip("compat/ref", unkCat(dc, want, act), `raw→${showType(dc, want)}`); return OK; }
+      return null;
+    }
+    // 其余存储域（shared）：门禁内域，兼容规则随各域放开
     if (act.ctor !== "heap") return OK;
     // D97（core/02 §2.3）：`heap T → T` 位不脱壳。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，维持现状；
     // 未知名 / 类型形参位（被调泛型函数的形参）按能力域放行；其余先问内层 `T` 能否进这个位置——不相容是类型不符（E0345），
@@ -407,7 +418,7 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
       if (w.ctor !== aa.ctor) return false;
       if (w.ctor === "gc" && w.params.includes("weak") !== aa.params.includes("weak")) return false;
       if (w.ctor === "handle" && w.params.includes("own") !== aa.params.includes("own")) return false;
-      if ((w.ctor === "borrow" || w.ctor === "arena") && w.params.includes("mut") !== aa.params.includes("mut")) return false;
+      if ((w.ctor === "borrow" || w.ctor === "arena" || w.ctor === "raw") && w.params.includes("mut") !== aa.params.includes("mut")) return false;
       return typeSame(dc, w.inner, aa.inner);
     }
     case "TypeFn": {
@@ -588,6 +599,7 @@ export function derefOf(dc: DeclCheckCtx, t0: TypeExpr | null, span: SourceSpan,
       if (isGcRef(t)) return derefGcRef(dc, t, span, report);
       if (t.ctor === "handle") return bad(`句柄不直接指向内存槽，不能写 \`*h\`；请先取借用卫兵写 \`*(h.get()?)\` 或 \`*(h.get_mut()?)\``);
       if (t.ctor === "shared") return bad(`并发共享容器 \`${showType(dc, t)}\` 不能直接解引用；请通过 s.lock(fn(x) { … }) 访问`);
+      if (t.ctor === "raw") return bad(`原生指针 \`${showType(dc, t)}\` 不支持前缀 \`*\` 解引用（P-02 P02-Q4）；请在 \`mask [Unsafe] { ... }\` 块内显式调用 \`.read()\` / \`.write()\``);
       return bad(`\`${showType(dc, t)}\` 不是可解引用的堆盒或借用卫兵，不能使用前缀 \`*\``);
   }
     if (t.kind === "TypeNullable") return bad(`可空类型 \`${showType(dc, t)}\` 不能直接解引用；请先用 guard p != null else … 或 if p is some(q) 窄化后再写 *p`);

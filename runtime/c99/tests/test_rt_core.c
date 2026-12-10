@@ -276,7 +276,7 @@ static void capture_telemetry(const char* line, void* ctx) {
 }
 
 static void test_rt03_errors_faults_and_telemetry(void) {
-    /* 17 项 FaultCode 全集名表 */
+    /* 18 项 FaultCode 全集名表 */
     const char* expected_names[JN_FAULT_COUNT] = {
         "INTEGER_OVERFLOW",
         "DIVIDE_BY_ZERO",
@@ -295,10 +295,12 @@ static void test_rt03_errors_faults_and_telemetry(void) {
         "DOMAIN_SEALED_ACCESS",
         "GC_CYCLE_LEAK_DETECTED",
         "EXCLUSIVE_VIOLATION",
+        "FFI_BOUNDARY_FAULT",
     };
     for (int i = 0; i < JN_FAULT_COUNT; i++) {
         JN_TEST_ASSERT(strcmp(__jn_fault_code_name((jn_fault_code_t)i), expected_names[i]) == 0);
     }
+    JN_TEST_ASSERT(__jn_fault_code_level(JN_FAULT_FFI_BOUNDARY_FAULT) == JN_FAULT_LEVEL_FATAL);
 
     /* 注册表升序二分查找 + format() ": " 拼接 + 深层 20000 节点迭代释放 */
     uint64_t c_leaf = 0x1000000000000001ULL;

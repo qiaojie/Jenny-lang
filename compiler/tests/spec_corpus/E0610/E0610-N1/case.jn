@@ -1,0 +1,17 @@
+// case: E0610-N1
+// spec: P-02 v3.2 §4.1 (P02-Q11): 词法 mask [Unsafe] 块内出现 .await 报 E0610（vnext）
+// expect: E0610
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip vnext 异步语法不执行
+
+async fn tick() -> void ! AnyError {
+  return
+}
+async fn work() -> void ! AnyError {
+  mask [Unsafe] {
+    tick().await?
+  }
+  return
+}

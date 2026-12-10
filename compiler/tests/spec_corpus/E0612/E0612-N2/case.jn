@@ -1,0 +1,9 @@
+// case: E0612-N2
+// spec: P-02 §4.4 / R16 §2: 包未授予 Unsafe 时声明 @safe_send 报 E0612
+// expect: E0612
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+@safe_send("外部指针线程独占")
+struct Handle { p: raw u8 }

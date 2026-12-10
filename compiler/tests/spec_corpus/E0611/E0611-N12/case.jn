@@ -1,0 +1,11 @@
+// case: E0611-N12
+// spec: P-02 §4.1 (R-2b): 函数自身标 @unsafe_api 不豁免其函数体内的词法 mask [Unsafe] 块
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+@unsafe_api("调用方须确保指针有效")
+fn bad_body(p: raw i32) -> i32 {
+  return p.read()
+}
