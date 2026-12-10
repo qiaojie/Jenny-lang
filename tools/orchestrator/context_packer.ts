@@ -2,7 +2,7 @@
 // context_packer —— std_factory 一次性上下文打包器、连围栏保行号脱敏与黑盒摘要格式化器
 //
 // 依据：
-//   - docs/plan/2026-11-28_orchestrator_std_extension_plan.md（v3）§1.2、§2.3.1、§2.3.2、§4.2、§5（FC-1～FC-3）
+//   - docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md（v3）§1.2、§2.3.1、§2.3.2、§4.2、§5（FC-1～FC-3）
 //   - docs/handoff/T-20261201-orch-std-2a-context-packer.md
 //
 // 设计原则：

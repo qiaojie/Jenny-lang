@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** 批次 `B-20261209-ref-wave0` 第 3 单；交接单 [`T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`](../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)；上位计划 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.3、§5（`REF-Q1 = A`）
+- **来源：** 批次 `B-20261209-ref-wave0` 第 3 单；交接单 [`T-20261209-ref-1b-d413-t20-agg-dyn-layout.md`](../../handoff/T-20261209-ref-1b-d413-t20-agg-dyn-layout.md)；上位计划 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.3、§5（`REF-Q1 = A`）
 - **分支和起点：** `orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout`，对照基准 `develop`（`fc4ffa2e`）
 - **结构设计卡：** 不适用（`step0_required: false`）
 

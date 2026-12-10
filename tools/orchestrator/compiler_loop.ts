@@ -2,7 +2,7 @@
 // compiler_loop —— Worktree 原位脱敏编译自愈环、揭盲黑盒续聊与影子矩阵双跑
 //
 // 依据：
-//   - docs/plan/2026-11-28_orchestrator_std_extension_plan.md（v3）§2.3.2、§4.2、§5（FC-1、FC-3、FC-4、FC-6）
+//   - docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md（v3）§2.3.2、§4.2、§5（FC-1、FC-3、FC-4、FC-6）
 //   - docs/handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md §2.3
 //
 // 核心防线：

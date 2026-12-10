@@ -13,7 +13,7 @@
 - **工作位置：** 实测与撤回变异在 `/tmp` 导出副本；验收报告、任务日志、文档状态收口与交接单汇总在主工作区 `develop` 上直接提交（与 `T-20261202-wave2-exit-check` 同做法），只提交本单文件。
 - **必读：**
   - [`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §5.1（`v0.2` 版本准出硬门禁）
-  - [`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2（`M0.2.3` 与 `v0.2` 准出硬门禁）
+  - [`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2（`M0.2.3` 与 `v0.2` 准出硬门禁）
   - [`docs/log/tasks/T-20261209-std-found-1.md`](../log/tasks/T-20261209-std-found-1.md)（`d0fbcd81` 实施自检与 G4 变异记录）
   - [`docs/log/tasks/T-20261209-c99-3-win-bits32-and-diff-parallel.md`](../log/tasks/T-20261209-c99-3-win-bits32-and-diff-parallel.md)（`7defd11f` 实施自检、Windows `x64`/`i686` 实测与 G4 变异记录）
   - [`docs/tests/2026-12-08_c99_3_diff_exit_acceptance_rework.md`](../tests/2026-12-08_c99_3_diff_exit_acceptance_rework.md)（`C99-3` Linux 验收复核报告）
@@ -53,7 +53,7 @@
    - `cd compiler && node tools/c99_diff.ts --full --sanitize --jobs=<合适核数> --fuzz-samples 100 --seed <实测新种子或沿用批次种子并注明>`（验证并发版 `c99_diff.ts` 在 Linux 全量 + ASan/UBSan/LSan 下 `failed == 0`、`live_allocs == 0`、物理裁剪符号 0 残留、白名单 0 真缺陷）；
    - `cd compiler && node tools/formal_diff.ts --no-formal-lags`（**硬门槛**：`formal_lags == 0`，核对 `docs/ledger/formal.md` 无未批准延期项）；
    - `node compiler/tools/docs_audit.ts`（0 失效链接）与 `node tools/tickets.ts status --active-only`（记录活跃票据清点结果）。
-2. **逐条核对 `v0.2` 出口门槛（[`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §5.1 + [`2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2）**：
+2. **逐条核对 `v0.2` 出口门槛（[`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §5.1 + [`2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2）**：
    - **同步规范成熟度**：`R01`–`R17` 全部现行且 `ZERO_DEBT_VOLUMES` 五维全 `0`（`E15`），`RT-Vol.1`–`04` 全部 `v2.2` 已拍板；
    - **缺陷与缺口清零**：[`docs/ledger/compiler.md`](../ledger/compiler.md) 开放 **`🔴 Major = 0`**；[`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 无 `v0.2` 阻塞项（仅 `G-60` 归 `v0.3`）；
    - **在用临时措施核查**：扫描 `TEMP(` 核对当前 3 项在用临时措施（`T20`→`D413`、`T21`→`D414`、`T22`→`D424`）及历史 `TEMP(D78)`，核实均安全失败关闭、已登记退役条件，并在报告中单列供用户拍板确认延期至 `v0.3` 退役（见「需要停下来问」）；
@@ -72,7 +72,7 @@
    - [`runtime_library_architecture_proposal.md`](../design/specs/proposal/runtime_library_architecture_proposal.md#L4)（`P-12` 卷首状态行）补追加 `已验收`；
    - [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 刷新落后于本次提交态实测的基线行（至少含 `E9`、`E16`、`E48`、`E49`、`E50`）；
    - [`MEMORY.md`](../../MEMORY.md) §1 刷新至 `M0.2.3` 与 `v0.2` 出口实测态，标明下阶段进入 `v0.3`（`Std-Found-2a` 起跑）；
-   - [`ROADMAP.md`](../../ROADMAP.md)、[`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md)、[`docs/plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) 同步 `v0.2` 状态栏；[`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2 补记出口验收结论与报告链接；
+   - [`ROADMAP.md`](../../ROADMAP.md)、[`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md)、[`docs/plan/next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) 同步 `v0.2` 状态栏；[`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2 补记出口验收结论与报告链接；
    - [`docs/plan/todo.md`](../plan/todo.md) 勾选 `M0.2.3` 父项复选框并附日期与报告名（按验收 SOP §1.2 不改原正文与顶部标题）；
    - 顺手修正 [`docs/orchestrator/batches/B-20261208-orch-std-4-pilot/plan.md`](../orchestrator/batches/B-20261208-orch-std-4-pilot/plan.md#L15) 触发 `tickets.ts [WARN]` 的过时状态词，以及 [`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D365`、`D382` 总览行各一处未转义 `|` 错列（仅补 `\|` 转义，不删改任何状态轨迹）。
 

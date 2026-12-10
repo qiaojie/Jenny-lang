@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md)，一单，无批内依赖；亦可在本地独立 worktree 手动执行后移交独立验收。
-- **所属方案：** [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3。
+- **所属方案：** [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3。
 - **结构设计卡：** 不触发前置独立设计卡（[实施 SOP](../rules/implementation_sop.md) §4.2）；开启编排 **第 0 步（`step0_required: true`）**，在任务日志中先对照实时 `HEAD` 核实全部挂载点行号、`regress.ts` 当前末尾 E 号与 `E43` 导入方向边界，经核对线放行后编码。
 - **排期与防撞车顺序：** 主线 `S2.6` 四单已全部合入（当前 `regress.ts` 已用至 `E44`）；本单与同样改 `jrt.ts` / `run.ts` 的主线 `S2.7-1`/`S2.7-2` 及内建清障 `Builtin-Prep-1～3` 错峰串行启动，常驻回归项顺延取 **`E45`**（第 0 步按实时 `HEAD` 核准）。后续切片 `A2`（`gen.ts` 帧/循环钩子与 `targetInclusive` 归属隔离）与切片 `B`（`tools/std_test.ts`）在本单合入后起草。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-jrt-profiler-a1`。
@@ -23,7 +23,7 @@
 
 ## 1. 必读
 
-- [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3`）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 `A1`、§6.3。
+- [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3`）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 `A1`、§6.3。
 - [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)（`defineType`/`typeMeta` `:1091`、`tick` `:1150`、`newHandle` `:1167`、`handleGet` `:1255`、`fenceEnter`/`fenceBorrow` `:2174`、`newRes`/`release` `:2354`、`allocStack` `:2473`、`box`/`deref`/`boxLoc` `:2842`–`:2900`、`vec`/`push`/`reserveVec`/`clearVec` `:3702`、`elemLoc` `:3994`、`copy` 与各 `.clone()` 分派点）。
 - [`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts)、[`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts)。
 - [`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)（`load` `:128`、`runOneInner` `:156`）与 [`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)（`cmdRun` `:235`–`:318`）。

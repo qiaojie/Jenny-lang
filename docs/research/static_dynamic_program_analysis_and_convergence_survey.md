@@ -2,7 +2,7 @@
 
 > **调研日期**：2026-11-29
 > **调研主题**：超越纯 AST 的程序逻辑分析（数据流图、状态机提取、不变式合成）、静态×动态闭环协同范式，以及面向 Jenny 工具链内置的“多轮迭代逻辑收敛”架构构想
-> **关联内部基线**：[`MEMORY.md`](../../MEMORY.md) §3.3、[`bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)、[`borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)
+> **关联内部基线**：[`MEMORY.md`](../../MEMORY.md) §3.3、[`bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)、[`borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)
 > **前序姊妹报告**：[`baml_agent_toolchain_and_compiler_engineering.md`](./baml_agent_toolchain_and_compiler_engineering.md)
 
 ---
@@ -118,7 +118,7 @@ flowchart TB
 
 ### 3.3 范式三：确定性抽象机画像 × 静态数据流驱动的“算法与内存收敛”
 
-动态剖析若依赖宿主机墙钟时间（Wall-clock），微秒级抖动会淹没小步重构的真实收益。成熟做法（如 **Valgrind Cachegrind / Callgrind**、**Meta Infer Cost + 确定性字节码计步**，以及 Jenny 已定稿的 [`JrtProfiler`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)）是采集**与机器无关的确定性抽象机指标**：
+动态剖析若依赖宿主机墙钟时间（Wall-clock），微秒级抖动会淹没小步重构的真实收益。成熟做法（如 **Valgrind Cachegrind / Callgrind**、**Meta Infer Cost + 确定性字节码计步**，以及 Jenny 已定稿的 [`JrtProfiler`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)）是采集**与机器无关的确定性抽象机指标**：
 - **多尺度经验复杂度拟合（Empirical Computational Complexity，Goldsmith et al., ESEC/FSE 2007 *Trend-Prof*）**：按输入规模 $N = 16, 64, 256, 1024$ 跑规模探针，拟合步数幂律指数 $\hat{\alpha}$（如发现某字符串或切片去重函数实测 $\hat{\alpha} \approx 1.98$ 呈二次方增长），再结合静态循环嵌套 DFG 精准指认“内层循环第 42 行的线性查找 `contains` 或反复切片拷贝导致了 $O(N^2)$”。
 - **容器重分配与拷贝溯源**：动态抓出某 `Vec` 在单次调用中经历 $k$ 次翻倍扩容并搬移 $M$ 个元素，回查静态 DFG 发现外层循环上界 `input.len()` 在 `Vec.new()` 处已静态可见，直接导出“改为 `Vec.with_capacity(input.len())`（或上界固定时改用 `new stack`）”的无损优化处方。
 
@@ -132,7 +132,7 @@ flowchart TB
 1. **契约与测试内生配对（`.jni` `jenny_decl` + `jenny_test`）**：每个模块自带公开类型契约与可执行测试入口，动态采样与每轮回归验证零额外脚手架成本；
 2. **显式参数三态与无隐式任意别名**：默认只读、`mut`、`own` 与五条视图封锁公理，使局部与跨函数数据依赖图（DDG）极其干净，无需做昂贵且极不精确的全程序流敏感指针别名猜测；
 3. **五存储域分层设计（`stack` / `heap` / `arena` / `handle` / `gc`）**：[`MEMORY.md`](../../MEMORY.md) §3.3 明确确立了*“需求多变时先用 `gc` 换灵活，逻辑清晰后再迭代为最匹配存储域”*的演进路线——这恰好需要一套自动化工具链来回答“何时能安全降域、降到哪一层域”；
-4. **现成底座齐全**：已有 [`borrow_cfg`](../../compiler/src/verify/borrow_cfg/build.ts)（CFG + 借用状态机）、[`bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)（差分约束边）、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)（调用图不动点）、确定性 [`JrtProfiler` 方案](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)与 `formal/` 形式化预言机。
+4. **现成底座齐全**：已有 [`borrow_cfg`](../../compiler/src/verify/borrow_cfg/build.ts)（CFG + 借用状态机）、[`bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts)（差分约束边）、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)（调用图不动点）、确定性 [`JrtProfiler` 方案](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)与 `formal/` 形式化预言机。
 
 ### 4.2 Jenny 专属的四大收敛维度与收敛能量向量
 
@@ -150,7 +150,7 @@ flowchart TB
 为遵守 [`演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)“严禁跨阶段过度工程化”的纪律，这套体系无需另起炉灶，可分三步自然长在现有计划之上：
 
 1. **第一步（观测筑基，随 Phase 1 `std` Wave 1A 落地）**：
-   - 先落地已定稿的 [`JrtProfiler` 确定性动态性能画像](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)与借鉴 BAML 的 **Surface AST 认知复杂度分析（`jenny codequality`）**；
+   - 先落地已定稿的 [`JrtProfiler` 确定性动态性能画像](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)与借鉴 BAML 的 **Surface AST 认知复杂度分析（`jenny codequality`）**；
    - 在 `std_factory` 中对同一标准库模块执行 1～2 轮受控“基于画像反馈的重构/精炼迭代”，实测验证多轮收敛收益并积累真实 `<初稿, X-Ray 诊断, 收敛终稿>` 演化轨迹库。
 2. **第二步（逻辑 X 光片与重构顾问，`v0.3` 标准库深化期）**：
    - 在 `Core AST` + `borrow_cfg` 之上补齐轻量 **SSA `Def-Use` / PDG 最小割分析**、**参数读写足迹核查（冗余 `mut` / `own` 检测）** 与 **`jrt` 函数边界/循环头 Daikon 候选不变式采样器**；

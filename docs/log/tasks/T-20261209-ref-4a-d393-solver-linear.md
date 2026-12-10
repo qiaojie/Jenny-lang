@@ -5,7 +5,7 @@
 - **基线 `HEAD`**：`38353c8b`（对照基准 `develop`）
 - **状态**：🔎 自检通过，待独立验收（实现提交 `96a5a6e3`，返工补锁提交 `4b1f3fd8`，`orchestrator.ts verify` 全量通过）
 - **交接单**：[`docs/handoff/T-20261209-ref-4a-d393-solver-linear.md`](../../handoff/T-20261209-ref-4a-d393-solver-linear.md)
-- **上位计划**：[`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5 与附录 A.2-2（明确不含 `D420` / `D302`）
+- **上位计划**：[`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5 与附录 A.2-2（明确不含 `D420` / `D302`）
 - **台账与复现来源**：[`D393`](../../ledger/compiler.md#d393)、[`2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md)
 
 ---

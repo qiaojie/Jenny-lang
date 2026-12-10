@@ -1,6 +1,6 @@
 # 编译器架构图纸与 Agent 检索避坑指南
 
-> **何时读**：定位编译器 bug、实施语义/降级/双后端切片、开展结构重构（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）、审查跨阶段影响面、写结构设计卡（[实施 SOP](./implementation_sop.md) §4.2）时。
+> **何时读**：定位编译器 bug、实施语义/降级/双后端切片、开展结构重构（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）、审查跨阶段影响面、写结构设计卡（[实施 SOP](./implementation_sop.md) §4.2）时。
 > **目标**：让 Agent 在当前 **约 15.9 万行非生成源码**（`compiler/src` 132 文件 104,086 行、`compiler/runtime` 6 文件 19,172 行、`compiler/tools` 42 文件 25,482 行、`runtime/c99` 22 文件 10,347 行；含生成物总计 ~7.6 MB）中，每次只加载 **1%～2%（200～600 行）** 上下文即可精准定位，并避免重复踩入历史高频陷阱。
 > **行号基线**：2026-12-09 在 `develop`（`bb6373c6`）上经 TypeScript AST 实测。行号会随提交漂移，精确定位以 `node compiler/tools/sym.ts <符号>` 为准，下表只作地标。
 
@@ -253,4 +253,4 @@ flowchart TD
 - **铁律**：`backend/lower/**`、`backend/c99/**`、`compiler/runtime/**` 严禁 import `verify/`；`jrt` 与 C99 的代码生成/单态化保持独立，双后端差分（`E50`）才具备真值抓错能力。凡需三端共享的纯规则（如谓词、布局、别名代换、整型常量求值），一律下沉至中立层 `sema/` 并纳入 `E43` 反向守卫。
 
 ### 坑 9：结构重构混改语义、忽略现有热区与循环依赖
-- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构状态（`verify/ownership/`、`backend/c99/` 与 `backend/lower/` 均已达成 0 值循环严格 DAG，`backend/lower/` 全函数 ≤ 500 行，全仓 `TEMP(Txx)` 已归零；`jrt.ts` / `gen.ts` 延后至 `Ref-5` 评估）。
+- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构状态（`verify/ownership/`、`backend/c99/` 与 `backend/lower/` 均已达成 0 值循环严格 DAG，`backend/lower/` 全函数 ≤ 500 行，全仓 `TEMP(Txx)` 已归零；`jrt.ts` / `gen.ts` 延后至 `Ref-5` 评估）。

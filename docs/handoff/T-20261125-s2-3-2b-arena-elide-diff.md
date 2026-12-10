@@ -28,7 +28,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 - **P-35：** R2、§4.1 T1、T3、T12、T12b、§5 N19、§7 第 2 步第 2 条、附录 A 的 A-M3、附录 D 的 D-M1、附录 B Q3；探针 [`review/cx01`、`cx03`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)；
 - **第 1 单：** 设计卡 `docs/plan/archive/s2_3_2_arena_jrt_design.md`（重点是“给第 2 单留的接口”与块释放可观测）、任务日志、验收报告；
 - **独立性护栏：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行；本单的前提判定器不得 import `verify/` 的任何结论；
-- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2。
+- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2。
 
 ## 用户已定
 

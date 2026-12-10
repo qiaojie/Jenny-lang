@@ -12,7 +12,7 @@
 2. **归档 10 份基线实测探针**：[`docs/tests/2026-12-02_p37_builtin_probes/`](../../tests/2026-12-02_p37_builtin_probes/README.md)（`p1a`、`p1d`、`p1e`、`p1g`、`p1h`、`p1i`、`p1k`、`p2`、`p3`、`p4`）。
 3. **台账与计划同步**：
    - 经 `ledger_seq.ts alloc D 2 --remote github` 原子领号登记 [`compiler.md`](../../ledger/compiler.md) **`D335`**（🔴 Major，可变切片绑定元素写入/`mut` 出借漏检 `Origin` 源根元素级冻结致 `[STALE_REF]` 悬垂）与 **`D336`**（🟡 Minor，`[N]T` 切片脱钩 `Cell` 致原地写回丢失），同步追加 `D170` 与 [`builtin_gaps.md`](../../ledger/builtin_gaps.md) `BG1`～`BG6` 轨迹；
-   - 登记 [`proposal/README.md`](../../design/specs/proposal/README.md)（提案总数 36 → 37，更新 §1 与 §4.1），对齐 [`2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md) 与 [`todo.md`](../../plan/todo.md)（修正 `s[i..j]` 非码点边界故障口径为现行 `core/01 §3` 既定的 `INDEX_OUT_OF_BOUNDS`）。
+   - 登记 [`proposal/README.md`](../../design/specs/proposal/README.md)（提案总数 36 → 37，更新 §1 与 §4.1），对齐 [`2026-11-28_phase1_std_construction_plan.md`](../../plan/archive/2026-11-28_phase1_std_construction_plan.md) 与 [`todo.md`](../../plan/todo.md)（修正 `s[i..j]` 非码点边界故障口径为现行 `core/01 §3` 既定的 `INDEX_OUT_OF_BOUNDS`）。
 
 ## 2. 自检实测
 

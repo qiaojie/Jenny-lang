@@ -83,7 +83,7 @@ flowchart TD
 
 某卷从“候选”升为“现行”，在阶段末独立复验通过后进行，须同时满足：
 
-1. 该卷未决项清零，纸面推演 0 🔴，跨卷矩阵无 `🔬`（沿用 [`vnext_domain_maturation_plan.md`](../vnext_domain_maturation_plan.md) §2 门禁；该计划其余部分已由 K 系列与 B0–B7 取代，仅引用其门禁定义）；
+1. 该卷未决项清零，纸面推演 0 🔴，跨卷矩阵无 `🔬`（沿用 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §2 门禁；该计划其余部分已由 K 系列与 B0–B7 取代，仅引用其门禁定义）；
 2. 该卷每个诊断码的 `spec_corpus` 正反例全部 `run` 通过（退役码除外）；
 3. 该卷涉及的 35 号用例（含 `A13-R`）全部实跑通过；
 4. 该卷的动态语义在 `jrt` 中有可审计模型，§3.1 第 4 条的反例运行级验证结论已记录；`next/03` 另须 §3 根枚举与 §7 描述符合成经 S2.6 / S3.2 / S3.4 审计（§7 G1）；

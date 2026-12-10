@@ -1,7 +1,7 @@
 // ============================================================================
 // tools/std_test/revdeps.ts —— C4 包内反向依赖增量联调（复用 package.ts 与 jenny_cli.ts）
 //
-// 依据：docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 §2.1 C4 / §4.2
+// 依据：docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 §2.1 C4 / §4.2
 //       与第 0 步核对补充（禁止复制 collectRunFiles；纯门面 0 用例兼容；配对覆盖 .jni/.jn）
 // ============================================================================
 

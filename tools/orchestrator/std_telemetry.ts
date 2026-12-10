@@ -2,7 +2,7 @@
 // std_telemetry —— std_factory 轮次遥测采集、源码快照/对话落盘与指标聚合底座
 //
 // 依据：
-//   - docs/plan/2026-11-28_orchestrator_std_extension_plan.md（v3）§2.3.2、§2.5、§4.2、§5（FC-6）
+//   - docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md（v3）§2.3.2、§2.5、§4.2、§5（FC-6）
 //   - docs/plan/2026-11-28_ai_model_training_master_plan.md §2、§4.1
 //   - docs/handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md §2.2
 //

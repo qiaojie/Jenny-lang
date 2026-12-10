@@ -48,7 +48,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：`v0.2` 出口条件已全部满足（`33eed879`），《编译器架构巩固、定向重构与 `v0.3`/`v0.4` 前置排雷执行计划》`v2`（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）已按评审附录 A 与您的拍板（`REF-Q1 = A`、`REF-Q2 = B`、`REF-Q3 = B`）定案。本批次为第一波短平快地基与清债波次（**批 A**），与纯编排工具批 **批 A′（`B-20261209-std-found-4`）零文件冲突，可同时并行启动**。
+- **背景与目标**：`v0.2` 出口条件已全部满足（`33eed879`），《编译器架构巩固、定向重构与 `v0.3`/`v0.4` 前置排雷执行计划》`v2`（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）已按评审附录 A 与您的拍板（`REF-Q1 = A`、`REF-Q2 = B`、`REF-Q3 = B`）定案。本批次为第一波短平快地基与清债波次（**批 A**），与纯编排工具批 **批 A′（`B-20261209-std-found-4`）零文件冲突，可同时并行启动**。
 - **5 张单子逐一做什么（串行顺序，每单边界极清晰）**：
   1. **`Ref-0`（基础设施与监控补盲）**：把 `patch_census.py` 扩展覆盖 `backend/c99/`、`backend/lower/`、`verify/{gc,arena}/`（补齐 2.6 万行盲区），把 `SemaDiagnostic` 纯类型归位到 `diagnostics/sema_diag.ts`，修平 Windows 本地跑 `regress.ts` 的 5 处脚本路径/后缀兼容问题，并顺手抽检核对 `329868cc` 重写的 `compiler_architecture_guide.md`；**不改语言语义、不改 `runtime/c99/`**。
   2. **`Ref-1a`（退役 `T22`、关闭 `D424`）**：在 `compat.ts` 为 `heap T -> dyn Trait` 补挂 `ToDyn` 隐式转换链，删掉 `mono.ts` 与 `c99/emit_expr.ts` 两处临时补偿，为 `P-06 v2` 的 `mut dyn FmtWrite` 排雷。

@@ -1,7 +1,7 @@
 // ============================================================================
 // tools/std_test/perf_tags.ts —— jrt 抽象机观测参考异味标签（全部 9 项，纯记录零拦截）
 //
-// 依据：docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 §3.5
+// 依据：docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 §3.5
 //       与第 0 步核对补充（答复确认项 2 / 4）
 // ============================================================================
 

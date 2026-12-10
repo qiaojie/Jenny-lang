@@ -2,7 +2,7 @@
 
 - **任务**：`JrtProfiler` 切片 A2 —— `gen.ts` 可选函数帧/循环标签后退栈钩子、`targetInclusive` 归属剥离与热点榜
 - **交接单**：[`docs/handoff/T-20261205-jrt-profiler-a2.md`](../../handoff/T-20261205-jrt-profiler-a2.md)
-- **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§3.1–§3.3、§3.6、§6.1 切片 `A2`、§6.3
+- **所属方案**：[`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§3.1–§3.3、§3.6、§6.1 切片 `A2`、§6.3
 - **关联复核**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)
 - **工作分支**：`orch/T-20261205-jrt-profiler-a2`
 - **对照基准**：`develop`（`1182a735`）；本轮开工 `HEAD`：`3e290842`；第 0 步提交：`b0d62258`；功能实现提交：`ae277352`

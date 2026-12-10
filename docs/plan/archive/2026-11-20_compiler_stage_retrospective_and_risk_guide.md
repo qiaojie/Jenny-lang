@@ -1,7 +1,8 @@
 # Jenny 编译器开发阶段性回顾与下一阶段防坑指南（2026-11-20）
 
-> **文档定位**：面向下一阶段（`P32-1` 落地 → `S2.3 Arena` → `P-26` 字段可见性 → `S2.4`～`S2.7` 单线程 GC 与共用降级层 → `v0.2` 第一版 C99 原生后端 → `v0.3`/`v0.4`）的阶段性工程复盘与风险前瞻参考，承接并更新 [`s2_1_retrospective_and_improvement_draft.md`](./archive/s2_1_retrospective_and_improvement_draft.md)（2026-11-11）。
-> **实测基线**：2026-11-20，主线 `develop` 截至 `16a1dc47`（`P31-2` 与 `D222`/`D224` 已验收合入；并行分支 `P32-1` 第 0 步核对通过 `86089313`）；数据全部来自本仓库源码、提交历史、验收报告与 [R15 延迟台账](../tests/2026-11-06_r15_deferred_issues.md) 实测。
+> **归档状态**：📦 **已归档（2026-12-11：本指南面向的 `P32-1 → S2.3 → P-26 → S2.4–S2.7 → M0.2.3` 已全部验收收官并发布 `v0.2.0`，长期工程经验已沉淀至 [`docs/rules/`](../../rules/README.md)）**
+> **文档定位**：面向下一阶段（`P32-1` 落地 → `S2.3 Arena` → `P-26` 字段可见性 → `S2.4`～`S2.7` 单线程 GC 与共用降级层 → `v0.2` 第一版 C99 原生后端 → `v0.3`/`v0.4`）的阶段性工程复盘与风险前瞻参考，承接并更新 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md)（2026-11-11）。
+> **实测基线**：2026-11-20，主线 `develop` 截至 `16a1dc47`（`P31-2` 与 `D222`/`D224` 已验收合入；并行分支 `P32-1` 第 0 步核对通过 `86089313`）；数据全部来自本仓库源码、提交历史、验收报告与 [R15 延迟台账](../../tests/2026-11-06_r15_deferred_issues.md) 实测。
 > **性质说明**：本文件为工程参考文档，**不改变现行语言规范与流程规则**；涉及排期、切片拆分或流程工具落地的建议，均待用户确认后再执行。
 > **修订记录**：2026-11-20 `claude-acceptance` 按台账核对后直接修订（用户同意）：
 > - `D124` 已于 2026-11-16 关闭，从潜伏项与清障清单中删除；
@@ -17,9 +18,9 @@
 ### 1.1 已走过的关键里程碑
 
 1. **底座重构与阶段 1（2026-10-21 ～ 11-02）**：归档 100 项缺陷的 `v2.0` 规范，重写 L0/L1/L2 分层规范；落地四大真值源（`next/00`、`next/08`、`next/09`、`next/10`）、表驱动 TS 编译器与 `jrt` 审计运行时；完成 `M1`–`M4`、`next/01`（Trait/泛型/`dyn`）与 `P-13`/`P-14`/`P-15`/`P-17`，`next/01` 升格现行。
-2. **默认拒绝与语义底座重铸（`S2.1` + `S2.1b/R15` + `S2.1c`，11-02 ～ 11-12）**：经历 `S2.1b-3` 14+ 轮不收敛后转向结构化重构（[`P-22`](../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md)～[`P-25`](../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) + `D56`/`D60`）：上线 Typed Core（`e.ty`/`e.coerce`）、单一 `ModulePaths` + `DeclKey`、取消三类隐式视图转换、三维健全性矩阵与 `E34`/`E36`/`E37` 常驻门禁。
+2. **默认拒绝与语义底座重铸（`S2.1` + `S2.1b/R15` + `S2.1c`，11-02 ～ 11-12）**：经历 `S2.1b-3` 14+ 轮不收敛后转向结构化重构（[`P-22`](../../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md)～[`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) + `D56`/`D60`）：上线 Typed Core（`e.ty`/`e.coerce`）、单一 `ModulePaths` + `DeclKey`、取消三类隐式视图转换、三维健全性矩阵与 `E34`/`E36`/`E37` 常驻门禁。
 3. **同步存储域推进与质量收口（`S2.2` + `fix-1118` + `P31` + `D222-D224`，11-12 ～ 11-20）**：
-   - `S2.2`（`handle(own)`/`handle`/`borrow`/`rcheck`，[`P-20`](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)）带已知项准出合入；
+   - `S2.2`（`handle(own)`/`handle`/`borrow`/`rcheck`，[`P-20`](../../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)）带已知项准出合入；
    - `fix-1118` 集中清收算符统一判定、类型集全类型候选（`D189`/`D193`）、`P-27`（`[]? T`）、`P-28`（`*expr`）、`decl_check.ts` 拆分为 18 模块、配对 `.jni`/`.jn` 全项一致性（`D194`–`D201`、`D211`、`D212`）、`D207`（`&&` 链借用冻结）、`D214`/`D217`（常量泛型实参与关联常量 CTFE 统一）；
    - **`P31-1` / `P31-2`** 落地内建蓝图 `.jni` 单一真值源与预生成 `builtins_ast.gen.ts`，退役 `T11` 及多处手拼伪 AST / 散落白名单；
    - **`D222` / `D224`** 补齐关联类型约束检查与禁止裸 trait 进值位；**`P-32`**（Trait 约束别名）全案拍板并完成 `P32-1` 第 0 步核对。
@@ -30,7 +31,7 @@
 | :--- | :--- | :--- |
 | 累计提交数（`develop`） | **1,639** | `git rev-list --count develop`（`16a1dc47`） |
 | 独立验收报告数 | **72 份** | `docs/tests/*_acceptance.md` |
-| 编译器源码规模（[`compiler/src/`](../../compiler/src)） | **92** 个 `.ts` 文件，共 **56,026** 行 | 手写 **44,384** 行 + 自动生成物 **11,642** 行 |
+| 编译器源码规模（[`compiler/src/`](../../../compiler/src)） | **92** 个 `.ts` 文件，共 **56,026** 行 | 手写 **44,384** 行 + 自动生成物 **11,642** 行 |
 | 回归门禁（`regress --full --with-cli`） | **39 / 39** 全绿 | 交叉校验 **1,757 条 × 6 遍差异 0**，总耗时 **243.0 秒**（空闲机器重测，见 §6.3；全量 `regress` 113.4 秒） |
 | R15 延迟台账（`D1`～`D228`） | 共 **228** 项（已关闭约 **168** 项） | 含涉及健全性/错值 48 项、经退回返工 18 项 |
 | 临时措施（`T1`～`T12`） | 已退役 **11** 项，在用 **1** 项 | `T12`（匿名元组 Trait 递归判定，随 `P-29` 退役）。**另有一项没有 `T` 编号的临时措施：`D72` 的 `withSkipsMuted`**（`sema/check.ts`，台账状态“临时措施在用”），台账写的退役期限是“最迟在 `S2.2` 阶段末”，**已逾期**，见坑 5 |
@@ -43,15 +44,15 @@
 
 | 文件 | 行数 | 结构评估 |
 | :--- | ---: | :--- |
-| [`backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) | **3,972** | ⚠️ **头号大单体**，`S2.3`～`S2.7` 的 Arena / GC / 影子帧代码生成将直接冲击此文件 |
-| [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) | **3,624** | ⚠️ **二号大单体**，叠加 [`verify/borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts)（1,395 行），`S2.3` 品牌/KR 与 `S2.4`～`S2.5` RC/KA/KB 将集中落点于此 |
-| [`verify/decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts) | **2,154** | 拆分后仍为 `decl_check/` 中最大单模块，需防再次膨胀 |
-| [`sema/builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts) | 2,092 | 工具脚本，改动频率随 `P-31` 完成后趋于稳定 |
-| [`frontend/rd_parser.ts`](../../compiler/src/frontend/rd_parser.ts) | 1,746 | 中高稳定度，仅随新语法提案增量改动 |
-| [`module/package.ts`](../../compiler/src/module/package.ts) | 1,457 | 包装载、配对合并、依赖图核心 |
-| [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) | 1,387 | 后续需接入 `DropEff`（`D133`）与并发/域事实 |
-| [`core/ast.ts`](../../compiler/src/core/ast.ts) | 1,082 | 核心数据结构定义，高度稳定 |
-| [`grammar/ebnf_sync.ts`](../../compiler/src/grammar/ebnf_sync.ts) | 1,043 | 真值源同步工具 |
+| [`backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts) | **3,972** | ⚠️ **头号大单体**，`S2.3`～`S2.7` 的 Arena / GC / 影子帧代码生成将直接冲击此文件 |
+| [`verify/ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) | **3,624** | ⚠️ **二号大单体**，叠加 [`verify/borrow_cfg/build.ts`](../../../compiler/src/verify/borrow_cfg/build.ts)（1,395 行），`S2.3` 品牌/KR 与 `S2.4`～`S2.5` RC/KA/KB 将集中落点于此 |
+| [`verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts) | **2,154** | 拆分后仍为 `decl_check/` 中最大单模块，需防再次膨胀 |
+| [`sema/builtin_sync.ts`](../../../compiler/src/sema/builtin_sync.ts) | 2,092 | 工具脚本，改动频率随 `P-31` 完成后趋于稳定 |
+| [`frontend/rd_parser.ts`](../../../compiler/src/frontend/rd_parser.ts) | 1,746 | 中高稳定度，仅随新语法提案增量改动 |
+| [`module/package.ts`](../../../compiler/src/module/package.ts) | 1,457 | 包装载、配对合并、依赖图核心 |
+| [`verify/effect_inferencer.ts`](../../../compiler/src/verify/effect_inferencer.ts) | 1,387 | 后续需接入 `DropEff`（`D133`）与并发/域事实 |
+| [`core/ast.ts`](../../../compiler/src/core/ast.ts) | 1,082 | 核心数据结构定义，高度稳定 |
+| [`grammar/ebnf_sync.ts`](../../../compiler/src/grammar/ebnf_sync.ts) | 1,043 | 真值源同步工具 |
 
 ---
 
@@ -64,7 +65,7 @@
 3. **第 0 步全仓触点扫描 + 停点核对 + 常驻反绕过守卫**
    - 相比 `S2.1b-3` 盲冲 14 轮不收敛，第 0 步停点核对的收益已极显著：`T-20261120-p32-1`（分支 `P32-1`）第 0 步核对在写实现代码前补了 6 条：其中 3 条若不补就会成为缺陷或漏洞（`walkTypes` 按字段名判约束位漏列 `boundTargets`，会让 `D224` 误报别名右侧；常驻守卫抓不到字符串键与解构，且没覆盖 `blueprint_signature`；来源别名到不了 `member_access` 的 `E0339`），另 3 条是防重复、范围和文法写法上的提醒（`Ord⇒Eq` 只在一处做、`r2_05` 随 `D223`、文法两支重叠）。
 4. **语言做减法优于编译器打特判**
-   - [`P-25`](../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) 取消三类隐式视图转换直接消掉 `704+264` 格组合空间；[`P-31`](../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md) #18（不开放用户超 trait）与 #19（内建算符去函数名）直接删掉 `BASE_BUILTIN_INDEX.methods` 的 `@operator` 特判，印证了 [`lessons.md`](../rules/lessons.md) 第 1、2、13 条。
+   - [`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) 取消三类隐式视图转换直接消掉 `704+264` 格组合空间；[`P-31`](../../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md) #18（不开放用户超 trait）与 #19（内建算符去函数名）直接删掉 `BASE_BUILTIN_INDEX.methods` 的 `@operator` 特判，印证了 [`lessons.md`](../../rules/lessons.md) 第 1、2、13 条。
 5. **`TEMP(Tn)` 强登记强退役纪律**
    - 12 项临时措施在目标窗口按期退役 11 项（`T1`–`T11`），守住了代码库不因过渡方案而永久腐化。反面例子是没有 `T` 编号的 `D72` `withSkipsMuted`：只记在台账状态里，就过了期限无人追。今后凡是“临时措施在用”的台账项，都应编 `T` 号进同一纪律。
 
@@ -72,7 +73,7 @@
 
 ## 3. 近期反复交学费的 5 类核心根因（`S2.2` → `P31-2` → `D222-D224`）
 
-除 [`s2_1_retrospective_and_improvement_draft.md`](./archive/s2_1_retrospective_and_improvement_draft.md) 与 [`lessons.md`](../rules/lessons.md) 已总结的早期教训外，以下 **5 类模式在最近一周的高频迭代中仍在重复出现**：
+除 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md) 与 [`lessons.md`](../../rules/lessons.md) 已总结的早期教训外，以下 **5 类模式在最近一周的高频迭代中仍在重复出现**：
 
 | 复发模式 | 近期真实案例 | 根因与教训 |
 | :--- | :--- | :--- |
@@ -92,7 +93,7 @@
 - **风险机理**：`ownership_checker.ts`（3,624 行）和 `gen.ts`（3,972 行）体量已逼近当年 `decl_check.ts` 拆分前的危险区间，而 `S2.3`（品牌、kill 点、KR 守卫）与 `S2.4`～`S2.7`（RC 织入、KA/KB 守卫、影子帧、安全点活跃集）全部集中修改这两个文件；同时 `D209` 和 `D190` 两个平行结构债仍在扩散。若直接往上堆新域逻辑，极易重演“修一处破三处”的上下文过载与补丁堆积。
 - **提前预防**：
   1. 在 `P32-1` 完成后、`S2.3` 开工前，安排一次轻量清障单收掉 **`D209`**（`activeCandidateSets` 并入 `ctx`）。**`D190`**（用户算符挂 `implId` 注解）要改 AST，台账原定“出现选错或需要统一发射时排期”，暂不前置；`S2.3` / `S2.4` 第 0 步若发现要改到同一处，再并入；
-  2. 参照 [`decl_check_split_design.md`](./archive/decl_check_split_design.md) 的零语义漂移范式，不一次性全拆。在 `S2.3` / `S2.4` 的第 0 步按实际触点决定要拆出哪些职责（配 `zero_diff` 校验），先等价拆分、再往新边界里放 Arena 和 GC，避免为拆而拆。
+  2. 参照 [`decl_check_split_design.md`](./decl_check_split_design.md) 的零语义漂移范式，不一次性全拆。在 `S2.3` / `S2.4` 的第 0 步按实际触点决定要拆出哪些职责（配 `zero_diff` 校验），先等价拆分、再往新边界里放 Arena 和 GC，避免为拆而拆。
 
 ### 坑 2：`S2.3 Arena` 品牌（`'a`）的生成性身份与泛型 / `kill` 点交叉爆炸
 - **风险机理**：`BumpArena<'a>` 品牌是 Jenny 第一个**每次求值新鲜铸造的生成性身份**。结合 `D56`/`D189`/`D214`/`D217` 的历史经验，新身份维度必定在四处集中出坑：① 泛型实例化后类型良构复查（开放台账 **`D125`/`D127`/`D128`** 尚未落地，当前只查签名/字段不复查函数体内类型）；② `mut` 传参、分支合流、循环迭代下的 `kill` 点传播；③ `typeid`/`layoutInstKey` 与含品牌类型禁入 `sizeof`/`typeid`（`E0340`）；④ 品牌指针的跨模块别名与配对 `.jni` 比较。
@@ -133,7 +134,7 @@
 - **实测先兆**：近期连续出现补做单重复执行（`P31-2b`）、漏跑 `grammar-sync` 与漏更新日志/汇总/台账（`D222-D224` 初审）、`impact_scan` 预测外变化未先停下汇报，以及并行分支在台账与 `MEMORY.md` 上合并冲突。
 - **提前预防**：
   1. 新增轻量提交前检查脚本（如 `node compiler/tools/preflight.ts --task <任务ID>`），将人工易忘项固化为机器红灯：① 四个 `*-check` 全绿（自动捕获 `GRAMMAR_CHECKLIST` 漂移）；② `docs/log/tasks/<任务ID>.md` 与交接单“完成情况汇总”均已更新；③ 新增 `TEMP(` 注释均在台账有登记；④ 未误改只读归档目录或工作区无关文件（如 `jenny.code-workspace`）；⑤ `impact_scan` 出现预测清单之外的变化时以非 0 退出迫使停下核对；
-  2. 严格执行 [`agent_collaboration.md`](../rules/agent_collaboration.md) 新补的“工作位置”与“一单只派一人”规则；验收线向交接单追加补充时显式标注补充提交号，实施方开工前先核对交接单 HEAD。
+  2. 严格执行 [`agent_collaboration.md`](../../rules/agent_collaboration.md) 新补的“工作位置”与“一单只派一人”规则；验收线向交接单追加补充时显式标注补充提交号，实施方开工前先核对交接单 HEAD。
   3. 分层的自动化方案见 **§7**（讨论稿）。
 
 ---
@@ -167,14 +168,14 @@
 ### 6.1 运行环境与历次优化
 
 - **开发机 2 核**（`nproc` = 2）。
-- **2026-11-03 第一轮**（[`regress_perf_plan`](./archive/regress_perf_plan.md)）：
+- **2026-11-03 第一轮**（[`regress_perf_plan`](./regress_perf_plan.md)）：
   - `spec_corpus` 改为进程内执行，并加 Node 编译缓存；
   - 全量 `regress` 从 220 秒降到 31.6 秒（当时 29 项、语料 420 条）。
-- **2026-11-14 第二轮**（[`T-20261114-compiler-state-reset`](../log/tasks/T-20261114-compiler-state-reset.md)，`d31d00f5`）：
+- **2026-11-14 第二轮**（[`T-20261114-compiler-state-reset`](../../log/tasks/T-20261114-compiler-state-reset.md)，`d31d00f5`）：
   - 编译器模块级状态统一复位；交叉校验的进程内 5 遍降到约 5 秒；
   - 逐条起进程那一遍改为并发池（默认等于核数，现为 2），并改成显式开关 `--with-cli`。
 
-### 6.2 现行 SOP 的分档（[实施 SOP](../rules/implementation_sop.md) 第 142、197 行，用户 2026-11-14 裁定）
+### 6.2 现行 SOP 的分档（[实施 SOP](../../rules/implementation_sop.md) 第 142、197 行，用户 2026-11-14 裁定）
 
 | 档 | 命令 | 谁、何时跑 |
 | :-- | :-- | :-- |
@@ -299,7 +300,7 @@
 
 ### 7.5 半自动化异构编排方案（2026-11-20 规划定稿）
 
-> **详细设计文档**：[`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（草案 v1，含**批次计划清单 `plan.md` + 外挂详情 `issues/`/`decisions/`/`runs/` 全程自动同步体系**、完整 Schema、10 态转移矩阵、`WorkerRunner` 多机扩展接口与 Lark 卡片模板）。
+> **详细设计文档**：[`agent_orchestrator_design.md`](../../design/tools/agent_orchestrator_design.md)（草案 v1，含**批次计划清单 `plan.md` + 外挂详情 `issues/`/`decisions/`/`runs/` 全程自动同步体系**、完整 Schema、10 态转移矩阵、`WorkerRunner` 多机扩展接口与 Lark 卡片模板）。
 > **背景与核心纠偏**：实测本机同时具备 `agy`（`/home/ubuntu/.local/bin/agy`）与 `claude`（`/home/ubuntu/.local/bin/claude`）两家 CLI，因此 §7.3“自动化编排只能由同一家模型自验”的前提不再成立。经用户 2026-11-20 确认，采用**“批量规划 → 确定性主控异构调度（`agy` 实施 + `claude` 独立验收）→ 工作分支 `orch/<TaskID>` 自动推送 GitHub → 卡点发 Lark 详细决策单暂停 → 拍板后自动续跑 → `develop` 由用户合并推送”**的半自动化工作流。
 
 #### 1) 角色与权限边界
@@ -353,7 +354,7 @@ flowchart TD
 - **通道演进与凭证安全**：
   - **V1（第一步）**：使用 Lark Custom Bot Webhook 发送 `interactive` 交互卡片（2026-11-20 已在本机实测连通，`HTTP 200 / code: 0`），用户在终端执行 `decide` / `approve-merge` 续跑；
   - **V2（第二步）**：升级为 Lark 自建应用 **WebSocket 长连接（`im.message.receive_v1` + 可选 `card.action.trigger`，无需公网 IP）**，校验发送者 `open_id` 白名单后直接调用同一套 `applyDecision` 函数自动续跑；
-  - **凭证**：各 Agent 的 Webhook 地址登记在[协作规范](../rules/agent_collaboration.md)的 Agent 表（`lark-webhook` 列），由 IP 白名单保护，不另设签名（用户 2026-11-20 定）；未来 V2 的 `App ID` / `App Secret` 等密钥仍只放本机环境变量或未入库的本地配置。
+  - **凭证**：各 Agent 的 Webhook 地址登记在[协作规范](../../rules/agent_collaboration.md)的 Agent 表（`lark-webhook` 列），由 IP 白名单保护，不另设签名（用户 2026-11-20 定）；未来 V2 的 `App ID` / `App Secret` 等密钥仍只放本机环境变量或未入库的本地配置。
 - **两类卡片的信息密度标准（用户 2026-11-20 定）**：
   1. **🟠 决策卡片 / 🔴 熔断卡片（必须详细，足以直接做出判断）**：
      - 完整列出：① 任务 ID、当前阶段与触发的决策门类别；② 完整背景与具体现象（精确到文件、符号、规范条款、探针名与报错码）；③ 实测证据与影响面（实测数字、`impact_scan` 差异明细、返工历史）；④ 各备选方案（`A（推荐）` / `B` / `暂停`）的改动范围、利弊与后续影响对比；⑤ 本地完整决策单路径（`.orchestrator/decisions/<TaskID>.md`）与可直接复制执行的 `orchestrator.ts decide` 命令。

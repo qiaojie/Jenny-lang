@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** 批次 `B-20261209-ref-wave0` 第 1 单；交接单 [`T-20261209-ref-0-guards-and-win-regress.md`](../../handoff/T-20261209-ref-0-guards-and-win-regress.md)；上位计划 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1、§4.1 与附录 A（A.1 / A.2-3 / A.3-8）
+- **来源：** 批次 `B-20261209-ref-wave0` 第 1 单；交接单 [`T-20261209-ref-0-guards-and-win-regress.md`](../../handoff/T-20261209-ref-0-guards-and-win-regress.md)；上位计划 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1、§4.1 与附录 A（A.1 / A.2-3 / A.3-8）
 - **分支和起点：** `orch/T-20261209-ref-0-guards-and-win-regress`，对照基准 `develop`（`5ab386b3`）
 - **结构设计卡：** 不适用（`step0_required: false`）
 

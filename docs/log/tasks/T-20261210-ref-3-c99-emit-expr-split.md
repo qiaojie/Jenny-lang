@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261210-ref-3-c99-emit-expr-split`（`Ref-3`：拆薄 `backend/c99/emit_expr.ts` 为 4 模块并打破 C99 三角值循环）
 - **批次与分支：** 批次 [`B-20261210-ref-c99-lower`](../../orchestrator/batches/B-20261210-ref-c99-lower/plan.md) · 分支 `orch/T-20261210-ref-3-c99-emit-expr-split`（对照基准 `develop`）
 - **交接单：** [`docs/handoff/T-20261210-ref-3-c99-emit-expr-split.md`](../../handoff/T-20261210-ref-3-c99-emit-expr-split.md)
-- **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2、§4.7
+- **上位计划：** [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2、§4.7
 - **同类范式与合规依据：** [`T-20261210-ref-2-ownership-dag-and-cfg.md`](./T-20261210-ref-2-ownership-dag-and-cfg.md)、[`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.7、§5 坑 9、[`decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md)
 - **状态：** 🔎 自检通过，待独立验收（实现提交 `3b0c6fe2`）
 

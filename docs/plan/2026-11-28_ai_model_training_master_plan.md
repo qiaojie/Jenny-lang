@@ -1,12 +1,11 @@
 # Jenny 语言 AI 模型分阶段训练与实战演进总计划
 
-> **状态**：✅ 规划定稿 v3（已同步评审修正与用户 Q1～Q4 拍板结论）
-> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 定稿 `v3`
+> **状态**：✅ 规划定稿 v3.1（2026-12-11 刷新：同步 `v0.2.0` 发布与 `Std-Found-1`～`5` 竣工进展，阶段 1A 对齐现行“人工交互共创冻结 `.jni` + `frozen_jni` 仅盲写 `.jn`”工作流与 `P-06 v2`）
+> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 定稿 `v3`；2026-12-11 同步修订 `v3.1`
 > **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
 > **配套子计划**：
-> - 阶段一标准库实施：[`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)
-> - 阶段一编排器支撑：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)
-> - 先导实验基线：[`2026-11-28_ai_coding_skill_and_trial_plan.md`](./2026-11-28_ai_coding_skill_and_trial_plan.md)、[先导自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)
+> - 现行标准库正式版建设（接管原阶段一计划）：[`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) · [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)
+> - 已归档一期历史子计划：[`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md)、[`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-28_ai_coding_skill_and_trial_plan.md`](./archive/2026-11-28_ai_coding_skill_and_trial_plan.md)（[先导自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)）
 > **路线对齐**：[`ROADMAP.md`](../../ROADMAP.md)、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)、[`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md)
 
 ---
@@ -17,9 +16,9 @@ Spinning Jenny（`Jenny`）从立项起即为**面向 AI 辅助编码与自动�
 
 ### 1.1 为什么当前不急于引入模型权重微调？
 
-截至 2026-11-28，项目正处于 `v0.2` Wave 2（单线程 GC `S2.4`–`S2.7` 收官）向 `M0.2.3`（第一版 C99 原生后端）和 `v0.3`（`iter fn`/`yield`、`StringBuf`/`Format`、C FFI、第一版 `library/std`）推进的关键窗口（见 [`MEMORY.md`](../../MEMORY.md) §1 与 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md)）。在此节点直接启动模型权重微调存在三重风险：
+截至 2026-12-11，`v0.2.0`（同步存储域 + 第一版 C99 原生后端）及 `v0.3` 前置排雷（`Ref-0`～`Ref-4b`、`Std-Found-1`～`5`）已全部收官，项目正全面推进 `v0.3`（`M0.3.1` `P-02`/`P-39`/`P-06 v2`/`P-18`/`P-23` 与第一版官方 `library/std` 正式建设，见 [`MEMORY.md`](../../MEMORY.md) §1 与 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md)）。在此节点仍暂不急于启动模型权重微调，原因有三：
 
-1. **表面与标准库尚未完全凝固**：`v0.3` 仍将合入 `iter fn` 迭代器、`Format` 协议及 `P-03 v4` 集合 API，过早微调会把过渡期写法刻入模型权重，后续规范收口时产生高昂的“去遗忘（Unlearning）”成本；
+1. **表面与标准库尚未完全凝固**：`v0.3` 仍将合入 `iter fn`/`into_iterate` 迭代器、`P-06 v2`（$2\times 2$ 字符串插值 + `FmtWrite`/`Display`/`Debug`）、`P-02` C FFI 及 `library/std` 正式版 API，过早微调会把过渡期写法刻入模型权重，后续规范收口时产生高昂的“去遗忘（Unlearning）”成本；
 2. **缺乏真实工程规模的黄金语料**：现有 `compiler/tests/spec_corpus/`（2,500+ 条）偏重单点语法/错误码探针，短小精悍但缺少几百行级真实模块设计与跨函数所有权协作样本；
 3. **现成大模型配合精准 Skill 已具备高可用冷启动能力**：在先导实验 [`T-20261128-ai-coding-skill-v1`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) 中，仅凭精炼的 [`jenny-coding` Skill](../../.agents/skills/jenny-coding/SKILL.md)（`v1.2`）与[现行语法卡](../../benchmarks/eval/jenny_syntax_card.md)，通用大模型在完全隔离的干净沙箱内：
    - 首轮 8 道题（`v1.0`）静态 `check` **实测 `Pass@1 = 6/8 (75.0%)`、`Heal@2 = 8/8 (100.0%)`**，历史废止语法幻觉 `0/8`；
@@ -62,14 +61,14 @@ flowchart LR
 
 ### 3.1 阶段一：上下文工程、分步库生态实战与语料/摩擦工厂（当前 ～ `v0.3` 后半段）
 
-> 执行细则详见配套文档 [`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)。
+> 执行细则详见现行计划 [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) 与设计真值 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（一期历史方案已归档至 [`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)）。
 
 阶段一在**不改动任何模型权重**的前提下，按角色开放程度进一步拆为前后衔接的两个子阶段，形成严密的控制变量实验与全链路语料采集：
 
-1. **阶段 1A（`library/std` 核心打造期 —— 哑铃型：`强设计 + 一次性打包小模型实现 + 强验收`）**：
-   - **设计线（前沿旗舰大模型）**：按 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 编写高契约密度的 `<mod>.jni`（`jenny_decl` 公共签名、`ensures` 后置契约、复杂度说明、基础 `jenny_test`），确保标准库 API 底座质量；
-   - **编码线（廉价快速小模型 / 多模型矩阵 · `packed_loop` 一次性打包投喂）**：由编排器主控将 `[jenny-coding 核心卡 + 按 import 提取的上游 .jni 声明段 + 连围栏置空剥离 jenny_test 的目标 .jni]`（预估约 `4k ~ 7k` Tokens，待实测）**一次性喂给小模型**；在提示词中明确禁止访问外部文件（不强加繁琐工具限制），若遇到上下文信息缺失或契约矛盾则允许直接输出 `report_issue` 问题清单而不强求完稿；正常输出 `.jn` 时由主控在任务 Worktree 原位代跑 `jenny check --ai-json` 与隐藏测试黑盒摘要驱动多轮纯对话自愈；
-   - **验收线（异构前沿旗舰大模型）**：还原原版 `jenny_test`，配合专门的针对性轻量级测试（另立方案文档设计）、随机状态序列差分测试与边界留出探针把关质量，并对小模型全量尝试记录 `attempts.jsonl` 做逐条五向摩擦归因。
+1. **阶段 1A（`library/std` 核心打造期 —— 人工冻结 `.jni` + `frozen_jni` 一次性打包小模型盲写 `.jn` + 强验收）**：
+   - **蓝图冻结（人工主导交互共创，2026-12-08 Pilot 复盘转向）**：标准库公共接口退离自动 `DESIGNING` 流水线，按 [`std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）与 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 在人工交互会话中整体精雕冻结全英文 `<mod>.jni`（`jenny_decl`、`requires`/`ensures`、`C5` 预算声明、高强度隐藏 `jenny_test`）并先行合入 `develop`；
+   - **编码线（廉价快速小模型 / 多模型矩阵 · `frozen_jni` `packed_loop` 一次性打包投喂）**：由编排器主控校验 `.jni` 已冻结后，将 `[刷新后 jenny-coding 核心卡 + 按 import 提取的上游 .jni 声明段 + 连围栏置空剥离 jenny_test 的目标 .jni]`（预估约 `4k ~ 7k` Tokens，待实测）**一次性喂给小模型**；在提示词中明确禁止访问外部文件，若遇到上下文信息缺失或契约矛盾则允许直接输出 `report_issue` 问题清单而不强求完稿（严禁自动修改 `.jni`）；正常输出 `.jn` 时由主控在任务 Worktree 原位代跑 `jenny check --ai-json` 与隐藏测试黑盒摘要驱动多轮纯对话自愈；
+   - **验收线（异构前沿旗舰大模型）**：还原原版 `jenny_test`，通过已升级的 `tools/std_test/`（`C1`～`C6` 含 C99 64/32 位 + ASan/UBSan + `C5` 零意外分配/复杂度硬预算 + `R-Std-7` 零 CJK 门禁）、随机状态序列差分测试与边界留出探针把关质量，并对小模型全量尝试记录 `attempts.jsonl` 做逐条五向摩擦归因。
 2. **阶段 1B（`std` 初成后的其他库扩展期 —— 逐步下放：`小模型设计 .jni + 小模型实现 .jn + 强验收双向守门`）**：
    - 待 `library/std` 基本建立、Skill 与编译器 `fixRecipe` 经阶段 1A 打磨收敛后，转向建设外围库；
    - 利用 Jenny **ECC（有效上下文容量）** 优势，将已建成的 `std/*.jni` 公共签名索引与库需求规格书一次性注入上下文，**把模块拆分、`.jni` 蓝图设计与 `.jn` 代码实现逐步都开放给廉价小模型去处理**；
@@ -89,7 +88,7 @@ flowchart LR
 ### 3.2 阶段二：开源代码底座冷启动蒸馏（SFT）与离线偏好对齐（DPO）（`v0.3` `M0.3.2` ～ `M0.3.3`）
 
 #### 3.2.1 准入前提（缺一不开训）
-1. **语言表面稳定**：`v0.3` 的 `M0.3.1`（`iter fn`/`yield`、`P-18`、`StringBuf`/`Format`、`P-02` C FFI）全部合入并冻结，`grammar-check` / `diag-check` / `builtin-check` 连续稳定；
+1. **语言表面稳定**：`v0.3` 的 `M0.3.1`（`iter fn`/`into_iterate`、`P-18`、`P-06 v2` 字符串插值与 `FmtWrite`/`Display`/`Debug`、`P-02 v3.2` C FFI、`P-39 v1.2` `InlineBuf`）全部合入并冻结，`grammar-check` / `diag-check` / `builtin-check` 连续稳定；
 2. **语料规模达标**：阶段一累计沉淀不少于 **80～120 个高复杂度模块/任务单元**（含 `library/std` 全模块、算法扩展题集与多域实战案例）、不少于 **1,500 条真实/合成编译器自愈轨迹**与 **2,500+ 条规范正反例判别样本**（均为目标值，待实测统计）。
 
 #### 3.2.2 数据增强与清洗管线（Synthetic Amplification & Compiler Sieve）
@@ -224,8 +223,8 @@ $$R(x, y) = R_{\text{gate}}(y) + R_{\text{test}}(y) + R_{\text{mem}}(y) + R_{\te
 
 | 阶段与子节点 | 启动前置条件 | 关键动作 | 准出门禁（全部实测核验） |
 | :--- | :--- | :--- | :--- |
-| **Phase 1.0：编排器一期基建与清障收口** | 本总计划与子计划 `v3` 已拍板；`D290` + `D320`～`D323` 已合入 | 并行落地编排器 `std_factory` 五切片（`Orch-Std-1` / `2a` / `2b` / `3` / `4`）与另案起草针对性轻量测试方案；合入 `D324` | 编排器 Pilot 跑通小模型一次性打包盲测（含 `report_issue` 缺口观测）并导出首包 JSONL 至 `benchmarks/corpus/` |
-| **Phase 1A：`std` 哑铃型打造（`v0.3`）** | `v0.3` 启动且 Phase 1.0 完成 | 前沿大模型设计 `.jni` + 廉价小模型 `packed_loop` 写 `.jn` + 异构前沿大模型验收，完成 Wave 1A 与 Wave 1B 全部 `std` 模块 | `M0.3.2` `library/std v1` 准出通过；Skill 与诊断迭代收敛；建立小模型静态与功能 `Pass@1` / `Heal@k` 实测基线 |
+| **Phase 1.0：编排器一期基建与前置地基清障** | ✅ **已验收收官（2026-12-10）** | `Orch-Std-1`～`4`、`JrtProfiler` + `std_test` 与 `Std-Found-1`～`5`（含 `frozen_jni`、`C6`/`C5`/`R-Std-7` 硬门禁、`P-42`、Skill 刷新）全部合入 | 编排器与双后端门禁就绪，正式解锁首批正式版 `.jni` 人工共创冻结 |
+| **Phase 1A：`std` 正式版打造（`v0.3`）** | `v0.3` 启动且 Phase 1.0 完成（当前就绪） | 人工交互共创冻结全英文 `.jni` + 廉价小模型 `frozen_jni` `packed_loop` 盲写 `.jn` + 异构前沿大模型与 `std_test` 双后端验收，分两批完成全部 `std` 正式版模块 | `M0.3.2` `library/std v1` 准出通过；Skill 与诊断迭代收敛；建立小模型静态与功能 `Pass@1` / `Heal@k` 实测基线 |
 | **Phase 1B：其他库扩展与设计下放** | `library/std` 核心模块初步建立 | 开启编排器第二阶段（`pkg_factory`），逐步把外围库的 `.jni` 设计与 `.jn` 实现一并开放给小模型，强模型双向验收 | 验证 ECC 上下文容量假说；补齐“需求→`.jni` 设计”语料流；语料规模达阶段二开训门槛 |
 | **Phase 2：开源模型 SFT + DPO 与消融评测** | `v0.3` 语法与 `std v1` 冻结 | 10× 蓝图演化合成与编译器筛洗；训练 `3B` / `7B–14B` / `32B` 模型；完成五组反事实消融实验 | 产出 `M0.3.3` PL-LLM 实证评测报告与开源微调权重 |
 | **Phase 3：编译器闭环 RLVR 与自举协同** | `v0.4` 并发规范与原生后端成熟 | 搭建百毫秒级 C99+ASan/TSan RLVR 奖励环境；执行三级课程 GRPO；投入 `v1.0` `jennyc` 自举开发 | 支撑 `roadmap_v1.0.md` 自举编译器核心模块高一次通过率交付 |

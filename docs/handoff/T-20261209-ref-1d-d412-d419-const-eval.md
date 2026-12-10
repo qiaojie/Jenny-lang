@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261209-ref-wave0` 第 4 单，紧接 `T-20261209-ref-1b-d413-t20-agg-dyn-layout` 合入后开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261209-ref-1d-d412-d419-const-eval`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.4（`Ref-1d` 规格）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.4（`Ref-1d` 规格）
   - [`docs/ledger/compiler.md`](../ledger/compiler.md) 条目 [`D412`](../ledger/compiler.md#d412) 与 [`D419`](../ledger/compiler.md#d419)
   - 既有三份实现触点：[`compiler/src/sema/type_id.ts`](../../compiler/src/sema/type_id.ts)（`evalConstInt`）、[`compiler/src/verify/decl_check/ctfe.ts`](../../compiler/src/verify/decl_check/ctfe.ts)（`evalConstVal`）、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)（`evalConstExpr`）
   - 复现探针：`docs/tests/2026-12-08_c99_p1a_lower_probes/h05e/case.jn`（`D419`）

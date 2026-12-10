@@ -1,9 +1,9 @@
 # T-20261205-jrt-profiler-a2：`JrtProfiler` 切片 A2 —— `gen.ts` 可选函数帧/循环标签后退栈钩子、`targetInclusive` 归属剥离与热点榜
 
-- **来自 / 交给：** 用户拍板（2026-12-01 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`：`Q4`/`Q5` 与 `A1 → A2 → B` 三片拆法）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
+- **来自 / 交给：** 用户拍板（2026-12-01 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`：`Q4`/`Q5` 与 `A1 → A2 → B` 三片拆法）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261205-jrt-profiler-a2`](../orchestrator/batches/B-20261205-jrt-profiler-a2/plan.md)（单任务批次，`step0_required: true`）
 - **分支和起点：** `orch/T-20261205-jrt-profiler-a2`，起点 `origin/develop`（前置 `A1` 已合入 `9d8ca16d`，`Builtin-Prep-1`～`3`、`P-38` 与 Wave 3 红牌清零均已合入，`gen.ts` 车道空闲）
-- **权威设计方案：** [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§3.1–§3.3、§3.6、§6.1 切片 `A2`）与 `A1` 复核报告 [`2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)
+- **权威设计方案：** [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§3.1–§3.3、§3.6、§6.1 切片 `A2`）与 `A1` 复核报告 [`2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)
 - **结构设计卡：** 不适用（不改变 AST 节点身份或检查器规则；但因 `gen.ts` 涉及函数/方法/算符/闭包/循环多处代码发射出口，本单保留第 0 步轻量核对精确发射点与退栈协议）。
 - **落地的提案：** 无。
 - **关联台账：** 无（纯旁路计数观测能力建设，不关闭缺陷台账；旁路代价模型按方案 §6.3 定性为长期方案，不登记 `TEMP(Txx)`）。

@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 第 2 单，**依赖 `T-20261202-builtin-prep-1` 合入**，**带第 0 步（`step0_required: true`）**。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-2`；落实已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.2、§6 第 2 片及附录 C.2 #2、附录 D `P37-Q2`）与 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D `P36-Q3 = 方案 C` 第一层下沉方法）。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-2`；落实已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.2、§6 第 2 片及附录 C.2 #2、附录 D `P37-Q2`）与 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D `P36-Q3 = 方案 C` 第一层下沉方法）。
 - **分支和起点：** 编排器在 `T-20261202-builtin-prep-1` 合入 `develop` 后从最新基准创建 `orch/T-20261202-builtin-prep-2`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头核对实时 `HEAD` 触点与影响面预测。

@@ -1,14 +1,14 @@
 # 标准库针对性轻量级测试与 `jrt` 抽象机计数分析器专项方案
 
-> **状态**：✅ 规划定稿 `v3`（在 `v2` 闭环评审 `A1`～`A4` / `B1`～`B8` / `C1`～`C9` / `§8.6` 基础上，于 2026-12-01 补充落盘用户 `Q5` **内存域二维评分模型：空间效率 `spaceEfficiency` + 内存局部性 `localityScore`**，彻底解决 `§8.6` 指出的“`handle`/指针链式结构在 `jrt` 里与连续数组无差别”盲区）
+> **状态**：📦 **已归档（2026-12-11：切片 `A1`/`A2`/`B` 均已通过独立验收合入，`tools/std_test/` 并已由 `Std-Found-3` 升级接入 `C6` C99 双字长与 `C5` 硬预算门禁；C99 秩相关校准项保留在 [`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md) §4）** *(原定稿态：`v3`，2026-12-01 落盘 `Q5` 内存域二维评分模型)*
 > **起草 / 修订日期**：2026-11-29 起草 `v1`；2026-12-01 评审修订 `v2` $\rightarrow$ 增补二维内存域评分定稿 `v3`
-> **任务单**：[`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md)、[`T-20261201-std-test-profiler-plan-v2`](../handoff/T-20261201-std-test-profiler-plan-v2.md)
+> **任务单**：[`T-20261129-std-test-profiler-plan`](../../handoff/T-20261129-std-test-profiler-plan.md)、[`T-20261201-std-test-profiler-plan-v2`](../../handoff/T-20261201-std-test-profiler-plan-v2.md)
 > **上位与关联计划**：
-> - [`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md)（三阶段模型训练总纲）
+> - [`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md)（三阶段模型训练总纲）
 > - [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)（§2.4 `std_test_cmd` 预留接口与 FC-3 防泄题约束）
 > - [`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)（Wave 1A/1B 标准库打造负载与质量红线）
-> - [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)（§4 第 3 项 C99 原生基准与 `jrt` 参考指标校准里程碑）
-> **涉及核心基线**：[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)、[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)、[`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)
+> - [`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md)（§4 第 3 项 C99 原生基准与 `jrt` 参考指标校准里程碑）
+> **涉及核心基线**：[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts)、[`compiler/src/backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts)、[`compiler/src/backend/js/run.ts`](../../../compiler/src/backend/js/run.ts)、[`compiler/src/jenny.ts`](../../../compiler/src/jenny.ts)、[`compiler/src/check_file.ts`](../../../compiler/src/check_file.ts)
 
 ---
 
@@ -16,7 +16,7 @@
 
 ### 1.1 为什么 `std` 不能复用全量 `regress.ts`，而需要专门的轻量级测试与抽象机计数体系？
 
-在编排器 [`std_factory`](./2026-11-28_orchestrator_std_extension_plan.md) 流水线中，单个标准库模块会经历高频闭环（主编码器多轮自愈 + 影子小模型矩阵并发评测 + 验收阶段留出对抗探针）。现有编译器全量回归 [`compiler/tools/regress.ts`](../../compiler/tools/regress.ts) 存在两重错位：
+在编排器 [`std_factory`](./2026-11-28_orchestrator_std_extension_plan.md) 流水线中，单个标准库模块会经历高频闭环（主编码器多轮自愈 + 影子小模型矩阵并发评测 + 验收阶段留出对抗探针）。现有编译器全量回归 [`compiler/tools/regress.ts`](../../../compiler/tools/regress.ts) 存在两重错位：
 1. **耗时与关注点错位**：`regress --full --with-cli` 单次耗时数分钟，绝大部分算力花在文法同步、静态负例拒绝矩阵、模糊器与形式化向量上——当任务仅新增或修改 `library/std/` 下的 `.jni` / `.jn` 时，编译器本身并未改动，重复跑编译器回归纯属空转；
 2. **评测维度缺失**：`regress.ts` 只回答“编译器坏没坏”，却无法回答标准库建设最关心的四个问题：
    - 修改某个 `std` 基础模块后，依赖它的下游 `std` 模块有没有被破坏？
@@ -26,13 +26,13 @@
 
 ### 1.2 `jrt` 操作计数的客观边界与三层可信度定位（落实 §8.6 + 用户 `Q1` 拍板）
 
-[`jrt.ts`](../../compiler/runtime/jrt.ts) 本质上是为**验证编译器与内存安全公理正确性**而设计的抽象参考机（例如 `Vec.push` 为捕获 `STALE_REF` 故意在每次调用时重分配整块缓冲区并按旧长度扣 `tick`），它无法模拟 CPU 缓存局部性、分支预测、内联、SIMD 或原生分配器开销。因此，本方案采集的运行期开销数据**统一定位为“`jrt` 抽象机操作计数（参考指标）”，不等同于原生硬件运行性能**，并按可信度严格分三层建模与存储：
+[`jrt.ts`](../../../compiler/runtime/jrt.ts) 本质上是为**验证编译器与内存安全公理正确性**而设计的抽象参考机（例如 `Vec.push` 为捕获 `STALE_REF` 故意在每次调用时重分配整块缓冲区并按旧长度扣 `tick`），它无法模拟 CPU 缓存局部性、分支预测、内联、SIMD 或原生分配器开销。因此，本方案采集的运行期开销数据**统一定位为“`jrt` 抽象机操作计数（参考指标）”，不等同于原生硬件运行性能**，并按可信度严格分三层建模与存储：
 
 | 层级 | 包含内容 | 可信度边界与合法使用范围 |
 | :-: | :--- | :--- |
 | **`T1` 语义与拓扑计数**<br>*(主信号 · 客观事实)* | 五存储域**语义新建次数**（剔除 `jrt` 为抓 `STALE_REF` 在 `Vec.push`/`reserveVec`/`clearVec` 内部伪造的重分配 `Res`）、显式 `.clone()`、聚合体按值整体复制、各域动态守卫获取（`handle.get` / `arena` / `fenceBorrow` / `gc`）、用户析构钩子、运行期下标/区间检查次数，以及**连续缓冲访存 vs 跨独立堆块单跳解引用 vs 句柄表双跳间接寻址的原始拓扑次数** | 由源程序语义与数据结构拓扑直接决定，不受代价权重主观选择或 `jrt` 最坏情况模拟扭曲（原生后端静态优化可能进一步消掉一部分检查，故安全检查类构成**真实语义上界**）。作为主要观测与对比信号。 |
 | **`T2` 旁路代价模型参考量**<br>*(渐近、空间效率与局部性)* | 旁路模拟几何扩容次数 `simVecReallocs` 与搬移元素数 `simVecCopiedElems`、旁路抽象步数 `abstractSteps`、函数热点榜、循环迭代轮数、$\ge 3$ 点规模回归斜率 $\hat{\alpha}_{\text{step}}$，以及基于 64 位规范 ABI 布局与 8 槽 64B 虚拟缓存行窗口算出的**空间效率分 `spaceEfficiency`** 与**内存局部性分 `localityScore`** | 依赖 `JrtProfiler` 独立的旁路代价模型（`cost_model_version`：含几何扩容规则、64 位域头部定额、64B 窗口与四级拓扑权重）及编译产物 `tick` 分布。**用于判断渐近复杂度阶、识别链式指针追逐/块头膨胀，以及同一 `compiler_commit` + 同一 `cost_model_version` 下的相对对比；严禁跨版本直接相减。** |
-| **`T3` 原生硬件运行指标**<br>*(本方案不覆盖)* | 真实多级物理 CPU 缓存命中率、TLB 未命中、硬件分支预测、函数内联、SIMD 向量化与 `libjenny_rt` 真实分配器墙钟吞吐 | `jrt` 抽象机不伪造硬件时钟。待 C99 后端与 `libjenny_rt v1` 落地后，在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项中用原生基准（墙钟 + 硬件计数器）实测，并对 `T1`/`T2` 指标（含空间与局部性权重）做秩相关校准。 |
+| **`T3` 原生硬件运行指标**<br>*(本方案不覆盖)* | 真实多级物理 CPU 缓存命中率、TLB 未命中、硬件分支预测、函数内联、SIMD 向量化与 `libjenny_rt` 真实分配器墙钟吞吐 | `jrt` 抽象机不伪造硬件时钟。待 C99 后端与 `libjenny_rt v1` 落地后，在 [`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md) §4 第 3 项中用原生基准（墙钟 + 硬件计数器）实测，并对 `T1`/`T2` 指标（含空间与局部性权重）做秩相关校准。 |
 
 ### 1.3 核心工程原则（融合 `P1/P2` 与 `Q1`～`Q4` 拍板）
 
@@ -43,8 +43,8 @@
    - `JrtProfiler` 纯旁路挂载，**绝不改动 `jrt` 任何可观测正确性行为**（`Vec` 最坏情况重分配抓 `STALE_REF`、违例与故障判定、默认 `this.steps` 预算、`nextId` 与代际号 `gen` 100% 原样保留）；
    - 在**同一 `compiler_commit` 与同一 `cost_model_version`** 下，同一输入的 `T1`/`T2` 计数跨机器逐比特可复现。
 3. **默认零代码差异与模块状态守卫（`B7` + `B8` + `Q4`）**：
-   - 未开启 `--profile` 时，[`gen.ts`](../../compiler/src/backend/js/gen.ts) 生成的 JS 与现行基线**逐字节一致**；[`jrt.ts`](../../compiler/runtime/jrt.ts) 中 `this.prof === null`，关态分支对全量 `regress` 墙钟耗时增量控制在 **`< 3%`（目标值，待切片 `A1` 实测回填）**；
-   - 切片 `A1` 同步将 `compiler/runtime/` 纳入 [`state_scan.ts`](../../compiler/tools/state_scan.ts) / [`state_guard.ts`](../../compiler/tools/state_guard.ts)（`E37`）扫描范围，从门禁上锁死运行时与分析器零未登记模块级可变状态。
+   - 未开启 `--profile` 时，[`gen.ts`](../../../compiler/src/backend/js/gen.ts) 生成的 JS 与现行基线**逐字节一致**；[`jrt.ts`](../../../compiler/runtime/jrt.ts) 中 `this.prof === null`，关态分支对全量 `regress` 墙钟耗时增量控制在 **`< 3%`（目标值，待切片 `A1` 实测回填）**；
+   - 切片 `A1` 同步将 `compiler/runtime/` 纳入 [`state_scan.ts`](../../../compiler/tools/state_scan.ts) / [`state_guard.ts`](../../../compiler/tools/state_guard.ts)（`E37`）扫描范围，从门禁上锁死运行时与分析器零未登记模块级可变状态。
 
 ---
 
@@ -76,10 +76,10 @@ flowchart TB
 
 | 维度 | 指标名称 | 具体采集字段与校验口径 | 采集入口与规则出处 | 门禁属性 |
 | :-: | :--- | :--- | :--- | :-: |
-| **`C1`** | **静态契约与域洁净度** | ① 配对 `.jni`/`.jn`（含 [`D324`](../handoff/T-20261129-d324-check-scope.md) 合入后的配对体检查）`errors`、`warnings` 及诊断码；② **`--gc-policy=forbid`** 通过性；③ 推导效果集合（Wave 1A 纯计算模块须无宿主 I/O 效果，出处：[`phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md) §2.2）；④ `@safe` 位点清单与 `@unsafe` 计数（Wave 1A `@unsafe` 须为 `0`，出处：同计划 §7 第 5 条） | [`check_file.ts`](../../compiler/src/check_file.ts) `frontendRun` + 新增只读摘要导出函数 | **硬门禁**（`PREFLIGHT` 容忍警告但记账；`ACCEPTING` 要求零错零警告） |
-| **`C2`** | **契约测试与留出差值** | ① 蓝图内置 `jenny_test` 通过率（`blueprint_pass_rate`）；② **仅在 `ACCEPTING` 阶段运行**的验收留出对抗探针通过率（`holdout_pass_rate`）；③ `overfit_gap = blueprint_pass_rate - holdout_pass_rate`（注：因两级全过才算 `gate_passed: true`，通过态下该值恒为 `0`，**仅在留出探针挂红的失败/返工轮次具诊断区分度**） | [`run.ts`](../../compiler/src/backend/js/run.ts) `runOne` | **硬门禁**（功能测试 `timeout` 含在内，须 100% `pass`） |
-| **`C3`** | **运行期安全与状态不变量** | `--strict-handles` 下统计：`leak_count`（`rt.leaks(mark)`）、`violation_count`、`fault_count`、`minor_events`（主柄析构撞存活 guard）、残余 `gc` 守卫/对象；编解码与容器的状态序列差分步数 | [`jrt.ts`](../../compiler/runtime/jrt.ts) + [`run.ts`](../../compiler/src/backend/js/run.ts) | **硬门禁**（违例/泄漏/轻微级事件须全为 `0`） |
-| **`C4`** | **反向依赖增量联调冲击** | 解析 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml) 与模块 `import` 图，求目标模块 $m$ 在 `std` 包内的反向传递闭包 $\text{RevDeps}(m)$，进程内跑 `check` + `run --strict-handles` | [`package.ts`](../../compiler/src/module/package.ts) 模块图 | **硬门禁**（下游消费方零回归破坏） |
+| **`C1`** | **静态契约与域洁净度** | ① 配对 `.jni`/`.jn`（含 [`D324`](../../handoff/T-20261129-d324-check-scope.md) 合入后的配对体检查）`errors`、`warnings` 及诊断码；② **`--gc-policy=forbid`** 通过性；③ 推导效果集合（Wave 1A 纯计算模块须无宿主 I/O 效果，出处：[`phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md) §2.2）；④ `@safe` 位点清单与 `@unsafe` 计数（Wave 1A `@unsafe` 须为 `0`，出处：同计划 §7 第 5 条） | [`check_file.ts`](../../../compiler/src/check_file.ts) `frontendRun` + 新增只读摘要导出函数 | **硬门禁**（`PREFLIGHT` 容忍警告但记账；`ACCEPTING` 要求零错零警告） |
+| **`C2`** | **契约测试与留出差值** | ① 蓝图内置 `jenny_test` 通过率（`blueprint_pass_rate`）；② **仅在 `ACCEPTING` 阶段运行**的验收留出对抗探针通过率（`holdout_pass_rate`）；③ `overfit_gap = blueprint_pass_rate - holdout_pass_rate`（注：因两级全过才算 `gate_passed: true`，通过态下该值恒为 `0`，**仅在留出探针挂红的失败/返工轮次具诊断区分度**） | [`run.ts`](../../../compiler/src/backend/js/run.ts) `runOne` | **硬门禁**（功能测试 `timeout` 含在内，须 100% `pass`） |
+| **`C3`** | **运行期安全与状态不变量** | `--strict-handles` 下统计：`leak_count`（`rt.leaks(mark)`）、`violation_count`、`fault_count`、`minor_events`（主柄析构撞存活 guard）、残余 `gc` 守卫/对象；编解码与容器的状态序列差分步数 | [`jrt.ts`](../../../compiler/runtime/jrt.ts) + [`run.ts`](../../../compiler/src/backend/js/run.ts) | **硬门禁**（违例/泄漏/轻微级事件须全为 `0`） |
+| **`C4`** | **反向依赖增量联调冲击** | 解析 [`library/std/Tapestry.toml`](../../../library/std/Tapestry.toml) 与模块 `import` 图，求目标模块 $m$ 在 `std` 包内的反向传递闭包 $\text{RevDeps}(m)$，进程内跑 `check` + `run --strict-handles` | [`package.ts`](../../../compiler/src/module/package.ts) 模块图 | **硬门禁**（下游消费方零回归破坏） |
 | **`C5`** | **`jrt` 抽象机参考计数（`T1` + `T2`）** | 按**被测目标模块函数帧（`targetInclusive`，排除 `test` 体构造开销）**分存 `T1` 语义操作计数与 `T2` 旁路代价模型指标、`externCalls` 含桩标记、$\ge 3$ 点规模回归斜率 $\hat{\alpha}_{\text{step}}$ 及“`jrt` 观测到的 `PERF_*` 参考标签” | `compiler/runtime/profiler.ts`（新增） | **纯记录零拦截**（含规模探针超预算点亦不阻断退出码） |
 
 ### 2.2 平面二：模型与语言表现三维指标（`M1`～`M3`，由编排器 `std_telemetry.ts` 归并记录）
@@ -88,7 +88,7 @@ flowchart TB
 | :-: | :--- | :--- | :--- |
 | **`M1`** | **逐码通过与自愈转移漏斗** | `Static Pass@1`、`Functional Pass@1`、`Compile Heal@k`、`Blind Heal@m`；**诊断码状态转移对 `(prev_codes -> next_codes)`**（定位哪条 `fixRecipe` 一轮药到病除，哪条导致小模型修 A 破 B 震荡） | `compiler_loop.ts` `attempts.jsonl` |
 | **`M2`** | **上下文充分度与摩擦信号** | `report_issue` 触发率与分类占比（`CONTEXT_GAP` / `CONTRACT_CONFLICT` / `SPEC_FRICTION`）；模型零错完稿时残留的 `Wxxxx` 警告分布 | `attempts.jsonl` + 验收五向归因 |
-| **`M3`** | **Token 经济性与实现精炼度** | `prompt_tokens`、静态前缀字节占比、`completion_tokens`、生成耗时；`.jn` 有效 LOC、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts) `countNodeKinds` AST 节点数、实现膨胀比 `jn_loc / jni_decl_loc` | 执行器回执 + `std_test.ts` AST 统计 |
+| **`M3`** | **Token 经济性与实现精炼度** | `prompt_tokens`、静态前缀字节占比、`completion_tokens`、生成耗时；`.jn` 有效 LOC、[`surface_ast.ts`](../../../compiler/src/frontend/surface_ast.ts) `countNodeKinds` AST 节点数、实现膨胀比 `jn_loc / jni_decl_loc` | 执行器回执 + `std_test.ts` AST 统计 |
 
 ---
 
@@ -112,17 +112,17 @@ flowchart LR
 ```
 
 #### 关键退栈与异常隔离协议（修正原 `v1` 依赖 `scopes.length` 与 `closeGcDomain` 的缺陷）
-[`gen.ts`](../../compiler/src/backend/js/gen.ts) 顶部约定**作用域出口不用 `try/finally`**（局部守卫包装如 `wrapCallWithGuards` 仍有独立 `try/finally`）。同时，`gen.ts` 中循环外层 `loopCtx` 仅记 `$lo = rt.depth` 而**不调 `rt.enter()`**（仅每轮迭代体 `enter/exit`），且 [`run.ts`](../../compiler/src/backend/js/run.ts) `runOneInner` 捕获 `Fault` / `Violation` / `StepLimit` 时按“MVP 故障终止不再析构”原则**不回退 `scopes`**。为此采用以下严格成对协议：
+[`gen.ts`](../../../compiler/src/backend/js/gen.ts) 顶部约定**作用域出口不用 `try/finally`**（局部守卫包装如 `wrapCallWithGuards` 仍有独立 `try/finally`）。同时，`gen.ts` 中循环外层 `loopCtx` 仅记 `$lo = rt.depth` 而**不调 `rt.enter()`**（仅每轮迭代体 `enter/exit`），且 [`run.ts`](../../../compiler/src/backend/js/run.ts) `runOneInner` 捕获 `Fault` / `Violation` / `StepLimit` 时按“MVP 故障终止不再析构”原则**不回退 `scopes`**。为此采用以下严格成对协议：
 1. **函数/方法/算符/闭包帧**：进入函数体首层 `rt.enter()` 后调用 `const __pf = rt.profEnter(fnKey, modKey, site)`（记录进入后 `scopeDepth = this.scopes.length`）；正常函数尾调 `rt.profExit(__pf)`；若遇 `return`、`?` 错误传播或 `raise` 调 `rt.unwindTo(depth, site)`，在 `Runtime.exit()` 中当 `this.scopes.length < topFrame.scopeDepth` 时自动弹出该帧并连带弹出其内部未退出的循环帧；
 2. **循环帧（显式标签块后退栈）**：在 `while` / `for` 的外层 JS 标签块之前调 `const __pl = rt.profLoopEnter(loopSite)`，每轮迭代体开头调 `rt.profLoopIter(__pl)`，**在循环 JS 标签块紧后方显式发射 `rt.profLoopExit(__pl)`**——无论是条件自然结束、普通 `break` 还是带标签跨层 `break`，控制流落到标签块后时都会把栈顶直至 `__pl` 的内层循环帧精确弹净，彻底杜绝循环后同块语句被误计入循环内；
-3. **单测级硬边界复位（不挂 `closeGcDomain`）**：在 [`run.ts`](../../compiler/src/backend/js/run.ts) `runOneInner` 入口显式调用 `rt.profBeginTest(name, targetModKeys)`，在**正常返回及 `catch` 全部异常分支出口**统一调用 `rt.profEndTest(outcome.kind)`——当场清空残余调用栈与循环栈，若 `outcome.kind !== "pass"` 则将本条报告标为 `aborted: true`，保证下一条测试 100% 从干净零态起步。
+3. **单测级硬边界复位（不挂 `closeGcDomain`）**：在 [`run.ts`](../../../compiler/src/backend/js/run.ts) `runOneInner` 入口显式调用 `rt.profBeginTest(name, targetModKeys)`，在**正常返回及 `catch` 全部异常分支出口**统一调用 `rt.profEndTest(outcome.kind)`——当场清空残余调用栈与循环栈，若 `outcome.kind !== "pass"` 则将本条报告标为 `aborted: true`，保证下一条测试 100% 从干净零态起步。
 
 ---
 
 ### 3.2 旁路 `Vec` 代价模型（解决 `A1`）与 `targetInclusive` 归属过滤（解决 `B5`）
 
 #### 1. 为什么必须设旁路 `Vec` 代价模型（`cost_model_version: 1`）？
-在 [`jrt.ts`](../../compiler/runtime/jrt.ts)（`:3021`–`:3102`）中，为立即暴露悬垂切片视图（`STALE_REF` / `UAF`），`push` 与 `reserveVec` 有意采用“每次调用都 `newRes("buf")` 重建整块数组、复制全部旧单元并 `this.tick(old.cells.length)`”的最坏情况安全模型。
+在 [`jrt.ts`](../../../compiler/runtime/jrt.ts)（`:3021`–`:3102`）中，为立即暴露悬垂切片视图（`STALE_REF` / `UAF`），`push` 与 `reserveVec` 有意采用“每次调用都 `newRes("buf")` 重建整块数组、复制全部旧单元并 `this.tick(old.cells.length)`”的最坏情况安全模型。
 - **不改 `jrt` 本体**：上述 `newRes`、`release` 与 `this.tick` 安全逻辑保持原封不动；
 - **`JrtProfiler` 旁路建模**：
   - 在 `push` / `reserveVec` / `clearVec` 内部因最坏情况重分配产生的旧缓冲替换 `newRes("buf")`，传入内部标记使 `T1` **只统计语义上新建 `Vec` 实例的次数（`vecNewCount`）**，不把 $N$ 次 `push` 虚增为 $N$ 次语义容器分配；
@@ -139,7 +139,7 @@ flowchart LR
 
 #### 3. 内存域二维评分模型：空间效率与内存局部性（落实用户 `Q5`，消解 §8.6 链式盲区）
 
-评审 §8.6 指出关键盲区：**在原始 `jrt` 计步中，`handle` 或指针跳转的链式结构与连续数组 `Vec`/`SlotBuf` 几乎没有差别，但在原生运行时会因块头碎片与缓存未命中慢一个数量级。** 得益于 Jenny 语言在规范层（`core/01`、`P-01`、`next/03`–`07`）对所有类型字节大小、对齐与存储域元数据的严格定义（且 [`jrt.ts`](../../compiler/runtime/jrt.ts) `this.typeMeta` 与泛型 `TypeDict.size` 已携带编译期 `evalLayout` 真值），`JrtProfiler` 无需模拟真实 CPU 即可在旁路确定性算出以下两个正交维度：
+评审 §8.6 指出关键盲区：**在原始 `jrt` 计步中，`handle` 或指针跳转的链式结构与连续数组 `Vec`/`SlotBuf` 几乎没有差别，但在原生运行时会因块头碎片与缓存未命中慢一个数量级。** 得益于 Jenny 语言在规范层（`core/01`、`P-01`、`next/03`–`07`）对所有类型字节大小、对齐与存储域元数据的严格定义（且 [`jrt.ts`](../../../compiler/runtime/jrt.ts) `this.typeMeta` 与泛型 `TypeDict.size` 已携带编译期 `evalLayout` 真值），`JrtProfiler` 无需模拟真实 CPU 即可在旁路确定性算出以下两个正交维度：
 
 1. **维度一：空间效率分 `spaceEfficiency`（有效载荷字节占比 $\in (0, 1]$，零动态分配时为 `null`）**
    对存活资源在峰值水位（Peak Live Watermark；`targetInclusive` 下仅统计 `createdByTarget === true` 的内部资源）按 64 位参考 ABI 拆解四部分字节：
@@ -258,7 +258,7 @@ export interface TestProfileReport {
 }
 ```
 
-#### [`compiler/runtime/`](../../compiler/runtime/jrt.ts) 真实方法挂载点清单（修正评审 `C1`、`B2`）
+#### [`compiler/runtime/`](../../../compiler/runtime/jrt.ts) 真实方法挂载点清单（修正评审 `C1`、`B2`）
 
 | 审计类别 | 真实方法与可见性（以 `develop` 基线为准） | 旁路记账规则（仅 `this.prof !== null` 时触发） |
 | :--- | :--- | :--- |
@@ -268,7 +268,7 @@ export interface TestProfileReport {
 | 帧栈动态分配 | `Runtime.allocStack`（`public`） | 累加 `T1.stackBufs` 与 `T1.stackSlots += count` |
 | 句柄槽与守卫 | `Runtime.newHandle`（`public`）、`private Runtime.handleGet` | `reuse !== undefined` 记 `handleReusedSlots`，否则记 `handleFreshSlots`；`handleGet` 记 `handleGuardAcquires` |
 | 围栏守卫 | `Runtime.fenceEnter` / `Runtime.fenceBorrow`（`public`） | `fenceBorrow` 记 `T1.fenceBorrows` |
-| Arena 与动态消检 | `arena_rt.ts`（经 `ArenaHost` 回调）+ [`gen.ts`](../../compiler/src/backend/js/gen.ts) 被消除位点注入 `rt.profArenaElided()` | 静态发射点统计保留在顶层 `arenaStaticStats: ArenaEmitterStats`（`totalChecks`/`elidedDomainChecks`/`elidedBorrowEntries`/`siteCollisions`）；动态实际校验计 `arenaRtChecks`，动态省掉的命中计 `arenaDynamicElidedHits`（单次运行即得，无需双遍编译运行） |
+| Arena 与动态消检 | `arena_rt.ts`（经 `ArenaHost` 回调）+ [`gen.ts`](../../../compiler/src/backend/js/gen.ts) 被消除位点注入 `rt.profArenaElided()` | 静态发射点统计保留在顶层 `arenaStaticStats: ArenaEmitterStats`（`totalChecks`/`elidedDomainChecks`/`elidedBorrowEntries`/`siteCollisions`）；动态实际校验计 `arenaRtChecks`，动态省掉的命中计 `arenaDynamicElidedHits`（单次运行即得，无需双遍编译运行） |
 | GC 分配与守卫 | `gc_rt.ts`（经 `GcHost` 回调）与 `gcEnterGuard` | 记 `T1.gcObjs`、`gcKaGuards`、`gcKbGuards` |
 | 聚合复制与 `.clone()` | `Runtime.copy(v)`，以及 `jrt.ts` 内建/特征 `.clone()` 各分派分支统一调 `this.noteExplicitClone()` | `Rec`/`EnumV` 复制记 `aggCopyInstances` 与 `aggCopyFields`；所有 `.clone()` 分派点统一汇入 `noteExplicitClone()` 记 `explicitClones` 与 `inLoopClones` |
 | 边界校验与宿主桩 | `checkBuiltinIndex`、切片/数组下标访问入口、`Runtime.externCalls` | 记 `T1.boundsChecks`；单测前后差值写入 `externCalls` 与 `hasExternStubs` |
@@ -309,7 +309,7 @@ export interface TestProfileReport {
 
 ---
 
-### 3.6 CLI 接口扩展（[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)，修正评审 `C6`）
+### 3.6 CLI 接口扩展（[`compiler/src/jenny.ts`](../../../compiler/src/jenny.ts)，修正评审 `C6`）
 
 在 `node compiler/src/jenny.ts run` 上新增可选标志 `--profile`：
 - **前置 `check` 失败分支保持原状**：当 `check` 未通过时，`--json` 仍原样输出 `{ files: [file], check: "failed", checkErrors, checkCodes, unsupported: [], outcomes: [] }` 并返回 `1`；
@@ -321,7 +321,7 @@ export interface TestProfileReport {
 
 ### 4.1 单进程内存复用与 `library/std` 现状适配（修正评审 `C3`）
 
-- **现状基线说明**：当前 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml) 注册了 Stage 1 的 7 个基础模块（`math`、`mem` 为纯计算原语，`io`、`fs`、`net`、`env`、`process` 为宿主效果最小桩，运行期走 `@extern` 桩 `viaExtern`）。凡 `hasExternStubs === true` 的测试，其 `T1`/`T2` 计数自动标记为“含宿主桩（仅供参考）”。随着 Wave 1A（20 个纯同步无桩模块）与 Wave 1B 推进，全库模块数将扩展至 20+ 个：
+- **现状基线说明**：当前 [`library/std/Tapestry.toml`](../../../library/std/Tapestry.toml) 注册了 Stage 1 的 7 个基础模块（`math`、`mem` 为纯计算原语，`io`、`fs`、`net`、`env`、`process` 为宿主效果最小桩，运行期走 `@extern` 桩 `viaExtern`）。凡 `hasExternStubs === true` 的测试，其 `T1`/`T2` 计数自动标记为“含宿主桩（仅供参考）”。随着 Wave 1A（20 个纯同步无桩模块）与 Wave 1B 推进，全库模块数将扩展至 20+ 个：
   - 单模块测试目标耗时：**`< 2s ～ 5s`（目标值，待实测）**；
   - Wave 1A 建成后全库 20+ 模块清扫目标耗时：**`< 15s ～ 30s`（目标值，待实测）**。
 
@@ -459,13 +459,13 @@ export interface TestProfileReport {
 
 | 切片 | 任务 ID | 精确触及文件范围 | 核心交付物与准出验收标准 | 排期与防撞车约束 |
 | :-: | :--- | :--- | :--- | :--- |
-| **`A1`** | [`T-20261201-jrt-profiler-a1`](../handoff/T-20261201-jrt-profiler-a1.md) | `compiler/runtime/profiler.ts`（新）<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>[`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts)<br/>[`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts)<br/>[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)<br/>[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)<br/>[`compiler/tools/state_scan.ts`](../../compiler/tools/state_scan.ts)<br/>[`compiler/tools/state_guard.ts`](../../compiler/tools/state_guard.ts)<br/>[`compiler/tools/regress.ts`](../../compiler/tools/regress.ts)<br/>`compiler/tests/runtime/profiler_tests.ts`（新） | 1. 落地 `wholeTest` 级 `T1`（语义计数 + `L1`～`L4` 四级访存拓扑计数）与 `T2`（旁路 `Vec` 几何容量模型 + 64 位参考 ABI 空间效率 `spaceEfficiency` 与 8 槽 64B 窗口局部性 `localityScore`，`cost_model_version: 1`）、`profBeginTest`/`profEndTest` 异常安全边界及 `jenny run --profile [--json]`（**完全不碰 `gen.ts`**）；<br/>2. 将 `compiler/runtime/` 纳入 `state_scan.ts` / `state_guard.ts`（`E37`）扫描并全绿；<br/>3. 在 `compiler/tests/runtime/profiler_tests.ts` 覆盖：`with_capacity(n)` 区分、**连续 `Vec` 遍历 vs `heap`/`handle` 链式遍历在 `spaceEfficiency` 与 `localityScore` 上的显著拉开断言**、异常后下一条测试零污染、连续两次运行逐字段全等，并在 `regress.ts` 顺延登记 **`E45`**；<br/>4. 实测回填关态 `prof === null` 对 `regress` 墙钟耗时影响（目标 `< 3%`，待实测）。 | 与主线 `S2.7` 及 `Builtin-Prep`（改 `jrt.ts`）错峰串行；与 `gen.ts` 零重叠 |
-| **`A2`** | `T-20261202-jrt-profiler-frames` | [`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)<br/>[`compiler/src/backend/js/arena_emit.ts`](../../compiler/src/backend/js/arena_emit.ts)<br/>`compiler/runtime/profiler.ts`<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>`compiler/tests/runtime/profiler_tests.ts` | 1. 在 `gen.ts` 新增 `emitProfileHooks?: boolean`（默认 `false`，断言关闭时生成 JS 与基线**逐字节 `0 diff`**）；<br/>2. 开启时注入函数/闭包进出帧、循环标签块后显式 `profLoopExit` 及被消除 Arena 检查点的 `profArenaElided` 计数，激活 **`targetInclusive`**（含 `targetDepth > 0` 期间的访存拓扑与 `createdByTarget` 内部空间占用剥离，彻底排除 `test` 体构造噪声）、`topFunctions` 与 `topLoops` 稳定排序热点榜；<br/>3. 单测锁死普通 `break`、带标签跨层 `break`、`?` 早退、`return` 下的栈平衡性，以及外层 `test` 传入 `heap` 对象不污染目标模块 `targetInclusive.t2.memoryDomain` 的隔离性。 | 依赖 **`A1`**；与改 `gen.ts` 的切片错峰排期 |
-| **`B`** | `T-20261203-std-lightweight-runner` | [`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)<br/>`tools/std_test.ts`（新）<br/>`tools/std_test/`（新）<br/>`tools/README.md`（补 `std_test` 与 `@N=` 规范）<br/>`benchmarks/std_probes/README.md`（新，遵循 [`project_discipline.md`](../rules/project_discipline.md) 基准目录规范）<br/>`tools/tests/std_test_test.ts`（新） | 1. 在 `check_file.ts` 增补只读模块效果与 `@safe`/`@unsafe` 摘要导出；<br/>2. 实现单进程 `tools/std_test.ts`：覆盖 `--stage` 防泄题硬隔离（非 `accepting` 禁挂 `--holdout`）、`Tapestry.toml` 反向依赖联调、$\ge 3$ 点 OLS 规模拟合、二维内存域异味标签（`PERF_LOW_LOCALITY_POINTER_CHASE` / `PERF_HIGH_DOMAIN_SPACE_OVERHEAD`）、`scaleBudget` 超时纯记录不拦截与单次独立 `step_report.json` 输出；<br/>3. 在 `tools/tests/std_test_test.ts` 验证功能失败必返 `1`、任何 `PERF_*` 异味或规模探针超预算必返 `0`、非 `accepting` 传 `--holdout` 必拒绝。 | 依赖 **`A2`**（`D324` 与 `Orch-Std-3` 均已合入），完成后接入 `Orch-Std-4` Pilot |
+| **`A1`** | [`T-20261201-jrt-profiler-a1`](../../handoff/T-20261201-jrt-profiler-a1.md) | `compiler/runtime/profiler.ts`（新）<br/>[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts)<br/>[`compiler/runtime/arena_rt.ts`](../../../compiler/runtime/arena_rt.ts)<br/>[`compiler/runtime/gc_rt.ts`](../../../compiler/runtime/gc_rt.ts)<br/>[`compiler/src/backend/js/run.ts`](../../../compiler/src/backend/js/run.ts)<br/>[`compiler/src/jenny.ts`](../../../compiler/src/jenny.ts)<br/>[`compiler/tools/state_scan.ts`](../../../compiler/tools/state_scan.ts)<br/>[`compiler/tools/state_guard.ts`](../../../compiler/tools/state_guard.ts)<br/>[`compiler/tools/regress.ts`](../../../compiler/tools/regress.ts)<br/>`compiler/tests/runtime/profiler_tests.ts`（新） | 1. 落地 `wholeTest` 级 `T1`（语义计数 + `L1`～`L4` 四级访存拓扑计数）与 `T2`（旁路 `Vec` 几何容量模型 + 64 位参考 ABI 空间效率 `spaceEfficiency` 与 8 槽 64B 窗口局部性 `localityScore`，`cost_model_version: 1`）、`profBeginTest`/`profEndTest` 异常安全边界及 `jenny run --profile [--json]`（**完全不碰 `gen.ts`**）；<br/>2. 将 `compiler/runtime/` 纳入 `state_scan.ts` / `state_guard.ts`（`E37`）扫描并全绿；<br/>3. 在 `compiler/tests/runtime/profiler_tests.ts` 覆盖：`with_capacity(n)` 区分、**连续 `Vec` 遍历 vs `heap`/`handle` 链式遍历在 `spaceEfficiency` 与 `localityScore` 上的显著拉开断言**、异常后下一条测试零污染、连续两次运行逐字段全等，并在 `regress.ts` 顺延登记 **`E45`**；<br/>4. 实测回填关态 `prof === null` 对 `regress` 墙钟耗时影响（目标 `< 3%`，待实测）。 | 与主线 `S2.7` 及 `Builtin-Prep`（改 `jrt.ts`）错峰串行；与 `gen.ts` 零重叠 |
+| **`A2`** | `T-20261202-jrt-profiler-frames` | [`compiler/src/backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts)<br/>[`compiler/src/backend/js/arena_emit.ts`](../../../compiler/src/backend/js/arena_emit.ts)<br/>`compiler/runtime/profiler.ts`<br/>[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts)<br/>`compiler/tests/runtime/profiler_tests.ts` | 1. 在 `gen.ts` 新增 `emitProfileHooks?: boolean`（默认 `false`，断言关闭时生成 JS 与基线**逐字节 `0 diff`**）；<br/>2. 开启时注入函数/闭包进出帧、循环标签块后显式 `profLoopExit` 及被消除 Arena 检查点的 `profArenaElided` 计数，激活 **`targetInclusive`**（含 `targetDepth > 0` 期间的访存拓扑与 `createdByTarget` 内部空间占用剥离，彻底排除 `test` 体构造噪声）、`topFunctions` 与 `topLoops` 稳定排序热点榜；<br/>3. 单测锁死普通 `break`、带标签跨层 `break`、`?` 早退、`return` 下的栈平衡性，以及外层 `test` 传入 `heap` 对象不污染目标模块 `targetInclusive.t2.memoryDomain` 的隔离性。 | 依赖 **`A1`**；与改 `gen.ts` 的切片错峰排期 |
+| **`B`** | `T-20261203-std-lightweight-runner` | [`compiler/src/check_file.ts`](../../../compiler/src/check_file.ts)<br/>`tools/std_test.ts`（新）<br/>`tools/std_test/`（新）<br/>`tools/README.md`（补 `std_test` 与 `@N=` 规范）<br/>`benchmarks/std_probes/README.md`（新，遵循 [`project_discipline.md`](../../rules/project_discipline.md) 基准目录规范）<br/>`tools/tests/std_test_test.ts`（新） | 1. 在 `check_file.ts` 增补只读模块效果与 `@safe`/`@unsafe` 摘要导出；<br/>2. 实现单进程 `tools/std_test.ts`：覆盖 `--stage` 防泄题硬隔离（非 `accepting` 禁挂 `--holdout`）、`Tapestry.toml` 反向依赖联调、$\ge 3$ 点 OLS 规模拟合、二维内存域异味标签（`PERF_LOW_LOCALITY_POINTER_CHASE` / `PERF_HIGH_DOMAIN_SPACE_OVERHEAD`）、`scaleBudget` 超时纯记录不拦截与单次独立 `step_report.json` 输出；<br/>3. 在 `tools/tests/std_test_test.ts` 验证功能失败必返 `1`、任何 `PERF_*` 异味或规模探针超预算必返 `0`、非 `accepting` 传 `--holdout` 必拒绝。 | 依赖 **`A2`**（`D324` 与 `Orch-Std-3` 均已合入），完成后接入 `Orch-Std-4` Pilot |
 
 ### 6.2 后续原生校准计划（登记入 `v0.3` 路线图，落实评审 §8.6 第 5 条）
 
-- **C99 原生基准与 `jrt` 参考指标秩相关校准（随 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项执行）**：待 `v0.2` 末第一版 C99 后端与 `libjenny_rt v1` 准出进入 `v0.3` 后，使用同一批 `benchmarks/std_probes/` 规模探针在 `clang -O3` 原生二进制上实测真实墙钟耗时、峰值 RSS、L1D/LLC 缓存未命中与硬件分配次数，逐项计算 `JrtProfiler` 的 `T1`/`T2` 指标（特别是 `spaceEfficiency` 与峰值 RSS、`localityScore` 与原生耗时/缓存未命中率）的 Spearman 秩相关系数：
+- **C99 原生基准与 `jrt` 参考指标秩相关校准（随 [`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md) §4 第 3 项执行）**：待 `v0.2` 末第一版 C99 后端与 `libjenny_rt v1` 准出进入 `v0.3` 后，使用同一批 `benchmarks/std_probes/` 规模探针在 `clang -O3` 原生二进制上实测真实墙钟耗时、峰值 RSS、L1D/LLC 缓存未命中与硬件分配次数，逐项计算 `JrtProfiler` 的 `T1`/`T2` 指标（特别是 `spaceEfficiency` 与峰值 RSS、`localityScore` 与原生耗时/缓存未命中率）的 Spearman 秩相关系数：
   - 相关性显著达标的指标：保留并校准四级拓扑权重（`1/3/8/12`），授权用于后续模型优化评测；
   - 相关性低或存在反向误导的指标：正式标记退役并从 DPO / 评测看板中移除，防止参考计数被长期误当成真实性能。
 
@@ -547,10 +547,10 @@ export interface TestProfileReport {
 1. **方法名与实际不一致**（§3.2 映射表）：`newRes` / `release` / `handleGet` 是 `private`（`jrt.ts:1830`、`1836`、`1102`），可以挂计数，但要说明；没有 `stackAlloc`，实际是 `allocStack`（`jrt.ts:1931`）；没有 `rcheck` 方法，实际是 `fenceEnter` / `fenceBorrow`（`jrt.ts:1659` / `1669`）；`Vec` 的扩容入口是 `push` / `reserveVec`，`.clone()` 分派分散在 `jrt.ts:1464`–`1486`、`4896`–`5002`、`5163` 起几处，不是单一入口。建议映射表按实际名字和位置重写。
 2. **`gen.ts` 并非完全不生成 `try/finally`**：守卫包装 `wrapCallWithGuards` 等（`gen.ts:5930` 起）会生成 `try/finally`。铁律只针对作用域出口，§3.1 的措辞应改成“作用域出口不用 `try/finally`”。
 3. **`std` 现状**：`Tapestry.toml` 目前只注册了 7 个模块（`io` / `fs` / `net` / `env` / `process` / `math` / `mem`），多数是宿主 I/O 封装，在 `jrt` 里走外部函数桩（`TestOutcome.viaExtern`），这些模块的性能画像意义有限。“20+ 模块”是 Wave 1A/1B 之后的目标，应写明。`C5` 建议附带 `externCalls` 计数，凡是调用过桩的测试，画像标为“含桩”。
-4. **`benchmarks/std_probes/` 目前不存在**，应列进切片 B 的新建范围，并对照 [`project_discipline.md`](../rules/project_discipline.md) 说明它放在 `benchmarks/` 下是否符合基准实验纪律。`@N=` 命名约定建议以工具文档（如 `tools/README.md` 的 `std_test` 一节）作为单一真值源。
+4. **`benchmarks/std_probes/` 目前不存在**，应列进切片 B 的新建范围，并对照 [`project_discipline.md`](../../rules/project_discipline.md) 说明它放在 `benchmarks/` 下是否符合基准实验纪律。`@N=` 命名约定建议以工具文档（如 `tools/README.md` 的 `std_test` 一节）作为单一真值源。
 5. **§5.2 第 4 点“可直接与 C99 原生指标对齐”没有依据。** `jrt` 步数是抽象代价，`Vec` 模型和原生实现差别尤其大（见 A1）。建议改成“C99 后端落地后实测对齐（目标）”。
 6. **§3.5 的 JSON 形状**：`check` 失败分支另有 `checkErrors` / `checkCodes` 字段（`jenny.ts:251`），描述不完整，不影响结论，补全即可。
-7. **切片粒度**：切片 A 同时改 `jrt.ts` / `arena_rt.ts` / `gc_rt.ts` / `gen.ts` / `run.ts` / `jenny.ts`，和主线 `S2.6` / `S2.7` 撞车的概率不低。建议拆成两片：A1 做 `jrt` 资源账本 + `run.ts` 测试边界 + `--profile` 输出，不碰 `gen.ts`；A2 做 `gen.ts` 帧钩子、循环钩子以及按帧归属的计数。A1 可以先交付资源账本，A2 再交付热点榜和循环内归属。是否需要结构设计卡，按 [`implementation_sop.md`](../rules/implementation_sop.md) 判断后写进交接单。
+7. **切片粒度**：切片 A 同时改 `jrt.ts` / `arena_rt.ts` / `gc_rt.ts` / `gen.ts` / `run.ts` / `jenny.ts`，和主线 `S2.6` / `S2.7` 撞车的概率不低。建议拆成两片：A1 做 `jrt` 资源账本 + `run.ts` 测试边界 + `--profile` 输出，不碰 `gen.ts`；A2 做 `gen.ts` 帧钩子、循环钩子以及按帧归属的计数。A1 可以先交付资源账本，A2 再交付热点榜和循环内归属。是否需要结构设计卡，按 [`implementation_sop.md`](../../rules/implementation_sop.md) 判断后写进交接单。
 8. **缺风险与临时措施章节**：A1 的独立代价模型算长期方案，还是等 `jrt` `Vec` 模型改造前的过渡方案？如果是过渡方案，要按铁律 5 登记退役计划。
 9. **状态行**：工作区版本把“规划定稿 v1”改成了“✅ v1”。评审意见处理完之前，建议写成“v1 草案（评审意见待处理）”。
 
@@ -611,4 +611,4 @@ export interface TestProfileReport {
 | **`B7`** | B 级 | `state_guard.ts`（`E37`）仅扫 `compiler/src`，未覆盖 `compiler/runtime/` | **已按用户 `Q4` 闭环（§1.3、§6.1 切片 `A1`）**：在切片 `A1` 中同步扩展 `state_scan.ts` / `state_guard.ts` 覆盖 `compiler/runtime/`。 |
 | **`B8`** | B 级 | 缺关态 `prof === null` 运行期耗时目标值及 `regress` 自检/验收档位说明 | **已闭环（§1.3、§6.1 切片 `A1`）**：给出关态 `regress` 墙钟增量 `< 3%` 目标值（待实测回填），明确自检跑默认档、独立验收跑 `--full --with-cli`。 |
 | **`C1`～`C9`** | C 级 | 方法名偏差、局部 `try/finally` 措辞、`std` 7 模块与 `externCalls` 含桩、`benchmarks/std_probes/` 与 `tools/README.md`、C99 对齐措辞、`check` 失败 JSON、切片拆分、风险治理、状态行 | **已全部闭环（§1～§7）**：核正全部真实方法名与 `private` 可见性（§3.3）、修正作用域出口措辞（§3.1）、增加 `externCalls`/`hasExternStubs`（§3.3/§4.1）、补齐新建目录与规范真值源（§3.4/§6.1）、拆分为 `A1/A2/B` 三片（§6.1）、增设风险与非临时补丁定性节（§6.3）。 |
-| **`§8.6`** | 顶层定位 | `jrt` 数据仅作抽象机参考指标，应降级措辞、分 `T1/T2/T3` 三层、收紧 DPO、暂缓 RLVR 并登记 C99 秩相关校准 | **已全面闭环（标题、§1.2、§3.3、§5.1、§5.2、§6.2）**，并同步写入 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项。 |
+| **`§8.6`** | 顶层定位 | `jrt` 数据仅作抽象机参考指标，应降级措辞、分 `T1/T2/T3` 三层、收紧 DPO、暂缓 RLVR 并登记 C99 秩相关校准 | **已全面闭环（标题、§1.2、§3.3、§5.1、§5.2、§6.2）**，并同步写入 [`roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md) §4 第 3 项。 |

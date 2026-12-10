@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `std-test-profiler-plan`（基于 `develop` @ `d8dd9d84`），手动规划文档线（不进编排器）
 - **工作位置：** worktree `F:/projects/.worktrees/jenny/std-test-profiler-plan`
-- **必读：** [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（§2.4 `std_test_cmd` 预留钩子与 Q2 拍板口径）、[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)、[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)
+- **必读：** [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（§2.4 `std_test_cmd` 预留钩子与 Q2 拍板口径）、[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)、[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)
 - **结构设计卡：** 不适用（专项测试与性能审计架构方案文档）
 - **落地的提案：** 无
 
@@ -16,14 +16,14 @@
 
 ## 要做什么
 
-1. 起草独立专项计划 [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)，完整规定：
+1. 起草独立专项计划 [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)，完整规定：
    - 总体定位：为什么“秒级功能门禁 + 全量非阻断性能轨迹记录”最契合第一阶段标准库建设与 AI 观测；
    - 八维测试指标矩阵（`C1`～`C5` + `M1`～`M3`）及其采集时机、精确计算口径；
    - `jrt` 确定性性能分析器（`JrtProfiler`）架构设计：五大审计平面（步数与调用栈热点、五存储域分配与扩容搬移税、拷贝/克隆/析构流量、动态安全检查税与 `M0.3.3` 静态消除率联动、多尺度经验复杂度拟合）、`E37` 零模块级状态守卫、`gen.ts` 默认零改动开关与 `unwindTo` 作用域深度对齐、自动性能异味标签（`PERF_*`，纯记录不拦截）；
    - 针对性轻量级测试运行器（`tools/std_test.ts`）设计：单进程复用编译器前端与 `jrt`、增量反向依赖图裁剪（只验目标模块 + 下游可达 `std` 消费方 + 可选留出探针）、与编排器 `std_test_cmd` 的 JSON 协议对接；
    - 多轮演化轨迹数据模型（`perf_trajectories.jsonl` 与跨轮次差分对比，直接支撑性能感知 DPO 与后续迭代优化）；
    - 正交分切片落地路线（切片 A：`JrtProfiler` 与 `jenny run --profile` → 切片 B：`tools/std_test.ts` 轻量测试与轨迹采集器）。
-2. 在 [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.4 与 [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) 关联处补入指向本专项方案文档的交叉引用链接（不改已定结论）。
+2. 在 [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.4 与 [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) 关联处补入指向本专项方案文档的交叉引用链接（不改已定结论）。
 
 ## 不做什么
 
@@ -46,7 +46,7 @@
 
 - **状态：** 🔎 自检通过，待独立验收
 - **Agent 和时间：** agy-code，2026-11-29
-- **结果：** 已完成《标准库针对性轻量级测试与 `jrt` 性能分析器专项方案》（[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)）起草，并在编排器扩展计划与第一阶段标准库计划中补齐双向链接。完整落实 `P1`（`jrt.ts` + `gen.ts` 轻量帧/循环钩子且默认零改动）与 `P2`（性能指标不设门禁阻断拦截、全轮次记录为纵向轨迹数据 `perf_trajectories.jsonl`）。
+- **结果：** 已完成《标准库针对性轻量级测试与 `jrt` 性能分析器专项方案》（[`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)）起草，并在编排器扩展计划与第一阶段标准库计划中补齐双向链接。完整落实 `P1`（`jrt.ts` + `gen.ts` 轻量帧/循环钩子且默认零改动）与 `P2`（性能指标不设门禁阻断拦截、全轮次记录为纵向轨迹数据 `perf_trajectories.jsonl`）。
 - **提交：** `8644aa8d`（交接单）、`e651a531`（专项方案与交叉索引）及本汇总提交。
 - **验证：** 全文相对路径链接实扫 0 断链、0 本机 `file:` 链接；`node tools/preflight.ts --task T-20261129-std-test-profiler-plan --base develop --skip-impact --skip-census` 退出码 `0`。
 - **没做 / 遗留：** 方案审阅确认后分两步落地实现切片（切片 A：`JrtProfiler`；切片 B：`tools/std_test.ts`）。

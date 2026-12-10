@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-08（v1.0 初稿 `12ac1465` → 第一轮 `agy-design` 评审附录 A `278e934c` → 第二轮 `claude-acceptance` 独立评审附录 B → **v2.0 正文定稿**）
 - **关联批次 / 任务**：`B-20261208-c99-3-diff-exit` / `T-20261208-c99-3-diff-exit`（已于 Q2 拍板选择 A 暂停，工作树保留）
-- **关联清障计划**：[`docs/plan/2026-12-08_c99_3_remediation_plan.md`](../plan/2026-12-08_c99_3_remediation_plan.md)（`C99-P0` → `C99-P1a` → `C99-P1b` → 复工 `C99-3`）
+- **关联清障计划**：[`docs/plan/archive/2026-12-08_c99_3_remediation_plan.md`](../plan/archive/2026-12-08_c99_3_remediation_plan.md)（`C99-P0` → `C99-P1a` → `C99-P1b` → 复工 `C99-3`）
 - **数据来源与实测边界说明**：
   - 全量差分原始结果：`/tmp/c99_diff_clean.json`（运行耗时 `597.44s`，总计 `749` 项：通过 `579`、豁免 `26`、失败 `144`；注：该 JSON 中 `fuzzSamples = 0, seed = null`）
   - 决策单 Q2 实测记录：`docs/orchestrator/batches/B-20261208-c99-3-diff-exit/decisions/T-20261208-c99-3-diff-exit_Q2.md`（含 `--bits32` 子集与 `--fuzz-samples 100` 口述记录；其中 `--fuzz-samples 100` 未保存种子与原始 JSON，复工 `C99-3` 时须补录种子与 JSON 满足铁律 7）
@@ -178,7 +178,7 @@
 
 ## 5. 最终清障与准出路线（摘要，详案见清障计划）
 
-经两轮评审收敛，最终定案为 **3 张前置清障单（全程 `verify/` 0 修改）→ 复工 `C99-3` 全量绿灯准出**（详案已落盘 `docs/plan/2026-12-08_c99_3_remediation_plan.md`）：
+经两轮评审收敛，最终定案为 **3 张前置清障单（全程 `verify/` 0 修改）→ 复工 `C99-3` 全量绿灯准出**（详案已落盘 `docs/plan/archive/2026-12-08_c99_3_remediation_plan.md`）：
 
 1. **第 1 单 `C99-P0`（运行期安全与静默错码清零）**：清零全部 10 个 P0 根因（12 条 `--full` + 1 条 `--bits32` + `q7`/`q8` 留出探针 + 间接调用 3 类漏网守卫）；不依赖 `REM-Q1`/`REM-Q2`，获批即可先行开工。
 2. **第 2a 单 `C99-P1a`（中立层与 `lower` 单态化/布局闭环）**：清零 `P1-A`（23）、`P1-B`（9）、`P1-C`（9）、切片虚表入队（2）、默认值/`invariant` 泛型入队（2）、`E0339-P44` 与 `E0713-P3`（`DEFERRED_HOSTS` 按 `declKey` 判定），共 46 项；严守 `E43` 与 `verify/` 0 改动。
@@ -192,7 +192,7 @@
 1. **`REM-Q1`（`E0305-P3` 多态递归深度 > 64，铁律 1）**：**✅ 已拍板选 A** — 于第 3 单 `C99-3` 在 `R03` 补充说明静态单态化模式有界深度上限（64）、无界多态递归归属 `v0.3` 动态字典传递，并登记台账及 `v0.2` `EXPLICIT_EXEMPTIONS`。
 2. **`REM-Q2`（两处语料勘误与台账授权）**：**✅ 已拍板同意 ① + ②** — 授权在 `C99-P1b` 勘误 `E0313-P5.jn`（改合法具名 `error` 并登记前端 `decl_check` 漏拦台账）与 `E0339-P60/ext.{jn,jni}`（`T: Eq + Copy` 并登记 `spec_corpus.ts` 多 `.jn` 依赖校验补强台账）。
 
-*(清障计划 `docs/plan/2026-12-08_c99_3_remediation_plan.md` 已同步拍板定案并落盘 `develop`，后续按 `C99-P0` → `C99-P1a` → `C99-P1b` → 复工 `C99-3` 推进。)*
+*(清障计划 `docs/plan/archive/2026-12-08_c99_3_remediation_plan.md` 已同步拍板定案并落盘 `develop`，后续按 `C99-P0` → `C99-P1a` → `C99-P1b` → 复工 `C99-3` 推进。)*
 ---
 
 ## 附录 A：深度评审、源码/规范核查纠偏与切单修订意见（2026-12-08）

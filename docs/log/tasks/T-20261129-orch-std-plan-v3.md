@@ -9,11 +9,11 @@
 
 逐条对照 `claude-code` 评审意见（`R1`～`R8`、`S1`～`S11`）与用户 `Q1`～`Q4` 拍板结论，将三份计划文档同步收敛升级至 `v3` 定稿，并完整保留原评审意见章节：
 
-1. **编排器扩展设计开发计划升至 `v3`**：[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)
+1. **编排器扩展设计开发计划升至 `v3`**：[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)
    - **落实用户 Q1～Q4 拍板**：① 编码线一次性投喂上下文，采用仓外空目录 `cwd` + 提示词禁止访问外部文件软约束，不强阉割 CLI 工具，且新增 `report_issue` 双出口协议（遇到上下文缺失或摩擦不强求硬凑完稿，直接输出问题清单供评估）；② `std_factory` 不捆绑耗时的全量编译器回归（`regress`），采用基础快检 + 可插拔 `std_test_cmd` 针对性轻量测试钩子（轻量测试专案另立独立文档）；③ 隐藏测试揭盲摘要首期定为“`断言 #k（被测函数 <fn_name>）：<种类>`”；④ 主编码器 `full_skill` + 影子 `syntax_card` 对照，精标金集落 `benchmarks/corpus/`。
    - **闭环吸收 R1～R8 与 S1～S11**：连同 `jenny_test` 起止围栏行一并置空保证 FC-2 零段自洽（`R1`）；直接在任务独立 Worktree 原位临时覆写脱敏 `.jni` 保住 `STD_PKG_ID = "std"` 并用 `try...finally` 恢复校验（`R2`）；修正 `BLOCKED_HUMAN` / `READY_TO_MERGE` 状态边与收口对账幂等导出（`R4`）；独立 `max_blind_heal_rounds` 字段（`R6`）；复用单一真值源 `accept_rules.ts` 扩充 `STD_DESIGN_WRITE_RULES`（`R7`）；明列 `D290`+`D320`～`D323` 已合入与 `D324` 前置于 `Orch-Std-3`（`R8`）；补齐影子矩阵功能 `Pass@1`、仅 `errorCount > 0` 触发自愈、`--ai-json` 双段诊断合并、同端点单卡串行、外发域名白名单、拆细 `Orch-Std-2a/2b`、对齐 `library/std` `[modules]` 预登记及全量预估数字标“待实测”，并在文末追加处置对照表（§附 六）。
 2. **第一阶段 `std` 计划与总训练计划同步至 `v3`**：
-   - [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md)：刷新 §3 清障表状态（`D290`+`D320`～`D323` 已验收合入，新增 `D324` 已派单）与 §6.1 Worktree 原位脱敏 + `report_issue` 时序图；
+   - [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../../plan/archive/2026-11-28_phase1_std_construction_plan.md)：刷新 §3 清障表状态（`D290`+`D320`～`D323` 已验收合入，新增 `D324` 已派单）与 §6.1 Worktree 原位脱敏 + `report_issue` 时序图；
    - [`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../../plan/2026-11-28_ai_model_training_master_plan.md)：同步 §3.1、§5 与 §6 顶层已确认决策记录及 L2 待实测标注。
 
 ## 提交

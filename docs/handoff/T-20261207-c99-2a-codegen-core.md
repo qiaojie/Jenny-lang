@@ -4,7 +4,7 @@
 - **分支和起点：** `develop`（`C99-1a`/`C99-1b` 纯 C 运行时、`C99-0` ABI/布局/清理/单态化底座与 `G-38`/`G-47`/`G-53`/`G-54` 均已验收合入并推送，基准提交见本单提交）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261207-c99-2a-codegen-core`）
 - **必读：**
-  - [`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3（`C99-Q1`～`Q4` 已拍板）、§4.5（`C99-2a` 详细规格）、§5.1–§5.3（防坑清单、四层诊断与 32 位边界）
+  - [`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3（`C99-Q1`～`Q4` 已拍板）、§4.5（`C99-2a` 详细规格）、§5.1–§5.3（防坑清单、四层诊断与 32 位边界）
   - [`docs/tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md`](../tests/2026-12-07_c99_0_abi_lower_acceptance_rework.md) §3.1（`D398` 回归锁待办与 `C99-0` 成果口径）
   - `C99-0` 现行真值接口：[`compiler/src/backend/lower/`](../../compiler/src/backend/lower/)（`layout.ts`、`abi.ts`、`cleanup.ts`、`mono.ts`、`index.ts`）与 [`compiler/tools/lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts) 规则 R7（`src/backend/c99/**` 零白名单导入约束）
   - `C99-1` 已验收纯 C 头文件：[`runtime/c99/jn_rt.h`](../../runtime/c99/jn_rt.h)、[`rt_config.h`](../../runtime/c99/rt_config.h)、[`rt_core.h`](../../runtime/c99/rt_core.h)

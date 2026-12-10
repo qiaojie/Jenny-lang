@@ -2,7 +2,7 @@
 // runner_chat —— std_factory 纯对话多轮执行器、端点串行队列与 CLI 空目录适配器
 //
 // 依据：
-//   - docs/plan/2026-11-28_orchestrator_std_extension_plan.md（v3）§1.2、§2.1、§2.3.2、§4.2、§5（FC-4、FC-6）
+//   - docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md（v3）§1.2、§2.1、§2.3.2、§4.2、§5（FC-4、FC-6）
 //   - docs/handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md §2.1
 //
 // 设计原则：

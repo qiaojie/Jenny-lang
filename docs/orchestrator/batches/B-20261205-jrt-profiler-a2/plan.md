@@ -50,7 +50,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批做什么**：按定稿 `v3` 方案 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §3.1–§3.3 与 §6.1，落地轨 B 的第 2 片 **`JrtProfiler` 切片 `A2`**（直接解锁切片 `B` `tools/std_test.ts` 与后续 `Orch-Std-4` Pilot）：
+- **这批做什么**：按定稿 `v3` 方案 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §3.1–§3.3 与 §6.1，落地轨 B 的第 2 片 **`JrtProfiler` 切片 `A2`**（直接解锁切片 `B` `tools/std_test.ts` 与后续 `Orch-Std-4` Pilot）：
   1. 在 `compiler/src/backend/js/gen.ts` 新增 `emitProfileHooks?: boolean`（默认 `false` 逐字节 `0 diff`），开启时发射函数/闭包进出帧、循环标签块后显式 `profLoopExit` 及被消除 Arena 检查动态命中计数 `profArenaElided`；
   2. 在 `compiler/runtime/{profiler,jrt}.ts` 实现栈帧/`scopeDepth` 自动退栈、激活 `targetInclusive`（含 `targetDepth > 0` 期间的访存拓扑与 `createdByTarget` 内部空间效率剥离，彻底排除外层 `test` 体构造噪声）以及稳定排序 `topFunctions`/`topLoops` 热点榜；
   3. 打通 `run.ts` 与 `jenny run --profile` 接线，并在 `compiler/tests/runtime/profiler_tests.ts`（`E45`）锁死关态逐字节一致、开/关语义零差异、`break`/带标签 `break`/`return`/`?`/异常栈平衡与 `targetInclusive` 隔离性。

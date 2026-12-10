@@ -27,7 +27,7 @@
 - [next/01](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)：§1.1（关联类型声明 `type Name: Bound`、`impl` 绑定须满足声明约束、点号投影与归一）、§4.1“抽象形参判定层级”第 1、2、4 条；
 - [core/02](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §1“泛型形参”（K1）；[surface/02](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §7 第 5 条（多级投影逐段按上一段的约束查成员）；
 - 台账 [`D254`、`D255`、`D256`](../ledger/compiler.md)；[D247/D248 交接单](./T-20261125-d247-d248-trait-flow-origin.md)与[任务日志](../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) §2、§4、§6.2、§12；[返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)；
-- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
+- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
 
 ## 用户已定
 

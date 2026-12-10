@@ -1,14 +1,14 @@
 # 标准库（`library/std/`）前置地基清障、工作流重构与第一批正式版建设执行计划
 
-- **状态**：✅ **已定稿执行中（2026-12-10：`Std-Found-1` `d0fbcd81`、`Std-Found-4` `28ecf88b`、`Std-Found-2a` `9fc55e8e`、`Std-Found-2b` `094d748b` 均已合入；批 C′ `B-20261210-std-found-3-5`（`Std-Found-3` + `Std-Found-5`）已起草待开跑）**
-- **制定日期**：2026-12-08
+- **状态**：🚧 **执行中——第一阶段（`Std-Found-1`～`5`）6/6 已全部验收合入，正式进入第二阶段（组 A `.jni` 人工交互共创冻结）**（2026-12-11 刷新：`Std-Found-1` `d0fbcd81`、`Std-Found-4` `28ecf88b`、`Std-Found-2a` `9fc55e8e`、`Std-Found-2b` `094d748b`、`Std-Found-3` `4918bbb4`、`Std-Found-5` `999f8cdf` 均已通过独立验收合入本地 `develop`）
+- **制定 / 刷新日期**：2026-12-08 制定；2026-12-11 第一阶段收官刷新
 - **起草 Agent**：`agy-design`
 - **问题诊断依据**：[`docs/tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md`](../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)（`Orch-Std-4` 试水批问题复盘、编译器缺陷三端对拍与正式版差距评估报告）
 - **修订与承接关系**：
-  - 正式接管并修正 [`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)（`v4`）§4 的波次切分与执行模式；
-  - 对 [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)（`v3`）追加 **`frozen_jni`（禁用自动 `DESIGNING`、仅盲写 `.jn`）** 正式生产模式；
-  - 对 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v3`）确立“按底座就绪度分批人工精雕冻结 `.jni`、淘汰 `std.math` 单态后缀与过渡 `*_to_vec` 妥协接口”的演进口径；
-  - 与主线 [`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md) / [`2026-12-08_c99_3_remediation_plan.md`](./2026-12-08_c99_3_remediation_plan.md)（`v0.2` 已满足出口条件 `33eed879`）、[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](./2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)（`v2` 定案：按 `REF-Q2 = B` 将 `D414`/`T21` 并入本计划 `Std-Found-2a`，与 `Ref-0`/`1a`/`1b`/`1d` 串行、与 `Ref-2` 并行）及 `v0.3` 入口 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) 严格错峰协同。
+  - 正式接管并取代已归档的 [`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md)（`v4`）§4 波次切分与执行模式；
+  - 对已归档的 [`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3`）追加的 **`frozen_jni`（禁用自动 `DESIGNING`、仅盲写 `.jn`）** 模式已于 `Std-Found-4` 验收落地并同步至 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)；
+  - 模块接口清单已同步升级至 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v4`）；
+  - 前置主线 [`M0.2.3`](./archive/2026-12-07_m0_2_3_c99_backend_plan.md) / [`C99-3 清障`](./archive/2026-12-08_c99_3_remediation_plan.md)（`v0.2.0` 已发布）与 [`Ref-0`～`Ref-4b` 排雷](./archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) 均已全线验收归档；本计划第二阶段第一批正式版（组 A～D）与 `v0.3` 入口 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) 零文件冲突并行推进。
 
 ---
 
@@ -243,13 +243,19 @@ flowchart LR
 
 ---
 
-## 7. 近期立即执行排期（Next Actions）
+## 7. 进度对账与下一阶段立即执行排期（2026-12-11 更新）
 
-按与主线 `C99-P1b` → `C99-3` 零冲突的先后顺序，立即启动前两张并行地基单，紧接排入编译器清障单：
+### 7.1 第一阶段前置地基（6/6 全部验收合入 ✅）
 
-1. **第 1 单（已实施 · 自检通过，待独立验收）：`Std-Found-1`（`T-20261209-std-found-1`）**——已落盘《[`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)》（锁定 `Stub`/`Prototype`/`Frozen-Blueprint`/`Production` 四级成熟度、`R-Std-1`～`R-Std-7` 七条正式版准出红线含全英文零 CJK 纪律与 `frozen_jni` 工作流红线）、已用纯英文刷新 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四级成熟度矩阵、已在前端与 `jrt` 生成层将 `__jn_mem_*` 内部原语收紧为仅 `STD_PKG_ID === "std"` 可见并补齐 `E0347-N46`～`N49`/`P15` 正反例锁死；
-2. **第 2 单（立即可派 · 纯 `tools/orchestrator`）：`Std-Found-4`**——落地编排器 `blueprint_mode: "frozen"`（跳过 `DESIGNING`、强锁 `.jni` 零改动、验收禁退 `DESIGNING`）与 `.jn` 尾随 LF 归一化；（同窗两份前置提案已起草就绪待评审拍板：**[`P-42`（`Std-Found-2b` 硬件算术内建微型提案）](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md)** 与 **[`P-06 v2`（字符串与流式格式化修订提案）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)**）
-3. **第 3 单（接 `C99-P1b` 合入后切入）：`Std-Found-2a`**——一次性根治 `D415`、`D416`、`D417`、`D418`、`D421`（三端）及本次预演探出的类型集泛型 3 项缺口（`N1`/`N2`/`N3`）；
-4. **第 4 单（接 `C99-3` 与微型提案拍板后）：`Std-Found-2b`**——将 `emit_builtin.ts` 现有位/受检原语升级为真硬件 `__builtin_*` 指令，并同批落地 `scalars.jni` 4 组不可替代硬件算术原语（`mul_add` / `round_ties_even` / `widening_mul`+`carrying_add`+`borrowing_sub` / `reverse_bits` / `overflowing_*`）；
-5. **第 5 单（接 `Std-Found-2a/2b` 合入后）：`Std-Found-3` + `Std-Found-5`**——升级 `std_test.ts` 双后端（`jrt` + `C99` 64/32 位）+ `C5` `max_allocs`/复杂度硬门禁，同步刷新 `jenny-coding` Skill；
-6. **第 6 步（地基合龙）：人工交互共创冻结组 A（`std.mem` + `std.cmp` + 泛型 `std.math`）`.jni` 蓝图**，跑通首套 `Production` 正式版样板间。
+1. **`Std-Found-1`（✅ 已验收合入 `d0fbcd81`）**：[`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）、纯英文 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四级标签、`__jn_mem_*` 仅 `STD_PKG_ID === "std"` 可见；
+2. **`Std-Found-4`（✅ 已验收合入 `28ecf88b`）**：编排器 `blueprint_mode: "frozen"`（`frozen_jni` 仅盲写 `.jn`、锁死 `.jni` 零改动）与 `.jn` 尾随 LF 归一化；
+3. **`Std-Found-2a`（✅ 已验收合入 `9fc55e8e`）**：根治 `D414`～`D418`、`D421`、`D440`～`D442` 并退役编译器最后一项 `T21`；
+4. **`Std-Found-2b`（✅ 已验收合入 `094d748b`）**：[`P-42 v1.1`](../design/specs/proposal/scalar_hardware_arithmetic_intrinsics_proposal.md) 4 组 76 处硬件算术原语 + C99 `__builtin_*` 统一收口至 `runtime/c99/rt_core.h` §7；
+5. **`Std-Found-3`（✅ 已验收合入 `4918bbb4`）**：`tools/std_test/` 落地 `C6`（C99 64/32 位 + ASan/UBSan + `--rt-audit=alloc`）、`C5`（文档顶可声明 `max_allocs`/`max_step_ratio` 硬预算）与 `R-Std-7` 零 CJK 门禁（附注：远程 `aarch64` 缺 32 位工具链，模块升格 `Production` 时须在支持真 32 位的宿主如本机 Windows Clang 上验真 `--c99-bits32 on`；工具侧登记 `T23`/`T24` 待后续退役）；
+6. **`Std-Found-5`（✅ 已验收合入 `999f8cdf`）**：刷新 [`.agents/skills/jenny-coding/`](../../.agents/skills/jenny-coding/SKILL.md) 全部三份文件，同步 `P-42`、类型集泛型、`R-Std-1`～`7` 与 `std_test` 新门禁。
+
+### 7.2 下一阶段立即执行（当前焦点）
+
+1. **启动第二阶段组 A（样板间）**：在人工交互会话中整体共创并冻结 **`std.mem` + `std.cmp` + 泛型 `std.math`（`int`/`float`/`mod`）** 全英文 `.jni` 蓝图（先入库冻结并核验 `Tapestry.toml` `vis = "pkg"` 与 `CHECKLIST.md` `Frozen-Blueprint`）；
+2. **首张 `frozen_jni` 生产批次**：将组 A 冻结蓝图交由编排器 `frozen_jni` 盲写 `.jn`、跑通双后端（含本机 Windows `--c99-bits32 on` 真 32 位验真）与 `C5` `max_allocs = 0` 硬门禁，升格首批 **`Production`** 模块并导出首份正式版洁净语料；
+3. **滚动推进组 B → 组 C → 组 D**（`std.slice` → `std.hash`/`std.rand`/`std.time/duration` → `std.codec`），同时推动 [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) 评审拍板以衔接 `M0.3.1` 后的第二批正式版。

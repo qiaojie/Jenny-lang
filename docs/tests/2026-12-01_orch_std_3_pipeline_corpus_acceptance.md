@@ -5,7 +5,7 @@
 - **关联文档：**
   - 交接单：[`T-20261201-orch-std-3-pipeline-corpus.md`](../handoff/T-20261201-orch-std-3-pipeline-corpus.md)
   - 任务日志：[`T-20261201-orch-std-3-pipeline-corpus.md`](../log/tasks/T-20261201-orch-std-3-pipeline-corpus.md)
-  - 上位规划与设计真值源：[`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)、[`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)
+  - 上位规划与设计真值源：[`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)、[`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)
 - **验收结论：** **退回返工**（局部根因修复 `R1`～`R3`，无需结构重设计，不阻塞并行编译器任务）
 
 ---

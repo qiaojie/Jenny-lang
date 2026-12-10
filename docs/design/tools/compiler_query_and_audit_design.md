@@ -1,7 +1,7 @@
 # Jenny 编译器内建语义查询、安全/性能审计与模块级增量缓存架构设计
 
 > **状态**：📋 **待评审论证（`v1.1` 修订稿，2026-12-01 初稿，2026-12-07 补充 §6 Agent 多轮等价棘轮性能收敛闭环）**——按 `AGENTS.md` §3 铁律第 3 条，定案前不修改现行语言规范与编译器行为，本文作为评审、架构论证与后续拆单依据。
-> **关联提案与规划**：[`P-36`（标准库四层架构、Rust/C++ 映射总则与符号查询提案）](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md)、[`todo.md`](../../plan/todo.md) §4
+> **关联提案与规划**：[`P-36`（标准库四层架构、Rust/C++ 映射总则与符号查询提案）](../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §5、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md)、[`todo.md`](../../plan/todo.md) §4
 > **同级工具链设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)、[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)
 > **前置调研依据**：[`baml_agent_toolchain_and_compiler_engineering.md`](../../research/baml_agent_toolchain_and_compiler_engineering.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../research/static_dynamic_program_analysis_and_convergence_survey.md)、[`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md)
 > **闭环的历史挂账与台账**：规范盘点 [`AX-L-7`](../specs/tests/32_axiom_round1_consolidation.md)（隐式守卫与 `@safe` 审计报告格式未定义）、[`core/00`](../specs/reference/06_memory_model_and_axioms.md) §2.3（用户担保区审计报告）、[`core/03`](../specs/reference/09_views_and_origin.md) §3.6（未验证外部目标契约假设审计）、编译器台账 [`D130`](../../ledger/compiler.md#d130)（`.jnsum` 增量构建摘要差分 `W0202` 缺少 CLI 入口）。
@@ -127,7 +127,7 @@ flowchart LR
 3. **结构体物理内存布局与 Padding 空洞审计**：
    - 输出类型的 32/64 位 `sizeof`、`alignof`、各字段偏移量、对齐填充空洞字节数（Padding Bytes）及不改变语义的最优字段重排建议，优化 C99 后端缓存行利用率。
 4. **静动态联合热点排序与五存储域阶梯降级顾问（联动 `JrtProfiler`）**：
-   - 将上述静态未消检位点、分配点与 [`JrtProfiler`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 采集的真实执行计步、守卫命中频次、扩容搬移次数、对象实际存活期做关联，按 `实际损耗权重` 倒序仅输出 **Top N 真瓶颈**（过滤冷路径噪音）；
+   - 将上述静态未消检位点、分配点与 [`JrtProfiler`](../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 采集的真实执行计步、守卫命中频次、扩容搬移次数、对象实际存活期做关联，按 `实际损耗权重` 倒序仅输出 **Top N 真瓶颈**（过滤冷路径噪音）；
    - 自动给出 **参数三态收紧建议**（零写入 `mut T` → 只读 `T`；只读遍历未移交 `own String`/`own Vec<T>` → `str`/`[]T`）与 **存储域阶梯降级建议**（无环单主 `gc T` → `heap T`；同生共死且满足 `ArenaStorable` 的对象群 → `BumpArena`；有界短命缓冲 → `new stack`）。
 
 ---

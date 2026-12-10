@@ -127,7 +127,7 @@
 
 ### 5.2 `Orch-Std-4` Pilot 两单联合实证小结（对应 `Q1`～`Q4` 已拍板口径 + Wave 1A 准出评估）
 
-> 口径说明：交接单引用的“[`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §4.1 Pilot 五问 `Q1`～`Q5`”在现行 `v4` 计划中并无独立 §4.1 节；已拍板的 Pilot 四大观测口径定义于 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §6（`Q1`～`Q4`），下表按 `Q1`～`Q4` 实证并增补第 5 项 **Wave 1A 量产准出综合研判**（记作“准出判断”）：
+> 口径说明：交接单引用的“[`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §4.1 Pilot 五问 `Q1`～`Q5`”在现行 `v4` 计划中并无独立 §4.1 节；已拍板的 Pilot 四大观测口径定义于 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §6（`Q1`～`Q4`），下表按 `Q1`～`Q4` 实证并增补第 5 项 **Wave 1A 量产准出综合研判**（记作“准出判断”）：
 
 1. **`Q1`（仓外打包直喂 + `REPORT_ISSUE` 诚实缺口直报机制）**：**高度有效 ✅**。两单共精准拦截出 3 类高价值文档/知识缺口且无一例幻觉硬凑——`std.cmp` 中 `primary-claude-haiku-low` 揪出 `SKILL.md` §3.4 过时的 `jrt` 限制提示（[`AF2`](../ledger/ai_friction.md#af2)），`claude-haiku-card` 在两单中分别精准指出 31 行语法卡缺失 `Ordering`/协议 Trait（[`AF3`](../ledger/ai_friction.md#af3)）和缺失标量关联常量/`checked_*`/`unsigned_abs` 精确签名（[`AF4`](../ledger/ai_friction.md#af4)）。两单在 `full_skill` 下解除文档/编译器干扰后均实现零轮自愈一次通过。
 2. **`Q2`（轻量 `std_test` 门禁替代全量 `regress`）**：**收益显著且守门扎实 ✅**。`std.cmp` 与 `std.math.int` 的预检全链路耗时均为 **6s**（`std_test_cmd` 约 `0.6s–1.3s`），远低于全量 `regress` 的 ~4 分钟；同时成功在真实业务蓝图上逼出了 `jrt` 标量 `BITS` 类型与蓝图单行断言 `=> null` 两项基线编译器缺陷（已在 `c6348346` 根治），验证了“边造标准库边压测编译器”的一石三鸟策略。
@@ -152,5 +152,5 @@
 
 ## 7. 流程摩擦
 
-1. **交接单引用的“Pilot 五问（`Q1`～`Q5`）”与现行计划文档章节漂移**：[`docs/handoff/T-20261208-std-pilot-math-int.md`](../handoff/T-20261208-std-pilot-math-int.md)（及 `plan.md` 附 1）要求对照 `docs/plan/2026-11-28_phase1_std_construction_plan.md` §4.1 的“Pilot 五问（`Q1`～`Q5`）”作实证小结，但现行 `v4` 计划并无 §4.1 亦无 `Q5` 定义，已拍板的 Pilot 四问 `Q1`～`Q4` 实位于 `docs/plan/2026-11-28_orchestrator_std_extension_plan.md` §6；本报告已按 `Q1`～`Q4` 逐条对照并补齐第 5 项 Wave 1A 准出综合研判。
+1. **交接单引用的“Pilot 五问（`Q1`～`Q5`）”与现行计划文档章节漂移**：[`docs/handoff/T-20261208-std-pilot-math-int.md`](../handoff/T-20261208-std-pilot-math-int.md)（及 `plan.md` 附 1）要求对照 `docs/plan/archive/2026-11-28_phase1_std_construction_plan.md` §4.1 的“Pilot 五问（`Q1`～`Q5`）”作实证小结，但现行 `v4` 计划并无 §4.1 亦无 `Q5` 定义，已拍板的 Pilot 四问 `Q1`～`Q4` 实位于 `docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md` §6；本报告已按 `Q1`～`Q4` 逐条对照并补齐第 5 项 Wave 1A 准出综合研判。
 2. **`std_telemetry.ts` 与任务日志在 `BLOCKED_HUMAN` 续跑后的指标口径混算与自相矛盾**：本单在 Q1=A 合入基线编译器修复（`c6348346`）后续跑编码环后，`std_telemetry.ts` 直接将首轮受编译器缺陷污染的 `attempts.jsonl` 与续跑轮合并统计，导致 `agy-flash-full`（续跑首稿一次通过）仍显示 `Func@1=❌`、`primary-claude-haiku-low` 遥测显示 `Heal=1c/1b` 而同文任务日志 `docs/log/tasks/T-20261208-std-pilot-math-int.md` L57 却写“编译自愈轮次：0；揭盲自愈轮次：0”；建议后续为 `attempts.jsonl` 区分 `epoch` / 仅对当前有效轮次计算 `Pass@1` 或在汇总中显式区分首轮与续跑轮，验收报告已按两轮时间线拆分还原真实归因。

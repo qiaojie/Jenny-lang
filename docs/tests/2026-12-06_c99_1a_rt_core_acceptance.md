@@ -116,7 +116,7 @@ H21-W 四格失败即 F1；64 位默认生产构建去掉 `-Werror` 后 `nm -g` 
 ## 需留意事项（告知）
 
 1. **Windows `i686-pc-windows-msvc` 32 位档未实测**：本单只在 Linux 用 clang/gcc `-m32` 实测 32 位；Windows 的 `VirtualAlloc` / `_aligned_malloc` / `_aligned_realloc` / `SRWLOCK` 分支在本机无法编译运行，待用户 Windows 主机复验（实施方已如实登记）。
-2. **计划文档 §5.3 L265 32 位尺寸笔误**：`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md` 写 32 位 `ArenaRef = 16B` / `ArenaSliceRef = 24B`，与 `R02 §1.5` / `R11 §1.2`（`12B` / `16B`）不符；代码按规范，计划文档留待计划维护方订正。
+2. **计划文档 §5.3 L265 32 位尺寸笔误**：`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md` 写 32 位 `ArenaRef = 16B` / `ArenaSliceRef = 24B`，与 `R02 §1.5` / `R11 §1.2`（`12B` / `16B`）不符；代码按规范，计划文档留待计划维护方订正。
 3. **零尺寸 Arena 对象的借用口径（交 `C99-2`）**：C 运行时对零尺寸对象给同一哨兵地址、空借用区间、永不冲突；`jrt` 按槽位身份判冲突。内存安全无影响，但 `@safe` 直访轨下 `jrt` 与 C 后端的故障报告可能分叉，差分测试会暴露。建议 `C99-2` 降级时定口径（例如零尺寸对象在 Arena 中也占 1 字节独立地址，或降级层为零尺寸类型合成槽位区间），本单不改。
 4. **`RT-Vol.2 §2.1`“活跃 14 项”口径**：`FaultCode` 全集 17 项，去掉 v0.4 门控与仅 `jrt` 发射后余 15 项（14 项软件主动发射 + 1 项 OS 级 `STACK_OVERFLOW`），正文未改，口径差留后续规范整理。
 5. **E48 覆盖面提醒**：除 F1–F3 外，`E48` 的生产态检查只覆盖 `rt_core.c`；`rt_stack/arena/handle` 的 `_for_test` 隔离目前由验收线 H21-W（32 位档 + 64 位去 `-Werror`）实测为 0，返工第 3 项落地后才进常驻门禁。

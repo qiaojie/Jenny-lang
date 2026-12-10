@@ -41,7 +41,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：依据已定案清障计划 [`docs/plan/2026-12-08_c99_3_remediation_plan.md`](../../../plan/2026-12-08_c99_3_remediation_plan.md)，本批次为 `C99-3` 准出前置清障 **第 1 单（`C99-P0`）**，一次性 100% 清零全量差分与两轮独立评审暴露的全部 **10 个 P0 级高危运行期内存安全与静默错码根因**（含 2 处 Double-Free、2 处未入语料留出 Double-Free、1 处 Use-After-Free、1 处函数值 ABI 失配 `SIGSEGV`、1 处 32 位 `rt_stack` 泄漏及 5 项静默错码）。
+- **背景与目标**：依据已定案清障计划 [`docs/plan/archive/2026-12-08_c99_3_remediation_plan.md`](../../../plan/archive/2026-12-08_c99_3_remediation_plan.md)，本批次为 `C99-3` 准出前置清障 **第 1 单（`C99-P0`）**，一次性 100% 清零全量差分与两轮独立评审暴露的全部 **10 个 P0 级高危运行期内存安全与静默错码根因**（含 2 处 Double-Free、2 处未入语料留出 Double-Free、1 处 Use-After-Free、1 处函数值 ABI 失配 `SIGSEGV`、1 处 32 位 `rt_stack` 泄漏及 5 项静默错码）。
 - **本单核心交付（全程 `compiler/src/verify/` 0 修改，不改 `lowerFnSignature` `P-01` 约定）**：
   1. **`P0-1` + 公共实参管线**：统一直接/方法/`dyn`/间接闭包调用的实参管线，修 `own *p` 实参拆箱 Double-Free（`E0216-P6`），同步补齐间接闭包 `rcheck` 与 GC `KA`/`KB` 守卫；
   2. **`P0-2` + `P0-3`**：`emitPropagateExpr` 对左值改原地位置投影（保 `return o?` 零二次释放，同时覆盖 `E0211-P27` 与可空/结构体字段探针 `q7`/`q8`）；控制流壳递归透传 `discardResult` 进 `emitBlock` 根治 `E0211-P23` UAF；

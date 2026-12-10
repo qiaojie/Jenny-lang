@@ -1472,7 +1472,7 @@
 - **修法 / 关闭条件**：请用户裁定二选一：① 放行含栈 `dyn` 视图字段的聚合 `sizeof`/`alignof`（仅禁止顶层裸 `dyn Trait`），将 `sema/type_id.ts` 聚合内 `TypeDyn` 布局与 `verify` 统一；② 在 `R03 §2.2` 明文补记含栈 `dyn` 视图字段的聚合同样禁止 `sizeof`/`alignof`，同时保持编译期查询与后端物理布局清晰分界。拍板落地后同步退役临时措施 `T20` 并关闭本条
 - **状态轨迹**：
   - 待裁定（⚪ 议题，2026-12-08 `agy-code` 随 `T-20261208-c99-p1a-lower` 第 0 步登记；`C99-P1a` 不改 `verify/`，暂以 `T20` 隔离后端聚合布局）
-  - → **已拍板**（2026-12-09 用户拍板 `REF-Q1 = A`，见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §5：向现行 `R03 §2.2` 看齐，允许聚合字段/枚举载荷内栈 `dyn` 按 `2P` 胖指针布局求 `sizeof`/`alignof`，仅禁顶层裸 `dyn Trait`；排入 `Ref-1b` 落地并退役 `T20`）
+  - → **已拍板**（2026-12-09 用户拍板 `REF-Q1 = A`，见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §5：向现行 `R03 §2.2` 看齐，允许聚合字段/枚举载荷内栈 `dyn` 按 `2P` 胖指针布局求 `sizeof`/`alignof`，仅禁顶层裸 `dyn Trait`；排入 `Ref-1b` 落地并退役 `T20`）
   - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261209-ref-1b-d413-t20-agg-dyn-layout` 按 `REF-Q1 = A` 移除 `TypeQueryContext.allowStackDynInAggregate` 与全部 5 处 `TEMP(T20)`，统一 `sema/type_id.ts#evalLayout` 与 `backend/lower/layout.ts#lowerInternal` 仅对顶层裸 `dyn`/`mut dyn` 拒绝、聚合内栈 `dyn` 统一按 `2P` 胖指针计算并同步覆盖 `TypeResult` ok 载荷与 `layout.ts` `TypeSlice` 元素；新增 `E0340-P6`、`E0340-N10`～`N13` 与 `p1a_lower_tests` 64/32 位三端对拍锁）
   - → **已验收（根本，报告 2026-12-09_ref_1b_d413_t20_agg_dyn_layout_acceptance_rework.md）**
 
@@ -1488,7 +1488,7 @@
 - **修法 / 关闭条件**：另排专单（允许修改 `verify/` 与 `backend/js/`），将 `verify/decl_check/decl_index.ts:160` 与 `backend/js/gen.ts` 接入中立层 `sema/type_subst.ts` 的具体关联投影归约器，使 `sizeof`/`alignof`/`typeid<Holder.Item>()` 在 `verify`、`jrt`、`C99` 三处按 `u8` 统一求值并放行；同步退役临时措施 `T21` 后关闭本条
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-08 `agy-code` 按决策单 Q1 选项 A 登记；以临时措施 `T21` 失败关闭阻断 `jrt` 静默算错）
-  - → **已排单**（2026-12-09 用户拍板 `REF-Q2 = B`，见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §5：并入 `Std-Found-2a` 与 `D421` 同单接入中立层 `sema/type_subst.ts` 关联投影归约器并退役 `T21`）
+  - → **已排单**（2026-12-09 用户拍板 `REF-Q2 = B`，见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §5：并入 `Std-Found-2a` 与 `D421` 同单接入中立层 `sema/type_subst.ts` 关联投影归约器并退役 `T21`）
   - → **已修，待独立验收**（2026-12-10 `agy-code` 于 `T-20261210-std-found-2a-generics-invariant`〔提交 `2961248a` / `a38d3ed0`〕根治：`verify/decl_check/decl_index.ts` 与 `backend/js/gen.ts` 统一接入中立层 `reduceTypeWithAssoc(..., { strict: false })`，`check.ts` 对 `typeid` 归约结果二次校验视图/未归约投影失败关闭，`sema/type_id.ts` 移除 `// TEMP(T21)` 标注，新增 `E0340-P7` / `E0340-N14..N16` 与 `p1a_lower_tests` / `std_found_2a_tests` 三端对拍全绿）
   - → **已验收（根本，报告 2026-12-10_std_found_2a_generics_invariant_acceptance_rework.md）**（2026-12-10 `claude-acceptance` 复核：返工提交 `9d3027ca` 去掉实例方法蓝图查表的裸名回退，留出探针 H01～H16 全部符合预期，撤回变异 7 刀全部变红）
 
@@ -1604,7 +1604,7 @@
 
 > **前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型（如 `i64`）作 `T ! E` 错误通道或 `raise` 操作数**
 
-- **来源**：2026-12-08 用户拍板 `REM-Q2 ①`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
+- **来源**：2026-12-08 用户拍板 `REM-Q2 ①`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/archive/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
 - **归属**：`compiler/src/verify/decl_check/`（函数返回 `ReturnSpec.error`、`TypeResult.error` 与 `RaiseStmt` 类型检查）
 - **运行违例**：否（前端静态检查漏报；下游 C99 后端无法将非 `error` 标量编码为 `jn_error_t`）
 - **现象**：原 `compiler/tests/spec_corpus/E0313/E0313-P5.jn` 写有 `fn mk_pair(fail: bool) -> (i64, bool) ! i64 { if fail { raise 1 } ... }`，违背 `R04 §1.1`（错误通道仅允许具名 `error` / 错误联合 / `AnyError`），但 `jenny check` 零诊断放行。`E0313-P5.jn` 已按 `REM-Q2 ①` 勘误为合法具名 `error E { Fail }`
@@ -1617,7 +1617,7 @@
 
 > **`compiler/tools/spec_corpus.ts` 对多 `.jn` 目录语料仅校验入口 `case.jn`，漏检依赖 `.jn` 实现体**
 
-- **来源**：2026-12-08 用户拍板 `REM-Q2 ②`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
+- **来源**：2026-12-08 用户拍板 `REM-Q2 ②`（[`2026-12-08_c99_3_remediation_plan.md`](../plan/archive/2026-12-08_c99_3_remediation_plan.md) §2），`agy-code` 随 `T-20261208-c99-p1b-codegen` 领号登记
 - **归属**：`compiler/tools/spec_corpus.ts`
 - **运行违例**：否（测试工具覆盖缺口）
 - **现象**：多文件目录语料（含 `case.jn` 及依赖模块 `ext.jn` 等）在 `spec_corpus.ts` 中只调用入口 `case.jn` 检查，未检查包内依赖 `.jn` 实现体，导致原 `E0339-P60/ext.jn:20` 的真实 `E0211` 长期逃过 `E16` 语料门禁。`E0339-P60/ext.{jn,jni}` 已按 `REM-Q2 ②` 勘误（加 `TrivialCopy` 约束）且单检 `ext.jn` 0 错误

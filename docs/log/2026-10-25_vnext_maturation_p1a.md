@@ -1,6 +1,6 @@
 # 开发日志：vNext 成熟化 · 阶段 1——1B 核查、1A Send / Sync 补全、错误载荷限定平凡值（2026-10-25）
 
-> 计划：[`../plan/vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) 阶段 1；提案：[Send / Sync 补全](../plan/archive/send_sync_completion_proposal.md)、[错误载荷限定平凡值](../plan/archive/error_payload_plain_value_proposal.md)；核查：[05 号](../design/specs/tests/05_structural_induction_coverage.md)；台账：[`defect_ledger.md`](../design/specs/tests/defect_ledger.md)。
+> 计划：[`../plan/vnext_domain_maturation_plan.md`](../plan/archive/vnext_domain_maturation_plan.md) 阶段 1；提案：[Send / Sync 补全](../plan/archive/send_sync_completion_proposal.md)、[错误载荷限定平凡值](../plan/archive/error_payload_plain_value_proposal.md)；核查：[05 号](../design/specs/tests/05_structural_induction_coverage.md)；台账：[`defect_ledger.md`](../design/specs/tests/defect_ledger.md)。
 
 ## 1. 过程
 

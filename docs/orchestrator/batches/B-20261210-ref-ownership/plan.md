@@ -40,7 +40,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：`Ref-0`～`Ref-4a`（批 A）已全部验收合入 `develop`。本批次（**批 B′**）对应定案重构计划（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6）的 **`Ref-2`**，抢在 `M0.3.1` 的 `FFI-2`（`FfiLoan` / `ffiLoanRet`）与 `P39-2`（`yield own`）之前把 5.8K 行的单石所有权检查器按职责拆成无环 DAG，并清零 `borrow_cfg/build.ts` 的 7 个模块级全局变量。**本批次仅触碰 `verify/ownership*`、`verify/borrow_cfg/build.ts`、`state_reset.ts` 与 `patch_census.py`，与并行批 B（`B-20261210-std-found-2`）零源码文件冲突，可完全并行启动。**
+- **背景与目标**：`Ref-0`～`Ref-4a`（批 A）已全部验收合入 `develop`。本批次（**批 B′**）对应定案重构计划（[`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6）的 **`Ref-2`**，抢在 `M0.3.1` 的 `FFI-2`（`FfiLoan` / `ffiLoanRet`）与 `P39-2`（`yield own`）之前把 5.8K 行的单石所有权检查器按职责拆成无环 DAG，并清零 `borrow_cfg/build.ts` 的 7 个模块级全局变量。**本批次仅触碰 `verify/ownership*`、`verify/borrow_cfg/build.ts`、`state_reset.ts` 与 `patch_census.py`，与并行批 B（`B-20261210-std-found-2`）零源码文件冲突，可完全并行启动。**
 - **核心交付（纯结构重构，严格 0 行为变化）**：
   1. **第 0 步设计卡先过硬核对**：实测 `class Checker` 22 个可变字段的拆前/拆后读写矩阵（落实附录 A.3-5：严禁把 22 个字段原样塞进单一可变大对象凑 `K = 0`）、给出 `verify/ownership/` 6～7 个子模块的严格无环 DAG 拓扑，并明确 `origin.ts`（`FFI-2`）与 `move.ts`（`P39-2`）的预留扩展 Seam；
   2. **按职责拆层**：拆出 `context.ts` / `origin.ts` / `freeze.ts` / `move.ts` / `call.ts` / `flow.ts`，`ownership_checker.ts` 瘦身为稳定对外入口（所有上游调用方零破坏），TS AST 核验 `verify/ownership/` 0 值循环；

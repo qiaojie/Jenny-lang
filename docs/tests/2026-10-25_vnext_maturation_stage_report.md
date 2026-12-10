@@ -1,7 +1,7 @@
 # vNext 存储域成熟化阶段报告（阶段 0–3）
 
 > **日期**：2026-10-25
-> **范围**：[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 0–3 的全部工作。
+> **范围**：[vNext 存储域成熟化计划](../plan/archive/vnext_domain_maturation_plan.md) 阶段 0–3 的全部工作。
 > **提交区间**：`33eaba2`（成熟化计划）至 `6874973`（14 号收敛回顾），共 55 个提交；规范与编译器改动 81 个文件。
 > **撰写者**：实现者（Agent）。按 AGENTS.md §4 第 10 条，准出不以实现者自报为准——本报告供**独立评审**使用：§7 列出实现者最没把握的地方，§8 给出复验命令。
 > **2026-10-26 勘误（独立评审后）**：[独立评审](./2026-10-25_vnext_maturation_stage_report.independent_review.md)经主线复核，新发现 🔴 4 / 🟠 10 / 🟡 6（台账 §A.15，处置见[处置计划](../plan/archive/stage_report_review_followup.md)）。本报告中“完成”“0 🔴”的口径据此更正如下，原文保留并就地加注：阶段 0 基本完成；阶段 1、2b、3 **主体工作完成，独立验收未通过**；2a 部分完成；next/02 的 0 🔴（13 号）与 next/03 R1–R7 的 0 🔴（06 号）分别被 IR-B1、IR-B2 推翻；next/04、05、07 维持候选，不升现行。
@@ -161,7 +161,7 @@ $N tools/spec_audit.ts | grep '^## D'
 
 | 类别 | 文件 |
 | :--- | :--- |
-| 计划 | [成熟化计划](../plan/vnext_domain_maturation_plan.md)、[handle 裁定单](../plan/archive/handle_batch_decisions.md)、[arena / new stack 裁定单](../plan/archive/arena_stack_batch_decisions.md)、[并发裁定单](../plan/archive/concurrency_batch_decisions.md)、[子任务错误与 ErrorTrace 提案](../plan/archive/subtask_error_and_trace_proposal.md)、[gc 路线分析](../plan/archive/gc_structural_route_decision.md) |
+| 计划 | [成熟化计划](../plan/archive/vnext_domain_maturation_plan.md)、[handle 裁定单](../plan/archive/handle_batch_decisions.md)、[arena / new stack 裁定单](../plan/archive/arena_stack_batch_decisions.md)、[并发裁定单](../plan/archive/concurrency_batch_decisions.md)、[子任务错误与 ErrorTrace 提案](../plan/archive/subtask_error_and_trace_proposal.md)、[gc 路线分析](../plan/archive/gc_structural_route_decision.md) |
 | 推演 | [specs/tests/](../design/specs/tests/)（05–14 号为本期） |
 | 日志 | [docs/log/](../log/) 中 2026-10-25 的 handle、arena / new stack、并发、3C、3D 各篇 |
 | 规范 | [specs/README.md](../design/archive/v0.2-working-specs/specs/README.md)（成熟度汇总）；本期改动集中在 next/02、next/03、next/04、next/05、next/07、core/00、core/04 |

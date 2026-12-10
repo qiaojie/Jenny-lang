@@ -5,8 +5,8 @@
 - **工作位置：** 编排器独立 worktree（`orch/T-20261208-std-pilot-math-int`，属批次 `B-20261208-orch-std-4-pilot`）
 - **必读：**
   - 标准库模块拆分与接口规划清单（已定案 `v3`）：[`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../plan/2026-12-01_std_modules_and_interfaces_plan.md)（§1 全局统一接口准则、§3.3 `std.math` 子单元 1 `math/int.{jni,jn}` 精确规格）
-  - Phase 1 标准库建设执行计划（`v4`）：[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)（§2.2 统一四步验收准则、§4.1 Pilot 批次与准出五问 `Q1`～`Q5`）
-  - 标准库编排扩展计划（`v3`）：[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（§2 `std_factory` 阶段流转、§2.5 五向摩擦归因、§3 语料导出与指标表）
+  - Phase 1 标准库建设执行计划（`v4`）：[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)（§2.2 统一四步验收准则、§4.1 Pilot 批次与准出五问 `Q1`～`Q5`）
+  - 标准库编排扩展计划（`v3`）：[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（§2 `std_factory` 阶段流转、§2.5 五向摩擦归因、§3 语料导出与指标表）
   - 现行语言规范与内建标量真值：[`R02 §1` & `§6`](../design/specs/reference/02_type_system.md)（定宽整数、`isize` 透明平台别名、可空类型 `T?` 值位置隐式提升与禁写值位置 `some(x)`）、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（`checked_*` / `wrapping_*` / `unsigned_abs` / `leading_zeros` / `BITS` 内建方法与常量真值）、[`library/std/math/mod.jni`](../../library/std/math/mod.jni)（存量 `std.math` Stage 1 原语，本单严禁修改）
   - 工程与验收纪律：[`docs/rules/project_discipline.md`](../rules/project_discipline.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/ledger/ai_friction.md`](../ledger/ai_friction.md)
 - **结构设计卡：** 不适用（`step0_required: false`；本单走 `workflow: "std_factory"` 标准库专属流水线 `DESIGNING → IMPLEMENTING → PREFLIGHT → ACCEPTING`）。
@@ -65,7 +65,7 @@
 
 1. **蓝图与实现双向审查**：核查 `library/std/math/int.jni` 契约与测试完备性，核查 `library/std/math/int.jn` 在全部 `i64.MIN` / `u64.MAX` / `isize` 32-64 位可移植路径上无二补数溢出漏洞、无硬编码水过；
 2. **独立外部留出探针**：在 `docs/tests/` 下新建外部留出探针（`import std.math.int`，重点做跨象限欧几里得恒等式网格验证、Bezout/GCD-LCM 乘积关系、`midpoint` 单调夹逼性质与契约违例/故障边界测试），运行 `node tools/std_test.ts library/std/math/int --stage accepting --holdout <探针路径>` 实测全绿；
-3. **五向 AI 摩擦归因与 Pilot 准出观察**：填入 `friction_items[]`（必要时追加 [`docs/ledger/ai_friction.md`](../ledger/ai_friction.md)），并在验收报告中结合本批第 1 单与第 2 单的主控遥测，对 [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §4.1 的 **Pilot 五问（`Q1`～`Q5`）** 给出实证小结。
+3. **五向 AI 摩擦归因与 Pilot 准出观察**：填入 `friction_items[]`（必要时追加 [`docs/ledger/ai_friction.md`](../ledger/ai_friction.md)），并在验收报告中结合本批第 1 单与第 2 单的主控遥测，对 [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §4.1 的 **Pilot 五问（`Q1`～`Q5`）** 给出实证小结。
 
 ---
 

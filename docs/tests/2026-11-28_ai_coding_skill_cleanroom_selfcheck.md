@@ -4,7 +4,7 @@
 - **任务 ID**：`T-20261128-ai-coding-skill-v1`
 - **执行方**：`agy-code`（自检通过，待独立验收）
 - **基准提交**：`develop` @ `318dcbd3d`（工作树分支 `ai-skill-v1`）
-- **关联计划**：[`docs/plan/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/2026-11-28_ai_coding_skill_and_trial_plan.md)
+- **关联计划**：[`docs/plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md)
 - **交付产物**：
   - 核心 Skill 包：[`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md)、[`references/memory_domains.md`](../../.agents/skills/jenny-coding/references/memory_domains.md)、[`references/builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)
   - 单文件极简语法卡：[`benchmarks/eval/jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)

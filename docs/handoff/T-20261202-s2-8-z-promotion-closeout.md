@@ -26,7 +26,7 @@
    - 同批运行 `cd compiler && node src/jenny.ts diag-sync`，同步更新 `compiler/tests/diagnostics/run_tests.ts` 的状态断言表与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 `E2`/`E11` 基线计数。
 2. **三卷成熟度升格“现行”与里程碑收口**：
    - 将 [`next/07_stack_dynamic_alloc.md`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`next/05_handle_and_runtime_borrow.md`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)、[`next/04_arena.md`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) 卷首成熟度及 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) §2 对应行更新为 **`现行（v0.2 S2.8 升格）`**；
-   - 更新 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
+   - 更新 [`vnext_domain_maturation_plan.md`](../plan/archive/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/archive/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
 

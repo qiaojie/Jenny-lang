@@ -41,7 +41,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **这批做什么**：按已定稿方案 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§4 & §6.1），落地轨 B 最后一片 **切片 `B`**：
+- **这批做什么**：按已定稿方案 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§4 & §6.1），落地轨 B 最后一片 **切片 `B`**：
   1. 在 `compiler/src/check_file.ts` 新增只读静态摘要导出（`--gc-policy=forbid` 诊断、推导效果集合、`@safe`/`@unsafe` 位点、`countNodeKinds` AST 节点与有效 LOC，零既有行为改动）；
   2. 实现单进程、零第三方依赖的 `tools/std_test.ts`（及 `tools/std_test/` 子模块并接入 `tools/tsconfig.json`）：落地 `C1`–`C4` 功能安全硬门禁 + `C5` `JrtProfiler`（`targetInclusive`）纯记录零拦截、`--stage` 防泄题物理门控（非 `accepting` 传 `--holdout` 拒绝）、`Tapestry.toml` 包内反向依赖联调、逐点独立 `load()` 的 $\ge 3$ 点 OLS 规模拟合与全部 9 个 `PERF_*` 参考标签（超预算仍返回 `0`）、以及单次独立原子写入 `step_report.json`；
   3. 同步补齐 `tools/README.md`（`std_test` 与 `@N=` 命名单一真值源）、`benchmarks/std_probes/README.md` 及跨平台合成对抗自测 `tools/tests/std_test_test.ts`。

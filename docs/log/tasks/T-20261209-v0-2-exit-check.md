@@ -23,7 +23,7 @@
 - `docs/tests/2026-12-09_v0_2_exit_check.md`（新）、`docs/tests/2026-12-09_v0_2_exit_check_probes/`（新）
 - `docs/tests/fuzz_seeds.json`、`docs/ledger/compiler.md`（新增 `D436`）
 - `docs/design/specs/proposal/runtime_library_architecture_proposal.md`、`docs/design/specs/tests/regression_catalog.md`
-- `MEMORY.md`、`ROADMAP.md`、`docs/roadmap/roadmap_v0.2.md`、`docs/plan/next_full_implementation_plan.md`、`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`、`docs/plan/todo.md`
+- `MEMORY.md`、`ROADMAP.md`、`docs/roadmap/roadmap_v0.2.md`、`docs/plan/next_full_implementation_plan.md`、`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`、`docs/plan/todo.md`
 - `docs/handoff/T-20261209-v0-2-exit-check.md`（追加完成情况汇总与验收结论）、本日志
 
 ## 提交

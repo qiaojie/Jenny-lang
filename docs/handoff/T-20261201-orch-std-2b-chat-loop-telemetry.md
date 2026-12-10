@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code → claude-acceptance（独立验收）
 - **执行模式：** **手动单，不走编排**（属于 `tools/orchestrator/` 自身扩展切片，独立 worktree 执行，完成后移交独立验收）。
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.2、§2.1、§2.3.2、§4.1～§4.2 `Orch-Std-2b`、§5 `FC-3`、`FC-4`、`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §4.1。
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.2、§2.1、§2.3.2、§4.1～§4.2 `Orch-Std-2b`、§5 `FC-3`、`FC-4`、`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §4.1。
 - **前置依赖：** [`T-20261201-orch-std-1-schema-ledger`](./T-20261201-orch-std-1-schema-ledger.md)（已合入 `0be74867`）与 [`T-20261201-orch-std-2a-context-packer`](./T-20261201-orch-std-2a-context-packer.md)（已合入 `a1807237`）均已在 `develop` 就绪。
 - **结构设计卡：** 不适用（只新建 3 个纯工具模块与 1 个跨平台单测，不修改任何既有文件，不触发[实施 SOP](../rules/implementation_sop.md) §4.2）。
 - **分支和起点：** 从最新 `develop` 创建独立分支 `T-20261201-orch-std-2b-chat-loop-telemetry`。
@@ -22,7 +22,7 @@
 
 ## 1. 必读
 
-- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.3.2、§4.1～§4.2、§5 `FC-3`、`FC-4`、`FC-6`。
+- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.3.2、§4.1～§4.2、§5 `FC-3`、`FC-4`、`FC-6`。
 - [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1（语料与遥测字段口径）。
 - [`tools/orchestrator/types.ts`](../../tools/orchestrator/types.ts)（`AgentCli`、`ShadowCoderSpec`、`BatchDefaults`、`TaskSpec`、`TokenUsage`、`DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS`、`DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS`）。
 - [`tools/orchestrator/context_packer.ts`](../../tools/orchestrator/context_packer.ts)（本单直接消费的 7 个纯函数与返回类型）。

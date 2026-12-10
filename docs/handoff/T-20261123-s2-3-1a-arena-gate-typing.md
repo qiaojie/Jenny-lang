@@ -10,7 +10,7 @@
 
 ## 为什么拆成 1a / 1b
 
-收官计划原写一单 `S2.3-1`。起草时清点：放开 5 种无品牌类型头和 `new arena`、补定型，`ArenaStorable` 落地（P-33 §9），9 个错误码（`E0321`～`E0325`、`E0327`～`E0329`、`E0331`）加 3 个警告（`W0204`、`W0306`、`W0307`），语句级 `@safe`，品牌铸造与 kill 点溯源。S2.3-0 只改规范就用了 47 分钟，这些放在一单里明显超量。按 `S2.2-1`（门禁与定型）/ `S2.2-2`（规则）的先例，并按[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 2“品牌单独收口”，沿**品牌**这条线切开：
+收官计划原写一单 `S2.3-1`。起草时清点：放开 5 种无品牌类型头和 `new arena`、补定型，`ArenaStorable` 落地（P-33 §9），9 个错误码（`E0321`～`E0325`、`E0327`～`E0329`、`E0331`）加 3 个警告（`W0204`、`W0306`、`W0307`），语句级 `@safe`，品牌铸造与 kill 点溯源。S2.3-0 只改规范就用了 47 分钟，这些放在一单里明显超量。按 `S2.2-1`（门禁与定型）/ `S2.2-2`（规则）的先例，并按[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 2“品牌单独收口”，沿**品牌**这条线切开：
 
 - **1a（本单）：** 无品牌 Arena 族的门禁、定型和不依赖品牌溯源的规则，`ArenaStorable`，语句级 `@safe`。
 - **1b：** 品牌（`BumpArena<'a>`、`arena('a) …`）、kill 点实例化溯源、直接访问证明（`E0329` 放宽）、`E0321` / `E0322` / `E0330`。
@@ -22,7 +22,7 @@
 - [P-07](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §3.3.2～§3.3.5、§3.4（含 §3.4.3 白名单、§3.4.4 `W0307`）
 - S2.3-0 验收报告：[首轮](../tests/2026-11-23_s2_3_0_arena_spec_acceptance.md)、[返工复核](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md) §6（补充要求）
 - 先例：[`T-20261112-s2-2-1-gate-typing`](./T-20261112-s2-2-1-gate-typing.md) 与其[验收报告](../tests/2026-11-12_s2_2_1_acceptance.md)
-- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5 与 §5.1 五维探针模板
+- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5 与 §5.1 五维探针模板
 
 ---
 

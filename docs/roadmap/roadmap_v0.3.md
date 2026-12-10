@@ -96,7 +96,7 @@ flowchart TB
    * 系统实测 **五大指标（TCR Token 压缩比、ECC 蓝图上下文节省率、Pass@1 & Heal@k、SHR 幻觉拦截率、HCS 审计效率）**（目标值：待实测），并根据报错码热力图打磨诊断文案。
 3. **同步原生运行时性能对标（`clang -O3` vs `rustc -O3`）与 `jrt` 参考指标秩相关校准**：
    * 在动态数组/哈希表吞吐、LRU 双向链表淘汰、Arena 零拷贝解析、缓冲流式 I/O 四类典型负载上，实测 Jenny C99 `-O3`（含静态消除前后消融对比）与 Rust `-O3` / Go 的耗时与峰值内存占用（目标值：待实测）；
-   * 使用同一批标准库规模探针（`benchmarks/std_probes/`）对比 C99 原生实测耗时/分配量与 [`JrtProfiler`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 的 `T1`/`T2` 抽象机参考计数，逐项测算秩相关系数（Spearman $\rho$，目标值：待实测），将相关性不达标或存在迎合偏差的 `jrt` 参考指标正式标记退役。
+   * 使用同一批标准库规模探针（`benchmarks/std_probes/`）对比 C99 原生实测耗时/分配量与 [`JrtProfiler`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 的 `T1`/`T2` 抽象机参考计数，逐项测算秩相关系数（Spearman $\rho$，目标值：待实测），将相关性不达标或存在迎合偏差的 `jrt` 参考指标正式标记退役。
 
 ---
 

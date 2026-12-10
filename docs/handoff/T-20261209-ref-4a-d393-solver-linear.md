@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261209-ref-wave0` 第 5 单，紧接 `T-20261209-ref-1d-d412-d419-const-eval` 合入后开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261209-ref-4a-d393-solver-linear`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5（`Ref-4a` 规格）与附录 A.2-2（明确不含 `D420`）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.5（`Ref-4a` 规格）与附录 A.2-2（明确不含 `D420`）
   - [`docs/ledger/compiler.md`](../ledger/compiler.md) 条目 [`D393`](../ledger/compiler.md#d393)
   - 既有复现件与报告：[`docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md`](../tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance.md) 与 `docs/tests/2026-12-06_slice_c_4_explicit_stack_perf_acceptance_probes/`（`decl_only.ts`、`d02`/`d03`/`d17`）
   - 源码触点：[`compiler/src/verify/decl_check/solver.ts`](../../compiler/src/verify/decl_check/solver.ts)（`solveBinaryOperandsInfer` `:3034`、`collectExprInfer` `:2776`、`collectIter` `:2223`）、[`compiler/src/verify/decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts)（`checkBinaryExprRules` / `resolveBinaryOperands`）、[`compiler/src/verify/decl_check/synth.ts`](../../compiler/src/verify/decl_check/synth.ts)（`synthMemo` 对 `null`/`OPAQUE` 缓存策略）、[`compiler/tools/check_perf_guard.ts`](../../compiler/tools/check_perf_guard.ts)（`E38`）

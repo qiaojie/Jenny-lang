@@ -11,7 +11,7 @@
    - 扫描 `compiler/src`、`compiler/runtime`、`compiler/tools`、`runtime/c99` 共 202 个非生成文件（159,087 行），确认类型与卫生基线（`any=0`、`@ts-ignore=0`、`TODO=0`、`tsc --noEmit` 19.3s、在用 `TEMP` 仅 `T20`～`T22`、`runtime/c99` 7,618 行 0 `goto`）；
    - 经 TypeScript AST 核实全 `compiler/src/` 真实运行期值循环仅 2 处（`call_sig <-> synth`、`c99/emit_{expr,stmt,domains}`）；
    - 结合近 100 提交变更频次与 `patch_census.py` 定位出 4 座高变更巨石（`jrt.ts` 11.3K、`gen.ts` 7.2K、`ownership_checker.ts` 5.8K `K=22, S=28`、`c99/emit_expr.ts` 5.0K + `emit_stmt.ts` 3.0K）、6 个 759～1,703 行巨型闭包单函数、2.7 万行 `patch_census.py` 监控盲区以及 3 项在用 `TEMP` + `D412`/`D393`/`D420` 暗雷。
-2. **起草 [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)**：
+2. **起草 [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)**：
    - 建立“后续 6 大工作线（`Std-Found-2a/2b`、`P-39`/`P-18`、`P-02` `FFI-1`～`4`、`P-06 v2`、`M0.3.3` 静态消检、远期 `v0.4` 与 Wasm `jenny-rt`）→ 编译器暗雷”全景映射；
    - 拆出三波次七切片（`Ref-0`、`Ref-1`、`Ref-4a`、`Ref-2`、`Ref-3`、`Ref-4b`、`Ref-5a`/`5b`），严守纯结构拆分（`impact_scan` 全 0）与行为/清债切片分离、不动健康 `runtime/c99/` 主体、不破坏 `jrt` 独立审计预言机原则；
    - 提炼 `REF-Q1`～`Q3` 待用户评审拍板项。

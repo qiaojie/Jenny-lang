@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code → claude-acceptance（独立验收）
 - **执行模式：** **手动单，不走编排**（本单直接修改 `tools/orchestrator/types.ts`、`tools/orchestrator/store.ts` 与被 `tools/preflight.ts` 导入的 `tools/orchestrator/accept_rules.ts`，遵守“改动编排器与钩子核心规则不用编排器跑自己”铁律；在独立 worktree 执行，完成后移交 `claude-acceptance` 独立验收）。
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.3、§2.1、§2.2、§2.5、§4.2 `Orch-Std-1`、§5 `FC-5`/`FC-6`。
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.3、§2.1、§2.2、§2.5、§4.2 `Orch-Std-1`、§5 `FC-5`/`FC-6`。
 - **结构设计卡：** 不适用（工具 Schema 与白名单表扩充，不触发[实施 SOP](../rules/implementation_sop.md) §4.2）。
 - **分支和起点：** 从最新 `develop` 创建独立分支 `T-20261201-orch-std-1-schema-ledger`。
 - **工作位置：** 独立 worktree（如 `<worktrees>/jenny/T-20261201-orch-std-1-schema-ledger`），严禁触碰主工作区。
@@ -18,7 +18,7 @@
 
 ## 1. 必读
 
-- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.2、§2.5、§4.1～§4.2、§5。
+- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.2、§2.5、§4.1～§4.2、§5。
 - [`tools/orchestrator/types.ts`](../../tools/orchestrator/types.ts)（`:14`–`:275`）、[`tools/orchestrator/store.ts`](../../tools/orchestrator/store.ts)（`:301`–`:356`）、[`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts)。
 - [`docs/ledger/README.md`](../ledger/README.md)、[`docs/ledger/formal.md`](../ledger/formal.md)（7 列卡片台账样板）、[`tools/lib/ledger_rules.ts`](../../tools/lib/ledger_rules.ts)。
 - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md) §1、§4 第 5 条（真实 CLI 入口自检要求）。

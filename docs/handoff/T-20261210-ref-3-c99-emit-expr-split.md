@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-ref-c99-lower` 第 1 单，与并行批 `B-20261210-std-found-3-5` 零文件冲突并行开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-ref-3-c99-emit-expr-split`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.7（`Ref-3` 规格）与 §1.2（纯结构拆分 4 条铁律）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.7（`Ref-3` 规格）与 §1.2（纯结构拆分 4 条铁律）
   - 同类刚验收范式参考：[`docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md`](../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md)
   - 全部代码触点：[`compiler/src/backend/c99/emit_expr.ts`](../../compiler/src/backend/c99/emit_expr.ts)（5,052 行）、[`compiler/src/backend/c99/emit_stmt.ts`](../../compiler/src/backend/c99/emit_stmt.ts)（3,083 行）、[`compiler/src/backend/c99/emit_domains.ts`](../../compiler/src/backend/c99/emit_domains.ts)（967 行）、[`compiler/src/backend/c99/context.ts`](../../compiler/src/backend/c99/context.ts)、[`compiler/src/backend/c99/index.ts`](../../compiler/src/backend/c99/index.ts)（保持对外公开导出签名不变）
   - 相关守卫：[`compiler/tools/lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts)（`E43`）、[`compiler/tests/lower/c99_abi_lower_tests.ts`](../../compiler/tests/lower/c99_abi_lower_tests.ts)（`E49` `T14` 静态扫描 `backend/c99/*.ts`）

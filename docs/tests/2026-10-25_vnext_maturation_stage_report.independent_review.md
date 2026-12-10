@@ -2,7 +2,7 @@
 
 > **评审对象**：[`2026-10-25_vnext_maturation_stage_report.md`](./2026-10-25_vnext_maturation_stage_report.md) 所列阶段 0–3 工作。
 >
-> **评审基线**：报告提交 `ab00a80`；对照[成熟化计划](../plan/vnext_domain_maturation_plan.md)的准出门禁、[缺陷台账](../design/specs/tests/defect_ledger.md)、[14 号收敛回顾](../design/specs/tests/archive/14_vnext_convergence_review.md)及现行规范。
+> **评审基线**：报告提交 `ab00a80`；对照[成熟化计划](../plan/archive/vnext_domain_maturation_plan.md)的准出门禁、[缺陷台账](../design/specs/tests/defect_ledger.md)、[14 号收敛回顾](../design/specs/tests/archive/14_vnext_convergence_review.md)及现行规范。
 >
 > **方法**：分域只读审查、构造对抗场景、核对台账与门禁，并独立复跑编译器测试、三项一致性检查、seed_10 与 `spec_audit`。未修改规范、编译器或阶段报告。
 >
@@ -150,7 +150,7 @@ fn pick(x: arena A, y: arena B, use_y: bool) -> str {
 
 ### 🟠 M4. 多个“完成/门禁 ✅”与原计划和原文不符
 
-1. **2b**：计划明确 A-14 待 2a 后收口，且只允许 L2 项移实测档：[`vnext_domain_maturation_plan.md:17-23,81-84`](../plan/vnext_domain_maturation_plan.md)。含 `gc` 字段析构是 L0 语义，不能用 deferred 豁免后给门禁① ✅。
+1. **2b**：计划明确 A-14 待 2a 后收口，且只允许 L2 项移实测档：[`vnext_domain_maturation_plan.md:17-23,81-84`](../plan/archive/vnext_domain_maturation_plan.md)。含 `gc` 字段析构是 L0 语义，不能用 deferred 豁免后给门禁① ✅。
 2. **3A / next/04**：next/00 的 `arena dyn`、`arena T?`、`arena(mut) T?` 仍为 🔬：[`next/00:124-144`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)；多品牌仍明确未裁定：[`next/04:705-711,779`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)。这些项未完整进入台账。
 3. **阶段 1**：`01/🟠-4` 仍为 P1 未修，`SI-14` 为 P1/T 部分：[`defect_ledger.md:44,144`](../design/specs/tests/defect_ledger.md)。若决定转 T 阶段，应先改归属与完成口径，而不是保留 P1 同时宣称完成。
 

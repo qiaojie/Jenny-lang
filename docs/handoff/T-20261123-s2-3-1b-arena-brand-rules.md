@@ -16,7 +16,7 @@
 - next/00 §1.7（`E0303`）；next/01 §1.2（带品牌 `Eq + Hash`）、§3.2（`typeid` / `sizeof` 与品牌，`E0340`）；core/00 A15；core/03 §3.3
 - [next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0216`、`E0303`、`E0321`、`E0322`、`E0329`、`E0330`、`E0340`、`W0204`
 - 1a 的交接单、任务日志（尤其“已知未实现”、失败关闭登记表）与验收报告
-- [防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、§5.1；台账 `D56`、`D189`、`D214`、`D217`（身份与常量泛型的历史教训）
+- [防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、§5.1；台账 `D56`、`D189`、`D214`、`D217`（身份与常量泛型的历史教训）
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
 
 ---

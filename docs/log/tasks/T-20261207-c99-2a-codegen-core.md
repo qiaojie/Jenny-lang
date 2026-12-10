@@ -1,7 +1,7 @@
 # T-20261207-c99-2a-codegen-core：C99-2a 核心同步代码生成器、原生编译驱动与 CLI 贯通（顺带锁死关闭 🔴 `D398`）
 
 - **任务单**：[`docs/handoff/T-20261207-c99-2a-codegen-core.md`](../../handoff/T-20261207-c99-2a-codegen-core.md)
-- **上位计划**：[`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3（`C99-Q1`～`Q4`）、§4.5、§5.1–§5.3
+- **上位计划**：[`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3（`C99-Q1`～`Q4`）、§4.5、§5.1–§5.3
 - **工作分支**：`orch/T-20261207-c99-2a-codegen-core`
 - **对照基准**：`develop`（基准 `HEAD`：`8504d8e7`，工作区干净；实测 Linux 编排机工具链就绪：`/usr/bin/clang` `Ubuntu clang version 18.1.3`、`/usr/bin/gcc` `gcc 13.3.0`、`/usr/bin/ar`）
 - **当前阶段**：📐 第 0 步结构设计卡完成，待 `claude-acceptance` 核对通过后进入编码

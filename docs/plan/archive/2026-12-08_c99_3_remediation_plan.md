@@ -1,11 +1,11 @@
 # `M0.2.3` C99-3 准出前置清障与收官计划（`C99-P0` / `C99-P1a` / `C99-P1b` → `C99-3`）
 
-- **状态**：✅ **已拍板定案（v1.1，2026-12-08 用户确认 `REM-Q1 = A`、`REM-Q2 = 同意 ① + ②`，批准按 `C99-P0` → `C99-P1a` → `C99-P1b` → 复工 `C99-3` 四步串联推进）**
+- **状态**：📦 **已归档（2026-12-11：`C99-P0` / `C99-P1a` / `C99-P1b` → `C99-3` 全部 4 单均已通过独立验收合入，`v0.2.0` 已发布）** *(原定案态：v1.1，2026-12-08 用户确认 `REM-Q1 = A`、`REM-Q2 = 同意 ① + ②`)*
 - **上位计划**：[`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md)（`M0.2.3` 与 `v0.2` 正式准出）
 - **权威输入**：
-  - 两轮评审定稿问题报告：[`docs/tests/2026-12-08_c99_3_full_diff_problem_analysis.md`](../tests/2026-12-08_c99_3_full_diff_problem_analysis.md)（v2.0，含 `agy-design` 附录 A 与 `claude-acceptance` 附录 B 全量实证）
-  - 现行零债规范卷：[`R01`–`R17`](../design/specs/README.md)（尤其 [`R01 §6.2`](../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)
-  - 编译器架构与避坑纪律：[`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)、[`implementation_sop.md`](../rules/implementation_sop.md)、[`acceptance_sop.md`](../rules/acceptance_sop.md)
+  - 两轮评审定稿问题报告：[`docs/tests/2026-12-08_c99_3_full_diff_problem_analysis.md`](../../tests/2026-12-08_c99_3_full_diff_problem_analysis.md)（v2.0，含 `agy-design` 附录 A 与 `claude-acceptance` 附录 B 全量实证）
+  - 现行零债规范卷：[`R01`–`R17`](../../design/specs/README.md)（尤其 [`R01 §6.2`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../../design/specs/reference/03_traits_and_generics.md)、[`R04 §1.1`](../../design/specs/reference/04_errors_and_effects.md)、[`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md)）与 [`P-01 v2.2` §4.1](../../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)
+  - 编译器架构与避坑纪律：[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)
 
 ---
 
@@ -26,7 +26,7 @@
 ### 1.1 两轮评审锁定的六条架构红线（所有清障单强制遵守）
 
 1. **全程 `compiler/src/verify/` 零修改**：全部 5 条 `MISSING_EXPR_TYPE` 均已核实为 C99 后端实例方法查找失败后误落 `emit_expr.ts` `2c-v` 的假报错，而非前端 `decl_check` 遗漏；3 张清障单严禁触碰 `verify/`，`impact_scan` 预期零变化。
-2. **严禁修改 `lowerFnSignature` 的 `P-01` 泛型只读传参约定**：裸泛型形参 `T`/`Self`/关联类型默认只读走 `by_const_ptr` 是 [`P-01 v2.2` §4.1](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../design/specs/reference/08_ownership_and_borrowing.md) 的明文规定，由 `E49` 锁定；函数值 ABI 桥接必须在 `ensureFreeFnClosureThunk` 适配器层完成。
+2. **严禁修改 `lowerFnSignature` 的 `P-01` 泛型只读传参约定**：裸泛型形参 `T`/`Self`/关联类型默认只读走 `by_const_ptr` 是 [`P-01 v2.2` §4.1](../../design/specs/proposal/target_abi_and_32_64_layout_proposal.md) 与 [`R08 §2.6`](../../design/specs/reference/08_ownership_and_borrowing.md) 的明文规定，由 `E49` 锁定；函数值 ABI 桥接必须在 `ensureFreeFnClosureThunk` 适配器层完成。
 3. **严禁破坏 `R04 §1.1` 16B `jn_error_t` 同构 ABI**：不得为 `E0313-P5` 在 C99 后端破例支持 `! i64` 非 `error` 错误类型，须按规范勘误语料并登记前端漏拦台账。
 4. **严禁违背 `D142`**：`T?` 一律不满足 `Ord`，`ensureOrdFn` 严禁补齐 `TypeNullable`（且 `heap T` 等引用类型同样不满足 `Ord`，只补 `library/builtin/scalars.jni` 登记的 `[N]T` 与 `[]T`）。
 5. **严守 `E37` 与 `E43` 导入方向守卫**：`compiler/src/backend/lower/**` 与 `compiler/src/backend/c99/**` 严禁 import `verify/**` 或 `backend/js/**`；多跳具体关联类型投影归约器必须落位中立层 `compiler/src/sema/type_subst.ts`。
@@ -39,7 +39,7 @@
 | 编号 | 议题 | 备选方案 | 拍板结论（2026-12-08） |
 | :---: | :--- | :--- | :---: |
 | **`REM-Q1`** | **`E0305-P3`（静态单态化多态递归深度 > 64）规范与 AOT 实现冲突**（铁律 1：现行 `R03` 未规定静态单态化递归上限，而语料为 `mode: run` 正例） | **A（推荐）**：在 `R03` 补充说明“静态单态化编译模式下存在有界单态化深度上限（当前 64），无界多态递归需待 `v0.3` 动态字典传递模式支持”；`v0.2` 下将 `E0305-P3` 登记台账并列入 `c99_diff.ts` `EXPLICIT_EXEMPTIONS`（归类 `CAT3_V03_DICT_PASSING`）；<br>**B**：暂不改 `R03`，仅将 `E0305-P3` 登记为 `v0.3` 字典传递台账并在 `v0.2` `c99_diff.ts` 显式豁免（保留规范无上限原貌，等 `v0.3` 字典传递落地后移除豁免）。 | **✅ 已拍板选 A**（于第 3 单 `C99-3` 同步补记 `R03` 条文、登记台账并列入 `EXPLICIT_EXEMPTIONS`） |
-| **`REM-Q2`** | **两处既有语料缺陷勘误与工具链/前端台账登记授权** | ① 授权在 `C99-P1b` 中将 [`E0313-P5.jn`](../../compiler/tests/spec_corpus/E0313/E0313-P5.jn) 的非法 `! i64` / `raise 1` 勘误为合法具名 `error`（完整保留其 `G-41` `catch` 字面量容器合流测试语义），并登记前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型作 `! E`/`raise` 的编译器台账（另单择定诊断码修复）；<br>② 授权在 `C99-P1b` 中修复 [`E0339-P60/ext.jn`](../../compiler/tests/spec_corpus/E0339/E0339-P60/ext.jn#L18-L21) 第 20 行真 `E0211`（`impl<T: Eq + Copy>` + 同步 `ext.jni`），并登记 `spec_corpus.ts` 补强多 `.jn` 目录包依赖校验的台账（已全扫全仓 276 个多文件目录确认仅此 1 例异常）。 | **✅ 已拍板同意 ① + ②**（按计划在 `C99-P1b` 落地） |
+| **`REM-Q2`** | **两处既有语料缺陷勘误与工具链/前端台账登记授权** | ① 授权在 `C99-P1b` 中将 [`E0313-P5.jn`](../../../compiler/tests/spec_corpus/E0313/E0313-P5.jn) 的非法 `! i64` / `raise 1` 勘误为合法具名 `error`（完整保留其 `G-41` `catch` 字面量容器合流测试语义），并登记前端 `decl_check` 未按 `R04 §1.1` 拦截非 `error` 类型作 `! E`/`raise` 的编译器台账（另单择定诊断码修复）；<br>② 授权在 `C99-P1b` 中修复 [`E0339-P60/ext.jn`](../../../compiler/tests/spec_corpus/E0339/E0339-P60/ext.jn#L18-L21) 第 20 行真 `E0211`（`impl<T: Eq + Copy>` + 同步 `ext.jni`），并登记 `spec_corpus.ts` 补强多 `.jn` 目录包依赖校验的台账（已全扫全仓 276 个多文件目录确认仅此 1 例异常）。 | **✅ 已拍板同意 ① + ②**（按计划在 `C99-P1b` 落地） |
 
 ---
 
@@ -154,7 +154,7 @@ flowchart LR
      - 未标注上下文 `null` 布局解析收口（`E0322-P2`, `E0322-P3`）。
   6. **`P2-B` 测试收集器与 2 条语料勘误（3 项，需 `REM-Q2` 授权）**：
      - `runC99BlueprintTests` 对齐 `jrt`，连带运行被导入包/库模块（如 `std.mem`）的 `jenny_test` 测试段（`E0339-P54`）；
-     - 勘误 [`E0313-P5.jn`](../../compiler/tests/spec_corpus/E0313/E0313-P5.jn)（`! i64` → 合法具名 `error`）与 [`E0339-P60/ext.{jn,jni}`](../../compiler/tests/spec_corpus/E0339/E0339-P60/ext.jn)（`T: Eq + Copy`）；
+     - 勘误 [`E0313-P5.jn`](../../../compiler/tests/spec_corpus/E0313/E0313-P5.jn)（`! i64` → 合法具名 `error`）与 [`E0339-P60/ext.{jn,jni}`](../../../compiler/tests/spec_corpus/E0339/E0339-P60/ext.jn)（`T: Eq + Copy`）；
      - 按 `REM-Q2` 在 `docs/ledger/compiler.md` 登记两笔独立台账（前端 `decl_check` 漏拦非 `error` `! E`/`raise`、`spec_corpus.ts` 多 `.jn` 目录包校验补强）。
 - **准出标准**：上述 43 条对应 `spec_corpus` 用例全绿（C99 ↔ `jrt` 精确对拍）；`verify/` 0 改动；`regress.ts` 全绿。
 
@@ -162,7 +162,7 @@ flowchart LR
 
 ### 4.4 第 3 单：重开 `T-20261209-c99-3-diff-exit`（`v0.2` 正式准出收官）
 
-- **前提**：`C99-P0`（`f48c9226`）、`C99-P1a`（`eb947b78`）、`C99-P1b`（`5282543d`）均已独立验收合入 `origin/develop`（开放 🔴 Major = 0，`REM-Q1 = A` 已拍板）；2026-12-09 用户拍板删除原暂停旧批次 `B-20261208-c99-3-diff-exit` 与本地工作分支，改为基于干净 `develop` 全新开单 [`B-20261209-c99-3-diff-exit`](../orchestrator/batches/B-20261209-c99-3-diff-exit/plan.md)（[交接单](../handoff/T-20261209-c99-3-diff-exit.md)），并同步并入 `D425` 规范回填及按需顺修 `D428`/`D429`。
+- **前提**：`C99-P0`（`f48c9226`）、`C99-P1a`（`eb947b78`）、`C99-P1b`（`5282543d`）均已独立验收合入 `origin/develop`（开放 🔴 Major = 0，`REM-Q1 = A` 已拍板）；2026-12-09 用户拍板删除原暂停旧批次 `B-20261208-c99-3-diff-exit` 与本地工作分支，改为基于干净 `develop` 全新开单 [`B-20261209-c99-3-diff-exit`](../../orchestrator/batches/B-20261209-c99-3-diff-exit/plan.md)（[交接单](../../handoff/T-20261209-c99-3-diff-exit.md)），并同步并入 `D425` 规范回填及按需顺修 `D428`/`D429`。
 - **执行步骤**：
   1. 在暂停工作树 `orch/T-20261208-c99-3-diff-exit` 上将已有提交（`D407` + 5 小修 + `c99_diff.ts`）rebase 到最新 `develop`，解冲突并验证 `domains_modules_tests.ts` 与默认 E50 `72/72` 全绿；
   2. **按 `REM-Q1 = A` 补记规范与台账**：在 `docs/design/specs/reference/03_traits_and_generics.md`（`R03`）补充静态单态化模式有界递归深度上限（64）及无界多态递归归属 `v0.3` 动态字典传递的明确说明，并登记 `E0305-P3` 台账条目；

@@ -58,7 +58,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
-- 依据：[`std` 第一阶段计划](../../../plan/2026-11-28_phase1_std_construction_plan.md) §3 B-1；台账 `D290`、`D320`、`D318`
+- 依据：[`std` 第一阶段计划](../../../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3 B-1；台账 `D290`、`D320`、`D318`
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

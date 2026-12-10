@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261129-std-prep-jrt-fixes.md) · [Phase 1.0 `std` 计划 §3 B-2～B-4](../../plan/2026-11-28_phase1_std_construction_plan.md) · [台账 `D321`](../../ledger/compiler.md#d321) / [`D322`](../../ledger/compiler.md#d322) / [`D323`](../../ledger/compiler.md#d323)
+- **来源：** [交接单](../../handoff/T-20261129-std-prep-jrt-fixes.md) · [Phase 1.0 `std` 计划 §3 B-2～B-4](../../plan/archive/2026-11-28_phase1_std_construction_plan.md) · [台账 `D321`](../../ledger/compiler.md#d321) / [`D322`](../../ledger/compiler.md#d322) / [`D323`](../../ledger/compiler.md#d323)
 - **分支和起点：** `orch/T-20261129-std-prep-jrt-fixes`，基准 `HEAD` `4c5bf11b`（`origin/develop` `395aa38a`）；首轮代码提交 `6132f759`，返工测试补锁提交 `44d9f4b6`
 
 ---

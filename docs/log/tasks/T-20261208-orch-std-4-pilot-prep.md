@@ -2,7 +2,7 @@
 
 - **Agent：** agy-design
 - **状态：** ✅ 已完成
-- **来源：** 用户会话交代，依据 [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md) §4.1、[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md) §4.3 与 [`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../../plan/2026-12-01_std_modules_and_interfaces_plan.md) §3.2–§3.3
+- **来源：** 用户会话交代，依据 [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../../plan/archive/2026-11-28_phase1_std_construction_plan.md) §4.1、[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §4.3 与 [`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../../plan/2026-12-01_std_modules_and_interfaces_plan.md) §3.2–§3.3
 - **分支和起点：** `develop`，`e329c0a6`
 
 ## 做了什么

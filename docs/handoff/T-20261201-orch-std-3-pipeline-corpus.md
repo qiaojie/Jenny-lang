@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-acceptance（起草）→ agy-code → claude-acceptance（独立验收）
 - **执行模式：** **手动单，不走编排**（本单直接修改 `tools/orchestrator.ts`、`tools/preflight.ts` 与 `tools/orchestrator/{state_machine,gates,prompts,plan_sync,accept_rules,std_telemetry}.ts`，遵守“改动编排器核心状态机与钩子不用编排器跑自己”铁律；在独立 worktree 执行，完成后移交独立验收，确认无活跃运行中批次时合入 `develop`）。
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.3、§2.2、§2.4、§2.5、§4.1～§4.2 `Orch-Std-3`、§5 `FC-1`～`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1～§4.2；轻量测试接口对齐 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §2。
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.3、§2.2、§2.4、§2.5、§4.1～§4.2 `Orch-Std-3`、§5 `FC-1`～`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1～§4.2；轻量测试接口对齐 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §2。
 - **前置依赖（已全部在 `develop` 就绪 ✅）：**
   1. `D324` 全闭包配对检查（`2ac1bf21`）；
   2. `Orch-Std-1` Schema、写规则与 `ai_friction.md` 台账底座（[`T-20261201-orch-std-1-schema-ledger`](./T-20261201-orch-std-1-schema-ledger.md)，`0be74867`）；
@@ -31,7 +31,7 @@
 
 ## 1. 必读
 
-- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §1.3、§2.2、§2.4、§2.5、§4.1～§4.2、§5 `FC-1`～`FC-6`。
+- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §1.3、§2.2、§2.4、§2.5、§4.1～§4.2、§5 `FC-1`～`FC-6`。
 - [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1～§4.2（四张 JSONL Schema 与防污染三条铁律）。
 - [`tools/orchestrator/compiler_loop.ts`](../../tools/orchestrator/compiler_loop.ts)、[`tools/orchestrator/runner_chat.ts`](../../tools/orchestrator/runner_chat.ts)、[`tools/orchestrator/std_telemetry.ts`](../../tools/orchestrator/std_telemetry.ts)、[`tools/orchestrator/context_packer.ts`](../../tools/orchestrator/context_packer.ts)。
 - [`tools/orchestrator/state_machine.ts`](../../tools/orchestrator/state_machine.ts)、[`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts)、[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts)、[`tools/orchestrator/plan_sync.ts`](../../tools/orchestrator/plan_sync.ts)、[`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts)、[`tools/orchestrator.ts`](../../tools/orchestrator.ts)、[`tools/preflight.ts`](../../tools/preflight.ts)。

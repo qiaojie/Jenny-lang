@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** 用户直接交办（确认 A1–A4），计划见 [`docs/plan/2026-11-28_ai_coding_skill_and_trial_plan.md`](../../plan/2026-11-28_ai_coding_skill_and_trial_plan.md)
+- **来源：** 用户直接交办（确认 A1–A4），计划见 [`docs/plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md`](../../plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md)
 - **分支和起点：** `ai-skill-v1`，`318dcbd3d`
 
 ## 做了什么

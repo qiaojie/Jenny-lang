@@ -3,9 +3,9 @@
 - **任务**：轨 B 切片 B —— 标准库针对性轻量测试运行器（`tools/std_test.ts`）与 `check_file.ts` 只读静态摘要导出
 - **交接单**：[`docs/handoff/T-20261206-std-lightweight-runner.md`](../../handoff/T-20261206-std-lightweight-runner.md)
 - **所属方案**：
-  - [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2–§1.3、§2.1、§3.4–§3.5、§4、§5.1、§6.1 切片 `B`
-  - [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§2.4 `std_test_cmd` 占位符契约与 FC-3 防泄题红线
-  - [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md)（`v4`）§2.2、§7 第 5 条
+  - [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2–§1.3、§2.1、§3.4–§3.5、§4、§5.1、§6.1 切片 `B`
+  - [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§2.4 `std_test_cmd` 占位符契约与 FC-3 防泄题红线
+  - [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../../plan/archive/2026-11-28_phase1_std_construction_plan.md)（`v4`）§2.2、§7 第 5 条
 - **前序衔接**：`A1`（[`2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md) 告知 #2）、`A2`（[`2026-12-05_jrt_profiler_a2_acceptance_rework.md`](../../tests/2026-12-05_jrt_profiler_a2_acceptance_rework.md) 告知 #1/#3/#4）
 - **工作分支**：`orch/T-20261206-std-lightweight-runner`
 - **对照基准**：`develop`（`54ba2fed`）；开工 `HEAD`：`023acc0b`；第 0 步提交：`dd610681`；首轮实现提交：`bf2ce324`、`fe753d2b`；返工补锁提交：`ceb0f200`

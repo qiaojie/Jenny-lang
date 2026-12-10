@@ -3,7 +3,7 @@
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
 - **实现提交：** `cab70c23`（初版）、`b336b0c3`（返工 1：`R1` + `R2` 根治）（分支 `T-20261201-orch-std-2b-chat-loop-telemetry`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2b-chat-loop-telemetry`，起点 `develop @ 5a59e62f`）
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.1、§2.3.2、§4.1～§4.2 `Orch-Std-2b`、§5 `FC-3`、`FC-4`、`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.1、§2.3.2、§4.1～§4.2 `Orch-Std-2b`、§5 `FC-3`、`FC-4`、`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1
 - **交接单：** [`T-20261201-orch-std-2b-chat-loop-telemetry.md`](../../handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md)
 
 ## 短计划（G0 / G1）

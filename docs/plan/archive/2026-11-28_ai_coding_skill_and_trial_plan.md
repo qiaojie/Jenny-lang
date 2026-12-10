@@ -1,9 +1,9 @@
 # Jenny AI 编码语法卡与 Skill 建立及干净沙箱盲测计划（Step 1）
 
-- **状态**：🔎 自检通过，待独立验收（2026-11-28 完成两轮共 12 题干净沙箱盲测与 `v1.0 -> v1.2` 迭代，实测见 [`2026-11-28_ai_coding_skill_cleanroom_selfcheck.md`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)）
+- **状态**：📦 **已归档（2026-12-11 用户确认归档；本先导短计划交付的 `jenny-coding` Skill 与语法卡已合入主线，并经 G4a 刷新与 `Std-Found-5` 独立验收刷新收口，原自检报告见 [`2026-11-28_ai_coding_skill_cleanroom_selfcheck.md`](../../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)）**
 - **任务 ID**：`T-20261128-ai-coding-skill-v1`
 - **执行方与位置**：`agy-code`，独立工作树（分支 `ai-skill-v1`，起点 `develop` @ `318dcbd3d`），不触碰主工作区
-- **上级依据**：[`ROADMAP.md`](../../ROADMAP.md) · [`AGENTS.md`](../../AGENTS.md) · [`implementation_sop.md`](../rules/implementation_sop.md) §3 短计划
+- **上级依据**：[`ROADMAP.md`](../../../ROADMAP.md) · [`AGENTS.md`](../../../AGENTS.md) · [`implementation_sop.md`](../../rules/implementation_sop.md) §3 短计划
 
 ---
 
@@ -11,8 +11,8 @@
 
 ### 1.1 目标
 1. **建立现行规范“一核两态” AI 编码指引**：
-   - **多文件渐进披露 Skill 包**：[`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md)（核心铁律、Rust/TS 幻觉禁忌对照、双平面契约与自检流程）+ [`references/memory_domains.md`](../../.agents/skills/jenny-coding/references/memory_domains.md)（现行同步存储域选型与用法，剔除一切旧版 `*T`/`^T`/`=>`/Arena 品牌）+ [`references/builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)（基于 `library/builtin/*.jni` 与 `library/std/**/*.jni` 的精确 API 清单，防止模型臆造标准库）；
-   - **单文件极简语法卡**：重写 [`benchmarks/eval/jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)，替换过时的 `v2.0` 语法卡。
+   - **多文件渐进披露 Skill 包**：[`.agents/skills/jenny-coding/SKILL.md`](../../../.agents/skills/jenny-coding/SKILL.md)（核心铁律、Rust/TS 幻觉禁忌对照、双平面契约与自检流程）+ [`references/memory_domains.md`](../../../.agents/skills/jenny-coding/references/memory_domains.md)（现行同步存储域选型与用法，剔除一切旧版 `*T`/`^T`/`=>`/Arena 品牌）+ [`references/builtins_and_stdlib.md`](../../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)（基于 `library/builtin/*.jni` 与 `library/std/**/*.jni` 的精确 API 清单，防止模型臆造标准库）；
+   - **单文件极简语法卡**：重写 [`benchmarks/eval/jenny_syntax_card.md`](../../../benchmarks/eval/jenny_syntax_card.md)，替换过时的 `v2.0` 语法卡。
 2. **示例自证门禁**：Skill 与语法卡中所有完整示例片段先经现行编译器 `node compiler/src/jenny.ts check` / `run` 校验零错误。
 3. **仓库外干净沙箱 + 零历史独立子 Agent 两轮盲测与迭代**：
    - 在系统临时目录建立物理隔离沙箱（无 `AGENTS.md`、无规范卷、无参考 `.jn`、剥离隐藏 `jenny_test`），仅提供 `jenny-coding` Skill 与受控检查包装器（自动拦截并存档每个题目的**第 1 稿源码与首轮报错码**，允许子 Agent 调用 `check` / `--ai-json` 自愈，交卷后由外层统一用隐藏 `jenny_test` 执行 `jenny.ts run` 盲测验收）；

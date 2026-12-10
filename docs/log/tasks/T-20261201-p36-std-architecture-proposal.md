@@ -2,7 +2,7 @@
 
 - **Agent：** agy-design
 - **状态：** ✅ 已完成（提案 `v1` 与 `BI1` 待独立评审论证）
-- **来源：** 用户对话直接指派（衔接 [`2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md) 与 [`todo.md`](../../plan/todo.md) §4）
+- **来源：** 用户对话直接指派（衔接 [`2026-11-28_phase1_std_construction_plan.md`](../../plan/archive/2026-11-28_phase1_std_construction_plan.md) 与 [`todo.md`](../../plan/todo.md) §4）
 - **分支和起点：** `develop`，`ef362225`
 
 ## 做了什么

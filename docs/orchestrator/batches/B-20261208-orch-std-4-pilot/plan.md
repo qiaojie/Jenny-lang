@@ -49,7 +49,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：依据 [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../../../plan/2026-11-28_phase1_std_construction_plan.md) §4.1、`std_factory` 扩展计划 [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../../../plan/2026-11-28_orchestrator_std_extension_plan.md) §4.3 与接口清单 [`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) §3.2–§3.3，本批次为 **`Orch-Std-4` 标准库工厂首轮端到端试水批（Pilot）**。所有硬前置（`Orch-Std-1..3`、`std_test` 毫秒级轻量验收器、`P-37`/`P-38`/`P-40`、`D335`～`D341`）均已在 `develop` 验收就绪，且本批走纯 `jrt` 轻量 `std_test` 管线，与正在推进的 `C99-3` 清障线完全正交、互不抢重型回归锁。
+- **背景与目标**：依据 [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../../../plan/archive/2026-11-28_phase1_std_construction_plan.md) §4.1、`std_factory` 扩展计划 [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §4.3 与接口清单 [`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) §3.2–§3.3，本批次为 **`Orch-Std-4` 标准库工厂首轮端到端试水批（Pilot）**。所有硬前置（`Orch-Std-1..3`、`std_test` 毫秒级轻量验收器、`P-37`/`P-38`/`P-40`、`D335`～`D341`）均已在 `develop` 验收就绪，且本批走纯 `jrt` 轻量 `std_test` 管线，与正在推进的 `C99-3` 清障线完全正交、互不抢重型回归锁。
 - **商业廉价模型 `2×2` 替代矩阵（负责人 2026-12-08 拍板）**：
   - 因本机 Ollama 推理环境尚未就绪，第一版试水批统一复用已登录的 `claude` 与 `agy` CLI（零新增 API Key、零外部域名放行）：
     1. **蓝图与隐藏测试设计线（`DESIGNING`）**：`agy-design`（`gemini-4-neon-high`）；

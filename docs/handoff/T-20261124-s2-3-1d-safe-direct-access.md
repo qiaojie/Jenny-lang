@@ -26,7 +26,7 @@
   - next/05 §2.3（`HandleError.Borrowed` 对照）；next/03 §8.6（E-2）；
   - P-07 §3.3、§3.4。
 - **探针：** [`2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)，作者探针 19 个，评审探针 16 个（含 `cx01`～`cx03`）。
-- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
+- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
 
 ---
 

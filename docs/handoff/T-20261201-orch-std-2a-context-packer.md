@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code → claude-acceptance（独立验收）
 - **执行模式：** **手动单，不走编排**（属于 `tools/orchestrator/` 自身扩展切片，独立 worktree 执行，完成后移交 `claude-acceptance` 独立验收）。
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.2、§2.3.1、§2.3.2、§4.2 `Orch-Std-2a`、§5 `FC-1`～`FC-3`。
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（`v3` 定稿）§1.2、§2.3.1、§2.3.2、§4.2 `Orch-Std-2a`、§5 `FC-1`～`FC-3`。
 - **结构设计卡：** 不适用（纯函数新模块，不改既有文件，不触发[实施 SOP](../rules/implementation_sop.md) §4.2）。
 - **分支和起点：** 从最新 `develop` 创建独立分支 `T-20261201-orch-std-2a-context-packer`。
 - **工作位置：** 独立 worktree（如 `<worktrees>/jenny/T-20261201-orch-std-2a-context-packer`），严禁触碰主工作区。
@@ -18,7 +18,7 @@
 
 ## 1. 必读
 
-- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.3.1、§2.3.2、§5 `FC-1`～`FC-3`。
+- [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.3.1、§2.3.2、§5 `FC-1`～`FC-3`。
 - [`compiler/src/frontend/fence_extractor.ts`](../../compiler/src/frontend/fence_extractor.ts)（围栏开启/闭合反引号长度配对规则与 `extractSegments`）。
 - [`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)（`--ai-json` 输出结构：`segments[].diagnostics` 与 `pairedDiagnostics`）与 [`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)（`check --ai-json`、`run --json` 输出形状）。
 - [`compiler/src/module/package.ts`](../../compiler/src/module/package.ts) 与 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)（模块名与源文件路径映射）。

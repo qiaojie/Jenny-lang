@@ -2,7 +2,7 @@
 // tools/std_test.ts —— 标准库正式版硬门禁与 jrt 旁路观测运行器（C1~C6 + R-Std-7）
 //
 // 依据：
-//   - docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 (§2.1, §3.4-§3.5, §4)
+//   - docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3 (§2.1, §3.4-§3.5, §4)
 //   - docs/plan/2026-12-08_std_foundation_remediation_plan.md §3.4（Std-Found-3）
 //   - docs/rules/std_production_bar.md（R-Std-3 / R-Std-6 / R-Std-7）
 //   - tools/README.md（CLI 参数、StdStepReport Schema、蓝图元数据注释与 @N= 规模探针单一真值源）

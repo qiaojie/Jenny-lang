@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [`docs/handoff/T-20261201-orch-std-1-schema-ledger.md`](../../handoff/T-20261201-orch-std-1-schema-ledger.md)、[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.2、§2.5、§4.2、§5
+- **来源：** [`docs/handoff/T-20261201-orch-std-1-schema-ledger.md`](../../handoff/T-20261201-orch-std-1-schema-ledger.md)、[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.1、§2.2、§2.5、§4.2、§5
 - **分支和起点：** `T-20261201-orch-std-1-schema-ledger`（基于 `develop` @ `68f452cc`，独立 worktree）
 
 ## 做了什么

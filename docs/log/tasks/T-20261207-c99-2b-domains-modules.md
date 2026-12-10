@@ -6,7 +6,7 @@
 - **基准 `HEAD`**：`8450589c`（对照 `develop`，工作区干净）
 - **关联文档**：
   - 交接单：[`docs/handoff/T-20261207-c99-2b-domains-modules.md`](../../handoff/T-20261207-c99-2b-domains-modules.md)
-  - 总体开发计划：[`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3、§4.6、§5.1–§5.3
+  - 总体开发计划：[`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3、§4.6、§5.1–§5.3
   - `C99-2a` 复核报告：[`docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md)
   - 关联台账：[`D79`](../../ledger/compiler.md#d79)、[`D138`](../../ledger/compiler.md#d138)
 

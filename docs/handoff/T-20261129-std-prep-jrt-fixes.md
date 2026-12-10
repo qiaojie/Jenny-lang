@@ -1,7 +1,7 @@
 # T-20261129-std-prep-jrt-fixes：`jrt` / 代码生成三处缺口——`arena str` 读出值判等（`D321`）、`arena` 族泛型实参字典（`D322`）、蓝图测试 `=> err(E.Variant)`（`D323`）
 
 - **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-medium`）
-- **执行模式：** 自动编排，批次 `B-20261129-std-prep-jrt-fixes`，一单。属 Phase 1.0 `std` 前置清障（[`std` 第一阶段计划](../plan/2026-11-28_phase1_std_construction_plan.md) §3 B-2～B-4）。可与 `T-20261129-std-prep-assoc-fn`（批次 `B-20261129-std-prep-assoc-fn`）、`T-20261129-s2-6-lower-design` 并行：本单主要改 `compiler/runtime/jrt.ts`（判等 / 比较入口）与 `backend/js/gen.ts` 的 `dictCode` / `ctorDicts` / `emitAssert` 段；关联函数单改 `verify/decl_check` 与 `gen.ts` 关联函数调用发射段。两单都可能动 `gen.ts`、回测清单与台账，后合入的一方解冲突。
+- **执行模式：** 自动编排，批次 `B-20261129-std-prep-jrt-fixes`，一单。属 Phase 1.0 `std` 前置清障（[`std` 第一阶段计划](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3 B-2～B-4）。可与 `T-20261129-std-prep-assoc-fn`（批次 `B-20261129-std-prep-assoc-fn`）、`T-20261129-s2-6-lower-design` 并行：本单主要改 `compiler/runtime/jrt.ts`（判等 / 比较入口）与 `backend/js/gen.ts` 的 `dictCode` / `ctorDicts` / `emitAssert` 段；关联函数单改 `verify/decl_check` 与 `gen.ts` 关联函数调用发射段。两单都可能动 `gen.ts`、回测清单与台账，后合入的一方解冲突。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261129-std-prep-jrt-fixes`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。

@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `orch-two-stage-plan-rev`（基于 `develop` @ `9aed548e`），手动文档线（不进编排器）
 - **工作位置：** worktree `F:/projects/.worktrees/jenny/orch-two-stage-plan-rev`
-- **必读：** [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)、[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)
+- **必读：** [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)、[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)
 - **结构设计卡：** 不适用（规划文档修订）
 - **落地的提案：** 无
 

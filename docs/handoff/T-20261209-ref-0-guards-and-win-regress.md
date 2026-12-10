@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261209-ref-wave0` 第 1 单，前置 `v0.2` 出口条件已全部满足 `33eed879`，重构计划 `v2` 已拍板定案）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261209-ref-0-guards-and-win-regress`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1、§4.1（`Ref-0` 规格）与附录 A（A.1 / A.2-3 / A.3-8）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1、§4.1（`Ref-0` 规格）与附录 A（A.1 / A.2-3 / A.3-8）
   - [`docs/tests/patch_census.py`](../tests/patch_census.py)
   - [`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
   - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)

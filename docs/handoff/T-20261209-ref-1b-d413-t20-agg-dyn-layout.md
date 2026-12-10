@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261209-ref-wave0` 第 3 单，紧接 `T-20261209-ref-1a-d424-t22-todyn` 合入后开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261209-ref-1b-d413-t20-agg-dyn-layout`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.3（`Ref-1b` 规格）与 §5（`REF-Q1 = A` 已拍板）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.3（`Ref-1b` 规格）与 §5（`REF-Q1 = A` 已拍板）
   - [`docs/design/specs/reference/03_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md) §2.2（仅禁裸 `dyn Trait` / `mut dyn Trait` 作 `sizeof`/`alignof` 目标）
   - [`docs/ledger/compiler.md`](../ledger/compiler.md) 条目 [`D413`](../ledger/compiler.md#d413) 与临时措施 [`T20`](../ledger/compiler.md#临时措施)
   - [`compiler/src/sema/type_id.ts`](../../compiler/src/sema/type_id.ts)（`:104`、`:619`）、[`compiler/src/backend/lower/layout.ts`](../../compiler/src/backend/lower/layout.ts)（`:297`、`:378`）、[`compiler/src/backend/c99/context.ts`](../../compiler/src/backend/c99/context.ts)（`:810`）

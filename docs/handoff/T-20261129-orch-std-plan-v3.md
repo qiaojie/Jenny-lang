@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `orch-std-plan-v3`（基于 `develop` @ `46c8b752`），手动文档线（不进编排器）
 - **工作位置：** worktree `F:/projects/.worktrees/jenny/orch-std-plan-v3`
-- **必读：** [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（含文末 `claude-code` 评审意见 `R1`～`R8`、`S1`～`S11`）、[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)
+- **必读：** [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（含文末 `claude-code` 评审意见 `R1`～`R8`、`S1`～`S11`）、[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)、[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)
 - **结构设计卡：** 不适用（规划文档 `v3` 定稿修订）
 - **落地的提案：** 无
 
@@ -16,10 +16,10 @@
 
 ## 要做什么
 
-1. 修订 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) 至 `v3`：
+1. 修订 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) 至 `v3`：
    - 完整落实 `claude-code` 评审 `R1`～`R8`、`S1`～`S11` 与用户 `Q1`～`Q4` 裁定（连围栏空行剥离、直接在任务 worktree 临时脱敏运行保 `STD_PKG_ID = "std"`、提示词软约束 + 允许结构化上报缺失/摩擦而不强求完稿、对齐 `BLOCKED_HUMAN` / `READY_TO_MERGE` 状态机、可插拔针对性轻量测试接口、独立 `max_blind_heal_rounds`、复用单一真值源 `accept_rules.ts`、标注 `D320`～`D323` 已合入与 `D324` 前置、拆分 `Orch-Std-2a/2b`、修正 `--ai-json` 双段诊断合并、对齐 `library/std` `[modules]` 布局、全量数字补齐“预估 / 目标值（待实测）”）；
    - **原样保留**文末 `claude-code` 评审意见节（不删改评审原文），在其后追加 `### 六、v3 修订与用户拍板处置对照表`。
-2. 同步刷新 [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) 中关联状态（如 `D290` + `D320`～`D323` 已验收合入、新增 `D324` 前置、`Tapestry.toml` 路径示例、Q1～Q4 已定口径及轻量测试另案说明）。
+2. 同步刷新 [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md) 中关联状态（如 `D290` + `D320`～`D323` 已验收合入、新增 `D324` 前置、`Tapestry.toml` 路径示例、Q1～Q4 已定口径及轻量测试另案说明）。
 
 ## 不做什么
 

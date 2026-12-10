@@ -1,11 +1,11 @@
 # 异构 Agent 编排器扩展设计开发计划（两阶段角色演进、一次性打包盲盒与语料采集）
 
-> **状态**：✅ 规划定稿 v3（已吸收 `claude-code` 评审 R1～R8 / S1～S11 并落盘用户 Q1～Q4 拍板结论）
+> **状态**：📦 **已归档（2026-12-11：第一阶段 `Orch-Std-1` / `2a` / `2b` / `3` / `4` 均已通过独立验收合入，且 `Std-Found-4` 已追加 `frozen_jni` 仅盲写 `.jn` 模式并同步至真值源 [`agent_orchestrator_design.md`](../../design/tools/agent_orchestrator_design.md)；二期 `Orch-Pkg-5` 保留在 [`todo.md`](../todo.md) 与 [`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md) 届时另立专项计划）** *(原定稿态：v3，2026-11-29 吸收 R1～R8 / S1～S11 与 Q1～Q4)*
 > **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 评审后定稿 `v3`
-> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
-> **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md)
+> **任务单**：[`T-20261128-ai-std-orch-plans`](../../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../../handoff/T-20261129-orch-std-plan-v3.md)
+> **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md)
 > **业务负载**：[`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)
-> **基线设计**：[`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（V1.1.1，代码位于 [`tools/orchestrator.ts`](../../tools/orchestrator.ts) 与 [`tools/orchestrator/`](../../tools/orchestrator/types.ts)）
+> **基线设计**：[`docs/design/tools/agent_orchestrator_design.md`](../../design/tools/agent_orchestrator_design.md)（V1.1.1，代码位于 [`tools/orchestrator.ts`](../../../tools/orchestrator.ts) 与 [`tools/orchestrator/`](../../../tools/orchestrator/types.ts)）
 
 ---
 
@@ -35,7 +35,7 @@ flowchart LR
 ### 1.2 为什么第一阶段采用“一次性打包投喂 + 允许诚实上报缺口（`packed_loop`）”？
 
 得益于 Jenny `.jni` 声明与 `.jn` 实现物理分离，单个 `std` 模块编码所需的上下文高度紧凑（以下 Token 规模均为预估目标值，待实测统计）：
-- **第 1 层（全批次静态前缀）**：主编码器默认注入完整 [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) + 存储域/内建核心参考（预估约 `3,000 ~ 4,500` Tokens，待实测），影子矩阵可挂仅含 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)（预估约 `1,800` Tokens，待实测）的消融对照组；
+- **第 1 层（全批次静态前缀）**：主编码器默认注入完整 [`SKILL.md`](../../../.agents/skills/jenny-coding/SKILL.md) + 存储域/内建核心参考（预估约 `3,000 ~ 4,500` Tokens，待实测），影子矩阵可挂仅含 [`jenny_syntax_card.md`](../../../benchmarks/eval/jenny_syntax_card.md)（预估约 `1,800` Tokens，待实测）的消融对照组；
 - **第 2 层（按 `import` 闭包精确裁剪的上游依赖签名）**：仅提取目标模块实际 `import` 的上游 `.jni` 的说明头与 `jenny_decl` 段（不含 `.jn` 实现、不含无关模块，预估约 `300 ~ 1,200` Tokens，待实测）；
 - **第 3 层（本单脱敏蓝图）**：将 `jenny_test` **连同起止围栏行一并置为空行**的目标 `<mod>.jni`（预估约 `400 ~ 1,200` Tokens，待实测）。
 
@@ -50,8 +50,8 @@ flowchart LR
 ### 1.3 现有编排器（V1.1.1）兼容与真值源铁律
 
 1. **100% 向后兼容现有编译器批次**：`BatchSpec` 首期新增顶层可选字段 `workflow?: "compiler" | "std_factory"`（缺省 `"compiler"`；二期 `"pkg_factory"` 在 `Orch-Pkg-5` 落地前不在 Schema 放行，`validate` 直接拒绝，对应评审 `S7`）。当 `workflow === "compiler"` 时，状态机、门禁、提示词与现有全部测试套件行为零变化。
-2. **写范围守卫保持单一真值源（对应评审 `R7`）**：不另建平行规则文件，直接在现有 [`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 内扩充阶段化写规则表与提示词渲染函数，使 `pre-commit`、主控收单与提示词继续共用唯一定义。
-3. **单一设计真值源同步**：执行编码切片修改编排器状态、回执 Schema 或 CLI 子命令时，同一提交同步更新 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)。
+2. **写范围守卫保持单一真值源（对应评审 `R7`）**：不另建平行规则文件，直接在现有 [`tools/orchestrator/accept_rules.ts`](../../../tools/orchestrator/accept_rules.ts) 内扩充阶段化写规则表与提示词渲染函数，使 `pre-commit`、主控收单与提示词继续共用唯一定义。
+3. **单一设计真值源同步**：执行编码切片修改编排器状态、回执 Schema 或 CLI 子命令时，同一提交同步更新 [`agent_orchestrator_design.md`](../../design/tools/agent_orchestrator_design.md)。
 
 ---
 
@@ -126,7 +126,7 @@ export interface TaskSpec {
 
 - **设计线与验收线异构校验（对应评审 `S6`）**：默认推荐设计线与验收线采用不同模型族（如设计 `agy-design`，验收 `claude-acceptance`）；若 `validateBatchSpec()` 检测到同一任务的 `design` 与 `accept` 解析到同一模型族，输出显式 `[WARN]` 提醒盲点重合风险。
 - **避免 `Tapestry.toml` 并行冲突（对应评审 `S10`）**：立项起草 `std_factory` 批次时，优先在基准分支预先把本批新增模块路径登记入 `library/std/Tapestry.toml` `[modules]`（或将该批次 `max_parallel` 设为 `1` 串行推进），避免同批多单并行修改 `Tapestry.toml` 撞合并冲突。
-- **Agent 标识对齐**：在 [`agent_collaboration.md`](../rules/agent_collaboration.md) §1 正式登记通用标识 `api-code`（供 `openai-chat` 使用），`agy` / `claude` 继续使用既有已登记标识。
+- **Agent 标识对齐**：在 [`agent_collaboration.md`](../../rules/agent_collaboration.md) §1 正式登记通用标识 `api-code`（供 `openai-chat` 使用），`agy` / `claude` 继续使用既有已登记标识。
 
 ---
 
@@ -231,14 +231,14 @@ sequenceDiagram
 
 ### 2.5 写范围单一真值源、幂等语料导出与 AI 摩擦台账
 
-1. **扩充 [`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts)（对应评审 `R7`）**：
+1. **扩充 [`tools/orchestrator/accept_rules.ts`](../../../tools/orchestrator/accept_rules.ts)（对应评审 `R7`）**：
    - 保持单一模块管理所有阶段写入白名单：新增 `STD_DESIGN_WRITE_RULES` 与 `renderStdDesignWriteRules()`（仅放行 `<target_module>.jni`、`library/std/Tapestry.toml`、`library/std/**/CHECKLIST.md`、`docs/log/tasks/<TaskID>.md`，禁写任何 `.jn`），供 `DESIGNING` 提示词、收单检查与 `pre-commit` 共用；
    - 现有 `ACCEPT_WRITE_RULES` 第 4 条（`docs/ledger/*.md（不含 README.md）` 只许追加）已天然覆盖验收线追加 `docs/ledger/ai_friction.md`，无需重复造表。
 2. **幂等语料与指标导出（对应评审 `R4` + 用户 `Q4`）**：
    - `node tools/orchestrator.ts export-corpus <batch-id> [--out benchmarks/corpus/<batch-id>]` 按批次扫描本地遥测与已合入提交，幂等生成 `sft_blueprint_impl.jsonl`、`traj_self_heal.jsonl`、`pref_dpo_pairs.jsonl`、`friction_events.jsonl`（含 `REPORT_ISSUE` 缺口上报记录）与 `batch_ai_metrics.md`（分列 `Static Pass@1`、`Functional Pass@1`、`Compile Heal@k`、`Blind Heal@m`、模型版本/温度/前缀哈希及缓存命中率实测值）；
    - 在 `status` 的 `reconcileMergedTasks` 收口对账及自动合入完成时顺带幂等调用一次，确保手动合入与自动合入均不漏导；小体积精标脱敏金集（`< 20MB`）归档于 `benchmarks/corpus/`，原始快照留 `.orchestrator/`。
 3. **AI 语言摩擦台账（`docs/ledger/ai_friction.md`，对应评审 §三）**：
-   - 严格沿用现有 [`docs/ledger/compiler.md`](../ledger/compiler.md) 的卡片式结构（7 列 `## 总览` 表 + `## 条目详情` 下的 `### AF<N>` 与 `- **状态轨迹**：`），确保 `preflight.ts` 第 7 项解析器 100% 原生识别。
+   - 严格沿用现有 [`docs/ledger/compiler.md`](../../ledger/compiler.md) 的卡片式结构（7 列 `## 总览` 表 + `## 条目详情` 下的 `### AF<N>` 与 `- **状态轨迹**：`），确保 `preflight.ts` 第 7 项解析器 100% 原生识别。
 
 ---
 
@@ -274,7 +274,7 @@ sequenceDiagram
 
 - **前置条件核对**：
   1. 前序 4 项编译器/`jrt` 阻塞项（`D290` + `D320`～`D323`）**已于 2026-11-29 全部验收合入 `develop`**；
-  2. 全闭包检查修复单 [`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)（`D324`）已派单：`Orch-Std-1`、`Orch-Std-2a`、`Orch-Std-2b` 与其无交叉，**可立即并行开发**；`Orch-Std-3` 开工前确认 `D324` 已合入；
+  2. 全闭包检查修复单 [`T-20261129-d324-check-scope`](../../handoff/T-20261129-d324-check-scope.md)（`D324`）已派单：`Orch-Std-1`、`Orch-Std-2a`、`Orch-Std-2b` 与其无交叉，**可立即并行开发**；`Orch-Std-3` 开工前确认 `D324` 已合入；
   3. 用户 `Q1`～`Q4` 决策已全部拍板落盘（针对性轻量测试专案可与 `Orch-Std-1`～`2b` 并行起草，在 `Orch-Std-4` 试跑前接入 `std_test_cmd`）。
 
 - **分步切片（拆细原 `Orch-Std-2` 为 `2a` + `2b`）**：

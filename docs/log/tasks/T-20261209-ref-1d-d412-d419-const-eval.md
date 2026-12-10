@@ -7,7 +7,7 @@
 - **起草方 / 核对方**：`agy-code`（实施线第 0 步）→ `claude-acceptance`（第 0 步核对）
 - **上位依据**：
   - 交接单：[`docs/handoff/T-20261209-ref-1d-d412-d419-const-eval.md`](../../handoff/T-20261209-ref-1d-d412-d419-const-eval.md)
-  - 重构计划：[`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.4（`Ref-1d`）
+  - 重构计划：[`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.4（`Ref-1d`）
   - 编译器台账：[`docs/ledger/compiler.md`](../../ledger/compiler.md) [`D412`](../../ledger/compiler.md#d412)、[`D419`](../../ledger/compiler.md#d419)
   - 语言规范：[`R01 §1.4`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)（`const` 声明与 `E0342`/`E0344`）、[`R02 §1–§2`](../../design/specs/reference/02_type_system.md)（`isize`/`usize` 平台字长、`[N]T` 常量长度）、[`R03 §2.2, §3`](../../design/specs/reference/03_traits_and_generics.md)（`sizeof`/`alignof`/`typeid` 与常量泛型 CTFE）、[`R15`](../../design/specs/reference/15_diagnostics_registry.md)、[`R17`](../../design/specs/reference/17_builtins_registry.md)（标量关联常量）
 - **当前状态**：🔎 自检通过，待独立验收（实现提交 `6e41f35d`）

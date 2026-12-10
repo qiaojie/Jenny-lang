@@ -146,7 +146,7 @@ flowchart TD
 
 P-16（退回，阶段 3 末复审）、P-19（拆分成案）、P-07 `@spin` 语义（阶段 3 之后）、P-01 §4（S4.0）、`WCStr`（原 P-05，已并入 P-02）、`try_*`（原 P-03 §5，已记入总计划 `v0.3` 清单）、P-21 丙（S3）、P-02、P-08～P-12（阶段 3、4、5）。
 
-**阶段 2 的其他待拍板项（不是提案，据 `MEMORY.md` §1，本次未逐条复核）：** GC-R6、IR-B2 待拍板，D-2 用户暂缓（[存储域成熟化计划](../../../plan/vnext_domain_maturation_plan.md)、[2026-10-26 跟进日志](../../../log/2026-10-26_stage_review_followup.md)）；next/02～05 全卷复审未做，完成前 next/04、05、07 不升现行。
+**阶段 2 的其他待拍板项（不是提案，据 `MEMORY.md` §1，本次未逐条复核）：** GC-R6、IR-B2 待拍板，D-2 用户暂缓（[存储域成熟化计划](../../../plan/archive/vnext_domain_maturation_plan.md)、[2026-10-26 跟进日志](../../../log/2026-10-26_stage_review_followup.md)）；next/02～05 全卷复审未做，完成前 next/04、05、07 不升现行。
 
 ---
 

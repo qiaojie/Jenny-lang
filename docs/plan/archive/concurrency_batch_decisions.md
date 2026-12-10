@@ -2,7 +2,7 @@
 
 > **状态**：**已拍板并落地**（2026-10-25）。Q-C1–Q-C4 与其余条目均按建议；增量推演 [11 号](../../design/specs/tests/11_concurrency_decisions_delta_dry_run.md)（D-1 已修）。
 > **范围**：[next/02 并发与纤程](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) 推演（[02 号](../../design/specs/tests/02_concurrency_dry_run.md)）未修条目 F-05–F-08、F-11–F-14、F-16、F-17；next/02 附录 B-1、B-2、B-3、B-5；台账 SI-13。B-4（状态爆炸控制）为实测项，不在本单；子任务错误通道（SI-15）与 `ErrorTrace`（ET-1）属 3D。
-> **上游**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 3 细化。
+> **上游**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 3 细化。
 
 ---
 

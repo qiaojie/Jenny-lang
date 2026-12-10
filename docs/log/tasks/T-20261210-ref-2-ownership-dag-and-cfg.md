@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261210-ref-2-ownership-dag-and-cfg`（`Ref-2`：`verify/ownership_checker.ts` 按读写矩阵拆无环 DAG 并消除 `borrow_cfg/build.ts` 7 个全局变量）
 - **批次与分支：** 批次 [`B-20261210-ref-ownership`](../../orchestrator/batches/B-20261210-ref-ownership/plan.md) · 分支 `orch/T-20261210-ref-2-ownership-dag-and-cfg`（对照基准 `develop`）
 - **交接单：** [`docs/handoff/T-20261210-ref-2-ownership-dag-and-cfg.md`](../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md)
-- **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6、附录 A.3-5
+- **上位计划：** [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6、附录 A.3-5
 - **合规依据：** [`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.4、§5 坑 9、[`decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md)
 - **状态：** 🔎 自检通过，待独立验收（实现提交 `23cb7b69`）
 

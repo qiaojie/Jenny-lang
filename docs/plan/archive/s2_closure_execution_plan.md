@@ -2,7 +2,7 @@
 
 > **状态**：✅ **Wave 0～Wave 3 全线收官已验收**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1）。**Wave 0 已于 2026-11-22 完成**（§3.3）。**Wave 1 已于 2026-11-28 完成**（§4.1）。**Wave 2 已于 2026-12-02 完成**（§5.1；延期 5 条 🔴 Major 已在 Wave 3 全清）。**Wave 3** `S2.8-0`～`S2.8-4`、`D342`、`Builtin-Prep-1`～`3`、`P-38`、全仓开放 🔴 Major 清障及汇合收官单 [`S2.8-Z`](../../handoff/T-20261202-s2-8-z-promotion-closeout.md)（2026-12-04 已验收合入 `30396c27`，[验收报告](../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md)）均已验收合入，正式解锁 `v0.2` 规范净版重排切流与 `M0.2.3` C99 后端（§6）。Wave 1 过程记录：`S2.3-0` 已于 2026-11-23 验收合入（`51625ff8`）；`S2.3-1` 拆为 `S2.3-1a` / `S2.3-1b` 两单（见 §4），已加入批次 `B-20261122-s2-wave1`；2026-11-24 按 P-35 重排为 1a / 新 1b / 1d，`D236` 与新 1b 已验收合入（`bde07762`、`1d0d8506`）；2026-11-25 `S2.3-1d`（`5b5ad7b3`）与 `D247` + `D248`（`e433041b`）验收合入，首批 7 单全部完成；同日用户定开健全性清障批 [`B-20261125-s2-wave1b`](../../orchestrator/batches/B-20261125-s2-wave1b/plan.md)（`D254`～`D256`、`D258`、`D242` + `D245` ②③），之后接 `S2.3-2`（批次 [`B-20261125-s2-3-2-arena-jrt`](../../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/plan.md) 已起草，两单）
 > **上级总计划**：[`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §4.1 · [`roadmap_v0.2.md`](../../roadmap/roadmap_v0.2.md) §3.3
-> **防坑参考**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4–§5
+> **防坑参考**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4–§5
 > **台账真值源**：[`docs/ledger/compiler.md`](../../ledger/compiler.md) · [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)
 > **编排工具**：顶层 [`tools/orchestrator.ts`](../../../tools/orchestrator.ts)（V1.1.1，默认 `gemini-4-neon-high` 实施 / `opus-high` 独立验收）
 
@@ -131,7 +131,7 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 
 ## 6. Wave 3 蓝图与收口：`S2.8` 独立复验与同步卷升格
 
-1. 完成 [`vnext_domain_maturation_plan.md`](../vnext_domain_maturation_plan.md) 要求的 `next/04`/`05`/`07` 跨卷复审，以及 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-05`（拆分三卷 `✅`/`❌` 示例块为可独立校验块）；
+1. 完成 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) 要求的 `next/04`/`05`/`07` 跨卷复审，以及 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-05`（拆分三卷 `✅`/`❌` 示例块为可独立校验块）；
 2. 独立验收线在导出副本执行 `regress --full --with-cli`、全量留出探针、多种子 Fuzz 与 GC 四项审计核验，落盘阶段 2 复验报告；
 3. 按 [`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §3.3 五条硬判据，将 **`next/07`、`next/05`、`next/04` 正式升格为“现行”**（`next/03` 同步主体闭环），正式解锁 **`M0.2.3` 第一版 C99 原生后端与 `libjenny_rt v1`**。
 

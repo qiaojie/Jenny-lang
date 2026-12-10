@@ -3,7 +3,7 @@
 - **任务 ID：** `T-20261210-ref-4b-lower-mega-fns`（`Ref-4b`：拆解 `backend/lower/` 4 个巨型闭包函数，单函数 ≤ 500 行，不动 `arena_elide.ts`）
 - **批次与分支：** 批次 [`B-20261210-ref-c99-lower`](../../orchestrator/batches/B-20261210-ref-c99-lower/plan.md) · 分支 `orch/T-20261210-ref-4b-lower-mega-fns`（对照基准 `develop`）
 - **交接单：** [`docs/handoff/T-20261210-ref-4b-lower-mega-fns.md`](../../handoff/T-20261210-ref-4b-lower-mega-fns.md)
-- **上位计划：** [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2（铁律 1～2）、§4.8、附录 A.2-1 / A.3-8
+- **上位计划：** [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §1.2（铁律 1～2）、§4.8、附录 A.2-1 / A.3-8
 - **同类范式与合规依据：** [`T-20261210-ref-3-c99-emit-expr-split.md`](./T-20261210-ref-3-c99-emit-expr-split.md)、[`implementation_sop.md`](../../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5 G4、[`compiler_architecture_guide.md`](../../rules/compiler_architecture_guide.md) §1、§2.5、§5 坑 9
 - **状态：** 🔎 自检通过，待独立验收（实现提交 `0dba3697`）
 

@@ -40,7 +40,7 @@ P-35 第 1 步有两条相互独立的线：
   - next/08 §2、§3、§5；next/10；
   - core/00、core/01、core/03、core/05 中的品牌旁注；
   - `library/builtin/arena.jni`、`domains.jni`。
-- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1。
+- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1。
 
 ---
 

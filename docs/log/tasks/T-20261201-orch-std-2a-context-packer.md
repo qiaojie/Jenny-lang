@@ -3,7 +3,7 @@
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
 - **实现提交：** `6c28f1b0`（初版）、`7b7efcf0`（返工 1：`R1` + `R2` 根治）（分支 `T-20261201-orch-std-2a-context-packer`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2a-context-packer`，起点 `develop @ 68f452cc`）
-- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.3.1、§2.3.2、§4.2 `Orch-Std-2a`、§5 `FC-1`～`FC-3`
+- **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.3.1、§2.3.2、§4.2 `Orch-Std-2a`、§5 `FC-1`～`FC-3`
 - **交接单：** [`T-20261201-orch-std-2a-context-packer.md`](../../handoff/T-20261201-orch-std-2a-context-packer.md)
 
 ## 短计划（G0 / G1）

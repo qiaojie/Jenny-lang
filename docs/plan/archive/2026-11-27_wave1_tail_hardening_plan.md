@@ -2,7 +2,7 @@
 
 > **状态**：已拍板（2026-11-27，用户按修订版推荐选项确认：**`A-split` + `B-3step` + `顺序 1`**；已完成附录 A 评审吸收与 `develop @ f787f818` 实测核验，进入实施排期）
 > **触发背景**：[`B-20261126-wave1-tail`](../../orchestrator/batches/B-20261126-wave1-tail/plan.md) 全批完成（`D287+D164`、`P-29` 第一步、`G-41` 均已验收合入 `develop`），其中第 3 单 `T-20261126-g41-literal-natural-type` 经历 **4 轮返工 / 5 张决策单 / 总耗时 3h40m（Agent 2h52m + 测试 47m54s）/ claude 验收消耗 $17.19（agy 实施 3.26M token）**，并在全批 3 单中反复暴露同一组运行时盲区、基线 fuzz 地雷与编排器机械摩擦。
-> **承接关系**：承接 [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../2026-11-20_compiler_stage_retrospective_and_risk_guide.md)，聚焦 Wave 1 尾部新暴露的 4 类系统性短板，给出可立即执行的分级治本方案。
+> **承接关系**：承接 [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md)，聚焦 Wave 1 尾部新暴露的 4 类系统性短板，给出可立即执行的分级治本方案。
 
 ---
 

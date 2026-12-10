@@ -1,7 +1,7 @@
 # 提案：所有权细则补全（vNext 成熟化 1D）
 
 > **状态**：**已拍板并落地**（2026-10-25，用户“好的”，Q1–Q6 均按建议：`for` 两处 `own` 配对、`E0208` / `E0214` 按宿主是否共享划分、编译器对齐规范放行 `copy` 捕获、具名变体只许字段模式 `E0319`、`val` 可反驳模式 `E0320`、带钩子类型归 `UniqueMove`）。
-> **计划**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 1 切片 1D。
+> **计划**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 1 切片 1D。
 > **依据**：[00 语法推演](../../design/specs/tests/00_syntax_dry_run.md) 🟠-3、🟡-4、🟡-6；[规范一致性审计](../../tests/2026-10-24_spec_consistency_audit.md) 🟠-2、🟠-5、🟠-14b；[05 结构归纳核查](../../design/specs/tests/05_structural_induction_coverage.md) SI-8。
 > **层级**：D1、D2、D7 涉及 L0（MVP core/02），附纸面推演；其余为 L1。
 > **取舍**：七项都是补规则，不加用户标注（A 不变）；D1、D7 堵住双释放通道，D2 让诊断码一码一义（B 增强）；C 不涉及。

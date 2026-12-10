@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-ref-ownership` 唯一单，与并行批 `B-20261210-std-found-2` 零文件冲突并行开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-ref-2-ownership-dag-and-cfg`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6（`Ref-2` 规格）与附录 A.3-5（防 `K` 指标数字游戏化，以字段读写矩阵收窄为硬验收标准）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.6（`Ref-2` 规格）与附录 A.3-5（防 `K` 指标数字游戏化，以字段读写矩阵收窄为硬验收标准）
   - 同类成功拆层模板参考：[`docs/plan/archive/decl_check_split_design.md`](../plan/archive/decl_check_split_design.md)
   - 全部代码触点：[`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)（5,761 行）、[`compiler/src/verify/borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts)（7 个模块级可变全局变量）、[`compiler/src/state_reset.ts`](../../compiler/src/state_reset.ts)（L48–L54 `resetBorrowCfgState` 登记）、[`docs/tests/patch_census.py`](../../docs/tests/patch_census.py)（`DYNAMIC_DIRS`）
   - 既有上游消费方（保持导出签名兼容，不改语义）：[`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts)、[`compiler/src/verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`compiler/src/verify/flow_summary.ts`](../../compiler/src/verify/flow_summary.ts)

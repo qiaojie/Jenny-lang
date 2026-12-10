@@ -4,7 +4,7 @@
 - **分支和起点：** `develop`（`C99-1a`/`C99-1b`、`C99-0` 与 `C99-2a` 均已验收合入并推送，全仓开放 🔴 Major = **0**，基准提交见本单提交）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261207-c99-2b-domains-modules`）
 - **必读：**
-  - [`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3、§4.6（`C99-2b` 详细规格）、§5.1–§5.3（防坑清单、四层诊断与 32 位边界）
+  - [`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §1、§3、§4.6（`C99-2b` 详细规格）、§5.1–§5.3（防坑清单、四层诊断与 32 位边界）
   - [`docs/tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md`](../tests/2026-12-07_c99_2a_codegen_core_acceptance_rework2.md) §需留意事项（多模块解析边界与 `tryFindMonoMethod` 收紧建议）
   - 现行 `backend/c99/` 与 `backend/lower/` 真值代码：[`compiler/src/backend/c99/`](../../compiler/src/backend/c99/)（`context.ts` `:702-711` & `:774-779` `DOMAIN_DEFERRED_TO_C99_2B` 门控点、`emit_decl.ts`、`emit_expr.ts`、`emit_stmt.ts`、`emit_pat.ts`、`emit_builtin.ts`、`driver.ts`）、[`compiler/src/backend/lower/index.ts`](../../compiler/src/backend/lower/index.ts)（`lowerModuleGc()` 与 `gc_typeinfo`/`gc_roots`/`gc_guards`）
   - 已验收纯 C 运行时头文件：[`runtime/c99/rt_stack.h`](../../runtime/c99/rt_stack.h)、[`rt_arena.h`](../../runtime/c99/rt_arena.h)、[`rt_handle.h`](../../runtime/c99/rt_handle.h)、[`rt_gc.h`](../../runtime/c99/rt_gc.h)、[`rt_golden.h`](../../runtime/c99/rt_golden.h)、[`rt_config.h`](../../runtime/c99/rt_config.h)

@@ -46,5 +46,5 @@
 ## 3. 没做 / G5 交接
 
 - **实现提交**：`7defd11f`（本地 `develop`，未推送远端）。
-- **已闭环**：`C99-3` `Q1=A` 延后项中的 Windows 全量差分、真 32 位原生运行（`i686-pc-windows-msvc`）与 32 位 `P-40` L2 基准均已完成实测并回填至 [`2026-12-09_m0_2_3_c99_l2_benchmarks.md`](../../tests/2026-12-09_m0_2_3_c99_l2_benchmarks.md) §6.2、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2 与 [`todo.md`](../../plan/todo.md)。
+- **已闭环**：`C99-3` `Q1=A` 延后项中的 Windows 全量差分、真 32 位原生运行（`i686-pc-windows-msvc`）与 32 位 `P-40` L2 基准均已完成实测并回填至 [`2026-12-09_m0_2_3_c99_l2_benchmarks.md`](../../tests/2026-12-09_m0_2_3_c99_l2_benchmarks.md) §6.2、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) §6.2 与 [`todo.md`](../../plan/todo.md)。
 - **留待后续**：`D435`（别名记录变体构造检查器误拒，基线既有、范围外）另行清债单处理；本单改动待独立验收线复核（状态：自检通过，待独立验收）。

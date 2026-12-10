@@ -1,7 +1,7 @@
 // ============================================================================
 // runtime/profiler —— jrt 旁路抽象机计数分析器（JrtProfiler 切片 A1 + A2）
 //
-// 依据：docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3
+// 依据：docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md v3
 //       docs/handoff/T-20261201-jrt-profiler-a1.md（切片 A1）
 //       docs/handoff/T-20261205-jrt-profiler-a2.md（切片 A2，含第 0 步核对补充）
 //

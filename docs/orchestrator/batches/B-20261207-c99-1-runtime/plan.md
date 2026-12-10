@@ -53,7 +53,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：按已拍板定案的 [`M0.2.3` C99 开发计划 `v1.1`](../../../plan/2026-12-07_m0_2_3_c99_backend_plan.md)（`C99-Q1`～`Q4` 全选 `A`），本批次在对接编译器代码生成器之前，先在顶层独立纯 C 目录 **`runtime/c99/`**（与 `compiler/`、`library/`、`formal/` 平级）中独立实现并验真整套单线程同步运行时 **`libjenny_rt v1`**（`L0 + L1 + RT-12a` + 黄金事件流）：
+- **背景与目标**：按已拍板定案的 [`M0.2.3` C99 开发计划 `v1.1`](../../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md)（`C99-Q1`～`Q4` 全选 `A`），本批次在对接编译器代码生成器之前，先在顶层独立纯 C 目录 **`runtime/c99/`**（与 `compiler/`、`library/`、`formal/` 平级）中独立实现并验真整套单线程同步运行时 **`libjenny_rt v1`**（`L0 + L1 + RT-12a` + 黄金事件流）：
   1. **`C99-1a`（`T-20261207-c99-1a-rt-core`）**：实现 `RT-01`（对齐分配器 + `JENNY_RT_AUDIT_ALLOC` 跨平台零泄漏站位追踪 + 算术/边界故障桩）、`RT-02`（`ptr - 8` 字符串 RC 头、`P-40` 方案 `1a` `__jn_str_hash32_nonzero` 缓存前终混、UTF-8 校验与动态字面量池）、`RT-03`/`RT-12a`（16B 错误注册表、清理帧链、`FAULT_DURING_TEARDOWN` 升格、契约遥测）、`RT-04`（6 槽 `jn_vtable_hdr_t` 对齐 `R03 §2.2` 并留痕同步 `RT-Vol.2`、10 槽 `jn_type_dict_t`）、`RT-05`（64 位虚存/32 位分块旁路帧栈）、`RT-06`（全局分段 `JnArenaTable` + 四借用表 + `pending` 延迟释放）、`RT-07`（`HandleTable` + `Deferred` + `$2P$` 四标签 `borrow`/`rcheck`），并建立 64/32 位双跑纯 C 回归门禁 **`E48`**；
   2. **`C99-1b`（`T-20261207-c99-1b-rt-gc`）**：实现 `RT-08` 双模式托管堆 GC 引擎（`cyclic` 影子栈/复合根双链表/`KA`/`KB`/两遍清扫/7 步续点域退出 + `rc_only` Debug 非递归 Tarjan SCC `GC_CYCLE_LEAK_DETECTED` + Release/无 GC 物理裁剪符号门禁）与 `rt_golden.{h,c}`（`schema_version: 1` 13 类零裸地址 NDJSON 发射器 + 四项安全点独立审计），直接用 `compiler/runtime/golden_stream.ts` 严格校验器交叉验证。
 - **开跑时机、定向门禁与并发防撞**：本批次全部实现位于顶层 `runtime/c99/` 与 `compiler/tests/c99_rt/`，与正在推进的前端车道（`B-20261205-slice-c-solver`、`B-20261207-pre-c99-red-majors`、`B-20261207-p40-u32-hash`）及 `library/std/` Wave 1A **核心代码零冲突**；且因不触及 `compiler/src/`、`compiler/runtime/`、`library/` 或 `docs/design/specs/reference/`，批次已开启失败关闭定向门禁 **`regress_only = ["E19", "E37", "E43", "E48"]`**（同时自动跳过无关的 TS `jrt` `fuzz`；一旦误改前端/标准库/规范将自动回退全量回归），推上 `origin/develop` 后**立即可并行启动 `node tools/orchestrator.ts run B-20261207-c99-1-runtime`**。
@@ -260,10 +260,10 @@
 - **详细文档**：[任务日志](../../../log/tasks/T-20261207-c99-1a-rt-core.md) · [交接单](../../../handoff/T-20261207-c99-1a-rt-core.md) · [详细流水](runs/T-20261207-c99-1a-rt-core.md)
 - **需你留意的任务事项（共 11 项）**：
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64 位与 32 位（-m32，含 JN_ALIGN8 与全部 offsetof/sizeof _Static_assert）及 ASan+UBSan+LSan 全绿。
-  - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按现行规范 R02 §1.5 / R11 §1.2 / RT-Vol.3 §1.1（8+P=12B / 8+2P=16B）实现与 _Static_assert 锁定，未越权修改计划文档。
+  - 开发计划 docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按现行规范 R02 §1.5 / R11 §1.2 / RT-Vol.3 §1.1（8+P=12B / 8+2P=16B）实现与 _Static_assert 锁定，未越权修改计划文档。
   - RT-Vol.2 升级至 v2.2 并同步 runtime/README.md L16，卷首已注明 P-12 §3.1 RT-04（L99）仅作 4 字段概览，本单未改 P-12、RT-Vol.1（L115 旧名 __jn_fnv1a32_nonzero 归 P-40 落地单同步）及 RT-Vol.2 §2.1（FaultCode 17 项剔除 v0.4/jrt 后余 15 项含 OS 级 STACK_OVERFLOW）。
   - Windows i686-pc-windows-msvc 32 位目标未在 Linux 编排机实测（待用户 Windows 主机复验）；Linux 编排机已以 clang 18.1.3 与 gcc 13.3.0 完整实测 64/32 位（-m32）、全模块默认生产 -Werror 及不可恢复 ASan+UBSan 全绿。
-  - 开发计划 docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按正式规范 R02 §1.5 / R11 §1.2（12B / 16B）锁定，未越权修改计划文档。
+  - 开发计划 docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md §5.3 L265 记 32 位 ArenaRef=16B / ArenaSliceRef=24B 为笔误，本单严格按正式规范 R02 §1.5 / R11 §1.2（12B / 16B）锁定，未越权修改计划文档。
   - RT-Vol.2 v2.2 与 runtime/README.md L16 已同步 6 槽 vtable 并注明 P-12 §3.1 RT-04 L99 仅作 4 字段概览，本单未改 P-12、RT-Vol.1 与 RT-Vol.2 §2.1。
   - Windows i686-pc-windows-msvc 32 位档仍未实测，只在 Linux 上用 -m32 验证过；VirtualAlloc、_aligned_malloc、SRWLOCK 分支待用户在 Windows 主机复验，已记入 todo.md 新增待办。
   - 零尺寸 Arena 对象在 C 运行时共用同一地址、借用永不冲突，而 jrt 按槽位判冲突；内存安全不受影响，但 @safe 直访轨的故障报告可能分叉，须在 C99-2 降级前定口径，已记入 todo.md 新增待办。

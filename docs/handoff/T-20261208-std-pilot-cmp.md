@@ -5,8 +5,8 @@
 - **工作位置：** 编排器独立 worktree（`orch/T-20261208-std-pilot-cmp`，属批次 `B-20261208-orch-std-4-pilot`）
 - **必读：**
   - 标准库模块拆分与接口规划清单（已定案 `v3`）：[`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../plan/2026-12-01_std_modules_and_interfaces_plan.md)（§1 全局统一接口准则、§3.2 `std.cmp` 精确规格）
-  - Phase 1 标准库建设执行计划（`v4`）：[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)（§2.2 统一四步验收准则、§4.1 Pilot 批次）
-  - 标准库编排扩展计划（`v3`）：[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（§2 `std_factory` 阶段流转、§2.5 五向摩擦归因、§4.3 Pilot 验收口径）
+  - Phase 1 标准库建设执行计划（`v4`）：[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)（§2.2 统一四步验收准则、§4.1 Pilot 批次）
+  - 标准库编排扩展计划（`v3`）：[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（§2 `std_factory` 阶段流转、§2.5 五向摩擦归因、§4.3 Pilot 验收口径）
   - 现行语言规范与内建真值：[`R03 §1.2`](../design/specs/reference/03_traits_and_generics.md)（`Eq`/`Ord`/`Hash`/`Default`/`Clone` 成组覆写铁律 `E0511` 与 `P-40` `u32` 哈希）、[`R08 §2–§3`](../design/specs/reference/08_ownership_and_borrowing.md)（`own` 形参移交、尾返回隐式移动与 `W0203` 冗余 `own` 禁令）、[`library/builtin/marker.jni`](../../library/builtin/marker.jni)（`Ordering` 内建枚举真值）
   - 工程与验收纪律：[`docs/rules/project_discipline.md`](../rules/project_discipline.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/ledger/ai_friction.md`](../ledger/ai_friction.md)
 - **结构设计卡：** 不适用（`step0_required: false`；本单走 `workflow: "std_factory"` 标准库专属流水线 `DESIGNING → IMPLEMENTING → PREFLIGHT → ACCEPTING`）。

@@ -46,7 +46,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：第 1 单 `C99-P0` 与第 2a 单 `C99-P1a`（`eb947b78`）均已独立验收并合入本地 `develop`。本批次为清障计划 [`docs/plan/2026-12-08_c99_3_remediation_plan.md`](../../../plan/2026-12-08_c99_3_remediation_plan.md) 的 **最后一张代码清障单（第 2b 单 `C99-P1b`）**，收口全部剩余 40 条 `backend/c99` P1 缺口、3 条 `P2-B` 项，并同步关闭全仓当前唯一开放 🔴 Major [`D411`](../../../../ledger/compiler.md#d411)，为复工 `C99-3` 全量绿灯准出扫清最后障碍。
+- **背景与目标**：第 1 单 `C99-P0` 与第 2a 单 `C99-P1a`（`eb947b78`）均已独立验收并合入本地 `develop`。本批次为清障计划 [`docs/plan/archive/2026-12-08_c99_3_remediation_plan.md`](../../../plan/archive/2026-12-08_c99_3_remediation_plan.md) 的 **最后一张代码清障单（第 2b 单 `C99-P1b`）**，收口全部剩余 40 条 `backend/c99` P1 缺口、3 条 `P2-B` 项，并同步关闭全仓当前唯一开放 🔴 Major [`D411`](../../../../ledger/compiler.md#d411)，为复工 `C99-3` 全量绿灯准出扫清最后障碍。
 - **本单核心交付（全程 `compiler/src/verify/` 0 修改，严守 `E43`）**：
   1. **关闭 🔴 [`D411`](../../../../ledger/compiler.md#d411)**：内层块给外层 `var` 视图变量重绑 arena 视图时，将新建读守卫收归被赋值变量的声明作用域深度（解决 `x02_outer_view_rebind.jn` `rb`/`rf` 提前解锁）；
   2. **`P1-E`（10 项）**：`T? ! E` 内 `p?`、`?.` 可空字段压平、`Result` 错误联合拓宽与控制流壳提升、`match f64?` 字面量模式；

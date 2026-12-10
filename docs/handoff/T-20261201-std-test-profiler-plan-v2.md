@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `std-test-profiler-plan-v2`（基于 `develop` @ `3ef3604e`），手动规划文档线（不进编排器）
 - **工作位置：** worktree `F:/projects/.worktrees/jenny/std-test-profiler-plan-v2`
-- **必读：** [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（含 §8 `claude-code` 评审 `A1`～`A4`、`B1`～`B8`、`C1`～`C9` 与 §8.6 三层定位）、[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)、[`docs/roadmap/roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)
+- **必读：** [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（含 §8 `claude-code` 评审 `A1`～`A4`、`B1`～`B8`、`C1`～`C9` 与 §8.6 三层定位）、[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)、[`docs/roadmap/roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)
 - **结构设计卡：** 不适用（专项方案 `v2` 定稿修订）
 - **落地的提案：** 无
 
@@ -16,10 +16,10 @@
 
 ## 要做什么
 
-1. 修订 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 至 `v2` 定稿：
+1. 修订 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) 至 `v2` 定稿：
    - 逐项闭环落实 `A1`～`A4`、`B1`～`B8`、`C1`～`C9`、`§8.6` 与用户 `Q1`～`Q4`；
    - **原样保留** §8 `claude-code` 评审全文（第 381～478 行零删改），在文末追加 `## 9. v2 修订与用户拍板处置对照表`。
-2. 按评审 §8.6 第 5 条，在 [`docs/roadmap/roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项同步登记“C99 原生基准与 `jrt` 参考指标秩相关校准及低相关指标退役”后续项；同步微调 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md) §2.4 措辞（对齐“参考指标”）、[`docs/plan/todo.md`](../plan/todo.md) 与 [`MEMORY.md`](../../MEMORY.md) §1 版本号至 `v2`。
+2. 按评审 §8.6 第 5 条，在 [`docs/roadmap/roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项同步登记“C99 原生基准与 `jrt` 参考指标秩相关校准及低相关指标退役”后续项；同步微调 [`2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md) §2.4 措辞（对齐“参考指标”）、[`docs/plan/todo.md`](../plan/todo.md) 与 [`MEMORY.md`](../../MEMORY.md) §1 版本号至 `v2`。
 
 ## 不做什么
 
@@ -42,7 +42,7 @@
 
 - **状态：** 🔎 自检通过，待独立验收
 - **Agent 和时间：** agy-code，2026-12-01
-- **结果：** 已完成 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v2` 定稿修订，逐条闭环吸收 `claude-code` 评审 `A1`～`A4`、`B1`～`B8`、`C1`～`C9` 与 `§8.6` 三层定位意见并落盘用户 `Q1`～`Q4` 拍板结论（第 8 节评审全文逐字节原样保留，文末附第 9 节处置对照表）；同步在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) 登记 C99 原生秩相关校准与低相关指标退役项，并更新 `todo.md`、`MEMORY.md` 与编排器扩展计划交叉引用。
+- **结果：** 已完成 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v2` 定稿修订，逐条闭环吸收 `claude-code` 评审 `A1`～`A4`、`B1`～`B8`、`C1`～`C9` 与 `§8.6` 三层定位意见并落盘用户 `Q1`～`Q4` 拍板结论（第 8 节评审全文逐字节原样保留，文末附第 9 节处置对照表）；同步在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) 登记 C99 原生秩相关校准与低相关指标退役项，并更新 `todo.md`、`MEMORY.md` 与编排器扩展计划交叉引用。
 - **提交：** `4be749e3`（交接单）、`760f7dfa`（方案 `v2` 与关联路线图更新）及本汇总提交。
 - **验证：** 第 8 节评审原文逐字节无损校验通过；全文相对链接扫描 `0` 断链、`0` 本机 `file:` 链接；`node tools/preflight.ts --task T-20261201-std-test-profiler-plan-v2 --base develop --skip-impact --skip-census` 退出码 `0`。
 - **没做 / 遗留：** 实现代码按定稿拆分的 `A1` $\rightarrow$ `A2` $\rightarrow$ `B` 三片独立派单执行。

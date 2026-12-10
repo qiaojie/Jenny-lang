@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-ref-c99-lower` 第 2 单，紧接 `T-20261210-ref-3-c99-emit-expr-split` 合入后开跑；与并行批 `B-20261210-std-found-3-5` 零文件冲突）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-ref-4b-lower-mega-fns`）
 - **必读：**
-  - [`docs/plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.8（`Ref-4b` 规格）、§1.2 铁律 2（严禁平移 `arena_elide.ts`）与附录 A.2-1 / A.3-8（单函数务实目标 **≤ 500 行**）
+  - [`docs/plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) §4.8（`Ref-4b` 规格）、§1.2 铁律 2（严禁平移 `arena_elide.ts`）与附录 A.2-1 / A.3-8（单函数务实目标 **≤ 500 行**）
   - 全部代码触点：
     - [`compiler/src/backend/lower/mono.ts`](../../compiler/src/backend/lower/mono.ts)（2,297 行，`collectMonoProgram`）
     - [`compiler/src/backend/lower/gc_roots.ts`](../../compiler/src/backend/lower/gc_roots.ts)（1,518 行，`lowerModuleRoots`）

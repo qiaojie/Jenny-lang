@@ -1,6 +1,6 @@
 # `benchmarks/std_probes/` —— 标准库专用渐近规模探针目录
 
-本目录遵循 [`docs/rules/project_discipline.md`](../../docs/rules/project_discipline.md) 基准纪律与 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§3.4、§4.2、§6.1 切片 `B`），专门存放供 [`tools/std_test.ts`](../../tools/std_test.ts) 采集 `jrt` 抽象机多尺度渐近阶（`C5`）的专用规模探针文件。
+本目录遵循 [`docs/rules/project_discipline.md`](../../docs/rules/project_discipline.md) 基准纪律与 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§3.4、§4.2、§6.1 切片 `B`），专门存放供 [`tools/std_test.ts`](../../tools/std_test.ts) 采集 `jrt` 抽象机多尺度渐近阶（`C5`）的专用规模探针文件。
 
 ## 1. 目录定位与与 `benchmarks/seed_10/` 的分工
 

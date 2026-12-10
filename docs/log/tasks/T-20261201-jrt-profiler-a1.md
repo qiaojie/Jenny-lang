@@ -2,7 +2,7 @@
 
 - **任务**：`JrtProfiler` 切片 A1 —— `jrt` 旁路 `T1/T2` 抽象机计数账本（含 `Vec` 几何容量模型与二维内存域评分）、`runOneInner` 异常隔离边界、`jenny run --profile` 与 `runtime/` `E37` 状态守卫
 - **交接单**：[`docs/handoff/T-20261201-jrt-profiler-a1.md`](../../handoff/T-20261201-jrt-profiler-a1.md)
-- **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3
+- **所属方案**：[`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3
 - **工作分支**：`orch/T-20261201-jrt-profiler-a1`
 - **对照基准**：`develop`（`d5703bbe`）；本轮开工 `HEAD`：`9cf9e531`；功能实现提交：`59a3fce7`；返工补测提交：`f20ea9ae`
 - **当前阶段**：返工完成（自检通过，待独立验收）

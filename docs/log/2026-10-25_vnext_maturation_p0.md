@@ -1,6 +1,6 @@
 # 开发日志：vNext 存储域成熟化 · 阶段 0（台账与清障，2026-10-25）
 
-> 计划：[`../plan/vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §4 阶段 0；台账：[`../design/next/tests/defect_ledger.md`](../design/specs/tests/defect_ledger.md)。
+> 计划：[`../plan/vnext_domain_maturation_plan.md`](../plan/archive/vnext_domain_maturation_plan.md) §4 阶段 0；台账：[`../design/next/tests/defect_ledger.md`](../design/specs/tests/defect_ledger.md)。
 
 ## 1. 台账
 

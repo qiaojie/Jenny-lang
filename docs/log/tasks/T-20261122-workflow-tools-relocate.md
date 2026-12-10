@@ -35,7 +35,7 @@
 1. **类型检查守卫作为 preflight 第 1 项的子步骤，不单列第 9 项：** 保持“8 项检查”口径、退出码语义与设计 §3.1 一致。
 2. **没有 `compiler/node_modules/typescript`（或没有 `tools/tsconfig.json`）时跳过并给提示，不算失败：** 例如 `git archive` 导出目录；有依赖时才拦截。
 3. **单测第 11 组：** 有 `compiler/node_modules` 时用软链接进临时仓库（前面用例留下过空目录，先清掉），断言类型错误被 preflight 与钩子拦、修好放行、`vscode-jenny` 豁免、无关改动不触发；没有依赖时只断言“跳过且退出码 0”。因此无依赖的导出目录姿态是 100 条断言，有依赖是 103 条。
-4. **历史记录不改写，唯一例外是失效的链接目标：**  已关闭任务的交接单、任务日志、验收报告，以及 `docs/plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md`（阶段回顾）里的旧路径保留原样，作为当时的证据。
+4. **历史记录不改写，唯一例外是失效的链接目标：**  已关闭任务的交接单、任务日志、验收报告，以及 `docs/plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md`（阶段回顾）里的旧路径保留原样，作为当时的证据。
 
 ### 根本解决还是临时补丁
 

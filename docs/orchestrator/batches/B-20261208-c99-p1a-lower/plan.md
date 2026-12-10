@@ -44,7 +44,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：第 1 单 `C99-P0`（`f48c9226`）已独立验收合并并推送至 `origin/develop`，全部 10 项高危内存安全与静默错码根因清零。本批次为清障计划 [`docs/plan/2026-12-08_c99_3_remediation_plan.md`](../../../plan/2026-12-08_c99_3_remediation_plan.md) 的 **第 2a 单（`C99-P1a`）**，聚焦**中立层 `sema/` 与共用降级层 `backend/lower/`**，一次打通 46 条单态化与物理布局缺口。
+- **背景与目标**：第 1 单 `C99-P0`（`f48c9226`）已独立验收合并并推送至 `origin/develop`，全部 10 项高危内存安全与静默错码根因清零。本批次为清障计划 [`docs/plan/archive/2026-12-08_c99_3_remediation_plan.md`](../../../plan/archive/2026-12-08_c99_3_remediation_plan.md) 的 **第 2a 单（`C99-P1a`）**，聚焦**中立层 `sema/` 与共用降级层 `backend/lower/`**，一次打通 46 条单态化与物理布局缺口。
 - **本单核心交付（全程 `compiler/src/verify/` 0 修改，严守 `E43`）**：
   1. **`P1-A`（24 项）**：在中立层 `sema/type_subst.ts` 实现多跳具体关联类型投影归约器（失败关闭，不退回宿主 `declKey`），接入 `mono.ts`/`layout.ts`/`c99/context.ts`，补齐泛型结构体/枚举字段传播、关联类型方法调用（`E0207-P35`/`E0515-P38`）与 `@operator("+")`（`E0339-P44`）；
   2. **`P1-B`（9 项）**：实现 `sema/type_id.ts` `TypeQueryContext.evalConstInt` 常量求值器（顶层 `const`、形参转发 `const N`、算术表达式、关联常量），打通 `[N]T` `const N` 扩展 Trait（含 `E0339-P61`）；

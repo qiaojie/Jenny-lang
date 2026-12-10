@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 第 1 单（无批内前置），**带第 0 步（`step0_required: true`）**。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-1`；落实已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-1`；落实已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）。
 - **防撞车调度：** 主线 `S2.7` 与 `D332` 已全部验收合入 `develop` ✅；本批次会修改 `compiler/runtime/jrt.ts` 与 `library/builtin/*.jni`，须与轨 B [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md) **按序错峰串行**（严禁同时跑两个改 `jrt.ts` 的批次），但可与纯前端的 [`B-20261202-std-prep-frontend`](../orchestrator/batches/B-20261202-std-prep-frontend/plan.md) 并行（若两者一前一后合入更省 `call_sig.ts` 邻近行合并）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-builtin-prep-1`。
 - **工作位置：** 独立 worktree，不碰主工作区。

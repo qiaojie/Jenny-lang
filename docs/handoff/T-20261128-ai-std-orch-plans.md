@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `ai-std-orch-plans`（基于 `ai-skill-v1` @ `d806e222`），手动文档线（不进编排器）
 - **工作位置：** worktree `F:/projects/.worktrees/jenny/ai-std-orch-plans`
-- **必读：** [`ROADMAP.md`](../../ROADMAP.md)、[`MEMORY.md`](../../MEMORY.md) §1–§4、[`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)、[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、[`docs/plan/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/2026-11-28_ai_coding_skill_and_trial_plan.md)、[`docs/tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)
+- **必读：** [`ROADMAP.md`](../../ROADMAP.md)、[`MEMORY.md`](../../MEMORY.md) §1–§4、[`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)、[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、[`docs/plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/archive/2026-11-28_ai_coding_skill_and_trial_plan.md)、[`docs/tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)
 - **结构设计卡：** 不适用（本单为规划立项文档单，其中编排器扩展计划自身即为后续实施切片的顶层架构设计蓝图）
 - **落地的提案：** 无
 
@@ -14,10 +14,10 @@
 1. **总的分阶段模型训练计划**：[`docs/plan/2026-11-28_ai_model_training_master_plan.md`](../plan/2026-11-28_ai_model_training_master_plan.md)
    - 与 `ROADMAP.md`（`v0.2 → v0.3 → v0.4 → v1.0`）里程碑严格对齐，规划“阶段一：上下文/Skill 工程与 `std` 语料及摩擦工厂（零权重训练）→ 阶段二：`v0.3` 规范与 `std v1` 冻结后的冷启动蒸馏 SFT + 离线偏好对齐 DPO → 阶段三：`v0.4`–`v1.0` 原生快速编译器闭环可验证强化学习 RLVR / GRPO 与自举软件工厂”三阶段演进路径；
    - 定义统一语料资产 JSONL Schema、防评测集污染铁律、五大实证指标（`TCR`、`ECC`、`Pass@1 & Heal@k`、`SHR`、`HCS`）评测协议及各阶段准入/准出门禁。
-2. **第一阶段的 `std` 库打造计划**：[`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)
+2. **第一阶段的 `std` 库打造计划**：[`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)
    - 遵循 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四阶闭环纪律，规划前置清障步（清理 `T-20261128-ai-coding-skill-v1` 先导盲测暴露的 4 项编译器/`jrt` 阻塞项）与两波次模块建设路线（Wave 1A 纯同步零新语法/零 FFI 立即可建模块群 vs Wave 1B `v0.3` 迭代器/格式化/宿主 PAL 模块群）；
    - 明确“强模型设计 `.jni` + 廉价快速模型盲写 `.jn` + 强模型对抗验收与状态机差分测试”生产规程、多模型横向盲测压测矩阵，以及每批次摩擦五向分流与 Skill/诊断/规范回哺机制。
-3. **编排器的设计开发计划**：[`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)
+3. **编排器的设计开发计划**：[`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)
    - 在现有 `tools/orchestrator/`（V1.1.1）上以 100% 向后兼容方式扩展 `workflow: "std_factory"` 模式；
    - 给出三角色配置 Schema、扩展状态机（`DESIGNING` / `BLUEPRINT_REVIEW` / `IMPLEMENTING` 盲盒沙箱 / 快速 `std` `PREFLIGHT` / 对抗 `ACCEPTING`）、保行号剥离 `jenny_test` 的无 `.git` 物理盲盒沙箱、受监控 `jenny` CLI 遥测包装器与首稿快照保护、SFT/Self-Heal/DPO 语料导出器、阶段写范围硬门禁、`docs/ledger/ai_friction.md` 台账集成，以及分切片开发与真实 CLI 验证计划。
 

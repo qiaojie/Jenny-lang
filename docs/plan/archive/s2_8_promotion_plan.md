@@ -37,7 +37,7 @@
 
 ### 2.0 成熟化阶段“独立验收未通过”历史溯源（三卷与 `next/03` 共用背景）
 
-[`vnext_domain_maturation_plan.md`](../vnext_domain_maturation_plan.md) §8 仍写“阶段 1、2b、3 主体工作完成，独立验收未通过”，原因是 2026-10-26 独立评审（[`2026-10-25_vnext_maturation_stage_report.independent_review.md`](../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)）检出 5 🔴（`IR-B1`–`IR-B5`）、10 🟠（`IR-M1`–`IR-M10`）、6 🟡（`IR-N1`–`IR-N6`）并要求转入全量纸面推演。
+[`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §8 仍写“阶段 1、2b、3 主体工作完成，独立验收未通过”，原因是 2026-10-26 独立评审（[`2026-10-25_vnext_maturation_stage_report.independent_review.md`](../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)）检出 5 🔴（`IR-B1`–`IR-B5`）、10 🟠（`IR-M1`–`IR-M10`）、6 🟡（`IR-N1`–`IR-N6`）并要求转入全量纸面推演。
 
 经核对 [`defect_ledger.md`](../../design/specs/tests/defect_ledger.md) §A.19–§A.28 与后续收口报告（[28 号](../../design/specs/tests/28_full_dry_run_summary.md)、[30 号](../../design/specs/tests/30_fix_landing_redry.md)、[31 号](../../design/specs/tests/31_reverify_consolidation.md)、[32 号](../../design/specs/tests/32_axiom_round1_consolidation.md)、[34 号](../../design/specs/tests/34_k0v4_rev1_directed_reverify.md)、[36–37 号](../../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[39 号](../../design/specs/tests/39_arena_alias_write_rederivation.md)）：
 
@@ -129,7 +129,7 @@
 1. **严守规范变更 SOP §3 第 3 步（同批落地）**：任何会导致规范与编译器/真值源/语料/审计工具产生语义分叉的改动，**必须放在同一切片内同批落地**，绝不把“改规范”与“改编译器/工具/语料”拆成两单造成中间态。
 2. **工具先于拆块**：`G-05`（判据 4）要求“反例示例块标注期望码，`spec_audit` 零意外诊断”，但现行 `spec_audit.ts` 对任何报诊断的非 `fragment` `jenny` 块均计 D3。把 `spec_audit.ts` 的 `expect=` 断言能力与 `D5` 扩口匹配（补入 `待\s*dry-run` 与 `待用户裁定`，消除漏扫）作为前置工具单 **`S2.8-0b`**（或合并进 `S2.8-1`），即可让后续三卷每单一合入就由 `E15` `spec_audit` 锁死零回退。
 3. **写盘冲突隔离**：`next/07`、`next/05`、`next/04`、`next/03` 四卷彼此独立，但都会往 `compiler/tests/runtime/exec_tests.ts` 追加绕检用例，且 `next/05`/`next/04` 均可能触及 `next/08`（若 `Q2`/`Q3` 选改码或 `S2.8-Z` 统一翻状态）。**方案将 `next/08` 状态翻转（`vnext` → `现行`）统一收口到最后一单 `S2.8-Z`**（或由各卷单只改本卷，避免多单抢改 `next/08` 与 `diag-sync` 生成物）。
-4. **独立验收线执掌升格印章**：卷首成熟度改“现行”、[`docs/design/specs/README.md`](../../design/specs/README.md) §2 状态栏升格、[`vnext_domain_maturation_plan.md`](../vnext_domain_maturation_plan.md) §8 闭环与阶段 2 升格复验报告，全部留到 **`S2.8-Z`** 在全量留出探针 + `regress --full --with-cli` + 多种子 `fuzz` + GC 四项审计全部通过后执行，不提前由实施线自签“现行”。
+4. **独立验收线执掌升格印章**：卷首成熟度改“现行”、[`docs/design/specs/README.md`](../../design/specs/README.md) §2 状态栏升格、[`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §8 闭环与阶段 2 升格复验报告，全部留到 **`S2.8-Z`** 在全量留出探针 + `regress --full --with-cli` + 多种子 `fuzz` + GC 四项审计全部通过后执行，不提前由实施线自签“现行”。
 
 ### 3.2 切片划分总表
 
@@ -212,6 +212,6 @@ flowchart LR
 - **上游与对照文档**：
   - [`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §3.3 / §3.4 / §4
   - [`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) §5.1 / §6
-  - [`vnext_domain_maturation_plan.md`](../vnext_domain_maturation_plan.md) §2 / §8
+  - [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) §2 / §8
   - [`defect_ledger.md`](../../design/specs/tests/defect_ledger.md)
   - [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)

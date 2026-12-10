@@ -21,7 +21,7 @@
 
 ## 2. `v2` 修订闭环、定点复核与用户拍板定案
 
-- [`P-36` (`v2` + 附录 D)](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`P-37` (`v2` + 附录 D)](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)、[`BI1`](../../ledger/builtin_inherent_impl.md)、[`ai_friction.md` (`AF1`)](../../ledger/ai_friction.md)、[`builtin_gaps.md`](../../ledger/builtin_gaps.md)、[模块接口清单 `v2`](../../plan/2026-12-01_std_modules_and_interfaces_plan.md)、[第一阶段建设计划](../../plan/2026-11-28_phase1_std_construction_plan.md)、[`todo.md`](../../plan/todo.md) 与 [提案总索引](../../design/specs/proposal/README.md) 均已完成定点复核（附录 C 均 0 Blocker / 0 Major 通过）并写入 2026-12-02 用户正式拍板结论（附录 D）：
+- [`P-36` (`v2` + 附录 D)](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`P-37` (`v2` + 附录 D)](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)、[`BI1`](../../ledger/builtin_inherent_impl.md)、[`ai_friction.md` (`AF1`)](../../ledger/ai_friction.md)、[`builtin_gaps.md`](../../ledger/builtin_gaps.md)、[模块接口清单 `v2`](../../plan/2026-12-01_std_modules_and_interfaces_plan.md)、[第一阶段建设计划](../../plan/archive/2026-11-28_phase1_std_construction_plan.md)、[`todo.md`](../../plan/todo.md) 与 [提案总索引](../../design/specs/proposal/README.md) 均已完成定点复核（附录 C 均 0 Blocker / 0 Major 通过）并写入 2026-12-02 用户正式拍板结论（附录 D）：
   - `P36-Q3` 选**方案 C**（字符串 5 项 + `char` 4 项下沉 `library/builtin/` 随 `Builtin-Prep-2` 落地，其余走 `std` 扩展 Trait + 自由函数双轨）；
   - `P37-Q1` 选 **`1A`**（`as_slice` 维持 `D233 Q1=A` 跟随宿主可变权限不打 `!ro`，新增 `as_mut_slice` 并在 [`ai_friction.md`](../../ledger/ai_friction.md#af1) 登记 `AF1` 留待 `Orch-Std-4` / `Wave 1A` 观察语法摩擦）；
   - 其余 `P36-Q1`～`Q12` 与 `P37-Q2`～`Q9` 全部按推荐方案拍板定案。

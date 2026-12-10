@@ -1,7 +1,7 @@
 # 阶段 2a：gc 批量裁定单
 
 > **状态**：**已拍板并落地**（2026-10-26，用户“GC 裁定单按建议落地，三个子问也按建议”）；推演 [18 号](../../design/specs/tests/18_gc_batch_decisions_dry_run.md)。
-> **计划**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 2a；[gc 决策缺口粗筛](./gc_gap_screening.md) G1 / G2 / G7。
+> **计划**：[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md) 阶段 2a；[gc 决策缺口粗筛](./gc_gap_screening.md) G1 / G2 / G7。
 > **依据**：[实现方案](../backlog/gc_route_c_d_design.md)；[主线评价](./gc_route_evaluation.md)（含 §9 与独立评价的对照）；[独立评价（二）](../backlog/gc_route_evaluation2.md)。
 > **口径**：每项给出现状、建议与理由。带“子问”的条目需要单独确认；标“实现 / 实测档”的不进规范承诺。
 

@@ -2,8 +2,8 @@
 // tools/c99_diff —— 双后端（jrt ↔ C99）自动化黄金差分验证工具与常驻回归门禁 E50
 //
 // 依据：
-//   - docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §4.7 / §5.2–§5.3 / §6.2
-//   - docs/plan/2026-12-08_c99_3_remediation_plan.md §2 / §4.4
+//   - docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md §4.7 / §5.2–§5.3 / §6.2
+//   - docs/plan/archive/2026-12-08_c99_3_remediation_plan.md §2 / §4.4
 //   - docs/log/tasks/T-20261209-c99-3-diff-exit.md 第 0 步设计卡（含 Q1=A 与核对补充 1–6）
 //
 // 用法：

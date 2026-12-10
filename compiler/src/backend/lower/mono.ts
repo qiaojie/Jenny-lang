@@ -2,7 +2,7 @@
 // backend/lower/mono —— 单态化收集器（迭代工作表）与 jenny_build_cfg.h 裁剪宏判定（C99-0）
 //
 // 依据：R03 §2.2/§3.2-§3.3、R04 §1.1、P-12 v2.2 §4（7 项宏与 R-2=A）、P-40 v1.1、
-//       docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md §3(C99-Q1)/§4.4。
+//       docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md §3(C99-Q1)/§4.4。
 //
 // 铁律：
 //   - 纯显式迭代工作表（BFS），无深递归爆栈；无界递归单态化超限立即抛 MONO_RECURSION_LIMIT；

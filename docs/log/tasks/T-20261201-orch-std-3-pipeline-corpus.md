@@ -2,7 +2,7 @@
 
 - **执行 Agent**：`agy-code`
 - **任务交接单**：[`T-20261201-orch-std-3-pipeline-corpus.md`](../../handoff/T-20261201-orch-std-3-pipeline-corpus.md)
-- **所属计划**：[`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.3、§2.2、§2.4、§2.5、§4.1～§4.2、§5 `FC-1`～`FC-6`
+- **所属计划**：[`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.3、§2.2、§2.4、§2.5、§4.1～§4.2、§5 `FC-1`～`FC-6`
 - **分支与起点**：`T-20261201-orch-std-3-pipeline-corpus`（基于 `develop @ 0190fb50`，独立 worktree）
 - **实现提交**：`d1f603d4`
 - **状态**：🔎 自检通过，待独立验收

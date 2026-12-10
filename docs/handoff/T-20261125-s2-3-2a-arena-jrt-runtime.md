@@ -50,7 +50,7 @@
 - **先例：** [`S2.2-3` jrt 设计卡](../plan/archive/s2_2_3_jrt_handle_borrow_design.md)，重点 §2.6 出口解锁单一机制、§2.9 `gen` / `jrt` 分工、§6 失败关闭防线、§7.4 反例运行级验证格、§8 `exec: skip` 去向。本单的守卫释放**沿用 §2.6 的机制，不另起一套**；
 - **执行语义：** [`m2b_reference_execution_semantics.md`](../plan/archive/m2b_reference_execution_semantics.md) §0；[next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行（独立性护栏）、§3.1 第 4 条（反例运行级验证）；
 - **前序：** [`S2.3-1d` 交接单](./T-20261124-s2-3-1d-safe-direct-access.md)“失败关闭清单”与 FC-11、[任务日志](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md)、[验收报告](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；
-- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[架构指南](../rules/compiler_architecture_guide.md) §1、§2.6（`gen.ts` 地标）；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
+- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[架构指南](../rules/compiler_architecture_guide.md) §1、§2.6（`gen.ts` 地标）；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
 
 ## 用户已定
 

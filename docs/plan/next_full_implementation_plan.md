@@ -1,204 +1,137 @@
-# Spinning Jenny (`Jenny`) 全局实施计划（v2 · 路线图对齐版）
+# Spinning Jenny (`Jenny`) 全局实施计划（v3 · `v0.3` 主战场与后续路线对齐版）
 
-> **状态**：🚧 **进行中**（2026-12-09：`v0.2` 的 `S2` 与 `M0.2.3` 均已独立验收，出口条件全部满足（用户 2026-12-09 定 `T20`～`T22` 延期到 `v0.3`，`D436` GCC 口径已修复验收），待合并 `master` 并打 `v0.2.0` 标签，见[报告](../tests/2026-12-09_v0_2_exit_check.md)；下一阶段 `v0.3`，`Std-Found-2a` 起跑。以下为 v2 原状态）（v2，2026-11-22 按 [`ROADMAP.md`](../../ROADMAP.md) 与 [`docs/roadmap/roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) 重新誊写；当前处于 `v0.2` 阶段 `S2`：`S2.2` 已验收合入，下一切片 `S2.3`）
-> **历史旧版**：原 2026-10-29 起草的 v1 全量规划（含 `S1.1`–`S2.1b` 期间的 `F3`–`F10`、`G1`–`G2`、`S1-1`–`S1-13`、`J1`–`J5` 等历史裁定原文与调整前的 M6 排期）已原封归档至 [`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md)，仅供历史查证；现行执行一律以本计划为准。
+> **状态**：🚧 **进行中（2026-12-11 `v3` 升级：`v0.2.0` 已合入 `master` `66097ee3` 正式发布；`v0.3` 前置排雷 `Ref-0`～`Ref-4b` 与 `Std-Found-1`～`5` 全部独立验收合入本地 `develop` `7344033d`；当前全面转入 `v0.3` 双主线——编译器轨 `M0.3.1` 与标准库轨第一批正式版建设）**
+> **历史归档版本**：
+> - `v1`（2026-10-29，`S0`–`S2.1b` 与原始裁定 `F3`–`F10`/`G1`–`G2`/`S1-1`–`S1-13`）：[`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md)
+> - `v2`（2026-11-22～2026-12-10，`v0.2` 阶段 `S2.3`–`S2.8` 与 `M0.2.3` 第一版 C99 后端）：[`archive/next_full_implementation_plan_v2.md`](./archive/next_full_implementation_plan_v2.md)
+> **承接关系**：本版同时完整承接已归档 [`archive/vnext_domain_maturation_plan.md`](./archive/vnext_domain_maturation_plan.md) 的全部剩余远期事项（见 §5.2）。
 > **上级路线**：[`ROADMAP.md`](../../ROADMAP.md) · [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) · [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) · [`roadmap_v0.4.md`](../roadmap/roadmap_v0.4.md) · [`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md)
-> **工程流程与实时状态**：[`AGENTS.md`](../../AGENTS.md) · [`MEMORY.md`](../../MEMORY.md) §1 · [`implementation_sop.md`](../rules/implementation_sop.md) · [`acceptance_sop.md`](../rules/acceptance_sop.md) · [`agent_collaboration.md`](../rules/agent_collaboration.md) · [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md)
+> **工程流程与实时状态**：[`AGENTS.md`](../../AGENTS.md) · [`MEMORY.md`](../../MEMORY.md) §1 · [`todo.md`](./todo.md) · [`implementation_sop.md`](../rules/implementation_sop.md) · [`acceptance_sop.md`](../rules/acceptance_sop.md) · [`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) · [`docs/ledger/compiler.md`](../ledger/compiler.md)
 
 ---
 
-## 1. 定位、路线重整与核心原则
+## 1. 版本演进总纲与持续有效的底层原则
 
-### 1.1 为什么重写（对齐 2026-11-15 路线图重整）
+### 1.1 四阶段版本路线（对齐 [`ROADMAP.md`](../../ROADMAP.md)）
 
-旧版规划（[`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md)）拟于 2026-10-29，原顺序为 `S1` → `S2（同步存储域）` → `S3（M6 异步纤程与并发）` → `S4（next/06 与 C99 后端）`。2026-11-15 用户对全局路线图作出关键工程收敛（[`ROADMAP.md`](../../ROADMAP.md)），同时 `S0`–`S2.2`、`P-31`、`P-32`、`D209` 与多 Agent 编排工具链均已落地，旧计划已产生显著漂移。本版计划严格按最新路线图重排并收口：
-
-1. **`v0.2`（当前主战场）先纵向打穿同步子集与第一版原生后端**：完成阶段 `S2`（五类同步存储域：`heap` / `new stack` / `handle` / `arena` / 单线程 `gc`）后，**不立即切入多线程与异步纤程**，而是紧接在 `v0.2` 内落地 **第一版 C99 原生后端与单线程同步运行时 `libjenny_rt v1`（`M0.2.3`，覆盖 `runtime/01`–`04`）**，用 `jrt` 黄金事件流 + ASan / UBSan / LSan 一次性验真原生代码生成。
-2. **`v0.3` 集中建设 `next/06` C FFI 与第一版官方标准库 `library/std v1`**：原弹性批次 2D（`iter fn`/`yield`、`P-18` 枚举判别值、多行/原始串、`StringBuf`/`Format`、`HashMap`/`VecDeque`）全部归入 `v0.3` 与同步宿主 OS PAL 统一原生实战落地，并在真实标准库负载上推进静态消除优化（品牌消检、GC 守卫/RC 消除 `E-2`/`E-3`、`restrict`）与首轮跨语言大模型反事实实证。
-3. **`v0.4` 再集中攻克 `next/02` 多线程同步与结构化异步纤程**：在同步语言、C99 后端和基础标准库均稳固后，先经检查器与 `jrt` `DeterministicSim` 推熟 `next/02` 规范（原 v1 阶段 3 / M6），再落地原生无栈异步帧、`libjenny_rt v2`（`runtime/05`–`07`）与并发标准库 + TSan 零报错门禁，实现全套 19 卷规范 100% 现行。
-4. **`v1.0` 收口高阶扩展、规范冻结与编译器自举**：落地 `@spin` CTFE（`P-07`）、`@meta` 反射（`P-16`）、`std.simd`（`P-11 层二`）、`spindle` / `jenny-lsp` 1.0、规范与 ABI 1.0 冻结及 `jennyc` 自举。
+1. **`v0.2`（✅ 已于 2026-12-10 发布 `v0.2.0` @ `66097ee3`）**：完成全部五类同步存储域（`heap` / `new stack` / `handle` / `arena` / 单线程双模式 `gc`）、`R01`–`R17` 净版规范切流（全入 `ZERO_DEBT_VOLUMES`）以及第一版同步 C99 原生后端与纯 C 运行时 `libjenny_rt v1`（`runtime/c99/`，覆盖 `RT-Vol.1`–`04`），通过 `jrt ↔ C99` 黄金事件流差分、64/32 位原生验证与 ASan/UBSan 门禁。
+2. **`v0.3`（🚧 当前主战场 · `Jenny-Std v1`）**：在刚完成前置架构巩固（`Ref-0`～`Ref-4b`）与标准库地基（`Std-Found-1`～`5`）的洁净基座上，双轨并行推进：
+   - **编译器轨 `M0.3.1`**：集中落地 [`P-02 v3.2`](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)（C FFI、`raw`、`@unsafe_api`、同步宿主 OS PAL 与 `C02 → R18` 升格）、[`P-39 v1.2`](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md)（`InlineBuf<T, N>`、`into_iterate`、`Phantom<T>`）、[`P-23`](../design/specs/proposal/builtin_iteration_declaration_proposal.md)（`iter fn`/`yield` 原位展开）、[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（枚举底层类型与判别值）及修订待拍板的 [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（$2\times 2$ 字符串插值 + `FmtWrite` + 零拷贝 `StringBuf` + `Display`/`pub`-only `Debug`）；
+   - **标准库轨 `M0.3.2`**：按“人工交互共创冻结全英文 `.jni` + 编排器 `frozen_jni` 仅盲写 `.jn` + `std_test` 双后端 64/32 位与 `C5` 预算硬门禁”分两批建设生产级 `library/std v1`；
+   - **原生优化与实证轨 `M0.3.3`**：在真实标准库负载上兑现静态检查消除（Arena 消检、GC `E-2`/`E-3` 与成对 RC 消除、`P-11 层一` `restrict`、评估 [`P-43`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) RC 原地复用与 `R03 §3.2` 动态字典传递），并完成首轮同模型跨语言（Jenny vs Rust vs Go）反事实实证与 `clang -O3` 原生基准对标。
+3. **`v0.4`（`Jenny-Fiber & Concurrency`）**：在同步语言、C99 后端与第一版标准库全面稳固后，攻克 `C01`（原 `next/02`）OS 多线程与结构化异步纤程（`async fn`/`Fiber`/`fiber.scope`/`shared`/`P-08`/`P-09`/`P-10`/`P-21 丙`）及 `R13` 并发域退出全闭环——先经 `jrt` `DeterministicSim` 推熟并完成全套语言规范 100% 现行升格，再落地 C99 无栈异步帧、`libjenny_rt v2`（`RT-Vol.5`–`07`）、并发标准库与 TSan 零数据竞争门禁。
+4. **`v1.0`（`Jenny-1.0`）**：收口 `@spin` CTFE（`P-07`）、结构反射 `@meta`（`P-16`）、`std.simd`（`P-11 层二`）、`spindle` / `jenny-lsp` 1.0、规范与 ABI 1.0 稳定冻结、编译器自举 `jennyc`（`Stage1 == Stage2`）与 RLVR 训练飞轮。
 
 ### 1.2 持续有效的四条底层原则
 
-1. **以实现推规范成熟，规范为唯一真值源**：每个存储域先在静态检查器与 `jrt` 审计运行时同步落盘，通过反例运行级验证和差分模糊暴露规范缺口，再推动对应 `next/` 卷由“候选”升格为“现行”。发现规范矛盾或空白时登记请用户裁定，绝不私下择一（[`AGENTS.md`](../../AGENTS.md) §3 铁律 1、3）。
-2. **默认拒绝（Fail-Closed，`P-22`）**：所有放开的特性必须具备完整带类型 Core AST 与全函数 `Origin` 溯源，检查器推不出即报 `E0348`，严禁静默放行；被接受单元的 `capability` 类 `skip()` 计数恒为 **0**（`E34`）。
-3. **检查器与参考执行独立性护栏**：`compiler/src/backend/js/`、`compiler/runtime/jrt.ts` 与共用降级层 `compiler/src/backend/lower/` **不得 import `verify/` 的任何结论**（延续 [`m2b_reference_execution_plan.md`](./archive/m2b_reference_execution_plan.md) §2 与 [`m2b_reference_execution_semantics.md`](./archive/m2b_reference_execution_semantics.md) §0 铁律）。
-4. **实测纪律与职责分离**：只报提交态实测数字，未实测项一律标“目标值（待实测）”；严格区分实施线与独立验收线，单切片准出以独立验收结论为准（[`AGENTS.md`](../../AGENTS.md) §3 铁律 6、7）。
+1. **以实现推规范成熟，规范为唯一真值源**：新规则一律走提案 → 拍板 → 同批落地（规范、四大真值源生成物、编译器、语料同步切换），绝不先斩后奏（[`AGENTS.md`](../../AGENTS.md) 铁律 1–3）。
+2. **默认拒绝（Fail-Closed，`P-22`）**：所有放开的特性须具备完整带类型 Core AST 与全函数 `Origin` 溯源，检查器推不出即报 `E0348`；`capability` 类 `skip()` 恒为 **0**（`E34`）。
+3. **独立真值审计护栏（`E43`）**：`compiler/src/backend/js/`、`compiler/runtime/jrt.ts`、`compiler/src/backend/lower/` 与 `compiler/src/backend/c99/` 严禁 import `verify/` 检查器结论；`jrt` 作为独立审计预言机与 C99 后端通过黄金事件流（`E50`）互相验真。
+4. **实测纪律与职责分离**：只报提交态实测数字，未实测项一律标“目标值（待实测）”；严格区分实施线与独立验收线，单切片准出以独立验收结论为准（[`AGENTS.md`](../../AGENTS.md) 铁律 6、7）。
 
 ---
 
-## 2. 当前实测基线（2026-11-22，`develop` 提交态）
+## 2. 已完成基线与量化快照（2026-12-11，`develop` @ `7344033d`）
 
-### 2.1 已完成阶段与里程碑总览
+### 2.1 已验收里程碑总览
 
-| 阶段 / 切片 | 核心交付与准出结果 | 状态 | 档案出处 |
+| 阶段 / 里程碑 | 核心交付与准出结果 | 状态 | 档案出处 |
 | :--- | :--- | :---: | :--- |
-| **`M0.2.0`（`S0` 及底座）** | L0–L2 规范重构、表驱动 TS 前端 `C1`–`C3`、M1/M2 检查器与 `M2b-1` `jrt` 审计运行时独立复验 | ✅ 已验收合入 | [`mvp_minimal_verifiable_plan.md`](./archive/mvp_minimal_verifiable_plan.md)、[`compiler_rearchitecture_plan.md`](./archive/compiler_rearchitecture_plan.md)、[`m2b_reference_execution_plan.md`](./archive/m2b_reference_execution_plan.md) |
-| **`M0.2.1`（`S1.1`–`S1.6` + `P-17`）** | 声明类型可见、八谓词封闭表（`K-2`）、Trait/泛型字典/`dyn`、`Effect` 推导与 `BoundsProver`、`Tapestry.toml` 三平面模块（`P-13`）、最小 `library/std`、`@operator`/反射（`P-15`）、`const`/常量泛型/类型集（`P-17`）；**`next/01` 升格现行** | ✅ 已验收合入 | [`next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md) §4.2、[`s1_6_stage1_closure_plan.md`](./archive/s1_6_stage1_closure_plan.md)、[`p17_const_type_alias_and_builtin_jni_plan.md`](./archive/p17_const_type_alias_and_builtin_jni_plan.md) |
-| **`S2.0`** | 批次 2A 规范前置：删 `try`/`@spin dsl`、UTF-8 与字符串位域（`P-05 §3.1`）、32/64 位物理布局与默认 `struct` 重排（`P-01 §2–§3`） | ✅ 已验收合入 | [`stage2_proposal_integration_plan.md`](./archive/stage2_proposal_integration_plan.md) §2 |
-| **`S2.1 + S2.1b`** | `next/07` 栈动态分配 `new stack [n]T { fill: v }`；默认拒绝架构升级（`P-22` 带类型 Core AST、三维健全性矩阵 `E27`–`E29`、转换网格 v2 `E32`、`E34` 能力缺口归零）；不相交特化（`P-24`）、显式视图转换与栈 `dyn` 来源统一（`P-25`）、内建迭代协议（`P-23`） | ✅ 已验收合入 | [`s2_1b_checker_fail_closed_plan.md`](./archive/s2_1b_checker_fail_closed_plan.md)、[`s2_1b_r15_structural_plan.md`](./archive/s2_1b_r15_structural_plan.md) |
-| **`S2.1c`** | `S2.1` 复盘 T1–T8 全落地（SOP 转正、`jenny run` 先检、包身份键 `D60`、错误通道相容、`dyn` 下转型、`P-20` 整案拍板） | ✅ 已验收合入 | [`s2_1c_retro_landing_plan.md`](./archive/s2_1c_retro_landing_plan.md)、[`s2_1c_t3_pkg_identity_design.md`](./archive/s2_1c_t3_pkg_identity_design.md) |
-| **`S2.2`** | `next/05` Handle 与运行期借用全闭环：`P-20 v3.1` 主柄 `handle(own) T` / 弱柄 `handle T` 分离、延迟析构 `Deferred`、`borrow`/`borrow(mut)` 守卫、`rcheck` 围栏与 `jrt` `HandleTable` C15 规范化 | ✅ 已验收合入 | [`s2_2_handle_runtime_borrow_plan.md`](./archive/s2_2_handle_runtime_borrow_plan.md)、[`s2_2_2_fence_provenance_design.md`](./archive/s2_2_2_fence_provenance_design.md)、[`s2_2_3_jrt_handle_borrow_design.md`](./archive/s2_2_3_jrt_handle_borrow_design.md) |
-| **架构与表面加固（2026-11-18～22）** | `P-27` 可空切片 `[]? T`、`P-28` 显式解引用、`D172`–`D181` 算符调用统一、`decl_check.ts` 18 子模块拆分（`fix-1118`）、`P-31` 内建 `.jni` 真值源、`P-32` 约束别名（`E40`）、`D209` 消除平行状态；顶层 `tools/orchestrator.ts` V1.1.1 异构编排器与独立台账目录 [`docs/ledger/`](../ledger/README.md) | ✅ 已验收合入 | [`decl_check_split_design.md`](./archive/decl_check_split_design.md)、[`user_op_call_unification_design.md`](./archive/user_op_call_unification_design.md)、[`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) |
+| **`M0.2.0`～`M0.2.1`**（`S0`–`S1` + `P-17`） | L0–L2 规范体系、四大单一真值源、表驱动 TS 前端与 `jrt` 审计运行时、Trait/泛型/`dyn`/Effect/`Tapestry.toml`/`@operator`/`const` 与类型集 | ✅ 已验收合入 | [`next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md) |
+| **`M0.2.2`**（`S2.0`–`S2.8-Z` + 规范净版切流） | `new stack`、`handle(own)`/`borrow`/`rcheck`、无品牌 `BumpArena`（`P-35`）、单线程双模式 `gc`、`backend/lower/` 共用降级层、`formal/` `E42` 形式化对拍；`R01`–`R17` 全入 `ZERO_DEBT_VOLUMES`；推导引擎重构 `Slice C`（关 `D41`/`D139`）与 `P-40 v1.1` 32 位哈希契约 | ✅ 已验收合入 | [`next_full_implementation_plan_v2.md`](./archive/next_full_implementation_plan_v2.md)、[`2026-12-02_spec_archive_and_clean_rewrite_plan.md`](./archive/2026-12-02_spec_archive_and_clean_rewrite_plan.md) |
+| **`M0.2.3`（`v0.2.0` 发布）** | 纯 C 运行时 `runtime/c99/` `libjenny_rt v1`（`C99-1a/1b`，`E48`）、物理 ABI 与 32/64 位 `_Static_assert`（`C99-0`，`E49`）、C99 代码生成与多模块 `.h` 防火墙（`C99-2a/2b`）、`C99-P0`/`P1a`/`P1b` 清障、`E50` 双后端黄金事件流差分（`C99-3`）与 GCC 口径 `D436`；**`v0.2.0` 合入 `master`（`66097ee3`）打标签发布** | ✅ 已发布 | [`2026-12-07_m0_2_3_c99_backend_plan.md`](./archive/2026-12-07_m0_2_3_c99_backend_plan.md)、[`2026-12-08_c99_3_remediation_plan.md`](./archive/2026-12-08_c99_3_remediation_plan.md)、[出口核对报告](../tests/2026-12-09_v0_2_exit_check.md) |
+| **`v0.3` 前置编译器架构巩固（`Ref-0`～`Ref-4b`）** | `patch_census` 补盲 + Windows `regress` 50/50 齐平、退役全部编译器 `TEMP`（`T20`～`T22` 归零）、整型 CTFE 收敛（`D412`/`D419`）、`solver.ts` 左深链 $O(N)$（`D393`）、`verify/ownership/` 7 模块无环 DAG + `borrow_cfg` 0 全局变量、`backend/c99/` 拆薄（全文件 ≤ 1,600 行、**0 值循环**）、`backend/lower/` 4 巨函数拆至 ≤ 291 行 | ✅ 已验收合入 | [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](./archive/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md) |
+| **`std` 前置地基与工具链（Phase 1.0/1.1 + `Std-Found-1`～`5`）** | `P-36`/`P-37`/`P-38` 显式 `mut []T`、`Orch-Std-1`～`4` + `JrtProfiler` + `std_test.ts`；`Std-Found-1`（`R-Std-1`～`7` 与 `__jn_mem_*` 收紧）、`Std-Found-2a`（泛型/不变式 9 项清障）、`Std-Found-2b`（`P-42 v1.1` 76 处硬件算术内建 + C99 `__builtin_*`）、`Std-Found-3`（`C6` C99 64/32 位 + `C5` 硬预算 + `R-Std-7` 零 CJK）、`Std-Found-4`（编排器 `frozen_jni` 仅盲写 `.jn`）、`Std-Found-5`（`jenny-coding` Skill 刷新） | ✅ 已验收合入 | [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md)、[`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](./archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) |
 
-### 2.2 量化基线（2026-11-22 实测）
+### 2.2 量化基线（2026-12-11 提交态实测）
 
-| 验证维度 | 命令 | 2026-11-22 实测值 |
+| 验证维度 | 命令 | 实测值 |
 | :--- | :--- | :--- |
-| **全量回归门禁** | `node compiler/tools/regress.ts` | **40 项（`E1`–`E40`）**（含 `E36` `typeOf` 写入冲突、`E37` 模块级状态守卫、`E38` 耗时守卫、`E39` 算符/方法同构矩阵、`E40` 约束展开唯一入口守卫；详见 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)） |
-| **文法真值源（`E1`）** | `node compiler/src/jenny.ts grammar-check` | 四方一致，零漂移（`next/00` ↔ 关键字表 ↔ 优先级表 ↔ 生成物） |
-| **诊断真值源（`E2`）** | `node compiler/src/jenny.ts diag-check` | **134** 诊断码（含 8 退役） / **21** 别名 / **23** 运行期故障名，零漂移 |
+| **文法真值源（`E1`）** | `node compiler/src/jenny.ts grammar-check` | 四方一致，注册表 `covers` 校验通过，零漂移 |
+| **诊断真值源（`E2`）** | `node compiler/src/jenny.ts diag-check` | **144** 诊断码 / **28** 别名 / **27** panic 名，零漂移 |
 | **属性真值源（`E3`）** | `node compiler/src/jenny.ts attr-check` | **11** 属性，零漂移 |
-| **内建真值源（`E26`）** | `node compiler/src/jenny.ts builtin-check` | `library/builtin/*.jni` **54** 类 / **3** 错误 / **50** 常量 / **352** 方法，`builtins.gen.ts` / `builtins_ast.gen.ts` / `next/10` 全部一致 |
-| **规范语料（`E16`）** | `node compiler/tools/spec_corpus.ts --strict` | 共 **1,780** 条：**`run 1,725 / 1,725`** 通过，`gap 51`，`known 4`，覆盖 **125 / 125** 码（`EXEMPT.md` 0 豁免） |
-| **K0 公理语料（`E14`）** | `node compiler/tools/k0_axiom_examples.ts` | 共 **74** 条：**`run 37 / 37`** 通过，`gap 3`，`parse 34 / 34` |
+| **内建真值源（`E26`）** | `node compiler/src/jenny.ts builtin-check` | `library/builtin/*.jni` **57** 类 / **3** 错误 / **50** 常量 / **658** 方法，零漂移 |
+| **全量回归门禁** | `node compiler/tools/regress.ts` | **50 项（`E1`–`E50`）**（含 `E42` 形式化零滞后、`E48` C 运行时、`E49` 32/64 位布局、`E50` 双后端黄金差分；Windows 本机 50/50 齐平，运行时按 CPU 与可用内存自适应并发） |
+| **台账与架构卫生** | [`docs/ledger/compiler.md`](../ledger/compiler.md) | 开放 **🔴 Major = `0`**；编译器源码 **`TEMP = 0`**（仅工具侧 `tools/std_test/c99_gate.ts` 记有 `T23`/`T24`）；`compiler/src/` 运行期值循环仅 **1** 处（`call_sig <-> synth`） |
 
 ---
 
-## 3. 切片纪律、编排协作与规范升格判据
+## 3. 工程纪律、编排协作与规范升格硬判据
 
-### 3.1 单切片实施与验收纪律
-
-1. **静态与运行期同片闭环**：每个特性切片须同时覆盖静态检查器、`jrt` 审计运行时与正反例语料；不拆成“只写静态不管运行”的半成品。
-2. **反例运行级验证**：所有保护内存安全或资源完整性的静态拒绝规则，至少抽检一组代表性反例**绕过检查器送入 `jrt`**，实测确认 `jrt` 触发对应的真实运行期违例（UAF / 双重析构 / 泄漏 / 借用冲突），防止检查器过度拒绝或规则空转。
-3. **默认拒绝与矩阵扩格**：新引入的值形态、视图来源/去向、类型关系与多分支规则，同步补入健全性矩阵（`E27`–`E29`）和转换网格（`E32`）；`skip()` 计数按 `gated` / `external` / `capability` / `illtyped` 四类公开记入日志，其中 `capability` 恒为 **0**，归属本切片的 `gated` 须清零。
-4. **设计卡、补丁红线与台账闭环**：
-   - 触及跨阶段接口、核心表键或复杂状态机的切片，先交**结构设计卡**评审通过再编码（[`implementation_sop.md`](../rules/implementation_sop.md) §4.2）；
-   - 严防平行状态与连环补丁：遵守 [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 总结的单一真值入口原则，同类问题连续两轮复发立即停手转结构方案；
-   - 一切延迟项与临时措施（`TEMP(Txx)`，必须标明触发条件与退役期限）统一登记至 [`docs/ledger/compiler.md`](../ledger/compiler.md)（非编译器模块另立 `docs/ledger/<模块>.md`），受 [`tools/preflight.ts`](../../tools/preflight.ts) 门禁守卫。
-
-### 3.2 多 Agent 异构编排工作流
-
-自 2026-11-22 起，日常中大型切片与缺陷单优先通过顶层编排器 [`tools/orchestrator.ts`](../../tools/orchestrator.ts)（V1.1.1，详见 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)）驱动异构 Agent 流水线：
-
-- **角色分离**：实施方与独立验收方原则上异构配置（例如 `gemini-4-neon-high` 实施 + `opus-high` 独立验收，或在交接单/批次配置中显式指定），在隔离 `orch/<任务 ID>` worktree 中执行 `Step 0 复核 → 编码与自检 → 独立验收 / 留出探针 → 返工收敛`；
-- **人机决策点**：遇需用户拍板的规范或范围问题时，编排器落盘结构化决策单并暂停，用户通过自然语言或 `decide` 命令裁定后自动恢复；
-- **合并权限**：编排器可推送本单 `orch/<任务 ID>` 分支供审阅，**`develop` / `master` 的合并与推送一律由用户执行**（[`AGENTS.md`](../../AGENTS.md) §3 铁律 10）。
-
-### 3.3 规范卷从“候选”升格为“现行”的五条硬判据
-
-一份 `next/` 候选卷升格为“现行”须在对应阶段末复验中**全部满足**：
-
-1. **未决与全卷复审清零**：该卷的 🔬 / “待裁定” / 附录未决语义项全部拍板落地（仅 L2 性能/布局数字可标注“目标值（待实测）”），且完成 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) 要求的跨卷一致性与全卷复审；
-2. **全码正反例 `run` 通过**：`next/08` 中归属该卷的全部非退役诊断码在 `spec_corpus` 中均为 `run` 且通过，安全类反例已完成绕检运行级后果验证；
-3. **K0 公理语料覆盖**：[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md) 中归属该卷的公理正反例与域结束拆除用例全部由 `parse` 翻转为 `run` 并通过；
-4. **示例即规范（F10 方案 B）**：该卷规范正文内的 `✅` / `❌` 示例块拆分为可独立解析校验的单元并标注期望码，`spec_audit` 零意外诊断；
-5. **独立验收线复验落盘**：由未参与编码的独立验收线执行只读复验与留出探针，在 `docs/tests/` 落盘复验报告并给出明确升格结论。
-
-### 3.4 规范缺陷回流与独立性护栏
-
-1. **规范缺陷回流通道**：实施或验收中暴露的规范矛盾、缺口、不可达规则或健全性缺陷，立即登记至 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 与 [`docs/ledger/compiler.md`](../ledger/compiler.md) 并呈报用户裁定；受影响规则暂停实现，拍板后受影响的规范卷、四大真值源生成物、编译器与语料**同批切换**（L0 改动须补纸面推演与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) 回测）。
-2. **GC 审计独立真值护栏（`S2.6` 及后续 C99）**：`S2.6` 抽出的共用降级层 `backend/lower/`（根布局 + `trace_fn`/`detach_fn`）是被审计对象，`jrt` 审计模式的真值只能由 `jrt` 自身的精确计数与通用结构遍历独立算出，**不得读取降级层产物**；JS 宿主 GC 绝不替代 `jrt` 的 `DEAD` / `UAF` 判定；安全点与压力模式追踪覆盖数如实记录，不作完备性断言。
-3. **GC 静态消除后置（历史拍板 G2）**：`v0.2`（含 `S2.5` 与首版 C99 后端）**不做** `next/03 §8.6` `E-2`/`E-3` 守卫消除与成对 `retain`/`release` 静态省略，守卫一律登记、计数一律执行；静态消除统一留至 `v0.3`，以“消除前后事件流严格一致”验真。
+1. **单切片闭环与反例运行级验证**：每个语言特性切片须在同单内打通静态检查器、`jrt` 审计运行时、C99 后端（适用范围）与正反例语料；安全拒绝规则须至少抽检代表性反例绕过检查器送入 `jrt`/C99 确认触发真实运行期违例。
+2. **结构设计卡、补丁红线与单一真值源**：跨阶段接口与复杂状态机须先过第 0 步设计卡评审；严防连环补丁（同类问题连续两轮复发必须转结构方案）；临时措施须挂 `// TEMP(Txx)` 并登记退役计划（[`implementation_sop.md`](../rules/implementation_sop.md) §4.1）。
+3. **多 Agent 异构编排与分支权限**：常规中大型切片经 [`tools/orchestrator.ts`](../../tools/orchestrator.ts)（[权威设计](../design/tools/agent_orchestrator_design.md)）在隔离 `orch/<任务 ID>` worktree 中执行异构实施与独立验收；独立验收通过后编排器可在主工作区干净时合入本地 `develop` 并更新 `plan.md`，**`develop` / `master` 推送与 `master` 合并一律由用户执行**（[`AGENTS.md`](../../AGENTS.md) 铁律 10）。
+4. **候选卷升格现行五条硬判据**（适用于 `C02 → R18`、`C01 → R19` 等）：① 卷内未决项（🔬 / 待裁定）清零且完成跨卷一致性核查；② 归属该卷的全部非退役诊断码在 `spec_corpus` 均为 `run` 通过且安全反例完成绕检验证；③ 归属 `35_k0_axiom_examples.md` 的公理用例全转 `run` 通过；④ 正文 `✅`/`❌` 示例过 `spec_audit` 零意外诊断并纳入 `ZERO_DEBT_VOLUMES`；⑤ 独立验收线落盘只读复验与留出探针报告。
 
 ---
 
-## 4. `v0.2` 剩余实施详单（当前主战场：`M0.2.2` 收尾 $\rightarrow$ `M0.2.3` C99 v1）
+## 4. `v0.3` 现行实施主战场（`M0.3.1` + `M0.3.2` + `M0.3.3`）
 
-### 4.1 阶段 `S2` 剩余切片（`M0.2.2` 收尾）
+`v0.3` 采用**编译器轨（`M0.3.1` → `M0.3.3`）与标准库轨（`M0.3.2` 第一批正式版）双轨并行**，两轨文件边界隔离、零合入冲突：
 
-#### 前置清障与穿插小单（与 [`MEMORY.md`](../../MEMORY.md) §1 及 [`docs/ledger/compiler.md`](../ledger/compiler.md) 同步）
+### 4.1 轨道 A：`M0.3.1` 语言表面、容器底座与 `C02 → R18` C FFI 闭环
 
-| 类型 | 条目 / 交接单 | 排期位置 | 说明 |
-| :--- | :--- | :--- | :--- |
-| **文档前置** | `P-07` 附录 D.2 修订（[`T-20261118-p07-d2-revision`](../handoff/T-20261118-p07-d2-revision.md)） | **`S2.3` 开工前** | 补齐 `arena []T` / `arena(mut)` 细节与 `next/04` 落卷依据 |
-| **穿插小切片** | `P-26` 结构体字段可见性（[`T-20261117-p26-field-visibility`](../handoff/T-20261117-p26-field-visibility.md)） | **紧接 `S2.3` 之后** | 已备好交接单，独立交付不与存储域混改 |
-| **已建待派单** | `DropEff` 计入（[`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)） | `S2` 期间择机派发 | 覆盖 `core/04 §5.4` 析构钩子效果，设计卡先行 |
-| **并行提案与台账清障** | `P-29` `v2`（可变类型参数包 + `D134`/`D153`/`D167`）、`P-30` `v2`；已裁定待排期 `D125`/`D127`/`D128`（泛型实例化检查）、`D123`/`D129`、`D161`+`D162`、`D126` ①；清理逾期 `D72`（`withSkipsMuted`）与唯一在用临时措施 `T12` | `S2.3`–`S2.8` 之间穿插清零（`D143` 排在 `C99-0` 开工前） | 逐项状态与退役期限以 [`docs/ledger/compiler.md`](../ledger/compiler.md) 为单一真值源 |
-| **推导引擎重构（切片 C）** | `D41` 局部双向约束求解器重构（[加固方案](./archive/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 C；设计卡单 [`T-20261202-slice-c-solver-design`](../handoff/T-20261202-slice-c-solver-design.md)），范围含 `D41` 残余归并记账、`G-41` `FlexMask` 补丁、`D139`、`D308`，`TyCoverageError` 一族候选由设计卡判定是否同根（`D298` 已于 2026-11-28 改规范关闭，移出范围） | **`C99-0` 开工前合入**（用户 2026-12-02）；设计卡与 `S2.8-0` 并行，实施窗口按 `S2.8-0` 盘点结果定（与 `S2.8` 并行或其后） | 不改语言语义，规范以 `G-41` 后的 `core/01` §1.1 为准；准入为 E28 `SH/` 矩阵全绿；放在 `C99-0` 前是因为 C99 后端消费检查器注解，重构后置会让后端返工 |
-| **GC 前置提案** | `P-04 v4`（[`gc_opt_out_and_rc_only_proposal.md`](../design/specs/proposal/gc_opt_out_and_rc_only_proposal.md)）修订复审与拍板 | **`S2.4` 开工前** | 对应 [`stage2_proposal_integration_plan.md`](./archive/stage2_proposal_integration_plan.md) 批次 2C，去掉“100% 精确”口径并写明调试/发布差异 |
+| 工作包 | 权威计划 / 提案 | 核心交付范围（`check` + `jrt` + `C99`） | 当前状态 |
+| :--- | :--- | :--- | :---: |
+| **`P-02 v3.2` + `P-39 v1.2`（6 切片）** | [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) | `FFI-1`（`RawPtr`/`RawMutPtr`、`Phantom<T>`、`@unsafe_api`、`FfiSafe`、关 `D385`）→ `P39-1`（`InlineBuf<T, const N>` 与第 6 类活前缀 GC 复合根，可顺带收口 `D394`/`D395`）→ `FFI-2`（`std.ffi` 6 原语 `E0613`、`CStr`/`WCString`、`FfiLoan`、`ForeignShadowArena`）→ `FFI-3`（`@repr(C)` `union`/位域、`extern("C") fn`、`[ffi]` `.c.jni`）→ `FFI-4`（`@export_c` `.h`、`FFI_BOUNDARY_FAULT`、同步宿主 OS PAL 销项 `BG7`、**`C02 → R18` 升格**）；`P39-2`（`into_iterate`）协同 `P-23` 落地 | ✅ 前置清零，待起跑 `FFI-1`（`FFI-1` 后复评 `Ref-5`） |
+| **`P-23` 第 3～5 步（借用迭代）** | [`builtin_iteration_declaration_proposal.md`](../design/specs/proposal/builtin_iteration_declaration_proposal.md) | 开放 `iter fn` / `yield` 借用迭代原位展开，并与 `P39-2` `into_iterate(own self)` 协同打通 `for` 协议查表与提前退出析构 | 📋 排入 `M0.3.1` |
+| **`P-18 v3`（系统枚举增强）** | [`enum_backing_type_and_discriminants_proposal.md`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md) | 无载荷 `enum : IntType` 底层定宽整数绑定、显式判别值 `= ConstExpr` 与 `.as<Int>()` / `.try_as<Enum>()` | 📋 已验收草案，排入 `M0.3.1` |
+| **`P-06 v2`（字符串与流式格式化）** | [`string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) | $2\times 2$ 正交字面量（`"..."`/`` `...` ``/`f"..."`/`` f`...` `` + `{expr}`）、`FmtWrite`、`Display`/`pub`-only `Debug` 自动合成、预置 `ptr - 8` RC 头的零拷贝 `StringBuf` 与流式直写下沉 | ⏳ 已修订待用户拍板 |
 
-#### 阶段 `S2` 主线切片表（`S2.3`–`S2.8`）
+### 4.2 轨道 B：`M0.3.2` 官方标准库 `library/std v1`（分两批正式版建设）
 
-| 切片 | 规范与前置 | 静态检查器实现 | `jrt` 审计运行时与共用降级层 | 验收语料与运行级验证 |
-| :--- | :--- | :--- | :--- | :--- |
-| **`S2.3` Arena 区域存储域（组件 `K-4` 后半）** | [`next/04`](../design/specs/reference/11_arena_domain.md)；前置 `P-07` 附录 D.2 + [`stage2_proposal_integration_plan.md`](./archive/stage2_proposal_integration_plan.md) 批次 2B′（`P-07 §3.3/§3.4`、`P-21 乙`、`arena []T`、语句级 `@safe`）；按 M-S2 全语境统一 16B/24B 布局 | 1. 放开 `arena` / `arena(mut)` / `BumpArena<'a>` / `arena []T` / `arena str` 门禁；<br>2. 品牌铸造与虚假品牌（`E0321`）、kill 点溯源与必然失效（`E0322`）、`arena(mut)` 平凡可写/禁视图限制（`E0323`–`E0325`）、`ArenaStorable` 判定（`E0327`）、非品牌逃逸 `@safe` 与未证明直接访问（`E0329`）；<br>3. `arena` 对象位置不外交与冻结切片语义。 | 1. 分块 `ArenaTable`（`{gen, readers}`，代际饱和退役）；<br>2. 隐式守卫 `KR` 读者计数（派生视图与参数直通返回接手）；<br>3. 域销毁前校验读者数为 0 否则 `ARENA_BORROW_VIOLATION`，过期访问 `ARENA_STALE_ACCESS`；<br>4. 块释放不执行析构钩子，与 GC 完全解耦。 | • `spec_corpus`：`E0321`–`E0325`、`E0327`、`E0329` 全转 `run`；<br>• 35 号：`A9-N1`、`A15-N1` 转 `run`；<br>• 别名写与过期访问绕检反例运行级验证 + 矩阵扩格。 |
-| **`S2.4-0` GC 规范与真值源前置 + `S2.4` 前清障单**（2026-11-27 Wave 2 排雷 §9.3 插入） | [`2026-11-26_wave2_gc_readiness.md`](./archive/2026-11-26_wave2_gc_readiness.md) §6（`W2-1`～`W2-11`）+ §9.2（`Q1`～`Q6`/`Q10`/`Q11`）+ `P-04` 第 1 步规范落卷 | 1. **`S2.4-0`（纯文档 + 真值源，不放开门禁）**：`domains.jni` 登记 `gc T`/`gc(weak) T`、`marker.jni` 增 `FaultCode.GcCycleLeakDetected`、`next/08` 登记 `E0353`/`E0520`/`W0308` 与 `GC_CYCLE_LEAK_DETECTED`、`runtime/04` 同步关 `G-42`；<br>2. **前置编译器清障单（`Q8`）**：关闭 `D127` + `D232`（泛型函数体实例化复查）+ `D289` + `D291`（结构体字段闭包调用与返回闭包临时析构），与 `S2.4` 主逻辑解耦。 | 无运行时改动（`S2.4-0` 零门禁变化） | • 四个 `*-check` 零漂移，`impact_scan` 门禁与 `--allow-vnext` 零意外变化；<br>• 清障单四项台账正反例全部转 `run`。 |
-| **`S2.4` GC 统一引用计数、弱引用与 `gc_policy`（组件 `K-5` 前半）** | [`next/03`](../design/specs/reference/13_gc_and_managed_heap.md)；前置 `S2.4-0` 与前置清障单（`Q8`） | 1. 放开 `gc T` / `gc(weak) T` / `new gc` 门禁，第 0 步拆出独立模块 `compiler/src/verify/gc/`（`Q9`）；<br>2. 落地 `Q1`～`Q6`/`Q10`/`Q11`、`E0208` / `E0213` / `E0215`、`E0353`、关闭 `D297` 与 `next/03 §8.4` 复制型元素（含 `gc U`）`for` 脱糖（`Q7`）；<br>3. `Tapestry.toml [build]` 与 `gc_policy`（`E0514`、`forbid` 全目标传染 `E0520`、强引用类型图 $G_S$ 含 `handle(own)` 边——跨界环全档位报 `W0308`、纯 `gc` 环仅 `rc_only` 报 `W0308`）。 | 1. 拆出 `compiler/runtime/gc_rt.ts`（`Q9`），实现单线程托管堆域 `JnGcHeapDomain` 原型；<br>2. 统一引用计数 `rc`（按复制、覆写、作用域出口事件），归零即触发两阶段迭代析构，溢出报 `REFCOUNT_OVERFLOW`；<br>3. `WeakTable` 与 C15 内建空值 `.weak()` / `.upgrade()` / `.is_alive()` / `Eq`、`gc fn` / `gc dyn`（含向下转型 retain）。 | • `spec_corpus`：`E0208`/`E0213`/`E0215`/`E0353`/`E0520`/`W0308` 正反例全转 `run`；<br>• 35 号：`A9-N1`、`A10-N1`、`A16-P1`、`A16-N1` 转 `run`（`W2-9`）。 |
-| **`S2.5` GC 隐式守卫 `KA` / `KB`（组件 `K-5` 中段）** | `next/03 §8`；沿用 `W2-2` 拍板（`v0.2` 一律执行 `KA`/`KB`，不做 `E-2`/`E-3` 静态消除） | 1. 识别经 `gc` 共享路径派生的读/写借用与可空窄化（`M-K3-06`），编织 `KA`（借用保活 `rc`）与 `KB`（访问登记与 E-1 写检查点）作用域；<br>2. 补齐 `next/03 §8.4` `UniqueMove` 元素 `for` 遍历每轮 `KB` 读访问登记（`Q7`）。 | 1. `jrt` 动态维护 `KA` 计数与 `KB` 访问侧表（对象头 `ACCESSED` 位快路径）；<br>2. **两条独立撤回变异（`Q9`）**：撤回 `KA`（保活计数）稳定触发 **UAF（读到 `DEAD` 对象）**，撤回 `KB`（访问独占）稳定漏报 **`RUNTIME_BORROW_VIOLATION`** 并击穿可空窄化 / 容器借用。 | • 共享路径借用、覆写竞态、可空窄化与 `UniqueMove` 遍历正反例 + `KA`/`KB` 两条独立撤回变异验证。 |
-| **`S2.6` 共用降级层与 GC 根枚举/`trace_fn` 审计（组件 `K-6` 原型）** | `next/03 §3`、`§7`；沿用 `W2-4` 与 G1 拍板 | 1. **结构设计卡先行**，抽出后端中立降级层 `compiler/src/backend/lower/`：`gc_roots`（安全点活跃集影子帧布局，`v0.2` 借用形参一律入本帧槽、死槽不晚于首个安全点置 `NULL`，`W2-4`）与 `gc_typeinfo`（五类复合根宿主的 `trace_fn` / `detach_fn` 描述符，含闭包环境与擦除载体）；<br>2. 常驻导入方向守卫：降级层禁止 import `verify/` 与 `backend/js/`。 | 1. `jrt` 审计模式实现影子帧链、五类复合根链、工作栈、弱表、析构队列（与 `next/03 §2.4` `JnGcHeapDomain` 逐项对应，直接作为 `C99-1` 原型）；<br>2. **四项独立真值检验**：真值仅靠 `jrt` 独立计数与通用遍历算出，验证漏根 / 悬根 / 漏追踪 / 漏拆边均为 **0**。 | • 复合根宿主全矩阵（结构体、数组、容器、闭包盒、`dyn`、`handle` 载荷）；<br>• 压力模式每安全点触发追踪审计，偏差 **0**。 |
-| **`S2.7` 后备追踪、同步域结束与 `rc_only`（组件 `K-5` 后半）** | `next/03 §6`、`§12`、`§13`；前置 `P-04 v4` 批次 2C 第 2 步与 `W2-1` | 1. 收口全部单线程 GC 静态诊断码与 `rc_only` 编译选项传递；<br>2. 保持 `next/02` 并发相关项（纤程、`FiberLocal`/`@tls` 根）继续受 `E0109` 门禁保护至 `v0.4`。 | 1. 确定性非移动 mark-sweep 后备追踪器与两遍清扫（逐变量先析构再摘根）；<br>2. 同步域结束第 2–7 步续点状态机（`main` 正常/错误返回与顶层未捕获故障拆除，`jrt` per-test 独立堆域，`W2-1`）；<br>3. `rc_only` 调试模式跳过第 2.2 步、第 5 步精确环检测与轻微级故障 **`GC_CYCLE_LEAK_DETECTED`**（`--strict-gc-cycles` 升格失败）。 | • 循环引用回收、终结器重入与环检测正反例；<br>• 35 号 `A13-R` 精确锁定归属 `M5` 的 **8 条同步第 2–7 步场景（`R2, R3, R5, R6, R7, R9, R10, R11`）**故障注入单测全绿（`Q9`）。 |
-| **`S2.8` 阶段 `S2` 独立复验与同步卷升格** | §3.3 五条硬判据 + [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) 全卷复审 | —（只修复验发现的问题，不再夹带新特性） | 全量 `regress.ts` + 多种子 `fuzz` + GC 四项独立审计全绿 | • 独立验收线落盘阶段 2 复验报告；<br>• **`next/07`、`next/05`、`next/04` 正式升格为“现行”**；<br>• `next/03` 同步单线程主体闭环，解锁 `M0.2.3`。 |
+详见 [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) 与 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v4`）：
 
-> **说明（与旧版 v1 的差异）**：原 v1 中的弹性切片 `S2.7a`（`iter fn`/`yield`）与 `S2.7b`（批次 2D：`P-18` 枚举判别值、多行/原始串、`StringBuf`/`Format`、`HashMap`/`VecDeque`）已按 2026-11-15 路线图重整**整体归入 `v0.3` 第一版标准库建设**，不阻塞 `S2.8` 升格与 `M0.2.3` C99 后端开工。
+1. **第一批正式版（当前立即可启动，与 `M0.3.1` 零冲突并行）**：
+   - 流程：人工交互共创冻结全英文 `.jni`（严守 [`std_production_bar.md`](../rules/std_production_bar.md) `R-Std-1`～`7`）→ 合入冻结 → 编排器 `frozen_jni` 仅盲写 `.jn` → `std_test` 双后端（`jrt` + C99 64/32 位 + ASan/UBSan + `C5` 预算硬门禁）与对抗探针独立验收。
+   - 滚动分组：**组 A 样板间**（`std.mem` + `std.cmp` + 泛型 `std.math`）→ **组 B**（`std.slice`）→ **组 C**（`std.hash` / `std.rand` / 纯值 `std.time.Duration`）→ **组 D**（`std.codec.{hex,base64,varint}`）。
+2. **第二批正式版（随 `M0.3.1` 底座逐项合入后解禁，严禁抢跑）**：
+   - `P-06 v2` + `P-23` 到位 → `std.fmt`、`std.str`、`std.path`；
+   - `P-23` + `P-39` 到位 → `std.collections`（7 容器 + `ArrayVec`/`SmallVec`，过万步有状态差分 Fuzzing）；
+   - `P-02 v3.2` + `BG7` 同步 PAL 到位 → `std.io`/`fs`/`net`/`env`/`process` 与时钟 `Instant`/`SystemTime`。
 
----
+### 4.3 阶段收口：`M0.3.3` 原生静态优化、动态字典与首轮实证评测
 
-### 4.2 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接）
-
-**开工前置**：`S2.8` 独立复验通过（✅ 已完成），推导引擎重构（切片 C，`D41`）已合入，两项基线红牌 **`D381` + `D386`** 清零单（`T-20261207-pre-c99-red-majors`）与已拍板 [`P-40 v1.1`](../design/specs/proposal/u32_hash_contract_proposal.md) 切流单（关 `D143`）已完成，且文档前置 [`P-12 v2.1`](../design/specs/proposal/runtime_library_architecture_proposal.md#81-拍板结论2026-12-06)（含 [`RT-Vol.1`～`04`](../design/specs/runtime/README.md)）与 [`P-01 v2.2` §4](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md#4-调用约定分层jenny-内部-abi-vs-宿主-c-abi) 已完成评审拍板（✅ 2026-12-06）。详细切片拆分、三车道并行排期与 `C99-Q1`～`Q4` 待裁定项见专项实施计划 **[`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md)**。
-
-在 `S2.8` 独立复验通过后另立细化实施计划（覆盖全量已放开同步语言子集，不含 `async` / `Fiber` / `shared` / 多线程），按四段推进：
-
-| 子阶段 | 核心工程交付 | 对应规范 / 专卷 | 准出标准 |
-| :--- | :--- | :--- | :--- |
-| **`C99-0` 物理 ABI 与共用降级层贯通** | 1. 拍板并冻结 32/64 位宿主调用约定、结构体/枚举/错误通道/胖指针物理布局（[`P-01 §4`](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)），清零台账 `D143`，生成 `_Static_assert` 布局核验套件；<br>2. 在 `compiler/src/backend/lower/` 上于 `S2.6` GC 描述符之外补齐构造事务次序、LIFO 两阶段析构、三步覆写与 `JnTypeDict` 字典传递。 | `core/01`–`05`、`next/01`、`P-01` | `_Static_assert` 套件在 Linux/Windows 32/64 位校验通过；降级层零 `verify/` 依赖。 |
-| **`C99-1` 同步运行时 `libjenny_rt v1`（`L0 + L1`）** | 按 [`P-12`](../design/specs/proposal/runtime_library_architecture_proposal.md) 实现单线程同步运行期库（支持按需裁剪宏，零并发调度器开销）：<br>• **`runtime/01`**：对齐分配器、`ptr - 8` 字符串 RC 头、可扩容旁路帧栈 `local_arena`；<br>• **`runtime/02`**：64 位复合错误注册表、`ErrorNode` 链、同步 `ErrorTrace` 槽、契约拆栈与 `--ai-json` 遥测；<br>• **`runtime/03`**：分块 `ArenaTable`（`KR`）、代际 `HandleTable`（`Deferred` / C15）、`rcheck` 借用计数侧表；<br>• **`runtime/04`**：单线程双模式 GC——`cyclic`（`KA` 保活/`KB` 访问登记、影子帧链、五类复合根双链表、两遍清扫、同步域退出第 2–7 步）与 `rc_only`（调试版第 5 步精确环检测 `GC_CYCLE_LEAK_DETECTED`、发布版零追踪器裁剪）。 | [`runtime/01`–`04`](../design/specs/runtime/README.md) | 独立 C 单元测试覆盖全部表项边界与故障路径；审计构建可输出与 `jrt` 同格式的根登记与析构事件流。 |
-| **`C99-2` C99 代码生成与 CLI 集成** | 1. 从带类型 Core AST 与 `backend/lower/` 生成可读、确定性的 C99/C11 代码与跨模块 `.jni` 增量头文件（`.h`）防火墙；<br>2. 打通 `jenny build` / `jenny test --backend=c99`（Clang / GCC，Linux / Windows）；<br>3. 首版坚持保守健全基线（不做激进静态消除，留至 `v0.3`）。 | `surface/02`、`P-13` | `benchmarks/seed_10` 与最小 `library/std` 原生编译链接运行通过。 |
-| **`C99-3` 双后端黄金差分与消毒器独立复验** | 1. 将全量已放开同步 `spec_corpus` 正例、35 号同步公理语料（含拆除故障注入）与 `seed_10` 编为原生二进制，开启 **ASan / UBSan / LSan**；<br>2. 原生审计输出与 `jrt` 黄金事件流端到端自动差分；<br>3. 验证按需裁剪（无 GC 不链 GC、`rc_only` 发布版不链追踪器），实测回填同步卷 L2 指标。 | `regression_catalog`、`roadmap_v0.2` §5.1 | **目标值（待实测）**：`jrt` $\leftrightarrow$ C99 返回值、故障码与事件流差异 **0**；ASan/UBSan/LSan 报错 **0**；经独立验收线复验通过 → **`v0.2` 正式准出**。 |
+1. **原生静态检查消除与运行时优化（G2 回收）**：
+   - 落地 Arena 静态消检、GC `KA`/`KB`/`E-2`/`E-3` 守卫消除与成对 `retain`/`release` 消除、`P-11 层一` `restrict` 导出；须满足“消除前后黄金事件流与可观测语义 100% 等价”；
+   - 推进 `R03 §3.2` 动态字典传递（解开 `D432` 无界多态递归深度上限）；
+   - 评审 [`P-43`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md)（Koka 启发 RC 原地复用与 C99 运行时优化），按实测收益决定纳入 `M0.3.3` 或后续批次。
+2. **工具链与实证评测（对接 [`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md)）**：
+   - 评审并分阶段落地 [`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)（`jenny query` / 增量 `.jnsum`）与 `spindle` 多包支撑；
+   - 在真实 `library/std v1` 负载上完成首轮同模型跨语言（Jenny vs Rust vs Go）反事实实证、`clang -O3` vs `rustc -O3` 原生对标，以及 `JrtProfiler` `T1`/`T2` 与 C99 原生耗时的 Spearman 秩相关校准（未测指标均为目标值，待实测）。
 
 ---
 
-## 5. `v0.3` / `v0.4` / `v1.0` 衔接纲要
+## 5. `v0.4` / `v1.0` 衔接纲要与原 `vNext` 域成熟化未决事项承接
 
-各后续版本的切片详单在其开工前另立专项计划，本节锁定与 `ROADMAP.md` 一致的承接边界与已拍板的历史约束：
+### 5.1 `v0.4` 与 `v1.0` 里程碑纲要
 
-| 版本 | 核心里程碑与内容（对齐分版本路线图） | 规范升格与验真门禁 | 详细路线图 |
-| :--- | :--- | :--- | :--- |
-| **`v0.3`**<br>`Jenny-Std v1` | 1. **表面增量与自定义容器底座（`P-39 v1.2` + 批次 2D）**：`InlineBuf<T, const N>` 定容内联缓冲（`P39-1`）、`iter fn`/`yield` 借用迭代与 `into_iterate(own self)` 消费迭代原位展开（`P-23` 第 3～5 步 + `P39-2`）、枚举底层类型与判别值（`P-18`）、多行/原始字符串与 `StringBuf`/`Format`（`P-06`）；<br>2. **`C02 → R18` C FFI 与同步宿主 PAL（`P-02 v3.2` + `P39-3`，详见[六切片排期计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）**：按 `FFI-1`～`FFI-4` 落地 `ptr<T>` 合并与 `raw(mut) T`、`Phantom<T>`（`P39-3`）、词法 `mask [Unsafe]` + `@unsafe_api`、`std.ffi` 宿主锚定与 6 原语 `E0613`、`@repr(C)`、`extern("C") fn`、`@export_c`、`CStr`/`WCString` 及同步 OS PAL（销项 `BG7`）；<br>3. **第一版官方标准库 `library/std v1`**：按 `CHECKLIST.md` 四阶闭环交付 Wave 1A/1B 容器（含二期 `ArrayVec`/`SmallVec`）、字符串与格式化、同步 `io`/`fs`/`net`/`time`/`env`/`process`、编解码与数学库；可恢复分配 `try_reserve` 一族与 `AllocError`（承接已归档的 [`P-03`](../design/archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md) §5，对接 C99 `try_alloc`）；<br>4. **原生静态消除优化（G2 回收）**：Arena 消检、GC `KA`/`KB`/`E-2`/`E-3` 与成对 `retain`/`release` 消除、`restrict` 导出（`P-11 层一`），须满足**消除前后事件流严格一致**。 | • **`C02` 升格为正式章 `R18`**；<br>• 万步级有状态容器差分 Fuzzing 零内存泄漏；<br>• 首轮同模型跨语言（Jenny vs Rust vs Go）反事实实证与 `clang -O3` vs `rustc -O3` 原生实测（指标均为目标值，待实测）。 | [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) |
-| **`v0.4`**<br>`Jenny-Fiber & Concurrency` | 1. **原 v1 阶段 3（M6）规范先行闭环（[`next/02`](../design/specs/candidate/01_concurrency_and_fiber.md)）**：检查器与 `jrt` `DeterministicSim` 依次落地 `async fn` 状态机与跨挂起点借用（按 M-S1 帧地址恒定，已退役 `E0712`）→ 冷 `Fiber`/`FrameBorrows`/`async mut` 原地借用与取消协议 `(a′)` 及异步帧根审计 → `fiber.scope` 结构化并发、三类投递分流（`E0704`）、`shared` 锁/无锁原子（`P-08`）/超时（`P-09`）/Arena 跨线程移交（`P-21 丙`）及 `SyncContext.block_on`（F8/G-03 已落卷）→ `FiberLocal`/`ThreadLocal` 与域结束第 1 步、2.3 步全闭环（F9/G-04 已退役 `E0706`）；<br>2. **原生并发后端与 `libjenny_rt v2`**：原生无栈异步帧降级、`runtime/05`–`07`（工作窃取 `WorkPool`、时间轮、等待图、双字 CAS `AtomicShared`、异步 I/O 反应器）与并发标准库（`std.sync`/`std.fiber`/异步 `fs`/`net`/`std.fiber.parallel` `P-10`）。 | • **`next/02`、`next/03` 正式升格为现行（全套 19 卷 100% 现行）**；<br>• 35 号公理 74/74 与 `A13-R` 13/13 全 `run` 通过；<br>• `DeterministicSim` 多种子交错枚举 + 多核原生 **ThreadSanitizer (TSan) 零报错**（目标值，待实测）。 | [`roadmap_v0.4.md`](../roadmap/roadmap_v0.4.md) |
-| **`v1.0`**<br>`Jenny-1.0` | 1. `@spin` CTFE（`P-07`）、结构反射 `@meta`（`P-16`）、`std.simd`（`P-11 层二`）、`spindle` 多包工作区与 `jenny-lsp` 1.0；<br>2. 语言规范与 ABI 1.0 稳定冻结；<br>3. 编译器自举（`jennyc` `Stage1 == Stage2`）与 RLVR 训练飞轮 / 多 Agent 软件工厂发布。 | • 全卷安全终审；<br>• `jennyc` 自举等价验真与对外开源仓（`public/`）同步。 | [`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md) |
+| 版本 | 核心里程碑与内容 | 规范升格与验真门禁 | 详细路线图 |
+| :--- | :--- | :--- | :---: |
+| **`v0.4`**<br>`Jenny-Fiber & Concurrency` | 1. **并发规范与 `jrt` 确定性模拟闭环（`M0.4.1`，原 `S3.1`–`S3.5`）**：放开 `async fn`/`.await`、地址恒定异步帧与跨挂起点借用、冷 `Fiber`/`FrameBorrows`/`async mut` 取消展开、`fiber.scope` 结构化并发与三类投递分流（`E0704`）、`shared`（`mutex`/`rwlock`/`atomic`）与锁中毒/等待图死锁检出、`P-08` 无锁原子指针、`P-09` 超时取消、`P-21 丙` Arena 跨线程移交、`FiberLocal`/`ThreadLocal` 与域结束第 1–7 步全闭环；<br>2. **C99 并发后端与 `libjenny_rt v2`（`M0.4.2`）**：C99 无栈异步帧降级、`RT-Vol.5`–`07`（工作窃取 `WorkPool`、时间轮、等待图、双字 CAS、跨平台异步 I/O 反应器 `io_uring`/`kqueue`/`IOCP`）；<br>3. **并发/异步标准库（`M0.4.3`）**：`std.sync`/`std.fiber`/`Channel`、异步 `fs`/`net`/`io` 与 `P-10` `std.fiber.parallel`。 | • **`C01` 升格现行 `R19`、`R13` 完成并发全集收口（全套语言规范 100% 现行）**；<br>• 35 号公理 74/74 与 `A13-R` 13/13 全 `run` 通过；<br>• `DeterministicSim` 多交错枚举 + 多核原生 **TSan 零报错**（目标值，待实测）。 | [`roadmap_v0.4.md`](../roadmap/roadmap_v0.4.md) |
+| **`v1.0`**<br>`Jenny-1.0` | `@spin` CTFE（`P-07`）、结构反射 `@meta`（`P-16`）、`std.simd`（`P-11 层二`）、`spindle` / `jenny-lsp` 1.0、规范与 ABI 1.0 冻结、编译器自举 `jennyc`（`Stage1 == Stage2`）与 RLVR 训练飞轮 / 对外发布同步。 | 全卷安全终审、`jennyc` 自举等价验真、`public/` 对外同步。 | [`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md) |
+
+### 5.2 承接原 [`vnext_domain_maturation_plan.md`](./archive/vnext_domain_maturation_plan.md) 的剩余远期事项
+
+原 2026-10-25《vNext 存储域成熟化计划》中的同步域（`new stack`/`handle`/`arena` 及单线程 `gc` 主体）已全部闭环验收并完成 `R01`–`R17` 净版切流，阶段 4 FFI 亦已由 `P-02 v3.2` + `M0.3.1` 接管。该计划余留的 **4 项中长期未决事项**由本节正式承接追踪，不再单维护旧文档：
+
+| 事项 | 来源位置 | 归属阶段 | 闭环标准与约束 |
+| :--- | :--- | :---: | :--- |
+| **1. `C01` 并发域成熟化与升格** | 原阶段 3（`3B`/`3C`/`3D` 并发余项） | **`v0.4` `M0.4.1`** | 清零 [`C01`](../design/specs/candidate/01_concurrency_and_fiber.md) 全部待决语义项，补齐 `Send`/`Sync`、`shared`、`Fiber`、`ErrorTrace` 并发回传与 `A13-R` 全 13 项拆除故障验证，满足 §3 第 4 条五条硬判据后正式升格现行 |
+| **2. GC 默认回收策略与多域 L2 实测档** | 原 §5 实测档 | **`v0.3` `M0.3.3` ～ `v0.4`** | 基于 C99 原生后端与真实基准/标准库负载，实测对比多种 GC 回收策略（`cyclic` mark-sweep、`rc_only`、`P-43` RC 复用等）以及对象头/守卫/Arena 消检与碎片率数据，用实测回填 L2 并裁定最终默认策略（严禁先验断言） |
+| **3. 跨卷收口、项目级域策略与选域指南** | 原阶段 5 | **`v0.4` 收尾 ～ `v1.0`** | ① 全卷核验跨域持有/组合矩阵零未决，统一审计各域失效表现（`handle` 空值、`gc(weak)` 升级失败、`arena` 访问故障）；② 按需立项 `Tapestry.toml` 项目级域策略提案（扩展 `gc_policy` 范式至更广域约束）；③ 基于实测经验修订非规范的[《对象内存域选型与最佳实践指南》](../design/memory/memory_domains_best_practices.md) |
+| **4. 结构体存切片与 `E0215` 重审 + 局部标注负担观察** | 原 §6 长期规划 | **`v1.0+` 远期** | 待现行规范与各存储域全面成熟、真实基准与标准库数据齐备后再专项评估是否放宽结构体存切片限制及局部类型标注负担 |
 
 ---
 
-## 6. 依赖全景图与历史档案索引
-
-### 6.1 `v0.2` $\rightarrow$ `v1.0` 依赖全景图
-
-```mermaid
-flowchart TD
-    DONE["已完成基线 (2026-11-22)\nS0-S1 + P-17 + S2.0-S2.2\nP-27/P-28/P-31/P-32 + D209 + 编排器 V1.1.1\nregress 40/40 · spec_corpus 1725/1725"]
-
-    P07D2["前置文档: P-07 附录 D.2 + 批次 2B'"]
-    S23["S2.3 Arena 区域存储域\n(next/04 · 品牌/KR/arena []T)"]
-    P26["独立小切片: P-26 结构体字段可见性"]
-    P04["前置提案: P-04 v4 拍板 (批次 2C)"]
-    S24["S2.4 GC 统一 RC 与弱引用\n(next/03 · gc_policy)"]
-    S25["S2.5 GC 隐式守卫 KA / KB\n(首版不做静态消除)"]
-    S26["S2.6 共用降级层 backend/lower/\n根布局 + trace_fn/detach_fn 独立审计"]
-    S27["S2.7 后备追踪 + 同步域结束 2-7 步\n+ rc_only 环检测"]
-    S28["S2.8 阶段 S2 独立复验\nnext/07, 05, 04 升现行"]
-    SC["切片 C: D41 局部双向约束求解器重构\n(不改语义 · C99-0 前合入)"]
-
-    C990["C99-0: P-01 §4 物理 ABI + 共用降级层贯通"]
-    C991["C99-1: libjenny_rt v1 (runtime/01-04)"]
-    C992["C99-2: C99 代码生成与 CLI 集成"]
-    C993["C99-3: jrt vs C99 黄金差分 + ASan/UBSan/LSan\n【v0.2 正式准出】"]
-
-    V03["v0.3 Jenny-Std v1\n批次 2D + next/06 FFI + library/std v1\n+ 静态消除优化 + 首轮跨语言实证"]
-    V04["v0.4 Jenny-Fiber & Concurrency\nnext/02, 03 升现行 + DeterministicSim\n+ libjenny_rt v2 + TSan 门禁"]
-    V10["v1.0 Jenny-1.0\n@spin/@meta/SIMD + 1.0 冻结 + jennyc 自举"]
-
-    DONE --> P07D2 --> S23 --> P26
-    S23 --> P04 --> S24 --> S25 --> S26 --> S27 --> S28
-    P26 -.-> S28
-    S28 ==> C990 --> C991 --> C992 --> C993
-    SC ==> C990
-    C993 ==> V03 ==> V04 ==> V10
-```
-
-### 6.2 现行配套文档与历史档案索引
+## 6. 现行活跃计划与归档索引
 
 | 类别 | 文档 | 职责 |
 | :--- | :--- | :--- |
-| **现行收官计划** | [`s2_closure_execution_plan.md`](./archive/s2_closure_execution_plan.md) | 阶段 `S2` 剩余收官四波次执行计划（Wave 0 清障与规范卡口 → Wave 1 `S2.3`+`P-26`+`P-29` → Wave 2 `S2.4`–`S2.7` → Wave 3 `S2.8`） |
-| **现行 C99 专项计划** | [`2026-12-07_m0_2_3_c99_backend_plan.md`](./2026-12-07_m0_2_3_c99_backend_plan.md) | `M0.2.3` 第一版 C99 原生后端与单线程同步运行时（`libjenny_rt v1`）详细开发计划（前置 `P40-Land` + 6 切片 `C99-1a/1b/0/2a/2b/3` + `E48`～`E50` + `C99-Q1`～`Q4`） |
-| **现行衔接排期** | [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) | `C99-0` 前红牌清零（`D381`+`D386`）与 `v0.3` 入口 `M0.3.1` 集中落地 `P-02 v3.2` / `P-39 v1.2` 六切片排期计划 |
-| **现行配套计划** | [`stage2_proposal_integration_plan.md`](./archive/stage2_proposal_integration_plan.md) | 阶段 2 提案分批并入细则（批次 2B′ `P-07 §3.3/§3.4`、批次 2C `P-04 v4` 仍用于 `S2.3`–`S2.7`） |
-| **现行配套计划** | [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) | `next/02`–`05` 全卷复审与跨卷一致性成熟化门槛 |
-| **现行配套指南** | [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) | `S2.3` → C99 后端工程防坑指南与结构收敛红线 |
-| **现行编排设计** | [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) | 顶层 `tools/orchestrator.ts`（V1.1.1 / V2）异构 Agent 编排设计 |
-| **现行语义参考** | [`m2b_reference_execution_semantics.md`](./archive/m2b_reference_execution_semantics.md) | `compiler/runtime/jrt.ts` 与 `backend/js/gen.ts` 动态语义对照表 |
-| **持续维护台账** | [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) | 编译器延迟问题/临时措施台账；规范缺口与论证状态总台账 |
-| **历史原件归档** | [`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md) | 2026-10-29 旧版总计划（保留 §7 `F3`–`F10`/`G1`–`G2`、§8 `S1-1`–`S1-13`/`J1`–`J5` 等原始裁定文本） |
-| **历史阶段归档** | [`docs/plan/archive/`](./archive/) | 已验收完成的 `MVP`、`C1`–`C3`、`M2b-1`、`S1`–`S2.2`、设计卡与决策单归档 |
+| **实时待办总表** | [`docs/plan/todo.md`](./todo.md) | 当前主线、并行线与非阻塞清债池实时勾选索引 |
+| **`M0.3.1` 专项计划** | [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) | `P-02 v3.2`（`FFI-1`～`4`）+ `P-39 v1.2`（`P39-1`～`2`）六切片落地排期与防撞规则 |
+| **`std` 建设执行计划** | [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) | `library/std` 正式版四步人工冻结 `.jni` + `frozen_jni` 盲写 `.jn` 执行方案与延后模块门禁 |
+| **`std` 接口总清单** | [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md) | `library/std/` 全模块拆分与两批正式版接口规划清单（`v4`） |
+| **AI 训练与实证总纲** | [`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md) | 上下文/语料工厂 → SFT/DPO → RLVR 三阶段训练总纲与五大实证指标 |
+| **持续维护台账** | [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) · [`ai_friction.md`](../ledger/ai_friction.md) | 编译器缺陷/临时措施、规范缺口与 AI 编码摩擦单一真值台账 |
+| **历史计划归档** | [`docs/plan/archive/`](./archive/) | 全部已验收 / 已取代的历史计划、设计卡、决策单与 `v1`/`v2` 总计划原件 |

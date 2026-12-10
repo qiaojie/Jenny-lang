@@ -1,7 +1,7 @@
 # T-20261129-std-prep-assoc-fn：无 `self` 关联函数调用的定型与实例化注解——`D290` + `D320`（`D318` 第 0 步定是否并入）
 
 - **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-medium`）
-- **执行模式：** 自动编排，批次 `B-20261129-std-prep-assoc-fn`，一单。属 Phase 1.0 `std` 前置清障（[`std` 第一阶段计划](../plan/2026-11-28_phase1_std_construction_plan.md) §3 B-1）。可与 `T-20261129-std-prep-jrt-fixes`（批次 `B-20261129-std-prep-jrt-fixes`）、`T-20261129-s2-6-lower-design` 并行：本单主要改 `verify/decl_check`（含 `call_sig.ts`）与 `backend/js/gen.ts` 关联函数调用发射段；jrt 单改 `compiler/runtime/jrt.ts`、`gen.ts` 的 `emitAssert` / `dictCode` 段。两单都可能动 `gen.ts`、回测清单与台账，后合入的一方解冲突。
+- **执行模式：** 自动编排，批次 `B-20261129-std-prep-assoc-fn`，一单。属 Phase 1.0 `std` 前置清障（[`std` 第一阶段计划](../plan/archive/2026-11-28_phase1_std_construction_plan.md) §3 B-1）。可与 `T-20261129-std-prep-jrt-fixes`（批次 `B-20261129-std-prep-jrt-fixes`）、`T-20261129-s2-6-lower-design` 并行：本单主要改 `verify/decl_check`（含 `call_sig.ts`）与 `backend/js/gen.ts` 关联函数调用发射段；jrt 单改 `compiler/runtime/jrt.ts`、`gen.ts` 的 `emitAssert` / `dictCode` 段。两单都可能动 `gen.ts`、回测清单与台账，后合入的一方解冲突。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261129-std-prep-assoc-fn`。
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。

@@ -27,7 +27,7 @@
 - 2a / 2b 设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/archive/s2_3_2_arena_jrt_design.md)（反例运行级格、R3 一致性守卫、`ArenaEmitter` 单一出口）与两单验收报告；
 - [35 号](../design/specs/tests/35_k0_axiom_examples.md) A11、A12、A15 各节与 §5、§6 状态表；
 - 台账 [`D261`](../ledger/compiler.md#d261)；[`G-35`～`G-37`](../ledger/spec_gap_ledger.md)、[`T14`](../ledger/compiler.md)（不处理，只避开）；
-- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
 
 ## 用户已定
 

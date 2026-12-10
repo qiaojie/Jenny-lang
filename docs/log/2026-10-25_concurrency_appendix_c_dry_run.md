@@ -1,6 +1,6 @@
 # 2026-10-25 next/02 附录 C 四项推演重跑日志（阶段 3C）
 
-> 报告：[13 号推演](../design/specs/tests/13_concurrency_appendix_c_dry_run.md)；计划：[vNext 存储域成熟化计划](../plan/vnext_domain_maturation_plan.md) 阶段 3 细化。
+> 报告：[13 号推演](../design/specs/tests/13_concurrency_appendix_c_dry_run.md)；计划：[vNext 存储域成熟化计划](../plan/archive/vnext_domain_maturation_plan.md) 阶段 3 细化。
 
 - 范围：附录 C 第 3 条四项（合法性矩阵、两阶段取消、四层攻击拦截、临界区借用合并），在 3B / 3D 改写后的文本上重跑，补只读借用放宽带来的两条新攻击路径。
 - 结果：1 🔴 / 1 🟠 / 3 🟡。C-1 🔴（`SyncContext.spawn_local` 可跨域投 `¬Send` 帧，`SyncContext` 获得方式与判定表行缺失）是 3B 之前就存在的缺口——原 02 号推演 V3 只按入口列矩阵，没有考虑“在别的上下文句柄上调用 `spawn_local`”。

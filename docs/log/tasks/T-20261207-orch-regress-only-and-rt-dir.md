@@ -20,7 +20,7 @@
 | [`docs/handoff/T-20261207-c99-1a-rt-core.md`](../../handoff/T-20261207-c99-1a-rt-core.md) | 修改 | 将 C99 运行时源码路径全面更新为 `runtime/c99/`，明确定向门禁（`E19`/`E37`/`E43`/`E48`）与失败关闭条件。 |
 | [`docs/handoff/T-20261207-c99-1b-rt-gc.md`](../../handoff/T-20261207-c99-1b-rt-gc.md) | 修改 | 同上，全面更新为 `runtime/c99/` 并对齐定向回归门禁口径。 |
 | [`docs/handoff/T-20261207-p40-u32-hash.md`](../../handoff/T-20261207-p40-u32-hash.md) | 修改 | 同步正文中的跨文件引用路径 `runtime/c99/`。 |
-| [`docs/plan/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/2026-12-07_m0_2_3_c99_backend_plan.md) | 修改 | 将全篇 `libjenny_rt` 源码目录统一由 `compiler/runtime/c99/` 改为顶层 `runtime/c99/`（注明面向自举解耦及避开 TS `jrt` fuzz 路径）。 |
+| [`docs/plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md`](../../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md) | 修改 | 将全篇 `libjenny_rt` 源码目录统一由 `compiler/runtime/c99/` 改为顶层 `runtime/c99/`（注明面向自举解耦及避开 TS `jrt` fuzz 路径）。 |
 
 ---
 

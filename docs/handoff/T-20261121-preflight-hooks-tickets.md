@@ -5,7 +5,7 @@
 - **工作位置：** 独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/preflight-hooks-tickets`（按 [`agent_collaboration.md`](../rules/agent_collaboration.md) §6“并行的小任务另建工作树”，不触碰主工作区 `/home/ubuntu/workspace/jenny` 及其未提交改动 `jenny.code-workspace`）。
 - **必读：**
   - [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) §2.2、§2.3、**§3（§3.1～§3.3）**、§6.2（单 1 验收）、§7（单 1 范围，原拟名 `T-20261120-preflight-hooks-tickets`）与附录 A.2 #4、A.3 #3；
-  - [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 坑 6 与 §7.2、§7.3 第一层；
+  - [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../plan/archive/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 坑 6 与 §7.2、§7.3 第一层；
   - [`agent_collaboration.md`](../rules/agent_collaboration.md) §1～§6（重点注意 `2ecbcd44` 新登记的现行 Agent 标识表与 `lark-webhook` 说明）；
   - [`compiler/tools/impact_scan.ts`](../../compiler/tools/impact_scan.ts) 文件头用法说明与 [`docs/tests/patch_census.py`](../tests/patch_census.py) 文件头用法说明。
 - **结构设计卡：** 不适用（纯工具脚本，不触碰编译器源码与语言规范）。

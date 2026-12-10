@@ -63,7 +63,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
-- 专项方案：[2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md](../../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §3、§6.1
+- 专项方案：[2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md](../../../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §3、§6.1
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

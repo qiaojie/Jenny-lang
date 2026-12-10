@@ -1,12 +1,12 @@
 # T-20261206-std-lightweight-runner：轨 B 切片 B —— 标准库针对性轻量测试运行器（`tools/std_test.ts`）与只读静态摘要导出
 
-- **来自 / 交给：** 用户拍板（2026-12-01 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`：`Q1`～`Q5` 与 `A1 → A2 → B` 三片拆法）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
+- **来自 / 交给：** 用户拍板（2026-12-01 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`：`Q1`～`Q5` 与 `A1 → A2 → B` 三片拆法）→ `agy-code`（实施）→ `claude-acceptance`（独立验收）
 - **所属批次：** [`B-20261206-std-lightweight-runner`](../orchestrator/batches/B-20261206-std-lightweight-runner/plan.md)（单任务批次，`step0_required: true`）
 - **分支和起点：** `orch/T-20261206-std-lightweight-runner`，起点 `origin/develop`（前置 `A1` `9d8ca16d`、`A2` `2bdbc13f`、`D324` `2ac1bf21`、`Orch-Std-3` `ce5ec6be` 均已验收合入）
 - **权威设计方案：**
-  - [`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§1.2–§1.3、§2.1、§3.4–§3.5、§4、§5.1、§6.1 切片 `B`）
-  - [`docs/plan/2026-11-28_orchestrator_std_extension_plan.md`](../plan/2026-11-28_orchestrator_std_extension_plan.md)（§2.4 `std_test_cmd` 占位符契约与 FC-3 防泄题红线）
-  - [`docs/plan/2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md)（§2.2 Wave 1A 纯计算无宿主效果、§7 第 5 条 `@unsafe` 计数为 0）
+  - [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3`（§1.2–§1.3、§2.1、§3.4–§3.5、§4、§5.1、§6.1 切片 `B`）
+  - [`docs/plan/archive/2026-11-28_orchestrator_std_extension_plan.md`](../plan/archive/2026-11-28_orchestrator_std_extension_plan.md)（§2.4 `std_test_cmd` 占位符契约与 FC-3 防泄题红线）
+  - [`docs/plan/archive/2026-11-28_phase1_std_construction_plan.md`](../plan/archive/2026-11-28_phase1_std_construction_plan.md)（§2.2 Wave 1A 纯计算无宿主效果、§7 第 5 条 `@unsafe` 计数为 0）
 - **前序复核告知（必读衔接）：**
   1. `A1` 复核报告告知 #2：同一个 `Loaded`（一次 `load()`）共享一个 `StepLimit` 预算，一条测试超时后后续测试也会跟着超时；因此 `std_test.ts` 运行专用 `@N=` 规模探针（或独立超时隔离测试）时须**逐规模点独立 `load()`**，确保单个大尺寸点撞上 `scaleBudget` 仅标 `aborted_timeout: true`、不连带污染其他规模点，且退出码保持 `0`；
   2. `A2` 复核报告告知 #4：开启 `emitProfileHooks: true` 后宿主 JS 递归栈上限略降约 3%；调用 `load()` 后须经 `ld.fileModKeys` 获取目标模块精确 `modKey` 传入 `targetModKeys`，确保 `targetInclusive` 精确归属且彻底排除 `test` 体构造噪声。

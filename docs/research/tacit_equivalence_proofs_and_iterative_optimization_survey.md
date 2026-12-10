@@ -2,7 +2,7 @@
 
 > **调研日期**：2026-12-07
 > **调研对象**：Tacit Research, *Optimizing beyond the compiler with kernel-checked equivalence proofs*（2026-12-04，`https://tacitresearch.com/blog/proved-faster-machine-code/`）及其底层形式化基座（Google DeepMind *Formal Verification of Signal* Lean 4 Arm64 语义模型）
-> **关联内部基线**：[`MEMORY.md`](../../MEMORY.md) §2–§3、[`R04` `uncheck` 围栏与 `BoundsProver`](../design/specs/reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)、[`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md)、[`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/2026-12-07_m0_2_3_c99_backend_plan.md)
+> **关联内部基线**：[`MEMORY.md`](../../MEMORY.md) §2–§3、[`R04` `uncheck` 围栏与 `BoundsProver`](../design/specs/reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)、[`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md)、[`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)、[`2026-12-07_m0_2_3_c99_backend_plan.md`](../plan/archive/2026-12-07_m0_2_3_c99_backend_plan.md)
 > **前序姊妹报告**：[`static_dynamic_program_analysis_and_convergence_survey.md`](./static_dynamic_program_analysis_and_convergence_survey.md)、[`baml_agent_toolchain_and_compiler_engineering.md`](./baml_agent_toolchain_and_compiler_engineering.md)
 > **口径说明**：本文第 1～4 节外部实验加速比数据均引自 Tacit Research 原文实测披露；第 5 节面向 Jenny 的多轮性能收敛设计仅作架构参考（凡未在提交态实测的内部性能目标统一标为“目标值（待实测）”），不直接改变现行语言规范。
 
