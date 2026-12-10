@@ -17,6 +17,12 @@ import { fileURLToPath } from "node:url";
 import { heavyGateLockPath, readHeavyGateLock, restoreReclaimedLock, withHeavyGateLock } from "../orchestrator/store.ts";
 import { E16X_FULL_TRIGGERS, needsFullCrossCheck, readPreflightImpact } from "../orchestrator/gates.ts";
 import { SERIAL_TAIL_IDS, scheduleRegressIds } from "../../compiler/tools/regress_schedule.ts";
+import {
+  computeAutoConcurrency,
+  formatAutoConcurrencyNote,
+  parseLinuxMemAvailableBytes,
+  readCgroupMemoryHeadroomBytes,
+} from "../../compiler/tools/runtime_concurrency.ts";
 import { runJennyInProcess } from "../../compiler/tests/cli_inproc.ts";
 import { runCorpusBundleUnitTests } from "./corpus_bundle_test.ts";
 
@@ -298,11 +304,109 @@ function caseBatch2InProcAndBundleParity(): void {
   expect("4g corpus_bundle R1 异常传播与 N4 重试去重 4 条断言全部通过", cbPassed === 4, `cbPassed=${cbPassed}`);
 }
 
+function caseRuntimeAutoConcurrency(): void {
+  console.log("\n[5] 运行时 CPU + 空闲内存自适应并发（2c4G / 20c32G / cgroup / 嵌套池）");
+  const GiB = 1024 * 1024 * 1024;
+  const MiB = 1024 * 1024;
+
+  // 5a Linux /proc/meminfo MemAvailable 解析
+  const memSample = [
+    "MemTotal:        4096000 kB",
+    "MemFree:          180000 kB",
+    "MemAvailable:    2457600 kB",
+    "Buffers:          120000 kB",
+  ].join("\n");
+  expect(
+    "5a parseLinuxMemAvailableBytes 正确提取 MemAvailable（忽略偏小的 MemFree）",
+    parseLinuxMemAvailableBytes(memSample) === 2457600 * 1024,
+  );
+  expect("5b 缺失 MemAvailable 时返回 null（回退 os.freemem）", parseLinuxMemAvailableBytes("MemFree: 100 kB\n") === null);
+
+  // 5c cgroup v2 限额余量读取
+  const cgV2 = readCgroupMemoryHeadroomBytes(16 * GiB, (p) => {
+    if (p === "/sys/fs/cgroup/memory.max") return String(4 * GiB);
+    if (p === "/sys/fs/cgroup/memory.current") return String(2.5 * GiB);
+    return null;
+  });
+  expect(
+    "5c cgroup v2 正确计算容器剩余内存（4G - 2.5G = 1.5G）",
+    cgV2.version === "cgroup_v2" && cgV2.limitBytes === 4 * GiB && cgV2.availableBytes === 1.5 * GiB,
+    JSON.stringify(cgV2),
+  );
+
+  // 5d 2 核 4G 远程开发机：空闲 2.4 GiB → regress 开 2 并发；空闲降到 1.5 GiB → 自动降档至 1 防 OOM
+  const r2c4gHealthy = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(2.4 * GiB), memSource: "proc_meminfo", parentJobs: 1 },
+    { perWorkerMB: 768 },
+  );
+  expect(
+    "5d 2 核 4G 空闲 2.4 GiB 时 regress 自动开 2 并发",
+    r2c4gHealthy.jobs === 2 && r2c4gHealthy.memLimit === 2 && r2c4gHealthy.cpuLimit === 2,
+    JSON.stringify(r2c4gHealthy),
+  );
+
+  const r2c4gTight = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(1.5 * GiB), memSource: "proc_meminfo", parentJobs: 1 },
+    { perWorkerMB: 768 },
+  );
+  expect(
+    "5e 2 核 4G 空闲仅 1.5 GiB（如并行跑第二批）时自动降档至 1 且标记 memory 受限",
+    r2c4gTight.jobs === 1 && r2c4gTight.limitedBy === "memory",
+    JSON.stringify(r2c4gTight),
+  );
+
+  // 5f 嵌套感知：2 核 4G 下由 regress（parentJobs=2）拉起 E50 c99_diff 时，子并发自动收窄至 1 防嵌套过载
+  const rNested = computeAutoConcurrency(
+    { platform: "linux", cpuCount: 2, totalMemBytes: 4 * GiB, availableMemBytes: Math.floor(2.5 * GiB), memSource: "proc_meminfo", parentJobs: 2 },
+    { perWorkerMB: 640, maxCap: 16 },
+  );
+  expect(
+    "5f 2 核 4G 嵌套在 parentJobs=2 的 regress 内时，c99_diff 子并发收敛为 1（limitedBy=nested）",
+    rNested.jobs === 1 && rNested.limitedBy === "nested",
+    JSON.stringify(rNested),
+  );
+
+  // 5g 20 核 32G 开发机：空闲 12.5 GiB → regress 按内存安全上限开 15、c99_diff 单跑封顶 16；空闲降到 2.5 GiB → 降档至 2
+  const r20c32g = computeAutoConcurrency(
+    { platform: "win32", cpuCount: 20, totalMemBytes: 32 * GiB, availableMemBytes: Math.floor(12.5 * GiB), memSource: "os_freemem", parentJobs: 1 },
+    { perWorkerMB: 768 },
+  );
+  expect(
+    "5g 20 核 32G 空闲 12.5 GiB 时 regress 自动按内存安全算得 15 并发（保留 1 GiB 缓冲）",
+    r20c32g.jobs === 15 && r20c32g.reserveBytes === 1024 * MiB && r20c32g.limitedBy === "memory",
+    JSON.stringify(r20c32g),
+  );
+
+  const r20cLowMem = computeAutoConcurrency(
+    { platform: "win32", cpuCount: 20, totalMemBytes: 32 * GiB, availableMemBytes: Math.floor(2.5 * GiB), memSource: "os_freemem", parentJobs: 1 },
+    { perWorkerMB: 768 },
+  );
+  expect(
+    "5h 20 核 32G 空闲降到 2.5 GiB 时自动降档至 2 并发防止换页",
+    r20cLowMem.jobs === 2 && r20cLowMem.limitedBy === "memory",
+    JSON.stringify(r20cLowMem),
+  );
+
+  const rC99Standalone = computeAutoConcurrency(
+    { platform: "win32", cpuCount: 20, totalMemBytes: 32 * GiB, availableMemBytes: Math.floor(12.5 * GiB), memSource: "os_freemem", parentJobs: 1 },
+    { perWorkerMB: 640, maxCap: 16 },
+  );
+  expect(
+    "5i 20 核 32G 单跑 c99_diff 自动扩展至 maxCap=16（不再硬编码封顶 4）",
+    rC99Standalone.jobs === 16 && rC99Standalone.limitedBy === "cap",
+    JSON.stringify(rC99Standalone),
+  );
+
+  const note = formatAutoConcurrencyNote(r2c4gTight);
+  expect("5j formatAutoConcurrencyNote 含核数、空闲 GiB 与限制原因", note.includes("2 核") && note.includes("1.5/4.0 GiB") && note.includes("内存受限"), note);
+}
+
 try {
   await caseHeavyGateLock();
   caseCliFlagsAndTriggers();
   casePreflightImpactExtract();
   caseBatch2InProcAndBundleParity();
+  caseRuntimeAutoConcurrency();
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

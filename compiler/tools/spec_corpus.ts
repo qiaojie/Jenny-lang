@@ -34,7 +34,7 @@
 //                                               原全量逐条起进程（`--with-cli`）已于 2026-12-06 退役
 //       node tools/spec_corpus.ts --cross-check --fast
 //                                               单次常规验收降频档：进程内顺序 + 1 个固定种子（20261114）共 2 遍 + CLI 壳 16 条抽检
-//                                               CLI 壳抽检并发跑：并发数默认 os.availableParallelism()，可用
+//                                               CLI 壳抽检并发跑：并发数默认按运行时 CPU 与空闲内存自动检测，可用
 //                                               `--jobs=N` 或环境变量 JENNY_XCHECK_JOBS=N 覆盖（命令行优先；
 //                                               1 = 串行）；进程内各遍保持串行
 //                                               `--dump=<文件>`：另把“语料 ID → 各遍的键”逐行写成 JSON
@@ -43,7 +43,7 @@
 // ============================================================================
 
 import { spawn } from "node:child_process";
-import { availableParallelism } from "node:os";
+import { detectAutoConcurrency } from "./runtime_concurrency.ts";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -439,10 +439,10 @@ async function probeCliAll(cases: readonly Case[], jobs: number): Promise<Probe[
   return out as Probe[];
 }
 
-/** 并发数：`--jobs=N` > 环境变量 JENNY_XCHECK_JOBS > os.availableParallelism()；非正整数报错退出 */
+/** 并发数：`--jobs=N` > 环境变量 JENNY_XCHECK_JOBS > 运行时 CPU+空闲内存自动检测；非正整数报错退出 */
 function crossJobs(argv: readonly string[]): number {
   const raw = argv.find((a) => a.startsWith("--jobs="))?.slice("--jobs=".length) ?? process.env.JENNY_XCHECK_JOBS;
-  if (raw === undefined || raw === "") return availableParallelism();
+  if (raw === undefined || raw === "") return detectAutoConcurrency({ perWorkerMB: 448, maxCap: 16 }).jobs;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1) {
     console.error(`并发数须是正整数：${raw}`);

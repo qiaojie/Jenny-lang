@@ -34,6 +34,7 @@
 - 下一步：待用户确认后立即起草批 A（`B-20261209-ref-wave0`：`Ref-0`/`1a`/`1b`/`1d`/`4a`）及并行批 A′（`B-20261209-std-found-4`）的交接单与编排三件套。
 - 2026-12-10 波次 0 收口与 Windows 补测：批 A（5/5）与批 A′（1/1）全部验收合入后，于本机 Windows 实跑 `regress.ts` 得 49/50（`Ref-0` 5 处全绿），定位并根本修复 `D436` 新增 `compiler/tests/lower/c99_abi_lower_tests.ts` `T14` 未归一 Windows 反斜杠路径（`replaceAll("\\", "/")`），定向复测 `E49` **14 / 14 通过**（达成 Windows 50/50）；同步落盘 `P-42 v1.1` 拍板、登记 `D440`～`D442` 并起草波次 1 并行双批（`B-20261210-std-found-2` + `B-20261210-ref-ownership`）。
 - 2026-12-10 波次 1 收口、`v0.2` 发版前收尾与波次 2 起草：波次 1（`Std-Found-2a`/`2b` + `Ref-2`）验收合入且全仓 `TEMP` 归零后，起草波次 2 并行双批（`B-20261210-ref-c99-lower` + `B-20261210-std-found-3-5`）；按用户拍板落盘 `D394`（选 B 契约纯观察豁免）与 `P-36` `std.hash` 对齐；按用户裁定将 `jenny test` 默认后端改为 `jrt`（`jenny_cli.ts` + `core_tests.ts` `C08` 锁死，`core_tests` 13/13 通过）并同步 `ROADMAP.md` / `roadmap_v0.2.md` / `todo.md` 准备以当前 `develop` 合并 `master` 打 `v0.2.0` 标签。
+- 2026-12-10 运行时 CPU+空闲内存自适应并发（根本解决）：新增 `compiler/tools/runtime_concurrency.ts`（综合 `os.availableParallelism()`、Linux `/proc/meminfo` `MemAvailable` + cgroup v2/v1 余量 / Windows `os.freemem()`、保底预留与 `JENNY_PARENT_JOBS` 嵌套父池防过载），接入 `regress.ts`、`c99_diff.ts`、`impact_scan.ts`、`spec_corpus.ts` 并在 `tools/tests/regress_efficiency_test.ts` 补 10 条多环境单测（`compiler` + `tools` `tsc` 0 错、`E37` 通过、10/10 断言全绿）。
 
 ## 需留意事项（告知）
 

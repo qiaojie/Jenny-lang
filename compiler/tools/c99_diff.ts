@@ -32,7 +32,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
+import { detectAutoConcurrency } from "./runtime_concurrency.ts";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -276,7 +277,7 @@ interface CliOptions {
 
 const USAGE = `用法：node tools/c99_diff.ts [选项]
   --full                       全量准出档（在默认 E50 基础上覆盖全部同步 spec_corpus 正例）
-  --jobs=N                     并发任务数（正整数，默认 CPU 核数）
+  --jobs=N                     并发任务数（正整数，默认按运行时 CPU 与空闲内存自动检测）
   --filter <子串>              仅运行组名或用例 ID 含该子串的项
   --sanitize                   开启 Linux ASan + UBSan + LSan（含 live_allocs == 0）
   --bits32                     强制 32 位原生编链运行（不支持 32 位宿主严格失败关闭 exit 1）
@@ -300,7 +301,7 @@ function parseCli(argv: readonly string[]): CliOptions {
   let jobs =
     Number.isInteger(envJobs) && envJobs >= 1 && envJobs <= 64
       ? envJobs
-      : Math.max(1, Math.min(4, cpus().length || 2));
+      : detectAutoConcurrency({ perWorkerMB: 640, maxCap: 16 }).jobs;
   let filter: string | null = null;
   let sanitize = false;
   let bits32 = false;

@@ -20,10 +20,11 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLE_IDS, scheduleRegressIds } from "./regress_schedule.ts";
+import { detectAutoConcurrency, formatAutoConcurrencyNote } from "./runtime_concurrency.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -299,7 +300,7 @@ function checkCatalog(): boolean {
 
 const REGRESS_USAGE = `用法：
   node tools/regress.ts                  全量门禁（E1–E50，默认并发 + 共享检查束，E38 独占收尾）
-  node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
+  node tools/regress.ts --jobs=N         指定并发数（默认按运行时 CPU 与空闲内存自动检测，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --no-bundle      禁用共享全语料检查束，逐项独立运行 E23/E31/E32/E33/E34/E36
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍 + CLI 壳 16 条抽检；敏感入口 / 波次出口 / 里程碑档）
@@ -389,11 +390,16 @@ async function main(): Promise<void> {
 
   // R6（H02）：JENNY_REGRESS_JOBS 仅在真正运行测试套件时读取，不挡 --catalog
   const jobsRaw = jobsArg ?? process.env["JENNY_REGRESS_JOBS"] ?? null;
-  let jobs = Math.max(1, availableParallelism());
+  let jobs: number;
+  let autoJobsNote = "";
   if (jobsRaw !== null && jobsRaw !== "") {
     const n = Number(jobsRaw);
     if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsRaw}`);
     jobs = n;
+  } else {
+    const auto = detectAutoConcurrency({ perWorkerMB: 768 });
+    jobs = auto.jobs;
+    autoJobsNote = `，${formatAutoConcurrencyNote(auto)}`;
   }
 
   const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
@@ -441,16 +447,23 @@ async function main(): Promise<void> {
 
   let cursor = 0;
   const workerCount = Math.max(1, Math.min(jobs, plan.parallel.length));
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      for (;;) {
-        const k = cursor;
-        cursor += 1;
-        if (k >= plan.parallel.length) return;
-        await runTask(plan.parallel[k]!);
-      }
-    }),
-  );
+  const prevParentJobs = process.env["JENNY_PARENT_JOBS"];
+  process.env["JENNY_PARENT_JOBS"] = String(workerCount);
+  try {
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        for (;;) {
+          const k = cursor;
+          cursor += 1;
+          if (k >= plan.parallel.length) return;
+          await runTask(plan.parallel[k]!);
+        }
+      }),
+    );
+  } finally {
+    if (prevParentJobs === undefined) delete process.env["JENNY_PARENT_JOBS"];
+    else process.env["JENNY_PARENT_JOBS"] = prevParentJobs;
+  }
 
   // 回填共享检查束成员结果（严格保持 E1–E48 原表格行序）
   if (useBundle) {
@@ -511,11 +524,11 @@ async function main(): Promise<void> {
   const totalSecs = (performance.now() - tStart) / 1000;
   console.log(rows.join("\n"));
   if (onlyIds !== null) {
-    console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`);
+    console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`);
   } else {
     console.log(
       `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
-        `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`,
+        `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}${autoJobsNote}）。`,
     );
   }
   process.exit(failed + extraFailed > 0 ? 1 : 0);
