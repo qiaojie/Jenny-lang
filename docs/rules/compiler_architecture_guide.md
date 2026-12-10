@@ -44,7 +44,7 @@ flowchart TD
     L --> JS
     JS --> JRT["TS 审计运行时 compiler/runtime/*<br/>jrt / gc_rt / gc_audit / arena_rt / golden_stream / profiler"]
 
-    I --> C99["C99 原生后端 backend/c99/* (12 模块)<br/>context / emit_{decl,expr,stmt,pat,builtin,domains,gc,modules} / driver"]
+    I --> C99["C99 原生后端 backend/c99/* (16 模块 · 0 值循环 DAG)<br/>context / emit_{decl,gc,builtin,modules,pat,common,domains,coerce,call,agg,expr,stmt} / driver"]
     L --> C99
     C99 --> RT["纯 C 运行时 runtime/c99/ (libjenny_rt v1)<br/>rt_{core,stack,arena,handle,gc,golden}.c"]
   end
@@ -159,21 +159,25 @@ flowchart TD
 | [`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts) / [`gc_audit.ts`](../../compiler/runtime/gc_audit.ts) | 3,365 + 905 | 单线程双模式 GC（`cyclic`/`rc_only`）、弱表、7 步域退出与独立四项真值根审计（`jrtExtractTrueGcSlots` `:120`） |
 | [`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts) / [`golden_stream.ts`](../../compiler/runtime/golden_stream.ts) / [`profiler.ts`](../../compiler/runtime/profiler.ts) | 1,392 + 511 + 1,706 | 全局分段 Arena 运行期、`schema_version: 1` 13 类零裸地址黄金事件流协议、`JrtProfiler` 旁路步数/分配分析器（`:611`） |
 
-### 2.7 第一版 C99 原生后端（[`backend/c99/`](../../compiler/src/backend/c99/) 17,824 行）与同步运行时（[`runtime/c99/`](../../runtime/c99/) 7,618 行核心 C + 测试）
+### 2.7 第一版 C99 原生后端（[`backend/c99/`](../../compiler/src/backend/c99/) 16 模块，18,244 行 · 严格无环 DAG，0 值循环 / 0 类型循环）与同步运行时（[`runtime/c99/`](../../runtime/c99/) 7,618 行核心 C + 测试）
 
 | 文件 | 行数 | 核心职责与地标 |
 | :--- | ---: | :--- |
-| [`c99/index.ts`](../../compiler/src/backend/c99/index.ts) / [`types.ts`](../../compiler/src/backend/c99/types.ts) | 174 + 160 | 总入口 `generateC99Program` (`:79`)、`dumpLowerSummary` (`:65`)、`runC99BlueprintTests` (`:133`) 与选项/错误类型 |
-| [`c99/context.ts`](../../compiler/src/backend/c99/context.ts) | 1,576 | `C99CodegenCtx`、静态字符串池与 `P-40` `strHash32NonZeroBytes` (`:125`)、布局/局部槽管理 |
-| [`c99/driver.ts`](../../compiler/src/backend/c99/driver.ts) | 503 | Clang/GCC 工具链探测（64 位与真 32 位 `--target-bits=32`）、`libjenny_rt` 静态库缓存（`ensureRuntimeStaticLib` `:189`）、`buildC99Binary` (`:275`)、`runC99Binary` (`:402`) |
-| [`c99/emit_decl.ts`](../../compiler/src/backend/c99/emit_decl.ts) | 2,159 | 运行期前导头 `renderRuntimePrelude` (`:31`)、`emitAllTypeDefs` (`:440`)、静态串池、可空原语与 `ensureDropFn` (`:604`) |
-| [`c99/emit_expr.ts`](../../compiler/src/backend/c99/emit_expr.ts) | 5,029 | **⚠️ 待拆薄热点（与 `emit_stmt`/`emit_domains` 存在三角值循环，排在 `Ref-3` 拆为 4 模块）**：`coerceValToExpected` (`:400`)、`emitExpr` (`:715`)、`applyCoercions` (`:749`)、`emitCheckedBinaryOp` (`:1790`)、`emitUserOperatorCall` (`:1966`)、`emitCallExprInner` |
-| [`c99/emit_stmt.ts`](../../compiler/src/backend/c99/emit_stmt.ts) | 3,046 | 块与语句发射 `emitBlock` (`:288`)、`emitStmt` (`:357`)、作用域 LIFO 析构 `emitScopeExitDrops` (`:127`)、Arena 视图守卫移交、单态函数体 `emitAllMonoFnDefs` (`:1845`) 与入口 `emitEntryPoint` (`:2174`) |
-| [`c99/emit_pat.ts`](../../compiler/src/backend/c99/emit_pat.ts) | 980 | 模式绑定与解构 `bindPatternLocal` (`:238`)、`emitIrrefutablePatternBind` (`:360`) |
-| [`c99/emit_builtin.ts`](../../compiler/src/backend/c99/emit_builtin.ts) | 1,686 | 标量位/受检算术、`Vec`/`SlotBuf`/`String` 辅助模板（`ensureVecHelperPrefix` `:97`、`ensureSlotBufHelperPrefix` `:289`） |
-| [`c99/emit_domains.ts`](../../compiler/src/backend/c99/emit_domains.ts) | 968 | `new stack` (`:167`)、`handle` (`:281`)、`BumpArena` (`:345`) 与 `@safe` 直访发射 |
-| [`c99/emit_gc.ts`](../../compiler/src/backend/c99/emit_gc.ts) | 1,300 | `g_jn_gc_type_table`、`trace_fn`/`detach_fn` 生成（`:110`）、影子帧/复合根与 `KA`/`KB` 守卫发射 |
-| [`c99/emit_modules.ts`](../../compiler/src/backend/c99/emit_modules.ts) | 256 | 多模块 `.jni → .h` 头文件防火墙组装 `assembleMultiModuleOutputs` (`:47`) |
+| [`c99/index.ts`](../../compiler/src/backend/c99/index.ts) / [`types.ts`](../../compiler/src/backend/c99/types.ts) | 174 + 159 | L12 总入口 `generateC99Program` (`:79`，一次性注入 `createC99EmitOps()`)、`dumpLowerSummary` (`:65`)、`runC99BlueprintTests` (`:133`) 与 L0 选项/错误类型 |
+| [`c99/context.ts`](../../compiler/src/backend/c99/context.ts) | 1,665 | L1 `C99CodegenCtx`、只读 6 回调接口 `C99EmitOps` (`:502`，未绑定抛 `EMIT_OPS_UNBOUND`)、静态字符串池与 `P-40` `strHash32NonZeroBytes` (`:125`)、布局/局部槽管理 |
+| [`c99/driver.ts`](../../compiler/src/backend/c99/driver.ts) | 503 | L1 Clang/GCC 工具链探测（64 位与真 32 位 `--target-bits=32`）、`libjenny_rt` 静态库缓存（`ensureRuntimeStaticLib` `:189`）、`buildC99Binary` (`:275`)、`runC99Binary` (`:402`) |
+| [`c99/emit_decl.ts`](../../compiler/src/backend/c99/emit_decl.ts) | 2,113 | L2 运行期前导头 `renderRuntimePrelude`、`emitAllTypeDefs`、静态串池、可空原语与 `ensureDropFn` |
+| [`c99/emit_gc.ts`](../../compiler/src/backend/c99/emit_gc.ts) | 1,299 | L3 `g_jn_gc_type_table`、`trace_fn`/`detach_fn` 生成、影子帧/复合根与 `KA`/`KB` 守卫发射 |
+| [`c99/emit_builtin.ts`](../../compiler/src/backend/c99/emit_builtin.ts) | 1,747 | L3 标量位/硬件算术（`P-42`）、`Vec`/`SlotBuf`/`String` 辅助模板（`ensureVecHelperPrefix`、`ensureSlotBufHelperPrefix`） |
+| [`c99/emit_modules.ts`](../../compiler/src/backend/c99/emit_modules.ts) | 255 | L3 多模块 `.jni → .h` 头文件防火墙组装 `assembleMultiModuleOutputs` (`:47`) |
+| [`c99/emit_pat.ts`](../../compiler/src/backend/c99/emit_pat.ts) | 980 | L4 模式绑定与解构 `bindPatternLocal`、`emitIrrefutablePatternBind` |
+| [`c99/emit_common.ts`](../../compiler/src/backend/c99/emit_common.ts) | 757 | L5 底层共享帧槽清理与守卫生命周期（`emitScopeExitDrops` `:52`、`emitTempDropsSince` `:97`、`promoteEscapingArenaViewGuards` `:145`）及低层值/类型/不变式辅助（彻底切断 `emit_domains -> emit_stmt`） |
+| [`c99/emit_domains.ts`](../../compiler/src/backend/c99/emit_domains.ts) | 967 | L6 `new stack` (`:167`)、`handle` (`:281`)、`BumpArena` (`:345`) 与 `@safe` 直访发射（仅向下依赖 `emit_common`） |
+| [`c99/emit_coerce.ts`](../../compiler/src/backend/c99/emit_coerce.ts) | 566 | L7 隐式转换链与转型：`emitResultConvertExpr` (`:53`)、`coerceValToExpected` (`:116`)、`applyCoercions` (`:219`，全部 8 类 `Coercion`)、`CastExpr`、`OwnExpr`/heap 解壳 |
+| [`c99/emit_call.ts`](../../compiler/src/backend/c99/emit_call.ts) | 1,500 | L8 调用/闭包/算符分派与实参落点编排：`emitUserOperatorCall` (`:218`)、`emitClosureExpr` (`:290`)、`emitCallExpr` (`:619`)（**预留 `FFI-4` `import c`/`extern("C")` 与 `P-06 v2` `fmt.write` 扩展 Seam**） |
+| [`c99/emit_agg.ts`](../../compiler/src/backend/c99/emit_agg.ts) | 1,113 | L9 聚合构造与成员访问：`emitFieldExpr` (`:128`)、`emitOptChainExpr`、`emitIndexExpr` (`:547`)、`emitConstructExpr` (`:766`)、数组/元组/错误记录（**预留 `P39-1` `InlineBuf` 与 `FFI-3` `union`/位域扩展 Seam**） |
+| [`c99/emit_expr.ts`](../../compiler/src/backend/c99/emit_expr.ts) | 1,483 | L10 轻量表达式主分派与标量/短路/控制流：`emitExprWithArenaParent` (`:147`)、`emitExpr` (`:197`)、`emitExprRaw`（全部 29 类 `Expr`）、`emitCheckedBinaryOp` (`:804`)、`if`/`match`/`catch`/`?`/`new` |
+| [`c99/emit_stmt.ts`](../../compiler/src/backend/c99/emit_stmt.ts) | 2,963 | L11 块与语句发射 `emitBlock` (`:171`)、`emitStmt` (`:240`)、单态函数体 `emitAllMonoFnDefs` (`:1731`)、入口 `emitEntryPoint` (`:2080`) 与回调装配 `createC99EmitOps` (`:2954`) |
 | [`runtime/c99/`](../../runtime/c99/jn_rt.h)（14 核心 `.c/.h` + `tests/`） | 7,618 + 2,729 | `libjenny_rt v1` 纯 C11 单线程同步运行时：`rt_config.h`（7 项物理裁剪宏）、`rt_core.{h,c}`（1,402L：对齐分配器、活块审计、`ptr - 8` 字符串 RC 与 `P-40`、`ErrorCode64`/清理链）、`rt_stack.{h,c}`（325L：旁路帧栈，64 位虚存/32 位分块）、`rt_arena.{h,c}`（779L）、`rt_handle.{h,c}`（945L）、`rt_gc.{h,c}`（2,449L：双模式 `cyclic`/`rc_only`）、`rt_golden.{h,c}`（534L：13 类 NDJSON 黄金流） |
 
 ### 2.8 核心常驻架构守卫与复位机制（`regress.ts` `E1`–`E50` 关键档）
@@ -249,4 +253,4 @@ flowchart TD
 - **铁律**：`backend/lower/**`、`backend/c99/**`、`compiler/runtime/**` 严禁 import `verify/`；`jrt` 与 C99 的代码生成/单态化保持独立，双后端差分（`E50`）才具备真值抓错能力。凡需三端共享的纯规则（如谓词、布局、别名代换、整型常量求值），一律下沉至中立层 `sema/` 并纳入 `E43` 反向守卫。
 
 ### 坑 9：结构重构混改语义、忽略现有热区与循环依赖
-- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构热区（`c99/emit_{expr,stmt,domains}` 三角值循环、`lower/` 4 个超长单函数、在用 `TEMP(T21)`）。
+- **铁律**：实施结构重构切片（详见 [`2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md`](../plan/2026-12-09_compiler_refactoring_and_v0_3_mine_clearing_plan.md)）时，**纯结构拆分与语义/清债单严格分开**——纯拆分必须满足 `impact_scan` 四类差异全 0、不留 `export ... from` 转发壳、不增值循环、不增 `patch_census` 指标；改动前先核对当前已知结构热区（`backend/lower/` 4 个超长单函数待 `Ref-4b`；`verify/ownership/` 与 `backend/c99/` 均已达成 0 值循环严格 DAG，全仓 `TEMP(Txx)` 已归零）。
