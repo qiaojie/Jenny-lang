@@ -1,0 +1,4 @@
+pub fn f() -> void {
+  val x: isize = 3
+  val y: isize = x.swap_bytes()
+}

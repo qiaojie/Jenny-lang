@@ -1,0 +1,22 @@
+import std.cmp
+import std.mem
+
+fn min(a: i64, b: i64) -> i64 {
+  return 100
+}
+
+fn reverse_bits(x: u8) -> u8 {
+  return u8 { 7 }
+}
+
+pub fn drive() -> void {
+  assert(min(1, 2) == 100)
+  assert(std.cmp.min(1, 2) == 1)
+  assert(std.cmp.max(1, 2) == 2)
+  assert(cmp.clamp(-5, 0, 3) == 0)
+  var t: i64? = 9
+  val got: i64? = mem.take(mut t)
+  assert(got == 9 && t == null)
+  assert(reverse_bits(u8 { 1 }) == u8 { 7 })
+  assert(u8 { 1 }.reverse_bits() == u8 { 128 })
+}

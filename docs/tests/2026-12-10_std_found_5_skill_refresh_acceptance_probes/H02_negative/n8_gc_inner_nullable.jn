@@ -1,0 +1,2 @@
+struct Node { v: i64 }
+pub fn f(g: gc Node?) -> void {}

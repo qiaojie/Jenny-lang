@@ -1,26 +1,104 @@
-# Jenny Built-ins & Stage 1 Standard Library Cheat Sheet
+# Jenny Built-ins & Standard Library Cheat Sheet
 
 All Layer-0 `builtin` items are globally in scope (**never** write `import builtin.*`). Layer-1 `std` submodules require `import std.<submod>`. Do **not** invent methods outside this registry (`E0339_UNKNOWN_MEMBER_OR_METHOD`).
 
 ---
 
-## 1. Scalars, Type Queries & Type Sets
+## 1. Scalars, Hardware Intrinsics (`P-42`), Type Queries & Type Sets
 
 - **Integers**: `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `isize`, `usize` (unconstrained integer literals default to `i64`).
-  - Associated constants: `<Int>.MIN`, `<Int>.MAX`, `<Int>.BITS` (e.g., `i64.MAX`, `u32.BITS`).
+  - Associated constants: `<Int>.MIN`, `<Int>.MAX`, `<Int>.BITS` (`u32`; `isize`/`usize` inherit target width `32` or `64`).
   - Conversions: `x.as<U>()` (infallible/truncating cast), `x.try_as<U>() -> U ! CastError` (range-checked), `x.to_string() -> String`.
-  - Checked/wrapping/saturating arithmetic: `wrapping_add/sub/mul/neg/shl/shr`, `saturating_add/sub/mul`, `checked_add/sub/mul/div/rem/neg/shl/shr -> Self?`. *(Plain `+ - * / %` fault on overflow or divide-by-zero!)*
-  - Endian bytes (`i16`..`u64`, `isize`, `usize`): `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`, `swap_bytes()`.
-  - Bit manipulation & signed abs (`P-37`): `count_ones()`, `count_zeros()`, `leading_zeros()`, `trailing_zeros()`, `leading_ones()`, `trailing_ones()` (all return `isize`), `rotate_left(n: u32)`, `rotate_right(n: u32)`; signed ints also have `checked_abs() -> Self?`, `wrapping_abs()`, `saturating_abs()`, `unsigned_abs()`.
+  - **Four arithmetic families** *(plain `+ - * / %` fault on overflow or divide-by-zero)*:
+    - Wrapping (`-> Self`): `wrapping_add/sub/mul(rhs: Self)`, `wrapping_neg()`, `wrapping_shl/shr(rhs: u32)`.
+    - Saturating (`-> Self`): `saturating_add/sub/mul(rhs: Self)`.
+    - Checked (`-> Self?`): `checked_add/sub/mul/div/rem(rhs: Self)`, `checked_neg()`, `checked_shl/shr(rhs: u32)`.
+    - **Overflowing (`P-42`, `-> (Self, bool)`, hardware `CF`/`OF`)**: `overflowing_add(self, rhs: Self) -> (Self, bool)`, `overflowing_sub(self, rhs: Self) -> (Self, bool)`, `overflowing_mul(self, rhs: Self) -> (Self, bool)`, `overflowing_neg(self) -> (Self, bool)`, `overflowing_shl(self, rhs: u32) -> (Self, bool)`, `overflowing_shr(self, rhs: u32) -> (Self, bool)` *(all 10 integers; `.p0` = wrapped result, `.p1` = overflow flag; shifts overflow iff `rhs >= Self.BITS`; unsigned `overflowing_neg` overflows iff `self != 0`)*.
+  - **Signed-only abs (`SignedInt`: `i8`, `i16`, `i32`, `i64`, `isize`; `E0339` on unsigned)**:
+    `checked_abs(self) -> Self?`, `wrapping_abs(self) -> Self`, `saturating_abs(self) -> Self`, `unsigned_abs(self) -> <UnsignedPeer>` (`isize -> usize`), **`overflowing_abs(self) -> (Self, bool)` (`P-42`)** *(`T.MIN` returns `(T.MIN, true)`)*.
+  - **Unsigned-only full-width & carry/borrow (`P-42`, `UnsignedInt`: `u8`, `u16`, `u32`, `u64`, `usize`; `E0339` on signed)**:
+    - `widening_mul(self, rhs: Self) -> (Self, Self)` — exact double-width unsigned product returning **`(low, high)`** = `(.p0, .p1)` independent of endianness (`usize` returns `(usize, usize)`).
+    - `carrying_add(self, rhs: Self, carry: bool) -> (Self, bool)` — returns `(wrapped_sum, carry_out)` for `self + rhs + carry`.
+    - `borrowing_sub(self, rhs: Self, borrow: bool) -> (Self, bool)` — returns `(wrapped_diff, borrow_out)` for `self - rhs - borrow`.
+    - *(Bare boolean literals require parameter labels: `a.carrying_add(b, carry: true)`, `a.borrowing_sub(b, borrow: false)`.)*
+  - **Bit manipulation (`P-37` & `P-42`, $O(1)$ hardware intrinsics on all 10 integers)**:
+    - `count_ones()`, `count_zeros()`, `leading_zeros()`, `trailing_zeros()`, `leading_ones()`, `trailing_ones()` *(all return fixed `isize` in `[0, BITS]`)*.
+    - `rotate_left(n: u32) -> Self`, `rotate_right(n: u32) -> Self`, **`reverse_bits(self) -> Self` (`P-42`)** *(mirrors bit order across full width, including `i8`/`u8` and `isize`/`usize`)*.
+  - **Endian bytes (fixed-width multi-byte ONLY: `i16`, `i32`, `i64`, `u16`, `u32`, `u64` — NOT `i8`, `u8`, `isize`, `usize`!)**:
+    `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`, `swap_bytes()`.
 - **Floats**: `f32`, `f64` (unconstrained float literals default to `f64`).
-  - Constants: `MIN`, `MAX`, `MIN_POSITIVE`, `EPSILON`, `INFINITY`, `NEG_INFINITY`, `NAN`, `BITS`.
-  - Methods: `as<U>()`, `try_as<U>() -> U ! CastError`, `to_string()`, `is_nan()`, `is_infinite()`, `is_finite()`, `total_cmp(other) -> Ordering`, `to_bits()`, `T.from_bits(bits)`, `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`.
-  - Math & sign (`P-37`): `is_sign_positive()`, `is_sign_negative()`, `abs()`, `copysign(sign)`, `min(other)`, `max(other)`, `clamp(min_val, max_val)`, `floor()`, `ceil()`, `trunc()`, `round()`, `fract()`, `sqrt()`, `cbrt()`, `hypot(other)`, `exp()`, `exp2()`, `ln()`, `log2()`, `log10()`, `powf(n)`, `powi(n: i32)`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2(other)`.
-  - **Constraint note**: `f32`/`f64` support `==`/`<` expressions, but do **not** satisfy `Eq`, `Ord`, or `Hash` trait bounds (`E0515`).
+  - Constants: `MIN`, `MAX`, `MIN_POSITIVE`, `EPSILON`, `INFINITY`, `NEG_INFINITY`, `NAN`, `BITS` (`u32`).
+  - Conversions & bit/byte layout: `as<U>()`, `try_as<U>() -> U ! CastError`, `to_string()`, `is_nan()`, `is_infinite()`, `is_finite()`, `total_cmp(other: Self) -> Ordering`, `to_bits()`, `T.from_bits(bits)`, `to_le_bytes()`, `to_be_bytes()`, `T.from_le_bytes(b)`, `T.from_be_bytes(b)`.
+  - Math, sign & hardware FMA (`P-37` & `P-42`): `is_sign_positive()`, `is_sign_negative()`, `abs()`, `copysign(sign: Self)`, `min(other: Self)`, `max(other: Self)`, `clamp(min_val: Self, max_val: Self)` (`requires min_val <= max_val`), `floor()`, `ceil()`, `trunc()`, `round()` *(away from zero)*, **`round_ties_even(self) -> Self` (`P-42`, IEEE 754 `roundTiesToEven`, preserves `-0.0`)**, **`mul_add(self, a: Self, b: Self) -> Self` (`P-42`, IEEE 754 single-rounding hardware FMA `(self * a) + b`)**, `fract()`, `sqrt()`, `cbrt()`, `hypot(other)`, `exp()`, `exp2()`, `ln()`, `log2()`, `log10()`, `powf(n)`, `powi(n: i32)`, `sin()`, `cos()`, `tan()`, `asin()`, `acos()`, `atan()`, `atan2(other)`.
+  - **Constraint note**: `f32`/`f64` support `==`/`<` expressions, `Default`, and `Clone`, but do **not** satisfy `Eq`, `Ord`, or `Hash` trait bounds (`E0515`).
 - **`bool` & `char`**: `bool.to_string()`; `char.MIN`, `char.MAX`, `char.REPLACEMENT_CHAR`, `char.BITS`, `char.from_u32(v: u32) -> char?`, `c.as<u32>()`, `n.try_as<char>()`, `c.to_string()`, `c.len_utf8() -> isize`, `c.encode_utf8(dst: mut []u8) -> isize`, `c.is_ascii()`, `c.is_ascii_digit()`, `c.is_ascii_alphabetic()`, `c.is_ascii_whitespace()`.
 - **Compile-time type queries**: `sizeof<T>() -> usize`, `alignof<T>() -> usize`, `typeid<T>() -> u64` (also `d.dyn_type_id() -> u64` on `dyn Trait`).
-- **Built-in Type Sets** (valid **only** in generic bounds `<T: ...>` or `type` alias RHS, never as value types `E0343`):
-  `SignedInt`, `UnsignedInt`, `Int`, `Float`, `Numeric`.
+- **Built-in Type Sets & Generic Idioms** (valid **only** in generic bounds `<T: ...>` or `type` alias RHS, never as value types `E0343`):
+  `SignedInt` (`i8..i64, isize`), `UnsignedInt` (`u8..u64, usize`), `Int`, `Float` (`f32, f64`), `Numeric`.
+  Inside `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>`, all of the following work directly across `check`, `jrt`, and `C99`:
+  - Associated constants `T.BITS` / `T.MIN` / `T.MAX` (and float constants on `<T: Float>`)
+  - Default construction `T.default()` directly (no redundant `+ Default` bound required)
+  - Numeric casts `(0).as<T>()` / `(1).as<T>()`
+  - Fixed `isize` returns from bit-count intrinsics (`n.leading_zeros()`, `n.count_ones()`, etc.)
+  - Tuple destructuring from `P-42` intrinsics: `val (lo, hi) = a.widening_mul(b)`, `val (res, ovf) = a.overflowing_add(b)`
+  - Primitive extension trait associated type projections (`T.Unsigned` passed into `<U: UnsignedInt>`):
+
+```jenny
+pub fn ilog2<T: UnsignedInt>(n: T) -> isize {
+  assert(n > T.default())
+  return T.BITS.as<isize>() - 1 - n.leading_zeros()
+}
+
+pub fn wide_square_hi<T: UnsignedInt>(x: T) -> T {
+  val (_, hi) = x.widening_mul(x)
+  return hi
+}
+
+pub fn lerp<T: Float>(a: T, b: T, t: T) -> T {
+  return (b - a).mul_add(t, a)
+}
+
+pub trait SignedExt {
+  type Unsigned: UnsignedInt
+  fn abs_unsigned(self) -> Self.Unsigned
+}
+
+impl SignedExt for i64 {
+  type Unsigned = u64
+  pub fn abs_unsigned(self) -> u64 {
+    return self.unsigned_abs()
+  }
+}
+
+pub fn bit_len_u<U: UnsignedInt>(n: U) -> isize {
+  if n == (0).as<U>() {
+    return 0
+  }
+  return U.BITS.as<isize>() - n.leading_zeros()
+}
+
+pub fn abs_bit_len<T: SignedInt + SignedExt>(x: T) -> isize {
+  if x == T.MIN {
+    return T.BITS.as<isize>()
+  }
+  val mag: T.Unsigned = x.abs_unsigned()
+  return bit_len_u(mag)
+}
+
+pub fn p42_demo() -> void {
+  assert((1.0 + f64.EPSILON).mul_add(1.0 - f64.EPSILON, -1.0) != 0.0)
+  assert((2.5).round_ties_even() == 2.0 && (3.5).round_ties_even() == 4.0)
+  val (lo, hi) = u64.MAX.widening_mul(u64.MAX)
+  assert(lo == 1 && hi == u64.MAX - 1)
+  val (sum, c_out) = u8.MAX.carrying_add(u8 { 1 }, carry: true)
+  val (diff, b_out) = u8 { 0 }.borrowing_sub(u8 { 0 }, borrow: true)
+  assert(sum == u8 { 1 } && c_out && diff == u8 { 255 } && b_out)
+  assert(u8 { 0b10110000 }.reverse_bits() == u8 { 0b00001101 })
+  val (w_add, ovf_add) = i8.MAX.overflowing_add(i8 { 1 })
+  val (w_abs, ovf_abs) = i8.MIN.overflowing_abs()
+  assert(w_add == i8.MIN && ovf_add && w_abs == i8.MIN && ovf_abs)
+}
+```
 
 ---
 
@@ -88,7 +166,7 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
 - **Protocol Traits**:
   - `Eq`: `pub fn eq(self, other: Self) -> bool` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq`)
   - `Ord: Eq`: `pub fn cmp(self, other: Self) -> Ordering` (`Ordering.Less` / `Ordering.Equal` / `Ordering.Greater`; **must** also explicitly implement `Eq` if manually implementing `Ord` or `Hash` `E0511`! Overriding `Eq` disables auto-`Hash`!)
-  - `Hash`: `pub fn hash(self) -> u32` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq + Hash`; widens losslessly to `u64` via `u32 ⪯ u64`. Built-in and auto-synthesized implementations guarantee full 32-bit avalanche; manual `impl Hash` should finish with `std.hash.Hasher` [`finish()` includes final mixing] or `fmix32`/`mix32` — this is a quality obligation not checked statically by the compiler, while equality correctness is always guarded by `Eq`. When combining `.hash()` results manually in arithmetic, use `wrapping_mul`/`wrapping_add` or `std.hash.mix32` to avoid `u32` `INTEGER_OVERFLOW`!)
+  - `Hash`: `pub fn hash(self) -> u32` (auto-synthesized on `struct`/`enum` without `drop` if all fields `: Eq + Hash`; widens losslessly to `u64` via `u32 ⪯ u64`. Built-in and auto-synthesized implementations guarantee full 32-bit avalanche; manual `impl Hash` should apply final mixing such as `fmix32`/`mix32` [or planned `std.hash.Hasher` once landed] — a quality obligation not statically enforced, while equality correctness is always guarded by `Eq`. Combine `.hash()` values with `wrapping_mul`/`wrapping_add` to avoid `u32` `INTEGER_OVERFLOW`!)
   - `Default`: `pub fn default() -> Self` (in generic `impl<T: Default> Default for Wrapper<T>`, call `T.default()`; at call sites bind via expected type `val w: Wrapper<i64> = Wrapper.default()`, never `Wrapper<i64>.default()`)
   - `Clone`: `pub fn clone(self) -> Self`
 - **`@operator("...")` Whitelist (14 operators, inside `impl` or `trait`)**:
@@ -106,21 +184,26 @@ All Layer-0 `builtin` items are globally in scope (**never** write `import built
       Wrapped { code: i32, parent: AnyError } = "upstream failure",
     }
     ```
-    *(Error payload fields must be `TrivialCopy ∧ Send`, except `String`/`literal` and `parent: AnyError` `E0217`. Every error synthesizes `.error_code() -> i64`, `.variant_name() -> str`, `.message() -> String`, `.format() -> String`, `.to_any_error(own self) -> AnyError`.)*
+    *(Error payload fields must be `TrivialCopy ∧ Send`, except `String`/`literal` and `parent: AnyError` `E0217`. Every error synthesizes `.error_code() -> i64`, `.variant_name() -> str`, `.message() -> String`, `.declared_message() -> String`, `.format() -> String`, `.to_any_error(own self) -> AnyError`, plus `.into_parent(own self) -> AnyError` when a variant has a `parent` field.)*
 
 ---
 
-## 5. Layer-1 `std` Modules (Stage 1 Minimal `std`)
+## 5. Layer-1 `std` Modules & Internal Primitives
 
-Pure modules work in single-file manifest-less mode (`allow_effects = []`):
-- `import std.math` (or `import std.math.{abs_i64, min_i64, max_i64, clamp_i64}`):
-  `abs_i64(x: i64) -> i64`, `min_i64(a: i64, b: i64) -> i64`, `max_i64(a: i64, b: i64) -> i64`, `clamp_i64(x: i64, lo: i64, hi: i64) -> i64` (`requires lo <= hi`).
-- `import std.mem`:
+Maturity tiers tracked in `library/std/CHECKLIST.md`: `Stub` (effect-gate placeholder) → `Prototype` → `Frozen-Blueprint` → `Production`.
+
+- **Internal `__jn_mem_*` visibility (`Std-Found-1`, `R-Std-5`)**: Compiler-internal white-box primitives (`__jn_mem_swap`, `__jn_mem_replace`, `__jn_mem_take`) are strictly visible **only inside the official `library/std/` (`std` package)**. Calling them from any non-`std` package or standalone file is rejected statically with **`E0347_UNDECLARED_NAME` (`E0347`)**; user code must import `std.mem`.
+
+Pure modules currently in `library/std/` (work in single-file manifest-less mode with `allow_effects = []`):
+- `import std.mem` (`Prototype`):
   `swap<T>(mut a: T, mut b: T)`, `replace<T>(mut dest: T, own src: T) -> T`, `take<T>(mut dest: T?) -> T?`.
+- `import std.cmp` (`Prototype`):
+  `Reverse<T>` (`Eq`/`Ord`/`Hash`/`Default`/`Clone`), `min<T: Ord>(own v1: T, own v2: T) -> T`, `max<T: Ord>(...)`, `clamp<T: Ord>(own v: T, own min_val: T, own max_val: T) -> T` (`requires min_val <= max_val`), `min_by`, `max_by`, `min_by_key`, `max_by_key`, `then_ordering(first: Ordering, second: Ordering) -> Ordering`, `then_with(first: Ordering, f: fn() -> Ordering) -> Ordering`.
+- `import std.math` (`Prototype` facade: `abs_i64`, `min_i64`, `max_i64`, `clamp_i64`) and `std.math.int` (`Prototype` monomorphic integer ops — being replaced by type-set generic `std.math` in Production Group A).
 
-Effectful host modules (**require** `Tapestry.toml` with matching `[package] allow_effects` and `[dependencies] std = { ..., allow_effects = [...] }`, otherwise `E0204`):
+Effectful host `Stub` modules (**require** `Tapestry.toml` with matching `[package] allow_effects` and `[dependencies] std = { ..., allow_effects = [...] }`, otherwise `E0204`; currently effect-gate placeholders awaiting `M0.3.1` FFI + host OS PAL):
 - `std.io` (`IO`): `print(s: str)`, `println(s: str)`, `eprintln(s: str)`, `read_line() -> String ! IoError`
 - `std.fs` (`FileSystem`): `read_to_string(path: str) -> String ! FsError`, `write_str(path: str, content: str) -> void ! FsError`, `exists(path: str) -> bool`
 - `std.env` (`Env`): `get_var(key: str) -> String?`, `args() -> Vec<String>`
-- `std.net` (`Net`): `connect_timeout(addr: str, timeout_ms: i64) -> TcpStream ! NetError`
+- `std.net` (`Net`): `connect_timeout(addr: str, timeout_ms: i64) -> TcpStream ! NetError`, `TcpStream.{read_line, write_str, close}`
 - `std.process` (`Process`): `exit(code: i32) -> never`, `run_status(cmd: str) -> i32 ! ProcessError`

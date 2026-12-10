@@ -1,0 +1,17 @@
+import std.cmp.{min, max, clamp, then_ordering}
+import std.mem.{swap, replace}
+import std.math.{abs_i64, clamp_i64}
+
+pub fn drive() -> void {
+  assert(min(3, 7) == 3)
+  assert(max(u8 { 3 }, u8 { 9 }) == u8 { 9 })
+  assert(clamp(12, 0, 10) == 10)
+  assert(then_ordering(Ordering.Equal, Ordering.Less) == Ordering.Less)
+  var a: i64 = 1
+  var b: i64 = 2
+  swap(mut a, mut b)
+  assert(a == 2 && b == 1)
+  val prev: i64 = replace(mut a, 5)
+  assert(prev == 2 && a == 5)
+  assert(abs_i64(-4) == 4 && clamp_i64(9, 0, 3) == 3)
+}

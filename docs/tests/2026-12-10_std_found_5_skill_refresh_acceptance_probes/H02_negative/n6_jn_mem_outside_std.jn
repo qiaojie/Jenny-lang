@@ -1,0 +1,5 @@
+pub fn f() -> void {
+  var a: i64 = 1
+  var b: i64 = 2
+  __jn_mem_swap(a, b)
+}

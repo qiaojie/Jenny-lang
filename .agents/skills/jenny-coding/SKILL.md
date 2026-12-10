@@ -139,6 +139,7 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
   - Inherent generic `impl`: `impl<T: NonView + Clone> RingQueue<T> { pub fn len(self) -> isize { ... } }` (write explicit `RingQueue<T>` as return type rather than `Self` when attaching `ensures`).
   - **Generic associated functions & protocol static methods (`R03 IT-5`)**: Both inherent zero-arg constructors (`impl<T: NonView> MyBox<T> { pub fn new() -> MyBox<T> }`) and trait static methods (`impl<T: Default> Default for Wrapper<T> { pub fn default() -> Wrapper<T> { return Wrapper { value: T.default() } } }`) are supported by the checker and `jrt`. Inside a generic body, call bound static methods directly on the type parameter (`T.default()`). At call sites, never put type args on the type head (`Wrapper<i64>.default()` is `E0105`); bind them via expected type (`val w: Wrapper<i64> = Wrapper.default()`, `val b: MyBox<i64> = MyBox.new()`).
   - Trait declaration & `impl`: methods inside `pub trait Foo { fn bar(self) -> i64 }` omit `pub`; in `impl Foo for MyType { pub fn bar(self) -> i64 { ... } }`, match `.jni`'s `impl Foo for MyType` declaration.
+- **Built-in Type-Set Generics**: `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>` support `T.BITS`/`T.MIN`/`T.MAX`, direct `T.default()` (no `+ Default`), `(0).as<T>()`, fixed `isize` bit-count returns, `P-42` tuple destructuring (`widening_mul`/`overflowing_*`), and primitive extension trait associated types (`T.Unsigned`); see [builtins_and_stdlib.md](./references/builtins_and_stdlib.md).
 - **Auto-synthesized `Eq` & `Hash`**: User `struct` / `enum` without custom `drop` automatically satisfy `Eq` and `Hash` when all fields do (`Ord`, `Default`, `Clone` are implemented explicitly when needed; `f32`/`f64` do **not** implement `Eq`/`Ord`/`Hash`).
 - **Zero-implicit-capture closures (`E0212`)**: Every outer variable used in a closure **must** appear in `[...]`:
   - `fn(x: i64) -> i64 => x * 2` (pure, zero capture)
@@ -148,22 +149,51 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 
 ---
 
-## 4. Reference Manuals (Load On Demand)
+## 4. Standard Library Production Discipline (`library/std/`, `R-Std-1`–`R-Std-7`)
 
-- **Choosing & using storage domains** (`heap`, `new stack`, `SlotBuf`, brandless `BumpArena` / `arena T`, `handle(own) T` + `handle T` + `borrow`, `gc T`): read [memory_domains.md](./references/memory_domains.md).
-- **Exact built-in & Stage 1 `std` methods/types** (`Vec`, `String`/`str`, scalars, `Tuple`, traits, `@operator`, `std.mem`/`std.math`/`std.io`): read [builtins_and_stdlib.md](./references/builtins_and_stdlib.md) **before guessing method names**.
+When designing `.jni` blueprints or writing `.jn` implementations under `library/std/`, obey all 7 production red lines:
+
+- **`R-Std-1` (`--unchecked` Release safety boundary)**: `requires`/`ensures`/`invariant` are erased under `--unchecked`. **Never** guard memory bounds, UTF-8 char boundaries, output buffer capacity, or container invariants solely via `requires`—always write unconditional runtime checks in `.jn` (return `T?`, `! DomainError`, or built-in bounds faults).
+- **`R-Std-2` (Error tiers)**: Single-cause miss/overflow → `T?`; multi-cause parse/codec/host failure → `T ! DomainError` (normal two-state results use a named `enum`); API precondition violation → `requires` / `Fault`.
+- **`R-Std-3` (Hardware intrinsics first & `max_allocs = 0`)**: Whenever an $O(1)$ built-in hardware primitive exists (`leading_zeros`/`trailing_zeros`/`count_ones`/`rotate_*`/`swap_bytes`/`reverse_bits`/`widening_mul`/`carrying_add`/`borrowing_sub`/`mul_add`/`round_ties_even`/`checked_*`/`overflowing_*`/`wrapping_*`/`saturating_*`), **never** write a bit-shift loop or double-rounding `(a * b) + c`. Document worst-case time/space complexity in `.jni`; pure scalar/in-place algorithms enforce `max_allocs = 0`.
+- **`R-Std-4` (Zero `_i64` suffixes & `isize` sizes)**: Prefer type-set generics (`<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>`) + extension traits over C-style `_i64`/`_isize`/`_u64` suffixes. Unify lengths, indices, and bit counts on `isize` (`usize` only for `sizeof`/`alignof`/`isize.unsigned_abs`).
+- **`R-Std-5` (Two-level facade & `__jn_*` isolation)**: Public import is `import std.<domain>` (except `std.codec.{hex,base64,varint}`); internal submodules use `vis = "pkg"` + `pub import std.<domain>.<sub>.{...}`; `__jn_mem_*` internals are `std`-package-only (`E0347` outside `std`).
+- **`R-Std-6` (Dual-backend & dual-word-size)**: Must pass `jrt` + `--backend=c99` (64-bit & `--target-bits=32`, zero leaks, ASan/UBSan), holdout probes, and $\ge 5$ mutation kills.
+- **`R-Std-7` (100% English under `library/std/`)**: All `.jni` prose/tables/comments/test titles and `.jn` comments under `library/std/` MUST be strictly English with **zero CJK characters** (`[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]`).
+
+### `tools/std_test.ts` Budget Header (`C5`) & Verification CLI (`C6` / `R-Std-7`)
+Declare optional `C5` budgets in a single HTML comment **before the first fenced code block** of `<mod>.jni` (allowed keys: `max_allocs`, `max_steps`, `max_scale_alpha`, `max_step_ratio`, `tier` ∈ `{Stub, Prototype, Frozen-Blueprint, Production}`; unknown/malformed/post-fence tags fail closed):
+```markdown
+<!-- std_test: max_allocs=0, max_steps=5000, max_scale_alpha=0.35, max_step_ratio=2.0, tier=Frozen-Blueprint -->
+```
+Run standard-library gates via:
+```bash
+node tools/std_test.ts <target_module> --stage <coding|preflight|accepting> \
+  [--c99 | --no-c99] [--c99-bits32 <auto|on|off>] [--c99-sanitize <auto|on|off>] \
+  [--max-allocs <n>] [--max-steps <n>] [--max-scale-alpha <f>] [--max-step-ratio <f>] \
+  [--english-only <auto|on|off>] [--holdout <probe.jni>] [--scale-probe <probe.jni>]
+```
+*(Notes: `preflight`/`accepting` run `C4` revdeps + `C6` C99 64-bit by default; `--holdout` is accepted **only** in `--stage accepting`; use `--c99-bits32 on` on 32-bit-capable hosts before `Production` promotion.)*
 
 ---
 
-## 5. Compiler Self-Check & Self-Healing Workflow
+## 5. Reference Manuals (Load On Demand)
 
-1. Write `<mod>.jni` (or read existing blueprint) and `<mod>.jn` (UTF-8 without BOM).
-2. Run static check with machine-readable fix recipes:
+- **Choosing & using storage domains** (`heap`, `new stack`, `SlotBuf`, brandless `BumpArena` / `arena T`, `handle(own) T` + `handle T` + `borrow`, `gc T`): read [memory_domains.md](./references/memory_domains.md).
+- **Exact built-in & `std` methods/types** (`Vec`, `String`/`str`, scalars & `P-42` hardware intrinsics, type-set generic idioms, `Tuple`, traits, `@operator`, `std.mem`/`std.cmp`/`std.math`/`std.io`): read [builtins_and_stdlib.md](./references/builtins_and_stdlib.md) **before guessing method names**.
+
+---
+
+## 6. Compiler Self-Check & Self-Healing Workflow
+
+1. Write `<mod>.jni` (or read frozen blueprint) and `<mod>.jn` (UTF-8 without BOM, LF endings).
+2. Run static check with machine-readable fix recipes and fix all diagnostics (`errorCount == 0`):
    ```bash
    jenny check <mod>.jn --ai-json
    ```
-3. Fix all reported diagnostics (`errorCount == 0`), paying attention to `fixRecipe` hints.
-4. Run reference execution (`jrt` checks contracts, memory leaks, UAF, exclusive slice/dyn borrows `EXCLUSIVE_VIOLATION`, and runtime borrow violations):
+3. Run dual-backend verification (`jrt` checks contracts, leaks, UAF, `EXCLUSIVE_VIOLATION`, and runtime borrows; `--backend=c99` verifies native C99 codegen & ABI):
    ```bash
-   jenny run <mod>.jn
+   jenny run <mod>.jn && jenny run --backend=c99 --all <mod>.jn
+   # For paired .jni + .jn blueprints:
+   jenny test <mod>.jni && jenny test --backend=c99 <mod>.jni
    ```

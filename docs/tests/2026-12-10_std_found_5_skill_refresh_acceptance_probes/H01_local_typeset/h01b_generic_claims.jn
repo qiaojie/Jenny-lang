@@ -1,0 +1,39 @@
+pub fn add_flag<T: Int>(a: T, b: T) -> bool {
+  val (res, ovf) = a.overflowing_add(b)
+  return ovf
+}
+
+pub fn pop<T: Int>(a: T) -> isize {
+  return a.count_ones() + a.reverse_bits().trailing_zeros() * 0
+}
+
+pub fn span<T: Int>() -> bool {
+  return T.MIN < T.MAX && T.BITS >= 8
+}
+
+pub fn fzero<T: Float>(x: T) -> T {
+  val z: T = T.default()
+  val one: T = (1).as<T>()
+  if x < z {
+    return T.MAX.min(one)
+  }
+  return x.round_ties_even()
+}
+
+pub fn wide_usize() -> void {
+  val m: usize = usize.MAX
+  val (lo, hi) = m.widening_mul(m)
+  assert(lo == (1).as<usize>() && hi == usize.MAX - (1).as<usize>())
+}
+
+pub fn drive() -> void {
+  assert(add_flag(i8.MAX, i8 { 1 }))
+  assert(!add_flag(u64 { 1 }, u64 { 2 }))
+  assert(add_flag(u16.MAX, u16 { 1 }))
+  assert(pop(u8 { 0b1011 }) == 3)
+  assert(pop(i64 { -1 }) == 64)
+  assert(span<i32>() && span<usize>())
+  assert(fzero(-3.0) == 1.0)
+  assert(fzero(f32 { 2.5 }) == f32 { 2.0 })
+  assert(fzero(3.5) == 4.0)
+}

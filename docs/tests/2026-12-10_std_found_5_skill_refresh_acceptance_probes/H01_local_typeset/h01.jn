@@ -1,0 +1,78 @@
+pub fn ilog2<T: UnsignedInt>(n: T) -> isize {
+  assert(n > T.default())
+  return T.BITS.as<isize>() - 1 - n.leading_zeros()
+}
+
+pub fn wide_square_hi<T: UnsignedInt>(x: T) -> T {
+  val (_, hi) = x.widening_mul(x)
+  return hi
+}
+
+pub fn lerp<T: Float>(a: T, b: T, t: T) -> T {
+  return (b - a).mul_add(t, a)
+}
+
+pub trait SignedExt {
+  type Unsigned: UnsignedInt
+  fn abs_unsigned(self) -> Self.Unsigned
+}
+
+impl SignedExt for i64 {
+  type Unsigned = u64
+  pub fn abs_unsigned(self) -> u64 {
+    return self.unsigned_abs()
+  }
+}
+
+pub fn bit_len_u<U: UnsignedInt>(n: U) -> isize {
+  if n == (0).as<U>() {
+    return 0
+  }
+  return U.BITS.as<isize>() - n.leading_zeros()
+}
+
+pub fn abs_bit_len<T: SignedInt + SignedExt>(x: T) -> isize {
+  if x == T.MIN {
+    return T.BITS.as<isize>()
+  }
+  val mag: T.Unsigned = x.abs_unsigned()
+  return bit_len_u(mag)
+}
+
+pub fn p42_demo() -> void {
+  assert((1.0 + f64.EPSILON).mul_add(1.0 - f64.EPSILON, -1.0) != 0.0)
+  assert((2.5).round_ties_even() == 2.0 && (3.5).round_ties_even() == 4.0)
+  val (lo, hi) = u64.MAX.widening_mul(u64.MAX)
+  assert(lo == 1 && hi == u64.MAX - 1)
+  val (sum, c_out) = u8.MAX.carrying_add(u8 { 1 }, carry: true)
+  val (diff, b_out) = u8 { 0 }.borrowing_sub(u8 { 0 }, borrow: true)
+  assert(sum == u8 { 1 } && c_out && diff == u8 { 255 } && b_out)
+  assert(u8 { 0b10110000 }.reverse_bits() == u8 { 0b00001101 })
+  val (w_add, ovf_add) = i8.MAX.overflowing_add(i8 { 1 })
+  val (w_abs, ovf_abs) = i8.MIN.overflowing_abs()
+  assert(w_add == i8.MIN && ovf_add && w_abs == i8.MIN && ovf_abs)
+}
+
+impl SignedExt for i8 {
+  type Unsigned = u8
+  pub fn abs_unsigned(self) -> u8 {
+    return self.unsigned_abs()
+  }
+}
+
+pub fn drive() -> void {
+  assert(ilog2(u8 { 1 }) == 0)
+  assert(ilog2(u8 { 255 }) == 7)
+  assert(ilog2(u64.MAX) == 63)
+  assert(ilog2(u32 { 1024 }) == 10)
+  assert(wide_square_hi(u8 { 16 }) == u8 { 1 })
+  assert(wide_square_hi(u64.MAX) == u64.MAX - 1)
+  assert(lerp(0.0, 10.0, 0.5) == 5.0)
+  assert(lerp(f32 { 0.0 }, f32 { 4.0 }, f32 { 0.25 }) == f32 { 1.0 })
+  assert(bit_len_u(u16 { 0 }) == 0)
+  assert(bit_len_u(u16 { 256 }) == 9)
+  assert(abs_bit_len(-8) == 4)
+  assert(abs_bit_len(i64.MIN) == 64)
+  assert(abs_bit_len(i8 { -128 }) == 8)
+  assert(abs_bit_len(i8 { -1 }) == 1)
+}
