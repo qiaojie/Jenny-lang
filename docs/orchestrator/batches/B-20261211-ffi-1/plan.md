@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
+| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -100,6 +100,12 @@
 - **做了什么**：这单的主体工作做得扎实：旧的 ptr<T> 已退役，“原生指针不能直接点字段”的漏洞（D385）确实堵上了，Phantom 零字节类型在两个后端都能跑。验收专门写了 25 组实施方没见过的探针，有 21 组完全符合，但抓到两个漏洞：给类型起个别名再调用“不安全接口”，就能绕过必须写 mask [Unsafe] 的检查；另外把不可能为空的原生指针拿去和 null 比较，编译器也没报错。两处都是局部小修，先退回实施方修一轮。还有一件要你知道：全量回归现在有 2 项红，原因是 develop 上 S0 那批改了 std.mem 的测试数量，旧断言没跟着改，跟这单无关，已登记 D451。develop 那边不先修好的话，这单复核时还会卡在同一个红线上。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m55s · 测试耗时 8m18s · Token 12.31M（in 156 / out 61.1k / think 14.7k / cache 12.08M） · $5.01 · 81 轮
 - **相关产出**：提交 `2921d29c` · [docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md](../../../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md) · [docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/H01/Tapestry.toml](../../../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/H01/Tapestry.toml)（共 60 个探针文件） · [docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-11 04:45:26 +09:00）
+
+- **做了什么**：已完成 FFI-1 返工清单全部 4 项修复与文档收口：补全了 @unsafe_api 经本地、成员导入、模块限定、多跳和泛型类型别名调用/作值时的宿主展开，彻底封堵了别名绕过；在字面量空值兼容唯一入口将非可空 raw 与 raw(mut) 排除，使 raw == null 及控制流壳统一报 E0345 而可空 raw? 窄化保持正常；补齐了 11 条独立规范语料并跑完 3 刀返工撤回变异（全部立红）以及 25 组留出探针复现（H02/H06/H06b/H22b 全部命中）。本单范围内 48 项回归门禁、preflight、impact_scan、formal_check 与 catalog 全部通过，仅剩合并基准 develop 带入的既有 D451（E20/E49）未越界修改，等待独立复核验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m39s · 测试耗时 5m14s · Token 162.5k（in 131.3k / out 31.2k / think 13.0k / cache 11.01M） · 3 轮
+- **相关产出**：提交 `c1f64499` · [docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,16 +113,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h17m（Agent 1h53m + 测试 24m27s）
-- **累计 Token 与费用**：agy 2.63M · claude 20.82M ($9.64)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h31m（Agent 2h1m + 测试 29m41s）
+- **累计 Token 与费用**：agy 2.80M · claude 20.82M ($9.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [详细流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 用户决策 Q1(3) 裁定 E0601 在 R15 标为“已分配”（偏离交接单 §1.1 #2 原要求的“现行”），verify/ffi/ffi_safe.ts 独立检查入口由 tests/ffi/run_tests.ts T4 单测覆盖，泛型 <T: FfiSafe> 约束按现行 E0515 落地。
   - P-02 v3.2 §8.4 表格将无约束泛型别名 CP<str> 笔误写作 E0203，按 P-02 §3.2 #3、R15 E0305 与核对补充 #4 统一实现为 E0305（源码直接 raw str 仍报 E0203），已记入任务日志备查。
   - 连带同源根治了 sema/builtins.ts parseCoreTypeStr 与 decl_check/type_utils.ts coreToTypeExpr 漏解析内建 raw 返回型的问题（消除 E34 唯一 compat/ref 能力跳过并防 as_ptr 错型误放），以及 decl_check/check.ts 泛型空结构体构造 e.ty 缺实参问题（确保 Vec<Phantom<i64>>.push(Phantom {}) 在 C99 零平行表复用空结构体路径）。
   - Phantom<T> 全局预导入后与 c99_abi_lower_tests.ts T04 原夹具 struct Phantom<T> 触发 E0317，已将该测试夹具改名为 DummyTag<T> 保持 T04 五类临时值对照不变；只读历史探针 X0/Q20 在 probe_conform_lib.ts 登记 E0611 豁免；核对补充 #9 复核 library/archive/v2.0_std/ 16 份文件经 impact_scan 确认 0 诊断变化。
   - develop 这次合入只带进来文档和 library/std（新增 std.slice 四个蓝图，并修改 mem/mod.jni 与 std/mod.jni），没有改编译器；这些蓝图在合并后逐个 check 均零诊断，没有引用已删除的 ptr<T>。
+  - 返工轮运行 verify 实测 regress 为 48/50，仅 E20（exec_tests.ts D340 #3）与 E49（p1b_codegen_tests.ts T13）失败，属验收合并基准 develop c3fb906e/f062e498 带入的既有台账 D451（std.mem 测试块计数写死过期）；按铁律 9 本单未跨单改动这两处断言，本单范围内其余 48 项门禁、catalog、preflight、impact_scan（0 预测外变化）、patch_census（全列 +0）与 formal_check（X1-X5）全部通过。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的硬红线规则（regress --full 未全绿时严禁 PASS / PASS_WITH_NOTES）没有区分基线既有失败：本轮 E20 / E49 是 develop 带入的、本单返工也修不了（改那两处断言超出本单范围）。本轮因本单自身有漏网照常退回，但只要 D451 没在 develop 修好，复核轮就算本单全部修好也只能给 NEED_HUMAN。处理方式：登记 D451 并写进告知，提请 develop 侧先修。
 <!-- ORCH:END:human_summary -->

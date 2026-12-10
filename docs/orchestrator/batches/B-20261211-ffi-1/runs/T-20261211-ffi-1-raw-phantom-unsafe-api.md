@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：2921d29c
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h17m（Agent 1h53m + 测试 24m27s）；消耗：agy 2.63M · claude 20.82M ($9.64)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：a1131e58
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h31m（Agent 2h1m + 测试 29m41s）；消耗：agy 2.80M · claude 20.82M ($9.64)
 
 ## 状态迁移
 
@@ -20,11 +20,12 @@
 | 2026-12-11 04:05:20 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 19cb3074 |
 | 2026-12-11 04:09:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-ffi-1-raw-phantom-unsafe-api |
 | 2026-12-11 04:31:30 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-11 04:45:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c1f64499 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m12s · regress 3m45s · regress --catalog 0s；合计 4m57s
-- verify：通过 @4a4edd3e（第 4 次，297.4s；regress 50/50）
+- 自检分步耗时：preflight 1m22s · regress 3m52s；合计 5m13s
+- verify：未通过 @fcd594f6（第 1 次，313.5s）
 - 预检分步耗时：preflight 12s · regress 3m45s · regress --catalog 0s；合计 3m57s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：验收导出副本实跑（退出码 0）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
@@ -42,6 +43,7 @@
 - 连带同源根治了 sema/builtins.ts parseCoreTypeStr 与 decl_check/type_utils.ts coreToTypeExpr 漏解析内建 raw 返回型的问题（消除 E34 唯一 compat/ref 能力跳过并防 as_ptr 错型误放），以及 decl_check/check.ts 泛型空结构体构造 e.ty 缺实参问题（确保 Vec<Phantom<i64>>.push(Phantom {}) 在 C99 零平行表复用空结构体路径）。
 - Phantom<T> 全局预导入后与 c99_abi_lower_tests.ts T04 原夹具 struct Phantom<T> 触发 E0317，已将该测试夹具改名为 DummyTag<T> 保持 T04 五类临时值对照不变；只读历史探针 X0/Q20 在 probe_conform_lib.ts 登记 E0611 豁免；核对补充 #9 复核 library/archive/v2.0_std/ 16 份文件经 impact_scan 确认 0 诊断变化。
 - develop 这次合入只带进来文档和 library/std（新增 std.slice 四个蓝图，并修改 mem/mod.jni 与 std/mod.jni），没有改编译器；这些蓝图在合并后逐个 check 均零诊断，没有引用已删除的 ptr<T>。
+- 返工轮运行 verify 实测 regress 为 48/50，仅 E20（exec_tests.ts D340 #3）与 E49（p1b_codegen_tests.ts T13）失败，属验收合并基准 develop c3fb906e/f062e498 带入的既有台账 D451（std.mem 测试块计数写死过期）；按铁律 9 本单未跨单改动这两处断言，本单范围内其余 48 项门禁、catalog、preflight、impact_scan（0 预测外变化）、patch_census（全列 +0）与 formal_check（X1-X5）全部通过。
 
 ## 流程摩擦
 
