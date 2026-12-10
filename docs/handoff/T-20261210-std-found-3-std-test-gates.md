@@ -87,3 +87,22 @@
   - `node compiler/tools/docs_audit.ts`：**0 失效链接（272 文件）**。
 - **合入后待登记台账（核对补充 6）**：本单严守不改 `docs/ledger/` 红线，以下 2 项工具侧临时适配待本单合入 `develop` 且 `compiler/src/` 解禁后补登台账并按退役条件收敛至编译器：① 仓外 `--holdout` 探针 C99 分段检查装配（`tools/std_test/c99_gate.ts:183-268`，待 `prepareCheckedCoreProgram` 提供官方包覆盖入口后退役）；② `BlueprintAssert` 双端用例名行号归一化（`tools/std_test/c99_gate.ts:57-70`，待编译器统一 `jrt`/`C99` 裸 `assert` 命名后退役）。
 - **详细任务日志**：[`docs/log/tasks/T-20261210-std-found-3-std-test-gates.md`](../log/tasks/T-20261210-std-found-3-std-test-gates.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-10；验收对象 `a669cee2`；报告 [`2026-12-10_std_found_3_std_test_gates_acceptance.md`](../tests/2026-12-10_std_found_3_std_test_gates_acceptance.md)；留出探针 [`run_probes.sh`](../tests/2026-12-10_std_found_3_std_test_gates_probes/run_probes.sh)
+- **门禁**：`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0（主控实测）；验收线复测 `std_test_test.ts` 39/39、`tools` tsc 0 错误、`orchestrator_std_factory_test` 14/14、`orch_std_frozen_jni_test` 24/24；红线目录 0 改动。
+- **退回原因**：
+  1. **失败开放（本单引入）**：`<!-- std_test: max_allocs=0 -->` 写在首个代码围栏之后（探针 H03），或头部注释缺少闭合 `-->`（H05）时，预算被静默丢弃，实现有分配也以退出码 0 放行；
+  2. **漏测**：撤回蓝图 `checkBackendParity` 接线（W2）、撤回 `max_allocs=0` 规模点零分配校验（W7）、把多重集合改成 Set 去重（W8）后，`std_test_test.ts` 仍然 39/39 全绿。
+- **返工清单**（详见报告 §6）：
+  - R1：`budget.ts#parseBlueprintHeaderMeta` 对“围栏后出现 `<!-- std_test` 标记”和“头部标记未闭合”两种情况记 `parse_errors` 并失败关闭；补单测，同步 `tools/README.md` 第 6 节；
+  - R2：用伪造 `jrtTestRecords` 调 `runC6C99Gate`，锁住双端分叉接线（必须击杀 W2）；
+  - R3：补 `preflight` 规模点分配被 `max_allocs=0` 拦截的端到端用例，并验证 `coding` 阶段不执行、不泄题（必须击杀 W7）；
+  - R4：`7e` 补“总数和通过数相等、各键计数分布不同”的反例（必须击杀 W8）；
+  - R5：在 `/tmp` 副本重跑 W2 / W7 / W8 和 R1 的撤回自证，日志补实测数字。
+- **返工方须在本文末尾追加 `## 完成情况汇总（返工）`**（`preflight` 第 2 项按该标题识别）。
+- **台账**：本轮结论为退回，不追加台账；两项临时措施（仓外 holdout C99 分段装配、`BlueprintAssert` 用例名归一化）留到复核轮验收通过时，由验收线登记 `T` 号。
