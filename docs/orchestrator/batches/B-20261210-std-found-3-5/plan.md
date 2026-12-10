@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
+| T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
 | T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
@@ -24,7 +24,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单“结构设计卡”与“要做什么”两处示例的键名和开关写法不完全一致（一处写了 max_scale_rati | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 | P02 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】铁律 5 与实施 SOP §4.1 要求临时补丁登记退役计划，但本单交接单的并行红线禁止 | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
-| P03 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·编码与自检】tools/tests/orch_verify_and_cache_test.ts 第 5 节“编排会话外调用 ver | 低 | 待处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
+| P03 | T-20261210-std-found-3-std-test-gates | 【流程摩擦·agy-code·编码与自检】tools/tests/orch_verify_and_cache_test.ts 第 5 节“编排会话外调用 ver | 低 | 已处理 | [issues/T-20261210-std-found-3-std-test-gates.md](issues/T-20261210-std-found-3-std-test-gates.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -82,6 +82,18 @@
 - **做了什么**：已经把标准库测试工具升格为正式版硬门禁引擎，全面接通了原生 C99 双字长与零泄漏对拍、可在蓝图头声明并受 CLI 覆盖的内存/步数/复杂度硬预算、以及全英文零中文字符扫描三大门禁，并逐条落实了第 0 步核对给出的 6 项加固要求。全程没有碰任何编译器核心或标准库目录，与并行重构批次保持零冲突。39 项针对性测试、全部 19 个工具套件、5 刀撤回变异和 50/50 全量回归全部一次通过，现交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m59s · 测试耗时 5m6s · Token 248.3k（in 167.7k / out 80.6k / think 11.4k / cache 13.20M） · 3 轮
 - **相关产出**：提交 `178d3b4d` · [docs/log/tasks/T-20261210-std-found-3-std-test-gates.md](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md) · [docs/handoff/T-20261210-std-found-3-std-test-gates.md](../../../handoff/T-20261210-std-found-3-std-test-gates.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-10 22:40:55 +09:00）
+
+- **做了什么**：最新基准 develop（1023c1a7）已无冲突并入任务分支（90b5406f），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `90b5406f`
+
+#### 步骤 5：主控预检与全量回归（2026-12-10 22:46:52 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261210-std-found-3-std-test-gates。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m55s
+- **相关产出**：提交 `90b5406f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,8 +101,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-std-found-3-std-test-gates · Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 28m31s（Agent 23m25s + 测试 5m6s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 34m26s（Agent 23m25s + 测试 11m1s）
 - **累计 Token 与费用**：agy 563.7k · claude 1.11M ($1.13)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-3-std-test-gates.md) · [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [详细流水](runs/T-20261210-std-found-3-std-test-gates.md)
 - **需你留意的任务事项（共 2 项）**：

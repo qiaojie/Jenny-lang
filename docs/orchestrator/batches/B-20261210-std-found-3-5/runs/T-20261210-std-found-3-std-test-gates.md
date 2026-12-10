@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-3-std-test-gates.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-3-5
-- 工作分支：orch/T-20261210-std-found-3-std-test-gates；最新提交：c216dcf7
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 28m31s（Agent 23m25s + 测试 5m6s）；消耗：agy 563.7k · claude 1.11M ($1.13)
+- 工作分支：orch/T-20261210-std-found-3-std-test-gates；最新提交：90b5406f
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 34m26s（Agent 23m25s + 测试 11m1s）；消耗：agy 563.7k · claude 1.11M ($1.13)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-10 20:36:27 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4cb69746 并推送 |
 | 2026-12-10 20:38:41 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-10 22:40:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 178d3b4d |
+| 2026-12-10 22:46:52 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-3-std-test-gates |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 17s · regress 4m49s · regress --catalog 0s；合计 5m6s
 - verify：通过 @4476e5c4（第 1 次，306.2s；regress 50/50）
+- 预检分步耗时：preflight 1m17s · regress 4m38s · regress --catalog 0s；合计 5m55s
+- preflight：退出码 0；regress 50/50；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
