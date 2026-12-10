@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-3-std-test-gates | Std-Found-3：std_test 正式版硬门禁升档（C99 双字长 C6 + C5 硬预算 + R-Std-7 零 CJK） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-3-std-test-gates | [交接单](../../../handoff/T-20261210-std-found-3-std-test-gates.md) · [流水](runs/T-20261210-std-found-3-std-test-gates.md) |
-| T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
+| T-20261210-std-found-5-skill-refresh | Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7） | T-20261210-std-found-3-std-test-gates | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261210-std-found-5-skill-refresh | [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [流水](runs/T-20261210-std-found-5-skill-refresh.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -139,6 +139,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 41290ff0 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-std-found-5-skill-refresh。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3s
 - **相关产出**：提交 `2bd5306c`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-10 23:55:09 +09:00）
+
+- **做了什么**：这一单只改了给 AI 写 Jenny 代码用的 Skill 知识包，补上了 76 个新硬件算术方法、类型集泛型写法和标准库七条红线，也修掉了几条过时或写错的说法。我逐条对照了内建蓝图和规范，又把文档里的代码样例在检查器、参考执行器和 C99 后端上都真跑了一遍，结果全部一致、全部通过，所以判定通过。验收中顺带查出 3 个和本单无关、原来就有的问题，已经登记台账：错误变体名在两个后端返回的字符串不一样；`run --all` 会误跑 std.cmp 里的测试辅助函数，导致失败；规范要求布尔实参写标签，但编译器从不检查。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m52s · 测试耗时 25s · Token 9.60M（in 150 / out 47.4k / think 9.3k / cache 9.38M） · $4.21 · 77 轮
+- **相关产出**：提交 `054691f2` · [docs/tests/2026-12-10_std_found_5_skill_refresh_acceptance.md](../../../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md) · [docs/tests/2026-12-10_std_found_5_skill_refresh_acceptance_probes/H01_local_typeset/h01.jn](../../../tests/2026-12-10_std_found_5_skill_refresh_acceptance_probes/H01_local_typeset/h01.jn)（共 19 个探针文件） · [docs/handoff/T-20261210-std-found-5-skill-refresh.md](../../../handoff/T-20261210-std-found-5-skill-refresh.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-10 23:55:11 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（999f8cdf，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `999f8cdf`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -165,11 +177,16 @@
 
 #### T-20261210-std-found-5-skill-refresh · Std-Found-5：刷新 jenny-coding Skill 知识包（P-42 硬件原语 + 类型集泛型 + R-Std-1～7）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 14m7s（Agent 9m17s + 测试 4m51s）
-- **累计 Token 与费用**：agy 419.7k
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 23m24s（Agent 18m8s + 测试 5m16s）
+- **累计 Token 与费用**：agy 419.7k · claude 9.60M ($4.21)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-5-skill-refresh.md) · [交接单](../../../handoff/T-20261210-std-found-5-skill-refresh.md) · [详细流水](runs/T-20261210-std-found-5-skill-refresh.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 在双后端验证知识包 AppError 样例时顺带发现既有差异：无载荷具名错误调用 variant_name() 在 jrt 返回 "NotFound"，而在 --backend=c99 返回 "AppError.NotFound"；按本单零冲突红线未改编译器与台账，建议后续编译器清债单建卡统一。
   - 核查 memory_domains.md 时同步修正了 4 处与现行规范/编译器漂移的条目（移除触发 E0347 的 WeakHandle.default()、补齐 R13 的 gc T/gc(weak) T 矩阵行、清理已过时的两条 jrt 规避提示、补全 SlotBuf 的 P-37 方法）。
+  - 新登记 D448（基线既有、范围外）：具名错误 variant_name() 在 jrt 返回短名 "NotFound"、在 C99 返回 "AppError.NotFound"，R04 §1.1 未写明口径，修复前需先定口径。
+  - 新登记 D449（基线既有、范围外）：jenny run --all 枚举依赖模块 .jni 的 jenny_test 辅助函数，导入 std.cmp 的文件在 jrt 误报 fail、在 C99 编译失败；知识包推荐的 run --backend=c99 --all 在这类文件上暂不可用（--fn 或 jenny test 不受影响）。
+  - 新登记 G-61（规范-编译器口径差，待裁定）：R01 要求裸布尔实参写形参标签，但无诊断码、编译器从不检查；知识包按规范写法，无误。
+  - 实施方任务日志 §4.1 第 1 行样例计数（jrt 1/1、C99 2/2）与原文提取实跑结果（jrt 6 项里 5 项是泛型 unrunnable、C99 1/1）不一致，属记录口径偏差，不影响结论。
+  - 本机缺 32 位 C 工具链，全部 C99 实测仅覆盖 64 位（std_test C6 32 位为 skipped_no_toolchain）。
 <!-- ORCH:END:human_summary -->
