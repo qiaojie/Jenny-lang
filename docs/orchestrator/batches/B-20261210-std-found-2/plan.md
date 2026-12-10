@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
-| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
+| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,7 @@
 | P03 | T-20261210-std-found-2a-generics-invariant | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 1 要求执行类正例断言可区分对错的计算值，但 jenny run  | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P04 | T-20261210-std-found-2a-generics-invariant | 验收线退回：compiler/src/backend/c99/emit_stmt.ts#emitMonoFnDef：bpDeclForInv 不再回退裸名 ct | 低 | 已处理 | [issues/T-20261210-std-found-2a-generics-invariant.md](issues/T-20261210-std-found-2a-generics-invariant.md) | — |
 | P05 | T-20261210-std-found-2b-p42-hw-intrinsics | 补触点：§5.2 触点矩阵和 §4 都要加上 compiler/src/backend/c99/emit_decl.ts，它是现行标量 C 辅助函数的定义处，包 | 低 | 已处理 | [issues/T-20261210-std-found-2b-p42-hw-intrinsics.md](issues/T-20261210-std-found-2b-p42-hw-intrinsics.md) | — |
+| P06 | T-20261210-std-found-2b-p42-hw-intrinsics | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求不要 cd 离开验收 worktree，但 Bash 工具在附加工作目录（只读 | 低 | 已处理 | [issues/T-20261210-std-found-2b-p42-hw-intrinsics.md](issues/T-20261210-std-found-2b-p42-hw-intrinsics.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -177,6 +178,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 e2fdc010 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-std-found-2b-p42-hw-intrinsics。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `7dbde339`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-12-10 18:47:10 +09:00）
+
+- **做了什么**：这一单给整数和浮点加了 13 种硬件级算术方法，比如全宽乘法、带进位加减、位反转、溢出标志运算、融合乘加、向偶数舍入，同时把 C 后端原来的逐位软件循环换成了编译器硬件指令。我用 Python 和系统数学库独立算出约 2.4 万个期望值，两个后端算出来的结果逐位一致。C 运行时的算术函数做了穷举对比，两种编译器、两条代码路径各查了 3600 多万次，没有一次出错。我还故意改坏了 6 处关键逻辑，每一处都被现有测试抓到。另外发现 C 后端有个老问题：对常量直接调用带参数的方法时，编译器会拒绝编译。这个问题和本单无关，旧代码里一样存在，已登记成 D447 留给后续处理，不影响本单通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 29m29s · 测试耗时 47s · Token 18.69M（in 204 / out 81.4k / think 23.4k / cache 18.35M） · $7.37 · 104 轮
+- **相关产出**：提交 `e1b61735` · [docs/tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md](../../../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md) · [docs/tests/2026-12-10_std_found_2b_p42_hw_intrinsics_probes/README.md](../../../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_probes/README.md)（共 35 个探针文件） · [docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-10 18:47:13 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（094d748b，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `094d748b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -205,14 +218,22 @@
 
 #### T-20261210-std-found-2b-p42-hw-intrinsics · Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 54m49s（Agent 49m28s + 测试 5m21s）
-- **累计 Token 与费用**：agy 1.20M · claude 3.90M ($2.69)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h25m（Agent 1h18m + 测试 6m8s）
+- **累计 Token 与费用**：agy 1.20M · claude 22.58M ($10.06)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [详细流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 按 SOP §4.3 顺手根治既有 emit_builtin.ts i8/i16 负数 wrapping_shr/checked_shr 的 C 整提升缺陷并与 overflowing_shr 对齐，已在 E49 T16 与 E50 锁死。
   - 清理 emit_decl.ts 11 个无调用/重复位循环与 checked 辅助函数，确立 runtime/c99/rt_core.h 第 7 节 RT-Arith (P-42) 为全仓唯一标量硬件算术定义处。
   - gen.ts 的 declareMatches 经 checked 与 --unchecked 双模式探针实测无红用例，按第 0 步核对项 7 保持不动，仅收口 exprTypeSetParam 排除元组返回。
   - 当前 Linux aarch64 宿主无原生 32 位 C 链接工具链，32 位与无 __int128 路径已通过 E9 32/64 位 target_alias 单测、E49 --target-bits=32 布局/代码生成测试及 E48 -DJN_FORCE_PORTABLE_ARITH=1（Clang/GCC 双工具链 -Werror + ASan/UBSan）全量覆盖。
   - 本单未点名缺陷台账编号，无需更新台账；已同步更新 P-42 提案与 proposal/README.md 状态为自检通过待独立验收。
+  - 新登记台账 D447（基线既有，不计入本单）：C99 后端对常量接收者调用带实参的内建方法（如 K.rotate_left(1)、ar.LIM.widening_mul(ar.LIM)）时实参被重复发射，报 GC_EXPR_DUPLICATE_EMIT 拒绝编译；属失败关闭，不是健全性缺陷，jrt 正常，merge-base 基线一样复现；建议随批 C Ref-3 拆 emit_expr.ts 时一并处理。
+  - gen.ts exprTypeSetParam（FC-5）的改动对类型正确的程序没有可观测差异，撤回后所有门禁和专门写的 --unchecked 探针结果都不变；这是防御性收口，没有回归锁。
+  - E50 G5:p42 没测 overflowing_shl 的溢出位，也没测进借位链的第二步，这两处变异只被 E48/E49 抓到；以后如果压缩 E49，需要把这两类断言补进 E50。
+  - 32 位的 isize/usize 运行期语义没有实跑：本机 aarch64 没有 32 位 C 工具链，jrt 也固定 64 位，只做了 check --target-bits=32 和 E49 代码文本断言；留待波次出口在有 32 位环境时复验。
+  - 类型规则补记（不是缺陷）：f64.mul_add 接受 f32 实参、usize.widening_mul 的结果可以标注成 (u64, u64)、32 位目标下 overflowing_shl 接受 usize 移位量，都属于 R02 §1 的既有无损拓宽口径，基线行为相同。
+  - 实施日志的门禁编号有笔误：jrt_tests 147 项应属 E18，日志写成了 E21；数字本身属实。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求不要 cd 离开验收 worktree，但 Bash 工具在附加工作目录（只读基线副本）和 worktree 子目录里 cd 之后会保留当前目录，验收中有两次落在基线副本和语料子目录（没有写入任何文件）；之后一律改用子 shell ( cd … && … ) 绕开。
 <!-- ORCH:END:human_summary -->
