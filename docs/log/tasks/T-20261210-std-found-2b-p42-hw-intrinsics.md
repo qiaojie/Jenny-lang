@@ -385,12 +385,71 @@ grep -rnE "__jn_(popcount|clz|ctz|rot|bswap|bitreverse|ovf|carrying|borrowing|[s
 
 ## 需留意事项（告知）
 
-1. **第 0 步连带修复（SOP §4.3）**：`compiler/src/backend/c99/emit_builtin.ts:1296` 与 `:1431` 既有 `wrapping_shr`/`checked_shr` 存在 `i8`/`i16` 负数算术右移 C 整提升缺陷（实测 `-128 >> 1` 返回 `+64`），已获验收线确认纳入本单对齐 `emit_decl.ts:107` 根治，并在 `E50` 覆盖 `i8`/`i16` 负右移锁死。
-2. **清理 `emit_decl.ts` 历史双定义与死循环**：删除 `emit_decl.ts:215-234` 5 个无调用者位循环辅助（消除与 `rt_core.h` `__jn_popcount64` 同名冲突）及 `L393-L417` 6 个 `__jn_{s,u}64_*_checked`（全部 4 处调用迁移至 `rt_core.h` `__jn_ovf_mul_*`），确立 `rt_core.h` `RT-Arith` 节为全仓唯一标量硬件算术定义处。
-3. **Linux `aarch64` 32 位工具链覆盖面与 `-ffp-contract` 防护**：当前会话机无原生 32 位 C 链接工具链，通过 `E9` 32 位 `target_alias` 单测、`E49` `--target-bits=32` 布局/代码生成测试及 `E48` `-DJN_FORCE_PORTABLE_ARITH=1`（强制走 32×32→64 四乘拼装与全套 ISO C99 回退 + `-Werror -Wall -Wextra` + UBSan）三重实测兜底；`E50` 另增普通 `(a*b)+(-1.0)` 对照探针防止 Clang `-O2` 默认 `-ffp-contract=on` 误将非 FMA 表达式融合。
+1. **第 0 步连带修复（SOP §4.3）**：`compiler/src/backend/c99/emit_builtin.ts:1296` 与 `:1431` 既有 `wrapping_shr`/`checked_shr` 存在 `i8`/`i16` 负数算术右移 C 整提升缺陷（实测 `-128 >> 1` 返回 `+64`），已纳入本单对齐 `emit_decl.ts:107` 根治，并在 `E49` T16 与 `E50` 覆盖 `i8`/`i16` 负右移锁死。
+2. **清理 `emit_decl.ts` 历史双定义与死循环**：删除 `emit_decl.ts:215-234` 5 个无调用者位循环辅助（消除与 `rt_core.h` `__jn_popcount64` 同名冲突）及 `L393-L417` 6 个 `__jn_{s,u}64_*_checked`（全部 4 处调用迁移至 `rt_core.h` `__jn_ovf_mul_*`），确立 `rt_core.h` `7. RT-Arith (P-42)` 节为全仓唯一标量硬件算术定义处。
+3. **`gen.ts:declareMatches` 实测无需改动（核对项 7）**：对 `<T: UnsignedInt>` / `<T: Float>` 的 `val (lo, hi): (T, T) = a.widening_mul(b)` 后续调用 `lo.carrying_add(250, false)`、`s.borrowing_sub(250, c)`、`lo == 200`、`x.mul_add(2.0, 1.0)` 在 checked 与 `--unchecked` 双模式实测全部直接通过，未复现红用例，按核对项 7 保持 `declareMatches` 不动，仅收口 `exprTypeSetParam` 排除元组返回。
+4. **Linux `aarch64` 32 位工具链覆盖面与 `-ffp-contract` 防护**：当前会话机无原生 32 位 C 链接工具链，通过 `E9` T33 32/64 位 `target_alias` 单测、`E49` T16 `--target-bits=32` 布局/代码生成测试及 `E48` `-DJN_FORCE_PORTABLE_ARITH=1`（强制走 32×32→64 四乘拼装与全套 ISO C99 回退 + `-Werror -Wall -Wextra` + UBSan）三重实测兜底；`E49` T16（含 Clang `-O2`）与 `E50`（Clang + GCC）均锁定普通 `(a*b)+(-1.0)` 得 `0.0` 不被 `-ffp-contract=on` 融合。
+5. **台账与提案状态**：本单未点名缺陷台账编号，**无需更新台账**；已按交接单同步更新 `P-42` 提案卷首状态行与 `docs/design/specs/proposal/README.md` 状态栏为“自检通过，待独立验收”。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 9. 实施与自检实测记录（提交 `e2fdc010`）
+
+### 9.1 实施改动与提交清单（均属根本解决，无临时补丁）
+
+- **代码与测试提交**：`e2fdc010`（`[agy-code] feat(spec+compiler+rt): 落地 P-42 v1.1 硬件内建真化与 4 组 76 处标量算术原语`，30 个文件）
+  1. **真值源、生成物与规范**：`library/builtin/scalars.jni` 新增 4 组 76 处显式方法（文档表 + `impl` 声明，经 `target_alias` 扩展 18 处 `isize`/`usize` 方法）；运行 `builtin-sync` 生成 `builtins.gen.ts`、`builtins_ast.gen.ts` 与 `17_builtins_registry.md`（总计 `57 类 / 3 错误 / 50 常量 / 658 方法`）；同步更新 `02_type_system.md §1.3`、`scalar_hardware_arithmetic_intrinsics_proposal.md` 与 `proposal/README.md`。
+  2. **中立语义层**：`builtin_target_alias.ts` 扩展 `splitTopLevelTuple` + 递归元组/可空映射与形状失配抛错（FC-1）；`builtin_index.ts` 扩展 `rewriteAliasTypeExpr` 结构递归（FC-2）。
+  3. **参考执行端（JS + JRT）**：`compiler/runtime/jrt.ts` 新增 `BigInt` 精确单次舍入 `ieeeFma`（`f32`/`f64`）、`floatRoundTiesToEven` 及组 2–4 整数原语与严格 `TypeConfusion` 防线（FC-6/FC-7）；`compiler/src/backend/js/gen.ts` `exprTypeSetParam` 排除元组返回方法（FC-5）；`declareMatches` 经双模式探针确认无红用例，保持不动。
+  4. **C99 运行时与后端**：`runtime/c99/rt_core.h` 更新文件头并新增第 7 节 `7. RT-Arith (P-42)`（`__jn_popcount{32,64}`、`__jn_clz{8,16,32,64}`/`__jn_ctz{8,16,32,64}` 强制 `v == 0` 短路、`__jn_bswap{16,32,64}`、`__jn_rot{l,r}{8,16,32,64}`、`__jn_bitreverse{8,16,32,64}`、`__jn_u64_widening_mul`、`__jn_ovf_{add,sub,mul}_*`、`__jn_carrying_add_*`、`__jn_borrowing_sub_*`，含嵌套 `#if defined(__has_builtin)` 守卫与 `JN_FORCE_PORTABLE_ARITH` 零循环回退，零浮点表达式）；删除 `compiler/src/backend/c99/emit_decl.ts` `L215-L234` 与 `L393-L417` 重复/无调用旧辅助；`compiler/src/backend/c99/emit_builtin.ts` 全面切换至 `RT-Arith` 与 `<math.h>` `fma`/`nearbyint`，补齐 4 组原语发射与 `lowerPairTuple` 失败关闭（FC-9），并连带修复 `:1296`/`:1431` 窄负整数右移缺陷（FC-10）。
+  5. **测试与门禁**：新增 `E0339-P65/P66/N220..N225`（G2 先红 `6/8`、实现后 `8/8`）、`E9` T33、`E21` #147、`E48` `test_rt_arith_p42` + `portable_arith`（`-Werror` & ASan/UBSan）、`E49` T16（`compiler/tests/c99/std_found_2b_tests.ts`，6 项）及 `E50` `G5:p42_hw_intrinsics_and_scalar_arith`。
+
+### 9.2 FC-1 ～ FC-12 落位索引
+
+| 编号 | 落地位置 | 核验状态 |
+| :-: | :--- | :--- |
+| **FC-1** | `compiler/src/sema/builtin_target_alias.ts` (`splitTopLevelTuple`, `mapTargetAliasType`) | `E9` T33 实测通过（含 32/64 位与异常抛错） |
+| **FC-2** | `compiler/src/sema/builtin_index.ts` (`rewriteAliasTypeExpr`) | `E9` T33 验证 `isize`/`usize` 返回真实 `TypeTuple` AST |
+| **FC-3** | `library/builtin/scalars.jni` + `verify/decl_check/member_access.ts` | `E16` `E0339-N220..N225` 6 条单分支反例全绿 |
+| **FC-4** | `verify/decl_check/call_sig.ts`（原生递归） | `E16` `E0339-P66` + `E49` T16 + `E50` 类型集泛型全绿 |
+| **FC-5** | `compiler/src/backend/js/gen.ts` (`exprTypeSetParam`) | checked & `--unchecked` 双模式探针全绿 |
+| **FC-6** | `compiler/runtime/jrt.ts` (`ieeeFma`, `floatRoundTiesToEven`) + `std_found_2b_tests.ts` + `c99_diff.ts` | `E21` #147 + `E49` T16（含 Clang `-O2`）+ `E50`（Clang/GCC）0 ULP 且 `(a*b)+(-1.0)==0.0` |
+| **FC-7** | `compiler/runtime/jrt.ts`（整数 4 组原语与 `TypeConfusion` 校验） | `E21` #147 全绿 |
+| **FC-8** | `runtime/c99/rt_core.h`（7.1–7.2 `v==0` 短路 + 嵌套 `#if defined(__has_builtin)`） | `E48` Clang 13/13 & GCC 13/13（含 `-Werror` + ASan/UBSan）全绿 |
+| **FC-9** | `compiler/src/backend/c99/emit_builtin.ts` (`lowerPairTuple` + 符号性守卫) | `E49` T16 + `E50` 全绿 |
+| **FC-10** | `runtime/c99/rt_core.h`（7.4 无符号补码）+ `emit_builtin.ts` (`wrapping_shr`/`checked_shr`/`overflowing_shr`/`overflowing_neg`/`overflowing_abs`) | `E48` UBSan + `E49` T16 + `E50` 0 报警全绿 |
+| **FC-11** | `runtime/c99/rt_core.h`（`JN_FORCE_PORTABLE_ARITH` 32×32→64 四乘与全回退） | `E48` `prod_all/64_PORTABLE_ARITH` + `portable_arith` + `portable_arith_ASan` 双工具链全绿 |
+| **FC-12** | `compiler/src/backend/c99/emit_decl.ts`（已删旧循环与旧 `_checked`）+ `emit_builtin.ts` | `E49` T16 `FC12_emit_c_zero_sw_loops_and_hw_intrinsics` 扫描全 `.h`/`.c`（含 `jn_common.c`）全绿 |
+
+### 9.3 提交态实测结果（提交 `e2fdc010`）
+
+| 门禁 / 套件 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **主控自检（已入账）** | `node tools/orchestrator.ts verify` | **PASS**（耗时 315.8s）：`regress` **50/50**、`regress --catalog` **一致**、`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` `S=98 F=41 T=5 R=214 W=161 K=32 G=13`、`formal_check` 跳过（未触及 `formal/`） |
+| **四大真值源 + 审计** | `grammar/diag/attr/builtin-check` + `spec_audit` + `formal_diff` | 全部 0 漂移；`builtin-check` `57 类 / 3 错误 / 50 常量 / 658 方法`；`spec_audit` `D1(0) D2(0)`；`formal_diff` `133/133, 238/238 (formal_lags=0)` |
+| **E9 / E21 / E16 局部** | `builtins/run_tests.ts` / `jrt_tests.ts` / `spec_corpus --only E0339-P65..N225` | `E9` **33/33**、`E21` **147/147**、`E16` 新增 **8/8** |
+| **E48 双工具链** | `c99_rt/run_tests.ts`（Clang 21.1.8 & `JENNY_CC=gcc` 15.2.0） | Clang **13/13**、GCC **13/13**（均含 `prod_all` `-Werror`、`portable_arith`、`64bit_ASan_UBSan`、`portable_arith_ASan`） |
+| **E49 T16 / E50 p42** | `std_found_2b_tests.ts` / `c99_diff --filter p42 --sanitize` & GCC | `std_found_2b_tests` **6/6**；`c99_diff p42` Clang `--sanitize` **1/1**、GCC **1/1** |
+| **新种子 Fuzz** | `node tools/fuzz.ts --n 3000 --seed 855662005 --show 0`（已登记至本批次 `fuzz_seeds.json`） | 变异体 2038，接受 305（干净 235），健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 **0**，不可达语句变多 **0** |
+
+### 9.4 撤回变异自证实测（`/tmp` 导出副本，5 刀全命中）
+
+| 变异 | 注入内容 | 靶标套件 | 实测结果 |
+| :-: | :--- | :--- | :--- |
+| **M1** | 删去 `rt_core.h` `__jn_clz64`/`__jn_ctz64` 的 `if (v == 0u) return 64u;` 守卫 | `E48` (`c99_rt/run_tests.ts`) | **命中**（`rc=1`，UBSan 报错失败） |
+| **M2-c99** | 将 `emit_builtin.ts` `mul_add` 退化为非融合 `(a * b) + c` | `E50` (`c99_diff --filter p42`) | **命中**（`rc=1`） |
+| **M2-jrt** | 将 `jrt.ts` `mul_add` 退化为双次舍入 `nar(nar(x * a) + b)` | `E21` (`jrt_tests`) + `E50` (`c99_diff --filter p42`) | **命中**（`E21 rc=1`, `E50 rc=1`） |
+| **M3** | 将 `emit_builtin.ts` `widening_mul` 的 `(low, high)` 互换为 `(high, low)` | `E50` (`c99_diff --filter p42`) | **命中**（`rc=1`） |
+| **M4** | 撤回 `builtin_target_alias.ts` 元组递归展开 | `E9` (`builtins/run_tests.ts`) | **命中**（`rc=1`） |
+| **M5-c07** | 放宽 `overflowing_abs` 限制（在 `scalars.jni` 为 `u32` 误加并 `builtin-sync`） | `E16` (`E0339-N223`) + `E9` (`builtins/run_tests.ts`) | **命中**（`E16 rc=1`, `E9 rc=1`） |
+
+### 9.5 未做与交接说明
+
+- 无未完成项；并行零冲突红线文件（`ownership_checker.ts`、`ownership/`、`borrow_cfg/build.ts`、`state_reset.ts`、`patch_census.py`、`library/std/`、`.agents/skills/`、全局 `docs/tests/fuzz_seeds.json`）均零触碰。
+- 当前状态：**🔎 自检通过，待独立验收**。

@@ -59,3 +59,21 @@
 5. 新种子 `fuzz`：从 `docs/orchestrator/batches/B-20261210-std-found-2/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. 撤回变异自证（`/tmp` 副本，至少 4 刀）：① 将 `jrt.ts` `mul_add` 退化为双次舍入 `a * b + c` → FMA 精度锁与 `E50` 差分立刻变红；② 撤回 `builtin_target_alias.ts` 元组递归映射 → `E9` 与 `usize.widening_mul` 变红；③ 撤回 `emit_builtin.ts` `v == 0` 防 UB 守卫或破坏 `widening_mul` 高位 → UBSan / `E50` 变红；④ 删去 `overflowing_abs` 的 `SignedInt` 限制 → 反例 `C-07` 变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施提交**：`e2fdc010`（`[agy-code] feat(spec+compiler+rt): 落地 P-42 v1.1 硬件内建真化与 4 组 76 处标量算术原语`），详录见 [`docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md`](../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) §9。
+- **核心落地摘要**（均属根本解决，无临时补丁）：
+  1. `runtime/c99/rt_core.h` 新增唯一定义源 `7. RT-Arith (P-42)`（含 `v == 0` 短路防 UB、嵌套 `#if defined(__has_builtin)`、`JN_FORCE_PORTABLE_ARITH` 零循环/4 乘 u64 宽乘回退），删除 `compiler/src/backend/c99/emit_decl.ts` 重复/死代码辅助；`emit_builtin.ts` 全部升级为硬件内建并连带根治 `i8`/`i16` 负数 `wrapping_shr`/`checked_shr` 整提升缺陷（SOP §4.3）。
+  2. `library/builtin/scalars.jni` 下沉 4 组 76 处硬件算术原语（经 `target_alias` 扩展 18 处 `isize`/`usize`），完成 `builtin-sync`（`57 类 / 3 错误 / 50 常量 / 658 方法`）并同步更新 `R02 §1.3`、`R17`、`P-42` 提案状态行与 `proposal/README.md`。
+  3. 打通 `builtin_target_alias.ts` / `builtin_index.ts` 元组返回递归映射、`jrt.ts` `BigInt` 单舍入 IEEE 754 `fma`/`round_ties_even` 与多字/溢出原语、`gen.ts` `exprTypeSetParam` 收口（`declareMatches` 经双模式探针实测无需修改）。
+- **提交态实测**：
+  - `node tools/orchestrator.ts verify`：**通过**（提交 `e2fdc010`，耗时 315.8s，已由主控入账）：`regress` **50/50**、`--catalog` **一致**、`preflight` 通过、`impact_scan` **0 预测外变化**、`patch_census` `S=98 F=41 T=5 R=214 W=161 K=32 G=13`。
+  - `E48` 双工具链：Clang **13/13**、GCC **13/13**（均覆盖默认硬件路径与 `-DJN_FORCE_PORTABLE_ARITH=1` 便携回退路径 `-Werror -Wall -Wextra` + ASan/UBSan）。
+  - `E49` T16（`std_found_2b_tests.ts`）：**6/6**（含 `jn_common.c` 全量 `--emit-c` 零循环扫描、32/64 位 `isize`/`usize` 布局与代码生成、Clang `-O2` 防 `-ffp-contract` 对照探针）；`E50` `G5:p42_hw_intrinsics_and_scalar_arith`：Clang `--sanitize` **1/1**、GCC **1/1**；`E9` **33/33**、`E21` **147/147**、`E16` 新增 **8/8**。
+  - 新种子 `fuzz`（批次登记种子 `855662005`，`n=3000`）：健全性缺陷 **0（内存）/ 0（类型）**、审计缺陷 **0**。
+  - `/tmp` 导出副本撤回变异：**5/5 刀全部命中**（`M1` 删 `clz64/ctz64` 零守卫→`E48` 失败、`M2-c99/M2-jrt` 退化 `mul_add`→`E21/E50` 失败、`M3` 互换 `widening_mul` 高低位→`E50` 失败、`M4` 撤回 `target_alias` 元组递归→`E9` 失败、`M5-c07` 放宽 `overflowing_abs` 限有符号→`E16/E9` 失败）。
+- **台账**：无需更新台账；并行零冲突红线文件均零触碰。
