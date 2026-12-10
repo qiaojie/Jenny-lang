@@ -1,6 +1,6 @@
 # Jenny 语言候选特性提案总索引（Feature Proposals Master Index）
 
-> **最后更新**：2026-12-11（归档 `v0.2` 及前置排雷已合入的 10 份提案至 [`v0.2-landed-proposals/`](../../archive/v0.2-landed-proposals/README.md)，拆出 3 份聚焦后续案 `P-23b` / `P-21b` / `P-29b`，整体重写排期以对齐 [`ROADMAP.md`](../../../../ROADMAP.md) 与[全局实施计划 `v3`](../../../plan/next_full_implementation_plan.md)）
+> **最后更新**：2026-12-11（已归档 `v0.2` 及前置排雷已合入的 10 份提案至 [`v0.2-landed-proposals/`](../../archive/v0.2-landed-proposals/README.md)，拆出 3 份聚焦后续案 `P-23b` / `P-21b` / `P-29b`；**按已拍板的 [`v0.3` 标准库与前置语言底座协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 将元编程三件套 `P-30` / `P-16` / `P-29b` 正式前移至 `v0.3`**）
 > **规范入口**：[`../README.md`](../README.md) · **活跃提案**：**16 份** · **已归档提案**：**30 份**（2026-12-11 归档 10 份 + 2026-12-04 归档 20 份）
 > **纪律**：遵循 [`AGENTS.md`](../../../../AGENTS.md) 铁律 3（拍板前不改现行规范、生成物、编译器与语料；整案拍板后同批切换）；所有提案经独立验收并合入规范后迁入只读归档目录。
 
@@ -8,15 +8,18 @@
 
 ## 1. 活跃提案总表（共 16 份，按目标版本与实施优先级排序）
 
-### 1.1 `v0.3` `M0.3.1`（当前主战场：C FFI、容器底座、迭代与字符串格式化，5 份）
+### 1.1 `v0.3` `M0.3.1`（当前主战场：C FFI、容器底座、迭代、格式化与元编程三件套，8 份）
 
 | 编号 | 提案名称与文件链接 | 优先级 | 当前状态 | 实施排期 | 关联规范卷 | 核心设计要点 |
 | :-: | :--- | :---: | :---: | :--- | :--- | :--- |
-| **P-02** | **[C FFI 互操作、外源内存 `raw T` 统一与域际边界（`C02`）闭环提案](./c_ffi_and_domain_boundary_completion_proposal.md)** | **P0** | ✅ **`v3.2` 已整案拍板，就绪待起跑** | **`M0.3.1` `FFI-1`～`4`**（[六切片计划](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)） | `C02` (`→ R18`), `R02`, `R04`, `R06`–`R09`, `R14`–`R17`, `RT-Vol.7` | 合并 `ptr<T>` 为 `RawPtr`/`RawMutPtr`（关 `D385`）、块级 `mask [Unsafe]` + `@unsafe_api`、`std.ffi` 6 原语 `E0613` 与 `ForeignShadowArena`、`@repr(C)` `union`/位域、`extern("C") fn`、`@export_c`、`CStr`/`WCString` 与同步宿主 OS PAL（销项 `BG7`），完成后将 `C02` 升格现行 `R18` |
-| **P-39** | **[自定义容器扩展性闭环——`InlineBuf<T, N>`、`into_iterate` 与 `Phantom<T>` 提案](./container_extensibility_and_inline_buf_proposal.md)** | **P1** | ✅ **`v1.2` 已整案拍板，就绪待起跑** | **`M0.3.1` `P39-1`～`3`**（`P39-3` 并入 `FFI-1`、`P39-2` 协同 `P-23b`） | `R01`–`R06`, `R08`, `R09`, `R13`, `R17`, `C02` | `InlineBuf<T: NonView, const N: isize>`（恒 `UniqueMove` + `[0, len)` 第 6 类活前缀 GC 复合根，解锁 `SmallVec`/`ArrayVec`）、`into_iterate(own self)` 消费遍历协议、`Phantom<T>`（`0B` 全谓词穿透） |
-| **P-18** | **[无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./enum_backing_type_and_discriminants_proposal.md)** | **P1** | ✅ **`v3` 已整案拍板，随时可插队** | **`M0.3.1` 独立单切片**（建议排 `FFI-1` / `P39-1` 前后） | `R02`, `R03`, `R14`, `R15`, `R17`, `C02` | `enum Name : IntType { A = ConstExpr }` 稀疏/负数判别值、安全互转 `.as<Int>()` / `.try_as<Enum>() -> Enum?`（禁免检 `.as<Enum>()`），直接服务 FFI 协议常量枚举 |
-| **P-23b** | **[`iter fn` / `yield` 借用迭代原位展开与开放范围提案](./iter_fn_yield_inlining_and_opening_proposal.md)** | **P0** | 🟡 **已拆出，待补推演与 `P23b-Q1`～`Q4` 裁定** | **`M0.3.1`（与 `P39-2` 协同落地）** | `R01`, `R08`, `R09`, `R14`, `R15` | 承接已归档 [`P-23a`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 第 3～5 步：开放 `.jn` 中 `iter fn` / `yield` 零堆原位展开、明确提前 `break`/`return`/`?` 析构与开放范围（仅 `std` vs 全用户），解锁 `std.collections`/`std.str`/`std.path` 第二批正式版 |
-| **P-06** | **[$2 \times 2$ 字符串与插值字面量、零拷贝构建器 `StringBuf` 及流式 `Display` / `Debug` 格式化提案](./string_formatting_builder_and_literals_proposal.md)** | **P1** | ⏳ **`v2` 已修订，待独立评审与 `P06-Q1`～`Q5` 拍板** | **`M0.3.1`（`P06-1`～`3`）** | `R01`–`R05`, `R09`, `R14`, `R15`, `R17`, `RT-Vol.1` | 收敛为 `"..."` / `` `...` `` × 可选 `f` 前缀 `{expr}` 零暗语插值、`FmtWrite` 流式汇聚口与预置 `ptr - 8` RC 头 $O(1)$ 零拷贝 `StringBuf`、`Display`（`fmt_display`）与全结构体自动合成的 `pub`-only `Debug`（`fmt_debug`），解锁 `std.fmt`/`std.str` |
+| **P-02** | **[C FFI 互操作、外源内存 `raw T` 统一与域际边界（`C02`）闭环提案](./c_ffi_and_domain_boundary_completion_proposal.md)** | **P0** | ✅ **`v3.2` 已整案拍板，就绪首个起跑** | **`Wave 1` `FFI-1` → `Wave 3` `FFI-2`～`4`**（[总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) · [六切片子计划](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)） | `C02` (`→ R18`), `R02`, `R04`, `R06`–`R09`, `R14`–`R17`, `RT-Vol.7` | 合并 `ptr<T>` 为 `RawPtr`/`RawMutPtr`（关 `D385`）、块级 `mask [Unsafe]` + `@unsafe_api`、`std.ffi` 6 原语 `E0613` 与 `ForeignShadowArena`、`@repr(C)` `union`/位域、`extern("C") fn`、`@export_c`、`CStr`/`WCString` 与同步宿主 OS PAL（销项 `BG7`），完成后将 `C02` 升格现行 `R18` |
+| **P-39** | **[自定义容器扩展性闭环——`InlineBuf<T, N>`、`into_iterate` 与 `Phantom<T>` 提案](./container_extensibility_and_inline_buf_proposal.md)** | **P1** | ✅ **`v1.2` 已整案拍板，紧接 `FFI-1` 起跑** | **`Wave 1` `P39-3`/`P39-1` → `Wave 2B` `P39-2`**（`P39-2` 协同 `P-23b`） | `R01`–`R06`, `R08`, `R09`, `R13`, `R17`, `C02` | `InlineBuf<T: NonView, const N: isize>`（恒 `UniqueMove` + `[0, len)` 第 6 类活前缀 GC 复合根，解锁 `SmallVec`/`ArrayVec`）、`into_iterate(own self)` 消费遍历协议、`Phantom<T>`（`0B` 全谓词穿透） |
+| **P-30** | **[`@spin` 编译期代码纺纱与 `const fn` / `const { ... }` 编译期求值完整提案](./spin_metaprogramming_proposal.md)** | **P0** | ✅ **`v2` 已整案拍板（2026-11-18），待做 C99/净版轻量校准** | **`Wave 1` `S3-Spin-1`～`3` → `Wave 2B` `S3-Spin-4`（建现行 `R19`）** | `R14`–`R16`, `R01`–`R05`, 新建 `R19` | 平台/静态 `@spin if`（服务 `FFI-2`～`4` 跨平台 `.jn`）、普通泛型 10 项内建谓词 + `JnTypeDict.pred_mask`（服务容器分流）、`const fn`/`const {}`（解锁批次 S1 常量契约）、`@spin fn<T>` + `@spin for $k` + `.spun/` 两阶段管线 |
+| **P-18** | **[无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./enum_backing_type_and_discriminants_proposal.md)** | **P1** | ✅ **`v3` 已整案拍板，随时可插队** | **`Wave 1` 独立单切片**（`P39-1` / `S3-Spin-3` 前后随时插队） | `R02`, `R03`, `R14`, `R15`, `R17`, `C02` | `enum Name : IntType { A = ConstExpr }` 稀疏/负数判别值、安全互转 `.as<Int>()` / `.try_as<Enum>() -> Enum?`（禁免检 `.as<Enum>()`），直接服务 FFI 协议常量枚举 |
+| **P-23b** | **[`iter fn` / `yield` 借用迭代原位展开与开放范围提案](./iter_fn_yield_inlining_and_opening_proposal.md)** | **P0** | 🟡 **已拆出，Wave 0/1 补推演与 `P23b-Q1`～`Q4` 裁定** | **`Wave 2B`（与 `P39-2` 协同落地）** | `R01`, `R08`, `R09`, `R14`, `R15` | 承接已归档 [`P-23a`](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 第 3～5 步：开放 `.jn` 中 `iter fn` / `yield` 零堆原位展开、明确提前 `break`/`return`/`?` 析构与开放范围，解锁 `std.collections`/`std.str`/`std.path` |
+| **P-06** | **[$2 \times 2$ 字符串与插值字面量、零拷贝构建器 `StringBuf` 及流式 `Display` / `Debug` 格式化提案](./string_formatting_builder_and_literals_proposal.md)** | **P1** | ⏳ **`v2` 已修订，Wave 0/1 独立评审与 `P06-Q1`～`Q5` 拍板** | **`Wave 2B`（`P06-1`～`3`）** | `R01`–`R05`, `R09`, `R14`, `R15`, `R17`, `RT-Vol.1` | 收敛为 `"..."` / `` `...` `` × 可选 `f` 前缀 `{expr}` 零暗语插值、`FmtWrite` 流式汇聚口与预置 `ptr - 8` RC 头 $O(1)$ 零拷贝 `StringBuf`、`Display`（`fmt_display`）与全结构体自动合成的 `pub`-only `Debug`（兼容 `P-16 v2` `@meta("debug_skip")`），解锁 `std.fmt`/`std.str` |
+| **P-16** | **[编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./compile_time_reflection_and_meta_attributes_proposal.md)** | **P0** | 🟡 **Wave 0/1 按 `P-30 v2` 重写为 `v2` 并独立评审拍板** | **`Wave 2B`（紧接 `S3-Spin-4` 落地，接 `std.json` 试金石）** | `R14`–`R17`, `R03`, `R05`, `R19` | `typename<T>()`/`typeinfo<T>()` 只读描述表、`@meta(key[, value])` 与 `@spin fn<T>` 内 `@spin for $f in fields_of` 静态结构展开，直接解锁 `std.json` 端到端试金石 |
+| **P-29b** | **[用户代码开放可变个数泛型参数包（`<...T>`）提案](./user_variadic_type_params_proposal.md)** | **P1** | 🟡 **Wave 0/1 从草案扩写定稿并独立评审拍板** | **`Wave 2B`（紧接 `S3-Spin-4`/`P-16 v2` 落地）** | `R03`, `R14`, `R15`, `R19` | 承接已归档 [`P-29a`](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) 第 2 步：向用户代码开放 `<...T: Bound>` 参数包声明、包展开与 `@spin for` 联动，打通 `Tuple<...T>` 通用 Trait 归纳 |
 
 ### 1.2 `v0.3` `M0.3.3`（原生静态优化与 C99 运行时加速，2 份）
 
@@ -35,13 +38,12 @@
 | **P-10** | **[结构化多核分相数据并行（`std.fiber.parallel`）提案](./structured_data_parallelism_proposal.md)** | **P2** | 📋 **`v2` 待评审** | **`v0.4` `M0.4.3`** | `R02`, `R08`, `C01` | `par.for_each`、`par.reduce`、`par.ping_pong`（$O(1)$ 双缓冲头交换）、不相交分块契约与 `Faulted-Barrier` 防死锁退出协议 |
 | **P-41** | **[用户级渐进形式化验证（规约扩展、SMT/Lean 双轨验证器与 `@refines` 等价证明）提案](./user_formal_verification_proposal.md)** | **P1** | 📋 **`v1` 初稿，待评审与 `P41-Q1`～`Q8` 拍板** | **`v0.3` 后期起审，MVP→V1→V2 跨 `v0.3` 末～`v0.4` 渐进落地** | `R01`, `R03`–`R06`, `R08`, `R09`, `R14`–`R16`, `formal/` | Opt-in `@verify`/`@trusted`/`@refines`、循环 `invariant`/`decreases`、`ensures_err`、`spec fn`、`ghost`/`proof` 块与独立 `compiler/src/fv/` SMT-LIB2 + Lean 4 双轨后端 |
 
-### 1.4 `v1.0` 及远期储备（4 份）
+### 1.4 `v1.0` 及远期储备（1 份）
+
+> *注：原列本节的元编程三件套 **`P-30`、`P-16`、`P-29b`** 已于 2026-12-11 按[协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)前移至 §1.1 `v0.3`；`P-11` 层二（`std.simd`）随 §1.2 合并跟踪。*
 
 | 编号 | 提案名称与文件链接 | 优先级 | 当前状态 | 实施排期 | 关联规范卷 | 核心设计要点 |
 | :-: | :--- | :---: | :---: | :--- | :--- | :--- |
-| **P-30** | **[`@spin` 编译期代码纺纱与 `const fn` / `const { ... }` 编译期求值完整提案](./spin_metaprogramming_proposal.md)** | **P1** | ✅ **`v2` 已整案拍板（2026-11-18）** | **`v1.0`**（若 `v0.3`/`v0.4` 提前需要 `const fn`，可单切切片 1 提前） | `R14`–`R16`, `R01`–`R05` | `const fn` + `const { ... }`、`@spin if` 平台/泛型谓词分支、`@spin fn<T>` + `$` 元变量白盒 `.spun/` 纺纱（`@spin dsl` 暂缓不做） |
-| **P-29b** | **[用户代码开放可变个数泛型参数包（`<...T>`）提案](./user_variadic_type_params_proposal.md)** | **P2** | 📋 **已拆出，远期占位草案** | **`v1.0`（随 `P-30` `@spin` 回归开放）** | `R03`, `R14`, `R15` | 承接已归档 [`P-29a`](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) 第 2 步：向用户代码开放 `<...T>` 参数包声明、包约束与 `@spin for` 展开 |
-| **P-16** | **[编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./compile_time_reflection_and_meta_attributes_proposal.md)** | **P1** | ⏸ **已退回，待 `v1.0` 前重拟评审** | **`v1.0`（依赖 `P-30`）** | `R14`–`R17`, `R03`, `R05` | `typename<T>()`/`typeinfo<T>()` 只读描述表、`@meta(key[, value])` 与 `@spin for field in fields_of<T>()` 静态结构展开 |
 | **P-19** | **[吸收 Odin 语言优秀工程特性的语法与类型增强提案](./odin_inspired_ergonomics_proposal.md)** | **P2** | ⏸ **暂缓待拆分成独立小提案** | **远期按痛感择项立项** | `R01`, `R02`, `R04`, `R14`, `R17` | `[Enum]T` 枚举索引数组、`bitset<Enum>`、词法块 `defer { ... }`（若 FFI 场景呼声高可单独小案）、短数组 `.xyzw` Swizzling |
 
 ---
@@ -50,18 +52,24 @@
 
 ```mermaid
 flowchart LR
-    subgraph M031 ["v0.3 · M0.3.1 (当前主战场 · 解锁 std 第二批)"]
+    subgraph M031 ["v0.3 · Wave 1~3 (当前主战场 · 解锁 std 全量 17 模块)"]
         direction TB
-        P02["P-02 v3.2 (已拍板)\nC FFI / raw / 同步 OS PAL\nC02 -> R18"]
+        P02["P-02 v3.2 (已拍板)\nFFI-1 先行 -> FFI-2~4 PAL\nC02 -> R18"]
         P39["P-39 v1.2 (已拍板)\nInlineBuf / into_iterate / Phantom"]
         P18["P-18 v3 (已拍板)\nenum : IntType / 显式判别值"]
+        P30["P-30 v2 (已拍板 · 待校准)\n@spin if / const fn / .spun (R19)"]
         P23B["P-23b (待裁 Q1~Q4)\niter fn / yield 原位展开"]
         P06["P-06 v2 (待审拍板)\n2x2 字符串 / FmtWrite / Display·Debug"]
+        P16["P-16 v2 (按 P-30 重写评审)\ntypeinfo / fields_of / @meta"]
+        P29B["P-29b (扩写评审)\n用户 <...T> 参数包"]
         P02 --> P39
         P23B -. 协同 P39-2 .-> P39
+        P30 --> P16
+        P30 --> P29B
+        P30 -. 平台 @spin if .-> P02
     end
 
-    subgraph M033 ["v0.3 · M0.3.3 (原生静态优化与构建加速)"]
+    subgraph M033 ["v0.3 · Wave 4 / M0.3.3 (原生静态优化与构建加速)"]
         direction TB
         P43["P-43 v1 (待审)\nRC 原地复用 / gc 头瘦身 / .o 缓存"]
         P11A["P-11 层一 (待审)\nC99 restrict 导出"]
@@ -80,13 +88,8 @@ flowchart LR
 
     subgraph V10 ["v1.0 及远期"]
         direction TB
-        P30["P-30 v2 (已拍板)\n@spin / const fn"]
-        P29B["P-29b (草案)\n用户 <...T> 参数包"]
-        P16["P-16 (待重拟)\ntypeinfo / @meta"]
         P11B["P-11 层二\nstd.simd"]
         P19["P-19 (待拆分)\nOdin 工程特性"]
-        P30 --> P29B
-        P30 --> P16
     end
 
     P06 -. Phase B .-> P43
@@ -99,9 +102,9 @@ flowchart LR
 
 | 梯队 | 包含提案 | 下一步动作 |
 | :--- | :--- | :--- |
-| **第一梯队：已整案拍板，立即可起草实施单** | **`P-02 v3.2`**、**`P-39 v1.2`**、**`P-18 v3`** | 按 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md) 启动 `FFI-1` → `P39-1` → `FFI-2`～`4`；`P-18 v3` 可随时单切片插队 |
-| **第二梯队：需先做一次小裁定/评审，再进 `M0.3.1`** | **`P-06 v2`**、**`P-23b`** | ① 安排 `P-06 v2` 独立评审并拍板 `P06-Q1`～`Q5`；② 补全 `P-23b` L0 控制流推演并拍板 `P23b-Q1`～`Q4`，与 `P39-2` 合批落地 |
-| **第三梯队：`M0.3.1` 间隙评审，排入 `M0.3.3` / `v0.4`** | **`P-43 v1`**、**`P-11`**（层一）、**`P-41 v1`** | 错峰安排独立评审，不阻塞 `M0.3.1` 与标准库第一批正式版建设 |
+| **第一梯队：已整案拍板，立即可起草实施单** | **`P-02 v3.2`**、**`P-39 v1.2`**、**`P-30 v2`**、**`P-18 v3`** | 按[协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)先起跑 `FFI-1` → `P39-1`，同步做 `P-30 v2` 轻量基线校准并错峰推进 `S3-Spin-1`～`3`；`P-18 v3` 随时插队 |
+| **第二梯队：Wave 0/1 集中补稿与评审拍板，进 Wave 2B** | **`P-06 v2`**、**`P-23b`**、**`P-16 v2`**、**`P-29b`** | ① `P-06 v2` 独立评审（对齐 `@meta("debug_skip")`）；② `P-23b` 补推演裁 `Q1`～`Q4`；③ 按 `P-30 v2` 重写 `P-16 v2`（附 `std.json` 验真例）；④ 扩写 `P-29b` 并评审 |
+| **第三梯队：Wave 2 间隙评审，排入 `M0.3.3` / `v0.4`** | **`P-43 v1`**、**`P-11`**（层一）、**`P-41 v1`** | 错峰安排独立评审，不阻塞 `v0.3` 核心语言底座与标准库 17 模块建设 |
 
 ---
 
@@ -119,7 +122,7 @@ flowchart LR
 | **P-21** | [全局共享 `ArenaTable` 与跨线程所有权移交提案（甲/乙原件）](../../archive/v0.2-landed-proposals/arena_cross_thread_transfer_and_global_table_proposal.md) | 甲并入 `P-07`，乙已验收合入 `R11`/`RT-Vol.3` | 丙去品牌拆出至 [`P-21b`](./brandless_arena_cross_thread_send_proposal.md) |
 | **P-23** | [内建 `iter fn` 统一迭代协议提案（`P-23a` 原件）](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) | 第 1～2 步内建迭代协议已合入并验收 | 第 3～5 步拆出至 [`P-23b`](./iter_fn_yield_inlining_and_opening_proposal.md) |
 | **P-29** | [可变个数泛型参数与元组声明提案（`P-29a` 原件）](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) | 第 1 步 `Tuple<...T>`、`.pN`、元组模式与 `T12` 转正已验收 | 第 2 步用户参数包拆出至 [`P-29b`](./user_variadic_type_params_proposal.md) |
-| **P-36** | [标准库四层模块架构、Rust/C++ 映射总则与符号查询提案](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) | 顶层架构、映射总则、5 卷规范修改与 `Std-Prep-Frontend` 已验收 | 建设归[`std` 执行计划](../../../plan/2026-12-08_std_foundation_remediation_plan.md)与[接口清单 `v4`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md)；查询归 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) |
+| **P-36** | [标准库四层模块架构、Rust/C++ 映射总则与符号查询提案](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md) | 顶层架构、映射总则、5 卷规范修改与 `Std-Prep-Frontend` 已验收 | 建设归[`std` 执行计划](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md)与[接口清单 `v4`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md)；查询归 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) |
 | **P-38** | [显式只读切片 `[]T` 与独占可变切片 `mut []T` 提案](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md) | `P38-1`/`P38-2` 全栈与 Lean `E42` 已验收 | 无 |
 | **P-40** | [内建 `Hash` 特征统一 32 位契约提案](../../archive/v0.2-landed-proposals/u32_hash_contract_proposal.md) | 全栈切流（关 `D143`）已独立验收 | 无 |
 | **P-42** | [标量不可替代硬件算术内建原语下沉与 C99 指令真化提案](../../archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md) | `Std-Found-2b` 4 组 76 原语与 `__builtin_*` 已独立验收 | 无 |

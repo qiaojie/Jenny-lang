@@ -4,7 +4,7 @@
 > **起草 / 修订日期**：2026-11-28 起草；2026-11-29 定稿 `v3`；2026-12-11 同步修订 `v3.1`
 > **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
 > **配套子计划**：
-> - 现行标准库正式版建设（接管原阶段一计划）：[`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) · [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)
+> - 现行标准库正式版建设（接管原阶段一计划）：[`2026-12-08_std_foundation_remediation_plan.md`](./archive/2026-12-08_std_foundation_remediation_plan.md) · [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)
 > - 已归档一期历史子计划：[`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md)、[`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-28_ai_coding_skill_and_trial_plan.md`](./archive/2026-11-28_ai_coding_skill_and_trial_plan.md)（[先导自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)）
 > **路线对齐**：[`ROADMAP.md`](../../ROADMAP.md)、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)、[`roadmap_v1.0.md`](../roadmap/roadmap_v1.0.md)
 
@@ -61,7 +61,7 @@ flowchart LR
 
 ### 3.1 阶段一：上下文工程、分步库生态实战与语料/摩擦工厂（当前 ～ `v0.3` 后半段）
 
-> 执行细则详见现行计划 [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) 与设计真值 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（一期历史方案已归档至 [`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)）。
+> 执行细则详见现行计划 [`2026-12-08_std_foundation_remediation_plan.md`](./archive/2026-12-08_std_foundation_remediation_plan.md) 与设计真值 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（一期历史方案已归档至 [`2026-11-28_phase1_std_construction_plan.md`](./archive/2026-11-28_phase1_std_construction_plan.md) 与 [`2026-11-28_orchestrator_std_extension_plan.md`](./archive/2026-11-28_orchestrator_std_extension_plan.md)）。
 
 阶段一在**不改动任何模型权重**的前提下，按角色开放程度进一步拆为前后衔接的两个子阶段，形成严密的控制变量实验与全链路语料采集：
 

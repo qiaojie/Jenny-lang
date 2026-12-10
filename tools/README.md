@@ -282,7 +282,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 ## 6. 标准库正式版硬门禁与 `jrt` 旁路观测运行器：`std_test.ts`
 
-> **单一真值源**：本节是 `tools/std_test.ts` 命令行参数、`.jni` 头部元数据注释、`StdStepReport` JSON Schema 与 `@N=` 规模探针命名约定的**单一真值源**（对应方案 [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3` §3.4–§3.5、§4、§5.1、[`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../docs/plan/2026-12-08_std_foundation_remediation_plan.md) §3.4 与 [`docs/rules/std_production_bar.md`](../docs/rules/std_production_bar.md)）。
+> **单一真值源**：本节是 `tools/std_test.ts` 命令行参数、`.jni` 头部元数据注释、`StdStepReport` JSON Schema 与 `@N=` 规模探针命名约定的**单一真值源**（对应方案 [`docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../docs/plan/archive/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v3` §3.4–§3.5、§4、§5.1、[`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.4 与 [`docs/rules/std_production_bar.md`](../docs/rules/std_production_bar.md)）。
 
 ### 基本用法与 `std_test_cmd` 编排衔接
 

@@ -5,7 +5,7 @@
 - **起草 Agent**：`agy-design`
 - **基线提交**：`develop` @ `e0df9296`（`v0.2` 出口条件已全部满足，`T20`～`T22` 经用户裁定延期至 `v0.3` 退役，GCC 口径 [`D436`](../../ledger/compiler.md#d436) 已修复验收 `bfebdb21`，待用户合并 `master` 打 `v0.2.0`）
 - **协同与上位计划**：
-  - 标准库前置地基与第一批正式版：[`2026-12-08_std_foundation_remediation_plan.md`](../2026-12-08_std_foundation_remediation_plan.md)（`Std-Found-1`～`5`、`P-42`、`P-06 v2`；按 `REF-Q2 = B`，`D414`/`T21` 已并入 `Std-Found-2a`）
+  - 标准库前置地基与第一批正式版：[`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md)（`Std-Found-1`～`5`、`P-42`、`P-06 v2`；按 `REF-Q2 = B`，`D414`/`T21` 已并入 `Std-Found-2a`）
   - `v0.3` 入口 C FFI 与容器底座：[`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../2026-12-06_p02_p39_m0_3_1_landing_plan.md)（`FFI-1`～`4`、`P39-1`～`2`；本轮前置排雷对 `M0.3.1` 的窗口影响见 §3.2 并已同步该计划）
   - `v0.3` 路线图（含 `P-18`、`P-23`、`M0.3.3` 静态消检与动态字典）：[`docs/roadmap/roadmap_v0.3.md`](../../roadmap/roadmap_v0.3.md)
   - 远期 Wasm 托管运行时草案：[`docs/design/tools/wasm_runtime_architecture_design.md`](../../design/tools/wasm_runtime_architecture_design.md)（Wasm 头文件/编译选项适配留归该草案，不挤入本计划）
@@ -114,7 +114,7 @@ flowchart LR
   1. **前端/三端地基段**：轻量清债 `Ref-0` + `Ref-1a` + `Ref-1b` + `Ref-1d` + `Ref-4a`（均属单点聚焦小单，预计总计 4～5 张短编排单）→ `Std-Found-2a`（含 `D414`/`T21`）→ `Std-Found-2b`；同期 **`Std-Found-4` 与 `Ref-2`（纯 `ownership*` + `borrow_cfg/build.ts`）全程零文件冲突并行**，不额外拉长关键路径；
   2. **C99/降级层拆层段**：紧接 `Std-Found-2b` 串行完成 `Ref-3` → `Ref-4b`（2 单纯结构拆分），立即进入 `M0.3.1`；
   3. **`Ref-5`（`jrt`/`gen` 拆分）已按 `REF-Q3 = B` 移出前置关键路径**，不再推迟 `M0.3.1` 起跑（待 `FFI-1` 收口后再评估是否在 `FFI-2` 前插队 `Ref-5a`）。
-- **衔接同步**：本调整已同步回写至 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../2026-12-06_p02_p39_m0_3_1_landing_plan.md) 与 [`2026-12-08_std_foundation_remediation_plan.md`](../2026-12-08_std_foundation_remediation_plan.md)。
+- **衔接同步**：本调整已同步回写至 [`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../2026-12-06_p02_p39_m0_3_1_landing_plan.md) 与 [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md)。
 
 **热点文件防撞规则（三条硬约束）**：
 1. **`Std-Found-4`**（纯 `tools/orchestrator/`）与 **`Ref-0` / `Ref-1*` / `Ref-4a`** 零文件重叠，可立即完全并行；
@@ -175,7 +175,7 @@ flowchart LR
 - **不做什么**：不扩单至浮点/字符串 CTFE，不提前实现 `P-18` / `P-39` 新语法。
 - **验收标准**：`E43` 0 违规；`D419` 探针（同包双模块同名 `const K`）双后端通过；`impact_scan` 除预期 `D419` 正例放行外 0 预测外变化；`E1`–`E50` 全绿。
 
-> *(注：原 `Ref-1c` `D414` / `T21` 已按 `REF-Q2 = B` 并入 [`Std-Found-2a`](../2026-12-08_std_foundation_remediation_plan.md#32-std-found-2a编译器泛型结构体不变式与-stdmath-类型集泛型清障单8-项一次性根治) 与 `D421` 同单改 `sema/type_subst.ts`。完成 `Ref-1a`、`Ref-1b` 与 `Std-Found-2a` 后，全仓在用 `TEMP(Txx)` 彻底归零。)*
+> *(注：原 `Ref-1c` `D414` / `T21` 已按 `REF-Q2 = B` 并入 [`Std-Found-2a`](./2026-12-08_std_foundation_remediation_plan.md#32-std-found-2a编译器泛型结构体不变式与-stdmath-类型集泛型清障单8-项一次性根治) 与 `D421` 同单改 `sema/type_subst.ts`。完成 `Ref-1a`、`Ref-1b` 与 `Std-Found-2a` 后，全仓在用 `TEMP(Txx)` 彻底归零。)*
 
 ---
 
@@ -329,7 +329,7 @@ flowchart LR
 ### A.3 建议修改
 
 5. **`Ref-2` 的“`K: 22 → 0`”指标易被数字游戏化。** `K` 统计类内非只读 `private` 字段；把 22 个字段原样搬进 `OwnershipCtx` 即可归零，可变状态并未减少。验收应改看第 0 步设计卡给出的“各子模块对每个字段的读写矩阵”是否收窄。`borrow_cfg/build.ts` 去全局变量是真实收益，保留。
-6. **§3 排期图与正文不一致，且推迟已拍板排期。** 图中 `Ref-4a → Ref-2` 两者无文件重叠，找不到依赖理由，又与 §3 第 3 条“`Ref-2` 可与 `Std-Found-2b` 并行”矛盾，建议删除该边或写明理由。更重要的是：`M0.3.1` 前串起了 `Ref-0 → Ref-1 → Std-Found-2a → 2b → Ref-3 → Ref-4b`，会推迟已拍板的 [`P-02` / `P-39` 落地计划](../2026-12-06_p02_p39_m0_3_1_landing_plan.md)（原定 `M0.2.3` 准出后集中落地）。计划应明说推迟幅度并同步修订该计划与[标准库前置清障计划](../2026-12-08_std_foundation_remediation_plan.md)，不能只体现在图上。
+6. **§3 排期图与正文不一致，且推迟已拍板排期。** 图中 `Ref-4a → Ref-2` 两者无文件重叠，找不到依赖理由，又与 §3 第 3 条“`Ref-2` 可与 `Std-Found-2b` 并行”矛盾，建议删除该边或写明理由。更重要的是：`M0.3.1` 前串起了 `Ref-0 → Ref-1 → Std-Found-2a → 2b → Ref-3 → Ref-4b`，会推迟已拍板的 [`P-02` / `P-39` 落地计划](../2026-12-06_p02_p39_m0_3_1_landing_plan.md)（原定 `M0.2.3` 准出后集中落地）。计划应明说推迟幅度并同步修订该计划与[标准库前置清障计划](./2026-12-08_std_foundation_remediation_plan.md)，不能只体现在图上。
 7. **基线状态过期，遗漏 `D437`。** 表头基线 `bb6373c6` 与图中 `V02` 节点仍写“出口在途”，应更新为“`v0.2` 出口条件已满足、`T20`～`T22` 定延期到 `v0.3` 退役”。[`D437`](../../ledger/compiler.md#d437)（句柄运行时经只读接收者写回槽位，修好后 Clang 也可加 `-Werror=incompatible-pointer-types`）与 `Ref-1` 同属三端口径问题，建议列入或写明不在范围内。
 8. **其他：**
    - `Ref-4b` “单函数 ≤ 250 行”过于激进：1,703 行闭包共享大量捕获状态，硬拆到 250 行易产生只为凑行数的上下文参数，建议改为“按阶段拆，单函数 ≤ 500 行”；

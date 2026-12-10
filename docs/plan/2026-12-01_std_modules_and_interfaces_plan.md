@@ -1,11 +1,11 @@
 # 标准库（`library/std/`）模块拆分与全接口规划清单
 
-> **状态**：✅ **已定案 `v4`（2026-12-11 全面对齐：同步 [`Std-Found-1`～`5`](./2026-12-08_std_foundation_remediation_plan.md) 全部验收收官与 `P-40 v1.1` / `P-42 v1.1` / `P-06 v2` 拍板口径——改分“第一批正式版组 A～D（零 `M0.3.1` 依赖，立即可人工共创冻结 `.jni`）”与“第二批正式版（硬依赖 `M0.3.1` 协议与同步宿主 PAL，地基到位前严禁抢跑）”；淘汰 `std.math` C 式单态后缀与过渡 `*_to_vec` 妥协接口，对齐 [`std_production_bar.md`](../rules/std_production_bar.md) 七条正式版准出红线）**
-> **历史演进**：`v1`（2026-12-01 初稿）→ `v2`（2026-12-02 对齐 `P-36`/`P-37` 拍板）→ `v3`（2026-12-04 随 `P-38` 全量升级 `mut []T`）→ `v4`（2026-12-11 对齐 `P-40`/`P-42`/`P-06 v2` 与两批正式版分波）。
+> **状态**：✅ **已定案 `v5`（2026-12-11 对齐已拍板的 [`v0.3` 协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 与元编程三件套 `P-30`/`P-16 v2`/`P-29b` 前移：按 **S0 样板（`mem`/`slice`）→ S1 `const fn` 纯计算库（`cmp`/`math`/`hash`/`rand`/`Duration`/`codec`）→ S2 容器/文本/格式化与 `std.json` 试金石（`collections`/`fmt`/`str`/`path`/`json`）→ S3 Layer 3 同步宿主库（`io`/`fs`/`net`/`env`/`process`/`time` 时钟）** 四批 17 模块分波建设，杜绝先按无 `const fn`/无反射妥协冻结再返工）**
+> **历史演进**：`v1`（2026-12-01 初稿）→ `v2`（2026-12-02 对齐 `P-36`/`P-37`）→ `v3`（2026-12-04 随 `P-38` 全量升级 `mut []T`）→ `v4`（2026-12-11 对齐 `P-40`/`P-42`/`P-06 v2`）→ `v5`（2026-12-11 对齐 `P-30`/`P-16 v2`/`P-29b` 前移、`const fn` 契约、四批分波与 `std.json` 试金石）。
 > **定位**：作为 [`project_discipline.md`](../rules/project_discipline.md) 第 2 条与 [`std_production_bar.md`](../rules/std_production_bar.md) 人工共创冻结 `.jni` 流程的域级接口总纲，明确 `library/std/` 的模块划分、内部子文件拆分、公开接口形态与前置底座依赖。
 > **关联文档**：
-> - 执行与准出红线：[`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md)、[`std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）、[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
-> - 语言提案：[`P-36`（四层架构与映射总则）](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `[]T`/`mut []T`）](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-40 v1.1`（`u32` 哈希契约，已落地）](../design/archive/v0.2-landed-proposals/u32_hash_contract_proposal.md)、[`P-42 v1.1`（76 处硬件算术原语，已落地）](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)、[`P-06 v2`（$2\times 2$ 字符串插值 + `FmtWrite` + `Display`/`pub`-only `Debug`，待拍板）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-02 v3.2`（C FFI 与同步 PAL）](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)、[`P-39 v1.2`（`InlineBuf` 与 `into_iterate`）](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md)、[`P-09`（时间与纤程超时）](../design/specs/proposal/time_clock_and_fiber_timeout_proposal.md)
+> - 执行与准出红线：[`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)、[`std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）、[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
+> - 语言提案：[`P-36`（四层架构）](../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（`[]T`/`mut []T`）](../design/archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-40 v1.1`（`u32` 哈希）](../design/archive/v0.2-landed-proposals/u32_hash_contract_proposal.md)、[`P-42 v1.1`（76 硬件算术原语）](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)、[`P-30 v2`（`@spin`/`const fn`）](../design/specs/proposal/spin_metaprogramming_proposal.md)、[`P-16 v2`（结构自省/`@meta`）](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)、[`P-29b`（用户 `<...T>`）](../design/specs/proposal/user_variadic_type_params_proposal.md)、[`P-06 v2`（字符串与 `FmtWrite`/`Display`/`Debug`）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-23b`（借用迭代）](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)、[`P-02 v3.2`（C FFI 与同步 PAL）](../design/specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md)、[`P-39 v1.2`（`InlineBuf`/`into_iterate`）](../design/specs/proposal/container_extensibility_and_inline_buf_proposal.md)、[`P-09`（时间与超时）](../design/specs/proposal/time_clock_and_fiber_timeout_proposal.md)
 
 ---
 
@@ -25,35 +25,38 @@
 
 ---
 
-## 2. 模块总表、物理文件拆分与两批建设排期
+## 2. 模块总表、物理文件拆分与四批建设排期（共 17 模块）
 
-> 前置地基 `BG1`～`BG6`、`BI1`、`D133`、`D170`、`D335`～`D341`、`P-40`、`P-42` 与 `Std-Found-1`～`5` **均已 100% 验收合入**。下表仅列当前仍生效的建设分批与未完硬前置。
+> 前置地基 `BG1`～`BG6`、`BI1`、`D133`、`D170`、`D335`～`D341`、`P-40`、`P-42` 与 `Std-Found-1`～`5` **均已 100% 验收合入**。下表严格对齐[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)的 **S0 → S1 → S2 → S3** 四批分波与硬前置。
 
 | 层级 | 对外模块名 | 效果域 | 物理文件拆分（相对 `library/std/`） | 建设批次 | 当前剩余硬前置 | 模块内依赖 |
 | :---: | :--- | :---: | :--- | :---: | :--- | :--- |
-| **L1** | **`std.mem`** | $\emptyset$ | `mem/mod.{jni,jn}` | **第一批 · 组 A** | **无（立即可冻结升 `Production`）** | 无 |
-| **L1** | **`std.cmp`** | $\emptyset$ | `cmp/mod.{jni,jn}` | **第一批 · 组 A** | **无（立即可冻结升 `Production`）** | 无 |
-| **L1** | **`std.math`** | $\emptyset$ | `math/int.{jni,jn}` (`pkg`)<br>`math/float.{jni,jn}` (`pkg`)<br>`math/mod.{jni,jn}`（`pub` 门面 + 常量） | **第一批 · 组 A** | **无（`P-42` + 类型集泛型已就绪）** | `std.cmp` |
-| **L1** | **`std.slice`** | $\emptyset$ | `slice/ops.{jni,jn}` (`pkg`)<br>`slice/search.{jni,jn}` (`pkg`)<br>`slice/sort.{jni,jn}` (`pkg`)<br>`slice/mod.{jni,jn}`（`pub` 门面） | **第一批 · 组 B** | **无** | `std.cmp`, `std.mem` |
-| **L2** | **`std.hash`** | $\emptyset$ | `hash/mod.{jni,jn}` | **第一批 · 组 C** | **无（`P-40 v1.1` 已落地）** | 无 |
-| **L2** | **`std.rand`** | $\emptyset$ | `rand/mod.{jni,jn}` | **第一批 · 组 C** | **无（`u64.widening_mul` 已落地）** | `std.slice` |
-| **L2** | **`std.time`（纯值 `Duration`）** | $\emptyset$ | `time/duration.{jni,jn}` (`pkg`)<br>`time/mod.{jni,jn}`（`pub` 门面） | **第一批 · 组 C** | **无（`D418` `invariant` 双端已通）** | `std.cmp` |
-| **L2** | **`std.codec`** | $\emptyset$ | `codec/hex.{jni,jn}`<br>`codec/base64.{jni,jn}`<br>`codec/varint.{jni,jn}`<br>`codec/mod.{jni,jn}`（子模块导出） | **第一批 · 组 D** | **无** | `std.slice` |
-| **L1** | **`std.str`** | $\emptyset$ | `str/ascii.{jni,jn}` (`pkg`)<br>`str/search.{jni,jn}` (`pkg`)<br>`str/transform.{jni,jn}` (`pkg`)<br>`str/num.{jni,jn}` (`pkg`)<br>`str/mod.{jni,jn}`（`pub` 门面） | **第二批（`M0.3.1` 后）** | `P-06 v2`（零拷贝 `StringBuf`）<br>`P-23`（惰性切分迭代器） | `std.cmp`, `std.slice` |
-| **L2** | **`std.fmt`** | $\emptyset$ | `fmt/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-06 v2`（`FmtWrite`/`Display`/`Debug`）<br>`P-39`（`InlineBuf` 支撑 `InlineTextBuf<N>`） | `std.str` |
-| **L2** | **`std.path`** | $\emptyset$ | `path/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-23`（惰性 `components` 迭代） | `std.str` |
-| **L2** | **`std.collections`** | $\emptyset$ | `collections/bit_set.{jni,jn}`<br>`collections/vec_deque.{jni,jn}`<br>`collections/binary_heap.{jni,jn}`<br>`collections/flat_map.{jni,jn}`<br>`collections/hash_map.{jni,jn}`<br>`collections/hash_set.{jni,jn}`<br>`collections/lru_cache.{jni,jn}`<br>`collections/small_vec.{jni,jn}`（按需）<br>`collections/mod.{jni,jn}`（`pub` 门面） | **第二批（`M0.3.1` 后）** | `P-23`（`iter fn` 借用迭代）<br>`P-39`（`into_iterate` + `InlineBuf<T, N>`） | `std.cmp`, `std.mem`, `std.hash`, `std.slice` |
-| **L3** | **`std.time`（时钟）** | 时钟 | 扩充 `time/mod.{jni,jn}`（`Instant`/`SystemTime`） | **第二批（`M0.3.1` 后）** | `P-02 v3.2`（`FFI-1`～`4`）+ `BG7` 同步 PAL + `P-09` | `std.cmp` |
-| **L3** | **`std.io`** | `IO` | `io/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-02 v3.2` + `BG7` 同步 PAL + `P-06 v2`（`FmtWrite` 适配） | `std.str`, `std.slice`, `std.fmt` |
-| **L3** | **`std.fs`** | `FileSystem` | `fs/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-02 v3.2` + `BG7` 同步 PAL | `std.io`, `std.path` |
-| **L3** | **`std.net`** | `Net` | `net/addr.{jni,jn}`（纯解析）<br>`net/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-02 v3.2` + `BG7` 同步 PAL | `std.io`, `std.str` |
-| **L3** | **`std.env`** | `Env` | `env/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-02 v3.2` + `BG7` 同步 PAL | `std.path`, `std.str` |
-| **L3** | **`std.process`** | `Process` | `process/mod.{jni,jn}` | **第二批（`M0.3.1` 后）** | `P-02 v3.2` + `BG7` 同步 PAL | `std.io`, `std.env` |
+| **L1** | **`std.mem`** | $\emptyset$ | `mem/mod.{jni,jn}` | **批次 S0（样板间）** | **无（立即可冻结升 `Production`）** | 无 |
+| **L1** | **`std.slice`** | $\emptyset$ | `slice/ops.{jni,jn}` (`pkg`)<br>`slice/search.{jni,jn}` (`pkg`)<br>`slice/sort.{jni,jn}` (`pkg`)<br>`slice/mod.{jni,jn}`（`pub` 门面） | **批次 S0（样板间）** | **无（立即可冻结；后续实现期可吃 `S3-Spin-2`）** | `std.mem` |
+| **L1** | **`std.cmp`** | $\emptyset$ | `cmp/mod.{jni,jn}` | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（`const fn` 契约） | 无 |
+| **L1** | **`std.math`** | $\emptyset$ | `math/int.{jni,jn}` (`pkg`)<br>`math/float.{jni,jn}` (`pkg`)<br>`math/mod.{jni,jn}`（`pub` 门面 + 常量） | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（纯标量 `const fn` 契约） | `std.cmp` |
+| **L2** | **`std.hash`** | $\emptyset$ | `hash/mod.{jni,jn}` | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（`fnv1a_32`/`fmix32` `const fn`） | 无 |
+| **L2** | **`std.rand`** | $\emptyset$ | `rand/mod.{jni,jn}` | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（归入 S1 统一收割） | `std.slice` |
+| **L2** | **`std.time`（纯值 `Duration`）** | $\emptyset$ | `time/duration.{jni,jn}` (`pkg`)<br>`time/mod.{jni,jn}`（`pub` 门面） | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（`const fn` + 编译期 `invariant`） | `std.cmp` |
+| **L2** | **`std.codec`** | $\emptyset$ | `codec/hex.{jni,jn}`<br>`codec/base64.{jni,jn}`<br>`codec/varint.{jni,jn}`<br>`codec/mod.{jni,jn}`（子模块导出） | **批次 S1（`const fn` 批）** | `P-30` `S3-Spin-3`（`encoded_len`/`decoded_len` `const fn`） | `std.slice` |
+| **L2** | **`std.collections`** | $\emptyset$ | `collections/bit_set.{jni,jn}`<br>`collections/vec_deque.{jni,jn}`<br>`collections/binary_heap.{jni,jn}`<br>`collections/flat_map.{jni,jn}`<br>`collections/hash_map.{jni,jn}`<br>`collections/hash_set.{jni,jn}`<br>`collections/lru_cache.{jni,jn}`<br>`collections/array_vec.{jni,jn}` / `small_vec.{jni,jn}`<br>`collections/mod.{jni,jn}`（`pub` 门面） | **批次 S2a（容器批）** | `P-23b`（`iter fn`）+ `P-39`（`into_iterate` + `InlineBuf`）+ `S3-Spin-2`（`T is GcTrace/TrivialCopy`） | `std.cmp`, `std.mem`, `std.hash`, `std.slice` |
+| **L2** | **`std.fmt`** | $\emptyset$ | `fmt/mod.{jni,jn}` | **批次 S2b（文本批）** | `P-06 v2`（`FmtWrite`/`Display`/`Debug`）+ `P-39`（`InlineBuf`） | `std.str` |
+| **L1** | **`std.str`** | $\emptyset$ | `str/ascii.{jni,jn}` (`pkg`)<br>`str/search.{jni,jn}` (`pkg`)<br>`str/transform.{jni,jn}` (`pkg`)<br>`str/num.{jni,jn}` (`pkg`)<br>`str/mod.{jni,jn}`（`pub` 门面） | **批次 S2b（文本批）** | `P-06 v2`（零拷贝 `StringBuf`）+ `P-23b`（惰性切分迭代） | `std.cmp`, `std.slice` |
+| **L2** | **`std.path`** | $\emptyset$ | `path/mod.{jni,jn}` | **批次 S2b（文本批）** | `P-23b`（惰性 `components` 迭代） | `std.str` |
+| **L2** | **`std.json`** *(试金石)* | $\emptyset$ | `json/lexer.{jni,jn}` (`pkg`)<br>`json/parser.{jni,jn}` (`pkg`)<br>`json/mod.{jni,jn}`（`pub` 门面 + `@spin fn`） | **批次 S2c（反射试金石）** | **`P-16 v2`**（`fields_of`/`@meta`/`TypeInfo`）+ `S3-Spin-4`（`.spun/`）+ `P-06 v2` | `std.fmt`, `std.str` |
+| **L3** | **`std.time`（时钟）** | 时钟 | 扩充 `time/mod.{jni,jn}`（`Instant`/`SystemTime`） | **批次 S3（Layer 3）** | `P-02 v3.2`（`FFI-1`～`4`）+ `BG7` 同步 PAL + `S3-Spin-1` + `P-09` | `std.cmp` |
+| **L3** | **`std.io`** | `IO` | `io/mod.{jni,jn}` | **批次 S3（Layer 3）** | `P-02 v3.2` + `BG7` + `S3-Spin-1` + `P-06 v2`（`FmtWrite` 适配） | `std.str`, `std.slice`, `std.fmt` |
+| **L3** | **`std.fs`** | `FileSystem` | `fs/mod.{jni,jn}` | **批次 S3（Layer 3）** | `P-02 v3.2` + `BG7` + `S3-Spin-1` + `P-23b` | `std.io`, `std.path` |
+| **L3** | **`std.net`** | `Net` | `net/addr.{jni,jn}`（纯解析）<br>`net/mod.{jni,jn}` | **批次 S3（Layer 3）** | `P-02 v3.2` + `BG7` + `S3-Spin-1` | `std.io`, `std.str` |
+| **L3** | **`std.env`** | `Env` | `env/mod.{jni,jn}` | **批次 S3（Layer 3）** | `P-02 v3.2` + `BG7` + `S3-Spin-1` | `std.path`, `std.str` |
+| **L3** | **`std.process`** | `Process` | `process/mod.{jni,jn}` | **批次 S3（Layer 3）** | `P-02 v3.2` + `BG7` + `S3-Spin-1` | `std.io`, `std.env` |
 | **L4** | **`std.fiber` / `std.sync`** | 并发/`Lock` | 随 `v0.4` 并发阶段规划 | **`v0.4`** | `C01` 并发与 `libjenny_rt v2` | `std.time` |
 
 ---
 
-## 3. 第一批正式版接口详规（组 A～D · 零 `M0.3.1` 依赖，立即可冻结 `.jni`）
+## 3. 批次 S0（样板间）与批次 S1（`const fn` 批）接口详规
+
+> **分波口径（`v5`）**：**批次 S0（`std.mem` + `std.slice`）**零元编程前置，立即可冻结 `.jni` 跑通全流程；**批次 S1（`std.cmp` / `std.math` / `std.hash` / `std.rand` / `std.time.Duration` / `std.codec`）**待 `P-30` `S3-Spin-3`（`const fn`）落地后一步到位附带 `pub const fn` 常量契约冻结（如 `Duration.from_secs`、`then_ordering`、`fnv1a_32`、`encoded_len` 与纯标量数学函数）。
 
 ### 3.1 组 A：`std.mem`（`mem/mod.{jni,jn}`）
 - **公开接口（保持极简稳定）**：
@@ -130,31 +133,35 @@
 
 ---
 
-## 4. 第二批正式版接口概要（`M0.3.1` 对应底座落地后解禁，严禁抢跑）
+## 4. 批次 S2（容器/文本/反射试金石）与批次 S3（Layer 3）接口概要（底座到位后解禁，严禁抢跑）
 
-以下模块等待 `v0.3` `M0.3.1` 对应语言/运行时底座验收合入后，再按同样四步人工冻结 `.jni` + `frozen_jni` 生产，一步到位零过渡废接口：
+以下模块等待 `v0.3` 对应语言/元编程/运行时底座验收合入后，再按同样四步人工冻结 `.jni` + `frozen_jni` 生产，一步到位零过渡废接口：
 
-1. **`std.fmt` 与 `std.str` / `std.path`（前置：`P-06 v2` + `P-23` 借用迭代 + `P-39` `InlineBuf`）**：
+1. **`std.fmt` 与 `std.str` / `std.path`（批次 S2b；前置：`P-06 v2` + `P-23b` 借用迭代 + `P-39` `InlineBuf`）**：
    - **`std.fmt`**（对齐 [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)）：
      - 流式汇聚口：`pub error FmtError { CapacityExceeded, SinkFailed }`、`pub trait FmtWrite { fn write_str(mut self, s: str) -> void ! FmtError }`；
-     - 双特征分离：`pub trait Display { fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }` 与 `pub trait Debug { fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }`（所有名义 `struct` 零注解自动合成 `pub`-only `Debug`，`Display` 不自动合成）；
+     - 双特征分离：`pub trait Display { fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError }` 与 `pub trait Debug { fn fmt_debug(self, out: mut dyn FmtWrite) -> void ! FmtError }`（所有名义 `struct` 零注解自动合成 `pub`-only `Debug`，并兼容 `P-16 v2` `@meta("debug_skip")`；`Display` 不自动合成）；
      - 零拷贝与零堆缓冲：内建 `StringBuf`（预置 `ptr - 8` RC 头，$O(1)$ `as_str()` / `into_string()` 零拷贝冻结，**取代旧 `v3` 中的 `Vec<u8>` 版 `StringBuilder`**）、纯栈定容 `InlineTextBuf<const N: isize>`（基于 `P-39` `InlineBuf<u8, N>`）、流式直写 `fmt.write(mut out, f"...")` 与强类型 `TrivialCopy` 包装器（`hex`/`hex0`/`hex_upper`/`bin`/`fixed`/`exp`/`pad_left`/`join`/`debug`）。
    - **`std.str`**（拆 `ascii` / `search` / `transform` / `num` + `mod` 门面；不再含 `builder` 子模块）：
      - ASCII 分类与大小写、UTF-8 字节偏移子串查找、零拷贝 `trim`/`strip_*`/`split_once`/`rsplit_once`、严格数值解析 `parse_*`（`ParseIntError`/`ParseFloatError`/`ParseBoolError`）；
-     - `split` / `lines` / `split_whitespace` / `chars` 直接使用 `P-23` `iter fn` 零分配惰性迭代（**彻底取消旧 `v3` 中的 `*_to_vec` 妥协接口**）；`StrExt` / `CharExt` 避让已下沉 `library/builtin/` 的 5+4 项固有方法。
-   - **`std.path`**：纯词法跨平台路径判定、零拷贝 `parent`/`file_name`/`file_stem`/`extension`、`join`/`with_extension`/`normalize_lexical` 与基于 `P-23` 的惰性 `components` 迭代器（取消 `components_to_vec`）。
+     - `split` / `lines` / `split_whitespace` / `chars` 直接使用 `P-23b` `iter fn` 零分配惰性迭代（**彻底取消旧 `v3` 中的 `*_to_vec` 妥协接口**）；`StrExt` / `CharExt` 避让已下沉 `library/builtin/` 的 5+4 项固有方法。
+   - **`std.path`**：纯词法跨平台路径判定、零拷贝 `parent`/`file_name`/`file_stem`/`extension`、`join`/`with_extension`/`normalize_lexical` 与基于 `P-23b` 的惰性 `components` 迭代器（取消 `components_to_vec`）。
 
-2. **`std.collections`（前置：`P-23` 借用迭代 + `P-39 v1.2` `into_iterate` 与 `InlineBuf<T, N>`）**：
-   - 全容器一次性提供 `iterate(self)` 借用遍历与 `into_iterate(own self)` 消费遍历，并保持双轨单元素访问（`get` `V: Clone` + 通用 `with`/`modify` 闭包）：
+2. **`std.collections`（批次 S2a；前置：`P-23b` 借用迭代 + `P-39 v1.2` `into_iterate` / `InlineBuf` + `P-30` `S3-Spin-2`）**：
+   - 全容器一次性提供 `iterate(self)` 借用遍历与 `into_iterate(own self)` 消费遍历，内部采用 `@spin if T is TrivialCopy/NeedsDrop/GcTrace` 分流优化，并保持双轨单元素访问（`get` `V: Clone` + 通用 `with`/`modify` 闭包）：
      - `BitSet`、`VecDeque<T: NonView>`（`SlotBuf` 环形 + 自定义 `drop`）、`BinaryHeap<T: NonView + Ord>`（$O(N)$ Floyd 建堆）、`FlatMap<K: NonView + Ord, V: NonView>`（取消过渡 `keys_to_vec`）、`HashMap<K: NonView + Eq + Hash, V: NonView>`（Robin-Hood + `P-40` 直接 `k.hash() & mask` 寻址）、`HashSet<T: NonView + Eq + Hash>`、`LruCache<K, V>`（`SlotBuf` + `isize` 槽下标双向链表，零 `raw` 且满足 `Send + Sync`）；
      - 随 `P-39` `InlineBuf<T, const N>` 解锁的紧凑内联容器：`ArrayVec<T, const N>`、`SmallVec<T, const N>`。
    - **验收红线**：每个有状态容器须过 2,000～10,000 步确定性随机状态序列差分测试（C99 ASan/UBSan 零泄漏）。
 
-3. **Layer 3 同步宿主系统能力层（前置：`P-02 v3.2` `FFI-1`～`4` + `BG7` 同步宿主 OS PAL + `P-09`）**：
-   - 保留既有 Stage 1 最小桩签名（确保 `E0204` 回归语料零破坏），拔除假桩并交付生产级同步实现：
+3. **`std.json` 极简反射驱动 JSON 编解码（批次 S2c 试金石；前置：`P-16 v2` + `P-30` `S3-Spin-4` + `P-06 v2`）**：
+   - 拆 `json/{lexer,parser,mod}.{jni,jn}`，定位为 `P-16 v2`（`fields_of` / `@meta` / `TypeInfo`）与 `.spun/` 两阶段纺纱的端到端试金石；
+   - 提供 `@spin fn to_json<T>(val: T) -> String`、`@spin fn write_json<T>(val: T, out: mut dyn FmtWrite) -> void ! FmtError`（编译期展开 `@meta("json", alias)` 与 `@meta("json_skip")`，零运行期字段名循环）、`@spin fn from_json<T>(s: str) -> T ! JsonError`（覆盖标量、`String`、`Vec<T>`、`T?`、嵌套 `struct`、`enum`）与轻量动态载体 `JsonValue`；`std.codec` 保持纯字节编解码定位。
+
+4. **Layer 3 同步宿主系统能力层（批次 S3；前置：`P-02 v3.2` `FFI-1`～`4` + `BG7` 同步宿主 OS PAL + `S3-Spin-1` + `P-09`）**：
+   - 保留既有 Stage 1 最小桩签名（确保 `E0204` 回归语料零破坏），依托 `S3-Spin-1` 平台 `@spin if` 编写跨平台 `.jn` 绑定，拔除全部假桩并交付生产级同步实现：
      - **`std.io`**（`IO`）：`Read` / `Write`（含向 `FmtWrite` 适配）、`Cursor`、`BufReader<R>`、`BufWriter<W>`、`print`/`println`/`eprint`/`eprintln`/`read_line`；
      - **`std.fs`**（`FileSystem`）：`File`（`open`/`create`/`open_append` + `Read`/`Write`）、`read`/`read_to_string`/`write`/`write_str`、目录操作、`Metadata` 与惰性目录遍历；
      - **`std.net`**（`Net`）：纯值 `Ipv4Addr`/`Ipv6Addr`/`IpAddr`/`SocketAddr`、阻塞 `TcpStream`/`TcpListener`/`UdpSocket`；
      - **`std.env`**（`Env`）：`get_var`、`args`、`current_dir`、`temp_dir`、`home_dir`（不提供多线程不安全的进程全局 `set_var`）；
      - **`std.process`**（`Process`）：`exit`、`run_status`、结构化防注入 `Command` 构建器（`output`/`status`）；
-     - **`std.time`（时钟扩充）**：重导出 `Duration`，新增单调时钟 `Instant` 与日历墙钟 `SystemTime`。
+     - **`std.time`（时钟扩充）**：重导出 S1 `Duration`，新增单调时钟 `Instant` 与日历墙钟 `SystemTime`。

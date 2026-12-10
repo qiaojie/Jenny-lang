@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-std-found-3-5` 第 2 单，紧接 `T-20261210-std-found-3-std-test-gates` 合入后开跑；与并行批 `B-20261210-ref-c99-lower` 零文件冲突）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-std-found-5-skill-refresh`）
 - **必读：**
-  - [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.6（`Std-Found-5` 规格）
+  - [`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.6（`Std-Found-5` 规格）
   - 全部目标知识包文件：[`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md)、[`.agents/skills/jenny-coding/references/builtins_and_stdlib.md`](../../.agents/skills/jenny-coding/references/builtins_and_stdlib.md)、[`.agents/skills/jenny-coding/references/memory_domains.md`](../../.agents/skills/jenny-coding/references/memory_domains.md)
   - 单一真值源核对依据（须逐项以仓库实盘为准，严禁凭记忆写错方法名）：
     - [`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（含 `P-42` 刚落地的 4 组 76 处新硬件算术方法）

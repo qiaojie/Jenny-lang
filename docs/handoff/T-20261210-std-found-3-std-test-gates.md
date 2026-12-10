@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261210-std-found-3-5` 第 1 单，与并行批 `B-20261210-ref-c99-lower` 零文件冲突并行开跑）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-std-found-3-std-test-gates`）
 - **必读：**
-  - [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.4（`Std-Found-3` 规格）
+  - [`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.4（`Std-Found-3` 规格）
   - [`docs/rules/std_production_bar.md`](../rules/std_production_bar.md)（特别是 `R-Std-3` 硬件原语与 `max_allocs = 0` 硬预算、`R-Std-6` 双后端 64/32 位与零泄漏审计、`R-Std-7` 全英文零 CJK 正则判据 `[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]`）
   - 现有运行器与契约：[`tools/std_test.ts`](../../tools/std_test.ts)、[`tools/std_test/cli.ts`](../../tools/std_test/cli.ts)、[`tools/std_test/runner.ts`](../../tools/std_test/runner.ts)、[`tools/std_test/types.ts`](../../tools/std_test/types.ts)、[`tools/std_test/report.ts`](../../tools/std_test/report.ts)、[`tools/std_test/perf_tags.ts`](../../tools/std_test/perf_tags.ts)、[`tools/README.md`](../../tools/README.md)
   - 既有单测与编排器衔接：[`tools/tests/std_test_test.ts`](../../tools/tests/std_test_test.ts)、[`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts)（`std_test_cmd` 调用约定）、[`compiler/src/backend/c99/index.ts`](../../compiler/src/backend/c99/index.ts)（只读复用稳定导出 `runC99BlueprintTests` 或经子进程调用 `compiler/src/jenny.ts` CLI）

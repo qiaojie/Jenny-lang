@@ -44,7 +44,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：`Std-Found-1`（正式版 7 条红线）、`Std-Found-4`（编排器 `frozen_jni` 蓝图冻结模式）、`Std-Found-2a`（8 项泛型/不变式清障 + `T21` 退役）与 `Std-Found-2b`（`P-42 v1.1` 76 处硬件算术原语 + C99 硬件指令真化）已全部验收合入 `develop`。本批次（**并行批 C′**）收尾标准库前置地基清障计划（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §3.4 & §3.6）的最后两块拼图，收官后即可立刻进入**第一批正式版标准库 `.jni` 人工交互共创冻结与 `frozen_jni` 生产**。**本批次仅触碰 `tools/std_test*`、`tools/tests/`、`tools/README.md` 与 `.agents/skills/jenny-coding/`，与并行批 C（`B-20261210-ref-c99-lower`，纯 `compiler/src/backend/{c99,lower}/`）零文件冲突，可完全并行启动。**
+- **背景与目标**：`Std-Found-1`（正式版 7 条红线）、`Std-Found-4`（编排器 `frozen_jni` 蓝图冻结模式）、`Std-Found-2a`（8 项泛型/不变式清障 + `T21` 退役）与 `Std-Found-2b`（`P-42 v1.1` 76 处硬件算术原语 + C99 硬件指令真化）已全部验收合入 `develop`。本批次（**并行批 C′**）收尾标准库前置地基清障计划（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.4 & §3.6）的最后两块拼图，收官后即可立刻进入**第一批正式版标准库 `.jni` 人工交互共创冻结与 `frozen_jni` 生产**。**本批次仅触碰 `tools/std_test*`、`tools/tests/`、`tools/README.md` 与 `.agents/skills/jenny-coding/`，与并行批 C（`B-20261210-ref-c99-lower`，纯 `compiler/src/backend/{c99,lower}/`）零文件冲突，可完全并行启动。**
 - **2 张单子逐一做什么（串行顺序）**：
   1. **`Std-Found-3`（`step0: true`，`tools/std_test.ts` 正式版硬门禁升档）**：
      - 接入 **`C6` 原生 C99 双字长硬门禁**（`preflight`/`accepting` 必跑 64 位 C99 + `--strict-handles` + `--rt-audit=alloc`，支持 `--c99-bits32 auto|on|off` 与 `--c99-sanitize auto|on|off`，双端用例数与结果 1:1 对齐，显式 `on` 时缺工具链失败关闭）；

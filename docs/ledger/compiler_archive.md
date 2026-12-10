@@ -358,9 +358,9 @@
 | [**D424**](#d424) | 前端 `verify/decl_check/compat.ts:177` 对 `heap T -> dyn Trait` 兼容判定直接返回空 `OK` 未挂 `ToDyn` 隐式转换链（与 `arena` / `gc` 不对称），导致 `E0203-P4` 中 `show(c)` 的实参 AST 缺失 `e.coerce`，暂在后端以 `T22` 补偿 | `T-20261208-c99-p1b-codegen` 实施核实（`step0_notes` 要求，`ledger_seq.ts alloc` 领号） | verify/decl_check/compat.ts（`heap T -> dyn Trait` 补挂 `ToDyn`） | 🟡 Minor | 已验收 | `T-20261209-ref-1a-d424-t22-todyn` 已在 `compat.ts` 补挂 `ToDyn` 并删除全部 `// TEMP(T22)` 补偿，待独立验收 |
 | [**D425**](#d425) | `R08 §2.6` 与 `P-01 v2.2 §4.1` 将默认只读 `String`/`String?` 形参同时规定为 `caller_place` 与 16B `by_value` 传参，导致 `E0207-P5`（`String -> dyn Show`）退栈悬垂（ASan `stack-use-after-return`）；已按用户 `Q2=A` 在 `C99-P1b` 将 `abi.ts` 与 `E49 T03` 改为 `by_const_ptr`（`const jn_str_t*`），待 `C99-3` 连同 `REM-Q1=A` 回填 `R08 §2.6` 与 `P-01 v2.2 §4.1` 文本 | `T-20261208-c99-p1b-codegen` 决策单 `Q2=A`（`ledger_seq.ts alloc` 领号） | 规范文本同步（`R08 §2.6` + `P-01 v2.2 §4.1`；代码与 `E49` 已在 `C99-P1b` 落地） | 🟡 Minor | 已验收 | `T-20261209-c99-3-diff-exit` 已同批回填 `R08 §2.6` 与 `P-01 v2.2 §4.1`（连同 `REM-Q1=A` `R03 §3.1`） |
 | [**D436**](#d436) | C99 后端把只读指针形参写成在 `cTypeName` 前直接拼 `const`：载荷 C 类型本身是指针（`void*`，如 `handle S` / `gc? S` / `gc(weak) S` 的 `Clone`/`Eq` 字典调用）时生成 `const void **`，而被调函数形参是 `void * const *`，GCC 15 默认把 `-Wincompatible-pointer-types` 当错误拒绝编译（`C_COMPILE_FAILED`）；Clang 只警告、照常通过 | `T-20261209-v0-2-exit-check` 独立核对 GCC 补测（[`2026-12-09_v0_2_exit_check.md`](../tests/2026-12-09_v0_2_exit_check.md) §3.3），基线 `22ad8856` 1:1 复现 | backend/c99 只读指针拼写（`emit_expr.ts` 只读实参取址、`emit_decl.ts` 合成 `Clone`/`Eq`/`Hash` 包装的 `(const ${cTypeName}*)` 强转） | 🟡 Minor | 已验收 | 已关闭（`T-20261209-d436-gcc-const-ptr`，报告 `2026-12-09_d436_gcc_const_ptr_acceptance.md`） |
-| [**D440**](#d440) | 类型集泛型 `<T: UnsignedInt>` / `<T: Int>` 函数内调用返回固定类型 `isize`（非 `Self`）的标量内建方法（如 `n.leading_zeros()`、`n.count_ones()`）时，`check` 与 C99 通过，`jrt` 在 `T != isize`（如 `u8`）下报 `illtyped: 整数 isize 不能隐式进入 u8`（误按 `__td.T` 定型返回值） | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N1`，`ledger_seq.ts alloc D 3` 领号） | backend/js/gen.ts（类型集接收者标量内建方法返回类型定型） | 🟡 Minor | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
-| [**D441**](#d441) | 类型集泛型 `<T: UnsignedInt>` / `<T: SignedInt>` / `<T: Int>` / `<T: Float>` 函数体内读取标量内建关联常量 `T.BITS` / `T.MIN` / `T.MAX` 时，`check` 与 `jrt` 通过，C99 后端报 `[UNRESOLVED_IDENT] 未解析标识符 T` | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N2`，`ledger_seq.ts alloc D 3` 领号） | backend/c99/emit_expr.ts（单态化后标量类型形参关联常量发射） | ⚪ 能力缺口 | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
-| [**D442**](#d442) | 类型集泛型 `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>` / `<T: Numeric>` 函数体内调用全体候选成员共有的内建协议关联函数（如 `T.default()`）时误报 `E0339`，必须额外冗余叠写 `+ Default` 才放行 | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N3`，`ledger_seq.ts alloc D 3` 领号） | verify/decl_check/ + backend/js/gen.ts + backend/lower/mono.ts（类型集共有内建协议关联调用） | ⚪ 能力缺口 | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
+| [**D440**](#d440) | 类型集泛型 `<T: UnsignedInt>` / `<T: Int>` 函数内调用返回固定类型 `isize`（非 `Self`）的标量内建方法（如 `n.leading_zeros()`、`n.count_ones()`）时，`check` 与 C99 通过，`jrt` 在 `T != isize`（如 `u8`）下报 `illtyped: 整数 isize 不能隐式进入 u8`（误按 `__td.T` 定型返回值） | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N1`，`ledger_seq.ts alloc D 3` 领号） | backend/js/gen.ts（类型集接收者标量内建方法返回类型定型） | 🟡 Minor | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
+| [**D441**](#d441) | 类型集泛型 `<T: UnsignedInt>` / `<T: SignedInt>` / `<T: Int>` / `<T: Float>` 函数体内读取标量内建关联常量 `T.BITS` / `T.MIN` / `T.MAX` 时，`check` 与 `jrt` 通过，C99 后端报 `[UNRESOLVED_IDENT] 未解析标识符 T` | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N2`，`ledger_seq.ts alloc D 3` 领号） | backend/c99/emit_expr.ts（单态化后标量类型形参关联常量发射） | ⚪ 能力缺口 | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
+| [**D442**](#d442) | 类型集泛型 `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>` / `<T: Numeric>` 函数体内调用全体候选成员共有的内建协议关联函数（如 `T.default()`）时误报 `E0339`，必须额外冗余叠写 `+ Default` 才放行 | 2026-12-08 `std.math` 泛型清障预演（[标准库清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N3`，`ledger_seq.ts alloc D 3` 领号） | verify/decl_check/ + backend/js/gen.ts + backend/lower/mono.ts（类型集共有内建协议关联调用） | ⚪ 能力缺口 | 已验收 | `v0.3` **`Std-Found-2a`**（`T-20261210-std-found-2a-generics-invariant` 自检通过，待独立验收） |
 
 ## 条目详情（已关闭）
 
@@ -5277,7 +5277,7 @@
 
 > **类型集泛型内调固定返回 `isize` 的标量内建方法，`jrt` 误按 `T` 定型报 `illtyped`**
 
-- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N1`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
+- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N1`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
 - **归属**：`compiler/src/backend/js/gen.ts`（类型集接收者 `n: T` 上调用标量内建方法时的返回类型定型）
 - **运行违例**：否（`jrt` 失败关闭报 `illtyped`）
 - **现象**：在 `fn ilog2<T: UnsignedInt>(n: T) -> isize` 内调用 `n.leading_zeros()`（以及 `count_ones` / `count_zeros` / `trailing_zeros` / `leading_ones` / `trailing_ones` 等 `scalars.jni` 中返回固定类型 `isize` 而非 `Self` 的方法）时，`check` 与 C99 通过，`jrt` 在以 `u8` 等非 `isize` 类型实例化时报 `illtyped: 整数 isize 不能隐式进入 u8`
@@ -5292,7 +5292,7 @@
 
 > **类型集泛型体内读取 `T.BITS` / `T.MIN` / `T.MAX` 等内建关联常量，C99 报 `UNRESOLVED_IDENT`**
 
-- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N2`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
+- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N2`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
 - **归属**：`compiler/src/backend/c99/emit_expr.ts`（`emitFieldExpr` 对单态化后已绑定为具体标量的类型形参关联常量发射）
 - **运行违例**：否（C99 编译期失败关闭）
 - **现象**：在 `<T: UnsignedInt>` / `<T: SignedInt>` / `<T: Int>` / `<T: Float>` 泛型体内读取 `T.BITS` / `T.MAX` / `T.MIN`（及浮点关联常量）时，`check` 与 `jrt` 均通过，C99 后端将其掉入普通标识符查找报 `[UNRESOLVED_IDENT] 未解析标识符 T`
@@ -5307,7 +5307,7 @@
 
 > **类型集泛型体内调用全体候选成员共有的内建协议关联函数（如 `T.default()`）误报 `E0339`**
 
-- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N3`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
+- **来源**：2026-12-08 标准库 `std.math` 泛型清障预演（[标准库前置清障计划](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.2 `N3`），2026-12-10 经 `ledger_seq.ts alloc D 3 --remote github` 正式领号
 - **归属**：`compiler/src/verify/decl_check/`（类型集静态关联调用查找）+ `compiler/src/backend/js/gen.ts` + `compiler/src/backend/lower/mono.ts`
 - **运行违例**：否（检查器保守误拒）
 - **现象**：在 `<T: Int>` / `<T: SignedInt>` / `<T: UnsignedInt>` / `<T: Float>` / `<T: Numeric>` 泛型体内直接写 `T.default()` 时，尽管所有候选成员均实现了内建 `Default` 协议，检查器仍误报 `E0339`（必须额外冗余叠写 `<T: Int + Default>` 才能通过）

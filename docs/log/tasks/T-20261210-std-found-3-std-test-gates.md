@@ -268,7 +268,7 @@ rg -l "std_test|StdStepReport|StdTestCliOptions|parseStdTestCli|runStdTestPipeli
 
 ## 请验收线确认项
 
-以下 6 项均在现行 `docs/rules/std_production_bar.md`、`docs/plan/2026-12-08_std_foundation_remediation_plan.md` §3.4 与交接单中有明确依据，仅请验收线核对工程口径：
+以下 6 项均在现行 `docs/rules/std_production_bar.md`、`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md` §3.4 与交接单中有明确依据，仅请验收线核对工程口径：
 
 1. **`BlueprintAssert` 双端用例名归一化口径**（依据：实测 `library/std/cmp/mod.jni` 与 `compiler/src/backend/c99/emit_stmt.ts:2864`）：`test "..."` 块按原名精确比对；裸 `assert(...)` 将 `jrt` 的 `<file>:<line>` 与 C99 的 `assert#<n>@L<line>` 统一归一化为 `assert@L<line>` 后做 1:1 集合比对；仓外 `--holdout` 解析时按物理行号偏移重建 AST 以保真行号。
 2. **`jrt` 死循环超时时 `C6` 防卡死失败关闭口径**（依据：交接单兼容性要求与 `std_test_test.ts` `2h`）：当 `jrt` 同源套件已出现 `timeouts > 0` 时，C6 跳过对应原生死循环执行，显式记 `c6.passed = false, skipped_reason = "jrt_timeout"`（维持失败关闭、不伪造通过，避免 `2h` 白等 30s 超时）。

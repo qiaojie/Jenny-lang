@@ -4,7 +4,7 @@
 - **分支和起点：** `origin/develop`（批次 `B-20261209-std-found-4`，纯 `tools/orchestrator/` + `tools/tests/` 改动，与并行批 `B-20261209-ref-wave0` 零文件冲突）
 - **工作位置：** 编排器独立 worktree（`orch/T-20261209-std-found-4-frozen-jni-orch`）
 - **必读：**
-  - [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §1.2（裁定二：人工交互冻结 `.jni` + `frozen_jni` 仅盲写 `.jn`）、§3.5（`Std-Found-4` 详细规格）
+  - [`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.2（裁定二：人工交互冻结 `.jni` + `frozen_jni` 仅盲写 `.jn`）、§3.5（`Std-Found-4` 详细规格）
   - [`docs/tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md`](../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)（`Orch-Std-4` 试水复盘：自动 `DESIGNING` 弊端与 `.jn` 尾随 LF 卫生问题）
   - 编排器源码触点：[`tools/orchestrator/types.ts`](../../tools/orchestrator/types.ts)、[`tools/orchestrator/store.ts`](../../tools/orchestrator/store.ts)、[`tools/orchestrator/state_machine.ts`](../../tools/orchestrator/state_machine.ts)、[`tools/orchestrator/daemon.ts`](../../tools/orchestrator/daemon.ts)、[`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts)、[`tools/orchestrator/compiler_loop.ts`](../../tools/orchestrator/compiler_loop.ts)、[`tools/orchestrator/gates.ts`](../../tools/orchestrator/gates.ts)、[`tools/orchestrator/prompts.ts`](../../tools/orchestrator/prompts.ts)
   - 既有编排器单测：[`tools/tests/orch_std_1_schema_test.ts`](../../tools/tests/orch_std_1_schema_test.ts)、[`tools/tests/orch_std_2b_loop_test.ts`](../../tools/tests/orch_std_2b_loop_test.ts)、[`tools/tests/orchestrator_std_factory_test.ts`](../../tools/tests/orchestrator_std_factory_test.ts)
@@ -16,7 +16,7 @@
 
 ## 要做什么
 
-严格按 [`2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.5，在代码层封死 `std_factory` 生产批次自动生成或篡改已冻结 `.jni` 的路径，把编排器收敛为“冻结蓝图 → `.jn` 盲写与严苛核验机”：
+严格按 [`2026-12-08_std_foundation_remediation_plan.md`](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.5，在代码层封死 `std_factory` 生产批次自动生成或篡改已冻结 `.jni` 的路径，把编排器收敛为“冻结蓝图 → `.jn` 盲写与严苛核验机”：
 
 1. **新增 `blueprint_mode: "frozen" | "design"` 配置与静态校验（`types.ts` + `store.ts`）**：
    - 在 `BatchDefaults` 与 `TaskSpec` 扩展可选字段 `blueprint_mode?: "frozen" | "design"`（任务级可覆写批次默认；未写时兼容既有默认 `"design"`，确保既有历史批次 `B-20261208-orch-std-4-pilot` 与旧测试 100% 兼容）；

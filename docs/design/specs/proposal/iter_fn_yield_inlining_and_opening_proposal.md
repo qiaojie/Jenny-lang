@@ -2,7 +2,7 @@
 
 > **状态**：📋 **待裁定与细化（2026-12-11 从已归档原案 [`P-23` (`P-23a`)](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) §8.0 第 3～5 步拆出，面向 `v0.3` `M0.3.1` 与 [`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md) `P39-2` 协同落地）**
 > **前序已落地部分（已归档）**：[`P-23` (`P-23a`)](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) 第 1～2 步——内建 `iter fn`（`iterate`/`enumerate`）登记、`for` 三路径边界、消费式遍历 `for own x in own c`、`E0109` 门禁及 `R01`/`R08`/`R09`/`R14`/`R17` 现行条款均已验收合入。
-> **关联提案与计划**：[`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md)（`P39-2` `into_iterate(own self)` 消费迭代）、[`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)、[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §6
+> **关联提案与计划**：[`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md)（`P39-2` `into_iterate(own self)` 消费迭代）、[`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](../../../plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md)、[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §6
 > **触及规范卷**：[`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R08`](../reference/08_ownership_and_borrowing.md) §4.4–§4.5、[`R09`](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)
 
 ---

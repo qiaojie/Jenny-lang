@@ -5,7 +5,7 @@
 - **历史状态**：`v1`（2026-10-30 起草；2026-11-02 阶段 2 评审指出码号冲突、解糖非法、`error.format()` 关系未定与 32 位位域写死 64 位，待修订）
 - **级别**：A 级语言变更（新增反引号原始/多行字面量 `` `...` `` 与插值字面量 `f"..."` / `` f`...` `` 词法语法、新增内建可变构建器 `StringBuf`、内建错误 `FmtError` 与特征 `FmtWrite` / `Display` / `Debug` 及 `Debug` 自动合成规则；不新增引用构造器或存储域，不适用构造器四微矩阵，视图与独占借用安全性推演见 §3.2–§3.3）
 - **优先级**：**P1（`v0.3` `M0.3.1` 核心语言体验底座，`std.str` / `std.fmt` / `std.path` / `std.io` 正式版前置）**
-- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（分 `P06-1`～`P06-3` 三切片推进，详见 §6；与 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.4 / §6.1 完全对齐）
+- **建议实施阶段**：**`v0.3` 入口 `M0.3.1`**（分 `P06-1`～`P06-3` 三切片推进，详见 §6；与 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.4 / §6.1 完全对齐）
 - **关联规范与设计文档**：
   - 正式参考：[`R01` §2](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §3](../reference/02_type_system.md)、[`R03` §1.2、§1.5、§2.1](../reference/03_traits_and_generics.md)、[`R04` §1.1、§2.3](../reference/04_errors_and_effects.md)、[`R05` §7.3](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08` §2–§3](../reference/08_ownership_and_borrowing.md)、[`R09` §2–§3](../reference/09_views_and_origin.md)、[`R14` §1.6、附录 A](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)、[`R17`](../reference/17_builtins_registry.md)
   - 协同提案与运行期专卷：[`RT-Vol.1`（分配器与字符串运行期）](../runtime/01_allocator_and_string_rt.md)、[`P-36`（标准库四层架构）](../../archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`P-38`（显式 `mut []T` 与独占视图双轨模型）](../../archive/v0.2-landed-proposals/explicit_mut_slice_proposal.md)、[`P-39`（`InlineBuf<T, N>`）](./container_extensibility_and_inline_buf_proposal.md)
@@ -500,7 +500,7 @@ impl Display for HexBytes {
 2. **切片 `P06-2`（内建 `StringBuf`、`FmtWrite`/`Display`/`pub`-only `Debug` 与 `f"..."` / `` f`...` `` 双后端闭环）**：
    - 同批落地 `library/builtin/*.jni`、`R01`–`R05`/`R17`/`RT-Vol.1`、插值词法栈与定型脱糖、`pub`-only `Debug` 自动合成、`jrt` + `C99`（64/32 位）双后端代码生成与 `E50` 黄金差分；
 3. **切片 `P06-3`（`std.fmt` 正式版蓝图人工冻结与实现 + `InlineTextBuf<N>` 联动）**：
-   - 按 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) 人工精雕冻结 `library/std/fmt/mod.jni`（含 `fmt.write` 编译期流式下沉与 `P-39` 合入后的 `InlineTextBuf<N>`），经 `frozen_jni` 双后端 + `max_allocs = 0` 门禁交付 `std.fmt`。
+   - 按 [`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) 人工精雕冻结 `library/std/fmt/mod.jni`（含 `fmt.write` 编译期流式下沉与 `P-39` 合入后的 `InlineTextBuf<N>`），经 `frozen_jni` 双后端 + `max_allocs = 0` 门禁交付 `std.fmt`。
 
 ---
 

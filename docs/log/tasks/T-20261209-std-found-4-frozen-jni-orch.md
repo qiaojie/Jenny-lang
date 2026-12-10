@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)、[标准库前置地基清障与正式版建设执行计划](../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.2 / §3.5、[Orch-Std-4 试水复盘报告](../../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)
+- **来源：** [交接单](../../handoff/T-20261209-std-found-4-frozen-jni-orch.md)、[标准库前置地基清障与正式版建设执行计划](../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.2 / §3.5、[Orch-Std-4 试水复盘报告](../../tests/2026-12-08_std_pilot_problem_and_production_gap_analysis.md)
 - **分支和起点：** `orch/T-20261209-std-found-4-frozen-jni-orch`，基准 `HEAD` = `d49f9235`（对照基准 `develop`）
 
 ---

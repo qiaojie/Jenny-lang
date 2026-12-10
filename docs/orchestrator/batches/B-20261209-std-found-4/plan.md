@@ -41,7 +41,7 @@
 
 ### 附 1：批前审阅说明（给负责人）
 
-- **背景与目标**：在 `Orch-Std-4` 试水复盘后，您已拍板裁定二（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.2 & §3.5）：**官方 `library/std/` 的 `.jni` 蓝图全部由人工交互精雕冻结，编排器 `std_factory` 改造为 `frozen_jni` 模式仅负责在严格只读蓝图下盲写 `.jn` 实现与跑门禁**。本批次（**批 A′**）仅修改 `tools/orchestrator/` 与 `tools/tests/`，与编译器批 **批 A（`B-20261209-ref-wave0`）零文件冲突，可完全并行推进**。
+- **背景与目标**：在 `Orch-Std-4` 试水复盘后，您已拍板裁定二（[`2026-12-08_std_foundation_remediation_plan.md`](../../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.2 & §3.5）：**官方 `library/std/` 的 `.jni` 蓝图全部由人工交互精雕冻结，编排器 `std_factory` 改造为 `frozen_jni` 模式仅负责在严格只读蓝图下盲写 `.jn` 实现与跑门禁**。本批次（**批 A′**）仅修改 `tools/orchestrator/` 与 `tools/tests/`，与编译器批 **批 A（`B-20261209-ref-wave0`）零文件冲突，可完全并行推进**。
 - **本单核心交付**：
   1. **新增 `blueprint_mode: "frozen" | "design"` 配置**：`frozen` 模式下无需填 `design_cli`，`validateBatchDir` 与 `PREPARE` 强制静态校验目标 `.jni` 已存在且通过 `FC-1`（非空 `jenny_decl` + `jenny_test`），直接跳入 `IMPLEMENTING`（彻底跳过 `DESIGNING` 与 `BLUEPRINT_REVIEW`）；同时向后兼容既有 `"design"` 模式不破坏历史批次与旧测试；
   2. **强化只读蓝图铁锁与 `SPEC_RULING` 挂起**：`frozen` 模式下 `FC-3`/`FC-5` 强制 `<target_module>.jni`、`library/std/Tapestry.toml`、`library/std/mod.jni` 及所有其他 `.jni` 零字节改动；`ACCEPTING` 禁止 `rework_target: "DESIGNING"`，若发现已冻结 `.jni` 契约确有缺陷，必须挂起 `NEED_HUMAN(SPEC_RULING)` 交人工修订；

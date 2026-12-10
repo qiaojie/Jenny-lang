@@ -24,7 +24,7 @@
 - `docs/plan/next_full_implementation_plan.md`：升格 `v3`（更新 2026-12-11 真值源实测基线、§4 切换为 `v0.3` 双主线、§5.2 承接原 `vnext_domain_maturation_plan.md` 全部 4 项远期事项）
 - `docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`：升格 `v4`（按第一批组 A～D / 第二批 `M0.3.1` 后两批重排，对齐 `P-40`/`P-42`/`P-06 v2`、泛型 `std.math`、`dedup_in_place` 与 `R-Std-1`～`7`）
 - `docs/plan/2026-12-06_p02_p39_m0_3_1_landing_plan.md`：刷新阶段 I 前置 100% 清零，直抵 `FFI-1` 起跑线
-- `docs/plan/2026-12-08_std_foundation_remediation_plan.md`：第一阶段 `Std-Found-1`～`5` 6/6 收官，切入第二阶段组 A `.jni` 人工共创冻结
+- `docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`：第一阶段 `Std-Found-1`～`5` 6/6 收官，切入第二阶段组 A `.jni` 人工共创冻结
 - `docs/plan/2026-11-28_ai_model_training_master_plan.md`：升级 `v3.1`，阶段 1A 对齐人工冻结 `.jni` + `frozen_jni` 盲写 `.jn`
 - `docs/plan/todo.md` + `MEMORY.md` §1：同步波次 2、`v0.2.0` 与现行双轨焦点
 

@@ -5,7 +5,7 @@
 - **工作位置：** 编排器独立 worktree（`orch/T-20261210-std-found-2b-p42-hw-intrinsics`）
 - **必读：**
   - **已拍板提案**：[`docs/design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md`](../design/archive/v0.2-landed-proposals/scalar_hardware_arithmetic_intrinsics_proposal.md)（`P-42 v1.1` ✅ 2026-12-10 用户按推荐全选 A：`P42-Q1 = A` 返回 `(low, high)`、`P42-Q2 = A` 全宽乘/进借位仅无符号、`P42-Q3 = A` `reverse_bits` 覆盖含 `i8`/`u8` 全部 10 整数）
-  - [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../plan/2026-12-08_std_foundation_remediation_plan.md) §3.3（`Std-Found-2b` 规格）
+  - [`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §3.3（`Std-Found-2b` 规格）
   - 单一真值源与现行规范：[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`docs/design/specs/reference/02_type_system.md`](../design/specs/reference/02_type_system.md) §1.3、[`docs/design/specs/reference/17_builtins_registry.md`](../design/specs/reference/17_builtins_registry.md)
   - 关键触点：[`compiler/src/sema/builtin_target_alias.ts`](../../compiler/src/sema/builtin_target_alias.ts)、[`compiler/src/sema/builtin_index.ts`](../../compiler/src/sema/builtin_index.ts)、[`compiler/src/backend/c99/emit_builtin.ts`](../../compiler/src/backend/c99/emit_builtin.ts)（L1439–L1541）、[`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)、[`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)
   - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)、[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)

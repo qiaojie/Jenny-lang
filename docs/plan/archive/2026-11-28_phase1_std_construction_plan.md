@@ -1,6 +1,6 @@
 # 第一阶段标准库（`library/std`）打造与 AI 语料/摩擦积累计划
 
-> **状态**：📦 **已归档 / 被取代（2026-12-11：Phase 1.0/1.1 前置清障与 `Orch-Std-4` Pilot 均已验收完成；原 Wave 1A 自动 `DESIGNING` 冲量方案已被 [`2026-12-08_std_foundation_remediation_plan.md`](../2026-12-08_std_foundation_remediation_plan.md) 正式接管取代，正式版质量红线已升格为 [`std_production_bar.md`](../../rules/std_production_bar.md)）** *(原修订态：`v4`，2026-12-01)*
+> **状态**：📦 **已归档 / 被取代（2026-12-11：Phase 1.0/1.1 前置清障与 `Orch-Std-4` Pilot 均已验收完成；原 Wave 1A 自动 `DESIGNING` 冲量方案已被 [`2026-12-08_std_foundation_remediation_plan.md`](./2026-12-08_std_foundation_remediation_plan.md) 正式接管取代，正式版质量红线已升格为 [`std_production_bar.md`](../../rules/std_production_bar.md)）** *(原修订态：`v4`，2026-12-01)*
 > **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 定稿 `v3`；2026-12-01 修订 `v4`
 > **历史任务单**：[`T-20261128-ai-std-orch-plans`](../../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../../handoff/T-20261129-orch-std-plan-v3.md)
 > **上位总纲与架构依据**：[`2026-11-28_ai_model_training_master_plan.md`](../2026-11-28_ai_model_training_master_plan.md) §3.1、[`P-36`（四层架构与 Rust/C++ 映射总则）](../../design/archive/v0.2-landed-proposals/stdlib_architecture_and_rust_parity_proposal.md)、[`2026-12-01_std_modules_and_interfaces_plan.md`](../2026-12-01_std_modules_and_interfaces_plan.md)

@@ -3,7 +3,7 @@
 //
 // 依据：
 //   - docs/rules/std_production_bar.md（R-Std-3）
-//   - docs/plan/2026-12-08_std_foundation_remediation_plan.md §3.4（Std-Found-3）
+//   - docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md §3.4（Std-Found-3）
 //   - 设计卡 FC-3 / FC-4 / 核对补充 1（缺数据失败关闭）/ 核对补充 5（CLI 放宽审计）
 // ============================================================================
 

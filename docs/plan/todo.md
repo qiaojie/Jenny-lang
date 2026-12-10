@@ -2,17 +2,23 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[编译器台账](../ledger/compiler.md)，规范缺口看[规范缺口台账](../ledger/spec_gap_ledger.md)，路线看[全局计划](./next_full_implementation_plan.md)。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾；整组完成后压成一行移入文末“已完成里程碑索引”。
-> **最后更新：** 2026-12-11（🎉 **`v0.2.0` 已正式发布（`66097ee3`），`v0.3` 前置双排雷波次 `Ref-0`～`Ref-4b`（8/8）与 `Std-Found-1`～`5`（6/6）全线独立验收合入本地 `develop`（`7344033d`）！** 已归档 9 份完成/被取代计划及 `next_full_implementation_plan` `v2`。当前双轨并行焦点：**编译器轨 `M0.3.1`**（`P-02 v3.2` + `P-39 v1.2` + `P-06 v2` / `P-43` 评审）与 **标准库轨第二阶段**（人工共创冻结组 A `std.mem`/`std.cmp`/泛型 `std.math` `.jni` → `frozen_jni` 生产）。）
+> **最后更新：** 2026-12-11（🎉 **`v0.2.0` 已发布（`66097ee3`），`v0.3` 前置排雷 `Ref-0`～`Ref-4b`（8/8）与 `Std-Found-1`～`5`（6/6）全线验收合入！** 已拍板 **[`v0.3` 协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)**，将元编程三件套 `P-30`/`P-16 v2`/`P-29b` 前移至 `v0.3` 并归档旧清障计划。当前第 1 周三线并行：① 编译器轨起跑 **`FFI-1`** → `P39-1` + 错峰推进 `P-30` `S3-Spin-1`～`3`；② 标准库轨 **批次 S0 样板间**（人工冻结 `std.mem` + `std.slice` `.jni` → `frozen_jni` + 本机真 32 位验真）；③ 提案轨 `P-30` 校准 + `P-06 v2`/`P-23b`/`P-16 v2`/`P-29b` 定稿评审。）
 
 ---
 
 ## 1. 当前主线马上要做（`v0.3` 编译器轨 `M0.3.1`）
 
-- [ ] **`v0.3` 入口 `M0.3.1`：`P-02 v3.2`（C FFI 与域边界）+ `P-39 v1.2`（容器扩展与 `InlineBuf`）**（✅ 前置 100% 清零，详见[六切片排期计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：按 `FFI-1`（同步关 [`D385`](../ledger/compiler.md#d385)）→ `P39-1` → `FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` 升格、销项 `BG7`）与 `P39-2`（协同 [`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) `iter fn`/`yield`）落地；`FFI-1` 收口后再按 `REF-Q3 = B` 评估 `Ref-5`（`jrt`/`gen` 拆分）。
-- [ ] **`M0.3.1` / `M0.3.3` 关联提案推进与评审拍板**（详见[活跃提案总索引](../design/specs/proposal/README.md)，共 16 份活跃 / 30 份已归档）：
-  - **可随时单切片插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）；
-  - **待小裁定 / 独立评审后进 `M0.3.1`**：[`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（独立评审 + 拍板 `P06-Q1`～`Q5`）、[`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（补推演 + 拍板 `P23b-Q1`～`Q4`，协同 `P39-2`）；
-  - **`M0.3.1` 间隙评审、排入 `M0.3.3`**：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md)（RC 原地复用 / `gc` 头瘦身 / `.o` 缓存）与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一（`restrict`）。
+- [ ] **`v0.3` 编译器轨 Wave 1 起跑：`FFI-1` → `P39-1` + 错峰推进 `P-30` 切片 1～3**（总调度见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)，FFI/容器详规见[六切片子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
+  - **首个起跑**：`FFI-1`（`RawPtr`/`RawMutPtr`、`Phantom<T>`、`@unsafe_api`、关 [`D385`](../ledger/compiler.md#d385)）→ `P39-1`（`InlineBuf<T, const N>` + 顺收 `D394`/`D395`）；`FFI-1` 收口后再按 `REF-Q3 = B` 评估 `Ref-5`；
+  - **错峰推进元编程先行切片**：[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 轻量 C99/净版（`R19`）基线校准 → `S3-Spin-1`（平台 `@spin if`）→ `S3-Spin-2`（泛型 `T is <10谓词>` + `pred_mask`）→ `S3-Spin-3`（`const fn`/`const {}`，解锁标准库批次 S1）；
+  - **随时插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）。
+- [ ] **Wave 0/1 提案定稿评审收口（纯文档零冲突，全进 Wave 2B）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
+  - [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（独立评审 + `P06-Q1`～`Q5`，对齐 `@meta("debug_skip")`）；
+  - [`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（补推演 + `P23b-Q1`～`Q4`，协同 `P39-2`）；
+  - [`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（按 `P-30 v2` 重写 `$f` / `@spin fn<T>` / `fields_of` / `@meta`，附 `std.json` 验真例并评审）；
+  - [`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)（扩写 `<...T: Bound>` / `Tuple` Trait 归纳并评审）；
+  - *(Wave 2 间隙评审、排 `M0.3.3`：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) 与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一。)*
+- [ ] **Wave 2B & Wave 3 后续主线**：`P-23b + P39-2` → `P-06 v2`；`P-30 S3-Spin-4`（`@spin fn/for/.spun` + `R19`）→ `P-16 v2` → `P-29b`；`FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` + `BG7` 同步 PAL）。
 - [ ] **红牌清零单验收遗留**（来源 `2026-12-07_pre_c99_red_majors_acceptance.md`）：① [`D394`](../ledger/compiler.md#d394) **✅ 2026-12-10 用户已拍板选 B（契约纯观察只读豁免）**，待随前置小清债单 / `P39-1` 同批落地 `R05 §2.2` + `jrt`/`gen`；② [`D395`](../ledger/compiler.md#d395) 具体常量 `impl` 经具名 / 括号常量实参误报 `E0339`，建议随 `P39-1`；③ `checkRefCtorInnerBoxable` 同行去重分支（`dedupSameLine`）补按诊断条数断言的回归锁。
 - [ ] **`Ref-3` 架构守卫转常驻**：将 `backend/c99/` 0 运行期值循环校验（现行在 [`2026-12-10_ref3_c99_audit/audit.ts`](../tests/2026-12-10_ref3_c99_audit/audit.ts)）并入常驻门禁 `E43`（[`lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts)）。
 
@@ -22,12 +28,11 @@
 
 > **底座现状**：`std` Phase 1.0/1.1、`Orch-Std-1`～`4`、`JrtProfiler` + `std_test.ts` 与第一阶段地基清障 **`Std-Found-1`～`5`（6/6）已全线验收合入** ✅（见文末 §5）。
 
-- [ ] **`library/std` 第二阶段：人工共创冻结第一批正式版 `.jni` → `frozen_jni` 盲写 `.jn` 生产**（详见[执行计划](./2026-12-08_std_foundation_remediation_plan.md) §4–§5 与[全接口规划清单 `v4`](./2026-12-01_std_modules_and_interfaces_plan.md)）：
-  - [ ] **组 A（核心样板间）**：人工共创冻结全英文 `.jni`（`std.mem` + `std.cmp` + 泛型 `std.math/{int,float,mod}`）→ 跑首张 `frozen_jni` 生产批次 + **本机 Windows Clang `--c99-bits32 on` 真 32 位验真** → 升格首批 `Production` 模块；
-  - [ ] **组 B**：`std.slice/{ops,search,sort,mod}`（含零分配 `dedup_in_place` 与 Introsort/PDQ 退化步数门禁）；
-  - [ ] **组 C**：`std.hash`（`P-40`）+ `std.rand`（`widening_mul` 无偏采样）+ 纯值 `std.time.Duration`（双端 `invariant`）；
-  - [ ] **组 D**：`std.codec.{hex,base64,varint}`（零分配 `*_into` + 拥有型包装）。
-  - *(注：第二批正式版 `std.str`/`fmt`/`path`/`collections` 与 Layer 3 宿主系统模块严守延后门禁，等 `M0.3.1` 对应底座落地后逐批解禁。)*
+- [ ] **`library/std v1`（17 模块）四批协同建设：人工冻结全英文 `.jni` → `frozen_jni` 仅盲写 `.jn`**（详见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) §5 与[接口总清单 `v5`](./2026-12-01_std_modules_and_interfaces_plan.md)）：
+  - [ ] **批次 S0（流程样板间 · 立即可启动）**：人工共创冻结 **`std.mem` + `std.slice/{ops,search,sort,mod}`** 全英文 `.jni` → 跑首张 `frozen_jni` 批次 + **本机 Windows Clang `--c99-bits32 on` 真 32 位验真** + `C5` `max_allocs = 0` → 升格首批 `Production`；
+  - [ ] **批次 S1（`S3-Spin-3` `const fn` 到位后一步冻结）**：`std.cmp` + 泛型 `std.math/{int,float,mod}` + `std.hash` + `std.rand` + `std.time`（纯值 `Duration` + 编译期 `invariant`）+ `std.codec.{hex,base64,varint}` → 导出首批 `Production` 洁净金集；
+  - [ ] **批次 S2（Wave 2B 底座到位后）**：**S2a** `std.collections`（7 容器 + `ArrayVec`/`SmallVec` + 万步差分 Fuzz）、**S2b** `std.fmt`/`std.str`/`std.path`、**S2c** **`std.json`**（极简反射驱动，作为 `P-16 v2` 端到端试金石）；
+  - [ ] **批次 S3（`FFI-4` + `BG7` 同步 PAL 到位后）**：拔除 Stage 1 假桩，交付 `std.io`/`fs`/`net`/`env`/`process`/`time`（`Instant`/`SystemTime`）。
 - [ ] **编译器内建语义查询、安全/性能审计与模块级增量缓存架构评审**：[`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)（`v1` 初稿待评审 `Q1`～`Q7`；确立 `jenny query`“一核四镜”、`.jnsum` 分片缓存并闭环 `AX-L-7`/`D130`/`D345`）。
 - [ ] **工具链配套增强与静动态收敛中长期专项**（吸收 [BAML 全景调研](../research/baml_language_survey.md)、[工具链深挖](../research/baml_agent_toolchain_and_compiler_engineering.md) 与[静动态协同调研](../research/static_dynamic_program_analysis_and_convergence_survey.md)）：
   1. `jenny describe` 语言自省命令；
@@ -64,7 +69,7 @@
   1. `S2.3-3` 复核（[报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 复用 `DEFERRED_HOSTS`；E27～E29“拒绝但码不符”纳入退出码；
   2. `S2.6-3` 复核（[报告](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)）：建议 `sigOf` 的 `paramModes` 改为必填，或降级层缺 `Inst.callParamModes` 时失败关闭；
   3. `D133` 复验（[报告](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)）：跨包用户 `@operator` 复合左操作数缺 `inst.opCall.recvTy` 兜底漏报 `E0204`（待领号登记）。
-- [ ] **远期路线（`v0.4`+）**：P-30 `v2`；已由[`全局计划 v3 §5.2`](./next_full_implementation_plan.md#52-承接原-vnext_domain_maturation_planmd-的剩余远期事项) 统一承接的原 `vNext` 域成熟化剩余 4 项（`C01` 并发候选卷、GC 默认回收策略实测选型、阶段 5 跨卷收口/选域最佳实践指南、结构体存切片与 `E0215` 重审，及 `D76`/`D78`/`D95`/`D126` ②/`D131`/`D132`/`D274`）。
+- [ ] **远期路线（`v0.4`+）**：已由[`全局计划 v3 §5.2`](./next_full_implementation_plan.md#52-承接原-vnext_domain_maturation_planmd-的剩余远期事项) 统一承接的原 `vNext` 域成熟化剩余 4 项（`C01` 并发候选卷、GC 默认回收策略实测选型、阶段 5 跨卷收口/选域最佳实践指南、结构体存切片与 `E0215` 重审，及 `D76`/`D78`/`D95`/`D126` ②/`D131`/`D132`/`D274`）；元编程三件套 `P-30`/`P-16`/`P-29b` 已前移至 `v0.3`。
 
 ---
 

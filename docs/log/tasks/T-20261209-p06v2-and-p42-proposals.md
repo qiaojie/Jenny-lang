@@ -2,7 +2,7 @@
 
 - **Agent：** agy-design
 - **状态：** ✅ 已完成
-- **来源：** 用户会话交代，承接 [`docs/plan/2026-12-08_std_foundation_remediation_plan.md`](../../plan/2026-12-08_std_foundation_remediation_plan.md) §1.3 / §1.4 / §3.3 / §6.1 已拍板的架构方向完成两份前置提案文本落盘
+- **来源：** 用户会话交代，承接 [`docs/plan/archive/2026-12-08_std_foundation_remediation_plan.md`](../../plan/archive/2026-12-08_std_foundation_remediation_plan.md) §1.3 / §1.4 / §3.3 / §6.1 已拍板的架构方向完成两份前置提案文本落盘
 - **分支和起点：** `develop`，`da467a3a`
 
 ## 做了什么
