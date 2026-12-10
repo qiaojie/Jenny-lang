@@ -19,7 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectModuleStaticSummary } from "../../compiler/src/check_file.ts";
 import { evaluateC5Budget, EMPTY_BUDGET_LIMITS } from "../std_test/budget.ts";
-import { checkBackendParity, normalizeCaseKey } from "../std_test/c99_gate.ts";
+import { checkBackendParity, normalizeCaseKey, runC6C99Gate } from "../std_test/c99_gate.ts";
 import { evaluateEnglishGate } from "../std_test/english_gate.ts";
 import { fitScalingGroup, parseScaleTestName, type ScalePointInput } from "../std_test/ols.ts";
 import { resolveCompilerCommit } from "../std_test/report.ts";
@@ -1427,6 +1427,107 @@ runCase("7e. 双端对拍 checkBackendParity：assert 归一化、同行多 asse
     [{ name: "beta", passed: true }],
   );
   assert.ok(nameDiff.length >= 1, "用例名不一致必须报分叉");
+
+  // 返工 R4（击杀 W8）：总数(3)与通过数(3)及去重键集合({assert@L10, assert@L12})均相等，但各键计数分布不同 -> 必须报分叉
+  const distDiff = checkBackendParity(
+    "bp",
+    [
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:10", passed: true },
+      { name: "m.jni:12", passed: true },
+    ],
+    [
+      { name: "assert#1@L10", passed: true },
+      { name: "assert#2@L12", passed: true },
+      { name: "assert#3@L12", passed: true },
+    ],
+  );
+  assert.ok(distDiff.length >= 1, "总数与去重键集相同但计数分布不同必须报分叉（多重集合锁）");
+});
+
+runCase("7f. C6 门禁接线锁：runC6C99Gate 接收伪造 jrtTestRecords 必报双端分叉（击杀 W2）", () => {
+  withTempDir("jenny-stdtest-7f-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+
+    // 1. 蓝图伪造：多一条用例 -> 必判失败且报双端分叉
+    const bpExtra = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "pass", detail: "" },
+        { source: "blueprint", name: "ghost extra case", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(bpExtra.report.passed, false, "蓝图多一条 jrt 用例必判 C6 失败");
+    assert.ok((bpExtra.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpExtra.failures.some((f) => f.includes("双端分叉")));
+
+    // 2. 蓝图伪造：改用例名 -> 必判失败且报双端分叉
+    const bpRenamed = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "renamed blueprint case", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(bpRenamed.report.passed, false, "蓝图改名必判 C6 失败");
+    assert.ok((bpRenamed.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpRenamed.failures.some((f) => f.includes("双端分叉")));
+
+    // 3. 蓝图伪造：改通过态为 fail -> 必判失败且报双端分叉
+    const bpFlip = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: null,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "fail", detail: "fake" },
+      ],
+    });
+    assert.equal(bpFlip.report.passed, false, "蓝图单端通过态分叉必判 C6 失败");
+    assert.ok((bpFlip.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(bpFlip.failures.some((f) => f.includes("双端分叉")));
+
+    // 4. 留出探针伪造：蓝图一致、留出探针改名 -> 必判失败且报双端分叉
+    const hoRenamed = runC6C99Gate({
+      enabled: true,
+      staticErrors: 0,
+      jrtBlueprintTimeouts: 0,
+      jrtHoldoutTimeouts: 0,
+      runEntryPath: fx.modAJni,
+      holdoutPath: fx.extHoldout,
+      bits32Mode: "off",
+      sanitizeMode: "off",
+      repoRoot,
+      jrtTestRecords: [
+        { source: "blueprint", name: "a blueprint sum_to", kind: "pass", detail: "" },
+        { source: "holdout", name: "holdout zero and boundary", kind: "pass", detail: "" },
+        { source: "holdout", name: "fake renamed holdout", kind: "pass", detail: "" },
+      ],
+    });
+    assert.equal(hoRenamed.report.passed, false, "留出探针改名必判 C6 失败");
+    assert.ok((hoRenamed.report.bits64?.parity_mismatches.length ?? 0) > 0);
+    assert.ok(hoRenamed.failures.some((f) => f.includes("双端分叉")));
+  });
 });
 
 console.log("\n[8] C5 可声明硬预算守卫（R-Std-3）");
@@ -1743,6 +1844,144 @@ test "secret_scale_group@N=16" { assert(m.work(16) == 17) }
     assert.equal(r.code, 1, "coding 阶段违反 max_allocs=0 必须返回退出码 1");
     assert.ok(r.stdout.includes("coding alloc case"), `coding 应输出脱敏蓝图超标用例名：\n${r.stdout}`);
     assert.ok(!r.stdout.includes("secret_scale_group"), `coding 终端绝不可泄露规模探针名：\n${r.stdout}`);
+  });
+});
+
+runCase("8f. 返工 R1（H03 / H05）：围栏后出现 std_test 标记或头部标记未闭合必须失败关闭", () => {
+  withTempDir("jenny-stdtest-8f-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]\nname = "r1pkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "m.jni": `# R1 H03 test
+
+\`\`\`jenny_decl
+module r1pkg.m
+pub fn bump(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "bump" { assert(bump(1) == 2) }
+\`\`\`
+
+<!-- std_test: max_allocs=0 -->
+`,
+      "m.jn": `module r1pkg.m
+pub fn bump(x: i64) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(x)
+  return v[0] + 1
+}
+`,
+    });
+    // H03：预算标记写在首个代码围栏之后 -> 退出码 1 且 parse_errors 写明“预算标记必须位于首个代码围栏之前”
+    const repH03 = join(dir, "h03.json");
+    const rH03 = runStdTestCli([join(dir, "m"), "--stage", "coding", "--report-out", repH03]);
+    assert.equal(rH03.code, 1, `H03 围栏后预算标记必须失败关闭，实得 ${rH03.code}:\n${rH03.out}`);
+    const jH03 = readReport(repH03);
+    assert.equal(jH03.gate_passed, false);
+    assert.equal(jH03.c5_budget.passed, false);
+    assert.ok(
+      jH03.c5_budget.parse_errors.some((e) => e.includes("预算标记必须位于首个代码围栏之前")),
+      `H03 诊断应写明“预算标记必须位于首个代码围栏之前”，实得：${JSON.stringify(jH03.c5_budget.parse_errors)}`,
+    );
+
+    // H05：头部出现 <!-- std_test 但缺少闭合 --> -> 退出码 1 且 parse_errors 非空
+    writeFileSync(
+      join(dir, "m.jni"),
+      `# R1 H05 test
+
+<!-- std_test: max_allocs=0
+
+\`\`\`jenny_decl
+module r1pkg.m
+pub fn bump(x: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "bump" { assert(bump(1) == 2) }
+\`\`\`
+`,
+    );
+    const repH05 = join(dir, "h05.json");
+    const rH05 = runStdTestCli([join(dir, "m"), "--stage", "preflight", "--no-revdeps", "--no-c99", "--report-out", repH05]);
+    assert.equal(rH05.code, 1, `H05 未闭合头部预算标记必须失败关闭，实得 ${rH05.code}:\n${rH05.out}`);
+    const jH05 = readReport(repH05);
+    assert.equal(jH05.gate_passed, false);
+    assert.equal(jH05.c5_budget.passed, false);
+    assert.ok(jH05.c5_budget.parse_errors.length >= 1, `H05 必须记录 parse_errors，实得：${JSON.stringify(jH05.c5_budget)}`);
+  });
+});
+
+runCase("8g. 返工 R3（H04 / 击杀 W7）：max_allocs=0 蓝图零分配但 @N= 规模点分配 -> preflight 拦截、coding 放行且不泄题", () => {
+  withTempDir("jenny-stdtest-8g-", (dir) => {
+    writeFiles(dir, {
+      "pkg/Tapestry.toml": `[package]\nname = "zpkg"\nversion = "0.1.0"\nedition = "2026"\n`,
+      "pkg/m.jni": `# Zero alloc scale check
+
+<!-- std_test: max_allocs=0 -->
+
+\`\`\`jenny_decl
+module zpkg.m
+pub fn f(n: i64) -> i64
+\`\`\`
+
+\`\`\`jenny_test
+test "small f" {
+  assert(f(3) == 3)
+}
+\`\`\`
+`,
+      "pkg/m.jn": `module zpkg.m
+pub fn f(n: i64) -> i64 {
+  if n > 10 {
+    var v: Vec<i64> = Vec.new()
+    v.push(n)
+    return v[0]
+  }
+  return n
+}
+`,
+      "scale.jni": `# Scale probe
+
+\`\`\`jenny_decl
+import zpkg.m
+\`\`\`
+
+\`\`\`jenny_test
+test "scale_zero_alloc_secret@N=16" { assert(m.f(16) == 16) }
+test "scale_zero_alloc_secret@N=64" { assert(m.f(64) == 64) }
+test "scale_zero_alloc_secret@N=256" { assert(m.f(256) == 256) }
+\`\`\`
+`,
+    });
+    const modPath = join(dir, "pkg", "m");
+    const scalePath = join(dir, "scale.jni");
+
+    // preflight 必须拦下规模点分配，且违规 scope=scale, metric=max_allocs
+    const repPre = join(dir, "pre.json");
+    const rPre = runStdTestCli([
+      modPath,
+      "--stage", "preflight",
+      "--no-revdeps",
+      "--no-c99",
+      "--scale-probe", scalePath,
+      "--report-out", repPre,
+    ]);
+    assert.equal(rPre.code, 1, `preflight 下 max_allocs=0 必须拦截规模点分配，实得 ${rPre.code}:\n${rPre.out}`);
+    const jPre = readReport(repPre);
+    assert.equal(jPre.gate_passed, false);
+    assert.equal(jPre.c5_budget.passed, false);
+    assert.ok(
+      jPre.c5_budget.violations.some((v) => v.scope === "scale" && v.metric === "max_allocs"),
+      `违规列表必须含 scope=scale & metric=max_allocs，实得：${JSON.stringify(jPre.c5_budget.violations)}`,
+    );
+
+    // 同一夹具在 coding 阶段必须退出码 0 且终端不泄露规模探针名
+    const rCod = runStdTestCli([modPath, "--stage", "coding", "--scale-probe", scalePath]);
+    assert.equal(rCod.code, 0, `coding 阶段不执行规模预算应返回 0，实得 ${rCod.code}:\n${rCod.out}`);
+    assert.ok(
+      !rCod.stdout.includes("scale_zero_alloc_secret"),
+      `coding 阶段终端绝不可出现规模探针名：\n${rCod.stdout}`,
+    );
   });
 });
 

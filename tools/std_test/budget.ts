@@ -41,15 +41,22 @@ export interface ParsedBlueprintHeaderMeta {
   readonly parseErrors: readonly string[];
 }
 
+function splitJniHeaderAndBody(source: string): {
+  readonly header: string;
+  readonly afterFence: string;
+} {
+  const lines = source.split(/\r?\n/);
+  const fenceIdx = lines.findIndex((line) => /^\s*`{3,}/.test(line));
+  if (fenceIdx < 0) return { header: source, afterFence: "" };
+  return {
+    header: lines.slice(0, fenceIdx).join("\n"),
+    afterFence: lines.slice(fenceIdx).join("\n"),
+  };
+}
+
 /** 提取 `.jni` 文件首个代码围栏（```）之前的 Markdown 头部文本，避免匹配代码块正文 */
 export function extractJniHeaderText(source: string): string {
-  const lines = source.split(/\r?\n/);
-  const head: string[] = [];
-  for (const line of lines) {
-    if (/^\s*`{3,}/.test(line)) break;
-    head.push(line);
-  }
-  return head.join("\n");
+  return splitJniHeaderAndBody(source).header;
 }
 
 function parseNonNegInt(raw: string, key: string): { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string } {
@@ -85,7 +92,7 @@ function parseFiniteFloat(
  * 未知键、重复键、缺 `=`、空值或非法数值一律失败关闭记录 parseErrors。
  */
 export function parseBlueprintHeaderMeta(jniSource: string): ParsedBlueprintHeaderMeta {
-  const header = extractJniHeaderText(jniSource);
+  const { header, afterFence } = splitJniHeaderAndBody(jniSource);
   const re = /<!--\s*std_test\s*:([\s\S]*?)-->/g;
   const parseErrors: string[] = [];
   const seenKeys = new Set<string>();
@@ -155,6 +162,27 @@ export function parseBlueprintHeaderMeta(jniSource: string): ParsedBlueprintHead
     if (!anyToken) {
       parseErrors.push("蓝图元数据注释 <!-- std_test: --> 内容为空");
     }
+  }
+
+  // 失败关闭防线（设计卡 FC-3 返工补强）：
+  // 1. 头部剥离已闭合合法标记后若仍残留 `<!-- std_test`（缺闭合 `-->` 或漏写冒号 `:`），必须报 parse_errors；
+  // 2. 首个代码围栏之后出现 `<!-- std_test` 标记必须报 parse_errors，禁止静默丢弃导致失败开放。
+  const remainingHeader = header.replace(/<!--\s*std_test\s*:[\s\S]*?-->/g, "");
+  const residualHeaderMatch = /<!--\s*std_test\b/.exec(remainingHeader);
+  if (residualHeaderMatch !== null) {
+    const tailAfterTag = remainingHeader.slice(residualHeaderMatch.index);
+    if (tailAfterTag.includes("-->")) {
+      parseErrors.push(
+        "蓝图头部存在格式错误的 <!-- std_test 预算标记（缺少冒号 \":\"；正确格式：<!-- std_test: key=value -->，且预算标记必须位于首个代码围栏之前）",
+      );
+    } else {
+      parseErrors.push(
+        "蓝图头部存在未闭合的 <!-- std_test 预算标记（缺少闭合 \"-->\"；预算标记必须位于首个代码围栏之前）",
+      );
+    }
+  }
+  if (/<!--\s*std_test\b/.test(afterFence)) {
+    parseErrors.push("蓝图元数据 <!-- std_test ... --> 预算标记必须位于首个代码围栏之前");
   }
 
   return {

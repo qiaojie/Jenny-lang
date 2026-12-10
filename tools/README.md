@@ -330,7 +330,7 @@ node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> \
 <!-- std_test: max_allocs=0, max_steps=5000, max_scale_alpha=0.35, max_step_ratio=2.0, tier=Frozen-Blueprint -->
 ```
 
-- **允许键白名单（失败关闭）**：`max_allocs`、`max_steps`、`max_scale_alpha`、`max_step_ratio`、`tier`（`Stub | Prototype | Frozen-Blueprint | Production`）。任何未知键、重复键、缺 `=`、空值或非法数值均直接判硬门禁失败（退出码 `1`）；
+- **允许键白名单与位置/闭合失败关闭**：`max_allocs`、`max_steps`、`max_scale_alpha`、`max_step_ratio`、`tier`（`Stub | Prototype | Frozen-Blueprint | Production`）。任何未知键、重复键、缺 `=`、空值、非法数值、**在首个代码围栏之后出现 `<!-- std_test` 标记**或**头部标记缺少闭合 `-->`（或缺少冒号 `:`）**，均记录 `parse_errors` 并直接判硬门禁失败（退出码 `1`，禁止静默丢弃失败开放）；
 - **缺数据绝不放行**：只要 `max_allocs` 或 `max_steps` 生效，任一蓝图用例缺失 `profile` 或 `targetInclusive === null` 均判“预算无法验证”失败；只要 `max_scale_alpha` 或 `max_step_ratio` 生效，在 `preflight`/`accepting` 下缺少 `@N=` 规模探针、规模点超时或有效通过点不足均失败关闭；
 - **CLI 放宽可审计**：`c5_budget` 同时记录蓝图原值、CLI 传入值、最终生效值、每键来源与 `cli_relaxed_keys`；CLI 放宽蓝图硬预算时终端摘要会输出醒目覆盖提示。
 
