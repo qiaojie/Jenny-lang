@@ -136,6 +136,25 @@ fn ok(pm: raw(mut) i32, pmo: raw(mut)? i32, a: raw i32, b: raw i32) -> bool {
 
   const revErr = checkRawCodes(`fn bad(p: raw i32) -> raw(mut) i32 { return p }\n`);
   assert.ok(revErr.includes("E0345_TYPE_MISMATCH"), `raw -> raw(mut) 应报 E0345，实得 ${JSON.stringify(revErr)}`);
+
+  // 内建 as_ptr / as_mut_ptr 精确返回 TypeRef("raw", T)，拒绝错元素类型或只读转可写
+  const ptrRetBad = checkPkg(
+    {
+      "Tapestry.toml": `[package]\nallow_effects = ["Unsafe"]\n`,
+      "main.jn": `fn bad(v: Vec<i32>) -> void { mask [Unsafe] { val _p: raw u8 = v.as_ptr() } }\n`,
+    },
+    "main.jn",
+  );
+  assert.ok(hasCode(ptrRetBad.codes, "E0345"), `Vec<i32>.as_ptr() 赋给 raw u8 应报 E0345，实得 ${JSON.stringify(ptrRetBad.codes)}`);
+
+  const mutPtrRetBad = checkPkg(
+    {
+      "Tapestry.toml": `[package]\nallow_effects = ["Unsafe"]\n`,
+      "main.jn": `fn bad(v: Vec<i32>) -> void { mask [Unsafe] { val _p: raw(mut) i32 = v.as_ptr() } }\n`,
+    },
+    "main.jn",
+  );
+  assert.ok(hasCode(mutPtrRetBad.codes, "E0345"), `Vec<i32>.as_ptr() 赋给 raw(mut) i32 应报 E0345，实得 ${JSON.stringify(mutPtrRetBad.codes)}`);
 });
 
 test("FFI-1 T2：raw 杂项语义边界（非 TrivialCopy read/write、drop、own、new raw、impl raw、dyn 擦除、模式匹配）", () => {
