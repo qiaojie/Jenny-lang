@@ -64,3 +64,26 @@
 - 补充 5（CLI 放宽预算要可审计）：c5_budget 对每个预算键同时记下蓝图头部声明的值、CLI 传入的值和最终生效的值，以及取值来源；CLI 比蓝图声明更宽时（例如 8b 的 `--max-allocs 10` 盖掉 `max_allocs=0`），终端摘要要打出覆盖提示。
 - 补充 6（临时措施要登记）：仓外 holdout 的 C99 分段装配和 assert 名归一化，在任务日志里按实施 SOP §4.1 标成临时措施，写明退役条件（compiler/src 解禁后由编译器提供包覆盖入口和统一的 assert 用例名）。本单不得改 docs/ledger/，所以在交接单完成汇总里列为“合入后待登记台账”。
 - 确认项答复：① assert 归一化口径同意，按补充 3 用多重集合比较；② jrt 已超时就跳过 C6 并判失败，同意；③ 32 位档的 sanitizer 单独探测，auto 档按探测结果开、on 档不支持就失败关闭，同意；④ 唯一键集定为 max_allocs / max_steps / max_scale_alpha / max_step_ratio / tier，未知键失败关闭、不设 max_scale_ratio 别名，同意（交接单里那几个键名本来就是“如”字举例，以“要做什么”一节和完成标准为准）；`max_step_ratio = steps(N_max) / max(1, steps(N_min))` 同意；⑤ coding 阶段只执行 max_allocs / max_steps、规模类预算只在 preflight/accepting 执行并对无探针失败关闭，同意；⑥ library/std/ 下未登记模块按正式版拦截、仓外模块在 auto 档不拦，同意（R-Std-7 本就要求 library/std/ 全部文件用英文），等级来源冲突按补充 2 处理。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：`4476e5c4`（`feat(tools): Std-Found-3 std_test 正式版硬门禁升档`；第 0 步设计卡 `4cb69746`）
+- **改动范围与红线守界**：仅修改/新增 `tools/std_test.ts`、`tools/std_test/{types,cli,budget,english_gate,c99_gate,runner,report}.ts`、`tools/tests/std_test_test.ts`、`tools/README.md` 及本单日志与交接单；`compiler/src/`、`compiler/runtime/`、`runtime/c99/`、`library/`、`.agents/`、`docs/ledger/` 均为 **0 改动**。
+- **完成内容（含第 0 步核对补充 1～6 全部落实）**：
+  1. **`C6` 原生 C99 双字长与零泄漏硬门禁**（`tools/std_test/c99_gate.ts`）：`preflight`/`accepting` 默认必跑 C99 64 位（`--strict-handles` + `--rt-audit=alloc` 零存活 + Linux ASan/UBSan），支持 `--c99`/`--no-c99`、`--c99-bits32=auto|on|off`（缺失时 `auto` 显式记 `skipped_no_toolchain` 并单行醒目提示、`on` 失败关闭）、`--c99-sanitize=auto|on|off`（64/32 位独立探测）、多重集合 `assert@L<line>` 双端对拍与仓外 `--holdout` 原生运行；`jrt` 超时短路跳过原生死循环并显式失败关闭。
+  2. **`C5` 可声明硬预算守卫**（`tools/std_test/budget.ts`）：唯一蓝图头部 `<!-- std_test: ... -->` 解析器（白名单 `max_allocs`/`max_steps`/`max_scale_alpha`/`max_step_ratio`/`tier`，未知键失败关闭）+ CLI 覆盖与放宽审计提示；缺 `profile` 或 `targetInclusive === null` 失败关闭（绝不按 0 放行）；未声明硬预算时严格保持既有纯记录零拦截向后兼容；`coding` 阶段输出脱敏蓝图级自愈诊断且不泄规模探针。
+  3. **`R-Std-7` 全英文零 CJK 静态门禁**（`tools/std_test/english_gate.ts`）：精确正则 `[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]`，支持 `--english-only <auto|on|off>`（兼 `--check-english`）；`library/std/` 以 `CHECKLIST.md` 为单一权威等级、头部 `tier=` 只能一致或更严（防放宽拦截并双源记账），存量 `Stub`/`Prototype` 放行提示，未登记 `library/std/` 模块默认按正式版拦截。
+  4. **Schema 与文档同步**：向后兼容扩展 `StdStepReport`（新增 `c5_budget`、`c6`、`english_gate`）并同步 `tools/README.md` 第 6 节（注明 `R-Std-6` 升 `Production` 须在具备 32 位工具链的宿主上跑 `--c99-bits32 on`）。
+- **提交态实测验证**：
+  - `tsc -p tools/tsconfig.json --noEmit`：**0 错误**；
+  - `tools/tests/std_test_test.ts`：**39 / 39 通过**（G2 先红 `26 / 35` → 实现后 `39 / 39`）；
+  - 全部 `tools/tests/*_test.ts`：**19 / 19 套件通过**（含 `orchestrator_std_factory_test.ts` 14/14、`orch_std_frozen_jni_test.ts` 24/24；`orch_verify_and_cache_test.ts` 清除宿主编排环境变量后 38/38）；
+  - 真实 CLI 端到端实测：合法纯英文零分配模块退出码 `0`（JSON 含 `c6`/`c5_budget`/`english_gate`、`audit_live_allocs = 0`）；违反 `max_allocs=0` / 混入中文注释 / 制造 C99 断言失败退出码均为 `1`；
+  - 撤回变异自证（`/tmp` 导出副本，**5 / 5 击杀**）：`M1`（C6 失败传导）、`M2`（C5 `max_allocs` 硬拦截）、`M3`（R-Std-7 CJK 拦截）、`M4`（`bits32=on` 缺链失败关闭）、`M5`（`targetInclusive=null` 恢复 `?? 0` 放行）全部令 `std_test_test.ts` 变红；
+  - `node tools/orchestrator.ts verify`（提交 `4476e5c4`）：`preflight` 通过、`regress` **`50 / 50`**、`regress --catalog` 一致、`impact_scan` 0 预测外变化；
+  - `node compiler/tools/docs_audit.ts`：**0 失效链接（272 文件）**。
+- **合入后待登记台账（核对补充 6）**：本单严守不改 `docs/ledger/` 红线，以下 2 项工具侧临时适配待本单合入 `develop` 且 `compiler/src/` 解禁后补登台账并按退役条件收敛至编译器：① 仓外 `--holdout` 探针 C99 分段检查装配（`tools/std_test/c99_gate.ts:183-268`，待 `prepareCheckedCoreProgram` 提供官方包覆盖入口后退役）；② `BlueprintAssert` 双端用例名行号归一化（`tools/std_test/c99_gate.ts:57-70`，待编译器统一 `jrt`/`C99` 裸 `assert` 命名后退役）。
+- **详细任务日志**：[`docs/log/tasks/T-20261210-std-found-3-std-test-gates.md`](../log/tasks/T-20261210-std-found-3-std-test-gates.md)。
