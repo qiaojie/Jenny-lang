@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-ref-2-ownership-dag-and-cfg | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md) |
+| T-20261210-ref-2-ownership-dag-and-cfg | Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261210-ref-2-ownership-dag-and-cfg | [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261210-ref-2-ownership-dag-and-cfg | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单自身口径冲突：一边写“不修改 ir.ts 语义结构，仅在 build.ts 内部消 | 低 | 待处理 | [issues/T-20261210-ref-2-ownership-dag-and-cfg.md](issues/T-20261210-ref-2-ownership-dag-and-cfg.md) | — |
+| P01 | T-20261210-ref-2-ownership-dag-and-cfg | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单自身口径冲突：一边写“不修改 ir.ts 语义结构，仅在 build.ts 内部消 | 低 | 已处理 | [issues/T-20261210-ref-2-ownership-dag-and-cfg.md](issues/T-20261210-ref-2-ownership-dag-and-cfg.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -75,6 +75,12 @@
 - **做了什么**：已把 5,761 行的所有权检查器拆成 7 层零循环依赖的子模块，并彻底清掉了借用构造器里的 7 个模块全局变量，整个重构严格做到零行为变化。拆完后把原本混在一个大类里的 33 个成员字段消掉了 5 个、用类型系统锁死了 8 个函数级字段单处可写、并把预约栈收回单一模块封装，为后续 FFI 和容器新特性留出了清晰插槽。全套 50 项回归、5 遍语料交叉校验、全仓诊断零差异比对、3,000 次新种子模糊测试以及 4 刀撤回变异验证均已通过，且完全没有碰触并行批次的禁区文件，现提交给独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m7s · 测试耗时 5m11s · Token 259.5k（in 186.2k / out 73.3k / think 19.0k / cache 17.03M） · 2 轮
 - **相关产出**：提交 `b66815b2` · [docs/log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md](../../../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md) · [docs/handoff/T-20261210-ref-2-ownership-dag-and-cfg.md](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md)
+
+#### 步骤 4：主控预检（复用上一轮回归结果）（2026-12-10 13:57:39 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 23cb7b69 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261210-ref-2-ownership-dag-and-cfg。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
+- **相关产出**：提交 `57aba69e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,8 +88,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261210-ref-2-ownership-dag-and-cfg · Ref-2：verify/ownership_checker.ts 按读写矩阵拆无环 DAG 并消除 borrow_cfg/build.ts 7 个全局变量
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 34m45s（Agent 29m34s + 测试 5m11s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 35m1s（Agent 29m34s + 测试 5m27s）
 - **累计 Token 与费用**：agy 602.2k · claude 2.49M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-ref-2-ownership-dag-and-cfg.md) · [交接单](../../../handoff/T-20261210-ref-2-ownership-dag-and-cfg.md) · [详细流水](runs/T-20261210-ref-2-ownership-dag-and-cfg.md)
 - **需你留意的任务事项（共 4 项）**：
