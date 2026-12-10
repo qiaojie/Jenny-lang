@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261210-std-found-2a-generics-invariant | Std-Found-2a：泛型、结构体不变式与类型集清障 8 项根治（关 D414～D418、D421、D440～D442 并退役 T21） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261210-std-found-2a-generics-invariant | [交接单](../../../handoff/T-20261210-std-found-2a-generics-invariant.md) · [流水](runs/T-20261210-std-found-2a-generics-invariant.md) |
-| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
+| T-20261210-std-found-2b-p42-hw-intrinsics | Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语） | T-20261210-std-found-2a-generics-invariant | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261210-std-found-2b-p42-hw-intrinsics | [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -165,6 +165,12 @@
 - **做了什么**：上一轮退回是因为施工图漏看了 C 后端里一组已有的同类辅助函数，照原方案做会让 C 编译报同名重定义，还会多出两套溢出判定。这一轮实施方已改好：旧的同名函数和重复的溢出判定函数一并删掉，原来调用它们的 4 处改为调用新函数，所有硬件算术辅助函数只保留在一个文件里。新小节也已改成不与现有编号冲突的名字，生成代码的检查范围扩大到公共前导部分。我逐项对过行号和调用点，没有遗漏，可以进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 27s · 测试耗时 0s · Token 840.9k（in 10 / out 2.6k / think 826 / cache 792.8k） · $0.58 · 6 轮
 - **相关产出**：[docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
+
+#### 步骤 5：编码与自检（2026-12-10 18:16:41 +09:00）
+
+- **做了什么**：本轮已按核对通过的设计卡完整落地 P-42 v1.1：C99 后端的位运算与受检算术已全部切换为真硬件内建并统一收口到单一运行时定义源，同时在标量真值源、检查器、参考执行器与 C99 后端四端补齐了浮点融合乘加、银行家舍入、多字进借位与宽乘、位反转及溢出算术共 4 组 76 处原语，并顺手根治了窄有符号负数右移的历史提升缺陷。提交态主控自检 50 项全量回归、Clang 与 GCC 双工具链的硬件/便携回退双路径测试、新种子 3000 样本 fuzz 以及 5 刀撤回变异全部一次通过，零健全性缺陷且零预测外语料影响，现已整洁提交并转交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 28m57s · 测试耗时 5m16s · Token 619.6k（in 476.4k / out 143.2k / think 35.3k / cache 24.35M） · 3 轮
+- **相关产出**：提交 `26a2e0db` · [docs/log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [docs/handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -193,9 +199,14 @@
 
 #### T-20261210-std-found-2b-p42-hw-intrinsics · Std-Found-2b：落地已拍板 P-42 v1.1（C99 硬件内建真化 + scalars.jni 4 组 76 处硬件算术原语）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m31s（Agent 20m31s + 测试 0s）
-- **累计 Token 与费用**：agy 582.5k · claude 3.90M ($2.69)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 54m44s（Agent 49m28s + 测试 5m16s）
+- **累计 Token 与费用**：agy 1.20M · claude 3.90M ($2.69)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [交接单](../../../handoff/T-20261210-std-found-2b-p42-hw-intrinsics.md) · [详细流水](runs/T-20261210-std-found-2b-p42-hw-intrinsics.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按 SOP §4.3 顺手根治既有 emit_builtin.ts i8/i16 负数 wrapping_shr/checked_shr 的 C 整提升缺陷并与 overflowing_shr 对齐，已在 E49 T16 与 E50 锁死。
+  - 清理 emit_decl.ts 11 个无调用/重复位循环与 checked 辅助函数，确立 runtime/c99/rt_core.h 第 7 节 RT-Arith (P-42) 为全仓唯一标量硬件算术定义处。
+  - gen.ts 的 declareMatches 经 checked 与 --unchecked 双模式探针实测无红用例，按第 0 步核对项 7 保持不动，仅收口 exprTypeSetParam 排除元组返回。
+  - 当前 Linux aarch64 宿主无原生 32 位 C 链接工具链，32 位与无 __int128 路径已通过 E9 32/64 位 target_alias 单测、E49 --target-bits=32 布局/代码生成测试及 E48 -DJN_FORCE_PORTABLE_ARITH=1（Clang/GCC 双工具链 -Werror + ASan/UBSan）全量覆盖。
+  - 本单未点名缺陷台账编号，无需更新台账；已同步更新 P-42 提案与 proposal/README.md 状态为自检通过待独立验收。
 <!-- ORCH:END:human_summary -->
