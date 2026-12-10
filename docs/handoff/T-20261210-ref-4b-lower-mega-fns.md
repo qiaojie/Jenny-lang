@@ -89,3 +89,19 @@
   - **新种子 `fuzz`**（批次表追加 `246930002`，导出副本）：`--n 3000 --seed 246930002 --show 0`，2,055 变异体，362,024 步，健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
   - **撤回变异自证**（`/tmp` 副本，4 刀，每文件 1 刀）：M1（`mono.ts#resolveCallAndOp` → `core_tests` 3/13）、M2（`gc_roots.ts#dispatchCompositeRootHost` → `E44` 23/32）、M3（`gc_guards.ts#walkCallExprGuards` → `E44` 25/32）、M4（`layout.ts#lowerStructLayout` → `E49` 11/16）全部精准变红。
 - **修法性质与台账：** 纯结构重构根本解决 4 项（补丁 0、临时措施 0）；无需更新台账、无落地提案；全部完成标准与第 0 步核对补充无遗留，移交 `claude-acceptance` 独立验收。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** claude-acceptance · 2026-12-10
+- **验收对象：** `3f86ddba`（实现提交 `0dba3697`）
+- **验收报告：** [`docs/tests/2026-12-10_ref_4b_lower_mega_fns_acceptance.md`](../tests/2026-12-10_ref_4b_lower_mega_fns_acceptance.md)（留出探针 [`2026-12-10_ref_4b_lower_mega_fns_acceptance_probes/`](../tests/2026-12-10_ref_4b_lower_mega_fns_acceptance_probes/README.md)）
+- **要点：**
+  1. 主控事实：`regress --full --fast` 50 / 50、`--catalog` 一致、`patch_census` 7 项全 `+0`、`impact_scan` 预测外变化 0、新种子 `fuzz` `246930003` 与 `--gc-fault` `246930004` 健全性缺陷 0 / 0；
+  2. TS AST 独立扫描：基线 `backend/lower/` 7 个超 500 行函数 → 0，最长 291 / 284 / 261 / 201 行；审计脚本待验 26 / 26、基线 14 FAIL / 12 PASS；
+  3. 零差异：全语料 3,327 单元 26,044 个比较项（JS 产物、GC 守卫审计、两侧 `lowerModuleGc` 快照、`--dump-lower`、C99）扣除路径噪声后全部一致；856 个入口同一路径对拍 3,318 份 `tests` 入口 C99 全量发射、1,659 份 `--dump-lower`、1,624 份 `lowerModuleGc` 快照逐字节一致；
+  4. 撤回变异 4 刀有效（`mono#enqueueUserDropIfAny`、`gc_roots#emitScopeDropSafepoints`、`gc_guards#collectModuleGuardSites`、`layout#lowerSliceOrFnLayout`）全部让 `E44` / `E49` / `E50` 变红；五维留出探针 12 个入口基线 = 待验；
+  5. 修法性质：根本解决（纯结构）；本单引入的健全性缺陷 0，范围外新缺陷 0；无台账、无提案收尾。
+- **需留意（不阻塞）：** 任务日志 / 完成汇总中审计脚本“27 / 27”“15 FAIL / 12 PASS”“360 行”是笔误（实测 26 项、445 行、基线 14 FAIL / 12 PASS）；C99 产物含仓库绝对路径（基线既有），跨目录对拍需统一输入路径。

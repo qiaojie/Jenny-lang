@@ -1,0 +1,16 @@
+// H08b 维度 3 模块限定路径：m2.Type { .. }、m2.Type.assoc、m2.Enum.Var、类型位 m2.Holder / gc m2.Counter
+import pq.m2
+fn total(h: m2.Holder) -> i64 { return h.score() + h.c.get() }
+fn main() -> i64 {
+    val h: m2.Holder = m2.mk(3, 7)
+    var acc: i64 = h.c.add(4)                                      // 7
+    acc += total(h)                                                // 43 + 7 = 50 → 57
+    acc += m2.slot_val(m2.Slot.Full(new gc m2.Counter { n: 11 }))  // 68
+    acc += m2.slot_val(m2.Slot.Pair(5, 6))                         // 79
+    val f: heap fn(i64) -> i64 = m2.adder(new gc m2.Counter { n: 100 })
+    acc += f(1)                                                    // 180
+    val g: gc m2.Counter = new gc m2.Counter { n: 0 }
+    acc += g.add(m2.Counter.make(9).get())                         // 189
+    assert(acc == 189)
+    return acc
+}
