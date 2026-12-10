@@ -1,0 +1,27 @@
+module demo5
+import demo5.lib
+
+struct Pt2 {
+  pub x: i64,
+  invariant self.x > 0
+}
+
+impl Pt2 {
+  fn shift(mut self, d: i64) {
+    self.x = self.x - d
+  }
+  pub fn dip(mut self) -> i64
+    ensures self.x == old(self.x)
+  {
+    self.shift(100)
+    val r: i64 = self.x
+    self.shift(-100)
+    return r
+  }
+}
+
+fn main_check() -> i64 {
+  var p: Pt2 = Pt2 { x: 5 }
+  val r: i64 = p.dip()
+  return r * 100 + lib.shift(3)
+}

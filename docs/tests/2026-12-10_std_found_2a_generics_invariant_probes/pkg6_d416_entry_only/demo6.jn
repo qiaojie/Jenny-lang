@@ -1,0 +1,6 @@
+module demo6
+import demo6.sub
+
+pub fn top(x: i64) -> i64 {
+  return x + 1
+}

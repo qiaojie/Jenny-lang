@@ -11,6 +11,7 @@ import {
   type AssocTypeDecl,
   type ErrorSpec,
   type Expr,
+  type FnDecl,
   type ImplDecl,
   type ModuleFile,
   type TraitDecl,
@@ -19,6 +20,7 @@ import {
   type TypeName,
   type TypeParam,
 } from "../core/ast.ts";
+import { hostOfImpl, isDropHook } from "../core/drop_hook.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import {
   expandAssocTypeBounds,
@@ -26,6 +28,15 @@ import {
   expandTypeParamConstraints,
   type BoundAliasContext,
 } from "./bound_alias.ts";
+import { BASE_BUILTIN_INDEX } from "./builtin_index.ts";
+import {
+  BUILTIN_ERRORS_ALL,
+  BUILTIN_TRAITS,
+  BUILTIN_TYPE_SET_ALIASES,
+  BUILTIN_TYPES,
+  INTERNAL_BUILTIN_TYPES,
+  NOMINAL_BUILTIN_TYPES,
+} from "./builtins.ts";
 import { declKeyOfDecl, nomName } from "./type_names.ts";
 
 export function expandAliasWithMap(
@@ -89,12 +100,57 @@ export function expandAliasWithMap(
   }
 }
 
-/** 关联类型投影判定：未实例化抽象投影（T.Item / Self.Item / T.It.Item：无 declKey 且 path>=2）或具体投影（Holder.Item / Foo<i64>.Item：declSegs < path.length） */
+/**
+ * 封闭内建具体关联类型宿主集合（单一真值源衍生：NOMINAL_BUILTIN_TYPES + BUILTIN_TYPES 去泛型参数并排除 void/never/trait/内部类型/类型集别名 + BUILTIN_ERRORS_ALL + BASE_BUILTIN_INDEX.decls.structs，零手写硬编码名单）。
+ */
+const BUILTIN_CONCRETE_ASSOC_HOSTS: ReadonlySet<string> = (() => {
+  const out = new Set<string>();
+  for (const n of NOMINAL_BUILTIN_TYPES) out.add(n);
+  for (const entry of BUILTIN_TYPES) {
+    for (const s of entry.names) {
+      const base = s.includes("<") ? s.slice(0, s.indexOf("<")) : s;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(base)) continue;
+      if (base === "void" || base === "never" || base === "literal") continue;
+      if (BUILTIN_TRAITS.has(base) || INTERNAL_BUILTIN_TYPES.has(base) || base in BUILTIN_TYPE_SET_ALIASES) continue;
+      out.add(base);
+    }
+  }
+  for (const e of BUILTIN_ERRORS_ALL) out.add(e.name);
+  for (const s of Object.keys(BASE_BUILTIN_INDEX.decls.structs)) out.add(s);
+  return out;
+})();
+
+/** 判定给定裸类型名是否属于封闭内建具体宿主集（如 `i64`/`isize`/`Vec`/`String`/`BumpArena`/`Ordering` 等） */
+export function isBuiltinConcreteAssocHost(name: string): boolean {
+  return BUILTIN_CONCRETE_ASSOC_HOSTS.has(name);
+}
+
+/**
+ * 若 `t` 为具体关联类型投影，返回其宿主段数 `declSegs`（名义宿主 `declKey !== undefined && declSegs < path.length`，
+ * 或内建具体宿主 `declKey === undefined && path.length >= 2 && isBuiltinConcreteAssocHost(path[0])` 返回 `1`）；否则返回 `null`。
+ */
+export function concreteAssocProjDeclSegs(t: TypeExpr): number | null {
+  if (t.kind !== "TypeName") return null;
+  if (t.declKey !== undefined) {
+    return t.declSegs !== undefined && t.declSegs < t.path.length ? t.declSegs : null;
+  }
+  if (t.path.length >= 2 && isBuiltinConcreteAssocHost(t.path[0]!)) {
+    return 1;
+  }
+  return null;
+}
+
+/** 关联类型投影判定：未实例化抽象投影（T.Item / Self.Item / T.It.Item：无 declKey、path>=2 且首段非内建具体宿主）或具体投影（Holder.Item / Foo<i64>.Item / i64.Unsigned） */
 export function isAbstractAssocProj(t: TypeExpr): boolean {
-  return t.kind === "TypeName" && t.declKey === undefined && t.path.length >= 2;
+  return t.kind === "TypeName" && t.declKey === undefined && t.path.length >= 2 && !isBuiltinConcreteAssocHost(t.path[0]!);
 }
 export function isConcreteAssocProj(t: TypeExpr): boolean {
-  return t.kind === "TypeName" && t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length;
+  return concreteAssocProjDeclSegs(t) !== null;
+}
+
+/** 具体关联类型投影宿主唯一名（兼容内建具体宿主 `declKey === undefined` 且 `declSegs === undefined` 场景） */
+export function concreteAssocProjHostName(t: TypeName, declSegs: number): string {
+  return t.declKey !== undefined ? nomName(t) : t.path[declSegs - 1]!;
 }
 /** 投影归属 trait 解析器：给定形参声明与关联类型名，按唯一约束展开入口求唯一声明该关联类型的 trait 唯一名 */
 export type ProjTraitLookup = (tp: TypeParam, assocName: string) => string | undefined;
@@ -113,12 +169,16 @@ export function replaceProjHead(
   if (head.kind !== "TypeName") return { ...t, segArgs: restSegArgs };
   const headIsProj = isConcreteAssocProj(head) || isAbstractAssocProj(head);
   const nextTrait = headIsProj ? head.projTrait : (t.projTrait ?? projTrait);
+  const headDeclSegs =
+    head.declKey !== undefined
+      ? (head.declSegs ?? head.path.length)
+      : (head.path.length === 1 && isBuiltinConcreteAssocHost(head.path[0]!) ? 1 : undefined);
   return {
     ...t,
     path: [...head.path, ...t.path.slice(1)],
     segArgs: [...head.segArgs, ...restSegArgs.slice(1)],
     declKey: head.declKey,
-    declSegs: head.declKey !== undefined ? (head.declSegs ?? head.path.length) : undefined,
+    declSegs: headDeclSegs,
     ...(nextTrait !== undefined ? { projTrait: nextTrait } : {}),
   };
 }
@@ -272,12 +332,16 @@ export function substSelfType(
       if (t.declKey === undefined && t.path.length >= 2 && t.path[0] === "Self" && selfTy.kind === "TypeName") {
         const restArgs = t.segArgs.slice(1).map((sa) => sa.map((a) => substSelfType(a, selfTy, selfTraitKey)));
         const nextTrait = t.projTrait ?? selfTraitKey;
+        const selfDeclSegs =
+          selfTy.declKey !== undefined
+            ? (selfTy.declSegs ?? selfTy.path.length)
+            : (selfTy.path.length === 1 && isBuiltinConcreteAssocHost(selfTy.path[0]!) ? 1 : undefined);
         return {
           ...t,
           path: [...selfTy.path, ...t.path.slice(1)],
           segArgs: [...selfTy.segArgs, ...restArgs],
           declKey: selfTy.declKey,
-          declSegs: selfTy.declKey !== undefined ? (selfTy.declSegs ?? selfTy.path.length) : undefined,
+          declSegs: selfDeclSegs,
           ...(nextTrait !== undefined ? { projTrait: nextTrait } : {}),
         };
       }
@@ -869,7 +933,8 @@ export function tryResolveConcreteAssocProj(
   const nextSeen = new Set(seen);
   nextSeen.add(key);
 
-  const declSegs = t.declSegs!;
+  const declSegs = concreteAssocProjDeclSegs(t);
+  if (declSegs === null) return null;
   let cur: TypeExpr = {
     ...t,
     path: t.path.slice(0, declSegs),
@@ -881,10 +946,11 @@ export function tryResolveConcreteAssocProj(
   const assocSegs = t.path.slice(declSegs);
   let curTraitKey: string | undefined = t.projTrait;
   let prevDeclaringTrait: string | undefined = undefined;
+  const ptrBytes: 4 | 8 = ctx.targetPtrBytes ?? 8;
   const matchOpts: MatchImplTargetOptions = {
     typeAliases: ctx.typeAliases,
     evalConstInt: ctx.evalConstInt,
-    targetPtrBytes: ctx.targetPtrBytes,
+    targetPtrBytes: ptrBytes,
   };
 
   for (let i = 0; i < assocSegs.length; i += 1) {
@@ -894,9 +960,19 @@ export function tryResolveConcreteAssocProj(
       curTraitKey = findNextHopTrait(prevDeclaringTrait, assocSegs[i - 1]!, assocName, ctx.traits, ctx.boundAliasCtx);
     }
     const headKey = implTargetHeadKey(cur);
-    const directCands = ctx.assocIndex.byHeadAndAssoc.get(`${headKey}::${assocName}`) ?? [];
-    const blanketCands = headKey === "*" ? [] : (ctx.assocIndex.byHeadAndAssoc.get(`*::${assocName}`) ?? []);
-    let cands: readonly AssocBindingEntry[] = [...directCands, ...blanketCands];
+    const headKeys = new Set<string>([headKey]);
+    if (headKey === "isize") headKeys.add(ptrBytes === 4 ? "i32" : "i64");
+    else if (headKey === "usize") headKeys.add(ptrBytes === 4 ? "u32" : "u64");
+    else if (headKey === (ptrBytes === 4 ? "i32" : "i64")) headKeys.add("isize");
+    else if (headKey === (ptrBytes === 4 ? "u32" : "u64")) headKeys.add("usize");
+    const candSet = new Set<AssocBindingEntry>();
+    for (const hk of headKeys) {
+      for (const c of ctx.assocIndex.byHeadAndAssoc.get(`${hk}::${assocName}`) ?? []) candSet.add(c);
+    }
+    if (headKey !== "*") {
+      for (const c of ctx.assocIndex.byHeadAndAssoc.get(`*::${assocName}`) ?? []) candSet.add(c);
+    }
+    let cands: readonly AssocBindingEntry[] = [...candSet];
     if (curTraitKey !== undefined) {
       const filtered = cands.filter((c) => traitKeyMatchesFilter(c.traitKey, curTraitKey!, ctx.traits, ctx.boundAliasCtx));
       if (filtered.length > 0) cands = filtered;
@@ -1075,9 +1151,15 @@ export function resolveStaticTypePathHead(
     typeAliases.size > 0 && (path.length === 1 || declKey !== undefined)
       ? typeAliases.get(nomName(probeHead))
       : undefined;
-  // 具体泛型别名（如 `type BoxI = Box<i64>`，自身 typeParams=0 但调用点 implArgs=[i64]）须以空实参展开别名体自身携带的实参
+  // 具体泛型别名（如 `type BoxI = Box<i64>`）或部分特化泛型别名（如 `type IntPair<T> = Pair<i64, T>`，
+  // 自身 typeParams.length !== implArgs.length）：先追到底层名义宿主再挂入调用点已解析的 `implArgs`（关闭 D417）
+  const partialOrNullaryAlias = probeAlias !== undefined && probeAlias.typeParams.length !== implArgs.length;
   const headSegArgs =
-    probeAlias !== undefined && probeAlias.typeParams.length === 0 ? [] : implArgs;
+    probeAlias !== undefined && probeAlias.typeParams.length === 0
+      ? []
+      : partialOrNullaryAlias
+        ? probeAlias.typeParams.map((tp): TypeExpr => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: tp.span }))
+        : implArgs;
   const rawHead: TypeName = {
     kind: "TypeName",
     path,
@@ -1089,9 +1171,8 @@ export function resolveStaticTypePathHead(
   if (
     implArgs.length > 0 &&
     expanded.kind === "TypeName" &&
-    lastTypeArgs(expanded).length === 0 &&
-    probeAlias !== undefined &&
-    probeAlias.typeParams.length === 0
+    partialOrNullaryAlias &&
+    (probeAlias.typeParams.length > 0 || lastTypeArgs(expanded).length === 0)
   ) {
     const expLastIdx = expanded.segArgs.length - 1;
     expanded = {
@@ -1100,4 +1181,52 @@ export function resolveStaticTypePathHead(
     };
   }
   return resolveType !== undefined ? resolveType(expanded) : expanded;
+}
+
+export interface StructInvariantWeavePolicy {
+  readonly weave: boolean;
+  readonly entry: boolean;
+  readonly exit: boolean;
+  readonly raiseExit: boolean;
+}
+
+/**
+ * 单一中立层实例方法蓝图声明查表（关闭 D418 返工）：
+ * 实例方法仅按 `${ownerKey}.${fnName}` 查配对 `.jni` 蓝图声明，严禁回退裸名 `fnName` 撞到他模块同名顶层自由函数。
+ * 由 `backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts` 共用。
+ */
+export function lookupMethodBlueprintDecl<T>(
+  blueprints: ReadonlyMap<string, T>,
+  ownerKey: string | null,
+  fnName: string,
+): T | undefined {
+  return ownerKey !== null ? blueprints.get(`${ownerKey}.${fnName}`) : undefined;
+}
+
+/**
+ * 单一中立层 `struct invariant` 方法编织判定（R02 §4 / R03 §4.2，关闭 D418；jrt 与 C99 共用，禁止双端各写一份）：
+ * 仅对含 `invariant` 声明的名义 `struct` 的显式 `pub` 实例方法编织（`impl Trait for S` 省略 `pub` 不编织；
+ * `drop(own self)` 析构钩子不编织）；入口必检，`own self` 出口不检，`mut self` 异常/错误出口亦须检查。
+ */
+export function structInvariantWeavePolicy(
+  fnDecl: FnDecl,
+  blueprintDecl: FnDecl | null | undefined,
+  implDecl: ImplDecl | null | undefined,
+  hasInvariants: boolean,
+): StructInvariantWeavePolicy {
+  const NONE: StructInvariantWeavePolicy = { weave: false, entry: false, exit: false, raiseExit: false };
+  if (!hasInvariants || implDecl === null || implDecl === undefined) return NONE;
+  if (isDropHook(fnDecl, hostOfImpl(implDecl))) return NONE;
+  const selfParam = fnDecl.params[0];
+  if (selfParam === undefined || !selfParam.isSelf) return NONE;
+  const isExplicitPub = fnDecl.vis === "pub" || blueprintDecl?.vis === "pub";
+  if (!isExplicitPub) return NONE;
+  const isOwn = selfParam.mode === "own";
+  const isMut = selfParam.mode === "mut";
+  return {
+    weave: true,
+    entry: true,
+    exit: !isOwn,
+    raiseExit: isMut,
+  };
 }

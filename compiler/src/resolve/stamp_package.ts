@@ -96,11 +96,36 @@ function resolveAbs(p: string): string {
 }
 
 /**
+ * 入口模块自身及其配对 `.jni`/`.jn` 的规范化绝对路径集合（用户决策 Q1=A，关闭 D416）：
+ * 与 `check_file.ts#prepareCheckedCoreProgram` 的 `entryBlueprintFiles` 同源，供 `jenny_cli.ts`、`c99_diff.ts`、
+ * `gen.ts` 共用，禁止退回 `inputs[0]` 启发式。
+ */
+export function entryFilePathsOf(entryFile: string, pkg: LoadedPackage | null = null): ReadonlySet<string> {
+  const out = new Set<string>();
+  const add = (p: string | null | undefined): void => {
+    if (p != null && p !== "") out.add(resolveAbs(p));
+  };
+  add(entryFile);
+  if (entryFile.endsWith(".jn")) add(`${entryFile.slice(0, -3)}.jni`);
+  else if (entryFile.endsWith(".jni")) add(`${entryFile.slice(0, -4)}.jn`);
+  if (pkg !== null && pkg.entry !== null) {
+    add(pkg.entry.path);
+    add(pkg.entry.bpPath);
+    add(pkg.entry.implPath);
+  }
+  return out;
+}
+
+/**
  * 生成用：给一次 `generateJs` 的全部输入（同一个 VM 里装载的模块，`jenny run` 不经检查器）写类型身份。视角是各输入自己的导入；
  * 输入彼此都算同一个包（运行期不判可见性）；模块键相同的输入（`.jni` 蓝图与它配对的 `.jn`）互为蓝图。
  * 给了包图时，各输入按自己所属包的名字空间解析导入（多包执行不串）；没给时按各输入 `module` 头的点分路径查
  */
-export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | null = null): { readonly unstamped: readonly TypeName[]; readonly declRefs: ReadonlyMap<ModuleFile, ReadonlyMap<object, DeclRef>> } {
+export function stampInputs(
+  files: readonly ModuleFile[],
+  pkg: LoadedPackage | null = null,
+  testSegs?: ReadonlySet<ModuleFile>,
+): { readonly unstamped: readonly TypeName[]; readonly declRefs: ReadonlyMap<ModuleFile, ReadonlyMap<object, DeclRef>> } {
   if (pkg !== null) {
     stampInputIdentity(files, pkg);
     stampPackage(pkg); // 装载器合并好的模块节点（就地定型时当声明用）也要有类型身份
@@ -108,14 +133,18 @@ export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | n
   const scope: PackageScope = pkg !== null ? scopeForPkg(pkg, true) : { ...flatScope(files), sharedPackage: true };
   const unstamped: TypeName[] = [];
   const declRefs = new Map<ModuleFile, ReadonlyMap<object, DeclRef>>();
+  // 关闭 D416：优先以显式 fenceKind === "jenny_test" 传入的 testSegs 判定测试段（允许测试段内定义辅助 struct/fn/impl），
+  // 未传 testSegs 时保留旧纯测试项启发式作后备兼容
   const isBlueprintTestSeg = (m: ModuleFile): boolean =>
-    m.module === null &&
-    m.items.length > 0 &&
-    m.items.every((it) => it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert");
+    testSegs !== undefined
+      ? testSegs.has(m)
+      : (m.module === null &&
+          m.items.length > 0 &&
+          m.items.every((it) => it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert"));
   for (const f of files) {
     const key = moduleKeyOf(f);
     const fIsTest = isBlueprintTestSeg(f);
-    // 台账 D268：同一物理 `.jni` 的无 `module` 头测试段（`jenny_test`）单向以同文件非测试段（`jenny_decl`）为可见蓝图，
+    // 台账 D268 / D416：同一物理 `.jni` 的 `jenny_test` 测试段单向以同文件非测试段（`jenny_decl`）为可见蓝图，
     // 与 `frontend/module_scope.ts` `segBlueprints` 同口径；`jenny_decl` / `.jn` 不得反过来把测试段纳入蓝图，
     // 避免 `.jn` 的模块私有声明经 `jenny_decl` 配对链泄漏到测试区标识符的 `declKey`
     const pair = files.filter((g) => {

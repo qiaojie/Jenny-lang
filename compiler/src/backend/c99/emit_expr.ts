@@ -54,7 +54,7 @@ import { collectUserTraitSupertraits } from "../../sema/bound_alias.ts";
 import { PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { isViewType, sharedValueType } from "../../sema/predicates.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
-import { resolveStaticTypePathHead } from "../../sema/type_subst.ts";
+import { isConcreteAssocProj, resolveStaticTypePathHead } from "../../sema/type_subst.ts";
 import {
   inferFnValueTypeArgs,
   lowerParamAbi,
@@ -2101,7 +2101,7 @@ function emitFieldExpr(
       [],
       e.target.span,
       ctx.typeAliases,
-      (t) => ctx.resolveType(t),
+      (t) => ctx.substType(t, undefined, undefined, undefined, undefined, false),
     );
     const resolvedHeadName = resolvedHead.kind === "TypeName" ? nomName(resolvedHead) : headName;
     const resolvedHeadShort =
@@ -2371,6 +2371,7 @@ function emitOptChainExpr(ctx: C99CodegenCtx, e: OptChainExpr): EmittedVal {
         emitGcClearRootRef(ctx, rootVal.sourceLocalGcRootRef, ctx.siteLit(e.span));
       }
     }
+    emitActiveFnStructInvariantCheck(ctx, "raise");
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -2888,6 +2889,7 @@ function emitPropagateExpr(ctx: C99CodegenCtx, e: PropagateExpr, arenaChainForce
         emitGcClearRootRef(ctx, inner.sourceLocalGcRootRef, ctx.siteLit(e.span));
       }
     }
+    emitActiveFnStructInvariantCheck(ctx, "raise");
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     if (fn.isTestFn) {
@@ -3622,6 +3624,36 @@ function emitConstructExpr(ctx: C99CodegenCtx, e: ConstructExpr, expectedTy?: Ty
   throw new C99CodegenError("CONSTRUCT_UNRESOLVED", `无法解析构造表达式`, e.span);
 }
 
+/**
+ * 关闭 D418：在当前 `pub` 实例方法入口 / 正常出口 / `mut self` 错误出口（raise / ?）检查宿主结构体 `invariant` 断言。
+ * 复用 `structInvariantWeavePolicy` 唯一判定；`externalExpr = true` 防 GC 模式重复求值误报。
+ */
+export function emitActiveFnStructInvariantCheck(
+  ctx: C99CodegenCtx,
+  phase: "entry" | "exit" | "raise",
+): void {
+  const fn = ctx.activeFn;
+  if (fn === null || fn.structInvariant === undefined || fn.structInvariant === null) return;
+  const { st, invExprs, selfType, policy } = fn.structInvariant;
+  const shouldRun = phase === "entry" ? policy.entry : phase === "exit" ? policy.exit : policy.raiseExit;
+  if (!shouldRun || invExprs.length === 0) return;
+  const selfArgs = selfType.kind === "TypeName" ? lastTypeArgs(selfType) : [];
+  const env = new Map<string, TypeExpr>();
+  st.typeParams.forEach((tp, idx) => {
+    if (selfArgs[idx] !== undefined) env.set(tp.name, ctx.substType(selfArgs[idx]!));
+  });
+  ctx.withSubstScope({ typeEnv: env, typeParams: st.typeParams, selfType }, () => {
+    for (const inv of invExprs) {
+      const mark = ctx.activeFn!.frameSlots.length;
+      const iv = emitExpr(ctx, inv, undefined, true);
+      ctx.emitLine(
+        `if (!(${iv.expr})) __jn_contract_fail("invariant", ${cStringLiteral(ctx.headKey)}, ${cStringLiteral(st.name)}, "invariant", ${ctx.siteLit(inv.span)}, "ensure struct invariant holds");`,
+      );
+      emitTempDropsSince(ctx, mark);
+    }
+  });
+}
+
 /** 构造错误记录变体（节点分配或 <=8B 标量位打包；在堆节点分配前先补齐全部字段默认值，设计卡 FC-10） */
 function emitErrorRecordConstruct(
   ctx: C99CodegenCtx,
@@ -4274,7 +4306,7 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         subImplArgs,
         targetExpr.span,
         ctx.typeAliases,
-        (t) => ctx.resolveType(t),
+        (t) => ctx.substType(t, undefined, undefined, undefined, undefined, false),
       );
       const resolvedHeadName = resolvedHead.kind === "TypeName" ? nomName(resolvedHead) : headShort;
       const resolvedHeadShort =
@@ -4325,36 +4357,38 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
         }
       }
 
-      // 静态关联函数（先试用户单态化方法，再试内建静态方法）
+      // 静态关联函数（先试用户单态化方法，再试内建静态方法；若 hostTy 为未归约的具体关联形态如 `f64.NAN`，则是值常量而非类型头，跳过静态分派直落 2c 实例调用）
       const hostTy: TypeExpr =
         e.inst?.call?.recvTy !== undefined && e.inst.call.recvTy !== null
           ? ctx.substType(e.inst.call.recvTy)
           : resolvedHead;
-      const hostImplArgs = subImplArgs.length > 0 ? subImplArgs : (hostTy.kind === "TypeName" ? lastTypeArgs(hostTy) : []);
+      if (!isConcreteAssocProj(hostTy)) {
+        const hostImplArgs = subImplArgs.length > 0 ? subImplArgs : (hostTy.kind === "TypeName" ? lastTypeArgs(hostTy) : []);
 
-      const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
-      if (userStatic !== null) {
-        const resTy = hintResTy ?? monoReturnTypeOf(ctx, userStatic);
-        return emitCallWithNamedReorder(ctx, userStatic, null, e.args, resTy, e.span, e, arenaCallScoped);
-      }
-
-      const resTy = requireResTy();
-      const bStaticReserve: string[] = [];
-      const bArgs: BuiltinCallArg[] = e.args.map((a) => {
-        const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped, undefined, bStaticReserve);
-        return { expr: a.mode === "own" ? consumeValOwnership(ctx, v) : v.expr, ty: v.ty, mode: a.mode };
-      });
-      for (const gAccess of bStaticReserve) emitGcGuardUpgradeSlot(ctx, gAccess, site);
-      if (resolvedHeadShort === "BumpArena") {
-        const aStatic = tryEmitBumpArenaStaticCall(ctx, fieldName, bArgs, e.span);
-        if (aStatic !== null) {
-          return ownTempVal(ctx, aStatic, resTy, "bar");
+        const userStatic = tryFindMonoMethod(ctx, hostTy, fieldName, hostImplArgs, e.inst?.call?.dictArgs ?? e.typeArgs ?? [], e.span);
+        if (userStatic !== null) {
+          const resTy = hintResTy ?? monoReturnTypeOf(ctx, userStatic);
+          return emitCallWithNamedReorder(ctx, userStatic, null, e.args, resTy, e.span, e, arenaCallScoped);
         }
-      }
-      const bStatic = tryEmitBuiltinStaticCall(ctx, hostTy, fieldName, bArgs, resTy, e.span);
-      if (bStatic !== null) {
-        if (ctx.isVoidOrNever(resTy)) return makeVoidVal();
-        return ownTempVal(ctx, bStatic, resTy, "bst");
+
+        const resTy = requireResTy();
+        const bStaticReserve: string[] = [];
+        const bArgs: BuiltinCallArg[] = e.args.map((a) => {
+          const v = emitSingleCallArg(ctx, a, a.mode, arenaCallScoped, undefined, bStaticReserve);
+          return { expr: a.mode === "own" ? consumeValOwnership(ctx, v) : v.expr, ty: v.ty, mode: a.mode };
+        });
+        for (const gAccess of bStaticReserve) emitGcGuardUpgradeSlot(ctx, gAccess, site);
+        if (resolvedHeadShort === "BumpArena") {
+          const aStatic = tryEmitBumpArenaStaticCall(ctx, fieldName, bArgs, e.span);
+          if (aStatic !== null) {
+            return ownTempVal(ctx, aStatic, resTy, "bar");
+          }
+        }
+        const bStatic = tryEmitBuiltinStaticCall(ctx, hostTy, fieldName, bArgs, resTy, e.span);
+        if (bStatic !== null) {
+          if (ctx.isVoidOrNever(resTy)) return makeVoidVal();
+          return ownTempVal(ctx, bStatic, resTy, "bst");
+        }
       }
       // 设计卡 FC-4：已知静态类型头未命中任何静态调用时失败关闭（不掉入 2c 实例求值报假 UNRESOLVED_IDENT）
       const isKnownStaticCallHead =

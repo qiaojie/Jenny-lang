@@ -1,0 +1,53 @@
+trait HasU {
+  type U: UnsignedInt
+  fn to_u(self) -> Self.U
+}
+
+impl HasU for i64 {
+  type U = u64
+  pub fn to_u(self) -> u64 {
+    return self.as<u64>()
+  }
+}
+
+impl HasU for i8 {
+  type U = u8
+  pub fn to_u(self) -> u8 {
+    return self.as<u8>()
+  }
+}
+
+impl HasU for i32 {
+  type U = u32
+  pub fn to_u(self) -> u32 {
+    return self.as<u32>()
+  }
+}
+
+fn ubits<V: UnsignedInt>(u: V) -> u32 {
+  return V.BITS + u.count_ones().as<u32>()
+}
+
+fn via<T: HasU>(x: T) -> u32 {
+  val u: T.U = x.to_u()
+  return ubits(u)
+}
+
+fn via_vec<T: HasU>(x: T) -> i64 {
+  var v: Vec<T.U> = Vec.new()
+  v.push(x.to_u())
+  v.push(x.to_u())
+  return v.len().as<i64>() * 100
+}
+
+fn sz_i8() -> usize {
+  return sizeof<i8.U>() * 100 + sizeof<i64.U>() * 10 + sizeof<isize.U>()
+}
+
+fn main_check() -> i64 {
+  val a: u32 = via(7)
+  val b: u32 = via(3.as<i8>())
+  val c: i64 = via_vec(5.as<i32>())
+  val d: i64 = via_vec(5.as<i8>())
+  return a.as<i64>() * 1000000 + b.as<i64>() * 10000 + c * 10 + d + sz_i8().as<i64>() * 100000000
+}

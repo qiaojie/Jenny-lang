@@ -5,5 +5,36 @@
     855662000,
     855663000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 855662000,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-10T07:38:00Z"
+    },
+    {
+      "seed": 855662001,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:02.595Z"
+    },
+    {
+      "seed": 855662002,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T07:47:16.262Z"
+    },
+    {
+      "seed": 855662003,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T08:18:53.138Z"
+    },
+    {
+      "seed": 855662004,
+      "task_id": "T-20261210-std-found-2a-generics-invariant",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T08:19:06.927Z"
+    }
+  ]
 }

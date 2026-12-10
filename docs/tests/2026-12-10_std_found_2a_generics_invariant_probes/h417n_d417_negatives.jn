@@ -1,0 +1,27 @@
+struct Box2<T> {
+  pub v: T,
+}
+
+impl<T> Box2<T> {
+  pub fn make(own v: T) -> Box2<T> {
+    return Box2 { v: own v }
+  }
+}
+
+type BX<T> = Box2<T>
+type NumSet = i32 | i64
+
+fn bad1() -> i64 {
+  val n: i64 = NumSet.default()
+  return n
+}
+
+fn bad2() -> i64 {
+  val c = BX.make(2)
+  return 0
+}
+
+fn bad3() -> i64 {
+  val c: BX<i64> = BX.nope(2)
+  return 0
+}

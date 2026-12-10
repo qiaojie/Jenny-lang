@@ -1,0 +1,59 @@
+module demo.shapes.geo
+
+pub trait Tr {
+  type Item
+}
+
+pub struct Holder {
+  pub a: i64,
+  pub b: i64,
+}
+
+impl Tr for Holder {
+  type Item = u16
+}
+
+pub struct Wrap<T> {
+  pub v: T,
+}
+
+impl<T: Default> Default for Wrap<T> {
+  pub fn default() -> Wrap<T> {
+    return Wrap { v: T.default() }
+  }
+}
+
+impl<T> Wrap<T> {
+  pub fn make(own v: T) -> Wrap<T> {
+    return Wrap { v: own v }
+  }
+}
+
+pub type GW<T> = Wrap<T>
+
+pub struct Pos {
+  pub x: i64,
+  invariant self.x > 0
+}
+
+impl Pos {
+  pub fn bump(mut self, d: i64)
+    ensures self.x == old(self.x) + d
+  {
+    self.x = self.x + d
+  }
+  pub fn get(self) -> i64 {
+    return self.x
+  }
+  fn poke(mut self, d: i64) {
+    self.x = self.x + d
+  }
+  pub fn poke_then_fix(mut self) -> i64
+    ensures self.x == old(self.x)
+  {
+    self.poke(-100)
+    val r: i64 = self.x
+    self.poke(100)
+    return r
+  }
+}

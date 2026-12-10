@@ -45,7 +45,7 @@ import {
   resolveAbstractTypeBounds,
   type ResolvedAbstractBounds,
 } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { concreteAssocProjDeclSegs, intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -1375,12 +1375,13 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         // 台账 D266（用户决策 Q1 选 A、设计卡 FC-5）：具体关联类型投影存在多 impl 同名绑定歧义时，在声明/类型位直接报 E0345
         if (isUnresolvedConcreteProj(t) && !(t.declKey !== undefined && t.declKey.startsWith("?"))) {
-          const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+          const concSegs = concreteAssocProjDeclSegs(t);
+          const segs = concSegs ?? 1;
           const base: TypeExpr = {
             ...t,
             path: t.path.slice(0, segs),
             segArgs: t.segArgs.slice(0, segs),
-            declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+            declSegs: concSegs ?? undefined,
             projTrait: undefined,
           };
           const ar = resolveAssocChainResult(dc.in.idx, base, t.path.slice(segs), t.projTrait);

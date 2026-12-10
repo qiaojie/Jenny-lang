@@ -1,0 +1,13 @@
+// case: E0339-N219
+// spec: R03 §3.3（Std-Found-2a FC-14，D442 反例）：类型集存在未实现 Default 的候选成员时，调用 T.default() 须静态拦截报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct NoDef {
+  pub x: i64,
+}
+
+fn bad_ts_default<T: i64 | NoDef>() -> T {
+  return T.default()
+}

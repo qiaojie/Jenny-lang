@@ -1,0 +1,13 @@
+// case: E0340-N16
+// spec: R03 §2.2（Std-Found-2a FC-9，D414/D421）：泛型体内的抽象关联类型投影 T.Item 未单态化不可静态求 sizeof，仍失败关闭报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+trait Tr {
+  type Item
+}
+
+fn bad_abstract_assoc_sizeof<T: Tr>() -> usize {
+  return sizeof<T.Item>()
+}

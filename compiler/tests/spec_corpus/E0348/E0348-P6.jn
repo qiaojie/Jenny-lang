@@ -1,0 +1,47 @@
+// case: E0348-P6
+// spec: R03 §1.5 IT-5（Std-Found-2a 关闭 D417）：泛型类型别名（单级、多级、部分特化与内建泛型别名）作路径头调用关联函数正常展开并推导类型实参
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Wrap<T> {
+  pub v: T,
+}
+
+impl<T: Default> Default for Wrap<T> {
+  pub fn default() -> Wrap<T> {
+    return Wrap { v: T.default() }
+  }
+}
+
+impl<T> Wrap<T> {
+  pub fn make(own v: T) -> Wrap<T> {
+    return Wrap { v: own v }
+  }
+}
+
+struct Pair<A, B> {
+  pub first: A,
+  pub second: B,
+}
+
+impl<A, B> Pair<A, B> {
+  pub fn mk(own first: A, own second: B) -> Pair<A, B> {
+    return Pair { first: own first, second: own second }
+  }
+}
+
+pub type MyWrap<T> = Wrap<T>
+pub type AliasWrap2<T> = MyWrap<T>
+pub type IntPair<T> = Pair<i64, T>
+pub type MyVec<T> = Vec<T>
+
+fn main_check() -> i64 {
+  val w1: MyWrap<i64> = MyWrap.default()
+  val w2: AliasWrap2<i64> = AliasWrap2.default()
+  val w3: MyWrap<i64> = MyWrap.make(42)
+  val p: IntPair<bool> = IntPair.mk(7, true)
+  var v: MyVec<i64> = MyVec.new()
+  v.push(1)
+  return w1.v + w2.v + w3.v + p.first + v.len().as<i64>()
+}

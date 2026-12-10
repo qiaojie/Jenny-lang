@@ -19,7 +19,13 @@ import {
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
-import { intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
+import {
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
+  intLitValue,
+  isAbstractAssocProj,
+  resolveImplTargetType,
+} from "../../sema/type_subst.ts";
 import { SCALARS, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
@@ -483,15 +489,16 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
       case "TypeName": {
         const segArgs = x.segArgs.map((sa) => sa.map(lens));
         const cur: TypeName = segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
-        if (isConcreteAssocProj(cur)) {
+        const curSegs = concreteAssocProjDeclSegs(cur);
+        if (curSegs !== null) {
           const base: TypeExpr = {
             ...cur,
-            path: cur.path.slice(0, cur.declSegs!),
-            segArgs: cur.segArgs.slice(0, cur.declSegs!),
-            declSegs: cur.declSegs,
+            path: cur.path.slice(0, curSegs),
+            segArgs: cur.segArgs.slice(0, curSegs),
+            declSegs: curSegs,
             projTrait: undefined,
           };
-          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(cur.declSegs!), cur.projTrait);
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(curSegs), cur.projTrait);
           if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8));
         } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
           const resolved = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, cur.path.slice(1), cur.projTrait ?? dc.state.ctx.selfTraitKey ?? undefined);
@@ -666,10 +673,12 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
         }
         return showType(dc, a);
       };
-      if (isConcreteAssocProj(t)) {
-        const hostArgs = t.segArgs[t.declSegs! - 1] ?? [];
-        const hostStr = hostArgs.length === 0 ? displayName(nomName(t)) : `${displayName(nomName(t))}<${hostArgs.map(showArg).join(", ")}>`;
-        return `${hostStr}.${t.path.slice(t.declSegs!).join(".")}`;
+      const tSegs = concreteAssocProjDeclSegs(t);
+      if (tSegs !== null) {
+        const hostArgs = t.segArgs[tSegs - 1] ?? [];
+        const hostName = displayName(concreteAssocProjHostName(t, tSegs));
+        const hostStr = hostArgs.length === 0 ? hostName : `${hostName}<${hostArgs.map(showArg).join(", ")}>`;
+        return `${hostStr}.${t.path.slice(tSegs).join(".")}`;
       }
       if (isAbstractAssocProj(t)) {
         return t.path

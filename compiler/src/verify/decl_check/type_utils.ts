@@ -12,6 +12,8 @@ import {
 } from "../../core/ast.ts";
 import { nomName } from "../../sema/type_names.ts";
 import {
+  concreteAssocProjDeclSegs,
+  concreteAssocProjHostName,
   isAbstractAssocProj,
   isConcreteAssocProj,
   replaceProjHead,
@@ -245,10 +247,12 @@ export function nullableInner(ctor: string, inner: TypeExpr): boolean {
 
 export function typeHeadName(t: TypeExpr): string {
   switch (t.kind) {
-    case "TypeName":
+    case "TypeName": {
       if (isAbstractAssocProj(t)) return t.path.join(".");
-      if (isConcreteAssocProj(t)) return `${nomName(t)}.${t.path.slice(t.declSegs!).join(".")}`;
+      const segs = concreteAssocProjDeclSegs(t);
+      if (segs !== null) return `${concreteAssocProjHostName(t, segs)}.${t.path.slice(segs).join(".")}`;
       return nomName(t);
+    }
     case "TypeRef": return t.ctor;
     case "TypeArray": return "array";
     case "TypeSlice": return "slice";

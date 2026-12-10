@@ -37,6 +37,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { isViewType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
+import { lookupMethodBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
 import {
   lowerReturnAbi,
   sanitizeCIdent,
@@ -73,6 +74,7 @@ import {
   condContainsIsTest,
   consumeMatchedScrutineeIfOwned,
   consumeValOwnership,
+  emitActiveFnStructInvariantCheck,
   emitCheckedBinaryOp,
   emitExpr,
   emitExprWithArenaParent,
@@ -1578,6 +1580,7 @@ function emitReturnStmt(ctx: C99CodegenCtx, value: Expr | null, span: SourceSpan
   const retAbi = fn.retAbi;
   if (retAbi.isVoid) {
     if (value !== null) emitExpr(ctx, value, undefined, false, true);
+    emitActiveFnStructInvariantCheck(ctx, "exit");
     emitEnsuresChecks(ctx, null);
     emitScopeExitDrops(ctx, 0);
     ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
@@ -1658,6 +1661,7 @@ function emitReturnStmt(ctx: C99CodegenCtx, value: Expr | null, span: SourceSpan
       fn.gcShadowIndex.returnTransitConsumed = true;
     }
   }
+  emitActiveFnStructInvariantCheck(ctx, "exit");
   emitEnsuresChecks(ctx, resVar);
   emitScopeExitDrops(ctx, 0);
   if (retCompRoot !== null) {
@@ -1673,6 +1677,7 @@ function emitRaiseStmt(ctx: C99CodegenCtx, value: Expr, _span: SourceSpan): void
   const owned = consumeValOwnership(ctx, ev);
   const errVar = ctx.nextTmp("__rerr_");
   ctx.emitLine(`jn_error_t ${errVar} = ${owned};`);
+  emitActiveFnStructInvariantCheck(ctx, "raise");
   emitScopeExitDrops(ctx, 0);
   ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
   ctx.emitLine(`return ${emitResultErrExpr(errVar, fn.retAbi.layout!)};`);
@@ -1880,6 +1885,22 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
   const activeGcGuardSites = buildActiveGcGuardMap(ctx, inst.decl, null);
   const usesFrameStackMark = subtreeContainsNewStack(inst.decl.body);
 
+  const ownerKeyForInv = inst.selfType !== null && inst.selfType.kind === "TypeName" ? nomName(inst.selfType) : null;
+  const ownerStructForInv = ownerKeyForInv !== null ? ctx.structs.get(ownerKeyForInv) : undefined;
+  const ownerInvExprs: Expr[] = [];
+  if (ownerStructForInv !== undefined) {
+    for (const m of ownerStructForInv.members) {
+      if (m.kind === "InvariantClause") ownerInvExprs.push(m.expr);
+      else if (m.kind === "InvariantBlock") ownerInvExprs.push(...m.exprs);
+    }
+  }
+  const bpDeclForInv = lookupMethodBlueprintDecl(ctx.blueprintContracts, ownerKeyForInv, inst.decl.name);
+  const invPolicy = structInvariantWeavePolicy(inst.decl, bpDeclForInv, inst.implDecl ?? null, ownerInvExprs.length > 0);
+  const structInvariant =
+    invPolicy.weave && ownerStructForInv !== undefined && inst.selfType !== null
+      ? { st: ownerStructForInv, invExprs: ownerInvExprs, selfType: inst.selfType, policy: invPolicy }
+      : null;
+
   const fnState: ActiveFnState = {
     fnName: inst.decl.name,
     mangledName: inst.mangledName,
@@ -1887,6 +1908,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     decl: inst.decl,
     implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
+    structInvariant,
     typeEnv: env,
     typeParams: instTypeParams,
     traitKey: inst.traitKey,
@@ -1976,7 +1998,8 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
       }
     });
 
-    // 2. 函数入口 requires 契约检查 + old(...) 快照采集
+    // 2. 函数入口 struct invariant + requires 契约检查 + old(...) 快照采集
+    emitActiveFnStructInvariantCheck(ctx, "entry");
     const ownerKey = inst.selfType !== null && inst.selfType.kind === "TypeName" ? nomName(inst.selfType) : null;
     const contracts = collectFnContracts(ctx, inst.decl, ownerKey);
     for (const c of contracts) {
@@ -2030,12 +2053,14 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     if (body.tail !== null) {
       emitReturnStmt(ctx, body.tail, body.tail.span);
     } else if (sig.ret.isVoid) {
+      emitActiveFnStructInvariantCheck(ctx, "exit");
       emitEnsuresChecks(ctx, null);
       emitScopeExitDrops(ctx, 0);
       ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
     } else if (sig.ret.isResult && (subRet === null || ctx.isVoidOrNever(subRet.type))) {
       const okVar = ctx.nextTmp("__okv_");
       ctx.emitLine(`${sig.ret.cReturnType} ${okVar} = ${emitResultOkExpr(null, sig.ret.layout!)};`);
+      emitActiveFnStructInvariantCheck(ctx, "exit");
       emitEnsuresChecks(ctx, okVar);
       emitScopeExitDrops(ctx, 0);
       ctx.emitLine(`/*__JN_CLEANUP_POP__*/`);
@@ -2818,12 +2843,12 @@ function emitAllFnsEntry(ctx: C99CodegenCtx, structuredValues = false): void {
   ctx.bufEntry.push(lines.join("\n"));
 }
 
-/** 发射 `.jni` 蓝图 `jenny_test` 驱动（默认按 blueprintFiles 对齐 jrt 全依赖测试口径，entryOnly=true 保留单入口隔离，按 AST 身份去重） */
+/** 发射 `.jni` 蓝图 `jenny_test` 驱动（用户决策 Q1=A：默认 entryOnly=true 仅收集入口模块蓝图测试，显式 entryOnly=false 收集全依赖并按 AST 身份去重） */
 function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
   const cases: { readonly kind: "assert"; readonly node: BlueprintAssert; readonly name: string }[] = [];
   const blocks: { readonly kind: "block"; readonly node: BlueprintTestBlock; readonly name: string }[] = [];
 
-  const entryOnly = ctx.entryMode.kind === "tests" && ctx.entryMode.entryOnly === true;
+  const entryOnly = ctx.entryMode.kind === "tests" && ctx.entryMode.entryOnly !== false;
   const targetBlueprints = entryOnly
     ? (ctx.input.entryBlueprintFiles ?? ctx.input.blueprintFiles ?? [])
     : (ctx.input.blueprintFiles ?? []);

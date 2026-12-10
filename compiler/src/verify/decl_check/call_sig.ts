@@ -1588,6 +1588,21 @@ function typeSetAssocFuncSig(
 ): TypeSetSigResult {
   const cts = candTypes(csAssoc);
   const cand0 = cts[0]!;
+  // 关闭 D442：类型集全体候选共同满足 Default（含内建标量/Vec/String 与用户 impl Default）时直接支持 T.default() -> T，无需叠写 + Default
+  if (
+    funcName === "default" &&
+    cts.length > 0 &&
+    cts.every((cand) => satisfiesTrait(dc, cand, "Default", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets))
+  ) {
+    return {
+      hit: true,
+      sig: {
+        params: [],
+        paramModes: [],
+        ret: tpTy,
+      },
+    };
+  }
   const builtins = cts.map((cand) => BUILTIN_FUNCS.get(`${typeHeadName(cand)}.${funcName}`));
   if (!builtins.every((b) => b !== undefined)) return { hit: false };
   // 设计卡 FC-3：类型集形参调用内建关联函数前逐候选检查 BuiltinSig.typeParamBounds

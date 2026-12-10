@@ -22,7 +22,7 @@ import {
   typeChildren,
 } from "../../core/ast.ts";
 import { identName, nomName, variantPathOf } from "../../sema/type_names.ts";
-import { intLitValue } from "../../sema/type_subst.ts";
+import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
@@ -1476,22 +1476,30 @@ export function checkRulesAt(
       }
       // typeid<T>()
       if (isBareTp) return;
-      const sc = scalarOf(e.targetType);
+      // 关闭 D414 / 退役 T21 / FC-10：先按中立 resolveType 归约具体关联投影，再校验未归约投影/视图类型/void/never/泛型形参
+      const resolvedTarget = dc.in.idx.typeQueryContext.resolveType !== undefined
+        ? dc.in.idx.typeQueryContext.resolveType(e.targetType)
+        : e.targetType;
+      const sc = scalarOf(resolvedTarget);
       if (
+        isConcreteAssocProj(resolvedTarget) ||
+        isAbstractAssocProj(resolvedTarget) ||
         sc === "void" ||
         sc === "never" ||
-        isViewType(dc.in.predIx, e.targetType) === "yes" ||
-        containsTypeParam(e.targetType, tpNames)
+        isViewType(dc.in.predIx, resolvedTarget) === "yes" ||
+        containsTypeParam(resolvedTarget, tpNames)
       ) {
-        diag(dc, 
-          E0340,
-            `\`typeid<${showType(dc, e.targetType)}>()\` 禁止作用于视图类型、void/never 或含泛型形参的复合类型`,
-          e.span,
-        );
+        if (!errReportedAt(dc, e.span)) {
+          diag(dc,
+            E0340,
+            `\`typeid<${showType(dc, e.targetType)}>()\` 禁止作用于视图类型、void/never、未归约关联投影或含泛型形参的复合类型`,
+            e.span,
+          );
+        }
         return;
       }
       try {
-        const { pkgModKey, canonicalKey } = canonicalTypeParts(e.targetType, dc.in.idx.typeQueryContext);
+        const { pkgModKey, canonicalKey } = canonicalTypeParts(resolvedTarget, dc.in.idx.typeQueryContext);
         effect(() => dc.ledger.typeIdEntries.push({ pkgModKey, canonicalKey, span: e.span }));
       } catch (err) {
         if (!(err instanceof UnresolvedConstArgError)) throw err;

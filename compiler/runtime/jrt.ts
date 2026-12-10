@@ -697,6 +697,12 @@ export interface ImplMeta {
   readonly viaDefault?: boolean;
 }
 
+export interface AssocDef {
+  readonly traitKey: string | null;
+  readonly fn: (...implDicts: Value[]) => TypeDict;
+  readonly impl?: ImplMeta;
+}
+
 export interface MethodDef {
   readonly self: SelfMode | null;
   readonly fn: (...args: Value[]) => Value;
@@ -8440,6 +8446,48 @@ export class Runtime {
   private readonly methods = new Map<string, Map<string, MethodDef[]>>();
   /** R8：结构性 impl 标识 → 提供者（`implId#member`；callStatic 静态直选） */
   private readonly methodById = new Map<string, MethodDef>();
+  /** 关闭 D421：运行期关联类型绑定表（normHead(owner) → assocName → AssocDef[]，复用 selectDef/implDictsOf） */
+  private readonly assocDefs = new Map<string, Map<string, AssocDef[]>>();
+
+  defineAssoc(owner: string, assocName: string, traitKey: string | null, fn: (...implDicts: Value[]) => TypeDict, impl?: ImplMeta): void {
+    const key = owner === "*" ? "*" : this.normHead(owner);
+    let m = this.assocDefs.get(key);
+    if (m === undefined) {
+      m = new Map();
+      this.assocDefs.set(key, m);
+    }
+    const def: AssocDef = { traitKey, fn, impl };
+    const list = m.get(assocName);
+    if (list === undefined) m.set(assocName, [def]);
+    else list.push(def);
+  }
+
+  /**
+   * 关闭 D421（FC-11）：将运行期泛型类型字典上的关联类型投影 `T.Assoc` 解引用为真实目标 `TypeDict`。
+   * 复用 `dictNode` / `normHead` / `selectDef` / `implDictsOf` 既有 impl 分派匹配路径；缺失绑定抛 Unrunnable 失败关闭。
+   */
+  dictOfAssoc(td: Value, assocName: string, traitKey: string | null, site: string): TypeDict {
+    if (td === null || typeof td !== "object" || !("k" in td) || td.k !== "tdict") {
+      throw new Unrunnable(`关联类型投影 ${assocName} 缺少合法宿主类型字典 @${site}`);
+    }
+    const node = this.dictNode(td as TypeDict);
+    const normH = this.normHead(node.head);
+    const direct = this.assocDefs.get(normH)?.get(assocName) ?? [];
+    const blanket = normH === "*" ? [] : (this.assocDefs.get("*")?.get(assocName) ?? []);
+    let cands: readonly AssocDef[] = [...direct, ...blanket];
+    if (traitKey !== null) {
+      const filtered = cands.filter((c) => c.traitKey === traitKey || c.traitKey === null);
+      cands = filtered;
+    }
+    const sel = this.selectDef(cands, node);
+    if (sel === null) {
+      throw new Unrunnable(
+        `未找到宿主 ${node.head} 的关联类型绑定 ${assocName}${traitKey !== null ? `（trait ${traitKey}）` : ""} @${site}`,
+      );
+    }
+    const implDicts = this.implDictsOf(sel.m.impl, sel.env, sel.node);
+    return sel.m.fn(...implDicts);
+  }
 
   defineMethod(
     t: string,

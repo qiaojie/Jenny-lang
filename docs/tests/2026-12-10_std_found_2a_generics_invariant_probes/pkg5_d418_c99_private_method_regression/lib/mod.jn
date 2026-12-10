@@ -1,0 +1,5 @@
+module demo5.lib
+
+pub fn shift(d: i64) -> i64 {
+  return d + 1
+}

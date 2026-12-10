@@ -1,0 +1,6 @@
+```jenny_decl
+module demo5.lib
+
+pub fn shift(d: i64) -> i64
+  requires d >= -1000
+```

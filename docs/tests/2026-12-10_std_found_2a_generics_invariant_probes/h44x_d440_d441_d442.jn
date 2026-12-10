@@ -1,0 +1,54 @@
+struct Acc<T: Int> {
+  pub v: T,
+}
+
+impl<T: Int> Acc<T> {
+  pub fn zero() -> Acc<T> {
+    return Acc { v: T.default() }
+  }
+  pub fn lz(self) -> isize {
+    val k: isize = self.v.leading_zeros()
+    return k + 1
+  }
+}
+
+fn mix<T: Int>(n: T) -> i64 {
+  val a: isize = n.count_ones()
+  var b: isize = -n.trailing_zeros()
+  b = b + a
+  val c: isize = if a > 0 { n.leading_ones() } else { n.count_zeros() }
+  return b.as<i64>() * 1000 + c.as<i64>()
+}
+
+fn lims<T: SignedInt>(_x: T) -> i64 {
+  val hi: T = T.MAX
+  val lo: T = T.MIN
+  return hi.as<i64>() / 2 + lo.as<i64>() / 4 + T.BITS.as<i64>()
+}
+
+fn flim<T: Float>(_x: T) -> f64 {
+  return T.EPSILON.as<f64>() * 0.0 + T.MAX.as<f64>() * 0.0 + 1.5
+}
+
+fn p1() -> i64 {
+  val z: Acc<u8> = Acc.zero()
+  val w: Acc<i16> = Acc { v: 3.as<i16>() }
+  return z.v.as<i64>() * 100 + w.lz().as<i64>()
+}
+
+fn p2() -> i64 {
+  return mix(12.as<u8>()) * 100000 + mix(-8.as<i32>())
+}
+
+fn p3() -> i64 {
+  return lims(1.as<i8>()) * 1000000 + lims(1.as<i16>())
+}
+
+fn p4() -> i64 {
+  return lims(1.as<isize>())
+}
+
+fn p5() -> i64 {
+  val f: f64 = flim(1.0.as<f32>()) + flim(2.0)
+  return (f * 10.0).as<i64>()
+}

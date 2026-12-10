@@ -301,9 +301,9 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
 
   try {
     // ------------------------------------------------------------------------
-    // 1. 决策单 Q1 选项 A 三探针（D414 / T21）：sizeof/alignof/typeid<Holder.Item>()
+    // 1. D414 根治 / T21 退役三探针：sizeof/alignof/typeid<Holder.Item>() 三端归约一致
     // ------------------------------------------------------------------------
-    test("Q1-A 探针 1：sizeof<Holder.Item>()（verify E0340 / jrt 不静默算 24 / C99 归约得 1）", () => {
+    test("D414/T21 探针 1：sizeof<Holder.Item>()（verify / jrt / C99 三端统一归约得 1）", () => {
       const dir = mkdtempSync(join(rootTmp, "q1_sizeof_"));
       const f = join(dir, "case.jn");
       writeFileSync(
@@ -318,18 +318,15 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
         "utf8",
       );
       const prepared = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
-      const codes = collectDiagCodes(prepared);
-      assert.ok(
-        codes.some((c) => c.startsWith("E0340")),
-        `verify 对 sizeof<Holder.Item>() 须按 T21 报 E0340，实际诊断：${formatCheckDiags(prepared)}`,
-      );
-      // 验证 jrt 侧：受 verify 门禁拦住，且不含静默算 24 的通过路径
-      assert.ok(prepared.totalErrors > 0, "jrt 前置静态检查须拦截未归约具体投影的 sizeof");
+      assert.equal(prepared.totalErrors, 0, `verify 应经中立归约放行 sizeof<Holder.Item>()，实得诊断：${formatCheckDiags(prepared)}`);
+      const jrt = runJrtFn(f, "f");
+      assert.equal(jrt.kind, "pass", `jrt 执行失败：${jrt.kind} ${jrt.detail}`);
+      assert.equal(unwrapJrtScalar(jrt.value), 1, `jrt sizeof<Holder.Item>() 应为 1（u8），实得 ${String(jrt.value)}`);
 
       // 验证 C99 底层：经 C99CodegenCtx 中立层关联归约上下文，Holder.Item 归约为 u8（size=1, align=1）
       const ctx = new C99CodegenCtx(
         { files: prepared.coreFiles, entryFile: f, targetPtrBytes: 8 },
-        { entryMode: { kind: "fn", fnName: "ok" } },
+        { entryMode: { kind: "fn", fnName: "f" } },
       );
       const fnDecl = prepared.coreFiles[0]!.items.find(
         (it): it is FnDecl => it.kind === "FnDecl" && it.name === "f",
@@ -343,7 +340,7 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       assert.equal(layout.align, 1, `C99 底层归约 Holder.Item 后 alignof 应为 1（u8），实得 ${layout.align}`);
     });
 
-    test("Q1-A 探针 2：alignof<Holder.Item>()（verify E0340 / jrt 不静默算 8 / C99 归约得 1）", () => {
+    test("D414/T21 探针 2：alignof<Holder.Item>()（verify / jrt / C99 三端统一归约得 1）", () => {
       const dir = mkdtempSync(join(rootTmp, "q1_alignof_"));
       const f = join(dir, "case.jn");
       writeFileSync(
@@ -358,14 +355,13 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
         "utf8",
       );
       const prepared = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
-      const codes = collectDiagCodes(prepared);
-      assert.ok(
-        codes.some((c) => c.startsWith("E0340")),
-        `verify 对 alignof<Holder.Item>() 须按 T21 报 E0340，实际诊断：${formatCheckDiags(prepared)}`,
-      );
+      assert.equal(prepared.totalErrors, 0, `verify 应经中立归约放行 alignof<Holder.Item>()，实得诊断：${formatCheckDiags(prepared)}`);
+      const jrt = runJrtFn(f, "f");
+      assert.equal(jrt.kind, "pass", `jrt 执行失败：${jrt.kind} ${jrt.detail}`);
+      assert.equal(unwrapJrtScalar(jrt.value), 1, `jrt alignof<Holder.Item>() 应为 1（u8），实得 ${String(jrt.value)}`);
       const ctx = new C99CodegenCtx(
         { files: prepared.coreFiles, entryFile: f, targetPtrBytes: 8 },
-        { entryMode: { kind: "fn", fnName: "ok" } },
+        { entryMode: { kind: "fn", fnName: "f" } },
       );
       const fnDecl = prepared.coreFiles[0]!.items.find(
         (it): it is FnDecl => it.kind === "FnDecl" && it.name === "f",
@@ -377,7 +373,7 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
       assert.equal(layout.align, 1, `C99 底层归约 Holder.Item 后 alignof 应为 1（u8），实得 ${layout.align}`);
     });
 
-    test("Q1-A 探针 3：typeid<Holder.Item>()（verify E0344 / jrt 拦截 / C99 归约与 u8 规范键一致）", () => {
+    test("D414/T21 探针 3：typeid<Holder.Item>()（verify / jrt / C99 三端统一归约并与 u8 一致）", () => {
       const dir = mkdtempSync(join(rootTmp, "q1_typeid_"));
       const f = join(dir, "case.jn");
       writeFileSync(
@@ -386,29 +382,30 @@ export function runC99P1aLowerTests(quiet = false): P1aLowerTestSummary {
           "trait Tr { type Item }",
           "struct Holder { a: i64, b: i64, c: i64 }",
           "impl Tr for Holder { type Item = u8 }",
-          "fn f() -> u64 { return typeid<Holder.Item>() }",
+          "fn f() -> i64 { return if typeid<Holder.Item>() == typeid<u8>() { 1 } else { 0 } }",
           "",
         ].join("\n"),
         "utf8",
       );
       const prepared = prepareCheckedCoreProgram(f, { targetPtrBytes: 8 });
-      const codes = collectDiagCodes(prepared);
-      assert.ok(
-        codes.some((c) => c.startsWith("E0344")),
-        `verify 对 typeid<Holder.Item>() 须保持基线报 E0344，实际诊断：${formatCheckDiags(prepared)}`,
-      );
+      assert.equal(prepared.totalErrors, 0, `verify 应经中立归约放行 typeid<Holder.Item>()，实得诊断：${formatCheckDiags(prepared)}`);
+      const jrt = runJrtFn(f, "f");
+      assert.equal(jrt.kind, "pass", `jrt 执行失败：${jrt.kind} ${jrt.detail}`);
+      assert.equal(unwrapJrtScalar(jrt.value), 1, `jrt typeid<Holder.Item>() 应等于 typeid<u8>()，实得 ${String(jrt.value)}`);
       const ctx = new C99CodegenCtx(
         { files: prepared.coreFiles, entryFile: f, targetPtrBytes: 8 },
-        { entryMode: { kind: "fn", fnName: "ok" } },
+        { entryMode: { kind: "fn", fnName: "f" } },
       );
       const fnDecl = prepared.coreFiles[0]!.items.find(
         (it): it is FnDecl => it.kind === "FnDecl" && it.name === "f",
       );
       assert.ok(fnDecl !== undefined && fnDecl.body !== null);
       const retStmt = fnDecl.body.stmts[0];
-      assert.ok(retStmt !== undefined && retStmt.kind === "ReturnStmt" && retStmt.value !== null && retStmt.value.kind === "TypeQueryExpr");
-      const u8Ty: TypeExpr = { kind: "TypeName", path: ["u8"], segArgs: [[]], span: retStmt.value.targetType.span };
-      const layoutProj = ctx.lowerLayout(retStmt.value.targetType);
+      assert.ok(retStmt !== undefined && retStmt.kind === "ReturnStmt" && retStmt.value !== null && retStmt.value.kind === "IfExpr");
+      assert.ok(retStmt.value.cond.kind === "BinaryExpr" && retStmt.value.cond.left.kind === "TypeQueryExpr");
+      const targetTy = retStmt.value.cond.left.targetType;
+      const u8Ty: TypeExpr = { kind: "TypeName", path: ["u8"], segArgs: [[]], span: targetTy.span };
+      const layoutProj = ctx.lowerLayout(targetTy);
       const layoutU8 = ctx.lowerLayout(u8Ty);
       assert.equal(layoutProj.key, layoutU8.key, "C99 底层归约 Holder.Item 后规范键应与 u8 一致");
     });

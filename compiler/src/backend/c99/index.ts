@@ -132,14 +132,15 @@ export interface C99TestSuiteResult {
 
 export function runC99BlueprintTests(
   input: C99CodegenInput,
-  codegenOpts: Omit<C99CodegenOptions, "entryMode"> = {},
+  codegenOpts: Omit<C99CodegenOptions, "entryMode"> & { readonly entryOnly?: boolean } = {},
   buildOpts: C99BuildOptions = {},
   runOpts: C99RunOptions = {},
 ): C99TestSuiteResult {
+  const { entryOnly, ...restCodegenOpts } = codegenOpts;
   const gen = generateC99Program(input, {
-    ...codegenOpts,
+    ...restCodegenOpts,
     buildTarget: "test",
-    entryMode: { kind: "tests" },
+    entryMode: { kind: "tests", ...(entryOnly !== undefined ? { entryOnly } : {}) },
   });
   const build = buildC99Binary(gen, buildOpts);
   const run = runC99Binary(build.binaryPath, {

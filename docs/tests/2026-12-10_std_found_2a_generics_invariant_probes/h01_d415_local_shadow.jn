@@ -1,0 +1,12 @@
+import std.cmp
+
+fn min(a: i64, b: i64) -> i64 {
+  return a * 1000 + b
+}
+
+fn main_check() -> i64 {
+  val a: i64 = std.cmp.min(10, 20)
+  val b: i64 = cmp.max(3, 9)
+  val c: i64 = min(1, 2)
+  return a * 100000 + b * 10000 + c
+}

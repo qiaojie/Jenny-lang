@@ -1,0 +1,15 @@
+import std.mem
+
+fn m1() -> i64 {
+  var a: i64 = 1
+  var b: i64 = 2
+  std.mem.swap(mut a, mut b)
+  return a * 10 + b
+}
+
+fn m2() -> i64 {
+  var a: i64 = 1
+  var b: i64 = 2
+  mem.swap(mut a, mut b)
+  return a * 10 + b
+}

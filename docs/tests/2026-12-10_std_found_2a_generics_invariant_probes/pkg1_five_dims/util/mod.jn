@@ -1,0 +1,28 @@
+module demo.util
+
+pub fn swap(a: i64, b: i64) -> i64 {
+  return a * 10 + b
+}
+
+pub fn take(a: i64) -> i64 {
+  return a + 1000
+}
+
+pub fn pick<T: Ord>(own a: T, own b: T) -> T {
+  if a >= b {
+    return own a
+  }
+  return own b
+}
+
+pub fn zero_of<T: Int>() -> T {
+  return T.default()
+}
+
+pub fn bits_of<T: UnsignedInt>(_x: T) -> u32 {
+  return T.BITS
+}
+
+pub fn lz_gap<T: UnsignedInt>(n: T) -> isize {
+  return (T.BITS.as<isize>() - 1) - n.leading_zeros()
+}
