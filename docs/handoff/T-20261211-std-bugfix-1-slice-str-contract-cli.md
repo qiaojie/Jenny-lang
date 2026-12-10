@@ -68,3 +68,17 @@
 2. `node compiler/tools/c99_diff.ts`（或受影响差分项）与新增 5 组双后端测试全部通过，`jrt` 与 `C99` 行为 1:1 一致；
 3. 本批次 fuzz 种子号段 `[331177000, 331178000)` 实跑健全性违例 `0`；
 4. 独立验收线对 5 项均做留出探针复核与撤回变异验证，确认全部为根本修复且无临时补丁。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-10）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【答复确认项 1：D351 三态口径】放行。依据 R02 §1 第 2、3 条和 §3 开头的子类型退化格：literal <: String、literal <: str，String 与 str 互不隐式兼容，字符串字面量定型为 literal。设计卡的做法与规范一致：StrV 加 lit 标志，经 slotTyCode、normalizeSlotTy、Runtime.coerce 这条单一通道在类型边界转换，recvNode 按 literal 和 String 分派。交接单初判的“裸 JS string”根因以实测为准，recvNode 里对 typeof string 的防御分支可以保留。
+- 【答复确认项 2：D429 连带修复与 D450 分流】放行。new stack [n]T { fill: v }（allocStack）和 str、String 的 as_bytes() 补 dicts 两处，满足 SOP §4.3 的 4 项门槛，纳入本单，日志里标为连带修复。arena []T 和 arena(mut) []T 按 D450 另案处理，本单不动 arena_rt.ts。
+- 【答复确认项 3：type_identity_tests 两条历史断言】放行。交接单 D449 明确要求 --all 只枚举入口文件或入口模块自身的函数，旧断言记录的是缺陷行为，可以改写。改写时 d56_multimod 必须保留“a.jn 和 b.jn 同名函数各自独立驱动”的覆盖，并在任务日志里把这两条写成“按 D449 口径变更的既有断言”。
+- 【D443 双后端契约键要对齐，必做】JS 后端 gen.ts 的 collectImpl（约 L973）把方法契约登记在 `${owner}.${m.name}` 和 `${implId}#${m.name}` 两个键下，emitFn（约 L2122）通过 lookupMethodBlueprintDecl 按 `${owner}.${name}` 查找。设计卡只在 C99 侧改成 `${traitKey}#${owner}.${name}`，这样两端键格式不一致，同一目标类型上不同 trait 的同名方法的契约织入会在 jrt 和 C99 之间分叉。二选一：(a) gen.ts 的登记和查找也改走同一个 lookupFnBlueprintDecl 和同一套键，作为 §4.3 同触点连带修复，lookupMethodBlueprintDecl 退役或改成它的薄封装，中立层不能留两个键格式不同的查找入口；(b) 本单 C99 的方法键保持与 JS 同构，多 trait 同名方法碰撞另行领号登记。不管选哪种，都要补一组双后端探针：两个 trait 在 []T 上各有同名方法，且 .jni 里各带 ensures，jrt 和 C99 结果必须一致。
+- 【D446 回退不能失败放行，必做】checkOrphanImpls 在 declOwner 返回 null 时直接跳过孤儿检查（traitMod、typeMod 都为 null 时 continue；固有 impl 在 typeMod 为 null 时不报）。设计卡新写法在 moduleByKey 没命中且 entry.pkgModKey 不是 <main> 时返回 null，原来这种情况返回的是 pkg.entry，这会把原本能报的 E0513 变成静默放行。建议 moduleByKey 没命中时仍回退到 pkg.entry（保持原行为），只把“先查 moduleByKey”作为根治点。如果坚持返回 null，必须用探针证明有清单包里不带 module 头的文件对外包类型写固有 impl 时仍报 E0513。std.cmp.Reverse 写固有 impl 报 E0513 的反例要在 jenny check 和 jenny run（经 pkgAnchor）两条路径上都断言。
+- 【D351 泛型边界与内建返回值，必做探针】slotTyCode 只覆盖无参 TypeName 标注位，泛型形参位不经过 coerce。需补 jrt 与 C99 对拍：id::<str>("hi").loud()（fn id<T>(x: T) -> T）、Vec<str> 调 push("hi") 后取元素分派、泛型结构体或枚举负载 T=str 用字面量初始化、str? 绑定字面量。两端不一致时，要么用字典驱动的同一 coerce 通道覆盖，要么领号登记，不准为个别场景打零散补丁。另外要普查 jrt 里声明返回 str、String、literal 的内建方法（如 error 的 message() 和 declared_message() 走 litStr、get_literal、create_literal、trim 系列等），确认它们的运行时返回表示能通过新的严格 coerce 白名单，避免以前能跑通的程序新抛 TypeConfusion，普查结果写进日志。
+- 【D429 兜底不能遮蔽根治，必做变异】arrayElemDicts 保留 elemTy 和首元素 f["0"] 两级兜底。首元素推断是启发式的（比如 [2]str 的字面量元素在运行时带 lit 标志），可能静默错派。需补探针：[2]str（字面量初始化）、[2]String、[2]literal 分别配 impl Tag for []str、[]String，验证走的是构造方下发的 elemDict。撤回变异时逐一去掉 ArrayLitExpr、ConstructExpr ArrayHead、coerce TypeArray 中某一处的 elemDict 下发，确认对应用例转红、没有被兜底掩盖；如果被掩盖，说明兜底遮蔽了根治，要把兜底收窄。
+- 【D449 补探针】补一条入口文件自带同名 .jni，且其 jenny_test 区含 0 参辅助函数的用例，断言 jenny run --all 和 jenny run --backend=c99 --all 都不执行该辅助函数，同时 jenny test <file.jni> 仍能执行它。
+- 【交接单验收命令裁断】交接单验收标准第 1 条的 regress.ts --full --with-cli 中的参数已退役（regress.ts 遇到它直接报错退出），按工具现状改用 node compiler/tools/regress.ts --full。本单改了 jenny_cli.ts 敏感入口，另需跑 spec_corpus.ts --cross-check。fuzz 种子 331177000 按 tools/orchestrator/store.ts 的 schema_version 加 allocations 格式写入批次 fuzz_seeds.json。
