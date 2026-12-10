@@ -68,3 +68,23 @@
    - 对各自待裁定项（`P06-Q1`～`Q5`、`P23b-Q1`～`Q4`）的逐项独立建议及任何新增待裁定项；
 2. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料；
 3. 运行 `node compiler/tools/docs_audit.ts` 退出码 `0`；补齐本单末尾“完成情况汇总”。
+
+---
+
+## 完成情况汇总（claude-acceptance，2026-12-11）
+
+- **状态**：评审完成，两份附录已追加，待用户审阅并合入本地 `develop`。分支 `T-20261211-p06v2-p23b-proposals-review`，基线 `df7d0c6eb`。
+- **`P-06 v2`** → [附录 B](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-b独立红队评审报告claude-acceptance2026-12-11)：**需修订后再拍板**，Blocker 2 / Major 8 / Minor 9。
+  - B-1：`f"…"` 定型 `String`，现行不能进 `str` 形参，`println(f"…")` 报 `E0345`；
+  - B-2：`into_string` 在 `cap > len` 时，运行时按 `8 + len` 释放，审计模式 `abort`。
+  - `Q1`/`Q3`/`Q5` 同意 A；`Q2` 有条件同意 A；`Q4` 同意 A 但不导出别名；新增 `P06-Q6`～`Q11`。
+- **`P-23b v1`** → [附录 A](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11)：**需修订后再拍板**，Blocker 2 / Major 5 / Minor 6。
+  - A-B1：`gc` 路径接收者绕过按名冻结（`R13 §8.2`）；
+  - A-B2：多 `yield` 的 `goto` 回跳在 C 中是 UB、在 JS 中无对应构造。
+  - `Q1` 有条件同意 A；`Q2` 推荐 A′（`body` 外提为局部函数 + 递归设专码）；`Q3` 同意 A 并补私有项按需提升；`Q4` 同意 A；新增 `P23b-Q5`～`Q8`。
+- **对交接单攻击面的逐项回应**：
+  - §2.1 第 1 点 → B 附录 M-8、m-2；第 2 点 → M-1；第 3 点 → M-2、M-4、B-1；第 4 点 → B-2、M-7、B.6；
+  - §2.2 第 1 点 → A 附录 A-M5、A-B1、a-1；第 2 点 → A-B2；第 3 点 → A-M1（C99 源码坐实；结构体字段经公共头可见，不受影响）；第 4 点 → A-M4、A-M3、A.6。
+- **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_review_probes/`](../tests/2026-12-11_p06_p23b_review_probes/run_probes.sh) 9/9。日志见 [`docs/log/tasks/T-20261211-p06v2-p23b-proposals-review.md`](../log/tasks/T-20261211-p06v2-p23b-proposals-review.md)。
+- **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料；`node compiler/tools/docs_audit.ts` 退出码 `0`（失效链接 0）。
+- **待用户处理**：`P-06` B-2 同时是现行 `RT-Vol.1` §2.3 的既有缺口，是否另开台账条目由用户决定，本单未登记。

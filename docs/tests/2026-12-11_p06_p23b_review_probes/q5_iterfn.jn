@@ -1,0 +1,3 @@
+// expect: E0109
+pub struct R { xs: Vec<i64> }
+impl R { pub iter fn it(self) -> i64 { yield 1 } }

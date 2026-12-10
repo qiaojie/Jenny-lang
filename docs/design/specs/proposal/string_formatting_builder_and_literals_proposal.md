@@ -545,3 +545,186 @@ impl Display for HexBytes {
 | **用户裁定 #2** | 拆分 `Display` 与 `Debug`；所有 `struct` 自动合成 `Debug`，但仅输出 `pub` 字段，手写 `impl Debug` 可覆写 | **已落地（§3.3.1–§3.3.3）**：方法名错开为 `fmt_display` / `fmt_debug`（防 `R03 IT-4(d)` `E0317`）；`Display` 禁用户结构体自动合成；`Debug` 按 `pub` 字段归纳自动合成并隐藏非 `pub` 字段（尾随 `, ..`）。 |
 | **用户裁定 #3** | 统一多行与免转义字符串为反引号 `` `...` ``，内部字面 `` ` `` 用 ```` `` ```` 转义 | **已落地（§3.1.1）**：取消 `"""..."""` 与 `r"..."`/`r#"..."#`，收敛为 `"..."` 与 `` `...` `` × 可选 `f` 的 $2 \times 2$ 矩阵，给出 LL(1) 双反引号扫描、CRLF 归一化与闭合 `` ` `` 列缩进剥离算法。 |
 | **架构协同** | 解绑 `Format(mut StringBuf)` 堆锁定，消除与 `P-36` `Vec<u8>` `StringBuilder` 的路线冲突 | **已落地（§3.2、§3.3.1、`P06-Q4`）**：引入 `out: mut dyn FmtWrite` 统一贯通 `StringBuf`（$O(1)$ `as_str` + $O(1)$ `into_string`）、`InlineTextBuf<N>`（0 堆分配）与 `std.io.Write`，在 `std.str` 以 `type StringBuilder = StringBuf` 合流。 |
+
+---
+
+## 附录 B：独立红队评审报告（claude-acceptance，2026-12-11）
+
+> **评审单**：[`T-20261211-p06v2-p23b-proposals-review`](../../../handoff/T-20261211-p06v2-p23b-proposals-review.md)；**评审基线**：`develop @ df7d0c6eb`（本附录之外正文未改动）；**评审方**：`claude-acceptance`（非提案作者）。
+> **口径**：按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步分 Blocker / Major / Minor；凡称“实测”者均为本评审在基线上用 `node compiler/src/jenny.ts check` 跑出的结果，探针源码列于 B.5。用户 2026-12-09 预确认的三大主轴（$2\times2$ 字面量、`FmtWrite` 流式 + 零拷贝 `StringBuf`、`Display` / `pub`-only `Debug` 分离）本评审**不复议**，只核验落到细则后的可实现性与一致性。
+
+### B.1 总体结论
+
+**需修订后再拍板。** 共 **Blocker 2 / Major 8 / Minor 9**，另新增待裁定项 `P06-Q6`～`Q11`。
+
+- 主轴方向成立：反引号与 `f` 前缀在现行词法中确实空闲（§1.3 探针 B1/B2/B3 复现一致），`E0119` 全仓空闲，`fmt_display` / `fmt_debug` 错名确实避开 `R03 §1.5 IT-4(d)`。
+- 但两处会直接让核心用例跑不起来：**`f"..."` 定型为 `String` 而现行 `String` 不能进 `str` 形参**（`println(f"...")`、`fmt.write` 非下沉路径全部类型错误，B-1）；**`into_string` 在 `cap > len` 时与运行时按 `8 + len` 释放的契约冲突**，审计模式下必然 `abort`（B-2）。插值脱糖每次都按估算容量分配，所以 B-2 是常态，不是边角情形。
+- 其余 Major 集中在：`Display.to_string` / `FmtWrite.write_char` 默认体没有承载机制且与现行固有方法交叠；插值槽错误通道未定义；`fmt.write` 下沉语义与普通调用不等价；`std.fmt` 包装器在泛型 `UniqueMove` 上写不出来（实测 `E0211`）；`R01 §1.1` 规则一未放行 `f"..."`；`Debug` 自动合成缺 `gc`/`fn`/`dyn` 等列且 `enum` 载荷绕过私有化；多行插值与缩进剥离的交互未定义。
+
+### B.2 Blocker
+
+#### B-1　`f"..."` 定型为 `String`，但现行语言没有 `String → str` 隐式转换，`println(f"...")` 与 `fmt.write` 非下沉路径均为类型错误
+
+- **证据**：
+  - `library/std/io/mod.jni:12-16`：`print(s: str)` / `println(s: str)` / `eprintln(s: str)`；提案 §3.3.4 `std.fmt.write(out: mut dyn FmtWrite, text: str)` / `writeln(..., text: str)`。
+  - 实测：`println(w.to_string())` 报 `E0345_TYPE_MISMATCH`“第 1 个实参：`String` 不能进入 `str` 位置”，修复提示要求写 `.as_str()`（MEMORY §3.1 亦记“废除 `String ↔ str` 隐式转换（保留 `literal → str`/`String`）”）。
+  - §3.1.2 第 3 条规定 $m \ge 1$ 槽时类型恒为 `String`。
+- **后果**：
+  1. 最常见的写法 `println(f"id={id}")` 报 `E0345`，只能写 `println(f"id={id}".as_str())`。这依赖 `Temp_stmt` 视图（R09 §3.5），能编译，但 A 维“显著降低心智负担”的主张不成立。
+  2. `fmt.write(mut out, f"...")` 能编译**仅仅因为**有 §3.1.2 第 5 条的编译期下沉特判。只要不命中特判（别名导入 `import std.fmt.{write as w}`、先 `val s = f"..."` 再 `fmt.write(mut out, s)`、第 2 参是运行期 `String`），就立刻退化为 `String → str` 类型错误。这等于让一个**普通函数签名**的合法性依赖一条语法特判，违背单一真值源：`.jni` 签名写的是 `str`，实际可接受的实参却由编译器另行决定。
+- **修订要求（任选其一写成规范，并列入 `P06-Q6`）**：
+  - **方案 ①（推荐）**：规定插值字面量**按期望类型定型**。期望类型为 `str` 时（实参、`val x: str = …`），产出 `Temp_stmt` 来源的 `str` 视图（语句末释放，语义同 `f"…".as_str()`）；其余位置定型为 `String`。这样 `println(f"…")` 与 `fmt.write(out, f"…")` 的普通路径都能编译，下沉只是**不改变语义**的优化。
+  - **方案 ②**：`std.io.print*` 与 `std.fmt.write*` 改为接收 `text: dyn Display`（或泛型 `<T: Display>`），把 `f"…"` 当普通 `String` 值传入。
+  - 两案都要同步修订 C-03、C-10 与 §3.1.2 第 5 条的识别规则（见 M-4）。
+
+#### B-2　`StringBuf.into_string` 原地冻结与 `String` 释放契约冲突：运行时按 `8 + byte_len` 释放，审计模式比对尺寸后 `abort`
+
+- **证据**：
+  - [`RT-Vol.1` §2.2](../runtime/01_allocator_and_string_rt.md) 的 `__jn_str_release` 在 `rc` 归零时调用 `__jn_free(hdr, 8u + byte_len, 8u)`，尺寸取自 `meta` 的 `byte_len`。
+  - 提案 §3.2.1 规定堆块“总分配 `8 + cap` 字节”，`into_string` 直接复用该块，不收缩。
+  - `runtime/c99/rt_core.c:505-535`：`audit_record_free` 发现释放尺寸与登记尺寸不一致时，打印“free layout mismatch”并 `abort()`。
+  - [`RT-Vol.1` §2.3](../runtime/01_allocator_and_string_rt.md) 已收录同一冻结算法，同样没有处理 `cap`。这是现行专卷的既有缺口，本提案原样继承。
+- **后果**：§3.1.2 第 4 条的脱糖用 `with_capacity(C_static + C_est)` 估算容量，绝大多数情况下 `cap > len`。因此在 `--rt-audit=alloc` 下（`E48` / `E50` 门禁会用到），**几乎每个 `f"…"` 的结果 `String` 在释放时都会触发 `abort`**。在按尺寸分桶的分配器上则是堆元数据损坏。C-08、C-10 的“0 分配 / `O(1)`”实测预期都建立在这个错误前提上。
+- **修订要求**（列入 `P06-Q11`）：
+  - **推荐**：`into_string` 在 `cap != len` 时先调用 `__jn_try_realloc(hdr, 8 + cap, 8 + len, 8)` 收缩，再冻结。如实改写 C 维主张：“`cap == len` 时 $O(1)$ 零拷贝；否则一次收缩 `realloc`（通常原地，不保证）”。
+  - **备选**：改 `String` 释放契约，让 `rc` 头携带块尺寸。但 `ptr - 8` 头已被 `{ rc, hash_cache }` 占满，必须动 `RT-Vol.1` 布局，代价过大，不推荐。
+  - 同批修订 `RT-Vol.1` §2.3 第 2 条。§3.2.1 第 4 条“若调用方希望回收多余尾部预留内存，可先显式调用 `shrink_to_fit()`”应改为**由实现强制完成**，不能交给调用方选择。
+
+### B.3 Major
+
+#### M-1　`Display.to_string` 没有默认体承载机制，且与 20 余处现行固有 `to_string` 交叠
+
+- **证据**：
+  - `library/builtin/marker.jni:130-153` 中现行内建 trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）都只有无体签名，`.jni` 内建蓝图没有写默认方法体的先例或属性。提案 §3.3.1 的 `pub trait Display { fn fmt_display(...); fn to_string(self) -> String }` 两个成员都**无体**，按 `R03 §1.5 IT-4` 的提供者次序就是“必须实现的方法”，与下方注释“由内建默认方法体提供”矛盾。
+  - 现行固有 `to_string(self) -> String` 已覆盖 10 个整数、`f32`/`f64`/`bool`/`char`（`scalars.jni:94-525`），`String`/`str`/`literal`（`string.jni:46/55/72`），`[]T`/`mut []T`（`scalars.jni:540/552`）和 `Vec<T>`（`vec.jni:35`）。提案 §3.2.2 又给 `StringBuf` 写了固有 `to_string`。
+  - 实测（探针 q3）：同一类型既有固有 `to_s`，又有 trait 默认体 `to_s` 时，`check` **静默通过**，按 IT-4 提供者次序②取固有方法，不报 `E0317`。
+- **后果**：
+  1. 不报冲突，但会**静默分叉**：用户可以同时写 `impl Display for P` 和固有 `fn to_string`，两者输出不同，`f"{p}"` 与 `p.to_string()` 就不一致。
+  2. `[]T` / `mut []T` / `Vec<T>` 现有固有 `to_string`，但按 §3.3.2 它们**不实现 `Display`**，只实现 `Debug`（带引号、转义）。现行 `to_string` 的输出格式与新 `Debug` 格式是什么关系，提案没有交代。
+- **修订要求**（`P06-Q2`）：
+  - 明确默认体的承载方式：新增 R16 属性（如 `@builtin(builtin_default)`）并纳入 `builtin-sync`，或规定由编译器合成（类似 `Eq`/`Hash` 的自动合成），把触点写进 §5.2；
+  - 增加规范条款：**内建类型的固有 `to_string` 输出必须与其 `fmt_display` 逐字节一致**（由 `E50` 差分覆盖）；**用户类型同时提供固有 `to_string` 与 `impl Display` 时报 `E0317`**，或至少给出警告；
+  - 裁定 `[]T` / `mut []T` / `Vec<T>` 现行 `to_string` 的去留：保留为 `Debug` 格式，或退役后改走 `fmt.debug`。
+
+#### M-2　`FmtWrite.write_char` 默认体自相矛盾：堆分配、静默吞错、调用点 `mut` 多写
+
+- **证据**：§3.3.1 代码块写的是 `val s: String = String.from_utf8(tmp[0..n]) catch { return }`。
+  - `String.from_utf8` 是堆分配函数（`string.jni:104`，返回 `String ! StrError`），与注释“0 堆分配”矛盾；
+  - `catch { return }` 位于返回 `void ! FmtError` 的函数里，等于**静默返回 `ok`**，吞掉了本应不可能发生的错误；
+  - `c.encode_utf8(mut tmp.as_mut_slice())`：`as_mut_slice()` 已经产出独占视图 `mut []u8`，再写 `mut` 命中 R15 `E0106` 的“已有独占视图 `mut []T` 传入同类形参多写 `mut`”（`P-38` Q3）。
+- **修订要求**：把 `write_char` 改为必须实现的方法，各内建实现在运行时零分配完成；或新增内建零拷贝视图构造（如 `@builtin(builtin_fn, ret_view = "selfPlace")` 的 `char.encode_utf8_str(self, dst: mut []u8) -> str`）。同时去掉 `catch { return }` 与多写的 `mut`。默认体的承载问题与 M-1 一并解决。
+
+#### M-3　插值槽的 `FmtError` 通道未定义，脱糖调用了蓝图中不存在的方法
+
+- **证据**：
+  - §3.1.2 第 4 条脱糖用 `__buf.write_display(e_k)`，但 §3.2.2 的 `StringBuf` 蓝图里没有 `write_display`。若它是泛型方法 `write_display<T: Display>`，就要登记进 `string.jni`；若它代表 `e_k.fmt_display(mut __buf)`，后者返回 `void ! FmtError`。
+  - 正文只说“内存缓冲不可失败”，但 `Display` 的 trait 契约**不禁止**用户实现返回 `err`：例如在 `fmt_display` 内部先写入一个 `InlineTextBuf<8>` 再转发、透传其 `CapacityExceeded`，或者直接 `return err(FmtError.SinkFailed)`。`Display.to_string` 默认体也有同样的问题。
+- **修订要求**（`P06-Q7`）：从下列语义中三选一写成规范：
+  - (a) 槽位 `err` 触发可恢复故障（新故障名，或复用 `FAULT_DURING_…` 族）；
+  - (b) 截断当前槽、继续拼接，并留下可观测标记；
+  - (c) 含槽的 `f"…"` 定型为 `String ! FmtError`，但会伤 A 维。
+  - **推荐 (a)**，并在 `R03` 写明“`fmt_display` 写入内存汇聚器时不应返回 `err`”是实现义务。脱糖示意改为对 `e_k.fmt_display(mut __buf)` 的直接调用，并标明错误处置。
+
+#### M-4　`fmt.write` 编译期下沉与普通调用语义不等价，识别规则未定
+
+- **证据**：§3.1.2 第 5 条的下沉块内部写 `__w.write_str(s_0)?`，而 `?` 的作用是**从外层函数**传播错误，不是让 `fmt.write(...)` 表达式取 `err` 值。
+- **后果**：
+  1. 用户写 `fmt.write(mut out, f"…") catch { … }` 时，下沉块里的 `?` 已经把错误抛出外层函数，`catch` 接不住；外层函数的错误域还必须含 `FmtError`，否则 `?` 本身就是类型错误。
+  2. 下沉路径中第 $k$ 段写失败后，后续槽 $e_{k+1..}$ **不再求值**；普通路径（先用 `StringBuf` 拼完）则全部求值。同一源码的副作用取决于是否命中优化。
+  3. 识别依据没有定义：按规范路径 `std.fmt.write`？按 `@builtin` 标记？别名导入与成员导入是否生效？
+  4. `out` 已是 `mut dyn FmtWrite` 形参时，示例 `fmt.writeln(mut out, …)` 多写了 `mut`，命中 `E0106`（`P-38` Q3）。
+- **修订要求**（`P06-Q8`）：
+  - 下沉块应写成**值为 `void ! FmtError` 的块表达式**，错误作为块值产出，不用 `?`；
+  - 规定在两条路径上，各槽**先全部按左到右求值，再写出**；或者规定下沉路径的短路语义是规范语义，非下沉路径必须与之等价；
+  - 识别依据用 R16 属性登记（如 `@builtin(fmt_sink)` 附着在 `std.fmt.write`/`writeln` 上），按名字解析后的声明身份判定，与导入写法无关；
+  - 示例中的 `mut` 按 `P-38` Q3 修正。
+
+#### M-5　`std.fmt` 的 `DebugAdapter<T>` / `Padded<T>` 按值存放借用形参，泛型定义处即报 `E0211`，C-06 跑不通
+
+- **证据**：
+  - §3.3.4 为 `pub fn debug<T: Debug>(v: T) -> DebugAdapter<T>`（字段 `pub value: T`）和 `pad_left<T: Display>(v: T, …) -> Padded<T>` 两个签名，形参都是默认只读借用。
+  - 实测（探针 q2）：`pub fn mk<T>(v: T) -> A<T> { return A<T> { value: v } }` 报 `E0211_IMPLICIT_MOVE_FORBIDDEN`。
+  - C-06 中的 `DbConn` 含私有 `cb: heap fn() -> void`，属于 `UniqueMove`，`fmt.debug(conn)` 无法按值装入适配器。
+- **修订要求**：改为**视图适配器**：`pub struct DebugAdapter { pub value: dyn Debug }` + `pub fn debug(v: dyn Debug) -> DebugAdapter`，`Padded` 同理改用 `dyn Display`。按 `R09 §1.2`，含 `dyn` 字段的结构体自动成为栈视图，返回值的 `Origin` 为 `In(v)`。实测（探针 q4）同形写法 `check` 0 诊断。`RadixInt<T: Int>` / `FloatFmt<T: Float>` 的元素都是 `TrivialCopy`，不受影响。
+
+#### M-6　`val msg = f"hi {name}"` 免标注与 `R01 §1.1` 规则一冲突，触点清单漏列
+
+- **证据**：
+  - `R01 §1.1` 规则一把免标注的初始化式**封闭列举为六种名义构造**，并明说“裸字面量……都须标注，违者报 `E0311`”。
+  - 实测（探针 q1）：`val s = "abc"` 报 `E0311_DECL_TYPE_NOT_VISIBLE`。
+  - §3.1.2 第 3 条却称 `f"…"` “满足 R01 §1 声明处类型可见规则，免写 `: String` 标注”，§5.2 触点清单也只列了 `R01 §2`。
+- **后果**：按现行规则，提案的说法不成立。如果要放行，就需要新增第七种形态。而且放行后，`val a = "x"` 要标注、`val b = f"x{y}"` 不用标注，违反同一原则。
+- **修订要求**（`P06-Q9`）：
+  - **推荐**：保持规则一不变，`f"…"` 照样须标注，并删除免标注的说法；
+  - 若坚持放行，就把“插值字面量（$m \ge 1$）”作为第七种形态写进 `R01 §1.1`，同时说明为什么 `"…"` 仍须标注；0 槽 `f"…"` 退化为 `literal` 时也须标注，否则同一行文字的标注要求会随槽数变化。
+
+#### M-7　`Debug` 自动合成矩阵不全，`enum` 载荷绕过私有化，递归与 `gc` 环未处理
+
+- **证据**：§3.3.3 第 1 条的内建矩阵列了 `heap T`、`handle T`、`arena` 族，但**没有** `gc T` / `gc(weak) T`、`shared`、`raw`、`fn(...)` / `heap fn` / `gc fn`、`dyn Trait` / `heap dyn` / `gc dyn`、`borrow T` guard、`handle(own) T`，也没有 `SlotBuf` / `InlineBuf` 等内建容器。
+- **后果**：
+  1. `gc T` 若照 `heap T` 输出内层，在 `R13` `cyclic` 策略允许的环上会**无限递归直至栈溢出**。即使无环，长 `heap` 链表（$10^6$ 节点）也会让递归式 `Debug` 爆栈。
+  2. `enum` 变体载荷没有可见性修饰（§3.3.3 第 3 条），`enum Credential { Password(String) }` 会被自动合成的 `Debug` 原样打出口令，与第 2 条“从类型层根除凭据外泄”的主张矛盾。具名 `error` 的载荷同理。
+  3. 自引用类型（`struct Node { pub next: heap Node? }`）的满足性是递归谓词，要写明取最大不动点（共归纳）判定，并与现行 `Eq`/`Hash` 自动合成的递归处理对齐。
+- **修订要求**（`P06-Q10`）：
+  - 补全矩阵。推荐 `gc` / `raw` / `fn` / `dyn` / `shared` 一律输出**不解引用、不含地址的确定性摘要**，如 `"gc(..)"`、`"fn(..)"`，以保持 `jrt ↔ C99` 黄金差分逐字节一致；
+  - 给 `enum` 定一条载荷规则：例如仅当 `enum` 为 `pub` 且在 `.jni` 中公开全部变体时才自动合成，否则输出 `"E.Variant(..)"`；
+  - 写明递归深度不设语言上限，但运行期栈耗尽时报致命故障。
+
+#### M-8　多行 `f`-反引号串中的跨行插值、注释与缩进剥离的交互未定义（评审单 §2.1 第 1 点）
+
+- **证据**：§3.1.2 第 2 条只说“按外层闭合反引号所在列对**静态文本行**做与 §3.1.1 相同的缩进剥离”，没有定义以下几点：
+  1. 某个 `{expr}` 自身跨行时，其内部各行是否参与 `E0119` 前缀检查；
+  2. 以 `{expr}` 开头的行算“空白行”还是“非空白行”；
+  3. 剥离与 `{{` / `}}` / 双写反引号的反转义谁先谁后。
+  另外，第 2 条允许插值内出现“注释”，但单行 `f"{x // c}"` 中的 `//` 会吞掉其后的 `}"`，整串失去闭合。
+- **修订要求**：
+  - **推荐**：插值槽 `{…}` 内**禁止裸换行与注释**，违者报 `E0105`（AI 友好，也消除全部歧义）；
+  - 规定处理顺序：① 词法切分出文本段与槽；② 换行归一化；③ 每个槽视为一个非空白占位符，在原始文本段上做首末行定界与前缀剥离；④ 对文本段执行 `{{` / `}}` / 双写反引号的反转义。
+
+### B.4 Minor
+
+1. **m-1 `error` 手写 `Display` 的码与文案**：C-07 写“报 `E0513`/`E0218`”，但 `E0513` 是孤儿规则（R15 第 145 行），在同包 `error` 上不适用。`E0218` 现行判定只覆盖“错误类型固有 `impl` 手写合成方法族”（R15 第 71 行），扩到 `impl Display for MyErr` 要同步改 R15 文案并 `diag-sync`。还要写明 `impl Debug for MyErr` 是否同样禁止（建议同禁，保持对称）。
+2. **m-2 `.jni` 围栏触发条件写错**：`fence_extractor.ts:63-64, 134-136` 的闭合条件是“纯反引号串，长度 ≥ 开启长度”。在常用的三反引号 `jenny_test` 围栏内，只要某行由空白加“1 个字面反引号（双写）+ 闭合反引号”组成，正好是 **3** 个反引号，就会提前闭合。§3.1.1 第 4 条只考虑了“≥ 2 个字面反引号（≥ 4 个）”。结论（外层围栏加长）不变，但条件应改写，并给 `jenny_test` 书写约定加一句提示。
+3. **m-3 属性 / 常量位置**：§3.1.1 第 1 条允许反引号串出现在“属性字面量”位置，需要 `R16` / `attr-sync` 解析器同步支持；同时应明文禁止 `f"…"` 出现在属性实参、`const` 初始化式与模式中。第 2 条只覆盖了模式与 `import`。
+4. **m-4 浮点 `Display` 规范形未定死**：“最短无损往返”没有说明 `1.0` 输出 `"1"` 还是 `"1.0"`、指数切换阈值（如 `1e21`），以及 `f32` 要用 `f32` 专用最短算法（JS 原生只有 `f64` 最短往返）。应与现行 `f64.to_string`（`R02 §3.1`）对齐并给出逐字节规范，否则 `E50` 差分无据可依。
+5. **m-5 `P06-Q5` 的 `isize` 跨目标差异**：`fmt.hex(isize { -1 })` 在 32 位输出 `ffffffff`，在 64 位输出 `ffffffffffffffff`，`E50` 32/64 位黄金差分会因此出现预期内差异，要写明属于“按目标位宽”的规范差异。
+6. **m-6 `Debug` 类型名渲染**：泛型实例输出 `Box<i64> { … }` 还是 `Box { … }`？是否带模块限定？均未定义。
+7. **m-7 `StringBuf` 蓝图细节**：
+   - `with_capacity` 缺少 `requires cap >= 0` 契约（与 `BAD_LENGTH` 故障并存时，应明确以哪个为准）；
+   - `data: raw(mut) u8` 依赖 `FFI-1` 退役 `ptr<T>`，而现行 `String` 仍是 `data: ptr<u8>`（`string.jni:97`），所以 `P06-2` 必须排在 `FFI-1` 之后，§6 应写明；
+   - `Hash for StringBuf` 是否与同字节 `String` 的哈希相等，需要写明（影响以 `str` 查表）。
+8. **m-8 `StringBuilder` 别名**：同一类型两个名字，与“同一件事只有一种写法”的 AI 友好原则相悖。建议 `P06-Q4` 取 A，但不导出 `pub type StringBuilder`，只在迁移说明里写一句。
+9. **m-9 多行闭合反引号紧贴正文**：此时 $K = 0$，代码缩进被静默保留，结果往往出乎意料。建议多行形态要求闭合反引号独占一行（否则报 `E0119` 或给警告）。
+
+### B.5 实测与核对记录（基线 `df7d0c6eb`）
+
+探针源码与复跑脚本见 [`docs/tests/2026-12-11_p06_p23b_review_probes/`](../../../tests/2026-12-11_p06_p23b_review_probes/run_probes.sh)（`bash run_probes.sh <仓库根>`，基线实测 9/9）。
+
+| 探针 | 源码要点 | 结果 | 支撑 |
+| :-- | :-- | :-- | :-- |
+| B1 | `return` 一个反引号串 | 2 × `E0105_JN_PARSE_ERROR` | 复现 §1.3 |
+| B2 | `return f"hi {x}"` | `E0347` + `E0336` | 复现 §1.3 |
+| B3 | `Point` 上调 `p.to_string()` | `E0339` | 复现 §1.3 |
+| q1 | `val s = "abc"` | `E0311_DECL_TYPE_NOT_VISIBLE` | M-6 |
+| q2 | `fn mk<T>(v: T) -> A<T> { return A<T> { value: v } }` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | M-5 |
+| q3 | 同名固有方法 + trait 默认体 | 0 诊断（固有优先，无 `E0317`） | M-1 |
+| q4 | `struct W { pub v: dyn Sh }` + `fn wrap(v: dyn Sh) -> W` | 0 诊断 | M-5 修订可行 |
+| r1 | `take(v.to_string())`，`take(s: str)`；另在 `jrt` 运行探针中 `println(w.to_string())` 同报 | `E0345`：`String` 不能进入 `str` 位置 | B-1 |
+
+静态核对（均与正文一致，不构成问题）：`E0119` 在 R15 与全部活跃提案中空闲；`R14 §1.6` 第 5 条挂账在位；`is_ascii` 位于 bit $W-1$、`is_rc` 位于 bit $W-2$、`ptr - 8` 头 `{ rc: u32, hash_cache: u32 }` 与 `RT-Vol.1` §2.1–§2.3 一致；`{{{x}}}` 按左到右最长匹配唯一切分为“字面 `{`、槽 `x`、字面 `}`”；`buf.fmt_display(mut buf)` 报 `E0106`（“`mut` 命中已借用位置”）、`mut dyn` 作字段报 `E0203`、作泛型实参报 `E0515`，均与 R15 现行判定吻合。
+
+### B.6 待裁定项独立建议与新增项
+
+| 编号 | 评审建议 | 理由 / 附加条件 |
+| :-: | :-- | :-- |
+| `P06-Q1` | **同意 A**（尾随 `, ..`） | 附加：`pkg` 字段同样计入隐藏；`@meta("debug_skip")` 联动以 `P-16 v2` 拍板为准 |
+| `P06-Q2` | **有条件同意 A** | 前提是 M-1 三项全部写进规范：默认体承载机制、内建固有 `to_string` 与 `fmt_display` 逐字节一致、用户类型双提供者报码；并裁定 `[]T`/`Vec` 现行 `to_string` 的去留。前提不满足时退回 B |
+| `P06-Q3` | **同意 A** | 码只用 `E0218`（扩展 R15 文案），删去 `E0513`；`impl Debug` 同样禁止手写 |
+| `P06-Q4` | **同意 A，但不导出别名** | 见 m-8 |
+| `P06-Q5` | **同意 A** | 补写 `isize` / `usize` 按目标位宽（m-5） |
+| **`P06-Q6`（新）** | 插值字面量在 `str` 期望位置的定型（B-1）：**推荐方案 ①**（按期望类型产出 `Temp_stmt` 视图） | 决定 `println(f"…")` 是否可写 |
+| **`P06-Q7`（新）** | 插值槽 / `to_string` 遇 `FmtError` 的处置（M-3）：**推荐可恢复故障** | 保持 `f"…"` 不引入错误通道 |
+| **`P06-Q8`（新）** | `fmt.write` 下沉的识别与语义（M-4）：**推荐 R16 属性识别 + 先求值后写出 + 块值产出错误** | 下沉不得改变可观测语义 |
+| **`P06-Q9`（新）** | `f"…"` 是否免 `R01 §1.1` 规则一（M-6）：**推荐不免** | 与裸字面量同规则 |
+| **`P06-Q10`（新）** | `Debug` 矩阵补列与 `enum` 载荷私有化（M-7）：**推荐不透明确定性摘要 + `enum` 公开性条件** | 防环、防泄露、保持差分确定 |
+| **`P06-Q11`（新）** | `into_string` 在 `cap > len` 时的处置（B-2）：**推荐强制收缩 `realloc`** | 同批修订 `RT-Vol.1` §2.3 |

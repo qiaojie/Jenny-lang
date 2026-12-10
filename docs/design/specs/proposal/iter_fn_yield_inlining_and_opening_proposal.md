@@ -149,3 +149,146 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 | **`P23b-Q2`** | **多 `yield` 站点的后端降级策略与递归环诊断码** | **A（推荐）**：单 `yield` 直接内联、多 `yield`（上限 `MAX_YIELD_SITES = 16`）由 `backend/lower/` 生成单一 `body` + 恢复标签分发防代码膨胀；直接/互递归 `iter fn` 环复用现行 `E0342_CYCLIC_TYPE_OR_CONST`（或新立专属码）；<br>**B**：多 `yield` 也直接多份拷贝 `body`（代码可能随嵌套指数膨胀）。 | **选 A** |
 | **`P23b-Q3`** | **跨模块 `pub iter fn` 展开位置与私有成员访问（§3.4）** | **A（推荐，IR 级原位展开）**：`iter fn` 在定义模块完成 100% 静态类型/可见性检查（**允许 `pub iter fn` 访问本模块私有字段与私有辅助函数**，如 `HashMap.iterate` 访问私有 `buckets`），跨包时随包第三平面（`.jnast`）携带已检查 Core IR 供下游 `backend/lower/` 原位展开；<br>**B**：仿源码级 `.spun` 禁引私有项（会导致 `HashMap`/`VecDeque` 无法封装私有字段，实际不可行）。 | **选 A** |
 | **`P23b-Q4`** | **`|>` 惰性流管道（`<iter-call> |> ...`）处置** | **A（推荐）**：本轮维持 `<iter-call> |> ...` 继续报 `E0109` 留待后续专项，先集中把 `for ... in c` / `for own ... in own c` 借用与消费双轨迭代打透并解锁 `std` 批次 S2；<br>**B**：同批设计并放开惰性流组合子管道。 | **选 A** |
+
+---
+
+## 附录 A：独立红队评审报告（claude-acceptance，2026-12-11）
+
+> **评审单**：[`T-20261211-p06v2-p23b-proposals-review`](../../../handoff/T-20261211-p06v2-p23b-proposals-review.md)；**评审基线**：`develop @ df7d0c6eb`（本附录之外正文未改动）；**评审方**：`claude-acceptance`（非提案作者）。
+> **口径**：按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步分 Blocker / Major / Minor；“实测”指本评审在基线上跑出的结果；源码位置均按基线提交引用。
+
+### A.1 总体结论
+
+**需修订后再拍板。** 共 **Blocker 2 / Major 5 / Minor 6**，另新增待裁定项 `P23b-Q5`～`Q8`。
+
+- 方向正确：原位展开是 `R01 §6.2.2` 第 2 条的现行定义；`R14` 第 191 行 `FnHeader`、第 269 行 `YieldStmt` 与 `E0349` 的引用均属实；探针 q5 实测 `iter fn` / `yield` 现报 2 × `E0109`，与 §1 一致。
+- 但“检查在定义处完成、展开在 `backend/lower/` 完成”这一分工，在两处缺少规则：
+  1. **经 `gc` 路径到达的接收者**：`R13 §8.2` 已证明按名冻结在这种情形下不完备，内建 `for` 为此专门做槽位索引脱糖，用户 `iter fn` 体无法照做（A-B1）；
+  2. **多 `yield` 的 `goto` 回跳方案**：在 C 中属于未定义行为，在 JS 中没有对应构造（A-B2）。
+- 跨模块私有符号问题已由 C99 后端源码坐实（A-M1）。此外，`yield` 位于 `mask` / `uncheck` / `rcheck` 块内时，调用方循环体会被“包进”库方的消解区，造成效果洗白（A-M2）。
+
+### A.2 Blocker
+
+#### A-B1　接收者经 `gc` 路径到达时，`PlaceRoot` 冻结可被别名绕过，`iter fn` 跨 `yield` 持有的借用会悬垂
+
+- **证据**：
+  - [`R13` §8.2](../reference/13_gc_and_managed_heap.md) 原文：“`for` 容器冻结同样按名冻结……对经 `gc T` 路径到达的容器 `gc_obj.items` 可被任意别名绕过，故须由 §8.3 槽位索引脱糖承接”；
+  - §8.3 把内建 `iterate(self)` 在 `gc` 成员路径上的 `for` 降级为“每轮重新读 `len()`、按复制提取”；
+  - §8.5 规定元素为 `UniqueMove` 时，要在 `gc` 对象上登记读访问 `KB`。
+- **攻击**：`struct RingBuf<T> { buf: Vec<T>, … }` 的 `pub iter fn iterate(self) -> T { … yield self.buf[i] … }`，在调用方写成 `for x in g.ring { g2.ring.push(…) }`，其中 `g2` 是 `g` 的 `gc` 别名。
+  - 提案 §3.2 阶段 1 只冻结 `PlaceRoot(recv)`，即名字 `g`；
+  - `iter fn` 体在定义处按“`self` 是冻结的只读位置”完成检查，跨 `yield` 持有 `self.buf` 的位置借用（或局部 `[]T` 视图）；
+  - `g2.ring.push` 触发 `realloc` 后，恢复执行的 `iter fn` 读到悬垂缓冲。
+  用户 `iter fn` 体是任意代码，无法套用 §8.3 的槽位索引脱糖。
+- **修订要求**（`P23b-Q5`）：
+  - **推荐**：接收者或任一借用实参经 `gc` 路径到达（含 `gc T` 自动脱壳）时，对路径上的每个 `gc` 对象，在整个 `for` 寿命内登记 `R13 §8.5` 读访问 `KB`，别名写入在运行期报 `RUNTIME_BORROW_VIOLATION`；
+  - **备选**：静态拒绝，作为 `E0215` 的新变体，提示先把元素复制出来；
+  - 同理核对 `handle` guard 与 `arena` 指针作接收者的情形；
+  - 在 §4.1 补一条对应反例。
+
+#### A-B2　多 `yield` 的“单份 `body` + 恢复标签 `goto`”在 C 中是未定义行为，在 JS 中不可直接实现，`P23b-Q2` 方案 A 按原文不可实施
+
+- **证据**：§3.3 末段与 `P23b-Q2` A 写的是“为当前 `for` 生成唯一一份 `body` 代码块，配合 `__yield_resume_id` + `switch`/`goto` 回到对应 `yield` 后继点”。
+- **问题**：
+  1. **C 的生存期规则**：C11 §6.2.4p6 规定，块内自动对象的生存期在“该块执行以任何方式结束”时终止。`body` 在 `yield` 所在嵌套块之外，从 `yield` 跳到 `body` 就结束了 `iter fn` 内层 `if`/`while` 块的执行；再 `goto` 回来时，块内局部量的值**不确定**。这不是 `-Wall -Wextra` 能拦下的错误，`-O2` 下可能被错误编译，UBSan 也不保证报出。
+  2. **JS 没有 `goto`**：要回到嵌套 `while` 中间继续执行，需要把整个 `iter fn` 体变换为平坦状态机（类似 regenerator），§4.2 的“`backend/js/gen.ts` + `jrt.ts` 同构支持”没有给出任何方案。
+  3. **LIFO 依赖恢复点**：提前 `break` 时需要析构哪些 `iter fn` 局部量，取决于当前停在哪个 `yield`，必须有按站点区分的析构表或 drop 标志。§3.3 表第 2、3、6 行没有交代，C99 可恢复故障的 `frameCleanupFn`（`emit_stmt.ts:1676`）同样需要覆盖这些槽位。
+- **修订要求**（`P23b-Q2`）：
+  - **推荐**：$m = 1$ 时直接内联，即现方案；$m \ge 2$ 时把 **`body` 外提为局部函数**（C99 为 `static` 函数 + 指向调用方局部量的环境结构体；JS 为内部函数），在每个 `yield` 站点调用，`break` / `continue :outer` / `return` / `?` 通过返回控制码回传，由站点分派。`iter fn` 局部量留在原位，既没有 C 生存期问题，JS 也天然可行，`MAX_YIELD_SITES` 随之可以取消；
+  - **备选**：$m$ 较小时复制 `body`；
+  - 如坚持状态标签方案，必须写明“全部 `iter fn` 局部量（含临时量）提升到展开块顶层 + 每站点 drop 标志 + JS 状态机变换”的完整规则。
+
+### A.3 Major
+
+#### A-M1　跨模块原位展开引用定义模块的 `static` 私有函数，C99 多 TU 下无法编译或链接（已由源码坐实）
+
+- **证据**：
+  - `compiler/src/backend/c99/emit_decl.ts:2047-2062` 的 `emitMonoFnFwdDecls` 把非外部函数一律发为 `static`，放进定义模块的 `privateFwdDecls`；
+  - `context.ts:1135-1144` 的 `isExternalFn` 规定：`pub` 自由函数、全部方法（`ownerTypeKey !== null`，含私有方法）是外部的，**私有自由函数不是**；
+  - `emit_modules.ts:105-127` 生成的模块 `.h` “只含对外公开 / 跨模块原型，绝不含私有 static 函数”，各模块 `.c` 独立成 TU（第 158-185 行）。
+- **后果**：
+  - `HashMap.iterate` 若调用本模块私有自由函数 `probe_next(...)`，在下游 TU 展开后就引用了一个不可见的 `static` 符号；
+  - 模块级私有 `helpers`（闭包体、清理回调）、帧 `typedefs` 与模块私有 `static` 绑定也有同样问题；
+  - 私有方法因为一律 `extern`，碰巧不受影响，但这是实现巧合，不是规范保证。
+- **修订要求**（`P23b-Q3`）：
+  - **推荐**在 A 的基础上补“**按需提升**”规则：被跨模块展开体引用的私有项，以带模块前缀的内部符号（如 `__jn_int_<mod>_<fn>`）发为外部链接，原型写入单独的内部头（不进 `.jni` 防火墙公开头）；
+  - 写明这一点与 `P-30 v2` 裁定 5A（“`pub @spin fn` 定义处禁止引用私有项”）**有意不同**的理由：`iter fn` 已在定义处完成检查，只是后端复用其 IR；
+  - JS 后端 `generateJs` 一次接收全部模块（`gen.ts:7473`），预计不受影响，但需实施方用探针确认。
+
+#### A-M2　`yield` 位于 `mask [Unsafe]` / `uncheck(...)` / `rcheck(...)` 块内时，调用方 `body` 被包进库方的消解 / 守卫区
+
+- **证据**：
+  - `R01 §6.2.2` 第 2 条规定，展开后的代码**就是语义**；
+  - [`R04` §5.2/§5.3](../reference/04_errors_and_effects.md) 规定 `mask [Unsafe]` 是消除 `Unsafe` 的唯一途径，并且要“阻断向上推导”。
+- **攻击**：库的 `iter fn` 写成 `mask [Unsafe] { … yield x … }`。调用方模块没有 `Unsafe` 授予，却在 `for` 体里解引用裸指针：展开后这段代码位于库的 `mask` 块内，`Unsafe` 被吸收，`E0204` 漏报。`uncheck` 的免检证明（`BoundsProver`）与 `rcheck` 的守卫，也会在跨越任意调用方代码时继续生效。
+- **修订要求**（`P23b-Q7`）：
+  - **推荐**：`yield` **禁止**出现在 `mask` / `uncheck` / `rcheck` 块内（新诊断码）；
+  - **备选**：规定 `body` 在语义上位于这些区域之外，效果推导与免检范围都不覆盖 `body`。
+
+#### A-M3　消费式二元迭代的绑定形态三方矛盾：`HashMap.into_iterate` 写得出、用不了
+
+- **证据**：
+  - 本提案 §3.1 第 2 条：返回类型写成顶层二元组 `-> (A, B)` 时，调用点**必须双绑定** `for k, v in …`；
+  - [`R08 §4.5`](../reference/08_ownership_and_borrowing.md) 现行规定：“消费式遍历仅限单绑定……双绑定任何绑定均不得带 `own`”；
+  - [`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md) §3.2 第 253 行与第 262-267 行：`pub iter fn into_iterate(own self) -> (K, V)` 以 `yield own (own entry.key, own entry.val)` 产出，调用写 `for own (k, v) in own c`（元组模式）。
+- **后果**：按本提案规则，二元消费迭代只能双绑定，而双绑定又不许带 `own`。结论是 `std.collections` 映射类容器的消费式遍历**无合法写法**。
+- 另有两处同类问题：
+  - `R01 §6.2.2` 第 1 条现行写明“禁止 `iter fn` 调用作消费式遍历迭代源（报 `E0211`）”，§6.2.3 写明“严禁 `yield own`”。本提案 §4.2 只笼统写了“`R01 §6.2`”，没有点名要改写这两条；
+  - §3.2 阶段 1 写“仅经 `for own pat in own c` 触发”，与 `P-39` 第 256 行允许 `for own … in own <iter-call>` 不一致。
+- **修订要求**（`P23b-Q8`）：
+  - **推荐**：消费式二元 `iter fn` 用 `for own (k, v) in own c` 元组模式，并修改 §3.1 第 2 条的判别规则（`own self` 二元生成器按元组产出），同步改写 `R08 §4.5`；
+  - 与 `P-39` 统一“消费源”的语法范围；
+  - 在 §4.2 触点中逐条点名 `R01 §6.2.2` 第 1 条、§6.2.3 与 `R08 §4.5`。
+
+#### A-M4　诊断码误配与缺码（R15 单一真值源）
+
+- `trait` 中写 `iter fn`，§3.1 写“报 `E0105` 或 `E0112`”。但 `E0112` 是 `UNKNOWN_ATTRIBUTE`（R15 第 50 行），与此无关。应只用 `E0105`，或新设专码。
+- 递归环拟复用 `E0342_CYCLIC_TYPE_OR_CONST`。R15 第 123 行把它限定为“`type` 别名或 `const` 循环依赖”，语义不符。建议设专码，或正式扩写 `E0342` 的判定（须走 `diag-sync`）。
+- 普通 `fn` / 闭包体内写 `yield`、超出 `MAX_ITER_INLINE_DEPTH` 或 `MAX_YIELD_SITES`，正文只写“静态语法/语义错误”，**没有码**。
+- `iter fn` 内写带值 `return` 报 `E0345_TYPE_MISMATCH`，可以接受。
+
+#### A-M5　定义处模块化检查的“`yield` 契约”没有成文；`mut self` 与其他 `own` 形参的 `iter fn` 未覆盖
+
+- **问题**：§3.4 说“检查在定义处 100% 完成”，却没有写明检查器在 `yield` 处对外部世界作何假设。健全性依赖一条双边契约：
+  1. **定义侧**：把 `yield e` 视为调用一个不透明过程，它可以执行任意代码，但**不能**触及已冻结的接收者 / 借用实参，也不能触及 `iter fn` 局部量；因此跨 `yield` 的借用和视图保持有效；
+  2. **调用侧**：保证 `body` 遵守上述冻结。冻结完备性的边界正是 A-B1 的 `gc` 情形。
+- **未覆盖**：
+  - `iter fn (mut self)` 是否允许（冻结应升级为独占）；
+  - `self` 以外的 `own` / `mut` 形参在展开中的所有权去向；
+  - `yield` 产出右值临时量时 `own` 的写法：`P-39` 要求 `UniqueMove` 必须写 `yield own`（漏写报 `E0211`），而 `W0203` 判定 `own` 作用于“调用返回值、构造表达式”属多写。二者在 `yield own make()` 上冲突。
+- **修订要求**：把双边契约写成 §3.2 的规范条款；`mut self` / 其他形参的范围列入 `P23b-Q6`；写明 `own` 的必写要求只针对具名位置，临时量一律不写。
+
+### A.4 Minor
+
+1. **a-1** §3.4 第 1 条“赋给块外变量报 `E0202`”：视图驻留到更长寿位置的基本判定是 `E0203`（R09 §3.1 基本形）。`E0202` 的“块尾视图……流入外层绑定”只覆盖块尾值。请按 R09 写明各情形用哪个码。
+2. **a-2** `yield own (own a, own b)`（`P-39` 第 267 行）中，外层 `own` 作用于元组构造，按 `W0203` 属多写。二元消费产出的规范写法应统一为 `yield (own a, own b)`，或另定专门规则。
+3. **a-3** 展开须在**已解析的 IR** 上进行，以排除名字捕获：`iter fn` 局部量 `i` 与调用方 `body` 中的 `i` 互不遮蔽。正文只给 `__iter_self` 一个卫生名，建议写成一条通用规则。
+4. **a-4** 示例 `pub iter fn split(self: str, sep: u8)` 不是合法接收者写法，而且对内建 `str` 写固有 `impl` 会触发 `E0513`。`std.str.split` 应写成自由函数 `split(s: str, sep: u8)`，P2 用例同步修改。
+5. **a-5** `MAX_ITER_INLINE_DEPTH = 16` / `MAX_YIELD_SITES = 16` 是语言可观测上限，应写进 `R01 §6.2` 并配码。若采纳 A-B2 的推荐方案，`MAX_YIELD_SITES` 可以删除。
+6. **a-6** §3.3 表第 6 行“可恢复故障按既有栈帧异常拆除链”：C99 侧要确认提升后的 `iter fn` 槽位与 drop 标志已纳入帧清理回调，并在 `E46` 故障注入中给出多 `yield` 用例。
+
+### A.5 实测与核对记录（基线 `df7d0c6eb`）
+
+探针 q5 见 [`docs/tests/2026-12-11_p06_p23b_review_probes/`](../../../tests/2026-12-11_p06_p23b_review_probes/run_probes.sh)。
+
+| 项 | 方法 | 结果 |
+| :-- | :-- | :-- |
+| q5 | 在 `impl R` 中写 `pub iter fn it(self) -> i64 { yield 1 }` 并 `check` | 2 × `E0109_DEFERRED_FEATURE_NOT_IN_MVP`，与 §1 一致 |
+| R14 行号 | `sed -n 191p;269p` | `FnHeader`（`[ "async" \| "iter" ]`）、`YieldStmt = "yield" , Expr` 属实 |
+| R15 码义 | 逐条比对 R15 第 50/58/59/64/123/126/130/165 行 | `E0349`、`E0211`、`E0345` 引用正确；`E0112`、`E0342` 误配（A-M4） |
+| C99 链接 | 阅读 `emit_decl.ts:2047-2062`、`context.ts:1135-1144`、`emit_modules.ts:105-185` | 私有自由函数 `static`、公开头不含私有原型（A-M1） |
+| gc 冻结 | 阅读 `R13 §8.2–§8.5` | 按名冻结对 `gc` 路径不完备，已由规范明文承认（A-B1） |
+| P-39 协同 | 阅读 `P-39` 第 252-275 行 | 二元消费迭代写法与本提案 §3.1、`R08 §4.5` 冲突（A-M3） |
+
+### A.6 待裁定项独立建议与新增项
+
+| 编号 | 评审建议 | 理由 / 附加条件 |
+| :-: | :-- | :-- |
+| `P23b-Q1` | **有条件同意 A**（一步平权） | 前提：A-B1、A-B2、A-M1 先闭环。这三项与开放范围无关（`std` 自己就会踩到），选 B 也不能规避，所以没有理由为它们而保守分步 |
+| `P23b-Q2` | **不同意 A 原文；推荐 A′** | $m=1$ 直接内联；$m \ge 2$ 把 `body` 外提为局部函数，配控制码返回（A-B2）。递归环**设专码**，不复用 `E0342` |
+| `P23b-Q3` | **同意 A，补“私有项按需提升为内部符号”** | 见 A-M1；写明与 `P-30` 5A 的差异理由 |
+| `P23b-Q4` | **同意 A** | `\|>` 惰性流继续保持 `E0109` |
+| **`P23b-Q5`（新）** | `gc` 路径接收者 / 实参（A-B1）：**推荐整段 `for` 登记 `KB` 运行期读访问** | 备选：静态拒绝 |
+| **`P23b-Q6`（新）** | `iter fn (mut self)` 及 `self` 以外的 `own`/`mut` 形参（A-M5）：**推荐首版只开放 `self` / `own self` 接收者与只读形参**，其余报 `E0109` | 缩小首版证明面 |
+| **`P23b-Q7`（新）** | `yield` 位于 `mask` / `uncheck` / `rcheck` 块内（A-M2）：**推荐禁止并设码** | 防效果洗白与守卫外溢 |
+| **`P23b-Q8`（新）** | 消费式二元迭代的绑定形态（A-M3）：**推荐 `for own (k, v) in own c`** | 与 `P-39` 合批改写 `R08 §4.5` |
