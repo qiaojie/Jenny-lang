@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261210-std-found-2a-generics-invariant.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261210-std-found-2
-- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：10143495
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h39m（Agent 1h22m + 测试 16m44s）；消耗：agy 2.40M · claude 20.25M ($8.99)
+- 工作分支：orch/T-20261210-std-found-2a-generics-invariant；最新提交：b07c4e25
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h50m（Agent 1h28m + 测试 21m39s）；消耗：agy 2.53M · claude 20.25M ($8.99)
 
 ## 状态迁移
 
@@ -21,11 +21,12 @@
 | 2026-12-10 16:40:20 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b3a82361 |
 | 2026-12-10 16:46:08 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261210-std-found-2a-generics-invariant |
 | 2026-12-10 17:02:48 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-10 17:13:59 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3ddd4533 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m13s · regress 3m38s · regress --catalog 0s；合计 4m51s
-- verify：通过 @a38d3ed0（第 2 次，290.9s；regress 50/50）
+- 自检分步耗时：preflight 1m14s · regress 3m41s · regress --catalog 0s；合计 4m55s
+- verify：通过 @9d3027ca（第 1 次，294.7s；regress 50/50）
 - 预检分步耗时：preflight 2m4s · regress 3m39s · regress --catalog 0s；合计 5m44s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -42,6 +43,8 @@
 - D418 按实施 SOP §4.3 连带补齐了 C99 端 pub fn 实例方法入口/出口/错误出口 invariant 编织与配对 .jni 不变式继承，并通过中立层唯一判定函数与现有 requires/ensures 契约开关保持双端 1:1 一致。
 - D415 已彻底移除 std::std.mem 硬编码特判，仅对未装载依赖的单文件内联测试夹具保留结构性回退（c.declKey 为空且 this.fns 无该声明），待单文件测试统一接入包装载器后可退役。
 - 全仓最后一个活跃临时措施 T21 已退役（TEMP(T*) 清零为 0），且对试探性表达式静态路径头（如 f64.NAN.is_nan()）做了标量常量防误伤收口，全部真实类型位仍维持严格失败关闭。
+- 中立层 sema/type_subst.ts#lookupMethodBlueprintDecl 现由 jrt（gen.ts#emitFn）与 C99（emit_stmt.ts#emitMonoFnDef）共同消费，实例方法蓝图查找严格按 Owner.name 匹配不再回退裸名。
+- 验收线另行登记的基线既有缺陷 D443（emit_stmt.ts#collectFnContracts 裸名回退）按验收指引保持未触碰，留待后续专单处理。
 
 ## 流程摩擦
 
