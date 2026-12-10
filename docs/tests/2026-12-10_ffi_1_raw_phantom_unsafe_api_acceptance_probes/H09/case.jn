@@ -1,0 +1,7 @@
+type V = Vec<i32>
+fn a1(v: V) -> raw i32 { return v.as_ptr() }
+fn a2(h: heap Vec<i32>) -> raw i32 { return h.as_ptr() }
+fn a3(arr: [4]i32) -> raw i32 { return arr.as_ptr() }
+fn a4(s: String) -> raw u8 { return s.as_ptr() }
+fn a5(s: str) -> raw u8 { return s.as_ptr() }
+fn a6(s: []i32) -> raw i32 { return s.as_ptr() }

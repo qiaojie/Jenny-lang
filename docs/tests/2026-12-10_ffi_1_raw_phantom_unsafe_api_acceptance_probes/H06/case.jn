@@ -1,0 +1,16 @@
+struct S { pub v: i64 }
+impl S {
+  @unsafe_api("pre")
+  fn make() -> S { return S { v: 1 } }
+}
+type Al = S
+fn direct() -> i64 { return S.make().v }
+fn via_alias() -> i64 { return Al.make().v }
+fn via_alias_value() -> i64 {
+  var r: i64 = 0
+  mask [Unsafe] {
+    val f: fn() -> S = Al.make
+    r = f().v
+  }
+  return r
+}

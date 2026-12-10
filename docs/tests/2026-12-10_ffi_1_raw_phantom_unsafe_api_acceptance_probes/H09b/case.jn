@@ -1,0 +1,18 @@
+fn b1(s: []i32) {
+  mask [Unsafe] { val p = s.as_mut_ptr() }
+}
+fn b2(s: String) {
+  mask [Unsafe] { val p = s.as_mut_ptr() }
+}
+fn b3(s: str) {
+  mask [Unsafe] { val p = s.as_mut_ptr() }
+}
+fn b4(v: Vec<i32>) {
+  mask [Unsafe] { val p = v.as_mut_ptr() }
+}
+fn ok(mut v: Vec<i32>, s: mut []i32) {
+  mask [Unsafe] {
+    val p = v.as_mut_ptr()
+    val q = s.as_mut_ptr()
+  }
+}

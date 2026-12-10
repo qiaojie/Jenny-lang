@@ -1,0 +1,4 @@
+@unsafe_api("pre")
+fn danger(x: i64) -> i64 { return x }
+fn shadow(danger: fn(i64) -> i64) -> i64 { return danger(1) }
+fn renamed(g: fn(i64) -> i64) -> i64 { return g(1) }

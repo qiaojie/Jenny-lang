@@ -1,0 +1,25 @@
+```jenny_decl
+module case
+pub fn sz() -> i64
+```
+
+```jenny_test
+struct W { a: u8, m: Phantom<String>, b: u8 }
+struct G<T: NonView> { m: Phantom<T>, k: i64 }
+
+test "phantom zero size and runtime" {
+  assert(sz() == 5)
+  val g: G<heap i64> = G { m: Phantom {}, k: 7 }
+  assert(g.k == 7)
+  var v: Vec<Phantom<i64>> = Vec.new()
+  v.push(Phantom<i64> {})
+  v.push(Phantom {})
+  assert(v.len() == 2)
+  val e1: bool = Phantom<i64> {} == Phantom<i64> {}
+  assert(e1)
+  assert(sizeof<Phantom<String>>() == 0)
+  assert(alignof<Phantom<i64>>() == 1)
+  assert(sizeof<W>() == 2)
+  assert(sizeof<G<String>>() == 8)
+}
+```

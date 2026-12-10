@@ -1,0 +1,8 @@
+struct Pt { x: i64, y: i64 }
+impl Pt { fn sum(self) -> i64 { return self.x + self.y } }
+fn f1(p: raw Pt) -> i64 { return p.x }
+fn f2(p: raw(mut) Pt) -> i64 { return p.sum() }
+fn f3(p: raw? Pt) -> i64 {
+  if p != null { return p.y }
+  return 0
+}

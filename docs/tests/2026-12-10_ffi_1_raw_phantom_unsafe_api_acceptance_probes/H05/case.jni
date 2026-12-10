@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+@unsafe_api("pre")
+pub fn danger(x: i64) -> i64
+pub fn user() -> i64
+```

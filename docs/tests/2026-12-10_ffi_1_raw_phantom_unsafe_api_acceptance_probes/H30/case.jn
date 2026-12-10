@@ -1,0 +1,8 @@
+module case
+import sub.rv
+import sub.rv.{RawVec}
+struct Node { v: i64 }
+type RV = rv.RawVec<gc Node>
+fn a(x: RawVec<gc Node>) {}
+fn b(x: RV) {}
+fn c(x: rv.RawVec<i64>) {}

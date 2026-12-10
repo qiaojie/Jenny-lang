@@ -157,3 +157,19 @@
   - 导出副本 6 刀撤回变异（M1 `D385` 自动脱壳、M2 `@unsafe_api` 值位置、M3 `@safe_send` 递归、M4 `FfiSafe` 拒 `bool`、M5 `Phantom` `MayContainStrongGc` 穿透、M6 `jrt` `raw` 失败关闭）：**6 / 6 均立红命中**；
   - 台账与提案：`docs/ledger/compiler.md` `D385` 已标“已实施修复，待独立验收”；`P-02`、`P-39` 与 `proposal/README.md` 已同步本单实施完成状态。
 - **需留意与交接**：详见任务日志 `docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md` 的 `## 需留意事项（告知）` 与 `## 没做 / 交接`（含用户决策 Q1(3) `E0601` 标 `已分配` 偏离交接单 §1.1 #2、`P-02 §8.4` 表格 `CP<str>` `E0203` 笔误记录，以及留给 `FFI-2`～`FFI-4`、`P39-1`、`P39-2` 的边界项）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-11；验收对象 `7c138054`（已合入基准 `develop` `c3fb906e`，唯一冲突 `docs/design/specs/proposal/README.md` 的处理见报告 §1）
+- **报告**：[`docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)；留出探针 `docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/`
+- **退回理由**：五维探针 25 组里 21 组符合，`D385` 已正确封堵；但发现 2 处本单范围内的漏网：
+  1. **F1（健全性）**：经类型别名调用 `@unsafe_api` 关联函数（`type Al = S; Al.make()`，本地 / 成员导入 / 模块限定别名均是）放在 `mask [Unsafe]` 块外零诊断，绕过 `E0611`；根因是 `verify/ffi/unsafe_boundary.ts` `typeHostOfExpr` 没有先展开别名；
+  2. **F2**：非可空 `raw T` / `raw(mut) T` 写 `== null` / `!= null` 零诊断，P-02 §8.3 与本交接单 §1.2 #2 要求 `E0345`；
+  3. **G1（语料缺口）**：`raw → raw(mut)`、`raw? → raw(mut)?` 反例只有 `tests/ffi/run_tests.ts` T1 单测锁住，`spec_corpus` 缺格。
+- **返工清单**：见报告 §6.1（F1 修别名展开并补 3 条以上 `E0611` 语料；F2 补 `E0345` 判定与正反例；G1 补两条 `E0345` 语料；任务日志「请验收线确认项」第 3、5 条注明已被 Q1 取代）。
+- **硬红线说明**：`regress --full` 48 / 50（`E20`、`E49`）由基准 `develop` `f062e498` 增加 `std.mem` 测试块引起，merge-base 基线 1:1 复现，与本单无关，已登记 **`D451`**；需 `develop` 侧先修，否则复核时仍会撞同一硬红线。另登记基线既有 **`D452`**（经句柄 / `raw(mut)` 给字段赋值报 `E0348` 而非 `E0339`）。
+- **台账与提案**：本轮退回，不追加 `D385` 的「已验收」，不改 `P-02` / `P-39` 状态行与 `todo.md`。
+- **返工方须在文末追加 `## 完成情况汇总（返工）`。**

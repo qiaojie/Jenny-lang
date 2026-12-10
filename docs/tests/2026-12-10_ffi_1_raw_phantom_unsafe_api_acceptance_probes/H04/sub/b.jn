@@ -1,0 +1,5 @@
+module sub.b
+pub struct S { v: i64 }
+impl S {
+  pub fn get(self) -> i64 { return self.v }
+}
