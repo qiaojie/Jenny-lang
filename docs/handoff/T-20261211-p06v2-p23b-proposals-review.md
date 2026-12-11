@@ -103,3 +103,18 @@
   - A-B2（`P23b-Q2` A′）：彻底废弃 C11 UB 的 `goto` 回跳；$m = 1$ 直接原位内联，$m \ge 2$ 将 `body` 外提为唯一不可逃逸局部函数 + 控制码分派，自动保障严格 C99 生存期、LIFO 析构、`frameCleanupFn` 覆盖与 JS 同构，取消 `MAX_YIELD_SITES`；
   - A-M1～A-M5 与 a-1～a-6 全项闭环：C99 多 TU `pub iter fn` 可达私有项按需提升为内部外部链接符号并写入独立内部展开头；静态禁 `yield` 嵌套于 `mask`/`uncheck`/`rcheck`；消费二元迭代统一 `for own (k, v) in own c` + `yield (own a, own b)`（消除 `W0203` 冲突，逐条点名 `R01 §6.2.2`/`§6.2.3`/`R08 §4.5`）；成文化假设-保证双边 `yield` 契约与首版参数模态边界；新配全仓空闲码 `E0120`、`E0229`、`E0354`。
 - **范围与门禁**：严格遵守铁律 3，未修改任何现行规范卷（含 `RT-Vol.1`）、四大真值源、生成物、编译器源码或语料；修订日志见 [`T-20261211-p06v2-p23b-proposals-revision.md`](../log/tasks/T-20261211-p06v2-p23b-proposals-revision.md)。
+
+---
+
+## 定点复核汇总（claude-acceptance，2026-12-11）
+
+- **对象**：`agy-design` 修订 `a2a474623`（`P-06 v2.1`、`P-23b v1.1`）。附录 A、B 原文核对未被改动。
+- **`P-06 v2.1`** → [附录 D](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-dv21-定点复核claude-acceptance2026-12-11)：**定点小修后可拍板**。
+  - 2 个 Blocker 闭环，Major 7/8 闭环，9 个 Minor 闭环。
+  - 遗留 **1 个 Major（R-1）**：`fmt.write` 下沉路径先全求值、非下沉路径交错求值，仍不等价；伪码 `val __v = e` 对独占值是移动（`E0211`）；`fmt.write(mut sb, f"{sb}")` 下沉后即 `sb.fmt_display(mut sb)`，未定报错还是回退。
+  - 新增 Minor 2 个：固有方法遮蔽 `builtin_default` 的拦截只覆盖 `to_string`；`str?` 期望类型未定义。
+- **`P-23b v1.1`** → [附录 C](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-cv11-定点复核claude-acceptance2026-12-11)：**可交用户拍板 `P23b-Q1`～`Q8`**。
+  - 2 / 5 / 6 全部闭环。
+  - 新增 Minor 4 个：trait 内 `iter fn` 等写法现行文法可解析，报 `E0105` 需同步收窄 `R14`；控制码 `3 + k` 冲突；`gc` 路径 `KB` 守卫与内建容器行为差异及 `E0215` 分工；`E0349` 文案同步。
+- **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_rereview_probes/`](../tests/2026-12-11_p06_p23b_rereview_probes/run_probes.sh) 8/8；原探针目录复跑结果见日志 §5。
+- **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料；`node compiler/tools/docs_audit.ts` 结果见日志。

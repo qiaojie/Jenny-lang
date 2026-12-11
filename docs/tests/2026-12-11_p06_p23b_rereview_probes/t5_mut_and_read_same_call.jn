@@ -1,0 +1,7 @@
+// expect: OK
+fn push_len(mut v: Vec<isize>, n: isize) { v.push(n) }
+pub fn f() -> isize {
+  var v: Vec<isize> = Vec.new()
+  push_len(mut v, v.len())
+  return v.len()
+}

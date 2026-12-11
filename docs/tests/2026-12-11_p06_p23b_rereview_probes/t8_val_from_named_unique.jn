@@ -1,0 +1,6 @@
+// expect: E0211
+pub fn f() -> isize {
+  val v: Vec<isize> = Vec.new()
+  val t: Vec<isize> = v
+  return t.len() + v.len()
+}

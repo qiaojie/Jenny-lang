@@ -1,0 +1,5 @@
+// expect: E0109
+pub error E { A = "a" }
+pub iter fn g(n: i64) -> i64 ! E {
+  yield n
+}

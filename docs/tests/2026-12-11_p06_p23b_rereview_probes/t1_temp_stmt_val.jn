@@ -1,0 +1,6 @@
+// expect: E0207
+fn mk() -> String { return String.from_str("abc") }
+pub fn f() -> isize {
+  val s: str = mk().as_str()
+  return s.len()
+}
