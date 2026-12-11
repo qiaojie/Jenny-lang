@@ -129,6 +129,7 @@
 | [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（待裁定） | 待用户裁定空块盖章固有方法契约口径后排期 |
+| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 待裁定 | 待用户裁定口径（严格报错 vs 放宽正文） |
 | [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
 
 ## 条目详情
@@ -1697,6 +1698,27 @@
 - **修法 / 关闭条件**：先请用户裁定空块盖章 `impl Trait for Type {}` 的契约作用域（直接调固有方法是否受 Trait 契约约束，还是仅经 Trait 视图/泛型/dyn 路径检查）；拍板后统一补齐 `mono.ts:recordVTable` 空块固有方法解析与双后端契约织入并加回归锁后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，待裁定，2026-12-11 `agy-code` 依 `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充 #1 经发号器领号登记）
+
+### D466
+
+> **同一行两条语句之间不写 `;` 也被接受（规范正文与 EBNF 矛盾，编译器随 EBNF）**
+
+- **来源**：`T-20261211-p41-and-fv-mvp-review`（`P-41` / FV MVP 联合独立评审）。在导出副本中把 `decreases` 加入词法续行集 `LINE_START_CONTINUE` 做变异时，行首 `decreases = …` 被并到上一行后仍零诊断，追查到本问题；最小复现 [`x17_same_line_two_stmts_no_semi.jn`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)；2026-12-12 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：规范（`R14 §1.4` 正文与附录 A `Block` 产生式）+ `compiler/src/frontend/rd_parser.ts` `parseBlock`
+- **运行违例**：否（不产生内存不安全；影响的是“漏写分号 / 换行被续行吞掉”时能否在解析期报错）
+- **现象**：
+  - `R14 §1.4` 正文：“语句以换行符 `\n` 自然终结；同一行书写多条语句时才使用 `;` 分隔”。
+  - `R14` 附录 A：`Block = "{" , { Stmt } , [ Expr ] , "}"`，整个 EBNF 不含 `;` 记号，语句之间没有分隔要求。
+  - `rd_parser.ts` `parseBlock` 每条语句前只 `skipSemis()`，不要求语句之间存在分号（显式或 ASI 注入）。
+  - 实测 `x17`：函数体内同一行写 `val x: i64 = 2 decreases = decreases + x`（`decreases` 为前一行声明的 `var`），`check` 零诊断。
+  - 影响：漏写分号或误加续行触发词时，相邻语句会被静默拼接而不是报 `E0105`。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn`，现行零诊断；按 `R14 §1.4` 正文应报 `E0105`
+- **修法 / 关闭条件**：先请用户裁定口径。
+  - **A（严格）**：语句之间须有分隔（显式 `;` 或 ASI 注入的换行分号），附录 A 补分隔记号，`parseBlock` 对同一行无分隔的相邻语句报 `E0105`；补正反例语料，并对全语料、`library/` 与规范示例跑一次回归，确认无现存写法依赖宽松行为。
+  - **B（放宽）**：保留现行解析行为，把 `R14 §1.4` 正文改为与 EBNF 一致。
+  - 两案都须同批改规范、生成物与语料（铁律 3）。
+- **状态轨迹**：
+  - 待裁定（🟡 Minor，2026-12-12 `claude-acceptance` 登记；`develop` @ `f1aef1080` 实测）
 
 ### D467
 

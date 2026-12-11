@@ -27,7 +27,7 @@
 | `x14_overlapping_mut_views_as_args.jn` | check | 重叠子视图 / 两次 `as_mut_slice()` 作两实参 → `E0106` | MVP A.1 |
 | `x15_default_mode_mut_slice_param_writes.jn` | run | 默认模式 `s: mut []i64` 形参的写对调用方可见 | MVP MB1 |
 | `x16_pub_field_breaks_invariant.jn` | run | `pub` 字段外部写坏 invariant 后调 `pub fn` → `CONTRACT_VIOLATION`（invariant） | MVP MB2 / P-41 PM6 |
-| `x17_same_line_two_stmts_no_semi.jn` | check | 同一行两条语句无 `;` 零诊断（既有偏差） | P-41 PMi5 |
+| `x17_same_line_two_stmts_no_semi.jn` | check | 同一行两条语句无 `;` 零诊断（既有偏差，台账 `D466`） | P-41 PMi5 |
 | `tdiv_semantics_check.ts` | node | `jn_tdiv` / `jn_trem` 与截断语义 15,500 点 0 不一致 | MVP A.1 |
 
 导出副本变异（不入库）：`git archive HEAD compiler library` 到 scratch，在 `compiler/src/frontend/lexer.ts` 的 `LINE_START_CONTINUE` 中加入 `"decreases"`，对 `x2` 跑 `check`，退出码 `0`。
