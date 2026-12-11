@@ -1,0 +1,15 @@
+```jenny_decl
+pub trait TA { fn cv(self) -> i64 }
+pub trait TB { fn cv(self) -> i64 }
+impl TA for []i64 {
+  fn cv(self) -> i64
+    ensures result == 10
+}
+impl TB for []i64 {
+  fn cv(self) -> i64
+    ensures result == 20
+}
+pub fn h07_a_ok() -> i64
+pub fn h07_b_ok() -> i64
+pub fn h07_b_bad() -> i64
+```

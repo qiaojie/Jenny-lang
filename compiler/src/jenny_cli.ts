@@ -768,7 +768,16 @@ function cmdRun(args: readonly string[]): number {
     }
     outcomes.push(drive(ld, d, decls, 0, targetModKeys));
   } else if (args.includes("--all")) {
-    for (const d of decls.fns.values()) outcomes.push(drive(ld, d, decls, 0, targetModKeys));
+    // 关闭 D449（设计卡 FC-7）：--all 仅枚举入口文件/入口模块自身的顶层非泛型带体自由函数，彻底排除依赖模块与 .jni jenny_test 围栏内声明
+    for (const inp of inputs) {
+      if (!entryFiles.has(resolve(inp.file))) continue;
+      if (inp.fenceKind === "jenny_test") continue;
+      for (const it of inp.ast.items) {
+        if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
+          outcomes.push(drive(ld, it, decls, 0, targetModKeys));
+        }
+      }
+    }
   } else {
     for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn, targetModKeys));
   }

@@ -1,0 +1,11 @@
+import std.cmp
+import std.mem
+struct Reverse { pub value: i64 }
+impl Reverse {
+  pub fn get(self) -> i64 { return self.value }
+}
+fn main_check() -> i64 {
+  val r: Reverse = Reverse { value: 4 }
+  val q: cmp.Reverse<i64> = cmp.Reverse { value: 3 }
+  return r.get() * 10 + q.value
+}

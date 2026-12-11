@@ -1,0 +1,28 @@
+trait Shout { fn loud(self) -> i64 }
+impl Shout for str { fn loud(self) -> i64 { return 10 } }
+impl Shout for String { fn loud(self) -> i64 { return 20 } }
+impl Shout for literal { fn loud(self) -> i64 { return 30 } }
+
+fn t_str() -> i64 {
+  val s: str = "hello"
+  return s.loud()
+}
+
+fn t_string_from_lit() -> i64 {
+  val s: String = "hello"
+  return s.loud()
+}
+
+fn t_string_from_str() -> i64 {
+  val s: String = String.from_str("hello")
+  return s.loud()
+}
+
+fn t_lit_var() -> i64 {
+  val s: literal = "hello"
+  return s.loud()
+}
+
+fn t_lit_direct() -> i64 {
+  return "hello".loud()
+}

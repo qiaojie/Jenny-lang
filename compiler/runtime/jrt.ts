@@ -465,6 +465,8 @@ export interface StrBuf {
 export interface StrV {
   readonly k: "str";
   sb: StrBuf;
+  /** 关闭 D351：标记静态字符串字面量（literal），与 String 区分运行期分派与边界定型 */
+  readonly lit?: true;
 }
 /**
  * 视图：str / []T（core/03）。字符串视图校验缓冲区存活；切片视图在创建时快照所覆盖的单元
@@ -4676,7 +4678,7 @@ export class Runtime {
     if (norm !== null) {
       if (isLoc(v)) {
         const base = norm.endsWith("?") ? norm.slice(0, -1) : norm;
-        if (norm === "guard" || parseTupleSlotTy(base) !== null) {
+        if (norm === "guard" || parseTupleSlotTy(base) !== null || base === "str" || base === "String" || base === "literal") {
           v = this.coerce(v, norm, site);
         } else {
           // 借用形参（mut / self / 泛型只读 T 经 stabilize 保留的 Loc）：核对所指现值族，保持 Loc 不破坏借用追踪
@@ -4929,7 +4931,7 @@ export class Runtime {
    * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限经单一入口
    * `checkBuiltinSize` 报统一可恢复级故障 `BAD_LENGTH`（next/07 §2 第 4 条，G-37）。
    */
-  allocStack(nv: Value, fill: Value, site: string, elemTy: string | null = null): View {
+  allocStack(nv: Value, fill: Value, site: string, elemTy: string | null = null, elemDict?: Value): View {
     const n = this.val(nv, site);
     const len = checkBuiltinSize(n, "`new stack`", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) });
     const count = Number(len);
@@ -4946,7 +4948,17 @@ export class Runtime {
     const carrier: ExclCarrier = { kind: "buf", roots: [] };
     buf.excl = carrier;
     const tag = this.pushExclTag(carrier, null, "mut", 0, count, false, site);
-    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count, mutable: true, exclTag: tag };
+    return {
+      k: "view",
+      sb: null,
+      buf,
+      cells: [...buf.cells],
+      lo: 0,
+      hi: count,
+      mutable: true,
+      ...(elemDict !== undefined ? { dicts: [elemDict] } : {}),
+      exclTag: tag,
+    };
   }
 
   /** 水位恢复：mark 之后的栈缓冲区逆序失效——单元置死、缓冲资源释放，残留视图访问报 STALE_REF/UAF */
@@ -5879,7 +5891,7 @@ export class Runtime {
       case "enum":
         return d.t;
       case "str":
-        return "String";
+        return d.lit === true ? "literal" : "String";
       case "vec":
         return `Vec<${d.t}>`;
       case "slotbuf":
@@ -6003,7 +6015,7 @@ export class Runtime {
           : { k: "res", ok: v.ok, v: this.copy(v.v, site, depth + 1) };
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
-        return { k: "str", sb: v.sb };
+        return { k: "str", sb: v.sb, ...(v.lit === true ? { lit: true as const } : {}) };
       case "gc":
         return gcRetain(v, site, this.gcHost, "copy");
       case "gc_weak":
@@ -6457,7 +6469,7 @@ export class Runtime {
   // ---- 字符串（core/01 §3：两态，无 SSO，全部为共享缓冲；R0 §6） -------------------
 
   literal(text: string): StrV {
-    return { k: "str", sb: { res: null, text, bytes: utf8Encode(text) } };
+    return { k: "str", sb: { res: null, text, bytes: utf8Encode(text) }, lit: true };
   }
 
   string(text: string, site: string): StrV {
@@ -6937,6 +6949,7 @@ export class Runtime {
       } else {
         this.checkRecExcl(base, "read", 0, cells.length, false, site);
       }
+      const viewDicts = this.arrayElemDicts(base);
       return {
         k: "view",
         sb: null,
@@ -6947,7 +6960,7 @@ export class Runtime {
         hostCell: root.cell,
         hostGen: root.cell.gen,
         ...(mutable ? { mutable: true } : {}),
-        ...(base.dicts !== undefined ? { dicts: base.dicts } : {}),
+        ...(viewDicts !== undefined ? { dicts: viewDicts } : {}),
         ...(exclTag !== undefined ? { exclTag } : {}),
       };
     }
@@ -7441,7 +7454,13 @@ export class Runtime {
   }
 
   dynOf(v: Value, site: string, hint?: Value, isMutDyn = false): Value {
-    if (!isLoc(v) && isStr(v) && v.sb.res === null) return this.staticStrView(v);
+    const hintHead =
+      hint !== null && hint !== undefined && typeof hint === "object" && "k" in hint && hint.k === "tdict"
+        ? ((hint as TypeDict).head ?? (hint as TypeDict).name ?? null)
+        : null;
+    if (!isLoc(v) && isStr(v) && v.lit === true && (hintHead === null || hintHead === "str")) {
+      return this.staticStrView(v);
+    }
     let cur = v;
     let srcLocTag: ExclTagNode | undefined;
     for (;;) {
@@ -7478,11 +7497,20 @@ export class Runtime {
       return derived;
     }
     let out: Value = cur;
-    if (isStr(inner) && inner.sb.res === null) {
-      if (temp) {
-        out = this.staticStrView(inner);
-      } else if (isLoc(cur) && cur.path.length === 0) {
-        cur.cell.value = this.staticStrView(inner);
+    if (isStr(inner) && inner.lit === true) {
+      if (hintHead === null || hintHead === "str") {
+        if (temp) {
+          out = this.staticStrView(inner);
+        } else if (isLoc(cur) && cur.path.length === 0) {
+          cur.cell.value = this.staticStrView(inner);
+        }
+      } else if (hintHead === "String") {
+        const asString: StrV = { k: "str", sb: inner.sb };
+        if (temp) {
+          out = asString;
+        } else if (isLoc(cur) && cur.path.length === 0) {
+          cur.cell.value = asString;
+        }
       }
     }
     const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
@@ -7622,6 +7650,51 @@ export class Runtime {
     if (base === "char") {
       if (isChar(v)) return v;
       throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 char @${site}`);
+    }
+    if (base === "str") {
+      if (isLoc(v)) {
+        const inner = this.lread(v, site);
+        if (inner === null) {
+          if (nullable) return v;
+          throw new TypeConfusion(`jrt：null 不能定型为 str @${site}`);
+        }
+        if ((isView(inner) && inner.sb !== null) || (isArenaGuard(inner) && inner.view !== null && inner.view.sb !== null)) {
+          return v;
+        }
+        if (isStr(inner) && inner.lit === true) return this.staticStrView(inner);
+        throw new TypeConfusion(`jrt：${describe(inner)} 不能定型为 str @${site}`);
+      }
+      if ((isView(v) && v.sb !== null) || (isArenaGuard(v) && v.view !== null && v.view.sb !== null)) return v;
+      if (isStr(v) && v.lit === true) return this.staticStrView(v);
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 str @${site}`);
+    }
+    if (base === "String") {
+      if (isLoc(v)) {
+        const inner = this.lread(v, site);
+        if (inner === null) {
+          if (nullable) return v;
+          throw new TypeConfusion(`jrt：null 不能定型为 String @${site}`);
+        }
+        if (isStr(inner)) {
+          return inner.lit === true ? { k: "str", sb: inner.sb } : v;
+        }
+        throw new TypeConfusion(`jrt：${describe(inner)} 不能定型为 String @${site}`);
+      }
+      if (isStr(v)) return v.lit === true ? { k: "str", sb: v.sb } : v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 String @${site}`);
+    }
+    if (base === "literal") {
+      if (isLoc(v)) {
+        const inner = this.lread(v, site);
+        if (inner === null) {
+          if (nullable) return v;
+          throw new TypeConfusion(`jrt：null 不能定型为 literal @${site}`);
+        }
+        if (isStr(inner) && inner.lit === true) return v;
+        throw new TypeConfusion(`jrt：${describe(inner)} 不能定型为 literal @${site}`);
+      }
+      if (isStr(v) && v.lit === true) return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 literal @${site}`);
     }
     const parts = parseTupleSlotTy(base);
     if (parts !== null) {
@@ -8168,25 +8241,54 @@ export class Runtime {
     return this.ok(norm !== null ? this.coerce(v, norm, site) : v);
   }
 
-  /** 定长数组 [N]T 与元组：字段名 "0".."N-1" 的记录，可选附带分量/元素族标签（设计卡 §0.4.1） */
+  /** 定长数组 [N]T 与元组：字段名 "0".."N-1" 的记录，可选附带分量/元素族标签与整数组字典（关闭 D429，设计卡 FC-1） */
   arr(
     items: readonly Value[],
-    meta?: { readonly fieldTys?: readonly (string | null)[]; readonly elemTy?: string | null },
+    meta?: {
+      readonly fieldTys?: readonly (string | null)[];
+      readonly elemTy?: string | null;
+      readonly elemDict?: Value;
+      readonly dicts?: readonly Value[];
+    },
   ): Rec {
     const f: Record<string, Value> = {};
     items.forEach((v, i) => (f[String(i)] = v));
     const elemTy = meta?.elemTy !== undefined ? normalizeSlotTy(meta.elemTy) : undefined;
     const fieldTys =
       meta?.fieldTys !== undefined ? meta.fieldTys.map((t) => normalizeSlotTy(t)) : undefined;
+    let dicts = meta?.dicts;
+    if (
+      dicts === undefined &&
+      meta?.elemDict !== undefined &&
+      meta.elemDict !== null &&
+      typeof meta.elemDict === "object" &&
+      "k" in meta.elemDict &&
+      meta.elemDict.k === "tdict" &&
+      meta.elemDict.name !== null
+    ) {
+      dicts = [this.dictOfArr(BigInt(items.length), meta.elemDict, "<arr>")];
+    }
     return {
       k: "rec",
       t: "[]",
       f,
       res: null,
       mv: new Set(),
+      ...(dicts !== undefined ? { dicts } : {}),
       ...(elemTy !== undefined && elemTy !== null ? { elemTy } : {}),
       ...(fieldTys !== undefined && fieldTys.some((t) => t !== null) ? { fieldTys } : {}),
     };
+  }
+
+  /** 定长数组 Rec 解包元素字典（关闭 D429，设计卡 FC-1）：不作启发式首元素猜测，防止遮蔽构造方漏发字典 */
+  private arrayElemDicts(base: Rec): readonly Value[] | undefined {
+    const w = base.dicts;
+    if (w === undefined || w.length === 0) return undefined;
+    const d0 = w[0];
+    if (w.length === 1 && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict" && d0.head === "arr") {
+      return d0.instanceDicts;
+    }
+    return w;
   }
 
   /** 下标位置或切片/自定义索引结果：越界为故障，先于访问（core/01 §2；next/01 §1.7 @operator("[]")） */
@@ -8549,7 +8651,7 @@ export class Runtime {
       }
       if (base.k === "vec") return { head: "Vec", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
       if (base.k === "slotbuf") return { head: "SlotBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
-      if (base.k === "str") return { head: "String", args: [] };
+      if (base.k === "str") return { head: base.lit === true ? "literal" : "String", args: [] };
       if (base.k === "int") return { head: base.w ?? "i64", args: [] };
       if (base.k === "char") return { head: "char", args: [] };
       if (base.k === "view") {
@@ -8564,6 +8666,7 @@ export class Runtime {
     if (typeof base === "boolean") return { head: "bool", args: [] };
     if (typeof base === "number") return { head: "f64", args: [] };
     if (typeof base === "bigint") return { head: "i64", args: [] };
+    if (typeof base === "string") return { head: "str", args: [] };
     return null;
   }
 
@@ -9390,7 +9493,7 @@ export class Runtime {
     if (head === "char") return this.char("\0");
     if (head === "String") return this.string("", site);
     if (head === "str") return this.asStr(this.litStr(""), site);
-    if (head === "literal") return this.litStr("");
+    if (head === "literal") return this.literal("");
     if (head === "Vec") {
       const ds = dicts ?? td?.instanceDicts;
       const elem = ds?.[0];
@@ -9405,7 +9508,7 @@ export class Runtime {
       const n = Number(td.arrLen);
       const out: Value[] = [];
       for (let i = 0; i < n; i++) out.push(this.callStatic(elemTd, "default", [], site));
-      return this.arr(out);
+      return this.arr(out, { elemTy: this.dictSlotTy(elemTd), dicts: [td] });
     }
     if (head === "tup" && td?.instanceDicts !== undefined) {
       const items = td.instanceDicts.map((d) => this.callStatic(d as TypeDict, "default", [], site));
@@ -9429,7 +9532,7 @@ export class Runtime {
         case "str":
           if (d.sb.res !== null && !d.sb.res.live) throw new Violation("UAF", `字符串缓冲（分配于 ${d.sb.res.site}）已释放`, site);
           if (d.sb.res !== null) d.sb.res.rc++;
-          return { k: "str", sb: d.sb };
+          return { k: "str", sb: d.sb, ...(d.lit === true ? { lit: true as const } : {}) };
         case "vec": {
           if (!d.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
           const cells = d.buf.cells.map(
@@ -9870,14 +9973,15 @@ export class Runtime {
             bytes,
             (b, idx) => new Cell(this.nextId++, `str_bytes[${idx}]`, this.int(BigInt(b), "u8"), "alive", false, site, "u8"),
           );
+          const u8Dicts = [this.dictOfType("u8", site)];
           if (w.arenaChunk !== undefined) {
-            return { k: "view", sb: null, buf: null, cells, lo: 0, hi: cells.length, arenaChunk: w.arenaChunk };
+            return { k: "view", sb: null, buf: null, cells, lo: 0, hi: cells.length, arenaChunk: w.arenaChunk, dicts: u8Dicts };
           }
           const res: Res =
             w.sb !== null && w.sb.res !== null
               ? w.sb.res
               : new Res(0, "strbuf", "literal", site);
-          return { k: "view", sb: null, buf: { res, cells }, cells, lo: 0, hi: cells.length };
+          return { k: "view", sb: null, buf: { res, cells }, cells, lo: 0, hi: cells.length, dicts: u8Dicts };
         }
         case "byte_at": {
           const bytes = this.textBytes(base, site);
@@ -10167,7 +10271,7 @@ export class Runtime {
           if (isF32) dv.setFloat32(0, x, le);
           else dv.setFloat64(0, x, le);
           const u8 = new Uint8Array(buf);
-          return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")));
+          return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")), { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "total_cmp": {
           const b = expectFlt(this.val(a0, site), true);
@@ -10449,7 +10553,7 @@ export class Runtime {
           for (let i = 0; i < byteLen; i++) {
             items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
           }
-          return this.arr(items);
+          return this.arr(items, { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "to_be_bytes": {
           const byteLen = Number(bits) / 8;
@@ -10458,7 +10562,7 @@ export class Runtime {
           for (let i = byteLen - 1; i >= 0; i--) {
             items.push(this.int((u >> BigInt(i * 8)) & 0xffn, "u8"));
           }
-          return this.arr(items);
+          return this.arr(items, { elemTy: "u8", elemDict: this.dictOfType("u8", site) });
         }
         case "swap_bytes": {
           const byteLen = Number(bits) / 8;
@@ -11091,7 +11195,7 @@ export function normalizeSlotTy(ty: string | null | undefined): string | null {
   const dictNul = unwrapDictNullable(s);
   const nullable = dictNul !== null || s.endsWith("?");
   const base = dictNul !== null ? dictNul : nullable ? s.slice(0, -1).trim() : s;
-  if (isIntTy(base) || base === "f32" || base === "f64" || base === "bool" || base === "char") {
+  if (isIntTy(base) || base === "f32" || base === "f64" || base === "bool" || base === "char" || base === "str" || base === "String" || base === "literal") {
     return nullable ? `${base}?` : base;
   }
   const parts = parseTupleSlotTy(base);

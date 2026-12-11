@@ -1,0 +1,9 @@
+import std.mem
+struct Pt { pub x: i64 }
+impl Pt {
+  pub fn get(self) -> i64 { return self.x }
+}
+fn main_check() -> i64 {
+  val p: Pt = Pt { x: 9 }
+  return p.get()
+}

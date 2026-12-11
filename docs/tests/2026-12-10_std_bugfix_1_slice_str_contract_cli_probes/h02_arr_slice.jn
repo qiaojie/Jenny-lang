@@ -1,0 +1,119 @@
+trait Tot { fn tot(self) -> i64 }
+impl Tot for []i64 {
+  fn tot(self) -> i64 {
+    var acc: i64 = 0
+    var i: isize = 0
+    while i < self.len() { acc = acc + self[i]; i = i + 1 }
+    return acc
+  }
+}
+trait GL { fn gl(self) -> i64 }
+impl<T> GL for []T { fn gl(self) -> i64 { return self.len().as<i64>() * 1000 } }
+trait MT { fn mt(self) -> i64 }
+impl<T> MT for mut []T { fn mt(self) -> i64 { return self.len().as<i64>() * 7 } }
+trait ArrTag { fn atag(self) -> i64 }
+impl ArrTag for [3]i64 { fn atag(self) -> i64 { return 5 } }
+
+struct Holder { pub a: [3]i64 }
+struct GH<T: TrivialCopy> { pub a: [2]T }
+fn mk_arr() -> [3]i64 { return [1, 2, 3] }
+fn gen_mk<T: TrivialCopy>(x: T) -> [2]T { return [x, x] }
+const CA: [3]i64 = [4, 5, 6]
+
+fn h02_field() -> i64 {
+  val h: Holder = Holder { a: [1, 2, 3] }
+  return h.a.as_slice().tot()
+}
+fn h02_generic_struct_field() -> i64 {
+  val g: GH<i64> = GH { a: [7, 8] }
+  return g.a.as_slice().tot() + g.a.as_slice().gl()
+}
+fn h02_ret() -> i64 { return mk_arr().as_slice().tot() }
+fn h02_gen_ret() -> i64 {
+  val a: [2]i64 = gen_mk(4)
+  return a.as_slice().tot() + a.as_slice().gl()
+}
+fn h02_copy() -> i64 {
+  val a: [3]i64 = [1, 1, 1]
+  val b: [3]i64 = a
+  return b.as_slice().tot()
+}
+fn h02_tuple() -> i64 {
+  val t: ([3]i64, i64) = ([2, 2, 2], 9)
+  return t.p0.as_slice().tot()
+}
+fn h02_nested_inner() -> i64 {
+  val m: [2][3]i64 = [[1, 2, 3], [4, 5, 6]]
+  return m[1].as_slice().tot() + m.as_slice().gl()
+}
+fn h02_const() -> i64 { return CA.as_slice().tot() }
+fn h02_vec_of_arr() -> i64 {
+  var v: Vec<[2]i64> = Vec.new()
+  v.push([3, 4])
+  val a: [2]i64 = v[0]
+  return a.as_slice().tot()
+}
+fn h02_arr_impl_d341() -> i64 {
+  val a: [3]i64 = [1, 2, 3]
+  return a.atag()
+}
+fn h02_mut_param(mut a: [3]i64) -> i64 { return a.as_mut_slice().mt() + a.as_slice().tot() }
+fn h02_mut_param_drv() -> i64 {
+  var a: [3]i64 = [1, 2, 3]
+  return h02_mut_param(mut a)
+}
+fn h02_default() -> i64 {
+  val a: [3]i64 = mkdef()
+  return a.as_slice().gl()
+}
+fn h02_assign_reinit() -> i64 {
+  var a: [3]i64 = [0, 0, 0]
+  a = [5, 5, 5]
+  return a.as_slice().tot()
+}
+fn h02_split_sub() -> i64 {
+  var a: [4]i64 = [1, 2, 3, 4]
+  val m: mut []i64 = a.as_mut_slice()
+  val p: (mut []i64, mut []i64) = m.split_at_mut(1)
+  val q: (mut []i64, mut []i64) = p.p1.split_at_mut(1)
+  return q.p1.mt() + q.p1.tot()
+}
+fn mkdef<T: Default>() -> T { return T.default() }
+struct Pt { pub x: i64 }
+trait PS { fn ps(self) -> i64 }
+impl PS for []Pt {
+  fn ps(self) -> i64 {
+    var acc: i64 = 0
+    var i: isize = 0
+    while i < self.len() { acc = acc + self[i].x; i = i + 1 }
+    return acc
+  }
+}
+fn idg<T>(x: T) -> T { return x }
+error AE { Bad = "bad" }
+fn arr_or(b: bool) -> [2]i64 ! AE {
+  if b { return [10, 20] }
+  raise AE.Bad
+}
+fn h02_generic_id() -> i64 { return idg([1, 2, 3]).as_slice().tot() }
+fn h02_nullable() -> i64 {
+  val o: ([2]i64)? = [4, 5]
+  if o is some(a) { return a.as_slice().tot() }
+  return 0
+}
+fn h02_result() -> i64 {
+  val a: [2]i64 = arr_or(true) catch _ { [0, 0] }
+  return a.as_slice().tot()
+}
+fn h02_if_shell() -> i64 {
+  val a: [2]i64 = if true { [1, 9] } else { [0, 0] }
+  return a.as_slice().tot()
+}
+fn h02_struct_elem() -> i64 {
+  val a: [2]Pt = [Pt { x: 3 }, Pt { x: 4 }]
+  return a.as_slice().ps()
+}
+fn h02_struct_fill() -> i64 {
+  val a: [3]Pt = [3]Pt { fill: Pt { x: 2 } }
+  return a.as_slice().ps()
+}
