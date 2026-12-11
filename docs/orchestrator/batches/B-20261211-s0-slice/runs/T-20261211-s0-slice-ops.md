@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：d9c7011d
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 1m49s（Agent 1m15s + 测试 33s）；消耗：claude 96.4k ($0.42)
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：ee1081f1
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2m44s（Agent 2m10s + 测试 33s）；消耗：claude 149.5k ($0.68)
 
 ## 状态迁移
 
@@ -18,10 +18,11 @@
 | 2026-12-11 14:02:00 +09:00 | PREFLIGHT | IMPLEMENTING | std_factory 预检失败，自动退回编码环自修（第 1 次重试） |
 | 2026-12-11 14:02:23 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 编码器上报 report_issue；决策单 docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q1.md |
 | 2026-12-11 15:40:06 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn |
+| 2026-12-11 15:41:06 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high-pfretry1），进入 std_factory 轻量预检 |
 
 ## 主控实测
 
-- AI 编码器指标（Pass@1 / 自愈）：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
+- AI 编码器指标（Pass@1 / 自愈）：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - blueprint_commit：bb28d74a2923a2f9d5fc393341dbbb95c6fe444f
 - std_preflight：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=1(11s)
 - 预检分步耗时：std preflight 13s · std jenny check 3s · std jenny run 6s · std_test_cmd(preflight) 11s；合计 33s
