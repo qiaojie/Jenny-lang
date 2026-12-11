@@ -11,6 +11,7 @@
 | [**AF2**](#af2) | `SKILL.md` §3.4 残留已过时的 `jrt` 零参数泛型关联函数限制警告，且缺 `T.default()` / 期望类型 `Reverse.default()` 规范示例，导致 `haiku-low` 诚实中止上报 `SPEC_FRICTION` | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | 🟡 Minor | 已修，待验收线关闭 | `Orch-Std-4` Pilot 收口刷新 `SKILL.md` §3.4 与 `builtins_and_stdlib.md` §4 |
 | [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
 | [**AF4**](#af4) | `jenny_syntax_card.md` 未列出整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 及 `checked_*`/`wrapping_*`/`unsigned_abs` 精确方法名与返回类型，导致 `claude-haiku-card` 触发 `CONTEXT_GAP`、`agy-flash-card` 经历 2 轮编译自愈（`E0348`→`E0345`） | `T-20261208-std-pilot-math-int` 独立验收（[`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后与 `AF3` 一并评估是否增补） |
+| [**AF5**](#af5) | 冻结蓝图要求 `chunk_size <= 0` 时“经内建切片操作无条件故障”，编码器却在生产 `.jn` 写了测试区内建 `assert(chunk_size > 0)`；编译器因 `D269` 兼容期静默放行、`SKILL.md` `R-Std-1` 条也未给标量前置条件的无条件故障写法 | `T-20261211-s0-slice-ops` 独立验收（[`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)） | `SKILL_GAP` / `COMPILER_DEFECT`（`D269`） | 🟡 Minor | 开放 | 待排期（`SKILL.md` `R-Std-1` 补写法与禁用提示；编译器侧随 `D269` 收紧） |
 
 ## 条目详情
 
@@ -73,3 +74,19 @@
 - **建议修法 / 关闭条件**：待 `Orch-Std-4` Pilot 评估收口后，结合 `AF3` 一并决定是在 `jenny_syntax_card.md` L23 精简增补 `<Int>.{MIN, MAX, BITS}`、`isize`/`usize` 与 `checked_{add,sub,mul,div,rem,neg,abs} -> Self?` / `unsigned_abs() -> Unsigned`，还是维持 31 行极简对照组定位。
 - **状态轨迹**：
   - 2026-12-08：开放（⚪ 能力缺口，`agy-acceptance` 登记，来源 `2026-12-08_std_pilot_math_int_acceptance.md`）
+
+### AF5
+
+> **生产 `.jn` 误用测试区内建 `assert` 充当 `R-Std-1` 无条件故障防线**
+
+- **来源**：2026-12-11 `claude-acceptance` 于 `T-20261211-s0-slice-ops` 独立验收五向归因登记（报告 [`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)）
+- **归属**：`SKILL_GAP`（[`.agents/skills/jenny-coding/SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) `R-Std-1` 条）/ `COMPILER_DEFECT`（编译器侧即已登记的 [`D269`](./compiler.md#d269)）
+- **现象与根因**：
+  - 冻结蓝图 `library/std/slice/ops.jni` 要求 `chunks_mut` 在 `chunk_size <= 0` 时经内建切片操作（`slice` / `slice_mut` / `split_at_mut`）无条件故障；编码器 `primary-claude-sonnet-high-pfretry1` 在 `ops.jn` 写成 `assert(chunk_size > 0)`；
+  - 按 `R05 §2.1`，`assert(c)` 只是测试区内建，`.jn` 中没有这个名字，失败算“测试失败”而不是 `R04 §6` 故障。编译器因 `D269` 兼容期仍放行 `.jn` 裸 `assert`，所以 `check` 零诊断、预检全绿，编码器拿不到任何反馈；
+  - 擦除 `requires` 后实测：`jrt` 把它报成测试断言失败（无故障码），C99 报 `CONTRACT_VIOLATION`，两后端都不是 `R-Std-1` 列出的 `INDEX_OUT_OF_BOUNDS` / `BAD_LENGTH`；`D269` 收紧后该文件还会直接报 `E0347`；
+  - `SKILL.md` `R-Std-1` 条只写了“built-in bounds faults”，没给“标量前置条件（如步长、块大小）怎样无条件触发内建故障”的写法，也没提示 `assert` 不能进 `.jn`。
+- **建议修法 / 关闭条件**：`SKILL.md` `R-Std-1` 条补一句正例（如 `if chunk_size <= 0 { val _: mut []T = s.slice_mut(0, -1) }` 触发 `BAD_LENGTH`）和“`assert` 仅测试区可用，不得用于 `.jn` 防线”的禁用提示；编译器侧随 `D269` 收紧为 `E0347`。
+- **状态轨迹**：
+  - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_ops_acceptance.md`）
+  - → 开放（2026-12-11，`claude-acceptance` 复核补记）：本单实现已在 `-rework1` 改为内建切片负长度故障（擦除态 `jrt` / C99 / C99 `--release` 均为 `BAD_LENGTH`，报告 `2026-12-11_s0_slice_ops_acceptance_rework.md`）；`SKILL.md` 补写法与编译器侧 `D269` 收紧仍待排期

@@ -1,0 +1,23 @@
+# R-Std-1 fault probe F05_rotate_right_neg
+
+Expected: the single test FAILS with a built-in non-erasable fault (`INDEX_OUT_OF_BOUNDS` / `BAD_LENGTH`),
+never passes (silent truncation / wrong result) and never hangs. Run with `run_faults.sh` (contracts intact)
+and `run_faults.sh <tmp-copy> erase` (every `requires` stripped from `ops.jni` to simulate contract erasure).
+
+```jenny_decl
+import std.slice.ops.{split_at, rotate_left, rotate_right, chunks_mut, copy_from_slice}
+```
+
+```jenny_test
+test "F05_rotate_right_neg" {
+  var buf: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  val src: [4]i64 = [4]i64 { 9, 9, 9, 9 }
+  val big: [6]i64 = [6]i64 { 9, 9, 9, 9, 9, 9 }
+  var neg: isize = -1
+  var over: isize = 6
+  var zero: isize = 0
+  var calls: isize = 0
+  rotate_right(buf.as_mut_slice(), neg)
+  assert(src[0] == 9 && big[0] == 9 && neg == -1 && over == 6 && zero == 0 && calls >= 0 && buf.len() == 5)
+}
+```

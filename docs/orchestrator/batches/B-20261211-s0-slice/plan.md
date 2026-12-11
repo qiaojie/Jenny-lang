@@ -11,10 +11,10 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | agy-code → claude-acceptance | 待开工 | 待开工 | 未启动 | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) |
-| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | agy-code → claude-acceptance | 待开工 | 待开工 | 未启动 | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) |
-| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | agy-code → claude-acceptance | 待开工 | 待开工 | 未启动 | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) |
-| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | agy-code → claude-acceptance | 待开工 | 待开工 | 未启动 | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) |
+| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
+| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
+| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
+| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,15 @@
 <!-- ORCH:BEGIN:issues_index -->
 > 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
 
-*暂无登记项。*
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261211-s0-slice-ops | preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=1(11s) | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P02 | T-20261211-s0-slice-ops | [CONTEXT_GAP] C4 反向依赖失败指向 `library/std/slice/mod.jni` 的扩展方法 `[].contains` 无实现体。本 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P03 | T-20261211-s0-slice-ops | 编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-pfretry1）诚实 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P04 | T-20261211-s0-slice-ops | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §2 第 2 条要求实测“--unchecked 下非法输入必触发故障”，但 jen | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P05 | T-20261211-s0-slice-ops | 验收线退回：chunks_mut：删除 assert(chunk_size > 0)，改用内建、不可擦除的切片操作在 chunk_size <= 0 时无条件故 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P06 | T-20261211-s0-slice-ops | [CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求 — 本次打包上 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P07 | T-20261211-s0-slice-ops | 编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-rework1）诚实中 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,7 +38,10 @@
 <!-- ORCH:BEGIN:decisions_index -->
 > 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-*暂无决策记录。*
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
+| Q02 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 asse | [decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -53,5 +64,109 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+#### 任务 T-20261211-s0-slice-ops · 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）
+
+#### 步骤 1：打包编码完成（primary-claude-sonnet-high）（2026-12-11 14:01:17 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 58s · 测试耗时 0s · Token 50.6k（in 2 / out 7.6k / think 5.6k） · $0.25 · 1 轮
+- **相关产出**：提交 `f73a1ff4` · [library/std/slice/ops.jn](../../../../library/std/slice/ops.jn) · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 2：std_factory 轻量预检未通过（2026-12-11 14:02:00 +09:00）
+
+- **做了什么**：std_factory 预检未通过：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=1(11s)
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 33s
+
+#### 步骤 3：编码器上报问题（REPORT_ISSUE）（2026-12-11 14:02:23 +09:00）
+
+- **做了什么**：编码器诚实中止并上报问题：[CONTEXT_GAP] C4 反向依赖失败指向 `library/std/slice/mod.jni` 的扩展方法 `[].contains` 无实现体。本次上下文没有提供 `mod.jni` 和 `mod.jn`，而且该方法体不属于目标模块 `std.slice.ops` 的可实现范围。 — 1) 预检日志显示 C1、C2（blueprint 4/4）、C3、C6（64/32 位及 ASan/UBSan）和 R-Std-7 均通过，唯一的失败项是 C4：下游测试 "facade re-exports and dot-call extension traits on []T and mut []T" 为 unrunnable，原因是外部蓝图方法 `[].contains` 没有实现体。2) `ops.jni` 只声明了自由函数 `contains<T: Eq>(s: []T, target: T) -> bool`，没有声明任何 trait 或 `impl`。点调用 `[].contains` 对应的是门面层的扩展声明。我据此推断实现体应位于配对的 `slice/mod.jn`，该文件可能尚未生成或尚未覆盖此方法；由于看不到这两个文件，这一点未经核实。3) 仅修改 `ops.jn` 预计无法消除此错误。在 `ops.jn` 中擅自为 `[]T` 补写门面的 `impl`，会超出 `ops.jni` 的声明范围，还需要猜测 trait 名称与签名，并可能与 `mod` 形成循环依赖。因此本轮不重复提交代码，以免用同一错误耗掉最后一次重试。4) 建议任选其一：(a) 先补齐 `slice/mod.jn`，或将 `ops` 与 `mod` 作为同一批次生成并预检；(b) 在 `mod.jn` 就绪前，将该门面测试的 C4 检查延后；(c) 若应由本次任务实现门面，请在上下文中提供 `slice/mod.jni`（以及现有的 `mod.jn`），并将 `mod.jn` 列为目标文件。5) 附注：日志中的 `PERF_CLONE_IN_LOOP` 仅列在 perf_notes 中，C5 为 PASS。`fill` 和 `copy_from_slice` 的契约本身要求逐元素 `clone()`，不需要为此返工。
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 18s · 测试耗时 0s · Token 45.8k（in 2 / out 2.3k / think 1.5k / cache 6.2k） · $0.17 · 1 轮
+- **相关产出**：提交 `27207547` · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 4：人工决策 Q1（选 B）（2026-12-11 15:40:06 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md)
+
+#### 步骤 5：打包编码完成（primary-claude-sonnet-high-pfretry1）（2026-12-11 15:41:06 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 55s · 测试耗时 0s · Token 53.1k（in 2 / out 7.6k / think 5.7k） · $0.26 · 1 轮
+- **相关产出**：提交 `ee1081f1` · [library/std/slice/ops.jn](../../../../library/std/slice/ops.jn) · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 6：std_factory 轻量预检通过（2026-12-11 15:41:33 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 19s
+- **相关产出**：提交 `bd39d108`
+
+#### 步骤 7：独立验收（MINOR_FIX）（2026-12-11 16:06:10 +09:00）
+
+- **做了什么**：这次交上来的切片工具函数整体写得对：冻结的接口文件没被碰过，我另写了 6 组外部测试，在参考执行和 C 后端（64 位、32 位）上都通过，也没有内存泄漏。故意改坏 7 处关键逻辑，全部能被测出来。只有一处要退回：chunks_mut 在块大小为 0 时的保护用了 assert，按规范这是测试专用、不能进正式代码的写法，现在能编译只是因为编译器还有一项临时宽容。退回让编码器改成规定的内建越界故障写法，一行就能改完，我已在副本上验证这个改法可行。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 24m15s · 测试耗时 14s · Token 7.68M（in 148 / out 54.2k / think 17.1k / cache 7.46M） · $3.91 · 76 轮
+- **相关产出**：提交 `8a81bf70` · [docs/tests/2026-12-11_s0_slice_ops_acceptance.md](../../../tests/2026-12-11_s0_slice_ops_acceptance.md) · [docs/tests/2026-12-11_s0_slice_ops_acceptance_probes/faults/F01_split_at_neg.jni](../../../tests/2026-12-11_s0_slice_ops_acceptance_probes/faults/F01_split_at_neg.jni)（共 14 个探针文件） · [docs/handoff/T-20261211-s0-slice-ops.md](../../../handoff/T-20261211-s0-slice-ops.md)
+
+#### 步骤 8：编码器上报问题（REPORT_ISSUE）（2026-12-11 16:06:40 +09:00）
+
+- **做了什么**：编码器诚实中止并上报问题：[CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求 — 本次打包上下文只有语言参考和 ops.jni，没有上一版 .jn。请二选一：(1) 在现有文件上直接打补丁：删除 chunks_mut 中的 assert(chunk_size > 0)，在函数体开头（任何对 s 的重绑定或可变借用之前）加入以下三行： if chunk_size <= 0 {   val _: mut []T = s.slice_mut(0, -1) } 其余内容不动。(2) 把上一版 .jn 全文附在下一轮消息中，由我返回只改动 chunks_mut 的完整文件。另外，我看不到其余 17 个函数，无法确认文件中没有别的 assert，请在打补丁后全文搜索一次。复验仍按原判据进行：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针全绿。
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 20s · 测试耗时 0s · Token 45.8k（in 2 / out 2.6k / think 2.0k / cache 6.2k） · $0.17 · 1 轮
+- **相关产出**：提交 `24e24eec` · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 9：人工决策 Q2（选 B）（2026-12-11 16:34:39 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 assert 为不可擦除切片越界故障。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md)
+
+#### 步骤 10：打包编码返工完成（primary-claude-sonnet-high-rework1）（2026-12-11 16:35:11 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 27s · 测试耗时 0s · Token 48.9k（in 2 / out 3.5k / think 1.3k / cache 6.2k） · $0.19 · 1 轮
+- **相关产出**：提交 `179a2c19` · [library/std/slice/ops.jn](../../../../library/std/slice/ops.jn) · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 11：std_factory 轻量预检通过（2026-12-11 16:35:40 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 22s
+- **相关产出**：提交 `7c725a61`
 <!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+#### T-20261211-s0-slice-ops · 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 28m40s（Agent 27m12s + 测试 1m28s）
+- **累计 Token 与费用**：claude 7.93M ($4.95)
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-ops.md) · [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [详细流水](runs/T-20261211-s0-slice-ops.md)
+- **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §2 第 2 条要求实测“--unchecked 下非法输入必触发故障”，但 jenny run/test --unchecked 只跳过检查器、不擦除 requires，工具链也没有其他擦除模式；改为在 /tmp 副本删掉 ops.jni 的 requires 行来模拟擦除（run_faults.sh erase）。
+
+#### T-20261211-s0-slice-search · 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-search.md) · [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [详细流水](runs/T-20261211-s0-slice-search.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261211-s0-slice-sort · 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-sort.md) · [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [详细流水](runs/T-20261211-s0-slice-sort.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-mod.md) · [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [详细流水](runs/T-20261211-s0-slice-mod.md)
+- **需你留意的任务事项**：无。
+<!-- ORCH:END:human_summary -->
