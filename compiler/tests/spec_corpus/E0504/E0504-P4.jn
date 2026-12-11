@@ -6,4 +6,8 @@
 // exec: skip 带 std 依赖单文件，静态回归
 
 import std.slice
-fn ok(s: []i64) -> bool { return s.contains(1) }
+fn ok() -> bool {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v.as_slice().contains(1)
+}

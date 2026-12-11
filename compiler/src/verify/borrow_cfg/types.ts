@@ -856,12 +856,12 @@ function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "tak
       if (p0 === unameOfKey(STD_MEM_REPLACE_KEY)) return "replace";
       if (p0 === unameOfKey(STD_MEM_TAKE_KEY)) return "take";
     }
-    if (c.src === undefined) {
-      const joined = c.path.join(".");
-      if (joined === "mem.swap" || joined === "std.mem.swap") return "swap";
-      if (joined === "mem.replace" || joined === "std.mem.replace") return "replace";
-      if (joined === "mem.take" || joined === "std.mem.take") return "take";
-    }
+    // 仅在无 declKey 的内存单文件检查（checkModule 未装载 std.mem 蓝图）保留精确模块限定路径 mem.* / std.mem.*；
+    // 凡有 declKey 的已装载模块路径均已在上方按 STD_MEM_*_KEY 精确裁决，不会误劫持第三方同名 mem 模块
+    const joined = c.path.join(".");
+    if (joined === "mem.swap" || joined === "std.mem.swap") return "swap";
+    if (joined === "mem.replace" || joined === "std.mem.replace") return "replace";
+    if (joined === "mem.take" || joined === "std.mem.take") return "take";
     return null;
   }
   if (c.kind === "ident") {
