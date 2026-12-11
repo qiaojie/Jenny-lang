@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
+| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §5 规定实施方仅在触及 E16X_FUL | 低 | 已处理 | [issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) | — |
 | P02 | T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 第 1 条要求实施阶段因触及 package.ts、ownership、g | 低 | 已处理 | [issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) | — |
-| P03 | T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单写的 fuzz 号段是闭区间 [998320000, 998321000]，设计卡 | 低 | 待处理 | [issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) | — |
+| P03 | T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单写的 fuzz 号段是闭区间 [998320000, 998321000]，设计卡 | 低 | 已处理 | [issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -84,6 +84,12 @@
 - **做了什么**：本单已一次性根治标准库清障包 2 的全部 5 项缺陷并补齐回归锁：std 包内未公开的切片子模块对外导入现在会按规范拦截，前向调用私有助手不再因声明顺序误报视图逃逸，同名自由函数与 std.mem 原语也不再串用签名，参考执行器里函数值不再与导入模块同名私有函数冲突，Trait 声明的前置与后置契约也已在两个后端和单态化路径一致生效。同时落实了第 0 步核对的全部 12 条补充，包括按要求新登记空块盖章契约待裁定台账 D465、顺手修好形参改名时的契约弱化检查，并把此前遗漏的公开方法不变式回归锁补进常驻套件。提交态自检全量回归 50/50 通过、影响面扫描 0 条预测外变化、新种子 3000 轮模糊测试 0 健全性缺陷、7 刀撤回变异全部被新增用例击杀，现可交由独立验收线核查。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 34m10s · 测试耗时 33m46s · Token 732.0k（in 567.9k / out 164.1k / think 43.2k / cache 35.26M） · 2 轮
 - **相关产出**：提交 `52192a67` · [docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [docs/handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
+
+#### 步骤 5：主控预检与全量回归（2026-12-12 01:55:53 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m32s
+- **相关产出**：提交 `71232836`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,8 +97,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig · 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h29m（Agent 55m55s + 测试 33m46s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h41m（Agent 55m55s + 测试 45m18s）
 - **累计 Token 与费用**：agy 1.26M · claude 3.96M ($2.84)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [详细流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
 - **需你留意的任务事项（共 5 项）**：

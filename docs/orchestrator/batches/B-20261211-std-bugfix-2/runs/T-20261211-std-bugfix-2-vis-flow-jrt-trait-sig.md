@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-std-bugfix-2
-- 工作分支：orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig；最新提交：7dcc0dd2
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h29m（Agent 55m55s + 测试 33m46s）；消耗：agy 1.26M · claude 3.96M ($2.84)
+- 工作分支：orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig；最新提交：71232836
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h41m（Agent 55m55s + 测试 45m18s）；消耗：agy 1.26M · claude 3.96M ($2.84)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-12 00:31:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0c733c44 并推送 |
 | 2026-12-12 00:36:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-12 01:44:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 52192a67 |
+| 2026-12-12 01:55:53 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 3m43s · regress 11m37s · regress --catalog 0s；合计 15m20s
 - verify：通过 @8ba890e6（第 2 次，920.4s；regress 50/50）
+- 预检分步耗时：preflight 13s · regress 11m18s · regress --catalog 0s；合计 11m32s
+- preflight：退出码 0；regress 50/50；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
