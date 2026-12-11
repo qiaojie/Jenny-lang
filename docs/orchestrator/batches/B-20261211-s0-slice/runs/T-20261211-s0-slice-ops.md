@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：bb28d74a
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：0s
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：f73a1ff4
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 58s（Agent 58s + 测试 0s）；消耗：claude 50.6k ($0.25)
 
 ## 状态迁移
 
@@ -14,7 +14,9 @@
 | 2026-12-11 14:00:03 +09:00 | — | PENDING | 从 plan.md 执行状态重建：待开工（开工前由脚本+异常智能体检核对） |
 | 2026-12-11 14:00:05 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-11 14:00:09 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261211-s0-slice-ops 与独立 worktree，已核验基准冻结蓝图 library/std/slice/ops.jni（bb28d74a），直通 IMPLEMENTING（跳过 DESIGNING / BLUEPRINT_REVIEW） |
+| 2026-12-11 14:01:17 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high），进入 std_factory 轻量预检 |
 
 ## 主控实测
 
+- AI 编码器指标（Pass@1 / 自愈）：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - blueprint_commit：bb28d74a2923a2f9d5fc393341dbbb95c6fe444f
