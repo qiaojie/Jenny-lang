@@ -1920,6 +1920,67 @@ async function main(): Promise<void> {
         !existsSync(envCliErr.jnAbs),
       `status=${cliErrRes.status} cliCalls=${cliCalls} compileHeal=${cliErrRes.compileHealUsed} spent=${cliErrTracker.spentUsd} err=${cliErrRes.error ?? ""}`,
     );
+
+    // 4E.6 返工/重试轮自动附带工作树已有 .jn 全文；首次盲写轮（无 extraPromptNotes）不泄露已有 .jn
+    const envReworkCtx = createMiniWorktree("wt_path_e_rework_ctx");
+    const prevJnMarker = "module std.mini\n\npub fn double_it(x: i64) -> i64 {\n  // PREV_IMPL_MARKER_4E6\n  return x + x\n}\n";
+    writeFileSync(envReworkCtx.jnAbs, prevJnMarker, "utf8");
+
+    const seenReworkPrompts: string[] = [];
+    const reworkCtxRes = await runPackedModuleCodingLoop({
+      repoRoot: join(tmpRoot, "tel_e6_rework"),
+      worktreePath: envReworkCtx.wtRoot,
+      batchId: "B-20261211-e2e-e6",
+      taskId: "T-20261211-e2e-e6",
+      targetModule: envReworkCtx.targetModule,
+      extraPromptNotes: ["仅修改目标函数，其余函数保持不变"],
+      primary: { label: "prim-rework-ctx", cli: "openai-chat", model: "m" },
+      sessionFactory: (spec) =>
+        makeScriptedSession(
+          [
+            (userPrompt) => {
+              seenReworkPrompts.push(userPrompt);
+              return { ok: true, rawReplyText: correctCode, messagesSnapshot: [], latencyMs: 5 };
+            },
+          ],
+          [],
+          spec.systemPrompt,
+        ),
+    });
+    const seenBlindPrompts: string[] = [];
+    writeFileSync(envReworkCtx.jnAbs, prevJnMarker, "utf8");
+    const blindCtxRes = await runPackedModuleCodingLoop({
+      repoRoot: join(tmpRoot, "tel_e6_blind"),
+      worktreePath: envReworkCtx.wtRoot,
+      batchId: "B-20261211-e2e-e6b",
+      taskId: "T-20261211-e2e-e6b",
+      targetModule: envReworkCtx.targetModule,
+      primary: { label: "prim-blind-ctx", cli: "openai-chat", model: "m" },
+      sessionFactory: (spec) =>
+        makeScriptedSession(
+          [
+            (userPrompt) => {
+              seenBlindPrompts.push(userPrompt);
+              return { ok: true, rawReplyText: correctCode, messagesSnapshot: [], latencyMs: 5 };
+            },
+          ],
+          [],
+          spec.systemPrompt,
+        ),
+    });
+    expect(
+      "4E.6 返工轮提示词附带当前工作树已有 .jn 全文与返工要求，首次盲写轮不附带已有 .jn",
+      reworkCtxRes.status === "PASSED" &&
+        blindCtxRes.status === "PASSED" &&
+        seenReworkPrompts.length === 1 &&
+        seenReworkPrompts[0]!.includes("## 当前工作树已有实现") &&
+        seenReworkPrompts[0]!.includes("PREV_IMPL_MARKER_4E6") &&
+        seenReworkPrompts[0]!.includes("仅修改目标函数，其余函数保持不变") &&
+        seenBlindPrompts.length === 1 &&
+        !seenBlindPrompts[0]!.includes("PREV_IMPL_MARKER_4E6") &&
+        !seenBlindPrompts[0]!.includes("## 当前工作树已有实现"),
+      `reworkLen=${seenReworkPrompts.length} blindLen=${seenBlindPrompts.length}`,
+    );
   });
 }
 
