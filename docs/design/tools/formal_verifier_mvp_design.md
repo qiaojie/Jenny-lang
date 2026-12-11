@@ -363,3 +363,223 @@ node compiler/src/jenny.ts verify <file-or-dir>
 | **`MVP-Q3`** | **`@verify` 函数内 `uncheck(seq...)` 与 `jenny check` 的联动口径（细化 `P41-Q5`）** | §6.1 | **(A) 推荐（严守安全红线）**：常规 `jenny check` 对内置 `BoundsProver` 证不出的 `uncheck` 仍报 `E0711`（附 `jenny verify` 提示）；`jenny verify` 以内部标志将 `@verify` 函数内的复杂 `uncheck` 移交 Z3 证明；常规 `jenny run/build` 绝不放行未证毕 `uncheck`；<br>**(B)** 允许 `jenny check` 对 `@verify` 函数内 `uncheck` 降级为警告（存在用户只跑 `jenny build` 不跑 `jenny verify` 绕过边界检查的安全隐患）。 | **A** |
 | **`MVP-Q4`** | **Phase 1 是否纳入透明元素泛型 `fn<T>(s: []T)`（未解释排序 `Elem_T`）** | §3.3 | **(A) 推荐**：纳入！仅需约 100 行代码即可把 `[]T`/`mut []T` 中不透明元素类型映射为 `(declare-sort Elem_T 0)`，立刻解锁 `std.slice.ops`（`split_at`/`reverse`/`rotate_left` 等）真实标准库函数的 MVP 实证验收；<br>**(B)** Phase 1 仅限单态具体类型函数，泛型全部推迟至 Phase 2。 | **A** |
 | **`MVP-Q5`** | **Phase 1 诊断码号段与 `regress` 门禁策略（衔接 `P41-Q6`）** | §6.2、§6.3 | **(A) 推荐**：语法/纯度静态错误沿用 `E07xx` 尾段（合入 `R15` 时顺排，不预占号），`jenny verify` 求解器证伪/超时/不支持独立使用 `E08xx`/`W08xx` 码族；`regress --full` 常驻跑纯 Node 的 `fv` 单元与 SMT-LIB2 黄金快照测试（零 Z3 依赖），宿主装有 Z3 时自动追加实跑真实 Z3 变异健全性套件（CI / 验收线必装 Z3 强跑）。<br>**(B)** 强制所有开发机无条件安装 Z3 才允许跑 `regress --full`。 | **A** |
+
+
+---
+
+## 附录 A：独立红队评审（claude-acceptance，2026-12-11）
+
+- **评审方**：`claude-acceptance`（非作者）
+- **交接单**：[`T-20261211-p41-and-fv-mvp-review`](../../handoff/T-20261211-p41-and-fv-mvp-review.md)
+- **基线**：`develop` @ `f1aef1080`；正文未改动，只追加本附录
+- **探针**：[`docs/tests/2026-12-11_p41_fv_mvp_review_probes/`](../../tests/2026-12-11_p41_fv_mvp_review_probes/README.md)，`bash run_probes.sh <仓库根>` 实测 **22/22 符合预期**
+- **姊妹附录**：语言表面、`P41-Q1`～`Q8`、B1–B4 复测与两条构建侧 Blocker（PB1 / PB2）见 [`P-41` 附录 A](../specs/proposal/user_formal_verification_proposal.md)
+- **实测与推导**：本机无 z3，凡涉及求解器行为的判断均为**推导**；运行期语义全部用 `jrt` 实测
+
+### A.0 结论
+
+**需修订后再拍板。** Blocker 3 / Major 10 / Minor 9。
+
+- 分层、失败关闭、逐目标 `push`/`pop` 归因、`jn_tdiv` / `jn_trem` 编码、`MIN / -1` 与移位目标，这些都核对成立。
+- 三条 Blocker 都是健全性缺口：
+  1. 函数内视图别名没有建模；
+  2. struct `invariant` 的假设边界与 `R05` 不一致；
+  3. `uncheck` 闭环及 `requires` 作前提（与 P-41 PB1 / PB2 同源）。
+
+### A.1 核对成立的部分
+
+| 核对项 | 方法 | 结果 |
+| :-- | :-- | :-- |
+| §5.2 `jn_tdiv` / `jn_trem` 四象限、整除 / 非整除、`a == 0` | [`tdiv_semantics_check.ts`](../../tests/2026-12-11_p41_fv_mvp_review_probes/tdiv_semantics_check.ts)：按 SMT-LIB 2.6 `Ints` 定义（`b ≠ 0` 时 `a = b·q + r`，`0 ≤ r < \|b\|`）实现 `div`/`mod`，在 `[-60, 60]²` 加 `i64` / `i8` 边界值上与向零截断逐点比较 | **15,500 点 0 不一致**；同时确认 `(div -3 2) = -2`，与截断 `-1` 不同，§5.2 的陷阱描述正确 |
+| `jrt` 有符号 `/` `%` 截断 | [`x3`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x3_trunc_div_rem.jn) | 6/6 截断语义 |
+| `MIN / -1`、`MIN % -1`、除零 | [`x4`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x4_min_div_rem_neg1.jn) | 均按 `R02 §1.3` 第 2 条报 `INTEGER_OVERFLOW` / `DIVIDE_BY_ZERO`，与 §3.4 目标一致 |
+| 移位 | [`x7`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x7_shift.jn) | 移位量 `64` / `-1` 报 `INTEGER_OVERFLOW`；`1i8 << 7 == -128`（移出位丢弃，不算溢出），与 §3.4 只设 `shift_bounds` 一致 |
+| 窄化 `.as<U>()` | [`x9`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x9_narrowing_cast.jn) | 取低位截断、不故障，与 §3.4 一致 |
+| 跨形参不相交前提 | [`x14`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x14_overlapping_mut_views_as_args.jn) | 同根重叠子视图 / 两次 `as_mut_slice()` 作两个实参均被 `E0106` 拒绝 |
+| `lo..=MAX` 运行期 | [`x6`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x6_inclusive_range_at_max.jn) | `(i64.MAX - 2)..=i64.MAX` 迭代 3 次正常退出，不故障。§4.1 第 1 条“不为内部步进发溢出目标”的方向正确 |
+
+`BitVec` 档的 `bvsdiv` / `bvsrem` 按 SMT-LIB `QF_BV` 定义同为向零截断、余数随被除数符号。这一点是推导，未用 z3 实跑。
+
+### A.2 Blocker
+
+**MB1　函数内视图别名没有建模，§3.3 的切片模型不健全（交接单 §2.1 第 3 条）**
+
+- **§3.3 现文**：
+  - `slice` / `slice_mut` 的结果建成“创建时按偏移映射的新切片值”，之后对子视图的写不回写父切片；
+  - 只有 `split_at_mut` 在“`head`/`tail` 生命周期结束”时对父切片做保长度 `havoc`；
+  - 纯函数化只覆盖 `ParamMode = mut` 的形参。
+- **反例 1（实测 [`x10`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x10_slice_mut_write_through.jn)）**：`s[1] = 1`，然后在块内 `r = s.slice_mut(1, 1); r[0] = 0`，最后 `10 / s[1]`。
+  - `jrt` 报 `DIVIDE_BY_ZERO`。
+  - 按 §3.3 的值拷贝模型，验证器认为 `s[1] == 1`，会把除零证成不可能——**假通过**。
+- **反例 2（实测 [`x15`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x15_default_mode_mut_slice_param_writes.jn)）**：默认模式 `s: mut []i64` 形参的写对调用方可见。如果调用方摘要只 havoc `mut` 模式实参，调用后对数组元素的推理就不健全。
+- **std 中的真实形态**：
+  - `chunks_mut` 的 `var rest: mut []T = s` / `rest = tail`（视图重绑）；
+  - `split_first_mut` 返回 `(mut []T, mut []T)?`（返回视图）；
+  - `reverse_halves` 把 `split_at_mut` 的两半传给 `reverse`（子视图作 `mut []T` 实参）。
+- **“生命周期结束时 havoc”这个触发点不对**：`R08` 在视图存活期间禁止读父位置。`x10` 初版即报 `E0106`“位置 s 正被独占视图 r 借用，借用期禁只读访问”。所以**立即写穿**（写子视图即 `store` 到根的偏移处）与“结束时回写”等价，而且更简单、更精确。
+- **建议（根本解决）**：
+  1. VIR 中视图 = 别名描述符 `(根位置, 偏移项, 长度项)`，读写一律落到根上：`select/store(elems(root), off + i)`。
+  2. `split_at_mut` 产生两个描述符，长度 / 偏移精确，不需要 havoc。
+  3. 返回视图的被调方按 `R09` / `R17` 的 `retView` 溯源取根；偏移未知时引入新符号 `off`，并约束 `0 ≤ off ∧ off + len ≤ len(root)`。
+  4. 视图作 `mut []T` 实参（含默认模式形参）时，调用后把根上 `[off, off + len)` 段替换为新数组，段外不变。可用 `ite` 加 `lambda` 或数组 `store` 链编码；保守做法是整根 havoc、保长度。
+  5. 描述符经元组 / `T?` 解构后仍须追踪；追踪不到的视图形态一律 `FV_UNSUPPORTED_CONSTRUCT`。
+  6. §7 补变异负例 S9：经子视图写后读父切片。
+- 若 Phase 1 不想做描述符，最低限度是：任何创建可写子视图或视图重绑的函数整体失败关闭，同时 `MVP-Q4` 的 std 验收目标相应收缩。列为新待裁定项 `MVP-Q6`。
+
+**MB2　struct `invariant` 的假设边界与 `R05 §2.2` 不一致，私有方法处会循环论证（交接单 §2.1 第 4 条）**
+
+- **规则依据**：[`R05 §2.2`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 只保证 `invariant` 在“构造完成时与任何 `pub fn` 调用前后”成立。
+- **问题 1**：§3.5 第 3 条“方法入口对每个 `S` 类型参数自动注入 `assume(S.invariant)`”覆盖了私有方法。
+  - 实测 [`x13`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x13_struct_invariant_private_method.jn)：`pub fn shift_probe(mut self)` 先 `self.lo += 5` 暂时打破 `lo <= hi`，再调私有 `width()`，后者返回 `-4`。`jrt` 合法执行，无 `CONTRACT_VIOLATION`。
+  - 按 §3.5，验证 `width()` 时会假定 `lo <= hi`，把 `result >= 0` 一类结论证成立——不健全。
+- **问题 2**：出口只检查 `pub fn(mut self)`。漏了以 `mut s: S` 作非接收者形参的 `pub fn`、`own self` 返回新 `Self`、返回 `S` 的 `pub fn`。模块内 `pub` 方法在中途被调用时，调用点也没有目标。
+- **问题 3**：`pub` 字段可被外部直接写坏 invariant，不经过任何 `pub fn`（实测 [`x16`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn)：Debug 在入口报 `CONTRACT_VIOLATION: invariant 不成立`）。Release 可关闭该断言，入口假设就没有兜底，与 P-41 PB1 同源。
+- **建议**：
+  1. 只在 `pub fn` 入口对每个 `S` 型输入假设 invariant。
+  2. 在构造点、每个 `pub fn` 出口的每个 `S` 型输出（`mut` 形参 / `mut self` / 返回值 / `own` 返回）、以及模块内对 `pub fn` 的每个调用点发射 `struct_invariant` 目标。
+  3. 私有函数不假设，需要时显式写 `requires`。
+  4. Phase 1 的 `@verify struct` 要求全部字段私有；否则失败关闭，或按 PB1 保留入口检查。
+  5. 列为新待裁定项 `MVP-Q10`。
+
+**MB3　`uncheck` 移交与 `requires` 前提（同 P-41 PB1 / PB2）**
+
+- §6.1 选项 A 把两种做法用“或者”并列：`check` 继续报 `E0711`；或者 `verify` 传 `deferUncheckToFv`。两种都不产生可构建的程序，所以 `FV-3`“`B1` 闭环”不可达成。
+- 一旦 Z3 用 `requires` 证 `uncheck_bounds`，Release 关闭用户断言后，越界访问会落到 `get_unchecked`。
+- **建议**：Phase 1 的 `uncheck_bounds` 只作报告标签，不改变 `E0711` 口径，`FV-3` 标尺改为“`verify` 证毕受检版二分查找”。证明凭证留给 Phase 2（`P41-Q9`）。
+- 交接单问的 `deferUncheckToFv` 接线：`BoundsProver` 由 [`sema/check.ts`](../../../compiler/src/sema/check.ts) 第 386 行无条件调用。加参数只需在检查管线透传一个数据选项，不违反 `E43`。但在 PB2 定案前不建议加。
+
+### A.3 Major
+
+**MM1　`for` 去糖后 `continue` 必须先步进再做迭代收尾检查（§4.1 未写，照教材实现会不健全）**
+
+- §4.1 第 3 条“遇到 `continue` 跳转至迭代收尾检验块”，配合第 1 条“`for` 去糖为 `while`”。如果步进 `i = i + 1` 放在去糖后循环体的末尾，`continue` 就会跳过步进，直接对未步进的状态检查 `I`。
+- **反例**：`for i in 0..10 invariant i != 5 { if i == 4 { continue } … }`。
+  - 正常路径检查 `I(i + 1)`，`i == 4` 已被排除；`continue` 路径检查 `I(4)`。两条都过，于是验证器“证明”`i` 永不为 5。
+  - 实测 [`x12`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x12_continue_in_for_skips_increment.jn)：`i == 5` 这一轮在 `continue` 之后真实发生。
+  - 后续 `if i == 5 { 1 / 0 }` 会被证成不可达。
+- 自动停机度量 `hi_v - i` 在 `continue` 路径上会误报不递减。这个误报会诱导实现方“跳过 `continue` 路径的 `decreases`”，正是 §7 S4 要堵的洞。
+- **建议**：明文规定 `for` 的 `continue` 目标 = 步进块（`..=` 用完成标志）→ 收尾检查块；§7 补 S10 负例。
+- 另：`R01` 现行没有“区间端点只求值一次”的明文（grep 未命中）。§4.1 第 1 条的 `lo_v` / `hi_v` 建模前须先补规范或用 `jrt` 实测确认。
+
+**MM2　带标签 `break` / `continue` 与表达式内控制流没有覆盖；嵌套循环写入集须明文（交接单 §2.1 第 2 条）**
+
+- 现行文法有标签：`Label = ":" Ident`、`break :outer` / `continue :outer`（`R14` 附录 A）。实测 [`x8`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x8_labeled_continue.jn) 可运行。
+- `??` 的右操作数可以 `return` / `break` / `continue`（`R14 §1.5` 第 12 级），即表达式内部也有提前跳转。
+- **建议**：
+  - Phase 1 要么建模——`continue :outer` = 退出内层并走外层迭代收尾；`break :outer` = 汇入外层 `L_exit`——要么一律 `FV_UNSUPPORTED_CONSTRUCT`。
+  - `Modifies(outer)` 明文包含所有嵌套循环体的写入集（并集），以及经调用 havoc 的实参。
+  - 列为新待裁定项 `MVP-Q7`。
+
+**MM3　短路求值与循环条件目标的位置（交接单 §2.1 第 2 条）**
+
+- 两份文档都没提 `&&` / `||` / `??` / `?.` 的短路。`while i < s.len() && s[i] != target` 的下标目标必须以左操作数为真为路径条件，否则误报。
+- `is` 绑定还会沿 `&&` 向右传递。
+- **建议**：VCGen 之前把短路算符降为 CFG 分支。
+- 交接单问“入口与循环体末尾两处的检查顺序”：只需在 Havoc + `assume(I)` 之后、按 `cond` 分叉之前**检查一次**条件的隐式目标。因为基例已证入口状态满足 `I`，入口状态是 Havoc 状态的一个实例。§4.1 第 3 条须写明这一点。
+
+**MM4　档位语义、跨档组合与停机假设（与 P-41 PM3 同源）**
+
+- 建议的档位表：
+  - `panic_free` = 全部故障目标（算术 / 除零 / 移位 / 下标 / 切片 / `uncheck` / 内建前置 / 被调方用户 `requires`——Debug 下违约本身是故障）+ 循环不变式基例与归纳步（Havoc 依赖它）；
+  - `contracts` = 上一档 + `fn_ensures` + `struct_invariant`；
+  - `full` = 上一档 + `decreases`。
+- 组合规则：
+  - 调用方 `assume(g.ensures)` 只在 `g` 本次按 ≥ `contracts` 证毕时成立，否则记 TCB `unverified_ensures`；
+  - `full` 档下，被调方停机性未证（含经泛型约束方法调用、无法解析目标）一律记 TCB `assumes_termination` 或拒绝。
+- 互递归检测须基于解析后的调用图 SCC。经 trait 约束方法的间接递归在定义处不可见，必须落入上一条记账，不能静默算作“非递归”。
+
+**MM5　“`QF_AUFLIA` 可判定 / 毫秒级”的说法不成立，须改为待实测**
+
+- 两个变量相乘（`a * b` 及其溢出目标）、变量除数的 `/` `%`（`jn_tdiv` 内部的 `(div a b)`）都是非线性整数算术，一般不可判定，会出现 `unknown`（退出码 `2`）。
+- `declare-datatypes` 也不在 `QF_AUFLIA` 内。
+- **建议**：
+  - `set-logic` 用 `ALL` 或不声明；
+  - §1.1 第 1 条与 §4.2 的“毫秒级 / 100% 可判定”改为“目标值（待实测）”；
+  - `FV-2` 验收集明确包含变量乘除用例，并记录 `unknown` 率。
+  - `BitVec` 档下 64 位乘除的位爆破代价同样待实测。
+
+**MM6　内建方法建模表须封闭并源自真值源**
+
+- §3.3 / §3.4 只列了 `len` / `is_empty` / `slice` / `slice_mut` / `split_at_mut` / `swap` 和 `P-42` 的概括描述。
+- 实际 MVP 程序会用到 `as_slice` / `as_mut_slice`、`[N]T.len`、`char` 方法、`encode_utf8`（带 `requires`，违约报 `INDEX_OUT_OF_BOUNDS`）、`rotate_left(n: u32)`（`n % BITS`）、`widening_mul` 等。
+- **建议**：
+  - 建模表从 [`R17`](../specs/reference/17_builtins_registry.md) / `library/builtin/*.jni` 生成或校对，未入表的内建调用一律 `FV_UNSUPPORTED_CONSTRUCT`；
+  - `P-42` 原语逐个按 `R02 §1.3` 第 4 条落公式（如 `checked_div` 除零得 `null`、`overflowing_*` 的 `.p1` 定义）。
+
+**MM7　`--target-bits=32|64` 在编译器里不存在**
+
+- 实测 grep：`compiler/src/jenny.ts` / `jenny_cli.ts` 没有该选项。32 位目前只存在于 `tools/std_test/c99_gate.ts` 的 `--c99-bits32`。
+- §3.4“共享编译器唯一 `--target-bits`”不成立。
+- `R02 §1.5` 规定 `isize` 是透明别名：64 位下合法的 `val x: isize = some_i64`，在 32 位下是 `E0345`。所以 32 位验证必须先按 32 位重跑类型检查，不能只换常量范围。
+- **建议**：
+  - 先定义 `P` 的来源（新 CLI 选项及其与 `jrt` / C99 的关系）；
+  - 证明结果与缓存 / 凭证按 `P` 分键；
+  - `std` 同时面向 32/64 位，默认双字长各验一次。
+  - 列为新待裁定项 `MVP-Q9`。
+
+**MM8　“与 `v0.3` 并发线几乎零文件冲突”不成立**
+
+- `FV-1` 改 `R14` / `R15` / `R16` 与 `*-sync` 生成物、`rd_parser.ts`、`surface_ast.ts`、`core/ast.ts`。
+- [`v0.3` 协同实施总计划](../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)“车道 B：语法 / 诊断 / 属性真值源”明定**严禁双单同时修改**，队列为 `FFI-1 → S3-Spin-1 → S3-Spin-3 / P-18 v3 → P-23b → P-06 v2 → S3-Spin-4 → P-16 v2 → P-29b`。`FV-1` 必须排进这条队列。
+- `FV-3` 若在 `library/std/slice/*.jn` 上加 `invariant`、`.jni` 上加 `@verify`，就与批次 S0 人工冻结 `.jni` 及 `std-bugfix-2` 撞车。
+- **建议**：
+  - `FV-3` 的 std 验收用 `compiler/tests/fv/` 下的副本；
+  - `FV-2`～`FV-4` 主体在 `compiler/src/fv/`，可并行，但 `FV-3` 碰 `bounds_prover.ts` / `sema/check.ts` 时须错峰；
+  - `jenny_cli.ts` 对 `fv/` 用静态字符串 `import()` 懒加载（`E43` 现有规则允许），满足“`check` 不导入 `fv/`”，并用 `E38` 锁耗时。
+  - 另：P-41 §4.1 写 `fv/` 依赖 `verify/`，而本文 §1.3 第 3 条的拟增规则不允许直接导入 `verify/`，两文须统一。
+
+**MM9　`regress` 门禁不能“装了 z3 才追加”**
+
+- `MVP-Q5` A 让 `regress --full` 的覆盖面随宿主变化，“全绿”在不同机器上含义不同；未执行的套件不能算通过。现行 `regress` 共 50 项（`E1`～`E50`）。
+- **建议**：
+  - 拆成两项：`E51`（纯 Node 单测与 SMT-LIB2 快照，恒跑）与 `E52`（z3 实跑变异套件）。
+  - 无 z3 时 `E52` 报显式 `SKIPPED(no z3)` 状态，不计入通过。
+  - 独立验收必须在装有 z3 的环境实跑 `E52`。
+
+**MM10　`std.slice.ops` 验收目标在 MVP 能力下多半达不到；私有助手函数缺策略（交接单 §2.1 第 3 条）**
+
+- 模块化摘要下，`rotate_left → reverse_halves → split_at_mut` 中的私有 `reverse_halves` 没有契约，单独验证必报 `split_at_mut` 越界目标失败。
+- `chunks_mut` 调用函数值 `f(head)`，而函数值不在 MVP 子集内，整函数失败关闭；只能对该语句标 `@trusted`，并按 P-41 PM5 havoc `head` 所指根段。
+- `chunks_mut` 中 `if chunk_size <= 0 { s.slice(0, -1) }` 的分支：在 `requires chunk_size > 0` 下 `reach_g` 为假，`slice_bounds` 目标被空真证毕，交接单问的这一点**成立**。但按 P-41 PB1，这一结论绝不能用来在 Release 删除该处内建故障。
+- 循环 `while rest.len() > 0` 的停机度量 `rest.len()` 依赖 `n >= 1`，也依赖 MB1 的视图描述符。
+- **建议**：
+  - 明定私有、非递归、无契约助手函数的处理：有界内联，或强制写契约。列为新待裁定项 `MVP-Q8`。
+  - `FV-3` 标尺改为显式列出的函数清单，并标注每个函数依赖哪项能力。
+
+### A.4 Minor
+
+1. **切片编号冲突**：`FV-1`～`FV-4` 与 `R05 §1.1` 字段可见性规则号 `FV-1`～`FV-12` 重名，编译器 `verify/decl_check/*.ts` 也在用。建议改名（P-41 `P41-Q12`）。
+2. **命名歧义**：`jenny verify` / 本文“验证器”与现有 `compiler/src/verify/`（L0 检查）及编排器 `verify` RPC 同名。文中应统一称 `fv/` 或“形式化验证器”。
+3. **E37 守卫指向**：§1.3 第 3 条写“`E37`（`state_reset.ts`）守卫”。`E37` 的工具是 `tools/state_guard.ts`，`state_reset.ts` 是登记处。
+4. **断言后假设**：§4.2 应明写“断言 = 检查 + 之后假设”及其依据。依据是故障终止当前执行：同步基线下可恢复故障按致命处置；`C01` 下拆除隔离单元（`R04 §6.4`）。且只有运行期始终检查的故障目标或同次已证目标才可在其后假设。
+5. **移位目标细节**：须写明 `<<` 不设值溢出目标（移出位丢弃，见 `x7`），移位量类型可与被移位值不同（`R02 §1.4`“移位量除外”），`BitVec` 档需要位宽扩展规则。
+6. **切片故障分类**：`slice` 的故障分两类——`start` 越界报 `INDEX_OUT_OF_BOUNDS`，`len < 0` 或溢出报 `BAD_LENGTH`（`R04 §6.5`）。`GoalKind` 应拆开，诊断才能与运行期对齐。
+7. **`char` 值域**：`char` 的 havoc 须注入 Unicode 标量值域（`0..=0xD7FF ∪ 0xE000..=0x10FFFF`，`R02 §1.3` 第 9 条）。
+8. **求解器会话细节**：`:rlimit` 在增量会话中的计量方式、看门狗 `kill` 后公共前导须重发，都待实测（本机无 z3）。§5.3 反例 `haystack.len() = 4611686018427387905` 这类模型无法落成 `jenny_test`，Phase 2 `--emit-test` 须处理不可实现模型。
+9. **附着位置与 `static`**：`@verify` 附着 `TraitDecl` 的语义不在 Phase 1，建议 Phase 1 只登记 `FnDecl` / `StructDecl`（`R16 §3` 第 2 条允许以后放宽）。访问任何 `static`（含 `@tls static`）按不支持处理。
+
+### A.5 待裁定项逐项意见
+
+| 编号 | 意见 | 说明 |
+| :-: | :-- | :-- |
+| `MVP-Q1` | 同意 A | 并按 P-41 PM1 走解析器吸收换行 |
+| `MVP-Q2` | 同意 A，附条件 | 被调方契约按调用方所在函数的编码重新翻译（契约是 AST，可在任一编码下发射）；`BitVec` 代价待实测 |
+| `MVP-Q3` | **推荐另案** | Phase 1 不移交 `uncheck`，`E0711` 口径不变，`uncheck_bounds` 只报告；Phase 2 走 `P41-Q9` 证明凭证（MB3）。B 不取 |
+| `MVP-Q4` | 同意 A，附条件 | 以 MB1 视图描述符为前提；`T` 的 trait 方法（`clone` / `eq`）按无公理未解释函数处理（健全但不完备） |
+| `MVP-Q5` | **推荐修改后的 A** | 诊断全进新码族 `E08xx`（P-41 PMi1）；门禁按 MM9 拆 `E51` / `E52` 并显式报 SKIPPED |
+
+补列：
+
+| 编号 | 议题 | 建议 |
+| :-: | :-- | :-- |
+| `MVP-Q6` | 视图别名模型（MB1） | 推荐描述符方案；备选是 Phase 1 对可写子视图与视图重绑整体失败关闭 |
+| `MVP-Q7` | 带标签 `break` / `continue` 与 `??` 内控制流（MM2） | Phase 1 推荐失败关闭，`FV-2` 后再建模 |
+| `MVP-Q8` | 私有无契约助手：有界内联还是强制契约（MM10） | 推荐有界内联（非递归、深度上限），并记入报告 |
+| `MVP-Q9` | 字长 `P` 的来源与默认双字长验证（MM7） | 先定 CLI 与 `jrt` / C99 一致性，再定默认 |
+| `MVP-Q10` | struct `invariant` 假设边界与非私有字段（MB2） | 按 MB2 建议 |
+
+### A.6 切片拆分意见
+
+- **体量**：MB1 / MM1～MM3 会让 `FV-2`、`FV-3` 增量明显，现估 `FV-2` 2,000～2,600 行、`FV-3` 1,500～2,000 行偏乐观（目标值，待实测）。
+- **拆分**：建议把 `FV-3` 拆成 `FV-3a`（聚合体 / `T?` / struct invariant / 调用摘要）与 `FV-3b`（切片视图描述符 / `Elem_T` / 内建建模表）。
+- **排期**：`FV-1` 排入车道 B 队列；`FV-2` 可先用 VIR 单测起步，不必等 `FV-1` 合入；`FV-4` 的 z3 实跑环境须在 `FV-2` 验收前就绪。

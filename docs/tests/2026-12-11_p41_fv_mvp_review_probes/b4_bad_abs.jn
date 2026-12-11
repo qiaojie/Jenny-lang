@@ -1,0 +1,18 @@
+pub fn bad_abs(x: i64) -> i64
+    requires x >= 0
+    ensures result >= x
+{
+    if x == 100 {
+        return 0
+    }
+    return x
+}
+
+// p_: 期望 pass；n_: 期望 CONTRACT_VIOLATION（ensures 违例只在恰好传 100 时暴露）
+fn p_bad_abs_5() -> i64 {
+    return bad_abs(5)
+}
+
+fn n_bad_abs_100() -> i64 {
+    return bad_abs(100)
+}

@@ -1,0 +1,25 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// 期望全部 pass：Jenny 有符号 / 与 % 向零截断（R01/R02），与 SMT-LIB 欧几里得 div/mod 不同
+fn p_neg7_div_2() -> i64 { val a: i64 = -7
+    val b: i64 = 2
+    return chk(a / b, -3) }
+fn p_neg7_rem_2() -> i64 { val a: i64 = -7
+    val b: i64 = 2
+    return chk(a % b, -1) }
+fn p_7_div_neg2() -> i64 { val a: i64 = 7
+    val b: i64 = -2
+    return chk(a / b, -3) }
+fn p_7_rem_neg2() -> i64 { val a: i64 = 7
+    val b: i64 = -2
+    return chk(a % b, 1) }
+fn p_neg7_div_neg2() -> i64 { val a: i64 = -7
+    val b: i64 = -2
+    return chk(a / b, 3) }
+fn p_neg7_rem_neg2() -> i64 { val a: i64 = -7
+    val b: i64 = -2
+    return chk(a % b, -1) }

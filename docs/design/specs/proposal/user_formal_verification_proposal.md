@@ -341,3 +341,146 @@ flowchart LR
 | **`P41-Q6`** | **形式化验证专用诊断码的归属码族（`R15 §1`）** | **(A) 推荐**：语法/纯度/幽灵信息流静态错误纳入既有 `E07xx` 尾段（`E0715` 起，与 `E0711` 边界证明同族），`jenny verify` 求解器反例与超时诊断独立开辟 **`E08xx` / `W08xx`** 码族（验证目标证伪、停机未证、超时未决、依赖未验证假设），一眼与常规编译错误区分；<br>**(B)** 全部混入 `E07xx`。 |
 | **`P41-Q7`** | **SMT 求解器分发与跨平台探测策略** | **(A) 推荐**：复用 `tools/formal_check.ts` 经验证的“零入库二进制 + 自动探测 + 失败关闭”模式——优先读取环境变量 `JENNY_SMT_BIN` / `.jenny-cache/tools/z3` / `PATH` 中的 `z3`（或 `--solver=cvc5`），缺失时给出精确安装指引并失败关闭，不把数十 MB 原生二进制打入仓库或 `compiler/node_modules`；<br>**(B)** 通过 npm wasm 包捆绑 `z3-solver`（体积大且性能显著慢于原生二进制）。 |
 | **`P41-Q8`** | **契约运行期断言（Debug）与 `jenny verify` 静态证毕之间的联动** | **(A) 推荐**：即便函数经 `jenny verify` 证毕，Debug 构建下对可执行 `requires`/`ensures` 仍可选择保留断言（作为 TCB 与编码正确性的双保险，且含 `forall`/幽灵项的纯规约子句天然擦除）；Release 构建下允许编译器对已证毕且零 `@trusted` 依赖的 `requires`/`ensures` 与边界检查安全消除（收益待实测）；<br>**(B)** 只要过 `jenny verify` 连 Debug 断言也一并关闭（不利于捕获外部未验证调用方传入的违约实参）。 |
+
+
+---
+
+## 附录 A：独立红队评审（claude-acceptance，2026-12-11）
+
+- **评审方**：`claude-acceptance`（非作者；本提案与 MVP 设计均由 `agy-design` 起草）
+- **交接单**：[`T-20261211-p41-and-fv-mvp-review`](../../../handoff/T-20261211-p41-and-fv-mvp-review.md)
+- **基线**：`develop` @ `f1aef1080`（独立 worktree，分支 `T-20261211-p41-and-fv-mvp-review`）；正文未改动，只追加本附录
+- **探针**：[`docs/tests/2026-12-11_p41_fv_mvp_review_probes/`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/README.md)，`bash run_probes.sh <仓库根>` 实测 **22/22 符合预期**（只断言现行编译器 / `jrt` 行为）
+- **姊妹附录**：工程设计侧的健全性问题（视图别名、循环剪切、struct invariant 等）写在 [`formal_verifier_mvp_design.md` 附录 A](../../tools/formal_verifier_mvp_design.md)，本附录只交叉引用
+
+### A.0 结论
+
+**需修订后再拍板。** Blocker 2 / Major 5 / Minor 6。
+
+- 方向成立：opt-in、`jenny check` 不引入求解器、上下文关键字、失败关闭、TCB 记账，这几条原则都对。
+- 两条 Blocker 都出在“证明结论怎么被构建消费”：
+  1. 用 `requires` 当前提证出的结论，在 Release 关闭用户断言后失去兜底；
+  2. `uncheck` 从 `jenny verify` 到 `jenny build` 没有闭环。
+- 这两条决定 `P41-Q5` / `P41-Q8` 怎么写，须先定。
+- 实测与推导的界线：本机**没有 z3**（`which z3` 为空），本附录关于求解器行为（判定性、耗时、`rlimit`）的判断都是**推导**，没有实测。`jn_tdiv` / `jn_trem` 用 JS 按 SMT-LIB 2.6 `Ints` 理论的定义逐点核对，见姊妹附录 A.1。
+
+### A.1 基线复测（§1.2 B1–B4，`f1aef1080`）
+
+| 探针 | 提案记录（`996afaff`） | 本轮实测 | 结论 |
+| :-: | :-- | :-- | :-- |
+| B1 | `E0711` 1 条 | `check` 退出 1，`E0711_UNPROVEN_BOUNDS_CONTAINMENT`（`b1` 第 8 行 `haystack[mid]`） | 一致 |
+| B2 | `E0105` 5 条 | `check` 退出 1，5 条诊断。首条是 `while i < n` 行尾 ASI 注入 `;`、期望 `{`，次条是 `invariant` 处期望表达式 | 一致 |
+| B3 | `E0112` 1 条 | `check` 退出 1，`E0112_UNKNOWN_ATTRIBUTE`。诊断文案仍写“未在 next/09 登记”（旧卷号，属 `todo.md` §3 `Spec-Clean-Cutover` 后续 ② 已登记范围） | 一致 |
+| B4 | `check` 零诊断 | `check` 零诊断。`jrt` 下 `bad_abs(5)` 通过，`bad_abs(100)` 报 `CONTRACT_VIOLATION: ensures 不成立` | 一致，并补了运行期一侧 |
+
+`996afaff` 之后的 `Ref-*` / `Std-Found-*` / `FFI-1` 没有改变这四条结论。§1.2 的基线提交号建议更新为本轮。
+
+### A.2 Blocker
+
+**PB1　`requires` / struct `invariant` 作证明前提，与 Release 可关闭用户断言冲突（`P41-Q8` 方案 A 现文不健全）**
+
+- **规则依据**：[`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 写明用户契约只在 Debug 织入断言，Release 可关闭。只有内建尺寸 / 下标 `requires` 始终检查。
+- **问题**：`jenny verify` 证明函数体时以入口 `requires`（以及 `pub fn` 入口的 struct `invariant`）为前提。这个前提只对已验证的调用方成立。
+  - `P41-Q8` A 允许 Release“对已证毕且零 `@trusted` 依赖的 `requires`/`ensures` 与边界检查安全消除”。
+  - 未验证的调用方传入违约实参时，被消除的检查没有任何兜底。
+  - 叠加 `P41-Q5` 的 `uncheck` 签发，就是 `get_unchecked` 越界读写，属于 L0 内存安全退化。
+- **现成反证**：标准库已经按“契约会被擦除”来写代码。
+  - [`library/std/slice/ops.jn`](../../../../library/std/slice/ops.jn) 第 93 行注释：`chunks_mut` 的 `s.slice(0, -1)` 是“survives contract erasure”的内建故障。
+  - 同文件第 134 行：`rotate_right` 靠切片先校验 `k`。
+  - 在 `requires chunk_size > 0` 前提下，验证器会把那个分支证成不可达。如果据此在 Release 删掉其中的检查，正好拆掉作者特意留的兜底。
+  - 实测：[`x11`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x11_private_fn_contract.jn)、[`x16`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn) 说明违约只在 Debug 断言处被拦下。
+- **建议（根本解决）**：在提案中写死一条规则——**被证结论依赖的入口假设，在任何构建下都保留为始终检查的入口断言**。入口假设指本函数 `requires`、`pub fn` 入口的 struct `invariant`。
+  - 入口断言的待遇比照内建尺寸 / 下标 `requires`：Release 不关，调用点已证时由调用方一侧省去。
+  - Release 只可消除函数体内部、已证毕的检查。
+  - `requires` 入口检查本身，只有在“全部调用点都在本次验证闭包内”时才可省。Phase 1 不支持这个全程序前提。
+  - `P41-Q8` A 的文字须按此改写。
+
+**PB2　`uncheck` 从验证到构建没有闭环（交接单 §2.2 第 4 条）**
+
+- `P41-Q5` A 与 MVP 设计 `MVP-Q3` A 合起来是：`jenny check` 仍报 `E0711`，`jenny run` / `jenny build` 绝不放行未证毕 `uncheck`。
+- 但两份文档都没有定义“`jenny verify` 的证明如何被 `build` 消费”。结果是：
+  - §3.5 示例 A 与 §5 P1 的二分查找**永远无法构建**。
+  - P1“落地后”列写“`check` 零诊断（或按 `P41-Q5` 交 `verify` 放行）”，与 MVP §6.1“绝不允许 `build` 跳过 `E0711`”自相矛盾。
+  - MVP `FV-3` 的验收标尺“`B1` 闭环”无法达成。
+- 现行 `BoundsProver` 的公理来源只有 `guard` 路径与线性区间（[`R04 §5.3`](../reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)），不使用 `requires`。这正好让它不受 PB1 影响；SMT 一旦引入 `requires` 前提，就同时撞上 PB1。
+- **建议**：
+  1. **Phase 1 解耦**：不改 `uncheck` / `E0711` 口径。示例 A 改为围栏外受检下标 `haystack[mid]`，由 `verify` 证 `index_bounds`（只报告，不消检）。
+  2. **新增待裁定项 `P41-Q9`（证明凭证）**：Phase 2 定义构建可离线核验的证明凭证。键至少含规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本。凭证缺失或过期时：普通下标保留运行期检查；`uncheck` 报 `E0711`。凭证依赖的入口假设按 PB1 始终检查。
+
+### A.3 Major
+
+**PM1　循环契约后 `{` 另起一行仍会断句；修法应走解析器而不是只扩词法续行集**
+
+- 实测 [`x1`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x1_brace_on_own_line.jn)：`while i < n` 换行再写 `{`，今天就报 `E0105`。
+- §3.5 示例 A 的 `decreases hi - lo` 之后 `{` 另起一行。按 §3.2 第 3 条只把 `invariant` / `decreases` 加进 `R14 §1.4` 第 3 条，这一行**仍会断句**。
+- 函数头早已在解析器层吸收 ASI 分号：[`rd_parser.ts`](../../../../compiler/src/frontend/rd_parser.ts) 第 1237 行（契约循环内 `skipSemis`，注释“C1.2 已固化”）与第 1267 行（头与块之间）。所以函数头的 `decreases` 根本不需要进词法续行集。
+- 导出副本变异：把 `decreases` 加进 `LINE_START_CONTINUE`（[`lexer.ts`](../../../../compiler/src/frontend/lexer.ts) 第 100 行）后，[`x2`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x2_decreases_as_ident_line_start.jn)（行首 `decreases = decreases + x`）仍能通过。
+  - 原因是解析器本来就接受同一行两条语句之间不写 `;`（见 PMi5）。
+  - 所以“扩词法集会误伤变量名”**不成立**。我原先怀疑会误伤，实测否定。
+- **建议**：循环头比照函数头。条件 / 迭代源之后先 `skipSemis`，再识别 `invariant` / `decreases`（上下文关键字只在“完整表达式之后”的子句位识别，这里不存在 LL(1) 歧义），最后 `skipSemis` 再期望 `{`。
+  - 同时在 `R14 §1.4` 明文写出“头部子句之间与头块之间吸收换行”。现行 `R14` 对函数头这一行为也没有明文，属既有文法缺口。
+  - 交接单问的 `while a < decreases { … }` 与 `val decreases = 1`：前者 `decreases` 处在操作数位，按标识符解析；后者不在循环头子句位。两者都无歧义。`R14 §1.4.1` 第 2 条的构造表达式抑制须补列 `decreases`。
+
+**PM2　`.jn` 私有函数怎么标 `@verify`、`decreases` 写在哪一侧没有定义（交接单 §2.2 第 3 条）**
+
+- §3.1 把 `@verify` 定为声明属性，“写在 `.jni` 中”。按 [`R16 §3`](../reference/16_attributes_registry.md) 第 6 条，声明属性参与 `.jni`/`.jn` 配对比较。
+- 只存在于 `.jn` 的私有助手（如 std `reverse_halves`）没有 `.jni` 声明，按现文**无处可标**。
+- 实测 [`x11`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x11_private_fn_contract.jn)：`.jn` 私有函数现行可写 `requires`，并在 Debug 织入断言。
+- **建议**：
+  - `@verify` 对“有 `.jni` 同键声明的函数”按声明属性配对（`.jn` 可省略沿用，两侧都写须一致）；对“只在 `.jn` 的非 `pub` 函数”允许直接写在 `.jn`。
+  - 函数 `decreases` 属于实现细节，只写在 `.jn`，不进 `E0114` 配对比较，`.jni` 写了报错。
+  - 列为新待裁定项 `P41-Q11`。
+
+**PM3　`"panic_free"` / `"contracts"` / `"full"` 三档语义与跨档组合没有定义**
+
+- 两份文档都只说“受 `--level` 控制”，没有“哪档检查哪类目标”的表。
+- 健全性要求“被假设的事实必须在同一次验证中被证明或记入 TCB”，但目前没有这条原则：
+  - 循环剪切的 Havoc 依赖 `assume(I)`，所以 `panic_free` 档也必须检查循环不变式的基例与归纳步；
+  - 调用方 `assume(g.ensures)` 只有在 `g` 已按 ≥ `contracts` 档证毕时才成立；
+  - `full` 档假设被调方停机，须对被调方停机性同样要求。
+- **建议**：在 §3.1 补档位表，并写明这条原则，列为新待裁定项 `P41-Q10`。细节见姊妹附录 MM4。
+
+**PM4　§4.2“彻底免除别名建模”的前提说得过满**
+
+- 跨形参不相交成立：实测 [`x14`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x14_overlapping_mut_views_as_args.jn)，同根重叠子视图、两次 `as_mut_slice()` 作两个实参，都被 `E0106` 拒绝。
+- 但**函数内**仍有视图别名：`slice_mut` / `split_at_mut` 子视图、`var rest: mut []T = s` 视图重绑、返回视图的函数（std `split_first_mut`）。经子视图的写入对父切片可见，见 [`x10`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x10_slice_mut_write_through.jn)。
+- 另外，默认模式的 `s: mut []T` 形参同样把元素写回调用方（[`x15`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x15_default_mode_mut_slice_param_writes.jn)），不止 `mut` 模式形参。
+- **建议**：措辞改为“免除跨形参与堆别名建模，函数内视图按根位置 + 偏移的别名描述符建模”，细节见姊妹附录 MB1。
+
+**PM5　`@trusted` 圈定语句的语义须写成“跳过证明、保留状态效应”**
+
+- §3.1 写“跳过目标函数体或单条语句的静态证明”。如果实现把被信任的语句整条不翻译，它写入的变量会保持旧值，后续推理就不健全。
+- **建议**：
+  - 语句级 `@trusted` 的含义写成：语句内的目标不检查、记入 TCB，但其写入集照常 havoc（或照常建模）。
+  - 函数级 `@trusted`：函数体不验证，对调用方按 `.jni` 契约摘要，并记入 TCB。
+
+### A.4 Minor
+
+- **PMi1**　`P41-Q6`：`R15 §1` 码族表现在没有 `E08xx`。`E07xx` 的定位是“并发、锁、`.await`、边界证明”，`C01`（`v0.4`）还会继续占用 `E07xx` 号段。建议全部 FV 诊断（含语法 / 纯度静态错误）统一进新码族 `E08xx`，先改 `R15 §1` 码族表；`W08xx` 只用于提示类（如 Trigger 锚点缺失）。
+- **PMi2**　`==>` 优先级：`R14 §1.5` 已是 14 级，第 12 级是 `??`。§3.3“拟扩展为第 12 级、低于 `||`”与现表冲突。须写明插在 `||`（11）与 `??`（12）之间并整体重编号，同时说明与 `??` / `|>` 的相对位置。
+- **PMi3**　§3.5 示例 A 的 `forall i: isize, j: isize => …` 违反 `P41-Q1` 自己的文法（多绑定须加括号）。在 `match` 臂里，逗号还会和臂分隔符混淆。
+- **PMi4**　`P41-Q4` 浮点按未解释函数建模时，比较运算也须未解释，或按 NaN 语义建模。`NaN` 破坏三歧性，若用实数序公理会证出假结论。
+- **PMi5（既有偏差，非本提案引入）**：[`x17`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn) 实测现行解析器接受同一行两条语句之间不写 `;`（`val x: i64 = 2 decreases = decreases + x` 零诊断）。这与 `R14 §1.4`“同一行书写多条语句时才使用 `;` 分隔”不符。按铁律 1 应登记台账请用户裁定。本单交接未授权改台账，已在交接单汇总中提请。
+- **PMi6**　§6 触点表遗漏 CLI 实际入口 `compiler/src/jenny_cli.ts`。§8 回测表未列 `E38`（检查耗时守卫），而“`jenny check` 零拖慢”正需要它锁定。
+
+### A.5 待裁定项逐项意见（`P41-Q1`～`Q8`）
+
+| 编号 | 意见 | 说明 |
+| :-: | :-- | :-- |
+| `P41-Q1` | 同意 A，附条件 | 多绑定一律加括号，修正示例（PMi3）；只在 Phase 2 落地 |
+| `P41-Q2` | 同意 A，附条件 | 按 PMi2 给出新级位置与重编号；`==>` 作独立记号按最长匹配，不破坏现有程序（`a ==> b` 今天本来就是解析错误） |
+| `P41-Q3` | 同意 A | 规约类型只在 `spec` / `ghost` / `proof` 上下文可见，越界使用须有专用诊断 |
+| `P41-Q4` | 同意 A，附条件 | 见 PMi4；MVP 对浮点一律失败关闭，与此一致 |
+| `P41-Q5` | **须先补清细则再拍板** | A 的方向（`check` 不拉求解器）对，但缺闭环（PB2）。建议 Phase 1 不移交 `uncheck`，Phase 2 走 `P41-Q9` 证明凭证 |
+| `P41-Q6` | **推荐修改后的 A** | 全部 FV 诊断进新码族 `E08xx`，先改 `R15 §1`，不占 `E0715+`（PMi1） |
+| `P41-Q7` | 同意 A，附条件 | 补最低 z3 版本与版本号入报告 / 缓存键。本机当前无 z3，`FV-2` 起的验收环境须先装 |
+| `P41-Q8` | **推荐修改后的 A** | 按 PB1 改写：入口假设始终检查，Release 只消除不依赖“未验证调用方”的体内检查。B 不取 |
+
+### A.6 补列待裁定项
+
+| 编号 | 议题 | 建议 |
+| :-: | :-- | :-- |
+| `P41-Q9` | 证明凭证与构建消费（PB2） | Phase 1 不做；Phase 2 定凭证键与失效规则 |
+| `P41-Q10` | 验证档位语义与跨档组合（PM3） | 拍板前补档位表与“假设必须同次证明或记 TCB”原则 |
+| `P41-Q11` | `.jn` 私有函数 `@verify` 与 `decreases` 的书写侧（PM2） | 按 PM2 建议 |
+| `P41-Q12` | MVP 切片编号 `FV-1`～`FV-4` 与现行 `R05 §1.1` 字段可见性规则号 `FV-1`～`FV-12` 重名（编译器 `verify/decl_check/*.ts` 也在用） | 改名，如 `FVM-1`～`FVM-4` |

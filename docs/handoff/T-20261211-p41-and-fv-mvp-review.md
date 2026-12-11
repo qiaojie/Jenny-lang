@@ -75,4 +75,19 @@
 
 ## 完成情况汇总
 
-*（待独立评审方完成后填写。）*
+- **执行方**：`claude-acceptance`（2026-12-11，独立 worktree 分支 `T-20261211-p41-and-fv-mvp-review`，基线 `develop` @ `f1aef1080`）
+- **交付**：
+  1. [`P-41` 附录 A](../design/specs/proposal/user_formal_verification_proposal.md)：**需修订后再拍板**，Blocker 2 / Major 5 / Minor 6，`P41-Q1`～`Q8` 逐项意见，补列 `P41-Q9`～`Q12`；
+  2. [`formal_verifier_mvp_design.md` 附录 A](../design/tools/formal_verifier_mvp_design.md)：**需修订后再拍板**，Blocker 3 / Major 10 / Minor 9，`MVP-Q1`～`Q5` 逐项意见，补列 `MVP-Q6`～`Q10`，附切片拆分意见；
+  3. 只读探针 [`docs/tests/2026-12-11_p41_fv_mvp_review_probes/`](../tests/2026-12-11_p41_fv_mvp_review_probes/README.md)：`run_probes.sh` 实测 22/22 PASS；
+  4. 任务日志 [`docs/log/tasks/T-20261211-p41-and-fv-mvp-review.md`](../log/tasks/T-20261211-p41-and-fv-mvp-review.md)。
+- **最关键的四条**：
+  - **入口假设**：用 `requires` / struct `invariant` 作前提证出的结论，在 Release 关闭用户断言后没有兜底（std `chunks_mut` / `rotate_right` 正是按“契约会被擦除”写的）→ 入口假设必须始终检查，`P41-Q8` 改写；
+  - **`uncheck` 闭环**：`P41-Q5` / `MVP-Q3` 下 `uncheck` 版二分查找永远无法构建 → Phase 1 不移交 `uncheck`，Phase 2 定义证明凭证（`P41-Q9`）；
+  - **视图别名**：经 `slice_mut` 子视图写入对父切片可见（`x10` 实测）→ VIR 须用“根 + 偏移”视图描述符；
+  - **struct invariant**：私有方法入口不能假设 invariant（`x13` 实测中途调用返回 -4）。
+- **范围内未做**：本机没有 z3，所有求解器行为（判定性、耗时、`rlimit`）都是推导，没有实测。
+- **审计**：`node compiler/tools/docs_audit.ts` 失效链接 0 个（288 个文件），退出码 `0`；`node compiler/tools/spec_audit.ts` 退出码 `0`，`D1` / `D2` 为 0，列出项只在 `candidate/` 两卷（既有，与本单无关）。
+- **待用户决定**：
+  - 两文按附录修订后是否安排定点复核；
+  - 既有偏差“解析器接受同一行无 `;` 的两条语句”（`x17`，与 `R14 §1.4` 不符）是否登记 `D` 台账（按铁律 1 应登记，本单未获授权改台账）。

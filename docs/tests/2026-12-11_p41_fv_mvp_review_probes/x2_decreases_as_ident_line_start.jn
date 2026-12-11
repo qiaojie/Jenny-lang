@@ -1,0 +1,7 @@
+// 现行可过；若把 decreases 加入 R14 §1.4 第 3 条 LINE_START_CONTINUE，第 4 行会被并入第 3 行而断句失败
+fn p_decreases_ident() -> i64 {
+    var decreases: i64 = 1
+    val x: i64 = 2
+    decreases = decreases + x
+    return decreases
+}

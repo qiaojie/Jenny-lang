@@ -1,0 +1,19 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// R02 §1.3 第 7 条：整数窄化 .as<T>() 取低位截断、永不故障
+fn p_neg1_as_u8() -> i64 {
+    val a: i64 = -1
+    return chk(a.as<u8>().as<i64>(), 255)
+}
+fn p_300_as_u8() -> i64 {
+    val b: i64 = 300
+    return chk(b.as<u8>().as<i64>(), 44)
+}
+fn p_128_as_i8() -> i64 {
+    val c: i64 = 128
+    return chk(c.as<i8>().as<i64>(), -128)
+}

@@ -1,0 +1,14 @@
+// 现行 .jn 私有函数可带 requires/ensures 并在 Debug 织入断言；P-41 §3.1 未说明 .jn 私有函数如何标 @verify
+fn helper(x: i64) -> i64
+    requires x > 0
+{
+    return x - 1
+}
+
+fn n_helper_0() -> i64 {
+    return helper(0)
+}
+
+fn p_helper_1() -> i64 {
+    return helper(1)
+}

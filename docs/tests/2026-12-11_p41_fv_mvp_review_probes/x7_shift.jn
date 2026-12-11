@@ -1,0 +1,27 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// R02 §1.3 第 3 条：移出位丢弃不算溢出；移位量 >= 位宽或为负为 INTEGER_OVERFLOW
+fn p_i8_shl_7() -> i64 {
+    val a: i8 = 1
+    val k: i8 = 7
+    return chk((a << k).as<i64>(), -128)
+}
+fn p_sar() -> i64 {
+    val m: i64 = -8
+    val s: i64 = 1
+    return chk(m >> s, -4)
+}
+fn n_shift_by_bits() -> i64 {
+    val a: i64 = 1
+    val k: i64 = 64
+    return a << k
+}
+fn n_shift_neg() -> i64 {
+    val a: i64 = 1
+    val k: i64 = -1
+    return a << k
+}
