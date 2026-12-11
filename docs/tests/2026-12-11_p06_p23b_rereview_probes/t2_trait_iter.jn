@@ -1,0 +1,4 @@
+// expect: E0109
+pub trait It {
+  iter fn it(self) -> i64
+}

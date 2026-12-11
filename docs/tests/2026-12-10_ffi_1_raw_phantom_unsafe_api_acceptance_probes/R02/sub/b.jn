@@ -1,0 +1,5 @@
+module sub.b
+pub struct S { pub v: i64 }
+impl S {
+  pub fn make() -> S { return S { v: 2 } }
+}

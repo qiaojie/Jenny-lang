@@ -1,0 +1,14 @@
+fn c1(p: raw i32) -> raw(mut) i32 { return p }
+fn c2(p: raw(mut) i32) -> raw i32 { return p }
+fn c3(p: raw(mut) i32) -> raw? i32 { return p }
+fn c4(p: raw? i32) -> raw i32 { return p }
+fn c5(p: raw(mut)? i32) -> raw? i32 { return p }
+fn c6(p: raw? i32) -> raw(mut)? i32 { return p }
+fn c7(p: raw i32) -> bool { return p == null }
+fn c8(p: raw i32, q: raw i32) -> bool { return p == q }
+fn c9(p: raw i32) -> i32 { return *p }
+fn c10(p: raw str) {}
+fn c11(p: raw dyn Eq) {}
+fn c12(p: raw i32?) {}
+fn c13(p: raw (i32?)) {}
+fn c14(p: raw i32, q: raw i32) -> bool { return p < q }

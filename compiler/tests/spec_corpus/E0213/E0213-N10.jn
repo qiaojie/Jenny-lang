@@ -1,0 +1,14 @@
+// case: E0213-N10
+// spec: P-39 §4 / 核对补充 #10: Phantom<GcWrap> 穿透 MayContainStrongGc，带自定义 drop 报 E0213
+// expect: E0213
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 反例不执行
+
+struct Node { v: i64 }
+struct GcWrap { n: gc Node }
+struct Holder { m: Phantom<GcWrap> }
+impl Holder {
+  fn drop(own self) {}
+}

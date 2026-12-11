@@ -1,0 +1,19 @@
+// case: E0610-P1
+// spec: P-02 v3.2 §4.1 (P02-Q11): .await 位于 mask [Unsafe] 块之外不报 E0610（vnext）
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip vnext 异步语法不执行
+
+async fn tick() -> void ! AnyError {
+  return
+}
+async fn work(p: raw i64) -> i64 ! AnyError {
+  var a: i64 = 0
+  mask [Unsafe] {
+    a = p.read()
+  }
+  tick().await?
+  return a
+}

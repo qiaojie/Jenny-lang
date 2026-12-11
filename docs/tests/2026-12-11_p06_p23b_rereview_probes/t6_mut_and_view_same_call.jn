@@ -1,0 +1,7 @@
+// expect: E0106
+fn app(mut b: String, s: str) { b.push_str(s) }
+pub fn f() -> isize {
+  var b: String = String.from_str("ab")
+  app(mut b, b.as_str())
+  return b.len()
+}

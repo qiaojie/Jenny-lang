@@ -101,9 +101,31 @@ function wrappedInParens(s: string): boolean {
   return false;
 }
 
+function parseRawInnerCoreTypeStr(rawInner: string, assocUnknownT: boolean): CoreType {
+  const inner = rawInner.trim();
+  if (inner === "void") return { kind: "name", name: "void", args: [] };
+  return parseCoreTypeStr(inner, assocUnknownT) ?? { kind: "unknown" };
+}
+
 function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
   const s = raw.trim();
   if (s === "void" || s === "") return null;
+  if (s.startsWith("raw(mut)? ")) {
+    const inner = parseRawInnerCoreTypeStr(s.slice("raw(mut)? ".length), assocUnknownT);
+    return { kind: "nullable", inner: { kind: "name", name: "<raw_mut>", args: [inner] } };
+  }
+  if (s.startsWith("raw? ")) {
+    const inner = parseRawInnerCoreTypeStr(s.slice("raw? ".length), assocUnknownT);
+    return { kind: "nullable", inner: { kind: "name", name: "<raw>", args: [inner] } };
+  }
+  if (s.startsWith("raw(mut) ")) {
+    const inner = parseRawInnerCoreTypeStr(s.slice("raw(mut) ".length), assocUnknownT);
+    return { kind: "name", name: "<raw_mut>", args: [inner] };
+  }
+  if (s.startsWith("raw ")) {
+    const inner = parseRawInnerCoreTypeStr(s.slice("raw ".length), assocUnknownT);
+    return { kind: "name", name: "<raw>", args: [inner] };
+  }
   if (s.startsWith("mut []? ")) {
     const elem = parseCoreTypeStr(s.slice("mut []? ".length), assocUnknownT);
     return { kind: "nullable", inner: { kind: "slice", mutable: true, elem: elem ?? { kind: "unknown" } } };

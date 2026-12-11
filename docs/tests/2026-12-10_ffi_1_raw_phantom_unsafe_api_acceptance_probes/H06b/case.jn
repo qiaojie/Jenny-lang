@@ -1,0 +1,8 @@
+module case
+import sub.m.{S}
+import sub.m
+type Al = S
+type Al2 = m.S
+fn direct() -> i64 { return S.make().v }
+fn via_alias() -> i64 { return Al.make().v }
+fn via_alias2() -> i64 { return Al2.make().v }

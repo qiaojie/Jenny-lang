@@ -15,6 +15,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- |
 | [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 待裁定 | 留 `v0.3` 提案评估（先观察 `Wave 1A` 真实需求频率；关联 [`D421`](./compiler.md#d421)） |
 | [**G-61**](#g-61) | `R01` 要求裸布尔字面量实参（`true` / `false`）必须写形参名标签，但没有登记对应诊断码，编译器对用户函数、方法与内建方法（如 `u8 { 1 }.carrying_add(u8 { 2 }, true)`）一律零诊断放行 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H02_negative/n5_carry_unlabeled.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线相同 | 规范-编译器口径差 | R01 §1（第 32 行）、R15 | 待裁定 | 定口径：补登记诊断码并实现检查，或把规范措辞降为风格建议 |
+| [**G-62**](#g-62) | `RT-Vol.1 §2.3` 规定 `StringBuf.into_string` 在 `len > 0` 时原地冻结、不看 `cap`；而 `§2.2` 的 `__jn_str_release` 按 `8 + byte_len` 释放。`cap > len` 时分配与释放尺寸不一致，`--rt-audit=alloc` 下会 `abort` | `T-20261211-p06v2-p23b-proposals-review` 对 `P-06 v2` 的独立红队评审 B-2（`ledger_seq.ts alloc G 1` 领号） | 跨卷冲突（运行期专卷内部） | RT-Vol.1 §2.2–§2.3 | 已拍板 | 按 `P06-Q11 = A` 修订：`cap > len` 时强制收缩到 `8 + byte_len`；随 `P06-2` 同批改 `RT-Vol.1 §2.3` 并实现 |
 
 ## 条目详情
 
@@ -50,6 +51,25 @@
 - **待论证要点**：方案 A：登记新诊断码（错误或警告）并实现检查，补规范语料正反例；方案 B：把 `R01` 措辞改为风格建议（“建议”），与现行编译器行为一致。
 - **状态轨迹**：
   - **待裁定**（2026-12-10 `claude-acceptance` 登记；基线既有，非本单引入）
+
+### G-62
+
+> **`RT-Vol.1 §2.3` 的 `StringBuf` 原地冻结与 `§2.2` 的 `String` 释放尺寸不一致**
+
+- **来源**：2026-12-11 `claude-acceptance` 在 `T-20261211-p06v2-p23b-proposals-review` 中对 `P-06 v2` 做独立红队评审（[附录 B](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-b独立红队评审报告claude-acceptance2026-12-11) B-2）时发现；经 `node tools/ledger_seq.ts alloc G 1 --task T-20261211-p06v2-p23b-proposals-review` 领号。
+- **类别**：跨卷冲突（运行期专卷内部条文自相矛盾）。尚无实现：`StringBuf` 随 `P-06` 落地，`runtime/c99/` 中目前没有对应代码。
+- **触及卷**：[`RT-Vol.1`](../design/specs/runtime/01_allocator_and_string_rt.md) §2.2（`__jn_str_release` 按 `8 + byte_len` 释放）、§2.3（`StringBuf` 按 `8 + cap` 分配，`into_string` 原地冻结）。
+- **缺口**：
+  1. §2.3 第 2 条在 `len > 0` 时直接改写头部返回 `String`，没有处理 `cap > len`；
+  2. 该 `String` 在 `rc` 归零时按 `8 + byte_len` 释放，与分配尺寸 `8 + cap` 不一致；
+  3. `runtime/c99/rt_core.c` 的 `audit_record_free` 在 `--rt-audit=alloc` 下发现尺寸不符即 `abort`（“free layout mismatch”）；按尺寸分桶的分配器也会错桶；
+  4. 插值脱糖总是按估算容量预分配，`cap > len` 是常态。
+- **裁定**：2026-12-11 用户拍板 [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) `P06-Q11 = A`：
+  - `cap == len` 时原地冻结；
+  - `cap > len` 时由实现强制 `__jn_try_realloc(hdr, 8 + cap, 8 + byte_len, 8)` 收缩，失败时回退为精确分配加拷贝。
+- **落地**：随 `P06-2` 切片同批修订 `RT-Vol.1 §2.3` 第 2 条并实现 `StringBuf`。验收须在 `--rt-audit=alloc` 下覆盖 `cap > len` 冻结用例。
+- **状态轨迹**：
+  - **已拍板**（2026-12-11 `claude-acceptance` 登记；用户同日拍板 `P06-Q11 = A`；待 `P06-2` 落地）
 
 ## 不入台账的已裁定项
 

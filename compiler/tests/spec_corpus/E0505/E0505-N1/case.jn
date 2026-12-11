@@ -8,5 +8,9 @@ module case
 import c "libm.so" as m
 
 pub fn root(x: f64) -> f64 {
-  return m.sqrt(x)
+  var y: f64 = 0.0
+  mask [Unsafe] {
+    y = m.sqrt(x)
+  }
+  return y
 }

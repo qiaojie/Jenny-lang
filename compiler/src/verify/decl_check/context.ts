@@ -411,7 +411,7 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
     case "TypeArray": return `A:${t.lenExpr !== undefined ? tyNoteKey({ kind: "TypeConstArg", expr: t.lenExpr, span: t.span } as TypeExpr) : t.len}*${tyNoteKey(t.elem)}`;
     case "TypeSlice": return `${t.mutable ? "MS" : "S"}:${tyNoteKey(t.elem)}`;
     case "TypeNullable": return `Q:${tyNoteKey(t.inner)}`;
-    case "TypeRef": return `R:${t.ctor}:${tyNoteKey(t.inner)}`;
+    case "TypeRef": return `R:${t.ctor}(${t.params.join(",")}):${tyNoteKey(t.inner)}`;
     case "TypeDyn": return `D:${nomName(t.target)}`;
     case "TypeFn": return `F:${t.params.map(tyNoteKey).join(",")}->${tyNoteKey(t.ret.type)}`;
     default: return `?:${t.kind}`;
@@ -663,8 +663,8 @@ export const unknownTypeName = (dc: DeclCheckCtx, t: TypeExpr): boolean =>
  * - "reported"：命中已登记的诊断域（值位未知名=E0347、可见宿主未知成员=E0339）——由对应管线报告。
  * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
  */
-// S2.2-1（2026-11-12）：`handle` / `borrow` 放开；S2.3-1a/1d：`arena` 放开
-export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["raw", "shared"]);
+// S2.2-1：`handle`/`borrow` 放开；S2.3：`arena` 放开；S2.4-1：`gc` 放开；FFI-1：`raw` 放开
+export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["shared"]);
 
 /**
  * S5e：外部不透明节点的来源——根名是 `import c` 别名（`import_c`），否则是导入的包成员（`package`：根名是导入名，或根是

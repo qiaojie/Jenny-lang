@@ -1989,53 +1989,53 @@ test("Ref-4a D393（FC-R4A-8 右操作数锁 / A7）：左子树 probeRef 为空
 
 test("Ref-4a D393（FC-R4A-8 lastGatedOwner 还原锁 / A9）：probeRef 顶层与子树缓存命中均须还原归属切片", () => {
   // 1) 顶层命中还原（unprovable.ts:64）：外层 leafCompat 缓存 (tl.v + tl.v) 为 S3.4，
-  //    随后 (*rw + *rw) 将 lastGatedOwner 覆盖为 S4.1，再检查内层 (tl.v + tl.v) 命中顶层缓存须还原为 S3.4
+  //    随后 (*sh + *sh) 将 lastGatedOwner 覆盖为 S3.3，再检查内层 (tl.v + tl.v) 命中顶层缓存须还原为 S3.4
   checkDeclOnly(
-    `fn g(tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return ((tl.v + tl.v) + tl.v) + (*rw + *rw) }\n`,
+    `fn g(tl: ThreadLocal<i64>, sh: shared(mutex) i64) -> i64 { return ((tl.v + tl.v) + tl.v) + (*sh + *sh) }\n`,
     "fc_r4a_8_gated_hit.jn",
   );
   const hitSkips = skipEvents().map((e) => `${e.category}/${e.rule}:${e.site}`);
   assert.deepEqual(
     hitSkips,
     [
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:57 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:58 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:83 [S4.1]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:74 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:66 [S3.4]",
-      "gated/E0339:fc_r4a_8_gated_hit.jn:1:59 [S3.4]",
-      "gated/E0339:fc_r4a_8_gated_hit.jn:1:66 [S3.4]",
-      "gated/E0339:fc_r4a_8_gated_hit.jn:1:74 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:83 [S4.1]",
-      "gated/E0345:fc_r4a_8_gated_hit.jn:1:89 [S4.1]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:67 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:68 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:93 [S3.3]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:69 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:84 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:69 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:76 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:69 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:76 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_hit.jn:1:84 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:93 [S3.3]",
+      "gated/E0345:fc_r4a_8_gated_hit.jn:1:99 [S3.3]",
     ],
-    `顶层缓存命中须将 lastGatedOwner 从 S4.1 还原为 S3.4，实得 ${JSON.stringify(hitSkips)}`,
+    `顶层缓存命中须将 lastGatedOwner 从 S3.3 还原为 S3.4，实得 ${JSON.stringify(hitSkips)}`,
   );
 
   // 2) 子树命中还原（unprovable.ts:80）：下标内层 checkRules 先缓存左子链 (tl.v + tl.v) 为 S3.4，
-  //    再经 (*rw + *rw) 覆盖为 S4.1；随后 reportUnprovable 对未缓存的外层下标和式调 probeRef，
+  //    再经 (*sh + *sh) 覆盖为 S3.3；随后 reportUnprovable 对未缓存的外层下标和式调 probeRef，
   //    在 visit 帧命中左子链缓存时须将 lastGatedOwner 还原为 S3.4
   checkDeclOnly(
-    `fn f(a: []i64, tl: ThreadLocal<i64>, rw: raw i64) -> i64 { return a[(tl.v + tl.v) + (*rw + *rw)] }\n`,
+    `fn f(a: []i64, tl: ThreadLocal<i64>, sh: shared(mutex) i64) -> i64 { return a[(tl.v + tl.v) + (*sh + *sh)] }\n`,
     "fc_r4a_8_gated_cached.jn",
   );
   const cachedSkips = skipEvents().map((e) => `${e.category}/${e.rule}:${e.site}`);
   assert.deepEqual(
     cachedSkips,
     [
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:86 [S4.1]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:77 [S3.4]",
-      "gated/E0339:fc_r4a_8_gated_cached.jn:1:70 [S3.4]",
-      "gated/E0339:fc_r4a_8_gated_cached.jn:1:77 [S3.4]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:86 [S4.1]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:92 [S4.1]",
-      "gated/E0345:fc_r4a_8_gated_cached.jn:1:69 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:80 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:96 [S3.3]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:80 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:87 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_cached.jn:1:80 [S3.4]",
+      "gated/E0339:fc_r4a_8_gated_cached.jn:1:87 [S3.4]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:96 [S3.3]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:102 [S3.3]",
+      "gated/E0345:fc_r4a_8_gated_cached.jn:1:79 [S3.4]",
     ],
-    `子树缓存命中须将 lastGatedOwner 从 S4.1 还原为 S3.4，实得 ${JSON.stringify(cachedSkips)}`,
+    `子树缓存命中须将 lastGatedOwner 从 S3.3 还原为 S3.4，实得 ${JSON.stringify(cachedSkips)}`,
   );
 });
 

@@ -1,0 +1,12 @@
+// case: E0515-N94
+// spec: P-02 §4.4 / 核对补充 #10: @safe_send 泛型结构体 Bad<T> { p: raw u8, x: T } 实例化为 Bad<raw u8> 时，泛型字段 x 不被豁免（报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+@safe_send("试图豁免")
+struct Bad<T: NonView> { p: raw u8, x: T }
+
+fn need_send<T: Send>(x: T) -> void {}
+fn bad(b: Bad<raw u8>) -> void { need_send<Bad<raw u8>>(b) }

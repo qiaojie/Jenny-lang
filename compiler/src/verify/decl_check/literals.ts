@@ -174,6 +174,7 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
         if (want.ctor === "handle") return yes(!want.params.includes("own"));
         if (want.ctor === "arena") return yes(true);
         if (want.ctor === "gc") return yes(want.params.includes("weak"));
+        if (want.ctor === "raw") return null;
         return yes(want.ctor !== "heap" && want.ctor !== "borrow");
       }
       if (want.kind !== "TypeName") return null;

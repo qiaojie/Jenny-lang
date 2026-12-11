@@ -1,0 +1,10 @@
+```jenny_decl
+module h04.b
+pub struct Bag { pub v: i64 }
+impl Bag {
+  pub fn get(self) -> i64
+    ensures result == 2
+}
+pub fn mk() -> i64
+  ensures result == 2
+```

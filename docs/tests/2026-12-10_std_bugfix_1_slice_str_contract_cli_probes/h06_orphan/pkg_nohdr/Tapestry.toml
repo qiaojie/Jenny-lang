@@ -1,0 +1,4 @@
+[package]
+name = "h06pkg"
+version = "0.1.0"
+allow_effects = []

@@ -57,14 +57,20 @@ const J = {
   errType(v: Value): string | null {
     return v !== null && typeof v === "object" && "k" in v && v.k === "enum" ? v.t : null;
   },
-  mapArr(rt: Runtime, v: Value, f: (x: Value) => Value, elemTy: string | null = null): Value {
+  mapArr(rt: Runtime, v: Value, f: (x: Value) => Value, elemTy: string | null = null, elemDict?: Value): Value {
     if (v !== null && typeof v === "object" && "k" in v && v.k === "rec" && v.t === "[]") {
       const et = elemTy ?? v.elemTy ?? null;
-      return rt.arr(Object.keys(v.f).map((k) => f(v.f[k])), et !== null ? { elemTy: et } : undefined);
+      return rt.arr(
+        Object.keys(v.f).map((k) => f(v.f[k])),
+        {
+          ...(et !== null ? { elemTy: et } : {}),
+          ...(elemDict !== undefined ? { elemDict } : {}),
+        },
+      );
     }
     return v;
   },
-  fillArr(rt: Runtime, n: Value, v: Value, site: string, elemTy: string | null = null): Value {
+  fillArr(rt: Runtime, n: Value, v: Value, site: string, elemTy: string | null = null, elemDict?: Value): Value {
     // 托管源值 v 到语句临时槽：copy(v) 产出 len 份独立子标签后，源值自身标签随语句末 rt.tend（或故障拆除）释放并重挂子标签，守住标签唯一持有不变量
     rt.tmp(v, site);
     const len = rt.val(n, site);
@@ -77,7 +83,10 @@ const J = {
       for (const it of items) rt.discard(it, site);
       throw err;
     }
-    return rt.arr(items, elemTy !== null ? { elemTy } : undefined);
+    return rt.arr(items, {
+      ...(elemTy !== null ? { elemTy } : {}),
+      ...(elemDict !== undefined ? { elemDict } : {}),
+    });
   },
   /** for 遍历：Vec 取切片视图（元素位置随视图失效）、str/String 取 str 视图；mut []T 降级为只读冻结子视图；定长数组与只读视图原样 */
   iterView(rt: Runtime, place: Value, site: string): Value {
@@ -873,7 +882,8 @@ export function sampleValue(
       if (n === "bool") return k % 2 === 0;
       if (n === "char") return rt.char("a");
       if (n === "String") return rt.string(["s", "", "abc", "s"][k] ?? "s", DS);
-      if (n === "str" || n === "literal") return rt.literal("s");
+      if (n === "str") return rt.asStr(rt.literal("s"), DS);
+      if (n === "literal") return rt.literal("s");
       if (n === "Vec") {
         // 两个元素：驱动的整数默认取 1，下标 1 落在界内；D330：在逐元素构造前将 Vec 置入已挂根临时槽
         const vecDicts = args.length > 0 ? [sampleDict(rt, args[0]!, d, gcLower)] : undefined;

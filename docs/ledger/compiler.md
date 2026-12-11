@@ -68,7 +68,7 @@
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
-| [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 开放 | `Builtin-Prep-3`（随 `D341` 内建扩展 Trait 分派同批） |
+| [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 | [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
 | [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
@@ -77,7 +77,7 @@
 | [**D382**](#d382) | `catch err` 捕获错误联合返回值（`T ! (E1 \| AnyError)`）并在处理块内使用 `err` 时，`check` 抛内部错误 `TyCoverageError`（`err` 的 `IdentExpr` 无类型）；单错误 `T ! E` 与全擦除 `T!` 正常 | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | sema `catch` 绑定定型（错误联合） | 🟡 Minor | 开放 | 待排期 |
 | [**D383**](#d383) | `uncheck(v) { … }` 围栏块尾表达式（无分号的最后一条，含其内嵌 `if` 块）不做序列结构冻结检查：`v.push(1)` / `v.clear()` 落在块尾时漏报 `E0202`（`bounds_prover.ts` `scanTop` 的 `UncheckStmt` 分支只遍历 `body.stmts`） | `T-20261205-spec-clean-1-foundation` 实施方告知、独立验收复现（`claude-acceptance`，2026-12-05） | verify/bounds_prover.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D384**](#d384) | 差分模糊检查器已拒变异体（`E0345/E0345-P105.jn` 经「去掉类型标注」删去 `: gc? Node` 后检查器报 `E0311`/`E0312`/`E0345`）在 `fuzz.ts` 绕过检查器强跑时，未定型局部槽 `o` 未登记影子根而实际接住 `own g`，后续 `new gc` 安全点审计报 `[GC_AUDIT_MISSED_ROOT]`（`develop` 基线 `1182a735` 1:1 复现） | `T-20261205-jrt-profiler-a2` 实施期新种子 fuzz（`seed=289949000`） | backend/lower/gc_roots.ts + tools/fuzz.ts（绕过检查器强跑未定型局部槽） | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0311`/`E0312`/`E0345`，非健全性缺陷） |
-| [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 开放 | `S4.1a` 关闭（默认模式由 `E0109` 门禁阻断） |
+| [**D385**](#d385) | `--allow-vnext` 模式下对 `p: raw Node` 在无 `mask [Unsafe]` 的纯函数中直接访问字段 `p.x` 零诊断静默放行（`member_access` 把 `raw` 当普通引用自动脱壳，`FFI-P6`） | `P-02 v3` 基线探针 `FFI-P6` 与独立评审 Minor 5（`T-20261206-p02v3-and-p39-proposals`） | verify/decl_check/member_access.ts（`raw` 引用构造器成员查找） | 🟡 Minor | 已验收 | `FFI-1`（`T-20261211-ffi-1-raw-phantom-unsafe-api`）已实施修复，待独立验收 |
 | [**D388**](#d388) | `??` 左侧是全字面量的二元算术（非可空，如 `(1 + 1) ?? 2.5`、`(1 << 1) ?? 2.5`）、右侧是浮点字面量、整体进 `f64` 去向时 `check` 零诊断，`jrt` 运行期 `illtyped`“int 不能定型为 f64”；`1 ?? 2.5`、`x ?? 2.5`（`x: i64`，报 `E0345`）表现正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V01_coalesce_lit_binary_float`；merge-base `23dbe008` 基线同样复现） | decl_check `??` 壳左侧字面量算术定型 / 右侧合流 | 🟡 Minor | 开放 | 待排期（基线既有，与切片 C-2 移位根因独立；建议随切片 C 后续单） |
 | [**D389**](#d389) | 字面量左操作数、非字面量移位量的移位（`1 << x`，`x: i64`）放在无期望元组分量 / 数组元素里（`(1 << x, 2).p0`、`[1 << x][0]`）时误报 `E0348` 能力缺口；`(1 << x).as<i64>()`、`val y: i64 = 1 << x` 正常 | `T-20261205-slice-c-2-literals-shells` 复核验收（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/V02_shift_var_amount_tuple`；merge-base `23dbe008` 基线同样复现） | decl_check 字面量容器定型（`solver.ts` 只读求解 / `synth` 元组与数组） | 🟡 Minor | 开放 | 待排期（基线既有误拒，非健全性；建议随切片 C 后续单） |
 | [**D390**](#d390) | 移位量是含浮点字面量的 `if`/`match` 壳（`1 << (if c { 2.5 } else { 1.5 })`、`x << (if c { 2.5 } else { 1 })`）时报 `E0345`“右操作数须为整数类型，实得 `f64`”，基线按 `R02 §1.1` 第 4 条对每个浮点字面量叶子报 `E0313`；仍拒绝，仅诊断码漂移 | `T-20261205-slice-c-2-literals-shells` 二轮复核（[`2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md`](../tests/2026-12-06_slice_c_2_literals_shells_acceptance_rework2.md)，探针 `rework2/T01`–`T04`；用户决策 Q2 选 A 登记留后续单） | decl_check `solver.ts` `solveBinaryOperandsInfer` 移位量期望下推 | 🟡 Minor | 开放 | 切片 C 后续单（`C-3`/`C-4`，本单引入、经用户同意缩小范围） |
@@ -96,7 +96,7 @@
 | [**D426**](#d426) | C99 后端：给外层结构体变量的视图字段重绑 arena 视图（路径左值 `w.f = s1.get()?`）——同层时旧视图读守卫不释放（`jrt` 释放，同程序 `probe(s2)` 一侧 `Borrowed` 一侧成功，保守误报）；跨层时自 `C99-P1b` 起编译失败关闭 `VIEW_REBIND_GUARD_UNTRACKED`（merge-base 基线为 `D411` 同类漏报） | `T-20261208-c99-p1b-codegen` 独立验收留出探针 [`defect/d426_struct_field_view_rebind.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d426_struct_field_view_rebind.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线对照 | c99/emit_stmt（`emitAssignStmt` 路径左值视图守卫移交，`arenaGuardSlots` 仅覆盖整变量重绑） | ⚪ 能力缺口 | 开放 | 待排期（`D411` 残余：整变量重绑已根治，字段路径目前失败关闭或保守，非健全性；建议随 `C99-3` 全量差分前处理） |
 | [**D427**](#d427) | `raise` 有载荷的错误变体却不写实参（`error E1 { A(i64) }` 下 `raise E1.A`）时 `check` 抛内部错误 `TyCoverageError`（`FieldExpr` 无类型），而非报诊断 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d427_raise_missing_payload_ice.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d427_raise_missing_payload_ice.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | verify/decl_check（`RaiseStmt` 错误变体实参个数校验） | 🟡 Minor | 开放 | 待排期（基线既有、检查器崩溃失败关闭；可与 `D422` 错误通道校验同单） |
 | [**D428**](#d428) | `jrt`：`expr catch <值>`（不写绑定名）丢弃的错误值不析构其 `String` 载荷，运行报 `LEAK`；写 `catch e { … }` 正常，C99 后端两种写法均无泄漏 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d428_jrt_catch_noname_payload_leak.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d428_jrt_catch_noname_payload_leak.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | backend/js（无绑定 `catch` 丢弃错误值的析构） | 🟡 Minor | 开放 | 待排期（基线既有、参考执行误报泄漏，C99-3 全量差分前处理） |
-| [**D429**](#d429) | `jrt`：定长数组派生的切片（`[N]T.as_slice()` / `.as_mut_slice()`）调用用户 `impl Trait for []T` 方法时运行报 `illtyped`“未定义的方法 view.total”；`Vec` 派生切片正常，`check` 零诊断，C99 得正确值 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d429_jrt_array_slice_trait_method.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | runtime/jrt.ts 接收者分派（数组派生 `view` 未归为 `[]T`，疑与 `D351` 同族） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；可与 `D351` 同批） |
+| [**D429**](#d429) | `jrt`：定长数组派生的切片（`[N]T.as_slice()` / `.as_mut_slice()`）调用用户 `impl Trait for []T` 方法时运行报 `illtyped`“未定义的方法 view.total”；`Vec` 派生切片正常，`check` 零诊断，C99 得正确值 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d429_jrt_array_slice_trait_method.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d429_jrt_array_slice_trait_method.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线 1:1 复现 | runtime/jrt.ts 接收者分派（数组派生 `view` 未归为 `[]T`，疑与 `D351` 同族） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
 | [**D430**](#d430) | C99 后端：`new heap <自由函数名>`（`val g: heap fn(i64) -> i64 = new heap add3`）生成非法 C（`jn_fn_heap_t` 被赋 `void*`），原生编译失败关闭；`jrt` 通过，闭包写法 `new heap fn[copy k](…) => …` 正常 | `T-20261208-c99-p1b-codegen` 独立验收探针 [`defect/d430_c99_new_heap_fn_item.jn`](../tests/2026-12-08_c99_p1b_codegen_acceptance_probes/defect/d430_c99_new_heap_fn_item.jn)（[`2026-12-08_c99_p1b_codegen_acceptance.md`](../tests/2026-12-08_c99_p1b_codegen_acceptance.md)），merge-base `e9f38a7c` 基线同样编译失败 | backend/c99 `emitNewExpr`（函数项装箱为 `heap fn` 的胖指针构造） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随 `C99-3` 准出前处理） |
 | [**D431**](#d431) | C99 黄金事件流 `drop_event` 当前仅覆盖托管对象 / `gc_drop` 及用户自定义 `drop` 钩子；非托管资源（`box` / `inst` / `buf` / `strbuf` 等原生分配释放）未按 `jrt` 细粒度发 `drop_event`（资源零泄漏由 `RT-01` `live_allocs == 0` + ASan/LSan 守卫） | `T-20261209-c99-3-diff-exit`（`c99_diff.ts` 黄金事件流对拍设计与 `ledger_seq.ts alloc D 4` 领号） | `compiler/runtime/` + `compiler/src/backend/c99/` 黄金事件流 `drop_event` 细粒度补齐 | ⚪ 能力缺口 | 开放 | 待排期（非健全性；`c99_diff.ts` 仅忽略非托管壳 `drop_event` 且报告逐用例计过滤数） |
 | [**D432**](#d432) | 静态单态化深度上限 `MONO_DEPTH_LIMIT = 64` 下，无界多态递归（如 `E0305-P3` 中 `f<T>` 递归实例化 `f<Wrap<T>>`）失败关闭，需留待 `v0.3` `R03 §3.2` 动态字典传递（`JnTypeDict` / `JnWitnessDict`）支持 | `T-20261209-c99-3-diff-exit`（`REM-Q1=A` 规范化落地与 `c99_diff.ts` 全量语料对拍） | `v0.3` 字典传递泛型后端（`R03 §3.2`） | ⚪ 能力缺口 | 开放 | 排期 `v0.3`（`E0305-P3` 登记在 `c99_diff.ts` `EXPLICIT_EXEMPTIONS`） |
@@ -106,13 +106,18 @@
 | [**D437**](#d437) | 句柄运行时 `__jn_handle_get` / `__jn_handle_get_mut` / `__jn_handle_is_borrowed` 在弱柄失效时经 `h_slot` 写回 `JN_HANDLE_NULL`（`rt_handle.c` `handle_normalize_weak`），而 `get_mut` 等的接收者按规范是默认只读形式：C99 生成码把只读接收者的 `const jn_handle_t*` 传给 `jn_handle_t*` 形参（丢弃 `const`），Clang / GCC 均只告警；语义上是运行时改写只读绑定的槽位 | `T-20261209-d436-gcc-const-ptr` 自检（Clang `-Werror=incompatible-pointer-types` 试验时 `c99_diff --full` 的 `E0106-P6`、`E0216-P17` 报 `-Wincompatible-pointer-types-discards-qualifiers`） | `runtime/c99/rt_handle.{h,c}` 句柄取用 API 签名与弱柄归一化；`backend/c99/emit_stmt.ts` / `emit_domains.ts` 句柄调用点 | 🟡 Minor | 开放 | 待排期（需先定：弱柄归一化是否允许写回只读接收者槽位；定后改运行时签名为 `jn_handle_t const*` 并去掉写回，或在规范写明该写回不算对只读绑定的修改；修好后可对 Clang 也加 `-Werror=incompatible-pointer-types`） |
 | [**D438**](#d438) | 泛型形参类型写成 `heap T`（`fn g<T: Boxable>(x: heap T)`）时，以 `h: heap A` 实参调用 `g(h)` / `g(own …)` 推不出 `T`，报 `E0345`“存在始终未定的类型形参”；显式写 `g<A>(h)` 正常，`T?` 形参同类推断正常 | `T-20261209-ref-1a-d424-t22-todyn` 独立验收留出探针 [`gap/g2_heap_t_param_infer.jn`](../tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance_probes/gap/g2_heap_t_param_infer.jn)（[`2026-12-09_ref_1a_d424_t22_todyn_acceptance.md`](../tests/2026-12-09_ref_1a_d424_t22_todyn_acceptance.md)），merge-base `49658e9b` 基线 1:1 复现 | decl_check 泛型实参推断（引用构造器 `heap` 形参内层未参与合一） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、检查器保守误拒、非健全性；与 `D424` 根因独立） |
 | [**D439**](#d439) | 数组长度位或 const 泛型实参位写 `.as<T>()` 转换（`[((3).as<isize>())]u8`、`sizeof<Gn<((3).as<i64>())>>()`）时，`check` 抛内部错误 `TyCoverageError`（转换内层 `LiteralExpr` 无类型），而非求值或报诊断 | `T-20261209-ref-1d-d412-d419-const-eval` 独立验收留出探针 [`defect/ice_cast_in_const_arg.jn`](../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/defect/ice_cast_in_const_arg.jn)、[`defect/ice_cast_in_array_len.jn`](../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance_probes/defect/ice_cast_in_array_len.jn)（[`2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md`](../tests/2026-12-09_ref_1d_d412_d419_const_eval_acceptance.md)），merge-base `54821fb1` 基线 1:1 复现 | verify/decl_check/decl_rules.ts（S5e 类型内嵌常量表达式补型 `typeConstExpr` 未覆盖 `CastExpr`） | 🟡 Minor | 开放 | 待排期（基线既有、检查器崩溃失败关闭、非健全性；与 `D412` / `D419` 根因独立） |
-| [**D443**](#d443) | C99 后端按**裸函数名**回退查找 `.jni` 蓝图契约（`blueprintContracts.get(decl.name)`），跨模块同名函数会被挂上别的模块的 `requires`/`ensures`：用户模块 `demo.util.take(a: i64)` 与 `import std.mem` 同时出现时，C99 把 `std.mem.take` 的 `ensures dest == null` 织进用户函数，代码生成失败关闭报 `UNRESOLVED_IDENT dest`；`jrt` 正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d443_pkg_contract_bare_name`） | backend/c99/context.ts + emit_stmt.ts（`collectFnContracts`） | 🟡 Minor | 开放 | 待排期 |
+| [**D443**](#d443) | C99 后端按**裸函数名**回退查找 `.jni` 蓝图契约（`blueprintContracts.get(decl.name)`），跨模块同名函数会被挂上别的模块的 `requires`/`ensures`：用户模块 `demo.util.take(a: i64)` 与 `import std.mem` 同时出现时，C99 把 `std.mem.take` 的 `ensures dest == null` 织进用户函数，代码生成失败关闭报 `UNRESOLVED_IDENT dest`；`jrt` 正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d443_pkg_contract_bare_name`） | backend/c99/context.ts + emit_stmt.ts（`collectFnContracts`） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
 | [**D444**](#d444) | 具体关联类型投影写在泛型类型实参位（`Vec<Holder.Item>`、`Vec<i64.U>`）被误拒 `E0347`“既不是类型也不是已知的关联常量”；同一投影写在 `val x: Holder.Item`、`sizeof<Holder.Item>()` 位置均正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d444_vec_concrete_proj_typearg`） | resolve/resolver.ts（类型实参位点分路径判定） | 🟡 Minor | 开放 | 待排期 |
 | [**D445**](#d445) | C99 后端对 `var v: Vec<T.U>` 直接 `v.push(x.to_u())`（实参是返回关联投影的 trait 方法调用）代码生成报 `EXT_OPAQUE_UNSUPPORTED`“不支持外部不透明表达式（package）”；先绑定 `val u: T.U = x.to_u()` 再 `push(u)` 正常；`jrt` 两种写法都正常 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d445_c99_vec_assoc_push`） | backend/c99/emit_expr.ts（容器方法实参定型） | ⚪ 能力缺口 | 开放 | 待排期 |
-| [**D446**](#d446) | 无 `module` 头、无 `Tapestry.toml` 的单文件只要 `import std.mem`（或其他 `std` 模块），文件内自己声明的 `struct` 写固有 `impl` 就被误报 `E0513`“孤儿固有 impl——类型属包 std”；去掉 `import` 后零诊断 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d446_solo/orphan.jn`） | module/package.ts + decl_check 孤儿规则（单文件包归属） | 🟡 Minor | 开放 | 待排期 |
+| [**D446**](#d446) | 无 `module` 头、无 `Tapestry.toml` 的单文件只要 `import std.mem`（或其他 `std` 模块），文件内自己声明的 `struct` 写固有 `impl` 就被误报 `E0513`“孤儿固有 impl——类型属包 std”；去掉 `import` 后零诊断 | `T-20261210-std-found-2a-generics-invariant` 独立验收留出探针（[报告](../tests/2026-12-10_std_found_2a_generics_invariant_acceptance.md) `x_d446_solo/orphan.jn`） | module/package.ts + decl_check 孤儿规则（单文件包归属） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
 | [**D447**](#d447) | C99 后端：顶层 / 模块限定常量作接收者调用**带实参**的内建标量方法（`K.rotate_left(1)`、`LIM.rotate_left(1)`、`ar.LIM.wrapping_add(ar.LIM)`，`P-42` 新方法 `ar.LIM.widening_mul(ar.LIM)` 同样）时代码生成失败关闭 `GC_EXPR_DUPLICATE_EMIT`“对同一函数体表达式节点重复调用了 emitExpr”；无实参（`ar.LIM.count_ones()`）或先绑定局部再调用正常；`check` 零诊断、`jrt` 通过 | `T-20261210-std-found-2b-p42-hw-intrinsics` 独立验收留出探针 `x01_d447_const_recv_args/`（[`2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md`](../tests/2026-12-10_std_found_2b_p42_hw_intrinsics_acceptance.md)），merge-base `f9ea0d63` 基线 1:1 复现 | backend/c99/emit_expr.ts（路径头为常量时静态调用分支先发射实参、未命中后落入 2c 实例调用再次发射实参） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、失败关闭、非健全性；建议随批 C `Ref-3` `emit_expr.ts` 拆分一并处理） |
 | [**D448**](#d448) | 具名错误合成方法 `variant_name()` 双后端口径分歧：`AppError.NotFound.variant_name()` 在 `jrt` 返回短名 `"NotFound"`（与 `R17` 错误表 `variantKey` 一致），`--backend=c99` 返回限定名 `"AppError.NotFound"`；断言 `== "NotFound"` 在 `jrt` 通过、C99 报 `CONTRACT_VIOLATION`；`check` 零诊断 | `T-20261210-std-found-5-skill-refresh` 实施线顺带发现（任务日志 §6），独立验收留出探针 `H06_domains/h06_err_variant_name.jn` 复现（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | backend/c99/emit_builtin.ts（`variant_name` 取 `qualified_name`）；规范 R04 §1.1 未写明短名 / 限定名 | 🟡 Minor | 开放 | 待排期（基线既有、非内存违例；先定口径再统一双后端并补 `E50` 差分锁） |
-| [**D449**](#d449) | `jenny run --all` 把导入依赖模块 `.jni` 中 `jenny_test` 围栏内的私有辅助函数也当入口枚举：单文件只要 `import std.cmp`（含成员导入），`jrt` `--all` 执行 `std/cmp/mod.jni` 测试辅助 `must_not_call()` 报 `fail`（另列 9 条依赖模块泛型/构造不出实参的 `unrunnable`），`--backend=c99 --all` 生成对未定义函数 `jn_fn_must_not_call_*` 的调用，C 编译失败关闭；`--fn <名>` 正常 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H03_member_import/h03.jn`、`H04_qualified_samename/h04.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | CLI `run --all` 入口枚举（`jenny_cli.ts` js / c99 两路） | 🟡 Minor | 开放 | 待排期（基线既有、失败关闭；影响 Skill 推荐自检命令 `jenny run --backend=c99 --all` 在导入 `std.cmp` 的文件上的可用性） |
+| [**D449**](#d449) | `jenny run --all` 把导入依赖模块 `.jni` 中 `jenny_test` 围栏内的私有辅助函数也当入口枚举：单文件只要 `import std.cmp`（含成员导入），`jrt` `--all` 执行 `std/cmp/mod.jni` 测试辅助 `must_not_call()` 报 `fail`（另列 9 条依赖模块泛型/构造不出实参的 `unrunnable`），`--backend=c99 --all` 生成对未定义函数 `jn_fn_must_not_call_*` 的调用，C 编译失败关闭；`--fn <名>` 正常 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H03_member_import/h03.jn`、`H04_qualified_samename/h04.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线 1:1 复现 | CLI `run --all` 入口枚举（`jenny_cli.ts` js / c99 两路） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-1-slice-str-contract-cli`（已修，待独立验收） |
+| [**D450**](#d450) | `jrt`：`arena []T` / `arena(mut) []T` 经 `.get()?` / `.get_mut()?` 派生的切片视图缺少元素字典 `dicts`，调用用户 `impl Trait for []T` / `mut []T` 报 `illtyped：未定义的方法 view.*`；`check` 零诊断、C99 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步触点全扫（[`slice_sources.jn`](../tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn)） | compiler/runtime/arena_rt.ts（`ArenaPtrV` + `makeSliceView`）+ backend/js/gen.ts | 🟡 Minor | 开放 | 待排期（基线既有、跨 `arena_rt.ts` 数据结构，按 SOP §4.3 另案登记） |
+| [**D451**](#d451) | `develop` `f062e498`（S0 冻结 `std.mem` 英文蓝图）给 `library/std/mem/mod.jni` 的 `jenny_test` 增至 3 个测试块后，两处写死旧计数的回归断言过期：`E20` `exec_tests.ts`「D340 #3 std.mem CLI」仍断言 `通过 1，未通过 0`（实得 `通过 3`），`E49` T13 `p1b_codegen_tests.ts`「P2B_E0339-P54」仍断言全依赖收集 2 条（实得 4 条）；`regress --full` 48 / 50 | `T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收主控实测（[`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)），merge-base `c3fb906e` 基线副本 1:1 复现 | compiler/tests/runtime/exec_tests.ts、compiler/tests/c99/p1b_codegen_tests.ts（回归断言期望值） | 🟠 Medium | 已验收 | 已按用户决策 `Q2 = A` 随 `T-20261211-ffi-1-raw-phantom-unsafe-api` 顺带修复（提交 `89a4f150`），待独立验收 |
+| [**D452**](#d452) | 经句柄或原生指针给内层字段赋值（`h.x = 3`，`h: handle(own) T` / `handle T`；`p.x = 3`，`p: raw(mut) T`）报 `E0348_TYPE_NOT_PROVABLE`「赋值目标类型推不出（检查器能力缺口）」，而 `R08 §2.5` 第 7 条要求对句柄值 / 原生指针直接写 `T` 的字段一律报 `E0339`；拒绝结论正确，仅诊断码与提示偏离 | `T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收留出探针 `H14b`、`H14c`（[`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)），merge-base `c3fb906e` 基线句柄形态 1:1 复现 | verify/decl_check（赋值目标 `LValue` 成员路径定型） | 🟡 Minor | 开放 | 随 `FFI-2` 或赋值目标定型簇 |
+| [**D453**](#d453) | 所有权检查器按**裸函数名**取调用签名：本模块（或无清单单文件）自声明的只读形参自由函数 `take(dest: i64)` 与导入模块的同名函数 `take(mut dest: …)` 并存时，非限定调用 `take(7)` 被误报 `E0106`“调用 mut 形参 dest 必须写 mut”（同类 `own` 场景报错里的形参名也串成对方的 `p0`）；限定调用 `util.take(x)` 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 独立验收留出探针（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) `h08_d453_sig_bare_name`），merge-base `c3fb906e` 基线 1:1 复现 | compiler/src/verify/ownership/call.ts（`checkCallModes` / `callSig` 回退 `ctx.in.model.sigs.get(call.callee.name)`）及签名表建表处 | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与 `D443` 同属“裸名查表”族但在检查器侧，可并入所有权簇清债单） |
+| [**D454**](#d454) | 非泛型类型别名指向已实例化的泛型结构体（`type BI = Bx<i64>`）后经别名调用该结构体的泛型关联函数（`BI.make()`，`impl<T> Bx<T> { fn make() -> Bx<T> }`），检查器报 `E0345`“调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）”，别名携带的类型实参 `i64` 没有代入 `T` | `T-20261211-ffi-1-raw-phantom-unsafe-api` 复核验收留出探针 `R03`（[`2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)），merge-base `3059f917` 基线 1:1 复现 | verify/decl_check（关联调用宿主经别名展开时的泛型实参代入） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、保守误拒、非健全性；与已归档 `D417`“泛型别名不带实参作路径头”同族不同形） |
 
 ## 条目详情
 
@@ -860,6 +865,8 @@
 - **修法 / 关闭条件**：`jrt` 接收者宿主判定把裸 `string` 归为 `str`，与视图形态同判；`h12.jn` 运行通过并补 `exec_tests` 用例。涉及 `compiler/runtime/*`，与 `D341` 的内建扩展 Trait 分派同批处理
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 验收 `T-20261202-std-prep-frontend` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+  - → **已修，待独立验收**（2026-12-11 `agy-code`，`T-20261211-std-bugfix-1-slice-str-contract-cli`，根本修复：`StrV.lit` 区分 `literal` 与 `String` + `slotTyCode`/`normalizeSlotTy`/`Runtime.coerce`/`dynHintArg` 统一三态边界转换 + `recvNode` 精确分派与 `typeof string` 防御分支；回归 `std_bugfix_1_tests` `D351_1..3` 接入 E49 T17）
+  - → **已验收（根本，报告 2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md）**（2026-12-11 `claude-acceptance`，验收对象 `ecbc5fb5`）
 
 ### D364
 
@@ -978,6 +985,8 @@
 - **修法 / 关闭条件**：`S4.1a` 放开 `raw` / `raw(mut)` 门禁前，在 `member_access.ts` 将 `raw` / `raw(mut)` 纳入不自动脱壳构造器集合（仅查 `RawPtr` / `RawMutPtr` 内建方法闭集，内层成员一律报 `E0339` 并提示在 `mask [Unsafe]` 内使用 `p.read()`），补静态正反例语料后关闭（退役条件：`S4.1a` 关闭）
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-06 `T-20261206-p02v3-and-p39-proposals` 按 `P-02` 独立评审 Minor 5 核对最大号 `D384` 后登记；退役条件：`S4.1a` 关闭）
+  - 已实施修复，待独立验收（2026-12-11 `T-20261211-ffi-1-raw-phantom-unsafe-api` 提交 `9e5db8b4` / `4a4edd3e`：在 `member_access.ts` 与 `verify/ffi/raw_typing.ts` 将 `raw` / `raw(mut)` 排除出自动脱壳分支，成员查找只认 `RawPtr` / `RawMutPtr` 内建方法闭集，直接写 `p.x` / `p.foo()` / `p?.x` 一律报 `E0339`；已补正反例语料 `E0339-N226`～`N229` 与导出副本撤回变异 M1 自证，全量 `verify` 50/50 通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md）**（2026-12-11 `claude-acceptance` 复核，验收对象 `717e6476`：读字段、调内层方法、`p?.x`、多级 `raw`，以及别名 / 成员导入 / 模块限定 / 泛型路径的五维探针全部报 `E0339`；`regress --full` 50 / 50）
 
 ### D388
 
@@ -1230,6 +1239,8 @@
 - **修法 / 关闭条件**：`jrt` 接收者分派统一按静态类型 `[]T` / `mut []T` 查用户 `impl`，不依赖运行期载体来源；补数组 / `Vec` 派生成对语料后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-09 `claude-acceptance` 登记；merge-base `e9f38a7c` 基线 1:1 复现）
+  - → **已修，待独立验收**（2026-12-11 `agy-code`，`T-20261211-std-bugfix-1-slice-str-contract-cli`，根本修复：`backend/js/gen.ts` + `run.ts` 定长数组构造/定型统一挂载元素 `TypeDict`、`jrt.ts` `arr`/`demote`/`arrayElemDicts`/`defaultOfType` 整数组字典解包且无启发式首元素遮蔽，连带修复 `new stack` `allocStack` 与 `as_bytes()`；回归 `std_bugfix_1_tests` `D429_1..3` 接入 E49 T17）
+  - → **已验收（根本，报告 2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md）**（2026-12-11 `claude-acceptance`，验收对象 `ecbc5fb5`）
 
 ### D430
 
@@ -1360,6 +1371,8 @@
 - **修法 / 关闭条件**：契约查找只按声明唯一身份（唯一名或 `Owner.name`）匹配，删除裸名回退；补跨模块同名函数正反例，`jrt` 与 C99 对拍一致后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+  - → **已修，待独立验收**（2026-12-11 `agy-code`，`T-20261211-std-bugfix-1-slice-str-contract-cli`，根本修复：在 `sema/type_subst.ts` 建立唯一中立入口 `blueprintContractKey` / `lookupFnBlueprintDecl`，统一对齐 `backend/js/gen.ts`、`backend/lower/mono.ts`、`backend/c99/context.ts` 与 `emit_stmt.ts`，彻底删除裸名登记与回退并区分多 Trait / 具体切片特化键；回归 `std_bugfix_1_tests` `D443_1..2` 接入 E49 T17）
+  - → **已验收（根本，报告 2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md）**（2026-12-11 `claude-acceptance`，验收对象 `ecbc5fb5`）
 
 ### D444
 
@@ -1399,6 +1412,8 @@
 - **修法 / 关闭条件**：单文件自身声明的类型归属单文件所在的隐式包，不受导入的 `std` 模块影响；补正反例语料后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记，基线既有、范围外）
+  - → **已修，待独立验收**（2026-12-11 `agy-code`，`T-20261211-std-bugfix-1-slice-str-contract-cli`，根本修复：`module/package.ts:declOwner` 先查 `pkg.moduleByKey.get(mod)` 再于 `mod === "<main>"` 回退 `pkg.entry`，消除 `pkgAnchor` 切视图误把 `<main>` 归给 `std` 且零失败放行；回归 `std_bugfix_1_tests` `D446_1..2` 接入 E49 T17）
+  - → **已验收（根本，报告 2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md）**（2026-12-11 `claude-acceptance`，验收对象 `ecbc5fb5`）
 
 ### D447
 
@@ -1438,6 +1453,76 @@
 - **修法 / 关闭条件**：`run --all` 只枚举入口文件（或入口模块）自身的顶层非泛型自由函数，排除依赖模块与 `jenny_test` 围栏内声明；两后端补回归用例后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-10 `claude-acceptance` 登记；merge-base `2b1631b4` 基线副本 1:1 复现，非本单引入、与本单纯文档改动根因独立）
+  - → **已修，待独立验收**（2026-12-11 `agy-code`，`T-20261211-std-bugfix-1-slice-str-contract-cli`，根本修复：`jenny_cli.ts`（js）与 `c99/context.ts` + `emit_stmt.ts`（c99 `all_fns`）双路均严格限定枚举入口模块非 `.jni`/`jenny_test` 的顶层非泛型带体自由函数，同步更新 `type_identity_tests.ts` 2 条历史断言；回归 `std_bugfix_1_tests` `D449_1..3` 接入 E49 T17）
+  - → **已验收（根本，报告 2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md）**（2026-12-11 `claude-acceptance`，验收对象 `ecbc5fb5`）
+
+### D450
+
+> **`jrt`：`arena []T` / `arena(mut) []T` 派生切片视图调用用户 `impl Trait for []T` / `mut []T` 报 `illtyped`**
+
+- **来源**：`T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步触点全扫（`agy-code`，探针 [`docs/tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn`](../tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn) `from_arena_slice`）；2026-12-11 经 `node tools/ledger_seq.ts alloc D 1 --task T-20261211-std-bugfix-1-slice-str-contract-cli` 领号
+- **归属**：`compiler/runtime/arena_rt.ts`（`ArenaPtrV`、`arenaAllocSlice`、`arenaAllocSliceFill`、`arenaEmptySlice`、`makeSliceView`）+ `compiler/src/backend/js/gen.ts`（`BumpArena` 泛型切片分配方法下发元素字典）
+- **运行违例**：否（参考执行失败关闭 `illtyped`）
+- **现象**：`val a: BumpArena = BumpArena.new(256); val p: arena []i64 = a.alloc_slice(src.as_slice()); (p.get() catch _ { return -1 }).total()`（其中 `impl Sum for []i64`）：`check` 零诊断、C99 返回 `30`，`jrt` 报 `illtyped：jrt：未定义的方法 view.total`（`makeSliceView` 构造的 `View` 缺少元素 `dicts`，与 `D429` 同族但跨 `arena_rt.ts` 与 `ArenaPtrV` 结构）
+- **复现**：`node docs/tests/2026-12-10_std_found_2a_generics_invariant_probes/dual.ts compiler docs/tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn from_arena_slice`
+- **修法 / 关闭条件**：在 `ArenaPtrV` 挂载可选元素 `dicts`，`arenaAllocSlice` / `arenaAllocSliceFill` / `arenaEmptySlice` 写入元素字典（分别由源视图或调用点 `mdicts` 透传），`makeSliceView` 透传到 `View.dicts`；补 `arena []T` / `arena(mut) []T`（含空切片）双后端回归对拍后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `agy-code` 于 `T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步登记；基线 `6f2670e8c` 1:1 复现，跨 `arena_rt.ts` 不满足 SOP §4.3 小改动门槛，另案排期）
+
+### D451
+
+> **`std.mem` 蓝图增测后两处回归断言的测试计数过期（`E20` / `E49` 红）**
+
+- **来源**：`T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收（报告 [`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)）；主控在合并基准 `develop` `c3fb906e` 后的提交 `7c138054` 上实测 `regress --full --fast` 48 / 50，验收线在 merge-base `c3fb906e` 只读基线副本 `/tmp/jenny_orch_export_g0WKpB` 上 1:1 复现；2026-12-11 经 `ledger_seq.ts alloc D 2` 领号
+- **归属**：回归断言期望值（`compiler/tests/runtime/exec_tests.ts` 第 9493–9510 行「D340 #3 std.mem CLI」；`compiler/tests/c99/p1b_codegen_tests.ts`「P2B_E0339-P54_blueprint_tests_parity_and_dedup」）；编译器与运行时本身无缺陷
+- **运行违例**：否
+- **现象**：`develop` 提交 `f062e498`（`[agy-design] feat(std): freeze Batch S0 English blueprints for std.mem and std.slice`）把 `library/std/mem/mod.jni` 的 `jenny_test` 从 1 个测试块扩为 3 个（`swap, replace, and take on TrivialCopy scalars and structs` 等），`jenny run library/std/mem/mod.jni` 实得「3 项，通过 3，未通过 0」；`exec_tests.ts` 仍断言输出含「通过 1，未通过 0」→ `E20` 红；`p1b_codegen_tests.ts` 对 `E0339-P54` 的 `entryOnly=false` 仍断言收集 2 条，实得 4 条（`d340_std_mem_downstream` + 3 个 `std.mem` 测试块）→ `E49` T13 红（15 / 16）
+- **复现**：`cd compiler && node tests/runtime/exec_tests.ts`（`AssertionError`：`run：3 项，通过 3，未通过 0`）；`node tests/c99/p1b_codegen_tests.ts`（`[FAIL] P2B_E0339-P54_blueprint_tests_parity_and_dedup：… 应收集全依赖 2 条，实得 4`）
+- **修法 / 关闭条件**：把两处断言改为不依赖 `std.mem` 测试块数量的写法（如断言「未通过 0」且项数 ≥ 1，或按名字集合包含 `d340_std_mem_downstream`），或同步更新为当前计数；`regress --full` 回到 50 / 50 后关闭。属 `S0` 批次（`B-20261211-s0-slice`）同源遗漏，宜由 `develop` 侧修复，修好后各在途单重新合入基准即恢复
+- **状态轨迹**：
+  - 开放（🟠 Medium，2026-12-11 `claude-acceptance` 登记；merge-base `c3fb906e` 基线副本 1:1 复现，非 `FFI-1` 引入、与 `FFI-1` 根因独立）
+  - 已实施修复，待独立验收（2026-12-11 `T-20261211-ffi-1-raw-phantom-unsafe-api` 按用户决策 `Q2 = A` 授权顺带修复，提交 `89a4f150`：`exec_tests.ts` 改为断言 `通过 N，未通过 0` 且 `N >= 1`，`p1b_codegen_tests.ts` 改为断言 `suiteAll.total > suiteDefault.total` 且包含全部入口测试且 0 失败；提交态 `orchestrator verify` 实测 `regress 50/50`、`exec_tests.ts 201 passed`、`p1b_codegen_tests.ts 47/47`，待独立验收）
+  - → 合并基准说明（2026-12-11 `claude-acceptance`，合并 `develop` `3059f917` 进本单分支）：`develop` 上 `T-20261211-std-bugfix-1-slice-str-contract-cli` 已独立修复同两处断言（`2e5634c3` 改 `p1b_codegen_tests.ts`、`77d1aa79` 改 `exec_tests.ts`，均改为按实际测试项动态计数）；两文件冲突取 `develop` 版本（比本单 `89a4f150` 更严格：`exec_tests.ts` 要求项数 = 通过数且 ≥ 1，`p1b_codegen_tests.ts` 按蓝图测试项精确计数），本单那两处改动随之被替换；待合并后 `regress --full` 实测确认 50 / 50
+  - → **已验收（根本，报告 2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md）**（2026-12-11 `claude-acceptance` 复核，验收对象 `717e6476`：最终代码为合并基准时取用的 `develop` 版本（`2e5634c3` / `77d1aa79`，按实际测试项动态精确计数），`E20` 201 passed、`E49` 17 / 17，`regress --full` 50 / 50）
+
+### D452
+
+> **经句柄 / 原生指针给内层字段赋值报 `E0348` 能力缺口，而非 `R08 §2.5` 规定的 `E0339`**
+
+- **来源**：`T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收留出探针 `2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/H14b`（`raw(mut)`）、`H14c`（`handle(own)` / `handle`）（报告 [`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)）；2026-12-11 经 `ledger_seq.ts alloc D 2` 领号
+- **归属**：类型检查器赋值目标定型（`compiler/src/verify/decl_check/` `AssignStmt` 目标为 `ident.field` 且 `ident` 为不自动脱壳的引用构造器时的成员路径）
+- **运行违例**：否（结论为拒绝，正确；只是诊断码与修复建议偏离）
+- **现象**：`fn d4(mut p: raw(mut) Pt) { p.x = 3 }`、`fn h1(mut h: handle(own) Pt) { h.x = 3 }` 均报 `E0348_TYPE_NOT_PROVABLE`「赋值目标 `p` 的类型在本位置推不出（检查器能力缺口）」；同形读取 `p.x` / `h.x` 正确报 `E0339`。`R08 §2.5` 第 7 条：对句柄值或原生指针直接写 `T` 的字段一律报 `E0339`（原生指针提示在 `mask [Unsafe]` 内用 `.read()` / `.write()`）。句柄形态在 merge-base `c3fb906e` 基线同样报 `E0348`，`raw(mut)` 形态因 `FFI-1` 放开 `raw` 才可达，与读取路径（`member_access.ts`，`D385` 已修）根因独立
+- **复现**：`cd compiler && node src/jenny.ts check <探针目录>/H14b/case.jn` 与 `.../H14c/case.jn`
+- **修法 / 关闭条件**：赋值目标成员路径在首段接收者为 `handle(own)` / `handle` / `raw` / `raw(mut)`（含可空）时走与读取路径同一的成员解析入口，报 `E0339` 并给对应提示；补 `handle` / `raw(mut)` 字段赋值成对语料后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；句柄形态 merge-base `c3fb906e` 基线 1:1 复现，非本单引入）
+
+### D453
+
+> **所有权检查器按裸函数名取调用签名，本模块同名自由函数被导入模块同名函数的形参模态误报 `E0106`**
+
+- **来源**：`T-20261211-std-bugfix-1-slice-str-contract-cli` 独立验收（`claude-acceptance`，[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md)，探针 [`tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h08_d453_sig_bare_name`](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h08_d453_sig_bare_name)）；merge-base `c3fb906e` 基线副本与验收提交 `ecbc5fb5` 两侧输出一致
+- **归属**：`compiler/src/verify/ownership/call.ts`（`checkCallModes`，约第 511 行 `callSig(ctx, call) ?? (call.callee.kind === "ident" ? ctx.in.model.sigs.get(call.callee.name) : undefined)`）及 `model.sigs` 建表处（疑似以裸名为键，导入模块同名函数覆盖本模块函数；未逐行核实建表顺序）
+- **运行违例**：否（检查器保守误拒，程序被拒绝执行）
+- **现象**：无清单单文件 `import std.mem` 后自声明 `fn take(dest: i64) -> i64`，非限定调用 `take(7)` 报 `E0106_READONLY_PARAM_MUTATION`“调用 mut 形参 dest 必须写 mut”（取的是 `std.mem.take(mut dest: T?)` 的模态）；有清单包内本模块 `fn take(dest: i64)` + `import pk.util`（`util.take(mut dest: i64)`）同样误报；改为限定调用 `util.take(x)` 或本模块函数改名后零诊断。`own` 场景下（本模块 `eat(own b)`、`util.eat(b)`）报错仍是正确的 `E0211`，但形参名显示为 `p0` 而非 `b`，说明签名来源同样串了
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h08_d453_sig_bare_name/solo.jn`；`node compiler/src/jenny.ts check docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h08_d453_sig_bare_name/pkg/mod.jn`
+- **修法 / 关闭条件**：所有权检查器的调用签名改按名字解析写入的声明唯一身份（`declKey` / 唯一名）取，删除裸名回退；补成对同构语料（同名本模块函数 vs 导入模块函数，`mut` / `own` / 只读三种模态各一正一反）后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；经发号器领号；基线既有、与本单 `D443`（C99 / `jrt` 后端契约键）根因独立，不在本单范围）
+
+### D454
+
+> **经“指向已实例化泛型的非泛型别名”调用泛型关联函数报 `E0345` 推不出类型形参**
+
+- **来源**：`T-20261211-ffi-1-raw-phantom-unsafe-api` 复核验收留出探针 `2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/R03`（报告 [`2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)）；2026-12-11 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：类型检查器关联调用宿主解析（`compiler/src/verify/decl_check/`，路径头为类型别名、别名目标为带实参的泛型名义类型时，实参未代入关联函数的类型形参）
+- **运行违例**：否（检查器保守误拒，程序被拒绝执行）
+- **现象**：`struct Bx<T> { pub v: i64 }`、`impl<T> Bx<T> { fn make() -> Bx<T> { … } }`、`type BI = Bx<i64>` 后 `BI.make().v` 报 `E0345_TYPE_MISMATCH`“调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）”；与 `@unsafe_api` 无关（不带该属性时同样复现），merge-base `3059f917` 基线副本输出逐字一致。已归档 `D417` 修的是“泛型别名不带实参作路径头”（`MyWrap.default()`），本条是“非泛型别名带实参”形态
+- **复现**：`cd compiler && node src/jenny.ts check <探针目录>/R03/case.jn`（第 14 行 `BI.make()` 同时报 `E0345` 与本单正确的 `E0611`）；去掉 `@unsafe_api` 的最小形同样报 `E0345`
+- **修法 / 关闭条件**：关联调用宿主经别名展开时，把别名目标的类型实参代入被调关联函数所属 `impl` 的类型形参；补 `type BI = Bx<i64>; BI.make()` 正例与跨模块别名形态正例后关闭
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-11 `claude-acceptance` 登记；merge-base `3059f917` 基线 1:1 复现，非本单引入、与本单根因独立）
 
 ## 临时措施
 

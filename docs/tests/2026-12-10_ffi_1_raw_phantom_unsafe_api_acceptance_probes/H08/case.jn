@@ -1,0 +1,10 @@
+type P = raw i32
+fn r1(p: P) -> i32 { return p.read() }
+fn r2(p: raw i64) -> u8 { return p.cast<u8>().read() }
+fn r3(p: raw? i32) -> i32 {
+  if p is some(q) { return q.read() }
+  return 0
+}
+fn r4<T: TrivialCopy>(p: raw T) -> T { return p.read() }
+fn r5(p: raw(mut) i32) { p.write(1) }
+fn r6(p: raw raw i32) -> raw i32 { return p.read() }

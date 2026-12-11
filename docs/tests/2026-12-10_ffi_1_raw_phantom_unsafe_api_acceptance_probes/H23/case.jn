@@ -1,0 +1,9 @@
+@unsafe_api("x")
+fn d(x: i64) -> i64 { return x }
+@safe_sync("y")
+struct S { p: raw i32 }
+fn m(p: raw i32) -> i32 {
+  var r: i32 = 0
+  mask [Unsafe] { r = p.read() }
+  return r
+}

@@ -1,0 +1,189 @@
+<!-- std_test: tier=Frozen-Blueprint -->
+# `std.slice.sort` -- Sortedness Checks, In-Place Unstable Sort, and Stable Sort (`pkg`)
+
+Internal package submodule (`vis = "pkg"`) re-exported publicly by `std.slice`. All functions are pure (`effects = []`, `--gc-policy=forbid` clean) and accept arbitrary element types `T` (including `UniqueMove` types and read-only views like `str` without requiring `T: Clone` or `T: NonView`).
+
+## API Contract & Complexity
+
+| Function | Worst-Case Time | Extra Space | Algorithm & Resource Guarantees |
+| :--- | :---: | :---: | :--- |
+| `is_sorted<T: Ord>(s: []T) -> bool` | $O(N)$ | $O(1)$ | Zero allocation (`max_allocs = 0`). Slices of length `<= 1` are sorted. |
+| `is_sorted_by<T>(s: []T, compare: fn(T, T) -> Ordering) -> bool` | $O(N)$ | $O(1)$ | Zero allocation (`max_allocs = 0`). True iff no adjacent pair yields `Ordering.Greater`. |
+| `is_sorted_by_key<T, K: Ord>(s: []T, key_fn: fn(T) -> K) -> bool` | $O(N)$ | $O(1)$ | Zero allocation (`max_allocs = 0`). Evaluates `key_fn` linearly across adjacent elements. |
+| `sort_unstable<T: Ord>(s: mut []T)` | $O(N \log N)$ | $O(\log N)$ stack | Zero heap allocation (`max_allocs = 0`). In-place Introsort (median-of-3 quicksort with heapsort fallback + insertion sort for small partitions); immune to $O(N^2)$ adversarial inputs. |
+| `sort_unstable_by<T>(s: mut []T, compare: fn(T, T) -> Ordering)` | $O(N \log N)$ | $O(\log N)$ stack | Zero heap allocation (`max_allocs = 0`). Same worst-case $O(N \log N)$ Introsort guarantee with custom comparator. |
+| `sort_unstable_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K)` | $O(N \log N)$ | $O(\log N)$ stack | Zero heap allocation (`max_allocs = 0`). Same worst-case $O(N \log N)$ Introsort comparing `key_fn(a).cmp(key_fn(b))`. |
+| `sort<T: Ord>(s: mut []T)` | $O(N \log N)$ | $O(N)$ `isize` | **Stable** sort preserving relative order of equal elements. Uses `Vec<isize>` index merge sort followed by in-place cycle permutation via `s.swap`, so `T` needs neither `Clone` nor `NonView` (supports `UniqueMove` and view elements). |
+| `sort_by<T>(s: mut []T, compare: fn(T, T) -> Ordering)` | $O(N \log N)$ | $O(N)$ `isize` | **Stable** sort using custom comparator (`compare(a, b) == Ordering.Greater` swaps order; `Ordering.Equal` preserves original index order). |
+| `sort_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K)` | $O(N \log N)$ | $O(N)$ `isize` | **Stable** sort comparing `key_fn(a).cmp(key_fn(b))` while preserving relative order of equal keys. |
+
+```jenny_decl
+module std.slice.sort
+
+pub fn is_sorted<T: Ord>(s: []T) -> bool
+
+pub fn is_sorted_by<T>(s: []T, compare: fn(T, T) -> Ordering) -> bool
+
+pub fn is_sorted_by_key<T, K: Ord>(s: []T, key_fn: fn(T) -> K) -> bool
+
+pub fn sort_unstable<T: Ord>(s: mut []T)
+
+pub fn sort_unstable_by<T>(s: mut []T, compare: fn(T, T) -> Ordering)
+
+pub fn sort_unstable_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K)
+
+pub fn sort<T: Ord>(s: mut []T)
+
+pub fn sort_by<T>(s: mut []T, compare: fn(T, T) -> Ordering)
+
+pub fn sort_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K)
+```
+
+```jenny_test
+struct TaggedBox {
+  pub key: i64,
+  pub seq: i64,
+  pub payload: heap i64,
+}
+
+impl Eq for TaggedBox {
+  pub fn eq(self, other: TaggedBox) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for TaggedBox {
+  pub fn cmp(self, other: TaggedBox) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+fn make_box(key: i64, seq: i64, v: i64) -> TaggedBox {
+  return TaggedBox { key: key, seq: seq, payload: new heap i64 { v } }
+}
+
+fn cmp_desc(a: i64, b: i64) -> Ordering {
+  return b.cmp(a)
+}
+
+fn abs_i64(x: i64) -> i64 {
+  if x < 0 {
+    return -x
+  }
+  return x
+}
+
+fn box_key(b: TaggedBox) -> i64 {
+  return b.key
+}
+
+fn cmp_box_desc(a: TaggedBox, b: TaggedBox) -> Ordering {
+  return b.key.cmp(a.key)
+}
+
+test "is_sorted, is_sorted_by, and is_sorted_by_key" {
+  val empty: [0]i64 = [0]i64 {}
+  val one: [1]i64 = [1]i64 { 42 }
+  val asc: [5]i64 = [5]i64 { 1, 2, 2, 5, 9 }
+  val desc: [5]i64 = [5]i64 { 9, 5, 2, 2, 1 }
+  val mixed: [4]i64 = [4]i64 { 1, 3, 2, 4 }
+  val by_abs: [4]i64 = [4]i64 { 0, -1, 2, -5 }
+
+  assert(is_sorted(empty.as_slice()))
+  assert(is_sorted(one.as_slice()))
+  assert(is_sorted(asc.as_slice()))
+  assert(!is_sorted(desc.as_slice()))
+  assert(!is_sorted(mixed.as_slice()))
+
+  assert(is_sorted_by(desc.as_slice(), cmp_desc))
+  assert(!is_sorted_by(asc.as_slice(), cmp_desc))
+
+  assert(is_sorted_by_key(by_abs.as_slice(), abs_i64))
+  assert(!is_sorted_by_key(desc.as_slice(), abs_i64))
+}
+
+test "sort_unstable, sort_unstable_by, and sort_unstable_by_key on edge and adversarial inputs" {
+  var empty: [0]i64 = [0]i64 {}
+  sort_unstable(empty.as_mut_slice())
+
+  var single: [1]i64 = [1]i64 { 7 }
+  sort_unstable(single.as_mut_slice())
+  assert(single[0] == 7)
+
+  var small: [6]i64 = [6]i64 { 5, 1, 4, 2, 8, 2 }
+  sort_unstable(small.as_mut_slice())
+  assert(is_sorted(small.as_slice()))
+  assert(small[0] == 1 && small[1] == 2 && small[2] == 2 && small[5] == 8)
+
+  sort_unstable_by(small.as_mut_slice(), cmp_desc)
+  assert(is_sorted_by(small.as_slice(), cmp_desc))
+  assert(small[0] == 8 && small[5] == 1)
+
+  var signed: [6]i64 = [6]i64 { -9, 3, -1, 0, -4, 2 }
+  sort_unstable_by_key(signed.as_mut_slice(), abs_i64)
+  assert(is_sorted_by_key(signed.as_slice(), abs_i64))
+  assert(signed[0] == 0 && signed[5] == -9)
+
+  // Adversarial patterns: all-equal, descending, and organ-pipe (N = 128)
+  var eq_v: Vec<i64> = Vec.with_capacity(128)
+  var desc_v: Vec<i64> = Vec.with_capacity(128)
+  var pipe_v: Vec<i64> = Vec.with_capacity(128)
+  var i: isize = 0
+  while i < 128 {
+    eq_v.push(7)
+    desc_v.push((128 - i).as<i64>())
+    val pv: i64 = if i < 64 { i.as<i64>() } else { (127 - i).as<i64>() }
+    pipe_v.push(pv)
+    i += 1
+  }
+  sort_unstable(eq_v.as_mut_slice())
+  sort_unstable(desc_v.as_mut_slice())
+  sort_unstable(pipe_v.as_mut_slice())
+  assert(is_sorted(eq_v.as_slice()))
+  assert(is_sorted(desc_v.as_slice()) && desc_v[0] == 1 && desc_v[127] == 128)
+  assert(is_sorted(pipe_v.as_slice()) && pipe_v[0] == 0 && pipe_v[127] == 63)
+}
+
+test "stable sort, sort_by, and sort_by_key preserve equal-key order on UniqueMove elements" {
+  var v: Vec<TaggedBox> = Vec.new()
+  v.push(make_box(3, 0, 300))
+  v.push(make_box(1, 1, 101))
+  v.push(make_box(2, 2, 202))
+  v.push(make_box(1, 3, 103))
+  v.push(make_box(3, 4, 304))
+  v.push(make_box(2, 5, 205))
+  v.push(make_box(1, 6, 106))
+
+  sort(v.as_mut_slice())
+  assert(v[0].key == 1 && v[0].seq == 1 && *v[0].payload == 101)
+  assert(v[1].key == 1 && v[1].seq == 3 && *v[1].payload == 103)
+  assert(v[2].key == 1 && v[2].seq == 6 && *v[2].payload == 106)
+  assert(v[3].key == 2 && v[3].seq == 2 && *v[3].payload == 202)
+  assert(v[4].key == 2 && v[4].seq == 5 && *v[4].payload == 205)
+  assert(v[5].key == 3 && v[5].seq == 0 && *v[5].payload == 300)
+  assert(v[6].key == 3 && v[6].seq == 4 && *v[6].payload == 304)
+
+  // Stable descending sort must preserve relative order within each equal key group
+  sort_by(v.as_mut_slice(), cmp_box_desc)
+  assert(v[0].key == 3 && v[0].seq == 0)
+  assert(v[1].key == 3 && v[1].seq == 4)
+  assert(v[2].key == 2 && v[2].seq == 2)
+  assert(v[3].key == 2 && v[3].seq == 5)
+  assert(v[4].key == 1 && v[4].seq == 1)
+  assert(v[5].key == 1 && v[5].seq == 3)
+  assert(v[6].key == 1 && v[6].seq == 6)
+
+  // Stable sort_by_key back to ascending preserves seq order within equal keys
+  sort_by_key(v.as_mut_slice(), box_key)
+  assert(v[0].key == 1 && v[0].seq == 1)
+  assert(v[1].key == 1 && v[1].seq == 3)
+  assert(v[2].key == 1 && v[2].seq == 6)
+  assert(v[5].key == 3 && v[5].seq == 0)
+  assert(v[6].key == 3 && v[6].seq == 4)
+
+  // Stable sort on view elements ([]str) without NonView or Clone
+  var words: [4]str = [4]str { "banana", "apple", "cherry", "apple" }
+  sort(words.as_mut_slice())
+  assert(words[0] == "apple" && words[1] == "apple" && words[2] == "banana" && words[3] == "cherry")
+}
+```

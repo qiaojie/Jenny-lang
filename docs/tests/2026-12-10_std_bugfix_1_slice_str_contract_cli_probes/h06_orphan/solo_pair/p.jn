@@ -1,0 +1,11 @@
+import std.mem
+struct Pt { x: i64 }
+impl Pt {
+  fn get(self) -> i64 { return self.x }
+}
+pub fn main_check() -> i64 {
+  var s: i64? = 1
+  val g: i64? = mem.take(mut s)
+  val p: Pt = Pt { x: 8 }
+  return p.get()
+}

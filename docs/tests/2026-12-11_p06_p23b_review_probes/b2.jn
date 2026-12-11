@@ -1,0 +1,2 @@
+// expect: E0347
+pub fn demo(x: i64) -> String { return f"hi {x}" }

@@ -1,0 +1,9 @@
+// case: E0305-N42
+// spec: P-02 §3.2 #3 / R15 E0305 / 核对补充 #4: 无约束泛型别名 type CP<T> = raw T 代入视图 CP<str> 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+type CP<T> = raw T
+fn bad(p: CP<str>) -> void {}

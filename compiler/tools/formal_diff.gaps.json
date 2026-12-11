@@ -69,48 +69,6 @@
       "owner": "D126",
       "observed": [],
       "reason": "D126 ②：vNext shared(weak) dyn P 在 --allow-vnext 下尚未拦截 E0304"
-    },
-    {
-      "caseId": "mat.raw.str",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：vNext raw str 视图内层 E0203 随阶段 4（next/06）落地"
-    },
-    {
-      "caseId": "mat.raw.dyn",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：vNext raw dyn P 在 --allow-vnext 下尚未拦截 E0304"
-    },
-    {
-      "caseId": "mat.raw.fn",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：raw fn（stage4Raw）待阶段 4（next/06）定稿"
-    },
-    {
-      "caseId": "mat.raw.opt.i64",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：raw (i64?)（stage4Raw）待阶段 4（next/06）定稿"
-    },
-    {
-      "caseId": "mat.raw.vec",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：raw Vec<i64>（stage4Raw）待阶段 4（next/06）定稿"
-    },
-    {
-      "caseId": "mat.raw.string",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：raw String（stage4Raw）待阶段 4（next/06）定稿"
     }
   ]
 }

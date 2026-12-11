@@ -132,6 +132,8 @@ const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<str
       // 延迟存储域（raw/shared）宿主 → gated（特性未放开，E0109 域）
       const tt = synth(dc, x.target, env);
       if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S3.3–S4.1"); break; }
+      // 关闭 D385：raw / handle 不自动脱壳，其非法字段与方法均由 member_access 精确报 E0339
+      if (tt?.kind === "TypeRef" && (tt.ctor === "raw" || tt.ctor === "handle")) { verdict = "reported"; break; }
       const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
       if (bt?.kind === "TypeName") {
         const h = nomName(bt);

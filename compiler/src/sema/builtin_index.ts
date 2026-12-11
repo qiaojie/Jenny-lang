@@ -466,6 +466,9 @@ export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; rea
       if (t.ctor === "gc") {
         return { host: t.params.includes("weak") ? "gc(weak) T" : "gc T", args: [t.inner] };
       }
+      if (t.ctor === "raw") {
+        return { host: t.params.includes("mut") ? "raw(mut) T" : "raw T", args: [t.inner] };
+      }
       return null;
     }
     case "TypeDyn":

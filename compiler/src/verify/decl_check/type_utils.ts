@@ -276,6 +276,17 @@ export function coreToTypeExpr(
   if (depth > 6) return null;
   switch (t.kind) {
     case "name": {
+      if ((t.name === "<raw>" || t.name === "<raw_mut>") && t.args.length === 1) {
+        const inner = coreToTypeExpr(t.args[0]!, targs, typeParams, span, depth + 1);
+        if (inner === null) return null;
+        return {
+          kind: "TypeRef",
+          ctor: "raw",
+          params: t.name === "<raw_mut>" ? ["mut"] : [],
+          inner,
+          span,
+        } as TypeExpr;
+      }
       const gi = typeParams.indexOf(t.name);
       // S2.1b-3：泛型实参推不出时回退为类型形参名占位（compat 按未知名放行），保住 Vec<T> 这类返回形状
       if (gi >= 0) return targs[gi] ?? ({ kind: "TypeName", path: [t.name], segArgs: [[]], span } as TypeExpr);

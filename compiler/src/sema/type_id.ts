@@ -569,7 +569,7 @@ function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
     case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${layoutInstKey(t.elem, ctx)}`;
     case "TypeTuple": return `(${t.items.map((x) => layoutInstKey(x, ctx)).join(",")})`;
     case "TypeNullable": return `?(${layoutInstKey(t.inner, ctx)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
-    case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner, ctx)}`;
+    case "TypeRef": return `${t.ctor}(${t.params.join(",")}) ${layoutInstKey(t.inner, ctx)}`;
     default: return t.kind;
   }
 }
@@ -680,10 +680,6 @@ export function evalLayout(
       if (typeParams.has(declName)) return null;
       const scalar = evalScalarLayout(declName, P);
       if (scalar !== null) return scalar;
-      if (declName === "ptr") {
-        // struct ptr<T> { addr: usize }（不递归求值 T，支持自引用/容器指针字段）
-        return evalFieldsLayout([ptrField]);
-      }
       if (declName === "AnyError" || BUILTIN_ERROR_NAMES.has(declName) || ctx.errors.has(declName)) {
         // { code: u64, payload: i64 } = 16B, align 8B
         return evalFieldsLayout([u64Field, u64Field]);
@@ -739,6 +735,10 @@ export function evalLayout(
       if (declName === "FaultCode") {
         const r = finishEnumLayout(FAULT_CODE_VARIANTS.length, false, 0, 1);
         return { size: r.size, align: r.align };
+      }
+      if (declName === "Phantom") {
+        // P-39-3（FFI-1）：内建零尺寸标记 Phantom<T> 与空结构体同构（sizeof == 0, alignof == 1）
+        return evalFieldsLayout([]);
       }
       if (declName === "SlotPut") {
         const arg = lastTypeArgs(t)[0];

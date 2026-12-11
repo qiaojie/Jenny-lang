@@ -1,4 +1,6 @@
 module sub.io
 import c "libc.so" as c
 
-pub fn println(msg: str) { c.puts(msg) }
+pub fn println(msg: str) {
+  mask [Unsafe] { c.puts(msg) }
+}

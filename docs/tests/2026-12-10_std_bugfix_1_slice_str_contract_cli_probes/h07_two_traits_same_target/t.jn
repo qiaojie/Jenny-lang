@@ -1,0 +1,25 @@
+pub trait TA { fn cv(self) -> i64 }
+pub trait TB { fn cv(self) -> i64 }
+impl TA for []i64 {
+  fn cv(self) -> i64 { return 10 }
+}
+impl TB for []i64 {
+  fn cv(self) -> i64 {
+    if self.len() > 2 { return 99 }
+    return 20
+  }
+}
+fn via_a<S: TA>(s: S) -> i64 { return s.cv() }
+fn via_b<S: TB>(s: S) -> i64 { return s.cv() }
+pub fn h07_a_ok() -> i64 {
+  val a: [2]i64 = [1, 2]
+  return via_a(a.as_slice())
+}
+pub fn h07_b_ok() -> i64 {
+  val a: [2]i64 = [1, 2]
+  return via_b(a.as_slice())
+}
+pub fn h07_b_bad() -> i64 {
+  val a: [3]i64 = [1, 2, 3]
+  return via_b(a.as_slice())
+}

@@ -1,6 +1,6 @@
-# 根包授予为空，但 C 调用在 mask [Unsafe] 内——Unsafe 不进入推导集
+# 根包授予 Unsafe（P-02 §5.4：书写 mask [Unsafe] 块须在 [package] allow_effects 授予 Unsafe）
 [package]
-allow_effects = []
+allow_effects = ["Unsafe"]
 
 [ffi]
 m = { headers = ["libm.so"], effects = [] }

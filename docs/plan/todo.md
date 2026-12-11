@@ -13,8 +13,8 @@
   - **错峰推进元编程先行切片**：[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 轻量 C99/净版（`R19`）基线校准 → `S3-Spin-1`（平台 `@spin if`）→ `S3-Spin-2`（泛型 `T is <10谓词>` + `pred_mask`）→ `S3-Spin-3`（`const fn`/`const {}`，解锁标准库批次 S1）；
   - **随时插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）。
 - [ ] **Wave 0/1 提案定稿评审收口（纯文档零冲突，全进 Wave 2B）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
-  - [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（独立评审 + `P06-Q1`～`Q5`，对齐 `@meta("debug_skip")`）；
-  - [`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（补推演 + `P23b-Q1`～`Q4`，协同 `P39-2`）；
+  - [x] [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P06-Q1`～`Q11` 全按推荐），`RT-Vol.1 §2.3` 缺口登记 [`G-62`](../ledger/spec_gap_ledger.md#g-62)；
+  - [x] [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P23b-Q1`～`Q8` 全按推荐），协同 `P39-2`；
   - [`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（按 `P-30 v2` 重写 `$f` / `@spin fn<T>` / `fields_of` / `@meta`，附 `std.json` 验真例并评审）；
   - [`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)（扩写 `<...T: Bound>` / `Tuple` Trait 归纳并评审）；
   - *(Wave 2 间隙评审、排 `M0.3.3`：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) 与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一。)*
@@ -69,6 +69,7 @@
   1. `S2.3-3` 复核（[报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 复用 `DEFERRED_HOSTS`；E27～E29“拒绝但码不符”纳入退出码；
   2. `S2.6-3` 复核（[报告](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)）：建议 `sigOf` 的 `paramModes` 改为必填，或降级层缺 `Inst.callParamModes` 时失败关闭；
   3. `D133` 复验（[报告](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)）：跨包用户 `@operator` 复合左操作数缺 `inst.opCall.recvTy` 兜底漏报 `E0204`（待领号登记）。
+- [ ] **补回归锁：C99 登记无契约 `pub` 蓝图方法（`D418` 残余，`T-20261211-std-bugfix-1-slice-str-contract-cli` 未申报的正向变更）**：`backend/c99/context.ts` 的 `|| m.vis === "pub"` 撤回后回归全绿，仅由留出探针 [`h05_inv_pub`](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h05_inv_pub/) 锁住；随下一张 C99 / 契约相关单把该探针改写进 `compiler/tests/`（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) 需留意事项第 1 条）；同报告新登记 [`D453`](../ledger/compiler.md#d453)（所有权检查器裸名取签名误报 `E0106`）待并入所有权簇清债单。
 - [ ] **远期路线（`v0.4`+）**：已由[`全局计划 v3 §5.2`](./next_full_implementation_plan.md#52-承接原-vnext_domain_maturation_planmd-的剩余远期事项) 统一承接的原 `vNext` 域成熟化剩余 4 项（`C01` 并发候选卷、GC 默认回收策略实测选型、阶段 5 跨卷收口/选域最佳实践指南、结构体存切片与 `E0215` 重审，及 `D76`/`D78`/`D95`/`D126` ②/`D131`/`D132`/`D274`）；元编程三件套 `P-30`/`P-16`/`P-29b` 已前移至 `v0.3`。
 
 ---

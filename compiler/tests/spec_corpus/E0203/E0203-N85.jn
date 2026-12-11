@@ -1,0 +1,8 @@
+// case: E0203-N85
+// spec: P-02 §3.2 #2: 源码直接写 raw str 报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad(p: raw str) -> void {}

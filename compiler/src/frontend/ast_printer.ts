@@ -110,7 +110,10 @@ export function printType(t: TypeExpr): string {
     case "TypeNullable":
       // ? 挂紧邻的完整引用构造器（P3）：heap? T；可空切片 / 数组同构，写前缀形 []? T / [N]? T（P-27 NS-1 / NS-2 / NS-7）。
       // 函数类型的返回类型贪婪吸收后面的 `?`，整体可空须加括号；`T??` 解析不出来，写 `(T?)?`（台账 D26）
-      if (t.inner.kind === "TypeRef") return `${printRefHead(t.inner)}? ${printType(t.inner.inner)}`;
+      if (t.inner.kind === "TypeRef") {
+        const innerStr = t.inner.ctor === "raw" ? printElem(t.inner.inner) : printType(t.inner.inner);
+        return `${printRefHead(t.inner)}? ${innerStr}`;
+      }
       if (t.inner.kind === "TypeSlice") return `${t.inner.mutable ? "mut " : ""}[]? ${printElem(t.inner.elem)}`;
       if (t.inner.kind === "TypeArray") return `[${t.inner.lenExpr !== undefined ? printExpr(t.inner.lenExpr, 0, "") : t.inner.len}]? ${printElem(t.inner.elem)}`;
       if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeNullable") {
@@ -118,7 +121,7 @@ export function printType(t: TypeExpr): string {
       }
       return `${printType(t.inner)}?`;
     case "TypeRef":
-      return `${printRefHead(t)} ${printType(t.inner)}`;
+      return `${printRefHead(t)} ${t.ctor === "raw" ? printElem(t.inner) : printType(t.inner)}`;
     case "TypeConstArg":
       return t.expr.kind === "LiteralExpr" ? t.expr.value : `(${printExpr(t.expr, 0, "")})`;
     case "TypeArray":

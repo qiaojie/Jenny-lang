@@ -1,0 +1,3 @@
+// expect: E0211
+pub struct A<T> { pub value: T }
+pub fn mk<T>(v: T) -> A<T> { return A<T> { value: v } }

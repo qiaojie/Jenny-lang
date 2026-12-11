@@ -1,0 +1,255 @@
+<!-- std_test: tier=Frozen-Blueprint -->
+# `std.slice` -- Slice Algorithms & Extension Traits (`Pure`)
+
+Public two-level facade (`import std.slice`) re-exporting all slice algorithms from internal package submodules (`ops`, `search`, `sort`) and providing ergonomic dot-call extension traits on `[]T` and `mut []T`.
+
+## Extension Trait Design
+
+Extension traits are partitioned by minimal element bounds so unconstrained and `UniqueMove` element types can still invoke methods that do not require `Clone`, `Eq`, or `Ord`:
+
+- **Read-only family** (`impl` on `[]T`; automatically inherited by `mut []T` for read-only `self` calls per `R03 §1.1` #5):
+  - `SliceExt<T>` (`split_at`, `position_by`, `rposition_by`, `binary_search_by`, `binary_search_by_key`, `partition_point`, `is_sorted_by`, `is_sorted_by_key`)
+  - `SliceCloneExt<T: Clone>` (`first`, `last`)
+  - `SliceEqExt<T: Eq>` (`contains`, `starts_with`, `ends_with`, `mismatch`, `strip_prefix`, `strip_suffix`, `position`, `rposition`, `count_eq`)
+  - `SliceOrdExt<T: Ord>` (`binary_search`, `lower_bound`, `upper_bound`, `is_sorted`)
+- **Exclusive mutable family** (`impl` on `mut []T`, `self` receiver carrying exclusive write permission):
+  - `MutSliceExt<T>` (`split_first_mut`, `chunks_mut`, `reverse`, `rotate_left`, `rotate_right`, `sort_unstable_by`, `sort_unstable_by_key`, `sort_by`, `sort_by_key`)
+  - `MutSliceCloneExt<T: Clone>` (`fill`, `copy_from_slice`)
+  - `MutSliceEqExt<T: Eq>` (`dedup_in_place`)
+  - `MutSliceOrdExt<T: Ord>` (`sort_unstable`, `sort`)
+
+> Containers (`Vec<T>` and `[N]T`) explicitly project via `.as_slice()` / `.as_mut_slice()`, keeping view lifetimes and exclusive borrowing explicit (`P-25`, `P-38`).
+
+```jenny_decl
+module std.slice
+
+pub import std.slice.ops.{ first, last, contains, starts_with, ends_with, mismatch, strip_prefix, strip_suffix, split_at, split_first_mut, chunks_mut, reverse, rotate_left, rotate_right, fill, copy_from_slice, dedup_in_place, dedup_by_in_place }
+
+pub import std.slice.search.{ SearchResult, position, rposition, position_by, rposition_by, count_eq, binary_search, binary_search_by, binary_search_by_key, partition_point, lower_bound, upper_bound }
+
+pub import std.slice.sort.{ is_sorted, is_sorted_by, is_sorted_by_key, sort_unstable, sort_unstable_by, sort_unstable_by_key, sort, sort_by, sort_by_key }
+
+pub trait SliceExt<T> {
+  fn split_at(self, mid: isize) -> ([]T, []T)
+    requires 0 <= mid && mid <= self.len()
+    ensures result.p0.len() == mid && result.p1.len() == self.len() - mid
+
+  fn position_by(self, pred: fn(T) -> bool) -> isize?
+
+  fn rposition_by(self, pred: fn(T) -> bool) -> isize?
+
+  fn binary_search_by(self, cmp_elem: fn(T) -> Ordering) -> SearchResult
+
+  fn binary_search_by_key<K: Ord>(self, target_key: K, key_fn: fn(T) -> K) -> SearchResult
+
+  fn partition_point(self, pred: fn(T) -> bool) -> isize
+    ensures 0 <= result && result <= self.len()
+
+  fn is_sorted_by(self, compare: fn(T, T) -> Ordering) -> bool
+
+  fn is_sorted_by_key<K: Ord>(self, key_fn: fn(T) -> K) -> bool
+}
+
+pub trait SliceCloneExt<T: Clone> {
+  fn first(self) -> T?
+
+  fn last(self) -> T?
+}
+
+pub trait SliceEqExt<T: Eq> {
+  fn contains(self, target: T) -> bool
+
+  fn starts_with(self, prefix: []T) -> bool
+
+  fn ends_with(self, suffix: []T) -> bool
+
+  fn mismatch(self, other: []T) -> isize
+    ensures 0 <= result && result <= self.len() && result <= other.len()
+
+  fn strip_prefix(self, prefix: []T) -> []? T
+
+  fn strip_suffix(self, suffix: []T) -> []? T
+
+  fn position(self, target: T) -> isize?
+
+  fn rposition(self, target: T) -> isize?
+
+  fn count_eq(self, target: T) -> isize
+    ensures 0 <= result && result <= self.len()
+}
+
+pub trait SliceOrdExt<T: Ord> {
+  fn binary_search(self, target: T) -> SearchResult
+
+  fn lower_bound(self, target: T) -> isize
+    ensures 0 <= result && result <= self.len()
+
+  fn upper_bound(self, target: T) -> isize
+    ensures 0 <= result && result <= self.len()
+
+  fn is_sorted(self) -> bool
+}
+
+pub trait MutSliceExt<T> {
+  fn split_first_mut(self) -> (mut []T, mut []T)?
+
+  fn chunks_mut(self, chunk_size: isize, f: fn(mut []T) -> void)
+    requires chunk_size > 0
+
+  fn reverse(self)
+
+  fn rotate_left(self, mid: isize)
+    requires 0 <= mid && mid <= self.len()
+
+  fn rotate_right(self, k: isize)
+    requires 0 <= k && k <= self.len()
+
+  fn dedup_by_in_place(self, same: fn(T, T) -> bool) -> isize
+    ensures 0 <= result && result <= self.len()
+
+  fn sort_unstable_by(self, compare: fn(T, T) -> Ordering)
+
+  fn sort_unstable_by_key<K: Ord>(self, key_fn: fn(T) -> K)
+
+  fn sort_by(self, compare: fn(T, T) -> Ordering)
+
+  fn sort_by_key<K: Ord>(self, key_fn: fn(T) -> K)
+}
+
+pub trait MutSliceCloneExt<T: Clone> {
+  fn fill(self, value: T)
+
+  fn copy_from_slice(self, src: []T)
+    requires self.len() == src.len()
+}
+
+pub trait MutSliceEqExt<T: Eq> {
+  fn dedup_in_place(self) -> isize
+    ensures 0 <= result && result <= self.len()
+}
+
+pub trait MutSliceOrdExt<T: Ord> {
+  fn sort_unstable(self)
+
+  fn sort(self)
+}
+
+impl<T> SliceExt<T> for []T {
+  pub fn split_at(self, mid: isize) -> ([]T, []T)
+  pub fn position_by(self, pred: fn(T) -> bool) -> isize?
+  pub fn rposition_by(self, pred: fn(T) -> bool) -> isize?
+  pub fn binary_search_by(self, cmp_elem: fn(T) -> Ordering) -> SearchResult
+  pub fn binary_search_by_key<K: Ord>(self, target_key: K, key_fn: fn(T) -> K) -> SearchResult
+  pub fn partition_point(self, pred: fn(T) -> bool) -> isize
+  pub fn is_sorted_by(self, compare: fn(T, T) -> Ordering) -> bool
+  pub fn is_sorted_by_key<K: Ord>(self, key_fn: fn(T) -> K) -> bool
+}
+
+impl<T: Clone> SliceCloneExt<T> for []T {
+  pub fn first(self) -> T?
+  pub fn last(self) -> T?
+}
+
+impl<T: Eq> SliceEqExt<T> for []T {
+  pub fn contains(self, target: T) -> bool
+  pub fn starts_with(self, prefix: []T) -> bool
+  pub fn ends_with(self, suffix: []T) -> bool
+  pub fn mismatch(self, other: []T) -> isize
+  pub fn strip_prefix(self, prefix: []T) -> []? T
+  pub fn strip_suffix(self, suffix: []T) -> []? T
+  pub fn position(self, target: T) -> isize?
+  pub fn rposition(self, target: T) -> isize?
+  pub fn count_eq(self, target: T) -> isize
+}
+
+impl<T: Ord> SliceOrdExt<T> for []T {
+  pub fn binary_search(self, target: T) -> SearchResult
+  pub fn lower_bound(self, target: T) -> isize
+  pub fn upper_bound(self, target: T) -> isize
+  pub fn is_sorted(self) -> bool
+}
+
+impl<T> MutSliceExt<T> for mut []T {
+  pub fn split_first_mut(self) -> (mut []T, mut []T)?
+  pub fn chunks_mut(self, chunk_size: isize, f: fn(mut []T) -> void)
+  pub fn reverse(self)
+  pub fn rotate_left(self, mid: isize)
+  pub fn rotate_right(self, k: isize)
+  pub fn dedup_by_in_place(self, same: fn(T, T) -> bool) -> isize
+  pub fn sort_unstable_by(self, compare: fn(T, T) -> Ordering)
+  pub fn sort_unstable_by_key<K: Ord>(self, key_fn: fn(T) -> K)
+  pub fn sort_by(self, compare: fn(T, T) -> Ordering)
+  pub fn sort_by_key<K: Ord>(self, key_fn: fn(T) -> K)
+}
+
+impl<T: Clone> MutSliceCloneExt<T> for mut []T {
+  pub fn fill(self, value: T)
+  pub fn copy_from_slice(self, src: []T)
+}
+
+impl<T: Eq> MutSliceEqExt<T> for mut []T {
+  pub fn dedup_in_place(self) -> isize
+}
+
+impl<T: Ord> MutSliceOrdExt<T> for mut []T {
+  pub fn sort_unstable(self)
+  pub fn sort(self)
+}
+```
+
+```jenny_test
+fn cmp_desc_i64(a: i64, b: i64) -> Ordering {
+  return b.cmp(a)
+}
+
+fn id_i64(x: i64) -> i64 {
+  return x
+}
+
+test "facade re-exports and dot-call extension traits on []T and mut []T" {
+  var v: Vec<i64> = Vec.new()
+  v.push(40)
+  v.push(10)
+  v.push(30)
+  v.push(10)
+  v.push(20)
+
+  // Exclusive mutable extension calls + read-only fallback on mut []T
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    assert(m.contains(30))
+    m.sort_unstable()
+    assert(m.is_sorted())
+    assert(m.binary_search(30) == SearchResult.Found(3))
+    val kept: isize = m.dedup_in_place()
+    assert(kept == 4)
+  }
+  v.truncate(4)
+  assert(v[0] == 10 && v[1] == 20 && v[2] == 30 && v[3] == 40)
+
+  // Read-only extension calls on []T
+  if true {
+    val s: []i64 = v.as_slice()
+    assert(s.first() == 10 && s.last() == 40)
+    assert(s.lower_bound(25) == 2 && s.upper_bound(30) == 3)
+    assert(s.binary_search_by_key(20, id_i64) == SearchResult.Found(1))
+    val (l, r) = s.split_at(2)
+    assert(l.len() == 2 && r.len() == 2 && r[0] == 30)
+  }
+
+  // Mutable reverse, rotate, and custom comparator sort via dot-call
+  if true {
+    val m2: mut []i64 = v.as_mut_slice()
+    m2.reverse()
+    assert(m2.is_sorted_by(cmp_desc_i64))
+    m2.rotate_left(1)
+    assert(m2[0] == 30 && m2[3] == 40)
+    m2.sort()
+    assert(m2[0] == 10 && m2[3] == 40)
+  }
+
+  // Free function re-exports remain callable directly
+  assert(contains(v.as_slice(), 20))
+  assert(binary_search(v.as_slice(), 40) == SearchResult.Found(3))
+}
+```

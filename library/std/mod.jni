@@ -1,4 +1,4 @@
-# `std` —— Stage 1 最小标准库根门面
+# `std` -- Standard Library Root Facade
 
 ```jenny_decl
 module std

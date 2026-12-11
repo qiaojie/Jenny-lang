@@ -261,7 +261,7 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 
 > **并发同步标签**：`Lock` 随 `v0.4` 并发与纤程接入三层诊断架构（[`C01 §8`](../candidate/01_concurrency_and_fiber.md)），残留 `Lock` 为推导诊断事实，不进 grant 表。
 
-- **未消解 `Unsafe`**：推导集中残留的 `Unsafe` 与能力标签同构——模块 grant 须显式包含 `Unsafe`，否则报 `E0204`；`mask [Unsafe]` / `uncheck` 围栏是消除 `Unsafe` 的唯一途径；
+- **块级 `mask [Unsafe]`、包授权与 `@unsafe_api`**：触发 `Unsafe` 的五类封闭底层操作——① `raw`/`raw(mut)` 的 `read`/`write`/`offset`/`byte_offset`、② 内建取址 `.as_ptr`/`.as_mut_ptr`、③ 读 `@repr(C) union` 字段（随 `C02 Part B` 生效）、④ 调用 `import c` 或 `extern("C") fn`、⑤ 直接调用标有 `@unsafe_api("前置条件")` 的函数/方法——必须词法位于语句块 `mask [Unsafe] { ... }` 内（围栏外一律报 `E0611_UNMASKED_UNSAFE_OP`；嵌套闭包体按词法位于块内，继承外层 `mask [Unsafe]`）；书写 `mask [Unsafe]` 块的所在包 `[package] allow_effects` 须显式包含 `"Unsafe"`（含无清单单文件模式，`grant = ∅`），否则报 `E0204_EFFECT_GRANT_VIOLATION`；块出口消解 `Unsafe` 不向上传染，但绝不消解 `[ffi].<alias>.effects` 等宿主能力标签。声明带 `@unsafe_api("前置条件")`（或 `@safe_send`/`@safe_sync`）的所在包同样须含 `"Unsafe"` 授权，否则报 `E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT`；`@unsafe_api` 仅限自由函数与固有 `impl` 方法（禁 `trait` 与 `impl Trait` 方法，违者报 `E0112`），禁置于值位置退化为普通函数值（报 `E0611`），函数体内执行底层不安全操作仍须词法 `mask [Unsafe]` 块；
 - **标准库（`std`）固定 5+1 能力标签映射**：
   - 宿主能力子模块：`std.io` → `{IO}`、`std.fs` → `{FileSystem}`、`std.net` → `{Net}`、`std.env` → `{Env}`、`std.process` → `{Process}`；
   - 纯计算子模块与内建表面：`std.math`、`std.mem` 及 `Vec<T>` / `String` / `str` / `[]T` 的能力标签集恒为 `{}`；
@@ -308,7 +308,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
    - **`K5`（闭包可变捕获构造点与调用点双重失效）**：对每个闭包字面量 `c`，收集其函数体内被赋值或经可变方法修改的外层捕获变量集合 `mayWriteCaptures(c)`。在**闭包构造点**以及**对该闭包绑定（或别名）的每次直接 / 间接调用点**，均立即作废 `mayWriteCaptures(c)` 中变量的一切上下界及序列上界事实；当调用未知目标的函数形参、结构体字段或容器元素中的可调用值时，保守作废当前函数内**所有曾被任何闭包以可变方式捕获或修改的变量**之边界事实；
 3. **循环单调步进引理**：若 `while` / `for` 循环体（含嵌套分支与闭包）内对索引变量 `i` 的**全部**修改均为正整数常量递增（`i = i + C` 或 `i += C`，字面量 $C \ge 0$），且无其他赋值或可变借用，则循环头仅作废 `i` 的**上界关系边**（上界由循环条件 `i < n` 每轮重新提供），**保留循环入口前已建立的下界事实 `i >= c`**。
 
-**`mask [Unsafe]`**：保留给下标免检以外的 `Unsafe` 操作（解引用裸 C 指针、调外部裸 C 函数），函数头或块级圈定，阻断 `Unsafe` 向上推导；`mask` 块内获取的底层裸资源严禁逃逸出作用域。
+**`mask [Unsafe]`**：保留给下标免检以外的五类 `Unsafe` 操作，**仅允许语句块级 `mask [Unsafe] { ... }` 圈定**（函数头 `MaskClause` 书写 `Unsafe` 一律报 `E0611_UNMASKED_UNSAFE_OP`；`MaskClause` 通用产生式仍保留供 `C01 §8.2` `mask [Lock]` 等候选效果使用）；词法 `mask [Unsafe]` 块内禁止出现 `.await`（报 `E0610_AWAIT_IN_UNSAFE_MASK`）；块内由本地对象借出的带锁裸指针与瞬态外源视图严禁逃逸出该块作用域（细则随 `C02 Part B` 完善），无本地借用来源的外源句柄地址允许传出块外以封装安全名义类型。
 
 ### 5.4 析构点的效果 `DropEff`
 
@@ -316,7 +316,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 
 - $\text{DropEff}(T) = \text{Effects}(T.\text{drop}) \cup \bigcup \text{DropEff}(\text{成员})$（`T` 定义了析构钩子）；
 - $\text{DropEff}(T) = \bigcup \text{DropEff}(\text{成员})$（`struct`、`enum`、元组、`[N]T`、`T?`）；
-- $\text{DropEff}(T) = \text{DropEff}(U)$（`heap U`、`Vec<U>` 等独占容器、`handle(own) U`）；
+- $\text{DropEff}(T) = \text{DropEff}(U)$（`heap U`、`Vec<U>` 等独占容器、`handle(own) U`、`Phantom<U>`）；
 - $\text{DropEff}(T) = \emptyset$（其余：`TrivialCopy`、视图、`handle U`、`gc(weak) U`、`String`、`gc U`、`shared(m) U`、擦除类型、`borrow T`、`BumpArena`）。
 
 递归类型与钩子体一起取最小不动点，与 §5.1 的调用图同口径。
@@ -391,8 +391,9 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 | `DOMAIN_SEALED_ACCESS` | 域结束中访问已析构或已封闭的 `@tls static` / `FiberLocal`，或首次懒初始化 `@tls static` | `R13 §10` |
 | `GC_CYCLE_LEAK_DETECTED` | `gc_policy = "rc_only"` 的 Debug / 测试运行期，域结束第 5 步检出残余强引用环对象（`--strict-gc-cycles` 按可恢复 / 失败拦截） | `R13 §10`、`R13 §11` |
 | `EXCLUSIVE_VIOLATION` | `jrt` 参考执行的独占借用标签栈预言机故障：活跃独占视图（`mut []T` / `mut dyn`）或只读降级子标签存活期间发生违反独占不变量的读写访问；仅 `jrt` 发射，C99 原生后端不发射 | [`R09 §2`](./09_views_and_origin.md)、[`R15 §4`](./15_diagnostics_registry.md) |
+| `FFI_BOUNDARY_FAULT` | `extern("C")` 回调或 `@export_c` 导出函数内部发生未捕获故障试图跨 C 栈帧传播时立即终止进程（随 `C02 Part B` / `FFI-4` 防火墙生效） | 本节、[`R15 §4`](./15_diagnostics_registry.md) |
 
-全部故障名及其级别以 [`R15 §4`](./15_diagnostics_registry.md) 为单一真值源；全部 17 个非退役故障名在 `library/builtin/marker.jni`（[`R17 §1`](./17_builtins_registry.md)）中以 1B 内建枚举 `pub enum FaultCode`（`IntegerOverflow`、`DivideByZero`、`IndexOutOfBounds`、`BadLength`、`ContractViolation`、`RefcountOverflow`、`OutOfMemory`、`StackOverflow`、`RuntimeBorrowViolation`、`BorrowCountOverflow`、`ArenaStaleAccess`、`HandlePoolDestroying`、`HandleDestroyWithLiveGuard`、`FaultDuringTeardown`、`DomainSealedAccess`、`GcCycleLeakDetected`、`ExclusiveViolation`）与 `FaultCode.name(self) -> str` 暴露。
+全部故障名及其级别以 [`R15 §4`](./15_diagnostics_registry.md) 为单一真值源；全部 18 个非退役故障名在 `library/builtin/marker.jni`（[`R17 §1`](./17_builtins_registry.md)）中以 1B 内建枚举 `pub enum FaultCode`（`IntegerOverflow`、`DivideByZero`、`IndexOutOfBounds`、`BadLength`、`ContractViolation`、`RefcountOverflow`、`OutOfMemory`、`StackOverflow`、`RuntimeBorrowViolation`、`BorrowCountOverflow`、`ArenaStaleAccess`、`HandlePoolDestroying`、`HandleDestroyWithLiveGuard`、`FaultDuringTeardown`、`DomainSealedAccess`、`GcCycleLeakDetected`、`ExclusiveViolation`、`FfiBoundaryFault`）与 `FaultCode.name(self) -> str` 暴露。
 
 ### 6.6 故障路径上的析构
 

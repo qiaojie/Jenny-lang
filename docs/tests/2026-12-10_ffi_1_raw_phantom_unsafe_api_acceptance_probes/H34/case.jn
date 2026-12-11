@@ -1,0 +1,9 @@
+module case
+struct W2 { a: u8, m: Phantom<String>, b: u8 }
+pub fn sz() -> i64 {
+  val w = W2 { a: 1, m: Phantom<String> {}, b: 2 }
+  var v: Vec<Phantom<i64>> = Vec.new()
+  v.push(Phantom<i64> {})
+  v.push(Phantom {})
+  return v.len().as<i64>() + w.a.as<i64>() + w.b.as<i64>()
+}

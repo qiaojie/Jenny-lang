@@ -1,0 +1,8 @@
+// expect: OK
+pub fn f(own v: Vec<(String, String)>) -> isize {
+  var n: isize = 0
+  for own (a, b) in own v {
+    n = n + a.len() + b.len()
+  }
+  return n
+}

@@ -1,0 +1,7 @@
+struct Node { v: i64 }
+struct GcWrap { n: gc Node }
+struct RawVec<T: NonView> { n: i64, m: Phantom<T> }
+impl<T: NonView> RawVec<T> { fn drop(own self) {} }
+fn a(x: RawVec<gc Node>) {}
+fn b(x: RawVec<GcWrap>) {}
+fn c(x: RawVec<i64>) {}

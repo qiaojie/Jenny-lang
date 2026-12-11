@@ -360,7 +360,7 @@ impl Buf {
   }
 }
 fn bad(own b: Buf) {
-  val p: raw u8 = own b.ptr
+  val p: heap u8 = own b.ptr
 }
 `),
     [E0214],
@@ -1211,6 +1211,9 @@ await import("../operators/run_tests.ts");
 
 // S1.4c-3 std.mem 白盒内存原语、Eq/Ord/Hash 结构化自动合成与标量位/字节序自检（P-03 v3）
 await import("../mem_and_traits/run_tests.ts");
+
+// FFI-1 原生指针 raw/raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与双后端探针
+await import("../ffi/run_tests.ts");
 
 
 test("32 位目标字长下全字面量下标表达式按 isize（i32）定向与越界/异类拦截", () => {

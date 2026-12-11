@@ -1,4 +1,17 @@
-# `std.mem` —— 受控白盒内存交换与替换原语（`Pure` 零能力域）
+<!-- std_test: max_allocs=0, tier=Frozen-Blueprint -->
+# `std.mem` -- White-Box Memory Ownership Primitives (`Pure`)
+
+`std.mem` provides zero-allocation, domain-orthogonal memory ownership primitives (`effects = []`, `--gc-policy=forbid` clean). Every primitive operates in $O(1)$ time and $O(1)$ stack space (`max_allocs = 0`) and supports arbitrary element types `T` (`TrivialCopy`, `SharedValue`, `UniqueMove`, and read-only views; exclusive views `mut []U` / `mut dyn Trait` remain excluded from generic type arguments per `E0515`).
+
+> Note: Compile-time type queries `sizeof<T>() -> usize`, `alignof<T>() -> usize`, and `typeid<T>() -> u64` are language built-ins and are not re-wrapped here.
+
+## API Contract & Complexity
+
+| Function | Worst-Case Time | Extra Space | Contract & Safety Notes |
+| :--- | :---: | :---: | :--- |
+| `swap<T>(mut a: T, mut b: T)` | $O(1)$ | $O(1)$ | Exchanges values at two disjoint mutable places without cloning or dropping. |
+| `replace<T>(mut dest: T, own src: T) -> T` | $O(1)$ | $O(1)$ | Moves `src` into `dest` and returns the previous value without dropping it. |
+| `take<T>(mut dest: T?) -> T?` | $O(1)$ | $O(1)$ | Moves the optional value out of `dest`, leaving `dest == null`. |
 
 ```jenny_decl
 module std.mem
@@ -12,22 +25,108 @@ pub fn take<T>(mut dest: T?) -> T?
 ```
 
 ```jenny_test
-test "std.mem swap, replace, and take" {
+struct Counter {
+  pub id: i64,
+  pub tag: i64,
+}
+
+struct OwnedBox {
+  pub id: i64,
+  pub payload: heap i64,
+}
+
+test "swap, replace, and take on TrivialCopy scalars and structs" {
   var a: i64 = 10
   var b: i64 = 20
   swap(mut a, mut b)
   assert(a == 20 && b == 10)
 
-  val old_a: i64 = replace(mut a, 99)
-  assert(old_a == 20 && a == 99)
+  val prev_a: i64 = replace(mut a, 99)
+  assert(prev_a == 20 && a == 99)
 
-  var opt: i64? = 42
-  val taken: i64? = take(mut opt)
-  assert(opt == null)
-  if taken is some(v) {
+  var c1 = Counter { id: 1, tag: 100 }
+  var c2 = Counter { id: 2, tag: 200 }
+  swap(mut c1, mut c2)
+  assert(c1.id == 2 && c1.tag == 200)
+  assert(c2.id == 1 && c2.tag == 100)
+
+  val prev_c1: Counter = replace(mut c1, Counter { id: 3, tag: 300 })
+  assert(prev_c1.id == 2 && c1.id == 3 && c1.tag == 300)
+
+  var opt_some: i64? = 42
+  val taken_some: i64? = take(mut opt_some)
+  assert(opt_some == null)
+  if taken_some is some(v) {
     assert(v == 42)
   } else {
     assert(false)
   }
+
+  var opt_none: i64? = null
+  val taken_none: i64? = take(mut opt_none)
+  assert(opt_none == null && taken_none == null)
+}
+
+test "swap, replace, and take on SharedValue String and str views" {
+  var s1: String = String.from_str("alpha")
+  var s2: String = String.from_str("beta")
+  swap(mut s1, mut s2)
+  assert(s1 == "beta" && s2 == "alpha")
+
+  val old_s1: String = replace(mut s1, String.from_str("gamma"))
+  assert(old_s1 == "beta" && s1 == "gamma")
+
+  var opt_s: String? = String.from_str("delta")
+  val taken_s: String? = take(mut opt_s)
+  assert(opt_s == null)
+  if taken_s is some(v) {
+    assert(v == "delta")
+  } else {
+    assert(false)
+  }
+
+  var v1: str = "left"
+  var v2: str = "right"
+  swap(mut v1, mut v2)
+  assert(v1 == "right" && v2 == "left")
+  val old_v1: str = replace(mut v1, "center")
+  assert(old_v1 == "right" && v1 == "center")
+}
+
+test "swap, replace, and take on UniqueMove heap structs and Vec without leaks" {
+  var b1 = OwnedBox { id: 1, payload: new heap i64 { 101 } }
+  var b2 = OwnedBox { id: 2, payload: new heap i64 { 202 } }
+  swap(mut b1, mut b2)
+  assert(b1.id == 2 && *b1.payload == 202)
+  assert(b2.id == 1 && *b2.payload == 101)
+
+  val replacement = OwnedBox { id: 3, payload: new heap i64 { 303 } }
+  val prev_b1: OwnedBox = replace(mut b1, own replacement)
+  assert(prev_b1.id == 2 && *prev_b1.payload == 202)
+  assert(b1.id == 3 && *b1.payload == 303)
+
+  var opt_box: OwnedBox? = OwnedBox { id: 4, payload: new heap i64 { 404 } }
+  val taken_box: OwnedBox? = take(mut opt_box)
+  assert(opt_box == null)
+  if taken_box is some(own b) {
+    assert(b.id == 4 && *b.payload == 404)
+  } else {
+    assert(false)
+  }
+
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  v1.push(2)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(9)
+  swap(mut v1, mut v2)
+  assert(v1.len() == 1 && v1[0] == 9)
+  assert(v2.len() == 2 && v2[0] == 1 && v2[1] == 2)
+
+  var v3: Vec<i64> = Vec.new()
+  v3.push(77)
+  val prev_v1: Vec<i64> = replace(mut v1, own v3)
+  assert(prev_v1.len() == 1 && prev_v1[0] == 9)
+  assert(v1.len() == 1 && v1[0] == 77)
 }
 ```

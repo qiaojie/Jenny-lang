@@ -1,0 +1,13 @@
+trait Tr {
+  fn peek(self, p: raw i32) -> i32 { return p.read() }
+}
+const K: i64 = 1
+fn clos(p: raw i32) -> i32 {
+  val f = fn[p]() -> i32 { return p.read() }
+  return f()
+}
+fn nested(p: raw i32) -> i32 {
+  var r: i32 = 0
+  mask [Lock] { r = p.read() }
+  return r
+}
