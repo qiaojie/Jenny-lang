@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 460,
+    "D": 462,
     "T": 24,
     "G": 64,
     "AF": 6,
@@ -1280,6 +1280,16 @@
       "task": "T-20261211-s0-slice-sort",
       "at": "2026-12-11T10:33:26.241Z",
       "note": "E0203 forward-reference heal round"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D461",
+        "D462"
+      ],
+      "task": "T-20261211-s0-slice-mod",
+      "at": "2026-12-11T11:11:45.776Z",
+      "note": "preflight 台账点名过宽 / 豁免字面匹配误放行"
     }
   ]
 }
