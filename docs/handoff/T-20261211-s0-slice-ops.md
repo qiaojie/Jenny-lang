@@ -103,3 +103,14 @@
 - **Agent 和时间：** claude-code，2026-12-11
 - **目标模块：** `library/std/slice/ops`（`library/std/slice/ops.jn`）
 - **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方与时间：** `claude-acceptance`，2026-12-11；复核对象 `90ed4a0e`（实现 `179a2c19`，`-rework1`）；报告 [`2026-12-11_s0_slice_ops_acceptance_rework.md`](../tests/2026-12-11_s0_slice_ops_acceptance_rework.md)
+- **冻结铁锁：** 相对 merge-base `7a218c86`，`library/` 只多出 `ops.jn`，`compiler/`、`docs/design/` 与库内 `.jni` 都是 0 字节改动
+- **返工核对：** `chunks_mut` 的 `assert` 已改为内建切片负长度故障（根本修复），`.jn` 全文 0 处 `assert`，其余 17 个函数与上一轮逐字一致
+- **实测：** `std_test accepting --c99 --c99-bits32 on --holdout` PASS：blueprint 4/4、留出 6/6，C99 64/32 位（ASan+UBSan）均 ho 6/6、live=0，allocs=0；契约擦除态故障探针 20/20 为内建故障（F07/F08 在 `jrt`、C99、C99 `--release` 上都是 `BAD_LENGTH`）；针对新防线的 2 刀变异全部击杀
+- **遗留：** `AF5`（Skill 补写法）、`D269`、`D458` 仍开放；Windows Clang 真 32 位验真留给批次 S0 收口统一做

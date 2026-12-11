@@ -89,3 +89,4 @@
 - **建议修法 / 关闭条件**：`SKILL.md` `R-Std-1` 条补一句正例（如 `if chunk_size <= 0 { val _: mut []T = s.slice_mut(0, -1) }` 触发 `BAD_LENGTH`）和“`assert` 仅测试区可用，不得用于 `.jn` 防线”的禁用提示；编译器侧随 `D269` 收紧为 `E0347`。
 - **状态轨迹**：
   - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_ops_acceptance.md`）
+  - → 开放（2026-12-11，`claude-acceptance` 复核补记）：本单实现已在 `-rework1` 改为内建切片负长度故障（擦除态 `jrt` / C99 / C99 `--release` 均为 `BAD_LENGTH`，报告 `2026-12-11_s0_slice_ops_acceptance_rework.md`）；`SKILL.md` 补写法与编译器侧 `D269` 收紧仍待排期
