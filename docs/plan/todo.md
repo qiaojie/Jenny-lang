@@ -2,25 +2,29 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[编译器台账](../ledger/compiler.md)，规范缺口看[规范缺口台账](../ledger/spec_gap_ledger.md)，路线看[全局计划](./next_full_implementation_plan.md)。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾；整组完成后压成一行移入文末“已完成里程碑索引”。
-> **最后更新：** 2026-12-11（🎉 **`v0.2.0` 已发布（`66097ee3`），`v0.3` 前置排雷 `Ref-0`～`Ref-4b`（8/8）与 `Std-Found-1`～`5`（6/6）全线验收合入！** 已拍板 **[`v0.3` 协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)**，将元编程三件套 `P-30`/`P-16 v2`/`P-29b` 前移至 `v0.3` 并归档旧清障计划。当前第 1 周三线并行：① 编译器轨起跑 **`FFI-1`** → `P39-1` + 错峰推进 `P-30` `S3-Spin-1`～`3`；② 标准库轨 **批次 S0 样板间**（人工冻结 `std.mem` + `std.slice` `.jni` → `frozen_jni` + 本机真 32 位验真）；③ 提案轨 `P-30` 校准 + `P-06 v2`/`P-23b`/`P-16 v2`/`P-29b` 定稿评审。）
+> **最后更新：** 2026-12-12（🎉 **`v0.2.0` 已发布（`66097ee3`），`FFI-1`、标准库清障包 1 & 2、批次 S0 样板间（`std.mem` + `std.slice` 4 单 MERGED + 真 32 位验真 + 语料归档 `f2290d27`）全线验收合入！** Wave 0/1 全部提案（`P-30` 校订、`P-06 v2.2`、`P-23b v1.2`、`P-16 v2.2`、`P-29b v1.2`）与新增的**形式化验证线 `P-41 v2.1` + `FV MVP v2.1`（`2c7d7315`）全员整案拍板**，`D466` 拍板选 A。当前已起草就绪、分属独立车道可**立即并行起跑**的两单：**`B-20261211-p39-1`**（车道 A：`InlineBuf` + `D394`/`D395`）与 **`B-20261211-s3-spin-1`**（车道 B：平台 `@spin if` + `D166`/`D241` + 统一 `--target-bits`）。）
 
 ---
 
-## 1. 当前主线马上要做（`v0.3` 编译器轨 `M0.3.1`）
+## 1. 当前主线马上要做（`v0.3` 编译器轨 `M0.3.1` 与穿插形式化验证线）
 
-- [ ] **`v0.3` 编译器轨 Wave 1 起跑：`FFI-1` → `P39-1` + 错峰推进 `P-30` 切片 1～3**（总调度见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)，FFI/容器详规见[六切片子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
-  - **首个起跑**：`FFI-1`（`RawPtr`/`RawMutPtr`、`Phantom<T>`、`@unsafe_api`、关 [`D385`](../ledger/compiler.md#d385)）→ `P39-1`（`InlineBuf<T, const N>` + 顺收 `D394`/`D395`）；`FFI-1` 收口后再按 `REF-Q3 = B` 评估 `Ref-5`；
-  - **错峰推进元编程先行切片**：[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 轻量 C99/净版（`R19`）基线校准 → `S3-Spin-1`（平台 `@spin if`）→ `S3-Spin-2`（泛型 `T is <10谓词>` + `pred_mask`）→ `S3-Spin-3`（`const fn`/`const {}`，解锁标准库批次 S1）；
+- [x] **`FFI-1`（`B-20261211-ffi-1`）**：`RawPtr`/`RawMutPtr`、`Phantom<T>`（`P39-3`）、块级 `mask [Unsafe]` + `@unsafe_api`、`FfiSafe`、关 [`D385`](../ledger/compiler.md#d385)。 ✅ 2026-12-11 · 已验收合入（[交接单](../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)）
+- [x] **标准库清障包 1 & 2（`B-20261211-std-bugfix-1` / `B-20261211-std-bugfix-2`）**：根治 `D429`/`D351`/`D443`/`D446`/`D449` 与 `D453`/`D458`/`D460`/`D463`/`D464`/`AF6`（含 `h05_inv_pub` 回归锁），新登 [`D465`](../ledger/compiler.md#d465)/[`D467`](../ledger/compiler.md#d467)。 ✅ 2026-12-11～12-12 · 已验收合入（`0422c8b2`）
+- [ ] **`v0.3` 编译器轨 Wave 1 下一批（两单已起草就绪、分属独立车道可立即并行起跑）**（总调度见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)，FFI/容器详规见[六切片子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)）：
+  - **车道 A（立即起跑 · 已起草）**：**`B-20261211-p39-1`**（`InlineBuf<T, const N>` + 顺收已拍板的 [`D394`](../ledger/compiler.md#d394)/[`D395`](../ledger/compiler.md#d395)，[交接单](../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)）；收口后复评 `Ref-5` 是否立项；
+  - **车道 B（立即并行起跑 · 已起草）**：**`B-20261211-s3-spin-1`**（[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 切片 1：平台/静态 `@spin if` + `R19` 落卷 + 关 [`D166`](../ledger/compiler.md#d166)/[`D241`](../ledger/compiler.md#d241) + 统一 `--target-bits=32|64` 单源目标配置，[交接单](../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)）；
+  - **紧随接力**：`S3-Spin-2`（泛型 `T is <10谓词>` + `pred_mask`）→ `S3-Spin-3`（`const fn`/`const {}`，**解锁标准库批次 S1**）；
   - **随时插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）。
-- [ ] **Wave 0/1 提案定稿评审收口（纯文档零冲突，全进 Wave 2B）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
-  - [x] [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P06-Q1`～`Q11` 全按推荐），`RT-Vol.1 §2.3` 缺口登记 [`G-62`](../ledger/spec_gap_ledger.md#g-62)；
-  - [x] [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P23b-Q1`～`Q8` 全按推荐），协同 `P39-2`；
-  - [x] [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)：✅ 2026-12-11 独立评审 + 三轮定点复核后整案拍板（`P16-Q1`～`Q9` 全按推荐），现行缺口登记 [`D455`](../ledger/compiler.md#d455)～[`D457`](../ledger/compiler.md#d457)、[`G-63`](../ledger/spec_gap_ledger.md#g-63)、[`G-64`](../ledger/spec_gap_ledger.md#g-64)；
-  - [x] [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P29b-Q1`～`Q6` 全按推荐）；
-  - [ ] 裁定 [`G-63`](../ledger/spec_gap_ledger.md#g-63)（泛型可空目标 `impl<T: Tr> Tr for T?`，推荐 A 开放，须在 `std.json` 前）与 [`G-64`](../ledger/spec_gap_ledger.md#g-64)（嵌套可空 `(T?)?` 禁止或定义语义）；
+- [ ] **穿插开发线：用户级形式化验证器 Phase 1 MVP（`FVM-1`～`FVM-4`，已整案拍板 `2c7d7315`）**（规范见 [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)，工程架构见 [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)）：
+  - **`FVM-1`**（前端循环 `invariant`/`decreases`、`@verify`/`@trusted`、`E08xx`/`W08xx` 码族、纯度擦除、`E43` 第 9 条）：**排入车道 B 串行队列**（待 `S3-Spin-1` 或 `S3-Spin-3` 让出车道 B 后接入；[`D466`](../ledger/compiler.md#d466) 已拍板选 A 可随车道 B 同批或独立小单落地）；
+  - **`FVM-2`**（标量与控制流验证核 + Z3 驱动，复用 `--target-bits=32|64`）→ **`FVM-3a`**（聚合体/`struct invariant`/调用摘要/私有无契约助手有界内联）→ **`FVM-3b`**（视图别名描述符 `(root, off, len)`/`Elem_T` 透明泛型/`compiler/tests/fv/` 副本实证 `std.slice.ops`）→ **`FVM-4`**（`E51`+`E52` 双门禁硬化与 Skill 刷新）；`FVM-2`～`FVM-4` 主体在 `compiler/src/fv/` 与编译器/标准库主线低冲突可并行（`FVM-2` 起验收环境须预装 Z3）。
+- [ ] **提案定稿轨（Wave 0/1 与 `P-41` 已全线拍板；余下零星裁定 + Wave 2 间隙评审）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
+  - [x] [`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 F/J 校订 + [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md) + [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md) + [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) + [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md)：✅ 2026-12-11 全部经多轮独立复核整案拍板，就绪进 Wave 1/2B；
+  - [x] [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)（`P41-Q1`～`Q13`）+ [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)（`MVP-Q1`～`Q10`）：✅ 2026-12-12 经两轮独立复核整案拍板（`2c7d7315`，含 `P41-Q13` 域内存安全独立档位、`P41-Q9` 官方仓库入库重验签名随包凭证、`D466` 拍板选 A）；
+  - [ ] 裁定 [`G-63`](../ledger/spec_gap_ledger.md#g-63)（泛型可空目标 `impl<T: Tr> Tr for T?`，推荐 A 开放，须在 `std.json` 前）、[`G-64`](../ledger/spec_gap_ledger.md#g-64)（嵌套可空 `(T?)?`）与 [`D465`](../ledger/compiler.md#d465)（空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径）；
   - *(Wave 2 间隙评审、排 `M0.3.3`：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) 与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一。)*
 - [ ] **Wave 2B & Wave 3 后续主线**：`P-23b + P39-2` → `P-06 v2`；`P-30 S3-Spin-4`（`@spin fn/for/.spun` + `R19`）→ `P-16 v2` → `P-29b`；`FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` + `BG7` 同步 PAL）。
-- [ ] **红牌清零单验收遗留**（来源 `2026-12-07_pre_c99_red_majors_acceptance.md`）：① [`D394`](../ledger/compiler.md#d394) **✅ 2026-12-10 用户已拍板选 B（契约纯观察只读豁免）**，待随前置小清债单 / `P39-1` 同批落地 `R05 §2.2` + `jrt`/`gen`；② [`D395`](../ledger/compiler.md#d395) 具体常量 `impl` 经具名 / 括号常量实参误报 `E0339`，建议随 `P39-1`；③ `checkRefCtorInnerBoxable` 同行去重分支（`dedupSameLine`）补按诊断条数断言的回归锁。
+- [ ] **红牌清零单验收遗留**（来源 `2026-12-07_pre_c99_red_majors_acceptance.md`）：① [`D394`](../ledger/compiler.md#d394) 与 ② [`D395`](../ledger/compiler.md#d395) 已打包进待开工的 `B-20261211-p39-1`；③ `checkRefCtorInnerBoxable` 同行去重分支（`dedupSameLine`）补按诊断条数断言的回归锁。
 - [ ] **`Ref-3` 架构守卫转常驻**：将 `backend/c99/` 0 运行期值循环校验（现行在 [`2026-12-10_ref3_c99_audit/audit.ts`](../tests/2026-12-10_ref3_c99_audit/audit.ts)）并入常驻门禁 `E43`（[`lower_import_guard.ts`](../../compiler/tools/lower_import_guard.ts)）。
 
 ---
@@ -30,7 +34,7 @@
 > **底座现状**：`std` Phase 1.0/1.1、`Orch-Std-1`～`4`、`JrtProfiler` + `std_test.ts` 与第一阶段地基清障 **`Std-Found-1`～`5`（6/6）已全线验收合入** ✅（见文末 §5）。
 
 - [ ] **`library/std v1`（17 模块）四批协同建设：人工冻结全英文 `.jni` → `frozen_jni` 仅盲写 `.jn`**（详见[协同实施总计划](./2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) §5 与[接口总清单 `v5`](./2026-12-01_std_modules_and_interfaces_plan.md)）：
-  - [ ] **批次 S0（流程样板间 · 立即可启动）**：人工共创冻结 **`std.mem` + `std.slice/{ops,search,sort,mod}`** 全英文 `.jni` → 跑首张 `frozen_jni` 批次 + **本机 Windows Clang `--c99-bits32 on` 真 32 位验真** + `C5` `max_allocs = 0` → 升格首批 `Production`；
+  - [x] **批次 S0（流程样板间）**：人工共创冻结全英文 **`std.mem` + `std.slice/{ops,search,sort,mod}`** `.jni` → `B-20261211-s0-slice` 4 单全 MERGED & 语料归档（`f2290d27`）+ **Windows 本机 Clang `--c99-bits32 on` 5/5 真 32 位验真** + S0 工具与 Skill 清障（`e8a095ce`，`D459`/`D461`/`D462`/`AF5`）+ 清障包 2 收口（`0422c8b2`）。 ✅ 2026-12-11～12-12 · 样板间闭环完成
   - [ ] **批次 S1（`S3-Spin-3` `const fn` 到位后一步冻结）**：`std.cmp` + 泛型 `std.math/{int,float,mod}` + `std.hash` + `std.rand` + `std.time`（纯值 `Duration` + 编译期 `invariant`）+ `std.codec.{hex,base64,varint}` → 导出首批 `Production` 洁净金集；
   - [ ] **批次 S2（Wave 2B 底座到位后）**：**S2a** `std.collections`（7 容器 + `ArrayVec`/`SmallVec` + 万步差分 Fuzz）、**S2b** `std.fmt`/`std.str`/`std.path`、**S2c** **`std.json`**（极简反射驱动，作为 `P-16 v2` 端到端试金石）；
   - [ ] **批次 S3（`FFI-4` + `BG7` 同步 PAL 到位后）**：拔除 Stage 1 假桩，交付 `std.io`/`fs`/`net`/`env`/`process`/`time`（`Instant`/`SystemTime`）。
@@ -58,20 +62,20 @@
 > 缺陷详情与准确状态一律以 [`docs/ledger/compiler.md`](../ledger/compiler.md) 和 [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 为单一真值源，此处仅按主题归簇排期。
 
 - [ ] **待用户裁定规范缺口与议题**：
-  - 规范缺口台账：[`G-60`](../ledger/spec_gap_ledger.md)（旧）与 **`G-61`**（`R01` 要求裸 `true`/`false` 实参带参数名标签但 `R15` 无码且编译器未查）；
-  - 编译器待裁定议题：`D228`（无 `.jni` 公开签名引用更窄可见性类型/trait）、`D234`（`[][]T`/`Vec<[]T>` 路径中段写入元素口径）、[`D437`](../ledger/compiler.md#d437)（句柄只读接收者弱柄归一化写回槽位口径）、[`D448`](../ledger/compiler.md#d448)（具名错误 `variant_name()` 短名 `"NotFound"` vs 限定名 `"AppError.NotFound"`）。
+  - 规范缺口台账：[`G-60`](../ledger/spec_gap_ledger.md)（旧）、**`G-61`**（`R01` 要求裸 `true`/`false` 实参带参数名标签但 `R15` 无码且编译器未查）、[`G-63`](../ledger/spec_gap_ledger.md#g-63)（泛型可空目标 `impl<T: Tr> Tr for T?`）、[`G-64`](../ledger/spec_gap_ledger.md#g-64)（嵌套可空 `(T?)?`）；
+  - 编译器待裁定议题：`D228`（无 `.jni` 公开签名引用更窄可见性类型/trait）、`D234`（`[][]T`/`Vec<[]T>` 路径中段写入元素口径）、[`D437`](../ledger/compiler.md#d437)（句柄只读接收者弱柄归一化写回槽位口径）、[`D448`](../ledger/compiler.md#d448)（具名错误 `variant_name()` 短名 vs 限定名）、[`D465`](../ledger/compiler.md#d465)（空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径）。
 - [ ] **非阻塞 Minor / 结构债分簇清债池**（攒够同模块 3～5 条时按模块簇开清债单）：
-  - **构造 / 字面量 / 门禁小单**：`D123`、`D129`、`D161` + `D162`、`D166` + `D241`（`@spin` 门禁）；
-  - **推导引擎 / `decl_check` / 解析簇**：`D388`～`D392`、`D435`、`D438`、`D439`、`D444`、`D446`、`D218`、`D223`、`D229`、`D230`、`D237`、`D249`、`D250`、`D284`、`D293`、`D300`、`D313`、`D317`、`D318`、`D365`、`D382`；
+  - **构造 / 字面量 / 语法门禁小单**：`D123`、`D129`、`D161` + `D162`、`D166` + `D241`（已纳入 `B-20261211-s3-spin-1`）、[`D466`](../ledger/compiler.md#d466)（✅ 2026-12-12 已拍板选 A 严格报 `E0105`，待随车道 B 语法切片落地）；
+  - **推导引擎 / `decl_check` / 解析簇**：`D388`～`D392`、`D435`、`D438`、`D439`、`D444`、[`D467`](../ledger/compiler.md#d467)（`decl_check` 裸名把局部闭包 `take`/`swap`/`replace` 误认 `std.mem` 原语）、`D218`、`D223`、`D229`、`D230`、`D237`、`D249`、`D250`、`D284`、`D293`、`D300`、`D313`、`D317`、`D318`、`D365`、`D382`；
   - **所有权 / 效果 / 词法簇**：`D235`、`D259`、`D275`、`D277`、`D344`、`D366`、`D380`、`D383`；
-  - **`jrt` / `gen.ts` / C99 / CLI 工具簇**：`D443`、`D445`、`D447`、`D449`（`run --all` 枚举依赖 `.jni` `jenny_test` 私有函数）、`D251`、`D252`、`D269`、`D292` + `D294`、`D319`、`D350`、`D351`、`D368`、`D146`、`D147`、`D154`、`D325`、`D326`、`D328`、`D334`、`D364`、`D384`；
+  - **`jrt` / `gen.ts` / C99 / CLI 工具簇**：`D445`、`D447`、`D251`、`D252`、`D269`、`D292` + `D294`、`D319`、`D350`、`D368`、`D146`、`D147`、`D154`、`D325`、`D326`、`D328`、`D334`、`D364`、`D384`；工具侧已修待验收线关闭：`D459`/`D461`/`D462`（`e8a095ce`）；
   - **长期结构 / 架构跟踪**：`D130` + `D345`（`.jnsum` 增量摘要差分）、`D190`（用户算符 `implId`）、`D239`、`D240`、`D302`、`D303`、`D46`（基准围栏，暂缓）。
 - [ ] **非台账非阻塞复核备忘（3 条）**：
   1. `S2.3-3` 复核（[报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 复用 `DEFERRED_HOSTS`；E27～E29“拒绝但码不符”纳入退出码；
   2. `S2.6-3` 复核（[报告](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)）：建议 `sigOf` 的 `paramModes` 改为必填，或降级层缺 `Inst.callParamModes` 时失败关闭；
   3. `D133` 复验（[报告](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)）：跨包用户 `@operator` 复合左操作数缺 `inst.opCall.recvTy` 兜底漏报 `E0204`（待领号登记）。
-- [x] **补回归锁：C99 登记无契约 `pub` 蓝图方法（`D418` 残余，`T-20261211-std-bugfix-1-slice-str-contract-cli` 未申报的正向变更）**：`backend/c99/context.ts` 的 `|| m.vis === "pub"` 已由 `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 写入正式双后端回归 [`compiler/tests/c99/std_bugfix_2_tests.ts`](../../compiler/tests/c99/std_bugfix_2_tests.ts)（用例 9，撤回变异击杀；接入 `E49` `c99_abi_lower_tests.ts` T18），并同单根治 [`D453`](../ledger/compiler.md#d453)（自检通过，待独立验收）。 ✅ 2026-12-12 · 已验收（报告 `2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md`）
-- [ ] **`std.slice` 门面验收遗留（`T-20261211-s0-slice-mod`，[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)）**：① [`D458`](../ledger/compiler.md#d458) 修复后，把留出探针 `neg/N11`～`N13` 与 `pkg_e0504_{ops,search,sort}` 转为 `E0504` 反例回归锁（本单实测仍零诊断，`R-Std-5` 封装隔离未验真）；② 新登记 [`D463`](../ledger/compiler.md#d463)（`jrt` 函数值与 `std` 模块树同名函数冲突）、[`D464`](../ledger/compiler.md#d464)（Trait `requires`/`ensures` 不作用于实现方法）待并入 `jrt` / 契约簇清债单。
+- [x] **补回归锁：C99 登记无契约 `pub` 蓝图方法（`D418` 残余，`T-20261211-std-bugfix-1-slice-str-contract-cli` 未申报的正向变更）**：`backend/c99/context.ts` 的 `|| m.vis === "pub"` 已由 `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 写入正式双后端回归 [`compiler/tests/c99/std_bugfix_2_tests.ts`](../../compiler/tests/c99/std_bugfix_2_tests.ts)（用例 9，撤回变异击杀；接入 `E49` `c99_abi_lower_tests.ts` T18），并同单根治 [`D453`](../ledger/compiler.md#d453)。 ✅ 2026-12-12 · 已验收（报告 `2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md`）
+- [x] **`std.slice` 门面验收遗留（`T-20261211-s0-slice-mod`，[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)）**：[`D458`](../ledger/compiler.md#d458)（含 `E0504` 正反例回归锁）、[`D463`](../ledger/compiler.md#d463)、[`D464`](../ledger/compiler.md#d464) 已全部由清障包 2 根治验收关闭。 ✅ 2026-12-12 · 已验收（`af6cad28`）
 - [ ] **远期路线（`v0.4`+）**：已由[`全局计划 v3 §5.2`](./next_full_implementation_plan.md#52-承接原-vnext_domain_maturation_planmd-的剩余远期事项) 统一承接的原 `vNext` 域成熟化剩余 4 项（`C01` 并发候选卷、GC 默认回收策略实测选型、阶段 5 跨卷收口/选域最佳实践指南、结构体存切片与 `E0215` 重审，及 `D76`/`D78`/`D95`/`D126` ②/`D131`/`D132`/`D274`）；元编程三件套 `P-30`/`P-16`/`P-29b` 已前移至 `v0.3`。
 
 ---
