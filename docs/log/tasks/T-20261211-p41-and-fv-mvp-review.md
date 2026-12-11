@@ -38,3 +38,10 @@
 
 - 经用户同意，将“解析器接受同一行两条语句之间不写 `;`”登记为 [`D466`](../../ledger/compiler.md#d466)（🟡 Minor，待裁定）；`ledger_seq.ts alloc D 1` 领号（`D465` 已被其他线领走）。
 - 补充核对：`R14` 附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，问题实为规范正文与 EBNF 自相矛盾，编译器随 EBNF。
+
+## 6. 2026-12-12 第二轮定点复核（`v2` @ `0fafa4492`）
+
+- 附录 A 与 `1be9dfc83` 逐字比对一致。
+- 逐条核对附录 B 对账表，并在仓库里核对 `v2` 新引用的事实：`R14 §1.5` 现为 14 级（`??` 12、`|>` 13、赋值 14）；`rd_parser.ts` 函数头确有契约循环内与“头与块之间”的 `skipSemis`；`R16 §3` 第 6 条；`R05 §1.1` `FV-1`～`FV-12`；`targetPtrBytes` 只在 `tools/std_test/c99_gate.ts`；`regression_catalog.md` 现最大 `E50`；`lower_import_guard.ts` 已有规则 7、8；`library/std/slice/ops.jn` 含 `FVM-3b` 清单全部函数。
+- 新探针：`x18`（同根 `mut` + 只读实参 → `E0106`）、`x19`（`slice(3, 2)` → `INDEX_OUT_OF_BOUNDS`，`slice(5, 0)` → `INDEX_OUT_OF_BOUNDS`，`slice(1, -1)` → `BAD_LENGTH`）。`run_probes.sh` 在 `develop` @ `0422c8b2d` 与 `f1aef1080` 均 24/24 PASS。
+- 结论：Blocker / Major 全闭环；P-41 残留 Minor 5，MVP 残留 Minor 4 + 笔误 1；不影响拍板方向。本机无 z3，求解器判断仍为推导。

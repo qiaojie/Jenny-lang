@@ -37,6 +37,8 @@ expect x14_overlapping_mut_views_as_args.jn check 1 "同一调用中该位置已
 expect x15_default_mode_mut_slice_param_writes.jn run 0 "p_callee_writes_through_default_mode：pass"
 expect x16_pub_field_breaks_invariant.jn run 1 "CONTRACT_VIOLATION: invariant 不成立"
 expect x17_same_line_two_stmts_no_semi.jn check 0 "零诊断通过"
+expect x18_mut_and_readonly_same_root_args.jn check 1 "同一调用中该位置已被 mut / 独占借用，不能再只读借用"
+expect x19_slice_fault_classes.jn run 1 "n_start_plus_len_past_end：fault  INDEX_OUT_OF_BOUNDS: Slice.slice 区间 [3, 5)" "n_start_past_end：fault  INDEX_OUT_OF_BOUNDS" "n_negative_len：fault  BAD_LENGTH"
 if node "$DIR/tdiv_semantics_check.ts" | grep -q '"mismatches":0'; then pass=$((pass+1)); echo "PASS tdiv_semantics_check.ts"; else fail=$((fail+1)); echo "FAIL tdiv_semantics_check.ts"; fi
 echo "合计：PASS $pass / FAIL $fail"
 [ $fail = 0 ]
