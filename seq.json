@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 454,
+    "D": 457,
     "T": 24,
     "G": 62,
     "AF": 4,
@@ -1216,6 +1216,17 @@
       "task": "T-20261211-p06v2-p23b-proposals-review",
       "at": "2026-12-11T04:53:34.765Z",
       "note": "RT-Vol.1 §2.3 StringBuf 冻结释放尺寸缺口"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D455",
+        "D456",
+        "D457"
+      ],
+      "task": "T-20261211-metaprog-proposals-review",
+      "at": "2026-12-11T05:53:12.826Z",
+      "note": "metaprog review: nullable impl E0511 / jrt T?.make / homogeneous variadic dropped"
     }
   ]
 }
