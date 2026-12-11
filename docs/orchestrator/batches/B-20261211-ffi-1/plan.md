@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
+| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -138,6 +138,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261211-ffi-1-raw-phantom-unsafe-api。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m5s
 - **相关产出**：提交 `a1480eed`
+
+#### 步骤 14：验收前合并基准并解冲突（3 个文件）（2026-12-11 13:20:33 +09:00）
+
+- **做了什么**：这一步把最新的 develop 合进了 FFI-1 任务分支，有 3 个文件冲突。两个测试文件冲突的原因是：上次卡住全量回归的那两处测试计数（D451），develop 那边的标准库清障单和本单按你批的 Q2 各自都修了一遍。我保留了 develop 的写法，因为它校验得更严，本单那份改动随之被替换。台账冲突是两边各新增了几条问题记录，我把它们全部保留并按编号排好，又在 D451 上补记了这次合并的经过。合并后相关测试全部跑绿，全量回归由主控接着实测。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m35s · 测试耗时 0s · Token 2.51M（in 20 / out 4.6k / think 683 / cache 2.24M） · $2.60 · 11 轮
+- **相关产出**：提交 `717e6476`
+
+#### 步骤 15：独立返工复核（PASS_WITH_NOTES）（2026-12-11 13:33:23 +09:00）
+
+- **做了什么**：FFI-1 这一单通过验收了。上次退回的两个漏洞（起个类型别名就能绕过不安全接口检查；不可能为空的原生指针拿去和 null 比较不报错）这次都修到了根上，我又换了跨模块多次转名、同名不同来源、null 出现在各种位置等新花样去试，全部正确拦住。全量回归 50 项全绿，原先卡住的两处测试计数问题也一并关掉了。另外顺手发现编译器一个跟本单无关的老问题：通过“指向带具体类型参数的泛型”的别名调用泛型函数，编译器会误报推不出类型，已记入台账 D454 留后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m19s · 测试耗时 8m29s · Token 6.77M（in 46 / out 22.7k / think 3.2k / cache 6.70M） · $2.23 · 25 轮
+- **相关产出**：提交 `7ad7044f` · [docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/R01/Tapestry.toml](../../../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/R01/Tapestry.toml)（共 15 个探针文件） · [docs/tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md](../../../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md) · [docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
+
+#### 步骤 16：合入本地 develop 并关闭（2026-12-11 13:33:25 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（1963549e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `1963549e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -145,11 +163,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h47m（Agent 2h6m + 测试 41m52s）
-- **累计 Token 与费用**：agy 3.22M · claude 20.82M ($9.64)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 3h2m（Agent 2h11m + 测试 50m20s）
+- **累计 Token 与费用**：agy 3.22M · claude 30.10M ($14.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [详细流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 14 项）**：
   - 用户决策 Q1(3) 裁定 E0601 在 R15 标为“已分配”（偏离交接单 §1.1 #2 原要求的“现行”），verify/ffi/ffi_safe.ts 独立检查入口由 tests/ffi/run_tests.ts T4 单测覆盖，泛型 <T: FfiSafe> 约束按现行 E0515 落地。
   - P-02 v3.2 §8.4 表格将无约束泛型别名 CP<str> 笔误写作 E0203，按 P-02 §3.2 #3、R15 E0305 与核对补充 #4 统一实现为 E0305（源码直接 raw str 仍报 E0203），已记入任务日志备查。
   - 连带同源根治了 sema/builtins.ts parseCoreTypeStr 与 decl_check/type_utils.ts coreToTypeExpr 漏解析内建 raw 返回型的问题（消除 E34 唯一 compat/ref 能力跳过并防 as_ptr 错型误放），以及 decl_check/check.ts 泛型空结构体构造 e.ty 缺实参问题（确保 Vec<Phantom<i64>>.push(Phantom {}) 在 C99 零平行表复用空结构体路径）。
@@ -157,6 +175,13 @@
   - develop 这次合入只带进来文档和 library/std（新增 std.slice 四个蓝图，并修改 mem/mod.jni 与 std/mod.jni），没有改编译器；这些蓝图在合并后逐个 check 均零诊断，没有引用已删除的 ptr<T>。
   - 返工轮运行 verify 实测 regress 为 48/50，仅 E20（exec_tests.ts D340 #3）与 E49（p1b_codegen_tests.ts T13）失败，属验收合并基准 develop c3fb906e/f062e498 带入的既有台账 D451（std.mem 测试块计数写死过期）；按铁律 9 本单未跨单改动这两处断言，本单范围内其余 48 项门禁、catalog、preflight、impact_scan（0 预测外变化）、patch_census（全列 +0）与 formal_check（X1-X5）全部通过。
   - 按用户决策 Q2=A 顺带修复台账 D451（提交 89a4f150）：将 exec_tests.ts D340 #3 与 p1b_codegen_tests.ts P2B_E0339-P54 两处写死 std.mem 测试块数的断言改为结构化抗漂移断言，并同步将 docs/ledger/compiler.md 中 D451 更新为“已实施修复，待独立验收”。
+  - D451 的两处测试计数断言已由 develop 的 T-20261211-std-bugfix-1 独立修复，合并取 develop 版本，本单 89a4f150 的同处改动被替换；D451 状态轨迹已追加合并说明，是否回到 50/50 待合并后 regress --full 实测。
+  - 合并后台账同时有 develop 新增的 D450、D453（基线既有、开放）和本单登记的 D451、D452，编号连续无撞号。
+  - 新登记 D454（基线既有，⚪ 能力缺口）：type BI = Bx<i64> 之后写 BI.make() 调用泛型关联函数，误报 E0345“泛型实参推不出”；与 @unsafe_api 无关，merge-base 3059f917 基线上逐字复现。
+  - D451 的最终代码取自 develop：本单按 Q2=A 修的两处断言，在合并基准时与 develop std-bugfix-1 单的同目的修改冲突，取了 develop 更严格的版本，本单 89a4f150 的那两处改动没有进入最终代码；D451 已标已验收。
+  - D452 仍开放（基线既有）：经 handle / raw(mut) 给字段赋值报 E0348，而不是 R08 §2.5 规定的 E0339。
+  - P-02、P-39 只标“本单部分已验收”（本单只落地了 FFI-1 片和 P39-3）；todo.md 里没有本单专属的待办行，Wave 1 总项留给波次出口处理。
+  - 32 位 C99 运行仍未能实测：本机缺 32 位 C 头文件，Phantom<T> 的 32 位只验到 check 零诊断。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的硬红线规则（regress --full 未全绿时严禁 PASS / PASS_WITH_NOTES）没有区分基线既有失败：本轮 E20 / E49 是 develop 带入的、本单返工也修不了（改那两处断言超出本单范围）。本轮因本单自身有漏网照常退回，但只要 D451 没在 develop 修好，复核轮就算本单全部修好也只能给 NEED_HUMAN。处理方式：登记 D451 并写进告知，提请 develop 侧先修。
 <!-- ORCH:END:human_summary -->

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：a1480eed
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h47m（Agent 2h6m + 测试 41m52s）；消耗：agy 3.22M · claude 20.82M ($9.64)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：7ad7044f
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 3h2m（Agent 2h11m + 测试 50m20s）；消耗：agy 3.22M · claude 30.10M ($14.47)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-12-11 13:07:03 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-11 13:14:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f4b979cc |
 | 2026-12-11 13:18:54 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-ffi-1-raw-phantom-unsafe-api |
+| 2026-12-11 13:33:25 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（1963549e，未推送） |
 
 ## 主控实测
 
@@ -33,13 +34,13 @@
 - verify：通过 @89a4f150（第 1 次，251.3s；regress 50/50）
 - 预检分步耗时：preflight 12s · regress 3m53s · regress --catalog 0s；合计 4m5s
 - preflight：退出码 0；regress 50/50；catalog 一致
-- formal：preflight 第 9 项（a1480eed）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
-- 验收事实分步耗时：导出待验树 0s · regress --full --fast 4m22s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 2m6s · fuzz 14s · fuzz --gc-fault 10s · formal_check --mode lean 1m24s；合计 8m18s
-- regress --full --fast：48/50
+- formal：验收导出副本实跑（退出码 0）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
+- 验收事实分步耗时：导出待验树 1s · regress --full --fast 4m31s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 2m7s · fuzz 15s · fuzz --gc-fault 10s · formal_check --mode lean 1m25s；合计 8m29s
 - patch_census：| 合计 | 98 | 41 | 5 | 214 | 161 | 32 | 13 |
-- impact_scan：可比 9028 个，预测外 0 处
-- fuzz：种子 836491001，健全性缺陷 0/0
-- fuzz_gc_fault：种子 836491002，健全性缺陷 0/0
+- impact_scan：可比 9052 个，预测外 0 处
+- fuzz：种子 836491003，健全性缺陷 0/0
+- fuzz_gc_fault：种子 836491004，健全性缺陷 0/0
+- regress --full --fast：50/50
 
 ## 任务告知与需留意事项
 
@@ -50,6 +51,13 @@
 - develop 这次合入只带进来文档和 library/std（新增 std.slice 四个蓝图，并修改 mem/mod.jni 与 std/mod.jni），没有改编译器；这些蓝图在合并后逐个 check 均零诊断，没有引用已删除的 ptr<T>。
 - 返工轮运行 verify 实测 regress 为 48/50，仅 E20（exec_tests.ts D340 #3）与 E49（p1b_codegen_tests.ts T13）失败，属验收合并基准 develop c3fb906e/f062e498 带入的既有台账 D451（std.mem 测试块计数写死过期）；按铁律 9 本单未跨单改动这两处断言，本单范围内其余 48 项门禁、catalog、preflight、impact_scan（0 预测外变化）、patch_census（全列 +0）与 formal_check（X1-X5）全部通过。
 - 按用户决策 Q2=A 顺带修复台账 D451（提交 89a4f150）：将 exec_tests.ts D340 #3 与 p1b_codegen_tests.ts P2B_E0339-P54 两处写死 std.mem 测试块数的断言改为结构化抗漂移断言，并同步将 docs/ledger/compiler.md 中 D451 更新为“已实施修复，待独立验收”。
+- D451 的两处测试计数断言已由 develop 的 T-20261211-std-bugfix-1 独立修复，合并取 develop 版本，本单 89a4f150 的同处改动被替换；D451 状态轨迹已追加合并说明，是否回到 50/50 待合并后 regress --full 实测。
+- 合并后台账同时有 develop 新增的 D450、D453（基线既有、开放）和本单登记的 D451、D452，编号连续无撞号。
+- 新登记 D454（基线既有，⚪ 能力缺口）：type BI = Bx<i64> 之后写 BI.make() 调用泛型关联函数，误报 E0345“泛型实参推不出”；与 @unsafe_api 无关，merge-base 3059f917 基线上逐字复现。
+- D451 的最终代码取自 develop：本单按 Q2=A 修的两处断言，在合并基准时与 develop std-bugfix-1 单的同目的修改冲突，取了 develop 更严格的版本，本单 89a4f150 的那两处改动没有进入最终代码；D451 已标已验收。
+- D452 仍开放（基线既有）：经 handle / raw(mut) 给字段赋值报 E0348，而不是 R08 §2.5 规定的 E0339。
+- P-02、P-39 只标“本单部分已验收”（本单只落地了 FFI-1 片和 P39-3）；todo.md 里没有本单专属的待办行，Wave 1 总项留给波次出口处理。
+- 32 位 C99 运行仍未能实测：本机缺 32 位 C 头文件，Phantom<T> 的 32 位只验到 check 零诊断。
 
 ## 流程摩擦
 
