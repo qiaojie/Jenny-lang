@@ -1,0 +1,2 @@
+fn typeinfo<T>() -> i64 { return 0 }
+fn main() -> i64 { return typeinfo<i64>() }

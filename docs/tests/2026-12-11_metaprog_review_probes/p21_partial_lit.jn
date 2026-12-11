@@ -1,0 +1,8 @@
+struct S { pub a: heap i64, pub b: i64 }
+fn mk(n: i64?) -> i64 {
+    val s: S = S { a: new heap 5, b: n ?? return 7 }
+    return s.b
+}
+fn main() -> i64 {
+    return mk(null)
+}

@@ -16,6 +16,8 @@
 | [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 待裁定 | 留 `v0.3` 提案评估（先观察 `Wave 1A` 真实需求频率；关联 [`D421`](./compiler.md#d421)） |
 | [**G-61**](#g-61) | `R01` 要求裸布尔字面量实参（`true` / `false`）必须写形参名标签，但没有登记对应诊断码，编译器对用户函数、方法与内建方法（如 `u8 { 1 }.carrying_add(u8 { 2 }, true)`）一律零诊断放行 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H02_negative/n5_carry_unlabeled.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线相同 | 规范-编译器口径差 | R01 §1（第 32 行）、R15 | 待裁定 | 定口径：补登记诊断码并实现检查，或把规范措辞降为风格建议 |
 | [**G-62**](#g-62) | `RT-Vol.1 §2.3` 规定 `StringBuf.into_string` 在 `len > 0` 时原地冻结、不看 `cap`；而 `§2.2` 的 `__jn_str_release` 按 `8 + byte_len` 释放。`cap > len` 时分配与释放尺寸不一致，`--rt-audit=alloc` 下会 `abort` | `T-20261211-p06v2-p23b-proposals-review` 对 `P-06 v2` 的独立红队评审 B-2（`ledger_seq.ts alloc G 1` 领号） | 跨卷冲突（运行期专卷内部） | RT-Vol.1 §2.2–§2.3 | 已拍板 | 按 `P06-Q11 = A` 修订：`cap > len` 时强制收缩到 `8 + byte_len`；随 `P06-2` 同批改 `RT-Vol.1 §2.3` 并实现 |
+| [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 待裁定 | 推荐 A（开放，限内层为单个形参），前置 `G-64` 裁定与 `D455`、`D456` 修复；时机在 `std.json`（S2c）之前 |
+| [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 待裁定 | 裁定“静态禁止 `(T?)?`（含泛型代入后出现）”或“定义不合并语义”；`P-16 v2.2` 已绕开，不阻塞 |
 
 ## 条目详情
 
@@ -70,6 +72,46 @@
 - **落地**：随 `P06-2` 切片同批修订 `RT-Vol.1 §2.3` 第 2 条并实现 `StringBuf`。验收须在 `--rt-audit=alloc` 下覆盖 `cap > len` 冻结用例。
 - **状态轨迹**：
   - **已拍板**（2026-12-11 `claude-acceptance` 登记；用户同日拍板 `P06-Q11 = A`；待 `P06-2` 落地）
+
+### G-63
+
+> **泛型可空目标 `impl<T: Tr> Tr for T?` 是否开放：规范未表态，编译器按裸形参拒绝**
+
+- **来源**：2026-12-11 `claude-acceptance` 在 `T-20261211-metaprog-proposals-review` 对 `P-16 v2.1` 定点复核时实测（[附录 C.5](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#c5-复核中观察到的现行缺口不属本提案缺陷供登记参考)，探针 [`q04_blanket_nullable_impl.jn`](../tests/2026-12-11_metaprog_rereview_probes/q04_blanket_nullable_impl.jn)）；经 `node tools/ledger_seq.ts alloc G 2 --task T-20261211-metaprog-proposals-review` 领号；用户同日确认按“规范缺口、待裁定 A/B”登记。
+- **类别**：规范-编译器口径差；表达力缺口。
+- **触及卷**：[`R03`](../design/specs/reference/03_traits_and_generics.md) §1.5 `IT-1`（第 219–230 行）、`IT-2`、`IT-4`；[`R15`](../design/specs/reference/15_diagnostics_registry.md) `E0516` 文案。
+- **缺口**：
+  1. `IT-1(d)` 只写“目标不得是裸 `impl` 形参（`impl<T> Tr for T`）”，未提 `T?`；
+  2. 编译器 `compiler/src/verify/decl_check/decl_rules.ts` 第 651–655 行 `illegalTarget` 显式把 `p.k === "nul" && p.inner.k === "p"` 判为非法（可空接收者按内层分桶，`T?` 落入通配桶），`impl<T: FromJ> FromJ for T?` 报 `E0516`；
+  3. `E0516` 自带修复建议写“须是名义头/元组/切片/数组/闭包/可空等完整类型”，与 2 不一致；
+  4. 语言已为内建协议提供同类提升（`R03` 第 86–89、107 行：`T: Eq` ⇒ `T?: Eq`，`Hash` 同理，`T?` 的 `Default` 取 `null`），用户 trait 没有对等能力。
+- **需求面**：`P-16 v2.2` 字段级可空已用 `$f.is_nullable` + `$f.type.inner` 绕开，不依赖本条；`std.json` 的容器元素级可空（`Vec<i64?>`、`Vec<Address?>`）在没有本写法时需逐个具体类型手写 `impl FromJson for X?`。
+- **待裁定**：
+  - **A（推荐）**：开放 `impl<T: Tr> Tr for T?`（仅限内层为单个 `impl` 形参的可空目标）。重叠沿用 `IT-4(b)`（与 `impl Tr for i64?` 可合一即 `E0317`）；内建 trait 对 `T?` 仍按 `E0513` 孤儿规则禁止。编译器须改方法查找分桶（只在接收者为可空类型时匹配）；前置 `G-64` 裁定，并先修 [`D455`](./compiler.md#d455)、[`D456`](./compiler.md#d456)；
+  - **B**：把编译器现状写进规范——`IT-1(d)` 补“含内层为裸形参的 `T?`”，改正 `E0516` 修复建议措辞；`std.json` 对可空元素改为逐个具体类型实现或 `@spin` 模板处理。
+- **落地**：裁定后按 `spec_change_sop.md` 同批改 `R03`、`R15` 与编译器；时机建议在标准库批次 S2c `std.json` 之前。
+- **状态轨迹**：
+  - **待裁定**（2026-12-11 `claude-acceptance` 登记；评审线推荐 A）
+
+### G-64
+
+> **嵌套可空 `(T?)?` 语义未定义：检查器接受，`jrt` 合并层，C99 编译失败**
+
+- **来源**：2026-12-11 `claude-acceptance` 在 `T-20261211-metaprog-proposals-review` 对 `P-16 v2` 独立评审时实测（[附录 A](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) B2 第 2 条，`P16-Q9`；探针 [`p01`](../tests/2026-12-11_metaprog_review_probes/p01_nested_nullable_run.jn)、[`p01b`](../tests/2026-12-11_metaprog_review_probes/p01b.jn)、[`p02`](../tests/2026-12-11_metaprog_review_probes/p02_take_nested.jn)、[`p02b`](../tests/2026-12-11_metaprog_review_probes/p02b.jn)）；经 `node tools/ledger_seq.ts alloc G 2 --task T-20261211-metaprog-proposals-review` 领号；用户同日确认登记。
+- **类别**：规范缺口（类型系统）；双后端不一致。
+- **触及卷**：[`R02`](../design/specs/reference/02_type_system.md) §6（可空类型）、[`R14`](../design/specs/reference/14_grammar_reference.md)（可空后缀与分组类型）、[`R15`](../design/specs/reference/15_diagnostics_registry.md)。
+- **缺口**：
+  1. `R02 §6` 未定义 `(T?)?`（外层 `some(null)` 与 `null` 是否区分）；
+  2. 检查器接受 `var x: (i64?)? = null` 及赋值、`mem.take`（`p01`、`p02` 零诊断）；
+  3. `jrt` 合并层：把内层 `null` 赋给 `x` 后 `x == null` 为真（`p01b` 期望 `r = 101`，实得 `11`）；`mem.take` 外层 `some(null)` 的槽位，返回值 `== null`（`p02b` 期望 `11`，实得 `10`）；
+  4. C99 `C_COMPILE_FAILED`：`assigning to 'jn_opt_8_opt_opt_i64_…' from incompatible type 'jn_opt_8_opt_i64_…'`（`p01`、`p02`）；
+  5. 泛型代入也会产生 `(T?)?`（如 `fn f<T>(x: T?)` 以 `T = i64?` 实例化），并影响 `G-63` 的 `T?` 目标匹配。
+- **待裁定**：
+  - **A**：静态禁止——源码写出 `(T?)?`（含分组、别名展开）报错，泛型代入后出现另报实例化期错误（仿 `R02 §6` 第 6 条 `E0304` / `E0305` 的双码结构），新码合入时由 `R15` 分配；
+  - **B**：定义不合并语义（外层 `some(null)` ≠ `null`），同批修 `jrt` 与 C99 的表示与比较。
+- **落地**：裁定后同批改 `R02 §6`、`R15` 与编译器双后端；`P-16 v2.2` 已用双槽位绕开（`P16-Q9`），不阻塞元编程三件套。
+- **状态轨迹**：
+  - **待裁定**（2026-12-11 `claude-acceptance` 登记）
 
 ## 不入台账的已裁定项
 

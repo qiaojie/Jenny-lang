@@ -1,0 +1,2 @@
+fn c(own x: i64) -> i64 { return x }
+fn f(own p0: i64) -> i64 { return c(own p0) }

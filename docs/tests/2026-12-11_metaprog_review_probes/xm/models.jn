@@ -1,0 +1,10 @@
+module models
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    secret: String = "",
+}
+pub struct Acct {
+    pub id: i64,
+    secret: String,
+}

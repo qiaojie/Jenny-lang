@@ -1,0 +1,2 @@
+pub trait FromJ { fn make() -> Self }
+impl FromJ for heap i64 { pub fn make() -> heap i64 { return new heap i64 { 1 } } }

@@ -1,0 +1,2 @@
+trait W { fn w(mut self, s: str) -> i64 }
+fn f(out: mut dyn W) -> i64 { return 0 }

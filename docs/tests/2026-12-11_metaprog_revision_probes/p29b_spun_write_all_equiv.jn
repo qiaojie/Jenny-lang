@@ -1,0 +1,86 @@
+pub error FmtError {
+    SinkFailed = "sink failed",
+}
+
+pub trait FmtWrite {
+    fn write_str(mut self, s: str) -> void ! FmtError
+}
+
+pub struct StrAcc {
+    pub text: String = "",
+}
+
+impl FmtWrite for StrAcc {
+    pub fn write_str(mut self, s: str) -> void ! FmtError
+        ensures self.text.len() >= old(self.text.len())
+    {
+        self.text = self.text + String.from_str(s)
+    }
+}
+
+pub trait Display {
+    fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError
+}
+
+// Note: P-06 has not landed builtin Display for primitives yet; use distinct
+// heterogeneous nominal types to verify 0-arg and 4-arg .spun expansion on both jrt & C99.
+pub struct LitPart { pub s: literal }
+pub struct IntPart { pub n: i64 }
+pub struct BoolPart { pub b: bool }
+
+impl Display for LitPart {
+    pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+        out.write_str(self.s)?
+    }
+}
+
+impl Display for IntPart {
+    pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+        if self.n == 42 {
+            out.write_str("42")?
+        }
+    }
+}
+
+impl Display for BoolPart {
+    pub fn fmt_display(self, out: mut dyn FmtWrite) -> void ! FmtError {
+        if self.b {
+            out.write_str("true")?
+        } else {
+            out.write_str("false")?
+        }
+    }
+}
+
+// Hand-written equivalent of P-29b v1.1 §4.1 0-arg empty pack .spun expansion
+fn write_all_0(out: mut dyn FmtWrite) -> void ! FmtError {
+}
+
+// Hand-written equivalent of P-29b v1.1 §4.1 4-arg heterogeneous pack .spun expansion
+fn write_all_4(
+    out: mut dyn FmtWrite,
+    p0: LitPart,
+    p1: IntPart,
+    p2: LitPart,
+    p3: BoolPart
+) -> void ! FmtError {
+    if true { p0.fmt_display(out)? }
+    if true { p1.fmt_display(out)? }
+    if true { p2.fmt_display(out)? }
+    if true { p3.fmt_display(out)? }
+}
+
+pub fn main() -> i64 {
+    var acc = StrAcc {}
+    write_all_0(mut acc) catch { return 10 }
+    if acc.text != "" { return 11 }
+    write_all_4(
+        mut acc,
+        LitPart { s: "count=" },
+        IntPart { n: 42 },
+        LitPart { s: ", ok=" },
+        BoolPart { b: true }
+    ) catch { return 20 }
+    if acc.text != "count=42, ok=true" { return 21 }
+    return 0
+}

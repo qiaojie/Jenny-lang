@@ -1,0 +1,4 @@
+struct Meta { pub key: literal, pub value: literal }
+struct FI { pub name: literal, pub metas: []Meta }
+const M: FI = FI { name: "a", metas: [] }
+fn main() -> i64 { return 0 }
