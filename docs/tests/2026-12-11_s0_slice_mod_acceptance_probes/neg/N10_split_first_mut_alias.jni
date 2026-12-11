@@ -1,0 +1,21 @@
+# negative probe N10_split_first_mut_alias (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N10_split_first_mut_alias" {
+  var a: [3]i64 = [3]i64 { 3, 1, 2 }
+  val m: mut []i64 = a.as_mut_slice()
+  if m.split_first_mut() is some((h, t)) {
+    m.reverse()
+    h[0] = 9
+  }
+}
+```

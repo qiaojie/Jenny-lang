@@ -71,6 +71,7 @@
   2. `S2.6-3` 复核（[报告](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)）：建议 `sigOf` 的 `paramModes` 改为必填，或降级层缺 `Inst.callParamModes` 时失败关闭；
   3. `D133` 复验（[报告](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)）：跨包用户 `@operator` 复合左操作数缺 `inst.opCall.recvTy` 兜底漏报 `E0204`（待领号登记）。
 - [ ] **补回归锁：C99 登记无契约 `pub` 蓝图方法（`D418` 残余，`T-20261211-std-bugfix-1-slice-str-contract-cli` 未申报的正向变更）**：`backend/c99/context.ts` 的 `|| m.vis === "pub"` 撤回后回归全绿，仅由留出探针 [`h05_inv_pub`](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h05_inv_pub/) 锁住；随下一张 C99 / 契约相关单把该探针改写进 `compiler/tests/`（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) 需留意事项第 1 条）；同报告新登记 [`D453`](../ledger/compiler.md#d453)（所有权检查器裸名取签名误报 `E0106`）待并入所有权簇清债单。
+- [ ] **`std.slice` 门面验收遗留（`T-20261211-s0-slice-mod`，[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)）**：① [`D458`](../ledger/compiler.md#d458) 修复后，把留出探针 `neg/N11`～`N13` 与 `pkg_e0504_{ops,search,sort}` 转为 `E0504` 反例回归锁（本单实测仍零诊断，`R-Std-5` 封装隔离未验真）；② 新登记 [`D463`](../ledger/compiler.md#d463)（`jrt` 函数值与 `std` 模块树同名函数冲突）、[`D464`](../ledger/compiler.md#d464)（Trait `requires`/`ensures` 不作用于实现方法）待并入 `jrt` / 契约簇清债单。
 - [ ] **远期路线（`v0.4`+）**：已由[`全局计划 v3 §5.2`](./next_full_implementation_plan.md#52-承接原-vnext_domain_maturation_planmd-的剩余远期事项) 统一承接的原 `vNext` 域成熟化剩余 4 项（`C01` 并发候选卷、GC 默认回收策略实测选型、阶段 5 跨卷收口/选域最佳实践指南、结构体存切片与 `E0215` 重审，及 `D76`/`D78`/`D95`/`D126` ②/`D131`/`D132`/`D274`）；元编程三件套 `P-30`/`P-16`/`P-29b` 已前移至 `v0.3`。
 
 ---

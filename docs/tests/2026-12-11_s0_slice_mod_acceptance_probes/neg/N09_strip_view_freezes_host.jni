@@ -1,0 +1,22 @@
+# negative probe N09_strip_view_freezes_host (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N09_strip_view_freezes_host" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val pre: [1]i64 = [1]i64 { 1 }
+  val rest: []? i64 = v.as_slice().strip_prefix(pre.as_slice())
+  v.push(3)
+  assert(rest != null)
+}
+```

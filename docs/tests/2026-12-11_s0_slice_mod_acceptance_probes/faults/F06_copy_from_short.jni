@@ -1,0 +1,17 @@
+# contract fault probe F06_copy_from_short (dot call through the facade trait)
+
+Expected: the single test faults (`CONTRACT_VIOLATION` from the trait / free-function `requires`, or a built-in
+bounds fault); it must never pass. No `assert` is used, so a C99 `CONTRACT_VIOLATION` cannot come from the test itself.
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+test "F06_copy_from_short" {
+  var buf: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  var bad: isize = 4
+  val src: [4]i64 = [4]i64 { 9, 9, 9, 9 }
+  buf.as_mut_slice().copy_from_slice(src.as_slice().slice(0, bad))
+}
+```

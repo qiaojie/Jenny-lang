@@ -1,0 +1,18 @@
+# negative probe N05_unique_first_needs_clone (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N05_unique_first_needs_clone" {
+  var v: Vec<PBox> = Vec.new()
+  v.push(PBox { key: 1, payload: new heap i64 { 1 } })
+  val f: PBox? = v.as_slice().first()
+}
+```

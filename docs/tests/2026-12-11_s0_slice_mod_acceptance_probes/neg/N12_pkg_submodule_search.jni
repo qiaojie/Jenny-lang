@@ -1,0 +1,17 @@
+# negative probe N12_pkg_submodule_search (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice.search.{position}
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N12_pkg_submodule_search" {
+  val a: [1]i64 = [1]i64 { 1 }
+  val p: isize? = position(a.as_slice(), 1)
+}
+```

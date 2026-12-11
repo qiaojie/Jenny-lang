@@ -1,0 +1,29 @@
+# `std.slice` facade holdout probes, part d (H11) (acceptance line, T-20261211-s0-slice-mod)
+
+Brace import form: all 38 re-exported free functions plus `SearchResult` imported by name from the facade,
+and the extension-trait dot calls stay visible (the facade module is still the directly imported module).
+
+```jenny_decl
+import std.slice.{ first, last, contains, starts_with, ends_with, mismatch, strip_prefix, strip_suffix, split_at, split_first_mut, chunks_mut, reverse, rotate_left, rotate_right, fill, copy_from_slice, dedup_in_place, dedup_by_in_place, SearchResult, position, rposition, position_by, rposition_by, count_eq, binary_search, binary_search_by, binary_search_by_key, partition_point, lower_bound, upper_bound, is_sorted, is_sorted_by, is_sorted_by_key, sort_unstable, sort_unstable_by, sort_unstable_by_key, sort, sort_by, sort_by_key }
+```
+
+```jenny_test
+fn p_lt(a: i64, b: i64) -> Ordering {
+  return a.cmp(b)
+}
+
+test "H11 brace import of the facade keeps free functions and dot calls" {
+  var v: Vec<i64> = Vec.new()
+  v.push(30)
+  v.push(10)
+  v.push(20)
+  sort(v.as_mut_slice())
+  assert(is_sorted(v.as_slice()) && binary_search(v.as_slice(), 20) == SearchResult.Found(1))
+  assert(first(v.as_slice()) == 10 && lower_bound(v.as_slice(), 25) == 2)
+  v.as_mut_slice().rotate_right(1)
+  assert(v[0] == 30 && v[1] == 10)
+  v.as_mut_slice().sort_by(p_lt)
+  assert(v.as_slice().is_sorted_by(p_lt) && v.as_slice().upper_bound(10) == 1)
+  assert(v.as_slice().binary_search(30) == SearchResult.Found(2))
+}
+```

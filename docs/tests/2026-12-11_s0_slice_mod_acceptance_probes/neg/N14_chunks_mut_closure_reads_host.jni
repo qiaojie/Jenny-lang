@@ -1,0 +1,19 @@
+# negative probe N14_chunks_mut_closure_reads_host (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N14_chunks_mut_closure_reads_host" {
+  var a: [4]i64 = [4]i64 { 1, 2, 3, 4 }
+  a.as_mut_slice().chunks_mut(2, fn[a](c: mut []i64) -> void {
+    c[0] = a[1]
+  })
+}
+```

@@ -1,0 +1,17 @@
+# negative probe N07_no_import_no_dot_call (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.mem
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N07_no_import_no_dot_call" {
+  val a: [3]i64 = [3]i64 { 3, 1, 2 }
+  val hit: bool = a.as_slice().contains(1)
+}
+```

@@ -1,0 +1,41 @@
+// D464 repro: trait-method `requires` / `ensures` are not applied to the impl method (R03 §1.4: the impl
+// inherits the trait `requires` by default and the trait `ensures` is woven into the impl return paths).
+// Expected: req_case and gen_req_case fault with CONTRACT_VIOLATION (requires i >= 0), ens_case faults
+// with CONTRACT_VIOLATION (ensures result >= 0). Actual on jrt and C99: all three pass (2, -9, 2).
+
+pub trait Pick {
+  fn pick(self, i: isize) -> isize
+    requires i >= 0
+    ensures result >= 0
+}
+
+pub struct Holder {
+  pub n: isize,
+}
+
+impl Pick for Holder {
+  pub fn pick(self, i: isize) -> isize {
+    return self.n + i
+  }
+}
+
+pub fn req_case() -> isize {
+  val h: Holder = Holder { n: 3 }
+  var bad: isize = -1
+  return h.pick(bad)
+}
+
+pub fn ens_case() -> isize {
+  val h: Holder = Holder { n: -10 }
+  var ok: isize = 1
+  return h.pick(ok)
+}
+
+pub fn generic_case<T: Pick>(x: T) -> isize {
+  var bad: isize = -1
+  return x.pick(bad)
+}
+
+pub fn gen_req_case() -> isize {
+  return generic_case(Holder { n: 3 })
+}
