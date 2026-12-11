@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
-| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
+| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
@@ -142,6 +142,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f101560c，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `f101560c`
+
+#### 任务 T-20261211-s0-slice-search · 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0）
+
+#### 步骤 1：打包编码完成（primary-claude-sonnet-high）（2026-12-11 16:44:39 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 33s · 测试耗时 0s · Token 46.7k（in 2 / out 4.6k / think 2.7k / cache 6.2k） · $0.19 · 1 轮
+- **相关产出**：提交 `7f0b0abb` · [library/std/slice/search.jn](../../../../library/std/slice/search.jn) · [docs/log/tasks/T-20261211-s0-slice-search.md](../../../log/tasks/T-20261211-s0-slice-search.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -164,9 +172,10 @@
 
 #### T-20261211-s0-slice-search · 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 33s（Agent 33s + 测试 0s）
+- **累计 Token 与费用**：claude 46.7k ($0.19)
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-search.md) · [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [详细流水](runs/T-20261211-s0-slice-search.md)
 - **需你留意的任务事项**：无。
 
