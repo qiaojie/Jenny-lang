@@ -1,0 +1,165 @@
+module std.slice.ops
+
+pub fn first<T: Clone>(s: []T) -> T? {
+  if s.is_empty() {
+    return null
+  }
+  return s[0].clone()
+}
+
+pub fn last<T: Clone>(s: []T) -> T? {
+  if s.is_empty() {
+    return null
+  }
+  return s[s.len() - 1].clone()
+}
+
+pub fn contains<T: Eq>(s: []T, target: T) -> bool {
+  for x in s {
+    if x == target {
+      return true
+    }
+  }
+  return false
+}
+
+pub fn starts_with<T: Eq>(s: []T, prefix: []T) -> bool {
+  return mismatch(s, prefix) == prefix.len()
+}
+
+pub fn ends_with<T: Eq>(s: []T, suffix: []T) -> bool {
+  if suffix.len() > s.len() {
+    return false
+  }
+  return s.slice(s.len() - suffix.len(), suffix.len()) == suffix
+}
+
+pub fn mismatch<T: Eq>(a: []T, b: []T) -> isize {
+  var n: isize = a.len()
+  if b.len() < n {
+    n = b.len()
+  }
+  for i in 0..n {
+    if a[i] != b[i] {
+      return i
+    }
+  }
+  return n
+}
+
+pub fn strip_prefix<T: Eq>(s: []T, prefix: []T) -> []? T {
+  if starts_with(s, prefix) {
+    return s.slice(prefix.len(), s.len() - prefix.len())
+  }
+  return null
+}
+
+pub fn strip_suffix<T: Eq>(s: []T, suffix: []T) -> []? T {
+  if ends_with(s, suffix) {
+    return s.slice(0, s.len() - suffix.len())
+  }
+  return null
+}
+
+pub fn split_at<T>(s: []T, mid: isize) -> ([]T, []T) {
+  // The first slice faults on an invalid `mid`, even under --unchecked.
+  val head: []T = s.slice(0, mid)
+  val tail: []T = s.slice(mid, s.len() - mid)
+  return (head, tail)
+}
+
+pub fn split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)? {
+  if s.is_empty() {
+    return null
+  }
+  return s.split_at_mut(1)
+}
+
+pub fn chunks_mut<T>(s: mut []T, chunk_size: isize, f: fn(mut []T) -> void) {
+  // A non-positive size takes the out-of-bounds slice, which always faults.
+  // This prevents a non-terminating loop under --unchecked.
+  val step: isize = if chunk_size > 0 { chunk_size } else { s.slice(-1, 0).len() }
+  var rest: mut []T = s
+  while rest.len() > step {
+    val (head, tail) = rest.split_at_mut(step)
+    f(head)
+    rest = tail
+  }
+  if rest.len() > 0 {
+    f(rest)
+  }
+}
+
+pub fn reverse<T>(s: mut []T) {
+  var i: isize = 0
+  var j: isize = s.len() - 1
+  while i < j {
+    s.swap(i, j)
+    i += 1
+    j -= 1
+  }
+}
+
+// Reverses both sides of `mid` independently. Kept as a helper so that the
+// exclusive sub-views are released before the caller touches `s` again.
+// `split_at_mut` faults on an invalid `mid`.
+fn reverse_halves<T>(s: mut []T, mid: isize) {
+  val (head, tail) = s.split_at_mut(mid)
+  reverse(head)
+  reverse(tail)
+}
+
+pub fn rotate_left<T>(s: mut []T, mid: isize) {
+  reverse_halves(s, mid)
+  reverse(s)
+}
+
+pub fn rotate_right<T>(s: mut []T, k: isize) {
+  // Slicing faults unless 0 <= k <= s.len(), before any subtraction happens.
+  val count: isize = s.slice(0, k).len()
+  rotate_left(s, s.len() - count)
+}
+
+pub fn fill<T: Clone>(s: mut []T, value: T) {
+  for i in 0..s.len() {
+    s[i] = value.clone()
+  }
+}
+
+pub fn copy_from_slice<T: Clone>(dst: mut []T, src: []T) {
+  // The two slices together fault on any length mismatch before any write:
+  // the first if `src` is longer, the second if `src` is shorter.
+  val count: isize = dst.slice(0, src.len()).len()
+  val from: []T = src.slice(0, dst.len())
+  for i in 0..count {
+    dst[i] = from[i].clone()
+  }
+}
+
+pub fn dedup_in_place<T: Eq>(s: mut []T) -> isize {
+  if s.is_empty() {
+    return 0
+  }
+  var kept: isize = 1
+  for i in 1..s.len() {
+    if s[kept - 1] != s[i] {
+      s.swap(kept, i)
+      kept += 1
+    }
+  }
+  return kept
+}
+
+pub fn dedup_by_in_place<T>(s: mut []T, same: fn(T, T) -> bool) -> isize {
+  if s.is_empty() {
+    return 0
+  }
+  var kept: isize = 1
+  for i in 1..s.len() {
+    if !same(s[kept - 1], s[i]) {
+      s.swap(kept, i)
+      kept += 1
+    }
+  }
+  return kept
+}
