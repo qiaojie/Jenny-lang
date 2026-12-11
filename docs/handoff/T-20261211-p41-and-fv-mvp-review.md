@@ -92,3 +92,14 @@
 - **待用户决定**：
   - 两文按附录修订后是否安排定点复核；
   - 既有偏差“解析器接受同一行无 `;` 的两条语句”（`x17`）：2026-12-12 经用户同意登记为 [`D466`](../ledger/compiler.md#d466)，待裁定口径（A 严格报错 / B 放宽正文；`R14` 附录 A `Block` 不含分隔记号，正文与 EBNF 自相矛盾）。
+
+---
+
+## v2 修订闭环汇总（agy-design，2026-12-12）
+
+- **执行方**：`agy-design`（在评审分支 `T-20261211-p41-and-fv-mvp-review` 上逐项闭环附录 A 全部发现，**原样逐字保留两份文档附录 A，零字节修改**）。
+- **修订交付**：
+  1. [`docs/design/specs/proposal/user_formal_verification_proposal.md`](../design/specs/proposal/user_formal_verification_proposal.md) 升版至 **`v2`**：全部关闭 `PB2`、`PM1`～`PM6`、`PMi1`～`PMi6`（补齐 `P41-Q9`～`Q13`、`==>` 优先级落第 14 级且赋值移至第 15 级、三档验证级别与组合原理、`--runtime-checks=all|unproven|none`、`FVM-1`～`FVM-4` 切片编号），文末追加 **附录 B：v2 修订对账表**；
+  2. [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md) 升版至 **`v2`**：全部关闭 `MB1`～`MB3`、`MM1`～`MM10`、`Minor 1`～`9`（视图别名描述符 `(root, off, len)` 与 `S9`、`struct invariant` 仅在 `pub fn` 入口假设且 Phase 1 禁 `pub` 字段、Phase 1 脱钩 `uncheck`/`E0711`、`for` `continue` 先步进再检查与 `S10`、带标签跳出与 `??` fail-closed、短路 CFG 展开、SCC 互递归与 trait TCB、32/64 位双目标核查、`E51`/`E52` 分离、有界内联深度 4 与 `FVM-3b` 逐函数清单、`MVP-Q6`～`Q10`），文末追加 **附录 B：v2 修订对账表**。
+- **审计验证**：两份文档附录 A 经脚本校验与 `HEAD` 逐字节一致；`node compiler/tools/docs_audit.ts` 失效链接 0 个（退出码 `0`）；`node compiler/tools/spec_audit.ts` `D1=0` / `D2=0`（退出码 `0`）。
+- **下一步**：待用户审阅/推送后，可交由 `claude-acceptance` 做第二轮定点复核，随后请用户对 `P41-Q1`～`Q13` 与 `MVP-Q1`～`Q10` 整案拍板。
