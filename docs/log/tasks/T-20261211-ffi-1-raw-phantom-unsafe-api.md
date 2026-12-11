@@ -304,7 +304,7 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
    - `decl_check/check.ts:1946` 泛型空结构体构造在 `leafCompat` 先写入裸 `TypeName`（如 `Phantom`）后允许 `commitTy` 升级为完整实参类型 `Phantom<i64>`，解决 `Vec<Phantom<i64>>.push(Phantom {})` 在 C99 后端的 `e.ty` 缺实参问题；
    - `sema/predicates.ts` 与 `formal/JennyCore/Predicates.lean` 修正 `treeOnly(raw t) = NO`；`decl_check/context.ts` `tyNoteKey` 与 `impl_pat.ts` 补齐 `TypeRef.params` 区分 `raw` 与 `raw(mut)`。
 7. **只读历史探针豁免与归档核查**：`compiler/tools/probe_conform_lib.ts` 为只读历史 `.cases` 中的 `X0`（`2026-11-08_r15_s5a_holdout.cases`）与 `Q20`（`2026-11-09_r15_s5b_impl_probes.cases`）登记 `E0611` 豁免（裸调 `import c` 未包 `mask [Unsafe]`）；核对补充 #9 复核 `library/archive/v2.0_std/` 16 份命中文件经 `impact_scan` 实测 0 诊断变化。
-8. **返工轮 `regress` 48 / 50 的 2 项失败属基准 `develop` 既有 `D451`（非本单范围）**：验收轮合并基准 `develop` `c3fb906e`（含 `f062e498` 为 `library/std/mem/mod.jni` 新增测试块）入任务分支（`7c138054`）后，`E20`（`exec_tests.ts` D340 #3）与 `E49`（`p1b_codegen_tests.ts` T13）因写死旧测试块计数在 `develop` 基线 1:1 复现失败（验收线已登记 `D451`）；本单按铁律 9 不跨单修改这两处基线断言，本单范围内全部 48 项回归门禁、`--catalog`、`preflight`、`impact_scan`、`formal_check` 与 25 组留出探针均全绿。
+8. **按用户决策 `Q2 = A` 授权顺带修复基准既有 `D451`（提交 `89a4f150`）**：验收合并基准 `develop` `c3fb906e`/`f062e498` 带入的 `E20`（`exec_tests.ts` D340 #3）与 `E49`（`p1b_codegen_tests.ts` T13）两处写死 `std.mem` 测试块计数断言已按 `Q2 = A` 改为不依赖写死块数的结构断言（`通过 N，未通过 0 且 N >= 1`、`suiteAll.total > suiteDefault.total` 且包含入口测试且 0 失败），台账 `D451` 已同步更新为“已实施修复，待独立验收”；提交 `89a4f150` 经 `node tools/orchestrator.ts verify` 全量 **`50 / 50`** 通过入账。
 
 ---
 
@@ -396,16 +396,18 @@ rg -l --glob "*.jn" --glob "*.jni" --glob "!docs/design/archive/**" --glob "!per
 ### 8.2 返工提交
 
 - `fcd594f6`：`[agy-code] fix(ffi): 返工修复别名绕过 @unsafe_api（F1）、非可空 raw 判空（F2）并补齐 E0345 语料（G1）`
-- 返工收口文档提交（仅更新任务日志与交接单返工汇总）
+- `c1f64499`：`[agy-code] docs(tasks): 收口 FFI-1 返工轮任务日志、Q1 取代注记与交接返工汇总`
+- `89a4f150`：`[agy-code] test(std): 按用户决策 Q2=A 修复 D451 两处 std.mem 测试块写死计数断言`
+- 本轮收口文档提交（仅更新台账 `D451`、任务日志与交接单返工汇总）
 
-### 8.3 返工提交态实测验证（基准 `fcd594f6`）
+### 8.3 返工提交态实测验证（最新代码基准 `89a4f150`，`fcd594f6` 之上仅改 D451 两处测试断言）
 
 | 验证项 | 命令 | 实测结果 |
 | :--- | :--- | :--- |
-| 主控自检 | `node tools/orchestrator.ts verify` | `preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `98/41/5/214/161/32/13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）；`regress` **48 / 50**（仅 `E20` / `E49` 失败，经核对为验收合入基准 `develop` `c3fb906e`/`f062e498` 带入的既有 `D451`，本单范围内 48/48 全绿） |
+| 主控自检全量门禁 | `node tools/orchestrator.ts verify` | **✅ 通过**（提交 `89a4f150`，耗时 251.3s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致** |
+| D451 专项复验 | `cd compiler && npm run typecheck && node tests/runtime/exec_tests.ts && node tests/c99/p1b_codegen_tests.ts` | `tsc` 0 错；`exec_tests.ts` **`201 passed`**；`p1b_codegen_tests.ts` **`47 / 47`**（`sanitize=true`） |
 | E16 规范语料 | `cd compiler && node tools/spec_corpus.ts --strict` | 共 `3289` 条（+11）：`run 3267/3267`、`gap 18/18`、`known 4/4`、`131/131` 码全覆盖 |
 | 覆盖校验 | `cd compiler && node tools/regress.ts --catalog` | 出处 `314` 个 ID，清单 `314` 个 ID，一致 |
-| 关键子项（`verify` 内实测） | `E19`/`E23`/`E24`/`E27`/`E28`/`E29`/`E32`/`E33`/`E34`/`E36`/`E42`/`E48`/`E50` | `tsc` 0 错；`E23`/`E24` 健全性 0/0、审计 0；`E27`–`E29` 0 异常；`E32` 3143/3143；`E33` 1145/1145；`E34` `capability = 0`（3378 单元）；`E36` 冲突 0；`E42` 143/143 & 245/245（`formal_lags=0`）；`E48` 13/13；`E50` `runtimeDiffPassed=76, failed=0` |
 | FFI-1 综合套件 | `cd compiler && node tests/ffi/run_tests.ts` | **`7 / 7`** 通过（含 F2 控制流壳 8 格反例 + 可空壳正例 + F1 多跳/跨模块别名） |
 | 25 组留出探针复现 | `bash docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/run_probes.sh compiler` | `H02`（5 处 `E0611`，含 `Al.make()`）、`H06`（`S.make()`/`Al.make()`/`Al.make` 作值 3 处 `E0611`）、`H06b`（`S.make()`/`Al.make()`/`Al2.make()` 3 处 `E0611`）、`H22b`（`raw == null` / `raw != null` / `raw(mut) == null` / `is null` / `is some` 全报 `E0345`）全部命中，其余探针保持全符合 |
 

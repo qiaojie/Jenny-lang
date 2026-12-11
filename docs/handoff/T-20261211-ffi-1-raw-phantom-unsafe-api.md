@@ -198,3 +198,19 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-11 13:07:03 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者 / 日期**：`agy-code`，2026-12-11
+- **返工提交**：
+  - `fcd594f6`：根本修复 F1（`verify/ffi/unsafe_boundary.ts` 别名展开封堵 `@unsafe_api` 绕过）、F2（`verify/decl_check/literals.ts` 非可空 `raw`/`raw(mut)` 拒 `null` 报 `E0345`），补齐 11 条独立 `spec_corpus` 用例（`E0611-N13`～`N17`、`E0611-P2`、`E0345-N448`～`N451`、`E0345-P127`）与 `tests/ffi/run_tests.ts` 控制流壳正交矩阵及多跳/跨模块别名单测；
+  - `c1f64499`：同步任务日志 Q1 取代注记与首轮返工记录；
+  - `89a4f150`：按用户决策 `Q2 = A` 顺带修复基线既有 `D451`（`exec_tests.ts` 与 `p1b_codegen_tests.ts` 两处写死 `std.mem` 测试块计数断言改为结构化抗漂移断言）；
+  - 本轮收口文档提交（更新台账 `D451` 为“已实施修复，待独立验收”、更新任务日志与本交接返工汇总）。
+- **提交态实测汇总（基准 `89a4f150`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过**（耗时 251.3s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致**；
+  - 专项实测：`exec_tests.ts` `201 passed`、`p1b_codegen_tests.ts` `47/47`、`E16` `3289` 条 `run 3267/3267`、`tests/ffi/run_tests.ts` `7/7`、25 组验收留出探针（`H02`/`H06`/`H06b`/`H22b` 等）全部命中、3 刀返工撤回变异（MR1–MR3）`3/3` 全杀；
+  - 台账：`docs/ledger/compiler.md` 中 `D385` 与 `D451` 均已标为“已实施修复，待独立验收”。
