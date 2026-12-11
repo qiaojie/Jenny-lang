@@ -68,3 +68,12 @@
 - **说明：** 阻塞项是预检第 2 项台账点名口径问题（D461），与 mod.jn 无关；已在任务日志补“## 台账闭环”声明（提交 7ae280fc），预检第 2 项现已通过。mod.jn 保持原样、不要改动，直接按现有实现提交进入预检。
 - **拍板人与时间：** human，2026-12-11 20:12:56 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-mod_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/mod`（`library/std/slice/mod.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0

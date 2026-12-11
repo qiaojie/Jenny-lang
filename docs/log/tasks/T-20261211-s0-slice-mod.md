@@ -33,3 +33,10 @@
 关于现有 mod.jn：预检输出没有指出它有代码问题，我建议保持原样。我只做了静态阅读，未见需要修改之处，但没有运行 jenny check 或测试；预检列出的这些项目也不能证明它已通过编译。
 
 另有一条不阻塞的 WARN：docs/orchestrator/batches/B-20261208-orch-std-4-pilot/plan.md:15 中 T-20261208-std-pilot-math-int 的状态已过期，可由编排者顺手更正。
+
+## 打包编码实测记录
+
+- **主编码器**：`primary-claude-sonnet-high-pfretry1`（`claude` / `sonnet-high`）
+- **编译自愈轮次**：0；**揭盲自愈轮次**：0
+- **编码器指标汇总**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **产物路径**：`library/std/slice/mod.jn`（SHA-256 `c45a355a71750904`）
