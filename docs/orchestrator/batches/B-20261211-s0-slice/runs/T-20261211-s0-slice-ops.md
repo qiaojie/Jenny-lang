@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：27207547
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：d9c7011d
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
 - 耗时拆解：总 1m49s（Agent 1m15s + 测试 33s）；消耗：claude 96.4k ($0.42)
 
 ## 状态迁移
@@ -17,6 +17,7 @@
 | 2026-12-11 14:01:17 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high），进入 std_factory 轻量预检 |
 | 2026-12-11 14:02:00 +09:00 | PREFLIGHT | IMPLEMENTING | std_factory 预检失败，自动退回编码环自修（第 1 次重试） |
 | 2026-12-11 14:02:23 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 编码器上报 report_issue；决策单 docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q1.md |
+| 2026-12-11 15:40:06 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn |
 
 ## 主控实测
 

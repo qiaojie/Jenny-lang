@@ -55,3 +55,12 @@
 - **Agent 和时间：** claude-code，2026-12-11
 - **目标模块：** `library/std/slice/ops`（`library/std/slice/ops.jn`）
 - **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 人工决策记录（Q1：编码器上报 CONTEXT_GAP，请裁定）
+
+- **选择：** B（B：保持冻结蓝图不变，退回 IMPLEMENTING 重试）；动作：resume（→ IMPLEMENTING）
+- **说明：** 已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn
+- **拍板人与时间：** human，2026-12-11 15:40:06 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q1.md`

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
+| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
@@ -36,7 +36,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 待拍板 | — | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
+| Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -77,6 +77,12 @@
 - **做了什么**：编码器诚实中止并上报问题：[CONTEXT_GAP] C4 反向依赖失败指向 `library/std/slice/mod.jni` 的扩展方法 `[].contains` 无实现体。本次上下文没有提供 `mod.jni` 和 `mod.jn`，而且该方法体不属于目标模块 `std.slice.ops` 的可实现范围。 — 1) 预检日志显示 C1、C2（blueprint 4/4）、C3、C6（64/32 位及 ASan/UBSan）和 R-Std-7 均通过，唯一的失败项是 C4：下游测试 "facade re-exports and dot-call extension traits on []T and mut []T" 为 unrunnable，原因是外部蓝图方法 `[].contains` 没有实现体。2) `ops.jni` 只声明了自由函数 `contains<T: Eq>(s: []T, target: T) -> bool`，没有声明任何 trait 或 `impl`。点调用 `[].contains` 对应的是门面层的扩展声明。我据此推断实现体应位于配对的 `slice/mod.jn`，该文件可能尚未生成或尚未覆盖此方法；由于看不到这两个文件，这一点未经核实。3) 仅修改 `ops.jn` 预计无法消除此错误。在 `ops.jn` 中擅自为 `[]T` 补写门面的 `impl`，会超出 `ops.jni` 的声明范围，还需要猜测 trait 名称与签名，并可能与 `mod` 形成循环依赖。因此本轮不重复提交代码，以免用同一错误耗掉最后一次重试。4) 建议任选其一：(a) 先补齐 `slice/mod.jn`，或将 `ops` 与 `mod` 作为同一批次生成并预检；(b) 在 `mod.jn` 就绪前，将该门面测试的 C4 检查延后；(c) 若应由本次任务实现门面，请在上下文中提供 `slice/mod.jni`（以及现有的 `mod.jn`），并将 `mod.jn` 列为目标文件。5) 附注：日志中的 `PERF_CLONE_IN_LOOP` 仅列在 perf_notes 中，C5 为 PASS。`fill` 和 `copy_from_slice` 的契约本身要求逐元素 `clone()`，不需要为此返工。
 - **执行信息**：claude-code（sonnet-high） · Agent 耗时 18s · 测试耗时 0s · Token 45.8k（in 2 / out 2.3k / think 1.5k / cache 6.2k） · $0.17 · 1 轮
 - **相关产出**：提交 `27207547` · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 4：人工决策 Q1（选 B）（2026-12-11 15:40:06 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -84,7 +90,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s0-slice-ops · 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）
 
-- **结论**：当前等待你拍板（规范裁定：编码器上报 CONTEXT_GAP，请裁定）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1m49s（Agent 1m15s + 测试 33s）
 - **累计 Token 与费用**：claude 96.4k ($0.42)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
