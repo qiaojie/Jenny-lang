@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
+| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §5 规定实施方仅在触及 E16X_FUL | 低 | 已处理 | [issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](issues/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -64,6 +64,12 @@
 
 - **做了什么**：被怀疑的提交 b0b3cd4c2 只新增了 4 个文档（交接单，以及批次目录里的 batch.json、fuzz_seeds.json、plan.md），没有动任何编译器代码或台账，属于正常的批前起草。我核对了仓库现状：编译器里 D458 的根因代码还在（检查 std 包导入时仍整体跳过可见性校验），台账里 D453、D458、D460、D463、D464 五条都还是“开放”，五个复现探针也都在。另外，本单的任务日志还没建，本地和远端都没有这单的工作分支，主工作区也是干净的，所以没有已实施或半截残留的工作，可以直接开工。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 30s · 测试耗时 0s · Token 365.0k（in 20 / out 3.2k / think 230 / cache 316.5k） · $0.49 · 14 轮
+
+#### 步骤 2：第 0 步：触点扫描与设计卡（2026-12-12 00:31:21 +09:00）
+
+- **做了什么**：第 0 步已完成五项标准库编译器缺陷的基线复现与全仓触点扫描，并落盘了完整的设计卡、影响面预测与防线清单。扫描过程中提前挖出两处容易踩坑的隐藏连锁问题：一是开启标准库子模块封装检查时若不补齐清单元短键匹配和不存在成员分流，会误拒公开门面或叠报多余错误；二是特征契约在双后端织入时需在入口一次性完成形参改名与类型代换，才能保住前后置快照的对象一致性。本轮零待用户裁定项，已准备好交由独立验收线核对设计卡。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m31s · 测试耗时 0s · Token 524.8k（in 436.2k / out 88.6k / think 54.7k / cache 17.09M） · 1 轮
+- **相关产出**：提交 `0c733c44` · [docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,9 +77,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig · 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 30s（Agent 30s + 测试 0s）
-- **累计 Token 与费用**：claude 365.0k ($0.49)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 17m1s（Agent 17m1s + 测试 0s）
+- **累计 Token 与费用**：agy 524.8k · claude 365.0k ($0.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [详细流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §5 规定实施方仅在触及 E16X_FULL_TRIGGERS（10 个固定文件）或新增模块级可变状态时跑 regress --full 且禁止交接单将普通单实施门禁提升到 --full，但本单交接单 §4 第 1 条要求对常规编译器模块改动执行 regress.ts --full 与 spec_corpus --cross-check；已在设计卡“请验收线确认项”第 3 条提出口径确认，不阻塞第 0 步交付。
 <!-- ORCH:END:human_summary -->
