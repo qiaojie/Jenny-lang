@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
+| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
@@ -130,6 +130,18 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 22s
 - **相关产出**：提交 `7c725a61`
+
+#### 步骤 12：独立返工复核（PASS_WITH_NOTES）（2026-12-11 16:43:49 +09:00）
+
+- **做了什么**：编码器这轮只改了上次退回的那一处：块大小为 0 或负数时，不再用测试专用的 assert，改为触发语言内建的“长度非法”故障，其余代码一字未动。我把接口里的前置条件全部删掉，模拟发布版擦除契约的情况，10 类非法输入在两个后端上都能当场报内建故障，开了 -O2 优化也一样，没有死循环或越界写。正式门禁、32 位编译和我写的外部测试也都通过，所以判为已验收。剩下两件事和本单代码无关：编码指南补写法、编译器放过 std 内部子模块导入，都已记在台账里排期。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m47s · 测试耗时 14s · Token 1.70M（in 18 / out 9.8k / think 1.3k / cache 1.67M） · $0.76 · 12 轮
+- **相关产出**：提交 `81e5dcda` · [docs/tests/2026-12-11_s0_slice_ops_acceptance_rework.md](../../../tests/2026-12-11_s0_slice_ops_acceptance_rework.md) · [docs/handoff/T-20261211-s0-slice-ops.md](../../../handoff/T-20261211-s0-slice-ops.md)
+
+#### 步骤 13：合入本地 develop 并关闭（2026-12-11 16:43:51 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f101560c，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f101560c`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -137,12 +149,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s0-slice-ops · 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 28m40s（Agent 27m12s + 测试 1m28s）
-- **累计 Token 与费用**：claude 7.93M ($4.95)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 36m41s（Agent 34m59s + 测试 1m42s）
+- **累计 Token 与费用**：claude 9.63M ($5.72)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-ops.md) · [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [详细流水](runs/T-20261211-s0-slice-ops.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - AF5 追加状态轨迹：本单实现已改正，SKILL.md 的 R-Std-1 补写法与编译器侧 D269 收紧仍开放待排期。
+  - D458 仍开放：本单留出探针借 std 对 E0504 的豁免直接导入 std.slice.ops，D458 修好后需改经门面或包内路径导入。
+  - 门禁覆盖面：工具链没有契约擦除运行模式，chunks_mut 和 copy_from_slice 的防线只有擦除态故障探针锁得住，正式门禁对这两处变异仍会放行。
+  - 交接单要求的 --c99-bits32 on 已在本机 Linux 实跑通过；todo.md 里批次 S0 的“Windows Clang 真 32 位验真”不在本单范围，留给批次收口统一做，todo 第 33 行是整批待办，没有勾选。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §2 第 2 条要求实测“--unchecked 下非法输入必触发故障”，但 jenny run/test --unchecked 只跳过检查器、不擦除 requires，工具链也没有其他擦除模式；改为在 /tmp 副本删掉 ops.jni 的 requires 行来模拟擦除（run_faults.sh erase）。
 

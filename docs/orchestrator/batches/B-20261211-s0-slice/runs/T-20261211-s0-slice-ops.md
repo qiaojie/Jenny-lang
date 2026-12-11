@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：7c725a61
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 28m40s（Agent 27m12s + 测试 1m28s）；消耗：claude 7.93M ($4.95)
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：81e5dcda
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 36m41s（Agent 34m59s + 测试 1m42s）；消耗：claude 9.63M ($5.72)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-12-11 16:34:39 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 B，续跑（→ IMPLEMENTING）；已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 assert 为不可擦除切片越界故障 |
 | 2026-12-11 16:35:11 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high-rework1），进入 std_factory 轻量预检 |
 | 2026-12-11 16:35:40 +09:00 | PREFLIGHT | ACCEPTING | std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s) |
+| 2026-12-11 16:43:52 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（f101560c，未推送） |
 
 ## 主控实测
 
@@ -32,9 +33,16 @@
 - blueprint_commit：bb28d74a2923a2f9d5fc393341dbbb95c6fe444f
 - std_preflight：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)
 - 预检分步耗时：std preflight 11s · std jenny check 2s · std jenny run 3s · std_test_cmd(preflight) 6s；合计 22s
-- 验收事实分步耗时：std accept check 2s · std accept run 3s · std_test_cmd(accepting) 7s；合计 11s
+- 验收事实分步耗时：std accept check 2s · std accept run 3s · std_test_cmd(accepting) 7s；合计 12s
 - std_accept_check：通过（error=0, warning=0）
 - std_accept_run：黑盒验收测试全部通过（4/4）。
+
+## 任务告知与需留意事项
+
+- AF5 追加状态轨迹：本单实现已改正，SKILL.md 的 R-Std-1 补写法与编译器侧 D269 收紧仍开放待排期。
+- D458 仍开放：本单留出探针借 std 对 E0504 的豁免直接导入 std.slice.ops，D458 修好后需改经门面或包内路径导入。
+- 门禁覆盖面：工具链没有契约擦除运行模式，chunks_mut 和 copy_from_slice 的防线只有擦除态故障探针锁得住，正式门禁对这两处变异仍会放行。
+- 交接单要求的 --c99-bits32 on 已在本机 Linux 实跑通过；todo.md 里批次 S0 的“Windows Clang 真 32 位验真”不在本单范围，留给批次收口统一做，todo 第 33 行是整批待办，没有勾选。
 
 ## 流程摩擦
 
