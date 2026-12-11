@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 464,
+    "D": 465,
     "T": 24,
     "G": 64,
     "AF": 6,
@@ -1300,6 +1300,14 @@
       "task": "T-20261211-s0-slice-mod",
       "at": "2026-12-11T11:40:44.952Z",
       "note": "claude-acceptance: jrt fn-value name collision; trait contract not woven into impl"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D465"
+      ],
+      "task": "T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig",
+      "at": "2026-12-11T15:47:19.980Z"
     }
   ]
 }
