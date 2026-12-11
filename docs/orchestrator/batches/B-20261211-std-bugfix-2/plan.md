@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
+| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -78,6 +78,12 @@
 - **做了什么**：这一步只看实施方的修复方案，没有改代码。5 个问题都在各自规则的唯一判定处根治，没有另建平行表，也不新增全局状态。我对照规范和现行代码抽查了 std 子模块封装、前向调用、同名函数签名、jrt 函数值、Trait 契约织入这几处的关键行号，和设计卡描述一致，所以放行进入编码。另外补了几条注意事项：目录短键匹配只能作用于目录门面文件，`import std.slice.{ops}` 这种写法不能绕过封装，旧的前向引用回归用例要换一条路径继续锁住，空块盖章 `impl Trait for Type {}` 的契约织入本单不做，但要登记台账。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m43s · 测试耗时 0s · Token 3.59M（in 76 / out 30.6k / think 15.9k / cache 3.43M） · $2.35 · 39 轮
 - **相关产出**：提交 `47e1fe7f` · [docs/handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
+
+#### 步骤 4：编码与自检（2026-12-12 01:44:14 +09:00）
+
+- **做了什么**：本单已一次性根治标准库清障包 2 的全部 5 项缺陷并补齐回归锁：std 包内未公开的切片子模块对外导入现在会按规范拦截，前向调用私有助手不再因声明顺序误报视图逃逸，同名自由函数与 std.mem 原语也不再串用签名，参考执行器里函数值不再与导入模块同名私有函数冲突，Trait 声明的前置与后置契约也已在两个后端和单态化路径一致生效。同时落实了第 0 步核对的全部 12 条补充，包括按要求新登记空块盖章契约待裁定台账 D465、顺手修好形参改名时的契约弱化检查，并把此前遗漏的公开方法不变式回归锁补进常驻套件。提交态自检全量回归 50/50 通过、影响面扫描 0 条预测外变化、新种子 3000 轮模糊测试 0 健全性缺陷、7 刀撤回变异全部被新增用例击杀，现可交由独立验收线核查。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 34m10s · 测试耗时 33m46s · Token 732.0k（in 567.9k / out 164.1k / think 43.2k / cache 35.26M） · 2 轮
+- **相关产出**：提交 `52192a67` · [docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [docs/handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,11 +91,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig · 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 21m45s（Agent 21m45s + 测试 0s）
-- **累计 Token 与费用**：agy 524.8k · claude 3.96M ($2.84)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h29m（Agent 55m55s + 测试 33m46s）
+- **累计 Token 与费用**：agy 1.26M · claude 3.96M ($2.84)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [详细流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 新登记台账 D465（按第 0 步核对补充 #1 领号登记）：空块盖章 impl Trait for Type {} 的 Trait 契约织入口径待裁定，且 C99 虚表构建在空块 impl 下未查固有方法。
+  - 顺手连带小修 verify/decl_check/decl_rules.ts 中 E0507/E0508 比较按位置重绑定形参名（满足 SOP §4.3 四项门槛，新增 E0507-P8/N2 与 E0508-N2 锁死）。
+  - D464 落地后 library/std/slice/mod.jni 扩展 Trait 契约首次在 jrt 与 C99 运行期真实执行（如 rotate_left 违例现于 slice/mod.jni 报 CONTRACT_VIOLATION），且双后端蓝图测试全绿零泄漏；实施中同步根治了抽象 Self 过期 ext:"package" 剥离与跨模块 Trait 契约私有助手 C99 跨 TU 外部链接两项同源问题。
+  - D458 同步补齐 [modules] 短键匹配（仅限 mod/pkg 门面）、整模块 pub import 成员可见性与成员判定防假叠报，impact_scan 30 条预期新拒与 3 条预期新接受全部命中预测（0 条预测外变化）。
+  - delegate 合成方法契约口径维持现状未改动；另 E23 实测发现 run.ts 切片驱动 sampleValue 未给合成切片附带元素字典（非本单范围，已将新增 E0504-P4/P5 改为零参自建切片正例）。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/rules/implementation_sop.md §5 规定实施方仅在触及 E16X_FULL_TRIGGERS（10 个固定文件）或新增模块级可变状态时跑 regress --full 且禁止交接单将普通单实施门禁提升到 --full，但本单交接单 §4 第 1 条要求对常规编译器模块改动执行 regress.ts --full 与 spec_corpus --cross-check；已在设计卡“请验收线确认项”第 3 条提出口径确认，不阻塞第 0 步交付。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 第 1 条要求实施阶段因触及 package.ts、ownership、gen.ts、c99 而跑 regress --full 和 spec_corpus --cross-check，但 implementation_sop.md §5 明确写了“交接单不得把普通单的实施方门禁提升到 --full”，这几个文件也都不在 E16X_FULL_TRIGGERS 里，docs/rules 也没有任何条款提到 spec_corpus --cross-check。按更具体的 SOP 条文裁断：实施阶段只跑标准门禁，--full 归验收线，答复写在 step0_notes 第 3 条。

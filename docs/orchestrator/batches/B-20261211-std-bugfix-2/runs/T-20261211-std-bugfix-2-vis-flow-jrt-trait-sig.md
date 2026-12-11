@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-std-bugfix-2
-- 工作分支：orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig；最新提交：47e1fe7f
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 21m45s（Agent 21m45s + 测试 0s）；消耗：agy 524.8k · claude 3.96M ($2.84)
+- 工作分支：orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig；最新提交：7dcc0dd2
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h29m（Agent 55m55s + 测试 33m46s）；消耗：agy 1.26M · claude 3.96M ($2.84)
 
 ## 状态迁移
 
@@ -16,10 +16,20 @@
 | 2026-12-12 00:14:43 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig 与独立 worktree，先做第 0 步 |
 | 2026-12-12 00:31:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0c733c44 并推送 |
 | 2026-12-12 00:36:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-12 01:44:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 52192a67 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 3m43s · regress 11m37s · regress --catalog 0s；合计 15m20s
+- verify：通过 @8ba890e6（第 2 次，920.4s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 新登记台账 D465（按第 0 步核对补充 #1 领号登记）：空块盖章 impl Trait for Type {} 的 Trait 契约织入口径待裁定，且 C99 虚表构建在空块 impl 下未查固有方法。
+- 顺手连带小修 verify/decl_check/decl_rules.ts 中 E0507/E0508 比较按位置重绑定形参名（满足 SOP §4.3 四项门槛，新增 E0507-P8/N2 与 E0508-N2 锁死）。
+- D464 落地后 library/std/slice/mod.jni 扩展 Trait 契约首次在 jrt 与 C99 运行期真实执行（如 rotate_left 违例现于 slice/mod.jni 报 CONTRACT_VIOLATION），且双后端蓝图测试全绿零泄漏；实施中同步根治了抽象 Self 过期 ext:"package" 剥离与跨模块 Trait 契约私有助手 C99 跨 TU 外部链接两项同源问题。
+- D458 同步补齐 [modules] 短键匹配（仅限 mod/pkg 门面）、整模块 pub import 成员可见性与成员判定防假叠报，impact_scan 30 条预期新拒与 3 条预期新接受全部命中预测（0 条预测外变化）。
+- delegate 合成方法契约口径维持现状未改动；另 E23 实测发现 run.ts 切片驱动 sampleValue 未给合成切片附带元素字典（非本单范围，已将新增 E0504-P4/P5 改为零参自建切片正例）。
 
 ## 流程摩擦
 
