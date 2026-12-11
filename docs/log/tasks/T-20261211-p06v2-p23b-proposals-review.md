@@ -78,3 +78,11 @@
   - **P-23b v1.2**（附录 E）：R-1～R-4 与 3 项另记闭环，**可交用户拍板**。另有 2 处措辞留待实施第 0 步校正：`ImplTraitMethod` 不是现行产生式，需拆 `ImplDecl` 或改在语义层拒绝；`@spin iter fn` 现行已报 `E0105`。
   - 第二处同时更正了附录 C R-1 中的一句误述。
 - **门禁实测（提交态）**：`node compiler/tools/docs_audit.ts` 退出码 `0`，失效链接 0 个（279 个文件）；附录 E、F 锚点已按标题核对。
+
+## 7. 拍板记录与合入（2026-12-11）
+
+- 用户指示：全部按推荐拍板，合入 `develop`，缺口登记台账。
+- 先把 `develop` 合入本分支（`fe9dd7d27`，无冲突），再做以下更新：
+  - P-06 状态行与附录 G、P-23b 状态行与附录 F；
+  - 提案总索引两行、`todo.md`、总计划 §表两行、`MEMORY.md` §1。
+- `node tools/ledger_seq.ts alloc G 1 --task T-20261211-p06v2-p23b-proposals-review` 领得 **`G-62`**（推送 `meta/ledger-seq`，提交 `227e3cc69`），写入 `docs/ledger/spec_gap_ledger.md` 总览行与卡片，状态“已拍板”。

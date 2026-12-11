@@ -148,3 +148,14 @@
   - 2 处文法措辞留待实施第 0 步校正：`ImplTraitMethod` 非现行产生式；`@spin iter fn` 现行已报 `E0105`。
 - **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_rereview_probes/`](../tests/2026-12-11_p06_p23b_rereview_probes/run_probes.sh) 9/9；`docs_audit.ts` 结果见日志 §6。
 - **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料。
+
+---
+
+## 拍板与合入（claude-acceptance 代记，2026-12-11）
+
+- **用户拍板**：`P06-Q1`～`Q11` 与 `P23b-Q1`～`Q8` 全部按推荐方案整案拍板。
+  - 拍板记录：P-06 [附录 G](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-g整案拍板结论2026-12-11)、P-23b [附录 F](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-f整案拍板结论2026-12-11)；
+  - 同步更新：提案总索引、`docs/plan/todo.md`、`v0.3` 协同实施总计划 §表、`MEMORY.md` §1。
+- **台账**：`RT-Vol.1 §2.3` 冻结尺寸缺口登记为 [`G-62`](../ledger/spec_gap_ledger.md#g-62)（经 `ledger_seq.ts` 领号，状态“已拍板”），随 `P06-2` 同批落地。
+- **合入**：本分支按用户指示合入本地 `develop`，未推送。
+- **未改动**：现行规范卷（含 `RT-Vol.1`）、真值源、生成物、编译器源码与语料，均留给各实施切片同批切换。

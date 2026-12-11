@@ -3,7 +3,8 @@
 - **提案编号**：`P-23b`
 - **版本**：`v1.2`（2026-12-11 在 `v1.1` 全项闭环独立红队评审的基础上，进一步清零[附录 C（定点复核）](#附录-cv11-定点复核claude-acceptance2026-12-11)新增的 4 个 Minor 与 3 个另记小问题，对账见[附录 D](#附录-dv11--v12-定点复核修订对账表2026-12-11)；承接已归档原案 [`P-23` (`P-23a`)](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) §8.0 第 3～5 步）
 - **提案级别**：A 级（放开 `.jn` 源码中的 `iter fn` 函数体与 `yield` 语句 `E0109` 门禁，同步收窄 `R14` 产生式，确立假设-保证模块化检查契约、`gc` 路径 `KB` 读保护与 `E0215` 分工、单 `yield` 直联 / 多 `yield` 局部函数外提降级、跨模块内部符号按需提升与 3 个专属诊断码）
-- **状态**：📋 **`v1.2` 定点复核清零终稿，无阻断项，就绪待用户拍板 `P23b-Q1`～`Q8`**
+- **状态**：✅ **已整案拍板（`v1.2`，2026-12-11；Wave 2B 与 `P39-2` 协同落地）**——用户确认 `P23b-Q1`～`Q8` 全部按 §5 推荐方案定案，拍板记录见[附录 F](#附录-f整案拍板结论2026-12-11)。
+- **拍板前状态**：📋 `v1.2` 定点复核清零终稿，无阻断项
 - **优先级**：**P0（`v0.3` 标准库 `std.collections` / `std.str` / `std.path` 正式版核心阻塞项）**
 - **建议实施阶段**：**`v0.3` Wave 2B（与已拍板的 [`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md) `P39-2` `into_iterate(own self)` 协同落地，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
 - **关联规范与提案**：
@@ -483,3 +484,24 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 ### E.4 待裁定项意见
 
 `P23b-Q1`～`Q8`：均同意推荐方案。无新增待裁定项。
+
+---
+
+## 附录 F：整案拍板结论（2026-12-11）
+
+用户于 2026-12-11 确认 `P23b-Q1`～`Q8` 全部按 §5 推荐方案拍板（复核依据：[附录 E](#附录-ev12-二轮定点复核claude-acceptance2026-12-11)）：
+
+| 编号 | 拍板结论 |
+| :-: | :--- |
+| `P23b-Q1` | A：向 `std` 与全部用户包同步放开 `.jn` 中的 `iter fn` / `yield` |
+| `P23b-Q2` | A′：单 `yield` 原位内联；多 `yield` 外提为局部函数并用无冲突控制码分派；递归环与超深度报 `E0354_ITER_FN_RECURSION_OR_DEPTH` |
+| `P23b-Q3` | A：定义模块完成检查后随 Core IR 跨模块原位展开；C99 对可达私有项按需提升为内部符号 |
+| `P23b-Q4` | A：`\|>` 惰性管道继续报 `E0109`，留后续专项 |
+| `P23b-Q5` | A：经 `gc` 路径的非视图产出在整段 `for` 登记 `KB` 读守卫；视图产出仍由 `E0215` 拒绝 |
+| `P23b-Q6` | A：首版只开放只读 `self` / `own self` 接收者与只读形参 |
+| `P23b-Q7` | A：`yield` 不得位于 `mask` / `uncheck` / `rcheck` 块内，报 `E0229` |
+| `P23b-Q8` | A：消费 `iter fn` 按一元载荷产出，二元消费写 `for own (k, v) in own c` |
+
+**带入实施单第 0 步的两处措辞校正**（附录 E.3，不改变拍板结论）：
+- `R14` 没有 `ImplTraitMethod` 产生式。要在文法层禁止 trait impl 中写 `iter`，需拆分 `ImplDecl`；否则改在语义层拒绝。
+- `@spin iter fn` 在现行 `SpinDecl` 下已报 `E0105`，无需再改文法。
