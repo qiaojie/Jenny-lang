@@ -1,0 +1,18 @@
+module case
+import case.iface.{Gauge}
+import case.tankmod.{Tank}
+fn drive<G: Gauge>(mut g: G, k: isize) -> isize {
+  return g.read(k)
+}
+pub fn ok() -> isize {
+  var t: Tank = Tank { lv: 1, bug: 0 }
+  return drive(mut t, 3)
+}
+pub fn req_bad() -> isize {
+  var t: Tank = Tank { lv: 1, bug: 0 }
+  return drive(mut t, 12)
+}
+pub fn ens_bad() -> isize {
+  var t: Tank = Tank { lv: 1, bug: 1 }
+  return t.read(3)
+}

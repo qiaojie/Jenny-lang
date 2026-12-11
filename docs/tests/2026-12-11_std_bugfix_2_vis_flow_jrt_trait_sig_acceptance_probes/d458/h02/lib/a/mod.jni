@@ -1,0 +1,5 @@
+```jenny_decl
+module lib.a
+pub import std.slice.ops
+pub fn open() -> i64
+```

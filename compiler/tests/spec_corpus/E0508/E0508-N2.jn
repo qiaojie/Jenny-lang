@@ -1,0 +1,19 @@
+// case: E0508-N2
+// spec: R03 §1.4（台账 D464 连带小修）：impl 方法改写形参名（i -> idx）且引用该形参的 ensures（idx >= -1）可证明弱于 trait（i >= 0）时必报 E0508
+// expect: E0508
+// mode: run
+// milestone: M5
+
+trait Pick {
+  fn pick(self, mut i: isize) -> isize
+    ensures i >= 0
+}
+struct S { n: isize }
+impl Pick for S {
+  fn pick(self, mut idx: isize) -> isize
+    ensures idx >= -1
+  {
+    idx = 1
+    return self.n + idx
+  }
+}

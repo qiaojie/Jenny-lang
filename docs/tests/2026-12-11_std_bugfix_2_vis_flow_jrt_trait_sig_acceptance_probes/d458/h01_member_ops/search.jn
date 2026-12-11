@@ -1,0 +1,2 @@
+import std.slice.{search}
+fn f() -> i64 { return 1 }

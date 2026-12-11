@@ -1,0 +1,3 @@
+module case
+import lib.a
+fn ok() -> i64 { return 1 }

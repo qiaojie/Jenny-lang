@@ -1,0 +1,14 @@
+pub trait Swp {
+  fn f(self, i: isize, j: isize) -> isize
+    requires i >= 0
+}
+pub struct S {
+  pub n: isize,
+}
+impl Swp for S {
+  pub fn f(self, j: isize, i: isize) -> isize
+    requires j >= -1
+  {
+    return self.n
+  }
+}

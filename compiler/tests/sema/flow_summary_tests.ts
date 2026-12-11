@@ -1915,6 +1915,282 @@ pub fn touch() -> i64 {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 标准库清障包 2（D458 / D460+AF6 / D453）专项静态回归锁
+// ---------------------------------------------------------------------------
+
+test("T64 D458（第 0 步核对补充）：成员导入写法 import std.slice.{ops,search,sort} 不得绕过 pkg 封装，同时保留 import std.{io} 与 import std.io.{nope}", () => {
+  withTmpDir((dir) => {
+    for (const sub of ["ops", "search"]) {
+      // 无清单单文件
+      const solo = join(dir, `solo_${sub}.jn`);
+      writeFileSync(solo, `import std.slice.{${sub}}\nfn f() {}\n`);
+      const rSolo = checkFile(solo, false);
+      const cSolo = rSolo.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+      assert.ok(
+        cSolo.some((c) => c === "E0347_UNDECLARED_NAME" || c === "E0504_UNEXPORTED_MODULE"),
+        `无清单 import std.slice.{${sub}} 不得零诊断，实得 [${cSolo.join(", ")}]`,
+      );
+      // 有清单外部包
+      const pkgDir = join(dir, `pkg_${sub}`);
+      mkdirSync(pkgDir, { recursive: true });
+      writeFileSync(join(pkgDir, "Tapestry.toml"), `[package]\nname = "p${sub}"\nversion = "0.1.0"\nallow_effects = []\n`);
+      const modFile = join(pkgDir, "mod.jn");
+      writeFileSync(modFile, `module p${sub}\nimport std.slice.{${sub}}\nfn f() {}\n`);
+      const rPkg = checkFile(modFile, false);
+      const cPkg = rPkg.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+      assert.ok(
+        cPkg.some((c) => c === "E0347_UNDECLARED_NAME" || c === "E0504_UNEXPORTED_MODULE"),
+        `有清单 import std.slice.{${sub}} 不得零诊断，实得 [${cPkg.join(", ")}]`,
+      );
+    }
+    // sort 在 std.slice 中是 pub re-export 的函数名（非子模块）：导入后不可当作模块访问 sort.is_sorted
+    const soloSort = join(dir, "solo_sort_submod.jn");
+    writeFileSync(soloSort, `import std.slice.{sort}\nfn f(s: []i64) -> bool { return sort.is_sorted(s) }\n`);
+    const rSoloSort = checkFile(soloSort, false);
+    const cSoloSort = rSoloSort.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(cSoloSort.length > 0, `import std.slice.{sort} 不得暴露子模块 sort.is_sorted，实得零诊断`);
+    // import std.{io} 正例（零诊断）
+    const okDir = join(dir, "pkg_std_io_ok");
+    mkdirSync(okDir, { recursive: true });
+    writeFileSync(join(okDir, "Tapestry.toml"), `[package]\nname = "pio"\nversion = "0.1.0"\nallow_effects = ["IO"]\n`);
+    const okFile = join(okDir, "mod.jn");
+    writeFileSync(okFile, `module pio\nimport std.{io}\nfn f() { io.println("ok") }\n`);
+    const rOk = checkFile(okFile, false);
+    const cOk = rOk.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(cOk, [], `import std.{io} 应零诊断，实得 [${cOk.join(", ")}]`);
+
+    // import std.io.{nope} 仅报 E0347（不叠报 E0504）
+    const nopeDir = join(dir, "pkg_std_io_nope");
+    mkdirSync(nopeDir, { recursive: true });
+    writeFileSync(join(nopeDir, "Tapestry.toml"), `[package]\nname = "pnope"\nversion = "0.1.0"\nallow_effects = []\n`);
+    const nopeFile = join(nopeDir, "mod.jn");
+    writeFileSync(nopeFile, `module pnope\nimport std.io.{nope}\nfn f() { nope("x") }\n`);
+    const rNope = checkFile(nopeFile, false);
+    const cNope = rNope.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(cNope.includes("E0347_UNDECLARED_NAME"), `import std.io.{nope} 须报 E0347，实得 [${cNope.join(", ")}]`);
+    assert.ok(!cNope.includes("E0504_UNEXPORTED_MODULE"), `import std.io.{nope} 不得叠报 E0504，实得 [${cNope.join(", ")}]`);
+  });
+});
+
+test("T65 D460（第 0 步核对补充）：impl 方法前向调用（含跨 impl 块）、闭包体内前向调用、直接/互递归正反与 jenny_test 前向调用", () => {
+  // 1. 跨 impl 块方法前向调用 + 闭包体内前向调用 + 直接递归 / 互递归不逃逸正例
+  clean(`
+struct S { v: i64 }
+impl S {
+  fn entry(self, s: mut []str) {
+    var order: Vec<isize> = Vec.new()
+    self.later(s, order.as_mut_slice())
+    val clo: fn(mut []str) -> void = fn[](xs: mut []str) -> void {
+      var tmp: Vec<isize> = Vec.new()
+      helper_after(xs, tmp.as_mut_slice())
+    }
+    clo(s)
+  }
+}
+impl S {
+  fn later(self, s: mut []str, order: mut []isize) {
+    s.swap(0, 1)
+    order[0] = 1
+  }
+}
+fn helper_after(s: mut []str, order: mut []isize) {
+  s.swap(0, 1)
+}
+fn rec_safe(s: mut []str, order: mut []isize, n: i64) {
+  if n > 0 {
+    rec_safe(s, order, n - 1)
+  } else {
+    s.swap(0, 1)
+  }
+}
+fn mutual_a(s: mut []str, order: mut []isize, n: i64) {
+  if n > 0 { mutual_b(s, order, n - 1) }
+}
+fn mutual_b(s: mut []str, order: mut []isize, n: i64) {
+  if n > 0 { mutual_a(s, order, n - 1) } else { s.swap(0, 1) }
+}
+fn call_recs(s: mut []str) {
+  var order: Vec<isize> = Vec.new()
+  rec_safe(s, order.as_mut_slice(), 2)
+  mutual_a(s, order.as_mut_slice(), 2)
+}
+`);
+
+  // 2. jenny_test 测试块调用定义在后面的助手函数（同时覆写前向传递 mut []str 视图给后定义助手）
+  withTmpDir((dir) => {
+    const jni = join(dir, "t.jni");
+    writeFileSync(
+      jni,
+      "```jenny_decl\n" +
+        "pub fn dummy() -> i64\n" +
+        "```\n" +
+        "```jenny_test\n" +
+        'test "fwd_helper" {\n' +
+        "  var arr: [2]str = [\"a\", \"b\"]\n" +
+        "  val s: mut []str = arr.as_mut_slice()\n" +
+        "  var order: Vec<isize> = Vec.new()\n" +
+        "  order.push(0)\n" +
+        "  test_helper(s, order.as_mut_slice())\n" +
+        "}\n" +
+        "fn test_helper(s: mut []str, order: mut []isize) {\n" +
+        "  s.swap(0, 1)\n" +
+        "}\n" +
+        "```\n",
+    );
+    const r = checkFile(jni, false);
+    const cs = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(cs, [], `jenny_test 前向调用应零诊断，实得 [${cs.join(", ")}]`);
+  });
+
+  // 3. 跨模块 FlowImpl 注入回归（仅返回两个视图形参之一，调用方只冻结该形参，绝不因 calleeKey 失配退回 FlowContract）
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "cm"\nversion = "0.1.0"\nallow_effects = []\n`);
+    mkdirSync(join(dir, "util"), { recursive: true });
+    writeFileSync(
+      join(dir, "util", "mod.jni"),
+      "```jenny_decl\nmodule cm.util\npub fn pick_first(a: str, b: str) -> str\n```\n",
+    );
+    writeFileSync(
+      join(dir, "util", "mod.jn"),
+      `module cm.util\npub fn pick_first(a: str, b: str) -> str { return a }\n`,
+    );
+    const mainFile = join(dir, "mod.jn");
+    writeFileSync(
+      mainFile,
+      `module cm
+import cm.util.{pick_first}
+
+fn ok() -> i64 {
+  val keep: String = String.from_str("stay")
+  var drop_me: String = String.from_str("gone")
+  val v: str = pick_first(keep.as_str(), drop_me.as_str())
+  drop_me = String.from_str("mutated")
+  return v.len()
+}
+`,
+    );
+    const r = checkFile(mainFile, false);
+    const cs = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(cs, [], `跨模块 FlowImpl 注入应仅冻结 a、允许修改 b，实得 [${cs.join(", ")}]`);
+  });
+});
+
+test("T66 D460（第 0 步核对补充）：D236 等价覆盖转移（纯 .jni 无体泛型声明走 FlowContract 仍报 E0207+E0202）与 SCC 上限回退 FlowContract", () => {
+  // 1. 纯 .jni 无体外部泛型声明（永远回退 FlowContract）：锁定 viewTp 含 sig.typeParams
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "dc"\nversion = "0.1.0"\nallow_effects = []\n`);
+    mkdirSync(join(dir, "ext"), { recursive: true });
+    writeFileSync(
+      join(dir, "ext", "mod.jni"),
+      "```jenny_decl\nmodule dc.ext\npub trait Tr { fn name(self) -> str }\npub fn ext_g<U: Tr>(u: U) -> str\n```\n",
+    );
+    const mainFile = join(dir, "mod.jn");
+    writeFileSync(
+      mainFile,
+      `module dc
+import dc.ext.{Tr, ext_g}
+struct Holder { s: str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val v: str = ext_g(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+`,
+    );
+    const r = checkFile(mainFile, false);
+    const allDiags = r.current.segs.flatMap((s) => s.diagnostics);
+    const codes = allDiags.map((d) => d.code);
+    assert.ok(codes.includes("E0207_LOCAL_VIEW_RETURN_ESCAPE"), `期望 E0207，实得 [${codes.join(", ")}]`);
+    assert.ok(codes.includes("E0202_VIEW_INVALIDATION"), `期望 E0202，实得 [${codes.join(", ")}]`);
+    assert.ok(allDiags.some((d) => d.message.includes("此处使用签名契约")), `期望注明“此处使用签名契约”`);
+  });
+
+  // 2. SCC 上限未收敛时失败关闭回退 FlowContract（通过可注入 maxSccIters=0 锁住回退分支）
+  const src = `
+fn caller(mut dst: str, a: str) {
+  val s: String = String.from_str("local")
+  ping(mut dst, a, s.as_str(), 1)
+}
+fn ping(mut d: str, x: str, y: str, n: i64) {
+  if n > 0 { pong(mut d, x, y, n - 1) }
+}
+fn pong(mut d: str, x: str, y: str, n: i64) {
+  if n > 0 { ping(mut d, x, y, n - 1) } else { d = x }
+}
+`;
+  const lx = lex(src, "scc_cap.jn");
+  const pr = parseTokens(lx.tokens, "scc_cap.jn");
+  assert.ok(pr.file !== null && pr.diagnostics.length === 0);
+  const core = coreOf(pr.file);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  // 正常不限次：ping/pong 仅写入 x，不写入 y，caller 零诊断
+  const repNormal = checkOwnership(model);
+  assert.equal(repNormal.diagnostics.length, 0, `正常 SCC 收敛应零诊断，实得 ${JSON.stringify(repNormal.diagnostics)}`);
+  // 注入极小上限 0：SCC 触顶未收敛，回退保守 FlowContract 报 E0203（含“此处使用签名契约”）
+  const repCapped = checkOwnership(model, undefined, { maxSccIters: 0 });
+  assert.ok(
+    repCapped.diagnostics.some((d) => d.code === "E0203_VIEW_STRUCT_ESCAPE" && d.message.includes("此处使用签名契约")),
+    `SCC 触顶未收敛须失败关闭回退 FlowContract 报 E0203，实得 ${JSON.stringify(repCapped.diagnostics)}`,
+  );
+});
+
+test("T67 D453（成对同构回归）：同名本模块函数 vs 导入模块函数（只读/mut/own 三模态、真实形参名与局部 fn 形参遮蔽）", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "pk"\nversion = "0.1.0"\nallow_effects = []\n`);
+    mkdirSync(join(dir, "util"), { recursive: true });
+    writeFileSync(
+      join(dir, "util", "mod.jn"),
+      `module pk.util
+pub struct Box { pub v: heap i64 }
+pub fn take(mut dest: i64) -> i64 { dest = dest + 1; return dest }
+pub fn eat(b: Box) -> i64 { return *b.v }
+pub fn touch(mut x: i64) -> i64 { x = x + 1; return x }
+`,
+    );
+    // 1. own 模态正反例：本模块 eat(own b: Box) 与 util.eat(b: Box) 同名，漏写 own 时必须报 E0211 且形参名显示真实名 b 而非 p0
+    const modOwnBad = join(dir, "own_bad.jn");
+    writeFileSync(
+      modOwnBad,
+      `module pk.own_bad
+import pk.util
+import pk.util.{Box}
+fn eat(own b: Box) -> i64 { return *b.v }
+fn run() -> i64 {
+  val x: Box = Box { v: new heap i64 { 1 } }
+  return eat(x)
+}
+`,
+    );
+    const rOwnBad = checkFile(modOwnBad, false);
+    const dOwnBad = rOwnBad.current.segs.flatMap((s) => s.diagnostics);
+    assert.ok(
+      dOwnBad.some((d) => d.code === "E0211_IMPLICIT_MOVE_FORBIDDEN" && d.message.includes("形参 b ") && !d.message.includes("p0")),
+      `本模块 eat(own b) 缺 own 须报 E0211 并显示形参名 b（非 p0），实得 ${JSON.stringify(dOwnBad)}`,
+    );
+
+    // 2. 局部 fn 形参名与导入模块函数 util.touch(mut x) 同名：不误取 util.touch 的 mut 模态
+    const modShadow = join(dir, "shadow_fn_param.jn");
+    writeFileSync(
+      modShadow,
+      `module pk.shadow_fn_param
+import pk.util
+fn apply(touch: fn(i64) -> i64) -> i64 {
+  return touch(7)
+}
+`,
+    );
+    const rShadow = checkFile(modShadow, false);
+    const cShadow = rShadow.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(cShadow, [], `局部 fn 形参 touch 不应串取 util.touch(mut x) 模态，实得 [${cShadow.join(", ")}]`);
+  });
+});
+
+
 
 
 

@@ -14,9 +14,9 @@ import {
   type FnDropFacts,
   type SemaCode,
 } from "./ownership/context.ts";
-import { runOwnership } from "./ownership/flow.ts";
+import { runOwnership, type RunOwnershipOptions } from "./ownership/flow.ts";
 
-export type { DropFact, DropStep, FlowImpl, FnDropFacts, SemaCode };
+export type { DropFact, DropStep, FlowImpl, FnDropFacts, RunOwnershipOptions, SemaCode };
 
 export interface OwnershipReport {
   readonly diagnostics: SemaDiagnostic[];
@@ -28,9 +28,13 @@ export interface OwnershipReport {
   readonly dropFacts: readonly FnDropFacts[];
 }
 
-export function checkOwnership(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipReport {
+export function checkOwnership(
+  model: BcModule,
+  externalImpls?: ReadonlyMap<string, FlowImpl>,
+  opts?: RunOwnershipOptions,
+): OwnershipReport {
   const ctx = createOwnershipCtx(model, externalImpls);
-  runOwnership(ctx);
+  runOwnership(ctx, opts);
   return {
     diagnostics: ctx.ledger.diagnostics,
     unknownSites: ctx.ledger.unknownSites,

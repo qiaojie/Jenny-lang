@@ -1,0 +1,8 @@
+// 本地自由函数自带 mut 形参，与 std.mem.take 同名：漏写 mut 仍须报 E0106
+import std.mem
+fn take(mut dest: i64) -> i64 { dest = dest + 1
+  return dest }
+fn bad() -> i64 {
+  var x: i64 = 1
+  return take(x)
+}

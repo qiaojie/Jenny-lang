@@ -6,7 +6,8 @@
 // 读 decl_check 写在 Core 节点上的 `ty`，本模块不自己推。
 // ============================================================================
 
-import { parseTupleFieldIndex, stdMemIntrinsicOf } from "../../core/ast.ts";
+import { declKeyOf, parseTupleFieldIndex, pkgModKeyOf, STD_PKG_ID, stdMemIntrinsicOf } from "../../core/ast.ts";
+import { declKeyOfDecl, unameOfKey } from "../../sema/type_names.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
@@ -832,24 +833,73 @@ export interface TypeEnv {
 const i64 = (): CoreType => name("i64");
 const strTy = (): CoreType => name("str");
 
+const STD_MEM_SWAP_KEY = declKeyOf(pkgModKeyOf(STD_PKG_ID, "std.mem"), "swap");
+const STD_MEM_REPLACE_KEY = declKeyOf(pkgModKeyOf(STD_PKG_ID, "std.mem"), "replace");
+const STD_MEM_TAKE_KEY = declKeyOf(pkgModKeyOf(STD_PKG_ID, "std.mem"), "take");
+
+function stdMemKeyKind(declKey: string): "swap" | "replace" | "take" | null {
+  if (declKey === STD_MEM_SWAP_KEY) return "swap";
+  if (declKey === STD_MEM_REPLACE_KEY) return "replace";
+  if (declKey === STD_MEM_TAKE_KEY) return "take";
+  return null;
+}
+
+/** D453（设计卡 FC-8）：按声明唯一身份键判定 std.mem 原语，绝不凭裸名 swap/replace/take 劫持本地同名自由函数 */
 function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "take" | null {
   if (c.kind === "opaque" && c.path !== null) {
+    if (c.src?.kind === "FieldExpr" && c.src.declKey !== undefined) {
+      return stdMemKeyKind(c.src.declKey);
+    }
+    if (c.path.length === 1) {
+      const p0 = c.path[0]!;
+      if (p0 === unameOfKey(STD_MEM_SWAP_KEY)) return "swap";
+      if (p0 === unameOfKey(STD_MEM_REPLACE_KEY)) return "replace";
+      if (p0 === unameOfKey(STD_MEM_TAKE_KEY)) return "take";
+    }
+    // 仅在无 declKey 的内存单文件检查（checkModule 未装载 std.mem 蓝图）保留精确模块限定路径 mem.* / std.mem.*；
+    // 凡有 declKey 的已装载模块路径均已在上方按 STD_MEM_*_KEY 精确裁决，不会误劫持第三方同名 mem 模块
     const joined = c.path.join(".");
     if (joined === "mem.swap" || joined === "std.mem.swap") return "swap";
     if (joined === "mem.replace" || joined === "std.mem.replace") return "replace";
     if (joined === "mem.take" || joined === "std.mem.take") return "take";
+    return null;
   }
   if (c.kind === "ident") {
     const intr = stdMemIntrinsicOf(c.name, model.pkgId);
     if (intr !== null) return intr;
-    if (c.name === "swap" || c.name === "replace" || c.name === "take") {
-      const userSig = model.sigs.get(c.name);
-      if (userSig === undefined || userSig.typeParams.length === 1) {
-        return c.name;
-      }
+    if (c.src?.kind === "IdentExpr") {
+      return c.src.declKey !== undefined ? stdMemKeyKind(c.src.declKey) : null;
     }
+    return null;
   }
   return null;
+}
+
+/** D453（设计卡 FC-9 / FC-10）：ident 节点的唯一声明键查找（严格优先 declKey，局部绑定不穿透至外部 sigs） */
+export function resolveIdentSig(
+  model: BcModule,
+  c: Extract<BcExpr, { kind: "ident" }>,
+  env: TypeEnv,
+): FnSig | null {
+  if (c.src?.kind === "IdentExpr" && c.src.declKey !== undefined) {
+    return model.sigs.get(unameOfKey(c.src.declKey)) ?? null;
+  }
+  const ct = env.bindingType(c.name);
+  if (ct !== null) {
+    if (ct.kind === "closure") {
+      return {
+        typeParams: [],
+        params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
+        ret: ct.ret,
+      };
+    }
+    return null;
+  }
+  // 无 resolver 直调单测：仅查本模块 headKey 下的声明，绝不跨模块回退裸名
+  if (model.headKey !== undefined) {
+    return model.sigs.get(unameOfKey(declKeyOfDecl(model.headKey, c.name))) ?? null;
+  }
+  return model.sigs.get(c.name) ?? null;
 }
 
 function memIntrinsicSig(
@@ -990,21 +1040,8 @@ function callSig(
   if (memSig !== null) return { sig: memSig, substEnv: new Map() };
   const c = e.callee;
   if (c.kind === "ident") {
-    const sig = model.sigs.get(c.name);
-    if (sig !== undefined) return { sig, substEnv: new Map() };
-    // 闭包值 / fn 形参被调：按绑定类型造签名（K-1 FlowContract 路径的返回类型来源，C3.5）
-    const ct = env.bindingType(c.name);
-    if (ct !== null && ct.kind === "closure") {
-      return {
-        sig: {
-          typeParams: [],
-          params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
-          ret: ct.ret,
-        },
-        substEnv: new Map(),
-      };
-    }
-    return null;
+    const sig = resolveIdentSig(model, c, env);
+    return sig !== null ? { sig, substEnv: new Map() } : null;
   }
   if (c.kind === "field") {
     const rt = tyOf(model, c.target, env);
@@ -1059,11 +1096,6 @@ function callSig(
       if (as !== null) return { sig: as.sig, substEnv: new Map() };
       const bs = boundMethodSig(model, env, owner, member);
       if (bs !== null) return { sig: bs, substEnv: new Map() };
-    }
-    const last = c.path[c.path.length - 1];
-    if (last !== undefined) {
-      const userLast = model.sigs.get(last);
-      if (userLast !== undefined) return { sig: userLast, substEnv: new Map() };
     }
     return null;
   }
@@ -1242,8 +1274,8 @@ function fnTypeOfExpr(model: BcModule, e: BcExpr, env: TypeEnv): CoreType | null
   if (direct?.kind === "closure") return direct;
   switch (e.kind) {
     case "ident": {
-      const sig = model.sigs.get(e.name);
-      return sig !== undefined ? closureFromSig(sig) : null;
+      const sig = resolveIdentSig(model, e, env);
+      return sig !== null ? closureFromSig(sig) : null;
     }
     case "own":
     case "unwrap":
@@ -1392,28 +1424,10 @@ export function builtinSig(
       const bs = boundMethodSig(model, env, owner, member);
       if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map([["Self", name(owner)]]) };
     }
-    const last = c.path[c.path.length - 1];
-    if (last !== undefined) {
-      const userLast = model.sigs.get(last);
-      if (userLast !== undefined) return { sig: userLast, builtin: null, substEnv: new Map() };
-    }
   }
   if (c.kind === "ident") {
-    const sig = model.sigs.get(c.name);
-    if (sig !== undefined) return { sig, builtin: null, substEnv: new Map() };
-    // 与 callSig 同一回退：函数值 / 泛型函数值的模态在绑定的 fn 类型上
-    const ct = env.bindingType(c.name);
-    if (ct !== null && ct.kind === "closure") {
-      return {
-        sig: {
-          typeParams: [],
-          params: ct.params.map((ty, i) => ({ name: `p${i}`, isSelf: false, mode: ct.modes[i] ?? null, ty })),
-          ret: ct.ret,
-        },
-        builtin: null,
-        substEnv: new Map(),
-      };
-    }
+    const sig = resolveIdentSig(model, c, env);
+    if (sig !== null) return { sig, builtin: null, substEnv: new Map() };
   }
   return calleeClosureSig(model, c, env);
 }

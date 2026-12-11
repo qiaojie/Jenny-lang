@@ -1,0 +1,12 @@
+// 闭包体内前向调用：局部 mut 视图实参不应误报
+fn caller(s: mut []str) -> i64 {
+  val g = fn[s](x: i64) -> i64 {
+    var order: Vec<isize> = Vec.new()
+    perm(s, order.as_mut_slice())
+    return x
+  }
+  return g(1)
+}
+fn perm(s: mut []str, order: mut []isize) {
+  order[0] = 1
+}

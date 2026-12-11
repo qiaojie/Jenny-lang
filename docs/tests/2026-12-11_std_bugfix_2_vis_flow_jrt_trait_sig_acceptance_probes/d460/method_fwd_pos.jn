@@ -1,0 +1,19 @@
+// impl 方法前向调用后续 impl 块中的方法：不写入，局部 mut 视图不应误报
+struct H {
+  n: i64,
+}
+impl H {
+  fn a(self, s: mut []str, o: mut []isize) {
+    self.b(s, o)
+  }
+}
+impl H {
+  fn b(self, s: mut []str, o: mut []isize) {
+    o[0] = 1
+  }
+}
+fn caller(s: mut []str) {
+  val h: H = H { n: 1 }
+  var order: Vec<isize> = Vec.new()
+  h.a(s, order.as_mut_slice())
+}

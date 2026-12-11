@@ -23,6 +23,7 @@ import { runC99P1bCodegenTests } from "../c99/p1b_codegen_tests.ts";
 import { runStdFound2aTests } from "../c99/std_found_2a_tests.ts";
 import { runStdFound2bTests } from "../c99/std_found_2b_tests.ts";
 import { runStdBugfix1Tests } from "../c99/std_bugfix_1_tests.ts";
+import { runStdBugfix2Tests } from "../c99/std_bugfix_2_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -1623,6 +1624,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T17 标准库清障包 1（D429/D351/D443/D446/D449）双端回归套件（13 项全绿）", () => {
     const summary = runStdBugfix1Tests(true);
     assert.equal(summary.failed, 0, `std_bugfix_1_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T18：标准库清障包 2（D463/D464/h05_inv_pub）双端端到端套件（9 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T18 标准库清障包 2（D463/D464/h05_inv_pub）双端回归套件（9 项全绿）", () => {
+    const summary = runStdBugfix2Tests(true);
+    assert.equal(summary.failed, 0, `std_bugfix_2_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

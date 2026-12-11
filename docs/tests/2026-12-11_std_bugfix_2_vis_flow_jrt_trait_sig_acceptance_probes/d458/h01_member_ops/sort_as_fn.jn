@@ -1,0 +1,8 @@
+import std.slice.{sort}
+fn f() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  v.push(1)
+  sort(v.as_mut_slice())
+  return v.as_slice().len()
+}

@@ -1,0 +1,24 @@
+// case: E0203-N87
+// spec: R09 §4.1（台账 D460 反例）：互递归函数 SCC 不动点推导视图流经间接写入 mut 去向时必报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn caller_mutual(mut dst: str) {
+  val s: String = String.from_str("hi")
+  ping(mut dst, s.as_str(), 2)
+}
+
+fn ping(mut d: str, v: str, n: i64) {
+  if n > 0 {
+    pong(mut d, v, n - 1)
+  }
+}
+
+fn pong(mut d: str, v: str, n: i64) {
+  if n == 0 {
+    d = v
+  } else {
+    ping(mut d, v, n - 1)
+  }
+}

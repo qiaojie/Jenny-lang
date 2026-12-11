@@ -10,6 +10,7 @@ import { classifyArenaGetRole, matchArenaBorrowCall } from "../../core/arena_acc
 import type { CoreType, FnSig } from "../../core/types.ts";
 import { type BcExpr, type BcStmt, armTailExpr } from "../borrow_cfg/ir.ts";
 import { skip } from "../skip_audit.ts";
+import { declKeyOfDecl, unameOfKey } from "../../sema/type_names.ts";
 import { assocFnCandidate, autoDeref, ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, HANDLE_OWN, containsGuard, builtinSig, elemType, isRefSentinel, flowContractEdges, hasUnknown, resolveBoundMethodSig, isExclusiveViewCore, peelNullable, selectMethodSig, subst } from "../borrow_cfg/types.ts";
 import { emitArenaViewEscape, isArenaPtrType, isArenaTokOrigin, makeFreshArenaTok, parseArenaGuardBind, r4LocalSourcesOfExpr, stampArenaGuardOrigin, type ArenaDomainSource, type R4LocalArena } from "../arena/index.ts";
 import { E0202, E0203, E0205, E0207, E0227, type Binding, type GuardSrc, dedupGuardSrc, unionGuardSrc, GUARD_OTHER, type OwnershipCtx, arenaEmit, expandAliasOf, resolveCoreExprTy, err, errGcView, gcInvolves, parseLoanTok, bindingLoanSelf, isViewTy, isDynTy, toDyn, isPlaceExpr, fieldType, placeType, lookup, captureGuard, hasSingleSliceIndexInChain, rootPath, ownMoves, bindingAt, tyOf, isRangeIndex, indexOpCall, tokInfo, tokRootForm, pureViewTy, lookupTokenBinding, plainPath, effTyOf, warnGuard, variantPayload } from "./context.ts";
@@ -416,7 +417,11 @@ export function absorbDest(ctx: OwnershipCtx,
       if (bad.some(isArenaTokOrigin)) {
         emitArenaViewEscape(arenaEmit(ctx), span, "mut_dest");
       } else {
-        err(ctx, E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.map((t) => tokRootForm(ctx, t)).join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`);
+        const usedContract = via !== undefined && bad.some((t) => via.has(t));
+        const contractFix = usedContract
+          ? "经 dyn / 函数值 / 泛型约束或无体外部声明调用时按签名契约保守合并视图来源。若被调方不存储该视图，请改为直接具名调用，或避免将局部视图与更长寿 mut 去向经抽象接口混传（或改用拥有值）。"
+          : undefined;
+        err(ctx, E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.map((t) => tokRootForm(ctx, t)).join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`, contractFix);
       }
     }
     if (ctx.state.curImpl !== null) {
@@ -1032,12 +1037,18 @@ export function originIsViewHandoff(ctx: OwnershipCtx, t: string, b: Binding): b
 }
 
 
-/** FlowImpl 查找键：与签名表同构（name / Owner.m / mod.fn）；闭包值被调无具名目标 */
-function calleeKey(ctx: OwnershipCtx, call: Extract<BcExpr, { kind: "call" }>): string | null {
+/** FlowImpl 查找键：按声明唯一身份键（unameOfKey(declKey) / implId#m / Owner.m / joined）；闭包值与局部绑定无具名目标（设计卡 FC-10） */
+export function calleeKey(ctx: OwnershipCtx, call: Extract<BcExpr, { kind: "call" }>): string | null {
   const c = call.callee;
   if (c.kind === "ident") {
+    if (c.src?.kind === "IdentExpr" && c.src.declKey !== undefined) {
+      return unameOfKey(c.src.declKey);
+    }
     const b = lookup(ctx, c.name);
-    if (b !== null && b.ty !== null && b.ty.kind === "closure") return null;
+    if (b !== null) return null;
+    if (ctx.in.model.headKey !== undefined) {
+      return unameOfKey(declKeyOfDecl(ctx.in.model.headKey, c.name));
+    }
     return c.name;
   }
   if (c.kind === "field") {
@@ -1068,8 +1079,6 @@ function calleeKey(ctx: OwnershipCtx, call: Extract<BcExpr, { kind: "call" }>): 
       const hit = assocFnCandidate(ctx.in.model, owner, member, call.implId);
       if (hit !== null) return `${hit.implId}#${member}`;
     }
-    const last = c.path[c.path.length - 1];
-    if (last !== undefined) return last;
   }
   return null;
 }
@@ -1232,7 +1241,7 @@ export function callApply(ctx: OwnershipCtx, call: Extract<BcExpr, { kind: "call
     }
     return { result, resultLoan, dests, destLoans, sig, selfInSig, viaContract };
   }
-  // FlowContract：无 FlowImpl 的调用（前向引用 / 函数值 / dyn / 泛型约束 / extern）——
+  // FlowContract：无 FlowImpl 的调用（函数值 / dyn / 泛型约束 / 无体外部声明 / SCC 兜底回退）——
   // 除 Origin 边外，按 P-38 保守规则将全部视图形参实参的 Loan（独占实参另含自身 loan）并入返回值与 mut 去向
   const recvTy = recv !== null ? tyOf(ctx, recv) : null;
   for (const edge of flowContractEdges(ctx.in.model, sig, {

@@ -1,0 +1,2 @@
+module lib.a.b
+pub fn hid() -> i64 { return 3 }

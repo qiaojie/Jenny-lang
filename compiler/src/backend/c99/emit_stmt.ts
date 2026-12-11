@@ -35,7 +35,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { isViewType } from "../../sema/predicates.ts";
 import { modKeyIn, nomName } from "../../sema/type_names.ts";
-import { lookupFnBlueprintDecl, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
+import { lookupFnBlueprintDecl, resolveEffectiveFnContracts, structInvariantWeavePolicy } from "../../sema/type_subst.ts";
 import { sanitizeCIdent, type CReturnAbi, type MonoFnInst } from "../lower/index.ts";
 import {
   C99CodegenCtx,
@@ -1586,7 +1586,6 @@ function collectFnContracts(
     readonly traitKey: string | null;
   },
 ): readonly ContractClause[] {
-  const out: ContractClause[] = [...decl.contracts];
   const bp = lookupFnBlueprintDecl(ctx.blueprintContracts, {
     modKey: spec.modKey,
     fnName: decl.name,
@@ -1595,10 +1594,14 @@ function collectFnContracts(
     traitKey: spec.traitKey,
     typeAliases: ctx.typeAliases,
   });
-  if (bp !== undefined && bp !== decl) {
-    for (const c of bp.contracts) out.push(c);
-  }
-  return out;
+  return resolveEffectiveFnContracts({
+    fnDecl: decl,
+    blueprintDecl: bp ?? null,
+    implDecl: spec.implDecl,
+    selfType: spec.selfType,
+    traits: ctx.traits,
+    typeAliases: ctx.typeAliases,
+  });
 }
 
 /** 递归收集表达式树中的全部 OldExpr 节点 */
@@ -1623,13 +1626,8 @@ function collectOldExprs(node: unknown, out: OldExpr[]): void {
 function emitEnsuresChecks(ctx: C99CodegenCtx, retVar: string | null): void {
   const fn = ctx.activeFn!;
   if (fn.decl === null) return;
-  const contracts = collectFnContracts(ctx, fn.decl, {
-    modKey: fn.modKey,
-    implDecl: fn.implDecl,
-    selfType: fn.selfType,
-    traitKey: fn.traitKey ?? null,
-  });
-  const ensures = contracts.filter((c) => c.kind === "EnsuresClause");
+  // 设计卡 FC-15：复用函数入口缓存的 fn.contracts，保证 OldExpr 节点引用与 fn.oldSnapshots 100% 一致
+  const ensures = fn.contracts.filter((c) => c.kind === "EnsuresClause");
   if (ensures.length === 0) return;
 
   const isResult = fn.retAbi.isResult;
@@ -1797,6 +1795,13 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
       ? { st: ownerStructForInv, invExprs: ownerInvExprs, selfType: inst.selfType, policy: invPolicy }
       : null;
 
+  const effectiveContracts = collectFnContracts(ctx, inst.decl, {
+    modKey: inst.modKey,
+    implDecl: inst.implDecl ?? null,
+    selfType: inst.selfType,
+    traitKey: inst.traitKey,
+  });
+
   const fnState: ActiveFnState = {
     fnName: inst.decl.name,
     mangledName: inst.mangledName,
@@ -1804,6 +1809,7 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
     decl: inst.decl,
     implDecl: inst.implDecl ?? null,
     selfType: inst.selfType,
+    contracts: effectiveContracts,
     structInvariant,
     typeEnv: env,
     typeParams: instTypeParams,
@@ -1894,14 +1900,9 @@ function emitMonoFnDef(ctx: C99CodegenCtx, inst: MonoFnInst): void {
       }
     });
 
-    // 2. 函数入口 struct invariant + requires 契约检查 + old(...) 快照采集
+    // 2. 函数入口 struct invariant + requires 契约检查 + old(...) 快照采集（设计卡 FC-15：共享 fnState.contracts）
     emitActiveFnStructInvariantCheck(ctx, "entry");
-    const contracts = collectFnContracts(ctx, inst.decl, {
-      modKey: inst.modKey,
-      implDecl: inst.implDecl ?? null,
-      selfType: inst.selfType,
-      traitKey: inst.traitKey,
-    });
+    const contracts = fnState.contracts;
     for (const c of contracts) {
       if (c.kind !== "RequiresClause") continue;
       const mark = fnState.frameSlots.length;
@@ -1992,6 +1993,7 @@ export function emitClosureBodyDef(ctx: C99CodegenCtx, rec: ClosureRecord): void
     decl: null,
     implDecl: null,
     selfType: rec.selfType,
+    contracts: [],
     typeEnv: rec.typeEnv,
     retAbi: rec.retAbi,
     retSpec: rec.expr.ret,
@@ -2816,6 +2818,7 @@ function emitBlueprintTestsEntry(ctx: C99CodegenCtx): void {
       decl: null,
       implDecl: null,
       selfType: null,
+      contracts: [],
       typeEnv: new Map(),
       retAbi: voidRetAbi,
       retSpec: null,

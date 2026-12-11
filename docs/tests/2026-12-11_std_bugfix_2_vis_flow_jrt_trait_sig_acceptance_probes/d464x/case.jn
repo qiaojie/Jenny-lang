@@ -1,0 +1,23 @@
+module case
+import case.a
+import case.b
+// b.Pick 只有 ensures result >= 0；i = 5 必须通过（不得串入 a.Pick 的 requires i >= 100）
+pub fn b_ok() -> isize {
+  val s: b.SB = b.SB { n: 0 }
+  return s.pick(5)
+}
+// a.Pick 只有 requires i >= 100；返回 -1 以下不得串入 b.Pick 的 ensures；i = 5 违反 requires
+pub fn a_req_bad() -> isize {
+  val s: a.SA = a.SA { n: 0 }
+  return s.pick(5)
+}
+// a.Pick：i = 200 通过
+pub fn a_ok() -> isize {
+  val s: a.SA = a.SA { n: 0 }
+  return s.pick(200)
+}
+// b.Pick：i = -1 违反 ensures
+pub fn b_ens_bad() -> isize {
+  val s: b.SB = b.SB { n: 0 }
+  return s.pick(-1)
+}

@@ -508,8 +508,9 @@ function checkCallModes(ctx: OwnershipCtx, evalExpr: EvalExpr, call: Extract<BcE
     });
     return;
   }
-  const sig = callSig(ctx, call) ?? (call.callee.kind === "ident" ? ctx.in.model.sigs.get(call.callee.name) : undefined);
-  if (sig !== undefined && sig !== null) {
+  // D453（设计卡 FC-9）：统一经 callSig 按声明身份键解析，彻底删除裸名回退
+  const sig = callSig(ctx, call);
+  if (sig !== null) {
     evalExpr(call.callee);
     withCallReserve(ctx, () => {
       reserveAdd(ctx, call.callee, "read");

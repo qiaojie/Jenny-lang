@@ -1,0 +1,6 @@
+// 局部闭包绑定与 std.mem.take 同名：按局部签名（只读）检查
+import std.mem
+fn ok() -> i64 {
+  val take = fn(d: i64) -> i64 { return d + 1 }
+  return take(2)
+}

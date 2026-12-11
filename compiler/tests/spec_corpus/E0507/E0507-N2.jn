@@ -1,0 +1,18 @@
+// case: E0507-N2
+// spec: R03 §1.4（台账 D464 连带小修）：impl 方法改写形参名（i -> idx）但书写更强 requires（idx >= 1 严于 i >= 0）仍报 E0507
+// expect: E0507
+// mode: run
+// milestone: M5
+
+trait Pick {
+  fn pick(self, i: isize) -> isize
+    requires i >= 0
+}
+struct S { n: isize }
+impl Pick for S {
+  fn pick(self, idx: isize) -> isize
+    requires idx >= 1
+  {
+    return self.n + idx
+  }
+}

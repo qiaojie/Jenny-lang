@@ -1,0 +1,23 @@
+```jenny_decl
+pub fn caller(s: mut []str)
+```
+
+```jenny_test
+fn tb_caller(s: mut []str) {
+  var order: [2]isize = [2]isize { 0, 0 }
+  tb_later(s, order.as_mut_slice())
+  assert(order[0] == 1)
+}
+
+fn tb_later(s: mut []str, order: mut []isize) {
+  s.swap(0, 1)
+  order[0] = 1
+}
+
+test "fwd helper" {
+  var xs: [2]str = [2]str { "a", "b" }
+  tb_caller(xs.as_mut_slice())
+  caller(xs.as_mut_slice())
+  assert(xs[0] == "a")
+}
+```

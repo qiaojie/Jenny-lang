@@ -1,0 +1,6 @@
+module case.util
+
+pub fn take(mut dest: i64) -> i64 {
+  dest = dest + 1
+  return dest
+}

@@ -275,6 +275,8 @@ export interface BcModule {
   readonly statics?: ReadonlyMap<string, CoreType | null>;
   /** 当前被检模块所属包的身份（透传自 CoreModuleFile.pkgId，供内部原语包边界判定） */
   readonly pkgId?: string;
+  /** 当前被检模块的包级模块键（供无 resolver 单测限定仅查本模块签名，绝不跨模块回退裸名，设计卡 FC-9） */
+  readonly headKey?: string;
   /** 目标指针字长（4 | 8，默认 8；透传自 declIdx.typeQueryContext.targetPtrBytes） */
   readonly targetPtrBytes?: 4 | 8;
   /** 本模块构造期收集的只读类型别名与声明索引视图（不改变 IR 语义结构） */

@@ -1,0 +1,16 @@
+// case: E0106-P31
+// spec: R05 §3.3、§4（台账 D453）：无清单单文件 import std.mem 时，本地同名自由函数 take/swap/replace 零诊断不被 std.mem 模态劫持
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖单文件，静态回归
+
+import std.mem
+
+fn take(dest: i64) -> i64 { return dest + 1 }
+fn swap(a: i64, b: i64) -> i64 { return a + b }
+fn replace(dest: i64, src: i64) -> i64 { return dest + src }
+
+fn ok() -> i64 {
+  return take(7) + swap(1, 2) + replace(3, 4)
+}

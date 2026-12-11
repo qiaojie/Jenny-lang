@@ -1,0 +1,14 @@
+// case: E0504-P5
+// spec: R05 §3.2（台账 D458）：有清单外部包经 std.slice 门面导入零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖包单元，静态回归
+
+module case
+import std.slice
+fn ok() -> bool {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v.as_slice().contains(1)
+}

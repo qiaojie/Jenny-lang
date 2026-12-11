@@ -1,0 +1,5 @@
+module case.util
+pub fn dbl(x: i64) -> i64 { return x * 2 }
+fn tri(x: i64) -> i64 { return x * 3 }
+pub fn apply_tri(x: i64) -> i64 { return apply(tri, x) }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }

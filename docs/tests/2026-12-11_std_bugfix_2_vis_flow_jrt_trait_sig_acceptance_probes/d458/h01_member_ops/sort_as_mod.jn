@@ -1,0 +1,6 @@
+import std.slice.{sort}
+fn f() -> bool {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  return sort.is_sorted(v.as_slice())
+}

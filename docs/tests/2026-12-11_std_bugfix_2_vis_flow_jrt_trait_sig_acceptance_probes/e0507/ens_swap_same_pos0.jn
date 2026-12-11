@@ -1,0 +1,14 @@
+trait Swp {
+  fn f(self, mut i: isize, mut j: isize) -> isize
+    ensures i >= 0
+}
+struct S { n: isize }
+impl Swp for S {
+  fn f(self, mut j: isize, mut i: isize) -> isize
+    ensures j >= 0
+  {
+    j = 1
+    i = 1
+    return self.n
+  }
+}

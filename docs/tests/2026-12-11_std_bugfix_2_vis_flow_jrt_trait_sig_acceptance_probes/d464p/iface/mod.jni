@@ -1,0 +1,10 @@
+```jenny_decl
+module case.iface
+pub trait Gauge {
+  fn read(mut self, k: isize) -> isize
+    requires ok_key(k)
+    ensures result == old(self.level()) + k
+  fn level(self) -> isize
+}
+pub fn ok_key(k: isize) -> bool
+```

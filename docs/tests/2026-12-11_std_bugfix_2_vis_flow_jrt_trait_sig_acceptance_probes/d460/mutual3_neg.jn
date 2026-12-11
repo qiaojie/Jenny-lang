@@ -1,0 +1,18 @@
+// 三函数环：f -> g -> h -> f，只在 h 中写 d = v
+fn caller(mut dst: str) {
+  val s: String = String.from_str("hi")
+  f1(mut dst, s.as_str(), 3)
+}
+fn f1(mut d: str, v: str, n: i64) {
+  if n > 0 { f2(mut d, v, n - 1) }
+}
+fn f2(mut d: str, v: str, n: i64) {
+  if n > 0 { f3(mut d, v, n - 1) }
+}
+fn f3(mut d: str, v: str, n: i64) {
+  if n == 0 {
+    d = v
+  } else {
+    f1(mut d, v, n - 1)
+  }
+}
