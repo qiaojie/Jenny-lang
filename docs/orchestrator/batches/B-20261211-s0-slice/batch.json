@@ -8,9 +8,9 @@
   "auto_push_develop": false,
   "defaults": {
     "blueprint_mode": "frozen",
-    "impl_cli": "agy",
-    "impl_agent_id": "agy-code",
-    "impl_model": "gemini-4-neon-high",
+    "impl_cli": "claude",
+    "impl_agent_id": "claude-code",
+    "impl_model": "sonnet-high",
     "prefix_tier": "full_skill",
     "impl_timeout_sec": 1800,
     "max_compile_heal_rounds": 3,
