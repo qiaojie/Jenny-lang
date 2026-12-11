@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
+| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
@@ -41,7 +41,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
-| Q02 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 待拍板 | — | [decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md) |
+| Q02 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 asse | [decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -112,6 +112,12 @@
 - **做了什么**：编码器诚实中止并上报问题：[CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求 — 本次打包上下文只有语言参考和 ops.jni，没有上一版 .jn。请二选一：(1) 在现有文件上直接打补丁：删除 chunks_mut 中的 assert(chunk_size > 0)，在函数体开头（任何对 s 的重绑定或可变借用之前）加入以下三行： if chunk_size <= 0 {   val _: mut []T = s.slice_mut(0, -1) } 其余内容不动。(2) 把上一版 .jn 全文附在下一轮消息中，由我返回只改动 chunks_mut 的完整文件。另外，我看不到其余 17 个函数，无法确认文件中没有别的 assert，请在打补丁后全文搜索一次。复验仍按原判据进行：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针全绿。
 - **执行信息**：claude-code（sonnet-high） · Agent 耗时 20s · 测试耗时 0s · Token 45.8k（in 2 / out 2.6k / think 2.0k / cache 6.2k） · $0.17 · 1 轮
 - **相关产出**：提交 `24e24eec` · [docs/log/tasks/T-20261211-s0-slice-ops.md](../../../log/tasks/T-20261211-s0-slice-ops.md)
+
+#### 步骤 9：人工决策 Q2（选 B）（2026-12-11 16:34:39 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 assert 为不可擦除切片越界故障。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,7 +125,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s0-slice-ops · 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）
 
-- **结论**：当前等待你拍板（规范裁定：编码器上报 CONTEXT_GAP，请裁定）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 27m52s（Agent 26m45s + 测试 1m7s）
 - **累计 Token 与费用**：claude 7.88M ($4.76)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0

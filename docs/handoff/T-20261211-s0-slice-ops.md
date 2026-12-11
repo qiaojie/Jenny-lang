@@ -85,3 +85,12 @@
 - **退回原因：** `chunks_mut` 用测试区内建 `assert(chunk_size > 0)` 充当 `R-Std-1` 防线。`R05 §2.1` 规定 `.jn` 中没有 `assert`，它只靠 `D269` 兼容期放行；擦除 `requires` 后 `jrt` 报测试断言失败、C99 报 `CONTRACT_VIOLATION`，都不是蓝图要求的内建切片故障
 - **返工条目：** ① `chunks_mut` 改为 `chunk_size <= 0` 时经内建切片操作无条件故障（如 `val _: mut []T = s.slice_mut(0, -1)`，触发 `BAD_LENGTH`），`.jn` 不得出现 `assert`；② 其余 17 个函数保持不变
 - **新登记台账：** `AF5`（摩擦）、`D458`（`std` `pkg` 子模块可被外部直接导入，编译器既有缺口）；`D269` 追加状态轨迹
+
+---
+
+## 人工决策记录（Q2：编码器上报 CONTEXT_GAP，请裁定）
+
+- **选择：** B（B：保持冻结蓝图不变，退回 IMPLEMENTING 重试）；动作：resume（→ IMPLEMENTING）
+- **说明：** 已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 assert 为不可擦除切片越界故障
+- **拍板人与时间：** human，2026-12-11 16:34:39 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q2.md`
