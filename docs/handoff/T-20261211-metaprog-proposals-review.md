@@ -128,3 +128,26 @@
   - **M1～M6 & m1～m6**：补齐完整 `R14` 7 处产生式与上下文关键字；按实测对齐 `E0105`（位置/多包；删“带约束”）与 `E0117`（收窄为非 `@builtin` 且非 `@spin fn`）；明文禁 `impl<...T>` 并更换非协议示例；补齐逐分量三态调用点、`W0203` 豁免、单射实例名（`P29b-Q5`）、`@spin fn<...T>` 作函数值、允许转发给定元函数（`P29b-Q6`）与同构变参 `p25` 现状说明；
   - **双端实测（回应附录 A.5）**：[`p29b_spun_write_all_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn) 已在当前编译器 `check`（0 诊断）、`jrt`（`✓ main：pass`）与 `c99 --rt-audit=alloc`（返回 `0`，`LIVE_ALLOCS=0`）全部通过。
 - **范围与门禁**：未修改任何现行规范卷、四大真值源、生成物、编译器源码或语料；修订日志见 [`T-20261211-metaprog-proposals-revision.md`](../log/tasks/T-20261211-metaprog-proposals-revision.md)。
+
+---
+
+## 修订稿定点复核汇总（claude-acceptance，2026-12-11）
+
+- **结论**：
+  - [`P-29b v1.1`](../design/specs/proposal/user_variadic_type_params_proposal.md) **可交用户拍板**（附录 C：原 6 Major / 6 Minor 全部闭环，新 Minor 1 项，留到第 0 步校正）；
+  - [`P-30`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 F 补正**全部落实**（附录 I：新 Minor 1 项，另建议补写 F.6 第 5 条“模板主动报编译期错误”）；
+  - [`P-16 v2.1`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 原 2 Blocker / 6 Major / 8 Minor 全部闭环，但**新发现 2 项 Major**，建议定点修订后交拍板（附录 C）：
+    - **R-1**：`$f.type.from_json(mut p)` 对 `heap i64` 字段不可能成立（`IT-1(h)`，`q01` 报 `E0516`）；对 `String?` 字段，静态路径写不出（`q03a` / `q03b`），泛型助手在 `jrt` 报 `illtyped`（`q03c`）。等价原型用按类型手写的解析函数绕过了这一步；
+    - **R-2**：`P16-Q7` 方案 B 依赖的 `spin_compile_error(...)` 在规范与 `P-30` 中都没有定义。
+- **拍板建议**：
+  - `P29b-Q1`～`Q6` 可以现在按推荐拍板；
+  - `P16-Q1`、`Q2`、`Q4`～`Q6`、`Q8`、`Q9` 可以现在拍板；
+  - `P16-Q3` 与 `Q7` 建议等 R-1、R-2 修订后再拍。
+- **证据**：探针 [`docs/tests/2026-12-11_metaprog_rereview_probes/`](../tests/2026-12-11_metaprog_rereview_probes/README.md)（7 个）；附录 A 的 28 个原探针复跑结果一致；起草线等价原型复跑 6/6 通过。
+- **待用户决定**：`P-16` 附录 C.5 列出的 5 项现行缺口是否登记台账：
+  1. 可空目标 `impl` 返回类型写具体类型报 `E0511`；
+  2. `impl<T> Tr for T?` 报 `E0516`；
+  3. `g<i64?>()` 的 `check` 与 `jrt` 结论不一致；
+  4. 嵌套可空 `(T?)?`；
+  5. 同构变参被静默丢弃。
+- **范围**：只在三份提案文末追加附录，并新增探针目录、更新本交接单与任务日志；未改提案正文、现行规范卷、真值源、生成物、编译器或语料。
