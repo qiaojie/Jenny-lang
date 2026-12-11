@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
+| T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261211-ffi-1-raw-phantom-unsafe-api | [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261211-ffi-1-raw-phantom-unsafe-api | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的硬红线规则（regress --full 未全绿时严禁 PASS / PASS_ | 低 | 已处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
 | P03 | T-20261211-ffi-1-raw-phantom-unsafe-api | 验收线退回（含健全性缺陷 1 个，自主返工）：F1：verify/ffi/unsafe_boundary.ts 的 typeHostOfExpr（及 resol | 高 | 已处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
 | P04 | T-20261211-ffi-1-raw-phantom-unsafe-api | regress 未全绿（退出码 1）： / \| E3 \| 属性登记 \| ✅ \| 0.1s \| attr-check：登记表 16 个属性，生成物与规范 | 低 | 已处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
-| P05 | T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷：FFI-1 返工清单全部 4 项（F1 | 低 | 待处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
+| P05 | T-20261211-ffi-1-raw-phantom-unsafe-api | FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷：FFI-1 返工清单全部 4 项（F1 | 低 | 已处理 | [issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md](issues/T-20261211-ffi-1-raw-phantom-unsafe-api.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -132,6 +132,12 @@
 - **做了什么**：已按您的 Q2=A 授权顺带修复了 D451（把 exec_tests 和 p1b_codegen_tests 两处写死的 std.mem 测试块计数改成结构化抗漂移断言），并同步更新了台账 D451 状态。连同此前已修完的 F1/F2/G1 返工项，本次主控 verify 全量 50 项回归、catalog 一致性、impact_scan 零预测外变化、patch_census 零新增补丁标记以及 Lean 形式化门禁全部通过并已入账，三件套收口干净，等待独立复核验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m27s · 测试耗时 4m11s · Token 402.1k（in 391.1k / out 11.0k / think 2.3k / cache 5.34M） · 5 轮
 - **相关产出**：提交 `f4b979cc` · [docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [docs/handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
+
+#### 步骤 13：主控预检与全量回归（2026-12-11 13:18:54 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261211-ffi-1-raw-phantom-unsafe-api。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m5s
+- **相关产出**：提交 `a1480eed`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,8 +145,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1：合并 ptr<T> 为 RawPtr/RawMutPtr、raw(mut)、块级 mask [Unsafe]/@unsafe_api、FfiSafe、Phantom<T> 与关 D385
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h43m（Agent 2h6m + 测试 37m46s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h47m（Agent 2h6m + 测试 41m52s）
 - **累计 Token 与费用**：agy 3.22M · claude 20.82M ($9.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [交接单](../../../handoff/T-20261211-ffi-1-raw-phantom-unsafe-api.md) · [详细流水](runs/T-20261211-ffi-1-raw-phantom-unsafe-api.md)
 - **需你留意的任务事项（共 7 项）**：
