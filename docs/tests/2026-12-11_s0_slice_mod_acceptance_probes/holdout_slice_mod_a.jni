@@ -1,0 +1,242 @@
+# `std.slice` facade holdout probes, part a (H01-H04) (acceptance line, T-20261211-s0-slice-mod)
+
+Manifest-less single file that only does `import std.slice` (whole-module form). Helper names carry a `p_` prefix because `jrt` cannot resolve a function value whose name
+collides with any function of an imported std module (see the report). Every expected value
+is a hand-computed literal or comes from a local oracle loop; the target module is never used as its own oracle.
+Inputs are chosen so that every forwarding slip between sibling functions changes the observable result
+(`first`/`last`, `starts_with`/`ends_with`, `strip_prefix`/`strip_suffix`, `position`/`rposition`,
+`position_by`/`rposition_by`, `lower_bound`/`upper_bound`, `binary_search`/`binary_search_by*`).
+
+- `H01`: `SliceExt` (8 methods) dot-calls on `[]i64` and `[]str`;
+- `H02`: `SliceCloneExt` + `SliceEqExt` (11 methods) dot-calls with asymmetric inputs and empty edges;
+- `H03`: `SliceOrdExt` (4 methods) dot-calls on duplicate runs and absent targets;
+- `H04`: every read-only method (23) called through a `mut []i64` receiver (read-only fallback) and then
+  the same view is still writable.
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+fn p_is_odd(x: i64) -> bool {
+  return x % 2 != 0
+}
+
+fn p_gt_100(x: i64) -> bool {
+  return x > 100
+}
+
+fn p_lt_5(x: i64) -> bool {
+  return x < 5
+}
+
+fn p_cmp_to_7(x: i64) -> Ordering {
+  return x.cmp(7)
+}
+
+fn p_cmp_to_8(x: i64) -> Ordering {
+  return x.cmp(8)
+}
+
+fn p_id(x: i64) -> i64 {
+  return x
+}
+
+fn p_neg(x: i64) -> i64 {
+  return -x
+}
+
+fn p_cmp_desc(a: i64, b: i64) -> Ordering {
+  return b.cmp(a)
+}
+
+fn p_str_len(s: str) -> isize {
+  return s.len()
+}
+
+test "H01 SliceExt on []i64 and []str" {
+  // index:              0  1  2  3  4  5  6
+  val a: [7]i64 = [7]i64 { 2, 3, 5, 7, 7, 9, 11 }
+  val s: []i64 = a.as_slice()
+  var mid: isize = 0
+  while mid <= 7 {
+    val (l, r) = s.split_at(mid)
+    assert(l.len() == mid && r.len() == 7 - mid)
+    if mid > 0 {
+      assert(l[mid - 1] == a[mid - 1])
+    }
+    if mid < 7 {
+      assert(r[0] == a[mid])
+    }
+    mid += 1
+  }
+  assert(s.position_by(p_is_odd) == 1)
+  assert(s.rposition_by(p_is_odd) == 6)
+  assert(s.position_by(p_gt_100) == null)
+  assert(s.rposition_by(p_gt_100) == null)
+  // partition_point: first index whose element is not < 5
+  assert(s.partition_point(p_lt_5) == 2)
+  // binary_search_by: 7 occurs at 3 and 4, 8 is absent and would insert at 5
+  val f7: slice.SearchResult = s.binary_search_by(p_cmp_to_7)
+  assert(f7 == slice.SearchResult.Found(3) || f7 == slice.SearchResult.Found(4))
+  assert(s.binary_search_by(p_cmp_to_8) == slice.SearchResult.NotFound(5))
+  // binary_search_by_key on a descending array: keys -9, -7, -5, -3, -1 are ascending
+  val d: [5]i64 = [5]i64 { 9, 7, 5, 3, 1 }
+  assert(d.as_slice().binary_search_by_key(-5, p_neg) == slice.SearchResult.Found(2))
+  assert(d.as_slice().binary_search_by_key(-4, p_neg) == slice.SearchResult.NotFound(3))
+  assert(d.as_slice().binary_search_by_key(-100, p_neg) == slice.SearchResult.NotFound(0))
+  assert(d.as_slice().binary_search_by_key(100, p_neg) == slice.SearchResult.NotFound(5))
+  assert(d.as_slice().is_sorted_by(p_cmp_desc))
+  assert(!s.is_sorted_by(p_cmp_desc))
+  assert(d.as_slice().is_sorted_by_key(p_neg))
+  assert(!s.is_sorted_by_key(p_neg))
+  // empty slice edges
+  val e: [0]i64 = [0]i64 {}
+  val (el, er) = e.as_slice().split_at(0)
+  assert(el.len() == 0 && er.len() == 0)
+  assert(e.as_slice().position_by(p_is_odd) == null)
+  assert(e.as_slice().partition_point(p_lt_5) == 0)
+  assert(e.as_slice().binary_search_by(p_cmp_to_7) == slice.SearchResult.NotFound(0))
+  assert(e.as_slice().is_sorted_by(p_cmp_desc) && e.as_slice().is_sorted_by_key(p_neg))
+  // view element type: []str
+  val w: [4]str = [4]str { "a", "bb", "ccc", "dd" }
+  assert(w.as_slice().is_sorted_by_key(p_str_len) == false)
+  val (wl, wr) = w.as_slice().split_at(3)
+  assert(wl.len() == 3 && wr[0] == "dd")
+}
+
+test "H02 SliceCloneExt and SliceEqExt" {
+  val a: [6]i64 = [6]i64 { 4, 8, 15, 16, 8, 42 }
+  val s: []i64 = a.as_slice()
+  assert(s.first() == 4)
+  assert(s.last() == 42)
+  val e: [0]i64 = [0]i64 {}
+  assert(e.as_slice().first() == null && e.as_slice().last() == null)
+  assert(s.contains(16) && !s.contains(23))
+  assert(!e.as_slice().contains(0))
+  val pre: [2]i64 = [2]i64 { 4, 8 }
+  val suf: [2]i64 = [2]i64 { 8, 42 }
+  assert(s.starts_with(pre.as_slice()) && !s.ends_with(pre.as_slice()))
+  assert(s.ends_with(suf.as_slice()) && !s.starts_with(suf.as_slice()))
+  assert(s.starts_with(e.as_slice()) && s.ends_with(e.as_slice()))
+  assert(s.starts_with(s) && s.ends_with(s))
+  // mismatch is symmetric in its index but bounded by the shorter side
+  val b: [4]i64 = [4]i64 { 4, 8, 15, 99 }
+  assert(s.mismatch(b.as_slice()) == 3)
+  assert(b.as_slice().mismatch(s) == 3)
+  assert(s.mismatch(pre.as_slice()) == 2)
+  assert(s.mismatch(s) == 6)
+  assert(e.as_slice().mismatch(s) == 0)
+  if s.strip_prefix(pre.as_slice()) is some(rest) {
+    assert(rest.len() == 4 && rest[0] == 15 && rest[3] == 42)
+  } else {
+    assert(false)
+  }
+  assert(s.strip_prefix(suf.as_slice()) == null)
+  if s.strip_suffix(suf.as_slice()) is some(head) {
+    assert(head.len() == 4 && head[0] == 4 && head[3] == 16)
+  } else {
+    assert(false)
+  }
+  assert(s.strip_suffix(pre.as_slice()) == null)
+  if s.strip_prefix(s) is some(none_left) {
+    assert(none_left.len() == 0)
+  } else {
+    assert(false)
+  }
+  // 8 occurs at 1 and 4
+  assert(s.position(8) == 1)
+  assert(s.rposition(8) == 4)
+  assert(s.position(23) == null && s.rposition(23) == null)
+  assert(s.count_eq(8) == 2 && s.count_eq(42) == 1 && s.count_eq(23) == 0)
+  assert(e.as_slice().count_eq(8) == 0)
+  // String elements (Clone + Eq, owning)
+  var names: Vec<String> = Vec.new()
+  names.push("ann".to_string())
+  names.push("bob".to_string())
+  names.push("ann".to_string())
+  val ns: []String = names.as_slice()
+  if ns.first() is some(f) {
+    assert(f == "ann".to_string())
+  } else {
+    assert(false)
+  }
+  if ns.last() is some(l) {
+    assert(l == "ann".to_string())
+  } else {
+    assert(false)
+  }
+  assert(ns.contains("bob".to_string()))
+  assert(ns.position("ann".to_string()) == 0 && ns.rposition("ann".to_string()) == 2)
+  assert(ns.count_eq("ann".to_string()) == 2)
+}
+
+test "H03 SliceOrdExt" {
+  //                       0  1  2  3  4  5  6  7
+  val a: [8]i64 = [8]i64 { 1, 3, 3, 3, 5, 8, 8, 13 }
+  val s: []i64 = a.as_slice()
+  assert(s.is_sorted())
+  assert(s.lower_bound(3) == 1 && s.upper_bound(3) == 4)
+  assert(s.lower_bound(8) == 5 && s.upper_bound(8) == 7)
+  assert(s.lower_bound(4) == 4 && s.upper_bound(4) == 4)
+  assert(s.lower_bound(0) == 0 && s.upper_bound(0) == 0)
+  assert(s.lower_bound(99) == 8 && s.upper_bound(99) == 8)
+  assert(s.lower_bound(13) == 7 && s.upper_bound(13) == 8)
+  val r3: slice.SearchResult = s.binary_search(3)
+  assert(r3 == slice.SearchResult.Found(1) || r3 == slice.SearchResult.Found(2) || r3 == slice.SearchResult.Found(3))
+  assert(s.binary_search(13) == slice.SearchResult.Found(7))
+  assert(s.binary_search(4) == slice.SearchResult.NotFound(4))
+  assert(s.binary_search(0) == slice.SearchResult.NotFound(0))
+  assert(s.binary_search(14) == slice.SearchResult.NotFound(8))
+  val u: [3]i64 = [3]i64 { 2, 1, 3 }
+  assert(!u.as_slice().is_sorted())
+  val e: [0]i64 = [0]i64 {}
+  assert(e.as_slice().is_sorted())
+  assert(e.as_slice().lower_bound(1) == 0 && e.as_slice().upper_bound(1) == 0)
+  assert(e.as_slice().binary_search(1) == slice.SearchResult.NotFound(0))
+}
+
+test "H04 read-only fallback through a mut []i64 receiver" {
+  var a: [6]i64 = [6]i64 { 1, 3, 3, 6, 8, 10 }
+  if true {
+    val m: mut []i64 = a.as_mut_slice()
+    val pre: [2]i64 = [2]i64 { 1, 3 }
+    val suf: [2]i64 = [2]i64 { 8, 10 }
+    // SliceExt
+    if true {
+      val (l, r) = m.split_at(2)
+      assert(l.len() == 2 && r.len() == 4 && r[0] == 3)
+    }
+    assert(m.position_by(p_is_odd) == 0 && m.rposition_by(p_is_odd) == 2)
+    assert(m.binary_search_by(p_cmp_to_8) == slice.SearchResult.Found(4))
+    assert(m.binary_search_by_key(6, p_id) == slice.SearchResult.Found(3))
+    assert(m.binary_search_by_key(7, p_id) == slice.SearchResult.NotFound(4))
+    assert(m.partition_point(p_lt_5) == 3)
+    assert(!m.is_sorted_by(p_cmp_desc) && !m.is_sorted_by_key(p_neg))
+    // SliceCloneExt + SliceEqExt
+    assert(m.first() == 1 && m.last() == 10)
+    assert(m.contains(6) && !m.contains(7))
+    assert(m.starts_with(pre.as_slice()) && m.ends_with(suf.as_slice()))
+    assert(m.mismatch(pre.as_slice()) == 2)
+    if m.strip_prefix(pre.as_slice()) is some(p) {
+      assert(p.len() == 4 && p[0] == 3)
+    } else {
+      assert(false)
+    }
+    if m.strip_suffix(suf.as_slice()) is some(q) {
+      assert(q.len() == 4 && q[3] == 6)
+    } else {
+      assert(false)
+    }
+    assert(m.position(3) == 1 && m.rposition(3) == 2 && m.count_eq(3) == 2)
+    // SliceOrdExt
+    assert(m.is_sorted())
+    assert(m.lower_bound(3) == 1 && m.upper_bound(3) == 3)
+    assert(m.binary_search(10) == slice.SearchResult.Found(5))
+    // the exclusive view is still writable after the read-only calls
+    m[0] = 100
+    assert(!m.is_sorted())
+  }
+  assert(a[0] == 100)
+}
+```

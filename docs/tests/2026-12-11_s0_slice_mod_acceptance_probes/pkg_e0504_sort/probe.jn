@@ -1,0 +1,5 @@
+import std.slice.sort.{sort}
+
+pub fn f(s: mut []i64) {
+  sort(s)
+}

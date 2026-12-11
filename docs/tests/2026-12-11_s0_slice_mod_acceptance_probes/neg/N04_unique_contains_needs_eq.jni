@@ -1,0 +1,18 @@
+# negative probe N04_unique_contains_needs_eq (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N04_unique_contains_needs_eq" {
+  var v: Vec<PBox> = Vec.new()
+  v.push(PBox { key: 1, payload: new heap i64 { 1 } })
+  val hit: bool = v.as_slice().contains(PBox { key: 1, payload: new heap i64 { 1 } })
+}
+```

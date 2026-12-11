@@ -1,0 +1,21 @@
+// D463 repro: a local top-level function used as a function VALUE whose name equals any function
+// of an imported std module (here the private helper `heapsort_range` of std.slice.sort; test-block
+// helpers such as `cmp_desc` / `abs_i64` of sort.jni collide too) is "undefined" in jrt.
+// Expected: `run --fn main` returns 1 on both backends. Actual: C99 prints 1, jrt is unrunnable
+// ("未定义的名字 heapsort_range"). Direct calls `heapsort_range(1, 2)` are not affected.
+import std.slice
+
+fn heapsort_range(a: i64, b: i64) -> Ordering {
+  return b.cmp(a)
+}
+
+fn apply(f: fn(i64, i64) -> Ordering) -> Ordering {
+  return f(1, 2)
+}
+
+pub fn main() -> i64 {
+  if apply(heapsort_range) == Ordering.Greater {
+    return 1
+  }
+  return 0
+}

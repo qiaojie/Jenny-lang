@@ -1,0 +1,5 @@
+import std.slice.ops.{first}
+
+pub fn f(s: []i64) -> i64? {
+  return first(s)
+}

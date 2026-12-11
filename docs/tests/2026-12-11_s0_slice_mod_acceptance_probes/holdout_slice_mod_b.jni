@@ -1,0 +1,249 @@
+# `std.slice` facade holdout probes, part b (H05-H07) (acceptance line, T-20261211-s0-slice-mod)
+
+Manifest-less single file that only does `import std.slice`. Exclusive mutable family through dot calls on
+`mut []T`; every expected value comes from a local oracle (index formulas or literals).
+
+- `H05`: `MutSliceExt` structural methods: `reverse`, `rotate_left` vs `rotate_right` on every
+  `k` in `0..=n` for `n` in `0..=7` (asymmetric results), `split_first_mut` write-through and empty edge,
+  `chunks_mut` call count / chunk lengths / write-through, `dedup_by_in_place`;
+- `H06`: `MutSliceCloneExt` + `MutSliceEqExt`: `fill`, `copy_from_slice` (aliasing-free write-through),
+  `dedup_in_place` return value and kept prefix;
+- `H07`: sort entry points: the three unstable ones on `i64`, and stability of `sort` / `sort_by` /
+  `sort_by_key` on 48 `Ord`-by-key records with 3 keys (an unstable sort reorders equal keys on this input).
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PRec {
+  pub key: i64,
+  pub seq: i64,
+}
+
+impl Eq for PRec {
+  pub fn eq(self, other: PRec) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for PRec {
+  pub fn cmp(self, other: PRec) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+fn p_rec_key(r: PRec) -> i64 {
+  return r.key
+}
+
+fn p_rec_desc(a: PRec, b: PRec) -> Ordering {
+  return b.key.cmp(a.key)
+}
+
+fn p_desc(a: i64, b: i64) -> Ordering {
+  return b.cmp(a)
+}
+
+fn p_neg(x: i64) -> i64 {
+  return -x
+}
+
+fn p_same_mod10(a: i64, b: i64) -> bool {
+  return (a % 10) == (b % 10)
+}
+
+fn p_records() -> Vec<PRec> {
+  var v: Vec<PRec> = Vec.new()
+  var i: i64 = 0
+  while i < 48 {
+    v.push(PRec { key: (i * 5) % 3, seq: i })
+    i += 1
+  }
+  return v
+}
+
+fn p_stable_asc(v: []PRec) -> bool {
+  var i: isize = 1
+  while i < v.len() {
+    if v[i - 1].key > v[i].key {
+      return false
+    }
+    if v[i - 1].key == v[i].key && v[i - 1].seq > v[i].seq {
+      return false
+    }
+    i += 1
+  }
+  return true
+}
+
+fn p_stable_desc(v: []PRec) -> bool {
+  var i: isize = 1
+  while i < v.len() {
+    if v[i - 1].key < v[i].key {
+      return false
+    }
+    if v[i - 1].key == v[i].key && v[i - 1].seq > v[i].seq {
+      return false
+    }
+    i += 1
+  }
+  return true
+}
+
+fn p_seq_sum(v: []PRec) -> i64 {
+  var t: i64 = 0
+  for r in v {
+    t += r.seq
+  }
+  return t
+}
+
+test "H05 MutSliceExt structural methods" {
+  var n: isize = 0
+  while n <= 7 {
+    var k: isize = 0
+    while k <= n {
+      var a: Vec<i64> = Vec.new()
+      var b: Vec<i64> = Vec.new()
+      var i: isize = 0
+      while i < n {
+        a.push(i.as<i64>())
+        b.push(i.as<i64>())
+        i += 1
+      }
+      a.as_mut_slice().rotate_left(k)
+      b.as_mut_slice().rotate_right(k)
+      i = 0
+      while i < n {
+        assert(a[i] == ((i + k) % n).as<i64>())
+        assert(b[i] == ((i + n - k) % n).as<i64>())
+        i += 1
+      }
+      a.as_mut_slice().reverse()
+      i = 0
+      while i < n {
+        assert(a[i] == ((n - 1 - i + k) % n).as<i64>())
+        i += 1
+      }
+      k += 1
+    }
+    n += 1
+  }
+
+  var one: [3]i64 = [3]i64 { 7, 8, 9 }
+  if true {
+    if one.as_mut_slice().split_first_mut() is some((h, t)) {
+      assert(h.len() == 1 && t.len() == 2 && h[0] == 7 && t[0] == 8)
+      h[0] = 70
+      t[1] = 90
+    } else {
+      assert(false)
+    }
+  }
+  assert(one[0] == 70 && one[1] == 8 && one[2] == 90)
+  var none: [0]i64 = [0]i64 {}
+  assert(none.as_mut_slice().split_first_mut() == null)
+
+  var buf: [7]i64 = [7]i64 { 0, 0, 0, 0, 0, 0, 0 }
+  var calls: isize = 0
+  var lens: [4]isize = [4]isize { 0, 0, 0, 0 }
+  buf.as_mut_slice().chunks_mut(3, fn[mut calls, mut lens](c: mut []i64) -> void {
+    lens[calls] = c.len()
+    calls += 1
+    c[0] = calls.as<i64>()
+  })
+  assert(calls == 3 && lens[0] == 3 && lens[1] == 3 && lens[2] == 1)
+  assert(buf[0] == 1 && buf[3] == 2 && buf[6] == 3 && buf[1] == 0)
+  calls = 0
+  buf.as_mut_slice().chunks_mut(1, fn[mut calls](c: mut []i64) -> void {
+    calls += 1
+    c[0] = 10 * calls.as<i64>()
+  })
+  assert(calls == 7 && buf[0] == 10 && buf[6] == 70)
+  calls = 0
+  none.as_mut_slice().chunks_mut(2, fn[mut calls](c: mut []i64) -> void {
+    calls += 1
+  })
+  assert(calls == 0)
+
+  // dedup_by_in_place: groups by last digit
+  var d: [8]i64 = [8]i64 { 11, 21, 31, 2, 12, 3, 43, 13 }
+  val kept: isize = d.as_mut_slice().dedup_by_in_place(p_same_mod10)
+  assert(kept == 3)
+  assert(d[0] == 11 && d[1] == 2 && d[2] == 3)
+}
+
+test "H06 MutSliceCloneExt and MutSliceEqExt" {
+  var a: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  a.as_mut_slice().fill(9)
+  assert(a[0] == 9 && a[4] == 9)
+  var e: [0]i64 = [0]i64 {}
+  e.as_mut_slice().fill(1)
+  val src: [5]i64 = [5]i64 { 5, 4, 3, 2, 1 }
+  a.as_mut_slice().copy_from_slice(src.as_slice())
+  assert(a[0] == 5 && a[2] == 3 && a[4] == 1 && src[0] == 5)
+  val e2: [0]i64 = [0]i64 {}
+  e.as_mut_slice().copy_from_slice(e2.as_slice())
+  // copy into a window of a Vec only touches that window
+  var v: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  while i < 6 {
+    v.push(0)
+    i += 1
+  }
+  val two: [2]i64 = [2]i64 { 7, 8 }
+  v.as_mut_slice().slice_mut(2, 2).copy_from_slice(two.as_slice())
+  assert(v[1] == 0 && v[2] == 7 && v[3] == 8 && v[4] == 0)
+  // String fill (Clone, owning element)
+  var names: Vec<String> = Vec.new()
+  names.push("a".to_string())
+  names.push("b".to_string())
+  names.as_mut_slice().fill("z".to_string())
+  assert(names[0] == "z".to_string() && names[1] == "z".to_string())
+
+  var d: [9]i64 = [9]i64 { 1, 1, 2, 2, 2, 3, 1, 1, 4 }
+  val kept: isize = d.as_mut_slice().dedup_in_place()
+  assert(kept == 5)
+  assert(d[0] == 1 && d[1] == 2 && d[2] == 3 && d[3] == 1 && d[4] == 4)
+  var all_same: [4]i64 = [4]i64 { 6, 6, 6, 6 }
+  assert(all_same.as_mut_slice().dedup_in_place() == 1)
+  assert(e.as_mut_slice().dedup_in_place() == 0)
+}
+
+test "H07 sort entry points and stability" {
+  var x: [9]i64 = [9]i64 { 5, -3, 8, 0, 8, 2, -7, 1, 4 }
+  x.as_mut_slice().sort_unstable()
+  assert(x[0] == -7 && x[1] == -3 && x[2] == 0 && x[3] == 1 && x[4] == 2 && x[5] == 4 && x[6] == 5 && x[7] == 8 && x[8] == 8)
+  x.as_mut_slice().sort_unstable_by(p_desc)
+  assert(x[0] == 8 && x[1] == 8 && x[2] == 5 && x[8] == -7)
+  x.as_mut_slice().sort_unstable_by_key(p_neg)
+  assert(x[0] == 8 && x[8] == -7)
+  x.as_mut_slice().sort()
+  assert(x[0] == -7 && x[8] == 8)
+  x.as_mut_slice().sort_by(p_desc)
+  assert(x[0] == 8 && x[8] == -7)
+  x.as_mut_slice().sort_by_key(p_neg)
+  assert(x[0] == 8 && x[8] == -7)
+
+  var r1: Vec<PRec> = p_records()
+  r1.as_mut_slice().sort()
+  assert(p_stable_asc(r1.as_slice()) && p_seq_sum(r1.as_slice()) == 1128)
+  var r2: Vec<PRec> = p_records()
+  r2.as_mut_slice().sort_by(p_rec_desc)
+  assert(p_stable_desc(r2.as_slice()) && p_seq_sum(r2.as_slice()) == 1128)
+  var r3: Vec<PRec> = p_records()
+  r3.as_mut_slice().sort_by_key(p_rec_key)
+  assert(p_stable_asc(r3.as_slice()) && p_seq_sum(r3.as_slice()) == 1128)
+  // unstable entry points on records: ordered by key and a permutation (stability not required)
+  var r4: Vec<PRec> = p_records()
+  r4.as_mut_slice().sort_unstable()
+  assert(r4.as_slice().is_sorted() && p_seq_sum(r4.as_slice()) == 1128)
+  var r5: Vec<PRec> = p_records()
+  r5.as_mut_slice().sort_unstable_by(p_rec_desc)
+  assert(r5.as_slice().is_sorted_by(p_rec_desc) && p_seq_sum(r5.as_slice()) == 1128)
+  var r6: Vec<PRec> = p_records()
+  r6.as_mut_slice().sort_unstable_by_key(p_rec_key)
+  assert(r6.as_slice().is_sorted_by_key(p_rec_key) && p_seq_sum(r6.as_slice()) == 1128)
+}
+```

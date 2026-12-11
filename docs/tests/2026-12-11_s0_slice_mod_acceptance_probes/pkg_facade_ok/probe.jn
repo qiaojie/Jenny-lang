@@ -1,0 +1,25 @@
+import std.slice
+
+pub fn f(s: mut []i64) -> i64 {
+  s.sort_unstable()
+  var acc: i64 = s.lower_bound(3).as<i64>() * 100
+  if slice.binary_search(s, 99) == slice.SearchResult.NotFound(s.len()) {
+    acc += 10000
+  }
+  s.rotate_left(1)
+  if s.first() is some(x) {
+    acc += x
+  }
+  if s.last() is some(y) {
+    acc += y * 10
+  }
+  return acc
+}
+
+pub fn main() -> i64 {
+  var a: [4]i64 = [4]i64 { 4, 2, 3, 1 }
+  val acc: i64 = f(a.as_mut_slice())
+  // Self-checking on every backend: any other value faults with INDEX_OUT_OF_BOUNDS.
+  val expect_tbl: [1]i64 = [1]i64 { 10212 }
+  return expect_tbl[(acc - 10212).as<isize>()]
+}

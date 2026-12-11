@@ -1,0 +1,16 @@
+# contract fault probe F04_rotate_right_neg (dot call through the facade trait)
+
+Expected: the single test faults (`CONTRACT_VIOLATION` from the trait / free-function `requires`, or a built-in
+bounds fault); it must never pass. No `assert` is used, so a C99 `CONTRACT_VIOLATION` cannot come from the test itself.
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+test "F04_rotate_right_neg" {
+  var buf: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  var bad: isize = -1
+  buf.as_mut_slice().rotate_right(bad)
+}
+```

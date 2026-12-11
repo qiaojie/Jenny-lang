@@ -1,0 +1,18 @@
+# negative probe N02_readonly_slice_sort (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N02_readonly_slice_sort" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.as_slice().sort()
+}
+```

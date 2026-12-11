@@ -1,0 +1,266 @@
+# `std.slice` facade holdout probes, part c (H08-H10) (acceptance line, T-20261211-s0-slice-mod)
+
+Manifest-less single file that only does `import std.slice`.
+
+- `H08`: `UniqueMove` element type (`heap` payload, no `Clone` / `Eq` / `Ord`) through every unconstrained
+  method of `SliceExt` (8) and `MutSliceExt` (10); payloads must follow their records and nothing leaks;
+- `H09`: `[N]T.as_slice()` / `[N]T.as_mut_slice()` projections calling extension methods (closed `D429`);
+- `H10`: all 38 re-exported free functions and `SearchResult` reachable through the module-qualified
+  path `slice.<name>` after `import std.slice`.
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub seq: i64,
+  pub payload: heap i64,
+}
+
+fn p_box(key: i64, seq: i64) -> PBox {
+  return PBox { key: key, seq: seq, payload: new heap i64 { key * 1000 + seq } }
+}
+
+fn p_boxes(n: i64) -> Vec<PBox> {
+  var v: Vec<PBox> = Vec.new()
+  var i: i64 = 0
+  while i < n {
+    v.push(p_box((i * 7) % 4, i))
+    i += 1
+  }
+  return v
+}
+
+fn p_intact(v: []PBox) -> bool {
+  for b in v {
+    if *b.payload != b.key * 1000 + b.seq {
+      return false
+    }
+  }
+  return true
+}
+
+fn p_seq_sum(v: []PBox) -> i64 {
+  var t: i64 = 0
+  for b in v {
+    t += b.seq
+  }
+  return t
+}
+
+fn p_box_cmp(a: PBox, b: PBox) -> Ordering {
+  return a.key.cmp(b.key)
+}
+
+fn p_box_key(b: PBox) -> i64 {
+  return b.key
+}
+
+fn p_box_key_is_2(b: PBox) -> bool {
+  return b.key == 2
+}
+
+fn p_box_key_lt_2(b: PBox) -> bool {
+  return b.key < 2
+}
+
+fn p_box_to_2(b: PBox) -> Ordering {
+  return b.key.cmp(2)
+}
+
+fn p_box_same_key(a: PBox, b: PBox) -> bool {
+  return a.key == b.key
+}
+
+fn p_stable(v: []PBox) -> bool {
+  var i: isize = 1
+  while i < v.len() {
+    if v[i - 1].key > v[i].key {
+      return false
+    }
+    if v[i - 1].key == v[i].key && v[i - 1].seq > v[i].seq {
+      return false
+    }
+    i += 1
+  }
+  return true
+}
+
+fn p_lt(a: i64, b: i64) -> Ordering {
+  return a.cmp(b)
+}
+
+fn p_id(x: i64) -> i64 {
+  return x
+}
+
+fn p_is_even(x: i64) -> bool {
+  return x % 2 == 0
+}
+
+fn p_lt_3(x: i64) -> bool {
+  return x < 3
+}
+
+fn p_to_3(x: i64) -> Ordering {
+  return x.cmp(3)
+}
+
+fn p_eq(a: i64, b: i64) -> bool {
+  return a == b
+}
+
+test "H08 UniqueMove elements through unconstrained extension methods" {
+  // keys of p_boxes(12): seq 0..11 -> key (seq * 7) % 4 = 0,3,2,1,0,3,2,1,0,3,2,1
+  var v: Vec<PBox> = p_boxes(12)
+  if true {
+    val s: []PBox = v.as_slice()
+    val (l, r) = s.split_at(5)
+    assert(l.len() == 5 && r.len() == 7 && r[0].seq == 5)
+    assert(s.position_by(p_box_key_is_2) == 2 && s.rposition_by(p_box_key_is_2) == 10)
+    assert(!s.is_sorted_by(p_box_cmp) && !s.is_sorted_by_key(p_box_key))
+  }
+  v.as_mut_slice().sort_by(p_box_cmp)
+  assert(p_stable(v.as_slice()) && p_intact(v.as_slice()) && p_seq_sum(v.as_slice()) == 66)
+  if true {
+    val s: []PBox = v.as_slice()
+    assert(s.is_sorted_by(p_box_cmp) && s.is_sorted_by_key(p_box_key))
+    assert(s.partition_point(p_box_key_lt_2) == 6)
+    val f: slice.SearchResult = s.binary_search_by(p_box_to_2)
+    assert(f.is_found() && f.index() >= 6 && f.index() < 9)
+    val g: slice.SearchResult = s.binary_search_by_key(3, p_box_key)
+    assert(g.is_found() && g.index() >= 9)
+    assert(s.binary_search_by_key(7, p_box_key) == slice.SearchResult.NotFound(12))
+  }
+  v.as_mut_slice().reverse()
+  assert(v[0].key == 3 && v[0].seq == 9 && v[11].key == 0 && v[11].seq == 0)
+  v.as_mut_slice().sort_by_key(p_box_key)
+  assert(p_stable(v.as_slice()) == false)
+  v.as_mut_slice().sort_unstable_by(p_box_cmp)
+  assert(v.as_slice().is_sorted_by(p_box_cmp) && p_intact(v.as_slice()) && p_seq_sum(v.as_slice()) == 66)
+  v.as_mut_slice().reverse()
+  v.as_mut_slice().sort_unstable_by_key(p_box_key)
+  assert(v.as_slice().is_sorted_by_key(p_box_key) && p_intact(v.as_slice()))
+  // rotate_left vs rotate_right on non-copyable elements
+  var w: Vec<PBox> = p_boxes(5)
+  w.as_mut_slice().rotate_left(2)
+  assert(w[0].seq == 2 && w[4].seq == 1 && p_intact(w.as_slice()))
+  w.as_mut_slice().rotate_right(3)
+  assert(w[0].seq == 4 && w[1].seq == 0 && w[4].seq == 3 && p_intact(w.as_slice()))
+  if true {
+    if w.as_mut_slice().split_first_mut() is some((h, t)) {
+      assert(h.len() == 1 && t.len() == 4 && h[0].seq == 4)
+      h[0].seq = 40
+    } else {
+      assert(false)
+    }
+  }
+  assert(w[0].seq == 40)
+  var calls: isize = 0
+  w.as_mut_slice().chunks_mut(2, fn[mut calls](c: mut []PBox) -> void {
+    calls += 1
+    c.reverse()
+  })
+  assert(calls == 3 && w[0].seq == 0 && w[1].seq == 40 && w[4].seq == 3)
+  // dedup_by_in_place on a sorted UniqueMove sequence keeps one record per key
+  var u: Vec<PBox> = p_boxes(12)
+  u.as_mut_slice().sort_by(p_box_cmp)
+  val kept: isize = u.as_mut_slice().dedup_by_in_place(p_box_same_key)
+  assert(kept == 4)
+  assert(u[0].key == 0 && u[1].key == 1 && u[2].key == 2 && u[3].key == 3)
+  assert(u[0].seq == 0 && u[1].seq == 3 && u[2].seq == 2 && u[3].seq == 1)
+  assert(u.len() == 12 && p_intact(u.as_slice()))
+}
+
+test "H09 fixed arrays project explicitly into the extension traits" {
+  val a: [5]i64 = [5]i64 { 4, 1, 3, 1, 5 }
+  assert(a.as_slice().contains(3) && !a.as_slice().contains(2))
+  assert(a.as_slice().position(1) == 1 && a.as_slice().rposition(1) == 3)
+  assert(a.as_slice().first() == 4 && a.as_slice().last() == 5)
+  var b: [5]i64 = [5]i64 { 4, 1, 3, 1, 5 }
+  b.as_mut_slice().sort_unstable()
+  assert(b[0] == 1 && b[1] == 1 && b[2] == 3 && b[3] == 4 && b[4] == 5)
+  assert(b.as_slice().is_sorted() && b.as_slice().lower_bound(3) == 2)
+  b.as_mut_slice().rotate_left(1)
+  assert(b[0] == 1 && b[4] == 1)
+  val m: mut []i64 = b.as_mut_slice()
+  assert(m.contains(5) && m.count_eq(1) == 2)
+  m.sort()
+  assert(m.is_sorted())
+}
+
+test "H10 all 38 re-exported free functions via slice.<name>" {
+  val a: [6]i64 = [6]i64 { 1, 2, 2, 3, 5, 8 }
+  val s: []i64 = a.as_slice()
+  val pre: [2]i64 = [2]i64 { 1, 2 }
+  val suf: [2]i64 = [2]i64 { 5, 8 }
+  // ops (18)
+  assert(slice.first(s) == 1 && slice.last(s) == 8)
+  assert(slice.contains(s, 3) && slice.starts_with(s, pre.as_slice()) && slice.ends_with(s, suf.as_slice()))
+  assert(slice.mismatch(s, pre.as_slice()) == 2)
+  if slice.strip_prefix(s, pre.as_slice()) is some(p) {
+    assert(p.len() == 4 && p[0] == 2)
+  } else {
+    assert(false)
+  }
+  if slice.strip_suffix(s, suf.as_slice()) is some(q) {
+    assert(q.len() == 4 && q[3] == 3)
+  } else {
+    assert(false)
+  }
+  if true {
+    val (l, r) = slice.split_at(s, 4)
+    assert(l.len() == 4 && r[0] == 5)
+  }
+  var m: [6]i64 = [6]i64 { 1, 2, 2, 3, 5, 8 }
+  if true {
+    if slice.split_first_mut(m.as_mut_slice()) is some((h, t)) {
+      assert(h[0] == 1 && t.len() == 5)
+    } else {
+      assert(false)
+    }
+  }
+  var calls: isize = 0
+  slice.chunks_mut(m.as_mut_slice(), 4, fn[mut calls](c: mut []i64) -> void {
+    calls += 1
+  })
+  assert(calls == 2)
+  slice.reverse(m.as_mut_slice())
+  assert(m[0] == 8 && m[5] == 1)
+  slice.rotate_left(m.as_mut_slice(), 1)
+  assert(m[0] == 5 && m[5] == 8)
+  slice.rotate_right(m.as_mut_slice(), 1)
+  assert(m[0] == 8 && m[5] == 1)
+  slice.fill(m.as_mut_slice(), 0)
+  assert(m[0] == 0 && m[5] == 0)
+  slice.copy_from_slice(m.as_mut_slice(), s)
+  assert(m[0] == 1 && m[5] == 8)
+  assert(slice.dedup_in_place(m.as_mut_slice()) == 5)
+  slice.copy_from_slice(m.as_mut_slice(), s)
+  assert(slice.dedup_by_in_place(m.as_mut_slice(), p_eq) == 5)
+  // search (11 + SearchResult)
+  assert(slice.position(s, 2) == 1 && slice.rposition(s, 2) == 2)
+  assert(slice.position_by(s, p_is_even) == 1 && slice.rposition_by(s, p_is_even) == 5)
+  assert(slice.count_eq(s, 2) == 2)
+  assert(slice.binary_search(s, 5) == slice.SearchResult.Found(4))
+  assert(slice.binary_search_by(s, p_to_3) == slice.SearchResult.Found(3))
+  assert(slice.binary_search_by_key(s, 4, p_id) == slice.SearchResult.NotFound(4))
+  assert(slice.partition_point(s, p_lt_3) == 3)
+  assert(slice.lower_bound(s, 2) == 1 && slice.upper_bound(s, 2) == 3)
+  val sr: slice.SearchResult = slice.SearchResult.NotFound(4)
+  assert(!sr.is_found() && sr.index() == 4 && sr.clone() == sr)
+  // sort (9)
+  assert(slice.is_sorted(s) && slice.is_sorted_by(s, p_lt) && slice.is_sorted_by_key(s, p_id))
+  var x: [5]i64 = [5]i64 { 3, 1, 2, 5, 4 }
+  slice.sort_unstable(x.as_mut_slice())
+  assert(x[0] == 1 && x[4] == 5)
+  slice.sort_unstable_by(x.as_mut_slice(), p_lt)
+  slice.sort_unstable_by_key(x.as_mut_slice(), p_id)
+  slice.sort(x.as_mut_slice())
+  slice.sort_by(x.as_mut_slice(), p_lt)
+  slice.sort_by_key(x.as_mut_slice(), p_id)
+  assert(x[0] == 1 && x[1] == 2 && x[2] == 3 && x[3] == 4 && x[4] == 5)
+}
+```

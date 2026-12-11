@@ -50,3 +50,40 @@
 ## 不做什么
 
 - **严禁修改** `library/std/slice/mod.jni`、`library/std/mod.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件（本批验收全部通过后，再由人工统一将 `pub import std.slice` 挂入 `library/std/mod.jni` 并将 `CHECKLIST.md` 升格为 `Production`）。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/mod`（`library/std/slice/mod.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 人工决策记录（Q1：编码器上报 SPEC_FRICTION，请裁定）
+
+- **选择：** B（B：保持冻结蓝图不变，退回 IMPLEMENTING 重试）；动作：resume（→ IMPLEMENTING）
+- **说明：** 阻塞项是预检第 2 项台账点名口径问题（D461），与 mod.jn 无关；已在任务日志补“## 台账闭环”声明（提交 7ae280fc），预检第 2 项现已通过。mod.jn 保持原样、不要改动，直接按现有实现提交进入预检。
+- **拍板人与时间：** human，2026-12-11 20:12:56 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-mod_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/mod`（`library/std/slice/mod.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-12-11（验收对象提交 `8b144245`，merge-base `4ef7d073`）
+- **报告：** [`2026-12-11_s0_slice_mod_acceptance.md`](../tests/2026-12-11_s0_slice_mod_acceptance.md)（探针目录 `2026-12-11_s0_slice_mod_acceptance_probes/`）
+- **要点：** 冻结蓝图与仓内全部 `.jni`、`Tapestry.toml`、`CHECKLIST.md` 0 字节改动；`mod.jn` 8 个 `impl` 块、38 个方法全部一行同名转发，零分配、零 CJK、无算法复制；留出 11/11 在 `jrt`、C99 64 位、C99 32 位（ASan+UBSan，live=0）全绿，外部有清单包 `import std.slice` 双端双字长自校验通过，`[N]T.as_slice()` / `as_mut_slice()` 点调用（`D429`）双端全绿，`UniqueMove` 元素可用全部无约束方法；反向探针 11 条按期拒绝；契约故障探针 6/6 双端故障；撤回变异 15/15 击杀（12 刀仅留出可杀）。
+- **附注（`PASS_WITH_NOTES`）：** ① 交接单要求的 `E0504` 封装隔离未能验真，既有 `D458` 仍开放（编译器侧，与本实现无关），探针已入库并在 `todo.md` 挂待办；② 新登记既有缺陷 `D463`（`jrt` 函数值与 `std` 模块树同名函数冲突）、`D464`（Trait `requires`/`ensures` 不作用于实现方法），对本门面无实际影响；③ `mod.jni` 说明段漏列 `dedup_by_in_place`，留待人工修订冻结蓝图时顺手补；④ 本单编码器与验收线同属 Claude 系。

@@ -126,6 +126,8 @@
 | [**D460**](#d460) | 同模块直接调用**定义在调用者之后**的具名函数时，所有权检查器查不到被调方 `FlowImpl`，回退 `FlowContract`，对“`mut` 视图形参 + 另一个局部 `mut` 视图实参”的调用误报 `E0203`（诊断注“此处使用签名契约”）；同样的函数挪到调用者之前即零诊断，与 `R09 §4.1`“直接调用选用 `FlowImpl`、调用图强连通分量求不动点”不符 | `T-20261211-s0-slice-sort` 独立验收（编码器首轮 `E0203` 自愈归因；[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)，探针 `x_d460_forward_ref_e0203`） | verify/ownership/origin.ts（无 `FlowImpl` 时回退契约）+ verify/ownership/flow.ts（按源码顺序逐函数登记 `ledger.impls`） | 🟡 Minor | 开放 | 待排期（误拒，不漏报；std 编码器已因此多 1 轮自愈，见 `AF6`） |
 | [**D461**](#d461) | `preflight` 第 2 项“台账点名”过宽：交接单“要做什么”部分出现的任意 `Dxxx`（含排期依赖、验收附加条件等非本单处理对象）都要求本单改台账或在任务日志写豁免；`frozen` 模式 std 编码器只能写 `.jn`，遇到即无法闭环，只能 `REPORT_ISSUE` 停单并耗掉预检重试 | `T-20261211-s0-slice-mod` 决策单 Q1（交接单两处提到已关闭的 `D429`；2026-12-11 `claude-code` 排查） | tools/preflight.ts（第 2 项“台账点名”，约第 845–853 行） | 🟡 Minor | 开放 | 待排期（修前交接单只在需本单处理的条目处写 `Dxxx`，依赖说明改写成文字或在任务日志预置豁免） |
 | [**D462**](#d462) | `preflight` 第 2 项豁免判定对任务日志全文做字面匹配 `/无需更新\s*(R15\s*)?台账/`，引述或条件语境（编码器 `REPORT_ISSUE` 原文“……就在任务日志中写明「无需更新台账」”）也会命中而误放行；实测 `orch/T-20261211-s0-slice-mod` @ `cae0ce20` 未作任何声明即“全部通过” | `T-20261211-s0-slice-mod` 决策单 Q1 排查（2026-12-11 `claude-code` 实测） | tools/preflight.ts（第 2 项 `exempt` 判定，约第 850 行） | 🟡 Minor | 开放 | 待排期（门禁误放行；与 `D461` 同处，宜一并修） |
+| [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 开放 | 待排期（双后端分叉，`jrt` 失败关闭不出错值；留出探针暂以 `p_` 前缀避让） |
+| [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 开放 | 待排期（`std.slice` 门面不受影响：38 个转发目标自带同条 `requires`；其他靠 Trait 契约兜底的代码无运行期检查） |
 
 ## 条目详情
 
@@ -1584,6 +1586,7 @@
 - **修法 / 关闭条件**：`std` 边也按目标模块 `vis` 与 `std` 门面 `pub import` 判定 `E0504`（`std` 包自身内部互见不受影响）；补 `std` `pkg` 子模块被外部导入的反例与经门面导入的正例。修后 `std` 子模块的验收留出探针需改经门面或包内路径导入
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `d9515abb` 实测）
+  - 仍开放（2026-12-11 `claude-acceptance` 于 `T-20261211-s0-slice-mod` 验收复现：`std.slice` 门面已落地，外部有清单包与无清单单文件直接导入 `std.slice.ops` / `search` / `sort` 三个 `pkg` 子模块仍零诊断；反例探针 `neg/N11`～`N13`、`pkg_e0504_{ops,search,sort}` 见[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，修后可直接转回归锁）
 
 ### D459
 
@@ -1640,6 +1643,32 @@
 - **修法 / 关闭条件**：豁免只认结构化声明（如任务日志 `## 台账闭环` 节下以 `- 无需更新台账：` 开头、带理由的行），不扫编码器上报、引用块与其他节；补“引述不放行 / 结构化声明放行”两条用例。宜与 `D461` 同批修
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-code` 登记）
+
+### D463
+
+> **`jrt`：函数值与已导入 `std` 模块内同名函数冲突时报“未定义的名字”**
+
+- **来源**：`T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)）：留出探针里的比较器助手 `cmp_desc` 经 `is_sorted_by(cmp_desc)` 传入时 `jrt` 报 `unrunnable`，C99 通过；最小复现 [`x_d463_jrt_fn_value_name_collision/probe.jn`](../tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d463_jrt_fn_value_name_collision/probe.jn)；2026-12-11 经 `ledger_seq.ts alloc D 2` 领号
+- **归属**：`compiler/src/backend/js/`（`jrt` 代码生成对函数值标识符的名字解析）
+- **运行违例**：否（`jrt` 失败关闭报 `unrunnable`，不产出错误值；但与 C99 分叉，作为抽象机预言机时该程序无法判定）
+- **现象**：`import std.slice`（或 `import std.slice.sort.{is_sorted}`）后，本地 `fn heapsort_range(a: i64, b: i64) -> Ordering` 作为函数值传给 `apply(f: fn(i64, i64) -> Ordering)`，`check` 零诊断，`jrt` 报“未定义的名字 heapsort_range”，C99 返回正确值 1。冲突名包括被加载的 `std` 模块树中任一函数：私有函数（`sort.jn` 的 `heapsort_range`）和蓝图测试块助手（`sort.jni` 的 `cmp_desc`、`abs_i64`）；只导入 `std.slice.sort` 时，`ops.jni` 测试助手 `same_mod10`、`mod.jni` 测试助手 `cmp_desc_i64` 不冲突，改为 `import std.slice`（门面加载 `ops` / `search` / `sort` 全部子模块）后这两个名字也冲突。同名函数直接调用 `heapsort_range(1, 2)` 正常。未测用户包之间是否同样冲突
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d463_jrt_fn_value_name_collision/probe.jn --fn main`（期望 pass；实得 unrunnable），`--backend=c99` 输出 1；merge-base 基线副本同样复现
+- **修法 / 关闭条件**：`jrt` 按声明身份键（模块键 + 名字）解析函数值，本模块声明优先、被导入模块的非导出函数与测试块助手不进入调用方名字空间；补“函数值与被导入模块私有函数 / 测试助手同名”双后端正例语料
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `8b144245` 实测，`compiler/src` 与基线一致）
+
+### D464
+
+> **Trait 方法的 `requires` / `ensures` 不作用于实现方法（两后端均不检查）**
+
+- **来源**：`T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)）：经门面点调用触发 `rotate_left(6)` 等违例时，故障位置总是 `ops.jni` 的自由函数 `requires`，从未落在 `mod.jni` Trait 声明的 `requires`；最小复现 [`x_d464_trait_contract_not_woven/probe.jn`](../tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d464_trait_contract_not_woven/probe.jn)；2026-12-11 经 `ledger_seq.ts alloc D 2` 领号
+- **归属**：前端契约收集（实现方法未并入所实现 Trait 方法的 `requires` / `ensures`）与 `backend/js`、`backend/c99` 的契约织入
+- **运行违例**：否（不产生内存不安全；但 Trait 契约声明的前置 / 后置条件在运行期完全不检查，违例静默通过）
+- **现象**：`R03 §1.4` 写明“实现方法的 `requires` … 默认直接继承 `Trait` 的 `requires`”“编译器自动将 `Trait` 的 `ensures` 断言织入具体方法返回路径与契约测试中”。实测 `trait Pick { fn pick(self, i: isize) -> isize requires i >= 0 ensures result >= 0 }` + `impl Pick for Holder { pub fn pick(self, i: isize) -> isize { return self.n + i } }`：`h.pick(-1)`（违反 `requires`）返回 2、`Holder { n: -10 }.pick(1)`（违反 `ensures`）返回 -9、泛型 `fn generic_case<T: Pick>(x: T)` 内 `x.pick(-1)` 返回 2，`jrt` 与 C99 全部 pass；Trait 与 impl 写在 `.jni`（impl 无体桩）+ `.jn` 配对时同样不检查。对 `std.slice` 门面无实际影响：38 个转发目标自带相同 `requires`，违例在 `ops.jni` 处报 `CONTRACT_VIOLATION`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d464_trait_contract_not_woven/probe.jn --fn req_case`（及 `ens_case`、`gen_req_case`；各加 `--backend=c99`），期望 `CONTRACT_VIOLATION`，实得 2 / -9 / 2；merge-base 基线副本同样复现
+- **修法 / 关闭条件**：实现方法无自有 `requires` 时继承 Trait 方法的 `requires`（有自有 `requires` 时按 `E0507` 口径取实现方的较弱前置），并把 Trait 的 `ensures` 与实现方自有 `ensures` 合取后织入返回路径；两后端对直接点调用、泛型约束调用（与 `dyn` 调用）一致检查；补正反例语料。若规范本意是 Trait 契约只作静态核验、不在运行期织入，则需先请用户裁定并改 `R03 §1.4` 措辞
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `8b144245` 实测，`compiler/src` 与基线一致）
 
 ## 临时措施
 

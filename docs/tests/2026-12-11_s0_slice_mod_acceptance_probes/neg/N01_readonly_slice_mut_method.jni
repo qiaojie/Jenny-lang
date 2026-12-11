@@ -1,0 +1,18 @@
+# negative probe N01_readonly_slice_mut_method (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N01_readonly_slice_mut_method" {
+  var a: [3]i64 = [3]i64 { 3, 1, 2 }
+  val s: []i64 = a.as_slice()
+  s.reverse()
+}
+```

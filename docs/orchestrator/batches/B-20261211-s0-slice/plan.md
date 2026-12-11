@@ -14,7 +14,7 @@
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
-| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
+| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -37,6 +37,9 @@
 | P11 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 规模探针的默认单点预算（2000 万步）在规模点之间同样累计，稳定组 N= | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 | P12 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 --max-allocs 0 单独验证 is_sorted* / sort_u | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 | P13 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】首轮变异运行中，用户授权的交互会话 claude-code 直接修改了本验收工作树里的 ru | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P14 | T-20261211-s0-slice-mod | preflight=1，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(11s) | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
+| P15 | T-20261211-s0-slice-mod | [SPEC_FRICTION] 本轮预检失败项是台账闭环（D429），不在 .jn 实现的范围内，改 mod.jn 无法修复；本次未改动任何代码。 — 唯一的  | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
+| P16 | T-20261211-s0-slice-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-pfretry1） | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -49,6 +52,7 @@
 | Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
 | Q02 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 asse | [decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md) |
 | Q03 | T-20261211-s0-slice-sort | 运行异常：claude 调用超时（3600 秒（含宽限 30m 无操作）） | 已拍板 | 选 A：上轮超时是变异 M3 死循环在 2 亿步规模预算下空转约 50 分钟（见 D459），不是验收体量问题。run_muta | [decisions/T-20261211-s0-slice-sort_Q1.md](decisions/T-20261211-s0-slice-sort_Q1.md) |
+| Q04 | T-20261211-s0-slice-mod | 规范裁定：编码器上报 SPEC_FRICTION，请裁定 | 已拍板 | 选 B：阻塞项是预检第 2 项台账点名口径问题（D461），与 mod.jn 无关；已在任务日志补“## 台账闭环”声明（提交  | [decisions/T-20261211-s0-slice-mod_Q1.md](decisions/T-20261211-s0-slice-mod_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -229,6 +233,49 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a8989815，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `a8989815`
+
+#### 任务 T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
+
+#### 步骤 1：打包编码完成（primary-claude-sonnet-high）（2026-12-11 19:55:12 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 37s · 测试耗时 0s · Token 54.9k（in 2 / out 4.6k / think 2.5k） · $0.25 · 1 轮
+- **相关产出**：提交 `92b6b96c` · [library/std/slice/mod.jn](../../../../library/std/slice/mod.jn) · [docs/log/tasks/T-20261211-s0-slice-mod.md](../../../log/tasks/T-20261211-s0-slice-mod.md)
+
+#### 步骤 2：std_factory 轻量预检未通过（2026-12-11 19:55:44 +09:00）
+
+- **做了什么**：std_factory 预检未通过：preflight=1，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(11s)
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 27s
+
+#### 步骤 3：编码器上报问题（REPORT_ISSUE）（2026-12-11 19:56:04 +09:00）
+
+- **做了什么**：编码器诚实中止并上报问题：[SPEC_FRICTION] 本轮预检失败项是台账闭环（D429），不在 .jn 实现的范围内，改 mod.jn 无法修复；本次未改动任何代码。 — 唯一的 FAIL 是第 2 项「三件套闭环核对」：交接单点名了 D429，但 develop..HEAD 中 docs/ledger/ 下的台账文件没有改动，任务日志里也没写「无需更新台账」。我的执行边界只允许编写 library/std/slice/mod.jn，不能读写台账或任务日志，打包上下文里也没有 D429 的内容、台账文件和交接单，因此无法判断应当更新台账还是声明无需更新。原样重交代码或做无关改动，预计仍会在同一项失败，并耗掉剩下的重试机会。 建议由编排者或有仓库写权限的执行者处理：先查看 D429 的内容；如果本任务改变了它的状态或结论，就在 docs/ledger/ 对应台账中按「状态列只追加」的规则补记并提交；如果确实不影响，就在任务日志中写明「无需更新台账」及理由。完成后重跑预检。 关于现有 mod.jn：预检输出没有指出它有代码问题，我建议保持原样。我只做了静态阅读，未见需要修改之处，但没有运行 jenny check 或测试；预检列出的这些项目也不能证明它已通过编译。 另有一条不阻塞的 WARN：docs/orchestrator/batches/B-20261208-orch-std-4-pilot/plan.md:15 中 T-20261208-std-pilot-math-int 的状态已过期，可由编排者顺手更正。
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 15s · 测试耗时 0s · Token 54.8k（in 2 / out 1.8k / think 1.2k / cache 6.2k） · $0.21 · 1 轮
+- **相关产出**：提交 `945bdf08` · [docs/log/tasks/T-20261211-s0-slice-mod.md](../../../log/tasks/T-20261211-s0-slice-mod.md)
+
+#### 步骤 4：人工决策 Q1（选 B）（2026-12-11 20:12:56 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：阻塞项是预检第 2 项台账点名口径问题（D461），与 mod.jn 无关；已在任务日志补“## 台账闭环”声明（提交 7ae280fc），预检第 2 项现已通过。mod.jn 保持原样、不要改动，直接按现有实现提交进入预检。。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-mod_Q1.md](decisions/T-20261211-s0-slice-mod_Q1.md)
+
+#### 步骤 5：打包编码完成（primary-claude-sonnet-high-pfretry1）（2026-12-11 20:13:28 +09:00）
+
+- **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+- **执行信息**：claude-code（sonnet-high） · Agent 耗时 26s · 测试耗时 0s · Token 56.0k（in 2 / out 2.8k / think 731 / cache 6.2k） · $0.22 · 1 轮
+- **相关产出**：提交 `bf7b8122` · [library/std/slice/mod.jn](../../../../library/std/slice/mod.jn) · [docs/log/tasks/T-20261211-s0-slice-mod.md](../../../log/tasks/T-20261211-s0-slice-mod.md)
+
+#### 步骤 6：预检前自动对齐最新基准（零冲突）（2026-12-11 20:13:34 +09:00）
+
+- **做了什么**：最新基准 develop（4ef7d073）已无冲突并入任务分支（6714bfc6），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `6714bfc6`
+
+#### 步骤 7：std_factory 轻量预检通过（2026-12-11 20:14:04 +09:00）
+
+- **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(12s)，已推送分支等待独立验收。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 29s
+- **相关产出**：提交 `6714bfc6`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -290,9 +337,10 @@
 
 #### T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2m14s（Agent 1m18s + 测试 56s）
+- **累计 Token 与费用**：claude 165.8k ($0.67)
+- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-mod.md) · [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [详细流水](runs/T-20261211-s0-slice-mod.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->

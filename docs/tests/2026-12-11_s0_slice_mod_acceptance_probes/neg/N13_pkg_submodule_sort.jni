@@ -1,0 +1,17 @@
+# negative probe N13_pkg_submodule_sort (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice.sort.{sort}
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N13_pkg_submodule_sort" {
+  var a: [1]i64 = [1]i64 { 1 }
+  sort(a.as_mut_slice())
+}
+```

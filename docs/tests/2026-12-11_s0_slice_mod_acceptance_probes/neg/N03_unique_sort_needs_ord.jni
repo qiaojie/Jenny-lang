@@ -1,0 +1,18 @@
+# negative probe N03_unique_sort_needs_ord (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N03_unique_sort_needs_ord" {
+  var v: Vec<PBox> = Vec.new()
+  v.push(PBox { key: 1, payload: new heap i64 { 1 } })
+  v.as_mut_slice().sort()
+}
+```

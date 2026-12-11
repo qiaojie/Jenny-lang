@@ -1,0 +1,17 @@
+# negative probe N11_pkg_submodule_ops (must be rejected by `jenny check`)
+
+```jenny_decl
+import std.slice.ops.{first}
+```
+
+```jenny_test
+struct PBox {
+  pub key: i64,
+  pub payload: heap i64,
+}
+
+test "N11_pkg_submodule_ops" {
+  val a: [1]i64 = [1]i64 { 1 }
+  val f: i64? = first(a.as_slice())
+}
+```
