@@ -12,13 +12,16 @@ import { resolve } from "node:path";
 import type { ArenaEmitterStats } from "../../compiler/src/backend/js/arena_emit.ts";
 import type { GenInput } from "../../compiler/src/backend/js/gen.ts";
 import { load, parseSource, runOne, type Loaded, type TestOutcome } from "../../compiler/src/backend/js/run.ts";
-import { inspectModuleStaticSummary } from "../../compiler/src/check_file.ts";
+import { inspectModuleStaticSummary, loadFile } from "../../compiler/src/check_file.ts";
+import { isBlueprintFence } from "../../compiler/src/frontend/fence_extractor.ts";
+import { segBlueprints } from "../../compiler/src/frontend/module_scope.ts";
 import { collectRunFiles, RUN_NOT_PASS } from "../../compiler/src/jenny_cli.ts";
 import type { LoadedPackage } from "../../compiler/src/module/package.ts";
+import { blocksSema, checkModuleReport, isWarningCode } from "../../compiler/src/sema/check.ts";
 import type { ProfileCounterSet } from "../../compiler/runtime/profiler.ts";
 import { evaluateC5Budget, loadBlueprintHeaderMeta } from "./budget.ts";
 import { runC6C99Gate } from "./c99_gate.ts";
-import { STD_TEST_REPO_ROOT } from "./cli.ts";
+import { DEFAULT_SCALE_TIME_LIMIT_MS, STD_TEST_REPO_ROOT } from "./cli.ts";
 import { evaluateEnglishGate } from "./english_gate.ts";
 import { fitScalingGroup, parseScaleTestName, type ScalePointInput } from "./ols.ts";
 import { buildPureViewFnMap, evaluateTestPerfTags, mergeAllPerfTags } from "./perf_tags.ts";
@@ -120,6 +123,39 @@ function assembleProbeInputs(
   return { probeAbs, files, pkg };
 }
 
+/** 对留出探针执行静态检查（拦截 E0106 等静态错误，避免绕过 check 直接进 jrt 误报运行期违例） */
+function checkHoldoutStatic(
+  holdoutAbs: string,
+  pkg: LoadedPackage | null,
+): readonly string[] {
+  const loadedHo = loadFile(holdoutAbs, false);
+  const errors: string[] = [];
+  if (loadedHo.fenceDiags.length > 0) {
+    errors.push(loadedHo.fenceDiags[0]!.message);
+    return errors;
+  }
+  for (const s of loadedHo.segs) {
+    const blocking = s.diagnostics.find((d) => blocksSema(d.code));
+    if (blocking !== undefined) {
+      errors.push(`[${blocking.code}] ${blocking.message}`);
+      return errors;
+    }
+  }
+  const segInputs = loadedHo.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
+  const localBps = loadedHo.segs.flatMap((s) => (isBlueprintFence(s.segment.fenceKind) ? [s.ast] : []));
+  const stem = holdoutAbs.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
+  for (const s of loadedHo.segs) {
+    const bps = segBlueprints(holdoutAbs, segInputs, s.ast, localBps);
+    const rep = checkModuleReport(s.ast, bps, stem, pkg, false, { gcPolicy: "forbid" });
+    for (const d of rep.diagnostics) {
+      if (!isWarningCode(d.code)) {
+        errors.push(`[${d.code}] ${d.message}`);
+      }
+    }
+  }
+  return errors;
+}
+
 function runFilteredTestsWithTimeoutReload(
   makeLoaded: () => Loaded,
   allowedSiteFiles: ReadonlySet<string>,
@@ -131,6 +167,7 @@ function runFilteredTestsWithTimeoutReload(
   readonly outcomes: readonly TestOutcome[];
 } {
   let ld = makeLoaded();
+  const initialLd = ld;
   let targetModKeys = withTargetModKeys ? resolveTargetModKeys(ld, targetPaths) : [];
   const indices: number[] = [];
   for (let i = 0; i < ld.tests.length; i += 1) {
@@ -139,17 +176,17 @@ function runFilteredTestsWithTimeoutReload(
   }
   const outcomes: TestOutcome[] = [];
   for (let pos = 0; pos < indices.length; pos += 1) {
+    // 逐用例隔离 jrt 计步预算与运行时状态，杜绝多用例共享单份 100 万步预算产生与顺序相关的超时
+    if (pos > 0) {
+      ld = makeLoaded();
+      targetModKeys = withTargetModKeys ? resolveTargetModKeys(ld, targetPaths) : [];
+    }
     const idx = indices[pos]!;
     const t = ld.tests[idx]!;
     const o = runOne(ld, t.name, t.fn, targetModKeys.length > 0 ? targetModKeys : undefined);
     outcomes.push(o);
-    // 确定性重建规则：仅在出现 timeout 时为后续测试重建 Loaded，避免共享预算污染
-    if (o.kind === "timeout" && pos + 1 < indices.length) {
-      ld = makeLoaded();
-      targetModKeys = withTargetModKeys ? resolveTargetModKeys(ld, targetPaths) : [];
-    }
   }
-  return { ld, targetModKeys, outcomes };
+  return { ld: initialLd, targetModKeys, outcomes };
 }
 
 /** 执行完整单进程正式版硬门禁流水线并产出 StdStepReport */
@@ -329,53 +366,60 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
       }
     }
 
-    // ---- Step 3a: 验收留出对抗探针（仅 accepting 阶段，硬门禁） ----
+    // ---- Step 3a: 验收留出对抗探针（仅 accepting 阶段，硬门禁；先跑静态 check 再进 jrt） ----
     if (opts.stage === "accepting" && opts.holdoutPath !== null) {
       holdoutRan = true;
       const assembled = assembleProbeInputs(opts.holdoutPath, targetRunFiles, targetPkg);
-      const parsedHoldout = parseFilesToInputs(assembled.files);
-      if (parsedHoldout.parseErrors.length > 0) {
-        gateFailures.push(`C2 留出探针解析失败：${parsedHoldout.parseErrors[0]}`);
-      } else {
-        const holdoutFileSet = new Set<string>([assembled.probeAbs]);
-        const makeHoldoutLoaded = (): Loaded =>
-          load(
-            parsedHoldout.inputs,
-            DEFAULT_FUNC_BUDGET,
-            assembled.pkg,
-            { strict: true, gcPolicy: "forbid" },
-            { elideArenaChecks: true, testEntryFiles: holdoutFileSet },
-          );
-        const hoRun = runFilteredTestsWithTimeoutReload(
-          makeHoldoutLoaded,
-          holdoutFileSet,
-          targetPaths,
-          false,
+      const holdoutStaticErrors = checkHoldoutStatic(assembled.probeAbs, assembled.pkg);
+      if (holdoutStaticErrors.length > 0) {
+        gateFailures.push(
+          `C2 留出探针静态检查失败（${holdoutStaticErrors.length} 错误）：${holdoutStaticErrors[0]}`,
         );
-        unsupportedCount += hoRun.ld.unsupported.length;
-        if (hoRun.ld.unsupported.length > 0) {
-          gateFailures.push(`C2 留出探针存在 ${hoRun.ld.unsupported.length} 个不可执行声明`);
-        }
-        holdoutTotal = hoRun.outcomes.length;
-        if (holdoutTotal === 0) {
-          gateFailures.push("C2 留出探针文件未包含任何可执行测试");
-        }
-        for (const o of hoRun.outcomes) {
-          const isPass = !RUN_NOT_PASS.includes(o.kind) && (o.minor ?? 0) === 0;
-          if (isPass) holdoutPassed += 1;
-          tallySafety(o, "holdout");
-          testRecords.push({
-            source: "holdout",
-            name: o.name,
-            kind: o.kind,
-            detail: o.detail,
-            ...(o.fault !== undefined ? { fault: o.fault } : {}),
-            ...(o.minor !== undefined ? { minor: o.minor } : {}),
-          });
-          if (!isPass) {
-            gateFailures.push(
-              `C2 留出探针 "${o.name}" 未通过（${o.kind}${o.detail !== "" ? `: ${o.detail}` : ""}）`,
+      } else {
+        const parsedHoldout = parseFilesToInputs(assembled.files);
+        if (parsedHoldout.parseErrors.length > 0) {
+          gateFailures.push(`C2 留出探针解析失败：${parsedHoldout.parseErrors[0]}`);
+        } else {
+          const holdoutFileSet = new Set<string>([assembled.probeAbs]);
+          const makeHoldoutLoaded = (): Loaded =>
+            load(
+              parsedHoldout.inputs,
+              DEFAULT_FUNC_BUDGET,
+              assembled.pkg,
+              { strict: true, gcPolicy: "forbid" },
+              { elideArenaChecks: true, testEntryFiles: holdoutFileSet },
             );
+          const hoRun = runFilteredTestsWithTimeoutReload(
+            makeHoldoutLoaded,
+            holdoutFileSet,
+            targetPaths,
+            false,
+          );
+          unsupportedCount += hoRun.ld.unsupported.length;
+          if (hoRun.ld.unsupported.length > 0) {
+            gateFailures.push(`C2 留出探针存在 ${hoRun.ld.unsupported.length} 个不可执行声明`);
+          }
+          holdoutTotal = hoRun.outcomes.length;
+          if (holdoutTotal === 0) {
+            gateFailures.push("C2 留出探针文件未包含任何可执行测试");
+          }
+          for (const o of hoRun.outcomes) {
+            const isPass = !RUN_NOT_PASS.includes(o.kind) && (o.minor ?? 0) === 0;
+            if (isPass) holdoutPassed += 1;
+            tallySafety(o, "holdout");
+            testRecords.push({
+              source: "holdout",
+              name: o.name,
+              kind: o.kind,
+              detail: o.detail,
+              ...(o.fault !== undefined ? { fault: o.fault } : {}),
+              ...(o.minor !== undefined ? { minor: o.minor } : {}),
+            });
+            if (!isPass) {
+              gateFailures.push(
+                `C2 留出探针 "${o.name}" 未通过（${o.kind}${o.detail !== "" ? `: ${o.detail}` : ""}）`,
+              );
+            }
           }
         }
       }
@@ -405,28 +449,60 @@ export function runStdTestPipeline(opts: StdTestCliOptions): StdStepReport {
         scaleSpecs.push({ index: i, group: parsedName.group, n: parsedName.n, name: t.name });
       }
 
+      // 按 (group, n 升序) 排序，确保同组较小 N 优先运行，命中超时后可对更大 N 组内早停（修复 D459）
+      scaleSpecs.sort((a, b) => {
+        const g = cmpCodePoint(a.group, b.group);
+        return g !== 0 ? g : a.n - b.n;
+      });
+
+      const scaleTimeLimitMs = opts.scaleTimeLimitMs ?? DEFAULT_SCALE_TIME_LIMIT_MS;
+      const scaleStartMs = Date.now();
+      const timedOutGroups = new Set<string>();
       const grouped = new Map<string, ScalePointInput[]>();
       for (const spec of scaleSpecs) {
-        const freshLd = load(
-          parsedScale.inputs,
-          opts.scaleBudget,
-          assembled.pkg,
-          { strict: true, gcPolicy: "forbid", profile: true },
-          { elideArenaChecks: true, emitProfileHooks: true, testEntryFiles: scaleFileSet },
-        );
-        const tModKeys = resolveTargetModKeys(freshLd, targetPaths);
-        const testEntry = freshLd.tests[spec.index]!;
-        const o = runOne(freshLd, testEntry.name, testEntry.fn, tModKeys.length > 0 ? tModKeys : undefined);
-        const ti = o.profile?.targetInclusive ?? null;
-        const isTimeout = o.kind === "timeout";
-        const pt: ScalePointInput = {
-          n: spec.n,
-          kind: o.kind,
-          detail: o.detail,
-          aborted_timeout: isTimeout,
-          abstract_steps: o.kind === "pass" && ti !== null ? ti.t2.abstractSteps : null,
-          total_semantic_allocs: o.kind === "pass" && ti !== null ? ti.t1.totalSemanticAllocs : null,
-        };
+        let pt: ScalePointInput;
+        if (timedOutGroups.has(spec.group)) {
+          pt = {
+            n: spec.n,
+            kind: "timeout",
+            detail: "组内早停：同组较小规模点已超时",
+            aborted_timeout: true,
+            abstract_steps: null,
+            total_semantic_allocs: null,
+          };
+        } else if (scaleTimeLimitMs > 0 && Date.now() - scaleStartMs >= scaleTimeLimitMs) {
+          timedOutGroups.add(spec.group);
+          pt = {
+            n: spec.n,
+            kind: "timeout",
+            detail: `超出规模探针墙钟上限（${Math.round(scaleTimeLimitMs / 1000)}s）`,
+            aborted_timeout: true,
+            abstract_steps: null,
+            total_semantic_allocs: null,
+          };
+        } else {
+          const freshLd = load(
+            parsedScale.inputs,
+            opts.scaleBudget,
+            assembled.pkg,
+            { strict: true, gcPolicy: "forbid", profile: true },
+            { elideArenaChecks: true, emitProfileHooks: true, testEntryFiles: scaleFileSet },
+          );
+          const tModKeys = resolveTargetModKeys(freshLd, targetPaths);
+          const testEntry = freshLd.tests[spec.index]!;
+          const o = runOne(freshLd, testEntry.name, testEntry.fn, tModKeys.length > 0 ? tModKeys : undefined);
+          const ti = o.profile?.targetInclusive ?? null;
+          const isTimeout = o.kind === "timeout";
+          if (isTimeout) timedOutGroups.add(spec.group);
+          pt = {
+            n: spec.n,
+            kind: o.kind,
+            detail: o.detail,
+            aborted_timeout: isTimeout,
+            abstract_steps: o.kind === "pass" && ti !== null ? ti.t2.abstractSteps : null,
+            total_semantic_allocs: o.kind === "pass" && ti !== null ? ti.t1.totalSemanticAllocs : null,
+          };
+        }
         const arr = grouped.get(spec.group) ?? [];
         arr.push(pt);
         grouped.set(spec.group, arr);

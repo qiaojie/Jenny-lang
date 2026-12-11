@@ -122,10 +122,10 @@
 | [**D456**](#d456) | `jrt`：带约束泛型助手以可空类型实参调用关联函数（`fn g<T: FromJ>() -> T { return T.make() }`，`g<i64?>()`）报 `illtyped`“未定义的关联函数 `T?.make`”；`check` 零诊断，C99 `--rt-audit=alloc` 返回 `0`、`LIVE_ALLOCS=0` | `T-20261211-metaprog-proposals-review` 定点复核探针 `q03c`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | backend/js/gen.ts + runtime/jrt（可空类型实参的见证 / 关联函数分派） | 🟡 Minor | 开放 | 待排期（检查器与参考执行不一致；`G-63` 若选 A 须先修本条） |
 | [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
 | [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 开放 | 待排期（修后 `std` 子模块留出探针须改经门面或包内路径导入） |
-| [**D459**](#d459) | `std_test` 规模探针对不终止（或极慢）目标逐点跑满 `--scale-budget`：同组较小规模点已 `timeout` 仍继续跑更大 N，且无墙钟上限，最坏耗时约为“点数 × 单点预算 × 约 1.5 s/百万步”；M3 变异（循环置换删收尾）在 40 点规模探针、预算 2 亿步下空转 47 分钟仍未结束 | `T-20261211-s0-slice-sort` 独立验收变异脚本卡住（2026-12-11 `claude-code` 排查实测） | tools/std_test/runner.ts（Step 3b 规模探针逐点循环） | 🟡 Minor | 开放 | 待排期（判定正确、只耗墙钟；变异验收与编排均受拖累） |
+| [**D459**](#d459) | `std_test` 规模探针对不终止（或极慢）目标逐点跑满 `--scale-budget`：同组较小规模点已 `timeout` 仍继续跑更大 N，且无墙钟上限，最坏耗时约为“点数 × 单点预算 × 约 1.5 s/百万步”；M3 变异（循环置换删收尾）在 40 点规模探针、预算 2 亿步下空转 47 分钟仍未结束 | `T-20261211-s0-slice-sort` 独立验收变异脚本卡住（2026-12-11 `claude-code` 排查实测） | tools/std_test/runner.ts（Step 3b 规模探针逐点循环） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已补组内早停 + `--scale-time-limit` + `9d` 回归锁） |
 | [**D460**](#d460) | 同模块直接调用**定义在调用者之后**的具名函数时，所有权检查器查不到被调方 `FlowImpl`，回退 `FlowContract`，对“`mut` 视图形参 + 另一个局部 `mut` 视图实参”的调用误报 `E0203`（诊断注“此处使用签名契约”）；同样的函数挪到调用者之前即零诊断，与 `R09 §4.1`“直接调用选用 `FlowImpl`、调用图强连通分量求不动点”不符 | `T-20261211-s0-slice-sort` 独立验收（编码器首轮 `E0203` 自愈归因；[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)，探针 `x_d460_forward_ref_e0203`） | verify/ownership/origin.ts（无 `FlowImpl` 时回退契约）+ verify/ownership/flow.ts（按源码顺序逐函数登记 `ledger.impls`） | 🟡 Minor | 开放 | 待排期（误拒，不漏报；std 编码器已因此多 1 轮自愈，见 `AF6`） |
-| [**D461**](#d461) | `preflight` 第 2 项“台账点名”过宽：交接单“要做什么”部分出现的任意 `Dxxx`（含排期依赖、验收附加条件等非本单处理对象）都要求本单改台账或在任务日志写豁免；`frozen` 模式 std 编码器只能写 `.jn`，遇到即无法闭环，只能 `REPORT_ISSUE` 停单并耗掉预检重试 | `T-20261211-s0-slice-mod` 决策单 Q1（交接单两处提到已关闭的 `D429`；2026-12-11 `claude-code` 排查） | tools/preflight.ts（第 2 项“台账点名”，约第 845–853 行） | 🟡 Minor | 开放 | 待排期（修前交接单只在需本单处理的条目处写 `Dxxx`，依赖说明改写成文字或在任务日志预置豁免） |
-| [**D462**](#d462) | `preflight` 第 2 项豁免判定对任务日志全文做字面匹配 `/无需更新\s*(R15\s*)?台账/`，引述或条件语境（编码器 `REPORT_ISSUE` 原文“……就在任务日志中写明「无需更新台账」”）也会命中而误放行；实测 `orch/T-20261211-s0-slice-mod` @ `cae0ce20` 未作任何声明即“全部通过” | `T-20261211-s0-slice-mod` 决策单 Q1 排查（2026-12-11 `claude-code` 实测） | tools/preflight.ts（第 2 项 `exempt` 判定，约第 850 行） | 🟡 Minor | 开放 | 待排期（门禁误放行；与 `D461` 同处，宜一并修） |
+| [**D461**](#d461) | `preflight` 第 2 项“台账点名”过宽：交接单“要做什么”部分出现的任意 `Dxxx`（含排期依赖、验收附加条件等非本单处理对象）都要求本单改台账或在任务日志写豁免；`frozen` 模式 std 编码器只能写 `.jn`，遇到即无法闭环，只能 `REPORT_ISSUE` 停单并耗掉预检重试 | `T-20261211-s0-slice-mod` 决策单 Q1（交接单两处提到已关闭的 `D429`；2026-12-11 `claude-code` 排查） | tools/preflight.ts（第 2 项“台账点名”，约第 845–853 行） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已收紧 `extractNamedLedgerIds` + 回归锁） |
+| [**D462**](#d462) | `preflight` 第 2 项豁免判定对任务日志全文做字面匹配 `/无需更新\s*(R15\s*)?台账/`，引述或条件语境（编码器 `REPORT_ISSUE` 原文“……就在任务日志中写明「无需更新台账」”）也会命中而误放行；实测 `orch/T-20261211-s0-slice-mod` @ `cae0ce20` 未作任何声明即“全部通过” | `T-20261211-s0-slice-mod` 决策单 Q1 排查（2026-12-11 `claude-code` 实测） | tools/preflight.ts（第 2 项 `exempt` 判定，约第 850 行） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已改 `hasStructuredLedgerExemption` + 回归锁） |
 | [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 开放 | 待排期（双后端分叉，`jrt` 失败关闭不出错值；留出探针暂以 `p_` 前缀避让） |
 | [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 开放 | 待排期（`std.slice` 门面不受影响：38 个转发目标自带同条 `requires`；其他靠 Trait 契约兜底的代码无运行期检查） |
 
@@ -1604,6 +1604,7 @@
 - **修法 / 关闭条件**：① Step 3b 同组某点 `timeout` 后，该组更大 N 的点不再执行，直接记 `timeout`（标注“组内早停”），组判定不变；② 可选：加单点或整进程墙钟上限（如 `--time-limit`），超限记 `timeout`；③ `tools/tests` 补一条“不终止目标 + 多点规模探针”回归用例，锁定总耗时与判定。关闭条件：不终止目标在默认预算下的规模探针耗时与“每组一个超时点”同量级，判定与现状一致
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-code` 登记；实测基于 `orch/T-20261211-s0-slice-sort` @ `3e036d18f` 的 `tools/std_test`，与 `develop` @ `b1739069e` 同）
+  - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`）**：`tools/std_test/runner.ts` Step 3b 改为按 `(group, n 升序)` 执行，同组较小 N 超时后更大 N 直接组内早停记 `timeout`，并新增 `--scale-time-limit <sec>`（默认 300s）墙钟上限；同步在 `tools/tests/std_test_test.ts` 新增 `9d` 回归锁（并顺手补 `9e` 逐用例步数预算隔离与 `9f` `--holdout` 静态检查）
 
 ### D460
 
@@ -1630,6 +1631,7 @@
 - **修法 / 关闭条件**：台账点名只认显式字段（如交接单头部 `- **处理的台账：**` 一行，或带“关闭 / 修复 / 推进”动词的条目），依赖说明与验收附加条件不计；或由编排器在 `std_factory` 单开工时把交接单点名、但已关闭的编号自动写入任务日志豁免；同步更新交接单模板。补 `tools/tests` 用例：依赖提及不触发、显式点名仍触发
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-code` 登记；本单以任务日志补“## 台账闭环”声明临时解套，提交 `7ae280fc`）
+  - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`）**：`tools/preflight.ts` 新增 `extractNamedLedgerIds`，支持头部显式 `- **处理的台账：**` 字段优先，否则按动作语境逐子句提取并排除前置依赖、不在本单范围与验收条件提及；在 `tools/tests/preflight_hooks_tickets_test.ts` 补齐单测与端到端回归锁
 
 ### D462
 
@@ -1643,6 +1645,7 @@
 - **修法 / 关闭条件**：豁免只认结构化声明（如任务日志 `## 台账闭环` 节下以 `- 无需更新台账：` 开头、带理由的行），不扫编码器上报、引用块与其他节；补“引述不放行 / 结构化声明放行”两条用例。宜与 `D461` 同批修
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-code` 登记）
+  - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`）**：`tools/preflight.ts` 新增 `hasStructuredLedgerExemption`，忽略代码围栏、引用块、`REPORT_ISSUE` 章节与句中引述，仅认可结构化声明行；在 `tools/tests/preflight_hooks_tickets_test.ts` 补齐正反回归锁
 
 ### D463
 

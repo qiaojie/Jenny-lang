@@ -743,6 +743,100 @@ const CAT_LABEL: Readonly<Record<string, readonly [string, keyof Predict]>> = {
   otherChange: ["其他诊断变化", "expected_other_change"],
 };
 
+/**
+ * 提取交接单“本单须处理的台账编号”（修复 D461）：
+ * 1. 只扫描“## 完成情况汇总 / 验收结论 / 复核结论”之前的内容；
+ * 2. 若头部存在显式元数据行（`- **处理的台账：**` / `- **台账闭环：**` / `- **关闭的台账：**`），以该行作为唯一真值源（写“无”即返回空）；
+ * 3. 否则逐行扫描（跳过代码围栏、前置/分支/依赖元数据行与“不在本单范围 / ACCEPTING”章节），仅收集带处理动作语境（关联台账/关闭/修复/根治/封堵/闭环/清零/推进/处理/收口/解决）且非排除/依赖措辞的 `D<n>`，并排除 `D1/D2/D3` 等 `spec_audit` 分类代号。
+ */
+export function extractNamedLedgerIds(handoffText: string): string[] {
+  const cut = handoffText.search(/^##\s+(完成情况汇总|验收结论|复核结论)/m);
+  const content = cut < 0 ? handoffText : handoffText.slice(0, cut);
+  const lines = content.split(/\r?\n/);
+
+  // 1. 显式字段优先
+  for (const rawLine of lines) {
+    const m = /^\s*[-*]\s*\*\*(?:处理的?台账|台账闭环|关闭的?台账)[：:]\*\*\s*(.*)$/.exec(rawLine)
+      ?? /^\s*[-*]\s*\*\*(?:处理的?台账|台账闭环|关闭的?台账)\*\*\s*[：:]\s*(.*)$/.exec(rawLine);
+    if (m !== null) {
+      const val = m[1] ?? "";
+      if (/^(?:无|none|—|-)\b/i.test(val.trim())) return [];
+      return [...new Set(val.match(/\bD\d+\b/g) ?? [])];
+    }
+  }
+
+  // 2. 动作语境扫描（排除前置依赖、条件验证、不在本单范围与 spec_audit D1/D2/D3）
+  const out = new Set<string>();
+  let inFence = false;
+  let inExcludedSection = false;
+  const actionRe = /(?:关联台账|处理的?台账|台账|关闭|修复|根治|封堵|闭环|清零|推进|处理|收口|解决)/;
+  const metaSkipRe = /^\s*[-*]\s*\*\*(?:分支和起点|前置(?:已就绪|条件|依赖)?|依赖|蓝图模式|工作位置|来自\s*\/\s*交给)\b/;
+  const excludeClauseRe = /(?:不(?:顺手)?(?:修改|处理|包含|涉及)|留给|留待|不在本单|非本单范围|若\s*`?D\d+`?\s*已|在[^\n]*关闭[^\n]*之后|之后执行|先于|前置(?:依赖|已就绪)|已于[^\n]*合入|早已[^\n]*关闭|仅供)/;
+
+  for (const rawLine of lines) {
+    if (FENCE_RE.test(rawLine)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const h = /^(#{2,3})\s+(.*)$/.exec(rawLine);
+    if (h !== null) {
+      const title = h[2] ?? "";
+      inExcludedSection = /(?:不在本单|非本单范围|ACCEPTING|独立验收|验收要点|后续(?:计划|排期)?)/i.test(title);
+      continue;
+    }
+    if (inExcludedSection) continue;
+    if (metaSkipRe.test(rawLine)) continue;
+    // 剔除 spec_audit 类别串（如 D1/D2/D3/D3f/D5）再判别
+    const cleaned = rawLine.replace(/\bD[1-5](?:f)?(?=\s*\/\s*D[1-5]|\s*=\s*0)/g, "");
+    if (!/\bD\d+\b/.test(cleaned)) continue;
+    if (!actionRe.test(cleaned)) continue;
+    // 按分号/句号逐子句判断，避免同一行既有“本单关闭 D385”又有“不顺手修改 D394”时互相污染
+    for (const clause of cleaned.split(/[；;。]/)) {
+      if (!/\bD\d+\b/.test(clause)) continue;
+      if (excludeClauseRe.test(clause)) continue;
+      if (!actionRe.test(clause) && !/^#\s+/.test(cleaned)) continue;
+      for (const id of clause.match(/\bD\d+\b/g) ?? []) {
+        out.add(id);
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * 校验任务日志是否包含结构化的“无需更新台账”声明（修复 D462）：
+ * - 忽略代码围栏、引用块（`>`）以及 `REPORT_ISSUE` / 编码器上报章节；
+ * - 拒绝句中引述（如「无需更新台账」、“无需更新台账”、写明/建议写等叙述）；
+ * - 仅认可 `## 台账闭环` 等专节或正文独立声明行，以 `无需更新[R15 ]台账` 开头的结构化条目。
+ */
+export function hasStructuredLedgerExemption(logText: string): boolean {
+  const lines = logText.split(/\r?\n/);
+  let inFence = false;
+  let inIgnoredSection = false;
+  const declRe = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:(?:台账闭环|台账状态|台账处理)\s*[：:]\s*)?(?:本单)?无需更新\s*(?:R15\s*)?台账(?:\*\*)?(?:\s*[：:]\s*\S+|[。.]?\s*$)/;
+  const quoteOrMetaRe = /[「“"`][^「“"`]*无需更新\s*(?:R15\s*)?台账|(?:写明|注明|补写|没写|未写|如果.*就|建议.*写|例如|示例)/;
+
+  for (const rawLine of lines) {
+    if (FENCE_RE.test(rawLine)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const h = /^#{2,3}\s+(.*)$/.exec(rawLine);
+    if (h !== null) {
+      const title = h[1] ?? "";
+      inIgnoredSection = /(?:REPORT_ISSUE|编码器.*上报|上报问题)/i.test(title);
+      continue;
+    }
+    if (inIgnoredSection) continue;
+    if (/^\s*>/.test(rawLine)) continue;
+    if (quoteOrMetaRe.test(rawLine)) continue;
+    if (declRe.test(rawLine)) return true;
+  }
+  return false;
+}
+
 export async function runPreflight(root: string, o: PreflightOpts): Promise<number> {
   const results: CheckResult[] = [];
   const t0All = Date.now();
@@ -842,14 +936,12 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
         if (rework.length > 0) r.lines.push(`交接单 ${handoffRel} 最后一个完成情况汇总之后出现了“${rework[rework.length - 1]![0].replace(/^##\s+/, "").trim()}”，其后还没有新的“## 完成情况汇总（返工）”`);
       }
       if (!files.includes(handoffRel)) r.lines.push(`交接单 ${handoffRel} 没有出现在 ${o.base}..HEAD 的改动里（完成汇总要随任务一起提交）`);
-      // 台账点名：只看交接单“任务内容”部分（汇总、结论是后来追加的）
-      const cut = hand.search(/^##\s+(完成情况汇总|验收结论|复核结论)/m);
-      const content = cut < 0 ? hand : hand.slice(0, cut);
-      const ids = [...new Set(content.match(/\bD\d+\b/g) ?? [])];
+      // 台账点名：只认交接单本单须处理的台账编号（D461），豁免只认结构化声明（D462）
+      const ids = extractNamedLedgerIds(hand);
       if (ids.length > 0) {
         const ledgerTouched = files.some(isLedgerFile);
-        const exempt = logText !== null && /无需更新\s*(R15\s*)?台账/.test(logText);
-        if (!ledgerTouched && !exempt) r.lines.push(`交接单点名了台账编号（${ids.join("、")}），但 ${LEDGER_DIR_REL} 下台账文件在 ${o.base}..HEAD 没有改动，任务日志里也没写“无需更新台账”`);
+        const exempt = logText !== null && hasStructuredLedgerExemption(logText);
+        if (!ledgerTouched && !exempt) r.lines.push(`交接单点名了台账编号（${ids.join("、")}），但 ${LEDGER_DIR_REL} 下台账文件在 ${o.base}..HEAD 没有改动，任务日志里也没写结构化“无需更新台账”声明`);
       }
     }
     if (r.lines.length > 0) r.status = "fail";

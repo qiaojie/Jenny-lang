@@ -22,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { FORMAL_LEAN_PATHS, checkLedgerSetAppendOnly, classifyFormalPaths, formalModeFor, formalPreCommitPlan, git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage, type PreflightFormalReport } from "../preflight.ts";
+import { FORMAL_LEAN_PATHS, checkLedgerSetAppendOnly, classifyFormalPaths, extractNamedLedgerIds, formalModeFor, formalPreCommitPlan, git, hasStructuredLedgerExemption, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage, type PreflightFormalReport } from "../preflight.ts";
 import { isImplCommit } from "../tickets.ts";
 
 // 进程级 git 环境隔离（T-20261130-pht-env-isolation，根本解决）：编排器给验收子进程注入 GIT_CONFIG_COUNT/KEY_n/VALUE_n
@@ -471,7 +471,7 @@ function case2(): void {
   t = goodBranch({ handoffExtra: "，关联台账 D999" });
   r = pf(t);
   expect("交接单点名 D999 而台账未改、日志也没注明 → 1", r.code === 1 && r.out.includes("点名了台账编号（D999）"), r.out);
-  t = goodBranch({ handoffExtra: "，关联台账 D999", logExtra: "本单无需更新台账。" });
+  t = goodBranch({ handoffExtra: "，关联台账 D999", logExtra: "\n\n本单无需更新台账。" });
   r = pf(t);
   expect("日志写明“无需更新台账” → 放行", r.code === 0, r.out);
   t = goodBranch({ handoffExtra: "，关联台账 D999" });
@@ -479,6 +479,45 @@ function case2(): void {
   commitAll("[claude-code] test: 台账有改动", "claude-code", t);
   r = pf(t);
   expect("台账在差异里有改动 → 放行", r.code === 0, r.out);
+
+  // D461 回归：依赖提及与验收附加条件不触发台账闭环要求；显式“处理的台账”覆盖正文
+  const depOnlyIds = extractNamedLedgerIds([
+    "# T-20261211-demo：门面单",
+    "- **分支和起点：** `develop`（建议在 `B-20261211-std-bugfix-1` 关闭 `D429` 之后执行）",
+    "## 要做什么",
+    "### 1. IMPLEMENTING",
+    "- 不顺手修改 `D394`/`D395`（留给 `P39-1`）；",
+    "### 2. ACCEPTING",
+    "- 若 `D429` 已合入，额外验证 `[N]T.as_slice().contains(...)`。",
+  ].join("\n"));
+  expect("D461：仅依赖/排除/验收条件提及 D429/D394/D395 不计入本单台账点名", depOnlyIds.length === 0, JSON.stringify(depOnlyIds));
+  const explicitNoneIds = extractNamedLedgerIds("- **处理的台账：** 无\n\n## 要做什么\n关闭 D429\n");
+  expect("D461：头部显式 `- **处理的台账：** 无` 覆盖正文", explicitNoneIds.length === 0, JSON.stringify(explicitNoneIds));
+  const explicitNamedIds = extractNamedLedgerIds("- **处理的台账：** `D458`、`D460`\n\n## 要做什么\n顺提 D999\n");
+  expect("D461：头部显式 `- **处理的台账：**` 精确提取 D458/D460", explicitNamedIds.join(",") === "D458,D460", JSON.stringify(explicitNamedIds));
+  t = goodBranch({
+    handoffExtra: "\n- **分支和起点：** `develop`（建议在关闭 `D429` 之后执行）\n\n### 2. ACCEPTING\n- 若 `D429` 已合入，额外验证。",
+  });
+  r = pf(t);
+  expect("D461 端到端：交接单仅依赖与验收条件提及 D429 时第 2 项 PASS", r.code === 0 && checkLine(r.out, 2, "PASS"), r.out);
+
+  // D462 回归：REPORT_ISSUE 引述/引用块/叙述不误放行；结构化声明正常放行
+  const quotedReportLog = [
+    "# T-demo",
+    "",
+    "## 编码器诚实上报问题（REPORT_ISSUE）",
+    "- **详细说明**：如果确实不影响，就在任务日志中写明「无需更新台账」及理由。",
+    "",
+    "> 预检原文：任务日志里也没写“无需更新台账”",
+  ].join("\n");
+  expect("D462：REPORT_ISSUE 原文与引用块中的“无需更新台账”不判豁免", !hasStructuredLedgerExemption(quotedReportLog));
+  expect("D462：## 台账闭环 节下 `- 无需更新台账：理由` 正常判豁免", hasStructuredLedgerExemption("# T-demo\n\n## 台账闭环\n\n- 无需更新台账：D429 已于前置批次关闭。\n"));
+  t = goodBranch({ handoffExtra: "，关联台账 D999", logExtra: "\n" + quotedReportLog });
+  r = pf(t);
+  expect("D462 端到端：日志仅含 REPORT_ISSUE 引述“无需更新台账”时第 2 项 FAIL", r.code === 1 && checkLine(r.out, 2, "FAIL"), r.out);
+  t = goodBranch({ handoffExtra: "，关联台账 D999", logExtra: "\n## 台账闭环\n\n- 无需更新台账：D999 为前置已关依赖。\n" });
+  r = pf(t);
+  expect("D462 端到端：日志含结构化“## 台账闭环 / - 无需更新台账：理由”时第 2 项 PASS", r.code === 0 && checkLine(r.out, 2, "PASS"), r.out);
 }
 
 function case3(): void {

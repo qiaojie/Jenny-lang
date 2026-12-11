@@ -12,6 +12,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const STD_TEST_REPO_ROOT = resolve(here, "../..");
 
 export const DEFAULT_SCALE_BUDGET = 20_000_000;
+export const DEFAULT_SCALE_TIME_LIMIT_SEC = 300;
+export const DEFAULT_SCALE_TIME_LIMIT_MS = DEFAULT_SCALE_TIME_LIMIT_SEC * 1000;
 
 export const STD_TEST_USAGE = `用法：
   node tools/std_test.ts [<target_module>] --stage <coding|preflight|accepting> [选项]
@@ -22,6 +24,7 @@ export const STD_TEST_USAGE = `用法：
   --holdout <probe.jni>        验收留出对抗探针（仅 --stage accepting 允许，coding/preflight 传入即拒）
   --scale-probe <probe.jni>    专用 @N= 规模探针（缺省自动探查 <repo>/benchmarks/std_probes/<mod>_scale.jni）
   --scale-budget <n>           规模探针单点步数预算（正整数，默认 ${DEFAULT_SCALE_BUDGET}）
+  --scale-time-limit <sec>     规模探针总墙钟上限秒数（非负数字，0 为不限，默认 ${DEFAULT_SCALE_TIME_LIMIT_SEC}）
   --report-out <path>          原子写入单份独立 StdStepReport JSON 路径
   --allow-effects <csv>        允许通过 C1 效果门禁的逗号分隔能力表（默认空集，即纯计算零宿主效果）
   --allow-unsafe               仅放行 C1 unsafe_sites 纵深计数（不放行 E0112 等静态错误，也不放行 Unsafe 能力）
@@ -154,6 +157,7 @@ export function parseStdTestCli(
   let holdoutRaw: string | null = null;
   let scaleProbeRaw: string | null = null;
   let scaleBudget = DEFAULT_SCALE_BUDGET;
+  let scaleTimeLimitMs = DEFAULT_SCALE_TIME_LIMIT_MS;
   let reportOutRaw: string | null = null;
   const allowEffects: string[] = [];
   let allowUnsafe = false;
@@ -233,6 +237,22 @@ export function parseStdTestCli(
         return { ok: false, error: `--scale-budget 必须为正整数，实得 "${raw}"` };
       }
       scaleBudget = parsed;
+      continue;
+    }
+    if (a === "--scale-time-limit") {
+      const r = takeValue("--scale-time-limit", i);
+      if ("err" in r) return { ok: false, error: r.err };
+      const parsed = parseFloatArg(r.val, "--scale-time-limit", 0);
+      if (!parsed.ok) return { ok: false, error: parsed.err };
+      scaleTimeLimitMs = Math.round(parsed.val * 1000);
+      i = r.nextIdx;
+      continue;
+    }
+    if (a.startsWith("--scale-time-limit=")) {
+      const raw = a.slice("--scale-time-limit=".length);
+      const parsed = parseFloatArg(raw, "--scale-time-limit", 0);
+      if (!parsed.ok) return { ok: false, error: parsed.err };
+      scaleTimeLimitMs = Math.round(parsed.val * 1000);
       continue;
     }
     if (a === "--report-out") {
@@ -497,6 +517,7 @@ export function parseStdTestCli(
       holdoutPath,
       scaleProbePath,
       scaleBudget,
+      scaleTimeLimitMs,
       reportOutPath,
       allowEffects: [...new Set(allowEffects)],
       allowUnsafe,

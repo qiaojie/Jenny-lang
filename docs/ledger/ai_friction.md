@@ -91,6 +91,7 @@
 - **状态轨迹**：
   - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_ops_acceptance.md`）
   - → 开放（2026-12-11，`claude-acceptance` 复核补记）：本单实现已在 `-rework1` 改为内建切片负长度故障（擦除态 `jrt` / C99 / C99 `--release` 均为 `BAD_LENGTH`，报告 `2026-12-11_s0_slice_ops_acceptance_rework.md`）；`SKILL.md` 补写法与编译器侧 `D269` 收紧仍待排期
+  - → 部分已修，待验收线关闭（2026-12-11，`agy-code`）：已更新 `.agents/skills/jenny-coding/SKILL.md` `R-Std-1` 条，明文禁止生产 `.jn` 使用 `assert(...)` 并补充 `s.slice_mut(0, -1)` 触发 `BAD_LENGTH` 的标量前置条件故障正例；编译器侧仍随 `D269` 收紧后彻底关闭
 
 ### AF6
 

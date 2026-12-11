@@ -62,6 +62,8 @@ export interface StdTestCliOptions {
   readonly holdoutPath: string | null;
   readonly scaleProbePath: string | null;
   readonly scaleBudget: number;
+  /** Step 3b 规模探针总墙钟上限（毫秒；0 表示不限，默认 300_000ms，防 D459 死循环变异空转） */
+  readonly scaleTimeLimitMs?: number;
   readonly reportOutPath: string | null;
   readonly allowEffects: readonly string[];
   readonly allowUnsafe: boolean;

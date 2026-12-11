@@ -2242,5 +2242,204 @@ runCase("9c. R-Std-7 auto 模式成熟度权威锁：CHECKLIST.md 优先，头�
   });
 });
 
+runCase("9d. D459 规模探针组内早停与墙钟上限：不终止目标首点超时后同组更大 N 立即早停，健康组不受影响", () => {
+  withTempDir("jenny-stdtest-9d-", (dir) => {
+    const pkgDir = join(dir, "d459_pkg");
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(
+      join(pkgDir, "Tapestry.toml"),
+      `[package]\nname = "d459_pkg"\nversion = "0.1.0"\nedition = "2026"\n\n[modules]\nm = { vis = "pub" }\n`,
+      "utf8",
+    );
+    mkdirSync(join(pkgDir, "m"), { recursive: true });
+    writeFileSync(
+      join(pkgDir, "m", "mod.jni"),
+      [
+        "# D459 fixture",
+        "",
+        "```jenny_decl",
+        "module d459_pkg.m",
+        "pub fn spin_or_ok(n: isize, hang: bool) -> isize",
+        "```",
+        "",
+        "```jenny_test",
+        'test "ok" { assert(spin_or_ok(3, false) == 3) }',
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      join(pkgDir, "m", "mod.jn"),
+      [
+        "module d459_pkg.m",
+        "pub fn spin_or_ok(n: isize, hang: bool) -> isize {",
+        "  if hang {",
+        "    var k: isize = 0",
+        "    while true {",
+        "      k += 1",
+        "    }",
+        "    return k",
+        "  }",
+        "  var s: isize = 0",
+        "  var i: isize = 0",
+        "  while i < n {",
+        "    s += 1",
+        "    i += 1",
+        "  }",
+        "  return s",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const scaleProbe = join(dir, "d459_scale.jni");
+    // 刻意乱序写 @N=1000 / @N=100 / @N=10，验证按 n 升序运行并在 n=10 超时后对 100/1000 组内早停
+    writeFileSync(
+      scaleProbe,
+      [
+        "# Scale probe",
+        "",
+        "```jenny_decl",
+        "import d459_pkg.m",
+        "```",
+        "",
+        "```jenny_test",
+        'test "hang_grp @N=1000" { assert(m.spin_or_ok(1000, true) >= 0) }',
+        'test "hang_grp @N=100" { assert(m.spin_or_ok(100, true) >= 0) }',
+        'test "hang_grp @N=10" { assert(m.spin_or_ok(10, true) >= 0) }',
+        'test "ok_grp @N=10" { assert(m.spin_or_ok(10, false) == 10) }',
+        'test "ok_grp @N=100" { assert(m.spin_or_ok(100, false) == 100) }',
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const repPath = join(dir, "d459.json");
+    const t0 = Date.now();
+    const r = runStdTestCli([
+      join(pkgDir, "m", "mod"),
+      "--stage",
+      "preflight",
+      "--no-revdeps",
+      "--no-c99",
+      "--scale-probe",
+      scaleProbe,
+      "--scale-budget",
+      "50000",
+      "--scale-time-limit",
+      "60",
+      "--report-out",
+      repPath,
+    ]);
+    const elapsedMs = Date.now() - t0;
+    assert.equal(r.code, 0, `未声明硬预算时规模探针只记录不拦截：\n${r.out}`);
+    const j = readReport(repPath);
+    const hangGrp = j.c5_profile.scaling_groups.find((g) => g.group === "hang_grp");
+    const okGrp = j.c5_profile.scaling_groups.find((g) => g.group === "ok_grp");
+    assert.ok(hangGrp !== undefined && okGrp !== undefined, "两组规模结果均应存在");
+    assert.equal(hangGrp.aborted_timeout, true);
+    assert.equal(hangGrp.point_results.length, 3);
+    assert.equal(hangGrp.point_results[0]!.n, 10);
+    assert.equal(hangGrp.point_results[0]!.kind, "timeout");
+    assert.ok(!hangGrp.point_results[0]!.detail.includes("组内早停"), "首点应实跑触发步数超时");
+    assert.equal(hangGrp.point_results[1]!.n, 100);
+    assert.ok(hangGrp.point_results[1]!.detail.includes("组内早停"), `次点应组内早停，实得 ${hangGrp.point_results[1]!.detail}`);
+    assert.equal(hangGrp.point_results[2]!.n, 1000);
+    assert.ok(hangGrp.point_results[2]!.detail.includes("组内早停"), `末点应组内早停，实得 ${hangGrp.point_results[2]!.detail}`);
+    assert.equal(okGrp.aborted_timeout, false, "健康组不应受超时组影响");
+    assert.ok(elapsedMs < 30_000, `组内早停后耗时应远低于 30s，实测 ${elapsedMs}ms`);
+  });
+});
+
+runCase("9e. 逐用例步数预算隔离：--holdout 内多条高步数用例总和超 100 万步仍各自满额通过", () => {
+  withTempDir("jenny-stdtest-9e-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const hoPath = join(dir, "budget_iso_holdout.jni");
+    // 每条用例消耗约 35 万步，4 条累计约 140 万步 > 单次 100 万步默认预算
+    writeFileSync(
+      hoPath,
+      [
+        "# Budget isolation holdout",
+        "",
+        "```jenny_decl",
+        "import mini_std.a",
+        "```",
+        "",
+        "```jenny_test",
+        'test "heavy 1" { assert(a.sum_to(120000) > 0) }',
+        'test "heavy 2" { assert(a.sum_to(120000) > 0) }',
+        'test "heavy 3" { assert(a.sum_to(120000) > 0) }',
+        'test "heavy 4" { assert(a.sum_to(120000) > 0) }',
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const repPath = join(dir, "budget_iso.json");
+    const r = runStdTestCli([
+      fx.modA,
+      "--stage",
+      "accepting",
+      "--no-revdeps",
+      "--no-c99",
+      "--holdout",
+      hoPath,
+      "--report-out",
+      repPath,
+    ]);
+    assert.equal(r.code, 0, `4 条各 ~35 万步的 holdout 用例应逐条隔离通过：\n${r.out}`);
+    const j = readReport(repPath);
+    assert.equal(j.c2_correctness.holdout_total, 4);
+    assert.equal(j.c2_correctness.holdout_passed, 4);
+    assert.equal(j.c3_safety.timeouts, 0);
+  });
+});
+
+runCase("9f. --holdout 静态检查门禁：探针含 E0106 静态错误时在进 jrt 前即拦截（即使 --no-c99）", () => {
+  withTempDir("jenny-stdtest-9f-", (dir) => {
+    const fx = createMiniStdFixture(dir);
+    const hoPath = join(dir, "static_err_holdout.jni");
+    writeFileSync(
+      hoPath,
+      [
+        "# Static error holdout",
+        "",
+        "```jenny_test",
+        "import mini_std.a.{sum_to}",
+        "fn mutate_ro(s: []i64) {",
+        "  s[0] = 99",
+        "}",
+        'test "e0106 probe" {',
+        "  val a: [1]i64 = [1]i64 { 1 }",
+        "  mutate_ro(a.as_slice())",
+        "  assert(sum_to(1) == 1)",
+        "}",
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const repPath = join(dir, "static_err.json");
+    const r = runStdTestCli([
+      fx.modA,
+      "--stage",
+      "accepting",
+      "--no-revdeps",
+      "--no-c99",
+      "--holdout",
+      hoPath,
+      "--report-out",
+      repPath,
+    ]);
+    assert.equal(r.code, 1, "含 E0106 的留出探针必须被静态检查拦截");
+    const j = readReport(repPath);
+    assert.ok(
+      j.gate_failures.some((f) => f.includes("留出探针静态检查失败") && f.includes("E0106")),
+      `应报留出探针静态检查失败含 E0106，实得：${JSON.stringify(j.gate_failures)}`,
+    );
+  });
+});
+
 console.log(`\nstd_test_test：通过 ${passed} 项，失败 ${failed} 项。`);
 if (failed > 0) process.exit(1);

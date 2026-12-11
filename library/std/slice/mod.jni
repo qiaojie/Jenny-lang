@@ -13,7 +13,7 @@ Extension traits are partitioned by minimal element bounds so unconstrained and 
   - `SliceEqExt<T: Eq>` (`contains`, `starts_with`, `ends_with`, `mismatch`, `strip_prefix`, `strip_suffix`, `position`, `rposition`, `count_eq`)
   - `SliceOrdExt<T: Ord>` (`binary_search`, `lower_bound`, `upper_bound`, `is_sorted`)
 - **Exclusive mutable family** (`impl` on `mut []T`, `self` receiver carrying exclusive write permission):
-  - `MutSliceExt<T>` (`split_first_mut`, `chunks_mut`, `reverse`, `rotate_left`, `rotate_right`, `sort_unstable_by`, `sort_unstable_by_key`, `sort_by`, `sort_by_key`)
+  - `MutSliceExt<T>` (`split_first_mut`, `chunks_mut`, `reverse`, `rotate_left`, `rotate_right`, `dedup_by_in_place`, `sort_unstable_by`, `sort_unstable_by_key`, `sort_by`, `sort_by_key`)
   - `MutSliceCloneExt<T: Clone>` (`fill`, `copy_from_slice`)
   - `MutSliceEqExt<T: Eq>` (`dedup_in_place`)
   - `MutSliceOrdExt<T: Ord>` (`sort_unstable`, `sort`)
