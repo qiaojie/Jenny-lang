@@ -373,7 +373,8 @@ node compiler/src/jenny.ts verify <file-or-dir>
 - **交接单**：[`T-20261211-p41-and-fv-mvp-review`](../../handoff/T-20261211-p41-and-fv-mvp-review.md)
 - **基线**：`develop` @ `f1aef1080`；正文未改动，只追加本附录
 - **探针**：[`docs/tests/2026-12-11_p41_fv_mvp_review_probes/`](../../tests/2026-12-11_p41_fv_mvp_review_probes/README.md)，`bash run_probes.sh <仓库根>` 实测 **22/22 符合预期**
-- **姊妹附录**：语言表面、`P41-Q1`～`Q8`、B1–B4 复测与两条构建侧 Blocker（PB1 / PB2）见 [`P-41` 附录 A](../specs/proposal/user_formal_verification_proposal.md)
+- **姊妹附录**：语言表面、`P41-Q1`～`Q8`、B1–B4 复测与构建侧问题（Blocker PB2、Major PM6 运行期检查档位）见 [`P-41` 附录 A](../specs/proposal/user_formal_verification_proposal.md)
+- **修订记录**：2026-12-12 按用户意见（内建检查是否执行交给用户在构建选项中配置，见 P-41 PM6 / `P41-Q13`），改写 MB2 问题 3 与建议 4、MB3、MM10 中原引用 P-41 PB1 的结论；严重度计数不变（MB3 因 `uncheck` 无闭环仍为 Blocker）
 - **实测与推导**：本机无 z3，凡涉及求解器行为的判断均为**推导**；运行期语义全部用 `jrt` 实测
 
 ### A.0 结论
@@ -384,7 +385,7 @@ node compiler/src/jenny.ts verify <file-or-dir>
 - 三条 Blocker 都是健全性缺口：
   1. 函数内视图别名没有建模；
   2. struct `invariant` 的假设边界与 `R05` 不一致；
-  3. `uncheck` 闭环及 `requires` 作前提（与 P-41 PB1 / PB2 同源）。
+  3. `uncheck` 从验证到构建没有闭环（与 P-41 PB2 同源；`requires` 作前提能否用于删检查，归 P-41 PM6 的检查档位）。
 
 ### A.1 核对成立的部分
 
@@ -433,18 +434,18 @@ node compiler/src/jenny.ts verify <file-or-dir>
   - 实测 [`x13`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x13_struct_invariant_private_method.jn)：`pub fn shift_probe(mut self)` 先 `self.lo += 5` 暂时打破 `lo <= hi`，再调私有 `width()`，后者返回 `-4`。`jrt` 合法执行，无 `CONTRACT_VIOLATION`。
   - 按 §3.5，验证 `width()` 时会假定 `lo <= hi`，把 `result >= 0` 一类结论证成立——不健全。
 - **问题 2**：出口只检查 `pub fn(mut self)`。漏了以 `mut s: S` 作非接收者形参的 `pub fn`、`own self` 返回新 `Self`、返回 `S` 的 `pub fn`。模块内 `pub` 方法在中途被调用时，调用点也没有目标。
-- **问题 3**：`pub` 字段可被外部直接写坏 invariant，不经过任何 `pub fn`（实测 [`x16`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn)：Debug 在入口报 `CONTRACT_VIOLATION: invariant 不成立`）。Release 可关闭该断言，入口假设就没有兜底，与 P-41 PB1 同源。
+- **问题 3**：`pub` 字段可被外部直接写坏 invariant，不经过任何 `pub fn`（实测 [`x16`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn)：Debug 在入口报 `CONTRACT_VIOLATION: invariant 不成立`）。Release 可关闭该断言；入口假设推出的结论能否用于删除内建检查，按 P-41 PM6 的检查档位处理（`all` 档不删）。
 - **建议**：
   1. 只在 `pub fn` 入口对每个 `S` 型输入假设 invariant。
   2. 在构造点、每个 `pub fn` 出口的每个 `S` 型输出（`mut` 形参 / `mut self` / 返回值 / `own` 返回）、以及模块内对 `pub fn` 的每个调用点发射 `struct_invariant` 目标。
   3. 私有函数不假设，需要时显式写 `requires`。
-  4. Phase 1 的 `@verify struct` 要求全部字段私有；否则失败关闭，或按 PB1 保留入口检查。
+  4. Phase 1 的 `@verify struct` 要求全部字段私有；否则失败关闭；放宽后由 P-41 PM6 的档位决定入口假设能否用于删检查。
   5. 列为新待裁定项 `MVP-Q10`。
 
-**MB3　`uncheck` 移交与 `requires` 前提（同 P-41 PB1 / PB2）**
+**MB3　`uncheck` 移交没有构建闭环（同 P-41 PB2；`requires` 前提归 P-41 PM6）**
 
 - §6.1 选项 A 把两种做法用“或者”并列：`check` 继续报 `E0711`；或者 `verify` 传 `deferUncheckToFv`。两种都不产生可构建的程序，所以 `FV-3`“`B1` 闭环”不可达成。
-- 一旦 Z3 用 `requires` 证 `uncheck_bounds`，Release 关闭用户断言后，越界访问会落到 `get_unchecked`。
+- 一旦 Z3 用 `requires` 证 `uncheck_bounds`，Release 关闭用户断言后，未验证调用方违约时越界访问会落到 `get_unchecked`。是否接受这一风险，按 P-41 PM6 由用户经检查档位选择：`all` 档不放行，`unproven` / `none` 档可放行。
 - **建议**：Phase 1 的 `uncheck_bounds` 只作报告标签，不改变 `E0711` 口径，`FV-3` 标尺改为“`verify` 证毕受检版二分查找”。证明凭证留给 Phase 2（`P41-Q9`）。
 - 交接单问的 `deferUncheckToFv` 接线：`BoundsProver` 由 [`sema/check.ts`](../../../compiler/src/sema/check.ts) 第 386 行无条件调用。加参数只需在检查管线透传一个数据选项，不违反 `E43`。但在 PB2 定案前不建议加。
 
@@ -540,7 +541,7 @@ node compiler/src/jenny.ts verify <file-or-dir>
 
 - 模块化摘要下，`rotate_left → reverse_halves → split_at_mut` 中的私有 `reverse_halves` 没有契约，单独验证必报 `split_at_mut` 越界目标失败。
 - `chunks_mut` 调用函数值 `f(head)`，而函数值不在 MVP 子集内，整函数失败关闭；只能对该语句标 `@trusted`，并按 P-41 PM5 havoc `head` 所指根段。
-- `chunks_mut` 中 `if chunk_size <= 0 { s.slice(0, -1) }` 的分支：在 `requires chunk_size > 0` 下 `reach_g` 为假，`slice_bounds` 目标被空真证毕，交接单问的这一点**成立**。但按 P-41 PB1，这一结论绝不能用来在 Release 删除该处内建故障。
+- `chunks_mut` 中 `if chunk_size <= 0 { s.slice(0, -1) }` 的分支：在 `requires chunk_size > 0` 下 `reach_g` 为假，`slice_bounds` 目标被空真证毕，交接单问的这一点**成立**。但这一结论依赖 `requires`：按 P-41 PM6，只有 `unproven` / `none` 档才可据此删除该处内建故障，`all` 档保留。
 - 循环 `while rest.len() > 0` 的停机度量 `rest.len()` 依赖 `n >= 1`，也依赖 MB1 的视图描述符。
 - **建议**：
   - 明定私有、非递归、无契约助手函数的处理：有界内联，或强制写契约。列为新待裁定项 `MVP-Q8`。

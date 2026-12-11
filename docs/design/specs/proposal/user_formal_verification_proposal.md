@@ -351,16 +351,17 @@ flowchart LR
 - **交接单**：[`T-20261211-p41-and-fv-mvp-review`](../../../handoff/T-20261211-p41-and-fv-mvp-review.md)
 - **基线**：`develop` @ `f1aef1080`（独立 worktree，分支 `T-20261211-p41-and-fv-mvp-review`）；正文未改动，只追加本附录
 - **探针**：[`docs/tests/2026-12-11_p41_fv_mvp_review_probes/`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/README.md)，`bash run_probes.sh <仓库根>` 实测 **22/22 符合预期**（只断言现行编译器 / `jrt` 行为）
+- **修订记录**：2026-12-12 按用户意见（Release 关闭用户断言可接受；内建检查是否执行交给用户在构建选项中配置），把原 Blocker PB1 降为 Major 并改写为 PM6，新增 `P41-Q13`，同步改写 `P41-Q8` 意见；其余结论未变
 - **姊妹附录**：工程设计侧的健全性问题（视图别名、循环剪切、struct invariant 等）写在 [`formal_verifier_mvp_design.md` 附录 A](../../tools/formal_verifier_mvp_design.md)，本附录只交叉引用
 
 ### A.0 结论
 
-**需修订后再拍板。** Blocker 2 / Major 5 / Minor 6。
+**需修订后再拍板。** Blocker 1 / Major 6 / Minor 6（2026-12-12 修订：原 Blocker PB1 按用户方向降为 Major PM6，见本附录头部“修订记录”）。
 
 - 方向成立：opt-in、`jenny check` 不引入求解器、上下文关键字、失败关闭、TCB 记账，这几条原则都对。
-- 两条 Blocker 都出在“证明结论怎么被构建消费”：
-  1. 用 `requires` 当前提证出的结论，在 Release 关闭用户断言后失去兜底；
-  2. `uncheck` 从 `jenny verify` 到 `jenny build` 没有闭环。
+- 问题集中在“证明结论怎么被构建消费”：
+  1. **Blocker PB2**：`uncheck` 从 `jenny verify` 到 `jenny build` 没有闭环；
+  2. **Major PM6**：用 `requires` 当前提证出的结论能否用来删除内建检查，改由构建期运行期检查档位决定，交给用户配置（新增 `P41-Q13`）。
 - 这两条决定 `P41-Q5` / `P41-Q8` 怎么写，须先定。
 - 实测与推导的界线：本机**没有 z3**（`which z3` 为空），本附录关于求解器行为（判定性、耗时、`rlimit`）的判断都是**推导**，没有实测。`jn_tdiv` / `jn_trem` 用 JS 按 SMT-LIB 2.6 `Ints` 理论的定义逐点核对，见姊妹附录 A.1。
 
@@ -377,23 +378,7 @@ flowchart LR
 
 ### A.2 Blocker
 
-**PB1　`requires` / struct `invariant` 作证明前提，与 Release 可关闭用户断言冲突（`P41-Q8` 方案 A 现文不健全）**
-
-- **规则依据**：[`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证) 写明用户契约只在 Debug 织入断言，Release 可关闭。只有内建尺寸 / 下标 `requires` 始终检查。
-- **问题**：`jenny verify` 证明函数体时以入口 `requires`（以及 `pub fn` 入口的 struct `invariant`）为前提。这个前提只对已验证的调用方成立。
-  - `P41-Q8` A 允许 Release“对已证毕且零 `@trusted` 依赖的 `requires`/`ensures` 与边界检查安全消除”。
-  - 未验证的调用方传入违约实参时，被消除的检查没有任何兜底。
-  - 叠加 `P41-Q5` 的 `uncheck` 签发，就是 `get_unchecked` 越界读写，属于 L0 内存安全退化。
-- **现成反证**：标准库已经按“契约会被擦除”来写代码。
-  - [`library/std/slice/ops.jn`](../../../../library/std/slice/ops.jn) 第 93 行注释：`chunks_mut` 的 `s.slice(0, -1)` 是“survives contract erasure”的内建故障。
-  - 同文件第 134 行：`rotate_right` 靠切片先校验 `k`。
-  - 在 `requires chunk_size > 0` 前提下，验证器会把那个分支证成不可达。如果据此在 Release 删掉其中的检查，正好拆掉作者特意留的兜底。
-  - 实测：[`x11`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x11_private_fn_contract.jn)、[`x16`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn) 说明违约只在 Debug 断言处被拦下。
-- **建议（根本解决）**：在提案中写死一条规则——**被证结论依赖的入口假设，在任何构建下都保留为始终检查的入口断言**。入口假设指本函数 `requires`、`pub fn` 入口的 struct `invariant`。
-  - 入口断言的待遇比照内建尺寸 / 下标 `requires`：Release 不关，调用点已证时由调用方一侧省去。
-  - Release 只可消除函数体内部、已证毕的检查。
-  - `requires` 入口检查本身，只有在“全部调用点都在本次验证闭包内”时才可省。Phase 1 不支持这个全程序前提。
-  - `P41-Q8` A 的文字须按此改写。
+> **PB1 已于 2026-12-12 降为 Major，改写为 A.3 的 PM6。** 用户意见：Release 关闭用户断言可以接受（与 C/C++ 的惯例一致）；内建检查是否在运行期执行，交给用户在构建选项中配置。
 
 **PB2　`uncheck` 从验证到构建没有闭环（交接单 §2.2 第 4 条）**
 
@@ -402,10 +387,10 @@ flowchart LR
   - §3.5 示例 A 与 §5 P1 的二分查找**永远无法构建**。
   - P1“落地后”列写“`check` 零诊断（或按 `P41-Q5` 交 `verify` 放行）”，与 MVP §6.1“绝不允许 `build` 跳过 `E0711`”自相矛盾。
   - MVP `FV-3` 的验收标尺“`B1` 闭环”无法达成。
-- 现行 `BoundsProver` 的公理来源只有 `guard` 路径与线性区间（[`R04 §5.3`](../reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)），不使用 `requires`。这正好让它不受 PB1 影响；SMT 一旦引入 `requires` 前提，就同时撞上 PB1。
+- 现行 `BoundsProver` 的公理来源只有 `guard` 路径与线性区间（[`R04 §5.3`](../reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)），不使用 `requires`。这正好让 `uncheck` 在任何构建下都不依赖调用方守约；SMT 一旦引入 `requires` 前提，放行后的安全性就取决于 PM6 的检查档位。
 - **建议**：
   1. **Phase 1 解耦**：不改 `uncheck` / `E0711` 口径。示例 A 改为围栏外受检下标 `haystack[mid]`，由 `verify` 证 `index_bounds`（只报告，不消检）。
-  2. **新增待裁定项 `P41-Q9`（证明凭证）**：Phase 2 定义构建可离线核验的证明凭证。键至少含规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本。凭证缺失或过期时：普通下标保留运行期检查；`uncheck` 报 `E0711`。凭证依赖的入口假设按 PB1 始终检查。
+  2. **新增待裁定项 `P41-Q9`（证明凭证）**：Phase 2 定义构建可离线核验的证明凭证。键至少含规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本。凭证缺失或过期时：普通下标保留运行期检查；`uncheck` 报 `E0711`。凭证若依赖入口假设：`all` 档下不据此删检查、也不放行 `uncheck`（仍报 `E0711`）；`unproven` / `none` 档下可以（PM6）。
 
 ### A.3 Major
 
@@ -454,6 +439,31 @@ flowchart LR
   - 语句级 `@trusted` 的含义写成：语句内的目标不检查、记入 TCB，但其写入集照常 havoc（或照常建模）。
   - 函数级 `@trusted`：函数体不验证，对调用方按 `.jni` 契约摘要，并记入 TCB。
 
+**PM6（原 PB1，2026-12-12 按用户方向降级）　须定义构建期“运行期检查档位”，验证结论才知道能删哪些检查**
+
+- **用户方向（2026-12-12）**：Release 关闭用户断言可以接受。内建检查是否在运行期执行，交给用户在构建选项中配置：程序已充分验证的，可以关闭检查换性能；对安全有绝对要求的，打开检查。
+- **问题的准确范围**：
+  - Release 关闭用户 `requires` / `ensures` / `invariant` 断言本身没有问题，这就是现行 [`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证)。
+  - 冲突只在一处：`jenny verify` 以入口 `requires`（以及 `pub fn` 入口的 struct `invariant`）为前提证出的结论，如果拿去删除**内建**下标 / 尺寸检查或放行 `uncheck`，未验证的调用方一旦违约，后果就从“报 `INDEX_OUT_OF_BOUNDS`”变成越界读写。
+  - 现行规范把内建检查定为始终检查（R05 §2.2、R04 §6.5），溢出定为开发与发布构建语义相同（R02 §1.3）。所以让用户关闭内建检查，是对现行 L0 承诺的修改，按铁律 3 须走提案、同批改规范。
+- **现成例子仍然有效**：std 的 [`chunks_mut`](../../../../library/std/slice/ops.jn)（第 93 行注释）和 `rotate_right`（第 134 行）是按“契约会被擦除、内建故障仍在”来写的；[`x11`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x11_private_fn_contract.jn)、[`x16`](../../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn) 实测违约只在 Debug 断言处被拦下。档位说明须写明：关闭内建检查会连带拆掉这类兜底。
+- **建议的档位设计（列为新待裁定项 `P41-Q13`）**：
+  1. **三档** `--runtime-checks=all|unproven|none`：
+     - `all`：默认，等于现状；
+     - `unproven`：只删 `jenny verify` 证毕的检查（允许依赖入口 `requires`，风险限于已验证代码被未验证调用方违约调用）；
+     - `none`：全部关闭。
+  2. **关闭后的语义**：
+     - 溢出定义为二进制补码回绕，不留未定义行为（C99 输出配 `-fwrapv`，避免有符号溢出被 C 优化器利用）；
+     - 下标 / 切片越界为未定义行为；
+     - 除零在 C 中同样是未定义行为，单独决定是否纳入开关。
+  3. **覆盖范围**：首期只覆盖算术（溢出、除零、移位）与内建下标 / 尺寸检查。Arena / handle 失效检查（`ARENA_STALE_ACCESS`）与运行期借用冲突（`RUNTIME_BORROW_VIOLATION`）是域内存安全底线，不纳入或另设档位。
+  4. **作用范围**：按包配置（`Tapestry.toml` `[build]`），根包设置是否传到依赖包由用户显式指定。
+  5. **审计与缓存**：档位写进构建指纹、缓存键与 `.jnsum`（比照 `gc_policy`）；`jenny verify --tcb-report` 与 `jenny query --lens safety` 列出以 `unproven` / `none` 构建的包。
+  6. **参考执行**：`jrt` 作抽象机裁判，在任何档位下都照常检查。
+  7. **L0 表述**：L0 保证改为“在 `all` 档下成立”；`unproven` / `none` 档下被删除的检查记入用户的 TCB。
+- **与 PB2 的关系**：`unproven` 档要知道哪些检查已经证过，`build` 同样需要消费 `verify` 的证明凭证（`P41-Q9`），所以 PB2 仍是 Blocker。
+- `P41-Q8` 的意见随之改写，见 A.5。
+
 ### A.4 Minor
 
 - **PMi1**　`P41-Q6`：`R15 §1` 码族表现在没有 `E08xx`。`E07xx` 的定位是“并发、锁、`.await`、边界证明”，`C01`（`v0.4`）还会继续占用 `E07xx` 号段。建议全部 FV 诊断（含语法 / 纯度静态错误）统一进新码族 `E08xx`，先改 `R15 §1` 码族表；`W08xx` 只用于提示类（如 Trigger 锚点缺失）。
@@ -474,7 +484,7 @@ flowchart LR
 | `P41-Q5` | **须先补清细则再拍板** | A 的方向（`check` 不拉求解器）对，但缺闭环（PB2）。建议 Phase 1 不移交 `uncheck`，Phase 2 走 `P41-Q9` 证明凭证 |
 | `P41-Q6` | **推荐修改后的 A** | 全部 FV 诊断进新码族 `E08xx`，先改 `R15 §1`，不占 `E0715+`（PMi1） |
 | `P41-Q7` | 同意 A，附条件 | 补最低 z3 版本与版本号入报告 / 缓存键。本机当前无 z3，`FV-2` 起的验收环境须先装 |
-| `P41-Q8` | **推荐修改后的 A** | 按 PB1 改写：入口假设始终检查，Release 只消除不依赖“未验证调用方”的体内检查。B 不取 |
+| `P41-Q8` | **推荐修改后的 A** | Release 关闭用户断言照常允许（用户 2026-12-12 意见）。“消除边界检查”一项改按 `P41-Q13` 档位执行：`all` 档不删依赖入口假设的内建检查，`unproven` 档可删已证检查，`none` 档全关。B（Debug 断言也随验证关闭）不取 |
 
 ### A.6 补列待裁定项
 
@@ -484,3 +494,4 @@ flowchart LR
 | `P41-Q10` | 验证档位语义与跨档组合（PM3） | 拍板前补档位表与“假设必须同次证明或记 TCB”原则 |
 | `P41-Q11` | `.jn` 私有函数 `@verify` 与 `decreases` 的书写侧（PM2） | 按 PM2 建议 |
 | `P41-Q12` | MVP 切片编号 `FV-1`～`FV-4` 与现行 `R05 §1.1` 字段可见性规则号 `FV-1`～`FV-12` 重名（编译器 `verify/decl_check/*.ts` 也在用） | 改名，如 `FVM-1`～`FVM-4` |
+| `P41-Q13` | 构建期运行期检查档位（PM6，用户 2026-12-12 提出的方向） | 推荐三档 `all` / `unproven` / `none`，默认 `all`；拍板前定清关闭后语义、覆盖范围、按包作用范围与审计记账；属对现行 L0 承诺的修改，须走提案 |
