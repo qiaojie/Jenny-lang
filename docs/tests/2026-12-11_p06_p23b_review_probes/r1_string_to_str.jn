@@ -1,0 +1,3 @@
+// expect: E0345
+pub fn take(s: str) -> isize { return s.len() }
+pub fn r(v: Vec<String>) -> isize { return take(v.to_string()) }

@@ -1,0 +1,4 @@
+// expect: E0105
+@spin iter fn f(n: i64) -> i64 {
+  yield n
+}

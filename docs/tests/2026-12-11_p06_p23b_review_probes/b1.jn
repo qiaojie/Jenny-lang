@@ -1,0 +1,2 @@
+// expect: E0105
+pub fn f() -> String { return `hello` }

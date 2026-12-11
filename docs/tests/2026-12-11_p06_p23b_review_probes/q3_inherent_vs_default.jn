@@ -1,0 +1,9 @@
+// expect: OK
+pub trait D {
+  fn f(self) -> i64
+  fn to_s(self) -> i64 { return 1 }
+}
+pub struct S { pub a: i64 }
+impl S { pub fn to_s(self) -> i64 { return 2 } }
+impl D for S { fn f(self) -> i64 { return 3 } }
+pub fn t(s: S) -> i64 { return s.to_s() }

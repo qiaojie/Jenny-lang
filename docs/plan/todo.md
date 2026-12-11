@@ -13,8 +13,8 @@
   - **错峰推进元编程先行切片**：[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md) 轻量 C99/净版（`R19`）基线校准 → `S3-Spin-1`（平台 `@spin if`）→ `S3-Spin-2`（泛型 `T is <10谓词>` + `pred_mask`）→ `S3-Spin-3`（`const fn`/`const {}`，解锁标准库批次 S1）；
   - **随时插队（已整案拍板）**：[`P-18 v3`](../design/specs/proposal/enum_backing_type_and_discriminants_proposal.md)（无载荷 `enum : IntType` 与显式判别值）。
 - [ ] **Wave 0/1 提案定稿评审收口（纯文档零冲突，全进 Wave 2B）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
-  - [`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（独立评审 + `P06-Q1`～`Q5`，对齐 `@meta("debug_skip")`）；
-  - [`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（补推演 + `P23b-Q1`～`Q4`，协同 `P39-2`）；
+  - [x] [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P06-Q1`～`Q11` 全按推荐），`RT-Vol.1 §2.3` 缺口登记 [`G-62`](../ledger/spec_gap_ledger.md#g-62)；
+  - [x] [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P23b-Q1`～`Q8` 全按推荐），协同 `P39-2`；
   - [`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（按 `P-30 v2` 重写 `$f` / `@spin fn<T>` / `fields_of` / `@meta`，附 `std.json` 验真例并评审）；
   - [`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)（扩写 `<...T: Bound>` / `Tuple` Trait 归纳并评审）；
   - *(Wave 2 间隙评审、排 `M0.3.3`：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) 与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一。)*

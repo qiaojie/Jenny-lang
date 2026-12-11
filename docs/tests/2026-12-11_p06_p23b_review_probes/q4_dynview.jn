@@ -1,0 +1,4 @@
+// expect: OK
+pub trait Sh { fn n(self) -> i64 }
+pub struct W { pub v: dyn Sh }
+pub fn wrap(v: dyn Sh) -> W { return W { v: v } }
