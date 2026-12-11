@@ -3,7 +3,7 @@
   "last": {
     "D": 454,
     "T": 24,
-    "G": 61,
+    "G": 62,
     "AF": 4,
     "FM": 2
   },
@@ -1207,6 +1207,15 @@
       ],
       "task": "T-20261211-ffi-1-raw-phantom-unsafe-api",
       "at": "2026-12-11T04:30:54.519Z"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-62"
+      ],
+      "task": "T-20261211-p06v2-p23b-proposals-review",
+      "at": "2026-12-11T04:53:34.765Z",
+      "note": "RT-Vol.1 §2.3 StringBuf 冻结释放尺寸缺口"
     }
   ]
 }
