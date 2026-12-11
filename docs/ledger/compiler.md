@@ -128,6 +128,7 @@
 | [**D462**](#d462) | `preflight` 第 2 项豁免判定对任务日志全文做字面匹配 `/无需更新\s*(R15\s*)?台账/`，引述或条件语境（编码器 `REPORT_ISSUE` 原文“……就在任务日志中写明「无需更新台账」”）也会命中而误放行；实测 `orch/T-20261211-s0-slice-mod` @ `cae0ce20` 未作任何声明即“全部通过” | `T-20261211-s0-slice-mod` 决策单 Q1 排查（2026-12-11 `claude-code` 实测） | tools/preflight.ts（第 2 项 `exempt` 判定，约第 850 行） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已改 `hasStructuredLedgerExemption` + 回归锁） |
 | [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 开放 | 待排期（双后端分叉，`jrt` 失败关闭不出错值；留出探针暂以 `p_` 前缀避让） |
 | [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 开放 | 待排期（`std.slice` 门面不受影响：38 个转发目标自带同条 `requires`；其他靠 Trait 契约兜底的代码无运行期检查） |
+| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 待裁定 | 待用户裁定口径（严格报错 vs 放宽正文） |
 
 ## 条目详情
 
@@ -1672,6 +1673,27 @@
 - **修法 / 关闭条件**：实现方法无自有 `requires` 时继承 Trait 方法的 `requires`（有自有 `requires` 时按 `E0507` 口径取实现方的较弱前置），并把 Trait 的 `ensures` 与实现方自有 `ensures` 合取后织入返回路径；两后端对直接点调用、泛型约束调用（与 `dyn` 调用）一致检查；补正反例语料。若规范本意是 Trait 契约只作静态核验、不在运行期织入，则需先请用户裁定并改 `R03 §1.4` 措辞
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `8b144245` 实测，`compiler/src` 与基线一致）
+
+### D466
+
+> **同一行两条语句之间不写 `;` 也被接受（规范正文与 EBNF 矛盾，编译器随 EBNF）**
+
+- **来源**：`T-20261211-p41-and-fv-mvp-review`（`P-41` / FV MVP 联合独立评审）。在导出副本中把 `decreases` 加入词法续行集 `LINE_START_CONTINUE` 做变异时，行首 `decreases = …` 被并到上一行后仍零诊断，追查到本问题；最小复现 [`x17_same_line_two_stmts_no_semi.jn`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)；2026-12-12 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：规范（`R14 §1.4` 正文与附录 A `Block` 产生式）+ `compiler/src/frontend/rd_parser.ts` `parseBlock`
+- **运行违例**：否（不产生内存不安全；影响的是“漏写分号 / 换行被续行吞掉”时能否在解析期报错）
+- **现象**：
+  - `R14 §1.4` 正文：“语句以换行符 `\n` 自然终结；同一行书写多条语句时才使用 `;` 分隔”。
+  - `R14` 附录 A：`Block = "{" , { Stmt } , [ Expr ] , "}"`，整个 EBNF 不含 `;` 记号，语句之间没有分隔要求。
+  - `rd_parser.ts` `parseBlock` 每条语句前只 `skipSemis()`，不要求语句之间存在分号（显式或 ASI 注入）。
+  - 实测 `x17`：函数体内同一行写 `val x: i64 = 2 decreases = decreases + x`（`decreases` 为前一行声明的 `var`），`check` 零诊断。
+  - 影响：漏写分号或误加续行触发词时，相邻语句会被静默拼接而不是报 `E0105`。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn`，现行零诊断；按 `R14 §1.4` 正文应报 `E0105`
+- **修法 / 关闭条件**：先请用户裁定口径。
+  - **A（严格）**：语句之间须有分隔（显式 `;` 或 ASI 注入的换行分号），附录 A 补分隔记号，`parseBlock` 对同一行无分隔的相邻语句报 `E0105`；补正反例语料，并对全语料、`library/` 与规范示例跑一次回归，确认无现存写法依赖宽松行为。
+  - **B（放宽）**：保留现行解析行为，把 `R14 §1.4` 正文改为与 EBNF 一致。
+  - 两案都须同批改规范、生成物与语料（铁律 3）。
+- **状态轨迹**：
+  - 待裁定（🟡 Minor，2026-12-12 `claude-acceptance` 登记；`develop` @ `f1aef1080` 实测）
 
 ## 临时措施
 
