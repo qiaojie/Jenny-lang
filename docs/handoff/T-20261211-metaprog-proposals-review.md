@@ -23,7 +23,7 @@
   - [`docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（`P-06 v2`，核对 `FmtWrite`/`Debug`/`@meta("debug_skip")` 交界）
 - 现行规范与代码只读对照：
   - [`R01`](../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R02` §7/§9](../design/specs/reference/02_type_system.md)、[`R03` §1/§2.2/§3.2/§3.3/§4](../design/specs/reference/03_traits_and_generics.md)、[`R05` §1.1/§2.2](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08`](../design/specs/reference/08_ownership_and_borrowing.md)、[`R13` §11](../design/specs/reference/13_gc_and_managed_heap.md)、[`R14`](../design/specs/reference/14_grammar_reference.md)–[`R17`](../design/specs/reference/17_builtins_registry.md)
-  - [`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)（L280–L307 `jn_type_dict_t` 布局与 `_Static_assert`）、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（`Tuple<...T>`）、`compiler/src/frontend/rd_parser.ts`、`compiler/src/syntax/`、`compiler/src/attributes/attr_sync.ts`
+  - [`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)（L280–L307 `jn_type_dict_t` 布局与 `_Static_assert`）、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（`Tuple<...T>`）、`compiler/src/frontend/rd_parser.ts`、`compiler/src/syntax/`、`compiler/src/attributes/registry_sync.ts`
 
 ---
 
@@ -109,3 +109,22 @@
 - 两份提案的修订由起草线（`agy-design`）按附录执行；修订后建议由 `claude-acceptance` 用附录 A.6 / A.5 的复测清单复审；
 - 新增待裁定项要等修订稿与复审结论出来后再请用户拍板；
 - 附录 G.3 第 3–5 条要在 `S3-Spin-3` / `S3-Spin-4` 设计卡第 0 步回答。
+
+---
+
+## 修订闭环汇总（agy-design，2026-12-11）
+
+- **状态**：已依据 `claude-acceptance` 独立红队评审（commit `07b38f2c3`）逐项闭环三份提案全部发现，保留三份评审/核对附录原文不动，分别升版为 **`P-30 v2`（附录 F 补正 + F.6 + 附录 H）**、**`P-16 v2.1`（附录 B 对账表）** 与 **`P-29b v1.1`（附录 B 对账表）**，并同步完成两份手写 `.spun` 等价程序的双端实测，待 `claude-acceptance` 复审后交用户拍板。
+- **`P-30 v2`（附录 F 补正 + 新增 F.6 + [附录 H](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-h附录-f-独立核对补正对账表agy-design2026-12-11)）**：
+  - 全数落实 G.2/G.3 的 5 处补正与 3 处补写：写实 `td.c` 32/64 位零膨胀（80B/56B 不变）、`R03 §3.2` 升格十一元组与擦除载体保守值、`CacheKey` 纳入 `gc_policy` 与 `spin.profile`、F.1 改为可执行同批改写清单并补关 `D241`、`S3-Spin-3` 补齐泛型 `const fn` 三条边界及内建原语 `const` 资格触点；
+  - 新增 **F.6 四项共享底座契约**（模板自由名字定义处绑定 + 绝对限定打印、`W0203` 模板源层判定、单射实例名编码与保留前缀、跨三案 `SpinIterable` 统一绑定次序表）；
+  - 同步修正 `next_full_implementation_plan.md` 第 64 行（`C01 → R20`）与 `v0.3` 总计划第 115 行（`"cyclic"`）及第 119/157 行（`P-29b` 范围描述）。
+- **`P-16 v2.1`（闭环 2 Blocker / 6 Major / 8 Minor，[附录 B](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-bv2--v21-独立红队评审修订对账表2026-12-11)）**：
+  - **B1**：删除描述符全部切片字段，改为不透明表索引 + 内建 `const fn` 访问器，真正满足 `TrivialCopy ∧ ¬IsView ∧ NonView ∧ ArenaStorable`；
+  - **B2**：确立声明透明顶层 `@spin for`、双槽位（`bool` 已见 + 单层可空，彻底摆脱 `(T?)?`）、内建 `T?.take()` + `if !seen` + `guard`（无 `std.mem` 依赖，并列 `P16-Q8` 决定是否将 `raise` 纳入 `CoalesceRhs`）、标识符位 `$f` 与值位 `$f.name` 严格分离；
+  - **M1～M6 & m1～m8**：补齐完整 `R14` 产生式与 `R15`/`R16`（12 类附着位置与 `registry_sync.ts`）触点，删 `@meta` `FnDecl`/`StaticDecl`；`decode_struct<T: FromJson>` 加约束 + 如实界定 `invariant` Debug 边界 + 新增 `has_hidden_fields<T>()`（`P16-Q7`）；`typeinfo<T>()` 与调用点无关仅收 `pub` 单表单身份（`P16-Q1` 改良 A）；补齐 `discr_bits: u64` / `TypeKind` 字符串分类等全部 Minor；
+  - **双端实测（回应附录 A.6）**：[`p16_spun_decode_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 已在当前编译器 `check`（0 诊断）、`jrt`（`✓ main：pass`）与 `c99 --rt-audit=alloc`（返回 `0`，`LIVE_ALLOCS=0`）全部通过。
+- **`P-29b v1.1`（闭环 0 Blocker / 6 Major / 6 Minor，[附录 B](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-bv1--v11-独立红队评审修订对账表2026-12-11)）**：
+  - **M1～M6 & m1～m6**：补齐完整 `R14` 7 处产生式与上下文关键字；按实测对齐 `E0105`（位置/多包；删“带约束”）与 `E0117`（收窄为非 `@builtin` 且非 `@spin fn`）；明文禁 `impl<...T>` 并更换非协议示例；补齐逐分量三态调用点、`W0203` 豁免、单射实例名（`P29b-Q5`）、`@spin fn<...T>` 作函数值、允许转发给定元函数（`P29b-Q6`）与同构变参 `p25` 现状说明；
+  - **双端实测（回应附录 A.5）**：[`p29b_spun_write_all_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn) 已在当前编译器 `check`（0 诊断）、`jrt`（`✓ main：pass`）与 `c99 --rt-audit=alloc`（返回 `0`，`LIVE_ALLOCS=0`）全部通过。
+- **范围与门禁**：未修改任何现行规范卷、四大真值源、生成物、编译器源码或语料；修订日志见 [`T-20261211-metaprog-proposals-revision.md`](../log/tasks/T-20261211-metaprog-proposals-revision.md)。
