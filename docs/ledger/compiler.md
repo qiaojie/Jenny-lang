@@ -121,6 +121,7 @@
 | [**D455**](#d455) | 可空类型作 trait `impl` 目标时，方法返回类型写具体可空类型（`impl FromJ for i64? { pub fn make() -> i64? }`）报 `E0511`“未满足 trait 方法（缺失或签名不符）”，写 `-> Self` 却零诊断；两种写法在 `Self = i64?` 下等价 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q02` / `q02b`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | verify/decl_check（trait `impl` 方法签名比对时 `Self` 与可空目标的代换） | 🟡 Minor | 开放 | 待排期（保守误拒；`G-63` 若选 A 开放泛型可空目标，须先修本条） |
 | [**D456**](#d456) | `jrt`：带约束泛型助手以可空类型实参调用关联函数（`fn g<T: FromJ>() -> T { return T.make() }`，`g<i64?>()`）报 `illtyped`“未定义的关联函数 `T?.make`”；`check` 零诊断，C99 `--rt-audit=alloc` 返回 `0`、`LIVE_ALLOCS=0` | `T-20261211-metaprog-proposals-review` 定点复核探针 `q03c`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | backend/js/gen.ts + runtime/jrt（可空类型实参的见证 / 关联函数分派） | 🟡 Minor | 开放 | 待排期（检查器与参考执行不一致；`G-63` 若选 A 须先修本条） |
 | [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
+| [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 开放 | 待排期（修后 `std` 子模块留出探针须改经门面或包内路径导入） |
 
 ## 条目详情
 
@@ -576,6 +577,7 @@
 - **修法 / 关闭条件**：将上述 272 个 `.jn` 测试文件与 5 套 TS 测试/工具迁往 `.jni` `jenny_test`（或引入显式测试驱动模式开关）后，在 `resolver.ts` 与 `core/builtin_assert.ts` 将内建 `assert` 收紧为仅 `BlueprintTestBlock` / `BlueprintAssert` 内可用，并补 `.jn` 裸 `assert` 报 `E0347` 反例
 - **状态轨迹**：
   - 开放（Minor，历史测试兼容债；用户 2026-11-26 决策 Q1 选 A 批准单列登记，待后续统一测试迁移时排期）
+  - → 开放（2026-12-11，`claude-acceptance`，`T-20261211-s0-slice-ops` 验收补记）：影响已外溢到标准库生产代码——编码器在 `library/std/slice/ops.jn` 写了裸 `assert(chunk_size > 0)` 充当防线，`check` 零诊断放行；擦除 `requires` 后 `jrt` 报测试断言失败、C99 报 `CONTRACT_VIOLATION`，两后端归类不一致。本单已按实现缺陷退回改写，摩擦另登 [`AF5`](./ai_friction.md#af5)；收紧前建议先扫 `library/` 下 `.jn` 有无裸 `assert`
 
 ### D274
 
@@ -1565,6 +1567,19 @@
 - **修法 / 关闭条件**：先定口径——现行不开放时在声明处报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（并在 `R14` 第 200 行注明门禁）；开放时实现同构变参的签名、调用与形参体内类型。须与 `P-29b v1.2` §3.2 “`...xs: T`（包名）与 `...xs: i64`（具体类型）按名字解析区分”的规则衔接。补正反例后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；编译器自 `df7d0c6eb` 起无改动，复跑结果一致）
+
+### D458
+
+> **`std` 内 `vis = "pkg"` 子模块可被外部包直接导入，未报 `E0504_UNEXPORTED_MODULE`**
+
+- **来源**：`T-20261211-s0-slice-ops` 独立验收（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md)）；探针 [`x_d458_std_pkg_vis/probe.jn`](../tests/2026-12-11_s0_slice_ops_acceptance_probes/x_d458_std_pkg_vis/probe.jn)；2026-12-11 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/module/package.ts`（`checkModuleGraph` 的 `E0504` 两级可见性判定）
+- **运行违例**：否（只放宽了导入可见性，不产生运行期越界；但 `R-Std-5` 要求的“严禁暴露内部物理拆分子路径”对外失效，用户代码可绑定到 `std` 内部拆分路径）
+- **现象**：`library/std/Tapestry.toml` 把 `std.slice.ops` 登记为 `vis = "pkg"`，按 `R05`“模块级可见性缺省规则”外部包直接导入未导出子模块应报 `E0504_UNEXPORTED_MODULE`。实测有清单包 `probe` 与无清单单文件写 `import std.slice.ops.{first}` 均零诊断。`package.ts` 跨包判定循环里对 `e.stdTag !== null` 的边直接 `continue`，`std` 导入整体不进可见性判定
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-11_s0_slice_ops_acceptance_probes/x_d458_std_pkg_vis/probe.jn`（期望 `E0504`，实得零诊断）
+- **修法 / 关闭条件**：`std` 边也按目标模块 `vis` 与 `std` 门面 `pub import` 判定 `E0504`（`std` 包自身内部互见不受影响）；补 `std` `pkg` 子模块被外部导入的反例与经门面导入的正例。修后 `std` 子模块的验收留出探针需改经门面或包内路径导入
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `d9515abb` 实测）
 
 ## 临时措施
 

@@ -73,3 +73,15 @@
 - **Agent 和时间：** claude-code，2026-12-11
 - **目标模块：** `library/std/slice/ops`（`library/std/slice/ops.jn`）
 - **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工（`MINOR_FIX`，退回 `IMPLEMENTING`）
+- **验收方与时间：** `claude-acceptance`，2026-12-11；验收对象 `d9515abb`；报告 [`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)
+- **冻结铁锁：** `.jni`、`Tapestry.toml`、`CHECKLIST.md` 及其他库与编译器文件相对 merge-base `6a2115d6` 0 字节改动；蓝图契约无缺陷，无需 `SPEC_RULING`
+- **实测：** `std_test accepting --c99 --c99-bits32 on --holdout` PASS：blueprint 4/4、留出 6/6，C99 64 位与 32 位（ASan+UBSan）均 ho 6/6、live=0，allocs=0，R-Std-7 0 命中；撤回变异非等价 7/7 击杀（M8 等价）
+- **退回原因：** `chunks_mut` 用测试区内建 `assert(chunk_size > 0)` 充当 `R-Std-1` 防线。`R05 §2.1` 规定 `.jn` 中没有 `assert`，它只靠 `D269` 兼容期放行；擦除 `requires` 后 `jrt` 报测试断言失败、C99 报 `CONTRACT_VIOLATION`，都不是蓝图要求的内建切片故障
+- **返工条目：** ① `chunks_mut` 改为 `chunk_size <= 0` 时经内建切片操作无条件故障（如 `val _: mut []T = s.slice_mut(0, -1)`，触发 `BAD_LENGTH`），`.jn` 不得出现 `assert`；② 其余 17 个函数保持不变
+- **新登记台账：** `AF5`（摩擦）、`D458`（`std` `pkg` 子模块可被外部直接导入，编译器既有缺口）；`D269` 追加状态轨迹

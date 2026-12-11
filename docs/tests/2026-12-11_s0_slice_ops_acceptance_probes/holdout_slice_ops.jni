@@ -1,0 +1,357 @@
+# `std.slice.ops` independent holdout probes (acceptance line, T-20261211-s0-slice-ops)
+
+Imports all 18 public functions of `std.slice.ops` and checks:
+- `H01`: query edges (single element, prefix/suffix equal to or longer than `s`, mismatch at the last index, one-sided empty);
+- `H02`: zero-copy splitting edges (`strip_*` to empty, every `split_at` mid on lengths 0..=7, `split_first_mut` on a single element);
+- `H03`: `chunks_mut` chunk-length sequences (size 1, exact multiple, size == len, size > len) and write-through;
+- `H04`: `reverse` / `rotate_left` / `rotate_right` against an index formula for every length 0..=9 and every mid 0..=n, plus round trips;
+- `H05`: `dedup_in_place` permutation property, `dedup_by_in_place` argument order `same(prev_kept, candidate)` and prev-kept (not prev-element) comparison;
+- `H06`: `UniqueMove` dedup / rotate over every mid with zero leaks; `fill` / `copy_from_slice` with `String`.
+
+```jenny_decl
+import std.slice.ops.{first, last, contains, starts_with, ends_with, mismatch, strip_prefix, strip_suffix, split_at, split_first_mut, chunks_mut, reverse, rotate_left, rotate_right, fill, copy_from_slice, dedup_in_place, dedup_by_in_place}
+```
+
+```jenny_test
+struct Boxed {
+  pub key: i64,
+  pub tag: i64,
+  pub payload: heap i64,
+}
+
+impl Eq for Boxed {
+  pub fn eq(self, other: Boxed) -> bool {
+    return self.key == other.key
+  }
+}
+
+fn within_one(prev_kept: i64, candidate: i64) -> bool {
+  return candidate - prev_kept <= 1
+}
+
+fn fill_seq(s: mut []i64) {
+  var i: isize = 0
+  while i < s.len() {
+    s[i] = (i * 10).as<i64>()
+    i += 1
+  }
+}
+
+test "H01 query edges" {
+  val one: [1]i64 = [1]i64 { 7 }
+  assert(first(one.as_slice()) == 7)
+  assert(last(one.as_slice()) == 7)
+  assert(contains(one.as_slice(), 7))
+  assert(!contains(one.as_slice(), 8))
+
+  val a: [3]i64 = [3]i64 { 1, 2, 3 }
+  val b: [3]i64 = [3]i64 { 1, 2, 4 }
+  val ab: [4]i64 = [4]i64 { 1, 2, 3, 9 }
+  val empty: [0]i64 = [0]i64 {}
+  assert(contains(a.as_slice(), 2))
+  assert(mismatch(a.as_slice(), b.as_slice()) == 2)
+  assert(mismatch(b.as_slice(), a.as_slice()) == 2)
+  assert(mismatch(a.as_slice(), empty.as_slice()) == 0)
+  assert(mismatch(empty.as_slice(), a.as_slice()) == 0)
+  assert(mismatch(a.as_slice(), ab.as_slice()) == 3)
+  assert(starts_with(ab.as_slice(), a.as_slice()))
+  assert(!starts_with(a.as_slice(), ab.as_slice()))
+  assert(!starts_with(empty.as_slice(), a.as_slice()))
+  assert(!ends_with(a.as_slice(), b.as_slice()))
+  assert(!ends_with(empty.as_slice(), a.as_slice()))
+  val tail2: [2]i64 = [2]i64 { 3, 9 }
+  assert(ends_with(ab.as_slice(), tail2.as_slice()))
+  assert(!ends_with(a.as_slice(), tail2.as_slice()))
+
+  var names: Vec<String> = Vec.new()
+  assert(first(names.as_slice()) == null)
+  names.push(String.from_str("alpha"))
+  names.push(String.from_str("beta"))
+  if first(names.as_slice()) is some(f) {
+    assert(f == String.from_str("alpha"))
+  } else {
+    assert(false)
+  }
+  if last(names.as_slice()) is some(l) {
+    assert(l == String.from_str("beta"))
+  } else {
+    assert(false)
+  }
+  assert(contains(names.as_slice(), String.from_str("beta")))
+  assert(!contains(names.as_slice(), String.from_str("gamma")))
+}
+
+test "H02 zero-copy splitting edges" {
+  val a: [4]i64 = [4]i64 { 5, 6, 7, 8 }
+  val empty: [0]i64 = [0]i64 {}
+  if strip_prefix(a.as_slice(), a.as_slice()) is some(r) {
+    assert(r.len() == 0)
+  } else {
+    assert(false)
+  }
+  if strip_suffix(a.as_slice(), a.as_slice()) is some(h) {
+    assert(h.len() == 0)
+  } else {
+    assert(false)
+  }
+  if strip_suffix(a.as_slice(), empty.as_slice()) is some(w) {
+    assert(w.len() == 4 && w[3] == 8)
+  } else {
+    assert(false)
+  }
+  val longer: [5]i64 = [5]i64 { 5, 6, 7, 8, 9 }
+  assert(strip_prefix(a.as_slice(), longer.as_slice()) == null)
+  assert(strip_suffix(a.as_slice(), longer.as_slice()) == null)
+  val mid_part: [2]i64 = [2]i64 { 6, 7 }
+  assert(strip_prefix(a.as_slice(), mid_part.as_slice()) == null)
+  assert(strip_suffix(a.as_slice(), mid_part.as_slice()) == null)
+  if strip_prefix(empty.as_slice(), empty.as_slice()) is some(e) {
+    assert(e.len() == 0)
+  } else {
+    assert(false)
+  }
+
+  var buf: [7]i64 = [7]i64 { 0, 0, 0, 0, 0, 0, 0 }
+  fill_seq(buf.as_mut_slice())
+  var n: isize = 0
+  while n <= 7 {
+    val s: []i64 = buf.as_slice().slice(0, n)
+    var mid: isize = 0
+    while mid <= n {
+      val (l, r) = split_at(s, mid)
+      assert(l.len() == mid && r.len() == n - mid)
+      var i: isize = 0
+      while i < l.len() {
+        assert(l[i] == (i * 10).as<i64>())
+        i += 1
+      }
+      i = 0
+      while i < r.len() {
+        assert(r[i] == ((mid + i) * 10).as<i64>())
+        i += 1
+      }
+      mid += 1
+    }
+    n += 1
+  }
+
+  var single: [1]i64 = [1]i64 { 3 }
+  if true {
+    if split_first_mut(single.as_mut_slice()) is some((h, t)) {
+      assert(h.len() == 1 && t.len() == 0)
+      h[0] = 4
+    } else {
+      assert(false)
+    }
+  }
+  assert(single[0] == 4)
+}
+
+test "H03 chunks_mut chunk sequences" {
+  var buf: [6]i64 = [6]i64 { 0, 0, 0, 0, 0, 0 }
+  var calls: isize = 0
+  var total: isize = 0
+  chunks_mut(buf.as_mut_slice(), 1, fn[mut calls, mut total](c: mut []i64) -> void {
+    assert(c.len() == 1)
+    calls += 1
+    total += c.len()
+    c[0] = calls.as<i64>()
+  })
+  assert(calls == 6 && total == 6)
+  assert(buf[0] == 1 && buf[5] == 6)
+
+  calls = 0
+  total = 0
+  chunks_mut(buf.as_mut_slice(), 3, fn[mut calls, mut total](c: mut []i64) -> void {
+    assert(c.len() == 3)
+    calls += 1
+    total += c.len()
+    c[2] = 100 + calls.as<i64>()
+  })
+  assert(calls == 2 && total == 6)
+  assert(buf[2] == 101 && buf[5] == 102 && buf[0] == 1 && buf[3] == 4)
+
+  calls = 0
+  chunks_mut(buf.as_mut_slice(), 6, fn[mut calls](c: mut []i64) -> void {
+    assert(c.len() == 6)
+    calls += 1
+  })
+  assert(calls == 1)
+
+  calls = 0
+  chunks_mut(buf.as_mut_slice(), 100, fn[mut calls](c: mut []i64) -> void {
+    assert(c.len() == 6)
+    calls += 1
+    c[0] = -1
+  })
+  assert(calls == 1 && buf[0] == -1)
+
+  calls = 0
+  var lens: [3]isize = [3]isize { 0, 0, 0 }
+  chunks_mut(buf.as_mut_slice(), 4, fn[mut calls, mut lens](c: mut []i64) -> void {
+    lens[calls] = c.len()
+    calls += 1
+  })
+  assert(calls == 2 && lens[0] == 4 && lens[1] == 2)
+}
+
+test "H04 reverse and rotate against index formula" {
+  var n: isize = 0
+  while n <= 9 {
+    var buf: [9]i64 = [9]i64 { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    var k: isize = 0
+    while k <= n {
+      fill_seq(buf.as_mut_slice())
+      rotate_left(buf.as_mut_slice().slice_mut(0, n), k)
+      var i: isize = 0
+      while i < n {
+        assert(buf[i] == (((i + k) % n) * 10).as<i64>())
+        i += 1
+      }
+
+      fill_seq(buf.as_mut_slice())
+      rotate_right(buf.as_mut_slice().slice_mut(0, n), k)
+      i = 0
+      while i < n {
+        assert(buf[i] == (((i - k + n) % n) * 10).as<i64>())
+        i += 1
+      }
+
+      fill_seq(buf.as_mut_slice())
+      rotate_left(buf.as_mut_slice().slice_mut(0, n), k)
+      rotate_right(buf.as_mut_slice().slice_mut(0, n), k)
+      i = 0
+      while i < n {
+        assert(buf[i] == (i * 10).as<i64>())
+        i += 1
+      }
+      k += 1
+    }
+
+    fill_seq(buf.as_mut_slice())
+    reverse(buf.as_mut_slice().slice_mut(0, n))
+    var j: isize = 0
+    while j < n {
+      assert(buf[j] == ((n - 1 - j) * 10).as<i64>())
+      j += 1
+    }
+    var rest: isize = n
+    while rest < 9 {
+      assert(buf[rest] == (rest * 10).as<i64>())
+      rest += 1
+    }
+    n += 1
+  }
+}
+
+test "H05 dedup permutation and predicate argument order" {
+  var same: [5]i64 = [5]i64 { 4, 4, 4, 4, 4 }
+  assert(dedup_in_place(same.as_mut_slice()) == 1)
+  assert(same[0] == 4)
+
+  var distinct: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  assert(dedup_in_place(distinct.as_mut_slice()) == 5)
+  assert(distinct[0] == 1 && distinct[4] == 5)
+
+  var mixed: [9]i64 = [9]i64 { 7, 7, 1, 7, 7, 1, 1, 9, 9 }
+  val kept: isize = dedup_in_place(mixed.as_mut_slice())
+  assert(kept == 5)
+  assert(mixed[0] == 7 && mixed[1] == 1 && mixed[2] == 7 && mixed[3] == 1 && mixed[4] == 9)
+  var sum: i64 = 0
+  var sevens: isize = 0
+  var i: isize = 0
+  while i < 9 {
+    sum += mixed[i]
+    if mixed[i] == 7 {
+      sevens += 1
+    }
+    i += 1
+  }
+  assert(sum == 49 && sevens == 4)
+
+  var chain: [6]i64 = [6]i64 { 1, 2, 3, 10, 11, 20 }
+  val n1: isize = dedup_by_in_place(chain.as_mut_slice(), within_one)
+  assert(n1 == 4)
+  assert(chain[0] == 1 && chain[1] == 3 && chain[2] == 10 && chain[3] == 20)
+
+  var one: [1]i64 = [1]i64 { 5 }
+  var calls: isize = 0
+  assert(dedup_by_in_place(one.as_mut_slice(), fn[mut calls](a: i64, b: i64) -> bool {
+    calls += 1
+    return true
+  }) == 1)
+  assert(calls == 0)
+
+  var empty: [0]i64 = [0]i64 {}
+  assert(dedup_by_in_place(empty.as_mut_slice(), within_one) == 0)
+}
+
+test "H06 UniqueMove and SharedValue elements without leaks" {
+  var v: Vec<Boxed> = Vec.new()
+  var i: i64 = 0
+  while i < 8 {
+    v.push(Boxed { key: i / 3, tag: i, payload: new heap i64 { i * 100 } })
+    i += 1
+  }
+  val keep: isize = dedup_in_place(v.as_mut_slice())
+  assert(keep == 3)
+  assert(v[0].tag == 0 && v[1].tag == 3 && v[2].tag == 6)
+  assert(*v[0].payload == 0 && *v[1].payload == 300 && *v[2].payload == 600)
+  var tag_sum: i64 = 0
+  var j: isize = 0
+  while j < v.len() {
+    tag_sum += v[j].tag
+    assert(*v[j].payload == v[j].tag * 100)
+    j += 1
+  }
+  assert(tag_sum == 28)
+
+  var w: Vec<Boxed> = Vec.new()
+  i = 0
+  while i < 5 {
+    w.push(Boxed { key: i, tag: i, payload: new heap i64 { i } })
+    i += 1
+  }
+  var k: isize = 0
+  while k <= 5 {
+    rotate_left(w.as_mut_slice(), k)
+    rotate_right(w.as_mut_slice(), k)
+    k += 1
+  }
+  j = 0
+  while j < 5 {
+    assert(w[j].key == j.as<i64>() && *w[j].payload == j.as<i64>())
+    j += 1
+  }
+  rotate_right(w.as_mut_slice(), 2)
+  assert(w[0].key == 3 && w[1].key == 4 && w[2].key == 0)
+  if true {
+    if split_first_mut(w.as_mut_slice()) is some((h, t)) {
+      reverse(t)
+      assert(h[0].key == 3)
+    } else {
+      assert(false)
+    }
+  }
+  assert(w[1].key == 2 && w[4].key == 4)
+
+  var names: Vec<String> = Vec.new()
+  names.push(String.from_str("a"))
+  names.push(String.from_str("b"))
+  names.push(String.from_str("c"))
+  fill(names.as_mut_slice(), String.from_str("z"))
+  assert(names[0] == String.from_str("z") && names[2] == String.from_str("z"))
+  var src: Vec<String> = Vec.new()
+  src.push(String.from_str("x"))
+  src.push(String.from_str("y"))
+  src.push(String.from_str("w"))
+  copy_from_slice(names.as_mut_slice(), src.as_slice())
+  assert(names[0] == String.from_str("x") && names[1] == String.from_str("y") && names[2] == String.from_str("w"))
+  assert(src[1] == String.from_str("y"))
+  var no_names: Vec<String> = Vec.new()
+  val no_src: Vec<String> = Vec.new()
+  fill(no_names.as_mut_slice(), String.from_str("q"))
+  copy_from_slice(no_names.as_mut_slice(), no_src.as_slice())
+  assert(no_names.len() == 0)
+}
+```
