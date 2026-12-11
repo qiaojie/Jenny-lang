@@ -141,6 +141,11 @@ export interface RunPackedCodingLoopOptions {
   readonly runShadowsOnPrimaryFailure?: boolean;
   /** 可选：返工或预检重试轮次附加给主编码器的补充说明（如验收 rework_items 或脱敏门禁失败摘要） */
   readonly extraPromptNotes?: readonly string[];
+  /**
+   * 可选：是否在首轮提示词中附带工作树当前已有的目标 `.jn` 全文（默认仅当 extraPromptNotes 非空时自动开启）。
+   * 首次盲写轮保持 false 以防泄题；返工/预检重试轮开启，避免无读文件工具的编码器因看不到上一版 `.jn` 上报 CONTEXT_GAP。
+   */
+  readonly includeExistingJnInPrompt?: boolean;
 }
 
 export interface PackedCodingLoopResult {
@@ -872,10 +877,19 @@ export async function runPackedModuleCodingLoop(opts: RunPackedCodingLoopOptions
 
   try {
     const extraNotes = (opts.extraPromptNotes ?? []).map((s) => s.trim()).filter((s) => s !== "");
-    let promptForSubLoop =
-      extraNotes.length === 0
-        ? primaryPack.userPrompt
-        : `${primaryPack.userPrompt}\n\n## 本轮返工与补充要求\n${extraNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`;
+    const shouldAttachExistingJn = opts.includeExistingJnInPrompt ?? extraNotes.length > 0;
+    const existingJnText = initialJnBuf !== null ? normalizeJnForDisk(initialJnBuf.toString("utf8")) : "";
+    const promptParts: string[] = [primaryPack.userPrompt];
+    if (shouldAttachExistingJn && existingJnText !== "") {
+      const fence = existingJnText.includes("```") ? "````" : "```";
+      promptParts.push(
+        `## 当前工作树已有实现（\`${targetJnRelPath}\`）\n以下为本模块上一版完整 \`.jn\` 源码。若本轮返工要求局部修补并保持其余函数不变，请直接在此源码基础上精准修改并输出完整 \`.jn\` 代码块：\n\n${fence}jenny\n${existingJnText}${fence}`,
+      );
+    }
+    if (extraNotes.length > 0) {
+      promptParts.push(`## 本轮返工与补充要求\n${extraNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`);
+    }
+    let promptForSubLoop = promptParts.join("\n\n");
     let phaseForSubLoop: StdAttemptPhase = "initial";
 
     while (true) {

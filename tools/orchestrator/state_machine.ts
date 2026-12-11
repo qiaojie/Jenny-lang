@@ -3052,6 +3052,7 @@ async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<Ste
     ...(ctx.opts.stdCompilerRunner === undefined ? {} : { compilerRunner: ctx.opts.stdCompilerRunner }),
     ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
     ...(t.pendingNotes.length === 0 ? {} : { extraPromptNotes: [...t.pendingNotes] }),
+    ...(t.reworkCount > 0 || t.preflightRetries > 0 ? { includeExistingJnInPrompt: true } : {}),
     rollbackPrimaryOnFailure: true,
     now: () => iso(ctx),
   });
