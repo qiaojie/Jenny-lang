@@ -1,9 +1,9 @@
-# P-23b：`iter fn` / `yield` 借用与消费迭代原位展开、控制流析构推演与开放范围提案（`v1.1`）
+# P-23b：`iter fn` / `yield` 借用与消费迭代原位展开、控制流析构推演与开放范围提案（`v1.2`）
 
 - **提案编号**：`P-23b`
-- **版本**：`v1.1`（2026-12-11 按[附录 A（独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)逐项闭环 2 Blocker / 5 Major / 6 Minor，对账见[附录 B](#附录-bv1--v11-独立红队评审修订对账表2026-12-11)；承接已归档原案 [`P-23` (`P-23a`)](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) §8.0 第 3～5 步）
-- **提案级别**：A 级（放开 `.jn` 源码中的 `iter fn` 函数体与 `yield` 语句 `E0109` 门禁，确立假设-保证模块化检查契约、`gc` 路径 `KB` 运行期读保护、单 `yield` 直联 / 多 `yield` 局部函数外提降级、跨模块内部符号按需提升与 3 个专属诊断码）
-- **状态**：📋 **`v1.1` 红队评审闭环修订完成，待定点复核与 `P23b-Q1`～`Q8` 拍板**
+- **版本**：`v1.2`（2026-12-11 在 `v1.1` 全项闭环独立红队评审的基础上，进一步清零[附录 C（定点复核）](#附录-cv11-定点复核claude-acceptance2026-12-11)新增的 4 个 Minor 与 3 个另记小问题，对账见[附录 D](#附录-dv11--v12-定点复核修订对账表2026-12-11)；承接已归档原案 [`P-23` (`P-23a`)](../../archive/v0.2-landed-proposals/builtin_iteration_declaration_proposal.md) §8.0 第 3～5 步）
+- **提案级别**：A 级（放开 `.jn` 源码中的 `iter fn` 函数体与 `yield` 语句 `E0109` 门禁，同步收窄 `R14` 产生式，确立假设-保证模块化检查契约、`gc` 路径 `KB` 读保护与 `E0215` 分工、单 `yield` 直联 / 多 `yield` 局部函数外提降级、跨模块内部符号按需提升与 3 个专属诊断码）
+- **状态**：📋 **`v1.2` 定点复核清零终稿，无阻断项，就绪待用户拍板 `P23b-Q1`～`Q8`**
 - **优先级**：**P0（`v0.3` 标准库 `std.collections` / `std.str` / `std.path` 正式版核心阻塞项）**
 - **建议实施阶段**：**`v0.3` Wave 2B（与已拍板的 [`P-39 v1.2`](./container_extensibility_and_inline_buf_proposal.md) `P39-2` `into_iterate(own self)` 协同落地，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
 - **关联规范与提案**：
@@ -31,7 +31,7 @@
 | :--- | :--- |
 | **A（低心智负担与零 `'a` 生命周期）** | 1. **彻底消除手写 `struct Iter<'a, T>` 状态机样板**：写容器迭代器只需在 `impl` 里写一个常规循环函数 `pub iter fn iterate(self) -> T { var i: isize = 0; while i < self.len { yield self.buf[i]; i = i + 1 } }`，不需要暴露额外的迭代器结构体、生命周期参数或 `Option<&'a T>` 借用引用；<br>2. **语义直觉统一**：`yield` 就是把当前元素交给调用方 `for` 循环体执行一次，调用方 `break`/`return`/`?` 与普通嵌套循环完全同构。 |
 | **B（L0 形式化安全公理 100% 守恒）** | 1. **假设-保证模块化证明 + 共享域兜底**：定义处将 `yield` 抽象为不透明调用独立验证 `iter fn` 体内借用与所有权；调用侧对本地/独占路径静态施加 `R08 §4.4` 迭代冻结锁，对经 `gc` 共享边到达的路径自动登记整段 `for` 寿命的 `R13 §8.5` 读访问 `KB` 守卫（防别名写入悬垂），`handle` guard 与 `arena` 指针复用既有运行期借用守卫；<br>2. **禁止效果洗白与严格 LIFO 析构**：严禁 `yield` 位于 `mask` / `uncheck` / `rcheck` 块内；无论正常结束、调用方 `break`/`continue`/`return`/`?`/带标签跳出还是触发可恢复故障，`iter fn` 体内活跃局部变量与 `P39-2` 消费迭代剩余槽位均按严格 LIFO 顺序精确析构一次；<br>3. **展开必终止**：静态构造 `iter fn` 调用图禁止直接或间接递归环（`E0354`）并限制最大非递归嵌套深度 `MAX_ITER_INLINE_DEPTH = 16`。 |
-| **C（零堆分配与 C99 零开销抽象）** | 单 `yield` 站点（95%+ 容器迭代）直接原位内联，零迭代器堆分配、零虚表分发与零闭包开销（与手写循环等价为 **L2 目标值（待实测）**）；多 `yield` 站点（$m \ge 2$）将调用方 `body` 外提为唯一一份不可逃逸局部函数 + 控制流返回码分派，既彻底消除代码体积膨胀，又 100% 遵守严格 C99 生存期规则且 JS/`jrt` 天然同构。 |
+| **C（零堆分配与 C99 零开销抽象）** | 单 `yield` 站点（常见于常规单循环容器遍历）直接原位内联，零迭代器堆分配、零虚表分发与零闭包开销（与手写循环等价为 **L2 目标值（待实测）**）；多 `yield` 站点（$m \ge 2$）将调用方 `body` 外提为唯一一份不可逃逸局部函数 + 无冲突控制流返回码分派，既彻底消除代码体积膨胀，又严格遵守 C99 自动对象生存期规则且 JS/`jrt` 天然同构。 |
 
 ---
 
@@ -44,11 +44,11 @@
 1. **允许与禁止的声明位置及首版参数模态边界（闭环 A-M4 / A-M5 / `P23b-Q6`）**：
    - **允许**：顶层自由函数（如 `pub iter fn split_bytes(s: []u8, sep: u8) -> []u8`）与名义类型固有 `impl` 方法（含默认借用迭代 `pub iter fn iterate(self) -> T`、默认消费迭代 `pub iter fn into_iterate(own self) -> T` 及具名迭代方法如 `pub iter fn keys(self) -> K`、`pub iter fn entries(self) -> (K, V)`、`pub iter fn drain_entries(own self) -> (K, V)`）；
    - **首版参数模态边界（`P23b-Q6` 推荐方案 A）**：首版 `iter fn` 的接收者**仅开放只读 `self`（借用迭代）与 `own self`（消费迭代）**，其余普通形参**仅开放默认只读借用**；声明 `iter fn (mut self, ...)` 或带 `mut` / `own` 非接收者形参在首版静态报 **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**（缩小首版 L0 证明面，留待后续可变元素迭代专项）；
-   - **禁止**：
-     - **`trait` 声明与 `impl Trait` 方法**（虚表 `VTable` 无法在动态分发点做编译期原位展开；违者报 **`E0105_PARSE_ERROR`**，提示“trait 与 trait impl 中不允许声明 `iter fn`”，绝不误用 `E0112`）；
+   - **禁止（同步收窄 `R14` 产生式并运行 `grammar-sync`，使解析阶段确定性报 `E0105`，闭环复核 R-1）**：
+     - **`trait` 声明与 `impl Trait` 方法**（虚表 `VTable` 无法在动态分发点做编译期原位展开；收窄 `R14` `TraitMethodDecl` / `ImplTraitMethod` 仅允许 `[ "async" ] "fn"`，违者解析阶段确定性报 **`E0105_PARSE_ERROR`**，提示“trait 与 trait impl 中不允许声明 `iter fn`”，绝不误用 `E0112`）；
      - **与 `async fn` 组合**（`async iter fn` 在现行 `R14` `FnHeader` 中已为互斥 `[ "async" | "iter" ]`，异步流留待 `v0.4` `C01` 独立讨论）；
-     - **与 `@spin fn` 组合**（模板函数内允许包含 `for` 消费迭代器，但不允许把一个函数同时标为 `@spin iter fn`，违者报 `E0105`）；
-     - **带 `! E` 错误通道的 `iter fn`**：首版 `iter fn` 的 `ReturnSpec` 禁止声明 `! E`（违者报 `E0105`；需在迭代过程中报告错误时，令产出元素类型为 `T ! E` 并由循环体用 `?` 或 `match` 处理，清晰区分“迭代结构本身”与“每项解析错误”）。
+     - **与 `@spin fn` 组合**（模板函数内允许包含 `for` 消费迭代器，但在 `R14` 文法层规定 `@spin` 函数头与 `iter` 互斥，不允许写 `@spin iter fn`，违者报 `E0105`）；
+     - **带 `! E` 错误通道的 `iter fn`**：在 `R14` 拆出独立 `IterReturnSpec`（不含 `! ErrorSpec`），使 `iter fn ... -> T ! E` 在解析阶段确定性报 **`E0105_PARSE_ERROR`**（需在迭代过程中报告错误时，令产出元素类型为 `T ! E` 并由循环体用 `?` 或 `match` 处理，清晰区分“迭代结构本身”与“每项解析错误”）。
 2. **一元 vs 二元负载判别（按借用 / 消费分流，闭环 A-M3 / `P23b-Q8`）**：
    - **借用生成器（`iter fn` 自由函数或只读 `self` 方法）**：若声明返回类型在泛型代入与别名展开前语法写成顶层二元组 `-> (A, B)`，体内全部 `yield` 必须写成二元形态 `yield (e1, e2)`（不构造运行期元组对象，允许两个分量独立按 `R08 §4.1` 借用绑定四分流），调用点须双绑定 `for k, v in ...`（单绑定报 `E0345`）；其余返回类型（含三元组或类型别名指向的二元组）均为一元 `yield e`，对应单绑定 `for x in ...`（或元组模式解构 `for (a, b) in ...`）；
    - **消费生成器（`iter fn (own self, ...)`）**：**统一按一元载荷处理**——即使返回类型语法写成顶层二元组 `-> (K, V)`（如 `HashMap.into_iterate(own self) -> (K, V)`），体内产出常规拥有型元组值（如 `yield (own entry.key, own entry.val)`，见 §3.2 第 2 条 `W0203` 规则），调用点使用**消费型元组模式 `for own (k, v) in own c`**（或单绑定 `for own pair in own c`），彻底解决与 `R08 §4.5`（双绑定 `for k, v` 禁带 `own`）和 `P-39` §3.2 的三方矛盾！
@@ -56,9 +56,9 @@
    - `iter fn` 仅允许作为 `for ... in <iter-call>`（借用）、`for own ... in own <iter-call>`（消费）以及协议隐式 `for ... in c` / `for own ... in own c` 的迭代源；出现在任何普通表达式位、赋给变量或作为函数值传递一律报现行 **`E0349_ITER_CALL_NOT_VALUE`**；
    - **`yield` 语境门禁（`E0120`）**：`yield` 语句仅允许出现在 `iter fn` 函数体顶层或其常规控制流（`if`/`match`/`while`/`for`）中；出现在普通 `fn`、嵌套闭包体 `fn(...) { ... }` 或契约表达式内一律报新设专码 **`E0120_YIELD_OUTSIDE_ITER_FN`**（严禁跨闭包帧 `yield`）；
    - **受限块内禁 `yield`（`E0229`，闭环 A-M2 / `P23b-Q7`）**：**严禁 `yield` 语句词法出现在 `mask [...] { ... }`、`uncheck(...) { ... }` 或 `rcheck(...) { ... }` 语句块内部**（无论直接或间接嵌套于 `if`/`while`/`for` 内），违者报新设专码 **`E0229_YIELD_IN_RESTRICTED_BLOCK`**——彻底防止原位展开将调用方 `body` 包入库方 `mask [Unsafe]` 造成 `E0204` 效果洗白，或令 `uncheck` 证明域与 `rcheck` 守卫越权覆盖任意调用方代码（库方应在受限块内先提取值/切片到局部变量，离开块后再 `yield`）。
-4. **禁止递归展开与嵌套展开硬上限（闭环 A-M4 / a-5）**：
+4. **禁止递归展开与嵌套展开硬上限（闭环 A-M4 / a-5 / 复核另记）**：
    - 编译器对所有 `iter fn` 建有向调用依赖图 $G_{\text{iter}}$（边 $u \to v$ 表示 `iter fn u` 体内通过 `for` 直接或经协议隐式调用了 `iter fn v`）；
-   - 若 $G_{\text{iter}}$ 存在任何有向环（含直接自递归 `for x in self.iterate()` 与互递归 `a -> b -> a`），或非递归静态嵌套展开深度超过语言可观测硬上限 **`MAX_ITER_INLINE_DEPTH = 16`**（写入 `R01 §6.2`），检查期报新设专属诊断码 **`E0354_CYCLIC_ITER_FN`**（不复用语义限定于 `type`/`const` 的 `E0342`），保证原位展开 100% 终止；
+   - 若 $G_{\text{iter}}$ 存在任何有向环（含直接自递归 `for x in self.iterate()` 与互递归 `a -> b -> a`），或非递归静态嵌套展开深度超过语言可观测硬上限 **`MAX_ITER_INLINE_DEPTH = 16`**（写入 `R01 §6.2`），检查期报新设专属诊断码 **`E0354_ITER_FN_RECURSION_OR_DEPTH`**（不复用语义限定于 `type`/`const` 的 `E0342`），保证原位展开 100% 终止；
    - 因 §3.3 采纳多 `yield` 站点外提 `body` 为唯一局部函数的降级方案（A-B2），不再存在代码指数膨胀，**正式取消 `MAX_YIELD_SITES` 人为上限**。
 
 ---
@@ -84,9 +84,12 @@
    - 按从左到右求值 `recv` 与 `arg_1..arg_k`：
      - **借用迭代**（`self` 只读接收者）：
        - **本地/独占路径**：按 `R08 §4.4` 对 `PlaceRoot(recv)`（视图取 `Origin(recv)`）及只读借用实参建立**迭代冻结锁**，覆盖整个 `for` 块寿命（`body` 内尝试修改、覆写或 `own` 移交宿主立即报 `E0202` / `E0106`）；
-       - **经 `gc` 路径到达的接收者或借用实参（闭环 A-B1 / `P23b-Q5`）**：按 `R13 §8.2`，按名冻结无法阻断 `gc` 别名写入（如 `for x in g.ring { g2.ring.push(1) }`）。因此，一旦 `recv` 或任一只读借用实参的路径穿过至少一条 `gc` 共享边（含 `gc T` 自动脱壳），编译器在 $\text{Scope}_{\text{iter\_root}}$ 入口为路径上的每个 `gc` 对象自动创建 `R08 §3.2` 隐式守卫，**在整个 `for` 循环寿命内登记 `R13 §8.5` 读访问 `KB`**（于正常结束、`break`/`return`/`?` 或故障退出时按 LIFO 释放）；循环体内任何别名写入立即在运行期触发可恢复故障 **`RUNTIME_BORROW_VIOLATION`**，彻底封死跨 `yield` 悬垂缓冲 UAF；
+       - **经 `gc` 路径到达的接收者或借用实参（闭环 A-B1 / 复核 R-3 / `P23b-Q5`）**：
+         - **与 `E0215` 的静态/运行期分工**：若该 `iter fn` 返回视图类型且 `YieldOrigin(iter_fn)` 含 `In(self)` 或 `Place(self)`（如逐行产出 `str` 或 `[]T` 切片），经 `gc` 路径调用仍由现行 `R13 §8.1` 调用点变体静态拒绝报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**，不降级为运行期 `KB`；
+         - **非视图产出走整段 `for` `KB` 读守卫**：对产出非视图元素（标量、`SharedValue` 或 `UniqueMove` 借用绑定）的用户 `iter fn`，按 `R13 §8.2` 按名冻结无法阻断 `gc` 别名写入（如 `for x in g.ring { g2.ring.push(1) }`），因此一旦 `recv` 或任一只读借用实参的路径穿过至少一条 `gc` 共享边（含 `gc T` 自动脱壳），编译器在 $\text{Scope}_{\text{iter\_root}}$ 入口为路径上最后一条共享边进入的 `gc` 对象 $O$ 自动创建 `R08 §3.2` 隐式守卫，**在整个 `for` 循环寿命内登记 `R13 §8.5` 读访问 `KB`**（于正常结束、`break`/`return`/`?` 或故障退出时按 LIFO 释放）；
+         - **与内建容器的可观测差异（规范级边界）**：因 `KB` 锚定在整个托管对象 $O$ 上并在整段 `for` 内持有，循环体内修改 $O$ 的**任意其他字段**（如 `for x in g.ring { g.total += x }` 或别名 `g2.total += x`）同样受阻——其中词法可判的同绑定 `g` 写入按 `R06 A15` 与 `R08 §4.4` 迭代冻结锁在编译期直接报 `E0202`/`E0106`，经别名 `g2` 的写入在运行期触发可恢复故障 **`RUNTIME_BORROW_VIOLATION`**；而内建容器遍历 `TrivialCopy` 元素按 `R13 §8.3` 走槽位索引脱糖、不登记 `KB`，修改 `g.total` 合法，二者差异源于用户 `iter fn` 体可任意持有跨 `yield` 借用；
        - **`handle` guard（`borrow T`）与 `arena` 指针核对**：`borrow T`（`handle` / `rcheck` guard）自身在整个活跃期已持有运行期表项/对象借用锁，且 `for` 期间静态冻结 guard 绑定本身（禁 `drop g`/`own g`，报 `E0202`）；`arena` 指针不自动脱壳（`E0216`），须经 `get()?` 产出值副本或带 `active_slice_reads` 守卫的切片视图，或经 `@safe` 直访在 `for` 期间持有 `R11 §4.2` 活跃读守卫（冲突报 `RUNTIME_BORROW_VIOLATION`），二者均天然闭环。
-     - **消费迭代**（`P39-2` `own self`，经 `for own pat in own c` 或显式 `for own pat in own <iter-call>` 统一触发，对齐 `P-39` 第 256 行）：在进入迭代块前按 `own` 消费源位置（经 `gc` 路径消费已由现行 `R08 §2.3` 报 `E0208`、经 `borrow T` guard 消费由 `R12 §4` 报 `E0211`），置原绑定为 `Moved` 并移入 $\text{Scope}_{\text{iter\_root}}$ 的卫生拥有绑定 `__iter_self`。
+     - **消费迭代**（`P39-2` `own self`，经 `for own pat in own c` 或显式 `for own pat in own <iter-call>` 统一触发，对齐 `P-39` 第 256 行）：在进入迭代块前按 `own` 消费源位置（经 `gc` 路径消费由 `R08 §2.3` / `R13 §12` 报 `E0208`［`R15` 状态 `vnext`，已实现］、经 `borrow T` guard 消费由 `R12 §4` 报 `E0211`），置原绑定为 `Moved` 并移入 $\text{Scope}_{\text{iter\_root}}$ 的卫生拥有绑定 `__iter_self`。
 2. **阶段 2（在 `iter fn` 体内执行至每条 `yield` 站点，`W0203` 统一规则闭环 A-M5 / a-2）**：
    - **借用迭代 `yield expr`**：
      - 严禁写 `yield own`（报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）；
@@ -116,20 +119,25 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 | **5** | `iter fn` 体内 **`break`** / **`continue`** | 仅拆除 `iter fn` 内部循环作用域 | `iter fn` 自身内部循环出口/下一轮 | 不影响外层调用方循环 |
 | **6** | `body` 或 `iter fn` 内触发**可恢复故障**（如 `INDEX_OUT_OF_BOUNDS`） | 按既有栈帧异常拆除链逆序拆除 $\text{Scope}_{\text{body}} \to \dots \to \text{Scope}_{\text{iter\_root}}$（含 `gc` `KB` 隐式守卫与外提 `body` 帧） | 传播至最近隔离单元或终止进程 | C99 所有 `iter fn` 活跃局部槽位均纳入 `frameCleanupFn`（`emit_stmt.ts`），经 `E46` 故障注入（含多 `yield` 站点用例）与 ASan/LSan 验真零双释、零泄漏 |
 
-#### 多 `yield` 站点的双后端严格降级方案（闭环 A-B2 / `P23b-Q2` A′，废弃 C99 `goto` 回跳）
+#### 多 `yield` 站点的双后端严格降级方案（闭环 A-B2 / 复核 R-2 / `P23b-Q2` A′，废弃 C99 `goto` 回跳）
 
 原 `v1` 草案拟用“单一 `body` + `switch`/`goto` 回跳到 `yield` 后继点”在 C11 §6.2.4p6 下属未定义行为（跳出内层块终止自动对象生存期），且在 JS/`jrt` 中无法直接表达。本修订版统一改为**两档严格结构化降级**：
 
-1. **单 `yield` 站点（$m = 1$，覆盖 95%+ 容器循环迭代）**：
+1. **单 `yield` 站点（$m = 1$，常见于常规单循环容器遍历）**：
    - 直接在 `backend/lower/` 将调用方 `body` 原位内联至唯一 `yield` 站点；`continue`/`break`/`break :outer`/`return`/`?` 直接降级为标准嵌套词法块控制流与 LIFO 析构，0 函数调用开销、0 捕获环境开销；
 2. **多 `yield` 站点（$m \ge 2$，如树遍历或分段拼接迭代）**：
    - 将调用方 `body` 外提为**唯一一份不可逃逸的局部函数**（C99 发射为带当前函数前缀的 `static` 辅助函数，接收指向调用方栈上局部变量的 `env*` 环境结构体指针与当次产出元素；JS/`jrt` 发射为常规词法嵌套闭包函数）；
-   - 该局部函数返回小整数控制码 `jn_yield_ctrl_t`（`return`/`?`/`raise` 载荷写入 `env->ret_slot`）：
+   - **无冲突控制码编码（闭环复核 R-2）**：该局部函数返回小整数控制码 `jn_yield_ctrl_t`（`return`/`?`/`raise` 载荷写入 `env->ret_slot`）：
      - `0`（`CTRL_NEXT`）：正常结束或本层 `continue` $\to$ 继续执行 `iter fn` 紧接该 `yield` 后的下一条语句；
      - `1`（`CTRL_BREAK`）：本层 `break` $\to$ 在当前 `yield` 站点触发结构化提前退出，按精确当前嵌套深度 LIFO 析构该站点活跃的 `iter fn` 局部与 `__iter_self` 残余槽位，然后落出外层 `for`；
      - `2`（`CTRL_RETURN`）：调用方 `return expr` / `raise e` / `?` $\to$ 同上拆除全部 `iter fn` 局部后，由调用方依据控制码从 `env->ret_slot` 取值并退出外层函数；
-     - `3 + k`（`CTRL_OUTER_BREAK_k` / `CTRL_OUTER_CONT_k`）：带标签跳出第 $k$ 层外循环 $\to$ 同上拆除全部 `iter fn` 局部后，由调用方执行对应外层 `break :outer` / `continue :outer`；
-   - **四大核心收益**：① `iter fn` 的全部局部变量与嵌套块原样留在各自词法作用域内，100% 合法严格 C99（`-Wall -Wextra -Werror` + UBSan 0 报警）；② 每个 `yield` 站点按自身精确嵌套深度自动生成标准 LIFO 析构与 `frameCleanupFn` 清理点，无需手工维护按站点区分的 drop 标志机；③ JS/`jrt` 天然同构支持，无需平坦状态机变换；④ `body` 唯一无膨胀，彻底取消 `MAX_YIELD_SITES` 人为限制。
+     - `3 + 2 * k`（`CTRL_OUTER_BREAK(k)`，$k \ge 0$）：带标签 `break` 跳出第 $k$ 层外循环 $\to$ 同上拆除全部 `iter fn` 局部后，由调用方执行对应外层 `break :outer`；
+     - `4 + 2 * k`（`CTRL_OUTER_CONT(k)`，$k \ge 0$）：带标签 `continue` 跳至第 $k$ 层外循环下一轮 $\to$ 同上拆除全部 `iter fn` 局部后，由调用方执行对应外层 `continue :outer`；
+   - **嵌套多 `yield` 展开时的控制码逐层转译（闭环复核 R-2）**：当外层 `for` 的循环体本身已被外提为局部函数，且其内部又嵌套调用另一个多 `yield` `iter fn` 时：
+     - 内层 `for` 结束后若收到 `CTRL_OUTER_BREAK(0)` / `CTRL_OUTER_CONT(0)`（目标指向**紧邻的外层 `for` 自身**），外层外提函数直接将其就地转译为 `CTRL_BREAK`（`1`）/ `CTRL_NEXT`（`0`）并返回给外层 `iter fn`；
+     - 若收到 `CTRL_OUTER_BREAK(k)` / `CTRL_OUTER_CONT(k)`（$k \ge 1$，目标指向**更外层循环**），外层外提函数按当前作用域正常 LIFO 清理自身局部后，将深度减 1 映射为 `CTRL_OUTER_BREAK(k - 1)` / `CTRL_OUTER_CONT(k - 1)` 继续向外回传；
+     - 若收到 `CTRL_RETURN`（`2`），内外层共享顶层调用函数的 `ret_slot` 指针，清理当前外提函数局部后直接回传 `CTRL_RETURN`（`2`）逐层冒泡至最外层调用函数返回；
+   - **四大核心收益**：① `iter fn` 的全部局部变量与嵌套块原样留在各自词法作用域内，严格遵守 C99 生存期规则（以 `-Wall -Wextra -Werror` 与 ASan/UBSan/LSan 0 报警作为落地验收门禁）；② 每个 `yield` 站点按自身精确嵌套深度自动生成标准 LIFO 析构与 `frameCleanupFn` 清理点，无需手工维护按站点区分的 drop 标志机；③ JS/`jrt` 天然同构支持，无需平坦状态机变换；④ `body` 唯一无膨胀，彻底取消 `MAX_YIELD_SITES` 人为限制。
 
 ---
 
@@ -165,11 +173,12 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 | **`P3`** | 含多 `yield` 站点与局部 `heap Node` 的 `iter fn`，调用方分别执行 `continue`、`break`、`break :outer`、`return`、`?` 与中途可恢复故障 | 多 `yield` 外提局部函数 + 控制码分派，严格 C99（`-Wall -Wextra -Werror` + UBSan/ASan/LSan）与 `jrt`（`--strict-handles` / `--rt-audit=alloc`）均精确析构、0 泄漏、0 双释 |
 | **`P4`** | 协同 `P39-2`：`HashMap<K, heap V>` 实现 `pub iter fn into_iterate(own self) -> (K, heap V)`，体内写 `yield (own entry.key, own entry.val)`，调用方 `for own (k, v) in own map` 中途 `break` | 0 诊断（零 `W0203`）；已产出元素由循环体析构，未产出残余元素随 `__iter_self` LIFO 析构，`E46` 故障注入 0 泄漏 |
 | **`N1`** | `for x in ring { ring.push(1) }`（迭代体修改冻结宿主） | 静态报 **`E0202_VIEW_INVALIDATION`** / **`E0106`** |
-| **`N2`** | 递归 `iter fn rec(n: isize) -> isize { for x in rec(n - 1) { yield x } }`、互递归 `a <-> b` 或嵌套深度超 `MAX_ITER_INLINE_DEPTH = 16` | 静态环/深度检测拦截报新设专码 **`E0354_CYCLIC_ITER_FN`** |
+| **`N2`** | 递归 `iter fn rec(n: isize) -> isize { for x in rec(n - 1) { yield x } }`、互递归 `a <-> b` 或嵌套深度超 `MAX_ITER_INLINE_DEPTH = 16` | 静态环/深度检测拦截报新设专码 **`E0354_ITER_FN_RECURSION_OR_DEPTH`** |
 | **`N3`** | `val g = ring.iterate()`（非 `for` 位作值）或在普通 `fn` / 嵌套闭包体内写 `yield 1` | 前者报现行 **`E0349_ITER_CALL_NOT_VALUE`**；后者报新设专码 **`E0120_YIELD_OUTSIDE_ITER_FN`** |
-| **`N4`** | 借用 `iter fn (self)` 内写 `yield own self.buf[0]`；或在 `iter fn` 内写带值 `return 42`；或在 `trait` 中写 `iter fn` | 分别报 **`E0211`**、**`E0345`**、**`E0105`**（不误用 `E0112`） |
+| **`N4`** | 借用 `iter fn (self)` 内写 `yield own self.buf[0]`；或在 `iter fn` 内写带值 `return 42`；或在 `trait` 中写 `iter fn` | 分别报 **`E0211`**、**`E0345`**、**`E0105`**（收窄 `R14` 后解析期确定性报错，不误用 `E0112`） |
 | **`N5`** | 经 `gc` 路径迭代 `for x in g.ring { g2.ring.push(1) }`（`g2` 为 `g` 别名） | `check` 通过，运行期因整段 `for` 持有 `KB` 读守卫，别名写入立即触发可恢复故障 **`RUNTIME_BORROW_VIOLATION`**（零 UAF） |
 | **`N6`** | 在 `iter fn` 的 `mask [Unsafe] { yield x }`、`uncheck(a) { yield a[i] }` 或 `rcheck(h) { yield v }` 内写 `yield` | 静态拦截报新设专码 **`E0229_YIELD_IN_RESTRICTED_BLOCK`**（防效果洗白与守卫外溢） |
+| **`N7`** | 经 `gc` 路径迭代用户容器时修改同一 `gc` 对象的其他字段：`for x in g.ring { g.total += x }`（及别名 `g2.total += x`）；或经 `gc` 路径调用产出视图的 `iter fn`（`for s in g.lines()`） | 同绑定 `g.total += x` 静态报 `E0202`/`E0106`、别名 `g2.total += x` 运行期由 `KB` 报 `RUNTIME_BORROW_VIOLATION`（与内建 `R13 §8.3` 复制脱糖区分）；视图产出 `g.lines()` 静态报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`** |
 
 ### 4.2 新增诊断码登记与全仓触点清单
 
@@ -179,24 +188,26 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 | :--- | :--- | :-: | :--- | :--- | :--- |
 | `E0120` | `E0120_YIELD_OUTSIDE_ITER_FN` | E | 已分配 *(拍板后登记)* | `R01 §6.2` | `yield` 语句出现在非 `iter fn` 函数体（普通 `fn`、嵌套闭包体 `fn(...) { ... }` 或契约表达式）内 |
 | `E0229` | `E0229_YIELD_IN_RESTRICTED_BLOCK` | E | 已分配 *(拍板后登记)* | `R01 §6.2`、`R04 §5` | `yield` 语句词法嵌套于 `mask [...]`、`uncheck(...)` 或 `rcheck(...)` 受限块内（防止原位展开将调用方循环体包入效果消解区或守卫区） |
-| `E0354` | `E0354_CYCLIC_ITER_FN` | E | 已分配 *(拍板后登记)* | `R01 §6.2` | `iter fn` 存在直接或间接递归调用环（$G_{\text{iter}}$ 有环），或非递归静态嵌套展开深度超过 `MAX_ITER_INLINE_DEPTH = 16` |
+| `E0354` | `E0354_ITER_FN_RECURSION_OR_DEPTH` | E | 已分配 *(拍板后登记)* | `R01 §6.2` | `iter fn` 存在直接或间接递归调用环（$G_{\text{iter}}$ 有环），或非递归静态嵌套展开深度超过 `MAX_ITER_INLINE_DEPTH = 16` |
 
-- **规范与真值源（逐条点名，闭环 A-M3）**：
+- **规范与真值源（逐条点名，闭环 A-M3 / 复核 R-1 / R-4）**：
   - `R01 §6.2`：解除 `.jn` 用户 `iter fn` / `yield` 门禁，登记 `MAX_ITER_INLINE_DEPTH = 16` 与双边契约；**明确改写 `R01 §6.2.2` 第 1 条**（放行 `own self` 消费 `iter fn` 作消费遍历源，仅禁借用 `iter fn` 作消费源）与 **`R01 §6.2.3`**（精细化 `yield own` 仅禁于借用 `iter fn`，在消费 `iter fn` 具名位置必写、右值临时量不写外层 `own`）；
   - **`R08 §4.4–§4.5`**：`§4.4` 补齐 `iter fn` 迭代冻结与 `gc` 路径 `KB` 读守卫衔接；**明确改写 `R08 §4.5`**（将消费式遍历扩展至任意 `into_iterate(own self)` 与具名 `own self` `iter fn`，允许不可反驳消费模式如 `for own (k, v) in own c`，保留双绑定 `for k, v` 专用于借用二元迭代）；
-  - `R09 §4`（`YieldOrigin` 并集与 `LocalFrame(iter_fn)` 逃逸分别对齐 `E0203`/`E0202`/`E0207`）、`R13 §8.5`（补用户 `iter fn` 经 `gc` 路径整段 `for` 登记 `KB`）、`R14`（移除 `iter`/`yield` `E0109` 门禁）、`R15`（登记 `E0120`/`E0229`/`E0354` 并 `diag-sync`）；
+  - `R09 §4`（`YieldOrigin` 并集与 `LocalFrame(iter_fn)` 逃逸分别对齐 `E0203`/`E0202`/`E0207`）、`R13 §8.5`（补用户 `iter fn` 经 `gc` 路径整段 `for` 登记 `KB`、与内建 `§8.3` 差异及与 `§8.1` `E0215` 分工）；
+  - **`R14`（同步收窄三处产生式并 `grammar-sync`，闭环复核 R-1）**：移除 `.jn` `iter`/`yield` 的 `E0109` 门禁；收窄 `TraitMethodDecl` / `ImplTraitMethod` 禁 `iter`、拆出不含 `! ErrorSpec` 的 `IterReturnSpec`、规定 `@spin` 与 `iter` 互斥，使三类非法写法在解析期确定性报 `E0105`；
+  - **`R15`（闭环复核 R-4）**：登记 `E0120`/`E0229`/`E0354` 并**同步改写现行 `E0349_ITER_CALL_NOT_VALUE` 判定文案**（由“仅允许直接作借用 `for ... in <iter-call>`”扩展为“借用 `for ... in <iter-call>`、消费 `for own ... in own <iter-call>` 或惰性管道左端流源”），运行 `diag-sync`；
 - **编译器前端与检查器**：`syntax/` 放开 `iter`/`yield` 门禁（保留 `mut self` 及非接收者 `mut`/`own` 形参报 `E0109`）、`verify/decl_check/`（`iter fn` 合法性、`trait` 禁 `iter fn` 报 `E0105`、`E0120`/`E0229`/`E0354` 检查、一元/二元 `yield` 分流）、`verify/ownership/`（双边 `yield` 契约 CFG、`YieldOrigin` 溯源、`for` 冻结与 `gc` `KB` 隐式守卫、`P39-2` `yield own` 与 `W0203` 右值临时量分流）；
 - **共用降级与双后端**：`backend/lower/`（基于已解析 `SymbolId` 的卫生展开：单 `yield` 直联 + 多 `yield` 外提唯一不可逃逸局部函数与控制码分派，统一服务 `C99` 与 `JS`/`jrt`）；`backend/c99/`（`pub iter fn` 可达私有符号按需提升至 `__jn_int_<pkg>_<mod>_<sym>` + 内部头，全部 `iter fn` 局部槽位纳入 `frameCleanupFn`）；`E50` 双后端黄金差分（含跨模块私有辅助函数探针）与 `E46` 故障注入（含多 `yield` 站点中途故障用例）验真；
 - **实施建议**：在 `v0.3` Wave 2B 与 **`P-39 v1.2` `P39-2`（`into_iterate`）合批或背靠背紧邻落地**（同步校订 `P-39 v1.2` 第 267 行 `yield (own entry.key, own entry.val)` 示例），一次打通借用迭代与消费迭代，立即解锁 `std.collections` / `std.str` / `std.path`。
 
 ---
 
-## 5. 待裁定项（`P23b-Q1`～`Q8`，`v1.1` 正文已按推荐方案统一撰写，供定点复核与用户拍板）
+## 5. 待裁定项（`P23b-Q1`～`Q8`，`v1.2` 正文已按推荐方案统一撰写，复核全数同意，供用户拍板）
 
 | 编号 | 裁定议题 | 候选方案对比与红队意见 | 推荐方案 |
 | :---: | :--- | :--- | :---: |
-| **`P23b-Q1`** | **开放范围（原 `P-23` 第 3 步 vs 第 5 步）** | **A（推荐，红队在 A-B1/A-B2/A-M1 闭环后同意）**：直接向官方 `std` 与全部用户包同步放开 `.jn` 中的 `iter fn` / `yield`（上述三项核心问题 `std` 自身必踩，选 B 无法规避，故无必要制造二等公民断层）；<br>**B（保守分步）**：先仅对 `STD_PKG_ID === "std"` 放开。 | **选 A** |
-| **`P23b-Q2`** | **多 `yield` 站点降级策略与递归环诊断码（闭环 A-B2 / A-M4）** | **A′（推荐，采纳红队修订）**：$m = 1$ 直接原位内联；$m \ge 2$ 将 `body` 外提为唯一不可逃逸局部函数（C99 `static` + 栈 `env*` / JS 嵌套函数）+ 控制流返回码分派，彻底规避 C11 生存期 UB 并取消 `MAX_YIELD_SITES`；递归环与超 `MAX_ITER_INLINE_DEPTH = 16` 设专码 **`E0354_CYCLIC_ITER_FN`**（不复用 `E0342`）；<br>**B**：$m$ 较小时多份复制 `body`。 | **选 A′** |
+| **`P23b-Q1`** | **开放范围（原 `P-23` 第 3 步 vs 第 5 步）** | **A（推荐，复核同意）**：直接向官方 `std` 与全部用户包同步放开 `.jn` 中的 `iter fn` / `yield`（A-B1/A-B2/A-M1 `std` 自身必踩，选 B 无法规避，故无必要制造二等公民断层）；<br>**B（保守分步）**：先仅对 `STD_PKG_ID === "std"` 放开。 | **选 A** |
+| **`P23b-Q2`** | **多 `yield` 站点降级策略与递归环诊断码（闭环 A-B2 / A-M4 / 复核 R-2）** | **A′（推荐，复核同意）**：$m = 1$ 直接原位内联；$m \ge 2$ 将 `body` 外提为唯一不可逃逸局部函数（C99 `static` + 栈 `env*` / JS 嵌套函数）+ 无冲突控制码（`0`/`1`/`2`/`3+2k`/`4+2k` 与嵌套逐层转译）分派，规避 C11 生存期 UB 并取消 `MAX_YIELD_SITES`；递归环与超 `MAX_ITER_INLINE_DEPTH = 16` 设专码 **`E0354_ITER_FN_RECURSION_OR_DEPTH`**（不复用 `E0342`）；<br>**B**：$m$ 较小时多份复制 `body`。 | **选 A′** |
 | **`P23b-Q3`** | **跨模块 `pub iter fn` 展开位置与 C99 私有符号链接（闭环 A-M1）** | **A（推荐，红队同意并补按需提升）**：`iter fn` 在定义模块完成 100% 静态检查（允许访问私有字段与私有辅助函数，与 `P-30` 5A 因展开层级不同而有意区分），随第三平面 `.jnast` 携带 Core IR 供下游 `backend/lower/` 原位展开；**补 C99 按需提升规则**：仅将被 `pub iter fn` 可达的本模块私有项提升为带模块前缀的内部外部链接符号并写入内部展开头（不进公开 `.h`/`.jni`）；<br>**B**：仿 `.spun` 禁引私有项（`HashMap.iterate` 等标准库容器无法封装，不可行）。 | **选 A** |
 | **`P23b-Q4`** | **`|>` 惰性流管道（`<iter-call> |> ...`）处置** | **A（推荐，红队同意）**：本轮维持 `<iter-call> |> ...` 继续报 `E0109` 留待后续专项，先集中把 `for ... in c` / `for own ... in own c` 借用与消费双轨迭代打透并解锁 `std` 批次 S2；<br>**B**：同批设计并放开惰性流组合子管道。 | **选 A** |
 | **`P23b-Q5`** | **经 `gc` 路径到达的接收者 / 借用实参冻结保护（新增，A-B1）** | **A（推荐，红队推荐）**：接收者或任一只读借用实参经 `gc` 共享边到达时，在整段 `for` 寿命内自动登记 `R13 §8.5` 读访问 `KB` 隐式守卫，循环体内别名写入触发可恢复故障 `RUNTIME_BORROW_VIOLATION`；<br>**B**：静态拒绝经 `gc` 路径调用用户 `iter fn`（作为 `E0215` 新变体）。 | **选 A** |
@@ -427,3 +438,19 @@ $$\text{Scope}_{\text{body}} \subset \text{Scope}_{\text{yield\_bind}} \subset \
 ### C.4 待裁定项意见
 
 `P23b-Q1`～`Q8`：均同意推荐方案。本轮无新增待裁定项。
+
+---
+
+## 附录 D：`v1.1 → v1.2` 定点复核修订对账表（2026-12-11）
+
+> **依据**：[附录 C（`claude-acceptance` `v1.1` 定点复核报告）](#附录-cv11-定点复核claude-acceptance2026-12-11)（共 4 个新增 Minor + 3 个另记小问题；附录 A、B、C 原文均保留不动）。
+
+| 复核编号 | 级别 | 原问题摘要 | `v1.2` 修订处置与对应章节 |
+| :-: | :-: | :--- | :--- |
+| **R-1** | Minor | `trait` 写 `iter fn`、`iter fn ... -> T ! E`、`@spin iter fn` 现行文法可解析，拟报 `E0105` 需同步收窄 `R14` | **已闭环（§3.1 #1、§4.1 `N4`、§4.2 `R14`）**：在 `R14` 触点显式补写三处文法收窄（`TraitMethodDecl`/`ImplTraitMethod` 禁 `iter`、独立无 `!` 的 `IterReturnSpec`、`@spin` 与 `iter` 互斥）并运行 `grammar-sync`。 |
+| **R-2** | Minor | 多 `yield` 控制码 `3 + k` 冲突；未写明嵌套多 `yield` 控制码逐层转译 | **已闭环（§3.3、`P23b-Q2` A′）**：改用无冲突编码 `3 + 2 * k`（外层 `break`）/ `4 + 2 * k`（外层 `continue`），并补齐嵌套外提函数的控制码就地转译、深度递减回传与顶层 `ret_slot` 冒泡规则。 |
+| **R-3** | Minor | `gc` 路径 `KB` 与内建容器可观测差异（改同对象其他字段）及与 `E0215` 分工未写明 | **已闭环（§3.2.2 #1、§4.1 `N7`、§4.2 `R13`）**：明确视图产出仍由 `R13 §8.1` `E0215` 静态拒绝，非视图产出走整段 `for` `KB` 读守卫；写明同对象其他字段写入被拦截（同绑定静态 `E0202`/`E0106`、别名运行期 `RUNTIME_BORROW_VIOLATION`）与内建 `R13 §8.3` 差异，并补反例 `N7`。 |
+| **R-4** | Minor | `R15` `E0349` 现行判定文案未列入同步改写 | **已闭环（§4.2 `R15`）**：在 `R15` 触点显式纳入 `E0349_ITER_CALL_NOT_VALUE` 文案改写（覆盖消费 `for own ... in own <iter-call>`）并运行 `diag-sync`。 |
+| **另记 #1** | 细节 | `E0354` 名称只写 `CYCLIC` 未体现超深 | **已闭环（§3.1 #4、§4.1 `N2`、§4.2、`P23b-Q2`）**：更名为 `E0354_ITER_FN_RECURSION_OR_DEPTH`。 |
+| **另记 #2** | 细节 | “95%+”“100% 合法严格 C99（… UBSan 0 报警）”未实测措辞触铁律 7 | **已闭环（§2、§3.3）**：去除未实测百分比估计，将 `-Wall -Wextra -Werror` 与 ASan/UBSan/LSan 0 报警改写为明确的落地验收门禁要求。 |
+| **另记 #3** | 细节 | §3.2.2 称 `E0208` 为“现行”而 `R15` 状态为 `vnext`（已实现） | **已闭环（§3.2.2 #1）**：按 `R15` 精确标注为 `E0208`（`R15` 状态 `vnext`，已实现）。 |
