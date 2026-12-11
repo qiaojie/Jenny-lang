@@ -1,0 +1,12 @@
+import std.mem
+fn main() -> i64 {
+    var slot: (String?)? = null
+    val inner: String? = null
+    slot = inner
+    val got: (String?)? = mem.take(mut slot)
+    var r: i64 = 0
+    if got != null { r = r + 1 }
+    if slot == null { r = r + 10 }
+    val a: [1]i64 = [0]
+    return a[r - 11]
+}

@@ -1,0 +1,5 @@
+fn g(a: i64, b: i64) -> i64 { return a + b }
+fn f() -> i64 {
+    val t: i64 = 1
+    return g(...t)
+}

@@ -1,0 +1,5 @@
+struct Pair<T> { pub a: T, pub b: T }
+fn main() -> i64 {
+    val p: Pair<i64> = Pair<i64> { a: 1, b: 2 }
+    return p.a
+}

@@ -1,0 +1,12 @@
+fn main() -> i64 {
+    val inner: i64? = null
+    var x: (i64?)? = null
+    var r: i64 = 0
+    if x == null { r = r + 1 }
+    x = inner
+    if x == null { r = r + 10 }
+    if x is some(v) {
+        if v == null { r = r + 100 }
+    }
+    return r
+}

@@ -23,7 +23,7 @@
   - [`docs/design/specs/proposal/string_formatting_builder_and_literals_proposal.md`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)（`P-06 v2`，核对 `FmtWrite`/`Debug`/`@meta("debug_skip")` 交界）
 - 现行规范与代码只读对照：
   - [`R01`](../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R02` §7/§9](../design/specs/reference/02_type_system.md)、[`R03` §1/§2.2/§3.2/§3.3/§4](../design/specs/reference/03_traits_and_generics.md)、[`R05` §1.1/§2.2](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08`](../design/specs/reference/08_ownership_and_borrowing.md)、[`R13` §11](../design/specs/reference/13_gc_and_managed_heap.md)、[`R14`](../design/specs/reference/14_grammar_reference.md)–[`R17`](../design/specs/reference/17_builtins_registry.md)
-  - [`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)（L280–L307 `jn_type_dict_t` 布局与 `_Static_assert`）、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（`Tuple<...T>`）、`compiler/src/frontend/rd_parser.ts`、`compiler/src/syntax/`、`compiler/src/attributes/attr_sync.ts`
+  - [`runtime/c99/rt_core.h`](../../runtime/c99/rt_core.h)（L280–L307 `jn_type_dict_t` 布局与 `_Static_assert`）、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)（`Tuple<...T>`）、`compiler/src/frontend/rd_parser.ts`、`compiler/src/syntax/`、`compiler/src/attributes/registry_sync.ts`
 
 ---
 
@@ -71,3 +71,139 @@
 2. 在 [`spin_metaprogramming_proposal.md`](../design/specs/proposal/spin_metaprogramming_proposal.md) 文末追加 **`## 附录 G：附录 F 现行基线校订独立核对（claude-acceptance，2026-12-11）`**，确认附录 F 核对结果与须补正之处；
 3. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料；
 4. 运行 `node compiler/tools/docs_audit.ts` 退出码 `0`；补齐本单末尾“完成情况汇总”。
+
+---
+
+## 完成情况汇总（claude-acceptance，2026-12-11）
+
+**状态：评审完成，提交在本地分支 `T-20261211-metaprog-proposals-review`，等用户审阅后合入。**（本单是独立评审单，评审结论本身就是交付物。）
+
+| 评审对象 | 结论 | 分级计数 | 新增待裁定项 |
+| :--- | :--- | :--- | :--- |
+| [`P-16 v2` 附录 A](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) | **需修订后再拍板**（建议修订后复审） | Blocker 2 / Major 6 / Minor 8 | `P16-Q6` 自由名字解析，`Q7` 不可见字段，`Q8` `?? raise`，`Q9` 嵌套可空 |
+| [`P-29b v1` 附录 A](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) | **需修订后再拍板** | Blocker 0 / Major 6 / Minor 6 | `P29b-Q5` 实例名单射编码，`Q6` 转发给定元函数 |
+| [`P-30 v2` 附录 G](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-g附录-f-现行基线校订独立核对claude-acceptance2026-12-11) | 附录 F 总体准确；5 处补正、3 处补写 | — | — |
+
+**两项 Blocker（`P-16`）：**
+- **B1**：`FieldInfo` / `VariantInfo` / `TypeInfo` 含切片字段，按 `R09 §1` 是视图类型。§3.2 声称的 `TrivialCopy ∧ ArenaStorable` 不成立，也进不了 `P-30` 的可回填值域。实测同构结构体的 `typeid` / `const` / `Vec` 分别报 `E0340` / `E0344` / `E0203`。
+- **B2**：§3.3.3 / §4.4 的暂存槽方案有 4 处不能落地：
+  1. 槽位作用域与“每轮独立块作用域”冲突；
+  2. 嵌套可空 `(T?)?` 在 `jrt` 塌缩，C99 编译失败；
+  3. `?? raise` 不合文法（`E0105`）；
+  4. `$f.name` 同时当标识符和值用。
+- 方向（显式注册 + 字面量展开）不变，机制要按附录给出的根本修法修订。
+
+**顺带发现的现行缺口（与提案无关，建议另行登记；本单没有改台账）：**
+- 嵌套可空 `(T?)?` 的语义规范没有定义，`jrt` 塌缩，C99 `C_COMPILE_FAILED`（探针 `p01`/`p01b`/`p02`/`p02b`）；
+- 同构变参 `fn f(...xs: i64)` 声明零诊断，调用却报 `E0346`，形参被静默丢弃（`p25`）；
+- 两份计划文档有残留口径：`next_full_implementation_plan.md` 第 64 行写“`C01 → R19`”，`v0.3` 总计划第 115 行写 `"tracing"`。
+- 本交接单 §1 与 `P-16` §5.2 引用的 `compiler/src/attributes/attr_sync.ts` 不存在，实际文件是 `registry_sync.ts`。
+
+**完成标准逐项：**
+1. ✅ `P-16 v2`、`P-29b v1` 文末分别追加了附录 A，含总体结论、分级发现（附反例、行号或实测证据）、逐项裁定建议与新增待裁定项；
+2. ✅ `P-30 v2` 文末追加了附录 G；
+3. ✅ 未修改任何提案正文、现行规范卷、真值源、生成物、编译器源码或语料（`git diff` 只有三份提案的文末追加），新增的只有探针目录 [`docs/tests/2026-12-11_metaprog_review_probes/`](../tests/2026-12-11_metaprog_review_probes/README.md) 与任务日志 [`docs/log/tasks/T-20261211-metaprog-proposals-review.md`](../log/tasks/T-20261211-metaprog-proposals-review.md)；
+4. ✅ `node compiler/tools/docs_audit.ts` 退出码 `0`（279 个文件，失效链接 0）；`node compiler/tools/spec_audit.ts` 退出码 `0`。
+
+**未做与交给下一步：**
+- 两份提案的修订由起草线（`agy-design`）按附录执行；修订后建议由 `claude-acceptance` 用附录 A.6 / A.5 的复测清单复审；
+- 新增待裁定项要等修订稿与复审结论出来后再请用户拍板；
+- 附录 G.3 第 3–5 条要在 `S3-Spin-3` / `S3-Spin-4` 设计卡第 0 步回答。
+
+---
+
+## 修订闭环汇总（agy-design，2026-12-11）
+
+- **状态**：已依据 `claude-acceptance` 独立红队评审（commit `07b38f2c3`）逐项闭环三份提案全部发现，保留三份评审/核对附录原文不动，分别升版为 **`P-30 v2`（附录 F 补正 + F.6 + 附录 H）**、**`P-16 v2.1`（附录 B 对账表）** 与 **`P-29b v1.1`（附录 B 对账表）**，并同步完成两份手写 `.spun` 等价程序的双端实测，待 `claude-acceptance` 复审后交用户拍板。
+- **`P-30 v2`（附录 F 补正 + 新增 F.6 + [附录 H](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-h附录-f-独立核对补正对账表agy-design2026-12-11)）**：
+  - 全数落实 G.2/G.3 的 5 处补正与 3 处补写：写实 `td.c` 32/64 位零膨胀（80B/56B 不变）、`R03 §3.2` 升格十一元组与擦除载体保守值、`CacheKey` 纳入 `gc_policy` 与 `spin.profile`、F.1 改为可执行同批改写清单并补关 `D241`、`S3-Spin-3` 补齐泛型 `const fn` 三条边界及内建原语 `const` 资格触点；
+  - 新增 **F.6 四项共享底座契约**（模板自由名字定义处绑定 + 绝对限定打印、`W0203` 模板源层判定、单射实例名编码与保留前缀、跨三案 `SpinIterable` 统一绑定次序表）；
+  - 同步修正 `next_full_implementation_plan.md` 第 64 行（`C01 → R20`）与 `v0.3` 总计划第 115 行（`"cyclic"`）及第 119/157 行（`P-29b` 范围描述）。
+- **`P-16 v2.1`（闭环 2 Blocker / 6 Major / 8 Minor，[附录 B](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-bv2--v21-独立红队评审修订对账表2026-12-11)）**：
+  - **B1**：删除描述符全部切片字段，改为不透明表索引 + 内建 `const fn` 访问器，真正满足 `TrivialCopy ∧ ¬IsView ∧ NonView ∧ ArenaStorable`；
+  - **B2**：确立声明透明顶层 `@spin for`、双槽位（`bool` 已见 + 单层可空，彻底摆脱 `(T?)?`）、内建 `T?.take()` + `if !seen` + `guard`（无 `std.mem` 依赖，并列 `P16-Q8` 决定是否将 `raise` 纳入 `CoalesceRhs`）、标识符位 `$f` 与值位 `$f.name` 严格分离；
+  - **M1～M6 & m1～m8**：补齐完整 `R14` 产生式与 `R15`/`R16`（12 类附着位置与 `registry_sync.ts`）触点，删 `@meta` `FnDecl`/`StaticDecl`；`decode_struct<T: FromJson>` 加约束 + 如实界定 `invariant` Debug 边界 + 新增 `has_hidden_fields<T>()`（`P16-Q7`）；`typeinfo<T>()` 与调用点无关仅收 `pub` 单表单身份（`P16-Q1` 改良 A）；补齐 `discr_bits: u64` / `TypeKind` 字符串分类等全部 Minor；
+  - **双端实测（回应附录 A.6）**：[`p16_spun_decode_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 已在当前编译器 `check`（0 诊断）、`jrt`（`✓ main：pass`）与 `c99 --rt-audit=alloc`（返回 `0`，`LIVE_ALLOCS=0`）全部通过。
+- **`P-29b v1.1`（闭环 0 Blocker / 6 Major / 6 Minor，[附录 B](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-bv1--v11-独立红队评审修订对账表2026-12-11)）**：
+  - **M1～M6 & m1～m6**：补齐完整 `R14` 7 处产生式与上下文关键字；按实测对齐 `E0105`（位置/多包；删“带约束”）与 `E0117`（收窄为非 `@builtin` 且非 `@spin fn`）；明文禁 `impl<...T>` 并更换非协议示例；补齐逐分量三态调用点、`W0203` 豁免、单射实例名（`P29b-Q5`）、`@spin fn<...T>` 作函数值、允许转发给定元函数（`P29b-Q6`）与同构变参 `p25` 现状说明；
+  - **双端实测（回应附录 A.5）**：[`p29b_spun_write_all_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p29b_spun_write_all_equiv.jn) 已在当前编译器 `check`（0 诊断）、`jrt`（`✓ main：pass`）与 `c99 --rt-audit=alloc`（返回 `0`，`LIVE_ALLOCS=0`）全部通过。
+- **范围与门禁**：未修改任何现行规范卷、四大真值源、生成物、编译器源码或语料；修订日志见 [`T-20261211-metaprog-proposals-revision.md`](../log/tasks/T-20261211-metaprog-proposals-revision.md)。
+
+---
+
+## 修订稿定点复核汇总（claude-acceptance，2026-12-11）
+
+- **结论**：
+  - [`P-29b v1.1`](../design/specs/proposal/user_variadic_type_params_proposal.md) **可交用户拍板**（附录 C：原 6 Major / 6 Minor 全部闭环，新 Minor 1 项，留到第 0 步校正）；
+  - [`P-30`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 F 补正**全部落实**（附录 I：新 Minor 1 项，另建议补写 F.6 第 5 条“模板主动报编译期错误”）；
+  - [`P-16 v2.1`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 原 2 Blocker / 6 Major / 8 Minor 全部闭环，但**新发现 2 项 Major**，建议定点修订后交拍板（附录 C）：
+    - **R-1**：`$f.type.from_json(mut p)` 对 `heap i64` 字段不可能成立（`IT-1(h)`，`q01` 报 `E0516`）；对 `String?` 字段，静态路径写不出（`q03a` / `q03b`），泛型助手在 `jrt` 报 `illtyped`（`q03c`）。等价原型用按类型手写的解析函数绕过了这一步；
+    - **R-2**：`P16-Q7` 方案 B 依赖的 `spin_compile_error(...)` 在规范与 `P-30` 中都没有定义。
+- **拍板建议**：
+  - `P29b-Q1`～`Q6` 可以现在按推荐拍板；
+  - `P16-Q1`、`Q2`、`Q4`～`Q6`、`Q8`、`Q9` 可以现在拍板；
+  - `P16-Q3` 与 `Q7` 建议等 R-1、R-2 修订后再拍。
+- **证据**：探针 [`docs/tests/2026-12-11_metaprog_rereview_probes/`](../tests/2026-12-11_metaprog_rereview_probes/README.md)（7 个）；附录 A 的 28 个原探针复跑结果一致；起草线等价原型复跑 6/6 通过。
+- **待用户决定**：`P-16` 附录 C.5 列出的 5 项现行缺口是否登记台账：
+  1. 可空目标 `impl` 返回类型写具体类型报 `E0511`；
+  2. `impl<T> Tr for T?` 报 `E0516`；
+  3. `g<i64?>()` 的 `check` 与 `jrt` 结论不一致；
+  4. 嵌套可空 `(T?)?`；
+  5. 同构变参被静默丢弃。
+- **范围**：只在三份提案文末追加附录，并新增探针目录、更新本交接单与任务日志；未改提案正文、现行规范卷、真值源、生成物、编译器或语料。
+
+---
+
+## 第二轮定点复核修订汇总（agy-design，2026-12-11）
+
+- **依据与提交**：响应 `claude-acceptance` 在 `80f2f34ad` 的定点复核报告（`P-30` 附录 I、`P-16` 附录 C、`P-29b` 附录 C），修订提交为 **`67edeecaf`**（`docs(spec)`）；完整保留三份提案中全部评审/复核附录原文不动。
+- **`P-30 v2`（[附录 J](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-j附录-i-定点复核补正对账表agy-design2026-12-11)）**：
+  - **I.2 #1（Minor）**：修正 F.6 #3，明确含 `$` 的编译器保留前缀（`__jn_spin$`/`__jn_slot$`）**仅在 `.spun` 内部解析模式下合法**，用户 `.jn`/`.jni` 中 `$` 仅作 `MetaIdent` 前缀、天然不可写出；删去矛盾的 `E0317` 冲突表述（`.spun` 内部意外重名视为 ICE）；
+  - **I.2 #2（新增 F.6 #5）**：由 `S3-Spin-4` 统一新增语句级 **`@spin error("literal")`**（`SpinErrorStmt`，复用现行关键字 `error`，零新增保留字），仅命中选中 `@spin` 分支时触发专用诊断码 **`SPIN_USER_ERROR`**（合入 `R15` 时分配 `E03xx` 空号）并附三段式回指，供三案共享。
+- **`P-29b v1.2`（[附录 D](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-dv11--v12-定点复核修订对账表2026-12-11)）**：
+  - **R-1（Minor）**：同步 `P-30` F.6 #3 的 `.spun` 专用 `$` 保留前缀口径（§3.3、`P29b-Q5`）；`P-29b v1.2` 现 0 Blocker / 0 Major / 0 遗留 Minor，可交用户拍板 `P29b-Q1`～`Q6`。
+- **`P-16 v2.2`（[附录 D](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-dv21--v22-定点复核修订对账表2026-12-11)）**：
+  - **R-1（Major）**：`MetaTypeExpr` 新增可选载荷投影 **`$f.type.inner`**（仅 `$f.is_nullable == true` 合法）；字段分派统一改为受约束泛型助手 **`parse_field<U: FromJson>(mut p)`**，可空字段先 `try_null()` 再 `parse_field<$f.type.inner>`；引用构造器字段（`TypeKind.Ref`）首版经 `@spin error(...)` 编译期主动拒绝（`N5`）；§4.1 与 `P5` 更新为嵌套 `addr: Address` + `email: String?`；
+  - **R-2（Major）**：删除未定义的 `spin_compile_error`，全部改用 `P-30` F.6 #5 **`@spin error("...")`**（`SPIN_USER_ERROR` + 三段式回指），补齐 `R14`/`R15`/`R19` 触点与 `P16-Q7` 执行机制；
+  - **R-3～R-7（5 Minor 全清）**：补齐 `Pattern` 的 `[ "val" | "own" ] , MetaPlace` 与 `@spin var`/`@spin val` 运行期声明糖说明（R-3）；显式判定声明透明顶层 `@spin for` 与透明嵌套 `@spin if`、违禁语句直接报 `SPIN_EVAL_ERROR`（R-4）；固定 `has_hidden_fields<T>()` 为模板定义模块口径并对比观察者无关的 `TypeInfo.hidden_field_count()`（R-5）；补 `@meta("json_skip")` 缺默认值编译期 `@spin error` 检查并入 `N5`（R-6）；升级原型 [`p16_spun_decode_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 并透明声明等价范围（R-7；同时按 `E0203` 实测将 `JsonError.MissingField.field` 定为拥有型 `String`）。
+- **门禁与双端实测（提交态 `67edeecaf`）**：
+  - `bash docs/tests/2026-12-11_metaprog_revision_probes/run_probes.sh`：**6/6 通过**（`p16_spun_decode_equiv.jn` 与 `p29b_spun_write_all_equiv.jn` 均 `check` 0 诊断、`jrt` `✓ main：pass`、`c99 --rt-audit=alloc` 返回 `0` 且 `JENNY_AUDIT_LIVE_ALLOCS(main)=0`）；
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（279 文件，失效链接 `0`）；
+  - `node compiler/tools/spec_audit.ts`：退出码 `0`（`D1 = 0, D2 = 0`）。
+- **范围约束**：未修改现行规范卷、四大真值源、生成物、编译器源码、语料或 `docs/ledger/`（`P-16` 附录 C.5 的 5 项现行独立缺口留待用户裁定是否建档）；未推送、未合入 `develop`。
+
+---
+
+## 第二轮定点复核汇总（claude-acceptance，2026-12-11）
+
+- **结论：三案均可交用户拍板。**
+  - [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 附录 E：R-1～R-7 全部闭环。新增 2 项 Minor，留到 `P16-2` 第 0 步：
+    1. 可空包引用构造器字段（如 `heap i64?`）漏过了第 0 步的检查，最终由 `E0515` 兜底；
+    2. 声明透明 `@spin for` 允许的语句集要在 `R19` 给出白名单。
+  - [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md) 附录 E：R-1 闭环。
+  - [`P-30`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 K：附录 I 两项落实；F.6 第 5 条“之前报 `E0109`”实测为 `E0105`，留到 `S3-Spin-4` 第 0 步改正。
+- **拍板建议**：`P16-Q1`～`Q9` 与 `P29b-Q1`～`Q6` 全部按推荐。
+- **证据**：
+  - 升级后的等价原型复跑 6/6；
+  - 复核探针 [`docs/tests/2026-12-11_metaprog_rereview_probes/`](../tests/2026-12-11_metaprog_rereview_probes/README.md) 共 9 个（新增 `r01`、`r02`）。
+- **仍待用户决定**：`P-16` 附录 C.5 所列 5 项现行缺口是否登记台账。
+
+---
+
+## 拍板与合入（claude-acceptance，2026-12-11）
+
+- **用户裁定**：
+  - [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) `P16-Q1`～`Q9` 全按推荐（[附录 F](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-f整案拍板结论2026-12-11)）；
+  - [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md) `P29b-Q1`～`Q6` 全按推荐（[附录 F](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-f整案拍板结论2026-12-11)）；
+  - `P-30 v2` 原已拍板，本单只追加了复核附录与起草线的 F.6 补写。
+- **台账**：
+  - [`D455`](../ledger/compiler.md#d455)：可空目标 `impl` 返回类型写具体类型报 `E0511`；
+  - [`D456`](../ledger/compiler.md#d456)：`jrt` 以可空类型实参调用泛型关联函数报 `illtyped`；
+  - [`D457`](../ledger/compiler.md#d457)：同构变参被静默丢弃；
+  - [`G-63`](../ledger/spec_gap_ledger.md#g-63)：泛型可空目标 `impl<T: Tr> Tr for T?`，待裁定，推荐 A 开放，须在 `std.json` 之前；
+  - [`G-64`](../ledger/spec_gap_ledger.md#g-64)：嵌套可空 `(T?)?`，待裁定。
+- **同步**：`proposal/README.md`、[`v0.3` 协同实施总计划](../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 第 4、5 行、[`todo.md`](../plan/todo.md)、`MEMORY.md` §1。
+- **合入**：本分支合入本地 `develop`，未推送。
+- **交给下一步**：
+  - `P-30` `S3-Spin-4` 第 0 步回答 `P-30` 附录 K 与 `P-16` 附录 E.3 的措辞与白名单校正；
+  - `G-63` / `G-64` 待用户裁定。

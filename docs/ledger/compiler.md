@@ -118,6 +118,9 @@
 | [**D452**](#d452) | 经句柄或原生指针给内层字段赋值（`h.x = 3`，`h: handle(own) T` / `handle T`；`p.x = 3`，`p: raw(mut) T`）报 `E0348_TYPE_NOT_PROVABLE`「赋值目标类型推不出（检查器能力缺口）」，而 `R08 §2.5` 第 7 条要求对句柄值 / 原生指针直接写 `T` 的字段一律报 `E0339`；拒绝结论正确，仅诊断码与提示偏离 | `T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收留出探针 `H14b`、`H14c`（[`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)），merge-base `c3fb906e` 基线句柄形态 1:1 复现 | verify/decl_check（赋值目标 `LValue` 成员路径定型） | 🟡 Minor | 开放 | 随 `FFI-2` 或赋值目标定型簇 |
 | [**D453**](#d453) | 所有权检查器按**裸函数名**取调用签名：本模块（或无清单单文件）自声明的只读形参自由函数 `take(dest: i64)` 与导入模块的同名函数 `take(mut dest: …)` 并存时，非限定调用 `take(7)` 被误报 `E0106`“调用 mut 形参 dest 必须写 mut”（同类 `own` 场景报错里的形参名也串成对方的 `p0`）；限定调用 `util.take(x)` 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 独立验收留出探针（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) `h08_d453_sig_bare_name`），merge-base `c3fb906e` 基线 1:1 复现 | compiler/src/verify/ownership/call.ts（`checkCallModes` / `callSig` 回退 `ctx.in.model.sigs.get(call.callee.name)`）及签名表建表处 | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与 `D443` 同属“裸名查表”族但在检查器侧，可并入所有权簇清债单） |
 | [**D454**](#d454) | 非泛型类型别名指向已实例化的泛型结构体（`type BI = Bx<i64>`）后经别名调用该结构体的泛型关联函数（`BI.make()`，`impl<T> Bx<T> { fn make() -> Bx<T> }`），检查器报 `E0345`“调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）”，别名携带的类型实参 `i64` 没有代入 `T` | `T-20261211-ffi-1-raw-phantom-unsafe-api` 复核验收留出探针 `R03`（[`2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)），merge-base `3059f917` 基线 1:1 复现 | verify/decl_check（关联调用宿主经别名展开时的泛型实参代入） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、保守误拒、非健全性；与已归档 `D417`“泛型别名不带实参作路径头”同族不同形） |
+| [**D455**](#d455) | 可空类型作 trait `impl` 目标时，方法返回类型写具体可空类型（`impl FromJ for i64? { pub fn make() -> i64? }`）报 `E0511`“未满足 trait 方法（缺失或签名不符）”，写 `-> Self` 却零诊断；两种写法在 `Self = i64?` 下等价 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q02` / `q02b`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | verify/decl_check（trait `impl` 方法签名比对时 `Self` 与可空目标的代换） | 🟡 Minor | 开放 | 待排期（保守误拒；`G-63` 若选 A 开放泛型可空目标，须先修本条） |
+| [**D456**](#d456) | `jrt`：带约束泛型助手以可空类型实参调用关联函数（`fn g<T: FromJ>() -> T { return T.make() }`，`g<i64?>()`）报 `illtyped`“未定义的关联函数 `T?.make`”；`check` 零诊断，C99 `--rt-audit=alloc` 返回 `0`、`LIVE_ALLOCS=0` | `T-20261211-metaprog-proposals-review` 定点复核探针 `q03c`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | backend/js/gen.ts + runtime/jrt（可空类型实参的见证 / 关联函数分派） | 🟡 Minor | 开放 | 待排期（检查器与参考执行不一致；`G-63` 若选 A 须先修本条） |
+| [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
 
 ## 条目详情
 
@@ -1523,6 +1526,45 @@
 - **修法 / 关闭条件**：关联调用宿主经别名展开时，把别名目标的类型实参代入被调关联函数所属 `impl` 的类型形参；补 `type BI = Bx<i64>; BI.make()` 正例与跨模块别名形态正例后关闭
 - **状态轨迹**：
   - 开放（⚪ 能力缺口，2026-12-11 `claude-acceptance` 登记；merge-base `3059f917` 基线 1:1 复现，非本单引入、与本单根因独立）
+
+### D455
+
+> **可空类型作 trait `impl` 目标时，方法返回类型写具体可空类型报 `E0511`，写 `Self` 却通过**
+
+- **来源**：`T-20261211-metaprog-proposals-review`（`claude-acceptance` 对 `P-16 v2.1` 定点复核，[附录 C.5](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#c5-复核中观察到的现行缺口不属本提案缺陷供登记参考)）；探针 [`q02_impl_nullable_explicit_ret.jn`](../tests/2026-12-11_metaprog_rereview_probes/q02_impl_nullable_explicit_ret.jn) / [`q02b_impl_nullable_self_ret.jn`](../tests/2026-12-11_metaprog_rereview_probes/q02b_impl_nullable_self_ret.jn)；2026-12-11 经 `ledger_seq.ts alloc D 3` 领号；用户同日确认登记
+- **归属**：类型检查器 trait `impl` 方法签名比对（`compiler/src/verify/decl_check/`，目标为 `T?` 时 `Self` 代换）
+- **运行违例**：否（检查器保守误拒）
+- **现象**：`pub trait FromJ { fn make() -> Self }` 下，`impl FromJ for i64? { pub fn make() -> i64? { return null } }` 报 `E0511_IMPL_TRAIT_METHOD_MISSING`（诊断里目标打印为内部结构 `{inner:{kind:"TypeName",…},kind:"TypeNullable"}`）；同一 `impl` 改写 `-> Self` 零诊断。按 `R03 §1.5 IT-3`，方法体内 `Self` 等于目标，两种写法等价
+- **复现**：`cd compiler && node src/jenny.ts check ../docs/tests/2026-12-11_metaprog_rereview_probes/q02_impl_nullable_explicit_ret.jn`；对照 `q02b`
+- **修法 / 关闭条件**：签名比对前把 trait 声明中的 `Self` 代换为 `impl` 目标（含可空、元组、数组目标），再与实现签名比较；顺带让 `E0511` 文案按源码形式打印目标类型。补 `-> i64?` 正例与签名真不符的反例后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；编译器自 `df7d0c6eb` 起无改动，复跑结果一致）
+
+### D456
+
+> **`jrt` 对“以可空类型实参调用泛型关联函数”报 `illtyped`，`check` 与 C99 均通过**
+
+- **来源**：`T-20261211-metaprog-proposals-review`（`P-16` 附录 C.5）；探针 [`q03c_bounded_helper.jn`](../tests/2026-12-11_metaprog_rereview_probes/q03c_bounded_helper.jn)；2026-12-11 经 `ledger_seq.ts alloc D 3` 领号；用户同日确认登记
+- **归属**：`jrt` 参考执行（`compiler/src/backend/js/gen.ts` / `runtime/jrt`：类型形参实例化为 `T?` 时的关联函数查找）
+- **运行违例**：否（参考执行拒绝运行检查器已接受的程序）
+- **现象**：`impl FromJ for i64? { pub fn make() -> Self { return null } }`、`fn g<T: FromJ>() -> T { return T.make() }`，`main` 中 `val a: i64? = g<i64?>()`：`check` 零诊断；`jrt` 报 `✗ main：illtyped  jrt：未定义的关联函数 T?.make`；`--backend=c99 --rt-audit=alloc` 返回 `0`、`JENNY_AUDIT_LIVE_ALLOCS(main)=0`
+- **复现**：`cd compiler && node src/jenny.ts run --fn main ../docs/tests/2026-12-11_metaprog_rereview_probes/q03c_bounded_helper.jn`
+- **修法 / 关闭条件**：`jrt` 关联函数分派按实例化后的具体类型（含可空包装）查 `impl` 见证，与 C99 及 `R03 §1.5 IT-9` “结果必须与静态路径相同”对齐；`q03c` 在 `jrt` 通过并纳入回归后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；编译器自 `df7d0c6eb` 起无改动，复跑结果一致）
+
+### D457
+
+> **同构值层变参 `fn f(...xs: i64)` 被静默丢弃：声明零诊断，调用报 `E0346`**
+
+- **来源**：`T-20261211-metaprog-proposals-review`（`P-29b v1` 评审 [附录 A](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-a独立红队评审报告claude-acceptance2026-12-11) M6，`P-16` 附录 C.5）；探针 [`p25_homog_variadic.jn`](../tests/2026-12-11_metaprog_review_probes/p25_homog_variadic.jn)；2026-12-11 经 `ledger_seq.ts alloc D 3` 领号；用户同日确认登记
+- **归属**：前端 `VariadicParam` 处理（`compiler/src/frontend/`）与调用元数检查（`verify/decl_check/`）
+- **运行违例**：否（程序被拒绝执行；但声明处零诊断，错误位置偏离根因）
+- **现象**：`R14` 第 196 行 `ParamList = … [ "," , VariadicParam ] | VariadicParam`、第 200 行 `VariadicParam = "..." , Ident , ":" , TypeExpr`。`fn f(...xs: i64) -> i64 { return 0 }` 声明零诊断；`f(1, 2)` 报 `E0346`“签名要求 0 个实参”——变参形参在签名中被丢弃，既没有实现，也没有按特性门禁报 `E0109`
+- **复现**：`cd compiler && node src/jenny.ts check ../docs/tests/2026-12-11_metaprog_review_probes/p25_homog_variadic.jn`
+- **修法 / 关闭条件**：先定口径——现行不开放时在声明处报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（并在 `R14` 第 200 行注明门禁）；开放时实现同构变参的签名、调用与形参体内类型。须与 `P-29b v1.2` §3.2 “`...xs: T`（包名）与 `...xs: i64`（具体类型）按名字解析区分”的规则衔接。补正反例后关闭
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；编译器自 `df7d0c6eb` 起无改动，复跑结果一致）
 
 ## 临时措施
 

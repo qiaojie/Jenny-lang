@@ -11,7 +11,7 @@ import { frontendRun } from "../../compiler/src/check_file.ts";
 import { collectRunFiles, RUN_NOT_PASS } from "../../compiler/src/jenny_cli.ts";
 import type { GenInput } from "../../compiler/src/backend/js/gen.ts";
 import { load, parseSource, runOne } from "../../compiler/src/backend/js/run.ts";
-import { loadPackage, type LoadedModule, type LoadedPackage } from "../../compiler/src/module/package.ts";
+import { loadPackage, reachableModules, type LoadedModule, type LoadedPackage } from "../../compiler/src/module/package.ts";
 import type { RevDepFailureDetail, RevDepReport } from "./types.ts";
 
 const DEFAULT_FUNC_BUDGET = 1_000_000;
@@ -87,8 +87,18 @@ function checkAndRunDownstream(
     };
   }
 
+  // 1b. 多子模块冻结蓝图分批实施兼容（如 std.slice.{ops,search,sort,mod}）：
+  //     若下游自身尚未落盘 `.jn` 实现（isBlueprint === true），已完成第 1 步全量静态检查，
+  //     跳过尚不可执行的 jrt 运行测试；一旦配对 `.jn` 落盘，自动恢复完整运行期联调。
+  if (mod.isBlueprint) return null;
+
   // 2. 进程内复用 jenny_cli.ts 唯一装载清单入口 collectRunFiles，执行 --strict-handles 运行校验
   const { files, pkg } = collectRunFiles(entryFile);
+  // 若下游在同包内可达依赖中仍含未落盘 `.jn` 的冻结蓝图（例如门面另依赖尚未盲写的同包兄弟子模块），
+  // 同样在静态检查通过后跳过尚不可执行的运行测试，避免假阳性 `unrunnable`。
+  if (pkg !== null && reachableModules(pkg).some((m) => m.pkgId === mod.pkgId && m.isBlueprint)) {
+    return null;
+  }
   const inputs: GenInput[] = [];
   const parseErrors: string[] = [];
   for (const f of files) {

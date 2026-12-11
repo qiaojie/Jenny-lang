@@ -1,0 +1,8 @@
+pub trait FromJ { fn make() -> Self }
+impl FromJ for i64? { pub fn make() -> Self { return null } }
+pub fn g<T: FromJ>() -> T { return T.make() }
+pub fn main() -> i64 {
+    val a: i64? = g<i64?>()
+    if a == null { return 0 }
+    return 1
+}

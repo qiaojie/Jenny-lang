@@ -1,0 +1,4 @@
+pub trait FromJ { fn make() -> Self }
+impl FromJ for i64? { pub fn make() -> Self { return null } }
+type OptI = i64?
+pub fn f() -> i64? { return OptI.make() }

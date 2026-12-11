@@ -1,0 +1,6 @@
+import std.mem
+fn main() -> i64 {
+    var s: i64? = 3
+    val g: i64? = std.mem.take(mut s)
+    return 0
+}
