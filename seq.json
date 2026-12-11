@@ -3,7 +3,7 @@
   "last": {
     "D": 457,
     "T": 24,
-    "G": 62,
+    "G": 64,
     "AF": 4,
     "FM": 2
   },
@@ -1227,6 +1227,16 @@
       "task": "T-20261211-metaprog-proposals-review",
       "at": "2026-12-11T05:53:12.826Z",
       "note": "metaprog review: nullable impl E0511 / jrt T?.make / homogeneous variadic dropped"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-63",
+        "G-64"
+      ],
+      "task": "T-20261211-metaprog-proposals-review",
+      "at": "2026-12-11T05:53:15.128Z",
+      "note": "metaprog review: impl<T> for T? target / nested nullable (T?)?"
     }
   ]
 }
