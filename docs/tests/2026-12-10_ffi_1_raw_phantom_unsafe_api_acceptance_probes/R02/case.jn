@@ -1,0 +1,7 @@
+module case
+import sub.a
+import sub.b
+type SafeS = b.S
+type UnsafeS = a.S
+fn safe_one() -> i64 { return SafeS.make().v }
+fn unsafe_one() -> i64 { return UnsafeS.make().v }

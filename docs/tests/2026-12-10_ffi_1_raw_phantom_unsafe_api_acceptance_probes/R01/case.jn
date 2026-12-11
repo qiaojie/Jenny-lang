@@ -1,0 +1,14 @@
+module case
+import sub.m
+import sub.m.{MAl}
+type L = m.MAl
+type L2 = L
+fn a() -> i64 { return m.MAl.make().v }
+fn b() -> i64 { return MAl.make().v }
+fn c() -> i64 { return L.make().v }
+fn d() -> i64 { return L2.make().v }
+fn ok() -> i64 {
+  var r: i64 = 0
+  mask [Unsafe] { r = L2.make().v + MAl.make().v }
+  return r
+}

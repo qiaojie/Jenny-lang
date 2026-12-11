@@ -214,3 +214,13 @@
   - `node tools/orchestrator.ts verify`：**✅ 通过**（耗时 251.3s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致**；
   - 专项实测：`exec_tests.ts` `201 passed`、`p1b_codegen_tests.ts` `47/47`、`E16` `3289` 条 `run 3267/3267`、`tests/ffi/run_tests.ts` `7/7`、25 组验收留出探针（`H02`/`H06`/`H06b`/`H22b` 等）全部命中、3 刀返工撤回变异（MR1–MR3）`3/3` 全杀；
   - 台账：`docs/ledger/compiler.md` 中 `D385` 与 `D451` 均已标为“已实施修复，待独立验收”。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-11；验收对象 `717e6476`（已合入基准 `develop` `3059f917`，冲突处理见报告 §1）
+- **报告**：[`docs/tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)；探针目录沿用 `docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/`（复核新增 `R01`～`R05`）
+- **复核要点**：首轮 F1（类型别名绕过 `@unsafe_api`）、F2（非可空 `raw` 判空漏报）、G1（`raw → raw(mut)` 缺语料）与文档对齐全部按根本修法落实；撤回变异 3 刀精准变红；首轮 25 组探针回归无误伤，复核新增 5 组全部符合；`regress --full` 50 / 50，新种子 fuzz `836491003` / `836491004` 均 0 / 0。
+- **台账与提案收尾**：`D385`、`D451` 已验收（根本）；新增基线既有 `D454`（经“指向已实例化泛型的非泛型别名”调用泛型关联函数报 `E0345`）；`D452` 仍开放；`P-02`、`P-39` 状态行追加「本单部分已验收」；`todo.md` 没有本单专属待办行，不改。

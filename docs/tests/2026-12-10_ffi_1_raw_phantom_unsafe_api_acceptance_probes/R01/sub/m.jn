@@ -1,0 +1,7 @@
+module sub.m
+pub struct S { pub v: i64 }
+impl S {
+  @unsafe_api("pre")
+  pub fn make() -> S { return S { v: 1 } }
+}
+pub type MAl = S
