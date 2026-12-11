@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 453,
+    "D": 454,
     "T": 24,
     "G": 61,
     "AF": 4,
@@ -1199,6 +1199,14 @@
       ],
       "task": "T-20261211-std-bugfix-1-slice-str-contract-cli",
       "at": "2026-12-10T20:03:23.724Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D454"
+      ],
+      "task": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "at": "2026-12-11T04:30:54.519Z"
     }
   ]
 }
