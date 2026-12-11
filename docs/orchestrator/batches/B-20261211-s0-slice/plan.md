@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
-| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
+| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
@@ -156,6 +156,18 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=3/3，std_test_cmd=0(7s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 20s
 - **相关产出**：提交 `76269250`
+
+#### 步骤 3：独立验收（PASS_WITH_NOTES）（2026-12-11 16:51:41 +09:00）
+
+- **做了什么**：这一单是按冻结蓝图写切片查找库，包括线性查找、二分查找和上下界。我核对过：蓝图一个字节都没改，实现写法规范，不额外分配内存，二分中点也不会溢出。我另外写了 5 组边界测试和一组规模测试，C 后端的 64 位和 32 位都跑过了，全部通过；又故意改坏了 11 处逻辑，每一处都被测试抓到。唯一要提醒的是：“二分必须是对数复杂度”这条目前只能靠验收线看规模数据判断，门禁本身拦不住二分退化成逐个扫描的写法。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m13s · 测试耗时 13s · Token 1.65M（in 52 / out 26.6k / think 4.5k / cache 1.54M） · $1.46 · 28 轮
+- **相关产出**：提交 `942bfbbc` · [docs/tests/2026-12-11_s0_slice_search_acceptance.md](../../../tests/2026-12-11_s0_slice_search_acceptance.md) · [docs/tests/2026-12-11_s0_slice_search_acceptance_probes/holdout_slice_search.jni](../../../tests/2026-12-11_s0_slice_search_acceptance_probes/holdout_slice_search.jni) · [docs/tests/2026-12-11_s0_slice_search_acceptance_probes/run_mutations.py](../../../tests/2026-12-11_s0_slice_search_acceptance_probes/run_mutations.py) · [docs/tests/2026-12-11_s0_slice_search_acceptance_probes/scale_slice_search.jni](../../../tests/2026-12-11_s0_slice_search_acceptance_probes/scale_slice_search.jni) · [docs/handoff/T-20261211-s0-slice-search.md](../../../handoff/T-20261211-s0-slice-search.md)
+
+#### 步骤 4：合入本地 develop 并关闭（2026-12-11 16:51:43 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（34179e10，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `34179e10`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -178,12 +190,16 @@
 
 #### T-20261211-s0-slice-search · 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 54s（Agent 33s + 测试 20s）
-- **累计 Token 与费用**：claude 46.7k ($0.19)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 7m20s（Agent 6m46s + 测试 34s）
+- **累计 Token 与费用**：claude 1.69M ($1.65)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-search.md) · [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [详细流水](runs/T-20261211-s0-slice-search.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - O(log N) 契约没有硬门禁：蓝图头只声明了 max_allocs=0，没有声明 max_scale_alpha；变异 M8（二分退化为线性扫描）在 blueprint、holdout 和 C6 下全部通过，std_test 总体也是 PASS，只能靠验收线读规模探针 α（0.159→0.992）识别。
+  - 蓝图测试覆盖面：变异 M5（partition_point 全真边界）和 M7（clone 把 NotFound 变成 Found）在蓝图测试下能存活，只有本单留出探针 H01/H04/H05 能杀掉。
+  - 交接单写的编码方是 agy-code，实际编码器是 primary-claude-sonnet-high，和验收线同属 Claude 家族，所以这一单的异构双审实际只做到同家族、不同模型。
+  - 留出探针和规模探针直接导入 pkg 子模块 std.slice.search，依赖既有台账 D458 的缺口；D458 修好后要改成经门面 std.slice 导入。
 
 #### T-20261211-s0-slice-sort · 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序）
 
