@@ -27,3 +27,17 @@
 - 发现于：ACCEPTING，2026-12-11 16:06:10 +09:00
 - 现象：验收线退回：chunks_mut：删除 assert(chunk_size > 0)，改用内建、不可擦除的切片操作在 chunk_size <= 0 时无条件故障（例如 if chunk_size <= 0 { val _: mut []T = s.slice_mut(0, -1) }，触发 BAD_LENGTH）；.jn 任何位置都不得使用 assert（R05 §2.1：assert 仅测试区可用）。；其余 17 个函数保持不变；复验判据：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针仍全绿。
 
+## P6：编码器上报问题
+
+- 发现于：IMPLEMENTING，2026-12-11 16:06:40 +09:00
+- 现象：[CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求 — 本次打包上下文只有语言参考和 ops.jni，没有上一版 .jn。请二选一：(1) 在现有文件上直接打补丁：删除 chunks_mut 中的 assert(chunk_size > 0)，在函数体开头（任何对 s 的重绑定或可变借用之前）加入以下三行：
+  if chunk_size <= 0 {
+    val _: mut []T = s.slice_mut(0, -1)
+  }
+  其余内容不动。(2) 把上一版 .jn 全文附在下一轮消息中，由我返回只改动 chunks_mut 的完整文件。另外，我看不到其余 17 个函数，无法确认文件中没有别的 assert，请在打补丁后全文搜索一次。复验仍按原判据进行：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针全绿。
+
+## P7：规范裁定
+
+- 发现于：IMPLEMENTING，2026-12-11 16:06:40 +09:00
+- 现象：编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-rework1）诚实中止并上报上下文/契约问题：[CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无
+
