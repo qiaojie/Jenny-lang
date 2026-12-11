@@ -619,3 +619,39 @@ node compiler/src/jenny.ts verify <file-or-dir>
 | **`MM9`** | Major | `regress` 隐式按 Z3 切换覆盖面不严谨 | §6.3 `FVM-4`、§8 `MVP-Q5`：拆为 `E51`（纯 Node 恒跑）+ `E52`（Z3 实跑，无 Z3 显式 `SKIPPED(no z3)`，验收线必装 Z3 强跑） |
 | **`MM10`** | Major | 私有无契约助手缺策略、`std.slice.ops` 验收目标过泛 | §3.5 #2、§6.3 `FVM-3b`、§8 `MVP-Q8`：引入非递归私有无契约助手有界内联（深度 4）；`FVM-3b` 标尺改为显式函数清单与能力依赖表 |
 | **Minor 1–9** | Minor | 切片重名、术语歧义、`E37` 工具名、断言后假设、移位规则、切片两类故障、`char` 标量域、Z3 细节、`TraitDecl`/`static` 边界 | 全数闭环：切片改 `FVM-1`/`2`/`3a`/`3b`/`4`、统一称 `fv/`、改 `state_guard.ts`、§4.2 补断言后假设、§3.4 补移位规则、§3.2 拆 `slice_index_bounds`/`slice_bad_length` 与 `char` 标量域、§5.3 补版本/重发/反例注记、§1.2/§2.1 锁 `FnDecl`/`StructDecl` 并拒 `static` |
+
+---
+
+## 附录 C：第二轮定点复核（claude-acceptance，2026-12-12）
+
+- **复核对象**：评审分支 `0fafa4492`（`agy-design` 的 `v2` 修订），只读核对本文正文与附录 B；附录 A 与 `1be9dfc83` 逐字一致（脚本比对）。
+- **实测基线**：探针目录 [`2026-12-11_p41_fv_mvp_review_probes/`](../../tests/2026-12-11_p41_fv_mvp_review_probes/README.md) 新增 `x18`、`x19` 后，在 `develop` @ `0422c8b2d` 与 `f1aef1080` 上均为 **24/24 PASS**。本机仍无 z3，求解器相关判断为推导。
+
+### C.1 结论
+
+**附录 A 的 3 个 Blocker 与 10 个 Major 全部闭环，可以提交用户对 `MVP-Q1`～`Q10` 拍板。** 剩余 4 条 Minor 与 1 条笔误（C.3）。其中 MC1（切片故障归类）与 MC4（切片标尺越级）应在 `FVM-2` 开工前改掉，其余可在定稿时一并修。
+
+### C.2 逐项核对
+
+| 编号 | 核对结果 | 核对依据 |
+| :-: | :-: | :--- |
+| `MB1` | ✅ 闭环（残留见 MC3） | §3.3 描述符 `(root, off, len)` 立即写穿：覆盖 `slice` / `slice_mut` / `split_at_mut` / 重绑 / 返回视图 / 作实参写回；无法确定唯一根时失败关闭。推导上可封住 `x10`、`x15`；`x18` 补证跨形参的 `mut` 与只读形参也互斥 |
+| `MB2` | ✅ 闭环 | §3.5 #3：仅 `pub fn` 入口假设，私有方法不假设；构造点、`pub fn` 全部 `S` 型出口、模块内 `pub` 调用点检验；Phase 1 要求全字段私有。与 `R05 §2.2` 一致，`x13` / `x16` 两条路径均已堵上 |
+| `MB3` | ✅ 闭环 | §6.1 两阶段解耦，去掉 `deferUncheckToFv` |
+| `MM1`～`MM3` | ✅ 闭环 | `for` 中 `continue` 先步进再进收尾检验块（`S10`）；带标签跳转与 `??` 内控制流失败关闭；短路求值降为 CFG；循环条件目标在 `havoc + assume(I)` 后只查一次（推导健全） |
+| `MM4`～`MM7` | ✅ 闭环 | 三档组合与 SCC；`set-logic ALL`、耗时与 `unknown` 率改为“目标值（待实测）”；内建建模表封闭；`--target-bits` 如实写成 `FVM-2` 新增（现行仅 `tools/std_test/c99_gate.ts` 有 `targetPtrBytes`，核对属实） |
+| `MM8` | ✅ 闭环（残留见 MC2） | 车道 B 排队、`compiler/tests/fv/` 副本、依赖边界与 P-41 统一 |
+| `MM9`、`MM10` | ✅ 闭环 | `E51` / `E52` 拆分（`regression_catalog.md` 现最大号为 `E50`，两号目前空闲）；`FVM-3b` 函数清单与 `library/std/slice/ops.jn` 现有的 `split_at` / `split_first_mut` / `reverse` / `reverse_halves` / `rotate_left` / `rotate_right` 一一对应 |
+| Minor 1～9 | ✅ 闭环（Minor 6 改错，见 MC1） | 切片改名 `FVM-*`、`state_guard.ts`、断言后假设的前提、移位、`char` 值域、Z3 细节等均已落实 |
+
+### C.3 残留问题（Minor 4 + 笔误 1）
+
+- **MC1　切片故障归类写错（`FVM-2` 前须改）**：§3.2 `GoalKind` 注释与 §3.3 把 `start + count > len` 归入 `slice_bad_length`（`BAD_LENGTH`）。`R04 §6.5` 写明 `[]T.slice` 的 `start` 与 `start + len` 越界报 `INDEX_OUT_OF_BOUNDS`；`x19` 实测：`v.slice(3, 2)`（长度 4）报 `INDEX_OUT_OF_BOUNDS: Slice.slice 区间 [3, 5)`，只有 `len` 为负才报 `BAD_LENGTH`。附录 A Minor 6 只写了“`len < 0` 或溢出报 `BAD_LENGTH`”，`v2` 修订时多归了一项。应改为：`slice_index_bounds` = `0 <= start && start <= v.len && start + count <= v.len`，`slice_bad_length` = `count >= 0`。不影响健全性（目标的合取不变），但影响反例标签与运行期对齐。
+- **MC2　`E43` 规则编号与覆盖面**：§1.3 #3 写“新增第 7 条规则”，但 `regression_catalog.md` `E43` 行记录 `C99-0` 已加入规则 7、8（`lower_import_guard.ts` 文件头注释仍只列 6 条，属过时注释），新规则应为第 9 条。另外，禁止反向导入的名单只列了 `frontend/`、`sema/`、`verify/`、`backend/`、`runtime/`；`check_file.ts` 与 `jenny.ts` 不在这些目录，规则应明确它们同样不得静态导入 `src/fv/**`（`check_file.ts` 已被 `fv/` 导入，反向导入还会成环）。
+- **MC3　VIR 数据结构没跟上 `MB1`**：§3.2 `VirType` 的 `slice` 注释仍是独立的 `(len, elems)` 存储，`vir.ts` 片段中没有 `RootId` / `ViewDesc`。描述符模型目前只写在 §3.3 正文里。建议在 §3.2 补上类型定义，避免实施方照旧模型写 `vir.ts`。
+- **MC4　`FVM-2` 标尺用到后续切片的能力（`FVM-2` 前须改）**：`FVM-2` 验收含 `N1` / `N2`（二分查找需要切片形参的长度与下标），还含 `S3` 的 `mut` 辅助函数变体与 `S8`（`struct invariant`）；而调用摘要与 `struct` 在 `FVM-3a`，切片描述符在 `FVM-3b`。二选一：把这些用例移到对应切片的标尺；或在 `FVM-2` 范围中明确纳入“单根只读切片形参的长度与下标”和最小调用摘要。
+- **MC5（笔误）**：§4.2 有两个“2.”编号。
+
+### C.4 对待裁定项的影响
+
+无。`MVP-Q1`～`Q10` 的推荐方案均可按现文拍板；MC1～MC5 由起草方在定稿时修订即可，不需要再安排一轮复核。

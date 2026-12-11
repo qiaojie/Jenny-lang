@@ -1,0 +1,17 @@
+// 第二轮复核补充：P-41 §4.2 / MVP §1.1“跨形参互斥”前提还需覆盖 mut 与只读形参。
+// 期望：同一根的 mut 视图与只读视图同时作实参，现行借用检查拒绝（E0106）。
+fn two(a: mut []i64, b: []i64) -> i64 {
+    a[0] = 1
+    return b[0]
+}
+
+fn n_mut_ro_same_root() -> i64 {
+    var arr: [3]i64 = [0, 0, 0]
+    return two(arr.as_mut_slice(), arr.as_slice())
+}
+
+fn n_mut_ro_sub_views() -> i64 {
+    var arr: [3]i64 = [0, 0, 0]
+    var s: mut []i64 = arr.as_mut_slice()
+    return two(s.slice_mut(0, 2), s.slice(0, 2))
+}

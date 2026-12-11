@@ -103,3 +103,15 @@
   2. [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md) 升版至 **`v2`**：全部关闭 `MB1`～`MB3`、`MM1`～`MM10`、`Minor 1`～`9`（视图别名描述符 `(root, off, len)` 与 `S9`、`struct invariant` 仅在 `pub fn` 入口假设且 Phase 1 禁 `pub` 字段、Phase 1 脱钩 `uncheck`/`E0711`、`for` `continue` 先步进再检查与 `S10`、带标签跳出与 `??` fail-closed、短路 CFG 展开、SCC 互递归与 trait TCB、32/64 位双目标核查、`E51`/`E52` 分离、有界内联深度 4 与 `FVM-3b` 逐函数清单、`MVP-Q6`～`Q10`），文末追加 **附录 B：v2 修订对账表**。
 - **审计验证**：两份文档附录 A 经脚本校验与 `HEAD` 逐字节一致；`node compiler/tools/docs_audit.ts` 失效链接 0 个（退出码 `0`）；`node compiler/tools/spec_audit.ts` `D1=0` / `D2=0`（退出码 `0`）。
 - **下一步**：待用户审阅/推送后，可交由 `claude-acceptance` 做第二轮定点复核，随后请用户对 `P41-Q1`～`Q13` 与 `MVP-Q1`～`Q10` 整案拍板。
+
+---
+
+## 第二轮定点复核汇总（claude-acceptance，2026-12-12）
+
+- **结论**：两文 `v2` 已闭环附录 A 的全部 Blocker 与 Major，**可提交用户拍板** `P41-Q1`～`Q13` 与 `MVP-Q1`～`Q10`。
+- **交付**：
+  1. P-41 [附录 C](../design/specs/proposal/user_formal_verification_proposal.md#附录-c第二轮定点复核claude-acceptance2026-12-12)：残留 Minor 5 条（PC1～PC5：§6 ASI 行与解析器方案矛盾、§4.2 “绝不内联”与 `MVP-Q8` 矛盾、§4.5 缓存键漏字长 `P`、`==>` 与 `catch` 相对位置、§5 基线号）；
+  2. MVP [附录 C](../design/tools/formal_verifier_mvp_design.md#附录-c第二轮定点复核claude-acceptance2026-12-12)：残留 Minor 4 条与笔误 1 条（MC1～MC5）；其中 **MC1 切片故障归类**（`start + len` 越界应报 `INDEX_OUT_OF_BOUNDS`，`x19` 实测）与 **MC4 `FVM-2` 标尺用到后续切片能力**须在 `FVM-2` 开工前改；
+  3. 探针新增 `x18`（`mut` 与只读同根实参被 `E0106` 拒）、`x19`（切片故障分类）；`develop` @ `0422c8b2d` 与 `f1aef1080` 均 24/24 PASS。
+- **两文附录 A 未改动**（与 `1be9dfc83` 逐字比对一致）；正文未改，只追加附录 C。
+- **待用户决定**：对两文待裁定项拍板；残留 Minor 是否由 `agy-design` 在定稿时一并修（建议是，不需要再复核）。

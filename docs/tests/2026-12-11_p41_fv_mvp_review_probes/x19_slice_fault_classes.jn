@@ -1,0 +1,24 @@
+// 第二轮复核补充：[]T.slice(start, len) 的故障分类（R04 §6.5）。
+// start 越界与 start + len 越界都报 INDEX_OUT_OF_BOUNDS；只有 len 为负报 BAD_LENGTH。
+// MVP v2 §3.2 / §3.3 把 start + count > len 归入 slice_bad_length，与此不符。
+fn n_start_plus_len_past_end() -> isize {
+    val s: [4]i64 = [1, 2, 3, 4]
+    val v: []i64 = s.as_slice()
+    val r: []i64 = v.slice(3, 2)
+    return r.len()
+}
+
+fn n_start_past_end() -> isize {
+    val s: [4]i64 = [1, 2, 3, 4]
+    val v: []i64 = s.as_slice()
+    val r: []i64 = v.slice(5, 0)
+    return r.len()
+}
+
+fn n_negative_len() -> isize {
+    val s: [4]i64 = [1, 2, 3, 4]
+    val v: []i64 = s.as_slice()
+    val n: isize = 0 - 1
+    val r: []i64 = v.slice(1, n)
+    return r.len()
+}
