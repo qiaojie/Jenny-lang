@@ -1,0 +1,66 @@
+# 批次 `B-20261211-p39-1` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 待开工 | 待开工 | — | — | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：本批次为 `v0.3` 波次 1 编译器主线之一，落地已整案拍板的 `P-39 v1.2` 切片 1（`InlineBuf<T: NonView, const N: isize>`），并同步清零两项与常量泛型和容器契约强相关的台账缺陷：
+  1. **`P39-1`（`InlineBuf<T, const N>`）**：打通 `library/builtin/slots.jni` → `builtin-sync` → `sema/type_id.ts`（`evalLayout("inline_buf")`）→ `sema/predicates.ts`（`WHITE_BOX` 转发，恒 `UniqueMove ∧ NeedsDrop`，禁进 `Arena`）→ `jrt` + `C99`（含 `N == 0` 合规布局与活前缀 `[0, len)` GC 复合根）→ `R02`/`R05`/`R06`/`R13`/`R17` + `formal/`（`E42`）+ `jenny-coding` Skill；`into_iterate` 留待 `P39-2`；
+  2. **`D394`（用户拍板方案 B）**：`R05 §2.2` 明定出口 `ensures`/`invariant` 为纯只读观察豁免活跃返回值独占借用读冲突；`jrt` 增加 `contractReadDepth`（仍禁写、禁悬垂读），`gen.ts` 包裹出口契约块；
+  3. **`D395`**：统一 `decl_check` 常量泛型 `impl` 匹配与 `borrow_cfg` `constExprKey` 规范化，解决 `CB<i64, K>` / `CB<i64, (2 + 2)>` 匹配 `impl<T> CB<T, 4>` 失效或静默跳过借用检查的问题。
+- **防撞与并发**：与 `B-20261211-s3-spin-1`（`@spin if`）及 `B-20261211-s0-slice`（`std.slice`）文件车道清晰隔离，可在独立 worktree 并行推进；仅合入本地 `develop` 时按先完先合依次同步即可。
+- **开跑前置**：推送本地 `develop` 后运行 `node tools/orchestrator.ts run B-20261211-p39-1`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+*尚未完成。*
+<!-- ORCH:END:human_summary -->
