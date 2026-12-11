@@ -171,3 +171,19 @@
   - `node compiler/tools/docs_audit.ts`：退出码 `0`（279 文件，失效链接 `0`）；
   - `node compiler/tools/spec_audit.ts`：退出码 `0`（`D1 = 0, D2 = 0`）。
 - **范围约束**：未修改现行规范卷、四大真值源、生成物、编译器源码、语料或 `docs/ledger/`（`P-16` 附录 C.5 的 5 项现行独立缺口留待用户裁定是否建档）；未推送、未合入 `develop`。
+
+---
+
+## 第二轮定点复核汇总（claude-acceptance，2026-12-11）
+
+- **结论：三案均可交用户拍板。**
+  - [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 附录 E：R-1～R-7 全部闭环。新增 2 项 Minor，留到 `P16-2` 第 0 步：
+    1. 可空包引用构造器字段（如 `heap i64?`）漏过了第 0 步的检查，最终由 `E0515` 兜底；
+    2. 声明透明 `@spin for` 允许的语句集要在 `R19` 给出白名单。
+  - [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md) 附录 E：R-1 闭环。
+  - [`P-30`](../design/specs/proposal/spin_metaprogramming_proposal.md) 附录 K：附录 I 两项落实；F.6 第 5 条“之前报 `E0109`”实测为 `E0105`，留到 `S3-Spin-4` 第 0 步改正。
+- **拍板建议**：`P16-Q1`～`Q9` 与 `P29b-Q1`～`Q6` 全部按推荐。
+- **证据**：
+  - 升级后的等价原型复跑 6/6；
+  - 复核探针 [`docs/tests/2026-12-11_metaprog_rereview_probes/`](../tests/2026-12-11_metaprog_rereview_probes/README.md) 共 9 个（新增 `r01`、`r02`）。
+- **仍待用户决定**：`P-16` 附录 C.5 所列 5 项现行缺口是否登记台账。

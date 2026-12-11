@@ -868,3 +868,50 @@ pub @spin fn decode_struct<T: FromJson>(mut p: JsonParser) -> T ! JsonError {
 | **R-5** | Minor | `has_hidden_fields<T>()`（“模板定义模块或调用模块”）与 `TypeInfo.hidden_field_count()`（“非 `pub` 总数”）口径不一 | **已闭环（§3.2 #3、`P16-Q7`）**：`has_hidden_fields<T>()` 固定为“相对模板定义模块被 `fields_of<T>()` 过滤掉的字段数 > 0”（删去“或调用模块”）；显式写明其与观察者无关的 `TypeInfo.hidden_field_count()` 在同包 `pkg` 字段场景下的区别。 | 直接修订 |
 | **R-6** | Minor | `@meta("json_skip")` 字段缺默认值未在模板期主动校验 | **已闭环（§3.3.3 #1、§4.4、§5.1 `N5`）**：模板前置循环增加 `@spin if $f.has_meta("json_skip") && !$f.has_default { @spin error(...) }` 校验并纳入 `N5` 反例。 | 直接修订 |
 | **R-7** | Minor | 等价原型与模板的差异及等价验证范围未写明 | **已闭环（§4.4 实测与等价范围声明）**：升级原型补齐 `parse_field<U: FromJson>` 统一分派、嵌套 `Address`、`skip_unknown_value()` 与记录载荷 `JsonError.MissingField { field: String }`（遵守 `E0203`），并在 §4.4 透明列明“已实测范围 vs 随 `S3-Spin-4`/`P16-2` 验真范围”。 | 直接修订 |
+
+---
+
+## 附录 E：`v2.2` 第二轮定点复核（claude-acceptance，2026-12-11）
+
+> **复核范围**：本提案 `v2.2`（提交 `67edeecaf`）的附录 D 及其改动的正文（§3.2、§3.3.1～§3.3.3、§4.1、§4.4、§5、§6），升级后的等价原型 [`p16_spun_decode_equiv.jn`](../../../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn)，以及同批修改的 `P-30` F.6 第 5 条。附录 A、C 原文与 `80f2f34ad` 逐字一致。复核期间未改本提案正文、现行规范卷、真值源、生成物、编译器或语料。
+
+### E.1 总体结论
+
+**附录 C 的 R-1～R-7 全部闭环，可以交用户拍板。** 另有 2 项 Minor，可留到 `P16-2` 第 0 步校正，不阻塞拍板。
+
+等价原型复跑：`check` 零诊断，`jrt` `✓ main：pass`，`--backend=c99 --rt-audit=alloc` 返回 `0`、`JENNY_AUDIT_LIVE_ALLOCS(main)=0`，与 §4.4 的记录一致。我逐条读了原型的 `MockParser`，三个用例确实走到了各自声称的路径：
+
+| 用例 | 键序列 | 覆盖的路径 |
+| :-: | :--- | :--- |
+| Case 0 | `user_id` → `user_name` → `email` → `extra_unknown` → `addr` | `email` 走 `try_null` 为真的分支；未知键走 `skip_unknown_value`；`addr` 经 `parse_field<Address>` 进入嵌套解码 |
+| Case 1 | `user_id` → `user_name` → `email` → `addr` | `email` 得到 `some("a@b.io")` |
+| Case 2 | `user_id` → `email` → `addr` | 缺 `user_name`，返回 `MissingField { field: "user_name" }`，并核对了 `field` 的值 |
+
+上一轮附录 C 中，`q03c` 在 `jrt` 报 `illtyped` 的原因是可空类型的关联调用 `T?.make`。v2.2 的 `parse_field<U: FromJson>` 只会以 `i64`、`String` 与用户名义类型实例化（可空字段改为 `$f.type.inner`），不会触到这个现行缺口，三端实测均通过。
+
+### E.2 附录 C 各条闭环核对
+
+| 编号 | 判定 | 核对依据 |
+| :-: | :-: | :--- |
+| **R-1** | ✅ 根本解决 | 改由受约束泛型助手 `parse_field<U: FromJson>` 分派；可空字段先 `try_null()`，再对载荷投影 `$f.type.inner` 分派；`TypeKind.Ref` 字段首版在编译期用 `@spin error` 拒绝；`P5` 改为 `String?` 加嵌套 `Address`，不再承诺 `heap i64`。原型实测覆盖了 `i64`、`String`、`String?`、嵌套 `FromJson` 结构体四种分派。余项见 E.3 第 1 条 |
+| **R-2** | ✅ 根本解决 | 改用 `P-30` F.6 第 5 条统一提供的 `@spin error("literal")`，配套 `SPIN_USER_ERROR` 诊断码与三段式回指。`error` 是现行全局保留字（`R14 §1.2`；实测把 `error` 用作局部变量名报 `E0105`），所以 `@spin` 之后接 `error` 不会与 `fn` / `if` / `for` 冲突 |
+| **R-3** | ✅ | 补了 `Pattern = ... \| [ "val" \| "own" ] , MetaPlace`；`SpinFieldVarDecl` 增加 `val` 分支；写明 `@spin var` / `@spin val` 是“生成运行期绑定”的声明糖 |
+| **R-4** | ✅（余 E.3 第 2 条） | 改为显式判定：函数体顶层、体内含槽族声明或 `MetaPlace` `guard` 的 `@spin for` 一律声明透明，嵌套 `@spin if` 同样透明；体内出现违禁语句时直接报 `SPIN_EVAL_ERROR`，不再静默切换 |
+| **R-5** | ✅ | `has_hidden_fields<T>()` 固定为相对模板定义模块的判定；与 `hidden_field_count()` 在同包 `pkg` 字段场景下的区别已写明 |
+| **R-6** | ✅ | 模板第 0 步增加 `json_skip && !has_default` 时的 `@spin error`，并补入 `N5` |
+| **R-7** | ✅ | §4.4 写明了“原型已实测”与“随 `S3-Spin-4` / `P16-2` 验真”的范围。原型改用记录载荷 `MissingField { field: String }`。补测 `r01`：`literal` 类型的绑定放进 `String` 载荷字段，三端均通过（`check` 零诊断，`jrt` pass，C99 返回 `0`、`LIVE_ALLOCS=0`），所以模板里 `field: const { ... }` 的写法成立 |
+
+### E.3 新发现（均为 Minor，不阻塞拍板）
+
+1. **引用构造器检查漏了“可空包引用构造器”字段**：
+   - 第 0 步只判 `typeinfo<$f.type>().kind == TypeKind.Ref`。字段类型是 `heap i64?` 这类可空包引用构造器时，`kind` 是 `Nullable`，检查不会触发；
+   - 到第 2 步，`$f.type.inner` 投影为 `heap i64`，`parse_field<heap i64>` 在 `.spun` 二阶段报 `E0515`（约束不满足），而不是 `N5` 承诺的 `SPIN_USER_ERROR`。
+   - **建议**：第 0 步对可空字段改判 `typeinfo<$f.type.inner>().kind`，或者在描述里写明“可空的引用构造器字段由 `E0515` 兜底”。
+2. **声明透明 `@spin for` 允许的语句集只举了反例**：
+   - §3.3.2 第 3 条只列了违禁语句的例子（“如普通 `val tmp = ...`、`while` 等”），没有正面列出允许的语句集；
+   - §4.4 第 3 步用到了 `if !$seen($f) { raise ... }`、`guard ... else { raise ... }` 与 `@spin val`。
+   - **建议**：`R19` 落卷时给出白名单，例如 `@spin if`、`@spin var` / `@spin val`、`@spin error`、其体只含发散语句的 `if`、`guard ... else`。
+
+### E.4 对待裁定项的复核意见
+
+`P16-Q1`～`Q9`：同意全部按推荐（Q1 改良 A、Q2 A、Q3 按 `v2.2` 机制定案、Q4 A、Q5 A、Q6 A、Q7 B、Q8 A、Q9 本案绕开并另行建档）。附录 C.4 中“`Q3`、`Q7` 等 R-1、R-2 修订后再拍”的前提已经满足。

@@ -1,0 +1,6 @@
+pub fn f() -> i64 {
+    @spin if os == "linux" {
+        @spin error("unsupported")
+    }
+    return 1
+}

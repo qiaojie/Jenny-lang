@@ -1,0 +1,16 @@
+pub error JE {
+    Missing { field: String } = "missing",
+}
+pub fn f(flag: bool) -> i64 ! JE {
+    val l: literal = "user_id"
+    if flag { raise JE.Missing { field: l } }
+    return 1
+}
+pub fn main() -> i64 {
+    val r: i64 ! JE = f(true)
+    if r is err(JE.Missing { field }) {
+        if field == "user_id" { return 0 }
+        return 2
+    }
+    return 3
+}
