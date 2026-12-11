@@ -189,3 +189,12 @@
   - 25 组留出探针复现（`run_probes.sh`）：`H02`、`H06`、`H06b` 经全部别名形态调用/作值引用 `@unsafe_api` 均报 `E0611`，`H22b` 非可空 `raw` / `raw(mut)` 写 `== null` / `!= null` 均报 `E0345`，其余探针保持全符合；
   - 导出副本 3 刀返工撤回变异（MR1 别名展开、MR2 非可空 `raw` 拒 `null`、MR3 `raw → raw(mut)` 方向拦截）：**3 / 3 全杀**（`E0611-N13`～`N17`、`E0345-N448`～`N449`、`E0345-N450`～`N451` 全部变红）。
 - **需留意**：`D451`（`develop` `f062e498` 致 `E20`/`E49` 写死计数过期）仍待 `develop` 侧独立修复，与本单 FFI-1 改动无关；本单范围内所有返工项已全部闭环，等待独立复核验收。
+
+---
+
+## 人工决策记录（Q2：FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷）
+
+- **选择：** A（（推荐）授权本单顺带修复 D451（更新 exec_tests.ts 与 p1b_codegen_tests.ts 两处测试块计数并同步台账 D451），跑绿 50/50 后进复核验收）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-11 13:07:03 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q2.md`

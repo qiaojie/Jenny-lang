@@ -1,7 +1,7 @@
 # T-20261211-ffi-1-raw-phantom-unsafe-api · 决策单 Q2：范围变更 · FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷
 
 - **卡点类型：** SCOPE_CHANGE（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261211-ffi-1
 - 任务：T-20261211-ffi-1-raw-phantom-unsafe-api · FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261211-ffi-1-raw-phantom-unsafe-api @ 514587b0
+- 分支与最新提交：orch/T-20261211-ffi-1-raw-phantom-unsafe-api @ 95793d56
 
 ## 2. 完整背景与具体现象
 
@@ -39,4 +39,6 @@ FFI-1 返工清单全部 4 项（F1 别名展开封堵 @unsafe_api 绕过、F2 �
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-11 13:07:03 +09:00
