@@ -122,6 +122,7 @@
 | [**D456**](#d456) | `jrt`：带约束泛型助手以可空类型实参调用关联函数（`fn g<T: FromJ>() -> T { return T.make() }`，`g<i64?>()`）报 `illtyped`“未定义的关联函数 `T?.make`”；`check` 零诊断，C99 `--rt-audit=alloc` 返回 `0`、`LIVE_ALLOCS=0` | `T-20261211-metaprog-proposals-review` 定点复核探针 `q03c`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | backend/js/gen.ts + runtime/jrt（可空类型实参的见证 / 关联函数分派） | 🟡 Minor | 开放 | 待排期（检查器与参考执行不一致；`G-63` 若选 A 须先修本条） |
 | [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
 | [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 开放 | 待排期（修后 `std` 子模块留出探针须改经门面或包内路径导入） |
+| [**D459**](#d459) | `std_test` 规模探针对不终止（或极慢）目标逐点跑满 `--scale-budget`：同组较小规模点已 `timeout` 仍继续跑更大 N，且无墙钟上限，最坏耗时约为“点数 × 单点预算 × 约 1.5 s/百万步”；M3 变异（循环置换删收尾）在 40 点规模探针、预算 2 亿步下空转 47 分钟仍未结束 | `T-20261211-s0-slice-sort` 独立验收变异脚本卡住（2026-12-11 `claude-code` 排查实测） | tools/std_test/runner.ts（Step 3b 规模探针逐点循环） | 🟡 Minor | 开放 | 待排期（判定正确、只耗墙钟；变异验收与编排均受拖累） |
 
 ## 条目详情
 
@@ -1580,6 +1581,23 @@
 - **修法 / 关闭条件**：`std` 边也按目标模块 `vis` 与 `std` 门面 `pub import` 判定 `E0504`（`std` 包自身内部互见不受影响）；补 `std` `pkg` 子模块被外部导入的反例与经门面导入的正例。修后 `std` 子模块的验收留出探针需改经门面或包内路径导入
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `d9515abb` 实测）
+
+### D459
+
+> **`std_test` 规模探针遇不终止目标时逐点耗尽步数预算，无组内早停、无墙钟上限**
+
+- **来源**：`T-20261211-s0-slice-sort` 独立验收的变异脚本 `docs/tests/2026-12-11_s0_slice_sort_acceptance_probes/run_mutations.py`（验收分支 `orch/T-20261211-s0-slice-sort-acc`）在 M3 上卡死，2026-12-11 `claude-code` 应用户要求排查；经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：`tools/std_test/runner.ts`（Step 3b 专用 `@N=` 规模探针，第 408 行起的逐点循环）
+- **运行违例**：否（超时点记 `timeout`、所在组 `aborted_timeout`，C5 判“无法验证、拒绝放行”，结论正确；问题只在耗时）
+- **现象**：规模探针对每个规模点都重新 `load()` 并以 `opts.scaleBudget` 跑到 `StepLimit`，同组较小 N 已经超时也照跑更大 N，进程也没有墙钟上限。目标一旦不终止（如变异 M3 删掉 `sort_by` 循环置换收尾的 `order[cur] = cur`，稳定排序在 `cur == start` 上自旋），每个受影响的规模点都会跑满整份预算。蓝图与留出用例走 `DEFAULT_FUNC_BUDGET = 1_000_000`，超时很快，不受此影响
+- **实测**（验收工作区 `orch-T-20261211-s0-slice-sort-acc` 的临时副本，仅施加 M3 变异）：
+  - M3 变异只跑留出 `holdout_slice_sort_a.jni`：15～17 s（4 条 `timeout`）；未变异基线 9.5～9.8 s，折合约 1.5 s/百万步（含超时后重建 `Loaded` 的开销；留出未开 profile，规模探针开 profile 只会更慢）
+  - M3 变异只跑规模探针 `scale_slice_sort.jni`（40 点、10 组），默认预算 `--scale-budget 20000000`：500 s 内未结束（被 `timeout 500` 杀掉）
+  - 验收脚本实际用 `--scale-budget 200000000`：单个 `std_test` 进程 100% CPU 空转 47 分钟仍未结束，脚本自身的 `timeout=3000` 又不捕获 `TimeoutExpired`，最终由人工终止（脚本已改为 300 s 超时记 `timeout`，见该探针目录）
+- **复现**：在导出副本把 `library/std/slice/sort.jn` 中 `sort_by` 末尾 `    order[cur] = cur\n`（循环置换 `while` 之后那句）删去，执行 `node tools/std_test.ts library/std/slice/sort --stage accepting --no-c99 --scale-probe docs/tests/2026-12-11_s0_slice_sort_acceptance_probes/scale_slice_sort.jni`（规模探针文件在 `T-20261211-s0-slice-sort` 合入后可用）
+- **修法 / 关闭条件**：① Step 3b 同组某点 `timeout` 后，该组更大 N 的点不再执行，直接记 `timeout`（标注“组内早停”），组判定不变；② 可选：加单点或整进程墙钟上限（如 `--time-limit`），超限记 `timeout`；③ `tools/tests` 补一条“不终止目标 + 多点规模探针”回归用例，锁定总耗时与判定。关闭条件：不终止目标在默认预算下的规模探针耗时与“每组一个超时点”同量级，判定与现状一致
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-code` 登记；实测基于 `orch/T-20261211-s0-slice-sort` @ `3e036d18f` 的 `tools/std_test`，与 `develop` @ `b1739069e` 同）
 
 ## 临时措施
 
