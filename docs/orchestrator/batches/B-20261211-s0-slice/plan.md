@@ -14,7 +14,7 @@
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
-| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
+| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -37,6 +37,7 @@
 | P11 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 规模探针的默认单点预算（2000 万步）在规模点之间同样累计，稳定组 N= | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 | P12 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 --max-allocs 0 单独验证 is_sorted* / sort_u | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 | P13 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】首轮变异运行中，用户授权的交互会话 claude-code 直接修改了本验收工作树里的 ru | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P14 | T-20261211-s0-slice-mod | preflight=1，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(11s) | 低 | 待处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -237,6 +238,11 @@
 - **做了什么**：打包编码闭环通过（编译自愈 0 轮，揭盲自愈 0 轮）。指标：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **执行信息**：claude-code（sonnet-high） · Agent 耗时 37s · 测试耗时 0s · Token 54.9k（in 2 / out 4.6k / think 2.5k） · $0.25 · 1 轮
 - **相关产出**：提交 `92b6b96c` · [library/std/slice/mod.jn](../../../../library/std/slice/mod.jn) · [docs/log/tasks/T-20261211-s0-slice-mod.md](../../../log/tasks/T-20261211-s0-slice-mod.md)
+
+#### 步骤 2：std_factory 轻量预检未通过（2026-12-11 19:55:44 +09:00）
+
+- **做了什么**：std_factory 预检未通过：preflight=1，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(11s)
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 27s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -298,8 +304,8 @@
 
 #### T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 37s（Agent 37s + 测试 0s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1m4s（Agent 37s + 测试 27s）
 - **累计 Token 与费用**：claude 54.9k ($0.25)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-mod.md) · [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [详细流水](runs/T-20261211-s0-slice-mod.md)
