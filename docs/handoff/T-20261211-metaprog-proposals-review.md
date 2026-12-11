@@ -151,3 +151,23 @@
   4. 嵌套可空 `(T?)?`；
   5. 同构变参被静默丢弃。
 - **范围**：只在三份提案文末追加附录，并新增探针目录、更新本交接单与任务日志；未改提案正文、现行规范卷、真值源、生成物、编译器或语料。
+
+---
+
+## 第二轮定点复核修订汇总（agy-design，2026-12-11）
+
+- **依据与提交**：响应 `claude-acceptance` 在 `80f2f34ad` 的定点复核报告（`P-30` 附录 I、`P-16` 附录 C、`P-29b` 附录 C），修订提交为 **`67edeecaf`**（`docs(spec)`）；完整保留三份提案中全部评审/复核附录原文不动。
+- **`P-30 v2`（[附录 J](../design/specs/proposal/spin_metaprogramming_proposal.md#附录-j附录-i-定点复核补正对账表agy-design2026-12-11)）**：
+  - **I.2 #1（Minor）**：修正 F.6 #3，明确含 `$` 的编译器保留前缀（`__jn_spin$`/`__jn_slot$`）**仅在 `.spun` 内部解析模式下合法**，用户 `.jn`/`.jni` 中 `$` 仅作 `MetaIdent` 前缀、天然不可写出；删去矛盾的 `E0317` 冲突表述（`.spun` 内部意外重名视为 ICE）；
+  - **I.2 #2（新增 F.6 #5）**：由 `S3-Spin-4` 统一新增语句级 **`@spin error("literal")`**（`SpinErrorStmt`，复用现行关键字 `error`，零新增保留字），仅命中选中 `@spin` 分支时触发专用诊断码 **`SPIN_USER_ERROR`**（合入 `R15` 时分配 `E03xx` 空号）并附三段式回指，供三案共享。
+- **`P-29b v1.2`（[附录 D](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-dv11--v12-定点复核修订对账表2026-12-11)）**：
+  - **R-1（Minor）**：同步 `P-30` F.6 #3 的 `.spun` 专用 `$` 保留前缀口径（§3.3、`P29b-Q5`）；`P-29b v1.2` 现 0 Blocker / 0 Major / 0 遗留 Minor，可交用户拍板 `P29b-Q1`～`Q6`。
+- **`P-16 v2.2`（[附录 D](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-dv21--v22-定点复核修订对账表2026-12-11)）**：
+  - **R-1（Major）**：`MetaTypeExpr` 新增可选载荷投影 **`$f.type.inner`**（仅 `$f.is_nullable == true` 合法）；字段分派统一改为受约束泛型助手 **`parse_field<U: FromJson>(mut p)`**，可空字段先 `try_null()` 再 `parse_field<$f.type.inner>`；引用构造器字段（`TypeKind.Ref`）首版经 `@spin error(...)` 编译期主动拒绝（`N5`）；§4.1 与 `P5` 更新为嵌套 `addr: Address` + `email: String?`；
+  - **R-2（Major）**：删除未定义的 `spin_compile_error`，全部改用 `P-30` F.6 #5 **`@spin error("...")`**（`SPIN_USER_ERROR` + 三段式回指），补齐 `R14`/`R15`/`R19` 触点与 `P16-Q7` 执行机制；
+  - **R-3～R-7（5 Minor 全清）**：补齐 `Pattern` 的 `[ "val" | "own" ] , MetaPlace` 与 `@spin var`/`@spin val` 运行期声明糖说明（R-3）；显式判定声明透明顶层 `@spin for` 与透明嵌套 `@spin if`、违禁语句直接报 `SPIN_EVAL_ERROR`（R-4）；固定 `has_hidden_fields<T>()` 为模板定义模块口径并对比观察者无关的 `TypeInfo.hidden_field_count()`（R-5）；补 `@meta("json_skip")` 缺默认值编译期 `@spin error` 检查并入 `N5`（R-6）；升级原型 [`p16_spun_decode_equiv.jn`](../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 并透明声明等价范围（R-7；同时按 `E0203` 实测将 `JsonError.MissingField.field` 定为拥有型 `String`）。
+- **门禁与双端实测（提交态 `67edeecaf`）**：
+  - `bash docs/tests/2026-12-11_metaprog_revision_probes/run_probes.sh`：**6/6 通过**（`p16_spun_decode_equiv.jn` 与 `p29b_spun_write_all_equiv.jn` 均 `check` 0 诊断、`jrt` `✓ main：pass`、`c99 --rt-audit=alloc` 返回 `0` 且 `JENNY_AUDIT_LIVE_ALLOCS(main)=0`）；
+  - `node compiler/tools/docs_audit.ts`：退出码 `0`（279 文件，失效链接 `0`）；
+  - `node compiler/tools/spec_audit.ts`：退出码 `0`（`D1 = 0, D2 = 0`）。
+- **范围约束**：未修改现行规范卷、四大真值源、生成物、编译器源码、语料或 `docs/ledger/`（`P-16` 附录 C.5 的 5 项现行独立缺口留待用户裁定是否建档）；未推送、未合入 `develop`。
