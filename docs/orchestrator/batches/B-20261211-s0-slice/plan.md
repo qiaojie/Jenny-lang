@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
-| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
+| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 3/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
@@ -31,6 +31,8 @@
 | P05 | T-20261211-s0-slice-ops | 验收线退回：chunks_mut：删除 assert(chunk_size > 0)，改用内建、不可擦除的切片操作在 chunk_size <= 0 时无条件故 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
 | P06 | T-20261211-s0-slice-ops | [CONTEXT_GAP] 缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求 — 本次打包上 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
 | P07 | T-20261211-s0-slice-ops | 编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-rework1）诚实中 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
+| P08 | T-20261211-s0-slice-sort | claude 撞上额度上限（You've hit your 5-hour limit · resets 6pm (Asia/Tokyo)），自动等待至 2026 | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P09 | T-20261211-s0-slice-sort | claude 调用超时（3600 秒（含宽限 30m 无操作））：阶段 ACCEPTING 里 claude 超过 3600 秒（含宽限 30m 无操作）仍未返 | 中 | 待处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -42,6 +44,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn | [decisions/T-20261211-s0-slice-ops_Q1.md](decisions/T-20261211-s0-slice-ops_Q1.md) |
 | Q02 | T-20261211-s0-slice-ops | 规范裁定：编码器上报 CONTEXT_GAP，请裁定 | 已拍板 | 选 B：已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 asse | [decisions/T-20261211-s0-slice-ops_Q2.md](decisions/T-20261211-s0-slice-ops_Q2.md) |
+| Q03 | T-20261211-s0-slice-sort | 运行异常：claude 调用超时（3600 秒（含宽限 30m 无操作）） | 待拍板 | — | [decisions/T-20261211-s0-slice-sort_Q1.md](decisions/T-20261211-s0-slice-sort_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -182,6 +185,16 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=3/3，std_test_cmd=0(8s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 22s
 - **相关产出**：提交 `54180b0a`
+
+#### 步骤 3：独立验收与对齐基准（额度上限，自动等待）（2026-12-11 17:04:50 +09:00）
+
+- **做了什么**：claude 撞上额度上限（You've hit your 5-hour limit · resets 6pm (Asia/Tokyo)），不算返工、不熔断；等到 2026-12-11 18:05:00 +09:00 后续接原会话（第 1 次等待，上限 4 次）。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+
+#### 步骤 4：独立验收与对齐基准（超时）（2026-12-11 19:35:00 +09:00）
+
+- **做了什么**：claude 超过 3600 秒（含宽限 30m 无操作）仍未返回，已自动终止并保留现场等待决策。
+- **执行信息**：claude-acceptance（opus-high） · Agent 耗时 1h40m · 测试耗时 0s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -217,9 +230,9 @@
 
 #### T-20261211-s0-slice-sort · 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2m13s（Agent 1m51s + 测试 22s）
-- **累计 Token 与费用**：claude 112.2k ($0.62)
+- **结论**：当前等待你拍板（运行异常：claude 调用超时（3600 秒（含宽限 30m 无操作）））。
+- **总耗时拆解**：总 1h42m（Agent 1h42m + 测试 37s）
+- **累计 Token 与费用**：claude 6.50M ($4.25)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-sort.md) · [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [详细流水](runs/T-20261211-s0-slice-sort.md)
 - **需你留意的任务事项**：无。

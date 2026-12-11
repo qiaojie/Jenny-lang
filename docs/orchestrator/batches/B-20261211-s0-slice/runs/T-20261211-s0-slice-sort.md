@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-sort.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-sort；最新提交：54180b0a
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2m13s（Agent 1m51s + 测试 22s）；消耗：claude 112.2k ($0.62)
+- 工作分支：orch/T-20261211-s0-slice-sort；最新提交：3e036d18
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h42m（Agent 1h42m + 测试 37s）；消耗：claude 6.50M ($4.25)
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-12-11 16:51:52 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261211-s0-slice-sort 与独立 worktree，已核验基准冻结蓝图 library/std/slice/sort.jni（b1739069），直通 IMPLEMENTING（跳过 DESIGNING / BLUEPRINT_REVIEW） |
 | 2026-12-11 16:53:48 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high），进入 std_factory 轻量预检 |
 | 2026-12-11 16:54:18 +09:00 | PREFLIGHT | ACCEPTING | std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=3/3，std_test_cmd=0(8s) |
+| 2026-12-11 19:35:00 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 超时，现场保留；决策单 docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-sort_Q1.md |
 
 ## 主控实测
 
@@ -23,3 +24,6 @@
 - blueprint_commit：b1739069e8268123edbe27118fcf508d10d175d0
 - std_preflight：preflight=0，FC-5=ok，check(err=0,warn=0)，run=3/3，std_test_cmd=0(8s)
 - 预检分步耗时：std preflight 9s · std jenny check 2s · std jenny run 3s · std_test_cmd(preflight) 8s；合计 22s
+- 验收事实分步耗时：std accept check 2s · std accept run 3s · std_test_cmd(accepting) 7s；合计 12s
+- std_accept_check：通过（error=0, warning=0）
+- std_accept_run：黑盒验收测试全部通过（3/3）。
