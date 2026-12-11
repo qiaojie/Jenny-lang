@@ -72,3 +72,10 @@
 - **说明：** 上轮超时是变异 M3 死循环在 2 亿步规模预算下空转约 50 分钟（见 D459），不是验收体量问题。run_mutations.py 已改为 300s 超时记 timeout；M1–M11 结果已在 /tmp/acc_sort_gen/mut.log 和本会话上下文里（M3 超时即判被杀），不要重跑变异和 2 亿步规模探针，直接收尾：写验收报告、提交、出回执。
 - **拍板人与时间：** human，2026-12-11 19:48:48 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-sort_Q1.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-12-11（合并基准 `ec695389` 后复核，复核对象 `839554c6`）
+- **报告：** [`2026-12-11_s0_slice_sort_acceptance_rework.md`](../tests/2026-12-11_s0_slice_sort_acceptance_rework.md)（`PASS_WITH_NOTES`，含“合并解冲突清单”）
+- **要点：** 合并只在 `compiler.md` 里把基准的 `D459` 与本单的 `D460` 按编号顺序并存。`sort.jn`、编译器、库、规范相对上一轮验收对象零改动，冻结蓝图 0 字节改动。合并提交上 28/28 留出复跑通过（`a` 文件含 C99 64/32 位 + ASan/UBSan，live=0）。按用户裁定 Q1 沿用上一轮的规模探针与 11/11 变异结果。
