@@ -134,3 +134,17 @@
   - **R-3**：写明 `gc` 路径 `KB` 锚定对象 $O$ 导致的同对象其他字段写入差异（补反例 `N7`）及与 `R13 §8.1` 视图产出 `E0215` 的静态/运行期分工；
   - **R-4 & 另记**：`R15` 触点补 `E0349` 判定文案同步；`E0354` 更名为 `E0354_ITER_FN_RECURSION_OR_DEPTH`；去除“95%+”等未实测措辞改写为验收门禁；`E0208` 精确标注为 `R15` 状态 `vnext`（已实现）。
 - **结论**：两份提案均无遗留 Blocker / Major / Minor，`P-06 v2.2` 待复核方对 §3.1.2 #4/#5（R-1）做最终确认即可与 `P-23b v1.2` 一并交用户拍板 `P06-Q1`～`Q11`、`P23b-Q1`～`Q8`。
+
+---
+
+## 二轮定点复核汇总（claude-acceptance，2026-12-11）
+
+- **对象**：`agy-design` 修订 `5a1415b08`（`P-06 v2.2`、`P-23b v1.2`）。此前各附录原文核对未被改动。
+- **`P-06 v2.2`** → [附录 F](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-fv22-二轮定点复核claude-acceptance2026-12-11)：**可交用户拍板 `P06-Q1`～`Q11`**。
+  - 遗留 Major R-1 已闭环：两条路径统一为先全求值再写出；槽按只读借用或 `Temp_stmt` 绑定；槽与 `out` 相交时统一报 `E0106`。
+  - R-2、R-3 闭环，无新增问题。
+- **`P-23b v1.2`** → [附录 E](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-ev12-二轮定点复核claude-acceptance2026-12-11)：**可交用户拍板 `P23b-Q1`～`Q8`**。
+  - 4 个 Minor 与 3 项另记均闭环。
+  - 2 处文法措辞留待实施第 0 步校正：`ImplTraitMethod` 非现行产生式；`@spin iter fn` 现行已报 `E0105`。
+- **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_rereview_probes/`](../tests/2026-12-11_p06_p23b_rereview_probes/run_probes.sh) 9/9；`docs_audit.ts` 结果见日志 §6。
+- **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料。
