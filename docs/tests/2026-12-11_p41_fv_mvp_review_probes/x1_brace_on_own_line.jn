@@ -1,0 +1,9 @@
+pub fn main() {
+    var i: isize = 0
+    val n: isize = 3
+    while i < n
+    {
+        i = i + 1
+    }
+    print(i)
+}

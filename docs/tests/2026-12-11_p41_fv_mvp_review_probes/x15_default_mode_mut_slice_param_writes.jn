@@ -1,0 +1,17 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// 默认（只读绑定）模式的 s: mut []T 形参仍可写元素：纯函数化必须把“类型含 mut []T 的形参”一并视为入出状态，
+// 不能只处理 ParamMode = mut 的形参（MVP §3.3 第 1 条只写了 mut 形参）
+fn zero_first(s: mut []i64) {
+    s[0] = 0
+}
+
+fn p_callee_writes_through_default_mode() -> i64 {
+    var arr: [2]i64 = [7, 7]
+    zero_first(arr.as_mut_slice())
+    return chk(arr[0], 0)
+}

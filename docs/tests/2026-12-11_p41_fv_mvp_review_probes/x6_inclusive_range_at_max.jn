@@ -1,0 +1,14 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// 期望 pass（迭代 3 次后正常退出）：闭区间上界取 i64.MAX 时循环变量不得因 i + 1 溢出而故障或死循环
+fn p_incl_range_at_max() -> i64 {
+    var n: i64 = 0
+    for i in (i64.MAX - 2)..=i64.MAX {
+        n = n + 1
+    }
+    return chk(n, 3)
+}

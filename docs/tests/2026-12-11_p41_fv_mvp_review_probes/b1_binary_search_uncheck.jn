@@ -1,0 +1,19 @@
+pub fn bsearch(haystack: []i64, target: i64) -> isize? {
+    var lo: isize = 0
+    var hi: isize = haystack.len()
+    while lo < hi {
+        val mid: isize = lo + (hi - lo) / 2
+        var v: i64 = 0
+        uncheck(haystack) {
+            v = haystack[mid]
+        }
+        if v == target {
+            return mid
+        } else if v < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return null
+}

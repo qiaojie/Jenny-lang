@@ -1,0 +1,19 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// 现行文法支持带标签 break/continue（R14 附录 A Label）；MVP §4.1 未建模
+fn p_labeled_continue() -> i64 {
+    var total: i64 = 0
+    :outer for i in 0..3 {
+        for j in 0..3 {
+            if j == 1 {
+                continue :outer
+            }
+            total = total + 1
+        }
+    }
+    return chk(total, 3)
+}

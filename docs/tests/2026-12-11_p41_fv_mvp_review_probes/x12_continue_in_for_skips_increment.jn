@@ -1,0 +1,19 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// for 去糖为 while 时 continue 必须先执行步进再回到循环头；i == 5 这一轮真实发生
+fn p_continue_then_five() -> i64 {
+    var hits: i64 = 0
+    for i in 0..10 {
+        if i == 4 {
+            continue
+        }
+        if i == 5 {
+            hits = hits + 1
+        }
+    }
+    return chk(hits, 1)
+}

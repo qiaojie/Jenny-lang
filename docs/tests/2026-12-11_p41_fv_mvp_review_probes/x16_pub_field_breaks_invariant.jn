@@ -1,0 +1,29 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// pub 字段可被外部直接写坏 invariant，不经过任何 pub fn。
+// 若验证器在 pub fn 入口 assume(S.invariant)，其结论只有在入口断言始终执行（或全部字段写点都已验证）时才成立；
+// Release 可关闭用户断言（R05 §2.2），此时入口假设无运行期兜底。
+struct Span2 {
+    pub lo: i64
+    pub hi: i64
+    invariant self.lo <= self.hi
+}
+
+impl Span2 {
+    pub fn width(self) -> i64
+        ensures result >= 0
+    {
+        return self.hi - self.lo
+    }
+}
+
+// 观察：Debug 下入口处是否报 CONTRACT_VIOLATION
+fn n_external_write_then_pub_call() -> i64 {
+    var r: Span2 = Span2 { lo: 0, hi: 1 }
+    r.lo = 5
+    return r.width()
+}

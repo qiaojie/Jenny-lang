@@ -1,0 +1,24 @@
+fn chk(a: i64, b: i64) -> i64
+    requires a == b
+{
+    return a
+}
+
+// 经 slice_mut 子视图写入必须回写到父切片：若 VIR 把子视图建成父切片的一份值拷贝
+// （MVP §3.3 只给出 split_at_mut 的保长度 havoc，未给 slice_mut / 视图重绑的回写规则），
+// 验证器会认为 s[1] 仍为 1，从而把下面 10 / s[1] 的除零证成不可达——不健全
+fn poke(mut s: mut []i64) -> i64 {
+    s[1] = 1
+    if true {
+        var r: mut []i64 = s.slice_mut(1, 1)
+        r[0] = 0
+    }
+    return 10 / s[1]
+}
+
+// 期望 DIVIDE_BY_ZERO
+fn n_write_through_div_zero() -> i64 {
+    var a: [3]i64 = [5, 5, 5]
+    var s: mut []i64 = a.as_mut_slice()
+    return poke(mut s)
+}
