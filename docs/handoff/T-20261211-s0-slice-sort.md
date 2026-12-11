@@ -46,3 +46,12 @@
 ## 不做什么
 
 - **严禁修改** `library/std/slice/sort.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/sort`（`library/std/slice/sort.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
