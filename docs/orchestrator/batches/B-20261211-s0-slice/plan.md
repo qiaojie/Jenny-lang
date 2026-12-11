@@ -11,9 +11,9 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
-| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
-| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
+| T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
+| T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
+| T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
 | T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
@@ -33,6 +33,10 @@
 | P07 | T-20261211-s0-slice-ops | 编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-rework1）诚实中 | 低 | 已处理 | [issues/T-20261211-s0-slice-ops.md](issues/T-20261211-s0-slice-ops.md) | — |
 | P08 | T-20261211-s0-slice-sort | claude 撞上额度上限（You've hit your 5-hour limit · resets 6pm (Asia/Tokyo)），自动等待至 2026 | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 | P09 | T-20261211-s0-slice-sort | claude 调用超时（3600 秒（含宽限 30m 无操作））：阶段 ACCEPTING 里 claude 超过 3600 秒（含宽限 30m 无操作）仍未返 | 中 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P10 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 一次运行里所有 --holdout 用例共用一份 100 万步的 jrt  | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P11 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 规模探针的默认单点预算（2000 万步）在规模点之间同样累计，稳定组 N= | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P12 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 --max-allocs 0 单独验证 is_sorted* / sort_u | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
+| P13 | T-20261211-s0-slice-sort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】首轮变异运行中，用户授权的交互会话 claude-code 直接修改了本验收工作树里的 ru | 低 | 已处理 | [issues/T-20261211-s0-slice-sort.md](issues/T-20261211-s0-slice-sort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -201,6 +205,30 @@
 - **做了什么**：用户拍板选择 A（resume）：上轮超时是变异 M3 死循环在 2 亿步规模预算下空转约 50 分钟（见 D459），不是验收体量问题。run_mutations.py 已改为 300s 超时记 timeout；M1–M11 结果已在 /tmp/acc_sort_gen/mut.log 和本会话上下文里（M3 超时即判被杀），不要重跑变异和 2 亿步规模探针，直接收尾：写验收报告、提交、出回执。。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-sort_Q1.md](decisions/T-20261211-s0-slice-sort_Q1.md)
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-11 19:51:20 +09:00）
+
+- **做了什么**：排序模块的实现是对的。快速排序有 Heapsort 兜底，最坏也不会退化成平方阶；稳定排序只排下标再原地交换，带 heap 负载的元素和字符串视图都不泄漏、相等元素的先后顺序不变。我专门复刻了这份实现的比较顺序，造出能把普通快排拖成平方阶的输入，实测它仍是 N log N；故意弄坏的 11 个版本全部被测出来。编码器首轮那个 E0203 报错其实是编译器误报：函数定义在调用者后面就会被误判，已登记 D460。另外，“O(N log N)”目前没有自动门禁，撤掉兜底时测试照样全绿，只能靠验收看规模曲线。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m23s · 测试耗时 0s · Token 1.50M（in 12 / out 16.6k / think 2.1k / cache 1.46M） · $4.65 · 7 轮
+- **相关产出**：提交 `0ba2ab14` · [docs/tests/2026-12-11_s0_slice_sort_acceptance.md](../../../tests/2026-12-11_s0_slice_sort_acceptance.md) · [docs/tests/2026-12-11_s0_slice_sort_acceptance_probes/gen_probes.py](../../../tests/2026-12-11_s0_slice_sort_acceptance_probes/gen_probes.py)（共 14 个探针文件） · [docs/handoff/T-20261211-s0-slice-sort.md](../../../handoff/T-20261211-s0-slice-sort.md)
+
+#### 步骤 7：验收前合并基准并解冲突（1 个文件）（2026-12-11 19:52:02 +09:00）
+
+- **做了什么**：这一步只做了合并，没有动代码。唯一冲突在编译器问题台账：基准那边新加了 D459（测试工具遇到死循环会一直空转），我这边新加了 D460（编译器把“定义在后面的函数”误判成违规）。两条编号不同，冲突只是因为都插在同一行后面，所以两条都保留，按编号排好，内容没改。合并后语法、诊断码、属性、内建四项一致性检查全部通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 36s · 测试耗时 0s · Token 1.90M（in 14 / out 3.0k / think 291 / cache 1.88M） · $0.59 · 8 轮
+- **相关产出**：提交 `839554c6`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-11 19:54:16 +09:00）
+
+- **做了什么**：这一轮只是把最新的 develop 合进来之后再确认一遍。合并只动了问题台账：基准新加的 D459 和本单的 D460 并排放好，排序代码和编译器一行没变。我在合并后的版本上把 28 个留出测试重跑了一遍，全部通过，C99 的 64/32 位也没有内存泄漏。按你的拍板，耗时的变异测试和大规模测试沿用上一轮结果，没有重跑，所以照常放行；上一轮提到的附注仍然有效。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m56s · 测试耗时 15s · Token 1.74M（in 12 / out 7.6k / think 656 / cache 1.71M） · $0.63 · 7 轮
+- **相关产出**：提交 `13c95155` · [docs/tests/2026-12-11_s0_slice_sort_acceptance_rework.md](../../../tests/2026-12-11_s0_slice_sort_acceptance_rework.md) · [docs/handoff/T-20261211-s0-slice-sort.md](../../../handoff/T-20261211-s0-slice-sort.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-11 19:54:18 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a8989815，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a8989815`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -236,12 +264,29 @@
 
 #### T-20261211-s0-slice-sort · 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h42m（Agent 1h42m + 测试 37s）
-- **累计 Token 与费用**：claude 6.50M ($4.25)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h47m（Agent 1h46m + 测试 52s）
+- **累计 Token 与费用**：claude 11.64M ($10.13)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-sort.md) · [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [详细流水](runs/T-20261211-s0-slice-sort.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 12 项）**：
+  - 新登记 D460（🟡 Minor）：同模块直接调用定义在调用者之后的函数时，检查器回退签名契约并误报 E0203，结果依赖定义顺序，与 R09 §4.1 不符；只误拒、不漏报。
+  - 新登记 AF6（COMPILER_DEFECT / DIAG_RECIPE_WEAK）：编码器因 D460 多 1 轮编译自愈，诊断给的修法不对路，编码器只能内联绕开，还学到一条错误经验。
+  - develop 上 ec695389 已在 compiler.md 的 D458 之后插入 D459，本分支在同一位置插入 D460，合入时总览表和详情卡片两处大概率要手工按编号顺序合并。
+  - O(N log N) 与零分配契约没有硬门禁（蓝图头没有 max_scale_alpha / max_allocs）：撤掉 Heapsort 兜底的变异 M2 在门禁下仍 PASS，只能靠规模探针 α（1.23 → 1.92）识别。
+  - 蓝图测试覆盖面不足：M2、M7、M8、M10、M11 都能通过蓝图测试；蓝图的对抗输入（全等、逆序、风琴管，N=128）根本走不到 Heapsort 兜底。
+  - std_test 的 --holdout 探针不经 jenny check 直接进 jrt，静态应报 E0106 的写法会变成运行期 EXCLUSIVE_VIOLATION；本单探针已逐个单独过 check（零诊断），后续验收线写留出探针要自己补这一步。
+  - 实际编码器是 primary-claude-sonnet-high（Claude 系），与验收线同一模型家族，异构双审只做到同家族不同模型。
+  - 留出与规模探针直接导入 pkg 子模块 std.slice.sort，依赖既有缺口 D458；D458 修好后要改经门面 std.slice 导入。
+  - 合并解冲突清单：docs/ledger/compiler.md 一处总览行冲突、一处详情卡片冲突，均为基准的 D459 与本单的 D460 插在同一位置；按编号顺序两条都保留，没有撞号，也没有重新领号。
+  - 合并解冲突仅涉及 docs/ledger/compiler.md：基准的 D459 与本单的 D460 按编号顺序并存，内容未改。
+  - 按用户裁定 Q1，本轮未重跑撤回变异与 2 亿步规模探针，沿用上一轮实测（两个基准之间编译器、工具、库都没有改动）。
+  - 上一轮附注仍然有效：O(N log N) 与零分配没有硬门禁；蓝图测试走不到 Heapsort 兜底；留出探针不经静态检查；D460 / AF6 待排期。
+- **流程摩擦（供后续优化流程，共 4 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 一次运行里所有 --holdout 用例共用一份 100 万步的 jrt 预算（只在超时后重新装载），一个完整的留出文件会出现与用例位置相关、不稳定的超时；只能把留出探针拆成 8 个文件、分 8 次运行。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】std_test 规模探针的默认单点预算（2000 万步）在规模点之间同样累计，稳定组 N=4096 会超时，只能改用 --scale-budget 2 亿；这个预算遇上 M3 死循环变异时空转约 50 分钟（D459），验收会话 3600 秒超时熔断，按用户裁定 Q1-A 续跑，且不再重跑变异与规模探针。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求用 --max-allocs 0 单独验证 is_sorted* / sort_unstable*，但 CLI 预算对整个文件生效，蓝图自带的稳定排序用例必然超标；只能另做一个零分配规模文件，并把这个 FAIL 记为预期。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】首轮变异运行中，用户授权的交互会话 claude-code 直接修改了本验收工作树里的 run_mutations.py（加 300 秒超时保护）。改动已采纳，但同一工作树出现了两个会话并发写。
 
 #### T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
 
