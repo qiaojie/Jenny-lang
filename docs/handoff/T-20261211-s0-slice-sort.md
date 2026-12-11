@@ -55,3 +55,11 @@
 - **Agent 和时间：** claude-code，2026-12-11
 - **目标模块：** `library/std/slice/sort`（`library/std/slice/sort.jn`）
 - **实测指标：** primary-claude-sonnet-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-12-11（首轮会话超时熔断，按用户裁定 Q1 选 A 续跑收尾）
+- **报告：** [`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)（`PASS_WITH_NOTES`）
+- **要点：** 冻结蓝图（`.jni`、`Tapestry.toml`、`CHECKLIST.md`）0 字节改动；`sort.jn` 9 个函数审查正确。留出 28/28 在 `jrt` 与 C99 64/32 位（ASan+UBSan）通过，`live=0`。规模探针（含针对本实现生成的三数取中杀手序列）α 为 1.12～1.31，平方对照组 1.99；`is_sorted*` / `sort_unstable*` 全部规模点零分配。11 刀撤回变异全部击杀。
+- **附注：** 新登记 `D460`（前向直接调用回退签名契约，误报 `E0203`）与 `AF6`（编码器因此多 1 轮自愈）；`O(N log N)` 没有硬门禁（撤掉 Heapsort 兜底只有规模 α 能识别）；蓝图测试走不到 Heapsort 兜底；`compiler.md` 与 `develop` 上的 `D459` 合并时需手工排序。
