@@ -17,3 +17,13 @@
 - 发现于：IMPLEMENTING，2026-12-11 14:02:23 +09:00
 - 现象：编码器上报 CONTEXT_GAP，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-pfretry1）诚实中止并上报上下文/契约问题：[CONTEXT_GAP] C4 反向依赖失败指向 `library/std/slice/mod
 
+## P4：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-11 16:06:09 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §2 第 2 条要求实测“--unchecked 下非法输入必触发故障”，但 jenny run/test --unchecked 只跳过检查器、不擦除 requires，工具链也没有其他擦除模式；改为在 /tmp 副本删掉 ops.jni 的 requires 行来模拟擦除（run_faults.sh erase）。
+
+## P5：验收返工
+
+- 发现于：ACCEPTING，2026-12-11 16:06:10 +09:00
+- 现象：验收线退回：chunks_mut：删除 assert(chunk_size > 0)，改用内建、不可擦除的切片操作在 chunk_size <= 0 时无条件故障（例如 if chunk_size <= 0 { val _: mut []T = s.slice_mut(0, -1) }，触发 BAD_LENGTH）；.jn 任何位置都不得使用 assert（R05 §2.1：assert 仅测试区可用）。；其余 17 个函数保持不变；复验判据：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针仍全绿。
+

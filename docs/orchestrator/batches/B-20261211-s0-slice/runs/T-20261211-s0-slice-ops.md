@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：bd39d108
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 3m3s（Agent 2m10s + 测试 53s）；消耗：claude 149.5k ($0.68)
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：8a81bf70
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 27m32s（Agent 26m26s + 测试 1m7s）；消耗：claude 7.83M ($4.59)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-11 15:40:06 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；已修复 revdeps.ts C4 跳过未实现冻结蓝图下游运行，请重新盲写 ops.jn |
 | 2026-12-11 15:41:06 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high-pfretry1），进入 std_factory 轻量预检 |
 | 2026-12-11 15:41:33 +09:00 | PREFLIGHT | ACCEPTING | std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s) |
+| 2026-12-11 16:06:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -27,3 +28,10 @@
 - blueprint_commit：bb28d74a2923a2f9d5fc393341dbbb95c6fe444f
 - std_preflight：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)
 - 预检分步耗时：std preflight 9s · std jenny check 2s · std jenny run 3s · std_test_cmd(preflight) 6s；合计 19s
+- 验收事实分步耗时：std accept check 2s · std accept run 3s · std_test_cmd(accepting) 7s；合计 11s
+- std_accept_check：通过（error=0, warning=0）
+- std_accept_run：黑盒验收测试全部通过（4/4）。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §2 第 2 条要求实测“--unchecked 下非法输入必触发故障”，但 jenny run/test --unchecked 只跳过检查器、不擦除 requires，工具链也没有其他擦除模式；改为在 /tmp 副本删掉 ops.jni 的 requires 行来模拟擦除（run_faults.sh erase）。
