@@ -119,7 +119,26 @@
 
 ## 完成情况汇总
 
-*（待实施方与独立验收方按流程填写。）*
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-11）
+- **核心提交**：
+  - `0c733c44`：第 0 步触点扫描、设计卡与 `impact-predict`（`47e1fe7f` 核对 `PASS_WITH_NOTES`）
+  - `f957055c`：5 项根本修复（`D458`、`D460`/`AF6`、`D453`、`D463`、`D464`）+ `decl_rules.ts` `E0507`/`E0508` 形参改名连带小修 + `h05_inv_pub` 回归锁与全部新增语料/单测
+  - `8ba890e6`：补齐无 `declKey` 内存单检 `std.mem.*` 路径并将 `E0504-P4/P5` 改为零参可执行正例
+- **完成项（全部为根本解决，零临时补丁，且全部落实 12 条第 0 步核对补充）**：
+  1. **`D458`**：`compiler/src/module/package.ts` 补齐 `visMap` 短键匹配（`relDirDotted` 仅限 `mod`/`pkg` 门面）、`effectiveMemberVis` 整模块 `pub import` 子模块名登记，并统一 `checkImportEdgeVisibility` 覆盖无清单 `std` 边与有清单全量边；新增 `E0504-N4..N10`/`P4..P6` 与 `flow_summary_tests.ts` `T64`。
+  2. **`D460` / `AF6`**：`compiler/src/verify/ownership/flow.ts` 实现模块内调用图 Tarjan SCC 逆拓扑序 + 四字段单调最小不动点 + 完整干跑回滚 + 上限回退 `FlowContract`，并细化 `E0203` 签名契约回退 `fixRecipe`；新增 `E0203-P18`/`N86`/`N87` 与 `flow_summary_tests.ts` `T65`/`T66`（含 D236 覆盖转移与 `maxSccIters: 0` 回退测试）。
+  3. **`D453`**：`compiler/src/verify/borrow_cfg/{ir,build,types}.ts` 与 `verify/ownership/{call,origin}.ts` 统一按 `declKey` 与 `STD_MEM_{SWAP,REPLACE,TAKE}_KEY` 解析自由函数签名并删除四处裸名/末段回退；新增 `E0106-P31`/`P32` 与 `flow_summary_tests.ts` `T67`。
+  4. **`D463`**：`compiler/src/backend/js/gen.ts` 将 `gpPlain` `IdentExpr` 函数值与 `this.contracts` 查表统一切换至 `declKey` / `FnInfo.key`，删除 `declKey` 非空时裸名回退；新增 `std_bugfix_2_tests.ts` 用例 1–2（双后端覆盖 `std.slice` 私有助手、`.jni` 测试助手与用户包跨模块/泛型函数值）。
+  5. **`D464` + 连带小修**：中立层 `compiler/src/sema/type_subst.ts` 统一 `resolveEffectiveFnContracts` / `rebindTraitContractExpr` / `mergeTraitDeclContracts`（含抽象 `Self` 过期 `ext: "package"` 剥离），接入 `backend/js/gen.ts`（`emitMethodAndOp` 直传 `traitDecl`/`traitMember`）、`backend/lower/mono.ts`（含 `crossModCalledFnKeys` 跨 TU 私有助手链接）、`backend/c99/{context,emit_stmt}.ts`（`fnState.contracts` 保障 `old(...)` 身份一致）与 `decl_rules.ts` `E0507`/`E0508` 改名比较；新增 `std_bugfix_2_tests.ts` 用例 3–8 与 `E0507-P8`/`N2`、`E0508-N2`，并实跑 `library/std/slice/mod.jni` 双后端 `jenny_test` 全绿（`rotate_left` 违例移至 `slice/mod.jni`）。
+  6. **`h05_inv_pub` 回归锁**：新增 `std_bugfix_2_tests.ts` 用例 9（接入 `E49` T18），并勾选 `docs/plan/todo.md` 对应项。
+  7. **台账闭环**：更新 `docs/ledger/compiler.md`（`D453`/`D458`/`D460`/`D463`/`D464` → 已修待验收关闭；按第 0 步核对补充 #1 领号新登记 `D465` 空块盖章契约待裁定 + C99 虚表空块 `impl` 缺口）与 `docs/ledger/ai_friction.md`（`AF6` → 已修待验收关闭）。
+- **提交态实测门禁（`8ba890e6`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（`regress` **50 / 50**，`--catalog` 一致，`impact_scan` 0 预测外变化，`patch_census` `S=100(+2) F=42(+1) T=5 R=214 W=163(+2) K=32 G=13`，耗时 920.4s，已由主控入账）
+  - 批次新种子 Fuzz（`seed=998320000`，登记于 `docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json`）：`--n 3000`，变异体 2072，接受 288，**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0**
+  - 隔离导出副本撤回变异：**7 / 7 全部击杀**（`M1` D458、`M2` D460、`M3a`/`M3b` D453、`M4` D463、`M5` D464、`M6` `h05_inv_pub`）
+  - `library/std/slice/mod.jni` 双后端蓝图测试：`jrt` 1/1 通过，C99 全通过且 `auditLiveAllocs = 0`
+  - 详细 FC-1～FC-16 行号表与核对说明见 [`docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md`](../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) §8。
 
 ## 第 0 步核对补充（claude-acceptance，2026-12-11）
 

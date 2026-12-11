@@ -6,7 +6,7 @@
 - **基准 `HEAD`**：`cf99c7a7b`（对照基准 `develop`）
 - **交接单**：[`docs/handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md`](../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
 - **处理台账**：`D458`、`D460`（连带 `AF6`）、`D453`、`D463`、`D464`；顺手补 `h05_inv_pub` 回归锁并勾选 `docs/plan/todo.md`
-- **当前阶段**：第 0 步（触点扫描与结构设计卡，未写实现代码）
+- **当前阶段**：实施自检通过，待独立验收（第 0 步已于 `47e1fe7f` 通过；实施提交 `f957055c` / `8ba890e6`）
 
 ---
 
@@ -91,7 +91,7 @@
 - ❌ 不改 `D269`（生产 `.jn` 裸 `assert` 收紧）；
 - ❌ 不改全局 `docs/tests/fuzz_seeds.json`（编排模式 fuzz 种子仅追加本批次 `docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json` 号段 `[998320000, 998321000)`，首号 `998320000`）；
 - ❌ 不修改 `docs/tests/2026-12-11_s0_slice_*_acceptance_probes/` 下已归档的历史验收探针文件（其 `D458` 预期变化全部精确登记在 `impact-predict`）；
-- ❌ 不在 `D464` 中扩单改造 C99 `buildVTable` 对空块盖章 `impl Trait for Type {}` 查找固有方法的既有缺失（当前 `mono.ts:1326` 未将空块 `impl` 映射到 `inherentMethods`，属独立既有能力缺口；本单严格交付 `impl Trait for Type { fn ... }` 与默认方法体的双后端契约织入）。
+- ❌ 不在 `D464` 中扩单改造空块盖章 `impl Trait for Type {}` 的 Trait 契约织入及 C99 `buildVTable` 对空块 `impl` 查找固有方法的既有缺失（当前 `mono.ts:1326` 未将空块 `impl` 映射到 `inherentMethods`，且空块盖章直接调用固有方法是否触发 Trait 契约待规范裁定；已按第 0 步核对补充 #1 领号登记新台账 [`D465`](../../ledger/compiler.md#d465)，本单严格交付 `impl Trait for Type { fn ... }` 与默认方法体的双后端契约织入）。
 
 ---
 
@@ -382,6 +382,82 @@
 - **`D458` 对历史 `std.slice` 验收探针的预期影响**：`docs/tests/2026-12-11_s0_slice_{ops,search,sort}_acceptance_probes/` 中 23 个在 `std.slice` 门面落地前编写的历史留出/故障/规模探针直接 `import std.slice.{ops,search,sort}`，连同 7 个专测 `D458` 的反例探针，共 30 个文件将在 `impact_scan` 中表现为 `expected_new_reject`（已全部精确列于 `impact-predict`）；`compiler/tests/`、`library/std/`、`benchmarks/seed_10/` 与 `docs/design/specs/` 零受影响。
 - **`D464` 连带小修 `decl_rules.ts:368–402`**：复用同一中立层 `rebindTraitContractExpr` 解决形参改名触发 `E0507` 假报错，满足 SOP §4.3 四项门槛。
 - **`D464` 顺带开启 `library/std/slice/mod.jni` 扩展 Trait 契约运行期检查**：修复后 `std.slice` 的 `SliceExt`/`MutSliceExt` 等扩展 Trait `requires`/`ensures`（含 `split_at` 的 `result.p0.len()`、`rotate_left` 的 `0 <= mid && mid <= self.len()` 等）将首次在 `jrt` 与 `C99` 运行期真实执行，违例将在 `mod.jni` 处触发 `CONTRACT_VIOLATION` 而非延后至内部子模块。
+- **新登记台账 [`D465`](../../ledger/compiler.md#d465)**：按第 0 步核对补充 #1 经 `node tools/ledger_seq.ts alloc D 1` 原子领号并登记进 `docs/ledger/compiler.md`——空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时记录 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未查固有方法的既有缺口；本单不处理空块盖章。
+- **`D464` 实施中两项同源 C99 根治**：① `library/std/slice/mod.jni` 扩展 Trait 契约中 `self.len()` 在抽象 `TraitDecl` 阶段被 `decl_check` 记为 `ext: "package"`，在 `sema/type_subst.ts:rebindTraitContractExpr` 中对经 `Self`/类型形参代换后的抽象接收者精准剥离过期 `ext: "package"` 与 `<ext_opaque>`，保留真实 `import_c`/外部包节点的 FC-5 守卫；② 跨模块 Trait 契约调用 Trait 定义模块私有助手函数（如 `xm.iface` 私有 `is_valid_input` 织入 `xm` 的 `impl`）时，在 `backend/lower/mono.ts` 记录 `crossModCalledFnKeys` 并于 `backend/c99/context.ts:isExternalFn` 放行跨 TU 外部链接，模块内纯私有助手仍保持 `static` 防火墙隔离。
+- **`delegate` 合成方法契约口径保持现状**：按第 0 步核对补充，本单不对 `delegate` 合成的 `impl` 方法新增或改写契约织入口径（C99 侧 `delegate` 仍按 `v0.3` 门禁 `C99_UNSUPPORTED_DECL` 拦截，见 `backend/c99/context.ts:764`）。
+- **`run.ts` 切片驱动观察项（非本单范围）**：`E23` 实测暴露 `compiler/src/backend/js/run.ts:983` `sampleValue` 为 `TypeSlice` 构造合成 `rt.vec("?", DS)` 时未附带元素 `dicts`，导致 `ref_exec` 驱动带 `[]i64` 形参且调用扩展 Trait 方法（如 `s.contains(1)`）的函数时报伪 `illtyped`；本单已将新增 `E0504-P4`/`P5` 改为零参自建 `Vec<i64>.as_slice().contains(1)`，不越界改动 `run.ts`。
+
+---
+
+## 8. 实施记录（IMPLEMENTING，提交态实测）
+
+### 8.1 改动摘要与根本解法认定（零临时补丁）
+
+全部 5 项任务、1 项连带小修与 1 项回归锁均为**根本解决**，零 `// TEMP(...)` 临时补丁、零新增模块级可变状态（`E37` 洁净）：
+
+| 编号 / 项 | 性质 | 触及代码文件 | 根治说明 |
+| :--- | :---: | :--- | :--- |
+| **`D458`** | **根本解决** | `compiler/src/module/package.ts` | `parsePairedModule` 补齐 `strippedModDecl` 与仅限 `mod`/`pkg` 门面的 `relDirDotted` 短键查找；`effectiveMemberVis` 为整模块 `pub import` 登记子模块末段为 `"pub"`；提炼 `checkImportEdgeVisibility` 统一驱动无清单 `std` 边与有清单全量边（删除 `e.stdTag !== null` 跳过），成员判定收窄为 `v !== undefined && v !== "pub"` |
+| **`D460` / `AF6`** | **根本解决** | `compiler/src/verify/ownership/flow.ts`、`origin.ts`、`ownership_checker.ts` | 新增 `buildIntraModuleCallGraph` + `tarjanSccs` 逆拓扑序；含环 SCC 从 $\bot$ 按 `ret`/`dests`/`reborrowRet`/`reborrowDests` 四字段做单调最小不动点迭代（支持可注入 `maxSccIters` 上限回退 `FlowContract`）；`dryCheckFnForFlowImpl` 完整回滚副作用；按原始 `model.fns` 序归集最终诊断与 `dropFacts`；细化 `E0203` 签名契约回退 `fixRecipe` |
+| **`D453`** | **根本解决** | `compiler/src/verify/borrow_cfg/{ir,build,types}.ts`、`verify/ownership/{call,origin}.ts` | `BcModule` 新增 `headKey`；`memIntrinsicKind` 对带 `declKey` 节点严格按 `STD_MEM_{SWAP,REPLACE,TAKE}_KEY` 精确匹配（无 `declKey` 内存单检路径保留 `mem.*`/`std.mem.*` 识别）；`resolveIdentSig` 与 `calleeKey` 共享 `declKey` 唯一键（局部绑定不穿透，无 `resolver` 单测仅查本模块 `headKey`）；彻底删除 `call.ts:511`、`types.ts`、`origin.ts` 四处裸名/末段回退 |
+| **`D463`** | **根本解决** | `compiler/src/backend/js/gen.ts` | `FnInfo` 增持 `key`；`gpPlain` `IdentExpr` 按 `e.declKey !== undefined ? unameOfKey(e.declKey) : e.name` 查 `this.fns`（找不到仍抛 `Unsupported`）；三处 `this.contracts.get` 改按 `f.key`；删除 `declKey` 非空时的两处裸名回退 |
+| **`D464`** | **根本解决** | `compiler/src/sema/type_subst.ts`、`backend/js/gen.ts`、`backend/lower/mono.ts`、`backend/c99/{context,emit_stmt}.ts` | 中立层新增 `mergeTraitDeclContracts`、`rebindTraitContractExpr`（穷尽 29 类 `Expr` + 词法遮蔽 + `Self`/泛型代换 + 剥离抽象 `Self` 过期 `ext: "package"`）与 `resolveEffectiveFnContracts`（`requires` 无自有则继承、有自有保留较弱前置；`ensures` 恒合取）；`js/gen.ts` 由 `emitMethodAndOp` 直接透传 `traitDecl`/`traitMember` 至 `emitFn`；`c99/emit_stmt.ts` 入口一次求得 `fnState.contracts` 贯穿 `requires`/`oldSnapshots`/`emitEnsuresChecks`；`mono.ts` 扫描有效契约并追踪 `crossModCalledFnKeys` 保障跨 TU 契约私有助手链接 |
+| **`D464` 连带小修** | **根本解决** | `compiler/src/verify/decl_check/decl_rules.ts` | `checkTraitImpl` 中 `E0507`（`:376`）与 `E0508`（`:401`）双边比较均经 `rebindTraitContractExpr` 按位置重绑定形参名（满足 SOP §4.3 四项门槛） |
+| **`h05_inv_pub` 回归锁** | **回归锁** | `compiler/tests/c99/std_bugfix_2_tests.ts`、`compiler/tests/lower/c99_abi_lower_tests.ts`、`docs/plan/todo.md` | 用例 9 锁定 `.jni` 标 `pub` 无契约 + `.jn` 省略 `pub` 方法在 `jrt` 与 `C99` 均织入 `struct invariant`，撤回 `backend/c99/context.ts:714` `|| m.vis === "pub"` 必红 |
+
+### 8.2 失败关闭防线（FC-1～FC-16）与 `D460` 干跑回滚核对（提交态 `8ba890e6f` 行号）
+
+| 编号 | 落地位置（`文件:行号`） | 核对结论 |
+| :--- | :--- | :--- |
+| **FC-1** | `compiler/src/module/package.ts:834–850` | `strippedModDecl` 仅剥 `${pkgName}.`；`relDirDotted` 严格限 `stem === "mod" \|\| stem === "pkg"`；未配置子模块默认 `"pkg"`（`E0504-N10`/`P6` 锁死） |
+| **FC-2** | `compiler/src/module/package.ts:1770–1788` | 无清单模式 `e.stdTag !== null && e.target !== null` 必进 `checkImportEdgeVisibility`；非 `std` 本地导入继续报 `E0504` |
+| **FC-3** | `compiler/src/module/package.ts:1698–1760, 1884` | 删除 `e.stdTag !== null` 跳过；同包严格要求 `src.pkgId !== "" && target.pkgId === src.pkgId`；跨包成员仅 `v !== undefined && v !== "pub"` 报 `E0504`（`T64` 锁死 `std.slice.{ops,search,sort}` / `std.{io}` / `std.io.{nope}`） |
+| **FC-4** | `compiler/src/module/package.ts:1430–1458` | 整模块 `pub import` 同步登记子模块末段为 `"pub"`，非 `pub` 导入不提升可见性 |
+| **FC-5** | `compiler/src/verify/ownership/flow.ts:127–270` | 覆盖全部 `BcStmt`/`BcExpr`（含 `closure.body`/`branch`/`loop`/`coalesce`/`index` 经 `indexOpCall`）；trait 约束抽象调用经 `calleeKey` 返回 `"Self.m"` 不误连具体 `impl` |
+| **FC-6** | `compiler/src/verify/ownership/flow.ts:273–402, 412–437` | 含环 SCC 从 $\bot$ 对四字段取单调并集；干跑回滚完整覆盖 `diagnostics`/`unknownSites`/`dropFacts`/`gcViewReported`/`skip_audit`（`:316–332`），且 `checkFn` 入口重置 `inDrop`/`selfType`/`flow`/`stmtHookMarks`/`loops`/`armOrg`/`stmtHooks`/`fences`/`closureBoundary`/`callReserve`/`curImpl`/`dropLog`/`tmps`/`seqCounter`/`frameScopeSeqs`（`:412–437`）与 `stack`（`:476`）；触顶清除 `impls` 回退 `FlowContract`（`T66` 用 `maxSccIters: 0` 锁死） |
+| **FC-7** | `compiler/src/verify/ownership/flow.ts:343–353, 405–408` | 按原始 `model.fns` 序归集 `perFnDiags` 与 `perFnDropFacts`；零模块级可变状态（`E37` 9/9 一致） |
+| **FC-8** | `compiler/src/verify/borrow_cfg/types.ts:836–876` | 带 `declKey` 的 `IdentExpr`/`FieldExpr` 仅命中 `STD_MEM_{SWAP,REPLACE,TAKE}_KEY` 判原语；无 `declKey` 内存单检路径保留精确 `mem.*`/`std.mem.*` |
+| **FC-9** | `compiler/src/verify/borrow_cfg/types.ts:879–903`、`ownership/call.ts:510–513` | 有 `declKey` 严格按 `unameOfKey(declKey)`；无 `declKey` 先判 `env.bindingType` 再仅查本模块 `headKey`（无 `headKey` 才退 `model.sigs.get(c.name)`）；`opaque` 路径查不到签名时 `callSig` 返回 `null`，`checkCallModes` 如实记入 `unknownSites` 并跳过模态误猜（维持原失败关闭口径） |
+| **FC-10** | `compiler/src/verify/ownership/origin.ts:1041–1076` | `calleeKey` 与 `resolveIdentSig` 共享 `declKey` 唯一键（`T65` 跨模块 `FlowImpl` 注入与 `T67` 锁死） |
+| **FC-11** | `compiler/src/backend/js/gen.ts:4633–4641, 5580, 6053, 6394, 6608` | `gpPlain` `IdentExpr` 按 `unameOfKey(e.declKey)` 查 `this.fns`（未命中抛 `Unsupported`）；`FnInfo.key` 统一查 `this.contracts`；移除 `declKey` 非空时裸名回退 |
+| **FC-12** | `compiler/src/sema/type_subst.ts:1339–1418, 1444–1827` | `mergeTraitDeclContracts` 保留 `.jni` 契约与默认体；`rebindTraitContractExpr` 穷尽全部 29 类 `Expr`（含 `ty`/`coerce`/`inst` 代换与未知种类抛错） |
+| **FC-13** | `compiler/src/sema/type_subst.ts:1419–1443, 1574–1774` | `subtractRename` 在 `ValStmt`/`VarStmt`/`GuardStmt`/`ForStmt`/`WhileStmt`/`BinaryExpr(&&)`/`CatchExpr`/`IfExpr`/`MatchExpr`/`ClosureExpr` 均剔除遮蔽名；带 `declKey` 的 `IdentExpr` 永不重命名 |
+| **FC-14** | `compiler/src/sema/type_subst.ts:1910–1960` | `impl` 有自有 `requires` 不叠加 Trait `requires`；无自有 `requires` 继承 Trait `requires`（含 `elseExpr`）；`ensures` 恒合取；默认方法体 `traitMember === fnDecl` 不重复织入 |
+| **FC-15** | `compiler/src/backend/c99/emit_stmt.ts:1579–1605, 1630, 1798–1803, 1903–1908`、`context.ts:462` | `fnState.contracts` 函数入口一次求得并贯穿 `requires`、`oldSnapshots` 与 `emitEnsuresChecks` |
+| **FC-16** | `compiler/src/backend/c99/context.ts:706–712, 801–808, 1039–1040, 1181–1182`、`backend/lower/mono.ts:575–612, 2230–2255` | `blueprintFiles` `TraitDecl` 经 `mergeTraitDeclContracts` 预置进 `this.traits` 并传入 `mono.ts`；`expandWorklist` 扫描全部有效契约；`crossModCalledFnKeys` 保障跨 TU 契约私有助手外部链接 |
+
+### 8.3 验证与实测记录
+
+1. **G2 先红后绿**：
+   - 先新增 18 条 `spec_corpus` 正反例、`flow_summary_tests.ts` `T64`–`T67` 与 `std_bugfix_2_tests.ts` 9 条双后端用例，在未改 `compiler/src/` 前实测：新增语料 12/12 预期红、`flow_summary_tests` 4/4 红、`std_bugfix_2_tests` 8/9 红（仅 `h05_inv_pub` 因基线已带 `|| m.vis === "pub"` 为绿）。
+2. **G4 提交态主控自检（`node tools/orchestrator.ts verify`，提交 `8ba890e6f`）**：
+   - **总结果**：`✅ verify 通过（提交 8ba890e6，耗时 920.4s，已由主控入账）`
+   - **回归门禁 `regress`**：**50 / 50 通过**（含 `E16` 3307 条 `run 3285/3285`、`E19` `tsc` 0 错误、`E23` 0 内存 / 0 类型健全性缺陷、`E37` 9/9 一致、`E43` 49 文件 0 违规、`E49` `c99_abi_lower_tests` 18/18 含本单 T18 `std_bugfix_2_tests` 9/9、`E50` clang 76 runtime + 4 compile_only + GCC 常驻档全绿）
+   - **`regress --catalog`**：**一致**
+   - **`impact_scan`（第 6 项）**：**PASS**（0 预测外变化，与 `impact-predict` 30 `expected_new_reject` / 3 `expected_new_accept` 100% 吻合；另实测 `E0207-N55`、`E0207-N56`、`E0207-P19` 改走 `FlowImpl` 后预期码不变）
+   - **`patch_census`（第 8 项，当前树 vs 基准树）**：`S=100(+2) F=42(+1) T=5 R=214 W=163(+2) K=32 G=13`（`R`/`T`/`K`/`G` 均净增 0）
+   - **`formal/`（第 9 项）**：SKIP（未触及 `formal/`）
+3. **专项实测（`library/std/slice/mod.jni` 双后端 `jenny_test`）**：
+   - `jrt`：`node compiler/src/jenny.ts test library/std/slice/mod.jni` → `run：1 项，通过 1，未通过 0`
+   - `C99`：`std_bugfix_2_tests.ts` 用例 8（`runC99BlueprintTests(..., { auditAlloc: true })`）→ 全通过、`auditLiveAllocs = 0`，且 `bad_rotate`（`m.rotate_left(6)`）双后端均在 `slice/mod.jni` 报 `CONTRACT_VIOLATION`
+4. **本批次新种子 Fuzz（`docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json` 登记首号 `998320000`，`phase: "IMPLEMENTING"`）**：
+   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 998320000 --show 0`：变异体 2072（跳过 928）、参考执行 339080 步、不可达语句变多 0、接受 288（干净 198 / 未验证 90）、**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0**。
+5. **隔离导出副本 7 刀撤回变异（`git archive HEAD` → `mktemp -d`，未污染工作区）**：
+   - `M1_D458_std_vis_skip`（恢复 `e.stdTag !== null` 跳过）→ **KILLED**（`spec_corpus --only E0504`：`run 10/16`，`E0504-N4..N9` 失败）
+   - `M2_D460_decl_order`（撤回 Tarjan SCC 逆拓扑序）→ **KILLED**（`spec_corpus --only E0203`：`run 93/94`，`E0203-P18` 失败）
+   - `M3a_D453_mem_intrinsic_bare`（恢复 `memIntrinsicKind` 裸名劫持）→ **KILLED**（`spec_corpus --only E0106`：`run 135/137`，`E0106-P31`/`P32` 失败）
+   - `M3b_D453_ident_sig_no_declKey`（撤回 `resolveIdentSig` `declKey` 查询）→ **KILLED**（`flow_summary_tests.ts`：`T67` 失败）
+   - `M4_D463_jrt_fn_value_bare`（撤回 `gen.ts:4633` `e.declKey`）→ **KILLED**（`std_bugfix_2_tests.ts`：`7/9`，两条 D463 失败）
+   - `M5_D464_trait_contract_bypass`（撤回 `resolveEffectiveFnContracts` Trait 契约合并）→ **KILLED**（`std_bugfix_2_tests.ts`：`3/9`，六条 D464 失败）
+   - `M6_h05_inv_pub_remove_vis_pub`（撤回 `c99/context.ts:714` `|| m.vis === "pub"`）→ **KILLED**（`std_bugfix_2_tests.ts`：`8/9`，`h05_inv_pub` 失败）
+
+### 8.4 提交与收尾
+
+- `0c733c44`：第 0 步设计卡与 `impact-predict`
+- `f957055c`：5 项根本修复 + `decl_rules.ts` 连带小修 + `h05_inv_pub` 回归锁与全部新增语料/测试
+- `8ba890e6`：补齐无 `declKey` 内存单检 `std.mem.*` 路径（过 E9）并将 `E0504-P4/P5` 改为零参可执行正例（过 E23）
+- 文档/台账/批次 fuzz 种子收口提交（纯文档与台账改动，供 `PREFLIGHT` 复用 `8ba890e6` 实测结果）
+- **未做 / 交接**：`D465`（空块盖章 `impl Trait for Type {}` 契约口径与 C99 虚表查固有方法）已登记台账，待用户裁定后单独立项；`regress --full --fast`（含 `E16x`）按 SOP §5 与第 0 步核对补充 #3 留由独立验收线执行。
 
 ---
 

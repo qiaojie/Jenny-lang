@@ -5,5 +5,12 @@
     998320000,
     998321000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 998320000,
+      "task_id": "T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-11T16:37:26Z"
+    }
+  ]
 }
