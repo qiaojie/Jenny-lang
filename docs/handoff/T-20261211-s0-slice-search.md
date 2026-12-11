@@ -49,3 +49,12 @@
 - **Agent 和时间：** claude-code，2026-12-11
 - **目标模块：** `library/std/slice/search`（`library/std/slice/search.jn`）
 - **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 时间：** claude-acceptance，2026-12-11；验收对象 `664b4b76`；报告 [`2026-12-11_s0_slice_search_acceptance.md`](../tests/2026-12-11_s0_slice_search_acceptance.md)（回执 `PASS_WITH_NOTES`）
+- **冻结蓝图：** `.jni` / `Tapestry.toml` / `CHECKLIST.md` / `mod.jni` / `compiler/` / `docs/design/specs/` 相对 merge-base `dbe1ed9a` 均 0 字节改动；蓝图契约与隐藏测试无缺陷。
+- **实测：** `std_test accepting`（C99 64/32 位 + ASan/UBSan + 留出 + 规模探针）PASS：blueprint 3/3、holdout 5/5、allocs=0、leaks=0、R-Std-7 0 命中；二分类 5 组规模探针 α 0.138～0.167（对数阶），线性对照组 α 0.995。
+- **撤回变异：** 11/11 击杀；其中 M5、M7 只有留出探针能杀，M8（二分退化为线性）只有规模探针能识别。
+- **需留意：** `O(log N)` 契约目前没有硬门禁（蓝图未声明 `max_scale_alpha`），详见报告“需留意事项”。

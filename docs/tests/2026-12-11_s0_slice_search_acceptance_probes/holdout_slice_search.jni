@@ -1,0 +1,266 @@
+# `std.slice.search` independent holdout probes (acceptance line, T-20261211-s0-slice-search)
+
+Imports `SearchResult` and all 11 public functions of `std.slice.search` and checks:
+- `H01`: `SearchResult` helpers on index 0 and negative-free edges, `Found(i) != NotFound(i)`, clone of both variants, hash equality;
+- `H02`: linear search edges (single element, all-equal, head/tail hits, predicate never true, `count_eq` equal to `len`);
+- `H03`: `binary_search` / `binary_search_by` / `binary_search_by_key` on every length 0..=9 for every hit and every gap (exact insertion index);
+- `H04`: `lower_bound` / `upper_bound` / `partition_point` against linear counting on duplicate runs for every length 0..=10 and every target;
+- `H05`: `UniqueMove` elements (`heap` payload) through `position_by`, `rposition_by`, `partition_point`, `binary_search_by`, `binary_search_by_key`, `binary_search`, `lower_bound`, `upper_bound` with zero leaks; `String` elements.
+
+```jenny_decl
+import std.slice.search.{SearchResult, position, rposition, position_by, rposition_by, count_eq, binary_search, binary_search_by, binary_search_by_key, partition_point, lower_bound, upper_bound}
+```
+
+```jenny_test
+struct Boxed {
+  pub key: i64,
+  pub tag: i64,
+  pub payload: heap i64,
+}
+
+impl Eq for Boxed {
+  pub fn eq(self, other: Boxed) -> bool {
+    return self.key == other.key
+  }
+}
+
+impl Ord for Boxed {
+  pub fn cmp(self, other: Boxed) -> Ordering {
+    return self.key.cmp(other.key)
+  }
+}
+
+fn boxed_key(b: Boxed) -> i64 {
+  return b.key
+}
+
+fn boxed_tag_is_odd(b: Boxed) -> bool {
+  return (b.tag % 2) == 1
+}
+
+fn none_true(x: i64) -> bool {
+  return false
+}
+
+fn all_true(x: i64) -> bool {
+  return true
+}
+
+fn neg_key(x: i64) -> i64 {
+  return -x
+}
+
+fn double_key(x: i64) -> i64 {
+  return x * 2
+}
+
+fn count_lt(s: []i64, t: i64) -> isize {
+  var c: isize = 0
+  var i: isize = 0
+  while i < s.len() {
+    if s[i] < t {
+      c += 1
+    }
+    i += 1
+  }
+  return c
+}
+
+fn count_le(s: []i64, t: i64) -> isize {
+  var c: isize = 0
+  var i: isize = 0
+  while i < s.len() {
+    if s[i] <= t {
+      c += 1
+    }
+    i += 1
+  }
+  return c
+}
+
+test "H01 SearchResult edges" {
+  val f0: SearchResult = SearchResult.Found(0)
+  val n0: SearchResult = SearchResult.NotFound(0)
+  assert(f0.is_found())
+  assert(f0.index() == 0)
+  assert(!n0.is_found())
+  assert(n0.index() == 0)
+  assert(f0 != n0)
+  assert(f0 != SearchResult.Found(1))
+  assert(n0 != SearchResult.NotFound(7))
+  val n7: SearchResult = SearchResult.NotFound(7)
+  val n7c: SearchResult = n7.clone()
+  assert(n7c == n7)
+  assert(!n7c.is_found() && n7c.index() == 7)
+  assert(n7c.hash() == n7.hash())
+  val f9c: SearchResult = SearchResult.Found(9).clone()
+  assert(f9c == SearchResult.Found(9))
+  assert(f9c.is_found() && f9c.index() == 9)
+}
+
+test "H02 linear search edges" {
+  val one: [1]i64 = [1]i64 { 4 }
+  assert(position(one.as_slice(), 4) == 0)
+  assert(rposition(one.as_slice(), 4) == 0)
+  assert(position(one.as_slice(), 5) == null)
+  assert(rposition(one.as_slice(), 5) == null)
+  assert(position_by(one.as_slice(), all_true) == 0)
+  assert(rposition_by(one.as_slice(), all_true) == 0)
+  assert(position_by(one.as_slice(), none_true) == null)
+  assert(rposition_by(one.as_slice(), none_true) == null)
+  assert(count_eq(one.as_slice(), 4) == 1)
+
+  val same: [5]i64 = [5]i64 { 3, 3, 3, 3, 3 }
+  assert(position(same.as_slice(), 3) == 0)
+  assert(rposition(same.as_slice(), 3) == 4)
+  assert(position_by(same.as_slice(), all_true) == 0)
+  assert(rposition_by(same.as_slice(), all_true) == 4)
+  assert(position_by(same.as_slice(), none_true) == null)
+  assert(rposition_by(same.as_slice(), none_true) == null)
+  assert(count_eq(same.as_slice(), 3) == 5)
+  assert(count_eq(same.as_slice(), 2) == 0)
+
+  val ht: [5]i64 = [5]i64 { 9, 1, 2, 1, 9 }
+  assert(position(ht.as_slice(), 9) == 0)
+  assert(rposition(ht.as_slice(), 9) == 4)
+  assert(position(ht.as_slice(), 2) == 2)
+  assert(rposition(ht.as_slice(), 2) == 2)
+  assert(position(ht.as_slice(), 1) == 1)
+  assert(rposition(ht.as_slice(), 1) == 3)
+  assert(count_eq(ht.as_slice(), 9) == 2)
+
+  val tail: [4]i64 = [4]i64 { 1, 3, 5, 8 }
+  val is_even: fn(i64) -> bool = fn(x: i64) -> bool => (x % 2) == 0
+  assert(position_by(tail.as_slice(), is_even) == 3)
+  assert(rposition_by(tail.as_slice(), is_even) == 3)
+  val head: [4]i64 = [4]i64 { 8, 3, 5, 1 }
+  assert(position_by(head.as_slice(), is_even) == 0)
+  assert(rposition_by(head.as_slice(), is_even) == 0)
+
+  val sub: []i64 = ht.as_slice().slice(1, 3)
+  assert(position(sub, 9) == null)
+  assert(rposition(sub, 1) == 2)
+  assert(count_eq(sub, 1) == 2)
+}
+
+test "H03 binary searches: every hit and every gap" {
+  var n: isize = 0
+  while n <= 9 {
+    var v: Vec<i64> = Vec.new()
+    var i: isize = 0
+    while i < n {
+      v.push((i * 10).as<i64>())
+      i += 1
+    }
+    val s: []i64 = v.as_slice()
+    i = 0
+    while i < n {
+      val hit: i64 = (i * 10).as<i64>()
+      assert(binary_search(s, hit) == SearchResult.Found(i))
+      assert(binary_search_by(s, fn[hit](x: i64) -> Ordering => x.cmp(hit)) == SearchResult.Found(i))
+      assert(binary_search_by_key(s, hit * 2, double_key) == SearchResult.Found(i))
+      i += 1
+    }
+    i = 0
+    while i <= n {
+      val gap: i64 = (i * 10 - 5).as<i64>()
+      assert(binary_search(s, gap) == SearchResult.NotFound(i))
+      assert(binary_search_by(s, fn[gap](x: i64) -> Ordering => x.cmp(gap)) == SearchResult.NotFound(i))
+      assert(binary_search_by_key(s, gap * 2, double_key) == SearchResult.NotFound(i))
+      i += 1
+    }
+    n += 1
+  }
+
+  val desc: [5]i64 = [5]i64 { 50, 40, 30, 20, 10 }
+  var k: isize = 0
+  while k < 5 {
+    assert(binary_search_by_key(desc.as_slice(), -desc[k], neg_key) == SearchResult.Found(k))
+    k += 1
+  }
+  assert(binary_search_by_key(desc.as_slice(), -55, neg_key) == SearchResult.NotFound(0))
+  assert(binary_search_by_key(desc.as_slice(), -35, neg_key) == SearchResult.NotFound(2))
+  assert(binary_search_by_key(desc.as_slice(), -5, neg_key) == SearchResult.NotFound(5))
+
+  val all_eq: [7]i64 = [7]i64 { 4, 4, 4, 4, 4, 4, 4 }
+  val r: SearchResult = binary_search(all_eq.as_slice(), 4)
+  assert(r.is_found() && r.index() >= 0 && r.index() < 7)
+  assert(binary_search(all_eq.as_slice(), 3) == SearchResult.NotFound(0))
+  assert(binary_search(all_eq.as_slice(), 5) == SearchResult.NotFound(7))
+}
+
+test "H04 lower_bound / upper_bound / partition_point vs linear counting" {
+  var n: isize = 0
+  while n <= 10 {
+    var v: Vec<i64> = Vec.new()
+    var i: isize = 0
+    while i < n {
+      v.push((i / 3).as<i64>())
+      i += 1
+    }
+    val s: []i64 = v.as_slice()
+    var t: i64 = -1
+    while t <= 4 {
+      val lb: isize = lower_bound(s, t)
+      val ub: isize = upper_bound(s, t)
+      assert(lb == count_lt(s, t))
+      assert(ub == count_le(s, t))
+      assert(partition_point(s, fn[t](x: i64) -> bool => x < t) == lb)
+      assert(partition_point(s, fn[t](x: i64) -> bool => x <= t) == ub)
+      val bs: SearchResult = binary_search(s, t)
+      if ub > lb {
+        assert(bs.is_found())
+        assert(bs.index() >= lb && bs.index() < ub)
+      } else {
+        assert(bs == SearchResult.NotFound(lb))
+      }
+      t += 1
+    }
+    assert(partition_point(s, all_true) == n)
+    assert(partition_point(s, none_true) == 0)
+    n += 1
+  }
+}
+
+test "H05 UniqueMove and String elements without copies or leaks" {
+  var v: Vec<Boxed> = Vec.new()
+  var i: i64 = 0
+  while i < 9 {
+    v.push(Boxed { key: i / 3, tag: i, payload: new heap i64 { i * 100 } })
+    i += 1
+  }
+  val s: []Boxed = v.as_slice()
+  assert(position_by(s, boxed_tag_is_odd) == 1)
+  assert(rposition_by(s, boxed_tag_is_odd) == 7)
+  assert(partition_point(s, fn(b: Boxed) -> bool => b.key < 1) == 3)
+  assert(partition_point(s, fn(b: Boxed) -> bool => b.key < 3) == 9)
+  assert(binary_search_by_key(s, 3, boxed_key) == SearchResult.NotFound(9))
+  val by1: SearchResult = binary_search_by(s, fn(b: Boxed) -> Ordering => b.key.cmp(1))
+  assert(by1.is_found() && s[by1.index()].key == 1)
+  val probe: Boxed = Boxed { key: 2, tag: -1, payload: new heap i64 { -1 } }
+  assert(lower_bound(s, probe) == 6)
+  assert(upper_bound(s, probe) == 9)
+  val bs: SearchResult = binary_search(s, probe)
+  assert(bs.is_found() && bs.index() >= 6 && bs.index() <= 8)
+  assert(position(s, probe) == 6)
+  assert(rposition(s, probe) == 8)
+  assert(count_eq(s, probe) == 3)
+  var j: isize = 0
+  while j < v.len() {
+    assert(*v[j].payload == v[j].tag * 100)
+    j += 1
+  }
+
+  var names: Vec<String> = Vec.new()
+  names.push(String.from_str("apple"))
+  names.push(String.from_str("banana"))
+  names.push(String.from_str("cherry"))
+  names.push(String.from_str("date"))
+  assert(binary_search(names.as_slice(), String.from_str("cherry")) == SearchResult.Found(2))
+  assert(binary_search(names.as_slice(), String.from_str("blueberry")) == SearchResult.NotFound(2))
+  assert(lower_bound(names.as_slice(), String.from_str("banana")) == 1)
+  assert(upper_bound(names.as_slice(), String.from_str("banana")) == 2)
+  assert(position(names.as_slice(), String.from_str("date")) == 3)
+  assert(count_eq(names.as_slice(), String.from_str("fig")) == 0)
+}
+```
