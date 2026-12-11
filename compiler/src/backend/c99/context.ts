@@ -12,6 +12,7 @@ import {
   type BlueprintTestBlock,
   type ClosureExpr,
   type ConstDecl,
+  type ContractClause,
   type EnumDecl,
   type ErrorDecl,
   type Expr,
@@ -52,6 +53,7 @@ import {
   blueprintContractKey,
   buildAssocTypeIndex,
   makeProjTraitLookup,
+  mergeTraitDeclContracts,
   reduceTypeWithAssoc,
   resolveImplTargetType,
   substSelfType,
@@ -456,6 +458,8 @@ export interface ActiveFnState {
   readonly decl: FnDecl | null;
   readonly implDecl: ImplDecl | null;
   readonly selfType: TypeExpr | null;
+  /** D464（设计卡 FC-15）：函数入口一次性求出的有效契约列表，供 requires / oldSnapshots / ensures 共享同一批 AST 节点引用 */
+  readonly contracts: readonly ContractClause[];
   readonly structInvariant?: ActiveFnStructInvariant | null;
   readonly typeEnv: ReadonlyMap<string, TypeExpr>;
   readonly typeParams?: readonly TypeParam[];
@@ -699,6 +703,12 @@ export class C99CodegenCtx {
             const k = blueprintContractKey({ modKey: bmk, fnName: it.name });
             if (k !== null) this.blueprintContracts.set(k, it);
           }
+        } else if (it.kind === "TraitDecl") {
+          // D464（设计卡 FC-16）：配对 .jni 蓝图的 TraitDecl 须提前入表以保留其 requires/ensures 契约
+          const un = unameOfKey(declKeyOfDecl(bmk, it.name));
+          const merged = mergeTraitDeclContracts(this.traits.get(un), it);
+          this.traits.set(un, merged);
+          if (!this.traits.has(it.name)) this.traits.set(it.name, merged);
         } else if (it.kind === "ImplDecl") {
           for (const m of it.members) {
             if (m.kind === "FnDecl" && (m.contracts.length > 0 || m.vis === "pub")) {
@@ -790,8 +800,11 @@ export class C99CodegenCtx {
           }
           case "TraitDecl": {
             const un = unameOfKey(declKeyOfDecl(mk, it.name));
-            this.traits.set(un, it);
-            if (!this.traits.has(it.name)) this.traits.set(it.name, it);
+            const merged = mergeTraitDeclContracts(this.traits.get(un), it);
+            this.traits.set(un, merged);
+            if (!this.traits.has(it.name) || merged !== it) {
+              this.traits.set(it.name, mergeTraitDeclContracts(this.traits.get(it.name), merged));
+            }
             break;
           }
           case "ConstDecl": {
@@ -1024,6 +1037,7 @@ export class C99CodegenCtx {
       includePubExports: false,
       explicitSeeds,
       blueprintContracts: this.blueprintContracts,
+      traits: this.traits,
     });
 
     // 失败关闭（FC-1）：保留对 v0.4 并发/共享域的拒绝；当 --gc-policy=forbid 但程序使用 gc 时失败关闭
@@ -1165,6 +1179,8 @@ export class C99CodegenCtx {
     if (this.entryMode.kind === "all_fns" && inst.modKey === this.headKey) return true;
     // 蓝图测试模式：入口模块内被 .jni jenny_test 调用的非 pub 函数也需要从 jn_entry.c 可见；依赖模块私有函数永不导出！
     if (this.entryMode.kind === "tests" && inst.modKey === this.headKey) return true;
+    // D464 跨模块 Trait 契约私有助手等跨 TU 被调用的自由函数：须对外暴露原型以通过多 TU 链接（未跨 TU 引用的私有助手仍保持 static）
+    if (this.mono.crossModCalledFnKeys.has(inst.key)) return true;
     return false;
   }
 

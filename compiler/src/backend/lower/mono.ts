@@ -62,6 +62,8 @@ import {
   lookupFnBlueprintDecl,
   matchImplTargetPattern,
   pickMatchingImplDecl,
+  mergeTraitDeclContracts,
+  resolveEffectiveFnContracts,
   resolveImplTargetType,
   resolveStaticTypePathHead,
   substSelfType,
@@ -91,6 +93,8 @@ export interface MonoInput {
   readonly includePubExports?: boolean;
   readonly explicitSeeds?: readonly MonoExplicitSeed[];
   readonly blueprintContracts?: ReadonlyMap<string, FnDecl>;
+  /** D464（设计卡 FC-16）：可选预合并的配对 `.jni` 蓝图 Trait 声明表（保留其 requires/ensures 契约） */
+  readonly traits?: ReadonlyMap<string, TraitDecl>;
   readonly limits?: MonoLimits;
 }
 
@@ -199,6 +203,8 @@ export interface MonoProgram {
   readonly dynTraitKeys: readonly string[];
   readonly errorRegistry: readonly ErrorRegistryEntry[];
   readonly layouts: readonly CLayoutDesc[];
+  /** D464 跨模块 Trait 契约私有助手等跨 TU 被调用的自由函数实例键集合（供 emit_modules / context.ts 精确放行外部链接，不泄露模块内纯私有助手） */
+  readonly crossModCalledFnKeys: ReadonlySet<string>;
   readonly usage: MonoUsageFlags;
 }
 
@@ -511,6 +517,7 @@ interface MonoCtx {
   totalInstCount: number;
   readonly queue: WorkItem[];
   readonly queuedKeys: Set<string>;
+  readonly crossModCalledFnKeys: Set<string>;
 
   readonly usage: MonoUsageState;
 }
@@ -557,6 +564,7 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     totalInstCount: 0,
     queue: [],
     queuedKeys: new Set<string>(),
+    crossModCalledFnKeys: new Set<string>(),
     usage: {
       usesFrameStack: false,
       usesArena: false,
@@ -570,6 +578,12 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
     },
   };
 
+  // D464（设计卡 FC-16）：先从 input.traits 预置配对 .jni 蓝图 Trait（保留契约），再合并 input.files
+  if (input.traits !== undefined) {
+    for (const [k, td] of input.traits) {
+      ctx.traits.set(k, td);
+    }
+  }
   // 第一步：建立模块声明索引并扫描顶层并发/外部线程触发标志
   for (const file of input.files) {
     const mk = modKeyIn(file, headKey);
@@ -593,8 +607,9 @@ function buildMonoDeclIndex(input: MonoInput): MonoCtx {
       }
       if (it.kind === "TraitDecl") {
         const un = unameOfKey(declKeyOfDecl(mk, it.name));
-        ctx.traits.set(un, it);
-        ctx.traits.set(it.name, it);
+        const merged = mergeTraitDeclContracts(ctx.traits.get(un), it);
+        ctx.traits.set(un, merged);
+        ctx.traits.set(it.name, mergeTraitDeclContracts(ctx.traits.get(it.name), merged));
         continue;
       }
       if (it.kind === "ErrorDecl") {
@@ -978,6 +993,7 @@ function enqueueFn(
     readonly selfType?: TypeExpr | null;
     readonly extraEnv?: ReadonlyMap<string, TypeExpr>;
     readonly implDecl?: ImplDecl | null;
+    readonly callerModKey?: string;
   },
 ): string {
   const input = ctx.input;
@@ -996,6 +1012,10 @@ function enqueueFn(
     ? `${fnModKey}#${fn.name}`
     : `${ownerTypeKey}${traitKey !== null ? `:${traitKey}` : ""}#${fn.name}`;
   const instKey = `${declId}[${selfKey}]<${argKeys.join(",")}>`;
+
+  if (ownerTypeKey === null && opts?.callerModKey !== undefined && opts.callerModKey !== fnModKey) {
+    ctx.crossModCalledFnKeys.add(instKey);
+  }
 
   if (ctx.queuedKeys.has(instKey)) return instKey;
   bumpMonoLimit(ctx, declId, depth, chain, fn.span);
@@ -1520,6 +1540,7 @@ function resolveCallAndOp(
   }
 
   // 1. 自由函数调用（优先前端身份键 declKey；无 declKey 的合成单模块 AST 仅限当前模块身份键，绝不跨模块回落裸名）
+  const callerModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : "__entry__";
   if (e.callee.kind === "IdentExpr") {
     const curModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : ctx.headKey;
     const fnKey = e.callee.declKey !== undefined
@@ -1530,7 +1551,7 @@ function resolveCallAndOp(
       const rawArgs = e.inst?.call?.dictArgs ?? [];
       const subArgs = rawArgs.map(subTy);
       if (targetFn.typeParams.length === subArgs.length) {
-        enqueueFn(ctx, targetFn, subArgs, item.depth + 1, item.chain);
+        enqueueFn(ctx, targetFn, subArgs, item.depth + 1, item.chain, { callerModKey });
       } else if (targetFn.typeParams.length > 0 && subArgs.length === 0) {
         throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${targetFn.name}\` 调用缺少单态化类型实参`, e.span);
       }
@@ -1544,7 +1565,7 @@ function resolveCallAndOp(
       if (modFn !== undefined && modFn.body !== null) {
         const subArgs = (e.inst?.call?.dictArgs ?? []).map(subTy);
         if (modFn.typeParams.length === subArgs.length) {
-          enqueueFn(ctx, modFn, subArgs, item.depth + 1, item.chain);
+          enqueueFn(ctx, modFn, subArgs, item.depth + 1, item.chain, { callerModKey });
         } else if (modFn.typeParams.length > 0 && subArgs.length === 0) {
           throw new LowerUnsupportedError("MONO_UNRESOLVED_TYPE_PARAM", `泛型函数 \`${modFn.name}\` 调用缺少单态化类型实参`, e.span);
         }
@@ -1867,7 +1888,8 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
             if (inferred !== null) subArgs = inferred;
           }
           if (valFn.typeParams.length === subArgs.length) {
-            enqueueFn(ctx, valFn, subArgs, item.depth + 1, item.chain);
+            const callerModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : "__entry__";
+            enqueueFn(ctx, valFn, subArgs, item.depth + 1, item.chain, { callerModKey });
           }
         }
       }
@@ -1955,7 +1977,8 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
             if (inferred !== null) subArgs = inferred;
           }
           if (valFn.typeParams.length === subArgs.length) {
-            enqueueFn(ctx, valFn, subArgs, item.depth + 1, item.chain);
+            const callerModKey = item.decl.kind === "FnDecl" ? (ctx.fnModKeys.get(item.decl) ?? ctx.headKey) : "__entry__";
+            enqueueFn(ctx, valFn, subArgs, item.depth + 1, item.chain, { callerModKey });
           }
           return;
         }
@@ -2204,26 +2227,28 @@ function expandWorklist(ctx: MonoCtx): void {
           for (const et of item.decl.ret.error.targets) ctx.reachableErrors.add(nomName(et));
         }
       }
-      for (const c of item.decl.contracts) {
+      // 设计卡 FC-5 / FC-16（D443 + D464）：统一经中立层 lookupFnBlueprintDecl + resolveEffectiveFnContracts 扫描全部有效契约（含继承 Trait 契约）
+      const bpDecl = input.blueprintContracts !== undefined
+        ? lookupFnBlueprintDecl(input.blueprintContracts, {
+            modKey: ctx.fnModKeys.get(item.decl) ?? ctx.headKey,
+            fnName: item.decl.name,
+            implDecl: item.implDecl ?? null,
+            selfType: item.selfType,
+            traitKey: item.traitKey,
+            typeAliases: input.typeAliases,
+          })
+        : undefined;
+      const effectiveContracts = resolveEffectiveFnContracts({
+        fnDecl: item.decl,
+        blueprintDecl: bpDecl ?? null,
+        implDecl: item.implDecl ?? null,
+        selfType: item.selfType,
+        traits: ctx.traits,
+        typeAliases: input.typeAliases,
+      });
+      for (const c of effectiveContracts) {
         scanExpr(ctx, c.expr, item);
         if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(ctx, c.elseExpr, item);
-      }
-      // 设计卡 FC-5（关闭 D443）：统一经中立层 lookupFnBlueprintDecl 按唯一身份键查配对 .jni 蓝图契约，严禁裸名回退
-      if (input.blueprintContracts !== undefined) {
-        const bpDecl = lookupFnBlueprintDecl(input.blueprintContracts, {
-          modKey: ctx.fnModKeys.get(item.decl) ?? ctx.headKey,
-          fnName: item.decl.name,
-          implDecl: item.implDecl ?? null,
-          selfType: item.selfType,
-          traitKey: item.traitKey,
-          typeAliases: input.typeAliases,
-        });
-        if (bpDecl !== undefined && bpDecl !== item.decl) {
-          for (const c of bpDecl.contracts) {
-            scanExpr(ctx, c.expr, item);
-            if (c.kind === "RequiresClause" && c.elseExpr !== null) scanExpr(ctx, c.elseExpr, item);
-          }
-        }
       }
       const fnRetExp = item.decl.ret !== null ? subTy(item.decl.ret.type) : null;
       if (item.decl.body !== null) scanBlock(ctx, item.decl.body, item, fnRetExp);
@@ -2261,6 +2286,7 @@ function materializeMonoItems(ctx: MonoCtx): MonoProgram {
     dynTraitKeys: [...ctx.reachableDynTraits],
     errorRegistry,
     layouts: ctx.layoutRegistry.allInTopoOrder(),
+    crossModCalledFnKeys: ctx.crossModCalledFnKeys,
     usage: {
       usesFrameStack: ctx.usage.usesFrameStack,
       usesArena: ctx.usage.usesArena,

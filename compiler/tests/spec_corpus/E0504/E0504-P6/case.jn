@@ -1,0 +1,10 @@
+// case: E0504-P6
+// spec: R05 §3.2（D458 设计卡 FC-1）：依赖包清单用短键 a = { vis = "pub" } 导出目录门面 a/mod.jni，跨包导入零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖包单元，静态回归
+
+module case
+import lib.a.{open}
+fn ok() -> i64 { return open() }

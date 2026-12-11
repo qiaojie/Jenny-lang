@@ -96,7 +96,9 @@ import {
   isConcreteAssocProj,
   lookupFnBlueprintDecl,
   makeProjTraitLookup,
+  mergeTraitDeclContracts,
   reduceTypeWithAssoc,
+  resolveEffectiveFnContracts,
   resolveImplTargetType,
   structInvariantWeavePolicy,
   type AssocReduceContext,
@@ -232,6 +234,8 @@ interface FnInfo {
   readonly decl: FnDecl;
   readonly owner: string | null;
   readonly js: string;
+  /** D463：自由函数登记时的唯一名（unameOfKey），用于 this.contracts 精准查找 */
+  readonly key?: string;
   /** R7-B2：方法所属 impl 块（impl 层形参经 implTypeParamsOf 惰算；自由函数无） */
   readonly implDecl?: ImplDecl;
   /** R8：结构性 impl 标识（`${trait}|${serPat(target)}`，与 decl_check implIdOf 同口径）——
@@ -955,10 +959,10 @@ export class JsGen {
           break;
         case "FnDecl":
           if (it.body === null) this.contracts.set(un, it);
-          else this.fns.set(un, { decl: it, owner: null, js: this.claimJs(`F_${ident(un)}`, un) });
+          else this.fns.set(un, { decl: it, owner: null, js: this.claimJs(`F_${ident(un)}`, un), key: un });
           break;
         case "TraitDecl":
-          this.traits.set(un, it);
+          this.traits.set(un, mergeTraitDeclContracts(this.traits.get(un), it));
           break;
         case "ImportDecl":
           this.importAliases.add(lastSeg(it.path));
@@ -2017,11 +2021,17 @@ export class JsGen {
     return c !== undefined ? `rt.val(${c}, ${this.site(span)}).v` : null;
   }
 
-  /** `traitMember`：impl 方法实现的 trait 成员——算符属性随 trait 声明（台账 D192，`core/operator_attr.ts` 一处读） */
-  private emitMethodAndOp(owner: string, m: FnDecl, viaDefault: boolean, traitMember: FnDecl | null = null): void {
+  /** `traitMember`：impl 方法实现的 trait 成员——算符属性与契约均由唯一来源透传（D192 / D464），不在 emitFn 内按名重查 */
+  private emitMethodAndOp(
+    owner: string,
+    m: FnDecl,
+    viaDefault: boolean,
+    traitDecl: TraitDecl | null = null,
+    traitMember: FnDecl | null = null,
+  ): void {
     const self = m.params.find((p) => p.isSelf);
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
-    this.emitFn(m, owner);
+    this.emitFn(m, owner, undefined, traitDecl, traitMember);
     const mInfo = this.methodInfo(owner, m.name, m);
     const js = mInfo?.js ?? "";
     const bpContract =
@@ -2140,7 +2150,7 @@ export class JsGen {
         }
         continue;
       }
-      this.emitMethodAndOp(owner, m, false, traitMemberOf(trait, m));
+      this.emitMethodAndOp(owner, m, false, trait ?? null, traitMemberOf(trait, m));
     }
     if (trait !== undefined) {
       const prevDefaultImpl = this.gcState.defaultImpl;
@@ -2148,7 +2158,7 @@ export class JsGen {
       try {
         for (const m of trait.members) {
           if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
-          this.emitMethodAndOp(owner, m, true);
+          this.emitMethodAndOp(owner, m, true, trait, m);
         }
       } finally {
         this.gcState.defaultImpl = prevDefaultImpl;
@@ -2156,7 +2166,13 @@ export class JsGen {
     }
   }
 
-  private emitFn(d: FnDecl, owner: string | null, planKeyOverride?: FnPlanKey): void {
+  private emitFn(
+    d: FnDecl,
+    owner: string | null,
+    planKeyOverride?: FnPlanKey,
+    traitDecl: TraitDecl | null = null,
+    traitMember: FnDecl | null = null,
+  ): void {
     const dn = owner === null ? (this.declNames.get(d) ?? d.name) : d.name;
     const info = owner === null ? this.fns.get(dn) : this.methodInfo(owner, d.name, d);
     if (info === undefined || d.body === null) return;
@@ -2177,7 +2193,16 @@ export class JsGen {
     // R7-B2：impl 层形参进发射体 __td 序前段——`impl<T> W<T>` 的方法体里 `sizeof<T>()`
     // 直接取 __td 槽；同名形参（方法声明遮蔽 impl）不重复占位
     const tps = owner !== null ? [...this.implTps, ...own] : own;
-    const contracts = [...(blueprint?.contracts ?? []), ...d.contracts];
+    const contracts = resolveEffectiveFnContracts({
+      fnDecl: d,
+      blueprintDecl: blueprint ?? null,
+      implDecl: info.implDecl ?? null,
+      selfType: this.implSelf,
+      traitDecl,
+      traitMember,
+      traits: this.traits,
+      typeAliases: this.rawTypeAliases,
+    });
     const ret = d.ret ?? blueprint?.ret ?? null;
     const args = d.params.map((_, i) => `a${i}`);
     this.curFnDecl = d;
@@ -4604,10 +4629,12 @@ export class JsGen {
         if (c !== null) return { code: this.tmp(`rt.place(${c}, ${st})`), isPlace: true };
         const k = e.declKey !== undefined ? this.consts.get(unameOfKey(e.declKey)) : this.consts.get(e.name);
         if (k !== undefined) return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
-        const f = this.fns.get(e.name);
+        // D463（设计卡 FC-11）：函数值与常量同口径按声明身份键 unameOfKey(declKey) 精准解析，消除同名遮蔽
+        const fnKey = e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
+        const f = this.fns.get(fnKey);
         if (f !== undefined) {
           // R9-M5（next/01 §3.4）：泛型函数名作值——按作值点注解补前导，包成同元数的函数值
-          const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
+          const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? (f.key ?? fnKey) : `${f.owner}.${f.decl.name}`));
           if (tps.length > 0) {
             const lead = this.genericFnLead(f, tps, e, st);
             if (typeof lead === "string") return { code: lead, isPlace: false };
@@ -5555,7 +5582,7 @@ export class JsGen {
       }
       const f = this.fns.get(ukey);
       if (f !== undefined) {
-        const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
+        const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? (f.key ?? ukey) : `${f.owner}.${f.decl.name}`));
         if (tps.length > 0) {
           const lead = this.genericFnLead(f, tps, e, this.site(e.span));
           if (typeof lead === "string") return { code: lead, isPlace: false };
@@ -6028,7 +6055,7 @@ export class JsGen {
   }
 
   private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
-    const blueprint = this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`);
+    const blueprint = this.contracts.get(f.owner === null ? (f.key ?? f.decl.name) : `${f.owner}.${f.decl.name}`);
     const tps = this.effectiveTypeParams(f.decl, blueprint);
     const guardVars: string[] = [];
     const reserveVars: string[] = [];
@@ -6369,7 +6396,7 @@ export class JsGen {
         return this.wrapCallWithGuards(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dictArg})`, guardVars, dynVar, st, reserveVars, [], mutRefreshSlots, exclMark);
       }
       if (identOwner && this.importAliases.has(rawOwner)) {
-        const f = (c.declKey !== undefined ? this.fns.get(unameOfKey(c.declKey)) : undefined) ?? this.fns.get(c.name);
+        const f = c.declKey !== undefined ? this.fns.get(unameOfKey(c.declKey)) : this.fns.get(c.name);
         if (f !== undefined) {
           return this.emitGenericFnCall(f, e, st, want);
         }
@@ -6583,7 +6610,7 @@ export class JsGen {
         this.emitReleaseExclFrom(aMark);
         return "undefined";
       }
-      const f = this.fns.get(identName(c)) ?? this.fns.get(c.name);
+      const f = c.declKey !== undefined ? this.fns.get(unameOfKey(c.declKey)) : this.fns.get(c.name);
       if (f !== undefined) {
         return this.emitGenericFnCall(f, e, st, want);
       }

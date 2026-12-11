@@ -1,0 +1,9 @@
+// case: E0504-N5
+// spec: R05 §3.2（台账 D458）：无清单单文件直接导入 std 的 vis = "pkg" 子模块 std.slice.search 报 E0504
+// expect: E0504
+// mode: run
+// milestone: M5
+// exec: skip 负例
+
+import std.slice.search.{position}
+fn bad(s: []i64) -> isize? { return position(s, 1) }

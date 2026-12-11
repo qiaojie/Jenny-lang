@@ -1,0 +1,35 @@
+// case: E0203-P18
+// spec: R09 §4.1（台账 D460 / AF6）：同模块前向直接调用（非泛型与泛型）及后向对照均按 SCC 拓扑序 FlowImpl 推导，局部 mut 视图不误报 E0203
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 静态所有权回归
+
+fn caller_fwd(s: mut []str) {
+  var order: Vec<isize> = Vec.new()
+  perm_fwd(s, order.as_mut_slice())
+}
+
+fn perm_fwd(s: mut []str, order: mut []isize) {
+  s.swap(0, 1)
+  order[0] = 1
+}
+
+fn caller_fwd_generic<T>(s: mut []T) {
+  var order: Vec<isize> = Vec.new()
+  perm_fwd_generic(s, order.as_mut_slice())
+}
+
+fn perm_fwd_generic<T>(s: mut []T, order: mut []isize) {
+  s.swap(0, 1)
+  order[0] = 1
+}
+
+fn perm_back(s: mut []str, order: mut []isize) {
+  s.swap(0, 1)
+}
+
+fn caller_back(s: mut []str) {
+  var order: Vec<isize> = Vec.new()
+  perm_back(s, order.as_mut_slice())
+}

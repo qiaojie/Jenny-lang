@@ -831,11 +831,19 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     resolve(dirname(stemPath)) === resolve(pkgDir) &&
     (stem === "mod" || stem === "pkg" || modDeclPath === pkgName);
   const moduleName = modDeclPath !== "" ? modDeclPath : (isRootFacade ? pkgName : relStem.replace(/\//g, "."));
+  const strippedModDecl =
+    modDeclPath.startsWith(`${pkgName}.`) ? modDeclPath.slice(pkgName.length + 1) : "";
+  const relDirDotted =
+    stem === "mod" || stem === "pkg"
+      ? relative(pkgDir, dirname(stemPath)).replace(/\\/g, "/").replace(/\//g, ".")
+      : "";
   const configuredVis =
     visMap.get(resolve(stemPath)) ??
     visMap.get(modDeclPath) ??
+    (strippedModDecl !== "" ? visMap.get(strippedModDecl) : undefined) ??
     visMap.get(stem) ??
-    visMap.get(relStem.replace(/\//g, "."));
+    visMap.get(relStem.replace(/\//g, ".")) ??
+    (relDirDotted !== "" && relDirDotted !== "." ? visMap.get(relDirDotted) : undefined);
   const vis: "pub" | "pkg" = configuredVis ?? (isRootFacade ? "pub" : "pkg");
   const pkgModKey = pkgModKeyOf(pkgId, modDeclPath);
   // 模块身份写在每个物理文件对应的 Core 节点上（唯一入口 stampModuleIdentity）：配对的 .jni / .jn 与合并后的节点共享一个键
@@ -1427,6 +1435,8 @@ function effectiveMemberVis(pkg: LoadedPackage, m: LoadedModule, visited: Set<Lo
     if (!e.decl.isPub || e.target === null) continue;
     const subVis = effectiveMemberVis(pkg, e.target, visited);
     if (e.decl.names === null) {
+      const subLast = e.decl.path[e.decl.path.length - 1];
+      if (subLast !== undefined && !out.has(subLast)) out.set(subLast, "pub");
       for (const [k, v] of subVis) {
         if (v === "pub" && !out.has(k)) out.set(k, "pub");
       }
@@ -1684,11 +1694,73 @@ function localCandidateExists(dir: string, pathSegs: readonly string[]): boolean
   return existsSync(`${rel}.jn`) || existsSync(`${rel}.jni`) || existsSync(rel);
 }
 
+/** 单条已解析导入边的两级可见性判定（D458 根治：普通包与 std 边、有清单与无清单模式唯一入口） */
+function checkImportEdgeVisibility(pkg: LoadedPackage, src: LoadedModule, e: ImportEdge, diags: PkgDiag[]): void {
+  if (e.target === null) return;
+  const imp = e.decl;
+  const mp = imp.path.join(".");
+  const target = e.target;
+  const srcIsPubMod = (src.vis ?? "pkg") === "pub";
+  const targetPkg = packageOf(target);
+  const effMembers = effectiveMemberVis(pkg, target);
+
+  if (src.pkgId !== "" && target.pkgId === src.pkgId) {
+    // 同包（同一非空 pkg_id）：模块互见；但成员不得为模块私有，且 pub 模块不得 pub import 非 pub 成员
+    for (const n of imp.names ?? []) {
+      const v = effMembers.get(n);
+      if (v === null) {
+        diags.push({
+          code: E0504,
+          message: `import ${mp}.{${n}}：成员 ${n} 为模块私有（无可见性标注），不可跨模块导入`,
+          fixRecipe: FIX_E0504,
+          span: imp.span,
+        });
+      } else if (imp.isPub && srcIsPubMod && v !== "pub") {
+        diags.push({
+          code: E0504,
+          message: `pub import ${mp}.{${n}}：对外公开模块不得重导出非 pub 成员 ${n}（当前可见性为 ${v ?? "私有"}）`,
+          fixRecipe: FIX_E0504,
+          span: imp.span,
+        });
+      }
+    }
+    return;
+  }
+
+  // 跨包（不同 pkg_id 或无清单单文件）：目标模块须 vis === "pub" 或被目标包门面整模块 pub import
+  const exp = facadeExports(pkg, targetPkg);
+  const targetName = pkgDisplayName(pkg, targetPkg);
+  const targetModVis = target.vis ?? "pkg";
+  const isModExported = targetModVis === "pub" || exp.targetModules.has(target);
+  if (!isModExported) {
+    diags.push({
+      code: E0504,
+      message: `import ${mp}：模块可见性为 pkg，未被包 ${targetName} 对外导出（未在 [modules] 标 vis = "pub" 且门面无 pub import ${mp}）`,
+      fixRecipe: FIX_E0504,
+      span: imp.span,
+    });
+    return;
+  }
+  for (const n of imp.names ?? []) {
+    const v = effMembers.get(n);
+    // 设计卡 FC-3：仅当成员确实存在且非 pub 时报 E0504；不存在（v === undefined）交由 resolver 报 E0347，绝不假叠报
+    if (v !== undefined && v !== "pub") {
+      diags.push({
+        code: E0504,
+        message: `import ${mp}.{${n}}：成员 ${n} 未对包外导出（${v === "pkg" ? "pkg 仅包内可见" : "模块私有"}）`,
+        fixRecipe: FIX_E0504,
+        span: imp.span,
+      });
+    }
+  }
+}
+
 export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
   const diags: PkgDiag[] = [...pkg.manifestDiags];
   if (pkg.entry === null) return diags;
 
-  // 无清单单文件模式：拒绝本地跨文件模块导入（P-13 §2.1）与任何未登记 FFI 导入（P-12 §3.2 E0505）
+  // 无清单单文件模式：拒绝本地跨文件模块导入（P-13 §2.1）与任何未登记 FFI 导入（P-12 §3.2 E0505）；
+  // 对 std 导入边执行同一两级可见性判定（D458，设计卡 FC-2）
   if (pkg.isManifestLess) {
     for (const it of pkg.entry.file.items) {
       if (it.kind === "ImportCDecl") {
@@ -1701,7 +1773,10 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
       }
     }
     for (const e of pkg.edges.get(pkg.entry) ?? []) {
-      if (e.stdTag !== null) continue;
+      if (e.stdTag !== null) {
+        if (e.target !== null) checkImportEdgeVisibility(pkg, pkg.entry, e, diags);
+        continue;
+      }
       const imp = e.decl;
       if (imp.path.length === 1 || localCandidateExists(pkg.rootDir, imp.path)) {
         diags.push({
@@ -1798,69 +1873,15 @@ export function checkModuleGraph(pkg: LoadedPackage): PkgDiag[] {
     }
   }
 
-  // E0504：对可达模块（含入口模块及门面 pub import 链）做两级可见性判定
+  // E0504：对可达模块（含入口模块、门面 pub import 链与 std 跨包边，设计卡 FC-3）做两级可见性判定
   const toCheck = [pkg.entry, ...reachableModules(pkg)];
   const checkedMods = new Set<LoadedModule>();
   for (const src of toCheck) {
     if (checkedMods.has(src)) continue;
     checkedMods.add(src);
-    const srcIsPubMod = (src.vis ?? "pkg") === "pub";
     for (const e of pkg.edges.get(src) ?? []) {
-      const imp = e.decl;
-      const mp = imp.path.join(".");
-      if (e.target === null || e.stdTag !== null) continue;
-      const target = e.target;
-      const targetPkg = packageOf(target);
-      const effMembers = effectiveMemberVis(pkg, target);
-
-      if (targetPkg === packageOf(src)) {
-        // 同包（同一 pkg_id）：模块互见；但成员不得为模块私有，且 pub 模块不得 pub import 非 pub 成员
-        for (const n of imp.names ?? []) {
-          const v = effMembers.get(n);
-          if (v === null) {
-            diags.push({
-              code: E0504,
-              message: `import ${mp}.{${n}}：成员 ${n} 为模块私有（无可见性标注），不可跨模块导入`,
-              fixRecipe: FIX_E0504,
-              span: imp.span,
-            });
-          } else if (imp.isPub && srcIsPubMod && v !== "pub") {
-            diags.push({
-              code: E0504,
-              message: `pub import ${mp}.{${n}}：对外公开模块不得重导出非 pub 成员 ${n}（当前可见性为 ${v ?? "私有"}）`,
-              fixRecipe: FIX_E0504,
-              span: imp.span,
-            });
-          }
-        }
-        continue;
-      }
-
-      // 跨包（不同 pkg_id）：目标模块须 vis === "pub" 或被目标包门面整模块 pub import
-      const exp = facadeExports(pkg, targetPkg);
-      const targetName = pkgDisplayName(pkg, targetPkg);
-      const targetModVis = target.vis ?? "pkg";
-      const isModExported = targetModVis === "pub" || exp.targetModules.has(target);
-      if (!isModExported) {
-        diags.push({
-          code: E0504,
-          message: `import ${mp}：模块可见性为 pkg，未被包 ${targetName} 对外导出（未在 [modules] 标 vis = "pub" 且门面无 pub import ${mp}）`,
-          fixRecipe: FIX_E0504,
-          span: imp.span,
-        });
-        continue;
-      }
-      for (const n of imp.names ?? []) {
-        const v = effMembers.get(n);
-        if (v !== "pub") {
-          diags.push({
-            code: E0504,
-            message: `import ${mp}.{${n}}：成员 ${n} 未对包外导出（${v === "pkg" ? "pkg 仅包内可见" : "模块私有"}）`,
-            fixRecipe: FIX_E0504,
-            span: imp.span,
-          });
-        }
-      }
+      if (e.target === null) continue;
+      checkImportEdgeVisibility(pkg, src, e, diags);
     }
   }
   return diags;

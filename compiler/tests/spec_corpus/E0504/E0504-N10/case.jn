@@ -1,0 +1,10 @@
+// case: E0504-N10
+// spec: R05 §3.2（D458 设计卡 FC-1）：依赖包清单仅写短键 a = { vis = "pub" } 时，目录门面 a/mod.jni 对外可见，但未登记的同目录兄弟文件 a/b.jni 仍为 pkg，跨包导入报 E0504
+// expect: E0504
+// mode: run
+// milestone: M5
+// exec: skip 负例
+
+module case
+import lib.a.b.{hidden_sibling}
+fn bad() -> i64 { return hidden_sibling() }

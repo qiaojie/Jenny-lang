@@ -19,7 +19,7 @@ import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../..
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { sendType } from "../../sema/predicates.ts";
-import { concreteAssocProjDeclSegs, resolveImplTargetType } from "../../sema/type_subst.ts";
+import { buildTraitContractRebindOptions, concreteAssocProjDeclSegs, rebindTraitContractExpr, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -365,9 +365,15 @@ export function checkTraitImpl(
     }
     // §1.4：requires/ensures 未声明 = 直接继承 trait（无违例）；声明了才做蕴含比较。
     // 裁定（2026-10-30）：只在可证明违例时报码，证明不了不报错（运行期兜底）。
+    // D464 连带小修（SOP §4.3）：E0507 与 E0508 比较前统一复用 rebindTraitContractExpr 按位置重绑定形参名
+    const rebindOpts =
+      cand.contracts.some((c) => c.kind === "RequiresClause" || c.kind === "EnsuresClause") &&
+      mem.contracts.length > 0
+        ? buildTraitContractRebindOptions({ traitDecl: tr, traitMember: mem, implFn: cand, implDecl: d })
+        : null;
     if (cand.contracts.some((c) => c.kind === "RequiresClause")) {
       const trReq = mem.contracts.filter((c): c is Extract<typeof c, { kind: "RequiresClause" }> => c.kind === "RequiresClause")
-        .map((c) => c.expr);
+        .map((c) => (rebindOpts !== null ? rebindTraitContractExpr(c.expr, rebindOpts) : c.expr));
       const trBounds: RelBound[] = trReq.flatMap((t) => conjuncts(t).map(relBound).filter((b): b is RelBound => b !== null));
       // M3：trait 前置含任一不可解释子句（relBound 为空且非 true）时整体不报——
       // 该子句可能已约束 impl 子句涉及的左值，"满足 trait 却不满足 impl"的取值构造不出来。
@@ -392,7 +398,7 @@ export function checkTraitImpl(
       const implEns = cand.contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr);
       const provablyMissing = mem.contracts
         .filter((c): c is Extract<typeof c, { kind: "EnsuresClause" }> => c.kind === "EnsuresClause")
-        .map((c) => c.expr)
+        .map((c) => (rebindOpts !== null ? rebindTraitContractExpr(c.expr, rebindOpts) : c.expr))
         .filter((t) => conjuncts(t).some((tc) =>
           !implEns.some((i) => clauseImplies(i, tc))
           && implEns.some((i) => conjuncts(i).some((ic) => provablyNotImplies(ic, tc)))));

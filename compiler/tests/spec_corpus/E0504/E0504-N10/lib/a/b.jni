@@ -1,0 +1,4 @@
+```jenny_decl
+module lib.a.b
+pub fn hidden_sibling() -> i64
+```

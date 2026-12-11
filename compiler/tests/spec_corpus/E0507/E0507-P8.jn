@@ -1,0 +1,23 @@
+// case: E0507-P8
+// spec: R03 §1.4（台账 D464 连带小修）：impl 方法改写形参名（i -> idx）且书写更弱 requires（idx >= -5）不应误报 E0507
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Pick {
+  fn pick(self, i: isize) -> isize
+    requires i >= 0
+}
+struct S { n: isize }
+impl Pick for S {
+  fn pick(self, idx: isize) -> isize
+    requires idx >= -5
+  {
+    return self.n + idx
+  }
+}
+
+pub fn main() -> isize {
+  val s: S = S { n: 10 }
+  return s.pick(-2)
+}

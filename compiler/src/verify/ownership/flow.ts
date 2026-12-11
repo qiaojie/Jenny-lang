@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { SourceSpan } from "../../frontend/span.ts";
+import type { SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import type { CoreType } from "../../core/types.ts";
 import { type BcExpr, type BcFn, type BcStmt, armTailExpr } from "../borrow_cfg/ir.ts";
 import { exactGatedOwnerOfTypeExpr, skip, skipMark, skipRollback } from "../skip_audit.ts";
@@ -12,8 +13,8 @@ import { BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.gen.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
 import { autoDeref, containsGuard, hasUnknown, isExclusiveViewCore, isView, peelNullable, placeCanEscape, selectOperator } from "../borrow_cfg/types.ts";
 import { collectMovedOutLocalArenas, emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind } from "../arena/index.ts";
-import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, deferredIn, err, errGcView, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
-import { r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut } from "./origin.ts";
+import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, deferredIn, err, errGcView, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
+import { calleeKey, r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut } from "./origin.ts";
 import { noteStmtHook, checkFrozen, exclusivePlace, withCallReserve } from "./freeze.ts";
 import { consumeInit, evalProducedValue, checkReturnArmTail, checkReturn, noteMoved, copyPlace, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
 import { checkArg, evalSiblings, checkCall } from "./call.ts";
@@ -32,17 +33,393 @@ interface FlowState {
 
 
 
-export function runOwnership(ctx: OwnershipFlowCtx): void {
+export interface RunOwnershipOptions {
+  /** 测试注入用：SCC 不动点迭代上限（缺省按有限格高自动计算并封顶 256） */
+  readonly maxSccIters?: number;
+}
+
+function fnFlowKey(fn: BcFn): string {
+  return fn.implKey ?? (fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name);
+}
+
+function botFlowImpl(): FlowImpl {
+  return { ret: new Set(), dests: new Map() };
+}
+
+function unionSet(a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): Set<string> {
+  const out = new Set<string>();
+  if (a !== undefined) for (const x of a) out.add(x);
+  if (b !== undefined) for (const x of b) out.add(x);
+  return out;
+}
+
+function unionMapOfSets(
+  a: ReadonlyMap<string, ReadonlySet<string>> | undefined,
+  b: ReadonlyMap<string, ReadonlySet<string>> | undefined,
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const addFrom = (m: ReadonlyMap<string, ReadonlySet<string>> | undefined): void => {
+    if (m === undefined) return;
+    for (const [k, s] of m) {
+      let dst = out.get(k);
+      if (dst === undefined) {
+        dst = new Set<string>();
+        out.set(k, dst);
+      }
+      for (const x of s) dst.add(x);
+    }
+  };
+  addFrom(a);
+  addFrom(b);
+  return out;
+}
+
+/** 有限幂集格上的显式单调并集（覆盖 FlowImpl 全部 4 项边集，设计卡 FC-6） */
+function unionFlowImpl(prev: FlowImpl, next: FlowImpl): FlowImpl {
+  const ret = unionSet(prev.ret, next.ret);
+  const dests = unionMapOfSets(prev.dests, next.dests);
+  const reborrowRet = unionSet(prev.reborrowRet, next.reborrowRet);
+  const reborrowDests = unionMapOfSets(prev.reborrowDests, next.reborrowDests);
+  return {
+    ret,
+    dests,
+    ...(reborrowRet.size > 0 ? { reborrowRet } : {}),
+    ...(reborrowDests.size > 0 ? { reborrowDests } : {}),
+  };
+}
+
+function setEq(a: ReadonlySet<string> | undefined, b: ReadonlySet<string> | undefined): boolean {
+  const sa = a?.size ?? 0;
+  const sb = b?.size ?? 0;
+  if (sa !== sb) return false;
+  if (a === undefined || b === undefined) return true;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
+function mapOfSetsEq(
+  a: ReadonlyMap<string, ReadonlySet<string>> | undefined,
+  b: ReadonlyMap<string, ReadonlySet<string>> | undefined,
+): boolean {
+  const ma = a?.size ?? 0;
+  const mb = b?.size ?? 0;
+  if (ma !== mb) return false;
+  if (a === undefined || b === undefined) return true;
+  for (const [k, s] of a) {
+    if (!setEq(s, b.get(k))) return false;
+  }
+  return true;
+}
+
+function flowImplEquals(a: FlowImpl, b: FlowImpl): boolean {
+  return (
+    setEq(a.ret, b.ret) &&
+    mapOfSetsEq(a.dests, b.dests) &&
+    setEq(a.reborrowRet, b.reborrowRet) &&
+    mapOfSetsEq(a.reborrowDests, b.reborrowDests)
+  );
+}
+
+/**
+ * 构造模块内调用图并经 Tarjan 算法按逆拓扑序产出全部 SCC（R09 §4.1 / D460，设计卡 FC-5）。
+ * 覆盖全部 BcStmt / BcExpr 消费点（含闭包体、分支/循环、以及经 indexOpCall 解析的 @operator("[]")）。
+ */
+function buildIntraModuleCallGraph(ctx: OwnershipFlowCtx, fns: readonly BcFn[]): {
+  readonly adj: number[][];
+  readonly selfLoop: boolean[];
+} {
+  const n = fns.length;
+  const keyToIndices = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) {
+    const k = fnFlowKey(fns[i]!);
+    let list = keyToIndices.get(k);
+    if (list === undefined) {
+      list = [];
+      keyToIndices.set(k, list);
+    }
+    list.push(i);
+  }
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  const selfLoop: boolean[] = Array.from({ length: n }, () => false);
+
+  for (let i = 0; i < n; i++) {
+    const fn = fns[i]!;
+    const seen = new Set<number>();
+    ctx.fn.curFn = fn;
+    ctx.fn.selfType = fn.owner;
+    ctx.fn.curRet = fn.ret;
+    ctx.fn.curTypeParams = new Set(fn.typeParams);
+    ctx.state.stack = [fn.params.map((p, idx) => paramBinding(ctx, p, idx))];
+
+    const recordKey = (k: string | null): void => {
+      if (k === null) return;
+      const targets = keyToIndices.get(k);
+      if (targets === undefined) return;
+      for (const j of targets) {
+        if (j === i) {
+          selfLoop[i] = true;
+        } else if (!seen.has(j)) {
+          seen.add(j);
+          adj[i]!.push(j);
+        }
+      }
+    };
+
+    const walkExpr = (e: BcExpr): void => {
+      switch (e.kind) {
+        case "call":
+          recordKey(calleeKey(ctx, e));
+          walkExpr(e.callee);
+          for (const a of e.args) walkExpr(a.expr);
+          return;
+        case "index": {
+          const opCall = indexOpCall(ctx, e);
+          if (opCall !== null) recordKey(calleeKey(ctx, opCall));
+          walkExpr(e.target);
+          walkExpr(e.index);
+          return;
+        }
+        case "own":
+        case "deref":
+        case "unscopedOwn":
+        case "unwrap":
+          walkExpr(e.inner);
+          return;
+        case "field":
+          walkExpr(e.target);
+          return;
+        case "closure":
+          for (const cap of e.captures) if (cap.init !== null) walkExpr(cap.init);
+          for (const s of e.body) walkStmt(s);
+          return;
+        case "seq":
+          for (const x of e.exprs) walkExpr(x);
+          return;
+        case "struct":
+        case "alloc":
+          for (const f of e.fields) walkExpr(f);
+          return;
+        case "stackalloc":
+          walkExpr(e.len);
+          walkExpr(e.fill);
+          return;
+        case "branch":
+          walkExpr(e.cond);
+          for (const arm of e.arms) for (const s of arm) walkStmt(s);
+          return;
+        case "loop":
+          if (e.cond !== null) walkExpr(e.cond);
+          if (e.iter !== null) walkExpr(e.iter);
+          for (const s of e.body) walkStmt(s);
+          return;
+        case "coalesce":
+          walkExpr(e.left);
+          if (e.value !== null) walkExpr(e.value);
+          return;
+        case "arrlit":
+          if (e.len !== null) walkExpr(e.len);
+          if (e.fill !== null) walkExpr(e.fill);
+          for (const it of e.items) walkExpr(it);
+          return;
+        case "ident":
+        case "self":
+        case "literal":
+        case "opaque":
+          return;
+      }
+    };
+
+    const walkStmt = (st: BcStmt): void => {
+      switch (st.kind) {
+        case "bind":
+          walkExpr(st.init);
+          return;
+        case "assign":
+          if (st.placeCall !== undefined) walkExpr(st.placeCall.recv);
+          for (const ix of st.indexes) walkExpr(ix);
+          walkExpr(st.value);
+          return;
+        case "return":
+        case "raise":
+          if (st.value !== null) walkExpr(st.value);
+          return;
+        case "expr":
+          walkExpr(st.expr);
+          return;
+        case "block":
+          for (const s of st.stmts) walkStmt(s);
+          return;
+        case "fence":
+          for (const s of st.body) walkStmt(s);
+          return;
+        case "break":
+        case "continue":
+          return;
+      }
+    };
+
+    walkStmt(fn.body);
+    ctx.state.stack = [];
+    ctx.fn.curFn = null;
+    ctx.fn.selfType = null;
+    ctx.fn.curRet = null;
+    ctx.fn.curTypeParams = new Set();
+  }
+
+  return { adj, selfLoop };
+}
+
+/** Tarjan SCC：返回逆拓扑序（被调 SCC 严格先于调用方 SCC）；零全局状态（E37 洁净） */
+function tarjanSccs(n: number, adj: readonly (readonly number[])[]): number[][] {
+  let index = 0;
+  const indices = new Int32Array(n).fill(-1);
+  const lowlink = new Int32Array(n).fill(0);
+  const onStack = new Uint8Array(n);
+  const stack: number[] = [];
+  const sccs: number[][] = [];
+
+  const strongConnect = (v: number): void => {
+    indices[v] = index;
+    lowlink[v] = index;
+    index += 1;
+    stack.push(v);
+    onStack[v] = 1;
+
+    for (const w of adj[v]!) {
+      if (indices[w] === -1) {
+        strongConnect(w);
+        if (lowlink[w]! < lowlink[v]!) lowlink[v] = lowlink[w]!;
+      } else if (onStack[w] === 1) {
+        if (indices[w]! < lowlink[v]!) lowlink[v] = indices[w]!;
+      }
+    }
+
+    if (lowlink[v] === indices[v]) {
+      const comp: number[] = [];
+      while (true) {
+        const w = stack.pop()!;
+        onStack[w] = 0;
+        comp.push(w);
+        if (w === v) break;
+      }
+      sccs.push(comp);
+    }
+  };
+
+  for (let i = 0; i < n; i++) {
+    if (indices[i] === -1) strongConnect(i);
+  }
+  return sccs;
+}
+
+/** 干跑单函数并完整回滚全部诊断、账本、gcViewReported 与 skip_audit 副作用（设计卡 FC-6） */
+function dryCheckFnForFlowImpl(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn): FlowImpl {
+  const nDiag = ctx.ledger.diagnostics.length;
+  const nUnknown = ctx.ledger.unknownSites;
+  const nDropFacts = ctx.ledger.dropFacts.length;
+  const savedGcView = new Set(ctx.ledger.gcViewReported);
+  const sm = skipMark();
+  try {
+    return checkFn(ctx, fs, fn, false);
+  } finally {
+    ctx.ledger.diagnostics.length = nDiag;
+    ctx.ledger.unknownSites = nUnknown;
+    ctx.ledger.dropFacts.length = nDropFacts;
+    ctx.ledger.gcViewReported.clear();
+    for (const k of savedGcView) ctx.ledger.gcViewReported.add(k);
+    skipRollback(sm);
+  }
+}
+
+export function runOwnership(ctx: OwnershipFlowCtx, opts?: RunOwnershipOptions): void {
   const fs: FlowState = { flow: "fall", stmtHookMarks: [] };
-  for (const fn of ctx.in.model.fns) checkFn(ctx, fs, fn);
+  const fns = ctx.in.model.fns;
+  const n = fns.length;
+  if (n === 0) return;
+
+  const { adj, selfLoop } = buildIntraModuleCallGraph(ctx, fns);
+  const sccs = tarjanSccs(n, adj);
+
+  const perFnDiags: SemaDiagnostic[][] = Array.from({ length: n }, () => []);
+  const perFnDropFacts: (FnDropFacts | null)[] = Array.from({ length: n }, () => null);
+
+  const runRealFn = (u: number, writeImpl: boolean): void => {
+    const d0 = ctx.ledger.diagnostics.length;
+    const f0 = ctx.ledger.dropFacts.length;
+    checkFn(ctx, fs, fns[u]!, writeImpl);
+    perFnDiags[u] = ctx.ledger.diagnostics.splice(d0);
+    const addedFacts = ctx.ledger.dropFacts.splice(f0);
+    perFnDropFacts[u] = addedFacts.length > 0 ? addedFacts[addedFacts.length - 1]! : null;
+  };
+
+  for (const scc of sccs) {
+    if (scc.length === 1 && !selfLoop[scc[0]!]!) {
+      runRealFn(scc[0]!, true);
+      continue;
+    }
+
+    // 含环 SCC（直接递归或互递归）：按 R09 §4.1 从格底 ⊥ 单调迭代至最小不动点
+    const sorted = [...scc].sort((a, b) => a - b);
+    let totalHeight = 0;
+    for (const u of sorted) {
+      const fn = fns[u]!;
+      const p = fn.params.length;
+      totalHeight += (1 + p) * (3 * p + 2);
+      ctx.ledger.impls.set(fnFlowKey(fn), botFlowImpl());
+    }
+
+    const cap = opts?.maxSccIters !== undefined ? opts.maxSccIters : Math.min(256, Math.max(32, totalHeight + 2));
+    let converged = false;
+    for (let iter = 0; iter < cap; iter++) {
+      let changed = false;
+      for (const u of sorted) {
+        const fn = fns[u]!;
+        const key = fnFlowKey(fn);
+        const prev = ctx.ledger.impls.get(key) ?? botFlowImpl();
+        const next = dryCheckFnForFlowImpl(ctx, fs, fn);
+        const merged = unionFlowImpl(prev, next);
+        if (!flowImplEquals(prev, merged)) {
+          ctx.ledger.impls.set(key, merged);
+          changed = true;
+        }
+      }
+      if (!changed) {
+        converged = true;
+        break;
+      }
+    }
+
+    if (!converged) {
+      // 失败关闭（设计卡 FC-6）：触顶未收敛时清除本 SCC 的 FlowImpl，按定理 K1-T1 回退保守 FlowContract
+      for (const u of sorted) {
+        ctx.ledger.impls.delete(fnFlowKey(fns[u]!));
+      }
+    }
+
+    for (const u of sorted) {
+      runRealFn(u, false);
+    }
+  }
+
+  // 设计卡 FC-7：按原始 model.fns 声明序归集最终诊断与析构事实，保证顺序稳定
+  for (let i = 0; i < n; i++) {
+    if (perFnDiags[i]!.length > 0) ctx.ledger.diagnostics.push(...perFnDiags[i]!);
+    if (perFnDropFacts[i] !== null) ctx.ledger.dropFacts.push(perFnDropFacts[i]!);
+  }
 }
 
 
-function checkFn(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn): void {
+function checkFn(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn, writeImpl = true): FlowImpl {
   ctx.fn.inDrop = fn.isDrop;
   ctx.fn.selfType = fn.owner;
   fs.flow = "fall";
+  fs.stmtHookMarks.length = 0;
   ctx.state.loops = [];
+  ctx.state.armOrg.clear();
+  ctx.state.stmtHooks.length = 0;
+  ctx.state.fences.length = 0;
+  ctx.state.closureBoundary = null;
+  ctx.state.callReserve = null;
   ctx.fn.curFn = fn;
   ctx.fn.movedOutLocalArenas = collectMovedOutLocalArenas(fn);
   ctx.fn.curRet = fn.ret;
@@ -108,16 +485,25 @@ function checkFn(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn): void {
   const endFlow: Flow = fs.flow as Flow;
   if (endFlow !== "return") dropFrame(ctx, 0);
   if (fn.srcBody !== undefined) ctx.ledger.dropFacts.push({ body: fn.srcBody, facts: [...ctx.ledger.dropLog] });
-  const key = fn.implKey ?? (fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name);
-  ctx.ledger.impls.set(key, ctx.state.curImpl);
+  const resultImpl = ctx.state.curImpl;
+  const key = fnFlowKey(fn);
+  if (writeImpl) ctx.ledger.impls.set(key, resultImpl);
   ctx.state.stack = [];
+  ctx.state.loops = [];
+  ctx.state.armOrg.clear();
+  ctx.state.stmtHooks.length = 0;
+  ctx.state.fences.length = 0;
+  ctx.state.closureBoundary = null;
+  ctx.state.callReserve = null;
   fs.flow = "fall";
+  fs.stmtHookMarks.length = 0;
   ctx.fn.inDrop = false;
   ctx.fn.selfType = null;
   ctx.fn.curFn = null;
   ctx.fn.curRet = null;
   ctx.state.curImpl = null;
   ctx.fn.legalRet = new Set();
+  return resultImpl;
 }
 
 

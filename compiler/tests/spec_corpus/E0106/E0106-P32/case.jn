@@ -1,0 +1,16 @@
+// case: E0106-P32
+// spec: R05 §3.3、§4（台账 D453）：有清单包内跨模块同名自由函数（util.take(mut dest) vs 本模块 take(dest)）互不串模态，零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 多模块静态回归
+
+module case
+import case.util
+
+fn take(dest: i64) -> i64 { return dest + 1 }
+
+fn ok() -> i64 {
+  var x: i64 = 5
+  return take(7) + util.take(mut x)
+}
