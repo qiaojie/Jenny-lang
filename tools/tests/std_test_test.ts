@@ -673,6 +673,107 @@ pub fn oct(x: i64) -> i64 {
   });
 });
 
+runCase("2k2. C4 下游为未落盘 .jn 的冻结蓝图：静态通过放行、静态破坏必拦、补齐 .jn 后自动恢复运行联调", () => {
+  withTempDir("jenny-stdtest-2k2-", (dir) => {
+    writeFiles(dir, {
+      "Tapestry.toml": `[package]
+name = "frozenpkg"
+version = "0.1.0"
+edition = "2026"
+
+[modules]
+ops = { path = "ops.jni", vis = "pkg" }
+facade = { path = "facade.jni", vis = "pub" }
+`,
+      "ops.jni": `\`\`\`jenny_decl
+module frozenpkg.ops
+pub fn inc(x: i64) -> i64
+\`\`\`
+\`\`\`jenny_test
+test "ops inc" { assert(inc(4) == 5) }
+\`\`\`
+`,
+      "ops.jn": `module frozenpkg.ops
+pub fn inc(x: i64) -> i64 {
+  return x + 1
+}
+`,
+      "facade.jni": `\`\`\`jenny_decl
+module frozenpkg.facade
+pub import frozenpkg.ops.{ inc }
+pub trait IntExt {
+  fn inc_one(self) -> i64
+}
+impl IntExt for i64 {
+  pub fn inc_one(self) -> i64
+}
+\`\`\`
+\`\`\`jenny_test
+test "facade ext" {
+  val v: i64 = 4
+  assert(v.inc_one() == 5)
+}
+\`\`\`
+`,
+    });
+
+    // (a) facade.jn 尚未生成（isBlueprint === true），静态通过 -> C4 放行，不因 unrunnable 假红
+    const repOk = join(dir, "r_ok.json");
+    const rOk = runStdTestCli([join(dir, "ops"), "--stage", "preflight", "--no-c99", "--report-out", repOk]);
+    assert.equal(rOk.code, 0, `未实现冻结蓝图下游静态通过应放行，实得 ${rOk.code}:\n${rOk.out}`);
+    const jOk = readReport(repOk);
+    assert.equal(jOk.c4_revdeps.checked, 1);
+    assert.equal(jOk.c4_revdeps.passed, 1);
+    assert.equal(jOk.c4_revdeps.failed, 0);
+
+    // (b) 破坏下游冻结蓝图静态一致性 -> C4 第 1 步静态检查仍必拦
+    writeFileSync(join(dir, "facade.jni"), `\`\`\`jenny_decl
+module frozenpkg.facade
+pub import frozenpkg.ops.{ missing_symbol }
+\`\`\`
+\`\`\`jenny_test
+test "facade ext" { assert(true) }
+\`\`\`
+`);
+    const repStaticBad = join(dir, "r_static_bad.json");
+    const rStaticBad = runStdTestCli([join(dir, "ops"), "--stage", "preflight", "--no-c99", "--report-out", repStaticBad]);
+    assert.equal(rStaticBad.code, 1, `未实现冻结蓝图下游静态报错必须拦截，实得 ${rStaticBad.code}:\n${rStaticBad.out}`);
+    const jStaticBad = readReport(repStaticBad);
+    assert.equal(jStaticBad.c4_revdeps.failed, 1);
+
+    // (c) 恢复合法 facade.jni 并补齐故意写错的 facade.jn -> C4 自动恢复运行期联调并拦截
+    writeFileSync(join(dir, "facade.jni"), `\`\`\`jenny_decl
+module frozenpkg.facade
+pub import frozenpkg.ops.{ inc }
+pub trait IntExt {
+  fn inc_one(self) -> i64
+}
+impl IntExt for i64 {
+  pub fn inc_one(self) -> i64
+}
+\`\`\`
+\`\`\`jenny_test
+test "facade ext" {
+  val v: i64 = 4
+  assert(v.inc_one() == 5)
+}
+\`\`\`
+`);
+    writeFileSync(join(dir, "facade.jn"), `module frozenpkg.facade
+impl IntExt for i64 {
+  pub fn inc_one(self) -> i64 {
+    return inc(self) + 99
+  }
+}
+`);
+    const repRunBad = join(dir, "r_run_bad.json");
+    const rRunBad = runStdTestCli([join(dir, "ops"), "--stage", "preflight", "--no-c99", "--report-out", repRunBad]);
+    assert.equal(rRunBad.code, 1, `补齐 facade.jn 后运行期断言失败必须拦截，实得 ${rRunBad.code}:\n${rRunBad.out}`);
+    const jRunBad = readReport(repRunBad);
+    assert.equal(jRunBad.c4_revdeps.failed, 1);
+  });
+});
+
 runCase("2l. C1 目标类型析构效果 typeDropEff 拦截锁（无函数直接调 IO，仅结构体字段析构引入 IO，击杀撤回变异 V6）", () => {
   withTempDir("jenny-stdtest-2l-", (dir) => {
     writeFiles(dir, {
