@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 462,
+    "D": 464,
     "T": 24,
     "G": 64,
     "AF": 6,
@@ -1290,6 +1290,16 @@
       "task": "T-20261211-s0-slice-mod",
       "at": "2026-12-11T11:11:45.776Z",
       "note": "preflight 台账点名过宽 / 豁免字面匹配误放行"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D463",
+        "D464"
+      ],
+      "task": "T-20261211-s0-slice-mod",
+      "at": "2026-12-11T11:40:44.952Z",
+      "note": "claude-acceptance: jrt fn-value name collision; trait contract not woven into impl"
     }
   ]
 }
