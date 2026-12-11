@@ -1,0 +1,3 @@
+module case
+import case.inner.{helper}
+fn ok() -> i64 { return helper() }

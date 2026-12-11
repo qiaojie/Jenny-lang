@@ -1,0 +1,12 @@
+// 闭包体内前向调用：被调函数真正写入 mut 去向，必须报 E0203
+fn caller(mut dst: str) -> i64 {
+  val g = fn[mut dst](x: i64) -> i64 {
+    val s: String = String.from_str("hi")
+    store(mut dst, s.as_str())
+    return x
+  }
+  return g(1)
+}
+fn store(mut d: str, v: str) {
+  d = v
+}

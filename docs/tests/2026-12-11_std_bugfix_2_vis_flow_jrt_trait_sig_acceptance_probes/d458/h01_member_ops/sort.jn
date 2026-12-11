@@ -1,0 +1,2 @@
+import std.slice.{sort}
+fn f() -> i64 { return 1 }

@@ -1,0 +1,2 @@
+module case.inner
+pub fn helper() -> i64 { return 2 }

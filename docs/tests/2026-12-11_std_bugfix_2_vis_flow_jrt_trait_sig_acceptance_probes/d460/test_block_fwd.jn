@@ -1,0 +1,8 @@
+pub fn caller(s: mut []str) {
+  var order: [2]isize = [2]isize { 0, 0 }
+  later_helper(s, order.as_mut_slice())
+}
+fn later_helper(s: mut []str, order: mut []isize) {
+  s.swap(0, 1)
+  order[0] = 1
+}

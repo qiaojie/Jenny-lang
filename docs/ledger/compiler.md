@@ -116,19 +116,20 @@
 | [**D450**](#d450) | `jrt`：`arena []T` / `arena(mut) []T` 经 `.get()?` / `.get_mut()?` 派生的切片视图缺少元素字典 `dicts`，调用用户 `impl Trait for []T` / `mut []T` 报 `illtyped：未定义的方法 view.*`；`check` 零诊断、C99 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 第 0 步触点全扫（[`slice_sources.jn`](../tests/2026-12-11_std_bugfix_1_step0/slice_sources.jn)） | compiler/runtime/arena_rt.ts（`ArenaPtrV` + `makeSliceView`）+ backend/js/gen.ts | 🟡 Minor | 开放 | 待排期（基线既有、跨 `arena_rt.ts` 数据结构，按 SOP §4.3 另案登记） |
 | [**D451**](#d451) | `develop` `f062e498`（S0 冻结 `std.mem` 英文蓝图）给 `library/std/mem/mod.jni` 的 `jenny_test` 增至 3 个测试块后，两处写死旧计数的回归断言过期：`E20` `exec_tests.ts`「D340 #3 std.mem CLI」仍断言 `通过 1，未通过 0`（实得 `通过 3`），`E49` T13 `p1b_codegen_tests.ts`「P2B_E0339-P54」仍断言全依赖收集 2 条（实得 4 条）；`regress --full` 48 / 50 | `T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收主控实测（[`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)），merge-base `c3fb906e` 基线副本 1:1 复现 | compiler/tests/runtime/exec_tests.ts、compiler/tests/c99/p1b_codegen_tests.ts（回归断言期望值） | 🟠 Medium | 已验收 | 已按用户决策 `Q2 = A` 随 `T-20261211-ffi-1-raw-phantom-unsafe-api` 顺带修复（提交 `89a4f150`），待独立验收 |
 | [**D452**](#d452) | 经句柄或原生指针给内层字段赋值（`h.x = 3`，`h: handle(own) T` / `handle T`；`p.x = 3`，`p: raw(mut) T`）报 `E0348_TYPE_NOT_PROVABLE`「赋值目标类型推不出（检查器能力缺口）」，而 `R08 §2.5` 第 7 条要求对句柄值 / 原生指针直接写 `T` 的字段一律报 `E0339`；拒绝结论正确，仅诊断码与提示偏离 | `T-20261211-ffi-1-raw-phantom-unsafe-api` 独立验收留出探针 `H14b`、`H14c`（[`2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)），merge-base `c3fb906e` 基线句柄形态 1:1 复现 | verify/decl_check（赋值目标 `LValue` 成员路径定型） | 🟡 Minor | 开放 | 随 `FFI-2` 或赋值目标定型簇 |
-| [**D453**](#d453) | 所有权检查器按**裸函数名**取调用签名：本模块（或无清单单文件）自声明的只读形参自由函数 `take(dest: i64)` 与导入模块的同名函数 `take(mut dest: …)` 并存时，非限定调用 `take(7)` 被误报 `E0106`“调用 mut 形参 dest 必须写 mut”（同类 `own` 场景报错里的形参名也串成对方的 `p0`）；限定调用 `util.take(x)` 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 独立验收留出探针（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) `h08_d453_sig_bare_name`），merge-base `c3fb906e` 基线 1:1 复现 | compiler/src/verify/ownership/call.ts（`checkCallModes` / `callSig` 回退 `ctx.in.model.sigs.get(call.callee.name)`）及签名表建表处 | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c` / `8ba890e6`） |
+| [**D453**](#d453) | 所有权检查器按**裸函数名**取调用签名：本模块（或无清单单文件）自声明的只读形参自由函数 `take(dest: i64)` 与导入模块的同名函数 `take(mut dest: …)` 并存时，非限定调用 `take(7)` 被误报 `E0106`“调用 mut 形参 dest 必须写 mut”（同类 `own` 场景报错里的形参名也串成对方的 `p0`）；限定调用 `util.take(x)` 正常 | `T-20261211-std-bugfix-1-slice-str-contract-cli` 独立验收留出探针（[报告](../tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_acceptance.md) `h08_d453_sig_bare_name`），merge-base `c3fb906e` 基线 1:1 复现 | compiler/src/verify/ownership/call.ts（`checkCallModes` / `callSig` 回退 `ctx.in.model.sigs.get(call.callee.name)`）及签名表建表处 | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c` / `8ba890e6`） |
 | [**D454**](#d454) | 非泛型类型别名指向已实例化的泛型结构体（`type BI = Bx<i64>`）后经别名调用该结构体的泛型关联函数（`BI.make()`，`impl<T> Bx<T> { fn make() -> Bx<T> }`），检查器报 `E0345`“调用的泛型实参无法从实参与期望类型推出（存在始终未定的类型形参）”，别名携带的类型实参 `i64` 没有代入 `T` | `T-20261211-ffi-1-raw-phantom-unsafe-api` 复核验收留出探针 `R03`（[`2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)），merge-base `3059f917` 基线 1:1 复现 | verify/decl_check（关联调用宿主经别名展开时的泛型实参代入） | ⚪ 能力缺口 | 开放 | 待排期（基线既有、保守误拒、非健全性；与已归档 `D417`“泛型别名不带实参作路径头”同族不同形） |
 | [**D455**](#d455) | 可空类型作 trait `impl` 目标时，方法返回类型写具体可空类型（`impl FromJ for i64? { pub fn make() -> i64? }`）报 `E0511`“未满足 trait 方法（缺失或签名不符）”，写 `-> Self` 却零诊断；两种写法在 `Self = i64?` 下等价 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q02` / `q02b`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | verify/decl_check（trait `impl` 方法签名比对时 `Self` 与可空目标的代换） | 🟡 Minor | 开放 | 待排期（保守误拒；`G-63` 若选 A 开放泛型可空目标，须先修本条） |
 | [**D456**](#d456) | `jrt`：带约束泛型助手以可空类型实参调用关联函数（`fn g<T: FromJ>() -> T { return T.make() }`，`g<i64?>()`）报 `illtyped`“未定义的关联函数 `T?.make`”；`check` 零诊断，C99 `--rt-audit=alloc` 返回 `0`、`LIVE_ALLOCS=0` | `T-20261211-metaprog-proposals-review` 定点复核探针 `q03c`（[README](../tests/2026-12-11_metaprog_rereview_probes/README.md)） | backend/js/gen.ts + runtime/jrt（可空类型实参的见证 / 关联函数分派） | 🟡 Minor | 开放 | 待排期（检查器与参考执行不一致；`G-63` 若选 A 须先修本条） |
 | [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
-| [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c` / `8ba890e6`） |
+| [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c` / `8ba890e6`） |
 | [**D459**](#d459) | `std_test` 规模探针对不终止（或极慢）目标逐点跑满 `--scale-budget`：同组较小规模点已 `timeout` 仍继续跑更大 N，且无墙钟上限，最坏耗时约为“点数 × 单点预算 × 约 1.5 s/百万步”；M3 变异（循环置换删收尾）在 40 点规模探针、预算 2 亿步下空转 47 分钟仍未结束 | `T-20261211-s0-slice-sort` 独立验收变异脚本卡住（2026-12-11 `claude-code` 排查实测） | tools/std_test/runner.ts（Step 3b 规模探针逐点循环） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已补组内早停 + `--scale-time-limit` + `9d` 回归锁） |
-| [**D460**](#d460) | 同模块直接调用**定义在调用者之后**的具名函数时，所有权检查器查不到被调方 `FlowImpl`，回退 `FlowContract`，对“`mut` 视图形参 + 另一个局部 `mut` 视图实参”的调用误报 `E0203`（诊断注“此处使用签名契约”）；同样的函数挪到调用者之前即零诊断，与 `R09 §4.1`“直接调用选用 `FlowImpl`、调用图强连通分量求不动点”不符 | `T-20261211-s0-slice-sort` 独立验收（编码器首轮 `E0203` 自愈归因；[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)，探针 `x_d460_forward_ref_e0203`） | verify/ownership/origin.ts（无 `FlowImpl` 时回退契约）+ verify/ownership/flow.ts（按源码顺序逐函数登记 `ledger.impls`） | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
+| [**D460**](#d460) | 同模块直接调用**定义在调用者之后**的具名函数时，所有权检查器查不到被调方 `FlowImpl`，回退 `FlowContract`，对“`mut` 视图形参 + 另一个局部 `mut` 视图实参”的调用误报 `E0203`（诊断注“此处使用签名契约”）；同样的函数挪到调用者之前即零诊断，与 `R09 §4.1`“直接调用选用 `FlowImpl`、调用图强连通分量求不动点”不符 | `T-20261211-s0-slice-sort` 独立验收（编码器首轮 `E0203` 自愈归因；[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)，探针 `x_d460_forward_ref_e0203`） | verify/ownership/origin.ts（无 `FlowImpl` 时回退契约）+ verify/ownership/flow.ts（按源码顺序逐函数登记 `ledger.impls`） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D461**](#d461) | `preflight` 第 2 项“台账点名”过宽：交接单“要做什么”部分出现的任意 `Dxxx`（含排期依赖、验收附加条件等非本单处理对象）都要求本单改台账或在任务日志写豁免；`frozen` 模式 std 编码器只能写 `.jn`，遇到即无法闭环，只能 `REPORT_ISSUE` 停单并耗掉预检重试 | `T-20261211-s0-slice-mod` 决策单 Q1（交接单两处提到已关闭的 `D429`；2026-12-11 `claude-code` 排查） | tools/preflight.ts（第 2 项“台账点名”，约第 845–853 行） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已收紧 `extractNamedLedgerIds` + 回归锁） |
 | [**D462**](#d462) | `preflight` 第 2 项豁免判定对任务日志全文做字面匹配 `/无需更新\s*(R15\s*)?台账/`，引述或条件语境（编码器 `REPORT_ISSUE` 原文“……就在任务日志中写明「无需更新台账」”）也会命中而误放行；实测 `orch/T-20261211-s0-slice-mod` @ `cae0ce20` 未作任何声明即“全部通过” | `T-20261211-s0-slice-mod` 决策单 Q1 排查（2026-12-11 `claude-code` 实测） | tools/preflight.ts（第 2 项 `exempt` 判定，约第 850 行） | 🟡 Minor | 已修，待验收线关闭 | `S0` 工具清障收口（2026-12-11，已改 `hasStructuredLedgerExemption` + 回归锁） |
-| [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
-| [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
+| [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
+| [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（待裁定） | 待用户裁定空块盖章固有方法契约口径后排期 |
+| [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
 
 ## 条目详情
 
@@ -1523,6 +1524,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；经发号器领号；基线既有、与本单 `D443`（C99 / `jrt` 后端契约键）根因独立，不在本单范围）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：`borrow_cfg/{ir,build,types}.ts` 与 `ownership/{call,origin}.ts` 统一按 `declKey`（`unameOfKey`）与精确 `std::std.mem:{swap,replace,take}` 判定签名并彻底删除四处裸名/末段回退（保留无 `declKey` 内存单检路径的 `mem.*` 识别与 `headKey` 兜底）；新增 `E0106-P31`/`P32` 与 `flow_summary_tests.ts` `T67` 锁死，撤回变异 `M3a`/`M3b` 均被击杀（提交 `f957055c` / `8ba890e6`）
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
 
 ### D454
 
@@ -1590,6 +1592,7 @@
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `d9515abb` 实测）
   - 仍开放（2026-12-11 `claude-acceptance` 于 `T-20261211-s0-slice-mod` 验收复现：`std.slice` 门面已落地，外部有清单包与无清单单文件直接导入 `std.slice.ops` / `search` / `sort` 三个 `pkg` 子模块仍零诊断；反例探针 `neg/N11`～`N13`、`pkg_e0504_{ops,search,sort}` 见[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，修后可直接转回归锁）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：`module/package.ts` 补齐 `visMap` 短键匹配（`relDirDotted` 仅限 `mod`/`pkg` 门面文件）、`effectiveMemberVis` 整模块 `pub import` 子模块名登记，统一 `checkImportEdgeVisibility` 打通有/无清单路径对 `std` 跨包 `pkg` 子模块的 `E0504` 门禁（保留 `std` 内部互见、`import std.slice`、`import std.{io}` 与 `import std.io.{nope}` 仅报 `E0347`）；新增 `E0504-N4..N10`/`P4..P6` 与 `flow_summary_tests.ts` `T64`，撤回变异 `M1` 被击杀（提交 `f957055c` / `8ba890e6`）
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
 
 ### D459
 
@@ -1622,6 +1625,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `3e036d18` 实测）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：`verify/ownership/flow.ts` 按 `R09 §4.1` 实现模块内调用图 + Tarjan SCC 逆拓扑序 + 四字段（`ret`/`dests`/`reborrowRet`/`reborrowDests`）单调最小不动点推导与完整干跑回滚（触顶回退保守 `FlowContract`），并细化 `E0203` 签名契约回退路径 `fixRecipe`；新增 `E0203-P18`/`N86`/`N87` 与 `flow_summary_tests.ts` `T65`/`T66`（含 D236 覆盖转移与 SCC 上限回退），撤回变异 `M2` 被击杀（提交 `f957055c`）
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
 
 ### D461
 
@@ -1664,6 +1668,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `8b144245` 实测，`compiler/src` 与基线一致）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：`backend/js/gen.ts` 将 `gpPlain` `IdentExpr` 函数值查询改为按 `unameOfKey(e.declKey)` 定位（同步以 `FnInfo.key` 统一 `this.contracts` 查表并移除 `:6372`/`:6586` 在 `declKey` 非空时的裸名回退）；新增双后端回归 `std_bugfix_2_tests.ts` 用例 1–2（覆盖 `std.slice` 私有函数、`.jni` 测试助手与用户跨模块同名/泛型函数值），撤回变异 `M4` 被击杀（提交 `f957055c`）
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
 
 ### D464
 
@@ -1678,6 +1683,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `8b144245` 实测，`compiler/src` 与基线一致）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：在中立层 `sema/type_subst.ts` 新增唯一入口 `resolveEffectiveFnContracts` / `rebindTraitContractExpr` / `mergeTraitDeclContracts`（处理位置对齐形参改名、词法遮蔽、`Self`/类型形参代换、剥离抽象 `Self` 过期 `ext: "package"`、`requires` 继承不叠加更强前置与 `ensures` 恒合取），接入 `backend/js/gen.ts`、`backend/lower/mono.ts`（含 `crossModCalledFnKeys` 保障跨 TU 契约私有助手链接）、`backend/c99/{context,emit_stmt}.ts`（`fnState.contracts` 保障 `old(...)` 身份一致）与连带小修 `decl_rules.ts` `E0507`/`E0508` 改名比较；新增 `std_bugfix_2_tests.ts` 用例 3–8 及 `E0507-P8`/`N2`、`E0508-N2`，撤回变异 `M5` 被击杀（提交 `f957055c`）
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**
 
 ### D465
 
@@ -1691,6 +1697,18 @@
 - **修法 / 关闭条件**：先请用户裁定空块盖章 `impl Trait for Type {}` 的契约作用域（直接调固有方法是否受 Trait 契约约束，还是仅经 Trait 视图/泛型/dyn 路径检查）；拍板后统一补齐 `mono.ts:recordVTable` 空块固有方法解析与双后端契约织入并加回归锁后关闭
 - **状态轨迹**：
   - 开放（🟡 Minor，待裁定，2026-12-11 `agy-code` 依 `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充 #1 经发号器领号登记）
+
+### D467
+
+> **`decl_check` 按裸名把局部闭包绑定 `take` / `swap` / `replace` 当作 `std.mem` 原语，误报类型错误**
+
+- **来源**：`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收（`claude-acceptance`，2026-12-12，[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，探针 `d453/d467_local_take_noimport.jn`、`d467_local_take_with_import.jn`、`d467_local_swap_noimport.jn`、`d467_local_replace_noimport.jn`，对照 `d467_ctrl_renamed.jn`）；经 `node tools/ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/verify/decl_check/call_sig.ts`（`memCallKind`：`IdentExpr` 名为 `swap` / `replace` / `take` 时只查 `dc.in.idx.fns`，查不到即按原语处理，未先排除局部绑定 / 形参 / 闭包值）
+- **运行违例**：否（保守误拒）
+- **现象**：`fn ok() -> i64 { val take = fn(d: i64) -> i64 { return d + 1 }; return take(2) }` 报 `E0348_TYPE_NOT_PROVABLE`；同形 `swap` 报 `E0345` + `E0346`（“签名要求 2 个”），`replace` 报 `E0346`；把绑定改名为 `tk` 零诊断；有无 `import std.mem` 结论相同。基线 `f2290d27` 同样复现（另叠报所有权层 `E0106`，该层由本单 `D453` 改按 `declKey` 后已消失）
+- **修法 / 关闭条件**：`memCallKind` 与所有权层同口径：带 `declKey` 的被调只认 `std.mem` 的三个声明键；无 `declKey` 时先查局部绑定，命中即非原语；补“局部闭包同名 / 改名”成对同构语料
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-12 `claude-acceptance` 登记；基线既有，与 `D453` 所有权层根因独立，不阻塞本单）
 
 ## 临时措施
 

@@ -1,0 +1,13 @@
+module case.b
+pub trait Pick {
+  fn pick(self, i: isize) -> isize
+    ensures result >= 0
+}
+pub struct SB {
+  pub n: isize,
+}
+impl Pick for SB {
+  pub fn pick(self, i: isize) -> isize {
+    return i
+  }
+}

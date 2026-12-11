@@ -1,0 +1,4 @@
+fn ok() -> i64 {
+  val swap = fn(d: i64) -> i64 { return d + 1 }
+  return swap(2)
+}

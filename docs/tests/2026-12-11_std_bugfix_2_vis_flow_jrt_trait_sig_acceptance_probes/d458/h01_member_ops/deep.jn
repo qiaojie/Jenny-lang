@@ -1,0 +1,2 @@
+import std.slice.ops.{first}
+fn f() -> i64 { return 1 }

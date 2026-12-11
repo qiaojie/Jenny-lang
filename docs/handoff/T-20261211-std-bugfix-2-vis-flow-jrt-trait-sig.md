@@ -156,3 +156,13 @@
 - 【D464·探针维度】再补几类：跨模块 Trait（Trait 在模块 A，契约里调用 A 的私有助手函数；impl 在模块 B）的 jrt 和 C99 双后端运行，并验证 C99 链接时不缺符号；Trait 契约里带 old(...) 和 result，且 impl 返回 Result 时只在 ok 分支检查 ensures；按 delegate 合成的 impl 方法契约口径保持现状，并在日志写明。另外对 library/std/slice 的 jenny_test 块在 jrt 和 C99 各实跑一遍，并跑 E50，把运行期行为变化（例如违例报告位置移到 mod.jni）如实写进日志。
 - 【D464·jrt 接线】emitFn 目前不知道当前方法实现的是哪个 Trait 成员，这个信息只在 emitMethodAndOp 的 traitMember 参数上。接入 resolveEffectiveFnContracts 时，要把 traitMember 和 implDecl 从唯一来源一路传下来，不要在 emitFn 里按名字重新查 Trait 成员（违反 D443 的唯一入口纪律）。C99 的 emit_stmt.ts 有入口约 1899 行和 emitEnsuresChecks 约 1626 行两个调用点，都要改成读 fnState.contracts。
 - 【fuzz 号段】以 docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json 的 seed_range 为准，首号取 998320000，追加 allocations 时写明 phase。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`（2026-12-12，编排模式 `ACCEPTING`，`PASS_WITH_NOTES`）；报告 [`2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md`](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，留出探针 [`2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance_probes/`](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance_probes/)
+- **门禁（主控实测）**：`regress --full --fast` 50/50（含 `E16x` 交叉校验差异 0）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 fuzz `998320001` / `998320002`（`--gc-fault`）健全性缺陷全 0、`patch_census` `S+2 F+1 W+2`（均来自 `D460` 调用图完整遍历，非形状特判）
+- **修法性质**：`D458`、`D460`/`AF6`、`D453`、`D463`、`D464` 与 `decl_rules.ts` 连带小修均为**根本解决**；`h05_inv_pub` 回归锁到位；临时补丁 0
+- **撤回变异**：验收线独立 6 刀（SCC 上限置 0、不动点提前收敛、丢 Trait `ensures`、形参改名表置空、目录短键不限门面、删跨 TU 链接放行）全部击杀
+- **留出探针**：21 组五维探针（本地 / 成员导入 / 模块限定 / 同名异源 / 配对 `.jni`）全部符合预期；成对同构探针发现类型层既有误拒，新登记 [`D467`](../ledger/compiler.md#d467)（基线既有、根因独立，不计入本单）
+- **台账收尾**：`D453`、`D458`、`D460`、`D463`、`D464`（`compiler.md`）与 `AF6`（`ai_friction.md`）追加“已验收（根本）”并更新总览状态；`D465` 仍开放待裁定；`docs/plan/todo.md` `h05_inv_pub` 条目补注验收

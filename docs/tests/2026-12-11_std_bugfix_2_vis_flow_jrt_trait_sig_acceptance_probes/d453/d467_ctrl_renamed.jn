@@ -1,0 +1,5 @@
+import std.mem
+fn ok() -> i64 {
+  val tk = fn(d: i64) -> i64 { return d + 1 }
+  return tk(2)
+}

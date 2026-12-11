@@ -1,0 +1,5 @@
+import std.mem.{take}
+fn bad() -> i64? {
+  var o: i64? = 5
+  return take(o)
+}

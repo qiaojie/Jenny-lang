@@ -1,0 +1,12 @@
+// 自递归交换实参：b 经递归流入 d，必须报 E0203
+fn caller(mut dst: str) {
+  val s: String = String.from_str("hi")
+  rot(mut dst, "x", s.as_str(), 3)
+}
+fn rot(mut d: str, a: str, b: str, n: i64) {
+  if n == 0 {
+    d = a
+  } else {
+    rot(mut d, b, a, n - 1)
+  }
+}

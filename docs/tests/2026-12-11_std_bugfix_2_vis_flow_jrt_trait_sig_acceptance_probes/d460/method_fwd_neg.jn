@@ -1,0 +1,19 @@
+// impl 方法前向调用后续 impl 块中的方法：真正写入 mut 去向，必须报 E0203
+struct H {
+  n: i64,
+}
+impl H {
+  fn a(self, mut d: str, v: str) {
+    self.b(mut d, v)
+  }
+}
+impl H {
+  fn b(self, mut d: str, v: str) {
+    d = v
+  }
+}
+fn caller(mut dst: str) {
+  val h: H = H { n: 1 }
+  val s: String = String.from_str("x")
+  h.a(mut dst, s.as_str())
+}

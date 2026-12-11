@@ -1,0 +1,24 @@
+module case
+import case.util
+import case.util.{dbl}
+import std.slice
+fn tri(x: i64) -> i64 { return x + 100 }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+fn heapsort_range(x: i64) -> i64 { return x - 1 }
+fn cmp_desc(a: i64, b: i64) -> Ordering { return a.cmp(b) }
+pub fn main() -> i64 {
+  val a: i64 = apply(tri, 1)
+  val b: i64 = apply(dbl, 1)
+  val c: i64 = apply(util.dbl, 1)
+  val d: i64 = util.apply_tri(1)
+  val e: i64 = apply(heapsort_range, 10)
+  var v: [3]i64 = [3]i64 { 3, 1, 2 }
+  slice.sort_by(v.as_mut_slice(), cmp_desc)
+  val f: i64 = v[0]
+  return a * 1000000 + b * 100000 + c * 10000 + d * 1000 + e * 10 + f
+}
+pub fn verify() -> i64 {
+  val r: i64 = main()
+  assert(r == 101223091)
+  return r
+}

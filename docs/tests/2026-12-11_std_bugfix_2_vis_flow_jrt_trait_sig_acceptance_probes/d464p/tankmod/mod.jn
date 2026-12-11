@@ -1,0 +1,17 @@
+module case.tankmod
+import case.iface.{Gauge}
+pub struct Tank {
+  pub lv: isize,
+  pub bug: isize,
+}
+impl Gauge for Tank {
+  pub fn read(mut self, key: isize) -> isize
+    ensures self.lv == old(self.lv) + key
+  {
+    self.lv = self.lv + key
+    return self.lv + self.bug
+  }
+  pub fn level(self) -> isize {
+    return self.lv
+  }
+}

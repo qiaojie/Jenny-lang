@@ -1,0 +1,2 @@
+module lib.a
+pub fn open() -> i64 { return 1 }

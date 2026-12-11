@@ -12,7 +12,7 @@
 | [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
 | [**AF4**](#af4) | `jenny_syntax_card.md` 未列出整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 及 `checked_*`/`wrapping_*`/`unsigned_abs` 精确方法名与返回类型，导致 `claude-haiku-card` 触发 `CONTEXT_GAP`、`agy-flash-card` 经历 2 轮编译自愈（`E0348`→`E0345`） | `T-20261208-std-pilot-math-int` 独立验收（[`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后与 `AF3` 一并评估是否增补） |
 | [**AF5**](#af5) | 冻结蓝图要求 `chunk_size <= 0` 时“经内建切片操作无条件故障”，编码器却在生产 `.jn` 写了测试区内建 `assert(chunk_size > 0)`；编译器因 `D269` 兼容期静默放行、`SKILL.md` `R-Std-1` 条也未给标量前置条件的无条件故障写法 | `T-20261211-s0-slice-ops` 独立验收（[`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)） | `SKILL_GAP` / `COMPILER_DEFECT`（`D269`） | 🟡 Minor | 开放 | 待排期（`SKILL.md` `R-Std-1` 补写法与禁用提示；编译器侧随 `D269` 收紧） |
-| [**AF6**](#af6) | 编码器把稳定排序的置换步骤抽成定义在调用者之后的私有函数 `apply_permutation(s, order.as_mut_slice())`，编译器因前向引用回退签名契约误报 `E0203`（`D460`），诊断给的修法（改拥有值 / 调用点先取视图）不对路，编码器只能靠内联绕开，多花 1 轮编译自愈 | `T-20261211-s0-slice-sort` 独立验收（[`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)） | `COMPILER_DEFECT`（`D460`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 已修，待验收线关闭 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（随 `D460` 根治，提交 `f957055c`） |
+| [**AF6**](#af6) | 编码器把稳定排序的置换步骤抽成定义在调用者之后的私有函数 `apply_permutation(s, order.as_mut_slice())`，编译器因前向引用回退签名契约误报 `E0203`（`D460`），诊断给的修法（改拥有值 / 调用点先取视图）不对路，编码器只能靠内联绕开，多花 1 轮编译自愈 | `T-20261211-s0-slice-sort` 独立验收（[`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)） | `COMPILER_DEFECT`（`D460`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（随 `D460` 根治，提交 `f957055c`） |
 
 ## 条目详情
 
@@ -107,3 +107,4 @@
 - **状态轨迹**：
   - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_sort_acceptance.md`）
   - → **已修，待验收线关闭（根本，2026-12-11，`agy-code`，`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`）**：随 `D460` 在 `verify/ownership/flow.ts` 实现模块内调用图 Tarjan SCC 逆拓扑序与四字段单调最小不动点推导，前向直接调用不再回退 `FlowContract` 误报 `E0203`；并细化 `FlowContract` 回退路径的 `E0203` 诊断修法提示（注明签名契约回退原因及具名直接调用建议）；提交 `f957055c`
+  - → **已验收（根本，报告 2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md）**

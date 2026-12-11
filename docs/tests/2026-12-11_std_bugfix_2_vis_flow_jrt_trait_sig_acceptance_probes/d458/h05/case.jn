@@ -1,0 +1,3 @@
+module case
+import std.slice.{ops}
+fn f() -> i64 { return 1 }
