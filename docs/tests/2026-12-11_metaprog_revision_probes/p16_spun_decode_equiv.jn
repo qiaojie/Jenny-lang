@@ -1,32 +1,55 @@
 pub error JsonError {
-    MissingField = "missing required json field",
+    MissingField { field: String } = "missing required json field",
     UnexpectedToken = "unexpected json token",
+}
+
+pub trait FromJson {
+    fn from_json(mut p: MockParser) -> Self ! JsonError
+}
+
+pub struct Address {
+    pub city: String,
+    pub zip: i64,
 }
 
 pub struct User {
     pub id: i64,
     pub name: String,
     pub email: String?,
-    pub tag: heap i64,
+    pub addr: Address,
     pub password_hash: String = "",
 }
 
 pub struct MockParser {
     pub step: isize,
-    pub mode: i64, // 0 = email is explicit null; 1 = email is some; 2 = missing name
+    pub mode: i64, // 0 = email explicit null + unknown key; 1 = email some; 2 = missing name
+    pub in_addr: bool,
+    pub addr_step: isize,
 }
 
 impl MockParser {
     pub fn peek_done(self) -> bool {
+        if self.in_addr {
+            return self.addr_step >= 2
+        }
         if self.mode == 2 {
             return self.step >= 3
+        }
+        if self.mode == 0 {
+            return self.step >= 5 // includes 1 unknown key skipped via skip_unknown_value
         }
         return self.step >= 4
     }
 
     pub fn read_key(mut self) -> String ! JsonError
-        ensures self.step == old(self.step) + 1
+        ensures self.step >= old(self.step) && self.addr_step >= old(self.addr_step)
     {
+        if self.in_addr {
+            val ak: isize = self.addr_step
+            self.addr_step += 1
+            if ak == 0 { return "city" }
+            return "zip"
+        }
         val k: isize = self.step
         self.step += 1
         if k == 0 { return "user_id" }
@@ -35,120 +58,221 @@ impl MockParser {
             return "user_name"
         }
         if k == 2 {
-            if self.mode == 2 { return "tag" }
+            if self.mode == 2 { return "addr" }
             return "email"
         }
-        return "tag"
+        if k == 3 {
+            if self.mode == 0 { return "extra_unknown" }
+            return "addr"
+        }
+        return "addr"
     }
 
-    pub fn parse_i64(mut self) -> i64 ! JsonError {
+    pub fn try_null(mut self) -> bool
+        ensures self.step == old(self.step)
+    {
+        return self.mode == 0
+    }
+
+    pub fn skip_unknown_value(mut self) -> void ! JsonError
+        ensures self.step == old(self.step)
+    {
+    }
+
+    pub fn enter_addr(mut self) -> void ! JsonError
+        ensures self.in_addr == true
+    {
+        self.in_addr = true
+        self.addr_step = 0
+    }
+
+    pub fn leave_addr(mut self) -> void ! JsonError
+        ensures self.in_addr == false
+    {
+        self.in_addr = false
+    }
+
+    pub fn read_i64(mut self) -> i64 ! JsonError
+        ensures self.step == old(self.step)
+    {
+        if self.in_addr { return 10001 }
         return 7
     }
 
-    pub fn parse_string(mut self) -> String ! JsonError {
+    pub fn read_string(mut self) -> String ! JsonError
+        ensures self.step == old(self.step)
+    {
+        if self.in_addr { return "Tokyo" }
+        if self.step == 3 { return "a@b.io" }
         return "alice"
-    }
-
-    pub fn parse_opt_string(mut self) -> String? ! JsonError {
-        if self.mode == 0 { return null }
-        return "a@b.io"
-    }
-
-    pub fn parse_heap_i64(mut self) -> heap i64 ! JsonError {
-        return new heap i64 { 99 }
     }
 }
 
-// Hand-written equivalent of P-16 v2.1 §4.4 .spun expansion for User
-// Uses two-slot pattern (seen bool + single-layer nullable) and built-in T?.take()
+// Unified bounded generic helper (P-16 v2.2 R-1): dispatches any U: FromJson
+fn parse_field<U: FromJson>(mut p: MockParser) -> U ! JsonError {
+    return U.from_json(mut p)
+}
+
+impl FromJson for i64 {
+    pub fn from_json(mut p: MockParser) -> i64 ! JsonError {
+        return p.read_i64()
+    }
+}
+
+impl FromJson for String {
+    pub fn from_json(mut p: MockParser) -> String ! JsonError {
+        return p.read_string()
+    }
+}
+
+impl FromJson for Address {
+    pub fn from_json(mut p: MockParser) -> Address ! JsonError {
+        return decode_struct_address(mut p)
+    }
+}
+
+impl FromJson for User {
+    pub fn from_json(mut p: MockParser) -> User ! JsonError {
+        return decode_struct_user(mut p)
+    }
+}
+
+// Hand-written equivalent of P-16 v2.2 §4.4 .spun expansion for nested Address
+fn decode_struct_address(mut p: MockParser) -> Address ! JsonError {
+    var seen_city: bool = false
+    var slot_city: String? = null
+    var seen_zip: bool = false
+    var slot_zip: i64? = null
+
+    p.enter_addr()?
+    while !p.peek_done() {
+        val key: String = p.read_key()?
+        var matched: bool = false
+        if true {
+            if key == "city" {
+                slot_city = parse_field<String>(mut p)?
+                seen_city = true
+                matched = true
+            }
+        }
+        if true {
+            if key == "zip" {
+                slot_zip = parse_field<i64>(mut p)?
+                seen_zip = true
+                matched = true
+            }
+        }
+        if !matched { p.skip_unknown_value()? }
+    }
+    p.leave_addr()?
+
+    if !seen_city { raise JsonError.MissingField { field: "city" } }
+    guard slot_city.take() is some(val_city) else { raise JsonError.MissingField { field: "city" } }
+    if !seen_zip { raise JsonError.MissingField { field: "zip" } }
+    guard slot_zip.take() is some(val_zip) else { raise JsonError.MissingField { field: "zip" } }
+
+    return Address {
+        city: val_city,
+        zip: val_zip
+    }
+}
+
+// Hand-written equivalent of P-16 v2.2 §4.4 .spun expansion for User:
+// - unified generic dispatch via parse_field<U: FromJson>
+// - nullable field email: String? dispatches via try_null() + parse_field<String> ($f.type.inner)
+// - nested FromJson user struct addr: Address dispatches via parse_field<Address>
+// - unknown key skipped via skip_unknown_value()
+// - record payload JsonError.MissingField { field: String }
 fn decode_struct_user(mut p: MockParser) -> User ! JsonError {
-    // 1. Transparent top-level @spin for slot declarations
     var seen_id: bool = false
     var slot_id: i64? = null
     var seen_name: bool = false
     var slot_name: String? = null
     var seen_email: bool = false
     var slot_email: String? = null
-    var seen_tag: bool = false
-    var slot_tag: heap? i64 = null
+    var seen_addr: bool = false
+    var slot_addr: Address? = null
 
-    // 2. Parse loop (owned String key does not freeze mut p)
     while !p.peek_done() {
         val key: String = p.read_key()?
         var matched: bool = false
         if true {
             if key == "user_id" {
-                slot_id = p.parse_i64()?
+                slot_id = parse_field<i64>(mut p)?
                 seen_id = true
                 matched = true
             }
         }
         if true {
             if key == "user_name" {
-                slot_name = p.parse_string()?
+                slot_name = parse_field<String>(mut p)?
                 seen_name = true
                 matched = true
             }
         }
         if true {
             if key == "email" {
-                slot_email = p.parse_opt_string()?
+                if p.try_null() {
+                    slot_email = null
+                } else {
+                    slot_email = parse_field<String>(mut p)?
+                }
                 seen_email = true
                 matched = true
             }
         }
         if true {
-            if key == "tag" {
-                slot_tag = p.parse_heap_i64()?
-                seen_tag = true
+            if key == "addr" {
+                slot_addr = parse_field<Address>(mut p)?
+                seen_addr = true
                 matched = true
             }
         }
         if !matched {
-            raise JsonError.UnexpectedToken
+            p.skip_unknown_value()?
         }
     }
 
-    // 3. Required-field check and single-layer unwrap before StructLit
-    if !seen_id { raise JsonError.MissingField }
-    guard slot_id.take() is some(val_id) else { raise JsonError.MissingField }
-    if !seen_name { raise JsonError.MissingField }
-    guard slot_name.take() is some(val_name) else { raise JsonError.MissingField }
-    if !seen_email { raise JsonError.MissingField }
+    if !seen_id { raise JsonError.MissingField { field: "user_id" } }
+    guard slot_id.take() is some(val_id) else { raise JsonError.MissingField { field: "user_id" } }
+    if !seen_name { raise JsonError.MissingField { field: "user_name" } }
+    guard slot_name.take() is some(val_name) else { raise JsonError.MissingField { field: "user_name" } }
+    if !seen_email { raise JsonError.MissingField { field: "email" } }
     val val_email: String? = slot_email.take()
-    if !seen_tag { raise JsonError.MissingField }
-    guard slot_tag.take() is some(own val_tag) else { raise JsonError.MissingField }
+    if !seen_addr { raise JsonError.MissingField { field: "addr" } }
+    guard slot_addr.take() is some(val_addr) else { raise JsonError.MissingField { field: "addr" } }
 
     return User {
         id: val_id,
         name: val_name,
         email: val_email,
-        tag: own val_tag
+        addr: val_addr
     }
 }
 
 pub fn main() -> i64 {
-    // Case 0: explicit email = null must succeed and preserve null (not MissingField)
-    var p0 = MockParser { step: 0, mode: 0 }
-    val u0: User = decode_struct_user(mut p0) catch { return 10 }
-    if u0.id != 7 || u0.name != "alice" || u0.email != null || *u0.tag != 99 || u0.password_hash != "" {
+    // Case 0: explicit email = null + unknown key skipped + nested Address decoded
+    var p0 = MockParser { step: 0, mode: 0, in_addr: false, addr_step: 0 }
+    val u0: User = parse_field<User>(mut p0) catch { return 10 }
+    if u0.id != 7 || u0.name != "alice" || u0.email != null || u0.addr.city != "Tokyo" || u0.addr.zip != 10001 || u0.password_hash != "" {
         return 11
     }
 
-    // Case 1: email = some("a@b.io") must succeed
-    var p1 = MockParser { step: 0, mode: 1 }
-    val u1: User = decode_struct_user(mut p1) catch { return 20 }
+    // Case 1: email = some("a@b.io") + nested Address decoded
+    var p1 = MockParser { step: 0, mode: 1, in_addr: false, addr_step: 0 }
+    val u1: User = parse_field<User>(mut p1) catch { return 20 }
     if u1.email is some(em) {
         if em != "a@b.io" { return 21 }
     } else {
         return 22
     }
 
-    // Case 2: missing required field "user_name" must return err(JsonError.MissingField)
-    var p2 = MockParser { step: 0, mode: 2 }
-    val r2: User ! JsonError = decode_struct_user(mut p2)
-    if r2 is err(JsonError.MissingField) {
-        return 0
+    // Case 2: missing required field "user_name" returns MissingField { field: "user_name" }
+    var p2 = MockParser { step: 0, mode: 2, in_addr: false, addr_step: 0 }
+    val r2: User ! JsonError = parse_field<User>(mut p2)
+    if r2 is err(JsonError.MissingField { field }) {
+        if field == "user_name" { return 0 }
+        return 31
     }
     return 30
 }

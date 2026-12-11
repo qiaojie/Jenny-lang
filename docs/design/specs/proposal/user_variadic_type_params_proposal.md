@@ -1,15 +1,15 @@
-# P-29b：用户代码受控开放可变个数泛型参数包（`<...T>`）提案（`v1.1`）
+# P-29b：用户代码受控开放可变个数泛型参数包（`<...T>`）提案（`v1.2`）
 
 - **提案编号**：`P-29b`
-- **版本**：`v1.1`（2026-12-11 按[附录 A（独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)逐项闭环 6 Major / 6 Minor，对账见[附录 B](#附录-bv1--v11-独立红队评审修订对账表2026-12-11)；承接已归档原案 [`P-29` (`P-29a`)](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) §7 第二步）
+- **版本**：`v1.2`（2026-12-11 按[附录 A（独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)与[附录 C（`v1.1` 定点复核报告）](#附录-cv11-定点复核claude-acceptance2026-12-11)全项闭环，含 R-1 保留前缀口径统一；对账见[附录 B](#附录-bv1--v11-独立红队评审修订对账表2026-12-11)与[附录 D](#附录-dv11--v12-定点复核修订对账表2026-12-11)；承接已归档原案 [`P-29` (`P-29a`)](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md) §7 第二步）
 - **提案级别**：A 级（向用户 `@spin fn` 模板开放 `<...T>` 类型参数包、异构形参包与编译期展开，补齐完整 `R14` 产生式）
-- **状态**：📋 **`v1.1` 红队评审闭环修订完成（含 `jrt` + `C99 --rt-audit=alloc` 双端实测等价原型），待复审与 `P29b-Q1`～`Q6` 拍板**
-- **优先级**：**P1（`v0.3` 元编程三件套收官拼图，与 `P-30 v2`、`P-16 v2.1` 协同落地）**
-- **建议实施阶段**：**`v0.3` Wave 2B（紧接 `P-30` `S3-Spin-4` 与 `P-16 v2.1` 落地，单切片 `P29b-1`，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
+- **状态**：📋 **`v1.2` 定点复核闭环完成（0 Blocker / 0 Major / 0 遗留 Minor，含 `jrt` + `C99 --rt-audit=alloc` 双端实测等价原型），待 `P29b-Q1`～`Q6` 用户拍板**
+- **优先级**：**P1（`v0.3` 元编程三件套收官拼图，与 `P-30 v2`、`P-16 v2.2` 协同落地）**
+- **建议实施阶段**：**`v0.3` Wave 2B（紧接 `P-30` `S3-Spin-4` 与 `P-16 v2.2` 落地，单切片 `P29b-1`，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
 - **关联规范与提案**：
   - 前序已落地（只读归档）：[`P-29` (`P-29a`)](../../archive/v0.2-landed-proposals/variadic_type_params_and_tuple_declaration_proposal.md)（`@builtin` 专用 `<...T>` / `pub ...p: T`、`Tuple<...T>`、`.pN`、元组模式、`E0116`/`E0117` 与 `T12` 转正均已验收合入 `R01`/`R02`/`R14`/`R15`/`R17`）
   - 现行参考：[`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §7](../reference/02_type_system.md)、[`R03` §1/§3](../reference/03_traits_and_generics.md)、[`R08`](../reference/08_ownership_and_borrowing.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
-  - 协同专章与提案：待建 **`R19`**（[`P-30 v2`](./spin_metaprogramming_proposal.md) `@spin` 与 `const fn`，含 2026-12-11 附录 F / F.6 校订）、[`P-16 v2.1`](./compile_time_reflection_and_meta_attributes_proposal.md)（结构自省与 `@meta`）、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)（`FmtWrite` / `Display` / `Debug`）
+  - 协同专章与提案：待建 **`R19`**（[`P-30 v2`](./spin_metaprogramming_proposal.md) `@spin` 与 `const fn`，含 2026-12-11 附录 F / F.6.1–F.6.5 校订）、[`P-16 v2.2`](./compile_time_reflection_and_meta_attributes_proposal.md)（结构自省与 `@meta`）、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)（`FmtWrite` / `Display` / `Debug`）
 - **拍板前**：不修改任何现行规范卷、`library/builtin/*.jni` 真值源、编译器或回归语料（[`AGENTS.md`](../../../../AGENTS.md) 铁律 3）。
 
 ---
@@ -47,7 +47,7 @@
 
 ### 3.1 完整 `R14` 文法增量、诊断码分工与宿主边界（闭环 M1 / M2 / M3）
 
-1. **完整 `R14 附录 A` 文法增量（零新增全局保留字，与 [`P-16 v2.1`](./compile_time_reflection_and_meta_attributes_proposal.md) 共享 `MetaTypeExpr`）**：
+1. **完整 `R14 附录 A` 文法增量（零新增全局保留字，与 [`P-16 v2.2`](./compile_time_reflection_and_meta_attributes_proposal.md) 共享 `MetaTypeExpr`）**：
    ```ebnf
    (* 1. 上下文关键字（R14 §1.2）：新增 PrimaryExpr 级 pack_len（与 sizeof 同列，可用于 @spin if / const{} / [N]U），
          及 SpinIterable 级 pack / pack_types *)
@@ -55,7 +55,7 @@
    VariadicParam    = [ ParamMode ] , "..." , Ident , ":" , TypeExpr ;   (* 允许 mut/own 修饰，闭环 p07；区分规则见 §3.2 注 *)
    BaseType         = ...
                     | "(" , "..." , Ident , ")"                          (* 元组包类型 (...T)，仅包名 T 作用域内合法 *)
-                    | MetaTypeExpr ;                                     (* $a.type / $ty，与 P-16 v2.1 共用 *)
+                    | MetaTypeExpr ;                                     (* $a.type / $ty，与 P-16 v2.2 共用 *)
    TypeArg          = TypeExpr , [ "!" , ErrorSpec ]
                     | "..." , Ident                                      (* 承载 pack_len<...T>() 与 pack_types<...T>() *)
                     | ConstArgExpr ;
@@ -92,7 +92,7 @@
 
 ### 3.3 编译期包查询、`@spin for` 展开、实例名编码与函数作值（闭环 M4 / M5 / m1）
 
-在声明了 `<...T>` 的 `@spin fn` 函数体内，提供三项与 [`P-16 v2.1`](./compile_time_reflection_and_meta_attributes_proposal.md) 共享 [`P-30 v2` 附录 F.6](./spin_metaprogramming_proposal.md#f6-s3-spin-4-与-p-16--p-29b-共享的-4-项统一契约补写-g2--g3-45) 底座的编译期原语（绑定次序统一见 `P-30` F.6.4 表）：
+在声明了 `<...T>` 的 `@spin fn` 函数体内，提供三项与 [`P-16 v2.2`](./compile_time_reflection_and_meta_attributes_proposal.md) 共享 [`P-30 v2` 附录 F.6](./spin_metaprogramming_proposal.md#f6-s3-spin-4-与-p-16--p-29b-共享的-5-项统一契约补写-g2--g3-45--i2-12) 底座的编译期原语（绑定次序统一见 `P-30` F.6.4 表）：
 
 1. **`pack_len<...T>() -> isize`（`PrimaryExpr` 级编译期常量表达式）**：
    - 返回当前实例化中参数包 `...T` 的分量个数 $k \in [0, 32]$（静态类型为 `isize`，可直接用于 `@spin if pack_len<...T>() == 0`、`const { ... }` 或 `[N]U` 数组长度）。
@@ -109,7 +109,7 @@
 - **禁止包名直接作值**：在 `@spin for` 外部写 `val x = args` 报 `E0344_NON_CONST_EXPR`（提示改用 `@spin for $a in pack(args)`）；
 - **`W0203` 模板源层判定（`P-30` F.6.2，闭环 M4）**：模板体内对包元素写 `consume(own $a)` 时，在模板源层面按“未定泛型”判定；展开至 `.spun` 代入 `TrivialCopy` 分量后**不再触发 `W0203`**；
 - **形参包转发（闭环 M5 / `P29b-Q6`）**：支持 `callee(...args)` / `callee(mut ...args)` / `callee(own ...args)`，**既允许转发给另一个 `@spin fn` 模板（受实例化深度上限 32 约束），也允许转发给普通定元函数 `g`**（展开为标准调用 `g(__p0, __p1, ...)`，在 `.spun` 二阶段按普通调用校验元数 `E0346`、类型 `E0345` 与模态 `E0106`/`E0211`）；
-- **单射实例名编码（`P-30` F.6.3 / `P29b-Q5`，闭环 M5）**：0 元空包与多分量包实例名均由 `S3-Spin-4` 统一按**带长度前缀或可逆转义分隔符的单射编码 + 用户不可写出的编译器保留前缀**生成（0 元空包、`A_B` 与 `(A, B)` 绝不撞名）；
+- **单射实例名编码与 `.spun` 专用保留前缀（`P-30` F.6.3 / `P29b-Q5`，闭环 M5 / R-1）**：0 元空包与多分量包实例名均由 `S3-Spin-4` 统一按**带长度前缀或可逆转义分隔符的单射编码 + 含 `$` 的编译器保留前缀**（如 `__jn_spin$`）生成，且**含 `$` 的标识符仅在 `.spun` 内部解析模式下合法**（用户 `.jn`/`.jni` 中 `$` 只能作 `MetaIdent` 前缀，天然不可写出；0 元空包、`A_B` 与 `(A, B)` 绝不撞名）；
 - **`@spin fn<...T>` 作函数值（对齐 `P-30` §3.4.2，闭环 M5）**：当包模板函数名直接用于期望类型为 `fn(P_0, ..., P_{k-1}) -> R` 的函数接口位置时，按期望函数签名反推出包元数 $k$ 与各分量类型，校验每个参数的模态（只读/`mut`/`own`）与形参包模态完全一致（否则报 `E0345`）并逐分量校验 `TraitBounds`（`E0515`），随后展开实例化为目标静态函数。
 
 ---
@@ -213,20 +213,20 @@ pub @spin fn feed_tuple_hash<H: Hasher, ...T: Hash>(t: (...T), mut h: H) -> u32 
 | :--- | :--- | :--- |
 | **真值源与规范** | `R14`（§1.2 上下文关键字 `pack_len`/`pack`/`pack_types` + 附录 A §3.1 全部 7 处产生式与 L200 区分注释）<br>`R15`（`E0105` 删“带约束”；`E0117` 宿主条件收窄为“非 `@builtin` 且非 `@spin fn`”）<br>`R19`（新增用户参数包专节） | 同步运行 `grammar-sync` / `diag-sync`，零新增全局保留字 |
 | **前端与纺纱器** | `rd_parser.ts`、`surface_ast.ts`、`verify/decl_check/`（收窄 `E0117` 门禁、支持 `@spin fn<...T>` 调用点与函数值推断、逐分量 `TraitBounds` 与 `(...T)` 元数校验）、`sema/spin_weaver.ts`（展开形参包、支持转发给 `@spin fn` 与普通定元函数、`pack_len`/`pack`/`pack_types` 及 `P-30` F.6 单射编码与 `W0203` 豁免） | 完全复用 `P-30 v2` 五步 `.spun/` 管线与 `jrt`/`C99` 既有固定元数后端（零后端新代码生成逻辑） |
-| **实施切片** | **`P29b-1`（单切片，排 `v0.3` Wave 2B）** | 紧接 `P-30 S3-Spin-4` 与 `P-16 v2.1` 落地，经 `E1`–`E50` 与 `jrt ↔ C99` 差分验真 |
+| **实施切片** | **`P29b-1`（单切片，排 `v0.3` Wave 2B）** | 紧接 `P-30 S3-Spin-4` 与 `P-16 v2.2` 落地，经 `E1`–`E50` 与 `jrt ↔ C99` 差分验真 |
 
 ---
 
-## 6. 待裁定项（`P29b-Q1`～`Q6`，`v1.1` 正文已按推荐方案统一撰写，供复审与用户拍板）
+## 6. 待裁定项（`P29b-Q1`～`Q6`，`v1.2` 正文已按推荐方案统一撰写，供用户拍板）
 
 | 编号 | 裁定议题 | 候选方案对比与红队意见 | 推荐方案 |
 | :---: | :--- | :--- | :---: |
-| **`P29b-Q1`** | **首版参数包的语法开放宿主（闭环 M3）** | **A（推荐，红队同意并补禁 `impl<...T>`）**：首版**仅向 `@spin fn`（自由函数与固有 `impl` 方法）开放 `<...T>` 与形参包 `...args: T` / 元组包 `(...T)`**；普通 `fn`、用户 `struct`/`enum`/`trait` 与包化 `impl<...T>` 均维持 `E0117`（元组内建协议归纳维持编译器内建）；<br>**B**：同步向用户 `struct` 或 `impl<...T>` 开放。 | **选 A** |
-| **`P29b-Q2`** | **包展开语法命名（`pack` / `pack_types` / `pack_len`）** | **A（推荐，红队在补产生式/上下文关键字与统一绑定次序后同意）**：采用与 `P-16 v2.1` 风格统一的上下文关键词 `pack(args)`、`pack_types<...T>()` 与 `PrimaryExpr` 级 `pack_len<...T>()`，绑定次序统一遵 `P-30` F.6.4 表；<br>**B**：引入新运算符/符号语法。 | **选 A** |
-| **`P29b-Q3`** | **形参包的三态逐分量规则与 `W0203` 处置（闭环 M1 / M4）** | **A（推荐，红队在补产生式、逐分量说明与 `W0203` 模板源层判定后同意）**：形参包支持只读 / `mut` / `own`；调用点逐分量按常规三态规则判定（`NeedsDrop` 必写 `own`，`TrivialCopy` 不写），模板体内 `own $a` 展开代入 `TrivialCopy` 豁免 `W0203`；<br>**B**：首版仅开放只读形参包。 | **选 A** |
-| **`P29b-Q4`** | **`E0117` 与 `E0105` 诊断码分工（闭环 M2）** | **A（推荐，已按实测修正）**：**保留 `E0117` 不退役**——维持位置不在末尾 / 多包在解析期报 `E0105`，从 `E0105` 删去“带约束”，把 `E0117` 宿主条件收窄为“非 `@builtin` 且非 `@spin fn`”（保留与 `const` 同列表报 `E0117`）；<br>**B**：退役 `E0117` 并另立新码。 | **选 A** |
-| **`P29b-Q5`** | **包实例名的单射编码与保留前缀（新增，M5）** | **A（推荐，红队推荐，已并入 `P-30` 附录 F.6.3）**：由 `P-30` `S3-Spin-4` 统一采用长度前缀/可逆转义单射编码与用户不可写出的编译器保留前缀，0 元空包、`A_B` 与 `(A, B)` 绝不撞名，供 `P-30`/`P-16`/`P-29b` 共用；<br>**B**：按简单下划线拼接（存在撞名风险，不可行）。 | **选 A** |
-| **`P29b-Q6`** | **是否允许 `...args` 转发给非 `@spin` 普通定元函数（新增，M5）** | **A（推荐，红队推荐）**：允许 `g(...args)` / `g(mut ...args)` / `g(own ...args)` 转发给普通定元函数 `g`，展开为普通调用后按元数（`E0346`）、类型（`E0345`）与模态（`E0106`/`E0211`）常规检查；<br>**B**：仅限转发给另一个 `@spin fn`。 | **选 A** |
+| **`P29b-Q1`** | **首版参数包的语法开放宿主（闭环 M3）** | **A（推荐，红队复核同意）**：首版**仅向 `@spin fn`（自由函数与固有 `impl` 方法）开放 `<...T>` 与形参包 `...args: T` / 元组包 `(...T)`**；普通 `fn`、用户 `struct`/`enum`/`trait` 与包化 `impl<...T>` 均维持 `E0117`（元组内建协议归纳维持编译器内建）；<br>**B**：同步向用户 `struct` 或 `impl<...T>` 开放。 | **选 A** |
+| **`P29b-Q2`** | **包展开语法命名（`pack` / `pack_types` / `pack_len`）** | **A（推荐，红队复核同意）**：采用与 `P-16 v2.2` 风格统一的上下文关键词 `pack(args)`、`pack_types<...T>()` 与 `PrimaryExpr` 级 `pack_len<...T>()`，绑定次序统一遵 `P-30` F.6.4 表；<br>**B**：引入新运算符/符号语法。 | **选 A** |
+| **`P29b-Q3`** | **形参包的三态逐分量规则与 `W0203` 处置（闭环 M1 / M4）** | **A（推荐，红队复核同意）**：形参包支持只读 / `mut` / `own`；调用点逐分量按常规三态规则判定（`NeedsDrop` 必写 `own`，`TrivialCopy` 不写），模板体内 `own $a` 展开代入 `TrivialCopy` 豁免 `W0203`；<br>**B**：首版仅开放只读形参包。 | **选 A** |
+| **`P29b-Q4`** | **`E0117` 与 `E0105` 诊断码分工（闭环 M2）** | **A（推荐，红队复核同意）**：**保留 `E0117` 不退役**——维持位置不在末尾 / 多包在解析期报 `E0105`，从 `E0105` 删去“带约束”，把 `E0117` 宿主条件收窄为“非 `@builtin` 且非 `@spin fn`”（保留与 `const` 同列表报 `E0117`）；<br>**B**：退役 `E0117` 并另立新码。 | **选 A** |
+| **`P29b-Q5`** | **包实例名的单射编码与 `.spun` 专用保留前缀（闭环 M5 / R-1）** | **A（推荐，红队复核同意，已同步 `P-30` 附录 F.6.3）**：由 `P-30` `S3-Spin-4` 统一采用长度前缀/可逆转义单射编码与含 `$` 的 `.spun` 专用保留前缀（仅 `.spun` 解析模式合法，用户 `.jn` 源码不可写出），0 元空包、`A_B` 与 `(A, B)` 绝不撞名，供 `P-30`/`P-16`/`P-29b` 共用；<br>**B**：按简单下划线拼接（存在撞名风险，不可行）。 | **选 A** |
+| **`P29b-Q6`** | **是否允许 `...args` 转发给非 `@spin` 普通定元函数（闭环 M5）** | **A（推荐，红队复核同意）**：允许 `g(...args)` / `g(mut ...args)` / `g(own ...args)` 转发给普通定元函数 `g`，展开为普通调用后按元数（`E0346`）、类型（`E0345`）与模态（`E0106`/`E0211`）常规检查；<br>**B**：仅限转发给另一个 `@spin fn`。 | **选 A** |
 
 ---
 
@@ -380,3 +380,13 @@ pub @spin fn feed_tuple_hash<H: Hasher, ...T: Hash>(t: (...T), mut h: H) -> u32 
 ### C.4 对待裁定项的复核意见
 
 `P29b-Q1`～`Q6`：同意全部按推荐（Q1 A、Q2 A、Q3 A、Q4 A、Q5 A、Q6 A）。
+
+---
+
+## 附录 D：`v1.1 → v1.2` 定点复核修订对账表（2026-12-11）
+
+> **依据**：[附录 C（`claude-acceptance` 定点复核报告）](#附录-cv11-定点复核claude-acceptance2026-12-11)（共 0 Blocker / 0 Major / 1 Minor；附录 A / B / C 原文均保留不动）。
+
+| 复核编号 | 级别 | 原问题摘要 | `v1.2` 修订处置与对应章节 | 性质 |
+| :-: | :-: | :--- | :--- | :-: |
+| **R-1** | Minor | `.spun` 实例名含 `$` 与 `P-30` F.6.3 “用户源码不可写出 / 手写冲突报 `E0317`”表述自相矛盾 | **已闭环（§3.3、`P29b-Q5`，同步 `P-30` 附录 F.6 #3）**：明确含 `$` 的编译器保留前缀（`__jn_spin$`）仅在 `.spun` 内部解析模式下可作标识符，用户 `.jn`/`.jni` 中 `$` 仅作 `MetaIdent` 前缀、天然不可写出；删去矛盾的 `E0317` 冲突表述。 | 直接修订 |

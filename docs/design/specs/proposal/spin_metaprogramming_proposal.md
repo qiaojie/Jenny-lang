@@ -835,8 +835,9 @@ MetaIdent       = "$" , Ident ;
      - **与 §3.3.2 第 3 条的边界**：泛型 `const fn` 体内 `sizeof<T>()` 作普通表达式合法（运行期退化为 `__td.size`，编译期具体调用点折叠）；但体内再对未实例化 `T` 写 `const { sizeof<T>() }` 或 `[sizeof<T>()]u8` 仍报 `E0340`；
      - **内建标量算符与原语的 `const` 资格触点**：`S3-Spin-3` 同步在 `library/builtin/*.jni`、`builtin-sync` 与 `R17` 中为纯标量内建算符与确定性硬件算术原语（如 `leading_zeros`、`wrapping_*`、`rotate_*` 等）标记 `const` 资格（如 `@builtin(..., const_eval = "true")` 与 `R17` 汇总表 `const` 标记），确保 `std.math` / `std.hash` 泛型 `const fn` 通过纯度检查；
    - `S3-Spin-4`（`@spin fn<T>` + `.spun/`）：按拍板 **9A**，`.spun/<caller>.spun.jn` 产出的具体实例函数进入 `backend/lower/` 与 `backend/c99/` 后统一发射为 C99 **`static` 内部链接函数**，确保跨模块实例化零链接符号冲突；同步经 `E50` 双后端差分验收。
-2. **诊断码拆分（落实拍板 6A + 附录 D.3 #5）**：合入 `R15` 时不预占号，按功能拆分分配两个清晰诊断码：
+2. **诊断码拆分（落实拍板 6A + 附录 D.3 #5 + 附录 I.2 #2）**：合入 `R15` 时不预占号，按功能拆分分配三个清晰诊断码：
    - **`SPIN_EVAL_ERROR`**（`E03xx` 码族下一空号）：编译期纯度违例、求值步数/栈深超限、模板实例化深度/展开数超限、`@spin for` 违禁 `break`/`continue`、编译期 `invariant` 违例；
+   - **`SPIN_USER_ERROR`**（`E03xx` 码族下一空号，由 `S3-Spin-4` 落地）：模板选中分支内 `@spin error("literal")` 主动触发的编译期实例化拒绝诊断（见 F.6 #5）；
    - **`SPIN_TEMPLATE_PRIVATE_REF`**（`E05xx` 可见性码族下一空号）：`pub @spin fn` 模板定义处引用本模块私有项。
 3. **对 `P-16 v2` 与 `P-29b` 的统一纺纱扩展口**：`S3-Spin-4` 在 `sema/spin_weaver.ts` 中将 `@spin for` 的迭代源抽象为可扩展 `SpinIterable` 接口——`S3-Spin-4` 先落地整型区间 `lo..hi` / `lo..=hi`，后续 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`fields_of` / `variants_of`）与 [`P-29b`](./user_variadic_type_params_proposal.md)（`<...T>` 参数包展开）直接复用同一套五步 `.spun/` 管线、三段式诊断回指与防膨胀上限，零平行引擎。
 
@@ -847,20 +848,20 @@ MetaIdent       = "$" , Ident ;
 | **`S3-Spin-1`**（平台/静态 `@spin if` + 关 `D166` 门禁） | **Wave 1**（与 `FFI-1`/`P39-1` 错峰） | 消除语句位 `TyCoverageError` ICE；为 Wave 3 `FFI-2`～`4` 与 Layer 3 OS 模块提供跨平台 `.jn` 绑定能力 |
 | **`S3-Spin-2`**（普通泛型 `T is <10谓词>` + `pred_mask`） | **Wave 1** | 为 `std.collections` / `std.slice` 解锁 `TrivialCopy`/`NeedsDrop`/`GcTrace` 底层分流 |
 | **`S3-Spin-3`**（`const fn` + `const { ... }`） | **Wave 1** | 解锁 **标准库批次 S1**（`std.cmp`/`math`/`hash`/`rand`/`Duration`/`codec`）完整 `pub const fn` 终态冻结 |
-| **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，落地 F.6 四项共享底座契约，解锁 [`P-16 v2.1`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b v1.1`](./user_variadic_type_params_proposal.md) |
+| **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，落地 F.6 五项共享底座契约（含 `@spin error`），解锁 [`P-16 v2.2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b v1.2`](./user_variadic_type_params_proposal.md) |
 
-### F.6 `S3-Spin-4` 与 `P-16` / `P-29b` 共享的 4 项统一契约（补写 G.2 / G.3 #4–#5）
+### F.6 `S3-Spin-4` 与 `P-16` / `P-29b` 共享的 5 项统一契约（补写 G.2 / G.3 #4–#5 / I.2 #1–#2）
 
-以下四项规则由 `S3-Spin-4` 在 `.spun/` 两阶段管线中统一落地，供 `P-30`、`P-16 v2.1` 与 `P-29b v1.1` 共用，避免三案各自重复发明：
+以下五项规则由 `S3-Spin-4` 在 `.spun/` 两阶段管线中统一落地，供 `P-30`、`P-16 v2.2` 与 `P-29b v1.2` 共用，避免三案各自重复发明：
 
 1. **模板体自由名字的定义处绑定与绝对限定打印（`S3-Spin-4` 必答前置，补写 G.3 #4）**：
-   - 模板体内非 `$`、非依赖类型形参 `T` 的自由名字（含 `parse_registered`、`JsonError`、标准库辅助函数等），严格按**模板定义模块**作用域解析绑定（落实拍板 8A）；
+   - 模板体内非 `$`、非依赖类型形参 `T` 的自由名字（含 `parse_field`、`JsonError`、标准库辅助函数等），严格按**模板定义模块**作用域解析绑定（落实拍板 8A）；
    - 打印落盘至调用方 `.spun/<caller>.spun.jn` 时，将其打印为**不依赖调用方 `import` 的编译器内部绝对限定路径**（带包与模块身份前缀），且绝不被调用方同名局部或模块声明截获。
 2. **`W0203` 在模板源层判定（补写 G.3 #5）**：
    - 模板体内对类型依赖 `T` 或参数包 `...T` 的位置写 `own`（如 `own $v`、`own $a`），在模板源检查阶段视作“未定泛型”（对齐现行 `R15` `W0203` 豁免未定泛型规则）；展开至 `.spun` 代入具体 `TrivialCopy` 分量时，由纺纱器标记豁免，**不再对展开节点触发用户无法修复的 `W0203` 告警**。
-3. **实例名与暂存槽名的单射编码与保留前缀（协同 `P-16` m6 / `P-29b` `P29b-Q5`）**：
+3. **实例名与暂存槽名的单射编码与 `.spun` 专用保留前缀（补正 I.2 #1，协同 `P-16` m6 / `P-29b` `P29b-Q5`）**：
    - 拍板 9A 中 `(PkgModKey, templateName, CanonicalTypeKeyTuple)` 到 `.spun` 符号名的编码必须是**严格单射**（例如带长度前缀或可逆转义分隔符），保证 0 元空包与多分量包、以及类型名自带下划线（如 `A_B` vs `(A, B)`）绝不撞名；
-   - `.spun` 实例名及展开暂存槽名统一使用用户源码不可写出的编译器保留前缀（源码中若出现同前缀手写冲突报 `E0317`）。
+   - `.spun` 实例名及展开暂存槽名统一采用含 `$` 的编译器保留前缀（如 `__jn_spin$`、`__jn_slot$`）：**含 `$` 的标识符仅在 `.spun` 内部解析模式下合法**，在用户手写 `.jn`/`.jni` 源码中 `$` 只能作 `MetaIdent` 前缀，因此用户源码天然无法写出保留名，也不会产生手写同名冲突；若 `.spun` 内部因编码实现缺陷意外发生重名，则直接作为编译器内部错误（ICE）中止。
 4. **`SpinIterable` 统一“迭代源 × 绑定位”约定（补写 G.2）**：
    - 跨 `P-30` / `P-16` / `P-29b` 统一规定：所有带值迭代源在单绑定时绑值/位置，双绑定时按“（键/索引/描述符, 值）”配对；纯元数据/纯类型迭代源仅允许单绑定（`pack_types` 可选带下标）：
 
@@ -872,6 +873,12 @@ MetaIdent       = "$" , Ident ;
 | `variants_of<E>()` | `P-16` | `$v`（编译期变体元符号） | 禁止（`E0105`） |
 | `pack(args)` / `pack(t)` | `P-29b` | `$a`（形参 `__pJ` 或 `t.pJ`） | `$i, $a`（`isize` 下标, 位置） |
 | `pack_types<...T>()` | `P-29b` | `$ty`（具体类型占位） | `$i, $ty`（`isize` 下标, 类型占位） |
+
+5. **模板编译期主动报错构造 `@spin error("literal")`（补写 I.2 #2，支撑 `P-16` R-2）**：
+   - **文法增量（`R14 附录 A`，零新增全局保留字）**：`SpinErrorStmt = "@spin" , "error" , "(" , StringLit , ")" ;`，作为 `Stmt` 的一员（`error` 已是现行全局关键字，`@spin` 后首记号 `error` 与 `fn`/`if`/`for` LL(1) 零歧义；入参须为静态字符串字面量，禁止运行期表达式）；
+   - **触发语义**：仅在 `@spin fn` 模板实例化展开期、控制流**命中其所在的 `@spin if` / `@spin for` 分支**时触发；未选中的 `@spin if` 死分支内的 `@spin error(...)` 静默裁剪，定义处检查亦不触发；普通非 `@spin` 函数体中出现 `@spin error(...)` 仅允许置于静态 `@spin if` 选中分支内（由 `S3-Spin-4` 统一放开，之前报 `E0109`）；
+   - **诊断码与回指**：触发时中止该实例展开，发射专用诊断码 **`SPIN_USER_ERROR`**（合入 `R15` 时分配 `E03xx` 下一空号），附标准三段式回指（模板源 `@spin error` 行 + 实例化调用点 + 作者给出的字面量原因）；
+   - **跨案复用**：由 `S3-Spin-4` 在 `R14` / `R15` / `R19` 与 `sema/spin_weaver.ts` 中统一落地，供 `P-30`、`P-16 v2.2`（隐藏字段拒绝、引用构造器字段拒绝、`json_skip` 缺默认值检查）与 `P-29b v1.2` 共享。
 
 ---
 
@@ -975,3 +982,14 @@ MetaIdent       = "$" , Ident ;
 ### I.3 结论
 
 附录 G 的 5 处补正与 3 处补写全部落实，`S3-Spin-1`～`3` 开工不受影响。I.2 的两项应在 `S3-Spin-4` 第 0 步设计卡中回答，其中第 2 项是 `P-16` R-2 的前置条件。
+
+---
+
+## 附录 J：附录 I 定点复核补正对账表（agy-design，2026-12-11）
+
+> **依据**：[附录 I（`claude-acceptance` 定点复核报告）](#附录-i附录-h-补正与-f6-定点复核claude-acceptance2026-12-11)（新发现 1 项 Minor + 1 项共享构造建议；附录 E / G / I 原文均保留不动）。
+
+| 复核条目 | 原问题摘要 | 补正/补写落点 |
+| :-: | :--- | :--- |
+| **I.2 #1**（Minor） | F.6.3 保留前缀“用户源码不可写出”与“源码手写冲突报 `E0317`”自相矛盾；含 `$` 实例名需明定 `.spun` 词法模式边界 | **已闭环（F.6 #3，同步 `P-29b v1.2`）**：明文限定含 `$` 保留前缀（`__jn_spin$`/`__jn_slot$`）仅在 `.spun` 内部解析模式下合法，用户 `.jn`/`.jni` 中 `$` 只能作 `MetaIdent` 前缀；删去矛盾的 `E0317` 半句，`.spun` 内部意外重名视为编译器内部错误（ICE）。 |
+| **I.2 #2**（建议补写 F.6 #5） | 模板选中分支内主动拒绝实例化的编译期报错构造缺失（`P-16` R-2 前置条件） | **已闭环（F.4 #2、F.5、F.6 #5，同步 `P-16 v2.2`）**：在 `S3-Spin-4` 统一新增语句级 `@spin error("literal")`（`SpinErrorStmt`，复用现行关键字 `error`，零新增保留字），仅在命中选中 `@spin` 分支时触发专用诊断码 `SPIN_USER_ERROR`（合入 `R15` 时取 `E03xx` 空号）并附三段式回指。 |
