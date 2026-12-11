@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s0-slice-ops.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s0-slice
-- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：700410c9
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 27m52s（Agent 26m45s + 测试 1m7s）；消耗：claude 7.88M ($4.76)
+- 工作分支：orch/T-20261211-s0-slice-ops；最新提交：179a2c19
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 28m19s（Agent 27m12s + 测试 1m7s）；消耗：claude 7.93M ($4.95)
 
 ## 状态迁移
 
@@ -23,10 +23,11 @@
 | 2026-12-11 16:06:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-11 16:06:40 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 编码器上报 report_issue；决策单 docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-ops_Q2.md |
 | 2026-12-11 16:34:39 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 B，续跑（→ IMPLEMENTING）；已修复 compiler_loop 返工轮附带当前 .jn 源码，请仅按验收意见替换 chunks_mut 的 assert 为不可擦除切片越界故障 |
+| 2026-12-11 16:35:11 +09:00 | IMPLEMENTING | PREFLIGHT | 打包编码闭环通过（primary-claude-sonnet-high-rework1），进入 std_factory 轻量预检 |
 
 ## 主控实测
 
-- AI 编码器指标（Pass@1 / 自愈）：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=❌, Func@1=❌, Heal=0c/0b, SHR=0
+- AI 编码器指标（Pass@1 / 自愈）：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-rework1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - blueprint_commit：bb28d74a2923a2f9d5fc393341dbbb95c6fe444f
 - std_preflight：preflight=0，FC-5=ok，check(err=0,warn=0)，run=4/4，std_test_cmd=0(6s)
 - 预检分步耗时：std preflight 9s · std jenny check 2s · std jenny run 3s · std_test_cmd(preflight) 6s；合计 19s
