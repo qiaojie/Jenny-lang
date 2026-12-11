@@ -4,7 +4,7 @@
     "D": 460,
     "T": 24,
     "G": 64,
-    "AF": 5,
+    "AF": 6,
     "FM": 2
   },
   "allocations": [
@@ -1271,6 +1271,15 @@
       "task": "T-20261211-s0-slice-sort",
       "at": "2026-12-11T10:33:24.078Z",
       "note": "FlowImpl forward-reference E0203 false positive"
+    },
+    {
+      "prefix": "AF",
+      "ids": [
+        "AF6"
+      ],
+      "task": "T-20261211-s0-slice-sort",
+      "at": "2026-12-11T10:33:26.241Z",
+      "note": "E0203 forward-reference heal round"
     }
   ]
 }
