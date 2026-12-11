@@ -797,7 +797,10 @@ MetaIdent       = "$" , Ident ;
 ### F.1 规范卷映射与专章编号校订（原拍板 7A 对齐净版）
 
 1. **旧卷号 → 现行净版短代号**：正文各处所引 `next/00`、`next/01`、`next/08`、`next/09`、`surface/02`、`core/01`–`04` 均已于 `2026-12-06` 净版切流为 `R01`–`R17`（见 [`docs/design/specs/README.md`](../README.md)）。
-2. **专章编号定格为 `R19`**：原拍板 7A“新建 `next/11_comptime_and_spin.md`”对齐现行净版参考体系，正式定格为新建 **`R19`（`docs/design/specs/reference/19_comptime_and_spin.md`）**（排在 `P-02 v3.2` `C02 → R18` 之后；`v0.4` 并发卷 `C01` 升格相应顺延为 `R20`），并纳入 `ZERO_DEBT_VOLUMES` 硬门禁；同步兑现 `R01 §2` 对元编程专章的导览承诺并关闭台账 `D166`。
+2. **专章编号定格为 `R19` 与同批改写清单（补正 G.3 #1/#2）**：
+   - 原拍板 7A“新建 `next/11_comptime_and_spin.md`”对齐现行净版参考体系，正式定格为新建 **`R19`（`docs/design/specs/reference/19_comptime_and_spin.md`）**（排在 `P-02 v3.2` `C02 → R18` 之后；`v0.4` 并发卷 `C01` 升格相应顺延为 `R20`，同步修正 [`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) 第 64 行残留的 `C01 → R19`），并纳入 `ZERO_DEBT_VOLUMES` 硬门禁；
+   - `R19` 落卷时，同批将 [`R01` §2.6](../reference/01_declarations_expressions_and_control_flow.md)（L120–122）、`R01 §7`（L425）与 [`R03` §2.2](../reference/03_traits_and_generics.md)（L416）改指 `R19` 并删除已由拍板 4A 退役的 `@spin expr`；
+   - `S3-Spin-1` 落地时一并关闭台账 **`D166`** 与同单遗留 **`D241`**（语句位 `@spin if` / `@spin expr` 触发内部异常）。
 3. **落卷时同步修正的 3 条历史 Minor（附录 E 文末）**：
    - 将正文中“普通泛型函数必须受约束”修正为“普通泛型函数可无约束，但体内仅可使用已声明约束及 10 项内建谓词的 `@spin if`”；
    - `spin.feature(name)` 维持 `E0109` 门禁后置（当前 `R05 §3.3` `Tapestry.toml` 尚无 `[features]` 节，待后续独立补齐 `[features]` 清单规范后再放开）；
@@ -805,23 +808,32 @@ MetaIdent       = "$" , Ident ;
 
 ### F.2 `spin.*` 平台/策略值集与 `P-04` 现行对齐
 
-1. **`spin.gc_policy: literal` 候选值集锁死为 `R13 §11` 现行三档**：`P-04` 已于 `v0.2` 验收合入 [`R13 §11`](../reference/13_gc_and_managed_heap.md#11-编译策略gc_policy与跨界强环)，封闭候选值集正式确定为 **`{"cyclic", "rc_only", "forbid"}`**（取代正文 §3.2.1 残留的 `"tracing"` 与“待定”表述）；与该三档之外的字符串字面量比较直接报编译期错误。
-2. **`spin.target_pointer_width: usize` 与目标三元组同源**：`S3-Spin-1` 读取的 `spin.target_pointer_width`（`32` 或 `64`）必须与编译器现行 `--target-bits=32|64`（`E49`、`std_test --c99-bits32`）使用同一目标配置源，确保 32/64 位双字长条件裁剪与 `isize`/`usize` 透明别名 100% 一致。
+1. **`spin.gc_policy: literal` 候选值集锁死为 `R13 §11` 现行三档**：`P-04` 已于 `v0.2` 验收合入 [`R13 §11`](../reference/13_gc_and_managed_heap.md#11-编译策略gc_policy与跨界强环)，封闭候选值集正式确定为 **`{"cyclic", "rc_only", "forbid"}`**（取代正文 §3.2.1 残留的 `"tracing"` 与“待定”表述，并同步修正 [`v0.3` 协同总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 第 115 行残留）；与该三档之外的字符串字面量比较直接报编译期错误。
+2. **`spin.target_pointer_width: usize` 同源与 `.spun` 缓存指纹补全（补写 G.2）**：
+   - `S3-Spin-1` 读取的 `spin.target_pointer_width`（`32` 或 `64`）必须与编译器现行 `--target-bits=32|64`（`E49`、`std_test --c99-bits32`）使用同一目标配置源，确保 32/64 位双字长条件裁剪与 `isize`/`usize` 透明别名 100% 一致；
+   - 对齐 `R13 §11`“根包有效策略全域统一”，正文 §3.4.4 的 `.spun` 缓存键 `CacheKey` 必须显式纳入**有效 `gc_policy`** 与 **`spin.profile`**，防止依赖包模板内的 `@spin if spin.gc_policy == ...` 或 `spin.profile` 分支命中过期缓存。
 
-### F.3 `JnTypeDict.pred_mask` 的 C99 物理布局校订（对齐 `runtime/c99/rt_core.h`）
+### F.3 `JnTypeDict.pred_mask` 的 C99 物理布局校订（对齐 `runtime/c99/rt_core.h`，32/64 位均已实测）
 
 1. **现行 C99 物理基线实测**：[`runtime/c99/rt_core.h`](../../../../runtime/c99/rt_core.h#L280-L307) 现行 `jn_type_dict_t` 为十元组（对齐 `8B`），槽 9 为 `bool is_direct_gc`，当前以 `_Static_assert` 锁死 64 位 `sizeof == 80B`、32 位 `sizeof == 56B`。
-2. **按拍板 1A 追加槽 10 `uint32_t pred_mask` 的双字长对齐**：
-   - 在 `S3-Spin-2` 中于 `jn_type_dict_t` 末尾紧接 `bool is_direct_gc` 追加 **`uint32_t pred_mask`**（`bit 0..9` 按正文 §3.2.3 固定位序编码 10 项闭合内建谓词，其中 `GcTrace` 对应现行 `R03 §4` 谓词 `MayContainStrongGc`；高 22 位预留供后续按需扩展 `NonView`/`Boxable`/`FfiSafe`）；
-   - **64 位零体积膨胀**：槽 9 `bool is_direct_gc` 位于偏移 `72`，其后原为 `7B` 尾填充，紧接 `uint32_t pred_mask`（偏移 `76`）后 64 位 `sizeof(jn_type_dict_t)` **维持 `80B` 不变**；32 位端在 `S3-Spin-2` 第 0 步设计卡核对槽位偏移并同步更新 `rt_core.h`、`R03 §3.2` 与 `E49` `_Static_assert`；
-   - `type_id`（槽 0）计算公式保持零影响。
+2. **按拍板 1A 追加槽 10 `uint32_t pred_mask` 的双字长零膨胀实测与口径统一（补正 G.2）**：
+   - 在 `S3-Spin-2` 中于 `jn_type_dict_t` 末尾紧接 `bool is_direct_gc` 追加 **`uint32_t pred_mask`**（`bit 0..9` 按正文 §3.2.3 固定位序编码 10 项闭合内建谓词，其中 `GcTrace` 对应现行 `R03 §4.1` 谓词 `MayContainStrongGc`；高 22 位预留供后续按需扩展 `NonView`/`Boxable`/`FfiSafe`）；
+   - **64 位与 32 位双端零体积膨胀（`td.c` 已实测）**：
+     - 64 位：`sizeof == 80B` **不变**，`offsetof(is_direct_gc) == 72`，`offsetof(pred_mask) == 76`；
+     - 32 位：`sizeof == 56B` **不变**，`offsetof(is_direct_gc) == 48`，`offsetof(pred_mask) == 52`；
+     - `rt_core.h` 两条尺寸 `_Static_assert` 均无需更改，只需追加 `pred_mask` 偏移静态断言；
+   - **擦除载体保守值规则**：按 `R03 §4.2`，`Send` / `Sync` / `DomainBound` / `MayContainStrongGc`（`GcTrace`）在擦除载体（`dyn` / `fn`）上为保守真（D）；字典按静态类型发射，`pred_mask` 对擦除类型严格取保守值；
+   - **`R03 §3.2` 口径统一**：`S3-Spin-2` 落地时将 `R03 §3.2` 相关“十元组（槽位 0–9）”表述统一升格为**“十一元组（槽位 0–10，其中槽 10 为 `pred_mask: u32`）”**；`type_id`（槽 0）计算公式保持零影响。
 
 ### F.4 C99 双后端协同、`const fn` 标准库契约与诊断码拆分
 
 1. **C99 后端全链路纳入 `S3-Spin-1`～`4` 验收**：
    - `S3-Spin-1`（平台 `@spin if`）：在 `resolveModule` 之前静态裁剪，C99 与 `jrt` 后端天然零新增运行时节点，但须通过 `E50` 双后端差分验证跨平台与 32/64 位分支；
    - `S3-Spin-2`（普通泛型 `T is <10谓词>`）：在 C99 单态化路径（`backend/lower/mono.ts`）中直接将具体类型的谓词折叠为编译期布尔常量消除死分支，与 `jrt` 字典 `predMask` 路径跑 `E50` 差分验证 100% 等价；
-   - `S3-Spin-3`（`const fn` / `const { ... }`）：在 `Ref-1d` 已收口的整型 CTFE 引擎基础上升级为统一 `ConstEval`，必须同时支持 ① 纯标量函数、② 带 `struct invariant` 构造与方法（直接服务 `std.time.Duration` 批次 S1 常量契约）、③ 标量类型集泛型（如 `pub const fn ilog2<T: UnsignedInt>(n: T) -> isize`，服务泛型 `std.math` 批次 S1）；并以 `E50`（`jrt ↔ C99`）验证 `const { f(x) } == f(x)` 比特级一致；
+   - `S3-Spin-3`（`const fn` / `const { ... }`，含泛型 `const fn` 三项口径边界，补正 G.3 #3）：在 `Ref-1d` 已收口的整型 CTFE 引擎基础上升级为统一 `ConstEval`，支持 ① 纯标量函数、② 带 `struct invariant` 构造与方法（服务 `std.time.Duration` 批次 S1）、③ 标量类型集泛型（如 `pub const fn ilog2<T: UnsignedInt>(n: T) -> isize`，服务泛型 `std.math` 批次 S1），并以 `E50`（`jrt ↔ C99`）验证 `const { f(x) } == f(x)` 比特级一致。泛型 `const fn` 严格遵循三条口径：
+     - **求值时机**：`ConstEval` 仅在**具体调用点**对代入后的具体类型 `T` 求值（如 `const { ilog2(16u64) }`）；泛型 `const fn` 定义处按现行普通泛型与类型集约束逐候选规则（`R03 §3.3`）检查；
+     - **与 §3.3.2 第 3 条的边界**：泛型 `const fn` 体内 `sizeof<T>()` 作普通表达式合法（运行期退化为 `__td.size`，编译期具体调用点折叠）；但体内再对未实例化 `T` 写 `const { sizeof<T>() }` 或 `[sizeof<T>()]u8` 仍报 `E0340`；
+     - **内建标量算符与原语的 `const` 资格触点**：`S3-Spin-3` 同步在 `library/builtin/*.jni`、`builtin-sync` 与 `R17` 中为纯标量内建算符与确定性硬件算术原语（如 `leading_zeros`、`wrapping_*`、`rotate_*` 等）标记 `const` 资格（如 `@builtin(..., const_eval = "true")` 与 `R17` 汇总表 `const` 标记），确保 `std.math` / `std.hash` 泛型 `const fn` 通过纯度检查；
    - `S3-Spin-4`（`@spin fn<T>` + `.spun/`）：按拍板 **9A**，`.spun/<caller>.spun.jn` 产出的具体实例函数进入 `backend/lower/` 与 `backend/c99/` 后统一发射为 C99 **`static` 内部链接函数**，确保跨模块实例化零链接符号冲突；同步经 `E50` 双后端差分验收。
 2. **诊断码拆分（落实拍板 6A + 附录 D.3 #5）**：合入 `R15` 时不预占号，按功能拆分分配两个清晰诊断码：
    - **`SPIN_EVAL_ERROR`**（`E03xx` 码族下一空号）：编译期纯度违例、求值步数/栈深超限、模板实例化深度/展开数超限、`@spin for` 违禁 `break`/`continue`、编译期 `invariant` 违例；
@@ -835,7 +847,31 @@ MetaIdent       = "$" , Ident ;
 | **`S3-Spin-1`**（平台/静态 `@spin if` + 关 `D166` 门禁） | **Wave 1**（与 `FFI-1`/`P39-1` 错峰） | 消除语句位 `TyCoverageError` ICE；为 Wave 3 `FFI-2`～`4` 与 Layer 3 OS 模块提供跨平台 `.jn` 绑定能力 |
 | **`S3-Spin-2`**（普通泛型 `T is <10谓词>` + `pred_mask`） | **Wave 1** | 为 `std.collections` / `std.slice` 解锁 `TrivialCopy`/`NeedsDrop`/`GcTrace` 底层分流 |
 | **`S3-Spin-3`**（`const fn` + `const { ... }`） | **Wave 1** | 解锁 **标准库批次 S1**（`std.cmp`/`math`/`hash`/`rand`/`Duration`/`codec`）完整 `pub const fn` 终态冻结 |
-| **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，解锁 [`P-16 v2`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b`](./user_variadic_type_params_proposal.md) |
+| **`S3-Spin-4`**（`@spin fn<T>` + `@spin for $k` + `.spun/` + 建 `R19`） | **Wave 2B** | 正式落卷 **`R19`**，落地 F.6 四项共享底座契约，解锁 [`P-16 v2.1`](./compile_time_reflection_and_meta_attributes_proposal.md)（`std.json` 试金石）与 [`P-29b v1.1`](./user_variadic_type_params_proposal.md) |
+
+### F.6 `S3-Spin-4` 与 `P-16` / `P-29b` 共享的 4 项统一契约（补写 G.2 / G.3 #4–#5）
+
+以下四项规则由 `S3-Spin-4` 在 `.spun/` 两阶段管线中统一落地，供 `P-30`、`P-16 v2.1` 与 `P-29b v1.1` 共用，避免三案各自重复发明：
+
+1. **模板体自由名字的定义处绑定与绝对限定打印（`S3-Spin-4` 必答前置，补写 G.3 #4）**：
+   - 模板体内非 `$`、非依赖类型形参 `T` 的自由名字（含 `parse_registered`、`JsonError`、标准库辅助函数等），严格按**模板定义模块**作用域解析绑定（落实拍板 8A）；
+   - 打印落盘至调用方 `.spun/<caller>.spun.jn` 时，将其打印为**不依赖调用方 `import` 的编译器内部绝对限定路径**（带包与模块身份前缀），且绝不被调用方同名局部或模块声明截获。
+2. **`W0203` 在模板源层判定（补写 G.3 #5）**：
+   - 模板体内对类型依赖 `T` 或参数包 `...T` 的位置写 `own`（如 `own $v`、`own $a`），在模板源检查阶段视作“未定泛型”（对齐现行 `R15` `W0203` 豁免未定泛型规则）；展开至 `.spun` 代入具体 `TrivialCopy` 分量时，由纺纱器标记豁免，**不再对展开节点触发用户无法修复的 `W0203` 告警**。
+3. **实例名与暂存槽名的单射编码与保留前缀（协同 `P-16` m6 / `P-29b` `P29b-Q5`）**：
+   - 拍板 9A 中 `(PkgModKey, templateName, CanonicalTypeKeyTuple)` 到 `.spun` 符号名的编码必须是**严格单射**（例如带长度前缀或可逆转义分隔符），保证 0 元空包与多分量包、以及类型名自带下划线（如 `A_B` vs `(A, B)`）绝不撞名；
+   - `.spun` 实例名及展开暂存槽名统一使用用户源码不可写出的编译器保留前缀（源码中若出现同前缀手写冲突报 `E0317`）。
+4. **`SpinIterable` 统一“迭代源 × 绑定位”约定（补写 G.2）**：
+   - 跨 `P-30` / `P-16` / `P-29b` 统一规定：所有带值迭代源在单绑定时绑值/位置，双绑定时按“（键/索引/描述符, 值）”配对；纯元数据/纯类型迭代源仅允许单绑定（`pack_types` 可选带下标）：
+
+| 迭代源 | 归属 | 单绑定 `@spin for $x in ...` | 双绑定 `@spin for $a, $b in ...` |
+| :--- | :-: | :--- | :--- |
+| `lo..hi` / `lo..=hi` | `P-30` | `$i`（`isize` 常量） | 禁止（`E0105`） |
+| `fields_of<T>()` | `P-16` | `$f`（编译期字段元符号） | 禁止（`E0105`） |
+| `fields_of(expr)` | `P-16` | `$v`（静态字段位置 `expr.<f>`） | `$f, $v`（字段元符号, 字段位置） |
+| `variants_of<E>()` | `P-16` | `$v`（编译期变体元符号） | 禁止（`E0105`） |
+| `pack(args)` / `pack(t)` | `P-29b` | `$a`（形参 `__pJ` 或 `t.pJ`） | `$i, $a`（`isize` 下标, 位置） |
+| `pack_types<...T>()` | `P-29b` | `$ty`（具体类型占位） | `$i, $ty`（`isize` 下标, 类型占位） |
 
 ---
 
@@ -889,3 +925,20 @@ MetaIdent       = "$" , Ident ;
 ### G.4 对附录 F 的处置建议
 
 附录 F 可作为 `S3-Spin-1`、`S3-Spin-2` 的现行基线直接使用，32 位布局已由本附录 G.2 核清。`S3-Spin-3` 开工前补正 G.3 第 3 条，`S3-Spin-4` 开工前补写 G.3 第 4、5 条。G.3 第 1、2 条属文档同步，可随任一刀顺带完成。
+
+---
+
+## 附录 H：附录 F 独立核对补正对账表（agy-design，2026-12-11）
+
+> **依据**：[附录 G（`claude-acceptance` 独立核对报告）](#附录-g附录-f-现行基线校订独立核对claude-acceptance2026-12-11)（5 处补正 + 3 处补写；附录 E 与附录 G 原文均保留不动）。
+
+| 核对编号 | 原问题摘要 | 补正/补写落点 |
+| :-: | :--- | :--- |
+| **G.3 #1** | `next_full_implementation_plan.md` 第 64 行（`C01 → R19`）与 `v0.3` 总计划第 115 行（`"tracing"`）残留 | 已同步修正两份计划文档，并在 F.1 #2 与 F.2 #1 记录 |
+| **G.3 #2** | F.1 `R01 §2` 表述不准，漏列 `R01 §2.6`/L425/`R03 §2.2` L416 `@spin expr` 清理与 `D241` 关闭 | 已在 F.1 #2 改为可执行同批改写清单，关闭范围补齐 `D241` |
+| **G.2 (`CacheKey`)** | `.spun` `CacheKey` 漏列有效 `gc_policy` 与 `spin.profile` | 已在 F.2 #2 显式补全 |
+| **G.2 (`F.3` 32 位/保守值/`R03 §3.2`)** | 32 位实测 56B 不变可写入；擦除载体保守值未写；`R03 §3.2` “十元组”口径待定 | 已在 F.3 #2 写入 `td.c` 32/64 位实测偏移、擦除载体保守真规则，并锁定升格为“十一元组” |
+| **G.3 #3 (`S3-Spin-3`)** | 泛型 `const fn` 求值时机、与 §3.3.2 #3 边界、内建标量原语 `const` 资格触点未写 | 已在 F.4 #1 逐条补正，并在 `S3-Spin-3` 增列 `library/builtin/*.jni` + `builtin-sync` + `R17` `const` 资格触点 |
+| **G.3 #4 (`S3-Spin-4`)** | 模板体自由名字解析上下文与 `.spun` 绝对限定打印未定 | 已在 F.6 #1 补写，供 `P-16` / `P-29b` 共用 |
+| **G.3 #5 (`W0203`)** | `.spun` 展开代入 `TrivialCopy` 后的 `W0203` 噪音 | 已在 F.6 #2 补写“模板源层判定，展开豁免”统一规则 |
+| **G.2 (`SpinIterable`)** | `P-16` / `P-29b` `@spin for` 单/双绑定次序需统一表 | 已在 F.6 #4 锁定跨三案统一对照表，并在 F.6 #3 补单射实例名与保留前缀规则 |

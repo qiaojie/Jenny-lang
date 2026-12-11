@@ -1,14 +1,14 @@
-# P-16：编译期结构自省（`typeinfo<T>()` / `fields_of` / `variants_of`）与 `@meta` 元数据驱动代码生成提案（`v2`）
+# P-16：编译期结构自省（`typeinfo<T>()` / `fields_of` / `variants_of`）与 `@meta` 元数据驱动代码生成提案（`v2.1`）
 
 - **提案编号**：`P-16`
-- **版本**：`v2`（2026-12-11 基于已拍板 [`P-30 v2`](./spin_metaprogramming_proposal.md) 全面重写，彻底消除 2026-11-02 退回根因）
-- **提案级别**：A 级（扩展属性附着位置、内建反射描述符与 `P-30` `.spun/` 模板迭代源）
-- **状态**：⏳ **`v2` 重写完成，待独立评审与 `P16-Q1`～`Q5` 拍板**（2026-11-02 `v1` 曾因“普通泛型字典传递冲突”被退回，详见 [§1.2 历史退回逐条闭环对账表](#12-2026-11-02-退回评审逐条闭环对账表)）
+- **版本**：`v2.1`（2026-12-11 按[附录 A（独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)逐项闭环 2 Blocker / 6 Major / 8 Minor，对账见[附录 B](#附录-bv2--v21-独立红队评审修订对账表2026-12-11)；基于已拍板 [`P-30 v2`](./spin_metaprogramming_proposal.md) 及附录 F.6 共享底座）
+- **提案级别**：A 级（扩展属性附着位置、内建非视图反射描述符与 `P-30` `.spun/` 模板迭代源及编译期结构体字面量展开）
+- **状态**：📋 **`v2.1` 红队评审闭环修订完成（含 `jrt` + `C99 --rt-audit=alloc` 双端实测等价原型），待复审与 `P16-Q1`～`Q9` 拍板**（2026-11-02 `v1` 历史退回对账见 [§1.2](#12-2026-11-02-退回评审逐条闭环对账表)）
 - **优先级**：**P0（`v0.3` 元编程三件套核心拼图，直接解锁 `std.json` 端到端试金石与 `@meta("debug_skip")`）**
 - **建议实施阶段**：**`v0.3` Wave 2B（紧接 `P-30` `S3-Spin-4` `.spun/` 两阶段管线落地，分 `P16-1`/`P16-2` 两切片，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
 - **关联规范与提案**：
-  - 现行参考：[`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §9](../reference/02_type_system.md)、[`R03` §1/§2.2/§3.3](../reference/03_traits_and_generics.md)、[`R05` §1.1](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08`](../reference/08_ownership_and_borrowing.md)、[`R09`](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
-  - 协同专章与提案：待建 **`R19`**（[`P-30 v2`](./spin_metaprogramming_proposal.md) `@spin` 与 `const fn`，含 2026-12-11 附录 F 校订）、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)（`FmtWrite` / `StringBuf` / `Display` / `pub`-only `Debug`）、[`P-18 v3`](./enum_backing_type_and_discriminants_proposal.md)（枚举底层整数与判别值）、[`P-29b`](./user_variadic_type_params_proposal.md)（用户 `<...T>` 参数包）
+  - 现行参考：[`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R02` §4/§6](../reference/02_type_system.md)、[`R03` §1/§2.2/§3.3](../reference/03_traits_and_generics.md)、[`R05` §1.1/§2.2](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R08`](../reference/08_ownership_and_borrowing.md)、[`R09`](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)–[`R17`](../reference/17_builtins_registry.md)
+  - 协同专章与提案：待建 **`R19`**（[`P-30 v2`](./spin_metaprogramming_proposal.md) `@spin` 与 `const fn`，含 2026-12-11 附录 F / F.6 校订）、[`P-06 v2`](./string_formatting_builder_and_literals_proposal.md)（`FmtWrite` / `StringBuf` / `Display` / `pub`-only `Debug`）、[`P-18 v3`](./enum_backing_type_and_discriminants_proposal.md)（枚举底层整数与判别值）、[`P-29b v1.1`](./user_variadic_type_params_proposal.md)（用户 `<...T>` 参数包）
 - **拍板前**：不修改任何现行规范卷、`library/builtin/*.jni` 真值源、编译器或回归语料（[`AGENTS.md`](../../../../AGENTS.md) 铁律 3）。
 
 ---
@@ -30,10 +30,10 @@
 | 原评审条目 | 级别 | 2026-11-02 退回原因摘要 | `P-16 v2` 根本解决落点 |
 | :--- | :---: | :--- | :--- |
 | **`B1`** | **Blocker** | `v1` 在普通无约束 `pub fn serialize_json<T>` 内写 `@spin for f_meta, f_val in fields_of(record)`，与 `R03 §3.3` 定义处检查及 Debug 字典传递模式结构性冲突 | **彻底闭环（§3.3）**：`fields_of<T>()`、`fields_of(expr)` 与 `variants_of<E>()` **严格限定于 `P-30 v2` 的 `@spin fn<T>` 模板（或具体已知类型作用域）内**，随 `.spun/` 纺纱替换为具体类型并平铺展开为标准字段访问后再走全量检查；普通 `fn<T>` 内禁止使用（报 `E0344_NON_CONST_EXPR` 并提示改标 `@spin fn`），100% 守恒普通泛型定义处检查与字典传递公理。 |
-| **`Major ①`** | Major | `v1` 示例语法不合法：`String` 不可变无 `push_str`，`return buf` 缺 `own` | **彻底修正（§4）**：全篇示例严格对齐现行语法 + `P-06 v2`（`out: mut dyn FmtWrite` / `StringBuf` / `buf.into_string()`）+ `P-30 v2`（`@spin fn<T>` + `$` 元变量 + 声明处类型可见）。 |
-| **`Major ②`** | Major | `fields_of<T>()` 暴露外部模块类型的私有字段名与偏移量，与 `R05 §1.1` 模块封装冲突 | **彻底收紧（§3.2 & §3.3）**：严格遵循 `P-26` / `R05 §1.1` 字段可见性——跨模块 `fields_of<T>()` / `fields_of(expr)` **仅展开对模板定义模块可见的字段**（外部模块仅见 `pub` 字段，同包可见 `pub`/`pkg`，本模块可见全部）；运行期 `typeinfo<T>().fields` 默认仅收录 `pub` 字段（见 `P16-Q1`），零私有实现泄露。 |
-| **`Major ③`** | Major | `FieldInfo.offset` 依赖当时 `P-01` 尚未定案的字段重排规则（`X5`） | **已闭合（§3.2）**：`P-01` 已验收合入 `R02 §9` 与 `E49`（32/64 位 `evalLayout` 字段偏移完全确定）；`FieldInfo.offset: usize` 直接对接当前目标字长 `evalLayout`，并明文注明非 `@repr(C)` 类型不承诺跨编译器版本布局不变。 |
-| **`Minor`** | Minor | 当时 `P-07` 将 `@spin if` 条件限定为封闭谓词集，未说明 `f_meta.has_meta(...)` 如何合法进入 `@spin if` | **天然闭合（§3.2）**：`FieldInfo`/`VariantInfo`/`TypeInfo` 为 `TrivialCopy` 常量值，其 `has_meta` / `get_meta` 声明为 `P-30 v2` 内建 **`const fn`**，由统一 `ConstEval` 引擎在 `@spin if` 条件位求值折叠，零特判。 |
+| **`Major ①`** | Major | `v1` 示例语法不合法：`String` 不可变无 `push_str`，`return buf` 缺 `own` | **彻底修正并双端实测（§4）**：全篇示例严格对齐现行语法 + `P-06` + `P-30`（修正 `mut buf`、拥有型 `key: String`、`T?.take()`、无尾随逗号）；§4.4 `.spun` 手写等价程序 [`p16_spun_decode_equiv.jn`](../../../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 已在当前编译器 `check` 0 诊断、`jrt` 与 `C99 --rt-audit=alloc`（0 活分配）双端实测通过。 |
+| **`Major ②`** | Major | `fields_of<T>()` 暴露外部模块类型的私有字段名与偏移量，与 `R05 §1.1` 模块封装冲突 | **彻底收紧（§3.2 & §3.3）**：严格遵循 `P-26` / `R05 §1.1` 字段可见性——跨模块 `fields_of<T>()` / `fields_of(expr)` **仅展开对模板定义模块可见的字段**（外部模块仅见 `pub` 字段，同包可见 `pub`/`pkg`，本模块可见全部）；运行期 `typeinfo<T>()` 与调用点无关、**一律仅收录 `pub` 字段**（单表单身份，见 `P16-Q1` 改良 A），零私有实现泄露。 |
+| **`Major ③`** | Major | `FieldInfo.offset` 依赖当时 `P-01` 尚未定案的字段重排规则（`X5`） | **已闭合（§3.2，修正章号 m3）**：`P-01` 布局规则已合入 [`R02 §4`](../reference/02_type_system.md) 与 `E49`（32/64 位 `evalLayout` 字段偏移完全确定）；`FieldInfo.offset: usize` 直接对接当前目标字长 `evalLayout`，并明文注明非 `@repr(C)`（现 `R16` 为 `vnext`，随 `P-02`/`R18` 生效）类型不承诺跨编译器版本布局不变。 |
+| **`Minor`** | Minor | 当时 `P-07` 将 `@spin if` 条件限定为封闭谓词集，未说明 `f_meta.has_meta(...)` 如何合法进入 `@spin if` | **彻底闭合（§3.2，闭环 B1 / m8）**：`FieldInfo`/`VariantInfo`/`TypeInfo` 改由不透明表索引 + 内建 `const fn` 访问器承载，**不含任何切片字段**，真正满足 `TrivialCopy ∧ ¬IsView` 可进入 `P-30` `ConstEval` 值域，`has_meta` / `get_meta` 零特判折叠。 |
 
 ---
 
@@ -70,25 +70,30 @@
 
 | 属性 | 状态 | 类别 | 附着位置 | 参数 | 定义处 | 作用 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `@meta` | 现行 | 声明 | StructDecl、EnumDecl、ErrorDecl、FnDecl、StaticDecl、FieldDecl、EnumVariant、ErrorVariant | 1 个必填非空字符串字面量（key），可选第 2 个字符串字面量（value，缺省为 `""`）；允许同一目标重复标注多条 | R19 | 为类型、函数、静态项、结构体字段及枚举/错误变体附加只读编译期键值对元数据，供 `@spin` 模板与 `typeinfo<T>()` 查询 |
+| `@meta` | 现行 | 声明 | StructDecl、EnumDecl、ErrorDecl、FieldDecl、EnumVariant、ErrorVariant | 1 个必填非空字符串字面量（key），可选第 2 个字符串字面量（value，缺省为 `""`）；允许同一目标重复标注多条 | R19 | 为结构体/枚举/错误类型、结构体字段及枚举/错误变体附加只读编译期键值对元数据，供 `@spin` 模板与 `typeinfo<T>()` 查询（首版不挂 `FnDecl`/`StaticDecl`，闭环 M6） |
 
 3. **属性校验与配对蓝图规则**：
    - 键名非字符串字面量、键名为空串 `""`、参数个数不在 `1..=2` 内或第 2 个参数非字符串字面量，一律报 `E0112_UNKNOWN_ATTRIBUTE`；
-   - 同一目标允许多条 `@meta`（包括同键多条，如 `@meta("tag", "a") @meta("tag", "b")`，按源码声明顺序保存在 `metas: []MetaAttr` 中）；
-   - 作为**声明属性**，在配对 `.jni` / `.jn` 模块中按 `R05 §1` 参与一致性检查（`.jni` 为对外契约真值源，`.jn` 可省略沿用；若两侧同写则列表须一致，否则报 `E0114`）。
+   - 同一目标允许多条 `@meta`（包括同键多条，如 `@meta("tag", "a") @meta("tag", "b")`，按源码声明顺序保存，可通过 `meta_count()` / `meta_at(i)` 逐条读取）；
+   - 作为**声明属性**，在配对 `.jni` / `.jn` 模块中按 `R05 §1` 参与一致性检查（`.jni` 为对外契约真值源，`.jn` 可省略沿用；若两侧同写则列表须一致，否则报 `E0114`）；
+   - 落地时同步将 `R16` 第 8 行与 §3 第 2 条的“九类附着位置”扩展为含 `FieldDecl` / `EnumVariant` / `ErrorVariant` 的十二类位置并更新 `attr-check` 与 `compiler/src/attributes/registry_sync.ts`（闭环 M6）。
 4. **与 [`P-06 v2`](./string_formatting_builder_and_literals_proposal.md) `Debug` 自动合成的约定协作**：
    - 约定保留键名 **`@meta("debug_skip")`**（字段级）：对标注了 `@meta("debug_skip")` 的 `pub` 字段，编译器自动合成的 `pub`-only `Debug` 将跳过输出该字段，并按“存在隐藏字段”规则在输出末尾附 `, ..`（显式手写 `impl Debug` 时仍完全由用户代码控制）。
 
 ---
 
-### 3.2 内建只读反射描述符与 `typename<T>()` / `typeinfo<T>()`（`library/builtin/reflect.jni` → `R17`）
+### 3.2 内建非视图只读反射描述符与 `typename<T>()` / `typeinfo<T>()`（闭环 B1 / M5 / m1 / m2 / m7）
 
-在语言内建层新增蓝图文件 `library/builtin/reflect.jni`（经 `builtin-sync` 自动回填至 [`R17`](../reference/17_builtins_registry.md)），定义以下 **100% `TrivialCopy ∧ ArenaStorable ∧ Send ∧ Sync`** 的只读描述符类型（所有字符串均为静态驻留 `literal`，所有切片均指向 `.rodata` 只读静态常量区，零堆分配）：
+为严格遵守 [`R09` §1](../reference/09_views_and_origin.md)（含切片字段的 `struct` 必为 `IsView = true`）与 [`P-30 v2`](./spin_metaprogramming_proposal.md) §3.3.2（`ConstEval` 可回填值域为 `TrivialCopy ∧ ¬IsView`），在语言内建层新增 `library/builtin/reflect.jni`（经 `builtin-sync` 回填至 [`R17`](../reference/17_builtins_registry.md)），**所有描述符结构体均只含纯标量与 `literal` 字段（零切片字段），集合类元数据通过不透明表索引 + 内建 `const fn` 访问器提供**。由此五类描述符 **100% 满足 `TrivialCopy ∧ NonView ∧ ArenaStorable ∧ Send ∧ Sync`**，可自由进入 `const`、存入 `Vec` 与调用 `typeid<T>()`，且完全不改动 `R09` 视图公理：
 
 ```jenny fragment
+// 注：TypeKind 为未来可扩展枚举（v0.4 并发将按需增补 Fiber 等），建议用户 match 保留 `_` 兜底臂（m7）
 @builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
 pub enum TypeKind {
     Scalar,
+    Literal,
+    Str,
+    String,
     Struct,
     Enum,
     Error,
@@ -114,14 +119,18 @@ pub struct FieldInfo {
     pub name: literal,        // 字段源码标识符，如 "id"
     pub type_name: literal,   // 字段规范类型名，如 "i64" / "String"
     pub type_id: u64,         // typeid<FieldType>()（遵循 R03 §2.2）
-    pub offset: usize,        // 目标平台 evalLayout 确定性字节偏移（非 @repr(C) 不承诺跨编译器版本不变）
+    pub offset: usize,        // 目标平台 R02 §4 evalLayout 确定性字节偏移（非 @repr(C) 不承诺跨版本不变；@repr(C) 当前在 R16 为 vnext，随 P-02/R18 生效）
     pub size: usize,          // sizeof<FieldType>()
     pub align: usize,         // alignof<FieldType>()
-    pub is_pub: bool,         // 是否声明为 pub
-    pub metas: []MetaAttr,    // 该字段标注的全部 @meta（源码声明序）
+    pub is_nullable: bool,    // 字段类型顶层是否为可空 T?（支撑双槽位免嵌套可空展开，闭环 B2 #2）
+    pub has_default: bool,    // 字段声明是否提供默认值 `= Expr`
+    meta_start: u32,          // 私有不透明表索引（指向只读 .rodata 元数据表区间，¬IsView）
+    meta_len: u32,
 }
 
 impl FieldInfo {
+    pub const fn meta_count(self) -> isize
+    pub const fn meta_at(self, i: isize) -> MetaAttr   // 越界触发可恢复故障 INDEX_OUT_OF_BOUNDS
     pub const fn has_meta(self, key: literal) -> bool
     pub const fn get_meta(self, key: literal) -> literal?
 }
@@ -130,12 +139,17 @@ impl FieldInfo {
 pub struct VariantInfo {
     pub name: literal,        // 变体名
     pub index: isize,         // 0-based 声明序号（对齐全语言 isize 索引口径）
-    pub discr: i64?,          // 无载荷枚举判别值（对齐 P-18；有载荷或错误变体可按规范填值或 null）
+    pub has_discr: bool,      // 是否有显式/底层整数判别值（闭环 m1，完整容纳 P-18 v3 : u64 与负数判别值）
+    pub discr_bits: u64,      // 判别值 64 位无符号位模式（有符号底层类型为符号扩展后的 64 位补码）
+    pub discr_signed: bool,   // 底层整数类型是否为有符号类型
     pub has_payload: bool,    // 是否携带元组或记录载荷
-    pub metas: []MetaAttr,    // 该变体标注的全部 @meta
+    meta_start: u32,
+    meta_len: u32,
 }
 
 impl VariantInfo {
+    pub const fn meta_count(self) -> isize
+    pub const fn meta_at(self, i: isize) -> MetaAttr   // 越界触发 INDEX_OUT_OF_BOUNDS
     pub const fn has_meta(self, key: literal) -> bool
     pub const fn get_meta(self, key: literal) -> literal?
 }
@@ -147,25 +161,37 @@ pub struct TypeInfo {
     pub kind: TypeKind,
     pub size: usize,              // sizeof<T>()
     pub align: usize,             // alignof<T>()
-    pub fields: []FieldInfo,      // struct 可见字段列表（非 struct 为空切片）
-    pub variants: []VariantInfo,  // enum/error 变体列表（非 enum/error 为空切片）
-    pub metas: []MetaAttr,        // 类型声明上的全部 @meta
+    field_start: u32,             // 私有不透明表索引（仅收录 pub 字段，与调用点无关，单表单身份，闭环 M5）
+    field_len: u32,
+    hidden_fields: u32,           // 非 pub 隐藏字段总数（绝不泄露私有字段名、类型或偏移，闭环 M3/P16-Q7）
+    variant_start: u32,
+    variant_len: u32,
+    meta_start: u32,
+    meta_len: u32,
 }
 
 impl TypeInfo {
+    pub const fn field_count(self) -> isize
+    pub const fn field_at(self, i: isize) -> FieldInfo       // 越界触发 INDEX_OUT_OF_BOUNDS
+    pub const fn hidden_field_count(self) -> isize           // 非 pub 字段个数（0 表示全 pub）
+    pub const fn variant_count(self) -> isize
+    pub const fn variant_at(self, i: isize) -> VariantInfo   // 越界触发 INDEX_OUT_OF_BOUNDS
+    pub const fn meta_count(self) -> isize
+    pub const fn meta_at(self, i: isize) -> MetaAttr         // 越界触发 INDEX_OUT_OF_BOUNDS
     pub const fn has_meta(self, key: literal) -> bool
     pub const fn get_meta(self, key: literal) -> literal?
 }
 ```
 
-*(注：`has_meta(key)` 判断 `metas` 中是否存在匹配键；`get_meta(key)` 返回首条匹配键的 `value`（存在 `@meta("k")` 简写时返回 `""`，不存在返回 `null`）；多值键可通过遍历 `self.metas` 读取。)*
+*(注：`has_meta(key)` 判断是否存在匹配键；`get_meta(key)` 返回首条匹配键的 `value`（存在 `@meta("k")` 简写时返回 `""`，不存在返回 `null`）；多值键可通过 `for i in 0..info.meta_count()` + `info.meta_at(i)` 逐条读取。)*
 
-配套两个编译期类型查询算符（上下文关键字，归入 [`R14`](../reference/14_grammar_reference.md) `TypeQueryExpr`，与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 同族）：
+配套三个编译期类型查询算符（上下文关键字，登记入 [`R14` §1.2](../reference/14_grammar_reference.md) 与 `TypeQueryExpr`，与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 同族）：
 1. **`typename<T>() -> literal`**：编译期返回 `T` 的规范名称字面量；
-2. **`typeinfo<T>() -> TypeInfo`**：返回 `T` 的只读静态描述表（编译期常量，可进入 `@spin if` / `const` 计算；运行期求值直接引用按需生成的 `.rodata` 只读常量表）。
-3. **普通泛型与视图约束（对齐 `R03 §2.2`）**：
-   - 在普通运行期泛型函数 `fn g<T>(...)` 内对未单态化形参 `T` 调用 `typename<T>()` / `typeinfo<T>()` 一律报 **`E0340`**（保持 `JnTypeDict` 零膨胀）；在具体类型位置或 `@spin fn<T>` 模板内（展开至 `.spun` 时 `T` 已替换为具体类型）合法；
-   - `typeinfo<T>()` 中 `TypeInfo.fields` 的跨模块可见性规则见 `P16-Q1`（推荐仅收录 `pub` 字段，对模块外零私有实现泄露）。
+2. **`typeinfo<T>() -> TypeInfo`**：返回 `T` 的只读静态描述句柄（编译期常量，可进入 `@spin if` / `const` 计算；运行期求值直接引用按需生成的单份 `.rodata` 只读常量表；**与调用模块无关，一律仅收录 `pub` 字段，单表单身份**，闭环 `P16-Q1` / `P16-Q5`）；
+3. **`has_hidden_fields<T>() -> bool`**：按当前模板定义模块（或调用模块）的可见性判定结构体 `T` 是否存在不可见字段（不泄露任何私有字段名/类型/偏移），支撑 `std.json` 默认拒绝含隐藏字段的类型（闭环 `P16-Q7`）。
+4. **普通泛型约束与上下文关键字迁移口径（闭环 M1）**：
+   - 在普通运行期泛型函数 `fn g<T>(...)` 内对未单态化形参 `T` 调用 `typename<T>()` / `typeinfo<T>()` / `has_hidden_fields<T>()` 一律报 **`E0340_INVALID_TYPE_QUERY_TARGET`**（同步扩写 `R15` `E0340` 判定文案并 `diag-sync`，保持 `JnTypeDict` 零膨胀）；在具体类型位置或 `@spin fn<T>` 模板内合法；
+   - **迁移兼容性提示**：`typename` / `typeinfo` / `has_hidden_fields` 纳入 `R14 §1.2` 上下文关键字后，现行用户代码中若存在同名泛型自由函数调用如 `typeinfo<i64>()`（探针 `p24`）将被上下文关键字截获，迁移时改名即可。
 
 ---
 
@@ -173,53 +199,94 @@ impl TypeInfo {
 
 本节直接挂接 [`P-30 v2`](./spin_metaprogramming_proposal.md) §3.4 与附录 F.4 的 `SpinIterable` 扩展口，**不新建平行展开机制**：
 
-#### 3.3.1 语法产生式扩展（接入 `P-30 v2` `SpinForStmt`）
+#### 3.3.1 完整 `R14 附录 A` 文法增量（闭环 B2 #3/#4 / M1，与 `P-29b v1.1` 共享 `MetaTypeExpr`）
 
 ```ebnf
-SpinForStmt      = "@spin" , "for" , MetaIdent , [ "," , MetaIdent ] , "in" , SpinIterable , Block ;
-SpinIterable     = Expr , ( ".." | "..=" ) , Expr
-                 | "fields_of" , "<" , TypeExpr , ">" , "(" , ")"
-                 | "fields_of" , "(" , Expr , ")"
-                 | "variants_of" , "<" , TypeExpr , ">" , "(" , ")" ;
-SpinFieldVarDecl = "@spin" , "var" , MetaIdent , "(" , MetaIdent , ")" , ":" , TypeExpr , "=" , Expr ;
-SpinStructInit   = "@spin" , "for" , MetaIdent , "in" , "fields_of" , "<" , TypeExpr , ">" , "(" , ")" , "{" ,
-                   SpinStructFieldItem , "}" ;
+(* 1. 上下文关键字（R14 §1.2）：新增 typename / typeinfo / has_hidden_fields（TypeQueryExpr 级）
+      及 fields_of / variants_of（SpinIterable 级）；零新增全局保留字 *)
+TypeQueryExpr      = ( "sizeof" | "alignof" | "typeid" | "typename" | "typeinfo" | "has_hidden_fields" )
+                   , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;
+
+(* 2. 元类型占位与元变量位置：MetaIdent "." 后特许保留字 "type" 作字段/包类型投影，解决 $f.type 与 $f.type.from_json *)
+MetaTypeExpr       = MetaIdent , "." , "type"
+                   | MetaIdent ;                           (* 供 P-29b pack_types 的 $ty 共用 *)
+BaseType           = ... | MetaTypeExpr ;                  (* 仅 @spin 模板内合法，允许 ($f.type)? 与泛型实参 *)
+PathHead           = "Self" | PathSeg | MetaTypeExpr ;     (* 允许关联调用 $f.type.from_json(mut p) *)
+MetaPlace          = MetaIdent , [ "(" , MetaIdent , ")" ] ; (* 承载 $v / $slot($f) / $seen($f) *)
+LValue             = ... | MetaPlace , { "." , ( Ident | MetaIdent ) | "[" , Expr , "]" | PlaceCall } ;
+PrimaryExpr        = ... | MetaPlace ;
+PostfixOp          = ... | "." , MetaIdent ;               (* 成员拼接 expr.$f *)
+
+(* 3. @spin for 与声明透明顶层暂存槽（SpinIterable 首支沿用 P-30 原文 Expr，消除与 RangeExpr 二义） *)
+SpinForStmt        = "@spin" , "for" , MetaIdent , [ "," , MetaIdent ] , "in" , SpinIterable , Block ;
+SpinIterable       = Expr
+                   | "fields_of" , "<" , TypeExpr , ">" , "(" , ")"
+                   | "fields_of" , "(" , Expr , ")"
+                   | "variants_of" , "<" , TypeExpr , ">" , "(" , ")" ;
+SpinFieldVarDecl   = "@spin" , "var" , MetaIdent , "(" , MetaIdent , ")" , ":" , TypeExpr , "=" , Expr ;
+
+(* 4. 编译期结构体字面量展开（作为 InitList 的合法分支，标识符位一律写 $f、值位写 $f.name） *)
+InitList           = FieldInitItem , { "," , FieldInitItem }
+                   | PosInit , { "," , PosInit }
+                   | "fill" , ":" , Expr ;
+FieldInitItem      = FieldInit
+                   | SpinInitItem ;
+SpinInitItem       = "@spin" , "for" , MetaIdent , "in" , "fields_of" , "<" , TypeExpr , ">" , "(" , ")" ,
+                     "{" , { SpinFieldInitItem } , "}" ;
+SpinFieldInitItem  = "@spin" , "if" , Expr , "{" , { SpinFieldInitItem } , "}" ,
+                     [ "else" , "{" , { SpinFieldInitItem } , "}" ]
+                   | MetaIdent , ":" , Expr , [ "," ] ;    (* 标识符位仅写 $f，展开后由纺纱器按 R14 规范输出无尾随逗号的 FieldInit 列表 *)
+
+(* 5. 可选 CoalesceRhs 扩展（见 P16-Q8）：与 return / break / continue 同列的发散右支 *)
+CoalesceRhs        = LogicOrExpr
+                   | "return" , [ Expr ] | "raise" , Expr | "break" , [ ":" , Ident ] | "continue" , [ ":" , Ident ] ;
 ```
 
-*(注：`MetaIdent` 即 `P-30 v2` 规定的 `$` 前缀编译期元变量，如 `$f`、`$v`、`$slot`；`fields_of`、`variants_of` 为仅在 `SpinIterable` / `SpinStructInit` 上下文生效的上下文关键字，不新增保留字。)*
+*(注：`MetaIdent` 即 `P-30 v2` 规定的 `$` 前缀编译期元变量。在标识符位置一律写裸元变量 `$f`［如 `T { $f: expr }`、`expr.$f`］，在值位置一律写 `$f.name`［静态类型 `literal`］，彻底杜绝一身二用；`$f` / `$v` 等编译期元符号仅允许出现在编译期可完全折叠的位点［属性读取、`$f.type`、标识符位、槽族索引 `$slot($f)`、`const fn` 接收者］，单独作为运行期值出现报 `E0344`，需要运行期对象时显式调用 `typeinfo<T>().field_at(i)`。)*
 
 #### 3.3.2 三种静态展开语义、可见性过滤与 L0 安全保证
 
+绑定次序严格遵循 [`P-30 v2` 附录 F.6.4](./spin_metaprogramming_proposal.md#f6-s3-spin-4-与-p-16--p-29b-共享的-4-项统一契约补写-g2--g3-45) 统一表：
+
 | 展开形态 | 元变量绑定 | `.spun/` 白盒展开语义与 L0 规则 |
 | :--- | :--- | :--- |
-| **`@spin for $f in fields_of<T>()`** | `$f: FieldInfo`（编译期常量） | 要求 `T` 为已知具体 `struct`（否则报 `E0344`）；按模板定义模块可见性过滤字段（本模块全可见、同包见 `pub`/`pkg`、跨包仅见 `pub`），逐字段展开循环体。每轮内部可用 **`$f.type`** 引用该字段的具体类型。 |
-| **`@spin for $f, $v in fields_of(expr)`** | `$f: FieldInfo`（编译期常量）<br>`$v`（静态字段位置绑定） | 要求 `expr` 的静态类型为已知具体 `struct` 且为合法位置表达式（或可借用值）；按同上可见性过滤字段，每轮写入 `.spun/` 时将 `$v` **直接脱糖为静态字段访问 `expr.<field_name>`**：<br>• `expr` 为只读借用时，`$v` 为只读字段位置；<br>• `expr` 为可变位置（`var` 或 `mut` 形参）时，`$v` 可作可变实参或赋值左值（前提是模块边界允许，见 §3.3.3）；<br>• 展开后的 `.spun` 代码 100% 经过现行 `decl_check`、`ownership_checker`（`UniqueMove`/`FlowImpl`）与 `effect_inferencer`，零安全豁免。 |
-| **`@spin for $v in variants_of<E>()`** | `$v: VariantInfo`（编译期常量） | 要求 `E` 为已知具体 `enum` 或 `error`（否则报 `E0344`），按声明顺序逐变体展开循环体（支持读 `$v.name`/`$v.index`/`$v.discr`/`$v.has_payload`/`$v.metas`）。 |
+| **`@spin for $f in fields_of<T>()`** | `$f`（编译期字段元符号） | 要求 `T` 为已知具体 `struct`（否则报 `E0344`）；按**模板定义模块可见性**过滤字段（本模块全可见、同包见 `pub`/`pkg`、跨包仅见 `pub`），逐字段展开循环体。每轮内部可用 **`$f.type`** 引用该字段的具体类型、用 **`$f`** 填标识符位。 |
+| **`@spin for [$f,] $v in fields_of(expr)`** | 单绑定：`$v`（字段位置）<br>双绑定：`$f, $v`（字段元符号, 字段位置） | 要求 `expr` 的静态类型为已知具体 `struct` 且为合法位置表达式（或可借用值）；按同上可见性过滤字段，每轮写入 `.spun/` 时将 `$v` **直接脱糖为静态字段访问 `expr.<field_name>`**：<br>• `expr` 为只读借用时，`$v` 为只读字段位置；<br>• `expr` 为可变位置（`var` 或 `mut` 形参）时，`$v` 可作可变实参或赋值左值；<br>• 展开后的 `.spun` 代码 100% 经过现行 `decl_check`、`ownership_checker`（`UniqueMove`/`FlowImpl`）与 `effect_inferencer`，零安全豁免。 |
+| **`@spin for $v in variants_of<E>()`** | `$v`（编译期变体元符号） | 要求 `E` 为已知具体 `enum` 或 `error`（否则报 `E0344`），按声明顺序逐变体展开循环体（支持读 `$v.name`/`$v.index`/`$v.has_discr`/`$v.discr_bits`/`$v.discr_signed`/`$v.has_payload` 及 `has_meta`/`get_meta`）。 |
 
-**硬边界规则（100% 继承 `P-30 v2`）**：
-1. **普通泛型禁用**：在普通 `fn<T>` 中对未实例化形参 `T` 使用 `fields_of<T>()` / `fields_of(x)` / `variants_of<T>()` 报 **`E0344_NON_CONST_EXPR`**（提示将函数改为 `@spin fn<T>`）；
-2. **禁止跨界 `break`/`continue`**：`@spin for` 体内严禁指向或跨越 `@spin for` 的 `break`/`continue`（报 `SPIN_EVAL_ERROR`，跳过字段请用 `@spin if`，运行期提前退出函数用 `return`）；
-3. **每轮独立块作用域**：每轮展开互不冲突（避免局部 `val` 同名 `E0317`）且在本轮末尾按 LIFO 确定性析构；
-4. **防膨胀硬上限**：共享 `P-30 v2` 的 `MAX_SPIN_UNROLL = 256`、`MAX_SPIN_INST_DEPTH = 32` 与 `MAX_SPUN_INSTANCES_PER_MOD = 1,024`。
+**硬边界规则（共享 `P-30 v2` 附录 F.6）**：
+1. **普通泛型禁用**：在普通 `fn<T>` 中对未实例化形参 `T` 使用 `fields_of<T>()` / `fields_of(x)` / `variants_of<T>()` 报 **`E0344_NON_CONST_EXPR`**（同步扩写 `R15` `E0344` 判定文案并提示改标 `@spin fn<T>`）；
+2. **禁止跨界 `break`/`continue`**：`@spin for` 体内严禁指向或跨越 `@spin for` 的 `break`/`continue`（报 `SPIN_EVAL_ERROR`，跳过字段用 `@spin if`，运行期提前退出函数用 `return`/`raise`）；
+3. **两类作用域规则（闭环 B2 #1）**：
+   - **常规语句位 `@spin for`**：每轮为独立块作用域，本轮末尾按 LIFO 确定性析构；
+   - **声明透明的顶层 `@spin for`**：仅允许出现在函数体顶层块中，且其体内**仅包含** `@spin if`、`@spin var` 槽族声明及配合解包的顶层 `if !seen { raise ... }` / `guard ... else { raise ... }` 序列；其展开结果直接并入外层函数体作用域（不包裹 `if true { ... }`），使后续 `while` 循环与 `return T { ... }` 合法访问展开出的槽位绑定；
+4. **模板自由名字解析、保留前缀与 `W0203` 统一规则（引用 `P-30` F.6.1–F.6.3，闭环 M2 / m4 / m6）**：
+   - 模板体内自由名字按**模板定义模块**解析绑定，在 `.spun` 中打印为不依赖调用方 `import` 的编译器内部绝对限定路径（`P16-Q6`）；
+   - 展开的暂存槽名与实例名采用用户源码不可写出的编译器保留前缀（同一函数内重复声明同槽族报 `E0317`；跨 `@spin for` 引用 `$slot($f)` 要求 `$f` 迭代同一目标类型 `T`，否则报 `SPIN_EVAL_ERROR`）；
+   - 模板源层对依赖 `T` 的位置写 `own`（如 `own $val($f)`）按未定泛型判定，展开代入 `TrivialCopy` 后不报 `W0203`；
+5. **防膨胀硬上限**：共享 `P-30 v2` 的 `MAX_SPIN_UNROLL = 256`、`MAX_SPIN_INST_DEPTH = 32` 与 `MAX_SPUN_INSTANCES_PER_MOD = 1,024`。
 
-#### 3.3.3 显式注册准入、`$f.type` 与编译期结构体字面量构造（2026-12-11 用户确认方向）
+#### 3.3.3 显式注册准入、双槽位免嵌套可空与编译期结构体字面量构造（闭环 B2 / M3 / `P16-Q3` / `P16-Q7`–`Q9`）
 
-为了在**不要求 `T: Default`、不绕过 `struct invariant`、不开放未授权任意类型反序列化**的前提下支撑双向编解码（如 `std.json`），确立以下三条正交规则：
+为了在**不要求 `T: Default`、不依赖嵌套可空 `(T?)?`、不跨模块绕过封装**的前提下支撑双向编解码（如 `std.json`），确立以下三条正交规则：
 
-1. **显式注册准入边界（安全第一原则）**：
-   - 反序列化库（如 `std.json`）**严禁**对任意未登记的 `struct` 开放无条件反射构造，防止不可信外部输入捏造 `AuthToken`、内部句柄或绕过业务约束；
-   - 标准范式为 **编译期 Trait 显式注册**（如 `pub trait FromJson { fn from_json(mut p: JsonParser) -> Self ! JsonError }`），用户类型须显式编写 `impl FromJson for MyType` 并在体内 1 行委托通用 `@spin fn` 展开器（如 `return json.decode_struct<MyType>(mut p)`）；嵌套子字段递归调用 `<$f.type>.from_json(mut p)`，天然确保**整个对象图上的每个类型均经过显式注册授权**；
-   - 面向按运行期类型名/标签动态分发的多态场景，在标准库上层另提供可选的显式运行期注册表 **`JsonRegistry`**（`reg.register<User>()`，未注册报 `JsonError.UnregisteredType`），底层仍复用编译期 `FromJson` 展开器。
-2. **字段类型占位 `$f.type` 与按字段展开的局部暂存槽 `$slot($f)`**：
-   - 在 `@spin for $f ...` 作用域内，`$f.type` 在类型位置原地替换为该字段的具体类型（可用于泛型实参、关联调用或局部类型标注）；
-   - 允许在 `@spin fn<T>` 函数体顶层通过 **`@spin var $slot($f): ($f.type)? = null`**（或外包 `@spin for $f in fields_of<T>()` 声明作用域提升的每字段槽位）为 `T` 的每个可见字段展开一个独立的局部 `var __spin_slot_<field>: <FieldType>? = null` 变量；在后续解析循环中通过 `$slot($f) = ...` 读写对应字段槽位，彻底免除 `T: Default` 约束。
-3. **编译期结构体字面量展开（100% 经过标准构造点与 `struct invariant`）**：
-   - 在结构体构造表达式 `T { ... }` 内允许使用 **`@spin for $f in fields_of<T>() { ... }`**（内部可嵌套 `@spin if` 跳过带默认值的 `@meta("json_skip")` 字段），在落盘 `.spun/` 时平铺展开为标准 Jenny 结构体字面量 `T { f0: ..., f1: ... }`；
-   - **四大安全收益**：① 零 `Default` 强制要求，兼容任意无默认值与 `UniqueMove` 字段；② 缺失必填字段在构造前即精确返回 `JsonError.MissingField`；③ 100% 走标准 `StructLit` 构造点，**自动触发 `struct invariant` 校验**（`jrt` + `C99` 双端守恒）；④ 若存在未跳过且未提供默认值的私有字段，展开后的 `StructLit` 直接被现行检查器静态拦截（可见性/缺字段错误），无法跨模块绕过封装。
+1. **受约束的显式注册准入与不可见字段防线（闭环 M3 / `P16-Q7`）**：
+   - `std.json` 提供的通用解码模板**必须带 Trait 约束**：`pub @spin fn decode_struct<T: FromJson>(mut p: JsonParser) -> T ! JsonError`——未显式编写 `impl FromJson for MyType` 的类型在调用点即报 **`E0515_TRAIT_BOUND_UNSATISFIED`**，从类型层真正强制显式注册（嵌套子字段调用 `$f.type.from_json(mut p)`，全对象图均需注册）；
+   - **隐藏字段安全默认拒绝（`P16-Q7` 推荐方案 B）**：按现行 `R05 §1.1`（`P-26`），跨模块 `StructLit` 省略无默认值私有字段会报 `E0519`，但省略**带默认值**的私有字段会静默采用默认值。为防止调用方误以为私有字段被解析，本提案提供 `has_hidden_fields<T>() -> bool`（及 `TypeInfo.hidden_field_count()`），`decode_struct` 默认在 `@spin if has_hidden_fields<T>() && !typeinfo<T>().has_meta("json_allow_hidden")` 时于编译期直接拒绝（仅当类型作者显式标注 `@meta("json_allow_hidden")` 才放行带默认值的隐藏字段）；
+   - **如实界定 `struct invariant` 的 Debug / Release 边界（闭环 M3）**：展开后的标准 `StructLit` 会自动进入现行 `struct invariant` 校验，但按 [`R05 §2.2`](../reference/05_modules_blueprints_and_stdlib_surface.md) 用户 `invariant` 属于 Debug 断言、Release 构建默认可关闭；因此面向不可信外部输入的生产级业务校验，应在 `impl FromJson` 委托 `decode_struct` 之后显式编写业务检查并返回 `JsonError`，绝不把可关闭的 Debug `invariant` 当作 Release 安全边界；
+   - 面向按运行期类型名动态分发的多态场景，在标准库上层另提供可选的显式运行期注册表 **`JsonRegistry`**（`reg.register<User>()`，未注册报 `JsonError.UnregisteredType`）。
+2. **双槽位模式彻底绕开嵌套可空 `(T?)?`（闭环 B2 #2 / `P16-Q9`）**：
+   - 现行 `R02 §6` 未定义嵌套可空 `(T?)?`（实测 `jrt` 塌缩、C99 编译失败，属现行独立缺口）；本提案**绝不依赖 `(T?)?`**，改由 `FieldInfo.is_nullable` 驱动的双槽位模式在顶层声明透明 `@spin for` 中展开：
+     - 每个未跳过字段声明一个已见标记 **`@spin var $seen($f): bool = false`**；
+     - 若 `$f.is_nullable` 为真（如 `email: String?`），载荷槽直接使用单层可空 **`@spin var $slot($f): $f.type = null`**；否则使用单层可空 **`@spin var $slot($f): ($f.type)? = null`**；
+   - 由此 JSON 中显式传入 `"email": null` 会置 `$seen(email) = true`、`$slot(email) = null`，与缺失字段（`$seen(email) == false` 报 `JsonError.MissingField`）精确区分，全程只使用单层可空 `T?`！
+3. **内建 `T?.take()` + 编译期结构体字面量展开（闭环 B2 #3/#4 / `P16-Q8`）**：
+   - 构造前在顶层声明透明 `@spin for` 中先校验 `if !$seen($f) { raise JsonError.MissingField ... }`，再用现行内建方法 **`T?.take()`**（[`R02 §6`](../reference/02_type_system.md)，零 `std.mem` 外部依赖）配 `guard $slot($f).take() is some(own $val($f)) else { raise ... }` 取出每个非可空字段（可空字段直接 `val $val($f): $f.type = $slot($f).take()`），随后经 `T { @spin for $f in fields_of<T>() { $f: own $val($f) } }` 一次性构造 `T`（若 `P16-Q8` 拍板将 `raise` 纳入 `CoalesceRhs`，单层非可空字段亦可简写为 `$slot($f).take() ?? raise ...`）；
+   - **安全收益**：① 零 `Default` 强制要求，兼容任意 `UniqueMove` 字段（如 `heap i64`）；② 零 `(T?)?` 依赖，显式 `null` 与缺字段精确区分；③ 100% 走标准 `StructLit` 构造点（Debug 自动校验 `invariant`，无默认值私有字段由 `E0519` 静态拦截）。
 
 ---
 
-## 4. 端到端试金石示例（`std.json` 序列化与反序列化 + `.spun` 白盒展开）
+## 4. 端到端试金石示例（`std.json` + `.spun` 白盒展开 + 双端实测等价程序）
 
 ### 4.1 业务模型标注（`@meta`）与显式注册（`impl FromJson`）
 
@@ -234,12 +301,16 @@ pub struct User {
     @meta("json", "user_name")
     pub name: String,
 
+    pub email: String?,
+
+    pub tag: heap i64,
+
     @meta("json_skip")
     @meta("debug_skip")
     pub password_hash: String = "",
 }
 
-// 显式向 JSON 库注册：未实现 FromJson 的结构体无法被外部 JSON 反序列化构造
+// 显式向 JSON 库注册：decode_struct<T: FromJson> 强制要求已实现 FromJson
 impl FromJson for User {
     pub fn from_json(mut p: JsonParser) -> User ! JsonError {
         return decode_struct<User>(mut p)
@@ -247,7 +318,7 @@ impl FromJson for User {
 }
 ```
 
-### 4.2 零过程宏的 `@spin fn` 通用 JSON 序列化（联动 `P-06 v2` `FmtWrite` / `StringBuf`）
+### 4.2 零过程宏的 `@spin fn` 通用 JSON 序列化（联动 `P-06` `FmtWrite` / `StringBuf`）
 
 ```jenny fragment
 import std.fmt.{FmtWrite, FmtError}
@@ -284,11 +355,11 @@ pub @spin fn write_json<T>(val_in: T, out: mut dyn FmtWrite) -> void ! FmtError 
 
 ### 4.3 编译器自动落盘的白盒 `.spun` 展开结果（人眼与 AI 可直接阅读）
 
-调用 `write_json(user, buf)` 时，`sema/spin_weaver.ts` 自动纺出 `.spun/<caller>.spun.jn`（`password_hash` 字段在编译期被整段剔除，键名 `"user_id"`/`"user_name"` 折叠为纯字面量，无运行期反射循环）：
+调用 `write_json(user, mut buf)`（闭环 M4：非独占 `StringBuf` 擦除至 `mut dyn FmtWrite` 必写 `mut`）时，`sema/spin_weaver.ts` 自动纺出 `.spun/<caller>.spun.jn`（`password_hash` 编译期剔除，键名折叠为字面量，自由函数打印为定义模块绝对限定路径）：
 
 ```jenny fragment
 // @generated by jenny @spin — DO NOT EDIT
-fn write_json__spin_app_models_User(val_in: User, out: mut dyn FmtWrite) -> void ! FmtError {
+fn __jn_spin$write_json$User(val_in: User, out: mut dyn FmtWrite) -> void ! FmtError {
     out.write_str("{")?
     var first: bool = true
     if true {
@@ -298,7 +369,7 @@ fn write_json__spin_app_models_User(val_in: User, out: mut dyn FmtWrite) -> void
         out.write_str("\"")?
         out.write_str(key)?
         out.write_str("\":")?
-        write_json__spin_i64(val_in.id, out)?
+        __jn_spin$write_json$i64(val_in.id, out)?
     }
     if true {
         if !first { out.write_str(",")? }
@@ -307,36 +378,48 @@ fn write_json__spin_app_models_User(val_in: User, out: mut dyn FmtWrite) -> void
         out.write_str("\"")?
         out.write_str(key)?
         out.write_str("\":")?
-        write_json__spin_String(val_in.name, out)?
+        __jn_spin$write_json$String(val_in.name, out)?
     }
     out.write_str("}")?
 }
 ```
 
-### 4.4 通用反序列化展开器（显式 `FromJson` 注册 + 编译期结构体字面量展开，免 `Default` 且守恒 `invariant`）
+### 4.4 通用反序列化展开器（双槽位免嵌套可空 + `T?.take()` + `StructLit` 展开，已双端实测）
 
 ```jenny fragment
-// std.json 提供的通用结构体解码模板（仅供已显式 impl FromJson 的类型委托调用；
-// 嵌套字段递归要求 $f.type: FromJson，未注册子类型编译期直接拒绝）
-pub @spin fn decode_struct<T>(mut p: JsonParser) -> T ! JsonError {
-    // 1. 为每个未跳过的可见字段声明独立可空暂存槽（免 T: Default）
+// std.json 提供的受约束通用结构体解码模板：
+// 1. T: FromJson 强制显式注册；2. has_hidden_fields<T>() 默认拒绝隐藏字段；
+// 3. 嵌套字段调用 $f.type.from_json(mut p)，全对象图受控；4. 全程零 (T?)? 嵌套可空、零 std.mem 依赖
+pub @spin fn decode_struct<T: FromJson>(mut p: JsonParser) -> T ! JsonError {
+    @spin if has_hidden_fields<T>() && !typeinfo<T>().has_meta("json_allow_hidden") {
+        // 编译期拒绝含未授权隐藏字段的类型（静态错误 SPIN_EVAL_ERROR）
+        spin_compile_error("struct has hidden fields; annotate @meta(\"json_allow_hidden\") to allow defaults")
+    }
+
+    // 1. 声明透明的顶层 @spin for：双槽位（bool 已见 + 单层可空），直接并入函数体作用域
     @spin for $f in fields_of<T>() {
         @spin if !$f.has_meta("json_skip") {
-            @spin var $slot($f): ($f.type)? = null
+            @spin var $seen($f): bool = false
+            @spin if $f.is_nullable {
+                @spin var $slot($f): $f.type = null
+            } else {
+                @spin var $slot($f): ($f.type)? = null
+            }
         }
     }
 
-    // 2. 流式解析 JSON 键值对并填充对应槽位
+    // 2. 流式解析：read_string_key 返回拥有型 String（不冻结 mut p，闭环 M4）
     p.expect_lbrace()?
     while !p.peek_rbrace() {
-        val key: str = p.read_string_key()?
+        val key: String = p.read_string_key()?
         p.expect_colon()?
         var matched: bool = false
         @spin for $f in fields_of<T>() {
             @spin if !$f.has_meta("json_skip") {
                 val expected: literal = const { $f.get_meta("json") ?? $f.name }
                 if key == expected {
-                    $slot($f) = parse_registered<$f.type>(mut p)?
+                    $slot($f) = $f.type.from_json(mut p)?
+                    $seen($f) = true
                     matched = true
                 }
             }
@@ -348,51 +431,38 @@ pub @spin fn decode_struct<T>(mut p: JsonParser) -> T ! JsonError {
     }
     p.expect_rbrace()?
 
-    // 3. 校验全部必填字段并一次性构造 T（take 产出临时右值直接移入字段，兼容 UniqueMove/SharedValue/TrivialCopy，自动触发 struct invariant）
+    // 3. 声明透明解包：区分显式 null 与缺字段，用内建 T?.take() 取出拥有值（零 std.mem 依赖）
+    @spin for $f in fields_of<T>() {
+        @spin if !$f.has_meta("json_skip") {
+            if !$seen($f) {
+                raise JsonError.MissingField { field: const { $f.get_meta("json") ?? $f.name } }
+            }
+            @spin if $f.is_nullable {
+                @spin var $val($f): $f.type = $slot($f).take()
+            } else {
+                guard $slot($f).take() is some(own $val($f)) else {
+                    raise JsonError.MissingField { field: const { $f.get_meta("json") ?? $f.name } }
+                }
+            }
+        }
+    }
+
+    // 4. 一次性构造 T（标识符位写 $f，无尾随逗号；模板源层 own 展开代入 TrivialCopy 豁免 W0203）
     return T {
         @spin for $f in fields_of<T>() {
             @spin if !$f.has_meta("json_skip") {
-                $f.name: std.mem.take(mut $slot($f)) ?? raise JsonError.MissingField { field: const { $f.get_meta("json") ?? $f.name } },
+                $f: own $val($f)
             }
         }
     }
 }
 ```
 
-对 `User` 展开后的 `.spun` 白盒代码（`password_hash` 因 `@meta("json_skip")` 省略，自动采用 `User` 声明中的默认值 `""`；若 `User` 带 `invariant` 则在 `return User { ... }` 处由双后端自动核验）：
-
-```jenny fragment
-// @generated by jenny @spin — DO NOT EDIT
-fn decode_struct__spin_app_models_User(mut p: JsonParser) -> User ! JsonError {
-    var __spin_slot_id: i64? = null
-    var __spin_slot_name: String? = null
-    p.expect_lbrace()?
-    while !p.peek_rbrace() {
-        val key: str = p.read_string_key()?
-        p.expect_colon()?
-        var matched: bool = false
-        if true {
-            if key == "user_id" {
-                __spin_slot_id = parse_registered<i64>(mut p)?
-                matched = true
-            }
-        }
-        if true {
-            if key == "user_name" {
-                __spin_slot_name = parse_registered<String>(mut p)?
-                matched = true
-            }
-        }
-        if !matched { p.skip_unknown_value()? }
-        if !p.try_comma() { break }
-    }
-    p.expect_rbrace()?
-    return User {
-        id: std.mem.take(mut __spin_slot_id) ?? raise JsonError.MissingField { field: "user_id" },
-        name: std.mem.take(mut __spin_slot_name) ?? raise JsonError.MissingField { field: "user_name" },
-    }
-}
-```
+**`.spun` 手写等价程序双端实测记录（回应附录 A.6）**：
+完整等价程序落盘于 [`docs/tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn`](../../../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn)（涵盖 `id: i64`、`name: String`、`email: String?` 显式 `null` 与 `some` 双路径、`tag: heap i64` 独占堆字段、`password_hash: String = ""` 跳过默认值、以及缺失必填字段返回 `JsonError.MissingField`），在当前编译器实测通过：
+- `node compiler/src/jenny.ts check`：**0 诊断（0 错误，0 警告）**；
+- `node compiler/src/jenny.ts run --fn main`（`jrt`）：**`✓ main：pass`（1/1 通过）**；
+- `node compiler/src/jenny.ts run --backend=c99 --rt-audit=alloc --fn main`：**返回 `0`，`JENNY_AUDIT_LIVE_ALLOCS(main)=0`**。
 
 *(注：若应用需按运行期类型名动态构造，可在 `std.json` 另提供 `JsonRegistry`：`reg.register<User>()` 内部直接登记 `User.from_json` 工厂函数，未注册类型在运行期返回 `JsonError.UnregisteredType`，底层 100% 复用上述同一套白盒 `.spun` 解码器。)*
 
@@ -404,40 +474,44 @@ fn decode_struct__spin_app_models_User(mut p: JsonParser) -> User ! JsonError {
 
 | 编号 | 场景 | 期望结果（`check` / `jrt` / `C99`） |
 | :-: | :--- | :--- |
-| **`P1`** | `@meta("json", "user_id")` + `@meta("json_skip")` 标注 `User` 并经 `write_json` 序列化 | `check` 0 诊断；`.spun` 仅含 `id`/`name` 且无 `password_hash`；`jrt` 与 C99 输出 `{"user_id":1,"user_name":"alice"}` 完全一致 |
-| **`P2`** | `typeinfo<User>()` 在运行期读取 `.name`/`.fields`/`.has_meta("table")`/`.get_meta("table")` | `jrt` 与 C99（64/32 位）均返回一致只读描述符，`offset`/`size`/`align` 与 `sizeof`/`alignof` 完全吻合，零堆分配 |
-| **`P3`** | `@spin for $v in variants_of<Status>()` 枚举所有变体名与 `P-18` 判别值 | 编译期静态展开，生成零分支查表代码，`jrt`/`C99` 双端一致 |
-| **`P4`** | `@meta("debug_skip")` 标于 `pub` 字段，触发 `P-06 v2` 自动合成 `Debug` | 自动跳过该字段并在末尾输出 `, ..` |
-| **`P5`** | 无 `Default` 且带 `invariant` 的 `Order` 显式 `impl FromJson` 委托 `decode_struct<Order>` | 缺必填字段返 `JsonError.MissingField`；合法 JSON 构造成功且触发 `invariant` 校验；非法值触发 `CONTRACT_VIOLATION`；未实现 `FromJson` 的嵌套子类型静态报 `E0515` |
-| **`N1`** | 在普通运行期泛型 `fn bad<T>(x: T)` 内写 `fields_of(x)` 或 `typeinfo<T>()` | 前者报 **`E0344_NON_CONST_EXPR`**（提示改为 `@spin fn`），后者报 **`E0340`** |
-| **`N2`** | 外部模块对含私有字段 `secret: String` 的 `Account` 调用 `fields_of(acc)` / `typeinfo<Account>()` | `secret` **不出现在展开结果与 `fields` 切片中**；外部模块零私有字段泄露 |
-| **`N3`** | `@meta` 参数非法（`@meta()`、`@meta("")`、`@meta(123)`、`@meta("a", "b", "c")`） | 静态报 **`E0112_UNKNOWN_ATTRIBUTE`** |
-| **`N4`** | `@spin for $f, $v in fields_of(rec)` 内对 `UniqueMove` 字段写两次 `consume(own $v)`，或写 `break` | 二次移动在 `.spun` 展开后被现行 `ownership_checker` 报 **`E0201_USE_AFTER_OWN`**（附三段式回指）；`break` 报 **`SPIN_EVAL_ERROR`** |
+| **`P1`** | `@meta("json", "user_id")` + `@meta("json_skip")` 标注 `User` 并经 `write_json(user, mut buf)` 序列化 | `check` 0 诊断；`.spun` 仅含 `id`/`name` 且无 `password_hash`；`jrt` 与 C99 输出 `{"user_id":1,"user_name":"alice"}` 完全一致 |
+| **`P2`** | `typeinfo<User>()` 在运行期与 `const` 中读取 `.name`/`.field_count()`/`.field_at(i)`/`.has_meta("table")`，且 `typeid<FieldInfo>()`、`Vec<FieldInfo>` 合法 | `FieldInfo`/`VariantInfo`/`TypeInfo` 为 `TrivialCopy ∧ ¬IsView`，0 诊断通过；`jrt` 与 C99（64/32 位）`offset`/`size`/`align` 与 `R02 §4` `evalLayout` 一致，零堆分配 |
+| **`P3`** | `@spin for $v in variants_of<Status>()` 枚举变体名与 `P-18` `: u64` 大判别值（`discr_bits`/`discr_signed`） | 编译期静态展开，无损容纳 `u64` 判别值，`jrt`/`C99` 双端一致 |
+| **`P4`** | `@meta("debug_skip")` 标于 `pub` 字段，触发 `P-06` 自动合成 `Debug` | 自动跳过该字段并在末尾输出 `, ..` |
+| **`P5`** | 无 `Default`、含 `String?`（测显式 `null`）与 `heap i64` 字段的 `User` 显式 `impl FromJson` 委托 `decode_struct<User>` | 显式 `null` 保留 `null`；缺必填字段返 `JsonError.MissingField`；合法 JSON 构造成功（Debug 校验 `invariant`）；未实现 `FromJson` 的类型报 `E0515`；含未授权隐藏字段的类型编译期报错 |
+| **`N1`** | 在普通运行期泛型 `fn bad<T>(x: T)` 内写 `fields_of(x)` 或 `typeinfo<T>()` / `has_hidden_fields<T>()` | 前者报 **`E0344_NON_CONST_EXPR`**（提示改为 `@spin fn`），后者报 **`E0340_INVALID_TYPE_QUERY_TARGET`** |
+| **`N2`** | 外部模块（如 `std.json`）对含私有字段 `secret: String` 的 `Account` 调用 `fields_of(acc)` / `typeinfo<Account>()` | `secret` **不出现在外部模板展开结果与 `typeinfo<Account>()`（永远只含 `pub`）中**；`Account` 自身模块内的 `pub @spin fn` 按 `P-30` 5A 可见本模块私有字段，属作者自愿导出（闭环 m5） |
+| **`N3`** | `@meta` 参数非法（`@meta()`、`@meta("")`、`@meta(123)`、`@meta("a", "b", "c")`）或误挂于 `FnDecl`/`StaticDecl` | 静态报 **`E0112_UNKNOWN_ATTRIBUTE`** |
+| **`N4`** | `@spin for $f, $v in fields_of(rec)` 内对 `UniqueMove` 字段写两次 `consume(own $v)`，或写 `break`，或把 `$f` 单独作运行期值 | 二次移动报 **`E0201_USE_AFTER_OWN`**（附三段式回指）；`break` 报 **`SPIN_EVAL_ERROR`**；裸 `$f` 报 **`E0344`** |
 
-### 5.2 全仓触点清单
+### 5.2 全仓触点清单（闭环 M1 / M6）
 
 | 类别 | 触点文件 | 变更内容 |
 | :--- | :--- | :--- |
-| **四大真值源与规范** | `R14`、`R16`、`library/builtin/reflect.jni` → `R17`、`R19`（`19_comptime_and_spin.md`） | `R14` 补字段/变体 `[ AttributeList ]`、`TypeQueryExpr` 增 `typename`/`typeinfo`、`SpinIterable` 增 `fields_of`/`variants_of`；`R16` 登记 `@meta`；`reflect.jni` 登记 5 个只读类型与 `const fn` 辅助方法；`R19` 补写结构自省专节 |
-| **前端与语义** | `rd_parser.ts`、`surface_ast.ts`、`attr_sync.ts`、`builtin_sync.ts`、`sema/spin_weaver.ts`、`verify/decl_check/` | 解析字段/变体属性、`typename`/`typeinfo`、`$f.type`、`fields_of`/`variants_of`；在 `spin_weaver.ts` 实现可见性过滤与静态脱糖至 `.spun` |
-| **双后端与运行时** | `backend/js/gen.ts`、`runtime/jrt.ts`、`backend/lower/`、`backend/c99/` | 按需为运行期 `typeinfo<T>()` 发射只读 `.rodata` 静态描述符表（`jn_type_info_t` / `jn_field_info_t` / `jn_variant_info_t` / `jn_meta_attr_t`），覆盖 32/64 位对齐与 `E49`/`E50` 双端黄金差分 |
+| **四大真值源与规范** | `R14`（§1.2 上下文关键字 + 附录 A §3.3.1 全部产生式）<br>`R15`（扩写 `E0340`、`E0344`）<br>`R16`（第 8 行与 §3 #2 扩至 12 类附着位置、登记 `@meta`）<br>`library/builtin/reflect.jni` → `R17`<br>`R19`（`19_comptime_and_spin.md`） | 同步运行 `grammar-sync`、`diag-sync`、`attr-sync`、`builtin-sync`；`reflect.jni` 登记 5 个非视图只读描述符及 `const fn` 访问器；`R19` 补写结构自省与透明顶层 `@spin for` 专节 |
+| **前端与语义** | `rd_parser.ts`、`surface_ast.ts`、`compiler/src/attributes/registry_sync.ts`、`builtin_sync.ts`、`sema/spin_weaver.ts`、`verify/decl_check/` | 解析字段/变体属性、`typename`/`typeinfo`/`has_hidden_fields`、`MetaTypeExpr`（`$f.type`）、`MetaPlace`（`$slot($f)`）、`SpinInitItem`；在 `spin_weaver.ts` 实现可见性过滤、顶层声明透明展开与 `P-30` F.6 共享契约 |
+| **双后端与运行时** | `backend/js/gen.ts`、`runtime/jrt.ts`、`backend/lower/`、`backend/c99/` | 按需为运行期 `typeinfo<T>()` 发射单份只读 `.rodata` 静态描述符表与索引访问原语（`jn_type_info_t` / `jn_field_info_t` / `jn_variant_info_t` / `jn_meta_attr_t`），覆盖 32/64 位对齐与 `E49`/`E50` 双端黄金差分 |
 
 ### 5.3 实施拆分（`v0.3` Wave 2B，紧接 `P-30 S3-Spin-4`）
 
-1. **切片 `P16-1`（`@meta` 属性 + `typename<T>()` / `typeinfo<T>()` 只读描述符）**：落地文法/属性/内建真值源、`.rodata` 静态描述符生成（`jrt` + `C99` 64/32 位）、`@meta("debug_skip")` 联动与 `E49`/`E50` 验证；
-2. **切片 `P16-2`（`fields_of` / `variants_of` + `$f.type` `.spun/` 展开）**：在 `sema/spin_weaver.ts` 接入三类结构展开源、可见性过滤与三段式诊断回指，随即解锁标准库批次 S2c **`std.json`** 端到端试金石。
+1. **切片 `P16-1`（`@meta` 属性 + `typename<T>()` / `typeinfo<T>()` / `has_hidden_fields<T>()` 非视图只读描述符）**：落地文法/诊断/属性/内建真值源、单份按需 `.rodata` 静态描述符表与 `const fn` 访问器（`jrt` + `C99` 64/32 位）、`@meta("debug_skip")` 联动与 `E49`/`E50` 验证；
+2. **切片 `P16-2`（`fields_of` / `variants_of` + `$f.type` + 声明透明顶层 `@spin for` + `StructLit` 展开）**：在 `sema/spin_weaver.ts` 接入三类结构展开源、可见性过滤与三段式诊断回指，随即解锁标准库批次 S2c **`std.json`** 端到端试金石。
 
 ---
 
-## 6. 待裁定项（`P16-Q1`～`Q5`，供独立评审与用户拍板）
+## 6. 待裁定项（`P16-Q1`～`Q9`，`v2.1` 正文已按推荐方案统一撰写，供复审与用户拍板）
 
-| 编号 | 裁定议题 | 候选方案对比 | 推荐方案 |
+| 编号 | 裁定议题 | 候选方案对比与红队意见 | 推荐方案 |
 | :---: | :--- | :--- | :---: |
-| **`P16-Q1`** | **运行期 `typeinfo<T>().fields` 对非 `pub` 私有字段的收录口径** | **A（推荐）**：跨模块调用 `typeinfo<T>()` **仅收录 `pub` 字段**（零私有实现泄露，与 `P-06 v2` `pub`-only `Debug` 完全一致）；本模块内反射（`fields_of<T>()`）仍可访问本模块全部字段；<br>**B**：`typeinfo<T>().fields` 始终包含所有字段（靠 `is_pub: bool` 区分），但会向外部泄露私有字段名与内存偏移。 | **选 A** |
-| **`P16-Q2`** | **内建反射描述符的归属蓝图** | **A（推荐）**：在 `library/builtin/reflect.jni` 中登记 `TypeKind`/`MetaAttr`/`FieldInfo`/`VariantInfo`/`TypeInfo`（与 `sizeof`/`typeid` 同层，无需显式导入即可在 `@spin fn` 与 `const fn` 中使用）；<br>**B**：置于标准库 `std.reflect`，要求显式 `import std.reflect`（会引入编译器与 `std` 的循环真值源依赖）。 | **选 A** |
-| **`P16-Q3`** | **反序列化构造 `struct T` 的底层机制（§3.3.3）** | **✅ 已由用户 2026-12-11 确认方向**：采用 **显式注册（`impl FromJson` + 可选运行期 `JsonRegistry`）+ 编译期结构体字面量展开（`@spin var $slot($f)` 暂存槽 + `T { @spin for $f ... }` 一次性构造）**——无需 `T: Default`、自动检必填字段并守恒 `struct invariant` 与模块可见性。 | **已确认（显式注册 + 字面量展开）** |
-| **`P16-Q4`** | **`@meta` 是否支持与 `P-06 v2` 自动合成 `Debug` 联动（`@meta("debug_skip")`）** | **A（推荐）**：约定字段级 `@meta("debug_skip")` 指示编译器自动合成 `Debug` 跳过该 `pub` 字段并尾随 `, ..`；<br>**B**：`@meta` 完全对编译器透明，不设任何内建约定键名，跳过字段须用户手写 `impl Debug`。 | **选 A** |
-| **`P16-Q5`** | **只读运行期 `TypeInfo` 是否为全程序每个类型生成表** | **A（推荐）**：**按需生成**——仅对实际存在运行期 `typeinfo<T>()` 求值的具体类型发射 `.rodata` 表，纯编译期 `@spin for` 消费 `fields_of<T>()` 零二进制体积开销；<br>**B**：为全程序全部名义类型生成全局反射表（按 `typeid` 运行期动态查找）。 | **选 A** |
+| **`P16-Q1`** | **运行期 `typeinfo<T>()` 对非 `pub` 字段的收录口径（闭环 M5）** | **改良 A（推荐，采纳红队 M5 建议）**：`typeinfo<T>()` **与调用模块无关，一律仅收录 `pub` 字段**（单表单身份，与 `Q5` 及 `P-06` `pub`-only `Debug` 完全一致；另提供不泄露名字的 `hidden_field_count()`）；本模块/同包反射全部可见字段走编译期 `fields_of<T>()`；<br>**B**：`typeinfo<T>()` 收录全部字段（会向外部泄露私有字段名与偏移）。 | **选改良 A** |
+| **`P16-Q2`** | **内建反射描述符的归属蓝图（闭环 B1）** | **A（推荐，已满足红队 B1 修法 ① 前提）**：在 `library/builtin/reflect.jni` 登记不含切片字段的 5 个 `TrivialCopy ∧ ¬IsView` 描述符与内建 `const fn` 访问器（免 `import`，零与 `std` 的循环真值源依赖）；<br>**B**：置于标准库 `std.reflect`。 | **选 A** |
+| **`P16-Q3`** | **反序列化构造 `struct T` 的底层机制（§3.3.3，闭环 B2）** | **方向已确认 + 机制已按红队 B2 根本修订**：保留“显式注册（`decode_struct<T: FromJson>` + 可选 `JsonRegistry`）+ 编译期结构体字面量展开”方向，机制改用**声明透明顶层 `@spin for` + 双槽位（`bool` 已见 + 单层可空）+ 内建 `T?.take()` + `$f` 标识符位**，已通过 `jrt` + `C99 --rt-audit=alloc` 双端实测。 | **按 `v2.1` 机制定案** |
+| **`P16-Q4`** | **`@meta` 是否与 `P-06` 自动合成 `Debug` 联动（`@meta("debug_skip")`）** | **A（推荐，红队同意）**：字段级 `@meta("debug_skip")` 指示自动合成 `Debug` 跳过该 `pub` 字段并尾随 `, ..`；<br>**B**：`@meta` 不设任何内建约定键名。 | **选 A** |
+| **`P16-Q5`** | **只读运行期 `TypeInfo` 是否为全程序每个类型生成表** | **A（推荐，红队同意，配套 Q1 改良 A）**：**按需单表生成**——仅对实际存在运行期 `typeinfo<T>()` 求值的具体类型发射单份 `.rodata` 表，纯编译期 `fields_of<T>()` 零二进制体积开销；<br>**B**：为全程序全部名义类型生成全局反射表。 | **选 A** |
+| **`P16-Q6`** | **模板体自由名字在 `.spun` 中的解析与打印规则（新增，M2）** | **A（推荐，红队推荐，已并入 `P-30` 附录 F.6.1）**：模板体非 `$`/非 `T` 依赖的自由名字按**模板定义模块**绑定，落盘 `.spun` 时打印为不依赖调用方 `import` 的编译器内部绝对限定路径，且不被调用方同名声明截获（作为 `S3-Spin-4` 必答前置）；<br>**B**：要求调用方手动导入模板内部依赖的全部符号（不可用）。 | **选 A** |
+| **`P16-Q7`** | **不可见字段在编译期字面量展开中的处置（新增，M3）** | **B（推荐，红队推荐）**：提供不泄露名字/偏移的 `has_hidden_fields<T>() -> bool` 与 `TypeInfo.hidden_field_count()`，由 `std.json` 默认对含隐藏字段的类型编译期报错，仅类型级显式 `@meta("json_allow_hidden")` 才放行带默认值私有字段；<br>**A**：不提供查询，默认静默接受带默认值私有字段（无默认值由 `E0519` 拦截）。 | **选 B** |
+| **`P16-Q8`** | **`?? raise Expr` 是否作为文法变更纳入 `R14` `CoalesceRhs`（新增，B2 #3）** | **A（推荐，红队推荐）**：在 `R14` `CoalesceRhs` 增补 `"raise" , Expr`（与 `return` / `break` / `continue` 同属发散右支，语义自然一致）；<br>**B**：不改 `CoalesceRhs`，反序列化维持 `v2.1` 已双端实测通过的 `if !$seen` + `guard $slot.take() is some(...) else { raise ... }` 写法。 | **选 A**（B 亦已验证可行） |
+| **`P16-Q9`** | **嵌套可空 `(T?)?` 的现行缺口处置（新增，B2 #2）** | **本提案不依赖 `(T?)?`**（已用双槽位彻底绕开）；现行编译器 `jrt` 塌缩与 C99 编译失败属于独立既有缺口，待用户确认另行登记台账后裁定“静态禁止 `(T?)?`”还是“定义不塌缩语义”。 | **本案绕开，独立建档裁定** |
 
 ---
 
@@ -578,3 +652,21 @@ fn decode_struct__spin_app_models_User(mut p: JsonParser) -> User ! JsonError {
 ### A.6 复测清单（修订稿复审时逐条回放）
 
 `p01`–`p06`、`p13`、`p14`/`p14b`、`p19`、`p20`、`p24`、`xm/`（见 [`docs/tests/2026-12-11_metaprog_review_probes/README.md`](../../../tests/2026-12-11_metaprog_review_probes/README.md)）。修订稿须给出 §4.4 `.spun` 展开结果的**手写等价程序**，并在当前编译器上 `jrt` 与 `--backend=c99` 双端零诊断运行（仿 `P-30` 附录 D 的原型实测口径）。
+
+---
+
+## 附录 B：`v2 → v2.1` 独立红队评审修订对账表（2026-12-11）
+
+> **依据**：[附录 A（`claude-acceptance` 独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)（共 Blocker 2 / Major 6 / Minor 8；附录 A 原文保留不动）。
+
+| 评审编号 | 级别 | 原问题摘要 | `v2.1` 修订处置与对应章节 | 性质 |
+| :-: | :-: | :--- | :--- | :-: |
+| **B1** | Blocker | `FieldInfo`/`VariantInfo`/`TypeInfo` 含切片字段，按 `R09 §1` 为 `IsView`，与 `TrivialCopy ∧ ArenaStorable` 及 `P-30` `const` 值域冲突 | **已闭环（§1.2、§3.2、§5.1 `P2`、`P16-Q2`）**：采纳修法 ①——删除全部切片字段，改由不透明表索引 + 内建 `const fn` 访问器（`field_count`/`field_at`/`meta_count`/`meta_at` 等）承载，真正满足 `TrivialCopy ∧ ¬IsView ∧ NonView ∧ ArenaStorable`。 | 直接修订（根本修法） |
+| **B2** | Blocker | §3.3.3/§4.4 暂存槽 4 处故障：① 与每轮独立块冲突；② `(T?)?` 嵌套可空 `jrt` 塌缩 / C99 编不过；③ `?? raise` 不合文法；④ `$f.name` 一身二用 | **已闭环（§3.3.1–§3.3.3、§4.4、`P16-Q3`/`Q8`/`Q9`）**：① 明确声明透明顶层 `@spin for`；② 改用 `bool` 已见 + 单层可空双槽位（借 `FieldInfo.is_nullable`），零 `(T?)?` 依赖；③ 用现行内建 `T?.take()` + `if !seen` + `guard`（无 `std.mem` 依赖），并将 `?? raise` 纳入 `P16-Q8`；④ 标识符位一律写 `$f`、值位写 `$f.name`；手写等价原型 [`p16_spun_decode_equiv.jn`](../../../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 已在 `check`（0 诊断）、`jrt`（pass）与 `c99 --rt-audit=alloc`（0 活分配）实测通过。 | 直接修订 + `Q8`/`Q9` 待裁定 |
+| **M1** | Major | 文法增量缺 `MetaTypeExpr`（`$f.type`）、`MetaPlace`（`$slot($f)`）、`SpinInitItem`、上下文关键字；`SpinIterable` 首支二义；`<$f.type>.from_json` 非法 | **已闭环（§3.2、§3.3.1、§4.4、§5.2）**：补齐完整 `R14 附录 A` 增量（与 `P-29b` 共用 `MetaTypeExpr`）；`SpinIterable` 首支改回 `Expr`；改用 `$f.type.from_json(mut p)`；登记上下文关键字并写明 `p24` 迁移口径。 | 直接修订 |
+| **M2** | Major | 模板体自由名字落盘 `.spun` 后在调用方模块缺少导入 | **已闭环（§3.3.2 #4、`P16-Q6`、同步 `P-30` 附录 F.6.1）**：明定自由名字按模板定义模块绑定、`.spun` 打印为不依赖调用方 `import` 的内部绝对限定路径，作为 `S3-Spin-4` 必答前置。 | 待裁定（已按推荐入稿） |
+| **M3** | Major | `decode_struct` 未加 `FromJson` 约束；`invariant` Release 可关；跨模块省略带默认值私有字段静默跳过 | **已闭环（§3.3.3 #1、§4.4、`P16-Q7`）**：改为 `decode_struct<T: FromJson>` 真正强制注册；如实写明 `invariant` 为 Debug 断言、Release 生产校验须业务显式编写；新增 `has_hidden_fields<T>()` / `hidden_field_count()` 默认拒绝隐藏字段，仅 `@meta("json_allow_hidden")` 放行。 | 待裁定（已按推荐入稿） |
+| **M4** | Major | §4 示例多处不合法（`write_json(user, buf)` 漏 `mut`、`key: str` 冻结 `mut p`、`?? raise`、尾随逗号） | **已闭环（§4.3、§4.4）**：修正为 `write_json(user, mut buf)`、`val key: String = p.read_string_key()?`、去掉 `StructLit` 尾随逗号，并以 [`p16_spun_decode_equiv.jn`](../../../tests/2026-12-11_metaprog_revision_probes/p16_spun_decode_equiv.jn) 双端实测验真。 | 直接修订 |
+| **M5** | Major | `P16-Q1` 随调用点变化与 `Q5` 单表常量语义冲突；`$f` 展开表示未定义 | **已闭环（§3.2、§3.3.1、`P16-Q1` 改良 A）**：`typeinfo<T>()` 与调用点无关、一律仅收 `pub` 字段（删恒真 `is_pub`），保证单表单身份；明定 `$f` 仅限编译期可折叠位点，裸作运行期值报 `E0344`。 | 待裁定（已按推荐入稿） |
+| **M6** | Major | `R16` 写死 9 类附着位置；`attr_sync.ts` 路径错误；漏 `R15` 触点；`@meta` 挂了无法读取的 `FnDecl`/`StaticDecl` | **已闭环（§3.1、§5.2）**：显式列入 `R16` 扩至 12 类与 `compiler/src/attributes/registry_sync.ts`；补 `R15` `E0340`/`E0344` 触点；从首版 `@meta` 附着位置删去 `FnDecl`/`StaticDecl`。 | 直接修订 |
+| **m1–m8** | Minor | `discr: i64?` 装不下 `u64`；`@repr(C)` `vnext`；`R02 §9→§4`；`W0203` 噪音；`N2` 同模块可见；槽名保留前缀；`TypeKind` 补字符串与可扩展说明；`Minor` 表行同步 B1 | **已全部闭环**：`has_discr`/`discr_bits: u64`/`discr_signed`（§3.2）；`@repr(C)` 标注 `vnext`（§1.2/§3.2）；修正 `R02 §4`；引用 `P-30` F.6.2/F.6.3 统一 `W0203` 与保留前缀；`N2` 补明同模块自愿导出；`TypeKind` 增 `Literal`/`Str`/`String` 并标可扩展；同步 §1.2 `Minor`。 | 直接修订 |
