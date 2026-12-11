@@ -1,11 +1,11 @@
 # P-41：用户级渐进形式化验证（规约扩展、SMT/Lean 双轨验证器与 `@refines` 等价证明）提案
 
 - **编号**：P-41
-- **状态**：📋 **`v2` 修订稿（2026-12-12，已逐条闭环[附录 A](#附录-a独立红队评审claude-acceptance2026-12-11) 全部 1 Blocker / 6 Major / 6 Minor，待定点复核与用户拍板 `P41-Q1`～`Q13`）**（按 `AGENTS.md` §3 铁律 3，拍板前不修改现行规范卷、文法真值源、编译器与语料）
+- **状态**：✅ **已整案拍板定稿（`v2.1`，2026-12-12：完成两轮独立评审与定点复核，用户整案拍板 `P41-Q1`～`Q13` 并同步修清[附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12) `PC1`～`PC5`；尚未进入实施切片，现行规范卷与编译器暂不改动）**
 - **级别**：A 级语言变更（新增规约层上下文关键字与语法产生式、新增验证属性与 `E08xx`/`W08xx` 诊断码族、新增可选验证子命令 `jenny verify` 与独立形式化验证管线 `compiler/src/fv/`，以及构建期运行期检查档位 `P41-Q13`；**不新增运行期存储域或运行期引用构造器**，不适用构造器四张微矩阵）
 - **优先级**：**P1（高保障业务/标准库正确性与 AI 多轮性能收敛底座，Phase 1 MVP 穿插于 `v0.3` 推进）**
 - **建议实施阶段**：`v0.3`（Phase 1 MVP：`FVM-1`～`FVM-4` 无量词核心自动验证）→ `v0.4`（Phase 2 V1 规约世界/量词/离线证明凭证 + Phase 3 V2 `@refines`/Lean 4 导出）
-- **配套工程架构设计**：[`formal_verifier_mvp_design.md`](../../tools/formal_verifier_mvp_design.md)（`v2`，Phase 1 MVP 工程架构与 Soundness 细则）
+- **配套工程架构设计**：[`formal_verifier_mvp_design.md`](../../tools/formal_verifier_mvp_design.md)（`v2.1`，已整案拍板，Phase 1 MVP 工程架构与 Soundness 细则）
 - **关联规范与设计文档**：
   - 正式语言参考：[`R01` §1–§4](../reference/01_declarations_expressions_and_control_flow.md)、[`R03` §1.1](../reference/03_traits_and_generics.md)、[`R04` §5.3 & §6.5](../reference/04_errors_and_effects.md)、[`R05` §2.2](../reference/05_modules_blueprints_and_stdlib_surface.md)、[`R06` §8–§9](../reference/06_memory_model_and_axioms.md)、[`R08`](../reference/08_ownership_and_borrowing.md)、[`R09`](../reference/09_views_and_origin.md)、[`R14`](../reference/14_grammar_reference.md)、[`R15`](../reference/15_diagnostics_registry.md)、[`R16`](../reference/16_attributes_registry.md)
   - 同级工具链与调研依据：[`formal_pipeline_integration_design.md`](../../tools/formal_pipeline_integration_design.md)、[`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md)（§2.3 `safety` / §2.4 `perf` / §6 等价棘轮收敛闭环）、[`tacit_equivalence_proofs_and_iterative_optimization_survey.md`](../../../research/tacit_equivalence_proofs_and_iterative_optimization_survey.md)、[`static_dynamic_program_analysis_and_convergence_survey.md`](../../../research/static_dynamic_program_analysis_and_convergence_survey.md)
@@ -111,7 +111,7 @@
    - **严格避开禁用符号 `::`（`E0110`）**：全称与存在量词统一采用 `=>` 分隔绑定变量与谓词体，复用现有箭头记号：
      - `forall (<BinderList>) => <SpecExpr>`（单变量简写允许 `forall i: isize => <SpecExpr>` 或区间语法糖 `forall i in a..b => <SpecExpr>`）
      - `exists (<BinderList>) => <SpecExpr>`（同上）
-   - **逻辑蕴含运算符 `==>`（Phase 2，闭环 `PMi2`）**：仅在 `SpecExpr` 上下文合法，词法上为独立三字符算符（按最长匹配，与 `==`、`=>` 无歧义，不破坏现行合法程序）。`R14 §1.5` 运算符优先级全表由 14 级扩展为 **15 级**：`==>` 置于**第 14 级（右结合）**，严格低于 `||`（11）、`??`（12）与 `|>`（13），高于语句级赋值（顺延为第 15 级），从而 `A || B ==> C`、`opt ?? false ==> C`、`x |> valid(_) ==> C` 均自然按 `(lhs) ==> C` 结合，`A ==> B ==> C` 等价于 `A ==> (B ==> C)`，且不扰动第 1～13 级既有编号。
+   - **逻辑蕴含运算符 `==>`（Phase 2，闭环 `PMi2` / `PC4`）**：仅在 `SpecExpr` 上下文合法，词法上为独立三字符算符（按最长匹配，与 `==`、`=>` 无歧义，不破坏现行合法程序）。`R14 §1.5` 运算符优先级全表由 14 级扩展为 **15 级**（合入规范时同步更新 `R14 §1.5` 标题及正文中的“14 级 / 全语言 14 级算符”表述）：`==>` 置于**第 14 级（右结合）**，严格低于 `||`（11）、`??`（12）、`|>`（13）以及中缀错误捕获 `catch`（保留于 `|>` 之后、`==>` 之前，且 `SpecExpr` 本身不含可 `raise` 的 `catch`），高于语句级赋值（顺延为第 15 级），从而 `A || B ==> C`、`opt ?? false ==> C`、`x |> valid(_) ==> C` 均自然按 `(lhs) ==> C` 结合，`A ==> B ==> C` 等价于 `A ==> (B ==> C)`，且不扰动第 1～13 级既有编号。
 3. **幽灵代码与证明辅助块（`ghost` / `proof` / `assume`）**：
    - **`ghost val` / `ghost var`**：声明仅在验证期存在的幽灵绑定，可持有抽象数学类型（无界数学整数 `int`、数学序列 `Seq<T>`、`Set<T>`、`Map<K, V>`，见待裁定项 `P41-Q3`），严禁流入任何非幽灵控制流条件或非幽灵变量写操作（无信息流泄漏，保证擦除后生产程序语义 100% 不变）；
    - **`proof { ... }` 块**：仅在验证期求值的语句块，用于书写中间 `assert` 引理、调用归纳引理函数或更新 `ghost var`；生产构建整块擦除；
@@ -196,14 +196,18 @@ pub fn binary_search(haystack: []i64, target: i64) -> isize? {
    - **关闭后的明确语义与边界**：
      - 整数溢出关闭检查后定义为**二进制补码回绕**（C99 后端强制附加 `-fwrapv`，绝不暴露 C 有符号溢出 UB）；
      - 切片/数组越界关闭检查后为未定义行为（UB）；除零在 C99 中亦为 UB，拍板 `P41-Q13` 时明确决定是否纳入本开关；
-     - **覆盖边界**：首期仅覆盖算术（溢出、除零、移位）与内建下标/切片尺寸检查；域内存安全底线（`ARENA_STALE_ACCESS`、`RUNTIME_BORROW_VIOLATION` 等 Arena/Handle 校验）**不纳入**本开关；
+     - **覆盖边界与域内存安全独立档位（2026-12-12 拍板）**：`--runtime-checks` 仅覆盖算术（溢出、除零、移位）与内建下标/切片尺寸检查；**域内存安全底线（`ARENA_STALE_ACCESS`、`RUNTIME_BORROW_VIOLATION` 等 Arena/Handle 存活与代际校验）另设独立的配置档位**，与 `--runtime-checks` 彻底解耦，绝不随 `--runtime-checks=none` 隐式关闭（具体独立档位命名与细则随 Phase 2 专项规范提案落盘）；
      - **作用范围与审计**：支持在 `Tapestry.toml` `[build]` 按包配置（根包设置是否向下游依赖包传播由用户显式指定），档位写入构建指纹、缓存键与 `.jnsum`（同 `gc_policy` 纪律）；`jenny verify --tcb-report` 与 `jenny query --lens safety` 强制列出以 `unproven` / `none` 构建的包；
      - **参考执行器不变性**：`jrt` 作为抽象机预言机，在任何档位下均照常执行全部运行期检查；
      - **L0 规范表述同步**：拍板合入时同步修订 `R02 §1.3` / `R04 §6.5` / `R05 §2.2`，明确 L0 内建检查保证在默认 `all` 档下无条件成立，`unproven` / `none` 档下被消除的检查记入用户 TCB。
-2. **离线证明凭证（`P41-Q9`，Phase 2 落地，彻底闭环 `PB2`）**：
+2. **离线证明凭证与官方仓库签名复用协议（`P41-Q9`，Phase 2 落地，彻底闭环 `PB2`）**：
    - **Phase 1 解耦**：Phase 1 MVP **不修改**现行 `BoundsProver` / `uncheck` / `E0711` 放行口径，仅在 `jenny verify` 中报告受检下标（及 `uncheck` 围栏目标）的证明结论，确保所有通过 `jenny verify` 的程序在常规 `jenny check`/`build` 下均可正常构建、零断链；
-   - **Phase 2 凭证协议**：`jenny verify` 证毕后写入可离线核验的证明凭证，键至少包含 `(normalized_vir_hash, callee_contract_hashes, target_word_size_P, fv_ver, solver_name_and_ver, verify_level, relies_on_entry_requires)`；
-   - **失败关闭消费**：构建期凭证缺失或过期时，普通下标保留运行期检查，`uncheck` 报 `E0711`；当凭证标记 `relies_on_entry_requires = true` 时，`all` 档下不据此删除内建检查也不放行 `uncheck`（仍报 `E0711`），仅在 `unproven` / `none` 档下按凭证消除检查或放行 `uncheck`。
+   - **Phase 2 双轨合法凭证来源（2026-12-12 拍板）**：`jenny build --runtime-checks=unproven` 仅承认两类合法凭证，**绝不盲信无签名随包 JSON**：
+     1. **本地凭证（`.jenny-cache/fv/`）**：由本地/CI `jenny verify` 生成，用于本地开发与私有代码；
+     2. **官方仓库入库重验签名随包凭证（Registry Attestation）**：包发布至官方仓库（或用户在 `Tapestry.toml` 显式配置受信公钥的私有仓库）时，仓库入库流水线**丢弃作者上传的任何本地凭证**，由受控验证节点基于源码独立重跑 **32 位 + 64 位双字长 `jenny verify`** 生成离线凭证，并用仓库私钥对 `(package_source_hash, normalized_vir_hash, callee_contract_hashes, target_word_size_P, fv_ver, solver_name_and_ver, verify_level, relies_on_entry_requires, trusted_tcb_manifest)` 做数字签名后随包分发。下游下载官方包后只需亚毫秒级验签 + 核对指纹即可直接消费消检，**无需下游安装 Z3 或重复跑验证**；同时凭证内的 `@trusted` 清单透传至下游 `--tcb-report` 审计；
+     3. **声明性审计报告（`verify-report.json`）**：可作为可选元数据随包发布供包管理器展示与人工审计，但**不作消检信任根**；
+   - **失败关闭消费**：本地/签名凭证缺失、验签失败或任一指纹字段（含源码哈希、`P`、`fv_ver`、依赖契约哈希）过期时，普通下标保留运行期检查，`uncheck` 报 `E0711`；当凭证标记 `relies_on_entry_requires = true` 时，`all` 档下不据此删除内建检查也不放行 `uncheck`（仍报 `E0711`），仅在 `unproven` / `none` 档下按凭证消除检查或放行 `uncheck`；
+   - **Phase 3 升级路径**：导出可由极小核独立复验的 Lean 4 证明项（Proof-Carrying Code）后，进一步解除对官方仓库私钥的信任依赖。
 
 #### 示例 B：免手写全量业务规约的 `@refines(P0)` 等价验证（对接多轮性能收敛）
 
@@ -264,8 +268,8 @@ flowchart LR
 2. **序列与聚合体值模型**：
    - `[]T` / `mut []T` / `Vec<T>` / `[N]T` 统一映射为 SMT 数学序列理论（`(len: Int, elems: Array Int T)`）；元素读取 `s[i]` 生成 `assert(0 <= i && i < len(s))` 后取 `(select elems i)`；`mut []T` 原地写 `s[i] = v` 生成 `elems' = (store elems i v)` 且 `len' = len`。
    - `struct` / `enum` / `T?` / `T ! E` 映射为 SMT-LIB2 代数数据类型（`declare-datatypes`），天然支持穷尽 `match` 与字段更新。
-3. **模块化调用摘要**：
-   - 在验证函数 $f$ 时，对内部调用 $g(\vec{a})$ 绝不内联展开 $g$ 的函数体，而是：
+3. **模块化调用摘要（对齐 `MVP-Q8`，闭环 `PC2`）**：
+   - 在验证函数 $f$ 时，对内部调用 $g(\vec{a})$ 默认按契约摘要化、不内联展开 $g$ 的函数体（**唯一例外**：同模块私有、非递归且未手写 `requires`/`ensures` 的私有助手函数，按 [`formal_verifier_mvp_design.md`](../../tools/formal_verifier_mvp_design.md) §3.5 #2 `MVP-Q8` 允许执行有界内联，深度上限 4 并记入验证报告）：
      1. 发射前置验证目标 `assert(g.requires(a))`；
      2. 若 $g$ 为纯 `spec fn` 或 `@verify` 递归基例，按其公理定义展开一层（受 Fuel 控制防无限展开，默认 `fuel = 1`）；
      3. 否则对返回结果及 `g` 的 `mut` 实参赋予新符号变量，并注入 `assume(g.ensures(...))`（若 $g$ 返回 `T ! E`，分别对正常分支注入 `ensures`、错误分支注入 `ensures_err`）。
@@ -295,7 +299,7 @@ flowchart LR
 
 ### 4.5 增量证明缓存与验证器自身 Soundness 变异门禁
 
-1. **无 Span 函数级缓存（`.jenny-cache/fv/`）**：缓存键为 `hash(FV_VER, solver_ver, verify_level, normalized_vir_no_span, [callee_contract_hashes])`，与 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) §4.2 的无 Span Early Cutoff 同构，保证改注释或改无关函数零重跑 SMT。
+1. **无 Span 函数级缓存（`.jenny-cache/fv/`，闭环 `PC3`）**：缓存键为 `hash(FV_VER, target_word_size_P, solver_ver, verify_level, normalized_vir_no_span, [callee_contract_hashes])`（显式纳入目标字长 `P`，防止 64 位证毕缓存被 32 位验证误命中），与 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md) §4.2 的无 Span Early Cutoff 同构，保证改注释或改无关函数零重跑 SMT。
 2. **验证器自身反例变异守卫（Mutation Soundness Gate）**：在 `regress.ts` 中为验证器建立专属正反例矩阵，每支持一类检查（溢出、除零、越界、基例、归纳步、停机、异常后置、等价），都必须配套“故意注入 1 处缺陷的负例”，强制断言验证器返回 `sat` 反例而绝不误判 `unsat`。
 
 ### 4.6 对 L0 内存模型公理（`A1`–`A16`）的零破坏推演
@@ -307,7 +311,7 @@ flowchart LR
 
 ## 5. 正反例对照表（现状实测 vs 落地后）
 
-> 现状列中 B1–B4 已在 `develop @ 996afaff` 上经 `node compiler/src/jenny.ts check` 实测；其余为依据现行 `R04`/`R05`/`R14`/`R16` 规范推导的基线行为，进入独立评审时需全量实测复核。
+> 现状列中 B1–B4 已在 `develop @ f1aef108` 上经 `node compiler/src/jenny.ts check` 与 `jrt` 实测（二轮复核亦在 `develop @ 0422c8b2d` 上 24/24 探针复测一致，闭环 `PC5`）；其余为依据现行 `R04`/`R05`/`R14`/`R16` 规范推导的基线行为。
 
 | # | 用例形态 | 现状（`jenny check` / `jrt`） | 落地后（`jenny check` / `jenny verify` / `jrt`） |
 | :-: | :--- | :--- | :--- |
@@ -329,7 +333,7 @@ flowchart LR
 | 维度 | 具体受影响文件 / 模块 | 变更内容摘要 |
 | :--- | :--- | :--- |
 | **语言规范卷** | [`R01`](../reference/01_declarations_expressions_and_control_flow.md)、[`R03`](../reference/03_traits_and_generics.md)、[`R04`](../reference/04_errors_and_effects.md)、[`R05`](../reference/05_modules_blueprints_and_stdlib_surface.md) 及拟建专章（或 `candidate/03_formal_verification.md`） | 写入循环 `invariant`/`decreases`、`ensures_err`、`spec fn`、量词、`ghost`/`proof`、`@verify`/`@trusted`/`@refines`、可证子集及 `uncheck` 联动规则 |
-| **文法真值源与生成物** | [`R14`](../reference/14_grammar_reference.md) §1.2、§1.4、§1.5、附录 A → `grammar-sync` 生成物三件套 | 新增上下文关键字清单、ASI 续行补充 `invariant`/`decreases`/`ensures_err`、新增 `SpecExpr` / `LoopContract` / `SpecFnDecl` / `GhostStmt` / `ProofBlock` / `==>` 产生式 |
+| **文法真值源与生成物** | [`R14`](../reference/14_grammar_reference.md) §1.2、§1.4、§1.5、附录 A → `grammar-sync` 生成物三件套 | 新增上下文关键字清单、循环头/函数头头部子句由解析器层 `skipSemis` 吸收换行（不扩 `LINE_START_CONTINUE`，闭环 `PC1`）、`R14 §1.5` 标题与正文由 14 级更新为 15 级（含 `==>` 与 `catch` 相对位置，闭环 `PC4`）、新增 `SpecExpr` / `LoopContract` / `SpecFnDecl` / `GhostStmt` / `ProofBlock` / `==>` 产生式 |
 | **属性真值源与生成物** | [`R16`](../reference/16_attributes_registry.md) → `attr-sync` (`attributes/registry.gen.ts`) | 登记 `@verify`、`@trusted`、`@refines`（初始状态 `vnext`） |
 | **诊断真值源与生成物** | [`R15`](../reference/15_diagnostics_registry.md) → `diag-sync` (`diagnostics/registry.gen.ts`) | 在 `R15 §1` 码族表正式新增 **`E08xx` / `W08xx`**（形式化验证专用码族），统一登记全部 FV 语法/纯度/幽灵静态错误与 `jenny verify` 求解器证伪/超时/不支持诊断（不占 `E0715+`，留给 `C01`） |
 | **编译器前端与核心** | `compiler/src/frontend/{lexer,rd_parser,surface_ast,ast_printer}.ts`、`compiler/src/core/{ast,lower}.ts`、`compiler/src/sema/`、`compiler/src/verify/` | 解析与打印新规约语法（含解析器层循环头 `skipSemis` 换行吸收）；`invariant`/`decreases`/`spec`/`ghost`/`proof` 类型与纯度/非泄漏检查；降级前完整擦除确保 `backend/js` 与 `backend/c99` 零感知 |
@@ -365,25 +369,25 @@ flowchart LR
 
 ---
 
-## 9. 待裁定项清单（`P41-Q1`～`P41-Q13`）
+## 9. 已拍板裁定清单（`P41-Q1`～`P41-Q13`，2026-12-12 整案拍板）
 
-结合[附录 A](#附录-a独立红队评审claude-acceptance2026-12-11) 独立红队评审与 2026-12-12 用户方向更新，需对以下 **13 项**核心设计决策作出裁定（工程细项 `MVP-Q1`～`Q10` 见 [`formal_verifier_mvp_design.md`](../../tools/formal_verifier_mvp_design.md) §8）：
+2026-12-12 用户结合两轮独立评审（[附录 A](#附录-a独立红队评审claude-acceptance2026-12-11) 与 [附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12)）完成 **`P41-Q1`～`P41-Q13` 整案拍板**（工程细项 `MVP-Q1`～`Q10` 同步整案拍板见 [`formal_verifier_mvp_design.md`](../../tools/formal_verifier_mvp_design.md) §8；顺带登记的既有偏差 [`D466`](../../../ledger/compiler.md#d466) 已同步裁定选 **A 严格报 `E0105`**）：
 
-| 编号 | 待裁定议题 | 备选方案与推荐建议 |
+| 编号 | 裁定议题 | 拍板决议 |
 | :-: | :--- | :--- |
-| **`P41-Q1`** | **量词语法定型（Phase 2，严守 `E0110` 禁 `::` 铁律）** | **(A) 推荐**：采用 `forall i: isize => <expr>` / 多绑定强制加括号 `forall (i: isize, j: isize) => <expr>` 及区间语法糖 `forall i in a..b => <expr>`，与 `match` 臂箭头一致，0 词法冲突；<br>**(B)** 采用类函数闭包写法 `forall(i: isize) { <expr> }`（易与块表达式及条件位 `{` 消歧冲突）。 |
-| **`P41-Q2`** | **逻辑蕴含运算符记号与优先级（Phase 2）** | **(A) 推荐**：引入三字符规约专用算符 `==>`（仅在 `SpecExpr` 合法，按最长匹配无歧义；`R14 §1.5` 扩为 15 级，置于第 14 级右结合、低于 `||`(11)/`??`(12)/`|>`(13)、高于语句级赋值(15)）；<br>**(B)** 不引入新算符，强制写 `!A \|\| B` 或 `implies(A, B)`。 |
-| **`P41-Q3`** | **规约层抽象数学类型（`int` / `Seq<T>` / `Set<T>` / `Map<K, V>`）的命名空间定位（Phase 2）** | **(A) 推荐**：在 `library/builtin/spec.jni`（或内建 `std.spec`）中以 `@builtin(spec_type)` 声明，仅在 `spec` / `ghost` / `proof` 上下文允许出现（越界使用报专用 `E08xx` 诊断），不污染普通生产类型命名空间；<br>**(B)** 设为全局保留类型名（易与 `std.collections` 冲突）。 |
-| **`P41-Q4`** | **浮点数 `f32`/`f64` 建模策略（MVP 失败关闭，Phase 2 扩展）** | **(A) 推荐**：Phase 1 MVP 遇到浮点直接失败关闭；Phase 2 默认将浮点算术**及浮点比较运算**统一按未解释函数处理（避免 NaN 破坏实数三歧性导致假结论），并提供显式 `--fp-ieee` 选开档切至 SMT `FloatingPoint` 理论；<br>**(B)** 默认全量开启 IEEE-754 位精确 SMT 求解。 |
-| **`P41-Q5`** | **`uncheck(seq...)` 在 `jenny check` 与 `jenny verify` 之间的职责边界（衔接 `P41-Q9` / `P41-Q13`）** | **(A) 推荐（Phase 1 解耦、Phase 2 凭证闭环）**：`jenny check` 永不拉起求解器，Phase 1 不改 `uncheck` / `E0711` 口径（`jenny verify` 仅验证并报告）；Phase 2 引入离线证明凭证（`P41-Q9`），仅在凭证有效且符合 `P41-Q13` 检查档位时放行 `uncheck`；<br>**(B)** 让 `jenny check` 遇到 `E0711` 时自动静默调用 Z3 兜底（违背零外部依赖与零拖慢原则）。 |
-| **`P41-Q6`** | **形式化验证专用诊断码的归属码族（`R15 §1`）** | **(A) 推荐（采纳 `PMi1`）**：先更新 `R15 §1` 码族表，将**全部** FV 诊断（含语法/纯度/幽灵静态错误与求解器证伪/超时/不支持）统一划入全新码族 **`E08xx`**，`W08xx` 仅用于提示类（如 Trigger 缺失），不占用 `E0715+`（留给 `C01`）；<br>**(B)** 将静态错误混入 `E07xx`。 |
-| **`P41-Q7`** | **SMT 求解器分发、跨平台探测与版本锁定** | **(A) 推荐**：复用 `tools/formal_check.ts`“零入库二进制 + 自动探测 + 失败关闭”模式（`--z3-bin` → `JENNY_SMT_BIN` → `.jenny-cache/tools/z3` → `PATH`），规定最低 Z3 版本（如 `>= 4.12.0`）并将求解器版本号写入报告与凭证键；`FVM-2` 起验收环境须预装 Z3；<br>**(B)** 通过 npm wasm 包捆绑 `z3-solver`。 |
-| **`P41-Q8`** | **契约运行期断言（Debug/Release）与 `jenny verify` 的联动（衔接 `P41-Q13`）** | **(A) 推荐（按 2026-12-12 用户方向修订）**：Debug 构建下可执行 `requires`/`ensures`/`invariant` 始终保留运行期断言；Release 构建允许关闭用户契约断言（现行 `R05 §2.2`）；而**内建算术与边界检查**的消除统一受 `P41-Q13` 档位约束（`all` 档不删依赖入口假设的内建检查，`unproven` 档按凭证删已证检查，`none` 档全关）；<br>**(B)** 只要过 `jenny verify` 连 Debug 断言也一并关闭（不取）。 |
-| **`P41-Q9`** | **离线证明凭证与构建消费协议（闭环 `PB2`）** | **(A) 推荐**：Phase 1 不做凭证与构建消检；Phase 2 定义离线凭证（键含规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本、验证档位、是否依赖入口 `requires`），凭证缺失/过期失败关闭回退 `all`/`E0711`；<br>**(B)** 每次 `jenny build` 现场调用 Z3（构建极慢且强依赖外部求解器）。 |
-| **`P41-Q10`** | **三档验证级别语义与跨档组合原则（闭环 `PM3`）** | **(A) 推荐**：采用 §3.1.1 三档表（`panic_free` 仍检循环 `invariant`、`contracts` 增检 `ensures`/`struct_invariant`、`full` 增检 `decreases`）与“被假设即须同次证毕或记 TCB”铁律；<br>**(B)** `panic_free` 档允许跳过循环 `invariant` 校验（不健全，不取）。 |
-| **`P41-Q11`** | **`.jn` 私有函数 `@verify` 与函数 `decreases` 的书写侧（闭环 `PM2`）** | **(A) 推荐**：有 `.jni` 同键声明者 `@verify` 按声明属性配对，仅存在于 `.jn` 的非 `pub` 私有函数允许直接标 `@verify`；函数 `decreases` 仅写于 `.jn` 实现侧（不进 `E0114` 配对，`.jni` 写则报错）；<br>**(B)** 强制私有函数无法标 `@verify` 或把 `decreases` 暴露进 `.jni`。 |
-| **`P41-Q12`** | **MVP 切片编号避撞（避开 `R05 §1.1` 字段可见性 `FV-1`～`FV-12`）** | **(A) 推荐**：全部 MVP 实施切片统一改名为 **`FVM-1`、`FVM-2`、`FVM-3a`、`FVM-3b`、`FVM-4`**；<br>**(B)** 继续沿用 `FV-1`～`FV-4`（与 `R05 §1.1` 及 `decl_check` 注释重名）。 |
-| **`P41-Q13`** | **构建期运行期检查档位（闭环 `PM6`，2026-12-12 用户提出方向）** | **(A) 推荐**：新增三档 `--runtime-checks=all\|unproven\|none`（默认 `all` 保现行 L0；关闭后溢出按 `-fwrapv` 补码回绕、越界为 UB；首期仅覆盖算术与内建下标/尺寸检查，不关闭 Arena/Handle 域安全检查；支持 `Tapestry.toml [build]` 按包配置，写进构建指纹与 TCB 审计，`jrt` 恒检查）；具体落地排在 Phase 2 随 `P41-Q9` 同批改规范；<br>**(B)** 永不提供关闭内建检查的构建开关。 |
+| **`P41-Q1`** | **量词语法定型（Phase 2，严守 `E0110` 禁 `::` 铁律）** | ✅ **已拍板（A）**：采用 `forall i: isize => <expr>` / 多绑定强制加括号 `forall (i: isize, j: isize) => <expr>` 及区间语法糖 `forall i in a..b => <expr>`，与 `match` 臂箭头一致，0 词法冲突。 |
+| **`P41-Q2`** | **逻辑蕴含运算符记号与优先级（Phase 2）** | ✅ **已拍板（A）**：引入三字符规约专用算符 `==>`（仅在 `SpecExpr` 合法；`R14 §1.5` 扩为 15 级，置于第 14 级右结合、低于 `||`(11)/`??`(12)/`|>`(13)/`catch`、高于顺延至第 15 级的赋值；同步改 `R14 §1.5` 标题与正文“14 级”表述）。 |
+| **`P41-Q3`** | **规约层抽象数学类型（`int` / `Seq<T>` / `Set<T>` / `Map<K, V>`）命名空间定位（Phase 2）** | ✅ **已拍板（A）**：在 `library/builtin/spec.jni`（或内建 `std.spec`）中以 `@builtin(spec_type)` 声明，仅在 `spec` / `ghost` / `proof` 上下文允许出现（越界报 `E08xx`），不污染普通生产命名空间。 |
+| **`P41-Q4`** | **浮点数 `f32`/`f64` 建模策略（MVP 失败关闭，Phase 2 扩展）** | ✅ **已拍板（A）**：Phase 1 MVP 遇到浮点直接失败关闭；Phase 2 默认将浮点算术**及浮点比较运算**统一按未解释函数处理，并提供显式 `--fp-ieee` 选开档切至 SMT `FloatingPoint` 理论。 |
+| **`P41-Q5`** | **`uncheck(seq...)` 在 `jenny check` 与 `jenny verify` 之间的职责边界（衔接 `P41-Q9` / `P41-Q13`）** | ✅ **已拍板（A）**：`jenny check` 永不拉起求解器，Phase 1 不改 `uncheck` / `E0711` 口径；Phase 2 引入离线证明凭证（`P41-Q9`），仅在凭证有效且符合 `P41-Q13` 档位时放行 `uncheck`。 |
+| **`P41-Q6`** | **形式化验证专用诊断码的归属码族（`R15 §1`）** | ✅ **已拍板（A）**：先更新 `R15 §1` 码族表，将**全部** FV 诊断统一划入全新码族 **`E08xx`**，`W08xx` 仅用于提示类（如 Trigger 缺失），不占用 `E0715+`（留给 `C01`）。 |
+| **`P41-Q7`** | **SMT 求解器分发、跨平台探测与版本锁定** | ✅ **已拍板（A）**：复用 `tools/formal_check.ts`“零入库二进制 + 自动探测 + 失败关闭”模式（`--z3-bin` → `JENNY_SMT_BIN` → `.jenny-cache/tools/z3` → `PATH`），规定最低 Z3 版本（`>= 4.12.0`）并将版本号写入报告与凭证键；`FVM-2` 起验收环境预装 Z3。 |
+| **`P41-Q8`** | **契约运行期断言（Debug/Release）与 `jenny verify` 的联动（衔接 `P41-Q13`）** | ✅ **已拍板（A）**：Debug 构建下可执行 `requires`/`ensures`/`invariant` 始终保留运行期断言；Release 构建允许关闭用户契约断言；内建算术与边界检查的消除统一受 `P41-Q13` 三档约束。 |
+| **`P41-Q9`** | **离线证明凭证与官方仓库入库重验签名随包协议（闭环 `PB2`）** | ✅ **已拍板（A，2026-12-12 补充细化）**：Phase 1 不做凭证与构建消检；Phase 2 支持双轨合法凭证——① 本地 `jenny verify` 生成凭证（`.jenny-cache/fv/`）；② **官方仓库（或 `Tapestry.toml` 显式配置公钥的受信私有仓库）入库时丢弃上传凭证、独立重跑 32/64 位双字长 `jenny verify` 并数字签名后随包分发的离线凭证**（下游验签+核对完整指纹即可免装 Z3、免重验直接复用，并透传 `@trusted` 清单至 `--tcb-report`）；无签名随包 JSON 一律失败关闭回退 `all`/`E0711`；声明性 `verify-report.json` 可选随包但不作消检信任根；Phase 3 Lean 4 证明项可进一步脱离仓库私钥信任。 |
+| **`P41-Q10`** | **三档验证级别语义与跨档组合原则（闭环 `PM3`）** | ✅ **已拍板（A）**：采用 §3.1.1 三档表（`panic_free` 仍检循环 `invariant`、`contracts` 增检 `ensures`/`struct_invariant`、`full` 增检 `decreases`）与“被假设即须同次证毕或记 TCB”铁律。 |
+| **`P41-Q11`** | **`.jn` 私有函数 `@verify` 与函数 `decreases` 的书写侧（闭环 `PM2`）** | ✅ **已拍板（A）**：有 `.jni` 同键声明者 `@verify` 按声明属性配对，仅存在于 `.jn` 的非 `pub` 私有函数允许直接标 `@verify`；函数 `decreases` 仅写于 `.jn` 实现侧（不进 `E0114` 配对，`.jni` 写则报错）。 |
+| **`P41-Q12`** | **MVP 切片编号避撞（避开 `R05 §1.1` 字段可见性 `FV-1`～`FV-12`）** | ✅ **已拍板（A）**：全部 MVP 实施切片统一命名为 **`FVM-1`、`FVM-2`、`FVM-3a`、`FVM-3b`、`FVM-4`**。 |
+| **`P41-Q13`** | **构建期运行期检查档位与域内存安全独立档位（闭环 `PM6`）** | ✅ **已拍板（A，2026-12-12 补充细化）**：Phase 2 随 `P41-Q9` 同批改规范，新增三档 `--runtime-checks=all\|unproven\|none`（默认 `all` 保 L0；关闭后溢出按 `-fwrapv` 补码回绕、越界为 UB；仅覆盖算术与内建下标/尺寸检查；支持 `Tapestry.toml [build]` 按包配置，写进构建指纹与 TCB 审计，`jrt` 恒检查）；**域内存安全检查（Arena / Handle 存活与代际校验）另设独立配置档位**，与 `--runtime-checks` 解耦，绝不随 `--runtime-checks=none` 隐式关闭。 |
 
 
 ---
@@ -597,3 +601,15 @@ flowchart LR
 ### C.4 对待裁定项的影响
 
 无。`P41-Q1`～`Q13` 的推荐方案均可按现文拍板；PC1～PC5 建议在拍板后定稿时由起草方一并修订，不需要再安排一轮复核。
+
+---
+
+## 附录 D：整案拍板与 `PC1`～`PC5` 定稿修订记录（agy-design，2026-12-12）
+
+- **用户拍板结论（2026-12-12）**：`P41-Q1`～`Q13` 全部按推荐 **A** 拍板，并补充两项明文细化：① `P41-Q13` 域内存安全检查（Arena / Handle）另设独立配置档位，与 `--runtime-checks` 解耦；② `P41-Q9` 离线凭证支持本地凭证与官方仓库入库重验（32/64 位）数字签名随包凭证双轨来源，下游验签+指纹匹配即可免装 Z3、免重验复用。顺带偏差 [`D466`](../../../ledger/compiler.md#d466) 拍板选 **A**（严格报 `E0105`）。
+- **附录 C 残留 Minor 闭环（5/5）**：
+  - `PC1`：§6 文法触点改为“解析器层 `skipSemis` 吸收换行（不扩 `LINE_START_CONTINUE`）”；
+  - `PC2`：§4.2 #3 补齐同模块私有非递归无契约助手有界内联例外（对齐 `MVP-Q8`）；
+  - `PC3`：§4.5 缓存键显式加入 `target_word_size_P`；
+  - `PC4`：§3.3 #2 与 §6 补齐 `==>` 与 `catch` 相对位置及 `R14 §1.5` “14 级→15 级”正文同步要求；
+  - `PC5`：§5 注释基线号统一为 `develop @ f1aef108`（附二轮 `0422c8b2d` 24/24 复测一致说明）。

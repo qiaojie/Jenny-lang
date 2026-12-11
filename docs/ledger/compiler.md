@@ -129,7 +129,7 @@
 | [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（待裁定） | 待用户裁定空块盖章固有方法契约口径后排期 |
-| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 待裁定 | 待用户裁定口径（严格报错 vs 放宽正文） |
+| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 开放（已裁定选 A） | 待排期（2026-12-12 用户拍板选 A：严格报 `E0105`，改附录 A EBNF 与 `parseBlock` 对齐正文，待并入车道 B 语法切片） |
 | [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
 
 ## 条目详情
@@ -1719,6 +1719,7 @@
   - 两案都须同批改规范、生成物与语料（铁律 3）。
 - **状态轨迹**：
   - 待裁定（🟡 Minor，2026-12-12 `claude-acceptance` 登记；`develop` @ `f1aef1080` 实测）
+  - 开放（已裁定选 A，2026-12-12 用户拍板选 **A 严格报错 `E0105`**，待并入车道 B 语法切片同批修改 `R14` 附录 A EBNF、`rd_parser.ts` `parseBlock` 与语料）
 
 ### D467
 

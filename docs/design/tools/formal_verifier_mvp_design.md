@@ -1,7 +1,7 @@
 # Jenny 形式化验证器（`P-41` Phase 1 MVP）工程架构与详细设计
 
-- **状态**：📋 **`v2` 修订稿（2026-12-12，已逐条闭环[附录 A](#附录-a独立红队评审claude-acceptance2026-12-11) 全部 3 Blocker / 10 Major / 9 Minor，待定点复核与用户拍板 `MVP-Q1`～`Q10`）**（按 `AGENTS.md` §3 铁律 3，拍板前不修改现行规范卷、文法真值源、编译器与语料）
-- **定位**：承载 [`P-41 v2`](../specs/proposal/user_formal_verification_proposal.md) **Phase 1 MVP（无量词核心自动验证）**的形式化验证器（`compiler/src/fv/`，统一简称 `fv/` 或“形式化验证器”，以区别于现有 L0 检查 `compiler/src/verify/` 与编排器 `verify` RPC）工程架构、验证 IR（VIR）规约、视图别名描述符、循环消解、被动化 SSA/VCGen、SMT-LIB2 编码与 Z3 驱动详细设计，作为 `v0.3` 穿插开发线 `FVM-1` / `FVM-2` / `FVM-3a` / `FVM-3b` / `FVM-4` 五切片的直接实施依据。
+- **状态**：✅ **已整案拍板定稿（`v2.1`，2026-12-12：完成两轮独立评审与定点复核，用户整案拍板 `MVP-Q1`～`Q10` 并同步修清[附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12) `MC1`～`MC5`；尚未进入实施切片，现行规范卷与编译器暂不改动）**
+- **定位**：承载 [`P-41 v2.1`](../specs/proposal/user_formal_verification_proposal.md) **Phase 1 MVP（无量词核心自动验证）**的形式化验证器（`compiler/src/fv/`，统一简称 `fv/` 或“形式化验证器”，以区别于现有 L0 检查 `compiler/src/verify/` 与编排器 `verify` RPC）工程架构、验证 IR（VIR）规约、视图别名描述符、循环消解、被动化 SSA/VCGen、SMT-LIB2 编码与 Z3 驱动详细设计，作为 `v0.3` 穿插开发线 `FVM-1` / `FVM-2` / `FVM-3a` / `FVM-3b` / `FVM-4` 五切片的直接实施依据。
 - **同级工具链设计**：[`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md)（编译器元定理 `formal/` 线）、[`compiler_query_and_audit_design.md`](./compiler_query_and_audit_design.md)（`jenny query` 安全/性能审计与无 Span 缓存）、[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)
 - **核心规范依据**：[`R01`](../specs/reference/01_declarations_expressions_and_control_flow.md)、[`R02`](../specs/reference/02_type_system.md)、[`R04 §5.3`](../specs/reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)、[`R05 §2.2`](../specs/reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证)、[`R08`](../specs/reference/08_ownership_and_borrowing.md)、[`R09`](../specs/reference/09_views_and_origin.md)、[`R14`](../specs/reference/14_grammar_reference.md)、[`R15`](../specs/reference/15_diagnostics_registry.md)、[`R16`](../specs/reference/16_attributes_registry.md)
 
@@ -34,8 +34,8 @@
 2. **零拖慢 `jenny check` 与零运行期开销**：
    - 日常 `jenny check` **严禁**导入 `compiler/src/fv/` 或拉起 Z3 子进程，保持毫秒级纯静态检查；
    - 循环 `invariant`、`decreases` 与 `@verify`/`@trusted` 在进入 `backend/lower/` 与 `backend/js/` 前全部透明擦除，生产字节码/C99 代码零体积、零开销变化。
-3. **严格模块依赖方向（`E43`）与零全局状态（`E37`）**：
-   - 在 [`compiler/tools/lower_import_guard.ts`](../../../compiler/tools/lower_import_guard.ts)（`E43`）新增第 7 条规则：`compiler/src/fv/**` 仅允许单向只读导入 `src/core/**`、`src/sema/**`（中立数据与 `check.ts`）、`src/check_file.ts`、`src/frontend/span.ts` 与 Node 内置模块（与 `P-41 v2` §4.1 统一，不直接导入 `src/verify/**`）；**严禁** `frontend/`、`sema/`、`verify/`、`backend/`、`runtime/` 反向导入 `src/fv/**`；`jenny_cli.ts` 仅允许以静态字符串字面量动态 `import()` 懒加载 `src/fv/index.ts`；
+3. **严格模块依赖方向（`E43`）与零全局状态（`E37`）（闭环 `MC2`）**：
+   - 在 [`compiler/tools/lower_import_guard.ts`](../../../compiler/tools/lower_import_guard.ts)（`E43`，现行已含规则 1～8，其中 `C99-0` 已占规则 7～8）新增**第 9 条规则**：`compiler/src/fv/**` 仅允许单向只读导入 `src/core/**`、`src/sema/**`（中立数据与 `check.ts`）、`src/check_file.ts`、`src/frontend/span.ts` 与 Node 内置模块（与 `P-41 v2.1` §4.1 统一，不直接导入 `src/verify/**`）；**严禁** `frontend/`、`sema/`、`verify/`、`backend/`、`runtime/` 以及 **`src/check_file.ts`、`src/jenny.ts`** 反向静态导入 `src/fv/**`（防止与 `check_file.ts` 成环或拖慢常规入口）；`jenny_cli.ts` 仅允许以静态字符串字面量动态 `import()` 懒加载 `src/fv/index.ts`；
    - `compiler/src/fv/**` 内严禁任何跨编译复用的模块级可变全局状态，纳入 `E37`（[`compiler/tools/state_guard.ts`](../../../compiler/tools/state_guard.ts)，登记处 `state_reset.ts`）守卫。
 4. **TCB 强制显式记账**：
    - 每个 `@trusted("理由")` 函数/语句、每次调用未标 `@verify` 的外部/同模块函数（按其 `.jni` 契约引入假设）都强制记录在验证报告 `tcb_assumptions[]` 中，默认摘要打印，并可通过 `--tcb-report` 导出完整审计清单。
@@ -98,12 +98,27 @@ compiler/src/fv/
 ```ts
 export type IntWidth = 8 | 16 | 32 | 64;
 
+export type RootId = string; // 底层唯一序列根标识（切片形参 / [N]T 局部数组）
+
+export interface VirRootStorage {
+  readonly root: RootId;
+  readonly elem: VirType;
+  readonly lenVar: string;   // SMT Int，恒满足 0 <= lenVar <= ISIZE_MAX
+  readonly elemsVar: string; // SMT (Array Int Elem)
+}
+
+export interface VirViewDesc {
+  readonly root: RootId;     // 指向唯一底层 VirRootStorage（立即写穿，闭环 MB1 / MC3）
+  readonly off: VirExpr;     // 相对 root 的起始偏移项（0 <= off <= rootLen）
+  readonly len: VirExpr;     // 当前视图长度项（0 <= len && off + len <= rootLen）
+}
+
 export type VirType =
   | { readonly kind: "int"; readonly signed: boolean; readonly bits: IntWidth; readonly isPlatform?: boolean }
   | { readonly kind: "bool" }
   | { readonly kind: "char" }
   | { readonly kind: "unit" }
-  | { readonly kind: "slice"; readonly elem: VirType }           // (len: Int, elems: Array Int Elem)
+  | { readonly kind: "slice"; readonly elem: VirType; readonly mutable: boolean } // 运行建模为 VirViewDesc = (root, off, len)，读写落 VirRootStorage（闭环 MC3）
   | { readonly kind: "array"; readonly elem: VirType; readonly len: number }
   | { readonly kind: "tuple"; readonly items: readonly VirType[] }
   | { readonly kind: "option"; readonly inner: VirType }         // T?
@@ -116,8 +131,8 @@ export type GoalKind =
   | "div_by_zero"
   | "shift_bounds"
   | "index_bounds"
-  | "slice_index_bounds"    // INDEX_OUT_OF_BOUNDS（start / mid 越界，对齐 R04 §6.5）
-  | "slice_bad_length"      // BAD_LENGTH（count < 0 或 start + count > len，对齐 R04 §6.5）
+  | "slice_index_bounds"    // INDEX_OUT_OF_BOUNDS（0 <= start && start <= v.len && start + count <= v.len，以及 split_at_mut 的 0 <= mid <= v.len，对齐 R04 §6.5 与 x19，闭环 MC1）
+  | "slice_bad_length"      // BAD_LENGTH（count >= 0，仅负长度报 BAD_LENGTH，对齐 R04 §6.5 与 x19，闭环 MC1）
   | "uncheck_bounds"        // Phase 1 仅作报告标签，不改变 E0711 口径
   | "builtin_precond"
   | "callee_requires"
@@ -148,7 +163,7 @@ export interface VirGoal {
    - 跨形参由 `R08`/`R09` 保证互斥（`x14`），而**函数内**由 `slice` / `slice_mut` / `split_at_mut` / 视图重绑（`var rest: mut []T = s; rest = tail`）形成的子视图与父位置共享底层存储（`x10`）。因 `R08` 在独占子视图存活期禁止读写父位置，**立即写穿到根位置**与“子视图销毁时回写”语义完全等价且更精确；
    - VIR 为每个底层序列存储（切片形参、定长数组局部绑定 `[N]T`）分配唯一 `RootId`，底层状态为 `(rootLen: Int, rootElems: Array Int Elem)`；每个函数内视图绑定表示为三元组别名描述符 `ViewDesc = (root: RootId, off: VirExpr, len: VirExpr)`：
      - **读写立即落根**：`v[i]` 发射 `Goal(index_bounds, 0 <= i && i < v.len)` 后读 `select(rootElems[v.root], v.off + i)`；`v[i] = val` 发射 `index_bounds` 后直接更新 `rootElems[v.root] := store(rootElems[v.root], v.off + i, val)`（长度不变）；`v.swap(i, j)` 发射两条 `index_bounds` 后对 `v.off + i` 与 `v.off + j` 原子交换；
-     - **`v.slice(start, count)` / `v.slice_mut(start, count)`**：分别发射 `Goal(slice_index_bounds, 0 <= start && start <= v.len)` 与 `Goal(slice_bad_length, 0 <= count && start + count <= v.len)`，产出新描述符 **`(v.root, v.off + start, count)`**（零数组拷贝，写穿自动对父切片可见，彻底堵死 `x10` 除零假通过！）；
+     - **`v.slice(start, count)` / `v.slice_mut(start, count)`（闭环 `MC1` / `x19`）**：分别发射 `Goal(slice_bad_length, 0 <= count)`（对应 `BAD_LENGTH`）与 `Goal(slice_index_bounds, 0 <= start && start <= v.len && start + count <= v.len)`（对应 `INDEX_OUT_OF_BOUNDS`，与 `R04 §6.5` 及 `x19` 实测 `v.slice(3, 2)` 完全一致），产出新描述符 **`(v.root, v.off + start, count)`**（零数组拷贝，写穿自动对父切片可见，彻底堵死 `x10` 除零假通过！）；
      - **`v.split_at_mut(mid)`**：发射 `Goal(slice_index_bounds, 0 <= mid && mid <= v.len)`，直接产出互斥双描述符 **`((v.root, v.off, mid), (v.root, v.off + mid, v.len - mid))`**（偏移与长度完全精确，无需 havoc！）；
      - **视图重绑**：`rest = tail` 直接更新 `rest` 的描述符变量 `(rest.root, rest.off, rest.len) := tail`（支持 `chunks_mut` 中 `while rest.len() > 0` 的 `decreases rest.len()` 证明）；
      - **返回视图的被调方**：按 `R09` / `R17` 的 `retView` 溯源确定根 `root`；偏移未知时引入新符号 `off'` 并约束 `0 <= off' && off' + len' <= rootLen[root]`；
@@ -228,7 +243,7 @@ export interface VirGoal {
 2. **“断言 = 检查 + 之后假设”规则与依据（闭环 Minor 4）**：
    - 在单次路径上，某条检查目标 `assert(P)` 发射为独立验证目标 `Goal` 后，在后续语句中允许追加 `assume(P)`；
    - **Soundness 依据**：故障会立即终止当前执行路径（同步基线下故障中止；`C01` 并发下拆除隔离单元，见 `R04 §6.4`），**前提是仅对运行期始终检查的故障目标或同一次验证中已证毕的目标方可在其后假设**，绝不对未证且可能关闭的断言无条件假定成立。
-2. **逐目标精准归因（Incremental `push` / `pop`）**：
+3. **逐目标精准归因（Incremental `push` / `pop`，闭环 `MC5`）**：
    - 将整个函数的声明、类型公理与被动化路径约束一次性装入 Z3 增量栈顶层；
    - 对每个 `VirGoal g`（按源码行号升序）：
      1. `(push 1)`
@@ -305,9 +320,9 @@ export interface VirGoal {
 - **Phase 1 MVP（解耦、零构建断链）**：
   - **不改动** `bounds_prover.ts` 与 `E0711` 现行口径，不引入 `deferUncheckToFv` 悬空开关；
   - `jenny verify` 对常规受检下标（如 `val v = haystack[mid]`）正常证毕 `index_bounds` 并输出证明报告（对围栏内已通过 `BoundsProver` 的访问可附记 `uncheck_bounds` 报告标签）；所有通过 `jenny verify` 的程序在常规 `jenny check` / `jenny run` / `jenny build` 下均可 100% 正常构建运行；
-- **Phase 2 V1（离线证明凭证闭环，`P41-Q9` + `P41-Q13`）**：
-  - 正式定义构建可离线核验的证明凭证（键含规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本、验证档位及 `relies_on_entry_requires`）；
-  - 与 `P41-Q13` `--runtime-checks=all|unproven|none` 联动：凭证缺失/过期时回退 `all` / `E0711`；依赖入口 `requires` 的凭证在 `all` 档不放行 `uncheck` 也不删内建检查，在 `unproven` / `none` 档按凭证放行。
+- **Phase 2 V1（离线证明凭证与官方仓库签名闭环，`P41-Q9` + `P41-Q13`）**：
+  - 正式定义构建可离线核验的证明凭证，支持**本地 `jenny verify` 凭证**与**官方仓库入库重验（32/64 位）数字签名随包凭证**双轨来源（无签名随包 JSON 失败关闭；键含源码哈希、规范化 VIR、被调方契约哈希、字长 `P`、`FV_VER`、求解器版本、验证档位、`relies_on_entry_requires` 与透传 `@trusted` 清单）；
+  - 与 `P41-Q13` `--runtime-checks=all|unproven|none` 联动（域内存安全检查另设独立配置档位，不随 `--runtime-checks=none` 隐式关闭）：凭证缺失/过期/验签失败时回退 `all` / `E0711`；依赖入口 `requires` 的凭证在 `all` 档不放行 `uncheck` 也不删内建检查，在 `unproven` / `none` 档按凭证放行。
 
 ### 6.2 `jenny verify` CLI 与机器可读报告
 
@@ -333,9 +348,9 @@ node compiler/src/jenny.ts verify <file-or-dir>
 | 切片 | 目标与交付物 | 车道与前置 | 阶段验收标尺 |
 | :--- | :--- | :--- | :--- |
 | **`FVM-1`** | **前端语法 + 属性 + 纯度检查 + 擦除 + `E43`/`E37` 守卫**：`R14`/`R15 §1`（新增 `E08xx`/`W08xx` 码族）/`R16` 真值源同步、解析器层循环头 `skipSemis` 吸收换行、`WhileStmt`/`ForStmt`/`FnDecl` 的 `invariant`/`decreases`、`@verify`（`FnDecl`/`StructDecl` + `.jn` 私有函数）/`@trusted`、类型与纯度检查、前后端零开销擦除、`lower_import_guard` 纳入 `src/fv/**`、`jenny_cli.ts` 懒加载骨架 | **排入车道 B 串行队列**（不与 `S3-Spin-1` 等并发改真值源） | `B2`/`B3`/`x1` 转绿；`E1`/`E2`/`E3`/`E8`/`E16`/`E38`/`E43`/`E50` 全绿；`decreases` 作普通变量名零破坏 |
-| **`FVM-2`** | **标量与控制流验证核 + 统一 `--target-bits=32\|64`**：`vir` + `vir_lower` + `loop_cut`（含 `for` `continue` 先步进、短路降 CFG、嵌套写入集并集、标签 `break`/`continue` 失败关闭）+ `vcgen`（线性被动化 SSA + 断言后假设）+ `smt_emit`（`set-logic ALL`、`jn_tdiv`/`jn_trem`、`BitVec` 整函数切档）+ `solver_proc` + `counterexample` + `jenny verify` CLI | 主体在 `src/fv/`，可基于 VIR 单测先行起步；**验收环境须装 Z3** | 证毕纯标量饱和/安全算术与循环累加；纳入变量乘除用例并实测记录 `unknown` 率；`N1`/`N2`/`N3` 与 `S1`–`S8`、`S10` 注入缺陷变异 100% 产出精确 `sat` 反例；32/64 位双字长溢出差分命中 |
-| **`FVM-3a`** | **聚合体、`T?`、`struct invariant`、调用摘要与私有助手有界内联**：`struct`（全字段私有检验、`pub fn` 入口假设 + 全出口/模块内 `pub` 调用点检验、私有方法绝不假设）/ `enum` / `T?` / 元组 ADT 编码、`char` Unicode 标量值域、三档验证级别跨档组合与 `--tcb-report`、私有非递归无契约助手有界内联、SCC 互递归检测 | 主体在 `src/fv/`，依赖 `FVM-2` | `x13`（私有方法不循环论证）与 `x16`（`pub` 字段失败关闭）100% 锁定；跨档调用 `unverified_ensures` / `assumes_termination` 准确进 TCB 账本 |
-| **`FVM-3b`** | **视图别名描述符、`Elem_T` 透明泛型与封闭 `R17` 内建建模表**：`(root, off, len)` 立即写穿模型（含默认模式 `mut []T` 写回、`slice`/`slice_mut`/`split_at_mut`/视图重绑/元组穿透）、`Elem_T` 未解释元素排序、从 `R17` 校对的封闭内建建模表与 `P-42` 原语逐项公式 | 主体在 `src/fv/`，依赖 `FVM-3a`；**验收用例放 `compiler/tests/fv/` 副本，不改冻结 `library/std/`** | **里程碑验收（显式函数清单，闭环 `MM10`）**：① 受检版 `binary_search`（含 `lo + (hi - lo) / 2`）证毕零溢出/零越界/停机；② `std.slice.ops` 副本清单：`split_at<T>`（`Elem_T` + `slice`）、`reverse<T>`（`Elem_T` + `swap` + `decreases`）、`rotate_left<T>`（有界内联 `reverse_halves` + `split_at_mut` 描述符）、`rotate_right<T>`（先界检查防减法溢出）、`split_first_mut<T>`（返回双描述符 `T?`）；③ `S9`（`x10` 子视图写穿除零）必出 `sat` 反例 |
+| **`FVM-2`** | **标量与控制流验证核 + 统一 `--target-bits=32\|64`**：`vir` + `vir_lower` + `loop_cut`（含 `for` `continue` 先步进、短路降 CFG、嵌套写入集并集、标签 `break`/`continue` 失败关闭）+ `vcgen`（线性被动化 SSA + 断言后假设）+ `smt_emit`（`set-logic ALL`、`jn_tdiv`/`jn_trem`、`BitVec` 整函数切档）+ `solver_proc` + `counterexample` + `jenny verify` CLI | 主体在 `src/fv/`，可基于 VIR 单测先行起步；**验收环境须装 Z3** | **（闭环 `MC4`，仅用本切片标量/控制流能力）** ① 证毕纯标量饱和/安全算术、循环累加与无切片版二分区间缩放（`lo`/`hi` 标量循环，含 `(lo + hi) / 2` 溢出与 `lo = mid` 死循环标量负例）；② 纳入变量乘除用例并实测记录 `unknown` 率；③ `N3`（`bad_abs`）与标量侧 `S1`、`S2`、`S3`（循环体直接赋值 + 嵌套循环变体）、`S4`、`S5`、`S6`（标量范围）、`S7`（32/64 位双字长溢出差分）、`S8`（`@verify` 内 `raw`/`static` 拒绝）、`S10`（`for` `continue` 步进）100% 产出精确 `sat` 反例或拒绝 |
+| **`FVM-3a`** | **聚合体、`T?`、`struct invariant`、调用摘要与私有助手有界内联**：`struct`（全字段私有检验、`pub fn` 入口假设 + 全出口/模块内 `pub` 调用点检验、私有方法绝不假设）/ `enum` / `T?` / 元组 ADT 编码、`char` Unicode 标量值域、三档验证级别跨档组合与 `--tcb-report`、私有非递归无契约助手有界内联、SCC 互递归检测 | 主体在 `src/fv/`，依赖 `FVM-2` | **`S3` 的 `mut` 辅助函数变体**、**`S8` 的 `struct invariant` 守卫**（`x13` 私有方法不循环论证、`x16` `pub` 字段失败关闭）、`S6` 的 `char` 标量域 100% 锁定；跨档调用 `unverified_ensures` / `assumes_termination` 准确进 TCB 账本 |
+| **`FVM-3b`** | **视图别名描述符、`Elem_T` 透明泛型与封闭 `R17` 内建建模表**：`(root, off, len)` 立即写穿模型（含默认模式 `mut []T` 写回、`slice`/`slice_mut`/`split_at_mut`/视图重绑/元组穿透）、`Elem_T` 未解释元素排序、从 `R17` 校对的封闭内建建模表与 `P-42` 原语逐项公式 | 主体在 `src/fv/`，依赖 `FVM-3a`；**验收用例放 `compiler/tests/fv/` 副本，不改冻结 `library/std/`** | **里程碑验收（显式函数清单，闭环 `MM10` / `MC4`）**：① 完整切片版受检 `binary_search`（含 `lo + (hi - lo) / 2` 与 `haystack[mid]`）证毕零溢出/零越界/停机，切片版 `N1`/`N2` 必出 `sat` 反例；② `std.slice.ops` 副本清单：`split_at<T>`（`Elem_T` + `slice`）、`reverse<T>`（`Elem_T` + `swap` + `decreases`）、`rotate_left<T>`（有界内联 `reverse_halves` + `split_at_mut` 描述符）、`rotate_right<T>`（先界检查防减法溢出）、`split_first_mut<T>`（返回双描述符 `T?`）；③ `S6`（切片长度非负）、`S9`（`x10` 子视图写穿除零）与 `x19` 切片故障精准归类（`slice_index_bounds` vs `slice_bad_length`）必出精确反例 |
 | **`FVM-4`** | **双项常驻门禁（`E51` + `E52`）硬化与 Skill/文档收口**：`regress.ts` 显式拆分 `E51`（纯 Node `fv` 单元 + SMT-LIB2 黄金快照，恒跑）与 `E52`（真实 Z3 变异健全性套件，无 Z3 报显式 `SKIPPED(no z3)` 绝不冒充 PASS，CI/验收线强跑）；刷新 `jenny-coding` Skill 的 `@verify` 用法节 | 依赖 `FVM-3b` | 有 Z3 宿主机 `E51`+`E52` 全绿（覆盖 §7 全部 `S1`–`S10`）；无 Z3 宿主机 `E51` 绿、`E52` 显式 `SKIPPED(no z3)`，`jenny verify` 返回退出码 `2` |
 
 ---
@@ -359,22 +374,22 @@ node compiler/src/jenny.ts verify <file-or-dir>
 
 ---
 
-## 8. 联合评审待裁定补充项（`MVP-Q1`～`MVP-Q10`，衔接 `P41-Q1`～`Q13`）
+## 8. 已拍板工程裁定清单（`MVP-Q1`～`MVP-Q10`，2026-12-12 整案拍板）
 
-本设计草案与 [`P-41 v2`](../specs/proposal/user_formal_verification_proposal.md) 合并提交独立复核与用户拍板；以下 **10 项工程细项** 直接决定 `FVM-1`～`FVM-4` 落地边界：
+2026-12-12 用户结合两轮独立评审（[附录 A](#附录-a独立红队评审claude-acceptance2026-12-11) 与 [附录 C](#附录-c第二轮定点复核claude-acceptance2026-12-12)），将本设计 **`MVP-Q1`～`MVP-Q10` 全部按推荐方案 A 整案拍板**（同步拍板的 [`P-41 v2.1`](../specs/proposal/user_formal_verification_proposal.md) `P41-Q1`～`Q13` 见提案 §9），作为 `FVM-1`～`FVM-4` 实施依据：
 
-| 编号 | 裁定议题 | 关联章节 | 候选方案对比 | 推荐 |
-| :-: | :--- | :---: | :--- | :---: |
-| **`MVP-Q1`** | **Phase 1 是否仅落 MVP 语法子集（`invariant`/`decreases`/`@verify`/`@trusted`）并走解析器吸收换行** | §1.2、§2.1 | **(A) 推荐**：`FVM-1` 仅落 Phase 1 实际检查的语法，循环头走解析器 `skipSemis` 吸收换行支持 `{` 另起一行；<br>**(B)** `FVM-1` 一次性接进 Phase 2 全部 `forall`/`spec fn`/`ghost` 语法并擦除。 | **A** |
-| **`MVP-Q2`** | **含位运算函数的 SMT 编码粒度** | §5.1 | **(A) 推荐**：含位运算的函数整函数切 `BitVec` 编码，被调方契约按调用方当前编码重译（64 位乘除代价待实测）；其余默认 `Int` 编码；<br>**(B)** 函数内混合 `Int` 与局部 `BitVec` 子图桥接。 | **A** |
-| **`MVP-Q3`** | **`@verify` 函数内 `uncheck(seq...)` 在 Phase 1 的处置（细化 `P41-Q5` / `MB3`）** | §6.1 | **(A) 推荐（采纳 `MB3`）**：Phase 1 **完全不改 `uncheck` / `E0711` 口径**，`uncheck_bounds` 仅作报告标签，确保构建零断链；Phase 2 随 `P41-Q9` 离线证明凭证与 `P41-Q13` 检查档位闭环；<br>**(B)** 在 Phase 1 引入 `deferUncheckToFv` 或降级 `E0711`（不取）。 | **A** |
-| **`MVP-Q4`** | **Phase 1 纳入透明元素泛型 `fn<T>(s: []T)`（`Elem_T`）** | §3.3 | **(A) 推荐**：以 `MB1` 视图描述符为前提纳入 `Elem_T`，`T` 的 Trait 方法按无公理未解释函数处理（健全但不完备），解锁 `std.slice.ops` 核心函数副本实证；<br>**(B)** Phase 1 仅限单态具体类型函数。 | **A** |
-| **`MVP-Q5`** | **诊断码族与 `regress` 双项门禁（`E51` + `E52`，闭环 `PMi1` / `MM9`）** | §2.1、§6.3 | **(A) 推荐（采纳 `PMi1` + `MM9`）**：全部 FV 诊断统一归入新码族 `E08xx`/`W08xx`（先改 `R15 §1`）；`regress --full` 拆为 `E51`（纯 Node 恒跑）与 `E52`（Z3 实跑变异套件，无 Z3 显式报 `SKIPPED(no z3)` 绝不冒充通过，验收线须装 Z3 强跑）；<br>**(B)** 强制所有开发机安装 Z3 或混入单一套件隐式跳过。 | **A** |
-| **`MVP-Q6`** | **函数内视图别名模型（闭环 `MB1`）** | §3.3 | **(A) 推荐（根本解决）**：VIR 采用 `(root, off, len)` 别名描述符 + 立即写穿，完整覆盖 `slice_mut` / `split_at_mut` / 视图重绑 / 默认模式 `mut []T` 写回；无法追踪的形态失败关闭；<br>**(B)** Phase 1 对任何创建可写子视图或视图重绑的函数整体失败关闭（大幅收缩 `std.slice` 可证面）。 | **A** |
-| **`MVP-Q7`** | **带标签 `break :lbl` / `continue :lbl` 与 `??` 内控制流（闭环 `MM2`）** | §4.1 | **(A) 推荐**：Phase 1 一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`，留待 `FVM-2` 之后再扩展建模；<br>**(B)** 在 `FVM-2` 中同步实现带标签跳转与表达式内提前跳转 CFG 降级。 | **A** |
-| **`MVP-Q8`** | **私有非递归无契约助手函数的处理策略（闭环 `MM10`）** | §3.5 | **(A) 推荐**：对同模块私有、非递归且未写契约的助手函数（如 `reverse_halves`）执行有界内联（深度上限 4，记入报告）；超深或递归要求显式契约；<br>**(B)** 强制所有被调私有函数一律手写 `requires`/`ensures`。 | **A** |
-| **`MVP-Q9`** | **目标字长 `P` 的编译器单源入口与默认双字长验证（闭环 `MM7`）** | §3.4、§6.2 | **(A) 推荐**：`FVM-2` 在 `compiler/src/jenny_cli.ts` 新增统一 `--target-bits=32\|64`（32 位以 `targetPtrBytes = 4` 重跑类型检查，对齐 C99 门禁）；`jenny verify` 单文件默认按 64 位、`library/std` 模块建议默认双字长（32+64）各验一次并按 `P` 分键；<br>**(B)** Phase 1 仅支持 64 位，32 位推迟至 Phase 2。 | **A** |
-| **`MVP-Q10`** | **`struct invariant` 假设边界与 Phase 1 全私有字段要求（闭环 `MB2`）** | §3.5 | **(A) 推荐（采纳 `MB2`）**：仅在 `pub fn` 入口假设 `invariant`、私有方法绝不假设；在构造点、`pub fn` 全 `S` 型出口与模块内 `pub` 调用点检验；Phase 1 `@verify struct` 要求全字段私有（`pub` 字段失败关闭）；<br>**(B)** Phase 1 允许 `@verify struct` 含 `pub` 字段（易在外部写坏不变式，依赖 `P41-Q13` 档位约束）。 | **A** |
+| 编号 | 裁定议题 | 关联章节 | 拍板决议 |
+| :-: | :--- | :---: | :--- |
+| **`MVP-Q1`** | **Phase 1 仅落 MVP 语法子集并走解析器吸收换行** | §1.2、§2.1 | ✅ **已拍板（A）**：`FVM-1` 仅落 Phase 1 实际检查的语法，循环头走解析器 `skipSemis` 吸收换行支持 `{` 另起一行。 |
+| **`MVP-Q2`** | **含位运算函数的 SMT 编码粒度** | §5.1 | ✅ **已拍板（A）**：含位运算的函数整函数切 `BitVec` 编码，被调方契约按调用方当前编码重译（64 位乘除代价待实测）；其余默认 `Int` 编码。 |
+| **`MVP-Q3`** | **`@verify` 函数内 `uncheck(seq...)` 在 Phase 1 的处置（细化 `P41-Q5` / `MB3`）** | §6.1 | ✅ **已拍板（A）**：Phase 1 **完全不改 `uncheck` / `E0711` 口径**，`uncheck_bounds` 仅作报告标签；Phase 2 随 `P41-Q9`（本地+官方仓库签名凭证）与 `P41-Q13` 检查档位闭环。 |
+| **`MVP-Q4`** | **Phase 1 纳入透明元素泛型 `fn<T>(s: []T)`（`Elem_T`）** | §3.3 | ✅ **已拍板（A）**：以 `MB1` 视图描述符为前提纳入 `Elem_T`，`T` 的 Trait 方法按无公理未解释函数处理，解锁 `std.slice.ops` 核心函数副本实证。 |
+| **`MVP-Q5`** | **诊断码族与 `regress` 双项门禁（`E51` + `E52`，闭环 `PMi1` / `MM9`）** | §2.1、§6.3 | ✅ **已拍板（A）**：全部 FV 诊断统一归入新码族 `E08xx`/`W08xx`（先改 `R15 §1`）；`regress --full` 拆为 `E51`（纯 Node 恒跑）与 `E52`（Z3 实跑变异套件，无 Z3 显式报 `SKIPPED(no z3)` 绝不冒充通过，验收线须装 Z3 强跑）。 |
+| **`MVP-Q6`** | **函数内视图别名模型（闭环 `MB1`）** | §3.3 | ✅ **已拍板（A）**：VIR 采用 `VirRootStorage` + `VirViewDesc = (root, off, len)` 别名描述符与立即写穿，完整覆盖 `slice_mut` / `split_at_mut` / 视图重绑 / 默认模式 `mut []T` 写回；无法追踪的形态失败关闭。 |
+| **`MVP-Q7`** | **带标签 `break :lbl` / `continue :lbl` 与 `??` 内控制流（闭环 `MM2`）** | §4.1 | ✅ **已拍板（A）**：Phase 1 一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`，留待 `FVM-2` 之后再扩展建模。 |
+| **`MVP-Q8`** | **私有非递归无契约助手函数的处理策略（闭环 `MM10`）** | §3.5 | ✅ **已拍板（A）**：对同模块私有、非递归且未写契约的助手函数（如 `reverse_halves`）执行有界内联（深度上限 4，记入报告）；超深或递归要求显式契约。 |
+| **`MVP-Q9`** | **目标字长 `P` 的编译器单源入口与默认双字长验证（闭环 `MM7`）** | §3.4、§6.2 | ✅ **已拍板（A）**：`FVM-2` 在 `compiler/src/jenny_cli.ts` 新增统一 `--target-bits=32\|64`（32 位以 `targetPtrBytes = 4` 重跑类型检查）；单文件默认 64 位、`library/std` 模块默认双字长（32+64）各验一次并按 `P` 分键。 |
+| **`MVP-Q10`** | **`struct invariant` 假设边界与 Phase 1 全私有字段要求（闭环 `MB2`）** | §3.5 | ✅ **已拍板（A）**：仅在 `pub fn` 入口假设 `invariant`、私有方法绝不假设；在构造点、`pub fn` 全 `S` 型出口与模块内 `pub` 调用点检验；Phase 1 `@verify struct` 要求全字段私有（`pub` 字段失败关闭）。 |
 
 
 ---
@@ -655,3 +670,15 @@ node compiler/src/jenny.ts verify <file-or-dir>
 ### C.4 对待裁定项的影响
 
 无。`MVP-Q1`～`Q10` 的推荐方案均可按现文拍板；MC1～MC5 由起草方在定稿时修订即可，不需要再安排一轮复核。
+
+---
+
+## 附录 D：整案拍板与 `MC1`～`MC5` 定稿修订记录（agy-design，2026-12-12）
+
+- **用户拍板结论（2026-12-12）**：`MVP-Q1`～`MVP-Q10` 全部按推荐 **A** 整案拍板（`P41-Q9` 与 `P41-Q13` 补充细化同步反映于 §6.1）。
+- **附录 C 残留 Minor 与笔误闭环（5/5）**：
+  - `MC1`：§3.2 `GoalKind` 与 §3.3 修正 `v.slice`/`v.slice_mut` 故障归类——`slice_bad_length` 仅检 `count >= 0`（`BAD_LENGTH`），`slice_index_bounds` 检 `0 <= start && start <= v.len && start + count <= v.len`（`INDEX_OUT_OF_BOUNDS`，与 `R04 §6.5` 及 `x19` 完全对齐）；
+  - `MC2`：§1.3 #3 修正 `E43` 规则编号为**第 9 条**（`C99-0` 已占 7～8），并在禁反向导入清单补齐 `src/check_file.ts` 与 `src/jenny.ts`；
+  - `MC3`：§3.2 `vir.ts` 补齐 `RootId`、`VirRootStorage`、`VirViewDesc` 类型定义并更新 `VirType.slice` 注释；
+  - `MC4`：§6.3 将 `FVM-2` / `FVM-3a` / `FVM-3b` 阶段验收标尺按各切片实际能力严格拆清（`FVM-2` 仅验纯标量/控制流与标量版二分循环，`FVM-3a` 补 `mut` 辅助函数 `S3` 与 `struct invariant` `S8`，`FVM-3b` 验切片版 `binary_search`、`N1`/`N2`、`S9` 与 `x19`）；
+  - `MC5`：§4.2 重复编号 `2.` 修正为 `3.`。

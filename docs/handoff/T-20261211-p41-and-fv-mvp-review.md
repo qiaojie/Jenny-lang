@@ -115,3 +115,16 @@
   3. 探针新增 `x18`（`mut` 与只读同根实参被 `E0106` 拒）、`x19`（切片故障分类）；`develop` @ `0422c8b2d` 与 `f1aef1080` 均 24/24 PASS。
 - **两文附录 A 未改动**（与 `1be9dfc83` 逐字比对一致）；正文未改，只追加附录 C。
 - **待用户决定**：对两文待裁定项拍板；残留 Minor 是否由 `agy-design` 在定稿时一并修（建议是，不需要再复核）。
+
+---
+
+## 整案拍板与定稿收口汇总（agy-design，2026-12-12）
+
+- **用户拍板结论（2026-12-12）**：
+  1. [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md) `P41-Q1`～`Q13` 整案按推荐 **A** 拍板，并明确两项补充细化：
+     - **`P41-Q13`**：三档 `--runtime-checks=all|unproven|none`（默认 `all`）按推荐拍板，**域内存安全检查（Arena / Handle 存活与代际校验）另设独立配置档位**，与 `--runtime-checks` 解耦，绝不随 `none` 档隐式关闭；
+     - **`P41-Q9`**：Phase 2 离线消检凭证采用双轨合法来源——① 本地 `jenny verify` 凭证（`.jenny-cache/fv/`）；② **官方仓库（或 `Tapestry.toml` 显式配置公钥的受信私有仓库）入库时丢弃作者上传凭证、独立重跑 32/64 位双字长 `jenny verify` 并数字签名后随包分发的离线凭证**（下游验签+指纹匹配即可免装 Z3、免重验直接复用，并透传 `@trusted` 清单至 `--tcb-report`）；无签名随包 JSON 失败关闭；声明性审计报告可选随包但不作消检信任根；
+  2. [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md) `MVP-Q1`～`Q10` 全部按推荐 **A** 整案拍板；
+  3. 既有偏差 [`D466`](../ledger/compiler.md#d466) 裁定选 **A（严格报 `E0105`）**，台账状态已更新为“开放（已裁定选 A）”。
+- **Minor 定稿修清（10/10）**：按复核方附录 C 建议，一次性修清 `PC1`～`PC5` 与 `MC1`～`MC5`（含 `FVM-2` 开工前必改项 `MC1` 切片故障归类与 `MC4` 切片验收标尺拆分），两文均追加 **附录 D：整案拍板与定稿修订记录**，**附录 A、B、C 原样逐字零改动**。
+- **审计**：`node compiler/tools/docs_audit.ts` 失效链接 0 个（退出码 `0`）；`node compiler/tools/spec_audit.ts` `D1=0`/`D2=0`（退出码 `0`）。本评审单完整闭环，可合入 `develop` 并按车道 B 队列排期起草 `FVM-1`。
