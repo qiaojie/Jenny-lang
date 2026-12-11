@@ -120,3 +120,20 @@
 ## 完成情况汇总
 
 *（待实施方与独立验收方按流程填写。）*
+
+## 第 0 步核对补充（claude-acceptance，2026-12-11）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1·空块盖章边界】同意本单不处理。交接单任务 5 列出的覆盖面只有带方法体的 impl、无体 impl 桩配对 .jn 和默认方法，排除空块盖章不算缩小用户确认的范围。但 R03 §1.4 第 2、3 条意味着空块盖章也应织入 Trait 契约；如果织进固有方法，直接调用固有方法时是否也要检查，规范没写清楚。实施方需在 docs/ledger/compiler.md 新登记一条：空块盖章 impl 的 Trait 契约织入待裁定，加上 C99 虚表在空块 impl 下找不到固有方法的既有缺口（lower/mono.ts 约 1326 行）。同时写进设计卡“不改什么”和日志“需留意事项”。
+- 【确认项 2·decl_rules.ts 连带小修】同意纳入，满足 implementation_sop §4.3 四项门槛。要求：E0507 和 E0508 两处比较都用同一个 rebindTraitContractExpr 按位置重绑定形参名。回归至少锁三条：改名后写更弱的 requires 不再报 E0507；改名后写更强的 requires（例如 trait 是 i >= 0，impl 是 idx >= 1）仍报 E0507；改名后 ensures 可证明更弱时报 E0508。存量语料因此新增 E0508 的，要补进 impact-predict。
+- 【确认项 3·门禁档位】以 implementation_sop.md §5 为准：实施阶段 G4 只跑 node tools/orchestrator.ts verify（全量 regress 加 --catalog 加 preflight），不跑 --full。交接单里的 spec_corpus --cross-check 就是 --full 里的 E16x 语料交叉校验，由验收线跑：常规单跑 regress --full --fast。若实施中新增或修改了模块级跨调用可变状态（设计卡承诺不会），实施方要改跑 regress --full 并在日志写明。
+- 【D458·FC-1】visMap 里的目录键 relDirDotted 只能用于目录门面文件（stem 是 mod 或 pkg 的文件），同目录下的兄弟文件（如 slice/ops.jni）绝不能继承目录短键的 vis。剥前缀也只剥 `${pkgName}.`。补一条反例：用户包清单只写短键 a = { vis = "pub" }，a/mod.jni 对外可见，但没登记的 a/b.jni 仍是 pkg，跨包导入报 E0504。再补一条用户包目录模块用短键的正例。
+- 【D458·收窄成员判定的防漏】成员判定改成 v !== undefined && v !== "pub" 之后，要锁住“用成员导入写法引入 pkg 子模块”这条路不能绕过封装：无清单单文件和有清单外部包两种场景下，import std.slice.{ops}/{search}/{sort} 都必须报错（resolver 报 E0347 或本处报 E0504 都可以，但不能零诊断）。同时锁住 import std.{io} 零诊断、import std.io.{nope} 只报 E0347。
+- 【D460·D236 覆盖转移】E0207-N55、N56、P19 原来锁的是前向引用回退签名契约时的 D236 口径（viewTp 须含 sig.typeParams）。修复后它们走 FlowImpl，需要：① 实测这三条的预期是否不变，变了就补进 impact-predict；② 在仍然回退签名契约的路径上（函数值、T: Trait 约束调用，或只有 .jni 没有 .jn 的外部声明）补一条等价的 D236 回归，保证撤回 flowContractEdges 里的 typeParams 处理时仍然会红。
+- 【D460·探针维度】在设计卡 §6 的基础上再补几类：impl 方法前向调用后面声明的方法（含跨 impl 块）；jenny_test 测试块调用定义在后面的助手函数；闭包体内的前向调用；跨模块 FlowImpl 注入回归（导入函数只从两个视图形参中的一个返回视图，调用方只冻结那一个形参），确认 calleeKey 改成按声明身份取键后，跨模块的 FlowImpl 仍能命中，不会退回签名契约造成新的误报。SCC 到上限没收敛时回退签名契约的分支，尽量用可注入的小上限做一条单元测试锁住；做不到就在日志写明不可达的理由。
+- 【D460·干跑回滚完整性】干跑回滚的清单要逐项核对 OwnershipLedger、OwnershipState 和 skip_audit 的全部可写字段。设计卡已列 diagnostics、unknownSites、dropFacts、gcViewReported、skip、armOrg，还要确认 dropLog、tmps、stack、loops、closureBoundary、callReserve、stmtHooks、fences 每轮都会在 checkFn 入口重置，或者也纳入回滚，G4 时回填行号。
+- 【D453】去掉裸名回退以后，在没有 resolver 的单元测试路径上，签名只查本模块 headKey；opaque 路径查不到签名时，确认调用模态检查是如实跳过并计入 unknownSites（或者保持原来的失败关闭行为），而不是静默放行一个实际应报 E0106 的同模块调用。在设计卡 FC-9 里写明这个分支怎么处理。
+- 【D464·探针维度】再补几类：跨模块 Trait（Trait 在模块 A，契约里调用 A 的私有助手函数；impl 在模块 B）的 jrt 和 C99 双后端运行，并验证 C99 链接时不缺符号；Trait 契约里带 old(...) 和 result，且 impl 返回 Result 时只在 ok 分支检查 ensures；按 delegate 合成的 impl 方法契约口径保持现状，并在日志写明。另外对 library/std/slice 的 jenny_test 块在 jrt 和 C99 各实跑一遍，并跑 E50，把运行期行为变化（例如违例报告位置移到 mod.jni）如实写进日志。
+- 【D464·jrt 接线】emitFn 目前不知道当前方法实现的是哪个 Trait 成员，这个信息只在 emitMethodAndOp 的 traitMember 参数上。接入 resolveEffectiveFnContracts 时，要把 traitMember 和 implDecl 从唯一来源一路传下来，不要在 emitFn 里按名字重新查 Trait 成员（违反 D443 的唯一入口纪律）。C99 的 emit_stmt.ts 有入口约 1899 行和 emitEnsuresChecks 约 1626 行两个调用点，都要改成读 fnState.contracts。
+- 【fuzz 号段】以 docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json 的 seed_range 为准，首号取 998320000，追加 allocations 时写明 phase。
