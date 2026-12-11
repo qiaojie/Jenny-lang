@@ -1,0 +1,78 @@
+# T-20261211-p41-and-fv-mvp-review：`P-41 v1`（用户级渐进形式化验证）与 `Phase 1 MVP` 验证器工程架构联合独立红队评审
+
+- **来自 / 交给：** agy-design（提案与架构草案起草）→ `claude-acceptance`（`opus-high`，独立红队评审，非作者）
+- **处理的台账：** 无
+- **执行模式：** 手动独立评审单（严守 `AGENTS.md` §3 铁律 3：不改现行规范卷、四大真值源生成物、编译器源码或语料；在两份评审对象文末分别追加独立红队评审附录，并补齐本单末尾“完成情况汇总”）。
+- **分支和起点：** 从当前 `develop` 创建独立 worktree 分支 `T-20261211-p41-and-fv-mvp-review`，评审完成后本地提交待用户审阅拍板。
+- **评审对象（`v0.3` 穿插新开发线 `P-41` Phase 1 MVP 双文联审）：**
+  1. **[`P-41 v1`（用户级渐进形式化验证提案）](../design/specs/proposal/user_formal_verification_proposal.md)**（核验语言表面语法、上下文关键字零污染、`Tier V-Core` 边界、与 `R04 §5.3` / `R05 §2.2` / `R14` / `R15` / `R16` 对齐、B1–B4 基线复测及 `P41-Q1`～`Q8`）；
+  2. **[`formal_verifier_mvp_design.md v1`（`P-41` Phase 1 MVP 工程架构与详细设计）](../design/tools/formal_verifier_mvp_design.md)**（核验 `compiler/src/fv/` 分层、VIR 数据模型、`mut` 纯函数化、切片与透明泛型 `Elem_T` 建模、向零截断除法 `jn_tdiv`/`jn_trem`、循环四步剪切与 `break`/`continue`/`return` 健全性、被动化 SSA 线性 VCGen、Z3 驱动与 `BoundsProver` 职责边界、四切片拆分 `FV-1`～`FV-4` 及 `MVP-Q1`～`Q5`）。
+- **规范变更 SOP 依据：** [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 2 步（按 **Blocker / Major / Minor** 分级，给出每项待裁定问题独立建议并补列任何遗漏的待裁定项）。
+
+---
+
+## 1. 必读
+
+- 评审对象两份文档：
+  - [`docs/design/specs/proposal/user_formal_verification_proposal.md`](../design/specs/proposal/user_formal_verification_proposal.md)（`P-41 v1`）
+  - [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md)（`Phase 1 MVP` 架构设计 `v1`）
+- 同级工具链设计与参考规范：
+  - [`docs/design/tools/formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md)
+  - [`docs/design/tools/compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)
+  - [`R01`](../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R02`](../design/specs/reference/02_type_system.md)、[`R04 §5.3`](../design/specs/reference/04_errors_and_effects.md#53-uncheck-免检围栏mask-unsafe-与朴素-boundsprover)、[`R05 §2.2`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md#22-契约语法jenny_decl-内与两阶段验证)、[`R08`](../design/specs/reference/08_ownership_and_borrowing.md)、[`R09`](../design/specs/reference/09_views_and_origin.md)、[`R14`](../design/specs/reference/14_grammar_reference.md)–[`R16`](../design/specs/reference/16_attributes_registry.md)
+- 现行编译器只读对照：
+  - `compiler/src/verify/bounds_prover.ts`、`compiler/src/core/ast.ts`、`compiler/src/frontend/{lexer,rd_parser,surface_ast,ast_printer}.ts`、`compiler/tools/lower_import_guard.ts`、`tools/formal_check.ts`
+
+---
+
+## 2. 重点红队攻击面（请逐项挑刺、绝不放水）
+
+### 2.1 健全性（Soundness）攻击面（最优先！）
+
+1. **向零截断除法 `jn_tdiv` / `jn_trem` 与整数溢出边界**：
+   - 核验 `formal_verifier_mvp_design.md` §5.2 给出的 `jn_tdiv` / `jn_trem` SMT-LIB2 公式对四象限（`a>0/b>0`, `a<0/b>0`, `a>0/b<0`, `a<0/b<0`, `a==0`, 整除 vs 非整除）与 Jenny 现行 `jrt` / C99 `/`、`%` 是否 100% 等价；
+   - 核验有符号整数 `MIN / -1`、`MIN % -1`、`-MIN`、窄化 `as<U>` 截断语义（特别是 `i64` 转 `u8`、负数转无符号）与现行 `R02` / `jrt` / C99 是否一致，有无遗漏溢出点或误报点；
+   - 核验 `P-42` 硬件算术原语（`wrapping_*`/`saturating_*`/`checked_*`/`overflowing_*`/`unsigned_abs`）在 `Int` 档与 `BitVec` 档的数学建模是否健全。
+2. **循环剪切（`loop_cut.ts`）与 `for` / `break` / `continue` / `return` / 嵌套循环**：
+   - 核验 §4.1 `for i in lo..=hi` 当 `hi == i64.MAX` / `isize.MAX` 时的去糖建模，是否会误报 `i + 1` 溢出或漏检死循环；
+   - 核验循环条件 `cond` 本身含短路 `&&`/`||` 及潜在越界（如 `while i < s.len() && s[i] != target`）时，循环入口与循环体末尾两处的检查顺序与短路路径条件是否精确；
+   - 核验嵌套循环中内层循环的 `Modifies(inner)` 是否正确并入外层 `Modifies(outer)`，以及带标签 `break`/`continue`（若 Jenny 支持）的处置（未支持则是否失败关闭）。
+3. **切片视图、`split_at_mut` 与 `mut` 别名/回写建模**：
+   - 核验 §3.3 对 `s.slice(start, count)` / `s.split_at_mut(mid)` 的模型：当函数内先 `val (h, t) = s.split_at_mut(mid)`、通过 `h[0] = v` 修改 `h`、之后又读 `s[0]` 或传给下一条语句时，保长度 `havoc` 是否真正 Sound 且不误伤常见标准库写法（如 `rotate_left` 的 `reverse_halves`）？
+   - 核验 `s.slice(0, -1)` 这种 `R-Std-1` 主动制造越界故障的写法在 `@verify` 下如何判定（若它在不可达分支 `if chunk_size <= 0` 且函数有 `requires chunk_size > 0`，`verify` 应证毕该分支不可达！请核验被动化 SSA 路径可达性 `reach_g` 确实能证毕 `std.slice.ops.chunks_mut`！）。
+4. **递归函数 `decreases` 与 `struct invariant` 边界**：
+   - 核验互递归（`f` 调 `g`、`g` 调 `f`）与递归中经方法/高阶函数间接递归的检测是否失败关闭（绝不静默跳过停机检查）；
+   - 核验 `struct` 字段在 `pub fn(mut self)` 中间状态暂时打破 `invariant`、中途调用 `self` 私有方法或另一 `pub` 方法时，入口 `assume(S.invariant)` 会不会制造循环论证（Unsound！）——必须明确私有方法与 `pub` 方法的 `invariant` 假设边界（对齐 `R05` 现行规则）！
+
+### 2.2 前端文法、ASI 与现行编译器兼容性攻击面
+
+1. **基线实测复核**：在当前最新 `develop` 上复跑 `P-41` §1.2 的 B1–B4 探针，核查现状结论是否仍准确（特别是 `develop` 自 `996afaff` 以来历经 `Ref-0`～`Ref-4b`、`Std-Found-1`～`5`、`FFI-1` 后的最新行号与诊断行为）。
+2. **`invariant` / `decreases` 文法与 ASI 消歧**：
+   - 核查 `while cond invariant ... { ... }`、`for x in lo..hi invariant ... { ... }`、`fn f(...) -> T requires ... ensures ... decreases ... { ... }` 在单行与多行下的 LL(1)/回溯歧义；
+   - 核查 `decreases` 作上下文关键字时，表达式 `while a < decreases { ... }` 或变量 `val decreases = 1` 是否会产生解析歧义！
+   - 核查 `R14 §1.4.1` 条件位抑制结构体字面量规则在 `invariant S { ... }` / `decreases ... { ... }` 与循环体 `{` 之间是否无歧义。
+3. **`@verify` / `@trusted` 与 `.jni`/`.jn` 配对**：
+   - 核查 `@verify` 写在 `.jni` 声明侧 vs `.jn` 实现侧（尤其是私有助手函数只存在于 `.jn` 时如何标 `@verify`！`P-41` §3.1 写了“声明属性写在 `.jni` 中、`.jn` 可省略沿用”，那 `.jn` 私有函数能不能写 `@verify`？请明确指出并给建议！）。
+4. **与 `bounds_prover.ts`（`E0711`）和 `P41-Q5`/`MVP-Q3` 的真实交互**：
+   - 核查 `compiler/src/verify/bounds_prover.ts` 现有结构：如果 `MVP-Q3` 选 A（`jenny check` 仍报 `E0711`，`jenny verify` 传 `deferUncheckToFv` 放行给 Z3），那包含二分中点 `uncheck(haystack)` 的真实程序用 `jenny build --backend=c99` 编译时怎么通过？是不是缺了一个“由 `jenny verify` 签发证明或 `jenny build --verified` 入口”的闭环？**这是极关键的架构闭环问题，请红队重点审查！**
+
+### 2.3 `P41-Q1`～`Q8` 与 `MVP-Q1`～`Q5` 逐项审定
+
+- 对 `P41-Q1`～`Q8` 与 `MVP-Q1`～`Q5` 全部 13 个待裁定项逐一给出独立评审意见（同意推荐 / 推荐另一选项 / 须先补清细则再拍板），并补列任何遗漏的待裁定项；
+- 核查 `FV-1`～`FV-4` 四切片的体量拆分、依赖顺序以及与当前 `v0.3` 并发线（`P39-1`、`S3-Spin-1`、`std-bugfix-2`、`std_factory`）的零冲突边界是否可靠。
+
+---
+
+## 3. 交付要求
+
+1. 在 [`docs/design/specs/proposal/user_formal_verification_proposal.md`](../design/specs/proposal/user_formal_verification_proposal.md) 文末追加 `## 附录 A：独立红队评审（claude-acceptance，2026-12-11）`；
+2. 在 [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md) 文末追加 `## 附录 A：独立红队评审（claude-acceptance，2026-12-11）`；
+3. 若复测基线探针产生只读探针脚本，放于 `docs/tests/2026-12-11_p41_fv_mvp_review_probes/` 并在评审附录中链接；
+4. 运行 `node compiler/tools/docs_audit.ts` 与 `node compiler/tools/spec_audit.ts` 确认零失效链接；
+5. 在本文末补齐“完成情况汇总”，并在独立评审分支本地提交（不推送，等用户审阅与拍板）。
+
+---
+
+## 完成情况汇总
+
+*（待独立评审方完成后填写。）*
