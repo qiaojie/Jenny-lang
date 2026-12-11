@@ -264,8 +264,8 @@
 
 | # | 卡片项 | 内容 | 出处 |
 | :-: | :--- | :--- | :--- |
-| 1 | 定位与所有者 | 外部分配（C `malloc`、第三方库、OS API），用户经 `raw T`（8B 地址，`TrivialCopy`）接触；Jenny 不拥有、不计数、不追踪 | [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) §B.1 |
-| 2–15 | 其余各行 | 由外部契约担保（`A0`）。Jenny 侧只承担边界：解引用与调用外部函数须在 `mask [Unsafe]` 内，块内取得的资源不得逃逸；C 缓冲投影为视图时来源为 `Temp_ffi`；C 侧持有 Jenny 对象地址时，活性由用户担保；`raw T` 默认 `¬Send ∧ ¬Sync`；动态库不得共享 Jenny 句柄表或运行时域 | [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) §B.2–§B.5 |
+| 1 | 定位与所有者 | 外部分配（C `malloc`、第三方库、OS API），用户经 `raw T` / `raw(mut) T`（$P$ 非空地址，`raw? T` / `raw(mut)? T` 走 `0x0` 空位，`TrivialCopy`、`ArenaStorable`、`¬TreeOnly`、`¬DomainBound`）接触；Jenny 不拥有、不计数、不追踪 | [`R02 §8`](./02_type_system.md)；[`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
+| 2–15 | 其余各行 | 由外部契约担保（`A0`）。Jenny 侧只承担边界：严禁自动脱壳（访问内层字段或非闭集方法报 `E0339`，`*p` 报 `E0345`）；`read`/`write`/`offset`/`byte_offset`、`.as_ptr`/`.as_mut_ptr`、调用 `import c` 与调用 `@unsafe_api` 须在词法块 `mask [Unsafe] { ... }` 内（否则报 `E0611`，块内禁 `.await` 报 `E0610`，所在包须授 `"Unsafe"` 否则 `E0204`）；`raw T` / `raw(mut) T` 默认 `¬Send ∧ ¬Sync`（名义结构体可用 `@safe_send`/`@safe_sync` 仅豁免直接 `raw` 字段，无授权报 `E0612`）；C 缓冲投影、借用追踪与跨动态库协议随 [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) 落地 | [`R04 §5.2`](./04_errors_and_effects.md)；[`R06 §6.1`](./06_memory_model_and_axioms.md)；[`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
 | 16 | 未决与依赖 | 可空表示、`CStr` 溯源、跨线程豁免机制、跨动态库协议，均详见 [`C02 附录 A`](../candidate/02_domain_boundary_and_ffi.md) | [`C02 附录 A`](../candidate/02_domain_boundary_and_ffi.md) |
 | 17 | 根公理守恒证明 | $\Omega_1 \sim \Omega_4$ 在外来内存上不由 Jenny 证明，由 `A0` 移交给外部契约与 `mask [Unsafe]` 的用户担保；Jenny 只保证外来内存不经安全代码流入任何其他卡片的承担范围（`mask` 内资源不逃逸、`Temp_ffi` 视图不驻留） | [`C02 Part B`](../candidate/02_domain_boundary_and_ffi.md) |
 

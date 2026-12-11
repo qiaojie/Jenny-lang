@@ -58,6 +58,12 @@ import {
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
+import {
+  BUILTIN_AS_MUT_PTR_HOSTS,
+  BUILTIN_AS_PTR_HOSTS,
+  isRawOrNullableRaw,
+  isRawRef,
+} from "../../core/raw_type.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import {
   classifyArenaGetRole,
@@ -541,6 +547,7 @@ export class JsGen {
   private implEntityN = 0;
   private implEntity: ImplEntityInfo | null = null;
   private readonly importAliases = new Set<string>();
+  private readonly importCAliases = new Set<string>();
   /** 关闭 D415：所有导入声明的首段名（如 `import std.cmp` 登记 `std`），用于未装载多段导入回退与结构判定，零硬编码包名 */
   private readonly importRoots = new Set<string>();
   /** 关闭 D414/D421：中立层具体关联类型投影归约上下文（供 resolveTypeFull / typeQuery 共用） */
@@ -864,6 +871,16 @@ export class JsGen {
     });
     this.structs.set("Range", mkRange("Range"));
     this.structs.set("RangeInclusive", mkRange("RangeInclusive"));
+    // FFI-1（P-39 §4 / 第 0 步核对补充 #8）：内建 0B 标记类型 Phantom<T> 复用空结构体路径（用户同名 struct Phantom 优先遮蔽）
+    this.structs.set("Phantom", {
+      kind: "StructDecl",
+      attrs: [{ kind: "Attribute", name: "builtin", args: [], hasParens: false, span: fakeSpan }],
+      vis: "pub",
+      name: "Phantom",
+      typeParams: [{ kind: "TypeParam", name: "T", isConst: false, constType: null, bounds: [], span: fakeSpan }],
+      members: [],
+      span: fakeSpan,
+    });
     for (const [k, members] of Object.entries(BUILTIN_TYPE_SET_ALIASES)) {
       this.typeSets.set(
         k,
@@ -949,6 +966,7 @@ export class JsGen {
           break;
         case "ImportCDecl":
           this.importAliases.add(it.alias);
+          this.importCAliases.add(it.alias);
           break;
         case "ImplDecl": {
           pendingImpls.push(it);
@@ -5456,6 +5474,14 @@ export class JsGen {
       const rname = e.op === "..=" ? "RangeInclusive" : "Range";
       return { code: this.tmp(`rt.rec(${JSON.stringify(rname)}, { start: ${start}, end: ${end} }, ${st})`), isPlace: false };
     }
+    // FFI-1（第 0 步核对补充 #7）：jrt 下 raw 指针比较显式失败关闭（留 FFI-2），不落入未定义 JS 行为
+    if (e.op === "==" || e.op === "!=") {
+      const lt = this.resolveType(this.tyOf(e.left));
+      const rtTy = this.resolveType(this.tyOf(e.right));
+      if ((lt !== null && isRawOrNullableRaw(lt)) || (rtTy !== null && isRawOrNullableRaw(rtTy))) {
+        return { code: this.unr(`raw 指针比较 \`${e.op}\` 运行期求值留待 FFI-2 实现`), isPlace: false };
+      }
+    }
     // 操作数按左→右求值：TrivialCopy / SharedValue 非标签操作数经 evalOperand 即时取值并立刻释放其独占临时标签，
     // UniqueMove 或自身带标签的视图保持位置并在 binop 结束的 finally 中释放（core/03 §3.4）
     const opGuardVars: string[] = [];
@@ -6347,6 +6373,11 @@ export class JsGen {
         if (f !== undefined) {
           return this.emitGenericFnCall(f, e, st, want);
         }
+        // FFI-1（第 0 步核对补充 #7）：import c 桩返回 raw 指针在 jrt 下显式失败关闭（留 FFI-2）
+        const callRetTy = this.resolveType(this.tyOf(e) ?? want ?? null);
+        if (this.importCAliases.has(rawOwner) && callRetTy !== null && isRawOrNullableRaw(callRetTy)) {
+          return this.unr(`import c 外部调用 ${rawOwner}.${c.name}() 返回 raw 指针，运行期求值留待 FFI-2 实现`);
+        }
         const guardVars: string[] = [];
         const reserveVars: string[] = [];
         const exclMark = this.emitExclMark();
@@ -6356,6 +6387,37 @@ export class JsGen {
       }
     }
     if (c.kind === "FieldExpr" && this.fnCalleeType(c, e.inst?.call?.recvTy) === null) {
+      // FFI-1（第 0 步核对补充 #7）：raw/raw(mut) 方法与内建 .as_ptr/.as_mut_ptr 在 jrt 下显式失败关闭（留 FFI-2）
+      const rawRecvTy0 = this.resolveType(this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null);
+      if (rawRecvTy0 !== null) {
+        if (isRawRef(rawRecvTy0)) {
+          return this.unr(`raw 指针方法 .${c.name}() 运行期求值留待 FFI-2 实现`);
+        }
+        if (c.name === "as_ptr" || c.name === "as_mut_ptr") {
+          let hostTy: TypeExpr = rawRecvTy0;
+          if (
+            hostTy.kind === "TypeRef" &&
+            (hostTy.ctor === "heap" || hostTy.ctor === "borrow" || (hostTy.ctor === "gc" && !hostTy.params.includes("weak")))
+          ) {
+            hostTy = this.resolveType(hostTy.inner) ?? hostTy.inner;
+          }
+          const hostName =
+            hostTy.kind === "TypeSlice"
+              ? (hostTy.mutable ? "mut []T" : "[]T")
+              : hostTy.kind === "TypeArray"
+                ? "[N]T"
+                : hostTy.kind === "TypeName" && !this.structs.has(nomName(hostTy))
+                  ? nomName(hostTy)
+                  : null;
+          if (
+            hostName !== null &&
+            ((c.name === "as_ptr" && BUILTIN_AS_PTR_HOSTS.has(hostName)) ||
+              (c.name === "as_mut_ptr" && BUILTIN_AS_MUT_PTR_HOSTS.has(hostName)))
+          ) {
+            return this.unr(`内建取址方法 .${c.name}() 运行期求值留待 FFI-2 实现`);
+          }
+        }
+      }
       // S2.3-2 Arena 胖指针闭集内建方法分派（get / get_opt / get_mut / set / len / at / eq / clone，单一真值源 sema/builtin_index.ts）
       const arenaRecvTy = this.resolveExprArenaTy(c.target);
       if (arenaRecvTy !== null && isArenaRef(arenaRecvTy) && isArenaBuiltinMethodName(arenaRecvTy, c.name, this.expandAliasFn)) {
@@ -6579,8 +6641,8 @@ export class JsGen {
       const rt0 = this.tyOf(c.target) ?? recvFallback ?? null;
       const rt = rt0 !== null ? (this.resolveType(rt0) ?? rt0) : null;
       if (rt === null) return null;
-      // handle / gc(weak) 不自动解引用字段，其观测方法（如 .get()）须走句柄方法分派
-      if (rt.kind === "TypeRef" && (rt.ctor === "handle" || (rt.ctor === "gc" && rt.params.includes("weak")))) {
+      // raw / handle / gc(weak) 不自动解引用字段，其内建方法须走对应分派（关闭 D385）
+      if (rt.kind === "TypeRef" && (rt.ctor === "raw" || rt.ctor === "handle" || (rt.ctor === "gc" && rt.params.includes("weak")))) {
         return null;
       }
       // arena 胖指针的闭集内建方法不与宿主字段混淆

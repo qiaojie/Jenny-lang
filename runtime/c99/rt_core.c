@@ -40,7 +40,7 @@ static inline void jn_mutex_unlock(jn_mutex_t* m) { (void)pthread_mutex_unlock(m
 #endif
 
 /* ============================================================================
- * 1. RT-03b：FaultCode 17 项全集名表、域上下文与故障拆除引擎
+ * 1. RT-03b：FaultCode 18 项全集名表、域上下文与故障拆除引擎
  * ============================================================================ */
 
 static const char* const g_fault_names[JN_FAULT_COUNT] = {
@@ -61,6 +61,7 @@ static const char* const g_fault_names[JN_FAULT_COUNT] = {
     "DOMAIN_SEALED_ACCESS",
     "GC_CYCLE_LEAK_DETECTED",
     "EXCLUSIVE_VIOLATION",
+    "FFI_BOUNDARY_FAULT",
 };
 
 static const jn_fault_level_t g_fault_levels[JN_FAULT_COUNT] = {
@@ -81,6 +82,7 @@ static const jn_fault_level_t g_fault_levels[JN_FAULT_COUNT] = {
     JN_FAULT_LEVEL_FATAL,       /* DOMAIN_SEALED_ACCESS */
     JN_FAULT_LEVEL_MINOR,       /* GC_CYCLE_LEAK_DETECTED */
     JN_FAULT_LEVEL_RECOVERABLE, /* EXCLUSIVE_VIOLATION */
+    JN_FAULT_LEVEL_FATAL,       /* FFI_BOUNDARY_FAULT */
 };
 
 static jn_domain_ctx_t g_domain = {

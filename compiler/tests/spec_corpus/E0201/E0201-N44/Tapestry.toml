@@ -1,0 +1,3 @@
+# FFI-1 迁移（核对补充 #1）：保留 mask [Unsafe]，补齐包清单授予 Unsafe
+[package]
+allow_effects = ["Unsafe"]

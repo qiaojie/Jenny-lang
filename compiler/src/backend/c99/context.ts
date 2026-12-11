@@ -342,6 +342,7 @@ export const FAULT_CODE_MAP: Readonly<Record<string, string>> = {
   DomainSealedAccess: "JN_FAULT_DOMAIN_SEALED_ACCESS",
   GcCycleLeakDetected: "JN_FAULT_GC_CYCLE_LEAK_DETECTED",
   ExclusiveViolation: "JN_FAULT_EXCLUSIVE_VIOLATION",
+  FfiBoundaryFault: "JN_FAULT_FFI_BOUNDARY_FAULT",
 };
 
 export interface FrameSlotRecord {
@@ -847,6 +848,20 @@ export class C99CodegenCtx {
             break;
         }
       }
+    }
+
+    // FFI-1（P-39 §4 / 第 0 步核对补充 #8）：内建 0B 标记类型 Phantom<T> 复用空结构体路径（用户同名 struct Phantom 优先遮蔽）
+    if (!this.structs.has("Phantom")) {
+      const fakeSpan: SourceSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+      this.structs.set("Phantom", {
+        kind: "StructDecl",
+        attrs: [{ kind: "Attribute", name: "builtin", args: [], hasParens: false, span: fakeSpan }],
+        vis: "pub",
+        name: "Phantom",
+        typeParams: [{ kind: "TypeParam", name: "T", isConst: false, constType: null, bounds: [], span: fakeSpan }],
+        members: [],
+        span: fakeSpan,
+      });
     }
 
     const allFilesForIndex: readonly ModuleFile[] = [

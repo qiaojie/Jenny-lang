@@ -1,0 +1,7 @@
+struct S { v: i64 }
+struct Holder { m: Phantom<borrow S> }
+fn p2(x: Phantom<borrow S>) {}
+fn v2(x: Vec<borrow S>) {}
+fn h2(x: gc Phantom<borrow S>) {}
+struct HG<T: NonView> { m: Phantom<T> }
+fn h3(x: gc HG<borrow S>) {}

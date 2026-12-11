@@ -132,23 +132,23 @@ function expectIn(ix2: PredIndex, pred: PredName, src: string, want: ReturnType<
 const CARRIERS: Record<string, Record<PredName, ReturnType<typeof predicate>>> = {
   "heap dyn Drawable": {
     isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
-    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no", ffiSafe: "no",
   },
   "heap fn() -> void": {
     isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
-    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no", ffiSafe: "no",
   },
   "gc dyn Drawable": {
     isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
-    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no", ffiSafe: "no",
   },
   "gc fn() -> void": {
     isView: "no", treeOnly: "no", domainBound: "yes", arenaStorable: "no",
-    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no",
+    mayContainStrongGc: "yes", needsDrop: "yes", send: "no", sync: "no", ffiSafe: "no",
   },
   "Fiber<i64 ! E1>": {
     isView: "yes", treeOnly: "yes", domainBound: "yes", arenaStorable: "no",
-    mayContainStrongGc: "no", needsDrop: "yes", send: "no", sync: "no",
+    mayContainStrongGc: "no", needsDrop: "yes", send: "no", sync: "no", ffiSafe: "no",
   },
 };
 
@@ -237,7 +237,7 @@ test("DomainBound 基例与归纳（next/02 §5.1 定义）", () => {
 
 test("ArenaStorable 基例与归纳（next/04 §6.2；P-07 §3.3.3 裁撤冻结 Vec；P-33 §9）", () => {
   for (const t of ["i64", "bool", "char", "f64", "literal", "arena Vec3", "arena(mut) Vec3", "arena str",
-    "arena []i64", "arena(mut) []i64", "handle Vec3", "gc(weak) Vec3"]) {
+    "arena []i64", "arena(mut) []i64", "handle Vec3", "gc(weak) Vec3", "raw Vec3", "raw(mut) Vec3"]) {
     expect("arenaStorable", t, "yes");
   }
   expect("arenaStorable", "Vec3", "yes"); // 纯标量 struct
@@ -249,7 +249,7 @@ test("ArenaStorable 基例与归纳（next/04 §6.2；P-07 §3.3.3 裁撤冻结 
   expect("arenaStorable", "Opt<i64>", "yes");
   expect("arenaStorable", "E1", "yes"); // 平凡错误载荷
   for (const t of ["str", "[]i64", "String", "heap Vec3", "borrow Vec3", "shared i64", "gc Vec3",
-    "raw Vec3", "BumpArena", "Fiber<i64>", "WithDrop", "dyn Drawable"]) {
+    "BumpArena", "Fiber<i64>", "WithDrop", "dyn Drawable"]) {
     expect("arenaStorable", t, "no");
   }
   expect("arenaStorable", "Link", "no"); // 视图字段非基例

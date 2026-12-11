@@ -16,8 +16,10 @@
 | `UniqueMove` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
 | `Send` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
 | `Sync` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `R02 §9`, `R03 §1.1`, `R03 §4.1` |
+| `FfiSafe` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 全位模式合法的 C ABI 互操作自动标记（超特征 `: TrivialCopy`，排除 `bool`/`char`/`enum`/`Phantom<T>`，覆盖 12 数值标量+`isize`/`usize`、`raw`/`raw(mut)`/`raw?`/`raw(mut)?`（内层 `FfiSafe ∨ void`）、`[N]U`）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `R03 §1.1`, `R03 §4.1`, `C02 Part B` |
+| `Phantom<T>` | `现行` | 阶段 1 (`FFI-1` / `P-39`) | 零尺寸静态类型标记（`sizeof == 0`、`alignof == 1`，`T: NonView`）；全谓词透明穿透 `T`（`IsView = false`、`FfiSafe = false`，`TreeOnly`/`DomainBound`/`MayContainStrongGc`/`NeedsDrop`/`ArenaStorable`/`Send`/`Sync`/`DropEff` 均按 `T` 判定）；提供 `Eq`/`Hash`（空结构体自动合成）与条件 `Clone`（`T: Clone`），不提供 `Default`；禁止用户固有 `impl`（`E0513`） | `R02 §9`, `R03 §4.1`, `R06 §3` |
 | `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `R02 §9`, `R03 §1.2` |
-| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `R15 §4` 17 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`） | `R04 §6.5`, `R15 §4` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `R15 §4` 18 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`；2026-11-27 `S2.4-0` / `P-04 Q5` 增 `GcCycleLeakDetected`；2026-12-04 `P-38` Q16 / `P38-2` 增 `ExclusiveViolation`；2026-12-11 `FFI-1` / `P-02` 增 `FfiBoundaryFault`） | `R04 §6.5`, `R15 §4` |
 | `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
 | `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `R03 §1.2`） | `R02 §9`, `R03 §1.2` |
@@ -86,6 +88,16 @@ pub trait Send: NonView {}
 @builtin(marker_trait, auto_derive = "true")
 pub trait Sync: NonView {}
 
+@builtin(marker_trait, auto_derive = "true")
+pub trait FfiSafe: TrivialCopy {}
+
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
+pub struct Phantom<T: NonView> {}
+
+impl<T: NonView> Eq for Phantom<T> { pub fn eq(self, other: Phantom<T>) -> bool }
+impl<T: NonView> Hash for Phantom<T> { pub fn hash(self) -> u32 }
+impl<T: NonView + Clone> Clone for Phantom<T> { pub fn clone(self) -> Phantom<T> }
+
 @builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
 pub enum Ordering {
   Less,
@@ -117,6 +129,7 @@ pub enum FaultCode {
   DomainSealedAccess,
   GcCycleLeakDetected,
   ExclusiveViolation,
+  FfiBoundaryFault,
 }
 
 impl FaultCode {
@@ -203,8 +216,8 @@ impl<T: Clone, E: Clone> Clone for Result<T, E> { pub fn clone(self) -> T ! E }
 
 @builtin(type_ctor, syntax = "dyn Trait", ownership = "View", layout = "fields")
 struct DynObject<Trait> {
-  data: ptr<u8>,
-  vtable: ptr<u8>,
+  data: raw u8,
+  vtable: raw u8,
 }
 
 impl<Trait> DynObject<Trait> {

@@ -1,0 +1,16 @@
+module case
+import sub.m
+import sub.m.{Pt}
+type PP = raw m.Pt
+fn d1(p: PP) -> i64 { return p.x }
+fn d2(p: raw Pt) -> i64 { return p.y }
+fn d3<T: NonView>(p: raw T) -> i64 { return p.x }
+fn d4(p: raw(mut) Pt) { p.x = 3 }
+fn d5(p: raw? Pt) -> i64? { return p?.x }
+fn d6(p: raw raw Pt) -> i64 { return p.x }
+fn d7(p: raw Pt) -> i64 { return (p).x }
+fn d8(p: raw Vec<i64>) -> isize { return p.len() }
+fn d9(p: raw Pt) -> i64 {
+  val Pt { x, y } = p
+  return x
+}

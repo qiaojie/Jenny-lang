@@ -1,6 +1,7 @@
 // decl_check/decl_index.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import {
   type AssocTypeBinding,
+  type Attribute,
   type ConstDecl,
   type EnumDecl,
   type ErrorDecl,
@@ -106,6 +107,9 @@ export interface DeclIndex {
   readonly statics: Map<string, StaticDecl>; // 顶层 static（值位可解析，类型取其声明类型）
   /** 被检文件本模块声明的类型的唯一名：依赖图无环，蓝图不可用的外部模块不可能导出本模块的声明（设计 §10 裁定 3） */
   readonly localTypes: Set<string>;
+  /** 合并配对 .jni 与 .jn 的声明属性只读索引（键：struct `<un>` / fn `fn:<un>` / 固有方法 `method:<owner>.<m>`；FFI-1 零平行表） */
+  readonly declAttrs: ReadonlyMap<string, readonly Attribute[]>;
+  readonly hasStructAttr: (name: string, attr: string) => boolean;
   readonly typeQueryContext: TypeQueryContext;
 }
 
@@ -157,6 +161,15 @@ export function buildIndex(
   const constDecls = new Map<string, ConstDecl>();
   const statics = new Map<string, StaticDecl>();
   const localTypes = new Set<string>();
+  const declAttrs = new Map<string, Attribute[]>();
+  const mergeDeclAttrs = (key: string, attrs: readonly Attribute[] | undefined): void => {
+    if (attrs === undefined || attrs.length === 0) return;
+    const cur = declAttrs.get(key) ?? [];
+    for (const a of attrs) {
+      if (!cur.some((x) => x.name === a.name)) cur.push(a);
+    }
+    declAttrs.set(key, cur);
+  };
   const pkgModPrefix = files[0]?.module !== null && files[0]?.module !== undefined
     ? `<main>::${files[0].module.path.join(".")}`
     : "<main>";
@@ -204,10 +217,16 @@ export function buildIndex(
     constDecls,
     statics,
     localTypes,
+    declAttrs,
+    hasStructAttr: (name: string, attr: string): boolean => {
+      const merged = declAttrs.get(name);
+      if (merged !== undefined && merged.some((a) => a.name === attr)) return true;
+      return structs.get(name)?.attrs?.some((a) => a.name === attr) ?? false;
+    },
     typeQueryContext,
   };
   // P-31 2A：直接从只读冻结内建底座 BASE_BUILTIN_INDEX.decls 装入内建声明（仅用于签名与变体索引，绝不原地写脏）
-  for (const sName of ["Range", "RangeInclusive"] as const) {
+  for (const sName of ["Range", "RangeInclusive", "Phantom"] as const) {
     const d = BASE_BUILTIN_INDEX.decls.structs[sName];
     if (d) idx.structs.set(sName, d as unknown as StructDecl);
   }
@@ -251,6 +270,7 @@ export function buildIndex(
         const un = U(f, d.name);
         idx.structs.set(un, d);
         idx.structModKeys.set(un, modKeyOf(f));
+        mergeDeclAttrs(un, d.attrs);
         for (const m of d.members) {
           if (m.kind === "ConstDecl") idx.constDecls.set(`${un}.${m.name}`, m);
         }
@@ -270,6 +290,7 @@ export function buildIndex(
       } else if (d.kind === "FnDecl") {
         // 配对 .jni 蓝图在 files 中位于 .jn 之后：不要用无函数体的蓝图桩覆盖已登记的 .jn 实现体（台账 D127）
         const fnKey = U(f, d.name);
+        mergeDeclAttrs(`fn:${fnKey}`, d.attrs);
         const prevFn = idx.fns.get(fnKey);
         if (prevFn === undefined || d.body !== null || prevFn.body === null) {
           idx.fns.set(fnKey, d);
@@ -317,6 +338,7 @@ export function buildIndex(
           idx.constDecls.set(`${owner}.${m.name}`, m);
         } else if (m.kind === "FnDecl") {
           const mk = `${owner}.${m.name}`;
+          if (d.forType === null) mergeDeclAttrs(`method:${mk}`, m.attrs);
           const prevM = idx.methods.get(mk);
           if (prevM === undefined || m.body !== null || prevM.body === null) {
             idx.methods.set(mk, m);

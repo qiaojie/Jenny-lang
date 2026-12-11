@@ -408,7 +408,7 @@ export function implTargetHeadKey(t: TypeExpr): string {
     case "TypeArray": return "[N]";
     case "TypeTuple": return `tuple#${t.items.length}`;
     case "TypeNullable": return "?";
-    case "TypeRef": return `ref:${t.ctor}`;
+    case "TypeRef": return t.params.length > 0 ? `ref:${t.ctor}(${t.params.join(",")})` : `ref:${t.ctor}`;
     case "TypeFn": return "fn";
     case "TypeDyn": return "dyn";
     case "TypeResult": return "!";
@@ -596,7 +596,7 @@ export function matchImplTargetPattern(
       return matchImplTargetPattern(p.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, tpNames, out, opts);
     case "TypeRef": {
       const aRef = a as Extract<TypeExpr, { kind: "TypeRef" }>;
-      return p.ctor === aRef.ctor && matchImplTargetPattern(p.inner, aRef.inner, tpNames, out, opts);
+      return p.ctor === aRef.ctor && p.params.join(",") === aRef.params.join(",") && matchImplTargetPattern(p.inner, aRef.inner, tpNames, out, opts);
     }
     case "TypeArray": {
       const aArr = a as Extract<TypeExpr, { kind: "TypeArray" }>;

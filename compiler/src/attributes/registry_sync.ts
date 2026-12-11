@@ -30,8 +30,8 @@ export const ATTR_POSITIONS = [
   "Stmt",
 ] as const;
 export type AttrPosition = (typeof ATTR_POSITIONS)[number];
-/** 参数形态：无参数 / 一个字符串字面量 / 一个标识符 / 封闭键值参数表；未定（预留、退役、保留名）为 null */
-export type AttrArgShape = "none" | "string" | "ident" | "kv";
+/** 参数形态：无参数 / 一个字符串字面量 / 可选一个字符串字面量 / 一个标识符 / 封闭键值参数表；未定（预留、退役、保留名）为 null */
+export type AttrArgShape = "none" | "string" | "opt_string" | "ident" | "kv";
 
 export interface AttrEntry {
   readonly name: string; // 不含 @
@@ -78,11 +78,12 @@ const isStatus = (s: string): s is AttrStatus => (ATTR_STATUSES as readonly stri
 const isCategory = (s: string): s is AttrCategory => (ATTR_CATEGORIES as readonly string[]).includes(s);
 const isPosition = (s: string): s is AttrPosition => (ATTR_POSITIONS as readonly string[]).includes(s);
 
-/** “参数”列：无 / 一个字符串字面量… / 一个标识符… / 封闭键值参数表… / — */
+/** “参数”列：无 / 一个字符串字面量… / 可选一个…字符串字面量… / 一个标识符… / 封闭键值参数表… / — */
 function parseArgShape(cell: string): AttrArgShape | null | undefined {
   if (cell === "—") return null;
   if (cell === "无") return "none";
   if (cell.startsWith("一个字符串字面量")) return "string";
+  if (cell.startsWith("可选一个")) return "opt_string";
   if (cell.startsWith("一个标识符")) return "ident";
   if (cell.startsWith("封闭键值参数表")) return "kv";
   return undefined;
@@ -153,7 +154,7 @@ export function generateAttrTs(reg: AttrRegistry): string {
     'export type AttrStatus = "现行" | "vnext" | "预留" | "退役" | "保留名";',
     'export type AttrCategory = "声明" | "实现" | "待定";',
     `export type AttrPosition = ${ATTR_POSITIONS.map((p) => JSON.stringify(p)).join(" | ")};`,
-    'export type AttrArgShape = "none" | "string" | "ident" | "kv";',
+    'export type AttrArgShape = "none" | "string" | "opt_string" | "ident" | "kv";',
     "",
     "export interface AttrSpec {",
     "  readonly name: string;",

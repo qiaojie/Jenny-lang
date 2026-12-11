@@ -46,6 +46,7 @@
 | `String.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `String.eq` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
 | `String.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
+| `String.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取只读字节首地址 `raw u8`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`；不提供 `as_mut_ptr` 以保护 UTF-8 不变量） | `R04 §5.2`, `R08 §2.5` |
 | `str.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
 | `str.is_empty` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
 | `str.hash` | `现行` | 阶段 1 (MVP) | — | `R05 §7.3` |
@@ -64,6 +65,7 @@
 | `str.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
 | `str.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3`, `R05 §7.3` |
 | `str.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
+| `str.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取只读字节首地址 `raw u8`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
 | `literal.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `R01 §6.2.2` |
 | `literal.enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `literal.len` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
@@ -78,6 +80,7 @@
 | `literal.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
 | `literal.contains` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
 | `literal.find` | `现行` | 阶段 1 (`P-36`) | — | `R02 §3.1`, `R05 §7.3` |
+| `literal.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取静态只读字节首地址 `raw u8`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
 
 ## 4. 声明蓝图
 
@@ -94,7 +97,7 @@ impl Clone for StrError { pub fn clone(self) -> StrError }
 
 @builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")
 pub struct String {
-  data: ptr<u8>,
+  data: raw u8,
   len_and_tag: usize,
 }
 
@@ -139,6 +142,7 @@ impl String {
     ensures result.len() == self.len()
   pub fn eq(self, other: String) -> bool
   pub iter fn iterate(self) -> char
+  pub fn as_ptr(self) -> raw u8
   @operator("+")
   pub fn (self, rhs: String) -> String
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
@@ -153,7 +157,7 @@ impl Clone for String { pub fn clone(self) -> String }
 
 @builtin(view, ownership = "View", layout = "fields")
 pub struct str {
-  data: ptr<u8>,
+  data: raw u8,
   len_and_tag: usize,
 }
 
@@ -187,6 +191,7 @@ impl str {
   pub fn contains(self, pat: str) -> bool
   pub fn find(self, pat: str) -> isize?
   pub iter fn iterate(self) -> char
+  pub fn as_ptr(self) -> raw u8
   @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
@@ -198,7 +203,7 @@ impl Default for str { pub fn default() -> str }
 
 @builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
 pub struct literal {
-  data: ptr<u8>,
+  data: raw u8,
   len_and_tag: usize,
 }
 
@@ -225,6 +230,7 @@ impl literal {
   pub fn ends_with(self, suffix: str) -> bool
   pub fn contains(self, pat: str) -> bool
   pub fn find(self, pat: str) -> isize?
+  pub fn as_ptr(self) -> raw u8
   @builtin(builtin_op, op = "slice_range", ret_view = "static", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }

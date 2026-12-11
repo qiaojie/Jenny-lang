@@ -1,0 +1,17 @@
+module case
+import sub.m
+fn a() -> i64 { return m.danger(1) }
+fn b() -> i64 { val s = m.S.make()
+  return 0 }
+fn c(s: m.S) -> i64 { return s.get() }
+fn d() -> i64 {
+  var r: i64 = 0
+  mask [Unsafe] { val f: fn(i64) -> i64 = m.danger
+    r = f(1) }
+  return r
+}
+fn ok(s: m.S) -> i64 {
+  var r: i64 = 0
+  mask [Unsafe] { r = m.danger(1) + s.get() + m.S.make().v }
+  return r
+}

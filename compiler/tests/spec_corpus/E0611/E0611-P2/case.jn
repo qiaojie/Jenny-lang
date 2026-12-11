@@ -1,0 +1,30 @@
+// case: E0611-P2
+// spec: P-02 §4.1 (R-2b): 在 mask [Unsafe] 块内经本地/成员导入/模块限定/泛型类型别名调用 @unsafe_api 关联函数合法
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import sub.m.{S, Box}
+import sub.m
+
+struct LocalS { pub v: i64 }
+impl LocalS {
+  @unsafe_api("调用方保证前置条件")
+  fn make() -> LocalS {
+    return LocalS { v: 2 }
+  }
+}
+
+type LocalAl = LocalS
+type ImportAl = S
+type ModAl = m.S
+type BoxAl<T> = Box<T>
+
+fn ok() -> i64 {
+  var total: i64 = 0
+  mask [Unsafe] {
+    total = LocalAl.make().v + ImportAl.make().v + ModAl.make().v + BoxAl.make(3).v
+  }
+  return total
+}

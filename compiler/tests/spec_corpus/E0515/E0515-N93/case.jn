@@ -1,0 +1,12 @@
+// case: E0515-N93
+// spec: P-02 §4.4 / 核对补充 #10: @safe_send 仅豁免直接 raw 字段，保留非 raw 字段 Phantom<gc i64> 递归 Send 检查（报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+@safe_send("试图豁免")
+struct Bad { p: raw u8, m: Phantom<gc i64> }
+
+fn need_send<T: Send>(x: T) -> void {}
+fn bad(b: Bad) -> void { need_send<Bad>(b) }

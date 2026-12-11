@@ -1,0 +1,14 @@
+// case: E0515-N95
+// spec: P-02 §4.4 / 核对补充 #10: @safe_sync 不豁免未标 @safe_sync 的内层结构体字段（报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct InnerRaw { q: raw u8 }
+
+@safe_sync("仅声明外层")
+struct Outer { p: raw u8, inner: InnerRaw }
+
+fn need_sync<T: Sync>(x: T) -> void {}
+fn bad(o: Outer) -> void { need_sync<Outer>(o) }

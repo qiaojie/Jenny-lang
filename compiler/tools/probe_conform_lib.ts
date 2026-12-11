@@ -27,12 +27,12 @@ export const PROBE_FILES: readonly ProbeFileSpec[] = [
   { file: "2026-11-06_r15_s0_holdout.cases", skip: { H2: "按计划不计（R15 计划 S0 行，验收线判定）" }, waive: { J8p: { got: "接受", why: "D114：被 dyn 借着的可平凡复制记录上的 own 是复制（空操作），不动被借源，接受；期望由验收线改文件时撤掉本豁免" }, J15p: { got: "接受", why: "D114：被 dyn 借着的可平凡复制记录上的 own 是复制（空操作），不动被借源，接受；期望由验收线改文件时撤掉本豁免" }, J20p: { got: "接受", why: "D114：被 dyn 借着的可平凡复制记录上的 own 是复制（空操作），不动被借源，接受；期望由验收线改文件时撤掉本豁免" }, J9p: { got: "接受", why: "D114：被 dyn 借着的可平凡复制记录上的 own 是复制（空操作），不动被借源，接受；期望由验收线改文件时撤掉本豁免" }, H4p: { got: "接受", why: "D114：被 dyn 借着的可平凡复制记录上的 own 是复制（空操作），不动被借源，接受；期望由验收线改文件时撤掉本豁免" } } },
   { file: "2026-11-06_r15_s2_holdout.cases" },
   { file: "2026-11-06_r15_s3_holdout.cases" },
-  { file: "2026-11-08_r15_s5a_holdout.cases", stripModule: true },
+  { file: "2026-11-08_r15_s5a_holdout.cases", stripModule: true, waive: { X0: { got: "拒绝 E0611", why: "FFI-1（P-02 v3.2 R-2=A）：外部 C 调用 m.sqrt(x) 须位于块级 mask [Unsafe] 内，未包裹报 E0611（R04 §5.2）；期望由验收线改文件时撤掉本豁免" } } },
   { file: "2026-11-09_r15_s5b_mid_holdout.cases" },
   { file: "2026-11-09_r15_s5_mid2_holdout.cases", waive: { L2: { got: "接受", why: "D114：管道左端是可平凡复制的结构体时不写 own 是对的（core/02 §2.1），不再报 E0211；期望由验收线改文件时撤掉本豁免" } } },
   { file: "2026-11-09_r15_s5_final_holdout.cases" },
   { file: "2026-11-06_r15_s4_sugar.cases" },
-  { file: "2026-11-09_r15_s5b_impl_probes.cases" },
+  { file: "2026-11-09_r15_s5b_impl_probes.cases", waive: { Q20: { got: "拒绝 E0611", why: "FFI-1（P-02 v3.2 R-2=A）：外部 C 调用 m.sqrt(x) 须位于块级 mask [Unsafe] 内，未包裹报 E0611（R04 §5.2）；期望由验收线改文件时撤掉本豁免" } } },
   { file: "2026-11-09_r15_s6_impl_probes.cases" },
 ];
 

@@ -115,9 +115,8 @@ const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
   ["shared(weak) T 类型", M(`fn f(w: shared(weak) Node) {}`), "RefCtor"],
   ["shared dyn 共享擦除载体", M(`fn f(w: shared dyn Show) {}`), "RefCtor"],
-  ["raw T 裸指针类型", M(`fn f(w: raw Node) {}`), "RefCtor"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
-]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena / new arena(a) / AnnotatedStmt；2026-11-24 S2.3-1b / P-35 移除品牌系统；2026-11-28 S2.4-1 放开 gc 族（含 new gc / new gc fn / gc(weak) / gc dyn / gc fn），new gc(weak) 仍由 NewHeadRecovery 拦截
+]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena / new arena(a) / AnnotatedStmt；2026-11-24 S2.3-1b / P-35 移除品牌系统；2026-11-28 S2.4-1 放开 gc 族；2026-12-11 FFI-1 放开 raw / raw(mut) / raw? / raw(mut)?
 
 test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
@@ -151,9 +150,9 @@ test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} /
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
 });
 
-test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1）：handle / borrow / arena / gc 族 / AnnotatedStmt 不再命中 E0109；shared / raw / new gc(weak) 仍拦", () => {
+test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1）：handle / borrow / arena / gc / raw 族 / AnnotatedStmt 不再命中 E0109；shared / new gc(weak) 仍拦", () => {
   const open = M(
-    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64, gr: gc Node, go: gc? Node, gw: gc(weak) Node, gd: gc dyn Show, gf: gc fn(i64) -> i64) -> void ! HandleError {\n` +
+    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64, gr: gc Node, go: gc? Node, gw: gc(weak) Node, gd: gc dyn Show, gf: gc fn(i64) -> i64, rp: raw Node, rmp: raw(mut) Node, rpo: raw? Node, rmpo: raw(mut)? Node) -> void ! HandleError {\n` +
       `  val h = new handle Node { v: 0 }\n` +
       `  val an = new arena(a) Node { v: 0 }\n` +
       `  val gn = new gc Node { v: 0 }\n` +
@@ -166,7 +165,7 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1）：handle / borrow / are
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
   assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b / S2.4-1 放开的构造不得触发 E0109");
-  for (const [name, src] of [["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"], ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"]] as const) {
+  for (const [name, src] of [["shared", "fn f(p: shared Node) {}"], ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"], ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"]] as const) {
     const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
     assert.ok(featureGate(q.file).length > 0, `${name} 仍须被门禁拦下`);
   }

@@ -1,0 +1,10 @@
+module sub.m
+pub struct S { v: i64 }
+impl S {
+  @unsafe_api("pre")
+  pub fn make() -> S { return S { v: 1 } }
+  @unsafe_api("pre")
+  pub fn get(self) -> i64 { return self.v }
+}
+@unsafe_api("pre")
+pub fn danger(x: i64) -> i64 { return x }

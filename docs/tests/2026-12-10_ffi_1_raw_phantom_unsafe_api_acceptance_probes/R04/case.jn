@@ -1,0 +1,8 @@
+module case
+pub struct S { pub v: i64 }
+impl S {
+  @unsafe_api("pre")
+  pub fn make() -> S { return S { v: 1 } }
+}
+pub type Al = S
+pub fn user() -> i64 { return Al.make().v }

@@ -604,7 +604,7 @@ export function fillOpaque(dc: DeclCheckCtx, act: TypeExpr, want0: TypeExpr): Ty
     return { ...act, segArgs: [...act.segArgs.slice(0, -1), aa.map((x, i) => fillOpaque(dc, x, wa[i]!))] };
     }
   if (act.kind === "TypeNullable" && want.kind === "TypeNullable") return { ...act, inner: fillOpaque(dc, act.inner, want.inner) };
-  if (act.kind === "TypeRef" && want.kind === "TypeRef" && act.ctor === want.ctor) return { ...act, inner: fillOpaque(dc, act.inner, want.inner) };
+  if (act.kind === "TypeRef" && want.kind === "TypeRef" && act.ctor === want.ctor && act.params.join(",") === want.params.join(",")) return { ...act, inner: fillOpaque(dc, act.inner, want.inner) };
   if (act.kind === "TypeSlice" && want.kind === "TypeSlice") return { ...act, elem: fillOpaque(dc, act.elem, want.elem) };
     if (act.kind === "TypeArray" && want.kind === "TypeArray") return { ...act, elem: fillOpaque(dc, act.elem, want.elem) };
     if (act.kind === "TypeTuple" && want.kind === "TypeTuple" && act.items.length === want.items.length) {
@@ -698,7 +698,8 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       const x = t.inner;
       if (x.kind === "TypeRef") {
         const ps = x.params.length > 0 ? `(${x.params.join(", ")})` : "";
-        return `${x.ctor}${ps}? ${showType(dc, x.inner)}`;
+        const innerStr = x.ctor === "raw" ? showElem(dc, x.inner) : showType(dc, x.inner);
+        return `${x.ctor}${ps}? ${innerStr}`;
       }
       if (x.kind === "TypeSlice") return `${x.mutable ? "mut " : ""}[]? ${showElem(dc, x.elem)}`;
       if (x.kind === "TypeArray") return `[${x.len === "" ? "_" : x.len}]? ${showElem(dc, x.elem)}`;
@@ -713,7 +714,8 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showElem(dc, t.elem)}`;
     case "TypeRef": {
       const ps = t.params.length > 0 ? `(${t.params.join(", ")})` : "";
-      return `${t.ctor}${ps} ${showType(dc, t.inner)}`;
+      const innerStr = t.ctor === "raw" ? showElem(dc, t.inner) : showType(dc, t.inner);
+      return `${t.ctor}${ps} ${innerStr}`;
     }
       case "TypeTuple": return `(${t.items.map((t) => showType(dc, t)).join(", ")})`;
       case "TypeFn": return `fn(${t.params.map((t) => showType(dc, t)).join(", ")}) -> ${showType(dc, t.ret.type)}`;

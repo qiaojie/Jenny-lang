@@ -1,0 +1,18 @@
+// case: E0345-P127
+// spec: P-02 §8.3 微矩阵 3: 可空 raw? T 与 raw(mut)? T 支持 == null / != null 判空与窄化
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含 raw 指针运行期求值留待 FFI-2
+
+fn ok(p: raw? i32, pm: raw(mut)? i32) -> usize {
+  if p == null {
+    return 0
+  }
+  if p != null && pm != null {
+    val ro: raw i32 = p
+    val rw: raw(mut) i32 = pm
+    return ro.addr() + rw.addr()
+  }
+  return 0
+}

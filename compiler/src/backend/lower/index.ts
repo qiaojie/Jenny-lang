@@ -362,6 +362,18 @@ export function buildLowerGcInput(
   }
 
   const fakeSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+  // FFI-1（P-39 §4 / 第 0 步核对补充 #8）：内建 Phantom<T> 复用空结构体路径（带 @builtin 供 predicates 区分用户遮蔽）
+  if (!structs.has("Phantom")) {
+    structs.set("Phantom", {
+      kind: "StructDecl",
+      attrs: [{ kind: "Attribute", name: "builtin", args: [], hasParens: false, span: fakeSpan }],
+      vis: "pub",
+      name: "Phantom",
+      typeParams: [{ kind: "TypeParam", name: "T", isConst: false, constType: null, bounds: [], span: fakeSpan }],
+      members: [],
+      span: fakeSpan,
+    });
+  }
   const builtinTypeSets = new Map<string, readonly TypeExpr[]>();
   for (const [k, members] of Object.entries(BUILTIN_TYPE_SET_ALIASES)) {
     builtinTypeSets.set(

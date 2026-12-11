@@ -716,7 +716,7 @@ pub struct Fo<T> {
 pub struct W<T> {
   pub v: T,
 }
-pub struct Phantom<T> {
+pub struct DummyTag<T> {
   pub tag: i64,
 }
 pub struct RecNode {
@@ -749,7 +749,7 @@ fn main() -> i64 { return 0 }
       ["handle Res", parseTypeText("handle Res"), { kind: "name", name: "<handle>", args: [{ kind: "name", name: "Res", args: [] }] }],
       ["[]Res", parseTypeText("[]Res"), { kind: "slice", elem: { kind: "name", name: "Res", args: [] } }],
       ["gc Res", parseTypeText("gc Res"), { kind: "name", name: "<gc>", args: [{ kind: "name", name: "Res", args: [] }] }],
-      ["Phantom<Res>", parseTypeText("Phantom<Res>"), { kind: "name", name: "Phantom", args: [{ kind: "name", name: "Res", args: [] }] }],
+      ["DummyTag<Res>", parseTypeText("DummyTag<Res>"), { kind: "name", name: "DummyTag", args: [{ kind: "name", name: "Res", args: [] }] }],
     ];
 
     for (const [label, tyExpr, coreTy] of fiveCases) {

@@ -1,0 +1,15 @@
+struct Bx<T> { pub v: i64 }
+impl<T> Bx<T> {
+  @unsafe_api("pre")
+  fn make() -> Bx<T> { return Bx<T> { v: 1 } }
+}
+enum E { A, B }
+impl E {
+  @unsafe_api("pre")
+  fn first() -> E { return E.A }
+}
+type GA<T> = Bx<T>
+type BI = Bx<i64>
+type EA = E
+fn g2() -> i64 { return BI.make().v }
+fn g3() -> E { return EA.first() }

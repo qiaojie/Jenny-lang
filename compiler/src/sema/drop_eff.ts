@@ -295,7 +295,9 @@ export function unifyDropImplTarget(
     return pa.length !== aa.length || pa.every((x, i) => unifyDropImplTarget(x, aa[i]!, tps, callerTps, out, keyMode));
   }
   if (p.kind === "TypeNullable" && a.kind === "TypeNullable") return unifyDropImplTarget(p.inner, a.inner, tps, callerTps, out, keyMode);
-  if (p.kind === "TypeRef" && a.kind === "TypeRef") return p.ctor === a.ctor && unifyDropImplTarget(p.inner, a.inner, tps, callerTps, out, keyMode);
+  if (p.kind === "TypeRef" && a.kind === "TypeRef") {
+    return p.ctor === a.ctor && p.params.join(",") === a.params.join(",") && unifyDropImplTarget(p.inner, a.inner, tps, callerTps, out, keyMode);
+  }
   if (p.kind === "TypeArray" && a.kind === "TypeArray") return unifyDropImplTarget(p.elem, a.elem, tps, callerTps, out, keyMode);
   if (p.kind === "TypeSlice" && a.kind === "TypeSlice") return (!p.mutable || Boolean(a.mutable)) && unifyDropImplTarget(p.elem, a.elem, tps, callerTps, out, keyMode);
   if (p.kind === "TypeTuple" && a.kind === "TypeTuple") return p.items.length === a.items.length && p.items.every((x, i) => unifyDropImplTarget(x, a.items[i]!, tps, callerTps, out, keyMode));
@@ -726,6 +728,10 @@ export function coreTypeToDropQuery(ty: CoreType): TypeExpr {
           return { kind: "TypeRef", ctor: "gc", params: [], inner: inner0, span: SYNTH_SPAN };
         case "<gc_weak>":
           return { kind: "TypeRef", ctor: "gc", params: ["weak"], inner: inner0, span: SYNTH_SPAN };
+        case "<raw>":
+          return { kind: "TypeRef", ctor: "raw", params: [], inner: inner0, span: SYNTH_SPAN };
+        case "<raw_mut>":
+          return { kind: "TypeRef", ctor: "raw", params: ["mut"], inner: inner0, span: SYNTH_SPAN };
         case "<gc_dyn>":
           return {
             kind: "TypeRef",

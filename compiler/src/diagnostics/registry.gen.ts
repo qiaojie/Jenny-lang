@@ -117,7 +117,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0506", fullName: "E0506_IMPL_EFFECT_EXCEEDS_TRAIT", level: "E", status: "现行" },
   { code: "E0507", fullName: "E0507_IMPL_PRECONDITION_STRENGTHENED", level: "E", status: "现行" },
   { code: "E0508", fullName: "E0508_IMPL_POSTCONDITION_WEAKENED", level: "E", status: "现行" },
-  { code: "E0510", fullName: "E0510_UNDECLARED_RT_INTRINSIC", level: "E", status: "预留" },
+  { code: "E0510", fullName: null, level: "E", status: "退役" },
   { code: "E0511", fullName: "E0511_IMPL_TRAIT_METHOD_MISSING", level: "E", status: "现行" },
   { code: "E0512", fullName: "E0512_DYN_ERASURE_WITHOUT_IMPL", level: "E", status: "现行" },
   { code: "E0513", fullName: "E0513_ORPHAN_IMPL", level: "E", status: "现行" },
@@ -128,6 +128,19 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0518", fullName: "E0518_AMBIGUOUS_ASSOC_FN_CALL", level: "E", status: "现行" },
   { code: "E0519", fullName: "E0519_FIELD_NOT_VISIBLE", level: "E", status: "现行" },
   { code: "E0520", fullName: "E0520_GC_FORBIDDEN_BY_POLICY", level: "E", status: "vnext" },
+  { code: "E0601", fullName: "E0601_NOT_FFI_SAFE", level: "E", status: "已分配" },
+  { code: "E0602", fullName: "E0602_EMPTY_REPR_C_STRUCT", level: "E", status: "已分配" },
+  { code: "E0603", fullName: "E0603_CLOSURE_CAPTURES_IN_EXTERN_C", level: "E", status: "已分配" },
+  { code: "E0604", fullName: "E0604_ERROR_CHANNEL_IN_EXTERN_C", level: "E", status: "已分配" },
+  { code: "E0605", fullName: "E0605_DUPLICATE_EXPORT_C_SYMBOL", level: "E", status: "已分配" },
+  { code: "E0606", fullName: "E0606_INVALID_BITFIELD", level: "E", status: "已分配" },
+  { code: "E0607", fullName: "E0607_UNADDRESSED_FIELD_BORROW", level: "E", status: "已分配" },
+  { code: "E0608", fullName: "E0608_INVALID_REPR_ALIGN_OR_PACK", level: "E", status: "已分配" },
+  { code: "E0609", fullName: "E0609_DOMAIN_LOCAL_IN_EXTERN_C", level: "E", status: "已分配" },
+  { code: "E0610", fullName: "E0610_AWAIT_IN_UNSAFE_MASK", level: "E", status: "vnext" },
+  { code: "E0611", fullName: "E0611_UNMASKED_UNSAFE_OP", level: "E", status: "现行" },
+  { code: "E0612", fullName: "E0612_SAFE_ATTR_WITHOUT_UNSAFE_GRANT", level: "E", status: "现行" },
+  { code: "E0613", fullName: "E0613_GC_REF_IN_RAW_MEMORY", level: "E", status: "已分配" },
   { code: "E0701", fullName: "E0701_AWAIT_OUTSIDE_ASYNC", level: "E", status: "vnext" },
   { code: "E0703", fullName: "E0703_REENTRANT_BLOCK_ON", level: "E", status: "vnext" },
   { code: "E0704", fullName: "E0704_CROSS_DOMAIN_SEND", level: "E", status: "vnext" },
@@ -194,6 +207,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   E0333_BRAND_HOST_ARENA_FIELD_WRITE: "E0333",
   E0334_BRAND_HOST_PARTIAL_DESTRUCTURE: "E0334",
   W0204_ARENA_ESCAPE: "W0204",
+  E0510_UNDECLARED_RT_INTRINSIC: "E0510",
 };
 
 export const PANIC_NAMES: readonly string[] = [
@@ -222,6 +236,7 @@ export const PANIC_NAMES: readonly string[] = [
   "DOMAIN_SEALED_ACCESS",
   "GC_CYCLE_LEAK_DETECTED",
   "EXCLUSIVE_VIOLATION",
+  "FFI_BOUNDARY_FAULT",
   "MATCH_NO_ARM_HIT",
   "GUARD_ELSE_NOT_DIVERGING",
 ];
@@ -245,4 +260,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   DOMAIN_SEALED_ACCESS: "致命",
   GC_CYCLE_LEAK_DETECTED: "轻微",
   EXCLUSIVE_VIOLATION: "可恢复",
+  FFI_BOUNDARY_FAULT: "致命",
 };

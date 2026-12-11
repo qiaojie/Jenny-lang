@@ -1,0 +1,14 @@
+struct Node { v: i64 }
+struct Tag<T: NonView> { m: Phantom<T>, n: i64 }
+fn ffi<T: FfiSafe>(x: T) -> T { return x }
+enum Color { Red, Green }
+fn t1() -> bool { return ffi(true) }
+fn t2() -> char { return ffi('a') }
+fn t3() -> Color { return ffi(Color.Red) }
+fn t4(p: Phantom<i64>) -> Phantom<i64> { return ffi(p) }
+fn t5(p: raw raw i32) -> raw raw i32 { return ffi(p) }
+fn t6(a: [4]u8) -> [4]u8 { return ffi(a) }
+fn t7(p: raw? f64) -> raw? f64 { return ffi(p) }
+fn t8(x: usize) -> usize { return ffi(x) }
+fn t9(p: raw Node) -> raw Node { return ffi(p) }
+fn t10(p: raw void) -> raw void { return ffi(p) }

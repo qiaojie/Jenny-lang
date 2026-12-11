@@ -35,13 +35,15 @@
 | `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `R02 §3.1` |
 | `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `R01 §6.2.2` |
 | `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`R01 §6.2.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `R01 §6.2.2` |
+| `Vec<T>.as_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取只读首元素原生指针 `raw T`（须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
+| `Vec<T>.as_mut_ptr` | `现行` | 阶段 1 (`FFI-1` / `P-02`) | 取可写首元素原生指针 `raw(mut) T`（`mut self`；须在词法 `mask [Unsafe] { ... }` 块内调用，块外报 `E0611`） | `R04 §5.2`, `R08 §2.5` |
 
 ## 3. 声明蓝图
 
 ```jenny_decl
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct Vec<T: NonView> {
-  data: ptr<T>,
+  data: raw(mut) T,
   len: isize,
   cap: isize,
 }
@@ -98,6 +100,9 @@ impl<T: NonView> Vec<T> {
   pub fn to_string(self) -> String
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
+  pub fn as_ptr(self) -> raw T
+  @builtin(method_meta, drops = "none")
+  pub fn as_mut_ptr(mut self) -> raw(mut) T
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn (self, i: isize) -> T
   @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")

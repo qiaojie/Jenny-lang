@@ -830,22 +830,6 @@ function lowerBuiltinNominalLayout(
       deps: [],
     });
   }
-  if (declName === "ptr") {
-    return env.register({
-      key,
-      ptrBytes: P,
-      kind: "ptr",
-      cTypeName: "void*",
-      logicalSize: P,
-      cSize: P,
-      align: P,
-      isZst: false,
-      needsAlignAttr: P >= 8,
-      isZeroByteCopy: false,
-      cTypeDef: null,
-      deps: [],
-    });
-  }
   if (BUILTIN_ERROR_NAMES.has(declName) || env.ctx.query.errors.has(declName)) {
     return env.register({
       key,
