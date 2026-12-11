@@ -21,12 +21,12 @@
 | `x8_labeled_continue.jn` | run | `continue :outer` 可运行 | MVP MM2 |
 | `x9_narrowing_cast.jn` | run | `.as<u8>()` / `.as<i8>()` 低位截断 | MVP A.1 |
 | `x10_slice_mut_write_through.jn` | run | 经 `slice_mut` 子视图写入后父切片 `10 / s[1]` 报 `DIVIDE_BY_ZERO` | MVP MB1 |
-| `x11_private_fn_contract.jn` | run | `.jn` 私有函数 `requires` 在 Debug 生效 | P-41 PM2 / PB1 |
+| `x11_private_fn_contract.jn` | run | `.jn` 私有函数 `requires` 在 Debug 生效 | P-41 PM2 / PM6 |
 | `x12_continue_in_for_skips_increment.jn` | run | `i == 4` `continue` 后 `i == 5` 这一轮发生 | MVP MM1 |
 | `x13_struct_invariant_private_method.jn` | run | `pub` 方法中途调私有方法，invariant 暂破、返回 -4，无故障 | MVP MB2 |
 | `x14_overlapping_mut_views_as_args.jn` | check | 重叠子视图 / 两次 `as_mut_slice()` 作两实参 → `E0106` | MVP A.1 |
 | `x15_default_mode_mut_slice_param_writes.jn` | run | 默认模式 `s: mut []i64` 形参的写对调用方可见 | MVP MB1 |
-| `x16_pub_field_breaks_invariant.jn` | run | `pub` 字段外部写坏 invariant 后调 `pub fn` → `CONTRACT_VIOLATION`（invariant） | MVP MB2 / P-41 PB1 |
+| `x16_pub_field_breaks_invariant.jn` | run | `pub` 字段外部写坏 invariant 后调 `pub fn` → `CONTRACT_VIOLATION`（invariant） | MVP MB2 / P-41 PM6 |
 | `x17_same_line_two_stmts_no_semi.jn` | check | 同一行两条语句无 `;` 零诊断（既有偏差） | P-41 PMi5 |
 | `tdiv_semantics_check.ts` | node | `jn_tdiv` / `jn_trem` 与截断语义 15,500 点 0 不一致 | MVP A.1 |
 
