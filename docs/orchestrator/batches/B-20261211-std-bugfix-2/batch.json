@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261211-std-bugfix-2",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig",
+      "title": "标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入）",
+      "handoff_path": "docs/handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

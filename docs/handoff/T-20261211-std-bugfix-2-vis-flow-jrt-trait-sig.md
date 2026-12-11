@@ -1,0 +1,122 @@
+# 任务交接：T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig（标准库清障包 2：根治 `D458` / `D460`+`AF6` / `D453` / `D463` / `D464`）
+
+- **任务 ID**：`T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`
+- **所属批次**：`B-20261211-std-bugfix-2`
+- **处理的台账：** `D458`、`D460`（连带 `AF6`）、`D453`、`D463`、`D464`
+- **任务类型**：编译器缺陷集中根治（5 项 S0 样板批次与清障包 1 实测挖出的标准库强相关缺陷 + `h05_inv_pub` 回归锁）
+- **指派执行方**：`agy-code`（默认 `gemini-4-neon-high`）
+- **独立验收方**：`claude-acceptance`（默认 `opus-high`）
+- **明确不在本单范围**：
+  - ❌ `D269`（收紧生产 `.jn` 裸 `assert` 涉及 272 个存量语料与 5 套 TS 套件迁移，单独立项，不在本单范围）；
+  - ❌ 不修改 `library/builtin/*.jni`、`formal/`、`library/std/slice/*.jn` 或 `library/std/mod.jni`（`std.slice` 正式挂载与升格 `Production` 在本单关闭 `D458` 后单独收口）；
+  - ❌ 禁止改动 `compiler/src/syntax/spin_meta/` 与 `R01`/`R03`/`R14` 的 `@spin` 节（与 `B-20261211-s3-spin-1` 车道隔离）。
+
+---
+
+## 1. 背景与权威依据
+
+1. **缺陷与摩擦台账**：
+   - [`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D458`、`D460`、`D453`、`D463`、`D464` 五张详情卡片
+   - [`docs/ledger/ai_friction.md`](../ledger/ai_friction.md) 中 `AF6` 卡片
+2. **现行规范卷**：
+   - `R05`（[`05_modules_blueprints_and_stdlib_surface.md`](../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)）：模块级 `vis = "pkg"` 跨包可见性与 `E0504_UNEXPORTED_MODULE`
+   - `R09 §4.1`（[`09_views_and_origin.md`](../design/specs/reference/09_views_and_origin.md)）：直接调用具名函数选用目标 `FlowImpl`（调用图强连通分量求最小不动点）
+   - `R03 §1.4`（[`03_traits_and_generics.md`](../design/specs/reference/03_traits_and_generics.md)）：Trait 方法 `requires` / `ensures` 继承与织入实现方法
+3. **必读工程规则**：
+   - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
+   - [`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
+
+---
+
+## 2. 本单必须交付的 5 项根本修复（+ 1 项回归锁）
+
+### 任务 1：根治 `D458`（`std` `vis = "pkg"` 子模块跨包导入漏报 `E0504_UNEXPORTED_MODULE`）
+
+- **复现探针**：`docs/tests/2026-12-11_s0_slice_ops_acceptance_probes/x_d458_std_pkg_vis/probe.jn`（外加 `2026-12-11_s0_slice_mod_acceptance_probes` 中 `neg/N11`～`N13`、`pkg_e0504_{ops,search,sort}`）
+- **根因**：`compiler/src/module/package.ts` 中 `checkModuleGraph` 的 `E0504` 两级可见性判定循环对 `e.stdTag !== null` 的边直接 `continue`，导致 `std` 包导入整体跳过可见性校验，`library/std/Tapestry.toml` 声明为 `vis = "pkg"` 的 `std.slice.{ops,search,sort}` 可被外部有清单包与无清单单文件直接导入，`R-Std-5` 封装隔离失效。
+- **修复要求**：
+  1. `std` 跨包导入边必须与普通外部包边一样按目标模块 `vis` 与门面 `pub import` 执行 `E0504_UNEXPORTED_MODULE` 判定；`std` 包自身内部模块互见（例如 `std.slice` 门面 `pub import std.slice.ops`、`std.slice.sort` 导入 `std.slice.ops`）保持放行；
+  2. 核查全仓 `compiler/tests/` 与 `library/std/` 现有测试是否有直接从外部导入 `std` `pkg` 子模块的用例（若有，在第 0 步设计卡中逐一列出并说明处理方案，绝不悄悄削弱 `E0504`）；
+  3. 补齐“外部有清单包 / 无清单单文件直接导入 `std.slice.{ops,search,sort}` 报 `E0504`”反例回归与“经 `import std.slice` 门面导入全部正常”正例回归。
+
+### 任务 2：根治 `D460` 并连带关闭 `AF6`（同模块前向直接调用回退 `FlowContract` 误报 `E0203`）
+
+- **复现探针**：`docs/tests/2026-12-11_s0_slice_sort_acceptance_probes/x_d460_forward_ref_e0203/probe.jn`
+- **根因**：`compiler/src/verify/ownership/flow.ts` 按源码声明顺序逐函数检查并登记 `ctx.ledger.impls`，`compiler/src/verify/ownership/origin.ts` 在调用点查不到后置函数的 `FlowImpl` 即回退保守的 `FlowContract`，导致调用定义在后面的私有助手函数（带 `mut` 视图形参 + 局部 `mut` 视图实参）误报 `E0203`，违背 `R09 §4.1` 并迫使编码器内联绕开（`AF6`）。
+- **修复要求**：
+  1. 按 `R09 §4.1` 落实模块内调用图强连通分量（SCC）拓扑序不动点推导 `FlowImpl`（或两阶段先按调用图 SCC 不动点收敛全模块 `FlowImpl` 账本，再做函数体所有权与借用校验），确保直接调用具名函数的结果**完全与声明先后顺序无关**；
+  2. 正确处理直接递归与互递归函数（SCC 内迭代至不动点，有限格必收敛，零死循环）；
+  3. 补齐“前向引用 + 局部 `mut` 视图实参（泛型与非泛型各一）”、“后向引用对照”以及“前向引用真正发生视图逃逸时仍必报 `E0203`（不漏报！）”双面回归用例；
+  4. 同步核查 `E0203` 签名契约回退路径的诊断文案，并连带将 `docs/ledger/ai_friction.md` 中 `AF6` 标为已修待验收关闭。
+
+### 任务 3：根治 `D453`（所有权检查器按裸函数名取调用签名误报 `E0106`）
+
+- **复现探针**：`docs/tests/2026-12-10_std_bugfix_1_slice_str_contract_cli_probes/h08_d453_sig_bare_name/solo.jn` 及同目录 `pkg/mod.jn`
+- **根因**：`compiler/src/verify/ownership/call.ts`（`checkCallModes`）与 `model.sigs` 建表/查找存在裸名回退，当本模块自由函数 `fn take(dest: i64)` 与导入模块（如 `import std.mem` 的 `take(mut dest: T?)`）同名时，非限定调用错取了导入函数的 `mut`/`own` 模态，误报 `E0106` 或错显形参名 `p0`。
+- **修复要求**：
+  1. 将所有权检查器调用签名建表与查询统一切换为名字解析写入的声明唯一身份（`declKey` / 模块限定唯一键），彻底删除裸名覆盖与裸名回退；
+  2. 补齐成对同构回归语料（无清单单文件 `import std.mem` + 有清单包跨模块同名自由函数，覆盖只读 / `mut` / `own` 三模态正反例）。
+
+### 任务 4：根治 `D463`（`jrt` 函数值与已导入 `std` 模块树内同名函数冲突报“未定义的名字”）
+
+- **复现探针**：`docs/tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d463_jrt_fn_value_name_collision/probe.jn`
+- **根因**：`compiler/src/backend/js/gen.ts` 生成函数值标识符时未严格按声明身份键（模块键 + 名字）隔离作用域，导致本地顶层函数作函数值传参时，只要与已加载 `std` 模块树中任意私有函数（如 `sort.jn` 的 `heapsort_range`）或 `.jni` 测试块助手（如 `cmp_desc`）同名，即在 `jrt` 报 `unrunnable`“未定义的名字”，与 C99 行为分叉。
+- **修复要求**：
+  1. 在 `compiler/src/backend/js/gen.ts`（及相关发射模块）中按声明身份键（模块键 + 名字）精确解析函数值，确保本模块声明优先、被导入模块的非导出私有函数与蓝图测试块助手绝不泄漏或遮蔽调用方名字空间；
+  2. 同步核查普通用户包跨模块同名函数值（不仅限于 `std`）一并根治；
+  3. 补齐双后端 `E50` 回归用例（本地函数值与 `import std.slice` 私有函数 / `.jni` 测试助手 / 普通跨模块私有函数同名）。
+
+### 任务 5：根治 `D464`（Trait 方法 `requires` / `ensures` 织入实现方法，双后端对齐 `R03 §1.4`）
+
+- **复现探针**：`docs/tests/2026-12-11_s0_slice_mod_acceptance_probes/x_d464_trait_contract_not_woven/probe.jn`
+- **规范口径（`R03 §1.4`）**：
+  - 实现方法未写自有 `requires` 时，**直接继承所实现 Trait 方法的 `requires`**；实现方法写了自有 `requires` 时，按 `E0507` 契约弱化口径取实现方的较弱前置条件；
+  - 编译器**自动将 Trait 方法的 `ensures` 与实现方自有 `ensures` 合取**，统一织入具体方法返回路径；
+  - 对直接点调用、泛型约束调用（`<T: Trait>`）以及 `dyn Trait` 动态分发调用，在 `jrt` 与 `C99` 两后端均保持一致的运行期检查（违例报 `CONTRACT_VIOLATION`）。
+- **修复要求**：
+  1. 复用/对齐统一契约查询入口（严禁再造平行裸名查找，承接 `D443` `sema/type_subst.ts` 唯一入口纪律），在前端/降级层统一合并 Trait 契约与 impl 契约（正确替换 Trait 泛型类型形参、保留 `self` / 形参名映射与 `old(...)` / `result` 绑定）；
+  2. 打通 `backend/js/gen.ts` 与 `backend/c99/`（`context.ts` / `emit_stmt.ts` / `lower/mono.ts`）双后端织入，覆盖：
+     - 同文件 `trait` + `impl`；
+     - `.jni`（`trait` + 无体 `impl` 桩）配对 `.jn` 实现；
+     - 直接点调用、泛型约束调用、以及 `dyn Trait` 调用；
+     - 实现方自带更弱 `requires` 时不叠加更强 Trait `requires`，而 `ensures` 始终合取检查；
+  3. 补齐 `E50` 双后端正反回归用例。
+
+### 顺手补回归锁（来自 `docs/plan/todo.md`）：`h05_inv_pub`
+
+- 将 `T-20261211-std-bugfix-1` 验收报告提到的 `backend/c99/context.ts` `|| m.vis === "pub"`（`.jni` 标 `pub` 且无契约、`.jn` 省略 `pub` 的方法在 C99 织入结构体 `invariant`）补一条正式回归用例进 `compiler/tests/`，使撤回该条件时 `regress` 必红，并同步勾选 `docs/plan/todo.md` 对应条目。
+
+---
+
+## 3. 第 0 步（触点扫描与设计卡）必答清单
+
+本单启用 `step0_required: true`，第 0 步须写入 `docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md` 并回答以下 6 项（附源码行号与基线复现输出）：
+
+1. **`D458` 存量影响全仓扫描**：开启 `std` 边 `E0504` 后，扫描全仓 `compiler/tests/`、`library/std/` 与 `benchmarks/` 是否有存量用例从外部导入 `std` `pkg` 子模块；明确给出受影响清单及合法处置方案。
+2. **`D460` SCC 不动点收敛论证**：给出 `verify/ownership/flow.ts` 模块内调用图构建、Tarjan/Kosaraju SCC 拓扑排序、以及单调不动点迭代的精确算法与终止性证明（含泛型函数、方法、递归/互递归与 `E37` 零全局状态核查）。
+3. **`D453` 签名表键格式全仓核查**：列出 `verify/ownership/` 下全部读写 `model.sigs` 与 `callSig` 的位点，确认删除裸名回退后无残留回退点，且与内置方法/关联函数/自由函数解析全部兼容。
+4. **`D463` `jrt` 函数值发射路径扫描**：定位 `backend/js/gen.ts` 中函数值发射与重名遮蔽/外部集合判定的精确行号，说明按 `modKey + name` 修复后对闭包、高阶函数、`std` 私有函数及 `.jni` 测试助手的全部影响。
+5. **`D464` Trait 契约合并与参数名映射设计**：明确回答当 Trait 方法形参名（如 `fn pick(self, i: isize)`）与 `impl` 方法形参名（如 `pub fn pick(self, idx: isize)`）不同、或 Trait 带类型形参 `<T>` 时，如何将 Trait `requires`/`ensures` 安全重绑定到 `impl` 方法体上下文并在 `jrt` + `C99`（含单态化 `mono.ts` 与 `dyn` 派发）双端一致织入。
+6. **防撞核查**：确认修改清单不触碰 `library/builtin/*.jni`、`formal/`、`compiler/src/syntax/spin_meta/` 与 `library/std/slice/*.jn`。
+
+---
+
+## 4. 验收标准与门禁要求
+
+1. **全量回归与审计**：
+   - `node compiler/tools/regress.ts --full` 全绿（含 `E16`、`E37`、`E49`、`E50`、`docs_audit`、`spec_audit`）；
+   - 本单触及敏感模块（`module/package.ts`、`verify/ownership/`、`backend/js/gen.ts`、`backend/c99/`），按 `implementation_sop.md` 执行 `spec_corpus --cross-check` 并实测报数；
+   - `node compiler/tools/docs_audit.ts` 与 `node compiler/tools/spec_audit.ts` 退出码均为 `0`。
+2. **新增回归、Fuzz 与撤回变异**：
+   - 5 项缺陷（`D458`、`D460`/`AF6`、`D453`、`D463`、`D464`）+ `h05_inv_pub` 全部补齐正式双后端/静态回归锁；
+   - 执行本批次新种子 fuzz（种子区间见 `docs/orchestrator/batches/B-20261211-std-bugfix-2/fuzz_seeds.json`：`[998320000, 998321000]`）并逐项做撤回变异验证所有关键修复均被回归锁击杀。
+3. **台账与文档闭环**：
+   - `docs/ledger/compiler.md` 中 `D458`、`D460`、`D453`、`D463`、`D464` 与 `docs/ledger/ai_friction.md` 中 `AF6` 按只追加规则更新状态轨迹；
+   - 任务日志 `docs/log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md` 逐项标明“根本解决 / 临时补丁”并只报实测数字；
+   - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+---
+
+## 完成情况汇总
+
+*（待实施方与独立验收方按流程填写。）*

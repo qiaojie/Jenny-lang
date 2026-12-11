@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261211-std-bugfix-2",
+  "seed_range": [
+    998320000,
+    998321000
+  ],
+  "allocations": []
+}

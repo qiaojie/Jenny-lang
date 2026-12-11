@@ -1,0 +1,70 @@
+# 批次 `B-20261211-std-bugfix-2` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 待开工 | 待开工 | — | — | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **背景与目标**：`B-20261211-s0-slice`（4/4 已合入）与 `B-20261211-std-bugfix-1` 验收期间共沉淀出 5 个直接影响标准库封装隔离、AI 盲写质量与 `import std.*` 用户的真实编译器缺陷，本批次聚为一单彻底根治：
+  1. **`D458`**（`module/package.ts`，**直接阻塞 `std.slice` 升格 `Production`**）：补齐 `std` 包跨包导入的 `vis = "pkg"` `E0504_UNEXPORTED_MODULE` 检查，使 `R-Std-5` 封装隔离真正生效；
+  2. **`D460` + `AF6`**（`verify/ownership/{origin,flow}.ts`）：按 `R09 §4.1` 落实调用图 SCC 拓扑序不动点推导 `FlowImpl`，消除前向调用私有助手函数误报 `E0203`；
+  3. **`D453`**（`verify/ownership/call.ts`）：调用签名表与查询切为声明唯一身份（`declKey`），删除裸名回退，消除本模块函数与 `import std.mem` 同名冲突误报 `E0106`；
+  4. **`D463`**（`backend/js/gen.ts`）：`jrt` 函数值标识符按声明身份键解析，消除本地函数值与 `std` 模块树私有函数/测试助手同名报“未定义的名字”；
+  5. **`D464`**（前端契约收集 + `backend/js` / `backend/c99`）：按 `R03 §1.4` 将 Trait 方法 `requires`/`ensures` 织入实现方法并在双后端（直接点调用、泛型约束、动态分发）一致检查；顺手补齐 `h05_inv_pub` 回归锁。
+- **范围边界**：`D269`（收紧生产 `.jn` 裸 `assert`）涉及 272 份存量语料迁移，单独立项、不并入本单。
+- **并发与防撞**：与 `B-20261211-s3-spin-1`（`@spin if`）零文件冲突，可并行推进；与 `B-20261211-p39-1` 在 `gen.ts` / `c99` 有轻微重叠，建议两者错峰合入。
+- **批后衔接**：本单合入关闭 `D458` 后，即可把 `pub import std.slice` 挂入 `library/std/mod.jni`，并将 `std.mem` + `std.slice` 正式升格首批 **`Production`**。
+- **开跑前置**：推送本地 `develop` 后运行 `node tools/orchestrator.ts run B-20261211-std-bugfix-2`。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+*尚未完成。*
+<!-- ORCH:END:human_summary -->
