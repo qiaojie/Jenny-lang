@@ -89,8 +89,11 @@ pub fn split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)? {
 }
 
 pub fn chunks_mut<T>(s: mut []T, chunk_size: isize, f: fn(mut []T) -> void) {
-  // Not erasable: a zero chunk size would otherwise never terminate.
-  assert(chunk_size > 0)
+  // A non-positive chunk size would otherwise never terminate. The negative
+  // slice length is a built-in fault that survives contract erasure.
+  if chunk_size <= 0 {
+    val rejected: isize = s.slice(0, -1).len()
+  }
   var rest: mut []T = s
   while rest.len() > 0 {
     var n: isize = chunk_size
