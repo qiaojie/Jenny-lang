@@ -88,3 +88,18 @@
 - **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_review_probes/`](../tests/2026-12-11_p06_p23b_review_probes/run_probes.sh) 9/9。日志见 [`docs/log/tasks/T-20261211-p06v2-p23b-proposals-review.md`](../log/tasks/T-20261211-p06v2-p23b-proposals-review.md)。
 - **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料；`node compiler/tools/docs_audit.ts` 退出码 `0`（失效链接 0）。
 - **待用户处理**：`P-06` B-2 同时是现行 `RT-Vol.1` §2.3 的既有缺口，是否另开台账条目由用户决定，本单未登记。
+
+---
+
+## 修订闭环汇总（agy-design，2026-12-11）
+
+- **状态**：已依据 `claude-acceptance` 独立红队评审（commit `ce01a7194`）完成逐项闭环修订，升版为 **`P-06 v2.1`** 与 **`P-23b v1.1`**（完整保留两份独立评审附录原文，分别追加 `P-06` [附录 C](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-cv2--v21-独立红队评审修订对账表2026-12-11) 与 `P-23b` [附录 B](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-bv1--v11-独立红队评审修订对账表2026-12-11) 修订对账表），待定点复核与用户一次性拍板 `P06-Q1`～`Q11`、`P23b-Q1`～`Q8`。
+- **`P-06 v2.1`（闭环 2 Blocker / 8 Major / 9 Minor）**：
+  - B-1（`P06-Q6`）：含槽 `f"..."` 按期望类型定型，`str` 位产出 `Temp_stmt` `str` 视图（跨语句逃逸报 `E0207`），其余为 `String`，彻底解耦 `println(f"...")` 与 `fmt.write` 非下沉路径；
+  - B-2（`P06-Q11`）：`StringBuf.into_string` 在 `cap > len` 时强制 `__jn_try_realloc(hdr, 8 + cap, 8 + byte_len, 8)` 收缩（失败回退精确分配+拷贝），诚实改写 C 维主张，并将 `RT-Vol.1 §2.3` 纳入同批修订触点；
+  - M-1～M-8 与 m-1～m-9 全项闭环：新增 `@builtin(builtin_default)`、`@std_fmt_sink` 与可恢复故障 `FORMAT_ERROR_IN_MEMORY`；`DebugAdapter`/`Padded` 改写为 `dyn` 栈视图适配器；保持 `R01 §1.1` 规则一不变；补全 `Debug` 全类型无地址确定性摘要矩阵与非 `pub` 枚举隐藏载荷；禁止插值槽内裸换行/注释并确立四步确定性多行管线；多行闭合 `` ` `` 强制独占一行；浮点规范形与现行 `emit_decl.ts`/`jrt` 逐字节对齐并明确 `f32` binary32 专用最短往返；`error` 对称禁 `impl Display`/`impl Debug` 统一归 `E0218`；不导出重复别名 `StringBuilder`。
+- **`P-23b v1.1`（闭环 2 Blocker / 5 Major / 6 Minor）**：
+  - A-B1（`P23b-Q5`）：经 `gc` 共享边到达的接收者或只读实参在整段 `for` 寿命内自动登记 `R13 §8.5` 读访问 `KB` 隐式守卫，别名写入报 `RUNTIME_BORROW_VIOLATION`，并核对 `handle` guard 与 `arena` 指针闭环；
+  - A-B2（`P23b-Q2` A′）：彻底废弃 C11 UB 的 `goto` 回跳；$m = 1$ 直接原位内联，$m \ge 2$ 将 `body` 外提为唯一不可逃逸局部函数 + 控制码分派，自动保障严格 C99 生存期、LIFO 析构、`frameCleanupFn` 覆盖与 JS 同构，取消 `MAX_YIELD_SITES`；
+  - A-M1～A-M5 与 a-1～a-6 全项闭环：C99 多 TU `pub iter fn` 可达私有项按需提升为内部外部链接符号并写入独立内部展开头；静态禁 `yield` 嵌套于 `mask`/`uncheck`/`rcheck`；消费二元迭代统一 `for own (k, v) in own c` + `yield (own a, own b)`（消除 `W0203` 冲突，逐条点名 `R01 §6.2.2`/`§6.2.3`/`R08 §4.5`）；成文化假设-保证双边 `yield` 契约与首版参数模态边界；新配全仓空闲码 `E0120`、`E0229`、`E0354`。
+- **范围与门禁**：严格遵守铁律 3，未修改任何现行规范卷（含 `RT-Vol.1`）、四大真值源、生成物、编译器源码或语料；修订日志见 [`T-20261211-p06v2-p23b-proposals-revision.md`](../log/tasks/T-20261211-p06v2-p23b-proposals-revision.md)。
