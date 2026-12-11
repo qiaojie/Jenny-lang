@@ -208,21 +208,25 @@ export class Parser {
    */
   warnBareNullableElem(head: string, elem: TypeExpr, whole = false): void {
     if (!this.postfixNullable.has(elem)) return;
+    const isRaw = head === "raw" || head === "raw(mut)";
     const isSlice = head === "[]" || head === "mut []";
-    const what = isSlice ? "切片" : "定长数组";
+    const what = isRaw ? "原生指针" : isSlice ? "切片" : "定长数组";
     const bare: TypeExpr =
-      head === "mut []"
-        ? { kind: "TypeSlice", mutable: true, elem, span: elem.span }
-        : head === "[]"
-          ? { kind: "TypeSlice", elem, span: elem.span }
-          : { kind: "TypeArray", len: head.slice(1, -1), elem, span: elem.span };
-    // `whole`：`[]? T?`——整体可空、元素也可空，规范写法保留整体的 `?`（`[]? (T?)`）
+      isRaw
+        ? { kind: "TypeRef", ctor: "raw", params: head === "raw(mut)" ? ["mut"] : [], inner: elem, span: elem.span }
+        : head === "mut []"
+          ? { kind: "TypeSlice", mutable: true, elem, span: elem.span }
+          : head === "[]"
+            ? { kind: "TypeSlice", elem, span: elem.span }
+            : { kind: "TypeArray", len: head.slice(1, -1), elem, span: elem.span };
+    // `whole`：`[]? T?` / `raw? T?`——整体可空、元素/内层也可空，规范写法保留整体的 `?`（`[]? (T?)` / `raw? (T?)`）
     const canonical = printType(whole ? { kind: "TypeNullable", inner: bare, span: elem.span } : bare);
+    const elemLabel = isRaw ? "内层目标" : "元素";
     this.note(
       W0304,
       whole
-        ? `这里的 \`?\` 属于元素：这是整体可空、元素也可空的${what} \`${canonical}\``
-        : `这里的 \`?\` 属于元素：这是元素可空的${what} \`${canonical}\`，不是可空的${what} \`${head}? T\``,
+        ? `这里的 \`?\` 属于${elemLabel}：这是整体可空、${elemLabel}也可空的${what} \`${canonical}\``
+        : `这里的 \`?\` 属于${elemLabel}：这是${elemLabel}可空的${what} \`${canonical}\`，不是可空的${what} \`${head}? T\``,
       `这个写法等价于 \`${canonical}\`，请明确写成 \`${canonical}\`，以免和 \`${head}? T\` 混淆；要可空的${what}写 \`${head}? T\`。`,
       elem.span,
     );
@@ -923,15 +927,17 @@ export class Parser {
       this.at("(") &&
       ((ctor === "gc" && p1.value === "weak") ||
         (ctor === "arena" && p1.value === "mut") ||
+        (ctor === "raw" && p1.value === "mut") ||
         (ctor === "borrow" && p1.value === "mut") ||
         (ctor === "handle" && p1.value === "own") || // P-20：handle(own) T 唯一所有权主柄（弱柄写 handle T）
         (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
-    // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) …）：针对性诊断（提案 §5.3 第 1 条）
+    // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) / raw(own) …）：针对性诊断（提案 §5.3 第 1 条）
     if (!hasParams && !removedBrandEmpty && !removedBrandBeforeComma && this.at("(") && (p1.value === "weak" || p1.value === "mut" || p1.value === "own" || SHARED_MODES.has(p1.value))) {
       const allowed: Record<string, string> = {
         gc: "只接受 `gc(weak)`",
         handle: "只接受 `handle(own)`（唯一所有权主柄；弱柄写 `handle T`）",
         arena: "只接受 `arena(mut)`（品牌语法已随 P-35 移除）",
+        raw: "只接受 `raw(mut)`（只读原生指针写 `raw T`）",
         borrow: "只接受 `borrow(mut)`",
         shared: "只接受 Mode 与尾置 `weak`",
       };
@@ -974,6 +980,9 @@ export class Parser {
     let nullable: SourceSpan | null = null;
     if (this.at("?")) nullable = this.next().span;
     const inner = this.parseTypeExpr(true);
+    if (ctor === "raw") {
+      this.warnBareNullableElem(params.includes("mut") ? "raw(mut)" : "raw", inner, nullable !== null);
+    }
     const ref: TypeRef = { kind: "TypeRef", ctor, params, inner, span: mergeSpans(ctorTok.span, inner.span) };
     if (nullable === null) return ref;
     return { kind: "TypeNullable", inner: ref, span: ref.span };
@@ -1376,6 +1385,8 @@ export class Parser {
       const shapeOk =
         spec.arg === "none" ? (!a.hasParens || a.args.length === 0) && a.args.every((x) => x.key === undefined)
         : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string" && a.args[0].key === undefined
+        : spec.arg === "opt_string"
+          ? ((!a.hasParens || a.args.length === 0) || (a.args.length === 1 && a.args[0].kind === "string" && a.args[0].key === undefined))
         : spec.arg === "ident" ? a.args.length === 1 && a.args[0].kind === "ident" && a.args[0].key === undefined
         : spec.arg === "kv" ? a.args.length >= 1 && a.args[0].kind === "ident" && a.args[0].key === undefined && a.args.slice(1).every((x) => x.key !== undefined)
         : true;
@@ -1383,9 +1394,13 @@ export class Parser {
         this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
         continue;
       }
-      // P-07 §3.4.2 / next/09：@safe 申明理由必填且非空，空串 "" 报 E0112（按解码后字符串值判空）
-      if (a.name === "safe" && this.decodeStringValue(a.args[0]!.text) === "") {
-        this.note(E0112, `属性 \`@safe\` 申明理由不能为空字符串（next/09、P-07 §3.4.2）。`, FIX_E0112, a.span);
+      // P-07 §3.4.2 / P-02 §5.1 / R16：@safe / @unsafe_api / @safe_send / @safe_sync / @extern / @export_c 字符串参数非空校验
+      if (
+        (a.name === "safe" || a.name === "unsafe_api" || a.name === "safe_send" || a.name === "safe_sync" || a.name === "extern" || a.name === "export_c") &&
+        a.args.length === 1 &&
+        this.decodeStringValue(a.args[0]!.text) === ""
+      ) {
+        this.note(E0112, `属性 \`@${a.name}\` 的说明或符号名参数不能为空字符串（R16）。`, FIX_E0112, a.span);
         continue;
       }
       if (a.name === "builtin") {
@@ -1667,7 +1682,6 @@ export function getRegistry(): Registry {
 
 const BUILTIN_STRUCT_ENUM_KINDS = new Set([
   "scalar",
-  "pointer_primitive",
   "view",
   "literal_str",
   "opaque_struct",
@@ -1699,6 +1713,7 @@ const BUILTIN_SYNTAX_ENUM = new Set([
   "arena(mut) []T",
   "shared T",
   "raw T",
+  "raw(mut) T",
 ]);
 const BUILTIN_OWNERSHIP_ENUM = new Set([
   "TrivialCopy",

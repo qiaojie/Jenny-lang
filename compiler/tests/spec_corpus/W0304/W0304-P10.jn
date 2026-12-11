@@ -1,0 +1,8 @@
+// case: W0304-P10
+// spec: P-02 §3.2 #1: 显式括号 raw (i32?) 与 raw? i32 均无 W0304
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 仅类型语法正例
+
+fn f(a: raw (i32?), b: raw? i32, c: raw(mut)? i32) -> void {}

@@ -1,0 +1,12 @@
+struct Node { v: i64 }
+fn need_send<T: Send>(x: T) {}
+@safe_send("ok")
+struct A { p: raw i32, m: Phantom<gc Node> }
+@safe_send("ok")
+struct B { p: raw(mut)? i32, n: i64 }
+@safe_send("ok")
+struct C<T: NonView> { p: raw T, m: Phantom<T> }
+fn s1(a: A) { need_send(a) }
+fn s2(b: B) { need_send(b) }
+fn s3(c: C<gc Node>) { need_send(c) }
+fn s4(c: C<i64>) { need_send(c) }

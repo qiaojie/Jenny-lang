@@ -1,0 +1,3 @@
+module sub.rv
+pub struct RawVec<T: NonView> { pub n: i64, pub m: Phantom<T> }
+impl<T: NonView> RawVec<T> { pub fn drop(own self) {} }

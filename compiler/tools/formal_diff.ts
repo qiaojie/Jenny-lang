@@ -65,6 +65,7 @@ const PRED_SLOT_NAMES = [
   "boxable",
   "boxableStrict",
   "isExclusiveView",
+  "ffiSafe",
 ] as const;
 
 type SlotKey = (typeof PRED_SLOT_NAMES)[number];
@@ -78,10 +79,11 @@ const BASE_PREDS: readonly PredName[] = [
   "needsDrop",
   "send",
   "sync",
+  "ffiSafe",
 ];
 
 const VALID_ANSWERS: ReadonlySet<string> = new Set(["yes", "no", "deferred"]);
-const VALID_DIAG_RE = /^(E\d{4}|stage4Raw|gapAtomicScalar)$/;
+const VALID_DIAG_RE = /^(E\d{4}|gapAtomicScalar)$/;
 const VALID_OBSERVED_DIAG_RE = /^E\d{4}$/;
 const COMPILER_OWNER_RE = /^(D\d+|S\d+(\.\d+)*)$/;
 const FORMAL_OWNER_RE = /^FM\d+$/;

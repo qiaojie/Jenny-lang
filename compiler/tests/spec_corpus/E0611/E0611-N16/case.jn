@@ -1,0 +1,20 @@
+// case: E0611-N16
+// spec: P-02 §4.1 (R-2b): 经泛型类型别名调用 @unsafe_api 关联函数在 mask [Unsafe] 块外须报 E0611
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct Box<T> { pub v: T }
+impl<T> Box<T> {
+  @unsafe_api("调用方保证前置条件")
+  fn make(own x: T) -> Box<T> {
+    return Box { v: own x }
+  }
+}
+
+type BoxAl<T> = Box<T>
+
+fn bad() -> i64 {
+  return BoxAl.make(1).v
+}

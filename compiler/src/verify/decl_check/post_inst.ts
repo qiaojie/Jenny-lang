@@ -237,8 +237,8 @@ export const POST_INST_TYPE_RULES: readonly PostInstTypeRule[] = [
       const subInnerRaw = applySubstMap(dc, orig.inner, e0305SubstMap);
       const inner = resolveTypeResolved(dc, subInnerRaw);
       const paramSubst = isBareParamInMap(orig.inner, e0305SubstMap);
-      // 1) 引用构造器直接嵌套（由实例化产生：定义处直接写出的由 E0304 报）
-      if (isRefCtor(inner) && !isRefCtor(origInnerRes)) {
+      // 1) 非 raw 引用构造器直接嵌套（由实例化产生：定义处直接写出的由 E0304 报；raw 允许嵌套另一引用构造器）
+      if (orig.ctor !== "raw" && isRefCtor(inner) && !isRefCtor(origInnerRes)) {
         return `\`${label}\` 实例化后出现引用构造器 \`${orig.ctor}\` 直接嵌套 \`${inner.ctor}\`（next/00 §1.7.1）`;
       }
       // 2) 引用构造器直接内层为 T?（由实例化产生）

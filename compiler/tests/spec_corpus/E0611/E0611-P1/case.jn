@@ -1,0 +1,33 @@
+// case: E0611-P1
+// spec: R04 §5.2 / P-02 §4.1 / 用户决策 Q1(1): 块级 mask [Unsafe] 包裹受控操作、纯计算在块外、闭包继承外层 mask [Unsafe] 均合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含 raw 指针运行期求值留待 FFI-2
+
+@unsafe_api("调用方保证非空")
+fn read_raw(p: raw i32) -> i32 {
+  var v: i32 = 0
+  mask [Unsafe] {
+    v = p.read()
+  }
+  return v
+}
+
+fn ok(mut buf: Vec<i32>) -> usize {
+  var p: raw? i32 = null
+  var out: i32 = 0
+  mask [Unsafe] {
+    val pm: raw(mut) i32 = buf.as_mut_ptr()
+    pm.write(42)
+    val p2: raw i32 = pm.as_const().offset(0).byte_offset(0)
+    val reader: fn() -> i32 = fn[p2]() -> i32 { return p2.read() }
+    out = reader() + read_raw(p2)
+    p = p2
+  }
+  if p is some(ptr_val) {
+    val q: raw u8 = ptr_val.cast<u8>()
+    return q.addr() + out.as<usize>()
+  }
+  return 0
+}

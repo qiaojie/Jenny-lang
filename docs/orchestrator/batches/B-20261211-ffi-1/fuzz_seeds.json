@@ -5,5 +5,36 @@
     836491000,
     836492000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 836491000,
+      "task_id": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-11T03:40:00+09:00"
+    },
+    {
+      "seed": 836491001,
+      "task_id": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T19:16:43.917Z"
+    },
+    {
+      "seed": 836491002,
+      "task_id": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-10T19:16:58.320Z"
+    },
+    {
+      "seed": 836491003,
+      "task_id": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-11T04:27:12.570Z"
+    },
+    {
+      "seed": 836491004,
+      "task_id": "T-20261211-ffi-1-raw-phantom-unsafe-api",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-11T04:27:27.168Z"
+    }
+  ]
 }

@@ -22,7 +22,7 @@ export type ImplPat =
   | { readonly k: "slice"; readonly mutable: boolean; readonly elem: ImplPat }
   | { readonly k: "tup"; readonly items: readonly ImplPat[] }
   | { readonly k: "nul"; readonly inner: ImplPat }
-  | { readonly k: "ref"; readonly ctor: string; readonly inner: ImplPat }
+  | { readonly k: "ref"; readonly ctor: string; readonly params: readonly string[]; readonly inner: ImplPat }
   | { readonly k: "fn"; readonly params: readonly ImplPat[]; readonly ret: ImplPat | null }
   | { readonly k: "oth"; readonly s: string };
 
@@ -138,7 +138,7 @@ export function patOfType(
     case "TypeNullable":
       return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes) };
     case "TypeRef":
-      return { k: "ref", ctor: x.ctor, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes) };
+      return { k: "ref", ctor: x.ctor, params: x.params, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes) };
     case "TypeFn":
       return {
         k: "fn",
@@ -170,7 +170,7 @@ export function serPat(p: ImplPat | ImplPatArg): string {
     case "slice": return `${p.mutable ? "mut " : ""}[]${serPat(p.elem)}`;
     case "tup": return `(${p.items.map(serPat).join(",")})`;
     case "nul": return `${serPat(p.inner)}?`;
-    case "ref": return `${p.ctor} ${serPat(p.inner)}`;
+    case "ref": return `${p.ctor}${p.params.length > 0 ? `(${p.params.join(",")})` : ""} ${serPat(p.inner)}`;
     case "fn": return `fn(${p.params.map(serPat).join(",")})->${p.ret !== null ? serPat(p.ret) : "void"}`;
     case "oth": return `~${p.s}`;
   }
@@ -236,7 +236,7 @@ export function matchPat(
       return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases, ptrBytes));
     }
     case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes);
-    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes);
+    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes);
     case "fn": {
       if (x.kind !== "TypeFn" || x.params.length !== pat.params.length) return false;
       if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes))) return false;
@@ -286,8 +286,8 @@ export function unifyPat(
     }
     case "nul": return unifyPat(a.inner, (b as { inner: ImplPat }).inner, env);
     case "ref": {
-      const bb = b as { ctor: string; inner: ImplPat };
-      return a.ctor === bb.ctor && unifyPat(a.inner, bb.inner, env);
+      const bb = b as { ctor: string; params: readonly string[]; inner: ImplPat };
+      return a.ctor === bb.ctor && a.params.join(",") === bb.params.join(",") && unifyPat(a.inner, bb.inner, env);
     }
     case "fn": {
       const bb = b as { params: readonly ImplPat[]; ret: ImplPat | null };

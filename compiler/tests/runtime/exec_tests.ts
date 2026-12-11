@@ -9501,7 +9501,8 @@ test("D340 #3 std.mem CLI：library/std/mem/mod.jni 直跑 check 0 警告且 run
   assert.ok(!chk.out.includes("W0203"), `std/mem/mod.jni check 不得含 W0203 警告：\n${chk.out}`);
   const runStd = cli(["run", stdMemJni]);
   assert.equal(runStd.status, 0, runStd.out);
-  assert.ok(runStd.out.includes("通过 1，未通过 0"), runStd.out);
+  const runStdMatch = runStd.out.match(/run：(\d+) 项，通过 (\d+)，未通过 0/);
+  assert.ok(runStdMatch !== null && Number(runStdMatch[1]) >= 1 && runStdMatch[1] === runStdMatch[2], runStd.out);
 
   const downJni = resolve(compilerDir, "tests/spec_corpus/E0339/E0339-P54/case.jni");
   const runDown = cli(["run", downJni]);

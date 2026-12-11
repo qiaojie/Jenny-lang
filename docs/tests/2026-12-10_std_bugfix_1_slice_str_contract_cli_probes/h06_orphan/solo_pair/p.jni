@@ -1,0 +1,7 @@
+```jenny_decl
+pub struct Pt { pub x: i64 }
+impl Pt {
+  pub fn get(self) -> i64
+}
+pub fn main_check() -> i64
+```

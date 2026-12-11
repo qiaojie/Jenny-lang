@@ -1,0 +1,8 @@
+// case: W0304-N16
+// spec: P-02 §3.2 #1: 裸写 raw i32? 产生 W0304 歧义警告
+// expect: W0304
+// mode: run
+// milestone: M5
+// exec: skip 警告语料不执行
+
+fn f(p: raw i32?) -> void {}

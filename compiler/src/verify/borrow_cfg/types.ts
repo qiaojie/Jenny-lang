@@ -314,14 +314,20 @@ export const ARENA_MUT = "<arena_mut>";
 export const ARENA_STR = "<arena_str>";
 export const ARENA_SLICE = "<arena_slice>";
 export const ARENA_MUT_SLICE = "<arena_mut_slice>";
+/** FFI-1（P-02 §3.2）：原生指针核心类型哨兵（TrivialCopy ∧ ¬IsView ∧ ¬NeedsDrop） */
+export const RAW_READ = "<raw>";
+export const RAW_MUT = "<raw_mut>";
 export function refSentinel(ctor: "handle" | "borrow", params: readonly string[]): string {
   return ctor === "handle" ? (params.includes("own") ? HANDLE_OWN : HANDLE_WEAK) : params.includes("mut") ? GUARD_MUT : GUARD_READ;
 }
 export function isArenaSentinel(name: string): boolean {
   return name === ARENA_READ || name === ARENA_MUT || name === ARENA_STR || name === ARENA_SLICE || name === ARENA_MUT_SLICE;
 }
+export function isRawSentinel(name: string): boolean {
+  return name === RAW_READ || name === RAW_MUT;
+}
 export function isRefSentinel(name: string): boolean {
-  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name) || isGcSentinel(name);
+  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name) || isGcSentinel(name) || isRawSentinel(name);
 }
 
 /** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify，统一覆盖裸形参、Self、抽象关联类型投影及复合包装） */
@@ -370,8 +376,12 @@ export function storageClass(
       }
       if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError") return "trivial";
       if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
-      if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name) || ty.name === GC_WEAK) return "trivial";
+      if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name) || ty.name === GC_WEAK || isRawSentinel(ty.name)) return "trivial";
       if (isStrongGcSentinel(ty.name)) return "shared";
+      // FFI-1（P-39 §4）：内建 Phantom<T>（未被用户同名结构体遮蔽）所有权类别透传 T
+      if (ty.name === "Phantom" && !model.structs.has("Phantom")) {
+        return combine(ty.args.map((a) => storageClass(model, a, scope, seen)));
+      }
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
@@ -487,10 +497,12 @@ export function hasUnknown(
       return [ty.ret, ...ty.params].some((t) => hasUnknown(model, t, typeParams, seen));
     case "name": {
       if (typeParams.has(ty.name)) return true;
+      // FFI-1：raw T / raw(mut) T 恒为 TrivialCopy ∧ ¬IsView，哪怕内层为泛型形参 T 也不属未知
+      if (isRawSentinel(ty.name)) return false;
       if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive" || (ty.name === "Phantom" && !model.structs.has("Phantom"))) {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
       if (seen.has(ty.name)) return false;
@@ -674,6 +686,8 @@ export function isView(
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
       if (ty.name === "dyn" || ty.name === "mutdyn") return true;
       if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") return false;
+      // FFI-1（P-39 §4）：内建 Phantom<T> 约束 T: NonView，自身不是视图
+      if (ty.name === "Phantom" && !model.structs.has("Phantom")) return false;
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
         return ty.args.some((a) => isView(model, a, typeParams, seen));
       }

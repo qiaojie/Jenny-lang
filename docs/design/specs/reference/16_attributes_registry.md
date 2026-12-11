@@ -30,6 +30,11 @@
 | `@dynamic` | vnext | 待定 | FnDecl | 无 | R03 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
 | `@non_suspendable` | vnext | 声明 | StructDecl | 无 | C01 §8.1 | 标记守卫类型：其活跃区间不得跨越 `.await`（`E0705`）；结构归纳传染 |
 | `@repr` | vnext | 声明 | StructDecl | 一个标识符（`C`） | C02 Part B | FFI 布局约定；细则见 C02 草案专卷 |
+| `@unsafe_api` | 现行 | 声明 | FnDecl | 一个字符串字面量（必填且非空，前置条件说明；空标注 `@unsafe_api` 或空串 `@unsafe_api("")` 均报 `E0112`） | R04 §5.2、§5.3 | 声明自由函数或固有 `impl` 方法含调用方须担保的不安全前置条件（禁附着于 `trait` 或 `impl Trait` 方法，违者报 `E0112`）：调用点须位于词法 `mask [Unsafe] { ... }` 块内且禁退化为普通函数值（否则报 `E0611`），所在包 `[package] allow_effects` 须含 `"Unsafe"`（否则报 `E0612`），函数体内部底层不安全操作仍须词法 `mask [Unsafe]`；配对 `.jni`/`.jn` 参与 `E0114` 一致性比较（`.jn` 可省略沿用） |
+| `@safe_send` | 现行 | 声明 | StructDecl | 一个字符串字面量（必填且非空，审计理由；空标注或空串报 `E0112`） | R06 §6.1 | 担保名义结构体的直接 `raw`/`raw(mut)`/`raw?`/`raw(mut)?` 字段可跨线程发送（所在包 `[package] allow_effects` 须含 `"Unsafe"`，否则报 `E0612`；非 `raw` 字段含 `Phantom<T>` 与泛型字段仍递归校验 `Send`）；配对 `.jni`/`.jn` 参与 `E0114` 比较 |
+| `@safe_sync` | 现行 | 声明 | StructDecl | 一个字符串字面量（必填且非空，审计理由；空标注或空串报 `E0112`） | R06 §6.1 | 担保名义结构体的直接 `raw`/`raw(mut)`/`raw?`/`raw(mut)?` 字段可多线程只读共享访问（所在包 `[package] allow_effects` 须含 `"Unsafe"`，否则报 `E0612`；非 `raw` 字段含 `Phantom<T>` 与泛型字段仍递归校验 `Sync`）；配对 `.jni`/`.jn` 参与 `E0114` 比较 |
+| `@export_c` | vnext | 声明 | FnDecl | 可选一个非空字符串字面量（缺省取函数名，空串报 `E0112`） | C02 Part B | 将顶层 `pub fn` 按宿主 C ABI 导出并自动生成 `.h` 头文件声明（待 `FFI-4`） |
+| `@extern` | vnext | 声明 | FnDecl | 一个字符串字面量（`"C"`，空串报 `E0112`） | C02 Part B | 声明具名零捕获函数采用宿主 C 调用约定并织入故障与域局部防火墙（待 `FFI-3`/`FFI-4`） |
 | `@example` | 预留 | — | — | — | C01 §2.1 | 编译期沙箱与确定性重放测试的入口，形态待后续提案细化 |
 | `@derive` | 退役 | — | — | — | R03 §1.2 | 已废除：`Eq` / `Hash` / `Debug` / `Clone` 等基础能力由编译器自动合成，删掉即可 |
 | `@spin` | 保留名 | — | — | — | R01 §2、R14 附录 A | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn`） |

@@ -37,7 +37,7 @@ import {
   INTERNAL_BUILTIN_TYPES,
   NOMINAL_BUILTIN_TYPES,
 } from "./builtins.ts";
-import { declKeyOfDecl, nomName } from "./type_names.ts";
+import { declKeyOfDecl, nomName, unameOfKey } from "./type_names.ts";
 
 export function expandAliasWithMap(
   t: TypeExpr,
@@ -408,7 +408,7 @@ export function implTargetHeadKey(t: TypeExpr): string {
     case "TypeArray": return "[N]";
     case "TypeTuple": return `tuple#${t.items.length}`;
     case "TypeNullable": return "?";
-    case "TypeRef": return `ref:${t.ctor}`;
+    case "TypeRef": return t.params.length > 0 ? `ref:${t.ctor}(${t.params.join(",")})` : `ref:${t.ctor}`;
     case "TypeFn": return "fn";
     case "TypeDyn": return "dyn";
     case "TypeResult": return "!";
@@ -596,7 +596,7 @@ export function matchImplTargetPattern(
       return matchImplTargetPattern(p.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner, tpNames, out, opts);
     case "TypeRef": {
       const aRef = a as Extract<TypeExpr, { kind: "TypeRef" }>;
-      return p.ctor === aRef.ctor && matchImplTargetPattern(p.inner, aRef.inner, tpNames, out, opts);
+      return p.ctor === aRef.ctor && p.params.join(",") === aRef.params.join(",") && matchImplTargetPattern(p.inner, aRef.inner, tpNames, out, opts);
     }
     case "TypeArray": {
       const aArr = a as Extract<TypeExpr, { kind: "TypeArray" }>;
@@ -1191,16 +1191,106 @@ export interface StructInvariantWeavePolicy {
 }
 
 /**
- * 单一中立层实例方法蓝图声明查表（关闭 D418 返工）：
- * 实例方法仅按 `${ownerKey}.${fnName}` 查配对 `.jni` 蓝图声明，严禁回退裸名 `fnName` 撞到他模块同名顶层自由函数。
- * 由 `backend/js/gen.ts` 与 `backend/c99/emit_stmt.ts` 共用。
+ * 规范化 impl 目标类型形状键（用于区分具体切片 `[]i64` vs `[]u8`、`mut []T` vs `[]T`、泛型 `[]$0`、名义宿主等；与 impl 类型形参命名无关）。
  */
-export function lookupMethodBlueprintDecl<T>(
+export function blueprintImplTargetKey(
+  t: TypeExpr,
+  implTypeParams: readonly TypeParam[] = [],
+): string | null {
+  const tpIndex = new Map<string, number>();
+  implTypeParams.forEach((tp, i) => tpIndex.set(tp.name, i));
+  const go = (x: TypeExpr): string | null => {
+    switch (x.kind) {
+      case "TypeName": {
+        if (x.path.length === 1 && (x.segArgs[0]?.length ?? 0) === 0) {
+          const idx = tpIndex.get(x.path[0]!);
+          if (idx !== undefined) return `$${idx}`;
+        }
+        const head = nomName(x);
+        const targs = x.segArgs[x.segArgs.length - 1] ?? [];
+        if (targs.length === 0) return head;
+        const parts = targs.map((a) => go(a) ?? "?");
+        return `${head}<${parts.join(",")}>`;
+      }
+      case "TypeSlice": {
+        const el = go(x.elem);
+        return el !== null ? `${x.mutable === true ? "mut []" : "[]"}${el}` : null;
+      }
+      case "TypeArray": {
+        const el = go(x.elem);
+        if (el === null) return null;
+        const lenStr =
+          x.len !== ""
+            ? x.len.replaceAll("_", "")
+            : x.lenExpr !== undefined && x.lenExpr.kind === "IdentExpr" && tpIndex.has(x.lenExpr.name)
+              ? `$${tpIndex.get(x.lenExpr.name)!}`
+              : "*";
+        return `[${lenStr}]${el}`;
+      }
+      case "TypeTuple":
+        return `(${x.items.map((i) => go(i) ?? "?").join(",")})`;
+      case "TypeNullable": {
+        const inn = go(x.inner);
+        return inn !== null ? `${inn}?` : null;
+      }
+      case "TypeRef": {
+        const inn = go(x.inner);
+        if (inn === null) return null;
+        const head = x.params.length > 0 ? `${x.ctor}(${x.params.join(",")})` : x.ctor;
+        return `${head} ${inn}`;
+      }
+      default:
+        return null;
+    }
+  };
+  return go(t);
+}
+
+export interface BlueprintFnKeySpec {
+  readonly modKey: string;
+  readonly fnName: string;
+  readonly implDecl?: ImplDecl | null;
+  readonly selfType?: TypeExpr | null;
+  readonly traitKey?: string | null;
+  readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+}
+
+/**
+ * 蓝图函数/方法唯一身份键（关闭 D443，设计卡 FC-5；由 `backend/js/gen.ts`、`backend/lower/mono.ts`、`backend/c99/` 共用）：
+ * - 自由函数：仅按 `unameOfKey(declKeyOfDecl(modKey, fnName))` 建键，绝不写裸名、绝不回退裸名；
+ * - 方法：优先按 `implDecl` 目标类型形状与 `traitKey` 建键（`${traitKey}#${targetKey}.${fnName}` 或 `${targetKey}.${fnName}`），
+ *   同目标类型不同 Trait / 不同具体切片特化互不碰撞，且绝不回退自由函数键或裸名。
+ */
+export function blueprintContractKey(spec: BlueprintFnKeySpec): string | null {
+  if (spec.implDecl !== undefined && spec.implDecl !== null) {
+    const resolved = spec.typeAliases !== undefined
+      ? resolveImplTargetType(spec.implDecl, spec.typeAliases)
+      : (spec.implDecl.forType ?? spec.implDecl.target);
+    const targetKey = blueprintImplTargetKey(resolved, spec.implDecl.typeParams);
+    if (targetKey === null) return null;
+    const traitKey = spec.traitKey !== undefined
+      ? spec.traitKey
+      : (spec.implDecl.forType !== null ? nomName(spec.implDecl.target) : null);
+    return traitKey !== null ? `${traitKey}#${targetKey}.${spec.fnName}` : `${targetKey}.${spec.fnName}`;
+  }
+  if (spec.selfType !== undefined && spec.selfType !== null) {
+    const targetKey = blueprintImplTargetKey(spec.selfType);
+    if (targetKey === null) return null;
+    const traitKey = spec.traitKey ?? null;
+    return traitKey !== null ? `${traitKey}#${targetKey}.${spec.fnName}` : `${targetKey}.${spec.fnName}`;
+  }
+  return unameOfKey(declKeyOfDecl(spec.modKey, spec.fnName));
+}
+
+/**
+ * 单一中立层蓝图声明查找入口（关闭 D443，设计卡 FC-5）：双后端与单态化层共用，彻底消灭裸名回退与双端键分叉。
+ */
+export function lookupFnBlueprintDecl<T>(
   blueprints: ReadonlyMap<string, T>,
-  ownerKey: string | null,
-  fnName: string,
+  spec: BlueprintFnKeySpec,
 ): T | undefined {
-  return ownerKey !== null ? blueprints.get(`${ownerKey}.${fnName}`) : undefined;
+  const key = blueprintContractKey(spec);
+  return key !== null ? blueprints.get(key) : undefined;
 }
 
 /**

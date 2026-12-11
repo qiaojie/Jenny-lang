@@ -14,7 +14,7 @@ pub struct Account {
 }
 fn bad(a: shared(mutex) Account) -> void ! SyncError {
   mask [Lock] {
-    a.lock(fn(mut x: Account) -> void { audit.log(x.id) })?
+    a.lock(fn(mut x: Account) -> void { mask [Unsafe] { audit.log(x.id) } })?
   }
   return
 }

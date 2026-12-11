@@ -1,0 +1,3 @@
+import std.mem
+fn take(dest: i64) -> i64 { return dest + 1 }
+fn m3() -> i64 { return take(7) }

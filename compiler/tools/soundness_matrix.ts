@@ -3416,7 +3416,7 @@ function scopeCells(): { cell: Cell; unit: Unit }[] {
     { id: "if_else_value", pre: [`val c: bool = true`], stmt: `val t: i64 = if c { 1 } else { val s: String = "x"; 2 }` },
     { id: "guard_else", pre: [`val c: bool = true`], stmt: `guard c else { val s: String = "x"; return 0 }` },
     { id: "catch_body", pre: [], stmt: `val t: i64 = mkv(1) catch { val s: String = "x"; 0 }` },
-    { id: "mask_block", pre: [], stmt: `mask [Unsafe] { val s: String = "x" }` },
+    { id: "mask_block", pre: [], stmt: `mask [IO] { val s: String = "x" }` },
     { id: "while_body", pre: [`var i: i64 = 0`], stmt: `while i < 1 { val s: String = "x"; i = i + 1 }` },
     { id: "if_then", pre: [`val c: bool = true`], stmt: `if c { val s: String = "x" }` },
     { id: "match_arm", pre: [`val m: i64 = 0`], stmt: `match m { 0 -> { val s: String = "x" } _ -> { } }` },

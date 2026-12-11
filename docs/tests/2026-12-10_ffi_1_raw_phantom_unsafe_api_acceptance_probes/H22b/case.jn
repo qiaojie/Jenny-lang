@@ -1,0 +1,11 @@
+struct N { v: i64 }
+fn n1(p: raw i32) -> bool { return p == null }
+fn n2(p: raw i32) -> bool { return p != null }
+fn n3(p: raw(mut) i32) -> bool { return p == null }
+fn n4(p: raw i32) -> bool { return p is null }
+fn n5(p: raw i32) -> bool { return p is some(q) }
+fn n6(p: raw i32) -> raw i32 { return p ?? p }
+fn h1(p: heap N) -> bool { return p == null }
+fn h2(p: gc N) -> bool { return p == null }
+fn h3(p: i64) -> bool { return p == null }
+fn h4(p: handle N) -> bool { return p == null }

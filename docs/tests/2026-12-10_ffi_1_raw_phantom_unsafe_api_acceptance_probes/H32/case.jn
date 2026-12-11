@@ -1,0 +1,7 @@
+struct S { v: i64 }
+struct NC { v: i64 }
+fn p1(x: Phantom<str>) {}
+fn p2(x: Phantom<borrow S>) {}
+fn p4(x: Phantom<S>) -> Phantom<S> { return x.clone() }
+fn p5(x: Phantom<i64>) -> Phantom<i64> { return x.clone() }
+fn p6(x: Phantom<i64>) -> u32 { return x.hash() }

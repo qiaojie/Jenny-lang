@@ -1,0 +1,17 @@
+module sub.m
+
+pub struct S { pub v: i64 }
+impl S {
+  @unsafe_api("调用方保证前置条件")
+  pub fn make() -> S {
+    return S { v: 1 }
+  }
+}
+
+pub struct Box<T> { pub v: T }
+impl<T> Box<T> {
+  @unsafe_api("调用方保证前置条件")
+  pub fn make(own x: T) -> Box<T> {
+    return Box { v: own x }
+  }
+}

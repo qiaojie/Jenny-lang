@@ -1,0 +1,11 @@
+// case: E0339-N228
+// spec: R08 §2.5 / P-02 §3.2 (D385 / FFI-P6): raw? T 严禁经 ?. 自动脱壳访问内层字段（报 E0339）
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct Point { x: i64 }
+fn bad(p: raw? Point) -> i64? {
+  return p?.x
+}

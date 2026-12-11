@@ -1,0 +1,12 @@
+// case: E0340-N17
+// spec: P-02 §3.2 #5: raw void 禁止调用 .read()（报 E0340）
+// expect: E0340
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad(p: raw void) -> void {
+  mask [Unsafe] {
+    p.read()
+  }
+}

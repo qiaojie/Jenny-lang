@@ -13,7 +13,7 @@
 #include "rt_golden.h"
 
 /* ============================================================================
- * 1. RT-03b：FaultCode 17 项全集、同步清理帧链与域上下文
+ * 1. RT-03b：FaultCode 18 项全集、同步清理帧链与域上下文
  * ============================================================================ */
 
 /* 与 library/builtin/marker.jni FAULT_CODE_VARIANTS 严格按序 1:1 对应 */
@@ -35,7 +35,8 @@ typedef enum jn_fault_code {
     JN_FAULT_DOMAIN_SEALED_ACCESS        = 14, /* v0.4 门控，v0.2/v0.3 不发射 */
     JN_FAULT_GC_CYCLE_LEAK_DETECTED      = 15,
     JN_FAULT_EXCLUSIVE_VIOLATION         = 16, /* 仅 jrt 预言机发射，C99 不发射 */
-    JN_FAULT_COUNT                       = 17
+    JN_FAULT_FFI_BOUNDARY_FAULT          = 17, /* FFI 边界防火墙（FFI-4 启用发射） */
+    JN_FAULT_COUNT                       = 18
 } jn_fault_code_t;
 
 typedef enum jn_fault_level {

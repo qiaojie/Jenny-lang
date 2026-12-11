@@ -17,6 +17,7 @@ import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   arenaStorableType,
   boxableType,
+  ffiSafeType,
   isExclusiveViewType,
   isViewType,
   nonViewType,
@@ -32,6 +33,7 @@ import {
 import { checkArenaStorableArg, isAbstractTypeForArena } from "../arena/index.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import { checkGcNullableAlias, checkGcWeakInner } from "../gc/index.ts";
+import { checkRawInnerWellformed } from "../ffi/index.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, BUILTIN_TYPE_SET_ALIASES, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
@@ -234,7 +236,11 @@ export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, a
     return;
   }
   const traitName0 = nomName(dynWant.target);
-  const eraseTy = act.kind === "TypeRef" ? act.inner : act;
+  // 关闭 D385：擦除叶子仅剥 heap / 强 gc / borrow 壳，严禁剥 raw / handle / gc(weak)
+  const eraseTy =
+    act.kind === "TypeRef" && (act.ctor === "heap" || act.ctor === "borrow" || (act.ctor === "gc" && !act.params.includes("weak")))
+      ? act.inner
+      : act;
   const dynPass = eraseTy.kind === "TypeDyn"
     || (eraseTy.kind === "TypeName" && (nomName(eraseTy) === "dyn" || nomName(eraseTy) === "mutdyn"));
   const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(dc, nomName(eraseTy)) && !dc.state.ctx.typeParams.has(nomName(eraseTy))));
@@ -399,6 +405,7 @@ const evalAutoMarker = (ix: PredIndex, t: TypeExpr, marker: string): PredAnswer 
     case "UniqueMove": return uniqueMoveType(ix, t);
     case "Send": return sendType(ix, t);
     case "Sync": return syncType(ix, t);
+    case "FfiSafe": return ffiSafeType(ix, t);
     default: return "deferred";
   }
 };
@@ -504,7 +511,20 @@ export const checkRefCtorInnerBoxable = (
   tpSets: ReadonlyMap<string, CandSet>,
   dedupSameLine = false,
 ): void => {
-  if (ctor === "shared" || ctor === "raw") return;
+  if (ctor === "shared") return;
+  if (ctor === "raw") {
+    checkRawInnerWellformed(
+      dc,
+      innerTy,
+      span,
+      buildMarkerPredIx(dc, tpBounds, tpSets),
+      (t) => satisfiesTrait(dc, t, "NonView", tpBounds, tpSets),
+      (arg) => autoMarkerFailMsg(dc, arg, "NonView", `原生指针 \`raw ${showType(dc, arg)}\` 的内层类型`, ""),
+      dedupSameLine,
+      false,
+    );
+    return;
+  }
   const innerResolved = expandTypeAlias(dc, innerTy) ?? innerTy;
   if ((ctor === "heap" || ctor === "gc") && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) return;
   if (ctor === "arena") {
@@ -619,11 +639,14 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
       }
       // P-31：内建类型（标量、字符串族、容器、内建枚举、内建错误等）统一查 BASE_BUILTIN_INDEX.traitImpls；
       // 同时允许用户为内建类型编写本地 trait 的 impl（走 traitImplFor）
+      const stCheck = dc.in.idx.structs.get(n);
+      const isShadowedByUserStruct = stCheck !== undefined && !(stCheck.attrs?.some((a) => a.name === "builtin") ?? false);
       const isBuiltinNamed =
-        BUILTIN_HOSTS.has(n) ||
-        NOMINAL_BUILTIN_TYPES.has(n) ||
-        SCALARS.has(n) ||
-        BASE_BUILTIN_INDEX.traitImpls[n] !== undefined;
+        !isShadowedByUserStruct &&
+        (BUILTIN_HOSTS.has(n) ||
+          NOMINAL_BUILTIN_TYPES.has(n) ||
+          SCALARS.has(n) ||
+          BASE_BUILTIN_INDEX.traitImpls[n] !== undefined);
       if (isBuiltinNamed) {
         const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth);
         if (bi.hasImpl) return bi.satisfied;
@@ -1222,7 +1245,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       }
       if (isRefCtor(t)) {
         const innerResolved = expandTypeAlias(dc, t.inner) ?? t.inner;
-        if (isRefCtor(innerResolved)) {
+        if (t.ctor !== "raw" && isRefCtor(innerResolved)) {
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, tSpan);
         } else if (nullableInner(t.ctor, innerResolved)) {
           // 台账 D202 / P-35 / Wave 2 Q5：arena / 弱柄 handle / gc(weak) 自身已内建 null，其余引用构造器可空写 `<ctor>? T`
@@ -1231,6 +1254,8 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               ? `\`${t.ctor}${t.params.includes("weak") ? "(weak)" : ""}\` 已内建可空，直接写 \`${t.ctor}${t.params.includes("weak") ? "(weak)" : ""} T\`，要装可空值经具名 struct 字段`
               : `可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`;
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：${tip}`, tSpan);
+        } else if (t.ctor === "raw" && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) {
+          diag(dc, E0304, `引用构造器 \`raw\` 的直接内层不得为 \`${innerResolved.kind === "TypeDyn" ? "dyn" : "fn"}\`（C 函数指针请使用 \`extern("C") fn\`）`, tSpan);
         } else if (t.ctor === "arena" && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) {
           diag(dc, E0304, `引用构造器 \`arena\` 的直接内层不得为 \`${innerResolved.kind === "TypeDyn" ? "dyn" : "fn"}\`（next/00 §1.7.1）`, tSpan);
         } else if (checkGcWeakInner(dc, t, innerResolved, tSpan)) {

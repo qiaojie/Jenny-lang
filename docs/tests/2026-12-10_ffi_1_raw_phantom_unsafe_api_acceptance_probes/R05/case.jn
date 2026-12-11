@@ -1,0 +1,22 @@
+type P = raw i32
+type PQ = raw? i32
+fn n1(p: P) -> bool { return p == null }
+fn n2(p: raw i32) -> bool { return null == p }
+fn n3<T: NonView>(p: raw T) -> bool { return p != null }
+fn n4() -> raw i32 { return null }
+fn n5() { val q: raw i32 = null }
+fn take(p: raw i32) {}
+fn n6() { take(null) }
+fn n7(p: raw(mut) i32) {
+  while p != null { return }
+}
+fn ok1(p: PQ) -> i32 {
+  if p != null { return p.addr().as<i32>() }
+  return 0
+}
+fn ok2(p: raw(mut)? i32) -> usize {
+  guard p != null else { return 0 }
+  return p.addr()
+}
+fn ok3() -> raw? i32 { return null }
+fn ok4(p: raw? i32) -> bool { return p == null }

@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+pub struct S { pub v: i64 }
+pub type Al = S
+pub fn user() -> i64
+```

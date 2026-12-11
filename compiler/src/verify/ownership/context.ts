@@ -270,10 +270,13 @@ export interface TmpEntry {
 }
 
 
-/** 内建容器宿主名（`builtin_index` 的方法表键）：剥掉引用壳后的 `Vec` / `SlotBuf` / `T?`；用户同名类型带 `declKey`，不算 */
+/** 内建容器宿主名（`builtin_index` 的方法表键）：剥掉透明引用壳后的 `Vec` / `SlotBuf` / `T?`（严禁剥 raw / handle / gc(weak)）；用户同名类型带 `declKey`，不算 */
 export function builtinContainerHost(t: TypeExpr | null): string | null {
   let cur = t;
-  while (cur !== null && cur.kind === "TypeRef") cur = cur.inner;
+  while (cur !== null && cur.kind === "TypeRef") {
+    if (cur.ctor === "raw" || cur.ctor === "handle" || (cur.ctor === "gc" && cur.params.includes("weak"))) return null;
+    cur = cur.inner;
+  }
   if (cur === null) return null;
   if (cur.kind === "TypeNullable") return "T?";
   if (cur.kind !== "TypeName" || cur.declKey !== undefined) return null;

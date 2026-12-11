@@ -49,6 +49,7 @@ import {
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   AssocProjUnresolvedError,
+  blueprintContractKey,
   buildAssocTypeIndex,
   makeProjTraitLookup,
   reduceTypeWithAssoc,
@@ -341,6 +342,7 @@ export const FAULT_CODE_MAP: Readonly<Record<string, string>> = {
   DomainSealedAccess: "JN_FAULT_DOMAIN_SEALED_ACCESS",
   GcCycleLeakDetected: "JN_FAULT_GC_CYCLE_LEAK_DETECTED",
   ExclusiveViolation: "JN_FAULT_EXCLUSIVE_VIOLATION",
+  FfiBoundaryFault: "JN_FAULT_FFI_BOUNDARY_FAULT",
 };
 
 export interface FrameSlotRecord {
@@ -692,16 +694,21 @@ export class C99CodegenCtx {
       const bmk = modKeyIn(bp, this.headKey);
       for (const it of bp.items) {
         if (it.kind === "FnDecl") {
-          const un = unameOfKey(declKeyOfDecl(bmk, it.name));
+          // 关闭 D443（设计卡 FC-5）：自由函数仅按声明唯一身份键登记，严禁再写裸名键致跨模块串挂
           if (it.contracts.length > 0) {
-            this.blueprintContracts.set(un, it);
-            this.blueprintContracts.set(it.name, it);
+            const k = blueprintContractKey({ modKey: bmk, fnName: it.name });
+            if (k !== null) this.blueprintContracts.set(k, it);
           }
         } else if (it.kind === "ImplDecl") {
-          const owner = implOwnerOf(it);
           for (const m of it.members) {
-            if (m.kind === "FnDecl" && m.contracts.length > 0) {
-              this.blueprintContracts.set(`${owner}.${m.name}`, m);
+            if (m.kind === "FnDecl" && (m.contracts.length > 0 || m.vis === "pub")) {
+              const k = blueprintContractKey({
+                modKey: bmk,
+                fnName: m.name,
+                implDecl: it,
+                typeAliases: this.typeAliases,
+              });
+              if (k !== null) this.blueprintContracts.set(k, m);
             }
           }
         }
@@ -843,6 +850,20 @@ export class C99CodegenCtx {
       }
     }
 
+    // FFI-1（P-39 §4 / 第 0 步核对补充 #8）：内建 0B 标记类型 Phantom<T> 复用空结构体路径（用户同名 struct Phantom 优先遮蔽）
+    if (!this.structs.has("Phantom")) {
+      const fakeSpan: SourceSpan = { file: "", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
+      this.structs.set("Phantom", {
+        kind: "StructDecl",
+        attrs: [{ kind: "Attribute", name: "builtin", args: [], hasParens: false, span: fakeSpan }],
+        vis: "pub",
+        name: "Phantom",
+        typeParams: [{ kind: "TypeParam", name: "T", isConst: false, constType: null, bounds: [], span: fakeSpan }],
+        members: [],
+        span: fakeSpan,
+      });
+    }
+
     const allFilesForIndex: readonly ModuleFile[] = [
       ...(input.blueprintFiles ?? []),
       ...input.files,
@@ -931,7 +952,11 @@ export class C99CodegenCtx {
     if (this.entryMode.kind === "fn") {
       explicitSeeds.push({ fnName: this.entryMode.fnName, typeArgs: [] });
     } else if (this.entryMode.kind === "all_fns") {
+      // 关闭 D449（设计卡 FC-7）：all_fns 仅从入口模块自身的非蓝图文件中枚举顶层非泛型带体自由函数，彻底排除依赖与 jenny_test 辅助
+      const bpSet = new Set(input.blueprintFiles ?? []);
       for (const f of allFiles) {
+        if (bpSet.has(f)) continue;
+        if (modKeyIn(f, this.headKey) !== this.headKey) continue;
         for (const it of f.items) {
           if (it.kind === "FnDecl" && it.body !== null && it.typeParams.length === 0) {
             explicitSeeds.push({ fnName: it.name, typeArgs: [] });

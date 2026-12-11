@@ -654,6 +654,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
   DomainSealedAccess: "DOMAIN_SEALED_ACCESS",
   ExclusiveViolation: "EXCLUSIVE_VIOLATION",
+  FfiBoundaryFault: "FFI_BOUNDARY_FAULT",
 };
 
 export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAME_MAP);
@@ -908,7 +909,6 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
         t.kind === "error_root" ||
         t.kind === "builtin_error" ||
         t.kind === "type_set" ||
-        t.kind === "pointer_primitive" ||
         t.kind === "type_ctor" ||
         t.kind === "ref_ctor" ||
         t.kind === "error_base"
@@ -916,7 +916,6 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
         if (!preludeNames.includes(base)) preludeNames.push(base);
       }
       if (
-        t.kind === "pointer_primitive" ||
         t.kind === "type_ctor" ||
         t.kind === "ref_ctor" ||
         t.kind === "error_base"
@@ -1194,7 +1193,7 @@ function deriveStructLayout(
   syntax: string | null,
   members: readonly { readonly kind: string; readonly vis?: string | null; readonly name?: string; readonly type?: unknown; readonly isPack?: boolean }[],
 ): string {
-  if (syntax === "heap T") return "fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)";
+  if (syntax === "heap T") return "fields: { addr: usize } (1P; heap dyn 2P; heap fn 3P)";
   if (syntax === "borrow T" || syntax === "borrow(mut) T") return "实现定义 (TreeOnly)";
   if (layoutAttr !== "fields") return layoutAttr ?? "fields";
   const fields = members.filter((m) => m.kind === "FieldDecl");
@@ -1212,7 +1211,8 @@ function deriveStructLayout(
   });
   const body = `{ ${fieldStrs.join(", ")} }`;
   const tys = fields.map((f) => printType(f.type as Parameters<typeof printType>[0]));
-  const isPtrSized = (ty: string): boolean => ty === "usize" || ty === "isize" || ty.startsWith("ptr<");
+  const isPtrSized = (ty: string): boolean =>
+    ty === "usize" || ty === "isize" || ty.startsWith("raw ") || ty.startsWith("raw(mut) ") || ty.startsWith("raw? ") || ty.startsWith("raw(mut)? ");
   if (tys.every(isPtrSized)) {
     return `fields: ${body} (${fields.length}P)`;
   }

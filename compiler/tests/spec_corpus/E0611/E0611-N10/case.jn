@@ -1,0 +1,10 @@
+// case: E0611-N10
+// spec: P-02 §4.1 (R-2 = A): 函数头禁止 mask [Unsafe]，必须写词法块级 mask [Unsafe] { ... }
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+fn bad() -> i64 mask [Unsafe] {
+  return 0
+}

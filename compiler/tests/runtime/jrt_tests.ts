@@ -3071,12 +3071,14 @@ test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.
   const tdU16 = rt.dictOfType("u16", S);
   const tdI32 = rt.dictOfType("i32", S);
   const tdStr = rt.dictOfType("String", S);
+  const tdOpaqueTy = rt.dictOfType("MyOpaqueStruct", S);
   const tdTup2 = rt.dictOfInst("tup", [tdI64, tdI64], S);
   const tdNested = rt.dictOfInst("tup", [rt.dictOfInst("tup", [tdI64, tdU16], S), tdI64], S);
   const tdNulTup = rt.dictOfInst("T?", [tdTup2], S);
   const tdNulI64 = rt.dictOfInst("T?", [tdI64], S);
-  const tdMix = rt.dictOfInst("tup", [tdI64, tdStr], S);
-  const tdOpaque = rt.dictOfInst("tup", [tdStr, tdStr], S);
+  const tdMix = rt.dictOfInst("tup", [tdI64, tdOpaqueTy], S);
+  const tdStrTup = rt.dictOfInst("tup", [tdI64, tdStr], S);
+  const tdOpaque = rt.dictOfInst("tup", [tdOpaqueTy, tdOpaqueTy], S);
   const tdNestedI32 = rt.dictOfInst("tup", [tdI64, rt.dictOfInst("tup", [tdU8, tdI32], S)], S);
   assert.equal(tdTup2.name, "tup<i64,i64>");
   assert.equal(tdNested.name, "tup<tup<i64,u16>,i64>");
@@ -3088,6 +3090,7 @@ test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.
   assert.equal(normalizeSlotTy(tdNulTup.name), "(i64, i64)?");
   assert.equal(normalizeSlotTy(tdNulI64.name), "i64?");
   assert.equal(normalizeSlotTy(tdMix.name), "(i64, _)");
+  assert.equal(normalizeSlotTy(tdStrTup.name), "(i64, String)");
   assert.equal(normalizeSlotTy(tdOpaque.name), null);
 
   const nestedSrc = (rt.arr as (...a: unknown[]) => Rec)([
@@ -6062,7 +6065,7 @@ test("S2.7-1 补充 1：致命故障码镜像常量与 registry.gen.ts PANIC_LEV
     expectedFatal,
     `JN_GC_FATAL_FAULT_CODES 必须与 PANIC_LEVELS 中全部致命级故障完全一致：actual=${JSON.stringify(actualFatal)} vs expected=${JSON.stringify(expectedFatal)}`,
   );
-  assert.equal(actualFatal.length, 5, "现行注册表致命级故障应恰好为 5 个");
+  assert.equal(actualFatal.length, 6, "现行注册表致命级故障应恰好为 6 个（含 FFI_BOUNDARY_FAULT）");
 });
 
 test("S2.7-1 K7 驱动原语逐拍验证：K7-D7 / K7-D8 / G-48 提交前不置 DEAD / 拆边注入故障不重复 release", () => {

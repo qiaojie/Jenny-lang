@@ -16,6 +16,8 @@ import {
 import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
+import { isRawRef } from "../../core/raw_type.ts";
+import { rawBuiltinMethodSig } from "../ffi/index.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
@@ -115,6 +117,9 @@ const classifyFnType = (dc: DeclCheckCtx, t0: TypeExpr | null | undefined): Call
   const t = expandTypeAlias(dc, t0) ?? t0;
   if (t.kind === "TypeFn") return { kind: "callable", fn: t };
   if (t.kind === "TypeRef") {
+    if (t.ctor === "raw" || t.ctor === "handle" || (t.ctor === "gc" && t.params.includes("weak"))) {
+      return { kind: "not_callable", ty: t };
+    }
     const inner = expandTypeAlias(dc, t.inner) ?? t.inner;
     if (inner.kind === "TypeFn") return { kind: "callable", fn: inner };
     return { kind: "not_callable", ty: t };
@@ -138,7 +143,7 @@ const classifyFnType = (dc: DeclCheckCtx, t0: TypeExpr | null | undefined): Call
 const fieldDeclTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string): TypeExpr | null => {
   let bt = expandTypeAlias(dc, bt0);
   while (bt !== null && bt.kind === "TypeRef") {
-    if (bt.ctor === "handle") return null;
+    if (bt.ctor === "handle" || bt.ctor === "raw") return null;
     bt = expandTypeAlias(dc, bt.inner);
   }
   if (bt !== null && bt.kind === "TypeTuple") {
@@ -185,7 +190,7 @@ export const resolveCalleeFnValue = (
     if (modFnOf(dc, c) !== null || typeHostNameOf(dc, c.target, env) !== null) return { kind: "other" };
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
     if (bt0 === null) return { kind: "other" };
-    if (bt0.kind === "TypeRef" && bt0.ctor === "handle") return { kind: "other" };
+    if (bt0.kind === "TypeRef" && (bt0.ctor === "handle" || bt0.ctor === "raw")) return { kind: "other" };
     if (isArenaRef(bt0)) return { kind: "other" };
     const pk =
       c.target.kind === "IdentExpr" || c.target.kind === "SelfExpr" || c.target.kind === "FieldExpr"
@@ -371,6 +376,10 @@ export const sigOf = (
       );
       if (gsig !== null) return gsig;
       if (isGcWeak(bt0)) return null;
+    }
+    if (isRawRef(bt0)) {
+      const rsig = rawBuiltinMethodSig(dc, bt0, c.name, e.typeArgs ?? [], e.span);
+      return rsig !== null ? { params: rsig.params, paramModes: rsig.paramModes, ret: rsig.ret } : null;
     }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -1146,7 +1155,9 @@ export const mayBeIterable = (dc: DeclCheckCtx, t0: TypeExpr): boolean => {
   // R4-M2：剥 heap/引用形——`for x in heap Vec<T>` 与 `Vec<T>` 同规（core/01 §1.4 第 1 条）；
   // 可空不剥——`for x in v?` 仍判不可迭代（R3-M2 裁定）
   let t = expandTypeAlias(dc, t0) ?? t0;
-    if (t.kind === "TypeRef") t = expandTypeAlias(dc, t.inner) ?? t.inner;
+    if (t.kind === "TypeRef" && t.ctor !== "raw" && t.ctor !== "handle" && !(t.ctor === "gc" && t.params.includes("weak"))) {
+      t = expandTypeAlias(dc, t.inner) ?? t.inner;
+    }
     if (t.kind === "TypeArray" || t.kind === "TypeSlice") return true; // [N]T/[]T 登记表已配 iter fn iterate
     if (t.kind !== "TypeName") return false;
   const n = nomName(t);
@@ -1166,7 +1177,9 @@ export const mayBeIterable = (dc: DeclCheckCtx, t0: TypeExpr): boolean => {
 
 export const elemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null => {
   let t = expandTypeAlias(dc, t0);
-    if (t?.kind === "TypeRef") t = expandTypeAlias(dc, t.inner); // R4-M2：heap Vec<T> 元素位与 Vec<T> 同规
+    if (t?.kind === "TypeRef" && t.ctor !== "raw" && t.ctor !== "handle" && !(t.ctor === "gc" && t.params.includes("weak"))) {
+      t = expandTypeAlias(dc, t.inner); // R4-M2：heap Vec<T> 元素位与 Vec<T> 同规；严禁剥 raw/handle/gc(weak)
+    }
   if (t === null) return null;
     if (t.kind === "TypeArray" || t.kind === "TypeSlice") return expandTypeAlias(dc, t.elem);
     if (t.kind === "TypeName" && (nomName(t) === "Vec" || nomName(t) === "Range" || nomName(t) === "RangeInclusive")) {
@@ -1182,7 +1195,9 @@ export const elemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null =
 /** 单元素下标元素类型（P-37 Q8=A）：涵盖 `SlotBuf<T>` 与全部可索引容器，不扩入 `elemOf` 以免污染 `for` 迭代判定 */
 export const indexElemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null => {
   let t = expandTypeAlias(dc, t0);
-  if (t?.kind === "TypeRef") t = expandTypeAlias(dc, t.inner);
+  if (t?.kind === "TypeRef" && t.ctor !== "raw" && t.ctor !== "handle" && !(t.ctor === "gc" && t.params.includes("weak"))) {
+    t = expandTypeAlias(dc, t.inner);
+  }
   if (t !== null && t.kind === "TypeName" && nomName(t) === "SlotBuf") {
     return expandTypeAlias(dc, t.segArgs[t.segArgs.length - 1]?.[0] ?? null);
   }
@@ -1198,7 +1213,10 @@ export const iterCallInfo = (dc: DeclCheckCtx,
     if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr" || e.args.length !== 0) return null;
   const c = e.callee;
   const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
-  const bt = bt0?.kind === "TypeRef" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+  const bt =
+    bt0?.kind === "TypeRef" && bt0.ctor !== "raw" && bt0.ctor !== "handle" && !(bt0.ctor === "gc" && bt0.params.includes("weak"))
+      ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner)
+      : bt0;
   let key: string | null = null;
   let targs: readonly TypeExpr[] = [];
     if (bt?.kind === "TypeName") {
@@ -1675,7 +1693,7 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
   // S2.1b-3 复验 B5：剥 heap 等 TypeRef——字段投影按宿主名义类型走；
   // 二次复验 R-B1：不剥 TypeNullable——`o.x` 于 `o: T?` 必须先窄化（core/01 §1.4 第 2 条）
   while (bt !== null && bt.kind === "TypeRef") {
-      if (bt.ctor === "handle") return null; // 句柄不自动脱壳（P-20 裁定 4）；guard `borrow T` 透明投射到 `T`
+      if (bt.ctor === "handle" || bt.ctor === "raw") return null; // 句柄与原生指针 raw 不自动脱壳（P-20 裁定 4；关闭 D385）
     bt = expandTypeAlias(dc, bt.inner);
   }
   if (bt !== null && bt.kind === "TypeTuple") {
@@ -1721,6 +1739,7 @@ export function userCallee(dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr"
   // 关联路径：用户类型与内建类型（内建签名来自 next/10 注册表，同样定长）
   if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) return true;
   let rt = synth(dc, c.target, env);
+  if (rt?.kind === "TypeRef" && rt.ctor === "raw") return true;
   if (rt?.kind === "TypeRef") rt = rt.inner;
   if (rt?.kind === "TypeNullable") rt = rt.inner;
   if (rt?.kind === "TypeDyn") return true;

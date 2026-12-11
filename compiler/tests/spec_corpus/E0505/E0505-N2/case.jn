@@ -8,5 +8,9 @@ module case
 import c "libssl.so" as ssl
 
 pub fn connect_host() -> i32 {
-  return ssl.connect()
+  var r: i32 = 0
+  mask [Unsafe] {
+    r = ssl.connect()
+  }
+  return r
 }

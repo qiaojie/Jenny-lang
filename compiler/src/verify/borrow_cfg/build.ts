@@ -52,7 +52,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
 import type { AssocBindingInfo, BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule, BcTypeEnv } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
-import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
+import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, RAW_MUT, RAW_READ, refSentinel } from "./types.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
 
@@ -219,6 +219,9 @@ function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<
           return { kind: "name", name: GC_FN, args: [{ kind: "closure", params: f.params.map((p) => coreType(bctx, p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(bctx, f.ret.type, seenAliases) }] };
         }
         return { kind: "name", name: GC_REF, args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
+      }
+      if (t.ctor === "raw") {
+        return { kind: "name", name: t.params.includes("mut") ? RAW_MUT : RAW_READ, args: [coreType(bctx, t.inner, seenAliases) ?? unknown()] };
       }
       return unknown();
     case "TypeNullable":

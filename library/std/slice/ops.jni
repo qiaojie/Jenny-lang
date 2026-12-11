@@ -1,0 +1,283 @@
+<!-- std_test: max_allocs=0, tier=Frozen-Blueprint -->
+# `std.slice.ops` -- Slice Queries, Zero-Copy Splitting, and In-Place Mutation (`pkg`)
+
+Internal package submodule (`vis = "pkg"`) re-exported publicly by `std.slice`. All functions are pure (`effects = []`, `--gc-policy=forbid` clean) and perform zero heap allocations (`max_allocs = 0`; for `T: Clone` operations, any allocation depends solely on `T.clone()`).
+
+## API Contract, Complexity & `--unchecked` Safety (`R-Std-1`)
+
+Every boundary condition that could cause out-of-bounds access or non-termination when contracts are erased under `--unchecked` MUST be enforced unconditionally inside `ops.jn` via built-in non-erasable slice operations (`slice`, `slice_mut`, `split_at_mut`):
+
+| Function | Worst-Case Time | Extra Space | Contract & `--unchecked` Boundary |
+| :--- | :---: | :---: | :--- |
+| `first<T: Clone>(s: []T) -> T?` | $O(1)$ | $O(1)$ | Returns `null` if empty, else `s[0].clone()`. |
+| `last<T: Clone>(s: []T) -> T?` | $O(1)$ | $O(1)$ | Returns `null` if empty, else `s[s.len() - 1].clone()`. |
+| `contains<T: Eq>(s: []T, target: T) -> bool` | $O(N)$ | $O(1)$ | Linear equality scan; `false` on empty slice. |
+| `starts_with<T: Eq>(s: []T, prefix: []T) -> bool` | $O(\min(N, M))$ | $O(1)$ | Empty `prefix` always returns `true`. |
+| `ends_with<T: Eq>(s: []T, suffix: []T) -> bool` | $O(\min(N, M))$ | $O(1)$ | Empty `suffix` always returns `true`. |
+| `mismatch<T: Eq>(a: []T, b: []T) -> isize` | $O(\min(N, M))$ | $O(1)$ | First index `i` where `a[i] != b[i]`, or `min(a.len(), b.len())`. |
+| `strip_prefix<T: Eq>(s: []T, prefix: []T) -> []? T` | $O(\min(N, M))$ | $O(1)$ | Zero-copy remaining suffix view if `starts_with`, else `null`. |
+| `strip_suffix<T: Eq>(s: []T, suffix: []T) -> []? T` | $O(\min(N, M))$ | $O(1)$ | Zero-copy remaining prefix view if `ends_with`, else `null`. |
+| `split_at<T>(s: []T, mid: isize) -> ([]T, []T)` | $O(1)$ | $O(1)$ | `requires 0 <= mid && mid <= s.len()`. `.jn` MUST slice via built-in `s.slice(...)` so `--unchecked` still faults on invalid `mid`. |
+| `split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)?` | $O(1)$ | $O(1)$ | Returns `null` if empty, else disjoint `(s[0..1], s[1..])` via `split_at_mut(1)`. |
+| `chunks_mut<T>(s: mut []T, chunk_size: isize, f: fn(mut []T) -> void)` | $O(N)$ | $O(1)$ | `requires chunk_size > 0`. Visits disjoint contiguous chunks of length `chunk_size` (last chunk may be shorter). `.jn` MUST unconditionally fault if `chunk_size <= 0` so `--unchecked` never infinite-loops. |
+| `reverse<T>(s: mut []T)` | $O(N)$ | $O(1)$ | Reverses elements in place via `s.swap`; supports any `T` including `UniqueMove`. |
+| `rotate_left<T>(s: mut []T, mid: isize)` | $O(N)$ | $O(1)$ | `requires 0 <= mid && mid <= s.len()`. Rotates `s[mid..]` to the front in place (`s.swap`). `.jn` MUST unconditionally bounds-check `mid` via `split_at_mut(mid)`. |
+| `rotate_right<T>(s: mut []T, k: isize)` | $O(N)$ | $O(1)$ | `requires 0 <= k && k <= s.len()`. Rotates the last `k` elements to the front in place (`s.swap`). `.jn` MUST unconditionally bounds-check `k` before computing `s.len() - k`. |
+| `fill<T: Clone>(s: mut []T, value: T)` | $O(N)$ | $O(1)$ | Overwrites every element with `value.clone()`. |
+| `copy_from_slice<T: Clone>(dst: mut []T, src: []T)` | $O(N)$ | $O(1)$ | `requires dst.len() == src.len()`. `.jn` MUST unconditionally fault if lengths differ even under `--unchecked`. |
+| `dedup_in_place<T: Eq>(s: mut []T) -> isize` | $O(N)$ | $O(1)$ | Compacts consecutive equal runs to `s[0..result]` via `s.swap` (preserves first element of each run; supports `UniqueMove` without `Clone`). Displaced duplicates remain valid in `s[result..]`. |
+| `dedup_by_in_place<T>(s: mut []T, same: fn(T, T) -> bool) -> isize` | $O(N)$ | $O(1)$ | Same as `dedup_in_place`, using `same(prev_kept, candidate)` to decide consecutive equivalence. |
+
+```jenny_decl
+module std.slice.ops
+
+pub fn first<T: Clone>(s: []T) -> T?
+
+pub fn last<T: Clone>(s: []T) -> T?
+
+pub fn contains<T: Eq>(s: []T, target: T) -> bool
+
+pub fn starts_with<T: Eq>(s: []T, prefix: []T) -> bool
+
+pub fn ends_with<T: Eq>(s: []T, suffix: []T) -> bool
+
+pub fn mismatch<T: Eq>(a: []T, b: []T) -> isize
+  ensures 0 <= result && result <= a.len() && result <= b.len()
+
+pub fn strip_prefix<T: Eq>(s: []T, prefix: []T) -> []? T
+
+pub fn strip_suffix<T: Eq>(s: []T, suffix: []T) -> []? T
+
+pub fn split_at<T>(s: []T, mid: isize) -> ([]T, []T)
+  requires 0 <= mid && mid <= s.len()
+  ensures result.p0.len() == mid && result.p1.len() == s.len() - mid
+
+pub fn split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)?
+
+pub fn chunks_mut<T>(s: mut []T, chunk_size: isize, f: fn(mut []T) -> void)
+  requires chunk_size > 0
+
+pub fn reverse<T>(s: mut []T)
+
+pub fn rotate_left<T>(s: mut []T, mid: isize)
+  requires 0 <= mid && mid <= s.len()
+
+pub fn rotate_right<T>(s: mut []T, k: isize)
+  requires 0 <= k && k <= s.len()
+
+pub fn fill<T: Clone>(s: mut []T, value: T)
+
+pub fn copy_from_slice<T: Clone>(dst: mut []T, src: []T)
+  requires dst.len() == src.len()
+
+pub fn dedup_in_place<T: Eq>(s: mut []T) -> isize
+  ensures 0 <= result && result <= s.len()
+
+pub fn dedup_by_in_place<T>(s: mut []T, same: fn(T, T) -> bool) -> isize
+  ensures 0 <= result && result <= s.len()
+```
+
+```jenny_test
+struct UniqueItem {
+  pub key: i64,
+  pub tag: i64,
+  pub payload: heap i64,
+}
+
+impl Eq for UniqueItem {
+  pub fn eq(self, other: UniqueItem) -> bool {
+    return self.key == other.key
+  }
+}
+
+fn same_mod10(a: i64, b: i64) -> bool {
+  return (a % 10) == (b % 10)
+}
+
+test "first, last, contains, starts_with, ends_with, and mismatch" {
+  val empty: [0]i64 = [0]i64 {}
+  assert(first(empty.as_slice()) == null)
+  assert(last(empty.as_slice()) == null)
+  assert(!contains(empty.as_slice(), 1))
+  assert(starts_with(empty.as_slice(), empty.as_slice()))
+  assert(ends_with(empty.as_slice(), empty.as_slice()))
+  assert(mismatch(empty.as_slice(), empty.as_slice()) == 0)
+
+  val a: [5]i64 = [5]i64 { 10, 20, 30, 40, 50 }
+  val p: [2]i64 = [2]i64 { 10, 20 }
+  val q: [2]i64 = [2]i64 { 40, 50 }
+  val bad: [2]i64 = [2]i64 { 10, 99 }
+  val longer: [6]i64 = [6]i64 { 10, 20, 30, 40, 50, 60 }
+
+  assert(first(a.as_slice()) == 10)
+  assert(last(a.as_slice()) == 50)
+  assert(contains(a.as_slice(), 10))
+  assert(contains(a.as_slice(), 50))
+  assert(!contains(a.as_slice(), 25))
+
+  assert(starts_with(a.as_slice(), empty.as_slice()))
+  assert(starts_with(a.as_slice(), p.as_slice()))
+  assert(starts_with(a.as_slice(), a.as_slice()))
+  assert(!starts_with(a.as_slice(), bad.as_slice()))
+  assert(!starts_with(a.as_slice(), longer.as_slice()))
+
+  assert(ends_with(a.as_slice(), empty.as_slice()))
+  assert(ends_with(a.as_slice(), q.as_slice()))
+  assert(ends_with(a.as_slice(), a.as_slice()))
+  assert(!ends_with(a.as_slice(), bad.as_slice()))
+  assert(!ends_with(a.as_slice(), longer.as_slice()))
+
+  assert(mismatch(a.as_slice(), a.as_slice()) == 5)
+  assert(mismatch(a.as_slice(), longer.as_slice()) == 5)
+  assert(mismatch(longer.as_slice(), a.as_slice()) == 5)
+  assert(mismatch(a.as_slice(), bad.as_slice()) == 1)
+  assert(mismatch(a.as_slice(), q.as_slice()) == 0)
+}
+
+test "strip_prefix, strip_suffix, split_at, split_first_mut, and chunks_mut" {
+  val a: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  val p: [2]i64 = [2]i64 { 1, 2 }
+  val q: [2]i64 = [2]i64 { 4, 5 }
+  val bad: [2]i64 = [2]i64 { 9, 9 }
+  val empty: [0]i64 = [0]i64 {}
+
+  if strip_prefix(a.as_slice(), p.as_slice()) is some(rest) {
+    assert(rest.len() == 3 && rest[0] == 3 && rest[2] == 5)
+  } else {
+    assert(false)
+  }
+  assert(strip_prefix(a.as_slice(), bad.as_slice()) == null)
+  if strip_prefix(a.as_slice(), empty.as_slice()) is some(same_s) {
+    assert(same_s.len() == 5 && same_s[0] == 1)
+  } else {
+    assert(false)
+  }
+
+  if strip_suffix(a.as_slice(), q.as_slice()) is some(head) {
+    assert(head.len() == 3 && head[0] == 1 && head[2] == 3)
+  } else {
+    assert(false)
+  }
+  assert(strip_suffix(a.as_slice(), bad.as_slice()) == null)
+
+  val (l0, r0) = split_at(a.as_slice(), 0)
+  assert(l0.len() == 0 && r0.len() == 5)
+  val (l2, r2) = split_at(a.as_slice(), 2)
+  assert(l2.len() == 2 && l2[1] == 2 && r2.len() == 3 && r2[0] == 3)
+  val (l5, r5) = split_at(a.as_slice(), 5)
+  assert(l5.len() == 5 && r5.len() == 0)
+
+  var empty_mut: [0]i64 = [0]i64 {}
+  assert(split_first_mut(empty_mut.as_mut_slice()) == null)
+
+  var buf: [5]i64 = [5]i64 { 10, 20, 30, 40, 50 }
+  if true {
+    if split_first_mut(buf.as_mut_slice()) is some((h, t)) {
+      assert(h.len() == 1 && t.len() == 4)
+      h[0] += 1
+      t[0] += 2
+      t[3] += 5
+    } else {
+      assert(false)
+    }
+  }
+  assert(buf[0] == 11 && buf[1] == 22 && buf[4] == 55)
+
+  var chunk_count: isize = 0
+  var last_len: isize = 0
+  chunks_mut(buf.as_mut_slice(), 2, fn[mut chunk_count, mut last_len](c: mut []i64) -> void {
+    chunk_count += 1
+    last_len = c.len()
+    var i: isize = 0
+    while i < c.len() {
+      c[i] = chunk_count.as<i64>()
+      i += 1
+    }
+  })
+  assert(chunk_count == 3 && last_len == 1)
+  assert(buf[0] == 1 && buf[1] == 1 && buf[2] == 2 && buf[3] == 2 && buf[4] == 3)
+
+  var zero_chunks: isize = 0
+  chunks_mut(empty_mut.as_mut_slice(), 3, fn[mut zero_chunks](c: mut []i64) -> void {
+    zero_chunks += 1
+  })
+  assert(zero_chunks == 0)
+}
+
+test "reverse, rotate_left, rotate_right, fill, copy_from_slice, and dedup_in_place" {
+  var empty: [0]i64 = [0]i64 {}
+  val empty_src: [0]i64 = [0]i64 {}
+  reverse(empty.as_mut_slice())
+  rotate_left(empty.as_mut_slice(), 0)
+  rotate_right(empty.as_mut_slice(), 0)
+  fill(empty.as_mut_slice(), 9)
+  copy_from_slice(empty.as_mut_slice(), empty_src.as_slice())
+  assert(dedup_in_place(empty.as_mut_slice()) == 0)
+
+  var single: [1]i64 = [1]i64 { 7 }
+  reverse(single.as_mut_slice())
+  rotate_left(single.as_mut_slice(), 0)
+  rotate_left(single.as_mut_slice(), 1)
+  rotate_right(single.as_mut_slice(), 1)
+  assert(single[0] == 7)
+  assert(dedup_in_place(single.as_mut_slice()) == 1)
+
+  var a: [5]i64 = [5]i64 { 1, 2, 3, 4, 5 }
+  reverse(a.as_mut_slice())
+  assert(a[0] == 5 && a[1] == 4 && a[2] == 3 && a[3] == 2 && a[4] == 1)
+
+  rotate_left(a.as_mut_slice(), 2)
+  assert(a[0] == 3 && a[1] == 2 && a[2] == 1 && a[3] == 5 && a[4] == 4)
+
+  rotate_right(a.as_mut_slice(), 2)
+  assert(a[0] == 5 && a[1] == 4 && a[2] == 3 && a[3] == 2 && a[4] == 1)
+
+  rotate_left(a.as_mut_slice(), 0)
+  rotate_left(a.as_mut_slice(), 5)
+  rotate_right(a.as_mut_slice(), 0)
+  rotate_right(a.as_mut_slice(), 5)
+  assert(a[0] == 5 && a[4] == 1)
+
+  fill(a.as_mut_slice(), 42)
+  assert(a[0] == 42 && a[2] == 42 && a[4] == 42)
+
+  val src: [5]i64 = [5]i64 { 10, 20, 30, 40, 50 }
+  copy_from_slice(a.as_mut_slice(), src.as_slice())
+  assert(a[0] == 10 && a[4] == 50)
+
+  var dup: [8]i64 = [8]i64 { 1, 1, 2, 3, 3, 3, 2, 2 }
+  val n1: isize = dedup_in_place(dup.as_mut_slice())
+  assert(n1 == 4)
+  assert(dup[0] == 1 && dup[1] == 2 && dup[2] == 3 && dup[3] == 2)
+
+  var by_mod: [6]i64 = [6]i64 { 11, 21, 31, 12, 22, 13 }
+  val n2: isize = dedup_by_in_place(by_mod.as_mut_slice(), same_mod10)
+  assert(n2 == 3)
+  assert(by_mod[0] == 11 && by_mod[1] == 12 && by_mod[2] == 13)
+}
+
+test "in-place reverse, rotate, and dedup on UniqueMove elements without leaks" {
+  var v: Vec<UniqueItem> = Vec.new()
+  v.push(UniqueItem { key: 1, tag: 10, payload: new heap i64 { 100 } })
+  v.push(UniqueItem { key: 1, tag: 11, payload: new heap i64 { 101 } })
+  v.push(UniqueItem { key: 2, tag: 20, payload: new heap i64 { 200 } })
+  v.push(UniqueItem { key: 3, tag: 30, payload: new heap i64 { 300 } })
+  v.push(UniqueItem { key: 3, tag: 31, payload: new heap i64 { 301 } })
+
+  val keep: isize = dedup_in_place(v.as_mut_slice())
+  assert(keep == 3)
+  assert(v[0].key == 1 && v[0].tag == 10 && *v[0].payload == 100)
+  assert(v[1].key == 2 && v[1].tag == 20 && *v[1].payload == 200)
+  assert(v[2].key == 3 && v[2].tag == 30 && *v[2].payload == 300)
+
+  v.truncate(keep)
+  reverse(v.as_mut_slice())
+  assert(v[0].key == 3 && v[1].key == 2 && v[2].key == 1)
+
+  rotate_left(v.as_mut_slice(), 1)
+  assert(v[0].key == 2 && v[1].key == 1 && v[2].key == 3)
+
+  rotate_right(v.as_mut_slice(), 1)
+  assert(v[0].key == 3 && v[1].key == 2 && v[2].key == 1)
+}
+```

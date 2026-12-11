@@ -1,0 +1,66 @@
+{
+  "batch_id": "B-20261211-s0-slice",
+  "workflow": "std_factory",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "blueprint_mode": "frozen",
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "prefix_tier": "full_skill",
+    "impl_timeout_sec": 1800,
+    "max_compile_heal_rounds": 3,
+    "max_blind_heal_rounds": 1,
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "std_test_cmd": "node tools/std_test.ts {target_module} --stage {stage} --c99 --english-only on",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261211-s0-slice-ops",
+      "title": "批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0）",
+      "handoff_path": "docs/handoff/T-20261211-s0-slice-ops.md",
+      "target_module": "library/std/slice/ops",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261211-s0-slice-search",
+      "title": "批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0）",
+      "handoff_path": "docs/handoff/T-20261211-s0-slice-search.md",
+      "target_module": "library/std/slice/search",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261211-s0-slice-ops"
+      ]
+    },
+    {
+      "id": "T-20261211-s0-slice-sort",
+      "title": "批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序）",
+      "handoff_path": "docs/handoff/T-20261211-s0-slice-sort.md",
+      "target_module": "library/std/slice/sort",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261211-s0-slice-search"
+      ]
+    },
+    {
+      "id": "T-20261211-s0-slice-mod",
+      "title": "批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）",
+      "handoff_path": "docs/handoff/T-20261211-s0-slice-mod.md",
+      "target_module": "library/std/slice/mod",
+      "step0_required": false,
+      "depends_on": [
+        "T-20261211-s0-slice-sort"
+      ]
+    }
+  ]
+}

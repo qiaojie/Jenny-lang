@@ -1,0 +1,25 @@
+// case: E0611-N17
+// spec: P-02 §4.1 (R-2b): 经类型别名引用 @unsafe_api 关联函数作值须报 E0611（即使位于 mask [Unsafe] 块内）
+// expect: E0339, E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct S { pub v: i64 }
+impl S {
+  @unsafe_api("调用方保证前置条件")
+  fn make() -> S {
+    return S { v: 1 }
+  }
+}
+
+type Al = S
+
+fn bad() -> i64 {
+  var r: i64 = 0
+  mask [Unsafe] {
+    val f: fn() -> S = Al.make
+    r = f().v
+  }
+  return r
+}

@@ -1,0 +1,5 @@
+module case
+import sub.a
+import sub.b
+fn safe_one(s: b.S) -> i64 { return s.get() }
+fn unsafe_one(s: a.S) -> i64 { return s.get() }

@@ -1,0 +1,13 @@
+// case: E0611-N7
+// spec: R04 §5.2 / P-02 §4.1: import c 别名调用位于词法 mask [Unsafe] 块外报 E0611
+// expect: E0611
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import c "libm.so" as m
+
+pub fn bad(x: f64) -> f64 {
+  return m.sqrt(x)
+}

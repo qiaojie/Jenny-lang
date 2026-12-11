@@ -770,7 +770,7 @@ pub fn entry() -> isize {
 });
 
 // 16. P17-5 内建运行期故障码枚举 FaultCode 布局、17 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-12-04 P-38 Q16 / P38-2：增 ExclusiveViolation；2026-11-27 S2.4-0：增 GcCycleLeakDetected；2026-11-26 G-37：两项长度故障并入 BadLength）
-test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、17 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、18 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
   const src = `
 fn describe_fault(code: FaultCode) -> str {
   return code.name()
@@ -795,6 +795,7 @@ fn check_fault_code() -> isize {
   val n5: str = FaultCode.ArenaStaleAccess.name()
   val n6: str = FaultCode.GcCycleLeakDetected.name()
   val n7: str = FaultCode.ExclusiveViolation.name()
+  val n8: str = FaultCode.FfiBoundaryFault.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
@@ -802,6 +803,7 @@ fn check_fault_code() -> isize {
   if n5 != "ARENA_STALE_ACCESS" { return -9 }
   if n6 != "GC_CYCLE_LEAK_DETECTED" { return -10 }
   if n7 != "EXCLUSIVE_VIOLATION" { return -11 }
+  if n8 != "FFI_BOUNDARY_FAULT" { return -12 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
@@ -821,6 +823,7 @@ fn check_fault_code() -> isize {
     FaultCode.ArenaStaleAccess -> 14
     FaultCode.GcCycleLeakDetected -> 15
     FaultCode.ExclusiveViolation -> 16
+    FaultCode.FfiBoundaryFault -> 17
   }
   return tag + 100
 }
@@ -1250,7 +1253,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     .map(([h]) => h)
     .sort();
   const cloneHosts = Object.entries(BASE_BUILTIN_INDEX.traitImpls)
-    .filter(([h, impls]) => !vnextGatedHosts.has(h) && impls.some((ti) => ti.traitName === "Clone"))
+    .filter(([h, impls]) => !vnextGatedHosts.has(h) && h !== "raw T" && h !== "raw(mut) T" && impls.some((ti) => ti.traitName === "Clone"))
     .map(([h]) => h)
     .sort();
 
@@ -1316,6 +1319,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     HandleError: `val x_he: HandleError = HandleError.Invalid; val x_he2: HandleError = do_clone<HandleError>(x_he); assert(x_he2 is HandleError.Invalid)`,
     ArenaError: `val x_ae: ArenaError = ArenaError.Invalid; val x_ae2: ArenaError = do_clone<ArenaError>(x_ae); assert(x_ae2 is ArenaError.Invalid)`,
     "handle T": `val x_wh: handle Node = null; assert(do_clone<handle Node>(x_wh) == null)`,
+    Phantom: `val x_ph: Phantom<i64> = Phantom {}; assert(do_clone<Phantom<i64>>(x_ph) == x_ph)`,
   };
   for (const h of cloneHosts) {
     assert.ok(h in cloneExprs, `Clone 一致性单测漏覆盖内建宿主 \`${h}\``);
@@ -1326,6 +1330,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     `fn mk_ok() -> i64 ! BoundsError { return 11 }`,
     `fn mk_def<T: Default>() -> T { return T.default() }`,
     `fn do_clone<T: Clone>(x: T) -> T { return x.clone() }`,
+    `fn check_raw_clone(p: raw i64, q: raw(mut) i64) -> (raw i64, raw(mut) i64) { return (do_clone<raw i64>(p), do_clone<raw(mut) i64>(q)) }`,
     `fn main() -> i64 {`,
     ...defaultHosts.map((h) => `  ${defaultExprs[h]!}`),
     ...cloneHosts.map((h) => `  ${cloneExprs[h]!}`),
@@ -1572,12 +1577,13 @@ test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息�
 // T30：S2.3-1d 单一真值源防漂移锁定（FaultCode 变体数 / ArenaError 变体清单由 builtins.gen.ts 驱动）
 // ============================================================================
 test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 builtins.gen.ts 驱动，ArenaError.Borrowed 端到端可用", () => {
-  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-12-04 P-38 Q16 / P38-2 新增 ExclusiveViolation，共 17 项；2026-11-27 S2.4-0 新增 GcCycleLeakDetected；2026-11-26 G-37 合并两项长度故障为 BadLength）
-  assert.equal(FAULT_CODE_VARIANTS.length, 17);
+  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-12-11 FFI-1 新增 FfiBoundaryFault，共 18 项）
+  assert.equal(FAULT_CODE_VARIANTS.length, 18);
   assert.ok(FAULT_CODE_VARIANTS.includes("BadLength"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ArenaStaleAccess"));
   assert.ok(FAULT_CODE_VARIANTS.includes("GcCycleLeakDetected"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ExclusiveViolation"));
+  assert.ok(FAULT_CODE_VARIANTS.includes("FfiBoundaryFault"));
   const ae = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
   assert.ok(ae !== undefined);
   assert.deepEqual([...ae.variants], ["Invalid", "Borrowed"]);

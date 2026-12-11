@@ -1,0 +1,15 @@
+// case: E0612-P1
+// spec: P-02 §4.4 / R16 §2: 包授予 Unsafe 后声明 @unsafe_api / @safe_send / @safe_sync 均合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 仅静态属性边界校验
+
+@safe_send("独占指针")
+@safe_sync("同步保护")
+struct Handle { p: raw u8, len: usize }
+
+@unsafe_api("调用方确保非空")
+fn touch(h: Handle) -> usize {
+  return h.len
+}

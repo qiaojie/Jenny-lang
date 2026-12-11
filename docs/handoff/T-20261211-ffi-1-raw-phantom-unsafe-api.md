@@ -127,3 +127,100 @@
 5. **新种子 `fuzz`**：从 `docs/orchestrator/batches/B-20261211-ffi-1/fuzz_seeds.json` 分配 1 个未用号实跑 `fuzz.ts --n 3000`，健全性缺陷 `0 / 0`、审计缺陷 `0`；
 6. **撤回变异自证（导出副本，至少 5 刀）**：① 撤回 `member_access` 拦截 `raw` 自动脱壳 → `D385`/`FFI-P6` 回归锁立刻变红；② 撤回 `@unsafe_api` 禁值位置退化检查 → `E0611` 反例变红；③ 撤回 `@safe_send` 对非 `raw` 字段的递归检查 → 含 `Phantom<RcLike>` 的 `@safe_send` 反例变红；④ 将 `bool` 放回 `FfiSafe` → `E0515`/`E0601` 反例变红；⑤ 撤回 `Phantom<T>` `MayContainStrongGc` 穿透 → `RawVec<GcWrap>` `E0213` 反例变红；
 7. 补全任务日志并在本文末尾补写 `## 完成情况汇总`（只写到“自检通过，待独立验收”）。
+
+---
+
+## 人工决策记录（Q1：FFI-1 第 0 步设计卡结构整体合格（D385 根因定位准确，ptr<T>/TypeRef 全触点、16 条失败关闭）
+
+- **选择：** A（全按推荐裁定：(1) 闭包体按词法算在块内，继承外层 mask [Unsafe]，与效果推导和 P-02 字面一致，闭包捕获借出指针的问题由 FFI-2 的 E0202 兜底；(2) Phantom 只登记规范推得出的协议：Eq/Hash 按空结构体自动合成，Clone 以 T: Clone 为条件（同 SlotPut<T>），不登记 Default；(3) E0601 在 R15 标“已分配（待 FFI-3/FFI-4）”，ffi_safe.ts 入口用单元测试覆盖，FfiSafe 约束仍按 E0515 现行实现，偏离交接单的这一点写进告知。连同 step0_notes 一起直接进入编码。）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-11 02:35:06 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者 / 日期**：`agy-code`，2026-12-11
+- **主要提交**：
+  - `77aa8b86`：第 0 步设计卡、全仓触点扫描与 `impact-predict`
+  - `9e5db8b4`：FFI-1 全栈落地（规范卷 `R02`～`R08`/`R14`～`R17` 与四大真值源同步、`raw(mut)` 语法与 `core/raw_type.ts`、`verify/ffi/{raw_typing,unsafe_boundary,ffi_safe}.ts`、封堵 `D385`、`FfiSafe`/`@safe_send`/`@safe_sync`/`Phantom<T>` 0B 空结构体路径复用、`FaultCode.FfiBoundaryFault` 18 项端到端映射、`jrt`/`C99` 对 `raw` 显式失败关闭、Lean 形式化模型 `formal/JennyCore/Predicates.lean` 与 `f1_predicates.json` 零滞后同步、语料迁移与 37 条新语料、`tests/ffi/run_tests.ts` 双后端探针及批次 fuzz 种子 `836491000`）
+  - `e427814f`：补齐 `E0204-N3` 跨模块迁移（`sub/io.jn` 包入 `mask [Unsafe]` 并切 `[ffi].c.effects = ["IO"]`，避免叠报 `E0611`）
+  - `d5c5027f`：同步任务日志 `impact-predict`（含核对补充 #9 归档目录复核与 `E0204-N3/case.jn` 跨度变化）
+  - `4a4edd3e`：根本修复 `sema/builtins.ts` `parseCoreTypeStr` 与 `decl_check/type_utils.ts` `coreToTypeExpr` 解析内建 `raw`/`raw(mut)`/`raw?`/`raw(mut)?` 返回型（消除 E34 唯一 `compat/ref` capability 跳过）并补齐 E11/E29/E33 回归锁
+  - 后续收口文档提交（仅改任务日志、台账 `D385`、提案 `P-02`/`P-39`/`README` 状态与本交接汇总，不触代码）
+- **提交态实测汇总（基准 `4a4edd3e`）**：
+  - `node tools/orchestrator.ts verify`：**通过**（耗时 297.4s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对 `develop` 全列 `+0`、`formal_check --mode lean` X1～X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致**；
+  - 关键子项实测：`E16` 规范语料 `3278` 条（`run 3256/3256`、`131/131` 覆盖）、`E26` 内建 `58 类 / 3 错误 / 50 常量 / 668 方法` 0 漂移、`E34` `capability = 0`、`E42` 形式化预言机 `predicate 143/143, matrix 245/245 (compiler_lags=10, formal_lags=0)`（已移除全部 6 条 `mat.raw.*` 豁免）、`E48` C 运行期 `13/13`（含 ASan+UBSan）、`E49` `16/16`、`E50` 双后端 `runtimeDiffPassed=76, failed=0`、`tests/ffi/run_tests.ts` `7/7`（含 `Phantom<T>` 0B 布局 / `Vec`/`[4]`/`heap` 与 `FaultCode.FfiBoundaryFault` 双后端实跑）；
+  - 新种子 Fuzz（批次表 `docs/orchestrator/batches/B-20261211-ffi-1/fuzz_seeds.json` 取号 **`836491000`**）：`fuzz.ts --n 3000 --seed 836491000 --show 0` → 变异体 `2054`（`307902` 步）、不可达变多 `0`、健全性缺陷 **`0 / 0`**、审计缺陷 **`0`**；
+  - 导出副本 6 刀撤回变异（M1 `D385` 自动脱壳、M2 `@unsafe_api` 值位置、M3 `@safe_send` 递归、M4 `FfiSafe` 拒 `bool`、M5 `Phantom` `MayContainStrongGc` 穿透、M6 `jrt` `raw` 失败关闭）：**6 / 6 均立红命中**；
+  - 台账与提案：`docs/ledger/compiler.md` `D385` 已标“已实施修复，待独立验收”；`P-02`、`P-39` 与 `proposal/README.md` 已同步本单实施完成状态。
+- **需留意与交接**：详见任务日志 `docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md` 的 `## 需留意事项（告知）` 与 `## 没做 / 交接`（含用户决策 Q1(3) `E0601` 标 `已分配` 偏离交接单 §1.1 #2、`P-02 §8.4` 表格 `CP<str>` `E0203` 笔误记录，以及留给 `FFI-2`～`FFI-4`、`P39-1`、`P39-2` 的边界项）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期**：`claude-acceptance`，2026-12-11；验收对象 `7c138054`（已合入基准 `develop` `c3fb906e`，唯一冲突 `docs/design/specs/proposal/README.md` 的处理见报告 §1）
+- **报告**：[`docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md`](../tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance.md)；留出探针 `docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/`
+- **退回理由**：五维探针 25 组里 21 组符合，`D385` 已正确封堵；但发现 2 处本单范围内的漏网：
+  1. **F1（健全性）**：经类型别名调用 `@unsafe_api` 关联函数（`type Al = S; Al.make()`，本地 / 成员导入 / 模块限定别名均是）放在 `mask [Unsafe]` 块外零诊断，绕过 `E0611`；根因是 `verify/ffi/unsafe_boundary.ts` `typeHostOfExpr` 没有先展开别名；
+  2. **F2**：非可空 `raw T` / `raw(mut) T` 写 `== null` / `!= null` 零诊断，P-02 §8.3 与本交接单 §1.2 #2 要求 `E0345`；
+  3. **G1（语料缺口）**：`raw → raw(mut)`、`raw? → raw(mut)?` 反例只有 `tests/ffi/run_tests.ts` T1 单测锁住，`spec_corpus` 缺格。
+- **返工清单**：见报告 §6.1（F1 修别名展开并补 3 条以上 `E0611` 语料；F2 补 `E0345` 判定与正反例；G1 补两条 `E0345` 语料；任务日志「请验收线确认项」第 3、5 条注明已被 Q1 取代）。
+- **硬红线说明**：`regress --full` 48 / 50（`E20`、`E49`）由基准 `develop` `f062e498` 增加 `std.mem` 测试块引起，merge-base 基线 1:1 复现，与本单无关，已登记 **`D451`**；需 `develop` 侧先修，否则复核时仍会撞同一硬红线。另登记基线既有 **`D452`**（经句柄 / `raw(mut)` 给字段赋值报 `E0348` 而非 `E0339`）。
+- **台账与提案**：本轮退回，不追加 `D385` 的「已验收」，不改 `P-02` / `P-39` 状态行与 `todo.md`。
+- **返工方须在文末追加 `## 完成情况汇总（返工）`。**
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者 / 日期**：`agy-code`，2026-12-11
+- **返工提交**：
+  - `fcd594f6`：根本修复 F1（`verify/ffi/unsafe_boundary.ts` `typeHostOfExpr` 增加 `resolveTypeHostKey` 展开本地/成员导入/模块限定/多跳/泛型类型别名后再查 `@unsafe_api`）、F2（`verify/decl_check/literals.ts` `literalCompatCo` 将非可空 `raw` / `raw(mut)` 排除出 `null` 兼容集），补齐 11 条单分支独立 `spec_corpus` 用例（`E0611-N13`～`N17`、`E0611-P2`、`E0345-N448`～`N451`、`E0345-P127`）与 `tests/ffi/run_tests.ts` F2 控制流壳正交矩阵及 F1 多跳/跨模块别名单测；
+  - 返工收口文档提交（仅改任务日志「请验收线确认项」第 3/5 条补充「已由 Q1 取代」、追加第 8 节返工记录及本交接返工汇总）。
+- **返工提交态实测汇总（基准 `fcd594f6`）**：
+  - `node tools/orchestrator.ts verify`：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `98/41/5/214/161/32/13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）；`regress` **48 / 50**（仅 `E20` / `E49` 失败，属验收合并基准 `develop` `c3fb906e`/`f062e498` 带入的既有 `D451`，本单按铁律 9 不跨单修改；本单范围内全部 48 项门禁全绿，含 `E16` `3289` 条 `run 3267/3267`、`E34` `capability = 0`、`E42` `143/143 & 245/245 (formal_lags=0)`、`E48` `13/13`、`E50` `76/0`）；
+  - `regress --catalog`：`314 / 314` 一致；`tests/ffi/run_tests.ts`：`7 / 7` 通过；
+  - 25 组留出探针复现（`run_probes.sh`）：`H02`、`H06`、`H06b` 经全部别名形态调用/作值引用 `@unsafe_api` 均报 `E0611`，`H22b` 非可空 `raw` / `raw(mut)` 写 `== null` / `!= null` 均报 `E0345`，其余探针保持全符合；
+  - 导出副本 3 刀返工撤回变异（MR1 别名展开、MR2 非可空 `raw` 拒 `null`、MR3 `raw → raw(mut)` 方向拦截）：**3 / 3 全杀**（`E0611-N13`～`N17`、`E0345-N448`～`N449`、`E0345-N450`～`N451` 全部变红）。
+- **需留意**：`D451`（`develop` `f062e498` 致 `E20`/`E49` 写死计数过期）仍待 `develop` 侧独立修复，与本单 FFI-1 改动无关；本单范围内所有返工项已全部闭环，等待独立复核验收。
+
+---
+
+## 人工决策记录（Q2：FFI-1 返工内容已全部完成且本单范围 48 项门禁全绿，但主控 PREFLIGHT 被基准 develop 既有缺陷）
+
+- **选择：** A（（推荐）授权本单顺带修复 D451（更新 exec_tests.ts 与 p1b_codegen_tests.ts 两处测试块计数并同步台账 D451），跑绿 50/50 后进复核验收）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-11 13:07:03 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施者 / 日期**：`agy-code`，2026-12-11
+- **返工提交**：
+  - `fcd594f6`：根本修复 F1（`verify/ffi/unsafe_boundary.ts` 别名展开封堵 `@unsafe_api` 绕过）、F2（`verify/decl_check/literals.ts` 非可空 `raw`/`raw(mut)` 拒 `null` 报 `E0345`），补齐 11 条独立 `spec_corpus` 用例（`E0611-N13`～`N17`、`E0611-P2`、`E0345-N448`～`N451`、`E0345-P127`）与 `tests/ffi/run_tests.ts` 控制流壳正交矩阵及多跳/跨模块别名单测；
+  - `c1f64499`：同步任务日志 Q1 取代注记与首轮返工记录；
+  - `89a4f150`：按用户决策 `Q2 = A` 顺带修复基线既有 `D451`（`exec_tests.ts` 与 `p1b_codegen_tests.ts` 两处写死 `std.mem` 测试块计数断言改为结构化抗漂移断言）；
+  - 本轮收口文档提交（更新台账 `D451` 为“已实施修复，待独立验收”、更新任务日志与本交接返工汇总）。
+- **提交态实测汇总（基准 `89a4f150`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过**（耗时 251.3s，已由主控入账）：`preflight` 全过（四大真值源 0 漂移、`impact_scan` 0 预测外变化、`patch_census` 合计 `S=98 F=41 T=5 R=214 W=161 K=32 G=13` 相对基准 `+0`、`formal_check --mode lean` X1–X5 全绿）、`regress` **`50 / 50`**、`regress --catalog` **一致**；
+  - 专项实测：`exec_tests.ts` `201 passed`、`p1b_codegen_tests.ts` `47/47`、`E16` `3289` 条 `run 3267/3267`、`tests/ffi/run_tests.ts` `7/7`、25 组验收留出探针（`H02`/`H06`/`H06b`/`H22b` 等）全部命中、3 刀返工撤回变异（MR1–MR3）`3/3` 全杀；
+  - 台账：`docs/ledger/compiler.md` 中 `D385` 与 `D451` 均已标为“已实施修复，待独立验收”。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-11；验收对象 `717e6476`（已合入基准 `develop` `3059f917`，冲突处理见报告 §1）
+- **报告**：[`docs/tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md`](../tests/2026-12-11_ffi_1_raw_phantom_unsafe_api_acceptance_rework.md)；探针目录沿用 `docs/tests/2026-12-10_ffi_1_raw_phantom_unsafe_api_acceptance_probes/`（复核新增 `R01`～`R05`）
+- **复核要点**：首轮 F1（类型别名绕过 `@unsafe_api`）、F2（非可空 `raw` 判空漏报）、G1（`raw → raw(mut)` 缺语料）与文档对齐全部按根本修法落实；撤回变异 3 刀精准变红；首轮 25 组探针回归无误伤，复核新增 5 组全部符合；`regress --full` 50 / 50，新种子 fuzz `836491003` / `836491004` 均 0 / 0。
+- **台账与提案收尾**：`D385`、`D451` 已验收（根本）；新增基线既有 `D454`（经“指向已实例化泛型的非泛型别名”调用泛型关联函数报 `E0345`）；`D452` 仍开放；`P-02`、`P-39` 状态行追加「本单部分已验收」；`todo.md` 没有本单专属待办行，不改。
