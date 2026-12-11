@@ -50,3 +50,12 @@
 ## 不做什么
 
 - **严禁修改** `library/std/slice/mod.jni`、`library/std/mod.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件（本批验收全部通过后，再由人工统一将 `pub import std.slice` 挂入 `library/std/mod.jni` 并将 `CHECKLIST.md` 升格为 `Production`）。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/mod`（`library/std/slice/mod.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
