@@ -14,7 +14,7 @@
 | T-20261211-s0-slice-ops | 批次 S0（frozen_jni）第 1 单：盲写 library/std/slice/ops.jn（18 纯函数 + R-Std-1 + max_allocs=0） | — | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-ops | [交接单](../../../handoff/T-20261211-s0-slice-ops.md) · [流水](runs/T-20261211-s0-slice-ops.md) |
 | T-20261211-s0-slice-search | 批次 S0（frozen_jni）第 2 单：盲写 library/std/slice/search.jn（SearchResult + 11 查找函数 + max_allocs=0） | T-20261211-s0-slice-ops | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-search | [交接单](../../../handoff/T-20261211-s0-slice-search.md) · [流水](runs/T-20261211-s0-slice-search.md) |
 | T-20261211-s0-slice-sort | 批次 S0（frozen_jni）第 3 单：盲写 library/std/slice/sort.jn（Introsort + 无 Clone 稳定下标归并排序） | T-20261211-s0-slice-search | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-sort | [交接单](../../../handoff/T-20261211-s0-slice-sort.md) · [流水](runs/T-20261211-s0-slice-sort.md) |
-| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
+| T-20261211-s0-slice-mod | 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收） | T-20261211-s0-slice-sort | claude-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261211-s0-slice-mod | [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [流水](runs/T-20261211-s0-slice-mod.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -40,6 +40,8 @@
 | P14 | T-20261211-s0-slice-mod | preflight=1，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(11s) | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
 | P15 | T-20261211-s0-slice-mod | [SPEC_FRICTION] 本轮预检失败项是台账闭环（D429），不在 .jn 实现的范围内，改 mod.jn 无法修复；本次未改动任何代码。 — 唯一的  | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
 | P16 | T-20261211-s0-slice-mod | 编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-pfretry1） | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
+| P17 | T-20261211-s0-slice-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】C99 测试后端把失败的 assert 和 requires 违例都报成 CONTRACT_ | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
+| P18 | T-20261211-s0-slice-mod | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求验真 E0504 封装隔离，但该项被既有开放台账 D458 卡住，交接单没写 D4 | 低 | 已处理 | [issues/T-20261211-s0-slice-mod.md](issues/T-20261211-s0-slice-mod.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -276,6 +278,18 @@
 - **做了什么**：std_factory 轻量预检全绿：preflight=0，FC-5=ok，check(err=0,warn=0)，run=1/1，std_test_cmd=0(12s)，已推送分支等待独立验收。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 29s
 - **相关产出**：提交 `6714bfc6`
+
+#### 步骤 8：独立验收（PASS_WITH_NOTES）（2026-12-11 20:44:38 +09:00）
+
+- **做了什么**：这一单是给切片补上 `s.sort()`、`s.contains(x)` 这类点调用写法。实现只是把 38 个方法一行一行转给已经验收过的底层函数，没有重复写算法，也没有分配内存。我写的 11 组独立测试在参考解释器和 C 原生 64/32 位上全部通过；故意把实现改坏 15 处，每一处都被抓到，其中 12 处只有这些新测试能发现。有一项没能验证：外部代码直接导入内部子模块本该被拒绝，但编译器至今仍放行。这是已登记的编译器问题 D458，与本单实现无关。验收中还顺带查出两个早已存在的编译器问题，已登记为 D463 和 D464，对这个模块没有实际影响。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 30m3s · 测试耗时 22s · Token 10.34M（in 160 / out 77.0k / think 16.0k / cache 10.07M） · $5.08 · 83 轮
+- **相关产出**：提交 `46028125` · [docs/tests/2026-12-11_s0_slice_mod_acceptance.md](../../../tests/2026-12-11_s0_slice_mod_acceptance.md) · [docs/tests/2026-12-11_s0_slice_mod_acceptance_probes/faults/F01_split_at_neg.jni](../../../tests/2026-12-11_s0_slice_mod_acceptance_probes/faults/F01_split_at_neg.jni)（共 35 个探针文件） · [docs/handoff/T-20261211-s0-slice-mod.md](../../../handoff/T-20261211-s0-slice-mod.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-11 20:44:40 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a98f0a84，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a98f0a84`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -337,10 +351,20 @@
 
 #### T-20261211-s0-slice-mod · 批次 S0（frozen_jni）第 4 单：盲写 library/std/slice/mod.jn（8 组扩展 Trait 转发与门面验收）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2m14s（Agent 1m18s + 测试 56s）
-- **累计 Token 与费用**：claude 165.8k ($0.67)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 32m38s（Agent 31m21s + 测试 1m17s）
+- **累计 Token 与费用**：claude 10.51M ($5.75)
 - **AI 编码器指标（Static/Functional Pass@1 与自愈）**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s0-slice-mod.md) · [交接单](../../../handoff/T-20261211-s0-slice-mod.md) · [详细流水](runs/T-20261211-s0-slice-mod.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 7 项）**：
+  - 交接单要求的 R-Std-5 封装隔离（外部导入 std.slice.ops/search/sort 报 E0504）未能验真：既有 D458 仍开放，实测零诊断；反例探针已入库，todo.md 已新增待办，std.slice 升格 Production 前需先关闭 D458。
+  - 新登记既有缺陷 D463：jrt 中本地函数作为函数值传递时，若与已加载 std 模块树内任一函数（含私有函数和 .jni 测试助手）同名，会报“未定义的名字”，C99 结果正确；今后 std 探针的助手名需避开。
+  - 新登记既有缺陷 D464：Trait 方法上的 requires/ensures 在 jrt 和 C99 上都不作用于实现方法，与 R03 §1.4 不符；本门面有子模块自由函数上的同名 requires 兜底，没有实际影响。
+  - 冻结蓝图 mod.jni 的说明段在 MutSliceExt 下漏列 dedup_by_in_place（声明区正确），留待人工修订蓝图时顺手补。
+  - 蓝图自带的 1 条测试只能杀 15 刀变异中的 3 刀，转发错位类缺陷几乎全靠留出探针发现；升格 Production 时可把旋转公式和稳定性用例纳入蓝图测试。
+  - 本单编码器 primary-claude-sonnet-high 与验收线同属 Claude 系，异构双审只做到同家族不同模型。
+  - compiler.md 在 D462 之后插入了 D463/D464（总览行和详情卡片两处）；若 develop 在同一位置也有插入，合入时需按编号手工合并。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】C99 测试后端把失败的 assert 和 requires 违例都报成 CONTRACT_VIOLATION，`jenny test --backend=c99`（含 --json）不给出位置；探针出错时只能改用 jrt 定位，契约故障探针只好约定测试体内不写 assert，用来区分这两种来源。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求验真 E0504 封装隔离，但该项被既有开放台账 D458 卡住，交接单没写 D458 未修时按什么口径处理；本单按“既有缺陷、记为未验真并挂待办”处理。
 <!-- ORCH:END:human_summary -->

@@ -23,3 +23,13 @@
 - 发现于：IMPLEMENTING，2026-12-11 19:56:04 +09:00
 - 现象：编码器上报 SPEC_FRICTION，请裁定：std_factory 编码环主编码器（primary-claude-sonnet-high-pfretry1）诚实中止并上报上下文/契约问题：[SPEC_FRICTION] 本轮预检失败项是台账闭环（D429），不在 .jn 实现的范围内
 
+## P4：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-11 20:44:36 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】C99 测试后端把失败的 assert 和 requires 违例都报成 CONTRACT_VIOLATION，`jenny test --backend=c99`（含 --json）不给出位置；探针出错时只能改用 jrt 定位，契约故障探针只好约定测试体内不写 assert，用来区分这两种来源。
+
+## P5：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-11 20:44:36 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单要求验真 E0504 封装隔离，但该项被既有开放台账 D458 卡住，交接单没写 D458 未修时按什么口径处理；本单按“既有缺陷、记为未验真并挂待办”处理。
+
