@@ -1,0 +1,164 @@
+module std.slice.search
+
+impl SearchResult {
+  pub fn is_found(self) -> bool {
+    return match self {
+      SearchResult.Found(_) -> true
+      SearchResult.NotFound(_) -> false
+    }
+  }
+
+  pub fn index(self) -> isize {
+    return match self {
+      SearchResult.Found(i) -> i
+      SearchResult.NotFound(i) -> i
+    }
+  }
+}
+
+impl Clone for SearchResult {
+  pub fn clone(self) -> SearchResult {
+    return match self {
+      SearchResult.Found(i) -> SearchResult.Found(i)
+      SearchResult.NotFound(i) -> SearchResult.NotFound(i)
+    }
+  }
+}
+
+pub fn position<T: Eq>(s: []T, target: T) -> isize? {
+  for i in 0..s.len() {
+    if s[i] == target {
+      return i
+    }
+  }
+  return null
+}
+
+pub fn rposition<T: Eq>(s: []T, target: T) -> isize? {
+  var i: isize = s.len()
+  while i > 0 {
+    i -= 1
+    if s[i] == target {
+      return i
+    }
+  }
+  return null
+}
+
+pub fn position_by<T>(s: []T, pred: fn(T) -> bool) -> isize? {
+  for i in 0..s.len() {
+    if pred(s[i]) {
+      return i
+    }
+  }
+  return null
+}
+
+pub fn rposition_by<T>(s: []T, pred: fn(T) -> bool) -> isize? {
+  var i: isize = s.len()
+  while i > 0 {
+    i -= 1
+    if pred(s[i]) {
+      return i
+    }
+  }
+  return null
+}
+
+pub fn count_eq<T: Eq>(s: []T, target: T) -> isize {
+  var count: isize = 0
+  for i in 0..s.len() {
+    if s[i] == target {
+      count += 1
+    }
+  }
+  return count
+}
+
+pub fn binary_search<T: Ord>(s: []T, target: T) -> SearchResult {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    // Overflow-safe midpoint.
+    val mid: isize = lo + (hi - lo) / 2
+    val ord: Ordering = s[mid].cmp(target)
+    match ord {
+      Ordering.Less -> { lo = mid + 1 }
+      Ordering.Greater -> { hi = mid }
+      Ordering.Equal -> { return SearchResult.Found(mid) }
+    }
+  }
+  return SearchResult.NotFound(lo)
+}
+
+pub fn binary_search_by<T>(s: []T, cmp_elem: fn(T) -> Ordering) -> SearchResult {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    val mid: isize = lo + (hi - lo) / 2
+    val ord: Ordering = cmp_elem(s[mid])
+    match ord {
+      Ordering.Less -> { lo = mid + 1 }
+      Ordering.Greater -> { hi = mid }
+      Ordering.Equal -> { return SearchResult.Found(mid) }
+    }
+  }
+  return SearchResult.NotFound(lo)
+}
+
+pub fn binary_search_by_key<T, K: Ord>(s: []T, target_key: K, key_fn: fn(T) -> K) -> SearchResult {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    val mid: isize = lo + (hi - lo) / 2
+    val ord: Ordering = key_fn(s[mid]).cmp(target_key)
+    match ord {
+      Ordering.Less -> { lo = mid + 1 }
+      Ordering.Greater -> { hi = mid }
+      Ordering.Equal -> { return SearchResult.Found(mid) }
+    }
+  }
+  return SearchResult.NotFound(lo)
+}
+
+pub fn partition_point<T>(s: []T, pred: fn(T) -> bool) -> isize {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    val mid: isize = lo + (hi - lo) / 2
+    if pred(s[mid]) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  return lo
+}
+
+pub fn lower_bound<T: Ord>(s: []T, target: T) -> isize {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    val mid: isize = lo + (hi - lo) / 2
+    val ord: Ordering = s[mid].cmp(target)
+    match ord {
+      Ordering.Less -> { lo = mid + 1 }
+      _ -> { hi = mid }
+    }
+  }
+  return lo
+}
+
+pub fn upper_bound<T: Ord>(s: []T, target: T) -> isize {
+  var lo: isize = 0
+  var hi: isize = s.len()
+  while lo < hi {
+    val mid: isize = lo + (hi - lo) / 2
+    val ord: Ordering = s[mid].cmp(target)
+    match ord {
+      Ordering.Greater -> { hi = mid }
+      _ -> { lo = mid + 1 }
+    }
+  }
+  return lo
+}

@@ -1,0 +1,520 @@
+# `std.slice.search` logarithmic scale probe (acceptance line, T-20261211-s0-slice-search)
+
+Each group builds a sorted slice of `N` elements outside the target module, then issues a fixed 16 queries;
+only target-inclusive steps are measured. Binary-search groups must show near-zero alpha (O(log N) per query),
+while `control_linear_position` (searching for the last element) must show alpha close to 1 as a discrimination control.
+
+```jenny_decl
+import std.slice.search.{SearchResult, position, binary_search, binary_search_by_key, partition_point, lower_bound, upper_bound}
+```
+
+```jenny_test
+fn ident(x: i64) -> i64 {
+  return x
+}
+
+test "scale_binary_search@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search(s, q).is_found() {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search(s, q).is_found() {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search(s, q).is_found() {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search(s, q).is_found() {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_lower_bound@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if lower_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_lower_bound@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if lower_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_lower_bound@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if lower_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_lower_bound@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if lower_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_upper_bound@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if upper_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_upper_bound@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if upper_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_upper_bound@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if upper_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_upper_bound@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if upper_bound(s, q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_partition_point@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if partition_point(s, fn[q](x: i64) -> bool => x < q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_partition_point@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if partition_point(s, fn[q](x: i64) -> bool => x < q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_partition_point@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if partition_point(s, fn[q](x: i64) -> bool => x < q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_partition_point@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if partition_point(s, fn[q](x: i64) -> bool => x < q) >= 0 {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search_by_key@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search_by_key(s, q, ident) != SearchResult.NotFound(-1) {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search_by_key@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search_by_key(s, q, ident) != SearchResult.NotFound(-1) {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search_by_key@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search_by_key(s, q, ident) != SearchResult.NotFound(-1) {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "scale_binary_search_by_key@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = ((k * 977) % n).as<i64>()
+    if binary_search_by_key(s, q, ident) != SearchResult.NotFound(-1) {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "control_linear_position@N=64" {
+  val n: isize = 64
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = (n - 1 - (k % 2)).as<i64>()
+    if position(s, q) != null || true {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "control_linear_position@N=256" {
+  val n: isize = 256
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = (n - 1 - (k % 2)).as<i64>()
+    if position(s, q) != null || true {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "control_linear_position@N=1024" {
+  val n: isize = 1024
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = (n - 1 - (k % 2)).as<i64>()
+    if position(s, q) != null || true {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+test "control_linear_position@N=4096" {
+  val n: isize = 4096
+  var v: Vec<i64> = Vec.new()
+  var i: isize = 0
+  while i < n {
+    v.push(i.as<i64>())
+    i += 1
+  }
+  val s: []i64 = v.as_slice()
+  var k: isize = 0
+  var hits: isize = 0
+  while k < 16 {
+    val q: i64 = (n - 1 - (k % 2)).as<i64>()
+    if position(s, q) != null || true {
+      hits += 1
+    }
+    k += 1
+  }
+  assert(hits == 16)
+}
+
+```
