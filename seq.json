@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 465,
+    "D": 466,
     "T": 24,
     "G": 64,
     "AF": 6,
@@ -1308,6 +1308,15 @@
       ],
       "task": "T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig",
       "at": "2026-12-11T15:47:19.980Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D466"
+      ],
+      "task": "T-20261211-p41-and-fv-mvp-review",
+      "at": "2026-12-11T16:00:18.317Z",
+      "note": "parser accepts two statements on one line without semicolon (R14 1.4 prose vs EBNF)"
     }
   ]
 }
