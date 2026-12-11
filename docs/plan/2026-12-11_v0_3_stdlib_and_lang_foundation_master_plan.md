@@ -115,8 +115,125 @@ flowchart LR
 | **1** | **[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md)** | 做一次轻量**现行基线校准**（不推翻 2026-11-18 已拍板 9 项）：① 补齐 C99 后端触点（`pred_mask` C 布局 64 位 80B / 32 位 56B 均零膨胀、`.spun` `static` 内部链接）；② 专卷归宿由旧 `next/11` 对齐净版 **`R19`**（排在 `C02→R18` 后，`C01` 顺延 `R20`）；③ `spin.gc_policy` 对齐已落地 `P-04`（`"cyclic"` / `"rc_only"` / `"forbid"`），明确 `spin.feature` 在 `Tapestry.toml` 无 `[features]` 节前保持门禁；④ 核对 10 项内建谓词与现行 `R03`/`P-33`；⑤ 按附录 D.3 #5 从 `SPIN_EVAL_ERROR` 拆出可见性类诊断码 | 形成简短校准附记，解锁 `S3-Spin-1`～`4` 开工 |
 | **2** | **[`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)** | 安排独立评审并拍板 `P06-Q1`～`Q5`；明确自动合成的 `pub`-only `Debug` 与未来 `P-16 v2` `@meta("debug_skip")` 的衔接契约 | ✅ 2026-12-11 `v2.2` 已整案拍板（`P06-Q1`～`Q11`），就绪进 Wave 2B |
 | **3** | **[`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)** | 补全 L0 借用/提前 `break`/`return`/`?` 控制流推演并拍板 `P23b-Q1`～`Q4`（含开放范围与与 `P39-2` 合批方式） | ✅ 2026-12-11 `v1.2` 已整案拍板（`P23b-Q1`～`Q8`），就绪进 Wave 2B |
-| **4** | **[`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)** | 基于 `P-30 v2` 彻底重写为 **`v2`**：① 限定 `fields_of` / `variants_of` 在 `@spin fn<T>` 模板内经 `.spun/` 展开，循环绑定统一用 **`$` 元变量**（如 `@spin for $f in fields_of<T>()` 与 `$f, $val in fields_of(record)`），彻底根除 2026-11-02 退回时的字典传递冲突；② 对齐现行 `R02`/`R03`/`P-26` 可见性（外部模块禁读私有字段）、`isize`/`usize`、`literal`；③ 明确 `TypeKind`/`MetaAttr`/`FieldInfo`/`VariantInfo`/`TypeInfo` 归属 `library/builtin/`、`@meta` 参数形态与 `E0112`；④ 附 **`std.json`** 最小端到端示例作为设计验真用例 | 独立评审通过并整案拍板 |
-| **5** | **[`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)** | 从 23 行占位草案扩写为完整提案：① 仅向 `@spin fn` 开放 `<...T: Bound>`、三态形参包 `...args: T` 与元组包 `(...T)`；② `pack_len`/`pack`/`pack_types` 与 `@spin for` 的白盒展开联动及形参包转发；③ 明确元组内建协议归纳维持编译器内建（禁止 `impl<...T>`）；④ `E0117` 收窄为“非 `@builtin` 且非 `@spin fn`”并与 `E0105` 现行分工对齐 | 独立评审通过并整案拍板 |
+| **4** | **[`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)** | 基于 `P-30 v2` 彻底重写为 **`v2`**：① 限定 `fields_of` / `variants_of` 在 `@spin fn<T>` 模板内经 `.spun/` 展开，循环绑定统一用 **`# `v0.3` 标准库与前置语言底座（含元编程）协同实施总计划
+
+- **状态**：✅ **已拍板生效执行（2026-12-11 用户拍板确认，正式作为 `v0.3` 标准库与前置语言底座统一调度总计划）**
+- **制定日期**：2026-12-11
+- **起草 Agent**：`agy-design`
+- **上位与协同文档**：
+  - 全局路线与计划：[`ROADMAP.md`](../../ROADMAP.md)、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md)、[`next_full_implementation_plan.md`](./next_full_implementation_plan.md)（`v3`）、[`todo.md`](./todo.md)
+  - 标准库接口与准出红线：[`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v4`）、[`std_production_bar.md`](../rules/std_production_bar.md)（`R-Std-1`～`R-Std-7`）、[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)
+  - 下属细粒度子计划：[`2026-12-06_p02_p39_m0_3_1_landing_plan.md`](./2026-12-06_p02_p39_m0_3_1_landing_plan.md)（`FFI-1`～`4` / `P39-1`～`2` 六切片详规）
+  - 承接关系：原 [`2026-12-08_std_foundation_remediation_plan.md`](./archive/2026-12-08_std_foundation_remediation_plan.md) 第一阶段前置清障（`Std-Found-1`～`5`）已 6/6 验收合入并归档；**本计划正式接管其第二/三阶段、延后模块门禁及全部 `v0.3` 协同排期**。
+  - 关联活跃提案总索引：[`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md)
+
+---
+
+## 1. 背景与三项核心排期裁定（2026-12-11 锁定）
+
+截至 2026-12-11，`v0.2.0` 已发布（`66097ee3`），`v0.3` 前置编译器排雷（`Ref-0`～`Ref-4b`，编译器 `TEMP = 0`、开放 🔴 Major = `0`）与标准库六大清障切片（`Std-Found-1`～`5`，含 `P-42`、`frozen_jni`、`C5`/`C6`、`R-Std-1`～`7`）已 100% 验收合入。
+
+原路线将编译期元编程三件套（`P-30` `@spin`/`const fn`、`P-16` 结构自省与 `@meta`、`P-29b` 用户变参包 `<...T>`）排在 `v1.0`，但实际推演表明：**三者直接影响 `library/std` 的公开 `.jni` 签名与底座形态**——
+- `P-30` 切片 1（平台 `@spin if`）直接解除 `P-02` 与 Layer 3 宿主 OS 模块在 `.jn` 侧做跨平台 FFI 绑定的刚需；
+- `P-30` 切片 2（普通泛型 `T is <10项内建谓词>`）直接赋能 `std.collections` / `std.slice` 的 `TrivialCopy` / `NeedsDrop` / `GcTrace` 底层分流；
+- `P-30` 切片 3（`const fn` / `const { ... }`）直接决定 `std.time.Duration`、`std.math`、`std.hash`、`std.codec`、`std.cmp` 能否一步到位在 `.jni` 导出 `pub const fn` 常量契约；
+- `P-30` 切片 4（`@spin fn<T>` + `@spin for $k` + `.spun/`）解锁 `P-16 v2` 与 `P-29b`，从而与 `P-06 v2` 的 `Debug` / `@meta` 跳过字段、`Tuple<...T>` 通用 Trait 归纳及反射驱动的序列化接口一次对齐，彻底避免标准库两代返工。
+
+据此，本总计划锁定 **三项核心排期裁定**：
+
+1. **裁定一（编译器轨推进主轴）**：**先起跑已 100% 就绪的 `FFI-1` + `P39-1`，同时在推进与空窗期并行推进 `P-30` 基线校准、切片 1～3 实施及 `P-16 v2` / `P-29b` / `P-06 v2` / `P-23b` 提案定稿评审**——做到既有拍板任务零空等、元编程底座不滞后。
+2. **裁定二（第一批标准库分波策略）**：**零受影响样板先行，其余待 `const fn` 一次冻结**——
+   - **批次 S0（立即可启动的流程样板间）**：人工共创冻结全英文 **`std.mem` + `std.slice`**（`ops`/`search`/`sort`/`mod`），跑通“人工冻结 `.jni` → `frozen_jni` 仅盲写 `.jn` → 双后端 64 位 + **本机 Windows 真 32 位 `--c99-bits32 on`** + `C5` `max_allocs = 0` 硬门禁”全闭环；
+   - **批次 S1（`const fn` 到位后一步到位）**：涉及 `const fn` 公共契约的 **`std.cmp`、`std.math`（泛型 `int`/`float`/`mod`）、`std.hash`、`std.rand`、`std.time`（纯值 `Duration`）与 `std.codec`（`hex`/`base64`/`varint`）**，统一待 `P-30` 切片 3（`S3-Spin-3`）验收合入后按终态一次性冻结 `.jni`（零返工）。
+3. **裁定三（`v0.3` 标准库交付边界与试金石）**：`v0.3` 必达交付为 **既有 L1～L3 全套 16 个正式版模块 + `P-30`/`P-16 v2`/`P-29b` 元编程三件套底座**，并新增极简反射驱动的 **`std.json`** 纳入 Wave 2 末，作为 **`P-16 v2`（`fields_of` / `@meta` / `TypeInfo`）与 `P-06 v2` 的端到端试金石**（共计 **17 个模块**）。
+
+---
+
+## 2. 全局波次与三轨协同拓扑（Wave 0 ～ Wave 4）
+
+整个 `v0.3` 采用 **三条物理隔离车道** 协同推进：**① 提案定稿轨（纯文档）**、**② 编译器底座轨（`compiler/` + `library/builtin/` + `runtime/c99/`）**、**③ 标准库建设轨（`library/std/`，人工冻结 `.jni` + `frozen_jni` 盲写 `.jn`）**。
+
+```mermaid
+flowchart LR
+    subgraph W0["Wave 0 & Wave 1：起跑主线 + 提案定界 + S0 样板间 (立即可同步启动)"]
+        direction TB
+        C_FFI1["FFI-1 (+P39-3 Phantom, 关 D385)\n-> P39-1 (InlineBuf, 顺关 D394/D395)"]
+        C_SPIN13["P-30 校准 -> S3-Spin-1 (平台 @spin if)\n-> S3-Spin-2 (T is 10谓词 + pred_mask)\n-> S3-Spin-3 (const fn / const {})"]
+        C_P18["P-18 v3 (enum : IntType)\n随时单切片插队"]
+        PROP["提案评审收口 (纯文档零冲突):\n1. P-06 v2 评审拍板 (+@meta 分工)\n2. P-23b L0 推演与 Q1~Q4 拍板\n3. P-16 v2 重写与评审拍板\n4. P-29b 起草与评审拍板"]
+        STD_S0["批次 S0 (流程样板间):\nstd.mem + std.slice\n人工冻结 .jni -> frozen_jni + 真32位验真"]
+    end
+
+    subgraph W2A["Wave 2A：第一批纯计算库全量收割 (带完整 const fn)"]
+        direction TB
+        STD_S1["批次 S1 (const fn 终态冻结):\nstd.cmp · 泛型 std.math\nstd.hash · std.rand · std.time(Duration)\nstd.codec(hex/base64/varint)\n-> 导出首批 Production 洁净金集"]
+    end
+
+    subgraph W2B["Wave 2B：迭代/格式化 + .spun 元编程三件套汇合 + 容器/文本/JSON"]
+        direction TB
+        C_ITER["P-23b + P39-2 (iter fn / into_iterate)\n-> P-06 v2 (2x2 字符串/FmtWrite/StringBuf/Debug)"]
+        C_META["P-30 S3-Spin-4 (@spin fn/for/.spun + R19)\n-> P-16 v2 (typeinfo/fields_of/@meta)\n-> P-29b (用户 <...T> + Tuple Trait)"]
+        STD_S2A["批次 S2a (容器正式版):\nstd.collections (7容器 + ArrayVec/SmallVec)\n+ 万步随机状态差分 Fuzz & ASan 零泄漏"]
+        STD_S2B["批次 S2b (文本/格式化/反射试金石):\nstd.fmt · std.str · std.path\n+ std.json (P-16 v2 端到端试金石)"]
+    end
+
+    subgraph W3["Wave 3：C FFI 闭环 + Layer 3 同步宿主系统标准库"]
+        direction TB
+        C_FFI24["FFI-2 (std.ffi 6原语 E0613 / ForeignShadowArena)\n-> FFI-3 (@repr(C) union/位域 / extern fn)\n-> FFI-4 (OS PAL BG7 / .h / C02->R18)"]
+        STD_S3["批次 S3 (拔除全部 Stage 1 假桩):\nstd.io · std.fs · std.net\nstd.env · std.process · std.time(时钟)"]
+    end
+
+    subgraph W4["Wave 4 (M0.3.3)：原生静态优化、工具收口与首轮实证评测"]
+        direction TB
+        OPT["静态消检 (Arena/GC/RC) · P-11 层一 restrict\nP-43 按实测择项 · 动态字典解 D432\n退役 T23/T24 · jenny query/spindle"]
+        EVAL["首轮跨语言实证 (Jenny vs Rust vs Go)\nclang -O3 对标 · JrtProfiler 秩相关校准\nv0.3.0 发布准出"]
+    end
+
+    C_SPIN13 ==> STD_S1
+    C_FFI1 --> C_ITER
+    PROP --> C_ITER
+    PROP --> C_META
+    C_SPIN13 --> C_META
+    C_ITER --> STD_S2A
+    C_ITER --> STD_S2B
+    C_META --> STD_S2B
+    C_FFI1 --> C_FFI24
+    C_SPIN13 -. 平台 @spin if .-> C_FFI24
+    C_FFI24 ==> STD_S3
+    STD_S0 --> STD_S1
+    STD_S1 --> STD_S2A
+    STD_S2A --> OPT
+    STD_S2B --> OPT
+    STD_S3 --> OPT
+    OPT --> EVAL
+```
+
+---
+
+## 3. 分波次实施详表
+
+### 3.1 Wave 0 / Wave 1：起跑 `FFI-1`/`P39-1` + `P-30` 切片 1～3 + 提案收口 + 批次 S0 样板间
+
+#### (1) 编译器底座轨（严格按 §4 防撞表调度）
+
+| 切片代号 | 来源提案 | 核心交付内容（`check` + `jrt` + `C99`） | 关键协同说明 |
+| :--- | :---: | :--- | :--- |
+| **`FFI-1`** | `P-02 v3.2` + `P-39 v1.2` | 合并 `ptr<T>` 为 `RawPtr`/`RawMutPtr`、`Phantom<T>`（`P39-3`）、块级 `mask [Unsafe]` + `@unsafe_api`、`FfiSafe`、关闭 `D385`、同步 `E42`（详规见 [FFI/P39 子计划](./2026-12-06_p02_p39_m0_3_1_landing_plan.md) §3.2） | **立即首个起跑**；收口后按 `REF-Q3 = B` 复评 `Ref-5` 是否立项 |
+| **`P39-1`** | `P-39 v1.2` | `InlineBuf<T: NonView, const N: isize>`（恒 `UniqueMove`、`[0, len)` 活前缀 GC 复合根、`jrt` + `C99` 零泄漏）、同步 `E42`；**顺手收口 `D394`（已拍板选 B）与 `D395`** | 紧接 `FFI-1` 串行修改内建真值源 |
+| **`S3-Spin-1`** | `P-30 v2` | 补齐 `D166` `E0109` 门禁起点；放开第一类**平台/静态 `@spin if`**（`.jn` 顶层声明位 + 语句/表达式位、`resolver` 前短路裁剪、`.jni` 禁写 `@spin if`、消除语句位 `TyCoverageError` ICE） | **不改 `library/builtin/*.jni`**，可与 `FFI-1` / `P39-1` 错峰推进；直接为后续 `FFI-2`～`4` 跨平台 `.jn` 铺路 |
+| **`S3-Spin-2`** | `P-30 v2` | 放开普通泛型 `fn<T>` 内 **10 项闭合内建谓词 `@spin if T is <Pred>`**（定义处双分支全检 + `TrivialCopy`/`SharedValue` 精化）、`JnTypeDict` 槽 10 `pred_mask: u32`（`jrt` + `C99` 双端等价） | 避开 `P39-1` 同改 `jrt.ts` 的窗口 |
+| **`S3-Spin-3`** | `P-30 v2` | 放开 **`const fn` 与 `const { ... }`**（退役 `@spin expr`）；升级统一 `ConstEval` 引擎（跨模块读 `.jn`、`struct invariant` 编译期强检、深度 128 / 步数 $10^6$、`SPIN_EVAL_ERROR`）+ `jrt`/`C99` 运行期差分 | **解锁批次 S1 全部 `const fn` 标准库冻结** |
+| **`P18-1`** | `P-18 v3` | 无载荷 `enum : IntType` 底层定宽整数、显式判别值 `= ConstExpr`、`.as<Int>()` / `.try_as<Enum>()` | 独立单切片，可在 `P39-1` 后或 `S3-Spin-3` 前后随时插队 |
+
+#### (2) 提案定界与校准轨（纯文档，零代码碰撞，Wave 1 内全部收口）
+
+| 序号 | 提案 | 本波必须完成的定界动作 | 准出标准 |
+| :-: | :---: | :--- | :--- |
+| **1** | **[`P-30 v2`](../design/specs/proposal/spin_metaprogramming_proposal.md)** | 做一次轻量**现行基线校准**（不推翻 2026-11-18 已拍板 9 项）：① 补齐 C99 后端触点（`pred_mask` C 布局 64 位 80B / 32 位 56B 均零膨胀、`.spun` `static` 内部链接）；② 专卷归宿由旧 `next/11` 对齐净版 **`R19`**（排在 `C02→R18` 后，`C01` 顺延 `R20`）；③ `spin.gc_policy` 对齐已落地 `P-04`（`"cyclic"` / `"rc_only"` / `"forbid"`），明确 `spin.feature` 在 `Tapestry.toml` 无 `[features]` 节前保持门禁；④ 核对 10 项内建谓词与现行 `R03`/`P-33`；⑤ 按附录 D.3 #5 从 `SPIN_EVAL_ERROR` 拆出可见性类诊断码 | 形成简短校准附记，解锁 `S3-Spin-1`～`4` 开工 |
+| **2** | **[`P-06 v2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)** | 安排独立评审并拍板 `P06-Q1`～`Q5`；明确自动合成的 `pub`-only `Debug` 与未来 `P-16 v2` `@meta("debug_skip")` 的衔接契约 | ✅ 2026-12-11 `v2.2` 已整案拍板（`P06-Q1`～`Q11`），就绪进 Wave 2B |
+| **3** | **[`P-23b`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)** | 补全 L0 借用/提前 `break`/`return`/`?` 控制流推演并拍板 `P23b-Q1`～`Q4`（含开放范围与与 `P39-2` 合批方式） | ✅ 2026-12-11 `v1.2` 已整案拍板（`P23b-Q1`～`Q8`），就绪进 Wave 2B |
+ 元变量**（如 `@spin for $f in fields_of<T>()` 与 `$f, $val in fields_of(record)`），彻底根除 2026-11-02 退回时的字典传递冲突；② 对齐现行 `R02`/`R03`/`P-26` 可见性（外部模块禁读私有字段）、`isize`/`usize`、`literal`；③ 明确 `TypeKind`/`MetaAttr`/`FieldInfo`/`VariantInfo`/`TypeInfo` 归属 `library/builtin/`、`@meta` 参数形态与 `E0112`；④ 附 **`std.json`** 最小端到端示例作为设计验真用例 | ✅ 2026-12-11 `v2.2` 已整案拍板（`P16-Q1`～`Q9`），就绪进 Wave 2B |
+| **5** | **[`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)** | 从 23 行占位草案扩写为完整提案：① 仅向 `@spin fn` 开放 `<...T: Bound>`、三态形参包 `...args: T` 与元组包 `(...T)`；② `pack_len`/`pack`/`pack_types` 与 `@spin for` 的白盒展开联动及形参包转发；③ 明确元组内建协议归纳维持编译器内建（禁止 `impl<...T>`）；④ `E0117` 收窄为“非 `@builtin` 且非 `@spin fn`”并与 `E0105` 现行分工对齐 | ✅ 2026-12-11 `v1.2` 已整案拍板（`P29b-Q1`～`Q6`），就绪进 Wave 2B |
 
 #### (3) 标准库建设轨（批次 S0：流程样板间，立即可启动）
 

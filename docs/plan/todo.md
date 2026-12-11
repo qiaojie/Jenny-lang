@@ -15,8 +15,9 @@
 - [ ] **Wave 0/1 提案定稿评审收口（纯文档零冲突，全进 Wave 2B）**（详见[活跃提案总索引](../design/specs/proposal/README.md)）：
   - [x] [`P-06 v2.2`](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P06-Q1`～`Q11` 全按推荐），`RT-Vol.1 §2.3` 缺口登记 [`G-62`](../ledger/spec_gap_ledger.md#g-62)；
   - [x] [`P-23b v1.2`](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P23b-Q1`～`Q8` 全按推荐），协同 `P39-2`；
-  - [`P-16 v2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（按 `P-30 v2` 重写 `$f` / `@spin fn<T>` / `fields_of` / `@meta`，附 `std.json` 验真例并评审）；
-  - [`P-29b`](../design/specs/proposal/user_variadic_type_params_proposal.md)（扩写 `<...T: Bound>` / `Tuple` Trait 归纳并评审）；
+  - [x] [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)：✅ 2026-12-11 独立评审 + 三轮定点复核后整案拍板（`P16-Q1`～`Q9` 全按推荐），现行缺口登记 [`D455`](../ledger/compiler.md#d455)～[`D457`](../ledger/compiler.md#d457)、[`G-63`](../ledger/spec_gap_ledger.md#g-63)、[`G-64`](../ledger/spec_gap_ledger.md#g-64)；
+  - [x] [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md)：✅ 2026-12-11 独立评审 + 两轮定点复核后整案拍板（`P29b-Q1`～`Q6` 全按推荐）；
+  - [ ] 裁定 [`G-63`](../ledger/spec_gap_ledger.md#g-63)（泛型可空目标 `impl<T: Tr> Tr for T?`，推荐 A 开放，须在 `std.json` 前）与 [`G-64`](../ledger/spec_gap_ledger.md#g-64)（嵌套可空 `(T?)?` 禁止或定义语义）；
   - *(Wave 2 间隙评审、排 `M0.3.3`：[`P-43 v1`](../design/specs/proposal/koka_inspired_rc_reuse_and_c99_runtime_optimization_proposal.md) 与 [`P-11`](../design/specs/proposal/portable_simd_support_proposal.md) 层一。)*
 - [ ] **Wave 2B & Wave 3 后续主线**：`P-23b + P39-2` → `P-06 v2`；`P-30 S3-Spin-4`（`@spin fn/for/.spun` + `R19`）→ `P-16 v2` → `P-29b`；`FFI-2` → `FFI-3` → `FFI-4`（`C02 → R18` + `BG7` 同步 PAL）。
 - [ ] **红牌清零单验收遗留**（来源 `2026-12-07_pre_c99_red_majors_acceptance.md`）：① [`D394`](../ledger/compiler.md#d394) **✅ 2026-12-10 用户已拍板选 B（契约纯观察只读豁免）**，待随前置小清债单 / `P39-1` 同批落地 `R05 §2.2` + `jrt`/`gen`；② [`D395`](../ledger/compiler.md#d395) 具体常量 `impl` 经具名 / 括号常量实参误报 `E0339`，建议随 `P39-1`；③ `checkRefCtorInnerBoxable` 同行去重分支（`dedupSameLine`）补按诊断条数断言的回归锁。

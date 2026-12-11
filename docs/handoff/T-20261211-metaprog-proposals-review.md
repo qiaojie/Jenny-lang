@@ -187,3 +187,23 @@
   - 升级后的等价原型复跑 6/6；
   - 复核探针 [`docs/tests/2026-12-11_metaprog_rereview_probes/`](../tests/2026-12-11_metaprog_rereview_probes/README.md) 共 9 个（新增 `r01`、`r02`）。
 - **仍待用户决定**：`P-16` 附录 C.5 所列 5 项现行缺口是否登记台账。
+
+---
+
+## 拍板与合入（claude-acceptance，2026-12-11）
+
+- **用户裁定**：
+  - [`P-16 v2.2`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) `P16-Q1`～`Q9` 全按推荐（[附录 F](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md#附录-f整案拍板结论2026-12-11)）；
+  - [`P-29b v1.2`](../design/specs/proposal/user_variadic_type_params_proposal.md) `P29b-Q1`～`Q6` 全按推荐（[附录 F](../design/specs/proposal/user_variadic_type_params_proposal.md#附录-f整案拍板结论2026-12-11)）；
+  - `P-30 v2` 原已拍板，本单只追加了复核附录与起草线的 F.6 补写。
+- **台账**：
+  - [`D455`](../ledger/compiler.md#d455)：可空目标 `impl` 返回类型写具体类型报 `E0511`；
+  - [`D456`](../ledger/compiler.md#d456)：`jrt` 以可空类型实参调用泛型关联函数报 `illtyped`；
+  - [`D457`](../ledger/compiler.md#d457)：同构变参被静默丢弃；
+  - [`G-63`](../ledger/spec_gap_ledger.md#g-63)：泛型可空目标 `impl<T: Tr> Tr for T?`，待裁定，推荐 A 开放，须在 `std.json` 之前；
+  - [`G-64`](../ledger/spec_gap_ledger.md#g-64)：嵌套可空 `(T?)?`，待裁定。
+- **同步**：`proposal/README.md`、[`v0.3` 协同实施总计划](../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 第 4、5 行、[`todo.md`](../plan/todo.md)、`MEMORY.md` §1。
+- **合入**：本分支合入本地 `develop`，未推送。
+- **交给下一步**：
+  - `P-30` `S3-Spin-4` 第 0 步回答 `P-30` 附录 K 与 `P-16` 附录 E.3 的措辞与白名单校正；
+  - `G-63` / `G-64` 待用户裁定。

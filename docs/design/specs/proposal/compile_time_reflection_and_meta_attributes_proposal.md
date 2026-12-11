@@ -3,7 +3,7 @@
 - **提案编号**：`P-16`
 - **版本**：`v2.2`（2026-12-11 按[附录 A（独立红队评审报告）](#附录-a独立红队评审报告claude-acceptance2026-12-11)与[附录 C（`v2.1` 定点复核报告）](#附录-cv21-定点复核claude-acceptance2026-12-11)全项闭环，含 R-1～R-7 全部 2 Major / 5 Minor；对账见[附录 B](#附录-bv2--v21-独立红队评审修订对账表2026-12-11)与[附录 D](#附录-dv21--v22-定点复核修订对账表2026-12-11)；基于已拍板 [`P-30 v2`](./spin_metaprogramming_proposal.md) 及附录 F.6.1–F.6.5 共享底座）
 - **提案级别**：A 级（扩展属性附着位置、内建非视图反射描述符与 `P-30` `.spun/` 模板迭代源及编译期结构体字面量展开）
-- **状态**：📋 **`v2.2` 定点复核闭环修订完成（0 Blocker / R-1～R-7 全清，升级版等价原型通过 `check` + `jrt` + `C99 --rt-audit=alloc` 0 活分配实测），待 R-1/R-2 快速核验与 `P16-Q1`～`Q9` 用户拍板**（2026-11-02 `v1` 历史退回对账见 [§1.2](#12-2026-11-02-退回评审逐条闭环对账表)）
+- **状态**：✅ **已整案拍板（`v2.2`，2026-12-11；待 `P-30` `S3-Spin-4` 后分 `P16-1`/`P16-2` 两切片在 Wave 2B 落地）**——用户确认 `P16-Q1`～`Q9` 全部按 §6 推荐方案定案，拍板记录见[附录 F](#附录-f整案拍板结论2026-12-11)；复核中观察到的现行缺口登记为 [`D455`](../../../ledger/compiler.md#d455)～[`D457`](../../../ledger/compiler.md#d457)、[`G-63`](../../../ledger/spec_gap_ledger.md#g-63)、[`G-64`](../../../ledger/spec_gap_ledger.md#g-64)（均不阻塞本案）。现行规范卷、内建真值源与编译器在对应切片中同批切换（2026-11-02 `v1` 历史退回对账见 [§1.2](#12-2026-11-02-退回评审逐条闭环对账表)）
 - **优先级**：**P0（`v0.3` 元编程三件套核心拼图，直接解锁 `std.json` 端到端试金石与 `@meta("debug_skip")`）**
 - **建议实施阶段**：**`v0.3` Wave 2B（紧接 `P-30` `S3-Spin-4` `.spun/` 两阶段管线落地，分 `P16-1`/`P16-2` 两切片，见 [`2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md`](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md)）**
 - **关联规范与提案**：
@@ -915,3 +915,28 @@ pub @spin fn decode_struct<T: FromJson>(mut p: JsonParser) -> T ! JsonError {
 ### E.4 对待裁定项的复核意见
 
 `P16-Q1`～`Q9`：同意全部按推荐（Q1 改良 A、Q2 A、Q3 按 `v2.2` 机制定案、Q4 A、Q5 A、Q6 A、Q7 B、Q8 A、Q9 本案绕开并另行建档）。附录 C.4 中“`Q3`、`Q7` 等 R-1、R-2 修订后再拍”的前提已经满足。
+
+---
+
+## 附录 F：整案拍板结论（2026-12-11）
+
+用户于 2026-12-11 确认 `P16-Q1`～`Q9` 全部按 §6 推荐方案拍板（复核依据：[附录 E](#附录-ev22-第二轮定点复核claude-acceptance2026-12-11)）：
+
+| 编号 | 拍板结论 |
+| :-: | :--- |
+| `P16-Q1` | 改良 A：`typeinfo<T>()` 与调用模块无关，只收 `pub` 字段（单表单身份），另提供不泄露名字的 `hidden_field_count()`；需要看全部可见字段时走 `fields_of<T>()` |
+| `P16-Q2` | A：描述符登记在 `library/builtin/reflect.jni`，5 类均为 `TrivialCopy ∧ ¬IsView`，集合信息经内建 `const fn` 访问器读取 |
+| `P16-Q3` | 按 `v2.2` 机制定案：显式注册（`decode_struct<T: FromJson>`，可选 `JsonRegistry`）+ 受约束泛型助手 `parse_field<U: FromJson>` + 可空载荷投影 `$f.type.inner` + 引用构造器字段首版 `@spin error` 拒绝 + 显式声明透明的顶层 `@spin for`（嵌套 `@spin if` 同样透明）+ 双槽位 + 内建 `T?.take()` + `StructLit` 展开 |
+| `P16-Q4` | A：字段级 `@meta("debug_skip")` 让自动合成的 `Debug` 跳过该 `pub` 字段并尾随 `, ..` |
+| `P16-Q5` | A：运行期 `TypeInfo` 表按需生成，每类型单份 `.rodata` |
+| `P16-Q6` | A：模板体自由名字按模板定义模块绑定，`.spun` 打印为绝对限定路径（`P-30` F.6 第 1 条） |
+| `P16-Q7` | B：`has_hidden_fields<T>()`（相对模板定义模块）+ `std.json` 默认经 `@spin error` 拒绝含未授权隐藏字段的类型，类型级 `@meta("json_allow_hidden")` 才放行 |
+| `P16-Q8` | A：`R14` `CoalesceRhs` 增补 `"raise" , Expr`，临时量析构次序与 `return` 相同 |
+| `P16-Q9` | 本案不依赖 `(T?)?`；现行缺口另行建档为 [`G-64`](../../../ledger/spec_gap_ledger.md#g-64) 待裁定 |
+
+**第 0 步待校正（附录 E.3，不改变上述结论）**：
+
+1. 第 0 步的引用构造器检查对可空字段改判 `typeinfo<$f.type.inner>().kind`；
+2. `R19` 落卷时给出声明透明 `@spin for` 允许语句的白名单。
+
+**后续**：排在 `P-30` `S3-Spin-4`（含 F.6 五项共享契约与 `@spin error`）之后，分 `P16-1` / `P16-2` 两切片（[`v0.3` 协同实施总计划](../../../plan/2026-12-11_v0_3_stdlib_and_lang_foundation_master_plan.md) 车道 2）；`P16-2` 解锁标准库批次 S2c `std.json`。
