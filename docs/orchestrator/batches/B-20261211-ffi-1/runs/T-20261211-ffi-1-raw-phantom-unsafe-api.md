@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-ffi-1-raw-phantom-unsafe-api.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-ffi-1
-- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：95793d56
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h36m（Agent 2h2m + 测试 33m35s）；消耗：agy 2.81M · claude 20.82M ($9.64)
+- 工作分支：orch/T-20261211-ffi-1-raw-phantom-unsafe-api；最新提交：84134fb7
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h43m（Agent 2h6m + 测试 37m46s）；消耗：agy 3.22M · claude 20.82M ($9.64)
 
 ## 状态迁移
 
@@ -24,11 +24,12 @@
 | 2026-12-11 04:49:22 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
 | 2026-12-11 04:50:08 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261211-ffi-1/decisions/T-20261211-ffi-1-raw-phantom-unsafe-api_Q2.md |
 | 2026-12-11 13:07:03 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-11 13:14:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f4b979cc |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 1m22s · regress 3m52s；合计 5m13s
-- verify：未通过 @fcd594f6（第 1 次，313.5s）
+- 自检分步耗时：preflight 17s · regress 3m54s · regress --catalog 0s；合计 4m11s
+- verify：通过 @89a4f150（第 1 次，251.3s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress 3m49s；合计 3m54s
 - preflight：退出码 0；regress 48/50
 - formal：preflight 第 9 项（fcd594f6）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
@@ -47,6 +48,7 @@
 - Phantom<T> 全局预导入后与 c99_abi_lower_tests.ts T04 原夹具 struct Phantom<T> 触发 E0317，已将该测试夹具改名为 DummyTag<T> 保持 T04 五类临时值对照不变；只读历史探针 X0/Q20 在 probe_conform_lib.ts 登记 E0611 豁免；核对补充 #9 复核 library/archive/v2.0_std/ 16 份文件经 impact_scan 确认 0 诊断变化。
 - develop 这次合入只带进来文档和 library/std（新增 std.slice 四个蓝图，并修改 mem/mod.jni 与 std/mod.jni），没有改编译器；这些蓝图在合并后逐个 check 均零诊断，没有引用已删除的 ptr<T>。
 - 返工轮运行 verify 实测 regress 为 48/50，仅 E20（exec_tests.ts D340 #3）与 E49（p1b_codegen_tests.ts T13）失败，属验收合并基准 develop c3fb906e/f062e498 带入的既有台账 D451（std.mem 测试块计数写死过期）；按铁律 9 本单未跨单改动这两处断言，本单范围内其余 48 项门禁、catalog、preflight、impact_scan（0 预测外变化）、patch_census（全列 +0）与 formal_check（X1-X5）全部通过。
+- 按用户决策 Q2=A 顺带修复台账 D451（提交 89a4f150）：将 exec_tests.ts D340 #3 与 p1b_codegen_tests.ts P2B_E0339-P54 两处写死 std.mem 测试块数的断言改为结构化抗漂移断言，并同步将 docs/ledger/compiler.md 中 D451 更新为“已实施修复，待独立验收”。
 
 ## 流程摩擦
 
