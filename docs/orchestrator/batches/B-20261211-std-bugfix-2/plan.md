@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 待开工 | 待开工 | — | — | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
+| T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig | [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -60,11 +60,20 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-*尚未开始执行。*
+#### 步骤 1：开工预检智能体检（放行）（2026-12-12 00:14:42 +09:00）
+
+- **做了什么**：被怀疑的提交 b0b3cd4c2 只新增了 4 个文档（交接单，以及批次目录里的 batch.json、fuzz_seeds.json、plan.md），没有动任何编译器代码或台账，属于正常的批前起草。我核对了仓库现状：编译器里 D458 的根因代码还在（检查 std 包导入时仍整体跳过可见性校验），台账里 D453、D458、D460、D463、D464 五条都还是“开放”，五个复现探针也都在。另外，本单的任务日志还没建，本地和远端都没有这单的工作分支，主工作区也是干净的，所以没有已实施或半截残留的工作，可以直接开工。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 30s · 测试耗时 0s · Token 365.0k（in 20 / out 3.2k / think 230 / cache 316.5k） · $0.49 · 14 轮
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
-*尚未完成。*
+#### T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig · 标准库清障包 2：根治 D458（std pkg 封装 E0504）、D460/AF6（前向引用 FlowImpl 误报 E0203）、D453（所有权裸名签名冲突）、D463（jrt 函数值与 std 私有同名冲突）与 D464（Trait 契约双后端织入）
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：总 30s（Agent 30s + 测试 0s）
+- **累计 Token 与费用**：claude 365.0k ($0.49)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [交接单](../../../handoff/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md) · [详细流水](runs/T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig.md)
+- **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
