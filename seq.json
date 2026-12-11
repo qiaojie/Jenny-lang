@@ -4,7 +4,7 @@
     "D": 457,
     "T": 24,
     "G": 64,
-    "AF": 4,
+    "AF": 5,
     "FM": 2
   },
   "allocations": [
@@ -1237,6 +1237,14 @@
       "task": "T-20261211-metaprog-proposals-review",
       "at": "2026-12-11T05:53:15.128Z",
       "note": "metaprog review: impl<T> for T? target / nested nullable (T?)?"
+    },
+    {
+      "prefix": "AF",
+      "ids": [
+        "AF5"
+      ],
+      "task": "T-20261211-s0-slice-ops",
+      "at": "2026-12-11T07:02:56.477Z"
     }
   ]
 }
