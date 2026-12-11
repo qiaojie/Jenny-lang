@@ -860,13 +860,16 @@ export function runC99P1bCodegenTests(quiet = false): P1bCodegenTestSummary {
       );
       assert.equal(suiteDefault.total, 1, `Q1=A 默认应仅运行入口 1 条蓝图测试，实得 ${suiteDefault.total}: ${suiteDefault.cases.map((c) => c.name).join(", ")}`);
       assert.equal(suiteDefault.failed, 0, `蓝图测试失败：${suiteDefault.run.stdout}\n${suiteDefault.run.stderr}`);
-      // 2. 显式 entryOnly=false 仍保留全依赖测试能力（2 项全绿）
+      // 2. 显式 entryOnly=false 仍保留全依赖测试能力（D451 / 用户决策 Q2=A：入口 + 依赖测试均被收集且全绿，不写死 std.mem 块数）
       const suiteAll = runC99BlueprintTests(
         { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: p54, targetPtrBytes: 8 },
         { entryOnly: false, auditAlloc: true },
         { cacheDir: sharedCache, sanitize: sanFlags },
       );
-      assert.equal(suiteAll.total, 2, `entryOnly=false 应收集全依赖 2 条，实得 ${suiteAll.total}: ${suiteAll.cases.map((c) => c.name).join(", ")}`);
+      assert.ok(
+        suiteAll.total > suiteDefault.total && suiteDefault.cases.every((dc) => suiteAll.cases.some((ac) => ac.name === dc.name)),
+        `entryOnly=false 应收集入口及依赖测试（> ${suiteDefault.total} 条且包含入口测试），实得 ${suiteAll.total}: ${suiteAll.cases.map((c) => c.name).join(", ")}`,
+      );
       assert.equal(suiteAll.failed, 0, `entryOnly=false 蓝图测试失败：${suiteAll.run.stdout}\n${suiteAll.run.stderr}`);
       // 3. 核对项 3 ①：jenny test --backend=js 与 --backend=c99 测试项数（默认均仅入口 1 条）与名称一致
       const cliJs = runJennyInProcess(["test", p54, "--backend=js"]);
