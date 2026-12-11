@@ -30,3 +30,14 @@
 - **编译自愈轮次**：0；**揭盲自愈轮次**：0
 - **编码器指标汇总**：primary-claude-sonnet-high(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0；primary-claude-sonnet-high-pfretry1(primary): Static@1=✅, Func@1=✅, Heal=0c/0b, SHR=0
 - **产物路径**：`library/std/slice/ops.jn`（SHA-256 `2ead426260b1f71f`）
+
+## 编码器诚实上报问题（REPORT_ISSUE）
+
+- **编码器**：`primary-claude-sonnet-high-rework1`（claude / sonnet-high）
+- **问题类型**：`CONTEXT_GAP`
+- **缺失或冲突**：缺少上一版 library/std/slice/ops.jn 源码，无法满足“其余 17 个函数保持不变”的返工要求
+- **详细说明**：本次打包上下文只有语言参考和 ops.jni，没有上一版 .jn。请二选一：(1) 在现有文件上直接打补丁：删除 chunks_mut 中的 assert(chunk_size > 0)，在函数体开头（任何对 s 的重绑定或可变借用之前）加入以下三行：
+if chunk_size <= 0 {
+  val _: mut []T = s.slice_mut(0, -1)
+}
+其余内容不动。(2) 把上一版 .jn 全文附在下一轮消息中，由我返回只改动 chunks_mut 的完整文件。另外，我看不到其余 17 个函数，无法确认文件中没有别的 assert，请在打补丁后全文搜索一次。复验仍按原判据进行：契约擦除态 F07/F08 在 jrt 与 C99 上都报 BAD_LENGTH 或 INDEX_OUT_OF_BOUNDS，std_test accepting 双字长与留出探针全绿。
