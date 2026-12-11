@@ -1,0 +1,237 @@
+module std.slice.sort
+
+pub fn is_sorted<T: Ord>(s: []T) -> bool {
+  var i: isize = 1
+  while i < s.len() {
+    if s[i - 1].cmp(s[i]) == Ordering.Greater {
+      return false
+    }
+    i = i + 1
+  }
+  return true
+}
+
+pub fn is_sorted_by<T>(s: []T, compare: fn(T, T) -> Ordering) -> bool {
+  var i: isize = 1
+  while i < s.len() {
+    if compare(s[i - 1], s[i]) == Ordering.Greater {
+      return false
+    }
+    i = i + 1
+  }
+  return true
+}
+
+pub fn is_sorted_by_key<T, K: Ord>(s: []T, key_fn: fn(T) -> K) -> bool {
+  var i: isize = 1
+  while i < s.len() {
+    if key_fn(s[i - 1]).cmp(key_fn(s[i])) == Ordering.Greater {
+      return false
+    }
+    i = i + 1
+  }
+  return true
+}
+
+pub fn sort_unstable<T: Ord>(s: mut []T) {
+  sort_unstable_by(s, fn(a: T, b: T) -> Ordering => a.cmp(b))
+}
+
+pub fn sort_unstable_by<T>(s: mut []T, compare: fn(T, T) -> Ordering) {
+  val n: isize = s.len()
+  if n < 2 {
+    return
+  }
+  // Depth budget of about 2 * log2(n) before falling back to heapsort.
+  val depth: isize = 2 * (isize.BITS.as<isize>() - n.leading_zeros())
+  introsort_range(s, 0, n, depth, compare)
+}
+
+pub fn sort_unstable_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K) {
+  sort_unstable_by(s, fn[key_fn](a: T, b: T) -> Ordering => key_fn(a).cmp(key_fn(b)))
+}
+
+pub fn sort<T: Ord>(s: mut []T) {
+  sort_by(s, fn(a: T, b: T) -> Ordering => a.cmp(b))
+}
+
+pub fn sort_by<T>(s: mut []T, compare: fn(T, T) -> Ordering) {
+  val n: isize = s.len()
+  if n < 2 {
+    return
+  }
+
+  // Sort indices instead of elements so that T is never copied or moved out.
+  var order: Vec<isize> = Vec.with_capacity(n)
+  var scratch: Vec<isize> = Vec.with_capacity(n)
+  for i in 0..n {
+    order.push(i)
+    scratch.push(i)
+  }
+
+  // Bottom-up stable merge sort over the index array.
+  var width: isize = 1
+  while width < n {
+    var lo: isize = 0
+    while lo < n {
+      var mid: isize = n
+      if width < n - lo {
+        mid = lo + width
+      }
+      var hi: isize = n
+      if width < n - mid {
+        hi = mid + width
+      }
+      merge_runs(s, order.as_slice(), scratch.as_mut_slice(), lo, mid, hi, compare)
+      lo = hi
+    }
+    for k in 0..n {
+      order[k] = scratch[k]
+    }
+    width = width * 2
+  }
+
+  // Position i must receive the element originally at order[i]. Each
+  // permutation cycle is resolved with swaps, resetting order to identity.
+  // This stays inline so no local view is passed alongside the mutable slice.
+  for start in 0..n {
+    var cur: isize = start
+    while order[cur] != start {
+      val source: isize = order[cur]
+      s.swap(cur, source)
+      order[cur] = cur
+      cur = source
+    }
+    order[cur] = cur
+  }
+}
+
+pub fn sort_by_key<T, K: Ord>(s: mut []T, key_fn: fn(T) -> K) {
+  sort_by(s, fn[key_fn](a: T, b: T) -> Ordering => key_fn(a).cmp(key_fn(b)))
+}
+
+// Merges the sorted index runs src[lo..mid] and src[mid..hi] into dst[lo..hi].
+// The left run wins ties, which keeps the sort stable.
+fn merge_runs<T>(s: []T, src: []isize, dst: mut []isize, lo: isize, mid: isize, hi: isize, compare: fn(T, T) -> Ordering) {
+  var left: isize = lo
+  var right: isize = mid
+  for k in lo..hi {
+    var from_right: bool = left >= mid
+    if left < mid && right < hi {
+      from_right = compare(s[src[left]], s[src[right]]) == Ordering.Greater
+    }
+    if from_right {
+      dst[k] = src[right]
+      right = right + 1
+    } else {
+      dst[k] = src[left]
+      left = left + 1
+    }
+  }
+}
+
+// Sorts the half-open range [lo, hi). Recursing only into the smaller side
+// bounds the stack depth by O(log N).
+fn introsort_range<T>(s: mut []T, lo: isize, hi: isize, depth: isize, compare: fn(T, T) -> Ordering) {
+  var left: isize = lo
+  var right: isize = hi
+  var budget: isize = depth
+  while right - left > 16 {
+    if budget == 0 {
+      heapsort_range(s, left, right, compare)
+      return
+    }
+    budget = budget - 1
+    val pivot: isize = partition_range(s, left, right, compare)
+    if pivot - left < right - pivot - 1 {
+      introsort_range(s, left, pivot, budget, compare)
+      left = pivot + 1
+    } else {
+      introsort_range(s, pivot + 1, right, budget, compare)
+      right = pivot
+    }
+  }
+  insertion_sort_range(s, left, right, compare)
+}
+
+fn insertion_sort_range<T>(s: mut []T, lo: isize, hi: isize, compare: fn(T, T) -> Ordering) {
+  var i: isize = lo + 1
+  while i < hi {
+    var j: isize = i
+    while j > lo && compare(s[j - 1], s[j]) == Ordering.Greater {
+      s.swap(j - 1, j)
+      j = j - 1
+    }
+    i = i + 1
+  }
+}
+
+// Places the median of the first, middle and last elements at index lo.
+fn move_median_to_front<T>(s: mut []T, lo: isize, hi: isize, compare: fn(T, T) -> Ordering) {
+  val mid: isize = lo + (hi - lo) / 2
+  val last: isize = hi - 1
+  if compare(s[lo], s[mid]) == Ordering.Less {
+    s.swap(lo, mid)
+  }
+  if compare(s[last], s[lo]) == Ordering.Less {
+    s.swap(last, lo)
+    if compare(s[lo], s[mid]) == Ordering.Less {
+      s.swap(lo, mid)
+    }
+  }
+}
+
+// Partitions [lo, hi) around a median-of-3 pivot and returns its final index.
+// Both scans stop on equal elements, so runs of duplicates split evenly.
+fn partition_range<T>(s: mut []T, lo: isize, hi: isize, compare: fn(T, T) -> Ordering) -> isize {
+  move_median_to_front(s, lo, hi, compare)
+  var i: isize = lo + 1
+  var j: isize = hi - 1
+  while true {
+    while i <= j && compare(s[i], s[lo]) == Ordering.Less {
+      i = i + 1
+    }
+    while i <= j && compare(s[lo], s[j]) == Ordering.Less {
+      j = j - 1
+    }
+    if i >= j {
+      break
+    }
+    s.swap(i, j)
+    i = i + 1
+    j = j - 1
+  }
+  s.swap(lo, j)
+  return j
+}
+
+fn heapsort_range<T>(s: mut []T, lo: isize, hi: isize, compare: fn(T, T) -> Ordering) {
+  val count: isize = hi - lo
+  var start: isize = count / 2
+  while start > 0 {
+    start = start - 1
+    sift_down(s, lo, start, count, compare)
+  }
+  var last: isize = count - 1
+  while last > 0 {
+    s.swap(lo, lo + last)
+    sift_down(s, lo, 0, last, compare)
+    last = last - 1
+  }
+}
+
+// Restores the max-heap property for the heap of size count stored at offset lo.
+fn sift_down<T>(s: mut []T, lo: isize, start: isize, count: isize, compare: fn(T, T) -> Ordering) {
+  var root: isize = start
+  while root < count / 2 {
+    var child: isize = 2 * root + 1
+    if child + 1 < count && compare(s[lo + child], s[lo + child + 1]) == Ordering.Less {
+      child = child + 1
+    }
+    if compare(s[lo + root], s[lo + child]) != Ordering.Less {
+      return
+    }
+    s.swap(lo + root, lo + child)
+    root = child
+  }
+}

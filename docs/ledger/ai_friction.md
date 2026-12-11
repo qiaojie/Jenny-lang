@@ -12,6 +12,7 @@
 | [**AF3**](#af3) | 31 行 `jenny_syntax_card.md` 未列出 `Ordering`、五大协议 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）方法签名与 `.jn` 泛型 `impl` 块写法，导致 `claude-haiku-card` 触发 `CONTEXT_GAP` 诚实中止 | `T-20261208-std-pilot-cmp` 独立验收（[`2026-12-08_std_pilot_cmp_acceptance.md`](../tests/2026-12-08_std_pilot_cmp_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后评估是否增补） |
 | [**AF4**](#af4) | `jenny_syntax_card.md` 未列出整数关联常量（`MIN`/`MAX`/`BITS`）、`isize`/`usize` 及 `checked_*`/`wrapping_*`/`unsigned_abs` 精确方法名与返回类型，导致 `claude-haiku-card` 触发 `CONTEXT_GAP`、`agy-flash-card` 经历 2 轮编译自愈（`E0348`→`E0345`） | `T-20261208-std-pilot-math-int` 独立验收（[`2026-12-08_std_pilot_math_int_acceptance.md`](../tests/2026-12-08_std_pilot_math_int_acceptance.md)） | `SKILL_GAP` | ⚪ 能力缺口 | 开放 | 待排期（Pilot 故意保留以测 `Q1`/`Q4` 消融梯度；Pilot 后与 `AF3` 一并评估是否增补） |
 | [**AF5**](#af5) | 冻结蓝图要求 `chunk_size <= 0` 时“经内建切片操作无条件故障”，编码器却在生产 `.jn` 写了测试区内建 `assert(chunk_size > 0)`；编译器因 `D269` 兼容期静默放行、`SKILL.md` `R-Std-1` 条也未给标量前置条件的无条件故障写法 | `T-20261211-s0-slice-ops` 独立验收（[`2026-12-11_s0_slice_ops_acceptance.md`](../tests/2026-12-11_s0_slice_ops_acceptance.md)） | `SKILL_GAP` / `COMPILER_DEFECT`（`D269`） | 🟡 Minor | 开放 | 待排期（`SKILL.md` `R-Std-1` 补写法与禁用提示；编译器侧随 `D269` 收紧） |
+| [**AF6**](#af6) | 编码器把稳定排序的置换步骤抽成定义在调用者之后的私有函数 `apply_permutation(s, order.as_mut_slice())`，编译器因前向引用回退签名契约误报 `E0203`（`D460`），诊断给的修法（改拥有值 / 调用点先取视图）不对路，编码器只能靠内联绕开，多花 1 轮编译自愈 | `T-20261211-s0-slice-sort` 独立验收（[`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)） | `COMPILER_DEFECT`（`D460`）/ `DIAG_RECIPE_WEAK` | 🟡 Minor | 开放 | 随 `D460` 修复关闭 |
 
 ## 条目详情
 
@@ -90,3 +91,17 @@
 - **状态轨迹**：
   - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_ops_acceptance.md`）
   - → 开放（2026-12-11，`claude-acceptance` 复核补记）：本单实现已在 `-rework1` 改为内建切片负长度故障（擦除态 `jrt` / C99 / C99 `--release` 均为 `BAD_LENGTH`，报告 `2026-12-11_s0_slice_ops_acceptance_rework.md`）；`SKILL.md` 补写法与编译器侧 `D269` 收紧仍待排期
+
+### AF6
+
+> **前向引用的私有助手函数触发 `E0203` 误报，诊断修法不对路，编码器靠内联绕开（多 1 轮编译自愈）**
+
+- **来源**：2026-12-11 `claude-acceptance` 于 `T-20261211-s0-slice-sort` 独立验收五向归因登记（报告 [`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)）
+- **归属**：`COMPILER_DEFECT`（[`D460`](./compiler.md#d460)）/ `DIAG_RECIPE_WEAK`
+- **现象与根因**：
+  - 编码器 `primary-claude-sonnet-high` 首稿（`seq_001`）在 `pub fn sort_by<T>(s: mut []T, …)` 末尾调用定义在文件更后面的 `fn apply_permutation<T>(s: mut []T, order: mut []isize)`，实参为 `order.as_mut_slice()`；`check` 报 `E0203_VIEW_STRUCT_ESCAPE`“写入 mut 去向 s 的视图含非法令牌 local:order@3；…此处使用签名契约”；
+  - 按 `R09 §4.1`，直接调用具名函数应选用被调方 `FlowImpl`（`apply_permutation` 只做 `s.swap`，没有 `order → s` 的视图流），不该拒；根因是检查器按源码顺序登记 `FlowImpl`，前向引用时回退 `FlowContract`（`D460`）；
+  - 诊断修法“改用拥有值（String / Vec<T>），或在调用点先取视图再传入”对此场景无效；编码器第 2 轮自行判断“局部视图不能和 `mut []T` 一起跨函数传递”，把置换逻辑内联进 `sort_by` 后通过（`CompileHeal = 1`，最终实现正确）。编码器得出的“规则”本身是错的，可能在后续单里被当成经验复用。
+- **建议修法 / 关闭条件**：随 `D460` 修复（`FlowImpl` 推导与定义顺序无关）关闭；修复前可在 `SKILL.md` 所有权一节补一句“同模块助手函数暂请定义在调用者之前（`D460`）”作为临时提示。
+- **状态轨迹**：
+  - 2026-12-11：开放（🟡 Minor，`claude-acceptance` 登记，来源 `2026-12-11_s0_slice_sort_acceptance.md`）

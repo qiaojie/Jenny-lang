@@ -123,6 +123,7 @@
 | [**D457**](#d457) | 同构值层变参 `fn f(...xs: i64)` 声明零诊断（`R14` 第 196、200 行有 `VariadicParam` 产生式），调用 `f(1, 2)` 却报 `E0346`“签名要求 0 个实参”：变参形参被静默丢弃，既未实现也未以 `E0109` 门禁 | `T-20261211-metaprog-proposals-review` 评审探针 `p25`（[README](../tests/2026-12-11_metaprog_review_probes/README.md)） | frontend（`VariadicParam` 解析后丢弃）+ verify/decl_check（调用元数） | 🟡 Minor | 开放 | 待排期（先定口径：补 `E0109` 门禁或实现；与 `P-29b v1.2` 异构形参包的名字解析区分规则衔接） |
 | [**D458**](#d458) | 外部包（含有清单包与无清单单文件）直接 `import std.slice.ops.{first}` 零诊断：`std` 内 `vis = "pkg"` 子模块未按 `R05` 报 `E0504_UNEXPORTED_MODULE`，`R-Std-5` 子模块 `pkg` 封装对外失效 | `T-20261211-s0-slice-ops` 独立验收探针（[报告](../tests/2026-12-11_s0_slice_ops_acceptance.md) `x_d458_std_pkg_vis`） | module/package.ts（`checkModuleGraph` 的 `E0504` 判定对 `stdTag !== null` 的边整体跳过） | 🟡 Minor | 开放 | 待排期（修后 `std` 子模块留出探针须改经门面或包内路径导入） |
 | [**D459**](#d459) | `std_test` 规模探针对不终止（或极慢）目标逐点跑满 `--scale-budget`：同组较小规模点已 `timeout` 仍继续跑更大 N，且无墙钟上限，最坏耗时约为“点数 × 单点预算 × 约 1.5 s/百万步”；M3 变异（循环置换删收尾）在 40 点规模探针、预算 2 亿步下空转 47 分钟仍未结束 | `T-20261211-s0-slice-sort` 独立验收变异脚本卡住（2026-12-11 `claude-code` 排查实测） | tools/std_test/runner.ts（Step 3b 规模探针逐点循环） | 🟡 Minor | 开放 | 待排期（判定正确、只耗墙钟；变异验收与编排均受拖累） |
+| [**D460**](#d460) | 同模块直接调用**定义在调用者之后**的具名函数时，所有权检查器查不到被调方 `FlowImpl`，回退 `FlowContract`，对“`mut` 视图形参 + 另一个局部 `mut` 视图实参”的调用误报 `E0203`（诊断注“此处使用签名契约”）；同样的函数挪到调用者之前即零诊断，与 `R09 §4.1`“直接调用选用 `FlowImpl`、调用图强连通分量求不动点”不符 | `T-20261211-s0-slice-sort` 独立验收（编码器首轮 `E0203` 自愈归因；[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)，探针 `x_d460_forward_ref_e0203`） | verify/ownership/origin.ts（无 `FlowImpl` 时回退契约）+ verify/ownership/flow.ts（按源码顺序逐函数登记 `ledger.impls`） | 🟡 Minor | 开放 | 待排期（误拒，不漏报；std 编码器已因此多 1 轮自愈，见 `AF6`） |
 
 ## 条目详情
 
@@ -1598,6 +1599,19 @@
 - **修法 / 关闭条件**：① Step 3b 同组某点 `timeout` 后，该组更大 N 的点不再执行，直接记 `timeout`（标注“组内早停”），组判定不变；② 可选：加单点或整进程墙钟上限（如 `--time-limit`），超限记 `timeout`；③ `tools/tests` 补一条“不终止目标 + 多点规模探针”回归用例，锁定总耗时与判定。关闭条件：不终止目标在默认预算下的规模探针耗时与“每组一个超时点”同量级，判定与现状一致
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-11 `claude-code` 登记；实测基于 `orch/T-20261211-s0-slice-sort` @ `3e036d18f` 的 `tools/std_test`，与 `develop` @ `b1739069e` 同）
+
+### D460
+
+> **同模块前向直接调用回退签名契约，误报 `E0203`（定义顺序依赖）**
+
+- **来源**：`T-20261211-s0-slice-sort` 独立验收（[报告](../tests/2026-12-11_s0_slice_sort_acceptance.md)）：编码器 `primary-claude-sonnet-high` 首稿在 `sort_by` 里调用定义在其后的 `apply_permutation(s, order.as_mut_slice())`，`check` 报 `E0203`，第 2 轮把置换内联后通过；探针 [`x_d460_forward_ref_e0203/probe.jn`](../tests/2026-12-11_s0_slice_sort_acceptance_probes/x_d460_forward_ref_e0203/probe.jn)；2026-12-11 经 `ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/verify/ownership/origin.ts`（调用点 `ctx.ledger.impls.get(calleeKey)` 未命中即走 `FlowContract`，注释明写“无 FlowImpl 的调用（前向引用 / …）”）、`compiler/src/verify/ownership/flow.ts`（函数检查完才 `ctx.ledger.impls.set`，按源码顺序登记，没有调用图拓扑序或强连通分量不动点）
+- **运行违例**：否（只多拒，不漏报）
+- **现象**：`R09 §4.1` 调用点摘要选用规则写明“直接调用具名函数 → 目标的 `FlowImpl`”，`FlowImpl` 在调用图强连通分量上求最小不动点；“已接受后果”只列了 `dyn` / 函数值 / 类型形参约束调用三类保守误拒，没有“前向引用”。实测：`fn caller(s: mut []str) { var order: Vec<isize> = Vec.new(); perm(s, order.as_mut_slice()) }` 后接 `fn perm(s: mut []str, order: mut []isize) { s.swap(0, 1) }`，`check` 报 `E0203_VIEW_STRUCT_ESCAPE`“写入 mut 去向 s 的视图含非法令牌 local:order@1；…此处使用签名契约”；把 `perm` 挪到 `caller` 之前即零诊断。泛型版本（`fn perm<T>(s: mut []T, order: mut []isize)`）同样复现；被调方形参不含视图（如 `mut []i64`）时契约边在实例化后被丢弃，不复现。合并基线 `b1739069` 的 `compiler/src` 与本单一致，属既有缺陷
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-11_s0_slice_sort_acceptance_probes/x_d460_forward_ref_e0203/probe.jn`（期望零诊断；实得第 8、17 行两处 `E0203`，第 31 行同形但被调方在前的调用零诊断）
+- **修法 / 关闭条件**：所有权检查前先按模块内调用图拓扑序（强连通分量内迭代到不动点）推导 `FlowImpl`，或对前向引用先推导被调方摘要，保证直接调用结果与定义顺序无关；补“前向引用 + 局部 `mut` 视图实参”正例语料（泛型与非泛型各一）。另：误报诊断的修复建议（“改用拥有值 / 在调用点先取视图”）对本场景无效，修复时一并核对诊断文案
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-11 `claude-acceptance` 登记；验收对象提交 `3e036d18` 实测）
 
 ## 临时措施
 

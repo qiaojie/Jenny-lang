@@ -46,3 +46,36 @@
 ## 不做什么
 
 - **严禁修改** `library/std/slice/sort.jni`、`library/std/Tapestry.toml`、`library/std/CHECKLIST.md` 及其他任何标准库或编译器文件。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-11
+- **目标模块：** `library/std/slice/sort`（`library/std/slice/sort.jn`）
+- **实测指标：** primary-claude-sonnet-high(primary): Static@1=❌, Func@1=❌, Heal=1c/0b, SHR=0
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-12-11（首轮会话超时熔断，按用户裁定 Q1 选 A 续跑收尾）
+- **报告：** [`2026-12-11_s0_slice_sort_acceptance.md`](../tests/2026-12-11_s0_slice_sort_acceptance.md)（`PASS_WITH_NOTES`）
+- **要点：** 冻结蓝图（`.jni`、`Tapestry.toml`、`CHECKLIST.md`）0 字节改动；`sort.jn` 9 个函数审查正确。留出 28/28 在 `jrt` 与 C99 64/32 位（ASan+UBSan）通过，`live=0`。规模探针（含针对本实现生成的三数取中杀手序列）α 为 1.12～1.31，平方对照组 1.99；`is_sorted*` / `sort_unstable*` 全部规模点零分配。11 刀撤回变异全部击杀。
+- **附注：** 新登记 `D460`（前向直接调用回退签名契约，误报 `E0203`）与 `AF6`（编码器因此多 1 轮自愈）；`O(N log N)` 没有硬门禁（撤掉 Heapsort 兜底只有规模 α 能识别）；蓝图测试走不到 Heapsort 兜底；`compiler.md` 与 `develop` 上的 `D459` 合并时需手工排序。
+
+---
+
+## 人工决策记录（Q1：claude 调用超时（3600 秒（含宽限 30m 无操作）））
+
+- **选择：** A（A（推荐）：用原 sessionId 续跑（retry））；动作：resume（→ ACCEPTING）
+- **说明：** 上轮超时是变异 M3 死循环在 2 亿步规模预算下空转约 50 分钟（见 D459），不是验收体量问题。run_mutations.py 已改为 300s 超时记 timeout；M1–M11 结果已在 /tmp/acc_sort_gen/mut.log 和本会话上下文里（M3 超时即判被杀），不要重跑变异和 2 亿步规模探针，直接收尾：写验收报告、提交、出回执。
+- **拍板人与时间：** human，2026-12-11 19:48:48 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261211-s0-slice/decisions/T-20261211-s0-slice-sort_Q1.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-12-11（合并基准 `ec695389` 后复核，复核对象 `839554c6`）
+- **报告：** [`2026-12-11_s0_slice_sort_acceptance_rework.md`](../tests/2026-12-11_s0_slice_sort_acceptance_rework.md)（`PASS_WITH_NOTES`，含“合并解冲突清单”）
+- **要点：** 合并只在 `compiler.md` 里把基准的 `D459` 与本单的 `D460` 按编号顺序并存。`sort.jn`、编译器、库、规范相对上一轮验收对象零改动，冻结蓝图 0 字节改动。合并提交上 28/28 留出复跑通过（`a` 文件含 C99 64/32 位 + ASan/UBSan，live=0）。按用户裁定 Q1 沿用上一轮的规模探针与 11/11 变异结果。
