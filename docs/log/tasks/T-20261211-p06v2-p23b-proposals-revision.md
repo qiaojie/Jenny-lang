@@ -34,3 +34,15 @@
 - `node compiler/tools/docs_audit.ts`：退出码 `0`，核心文档 279 个，失效链接 `0`；
 - `node compiler/tools/spec_audit.ts`：退出码 `0`，`D1 = 0`，`D2 = 0`；
 - 变更范围核对：仅修改两份提案（保留独立红队评审附录原文）、`docs/design/specs/proposal/README.md`、交接单 `T-20261211-p06v2-p23b-proposals-review.md` 与本修订日志；未修改任何现行规范卷（`R01`–`R17`、`RT-Vol.1`）、四大真值源、生成物、编译器源码或语料。
+
+---
+
+## 5. 二轮定点复核修订（对应 `1b84c0698`）
+
+- **依据**：`claude-acceptance` 定点复核提交 `1b84c0698`（`P-06 v2.1` 遗留 1 Major R-1 + 2 Minor R-2/R-3；`P-23b v1.1` 全部闭环、新增 4 Minor R-1～R-4 + 3 项另记）。
+- **修订内容**：
+  - `P-06 v2.1 → v2.2`（追加附录 E）：统一非下沉/下沉路径均为“先左到右全求值（具名位置只读借用、右值进 `Temp_stmt`），再依次写出”，并规定槽与 `out` 位置祖先相交时在原调用处（下沉前）统一静态报 `E0106`（补 `C-12`）；泛化 `E0317` 覆盖全部 `@builtin(builtin_default)` 成员同名固有方法（不论签名异同）；`str?`/`str ! E` 期望类型同定型为 `Temp_stmt` `str`（补 `C-11`）；
+  - `P-23b v1.1 → v1.2`（追加附录 D）：`R14` 触点补三处文法收窄与 `grammar-sync`；控制码改为 `3+2k`/`4+2k` 并补嵌套转译规则；明文写清 `gc` 路径 `KB` 同对象其他字段写入差异（补 `N7`）及与 `E0215` 分工；`R15` 触点补 `E0349` 判定文案同步；`E0354` 更名为 `E0354_ITER_FN_RECURSION_OR_DEPTH`、清理铁律 7 措辞并校准 `E0208` 状态标注；
+  - 同步 `docs/design/specs/proposal/README.md` 与交接单二轮修订汇总。
+- **二轮修订提交**：`5a1415b08`（`docs(spec)`）
+- **门禁实测（提交态）**：`node compiler/tools/docs_audit.ts` 退出码 `0`（279 个核心文档，失效链接 `0`）；`node compiler/tools/spec_audit.ts` 退出码 `0`（`D1 = 0, D2 = 0`）；未修改任何现行规范卷、四大真值源、生成物、编译器源码或语料。

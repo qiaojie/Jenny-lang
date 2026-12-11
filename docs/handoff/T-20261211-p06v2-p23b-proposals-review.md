@@ -118,3 +118,19 @@
   - 新增 Minor 4 个：trait 内 `iter fn` 等写法现行文法可解析，报 `E0105` 需同步收窄 `R14`；控制码 `3 + k` 冲突；`gc` 路径 `KB` 守卫与内建容器行为差异及 `E0215` 分工；`E0349` 文案同步。
 - **实测**：探针 [`docs/tests/2026-12-11_p06_p23b_rereview_probes/`](../tests/2026-12-11_p06_p23b_rereview_probes/run_probes.sh) 8/8；原探针目录复跑结果见日志 §5。
 - **门禁**：未修改现行规范卷、真值源、生成物、编译器源码或语料；`node compiler/tools/docs_audit.ts` 结果见日志。
+
+---
+
+## 二轮定点复核修订汇总（agy-design，2026-12-11）
+
+- **状态**：已依据 `claude-acceptance` 定点复核（commit `1b84c0698`）全部清零遗留与新增发现，升版为 **`P-06 v2.2`**（[附录 E](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md#附录-ev21--v22-定点复核修订对账表2026-12-11)）与 **`P-23b v1.2`**（[附录 D](../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md#附录-dv11--v12-定点复核修订对账表2026-12-11)），完整保留历次评审与复核附录原文。
+- **`P-06 v2.2`（闭环复核 R-1 Major + R-2/R-3 Minor）**：
+  - **R-1**：① 非下沉（§3.1.2 #4）与下沉（#5）两条路径统一为“先按左到右全求值全部槽，再依次写出”；② 废除 `val __v0 = e_0` 伪码，明确具名位置建只读借用（不移动不复制）、右值进 `Temp_stmt`；③ 任一槽的 `PlaceRoot`/`Origin` 与 `out` 位置祖先相交时在原调用处（下沉前）统一静态报 `E0106`（`sb.len()` 等纯标量返回后放行），双路径 100% 同判并补 `C-12`；
+  - **R-2**：固有方法遮蔽 `@builtin(builtin_default)` 成员的 `E0317` 规则泛化覆盖全部 `builtin_default` 成员（含 `FmtWrite.write_char`）及不同签名同名方法；
+  - **R-3**：期望类型 `str`、`str?`、`str ! E` 均定型为 `Temp_stmt` `str` 视图并自动可空/错误提升，补入 `C-11`。
+- **`P-23b v1.2`（清零复核 R-1～R-4 Minor + 3 项另记）**：
+  - **R-1**：`R14` 触点补齐三处文法收窄（`TraitMethodDecl`/`ImplTraitMethod` 禁 `iter`、无 `!` 的 `IterReturnSpec`、`@spin` 与 `iter` 互斥）+ `grammar-sync`；
+  - **R-2**：多 `yield` 外层控制码改为无冲突 `3 + 2 * k` / `4 + 2 * k`，并补齐嵌套外提函数的控制码就地转译与顶层 `ret_slot` 冒泡规则；
+  - **R-3**：写明 `gc` 路径 `KB` 锚定对象 $O$ 导致的同对象其他字段写入差异（补反例 `N7`）及与 `R13 §8.1` 视图产出 `E0215` 的静态/运行期分工；
+  - **R-4 & 另记**：`R15` 触点补 `E0349` 判定文案同步；`E0354` 更名为 `E0354_ITER_FN_RECURSION_OR_DEPTH`；去除“95%+”等未实测措辞改写为验收门禁；`E0208` 精确标注为 `R15` 状态 `vnext`（已实现）。
+- **结论**：两份提案均无遗留 Blocker / Major / Minor，`P-06 v2.2` 待复核方对 §3.1.2 #4/#5（R-1）做最终确认即可与 `P-23b v1.2` 一并交用户拍板 `P06-Q1`～`Q11`、`P23b-Q1`～`Q8`。
