@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -60,6 +60,12 @@
 
 - **做了什么**：被怀疑的提交 478c0627e 只新增了 8 个编排文档，分别是本批和 s3-spin-1 批的交接单、batch.json、fuzz_seeds.json 和 plan.md，一行编译器代码都没改。仓库里 InlineBuf 目前只出现在三处预留注释中，内建蓝图 slots.jni 还没有声明它；D394、D395 两张台账卡仍未关闭；本地和远端都没有本单的 orch 工作分支，只有一个属于 P-41 评审单的 worktree，主工作区也是干净的。交接单说的前置条件 P39-3（87aea02f）确实已经在 develop 上，所以同意放行开工。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 38s · 测试耗时 0s · Token 330.0k（in 20 / out 3.3k / think 415 / cache 282.6k） · $0.47 · 12 轮
+
+#### 步骤 2：第 0 步：触点扫描与设计卡（2026-12-12 15:06:30 +09:00）
+
+- **做了什么**：本轮完成了 InlineBuf、D394 和 D395 的第 0 步触点扫描与设计卡，尚未改动任何实现代码。实测确认 D394 在 C99 后端本就正常运行，问题只在参考运行时的契约纯观察读冲突；D395 的根因同时落在常量泛型 impl 模式匹配和借用检查键未按常量求值归一化。此外确认本机已安装 Lean 工具链，编码期可以直接同步形式化向量而无需留滞后豁免，且所有改动与并行车道完全隔离、无待用户拍板事项，可提交独立核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m36s · 测试耗时 0s · Token 478.3k（in 419.6k / out 58.7k / think 27.0k / cache 6.89M） · 1 轮
+- **相关产出**：提交 `e4b5af25` · [docs/log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -67,9 +73,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-p39-1-inline-buf-d394-d395 · P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 38s（Agent 38s + 测试 0s）
-- **累计 Token 与费用**：claude 330.0k ($0.47)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 9m14s（Agent 9m14s + 测试 0s）
+- **累计 Token 与费用**：agy 478.3k · claude 330.0k ($0.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [详细流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
