@@ -177,3 +177,17 @@
   2. 局部绑定收集漏了 `while … is P(v)` 的绑定和带语句属性的 `val`/`var`（`AnnotatedStmt`），这两种情形报 `E0347` 而不是 `R19 §2.3` 规定的 `E0344`（有 `E0316` 兜底，无健全性影响）。
 - **返工清单**：见报告 §6（改回 `"freestanding"` 并补正反例与封闭值集逐值扫描；补齐两种绑定形态及回归、纳入 M4 变异；更新日志并重跑 `regress --full`）。
 - 台账 `D166` / `D241`、`P-30` 提案状态与 `docs/plan/todo.md` 本轮不追加验收状态。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-12 返工第 1 轮，核心修复提交 `63bc9f9a4`）
+- **返工交付内容（均为根本解决，临时补丁 0 项）**：
+  1. **修正 `spin.target_os` 封闭值 `"freestanding"`**：将 `compiler/src/sema/target_config.ts` 的 `TargetOs`、`SPIN_TARGET_OS_SET` 与 `parseTargetTriple`（`none`/`elf`/`eabi`/`eabihf`/`wasm32-unknown`）以及 `compiler/src/jenny_cli.ts` 的 `--target-os` 校验与帮助文案统一改回规范值 `"freestanding"`（`R19 §3`、`P-30 §3.2.1`）。
+  2. **补齐局部绑定收集**：在 `compiler/src/sema/spin_prune.ts` 为 `WhileStmt` 补充 `collectCondIsBindings` 并并入循环体局部集合；新增 `collectStmtBindings` 在 `pruneBlock` 中解包任意层 `AnnotatedStmt` 包裹的 `ValStmt`/`VarStmt`/`GuardStmt`；同步补齐 `BinaryExpr("&&")` 与 `MatchArm.guard` 的 `is` 绑定透传。
+  3. **回归用例与变异补强**：新增 4 条单分支 `spec_corpus` 语料（`E0344-N13` `"none"` 反例、`E0344-N14` `while-is` 绑定、`E0344-N15` `@safe val` 绑定、`E0344-P5` 全部 5 项字符串属性 17 个封闭值合法比较扫描；先红 `0/4` → 修复后 `4/4` 绿）与 4 项 `compiler/tests/sema/spin_if_tests.ts` 专项回归（总计 **25 / 25** 通过），覆盖 `--target-os=freestanding`、`--target=riscv64-unknown-none-elf`、`spin.target_os == "none"`、17 个封闭值逐值扫描与两类绑定精确报 `E0344`（无 `E0347`）；留出探针 `a01`–`a05` 全部核验通过。
+- **实测数字（提交 `63bc9f9a4`，详见[任务日志](../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md)）**：
+  - `node tools/orchestrator.ts verify`：**通过（耗时 1065.1s，已入账）**，`preflight` 全通（`impact_scan` 0 预测外变化；`patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`；`formal/` SKIP），`regress 50/50`，`regress --catalog` 一致；
+  - `cd compiler && node tools/regress.ts --full`：**50 / 50 通过 + `E16x` 语料交叉校验通过**（耗时 1054.1s；`E9` 含 25/25 `spin_if_tests`、`E16` 3337/3337、`E16x` 3359 条 × 5 遍 + CLI 壳抽检 16 条差异 **0**、`E19` tsc 0 错、`E23`/`E24` 健全性缺陷 **0/0**、`E50` clang `80+4` + GCC 常驻档通过）；
+  - 导出副本回撤变异（M4a `WhileStmt` `collectCondIsBindings`、M4b `AnnotatedStmt` 解包、M4c 全量 11 类局部绑定遮蔽、M5 `freestanding → none`）：**4 / 4 全部击杀并恢复转绿**。
+- **台账与提案**：`D166`/`D241` 与 `P-30` 维持“自检通过，待独立验收”，未触碰 `docs/plan/todo.md` 及任何禁改区。

@@ -475,3 +475,52 @@
 - `S3-Spin-4`：`@spin fn<T>`、`@spin for $k`、`@spin error`、`$` 词法与 `.spun/` 两阶段管线（当前 `@spin fn`/`@spin for` 报 `E0109`，`$` 保持词法 `E0105`）；
 - `spin.feature(...)` 与 `Tapestry.toml [features]`（当前稳定报 `E0109`）；
 - `G-65`：`R19 §3.1` 封闭值集是否扩展 32 位 x86/ARM 与 BSD 目标待用户裁定。
+
+---
+
+## 返工阶段记录（REWORK #1，2026-12-12）
+
+针对独立验收报告 [`2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md`](../../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md) 退回的 2 项本单引入局部缺陷，按 `plan → tests（先红）→ fix（转绿）→ mutate → verify + regress --full` 完成闭环修复：
+
+### 1. 做了什么
+
+- **缺陷 1 根治（`spin.target_os` 封闭值 `"freestanding"`）**：
+  - 修改 [`compiler/src/sema/target_config.ts`](../../../compiler/src/sema/target_config.ts)：将 `TargetOs`、`SPIN_TARGET_OS_SET` 与 `parseTargetTriple` 中 `none`/`elf`/`eabi`/`eabihf`/`wasm32-unknown` 的映射目标从 `"none"` 统一修正为规范值 `"freestanding"`（`R19 §3`、`P-30 §3.2.1`）；
+  - 修改 [`compiler/src/jenny_cli.ts`](../../../compiler/src/jenny_cli.ts)：同步 `--target-os` 参数校验错误文案与 `check`/`run`/`build`/`test` 及顶层 `USAGE` 帮助文案为 `linux|macos|windows|wasi|freestanding`。
+- **缺陷 2 根治（局部绑定收集补齐 `while ... is` 与 `AnnotatedStmt`）**：
+  - 修改 [`compiler/src/sema/spin_prune.ts`](../../../compiler/src/sema/spin_prune.ts)：
+    - `pruneStmt` 的 `WhileStmt` 分支对 `stmt.cond` 调用 `collectCondIsBindings` 并并入循环体 `bodyLocals`；
+    - 新增 `collectStmtBindings` 辅助函数，在 `pruneBlock` 中透传解包任意层 `AnnotatedStmt` 包裹的 `ValStmt`/`VarStmt`/`GuardStmt` 并收集局部绑定；
+    - 同步补齐 `pruneExpr` 中 `BinaryExpr("&&")` 左侧 `is` 绑定向右侧透传，以及 `MatchArm.guard` 中的 `is` 绑定向臂体透传，确保全 AST 局部绑定收集无死角。
+- **回归语料与单测补强**：
+  - 新增 4 条单分支 `spec_corpus` 语料（[`E0344-N13.jn`](../../../compiler/tests/spec_corpus/E0344/E0344-N13.jn) `spin.target_os == "none"` → `E0344`、[`E0344-N14.jn`](../../../compiler/tests/spec_corpus/E0344/E0344-N14.jn) `while ... is` 绑定引用 → `E0344`、[`E0344-N15.jn`](../../../compiler/tests/spec_corpus/E0344/E0344-N15.jn) `@safe(...) val` 绑定引用 → `E0344`、[`E0344-P5.jn`](../../../compiler/tests/spec_corpus/E0344/E0344-P5.jn) 全部 5 项字符串属性 17 个封闭值逐值合法比较扫描）；
+  - 扩充 [`compiler/tests/sema/spin_if_tests.ts`](../../../compiler/tests/sema/spin_if_tests.ts)（21 项 → 25 项）：覆盖 `--target-os=freestanding` 正例与 CLI 校验、`spin.target_os == "none"` 与 `--target-os=none` 反例、`--target=riscv64-unknown-none-elf` 与 `wasm32-unknown-unknown` 推导 `freestanding`、5 项字符串属性共 17 个封闭值逐值合法比较与覆盖命中扫描，以及 `while ... is` / `AnnotatedStmt`（`val`/`var`）遮蔽模块 `const` 与无同名 `const` 精确报 `E0344`（不报 `E0347`）回归。
+- **台账与提案**：`docs/ledger/compiler.md` 中 `D166`/`D241` 及 `P-30` 提案与总表维持“自检通过，待独立验收”，无需重复追加轨迹。
+
+### 2. 根本解决 / 临时补丁判定表（返工轮）
+
+| 修复项 | 性质 | 说明 / 退役计划 |
+| :--- | :---: | :--- |
+| `target_config.ts` & `jenny_cli.ts` 统一修正 `"freestanding"` 封闭值 | **根本解决** | 单一真值源与 CLI 参数校验同步修正，零绕路 |
+| `spin_prune.ts` 补齐 `WhileStmt` / `AnnotatedStmt` / `&&` / `MatchArm.guard` 局部绑定收集 | **根本解决** | 统一按 AST 作用域结构收集全部 11 类词法绑定，无特判 |
+| 临时补丁数量 | **0 项** | 无新增临时补丁 |
+
+### 3. 返工提交记录
+
+- `63bc9f9a4` — `[agy-code] fix(sema): 修正 target_os freestanding 封闭值并补齐 while-is 与 AnnotatedStmt 局部绑定收集`
+
+### 4. 返工实测验证结果（提交 `63bc9f9a4`）
+
+- **G2 先红后绿**：
+  - 修复前：新增 4 条语料 `0/4` 通过（`E0344-N13` 缺 `E0344`、`E0344-N14` 报 `E0347`、`E0344-N15` 报 `E0347`、`E0344-P5` 多 `E0344`），`spin_if_tests.ts` 在新增项 `#15` 变红；
+  - 修复后：4 条新语料 `4/4` 全绿，`spin_if_tests.ts` **25 / 25** 全部通过；验收留出探针 `a01`（`--target-os=freestanding` 零 `E0344`）、`a02`（`E0344`）、`a03`（`E0344`，无 `E0347`）、`a04`（`E0344`，无 `E0347`）、`a05`（`E0344` + `E0316`）全部符合规范。
+- **回撤变异实测（4 组，基于 `git archive 63bc9f9a4` 导出临时副本，测后自动删除）**：
+  - **M4a（撤回 `WhileStmt` 的 `collectCondIsBindings`）**：`E0344-N14` 立即变红（报 `E0347` 缺 `E0344`），`spin_if_tests.ts` 变红；恢复后全绿；
+  - **M4b（撤回 `collectStmtBindings` 对 `AnnotatedStmt` 的解包）**：`E0344-N15` 立即变红（报 `E0347` 缺 `E0344`），`spin_if_tests.ts` 变红；恢复后全绿；
+  - **M4c（撤回全部 11 类局部绑定遮蔽检查）**：`E0344-N14`、`E0344-N15` 及 `spin_if_tests.ts` 全部变红；恢复后全绿；
+  - **M5（将 `target_config.ts` 中 `"freestanding"` 改回 `"none"`）**：`E0344-N13`（缺 `E0344`）、`E0344-P5`（多 `E0344`）及 `spin_if_tests.ts` 全部变红；恢复后全绿。
+- **主控自检 `node tools/orchestrator.ts verify`（提交 `63bc9f9a4`，耗时 1065.1s，已入账）**：
+  - `preflight`：通过（`impact_scan` 0 预测外变化；`patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`；`formal/` 未触及 SKIP）；
+  - `regress`：**50 / 50** 全绿；`regress --catalog`：**一致**。
+- **全量回归 `cd compiler && node tools/regress.ts --full`（提交 `63bc9f9a4`，耗时 1054.1s）**：
+  - **50 / 50 项通过 + `E16x` 语料交叉校验通过**：`E1–E4` 零漂移、`E9` 含 25/25 `spin_if_tests`、`E15` D1=0/D2=0、`E16` `3337/3337` run 通过（共 3359 条）、`E16x` `3359 条 × 5 遍 + CLI 壳抽检 16 条差异 0`、`E19` `tsc 0 错误`、`E23` 健全性缺陷 `0/0`、`E24` 健全性缺陷 `0/0`、`E34` 缺归属 `0`、`E37` `9/9`、`E42` `149/149 + 258/258`、`E43` `0` 违规、`E48` `18/18`、`E49` `19/19`、`E50` clang `runtimeDiffPassed=80, compileOnlyDriverLimitPassed=4, exempt=0, failed=0` + GCC 常驻档通过。
