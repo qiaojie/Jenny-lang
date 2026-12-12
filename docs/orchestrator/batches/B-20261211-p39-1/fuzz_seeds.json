@@ -23,6 +23,18 @@
       "task_id": "T-20261211-p39-1-inline-buf-d394-d395",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-12T07:45:35.247Z"
+    },
+    {
+      "seed": 805380003,
+      "task_id": "T-20261211-p39-1-inline-buf-d394-d395",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-12T08:37:39.218Z"
+    },
+    {
+      "seed": 805380004,
+      "task_id": "T-20261211-p39-1-inline-buf-d394-d395",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-12T08:38:26.348Z"
     }
   ]
 }
