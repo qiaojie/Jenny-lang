@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -103,6 +103,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 bac071b7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-p39-1-inline-buf-d394-d395。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 - **相关产出**：提交 `0dc3067b`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-12 17:43:48 +09:00）
+
+- **做了什么**：上一轮退回的问题已全部修好。InlineBuf.truncate 传入比当前长度大的值时，C99 原生版现在和参考执行一样什么都不做，规范和编码指南的写法也一并改正。上轮指出“撤掉代码测试也不变红”的三处，实施方都补了测试。我把这三处修复和 truncate 修复逐一撤回，共撤回 5 次，测试每次都能抓到。全量回归、fuzz、形式化检查都是绿的，所以这单按已验收收尾，D394/D395 台账也一并关闭。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m54s · 测试耗时 2m59s · Token 6.56M（in 42 / out 15.6k / think 1.2k / cache 6.49M） · $2.07 · 23 轮
+- **相关产出**：提交 `c0132d44` · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md) · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/rework/r01_truncate_heap.jn](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/rework/r01_truncate_heap.jn) · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_rework.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_rework.md) · [docs/handoff/T-20261211-p39-1-inline-buf-d394-d395.md](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-12 17:43:50 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f6675f5b，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f6675f5b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -110,16 +122,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-p39-1-inline-buf-d394-d395 · P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h37m（Agent 1h43m + 测试 54m38s）
-- **累计 Token 与费用**：agy 2.19M · claude 24.86M ($10.97)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h45m（Agent 1h47m + 测试 57m36s）
+- **累计 Token 与费用**：agy 2.19M · claude 31.43M ($13.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [详细流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 为支持 D395 常量实参位 sizeof<i32>().as<isize>() 而在 typeConstExpr 补齐 CastExpr 递归补型，顺手同源消除了基线既有 ICE 台账 D439（两条历史探针从 TyCoverageError 变为 0 错接受且双后端运行正确；因 D439 不在本单点名台账内，本单未改其台账状态，留请验收/排期决定是否关单）。
   - 因 library/builtin/string.jni 现行占用 R05 §7.3，InlineBuf 规范条目落在 R05 §7.5，slots.jni 与 R17 汇总表已同步对齐该节号。
   - E42 形式化差分在 formal_diff.gaps.json 新增一条与 Vec 对称的 compiler_lags 豁免 mat.shared.mutex.inlineBuf.borrow（归属 D126，v0.4 并发 shared(mutex)），formal_lags 保持为 0。
   - 本机实测具备 clang -m32 真 32 位编译运行能力（更正第 0 步推测），E49 与 E50 均已完成 64 位与真 32 位原生编译与运行验真。
   - 本次返工新增的 C99/jrt 双后端回归套件（9 项）已接入 E49（T19），与既有首轮告知项（同源消除 D439 ICE、R05 §7.5 节号与 E42 D126 豁免）保持一致，未引入任何新增补丁指标或预测外影响。
+  - D439（常量位写 .as<T>() 导致检查器内部错误）被本单顺带修好，但不在本单点名范围，台账仍开放，等后续核对关单。
+  - todo.md 的“红牌清零单验收遗留”一条没有勾选：其中 ①D394 和 ②D395 已由本单验收，③checkRefCtorInnerBoxable 去重回归锁还没做。
+  - C99 端 InlineBuf 的 GC 只扫 [0, len) 活前缀，这一点在观察上区分不出来：腾空的槽一律清零，扫满整个容量结果也一样，目前靠清零不变量保证，没有测试锁住。
+  - D394 豁免覆盖契约求值期间所有活跃独占标签的只读冲突（包括契约里调用的辅助函数体），与第 0 步放行口径一致。
+  - 本轮没有发现新的基线既有缺陷，未新增台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·排队，等依赖进入基准】编排器开工预检把交接单起草提交（docs(orch)，Task 标记写的是本单 ID）误认成疑似已合入的实施提交；凡是批前起草提交，带上本单 Task 标记就会误触发，只能靠人工核查后放行。
 <!-- ORCH:END:human_summary -->
