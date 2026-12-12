@@ -135,3 +135,23 @@
 ## 完成情况汇总
 
 *（待实施方与独立验收方按流程填写。）*
+
+## 第 0 步核对补充（claude-acceptance，2026-12-12）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【值位置判定细则】inValuePos 只由“块尾 tail”继承外层；任何块（含 IfExpr/MatchArm/CatchExpr/值位 SpinExpr 块）中的非块尾 ExprStmt 一律按语句位处理，可以省略 else。须补正例：值位 if 块内非块尾写 `@spin if c { x = 1 }`（不带 else），应当放行，防止误报 E0345。
+- 【穷举遍历 + 零残留断言】spin_prune 必须用通用子节点枚举（对齐 core/ast.ts 的 NON_CHILD_KEYS 口径）遍历全部携带表达式的位置，不能手工列举：契约 requires/ensures/invariant、const/static 初值、impl 与 trait 默认方法、test 块、闭包、[N]T 长度表达式等。裁剪完成、进入 resolveModule 之前加一道断言：残留的 SpinIfDecl / SpinExpr(form=="if") 必须为 0，残留即带位置报内部错误，不得静默流到 synth（D241 的根因就是 synth 对未知节点返回 null）。为契约位、const 初值位、trait 默认方法位各补 1 条回归。
+- 【指针位宽真正单源】frontendRun / frontendRunAll（check_file.ts:571）/ prepareCheckedCoreProgram 现有的 targetPtrBytes 参数（c99_diff.ts:1987/2001/2100/2129 以 {targetPtrBytes:4} 调用）必须直接作为 TargetConfig.targetPtrBytes 的输入，不得再新增一个各自取默认值的 targetOverrides.targetPtrBytes。CLI 的 C99 路径（jenny_cli.ts:1104 的 c99Cli.targetPtrBytes）与 spin 求值读取同一个解析结果。c99_diff 里的 jrt 侧 parseSource（L1444/L2076）在 32 位差分时必须拿到与 C99 侧相同的 TargetConfig，否则 `spin.target_pointer_width == 32` 分支在两个后端会选得不一样。
+- 【gc_policy 优先级只留一份】不要在 target_config.ts 里重抄一遍 `opts.gcPolicy ?? rootBuild.gcPolicy ?? "cyclic"`：把优先级判定（含 isManifestLess 时不读 rootBuild 的条件）收进 sema/target_config.ts 的唯一函数，让 verify/gc/gc_policy.ts:resolveEffectiveGcPolicy 改为调用它（verify→sema 依赖方向合法，不违反 E43）。
+- 【CLI 撞名】jenny run 已有裸 `--profile`，含义是 jrt 操作计数（jenny_cli.ts:87/663/684）。新增的构建档覆盖参数不得复用 --profile 这个名字（建议 --build-profile=<debug|release|test>，或另取不冲突的名字），原有 run --profile 的行为和测试保持不变。同时在设计卡写明 --release、jenny test 默认 "test"、显式覆盖参数三者的优先级，帮助文案与 R19 保持一致。
+- 【三元组 / 宿主映射表】设计卡须给出 process.platform / process.arch / 三元组各段映射到 R19 封闭值集的显式表。封闭集之外的取值（如 i686、armv7、ia32、freebsd）不得静默映射成集合内某个值；不含 @spin 的现有 `--target=<triple>` 构建，退出码不得因此改变；只在求值到该属性时失败关闭。同时在 docs/ledger/spec_gap_ledger.md 登记“封闭值集未覆盖 32 位 x86/ARM 等目标”的缺口，交用户裁定。
+- 【宿主无关】所有涉及 spin.* 的 regress / E50 / spec_corpus 用例都必须显式写死 target 覆盖参数（os/arch/bits/profile/gc_policy），保证 Windows 回归（50/50）和 aarch64 宿主下结果一致；只有专门验证“宿主默认推导”的用例才允许不写死。
+- 【R14 照抄拍板文法】R14 附录 A 按 P-30 §3.8.1 已拍板的产生式誊写：@spin for 的循环变量是 MetaIdent（"$" , Ident），不是普通 Ident；const fn 用独立的 ConstFnDecl（`-> TypeExpr` 必填），不要把 "const" 塞进通用 FnHeader（否则会顺带扩到 trait 方法、可省返回等拍板之外的形态），两者都标为 deferred。解析器可以在识别到 `@spin for` 前缀时直接报 E0109 并跳过整块恢复；含 `$` 时按交接单 §2.4 保持词法 E0105。
+- 【规范允许但本切片未实现的条件原子报 E0109】P-30 §3.2.1 把 sizeof / alignof / typeid<Concrete>()、const fn 调用、模块级 const（含从其他模块导入的常量）都列为合法的第一类原子。本切片没有实现的这几类在条件里命中时，必须报 E0109_DEFERRED_FEATURE_NOT_IN_MVP（同样要遵守短路规则），不得报 E0344（那等于宣告它们在规范上不合法）。E0344 只用于：引用运行期局部变量、与封闭值集外的字面量比较、未知的 spin.<名>、常量求值溢出或除零。纯粹未声明的名字建议沿用 E0347_UNDECLARED_NAME，与 resolver 口径一致；若坚持用 E0344，须在 R19 写明理由。
+- 【R15 E0344 一行同步】按 P-30 §3.8.2“扩充现行 E0344”，把 R15 E0344 一行的说明与定义处补上 R19 的 @spin if 条件情形，然后跑 diag-sync。这不算预占新码，和交接单 §2.3“不预占 SPIN_* 新码”不冲突。
+- 【局部绑定防穿透要穷举】spin_prune 收集局部名时须覆盖全部绑定形态：形参（含 self）、val/var、解构、match 臂、if is、guard、for、catch 绑定、闭包形参。每种形态各补 1 条“局部名遮蔽同名模块 const → 报错”的回归，并纳入撤回变异。
+- 【MatchExpr 包装】把语句位和多语句值位包装成 `match true { _ => 块 }` 只是实现手法，不写进 R19 语义（参照附录 F.1 #3 对 @spin for 的同类处理）。合成节点必须保留原始 span，并核实不会触发任何 match 相关的警告或 lint；p02（发散块尾的 E0336）和 p15（E0201）作为必过用例。
+- 【impact-predict 对账】设计卡里“变化全部集中在 4 个目录”的说法不准：漏了 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn、docs/tests/2026-12-11_p06_p23b_rereview_probes/t9_spin_iter.jn、benchmarks/stage3_spin/B19_spin_fsm_order/spin_fsm_order.{jn,jni}、p07b/p07d/p13/p17/p19，以及 library/archive/v2.0_std/{pkg.jni,spin/*.jni,str/fmt.jni}。这些文件现在都是解析失败，解析器恢复路径一变诊断就可能移位。实施完成后以实测 impact_scan 为准逐项对账，未预测到的变化逐条说明。
+- 【撤回变异至少 3 刀】(a) 去掉值位置的 else 检查 → 缺 else 用例变红；(b) 关掉短路求值 → `false && T is TrivialCopy` 误报 E0109；(c) 把裁剪挪到 scanEdges 之后 → 死分支里的 `import nonexistent_win_mod` 报错。每刀的变红用例名和恢复后转绿都要写进日志。
+- 【答复请验收线确认项】#1 .jni 写 @spin if 用 E0105_JNI_PARSE_ERROR：同意，依据是 R15 L216 的变体加 P-30 §4 P13“蓝图语法检查拒绝”，不新增码；#2 值位置缺 else 用 E0345：同意，与现行值位置 if 缺 else 同码（unprovable.ts:329、check.ts:2342）；#3 @spin for 走 E0109、`$` 保持词法 E0105：同意，R14 誊写按上面“R14 照抄拍板文法”一条执行；#4 MatchExpr 包装：同意，附带上面“MatchExpr 包装”一条的约束；#5 细粒度目标参数：同意，附带上面“CLI 撞名”和“三元组 / 宿主映射表”两条；#6 预解析期 const 折叠边界：同意边界划法，但规范允许而本切片未实现的原子改报 E0109（见上面对应一条）；#7 E0514 保持不变：同意，已记入告知项。
