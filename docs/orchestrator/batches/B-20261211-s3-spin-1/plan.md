@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -67,6 +67,12 @@
 - **做了什么**：这一步只审实施方的施工方案，没有改代码。方案主线是对的：平台条件在名字解析之前就把没选中的分支剪掉；目标平台配置只从一处读取；还没开放的元编程写法一律报“暂未开放”（E0109）；语句位置的内部崩溃靠“剪完不留残留节点”根治；也没有另起一套平行状态表。我补了几条必须照做的工程要求，主要有三类：新增的 --profile 参数和 jenny run 原有的 --profile 撞名；32 位位宽和 gc_policy 目前容易变成两处各管一份，要收成一处；文法里 @spin for 和 const fn 要按已拍板的写法照抄，不能自己改。另外发现规范给的 CPU 架构取值清单里没有 i686 / 32 位 ARM，要求实施方登记规范缺口，等你以后裁定，在那之前遇到这种情况一律报错、不猜取值。所以给“通过附补充”，直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m7s · 测试耗时 0s · Token 3.20M（in 58 / out 37.6k / think 26.6k / cache 3.01M） · $2.60 · 32 轮
 - **相关产出**：提交 `f8492187` · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 3：编码与自检（2026-12-12 19:58:17 +09:00）
+
+- **做了什么**：本次完成了元编程一期切片，将编译期条件编译规范正式落卷，并实现了顶层声明和语句表达式位的静态平台条件分支，同时统一了目标平台与内存管理配置口径，闭环了两个相关历史问题。实施中还顺手修复了参考执行器在 32 位目标下指针宽度硬编码的同源问题，使双后端在 64 位和 32 位下行为完全一致。全套回归、交叉检查、双后端差分、批内随机模糊测试与四组撤回变异均已实测通过，工作区干净，现提交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m32s · 测试耗时 34m40s · Token 1.95M（in 1.73M / out 218.8k / think 53.0k / cache 55.78M） · 2 轮
+- **相关产出**：提交 `eb193109` · [docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +80,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 21m53s（Agent 21m53s + 测试 0s）
-- **累计 Token 与费用**：agy 821.8k · claude 3.20M ($2.60)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h42m（Agent 1h7m + 测试 34m40s）
+- **累计 Token 与费用**：agy 2.77M · claude 3.20M ($2.60)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 新登记规范缺口台账 G-65：R19 封闭值集暂未覆盖 32 位 x86/ARM 与 BSD 目标，非 @spin 构建不受影响，@spin if 实际求值时失败关闭报 E0344，待后续裁定。
+  - 顺手同源修复 jrt 生成器在 32 位模式下的指针位宽硬编码问题，使 --target-bits=32 下 sizeof<usize>() 与 spin.target_pointer_width 在 jrt 与 C99 双后端完全一致。
+  - 为避免与既有 run --profile（操作计数）撞名，构建档位覆盖开关定名为 --build-profile=<debug|release|test>，优先级为 --build-profile > --release > test 默认 > debug。
+  - 跨平台 Tapestry.toml [ffi] 悬空诊断 E0514 维持现状（无清单模式死分支 import c 已剪枝不误报 E0505），留待后续 FFI 切片按需演进。
+  - 已领用并登记本批次 fuzz 种子 1008089000（零健全性缺陷），并因触及敏感入口补跑全量 spec_corpus --cross-check（3355 条 × 5 遍差异 0）。
 <!-- ORCH:END:human_summary -->
