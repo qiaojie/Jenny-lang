@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -97,6 +97,18 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 63bc9f9a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-s3-spin-1-platform-if-d166-d241。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 - **相关产出**：提交 `d9580be4`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-12 21:15:08 +09:00）
+
+- **做了什么**：实施方已修好上一轮退回的两处：目标系统取值改回了规范里的 "freestanding"，两种局部变量写法也改报规范规定的错误码。我复跑了上一轮的全部探针，又在两个后端、32/64 位、不同平台上实测，结果都一致；把修复撤掉，对应测试都会报错。主控的全量回归和随机测试都没有问题，所以给通过，D166 和 D241 两个老缺陷正式关闭。只有一个小提醒：实施方顺带补了两种绑定写法，实现是对的，但没有加测试，建议后续顺手补上。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m56s · 测试耗时 5m2s · Token 3.98M（in 38 / out 16.3k / think 1.3k / cache 3.91M） · $1.53 · 20 轮
+- **相关产出**：提交 `c436b032` · [docs/tests/2026-12-12_s3_spin_1_acc_probes/rework/dg.jn](../../../tests/2026-12-12_s3_spin_1_acc_probes/rework/dg.jn) · [docs/tests/2026-12-12_s3_spin_1_acc_probes/rework/fs.jn](../../../tests/2026-12-12_s3_spin_1_acc_probes/rework/fs.jn) · [docs/tests/2026-12-12_s3_spin_1_acc_probes/rework/nw.jn](../../../tests/2026-12-12_s3_spin_1_acc_probes/rework/nw.jn) · [docs/tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md](../../../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-12 21:15:11 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（aa765e32，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `aa765e32`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -104,11 +116,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h49m（Agent 1h39m + 测试 1h9m）
-- **累计 Token 与费用**：agy 2.98M · claude 9.27M ($5.87)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h58m（Agent 1h43m + 测试 1h14m）
+- **累计 Token 与费用**：agy 2.98M · claude 13.25M ($7.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 新登记规范缺口台账 G-65：R19 封闭值集暂未覆盖 32 位 x86/ARM 与 BSD 目标，非 @spin 构建不受影响，@spin if 实际求值时失败关闭报 E0344，待后续裁定。
   - 顺手同源修复 jrt 生成器在 32 位模式下的指针位宽硬编码问题，使 --target-bits=32 下 sizeof<usize>() 与 spin.target_pointer_width 在 jrt 与 C99 双后端完全一致。
   - 为避免与既有 run --profile（操作计数）撞名，构建档位覆盖开关定名为 --build-profile=<debug|release|test>，优先级为 --build-profile > --release > test 默认 > debug。
@@ -116,4 +128,8 @@
   - 已领用并登记本批次 fuzz 种子 1008089000（零健全性缺陷），并因触及敏感入口补跑全量 spec_corpus --cross-check（3355 条 × 5 遍差异 0）。
   - 返工同步补齐了 && 短路链右侧与 match 臂守卫中 is 模式绑定的局部作用域透传，全 AST 局部绑定收集已覆盖 11 类形态。
   - 既有的规范缺口台账 G-65（32 位 x86/ARM 与 BSD 目标封闭值集）仍待用户裁定，与本轮返工修复无关。
+  - 返工顺带补的“&& 左侧 is 绑定传到右侧”和“match guard is 绑定传到臂体”没有仓内回归（撤回变异 R4 无用例变红）；实现已由留出探针 rework/nw.jn 核对正确，撤掉也只影响诊断码（E0344 变 E0347），建议后续切片补两条语料。
+  - D166/D241 已追加“已验收（根本）”并改总览表状态；P-30 只落地切片 1，卷首状态行和提案总表追加“本单部分已验收”；todo.md 没有本单对应的待办行，未改。
+  - 上一轮存档的留出探针 a01–a10 文件名与 module 名不一致，直接 check 会多一条 E0501，复跑时须复制成与 module 同名的文件。
+  - G-65（封闭值集未覆盖 32 位 x86/ARM、BSD）仍待用户裁定，与本单验收结论无关。
 <!-- ORCH:END:human_summary -->
