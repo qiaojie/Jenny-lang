@@ -345,16 +345,19 @@
     "docs/tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn",
+    "docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p14b_spin_fn_cross_module.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn",
+    "docs/tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p18b_spin_template_spun_err_neg.jn",
     "docs/tests/2026-11-17_p30_spin_probes/p19_spin_for_break_neg.jn",
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn",
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09b_spin_val_position.jn",
-    "library/archive/v2.0_std/str/fmt.jn"
+    "library/archive/v2.0_std/str/fmt.jn",
+    "library/archive/v2.0_std/str/fmt.jni"
   ]
 }
 ```
