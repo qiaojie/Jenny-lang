@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261211-s3-spin-1-platform-if-d166-d241 | 验收线退回：把 compiler/src/sema/target_config.ts 的 TargetOs 类型、SPIN_TARGET_OS_SET 和 pa | 低 | 待处理 | [issues/T-20261211-s3-spin-1-platform-if-d166-d241.md](issues/T-20261211-s3-spin-1-platform-if-d166-d241.md) | — |
+| P01 | T-20261211-s3-spin-1-platform-if-d166-d241 | 验收线退回：把 compiler/src/sema/target_config.ts 的 TargetOs 类型、SPIN_TARGET_OS_SET 和 pa | 低 | 已处理 | [issues/T-20261211-s3-spin-1-platform-if-d166-d241.md](issues/T-20261211-s3-spin-1-platform-if-d166-d241.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -91,6 +91,12 @@
 - **做了什么**：本次返工彻底修好了验收线指出的两处问题：一是把目标系统的封闭合法值从误写的 none 改回规范规定的 freestanding，并同步更新了命令行参数校验与帮助提示；二是补齐了循环模式绑定和带标注局部声明的局部名收集，使它们在编译期条件中精确报出非常量错误而非未声明错误。同时补上了全部五个字符串平台属性共十七个封闭值的逐值扫描、裸机目标三元组推导和两类绑定的专项回归用例，四组撤回变异全部击杀。主控自检、全量回归与语料五遍交叉校验均已实测通过，工作区干净，现再次提交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m19s · 测试耗时 17m45s · Token 209.9k（in 179.9k / out 30.1k / think 9.9k / cache 4.55M） · 3 轮
 - **相关产出**：提交 `7300f563` · [docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 7：主控预检（复用上一轮回归结果）（2026-12-12 21:06:02 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 63bc9f9a 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-s3-spin-1-platform-if-d166-d241。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
+- **相关产出**：提交 `d9580be4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -98,7 +104,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：主控预检）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 2h49m（Agent 1h39m + 测试 1h9m）
 - **累计 Token 与费用**：agy 2.98M · claude 9.27M ($5.87)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
