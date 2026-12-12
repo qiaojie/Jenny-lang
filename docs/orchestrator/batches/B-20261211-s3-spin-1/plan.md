@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -73,6 +73,12 @@
 - **做了什么**：本次完成了元编程一期切片，将编译期条件编译规范正式落卷，并实现了顶层声明和语句表达式位的静态平台条件分支，同时统一了目标平台与内存管理配置口径，闭环了两个相关历史问题。实施中还顺手修复了参考执行器在 32 位目标下指针宽度硬编码的同源问题，使双后端在 64 位和 32 位下行为完全一致。全套回归、交叉检查、双后端差分、批内随机模糊测试与四组撤回变异均已实测通过，工作区干净，现提交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m32s · 测试耗时 34m40s · Token 1.95M（in 1.73M / out 218.8k / think 53.0k / cache 55.78M） · 2 轮
 - **相关产出**：提交 `eb193109` · [docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-12 20:10:21 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261211-s3-spin-1-platform-if-d166-d241。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m57s
+- **相关产出**：提交 `31dcfd68`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,8 +86,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h42m（Agent 1h7m + 测试 34m40s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h54m（Agent 1h7m + 测试 46m37s）
 - **累计 Token 与费用**：agy 2.77M · claude 3.20M ($2.60)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 - **需你留意的任务事项（共 5 项）**：

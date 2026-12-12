@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s3-spin-1
-- 工作分支：orch/T-20261211-s3-spin-1-platform-if-d166-d241；最新提交：9f2a6ed3
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h42m（Agent 1h7m + 测试 34m40s）；消耗：agy 2.77M · claude 3.20M ($2.60)
+- 工作分支：orch/T-20261211-s3-spin-1-platform-if-d166-d241；最新提交：31dcfd68
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h7m + 测试 46m37s）；消耗：agy 2.77M · claude 3.20M ($2.60)
 
 ## 状态迁移
 
@@ -17,11 +17,15 @@
 | 2026-12-12 18:30:43 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 eee76cbc 并推送 |
 | 2026-12-12 18:37:59 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-12 19:58:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 eb193109 |
+| 2026-12-12 20:10:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-s3-spin-1-platform-if-d166-d241 |
 
 ## 主控实测
 
 - 自检分步耗时：preflight 3m45s · regress 11m36s · regress --catalog 0s；合计 15m21s
 - verify：通过 @3ba5773e（第 3 次，920.9s；regress 50/50）
+- 预检分步耗时：preflight 14s · regress 11m42s · regress --catalog 0s；合计 11m56s
+- preflight：退出码 0；regress 50/50；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
