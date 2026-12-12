@@ -25,7 +25,7 @@ const UNION: Probe = { kind: "union" };
 const LEXICAL: Probe = { kind: "lexical" };
 const nonEmpty = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
 const binOp = (...ops: string[]): Pred => (n) => ops.includes(n.op as string);
-const VIS_DECLS = ["FnDecl", "StructDecl", "EnumDecl", "ErrorDecl", "TraitDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "FieldDecl"];
+const VIS_DECLS = ["FnDecl", "StructDecl", "EnumDecl", "ErrorDecl", "TraitDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "FieldDecl", "SpinFnDecl"];
 const SCALARS = new Set([
   "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
   "f16", "f32", "f64", "bool", "char", "literal", "str", "String", "void", "never",
@@ -40,6 +40,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   ImportDecl: nodes(["ImportDecl"], ["ImportCDecl"]),
   IdentList: nodes(["ImportDecl", (n) => n.names !== null], ["MaskStmt"], ["UncheckStmt"], ["RcheckStmt"], ["FnDecl", (n) => n.mask !== null]),
   TopLevelDecl: UNION,
+  ConstFnDecl: nodes(["FnDecl", (n) => n.isConst === true]),
   ConstDecl: nodes(["ConstDecl"]),
   TypeAliasDecl: nodes(["TypeAliasDecl"]),
   StaticDecl: nodes(["StaticDecl"]),
@@ -157,6 +158,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   ArgList: nodes(["CallExpr", (n) => nonEmpty(n.args)]),
   Arg: nodes(["CallArg"]),
   PrimaryExpr: UNION,
+  ConstBlockExpr: nodes(["ConstBlockExpr"]),
   TypeQueryExpr: nodes(["TypeQueryExpr"]),
   Literal: nodes(["LiteralExpr"]),
   ArrayLit: nodes(["ArrayLitExpr"]),
@@ -181,8 +183,11 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   FieldPatternList: nodes(["PatternVariant", (n) => n.record !== null]),
   FieldPattern: nodes(["FieldPattern"]),
   // ---- A.7 @spin 元编程与 .jni 验收测试
-  SpinDecl: nodes(["SpinFnDecl"]),
+  SpinDecl: nodes(["SpinFnDecl"], ["SpinIfDecl"]),
+  TopSpinIf: nodes(["SpinIfDecl"]),
+  TopDeclBlock: nodes(["SpinIfDecl"]),
   SpinExpr: nodes(["SpinExpr"]),
+  SpinIfExpr: nodes(["SpinExpr", (n) => n.form === "if"]),
   BlueprintTest: nodes(["BlueprintAssert"], ["BlueprintTestBlock"]),
   // ---- A.8 词法元素
   IntLit: LEXICAL,
@@ -191,6 +196,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   CharLit: LEXICAL,
   EscapeSeq: LEXICAL,
   Ident: LEXICAL,
+  MetaIdent: LEXICAL,
 };
 
 /** kind → [产生式, 谓词] 索引（一次构建） */

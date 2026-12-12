@@ -741,6 +741,8 @@ export class C99CodegenCtx {
             throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "import c", "v0.3", "C FFI 留待 v0.3", it.span);
           case "SpinFnDecl":
             throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "@spin fn", "v0.3", "编译期 @spin 函数暂不支持 C99 生成", it.span);
+          case "SpinIfDecl":
+            throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "@spin if", "v0.3", "未裁剪的顶层 @spin if 不可进入 C99 生成", it.span);
           case "StaticDecl":
             if (it.attrs.some((a) => a.name === "tls")) {
               throw new C99UnsupportedError("C99_UNSUPPORTED_DECL", "@tls static", "v0.4", "线程局部静态变量留待 v0.4", it.span);

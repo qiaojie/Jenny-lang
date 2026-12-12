@@ -77,7 +77,7 @@ export const EXPR_KINDS: ReadonlySet<string> = new Set([
   "UnaryExpr", "OwnExpr", "BinaryExpr", "IsTestExpr", "DivergeExpr", "CallExpr",
   "IndexExpr", "FieldExpr", "OptChainExpr", "PropagateExpr", "AwaitExpr", "CastExpr",
   "CatchExpr", "IfExpr", "MatchExpr", "ClosureExpr", "ConstructExpr",
-  "NewExpr", "ArrayLitExpr", "TupleExpr", "SpinExpr", "TypeQueryExpr", "ErrorExpr",
+  "NewExpr", "ArrayLitExpr", "TupleExpr", "SpinExpr", "ConstBlockExpr", "TypeQueryExpr", "ErrorExpr",
 ]);
 
 export const ALLOWED_OPERATORS: ReadonlySet<string> = new Set([

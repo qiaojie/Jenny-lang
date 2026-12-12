@@ -955,8 +955,8 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
     }
     case "IsTestExpr": return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
     // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkRules 上下文定向；
-      // AwaitExpr/SpinExpr 属 deferred（async 卷），ErrorExpr 是错误声明占位不是值
-    case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
+      // AwaitExpr/SpinExpr/ConstBlockExpr 属 deferred，ErrorExpr 是错误声明占位不是值
+    case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ConstBlockExpr": case "ErrorExpr": return null;
     // 控制流壳已在入口经 shellOf → synthShell 定型
     case "IfExpr": case "MatchExpr": case "CatchExpr": return null;
     default: {
@@ -1110,6 +1110,8 @@ export const loopHasBreak = (b: Block, label: string | null, nested: boolean): b
 };
 
 export const exprDiverges = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
+  // ErrorExpr 是解析期或 @spin if 报错占位：按底类型吸收级联，不触发虚假 E0336
+  if (e.kind === "ErrorExpr") return true;
   // S5b2：壳经通用拆解——各臂都发散才发散。`??` 的成功侧总有值，不发散；非穷尽 match 的缺席分支是逃逸出口；
   // `catch` 只看处理臂（块尾隐式返回判定保留这一种，S5 设计 §4.1 附录 T S5-T4）；无 else 的 if 不发散
   const sh = shellOf(e);

@@ -532,8 +532,15 @@ export function checkUnsafeBoundary(opts: UnsafeBoundaryOptions): SemaDiagnostic
         return;
       case "SpinExpr":
         if (e.cond !== null) walkExpr(e.cond, inUnsafeMask, locals, false);
+        if (e.forIter !== undefined) walkExpr(e.forIter, inUnsafeMask, locals, false);
         walkBlock(e.then, inUnsafeMask, new Set(locals));
-        if (e.elseBranch !== null) walkBlock(e.elseBranch, inUnsafeMask, new Set(locals));
+        if (e.elseBranch !== null) {
+          if (e.elseBranch.kind === "Block") walkBlock(e.elseBranch, inUnsafeMask, new Set(locals));
+          else walkExpr(e.elseBranch, inUnsafeMask, locals, false);
+        }
+        return;
+      case "ConstBlockExpr":
+        walkBlock(e.body, inUnsafeMask, new Set(locals));
         return;
       case "LiteralExpr":
       case "SelfExpr":

@@ -1,0 +1,13 @@
+// case: E0109-N19
+// spec: R19 §4、R14 附录 A
+// expect: E0109
+// mode: run
+// milestone: M5
+
+@spin fn id_tpl<T>(x: T) -> T {
+    return x
+}
+
+pub fn r1() -> i64 {
+    return 0
+}

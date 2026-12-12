@@ -5,5 +5,12 @@
     1008089000,
     1008090000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 1008089000,
+      "task_id": "T-20261211-s3-spin-1-platform-if-d166-d241",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-12T10:12:30Z"
+    }
+  ]
 }

@@ -1,0 +1,9 @@
+# E0105-N36：`.jni` 蓝图 `jenny_decl` 禁止编写 `@spin if`
+
+```jenny_decl
+@spin if true {
+    pub fn sep() -> i64
+} else {
+    pub fn sep() -> i64
+}
+```

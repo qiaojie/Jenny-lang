@@ -16,7 +16,7 @@ import { checkModule, blocksSema, moduleGateDiags } from "../src/sema/check.ts";
 import { resetCompilerState } from "../src/state_reset.ts";
 import { loadRegistry, referenceProblems } from "../src/diagnostics/registry_sync.ts";
 
-/** 全部 17 份正式语言参考章（R01–R17）受控零债清零清单；candidate/ 2 卷暂不纳入 */
+/** 全部 18 份正式语言参考章（R01–R17、R19）受控零债清零清单；candidate/ 2 卷暂不纳入 */
 export const ZERO_DEBT_VOLUMES: ReadonlySet<string> = new Set([
   "docs/design/specs/reference/01_declarations_expressions_and_control_flow.md",
   "docs/design/specs/reference/02_type_system.md",
@@ -35,6 +35,7 @@ export const ZERO_DEBT_VOLUMES: ReadonlySet<string> = new Set([
   "docs/design/specs/reference/15_diagnostics_registry.md",
   "docs/design/specs/reference/16_attributes_registry.md",
   "docs/design/specs/reference/17_builtins_registry.md",
+  "docs/design/specs/reference/19_comptime_and_spin.md",
 ]);
 
 /** S2.8-1：零债门禁受控维度（D4 为历史关键词审计，不入硬门禁） */

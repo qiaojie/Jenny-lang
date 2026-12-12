@@ -14,7 +14,7 @@
 
 import { declKeyOf, keyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey, STD_PKG_ID, stdMemIntrinsicName } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, SpinFnDecl, Stmt, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
@@ -926,7 +926,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
   };
 
-  const walkFn = (stack: Scope[], fn: FnDecl): void => {
+  const walkFn = (stack: Scope[], fn: FnDecl | SpinFnDecl): void => {
     const inner: Scope[] = [...stack, { names: new Map() }];
     bindTypeParams(inner, fn.typeParams);
     for (const p of fn.params) {
@@ -949,6 +949,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const walkTop = (stack: Scope[], d: TopDecl): void => {
     switch (d.kind) {
       case "FnDecl":
+      case "SpinFnDecl":
         walkFn(stack, d);
         return;
       case "ImplDecl": {

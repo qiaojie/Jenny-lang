@@ -31,7 +31,7 @@
 - **存储/引用构造器**：`heap` `gc` `raw` `arena` `handle` `borrow` `shared`——在类型位置一律按构造器解析（类型命名空间保留：不得用作类型名、类型别名与泛型形参名），在 `new` 之后作类型头；值命名空间不保留，可作局部名（见 `R05 §4`）；
 - **创建、释放与构造**：`new`（其后紧跟 `NewHead` 首词，或紧跟 `(` 且配对 `)` 之后紧跟 `NewHead` 首词时生效，前瞻不跨语句终结）；`stack`（仅作 `new` 类型头）；`drop`（仅在语句开头、后随表达式起始记号且不是 `(` 时生效）；`fill`（仅 `InitList` 中的 `fill:`）；
 - **构造器参数**：`weak`（仅 `gc(weak)` / `shared(..., weak)`）；`readonly` `mutex` `rwlock` `atomic`（仅 `shared(...)`）；`borrow(mut)`、`arena(mut)`、`raw(mut)` 中的 `mut` 仍是保留字；
-- **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`expr`（`@spin` 之后）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；
+- **其他**：`c`（仅 `import c "..." as X`）；`to`（`delegate ... to`）；`copy`（闭包捕获）；`await`（`.await` 后缀，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`async`（仅 `fn` 之前，随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效）；`static`（仅顶层声明开头，含属性之后）；`rcheck`（仅语句开头且紧跟 `(`，运行期借用围栏，见 `R12 §5`）；`sizeof` / `alignof` / `typeid`（仅值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()`，编译期/泛型类型查询算符，见 `R03 §2.2`）；
 - **结果与可空构造**：`some` / `ok` / `err` 仅在模式位置与构造表达式位置（其后紧跟 `(`）为终结符；其余位置是普通标识符，可作变量、`catch` 绑定（`catch err { … }`）、字段与参数名。
 
 **未放开（`vnext`）关键字门禁**：表中 `iter`、`yield`（用户定义生成器，见 `R01 §6.2`）、`delegate`（见 `R03 §1`）及上下文关键字 `async`、`await`（见 [`C01 §1`](../candidate/01_concurrency_and_fiber.md)）当前受特性门禁保护，在现行版本中使用报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`。
@@ -142,7 +142,7 @@
 
 ## 附录 A：完整 ISO EBNF
 
-> 本围栏为全语言 144 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
+> 本围栏为全语言 150 条产生式的唯一机读真值源。注释中保留 `deferred` 标记供 `ebnf_sync.ts` 校验与生成 `tier: "mvp" | "vnext"` 门禁表；修改产生式后须运行 `cd compiler && node src/jenny.ts grammar-sync` 并校验 `grammar-check` 零漂移。
 
 ```ebnf
 (* ==================== A.1 模块与导入 ==================== *)
@@ -153,7 +153,9 @@ ImportDecl      = [ "pub" ] , "import" , ModulePath , [ "." , "{" , IdentList , 
                 | "import" , "c" , StringLit , "as" , Ident ;
 IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
-                | FnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
+                | FnDecl | ConstFnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
+ConstFnDecl     = [ AttributeList ] , [ Visibility ] , "const" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , "->" , TypeExpr , { ContractClause } , Block ;   (* deferred：编译期纯常量函数，留待 S3-Spin-3 放开，见 R19 §1 *)
 ConstDecl       = [ AttributeList ] , [ Visibility ] , "const" , Ident , ":" , TypeExpr , "=" , Expr ;   (* 编译期常量声明；类型与机器可读初值必写，R01 §1 *)
 TypeAliasDecl   = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , ( TypeParamConstraint | TypeExpr ) ;   (* 顶层值类型别名、类型集别名与 Trait 约束别名，右侧归类按名字解析与递归分类判定，R01 §1 *)
 StaticDecl      = [ AttributeList ] , [ Visibility ] , "static" , Ident , ":" , TypeExpr , "=" , Expr ;   (* static 为上下文关键字；类型与初始化式必写，R01 §1 *)
@@ -182,7 +184,7 @@ TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeP
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
-                  { DelegateClause | FnDecl | AssocTypeBinding | ConstDecl } , "}" ;
+                  { DelegateClause | FnDecl | ConstFnDecl | AssocTypeBinding | ConstDecl } , "}" ;
                 (* 注：目标是模式而非类型头——良构/匹配/不相交/提供者次序见 R03 §1.5 *)
 AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* impl 内关联类型绑定 *)
 
@@ -325,9 +327,10 @@ Arg             = [ Ident , ":" ] , [ "mut" | "own" ] , Expr ; (* 调用点三�
 PrimaryExpr     = Literal | Ident | "self" | "result" | "null"
                 | "old" , "(" , Expr , ")"
                 | TypeQueryExpr
-                | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr
+                | IfExpr | MatchExpr | ClosureExpr | ConstructExpr | SpinExpr | ConstBlockExpr
                 | "(" , Expr , { "," , Expr } , ")"      (* 分组 / 元组 *)
                 | ArrayLit ;
+ConstBlockExpr  = "const" , Block ;   (* deferred：内联编译期求值块，取代已退役 @spin expr，留待 S3-Spin-3 放开，见 R19 §1 *)
 TypeQueryExpr   = ( "sizeof" | "alignof" | "typeid" ) , "<" , TypeExpr , [ "!" , ErrorSpec ] , ">" , "(" , ")" ;
 Literal         = IntLit | FloatLit | StringLit | CharLit | "true" | "false" ;
 ArrayLit        = "[" , Expr , { "," , Expr } , "]" ;
@@ -368,9 +371,14 @@ FieldPattern    = [ "val" | "own" ] , Ident              (* { field } 简写，�
                 | Ident , ":" , Pattern ;
 
 (* ==================== A.7 @spin 元编程与 .jni 验收测试 ==================== *)
-SpinDecl        = "@spin" , "fn" , Ident , "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block ;
-SpinExpr        = "@spin" , "if" , Expr , Block , [ "else" , Block ]
-                | "@spin" , "expr" , Block ;
+SpinDecl        = TopSpinIf
+                | [ AttributeList ] , [ Visibility ] , "@spin" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] , { ContractClause } , Block ;   (* @spin fn 为 deferred，留待 S3-Spin-4 放开，见 R19 §4 *)
+TopSpinIf       = "@spin" , "if" , Expr , TopDeclBlock , [ "else" , ( TopSpinIf | TopDeclBlock ) ] ;   (* 顶层条件裁剪，不引入模块作用域，语义见 R19 §2 *)
+TopDeclBlock    = "{" , { ImportDecl | TopLevelDecl } , "}" ;
+SpinExpr        = SpinIfExpr
+                | "@spin" , "for" , MetaIdent , "in" , Expr , Block ;   (* @spin for 为 deferred，留待 S3-Spin-4 放开，见 R19 §4 *)
+SpinIfExpr      = "@spin" , "if" , Expr , Block , [ "else" , ( SpinIfExpr | Block ) ] ;   (* 第一类静态/平台条件见 R19 §2；第二类 T is <Pred> 为 deferred，留待 S3-Spin-2 放开 *)
 BlueprintTest   = Expr , "=>" , ( "err" , "(" , TypePath , ")" | Expr )
                 | "test" , StringLit , Block ;
 
@@ -382,4 +390,5 @@ StringLit       = '"' , { CharNoQuote | EscapeSeq } , '"' ;
 CharLit         = "'" , ( CharNoQuote | EscapeSeq ) , "'" ;
 EscapeSeq       = "\" , ( "\" | '"' | "'" | "n" | "t" | "r" | "0" ) ;   (* 转义全集见 §1.6 *)
 Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
+MetaIdent       = "$" , Ident ;   (* 编译期元变量标识符，随 @spin for 留待 S3-Spin-4 放开 *)
 ```

@@ -66,6 +66,7 @@ import {
   type Loaded,
 } from "../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../src/check_file.ts";
+import { resolveTargetConfig, type TargetConfigOverrides } from "../src/sema/target_config.ts";
 import { entryFilePathsOf } from "../src/resolve/stamp_package.ts";
 import {
   lastTypeArgs,
@@ -1435,19 +1436,32 @@ interface FnDiffOutcome {
 function runJrtStructuredAllFns(
   entryFile: string,
   fnNames: readonly string[],
-  opts: { readonly gcPolicy?: GcRuntimePolicy; readonly gcAuditMode?: GcAuditMode; readonly gcRcMax?: number; readonly goldenOutPath?: string } = {},
+  opts: {
+    readonly gcPolicy?: GcRuntimePolicy;
+    readonly gcAuditMode?: GcAuditMode;
+    readonly gcRcMax?: number;
+    readonly goldenOutPath?: string;
+    readonly targetPtrBytes?: 4 | 8;
+    readonly targetOverrides?: TargetConfigOverrides;
+  } = {},
 ): Map<string, FnDiffOutcome> {
+  const ptrBytes: 4 | 8 = opts.targetPtrBytes ?? 8;
+  const overrides: TargetConfigOverrides = {
+    ...(opts.targetOverrides ?? {}),
+    ...(opts.gcPolicy !== undefined ? { gcPolicy: opts.gcPolicy } : {}),
+  };
   const pairedJni = entryFile.endsWith(".jn") ? entryFile.replace(/\.jn$/, ".jni") : null;
   const ownFiles = pairedJni !== null && existsSync(pairedJni) ? [entryFile, pairedJni] : [entryFile];
+  const deps = dependencyInputs(entryFile, ownFiles, ptrBytes, overrides);
+  const effTarget = deps.pkg.targetConfig ?? resolveTargetConfig(ptrBytes, overrides, undefined, true);
   const ownInputs = [];
   for (const f of ownFiles) {
-    const p = parseSource(readFileSync(f, "utf8"), f);
+    const p = parseSource(readFileSync(f, "utf8"), f, effTarget);
     if (p.parseErrors.length > 0) {
       throw new Error(`jrt 解析失败 ${f}：${p.parseErrors.join("; ")}`);
     }
     ownInputs.push(...p.inputs);
   }
-  const deps = dependencyInputs(entryFile, ownFiles);
   const allInputs = [...ownInputs, ...deps.extra];
   const ld = load(
     allInputs,
@@ -1458,7 +1472,7 @@ function runJrtStructuredAllFns(
       gcAuditMode: opts.gcAuditMode ?? "normal",
       ...(opts.gcRcMax !== undefined ? { gcRcMax: opts.gcRcMax } : {}),
     },
-    {},
+    { targetPtrBytes: effTarget.targetPtrBytes },
   );
   const decls = collectDecls(allInputs.map((i) => i.ast));
   const aliases = new Map<string, TypeAliasDecl>();
@@ -1830,6 +1844,13 @@ type DiffTask =
       readonly forbiddenPrefixes: readonly string[];
       readonly scanRtArchive: boolean;
       readonly tmpRoot: string;
+    }
+  | {
+      readonly kind: "g8_spin";
+      readonly id: string;
+      readonly subKind: "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes";
+      readonly tmpRoot: string;
+      readonly has32: boolean;
     };
 
 interface DiffTaskOut {
@@ -1979,12 +2000,22 @@ function diffSingleFileAllFns(
   opts: CliOptions,
   extraCodegen: Partial<C99CodegenOptions> = {},
   fnFilter?: readonly string[],
-  jrtExtraOpts: { readonly gcPolicy?: GcRuntimePolicy; readonly gcAuditMode?: GcAuditMode; readonly gcRcMax?: number } = {},
+  jrtExtraOpts: {
+    readonly gcPolicy?: GcRuntimePolicy;
+    readonly gcAuditMode?: GcAuditMode;
+    readonly gcRcMax?: number;
+    readonly targetOverrides?: TargetConfigOverrides;
+  } = {},
   alsoBits32Native = false,
 ): CaseResult {
   const t0 = Date.now();
   try {
-    const prep = prepareCheckedCoreProgram(filePath, { targetPtrBytes: 8 });
+    const gcOpts = jrtExtraOpts.gcPolicy !== undefined ? { gcPolicy: jrtExtraOpts.gcPolicy } : undefined;
+    const prep = prepareCheckedCoreProgram(filePath, {
+      targetPtrBytes: 8,
+      gcOpts,
+      targetOverrides: jrtExtraOpts.targetOverrides,
+    });
     if (prep.totalErrors > 0) {
       return { group, id, status: "fail", detail: `前端 check 失败（${prep.totalErrors} 错误）`, elapsedMs: Date.now() - t0 };
     }
@@ -1996,10 +2027,18 @@ function diffSingleFileAllFns(
       return { group, id, status: "fail", detail: `无可执行 0 参入口函数`, elapsedMs: Date.now() - t0 };
     }
 
-    const jrtRes = runJrtStructuredAllFns(filePath, targetFns, jrtExtraOpts);
+    const jrtRes64 = runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 8 });
     const runAndCompare = (targetPtrBytes: 4 | 8, sanitizers: readonly string[]): string | null => {
-      const p = targetPtrBytes === 8 ? prep : prepareCheckedCoreProgram(filePath, { targetPtrBytes: 4 });
+      const p =
+        targetPtrBytes === 8
+          ? prep
+          : prepareCheckedCoreProgram(filePath, {
+              targetPtrBytes: 4,
+              gcOpts,
+              targetOverrides: jrtExtraOpts.targetOverrides,
+            });
       if (p.totalErrors > 0) return `32 位前端 check 失败（${p.totalErrors} 错误）`;
+      const jrtRes = targetPtrBytes === 8 ? jrtRes64 : runJrtStructuredAllFns(filePath, targetFns, { ...jrtExtraOpts, targetPtrBytes: 4 });
       const cg = generateC99Program(
         { files: p.coreFiles, blueprintFiles: p.blueprintFiles, entryBlueprintFiles: p.entryBlueprintFiles, entryFile: filePath, targetPtrBytes },
         {
@@ -2071,15 +2110,16 @@ function diffBlueprintModule(
     // 1. jrt 侧跑全部蓝图测试（同时加载配对 .jn 与包依赖闭包，与 jenny_cli.ts cmdRun 同口径）
     const pairedJn = jniPath.endsWith(".jni") ? jniPath.replace(/\.jni$/, ".jn") : null;
     const ownFiles = pairedJn !== null && existsSync(pairedJn) ? [jniPath, pairedJn] : [jniPath];
+    const deps = dependencyInputs(jniPath, ownFiles, 8);
+    const effTarget64 = deps.pkg.targetConfig ?? resolveTargetConfig(8);
     const ownInputs = [];
     for (const f of ownFiles) {
-      const p = parseSource(readFileSync(f, "utf8"), f);
+      const p = parseSource(readFileSync(f, "utf8"), f, effTarget64);
       if (p.parseErrors.length > 0) {
         return { group, id, status: "fail", detail: `jrt 解析 ${f} 失败：${p.parseErrors.join("; ")}`, elapsedMs: Date.now() - t0 };
       }
       ownInputs.push(...p.inputs);
     }
-    const deps = dependencyInputs(jniPath, ownFiles);
     const ld = load(
       [...ownInputs, ...deps.extra],
       2_000_000,
@@ -3550,7 +3590,157 @@ function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: strin
       return executeG5CorpusTask(task, opts);
     case "g6_prune":
       return executeG6PruneTask(task, opts, nmCache);
+    case "g8_spin":
+      return executeG8SpinTask(task, opts);
   }
+}
+
+function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
+  const specs: readonly (readonly ["top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes", string])[] = [
+    ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
+    ["ptr_width_64_vs_32", "G8:spin_if:ptr_width_64_vs_32"],
+    ["gc_policy_modes", "G8:spin_if:gc_policy_modes"],
+  ];
+  const tasks: DiffTask[] = [];
+  for (const [subKind, id] of specs) {
+    if (opts.filter !== null && !id.includes(opts.filter)) continue;
+    tasks.push({ kind: "g8_spin", id, subKind, tmpRoot, has32 });
+  }
+  return tasks;
+}
+
+function executeG8SpinTask(
+  task: Extract<DiffTask, { kind: "g8_spin" }>,
+  opts: CliOptions,
+): DiffTaskOut {
+  const t0 = Date.now();
+  const dir = join(task.tmpRoot, `g8_${task.subKind}`);
+  mkdirSync(dir, { recursive: true });
+
+  if (task.subKind === "top_stmt_expr") {
+    const fPath = join(dir, "top_stmt_expr.jn");
+    writeFileSync(
+      fPath,
+      `@spin if spin.target_os == "linux" && spin.target_arch == "x86_64" {
+    const PLAT_BASE: i64 = 100
+    fn plat_bonus() -> i64 { return 23 }
+} else @spin if spin.target_os == "macos" {
+    const PLAT_BASE: i64 = 200
+    fn plat_bonus() -> i64 { return 45 }
+} else {
+    const PLAT_BASE: i64 = 300
+    fn plat_bonus() -> i64 { return 67 }
+}
+
+pub fn spin_eval() -> i64 {
+    var acc: i64 = PLAT_BASE
+    @spin if spin.profile == "release" {
+        val step: i64 = 50
+        acc = acc + step
+    }
+    @spin if spin.profile == "debug" {
+        val step: i64 = 999
+        acc = acc + step
+    }
+    val delta: i64 = @spin if spin.target_endian == "little" {
+        val local_v: i64 = 7
+        local_v + plat_bonus()
+    } else {
+        0
+    }
+    return acc + delta
+}
+`,
+      "utf8",
+    );
+    const overrides: TargetConfigOverrides = {
+      targetOs: "linux",
+      targetArch: "x86_64",
+      targetEndian: "little",
+      buildProfile: "release",
+    };
+    const res = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["spin_eval"], { targetOverrides: overrides }, false);
+    return { result: res };
+  }
+
+  if (task.subKind === "ptr_width_64_vs_32") {
+    const fPath = join(dir, "ptr_width.jn");
+    writeFileSync(
+      fPath,
+      `@spin if spin.target_pointer_width == 64 {
+    const W_TAG: i64 = 640
+} else {
+    const W_TAG: i64 = 320
+}
+
+pub fn width_code() -> i64 {
+    val sz: i64 = sizeof<usize>().as<i64>()
+    val b: i64 = @spin if spin.target_pointer_width == 64 { 8 } else { 4 }
+    return W_TAG + sz + b
+}
+`,
+      "utf8",
+    );
+    const overrides: TargetConfigOverrides = { targetOs: "linux", targetArch: "x86_64", targetEndian: "little" };
+    // 64 位 jrt ↔ C99 结构化实测对拍（同时校验 32 位原生若宿主支持）
+    const r64 = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["width_code"], { targetOverrides: overrides }, task.has32);
+    if (r64.status !== "pass") return { result: r64 };
+    // 32 位端到端单源一致性校验（无论宿主是否支持 32 位原生编链，均校验 32 位前端 check + 32 位 jrt 求值 + 32 位 C99 代码生成）
+    const prep32 = prepareCheckedCoreProgram(fPath, { targetPtrBytes: 4, targetOverrides: overrides });
+    if (prep32.totalErrors > 0) {
+      return { result: { group: "G8", id: task.id, status: "fail", detail: `32 位 check 失败（${prep32.totalErrors} 错）`, elapsedMs: Date.now() - t0 } };
+    }
+    const jrt32 = runJrtStructuredAllFns(fPath, ["width_code"], { targetPtrBytes: 4, targetOverrides: overrides });
+    const w32 = jrt32.get("width_code");
+    if (w32 === undefined || w32.status !== "ok" || w32.value !== "int:328") {
+      return { result: { group: "G8", id: task.id, status: "fail", detail: `32 位 jrt 期望 int:328，实得 ${w32?.status} ${w32?.value}`, elapsedMs: Date.now() - t0 } };
+    }
+    const cg32 = generateC99Program(
+      { files: prep32.coreFiles, blueprintFiles: prep32.blueprintFiles, entryBlueprintFiles: prep32.entryBlueprintFiles, entryFile: fPath, targetPtrBytes: 4 },
+      { entryMode: { kind: "all_fns", structuredValues: true }, gcPolicy: "cyclic", auditAlloc: true },
+    );
+    if (!cg32.cSource.includes("320")) {
+      return { result: { group: "G8", id: task.id, status: "fail", detail: "32 位 C99 生成源码未命中 32-bit 常量分支 320", elapsedMs: Date.now() - t0 } };
+    }
+    return { result: { group: "G8", id: task.id, status: "pass", detail: `64-bit=656 & 32-bit=328 ok`, elapsedMs: Date.now() - t0 } };
+  }
+
+  // gc_policy_modes：同一源码分别以 forbid（裁剪 gc T 零 E0520）、rc_only、cyclic 跑双端对拍
+  const fPath = join(dir, "gc_policy_spin.jn");
+  writeFileSync(
+    fPath,
+    `struct Payload { pub v: i64 }
+
+pub fn gc_mode_val() -> i64 {
+    @spin if spin.gc_policy == "forbid" {
+        val h: heap Payload = new heap Payload { v: 101 }
+        return h.v
+    } else @spin if spin.gc_policy == "rc_only" {
+        val g: gc Payload = new gc Payload { v: 202 }
+        return g.v
+    } else {
+        val g: gc Payload = new gc Payload { v: 303 }
+        return g.v
+    }
+}
+`,
+    "utf8",
+  );
+  const overrides: TargetConfigOverrides = { targetOs: "linux", targetArch: "x86_64", targetEndian: "little" };
+  for (const policy of ["forbid", "rc_only", "cyclic"] as const) {
+    const r = diffSingleFileAllFns(
+      "G8",
+      `${task.id}:${policy}`,
+      fPath,
+      opts,
+      {},
+      ["gc_mode_val"],
+      { gcPolicy: policy, targetOverrides: overrides },
+      false,
+    );
+    if (r.status !== "pass") return { result: { ...r, id: task.id } };
+  }
+  return { result: { group: "G8", id: task.id, status: "pass", detail: "forbid/rc_only/cyclic 三档双端对拍通过", elapsedMs: Date.now() - t0 } };
 }
 
 async function runWorkerMain(): Promise<void> {
@@ -3611,6 +3801,7 @@ async function main(): Promise<void> {
       ...collectGroupG5Tasks(opts, tmpRoot, has32),
       ...collectGroupG6Tasks(opts, tmpRoot),
       ...collectGroupG7Tasks(opts, tmpRoot),
+      ...collectGroupG8SpinTasks(opts, tmpRoot, has32),
     ];
 
     const outs = await runTasksParallel(allTasks, opts);

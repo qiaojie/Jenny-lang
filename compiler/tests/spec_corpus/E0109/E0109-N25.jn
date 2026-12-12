@@ -1,0 +1,14 @@
+// case: E0109-N25
+// spec: R19 §2、§4
+// expect: E0109
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin if sizeof<i64>() == 8 {
+        1
+    } else {
+        2
+    }
+    return x
+}

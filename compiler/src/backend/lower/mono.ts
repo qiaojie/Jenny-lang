@@ -2129,8 +2129,16 @@ function scanExpr(ctx: MonoCtx, e: Expr, item: WorkItem, expectedTy?: TypeExpr |
 
     case "SpinExpr":
       if (e.cond !== null) scanExpr(ctx, e.cond, item);
+      if (e.forIter !== undefined) scanExpr(ctx, e.forIter, item);
       scanBlock(ctx, e.then, item);
-      if (e.elseBranch !== null) scanBlock(ctx, e.elseBranch, item);
+      if (e.elseBranch !== null) {
+        if (e.elseBranch.kind === "Block") scanBlock(ctx, e.elseBranch, item);
+        else scanExpr(ctx, e.elseBranch, item);
+      }
+      return;
+
+    case "ConstBlockExpr":
+      scanBlock(ctx, e.body, item);
       return;
   }
 }

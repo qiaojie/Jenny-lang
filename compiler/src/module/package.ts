@@ -32,6 +32,17 @@ import { declKeyOf, keyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, STD_PK
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
 import { BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { resolveImplTargetType } from "../sema/type_subst.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
+import {
+  DEFAULT_PKG_BUILD_CONFIG,
+  isValidGcPolicy,
+  resolveTargetConfig,
+  type GcPolicy,
+  type PkgBuildConfig,
+  type TargetConfig,
+  type TargetConfigOverrides,
+} from "../sema/target_config.ts";
+import { checkSpinIfInBlueprint, pruneSpinModule } from "../sema/spin_prune.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
@@ -73,6 +84,7 @@ export interface LoadedModule {
   readonly implFile?: ModuleFile | null; // .jn 实现 AST
   readonly pairClean?: boolean; // 配对两侧均无词法/解析错误时为 true（供名字解析后的配对一致性检查用）
   readonly parseDiags?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的围栏/词法/解析期错误（台账 D226）
+  readonly spinDiags?: readonly SemaDiagnostic[]; // 本模块 .jn 的 @spin if 裁剪期诊断（R19 §2）
   readonly module: string; // `module` 声明的点分路径；无声明时为空串
   readonly file: ModuleFile; // 合并后的模块 AST（供可见性、效果推导、孤儿规则统一遍历）
   readonly isBlueprint: boolean; // 是否仅有 .jni 蓝图而无 .jn 实现
@@ -89,23 +101,7 @@ export interface ImportEdge {
   readonly unresolved?: string; // 调用方包的名字空间里查不到这条导入（E0347 的说明）
 }
 
-export type GcPolicy = "cyclic" | "rc_only" | "forbid";
-
-export function isValidGcPolicy(v: string): v is GcPolicy {
-  return v === "cyclic" || v === "rc_only" || v === "forbid";
-}
-
-export interface PkgBuildConfig {
-  readonly gcPolicy: GcPolicy;
-  readonly warnGcSelfCycles: boolean;
-  readonly hasExplicitGcPolicy: boolean;
-}
-
-export const DEFAULT_PKG_BUILD_CONFIG: PkgBuildConfig = {
-  gcPolicy: "cyclic",
-  warnGcSelfCycles: true,
-  hasExplicitGcPolicy: false,
-};
+export { DEFAULT_PKG_BUILD_CONFIG, isValidGcPolicy, type GcPolicy, type PkgBuildConfig };
 
 export interface TomlFfiEntry {
   readonly alias: string;
@@ -160,6 +156,7 @@ export interface LoadedPackage {
   readonly depEdgeGrants?: Map<string, Map<string, Set<string>>>; // callerPkgDir → (calleePkgDir → [dependencies] allow_effects)
   readonly stdGrantsByPkg?: Map<string, Set<string>>; // pkgDir → [dependencies].std.allow_effects
   readonly buildByPkg?: ReadonlyMap<string, PkgBuildConfig>; // pkgDir → 本包 Tapestry.toml [build] 配置
+  readonly targetConfig?: TargetConfig; // 本次构建的单源目标配置（R19 §3.2）
 }
 
 /** 模块所属包的目录（包级授权、清单、显示名等按目录索引的表的键） */
@@ -796,10 +793,11 @@ interface PkgLoadCtx {
   readonly pkgName: string;
   readonly visMap: ReadonlyMap<string, "pub" | "pkg">;
   readonly diags: PkgDiag[];
+  readonly target: TargetConfig;
 }
 
 function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | null {
-  const { pkgDir, pkgName, visMap, pkgId } = ctx;
+  const { pkgDir, pkgName, visMap, pkgId, target } = ctx;
   const bpCandidate = `${stemPath}.jni`;
   const implCandidate = `${stemPath}.jn`;
   const bpPath = existsSync(bpCandidate) ? resolve(bpCandidate) : null;
@@ -808,8 +806,25 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
   const bpRaw = bpPath !== null ? parseRawModuleFile(bpPath) : null;
   const implRaw = implPath !== null ? parseRawModuleFile(implPath) : null;
   const bpFile = bpRaw?.file ?? null;
-  const implFile = implRaw?.file ?? null;
+  let implFile = implRaw?.file ?? null;
   if (bpFile === null && implFile === null) return null;
+  // R19 §2.1：.jni 蓝图文件禁止 @spin if（任何位置报 E0105_JNI_PARSE_ERROR）
+  const bpSpinErrors: ModuleParseDiag[] =
+    bpFile !== null && bpRaw!.clean
+      ? checkSpinIfInBlueprint(bpFile).map((d) => ({
+          code: d.code,
+          message: `[${d.code}] ${d.message}`,
+          fixRecipe: d.fixRecipe,
+          span: d.span,
+        }))
+      : [];
+  // R19 §2.2：.jn 实现文件在 mergePairedAst 与 scanEdges 之前完成第一类 @spin if 裁剪
+  let spinDiags: readonly SemaDiagnostic[] = [];
+  if (implFile !== null && implRaw!.clean) {
+    const pruned = pruneSpinModule(implFile, target, bpFile !== null ? [bpFile] : undefined);
+    implFile = pruned.file;
+    spinDiags = pruned.diagnostics;
+  }
   // 同干配对的两个文件都写了 `module` 头却不一致：硬报，不让 `.jn` 静默盖掉 `.jni`（P-13 §2.3、防线 FC-4 ③）
   if (bpFile?.module != null && implFile?.module != null && bpFile.module.path.join(".") !== implFile.module.path.join(".")) {
     ctx.diags.push({
@@ -820,8 +835,8 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     });
   }
   // 台账 D199：配对一致性检查（E0114 / E0115）迁至名字解析与 stampPackage 之后（sema/check.ts），这里只记录两侧是否解析干净
-  const pairClean = bpFile !== null && implFile !== null && bpRaw!.clean && implRaw!.clean;
-  const parseDiags: readonly ModuleParseDiag[] = [...(bpRaw?.parseDiags ?? []), ...(implRaw?.parseDiags ?? [])];
+  const pairClean = bpFile !== null && implFile !== null && bpRaw!.clean && bpSpinErrors.length === 0 && implRaw!.clean;
+  const parseDiags: readonly ModuleParseDiag[] = [...(bpRaw?.parseDiags ?? []), ...bpSpinErrors, ...(implRaw?.parseDiags ?? [])];
   const primaryPath = implPath ?? bpPath!;
   const merged = mergePairedAst(bpFile, implFile, primaryPath);
   const stem = basename(stemPath);
@@ -858,6 +873,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     implFile,
     pairClean,
     parseDiags,
+    ...(spinDiags.length > 0 ? { spinDiags } : {}),
     module: moduleName,
     file: merged,
     isBlueprint: implFile === null,
@@ -975,12 +991,17 @@ export function resolveImportInPkg(scope: ImportScope, callerPkgId: PkgId, path:
  *   - 向上搜索 Tapestry.toml 定位根包目录；
  *   - 若未找到 Tapestry.toml，进入无清单单文件模式（仅装载入口文件及同干伴生文件）。
  */
-export function loadPackage(entryPath: string): LoadedPackage {
+export function loadPackage(
+  entryPath: string,
+  targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+): LoadedPackage {
   const absEntry = resolve(entryPath);
   const entryDir = resolve(dirname(absEntry));
   const foundRoot = findPkgRoot(entryDir);
   const isManifestLess = foundRoot === null;
   const rootDir = foundRoot ?? entryDir;
+  let effectiveTarget: TargetConfig = resolveTargetConfig(targetPtrBytes, targetOverrides, undefined, isManifestLess);
 
   const grants = new Map<string, Set<string>>();
   const depGrants = new Map<string, Set<string>>();
@@ -1085,9 +1106,15 @@ export function loadPackage(entryPath: string): LoadedPackage {
       ffiByPkg.set(absDir, man.ffi);
       grants.set(absDir, man.packageAllow ?? new Set());
       buildByPkg.set(absDir, man.build);
+      if (isRoot) {
+        effectiveTarget = resolveTargetConfig(targetPtrBytes, targetOverrides, man.build, isManifestLess);
+      }
     } else {
       buildByPkg.set(absDir, DEFAULT_PKG_BUILD_CONFIG);
       if (!isRoot) grants.set(absDir, grants.get(absDir) ?? new Set());
+      if (isRoot) {
+        effectiveTarget = resolveTargetConfig(targetPtrBytes, targetOverrides, DEFAULT_PKG_BUILD_CONFIG, isManifestLess);
+      }
     }
     const rawPkgName = man?.packageName !== null && man?.packageName !== undefined && man.packageName !== "" ? man.packageName : null;
     const pkgName = shortNameOf(rawPkgName ?? basename(absDir));
@@ -1105,7 +1132,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
       depAliases: new Map(),
     };
     catalogs.set(pkgId, cat);
-    const ctx: PkgLoadCtx = { pkgId, pkgDir: absDir, pkgName, visMap: buildVisMap(absDir, man), diags: manifestDiags };
+    const ctx: PkgLoadCtx = { pkgId, pkgDir: absDir, pkgName, visMap: buildVisMap(absDir, man), diags: manifestDiags, target: effectiveTarget };
 
     // [dependencies]：只属于本包的局部别名（设计 §2.3）。依赖目录先登记再递归，所以依赖环不会无限递归
     const depDirSet = new Set<string>();
@@ -1263,6 +1290,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
     depEdgeGrants,
     stdGrantsByPkg,
     buildByPkg,
+    targetConfig: effectiveTarget,
   };
 }
 

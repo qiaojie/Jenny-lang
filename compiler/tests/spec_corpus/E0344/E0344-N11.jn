@@ -1,0 +1,14 @@
+// case: E0344-N11
+// spec: R19 §3
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin if spin.unknown_prop == "x" {
+        1
+    } else {
+        2
+    }
+    return x
+}

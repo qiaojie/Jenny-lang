@@ -326,6 +326,8 @@ function emitExprRaw(
       throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", "await", "v0.4", "异步 await 留待 v0.4 实现", e.span);
     case "SpinExpr":
       throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", "@spin", "v0.3", "编译期 @spin 表达式暂不支持 C99 生成", e.span);
+    case "ConstBlockExpr":
+      throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", "const {}", "v0.3", "编译期 const 块表达式暂不支持 C99 生成", e.span);
     case "ErrorExpr":
       throw new C99CodegenError("AST_ERROR_NODE", `AST 含解析错误占位节点 ErrorExpr，拒绝生成代码`, e.span);
   }

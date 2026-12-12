@@ -43,7 +43,7 @@ export const COVERAGE_TABLE_REL = "compiler/tests/parser/coverage_table.ts";
 
 /** A.8 词法元素：Parser 列不适用（词法器持有，无特性登记要求） */
 const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,6 @@ const CONTEXTUAL_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "c",
   "to",
   "copy",
-  "expr",
   "await",
   "async", // FnHeader async fn（上下文关键字，2026-10-25 1C G1）
   "static", // StaticDecl（上下文关键字，2026-10-25 1C G3）
@@ -135,6 +134,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
   "\\n", // EnumDecl / ErrorDecl 的换行分隔（EBNF 原文为反斜杠+n 两字符）
   "@spin", // 元编程标记（单一字面量）
   "@", // 属性前缀 Attribute（2026-10-25 1C G4）
+  "$", // MetaIdent 编译期元变量前缀（R14 A.8，留待 S3-Spin-4）
   "0x", "0b", "0o", // IntLit 进制前缀（词法示意）
   "\"", "'", // StringLit / CharLit 的引号字面量（词法示意）
   "\\", "0", // EscapeSeq 转义引导符与 \0（词法示意，§1.6）
@@ -150,6 +150,8 @@ const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
+  ["ConstFnDecl", "附录 A 行尾注释：编译期纯常量函数，deferred，留待 S3-Spin-3 放开"],
+  ["ConstBlockExpr", "附录 A 行尾注释：内联编译期求值块，deferred，留待 S3-Spin-3 放开"],
 ]);
 
 /**
@@ -172,6 +174,9 @@ const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["NewHead", "heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],
+  ["SpinDecl", "@spin fn 模板函数 deferred（留待 S3-Spin-4 放开）；TopSpinIf 现行"],
+  ["SpinExpr", "@spin for 编译期循环展开 deferred（留待 S3-Spin-4 放开）；SpinIfExpr 静态/平台现行"],
+  ["SpinIfExpr", "第二类泛型谓词 T is <Pred> deferred（留待 S3-Spin-2 放开）；第一类静态/平台现行"],
 ]);
 
 /**

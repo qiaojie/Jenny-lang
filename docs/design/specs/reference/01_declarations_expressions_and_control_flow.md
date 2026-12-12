@@ -119,7 +119,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 ### 2.6 `@spin` 编译期表达式与 `.await` 挂起表达式
 
-- **`@spin` 编译期表达式**：`@spin if cond { ... } else { ... }`（编译期条件分支，取代预处理器条件编译）、`@spin expr { ... }`、`@spin fn` 声明，落盘目录 `.spun/`；文法见 [`R14 附录 A`](./14_grammar_reference.md) §A.7；
+- **`@spin` 编译期分支与元编程**：`@spin if cond { ... } else { ... }`（编译期条件裁剪，取代预处理器条件编译）、`@spin fn` 与 `@spin for` 声明/展开（原 `@spin expr` 已退役，编译期纯值求值改归 `const fn` / `const { ... }`）；完整语义与门禁边界见 [`R19`](./19_comptime_and_spin.md)，文法见 [`R14 附录 A`](./14_grammar_reference.md) §A.7；
 - **挂起表达式 `.await`**（*随 `v0.4` [`C01 §1`](../candidate/01_concurrency_and_fiber.md) 生效，当前受 `E0109` 门禁*）：`Expr.await` 产生式见 [`R14 附录 A`](./14_grammar_reference.md) `PostfixOp`，语义（挂起点、帧编号、取消协议）全部归 [`C01 §1`](../candidate/01_concurrency_and_fiber.md)。
 
 ### 2.7 分组括号透明
@@ -422,7 +422,7 @@ impl<T: NonView> Seq<T> {
 | 3 | 严禁 `? :` 三元运算符（条件取值用 `if` 值表达式）；严禁 `++` / `--`（改写为独立语句 `i += 1`） | §2.1、[`R14 §1.3`](./14_grammar_reference.md)（`E0105`） |
 | 4 | 严禁 `let` / `if let`（统一 `val` / `var` / `if x is Pattern`） | §1.1、§4.4、[`R14 §1.3`](./14_grammar_reference.md)（`E0102`） |
 | 5 | `if` / `match` 是值表达式；具名函数与多行闭包返回非 `void` 时所有出口必须显式 `return` | §1.2、§2.1（`E0336`） |
-| 6 | 编译期条件分支统一使用 `@spin if`（取代预处理器条件编译）；编译期元编程统一 `@spin`，落盘 `.spun/` | §2.6、[`R14 §1.3`](./14_grammar_reference.md) |
+| 6 | 编译期条件分支统一使用 `@spin if`（取代预处理器条件编译）；编译期纯值求值归 `const fn` / `const { ... }`，元编程纺纱统一 `@spin` | §2.6、[`R19`](./19_comptime_and_spin.md)、[`R14 §1.3`](./14_grammar_reference.md) |
 | 7 | 闭包零隐式捕获；接收方函数接口签名永不写 `[...]` | §5.1、§5.3（`E0212`） |
 | 8 | 赋值仅为独立语句，不可嵌套于值表达式 | [`R14 §1.5`](./14_grammar_reference.md)（`E0105`） |
 | 9 | 具名错误必须使用 `pub error` 声明，普通 `enum` 严禁用于 `T ! E` / `raise` | [`R02 §5`](./02_type_system.md)、[`R04 §1`](./04_errors_and_effects.md) |

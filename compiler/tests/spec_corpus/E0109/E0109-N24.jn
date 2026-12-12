@@ -1,0 +1,14 @@
+// case: E0109-N24
+// spec: R19 §3、§4
+// expect: E0109
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin if spin.feature("simd") {
+        1
+    } else {
+        2
+    }
+    return x
+}

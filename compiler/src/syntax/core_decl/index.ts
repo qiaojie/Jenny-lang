@@ -474,14 +474,25 @@ function parseImplDecl(p: Parser): TopDecl {
     } else if (p.at("const") || (p.atAny(["pub", "pkg"]) && p.peek(1).value === "const")) {
       let mVis: Visibility | null = null;
       if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
-      members.push(parseConstDecl(p, mVis, []));
+      if (p.peek(1).value === "fn") {
+        p.next(); // const
+        members.push(p.parseFnDecl(mVis, false, false, [], true) as ImplMember);
+      } else {
+        members.push(parseConstDecl(p, mVis, []));
+      }
     } else {
       const mAttrs = p.parseAttributeList();
       let mVis: Visibility | null = null;
       if (p.atAny(["pub", "pkg"])) mVis = p.next().value as Visibility;
       if (p.at("const")) {
-        p.checkAttributes(mAttrs, "ConstDecl");
-        members.push(parseConstDecl(p, mVis, mAttrs));
+        if (p.peek(1).value === "fn") {
+          p.next(); // const
+          p.checkAttributes(mAttrs, "FnDecl");
+          members.push(p.parseFnDecl(mVis, false, false, mAttrs, true) as ImplMember);
+        } else {
+          p.checkAttributes(mAttrs, "ConstDecl");
+          members.push(parseConstDecl(p, mVis, mAttrs));
+        }
       } else {
         let isIter = false;
         let isAsync = false;
@@ -508,7 +519,7 @@ export const feature: SyntaxFeature = {
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
     "FieldDecl", "VariantField", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
-    "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
+    "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "ConstFnDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
   ],
   declParser: {
     module: (p) => parseModuleDecl(p),
@@ -518,7 +529,13 @@ export const feature: SyntaxFeature = {
     error: (p, vis) => parseErrorDecl(p, vis),
     enum: (p, vis) => parseEnumDecl(p, vis),
     struct: (p, vis) => parseStructDecl(p, vis),
-    const: (p, vis) => parseConstDecl(p, vis),
+    const: (p, vis) => {
+      if (p.peek(1).value === "fn") {
+        p.next(); // const
+        return p.parseFnDecl(vis, false, false, [], true);
+      }
+      return parseConstDecl(p, vis);
+    },
     type: (p, vis) => parseTypeAliasDecl(p, vis),
     static: (p, vis) => parseStaticDecl(p, vis),
     trait: (p, vis) => parseTraitDecl(p, vis),
@@ -538,6 +555,13 @@ export const feature: SyntaxFeature = {
       production: "DelegateClause",
       reason: "`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）",
       fixRecipe: "MVP 替代：在 impl 块中手写转发方法",
+    },
+    {
+      nodeKind: "FnDecl",
+      matches: (n) => (n as { isConst?: boolean }).isConst === true,
+      production: "ConstFnDecl",
+      reason: "`const fn` 编译期纯常量函数暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
+      fixRecipe: "请改用模块级 `const` 常量表达式或普通运行时 `fn`",
     },
   ],
   corpusDir: "tests/parser/corpus",

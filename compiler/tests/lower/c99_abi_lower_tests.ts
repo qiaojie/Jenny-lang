@@ -1030,7 +1030,7 @@ fn main() -> i64 { return 0 }
       () => lowerModuleCleanup({
         files: [makeFakeFn({
           kind: "ExprStmt",
-          expr: { kind: "SpinExpr", form: "expr", cond: null, then: { kind: "Block", stmts: [], tail: lit0, span: SP }, elseBranch: null, span: SP },
+          expr: { kind: "SpinExpr", form: "if", cond: { kind: "LiteralExpr", litKind: "bool", value: "true", span: SP }, then: { kind: "Block", stmts: [], tail: lit0, span: SP }, elseBranch: null, span: SP },
           span: SP,
         })],
         structs: new Map(),

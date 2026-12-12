@@ -20,14 +20,16 @@ import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { coreOf } from "./core/lower.ts";
 import { moduleKeyOf, NON_CHILD_KEYS, type Attribute, type FnDecl as CoreFnDecl, type ModuleFile as CoreModuleFile, type TypeAliasDecl as CoreTypeAliasDecl, type TypeExpr as CoreTypeExpr } from "./core/ast.ts";
 import { collectSafeScopes, spanContains } from "./core/safe_scope.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModuleReport, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions, type SemaDiagnostic } from "./sema/check.ts";
+import { checkSpinIfInBlueprint, pruneSpinModule } from "./sema/spin_prune.ts";
+import { resolveTargetConfig, type TargetConfig, type TargetConfigOverrides } from "./sema/target_config.ts";
 import { declKeyOfDecl, installNameTable, unameOfKey } from "./sema/type_names.ts";
 import { resolveImplTargetType } from "./sema/type_subst.ts";
 import { CAP_TAGS, type EffectReport } from "./verify/effect_inferencer.ts";
 import { importedParseDiagnostics, loadPackage, pkgLabelsFor, reachableModules, type LoadedPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
 
-export type { GcPolicyOptions };
+export type { GcPolicyOptions, TargetConfig, TargetConfigOverrides };
 
 export interface CliDiagnostic {
   readonly message: string;
@@ -148,7 +150,7 @@ function isBlueprintFence(kind: string): boolean {
   return fenceIsBlueprint(kind);
 }
 
-export function loadFile(file: string, allowVnext: boolean): LoadedFile {
+export function loadFile(file: string, allowVnext: boolean, runFeatureGate = true): LoadedFile {
   const src = readFileSync(file, "utf8");
   const { segments, diagnostics: fenceDiags } = extractSegments(src, file);
   const segs: SegmentOutcome[] = segments.map((segment) => {
@@ -164,7 +166,7 @@ export function loadFile(file: string, allowVnext: boolean): LoadedFile {
       ...parsed.diagnostics.map((d) => fromParse(file, d)),
     ];
     const diagnostics: CliDiagnostic[] = [...parseDiagnostics];
-    if (!allowVnext) {
+    if (runFeatureGate && !allowVnext) {
       for (const g of featureGate(parsed.file)) {
         diagnostics.push({
           message: `[${g.code}] ${g.message}`,
@@ -186,6 +188,7 @@ function fileClean(loaded: LoadedFile): boolean {
 /** 仅在 runFrontendCore 内部按需收集的只读上下文（不泄露至 frontendRun 返回值） */
 interface FrontendCoreExtra {
   readonly pkg: LoadedPackage | null;
+  readonly targetConfig: TargetConfig;
   readonly jniSide: LoadedFile | null;
   readonly jnSide: LoadedFile | null;
   readonly jniFileAsts: readonly ModuleFile[];
@@ -202,17 +205,20 @@ function runFrontendCore(
   pkgAnchor: string | undefined,
   captureExtra: boolean,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
 ): { readonly result: FrontendResult; readonly extra?: FrontendCoreExtra } {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
-  const current = loadFile(file, allowVnext);
+  const effectiveOverrides: TargetConfigOverrides = { ...targetOverrides, ...(gcOpts ?? {}) };
+  // runSema=true 时将 featureGate 推迟到 @spin if 裁剪之后，确保死分支中的 deferred 构造不误报 E0109（R19 §2.5）
+  const current = loadFile(file, allowVnext, !runSema);
   const sibPath = siblingPath(file);
-  const sibling = runSema && sibPath !== null && existsSync(sibPath) ? loadFile(sibPath, allowVnext) : null;
+  const sibling = runSema && sibPath !== null && existsSync(sibPath) ? loadFile(sibPath, allowVnext, false) : null;
   const jniSide = file.endsWith(".jni") ? current : sibling;
   const jnSide = file.endsWith(".jn") ? current : sibling;
-  const pairOk = sibling !== null && jniSide !== null && jnSide !== null && fileClean(jniSide) && fileClean(jnSide);
   const paired: MappedDiag[] = [];
   let capturedPkg: LoadedPackage | null = null;
+  let capturedTarget: TargetConfig = resolveTargetConfig(targetPtrBytes, effectiveOverrides, undefined, true);
   let capturedJniAsts: readonly ModuleFile[] = [];
   let capturedJnAsts: readonly ModuleFile[] = [];
   const effectReports: EffectReport[] = [];
@@ -227,20 +233,11 @@ function runFrontendCore(
     const jnFileAsts = jnSide === null
       ? []
       : (jnSide === current ? currentFileAsts : jnSide.segs.map((s) => segmentFileAst(s, jnSide.file)));
-    capturedJniAsts = jniFileAsts;
-    capturedJnAsts = jnFileAsts;
-    const jniBlueprintFileAsts = jniSide !== null
-      ? jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []))
-      : [];
-    const localBlueprints = file.endsWith(".jn")
-      ? (pairOk ? jniBlueprintFileAsts : [])
-      : jniBlueprintFileAsts;
-    const segInputs = current.segs.map((s, i) => ({ fenceKind: s.segment.fenceKind, ast: currentFileAsts[i]! }));
     // S1.4 / 台账 D324（设计卡 FC-5）：包/模块图与效果推导需要文件系统视角；
     // 传入 pkgAnchor 时每次仍全新 loadPackage(pkgAnchor)（零 WeakMap 串扰）并在包内按 m.path/bpPath/implPath 切换 entry 视图，未命中时回退 loadPackage(file)
     const pkg: LoadedPackage = (() => {
-      if (pkgAnchor === undefined) return loadPackage(file);
-      const anchored = loadPackage(pkgAnchor);
+      if (pkgAnchor === undefined) return loadPackage(file, targetPtrBytes, effectiveOverrides);
+      const anchored = loadPackage(pkgAnchor, targetPtrBytes, effectiveOverrides);
       const absTarget = resolve(file);
       const matched = anchored.modules.find(
         (m) =>
@@ -248,9 +245,78 @@ function runFrontendCore(
           (m.bpPath != null && resolve(m.bpPath) === absTarget) ||
           (m.implPath != null && resolve(m.implPath) === absTarget),
       );
-      return matched !== undefined ? { ...anchored, entry: matched } : loadPackage(file);
+      return matched !== undefined ? { ...anchored, entry: matched } : loadPackage(file, targetPtrBytes, effectiveOverrides);
     })();
     capturedPkg = pkg;
+    const effectiveTarget = pkg.targetConfig ?? resolveTargetConfig(targetPtrBytes, effectiveOverrides, undefined, true);
+    capturedTarget = effectiveTarget;
+    const effectivePtrBytes: 4 | 8 = effectiveTarget.targetPtrBytes;
+
+    // R19 §2.1：.jni 蓝图文件禁止出现任何 @spin if（任何围栏段报 E0105_JNI_PARSE_ERROR 并阻断后续语义）
+    if (jniSide !== null) {
+      for (let i = 0; i < jniSide.segs.length; i += 1) {
+        const seg = jniSide.segs[i]!;
+        if (seg.parseDiagnostics.length > 0) continue;
+        const bpSpinDiags = checkSpinIfInBlueprint(jniFileAsts[i]!);
+        if (bpSpinDiags.length > 0) {
+          const added: CliDiagnostic[] = bpSpinDiags.map((d) => ({
+            message: `[${d.code}] ${d.message}`,
+            span: toSegmentSpan(d.span, seg.segment),
+            code: d.code,
+            fixRecipe: d.fixRecipe,
+          }));
+          jniSide.segs[i] = {
+            ...seg,
+            parseDiagnostics: [...seg.parseDiagnostics, ...added],
+            diagnostics: [...seg.diagnostics, ...added],
+          };
+        }
+      }
+    }
+
+    const jniBlueprintFileAsts = jniSide !== null
+      ? jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []))
+      : [];
+
+    // R19 §2.2：对 .jn 实现段在 featureGate / checkMissingImpls / checkModuleReport 之前执行第一类 @spin if 裁剪
+    const jnSpinDiagsByIndex = new Map<number, readonly SemaDiagnostic[]>();
+    if (jnSide !== null) {
+      for (let i = 0; i < jnSide.segs.length; i += 1) {
+        const seg = jnSide.segs[i]!;
+        if (seg.parseDiagnostics.length > 0) continue;
+        const pruned = pruneSpinModule(jnFileAsts[i]!, effectiveTarget, jniBlueprintFileAsts);
+        if (pruned.file !== jnFileAsts[i]) {
+          jnFileAsts[i] = pruned.file;
+          if (jnSide === current) currentFileAsts[i] = pruned.file;
+          jnSide.segs[i] = { ...seg, ast: pruned.file };
+        }
+        if (pruned.diagnostics.length > 0) {
+          jnSpinDiagsByIndex.set(i, pruned.diagnostics);
+        }
+      }
+    }
+
+    // 裁剪完成后对当前文件与配对文件的存活 AST 执行 featureGate（死分支已裁剪，不误报 E0109）
+    if (!allowVnext) {
+      for (const seg of current.segs) {
+        for (const g of featureGate(seg.ast)) {
+          seg.diagnostics.push({
+            message: `[${g.code}] ${g.message}`,
+            span: g.span,
+            code: g.code,
+            fixRecipe: g.fixRecipe,
+          });
+        }
+      }
+    }
+
+    const pairOk = sibling !== null && jniSide !== null && jnSide !== null && fileClean(jniSide) && fileClean(jnSide);
+    capturedJniAsts = jniFileAsts;
+    capturedJnAsts = jnFileAsts;
+    const localBlueprints = file.endsWith(".jn")
+      ? (pairOk ? jniBlueprintFileAsts : [])
+      : jniBlueprintFileAsts;
+    const segInputs = current.segs.map((s, i) => ({ fenceKind: s.segment.fenceKind, ast: currentFileAsts[i]! }));
     const seen = new Set<string>();
     const linesByFile = new Map<string, readonly string[]>([[file, current.lines]]);
     if (sibling !== null) linesByFile.set(sibling.file, sibling.lines);
@@ -305,7 +371,8 @@ function runFrontendCore(
         const segAst = sideAsts[i]!;
         // 共用 segBlueprints（设计卡 FC-4）：.jni 测试区仅看同文件 jenny_decl，绝不暴露 .jn 私有项；.jn 侧取配对 jniBlueprintFileAsts
         const segBps = segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts);
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes);
+        const sideSpinDiags = side === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, sideSpinDiags);
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, null);
@@ -338,7 +405,8 @@ function runFrontendCore(
         const segAst = currentFileAsts[i]!;
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
-        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes);
+        const curSpinDiags = current === jnSide ? jnSpinDiagsByIndex.get(i) : undefined;
+        const rep = checkModuleReport(segAst, segBps, fileStem, pkg, allowVnext, gcOpts, effectivePtrBytes, effectiveOverrides, curSpinDiags);
         if (captureExtra && rep.effects !== undefined) effectReports.push(rep.effects);
         for (const s of rep.diagnostics) {
           recordSemaDiag(s, seg);
@@ -472,6 +540,7 @@ function runFrontendCore(
     result,
     extra: {
       pkg: capturedPkg,
+      targetConfig: capturedTarget,
       jniSide,
       jnSide,
       jniFileAsts: capturedJniAsts,
@@ -489,8 +558,9 @@ export function frontendRun(
   gcOpts?: GcPolicyOptions,
   pkgAnchor?: string,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
 ): FrontendResult {
-  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false, targetPtrBytes).result;
+  return runFrontendCore(file, runSema, allowVnext, gcOpts, pkgAnchor, false, targetPtrBytes, targetOverrides).result;
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
@@ -499,8 +569,9 @@ export function checkFile(
   allowVnext: boolean,
   gcOpts?: GcPolicyOptions,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
 ): FrontendResult {
-  return frontendRun(file, true, allowVnext, gcOpts, undefined, targetPtrBytes);
+  return frontendRun(file, true, allowVnext, gcOpts, undefined, targetPtrBytes, targetOverrides);
 }
 
 /**
@@ -514,6 +585,7 @@ export function frontendRunAll(
   gcOpts?: GcPolicyOptions,
   pkgAnchor?: string,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
 ): FrontendResult[] {
   const seen = new Set<string>();
   // 归一化解析器文案末尾的段内/文件行号后缀与 E0109 配对/导入包装前缀（设计卡 FC-7）
@@ -524,7 +596,7 @@ export function frontendRunAll(
     return `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${normMsg}`;
   };
   return files.map((file) => {
-    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor, targetPtrBytes);
+    const r = frontendRun(file, runSema, allowVnext, gcOpts, pkgAnchor, targetPtrBytes, targetOverrides);
     const fenceDiags = r.current.fenceDiags.filter((fd) => {
       const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
       if (seen.has(k)) return false;
@@ -567,8 +639,9 @@ export function checkFiles(
   allowVnext: boolean,
   gcOpts?: GcPolicyOptions,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
 ): FrontendResult[] {
-  return frontendRunAll(files, true, allowVnext, gcOpts, undefined, targetPtrBytes);
+  return frontendRunAll(files, true, allowVnext, gcOpts, undefined, targetPtrBytes, targetOverrides);
 }
 
 /**
@@ -587,6 +660,7 @@ export interface CheckedCoreProgram {
   /** 仅入口模块配对蓝图集合（tests 模式仅执行入口模块测试，不串跑依赖测试） */
   readonly entryBlueprintFiles: readonly CoreModuleFile[];
   readonly targetPtrBytes: 4 | 8;
+  readonly targetConfig: TargetConfig;
 }
 
 export function prepareCheckedCoreProgram(
@@ -595,6 +669,7 @@ export function prepareCheckedCoreProgram(
     readonly allowVnext?: boolean;
     readonly gcOpts?: GcPolicyOptions;
     readonly targetPtrBytes?: 4 | 8;
+    readonly targetOverrides?: TargetConfigOverrides;
   } = {},
 ): CheckedCoreProgram {
   const allowVnext = opts.allowVnext ?? false;
@@ -607,8 +682,11 @@ export function prepareCheckedCoreProgram(
     undefined,
     true,
     targetPtrBytes,
+    opts.targetOverrides,
   );
   const pkg = extra?.pkg ?? null;
+  const targetConfig = extra?.targetConfig ?? resolveTargetConfig(targetPtrBytes, { ...opts.targetOverrides, ...(opts.gcOpts ?? {}) }, undefined, true);
+  const effectivePtrBytes: 4 | 8 = targetConfig.targetPtrBytes;
   const checks: FrontendResult[] = [entryResult];
   const coreFiles: CoreModuleFile[] = [];
   const blueprintFiles: CoreModuleFile[] = [];
@@ -637,7 +715,7 @@ export function prepareCheckedCoreProgram(
       for (const m of reachableModules(pkg)) {
         if (m === pkg.entry) continue;
         const depTarget = m.implPath ?? m.path;
-        const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, targetPtrBytes);
+        const depRes = runFrontendCore(depTarget, true, allowVnext, opts.gcOpts, entryFile, true, effectivePtrBytes, opts.targetOverrides);
         checks.push(depRes.result);
         if (depRes.extra !== undefined) {
           for (const ast of depRes.extra.jnFileAsts) pushCore(coreOf(ast), false, false);
@@ -658,7 +736,8 @@ export function prepareCheckedCoreProgram(
     coreFiles,
     blueprintFiles,
     entryBlueprintFiles,
-    targetPtrBytes,
+    targetPtrBytes: effectivePtrBytes,
+    targetConfig,
   };
 }
 

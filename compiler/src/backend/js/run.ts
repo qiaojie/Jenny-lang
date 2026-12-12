@@ -40,6 +40,8 @@ import { loadPackage, reachableModules, type LoadedPackage } from "../../module/
 import { coreOf, lowerType } from "../../core/lower.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, modKeyIn, unameOfKey } from "../../sema/type_names.ts";
+import { pruneSpinModule } from "../../sema/spin_prune.ts";
+import { resolveTargetConfig, type TargetConfig, type TargetConfigOverrides } from "../../sema/target_config.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeAliasDecl, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
 
 /** 不支持的构造（生成器桩），归“不可执行”（统一定义在 runtime/jrt.ts，台账 D215） */
@@ -198,22 +200,34 @@ export interface Parsed {
   readonly parseErrors: string[];
 }
 
-/** 解析源文本：.jn 整文件；.jni / .md 取 jenny_decl、jenny、jenny_test 围栏 */
-export function parseSource(text: string, file: string): Parsed {
+/** 解析源文本：.jn 整文件（自动按单源 TargetConfig 裁剪第一类 @spin if）；.jni / .md 取 jenny_decl、jenny、jenny_test 围栏 */
+export function parseSource(
+  text: string,
+  file: string,
+  target?: TargetConfig,
+  pairedBpFiles?: readonly ModuleFile[],
+): Parsed {
   const { segments, diagnostics } = extractSegments(text, file);
   const parseErrors = diagnostics.map((d) => `${file}:${d.line} ${d.message}`);
   const inputs: GenInput[] = [];
+  const effTarget = target ?? resolveTargetConfig();
   for (const seg of segments) {
     // 补空行使行号对齐原文件（.jni 的围栏不从第 1 行开始），运行时点位才能直接定位
     const code = "\n".repeat(Math.max(0, seg.lineOffset - 1)) + seg.code;
     const lx = lex(code, file);
     const pr = parseTokens(lx.tokens, file);
+    let segHasError = false;
     for (const d of [...lx.diagnostics, ...pr.diagnostics]) {
       // 解析阶段的警告（W 码，如 W0304）不阻断：与 jenny check 一致，只有错误才算“解析失败”（P-27 触点 14：免得每条新的表面警告都要改探针）
       if ((d as { code?: string }).code?.startsWith("W") === true) continue;
+      segHasError = true;
       parseErrors.push(`${file}:${d.span.startLine} ${d.message}`);
     }
-    inputs.push({ file, ast: pr.file, fenceKind: seg.fenceKind });
+    let ast = pr.file;
+    if (!segHasError && seg.fenceKind === "jn") {
+      ast = pruneSpinModule(ast, effTarget, pairedBpFiles).file;
+    }
+    inputs.push({ file, ast, fenceKind: seg.fenceKind });
   }
   return { inputs, parseErrors };
 }
@@ -1135,15 +1149,22 @@ function driveEx(
  * 连同包图交给 `load`——工具（差分、语料执行门禁）用它跑带依赖包的单元，依赖里的函数不再是未初始化的槽。
  * `own` 是单元自己已解析的文件（不重复解析）
  */
-export function dependencyInputs(entry: string, own: readonly string[]): { extra: GenInput[]; pkg: LoadedPackage } {
-  const pkg = loadPackage(entry);
+export function dependencyInputs(
+  entry: string,
+  own: readonly string[],
+  targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+): { extra: GenInput[]; pkg: LoadedPackage } {
+  const pkg = loadPackage(entry, targetPtrBytes, targetOverrides);
+  const effTarget = pkg.targetConfig ?? resolveTargetConfig(targetPtrBytes, targetOverrides);
   const seen = new Set(own.map((f) => resolvePath(f)));
   const extra: GenInput[] = [];
   for (const m of reachableModules(pkg)) {
+    const bpFiles = m.bpFile != null ? [m.bpFile] : undefined;
     for (const p of [m.path, m.bpPath, m.implPath]) {
       if (p == null || seen.has(resolvePath(p)) || !existsSync(p)) continue;
       seen.add(resolvePath(p));
-      extra.push(...parseSource(readFileSync(p, "utf8"), p).inputs);
+      extra.push(...parseSource(readFileSync(p, "utf8"), p, effTarget, bpFiles).inputs);
     }
   }
   return { extra, pkg };

@@ -1,0 +1,13 @@
+// case: E0109-N18
+// spec: R19 §4、R14 附录 A
+// expect: E0109
+// mode: run
+// milestone: M5
+
+pub @spin fn exported_add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+pub fn r1() -> i64 {
+    return 0
+}

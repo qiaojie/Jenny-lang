@@ -548,6 +548,7 @@ function exprMayHitSafepoint(u: UnitRootCtx, e: Expr): boolean {
     case "NullExpr":
     case "TypeQueryExpr":
     case "SpinExpr":
+    case "ConstBlockExpr":
     case "ErrorExpr":
       return false;
   }
@@ -1152,6 +1153,7 @@ function walkExprRoots(
       break;
     case "SpinExpr":
       if (e.cond !== null) walkExprRoots(u, e.cond);
+      if (e.forIter !== undefined) walkExprRoots(u, e.forIter);
       u.typeScopes.push(new Map());
       u.slotScopes.push(new Map());
       u.dropScopes.push([]);
@@ -1161,15 +1163,29 @@ function walkExprRoots(
       u.slotScopes.pop();
       u.typeScopes.pop();
       if (e.elseBranch !== null) {
-        u.typeScopes.push(new Map());
-        u.slotScopes.push(new Map());
-        u.dropScopes.push([]);
-        walkBlockRoots(u, e.elseBranch);
-        emitScopeDropSafepoints(u, u.dropScopes[u.dropScopes.length - 1]!, e.elseBranch.span);
-        u.dropScopes.pop();
-        u.slotScopes.pop();
-        u.typeScopes.pop();
+        if (e.elseBranch.kind === "Block") {
+          u.typeScopes.push(new Map());
+          u.slotScopes.push(new Map());
+          u.dropScopes.push([]);
+          walkBlockRoots(u, e.elseBranch);
+          emitScopeDropSafepoints(u, u.dropScopes[u.dropScopes.length - 1]!, e.elseBranch.span);
+          u.dropScopes.pop();
+          u.slotScopes.pop();
+          u.typeScopes.pop();
+        } else {
+          walkExprRoots(u, e.elseBranch);
+        }
       }
+      break;
+    case "ConstBlockExpr":
+      u.typeScopes.push(new Map());
+      u.slotScopes.push(new Map());
+      u.dropScopes.push([]);
+      walkBlockRoots(u, e.body);
+      emitScopeDropSafepoints(u, u.dropScopes[u.dropScopes.length - 1]!, e.body.span);
+      u.dropScopes.pop();
+      u.slotScopes.pop();
+      u.typeScopes.pop();
       break;
     case "IdentExpr":
     case "SelfExpr":

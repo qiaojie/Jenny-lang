@@ -363,6 +363,40 @@ export class Parser {
     return handler(this, vis);
   }
 
+  /** TopDeclBlock = "{" { ImportDecl | TopLevelDecl } "}"（用于顶层 @spin if 分支，R19 §2 / R14 附录 A） */
+  parseTopDeclBlock(): { items: TopDecl[]; span: SourceSpan } {
+    const open = this.expect("{");
+    const items: TopDecl[] = [];
+    for (;;) {
+      this.skipSemis();
+      if (this.at("}") || this.atEof()) break;
+      try {
+        const tok = this.peek();
+        const handler = this.registry.decl.get(tok.value);
+        if (!handler) {
+          this.error(`顶层 \`@spin if\` 块内只允许顶层声明或 \`import\`，得到 ${describeToken(tok)}`, tok.span);
+        }
+        const decl = handler(this, null);
+        if (decl.kind === "ModuleDecl") {
+          this.noteParseError("`module` 声明不能写在 `@spin if` 块内（必须是文件首个声明）", "将 `module` 声明移至文件顶部。", decl.span);
+          continue;
+        }
+        if (decl.kind === "BlueprintTestBlock" || decl.kind === "BlueprintAssert") {
+          this.noteParseError("顶层 `@spin if` 块内不允许写蓝图测试或断言", "将测试或断言移到 `@spin if` 之外。", decl.span);
+          continue;
+        }
+        items.push(decl);
+      } catch (e) {
+        if (!(e instanceof ParseError)) throw e;
+        const before = this.pos;
+        this.synchronize();
+        if (this.pos === before && !this.at("}") && !this.atEof()) this.next();
+      }
+    }
+    const close = this.expect("}");
+    return { items, span: mergeSpans(open.span, close.span) };
+  }
+
   private parseBlueprintAssertTail(expr: Expr): TopDecl {
     // 已消费 `=>`；尾部：`err ( TypePath )` 或 Expr
     if (this.at("err") && this.peek(1).value === "(") {
@@ -1206,11 +1240,38 @@ export class Parser {
     return { kind: "Param", mode, name: name.value, isSelf: false, type, default: def, span: mergeSpans(start, end) };
   }
 
+  /** 解析函数尾随契约子句（requires / ensures），供 FnDecl 与 SpinFnDecl 共用 */
+  parseContractClauses(): ContractClause[] {
+    const contracts: ContractClause[] = [];
+    for (;;) {
+      this.skipSemis();
+      if (this.at("requires")) {
+        const req = this.next();
+        const expr = this.parseCondExpr();
+        let elseExpr: Expr | null = null;
+        let end = expr.span;
+        if (this.at("else")) {
+          this.next();
+          elseExpr = this.parseCondExpr();
+          end = elseExpr.span;
+        }
+        contracts.push({ kind: "RequiresClause", expr, elseExpr, span: mergeSpans(req.span, end) });
+      } else if (this.at("ensures")) {
+        const ens = this.next();
+        const expr = this.parseCondExpr();
+        contracts.push({ kind: "EnsuresClause", expr, span: mergeSpans(ens.span, expr.span) });
+      } else {
+        break;
+      }
+    }
+    return contracts;
+  }
+
   /**
-   * FnHeader [Block]：fn 声明 / trait 方法 / impl 方法共用（isIter 由调用方
+   * FnHeader [Block]：fn 声明 / const fn / trait 方法 / impl 方法共用（isIter / isConst 由调用方
    * 按首关键字分发给出；契约行尾冗余 ASI semi 在此跳过）。
    */
-  parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = []): TopDecl {
+  parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = [], isConst = false): TopDecl {
     const fnTok = this.expect("fn");
     // P-31 #19：内建蓝图中的 @operator / builtin_op 函数允许省略函数名，用户代码仍必填（报 E0105）
     const hasOpOrBuiltinOp = attrs.some(
@@ -1230,6 +1291,11 @@ export class Parser {
     if (this.at("->")) {
       this.next();
       ret = this.parseReturnSpec();
+      if (isConst && ret.error !== null) {
+        this.noteParseError("`const fn` 返回类型不能携带错误联合 `! E`（R14 ConstFnDecl）", "将返回类型改为纯 `TypeExpr`。", ret.error.span);
+      }
+    } else if (isConst) {
+      this.noteParseError("`const fn` 必须显式标注返回类型 `-> TypeExpr`（R14 ConstFnDecl）", "在形参列表后补充 `-> 返回类型`。", this.peek().span);
     }
     let mask: string[] | null = null;
     const contracts: ContractClause[] = [];
@@ -1243,35 +1309,29 @@ export class Parser {
           this.next();
           mask.push(this.expectIdent("mask 能力名").value);
         }
-        this.expect("]");
-        void maskTok;
-      } else if (this.at("requires")) {
-        const req = this.next();
-        const expr = this.parseCondExpr(); // 抑制 StructInit：函数体 `{` 归属头后块
-        let elseExpr: Expr | null = null;
-        let end = expr.span;
-        if (this.at("else")) {
-          this.next();
-          elseExpr = this.parseCondExpr();
-          end = elseExpr.span;
+        const closeMask = this.expect("]");
+        if (isConst) {
+          this.noteParseError("`const fn` 不允许带 `mask [...]` 子句（R14 ConstFnDecl）", "删除 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
         }
-        contracts.push({ kind: "RequiresClause", expr, elseExpr, span: mergeSpans(req.span, end) });
-      } else if (this.at("ensures")) {
-        const ens = this.next();
-        const expr = this.parseCondExpr();
-        contracts.push({ kind: "EnsuresClause", expr, span: mergeSpans(ens.span, expr.span) });
+      } else if (this.at("requires") || this.at("ensures")) {
+        contracts.push(...this.parseContractClauses());
+        break;
       } else {
         break;
       }
     }
     this.skipSemis(); // 头与块之间（块另起一行时 ASI 注入的冗余 semi）
     const body = this.at("{") ? this.parseBlock() : null;
+    if (isConst && body === null) {
+      this.noteParseError("`const fn` 必须有函数体块 `{ ... }`（R14 ConstFnDecl）", "为 `const fn` 补充函数体 `{ ... }`。", this.peek().span);
+    }
     const lastClause = contracts.at(-1);
     const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
     return {
       kind: "FnDecl",
       attrs,
       vis,
+      ...(isConst ? { isConst: true } : {}),
       isIter,
       isAsync,
       name: nameVal,

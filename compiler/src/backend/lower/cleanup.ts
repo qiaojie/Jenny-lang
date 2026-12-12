@@ -236,6 +236,7 @@ function exprMayFailOrCall(e: Expr): boolean {
       return true;
     case "AwaitExpr":
     case "SpinExpr":
+    case "ConstBlockExpr":
       return true;
   }
 }
@@ -1038,6 +1039,9 @@ class CleanupBuilder {
       case "SpinExpr":
         // FC-10（核对补充 (b)）：编译期 @spin 节点，显式失败关闭
         throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `@spin` 表达式", e.span);
+
+      case "ConstBlockExpr":
+        throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `const { ... }` 表达式", e.span);
     }
   }
 

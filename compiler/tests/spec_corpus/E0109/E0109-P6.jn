@@ -1,0 +1,28 @@
+// case: E0109-P6
+// spec: R19 §2
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val a: i64 = @spin if false && T is TrivialCopy {
+        100
+    } else {
+        10
+    }
+    val b: i64 = @spin if true || spin.feature("simd") {
+        20
+    } else {
+        200
+    }
+    val c: i64 = @spin if false && sizeof<i64>() == 8 {
+        300
+    } else {
+        30
+    }
+    return a + b + c
+}
+
+test "short circuit skips deferred conditions" {
+    assert(r1() == 60)
+}

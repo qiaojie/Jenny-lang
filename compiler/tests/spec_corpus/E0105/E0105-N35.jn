@@ -1,0 +1,12 @@
+// case: E0105-N35
+// spec: R19 §1、R14 附录 A
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin expr {
+        1 + 2
+    }
+    return x
+}

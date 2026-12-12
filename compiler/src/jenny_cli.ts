@@ -30,6 +30,19 @@ import { LowerUnsupportedError, type GcGuardAuditReport } from "./backend/lower/
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
+import {
+  isValidBuildProfile,
+  isValidTargetArch,
+  isValidTargetEndian,
+  isValidTargetOs,
+  parseTargetTriple,
+  resolveTargetConfig,
+  type BuildProfile,
+  type TargetArch,
+  type TargetConfigOverrides,
+  type TargetEndian,
+  type TargetOs,
+} from "./sema/target_config.ts";
 import { entryFilePathsOf } from "./resolve/stamp_package.ts";
 import { resolveEffectiveGcPolicy } from "./verify/gc/gc_policy.ts";
 import {
@@ -188,21 +201,51 @@ function parseGcPolicyCliArgs(args: readonly string[]): ParsedGcCli {
   return { ok: true, opts, consumed };
 }
 
-type ParsedTargetBitsCli =
-  | { readonly ok: true; readonly targetPtrBytes: 4 | 8; readonly consumed: ReadonlySet<number> }
+type ParsedTargetCli =
+  | {
+      readonly ok: true;
+      readonly targetPtrBytes: 4 | 8;
+      readonly explicitPtrBytes: boolean;
+      readonly targetTriple: string | undefined;
+      readonly targetOs: TargetOs | undefined;
+      readonly targetArch: TargetArch | undefined;
+      readonly targetEndian: TargetEndian | undefined;
+      readonly buildProfile: BuildProfile | undefined;
+      readonly release: boolean;
+      readonly overrides: TargetConfigOverrides;
+      readonly consumed: ReadonlySet<number>;
+    }
   | { readonly ok: false; readonly error: string };
 
-function parseTargetBitsCliArgs(args: readonly string[]): ParsedTargetBitsCli {
+function parseTargetCliArgs(
+  args: readonly string[],
+  gcOpts?: GcPolicyOptions,
+  defaultProfile?: BuildProfile,
+): ParsedTargetCli {
   let targetPtrBytes: 4 | 8 = 8;
+  let explicitPtrBytes = false;
+  let targetTriple: string | undefined;
+  let targetOs: TargetOs | undefined;
+  let targetArch: TargetArch | undefined;
+  let targetEndian: TargetEndian | undefined;
+  let buildProfile: BuildProfile | undefined;
+  let release = false;
   const consumed = new Set<number>();
+
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
+    if (a === "--release") {
+      release = true;
+      consumed.add(i);
+      continue;
+    }
     if (a === "--target-bits") {
       const next = args[i + 1];
       if (next !== "32" && next !== "64") {
         return { ok: false, error: `参数错误：--target-bits 仅允许 32 或 64（收到 "${next ?? ""}"）` };
       }
       targetPtrBytes = next === "32" ? 4 : 8;
+      explicitPtrBytes = true;
       consumed.add(i);
       consumed.add(i + 1);
       i += 1;
@@ -214,11 +257,145 @@ function parseTargetBitsCliArgs(args: readonly string[]): ParsedTargetBitsCli {
         return { ok: false, error: `参数错误：--target-bits 仅允许 32 或 64（收到 "${val}"）` };
       }
       targetPtrBytes = val === "32" ? 4 : 8;
+      explicitPtrBytes = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--target") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "参数错误：--target 缺少目标三元组" };
+      }
+      targetTriple = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--target=")) {
+      const val = a.slice("--target=".length);
+      if (val === "") return { ok: false, error: "参数错误：--target= 缺少目标三元组" };
+      targetTriple = val;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--target-os") {
+      const next = args[i + 1];
+      if (next === undefined || !isValidTargetOs(next)) {
+        return { ok: false, error: `参数错误：--target-os 取值 "${next ?? ""}" 非法（仅允许 linux、macos、windows、wasi 或 none）` };
+      }
+      targetOs = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--target-os=")) {
+      const val = a.slice("--target-os=".length);
+      if (!isValidTargetOs(val)) {
+        return { ok: false, error: `参数错误：--target-os 取值 "${val}" 非法（仅允许 linux、macos、windows、wasi 或 none）` };
+      }
+      targetOs = val;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--target-arch") {
+      const next = args[i + 1];
+      if (next === undefined || !isValidTargetArch(next)) {
+        return { ok: false, error: `参数错误：--target-arch 取值 "${next ?? ""}" 非法（仅允许 x86_64、aarch64、wasm32 或 riscv64）` };
+      }
+      targetArch = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--target-arch=")) {
+      const val = a.slice("--target-arch=".length);
+      if (!isValidTargetArch(val)) {
+        return { ok: false, error: `参数错误：--target-arch 取值 "${val}" 非法（仅允许 x86_64、aarch64、wasm32 或 riscv64）` };
+      }
+      targetArch = val;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--target-endian") {
+      const next = args[i + 1];
+      if (next === undefined || !isValidTargetEndian(next)) {
+        return { ok: false, error: `参数错误：--target-endian 取值 "${next ?? ""}" 非法（仅允许 little 或 big）` };
+      }
+      targetEndian = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--target-endian=")) {
+      const val = a.slice("--target-endian=".length);
+      if (!isValidTargetEndian(val)) {
+        return { ok: false, error: `参数错误：--target-endian 取值 "${val}" 非法（仅允许 little 或 big）` };
+      }
+      targetEndian = val;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--build-profile") {
+      const next = args[i + 1];
+      if (next === undefined || !isValidBuildProfile(next)) {
+        return { ok: false, error: `参数错误：--build-profile 取值 "${next ?? ""}" 非法（仅允许 debug、release 或 test）` };
+      }
+      buildProfile = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--build-profile=")) {
+      const val = a.slice("--build-profile=".length);
+      if (!isValidBuildProfile(val)) {
+        return { ok: false, error: `参数错误：--build-profile 取值 "${val}" 非法（仅允许 debug、release 或 test）` };
+      }
+      buildProfile = val;
       consumed.add(i);
       continue;
     }
   }
-  return { ok: true, targetPtrBytes, consumed };
+
+  if (targetTriple !== undefined && explicitPtrBytes) {
+    const parsed = parseTargetTriple(targetTriple);
+    if (parsed.ptrBytes !== undefined && parsed.ptrBytes !== targetPtrBytes) {
+      return {
+        ok: false,
+        error: `参数冲突：--target=${targetTriple} 推导指针宽度为 ${parsed.ptrBytes * 8}-bit，与 --target-bits=${targetPtrBytes * 8} 矛盾`,
+      };
+    }
+  }
+
+  const overrides: TargetConfigOverrides = {
+    ...(gcOpts ?? {}),
+    ...(targetTriple !== undefined ? { targetTriple } : {}),
+    ...(targetOs !== undefined ? { targetOs } : {}),
+    ...(targetArch !== undefined ? { targetArch } : {}),
+    ...(targetEndian !== undefined ? { targetEndian } : {}),
+    ...(buildProfile !== undefined ? { buildProfile } : {}),
+    ...(release ? { release: true } : {}),
+    ...(defaultProfile !== undefined ? { defaultProfile } : {}),
+    ...(explicitPtrBytes ? { explicitPtrBytes: true } : {}),
+  };
+
+  return {
+    ok: true,
+    targetPtrBytes,
+    explicitPtrBytes,
+    targetTriple,
+    targetOs,
+    targetArch,
+    targetEndian,
+    buildProfile,
+    release,
+    overrides,
+    consumed,
+  };
 }
 
 type ParsedC99Cli =
@@ -227,6 +404,7 @@ type ParsedC99Cli =
       readonly backend: "js" | "c99" | undefined;
       readonly targetPtrBytes: 4 | 8;
       readonly targetTriple: string | undefined;
+      readonly targetOverrides: TargetConfigOverrides;
       readonly cc: string | undefined;
       readonly outputPath: string | undefined;
       readonly release: boolean;
@@ -241,14 +419,16 @@ type ParsedC99Cli =
     }
   | { readonly ok: false; readonly error: string };
 
-function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
-  const tb = parseTargetBitsCliArgs(args);
+function parseC99CliArgs(
+  args: readonly string[],
+  gcOpts?: GcPolicyOptions,
+  defaultProfile?: BuildProfile,
+): ParsedC99Cli {
+  const tb = parseTargetCliArgs(args, gcOpts, defaultProfile);
   if (!tb.ok) return tb;
   let backend: "js" | "c99" | undefined;
-  let targetTriple: string | undefined;
   let cc: string | undefined;
   let outputPath: string | undefined;
-  let release = false;
   let dumpLower = false;
   let emitC = false;
   let emitCDir: string | null = null;
@@ -261,7 +441,6 @@ function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
   for (let i = 0; i < args.length; i += 1) {
     if (consumed.has(i)) continue;
     const a = args[i]!;
-    if (a === "--release") { release = true; consumed.add(i); continue; }
     if (a === "--dump-lower") { dumpLower = true; consumed.add(i); continue; }
     if (a === "--no-line-directives") { noLineDirectives = true; consumed.add(i); continue; }
     if (a === "--emit-c") { emitC = true; consumed.add(i); continue; }
@@ -295,16 +474,6 @@ function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
       const val = a.slice("--out=".length);
       if (val === "") return { ok: false, error: "参数错误：--out= 缺少输出文件路径" };
       outputPath = val;
-      consumed.add(i); continue;
-    }
-    if (a === "--target") {
-      const next = args[i + 1];
-      if (next === undefined || next.startsWith("--")) return { ok: false, error: "参数错误：--target 缺少目标三元组" };
-      targetTriple = next;
-      consumed.add(i); consumed.add(i + 1); i += 1; continue;
-    }
-    if (a.startsWith("--target=")) {
-      targetTriple = a.slice("--target=".length);
       consumed.add(i); continue;
     }
     if (a === "--cc") {
@@ -355,10 +524,11 @@ function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
     ok: true,
     backend,
     targetPtrBytes: tb.targetPtrBytes,
-    targetTriple,
+    targetTriple: tb.targetTriple,
+    targetOverrides: tb.overrides,
     cc,
     outputPath,
-    release,
+    release: tb.release,
     dumpLower,
     emitC,
     emitCDir,
@@ -371,14 +541,14 @@ function parseC99CliArgs(args: readonly string[]): ParsedC99Cli {
 }
 
 function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
-  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--target-bits=<32|64>]`;
+  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<os>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--release]`;
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
     console.error(usageLine);
     return 1;
   }
-  const tbCli = parseTargetBitsCliArgs(args);
+  const tbCli = parseTargetCliArgs(args, gcCli.opts);
   if (!tbCli.ok) {
     console.error(tbCli.error);
     console.error(usageLine);
@@ -392,8 +562,8 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
     return 1;
   }
   const results = files.length === 1
-    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes)]
-    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes);
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides)]
+    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts, undefined, tbCli.targetPtrBytes, tbCli.overrides);
   const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
     file: r.file,
     fenceDiagnostics: r.current.fenceDiags,
@@ -456,7 +626,11 @@ function cmdFrontend(args: readonly string[], cmd: "parse" | "check"): number {
 export const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
 
 /** 收集 jenny run 要装进 VM 的全部文件（入口、配对、导入闭包内全部可达模块及其配对），供前置 check 与装载共用（台账 D324，设计卡 FC-6） */
-export function collectRunFiles(entryFile: string): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
+export function collectRunFiles(
+  entryFile: string,
+  targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
   const files: string[] = [];
   const seen = new Set<string>();
   const add = (p: string | null | undefined): void => {
@@ -469,7 +643,7 @@ export function collectRunFiles(entryFile: string): { readonly files: string[]; 
   add(entryFile);
   const sib = siblingPath(entryFile);
   if (sib !== null && existsSync(sib)) add(sib);
-  const pkg = existsSync(entryFile) ? loadPackage(entryFile) : null;
+  const pkg = existsSync(entryFile) ? loadPackage(entryFile, targetPtrBytes, targetOverrides) : null;
   if (pkg !== null) {
     for (const m of reachableModules(pkg)) {
       add(m.path);
@@ -638,9 +812,9 @@ function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
   return lines.join("\n");
 }
 
-function cmdRun(args: readonly string[]): number {
+function cmdRun(args: readonly string[], defaultProfile: BuildProfile = "debug"): number {
   const runUsage =
-    "用法：node src/jenny.ts run <file.jn|.jni> [--backend=<js|c99>] [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--release] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--sanitize=<list>]";
+    "用法：node src/jenny.ts run <file.jn|.jni> [--backend=<js|c99>] [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<os>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--release] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--sanitize=<list>]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -653,7 +827,7 @@ function cmdRun(args: readonly string[]): number {
     console.error(runUsage);
     return 1;
   }
-  const c99Cli = parseC99CliArgs(args);
+  const c99Cli = parseC99CliArgs(args, gcCli.opts, defaultProfile);
   if (!c99Cli.ok) {
     console.error(c99Cli.error);
     console.error(runUsage);
@@ -686,11 +860,12 @@ function cmdRun(args: readonly string[]): number {
   const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
   // 台账 D324（用户定范围 B，设计卡 FC-6）：装载清单与前置检查清单共用唯一入口 collectRunFiles(file)，
   // 覆盖入口、配对文件及导入闭包内全部可达模块及其配对文件，确保“检查过的”与“装进 VM 执行的”完全一致
-  const { files, pkg } = collectRunFiles(file);
+  const { files, pkg } = collectRunFiles(file, c99Cli.targetPtrBytes, c99Cli.targetOverrides);
+  const effTarget = pkg?.targetConfig ?? resolveTargetConfig(c99Cli.targetPtrBytes, c99Cli.targetOverrides, undefined, true);
   // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
   // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
   if (!args.includes("--unchecked")) {
-    const checks = frontendRunAll(files, true, false, gcCli.opts, file);
+    const checks = frontendRunAll(files, true, false, gcCli.opts, file, effTarget.targetPtrBytes, c99Cli.targetOverrides);
     const totalErrors = checks.reduce((n, r) => n + r.errors, 0);
     if (totalErrors > 0) {
       if (json) {
@@ -711,8 +886,17 @@ function cmdRun(args: readonly string[]): number {
   }
   const inputs = [];
   const parseErrors: string[] = [];
+  const bpByImplPath = new Map<string, readonly ModuleFile[]>();
+  if (pkg !== null) {
+    for (const m of pkg.modules) {
+      if (m.implPath != null && m.bpFile != null) {
+        bpByImplPath.set(resolve(m.implPath), [m.bpFile]);
+      }
+    }
+  }
   for (const f of files) {
-    const p = parseSource(readFileSync(f, "utf8"), f);
+    const pairedBps = bpByImplPath.get(resolve(f));
+    const p = parseSource(readFileSync(f, "utf8"), f, effTarget, pairedBps);
     inputs.push(...p.inputs);
     parseErrors.push(...p.parseErrors);
   }
@@ -743,6 +927,7 @@ function cmdRun(args: readonly string[]): number {
       elideArenaChecks,
       ...(profile ? { emitProfileHooks: true } : {}),
       testEntryFiles: entryFiles,
+      targetPtrBytes: effTarget.targetPtrBytes,
     },
   );
   // 切片 A2（核对补充 4）：使用与 inputs[].file 完全一致的入口/配对路径从 ld.fileModKeys 构造去重 targetModKeys
@@ -859,12 +1044,12 @@ function resolveDefaultBinPath(entryFile: string): string {
 
 function cmdBuild(args: readonly string[]): number {
   const buildUsage =
-    "用法：node src/jenny.ts build <file.jn|.jni> [-o <out>] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+    "用法：node src/jenny.ts build <file.jn|.jni> [-o <out>] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<os>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) { console.error(gcCli.error); console.error(buildUsage); return 1; }
   const runCli = parseGcRunCliArgs(args);
   if (!runCli.ok) { console.error(runCli.error); console.error(buildUsage); return 1; }
-  const c99Cli = parseC99CliArgs(args);
+  const c99Cli = parseC99CliArgs(args, gcCli.opts, "debug");
   if (!c99Cli.ok) { console.error(c99Cli.error); console.error(buildUsage); return 1; }
 
   const knownBuildFlags = new Set(["--strict-handles"]);
@@ -879,7 +1064,11 @@ function cmdBuild(args: readonly string[]): number {
   const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownBuildFlags.has(a) && !a.startsWith("-"));
   if (file === undefined) { console.error(buildUsage); return 1; }
 
-  const prepared = prepareCheckedCoreProgram(file, { gcOpts: gcCli.opts, targetPtrBytes: c99Cli.targetPtrBytes });
+  const prepared = prepareCheckedCoreProgram(file, {
+    gcOpts: gcCli.opts,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetOverrides: c99Cli.targetOverrides,
+  });
   if (prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
     console.error(`build：check 未通过（${prepared.totalErrors} 错误），拒绝编译。`);
@@ -891,7 +1080,7 @@ function cmdBuild(args: readonly string[]): number {
     blueprintFiles: prepared.blueprintFiles,
     entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
-    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetPtrBytes: prepared.targetPtrBytes,
   };
   const codegenOpts = {
     entryMode: { kind: "main" as const },
@@ -944,7 +1133,11 @@ function cmdRunC99(
 ): number {
   const fnIdx = args.indexOf("--fn");
   const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
-  const prepared = prepareCheckedCoreProgram(file, { gcOpts, targetPtrBytes: c99Cli.targetPtrBytes });
+  const prepared = prepareCheckedCoreProgram(file, {
+    gcOpts,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetOverrides: c99Cli.targetOverrides,
+  });
   if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
     console.error(`run(--backend=c99)：check 未通过（${prepared.totalErrors} 错误），拒绝执行。`);
@@ -967,7 +1160,7 @@ function cmdRunC99(
     blueprintFiles: prepared.blueprintFiles,
     entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
-    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetPtrBytes: prepared.targetPtrBytes,
   };
   const codegenOpts = {
     entryMode,
@@ -1021,12 +1214,12 @@ function cmdRunC99(
 
 function cmdTest(args: readonly string[]): number {
   const testUsage =
-    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+    "用法：node src/jenny.ts test <file.jn|.jni> [--backend=<js|c99>] [--json] [--release] [--target-bits=<32|64>] [--target=<triple>] [--target-os=<os>] [--target-arch=<arch>] [--target-endian=<little|big>] [--build-profile=<debug|release|test>] [--cc=<cc>] [--dump-lower] [--emit-c[=<dir>]] [--no-line-directives] [--rt-audit=alloc] [--gc-audit=<off|normal|stress>] [--golden-events] [--sanitize=<list>] [--cache-dir=<dir>] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) { console.error(gcCli.error); console.error(testUsage); return 1; }
   const runCli = parseGcRunCliArgs(args);
   if (!runCli.ok) { console.error(runCli.error); console.error(testUsage); return 1; }
-  const c99Cli = parseC99CliArgs(args);
+  const c99Cli = parseC99CliArgs(args, gcCli.opts, "test");
   if (!c99Cli.ok) { console.error(c99Cli.error); console.error(testUsage); return 1; }
 
   const knownTestFlags = new Set(["--json", "--unchecked", "--strict-handles"]);
@@ -1041,13 +1234,17 @@ function cmdTest(args: readonly string[]): number {
   const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !c99Cli.consumed.has(i) && !knownTestFlags.has(a) && !a.startsWith("-"));
   if (file === undefined) { console.error(testUsage); return 1; }
 
-  // 默认走 --backend=js（jrt 蓝图测试引擎）；仅显式 --backend=c99 走原生 C99 通道
+  // 默认走 --backend=js（jrt 蓝图测试引擎，默认 spin.profile = "test"）；仅显式 --backend=c99 走原生 C99 通道
   if (c99Cli.backend !== "c99") {
-    return cmdRun(args);
+    return cmdRun(args, "test");
   }
 
   const json = args.includes("--json");
-  const prepared = prepareCheckedCoreProgram(file, { gcOpts: gcCli.opts, targetPtrBytes: c99Cli.targetPtrBytes });
+  const prepared = prepareCheckedCoreProgram(file, {
+    gcOpts: gcCli.opts,
+    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetOverrides: c99Cli.targetOverrides,
+  });
   if (!args.includes("--unchecked") && prepared.totalErrors > 0) {
     for (const r of prepared.checks) if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
     console.error(`test：check 未通过（${prepared.totalErrors} 错误），拒绝测试。`);
@@ -1059,7 +1256,7 @@ function cmdTest(args: readonly string[]): number {
     blueprintFiles: prepared.blueprintFiles,
     entryBlueprintFiles: prepared.entryBlueprintFiles,
     entryFile: file,
-    targetPtrBytes: c99Cli.targetPtrBytes,
+    targetPtrBytes: prepared.targetPtrBytes,
   };
   const auditAlloc = c99Cli.rtAuditAlloc || !c99Cli.release;
   const codegenOpts = {

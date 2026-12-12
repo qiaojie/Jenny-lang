@@ -1,0 +1,40 @@
+// case: E0344-P4
+// spec: R19 §2、§3
+// expect: -
+// mode: run
+// milestone: M5
+
+const USE_FAST: bool = true
+const BASE: i64 = 10
+
+@spin if USE_FAST {
+    fn helper() -> i64 {
+        return BASE + 5
+    }
+} else {
+    fn helper() -> i64 {
+        return nonexistent_platform_symbol()
+    }
+}
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin if spin.target_pointer_width == 64 && spin.gc_policy == "cyclic" {
+        acc = helper()
+    } else @spin if spin.target_pointer_width == 32 {
+        acc = 1
+    } else {
+        acc = 2
+    }
+    val bonus: i64 = @spin if BASE > 5 {
+        val t: i64 = 3
+        t * 2
+    } else {
+        0
+    }
+    return acc + bonus
+}
+
+test "static spin if top-level stmt and expr" {
+    assert(r1() == 21)
+}

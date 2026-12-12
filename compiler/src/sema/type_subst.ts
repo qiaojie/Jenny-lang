@@ -1817,8 +1817,19 @@ export function rebindTraitContractExpr(
         return withMeta({
           ...e,
           cond: e.cond !== null ? rwExpr(e.cond, active) : null,
+          ...(e.forIter !== undefined ? { forIter: rwExpr(e.forIter, active) } : {}),
           then: rwBlock(e.then, active),
-          elseBranch: e.elseBranch !== null ? rwBlock(e.elseBranch, active) : null,
+          elseBranch:
+            e.elseBranch === null
+              ? null
+              : e.elseBranch.kind === "Block"
+                ? rwBlock(e.elseBranch, active)
+                : (rwExpr(e.elseBranch, active) as typeof e),
+        });
+      case "ConstBlockExpr":
+        return withMeta({
+          ...e,
+          body: rwBlock(e.body, active),
         });
       default:
         throw new Error(`rebindTraitContractExpr: 未知 Expr 种类 ${(e as { kind?: string }).kind ?? "?"}（设计卡 FC-12）`);

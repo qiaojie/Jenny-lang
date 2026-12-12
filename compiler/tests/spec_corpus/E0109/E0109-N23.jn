@@ -1,0 +1,13 @@
+// case: E0109-N23
+// spec: R19 §4
+// expect: E0109
+// mode: run
+// milestone: M5
+
+pub fn classify<T>(x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        return 1
+    } else {
+        return 2
+    }
+}

@@ -1,0 +1,1407 @@
+// ============================================================================
+// sema/spin_prune —— 第一类静态/平台 @spin if 裁剪遍（R19 §2–§3）
+//
+// 职责：
+//   1. 校验 .jni 蓝图文件禁止出现任何 @spin if（checkSpinIfInBlueprint → E0105）；
+//   2. 在 mergePairedAst / scanEdges / resolveModule 之前对 .jn 模块执行两级静态裁剪：
+//      - 顶层声明位 TopSpinIf（展开选中分支，不引入模块作用域，增量显露 const/import/fn）；
+//      - 表达式位与语句位 SpinIfExpr（严格区分值位/语句位，遵循 R19 §2.4–§2.5 短路求值）；
+//   3. 严格 9 类局部绑定收集，防止局部变量/形参/模式绑定遮蔽模块级 const（E0344）；
+//   4. 零残留断言 assertNoUnprunedSpinIf：确保进入 resolveModule 前无任何未裁剪 @spin if。
+//
+// 零 verify/ 依赖、零 module/ 依赖、零 backend/ 依赖、零模块级可变状态（过 E37 / E43）。
+// ============================================================================
+
+import { NON_CHILD_KEYS, type ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import type * as S from "../frontend/surface_ast.ts";
+import type { SourceSpan } from "../frontend/span.ts";
+import type { SemaDiagnostic } from "../diagnostics/sema_diag.ts";
+import {
+  evalBuiltinIntConst,
+  evalConstIntBinary,
+  evalConstIntCast,
+  evalConstIntUnary,
+  fitConstIntVal,
+  isConstIntType,
+} from "./const_eval.ts";
+import {
+  SPIN_GC_POLICY_SET,
+  SPIN_PROFILE_SET,
+  SPIN_TARGET_ARCH_SET,
+  SPIN_TARGET_ENDIAN_SET,
+  SPIN_TARGET_OS_SET,
+  type TargetConfig,
+} from "./target_config.ts";
+import { intLitValue } from "./type_subst.ts";
+
+const E0105_JNI = "E0105_JNI_PARSE_ERROR";
+const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
+const E0342 = "E0342_CYCLIC_TYPE_OR_CONST";
+const E0344 = "E0344_NON_CONST_EXPR";
+const E0345 = "E0345_TYPE_MISMATCH";
+const E0347 = "E0347_UNDECLARED_NAME";
+
+type SpinStringProp = "target_os" | "target_arch" | "target_endian" | "profile" | "gc_policy";
+
+const SPIN_PROP_SETS: Readonly<Record<SpinStringProp, ReadonlySet<string>>> = {
+  target_os: SPIN_TARGET_OS_SET,
+  target_arch: SPIN_TARGET_ARCH_SET,
+  target_endian: SPIN_TARGET_ENDIAN_SET,
+  profile: SPIN_PROFILE_SET,
+  gc_policy: SPIN_GC_POLICY_SET,
+};
+
+type EvalVal =
+  | { readonly kind: "bool"; readonly value: boolean }
+  | { readonly kind: "int"; readonly value: bigint; readonly ty: string | null }
+  | { readonly kind: "str"; readonly value: string; readonly spinProp?: SpinStringProp }
+  | { readonly kind: "error" };
+
+export interface SpinPruneResult {
+  readonly file: S.ModuleFile;
+  readonly diagnostics: readonly SemaDiagnostic[];
+}
+
+// ---------------------------------------------------------------------------
+// 通用存在性扫描 / 蓝图禁令 / 零残留断言
+// ---------------------------------------------------------------------------
+
+function walkAst(root: unknown, visit: (node: Record<string, unknown>) => boolean | void): void {
+  const seen = new Set<object>();
+  const walk = (v: unknown): void => {
+    if (v === null || v === undefined || typeof v !== "object") return;
+    if (seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const item of v) walk(item);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    if (typeof rec.kind === "string") {
+      if (visit(rec) === false) return;
+    }
+    for (const [k, val] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k)) continue;
+      walk(val);
+    }
+  };
+  walk(root);
+}
+
+/** 快捷判定：文件内是否存在任何未裁剪的 `@spin if`（顶层或表达式/语句位） */
+export function hasAnySpinIf(file: S.ModuleFile | CoreModuleFile): boolean {
+  let found = false;
+  walkAst(file, (rec) => {
+    if (found) return false;
+    if (rec.kind === "SpinIfDecl" || (rec.kind === "SpinExpr" && rec.form === "if")) {
+      found = true;
+      return false;
+    }
+  });
+  return found;
+}
+
+/**
+ * 蓝图文件 `.jni` 禁止出现 `@spin if`（R05 §2.1、R19 §2.1）：
+ * 无论顶层声明位还是 `test "..." { ... }` / 断言位，一律报 `E0105_JNI_PARSE_ERROR`。
+ */
+export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
+  const diags: SemaDiagnostic[] = [];
+  walkAst(file, (rec) => {
+    if (rec.kind === "SpinIfDecl" || (rec.kind === "SpinExpr" && rec.form === "if")) {
+      diags.push({
+        code: E0105_JNI,
+        message: "`.jni` 蓝图文件禁止使用 `@spin if`（蓝图声明必须与平台无关，R19 §2.1 / R05 §2.1）",
+        fixRecipe: "请将平台条件实现移入配对的 `.jn` 实现文件，在 `.jni` 中保留统一的跨平台签名。",
+        span: rec.span as SourceSpan,
+      });
+      return false;
+    }
+  });
+  return diags;
+}
+
+/**
+ * 零残留断言（设计卡 FC-1 / step0_notes #2）：
+ * 在进入 `resolveModule` 前断言 AST 中不再残留任何未裁剪的 `SpinIfDecl` 或 `SpinExpr(form === "if")`。
+ */
+export function assertNoUnprunedSpinIf(file: S.ModuleFile | CoreModuleFile): void {
+  walkAst(file, (rec) => {
+    if (rec.kind === "SpinIfDecl" || (rec.kind === "SpinExpr" && rec.form === "if")) {
+      const sp = rec.span as SourceSpan | undefined;
+      const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
+      throw new Error(`内部错误：未裁剪的 @spin if（${String(rec.kind)}）漏入语义分析阶段（${loc}）`);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 局部绑定收集（覆盖全部 9 类词法绑定形式，防止遮蔽模块级 const）
+// ---------------------------------------------------------------------------
+
+function collectPatternBindings(pat: S.Pattern, out: Set<string>): void {
+  switch (pat.kind) {
+    case "PatternWildcard":
+    case "PatternLiteral":
+      return;
+    case "PatternBinding":
+      out.add(pat.name);
+      return;
+    case "PatternSome":
+    case "PatternOk":
+    case "PatternErr":
+      collectPatternBindings(pat.inner, out);
+      return;
+    case "PatternTuple":
+      for (const item of pat.items) collectPatternBindings(item, out);
+      return;
+    case "PatternVariant":
+      if (pat.tuple !== null) {
+        for (const item of pat.tuple) collectPatternBindings(item, out);
+      }
+      if (pat.record !== null) {
+        for (const f of pat.record) {
+          if (f.pattern === null) out.add(f.name);
+          else collectPatternBindings(f.pattern, out);
+        }
+      }
+      return;
+  }
+}
+
+/** 从 `if` / `guard` 条件表达式的 `&&` 链中收集 `x is Pattern` 引入的绑定名 */
+function collectCondIsBindings(cond: S.Expr, out: Set<string>): void {
+  if (cond.kind === "GroupExpr") {
+    collectCondIsBindings(cond.inner, out);
+  } else if (cond.kind === "IsTestExpr") {
+    collectPatternBindings(cond.pattern, out);
+  } else if (cond.kind === "BinaryExpr" && cond.op === "&&") {
+    collectCondIsBindings(cond.left, out);
+    collectCondIsBindings(cond.right, out);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 字符串字面量解码与辅助判定
+// ---------------------------------------------------------------------------
+
+function decodeStringLiteral(raw: string): string {
+  if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return raw;
+  let out = "";
+  for (let i = 1; i < raw.length - 1; i++) {
+    const ch = raw[i]!;
+    if (ch === "\\" && i + 1 < raw.length - 1) {
+      const next = raw[++i]!;
+      if (next === "n") out += "\n";
+      else if (next === "t") out += "\t";
+      else if (next === "r") out += "\r";
+      else if (next === "0") out += "\0";
+      else out += next;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function isVoidType(t: S.TypeExpr): boolean {
+  return t.kind === "TypeName" && t.path.length === 1 && t.path[0] === "void" && (t.segArgs[0]?.length ?? 0) === 0;
+}
+
+function typeNameScalar(t: S.TypeExpr): string | null {
+  if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+    return t.path[0] ?? null;
+  }
+  return null;
+}
+
+function hasFinalElseBlock(e: S.SpinExpr): boolean {
+  if (e.elseBranch === null) return false;
+  if (e.elseBranch.kind === "Block") return true;
+  return hasFinalElseBlock(e.elseBranch);
+}
+
+function wrapBlockAsMatchExpr(block: S.Block, span: SourceSpan): S.MatchExpr {
+  return {
+    kind: "MatchExpr",
+    scrutinee: { kind: "LiteralExpr", litKind: "bool", value: "true", span },
+    arms: [
+      {
+        kind: "MatchArm",
+        pattern: { kind: "PatternWildcard", span },
+        guard: null,
+        body: block,
+        span: block.span,
+      },
+    ],
+    span,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 裁剪器上下文（仅单次 pruneSpinModule 存活，零模块级可变状态）
+// ---------------------------------------------------------------------------
+
+interface PruneCtx {
+  readonly target: TargetConfig;
+  readonly diags: SemaDiagnostic[];
+  readonly consts: Map<string, S.ConstDecl>;
+  readonly constCache: Map<string, EvalVal>;
+  readonly evaluatingConsts: Set<string>;
+  readonly constFns: Set<string>;
+  readonly runtimeDecls: Set<string>;
+  readonly importedNames: Set<string>;
+}
+
+function registerTopDeclEnv(ctx: PruneCtx, decl: S.TopDecl): void {
+  switch (decl.kind) {
+    case "ConstDecl":
+      ctx.consts.set(decl.name, decl);
+      break;
+    case "FnDecl":
+      if (decl.isConst === true) ctx.constFns.add(decl.name);
+      else ctx.runtimeDecls.add(decl.name);
+      break;
+    case "StaticDecl":
+      ctx.runtimeDecls.add(decl.name);
+      break;
+    case "ImportDecl":
+      if (decl.names !== null) {
+        for (const n of decl.names) ctx.importedNames.add(n);
+      } else if (decl.path.length > 0) {
+        ctx.importedNames.add(decl.path[decl.path.length - 1]!);
+      }
+      break;
+    case "ImportCDecl":
+      ctx.importedNames.add(decl.alias);
+      break;
+    default:
+      break;
+  }
+}
+
+function emitDiag(ctx: PruneCtx, code: string, message: string, fixRecipe: string, span: SourceSpan): { readonly kind: "error" } {
+  ctx.diags.push({ code, message, fixRecipe, span });
+  return { kind: "error" };
+}
+
+function rootIdentName(expr: S.Expr): string | null {
+  let cur: S.Expr = expr;
+  for (;;) {
+    if (cur.kind === "GroupExpr") cur = cur.inner;
+    else if (cur.kind === "FieldExpr") cur = cur.target;
+    else if (cur.kind === "IdentExpr") return cur.name;
+    else return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 编译期条件表达式求值器（R19 §2.5、§3.1）
+// ---------------------------------------------------------------------------
+
+function evalConstDecl(ctx: PruneCtx, name: string, decl: S.ConstDecl, useSpan: SourceSpan): EvalVal {
+  const cached = ctx.constCache.get(name);
+  if (cached !== undefined) return cached;
+  if (ctx.evaluatingConsts.has(name)) {
+    return emitDiag(
+      ctx,
+      E0342,
+      `编译期常量 \`${name}\` 存在循环依赖，无法用于 \`@spin if\` 条件（R19 §2.5）`,
+      "打破常量之间的循环引用。",
+      useSpan,
+    );
+  }
+  ctx.evaluatingConsts.add(name);
+  const emptyLocals: ReadonlySet<string> = new Set();
+  let val = evalSpinValue(ctx, decl.value, emptyLocals);
+  ctx.evaluatingConsts.delete(name);
+
+  if (val.kind !== "error") {
+    const ann = typeNameScalar(decl.type);
+    if (ann === "bool") {
+      if (val.kind !== "bool") {
+        val = emitDiag(ctx, E0345, `常量 \`${name}\` 声明为 \`bool\`，但初值不是布尔常量`, "使常量初值与声明类型匹配。", decl.span);
+      }
+    } else if (ann === "str" || ann === "literal") {
+      if (val.kind !== "str") {
+        val = emitDiag(ctx, E0345, `常量 \`${name}\` 声明为 \`${ann}\`，但初值不是字符串常量`, "使常量初值与声明类型匹配。", decl.span);
+      }
+    } else if (ann !== null && isConstIntType(ann)) {
+      if (val.kind !== "int") {
+        val = emitDiag(ctx, E0345, `常量 \`${name}\` 声明为 \`${ann}\`，但初值不是整型常量`, "使常量初值与声明类型匹配。", decl.span);
+      } else {
+        const fitted = fitConstIntVal(val.value, ann, decl.value.span, ctx.target.targetPtrBytes);
+        if (fitted.kind === "err") {
+          val = emitDiag(
+            ctx,
+            E0344,
+            `常量 \`${name}\` 的初值 ${val.value} 超出 \`${ann}\` 范围`,
+            "调整常量初值或更换足够宽的整型类型。",
+            decl.value.span,
+          );
+        } else {
+          val = { kind: "int", value: fitted.v, ty: fitted.ty };
+        }
+      }
+    }
+  }
+
+  ctx.constCache.set(name, val);
+  return val;
+}
+
+function evalSpinProp(ctx: PruneCtx, prop: string, span: SourceSpan): EvalVal {
+  switch (prop) {
+    case "target_os": {
+      const v = ctx.target.targetOs;
+      if (v.kind === "ok") return { kind: "str", value: v.value, spinProp: "target_os" };
+      return emitDiag(
+        ctx,
+        E0344,
+        `当前目标系统 \`${v.raw}\` 不在 \`spin.target_os\` 封闭集合（${[...SPIN_TARGET_OS_SET].join(" | ")}）内（R19 §3.1）`,
+        "请通过 `--target-os` 指定封闭集合内的目标系统，或使用受支持的 `--target` 三元组。",
+        span,
+      );
+    }
+    case "target_arch": {
+      const v = ctx.target.targetArch;
+      if (v.kind === "ok") return { kind: "str", value: v.value, spinProp: "target_arch" };
+      return emitDiag(
+        ctx,
+        E0344,
+        `当前目标架构 \`${v.raw}\` 不在 \`spin.target_arch\` 封闭集合（${[...SPIN_TARGET_ARCH_SET].join(" | ")}）内（R19 §3.1）`,
+        "请通过 `--target-arch` 指定封闭集合内的目标架构，或使用受支持的 `--target` 三元组。",
+        span,
+      );
+    }
+    case "target_endian": {
+      const v = ctx.target.targetEndian;
+      if (v.kind === "ok") return { kind: "str", value: v.value, spinProp: "target_endian" };
+      return emitDiag(
+        ctx,
+        E0344,
+        `当前目标字节序 \`${v.raw}\` 不在 \`spin.target_endian\` 封闭集合（${[...SPIN_TARGET_ENDIAN_SET].join(" | ")}）内（R19 §3.1）`,
+        "请通过 `--target-endian` 指定 `little` 或 `big`。",
+        span,
+      );
+    }
+    case "target_pointer_width":
+      return { kind: "int", value: BigInt(ctx.target.targetPointerWidth), ty: "usize" };
+    case "profile":
+      return { kind: "str", value: ctx.target.profile, spinProp: "profile" };
+    case "gc_policy":
+      return { kind: "str", value: ctx.target.gcPolicy, spinProp: "gc_policy" };
+    case "feature":
+      return emitDiag(
+        ctx,
+        E0109,
+        "`spin.feature(...)` 条件特性查询暂未在当前版本开放（R19 §3.1，留待特性表接入）",
+        "当前版本请使用 `spin.target_os` / `spin.target_arch` / `spin.target_pointer_width` / `spin.target_endian` / `spin.profile` / `spin.gc_policy` 或本模块 `const` 常量。",
+        span,
+      );
+    default:
+      return emitDiag(
+        ctx,
+        E0344,
+        `未知的编译期目标属性 \`spin.${prop}\`（R19 §3.1 仅允许 target_os / target_arch / target_pointer_width / target_endian / profile / gc_policy）`,
+        "请检查 `spin.<属性>` 拼写，使用 R19 §3.1 规定的目标属性名。",
+        span,
+      );
+  }
+}
+
+function validateSpinEnumLiteral(ctx: PruneCtx, prop: SpinStringProp, otherVal: string, span: SourceSpan): boolean {
+  const allowed = SPIN_PROP_SETS[prop];
+  if (!allowed.has(otherVal)) {
+    emitDiag(
+      ctx,
+      E0344,
+      `\`spin.${prop}\` 的比较取值 "${otherVal}" 不在封闭集合（${[...allowed].map((s) => `"${s}"`).join(" | ")}）内（R19 §3.1）`,
+      `请将比较取值改为合法枚举值之一：${[...allowed].map((s) => `"${s}"`).join("、")}。`,
+      span,
+    );
+    return false;
+  }
+  return true;
+}
+
+function mapConstIntErr(ctx: PruneCtx, errKind: string, span: SourceSpan, detailMsg: string): { readonly kind: "error" } {
+  return emitDiag(
+    ctx,
+    E0344,
+    `\`@spin if\` 编译期常量求值失败（${errKind}）：${detailMsg}`,
+    "检查算术溢出、除零或移位越界。",
+    span,
+  );
+}
+
+function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>): EvalVal {
+  switch (expr.kind) {
+    case "GroupExpr":
+      return evalSpinValue(ctx, expr.inner, locals);
+
+    case "LiteralExpr": {
+      if (expr.litKind === "bool") return { kind: "bool", value: expr.value === "true" };
+      if (expr.litKind === "int") {
+        const v = intLitValue(expr.value);
+        if (v === null) {
+          return emitDiag(ctx, E0344, `无法解析整数字面量 \`${expr.value}\``, "使用合法整数字面量。", expr.span);
+        }
+        return { kind: "int", value: v, ty: null };
+      }
+      if (expr.litKind === "string") {
+        return { kind: "str", value: decodeStringLiteral(expr.value) };
+      }
+      return emitDiag(
+        ctx,
+        E0344,
+        `\`@spin if\` 条件不支持 \`${expr.litKind}\` 字面量求值（R19 §2.5）`,
+        "仅支持 `bool`、整型与字符串字面量及 `spin.*` 属性比较。",
+        expr.span,
+      );
+    }
+
+    case "IdentExpr": {
+      // 优先检查词法局部绑定遮蔽（9 类局部绑定一律拒绝，不得穿透到同名模块 const）
+      if (locals.has(expr.name)) {
+        return emitDiag(
+          ctx,
+          E0344,
+          `\`@spin if\` 条件不能引用运行期局部变量或形参 \`${expr.name}\`（R19 §2.5）`,
+          "请改用模块级 `const` 常量或 `spin.*` 平台属性。",
+          expr.span,
+        );
+      }
+      const cDecl = ctx.consts.get(expr.name);
+      if (cDecl !== undefined) {
+        return evalConstDecl(ctx, expr.name, cDecl, expr.span);
+      }
+      if (ctx.importedNames.has(expr.name)) {
+        return emitDiag(
+          ctx,
+          E0109,
+          `跨模块导入常量 \`${expr.name}\` 用于 \`@spin if\` 条件暂未在当前版本开放（R19 §2.5）`,
+          "请在本模块声明 `const` 或使用 `spin.*` 目标属性。",
+          expr.span,
+        );
+      }
+      if (ctx.runtimeDecls.has(expr.name)) {
+        return emitDiag(
+          ctx,
+          E0344,
+          `\`@spin if\` 条件不能引用运行期声明 \`${expr.name}\`（R19 §2.5）`,
+          "请改用 `const` 常量声明或 `spin.*` 目标属性。",
+          expr.span,
+        );
+      }
+      if (ctx.constFns.has(expr.name)) {
+        return emitDiag(
+          ctx,
+          E0109,
+          `\`const fn\` \`${expr.name}\` 暂未在当前版本开放（R19 §1，留待 S3-Spin-3）`,
+          "请改用模块级 `const` 常量表达式。",
+          expr.span,
+        );
+      }
+      return emitDiag(
+        ctx,
+        E0347,
+        `\`@spin if\` 条件中引用了未声明的标识符 \`${expr.name}\``,
+        "检查标识符拼写，或声明对应的模块级 `const` 常量。",
+        expr.span,
+      );
+    }
+
+    case "FieldExpr": {
+      if (expr.target.kind === "IdentExpr") {
+        const base = expr.target.name;
+        if (locals.has(base)) {
+          return emitDiag(
+            ctx,
+            E0344,
+            `\`@spin if\` 条件不能访问运行期局部变量 \`${base}.${expr.name}\`（R19 §2.5）`,
+            "请勿使用同名局部变量遮蔽 `spin` 或常量名。",
+            expr.span,
+          );
+        }
+        if (base === "spin") {
+          return evalSpinProp(ctx, expr.name, expr.span);
+        }
+        const builtinInt = evalBuiltinIntConst(base, expr.name, ctx.target.targetPtrBytes);
+        if (builtinInt !== null) {
+          return { kind: "int", value: builtinInt.v, ty: builtinInt.ty };
+        }
+        if (ctx.importedNames.has(base)) {
+          return emitDiag(
+            ctx,
+            E0109,
+            `跨模块常量 \`${base}.${expr.name}\` 用于 \`@spin if\` 条件暂未在当前版本开放（R19 §2.5）`,
+            "请在本模块声明 `const` 或使用 `spin.*` 目标属性。",
+            expr.span,
+          );
+        }
+        if (ctx.runtimeDecls.has(base)) {
+          return emitDiag(
+            ctx,
+            E0344,
+            `\`@spin if\` 条件不能访问运行期声明 \`${base}.${expr.name}\``,
+            "请改用编译期常量表达式。",
+            expr.span,
+          );
+        }
+        return emitDiag(
+          ctx,
+          E0347,
+          `\`@spin if\` 条件中引用了未声明的路径 \`${base}.${expr.name}\``,
+          "检查名称拼写，平台属性以 `spin.` 开头。",
+          expr.span,
+        );
+      }
+      const root = rootIdentName(expr);
+      if (root !== null && ctx.importedNames.has(root) && !locals.has(root)) {
+        return emitDiag(
+          ctx,
+          E0109,
+          `跨模块常量路径用于 \`@spin if\` 条件暂未在当前版本开放（R19 §2.5）`,
+          "请在本模块声明 `const` 或使用 `spin.*` 目标属性。",
+          expr.span,
+        );
+      }
+      return emitDiag(
+        ctx,
+        E0344,
+        "`@spin if` 条件不支持运行期成员访问表达式（R19 §2.5）",
+        "请改用 `spin.*` 目标属性或本模块 `const` 常量。",
+        expr.span,
+      );
+    }
+
+    case "IsTestExpr":
+      return emitDiag(
+        ctx,
+        E0109,
+        "第二类泛型类型谓词 `@spin if T is <Pred>` 暂未在当前版本开放（R19 §2.6，留待 S3-Spin-2）",
+        "当前版本仅支持第一类静态/平台 `@spin if` 条件。",
+        expr.span,
+      );
+
+    case "TypeQueryExpr":
+      return emitDiag(
+        ctx,
+        E0109,
+        `类型查询 \`${expr.op}<...>()\` 用于 \`@spin if\` 条件暂未在当前版本开放（R19 §2.6，留待 S3-Spin-2）`,
+        "检查指针宽度请改用 `spin.target_pointer_width`。",
+        expr.span,
+      );
+
+    case "ConstBlockExpr":
+      return emitDiag(
+        ctx,
+        E0109,
+        "`const { ... }` 内联编译期求值块暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
+        "请将常量提取为模块级 `const` 声明。",
+        expr.span,
+      );
+
+    case "CallExpr": {
+      if (expr.callee.kind === "FieldExpr" && expr.callee.target.kind === "IdentExpr" && expr.callee.target.name === "spin" && !locals.has("spin")) {
+        if (expr.callee.name === "feature") {
+          return emitDiag(
+            ctx,
+            E0109,
+            "`spin.feature(...)` 条件特性查询暂未在当前版本开放（R19 §3.1，留待特性表接入）",
+            "请改用 `spin.target_os` / `spin.target_arch` / `spin.target_pointer_width` / `spin.target_endian` / `spin.profile` / `spin.gc_policy`。",
+            expr.span,
+          );
+        }
+        return emitDiag(
+          ctx,
+          E0344,
+          `\`spin.${expr.callee.name}(...)\` 不是合法的编译期目标查询（R19 §3.1）`,
+          "请使用 R19 §3.1 规定的目标属性。",
+          expr.span,
+        );
+      }
+      if (expr.callee.kind === "IdentExpr") {
+        const fnName = expr.callee.name;
+        if (locals.has(fnName)) {
+          return emitDiag(
+            ctx,
+            E0344,
+            `\`@spin if\` 条件不能调用局部函数/闭包 \`${fnName}\`（R19 §2.5）`,
+            "请改用编译期常量或 `spin.*` 目标属性。",
+            expr.span,
+          );
+        }
+        if (ctx.constFns.has(fnName)) {
+          return emitDiag(
+            ctx,
+            E0109,
+            `在 \`@spin if\` 条件中调用 \`const fn\` \`${fnName}\` 暂未在当前版本开放（R19 §1，留待 S3-Spin-3）`,
+            "请将常量表达式提取为模块级 `const`。",
+            expr.span,
+          );
+        }
+        if (ctx.runtimeDecls.has(fnName)) {
+          return emitDiag(
+            ctx,
+            E0344,
+            `\`@spin if\` 条件不能调用非 \`const\` 运行期函数 \`${fnName}\`（R19 §2.5）`,
+            "条件表达式必须仅依赖 `spin.*` 属性与本模块 `const` 常量。",
+            expr.span,
+          );
+        }
+        if (ctx.importedNames.has(fnName)) {
+          return emitDiag(
+            ctx,
+            E0109,
+            `在 \`@spin if\` 条件中调用跨模块函数 \`${fnName}\` 暂未在当前版本开放（R19 §2.5）`,
+            "请改用本模块 `const` 常量或 `spin.*` 目标属性。",
+            expr.span,
+          );
+        }
+        return emitDiag(
+          ctx,
+          E0347,
+          `\`@spin if\` 条件中调用了未声明的函数 \`${fnName}\``,
+          "检查函数名拼写；注意 `@spin if` 条件中不允许调用运行期函数。",
+          expr.span,
+        );
+      }
+      const root = rootIdentName(expr.callee);
+      if (root !== null && ctx.importedNames.has(root) && !locals.has(root)) {
+        return emitDiag(
+          ctx,
+          E0109,
+          "在 `@spin if` 条件中调用跨模块函数暂未在当前版本开放（R19 §2.5）",
+          "请改用本模块 `const` 常量或 `spin.*` 目标属性。",
+          expr.span,
+        );
+      }
+      return emitDiag(
+        ctx,
+        E0344,
+        "`@spin if` 条件不能包含运行期函数调用（R19 §2.5）",
+        "请改用本模块 `const` 常量或 `spin.*` 目标属性。",
+        expr.span,
+      );
+    }
+
+    case "UnaryExpr": {
+      const opnd = evalSpinValue(ctx, expr.operand, locals);
+      if (opnd.kind === "error") return opnd;
+      if (expr.op === "!") {
+        if (opnd.kind !== "bool") {
+          return emitDiag(ctx, E0345, "逻辑非 `!` 要求 `bool` 操作数", "将操作数改为布尔表达式。", expr.span);
+        }
+        return { kind: "bool", value: !opnd.value };
+      }
+      if (expr.op === "-" || expr.op === "~") {
+        if (opnd.kind !== "int") {
+          return emitDiag(ctx, E0345, `一元算符 \`${expr.op}\` 要求整型操作数`, "将操作数改为整型常量。", expr.span);
+        }
+        const r = evalConstIntUnary(expr.op, { kind: "int", v: opnd.value, ty: opnd.ty }, null, expr.span, ctx.target.targetPtrBytes);
+        if (r.kind === "err") return mapConstIntErr(ctx, r.errKind, r.span, `一元 \`${expr.op}\` 求值越界或非法`);
+        return { kind: "int", value: r.v, ty: r.ty };
+      }
+      return emitDiag(ctx, E0344, `\`@spin if\` 条件不支持一元算符 \`${expr.op}\``, "请使用编译期支持的算符。", expr.span);
+    }
+
+    case "BinaryExpr": {
+      // 严格逻辑短路（R19 §2.5）：左操作数已决时不求值右操作数（跳过 deferred / 未定义 / 除零）
+      if (expr.op === "&&") {
+        const lv = evalSpinValue(ctx, expr.left, locals);
+        if (lv.kind === "error") return lv;
+        if (lv.kind !== "bool") {
+          return emitDiag(ctx, E0345, "`&&` 左操作数必须为 `bool` 类型", "将左操作数改为布尔表达式。", expr.left.span);
+        }
+        if (!lv.value) return { kind: "bool", value: false };
+        const rv = evalSpinValue(ctx, expr.right, locals);
+        if (rv.kind === "error") return rv;
+        if (rv.kind !== "bool") {
+          return emitDiag(ctx, E0345, "`&&` 右操作数必须为 `bool` 类型", "将右操作数改为布尔表达式。", expr.right.span);
+        }
+        return { kind: "bool", value: rv.value };
+      }
+      if (expr.op === "||") {
+        const lv = evalSpinValue(ctx, expr.left, locals);
+        if (lv.kind === "error") return lv;
+        if (lv.kind !== "bool") {
+          return emitDiag(ctx, E0345, "`||` 左操作数必须为 `bool` 类型", "将左操作数改为布尔表达式。", expr.left.span);
+        }
+        if (lv.value) return { kind: "bool", value: true };
+        const rv = evalSpinValue(ctx, expr.right, locals);
+        if (rv.kind === "error") return rv;
+        if (rv.kind !== "bool") {
+          return emitDiag(ctx, E0345, "`||` 右操作数必须为 `bool` 类型", "将右操作数改为布尔表达式。", expr.right.span);
+        }
+        return { kind: "bool", value: rv.value };
+      }
+
+      const lv = evalSpinValue(ctx, expr.left, locals);
+      if (lv.kind === "error") return lv;
+      const rv = evalSpinValue(ctx, expr.right, locals);
+      if (rv.kind === "error") return rv;
+
+      if (expr.op === "==" || expr.op === "!=") {
+        if (lv.kind !== rv.kind) {
+          return emitDiag(ctx, E0345, `\`${expr.op}\` 两侧类型不匹配（\`${lv.kind}\` 与 \`${rv.kind}\`）`, "确保比较两侧类型一致。", expr.span);
+        }
+        if (lv.kind === "str" && rv.kind === "str") {
+          if (lv.spinProp !== undefined && rv.spinProp === undefined) {
+            if (!validateSpinEnumLiteral(ctx, lv.spinProp, rv.value, expr.right.span)) return { kind: "error" };
+          } else if (rv.spinProp !== undefined && lv.spinProp === undefined) {
+            if (!validateSpinEnumLiteral(ctx, rv.spinProp, lv.value, expr.left.span)) return { kind: "error" };
+          }
+          const eq = lv.value === rv.value;
+          return { kind: "bool", value: expr.op === "==" ? eq : !eq };
+        }
+        if (lv.kind === "int" && rv.kind === "int") {
+          const eq = lv.value === rv.value;
+          return { kind: "bool", value: expr.op === "==" ? eq : !eq };
+        }
+        if (lv.kind === "bool" && rv.kind === "bool") {
+          const eq = lv.value === rv.value;
+          return { kind: "bool", value: expr.op === "==" ? eq : !eq };
+        }
+        return { kind: "error" };
+      }
+
+      if (expr.op === "<" || expr.op === "<=" || expr.op === ">" || expr.op === ">=") {
+        if (lv.kind !== "int" || rv.kind !== "int") {
+          return emitDiag(ctx, E0345, `顺序比较 \`${expr.op}\` 要求两侧均为整型常量`, "将比较两侧改为整型常量。", expr.span);
+        }
+        const cmp =
+          expr.op === "<"
+            ? lv.value < rv.value
+            : expr.op === "<="
+              ? lv.value <= rv.value
+              : expr.op === ">"
+                ? lv.value > rv.value
+                : lv.value >= rv.value;
+        return { kind: "bool", value: cmp };
+      }
+
+      if (
+        expr.op === "+" ||
+        expr.op === "-" ||
+        expr.op === "*" ||
+        expr.op === "/" ||
+        expr.op === "%" ||
+        expr.op === "&" ||
+        expr.op === "|" ||
+        expr.op === "^" ||
+        expr.op === "<<" ||
+        expr.op === ">>"
+      ) {
+        if (lv.kind !== "int" || rv.kind !== "int") {
+          return emitDiag(ctx, E0345, `算符 \`${expr.op}\` 要求两侧均为整型常量`, "将操作数改为整型常量。", expr.span);
+        }
+        const r = evalConstIntBinary(
+          expr.op,
+          { kind: "int", v: lv.value, ty: lv.ty },
+          { kind: "int", v: rv.value, ty: rv.ty },
+          null,
+          expr.span,
+          ctx.target.targetPtrBytes,
+        );
+        if (r.kind === "err") return mapConstIntErr(ctx, r.errKind, r.span, `二元 \`${expr.op}\` 求值失败`);
+        return { kind: "int", value: r.v, ty: r.ty };
+      }
+
+      return emitDiag(ctx, E0344, `\`@spin if\` 条件不支持算符 \`${expr.op}\`（R19 §2.5）`, "仅支持布尔逻辑、比较与整型编译期运算。", expr.span);
+    }
+
+    case "CastExpr": {
+      if (expr.checked) {
+        return emitDiag(ctx, E0344, "`@spin if` 条件不支持可失败转换 `.try_as<T>()`", "请使用整型常量或 `.as<Int>()`。", expr.span);
+      }
+      const inner = evalSpinValue(ctx, expr.target, locals);
+      if (inner.kind === "error") return inner;
+      const toScalar = typeNameScalar(expr.toType);
+      if (inner.kind === "int" && toScalar !== null && isConstIntType(toScalar)) {
+        const r = evalConstIntCast(inner.value, toScalar, ctx.target.targetPtrBytes);
+        return { kind: "int", value: r.v, ty: r.ty };
+      }
+      return emitDiag(ctx, E0344, "`@spin if` 条件仅支持编译期整型转换", "请使用整型标量目标类型。", expr.span);
+    }
+
+    case "SpinExpr": {
+      if (expr.form !== "if") {
+        return emitDiag(ctx, E0109, "`@spin for` 暂未在当前版本开放（R19 §4，留待 S3-Spin-4）", "移除 `@spin for`。", expr.span);
+      }
+      if (!hasFinalElseBlock(expr)) {
+        return emitDiag(
+          ctx,
+          E0345,
+          "值位置的 `@spin if` 必须包含最终 `else { ... }` 分支（R19 §2.4）",
+          "为值位置的 `@spin if` 补充 `else { ... }` 分支。",
+          expr.span,
+        );
+      }
+      const chosen = selectSpinExprBranch(ctx, expr, locals);
+      if (chosen === "error") return { kind: "error" };
+      if (chosen === null || chosen.stmts.length > 0 || chosen.tail === null) {
+        return emitDiag(
+          ctx,
+          E0344,
+          "常量上下文中的 `@spin if` 选中分支必须为单一常量尾表达式",
+          "使分支仅包含单个编译期常量表达式。",
+          expr.span,
+        );
+      }
+      return evalSpinValue(ctx, chosen.tail, locals);
+    }
+
+    case "ErrorExpr":
+      return { kind: "error" };
+
+    default:
+      return emitDiag(
+        ctx,
+        E0344,
+        "`@spin if` 条件必须是第一类编译期常量表达式（仅允许 `spin.*`、本模块 `const`、字面量与布尔/整型运算，R19 §2.5）",
+        "将条件改写为基于 `spin.*` 或本模块 `const` 的编译期布尔表达式。",
+        expr.span,
+      );
+  }
+}
+
+function evalSpinCondition(ctx: PruneCtx, cond: S.Expr, locals: ReadonlySet<string>): boolean | "error" {
+  const val = evalSpinValue(ctx, cond, locals);
+  if (val.kind === "error") return "error";
+  if (val.kind !== "bool") {
+    emitDiag(
+      ctx,
+      E0345,
+      `\`@spin if\` 条件表达式必须为 \`bool\` 类型，实得 \`${val.kind}\`（R19 §2.5）`,
+      "请提供返回 `bool` 的编译期条件表达式（如 `spin.target_pointer_width == 64`）。",
+      cond.span,
+    );
+    return "error";
+  }
+  return val.value;
+}
+
+// ---------------------------------------------------------------------------
+// 顶层声明位 TopSpinIf 裁剪
+// ---------------------------------------------------------------------------
+
+function selectTopSpinBranch(ctx: PruneCtx, decl: S.SpinIfDecl): readonly S.TopDecl[] | null | "error" {
+  const emptyLocals: ReadonlySet<string> = new Set();
+  const condVal = evalSpinCondition(ctx, decl.cond, emptyLocals);
+  if (condVal === "error") return "error";
+  if (condVal) return decl.thenItems;
+  if (decl.elseBranch === null) return null;
+  if (Array.isArray(decl.elseBranch)) return decl.elseBranch;
+  return selectTopSpinBranch(ctx, decl.elseBranch as S.SpinIfDecl);
+}
+
+function flattenTopItems(ctx: PruneCtx, items: readonly S.TopDecl[]): S.TopDecl[] {
+  const out: S.TopDecl[] = [];
+  for (const item of items) {
+    if (item.kind === "SpinIfDecl") {
+      const chosen = selectTopSpinBranch(ctx, item);
+      if (chosen === "error" || chosen === null) continue;
+      // 先增量登记本分支内无条件顶层声明，再递归展开嵌套 TopSpinIf
+      for (const sub of chosen) {
+        if (sub.kind !== "SpinIfDecl") registerTopDeclEnv(ctx, sub);
+      }
+      const nested = flattenTopItems(ctx, chosen);
+      out.push(...nested);
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 表达式位 / 语句位 SpinIfExpr 裁剪与全 AST 遍历
+// ---------------------------------------------------------------------------
+
+function selectSpinExprBranch(ctx: PruneCtx, expr: S.SpinExpr, locals: ReadonlySet<string>): S.Block | null | "error" {
+  const condVal = evalSpinCondition(ctx, expr.cond!, locals);
+  if (condVal === "error") return "error";
+  if (condVal) return expr.then;
+  if (expr.elseBranch === null) return null;
+  if (expr.elseBranch.kind === "Block") return expr.elseBranch;
+  return selectSpinExprBranch(ctx, expr.elseBranch, locals);
+}
+
+function pruneSpinIfExpr(
+  ctx: PruneCtx,
+  expr: S.SpinExpr,
+  locals: ReadonlySet<string>,
+  inValuePos: boolean,
+): S.Expr | null {
+  if (inValuePos && !hasFinalElseBlock(expr)) {
+    emitDiag(
+      ctx,
+      E0345,
+      "值位置的 `@spin if` 必须包含最终 `else { ... }` 分支（R19 §2.4）",
+      "为值位置的 `@spin if` 补充 `else { ... }` 分支；若无需返回值请将其置于语句位置。",
+      expr.span,
+    );
+    return { kind: "ErrorExpr", span: expr.span };
+  }
+
+  const chosen = selectSpinExprBranch(ctx, expr, locals);
+  if (chosen === "error") {
+    return inValuePos ? { kind: "ErrorExpr", span: expr.span } : null;
+  }
+  if (chosen === null) {
+    return null;
+  }
+
+  const prunedBlock = pruneBlock(ctx, chosen, locals, inValuePos);
+  if (inValuePos) {
+    // 单尾表达式直接解包，确保 const 初值 / [N]T 数组长度 / 常量泛型实参无需经过 MatchExpr
+    if (prunedBlock.stmts.length === 0 && prunedBlock.tail !== null) {
+      return prunedBlock.tail;
+    }
+    return wrapBlockAsMatchExpr(prunedBlock, expr.span);
+  }
+  // 语句位空块直接删除，避免无意义的空 match；非空块将尾表达式贬为 ExprStmt，确保 MatchExpr 类型恒为 void（或发散 never）
+  if (prunedBlock.stmts.length === 0 && prunedBlock.tail === null) {
+    return null;
+  }
+  const stmtBlock: S.Block =
+    prunedBlock.tail !== null
+      ? {
+          ...prunedBlock,
+          stmts: [...prunedBlock.stmts, { kind: "ExprStmt", expr: prunedBlock.tail, span: prunedBlock.tail.span }],
+          tail: null,
+        }
+      : prunedBlock;
+  return wrapBlockAsMatchExpr(stmtBlock, expr.span);
+}
+
+function pruneBlock(
+  ctx: PruneCtx,
+  block: S.Block,
+  outerLocals: ReadonlySet<string>,
+  tailInValuePos: boolean,
+): S.Block {
+  const curLocals = new Set(outerLocals);
+  const newStmts: S.Stmt[] = [];
+  let changed = false;
+
+  for (const stmt of block.stmts) {
+    // 非尾语句永远处于语句位（step0_notes #1：即使外层块处于值位置，非尾 ExprStmt 也不是值位置）
+    if (stmt.kind === "ExprStmt" && stmt.expr.kind === "SpinExpr" && stmt.expr.form === "if") {
+      changed = true;
+      const rep = pruneSpinIfExpr(ctx, stmt.expr, curLocals, false);
+      if (rep !== null) {
+        newStmts.push({ kind: "ExprStmt", expr: rep, span: stmt.span });
+      }
+      continue;
+    }
+    const nextStmt = pruneStmt(ctx, stmt, curLocals);
+    if (nextStmt !== stmt) changed = true;
+    if (nextStmt !== null) newStmts.push(nextStmt);
+
+    // 将语句引入的局部绑定加入本块后续语句及尾值的作用域
+    if (stmt.kind === "ValStmt") {
+      collectPatternBindings(stmt.pattern, curLocals);
+    } else if (stmt.kind === "VarStmt") {
+      curLocals.add(stmt.name);
+    } else if (stmt.kind === "GuardStmt") {
+      collectCondIsBindings(stmt.cond, curLocals);
+    }
+  }
+
+  let newTail: S.Expr | null = block.tail;
+  if (block.tail !== null) {
+    const prunedTail = pruneExpr(ctx, block.tail, curLocals, tailInValuePos);
+    if (prunedTail !== block.tail) changed = true;
+    newTail = prunedTail;
+  }
+
+  return changed ? { ...block, stmts: newStmts, tail: newTail } : block;
+}
+
+function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.Stmt | null {
+  switch (stmt.kind) {
+    case "ValStmt": {
+      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals) as S.TypeExpr) : null;
+      const value = pruneValueExpr(ctx, stmt.value, locals);
+      return typeAnn === stmt.typeAnn && value === stmt.value ? stmt : { ...stmt, typeAnn, value };
+    }
+    case "VarStmt": {
+      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals) as S.TypeExpr) : null;
+      const value = pruneValueExpr(ctx, stmt.value, locals);
+      return typeAnn === stmt.typeAnn && value === stmt.value ? stmt : { ...stmt, typeAnn, value };
+    }
+    case "AssignStmt": {
+      const target = pruneGeneric(ctx, stmt.target, locals) as S.LValue;
+      const value = pruneValueExpr(ctx, stmt.value, locals);
+      return target === stmt.target && value === stmt.value ? stmt : { ...stmt, target, value };
+    }
+    case "GuardStmt": {
+      const cond = pruneValueExpr(ctx, stmt.cond, locals);
+      const elseBlock = pruneBlock(ctx, stmt.elseBlock, locals, false);
+      return cond === stmt.cond && elseBlock === stmt.elseBlock ? stmt : { ...stmt, cond, elseBlock };
+    }
+    case "ForStmt": {
+      const iter = pruneValueExpr(ctx, stmt.iter, locals);
+      const itemType = stmt.itemType !== null ? (pruneGeneric(ctx, stmt.itemType, locals) as S.TypeExpr) : null;
+      const secondType = stmt.secondType !== null ? (pruneGeneric(ctx, stmt.secondType, locals) as S.TypeExpr) : null;
+      const bodyLocals = new Set(locals);
+      if (stmt.item !== null) bodyLocals.add(stmt.item);
+      if (stmt.second !== null) bodyLocals.add(stmt.second);
+      if (stmt.itemPattern !== null) collectPatternBindings(stmt.itemPattern, bodyLocals);
+      const body = pruneBlock(ctx, stmt.body, bodyLocals, false);
+      return iter === stmt.iter && itemType === stmt.itemType && secondType === stmt.secondType && body === stmt.body
+        ? stmt
+        : { ...stmt, iter, itemType, secondType, body };
+    }
+    case "WhileStmt": {
+      const cond = pruneValueExpr(ctx, stmt.cond, locals);
+      const body = pruneBlock(ctx, stmt.body, locals, false);
+      return cond === stmt.cond && body === stmt.body ? stmt : { ...stmt, cond, body };
+    }
+    case "ReturnStmt": {
+      const value = stmt.value !== null ? pruneValueExpr(ctx, stmt.value, locals) : null;
+      return value === stmt.value ? stmt : { ...stmt, value };
+    }
+    case "RaiseStmt": {
+      const value = pruneValueExpr(ctx, stmt.value, locals);
+      return value === stmt.value ? stmt : { ...stmt, value };
+    }
+    case "YieldStmt": {
+      const value = pruneValueExpr(ctx, stmt.value, locals);
+      return value === stmt.value ? stmt : { ...stmt, value };
+    }
+    case "BreakStmt":
+    case "ContinueStmt":
+      return stmt;
+    case "MaskStmt":
+    case "UncheckStmt":
+    case "RcheckStmt": {
+      const body = pruneBlock(ctx, stmt.body, locals, false);
+      return body === stmt.body ? stmt : { ...stmt, body };
+    }
+    case "DropStmt": {
+      const target = pruneValueExpr(ctx, stmt.target, locals);
+      return target === stmt.target ? stmt : { ...stmt, target };
+    }
+    case "AnnotatedStmt": {
+      const inner = pruneStmt(ctx, stmt.stmt, locals);
+      if (inner === null) return null;
+      return inner === stmt.stmt ? stmt : { ...stmt, stmt: inner };
+    }
+    case "ExprStmt": {
+      const expr = pruneExpr(ctx, stmt.expr, locals, false);
+      if (expr === null) return null;
+      return expr === stmt.expr ? stmt : { ...stmt, expr };
+    }
+  }
+}
+
+function pruneValueExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>): S.Expr {
+  const res = pruneExpr(ctx, expr, locals, true);
+  return res ?? { kind: "ErrorExpr", span: expr.span };
+}
+
+function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inValuePos: boolean): S.Expr | null {
+  switch (expr.kind) {
+    case "SpinExpr": {
+      if (expr.form === "if") {
+        return pruneSpinIfExpr(ctx, expr, locals, inValuePos);
+      }
+      // `@spin for`：deferred 节点由 feature_gate 拦截，仍需裁剪其子表达式/体，确保零残留断言成立
+      const forIter = expr.forIter !== undefined ? pruneValueExpr(ctx, expr.forIter, locals) : undefined;
+      const bodyLocals = new Set(locals);
+      if (expr.forVar !== undefined) bodyLocals.add(expr.forVar);
+      const then = pruneBlock(ctx, expr.then, bodyLocals, false);
+      return forIter === expr.forIter && then === expr.then ? expr : { ...expr, ...(forIter !== undefined ? { forIter } : {}), then };
+    }
+
+    case "GroupExpr": {
+      const inner = pruneExpr(ctx, expr.inner, locals, inValuePos);
+      if (inner === null) return null;
+      return inner === expr.inner ? expr : { ...expr, inner };
+    }
+
+    case "IfExpr": {
+      const cond = pruneValueExpr(ctx, expr.cond, locals);
+      const thenLocals = new Set(locals);
+      collectCondIsBindings(expr.cond, thenLocals);
+      const then = pruneBlock(ctx, expr.then, thenLocals, inValuePos);
+      let elseBranch = expr.elseBranch;
+      if (elseBranch !== null) {
+        if (elseBranch.kind === "Block") {
+          elseBranch = pruneBlock(ctx, elseBranch, locals, inValuePos);
+        } else {
+          const prunedElse = pruneExpr(ctx, elseBranch, locals, inValuePos);
+          elseBranch = prunedElse !== null && prunedElse.kind === "IfExpr" ? prunedElse : { kind: "Block", stmts: prunedElse !== null ? [{ kind: "ExprStmt", expr: prunedElse, span: prunedElse.span }] : [], tail: null, span: elseBranch.span };
+        }
+      }
+      return cond === expr.cond && then === expr.then && elseBranch === expr.elseBranch
+        ? expr
+        : { ...expr, cond, then, elseBranch };
+    }
+
+    case "MatchExpr": {
+      const scrutinee = pruneValueExpr(ctx, expr.scrutinee, locals);
+      let changed = scrutinee !== expr.scrutinee;
+      const arms = expr.arms.map((arm): S.MatchArm => {
+        const armLocals = new Set(locals);
+        collectPatternBindings(arm.pattern, armLocals);
+        const guard = arm.guard !== null ? pruneValueExpr(ctx, arm.guard, armLocals) : null;
+        let body: S.Expr | S.Block;
+        if (arm.body.kind === "Block") {
+          body = pruneBlock(ctx, arm.body, armLocals, inValuePos);
+        } else {
+          const pruned = pruneExpr(ctx, arm.body, armLocals, inValuePos);
+          body = pruned ?? { kind: "Block", stmts: [], tail: null, span: arm.body.span };
+        }
+        if (guard !== arm.guard || body !== arm.body) {
+          changed = true;
+          return { ...arm, guard, body };
+        }
+        return arm;
+      });
+      return changed ? { ...expr, scrutinee, arms } : expr;
+    }
+
+    case "CatchExpr": {
+      const inner = pruneValueExpr(ctx, expr.inner, locals);
+      const bodyLocals = new Set(locals);
+      if (expr.binder !== null) bodyLocals.add(expr.binder);
+      let body: S.Expr | S.Block;
+      if (expr.body.kind === "Block") {
+        body = pruneBlock(ctx, expr.body, bodyLocals, inValuePos);
+      } else {
+        const pruned = pruneExpr(ctx, expr.body, bodyLocals, inValuePos);
+        body = pruned ?? { kind: "Block", stmts: [], tail: null, span: expr.body.span };
+      }
+      return inner === expr.inner && body === expr.body ? expr : { ...expr, inner, body };
+    }
+
+    case "ClosureExpr": {
+      let changed = false;
+      const captures = expr.captures.map((cap) => {
+        if (cap.init === null) return cap;
+        const init = pruneValueExpr(ctx, cap.init, locals);
+        if (init !== cap.init) {
+          changed = true;
+          return { ...cap, init };
+        }
+        return cap;
+      });
+      const bodyLocals = new Set(locals);
+      for (const cap of expr.captures) bodyLocals.add(cap.name);
+      const params = expr.params.map((pa) => {
+        bodyLocals.add(pa.name);
+        const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, locals) as S.TypeExpr) : null;
+        const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, locals) : null;
+        if (type !== pa.type || def !== pa.default) {
+          changed = true;
+          return { ...pa, type, default: def };
+        }
+        return pa;
+      });
+      if (expr.variadic !== null) bodyLocals.add(expr.variadic.name);
+      const variadic = expr.variadic !== null ? (pruneGeneric(ctx, expr.variadic, locals) as S.VariadicParam) : null;
+      const ret = expr.ret !== null ? (pruneGeneric(ctx, expr.ret, locals) as S.ReturnSpec) : null;
+      const bodyValPos = expr.ret === null ? true : !isVoidType(expr.ret.type);
+      let body: S.Expr | S.Block;
+      if (expr.body.kind === "Block") {
+        body = pruneBlock(ctx, expr.body, bodyLocals, bodyValPos);
+      } else {
+        const pruned = pruneExpr(ctx, expr.body, bodyLocals, bodyValPos);
+        body = pruned ?? { kind: "Block", stmts: [], tail: null, span: expr.body.span };
+      }
+      if (variadic !== expr.variadic || ret !== expr.ret || body !== expr.body) changed = true;
+      return changed ? { ...expr, captures, params, variadic, ret, body } : expr;
+    }
+
+    case "ConstBlockExpr": {
+      const body = pruneBlock(ctx, expr.body, locals, true);
+      return body === expr.body ? expr : { ...expr, body };
+    }
+
+    default:
+      return pruneChildren(ctx, expr, locals) as S.Expr;
+  }
+}
+
+function pruneFnLike(
+  ctx: PruneCtx,
+  decl: S.FnDecl | S.SpinFnDecl,
+  outerLocals: ReadonlySet<string>,
+): S.FnDecl | S.SpinFnDecl {
+  const fnLocals = new Set(outerLocals);
+  for (const pa of decl.params) fnLocals.add(pa.name);
+  if (decl.variadic !== null) fnLocals.add(decl.variadic.name);
+
+  let changed = false;
+  const typeParams = decl.typeParams.map((tp) => {
+    const next = pruneGeneric(ctx, tp, outerLocals) as S.TypeParam;
+    if (next !== tp) changed = true;
+    return next;
+  });
+  const params = decl.params.map((pa) => {
+    const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, outerLocals) as S.TypeExpr) : null;
+    const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, fnLocals) : null;
+    if (type !== pa.type || def !== pa.default) {
+      changed = true;
+      return { ...pa, type, default: def };
+    }
+    return pa;
+  });
+  const variadic = decl.variadic !== null ? (pruneGeneric(ctx, decl.variadic, outerLocals) as S.VariadicParam) : null;
+  const ret = decl.ret !== null ? (pruneGeneric(ctx, decl.ret, outerLocals) as S.ReturnSpec) : null;
+  const contracts = decl.contracts.map((c) => {
+    const next = pruneGeneric(ctx, c, fnLocals) as S.ContractClause;
+    if (next !== c) changed = true;
+    return next;
+  });
+  const bodyValPos = decl.ret !== null && !isVoidType(decl.ret.type);
+  const body = decl.body !== null ? pruneBlock(ctx, decl.body, fnLocals, bodyValPos) : null;
+  if (variadic !== decl.variadic || ret !== decl.ret || body !== decl.body) changed = true;
+
+  if (!changed) return decl;
+  if (decl.kind === "SpinFnDecl") {
+    return { ...decl, typeParams, params, variadic, ret, contracts, body: body! };
+  }
+  return { ...decl, typeParams, params, variadic, ret, contracts, body };
+}
+
+/** 判别某个普通节点是否为 Surface Expr */
+const EXPR_KINDS: ReadonlySet<string> = new Set([
+  "LiteralExpr",
+  "IdentExpr",
+  "SelfExpr",
+  "ResultExpr",
+  "NullExpr",
+  "OldExpr",
+  "UnaryExpr",
+  "OwnExpr",
+  "BinaryExpr",
+  "IsTestExpr",
+  "DivergeExpr",
+  "CallExpr",
+  "IndexExpr",
+  "FieldExpr",
+  "OptChainExpr",
+  "PropagateExpr",
+  "AwaitExpr",
+  "CastExpr",
+  "TypeQueryExpr",
+  "PipeExpr",
+  "CatchExpr",
+  "IfExpr",
+  "MatchExpr",
+  "ClosureExpr",
+  "ConstructExpr",
+  "NewExpr",
+  "ArrayLitExpr",
+  "GroupExpr",
+  "TupleExpr",
+  "SpinExpr",
+  "ConstBlockExpr",
+  "ErrorExpr",
+]);
+
+/** 仅遍历普通 AST 节点的非元数据子字段（避免与 pruneExpr 互相递归） */
+function pruneChildren(ctx: PruneCtx, rec: Record<string, unknown>, locals: ReadonlySet<string>): Record<string, unknown> {
+  let changed = false;
+  const copy: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(rec)) {
+    if (NON_CHILD_KEYS.has(k)) {
+      copy[k] = val;
+      continue;
+    }
+    const next = pruneGeneric(ctx, val, locals);
+    if (next !== val) changed = true;
+    copy[k] = next;
+  }
+  return changed ? copy : rec;
+}
+
+/**
+ * 泛型子树裁剪器（遵循 `NON_CHILD_KEYS`）：
+ * 保证契约、结构体字段默认值、`const`/`static` 初值、`impl`/`trait` 默认方法、`[N]T` 数组长度表达式、
+ * 常量泛型实参、`test` 块等全部 AST 携带表达式的位置一网打尽（设计卡 FC-1 / step0_notes #2）。
+ */
+function pruneGeneric(ctx: PruneCtx, node: unknown, locals: ReadonlySet<string>): unknown {
+  if (node === null || node === undefined || typeof node !== "object") return node;
+  if (Array.isArray(node)) {
+    let changed = false;
+    const out = node.map((item) => {
+      const next = pruneGeneric(ctx, item, locals);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? out : node;
+  }
+
+  const rec = node as Record<string, unknown>;
+  const kind = typeof rec.kind === "string" ? rec.kind : "";
+
+  if (kind === "FnDecl" || kind === "SpinFnDecl") {
+    return pruneFnLike(ctx, node as S.FnDecl | S.SpinFnDecl, locals);
+  }
+  if (kind === "Block") {
+    return pruneBlock(ctx, node as S.Block, locals, false);
+  }
+  if (EXPR_KINDS.has(kind)) {
+    // 经通用入口到达的嵌套表达式（非控制流直接体）均处于值位置
+    return pruneValueExpr(ctx, node as S.Expr, locals);
+  }
+
+  return pruneChildren(ctx, rec, locals);
+}
+
+// ---------------------------------------------------------------------------
+// 公共入口：对单份 `.jn` 模块执行静态 @spin if 裁剪
+// ---------------------------------------------------------------------------
+
+export function pruneSpinModule(
+  file: S.ModuleFile,
+  target: TargetConfig,
+  pairedBpFiles?: readonly S.ModuleFile[],
+): SpinPruneResult {
+  // 幂等快路径：文件中不存在任何 @spin if 时原样返回，零对象分配
+  if (!hasAnySpinIf(file)) {
+    return { file, diagnostics: [] };
+  }
+
+  const ctx: PruneCtx = {
+    target,
+    diags: [],
+    consts: new Map(),
+    constCache: new Map(),
+    evaluatingConsts: new Set(),
+    constFns: new Set(),
+    runtimeDecls: new Set(),
+    importedNames: new Set(),
+  };
+
+  // 第 1 步：收集配对 .jni 与本文件无条件顶层声明（允许本模块 const 前向引用）
+  if (pairedBpFiles !== undefined) {
+    for (const bp of pairedBpFiles) {
+      for (const item of bp.items) {
+        if (item.kind !== "SpinIfDecl") registerTopDeclEnv(ctx, item);
+      }
+    }
+  }
+  for (const item of file.items) {
+    if (item.kind !== "SpinIfDecl") registerTopDeclEnv(ctx, item);
+  }
+
+  // 第 2 步：自顶向下裁剪全部顶层 TopSpinIf（展开选中分支，增量显露声明）
+  const flattenedItems = flattenTopItems(ctx, file.items);
+
+  // 第 3 步：对所有存活顶层声明全树裁剪语句/表达式位 SpinIfExpr
+  const emptyLocals: ReadonlySet<string> = new Set();
+  const prunedItems = flattenedItems.map((item) => pruneGeneric(ctx, item, emptyLocals) as S.TopDecl);
+
+  return {
+    file: { ...file, items: prunedItems },
+    diagnostics: ctx.diags,
+  };
+}

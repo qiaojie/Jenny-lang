@@ -1,0 +1,13 @@
+// case: E0105-N39
+// spec: R19 §2
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn bad_dead_syntax() -> i64 {
+    @spin if true {
+        return 1
+    } else {
+        val = ;
+    }
+}
