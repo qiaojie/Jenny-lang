@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -91,6 +91,12 @@
 - **做了什么**：这单落地了 InlineBuf 定容内联缓冲，并修好了两个老问题：出口契约读宿主误报（D394），以及具名常量匹配具体常量 impl 失败（D395）。主控跑的全量回归、fuzz、形式化检查都是绿的，我写的 40 多个盲测探针（含跨模块、别名、32/64 位、内存消毒器、GC 压力）基本都符合预期。退回原因有两类。一是查出一个真实的不一致：InlineBuf.truncate 传入比当前长度还大的值时，参考执行什么都不做，C99 原生版却直接报错；本单新写的规范条文也写成了“报错”，和内建蓝图、Vec 的既有规则对不上。二是有三处关键修复，把代码撤掉后测试照样全绿，等于没被测试锁住：C99 的“先查下标后判满”、D394 的一条运行时分支、D395 在借用检查里的常量对齐。这些都是范围内的小修和补测，可以直接交回实施线处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m49s · 测试耗时 2m46s · Token 16.97M（in 190 / out 71.9k / think 20.1k / cache 16.63M） · $6.93 · 97 轮
 - **相关产出**：提交 `e6c6d841` · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance.md) · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md)（共 58 个探针文件） · [docs/handoff/T-20261211-p39-1-inline-buf-d394-d395.md](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-12 17:35:21 +09:00）
+
+- **做了什么**：本次返工已逐项闭环验收提出的 5 个问题：统一了 C99 与参考执行对 InlineBuf.truncate 超长无操作的语义及规范/技能文案，补齐了 C99 满容与越界故障路径双后端锁、D394 独占子视图标签分支回归以及 borrow_cfg 常量泛型方法选择白盒锁，并修正了规范中的故障名称和语料注释。四项定向撤回变异全部精准变红，主控统一自检全套 50 项回归、形式化验证与消毒器对比均全部通过，现已提交干净并交回独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m39s · 测试耗时 18m44s · Token 251.4k（in 217.5k / out 34.0k / think 8.7k / cache 8.11M） · 3 轮
+- **相关产出**：提交 `eda9239a` · [docs/log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [docs/handoff/T-20261211-p39-1-inline-buf-d394-d395.md](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -98,15 +104,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-p39-1-inline-buf-d394-d395 · P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h10m（Agent 1h34m + 测试 35m38s）
-- **累计 Token 与费用**：agy 1.94M · claude 24.86M ($10.97)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h37m（Agent 1h43m + 测试 54m21s）
+- **累计 Token 与费用**：agy 2.19M · claude 24.86M ($10.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [详细流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 5 项）**：
   - 为支持 D395 常量实参位 sizeof<i32>().as<isize>() 而在 typeConstExpr 补齐 CastExpr 递归补型，顺手同源消除了基线既有 ICE 台账 D439（两条历史探针从 TyCoverageError 变为 0 错接受且双后端运行正确；因 D439 不在本单点名台账内，本单未改其台账状态，留请验收/排期决定是否关单）。
   - 因 library/builtin/string.jni 现行占用 R05 §7.3，InlineBuf 规范条目落在 R05 §7.5，slots.jni 与 R17 汇总表已同步对齐该节号。
   - E42 形式化差分在 formal_diff.gaps.json 新增一条与 Vec 对称的 compiler_lags 豁免 mat.shared.mutex.inlineBuf.borrow（归属 D126，v0.4 并发 shared(mutex)），formal_lags 保持为 0。
   - 本机实测具备 clang -m32 真 32 位编译运行能力（更正第 0 步推测），E49 与 E50 均已完成 64 位与真 32 位原生编译与运行验真。
+  - 本次返工新增的 C99/jrt 双后端回归套件（9 项）已接入 E49（T19），与既有首轮告知项（同源消除 D439 ICE、R05 §7.5 节号与 E42 D126 豁免）保持一致，未引入任何新增补丁指标或预测外影响。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·排队，等依赖进入基准】编排器开工预检把交接单起草提交（docs(orch)，Task 标记写的是本单 ID）误认成疑似已合入的实施提交；凡是批前起草提交，带上本单 Task 标记就会误触发，只能靠人工核查后放行。
 <!-- ORCH:END:human_summary -->
