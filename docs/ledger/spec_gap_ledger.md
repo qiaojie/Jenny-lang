@@ -13,12 +13,12 @@
 
 | ID | 摘要 | 来源 | 类别 | 触及卷 | 状态 | 备注 / 下一步 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- |
-| [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 待裁定 | 留 `v0.3` 提案评估（先观察 `Wave 1A` 真实需求频率；关联 [`D421`](./compiler.md#d421)） |
-| [**G-61**](#g-61) | `R01` 要求裸布尔字面量实参（`true` / `false`）必须写形参名标签，但没有登记对应诊断码，编译器对用户函数、方法与内建方法（如 `u8 { 1 }.carrying_add(u8 { 2 }, true)`）一律零诊断放行 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H02_negative/n5_carry_unlabeled.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线相同 | 规范-编译器口径差 | R01 §1（第 32 行）、R15 | 待裁定 | 定口径：补登记诊断码并实现检查，或把规范措辞降为风格建议 |
+| [**G-60**](#g-60) | 类型集约束（`SignedInt`、`UnsignedInt`、`Int`）缺少固有/内建关联类型投影（如 `Self.Unsigned`、`Self.Bytes`），导致跨符号/跨宽度标量方法（`unsigned_abs`、`to_le_bytes`）在类型集泛型下因候选返回类型不一致报 `E0345` | 2026-12-08 `Orch-Std-4` Pilot `std.math.int` 泛型化评估（`ledger_seq.ts alloc G 1` 领号） | 表达力缺口 / 特性待评估 | R03 §1.1 & §2、R14、R17（`scalars.jni`） | 已拍板 | 2026-12-12 拍板选 **A**：零文法/编译器改动（不引入固有 `impl` 关联类型、不让 `const fn` 算类型），跨符号/跨位宽泛型统一使用现行已打通的 Trait 关联类型 + 约束别名（`D421` 已于 `Std-Found-2a` 验收关闭），按需在批次 S1 `std.math` 或 `scalars.jni` 落地 |
+| [**G-61**](#g-61) | `R01` 要求裸布尔字面量实参（`true` / `false`）必须写形参名标签，但没有登记对应诊断码，编译器对用户函数、方法与内建方法（如 `u8 { 1 }.carrying_add(u8 { 2 }, true)`）一律零诊断放行 | `T-20261210-std-found-5-skill-refresh` 独立验收留出探针 `H02_negative/n5_carry_unlabeled.jn`（[`2026-12-10_std_found_5_skill_refresh_acceptance.md`](../tests/2026-12-10_std_found_5_skill_refresh_acceptance.md)），merge-base `2b1631b4` 基线相同 | 规范-编译器口径差 | R01 §1（第 32 行）、R15 | 已拍板 | 2026-12-12 拍板选 **B**：`R01` 降为风格建议（保留 Skill 推荐、未来交 lint），待随后续规范同步单更新 `R01` 后关闭 |
 | [**G-62**](#g-62) | `RT-Vol.1 §2.3` 规定 `StringBuf.into_string` 在 `len > 0` 时原地冻结、不看 `cap`；而 `§2.2` 的 `__jn_str_release` 按 `8 + byte_len` 释放。`cap > len` 时分配与释放尺寸不一致，`--rt-audit=alloc` 下会 `abort` | `T-20261211-p06v2-p23b-proposals-review` 对 `P-06 v2` 的独立红队评审 B-2（`ledger_seq.ts alloc G 1` 领号） | 跨卷冲突（运行期专卷内部） | RT-Vol.1 §2.2–§2.3 | 已拍板 | 按 `P06-Q11 = A` 修订：`cap > len` 时强制收缩到 `8 + byte_len`；随 `P06-2` 同批改 `RT-Vol.1 §2.3` 并实现 |
-| [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 待裁定 | 推荐 A（开放，限内层为单个形参），前置 `G-64` 裁定与 `D455`、`D456` 修复；时机在 `std.json`（S2c）之前 |
-| [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 待裁定 | 裁定“静态禁止 `(T?)?`（含泛型代入后出现）”或“定义不合并语义”；`P-16 v2.2` 已绕开，不阻塞 |
-| [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 待裁定 | 裁定是否扩充封闭值集（如增 `"x86"` / `"arm"` / `"freebsd"`），或明确真 32 位仅经 `spin.target_pointer_width == 32` 分流 |
+| [**G-63**](#g-63) | 泛型可空目标 `impl<T: Tr> Tr for T?`：`R03 §1.5 IT-1(d)` 只禁裸形参 `T`，未提 `T?`；编译器把内层为裸形参的 `T?` 按裸形参报 `E0516`，而 `E0516` 修复建议又把“可空”列为合法目标。规范未表态是否开放把用户 trait 提升到可空类型 | `T-20261211-metaprog-proposals-review` 定点复核探针 `q04`（`ledger_seq.ts alloc G 2` 领号） | 规范-编译器口径差 / 表达力缺口 | R03 §1.5 IT-1 / IT-2 / IT-4、R15（`E0516` 文案） | 已拍板 | 2026-12-12 拍板选 **A**（开放，限内层为单个形参）；前置 `G-64` 落地与 `D455`/`D456` 修复，排在 `std.json`（S2c）之前 |
+| [**G-64**](#g-64) | 嵌套可空 `(T?)?` 的语义未定义：检查器接受；`jrt` 把 `some(null)` 与 `null` 合成一层；C99 编译失败（`opt_opt_i64` 与 `opt_i64` 赋值不兼容） | `T-20261211-metaprog-proposals-review` 评审探针 `p01`/`p01b`/`p02`/`p02b`（`ledger_seq.ts alloc G 2` 领号） | 规范缺口（类型系统）+ 双后端不一致 | R02 §6、R14（`TypeExpr` 可空后缀）、R15 | 已拍板 | 2026-12-12 拍板选 **B**（允许嵌套且不合并：`some(null) != null`，源码仍不接受裸 `T??`）；同批改 `R02 §6` 与 `jrt`/C99 双后端，排在 `G-63` 与 S2a/S2c 前 |
+| [**G-65**](#g-65) | `R19` `spin.target_arch` / `spin.target_os` 封闭值集（`{"x86_64","aarch64","riscv64","wasm32"}` 与 `{"linux","macos","windows","wasi","freestanding"}`）未覆盖真 32 位 x86（`i686` / `x86`）、32 位 ARM（`armv7` / `arm`）及 `freebsd` 等目标，现行 `--target=i686-pc-windows-msvc` 等 32 位构建在求值 `spin.target_arch` 时只能失败关闭 | `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充（`ledger_seq.ts alloc G 1` 领号） | 规范缺口（跨平台目标封闭值集） | R19 §3（`P-30 §3.2.1`） | 已拍板 | 2026-12-12 拍板选 **A**：`target_arch` 增 `"x86"`/`"arm"`（归一 `i386`/`i686`/`ia32`、`armv7`），`target_os` 增 `"freebsd"`；待随后续 `R19` 切片落地 |
 
 ## 条目详情
 
@@ -39,6 +39,8 @@
   - **方案 C（维持现行边界）**：类型集限定用于输入输出同型运算，跨符号/跨宽度标准库函数保持具体类型后缀（如 `gcd_i64`）或标准 Trait。
 - **状态轨迹**：
   - **待裁定**（2026-12-08 `agy-code` 按用户指示登记，待 `v0.3` 结合 `Wave 1A` 数值与编解码模块实践频率立提案论证；关联编译器缺陷 [`D421`](./compiler.md#d421)）
+  - **待裁定（暂缓观察）**（2026-12-12 用户确认先观察，待 `S3-Spin-3` 落地后冻结标准库批次 S1 `std.math`/`std.codec` `.jni` 时结合真实需求频率再裁定方案 A 或 C）
+  - **已拍板**（2026-12-12 用户拍板选 **A**：保持类型集极简纯并集、守住 `const fn` 仅做纯值计算防火墙、不引入固有 `impl` 关联类型；关联缺陷 `D421` 已于 `Std-Found-2a` 验收关闭，跨符号/跨位宽泛型统一以现行 Trait 关联类型 + 约束别名实现，按需在冻结批次 S1 `std.math` 或 `library/builtin/scalars.jni` 时落地）
 
 ### G-61
 
@@ -54,6 +56,7 @@
 - **待论证要点**：方案 A：登记新诊断码（错误或警告）并实现检查，补规范语料正反例；方案 B：把 `R01` 措辞改为风格建议（“建议”），与现行编译器行为一致。
 - **状态轨迹**：
   - **待裁定**（2026-12-10 `claude-acceptance` 登记；基线既有，非本单引入）
+  - **已拍板**（2026-12-12 用户拍板选 **B**：将 `R01` 第 32 行“裸布尔字面量实参必须写参数名标签”降为风格建议“建议”，保留 `jenny-coding` Skill 推荐写法，未来交由 `jenny lint` / `codequality` 提示；待随后续规范同步单更新 `R01` 后关闭）
 
 ### G-62
 
@@ -93,6 +96,7 @@
 - **落地**：裁定后按 `spec_change_sop.md` 同批改 `R03`、`R15` 与编译器；时机建议在标准库批次 S2c `std.json` 之前。
 - **状态轨迹**：
   - **待裁定**（2026-12-11 `claude-acceptance` 登记；评审线推荐 A）
+  - **已拍板**（2026-12-12 用户拍板选 **A**：开放 `impl<T: Tr> Tr for T?`（仅限内层为单个 `impl` 形参的可空目标），重叠沿用 `IT-4(b)`，内建 trait 仍守 `E0513` 孤儿规则；前置 `G-64` 落地与 `D455`/`D456` 修复，排在标准库批次 S2c `std.json` 之前同批改 `R03`/`R15` 与编译器）
 
 ### G-64
 
@@ -113,6 +117,7 @@
 - **落地**：裁定后同批改 `R02 §6`、`R15` 与编译器双后端；`P-16 v2.2` 已用双槽位绕开（`P16-Q9`），不阻塞元编程三件套。
 - **状态轨迹**：
   - **待裁定**（2026-12-11 `claude-acceptance` 登记）
+  - **已拍板**（2026-12-12 用户拍板选 **B**：定义嵌套可空 `(T?)?` 不合并语义，严格区分外层空 `null` 与内层空 `some(null)`，保障 `Vec<T?>.pop()` / `std.slice.first<T?>` / `HashMap<K, V?>.get()` 与形式化验证 `some(x) != null` 不变量；源码因 `??` 为算符仍不接受裸 `T??`，仅显式 `(T?)?` 与泛型代入合法；待随专项切片同批改 `R02 §6` 及 `jrt`/C99 双后端，排在 `G-63` 与 S2a/S2c 之前）
 
 ### G-65
 
@@ -130,6 +135,7 @@
   - **B**：维持现行 4 架构 + 5 OS 封闭集合，真 32 位跨平台分流统一使用 `spin.target_pointer_width == 32`。
 - **状态轨迹**：
   - **待裁定**（2026-12-12 `agy-code` 按 `T-20261211-s3-spin-1-platform-if-d166-d241` 第 0 步核对补充登记）
+  - **已拍板**（2026-12-12 用户拍板选 **A**：向 `R19 §3` `spin.target_arch` 扩充 `"x86"`（三元组 `i386`/`i686`/`ia32` 归一）与 `"arm"`（`arm`/`armv7` 归一），`spin.target_os` 扩充 `"freebsd"`；待随后续 `R19` 切片或小单同步改 `R19 §3` 与 `target_config.ts` 落地）
 
 ## 不入台账的已裁定项
 
@@ -147,9 +153,10 @@
 | 状态 | 条数 | 位置 |
 | :--- | :-: | :--- |
 | 已回填 / 已验收 / 已关闭 | 59 | [`spec_gap_ledger_archive.md`](./spec_gap_ledger_archive.md) |
-| 待裁定 | 2 | 本文件（`G-60`、`G-61`） |
+| 已拍板（待落地） | 6 | 本文件（`G-60`、`G-61`、`G-62`、`G-63`、`G-64`、`G-65`） |
+| 待裁定 | 0 | — |
 | 待验收（已回填落地） | 0 | 本文件 |
-| **合计** | **61** | `G-01`～`G-61` |
+| **合计** | **65** | `G-01`～`G-65` |
 
 ## 变更记录
 
