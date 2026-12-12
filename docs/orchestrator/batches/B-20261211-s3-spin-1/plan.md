@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261211-s3-spin-1-platform-if-d166-d241 | 验收线退回：把 compiler/src/sema/target_config.ts 的 TargetOs 类型、SPIN_TARGET_OS_SET 和 pa | 低 | 待处理 | [issues/T-20261211-s3-spin-1-platform-if-d166-d241.md](issues/T-20261211-s3-spin-1-platform-if-d166-d241.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -79,6 +79,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261211-s3-spin-1-platform-if-d166-d241。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m57s
 - **相关产出**：提交 `31dcfd68`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-12 20:23:27 +09:00）
+
+- **做了什么**：这一单让 Jenny 支持按平台和构建配置在编译期选代码（@spin if），并修好了两个老缺陷 D166 和 D241。主体实现质量不错：回归全绿，跨模块、配对蓝图、32/64 位、jrt 和 C99 两个后端的结果都一致，我做的 5 处撤回实验也全部被测试抓住了。退回是因为实现把规范规定的目标系统取值 "freestanding" 写成了 "none"：规范允许的写法会被误报错，规范不允许的写法反而能通过。另外有两种局部变量写法给出的错误码不对。两处都是范围明确的小改动，可以直接交回实施线修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m39s · 测试耗时 5m16s · Token 6.07M（in 98 / out 35.4k / think 11.8k / cache 5.86M） · $3.27 · 51 轮
+- **相关产出**：提交 `454a5097` · [docs/tests/2026-12-12_s3_spin_1_acc_probes/a01_target_os_freestanding_pos.jn](../../../tests/2026-12-12_s3_spin_1_acc_probes/a01_target_os_freestanding_pos.jn)（共 21 个探针文件） · [docs/tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md](../../../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,9 +92,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h54m（Agent 1h7m + 测试 46m37s）
-- **累计 Token 与费用**：agy 2.77M · claude 3.20M ($2.60)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h6m（Agent 1h15m + 测试 51m53s）
+- **累计 Token 与费用**：agy 2.77M · claude 9.27M ($5.87)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 - **需你留意的任务事项（共 5 项）**：
   - 新登记规范缺口台账 G-65：R19 封闭值集暂未覆盖 32 位 x86/ARM 与 BSD 目标，非 @spin 构建不受影响，@spin if 实际求值时失败关闭报 E0344，待后续裁定。
