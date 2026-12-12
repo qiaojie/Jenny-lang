@@ -1,0 +1,14 @@
+module nw
+enum E {
+  A(bool),
+  B,
+}
+pub fn f(e: E) -> i32 {
+  if e is E.A(v) && (@spin if v { true } else { false }) {
+    return 1
+  }
+  return match e {
+    E.A(x) if x -> @spin if x { 2 } else { 3 }
+    _ -> 0
+  }
+}

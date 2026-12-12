@@ -191,3 +191,15 @@
   - `cd compiler && node tools/regress.ts --full`：**50 / 50 通过 + `E16x` 语料交叉校验通过**（耗时 1054.1s；`E9` 含 25/25 `spin_if_tests`、`E16` 3337/3337、`E16x` 3359 条 × 5 遍 + CLI 壳抽检 16 条差异 **0**、`E19` tsc 0 错、`E23`/`E24` 健全性缺陷 **0/0**、`E50` clang `80+4` + GCC 常驻档通过）；
   - 导出副本回撤变异（M4a `WhileStmt` `collectCondIsBindings`、M4b `AnnotatedStmt` 解包、M4c 全量 11 类局部绑定遮蔽、M5 `freestanding → none`）：**4 / 4 全部击杀并恢复转绿**。
 - **台账与提案**：`D166`/`D241` 与 `P-30` 维持“自检通过，待独立验收”，未触碰 `docs/plan/todo.md` 及任何禁改区。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方**：`claude-acceptance`，2026-12-12；待验提交 `1a503774`（返工代码 `63bc9f9a4`）；报告 [`2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md`](../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md)。
+- **返工项核对**：
+  1. `spin.target_os` 封闭值已改回规范的 `"freestanding"`：`"freestanding"` 正常选中分支（含 `--target=riscv64-unknown-none-elf` 推导，jrt 与 C99 一致），`"none"` 报 `E0344`，`--target-os=none` 被 CLI 拒绝；
+  2. `while … is` 绑定与 `@safe` 等语句属性包裹的 `val`/`var` 引用现报 `E0344`（原 `E0347`）；
+  3. 验收线撤回变异 R1–R3 全部变红、恢复转绿；五维留出探针在两后端、64/32 位、debug/release、linux/windows 下全部一致；主控事实块无红线（regress 50/50、impact_scan 预测外 0、两个新种子 fuzz 健全性缺陷 0/0）。
+- **修法性质**：全部为根本解决，临时补丁 0，`patch_census` 不增长。
+- **收尾**：`D166`、`D241` 已追加“已验收（根本）”并改总览表状态；`P-30` 卷首状态行与提案总表追加“本单部分已验收”（本单只落地切片 1）；`docs/plan/todo.md` 无本单对应待办行，未改。
+- **提醒**：返工顺带补的“`&&` 右侧 / match guard 的 `is` 绑定传递”实现正确（留出探针 `rework/nw.jn` 实测），但仓内没有回归锁住（撤回变异 R4 无用例变红），只影响诊断码，建议后续切片补两条语料。

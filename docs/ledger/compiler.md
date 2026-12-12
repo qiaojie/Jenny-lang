@@ -28,7 +28,7 @@
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D161**](#d161) | `i128` / `u128` / `f16` 缺少 `E0109` 门禁规则 | 规范特性清点 | syntax/types 门禁 | 🟡 Minor | 已拍板 | 与 D162 合小单 |
 | [**D162**](#d162) | `next/00` 中多处 deferred 状态注释过时 | 规范特性清点 | 规范（next/00） | 🟡 Minor | 已拍板 | 与 D161 合小单 |
-| [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 待独立验收 | T-20261211-s3-spin-1-platform-if-d166-d241 |
+| [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 已验收 | T-20261211-s3-spin-1-platform-if-d166-d241 |
 | [**D190**](#d190) | 用户算符调用无 `implId` 注解，检查器外三处各自选提供者 | 用户算符设计卡 R2 | borrow_cfg / gen / jrt | ⚪ 结构债 | 开放 | 跟踪项（未派单） |
 | [**D218**](#d218) | 类型实参位关联常量被拒时一律报 `E0347`，原因不准 | D217 返工验收 | resolve/resolver.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D223**](#d223) | 泛型 trait 的 `impl` 方法签名未代入 trait 形参被误拒 | P-32 起草实测 | decl_rules.ts sigCompat | 🟡 Minor | 开放 | 另案（待排期） |
@@ -40,7 +40,7 @@
 | [**D237**](#d237) | 嵌套泛型别名代入视图时误报 `E0203` 而非 `E0305` | P-33 验收 | decl_check 别名展开 | 🟡 Minor | 开放 | 待排期 |
 | [**D239**](#d239) | `E0515-N44` 多场景混写 & 两处手写内建泛型名单未复用常量 | P-33 验收 | 语料 / bounds / ownership | ⚪ 结构债 | 开放 | 待排期 |
 | [**D240**](#d240) | `matchBrokenImport` 另写一份导入路径候选规则，存在漂移风险 | D72/D226 验收 | module/package.ts | ⚪ 结构债 | 开放 | 待排期 |
-| [**D241**](#d241) | 语句位 `@spin if` / `@spin expr` 让 `jenny check` 抛内部异常 | S2.3-0 验收 | 门禁 / decl_check | 🟡 Minor | 待独立验收 | T-20261211-s3-spin-1-platform-if-d166-d241 |
+| [**D241**](#d241) | 语句位 `@spin if` / `@spin expr` 让 `jenny check` 抛内部异常 | S2.3-0 验收 | 门禁 / decl_check | 🟡 Minor | 已验收 | T-20261211-s3-spin-1-platform-if-d166-d241 |
 | [**D249**](#d249) | 泛型 trait 形参与调用方形参同名时返回值定型误报 `E0345` | D236 验收 | decl_check 方法代入 | 🟡 Minor | 开放 | 待排期 |
 | [**D250**](#d250) | 含 `typeid<T>()` 泛型函数显式传视图类型实参漏报 `E0340` | S2.3-1b 验收 | decl_check/check.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
@@ -351,6 +351,7 @@
 - **状态轨迹**：
   - 开放（Minor）。注：首次登记时（`71bcf995`）编号写成 `D164`，与 `claude-code` 同日在 `745fef33` 登记的 `D164` / `D165`（P-29 探针）撞号，改为 `D166`
   - → 2026-12-12 `T-20261211-s3-spin-1-platform-if-d166-d241`（`3ba5773ef`）落地 `R19` 专章与第一类静态/平台 `@spin if` 裁剪遍，正式退役 `@spin expr`（`E0105` 提示 `const {}`），全部未放开形态（`@spin fn`/`@spin for`/`const fn`/`const {}`/`T is`/`spin.feature`）纳入 `E0109` 门禁并修复 `parseAtDecl` 保留 `vis`；自检通过，待独立验收
+  - → **已验收（根本，报告 2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md）**
 
 ### D190
 
@@ -510,6 +511,7 @@
   - 开放（Minor，关联 `D166`）
   - → 2026-11-25 `T-20261124-s2-3-1d-safe-direct-access` 第 0 步扫描在基线 `ee3f6252` 复现同一 `TyCoverageError`，与本单根因无关，继续开放
   - → 2026-12-12 `T-20261211-s3-spin-1-platform-if-d166-d241`（`3ba5773ef`）在 `mergePairedAst`/`scanEdges`/`resolveModule` 前裁剪第一类 `@spin if` 并加零残留断言 `assertNoUnprunedSpinIf`，同时将裁剪期 `E0109` 纳入 `moduleGated`、退役 `@spin expr`，语句位 `p02b`/`p15` 与全部 `@spin` 形态零 `TyCoverageError` ICE；自检通过，待独立验收
+  - → **已验收（根本，报告 2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md）**
 
 ### D249
 

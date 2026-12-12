@@ -1,0 +1,7 @@
+module fs
+pub fn g() -> i64 {
+  val v: i64 = @spin if spin.target_os == "freestanding" { 7 } else { 9 }
+  return v
+}
+pub fn t_fs() -> void { assert(g() == 7) }
+pub fn t_lin() -> void { assert(g() == 9) }
