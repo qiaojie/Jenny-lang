@@ -1224,7 +1224,7 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
     }
 
     default:
-      return pruneChildren(ctx, expr, locals) as S.Expr;
+      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals) as unknown as S.Expr;
   }
 }
 

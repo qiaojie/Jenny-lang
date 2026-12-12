@@ -116,7 +116,7 @@ const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<str
     if (x.kind === "LiteralExpr") continue;
     // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348
     if (x.kind === "ConstBlockExpr" || x.kind === "SpinExpr" || x.kind === "AwaitExpr") {
-      verdict = gatedBy(dc, x.kind === "ConstBlockExpr" ? "S3-Spin-3" : x.kind === "SpinExpr" ? "S3-Spin-4" : "vNext");
+      verdict = gatedBy(dc, x.kind === "AwaitExpr" ? "S3.4" : "S3.5");
       break;
     }
     if (x.kind === "IdentExpr") {

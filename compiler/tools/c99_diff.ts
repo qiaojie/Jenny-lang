@@ -1940,7 +1940,7 @@ async function runTasksParallel(tasks: readonly DiffTask[], opts: CliOptions): P
       const handleWorkerFail = (reason: string): void => {
         if (activeIdx !== null && outs[activeIdx] === undefined) {
           const t = tasks[activeIdx]!;
-          const grp = t.kind === "immediate" ? t.result.group : t.kind === "g3_unharnessed" ? "G3" : t.kind === "g4_sub" ? "G4" : t.kind === "g5_corpus" ? "G5" : t.kind === "g6_prune" ? "G6" : t.group;
+          const grp = t.kind === "immediate" ? t.result.group : t.kind === "g3_unharnessed" ? "G3" : t.kind === "g4_sub" ? "G4" : t.kind === "g5_corpus" ? "G5" : t.kind === "g6_prune" ? "G6" : t.kind === "g8_spin" ? "G8" : t.group;
           const id = t.kind === "immediate" ? t.result.id : t.kind === "g5_corpus" ? t.caseId : t.id;
           outs[activeIdx] = {
             result: { group: grp, id, status: "fail", detail: reason, elapsedMs: 0 },
