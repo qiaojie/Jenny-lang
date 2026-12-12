@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -61,6 +61,12 @@
 - **做了什么**：完成了静态与平台条件编译切片开工前的全面摸底与设计卡。实测复现了语句位条件编译引发的内部异常和缺少延迟特性门禁、丢失可见性修饰符等旧缺陷，确认在名字解析和包依赖扫描之前完成条件裁剪即可让未选中分支里的跨平台导入和声明彻底不参与检查，同时只维护一套目标配置源并保持零新增全局状态。现行规范校验工具对先新增第十九章并无断号阻断，零项需请负责人拍板，有七条已有规范依据的工程口径提请验收线核对确认。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m46s · 测试耗时 0s · Token 821.8k（in 743.6k / out 78.2k / think 46.0k / cache 18.82M） · 1 轮
 - **相关产出**：提交 `eee76cbc` · [docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-12 18:37:59 +09:00）
+
+- **做了什么**：这一步只审实施方的施工方案，没有改代码。方案主线是对的：平台条件在名字解析之前就把没选中的分支剪掉；目标平台配置只从一处读取；还没开放的元编程写法一律报“暂未开放”（E0109）；语句位置的内部崩溃靠“剪完不留残留节点”根治；也没有另起一套平行状态表。我补了几条必须照做的工程要求，主要有三类：新增的 --profile 参数和 jenny run 原有的 --profile 撞名；32 位位宽和 gc_policy 目前容易变成两处各管一份，要收成一处；文法里 @spin for 和 const fn 要按已拍板的写法照抄，不能自己改。另外发现规范给的 CPU 架构取值清单里没有 i686 / 32 位 ARM，要求实施方登记规范缺口，等你以后裁定，在那之前遇到这种情况一律报错、不猜取值。所以给“通过附补充”，直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m7s · 测试耗时 0s · Token 3.20M（in 58 / out 37.6k / think 26.6k / cache 3.01M） · $2.60 · 32 轮
+- **相关产出**：提交 `f8492187` · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -68,9 +74,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 14m46s（Agent 14m46s + 测试 0s）
-- **累计 Token 与费用**：agy 821.8k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 21m53s（Agent 21m53s + 测试 0s）
+- **累计 Token 与费用**：agy 821.8k · claude 3.20M ($2.60)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
