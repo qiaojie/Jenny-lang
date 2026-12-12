@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261211-s3-spin-1
-- 工作分支：orch/T-20261211-s3-spin-1-platform-if-d166-d241；最新提交：454a5097
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h6m（Agent 1h15m + 测试 51m53s）；消耗：agy 2.77M · claude 9.27M ($5.87)
+- 工作分支：orch/T-20261211-s3-spin-1-platform-if-d166-d241；最新提交：c1e67137
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h49m（Agent 1h39m + 测试 1h9m）；消耗：agy 2.98M · claude 9.27M ($5.87)
 
 ## 状态迁移
 
@@ -19,11 +19,12 @@
 | 2026-12-12 19:58:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 eb193109 |
 | 2026-12-12 20:10:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261211-s3-spin-1-platform-if-d166-d241 |
 | 2026-12-12 20:23:27 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-12 21:05:40 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7300f563 |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 3m45s · regress 11m36s · regress --catalog 0s；合计 15m21s
-- verify：通过 @3ba5773e（第 3 次，920.9s；regress 50/50）
+- 自检分步耗时：preflight 3m54s · regress 13m51s · regress --catalog 0s；合计 17m45s
+- verify：通过 @63bc9f9a（第 1 次，1065.1s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress 11m42s · regress --catalog 0s；合计 11m56s
 - preflight：退出码 0；regress 50/50；catalog 一致
 - formal：验收：未触及 formal/ 触发路径，跳过
@@ -41,3 +42,5 @@
 - 为避免与既有 run --profile（操作计数）撞名，构建档位覆盖开关定名为 --build-profile=<debug|release|test>，优先级为 --build-profile > --release > test 默认 > debug。
 - 跨平台 Tapestry.toml [ffi] 悬空诊断 E0514 维持现状（无清单模式死分支 import c 已剪枝不误报 E0505），留待后续 FFI 切片按需演进。
 - 已领用并登记本批次 fuzz 种子 1008089000（零健全性缺陷），并因触及敏感入口补跑全量 spec_corpus --cross-check（3355 条 × 5 遍差异 0）。
+- 返工同步补齐了 && 短路链右侧与 match 臂守卫中 is 模式绑定的局部作用域透传，全 AST 局部绑定收集已覆盖 11 类形态。
+- 既有的规范缺口台账 G-65（32 位 x86/ARM 与 BSD 目标封闭值集）仍待用户裁定，与本轮返工修复无关。

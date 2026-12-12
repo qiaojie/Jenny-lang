@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
+| T-20261211-s3-spin-1-platform-if-d166-d241 | P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261211-s3-spin-1-platform-if-d166-d241 | [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -85,6 +85,12 @@
 - **做了什么**：这一单让 Jenny 支持按平台和构建配置在编译期选代码（@spin if），并修好了两个老缺陷 D166 和 D241。主体实现质量不错：回归全绿，跨模块、配对蓝图、32/64 位、jrt 和 C99 两个后端的结果都一致，我做的 5 处撤回实验也全部被测试抓住了。退回是因为实现把规范规定的目标系统取值 "freestanding" 写成了 "none"：规范允许的写法会被误报错，规范不允许的写法反而能通过。另外有两种局部变量写法给出的错误码不对。两处都是范围明确的小改动，可以直接交回实施线修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m39s · 测试耗时 5m16s · Token 6.07M（in 98 / out 35.4k / think 11.8k / cache 5.86M） · $3.27 · 51 轮
 - **相关产出**：提交 `454a5097` · [docs/tests/2026-12-12_s3_spin_1_acc_probes/a01_target_os_freestanding_pos.jn](../../../tests/2026-12-12_s3_spin_1_acc_probes/a01_target_os_freestanding_pos.jn)（共 21 个探针文件） · [docs/tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md](../../../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-12 21:05:40 +09:00）
+
+- **做了什么**：本次返工彻底修好了验收线指出的两处问题：一是把目标系统的封闭合法值从误写的 none 改回规范规定的 freestanding，并同步更新了命令行参数校验与帮助提示；二是补齐了循环模式绑定和带标注局部声明的局部名收集，使它们在编译期条件中精确报出非常量错误而非未声明错误。同时补上了全部五个字符串平台属性共十七个封闭值的逐值扫描、裸机目标三元组推导和两类绑定的专项回归用例，四组撤回变异全部击杀。主控自检、全量回归与语料五遍交叉校验均已实测通过，工作区干净，现再次提交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m19s · 测试耗时 17m45s · Token 209.9k（in 179.9k / out 30.1k / think 9.9k / cache 4.55M） · 3 轮
+- **相关产出**：提交 `7300f563` · [docs/log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [docs/handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,14 +98,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-s3-spin-1-platform-if-d166-d241 · P-30 切片 1：静态/平台 @spin if（顶层声明位 + 语句/表达式位 + 单源 target 配置）与 R19 落卷 + 闭环 D166 / D241
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h6m（Agent 1h15m + 测试 51m53s）
-- **累计 Token 与费用**：agy 2.77M · claude 9.27M ($5.87)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h49m（Agent 1h39m + 测试 1h9m）
+- **累计 Token 与费用**：agy 2.98M · claude 9.27M ($5.87)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [交接单](../../../handoff/T-20261211-s3-spin-1-platform-if-d166-d241.md) · [详细流水](runs/T-20261211-s3-spin-1-platform-if-d166-d241.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 新登记规范缺口台账 G-65：R19 封闭值集暂未覆盖 32 位 x86/ARM 与 BSD 目标，非 @spin 构建不受影响，@spin if 实际求值时失败关闭报 E0344，待后续裁定。
   - 顺手同源修复 jrt 生成器在 32 位模式下的指针位宽硬编码问题，使 --target-bits=32 下 sizeof<usize>() 与 spin.target_pointer_width 在 jrt 与 C99 双后端完全一致。
   - 为避免与既有 run --profile（操作计数）撞名，构建档位覆盖开关定名为 --build-profile=<debug|release|test>，优先级为 --build-profile > --release > test 默认 > debug。
   - 跨平台 Tapestry.toml [ffi] 悬空诊断 E0514 维持现状（无清单模式死分支 import c 已剪枝不误报 E0505），留待后续 FFI 切片按需演进。
   - 已领用并登记本批次 fuzz 种子 1008089000（零健全性缺陷），并因触及敏感入口补跑全量 spec_corpus --cross-check（3355 条 × 5 遍差异 0）。
+  - 返工同步补齐了 && 短路链右侧与 match 臂守卫中 is 模式绑定的局部作用域透传，全 AST 局部绑定收集已覆盖 11 类形态。
+  - 既有的规范缺口台账 G-65（32 位 x86/ARM 与 BSD 目标封闭值集）仍待用户裁定，与本轮返工修复无关。
 <!-- ORCH:END:human_summary -->
