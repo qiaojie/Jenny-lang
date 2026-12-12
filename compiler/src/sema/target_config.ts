@@ -7,7 +7,7 @@
 
 import { endianness } from "node:os";
 
-export type TargetOs = "linux" | "macos" | "windows" | "wasi" | "none";
+export type TargetOs = "linux" | "macos" | "windows" | "wasi" | "freestanding";
 export type TargetArch = "x86_64" | "aarch64" | "wasm32" | "riscv64";
 export type TargetEndian = "little" | "big";
 export type BuildProfile = "debug" | "release" | "test";
@@ -18,7 +18,7 @@ export const SPIN_TARGET_OS_SET: ReadonlySet<string> = new Set<TargetOs>([
   "macos",
   "windows",
   "wasi",
-  "none",
+  "freestanding",
 ]);
 
 export const SPIN_TARGET_ARCH_SET: ReadonlySet<string> = new Set<TargetArch>([
@@ -255,7 +255,7 @@ export function parseTargetTriple(triple: string): ParsedTriple {
   }
   if (os === null) {
     if (rest.includes("none") || rest.includes("elf") || rest.includes("eabi") || rest.includes("eabihf") || (archRaw === "wasm32" && rest.includes("unknown"))) {
-      os = { kind: "ok", value: "none" };
+      os = { kind: "ok", value: "freestanding" };
     } else {
       os = { kind: "unsupported", raw: rest.join("-") || raw };
     }

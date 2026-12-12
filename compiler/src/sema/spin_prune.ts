@@ -6,7 +6,7 @@
 //   2. 在 mergePairedAst / scanEdges / resolveModule 之前对 .jn 模块执行两级静态裁剪：
 //      - 顶层声明位 TopSpinIf（展开选中分支，不引入模块作用域，增量显露 const/import/fn）；
 //      - 表达式位与语句位 SpinIfExpr（严格区分值位/语句位，遵循 R19 §2.4–§2.5 短路求值）；
-//   3. 严格 9 类局部绑定收集，防止局部变量/形参/模式绑定遮蔽模块级 const（E0344）；
+//   3. 严格 11 类局部绑定收集（含 while-is 与 AnnotatedStmt 包装的 val/var/guard），防止遮蔽模块级 const（E0344）；
 //   4. 零残留断言 assertNoUnprunedSpinIf：确保进入 resolveModule 前无任何未裁剪 @spin if。
 //
 // 零 verify/ 依赖、零 module/ 依赖、零 backend/ 依赖、零模块级可变状态（过 E37 / E43）。
@@ -136,7 +136,7 @@ export function assertNoUnprunedSpinIf(file: S.ModuleFile | CoreModuleFile): voi
 }
 
 // ---------------------------------------------------------------------------
-// 局部绑定收集（覆盖全部 9 类词法绑定形式，防止遮蔽模块级 const）
+// 局部绑定收集（覆盖全部 11 类词法绑定形式，含 while-is 与 AnnotatedStmt，防止遮蔽模块级 const）
 // ---------------------------------------------------------------------------
 
 function collectPatternBindings(pat: S.Pattern, out: Set<string>): void {
@@ -169,7 +169,7 @@ function collectPatternBindings(pat: S.Pattern, out: Set<string>): void {
   }
 }
 
-/** 从 `if` / `guard` 条件表达式的 `&&` 链中收集 `x is Pattern` 引入的绑定名 */
+/** 从 `if` / `while` / `guard` 条件表达式的 `&&` 链中收集 `x is Pattern` 引入的绑定名 */
 function collectCondIsBindings(cond: S.Expr, out: Set<string>): void {
   if (cond.kind === "GroupExpr") {
     collectCondIsBindings(cond.inner, out);
@@ -178,6 +178,21 @@ function collectCondIsBindings(cond: S.Expr, out: Set<string>): void {
   } else if (cond.kind === "BinaryExpr" && cond.op === "&&") {
     collectCondIsBindings(cond.left, out);
     collectCondIsBindings(cond.right, out);
+  }
+}
+
+/** 收集语句引入的同块后续绑定（透传解包任意层 AnnotatedStmt 包裹的 val/var/guard） */
+function collectStmtBindings(stmt: S.Stmt, out: Set<string>): void {
+  let cur: S.Stmt = stmt;
+  while (cur.kind === "AnnotatedStmt") {
+    cur = cur.stmt;
+  }
+  if (cur.kind === "ValStmt") {
+    collectPatternBindings(cur.pattern, out);
+  } else if (cur.kind === "VarStmt") {
+    out.add(cur.name);
+  } else if (cur.kind === "GuardStmt") {
+    collectCondIsBindings(cur.cond, out);
   }
 }
 
@@ -1001,14 +1016,8 @@ function pruneBlock(
     if (nextStmt !== stmt) changed = true;
     if (nextStmt !== null) newStmts.push(nextStmt);
 
-    // 将语句引入的局部绑定加入本块后续语句及尾值的作用域
-    if (stmt.kind === "ValStmt") {
-      collectPatternBindings(stmt.pattern, curLocals);
-    } else if (stmt.kind === "VarStmt") {
-      curLocals.add(stmt.name);
-    } else if (stmt.kind === "GuardStmt") {
-      collectCondIsBindings(stmt.cond, curLocals);
-    }
+    // 将语句引入的局部绑定加入本块后续语句及尾值的作用域（含 AnnotatedStmt 包装的 val/var/guard）
+    collectStmtBindings(stmt, curLocals);
   }
 
   let newTail: S.Expr | null = block.tail;
@@ -1058,7 +1067,9 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.
     }
     case "WhileStmt": {
       const cond = pruneValueExpr(ctx, stmt.cond, locals);
-      const body = pruneBlock(ctx, stmt.body, locals, false);
+      const bodyLocals = new Set(locals);
+      collectCondIsBindings(stmt.cond, bodyLocals);
+      const body = pruneBlock(ctx, stmt.body, bodyLocals, false);
       return cond === stmt.cond && body === stmt.body ? stmt : { ...stmt, cond, body };
     }
     case "ReturnStmt": {
@@ -1124,6 +1135,17 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
       return inner === expr.inner ? expr : { ...expr, inner };
     }
 
+    case "BinaryExpr": {
+      if (expr.op === "&&") {
+        const left = pruneValueExpr(ctx, expr.left, locals);
+        const rightLocals = new Set(locals);
+        collectCondIsBindings(expr.left, rightLocals);
+        const right = pruneValueExpr(ctx, expr.right, rightLocals);
+        return left === expr.left && right === expr.right ? expr : { ...expr, left, right };
+      }
+      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals) as unknown as S.Expr;
+    }
+
     case "IfExpr": {
       const cond = pruneValueExpr(ctx, expr.cond, locals);
       const thenLocals = new Set(locals);
@@ -1150,11 +1172,13 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
         const armLocals = new Set(locals);
         collectPatternBindings(arm.pattern, armLocals);
         const guard = arm.guard !== null ? pruneValueExpr(ctx, arm.guard, armLocals) : null;
+        const bodyLocals = arm.guard !== null ? new Set(armLocals) : armLocals;
+        if (arm.guard !== null) collectCondIsBindings(arm.guard, bodyLocals);
         let body: S.Expr | S.Block;
         if (arm.body.kind === "Block") {
-          body = pruneBlock(ctx, arm.body, armLocals, inValuePos);
+          body = pruneBlock(ctx, arm.body, bodyLocals, inValuePos);
         } else {
-          const pruned = pruneExpr(ctx, arm.body, armLocals, inValuePos);
+          const pruned = pruneExpr(ctx, arm.body, bodyLocals, inValuePos);
           body = pruned ?? { kind: "Block", stmts: [], tail: null, span: arm.body.span };
         }
         if (guard !== arm.guard || body !== arm.body) {

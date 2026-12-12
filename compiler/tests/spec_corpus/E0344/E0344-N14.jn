@@ -1,0 +1,20 @@
+// case: E0344-N14
+// spec: R19 §2.3
+// expect: E0344
+// mode: run
+// milestone: M5
+
+enum BoxedBool {
+    SomeVal(bool),
+    Empty,
+}
+
+pub fn r1(e: BoxedBool) -> i64 {
+    while e is BoxedBool.SomeVal(v) {
+        @spin if v {
+            return 1
+        }
+        return 2
+    }
+    return 0
+}

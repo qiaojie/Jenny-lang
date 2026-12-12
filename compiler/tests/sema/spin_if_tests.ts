@@ -374,6 +374,25 @@ pub fn f() -> i64 {
     return g(false)
 }`,
     ],
+    [
+      "10. WhileStmt is 模式绑定",
+      `const FLAG: bool = true
+enum OptB { SomeB(bool), NoneB }
+pub fn f(e: OptB) -> i64 {
+    while e is OptB.SomeB(FLAG) {
+        return @spin if FLAG { 1 } else { 2 }
+    }
+    return 0
+}`,
+    ],
+    [
+      "11. AnnotatedStmt 包裹的 ValStmt/VarStmt",
+      `const FLAG: bool = true
+pub fn f() -> i64 {
+    @safe("probe") val FLAG: bool = false
+    return @spin if FLAG { 1 } else { 2 }
+}`,
+    ],
   ];
 
   for (const [label, src] of shadowCases) {
@@ -396,6 +415,44 @@ pub fn f(x: bool) -> i64 {
 }`;
     const codes = checkCodes(src);
     assert.ok(codes.includes("E0344_NON_CONST_EXPR"), `实得：[${codes.join(", ")}]`);
+  });
+
+  test("局部绑定无同名 const 亦精确报 E0344（非 E0347）：while-is 与 AnnotatedStmt val/var", () => {
+    const whileIsSrc = `enum E { A(bool), B }
+pub fn f(e: E) -> i64 {
+    while e is E.A(v) {
+        @spin if v {
+            return 1
+        }
+        return 2
+    }
+    return 0
+}`;
+    const whileCodes = checkCodes(whileIsSrc);
+    assert.ok(whileCodes.includes("E0344_NON_CONST_EXPR"), `while-is 应报 E0344，实得：[${whileCodes.join(", ")}]`);
+    assert.ok(!whileCodes.includes("E0347_UNDECLARED_NAME"), `while-is 不得误报 E0347，实得：[${whileCodes.join(", ")}]`);
+
+    const annotValSrc = `pub fn f() -> i64 {
+    @safe("probe") val k: bool = false
+    @spin if k {
+        return 1
+    }
+    return 0
+}`;
+    const annotValCodes = checkCodes(annotValSrc);
+    assert.ok(annotValCodes.includes("E0344_NON_CONST_EXPR"), `AnnotatedStmt val 应报 E0344，实得：[${annotValCodes.join(", ")}]`);
+    assert.ok(!annotValCodes.includes("E0347_UNDECLARED_NAME"), `AnnotatedStmt val 不得误报 E0347，实得：[${annotValCodes.join(", ")}]`);
+
+    const annotVarSrc = `pub fn f() -> i64 {
+    @safe("probe") var m: bool = false
+    @spin if m {
+        return 1
+    }
+    return 0
+}`;
+    const annotVarCodes = checkCodes(annotVarSrc);
+    assert.ok(annotVarCodes.includes("E0344_NON_CONST_EXPR"), `AnnotatedStmt var 应报 E0344，实得：[${annotVarCodes.join(", ")}]`);
+    assert.ok(!annotVarCodes.includes("E0347_UNDECLARED_NAME"), `AnnotatedStmt var 不得误报 E0347，实得：[${annotVarCodes.join(", ")}]`);
   });
 
   // 7. 控制流壳正交核查（G2 ④：if / match / catch / ?? + 非尾免 else + 多语句隔离 + 期望类型下推）
@@ -681,6 +738,121 @@ check_p() => ${expected}
       });
       assert.equal(r.errors, 0, `全 6 属性匹配时死分支未定义名不应报错，实得 ${r.errors}`);
     });
+  });
+
+  // 13. spin.target_os 规范封闭值 freestanding / 拒绝 none / riscv64-unknown-none-elf 推导 / 全部 5 项封闭值逐值扫描
+  test("target_os=freestanding 选中、none 报 E0344、riscv64-unknown-none-elf 推导与 5 项封闭值逐值扫描", () => {
+    const freestandingSrc = `pub fn pick_os() -> i64 {
+    @spin if spin.target_os == "freestanding" {
+        return 111
+    } else {
+        return 222
+    }
+}`;
+    // (a) --target-os=freestanding 选中 freestanding 分支
+    assert.deepEqual(checkCodes(freestandingSrc, 8, { targetOs: "freestanding" }), []);
+    assert.equal(runFnRet(freestandingSrc, "pick_os", 8, { targetOs: "freestanding" }), "111");
+    assert.equal(runFnRet(freestandingSrc, "pick_os", 8, { targetOs: "linux" }), "222");
+
+    withTempDir((dir) => {
+      const f = join(dir, "fs_cli.jn");
+      writeFileSync(f, freestandingSrc);
+      const cliOk = captureCli(["check", f, "--target-os=freestanding"]);
+      assert.equal(cliOk.exitCode, 0, `CLI --target-os=freestanding 应通过：${cliOk.stderr}`);
+      const cliRun = captureCli(["run", f, "--fn", "pick_os", "--target-os=freestanding"]);
+      assert.equal(cliRun.exitCode, 0, `CLI run --target-os=freestanding 应通过：${cliRun.stderr}\n${cliRun.stdout}`);
+      const cliBad = captureCli(["check", f, "--target-os=none"]);
+      assert.equal(cliBad.exitCode, 1, "CLI --target-os=none 应作为非法参数拒绝");
+      assert.ok(cliBad.stderr.includes("freestanding"), `错误文案应列出 freestanding，实得：${cliBad.stderr}`);
+    });
+
+    // (b) spin.target_os == "none" 报 E0344
+    const noneSrc = `pub fn bad_none() -> i64 {
+    @spin if spin.target_os == "none" {
+        return 1
+    } else {
+        return 2
+    }
+}`;
+    const noneCodes = checkCodes(noneSrc, 8, { targetOs: "linux" });
+    assert.ok(noneCodes.includes("E0344_NON_CONST_EXPR"), `spin.target_os == "none" 应报 E0344，实得：[${noneCodes.join(", ")}]`);
+
+    // (c) --target=riscv64-unknown-none-elf 推导出 freestanding / riscv64 / 64
+    const riscvSrc = `pub fn check_bare() -> i64 {
+    @spin if spin.target_os == "freestanding" && spin.target_arch == "riscv64" && spin.target_pointer_width == 64 {
+        return 77
+    } else {
+        return nonexistent_dead_fn()
+    }
+}`;
+    assert.deepEqual(checkCodes(riscvSrc, 8, { targetTriple: "riscv64-unknown-none-elf" }), []);
+    assert.equal(runFnRet(riscvSrc, "check_bare", 8, { targetTriple: "riscv64-unknown-none-elf" }), "77");
+    const wasmBareSrc = `pub fn check_wasm_bare() -> i64 {
+    @spin if spin.target_os == "freestanding" && spin.target_arch == "wasm32" && spin.target_pointer_width == 32 {
+        return 33
+    } else {
+        return nonexistent_dead_fn()
+    }
+}`;
+    assert.deepEqual(checkCodes(wasmBareSrc, 8, { targetTriple: "wasm32-unknown-unknown" }), []);
+    assert.equal(runFnRet(wasmBareSrc, "check_wasm_bare", 8, { targetTriple: "wasm32-unknown-unknown" }), "33");
+
+    // (d) 对 5 项字符串属性的每个封闭值各做一次合法比较不报错扫描（并验证对应覆盖时精确命中真分支）
+    const closedSpecs: readonly {
+      readonly prop: string;
+      readonly values: readonly string[];
+      readonly mkOverride: (v: string) => TargetConfigOverrides;
+    }[] = [
+      {
+        prop: "target_os",
+        values: ["linux", "macos", "windows", "wasi", "freestanding"],
+        mkOverride: (v) => ({ targetOs: v as TargetConfigOverrides["targetOs"] }),
+      },
+      {
+        prop: "target_arch",
+        values: ["x86_64", "aarch64", "riscv64", "wasm32"],
+        mkOverride: (v) => ({ targetArch: v as TargetConfigOverrides["targetArch"] }),
+      },
+      {
+        prop: "target_endian",
+        values: ["little", "big"],
+        mkOverride: (v) => ({ targetEndian: v as TargetConfigOverrides["targetEndian"] }),
+      },
+      {
+        prop: "profile",
+        values: ["debug", "release", "test"],
+        mkOverride: (v) => ({ buildProfile: v as TargetConfigOverrides["buildProfile"] }),
+      },
+      {
+        prop: "gc_policy",
+        values: ["cyclic", "rc_only", "forbid"],
+        mkOverride: (v) => ({ gcPolicy: v as TargetConfigOverrides["gcPolicy"] }),
+      },
+    ];
+
+    const baseOverrides: TargetConfigOverrides = {
+      targetOs: "linux",
+      targetArch: "x86_64",
+      targetEndian: "little",
+      buildProfile: "debug",
+      gcPolicy: "cyclic",
+    };
+
+    for (const spec of closedSpecs) {
+      for (const val of spec.values) {
+        const probeSrc = `pub fn check_val() -> i64 {
+    return @spin if spin.${spec.prop} == "${val}" { 1 } else { 0 }
+}`;
+        const eqBase = checkCodes(probeSrc, 8, baseOverrides);
+        assert.deepEqual(eqBase, [], `封闭值 spin.${spec.prop} == "${val}" 合法比较不应报错，实得：[${eqBase.join(", ")}]`);
+        const matchedOverrides: TargetConfigOverrides = { ...baseOverrides, ...spec.mkOverride(val) };
+        assert.equal(
+          runFnRet(probeSrc, "check_val", 8, matchedOverrides),
+          "1",
+          `覆盖 ${spec.prop}=${val} 时应命中真分支`,
+        );
+      }
+    }
   });
 
   return passed;

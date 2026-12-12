@@ -1,0 +1,36 @@
+// case: E0344-P5
+// spec: R19 §3
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn scan_closed_sets() -> i64 {
+    var acc: i64 = 0
+    // spin.target_os 全部 5 项封闭值
+    @spin if spin.target_os == "linux" { acc += 0 }
+    @spin if spin.target_os == "macos" { acc += 0 }
+    @spin if spin.target_os == "windows" { acc += 0 }
+    @spin if spin.target_os == "wasi" { acc += 0 }
+    @spin if spin.target_os == "freestanding" { acc += 0 }
+    // spin.target_arch 全部 4 项封闭值
+    @spin if spin.target_arch == "x86_64" { acc += 0 }
+    @spin if spin.target_arch == "aarch64" { acc += 0 }
+    @spin if spin.target_arch == "riscv64" { acc += 0 }
+    @spin if spin.target_arch == "wasm32" { acc += 0 }
+    // spin.target_endian 全部 2 项封闭值
+    @spin if spin.target_endian == "little" { acc += 0 }
+    @spin if spin.target_endian == "big" { acc += 0 }
+    // spin.profile 全部 3 项封闭值
+    @spin if spin.profile == "debug" { acc += 0 }
+    @spin if spin.profile == "release" { acc += 0 }
+    @spin if spin.profile == "test" { acc += 0 }
+    // spin.gc_policy 全部 3 项封闭值
+    @spin if spin.gc_policy == "cyclic" { acc += 0 }
+    @spin if spin.gc_policy == "rc_only" { acc += 0 }
+    @spin if spin.gc_policy == "forbid" { acc += 0 }
+    return acc
+}
+
+test "all closed spin property values accepted" {
+    assert(scan_closed_sets() == 0)
+}
