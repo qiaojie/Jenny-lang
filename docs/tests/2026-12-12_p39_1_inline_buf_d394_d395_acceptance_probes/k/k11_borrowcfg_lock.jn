@@ -1,0 +1,36 @@
+// K11 D395 borrow_cfg 锁：CB<i64, (1 + 3)> / CB<i64, K> 经 impl<T> CB<T, 4> 返回视图，局部逃逸 / 移动后使用 / 视图存活期 own 移走
+const K: isize = 4
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn view(self) -> []T {
+    return self.v.as_slice()
+  }
+  pub fn mview(mut self) -> mut []T {
+    return self.v.as_mut_slice()
+  }
+}
+fn sink(own c: CB<i64, 4>) {
+}
+fn esc1() -> []i64 {
+  val b: CB<i64, (1 + 3)> = CB { v: Vec.new() }
+  return b.view()
+}
+fn esc2() -> []i64 {
+  val b: CB<i64, K> = CB { v: Vec.new() }
+  return b.view()
+}
+fn mv1() -> isize {
+  var b: CB<i64, K> = CB { v: Vec.new() }
+  val s: []i64 = b.view()
+  sink(own b)
+  return s.len()
+}
+fn rd1() -> isize {
+  var b: CB<i64, K> = CB { v: Vec.new() }
+  val m: mut []i64 = b.mview()
+  val n: isize = b.v.len()
+  m[0] = 1
+  return n
+}

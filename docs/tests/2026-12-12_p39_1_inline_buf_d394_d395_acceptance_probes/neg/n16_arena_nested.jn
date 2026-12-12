@@ -1,0 +1,6 @@
+// expect E0327：含 InlineBuf 字段的结构体进 BumpArena
+struct H { b: InlineBuf<i64, 2> }
+fn bad(a: BumpArena) {
+  val h: H = H { b: InlineBuf.new() }
+  val p: arena H = new arena(a) own h
+}

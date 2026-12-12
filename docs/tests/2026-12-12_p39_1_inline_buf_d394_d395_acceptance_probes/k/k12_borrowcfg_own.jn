@@ -1,0 +1,31 @@
+// K12 D395 borrow_cfg：own self 消费方法经 CB<i64, K> 调用后再用 b，须报移动后使用
+const K: isize = 4
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn into_v(own self) -> Vec<T> {
+    return own self.v
+  }
+  pub fn n(self) -> isize {
+    return self.v.len()
+  }
+  pub fn pick(self, other: []T) -> []T {
+    return other
+  }
+}
+fn bad1() -> isize {
+  var b: CB<i64, K> = CB { v: Vec.new() }
+  val v: Vec<i64> = b.into_v()
+  return b.n() + v.len()
+}
+fn ok_pick() -> isize {
+  var w: Vec<i64> = Vec.new()
+  w.push(1)
+  var s: []i64 = w.as_slice()
+  if w.len() > 0 {
+    val b: CB<i64, K> = CB { v: Vec.new() }
+    s = b.pick(w.as_slice())
+  }
+  return s.len()
+}

@@ -1,0 +1,15 @@
+// K04 FC-13 同名遮蔽：模块 const K 与 impl 常量形参 K 同名；impl<T, const K> CB<T, K> 与 impl<T> CB<T, 4> 同名方法须 E0317
+const K: isize = 4
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView, const M: isize> CB<T, M> {
+  pub fn tag(self) -> i64 {
+    return 1
+  }
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 2
+  }
+}

@@ -1,0 +1,4 @@
+// expect E0344：非常量容量
+fn bad(n: isize) {
+  val b: InlineBuf<i64, n> = InlineBuf.new()
+}

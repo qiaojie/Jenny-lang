@@ -1,0 +1,12 @@
+// K07 反例：泛型 const M 实参不得匹配具体 impl<T> CB<T, 4>
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 4
+  }
+}
+fn f<const M: isize>(b: CB<i64, M>) -> i64 {
+  return b.tag()
+}

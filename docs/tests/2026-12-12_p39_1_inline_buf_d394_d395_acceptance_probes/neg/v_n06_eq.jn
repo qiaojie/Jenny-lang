@@ -1,0 +1,6 @@
+// expect：InlineBuf 不提供 Eq
+fn bad() -> bool {
+  val a: Vec<i64> = Vec.new()
+  val b: Vec<i64> = Vec.new()
+  return a == b
+}

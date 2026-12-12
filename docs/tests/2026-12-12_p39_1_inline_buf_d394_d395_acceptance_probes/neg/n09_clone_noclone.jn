@@ -1,0 +1,6 @@
+// expect E0515：元素不满足 Clone 时 InlineBuf 不可 clone
+struct NC { x: i64 }
+fn bad() {
+  var b: InlineBuf<NC, 2> = InlineBuf.new()
+  val c: InlineBuf<NC, 2> = b.clone()
+}

@@ -1,0 +1,8 @@
+// H05 truncate(new_len > len)：jrt 与 C99 须一致（slots.jni 只 requires len >= 0；Vec.truncate 规范 R05 §7.1 写“len >= len() 为无操作”）
+fn main() -> i64 {
+  var b: InlineBuf<i64, 4> = InlineBuf.new()
+  b.push(10)
+  b.truncate(3)
+  assert(b.len() == 1)
+  return b[0]
+}

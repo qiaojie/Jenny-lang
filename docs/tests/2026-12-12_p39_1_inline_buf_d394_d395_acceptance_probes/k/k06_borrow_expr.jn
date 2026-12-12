@@ -1,0 +1,28 @@
+// K06 borrow_cfg 对齐反例：CB<i64, Lim.SZ> 与 CB<i64, (1 + 3)> 匹配 impl<T> CB<T, 4> 后视图冻结期调 mut self 须 E0202（两处）
+struct Lim {}
+impl Lim {
+  pub const SZ: isize = 4
+}
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn view(self) -> []T {
+    return self.v.as_slice()
+  }
+  pub fn touch(mut self) {
+    self.v.clear()
+  }
+}
+fn bad1() -> isize {
+  var b: CB<i64, Lim.SZ> = CB { v: Vec.new() }
+  val s: []i64 = b.view()
+  b.touch()
+  return s.len()
+}
+fn bad2() -> isize {
+  var b: CB<i64, (1 + 3)> = CB { v: Vec.new() }
+  val s: []i64 = b.view()
+  b.touch()
+  return s.len()
+}

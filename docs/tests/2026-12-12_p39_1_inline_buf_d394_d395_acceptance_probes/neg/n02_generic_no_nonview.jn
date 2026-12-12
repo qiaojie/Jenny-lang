@@ -1,0 +1,4 @@
+// expect E0515：泛型 T 缺 NonView 约束
+struct W<T> {
+  b: InlineBuf<T, 2>
+}

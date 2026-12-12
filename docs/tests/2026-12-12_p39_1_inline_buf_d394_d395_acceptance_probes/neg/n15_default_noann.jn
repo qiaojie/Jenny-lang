@@ -1,0 +1,4 @@
+// expect E0311：无期望类型
+fn bad() {
+  val b = InlineBuf.new()
+}

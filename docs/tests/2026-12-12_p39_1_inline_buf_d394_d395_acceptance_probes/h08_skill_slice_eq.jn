@@ -1,0 +1,9 @@
+// H08 Skill 声明的比较写法：b1.as_slice() == b2.as_slice()
+fn main() -> i64 {
+  var a: InlineBuf<i64, 2> = InlineBuf.new()
+  var b: InlineBuf<i64, 2> = InlineBuf.new()
+  a.push(1)
+  b.push(1)
+  assert(a.as_slice() == b.as_slice())
+  return 1
+}

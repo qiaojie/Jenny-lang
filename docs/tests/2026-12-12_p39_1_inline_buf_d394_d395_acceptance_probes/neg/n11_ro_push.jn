@@ -1,0 +1,4 @@
+// expect E0106：只读形参调用 push
+fn bad(b: InlineBuf<i64, 2>) {
+  b.push(1)
+}

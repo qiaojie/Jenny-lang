@@ -1,0 +1,18 @@
+// K02 D395 × P39-1：用户 trait 实现在 InlineBuf<T, 4> 上，经 InlineBuf<i64, K>（K == 4）调用
+trait Tag {
+  fn tag(self) -> i64
+}
+const K: isize = 4
+impl<T: NonView> Tag for InlineBuf<T, 4> {
+  pub fn tag(self) -> i64 {
+    return self.len().as<i64>() + 40
+  }
+}
+fn main() -> i64 {
+  var b: InlineBuf<i64, K> = InlineBuf.new()
+  b.push(1)
+  var c: InlineBuf<i64, (2 * 2)> = InlineBuf.new()
+  val r: i64 = b.tag() + c.tag()
+  assert(r == 81)
+  return r
+}

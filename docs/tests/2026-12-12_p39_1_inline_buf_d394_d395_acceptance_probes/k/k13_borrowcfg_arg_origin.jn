@@ -1,0 +1,20 @@
+// K13 D395 borrow_cfg 锁：CB<i64, K>.pick(self, other) 返回 other 派生视图，other 来自局部 Vec 时返回须 E0207
+const K: isize = 4
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn pick(self, other: []T) -> []T {
+    return other
+  }
+}
+fn esc3(b: CB<i64, K>) -> []i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(1)
+  return b.pick(w.as_slice())
+}
+fn esc4(b: CB<i64, (2 + 2)>) -> []i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(1)
+  return b.pick(w.as_slice())
+}

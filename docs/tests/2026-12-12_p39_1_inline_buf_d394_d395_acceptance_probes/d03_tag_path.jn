@@ -1,0 +1,16 @@
+// D03 D394 标签路径：经形参 mut 视图派生子独占视图返回，ensures 经父视图只读观察（jrt accessTag 分支的豁免）
+fn first_half(s: mut []i64) -> mut []i64
+  ensures result.len() <= s.len()
+{
+  val (a, b) = s.split_at_mut(1)
+  return a
+}
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val h: mut []i64 = first_half(v.as_mut_slice())
+  h[0] = 5
+  assert(h.len() == 1 && h[0] == 5)
+  return h[0]
+}

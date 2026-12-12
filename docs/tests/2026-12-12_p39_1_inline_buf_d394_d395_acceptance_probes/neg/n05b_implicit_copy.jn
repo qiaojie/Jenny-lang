@@ -1,0 +1,6 @@
+// expect：隐式拷贝 InlineBuf<i64,4> 须拒绝（UniqueMove 需显式 own）
+fn bad() -> isize {
+  var a: InlineBuf<i64, 4> = InlineBuf.new()
+  val c: InlineBuf<i64, 4> = a
+  return c.len()
+}

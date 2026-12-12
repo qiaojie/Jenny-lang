@@ -1,0 +1,9 @@
+// expect E0202：as_mut_slice 活跃期读宿主 len
+fn bad() -> isize {
+  var b: InlineBuf<i64, 4> = InlineBuf.new()
+  b.push(1)
+  val m: mut []i64 = b.as_mut_slice()
+  val n: isize = b.len()
+  m[0] = 3
+  return n
+}

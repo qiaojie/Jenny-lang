@@ -1,0 +1,6 @@
+// expect：InlineBuf 不提供 Eq
+fn bad() -> bool {
+  val a: InlineBuf<i64, 2> = InlineBuf.new()
+  val b: InlineBuf<i64, 2> = InlineBuf.new()
+  return a == b
+}
