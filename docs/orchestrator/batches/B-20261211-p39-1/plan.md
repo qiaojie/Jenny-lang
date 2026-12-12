@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261211-p39-1-inline-buf-d394-d395 | 【流程摩擦·claude-acceptance·排队，等依赖进入基准】编排器开工预检把交接单起草提交（docs(orch)，Task 标记写的是本单 ID）误认 | 低 | 待处理 | [issues/T-20261211-p39-1-inline-buf-d394-d395.md](issues/T-20261211-p39-1-inline-buf-d394-d395.md) | — |
+| P01 | T-20261211-p39-1-inline-buf-d394-d395 | 【流程摩擦·claude-acceptance·排队，等依赖进入基准】编排器开工预检把交接单起草提交（docs(orch)，Task 标记写的是本单 ID）误认 | 低 | 已处理 | [issues/T-20261211-p39-1-inline-buf-d394-d395.md](issues/T-20261211-p39-1-inline-buf-d394-d395.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -78,6 +78,12 @@
 - **做了什么**：本次已完整落地定容内联缓冲容器 InlineBuf<T, const N>（涵盖内建蓝图、类型与布局检查、零堆分配、GC 活前缀复合根、64/32 位 C11 后端、Lean 形式化同步及规范和编码技能刷新），同时按拍板方案闭环了出口契约纯只读观察（D394）和常量泛型 impl 匹配对齐（D395）。自检回归全部 50 项通过、形式化校验与双后端消毒器对比均无差异，新种子模糊测试跑出 0 个健全性缺陷，撤回变异也都如期变红。顺带同源消除了一个基线既有的常量转换崩溃问题（D439），现已提交干净并交由独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 55m50s · 测试耗时 32m36s · Token 1.47M（in 1.18M / out 280.6k / think 73.0k / cache 62.40M） · 2 轮
 - **相关产出**：提交 `ac005c98` · [docs/log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [docs/handoff/T-20261211-p39-1-inline-buf-d394-d395.md](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)
+
+#### 步骤 5：主控预检（复用上一轮回归结果）（2026-12-12 16:43:06 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 180ada66 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-p39-1-inline-buf-d394-d395。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
+- **相关产出**：提交 `bf609235`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,8 +91,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-p39-1-inline-buf-d394-d395 · P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h45m（Agent 1h12m + 测试 32m36s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h45m（Agent 1h12m + 测试 32m51s）
 - **累计 Token 与费用**：agy 1.94M · claude 7.89M ($4.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [详细流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md)
 - **需你留意的任务事项（共 4 项）**：
