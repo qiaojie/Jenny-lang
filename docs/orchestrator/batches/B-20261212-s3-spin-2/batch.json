@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261212-s3-spin-2",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 5400,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261212-s3-spin-2-generic-pred-mask",
+      "title": "P-30 切片 2：普通泛型 10 项闭合内建谓词 @spin if T is <Pred>、分支所有权精化与 JnTypeDict.pred_mask（jrt/C99 双端等价）",
+      "handoff_path": "docs/handoff/T-20261212-s3-spin-2-generic-pred-mask.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

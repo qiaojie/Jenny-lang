@@ -1,0 +1,128 @@
+# 任务交接：T-20261212-fvm-1-frontend-attrs-guards-d466（`FVM-1`：`P-41` Phase 1 前端语法/属性/`E08xx` 码族/纯度擦除/`E43` 第 9 条 + 闭环 `D466`）
+
+- **任务 ID**：`T-20261212-fvm-1-frontend-attrs-guards-d466`
+- **所属批次**：`B-20261212-fvm-1`
+- **任务类型**：编译器前端语法/属性/诊断真值源 + 架构守卫实施 + 缺陷根治（`D466`）
+- **指派执行方**：`agy-code`（默认 `gemini-4-neon-high`）
+- **独立验收方**：`claude-acceptance`（默认 `opus-high`）
+- **前置已就绪**：
+  - [`P-41 v2.1`](../design/specs/proposal/user_formal_verification_proposal.md)（`P41-Q1`～`Q13`）与 [`formal_verifier_mvp_design.md v2.1`](../design/tools/formal_verifier_mvp_design.md)（`MVP-Q1`～`Q10`）已于 2026-12-12 经两轮独立复核整案拍板合入 `develop`（`2c7d7315`）；
+  - 既有偏差 [`D466`](../ledger/compiler.md#d466) 已于 2026-12-12 经用户拍板选 **A（严格报 `E0105`）**；
+  - 本单占**车道 B**，与并发批次 `B-20261212-s3-spin-2`（车道 C：`R03`/`R19` + 泛型 `T is` + `pred_mask` 双后端）物理隔离：**本单严禁修改 `R03`、`R19`、`library/builtin/*.jni`、`compiler/src/syntax/spin_meta/`、`compiler/src/verify/ownership/`、`compiler/src/backend/lower/`、`compiler/src/backend/c99/`、`compiler/runtime/jrt.ts`、`runtime/c99/`、`library/std/` 与 `formal/`**。
+
+---
+
+## 1. 背景与权威依据
+
+1. **已拍板语言提案与工程架构**：
+   - [`docs/design/specs/proposal/user_formal_verification_proposal.md`](../design/specs/proposal/user_formal_verification_proposal.md)（`v2.1`，§3.1–§3.2、§6–§7、§9 `P41-Q6`/`P41-Q10`/`P41-Q11`/`P41-Q12`）
+   - [`docs/design/tools/formal_verifier_mvp_design.md`](../design/tools/formal_verifier_mvp_design.md)（`v2.1`，§1.2–§1.3、§2.1、§6.3 `FVM-1`、§8 `MVP-Q1`/`MVP-Q5`）
+2. **关联缺陷台账与基线探针**：
+   - [`docs/ledger/compiler.md`](../ledger/compiler.md#d466)（`D466`）
+   - `docs/tests/2026-12-11_p41_fv_mvp_review_probes/`（重点对应 `b2_loop_invariant_newline.jn`、`b3_verify_attr.jn`、`x1_brace_on_own_line.jn`、`x2_decreases_as_ident_line_start.jn`、`x17_same_line_two_stmts_no_semi.jn`）
+3. **必读工程规则**：
+   - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md)
+   - [`docs/rules/spec_change_sop.md`](../rules/spec_change_sop.md)
+   - [`docs/rules/compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md)
+
+---
+
+## 2. 本单必须交付的核心内容
+
+### 2.1 文法与解析器层扩展（`R14` → `grammar-sync` + `frontend/`）
+
+1. **零新全局保留字 + 上下文关键字 `decreases`**：
+   - 保持 `R14 §1.2` 的 49 个全局保留字**不变**；复用现行保留字 `invariant`，新增上下文关键字 `decreases`（仅在 `while`/`for` 循环头的条件/迭代源之后子句位，以及 `.jn` 函数头契约区生效；`val decreases = 1`、行首 `decreases = decreases + 1`、`while a < decreases { ... }` 等普通标识符用法必须 100% 合法，见 `x2`）。
+2. **循环头 `invariant` / `decreases` 与解析器层换行吸收（对齐 `PM1` / `MVP-Q1`）**：
+   - `while <Cond>` 与 `for <Pat> in <Iter>` 在条件/源表达式之后、`{` 之前允许附着零条或多条 `invariant <Expr>` 子句及至多一条 `decreases <ExprList>` 子句（出现多条 `decreases` 报清晰静态/语法错误）；
+   - **严格走解析器层 `skipSemis` 吸收换行，严禁扩大词法 `LINE_START_CONTINUE`**：比照 `rd_parser.ts` 现行函数头契约循环的 `skipSemis` 机制，在循环条件/源表达式之后、各子句之间、以及末条子句（或无子句循环头）与块起始 `{` 之前调用 `skipSemis`（天然支持 `B2` 多行循环契约与 `x1` `{` 另起一行）；
+   - 同步在 `R14 §1.4` 补齐“函数头与循环头的头部子句之间、以及头与块起始 `{` 之间由解析器吸收换行”明文，并在 `R14 §1.4.1` 条件位结构体构造表达式抑制列表中补列 `decreases`。
+3. **函数 `decreases` 子句（`.jn` 侧专属，对齐 `PM2` / `P41-Q11`）**：
+   - `.jn` 函数签名契约区（`requires`/`ensures` 之后、`{` 之前）允许附着至多一条 `decreases <ExprList>`；
+   - `.jni` 蓝图声明中**禁止**书写 `decreases`（报清晰静态/解析错误）；函数 `decreases` 不参与 `E0114` 蓝图契约配对比较。
+4. **AST 扩展与往返打印（守 `E8`）**：
+   - `surface_ast.ts` 与 `core/ast.ts`：`WhileStmt`、`ForStmt` 增加只读可选 `invariants?: readonly Expr[]`、`decreases?: readonly Expr[]`；`FnDecl` 增加 `decreases?: readonly Expr[]`；`core/lower.ts` 无损传递；
+   - `frontend/ast_printer.ts` 同步往返打印上述字段，保证 `E8` 往返恒等全绿。
+5. **顺收已拍板选 A 的 `D466`（同行双语句无分隔报 `E0105`）**：
+   - 更新 `R14` 附录 A `Block` 产生式明文要求语句间存在分隔（显式 `;` 或 ASI 注入的换行分号）；
+   - 修改 `rd_parser.ts` `parseBlock`：同一行相邻两条语句之间无显式 `;` 也无换行（ASI）时，严格报 `E0105`（覆盖探针 `x17`）；
+   - 第 0 步须先行扫描全仓 `spec_corpus/`、`library/`、`docs/design/specs/` 与 `benchmarks/` 确认无存量合法写法依赖同行省 `;`，若发现个别历史写法须在第 0 步列出并处理。
+6. **运行 `grammar-sync` 生成三件套**（`jenny_grammar.spec.ts`、`GRAMMAR_CHECKLIST.md`、`syntax/index.gen.ts`；禁止手改生成物）。
+
+### 2.2 属性注册、诊断码族与语义/纯度检查（`R16` / `R15` / `decl_check` / `ty_coverage`）
+
+1. **`R16` 属性真值源同步（`attr-sync`）**：
+   - 登记 **`@verify`**（状态 `现行`）：
+     - Phase 1 仅允许附着 **`FnDecl`** 与 **`StructDecl`**（附着 `TraitDecl` 或其他节点报 `E0112`）；
+     - 允许无参数（缺省 `"contracts"`）或单字符串字面量参数 `"panic_free" | "contracts" | "full"`（非法参数个数/类型/未知档位报 `E0112`）；
+     - **配对与私有函数规则（`P41-Q11`）**：对存在 `.jni` 同键声明的函数/结构体，按声明属性参与 `.jni`/`.jn` 配对（写在 `.jni`，`.jn` 可省略沿用；两侧都写须档位完全一致，否则报配对错误）；对**仅存在于 `.jn` 的非 `pub` 私有函数/私有结构体**，允许直接标 `@verify`。
+   - 登记 **`@trusted`**（状态 `现行`，实现属性）：
+     - 允许附着 **`FnDecl`** 与 **`Stmt`**（`AnnotatedStmt`），强制要求 1 个非空字符串字面量理由（同 `@safe` 规则，空串/缺参/多参报 `E0112`）；
+     - 属实现属性，**禁止**写于 `.jni` 蓝图（误写于 `.jni` 报 `E0112`）。
+2. **`R15 §1` 新增 `E08xx` / `W08xx` 码族（`diag-sync`，闭环 `P41-Q6` / `MVP-Q5`）**：
+   - 在 `R15 §1` 码族总表正式登记 **`E08xx` / `W08xx`（形式化验证专用码族）**，不挤占 `E0715+`（留给 `C01`）；
+   - 本切片**不预占** `FVM-2` 之后的求解器运行时码；仅对本单前端静态检查确实需要新码的违规（如有）按 `R15` 顺排分配，常规语法/属性/类型/纯度错优先对齐既有规范码（`E0105`、`E0112`、`E0345`、`E0507` 等），第 0 步给出精确的诊断码对照表并确保无死码。
+3. **静态类型、纯度检查与覆盖守卫**：
+   - 循环 `invariant` 表达式必须在循环体内可见作用域定型为 `bool`（非 `bool` 报 `E0345`）；
+   - 循环/函数 `decreases` 列表中每个表达式必须定型为整型（有/无符号整数；浮点/布尔/复合体报 `E0345`）；
+   - **纯度约束**：`invariant` 与 `decreases` 严禁写副作用（禁止赋值、复合赋值、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数），复用现有 `R05 §2.2` 契约纯度检查路径；
+   - `sema/ty_coverage.ts` 必须完整遍历 `WhileStmt`/`ForStmt` 的 `invariants`/`decreases` 及 `FnDecl.decreases`（确保零未定型节点，`E36` 全绿）。
+4. **前后端零渗透擦除**：
+   - 验证并确保 `backend/js/gen.ts` 与 `backend/lower/` 完全透明忽略 `invariants`/`decreases`/`@verify`/`@trusted`（常规运行期与 `jrt`/C99 行为零变化，Debug 下函数级既有 `requires`/`ensures`/`struct invariant` 断言保持不变）。
+   - 同步更新 `R01` 与 `R05` 对应章节正文，确保 `spec_audit.ts` `D1=0`/`D2=0`。
+
+### 2.3 架构守卫（`E43` 第 9 条 / `E37`）与 `fv/` 懒加载骨架
+
+1. **`compiler/tools/lower_import_guard.ts`（`E43`，闭环 `MC2`）**：
+   - 更新文件头过时注释（反映现行 1～8 条规则）并新增**第 9 条规则**：
+     - `compiler/src/fv/**` 仅允许单向只读导入 `src/core/**`、`src/sema/**`、`src/check_file.ts`、`src/frontend/span.ts` 与 Node 内置模块（**严禁直接导入 `src/verify/**`、`src/backend/**`、`src/runtime/**`、`src/jenny.ts`、`src/jenny_cli.ts`**）；
+     - **严禁** `src/frontend/**`、`src/sema/**`、`src/verify/**`、`src/backend/**`、`runtime/**` 以及 **`src/check_file.ts`、`src/jenny.ts`** 反向静态或动态导入 `src/fv/**`；
+     - `src/jenny_cli.ts` 仅允许以**静态字符串字面量动态 `import()`** 懒加载 `src/fv/index.ts`（严禁静态顶层 `import` `src/fv/**`）。
+   - 在 `lower_import_guard.ts --self-test` 中补充第 9 条规则的正反例自测（含 `check_file.ts` 反向导入被拒、`jenny_cli.ts` 顶层静态导入被拒、`jenny_cli.ts` 静态字面量 `import()` 放行、`fv/` 导入 `verify/` 被拒）。
+2. **`compiler/tools/state_guard.ts`（`E37`）**：
+   - 确认 `state_guard.ts` 扫描范围覆盖 `src/fv/**`（若未覆盖则补入），严禁任何模块级可变全局状态。
+3. **最小 `src/fv/` 骨架与 `jenny_cli.ts` 懒加载接入**：
+   - 新建 `compiler/src/fv/index.ts` 与 `compiler/src/fv/types.ts` 最小骨架（声明 `VerifyLevel`、`VerifyOptions` 与 `runVerifyCli` 占位函数，调用时打印清晰提示并返回退出码 `2`，表明 `FVM-2` 求解核尚未落地）；
+   - 在 `compiler/src/jenny_cli.ts` 新增 `verify` 子命令入口，仅在 `cmd === "verify"` 分支以 `await import("./fv/index.ts")` 懒加载，确保 `jenny check` / `run` / `build` / `test` 零加载开销（`E38` 锁耗时）。
+
+### 2.4 明确不在本单范围（严禁扩 scope）
+
+- ❌ VIR、循环剪切、VCGen、SMT-LIB2 发射、Z3 子进程驱动（留待 `FVM-2`～`FVM-3b`）；
+- ❌ `E51` / `E52` 回归门禁拆分（留待 `FVM-4`）；
+- ❌ Phase 2 语法（`spec fn`、`forall`/`exists`、`==>`、`ghost`/`proof`/`assume`、`ensures_err`、`@refines`、`@verify` on `TraitDecl`、`--runtime-checks`）；
+- ❌ 修改 `bounds_prover.ts` / `uncheck` / `E0711` 放行口径（Phase 1 铁律解耦）。
+
+---
+
+## 3. 第 0 步（触点扫描与设计卡）必答清单
+
+本单启用 `step0_required: true`，第 0 步须写入 `docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md` 并回答以下具体问题（附源码行号与基线复现）：
+
+1. **基线复现与 `D466` 全仓影响扫描**：
+   - 复现 `B2`、`B3`、`x1`、`x2`、`x17` 当前实测结果；
+   - 预先扫描 `compiler/tests/spec_corpus/`、`library/`、`docs/design/specs/` 与 `benchmarks/`，确认收紧 `parseBlock`（`D466` 选 A）是否命中任何存量文件，若有则逐条列出。
+2. **解析器消歧与 `R14` 产生式设计**：
+   - 给出 `WhileStmt`/`ForStmt` 头部子句（`invariant`/`decreases`）与 `FnDecl` 尾随 `decreases` 的精确 EBNF 与 `rd_parser.ts` 消歧方案，证明 `while a < decreases { ... }`、行首 `decreases = x` 与 `for i in 0..n` 换行接 `{` 全部零歧义且零扩词法 `LINE_START_CONTINUE`。
+3. **属性、纯度与诊断码映射表**：
+   - 列出 `@verify`（`.jni`/`.jn` 配对 + 私有函数 + 档位参数）与 `@trusted`（`FnDecl`/`Stmt` + 禁 `.jni`）的全部校验路径与精确诊断码；
+   - 确认 `R15 §1` 新增 `E08xx`/`W08xx` 码族表后 `diag-sync` 与 `E2`/`E11` 的全部触点。
+4. **`E43` 第 9 条与 `E37` 覆盖核查**：
+   - 核查 `lower_import_guard.ts` 现有 8 条规则结构与 `state_guard.ts` 扫描目录，给出第 9 条规则精确实现与 `--self-test` 用例清单。
+5. **并发防撞核查**：
+   - 确认修改清单严格不触碰 `R03`、`R19`、`library/builtin/*.jni`、`syntax/spin_meta/`、`verify/ownership/`、`backend/lower/`、`backend/c99/`、`runtime/jrt.ts`、`runtime/c99/`、`library/std/` 与 `formal/`。
+
+---
+
+## 4. 验收标准与门禁要求
+
+1. **全量回归与审计**：
+   - `node compiler/tools/regress.ts --full` 全绿（含 `E1`/`E2`/`E3`/`E5`/`E6`/`E8`/`E11`/`E15`/`E16`/`E19`/`E36`/`E37`/`E38`/`E43`/`E50`）；
+   - 因触及 `rd_parser.ts` / `decl_check` / `jenny_cli.ts` 等敏感入口，按 `implementation_sop.md` 执行 `spec_corpus --cross-check` 并如实记录实测结果；
+   - `node compiler/tools/docs_audit.ts` 与 `node compiler/tools/spec_audit.ts` 退出码均为 `0`（`D1=0` / `D2=0`）。
+2. **正反例与变异锁**：
+   - 正式语料与测试覆盖：`B2`（多行循环 `invariant`/`decreases`）、`B3`（`@verify` 全部三档与无参）、`x1`（`{` 另起一行）、`x2`（`decreases` 作普通变量名与行首赋值）、`x17`（`D466` 同行无 `;` 双语句报 `E0105`）、`.jn` 私有函数 `@verify` 与函数 `decreases`、`.jni` 写 `decreases`/`@trusted` 拒、`@verify` 两侧档位不一致拒、`@verify` 挂 `TraitDecl` 拒、`invariant` 非 `bool` 与 `decreases` 非整型拒、纯度违例（含写操作/`mut` 调用）拒、语句级 `@trusted("理由")` 合法与空串拒、擦除后 `jrt`/`C99`（`E50`）零开销等价、`E43` 第 9 条正反例自测；
+   - 执行本批次新种子 fuzz（种子区间 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json`：`[741214000, 741215000]`）并做撤回变异验证关键守卫非空转。
+3. **台账与文档闭环**：
+   - `docs/ledger/compiler.md` 中 `D466` 按规则更新状态轨迹（实施方标“已修，待独立验收”）；
+   - 任务日志 `docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md` 逐项标明“根本解决 / 临时补丁”并只报实测；
+   - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
