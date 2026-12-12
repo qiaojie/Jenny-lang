@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
+| T-20261211-p39-1-inline-buf-d394-d395 | P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261211-p39-1-inline-buf-d394-d395 | [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261211-p39-1-inline-buf-d394-d395 | 【流程摩擦·claude-acceptance·排队，等依赖进入基准】编排器开工预检把交接单起草提交（docs(orch)，Task 标记写的是本单 ID）误认 | 低 | 已处理 | [issues/T-20261211-p39-1-inline-buf-d394-d395.md](issues/T-20261211-p39-1-inline-buf-d394-d395.md) | — |
+| P02 | T-20261211-p39-1-inline-buf-d394-d395 | 验收线退回：F1：compiler/src/backend/c99/emit_builtin.ts 的 InlineBuf _truncate 改为 new_l | 低 | 待处理 | [issues/T-20261211-p39-1-inline-buf-d394-d395.md](issues/T-20261211-p39-1-inline-buf-d394-d395.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -84,6 +85,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 180ada66 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261211-p39-1-inline-buf-d394-d395。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 15s
 - **相关产出**：提交 `bf609235`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-12 17:07:51 +09:00）
+
+- **做了什么**：这单落地了 InlineBuf 定容内联缓冲，并修好了两个老问题：出口契约读宿主误报（D394），以及具名常量匹配具体常量 impl 失败（D395）。主控跑的全量回归、fuzz、形式化检查都是绿的，我写的 40 多个盲测探针（含跨模块、别名、32/64 位、内存消毒器、GC 压力）基本都符合预期。退回原因有两类。一是查出一个真实的不一致：InlineBuf.truncate 传入比当前长度还大的值时，参考执行什么都不做，C99 原生版却直接报错；本单新写的规范条文也写成了“报错”，和内建蓝图、Vec 的既有规则对不上。二是有三处关键修复，把代码撤掉后测试照样全绿，等于没被测试锁住：C99 的“先查下标后判满”、D394 的一条运行时分支、D395 在借用检查里的常量对齐。这些都是范围内的小修和补测，可以直接交回实施线处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m49s · 测试耗时 2m46s · Token 16.97M（in 190 / out 71.9k / think 20.1k / cache 16.63M） · $6.93 · 97 轮
+- **相关产出**：提交 `e6c6d841` · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance.md) · [docs/tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md](../../../tests/2026-12-12_p39_1_inline_buf_d394_d395_acceptance_probes/README.md)（共 58 个探针文件） · [docs/handoff/T-20261211-p39-1-inline-buf-d394-d395.md](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,9 +98,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261211-p39-1-inline-buf-d394-d395 · P39-1 InlineBuf<T, const N> 全栈落地（含 GC 活前缀复合根、C99 32/64 位、E42 同步与 Skill 刷新）+ 闭环 D394（契约纯观察豁免）与 D395（常量泛型 impl 匹配与 borrow_cfg 对齐）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h45m（Agent 1h12m + 测试 32m51s）
-- **累计 Token 与费用**：agy 1.94M · claude 7.89M ($4.04)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 2h10m（Agent 1h34m + 测试 35m38s）
+- **累计 Token 与费用**：agy 1.94M · claude 24.86M ($10.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261211-p39-1-inline-buf-d394-d395.md) · [交接单](../../../handoff/T-20261211-p39-1-inline-buf-d394-d395.md) · [详细流水](runs/T-20261211-p39-1-inline-buf-d394-d395.md)
 - **需你留意的任务事项（共 4 项）**：
   - 为支持 D395 常量实参位 sizeof<i32>().as<isize>() 而在 typeConstExpr 补齐 CastExpr 递归补型，顺手同源消除了基线既有 ICE 台账 D439（两条历史探针从 TyCoverageError 变为 0 错接受且双后端运行正确；因 D439 不在本单点名台账内，本单未改其台账状态，留请验收/排期决定是否关单）。
