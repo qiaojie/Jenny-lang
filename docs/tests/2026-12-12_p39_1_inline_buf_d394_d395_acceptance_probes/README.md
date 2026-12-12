@@ -25,3 +25,10 @@ node $J run <探针> --fn main --gc-audit=stress    # jrt / C99 均可加
 | `k/k01`～`k08`、`k14` | D395 ①④（字面量 / 具名 / 表达式 / 关联常量分派、trait impl 于 `InlineBuf<T, 4>`、同名遮蔽成对、泛型形参不误匹配、`--target-bits=32`、双求值器写法） | 首行注释写期望；`k04` / `k05` 与改名版 `k04b` / `k05b` 除 `E0316` 外结论一致 |
 | `k/k09_modules`、`k/k10_modules_neg` | D395 ②③⑤（成员导入、类型别名、模块限定 `m.K`、配对 `.jni` / `.jn` 跨模块 impl） | `k09` 零诊断、jrt / C99 返回 132；`k10` 报 `E0202` + `E0339` |
 | `k/k11`～`k13` | D395 borrow_cfg 观察尝试 | 待验侧与撤回 `borrow_cfg/build.ts` 归一化的变异体诊断完全相同（**见 F4**） |
+
+## 返工复核轮新增（2026-12-12，报告 [`../2026-12-12_p39_1_inline_buf_d394_d395_acceptance_rework.md`](../2026-12-12_p39_1_inline_buf_d394_d395_acceptance_rework.md)）
+
+| 文件 | 维度 | 期望 |
+| :--- | :--- | :--- |
+| `rework/r01_truncate_heap.jn` | ① + ⑤（F1 复核） | `heap i64` / `String` 元素上 `truncate(9)`、`truncate(len)`、缩短后再推入、空缓冲 `truncate(1)`：jrt pass；C99 64 / 32 位、ASan/UBSan/LSan 均返回 `7120`，`--rt-audit=alloc` 存活分配 0 |
+| `h05_truncate_gt_len.jn` | F1 | 返工后双后端一致返回 10（首轮 C99 报 `BAD_LENGTH`） |
