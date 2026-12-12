@@ -545,9 +545,10 @@ export function ensureInlineBufHelperPrefix(ctx: C99CodegenCtx, ibRawTy: TypeExp
   }
   lines.push(`}`);
 
-  // truncate（requires 0 <= new_len && new_len <= self.len() -> BAD_LENGTH）
+  // truncate（requires len >= 0 -> BAD_LENGTH；new_len >= len 无操作，与 slots.jni / jrt / R05 §7.1 Vec.truncate 一致）
   lines.push(`void ${prefix}_truncate(${IB}* b, int64_t new_len, const char* site) {`);
-  lines.push(`  if (new_len < 0 || new_len > (int64_t)b->len) __jn_panic_bad_length(new_len, site);`);
+  lines.push(`  if (new_len < 0) __jn_panic_bad_length(new_len, site);`);
+  lines.push(`  if (new_len >= (int64_t)b->len) return;`);
   if (elemDrop !== null && hasData) {
     lines.push(`  while ((int64_t)b->len > new_len) {`);
     lines.push(`    intptr_t __i = (intptr_t)b->len - 1;`);

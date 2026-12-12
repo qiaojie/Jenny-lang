@@ -1,5 +1,5 @@
 // case: E0202-N159
-// spec: D395 borrow_cfg 对齐反例：CB<i64, K>（K == 4）匹配 impl<T> CB<T, 4> 后，活跃视图冻结期间调 mut self 方法必须报 E0202（严禁 sig = null 静默跳检）
+// spec: D395 伴随视图冻结反例：CB<i64, K>（K == 4）匹配 impl<T> CB<T, 4> 后，活跃视图冻结期间调 mut self 报 E0202（注：该语料基线亦报 E0202，borrow_cfg 方法签名选择对齐由 flow_summary_tests.ts T68 白盒锁死）
 // expect: E0202
 // mode: run
 // milestone: M5

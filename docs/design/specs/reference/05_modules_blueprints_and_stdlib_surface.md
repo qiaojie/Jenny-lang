@@ -78,7 +78,7 @@
 - **`requires <cond> [else E.Variant]`**：前置条件；返回类型为 `T ! E` 时可写 `else` 自动映射——编译器在函数入口织入 `if !(cond) { raise E.Variant }`；
 - **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）。`old(expr)` 的 `expr` 须为 `TrivialCopy` 或 `SharedValue`（快照即复制或 `retain`）；`UniqueMove` 表达式无法快照，需比较时取标量投影（如 `old(self.items.len())`）；
 - **`invariant <cond>` / `invariant { <cond1> <cond2> ... }`**：`struct` 内声明（块形式等于各表达式之合取），构造完成时与任何 `pub fn` 调用前后恒成立；
-- **出口契约纯只读逻辑观察豁免（`D394`）**：在返回点与 `raise` 出口校验 `ensures` 或 `invariant` 契约表达式时，契约表达式对宿主与形参执行的**纯只读观察**（如返回 `mut []T` 视图的方法在其 `ensures result.len() == self.len()` 中读取 `self.len()`，或局部存在尚存活的 `mut` 视图时于出口检查宿主 `invariant`）豁免活跃独占视图读冲突检查（不触发 `RUNTIME_BORROW_VIOLATION`）；该豁免严格限定于纯只读访问，对已失效标签（`!alive`）的观测以及契约体内的任何写入冲突仍按原规则严格拦截。
+- **出口契约纯只读逻辑观察豁免（`D394`）**：在返回点与 `raise` 出口校验 `ensures` 或 `invariant` 契约表达式时，契约表达式对宿主与形参执行的**纯只读观察**（如返回 `mut []T` 视图的方法在其 `ensures result.len() == self.len()` 中读取 `self.len()`，或局部存在尚存活的 `mut` 视图时于出口检查宿主 `invariant`）豁免活跃独占视图读冲突检查（不触发 `jrt` 参考执行预言机故障 `EXCLUSIVE_VIOLATION`）；该豁免严格限定于纯只读访问，对已失效标签（`!alive`）的观测以及契约体内的任何写入冲突仍按原规则严格拦截。
 - **两阶段验证与内建故障例外**：用户契约在 Debug 构建织入**运行期断言**（违例触发可恢复级故障 `CONTRACT_VIOLATION`，见 [`R04 §6.5`](./04_errors_and_effects.md)）；编译期仅做朴素区间静态求证，证不出不报错；Release 构建可关闭用户运行期断言（性能收益归**目标值（待实测）**）。**内建尺寸 / 下标前置条件例外**：语言内建 `.jni` 蓝图上的尺寸 / 下标 `requires` 保留作前置条件说明与静态证明依据，但其运行期违例按 [`R04 §6.5`](./04_errors_and_effects.md) 报专用故障（尺寸类报 `BAD_LENGTH`，下标类报 `INDEX_OUT_OF_BOUNDS`）且始终检查（Release 不关闭，静态可证时省去），**不报 `CONTRACT_VIOLATION`**。
 
 ---
@@ -396,7 +396,7 @@ pub fn drop_and_reinit() -> isize {
   - `len()` / `cap()` / `is_empty()` / `is_full()` 查询活前缀状态；
   - `push(mut self, own item: T)` 满容触发可恢复级故障 `BAD_LENGTH`（并先析构传入 `item` 防泄漏）；`try_push(mut self, own item: T) -> SlotPut<T>` 成功返回 `SlotPut.Placed(idx)`，满容以 `SlotPut.Full(item)` 原样交回；
   - `insert(mut self, idx: isize, own item: T)` 与 `try_insert(mut self, idx: isize, own item: T) -> SlotPut<T>` 先校验 `0 <= idx && idx <= self.len()`（违者触发 `INDEX_OUT_OF_BOUNDS`），再判满容（`insert` 触发 `BAD_LENGTH`，`try_insert` 返回 `SlotPut.Full(item)`）；
-  - `pop(mut self) -> T?`、`remove(mut self, idx: isize) -> T`（`0 <= idx < len`，越界报 `INDEX_OUT_OF_BOUNDS`）、`swap(mut self, i: isize, j: isize)`（越界报 `INDEX_OUT_OF_BOUNDS`）、`truncate(mut self, new_len: isize)`（`0 <= new_len <= len`，越界报 `BAD_LENGTH`）与 `clear(mut self)`；
+  - `pop(mut self) -> T?`、`remove(mut self, idx: isize) -> T`（`0 <= idx < len`，越界报 `INDEX_OUT_OF_BOUNDS`）、`swap(mut self, i: isize, j: isize)`（越界报 `INDEX_OUT_OF_BOUNDS`）、`truncate(mut self, new_len: isize)`（`new_len < 0` 报 `BAD_LENGTH`，`new_len >= len` 为无操作）与 `clear(mut self)`；
 - **下标、切片与遍历**：支持 `b[i]` / `b[i] = item` / `b.get(i)` / `b.get_opt(i)`、`b.as_slice() -> []T` / `b.as_mut_slice(mut self) -> mut []T`、`b[i..j]` / `b[i..=j]`（区间切片返回只读 `[]T`）以及借用遍历 `for x in b` / `b.enumerate()`；不提供消费遍历 `for own x in own b`（报 `E0345`）；支持 `Clone`（条件 `T: Clone`），不自动合成 `Eq` / `Ord` / `Hash`；
 - **所有权、析构与 GC 活前缀复合根**：恒为 `UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`（禁入 `BumpArena`，报 `E0327`），`Send`/`Sync`/`DomainBound`/`TreeOnly`/`MayContainStrongGc` 按内建白盒容器规则透传元素类型 `T`（[`R06 §6.1`](./06_memory_model_and_axioms.md)）。`clear` / `truncate` / `drop` 先缩减 `len` 脱离容器再按 LIFO 逆序 `[len-1 .. 0]` 析构元素并清零腾空槽位；含 `GcTrace` 元素时按 [`R13 §7`](./13_gc_and_managed_heap.md) 规则 5 仅扫描 `[0, len)` 活前缀，绝不接触未初始化尾部 `[len, N)`。
 

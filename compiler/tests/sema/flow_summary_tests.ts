@@ -13,14 +13,14 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
-import { checkFile, frontendRunAll } from "../../src/check_file.ts";
+import { checkFile, frontendRunAll, prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
 import { collectDecls, dependencyInputs, drive, load, parseSource } from "../../src/backend/js/run.ts";
 import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { checkDeclRules } from "../../src/verify/decl_check.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
-import { resolveBoundMethodSig } from "../../src/verify/borrow_cfg/types.ts";
+import { builtinSig, resolveBoundMethodSig, selectMethodSig } from "../../src/verify/borrow_cfg/types.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 import {
   buildSummaries,
@@ -2187,6 +2187,116 @@ fn apply(touch: fn(i64) -> i64) -> i64 {
     const rShadow = checkFile(modShadow, false);
     const cShadow = rShadow.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
     assert.deepEqual(cShadow, [], `局部 fn 形参 touch 不应串取 util.touch(mut x) 模态，实得 [${cShadow.join(", ")}]`);
+  });
+});
+
+test("T68 D395（borrow_cfg 白盒锁）：selectMethodSig 与 builtinSig 对 CB<i64, K / (2+2) / Lim.SZ / m.K> 均命中 impl<T> CB<T, 4>", () => {
+  // 1) 同模块具名常量 K、常量表达式 (2 + 2)、关联常量 Lim.SZ 与不匹配反例 CB<i64, 5>
+  const srcLocal = `
+const K: isize = 4
+struct Lim {}
+impl Lim {
+  pub const SZ: isize = 4
+}
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn mut_touch(mut self) {
+    self.v.clear()
+  }
+}
+fn probe() {
+  var b_k: CB<i64, K> = CB { v: Vec.new() }
+  var b_expr: CB<i64, (2 + 2)> = CB { v: Vec.new() }
+  var b_assoc: CB<i64, Lim.SZ> = CB { v: Vec.new() }
+  var b_miss: CB<i64, 5> = CB { v: Vec.new() }
+  b_k.mut_touch()
+  b_expr.mut_touch()
+  b_assoc.mut_touch()
+}
+`;
+  const pr = parseTokens(lex(srcLocal, "d395_t68_local.jn").tokens, "d395_t68_local.jn");
+  assert.equal(pr.diagnostics.length, 0, `d395_t68_local 解析应无错`);
+  const core = coreOf(pr.file!);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  const fn = model.fns.find((f) => f.name === "probe");
+  assert.ok(fn !== undefined && fn.body.kind === "block", "应找到 probe 函数且函数体为 block");
+  const varTypes = new Map<string, NonNullable<Extract<(typeof fn.body.stmts)[number], { kind: "bind" }>["ty"]>>();
+  for (const s of fn.body.stmts) {
+    if (s.kind === "bind" && s.ty !== null) varTypes.set(s.name, s.ty);
+  }
+  for (const vname of ["b_k", "b_expr", "b_assoc"]) {
+    const ty = varTypes.get(vname);
+    assert.ok(ty !== undefined, `应记录局部 ${vname} 的 CoreType`);
+    const hit = selectMethodSig(model, ty, "mut_touch");
+    assert.ok(hit !== null, `selectMethodSig(${vname}, mut_touch) 须命中 impl<T> CB<T, 4>，实得 null（ty=${JSON.stringify(ty)}）`);
+    assert.equal(hit.ms.sig.params[0]?.mode, "mut", `${vname}.mut_touch 首参应为 mut self`);
+  }
+  const missTy = varTypes.get("b_miss");
+  assert.ok(missTy !== undefined, "应记录 b_miss 的 CoreType");
+  assert.equal(selectMethodSig(model, missTy, "mut_touch"), null, "CB<i64, 5> 不得误命中 impl<T> CB<T, 4>");
+
+  // 通过 builtinSig（borrow_cfg/ownership 实际调用入口）校验 3 个 call 表达式均命中 mut_touch
+  const callStmts = fn.body.stmts.filter((s) => s.kind === "expr" && s.expr.kind === "call");
+  assert.equal(callStmts.length, 3, "probe 中应有 3 条 mut_touch 调用语句");
+  const typeEnv = {
+    exprType: (e: { kind: string; name?: string }) => (e.kind === "ident" && e.name ? varTypes.get(e.name) ?? null : null),
+  };
+  for (const cs of callStmts) {
+    if (cs.kind !== "expr" || cs.expr.kind !== "call") continue;
+    const hit = builtinSig(model, cs.expr, typeEnv as never);
+    assert.ok(hit !== null && hit.builtin === null, `builtinSig 对调用节点须命中用户 impl<T> CB<T, 4>.mut_touch`);
+    assert.equal(hit.sig.params[0]?.mode, "mut", `builtinSig 返回签名首参应为 mut self`);
+  }
+
+  // 2) 跨模块导入常量 m.K：CB<i64, m.K> 同样命中 impl<T> CB<T, 4>
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\nversion = "0.1.0"\n`);
+    writeFileSync(join(dir, "m.jni"), "```jenny_decl\nmodule case.m\npub const K: isize = 4\n```\n");
+    writeFileSync(join(dir, "m.jn"), "module case.m\n");
+    const casePath = join(dir, "case.jn");
+    writeFileSync(
+      casePath,
+      `module case
+import case.m
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn mut_touch(mut self) {
+    self.v.clear()
+  }
+}
+pub fn probe_cross() {
+  var b_mod: CB<i64, m.K> = CB { v: Vec.new() }
+  b_mod.mut_touch()
+}
+`,
+    );
+    const prepared = prepareCheckedCoreProgram(casePath, { targetPtrBytes: 8 });
+    assert.equal(prepared.totalErrors, 0, "跨模块 probe_cross 前置 check 应零错");
+    const coreCase = prepared.coreFiles.find((f) => f.span.file === casePath)!;
+    const extDeps = [...prepared.blueprintFiles, ...prepared.coreFiles.filter((f) => f.span.file !== casePath)];
+    const rCross = resolveModule(coreCase, extDeps);
+    checkDeclRules(coreCase, extDeps, null, rCross.diagnostics, rCross.declRefs);
+    const bcCross = buildBorrowCfg(coreCase, rCross.opaque, extDeps, rCross.declRefs);
+    const fnCross = bcCross.fns.find((f) => f.name === "probe_cross");
+    assert.ok(fnCross !== undefined && fnCross.body.kind === "block", "应找到 probe_cross 且函数体为 block");
+    const bindStmt = fnCross.body.stmts.find((s) => s.kind === "bind" && s.name === "b_mod");
+    assert.ok(bindStmt !== undefined && bindStmt.kind === "bind" && bindStmt.ty !== null, "应记录 b_mod 的 CoreType");
+    const hitCross = selectMethodSig(bcCross, bindStmt.ty, "mut_touch");
+    assert.ok(hitCross !== null, `跨模块 selectMethodSig(CB<i64, m.K>, mut_touch) 须命中 impl<T> CB<T, 4>，实得 null（ty=${JSON.stringify(bindStmt.ty)}）`);
+    assert.equal(hitCross.ms.sig.params[0]?.mode, "mut", "跨模块命中签名首参应为 mut self");
+    const callCross = fnCross.body.stmts.find((s) => s.kind === "expr" && s.expr.kind === "call");
+    assert.ok(callCross !== undefined && callCross.kind === "expr" && callCross.expr.kind === "call", "应找到 b_mod.mut_touch() 调用");
+    const callHitCross = builtinSig(bcCross, callCross.expr, {
+      exprType: (e: { kind: string; name?: string }) => (e.kind === "ident" && e.name === "b_mod" ? bindStmt.ty : null),
+    } as never);
+    assert.ok(callHitCross !== null && callHitCross.builtin === null, "跨模块 builtinSig(b_mod.mut_touch()) 须命中用户 impl<T> CB<T, 4>");
+    assert.equal(callHitCross.sig.params[0]?.mode, "mut", "跨模块 builtinSig 命中签名首参应为 mut self");
   });
 });
 

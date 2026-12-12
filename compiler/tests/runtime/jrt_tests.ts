@@ -9159,6 +9159,29 @@ fn main() -> i64 {
     "main",
   );
 
+  // 1b) D394 jrt 标签分支（checkExclAccess accessTag !== null 路径，d03_tag_path 形态）：split_at_mut 返回子视图、ensures 经父视图形参只读观察
+  runCheckedP39(
+    `
+fn first_half(s: mut []i64) -> mut []i64
+  ensures result.len() <= s.len()
+{
+  val (a, b) = s.split_at_mut(1)
+  return a
+}
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val h: mut []i64 = first_half(v.as_mut_slice())
+  h[0] = 5
+  assert(h.len() == 1 && h[0] == 5)
+  return h[0]
+}
+`,
+    "d394_d03_tag_path.jn",
+    "main",
+  );
+
   // 2) 运行期底线：contractReadDepth > 0 时仅豁免活跃独占读冲突，严禁豁免写访问与 !alive 失效标签读，且下溢抛错
   {
     const rt = new Runtime(100_000, { gcAuditMode: "off" });
