@@ -23,6 +23,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { astEquivalent, printModule } from "../../src/frontend/ast_printer.ts";
 import { checkFile, frontendRun } from "../../src/check_file.ts";
+import { loadPackage, reachableModules } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { assertNoUnprunedSpinIf } from "../../src/sema/spin_prune.ts";
 import { resolveTargetConfig, type TargetConfigOverrides } from "../../src/sema/target_config.ts";
@@ -178,6 +179,19 @@ pub fn f() -> i64 {
       );
       const res = checkFile(mainPath, false, undefined, 8, { targetOs: "linux" });
       assert.equal(res.errors, 0, `linux 下死分支 import 不应报错，实得 ${res.errors} 错`);
+      // 验证 scanEdges 确实收到了裁剪后活分支的 import 边（若裁剪晚于 scanEdges 则此处必为空）
+      const pkgLinux = loadPackage(mainPath, 8, { targetOs: "linux" });
+      const reachLinux = reachableModules(pkgLinux).map((m) => m.module);
+      assert.ok(
+        reachLinux.includes("spin_imp.linux_impl"),
+        `linux 下 reachableModules 应包含活分支导入 spin_imp.linux_impl，实得 [${reachLinux.join(", ")}]`,
+      );
+      // 端到端 jenny run --fn pick --target-os=linux 需通过 reachableModules 装载 linux_impl.jn
+      const runLinux = captureCli(["run", mainPath, "--fn", "pick", "--target-os=linux"]);
+      assert.equal(runLinux.exitCode, 0, `run --target-os=linux 失败：${runLinux.stdout}\n${runLinux.stderr}`);
+      // 切到 windows 时，else 分支 import nonexistent_win_mod 存活并触发未解析模块错误
+      const resWin = checkFile(mainPath, false, undefined, 8, { targetOs: "windows" });
+      assert.ok(resWin.errors > 0, "windows 下存活的 import nonexistent_win_mod 必须报错");
     });
   });
 
