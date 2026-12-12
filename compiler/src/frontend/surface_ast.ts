@@ -201,6 +201,7 @@ export type Expr =
   | GroupExpr
   | TupleExpr
   | SpinExpr
+  | ConstBlockExpr
   | ErrorExpr;
 
 export interface LiteralExpr extends Node {
@@ -416,13 +417,20 @@ export interface TupleExpr extends Node {
   readonly kind: "TupleExpr"; // (a, b, ...)
   readonly items: readonly Expr[];
 }
-/** @spin if c {..} [else {..}] / @spin expr {..} */
+/** @spin if c {..} [else (@spin if .. | {..})] / @spin for $x in iter {..}（deferred） */
 export interface SpinExpr extends Node {
   readonly kind: "SpinExpr";
-  readonly form: "if" | "expr";
+  readonly form: "if" | "for";
   readonly cond: Expr | null;
+  readonly forVar?: string;
+  readonly forIter?: Expr;
   readonly then: Block;
-  readonly elseBranch: Block | null;
+  readonly elseBranch: Block | SpinExpr | null;
+}
+/** const { ... } 内联编译期求值块（deferred，S3-Spin-3；R19 §1） */
+export interface ConstBlockExpr extends Node {
+  readonly kind: "ConstBlockExpr";
+  readonly body: Block;
 }
 /** 解析失败的占位节点（错误恢复后继续收集诊断，不首错即死） */
 export interface ErrorExpr extends Node {
@@ -763,6 +771,7 @@ export interface FnDecl extends Node {
   readonly kind: "FnDecl"; // 具名函数 / trait 方法（body=null）/ impl 方法共用
   readonly attrs: readonly Attribute[];
   readonly vis: Visibility | null;
+  readonly isConst?: boolean; // const fn（deferred，S3-Spin-3；R19 §1）
   readonly isIter: boolean; // iter fn（deferred）
   readonly isAsync: boolean; // async fn（deferred，上下文关键字，2026-10-25 1C G1）
   readonly name: string;
@@ -807,13 +816,25 @@ export interface StaticDecl extends Node {
   readonly type: TypeExpr;
   readonly value: Expr;
 }
-/** @spin fn name(...) -> T { ... } */
+/** [AttributeList] [Visibility] @spin fn name[<T>](...) [-> ReturnSpec] {ContractClause} { ... }（deferred，S3-Spin-4） */
 export interface SpinFnDecl extends Node {
   readonly kind: "SpinFnDecl";
+  readonly attrs: readonly Attribute[];
+  readonly vis: Visibility | null;
   readonly name: string;
+  readonly typeParams: readonly TypeParam[];
   readonly params: readonly Param[];
-  readonly ret: TypeExpr;
+  readonly variadic: VariadicParam | null;
+  readonly ret: ReturnSpec | null;
+  readonly contracts: readonly ContractClause[];
   readonly body: Block;
+}
+/** 顶层条件编译 @spin if cond { ... } [else (@spin if ... | { ... })]（R19 §2） */
+export interface SpinIfDecl extends Node {
+  readonly kind: "SpinIfDecl";
+  readonly cond: Expr;
+  readonly thenItems: readonly TopDecl[];
+  readonly elseBranch: readonly TopDecl[] | SpinIfDecl | null;
 }
 /** 蓝图断言：expr => expected / expr => err(TypePath) */
 export interface BlueprintAssert extends Node {
@@ -843,6 +864,7 @@ export type TopDecl =
   | TypeAliasDecl
   | StaticDecl
   | SpinFnDecl
+  | SpinIfDecl
   | BlueprintAssert
   | BlueprintTestBlock;
 

@@ -1,0 +1,13 @@
+// case: E0109-N20
+// spec: R19 §4、R14 附录 A
+// expect: E0109
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    var acc: i64 = 0
+    @spin for i in 0..4 {
+        acc += 1
+    }
+    return acc
+}

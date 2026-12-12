@@ -1015,7 +1015,13 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
     }
     case "SpinExpr": {
       const arms: BcStmt[][] = [armStmts(bctx, e.then)];
-      if (e.elseBranch !== null) arms.push(armStmts(bctx, e.elseBranch));
+      if (e.elseBranch !== null) {
+        arms.push(
+          e.elseBranch.kind === "Block"
+            ? armStmts(bctx, e.elseBranch)
+            : [{ kind: "expr", expr: buildBcExpr(bctx, e.elseBranch), span: e.elseBranch.span }],
+        );
+      }
       const cond = e.cond !== null ? buildBcExpr(bctx, e.cond) : { kind: "literal" as const, lit: "other" as const, span: e.span };
       return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, span: e.span };
     }

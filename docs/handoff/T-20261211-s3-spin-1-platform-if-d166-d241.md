@@ -134,4 +134,72 @@
 
 ## 完成情况汇总
 
-*（待实施方与独立验收方按流程填写。）*
+- **状态**：🔎 **自检通过，待独立验收**（实施方：`agy-code`，2026-12-12）
+- **核心代码提交**：`cc2cc39f2`、`8c90a115b`、`9ee879cc2`、`3ba5773ef`（分支 `orch/T-20261211-s3-spin-1-platform-if-d166-d241`）
+- **交付摘要**：
+  1. **规范 `R19` 落卷与全套同步**：新建 [`docs/design/specs/reference/19_comptime_and_spin.md`](../design/specs/reference/19_comptime_and_spin.md) 并登记为 `ZERO_DEBT_VOLUMES`；同步 `README.md`、`R01`、`R03`、`R05`、`R14`（144 → 150 产生式）、`R15`（扩充 `E0344`，零预占新码）、`R16`（`@spin` 行）与全部生成物（`grammar-check` / `diag-check` / `attr-check` / `builtin-check` 零漂移）；新增台账 `G-65`（32 位 x86/ARM 与 BSD 封闭集缺口）。
+  2. **第一类静态/平台 `@spin if` 与 `D166`/`D241` 闭环**：新增 `compiler/src/sema/target_config.ts`（单源 `TargetConfig` 与全仓唯一 `resolveEffectiveGcPolicyCore`）与 `compiler/src/sema/spin_prune.ts`（`.jni` 禁令 `E0105`、`mergePairedAst`/`scanEdges`/`resolveModule` 前顶层+语句+表达式位裁剪、严格短路、9 类局部绑定遮蔽防穿透、泛型 `NON_CHILD_KEYS` 全 AST 承载位覆盖、`assertNoUnprunedSpinIf` 零残留断言）；修复 `parseAtDecl` 丢 `vis`（`p14a`）、退役 `@spin expr`（`E0105` 提示 `const {}`）、全量门禁未放开形态（`@spin fn`/`@spin for`/`const fn`/`const {}`/`T is`/`spin.feature` → `E0109`）；透传 CLI `--build-profile`/`--target-os`/`--target-arch`/`--target-endian`/`--target`/`--target-bits`（保留 `run --profile`）并同源修复 `backend/js/gen.ts` 32 位 `targetPtrBytes`。
+  3. **测试、差分与台账收口**：新增 23 条 `spec_corpus` 单分支语料（实现前 3/23 红 → 实现后 23/23 绿）、21 项 `compiler/tests/sema/spin_if_tests.ts` 专项单测、`c99_diff.ts` `G8` 3 组宿主无关 `jrt ↔ C99`（64/32-bit 与 `gc_policy` 三档）双端差分；更新 `docs/ledger/compiler.md` 中 `D166`/`D241` 为待独立验收，同步 `P-30` 提案与总表状态；严格零触碰禁改区（`library/builtin/*.jni`、`formal/`、`compiler/runtime/jrt.ts`、`runtime/c99/`、`library/std/slice/*.jn`）。
+- **实测数字**（提交 `3ba5773ef`，详见[任务日志](../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md)）：
+  - `node tools/orchestrator.ts verify`：**通过（已入账）**，`regress 50/50`、`regress --catalog` 一致（314 ID）、`preflight` 全通（`impact_scan` 共 9482 文件、预测外变化 **0** 处；`patch_census` `S=100 F=42 T=5 R=214 W=163 K=33 G=13`；`E15` `spec_audit` D1=0/D2=0；`E16` 3333/3333；`E23` 健全性缺陷 0/0；`E50` clang `80+4` pass + GCC 常驻档通过）；
+  - `spec_corpus --cross-check`：3355 条 × 5 遍 + CLI 壳抽检 16 条差异 **0**（220.5s）；
+  - 本批次新种子 fuzz（种子 `1008089000`，登记于 `docs/orchestrator/batches/B-20261211-s3-spin-1/fuzz_seeds.json`）：变异体 2036，接受 294（干净 216），健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 **0**；
+  - 导出副本回撤变异（M1 值位缺 `else`、M2 `&&` 短路、M3 裁剪晚于 `scanEdges`、M4 9 类局部绑定遮蔽）：**4 / 4 全部击杀并恢复转绿**。
+- **未做 / 交接**：`S3-Spin-2`（`T is <Pred>`）、`S3-Spin-3`（`const fn`/`const {}`）、`S3-Spin-4`（`@spin fn<T>`/`@spin for`/`$`/`.spun/`）、`spin.feature` 维持 `E0109` 交后续切片；`G-65` 交用户裁定。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-12）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【值位置判定细则】inValuePos 只由“块尾 tail”继承外层；任何块（含 IfExpr/MatchArm/CatchExpr/值位 SpinExpr 块）中的非块尾 ExprStmt 一律按语句位处理，可以省略 else。须补正例：值位 if 块内非块尾写 `@spin if c { x = 1 }`（不带 else），应当放行，防止误报 E0345。
+- 【穷举遍历 + 零残留断言】spin_prune 必须用通用子节点枚举（对齐 core/ast.ts 的 NON_CHILD_KEYS 口径）遍历全部携带表达式的位置，不能手工列举：契约 requires/ensures/invariant、const/static 初值、impl 与 trait 默认方法、test 块、闭包、[N]T 长度表达式等。裁剪完成、进入 resolveModule 之前加一道断言：残留的 SpinIfDecl / SpinExpr(form=="if") 必须为 0，残留即带位置报内部错误，不得静默流到 synth（D241 的根因就是 synth 对未知节点返回 null）。为契约位、const 初值位、trait 默认方法位各补 1 条回归。
+- 【指针位宽真正单源】frontendRun / frontendRunAll（check_file.ts:571）/ prepareCheckedCoreProgram 现有的 targetPtrBytes 参数（c99_diff.ts:1987/2001/2100/2129 以 {targetPtrBytes:4} 调用）必须直接作为 TargetConfig.targetPtrBytes 的输入，不得再新增一个各自取默认值的 targetOverrides.targetPtrBytes。CLI 的 C99 路径（jenny_cli.ts:1104 的 c99Cli.targetPtrBytes）与 spin 求值读取同一个解析结果。c99_diff 里的 jrt 侧 parseSource（L1444/L2076）在 32 位差分时必须拿到与 C99 侧相同的 TargetConfig，否则 `spin.target_pointer_width == 32` 分支在两个后端会选得不一样。
+- 【gc_policy 优先级只留一份】不要在 target_config.ts 里重抄一遍 `opts.gcPolicy ?? rootBuild.gcPolicy ?? "cyclic"`：把优先级判定（含 isManifestLess 时不读 rootBuild 的条件）收进 sema/target_config.ts 的唯一函数，让 verify/gc/gc_policy.ts:resolveEffectiveGcPolicy 改为调用它（verify→sema 依赖方向合法，不违反 E43）。
+- 【CLI 撞名】jenny run 已有裸 `--profile`，含义是 jrt 操作计数（jenny_cli.ts:87/663/684）。新增的构建档覆盖参数不得复用 --profile 这个名字（建议 --build-profile=<debug|release|test>，或另取不冲突的名字），原有 run --profile 的行为和测试保持不变。同时在设计卡写明 --release、jenny test 默认 "test"、显式覆盖参数三者的优先级，帮助文案与 R19 保持一致。
+- 【三元组 / 宿主映射表】设计卡须给出 process.platform / process.arch / 三元组各段映射到 R19 封闭值集的显式表。封闭集之外的取值（如 i686、armv7、ia32、freebsd）不得静默映射成集合内某个值；不含 @spin 的现有 `--target=<triple>` 构建，退出码不得因此改变；只在求值到该属性时失败关闭。同时在 docs/ledger/spec_gap_ledger.md 登记“封闭值集未覆盖 32 位 x86/ARM 等目标”的缺口，交用户裁定。
+- 【宿主无关】所有涉及 spin.* 的 regress / E50 / spec_corpus 用例都必须显式写死 target 覆盖参数（os/arch/bits/profile/gc_policy），保证 Windows 回归（50/50）和 aarch64 宿主下结果一致；只有专门验证“宿主默认推导”的用例才允许不写死。
+- 【R14 照抄拍板文法】R14 附录 A 按 P-30 §3.8.1 已拍板的产生式誊写：@spin for 的循环变量是 MetaIdent（"$" , Ident），不是普通 Ident；const fn 用独立的 ConstFnDecl（`-> TypeExpr` 必填），不要把 "const" 塞进通用 FnHeader（否则会顺带扩到 trait 方法、可省返回等拍板之外的形态），两者都标为 deferred。解析器可以在识别到 `@spin for` 前缀时直接报 E0109 并跳过整块恢复；含 `$` 时按交接单 §2.4 保持词法 E0105。
+- 【规范允许但本切片未实现的条件原子报 E0109】P-30 §3.2.1 把 sizeof / alignof / typeid<Concrete>()、const fn 调用、模块级 const（含从其他模块导入的常量）都列为合法的第一类原子。本切片没有实现的这几类在条件里命中时，必须报 E0109_DEFERRED_FEATURE_NOT_IN_MVP（同样要遵守短路规则），不得报 E0344（那等于宣告它们在规范上不合法）。E0344 只用于：引用运行期局部变量、与封闭值集外的字面量比较、未知的 spin.<名>、常量求值溢出或除零。纯粹未声明的名字建议沿用 E0347_UNDECLARED_NAME，与 resolver 口径一致；若坚持用 E0344，须在 R19 写明理由。
+- 【R15 E0344 一行同步】按 P-30 §3.8.2“扩充现行 E0344”，把 R15 E0344 一行的说明与定义处补上 R19 的 @spin if 条件情形，然后跑 diag-sync。这不算预占新码，和交接单 §2.3“不预占 SPIN_* 新码”不冲突。
+- 【局部绑定防穿透要穷举】spin_prune 收集局部名时须覆盖全部绑定形态：形参（含 self）、val/var、解构、match 臂、if is、guard、for、catch 绑定、闭包形参。每种形态各补 1 条“局部名遮蔽同名模块 const → 报错”的回归，并纳入撤回变异。
+- 【MatchExpr 包装】把语句位和多语句值位包装成 `match true { _ => 块 }` 只是实现手法，不写进 R19 语义（参照附录 F.1 #3 对 @spin for 的同类处理）。合成节点必须保留原始 span，并核实不会触发任何 match 相关的警告或 lint；p02（发散块尾的 E0336）和 p15（E0201）作为必过用例。
+- 【impact-predict 对账】设计卡里“变化全部集中在 4 个目录”的说法不准：漏了 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn、docs/tests/2026-12-11_p06_p23b_rereview_probes/t9_spin_iter.jn、benchmarks/stage3_spin/B19_spin_fsm_order/spin_fsm_order.{jn,jni}、p07b/p07d/p13/p17/p19，以及 library/archive/v2.0_std/{pkg.jni,spin/*.jni,str/fmt.jni}。这些文件现在都是解析失败，解析器恢复路径一变诊断就可能移位。实施完成后以实测 impact_scan 为准逐项对账，未预测到的变化逐条说明。
+- 【撤回变异至少 3 刀】(a) 去掉值位置的 else 检查 → 缺 else 用例变红；(b) 关掉短路求值 → `false && T is TrivialCopy` 误报 E0109；(c) 把裁剪挪到 scanEdges 之后 → 死分支里的 `import nonexistent_win_mod` 报错。每刀的变红用例名和恢复后转绿都要写进日志。
+- 【答复请验收线确认项】#1 .jni 写 @spin if 用 E0105_JNI_PARSE_ERROR：同意，依据是 R15 L216 的变体加 P-30 §4 P13“蓝图语法检查拒绝”，不新增码；#2 值位置缺 else 用 E0345：同意，与现行值位置 if 缺 else 同码（unprovable.ts:329、check.ts:2342）；#3 @spin for 走 E0109、`$` 保持词法 E0105：同意，R14 誊写按上面“R14 照抄拍板文法”一条执行；#4 MatchExpr 包装：同意，附带上面“MatchExpr 包装”一条的约束；#5 细粒度目标参数：同意，附带上面“CLI 撞名”和“三元组 / 宿主映射表”两条；#6 预解析期 const 折叠边界：同意边界划法，但规范允许而本切片未实现的原子改报 E0109（见上面对应一条）；#7 E0514 保持不变：同意，已记入告知项。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`，2026-12-12；待验提交 `7df34881`；报告 [`2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md`](../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md)；留出探针 [`docs/tests/2026-12-12_s3_spin_1_acc_probes/`](../tests/2026-12-12_s3_spin_1_acc_probes/)。
+- **合格部分**：主控事实块无红线（regress 50/50、impact_scan 预测外 0、两个新种子 fuzz 健全性缺陷 0/0）；五维留出探针（本地 / 成员导入 / 模块限定 / 同名异源 / 配对 `.jni`/`.jn`）在 jrt 与 C99、64/32 位、debug/release、linux/windows 下全部一致；验收线独立撤回变异 5/5 击杀；D241 原探针零 ICE；修法均为根本解决，临时补丁 0。
+- **退回原因（均为本单引入，局部修复）**：
+  1. `spin.target_os` 封闭值集把规范的 `"freestanding"` 写成了 `"none"`（`sema/target_config.ts:10/16-22/257-258`、`jenny_cli.ts --target-os`）：`spin.target_os == "freestanding"` 被 `E0344` 误拒，集合外的 `"none"` 反而被放行，与 `R19 §3`、`P-30 §3.2.1`、本交接单 §2.2 不符；
+  2. 局部绑定收集漏了 `while … is P(v)` 的绑定和带语句属性的 `val`/`var`（`AnnotatedStmt`），这两种情形报 `E0347` 而不是 `R19 §2.3` 规定的 `E0344`（有 `E0316` 兜底，无健全性影响）。
+- **返工清单**：见报告 §6（改回 `"freestanding"` 并补正反例与封闭值集逐值扫描；补齐两种绑定形态及回归、纳入 M4 变异；更新日志并重跑 `regress --full`）。
+- 台账 `D166` / `D241`、`P-30` 提案状态与 `docs/plan/todo.md` 本轮不追加验收状态。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-12 返工第 1 轮，核心修复提交 `63bc9f9a4`）
+- **返工交付内容（均为根本解决，临时补丁 0 项）**：
+  1. **修正 `spin.target_os` 封闭值 `"freestanding"`**：将 `compiler/src/sema/target_config.ts` 的 `TargetOs`、`SPIN_TARGET_OS_SET` 与 `parseTargetTriple`（`none`/`elf`/`eabi`/`eabihf`/`wasm32-unknown`）以及 `compiler/src/jenny_cli.ts` 的 `--target-os` 校验与帮助文案统一改回规范值 `"freestanding"`（`R19 §3`、`P-30 §3.2.1`）。
+  2. **补齐局部绑定收集**：在 `compiler/src/sema/spin_prune.ts` 为 `WhileStmt` 补充 `collectCondIsBindings` 并并入循环体局部集合；新增 `collectStmtBindings` 在 `pruneBlock` 中解包任意层 `AnnotatedStmt` 包裹的 `ValStmt`/`VarStmt`/`GuardStmt`；同步补齐 `BinaryExpr("&&")` 与 `MatchArm.guard` 的 `is` 绑定透传。
+  3. **回归用例与变异补强**：新增 4 条单分支 `spec_corpus` 语料（`E0344-N13` `"none"` 反例、`E0344-N14` `while-is` 绑定、`E0344-N15` `@safe val` 绑定、`E0344-P5` 全部 5 项字符串属性 17 个封闭值合法比较扫描；先红 `0/4` → 修复后 `4/4` 绿）与 4 项 `compiler/tests/sema/spin_if_tests.ts` 专项回归（总计 **25 / 25** 通过），覆盖 `--target-os=freestanding`、`--target=riscv64-unknown-none-elf`、`spin.target_os == "none"`、17 个封闭值逐值扫描与两类绑定精确报 `E0344`（无 `E0347`）；留出探针 `a01`–`a05` 全部核验通过。
+- **实测数字（提交 `63bc9f9a4`，详见[任务日志](../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md)）**：
+  - `node tools/orchestrator.ts verify`：**通过（耗时 1065.1s，已入账）**，`preflight` 全通（`impact_scan` 0 预测外变化；`patch_census` 合计 `S=100 F=42 T=5 R=214 W=163 K=33 G=13`；`formal/` SKIP），`regress 50/50`，`regress --catalog` 一致；
+  - `cd compiler && node tools/regress.ts --full`：**50 / 50 通过 + `E16x` 语料交叉校验通过**（耗时 1054.1s；`E9` 含 25/25 `spin_if_tests`、`E16` 3337/3337、`E16x` 3359 条 × 5 遍 + CLI 壳抽检 16 条差异 **0**、`E19` tsc 0 错、`E23`/`E24` 健全性缺陷 **0/0**、`E50` clang `80+4` + GCC 常驻档通过）；
+  - 导出副本回撤变异（M4a `WhileStmt` `collectCondIsBindings`、M4b `AnnotatedStmt` 解包、M4c 全量 11 类局部绑定遮蔽、M5 `freestanding → none`）：**4 / 4 全部击杀并恢复转绿**。
+- **台账与提案**：`D166`/`D241` 与 `P-30` 维持“自检通过，待独立验收”，未触碰 `docs/plan/todo.md` 及任何禁改区。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方**：`claude-acceptance`，2026-12-12；待验提交 `1a503774`（返工代码 `63bc9f9a4`）；报告 [`2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md`](../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance_rework.md)。
+- **返工项核对**：
+  1. `spin.target_os` 封闭值已改回规范的 `"freestanding"`：`"freestanding"` 正常选中分支（含 `--target=riscv64-unknown-none-elf` 推导，jrt 与 C99 一致），`"none"` 报 `E0344`，`--target-os=none` 被 CLI 拒绝；
+  2. `while … is` 绑定与 `@safe` 等语句属性包裹的 `val`/`var` 引用现报 `E0344`（原 `E0347`）；
+  3. 验收线撤回变异 R1–R3 全部变红、恢复转绿；五维留出探针在两后端、64/32 位、debug/release、linux/windows 下全部一致；主控事实块无红线（regress 50/50、impact_scan 预测外 0、两个新种子 fuzz 健全性缺陷 0/0）。
+- **修法性质**：全部为根本解决，临时补丁 0，`patch_census` 不增长。
+- **收尾**：`D166`、`D241` 已追加“已验收（根本）”并改总览表状态；`P-30` 卷首状态行与提案总表追加“本单部分已验收”（本单只落地切片 1）；`docs/plan/todo.md` 无本单对应待办行，未改。
+- **提醒**：返工顺带补的“`&&` 右侧 / match guard 的 `is` 绑定传递”实现正确（留出探针 `rework/nw.jn` 实测），但仓内没有回归锁住（撤回变异 R4 无用例变红），只影响诊断码，建议后续切片补两条语料。

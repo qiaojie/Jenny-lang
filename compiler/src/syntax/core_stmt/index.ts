@@ -52,7 +52,7 @@ export const feature: SyntaxFeature = {
         inner.kind === "AssignStmt" ||
         inner.kind === "ReturnStmt" ||
         inner.kind === "DropStmt" ||
-        (inner.kind === "ExprStmt" && inner.expr.kind !== "IfExpr" && inner.expr.kind !== "MatchExpr");
+        (inner.kind === "ExprStmt" && inner.expr.kind !== "IfExpr" && inner.expr.kind !== "MatchExpr" && inner.expr.kind !== "SpinExpr");
       if (!allowedInnerStmt) {
         const msg = inner.kind === "AnnotatedStmt"
           ? `属性 \`@${attr.name}\` 不能连写两个属性在同一条语句上（P-07 §3.4.3）。`

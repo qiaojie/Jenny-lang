@@ -1,0 +1,9 @@
+module t6
+
+pub fn f() -> i32 {
+  @spin if spin.nope == 1 {
+    return 1
+  }
+  val y: i32 = @spin if spin.target_os == "solaris" { 1 } else { 2 }
+  return y
+}

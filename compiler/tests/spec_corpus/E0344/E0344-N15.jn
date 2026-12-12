@@ -1,0 +1,21 @@
+// case: E0344-N15
+// spec: R19 §2.3
+// expect: E0344
+// mode: run
+// milestone: M5
+
+struct FlagBox {
+    flag: bool
+}
+
+pub fn r1(p: arena FlagBox) -> i64 {
+    @safe("调用方保证 arena 存活")
+    val k: bool = p.flag
+    @spin if k {
+        return 1
+    }
+    if k {
+        return 2
+    }
+    return 0
+}

@@ -1,0 +1,16 @@
+// case: E0105-N38
+// spec: R14 附录 A、R19 §2
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin if true {
+        1
+    } else if false {
+        2
+    } else {
+        3
+    }
+    return x
+}

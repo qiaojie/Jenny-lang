@@ -823,7 +823,9 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       blockLits(dc, d.body, null, new Map());
       dc.state.ctx = savedCtx;
     } else if (d.kind === "SpinFnDecl") {
-      blockLits(dc, d.body, null, new Map());
+      const env = new Map<string, TypeExpr>();
+      for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);
+      blockLits(dc, d.body, d.ret?.type ?? null, env);
     }
   }
 }

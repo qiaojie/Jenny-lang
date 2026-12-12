@@ -1,0 +1,7 @@
+module d2
+
+@spin if true {
+    const fn cf() -> i64 {
+        return 2
+    }
+}

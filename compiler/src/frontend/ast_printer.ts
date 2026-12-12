@@ -410,12 +410,19 @@ export function printExpr(e: Expr, ctx = 0, ind = ""): string {
     case "SpinExpr": {
       if (e.form === "if") {
         s = `@spin if ${printCond(e.cond!, ind)} ${printBlock(e.then, ind)}`;
-        if (e.elseBranch !== null) s += ` else ${printBlock(e.elseBranch, ind)}`;
+        if (e.elseBranch !== null) {
+          s += e.elseBranch.kind === "Block"
+            ? ` else ${printBlock(e.elseBranch, ind)}`
+            : ` else ${printExpr(e.elseBranch, 0, ind)}`;
+        }
       } else {
-        s = `@spin expr ${printBlock(e.then, ind)}`;
+        s = `@spin for ${e.forVar ?? "_"} in ${printCond(e.forIter!, ind)} ${printBlock(e.then, ind)}`;
       }
       break;
     }
+    case "ConstBlockExpr":
+      s = `const ${printBlock(e.body, ind)}`;
+      break;
     case "ErrorExpr":
       s = "/* <parse error> */ null";
       break;
@@ -593,7 +600,7 @@ function printContract(c: ContractClause, ind: string): string {
 
 /** FnHeader（含契约换行布局）+ 可选块体；trait 方法无块 = 纯签名 */
 function printFnDecl(d: Extract<TopDecl, { kind: "FnDecl" }>, ind: string): string {
-  let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
+  let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}${d.isConst ? "const " : ""}${d.isIter ? "iter " : ""}${d.isAsync ? "async " : ""}fn ${d.name}${printTypeParams(d.typeParams)}`;
   head += `(${printParams(d.params, d.variadic, ind)})`;
   if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
   if (d.mask !== null) head += ` mask [${d.mask.join(", ")}]`;
@@ -613,6 +620,26 @@ function printImplMember(m: ImplMember, ind: string): string {
   if (m.kind === "DelegateClause" || m.kind === "ConstDecl") return printStructMember(m, ind);
   if (m.kind === "AssocTypeBinding") return `${ind}type ${m.name} = ${printType(m.bound)}`;
   return printFnDecl(m, ind);
+}
+
+/** 顶层声明块 `{ ... }`（TopSpinIf 分支用） */
+function printTopDeclBlock(items: readonly TopDecl[], ind: string): string {
+  if (items.length === 0) return "{}";
+  const inner = `${ind}    `;
+  const body = items.map((x) => printTopDecl(x, inner)).join("\n\n");
+  return `{\n${body}\n${ind}}`;
+}
+
+function printSpinIfDecl(d: Extract<TopDecl, { kind: "SpinIfDecl" }>, ind: string): string {
+  let s = `${ind}@spin if ${printCond(d.cond, ind)} ${printTopDeclBlock(d.thenItems, ind)}`;
+  if (d.elseBranch !== null) {
+    if (Array.isArray(d.elseBranch)) {
+      s += ` else ${printTopDeclBlock(d.elseBranch, ind)}`;
+    } else {
+      s += ` else ${printSpinIfDecl(d.elseBranch as Extract<TopDecl, { kind: "SpinIfDecl" }>, ind).trimStart()}`;
+    }
+  }
+  return s;
 }
 
 /** 顶层声明 → 行组（声明间空行由 printModule 负责） */
@@ -662,8 +689,15 @@ function printTopDecl(d: TopDecl, ind: string): string {
     }
     case "StaticDecl":
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
-    case "SpinFnDecl":
-      return `${ind}@spin fn ${d.name}(${printParams(d.params, null, ind)}) -> ${printType(d.ret)} ${printBlock(d.body, ind)}`;
+    case "SpinFnDecl": {
+      let head = `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}@spin fn ${d.name}${printTypeParams(d.typeParams)}(${printParams(d.params, d.variadic, ind)})`;
+      if (d.ret !== null) head += ` -> ${printReturnSpec(d.ret)}`;
+      const lines = [head, ...d.contracts.map((c) => printContract(c, `${ind}    `))];
+      lines[lines.length - 1] += ` ${printBlock(d.body, lines.length > 1 ? `${ind}    ` : ind)}`;
+      return lines.join("\n");
+    }
+    case "SpinIfDecl":
+      return printSpinIfDecl(d, ind);
     case "BlueprintAssert": {
       const lhs = printExpr(d.expr, 0, ind);
       if (d.errorType !== null) return `${ind}${lhs} => err(${printTypeName(d.errorType)})`;

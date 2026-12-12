@@ -1,0 +1,9 @@
+// case: E0105-N37
+// spec: R05 §2.1、R19 §2
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn sep() -> i64 {
+    return 47
+}

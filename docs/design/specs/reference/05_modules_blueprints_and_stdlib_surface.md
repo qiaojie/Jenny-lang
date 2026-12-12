@@ -71,6 +71,7 @@
   3. 左侧 `<expr>` 的静态类型不是可失败结果 `T ! E_ret`、操作数解析到的不是错误类型（非 `error` 声明且非 `AnyError`），或目标错误类型不在左侧返回错误域 `E_ret` 允许范围内（`T!` 或含 `AnyError` 的联合放行任意错误类型；单错误与不含 `AnyError` 的联合须按声明身份命中其中之一）报 `E0345_TYPE_MISMATCH`。
 - **`assert(c)`**：测试区内建断言，`c` 为 `bool`，为假即本测试失败（与 `?` 传播出的错误同属测试失败，不属 [`R04 §6`](./04_errors_and_effects.md) 故障，不进生产代码）；`jenny_decl` 与 `.jn` 中无此内建名；`assert` 不是保留名，测试区若有用户声明的同名 `assert` 可见则按用户声明解析、内建让位；
 - 测试区绑定同样适用 [`R01 §1.1`](./01_declarations_expressions_and_control_flow.md) 规则一（类型本行可见）与规则二（字面量上下文定型与自然型兜底）；
+- **`.jni` 蓝图禁止编写 `@spin if`**：为保证模块对外契约跨平台 100% 静态一致，`.jni` 蓝图文件内的任何位置（含 `jenny_decl` 与 `jenny_test` 围栏）一律禁止出现 `@spin if`，违者报 `E0105`（`.jni` 解析错误变体 `E0105_JNI_PARSE_ERROR`，见 [`R19 §2`](./19_comptime_and_spin.md)）；平台实现差异应封装于配对的 `.jn` 实现文件内；
 - 签名中不书写效果子句（效果实行全量推导，见 [`R04 §5`](./04_errors_and_effects.md)），副作用能力声明位于 `Tapestry.toml` 的 `allow_effects`（§3.3）。
 
 ### 2.2 契约语法（`jenny_decl` 内）与两阶段验证

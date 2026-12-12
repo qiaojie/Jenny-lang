@@ -36,8 +36,10 @@ import {
   type GcPolicyOptions,
 } from "../verify/gc/index.ts";
 import { checkUnsafeBoundary } from "../verify/ffi/index.ts";
+import { assertNoUnprunedSpinIf, checkSpinIfInBlueprint, hasAnySpinIf, pruneSpinModule } from "./spin_prune.ts";
+import { resolveTargetConfig, type TargetConfigOverrides } from "./target_config.ts";
 
-export type { GcPolicyOptions, SemaDiagnostic };
+export type { GcPolicyOptions, SemaDiagnostic, TargetConfigOverrides };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
 
 /** 词法/语法诊断（含尚未打码的 null）不跑语义。E0109 与 E0101–E0103 不挡。 */
@@ -74,24 +76,53 @@ export function checkModule(
   allowVnext = false,
   gcOpts?: GcPolicyOptions,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+  preSemaDiags?: readonly SemaDiagnostic[],
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts, targetPtrBytes, targetOverrides, preSemaDiags).diagnostics;
 }
 
 export function checkModuleReport(
-  file: ModuleFile,
+  rawFile: ModuleFile,
   blueprints: readonly ModuleFile[] = [],
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
   allowVnext = false,
   gcOpts?: GcPolicyOptions,
   targetPtrBytes: 4 | 8 = 8,
+  targetOverrides?: TargetConfigOverrides,
+  preSemaDiags?: readonly SemaDiagnostic[],
 ): CheckReport {
+  const effectiveTarget =
+    pkg?.targetConfig ??
+    resolveTargetConfig(targetPtrBytes, { ...targetOverrides, ...(gcOpts ?? {}) }, undefined, true);
+  const effectivePtrBytes: 4 | 8 = effectiveTarget.targetPtrBytes;
+  const spinDiags: SemaDiagnostic[] = [...(preSemaDiags ?? [])];
+  let file: ModuleFile = rawFile;
+  const isJniFile = file.span.file.endsWith(".jni");
+  if (hasAnySpinIf(file)) {
+    if (isJniFile) {
+      spinDiags.push(...checkSpinIfInBlueprint(file));
+    } else {
+      const pruned = pruneSpinModule(file, effectiveTarget, blueprints);
+      file = pruned.file;
+      spinDiags.push(...pruned.diagnostics);
+    }
+  }
+  for (const bp of blueprints) {
+    if (bp.span.file.endsWith(".jni") && hasAnySpinIf(bp)) {
+      spinDiags.push(...checkSpinIfInBlueprint(bp));
+    }
+  }
   const externalDecls: CoreModuleFile[] = [];
   const externalImpls = new Map<string, FlowImpl>();
   // S4：语义检查与生成读 Core（coreOf 按节点记忆，gen 取到同一批节点，注解表对得上）；
   // syntax_checker 的两项（checkForbiddenTypes、checkMissingEnsures）是 Surface 检查，仍读 Surface
   const core = coreOf(file);
+  if (!isJniFile) {
+    // 零残留防线（设计卡 FC-1 / step0_notes #2）：进入 resolveModule 前断言无未裁剪 @spin if
+    assertNoUnprunedSpinIf(core);
+  }
   const coreBps = blueprints.map(coreOf);
   // 模块身份（S2.1c T3b，设计 §2.2）：被检文件与它的配对蓝图是装载器里入口模块的各个围栏段 / 配对文件，同享入口的包身份与模块键；
   // 没有包（单文件直接检查）的不带身份，模块键取 `module` 头
@@ -107,13 +138,25 @@ export function checkModuleReport(
   // （别名、结构体字段、函数签名）会被使用方原样带进来，所以依赖模块的门禁命中同样算使用方的门禁命中：报在依赖模块自己的位置
   // （跨文件落点走 paired 通道），并且使用方按“命中门禁”处理，不断言覆盖不变式
   const depGateDiags: SemaDiagnostic[] = [];
+  const depSpinDiags: SemaDiagnostic[] = [];
   const depMods = pkg !== null && pkg.entry !== null ? collectImportedModules(pkg, pkg.entry) : [];
-  if (pkg !== null && pkg.entry !== null && !allowVnext) {
+  if (pkg !== null && pkg.entry !== null) {
     for (const dep of depMods) {
-      for (const f of [dep.file, dep.implFile, dep.bpFile]) {
-        if (f === null || f === undefined) continue;
-        for (const g of moduleGateDiags(f)) {
-          depGateDiags.push({ code: g.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${g.message}`, fixRecipe: g.fixRecipe, span: g.span });
+      if (dep.spinDiags !== undefined && dep.spinDiags.length > 0) {
+        for (const d of dep.spinDiags) {
+          if (d.code.startsWith("E0109")) {
+            if (!allowVnext) depGateDiags.push({ code: d.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${d.message}`, fixRecipe: d.fixRecipe, span: d.span });
+          } else {
+            depSpinDiags.push(d);
+          }
+        }
+      }
+      if (!allowVnext) {
+        for (const f of [dep.file, dep.implFile, dep.bpFile]) {
+          if (f === null || f === undefined) continue;
+          for (const g of moduleGateDiags(f)) {
+            depGateDiags.push({ code: g.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${g.message}`, fixRecipe: g.fixRecipe, span: g.span });
+          }
         }
       }
     }
@@ -154,7 +197,7 @@ export function checkModuleReport(
       const depBpFile = dep.implFile !== null && dep.implFile !== undefined ? pairedBpForImpl(depBpRaw, coreOf(dep.implFile)) : depBpRaw;
       const bpRes = resolveModule(depBpFile, [], depLoaded, scope);
       const bpIdx = !typedCore.has(depBpFile)
-        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, targetPtrBytes).idx
+        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes).idx
         : undefined;
       const bpOwn = checkOwnership(
         buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, depImplFilter),
@@ -171,7 +214,7 @@ export function checkModuleReport(
       // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
       // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
       const depIdx = !typedCore.has(depImpl)
-        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, targetPtrBytes).idx
+        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter, effectivePtrBytes).idx
         : undefined;
       const depOwn = checkOwnership(
         buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
@@ -187,7 +230,7 @@ export function checkModuleReport(
     if (!hasTraitDefaultBody(bp)) continue;
     const bpRes = resolveModule(bp, [], loadedModules, scope);
     const bpIdx = !typedCore.has(bp)
-      ? checkDeclRulesWithIndex(bp, externalDecls, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, allowVnext, entryImplFilter, targetPtrBytes).idx
+      ? checkDeclRulesWithIndex(bp, externalDecls, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, allowVnext, entryImplFilter, effectivePtrBytes).idx
       : undefined;
     const bpOwn = checkOwnership(
       buildBorrowCfg(traitDefaultOnly(bp), bpRes.opaque, [bp, ...externalDecls], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, entryImplFilter),
@@ -226,7 +269,7 @@ export function checkModuleReport(
             const bpFile = implCore !== null ? pairedBpForImpl(bpRaw!, implCore) : bpRaw!;
             const names = [bpFile, ...subMods];
             const res = resolveModule(bpFile, [], loaded, scope);
-            const dr = !typedCore.has(bpFile) ? checkDeclRulesWithIndex(bpFile, subMods, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, targetPtrBytes) : undefined;
+            const dr = !typedCore.has(bpFile) ? checkDeclRulesWithIndex(bpFile, subMods, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, effectivePtrBytes) : undefined;
             if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
             dropFacts.push(...checkOwnership(buildBorrowCfg(traitDefaultOnly(bpFile), res.opaque, names, res.declRefs, names, pkgLabels, dr?.idx, mImplFilter), new Map(externalImpls)).dropFacts);
           }
@@ -235,7 +278,7 @@ export function checkModuleReport(
             const ext = [...bp, ...subMods];
             const names = [implCore!, ...ext];
             const res = resolveModule(implCore!, bp, loaded, scope);
-            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, targetPtrBytes) : undefined;
+            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter, effectivePtrBytes) : undefined;
             if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
             dropFacts.push(...checkOwnership(buildBorrowCfg(implCore!, res.opaque, ext, res.declRefs, names, pkgLabels, dr?.idx, mImplFilter), new Map(externalImpls)).dropFacts);
           }
@@ -250,15 +293,20 @@ export function checkModuleReport(
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
-  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, targetPtrBytes);
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter, effectivePtrBytes);
   const declDiags = declRes.diagnostics;
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
   // 被检文件配对的蓝图（或实现）命中门禁，同样按“命中门禁”处理；诊断由 check_file 报在配对文件自己的位置（台账 T4-M4）
-  const moduleGated = depGateDiags.length > 0 || blueprints.some((b) => moduleGateDiags(b).length > 0) || featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
+  const moduleGated =
+    depGateDiags.length > 0 ||
+    spinDiags.some((d) => d.code.startsWith("E0109")) ||
+    blueprints.some((b) => moduleGateDiags(b).length > 0) ||
+    featureGate(file).length > 0 ||
+    checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
   // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
-  const preFiltered = applySafeSuppressions(core, [...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false });
+  const preFiltered = applySafeSuppressions(core, [...spinDiags, ...depSpinDiags, ...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false });
   if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [core, ...allExternalDecls]) {
@@ -375,6 +423,8 @@ export function checkModuleReport(
   });
 
   const rawDiags: SemaDiagnostic[] = [
+    ...spinDiags,
+    ...depSpinDiags,
     ...resolved.diagnostics,
     ...depBpOwnDiags,
     ...ownership.diagnostics,

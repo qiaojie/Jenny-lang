@@ -165,10 +165,23 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1 + FFI-1）：handle / borr
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
   assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b / S2.4-1 放开的构造不得触发 E0109");
-  for (const [name, src] of [["shared", "fn f(p: shared Node) {}"], ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"], ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"]] as const) {
+  for (const [name, src] of [
+    ["shared", "fn f(p: shared Node) {}"],
+    ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"],
+    ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"],
+    ["@spin fn", "pub @spin fn gen(x: i64) -> i64 {\n  return x\n}"],
+    ["@spin for", "fn f() {\n  @spin for i in 0..4 {\n    step(i)\n  }\n}"],
+    ["const fn", "const fn double(x: i64) -> i64 {\n  return x + x\n}"],
+    ["const block", "fn f() -> i64 {\n  return const {\n    1 + 2\n  }\n}"],
+  ] as const) {
     const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
+    assert.deepEqual(q.diagnostics, [], `${name} 应零语法错误解析`);
     assert.ok(featureGate(q.file).length > 0, `${name} 仍须被门禁拦下`);
   }
+  const retiredSpinExpr = parseTokens(lex(M(`fn f() -> i64 {\n  return @spin expr { 1 + 2 }\n}`), "<retired>.jn").tokens, "<retired>.jn");
+  assert.equal(retiredSpinExpr.diagnostics.length, 1);
+  assert.equal(retiredSpinExpr.diagnostics[0]?.code, "E0105_JN_PARSE_ERROR");
+  assert.ok((retiredSpinExpr.diagnostics[0]?.fixRecipe ?? "").includes("const {"));
 });
 
 test("③ 迁移诊断：new arena(mut a) 报一条 E0105（带修复建议、不连锁），普通调用作赋值目标仍拒（2026-10-28 B4）", () => {

@@ -1,0 +1,12 @@
+# E0105-N37：`.jni` 蓝图 `jenny_test` 同样禁止编写 `@spin if`
+
+```jenny_decl
+pub fn sep() -> i64
+```
+
+```jenny_test
+test "ban spin if in jni test" {
+    val v: i64 = @spin if true { 1 } else { 2 }
+    assert(v == 1)
+}
+```

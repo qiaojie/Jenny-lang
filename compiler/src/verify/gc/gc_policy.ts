@@ -10,46 +10,33 @@ import { resolve } from "node:path";
 import { NON_CHILD_KEYS, type Expr, type ModuleFile as CoreModuleFile, type TypeExpr } from "../../core/ast.ts";
 import { coreOf } from "../../core/lower.ts";
 import {
-  isValidGcPolicy,
   reachableModules,
-  type GcPolicy,
   type LoadedModule,
   type LoadedPackage,
-  type PkgBuildConfig,
 } from "../../module/package.ts";
+import {
+  isValidGcPolicy,
+  resolveEffectiveGcPolicyCore,
+  type GcPolicy,
+  type GcPolicyOptions,
+  type PkgBuildConfig,
+  type ResolvedGcPolicy,
+} from "../../sema/target_config.ts";
 import type { SemaDiagnostic } from "../../diagnostics/sema_diag.ts";
 import { E0520, FIX } from "../decl_check/codes.ts";
 
-export { isValidGcPolicy, type GcPolicy, type PkgBuildConfig };
-
-/** CLI / 编程入口传入的 gc_policy 覆盖选项（无模块级状态，纯参数透传） */
-export interface GcPolicyOptions {
-  readonly gcPolicy?: GcPolicy;
-  readonly allowGcSelfCycles?: boolean;
-}
-
-/** 经 CLI 覆盖与根包 `[build]` 合并后的本次构建有效策略 */
-export interface ResolvedGcPolicy {
-  readonly effectivePolicy: GcPolicy;
-  readonly warnGcSelfCycles: boolean;
-}
+export { isValidGcPolicy, type GcPolicy, type GcPolicyOptions, type PkgBuildConfig, type ResolvedGcPolicy };
 
 /**
- * 解析全目标统一有效策略（next/03 §13.2 第 1 条、surface/02 §4.3 第 4 条）：
- * - 有效策略优先级：CLI `--gc-policy` > 根包 `Tapestry.toml [build].gc_policy` > 缺省 `"cyclic"`；
- * - 级别 2 静默开关：CLI `--allow-gc-self-cycles` 强制 `false`，否则取根包 `[build].warn_gc_self_cycles`（缺省 `true`）；
- * - 无清单单文件模式缺省 `("cyclic", true)` 且同样接受 CLI 覆盖。
+ * 解析全目标统一有效策略（R13 §11、R19 §3.2）：委托单源 `sema/target_config.ts:resolveEffectiveGcPolicyCore`。
  */
 export function resolveEffectiveGcPolicy(
   pkg: LoadedPackage | null,
   opts?: GcPolicyOptions,
 ): ResolvedGcPolicy {
   const rootBuild: PkgBuildConfig | undefined =
-    pkg !== null && !pkg.isManifestLess ? pkg.buildByPkg?.get(pkg.rootDir) : undefined;
-  const effectivePolicy: GcPolicy = opts?.gcPolicy ?? rootBuild?.gcPolicy ?? "cyclic";
-  const warnGcSelfCycles: boolean =
-    opts?.allowGcSelfCycles === true ? false : (rootBuild?.warnGcSelfCycles ?? true);
-  return { effectivePolicy, warnGcSelfCycles };
+    pkg !== null ? pkg.buildByPkg?.get(pkg.rootDir) : undefined;
+  return resolveEffectiveGcPolicyCore(rootBuild, pkg === null || pkg.isManifestLess === true, opts);
 }
 
 /**

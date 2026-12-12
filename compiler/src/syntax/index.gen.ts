@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 6d8977d10071）
+// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 7ed1697ecb0f）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================

@@ -1,0 +1,24 @@
+module pk.prov
+
+@spin if spin.target_os == "linux" {
+    pub const K: i64 = 10
+    pub fn plat() -> i64 {
+        return 1
+    }
+    pub struct S {
+        pub a: i64
+    }
+} else @spin if spin.target_os == "windows" {
+    pub const K: i64 = 20
+    pub fn plat() -> i64 {
+        return 2
+    }
+    pub struct S {
+        pub a: i64
+        pub b: i64 = 0
+    }
+} else {
+    pub fn plat() -> i64 {
+        return 3
+    }
+}

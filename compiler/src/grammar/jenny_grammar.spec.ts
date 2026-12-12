@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 6d8977d10071）
+// 真值源：docs/design/specs/reference/14_grammar_reference.md（sha256 前 12 位: 7ed1697ecb0f）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -194,7 +194,7 @@ export interface ProductionSpec {
   readonly deferredAnnotated: boolean; // 产生式注释含 deferred 字样
 }
 
-/** 附录 A 产生式清单（共 144 条，按 EBNF 出现顺序） */
+/** 附录 A 产生式清单（共 150 条，按 EBNF 出现顺序） */
 export const PRODUCTIONS: readonly ProductionSpec[] = [
   {
     name: "ModuleFile",
@@ -255,6 +255,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     operators: [],
     literals: [],
     deferredAnnotated: false,
+  },
+  {
+    name: "ConstFnDecl",
+    section: "A.1",
+    sectionTitle: "模块与导入",
+    tier: "vnext" as Tier,
+    keywords: ["const", "fn"],
+    operators: [],
+    literals: ["const", "fn", "(", ")", "->"],
+    deferredAnnotated: true,
   },
   {
     name: "ConstDecl",
@@ -1317,6 +1327,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     deferredAnnotated: false,
   },
   {
+    name: "ConstBlockExpr",
+    section: "A.6",
+    sectionTitle: "表达式、模式与闭包",
+    tier: "vnext" as Tier,
+    keywords: ["const"],
+    operators: [],
+    literals: ["const"],
+    deferredAnnotated: true,
+  },
+  {
     name: "TypeQueryExpr",
     section: "A.6",
     sectionTitle: "表达式、模式与闭包",
@@ -1554,6 +1574,26 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: ["fn"],
     operators: [],
     literals: ["@spin", "fn", "(", ")", "->"],
+    deferredAnnotated: true,
+  },
+  {
+    name: "TopSpinIf",
+    section: "A.7",
+    sectionTitle: "@spin 元编程与 .jni 验收测试",
+    tier: "mvp" as Tier,
+    keywords: ["if", "else"],
+    operators: [],
+    literals: ["@spin", "if", "else"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "TopDeclBlock",
+    section: "A.7",
+    sectionTitle: "@spin 元编程与 .jni 验收测试",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["{", "}"],
     deferredAnnotated: false,
   },
   {
@@ -1561,10 +1601,20 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     section: "A.7",
     sectionTitle: "@spin 元编程与 .jni 验收测试",
     tier: "mvp" as Tier,
+    keywords: ["for", "in"],
+    operators: [],
+    literals: ["@spin", "for", "in"],
+    deferredAnnotated: true,
+  },
+  {
+    name: "SpinIfExpr",
+    section: "A.7",
+    sectionTitle: "@spin 元编程与 .jni 验收测试",
+    tier: "mvp" as Tier,
     keywords: ["if", "else"],
     operators: [],
-    literals: ["@spin", "if", "else", "expr"],
-    deferredAnnotated: false,
+    literals: ["@spin", "if", "else"],
+    deferredAnnotated: true,
   },
   {
     name: "BlueprintTest",
@@ -1634,6 +1684,16 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     keywords: [],
     operators: [],
     literals: ["_"],
+    deferredAnnotated: false,
+  },
+  {
+    name: "MetaIdent",
+    section: "A.8",
+    sectionTitle: "词法元素（示意）",
+    tier: "mvp" as Tier,
+    keywords: [],
+    operators: [],
+    literals: ["$"],
     deferredAnnotated: false,
   },
 ];

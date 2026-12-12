@@ -16,6 +16,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { checkModule } from "../../src/sema/check.ts";
+import { runSpinIfTests } from "./spin_if_tests.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const seedRoot = join(here, "..", "..", "..", "benchmarks", "seed_10");
@@ -1287,3 +1288,6 @@ test("FC-10 所有权检查器可变成员字段都已归入“回滚点覆盖 /
   assert.deepEqual(unclassified, []);
   assert.deepEqual(stale, []);
 });
+
+// P-30 切片 1（S3-Spin-1）：第一类静态/平台 @spin if 专项自检
+passed += runSpinIfTests();

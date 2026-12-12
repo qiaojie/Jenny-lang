@@ -414,7 +414,7 @@ pub fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
 **编译期 / 泛型类型查询三算符（`sizeof<T>()` / `alignof<T>()` / `typeid<T>()`）、`CanonicalTypeKey` 与 `dyn_type_id()`**：
 
 1. **三算符良构约束与求值时机**：
-   - **`sizeof<T>() -> usize` 与 `alignof<T>() -> usize`**：要求 `T` 为有固定物理尺寸的完整类型（禁止 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait`，违者报 `E0340_INVALID_TYPE_QUERY_TARGET`）。当 `T` 为具体类型（或经单态化展开后）时为编译期常量，**可用于定长数组长度 `[sizeof<Header>()]u8`** 及 `@spin expr` / `@spin fn`；当 `T` 为未单态化的泛型形参时，降级为运行期读取隐藏字典形参 `__td.size` / `__td.align`（禁止在泛型体内用于 `[sizeof<T>()]u8` 数组长度或 `@spin expr`，违者报 `E0340`）；
+   - **`sizeof<T>() -> usize` 与 `alignof<T>() -> usize`**：要求 `T` 为有固定物理尺寸的完整类型（禁止 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait`，违者报 `E0340_INVALID_TYPE_QUERY_TARGET`）。当 `T` 为具体类型（或经单态化展开后）时为编译期常量，**可用于定长数组长度 `[sizeof<Header>()]u8`** 及编译期求值上下文（[`R19`](./19_comptime_and_spin.md)）；当 `T` 为未单态化的泛型形参时，降级为运行期读取隐藏字典形参 `__td.size` / `__td.align`（禁止在泛型体内用于 `[sizeof<T>()]u8` 数组长度或 `const { ... }`，违者报 `E0340`）；
    - **`typeid<T>() -> u64`**：要求 `T` 满足 **`¬IsView(T)`** 且非 `void` / `never`（禁止对借用视图 `str`、`[]U`、`mut []U`、`dyn Trait`、`mut dyn Trait`、栈闭包、含视图字段的 `struct` / `enum` 求静态类型指纹，违者报 `E0340_INVALID_TYPE_QUERY_TARGET`；`BumpArena` 与 `arena` 族均非视图，正常参与指纹生成）。支持**两阶段检查**（§4.1）：泛型函数定义处允许写 `typeid<T>()` 并读取 `__td.type_id`，实例化点校验具体实参满足 `¬IsView(T)`（违者报 `E0340`）；
    - **`dyn_val.dyn_type_id() -> u64`**：所有 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 内建提供只读方法 `.dyn_type_id() -> u64`（直接读取 `vtable->type_id`），与 `typeid<Concrete>()` 共用同一公式；不提供从值表达式反推类型的 `typeof(expr)`。
 2. **`CanonicalTypeKey` 唯一规范化键与全构建图碰撞检测（`E0341_TYPE_ID_COLLISION`）**：

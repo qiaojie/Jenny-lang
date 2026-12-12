@@ -154,6 +154,8 @@ export interface GenOptions {
   readonly testEntryOnly?: boolean;
   /** 入口模块及其配对 `.jni`/`.jn` 的规范化绝对路径集合（来自 entryFilePathsOf / entryBlueprintFiles，禁止 inputs[0] 启发式） */
   readonly testEntryFiles?: ReadonlySet<string>;
+  /** 目标平台指针字节宽度（单源与检查器 / C99 对齐：默认 8 = 64 位，4 = 32 位） */
+  readonly targetPtrBytes?: 4 | 8;
 }
 
 export interface GenResult {
@@ -560,6 +562,7 @@ export class JsGen {
   private readonly structInvHelpers = new Map<string, StructInvHelperInfo>();
   private readonly testEntryOnly: boolean;
   private readonly testEntryFiles: ReadonlySet<string> | undefined;
+  private targetPtrBytes: 4 | 8;
   /** 蓝图（jenny_decl）里的契约，按 Owner.name / name */
   private readonly contracts = new Map<string, FnDecl>();
   /** 声明为栈 `dyn` / `mut dyn` 的绑定（js 变量名）——根位赋值重借（换所指，S1.3 B3） */
@@ -608,6 +611,7 @@ export class JsGen {
       opts.testEntryFiles !== undefined && opts.testEntryFiles.size > 0
         ? new Set([...opts.testEntryFiles].map((p) => resolvePath(p)))
         : undefined;
+    this.targetPtrBytes = opts.targetPtrBytes ?? 8;
   }
 
   private readonly resolveExprArenaTy = (x: Expr): TypeExpr | null => {
@@ -660,13 +664,16 @@ export class JsGen {
     }
     this.classifyTypeAliases();
     // 关闭 D414 / 退役 T21 / 关闭 D421：jrt 与检查器/C99 共享同一中立层具体关联类型投影归约引擎
+    if (pkg?.targetConfig !== undefined && this.targetPtrBytes === 8) {
+      this.targetPtrBytes = pkg.targetConfig.targetPtrBytes;
+    }
     this.assocReduceCtx = {
       assocIndex: buildAssocTypeIndex(genFiles, this.rawTypeAliases),
       traits: this.traits,
       typeAliases: this.rawTypeAliases,
       boundAliasCtx: this.boundAliasCtx,
       projTraitLookup: makeProjTraitLookup(this.traits, this.boundAliasCtx),
-      targetPtrBytes: 8,
+      targetPtrBytes: this.targetPtrBytes,
     };
     // 预登记全部含 invariant 的结构体辅助函数名（关闭 D418）
     for (const [sName, sDecl] of this.structs) {
@@ -698,7 +705,7 @@ export class JsGen {
         try {
           const targetMod = pkg !== null ? pkg.moduleByKey.get(moduleKeyOf(inp.ast)) : undefined;
           const implFilter = pkg !== null && targetMod !== undefined ? buildVisibleImplFilter(pkg, targetMod) : undefined;
-          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter);
+          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter, this.targetPtrBytes);
         } catch {
           // 忽略：拿不到实例化的调用点按缺实例化处理
         }
@@ -1714,6 +1721,7 @@ export class JsGen {
   private queryCtx(): TypeQueryContext {
     return {
       pkgRootId: this.pkgRootId,
+      targetPtrBytes: this.targetPtrBytes,
       structs: this.structs,
       enums: this.onlyEnums,
       errors: this.onlyErrors,
@@ -1728,7 +1736,7 @@ export class JsGen {
   /** 委托中立层单一真值源 sema/const_eval.ts#evalConstIntExpr（关闭 D412） */
   private constEvalEnv(): ConstIntEvalEnv {
     return {
-      targetPtrBytes: 8,
+      targetPtrBytes: this.targetPtrBytes,
       lookupTopConst: (declKey, bareName) => {
         if (declKey !== undefined) {
           const ukey = unameOfKey(declKey);

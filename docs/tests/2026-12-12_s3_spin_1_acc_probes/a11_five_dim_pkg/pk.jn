@@ -1,0 +1,28 @@
+module pk
+
+import pk.prov
+import pk.prov.{plat}
+import pk.other
+import pk.bp.{compute}
+
+fn local_pick() -> i64 {
+    val v: i64 = @spin if spin.target_os == "windows" { 1000 } else { 2000 }
+    return v
+}
+
+pub fn main() -> i64 {
+    val s: prov.S = prov.S { a: 1 }
+    return plat() + prov.plat() * 10 + other.plat() * 100 + compute(1) * 100000 + local_pick() + prov.K * 1000000 + s.a * 0
+}
+
+pub fn t_linux64_debug() -> void {
+    assert(main() == 10208411)
+}
+
+pub fn t_linux32_release() -> void {
+    assert(main() == 20005211)
+}
+
+pub fn t_win64_debug() -> void {
+    assert(main() == 20207422)
+}

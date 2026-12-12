@@ -17,6 +17,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ImportDecl", M(`import std.io.{read, write}\npub import std.vec.{Vec}\nimport c "libfoo.so" as foo`)],
   ["IdentList", M(`import std.io.{read, write}`)],
   ["TopLevelDecl", M(`fn f() {}`)],
+  ["ConstFnDecl", M(`const fn double(x: i64) -> i64 {\n  return x + x\n}`)],
   ["ConstDecl", M(`const MAX: i64 = 1024\npub const PI: f64 = 3.14`)],
   ["TypeAliasDecl", M(`pub type UserId = i64\npub type SignedInt = i8 | i16 | i32 | i64`)],
   ["StaticDecl", M(`static MAX: i64 = 1024\npub static NAME: literal = "jenny"`)],
@@ -128,6 +129,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ArgList", EX(`f(1, name: 2, 3)`)],
   ["Arg", EX(`f(label: own x, mut y)`)],
   ["PrimaryExpr", M(`impl S {\n  fn f(self, x: i64) -> i64 requires x > 0 ensures result > old(x) {\n    val a = null\n    val b = (1, 2)\n    return self.x\n  }\n}`)],
+  ["ConstBlockExpr", EX(`const {\n  1 + 2\n}`)],
   ["TypeQueryExpr", EX(`sizeof<i64>() + alignof<i64>() + typeid<i64>().as<usize>()\nval sizeof: i64 = 1`)],
   ["Literal", EX(`true\nval b = false\nval cc = 1_000\nval d = 0xFF\nval e = 1.5e-3\nval f = "s"\nval g = 'x'`)],
   ["ArrayLit", EX(`[1, 2, 3]`)],
@@ -152,12 +154,15 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["FieldPatternList", EX(`match x {\n  Point { x, own y, z: 0 } -> x\n  _ -> 0\n}`)],
   ["FieldPattern", EX(`match x {\n  Point { val a, b: _ } -> a\n  _ -> 0\n}`)],
   // ---- A.7 @spin 元编程与 .jni 验收测试
-  ["SpinDecl", M(`@spin fn gen(x: i64) -> i64 {\n  return x\n}`)],
-  ["SpinExpr", EX(`@spin if cond {\n  1\n} else {\n  2\n}\nval b = @spin expr {\n  3\n}`)],
+  ["SpinDecl", M(`pub @spin fn gen(x: i64) -> i64 {\n  return x\n}`)],
+  ["TopSpinIf", M(`@spin if true {\n  const A: i64 = 1\n} else @spin if false {\n  const A: i64 = 2\n} else {\n  const A: i64 = 3\n}`)],
+  ["TopDeclBlock", M(`@spin if true {\n  fn f() -> i64 {\n    return 1\n  }\n}`)],
+  ["SpinExpr", EX(`@spin if cond {\n  1\n} else @spin if cond2 {\n  2\n} else {\n  3\n}\n@spin for i in 0..4 {\n  step(i)\n}`)],
+  ["SpinIfExpr", EX(`@spin if cond {\n  1\n} else {\n  2\n}`)],
   ["BlueprintTest", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}\nadd(1, 2) => 3\nbomb() => err(LexError)\ntest "smoke" {\n  val x = 1\n}`)],
 ];
 
 /** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复；P-35 已移除 Brand） */
 export const LEXICAL_PRODUCTIONS: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "MetaIdent",
 ]);

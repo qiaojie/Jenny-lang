@@ -10,7 +10,7 @@
 
 | 目录 | 定位与内容 | 成熟度 / 维护纪律 |
 | :--- | :--- | :--- |
-| [`reference/`](./reference/) | **正式语言参考（17 章 `R01`–`R17`）**：覆盖语法语义、所有权与内存公理、动态存储域与单线程 GC、四大机读真值源 | **现行**；全部 17 章纳入 `ZERO_DEBT_VOLUMES` 硬门禁（`D1/D2/D3/D3f/D5 = 0`） |
+| [`reference/`](./reference/) | **正式语言参考（18 章 `R01`–`R17`、`R19`）**：覆盖语法语义、所有权与内存公理、动态存储域与单线程 GC、四大机读真值源与元编程专章 | **现行**；全部 18 章纳入 `ZERO_DEBT_VOLUMES` 硬门禁（`D1/D2/D3/D3f/D5 = 0`） |
 | [`candidate/`](./candidate/) | **远期候选扩展卷（2 卷 `C01`–`C02`）**：并发与纤程（`v0.4`）、域际迁移与外来内存 C FFI（`v0.3`/`v0.4`） | **候选 / 草案**；评审对象，暂不纳入零债硬门禁 |
 | [`runtime/`](./runtime/README.md) | **运行期库设计专卷（7 卷）**：`libjenny_rt` 与 `jrt` 底层数据结构、状态机与 C99 导出原语（`__jn_*`） | **设计草案**；详见 [`runtime/README.md`](./runtime/README.md) |
 | [`proposal/`](./proposal/README.md) | **活跃语言特性设计提案**：尚未完结、分阶段推进或待评审的活跃提案（已完结提案统一归档） | 单一索引见 [`proposal/README.md`](./proposal/README.md) |
@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 正式语言参考目录（`reference/01`～`17`）
+## 2. 正式语言参考目录（`reference/01`～`17`、`19`）
 
 ### 第一篇：语言基础与模块表面（`R01`～`R05`）
 
@@ -61,6 +61,7 @@
 | **`R15`** | [第 15 章：诊断码与运行期故障注册表](./reference/15_diagnostics_registry.md) | 全语言编译期诊断码（144 码）、变体名与退役名（28 项）、运行期故障名（27 项）与维护规则 | `node src/jenny.ts diag-sync` / `diag-check` |
 | **`R16`** | [第 16 章：属性登记表](./reference/16_attributes_registry.md) | 全语言属性名、状态、声明/实现分类、附着位置与参数形态（11 属性） | `node src/jenny.ts attr-sync` / `attr-check` |
 | **`R17`** | [第 17 章：内建类型与方法登记表](./reference/17_builtins_registry.md) | 内建类型、内建错误、标量关联常量与内建方法全量自动回填表（唯一手改真值源：`library/builtin/*.jni`） | `node src/jenny.ts builtin-sync` / `builtin-check` |
+| **`R19`** | [第 19 章：编译期求值与 `@spin` 元编程](./reference/19_comptime_and_spin.md) | 静态/平台 `@spin if`（顶层与语句/表达式位）、`spin.*` 封闭目标与策略属性、短路部分求值、`.jni` 禁令及 `E0109` 门禁边界（`R18` 预留予 `C02` 升格） | 现行（第一类 `@spin if` 已落地；`T is` / `const fn` / `.spun` 门禁中） |
 
 ---
 

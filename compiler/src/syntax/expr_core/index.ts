@@ -107,7 +107,7 @@ export const feature: SyntaxFeature = {
   covers: [
     "Expr", "LogicOrExpr", "LogicAndExpr", "CompareExpr", "RangeExpr", "BitOrExpr",
     "BitAndExpr", "ShiftExpr", "AddExpr", "MulExpr", "UnaryExpr", "PostfixExpr",
-    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "TypeQueryExpr", "Literal", "ArrayLit",
+    "PostfixOp", "ArgList", "Arg", "PrimaryExpr", "ConstBlockExpr", "TypeQueryExpr", "Literal", "ArrayLit",
     "ConstructExpr", "ConstructHead", "ConstructableScalar", "ArrayHead", "InitList", "FieldInit", "PosInit",
   ],
   prattHooks: {
@@ -140,6 +140,11 @@ export const feature: SyntaxFeature = {
       result: (p, tok) => {
         p.next();
         return { kind: "ResultExpr", span: tok.span };
+      },
+      const: (p, tok) => {
+        p.next();
+        const body = p.parseBlock();
+        return { kind: "ConstBlockExpr", body, span: mergeSpans(tok.span, body.span) };
       },
       old: (p, tok) => {
         p.next();
@@ -321,6 +326,14 @@ export const feature: SyntaxFeature = {
       },
     },
   },
+  gate: [
+    {
+      nodeKind: "ConstBlockExpr",
+      production: "ConstBlockExpr",
+      reason: "`const { ... }` 内联编译期求值块暂未在当前版本开放（R19 §1，留待 S3-Spin-3）",
+      fixRecipe: "请将常量提取为模块级 `const` 声明",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };
 

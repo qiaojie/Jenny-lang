@@ -1,0 +1,18 @@
+module w1
+
+enum E {
+  A(i32),
+  B,
+}
+
+const w: bool = true
+
+pub fn f(e: E) -> i32 {
+  while e is E.A(w) {
+    @spin if w {
+      return 1
+    }
+    return 2
+  }
+  return 0
+}

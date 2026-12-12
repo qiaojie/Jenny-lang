@@ -114,6 +114,11 @@ const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<str
   while (stack.length > 0 && verdict === null) {
     const { expr: x, env } = stack.pop()!;
     if (x.kind === "LiteralExpr") continue;
+    // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348
+    if (x.kind === "ConstBlockExpr" || x.kind === "SpinExpr" || x.kind === "AwaitExpr") {
+      verdict = gatedBy(dc, x.kind === "AwaitExpr" ? "S3.4" : "S3.5");
+      break;
+    }
     if (x.kind === "IdentExpr") {
       // 延迟域宿主（ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
       if (DEFERRED_HOSTS.has(x.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.name)); break; }

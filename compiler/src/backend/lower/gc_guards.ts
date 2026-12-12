@@ -481,6 +481,7 @@ export function peelLastGcEdge(ctx: GcGuardCtx, e: Expr): PeeledGcEdge | null {
       case "DivergeExpr":
       case "AwaitExpr":
       case "SpinExpr":
+      case "ConstBlockExpr":
       case "ErrorExpr":
         return null;
       default:
@@ -1743,14 +1744,24 @@ function walkExprGuards(b: GuardBodyCtx, e: Expr, inBoxedNewClosure = false): vo
       break;
     case "SpinExpr":
       if (e.cond !== null) walkExprGuards(b, e.cond);
+      if (e.forIter !== undefined) walkExprGuards(b, e.forIter);
       b.scopes.push(new Map());
       walkBlockGuards(b, e.then);
       b.scopes.pop();
       if (e.elseBranch !== null) {
-        b.scopes.push(new Map());
-        walkBlockGuards(b, e.elseBranch);
-        b.scopes.pop();
+        if (e.elseBranch.kind === "Block") {
+          b.scopes.push(new Map());
+          walkBlockGuards(b, e.elseBranch);
+          b.scopes.pop();
+        } else {
+          walkExprGuards(b, e.elseBranch);
+        }
       }
+      break;
+    case "ConstBlockExpr":
+      b.scopes.push(new Map());
+      walkBlockGuards(b, e.body);
+      b.scopes.pop();
       break;
     case "IdentExpr":
     case "SelfExpr":

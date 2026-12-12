@@ -1,0 +1,9 @@
+module w5
+
+pub fn f() -> i32 {
+  @safe("probe") val k: bool = false
+  @spin if k {
+    return 1
+  }
+  return 0
+}

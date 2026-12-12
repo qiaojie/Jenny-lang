@@ -1,0 +1,8 @@
+module f1
+
+pub fn f() -> i32 {
+  @spin if spin.target_os == "freestanding" {
+    return 1
+  }
+  return 0
+}

@@ -1,0 +1,6 @@
+module t5
+
+pub fn f() -> i32 {
+  val x: i32 = @spin if spin.target_os == "linux" { 1 }
+  return x
+}

@@ -1,0 +1,14 @@
+// case: E0345-N455
+// spec: R19 §2
+// expect: E0345
+// mode: run
+// milestone: M5
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin if 42 {
+        1
+    } else {
+        2
+    }
+    return x
+}

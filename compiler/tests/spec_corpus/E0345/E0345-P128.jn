@@ -1,0 +1,31 @@
+// case: E0345-P128
+// spec: R19 §2
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn r1(flag: bool) -> i64 {
+    var x: i64 = 10
+    @spin if false {
+        x = 999
+    }
+    val y: i64 = if flag {
+        @spin if true {
+            x += 5
+        }
+        x
+    } else {
+        @spin if true {
+            val z: i64 = 20
+            z + 1
+        } else {
+            0
+        }
+    }
+    return y
+}
+
+test "stmt spin if without else inside value if block" {
+    assert(r1(true) == 15)
+    assert(r1(false) == 21)
+}
