@@ -1,0 +1,16 @@
+module w4
+
+enum E {
+  A(bool),
+  B,
+}
+
+pub fn f(e: E) -> i32 {
+  while e is E.A(v) {
+    @spin if v {
+      return 1
+    }
+    return 2
+  }
+  return 0
+}

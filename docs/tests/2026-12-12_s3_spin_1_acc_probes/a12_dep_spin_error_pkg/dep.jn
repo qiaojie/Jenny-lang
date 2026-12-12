@@ -1,0 +1,11 @@
+module pk2.dep
+
+@spin if spin.nope == 1 {
+    pub fn plat() -> i64 {
+        return 1
+    }
+} else {
+    pub fn plat() -> i64 {
+        return 2
+    }
+}

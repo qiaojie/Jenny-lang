@@ -1,0 +1,11 @@
+module pk.bp
+
+@spin if spin.profile == "release" {
+    pub fn compute(x: i64) -> i64 {
+        return x * 100
+    }
+} else {
+    pub fn compute(x: i64) -> i64 {
+        return x + 1
+    }
+}

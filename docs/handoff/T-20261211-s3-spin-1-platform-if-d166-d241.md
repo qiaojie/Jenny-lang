@@ -166,3 +166,14 @@
 - 【impact-predict 对账】设计卡里“变化全部集中在 4 个目录”的说法不准：漏了 docs/tests/2026-12-11_metaprog_rereview_probes/r02_spin_error_stmt_today.jn、docs/tests/2026-12-11_p06_p23b_rereview_probes/t9_spin_iter.jn、benchmarks/stage3_spin/B19_spin_fsm_order/spin_fsm_order.{jn,jni}、p07b/p07d/p13/p17/p19，以及 library/archive/v2.0_std/{pkg.jni,spin/*.jni,str/fmt.jni}。这些文件现在都是解析失败，解析器恢复路径一变诊断就可能移位。实施完成后以实测 impact_scan 为准逐项对账，未预测到的变化逐条说明。
 - 【撤回变异至少 3 刀】(a) 去掉值位置的 else 检查 → 缺 else 用例变红；(b) 关掉短路求值 → `false && T is TrivialCopy` 误报 E0109；(c) 把裁剪挪到 scanEdges 之后 → 死分支里的 `import nonexistent_win_mod` 报错。每刀的变红用例名和恢复后转绿都要写进日志。
 - 【答复请验收线确认项】#1 .jni 写 @spin if 用 E0105_JNI_PARSE_ERROR：同意，依据是 R15 L216 的变体加 P-30 §4 P13“蓝图语法检查拒绝”，不新增码；#2 值位置缺 else 用 E0345：同意，与现行值位置 if 缺 else 同码（unprovable.ts:329、check.ts:2342）；#3 @spin for 走 E0109、`$` 保持词法 E0105：同意，R14 誊写按上面“R14 照抄拍板文法”一条执行；#4 MatchExpr 包装：同意，附带上面“MatchExpr 包装”一条的约束；#5 细粒度目标参数：同意，附带上面“CLI 撞名”和“三元组 / 宿主映射表”两条；#6 预解析期 const 折叠边界：同意边界划法，但规范允许而本切片未实现的原子改报 E0109（见上面对应一条）；#7 E0514 保持不变：同意，已记入告知项。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`，2026-12-12；待验提交 `7df34881`；报告 [`2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md`](../tests/2026-12-12_s3_spin_1_platform_if_d166_d241_acceptance.md)；留出探针 [`docs/tests/2026-12-12_s3_spin_1_acc_probes/`](../tests/2026-12-12_s3_spin_1_acc_probes/)。
+- **合格部分**：主控事实块无红线（regress 50/50、impact_scan 预测外 0、两个新种子 fuzz 健全性缺陷 0/0）；五维留出探针（本地 / 成员导入 / 模块限定 / 同名异源 / 配对 `.jni`/`.jn`）在 jrt 与 C99、64/32 位、debug/release、linux/windows 下全部一致；验收线独立撤回变异 5/5 击杀；D241 原探针零 ICE；修法均为根本解决，临时补丁 0。
+- **退回原因（均为本单引入，局部修复）**：
+  1. `spin.target_os` 封闭值集把规范的 `"freestanding"` 写成了 `"none"`（`sema/target_config.ts:10/16-22/257-258`、`jenny_cli.ts --target-os`）：`spin.target_os == "freestanding"` 被 `E0344` 误拒，集合外的 `"none"` 反而被放行，与 `R19 §3`、`P-30 §3.2.1`、本交接单 §2.2 不符；
+  2. 局部绑定收集漏了 `while … is P(v)` 的绑定和带语句属性的 `val`/`var`（`AnnotatedStmt`），这两种情形报 `E0347` 而不是 `R19 §2.3` 规定的 `E0344`（有 `E0316` 兜底，无健全性影响）。
+- **返工清单**：见报告 §6（改回 `"freestanding"` 并补正反例与封闭值集逐值扫描；补齐两种绑定形态及回归、纳入 M4 变异；更新日志并重跑 `regress --full`）。
+- 台账 `D166` / `D241`、`P-30` 提案状态与 `docs/plan/todo.md` 本轮不追加验收状态。

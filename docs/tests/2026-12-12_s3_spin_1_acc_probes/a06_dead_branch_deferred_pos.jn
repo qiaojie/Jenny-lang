@@ -1,0 +1,17 @@
+module d1
+
+@spin if false {
+    @spin fn tmpl() -> i64 {
+        return 1
+    }
+    const fn cf() -> i64 {
+        return 2
+    }
+}
+
+pub fn g() -> i64 {
+    @spin if false {
+        val x: i64 = const { 3 }
+    }
+    return 0
+}

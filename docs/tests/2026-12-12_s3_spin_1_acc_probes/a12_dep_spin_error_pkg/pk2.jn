@@ -1,0 +1,7 @@
+module pk2
+
+import pk2.dep
+
+pub fn main() -> i64 {
+    return dep.plat()
+}

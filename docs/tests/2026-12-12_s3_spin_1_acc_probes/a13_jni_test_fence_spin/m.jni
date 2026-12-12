@@ -1,0 +1,13 @@
+```jenny_decl
+module m
+
+pub fn f() -> i64
+```
+
+```jenny_test
+test "t" {
+    @spin if spin.target_os == "linux" {
+        assert(f() == 1)
+    }
+}
+```
