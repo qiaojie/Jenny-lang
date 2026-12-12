@@ -23,6 +23,18 @@
       "task_id": "T-20261211-s3-spin-1-platform-if-d166-d241",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-12T11:15:05.385Z"
+    },
+    {
+      "seed": 1008089003,
+      "task_id": "T-20261211-s3-spin-1-platform-if-d166-d241",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-12T12:09:59.023Z"
+    },
+    {
+      "seed": 1008089004,
+      "task_id": "T-20261211-s3-spin-1-platform-if-d166-d241",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-12T12:10:42.523Z"
     }
   ]
 }
