@@ -134,7 +134,18 @@
 
 ## 完成情况汇总
 
-*（待实施方与独立验收方按流程填写。）*
+- **状态**：🔎 **自检通过，待独立验收**（实施方：`agy-code`，2026-12-12）
+- **核心代码提交**：`cc2cc39f2`、`8c90a115b`、`9ee879cc2`、`3ba5773ef`（分支 `orch/T-20261211-s3-spin-1-platform-if-d166-d241`）
+- **交付摘要**：
+  1. **规范 `R19` 落卷与全套同步**：新建 [`docs/design/specs/reference/19_comptime_and_spin.md`](../design/specs/reference/19_comptime_and_spin.md) 并登记为 `ZERO_DEBT_VOLUMES`；同步 `README.md`、`R01`、`R03`、`R05`、`R14`（144 → 150 产生式）、`R15`（扩充 `E0344`，零预占新码）、`R16`（`@spin` 行）与全部生成物（`grammar-check` / `diag-check` / `attr-check` / `builtin-check` 零漂移）；新增台账 `G-65`（32 位 x86/ARM 与 BSD 封闭集缺口）。
+  2. **第一类静态/平台 `@spin if` 与 `D166`/`D241` 闭环**：新增 `compiler/src/sema/target_config.ts`（单源 `TargetConfig` 与全仓唯一 `resolveEffectiveGcPolicyCore`）与 `compiler/src/sema/spin_prune.ts`（`.jni` 禁令 `E0105`、`mergePairedAst`/`scanEdges`/`resolveModule` 前顶层+语句+表达式位裁剪、严格短路、9 类局部绑定遮蔽防穿透、泛型 `NON_CHILD_KEYS` 全 AST 承载位覆盖、`assertNoUnprunedSpinIf` 零残留断言）；修复 `parseAtDecl` 丢 `vis`（`p14a`）、退役 `@spin expr`（`E0105` 提示 `const {}`）、全量门禁未放开形态（`@spin fn`/`@spin for`/`const fn`/`const {}`/`T is`/`spin.feature` → `E0109`）；透传 CLI `--build-profile`/`--target-os`/`--target-arch`/`--target-endian`/`--target`/`--target-bits`（保留 `run --profile`）并同源修复 `backend/js/gen.ts` 32 位 `targetPtrBytes`。
+  3. **测试、差分与台账收口**：新增 23 条 `spec_corpus` 单分支语料（实现前 3/23 红 → 实现后 23/23 绿）、21 项 `compiler/tests/sema/spin_if_tests.ts` 专项单测、`c99_diff.ts` `G8` 3 组宿主无关 `jrt ↔ C99`（64/32-bit 与 `gc_policy` 三档）双端差分；更新 `docs/ledger/compiler.md` 中 `D166`/`D241` 为待独立验收，同步 `P-30` 提案与总表状态；严格零触碰禁改区（`library/builtin/*.jni`、`formal/`、`compiler/runtime/jrt.ts`、`runtime/c99/`、`library/std/slice/*.jn`）。
+- **实测数字**（提交 `3ba5773ef`，详见[任务日志](../log/tasks/T-20261211-s3-spin-1-platform-if-d166-d241.md)）：
+  - `node tools/orchestrator.ts verify`：**通过（已入账）**，`regress 50/50`、`regress --catalog` 一致（314 ID）、`preflight` 全通（`impact_scan` 共 9482 文件、预测外变化 **0** 处；`patch_census` `S=100 F=42 T=5 R=214 W=163 K=33 G=13`；`E15` `spec_audit` D1=0/D2=0；`E16` 3333/3333；`E23` 健全性缺陷 0/0；`E50` clang `80+4` pass + GCC 常驻档通过）；
+  - `spec_corpus --cross-check`：3355 条 × 5 遍 + CLI 壳抽检 16 条差异 **0**（220.5s）；
+  - 本批次新种子 fuzz（种子 `1008089000`，登记于 `docs/orchestrator/batches/B-20261211-s3-spin-1/fuzz_seeds.json`）：变异体 2036，接受 294（干净 216），健全性缺陷 **0（内存）/ 0（类型）**，审计缺陷 **0**；
+  - 导出副本回撤变异（M1 值位缺 `else`、M2 `&&` 短路、M3 裁剪晚于 `scanEdges`、M4 9 类局部绑定遮蔽）：**4 / 4 全部击杀并恢复转绿**。
+- **未做 / 交接**：`S3-Spin-2`（`T is <Pred>`）、`S3-Spin-3`（`const fn`/`const {}`）、`S3-Spin-4`（`@spin fn<T>`/`@spin for`/`$`/`.spun/`）、`spin.feature` 维持 `E0109` 交后续切片；`G-65` 交用户裁定。
 
 ## 第 0 步核对补充（claude-acceptance，2026-12-12）
 

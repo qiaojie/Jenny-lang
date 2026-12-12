@@ -386,14 +386,92 @@
 
 ## 需留意事项（告知）
 
-1. **创建 `R19` 先于 `R18` 无门禁阻断**：已核查 `compiler/tools/spec_audit_lib.ts`（`listSpecs`、`keyOf`、`ZERO_DEBT_VOLUMES`）与 `compiler/tools/docs_audit.ts`，均无连续章号断号校验；撰写 `R19` 时严禁引用尚未存在的 `R18 §...` 以保 `D1 = 0`。
-2. **`R16` 同步项**：除交接单 §2.3 #2 列出的 `R01`/`R03`/`R05`/`R14`/`regression_catalog.md` 外，`R16`（`docs/design/specs/reference/16_attributes_registry.md:40`）的 `@spin` 保留名行亦含已退役的 `@spin expr` 并指 `R01 §2`，实施阶段一并更新并跑 `attr-sync` 保持单源一致。
-3. **跨平台 `Tapestry.toml [ffi]` 悬空检查提醒**：若未来 `FFI-2`/`FFI-4` 或 Layer 3 OS 库在同一 `Tapestry.toml` 同时登记 Windows 与 POSIX 的 `[ffi]` 表并用顶层 `@spin if` 条件 `import c`，`module/package.ts:1842-1854` 的 `E0514` 悬空检查会在单平台构建时提示另一平台别名悬空；本单按 `P-12 §3.2` 保持 `E0514` 不动，留待后续 `FFI` 切片按需演进。
-4. **触及 `E16X_FULL_TRIGGERS` 敏感入口**：本单须修改 `compiler/src/check_file.ts` 与 `compiler/src/jenny_cli.ts`，实施阶段将按 `implementation_sop.md §5` 补跑 `cd compiler && node tools/spec_corpus.ts --cross-check`。
-5. **本批次新种子 fuzz 规划**：规划在 `IMPLEMENTING` 阶段从 `docs/orchestrator/batches/B-20261211-s3-spin-1/fuzz_seeds.json` 号段 `[1008089000, 1008090000)` 取首个未用种子 `1008089000` 并追加登记（不碰全局 `docs/tests/fuzz_seeds.json`）。
+1. **新登记台账 `G-65`**：按第 0 步核对意见，已在 `docs/ledger/spec_gap_ledger.md` 经 `node tools/ledger_seq.ts alloc G 1` 登记 **`G-65`**（`R19 §3.1` 封闭值集暂未覆盖 `i686`/`armv7`/`ia32`/`freebsd` 等 32 位 x86/ARM 与 BSD 目标）；当前对非 `@spin` 构建保持原行为不受影响，仅在 `@spin if` 实际求值该属性时失败关闭报 `E0344`，留待用户裁定后续扩展范围。
+2. **顺手同源修复 `backend/js/gen.ts` 32 位指针宽度硬编码**：在 `E50` 32-bit `jrt ↔ C99` 双后端差分中发现 `backend/js/gen.ts` 的 `assocReduceCtx`/`constEvalEnv`/`queryCtx`/`checkDeclRules` 此前硬编码 `targetPtrBytes: 8`，导致 `--target-bits=32` 下 `jrt` 的 `sizeof<usize>()` 仍返回 `8` 而与 C99（`4`）分叉；已同源补齐 `GenOptions.targetPtrBytes` 透传并在 `c99_diff.ts` / `jenny_cli.ts` 接入单源 `TargetConfig.targetPtrBytes`，现 64-bit 与 32-bit 双端结构化对拍完全一致。
+3. **CLI 档位覆盖开关定名为 `--build-profile=<debug|release|test>`**：为避开 `jenny run --profile`（`JrtProfiler` 计数开关）撞名，构建档位覆盖使用 `--build-profile`，优先级严格为 `--build-profile` > `--release` (`"release"`) > `jenny test` 默认 (`"test"`) > `"debug"`；原有 `run --profile` 行为保持不变。
+4. **跨平台 `Tapestry.toml [ffi]` 悬空检查提醒**：未选中分支中的 `import c` 已被提前裁剪，无清单模式不再误报 `E0505`；有清单模式下 `module/package.ts` 的 `[ffi]` 悬空诊断 `E0514` 维持 `P-12 §3.2` 现状，留待后续 `FFI` 切片按需演进。
+5. **本批次新种子 fuzz 登记与 `E16X_FULL_TRIGGERS` 复验**：已在 `docs/orchestrator/batches/B-20261211-s3-spin-1/fuzz_seeds.json` 顺序领用并登记种子 `1008089000`（未修改全局 `docs/tests/fuzz_seeds.json`）；因改动触及 `check_file.ts` 与 `jenny_cli.ts`，已补跑全量 `spec_corpus --cross-check`（3355 条 × 5 遍 + CLI 壳抽检 16 条差异 0）。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 实施阶段记录（IMPLEMENTING，2026-12-12）
+
+### 1. 做了什么
+
+- **规范落卷与真值源同步**：
+  - 新建 [`docs/design/specs/reference/19_comptime_and_spin.md`](../../design/specs/reference/19_comptime_and_spin.md)（`R19`），登记于 [`docs/design/specs/README.md`](../../design/specs/README.md) 与 `compiler/tools/spec_audit_lib.ts` `ZERO_DEBT_VOLUMES`；
+  - 同步更新 `R01`（§2.6、§7）、`R03`（§2.2）、`R05`（§2.1 `.jni` 禁用 `@spin if`）、`R14`（§1.2 移除 `expr`，附录 A 按 `P-30 §3.8.1` 新增 `ConstFnDecl`、`ConstBlockExpr`、`TopSpinIf`、`TopDeclBlock`、`SpinIfExpr`、`MetaIdent`，产生式 144 → 150）、`R15`（扩充 `E0344` 一行，零新增诊断码）、`R16`（更新 `@spin` 保留名行）；
+  - 运行 `grammar-sync`、`diag-sync`、`attr-sync`，生成 `jenny_grammar.spec.ts`、`syntax/index.gen.ts`、`GRAMMAR_CHECKLIST.md`，全部四方一致零漂移；
+  - 经 `node tools/ledger_seq.ts alloc G 1` 领取并在 `docs/ledger/spec_gap_ledger.md` 登记 `G-65`。
+- **AST、解析器、门禁与打印往返**：
+  - `surface_ast.ts` / `core/ast.ts`：新增 `SpinIfDecl`、`ConstBlockExpr`、`FnDecl.isConst?: boolean`（可选字段，零触碰 `builtins_ast.gen.ts`），扩展 `SpinExpr`（`form: "if" | "for"`、`elseBranch: Block | SpinExpr | null`）与 `SpinFnDecl`（保留 `attrs`/`vis`/`typeParams`/`variadic`/`ret`/`contracts`）；
+  - `rd_parser.ts` / `syntax/spin_meta/index.ts` / `syntax/core_decl/index.ts` / `syntax/expr_core/index.ts` / `syntax/core_stmt/index.ts`：支持顶层 `TopSpinIf` 与语句/表达式位 `SpinIfExpr`（含 `else @spin if` 链，拒绝漏写 `@spin` 的裸 `else if` 报针对性 `E0105`），修复 `parseAtDecl` 透传 `vis`（`p14a`），正式退役 `@spin expr`（报 `E0105` 提示 `const { ... }`），全量门禁 `@spin fn` / `@spin for` / `const fn` / `const {}` 报 `E0109`，禁用 `@attr @spin if` 语句级属性附着（`E0112`）；
+  - `ast_printer.ts` / `production_probes.ts` / `coverage_table.ts`：补全全部新节点打印往返恒等与 150 条产生式覆盖探针。
+- **单源目标配置与静态裁剪遍**：
+  - 新建 [`compiler/src/sema/target_config.ts`](../../../compiler/src/sema/target_config.ts)：定义 `R19 §3.1` 封闭值集、宿主/三元组显式映射（集合外取值保留 `{ kind: "unsupported", raw }`，不静默映射）、单源 `resolveEffectiveGcPolicyCore`（由 `verify/gc/gc_policy.ts` 委托复用）与 `resolveTargetConfig`；
+  - 新建 [`compiler/src/sema/spin_prune.ts`](../../../compiler/src/sema/spin_prune.ts)：实现 `.jni` 禁令（`checkSpinIfInBlueprint` → `E0105_JNI_PARSE_ERROR`）、顶层+语句+表达式位裁剪（`pruneSpinModule`，泛型 `NON_CHILD_KEYS` 全 AST 承载位遍历、严格 `inValuePos` 块尾传播、短路部分求值、`const_eval.ts` 整型运算委托、9 类局部绑定防遮蔽模块 `const`、精确诊断分流 `E0109`/`E0344`/`E0345`/`E0347`/`E0342`、空分支丢弃与单尾解包/`MatchExpr` 作用域隔离）、以及进入 `resolveModule` 前的零残留断言 `assertNoUnprunedSpinIf`。
+- **管线、CLI、后端与测试**：
+  - 接入 `module/package.ts`（`mergePairedAst` 与 `scanEdges` 之前裁剪）、`check_file.ts`（`featureGate`/`checkMissingImpls`/`checkMissingEnsures`/`checkModuleReport` 之前裁剪，透传 `TargetConfig` 至 `prepareCheckedCoreProgram`）、`sema/check.ts`（幂等裁剪 + `assertNoUnprunedSpinIf` + `moduleGated` 收口防 `TyCoverageError` ICE）、`jenny_cli.ts`（统一解析 `--target` / `--target-bits` / `--target-os` / `--target-arch` / `--target-endian` / `--build-profile` / `--release` 并校验 `--target` 与 `--target-bits` 冲突，保留 `run --profile`）、`backend/js/{run,gen}.ts`（jrt 同源裁剪与 `targetPtrBytes` 透传）；
+  - 补齐全部下游 AST 消费点（`resolver.ts`、`type_subst.ts`、`verify/decl_check/{synth,type_utils,decl_rules,unprovable}.ts`、`verify/borrow_cfg/build.ts`、`verify/ffi/unsafe_boundary.ts`、`backend/lower/{cleanup,gc_guards,gc_roots,mono}.ts`、`backend/c99/{context,emit_expr}.ts`）；
+  - 新增 23 条单分支 `spec_corpus` 语料（`E0105-N35..N39`、`E0109-N18..N25/P6`、`E0344-N9..N12/P4`、`E0345-N453..N455/P128`）、21 项 [`compiler/tests/sema/spin_if_tests.ts`](../../../compiler/tests/sema/spin_if_tests.ts) 专项单测（接入 `sema/run_tests.ts`）、以及 `c99_diff.ts` `G8` 3 组宿主无关 `jrt ↔ C99`（64-bit / 32-bit / `gc_policy` 三档）双端差分用例。
+
+### 2. 根本解决 / 临时补丁判定表与 `patch_census` 实测
+
+| 修复 / 实现项 | 性质 | 说明 / 退役计划 |
+| :--- | :---: | :--- |
+| 第一类 `@spin if` 预解析静态裁剪遍（`sema/spin_prune.ts`）与 `assertNoUnprunedSpinIf` | **根本解决** | 在 `mergePairedAst`/`scanEdges`/`resolveModule` 前完成两级裁剪并强制零残留，彻底根治 `D166`/`D241` 无门禁与 `TyCoverageError` ICE |
+| 单源 `TargetConfig` 与 `resolveEffectiveGcPolicyCore`（`sema/target_config.ts`） | **根本解决** | 全仓 CLI / 前端 / `verify/gc` / `jrt` / `C99` 共享唯一目标配置与 `gc_policy` 优先级实现，零平行状态表 |
+| `parseAtDecl` 透传 `vis`、`@spin expr` 退役与未放开形态全量 `E0109` 门禁 | **根本解决** | 完整对齐 `P-30 §3.8.1` 与 `R14`/`R19`，无绕路或特判 |
+| `backend/js/gen.ts` 补齐 `GenOptions.targetPtrBytes` 透传 | **根本解决** | 消除 32 位模式下 `jrt` 与 `C99` 在 `sizeof<usize>()` 上的硬编码 `8` 分叉 |
+| 临时补丁数量 | **0 项** | 无新增任何临时补丁（无需登记 `T` 号） |
+
+- `patch_census` 双目录实测（`3ba5773ef` vs `develop` 基准 `0ff1f5d3`，合计）：`S=100 F=42 T=5 R=214 W=163 K=33 G=13`（`preflight` 第 8 项 PASS）。
+
+### 3. 提交记录（工作分支 `orch/T-20261211-s3-spin-1-platform-if-d166-d241`）
+
+1. `eee76cbc2` — `[agy-code] docs(tasks): 完成 S3-Spin-1 第 0 步触点扫描、设计卡与 impact-predict`
+2. `f84921878` — `[claude-acceptance] docs(handoff): S3-Spin-1 第 0 步核对通过（PASS_WITH_NOTES）`
+3. `cc2cc39f2` — `[agy-code] feat(spec+compiler): 落地 R19 与第一类静态/平台 @spin if 并闭环 D166/D241`
+4. `8c90a115b` — `[agy-code] test(sema): 补强顶层 @spin if 条件 import 剪枝的 scanEdges 与端到端断言`
+5. `9ee879cc2` — `[agy-code] docs(tasks): 补全 impact-predict 预期内 3 处诊断文案/恢复变化`
+6. `3ba5773ef` — `[agy-code] fix(compiler): 修复 E5 文法计数断言、E19 类型标注与 E34 门禁归属标签`
+
+### 4. 实测验证结果
+
+- **G2 先红后绿（23 条新增 `spec_corpus` 语料）**：
+  - 实现前基线：`3/23` 通过，`20/23` 红；
+  - 实现后实测：`23/23` 全部通过（退出码 0）。
+- **主控自检 `node tools/orchestrator.ts verify`（提交 `3ba5773ef`，耗时 920.9s，已入账）**：
+  - `preflight`：全部通过（四大真值源零漂移、工作区洁净与防越界、临时措施标记、提交格式、`impact_scan` 0 预测外变化、台账状态只追加、`patch_census` 通过、`formal/` 未触及 SKIP）；
+  - `regress`：**50 / 50 全绿**（含 `E1–E4` 零漂移、`E5` 17/17、`E8` 33/33、`E9` 含 21/21 `spin_if_tests`、`E15` `spec_audit` D1=0/D2=0、`E16` `spec_corpus` 3333/3333 run 通过、`E19` `tsc` 0 错、`E23` 健全性缺陷 0/0、`E34` 能力缺口门禁 0 缺归属、`E37` 状态守卫 9/9、`E42` 形式化预言机 149/149 + 258/258、`E43` 导入方向守卫 0 违规、`E48` C 运行时 18/18、`E49` ABI 降级 19/19、`E50` C99-3 双后端差分 clang `runtimeDiffPassed=80, compileOnlyDriverLimitPassed=4, exempt=0, failed=0` + GCC 常驻档通过）；
+  - `regress --catalog`：**一致**（出处 314 ID ↔ 清单 314 ID）。
+- **`spec_corpus --cross-check`（`E16X_FULL_TRIGGERS` 必跑）**：
+  - 实测：`3355 条 × 5 遍（顺序 / 倒序 / 随机#20261114 / 随机#20260901 / 随机#7）+ CLI 壳抽检 16 条差异 0`，耗时 220.5s，退出码 0。
+- **本批次新种子 fuzz（种子 `1008089000`，已登记至 `docs/orchestrator/batches/B-20261211-s3-spin-1/fuzz_seeds.json`）**：
+  - 命令：`cd compiler && node tools/fuzz.ts --n 3000 --seed 1008089000 --show 0`
+  - 实测：语料种子 2928，变异体 2036（跳过 964），参考执行累计 239161 步；接受 294（干净 216，未验证 78），**健全性缺陷 0（内存）/ 0（类型）**，审计缺陷 0，不可达语句变多 0，退出码 0。
+- **回撤变异实测（4 组，基于 `git archive HEAD` 导出临时副本 `/tmp/jenny-spin1-mut-*`，测后已删除）**：
+  - **M1（撤回值位置缺 `else` 检查）**：`E0345-N453` 立即变红（缺 `E0345`），恢复后转绿；
+  - **M2（撤回 `&&` 短路求值）**：`E0109-P6` 立即变红（多 `E0109`），恢复后转绿；
+  - **M3（模拟裁剪晚于 `scanEdges`）**：`spin_if_tests.ts` #2 立即变红（`reachableModules` 丢失活分支 `spin_imp.linux_impl`），恢复后转绿；
+  - **M4（撤回 9 类局部绑定遮蔽模块 `const` 检查）**：`spin_if_tests.ts` #6–#15 立即变红，恢复后转绿。
+- **`impact_scan` 全量对账（共比对 9482 文件，预测外变化 0 处）**：
+  - 第 0 步预测的 26 处变化全部命中（`predictedButUnchanged: []`）；
+  - 实测额外发现的 3 处均为预期内拒绝态诊断文案/恢复变化，已逐项核对并补入 `impact-predict`：
+    1. `docs/tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn`（7 错 → 9 错：第 8 行已退役 `@spin expr` 报针对性 `E0105`，`@spin fn` 报 `E0109`，维持拒绝态）；
+    2. `docs/tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn`（6 错 → 7 错：第 3 行已取消 `@spin dsl` 报针对性 `E0105` 并恢复解析，维持拒绝态）；
+    3. `library/archive/v2.0_std/str/fmt.jni`（235 错 → 235 错：归档错序写法 `@spin pub fn` 报错文案由“`@spin` 后期望 `fn`”同步为“`@spin` 顶层声明后期望 `if` 或 `fn`”，错数与拒绝态不变）。
+
+### 5. 没做 / 交接给后续切片
+
+- `S3-Spin-2`：第二类普通泛型 `@spin if T is <10 谓词>` 与 `JnTypeDict.pred_mask`（当前稳定报 `E0109`）；
+- `S3-Spin-3`：`const fn`、`const { ... }` 与 `ConstEval` 升级（当前稳定报 `E0109`）；
+- `S3-Spin-4`：`@spin fn<T>`、`@spin for $k`、`@spin error`、`$` 词法与 `.spun/` 两阶段管线（当前 `@spin fn`/`@spin for` 报 `E0109`，`$` 保持词法 `E0105`）；
+- `spin.feature(...)` 与 `Tapestry.toml [features]`（当前稳定报 `E0109`）；
+- `G-65`：`R19 §3.1` 封闭值集是否扩展 32 位 x86/ARM 与 BSD 目标待用户裁定。
