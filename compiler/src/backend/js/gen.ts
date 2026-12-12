@@ -84,7 +84,7 @@ import {
 } from "./arena_emit.ts";
 import { createArenaElidePolicy } from "./arena_elide.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
-import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
+import { canonicalTypeParts, constArgToExpr, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
 import { constIntToSafeNumber, evalConstIntExpr, intScalarOfType, type ConstIntEvalEnv } from "../../sema/const_eval.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
@@ -1285,7 +1285,14 @@ export class JsGen {
   private emitFnExitUnwind(st: string, heldVal?: string, checkRaiseInv = true): void {
     const f = this.fn;
     if (checkRaiseInv && f?.structInv !== undefined && f.structInv.policy.raiseExit) {
+      // D394（设计卡 FC-12）：raiseExit 出口 invariant 同样属纯只读逻辑观察，try/finally 保护局部活跃 mut 视图并保证计数归零
+      this.emit(`rt.enterContractRead();`);
+      this.open(`try`);
       this.emitStructInvCall(f.structInv.helper, `rt.place(${f.structInv.selfJs}, ${st})`, st);
+      this.close(` finally {`);
+      this.indent++;
+      this.emit(`rt.exitContractRead();`);
+      this.close();
     }
     const d0 = f?.d0 ?? "0";
     const smark = f?.smark ?? "0";
@@ -1963,7 +1970,10 @@ export class JsGen {
     if (cached !== undefined) return cached;
     const ownerT = resolveImplTargetType(d, this.rawTypeAliases);
     const tpSet = new Set(d.typeParams.map((tp) => tp.name));
-    const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n));
+    const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n), undefined, 8, (e) => {
+      const v = this.evalConstExpr(e);
+      return v !== null ? constIntToSafeNumber(v) : null;
+    });
     const trait = d.forType !== null ? nomName(d.target) : "";
     const id = `${trait}|${serPat(pat)}${canonImplBoundsSuffix(d, this.boundAliasCtx)}`;
     const tag = `i${this.implEntityN++}`;
@@ -2839,6 +2849,13 @@ export class JsGen {
       }
     }
     if (code !== null) this.open(`try`);
+    const hasExitContracts =
+      (f.structInv !== undefined && f.structInv.policy.exit) || f.ensures.length > 0;
+    if (hasExitContracts) {
+      // D394（设计卡 FC-12）：出口 invariant 与 ensures 属纯只读逻辑观察，try/finally 保证异常/故障路径下 contractReadDepth 必归零
+      this.emit(`rt.enterContractRead();`);
+      this.open(`try`);
+    }
     if (f.structInv !== undefined && f.structInv.policy.exit) {
       this.emitStructInvCall(f.structInv.helper, `rt.place(${f.structInv.selfJs}, ${st})`, st);
     }
@@ -2853,6 +2870,12 @@ export class JsGen {
       }
       this.popScope();
       this.emit(`rt.exit(${st});`);
+    }
+    if (hasExitContracts) {
+      this.close(` finally {`);
+      this.indent++;
+      this.emit(`rt.exitContractRead();`);
+      this.close();
     }
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
     this.emit(`rt.stackRestore(${f.smark}, ${st});`);
@@ -3307,7 +3330,7 @@ export class JsGen {
       else if (seg.kind === "index") {
         const r = this.resolveType(ty);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf" || nomName(r) === "InlineBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref") {
         const r = ty === null ? null : this.resolveType(ty);
         ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
@@ -5978,6 +6001,19 @@ export class JsGen {
           if (codes.some((x) => x === null)) return null;
           return wrapGc(`rt.dictOfInst(${JSON.stringify(nm)}, [${codes.join(", ")}], ${st}${al}${tm(nm)})`);
         }
+        // D395 / P39-1：泛型实参位置的具名常量（const K / Lim.SZ / m.K）解析为运行期 isize 常量值
+        if (
+          !SCALARS.has(nm) &&
+          !this.structs.has(nm) &&
+          !this.enums.has(nm) &&
+          nm !== "String" && nm !== "str" && nm !== "literal" && nm !== "AnyError" && nm !== "BumpArena" && nm !== "void" && nm !== "never"
+        ) {
+          const ce = constArgToExpr(r);
+          if (ce !== null) {
+            const cv = this.evalConstExpr(ce);
+            if (cv !== null) return `rt.int(${cv}n, "isize")`;
+          }
+        }
         return wrapGc(`rt.dictOfType(${JSON.stringify(nm)}, ${st}${al})`);
       }
       case "TypeArray": {
@@ -6360,6 +6396,7 @@ export class JsGen {
         owner === "BumpArena" ||
         owner === "Vec" ||
         owner === "SlotBuf" ||
+        owner === "InlineBuf" ||
         owner === "String" ||
         owner === "str" ||
         owner === "literal" ||
@@ -7147,7 +7184,7 @@ export class JsGen {
         let r = this.resolveType(ty);
         while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = this.resolveType(r.inner);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf" || nomName(r) === "InlineBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref" || seg.kind === "PlaceCall") {
         let r = this.resolveType(ty);
         if (seg.kind === "deref" && r !== null && r.kind === "TypeNullable") r = this.resolveType(r.inner);
@@ -7525,7 +7562,7 @@ export class JsGen {
       else if (seg.kind === "index") {
         const r = this.resolveType(ty);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf" || nomName(r) === "InlineBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref") {
         const r = this.resolveType(ty);
         ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;

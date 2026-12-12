@@ -1,0 +1,6 @@
+// expect E0207 类：返回局部 InlineBuf 的切片
+fn bad() -> []i64 {
+  var b: InlineBuf<i64, 4> = InlineBuf.new()
+  b.push(1)
+  return b.as_slice()
+}

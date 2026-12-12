@@ -1,0 +1,5 @@
+// expect E0339：直接访问内部 len 字段
+fn bad() -> isize {
+  val b: InlineBuf<i64, 2> = InlineBuf.new()
+  return b.len
+}

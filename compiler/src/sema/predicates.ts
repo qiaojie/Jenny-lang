@@ -129,8 +129,8 @@ const SCALARS = new Set([
 const FFI_SAFE_SCALARS = new Set([
   "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "isize", "usize",
 ]);
-/** next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：内建白盒容器仅限 Vec / SlotBuf，纯 .jn 标准库容器（VecDeque / HashMap / LruCache）按第 6 行普通 struct 字段归纳 */
-export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf"]);
+/** next/02 §5.1 第 8 行（P-36 Q9 = A / P-39 Q3 = A，台账 D339）：内建白盒容器仅限 Vec / SlotBuf / InlineBuf，纯 .jn 标准库容器（VecDeque / HashMap / LruCache）按第 6 行普通 struct 字段归纳 */
+export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "InlineBuf"]);
 /** 设计卡 FC-1：仅未被用户同名声明遮蔽且非带模块 declKey 的内建白盒容器才走白盒规则 */
 function isBuiltinWhiteBox(ix: PredIndex, t: TypeName, n: string): boolean {
   return WHITE_BOX.has(n)
@@ -138,6 +138,14 @@ function isBuiltinWhiteBox(ix: PredIndex, t: TypeName, n: string): boolean {
     && ix.struct(n) === undefined
     && ix.enum(n) === undefined
     && ix.typeAlias?.(n) === undefined;
+}
+/** 内建白盒容器的类型实参（InlineBuf<T, const N> 仅取元素类型实参 T，忽略第 2 位常量泛型实参 N/K） */
+function whiteBoxArgs(t: TypeName, n: string): readonly TypeExpr[] {
+  if (n === "InlineBuf") {
+    const raw = t.segArgs[t.segArgs.length - 1] ?? [];
+    return raw.length > 0 && raw[0]!.kind !== "TypeConstArg" ? [raw[0]!] : [];
+  }
+  return lastArgs(t);
 }
 /** P-39-3（FFI-1）：仅未被用户同名声明遮蔽的内建零尺寸标记 Phantom<T> 走全谓词穿透（允许 idx.structs 装入带 @builtin 的内建声明） */
 function isBuiltinPhantom(ix: PredIndex, t: TypeName, n: string): boolean {
@@ -510,7 +518,10 @@ const isView: P = (ctx, t) => {
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
       if (isBuiltinPhantom(ctx.ix, t, n)) return NO; // Phantom<T: NonView> 恒非视图
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return orAny(whiteBoxArgs(t, n).map((a) => isView(ctx, a)));
+      }
+      if (STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isView(ctx, a)));
       }
       return foldNamed(ctx, t, isView, orAny);
@@ -542,7 +553,10 @@ const treeOnly: P = (ctx, t) => {
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (n === "BumpArena" || LOCK_GUARDS.has(n)) return NO; // BumpArena 是域属主而非守卫；锁守卫未列入基例
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return orAny(whiteBoxArgs(t, n).map((a) => treeOnly(ctx, a)));
+      }
+      if (isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => treeOnly(ctx, a)));
       }
@@ -578,7 +592,10 @@ const domainBound: P = (ctx, t) => {
       if (LOCAL_CHANNEL_ENDS.has(n)) return YES; // §5.1 定义基例
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return orAny(whiteBoxArgs(t, n).map((a) => domainBound(ctx, a)));
+      }
+      if (isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope" || LOCK_GUARDS.has(n)) {
         return orAny(lastArgs(t).map((a) => domainBound(ctx, a)));
       }
@@ -612,7 +629,10 @@ const mayContainStrongGc: P = (ctx, t) => {
       if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return orAny(whiteBoxArgs(t, n).map((a) => mayContainStrongGc(ctx, a)));
+      }
+      if (isBuiltinPhantom(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => mayContainStrongGc(ctx, a)));
       }
@@ -726,8 +746,11 @@ const send: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES; // 第 15 / 16 行
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)])); // 第 16″ 行
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
-        return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒与 Phantom 按实参
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return andAll(whiteBoxArgs(t, n).map((a) => send(ctx, a))); // 第 8 行白盒按元素类型实参
+      }
+      if (isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+        return andAll(lastArgs(t).map((a) => send(ctx, a))); // Phantom / Slot / 结构化内建按实参
       }
       const en = ctx.ix.enum(n);
       if (en !== undefined && en.kind === "ErrorDecl") return YES; // 具名错误恒 Send（§1.5）
@@ -787,7 +810,10 @@ const sync: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES;
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行「⇔ Send(T)」
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)]));
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return andAll(whiteBoxArgs(t, n).map((a) => sync(ctx, a)));
+      }
+      if (isBuiltinPhantom(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => sync(ctx, a)));
       }
       // P-02 §4.4：@safe_sync 仅豁免名义结构体声明时直接为 raw / raw? 的字段，非 raw 字段（含 Phantom<T> 与泛型字段 T）仍递归检查
@@ -1009,7 +1035,10 @@ const isExclusiveView: P = (ctx, t) => {
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
       if (isBuiltinPhantom(ctx.ix, t, n)) return NO;
-      if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n)) {
+        return orAny(whiteBoxArgs(t, n).map((a) => isExclusiveView(ctx, a)));
+      }
+      if (STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isExclusiveView(ctx, a)));
       }
       return foldNamed(ctx, t, isExclusiveView, orAny);

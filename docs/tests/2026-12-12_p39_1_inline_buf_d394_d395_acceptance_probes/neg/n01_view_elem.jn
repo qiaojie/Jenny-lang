@@ -1,0 +1,4 @@
+// expect E0515：视图元素 []i64
+fn bad() {
+  val b: InlineBuf<[]i64, 4> = InlineBuf.new()
+}

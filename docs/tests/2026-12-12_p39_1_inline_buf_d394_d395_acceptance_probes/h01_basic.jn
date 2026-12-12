@@ -1,0 +1,33 @@
+// H01 InlineBuf 基本语义（heap 元素）：push/insert/remove/swap/pop/truncate/clear 与 for 遍历计算值
+fn main() -> i64 {
+  var b: InlineBuf<heap i64, 5> = InlineBuf.new()
+  b.push(new heap i64 { 1 })
+  b.push(new heap i64 { 2 })
+  b.push(new heap i64 { 3 })
+  b.insert(0, new heap i64 { 10 })
+  // b = [10, 1, 2, 3]
+  val r: heap i64 = b.remove(1)
+  // r = 1, b = [10, 2, 3]
+  b.swap(0, 2)
+  // b = [3, 2, 10]
+  var acc: i64 = *r * 1000
+  val p: heap? i64 = b.pop()
+  // p = 10, b = [3, 2]
+  acc = acc + match p {
+    null -> 0
+    some(x) -> *x * 100000
+  }
+  acc = acc + b.len().as<i64>() * 100
+  for x in b {
+    acc = acc + *x
+  }
+  for i, x in b.enumerate() {
+    acc = acc + i.as<i64>() * 10 * *x
+  }
+  b.truncate(1)
+  acc = acc + b.len().as<i64>() * 10000000
+  b.clear()
+  acc = acc + b.len().as<i64>() * 100000000
+  assert(acc == 11001225)
+  return acc
+}

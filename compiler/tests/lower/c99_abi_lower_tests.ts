@@ -24,6 +24,7 @@ import { runStdFound2aTests } from "../c99/std_found_2a_tests.ts";
 import { runStdFound2bTests } from "../c99/std_found_2b_tests.ts";
 import { runStdBugfix1Tests } from "../c99/std_bugfix_1_tests.ts";
 import { runStdBugfix2Tests } from "../c99/std_bugfix_2_tests.ts";
+import { runP39InlineBufTests } from "../c99/p39_inline_buf_tests.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -356,6 +357,7 @@ fn main() -> i64 { return 0 }
       "bool", "u8", "i16", "u32", "f32", "char", "i64", "u64", "f64", "isize", "usize",
       "String", "str", "literal", "AnyError", "AppErr", "BumpArena",
       "Vec<i64>", "SlotBuf<u32>", "Range<i64>", "SlotPut<i64>",
+      "InlineBuf<i64, 0>", "InlineBuf<u8, 0>", "InlineBuf<u8, 3>", "InlineBuf<Empty, 4>", "InlineBuf<i64, 4>",
       "heap Node", "gc Node", "gc(weak) Node", "handle Node", "handle(own) Node",
       "borrow Node", "arena PlainStruct", "arena []PlainStruct", "arena str",
       "heap dyn Show", "gc dyn Show",
@@ -398,6 +400,26 @@ fn main() -> i64 { return 0 }
         assert.equal(d.logicalSize, expected.size, `result logicalSize(${rs}, P=${ptrBytes})`);
         assert.equal(d.align, expected.align, `result align(${rs}, P=${ptrBytes})`);
         descs.push(d);
+      }
+
+      // P39-1：核验 InlineBuf<T, N> 在 64/32 位下的精确 (size, align) 与零长度/ZST 无 data[0] 策略
+      const ibI64_0 = reg.lower(parseTypeText("InlineBuf<i64, 0>"));
+      const ibU8_0 = reg.lower(parseTypeText("InlineBuf<u8, 0>"));
+      const ibU8_3 = reg.lower(parseTypeText("InlineBuf<u8, 3>"));
+      const ibZst_4 = reg.lower(parseTypeText("InlineBuf<Empty, 4>"));
+      assert.equal(ibI64_0.cTypeDef?.includes("data["), false, "InlineBuf<i64, 0> 不得发 data[0]");
+      assert.equal(ibU8_0.cTypeDef?.includes("data["), false, "InlineBuf<u8, 0> 不得发 data[0]");
+      assert.equal(ibZst_4.cTypeDef?.includes("data["), false, "InlineBuf<Empty, 4> ZST 不得发 data 数组");
+      if (ptrBytes === 8) {
+        assert.deepEqual([ibI64_0.logicalSize, ibI64_0.align], [8, 8], "64 位 InlineBuf<i64, 0>");
+        assert.deepEqual([ibU8_0.logicalSize, ibU8_0.align], [8, 8], "64 位 InlineBuf<u8, 0>");
+        assert.deepEqual([ibU8_3.logicalSize, ibU8_3.align], [16, 8], "64 位 InlineBuf<u8, 3>");
+        assert.deepEqual([ibZst_4.logicalSize, ibZst_4.align], [8, 8], "64 位 InlineBuf<Empty, 4>");
+      } else {
+        assert.deepEqual([ibI64_0.logicalSize, ibI64_0.align], [8, 8], "32 位 InlineBuf<i64, 0>");
+        assert.deepEqual([ibU8_0.logicalSize, ibU8_0.align], [4, 4], "32 位 InlineBuf<u8, 0>");
+        assert.deepEqual([ibU8_3.logicalSize, ibU8_3.align], [8, 4], "32 位 InlineBuf<u8, 3>");
+        assert.deepEqual([ibZst_4.logicalSize, ibZst_4.align], [4, 4], "32 位 InlineBuf<Empty, 4>");
       }
 
       // 校验 R02 §4 字段重排 + is_direct_gc 同对齐分组（g, g2 须位于同对齐组 n 之前）
@@ -1633,6 +1655,15 @@ fn main() -> i64 { return inf(1) }
   runTest("T18 标准库清障包 2（D463/D464/h05_inv_pub）双端回归套件（9 项全绿）", () => {
     const summary = runStdBugfix2Tests(true);
     assert.equal(summary.failed, 0, `std_bugfix_2_tests 存在 ${summary.failed}/${summary.total} 失败`);
+    assert.equal(summary.passed, summary.total);
+  });
+
+  // -------------------------------------------------------------------------
+  // T19：P39-1 InlineBuf 边界/故障与 D394 标签分支双端端到端套件（9 项全绿）
+  // -------------------------------------------------------------------------
+  runTest("T19 P39-1 InlineBuf 故障/边界与 D394 标签分支双端回归套件（9 项全绿）", () => {
+    const summary = runP39InlineBufTests(true);
+    assert.equal(summary.failed, 0, `p39_inline_buf_tests 存在 ${summary.failed}/${summary.total} 失败`);
     assert.equal(summary.passed, summary.total);
   });
 

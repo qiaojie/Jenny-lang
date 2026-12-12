@@ -17,6 +17,7 @@ import {
   type Box,
   type EnumV,
   type HfnV,
+  type InlineBufV,
   type Loc,
   type Rec,
   type ResV,
@@ -127,7 +128,7 @@ export type RuntimeGcTypeDesc =
   | { readonly kind: "enum"; readonly typeKey: string; readonly variants: readonly { readonly name: string; readonly payloadKind: "tuple" | "record"; readonly fields: readonly { readonly key: string | number; readonly descIdx: number }[] }[] }
   | { readonly kind: "nullable"; readonly innerIdx: number }
   | { readonly kind: "result"; readonly okIdx: number }
-  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf"; readonly elemIdx: number; readonly valIdx?: number }
+  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf" | "InlineBuf"; readonly elemIdx: number; readonly valIdx?: number }
   | { readonly kind: "closure_env"; readonly closureId: string; readonly slots: readonly { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] }
   | { readonly kind: "erased_heap_dyn"; readonly traitKey: string }
   | { readonly kind: "erased_heap_fn" }
@@ -1313,6 +1314,7 @@ export function gcRefHash(ref: GcRefV, site: string): bigint {
 const ALLOWED_WHITEBOX_CONTAINERS: ReadonlySet<string> = new Set([
   "Vec",
   "SlotBuf",
+  "InlineBuf",
 ]);
 
 function assertNonNegDescIdx(v: unknown, label: string): number {
@@ -1433,14 +1435,14 @@ export function validateGcTypeDesc(raw: unknown): RuntimeGcTypeDesc {
         const valIdx = assertNonNegDescIdx(d.valIdx, "whitebox.valIdx");
         return {
           kind: "whitebox",
-          container: d.container as "Vec" | "SlotBuf",
+          container: d.container as "Vec" | "SlotBuf" | "InlineBuf",
           elemIdx,
           valIdx,
         };
       }
       return {
         kind: "whitebox",
-        container: d.container as "Vec" | "SlotBuf",
+        container: d.container as "Vec" | "SlotBuf" | "InlineBuf",
         elemIdx,
       };
     }
@@ -2047,6 +2049,31 @@ function walkDescSlotsIterative(
             for (let i = sb.cells.length - 1; i >= 0; i--) {
               const c = sb.cells[i];
               if (c === null || c === undefined || c.state !== "alive") continue;
+              stack.push({
+                container: c,
+                key: "value",
+                value: c.value,
+                desc: elemDesc,
+                path: `${path}[${i}]`,
+                typeDicts: nextDicts,
+                clearFn: () => {
+                  c.value = null;
+                },
+              });
+            }
+            break;
+          }
+          case "InlineBuf": {
+            if (typeof value !== "object" || !("k" in value) || value.k !== "inlinebuf") {
+              host.assertion(`whitebox(InlineBuf) 描述符在 ${path} 期望 InlineBufV @${site}`);
+            }
+            const ib = value as InlineBufV;
+            if (!ib.buf.res.live) break;
+            const nextDicts = ib.dicts ?? typeDicts;
+            // 变异锚点 M5（P39-1）：InlineBuf 仅扫描 [0, len) 活前缀，绝不扫描未初始化尾部
+            for (let i = ib.buf.cells.length - 1; i >= 0; i--) {
+              const c = ib.buf.cells[i]!;
+              if (c.state !== "alive") continue;
               stack.push({
                 container: c,
                 key: "value",

@@ -17,7 +17,7 @@ import {
 import { posix } from "node:path";
 import type { SourceSpan } from "../frontend/span.ts";
 import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
-import { constIntToSafeNumber, evalConstIntExpr } from "./const_eval.ts";
+import { constIntRangeOf, constIntToSafeNumber, evalConstIntExpr } from "./const_eval.ts";
 import {
   isAbstractAssocProj,
   isConcreteAssocProj,
@@ -66,6 +66,7 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   "Vec",
   "SlotBuf",
   "SlotPut",
+  "InlineBuf",
   "Range",
   "RangeInclusive",
   "BumpArena",
@@ -216,6 +217,75 @@ export function hasReprC(st: { readonly attrs?: readonly { readonly name: string
 /** 算子 3：`array(T, N)` —— 定长数组布局 */
 function evalArrayLayout(elem: { size: number; align: number }, n: number): { size: number; align: number } {
   return { size: n * elem.size, align: elem.align };
+}
+
+export interface InlineBufLayoutDetail {
+  readonly size: number;
+  readonly align: number;
+  readonly cap: number;
+  readonly elemSize: number;
+  readonly elemAlign: number;
+  readonly dataOffset: number;
+  readonly overflow: boolean;
+}
+
+/** 将常量泛型实参（TypeConstArg 或具名常量路径 TypeName）转为可求值 Expr */
+export function constArgToExpr(arg: TypeExpr): Expr | null {
+  if (arg.kind === "TypeConstArg") return arg.expr;
+  if (arg.kind === "TypeName" && arg.path.length > 0 && lastTypeArgs(arg).length === 0) {
+    let expr: Expr = {
+      kind: "IdentExpr",
+      name: arg.path[0]!,
+      ...(arg.path.length === 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
+      span: arg.span,
+    } as Expr;
+    for (let i = 1; i < arg.path.length; i++) {
+      expr = {
+        kind: "FieldExpr",
+        target: expr,
+        name: arg.path[i]!,
+        ...(i === arg.path.length - 1 && arg.declKey !== undefined ? { declKey: arg.declKey } : {}),
+        span: arg.span,
+      } as Expr;
+    }
+    return expr;
+  }
+  return null;
+}
+
+/** 算子 `inline_buf(T, N)` 明细（P-39 Q2=A）：`{ len: isize, data: [N]T }` 物理布局唯一真值源 */
+export function evalInlineBufLayoutDetail(
+  t: TypeName,
+  ctx: TypeQueryContext,
+  typeParams: ReadonlySet<string> = new Set(),
+  seen: Set<string> = new Set(),
+): InlineBufLayoutDetail | null {
+  const args = lastTypeArgs(t);
+  if (args.length !== 2) return null;
+  const elem = evalLayout(args[0]!, ctx, typeParams, seen, true);
+  if (elem === null) return null;
+  const capExpr = constArgToExpr(args[1]!);
+  if (capExpr === null) return null;
+  if (args[1]!.kind === "TypeName" && args[1]!.path.length === 1 && typeParams.has(args[1]!.path[0]!)) {
+    return null;
+  }
+  const cap = evalConstTypeQuery(capExpr, ctx, typeParams, seen);
+  if (cap === null || cap < 0) return null;
+  const P = ctx.targetPtrBytes ?? 8;
+  const maxIsize = constIntRangeOf("isize", P)![1];
+  const align = Math.max(P, elem.align);
+  const dataOffset = alignUp(P, elem.align);
+  const rawEnd = BigInt(dataOffset) + BigInt(cap) * BigInt(elem.size);
+  const alignBig = BigInt(align);
+  const totalBig = alignBig <= 1n ? rawEnd : ((rawEnd + alignBig - 1n) / alignBig) * alignBig;
+  if (totalBig > maxIsize) {
+    return { size: 0, align, cap, elemSize: elem.size, elemAlign: elem.align, dataOffset, overflow: true };
+  }
+  const sizeNum = constIntToSafeNumber(totalBig);
+  if (sizeNum === null) {
+    return { size: 0, align, cap, elemSize: elem.size, elemAlign: elem.align, dataOffset, overflow: true };
+  }
+  return { size: sizeNum, align, cap, elemSize: elem.size, elemAlign: elem.align, dataOffset, overflow: false };
 }
 
 /** 可空空位优化策略（规范-R02 §6、P-01 §3.2） */
@@ -700,6 +770,17 @@ export function evalLayout(
       }
       const instKey = layoutInstKey(t, ctx);
       if (seen.has(instKey)) return evalFieldsLayout([ptrField]);
+      if (declName === "InlineBuf") {
+        const userStruct = ctx.structs.get("InlineBuf");
+        const shadowedByUser =
+          (t.declKey !== undefined && t.declKey.includes(":")) ||
+          (userStruct !== undefined && !(userStruct.attrs?.some((a) => a.name === "builtin") ?? false)) ||
+          ctx.enums.has("InlineBuf");
+        if (!shadowedByUser) {
+          const detail = evalInlineBufLayoutDetail(t, ctx, typeParams, seen);
+          return detail !== null && !detail.overflow ? { size: detail.size, align: detail.align } : null;
+        }
+      }
       if (ctx.structs.has(declName)) {
         const detail = evalStructLayoutDetail(declName, lastTypeArgs(t), ctx, typeParams, seen);
         return detail !== null ? { size: detail.size, align: detail.align } : null;
@@ -867,7 +948,18 @@ export function canonicalTypeParts(
         rawName === "usize" ? (P === 4 ? "u32" : "u64") :
         rawName;
       const args = lastTypeArgs(t);
-      const argsSuffix = args.length > 0 ? `<${args.map((a) => full(a)).join(",")}>` : "";
+      const argsSuffix = args.length > 0
+        ? `<${args.map((a, idx) => {
+            if (declName === "InlineBuf" && idx === 1 && a.kind === "TypeName") {
+              const ce = constArgToExpr(a);
+              if (ce !== null) {
+                const n = evalConstTypeQuery(ce, ctx);
+                if (n !== null) return String(n);
+              }
+            }
+            return full(a);
+          }).join(",")}>`
+        : "";
       if (BUILTIN_TYPE_NAMES.has(declName)) {
         return { pkgModKey: "builtin", canonicalKey: `${declName}${argsSuffix}` };
       }

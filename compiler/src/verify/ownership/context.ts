@@ -281,7 +281,7 @@ export function builtinContainerHost(t: TypeExpr | null): string | null {
   if (cur.kind === "TypeNullable") return "T?";
   if (cur.kind !== "TypeName" || cur.declKey !== undefined) return null;
   const k = keyOf(cur);
-  return k === "Vec" || k === "SlotBuf" ? k : null;
+  return k === "Vec" || k === "SlotBuf" || k === "InlineBuf" ? k : null;
 }
 
 
@@ -696,7 +696,7 @@ export function isBuiltinAsSliceCall(ctx: OwnershipCtx, e: BcExpr): boolean {
   const hit = builtinSig(ctx.in.model, e, ctx.in.env);
   if (hit === null || hit.builtin === null) return false;
   const selfTy = hit.builtin.sig.params[0]?.ty;
-  return selfTy !== undefined && selfTy !== null && (selfTy.kind === "array" || (selfTy.kind === "name" && selfTy.name === "Vec"));
+  return selfTy !== undefined && selfTy !== null && (selfTy.kind === "array" || (selfTy.kind === "name" && (selfTy.name === "Vec" || selfTy.name === "InlineBuf")));
 }
 
 

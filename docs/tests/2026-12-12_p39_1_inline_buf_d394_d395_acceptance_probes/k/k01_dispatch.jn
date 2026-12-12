@@ -1,0 +1,30 @@
+// K01 D395 留出：impl<T> CB<T, 4> 与 impl<T> CB<T, 5> 各有同名 tag，经具名常量/表达式/关联常量实参分派到正确 impl（jrt 与 C99）
+const K4: isize = 4
+const K5: isize = 5
+struct Lim {}
+impl Lim {
+  pub const FIVE: isize = (2 + 3)
+}
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 1
+  }
+}
+impl<T: NonView> CB<T, 5> {
+  pub fn tag(self) -> i64 {
+    return 100
+  }
+}
+fn main() -> i64 {
+  val a: CB<i64, K4> = CB { v: Vec.new() }
+  val b: CB<i64, K5> = CB { v: Vec.new() }
+  val c: CB<i64, (K4 + 1)> = CB { v: Vec.new() }
+  val d: CB<i64, Lim.FIVE> = CB { v: Vec.new() }
+  val e: CB<i64, (10 - 6)> = CB { v: Vec.new() }
+  val r: i64 = a.tag() + b.tag() * 2 + c.tag() * 3 + d.tag() * 4 + e.tag() * 5
+  assert(r == 906)
+  return r
+}

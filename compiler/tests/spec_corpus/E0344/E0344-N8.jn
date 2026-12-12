@@ -1,0 +1,9 @@
+// case: E0344-N8
+// spec: R02 §1.5、R05 §7.5（P39-1 反例）：InlineBuf<u8, (isize.MAX)> 物理布局总大小超过 isize.MAX 报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val b: InlineBuf<u8, (isize.MAX)> = InlineBuf.new()
+}

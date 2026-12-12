@@ -1,0 +1,20 @@
+// K10 D395 五维反例：别名 C4（CB<i64, K>，成员导入）视图冻结期 touch 须 E0202；m.J（5）调 CB<T, 4> 专属方法须 E0339
+module case
+import case.m
+import case.m.{K}
+import case.cb
+import case.cb.{CB}
+
+type C4 = CB<i64, K>
+
+pub fn bad1() -> isize {
+  var a: C4 = cb.make4()
+  val s: []i64 = a.view()
+  a.touch()
+  return s.len()
+}
+
+pub fn bad2() -> i64 {
+  val b: CB<i64, m.J> = CB { v: Vec.new() }
+  return b.tag()
+}

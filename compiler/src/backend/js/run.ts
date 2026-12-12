@@ -884,6 +884,27 @@ export function sampleValue(
       if (n === "String") return rt.string(["s", "", "abc", "s"][k] ?? "s", DS);
       if (n === "str") return rt.asStr(rt.literal("s"), DS);
       if (n === "literal") return rt.literal("s");
+      if (n === "InlineBuf") {
+        const elemArg = args[0] ?? null;
+        const capArg = args[1] ?? null;
+        let cap: number | null = null;
+        if (capArg?.kind === "TypeConstArg" && capArg.expr.kind === "LiteralExpr" && capArg.expr.litKind === "int") {
+          cap = Number(capArg.expr.value.replaceAll("_", ""));
+        }
+        if (cap === null || !Number.isSafeInteger(cap) || cap < 0) {
+          throw new NoDriver(`InlineBuf 常量容量无法由测试驱动静态求值`);
+        }
+        const elemDict = elemArg !== null ? sampleDict(rt, elemArg, d, gcLower) : rt.dictOfType("i64", DS);
+        const ibDicts = [elemDict, rt.int(BigInt(cap), "isize")];
+        const ib = rt.inlineBuf("?", cap, DS, ibDicts);
+        const ibIdx = driverTypeIdx(rt, t, gcLower);
+        const ibLoc = ibIdx > 0 ? driverHoldTmp(rt, ib, ibIdx, "<driver inlinebuf>", ibDicts) : null;
+        const targetLen = Math.min(cap, [2, 0, 3, 1][variant % VARIANTS] ?? 2);
+        for (let i = 0; i < targetLen; i++) {
+          rt.pushInlineBuf(ib, sampleValue(rt, elemArg, d, depth + 1, variant, visiting, inArena, extraDecls, inGc, gcLower), DS);
+        }
+        return ibLoc !== null ? driverTakeTmp(rt, ibLoc) : ib;
+      }
       if (n === "Vec") {
         // 两个元素：驱动的整数默认取 1，下标 1 落在界内；D330：在逐元素构造前将 Vec 置入已挂根临时槽
         const vecDicts = args.length > 0 ? [sampleDict(rt, args[0]!, d, gcLower)] : undefined;

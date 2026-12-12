@@ -709,7 +709,8 @@ export const sigOf = (
               const tpSet = new Set(prov.entity.tps);
               const theta = new Map<string, TypeExpr>();
               const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-              if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb), expE, theta, tpSet, dc.in.idx.typeAliases, pb)) fitting.push({ prov, theta });
+              const evc = dc.in.idx.typeQueryContext.evalConstInt;
+              if (matchPat(patOfType(rS, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb, evc), expE, theta, tpSet, dc.in.idx.typeAliases, pb, evc)) fitting.push({ prov, theta });
             }
             if (fitting.length !== 1) {
               // 设计卡 FC-10（单趟多候选关联函数失败关闭）：期望收敛后不唯一，非两两重叠当场报 E0518，重叠不叠报
@@ -863,9 +864,9 @@ export const sigOf = (
       const b = BUILTIN_FUNCS.get(`${host}.${c.name}`);
       if (b) {
         let assocTargs: readonly TypeExpr[] = e.typeArgs ?? [];
-        let ctorElem: TypeExpr | null = null;
-        // 设计卡 FC-11（D282 / D331）：Vec.new / Vec.with_capacity / SlotBuf.new 是泛型构造，
-        // 显式实参或期望类型单趟定向，直接写入 e.inst.ctor 并构造精确返回类型 Vec<T> / SlotBuf<T>
+        let ctorArgs: readonly TypeExpr[] | null = null;
+        // 设计卡 FC-11（D282 / D331 / P-39）：Vec.new / Vec.with_capacity / SlotBuf.new / InlineBuf.new 是泛型构造，
+        // 显式实参或期望类型单趟定向，直接写入 e.inst.ctor 并构造精确返回类型 Vec<T> / SlotBuf<T> / InlineBuf<T, N>
         if ((host === "Vec" || host === "SlotBuf") && (c.name === "new" || c.name === "with_capacity")) {
           const ea = e.typeArgs?.[0];
           const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
@@ -876,12 +877,24 @@ export const sigOf = (
           if (elem !== undefined && elem !== null) {
             if (commit) writeCtorInst(e, [elem]);
             assocTargs = [elem];
-            ctorElem = elem;
+            ctorArgs = [elem];
+          }
+        } else if (host === "InlineBuf" && c.name === "new") {
+          const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
+          const expSeg = expE?.kind === "TypeName" && nomName(expE) === "InlineBuf"
+            ? expE.segArgs[expE.segArgs.length - 1]
+            : undefined;
+          const elem = e.typeArgs?.[0] ?? expSeg?.[0] ?? null;
+          const cap = e.typeArgs?.[1] ?? expSeg?.[1] ?? null;
+          if (elem !== null && cap !== null) {
+            if (commit) writeCtorInst(e, [elem, cap]);
+            assocTargs = [elem, cap];
+            ctorArgs = [elem, cap];
           }
         }
         checkBuiltinSigBounds(dc, b, host, host, c.name, assocTargs, e.span, true);
-        const okRet = ctorElem !== null
-          ? ({ kind: "TypeName", path: [host], segArgs: [[ctorElem]], span: e.span } as TypeExpr)
+        const okRet = ctorArgs !== null
+          ? ({ kind: "TypeName", path: [host], segArgs: [ctorArgs], span: e.span } as TypeExpr)
           : coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
         const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
@@ -890,7 +903,7 @@ export const sigOf = (
           ret: wrapBuiltinRet(okRet, b.err, e.span),
         };
       }
-      // P-31：内建类型 Default.default() 关联函数调用（如 i64.default() / String.default() / str.default() / Vec.default()）
+      // P-31 / P-39：内建类型 Default.default() 关联函数调用（如 i64.default() / String.default() / str.default() / Vec.default() / InlineBuf.default()）
       if (c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined) {
         if (host === "Vec") {
           const ea = e.typeArgs?.[0];
@@ -903,6 +916,19 @@ export const sigOf = (
             if (commit) writeCtorInst(e, [elem]);
             return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
           }
+        }
+        if (host === "InlineBuf") {
+          const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
+          const expSeg = expE?.kind === "TypeName" && nomName(expE) === "InlineBuf"
+            ? expE.segArgs[expE.segArgs.length - 1]
+            : undefined;
+          const elem = e.typeArgs?.[0] ?? expSeg?.[0] ?? null;
+          const cap = e.typeArgs?.[1] ?? expSeg?.[1] ?? null;
+          if (elem !== null && cap !== null) {
+            if (commit) writeCtorInst(e, [elem, cap]);
+            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[elem, cap]], span: e.span } as TypeExpr };
+          }
+          return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["InlineBuf"], segArgs: [[OPAQUE, OPAQUE]], span: e.span } as TypeExpr };
         }
         return { params: [], paramModes: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr };
       }
@@ -1028,7 +1054,8 @@ export const candidateSupportsMethod = (dc: DeclCheckCtx, cand: TypeExpr, method
 /** 候选类型上名为 name 的关联常量声明：impl 常量按候选实例匹配目标模式，结构体体内常量属类型头（对所有实例成立） */
 export const candConstDecl = (dc: DeclCheckCtx, cand: TypeExpr, name: string): ConstDecl | null => {
   const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
-  const fromImpl = (dc.in.idx.implConsts.get(name) ?? []).find((cp) => matchPat(cp.entity.target, cand, new Map(), new Set(cp.entity.tps), dc.in.idx.typeAliases, pb));
+  const evc = dc.in.idx.typeQueryContext.evalConstInt;
+  const fromImpl = (dc.in.idx.implConsts.get(name) ?? []).find((cp) => matchPat(cp.entity.target, cand, new Map(), new Set(cp.entity.tps), dc.in.idx.typeAliases, pb, evc));
   if (fromImpl !== undefined) return fromImpl.decl;
   const st = dc.in.idx.structs.get(typeHeadName(cand));
   const inBody = st?.members.find((m): m is ConstDecl => m.kind === "ConstDecl" && m.name === name);
@@ -1182,7 +1209,7 @@ export const elemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null =
     }
   if (t === null) return null;
     if (t.kind === "TypeArray" || t.kind === "TypeSlice") return expandTypeAlias(dc, t.elem);
-    if (t.kind === "TypeName" && (nomName(t) === "Vec" || nomName(t) === "Range" || nomName(t) === "RangeInclusive")) {
+    if (t.kind === "TypeName" && (nomName(t) === "Vec" || nomName(t) === "InlineBuf" || nomName(t) === "Range" || nomName(t) === "RangeInclusive")) {
     return expandTypeAlias(dc, t.segArgs[t.segArgs.length - 1]?.[0] ?? null);
   }
     if (t.kind === "TypeName" && STR_NAMES.has(nomName(t))) {

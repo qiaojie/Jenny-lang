@@ -1,0 +1,47 @@
+// H07 GC 复合根四宿主（栈局部 / struct 字段 / heap 装箱 / 嵌套 InlineBuf）在 C99 --gc-audit=stress 下对拍；pop 后循环分配逼出安全点
+struct GNode {
+  v: i64
+  next: gc? GNode
+}
+struct Holder {
+  buf: InlineBuf<gc GNode, 3>
+}
+fn churn(n: i64) -> i64 {
+  var i: i64 = 0
+  var s: i64 = 0
+  while i < n {
+    val t: gc GNode = new gc GNode { v: i, next: null }
+    s = s + t.v
+    i = i + 1
+  }
+  return s
+}
+fn main() -> i64 {
+  var stack_b: InlineBuf<gc GNode, 4> = InlineBuf.new()
+  val n1: gc GNode = new gc GNode { v: 10, next: null }
+  val n2: gc GNode = new gc GNode { v: 20, next: n1.clone() }
+  stack_b.push(own n1)
+  stack_b.push(own n2)
+  val popped: gc? GNode = stack_b.pop()
+  val c1: i64 = churn(50)
+  val pv: i64 = match popped {
+    null -> 0
+    some(x) -> x.v
+  }
+  var hb: InlineBuf<gc GNode, 3> = InlineBuf.new()
+  hb.push(new gc GNode { v: 30, next: null })
+  var holder: Holder = Holder { buf: own hb }
+  var hxb: InlineBuf<gc GNode, 2> = InlineBuf.new()
+  hxb.push(new gc GNode { v: 40, next: null })
+  val boxed: heap InlineBuf<gc GNode, 2> = new heap own hxb
+  var nested: InlineBuf<InlineBuf<gc GNode, 2>, 2> = InlineBuf.new()
+  var inner: InlineBuf<gc GNode, 2> = InlineBuf.new()
+  inner.push(new gc GNode { v: 50, next: null })
+  nested.push(own inner)
+  val c2: i64 = churn(50)
+  val r: i64 = pv + stack_b[0].v + holder.buf[0].v + (*boxed)[0].v + nested[0][0].v
+  holder.buf.clear()
+  val c3: i64 = churn(20)
+  assert(r == 150 && c1 == 1225 && c2 == 1225)
+  return r
+}

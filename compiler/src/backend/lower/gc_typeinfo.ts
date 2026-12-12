@@ -72,7 +72,7 @@ export type GcTypeDesc =
   | { readonly kind: "enum"; readonly typeKey: string; readonly variants: readonly { readonly name: string; readonly payloadKind: "tuple" | "record"; readonly fields: readonly { readonly key: string | number; readonly descIdx: number }[] }[] }
   | { readonly kind: "nullable"; readonly innerIdx: number }
   | { readonly kind: "result"; readonly okIdx: number }
-  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf"; readonly elemIdx: number }
+  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf" | "InlineBuf"; readonly elemIdx: number }
   | { readonly kind: "closure_env"; readonly closureId: string; readonly slots: readonly { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] }
   | { readonly kind: "erased_heap_dyn"; readonly traitKey: string }
   | { readonly kind: "erased_heap_fn" }
@@ -142,7 +142,7 @@ export interface GcTypeInfoRegistry {
   scanStaticDecls(): void;
 }
 
-/** 穷尽构造内建白盒容器描述符（设计卡 FC-5 / D339：仅限内建 Vec / SlotBuf，未知或非内建容器名必须抛内部断言） */
+/** 穷尽构造内建白盒容器描述符（设计卡 FC-5 / D339 / P39-1：仅限内建 Vec / SlotBuf / InlineBuf，未知或非内建容器名必须抛内部断言） */
 export function makeWhiteboxDesc(
   container: string,
   elemIdx: number,
@@ -150,6 +150,7 @@ export function makeWhiteboxDesc(
   switch (container) {
     case "Vec":
     case "SlotBuf":
+    case "InlineBuf":
       return { kind: "whitebox", container, elemIdx };
     default:
       throw new Error(`gc_typeinfo: 未知白盒容器 ${container}（FC-5 失败关闭）`);

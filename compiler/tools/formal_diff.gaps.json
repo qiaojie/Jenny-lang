@@ -29,6 +29,13 @@
       "reason": "D126 ②：vNext shared(mutex) Vec<borrow i64> 跨线程载荷 Send 校验 E0704 随阶段 3 并发切片落地"
     },
     {
+      "caseId": "mat.shared.mutex.inlineBuf.borrow",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(mutex) InlineBuf<borrow i64, 4> 跨线程载荷 Send 校验 E0704 随阶段 3 并发切片落地（与 mat.shared.mutex.vec.borrow 同因）"
+    },
+    {
       "caseId": "mat.shared.mutex.str",
       "direction": "compiler_lags",
       "owner": "D126",

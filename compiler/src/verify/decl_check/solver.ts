@@ -1379,8 +1379,10 @@ function stepInstCall(
         const hits = cands.filter((cand) => {
           if (cand.retPat === null) return false;
           const tpSet = new Set(cand.typeParams.map((tp) => tp.name));
-          const rPat = patOfType(cand.retPat, tpSet, dc.in.idx.typeAliases);
-          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases, dc.in.idx.typeQueryContext.targetPtrBytes ?? 8);
+          const pb = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+          const evc = dc.in.idx.typeQueryContext.evalConstInt;
+          const rPat = patOfType(cand.retPat, tpSet, dc.in.idx.typeAliases, undefined, undefined, pb, evc);
+          return matchPat(rPat, expConcrete, new Map<string, TypeExpr>(), tpSet, dc.in.idx.typeAliases, pb, evc);
         });
         if (hits.length === 1) matched = hits;
       }

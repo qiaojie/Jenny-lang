@@ -1,0 +1,15 @@
+```jenny_decl
+module case.cb
+
+pub struct CB<T: NonView, const N: isize> {
+  pub v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64
+  pub fn view(self) -> []T
+  pub fn touch(mut self)
+}
+
+pub fn make4() -> CB<i64, 4>
+```

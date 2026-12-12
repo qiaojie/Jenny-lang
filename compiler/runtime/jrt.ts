@@ -457,6 +457,15 @@ export interface SlotBufV {
   /** S2.1b-3：元素字典（`impl<T> Tr for SlotBuf<T>` 的 impl 层实参） */
   readonly dicts?: readonly Value[];
 }
+/** InlineBuf 头：固定容量内联有序缓冲区（P-39 / library/builtin/slots.jni；零堆分配，活前缀 `[0, len)`） */
+export interface InlineBufV {
+  readonly k: "inlinebuf";
+  readonly t: string;
+  readonly cap: number;
+  readonly buf: Buf;
+  /** 实例字典（`[elemDict, capIntV]`，供扩展 impl 与 GC 描述符恢复使用） */
+  readonly dicts?: readonly Value[];
+}
 export interface StrBuf {
   readonly res: Res | null; // null = 静态区（literal），永不释放
   readonly text: string;
@@ -612,6 +621,7 @@ export type Value =
   | Box
   | VecV
   | SlotBufV
+  | InlineBufV
   | StrV
   | View
   | Loc
@@ -865,6 +875,7 @@ export function builtinHostOf(base: Value, scalarHint?: string): BuiltinPrecondH
   if (base !== null && typeof base === "object" && "k" in base) {
     if (base.k === "vec") return BUILTIN_PRECOND_HOST.Vec;
     if (base.k === "slotbuf") return BUILTIN_PRECOND_HOST.SlotBuf;
+    if (base.k === "inlinebuf") return BUILTIN_PRECOND_HOST.InlineBuf;
     if (base.k === "view" && base.sb === null) {
       return base.mutable === true ? BUILTIN_PRECOND_HOST.MutSlice : BUILTIN_PRECOND_HOST.Slice;
     }
@@ -1094,6 +1105,8 @@ export class Runtime {
   private readonly activeExclTags = new Set<ExclTagNode>();
   private internalReadDepth = 0;
   private exclTeardownDepth = 0;
+  /** D394（设计卡 FC-12）：出口契约纯只读逻辑观察深度计数器（独立于 internalReadDepth，绝不跳过失效标签与写拦截） */
+  private contractReadDepth = 0;
   private readonly res: Res[] = [];
   private readonly scopes: {
     cells: Cell[];
@@ -1553,6 +1566,11 @@ export class Runtime {
       case "arena":
         // 自身头与缓冲已在各自独立资源条目记账，此处仅报槽宽防外层 Rec 误计对齐空洞
         return { payload: 0, links: 0, padding: 0, slotStride: 24 };
+      case "inlinebuf": {
+        const elemStride = this.elemSizeFromDicts(v.dicts) || 8;
+        const total = 8 + v.cap * elemStride;
+        return { payload: total, links: 0, padding: 0, slotStride: total };
+      }
       case "hfn": {
         let payload = 0;
         let links = 8;
@@ -1936,6 +1954,19 @@ export class Runtime {
     return parts.join(", ");
   }
 
+  /** D394（设计卡 FC-12）：进入出口契约（ensures / invariant）纯只读观察上下文；必须与 exitContractRead 在 try/finally 中成对调用 */
+  enterContractRead(): void {
+    this.contractReadDepth++;
+  }
+
+  /** D394（设计卡 FC-12）：退出出口契约纯只读观察上下文；下溢立即抛内部断言 */
+  exitContractRead(): void {
+    if (this.contractReadDepth <= 0) {
+      throw new Error("jrt: contractReadDepth 下溢（未配对的 exitContractRead）");
+    }
+    this.contractReadDepth--;
+  }
+
   /** 内部读者（probe/GC/审计）或故障拆除期跳过宿主根独占校验，防止升格 FAULT_DURING_TEARDOWN */
   private isExclCheckSuppressed(): boolean {
     return this.internalReadDepth > 0 || this.exclTeardownDepth > 0 || this.gcDomain.teardownFaulting;
@@ -1985,6 +2016,8 @@ export class Runtime {
           site,
         );
       }
+      // D394（设计卡 FC-12）：出口契约纯只读观察仅豁免活跃独占标签的只读冲突，仍严拦 !accessTag.alive 与一切写访问
+      if (this.contractReadDepth > 0 && mode === "read") return;
       const kids = accessTag.children;
       for (let i = 0; i < kids.length; i++) {
         const c = kids[i]!;
@@ -2015,6 +2048,8 @@ export class Runtime {
       return;
     }
     if (carrier === undefined || carrier.roots.length === 0) return;
+    // D394（设计卡 FC-12）：出口契约纯只读观察豁免宿主载体与活跃独占标签之间的只读冲突（写访问仍严拦）
+    if (this.contractReadDepth > 0 && mode === "read") return;
     const roots = carrier.roots;
     for (let i = 0; i < roots.length; i++) {
       const c = roots[i]!;
@@ -2598,6 +2633,15 @@ export class Runtime {
           if (sb.res.live) {
             for (const c of sb.cells) {
               if (c !== null && c !== undefined && c.state === "alive") stack.push(c.value);
+            }
+          }
+          break;
+        }
+        case "inlinebuf": {
+          const ib = v as InlineBufV;
+          if (ib.buf.res.live) {
+            for (const c of ib.buf.cells) {
+              if (c.state === "alive") stack.push(c.value);
             }
           }
           break;
@@ -3885,8 +3929,8 @@ export class Runtime {
     return { typeIdx: 0 };
   }
 
-  /** 解析 Vec 元素类型的 GC 描述符（优先取 Vec.dicts[0].gcDesc，缺省时沿宿主 Loc 描述符路径查 whitebox(Vec).elemIdx） */
-  private resolveVecElemDesc(v: VecV | SlotBufV, targetLoc?: Value): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
+  /** 解析 Vec / SlotBuf / InlineBuf 元素类型的 GC 描述符（优先取 dicts[0].gcDesc，缺省时沿宿主 Loc 描述符路径查 whitebox.elemIdx） */
+  private resolveVecElemDesc(v: VecV | SlotBufV | InlineBufV, targetLoc?: Value): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
     const d0 = v.dicts?.[0];
     if (d0 !== undefined && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
       if (typeof d0.gcDesc === "number" && d0.gcDesc > 0) {
@@ -3919,7 +3963,7 @@ export class Runtime {
             }
             break;
           }
-          if (desc.kind === "whitebox" && (desc.container === "Vec" || desc.container === "SlotBuf") && desc.elemIdx > 0) {
+          if (desc.kind === "whitebox" && (desc.container === "Vec" || desc.container === "SlotBuf" || desc.container === "InlineBuf") && desc.elemIdx > 0) {
             const outDicts = v.dicts ?? curDicts;
             return { typeIdx: desc.elemIdx, ...(outDicts !== undefined ? { typeDicts: outDicts } : {}) };
           }
@@ -3927,7 +3971,7 @@ export class Runtime {
         }
       }
     }
-    const scanCells = v.k === "vec" ? v.buf.cells : v.cells;
+    const scanCells = v.k === "slotbuf" ? v.cells : v.buf.cells;
     for (const c of scanCells) {
       if (c !== null && c.gcElemTypeIdx > 0) {
         const outDicts = c.gcElemTypeDicts ?? v.dicts;
@@ -5868,7 +5912,7 @@ export class Runtime {
     if (name === "String" || name.startsWith("gc ") || name.startsWith("gc<")) return "shared";
     if (name.startsWith("gc(weak)")) return "trivial";
     if (name.startsWith("arena<") || name.startsWith("arena(mut)<") || name.startsWith("arena ")) return "trivial";
-    if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("heap ") || name === "AnyError") {
+    if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("InlineBuf<") || name.startsWith("heap ") || name === "AnyError") {
       return "unique";
     }
     const desc = this.types.get(name);
@@ -5896,6 +5940,8 @@ export class Runtime {
         return `Vec<${d.t}>`;
       case "slotbuf":
         return `SlotBuf<${d.t}>`;
+      case "inlinebuf":
+        return `InlineBuf<${d.t}, ${d.cap}>`;
       case "int":
         return d.w ?? "i64";
       case "char":
@@ -6335,6 +6381,21 @@ export class Runtime {
           },
         ];
       }
+      case "inlinebuf": {
+        return [
+          () => {
+            // P-39 Q5/R-6=A：先将 len 收到 0（脱离容器，GC 不再扫描已摘前缀），再按 LIFO [len-1..0] 析构（带瞬态镜像根保 GC 零漏根），最后标记释放
+            const buf = v.buf;
+            if (!buf.res.live) throw new Violation("DOUBLE_DROP", `InlineBuf 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
+            const elemGc = this.resolveVecElemDesc(v);
+            const elems = buf.cells.splice(0, buf.cells.length);
+            this.runThenReleaseOnRecoverable(
+              () => this.dropDetachedCells(elems, site, true, elemGc.typeIdx, elemGc.typeDicts),
+              () => this.release(buf.res, "inlinebuf", site),
+            );
+          },
+        ];
+      }
       case "slotbuf": {
         return [
           () => {
@@ -6594,6 +6655,199 @@ export class Runtime {
       this.prof.onVecNew(v, buf, buf.res.id, cap, this.elemSizeFromDicts(dicts));
     }
     return v;
+  }
+
+  inlineBuf(t: string, cap: number, site: string, dicts?: readonly Value[]): InlineBufV {
+    const buf: Buf = { res: this.newRes("buf", `InlineBuf<${t}, ${cap}>`, site), cells: [] };
+    return { k: "inlinebuf", t, cap, buf, ...(dicts !== undefined ? { dicts } : {}) };
+  }
+
+  private inlineBufOf(v: Value, site: string): InlineBufV {
+    const d = this.deref(v, site);
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "inlinebuf") {
+      if (!d.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
+      return d;
+    }
+    throw new TypeConfusion(`jrt：期望 InlineBuf，得到 ${describe(d)} @${site}`);
+  }
+
+  pushInlineBuf(target: Value, item: Value, site: string): void {
+    let ib: InlineBufV;
+    try {
+      this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      ib = this.inlineBufOf(target, site);
+      this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+      if (ib.buf.cells.length >= ib.cap) {
+        throw new Fault("BAD_LENGTH", `InlineBuf.push 容量已满（len=${ib.buf.cells.length}, cap=${ib.cap}）`, site);
+      }
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
+    const elemTy = this.dictSlotTy(ib.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const pushedCell = new Cell(this.nextId++, `${ib.t}[${ib.buf.cells.length}]`, val, "alive", true, site, elemTy);
+    pushedCell.gcElemTypeIdx = elemGc.typeIdx;
+    pushedCell.gcElemTypeDicts = elemGc.typeDicts;
+    ib.buf.cells.push(pushedCell);
+  }
+
+  private tryPushInlineBuf(target: Value, item: Value, site: string): Value {
+    let ib: InlineBufV;
+    try {
+      this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      ib = this.inlineBufOf(target, site);
+      this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
+    const elemTy = this.dictSlotTy(ib.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
+    const slotDicts = ib.dicts !== undefined && ib.dicts.length > 0 ? [ib.dicts[0]!] : undefined;
+    if (ib.buf.cells.length >= ib.cap) {
+      return this.enumv("SlotPut", "Full", [val], slotDicts);
+    }
+    const idx = ib.buf.cells.length;
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const pushedCell = new Cell(this.nextId++, `${ib.t}[${idx}]`, val, "alive", true, site, elemTy);
+    pushedCell.gcElemTypeIdx = elemGc.typeIdx;
+    pushedCell.gcElemTypeDicts = elemGc.typeDicts;
+    ib.buf.cells.push(pushedCell);
+    return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")], slotDicts);
+  }
+
+  private popInlineBuf(target: Value, site: string): Value {
+    this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
+    const ib = this.inlineBufOf(target, site);
+    this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+    const c = ib.buf.cells.pop();
+    if (c === undefined) return null;
+    const out = c.value;
+    c.state = "moved";
+    c.dead = true;
+    c.gen++;
+    return out;
+  }
+
+  private clearInlineBuf(target: Value, site: string): void {
+    this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
+    const ib = this.inlineBufOf(target, site);
+    this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const elems = ib.buf.cells.splice(0, ib.buf.cells.length);
+    this.dropDetachedCells(elems, site, true, elemGc.typeIdx, elemGc.typeDicts);
+  }
+
+  private truncateInlineBuf(target: Value, newLen0: Value, site: string): void {
+    this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
+    const ib = this.inlineBufOf(target, site);
+    this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+    const nv = this.val(newLen0, site);
+    if (!isInt(nv)) throw new TypeConfusion(`jrt：InlineBuf.truncate 长度期望整数 @${site}`);
+    const newLen = Number(nv.v);
+    if (newLen >= ib.buf.cells.length) return;
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const elems = ib.buf.cells.splice(newLen, ib.buf.cells.length - newLen);
+    this.dropDetachedCells(elems, site, true, elemGc.typeIdx, elemGc.typeDicts);
+  }
+
+  private insertInlineBuf(target: Value, idx0: Value, item: Value, site: string): void {
+    let ib: InlineBufV;
+    let idxNum: number;
+    try {
+      this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      ib = this.inlineBufOf(target, site);
+      this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+      const iv = this.val(idx0, site);
+      if (!isInt(iv)) throw new TypeConfusion(`jrt：InlineBuf.insert 下标期望整数 @${site}`);
+      idxNum = Number(iv.v);
+      if (ib.buf.cells.length >= ib.cap) {
+        throw new Fault("BAD_LENGTH", `InlineBuf.insert 容量已满（len=${ib.buf.cells.length}, cap=${ib.cap}）`, site);
+      }
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
+    const elemTy = this.dictSlotTy(ib.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const insertedCell = new Cell(this.nextId++, `${ib.t}[${idxNum}]`, val, "alive", true, site, elemTy);
+    insertedCell.gcElemTypeIdx = elemGc.typeIdx;
+    insertedCell.gcElemTypeDicts = elemGc.typeDicts;
+    ib.buf.cells.splice(idxNum, 0, insertedCell);
+  }
+
+  private tryInsertInlineBuf(target: Value, idx0: Value, item: Value, site: string): Value {
+    let ib: InlineBufV;
+    let idxNum: number;
+    try {
+      this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      ib = this.inlineBufOf(target, site);
+      this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+      const iv = this.val(idx0, site);
+      if (!isInt(iv)) throw new TypeConfusion(`jrt：InlineBuf.try_insert 下标期望整数 @${site}`);
+      idxNum = Number(iv.v);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
+    const elemTy = this.dictSlotTy(ib.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
+    const slotDicts = ib.dicts !== undefined && ib.dicts.length > 0 ? [ib.dicts[0]!] : undefined;
+    if (ib.buf.cells.length >= ib.cap) {
+      return this.enumv("SlotPut", "Full", [val], slotDicts);
+    }
+    const elemGc = this.resolveVecElemDesc(ib, target);
+    const insertedCell = new Cell(this.nextId++, `${ib.t}[${idxNum}]`, val, "alive", true, site, elemTy);
+    insertedCell.gcElemTypeIdx = elemGc.typeIdx;
+    insertedCell.gcElemTypeDicts = elemGc.typeDicts;
+    ib.buf.cells.splice(idxNum, 0, insertedCell);
+    return this.enumv("SlotPut", "Placed", [this.int(BigInt(idxNum), "isize")], slotDicts);
+  }
+
+  private removeInlineBuf(target: Value, idx0: Value, site: string): Value {
+    this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
+    const ib = this.inlineBufOf(target, site);
+    this.checkBufExcl(ib.buf, "write", 0, Infinity, true, site);
+    const iv = this.val(idx0, site);
+    if (!isInt(iv)) throw new TypeConfusion(`jrt：InlineBuf.remove 下标期望整数 @${site}`);
+    const idxNum = Number(iv.v);
+    const [c] = ib.buf.cells.splice(idxNum, 1);
+    if (c === undefined) throw new Fault("INDEX_OUT_OF_BOUNDS", `InlineBuf.remove 下标 ${idxNum} 越界`, site);
+    const out = c.value;
+    c.state = "moved";
+    c.dead = true;
+    c.gen++;
+    return out;
+  }
+
+  private swapInlineBuf(recv: Value, base: InlineBufV, a0: Value, a1: Value, site: string): void {
+    this.writeGate(recv, "write", site);
+    if (isLoc(recv)) this.checkLocExcl(recv, "write", site);
+    this.checkBufExcl(base.buf, "write", 0, Infinity, true, site);
+    const iv = this.val(a0, site);
+    const jv = this.val(a1, site);
+    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：InlineBuf.swap 下标期望整数 @${site}`);
+    const ii = Number(iv.v);
+    const jj = Number(jv.v);
+    if (ii === jj) return;
+    const ci = base.buf.cells[ii]!;
+    const cj = base.buf.cells[jj]!;
+    const tmp = ci.value;
+    ci.value = cj.value;
+    cj.value = tmp;
+    ci.gen++;
+    cj.gen++;
   }
 
   private vecOf(v: Value, site: string): VecV {
@@ -6884,15 +7138,22 @@ export class Runtime {
         return n < 0n ? 0n : n;
       }
     }
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "inlinebuf") {
+      if (!d.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
+      this.checkBufExcl(d.buf, "read", 0, Infinity, true, site);
+      return BigInt(d.buf.cells.length);
+    }
     const vv = this.vecOf(d, site);
     this.checkBufExcl(vv.buf, "read", 0, Infinity, true, site);
     return BigInt(vv.buf.cells.length);
   }
 
-  /** v.as_slice() / v.as_mut_slice()：视图持有当前缓冲区与代际号；mutable=true 在 Vec.buf 上建独占根标签 */
+  /** v.as_slice() / v.as_mut_slice()：视图持有当前缓冲区与代际号；mutable=true 在 Vec/InlineBuf.buf 上建独占根标签 */
   asSlice(target: Value, site: string, mutable = false): View {
     if (isLoc(target)) this.checkLocExcl(target, mutable ? "write" : "read", site);
-    const v = this.vecOf(target, site);
+    const d0 = this.deref(target, site);
+    const isIb = d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "inlinebuf";
+    const v: VecV | InlineBufV = isIb ? this.inlineBufOf(d0, site) : this.vecOf(target, site);
     const len = v.buf.cells.length;
     let exclTag: ExclTagNode | undefined;
     if (mutable) {
@@ -6902,6 +7163,7 @@ export class Runtime {
     } else {
       this.checkBufExcl(v.buf, "read", 0, len, false, site);
     }
+    const viewDicts = isIb ? (v.dicts !== undefined && v.dicts.length > 0 ? [v.dicts[0]!] : undefined) : v.dicts;
     return {
       k: "view",
       sb: null,
@@ -6910,7 +7172,7 @@ export class Runtime {
       lo: 0,
       hi: len,
       ...(mutable ? { mutable: true } : {}),
-      ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
+      ...(viewDicts !== undefined ? { dicts: viewDicts } : {}),
       ...(exclTag !== undefined ? { exclTag } : {}),
     };
   }
@@ -7143,7 +7405,8 @@ export class Runtime {
       }
       return { k: "loc", cell: c, gen: c.gen, path: [] };
     }
-    const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
+    const isIb = d !== null && typeof d === "object" && "k" in d && d.k === "inlinebuf";
+    const cells = isView(d) ? this.viewCells(d, site) : isIb ? this.inlineBufOf(d, site).buf.cells : this.vecOf(d, site).buf.cells;
     if (this.prof !== null) this.prof.onBoundsCheck();
     if (i < 0n || i >= BigInt(cells.length)) {
       throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${i} 不在 [0, ${cells.length})`, site);
@@ -7161,7 +7424,7 @@ export class Runtime {
         } else if (d.hostCell !== undefined) {
           this.prof.onFixedArrayAccess(d.hostCell, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
         }
-      } else {
+      } else if (!isIb) {
         const vv = d as VecV;
         this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
       }
@@ -7175,7 +7438,7 @@ export class Runtime {
         ...(d.exclTag !== undefined ? { exclTag: d.exclTag, exclLo: d.lo + idx, exclHi: d.lo + idx + 1, exclWhole: false } : {}),
       };
     }
-    const vv = d as VecV;
+    const vv = d as VecV | InlineBufV;
     return {
       k: "loc",
       cell: c,
@@ -8340,7 +8603,7 @@ export class Runtime {
       if (isView(base)) {
         return this.tmpRval(this.subSlice(base, lo, hi, site), site);
       }
-      if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
+      if (base !== null && typeof base === "object" && "k" in base && (base.k === "vec" || base.k === "inlinebuf")) {
         return this.tmpRval(this.subSlice(this.asSlice(base, site), lo, hi, site), site);
       }
       if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
@@ -8517,7 +8780,8 @@ export class Runtime {
       }
       return { k: "loc", cell: c, gen: c.gen, path: [] };
     }
-    const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
+    const isIb = d !== null && typeof d === "object" && "k" in d && d.k === "inlinebuf";
+    const cells = isView(d) ? this.viewCells(d, site) : isIb ? this.inlineBufOf(d, site).buf.cells : this.vecOf(d, site).buf.cells;
     if (iv.v < 0n || iv.v >= BigInt(cells.length)) {
       throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${cells.length})（编译期证明与运行期观测不一致）`, site);
     }
@@ -8533,7 +8797,7 @@ export class Runtime {
         } else if (d.hostCell !== undefined) {
           this.prof.onFixedArrayAccess(d.hostCell, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
         }
-      } else {
+      } else if (!isIb) {
         const vv = d as VecV;
         this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
       }
@@ -8651,6 +8915,7 @@ export class Runtime {
       }
       if (base.k === "vec") return { head: "Vec", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
       if (base.k === "slotbuf") return { head: "SlotBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
+      if (base.k === "inlinebuf") return { head: "InlineBuf", args: (base as { dicts?: readonly Value[] }).dicts ?? [] };
       if (base.k === "str") return { head: base.lit === true ? "literal" : "String", args: [] };
       if (base.k === "int") return { head: base.w ?? "i64", args: [] };
       if (base.k === "char") return { head: "char", args: [] };
@@ -8965,6 +9230,13 @@ export class Runtime {
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
       const cap = name === "with_capacity" ? Number((this.val(args[0], site) as IntV).v) : 0;
       return this.vec(tname, site, dicts, cap);
+    }
+    if (t === "InlineBuf" && name === "new") {
+      const elem = dicts?.[0];
+      const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
+      const capV = dicts?.[1];
+      const cap = isInt(capV) ? Number(capV.v) : 0;
+      return this.inlineBuf(tname, cap, site, dicts);
     }
     if (t === "SlotBuf" && (name === "new" || name === "with_capacity")) {
       const cv = this.val(args[0], site);
@@ -9500,6 +9772,14 @@ export class Runtime {
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
       return this.vec(tname, site, ds);
     }
+    if (head === "InlineBuf") {
+      const ds = dicts ?? td?.instanceDicts;
+      const elem = ds?.[0];
+      const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
+      const capV = ds?.[1];
+      const cap = isInt(capV) ? Number(capV.v) : 0;
+      return this.inlineBuf(tname, cap, site, ds);
+    }
     if (head === "nul" || head === "T?" || (td?.name?.endsWith("?") ?? false) || (td?.name?.startsWith("T?<") ?? false)) return null;
     if (head === "handle" || head.startsWith("handle ") || (td?.name?.startsWith("handle ") ?? false) || (td?.name?.startsWith("handle<") ?? false)) return null;
     if (head === "gc(weak)" || head.startsWith("gc(weak)") || (td?.name?.startsWith("gc(weak)") ?? false)) return null;
@@ -9558,6 +9838,33 @@ export class Runtime {
             );
           }
           return cloned;
+        }
+        case "inlinebuf": {
+          if (!d.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
+          const elemGc = this.resolveVecElemDesc(d);
+          const elemTy = this.dictSlotTy(d.dicts?.[0]);
+          const clonedCells: Cell[] = [];
+          try {
+            for (let idx = 0; idx < d.buf.cells.length; idx++) {
+              const c = d.buf.cells[idx]!;
+              const cv = this.valClone(c.value, site);
+              const nc = new Cell(this.nextId++, `${d.t}[${idx}]`, cv, "alive", true, site, elemTy);
+              nc.gcElemTypeIdx = elemGc.typeIdx;
+              nc.gcElemTypeDicts = elemGc.typeDicts;
+              clonedCells.push(nc);
+            }
+          } catch (err) {
+            if (clonedCells.length > 0) this.dropDetachedCells(clonedCells, site, true, elemGc.typeIdx, elemGc.typeDicts);
+            throw err;
+          }
+          const buf: Buf = { res: this.newRes("buf", `InlineBuf<${d.t}, ${d.cap}>`, site), cells: clonedCells };
+          return {
+            k: "inlinebuf",
+            t: d.t,
+            cap: d.cap,
+            buf,
+            ...(d.dicts ? { dicts: d.dicts } : {}),
+          };
         }
         case "box": {
           if (!d.res.live) throw new Violation("UAF", `堆对象（分配于 ${d.res.site}）已释放`, site);
@@ -9654,6 +9961,12 @@ export class Runtime {
           return occ;
         }
         return null;
+      case BUILTIN_PRECOND_HOST.InlineBuf:
+        if (base !== null && typeof base === "object" && "k" in base && base.k === "inlinebuf") {
+          if (!base.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
+          return BigInt(base.buf.cells.length);
+        }
+        return null;
       case BUILTIN_PRECOND_HOST.Slice:
       case BUILTIN_PRECOND_HOST.MutSlice:
         if (isView(base) && base.sb === null) {
@@ -9671,6 +9984,10 @@ export class Runtime {
   private builtinCapForPrecond(host: BuiltinPrecondHost, base: Value, site: string): bigint | null {
     if (host === BUILTIN_PRECOND_HOST.SlotBuf && base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
       if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
+      return BigInt(base.cap);
+    }
+    if (host === BUILTIN_PRECOND_HOST.InlineBuf && base !== null && typeof base === "object" && "k" in base && base.k === "inlinebuf") {
+      if (!base.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
       return BigInt(base.cap);
     }
     return null;
@@ -9887,6 +10204,56 @@ export class Runtime {
         case "clear":
           this.slotClear(recv, base, site);
           return undefined;
+      }
+    }
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "inlinebuf") {
+      if (!base.buf.res.live) throw new Violation("UAF", `InlineBuf 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
+      switch (name) {
+        case "len":
+          return this.int(this.len(recv, site), "isize");
+        case "cap":
+          return this.int(BigInt(base.cap), "isize");
+        case "is_empty":
+          return this.len(recv, site) === 0n;
+        case "is_full":
+          return this.len(recv, site) === BigInt(base.cap);
+        case "push":
+          this.pushInlineBuf(recv, a0, site);
+          return undefined;
+        case "try_push":
+          return this.tryPushInlineBuf(recv, a0, site);
+        case "pop":
+          return this.popInlineBuf(recv, site);
+        case "clear":
+          this.clearInlineBuf(recv, site);
+          return undefined;
+        case "truncate":
+          this.truncateInlineBuf(recv, a0, site);
+          return undefined;
+        case "insert":
+          this.insertInlineBuf(recv, a0, args[1], site);
+          return undefined;
+        case "try_insert":
+          return this.tryInsertInlineBuf(recv, a0, args[1], site);
+        case "remove":
+          return this.removeInlineBuf(recv, a0, site);
+        case "swap":
+          this.swapInlineBuf(recv, base, a0, args[1], site);
+          return undefined;
+        case "as_slice":
+          return this.asSlice(recv, site, false);
+        case "as_mut_slice":
+          return this.asSlice(recv, site, true);
+        case "get":
+        case "get_opt": {
+          const i = this.val(a0, site);
+          const n = this.len(recv, site);
+          const inRange = isInt(i) && i.v >= 0n && i.v < n;
+          if (!inRange && this.prof !== null) this.prof.onBoundsCheck();
+          const got = inRange && isInt(i) ? this.use(this.elemLoc(base, i.v, site), site) : null;
+          if (name === "get_opt") return got;
+          return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
+        }
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
@@ -10715,6 +11082,7 @@ export class Runtime {
       case "box":
       case "vec":
       case "slotbuf":
+      case "inlinebuf":
       case "guard":
       case "arena":
       case "gc_guard":
@@ -11018,6 +11386,9 @@ export class Runtime {
           return;
         case "slotbuf":
           for (const c of v0.cells) if (c !== null && c.state === "alive") this.probe(c.value, site, seen);
+          return;
+        case "inlinebuf":
+          for (const c of this.inlineBufOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);
           return;
         case "res":
           if (v0.mv === true) return;

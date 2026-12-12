@@ -98,6 +98,7 @@ const RUNTIME_RELEASE_OWNED_BUILTINS: ReadonlySet<string> = new Set([
   "String",
   "Vec",
   "SlotBuf",
+  "InlineBuf",
   "BumpArena",
   "AnyError",
   "Fiber",

@@ -1,0 +1,9 @@
+// case: E0515-N99
+// spec: R02 §2、R05 §7.5（P39-1 反例）：裸泛型形参 T 缺 NonView 约束传入 InlineBuf<T, 4> 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct BadWrap<T> {
+  buf: InlineBuf<T, 4>
+}

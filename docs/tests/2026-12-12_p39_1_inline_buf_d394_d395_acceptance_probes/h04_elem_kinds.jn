@@ -1,0 +1,58 @@
+// H04 元素形态矩阵（jrt ↔ C99 对拍）：ZST 元素、带 drop 钩子的 ZST、String、Vec<heap i64>、i64?、u8、嵌套 struct；Clone 深拷贝隔离与 Default
+struct E {}
+struct Pt {
+  x: i64
+  y: u8
+}
+struct Holder {
+  tag: u8
+  b: InlineBuf<Pt, 3>
+}
+fn main() -> i64 {
+  var acc: i64 = 0
+  var ze: InlineBuf<E, 3> = InlineBuf.new()
+  ze.push(E {})
+  ze.push(E {})
+  val e0: E = ze[1]
+  val ep: E? = ze.pop()
+  acc = acc + ze.len().as<i64>()
+
+  var ss: InlineBuf<String, 2> = InlineBuf.new()
+  ss.push(String.from_str("ab"))
+  ss.push(String.from_str("cde"))
+  val ss2: InlineBuf<String, 2> = ss.clone()
+  ss[0] = String.from_str("zzzz")
+  acc = acc + ss[0].len().as<i64>() * 10 + ss2[0].len().as<i64>() * 100 + ss2[1].len().as<i64>() * 1000
+
+  var vv: InlineBuf<Vec<heap i64>, 2> = InlineBuf.new()
+  var v0: Vec<heap i64> = Vec.new()
+  v0.push(new heap i64 { 5 })
+  vv.push(own v0)
+  vv[0].push(new heap i64 { 6 })
+  val vv2: InlineBuf<Vec<heap i64>, 2> = vv.clone()
+  vv[0].clear()
+  acc = acc + vv2[0].len().as<i64>() * 10000 + vv[0].len().as<i64>()
+
+  var on: InlineBuf<i64?, 3> = InlineBuf.new()
+  on.push(null)
+  on.push(7)
+  val o1: i64? = on[1]
+  acc = acc + match o1 {
+    null -> 0
+    some(z) -> z * 100000
+  }
+
+  var u: InlineBuf<u8, 3> = InlineBuf.new()
+  u.push(250)
+  u.push(3)
+  acc = acc + u[0].as<i64>() + u[1].as<i64>()
+
+  var h: Holder = Holder { tag: 1, b: InlineBuf.new() }
+  h.b.push(Pt { x: 9, y: 2 })
+  acc = acc + h.b[0].x * 1000000 + h.b[0].y.as<i64>()
+
+  val d: InlineBuf<Pt, 4> = InlineBuf.default()
+  acc = acc + d.len().as<i64>() + d.cap().as<i64>() * 10000000
+  assert(acc == 49723496)
+  return acc
+}

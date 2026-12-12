@@ -1,0 +1,15 @@
+// expect 0：包装器 as_slice 返回 Place(self)（T = i64 时也须放行，P39-Q3 推演）
+struct W { b: InlineBuf<i64, 4> }
+impl W {
+  pub fn view(self) -> []i64 {
+    return self.b.as_slice()
+  }
+}
+fn main() -> isize {
+  var ib: InlineBuf<i64, 4> = InlineBuf.new()
+  ib.push(5)
+  val w: W = W { b: own ib }
+  val s: []i64 = w.view()
+  assert(s[0] == 5)
+  return s.len()
+}

@@ -1,0 +1,6 @@
+```jenny_decl
+module case.m
+
+pub const K: isize = 4
+pub const J: isize = 5
+```

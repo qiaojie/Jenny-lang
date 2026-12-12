@@ -9,7 +9,7 @@ Jenny organizes memory along a spectrum from **static zero-cost ownership** to *
 ## 1. Domain Selection Decision Tree
 
 1. **Tree-shaped / single owner** (80% of code):
-   - Known size, stack-local $\rightarrow$ **Inline value** (`struct`, `enum`, `[N]T`)
+   - Known size, stack-local $\rightarrow$ **Inline value** (`struct`, `enum`, `[N]T`, or **`InlineBuf<T, const N>`** for zero-heap variable-length inline buffer with `UniqueMove`/`NeedsDrop` elements and slice projection `as_slice`/`as_mut_slice`)
    - Runtime-known fixed length inside one function frame, trivial elements $\rightarrow$ **`new stack [n]T { fill: v }`** (natural type is `mut []T`, coerces to `[]T`)
    - Recursive type (`enum` AST/list), dynamically sized, or transferred across scopes $\rightarrow$ **`heap T` / `heap? T` / `Vec<T>`**
 2. **Non-tree (cross-references, back-edges, secondary indices, callbacks)**:
@@ -111,7 +111,11 @@ pub fn link_two() -> i64 ! HandleError {
   - Default checked access (returns `! ArenaError`): `val node: AstNode = p.get()?`, `p.set(new_node)?`, `var m = p.get_mut()?`, `val elem_ptr: arena T = kids.at(i)`, `val view: []T = kids.get()?`, and **`val mview: mut []T = mut_buf.get_mut()?`** *(locks whole slice in `active_slice_muts` + `KR`, returning a first-class exclusive `mut []T` view with zero per-element runtime checks; derived views cannot escape the function `E0328`)*.
   - `@safe("reason")` on a statement or `fn` unlocks direct `*p`, `p.field`, `p.method()` without `! ArenaError` (panics on stale/aliased access at runtime; static local-escape still rejected by `E0322`).
 
-### 3.4 Stack Dynamic Buffer (`new stack`) & `SlotBuf<T>`
+### 3.4 Stack Dynamic Buffer (`new stack`), `InlineBuf<T, const N>` & `SlotBuf<T>`
+- **`InlineBuf<T: NonView, const N: isize>` (`P-39`)**: Zero-heap-allocation fixed-capacity inline ordered buffer (`var b: InlineBuf<i64, 8> = InlineBuf.new()` or `InlineBuf.default()`):
+  - Physical layout `{ len: isize, data: [N]T }` inline in stack/struct ($N \ge 0$ and total size $\le \texttt{isize.MAX}$, else `E0344`; `InlineBuf<view, N>` is `E0515`). `UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable` (cannot live in `BumpArena` `E0327`).
+  - Supports `push`/`try_push` (returns `SlotPut<T>`), `pop`, `insert`/`try_insert`, `remove`, `swap`, `clear`, `truncate`, `get`/`get_opt`, `b[i]`/`b[i] = x`, `b[lo..hi]`, `as_slice()`/`as_mut_slice()`, `for x in b`/`b.enumerate()`, `Default`, `Clone` (no auto `Eq`/`Ord`/`Hash`; no `for own x in own b` `E0345`).
+  - Live-prefix GC composite root: when `T` contains `gc U`, GC traces strictly `[0, len)` and never touches uninitialized `[len, N)`; drops run in LIFO `[len-1..0]` order. Ideal building block for `SmallVec<T, const N>` and stack-allocated queues.
 - **`new stack`**: `val scratch = new stack [n]i64 { fill: 0 }` creates a runtime-sized **`mut []i64`** exclusive mutable slice on the side-stack (`n: isize`, `T: TrivialCopy`; for `0..n` loops, `0` automatically infers as `isize`). Zero heap allocation; elements are mutable in place via `scratch[i] = val` or `scratch.swap(i, j)` directly on `val scratch` (use `var scratch` only if rebinding the slice header), and `scratch` coerces to read-only `[]i64` when passed to read-only APIs. Cannot be returned (`E0207`) or stored in structs (`E0203`).
   - To narrow an exclusive slice borrow from `Vec<T>` / `[N]T`, prefer an inline temporary `work(v.as_mut_slice())` or a small helper function (`if true { ... }` only as fallback—Jenny has no bare `{ ... }` block statement).
 - **`SlotBuf<T: NonView>`**: Fixed-capacity heap slot pool (`var pool: SlotBuf<Job> = SlotBuf.new(16)`):

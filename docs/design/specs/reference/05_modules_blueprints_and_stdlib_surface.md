@@ -50,7 +50,7 @@
 - **无隐式放宽（`FV-6`、`FV-7`、`FV-9`）**：类型别名与泛型实例化不改变定义模块；跨模块 `impl` 块（含同包其他模块对 `S` 的 `impl`）**不获得**访问 `S` 私有字段的特权（同包跨模块需共享字段时使用 `pkg`）；`pub import` 重导出保留源声明模块身份；私有字段仍与 `impl` 方法共享结构体成员命名空间（同名报 `E0317`）；
 - **`.jni` 蓝图表示**：`pub` / `pkg` 结构体的私有字段正常写在 `.jni` 的 `struct` 声明中（无修饰符，不受 `E0118` 限制），以便下游直接确定内存布局、所有权与自动标记特征及 `invariant`；
 - **枚举 / 错误变体载荷（`FV-10`）**：`enum` 与 `error` 记录变体字段随变体本身公开，不设可见性修饰符（文法走 `VariantField`，写 `pub` / `pkg` 报 `E0105`）；
-- **内建不透明类型与运行期边界（`FV-9`、`FV-11`）**：内建不透明结构体（如 `Vec`、`String`、`SlotBuf` 等）的内部布局字段继续报 `E0339`（`Range` / `RangeInclusive` 的 `pub start` / `pub end` 正常公开）；字段可见性纯属编译期静态规则，不改变已通过检查程序的运行期语义。
+- **内建不透明类型与运行期边界（`FV-9`、`FV-11`）**：内建不透明结构体（如 `Vec`、`String`、`SlotBuf`、`InlineBuf` 等）的内部布局字段继续报 `E0339`（`Range` / `RangeInclusive` 的 `pub start` / `pub end` 正常公开）；字段可见性纯属编译期静态规则，不改变已通过检查程序的运行期语义。
 
 ---
 
@@ -78,6 +78,7 @@
 - **`requires <cond> [else E.Variant]`**：前置条件；返回类型为 `T ! E` 时可写 `else` 自动映射——编译器在函数入口织入 `if !(cond) { raise E.Variant }`；
 - **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）。`old(expr)` 的 `expr` 须为 `TrivialCopy` 或 `SharedValue`（快照即复制或 `retain`）；`UniqueMove` 表达式无法快照，需比较时取标量投影（如 `old(self.items.len())`）；
 - **`invariant <cond>` / `invariant { <cond1> <cond2> ... }`**：`struct` 内声明（块形式等于各表达式之合取），构造完成时与任何 `pub fn` 调用前后恒成立；
+- **出口契约纯只读逻辑观察豁免（`D394`）**：在返回点与 `raise` 出口校验 `ensures` 或 `invariant` 契约表达式时，契约表达式对宿主与形参执行的**纯只读观察**（如返回 `mut []T` 视图的方法在其 `ensures result.len() == self.len()` 中读取 `self.len()`，或局部存在尚存活的 `mut` 视图时于出口检查宿主 `invariant`）豁免活跃独占视图读冲突检查（不触发 `jrt` 参考执行预言机故障 `EXCLUSIVE_VIOLATION`）；该豁免严格限定于纯只读访问，对已失效标签（`!alive`）的观测以及契约体内的任何写入冲突仍按原规则严格拦截。
 - **两阶段验证与内建故障例外**：用户契约在 Debug 构建织入**运行期断言**（违例触发可恢复级故障 `CONTRACT_VIOLATION`，见 [`R04 §6.5`](./04_errors_and_effects.md)）；编译期仅做朴素区间静态求证，证不出不报错；Release 构建可关闭用户运行期断言（性能收益归**目标值（待实测）**）。**内建尺寸 / 下标前置条件例外**：语言内建 `.jni` 蓝图上的尺寸 / 下标 `requires` 保留作前置条件说明与静态证明依据，但其运行期违例按 [`R04 §6.5`](./04_errors_and_effects.md) 报专用故障（尺寸类报 `BAD_LENGTH`，下标类报 `INDEX_OUT_OF_BOUNDS`）且始终检查（Release 不关闭，静态可证时省去），**不报 `CONTRACT_VIOLATION`**。
 
 ---
@@ -176,7 +177,7 @@ warn_gc_self_cycles = true
 3. **名字四类**：
    - **值绑定**：局部 `val` / `var`、形参、`self`、闭包捕获项与形参、`for` 绑定、模式绑定、`catch e`；
    - **值声明**：本模块自由函数与常量，以及成员导入引入的值绑定；
-   - **类型**：本模块声明或导入的类型、泛型形参、`Self`，以及内建类型名（标量、`str` / `String` / `literal`、`Vec`、`SlotBuf`、`SlotPut`、`BumpArena`、`AnyError` 等）；
+   - **类型**：本模块声明或导入的类型、泛型形参、`Self`，以及内建类型名（标量、`str` / `String` / `literal`、`Vec`、`SlotBuf`、`SlotPut`、`InlineBuf`、`BumpArena`、`AnyError` 等）；
    - **模块**：`import` 引入的模块（取路径末段；路径各段可作限定前缀；末段相同而路径不同的两模块可同时导入；导入路径首段同样按模块名登记）、`import c … as X` 别名、包根 `std`；
 4. **唯一性（声明处报错）**：
    - **跨层（`E0316_NAME_SHADOWS_OUTER_NAME`）**：值绑定不得与任一可见模块（含导入路径首段）、类型、值声明同名；泛型形参与嵌套类型声明不得与任一可见模块、类型同名。由此点分路径首段的含义不随内层声明改变；值绑定之间**跨作用域**遮蔽不受限；
@@ -331,7 +332,7 @@ pub fn alloc_demo(own p0: Packet) -> heap Packet {
 
 ### 6.3 释放与取出
 
-- **释放（`drop x`）**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 $\sigma(x) = \texttt{Moved}$（[`R08 §3.4`](./08_ownership_and_borrowing.md)）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / 自定义 `drop` 栈值做完整合成析构，`String` 按两态释放。用户定义的 `pub fn drop(own self)` 仅作析构钩子，不可直接调用（`E0220`）；对 `TrivialCopy` 或视图写 `drop` 报 `E0221`；函数调用形态 `drop(x)` 报 `E0111`；
+- **释放（`drop x`）**：语句 `drop x` 提前执行 `x` 的作用域出口动作，之后 $\sigma(x) = \texttt{Moved}$（[`R08 §3.4`](./08_ownership_and_borrowing.md)）——`heap T` 析构 pointee 并释放堆壳，`Vec` / `SlotBuf` / `InlineBuf` / 自定义 `drop` 栈值做完整合成析构，`String` 按两态释放。用户定义的 `pub fn drop(own self)` 仅作析构钩子，不可直接调用（`E0220`）；对 `TrivialCopy` 或视图写 `drop` 报 `E0221`；函数调用形态 `drop(x)` 报 `E0111`；
 - **取出**：`opt.take()`（`heap? T` / `T?` 槽位取出并置 `null`）、`v.pop()`、`buf.take(idx)`（`SlotBuf`）把值移交给调用方，不是释放操作。
 
 ```jenny
@@ -386,6 +387,19 @@ pub fn drop_and_reinit() -> isize {
 
 内建可空类型 `T?` 提供 `some(v)` / `null` 与 `.take()`（可空槽位移出并置 `null`，供单次消费范式）；错误侧 API（`error_code` / `variant_name` / `message` / `declared_message` / `format` / `to_any_error` / `into_parent` 等）由编译器合成（[`R04 §1.1`](./04_errors_and_effects.md)、[`R17 §4`](./17_builtins_registry.md)）；`format_with_trace()` 随 `v0.4` `ErrorTrace`（[`R04 §2.5`](./04_errors_and_effects.md)）生效。
 
+### 7.5 `InlineBuf<T: NonView, const N: isize>`：内联定容有序缓冲区
+
+内建白盒定容内联容器（零堆分配，物理布局 `{ len: isize, data: [N]T }`，用于栈上定容缓冲与标准库 `SmallVec<T, const N>` 等构造）：
+
+- **创建、容量与常量约束**：`InlineBuf.new() -> InlineBuf<T, N>` 与 `Default.default()` 创建空缓冲区（`len == 0 && cap == N`；无上下文标注时按 [`R01 §1.1`](./01_declarations_expressions_and_control_flow.md) 报 `E0311`）；容量 `N` 须为编译期 `isize` 常量且满足 $N \ge 0$ 与物理总尺寸 $\le \texttt{isize.MAX}$（否则报 `E0344`）；`T` 须满足 `NonView` 与隐式 $\lnot\text{IsExclusiveView}$（视图类型实参统一报 `E0515`）；禁止 `InlineBuf { ... }` 字段构造（`E0315`）与用户固有 `impl`（`E0513`）；
+- **推进、插入、取出与满容分支**：
+  - `len()` / `cap()` / `is_empty()` / `is_full()` 查询活前缀状态；
+  - `push(mut self, own item: T)` 满容触发可恢复级故障 `BAD_LENGTH`（并先析构传入 `item` 防泄漏）；`try_push(mut self, own item: T) -> SlotPut<T>` 成功返回 `SlotPut.Placed(idx)`，满容以 `SlotPut.Full(item)` 原样交回；
+  - `insert(mut self, idx: isize, own item: T)` 与 `try_insert(mut self, idx: isize, own item: T) -> SlotPut<T>` 先校验 `0 <= idx && idx <= self.len()`（违者触发 `INDEX_OUT_OF_BOUNDS`），再判满容（`insert` 触发 `BAD_LENGTH`，`try_insert` 返回 `SlotPut.Full(item)`）；
+  - `pop(mut self) -> T?`、`remove(mut self, idx: isize) -> T`（`0 <= idx < len`，越界报 `INDEX_OUT_OF_BOUNDS`）、`swap(mut self, i: isize, j: isize)`（越界报 `INDEX_OUT_OF_BOUNDS`）、`truncate(mut self, new_len: isize)`（`new_len < 0` 报 `BAD_LENGTH`，`new_len >= len` 为无操作）与 `clear(mut self)`；
+- **下标、切片与遍历**：支持 `b[i]` / `b[i] = item` / `b.get(i)` / `b.get_opt(i)`、`b.as_slice() -> []T` / `b.as_mut_slice(mut self) -> mut []T`、`b[i..j]` / `b[i..=j]`（区间切片返回只读 `[]T`）以及借用遍历 `for x in b` / `b.enumerate()`；不提供消费遍历 `for own x in own b`（报 `E0345`）；支持 `Clone`（条件 `T: Clone`），不自动合成 `Eq` / `Ord` / `Hash`；
+- **所有权、析构与 GC 活前缀复合根**：恒为 `UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`（禁入 `BumpArena`，报 `E0327`），`Send`/`Sync`/`DomainBound`/`TreeOnly`/`MayContainStrongGc` 按内建白盒容器规则透传元素类型 `T`（[`R06 §6.1`](./06_memory_model_and_axioms.md)）。`clear` / `truncate` / `drop` 先缩减 `len` 脱离容器再按 LIFO 逆序 `[len-1 .. 0]` 析构元素并清零腾空槽位；含 `GcTrace` 元素时按 [`R13 §7`](./13_gc_and_managed_heap.md) 规则 5 仅扫描 `[0, len)` 活前缀，绝不接触未初始化尾部 `[len, N)`。
+
 ---
 
 ## 8. 最小标准库模块表、`E0339` 与 `std.mem` 受控白盒原语
@@ -400,7 +414,7 @@ pub fn drop_and_reinit() -> isize {
      - `std.process`（能力标签 `{Process}`）：进程状态与退出码控制（`exit_code`、`pid`）；
      - `std.math`（能力标签 $\emptyset$）：纯数值计算辅助函数（`abs_i64`、`min_i64`、`max_i64`、`clamp_i64`）；
      - `std.mem`（能力标签 $\emptyset$）：受控白盒内存交换与替换原语（`swap<T>`、`replace<T>`、`take<T>`，见 §8.1）。
-2. **已知类型未知成员 / 方法统一诊断（`E0339_UNKNOWN_MEMBER_OR_METHOD`）**：对任何已知类型（本包或导入包定义的 `struct` / `enum` / `error`、`dyn Trait`、内建标量、切片 `[]T` / `mut []T`、定长数组 `[N]T`、`Vec<T>`、`String` / `str` / `literal`、`SlotBuf<T>` 等），访问不存在的字段、调用不存在的实例方法或关联函数，编译期直接报 `E0339_UNKNOWN_MEMBER_OR_METHOD`（结构体构造字面量中的未知字段仍报 `E0314_CONSTRUCT_INIT_MISMATCH`）。
+2. **已知类型未知成员 / 方法统一诊断（`E0339_UNKNOWN_MEMBER_OR_METHOD`）**：对任何已知类型（本包或导入包定义的 `struct` / `enum` / `error`、`dyn Trait`、内建标量、切片 `[]T` / `mut []T`、定长数组 `[N]T`、`Vec<T>`、`String` / `str` / `literal`、`SlotBuf<T>`、`InlineBuf<T, N>` 等），访问不存在的字段、调用不存在的实例方法或关联函数，编译期直接报 `E0339_UNKNOWN_MEMBER_OR_METHOD`（结构体构造字面量中的未知字段仍报 `E0314_CONSTRUCT_INIT_MISMATCH`）。
 
 ### 8.1 `std.mem` 受控白盒内存原语
 

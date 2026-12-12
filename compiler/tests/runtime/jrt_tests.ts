@@ -1195,7 +1195,7 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     if (write.test(text)) found.set(st.name, text.includes("writeGate("));
   });
   // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
-  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "extendVecFromSlice", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "slotSet", "slotSwapSlots", "slotClear", "swapVec", "swapSlice", "swapArray", "pushStr", "clearStr"];
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "extendVecFromSlice", "removeVec", "pushInlineBuf", "tryPushInlineBuf", "popInlineBuf", "clearInlineBuf", "truncateInlineBuf", "insertInlineBuf", "tryInsertInlineBuf", "removeInlineBuf", "swapInlineBuf", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "slotSet", "slotSwapSlots", "slotClear", "swapVec", "swapSlice", "swapArray", "pushStr", "clearStr"];
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
@@ -2552,6 +2552,42 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(sb, "swap_slots", [rt.int(0n, "isize"), rt.int(2n, "isize")], S);
       },
     },
+    "InlineBuf.insert": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const b = rt.loc(rt.decl("b", rt.inlineBuf("i64", 4, S), true, S), [], S);
+        rt.call(b, "insert", [rt.int(1n, "isize"), rt.int(7n, "i64")], S);
+      },
+    },
+    "InlineBuf.try_insert": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const b = rt.loc(rt.decl("b", rt.inlineBuf("i64", 4, S), true, S), [], S);
+        rt.call(b, "try_insert", [rt.int(-1n, "isize"), rt.int(7n, "i64")], S);
+      },
+    },
+    "InlineBuf.remove": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const b = rt.loc(rt.decl("b", rt.inlineBuf("i64", 4, S), true, S), [], S);
+        rt.call(b, "remove", [rt.int(0n, "isize")], S);
+      },
+    },
+    "InlineBuf.swap": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const b = rt.loc(rt.decl("b", rt.inlineBuf("i64", 4, S), true, S), [], S);
+        rt.call(b, "push", [rt.int(1n, "i64")], S);
+        rt.call(b, "swap", [rt.int(0n, "isize"), rt.int(1n, "isize")], S);
+      },
+    },
+    "InlineBuf.truncate": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const b = rt.loc(rt.decl("b", rt.inlineBuf("i64", 4, S), true, S), [], S);
+        rt.call(b, "truncate", [rt.int(-1n, "isize")], S);
+      },
+    },
     "BumpArena.new": {
       fault: "BAD_LENGTH",
       run: (rt) => { rt.callStatic("BumpArena", "new", [rt.int(-1n, "isize")], S); },
@@ -2673,6 +2709,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   const mutSl = rt.call(vLoc, "as_mut_slice", [], S);
   const arr = rt.arr([rt.int(1n, "i64"), rt.int(2n, "i64")]);
   const sbLoc = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S), [], S);
+  const ibLoc = rt.loc(rt.decl("ib", rt.inlineBuf("i64", 4, S), true, S), [], S);
   const aLoc = rt.loc(rt.decl("a", rt.arenaNew(rt.int(128n, "isize"), S), true, S), [], S);
   const roSlice = rt.call(aLoc, "alloc_slice", [sl], S);
   const mutSlice = rt.call(aLoc, "alloc_slice_fill", [rt.int(1n, "isize"), rt.int(7n, "i64")], S);
@@ -2686,6 +2723,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   const samples: Record<string, { readonly val: unknown; readonly hint?: string }> = {
     "Vec<T>": { val: rt.val(vLoc, S) },
     "SlotBuf<T>": { val: rt.val(sbLoc, S) },
+    "InlineBuf<T, N>": { val: rt.val(ibLoc, S) },
     "[]T": { val: sl },
     "mut []T": { val: mutSl },
     "[N]T": { val: arr },
@@ -8894,6 +8932,286 @@ test("Std-Found-2b（P-42 v1.1）：jrt IEEE 754 单舍入 mul_add / round_ties_
   expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "carrying_add", [rt.int(2n, "u64"), rt.int(1n, "u64")], S), "非 bool carry");
   expectTypeConfusion(() => rt.call(rt.int(1n, "u64"), "widening_mul", [true], S), "非整数 widening_mul");
   expectTypeConfusion(() => rt.call(1.0, "mul_add", [rt.int(2n, "i64"), 3.0], S, "f64"), "非浮点 mul_add");
+});
+
+function runCheckedP39(
+  src: string,
+  file: string,
+  fnName: string,
+  expectKind: "pass" | "fault" = "pass",
+  opts: { readonly expectFaultSubstr?: string; readonly gcStress?: boolean } = {},
+) {
+  const verdict = checkerVerdict({
+    id: file,
+    corpus: "spec_corpus",
+    files: [{ name: file, text: src }],
+    knownGap: false,
+  });
+  assert.equal(
+    verdict.verdict,
+    "accepted",
+    `${file} 须通过 jenny check 零诊断前置校验，实得 ${verdict.verdict} [${verdict.codes.join(", ")}]`,
+  );
+  const ld = load(
+    verdict.asts.map((ast) => ({ file: ast.span.file, ast })),
+    1_000_000,
+    null,
+    opts.gcStress ? { gcAuditMode: "stress" } : undefined,
+  );
+  assert.deepEqual(ld.unsupported, [], `${file} 不应含不支持的构造`);
+  const f = ld.fns[fnName];
+  assert.ok(f !== undefined, `${file} 找不到函数 ${fnName}`);
+  const out = runOne(ld, fnName, () => f());
+  assert.equal(out.kind, expectKind, `${file}.${fnName} 期望 ${expectKind}，实得 ${out.kind}: ${out.detail}`);
+  if (opts.expectFaultSubstr !== undefined) {
+    assert.ok(
+      (out.detail ?? "").includes(opts.expectFaultSubstr),
+      `${file}.${fnName} 期望故障包含 ${opts.expectFaultSubstr}，实得 ${out.detail}`,
+    );
+  }
+  if (opts.gcStress) {
+    assert.ok(ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0, `${file}.${fnName} 须至少触发 1 次 GC 审计安全点`);
+  }
+}
+
+test("P39-1 InlineBuf<T, const N> 全栈语义：20 方法 + LIFO 逆序析构 + insert 越界先于满容 + 4 种宿主 GC stress 审计", () => {
+  // 1) LIFO 析构序（truncate / clear / 作用域出口 dropValue）+ 零堆分配验证
+  {
+    const order: number[] = [];
+    const rt = new Runtime(1_000_000, { gcAuditMode: "off" });
+    rt.defineType("DropLog", {
+      fields: ["id"],
+      hook: (self) => {
+        if (self !== null && typeof self === "object" && "k" in self && self.k === "rec") {
+          const id = self.f.id;
+          if (id !== null && typeof id === "object" && "k" in id && id.k === "int") order.push(Number(id.v));
+        }
+      },
+    });
+    const mk = (id: bigint) => rt.rec("DropLog", { id: rt.int(id, "i64") }, S);
+    rt.enter();
+    const cell = rt.decl("b", rt.inlineBuf("DropLog", 4, S), true, S);
+    const bLoc = rt.loc(cell, [], S);
+    rt.pushInlineBuf(bLoc, mk(1n), S);
+    rt.pushInlineBuf(bLoc, mk(2n), S);
+    rt.pushInlineBuf(bLoc, mk(3n), S);
+    rt.call(bLoc, "truncate", [rt.int(1n, "isize")], S);
+    assert.deepEqual(order, [3, 2], "truncate 须按 [len-1..new_len] 逆序析构");
+    rt.pushInlineBuf(bLoc, mk(4n), S);
+    rt.call(bLoc, "clear", [], S);
+    assert.deepEqual(order, [3, 2, 4, 1], "clear 须按 [len-1..0] 逆序析构");
+    rt.pushInlineBuf(bLoc, mk(5n), S);
+    rt.pushInlineBuf(bLoc, mk(6n), S);
+    rt.exit(S);
+    assert.deepEqual(order, [3, 2, 4, 1, 6, 5], "作用域出口 dropValue 须按 [len-1..0] 逆序析构");
+    assert.deepEqual(rt.leaks(), [], "InlineBuf 作用域退出后零资源泄漏");
+  }
+
+  // 2) insert / try_insert 越界先于满容（满容时 idx > len 必须抛 INDEX_OUT_OF_BOUNDS 而非 BAD_LENGTH / SlotPut.Full）
+  runCheckedP39(
+    `
+fn main() -> i64 {
+  var b: InlineBuf<i64, 1> = InlineBuf.new()
+  b.push(10)
+  val _r: SlotPut<i64> = b.try_insert(5, 20)
+  return 0
+}
+`,
+    "p39_try_insert_oob_before_full.jn",
+    "main",
+    "fault",
+    { expectFaultSubstr: "INDEX_OUT_OF_BOUNDS" },
+  );
+  runCheckedP39(
+    `
+fn main() -> i64 {
+  var b: InlineBuf<i64, 1> = InlineBuf.new()
+  b.push(10)
+  b.push(20)
+  return 0
+}
+`,
+    "p39_push_full_fault.jn",
+    "main",
+    "fault",
+    { expectFaultSubstr: "BAD_LENGTH" },
+  );
+  runCheckedP39(
+    `
+fn main() -> i64 {
+  var b: InlineBuf<i64, 2> = InlineBuf.new()
+  b.push(10)
+  b.truncate(2)
+  assert(b.len() == 1 && b[0] == 10)
+  return b[0]
+}
+`,
+    "p39_truncate_gt_len_noop.jn",
+    "main",
+    "pass",
+  );
+  runCheckedP39(
+    `
+fn main() -> i64 {
+  var b: InlineBuf<i64, 2> = InlineBuf.new()
+  b.push(10)
+  b.truncate(-1)
+  return 0
+}
+`,
+    "p39_truncate_neg_fault.jn",
+    "main",
+    "fault",
+    { expectFaultSubstr: "BAD_LENGTH" },
+  );
+
+  // 3) 4 类宿主 GC 活前缀复合根 stress 审计：栈局部、struct 字段、heap 装箱、嵌套 InlineBuf<InlineBuf<gc Node, 2>, 2>
+  runCheckedP39(
+    `
+struct GNode {
+  v: i64
+  next: gc? GNode
+}
+struct Holder {
+  buf: InlineBuf<gc GNode, 3>
+}
+fn main() -> i64 {
+  var stack_b: InlineBuf<gc GNode, 4> = InlineBuf.new()
+  val n1: gc GNode = new gc GNode { v: 10, next: null }
+  val n2: gc GNode = new gc GNode { v: 20, next: n1 }
+  stack_b.push(own n1)
+  stack_b.push(own n2)
+  val popped: gc? GNode = stack_b.pop()
+  val pv: i64 = match popped {
+    null -> 0
+    some(x) -> x.v
+  }
+
+  var hb: InlineBuf<gc GNode, 3> = InlineBuf.new()
+  hb.push(new gc GNode { v: 30, next: null })
+  var holder: Holder = Holder { buf: own hb }
+
+  var hxb: InlineBuf<gc GNode, 2> = InlineBuf.new()
+  hxb.push(new gc GNode { v: 40, next: null })
+  val boxed: heap InlineBuf<gc GNode, 2> = new heap own hxb
+
+  var nested: InlineBuf<InlineBuf<gc GNode, 2>, 2> = InlineBuf.new()
+  var inner: InlineBuf<gc GNode, 2> = InlineBuf.new()
+  inner.push(new gc GNode { v: 50, next: null })
+  nested.push(own inner)
+
+  holder.buf.clear()
+  return pv + (*boxed)[0].v + nested[0][0].v
+}
+`,
+    "p39_gc_4_hosts_stress.jn",
+    "main",
+    "pass",
+    { gcStress: true },
+  );
+});
+
+test("D394 出口契约纯只读观察豁免：ensures + 局部活 mut 视图 + raiseExit invariant + 负例(契约写/失效标签/异常恢复)", () => {
+  // 1) 方法 ensures、自由函数 ensures、局部活 mut 视图退出、raiseExit invariant 正例
+  runCheckedP39(
+    `
+pub error Bad { Boom }
+struct InvHost {
+  v: Vec<i64>
+  invariant self.v.len() >= 1
+}
+impl InvHost {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == self.v.len()
+  {
+    return self.v.as_mut_slice()
+  }
+  pub fn local_mut_then_return(mut self) -> i64
+    ensures result == self.v.len().as<i64>()
+  {
+    val m: mut []i64 = self.v.as_mut_slice()
+    m[0] = m[0] + 1
+    return m.len().as<i64>()
+  }
+  pub fn fail_with_live_mut(mut self) -> i64 ! Bad {
+    val m: mut []i64 = self.v.as_mut_slice()
+    m[0] = m[0] + 2
+    raise Bad.Boom
+  }
+}
+fn main() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(10)
+  var h: InvHost = InvHost { v: own v1 }
+  val s: mut []i64 = h.ms()
+  assert(s[0] == 10)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(20)
+  var h2: InvHost = InvHost { v: own v2 }
+  val r1: i64 = h2.local_mut_then_return()
+  assert(r1 == 1 && h2.v[0] == 21)
+  val r2: i64 = h2.fail_with_live_mut() catch { 99 }
+  assert(r2 == 99 && h2.v[0] == 23)
+  return r1 + r2
+}
+`,
+    "d394_ensures_and_raise_inv.jn",
+    "main",
+  );
+
+  // 1b) D394 jrt 标签分支（checkExclAccess accessTag !== null 路径，d03_tag_path 形态）：split_at_mut 返回子视图、ensures 经父视图形参只读观察
+  runCheckedP39(
+    `
+fn first_half(s: mut []i64) -> mut []i64
+  ensures result.len() <= s.len()
+{
+  val (a, b) = s.split_at_mut(1)
+  return a
+}
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val h: mut []i64 = first_half(v.as_mut_slice())
+  h[0] = 5
+  assert(h.len() == 1 && h[0] == 5)
+  return h[0]
+}
+`,
+    "d394_d03_tag_path.jn",
+    "main",
+  );
+
+  // 2) 运行期底线：contractReadDepth > 0 时仅豁免活跃独占读冲突，严禁豁免写访问与 !alive 失效标签读，且下溢抛错
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(1n, "i64"), S);
+    const mv = rt.asSlice(v, S, true);
+    // 活跃独占标签期间：正常读报错，contractReadDepth > 0 读放行，写仍然报错
+    assert.throws(() => rt.len(v, S), (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION", "非契约读须报 EXCLUSIVE_VIOLATION");
+    rt.enterContractRead();
+    try {
+      assert.equal(rt.len(v, S), 1n, "契约只读观察须放行");
+      assert.throws(() => rt.push(v, rt.int(2n, "i64"), S), (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION", "契约期写冲突绝不豁免");
+    } finally {
+      rt.exitContractRead();
+    }
+    // 退出后恢复严格检查，下溢必须抛错
+    assert.throws(() => rt.len(v, S), (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION", "退出契约后读恢复报错");
+    assert.throws(() => rt.exitContractRead(), /contractReadDepth 下溢/, "未配对 exitContractRead 须抛内部断言");
+
+    // 失效标签 (!alive) 即使在 contractReadDepth > 0 下也绝不豁免
+    if (mv.exclTag !== undefined) mv.exclTag.alive = false;
+    rt.enterContractRead();
+    try {
+      assert.throws(() => rt.len(mv, S), (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION", "失效标签 (!alive) 读绝不豁免");
+    } finally {
+      rt.exitContractRead();
+    }
+    rt.exit(S);
+  }
 });
 
 console.log(`\n${passed} passed`);

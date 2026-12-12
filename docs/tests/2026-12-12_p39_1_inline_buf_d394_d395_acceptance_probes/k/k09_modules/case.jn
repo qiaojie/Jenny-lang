@@ -1,0 +1,18 @@
+// K09 D395 五维：成员导入 import case.m.{K}、类型别名、模块限定 m.K、配对 .jni/.jn 的跨模块 impl<T> CB<T, 4>
+module case
+import case.m
+import case.m.{K}
+import case.cb
+import case.cb.{CB}
+
+type C4 = CB<i64, K>
+type C4q = cb.CB<i64, m.K>
+
+pub fn good() -> i64 {
+  val a: C4 = cb.make4()
+  val b: C4q = cb.make4()
+  val c: CB<i64, (m.K * 1)> = cb.make4()
+  val r: i64 = a.tag() + b.tag() + c.tag()
+  assert(r == 132)
+  return r
+}

@@ -1,0 +1,11 @@
+// case: E0339-N231
+// spec: R02 §2、R05 §7.5（P39-1 反例）：InlineBuf 不自动合成 Eq，b1 == b2 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  val a: InlineBuf<i64, 4> = InlineBuf.new()
+  val b: InlineBuf<i64, 4> = InlineBuf.new()
+  return a == b
+}

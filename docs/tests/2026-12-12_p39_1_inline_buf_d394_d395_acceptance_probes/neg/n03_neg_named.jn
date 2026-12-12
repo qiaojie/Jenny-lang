@@ -1,0 +1,5 @@
+// expect E0344：具名常量负容量
+const NEG: isize = 0 - 3
+fn bad() {
+  val b: InlineBuf<i64, NEG> = InlineBuf.new()
+}

@@ -1730,6 +1730,7 @@ const BUILTIN_LAYOUT_ENUM = new Set([
   "scalar(4)",
   "scalar(8)",
   "array(T, N)",
+  "inline_buf",
   "nullable(T)",
   "result(T, E)",
   "enum",

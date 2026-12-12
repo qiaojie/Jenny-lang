@@ -242,7 +242,7 @@ export function elemType(ty: CoreType): CoreType | null {
     case "array":
       return t.elem;
     case "name":
-      if (t.name === "Vec" || t.name === "SlotBuf" || t.name === ARENA_SLICE || t.name === ARENA_MUT_SLICE) return t.args[0] ?? null;
+      if (t.name === "Vec" || t.name === "SlotBuf" || t.name === "InlineBuf" || t.name === ARENA_SLICE || t.name === ARENA_MUT_SLICE) return t.args[0] ?? null;
       if (t.name === "String" || t.name === "str" || t.name === "literal" || t.name === ARENA_STR) return name("char");
       return null;
     default:
@@ -386,7 +386,7 @@ export function storageClass(
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "AnyError" || ty.name === "BumpArena") return "unique";
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "InlineBuf" || ty.name === "AnyError" || ty.name === "BumpArena") return "unique";
       if (seen.has(ty.name)) return "trivial";
       const st = model.structs.get(ty.name);
       if (st !== undefined) {
@@ -502,6 +502,9 @@ export function hasUnknown(
       if (isRawSentinel(ty.name)) return false;
       if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
+      }
+      if (ty.name === "InlineBuf") {
+        return ty.args[0] !== undefined ? hasUnknown(model, ty.args[0], typeParams, seen) : false;
       }
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive" || (ty.name === "Phantom" && !model.structs.has("Phantom"))) {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
@@ -689,6 +692,9 @@ export function isView(
       if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") return false;
       // FFI-1（P-39 §4）：内建 Phantom<T> 约束 T: NonView，自身不是视图
       if (ty.name === "Phantom" && !model.structs.has("Phantom")) return false;
+      if (ty.name === "InlineBuf") {
+        return ty.args[0] !== undefined ? isView(model, ty.args[0], typeParams, seen) : false;
+      }
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
         return ty.args.some((a) => isView(model, a, typeParams, seen));
       }

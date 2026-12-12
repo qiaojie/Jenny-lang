@@ -76,7 +76,7 @@ export const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑
 const PRELUDE_TYPES = [
   "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
   "f16", "f32", "f64", "bool", "char", "str", "String", "literal",
-  "Vec", "SlotBuf", "SlotPut", "BumpArena", "AnyError",
+  "Vec", "SlotBuf", "SlotPut", "InlineBuf", "BumpArena", "AnyError",
   ...PRELUDE_BUILTIN_NAMES,
   ...STAGE2_OPENED_ERRORS, // 阶段 2 登记、已放开的内建名（S2.2-1：HandleError）
 ];

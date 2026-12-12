@@ -1,0 +1,9 @@
+// case: E0311-N22
+// spec: R01 §1.1、R05 §7.5（P39-1 反例）：val b = InlineBuf.new() 缺类型标注报 E0311
+// expect: E0311
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val b = InlineBuf.new()
+}

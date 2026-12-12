@@ -648,7 +648,8 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
           !idx.onlyEnums.has(key) &&
           !idx.typeAliases.has(key);
         if (isBuiltinWb || STRUCTURAL_BUILTIN.has(key)) {
-          for (const a of args) {
+          const wbArgs = key === "InlineBuf" ? args.slice(0, 1) : args;
+          for (const a of wbArgs) {
             extractTypeEdges(from, a, curKind, viaHandleOwn, label, span, depth, freeParams, recur + 1);
           }
           return;
@@ -724,7 +725,7 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
           } else if (recvCore !== null) {
             const theta = new Map<string, TypeExpr>();
             const tpSet = new Set(entity.tps);
-            if (matchPat(entity.target, recvCore, theta, tpSet, idx.typeAliases)) {
+            if (matchPat(entity.target, recvCore, theta, tpSet, idx.typeAliases, idx.typeQueryContext.targetPtrBytes ?? 8, idx.typeQueryContext.evalConstInt)) {
               implArgs = implTps.map(
                 (tp) => theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr),
               );

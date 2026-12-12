@@ -57,11 +57,11 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 | Tail return `fn f() -> i64 { 42 }` | `fn f() -> i64 { return 42 }` | Non-`void` `fn` & multi-line closures **must** write explicit `return` |
 | Bare block `{ var x: i64 = 1 }` | Prefer inline temp `sort(v.as_mut_slice())`, helper fn, or `drop g` (`if true { ... }` only as fallback) | Standalone block statement does not exist (`E0105`); `drop(x)` is `E0111` |
 | `Point { x: 1, y: 2, }` (trailing `,`) | `Point { x: 1, y: 2 }` (**no trailing comma** in construction/array/arg lists!) | Trailing `,` in `ConstructExpr` breaks speculative parse (`E0105` `期望循环标签名`) |
-| `val v = Vec.new()`, `val n = 0` | `val v: Vec<i64> = Vec.new()`, `val n: i64 = 0` | **Declared type visible on line** (`E0311`, see §3) |
+| `val v = Vec.new()`, `val b = InlineBuf.new()`, `val n = 0` | `val v: Vec<i64> = Vec.new()`, `val b: InlineBuf<i64, 8> = InlineBuf.new()`, `val n: i64 = 0` | **Declared type visible on line** (`E0311`, see §3) |
 | `Vec<i64>.new()`, `Vec.new<i64>()` | `val v: Vec<i64> = Vec.new()`; free generic call `f<i64>(x)` | No type args on associated value paths (`E0105`) |
 | `x as i64` | `x.as<i64>()` or fallible `x.try_as<i32>()?` | Explicit method cast (`E0103`) |
 | `()` unit type, `pair.0`, `pair.1` | `void` return, tuple `(A, B)` ($\ge 2$ items), **`pair.p0`**, **`pair.p1`** | Tuples use `.p0`, `.p1` or `val (a, b) = pair` (`P-29`) |
-| Passing `Vec<T>` / `[N]T` to `[]T`, `String` to `str` | `v.as_slice()`, `v.as_mut_slice()`, `arr.as_slice()`, `arr.as_mut_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`; `"lit"` subtypes `str`/`String`, never `mut []u8`) |
+| Passing `Vec<T>` / `[N]T` / `InlineBuf<T, N>` to `[]T`, `String` to `str` | `v.as_slice()`, `v.as_mut_slice()`, `b.as_slice()`, `b.as_mut_slice()`, `arr.as_slice()`, `arr.as_mut_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`/`P-39`; `"lit"` subtypes `str`/`String`, never `mut []u8`) |
 | Writing elements through `[]T` (`s[i] = v`) | Use explicit `mut []T` (`val m: mut []i64 = v.as_mut_slice(); m[i] = v`) | `[]T` is **always read-only** (`E0106`, `P-38`); `mut []T` is the exclusive mutable slice view |
 
 ---
@@ -134,7 +134,7 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
   *(Note: single bare identifier in a pattern is always a variable binding; enum/error variants always qualify with `Type.Variant`.)*
 
 ### 3.4 Generics, Traits, Closures & Pipes
-- **Marker bounds (`P-33`)**: Generic containers (`Vec<T>`, `SlotBuf<T>`) require `T: NonView`. Putting generic `T` inside `heap T` / `handle(own) T` / `borrow T` requires `T: Boxable` (`Boxable` implies `NonView`); `arena T` requires `T: Boxable + ArenaStorable` (`arena []T` requires `T: ArenaStorable`). Combine bounds with `+` (e.g. `<K: NonView + Eq + Hash>`).
+- **Marker bounds (`P-33` / `P-39`)**: Generic containers (`Vec<T>`, `SlotBuf<T>`, `InlineBuf<T, const N>`) require `T: NonView` (`InlineBuf<view, N>` reports `E0515`, `N < 0` or layout > `isize.MAX` reports `E0344`, and `InlineBuf` is `UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable` with zero heap allocation—ideal for `SmallVec<T, const N>`). Putting generic `T` inside `heap T` / `handle(own) T` / `borrow T` requires `T: Boxable` (`Boxable` implies `NonView`); `arena T` requires `T: Boxable + ArenaStorable` (`arena []T` requires `T: ArenaStorable`). Combine bounds with `+` (e.g. `<K: NonView + Eq + Hash>`).
 - **Generic `impl` & Trait `impl` headers**:
   - Inherent generic `impl`: `impl<T: NonView + Clone> RingQueue<T> { pub fn len(self) -> isize { ... } }` (write explicit `RingQueue<T>` as return type rather than `Self` when attaching `ensures`).
   - **Generic associated functions & protocol static methods (`R03 IT-5`)**: Both inherent zero-arg constructors (`impl<T: NonView> MyBox<T> { pub fn new() -> MyBox<T> }`) and trait static methods (`impl<T: Default> Default for Wrapper<T> { pub fn default() -> Wrapper<T> { return Wrapper { value: T.default() } } }`) are supported by the checker and `jrt`. Inside a generic body, call bound static methods directly on the type parameter (`T.default()`). At call sites, never put type args on the type head (`Wrapper<i64>.default()` is `E0105`); bind them via expected type (`val w: Wrapper<i64> = Wrapper.default()`, `val b: MyBox<i64> = MyBox.new()`).

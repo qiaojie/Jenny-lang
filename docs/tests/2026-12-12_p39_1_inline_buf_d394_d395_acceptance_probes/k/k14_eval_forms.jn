@@ -1,0 +1,37 @@
+// K14 D395 双求值器一致性：impl 目标侧用位移 / 除法 / 取负 / 类型转换 / sizeof / 关联常量写法，调用侧用字面量与具名常量
+const K2: isize = (8 / 2)
+const KN: isize = -(-4)
+struct S {}
+impl S {
+  pub const Q: isize = (1 << 2)
+}
+struct CA<T: NonView, const N: isize> { v: Vec<T> }
+struct CB<T: NonView, const N: isize> { v: Vec<T> }
+struct CC<T: NonView, const N: isize> { v: Vec<T> }
+struct CD<T: NonView, const N: isize> { v: Vec<T> }
+struct CE<T: NonView, const N: isize> { v: Vec<T> }
+impl<T: NonView> CA<T, (1 << 2)> {
+  pub fn a(self) -> i64 { return 1 }
+}
+impl<T: NonView> CB<T, K2> {
+  pub fn b(self) -> i64 { return 2 }
+}
+impl<T: NonView> CC<T, (sizeof<i32>().as<isize>())> {
+  pub fn c(self) -> i64 { return 4 }
+}
+impl<T: NonView> CD<T, S.Q> {
+  pub fn d(self) -> i64 { return 8 }
+}
+impl<T: NonView> CE<T, ((4).as<isize>())> {
+  pub fn e(self) -> i64 { return 16 }
+}
+fn main() -> i64 {
+  val a: CA<i64, 4> = CA { v: Vec.new() }
+  val b: CB<i64, KN> = CB { v: Vec.new() }
+  val c: CC<i64, K2> = CC { v: Vec.new() }
+  val d: CD<i64, (2 * 2)> = CD { v: Vec.new() }
+  val e: CE<i64, 4> = CE { v: Vec.new() }
+  val r: i64 = a.a() + b.b() + c.c() + d.d() + e.e()
+  assert(r == 31)
+  return r
+}

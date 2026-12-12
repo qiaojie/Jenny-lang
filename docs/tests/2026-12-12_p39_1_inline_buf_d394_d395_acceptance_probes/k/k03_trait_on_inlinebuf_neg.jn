@@ -1,0 +1,14 @@
+// K03 反例：InlineBuf<i64, K>（K == 5）不满足 impl Tag for InlineBuf<T, 4>
+trait Tag {
+  fn tag(self) -> i64
+}
+const K: isize = 5
+impl<T: NonView> Tag for InlineBuf<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 40
+  }
+}
+fn bad() -> i64 {
+  val b: InlineBuf<i64, K> = InlineBuf.new()
+  return b.tag()
+}

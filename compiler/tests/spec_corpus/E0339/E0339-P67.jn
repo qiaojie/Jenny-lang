@@ -1,0 +1,31 @@
+// case: E0339-P67
+// spec: D395 正例：具体常量 impl<T> CB<T, 4> 统一匹配字面量 4、具名常量 K、括号常量表达式 (2 + 2)、关联常量 Lim.SZ 与 sizeof 常量
+// expect: -
+// mode: run
+// milestone: M5
+
+const K: isize = 4
+
+struct Lim {}
+impl Lim {
+  pub const SZ: isize = 4
+}
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 41
+  }
+}
+
+fn main() -> i64 {
+  val b1: CB<i64, 4> = CB { v: Vec.new() }
+  val b2: CB<i64, K> = CB { v: Vec.new() }
+  val b3: CB<i64, (2 + 2)> = CB { v: Vec.new() }
+  val b4: CB<i64, Lim.SZ> = CB { v: Vec.new() }
+  val b5: CB<i64, (sizeof<i32>().as<isize>())> = CB { v: Vec.new() }
+  return b1.tag() + b2.tag() + b3.tag() + b4.tag() + b5.tag()
+}

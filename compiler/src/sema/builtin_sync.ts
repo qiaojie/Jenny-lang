@@ -620,7 +620,7 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
 }
 
 /** 元素可能 NeedsDrop 的内建容器宿主（`drops(...)` 契约标记的适用范围） */
-const DROPS_CONTAINER_HOSTS: ReadonlySet<string> = new Set(["Vec<T>", "SlotBuf<T>", "T?"]);
+const DROPS_CONTAINER_HOSTS: ReadonlySet<string> = new Set(["Vec<T>", "SlotBuf<T>", "InlineBuf<T, N>", "T?"]);
 
 export const BUILTIN_TYPE_SET_MAP: Readonly<Record<string, readonly string[]>> = {
   SignedInt: ["i8", "i16", "i32", "i64"],
@@ -1129,7 +1129,7 @@ const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
   "swap_bytes",
 ]);
 
-const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "Nullable", "Array"]);
+const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "InlineBuf", "Nullable", "Array"]);
 const STRING_FAMILY_HOSTS: ReadonlySet<string> = new Set(["String", "str", "literal", "ArenaStr"]);
 
 /** 非 syntax 属性承载的内部宿主名映射（其余 type_ctor / ref_ctor 统一从 `@builtin(syntax = ...)` 推导，消除平行表） */
@@ -1887,11 +1887,13 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const expectedStatus = stageAttr ? formatStatusCell(stageAttr) : (meta?.status ?? "`现行`");
     const docHostKey = isTraitDecl
       ? rawDeclHost
-      : rawDeclHost === "Vec" || rawDeclHost === "SlotBuf" || rawDeclHost === "Range" || rawDeclHost === "RangeInclusive"
-        ? `${rawDeclHost}<T>`
-        : rawDeclHost === "DynObject"
-          ? "dyn Trait"
-          : mappedHost;
+      : rawDeclHost === "InlineBuf"
+        ? "InlineBuf<T, N>"
+        : rawDeclHost === "Vec" || rawDeclHost === "SlotBuf" || rawDeclHost === "Range" || rawDeclHost === "RangeInclusive"
+          ? `${rawDeclHost}<T>`
+          : rawDeclHost === "DynObject"
+            ? "dyn Trait"
+            : mappedHost;
     const methodDocRow = lookupDocRow(fileName, "methods", "方法", `${docHostKey}.${fn.name}`, expectedStatus);
     const status = expectedStatus;
     const stageText = methodDocRow?.stageText ?? meta?.stageText ?? (isDomainsFile ? "阶段 2 (`S2.2`)" : "阶段 1 (MVP)");
@@ -1985,11 +1987,13 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
 
     const hostDisplay = isTraitDecl
       ? (rawDeclHost === "ErrorValue" ? "全体具名 `error`（无条件合成）" : rawDeclHost === "ChainedError" ? "含 `parent` 字段的 `error`（条件合成）" : `\`${rawDeclHost}\` *(trait)*`)
-      : (rawDeclHost === "Vec" || rawDeclHost === "SlotBuf" || rawDeclHost === "Range" || rawDeclHost === "RangeInclusive")
-        ? `\`${rawDeclHost}<T>\``
-        : rawDeclHost === "DynObject"
-          ? "`dyn Trait` / `heap dyn Trait` / `gc dyn Trait`"
-          : `\`${mappedHost}\``;
+      : rawDeclHost === "InlineBuf"
+        ? "`InlineBuf<T, N>`"
+        : (rawDeclHost === "Vec" || rawDeclHost === "SlotBuf" || rawDeclHost === "Range" || rawDeclHost === "RangeInclusive")
+          ? `\`${rawDeclHost}<T>\``
+          : rawDeclHost === "DynObject"
+            ? "`dyn Trait` / `heap dyn Trait` / `gc dyn Trait`"
+            : `\`${mappedHost}\``;
 
     const methodDisplay = fn.typeParams.length > 0 ? `${fn.name}<${fn.typeParams.map((tp) => tp.name).join(", ")}>` : fn.name;
 

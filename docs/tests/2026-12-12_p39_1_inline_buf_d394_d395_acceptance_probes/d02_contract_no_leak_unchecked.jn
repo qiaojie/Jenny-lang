@@ -1,0 +1,30 @@
+// D02 D394 负例（--unchecked）：豁免不得泄漏到契约之外
+struct SV {
+  b: InlineBuf<i64, 4>
+  invariant self.b.len() <= 4
+}
+
+fn count(s: SV) -> isize
+  ensures result == s.b.len()
+{
+  return s.b.len()
+}
+
+impl SV {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == count(self) && result.len() == self.b.as_slice().len()
+  {
+    return self.b.as_mut_slice()
+  }
+}
+
+// 负例（--unchecked 送入 jrt）：契约返回后豁免不得泄漏——调用方在独占视图存活期读宿主仍须 EXCLUSIVE_VIOLATION
+pub fn leak_after_contract() -> i64 {
+  var ib: InlineBuf<i64, 4> = InlineBuf.new()
+  ib.push(1)
+  var s: SV = SV { b: own ib }
+  val m: mut []i64 = s.ms()
+  val n: isize = s.b.len()
+  m[0] = 9
+  return n.as<i64>()
+}

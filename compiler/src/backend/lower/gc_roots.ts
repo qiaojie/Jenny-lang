@@ -384,10 +384,8 @@ function allocCompositeSlot(
 }
 
 /**
- * 复合根宿主唯一分派入口。
- * 扩展插槽（注释占位）：P39-1 引入第 6 类 `InlineBuf<T, const N>` 活前缀 `[0, len)` 复合根时，
- * 直接在此分派函数处登记活前缀宿主元数据，无需侵入表达式/语句遍历逻辑。
- * 当前严格等价转发至 allocCompositeSlot，零行为变化。
+ * 复合根宿主唯一分派入口（含 P39-1 第 6 类 `InlineBuf<T, const N>` 活前缀 `[0, len)` 复合根，
+ * 由 typeIdx 指向 `whitebox(InlineBuf, elemIdx)` 描述符，运行期仅扫描 `[0, len)` 活前缀）。
  */
 function dispatchCompositeRootHost(
   u: UnitRootCtx,

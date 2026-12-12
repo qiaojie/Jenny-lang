@@ -239,7 +239,7 @@ Jenny 内存模型的根本分界：**“能不能这么写”全静态（合法
 | 4 | `raw U` / `raw(mut) U` / `raw? U` / `raw(mut)? U` | 否（默认；名义 `struct` 可用 `@safe_send("...")` 仅豁免直接 `raw` 字段，非 `raw` 字段仍递归检查） | 否（默认；名义 `struct` 可用 `@safe_sync("...")` 仅豁免直接 `raw` 字段，非 `raw` 字段仍递归检查） |
 | 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
 | 6 | 聚合与和类型：`struct`、元组、`[N]T`、`enum`、`T?`、`T ! E`、具名 `error`、`Phantom<T>` | 全部字段 / 元素 / 变体载荷（及 `Phantom<T>` 的 `T`）均 `Send`（`@safe_send` 结构体仅豁免直接 `raw` 字段） | 全部均 `Sync`（`@safe_sync` 结构体仅豁免直接 `raw` 字段） |
-| 7 | 内建白盒容器：`Vec<T>`、`SlotBuf<T>`（纯 `.jn` 标准库容器按第 6 行普通 `struct` 字段归纳） | 按类型实参：`Send(T)`；内部缓冲指针不参与判定（仅限未被用户同名类型遮蔽的内建容器） | 按类型实参的 `Sync` |
+| 7 | 内建白盒容器：`Vec<T>`、`SlotBuf<T>`、`InlineBuf<T, const N>`（纯 `.jn` 标准库容器按第 6 行普通 `struct` 字段归纳） | 按元素类型实参：`Send(T)`；内部缓冲指针或定容内联数组不参与判定（仅限未被用户同名类型遮蔽的内建容器） | 按元素类型实参的 `Sync` |
 | 8 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send`，且被擦除体（闭包体；`dyn` 为该具体类型对该 trait 的全部方法实现）的推导集不含 `AllocGC`、`AllocHandle`、`AccessDomainLocal`，则放行 | 否（独占值，不被共享） |
 | 9 | `AnyError` | 是：寄存器载荷限定 `TrivialCopy ∧ Send`（`R04 §2.2`–`§2.3`）；节点（`parent` 与 `String` / `literal` 字符串字段）为 `heap ErrorNode`，字段均 `Send`，按第 5 行可发送 | 是 |
 | 10 | 泛型形参 `T` | 定义处仅当声明 `T: Send` 约束时可视为满足；实例化处检查 | 同左（`T: Sync`） |

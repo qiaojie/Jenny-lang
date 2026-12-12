@@ -91,7 +91,7 @@ const PURE_PRIMITIVE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 const CONTAINER_TYPE_NAMES: ReadonlySet<string> = new Set([
-  "Vec", "SlotBuf", "SlotPut", "Range", "RangeInclusive",
+  "Vec", "SlotBuf", "SlotPut", "InlineBuf", "Range", "RangeInclusive",
 ]);
 
 const ARENA_META_METHODS: ReadonlySet<string> = new Set([

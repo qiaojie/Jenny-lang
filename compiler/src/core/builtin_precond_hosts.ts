@@ -9,6 +9,7 @@
 export const BUILTIN_PRECOND_HOST = {
   Vec: "Vec",
   SlotBuf: "SlotBuf",
+  InlineBuf: "InlineBuf",
   Slice: "Slice",
   MutSlice: "MutSlice",
   Array: "Array",
@@ -41,6 +42,7 @@ export const BUILTIN_PRECOND_HOSTS: ReadonlySet<BuiltinPrecondHost> = new Set(
 export const NEXT10_HOST_TO_PRECOND_HOST: Readonly<Record<string, BuiltinPrecondHost>> = {
   "Vec<T>": BUILTIN_PRECOND_HOST.Vec,
   "SlotBuf<T>": BUILTIN_PRECOND_HOST.SlotBuf,
+  "InlineBuf<T, N>": BUILTIN_PRECOND_HOST.InlineBuf,
   "[]T": BUILTIN_PRECOND_HOST.Slice,
   "mut []T": BUILTIN_PRECOND_HOST.MutSlice,
   "[N]T": BUILTIN_PRECOND_HOST.Array,

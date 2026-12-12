@@ -1,0 +1,9 @@
+// case: E0315-N3
+// spec: R05 §7.5（P39-1 反例）：InlineBuf 为内建不透明结构体，禁止字面量字段构造（报 E0315）
+// expect: E0315
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val b = InlineBuf<i64, 4> { len: 0 }
+}

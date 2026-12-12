@@ -1,0 +1,7 @@
+// expect 0：drop b 提前析构；之后使用报 E0201
+fn bad() -> isize {
+  var b: InlineBuf<heap i64, 2> = InlineBuf.new()
+  b.push(new heap i64 { 1 })
+  drop b
+  return b.len()
+}

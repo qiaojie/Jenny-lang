@@ -1,0 +1,13 @@
+// K08 --target-bits：CB<i64, (sizeof<isize>().as<isize>())> 在 64 位命中 impl CB<T, 8>，32 位须 E0339
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+impl<T: NonView> CB<T, 8> {
+  pub fn tag(self) -> i64 {
+    return 8
+  }
+}
+fn main() -> i64 {
+  val b: CB<i64, (sizeof<isize>().as<isize>())> = CB { v: Vec.new() }
+  return b.tag()
+}

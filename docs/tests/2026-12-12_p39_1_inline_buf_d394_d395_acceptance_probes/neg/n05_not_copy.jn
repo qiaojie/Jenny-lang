@@ -1,0 +1,7 @@
+// expect 移动后使用：InlineBuf<i64, 4> 即使元素 TrivialCopy 也不是 TrivialCopy
+fn bad() -> isize {
+  var a: InlineBuf<i64, 4> = InlineBuf.new()
+  a.push(1)
+  val c: InlineBuf<i64, 4> = own a
+  return a.len() + c.len()
+}

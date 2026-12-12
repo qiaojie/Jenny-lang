@@ -1,0 +1,56 @@
+// H03 GC 活前缀与析构：gc 托管体字段内含 InlineBuf<gc GN, 3>（成环）、pop/remove 后槽位不保活、
+// 嵌套 InlineBuf<InlineBuf<heap i64, 2>, 2>、Vec<InlineBuf<heap i64, 2>> 与 own 形参/返回值搬移
+struct GN {
+  v: i64
+  kids: InlineBuf<gc GN, 3>
+}
+
+fn mk(v: i64) -> gc GN {
+  val k: InlineBuf<gc GN, 3> = InlineBuf.new()
+  return new gc GN { v: v, kids: own k }
+}
+
+fn fill(own b: InlineBuf<heap i64, 2>, x: i64) -> InlineBuf<heap i64, 2> {
+  var t: InlineBuf<heap i64, 2> = own b
+  t.push(new heap i64 { x })
+  return own t
+}
+
+fn main() -> i64 {
+  val a: gc GN = mk(1)
+  val b: gc GN = mk(2)
+  val c: gc GN = mk(3)
+  a.kids.push(b.clone())
+  a.kids.push(c.clone())
+  b.kids.push(a.clone())
+  c.kids.push(a.clone())
+  val r: gc GN = a.kids.remove(0)
+  val q: gc? GN = a.kids.pop()
+  var acc: i64 = r.v * 10
+  acc = acc + match q {
+    null -> 0
+    some(x) -> x.v * 100
+  }
+  acc = acc + a.kids.len().as<i64>() * 1000
+
+  var outer: InlineBuf<InlineBuf<heap i64, 2>, 2> = InlineBuf.new()
+  val e1: InlineBuf<heap i64, 2> = InlineBuf.new()
+  val i1: InlineBuf<heap i64, 2> = fill(own e1, 4)
+  outer.push(own i1)
+  val e2: InlineBuf<heap i64, 2> = InlineBuf.new()
+  val i2: InlineBuf<heap i64, 2> = fill(own e2, 5)
+  outer.push(own i2)
+  outer[1].push(new heap i64 { 6 })
+  acc = acc + *outer[0][0] + *outer[1][0] + *outer[1][1]
+
+  var vv: Vec<InlineBuf<heap i64, 2>> = Vec.new()
+  val e3: InlineBuf<heap i64, 2> = InlineBuf.new()
+  vv.push(fill(own e3, 7))
+  vv.push(InlineBuf.new())
+  vv[1].push(new heap i64 { 8 })
+  acc = acc + *vv[0][0] + *vv[1][0]
+  val popped: InlineBuf<heap i64, 2>? = outer.pop()
+  acc = acc + outer.len().as<i64>() * 10000
+  assert(acc == 10350)
+  return acc
+}

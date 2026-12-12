@@ -1,0 +1,9 @@
+// expect：into_iterate 不在本单范围
+fn bad() -> i64 {
+  var b: InlineBuf<i64, 2> = InlineBuf.new()
+  var s: i64 = 0
+  for x in b.into_iterate() {
+    s = s + x
+  }
+  return s
+}

@@ -21,6 +21,7 @@ import {
   canonicalTypeParts,
   evalArrayLen,
   evalEnumLayoutDetail,
+  evalInlineBufLayoutDetail,
   evalLayout,
   evalNullableLayoutDetail,
   evalResultLayoutDetail,
@@ -50,6 +51,7 @@ export type CLayoutKind =
   | "slice"
   | "str"
   | "vec"
+  | "inline_buf"
   | "bump_arena"
   | "arena_ref"
   | "arena_slice"
@@ -121,6 +123,10 @@ export interface CLayoutDesc {
   readonly reprC?: boolean;
   /** array 元素布局信息 */
   readonly arrayLen?: number;
+  /** inline_buf 定容布局信息（P-39 Q2=A） */
+  readonly inlineBufCap?: number;
+  readonly inlineBufHasDataField?: boolean;
+  readonly inlineBufDataOffset?: number;
   readonly elemTypeName?: string;
   readonly elemLogicalSize?: number;
   readonly elemAlign?: number;
@@ -878,6 +884,41 @@ function lowerBuiltinNominalLayout(
       deps: [],
     });
   }
+  if (declName === "InlineBuf") {
+    const detail = evalInlineBufLayoutDetail(t, env.ctx.query, tp);
+    if (detail === null || detail.overflow) {
+      throw new LowerUnsupportedError("LAYOUT_UNRESOLVED", `\`InlineBuf\` 物理布局无效或超出 \`isize.MAX\``, t.span);
+    }
+    const arg0 = lastTypeArgs(t)[0]!;
+    const elDesc = env.registry.lowerInternal(arg0, activeValueStack, true);
+    const cTypeName = makeCTypeName("inlinebuf", key);
+    const hasDataField = detail.cap > 0 && !elDesc.isZst;
+    const lenType = P === 4 ? "int32_t" : "int64_t";
+    const lenAttr = alignAttr(detail.align);
+    const dataField = hasDataField ? ` ${alignAttr(elDesc.align)}${elDesc.cTypeName} data[${detail.cap}];` : "";
+    const cTypeDef = `typedef struct { ${lenAttr}${lenType} len;${dataField} } ${cTypeName};`;
+    const deps = hasDataField && elDesc.cTypeDef !== null ? [elDesc.key] : [];
+    return env.register({
+      key,
+      ptrBytes: P,
+      kind: "inline_buf",
+      cTypeName,
+      logicalSize: detail.size,
+      cSize: detail.size,
+      align: detail.align,
+      isZst: false,
+      needsAlignAttr: detail.align >= 8,
+      isZeroByteCopy: false,
+      cTypeDef,
+      deps,
+      inlineBufCap: detail.cap,
+      inlineBufHasDataField: hasDataField,
+      inlineBufDataOffset: detail.dataOffset,
+      elemTypeName: elDesc.cTypeName,
+      elemLogicalSize: elDesc.logicalSize,
+      elemAlign: elDesc.align,
+    });
+  }
   if (declName === "Vec" || declName === "SlotBuf") {
     // 校验类型实参可布局
     for (const a of lastTypeArgs(t)) {
@@ -1344,6 +1385,12 @@ export function emitLayoutStaticAssertUnit(
       for (const f of d.fields) {
         if (f.omittedInC) continue;
         lines.push(`_Static_assert(offsetof(${d.cTypeName}, ${f.cFieldName}) == ${f.logicalOffset}, "offsetof(${d.cTypeName}.${f.cFieldName})");`);
+      }
+    }
+    if (d.kind === "inline_buf") {
+      lines.push(`_Static_assert(offsetof(${d.cTypeName}, len) == 0, "offsetof(${d.cTypeName}.len)");`);
+      if (d.inlineBufHasDataField === true && d.inlineBufDataOffset !== undefined) {
+        lines.push(`_Static_assert(offsetof(${d.cTypeName}, data) == ${d.inlineBufDataOffset}, "offsetof(${d.cTypeName}.data)");`);
       }
     }
     if (d.kind === "nullable_tagged") {

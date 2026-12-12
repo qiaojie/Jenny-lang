@@ -10,6 +10,7 @@
 | :--- | :---: | :--- | :--- | :--- |
 | `SlotPut<T>` | `现行` | 阶段 1 (MVP) | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
 | `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `R05 §7.2` |
+| `InlineBuf<T, const N: isize>` | `现行` | 阶段 1 (`P-39`) | 内联定容连续缓冲（恒 `UniqueMove ∧ NeedsDrop`、`¬ArenaStorable` `E0327`、`N >= 0` `E0344`、`T: NonView` `E0515`）；禁止 `InlineBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`R03 §1.2`） | `R02 §2`, `R05 §7.5` |
 
 ## 2. 方法文档表
 
@@ -24,6 +25,26 @@
 | `SlotBuf<T>.is_occupied` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
 | `SlotBuf<T>.len` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
 | `SlotBuf<T>.cap` | `现行` | 阶段 1 (MVP) | — | `R05 §7.2` |
+| `InlineBuf<T, N>.new` | `现行` | 阶段 1 (`P-39`) | 构造空内联定容缓冲（`len == 0`、`cap == N`，零堆分配） | `R05 §7.5` |
+| `InlineBuf<T, N>.len` | `现行` | 阶段 1 (`P-39`) | — | `R05 §7.5` |
+| `InlineBuf<T, N>.cap` | `现行` | 阶段 1 (`P-39`) | 恒返回编译期常量容量 `N` | `R05 §7.5` |
+| `InlineBuf<T, N>.is_empty` | `现行` | 阶段 1 (`P-39`) | — | `R05 §7.5` |
+| `InlineBuf<T, N>.is_full` | `现行` | 阶段 1 (`P-39`) | — | `R05 §7.5` |
+| `InlineBuf<T, N>.push` | `现行` | 阶段 1 (`P-39`) | 未满追加至末尾；已满（`len == N`）触发可恢复级故障 `BAD_LENGTH` | `R05 §7.5` |
+| `InlineBuf<T, N>.try_push` | `现行` | 阶段 1 (`P-39`) | 非故障无损压入：未满追加返回 `SlotPut.Placed(old_len)`；已满返回 `SlotPut.Full(item)` | `R05 §7.5` |
+| `InlineBuf<T, N>.pop` | `现行` | 阶段 1 (`P-39`) | 弹出并返回末尾活元素，空时返回 `null` | `R05 §7.5` |
+| `InlineBuf<T, N>.clear` | `现行` | 阶段 1 (`P-39`) | 逆序析构 `[0, len)` 活元素并置 `len = 0` | `R05 §7.5` |
+| `InlineBuf<T, N>.truncate` | `现行` | 阶段 1 (`P-39`) | 若 `len < self.len()` 逆序析构 `[len, old_len)` 尾部活元素；`len < 0` 报 `BAD_LENGTH` | `R05 §7.5` |
+| `InlineBuf<T, N>.insert` | `现行` | 阶段 1 (`P-39`) | 先校验 `0 <= index <= self.len()`（越界报 `INDEX_OUT_OF_BOUNDS`），再判满容（满报 `BAD_LENGTH`） | `R05 §7.5` |
+| `InlineBuf<T, N>.try_insert` | `现行` | 阶段 1 (`P-39`) | 先校验 `0 <= index <= self.len()`（越界报 `INDEX_OUT_OF_BOUNDS`），合法且已满无损返回 `SlotPut.Full(item)` | `R05 §7.5` |
+| `InlineBuf<T, N>.remove` | `现行` | 阶段 1 (`P-39`) | 移除并返回活元素，后续元素左移一位；越界报 `INDEX_OUT_OF_BOUNDS` | `R05 §7.5` |
+| `InlineBuf<T, N>.swap` | `现行` | 阶段 1 (`P-39`) | 原地交换 `[0, len)` 内两下标元素（`i == j` 无操作）；越界报 `INDEX_OUT_OF_BOUNDS` | `R05 §7.5` |
+| `InlineBuf<T, N>.get` | `现行` | 阶段 1 (`P-39`) | 受检读取活前缀 `[0, len)` 元素，越界返 `BoundsError.OutOfBounds` | `R02 §2`, `R05 §7.5` |
+| `InlineBuf<T, N>.get_opt` | `现行` | 阶段 1 (`P-39`) | 受检读取活前缀 `[0, len)` 元素，越界返 `null` | `R02 §2`, `R05 §7.5` |
+| `InlineBuf<T, N>.as_slice` | `现行` | 阶段 1 (`P-39`) | 借出活前缀 `[0, len)` 只读连续切片视图 `[]T`（`selfPlace` 冻结宿主） | `R05 §7.5`, `R09 §3.1` |
+| `InlineBuf<T, N>.as_mut_slice` | `现行` | 阶段 1 (`P-39`) | 借出活前缀 `[0, len)` 独占可变切片视图 `mut []T`（`selfPlace` 独占锁定宿主） | `R05 §7.5`, `R09 §3.1` |
+| `InlineBuf<T, N>.iterate` | `现行` | 阶段 1 (`P-39`) | `内建 `iter fn`（`R01 §6.2.2`）：按活前缀 `0..self.len()` 顺序产出元素（支撑 `for x in b` 与 `for x in b.iterate()`） | `R01 §6.2.2`, `R05 §7.5` |
+| `InlineBuf<T, N>.enumerate` | `现行` | 阶段 1 (`P-39`) | `内建 `iter fn`（`R01 §6.2.2`）：按活前缀 `0..self.len()` 产出 `(isize, T)`（支撑 `for i, x in b.enumerate()`） | `R01 §6.2.2`, `R05 §7.5` |
 
 ## 3. 声明蓝图
 
@@ -76,4 +97,73 @@ impl<T: NonView> SlotBuf<T> {
   @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
   pub fn (mut self, idx: isize, item: T)
 }
+
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "inline_buf")
+pub struct InlineBuf<T: NonView, const N: isize> {
+  len: isize,
+}
+
+impl<T: NonView, const N: isize> InlineBuf<T, N> {
+  pub fn new() -> InlineBuf<T, N>
+    ensures result.len() == 0 && result.cap() == N
+  pub fn len(self) -> isize
+    ensures 0 <= result && result <= N
+  pub fn cap(self) -> isize
+    ensures result == N
+  pub fn is_empty(self) -> bool
+    ensures result == (self.len() == 0)
+  pub fn is_full(self) -> bool
+    ensures result == (self.len() == N)
+  @builtin(method_meta, drops = "none")
+  pub fn push(mut self, own item: T)
+    ensures self.len() == old(self.len()) + 1
+  @builtin(method_meta, drops = "none")
+  pub fn try_push(mut self, own item: T) -> SlotPut<T>
+    ensures self.len() <= self.cap()
+  @builtin(method_meta, drops = "none")
+  pub fn pop(mut self) -> T?
+    ensures self.len() <= old(self.len())
+  @builtin(method_meta, drops = "T")
+  pub fn clear(mut self)
+    ensures self.len() == 0
+  @builtin(method_meta, drops = "T")
+  pub fn truncate(mut self, len: isize)
+    requires len >= 0
+    ensures self.len() <= len
+  @builtin(method_meta, drops = "none")
+  pub fn insert(mut self, index: isize, own item: T)
+    requires 0 <= index && index <= self.len()
+    ensures self.len() == old(self.len()) + 1
+  @builtin(method_meta, drops = "none")
+  pub fn try_insert(mut self, index: isize, own item: T) -> SlotPut<T>
+    requires 0 <= index && index <= self.len()
+    ensures self.len() <= self.cap()
+  @builtin(method_meta, drops = "none")
+  pub fn remove(mut self, index: isize) -> T
+    requires 0 <= index && index < self.len()
+    ensures self.len() == old(self.len()) - 1
+  @builtin(method_meta, drops = "none")
+  pub fn swap(mut self, i: isize, j: isize)
+    requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
+    ensures self.len() == old(self.len())
+  pub fn get(self, index: isize) -> T ! BoundsError
+  pub fn get_opt(self, index: isize) -> T?
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn as_slice(self) -> []T
+    ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfPlace", drops = "none")
+  pub fn as_mut_slice(mut self) -> mut []T
+    ensures result.len() == self.len()
+  pub iter fn iterate(self) -> T
+  pub iter fn enumerate(self) -> (isize, T)
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+  @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn (self, idx: isize) -> T
+  @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
+  pub fn (mut self, idx: isize, item: T)
+}
+
+impl<T: NonView, const N: isize> Default for InlineBuf<T, N> { pub fn default() -> InlineBuf<T, N> }
+impl<T: NonView + Clone, const N: isize> Clone for InlineBuf<T, N> { pub fn clone(self) -> InlineBuf<T, N> }
 ```

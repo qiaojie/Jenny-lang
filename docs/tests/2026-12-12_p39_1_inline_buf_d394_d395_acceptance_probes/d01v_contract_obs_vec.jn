@@ -1,0 +1,42 @@
+// D01 D394 留出：struct invariant 出口读宿主 + ensures 经辅助函数/嵌套契约读宿主 + InlineBuf 字段 as_mut_slice 包装
+struct SV {
+  b: Vec<i64>
+  invariant self.b.len() <= 4
+}
+
+fn count(s: SV) -> isize
+  ensures result == s.b.len()
+{
+  return s.b.len()
+}
+
+impl SV {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == count(self) && result.len() == self.b.as_slice().len()
+  {
+    return self.b.as_mut_slice()
+  }
+}
+
+fn free_ms(mut b: Vec<i64>) -> mut []i64
+  ensures result.len() == b.len()
+{
+  return b.as_mut_slice()
+}
+
+fn main() -> i64 {
+  var ib: Vec<i64> = Vec.new()
+  ib.push(1)
+  ib.push(2)
+  var s: SV = SV { b: own ib }
+  val m: mut []i64 = s.ms()
+  m[1] = 20
+  var b2: Vec<i64> = Vec.new()
+  b2.push(3)
+  val m2: mut []i64 = free_ms(mut b2)
+  m2[0] = 30
+  val r: i64 = m[0] + m[1] + m2[0]
+  assert(r == 51)
+  return r
+}
+

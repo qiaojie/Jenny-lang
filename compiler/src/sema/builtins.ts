@@ -170,7 +170,7 @@ function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
       .map((a) => parseCoreTypeStr(a.trim(), assocUnknownT) ?? { kind: "unknown" as const });
     return { kind: "name", name: base, args };
   }
-  if (assocUnknownT && s === "T") {
+  if (assocUnknownT && (s === "T" || s === "N")) {
     return { kind: "unknown" };
   }
   return { kind: "name", name: s, args: [] };
@@ -181,7 +181,7 @@ function receiverCoreType(host: string, typeParams: readonly string[]): CoreType
   if (host === "[]T") return { kind: "slice", elem: { kind: "name", name: "T", args: [] } };
   if (host === "[N]T") return { kind: "array", elem: { kind: "name", name: "T", args: [] } };
   if (host === "T?") return { kind: "nullable", inner: { kind: "name", name: "T", args: [] } };
-  if (typeParams.length > 0 && (host === "Vec" || host === "SlotBuf" || host === "Range" || host === "RangeInclusive")) {
+  if (typeParams.length > 0 && (host === "Vec" || host === "SlotBuf" || host === "InlineBuf" || host === "Range" || host === "RangeInclusive")) {
     return {
       kind: "name",
       name: host,
