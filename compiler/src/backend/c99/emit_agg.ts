@@ -634,6 +634,12 @@ export function emitIndexExpr(ctx: C99CodegenCtx, e: IndexExpr, arenaChainForceT
       elemTy = ctx.substType(lastTypeArgs(tTy)[0]!);
       baseDataPtr = `(${target.expr}).data`;
       baseLenExpr = `(int64_t)(${target.expr}).len`;
+    } else if (tTy.kind === "TypeName" && nomName(tTy) === "InlineBuf") {
+      elemTy = ctx.substType(lastTypeArgs(tTy)[0]!);
+      const ibDesc = ctx.lowerLayout(tTy);
+      const ptr = materializePtr(ctx, target, false);
+      baseDataPtr = ibDesc.inlineBufHasDataField === true ? `(void*)((${ptr})->data)` : "NULL";
+      baseLenExpr = `(int64_t)((${ptr})->len)`;
     } else if (tTy.kind === "TypeArray") {
       elemTy = ctx.substType(tTy.elem);
       const ad = ctx.lowerLayout(tTy);
@@ -747,6 +753,23 @@ export function emitIndexExpr(ctx: C99CodegenCtx, e: IndexExpr, arenaChainForceT
     );
     if (eDesc.isZst) return { expr: `((${eDesc.cTypeName}){ 0u })`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
     const p = `(&((${eDesc.cTypeName}*)${v}.data)[${iVar}])`;
+    return { expr: `(*${p})`, ty: resTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
+  }
+  if (effTy.kind === "TypeName" && nomName(effTy) === "InlineBuf") {
+    const elemTy = ctx.substType(lastTypeArgs(effTy)[0]!);
+    const eDesc = ctx.lowerLayout(elemTy);
+    const ibDesc = ctx.lowerLayout(effTy);
+    const ptr = materializePtr(ctx, effTarget, false);
+    const iVar = ctx.nextTmp("__idx_");
+    ctx.emitLine(
+      isUncheckedSeq
+        ? `jn_isize_t ${iVar} = (jn_isize_t)(${idx.expr});`
+        : `jn_isize_t ${iVar} = __jn_check_idx((int64_t)(${idx.expr}), (int64_t)((${ptr})->len), ${site});`,
+    );
+    if (ibDesc.inlineBufHasDataField !== true || eDesc.isZst) {
+      return { expr: `((${eDesc.cTypeName}){ 0u })`, ty: resTy, tempAliveFlag: null, addrExpr: null, sourceLocalAliveFlag: null };
+    }
+    const p = `(&((${ptr})->data[${iVar}]))`;
     return { expr: `(*${p})`, ty: resTy, tempAliveFlag: null, addrExpr: p, sourceLocalAliveFlag: null };
   }
   if (effTy.kind === "TypeName" && nomName(effTy) === "SlotBuf") {

@@ -50,7 +50,8 @@ import {
 import { concreteAssocProjDeclSegs, intLitValue, isAbstractAssocProj, isConcreteAssocProj, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
-import { evalArrayLen } from "../../sema/type_id.ts";
+import { alignUp, constArgToExpr, evalArrayLen, evalLayout } from "../../sema/type_id.ts";
+import { constIntRangeOf } from "../../sema/const_eval.ts";
 import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339, E0713 } from "./codes.ts";
 import { checkExpandedHostTree, checkPostInstantiation, checkRefCtorTreeOnlyHost, checkThreadLocalDomainBound, hasDiagAt } from "./post_inst.ts";
 import {
@@ -1462,6 +1463,44 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             const arg = args[i]!;
             if (tp.isConst) {
               checkConstGenericArg(dc, arg, tp, curConstParams, spanOverride ?? arg.span);
+              // P-39 Q2=A：InlineBuf<T, N> 容量必须 N >= 0 且物理总尺寸 <= isize.MAX（越界报 E0344）
+              const isBuiltinInlineBuf =
+                head === "InlineBuf" &&
+                t.path.length === 1 &&
+                !dc.in.idx.structs.has("InlineBuf") &&
+                !dc.in.idx.onlyEnums.has("InlineBuf") &&
+                !dc.in.idx.typeAliases.has("InlineBuf");
+              if (isBuiltinInlineBuf && i === 1) {
+                const capSpan = spanOverride ?? arg.span;
+                const capExpr = constArgToExpr(arg);
+                if (capExpr !== null) {
+                  const cv = evalConstVal(dc, capExpr, ISIZE, new Set(), curConstParams, false);
+                  if (cv !== null && cv.kind === "int") {
+                    if (cv.v < 0n) {
+                      diag(dc, E0344, `\`InlineBuf\` 容量 \`N\` 必须 >= 0，当前求值结果为 \`${cv.v}\``, capSpan);
+                    } else {
+                      const elemArg = resolveSelfIn(nextSelfType, args[0]!);
+                      const elemLayout = evalLayout(elemArg, dc.in.idx.typeQueryContext, new Set(curBounds.keys()));
+                      if (elemLayout !== null) {
+                        const P = dc.in.idx.typeQueryContext.targetPtrBytes ?? 8;
+                        const maxIsize = constIntRangeOf("isize", P)![1];
+                        const align = BigInt(Math.max(P, elemLayout.align));
+                        const dataOffset = BigInt(alignUp(P, elemLayout.align));
+                        const rawEnd = dataOffset + cv.v * BigInt(elemLayout.size);
+                        const total = align <= 1n ? rawEnd : ((rawEnd + align - 1n) / align) * align;
+                        if (total > maxIsize) {
+                          diag(
+                            dc,
+                            E0344,
+                            `\`InlineBuf<${showType(dc, elemArg)}, ${cv.v}>\` 物理布局总大小（${total} 字节）超过目标平台 \`isize.MAX\`（${maxIsize}）`,
+                            tSpan,
+                          );
+                        }
+                      }
+                    }
+                  }
+                }
+              }
               return;
             }
             if (arg.kind === "TypeConstArg") {

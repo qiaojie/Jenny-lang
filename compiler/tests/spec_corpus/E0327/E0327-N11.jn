@@ -1,0 +1,11 @@
+// case: E0327-N11
+// spec: R05 §7.5、R06 §6.1（P39-1 反例）：InlineBuf<T, N> 恒为 ¬ArenaStorable，禁止放入 BumpArena（报 E0327）
+// expect: E0327
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val a: BumpArena = BumpArena.new(1024)
+  val b: InlineBuf<i64, 4> = InlineBuf.new()
+  val p: arena InlineBuf<i64, 4> = new arena(a) own b
+}

@@ -1,0 +1,15 @@
+// case: E0345-N452
+// spec: R02 §1.4、R05 §7.5（P39-1 反例）：InlineBuf 不提供消费遍历 for own x in own b（归 P39-2），报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var b: InlineBuf<i64, 4> = InlineBuf.new()
+  b.push(1)
+  var s: i64 = 0
+  for own x in own b {
+    s = s + x
+  }
+  return s
+}

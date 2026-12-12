@@ -608,9 +608,9 @@ export const okWant = (dc: DeclCheckCtx, w: TypeExpr | null): TypeExpr | null =>
 /** 语义上确知的非数值名：`void`/`AnyError`/`Range`/`RangeInclusive` 进名位须严格比较（不能宽松放行） */
 export const SPECIAL_NAMES: ReadonlySet<string> = new Set(["void", "AnyError", "Range", "RangeInclusive", "BumpArena"]);
 
-/** 名字确知：标量、字符串族、本构建可见的 struct / enum / error、泛型名义内建（`Vec`/`SlotBuf`/`SlotPut`——
+/** 名字确知：标量、字符串族、本构建可见的 struct / enum / error、泛型名义内建（`Vec`/`SlotBuf`/`SlotPut`/`InlineBuf`——
     R4-B4 实例实参不变式要求进入严格比较）；其余（opaque、Self、Ordering/FaultCode/具名错误等）不比较。 */
-export const GENERIC_NOMINAL_BUILTINS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "SlotPut"]);
+export const GENERIC_NOMINAL_BUILTINS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "SlotPut", "InlineBuf"]);
 
 /**
  * 类型名的解析结果（S2.1b-4 第 4 步，台账 D43；P-22 §2.5）：只有两种有结论的结果——

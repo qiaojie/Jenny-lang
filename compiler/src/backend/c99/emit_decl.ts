@@ -611,6 +611,27 @@ export function ensureDropFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string | null
           body.push(`  }`);
         }
         body.push(`  p->data = NULL; p->len = 0; p->cap = 0;`);
+      } else if (n === "InlineBuf") {
+        const elemTy = lastTypeArgs(ty)[0]!;
+        const elemDesc = ctx.lowerLayout(elemTy);
+        const elemDrop = ensureDropFn(ctx, elemTy);
+        const hasData = desc.inlineBufHasDataField === true;
+        if (elemDrop !== null && hasData) {
+          body.push(`  while (p->len > 0) {`);
+          body.push(`    intptr_t __i = (intptr_t)p->len - 1;`);
+          body.push(`    ${elemDesc.cTypeName} __tmp = p->data[__i];`);
+          body.push(`    memset(&p->data[__i], 0, sizeof(${elemDesc.cTypeName}));`);
+          body.push(`    p->len = __i;`);
+          body.push(`    ${elemDrop}(&__tmp);`);
+          body.push(`  }`);
+        } else if (elemDrop !== null && elemDesc.isZst) {
+          body.push(`  while (p->len > 0) {`);
+          body.push(`    p->len -= 1;`);
+          body.push(`    ${elemDesc.cTypeName} __z = { 0u }; ${elemDrop}(&__z);`);
+          body.push(`  }`);
+        } else {
+          body.push(`  p->len = 0;`);
+        }
       } else if (n === "SlotBuf") {
         const elemTy = lastTypeArgs(ty)[0]!;
         const elemDesc = ctx.lowerLayout(elemTy);
@@ -1571,6 +1592,16 @@ export function ensureCloneFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
         body.push(`  }`);
       }
       body.push(`  return out;`);
+    } else if (n === "InlineBuf") {
+      const elemTy = lastTypeArgs(ty)[0]!;
+      const ed = ctx.lowerLayout(elemTy);
+      const ec = ensureCloneFn(ctx, elemTy);
+      body.push(`  ${desc.cTypeName} out; memset(&out, 0, sizeof(out));`);
+      body.push(`  out.len = p->len;`);
+      if (desc.inlineBufHasDataField === true) {
+        body.push(`  for (intptr_t i = 0; i < (intptr_t)p->len; i++) out.data[i] = ${ec}(&p->data[i]);`);
+      }
+      body.push(`  return out;`);
     } else if (n === "SlotPut") {
       const elemTy = lastTypeArgs(ty)[0]!;
       const ed = ctx.lowerLayout(elemTy);
@@ -1744,6 +1775,8 @@ export function ensureDefaultFn(ctx: C99CodegenCtx, rawTy: TypeExpr): string {
       body.push(`  return __jn_str_empty();`);
     } else if (n === "Vec" || n === "SlotBuf") {
       body.push(`  return (${desc.cTypeName}){ NULL, 0, 0 };`);
+    } else if (n === "InlineBuf") {
+      body.push(`  ${desc.cTypeName} out; memset(&out, 0, sizeof(out)); return out;`);
     } else if (ctx.structs.has(n)) {
       const st = ctx.structs.get(n)!;
       const env = new Map<string, TypeExpr>();

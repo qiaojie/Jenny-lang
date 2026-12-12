@@ -627,6 +627,7 @@ export class C99CodegenCtx {
   readonly emittedVecHelpers = new Map<string, string>();
   readonly emittedVecExtendHelpers = new Map<string, string>();
   readonly emittedSlotBufHelpers = new Map<string, string>();
+  readonly emittedInlineBufHelpers = new Map<string, string>();
   readonly emittedClosures: ClosureRecord[] = [];
   readonly generatedTests: C99GeneratedTestInfo[] = [];
   /** 多模块防火墙：模块键 -> 文件茎名、每 TU 独立代码缓冲 */

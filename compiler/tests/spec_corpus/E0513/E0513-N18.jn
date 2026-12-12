@@ -1,0 +1,11 @@
+// case: E0513-N18
+// spec: R05 §7.5（P39-1 反例）：禁止为用户之外的内建类型 InlineBuf 写固有 impl（报 E0513）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+impl InlineBuf<i64, 4> {
+  pub fn extra(self) -> i64 {
+    return 0
+  }
+}

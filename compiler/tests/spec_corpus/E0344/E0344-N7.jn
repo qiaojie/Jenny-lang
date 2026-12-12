@@ -1,0 +1,11 @@
+// case: E0344-N7
+// spec: R02 §1.5、R05 §7.5（P39-1 反例）：InlineBuf<T, K> 容量经具名常量求值为负报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+const NEG_CAP: isize = -2
+
+fn bad() {
+  val b: InlineBuf<i64, NEG_CAP> = InlineBuf.new()
+}

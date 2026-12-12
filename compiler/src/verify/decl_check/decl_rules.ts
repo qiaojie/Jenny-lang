@@ -987,7 +987,8 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
       let t: TypeExpr | null = null;
       if (x.kind === "IdentExpr") t = constTyOf(x, cps);
       else if (x.kind === "LiteralExpr" && x.litKind === "int") t = want;
-      else if (x.kind === "UnaryExpr" && x.op === "-") { typeConstExpr(x.operand, want, cps); t = x.operand.ty ?? want; }
+      else if (x.kind === "UnaryExpr" && (x.op === "-" || x.op === "~")) { typeConstExpr(x.operand, want, cps); t = x.operand.ty ?? want; }
+      else if (x.kind === "CastExpr") { typeConstExpr(x.target, want, cps); t = x.toType; }
       else if (x.kind === "BinaryExpr") {
         typeConstExpr(x.left, want, cps);
         typeConstExpr(x.right, want, cps);

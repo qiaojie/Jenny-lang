@@ -777,6 +777,18 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "ownership": "UniqueMove ∧ NeedsDrop",
     "layout": "fields: { buf: raw(mut) T, len: isize, cap: isize } (3P)",
     "specRef": "`R05 §7.2`"
+  },
+  {
+    "names": [
+      "InlineBuf<T, const N: isize>"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "kind": "opaque_struct",
+    "ownership": "UniqueMove ∧ NeedsDrop",
+    "layout": "inline_buf",
+    "specRef": "`R02 §2`, `R05 §7.5`"
   }
 ];
 
@@ -1155,6 +1167,65 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
       },
       {
         "kind": "index_lt_cap",
+        "argIndex": 1,
+        "paramName": "j"
+      }
+    ],
+    "ownArgs": []
+  },
+  "InlineBuf.truncate": {
+    "rules": [
+      {
+        "kind": "size_nonneg_unbounded",
+        "argIndex": 0,
+        "paramName": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "InlineBuf.insert": {
+    "rules": [
+      {
+        "kind": "index_le_len",
+        "argIndex": 0,
+        "paramName": "index"
+      }
+    ],
+    "ownArgs": [
+      1
+    ]
+  },
+  "InlineBuf.try_insert": {
+    "rules": [
+      {
+        "kind": "index_le_len",
+        "argIndex": 0,
+        "paramName": "index"
+      }
+    ],
+    "ownArgs": [
+      1
+    ]
+  },
+  "InlineBuf.remove": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "index"
+      }
+    ],
+    "ownArgs": []
+  },
+  "InlineBuf.swap": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      },
+      {
+        "kind": "index_lt_len",
         "argIndex": 1,
         "paramName": "j"
       }
@@ -15470,6 +15541,632 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isIter": false
   },
   {
+    "host": "InlineBuf",
+    "name": "new",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": true,
+    "recvMode": null,
+    "params": [],
+    "retOk": "InlineBuf<T, N>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result.len() == 0 && result.cap() == N"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "len",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures 0 <= result && result <= N"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "cap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result == N"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "is_empty",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "bool",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result == (self.len() == 0)"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "is_full",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "bool",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result == (self.len() == N)"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "push",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "item",
+        "mode": "own",
+        "ty": "T"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == old(self.len()) + 1"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "try_push",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "item",
+        "mode": "own",
+        "ty": "T"
+      }
+    ],
+    "retOk": "SlotPut<T>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() <= self.cap()"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "pop",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "T?",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() <= old(self.len())"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "clear",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == 0"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "truncate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "len",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires len >= 0",
+      "ensures self.len() <= len"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "insert",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "index",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "item",
+        "mode": "own",
+        "ty": "T"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= index && index <= self.len()",
+      "ensures self.len() == old(self.len()) + 1"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "try_insert",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "index",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "item",
+        "mode": "own",
+        "ty": "T"
+      }
+    ],
+    "retOk": "SlotPut<T>",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= index && index <= self.len()",
+      "ensures self.len() <= self.cap()"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "remove",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "index",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= index && index < self.len()",
+      "ensures self.len() == old(self.len()) - 1"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "get",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "index",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "T",
+    "retErr": "BoundsError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §2`, `R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "get_opt",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "index",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "T?",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R02 §2`, `R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "as_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R05 §7.5`, `R09 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "as_mut_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "mut []T",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`R05 §7.5`, `R09 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "InlineBuf",
+    "name": "iterate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R01 §6.2.2`, `R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "InlineBuf",
+    "name": "enumerate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(isize, T)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`R01 §6.2.2`, `R05 §7.5`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
     "host": "isize",
     "name": "to_string",
     "status": "`现行`",
@@ -17351,9 +18048,9 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 };
 export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess","GcCycleLeakDetected","ExclusiveViolation","FfiBoundaryFault"];
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Phantom","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","Slice","MutSlice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Phantom","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","Slice","MutSlice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf","InlineBuf"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","Slice","MutSlice","Array","Nullable","Tuple","HeapBox"]);
-export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Phantom","Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
+export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Phantom","Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf","InlineBuf"]);
 export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe"]);
 export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","FfiSafe","Eq","Ord","Hash","Default","Clone"]);
-export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["AnyError","String","Vec","SlotBuf"]);
+export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["AnyError","String","Vec","SlotBuf","InlineBuf"]);

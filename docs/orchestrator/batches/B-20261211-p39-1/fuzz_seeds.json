@@ -5,5 +5,12 @@
     805380000,
     805381000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 805380000,
+      "task_id": "T-20261211-p39-1-inline-buf-d394-d395",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-12T06:58:00Z"
+    }
+  ]
 }

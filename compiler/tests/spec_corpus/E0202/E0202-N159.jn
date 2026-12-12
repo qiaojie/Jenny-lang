@@ -1,0 +1,27 @@
+// case: E0202-N159
+// spec: D395 borrow_cfg 对齐反例：CB<i64, K>（K == 4）匹配 impl<T> CB<T, 4> 后，活跃视图冻结期间调 mut self 方法必须报 E0202（严禁 sig = null 静默跳检）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+const K: isize = 4
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn view(self) -> []T {
+    return self.v.as_slice()
+  }
+  pub fn touch(mut self) {
+    self.v.clear()
+  }
+}
+
+fn bad() -> isize {
+  var b: CB<i64, K> = CB { v: Vec.new() }
+  val s: []i64 = b.view()
+  b.touch()
+  return s.len()
+}

@@ -1,0 +1,22 @@
+// case: E0339-N232
+// spec: D395 反例：具体常量 impl<T> CB<T, 4> 不覆盖 CB<i64, K>（K == 5），报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+const K: isize = 5
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 4
+  }
+}
+
+fn bad() -> i64 {
+  val b: CB<i64, K> = CB { v: Vec.new() }
+  return b.tag()
+}

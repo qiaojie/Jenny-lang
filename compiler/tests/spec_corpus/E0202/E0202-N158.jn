@@ -1,0 +1,13 @@
+// case: E0202-N158
+// spec: R05 §7.5、R09 §3.2（P39-1 反例）：InlineBuf 被切片视图冻结期间调用 mut self 方法报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var b: InlineBuf<i64, 4> = InlineBuf.new()
+  b.push(1)
+  val s: []i64 = b.as_slice()
+  b.push(2)
+  return s[0]
+}

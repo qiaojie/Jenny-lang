@@ -364,7 +364,7 @@ export function resolveExprGcTyInCtx(ctx: GcGuardCtx, x: Expr): TypeExpr | null 
     while (tt !== null && (tt.kind === "TypeNullable" || tt.kind === "TypeRef")) tt = resolveTypeInCtx(ctx, tt.inner);
     if (tt === null) return null;
     if (tt.kind === "TypeArray" || tt.kind === "TypeSlice") return resolveTypeInCtx(ctx, tt.elem);
-    if (tt.kind === "TypeName" && nomName(tt) === "Vec") {
+    if (tt.kind === "TypeName" && (nomName(tt) === "Vec" || nomName(tt) === "InlineBuf")) {
       return resolveTypeInCtx(ctx, tt.segArgs[tt.segArgs.length - 1]?.[0] ?? null);
     }
     return null;
@@ -626,7 +626,7 @@ export function advanceLValueTy(ctx: GcGuardCtx, ty: TypeExpr | null, seg: LValu
     while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = resolveTypeInCtx(ctx, r.inner);
     if (r === null) return null;
     if (r.kind === "TypeArray" || r.kind === "TypeSlice") return r.elem;
-    if (r.kind === "TypeName" && nomName(r) === "Vec") return r.segArgs[r.segArgs.length - 1]?.[0] ?? null;
+    if (r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "InlineBuf")) return r.segArgs[r.segArgs.length - 1]?.[0] ?? null;
     return null;
   }
   if (seg.kind === "deref") {
@@ -856,12 +856,13 @@ export function typeMayHaveUserEqOrOrd(
       }
       const args = r.segArgs[r.segArgs.length - 1] ?? [];
       if (
-        (n === "Vec" || n === "SlotBuf" || n === "Range" || n === "RangeInclusive" || n === "SlotPut") &&
+        (n === "Vec" || n === "SlotBuf" || n === "InlineBuf" || n === "Range" || n === "RangeInclusive" || n === "SlotPut") &&
         !structs.has(n) &&
         !enums.has(n)
       ) {
         if (args.length === 0) return true;
-        return args.some((a) => typeMayHaveUserEqOrOrd(a, mode, structs, enums, typeAliases, manualEqOrd, seen));
+        const checkArgs = n === "InlineBuf" ? args.slice(0, 1) : args;
+        return checkArgs.some((a) => typeMayHaveUserEqOrOrd(a, mode, structs, enums, typeAliases, manualEqOrd, seen));
       }
       if (mode === "eq" && manualEqOrd.eqTypes.has(n)) return true;
       if (mode === "ord" && manualEqOrd.ordTypes.has(n)) return true;
@@ -958,7 +959,7 @@ export function hasUserIndexTargetInCtx(ctx: GcGuardCtx, targetTy: TypeExpr | nu
   if (r.kind === "TypeName") {
     const owner = resolveOwnerNameInCtx(ctx, nomName(r));
     if (SCALARS.has(owner) || owner === "String" || owner === "str") return false;
-    if ((owner === "Vec" || owner === "SlotBuf") && !ctx.structs.has(owner)) return false;
+    if ((owner === "Vec" || owner === "SlotBuf" || owner === "InlineBuf") && !ctx.structs.has(owner)) return false;
     return true;
   }
   return false;
@@ -1085,7 +1086,7 @@ export function inferIterElemType(ctx: GcGuardCtx, iterExpr: Expr): TypeExpr | n
   if (t.kind === "TypeArray" || t.kind === "TypeSlice") return resolveTypeInCtx(ctx, t.elem);
   if (t.kind === "TypeName") {
     const n = nomName(t);
-    if (((n === "Vec" || n === "SlotBuf") && !ctx.structs.has(n)) || n === "Range" || n === "RangeInclusive") {
+    if (((n === "Vec" || n === "SlotBuf" || n === "InlineBuf") && !ctx.structs.has(n)) || n === "Range" || n === "RangeInclusive") {
       return resolveTypeInCtx(ctx, t.segArgs[t.segArgs.length - 1]?.[0] ?? null);
     }
   }

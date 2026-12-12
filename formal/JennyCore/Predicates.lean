@@ -49,6 +49,7 @@ inductive STy where
   | enum (hook : List Effect) (payload : STy)
   | array (t : STy)
   | vec (t : STy)
+  | inlineBuf (t : STy)
   | heap (t : STy)
   | heapOpt (t : STy)
   | handleOwn (t : STy)
@@ -100,7 +101,7 @@ def isExclusiveView : STy → Bool
   | .mutSlice _ | .mutDyn => true
   | .prod a b | .result a b => isExclusiveView a || isExclusiveView b
   | .struct _ f | .enum _ f => isExclusiveView f
-  | .opt t | .array t | .vec t => isExclusiveView t
+  | .opt t | .array t | .vec t | .inlineBuf t => isExclusiveView t
   | _ => false
 
 /-- P-20 切断：`handle` / `handle(own)` / `handle(own)?` 的值是索引，本身不是 `TreeOnly`。
@@ -112,7 +113,7 @@ def treeOnly : STy → Bool
   | .raw _ | .rawMut _ => false
   | .prod a b | .result a b => treeOnly a || treeOnly b
   | .struct _ f | .enum _ f => treeOnly f
-  | .opt t | .array t | .vec t | .heap t | .heapOpt t | .slice t | .mutSlice t
+  | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t | .slice t | .mutSlice t
   | .gc t | .gcOpt t | .gcWeak t | .arena t | .arenaMut t
   | .phantom t | .shared _ t | .sharedWeak _ t => treeOnly t
   | _ => false
@@ -125,7 +126,7 @@ def domainBound : STy → Bool
   | .borrow _ | .borrowMut _ => true
   | .arena _ | .arenaMut _ | .arenaStr | .bumpArena => true
   | .fiber | .dyn | .mutDyn | .fnTy | .heapDyn | .heapFn => true
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => domainBound t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => domainBound t
   | .prod a b | .result a b => domainBound a || domainBound b
   | .struct _ f | .enum _ f => domainBound f
   | .shared _ _ | .sharedWeak _ _ | .raw _ | .rawMut _ => false
@@ -137,7 +138,7 @@ def mayContainStrongGc : STy → Bool
   | .gcWeak _ | .handle _ | .handleOwn _ | .handleOwnOpt _
   | .arena _ | .arenaMut _ | .arenaStr | .borrow _ | .borrowMut _
   | .raw _ | .rawMut _ | .bumpArena | .fiber => false
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => mayContainStrongGc t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => mayContainStrongGc t
   | .prod a b | .result a b => mayContainStrongGc a || mayContainStrongGc b
   | .struct _ f | .enum _ f => mayContainStrongGc f
   | .shared _ t | .sharedWeak _ t => mayContainStrongGc t
@@ -146,11 +147,11 @@ def mayContainStrongGc : STy → Bool
 def hasHook : STy → Bool
   | .struct hook f | .enum hook f => !hook.isEmpty || hasHook f
   | .prod a b | .result a b => hasHook a || hasHook b
-  | .opt t | .array t | .heap t | .heapOpt t | .vec t | .phantom t => hasHook t
+  | .opt t | .array t | .heap t | .heapOpt t | .vec t | .inlineBuf t | .phantom t => hasHook t
   | _ => false
 
 def hasUnique : STy → Bool
-  | .heap _ | .heapOpt _ | .vec _ | .handleOwn _ | .handleOwnOpt _
+  | .heap _ | .heapOpt _ | .vec _ | .inlineBuf _ | .handleOwn _ | .handleOwnOpt _
   | .borrow _ | .borrowMut _ | .bumpArena | .heapDyn | .heapFn | .fiber
   | .param _ => true
   | .prod a b | .result a b => hasUnique a || hasUnique b
@@ -162,7 +163,7 @@ def hasShared : STy → Bool
   | .string | .gc _ | .gcOpt _ | .gcDyn | .gcFn | .shared _ _ | .sharedWeak _ _ => true
   | .prod a b | .result a b => hasShared a || hasShared b
   | .struct _ f | .enum _ f => hasShared f
-  | .opt t | .array t | .vec t | .heap t | .heapOpt t | .phantom t => hasShared t
+  | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t | .phantom t => hasShared t
   | _ => false
 
 /-- 结构递归，使 `needsDrop (prod a b) = needsDrop a || needsDrop b` 是定义性等式。
@@ -171,7 +172,7 @@ def needsDrop : STy → Bool
   | .prod a b | .result a b => needsDrop a || needsDrop b
   | .struct hook f | .enum hook f => !hook.isEmpty || needsDrop f
   | .opt t | .array t | .phantom t => needsDrop t
-  | .vec _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
+  | .vec _ | .inlineBuf _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
   | .borrow _ | .borrowMut _ | .bumpArena | .string
   | .gc _ | .gcOpt _ | .gcDyn | .gcFn
   | .shared _ _ | .sharedWeak _ _
@@ -293,7 +294,7 @@ def storage5 (γ : ParamEnv) : STy → Storage5
   | .arenaStr | .gcWeak _ | .raw _ | .rawMut _ => .trivial
   | .string | .gc _ | .gcOpt _ | .gcDyn | .gcFn | .shared _ _ | .sharedWeak _ _ => .shared
   | .str | .slice _ | .mutSlice _ | .dyn | .mutDyn | .fnTy => .view
-  | .vec _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
+  | .vec _ | .inlineBuf _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
   | .borrow _ | .borrowMut _ | .bumpArena | .heapDyn | .heapFn | .fiber => .unique
   | .prod a b | .result a b => Storage5.combine (storage5 γ a) (storage5 γ b)
   | .struct hook f | .enum hook f =>
@@ -345,7 +346,7 @@ def send : STy → Bool
   | .arena _ | .arenaMut _ | .arenaStr | .bumpArena | .raw _ | .rawMut _ => false
   | .heapDyn | .heapFn => false
   | .param _ | .alias0 _ | .alias1 _ _ => false
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .phantom t => send t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .phantom t => send t
   | .prod a b | .result a b => send a && send b
   | .struct _ f | .enum _ f => send f
   | .shared .atomic t | .sharedWeak .atomic t => isScalar t
@@ -362,7 +363,7 @@ def sync : STy → Bool
   | .arena _ | .arenaMut _ | .arenaStr | .bumpArena | .raw _ | .rawMut _ => false
   | .heapDyn | .heapFn => false
   | .param _ | .alias0 _ | .alias1 _ _ => false
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .phantom t => sync t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .phantom t => sync t
   | .prod a b | .result a b => sync a && sync b
   | .struct _ f | .enum _ f => sync f
   | .shared .atomic t | .sharedWeak .atomic t => isScalar t
@@ -375,7 +376,7 @@ def aliasFree : STy → Bool
   | .alias0 _ | .alias1 _ _ => false
   | .prod a b | .result a b => aliasFree a && aliasFree b
   | .struct _ f | .enum _ f => aliasFree f
-  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
+  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
   | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .rawMut t | .phantom t | .shared _ t | .sharedWeak _ t => aliasFree t
@@ -385,7 +386,7 @@ def paramFree : STy → Bool
   | .param _ => false
   | .prod a b | .result a b => paramFree a && paramFree b
   | .struct _ f | .enum _ f => paramFree f
-  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
+  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
   | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .rawMut t | .phantom t | .shared _ t | .sharedWeak _ t | .alias1 _ t => paramFree t
@@ -396,7 +397,7 @@ def onlyParam0 : STy → Bool
   | .param i => i == 0
   | .prod a b | .result a b => onlyParam0 a && onlyParam0 b
   | .struct _ f | .enum _ f => onlyParam0 f
-  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
+  | .slice t | .mutSlice t | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
   | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .rawMut t | .phantom t | .shared _ t | .sharedWeak _ t | .alias1 _ t => onlyParam0 t
@@ -445,7 +446,7 @@ theorem view_not_arena (τ : STy) : isView τ = true → arenaStorable τ = fals
   | lit => intro h; simp [isView] at h
   | unit => intro h; simp [isView] at h
   | string => intro h; simp [isView] at h
-  | vec _ => intro h; simp [isView] at h
+  | vec _ | inlineBuf _ => intro h; simp [isView] at h
   | heap _ => intro h; simp [isView] at h
   | heapOpt _ => intro h; simp [isView] at h
   | handleOwn _ => intro h; simp [isView] at h
@@ -501,7 +502,7 @@ theorem tree_not_send (τ : STy) : treeOnly τ = true → send τ = false := by
       simp [send, ih h]
   | opt t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
   | array t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
-  | vec t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
+  | vec t ih | inlineBuf t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
   | heap t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
   | heapOpt t ih => intro h; simp only [treeOnly] at h; simp [send, ih h]
   | slice t ih => intro h; simp only [treeOnly] at h; simp [send]
@@ -574,7 +575,7 @@ theorem arena_not_gc (τ : STy) : arenaStorable τ = true → mayContainStrongGc
       simp [ih h.2]
   | opt t ih => intro h; simp only [arenaStorable] at h; simp [mayContainStrongGc, ih h]
   | array t ih => intro h; simp only [arenaStorable] at h; simp [mayContainStrongGc, ih h]
-  | vec _ => intro h; simp [arenaStorable] at h
+  | vec _ | inlineBuf _ => intro h; simp [arenaStorable] at h
   | scalar _ => intro _; rfl
   | lit => intro _; rfl
   | unit => intro h; simp [arenaStorable] at h
@@ -631,7 +632,7 @@ theorem domain_not_send (τ : STy) : domainBound τ = true → send τ = false :
   | enum _ f ih => intro h; simp only [domainBound] at h; simp [send, ih h]
   | opt t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
   | array t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
-  | vec t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
+  | vec t ih | inlineBuf t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
   | heap t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
   | heapOpt t ih => intro h; simp only [domainBound] at h; simp [send, ih h]
   | slice _ => intro _; rfl
@@ -674,7 +675,7 @@ theorem domain_not_send (τ : STy) : domainBound τ = true → send τ = false :
 theorem needsDrop_not_arena (τ : STy) :
     needsDrop τ = true → arenaStorable τ = false := by
   induction τ with
-  | vec _ => intro _; rfl
+  | vec _ | inlineBuf _ => intro _; rfl
   | prod a b iha ihb =>
       intro h
       simp only [needsDrop, Bool.or_eq_true] at h
@@ -755,7 +756,7 @@ private theorem arenaStorable_implies_storage5_trivial (τ : STy) :
       simp [storage5, ih h]
   | scalar _ | lit | arena _ | arenaMut _ | arenaStr | handle _ | gcWeak _ | raw _ | rawMut _ =>
       intro _; rfl
-  | unit | str | string | slice _ | mutSlice _ | vec _ | heap _ | heapOpt _
+  | unit | str | string | slice _ | mutSlice _ | vec _ | inlineBuf _ | heap _ | heapOpt _
   | handleOwn _ | handleOwnOpt _ | borrow _ | borrowMut _ | bumpArena
   | gc _ | gcOpt _ | dyn | mutDyn | fnTy | heapDyn | heapFn | gcDyn | gcFn
   | shared _ _ | sharedWeak _ _ | fiber | param _ | alias0 _ | alias1 _ _ =>
@@ -828,7 +829,7 @@ theorem mutDyn_row :
 theorem exclusiveView_not_arena (τ : STy) :
     isExclusiveView τ = true → arenaStorable τ = false := by
   induction τ with
-  | mutSlice _ | mutDyn | vec _ => intro _; rfl
+  | mutSlice _ | mutDyn | vec _ | inlineBuf _ => intro _; rfl
   | prod a b iha ihb | result a b iha ihb =>
       intro h
       simp only [isExclusiveView, arenaStorable, Bool.or_eq_true] at h ⊢
@@ -891,6 +892,7 @@ def subst (σ : Nat → STy) : STy → STy
   | .opt t => .opt (subst σ t)
   | .array t => .array (subst σ t)
   | .vec t => .vec (subst σ t)
+  | .inlineBuf t => .inlineBuf (subst σ t)
   | .heap t => .heap (subst σ t)
   | .heapOpt t => .heapOpt (subst σ t)
   | .handleOwn t => .handleOwn (subst σ t)
@@ -940,6 +942,7 @@ def unfold (env : AliasEnv) : STy → STy
   | .opt t => .opt (unfold env t)
   | .array t => .array (unfold env t)
   | .vec t => .vec (unfold env t)
+  | .inlineBuf t => .inlineBuf (unfold env t)
   | .heap t => .heap (unfold env t)
   | .heapOpt t => .heapOpt (unfold env t)
   | .handleOwn t => .handleOwn (unfold env t)
@@ -1039,7 +1042,7 @@ theorem boxable_implies_nonView (τ : STy) : boxable τ = true → nonView τ = 
   exact h.1.1.1
 
 def isContainer : STy → Bool
-  | .vec _ | .string => true
+  | .vec _ | .inlineBuf _ | .string => true
   | _ => false
 
 inductive InnerKind where
@@ -1050,7 +1053,7 @@ def innerKind : STy → InnerKind
   | .str | .slice _ | .mutSlice _ => .view
   | .dyn | .mutDyn => .dyn
   | .fnTy => .fn
-  | .vec _ | .string => .container
+  | .vec _ | .inlineBuf _ | .string => .container
   | t =>
       if isRefCtor t then .ref
       else if isPlainOpt t then .nullable
@@ -1111,7 +1114,7 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
       else if ctor == "shared" || ctor == "sharedWeak" then
         match inner with
         | .string => sharedHere
-        | .vec u =>
+        | .vec u | .inlineBuf u =>
             match mode with
             | some m => if sharedPayloadOk m u then none else some .E0704
             | none => if send u && sync u then none else some .E0704
@@ -1171,6 +1174,7 @@ def checkNF (phase : CheckPhase) : STy → Option PDiag
   | .mutSlice t => checkNF phase t
   | .array t => checkNF phase t
   | .vec t => checkNF phase t
+  | .inlineBuf t => checkNF phase t
   | .alias1 _ arg => checkNF phase arg
   | _ => none
 
@@ -1205,7 +1209,7 @@ theorem subst_subst_closed (body : STy) (hf : aliasFree body = true)
   | mutSlice t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | opt t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | array t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
-  | vec t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
+  | vec t ih | inlineBuf t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | heap t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | heapOpt t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | handleOwn t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
@@ -1270,7 +1274,7 @@ theorem subst_agree (body : STy) (h0 : onlyParam0 body = true)
   | mutSlice t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | opt t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | array t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
-  | vec t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
+  | vec t ih | inlineBuf t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | heap t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | heapOpt t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | handleOwn t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
@@ -1348,7 +1352,7 @@ theorem unfold_subst_comm (env : AliasEnv) (hEnv : envOk env)
   | mutSlice t ih => simp [subst, unfold, ih]
   | opt t ih => simp [subst, unfold, ih]
   | array t ih => simp [subst, unfold, ih]
-  | vec t ih => simp [subst, unfold, ih]
+  | vec t ih | inlineBuf t ih => simp [subst, unfold, ih]
   | heap t ih => simp [subst, unfold, ih]
   | heapOpt t ih => simp [subst, unfold, ih]
   | handleOwn t ih => simp [subst, unfold, ih]
@@ -1417,6 +1421,7 @@ inductive Subterm : STy → STy → Prop where
   | enumPayload {s f : STy} (hook : List Effect) : Subterm s f → Subterm s (.enum hook f)
   | array {s t : STy} : Subterm s t → Subterm s (.array t)
   | vec {s t : STy} : Subterm s t → Subterm s (.vec t)
+  | inlineBuf {s t : STy} : Subterm s t → Subterm s (.inlineBuf t)
   | heap {s t : STy} : Subterm s t → Subterm s (.heap t)
   | heapOpt {s t : STy} : Subterm s t → Subterm s (.heapOpt t)
   | handleOwn {s t : STy} : Subterm s t → Subterm s (.handleOwn t)
@@ -1470,7 +1475,7 @@ def ViewPayload (t : STy) : Prop :=
 
 /-- 普通值类型直接内层（非视图、非引用构造器、非 `T?`、非 `Vec`/`String` 容器）。 -/
 def ValuePayload (t : STy) : Prop :=
-  isView t = false ∧ ¬ RefCtorTy t ∧ (∀ u, t ≠ .opt u) ∧ (∀ u, t ≠ .vec u) ∧ t ≠ .string
+  isView t = false ∧ ¬ RefCtorTy t ∧ (∀ u, t ≠ .opt u) ∧ (∀ u, t ≠ .vec u) ∧ (∀ u, t ≠ .inlineBuf u) ∧ t ≠ .string
 
 /-- 与 `checkNF` / `cell` / `optOuter` 独立的声明式组合矩阵禁止形态规约（附诊断码与条文出处）。 -/
 inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
@@ -1581,7 +1586,9 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   -- [12] next/00 §1.7.1 第 2 列、P-07 §3.3.3：容器内层规则（`Vec` 冻结已裁撤，`arena`/`arena(mut)` 均报 `E0327`；`raw`/`raw(mut)` 允许任意 NonView）
   | arena_string : ForbiddenAt phase (.arena .string) .E0327
   | arena_vec (u : STy) : ForbiddenAt phase (.arena (.vec u)) .E0327
+  | arena_inlineBuf (u : STy) : ForbiddenAt phase (.arena (.inlineBuf u)) .E0327
   | arenaMut_vec (u : STy) : ForbiddenAt phase (.arenaMut (.vec u)) .E0327
+  | arenaMut_inlineBuf (u : STy) : ForbiddenAt phase (.arenaMut (.inlineBuf u)) .E0327
   | arenaMut_string : ForbiddenAt phase (.arenaMut .string) .E0327
   -- [13] next/04 §6.2 与 §4.2：P-07 §3.3.3 起 `arena` 与 `arena(mut)` 值内层统一须 `ArenaStorable`（否则 `E0327`）
   | arena_value_not_storable {u : STy} :
@@ -1600,9 +1607,15 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | shared_vec_bad_payload {m : SharedMode} {u : STy} :
       m ≠ .atomic → sharedPayloadOk m u = false →
       ForbiddenAt phase (.shared m (.vec u)) .E0704
+  | shared_inlineBuf_bad_payload {m : SharedMode} {u : STy} :
+      m ≠ .atomic → sharedPayloadOk m u = false →
+      ForbiddenAt phase (.shared m (.inlineBuf u)) .E0704
   | sharedWeak_vec_bad_payload {m : SharedMode} {u : STy} :
       m ≠ .atomic → sharedPayloadOk m u = false →
       ForbiddenAt phase (.sharedWeak m (.vec u)) .E0704
+  | sharedWeak_inlineBuf_bad_payload {m : SharedMode} {u : STy} :
+      m ≠ .atomic → sharedPayloadOk m u = false →
+      ForbiddenAt phase (.sharedWeak m (.inlineBuf u)) .E0704
   | shared_value_bad_payload {m : SharedMode} {u : STy} :
       m ≠ .atomic → ValuePayload u → sharedPayloadOk m u = false →
       ForbiddenAt phase (.shared m u) .E0704
@@ -1651,7 +1664,7 @@ theorem innerKind_eq_nullable_iff (t : STy) :
   cases t <;> simp [innerKind, isRefCtor, isPlainOpt] <;> try (split <;> simp_all)
 
 theorem innerKind_eq_container_iff (t : STy) :
-    innerKind t = .container ↔ (∃ u, t = .vec u) ∨ t = .string := by
+    innerKind t = .container ↔ (∃ u, t = .vec u) ∨ (∃ u, t = .inlineBuf u) ∨ t = .string := by
   cases t <;> simp [innerKind, isRefCtor, isPlainOpt] <;> try (split <;> simp_all)
 
 private theorem mode_ne_atomic_beq {m : SharedMode} (hm : m ≠ .atomic) :
@@ -1752,7 +1765,9 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | opt_in_borrowMut u => exact ⟨_, .opt_in_borrowMut u⟩
   | arena_string => exact ⟨_, .arena_string⟩
   | arena_vec u => exact ⟨_, .arena_vec u⟩
+  | arena_inlineBuf u => exact ⟨_, .arena_inlineBuf u⟩
   | arenaMut_vec u => exact ⟨_, .arenaMut_vec u⟩
+  | arenaMut_inlineBuf u => exact ⟨_, .arenaMut_inlineBuf u⟩
   | arenaMut_string => exact ⟨_, .arenaMut_string⟩
   | arena_value_not_storable hv ha => exact ⟨_, .arena_value_not_storable hv ha⟩
   | arenaMut_value_not_storable hv ha => exact ⟨_, .arenaMut_value_not_storable hv ha⟩
@@ -1761,7 +1776,9 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | view_in_shared hm hv => exact ⟨_, .view_in_shared hm hv⟩
   | view_in_sharedWeak hm hv => exact ⟨_, .view_in_sharedWeak hm hv⟩
   | shared_vec_bad_payload hm hp => exact ⟨_, .shared_vec_bad_payload hm hp⟩
+  | shared_inlineBuf_bad_payload hm hp => exact ⟨_, .shared_inlineBuf_bad_payload hm hp⟩
   | sharedWeak_vec_bad_payload hm hp => exact ⟨_, .sharedWeak_vec_bad_payload hm hp⟩
+  | sharedWeak_inlineBuf_bad_payload hm hp => exact ⟨_, .sharedWeak_inlineBuf_bad_payload hm hp⟩
   | shared_value_bad_payload hm hv hp => exact ⟨_, .shared_value_bad_payload hm hv hp⟩
   | sharedWeak_value_bad_payload hm hv hp => exact ⟨_, .sharedWeak_value_bad_payload hm hv hp⟩
 
@@ -1783,8 +1800,8 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
     | opt_gcWeak _ | opt_shared _ _ | opt_sharedWeak _ _
     | fn_in_raw | fn_in_rawMut | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut
     | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-    | arena_string | arena_vec _
-    | arenaMut_vec _ | arenaMut_string | arenaMut_str => rfl
+    | arena_string | arena_vec _ | arena_inlineBuf _
+    | arenaMut_vec _ | arenaMut_inlineBuf _ | arenaMut_string | arenaMut_str => rfl
     | arena_slice_not_storable ha | arenaMut_slice_not_storable ha =>
         simp [checkNF, cell, innerKind, ha]
     | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
@@ -1836,7 +1853,7 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
         have hmb := mode_ne_atomic_beq hm
         have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
         simp [checkNF, hmb, cell, hik]
-    | shared_vec_bad_payload hm hp | sharedWeak_vec_bad_payload hm hp =>
+    | shared_vec_bad_payload hm hp | shared_inlineBuf_bad_payload hm hp | sharedWeak_vec_bad_payload hm hp | sharedWeak_inlineBuf_bad_payload hm hp =>
         have hmb := mode_ne_atomic_beq hm
         simp [checkNF, hmb, cell, innerKind, hp]
     | shared_value_bad_payload hm hval hp | sharedWeak_value_bad_payload hm hval hp =>
@@ -1858,7 +1875,7 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
     | structField _ _ ih => exact ih hok
     | enumPayload _ _ ih => exact ih hok
     | array _ ih => exact ih hok
-    | vec _ ih => exact ih hok
+    | vec _ ih | inlineBuf _ ih => exact ih hok
     | heap _ ih => exact ih (orElse_eq_none hok).2
     | heapOpt _ ih => exact ih (orElse_eq_none hok).2
     | handleOwn _ ih => exact ih (orElse_eq_none hok).2
@@ -1921,8 +1938,8 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
   | opt_gcWeak _ | opt_shared _ _ | opt_sharedWeak _ _
   | fn_in_raw | fn_in_rawMut | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut
   | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-  | arena_string | arena_vec _
-  | arenaMut_vec _ | arenaMut_string | arenaMut_str => rfl
+  | arena_string | arena_vec _ | arena_inlineBuf _
+  | arenaMut_vec _ | arenaMut_inlineBuf _ | arenaMut_string | arenaMut_str => rfl
   | arena_slice_not_storable ha | arenaMut_slice_not_storable ha =>
       simp [checkNF, cell, innerKind, ha]
   | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
@@ -1974,7 +1991,7 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
       have hmb := mode_ne_atomic_beq hm
       have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
       simp [checkNF, hmb, cell, hik]
-  | shared_vec_bad_payload hm hp | sharedWeak_vec_bad_payload hm hp =>
+  | shared_vec_bad_payload hm hp | shared_inlineBuf_bad_payload hm hp | sharedWeak_vec_bad_payload hm hp | sharedWeak_inlineBuf_bad_payload hm hp =>
       have hmb := mode_ne_atomic_beq hm
       simp [checkNF, hmb, cell, innerKind, hp]
   | shared_value_bad_payload hm hval hp | sharedWeak_value_bad_payload hm hval hp =>
@@ -2002,6 +2019,9 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
   | vec u ih =>
       rcases ih herr with ⟨s, hs, hf⟩
       exact ⟨s, .vec hs, hf⟩
+  | inlineBuf u ih =>
+      rcases ih herr with ⟨s, hs, hf⟩
+      exact ⟨s, .inlineBuf hs, hf⟩
   | struct hk f ih =>
       rcases ih herr with ⟨s, hs, hf⟩
       exact ⟨s, .structField hk hs, hf⟩
@@ -2160,8 +2180,9 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
               exact ⟨_, .refl _, .opt_in_arena hw⟩
         | container =>
             rw [hik] at hroot; simp at hroot; subst hroot
-            rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
+            rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | ⟨w, rfl⟩ | rfl
             · exact ⟨_, .refl _, .arena_vec w⟩
+            · exact ⟨_, .refl _, .arena_inlineBuf w⟩
             · exact ⟨_, .refl _, .arena_string⟩
         | value =>
             rw [hik] at hroot
@@ -2201,8 +2222,9 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
               exact ⟨_, .refl _, .opt_in_arenaMut hw⟩
         | container =>
             rw [hik] at hroot; simp at hroot; subst hroot
-            rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
+            rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | ⟨w, rfl⟩ | rfl
             · exact ⟨_, .refl _, .arenaMut_vec w⟩
+            · exact ⟨_, .refl _, .arenaMut_inlineBuf w⟩
             · exact ⟨_, .refl _, .arenaMut_string⟩
         | value =>
             rw [hik] at hroot
@@ -2320,10 +2342,13 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
           | nullable => rw [hik] at hroot; simp at hroot
           | container =>
               rw [hik] at hroot
-              rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
+              rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | ⟨w, rfl⟩ | rfl
               · cases hp : sharedPayloadOk m w with
                 | true => simp [hp] at hroot
                 | false => simp [hp] at hroot; subst hroot; exact ⟨_, .refl _, .shared_vec_bad_payload hm hp⟩
+              · cases hp : sharedPayloadOk m w with
+                | true => simp [hp] at hroot
+                | false => simp [hp] at hroot; subst hroot; exact ⟨_, .refl _, .shared_inlineBuf_bad_payload hm hp⟩
               · cases m <;> simp_all [sharedPayloadOk, send, sync]
           | value =>
               rw [hik] at hroot
@@ -2356,10 +2381,13 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
           | nullable => rw [hik] at hroot; simp at hroot
           | container =>
               rw [hik] at hroot
-              rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
+              rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | ⟨w, rfl⟩ | rfl
               · cases hp : sharedPayloadOk m w with
                 | true => simp [hp] at hroot
                 | false => simp [hp] at hroot; subst hroot; exact ⟨_, .refl _, .sharedWeak_vec_bad_payload hm hp⟩
+              · cases hp : sharedPayloadOk m w with
+                | true => simp [hp] at hroot
+                | false => simp [hp] at hroot; subst hroot; exact ⟨_, .refl _, .sharedWeak_inlineBuf_bad_payload hm hp⟩
               · cases m <;> simp_all [sharedPayloadOk, send, sync]
           | value =>
               rw [hik] at hroot
@@ -2395,7 +2423,7 @@ def dropEff : STy → List Effect
   | .enum hook f => hook ++ dropEff f
   | .prod a b | .result a b => dropEff a ++ dropEff b
   | .opt t | .array t => dropEff t
-  | .heap t | .heapOpt t | .vec t | .handleOwn t | .handleOwnOpt t | .phantom t => dropEff t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .handleOwn t | .handleOwnOpt t | .phantom t => dropEff t
   | _ => []
 
 /-- `gc` / `shared` 的载荷效果记在构造点，不进入持有者的 `dropEff`。
@@ -2510,6 +2538,9 @@ inductive ValTyped : DVal → STy → Prop where
   | seqNil_vec (t : STy) : ValTyped .seqNil (.vec t)
   | seqCons_vec {hd tl : DVal} {t : STy} :
       ValTyped hd t → ValTyped tl (.vec t) → ValTyped (.seqCons hd tl) (.vec t)
+  | seqNil_inlineBuf (t : STy) : ValTyped .seqNil (.inlineBuf t)
+  | seqCons_inlineBuf {hd tl : DVal} {t : STy} :
+      ValTyped hd t → ValTyped tl (.inlineBuf t) → ValTyped (.seqCons hd tl) (.inlineBuf t)
   | heapBox {v : DVal} {t : STy} :
       ValTyped v t → ValTyped (.ownedBox v) (.heap t)
   | handleOwnBox {v : DVal} {t : STy} :
@@ -2537,7 +2568,7 @@ theorem val_dropEff_sound {v : DVal} {τ : STy} (ht : ValTyped v τ) :
   | borrow _ | borrowMut _ | arena _ | arenaMut _ | arenaStr | bumpArena
   | gcWeak _ | sharedWeak _ _ | raw _ | rawMut _ | phantom _ | dyn | mutDyn | fnTy | fiber
   | optNone _ | heapOptNone _ | handleOwnOptNone _ | gcOptNone _
-  | seqNil_array _ | seqNil_vec _
+  | seqNil_array _ | seqNil_vec _ | seqNil_inlineBuf _
   | gcBox _ | gcOptBox _ | sharedBox _ _
   | erasedHeapDyn _ | erasedGcDyn _ | erasedHeapFn _ | erasedGcFn _ =>
       intro _ h; cases h
@@ -2565,7 +2596,7 @@ theorem val_dropEff_sound {v : DVal} {τ : STy} (ht : ValTyped v τ) :
       cases h with
       | inl hh => exact Or.inl hh
       | inr hf => exact Or.inr (ih e hf)
-  | seqCons_array _ _ ih_hd ih_tl | seqCons_vec _ _ ih_hd ih_tl =>
+  | seqCons_array _ _ ih_hd ih_tl | seqCons_vec _ _ ih_hd ih_tl | seqCons_inlineBuf _ _ ih_hd ih_tl =>
       intro e h
       simp only [execValDrop, List.mem_append] at h
       cases h with
@@ -3278,7 +3309,7 @@ def isExclusiveView3 (_γ : ParamEnv) : STy → Pred3
   | .mutSlice _ | .mutDyn => .yes
   | .prod a b | .result a b => Pred3.or3 (isExclusiveView3 _γ a) (isExclusiveView3 _γ b)
   | .struct _ f | .enum _ f => isExclusiveView3 _γ f
-  | .opt t | .array t | .vec t => isExclusiveView3 _γ t
+  | .opt t | .array t | .vec t | .inlineBuf t => isExclusiveView3 _γ t
   | .param _ => .no
   | _ => .no
 
@@ -3289,7 +3320,7 @@ def treeOnly3 (γ : ParamEnv) : STy → Pred3
   | .raw _ | .rawMut _ => .no
   | .prod a b | .result a b => Pred3.or3 (treeOnly3 γ a) (treeOnly3 γ b)
   | .struct _ f | .enum _ f => treeOnly3 γ f
-  | .opt t | .array t | .vec t | .heap t | .heapOpt t | .slice t | .mutSlice t
+  | .opt t | .array t | .vec t | .inlineBuf t | .heap t | .heapOpt t | .slice t | .mutSlice t
   | .gc t | .gcOpt t | .gcWeak t | .arena t | .arenaMut t
   | .phantom t | .shared _ t | .sharedWeak _ t => treeOnly3 γ t
   | .param i =>
@@ -3303,7 +3334,7 @@ def domainBound3 (γ : ParamEnv) : STy → Pred3
   | .borrow _ | .borrowMut _ => .yes
   | .arena _ | .arenaMut _ | .arenaStr | .bumpArena => .yes
   | .fiber | .dyn | .mutDyn | .fnTy | .heapDyn | .heapFn => .yes
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => domainBound3 γ t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => domainBound3 γ t
   | .prod a b | .result a b => Pred3.or3 (domainBound3 γ a) (domainBound3 γ b)
   | .struct _ f | .enum _ f => domainBound3 γ f
   | .shared _ _ | .sharedWeak _ _ | .raw _ | .rawMut _ => .no
@@ -3317,7 +3348,7 @@ def mayContainStrongGc3 (γ : ParamEnv) : STy → Pred3
   | .gcWeak _ | .handle _ | .handleOwn _ | .handleOwnOpt _
   | .arena _ | .arenaMut _ | .arenaStr | .borrow _ | .borrowMut _
   | .raw _ | .rawMut _ | .bumpArena | .fiber => .no
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => mayContainStrongGc3 γ t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .slice t | .mutSlice t | .phantom t => mayContainStrongGc3 γ t
   | .prod a b | .result a b => Pred3.or3 (mayContainStrongGc3 γ a) (mayContainStrongGc3 γ b)
   | .struct _ f | .enum _ f => mayContainStrongGc3 γ f
   | .shared _ t | .sharedWeak _ t => mayContainStrongGc3 γ t
@@ -3331,7 +3362,7 @@ def needsDrop3 (γ : ParamEnv) : STy → Pred3
   | .struct hook f | .enum hook f =>
       if !hook.isEmpty then .yes else needsDrop3 γ f
   | .opt t | .array t | .phantom t => needsDrop3 γ t
-  | .vec _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
+  | .vec _ | .inlineBuf _ | .heap _ | .heapOpt _ | .handleOwn _ | .handleOwnOpt _
   | .borrow _ | .borrowMut _ | .bumpArena | .string
   | .gc _ | .gcOpt _ | .gcDyn | .gcFn
   | .shared _ _ | .sharedWeak _ _
@@ -3369,7 +3400,7 @@ def send3 (γ : ParamEnv) : STy → Pred3
   | .heapDyn | .heapFn => .no
   | .alias0 _ | .alias1 _ _ => .no
   | .param i => if (γ i).hasSend then .yes else .no
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .phantom t => send3 γ t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .phantom t => send3 γ t
   | .prod a b | .result a b => Pred3.and3 (send3 γ a) (send3 γ b)
   | .struct _ f | .enum _ f => send3 γ f
   | .shared .atomic t | .sharedWeak .atomic t => Pred3.ofBool (isScalar t)
@@ -3387,7 +3418,7 @@ def sync3 (γ : ParamEnv) : STy → Pred3
   | .heapDyn | .heapFn => .no
   | .alias0 _ | .alias1 _ _ => .no
   | .param i => if (γ i).hasSync then .yes else .no
-  | .heap t | .heapOpt t | .vec t | .array t | .opt t | .phantom t => sync3 γ t
+  | .heap t | .heapOpt t | .vec t | .inlineBuf t | .array t | .opt t | .phantom t => sync3 γ t
   | .prod a b | .result a b => Pred3.and3 (sync3 γ a) (sync3 γ b)
   | .struct _ f | .enum _ f => sync3 γ f
   | .shared .atomic t | .sharedWeak .atomic t => Pred3.ofBool (isScalar t)
@@ -3505,7 +3536,7 @@ private theorem tree_not_sync (τ : STy) : treeOnly τ = true → sync τ = fals
       | inr hb => simp [ihb hb]
   | struct _ f ih => intro h; simp only [treeOnly] at h; simp [sync, ih h]
   | enum _ f ih => intro h; simp only [treeOnly] at h; simp [sync, ih h]
-  | opt t ih | array t ih | vec t ih | heap t ih | heapOpt t ih | phantom t ih =>
+  | opt t ih | array t ih | vec t ih | inlineBuf t ih | heap t ih | heapOpt t ih | phantom t ih =>
       intro h; simp only [treeOnly] at h; simp [sync, ih h]
   | slice _ | mutSlice _ | gc _ | gcOpt _ | gcWeak _ | arena _ | arenaMut _
   | borrow _ | borrowMut _ | fnTy | dyn | mutDyn | fiber => intro _; rfl
@@ -3535,7 +3566,7 @@ private theorem domain_not_sync (τ : STy) : domainBound τ = true → sync τ =
       | inr hb => simp [ihb hb]
   | struct _ f ih => intro h; simp only [domainBound] at h; simp [sync, ih h]
   | enum _ f ih => intro h; simp only [domainBound] at h; simp [sync, ih h]
-  | opt t ih | array t ih | vec t ih | heap t ih | heapOpt t ih | phantom t ih =>
+  | opt t ih | array t ih | vec t ih | inlineBuf t ih | heap t ih | heapOpt t ih | phantom t ih =>
       intro h; simp only [domainBound] at h; simp [sync, ih h]
   | slice _ | mutSlice _ | gc _ | gcOpt _ | gcWeak _ | gcDyn | gcFn
   | handle _ | handleOwn _ | handleOwnOpt _ | borrow _ | borrowMut _
@@ -3594,7 +3625,7 @@ private theorem strongGc_not_send (τ : STy) : mayContainStrongGc τ = true → 
       cases h with
       | inl ha => simp [iha ha]
       | inr hb => simp [ihb hb]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | heap f ih | heapOpt f ih | phantom f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih | heap f ih | heapOpt f ih | phantom f ih =>
       intro h; simp only [mayContainStrongGc] at h; simp [send, ih h]
   | shared m t ih | sharedWeak m t ih =>
       intro h; simp only [mayContainStrongGc] at h
@@ -3618,7 +3649,7 @@ private theorem strongGc_not_sync (τ : STy) : mayContainStrongGc τ = true → 
       cases h with
       | inl ha => simp [iha ha]
       | inr hb => simp [ihb hb]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | heap f ih | heapOpt f ih | phantom f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih | heap f ih | heapOpt f ih | phantom f ih =>
       intro h; simp only [mayContainStrongGc] at h; simp [sync, ih h]
   | shared m t _ | sharedWeak m t _ =>
       intro h; simp only [mayContainStrongGc] at h
@@ -3670,7 +3701,7 @@ private theorem strongGc_not_storage5_trivial (τ : STy) :
   | opt t ih | array t ih | phantom t ih =>
       intro h htr; simp only [mayContainStrongGc] at h; exact ih h htr
   | gc _ | gcOpt _ | gcDyn | gcFn | heapDyn | heapFn | dyn | mutDyn | fnTy
-  | heap _ | heapOpt _ | vec _ | slice _ | mutSlice _ | shared _ _ | sharedWeak _ _ =>
+  | heap _ | heapOpt _ | vec _ | inlineBuf _ | slice _ | mutSlice _ | shared _ _ | sharedWeak _ _ =>
       intro _ htr; cases htr
   | _ => intro h _; simp [mayContainStrongGc] at h
 
@@ -3959,7 +3990,7 @@ private theorem isExclusiveView3_ground_exact (γ : ParamEnv) (τ : STy)
   | prod a b iha ihb | result a b iha ihb =>
       simp only [paramFree, Bool.and_eq_true] at hp
       simp [isExclusiveView3, isExclusiveView, iha hp.1, ihb hp.2, ofBool_or]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih =>
       simp only [paramFree] at hp
       simp [isExclusiveView3, isExclusiveView, ih hp]
   | _ => rfl
@@ -3971,7 +4002,7 @@ private theorem treeOnly3_ground_exact (γ : ParamEnv) (τ : STy) (hp : paramFre
   | prod a b iha ihb | result a b iha ihb =>
       simp only [paramFree, Bool.and_eq_true] at hp
       simp [treeOnly3, treeOnly, iha hp.1, ihb hp.2, ofBool_or]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | gc f ih | gcOpt f ih | gcWeak f ih
   | arena f ih | arenaMut f ih | phantom f ih | shared _ f ih | sharedWeak _ f ih =>
       simp only [paramFree] at hp
@@ -3985,7 +4016,7 @@ private theorem domainBound3_ground_exact (γ : ParamEnv) (τ : STy) (hp : param
   | prod a b iha ihb | result a b iha ihb =>
       simp only [paramFree, Bool.and_eq_true] at hp
       simp [domainBound3, domainBound, iha hp.1, ihb hp.2, ofBool_or]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | phantom f ih =>
       simp only [paramFree] at hp
       simp [domainBound3, domainBound, ih hp]
@@ -3998,7 +4029,7 @@ private theorem mayContainStrongGc3_ground_exact (γ : ParamEnv) (τ : STy) (hp 
   | prod a b iha ihb | result a b iha ihb =>
       simp only [paramFree, Bool.and_eq_true] at hp
       simp [mayContainStrongGc3, mayContainStrongGc, iha hp.1, ihb hp.2, ofBool_or]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | phantom f ih | shared _ f ih | sharedWeak _ f ih =>
       simp only [paramFree] at hp
       simp [mayContainStrongGc3, mayContainStrongGc, ih hp]
@@ -4063,7 +4094,7 @@ private theorem send3_sync3_ground_exact (γ : ParamEnv) (τ : STy) (hp : paramF
       have ha := iha hp.1; have hb := ihb hp.2
       exact ⟨by simp [send3, send, ha.1, hb.1, ofBool_and],
              by simp [sync3, sync, ha.2, hb.2, ofBool_and]⟩
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | heap f ih | heapOpt f ih | phantom f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih | heap f ih | heapOpt f ih | phantom f ih =>
       simp only [paramFree] at hp
       have hf := ih hp
       exact ⟨by simp [send3, send, hf.1], by simp [sync3, sync, hf.2]⟩
@@ -4199,7 +4230,7 @@ private theorem isExclusiveView3_subst_sound (γ : ParamEnv) (σ : Nat → STy)
       · intro h
         simp only [isExclusiveView3, or3_eq_no] at h
         simp [subst, isExclusiveView, iha.2 h.1, ihb.2 h.2]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih =>
       exact ⟨fun h => ih.1 h, fun h => ih.2 h⟩
   | _ => exact ⟨by intro h; simp [isExclusiveView3] at h; try rfl, by intro h; simp [isExclusiveView3] at h; try rfl⟩
 
@@ -4225,7 +4256,7 @@ private theorem treeOnly3_subst_sound (γ : ParamEnv) (σ : Nat → STy)
         | inr hb => exact Or.inr (ihb.1 hb)
       · intro h; simp only [treeOnly3, or3_eq_no] at h
         simp [subst, treeOnly, iha.2 h.1, ihb.2 h.2]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | gc f ih | gcOpt f ih | gcWeak f ih
   | arena f ih | arenaMut f ih | phantom f ih | shared _ f ih | sharedWeak _ f ih =>
       exact ⟨fun h => ih.1 h, fun h => ih.2 h⟩
@@ -4253,7 +4284,7 @@ private theorem domainBound3_subst_sound (γ : ParamEnv) (σ : Nat → STy)
         | inr hb => exact Or.inr (ihb.1 hb)
       · intro h; simp only [domainBound3, or3_eq_no] at h
         simp [subst, domainBound, iha.2 h.1, ihb.2 h.2]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | phantom f ih =>
       exact ⟨fun h => ih.1 h, fun h => ih.2 h⟩
   | _ => exact ⟨by intro h; simp [domainBound3] at h; try rfl, by intro h; simp [domainBound3] at h; try rfl⟩
@@ -4280,7 +4311,7 @@ private theorem mayContainStrongGc3_subst_sound (γ : ParamEnv) (σ : Nat → ST
         | inr hb => exact Or.inr (ihb.1 hb)
       · intro h; simp only [mayContainStrongGc3, or3_eq_no] at h
         simp [subst, mayContainStrongGc, iha.2 h.1, ihb.2 h.2]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih
   | heap f ih | heapOpt f ih | slice f ih | mutSlice f ih | phantom f ih | shared _ f ih | sharedWeak _ f ih =>
       exact ⟨fun h => ih.1 h, fun h => ih.2 h⟩
   | _ => exact ⟨by intro h; simp [mayContainStrongGc3] at h; try rfl, by intro h; simp [mayContainStrongGc3] at h; try rfl⟩
@@ -4375,7 +4406,7 @@ private theorem send3_sync3_subst_yes (γ : ParamEnv) (σ : Nat → STy)
       constructor
       · intro h; simp only [send3, and3_eq_yes] at h; simp [subst, send, iha.1 h.1, ihb.1 h.2]
       · intro h; simp only [sync3, and3_eq_yes] at h; simp [subst, sync, iha.2 h.1, ihb.2 h.2]
-  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | heap f ih | heapOpt f ih | phantom f ih =>
+  | struct _ f ih | enum _ f ih | opt f ih | array f ih | vec f ih | inlineBuf f ih | heap f ih | heapOpt f ih | phantom f ih =>
       exact ⟨fun h => ih.1 h, fun h => ih.2 h⟩
   | shared m t ih | sharedWeak m t ih =>
       cases m with
@@ -4704,6 +4735,9 @@ def renderJennyType : STy → Option String
   | .vec t => do
       let s ← renderJennyType t
       some s!"Vec<{s}>"
+  | .inlineBuf t => do
+      let s ← renderJennyType t
+      some s!"InlineBuf<{s}, 4>"
   | .heap t => do
       let s ← renderJennyType t
       let inner := if needsParenForRefInner t then s!"({s})" else s
@@ -4881,6 +4915,9 @@ private def checkVecNonView (γ : ParamEnv) : STy → Option PDiag
       if evalSlot3 γ .isView u == .yes then some .E0203
       else if evalSlot3 γ .nonViewStrict u == .yes then checkVecNonView γ u
       else some .E0515
+  | .inlineBuf u =>
+      if evalSlot3 γ .nonViewStrict u == .yes then checkVecNonView γ u
+      else some .E0515
   | .opt t | .slice t | .mutSlice t | .array t | .heap t | .heapOpt t
   | .gc t | .gcOpt t | .gcWeak t | .arena t | .arenaMut t
   | .handle t | .handleOwn t | .handleOwnOpt t | .borrow t | .borrowMut t
@@ -4891,7 +4928,7 @@ private def checkVecNonView (γ : ParamEnv) : STy → Option PDiag
 
 /-- P-38 Q10=A：任意泛型类型实参满足 `IsExclusiveView` 一律报 `E0515`（沿未展开语法树检查）。 -/
 private def checkExclusiveGenericArg : STy → Option PDiag
-  | .vec u => if isExclusiveView u then some .E0515 else checkExclusiveGenericArg u
+  | .vec u | .inlineBuf u => if isExclusiveView u then some .E0515 else checkExclusiveGenericArg u
   | .struct _ f | .enum _ f => if isExclusiveView f then some .E0515 else checkExclusiveGenericArg f
   | .alias1 _ arg => if isExclusiveView arg then some .E0515 else checkExclusiveGenericArg arg
   | .opt t | .slice t | .mutSlice t | .array t | .heap t | .heapOpt t
@@ -5012,6 +5049,10 @@ def f1PredicateSpecs : List PredVectorSpec := [
   { id := "pred.vec.string", sty := .vec .string },
   { id := "pred.vec.handle", sty := .vec (.handle (.scalar .i64)) },
   { id := "pred.vec.gc", sty := .vec (.gc (.scalar .i64)) },
+  { id := "pred.inlineBuf.i64", sty := .inlineBuf (.scalar .i64) },
+  { id := "pred.inlineBuf.string", sty := .inlineBuf .string },
+  { id := "pred.inlineBuf.handle", sty := .inlineBuf (.handle (.scalar .i64)) },
+  { id := "pred.inlineBuf.gc", sty := .inlineBuf (.gc (.scalar .i64)) },
   { id := "pred.array.i64", sty := .array (.scalar .i64) },
   { id := "pred.array.str", sty := .array .str },
   { id := "pred.array.string", sty := .array .string },
@@ -5078,6 +5119,8 @@ def f1PredicateSpecs : List PredVectorSpec := [
   { id := "pred.open.struct.plain.trivialCopy", sty := .struct [] (.param 0), bounds := [.trivialCopy] },
   { id := "pred.open.vec.nonView", sty := .vec (.param 0), bounds := [.nonView] },
   { id := "pred.open.vec.send", sty := .vec (.param 0), bounds := [.send] },
+  { id := "pred.open.inlineBuf.nonView", sty := .inlineBuf (.param 0), bounds := [.nonView] },
+  { id := "pred.open.inlineBuf.send", sty := .inlineBuf (.param 0), bounds := [.send] },
   { id := "pred.open.heap.boxable", sty := .heap (.param 0), bounds := [.boxable] },
   { id := "pred.open.heap.send", sty := .heap (.param 0), bounds := [.send] },
   { id := "pred.open.shared.mutex.send", sty := .shared .mutex (.param 0), bounds := [.send] },
@@ -5347,6 +5390,20 @@ def f1MatrixSpecs : List MatrixVectorSpec := [
   { id := "mat.p38.arena.opt.mutDyn", sty := .arena (.opt .mutDyn) },
   { id := "mat.p38.vec.mutSlice", sty := .vec (.mutSlice (.scalar .i64)) },
   { id := "mat.p38.vec.mutDyn", sty := .vec .mutDyn },
+  -- [M12] P39-1：`InlineBuf<T: NonView, const N: isize>` 白盒容器良构边界与组合矩阵（视图实参走纯 NonView 约束报 E0515）
+  { id := "mat.heap.inlineBuf", sty := .heap (.inlineBuf (.scalar .i64)) },
+  { id := "mat.gc.inlineBuf", sty := .gc (.inlineBuf (.scalar .i64)) },
+  { id := "mat.arena.inlineBuf", sty := .arena (.inlineBuf (.scalar .i64)) },
+  { id := "mat.arenaMut.inlineBuf", sty := .arenaMut (.inlineBuf (.scalar .i64)) },
+  { id := "mat.shared.mutex.inlineBuf.i64", sty := .shared .mutex (.inlineBuf (.scalar .i64)) },
+  { id := "mat.shared.mutex.inlineBuf.borrow", sty := .shared .mutex (.inlineBuf (.borrow (.scalar .i64))) },
+  { id := "mat.raw.inlineBuf", sty := .raw (.inlineBuf (.scalar .i64)) },
+  { id := "mat.inlineBuf.str.e0515", sty := .inlineBuf .str },
+  { id := "mat.inlineBuf.slice.e0515", sty := .inlineBuf (.slice (.scalar .i64)) },
+  { id := "mat.inlineBuf.mutSlice.e0515", sty := .inlineBuf (.mutSlice (.scalar .i64)) },
+  { id := "mat.inlineBuf.mutDyn.e0515", sty := .inlineBuf .mutDyn },
+  { id := "mat.inlineBuf.bareParam.e0515", sty := .inlineBuf (.param 0), bounds := [.bare] },
+  { id := "mat.inlineBuf.nonViewParam.ok", sty := .inlineBuf (.param 0), bounds := [.nonView] },
   { id := "mat.p38.plainS.mutSlice", sty := .struct [] (.mutSlice (.scalar .i64)) },
   { id := "mat.p38.plainS.mutDyn", sty := .struct [] .mutDyn },
   { id := "mat.p38.inst.opt.mutSlice", sty := .alias1 2 (.mutSlice (.scalar .i64)), phase := .inst },

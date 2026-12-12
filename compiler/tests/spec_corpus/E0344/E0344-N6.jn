@@ -1,0 +1,9 @@
+// case: E0344-N6
+// spec: R02 §1.5、R05 §7.5（P39-1 反例）：InlineBuf<T, N> 容量为负字面量 -1 报 E0344
+// expect: E0344
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val b: InlineBuf<i64, -1> = InlineBuf.new()
+}

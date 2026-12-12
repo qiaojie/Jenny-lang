@@ -20,7 +20,7 @@ import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
-import { resolveImplTargetType } from "../../sema/type_subst.ts";
+import { intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
@@ -56,13 +56,25 @@ import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, RAW_MUT
 
 const unknown = (): CoreType => ({ kind: "unknown" });
 
-/** D386：常量泛型实参规范键（供 CoreType { kind: "const" } 结构化比较与模式匹配） */
-function constExprKey(e: Expr): string {
+/** D386 + D395（设计卡 FC-13/FC-14）：常量泛型实参规范键（先保作用域常量形参遮蔽，再经统一 evalConstInt 归约具体常量，对齐 impl_pat） */
+function constExprKey(
+  e: Expr,
+  evalConstInt?: (expr: Expr) => number | null,
+  tpNames?: ReadonlySet<string>,
+): string {
+  if (e.kind === "IdentExpr" && tpNames?.has(e.name)) return e.name;
+  if (evalConstInt !== undefined) {
+    const ev = evalConstInt(e);
+    if (ev !== null) return String(ev);
+  }
   switch (e.kind) {
-    case "LiteralExpr": return e.value;
+    case "LiteralExpr": {
+      const iv = intLitValue(e.value);
+      return iv !== null ? iv.toString() : e.value;
+    }
     case "IdentExpr": return e.name;
-    case "UnaryExpr": return `(${e.op}${constExprKey(e.operand)})`;
-    case "BinaryExpr": return `(${constExprKey(e.left)}${e.op}${constExprKey(e.right)})`;
+    case "UnaryExpr": return `(${e.op}${constExprKey(e.operand, evalConstInt, tpNames)})`;
+    case "BinaryExpr": return `(${constExprKey(e.left, evalConstInt, tpNames)}${e.op}${constExprKey(e.right, evalConstInt, tpNames)})`;
     default: return e.kind;
   }
 }
@@ -110,7 +122,12 @@ function substSurfaceType(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): Type
   }
 }
 
-function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<string> = new Set()): CoreType | null {
+function coreType(
+  bctx: CoreTypeLookupCtx,
+  t: TypeExpr | null,
+  seenAliases: Set<string> = new Set(),
+  tpNames?: ReadonlySet<string>,
+): CoreType | null {
   if (t === null) return null;
   switch (t.kind) {
     case "TypeName": {
@@ -173,7 +190,7 @@ function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<
       return {
         kind: "name",
         name,
-        args: lastTypeArgs(t).map((a) => coreType(bctx, a, seenAliases) ?? unknown()),
+        args: lastTypeArgs(t).map((a) => coreType(bctx, a, seenAliases, tpNames) ?? unknown()),
       };
     }
     case "TypeRef":
@@ -228,8 +245,18 @@ function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<
       return { kind: "nullable", inner: coreType(bctx, t.inner, seenAliases) ?? unknown() };
     case "TypeSlice":
       return { kind: "slice", ...(t.mutable === true ? { mutable: true } : {}), elem: coreType(bctx, t.elem, seenAliases) ?? unknown() };
-    case "TypeArray":
-      return { kind: "array", elem: coreType(bctx, t.elem, seenAliases) ?? unknown() };
+    case "TypeArray": {
+      const evc = bctx.declIdx?.typeQueryContext.evalConstInt;
+      const lenStr =
+        t.lenExpr !== undefined
+          ? constExprKey(t.lenExpr, evc, tpNames)
+          : (() => {
+              if (tpNames?.has(t.len)) return t.len;
+              const iv = intLitValue(t.len);
+              return iv !== null ? iv.toString() : t.len;
+            })();
+      return { kind: "array", elem: coreType(bctx, t.elem, seenAliases, tpNames) ?? unknown(), len: lenStr };
+    }
     case "TypeTuple":
       // 单元素圆括号是分组，不是一元组（core/01 §7；附录 A“元组 / 分组”）
       if (t.items.length === 1) return coreType(bctx, t.items[0], seenAliases);
@@ -245,7 +272,7 @@ function coreType(bctx: CoreTypeLookupCtx, t: TypeExpr | null, seenAliases: Set<
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
       return coreType(bctx, t.ok, seenAliases);
     case "TypeConstArg":
-      return { kind: "const", value: constExprKey(t.expr) };
+      return { kind: "const", value: constExprKey(t.expr, bctx.declIdx?.typeQueryContext.evalConstInt, tpNames) };
     case "TypeDyn": {
       // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名与泛型实参）；借用语义由检查侧承担
       const targs = lastTypeArgs(t.target).map((a) => coreType(bctx, a, seenAliases) ?? unknown());
@@ -1306,7 +1333,8 @@ function variantInfos(bctx: BorrowCfgBuildCtx, d: EnumDecl | ErrorDecl): Variant
 /** impl 目标模式（P-24 + D396 方案 A1）：经唯一入口 resolveImplTargetType 展开别名后的完整核心类型 */
 function implTarget(bctx: BorrowCfgBuildCtx, d: ImplDecl): CoreType {
   const t = resolveImplTargetType(d, bctx.typeAliases);
-  return coreType(bctx, t) ?? unknown();
+  const tpNames = d.typeParams.length > 0 ? new Set(d.typeParams.map((tp) => tp.name)) : undefined;
+  return coreType(bctx, t, new Set(), tpNames) ?? unknown();
 }
 
 /** 方法/算符分桶键（与 types.ts receiverKey 同口径；不能按头归一的形态进 "*" 桶） */

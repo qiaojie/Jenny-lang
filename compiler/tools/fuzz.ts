@@ -1386,7 +1386,7 @@ function isOwnedOrContainerTy(ty: unknown, dropTypes: ReadonlySet<string>): bool
   }
   if (t.kind === "TypeNullable") return isOwnedOrContainerTy(t.inner, dropTypes);
   const nm = tySimpleName(t);
-  if (nm === "Vec" || nm === "String" || nm === "BumpArena" || nm === "SlotBuf") return true;
+  if (nm === "Vec" || nm === "String" || nm === "BumpArena" || nm === "SlotBuf" || nm === "InlineBuf") return true;
   if (nm !== null && dropTypes.has(nm)) return true;
   return false;
 }

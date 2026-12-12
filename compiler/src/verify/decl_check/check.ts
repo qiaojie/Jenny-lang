@@ -295,7 +295,7 @@ function checkWritableIndexHost(dc: DeclCheckCtx, hostTy0: TypeExpr | null, span
   if (bt.kind === "TypeSlice" || bt.kind === "TypeArray") return;
   if (bt.kind !== "TypeName") return;
   const tname = nomName(bt);
-  if (tname === "<opaque>" || tname === "Self" || tname === "Vec" || tname === "SlotBuf") return;
+  if (tname === "<opaque>" || tname === "Self" || tname === "Vec" || tname === "SlotBuf" || tname === "InlineBuf") return;
   const sr = opCallOf(dc, bt, "[]=", 3, span);
   if (sr.k === "user" || sr.k === "declBad") return;
   if (sr.k === "missing") {

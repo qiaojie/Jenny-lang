@@ -17,7 +17,8 @@ import {
   type TypeParam,
   type VariantDecl,
 } from "../../core/ast.ts";
-import { type TypeQueryContext } from "../../sema/type_id.ts";
+import { evalLayout, type TypeQueryContext } from "../../sema/type_id.ts";
+import { buildConstIntIndex, makeEvalConstInt } from "../../sema/const_eval.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, NOMINAL_BUILTIN_TYPES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
@@ -356,6 +357,28 @@ export function buildIndex(
       }
     }
   }
+  // 关闭 D414 / 退役 T21 / 关闭 D421 / 关闭 D395：在构造 implEntities 之前先初始化关联类型归约与统一常量求值器（sema/const_eval.ts 单一真值源），
+  // 使 impl<T> CB<T, 4>、CB<i64, K>、CB<i64, (2 + 2)> 与 sizeof 常量在 impl 模式、方法查找、borrow_cfg、单态化全链路完全一致
+  assocReduceCtx = {
+    assocIndex: buildAssocTypeIndex(files, idx.typeAliases),
+    traits,
+    typeAliases: idx.typeAliases,
+    boundAliasCtx,
+    projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
+    targetPtrBytes,
+  };
+  const constIntIndex = buildConstIntIndex(files, idx.typeAliases, headKey);
+  const neutralEvalConstInt = makeEvalConstInt(
+    constIntIndex,
+    (tq) => {
+      if (tq.op !== "sizeof" && tq.op !== "alignof") return null;
+      const layout = evalLayout(tq.targetType, typeQueryContext);
+      if (layout === null) return null;
+      return { kind: "int", v: BigInt(tq.op === "sizeof" ? layout.size : layout.align), ty: "usize" };
+    },
+    () => targetPtrBytes,
+  );
+  (typeQueryContext as { evalConstInt?: (e: import("../../core/ast.ts").Expr) => number | null }).evalConstInt = neutralEvalConstInt;
   // P-24/R8：impl 实体表——每个 impl 解析为完整目标模式；提供者含 trait 默认织入，
   // 织入时固有 impl 覆盖即不登记（P-24 §10.8 固有方法优先于 trait 默认）。
   {
@@ -371,7 +394,7 @@ export function buildIndex(
           BUILTIN_HOSTS.has(n) || NOMINAL_BUILTIN_TYPES.has(n) ||
           idx.structs.has(n) || idx.onlyEnums.has(n) || idx.errors.has(n) || idx.typeAliases.has(n) || idx.constDecls.has(n);
         const implicit = new Set<string>();
-        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit, targetPtrBytes);
+        const target = patOfType(ownerT, tpSet, idx.typeAliases, knownHead, implicit, targetPtrBytes, neutralEvalConstInt);
         // P-24 IT-1(b)/IT-3：目标里的名字必须是已声明的 impl 形参或可见类型——
         // 撤销隐式绑定（`impl Gb<T>` 未声明 T 不再是 `impl<T> Gb<T>` 简写，报 E0516）；
         // impl<…> 声明了未在目标出现的形参，或目标含关联类型投影 → malformed
@@ -447,7 +470,7 @@ export function buildIndex(
         if (h.trait !== null || h.id === e.id) continue;
         const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
         if (hm === undefined) continue;
-        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes)) return hm;
+        if (matchPat(h.target, e.forType, new Map(), new Set(h.tps), idx.typeAliases, targetPtrBytes, neutralEvalConstInt)) return hm;
       }
       return null;
     };
@@ -539,15 +562,6 @@ export function buildIndex(
       }
     }
   }
-  // 关闭 D414 / 退役 T21 / 关闭 D421：typeQueryContext 统一复用中立层 reduceTypeWithAssoc（非严格模式，未归约投影留给 evalLayout/check.ts 失败关闭）
-  assocReduceCtx = {
-    assocIndex: buildAssocTypeIndex(files, typeAliases),
-    traits,
-    typeAliases,
-    boundAliasCtx,
-    projTraitLookup: makeProjTraitLookup(traits, boundAliasCtx),
-    targetPtrBytes,
-  };
   return idx;
 }
 
@@ -561,6 +575,7 @@ export function pickProvider(
   recvTy: TypeExpr,
 ): { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null {
   const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const evc = idx.typeQueryContext.evalConstInt;
   const b = recvBucketOf(recvTy, idx.typeAliases, pb);
   const table = key.kind === "member" ? idx.memberCands : idx.opCands;
   const suffix = key.kind === "member" ? key.name : `${key.op}.${key.arity}`;
@@ -571,7 +586,7 @@ export function pickProvider(
   const hits: { prov: ImplProvider; env: Map<string, TypeExpr> }[] = [];
   for (const p of cands) {
     const env = new Map<string, TypeExpr>();
-    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
+    if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases, pb, evc)) hits.push({ prov: p, env });
   }
   if (hits.length === 0) {
     // P-38 Q6：mut []T 无专属 impl 时，仅回退 impl Ext for []T 的只读 self 方法（绝不回退 mut self 重绑头方法）
@@ -583,7 +598,7 @@ export function pickProvider(
         const sp = p.fn.params[0];
         if (!(sp?.isSelf === true && sp.mode === null)) continue;
         const env = new Map<string, TypeExpr>();
-        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases, pb)) hits.push({ prov: p, env });
+        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases, pb, evc)) hits.push({ prov: p, env });
       }
     }
   }
@@ -621,10 +636,11 @@ export function traitImplMatch(
   boundsOk: ((e: ImplEntity, theta: ReadonlyMap<string, TypeExpr>) => boolean) | null,
 ): ImplEntity | null {
   const pb = idx.typeQueryContext.targetPtrBytes ?? 8;
+  const evc = idx.typeQueryContext.evalConstInt;
   for (const e of idx.implEntities) {
     if (e.trait !== trait) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases, pb)) continue;
+    if (!matchPat(e.target, ty, theta, new Set(e.tps), idx.typeAliases, pb, evc)) continue;
     if (boundsOk === null || boundsOk(e, theta)) return e;
   }
   return null;
@@ -695,7 +711,7 @@ export function resolveAssocBindingResult(
   for (const c of cands) {
     if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
     const theta = new Map<string, TypeExpr>();
-    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases, pb)) continue;
+    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) continue;
     let bound = c.binding.bound;
     const tps = c.entity.decl.typeParams;
     if (tps.length > 0) {
@@ -768,7 +784,7 @@ export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeEx
     if (h.trait !== null) continue;
     const hm = h.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem);
     if (hm === undefined) continue;
-    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases, pb)) return hm;
+    if (matchPat(h.target, forType, new Map(), new Set(h.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) return hm;
   }
   return null;
 }
@@ -781,7 +797,7 @@ export function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | nu
     if (p.viaDefault) continue;
     // 钩子认定只此一处（core/drop_hook.ts）：非钩子的同名成员（E0228 另报）不让类型变成“有 drop”
     if (!isDropHook(p.fn, hostOfImpl(p.entity.decl))) continue;
-    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases, pb)) return p;
+    if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases, pb, idx.typeQueryContext.evalConstInt)) return p;
   }
   return null;
 }

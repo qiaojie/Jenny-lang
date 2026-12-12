@@ -1,7 +1,7 @@
 // decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type CallInst, type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
+import { type CallInst, type Expr, type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { lastTypeArgs } from "../../core/ast.ts";
 import { keyOf } from "./type_utils.ts";
 
@@ -66,19 +66,61 @@ export function patVarsOf(p: ImplPat | ImplPatArg, acc: Set<string> = new Set())
 export const normHead = (n: string, ptrBytes: 4 | 8 = 8): string =>
   n === "isize" ? (ptrBytes === 4 ? "i32" : "i64") : n === "usize" ? (ptrBytes === 4 ? "u32" : "u64") : n;
 
-export function constKeyOf(a: TypeExpr | undefined, tpNames: ReadonlySet<string>): { s: string; bind: boolean } {
+/** 常量泛型实参规范键（D395 / 设计卡 FC-13）：先判 impl 常量形参遮蔽，再经统一 evalConstInt 归约具体常量表达式 */
+export function constKeyOf(
+  a: TypeExpr | undefined,
+  tpNames: ReadonlySet<string>,
+  evalConstInt?: (e: Expr) => number | null,
+): { s: string; bind: boolean } {
   if (a === undefined) return { s: "?", bind: false };
   if (a.kind === "TypeConstArg") {
     const x = a.expr;
-    if (x.kind === "LiteralExpr") return { s: `#${x.value}`, bind: false };
+    if (x.kind === "IdentExpr" && tpNames.has(x.name)) return { s: x.name, bind: true };
+    if (evalConstInt !== undefined) {
+      const ev = evalConstInt(x);
+      if (ev !== null) return { s: `#${ev}`, bind: false };
+    }
+    if (x.kind === "LiteralExpr") {
+      const iv = intLitValue(x.value);
+      return { s: `#${iv !== null ? iv.toString() : x.value}`, bind: false };
+    }
     if (x.kind === "IdentExpr") return { s: x.name, bind: tpNames.has(x.name) };
     return { s: `expr:${keyOf(x)}`, bind: false };
   }
   if (a.kind === "TypeName" && a.path.length === 1 && (a.segArgs[0]?.length ?? 0) === 0) {
     const n = a.path[0]!;
-    return { s: n, bind: tpNames.has(n) };
+    if (tpNames.has(n)) return { s: n, bind: true };
+    if (evalConstInt !== undefined) {
+      const ev = evalConstInt({
+        kind: "IdentExpr",
+        name: n,
+        ...(a.declKey !== undefined ? { declKey: a.declKey } : {}),
+        span: a.span,
+      });
+      if (ev !== null) return { s: `#${ev}`, bind: false };
+    }
+    return { s: n, bind: false };
   }
   return { s: `ty:${keyOf(a)}`, bind: false };
+}
+
+function arrayLenKeyOf(
+  x: Extract<TypeExpr, { kind: "TypeArray" }>,
+  evalConstInt?: (e: Expr) => number | null,
+): string {
+  if (x.lenExpr !== undefined) {
+    if (evalConstInt !== undefined) {
+      const ev = evalConstInt(x.lenExpr);
+      if (ev !== null) return String(ev);
+    }
+    if (x.lenExpr.kind === "LiteralExpr") {
+      const iv = intLitValue(x.lenExpr.value);
+      if (iv !== null) return iv.toString();
+    }
+    return `expr:${keyOf(x.lenExpr)}`;
+  }
+  const iv = intLitValue(x.len);
+  return iv !== null ? iv.toString() : x.len;
 }
 
 /** impl 目标里可辨认的具体名（标量/声明头/别名）：非此即未声明名（P-24 IT-1(b) → E0516） */
@@ -91,6 +133,7 @@ export function patOfType(
   known?: KnownName,
   implicitOut?: Set<string>,
   ptrBytes: 4 | 8 = 8,
+  evalConstInt?: (e: Expr) => number | null,
 ): ImplPat {
   const x = expandAliasWithMap(t, aliases) ?? t;
   const asVar = (n: string): boolean => {
@@ -109,10 +152,10 @@ export function patOfType(
       return {
         k: "t", name: normHead(n, ptrBytes),
         args: args.map((a) => {
-          if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes);
-          const ck = constKeyOf(a, tpNames);
+          if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt);
+          const ck = constKeyOf(a, tpNames, evalConstInt);
           // 常量位的未声明名同样是 IT-1(b) 违例（已声明形参走 bind，已知常量名不算）
-          if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name)) implicitOut?.add(a.expr.name);
+          if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name) && !ck.s.startsWith("#")) implicitOut?.add(a.expr.name);
           return { k: "c", ...ck };
         }),
       };
@@ -126,24 +169,24 @@ export function patOfType(
           (known !== undefined && /^[A-Za-z_]/.test(lenIdent) && !known(lenIdent) && (implicitOut?.add(lenIdent), true)));
       return {
         k: "arr",
-        len: bindLen ? lenIdent : x.lenExpr !== undefined ? `expr:${keyOf(x.lenExpr)}` : x.len,
+        len: bindLen ? lenIdent : arrayLenKeyOf(x, evalConstInt),
         bindLen,
-        elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes),
+        elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt),
       };
     }
     case "TypeSlice":
-      return { k: "slice", mutable: Boolean(x.mutable), elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes) };
+      return { k: "slice", mutable: Boolean(x.mutable), elem: patOfType(x.elem, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
     case "TypeTuple":
-      return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut, ptrBytes)) };
+      return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt)) };
     case "TypeNullable":
-      return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes) };
+      return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
     case "TypeRef":
-      return { k: "ref", ctor: x.ctor, params: x.params, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes) };
+      return { k: "ref", ctor: x.ctor, params: x.params, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) };
     case "TypeFn":
       return {
         k: "fn",
-        params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut, ptrBytes)),
-        ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes) : null,
+        params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt)),
+        ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut, ptrBytes, evalConstInt) : null,
       };
     default:
       return { k: "oth", s: keyOf(x) };
@@ -184,6 +227,7 @@ export function matchPat(
   tpNames: ReadonlySet<string>,
   aliases: ReadonlyMap<string, TypeAliasDecl>,
   ptrBytes: 4 | 8 = 8,
+  evalConstInt?: (e: Expr) => number | null,
 ): boolean {
   const x = expandAliasWithMap(ty, aliases) ?? ty;
   if (pat.k === "p") {
@@ -203,11 +247,16 @@ export function matchPat(
         if (pa.k === "c") {
           if (pa.bind) {
             const prevC = env.get(pa.s);
-            if (prevC !== undefined) { if (keyOf(prevC) !== keyOf(xa)) return false; continue; }
+            if (prevC !== undefined) {
+              const pk = constKeyOf(prevC, new Set(), evalConstInt);
+              const xk = constKeyOf(xa, new Set(), evalConstInt);
+              if (pk.s !== xk.s) return false;
+              continue;
+            }
             env.set(pa.s, xa);
             continue;
           }
-          const k = constKeyOf(xa, tpNames);
+          const k = constKeyOf(xa, new Set(), evalConstInt);
           if (k.s !== pa.s || k.bind) return false;
           continue;
         }
@@ -217,7 +266,7 @@ export function matchPat(
           env.set(pa.name, xa);
           continue;
         }
-        if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes)) return false;
+        if (!matchPat(pa, xa, env, tpNames, aliases, ptrBytes, evalConstInt)) return false;
       }
       return true;
     }
@@ -225,22 +274,22 @@ export function matchPat(
       if (x.kind !== "TypeArray") return false;
       if (pat.bindLen) env.set(pat.len, xa_lenOf(x));
       else {
-        const xl = x.lenExpr !== undefined ? `expr:${keyOf(x.lenExpr)}` : x.len;
+        const xl = arrayLenKeyOf(x, evalConstInt);
         if (xl !== pat.len) return false;
       }
-      return matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes);
+      return matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt);
     }
-    case "slice": return x.kind === "TypeSlice" && Boolean(x.mutable) === pat.mutable && matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes);
+    case "slice": return x.kind === "TypeSlice" && Boolean(x.mutable) === pat.mutable && matchPat(pat.elem, x.elem, env, tpNames, aliases, ptrBytes, evalConstInt);
     case "tup": {
       if (x.kind !== "TypeTuple" || x.items.length !== pat.items.length) return false;
-      return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases, ptrBytes));
+      return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases, ptrBytes, evalConstInt));
     }
-    case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes);
-    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes);
+    case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt);
+    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && x.params.join(",") === pat.params.join(",") && matchPat(pat.inner, x.inner, env, tpNames, aliases, ptrBytes, evalConstInt);
     case "fn": {
       if (x.kind !== "TypeFn" || x.params.length !== pat.params.length) return false;
-      if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes))) return false;
-      if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes);
+      if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases, ptrBytes, evalConstInt))) return false;
+      if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases, ptrBytes, evalConstInt);
       return true;
     }
     default:

@@ -226,6 +226,17 @@ export function ensureGcTraceAndDetachFns(
           tLines.push(`  }`);
           dLines.push(`  }`);
         }
+      } else if (n === "InlineBuf") {
+        const elemTy = lastTypeArgs(ty)[0]!;
+        const ed = ctx.lowerLayout(elemTy);
+        if (desc.inlineBufHasDataField === true && !ed.isZst && typeMayContainStrongGc(ctx, elemTy)) {
+          // 变异锚点 M5（P39-1）：InlineBuf GC 仅扫描 [0, p->len) 活前缀，绝不扫描未初始化尾部
+          tLines.push(`  for (intptr_t i = 0; i < (intptr_t)p->len; i++) {`);
+          dLines.push(`  for (intptr_t i = 0; i < (intptr_t)p->len; i++) {`);
+          emitChild(elemTy, `&p->data[i]`, "    ");
+          tLines.push(`  }`);
+          dLines.push(`  }`);
+        }
       } else if (n === "SlotBuf") {
         const elemTy = lastTypeArgs(ty)[0]!;
         const ed = ctx.lowerLayout(elemTy);

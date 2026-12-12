@@ -1175,6 +1175,11 @@ function recordDerivedTrait(
   }
   if (r.kind !== "TypeName") return;
   const declName = nomName(r);
+  if (declName === "InlineBuf") {
+    const elemArg = lastTypeArgs(r)[0];
+    if (elemArg !== undefined && elemArg.kind !== "TypeConstArg") recordDerivedTrait(ctx, traitName, elemArg, depth, chain);
+    return;
+  }
   if (declName === "Vec" || declName === "SlotBuf" || declName === "Range" || declName === "RangeInclusive" || declName === "SlotPut") {
     for (const a of lastTypeArgs(r)) recordDerivedTrait(ctx, traitName, a, depth, chain);
     return;

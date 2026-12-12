@@ -19,6 +19,7 @@ import {
   type GcGuardV,
   type GcRefV,
   type HfnV,
+  type InlineBufV,
   type Rec,
   type ResV,
   type SlotBufV,
@@ -190,6 +191,18 @@ export function jrtExtractTrueGcSlots(
           for (let i = sb.cells.length - 1; i >= 0; i--) {
             const c = sb.cells[i];
             if (c !== null && c !== undefined && c.state === "alive") {
+              stack.push({ container: c, key: "value", value: c.value, path: `${cur.path}[${i}]` });
+            }
+          }
+        }
+        break;
+      }
+      case "inlinebuf": {
+        const ib = v as InlineBufV;
+        if (ib.buf.res.live) {
+          for (let i = ib.buf.cells.length - 1; i >= 0; i--) {
+            const c = ib.buf.cells[i]!;
+            if (c.state === "alive") {
               stack.push({ container: c, key: "value", value: c.value, path: `${cur.path}[${i}]` });
             }
           }

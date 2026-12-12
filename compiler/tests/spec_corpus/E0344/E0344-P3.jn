@@ -1,0 +1,18 @@
+// case: E0344-P3
+// spec: R02 §1.5、R05 §7.5（P39-1 正例）：InlineBuf<T, N> 支持 N == 0、具名常量、括号表达式与 sizeof 常量容量
+// expect: -
+// mode: run
+// milestone: M5
+
+const K_CAP: isize = 4
+
+fn main() -> i64 {
+  var b0: InlineBuf<i64, 0> = InlineBuf.new()
+  var b1: InlineBuf<i64, K_CAP> = InlineBuf.new()
+  var b2: InlineBuf<i64, (2 + 2)> = InlineBuf.new()
+  var b3: InlineBuf<u8, (sizeof<i32>().as<isize>())> = InlineBuf.new()
+  b1.push(10)
+  b2.push(20)
+  b3.push(3)
+  return b0.cap().as<i64>() + b1.cap().as<i64>() + b2.cap().as<i64>() + b3.cap().as<i64>() + b1[0] + b2[0] + b3[0].as<i64>()
+}

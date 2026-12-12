@@ -1,0 +1,36 @@
+// case: E0106-P33
+// spec: R05 §2.2（D394 选项 B 正例）：返回 mut []T 的方法与自由函数在出口 ensures 中纯只读观察宿主，check / jrt / C99 均通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct BoxVec {
+  v: Vec<i64>
+}
+
+impl BoxVec {
+  pub fn ms(mut self) -> mut []i64
+    ensures result.len() == self.v.len()
+  {
+    return self.v.as_mut_slice()
+  }
+}
+
+fn free_ms(mut v: Vec<i64>) -> mut []i64
+  ensures result.len() == v.len()
+{
+  return v.as_mut_slice()
+}
+
+fn main() -> i64 {
+  var bv: BoxVec = BoxVec { v: Vec.new() }
+  bv.v.push(1)
+  bv.v.push(2)
+  val s1: mut []i64 = bv.ms()
+  s1[0] = 10
+  var v2: Vec<i64> = Vec.new()
+  v2.push(3)
+  val s2: mut []i64 = free_ms(mut v2)
+  s2[0] = 30
+  return s1[0] + s1[1] + s2[0]
+}

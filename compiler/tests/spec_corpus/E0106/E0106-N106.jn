@@ -1,0 +1,22 @@
+// case: E0106-N106
+// spec: D395 回归锁（原 K10c 形态）：只读绑定 val b: CB<i64, K>（K == 4）调用 impl<T> CB<T, 4> 的 mut self 方法仅报 E0106，不误报 E0339
+// expect: E0106
+// mode: run
+// milestone: M5
+
+const K: isize = 4
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn clear(mut self) {
+    self.v.clear()
+  }
+}
+
+fn bad() {
+  val b: CB<i64, K> = CB { v: Vec.new() }
+  b.clear()
+}

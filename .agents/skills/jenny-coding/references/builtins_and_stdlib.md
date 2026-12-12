@@ -135,6 +135,15 @@ pub fn p42_demo() -> void {
   - Drain/consume elements: `for own x in own v { ... }` (single binding only)
 - **Important**: `Vec<T>` does **not** implement `Eq` (`v1 == v2` is `E0339`); compare slices `v1.as_slice() == v2.as_slice()` when `T: Eq`!
 
+### `InlineBuf<T: NonView, const N: isize>` (`UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`, globally available, `P-39`)
+- Zero-heap inline fixed-capacity ordered buffer (`{ len: isize, data: [N]T }`; `N >= 0` and layout $\le \texttt{isize.MAX}$, else `E0344`; `InlineBuf<view, N>` is `E0515`).
+- Create: `val b: InlineBuf<i64, 8> = InlineBuf.new()` or `InlineBuf.default()` (requires type visible on line `E0311`; `InlineBuf { ... }` is `E0315`).
+- Query: `b.len() -> isize`, `b.cap() -> isize` (returns `N`), `b.is_empty() -> bool`, `b.is_full() -> bool`, `b.as_slice() -> []T`, `b.clone() -> InlineBuf<T, N>` (requires `T: Clone`).
+- Read: `b[i]` (OOB panics), `b.get(i) -> T ! BoundsError`, `b.get_opt(i) -> T?`, `b[a..b] -> []T`, `b[a..=b] -> []T`.
+- Mutate (`mut self`): `b.push(own item)` (faults `BAD_LENGTH` if full), `b.try_push(own item) -> SlotPut<T>` (`SlotPut.Placed(idx)` or `SlotPut.Full(item)`), `b.pop() -> T?`, `b.insert(idx, own item)` (checks `0 <= idx <= len` OOB before full `BAD_LENGTH`), `b.try_insert(idx, own item) -> SlotPut<T>` (checks `0 <= idx <= len` OOB before returning `SlotPut.Full(item)`), `b.remove(idx) -> T`, `b.swap(i, j)`, `b.clear()`, `b.truncate(new_len)` (`0 <= new_len <= len`, else `BAD_LENGTH`), `b.as_mut_slice() -> mut []T`, `b[i] = item`.
+- Iterate: borrow-only `for x in b` and `for i, x in b.enumerate()` (**no** `for own x in own b` `E0345`).
+- **Important**: Does **not** auto-synthesize `Eq`/`Ord`/`Hash` (compare via `b1.as_slice() == b2.as_slice()`); GC traces strictly live prefix `[0, len)` and drops elements LIFO `[len-1..0]`.
+
 ### Fixed Array `[N]T`, Read-Only Slice `[]T` & Exclusive Mutable Slice `mut []T` (`P-38`)
 - Construct `[N]T`: `[4]i64 { 10, 20, 30, 40 }`, `[64]u8 { fill: 0 }`, or inside expressions `[1, 2, 3]`.
 - `[N]T` methods: `.len() -> isize`, `.as_slice() -> []T`, `.as_mut_slice() -> mut []T` (`mut self`), `.swap(i, j)` (`mut self`), `.get(i) -> T ! BoundsError`, `.get_opt(i) -> T?`, `arr[i]`, `arr[i] = v`, `arr[a..b] -> []T`, `for x in arr`, `for i, x in arr.enumerate()`.

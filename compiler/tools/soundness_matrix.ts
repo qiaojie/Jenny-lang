@@ -2937,6 +2937,11 @@ function r15s2Cases(): R8Case[] {
   rej("N11b", "fn g(s: []i64) -> i64 { return s[0] }\nfn f() -> i64 { return g([7, 2]) }", "E0345");
   rej("N12", `${tq}\nfn f() -> i64 { val a: [2]i64 = [7, 2]; return a.q() }`, "E0339");
   rej("N13", `${tq}\nfn f() -> i64 { val a: [2]i64 = [7, 2]; val d: dyn Tq = a; return d.q() }`, "E0512");
+  // P39-1 + D395 补行（InlineBuf 无 Eq/Ord、无 for own、D395 sizeof trait impl 正例）
+  rej("P39_N1", "fn f() -> i64 { val a: InlineBuf<i64, 4> = InlineBuf.new(); val b: InlineBuf<i64, 4> = InlineBuf.new(); if a == b { return 1 } return 0 }", "E0339");
+  rej("P39_N2", "fn f() -> i64 { val a: InlineBuf<i64, 4> = InlineBuf.new(); val b: InlineBuf<i64, 4> = InlineBuf.new(); if a < b { return 1 } return 0 }", "E0339");
+  rej("P39_N3", "fn f() -> i64 { var b: InlineBuf<i64, 4> = InlineBuf.new(); b.push(1); for own x in own b { return x } return 0 }", "E0345");
+  ok("P39_P1", "trait Tsz { fn sz(self) -> i64 }\nstruct CB<T: NonView, const N: isize> { v: Vec<T> }\nimpl<T: NonView> Tsz for CB<T, 4> { pub fn sz(self) -> i64 { return 7 } }\nfn f() -> i64 { val b: CB<i64, (sizeof<i32>().as<isize>())> = CB { v: Vec.new() }; return b.sz() }", "7");
   return out;
 }
 

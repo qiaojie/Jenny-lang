@@ -1,0 +1,10 @@
+// case: E0339-N230
+// spec: R05 §1.2、§7.5（P39-1 反例）：InlineBuf 为内建不透明类型，访问内部字段 .len 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> isize {
+  val b: InlineBuf<i64, 4> = InlineBuf.new()
+  return b.len
+}

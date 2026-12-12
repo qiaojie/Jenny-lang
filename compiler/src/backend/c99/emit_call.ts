@@ -1099,6 +1099,11 @@ function emitCallExprInner(ctx: C99CodegenCtx, e: CallExpr, hintResTy: TypeExpr 
       const hn = recvTy.kind === "TypeName" ? nomName(recvTy) : "";
       if (hn === "Vec" && ((fieldName === "push" && idx === 0) || (fieldName === "insert" && idx === 1))) return true;
       if (hn === "SlotBuf" && ((fieldName === "put" && idx === 0) || (fieldName === "set" && idx === 1))) return true;
+      if (
+        hn === "InlineBuf" &&
+        (((fieldName === "push" || fieldName === "try_push") && idx === 0) ||
+          ((fieldName === "insert" || fieldName === "try_insert") && idx === 1))
+      ) return true;
       return false;
     };
     const isOwnSelfBuiltin =

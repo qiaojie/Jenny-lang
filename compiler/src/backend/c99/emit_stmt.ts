@@ -930,6 +930,12 @@ function resolveLValueFrom(
       const iVar = ctx.nextTmp("__lvi_");
       ctx.emitLine(`jn_isize_t ${iVar} = __jn_check_idx((int64_t)(${idxVal.expr}), (int64_t)((${curPtr})->len), ${site});`);
       curPtr = `(&((${ed.cTypeName}*)((${curPtr})->data))[${iVar}])`;
+    } else if (curTy.kind === "TypeName" && nomName(curTy) === "InlineBuf") {
+      const ibDesc = ctx.lowerLayout(curTy);
+      curTy = ctx.substType(lastTypeArgs(curTy)[0]!);
+      const iVar = ctx.nextTmp("__lvi_");
+      ctx.emitLine(`jn_isize_t ${iVar} = __jn_check_idx((int64_t)(${idxVal.expr}), (int64_t)((${curPtr})->len), ${site});`);
+      curPtr = ibDesc.inlineBufHasDataField === true ? `(&((${curPtr})->data[${iVar}]))` : curPtr;
     } else if (curTy.kind === "TypeName" && nomName(curTy) === "SlotBuf") {
       curTy = ctx.substType(lastTypeArgs(curTy)[0]!);
       const ed = ctx.lowerLayout(curTy);
@@ -1376,6 +1382,12 @@ function emitForStmt(ctx: C99CodegenCtx, s: ForStmt): void {
       dataPtrExpr = ad.isZst || (ad.arrayLen ?? 0) === 0 ? "NULL" : `(void*)((${ptr})->items)`;
       lenExpr = `(intptr_t)${ad.arrayLen ?? 0}`;
     }
+  } else if (iterTy.kind === "TypeName" && nomName(iterTy) === "InlineBuf") {
+    elemTy = ctx.substType(lastTypeArgs(iterTy)[0]!);
+    const ibDesc = ctx.lowerLayout(iterTy);
+    const ptr = materializePtr(ctx, iterVal, false);
+    dataPtrExpr = ibDesc.inlineBufHasDataField === true ? `(void*)((${ptr})->data)` : "NULL";
+    lenExpr = `(intptr_t)((${ptr})->len)`;
   } else if (iterTy.kind === "TypeName" && nomName(iterTy) === "Vec") {
     elemTy = ctx.substType(lastTypeArgs(iterTy)[0]!);
     const vVar = ctx.nextTmp("__fvc_");
@@ -2397,6 +2409,28 @@ function emitStructuredValueInline(ctx: C99CodegenCtx, varExpr: string, rawTy: T
         return lines;
       }
       return [`printf("vec[]");`];
+    }
+    if (n === "InlineBuf") {
+      const elem = lastTypeArgs(ty)[0];
+      if (elem !== undefined) {
+        const elemDesc = ctx.lowerLayout(elem);
+        const desc = ctx.lowerLayout(ty);
+        const vTmp = `__sv_${depth}_${ctx.nextTmp("ib")}`;
+        const iTmp = `__si_${depth}_${ctx.nextTmp("ii")}`;
+        const lines: string[] = [
+          `{ ${desc.cTypeName} ${vTmp} = (${varExpr}); printf("inlinebuf[");`,
+          `for (size_t ${iTmp} = 0u; ${iTmp} < (size_t)${vTmp}.len; ${iTmp}++) {`,
+          `  if (${iTmp} > 0u) printf(",");`,
+        ];
+        if (desc.inlineBufHasDataField !== true || elemDesc.isZst) {
+          lines.push(`  printf("void");`);
+        } else {
+          lines.push(...emitStructuredValueInline(ctx, `${vTmp}.data[${iTmp}]`, elem, depth + 1).map((l) => `  ${l}`));
+        }
+        lines.push(`} printf("]"); }`);
+        return lines;
+      }
+      return [`printf("inlinebuf[]");`];
     }
     if (n === "SlotBuf") {
       const vTmp = `__sv_${depth}_${ctx.nextTmp("sb")}`;

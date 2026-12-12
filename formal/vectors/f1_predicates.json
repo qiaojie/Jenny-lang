@@ -1453,6 +1453,106 @@
       }
     },
     {
+      "id": "pred.inlineBuf.i64",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "InlineBuf<i64, 4>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
+      "id": "pred.inlineBuf.string",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.string)",
+      "jennyType": "InlineBuf<String, 4>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
+      "id": "pred.inlineBuf.handle",
+      "sty": "JennyCore.Predicates.STy.inlineBuf\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "InlineBuf<handle i64, 4>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
+      "id": "pred.inlineBuf.gc",
+      "sty": "JennyCore.Predicates.STy.inlineBuf\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "InlineBuf<gc i64, 4>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
       "id": "pred.array.i64",
       "sty": "JennyCore.Predicates.STy.array (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
       "jennyType": "[2]i64",
@@ -3031,6 +3131,56 @@
       "id": "pred.open.vec.send",
       "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.param 0)",
       "jennyType": "Vec<T>",
+      "typeParams": ["T: Send"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
+      "id": "pred.open.inlineBuf.nonView",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "InlineBuf<T, 4>",
+      "typeParams": ["T: NonView"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes",
+        "isExclusiveView": "no",
+        "ffiSafe": "no"
+      }
+    },
+    {
+      "id": "pred.open.inlineBuf.send",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "InlineBuf<T, 4>",
       "typeParams": ["T: Send"],
       "predicates": {
         "isView": "no",
@@ -5435,6 +5585,110 @@
       "typeParams": [],
       "phase": "source",
       "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.heap.inlineBuf",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.inlineBuf",
+      "sty": "JennyCore.Predicates.STy.gc\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arena.inlineBuf",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.inlineBuf",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena(mut) InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.shared.mutex.inlineBuf.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "shared(mutex) InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.mutex.inlineBuf.borrow",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.inlineBuf\n    (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))))",
+      "jennyType": "shared(mutex) InlineBuf<borrow i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0704"]
+    },
+    {
+      "id": "mat.raw.inlineBuf",
+      "sty": "JennyCore.Predicates.STy.raw\n  (JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "raw InlineBuf<i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inlineBuf.str.e0515",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.str)",
+      "jennyType": "InlineBuf<str, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0515"]
+    },
+    {
+      "id": "mat.inlineBuf.slice.e0515",
+      "sty": "JennyCore.Predicates.STy.inlineBuf\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "InlineBuf<[]i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0515"]
+    },
+    {
+      "id": "mat.inlineBuf.mutSlice.e0515",
+      "sty": "JennyCore.Predicates.STy.inlineBuf\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "InlineBuf<mut []i64, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.inlineBuf.mutDyn.e0515",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "InlineBuf<mut dyn P, 4>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.inlineBuf.bareParam.e0515",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "InlineBuf<T, 4>",
+      "typeParams": ["T"],
+      "phase": "source",
+      "expectedDiags": ["E0515"]
+    },
+    {
+      "id": "mat.inlineBuf.nonViewParam.ok",
+      "sty": "JennyCore.Predicates.STy.inlineBuf (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "InlineBuf<T, 4>",
+      "typeParams": ["T: NonView"],
+      "phase": "source",
+      "expectedDiags": []
     },
     {
       "id": "mat.p38.plainS.mutSlice",

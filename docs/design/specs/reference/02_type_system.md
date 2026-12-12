@@ -101,13 +101,13 @@
 
 值进入带声明类型的位置时，值的类型必须与该位置兼容，否则报 `E0345_TYPE_MISMATCH`；调用实参个数与形参个数不符报 `E0346_ARG_COUNT_MISMATCH`。
 
-1. **检查位置**：`val` / `var` 标注初值、赋值、实参（方法接收者之外）、`return` 值、构造字段与位置初始化项、**字段默认值**（`struct` / `enum` 成员声明处的 `= Expr`，按字段声明类型定向校验，对类型的任意实例化成立才可放行）；**模式类型头**（`match` / `if is` / `guard is` / `val` 解构中的结构与变体模式头按声明身份与被测值静态类型比较，别名先展开，显式泛型实参须一致，`AnyError` 只匹配具名 `error` 变体，`T ! (E1 | E2)` 的 `err(..)` 只匹配联合成员变体，不相容报 `E0345`，见 [`R01 §4.1`](./01_declarations_expressions_and_control_flow.md)）；条件（`if` / `while` / `guard` 须为 `bool`，`is` 测试除外）；`&&` / `||` / `!` 操作数须为 `bool`；算术、位与比较运算的两侧须有公共无损拓宽类型（移位量除外，定义了 `@operator` 的类型按其签名）；下标位置的值须**兼容 `isize`**，区间下标两端点同判（§1 下标规则，读、写与复合赋值的下标位置同一判定）；`for` 迭代源须**可迭代**（区间、`[N]T` / `[]T` / `mut []T` / `Vec<T>` 与实现迭代的容器——`String`、`str`、`literal` 均经内建 `iterate(self) -> char` 直接支持 `for ch in s`；`c.enumerate()` 为内建 `iter fn` 产出 `(isize, T)` 二元负载供 `for i, x in …` 双绑定解构，非二元负载配双绑定报 `E0345`）——可迭代性是肯定条件，推得出且不可迭代的类型（`bool`、数值、可空类型、未实现迭代的具名类型、类型形参 `T`［含类型集约束］直接作迭代源）报 `E0345_TYPE_MISMATCH`，未知名类型与迭代源类型推不出按第 5 款报 `E0348`。
+1. **检查位置**：`val` / `var` 标注初值、赋值、实参（方法接收者之外）、`return` 值、构造字段与位置初始化项、**字段默认值**（`struct` / `enum` 成员声明处的 `= Expr`，按字段声明类型定向校验，对类型的任意实例化成立才可放行）；**模式类型头**（`match` / `if is` / `guard is` / `val` 解构中的结构与变体模式头按声明身份与被测值静态类型比较，别名先展开，显式泛型实参须一致，`AnyError` 只匹配具名 `error` 变体，`T ! (E1 | E2)` 的 `err(..)` 只匹配联合成员变体，不相容报 `E0345`，见 [`R01 §4.1`](./01_declarations_expressions_and_control_flow.md)）；条件（`if` / `while` / `guard` 须为 `bool`，`is` 测试除外）；`&&` / `||` / `!` 操作数须为 `bool`；算术、位与比较运算的两侧须有公共无损拓宽类型（移位量除外，定义了 `@operator` 的类型按其签名）；下标位置的值须**兼容 `isize`**，区间下标两端点同判（§1 下标规则，读、写与复合赋值的下标位置同一判定）；`for` 迭代源须**可迭代**（区间、`[N]T` / `[]T` / `mut []T` / `Vec<T>` / `InlineBuf<T, N>` 与实现迭代的容器——`String`、`str`、`literal` 均经内建 `iterate(self) -> char` 直接支持 `for ch in s`；`c.enumerate()` 为内建 `iter fn` 产出 `(isize, T)` 二元负载供 `for i, x in …` 双绑定解构，非二元负载配双绑定报 `E0345`；`InlineBuf<T, N>` 仅支持借用遍历 `for x in b` / `b.enumerate()`，不提供 `for own x in own b`，违者报 `E0345`）——可迭代性是肯定条件，推得出且不可迭代的类型（`bool`、数值、可空类型、未实现迭代的具名类型、类型形参 `T`［含类型集约束］直接作迭代源）报 `E0345_TYPE_MISMATCH`，未知名类型与迭代源类型推不出按第 5 款报 `E0348`。
 2. **兼容关系** $S \preceq T$（`S` 值可进入 `T` 位置）：
    - 相同类型；`never` 兼容任何类型；`isize` / `usize` 按其目标展开比较；
    - 转换铁律（§1）的同符号无损拓宽；
    - $S \preceq T?$（可空提升），`null` $\preceq T?$，$S? \preceq T?$（当 $S \preceq T$）；$T?$ 不兼容非空 $T$，须先窄化；
    - $S \preceq T\ !\ E$（当 $S \preceq T$），$S\ !\ E \preceq T\ !\ E$（当 $S \preceq T$）；
-   - `literal` 兼容 `str` 与 `String`（零成本静态池退化，§3）；`[N]T` 与 `Vec<T>` **不**隐式兼容 `[]T` / `mut []T`（须显式写 `.as_slice()`、`.as_mut_slice()` 或区间切片 `a[i..j]`）；`String` 与 `str` **互不**隐式兼容（`String → str` 须显式写 `.as_str()`，`str → String` 须显式写 `String.from_str(s)`）；`str` 与 `String` 均不隐式兼容 `literal`；
+   - `literal` 兼容 `str` 与 `String`（零成本静态池退化，§3）；`[N]T`、`Vec<T>` 与 `InlineBuf<T, N>` **不**隐式兼容 `[]T` / `mut []T`（须显式写 `.as_slice()`、`.as_mut_slice()` 或区间切片 `a[i..j]`）；`String` 与 `str` **互不**隐式兼容（`String → str` 须显式写 `.as_str()`，`str → String` 须显式写 `String.from_str(s)`）；`str` 与 `String` 均不隐式兼容 `literal`；
    - **切片单向只读降级**：`mut []T` $\preceq$ `[]T`（与 `mut dyn Trait` $\preceq$ `dyn Trait` 同构；反方向 `[]T → mut []T` 严禁，报 `E0345`）；由可空协变自动支持 `mut []? T` $\preceq$ `[]? T`、`mut []T` $\preceq$ `mut []? T`、`null` $\preceq$ `mut []? T`；字符串字面量不兼容 `mut []u8`；
    - 元组逐分量；定长数组须**长度相等且元素类型相同**，元素不按拓宽转换（字面量元素仍按期望类型定向，§1.1 约束来源 ⑩；长度按编译期常量求值比较：`[0x3]T` 与 `[3]T` 相等，`[sizeof<U>()]T` 走 CTFE）；
    - 主柄 `handle(own) T` 与弱柄 `handle T` 是两个类型，**互不兼容**：主柄值进入弱柄位置、弱柄值进入主柄位置都报 `E0345_TYPE_MISMATCH`，修复建议提示写 `owner.weak()`（无隐式退化，`R12 §1`）；
@@ -131,6 +131,7 @@
 | `heap T`、`gc T`、`shared T`、`raw T`、函数指针 | $P$ | 8B | 4B | $P$ |
 | `[]T`、`mut []T`、`str`、`String`、`literal`、`dyn Trait`、`heap dyn` / `gc dyn`、`fn(...)`、`gc fn` | $2P$ | 16B | 8B | $P$ |
 | `Vec<T>`、`SlotBuf<T>`、`heap fn` | $3P$ | 24B | 12B | $P$ |
+| `InlineBuf<T, const N>` | $\text{align\_up}(\text{align\_up}(P, \text{alignof}(T)) + N \cdot \text{sizeof}(T),\ \max(P, \text{alignof}(T)))$（$N \ge 0$ 且总尺寸 $\le \texttt{isize.MAX}$，否则 `E0344`） | 如 `InlineBuf<u8, 3>` 16B、`InlineBuf<i64, 0>` 8B | 如 `InlineBuf<u8, 3>` 8B、`InlineBuf<i64, 0>` 8B | $\max(P, \text{alignof}(T))$ |
 | `handle(own) T`、`handle T`、`gc(weak) T` | 固定 8B | 8B | 8B | 4B |
 | `arena T` | $8 + P$ | 16B | 12B | $P$ |
 | `arena str`、`arena []T`、`arena(mut) []T` | $8 + 2P$ | 24B | 16B | $P$ |
@@ -150,6 +151,7 @@
 | `[N]T` | `N * sizeof(T)`，内联于栈 / 结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1, 2, 3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；经 `.as_slice()` / `a[i..j]` 显式取只读切片 `[]T`，经 `.as_mut_slice()` 显式取独占可变切片 `mut []T`（不隐式降级；经 `mut []T` 写元素或 `swap` 同步回写原数组），支持 `swap(mut self, i, j)` |
 | `[]T` / `mut []T` | $2P$（64 位 16B）`{ data: ptr<T>, len_and_tag: usize }`（二者布局 100% 同构） | `[]T` 为**恒只读共享**借用切片视图（`IsView`，禁写元素 `E0106`），公开 `len`、`is_empty`、`slice`、`get`、`get_opt`、`as_slice`；`mut []T` 为**独占可变**切片视图（`IsView ∧ IsExclusiveView`，`mut []T ⪯ []T`），额外公开 `swap(self, i, j)`、`slice_mut(self, start, len) -> mut []T`、`split_at_mut(self, mid) -> (mut []T, mut []T)`、`as_slice(self) -> []T`；全部区间下标 `m[i..j]` 一律只读返回 `[]T`，规则见 [`R09`](./09_views_and_origin.md) |
 | `Vec<T>` | $3P$（64 位 24B）`{ data: ptr<T>, len: isize, cap: isize }`（`len` / `cap` 统一有符号平台字长 `isize`，32/64 位自适应且杜绝 `len - 4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove`；提供 `.as_slice() -> []T` / `.as_mut_slice(mut self) -> mut []T` / `.swap(mut self, i, j)` |
+| `InlineBuf<T: NonView, const N: isize>` | `{ len: isize, data: [N]T }`，内联于栈 / 结构体（$N = 0$ 或 ZST 元素时省略 `data` 字段并保对齐 $\max(P, \text{alignof}(T))$，零堆分配） | 编译期定容内联有序缓冲区（$N \ge 0$ 且总尺寸 $\le \texttt{isize.MAX}$，越界报 `E0344`；视图元素实参违 `NonView` / $\lnot\text{IsExclusiveView}$ 约束统一报 `E0515`）；`UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`；活前缀 `[0, len)` 精确初始化与 LIFO `[len-1..0]` 析构；支持 `Default` / `Clone`、`.as_slice()` / `.as_mut_slice()` / `b[i..j]` / `for x in b` / `b.enumerate()`，不自动合成 `Eq`/`Ord`/`Hash`，不提供 `for own`（详 [`R05 §7.5`](./05_modules_blueprints_and_stdlib_surface.md)） |
 
 **下标访问三级模型**：
 

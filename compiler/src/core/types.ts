@@ -137,6 +137,12 @@ export function matchCorePattern(
     env.set(pat.name, ty);
     return env;
   }
+  if (pat.kind === "const" && vars.has(pat.value)) {
+    const prev = env.get(pat.value);
+    if (prev !== undefined) return coreTypeEq(prev, ty, ptrBytes) ? env : null;
+    env.set(pat.value, ty);
+    return env;
+  }
   if (pat.kind !== ty.kind) return null;
   switch (pat.kind) {
     case "name": {

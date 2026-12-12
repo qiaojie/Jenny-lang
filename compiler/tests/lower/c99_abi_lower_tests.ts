@@ -356,6 +356,7 @@ fn main() -> i64 { return 0 }
       "bool", "u8", "i16", "u32", "f32", "char", "i64", "u64", "f64", "isize", "usize",
       "String", "str", "literal", "AnyError", "AppErr", "BumpArena",
       "Vec<i64>", "SlotBuf<u32>", "Range<i64>", "SlotPut<i64>",
+      "InlineBuf<i64, 0>", "InlineBuf<u8, 0>", "InlineBuf<u8, 3>", "InlineBuf<Empty, 4>", "InlineBuf<i64, 4>",
       "heap Node", "gc Node", "gc(weak) Node", "handle Node", "handle(own) Node",
       "borrow Node", "arena PlainStruct", "arena []PlainStruct", "arena str",
       "heap dyn Show", "gc dyn Show",
@@ -398,6 +399,26 @@ fn main() -> i64 { return 0 }
         assert.equal(d.logicalSize, expected.size, `result logicalSize(${rs}, P=${ptrBytes})`);
         assert.equal(d.align, expected.align, `result align(${rs}, P=${ptrBytes})`);
         descs.push(d);
+      }
+
+      // P39-1：核验 InlineBuf<T, N> 在 64/32 位下的精确 (size, align) 与零长度/ZST 无 data[0] 策略
+      const ibI64_0 = reg.lower(parseTypeText("InlineBuf<i64, 0>"));
+      const ibU8_0 = reg.lower(parseTypeText("InlineBuf<u8, 0>"));
+      const ibU8_3 = reg.lower(parseTypeText("InlineBuf<u8, 3>"));
+      const ibZst_4 = reg.lower(parseTypeText("InlineBuf<Empty, 4>"));
+      assert.equal(ibI64_0.cTypeDef?.includes("data["), false, "InlineBuf<i64, 0> 不得发 data[0]");
+      assert.equal(ibU8_0.cTypeDef?.includes("data["), false, "InlineBuf<u8, 0> 不得发 data[0]");
+      assert.equal(ibZst_4.cTypeDef?.includes("data["), false, "InlineBuf<Empty, 4> ZST 不得发 data 数组");
+      if (ptrBytes === 8) {
+        assert.deepEqual([ibI64_0.logicalSize, ibI64_0.align], [8, 8], "64 位 InlineBuf<i64, 0>");
+        assert.deepEqual([ibU8_0.logicalSize, ibU8_0.align], [8, 8], "64 位 InlineBuf<u8, 0>");
+        assert.deepEqual([ibU8_3.logicalSize, ibU8_3.align], [16, 8], "64 位 InlineBuf<u8, 3>");
+        assert.deepEqual([ibZst_4.logicalSize, ibZst_4.align], [8, 8], "64 位 InlineBuf<Empty, 4>");
+      } else {
+        assert.deepEqual([ibI64_0.logicalSize, ibI64_0.align], [8, 8], "32 位 InlineBuf<i64, 0>");
+        assert.deepEqual([ibU8_0.logicalSize, ibU8_0.align], [4, 4], "32 位 InlineBuf<u8, 0>");
+        assert.deepEqual([ibU8_3.logicalSize, ibU8_3.align], [8, 4], "32 位 InlineBuf<u8, 3>");
+        assert.deepEqual([ibZst_4.logicalSize, ibZst_4.align], [4, 4], "32 位 InlineBuf<Empty, 4>");
       }
 
       // 校验 R02 §4 字段重排 + is_direct_gc 同对齐分组（g, g2 须位于同对齐组 n 之前）

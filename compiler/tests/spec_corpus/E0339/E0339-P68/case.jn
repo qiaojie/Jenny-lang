@@ -1,0 +1,23 @@
+// case: E0339-P68
+// spec: D395 跨模块正例：导入模块常量 m.K（const K: isize = 4）在 CB<i64, m.K> 上正确匹配 impl<T> CB<T, 4>
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.m
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 44
+  }
+}
+
+pub fn good() -> i64 {
+  val b: CB<i64, m.K> = CB { v: Vec.new() }
+  return b.tag()
+}

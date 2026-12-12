@@ -406,13 +406,13 @@ static void jn_gc_visit_slot(void** slot_addr) {
 2. **独占原生盒（`heap B` / `heap? B`）—— 显式工作栈防爆栈**：严禁 C 栈递归调用 `B_trace`；非空时经 `jn_gc_mark_stack_push_custom(self->b, B_trace)` 压入 `MarkStack` 后立即返回，绝不对 `heap B` 自身地址调用 `visit`（其前方无 `JnGcHeader`）。
 3. **内联结构体 / 元组 / 定长数组**：对全部满足 `GcTrace` 的成员依次调用各自 `trace_fn`（编译期有限嵌套深度，C 栈 $O(1)$）。
 4. **带标签 `enum` / `T?` / `T ! E`**：先读判别式，仅追踪当前活跃变体中满足 `GcTrace` 的载荷字段。
-5. **内建白盒容器**（如 `Vec<T>`、`SlotBuf<T>`，以及 `v0.4` 的 `CompletionFuture` / `CompletionSender` 结果槽与 `LocalChannel` 环形缓冲；纯 `.jn` 标准库容器如 `VecDeque` / `HashMap` / `LruCache` 按规则 3 普通 `struct` 字段归纳）：遍历活跃 `[0..len)` 元素或已占用槽位——元素为 `gc U` 时 `visit(&buf[i])`，元素为嵌套复合类型时压入 `MarkStack`（或对扁平内联类型直接展开），严禁将内层容器头当托管指针传给 `visit`。
+5. **内建白盒容器**（如 `Vec<T>`、`SlotBuf<T>`、`InlineBuf<T, const N>`，以及 `v0.4` 的 `CompletionFuture` / `CompletionSender` 结果槽与 `LocalChannel` 环形缓冲；纯 `.jn` 标准库容器如 `VecDeque` / `HashMap` / `LruCache` 按规则 3 普通 `struct` 字段归纳）：遍历活跃 `[0..len)` 元素或已占用槽位——元素为 `gc U` 时 `visit(&buf[i])`，元素为嵌套复合类型时压入 `MarkStack`（或对扁平内联类型直接展开），严禁将内层容器头当托管指针传给 `visit`。`InlineBuf<T, const N>` 的 `trace_fn` 与 `detach_fn` 严格只遍历 `[0, len)` 活前缀，绝不接触未初始化尾部 `[len, N)`；`pop` / `remove` / `clear` / `truncate` / `drop` 先缩减 `len` 并清零腾空槽位。
 6. **栈闭包环境**：编译器生成的闭包环境结构按其捕获项逐项适用规则 1–5；含 `gc` 捕获时按 §3.2 第 1 类登记为复合根。
 7. **擦除类型**：`heap fn` 环境盒头部与 `heap dyn Trait` 的 `VTable` 头部（[`R03 §2.2`](./03_traits_and_generics.md)）同时携带具体类型的 `trace_fn` 与 `detach_fn`（不含 `gc` 时为 `NULL`，零成本）；持有擦除类型的位置一律经头部描述符追踪。
 
 - **`String` 零追踪**：`String` 堆母串驻留原生堆，不是托管边，`trace_fn` 不追踪 `String` 内部指针。
 - **错误值不含托管引用**：错误载荷限定 `TrivialCopy ∧ Send`（[`R04 §2.2`](./04_errors_and_effects.md)），`parent` 链亦只含平凡载荷，错误类型不满足 `GcTrace`，无需任何根登记或追踪穿透。
-- **`SlotBuf<gc U>`**：按规则 5 遍历已占用槽位并同步生成 `detach_fn`。
+- **`SlotBuf<gc U>` 与 `InlineBuf<gc U, N>`**：均按规则 5 同步生成 `trace_fn` 与 `detach_fn`（`SlotBuf` 遍历已占用槽位，`InlineBuf` 仅遍历 `[0, len)` 活前缀）。
 
 ---
 

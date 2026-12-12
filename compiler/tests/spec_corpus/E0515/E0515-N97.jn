@@ -1,0 +1,9 @@
+// case: E0515-N97
+// spec: R02 §2、R05 §7.5（P39-1 反例）：InlineBuf<[]i64, 4> 违反 NonView 约束报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn bad() {
+  val b: InlineBuf<[]i64, 4> = InlineBuf.new()
+}

@@ -439,6 +439,205 @@ export function ensureSlotBufHelperPrefix(ctx: C99CodegenCtx, elemRawTy: TypeExp
   return prefix;
 }
 
+/** 延迟生成并缓存 InlineBuf<T, const N> 对应 (T, N) 的全部运行期操作函数族（P-39：零堆分配，活前缀 [0, len)） */
+export function ensureInlineBufHelperPrefix(ctx: C99CodegenCtx, ibRawTy: TypeExpr): string {
+  const ibTy = ctx.substType(ibRawTy);
+  const ibDesc = ctx.lowerLayout(ibTy);
+  const key = ibDesc.key;
+  const cached = ctx.emittedInlineBufHelpers.get(key);
+  if (cached !== undefined) return cached;
+
+  const elemTy = ibTy.kind === "TypeName" ? ctx.substType(lastTypeArgs(ibTy)[0]!) : ibTy;
+  const elemDesc = ctx.lowerLayout(elemTy);
+  const optTy: TypeExpr = { kind: "TypeNullable", inner: elemTy, span: ibTy.span };
+  const optDesc = ctx.lowerLayout(optTy);
+  const putTy: TypeExpr = { kind: "TypeName", path: ["SlotPut"], segArgs: [[elemTy]], span: ibTy.span };
+  const putDesc = ctx.lowerLayout(putTy);
+  const prefix = `__jn_ib_${sanitizeCIdent(ibDesc.cTypeName)}`;
+  ctx.emittedInlineBufHelpers.set(key, prefix);
+
+  const IB = ibDesc.cTypeName;
+  const T = elemDesc.cTypeName;
+  const cap = ibDesc.inlineBufCap ?? 0;
+  const hasData = ibDesc.inlineBufHasDataField === true;
+  const elemDrop = ensureDropFn(ctx, elemTy);
+
+  ctx.bufCommonExterns.push(
+    `extern void ${prefix}_push(${IB}* b, ${T} item, const char* site);`,
+    `extern ${putDesc.cTypeName} ${prefix}_try_push(${IB}* b, ${T} item);`,
+    `extern ${optDesc.cTypeName} ${prefix}_pop(${IB}* b);`,
+    `extern void ${prefix}_clear(${IB}* b);`,
+    `extern void ${prefix}_truncate(${IB}* b, int64_t new_len, const char* site);`,
+    `extern void ${prefix}_insert(${IB}* b, int64_t idx, ${T} item, const char* site);`,
+    `extern ${putDesc.cTypeName} ${prefix}_try_insert(${IB}* b, int64_t idx, ${T} item, const char* site);`,
+    `extern ${T} ${prefix}_remove(${IB}* b, int64_t idx, const char* site);`,
+    `extern void ${prefix}_swap(${IB}* b, int64_t i, int64_t j, const char* site);`,
+  );
+
+  const lines: string[] = [];
+
+  // push（满容抛 BAD_LENGTH，先析构传入 own item 防泄漏）
+  lines.push(`void ${prefix}_push(${IB}* b, ${T} item, const char* site) {`);
+  lines.push(`  if ((int64_t)b->len >= ${cap}LL) {`);
+  if (elemDrop !== null) lines.push(`    ${elemDrop}(&item);`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    __jn_panic_bad_length((int64_t)b->len + 1LL, site);`);
+  lines.push(`  }`);
+  if (hasData) {
+    lines.push(`  b->data[b->len] = item;`);
+  } else {
+    lines.push(`  (void)item;`);
+  }
+  lines.push(`  b->len += 1;`);
+  lines.push(`}`);
+
+  // try_push（满容原样退回 SlotPut.Full(item)，不析构）
+  lines.push(`${putDesc.cTypeName} ${prefix}_try_push(${IB}* b, ${T} item) {`);
+  lines.push(`  if ((int64_t)b->len >= ${cap}LL) {`);
+  lines.push(`    ${putDesc.cTypeName} full; memset(&full, 0, sizeof(full)); full.tag = 1u;`);
+  if (!elemDesc.isZst) lines.push(`    full.u.full = item;`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    return full;`);
+  lines.push(`  }`);
+  lines.push(`  intptr_t idx = (intptr_t)b->len;`);
+  if (hasData) {
+    lines.push(`  b->data[idx] = item;`);
+  } else {
+    lines.push(`  (void)item;`);
+  }
+  lines.push(`  b->len += 1;`);
+  lines.push(`  ${putDesc.cTypeName} res; memset(&res, 0, sizeof(res)); res.tag = 0u; res.u.placed = idx; return res;`);
+  lines.push(`}`);
+
+  // pop
+  lines.push(`${optDesc.cTypeName} ${prefix}_pop(${IB}* b) {`);
+  lines.push(`  if (b->len <= 0) return ${emitNullableNullExpr(ctx, optDesc)};`);
+  lines.push(`  intptr_t idx = (intptr_t)b->len - 1;`);
+  if (hasData) {
+    lines.push(`  ${T} __val = b->data[idx];`);
+    lines.push(`  memset(&b->data[idx], 0, sizeof(${T}));`);
+    lines.push(`  b->len = idx;`);
+    lines.push(`  return ${emitNullableWrapExpr("__val", optDesc)};`);
+  } else {
+    lines.push(`  b->len = idx;`);
+    lines.push(`  ${T} __z = { 0u };`);
+    lines.push(`  return ${emitNullableWrapExpr("__z", optDesc)};`);
+  }
+  lines.push(`}`);
+
+  // clear（先缩 len 再 LIFO 析构并清零空位）
+  lines.push(`void ${prefix}_clear(${IB}* b) {`);
+  if (elemDrop !== null && hasData) {
+    lines.push(`  while (b->len > 0) {`);
+    lines.push(`    intptr_t __i = (intptr_t)b->len - 1;`);
+    lines.push(`    ${T} __tmp = b->data[__i];`);
+    lines.push(`    memset(&b->data[__i], 0, sizeof(${T}));`);
+    lines.push(`    b->len = __i;`);
+    lines.push(`    ${elemDrop}(&__tmp);`);
+    lines.push(`  }`);
+  } else if (elemDrop !== null && elemDesc.isZst) {
+    lines.push(`  while (b->len > 0) {`);
+    lines.push(`    b->len -= 1;`);
+    lines.push(`    ${T} __z = { 0u }; ${elemDrop}(&__z);`);
+    lines.push(`  }`);
+  } else {
+    lines.push(`  b->len = 0;`);
+  }
+  lines.push(`}`);
+
+  // truncate（requires 0 <= new_len && new_len <= self.len() -> BAD_LENGTH）
+  lines.push(`void ${prefix}_truncate(${IB}* b, int64_t new_len, const char* site) {`);
+  lines.push(`  if (new_len < 0 || new_len > (int64_t)b->len) __jn_panic_bad_length(new_len, site);`);
+  if (elemDrop !== null && hasData) {
+    lines.push(`  while ((int64_t)b->len > new_len) {`);
+    lines.push(`    intptr_t __i = (intptr_t)b->len - 1;`);
+    lines.push(`    ${T} __tmp = b->data[__i];`);
+    lines.push(`    memset(&b->data[__i], 0, sizeof(${T}));`);
+    lines.push(`    b->len = __i;`);
+    lines.push(`    ${elemDrop}(&__tmp);`);
+    lines.push(`  }`);
+  } else if (elemDrop !== null && elemDesc.isZst) {
+    lines.push(`  while ((int64_t)b->len > new_len) {`);
+    lines.push(`    b->len -= 1;`);
+    lines.push(`    ${T} __z = { 0u }; ${elemDrop}(&__z);`);
+    lines.push(`  }`);
+  } else {
+    lines.push(`  b->len = (intptr_t)new_len;`);
+  }
+  lines.push(`}`);
+
+  // insert（先判 0 <= idx <= len 抛 OOB，再判 len < cap 抛 BAD_LENGTH；故障前均析构 own item）
+  lines.push(`void ${prefix}_insert(${IB}* b, int64_t idx, ${T} item, const char* site) {`);
+  lines.push(`  if (idx < 0 || idx > (int64_t)b->len) {`);
+  if (elemDrop !== null) lines.push(`    ${elemDrop}(&item);`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    __jn_panic_oob(idx, (int64_t)b->len, site);`);
+  lines.push(`  }`);
+  lines.push(`  if ((int64_t)b->len >= ${cap}LL) {`);
+  if (elemDrop !== null) lines.push(`    ${elemDrop}(&item);`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    __jn_panic_bad_length((int64_t)b->len + 1LL, site);`);
+  lines.push(`  }`);
+  if (hasData) {
+    lines.push(`  if ((intptr_t)idx < (intptr_t)b->len) memmove(&b->data[idx + 1], &b->data[idx], (size_t)((intptr_t)b->len - (intptr_t)idx) * sizeof(${T}));`);
+    lines.push(`  b->data[idx] = item;`);
+  } else {
+    lines.push(`  (void)item;`);
+  }
+  lines.push(`  b->len += 1;`);
+  lines.push(`}`);
+
+  // try_insert（先判 0 <= idx <= len 抛 OOB，再判满容返回 SlotPut.Full(item)）
+  lines.push(`${putDesc.cTypeName} ${prefix}_try_insert(${IB}* b, int64_t idx, ${T} item, const char* site) {`);
+  lines.push(`  if (idx < 0 || idx > (int64_t)b->len) {`);
+  if (elemDrop !== null) lines.push(`    ${elemDrop}(&item);`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    __jn_panic_oob(idx, (int64_t)b->len, site);`);
+  lines.push(`  }`);
+  lines.push(`  if ((int64_t)b->len >= ${cap}LL) {`);
+  lines.push(`    ${putDesc.cTypeName} full; memset(&full, 0, sizeof(full)); full.tag = 1u;`);
+  if (!elemDesc.isZst) lines.push(`    full.u.full = item;`);
+  else lines.push(`    (void)item;`);
+  lines.push(`    return full;`);
+  lines.push(`  }`);
+  if (hasData) {
+    lines.push(`  if ((intptr_t)idx < (intptr_t)b->len) memmove(&b->data[idx + 1], &b->data[idx], (size_t)((intptr_t)b->len - (intptr_t)idx) * sizeof(${T}));`);
+    lines.push(`  b->data[idx] = item;`);
+  } else {
+    lines.push(`  (void)item;`);
+  }
+  lines.push(`  b->len += 1;`);
+  lines.push(`  ${putDesc.cTypeName} res; memset(&res, 0, sizeof(res)); res.tag = 0u; res.u.placed = (intptr_t)idx; return res;`);
+  lines.push(`}`);
+
+  // remove
+  lines.push(`${T} ${prefix}_remove(${IB}* b, int64_t idx, const char* site) {`);
+  lines.push(`  if (idx < 0 || idx >= (int64_t)b->len) __jn_panic_oob(idx, (int64_t)b->len, site);`);
+  if (hasData) {
+    lines.push(`  ${T} out = b->data[idx];`);
+    lines.push(`  if ((intptr_t)idx + 1 < (intptr_t)b->len) memmove(&b->data[idx], &b->data[idx + 1], (size_t)((intptr_t)b->len - (intptr_t)idx - 1) * sizeof(${T}));`);
+    lines.push(`  b->len -= 1;`);
+    lines.push(`  memset(&b->data[b->len], 0, sizeof(${T}));`);
+    lines.push(`  return out;`);
+  } else {
+    lines.push(`  b->len -= 1;`);
+    lines.push(`  ${T} __z = { 0u }; return __z;`);
+  }
+  lines.push(`}`);
+
+  // swap
+  lines.push(`void ${prefix}_swap(${IB}* b, int64_t i, int64_t j, const char* site) {`);
+  lines.push(`  if (i < 0 || i >= (int64_t)b->len) __jn_panic_oob(i, (int64_t)b->len, site);`);
+  lines.push(`  if (j < 0 || j >= (int64_t)b->len) __jn_panic_oob(j, (int64_t)b->len, site);`);
+  if (hasData) {
+    lines.push(`  if (i != j) { ${T} tmp = b->data[i]; b->data[i] = b->data[j]; b->data[j] = tmp; }`);
+  }
+  lines.push(`}`);
+
+  ctx.bufHelpers.push(lines.join("\n"));
+  return prefix;
+}
+
 /** 发射内建自由函数调用（返回 C 表达式字符串；非内建返回 null） */
 export function tryEmitBuiltinFreeCall(
   ctx: C99CodegenCtx,
@@ -580,6 +779,18 @@ export function tryEmitBuiltinStaticCall(
     if (methodName === "new") return `((jn_vec_t){ NULL, 0, 0 })`;
     if (methodName === "with_capacity") return `${prefix}_with_cap((int64_t)(${args[0]!.expr}), ${site})`;
     throw new C99UnsupportedError("BUILTIN_VEC_METHOD", `Vec.${methodName}`, "C99-2a", `未支持的 Vec 静态方法：${methodName}`, span);
+  }
+
+  // InlineBuf<T, const N> 静态构造（零堆分配，全零初始化）
+  if (hostName === "InlineBuf") {
+    const targetTy = resTy.kind === "TypeName" && nomName(resTy) === "InlineBuf" ? resTy : h;
+    const ibDesc = ctx.lowerLayout(targetTy);
+    if (methodName === "new") {
+      const tmp = ctx.nextTmp("__ibn_");
+      ctx.emitLine(`${ibDesc.cTypeName} ${tmp}; memset(&${tmp}, 0, sizeof(${tmp}));`);
+      return tmp;
+    }
+    throw new C99UnsupportedError("BUILTIN_INLINEBUF_METHOD", `InlineBuf.${methodName}`, "C99-2a", `未支持的 InlineBuf 静态方法：${methodName}`, span);
   }
 
   // SlotBuf<T> 静态构造
@@ -1115,6 +1326,119 @@ export function tryEmitBuiltinInstanceCall(
         if (recvPtrExpr === null) throw new C99CodegenError("VEC_MUT_NO_ADDR", `Vec.extend_from_slice 需要 mut 接收者`, span);
         const extFn = ensureVecExtendSliceFn(ctx, elemTy);
         ctx.emitLine(`${extFn}((${recvPtrExpr}), ${args[0]!.expr}, ${site});`);
+        return "/*void*/0";
+      }
+    }
+
+    // 4g-ii. InlineBuf<T, const N> 实例方法（严禁按值拷贝宿主构造视图指针，全部借用/切片走 recvPtrExpr）
+    if (hostName === "InlineBuf") {
+      const elemTy = ctx.substType(lastTypeArgs(recvTy)[0]!);
+      const elemDesc = ctx.lowerLayout(elemTy);
+      const ibDesc = ctx.lowerLayout(recvTy);
+      const cap = ibDesc.inlineBufCap ?? 0;
+      const hasData = ibDesc.inlineBufHasDataField === true;
+      const prefix = ensureInlineBufHelperPrefix(ctx, recvTy);
+      const ensurePtr = (): string => {
+        if (recvPtrExpr !== null) return recvPtrExpr;
+        const tmp = ctx.nextTmp("__ibp_");
+        ctx.emitLine(`${ibDesc.cTypeName} ${tmp} = ${recvExpr};`);
+        return `&${tmp}`;
+      };
+      if (methodName === "len") return recvPtrExpr !== null ? `((jn_isize_t)(${recvPtrExpr})->len)` : `((jn_isize_t)(${recvExpr}).len)`;
+      if (methodName === "cap") return `((jn_isize_t)${cap}LL)`;
+      if (methodName === "is_empty") return recvPtrExpr !== null ? `((${recvPtrExpr})->len == 0)` : `((${recvExpr}).len == 0)`;
+      if (methodName === "is_full") return recvPtrExpr !== null ? `((int64_t)(${recvPtrExpr})->len == ${cap}LL)` : `((int64_t)(${recvExpr}).len == ${cap}LL)`;
+      if (methodName === "as_slice" || methodName === "as_mut_slice") {
+        const ptr = ensurePtr();
+        const dataPtr = hasData ? `(void*)((${ptr})->data)` : `(void*)(uintptr_t)${Math.max(elemDesc.align, 1)}u`;
+        return `((jn_slice_t){ (${ptr})->len > 0 ? ${dataPtr} : (void*)(uintptr_t)${Math.max(elemDesc.align, 1)}u, (uintptr_t)(${ptr})->len })`;
+      }
+      if (methodName === "get") {
+        const ptr = ensurePtr();
+        const i = ctx.nextTmp("__ibi_");
+        const resDesc = ctx.lowerLayout(resTy);
+        const out = ctx.nextTmp("__ibr_");
+        const oobMeta = lookupErrorVariantMeta(ctx, "BoundsError", "OutOfBounds");
+        ctx.emitLine(`int64_t ${i} = (int64_t)(${args[0]!.expr});`);
+        ctx.emitLine(`${resDesc.cTypeName} ${out}; memset(&${out}, 0, sizeof(${out}));`);
+        ctx.emitLine(`if (${i} >= 0 && ${i} < (int64_t)(${ptr})->len) {`);
+        if (!hasData) {
+          ctx.emitLine(`  ${out} = ${emitResultOkExpr(null, resDesc)};`);
+        } else {
+          const needsRetain = ctx.classifyDrop(elemTy) !== "none";
+          if (needsRetain) {
+            const cf = ensureCloneFn(ctx, elemTy);
+            ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ${cf}(&(${ptr})->data[${i}]);`);
+          } else {
+            ctx.emitLine(`  ${elemDesc.cTypeName} __gv = (${ptr})->data[${i}];`);
+          }
+          ctx.emitLine(`  ${out} = ${emitResultOkExpr("__gv", resDesc)};`);
+        }
+        ctx.emitLine(`} else { jn_error_t __e = { 0x${oobMeta.code.toString(16).padStart(16, "0")}ULL, 0LL }; ${out} = ${emitResultErrExpr("__e", resDesc)}; }`);
+        return out;
+      }
+      if (methodName === "get_opt") {
+        const ptr = ensurePtr();
+        const i = ctx.nextTmp("__ibi_");
+        const optDesc = ctx.lowerLayout(resTy);
+        const out = ctx.nextTmp("__ibo_");
+        ctx.emitLine(`int64_t ${i} = (int64_t)(${args[0]!.expr});`);
+        ctx.emitLine(`${optDesc.cTypeName} ${out} = ${emitNullableNullExpr(ctx, optDesc)};`);
+        ctx.emitLine(`if (${i} >= 0 && ${i} < (int64_t)(${ptr})->len) {`);
+        if (!hasData) {
+          ctx.emitLine(`  ${elemDesc.cTypeName} __z = { 0u }; ${out} = ${emitNullableWrapExpr("__z", optDesc)};`);
+        } else {
+          const needsRetain = ctx.classifyDrop(elemTy) !== "none";
+          if (needsRetain) {
+            const cf = ensureCloneFn(ctx, elemTy);
+            ctx.emitLine(`  ${elemDesc.cTypeName} __gv = ${cf}(&(${ptr})->data[${i}]);`);
+            ctx.emitLine(`  ${out} = ${emitNullableWrapExpr("__gv", optDesc)};`);
+          } else {
+            ctx.emitLine(`  ${out} = ${emitNullableWrapExpr(`(${ptr})->data[${i}]`, optDesc)};`);
+          }
+        }
+        ctx.emitLine(`}`);
+        return out;
+      }
+      if (methodName === "push") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.push 需要 mut 接收者`, span);
+        ctx.emitLine(`${prefix}_push((${recvPtrExpr}), ${args[0]!.expr}, ${site});`);
+        return "/*void*/0";
+      }
+      if (methodName === "try_push") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.try_push 需要 mut 接收者`, span);
+        return `${prefix}_try_push((${recvPtrExpr}), ${args[0]!.expr})`;
+      }
+      if (methodName === "pop") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.pop 需要 mut 接收者`, span);
+        return `${prefix}_pop(${recvPtrExpr})`;
+      }
+      if (methodName === "clear") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.clear 需要 mut 接收者`, span);
+        ctx.emitLine(`${prefix}_clear(${recvPtrExpr});`);
+        return "/*void*/0";
+      }
+      if (methodName === "truncate") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.truncate 需要 mut 接收者`, span);
+        ctx.emitLine(`${prefix}_truncate((${recvPtrExpr}), (int64_t)(${args[0]!.expr}), ${site});`);
+        return "/*void*/0";
+      }
+      if (methodName === "insert") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.insert 需要 mut 接收者`, span);
+        ctx.emitLine(`${prefix}_insert((${recvPtrExpr}), (int64_t)(${args[0]!.expr}), ${args[1]!.expr}, ${site});`);
+        return "/*void*/0";
+      }
+      if (methodName === "try_insert") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.try_insert 需要 mut 接收者`, span);
+        return `${prefix}_try_insert((${recvPtrExpr}), (int64_t)(${args[0]!.expr}), ${args[1]!.expr}, ${site})`;
+      }
+      if (methodName === "remove") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.remove 需要 mut 接收者`, span);
+        return `${prefix}_remove((${recvPtrExpr}), (int64_t)(${args[0]!.expr}), ${site})`;
+      }
+      if (methodName === "swap") {
+        if (recvPtrExpr === null) throw new C99CodegenError("INLINEBUF_MUT_NO_ADDR", `InlineBuf.swap 需要 mut 接收者`, span);
+        ctx.emitLine(`${prefix}_swap((${recvPtrExpr}), (int64_t)(${args[0]!.expr}), (int64_t)(${args[1]!.expr}), ${site});`);
         return "/*void*/0";
       }
     }

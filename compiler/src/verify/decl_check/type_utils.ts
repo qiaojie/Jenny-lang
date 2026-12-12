@@ -434,7 +434,7 @@ export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
 };
 
 export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
-    "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError", "BumpArena",
+    "Vec", "SlotBuf", "SlotPut", "InlineBuf", "String", "str", "literal", "AnyError", "BumpArena",
     "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
 ]);
 

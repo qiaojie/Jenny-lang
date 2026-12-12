@@ -1,0 +1,21 @@
+// case: E0317-N33
+// spec: D395 重叠判定反例：impl<T> CB<T, 4> 与 impl<T> CB<T, (2 + 2)> 定义同名方法报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct CB<T: NonView, const N: isize> {
+  v: Vec<T>
+}
+
+impl<T: NonView> CB<T, 4> {
+  pub fn tag(self) -> i64 {
+    return 1
+  }
+}
+
+impl<T: NonView> CB<T, (2 + 2)> {
+  pub fn tag(self) -> i64 {
+    return 2
+  }
+}
