@@ -1,0 +1,319 @@
+# 任务日志：T-20261214-fvm-3a-aggregates-invariant-calls（第 0 步触点扫描与设计卡）
+
+- **任务 ID**：`T-20261214-fvm-3a-aggregates-invariant-calls`（`FVM-3a`）
+- **所属批次**：`B-20261214-fvm-3a`（与 `B-20261214-p23b-p39-2` 物理 0 文件重叠并行）
+- **工作分支**：`orch/T-20261214-fvm-3a-aggregates-invariant-calls`
+- **基准 `HEAD`**：`057711e3e`（对照基准：`develop` @ `8cf01e03f`，已确认 `develop` 为 `HEAD` 祖先）
+- **执行方**：`agy-code`（实施线，第 0 步）
+- **交接单**：[`docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md`](../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+- **权威上位依据**：
+  - [`formal_verifier_mvp_design.md v2.1`](../../design/tools/formal_verifier_mvp_design.md)（§1.2–§1.3、§3.2、§3.5、§4.1–§4.2、§5.1、§6.2–§6.3 `FVM-3a`、§7 `S3`/`S6`/`S8`、§8 `MVP-Q1`～`Q10` 整案拍板）
+  - [`P-41 v2.1`](../../design/specs/proposal/user_formal_verification_proposal.md)（§3.1、§3.1.1、§4.2、§9 整案拍板）
+  - [`R01`](../../design/specs/reference/01_declarations_expressions_and_control_flow.md)、[`R02`](../../design/specs/reference/02_type_system.md)（§1.3 #9 `char` 标量值域与方法）、[`R05 §1.1 & §2.2`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md)（配对可见性继承、`struct invariant` 边界）
+  - 前序验收报告：[`2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md`](../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md)
+  - 历史实测探针：[`x13_struct_invariant_private_method.jn`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x13_struct_invariant_private_method.jn)、[`x16_pub_field_breaks_invariant.jn`](../../tests/2026-12-11_p41_fv_mvp_review_probes/x16_pub_field_breaks_invariant.jn)
+
+---
+
+## 1. 第 0 步触点扫描与实测盘点
+
+### 1.1 基线环境、测试与门禁实测
+
+- **Z3 环境实测**：`which z3` → `/home/ubuntu/.local/bin/z3`；`z3 --version` → `Z3 version 5.4.1 - 64 bit - build hashcode 145c0c51570a357cc558ce898ce77573ba9d4fbf`（满足 `>= 4.12.0`）。
+- **Z3 5.4.1 `declare-datatype` + `BitVec` 实测**：在临时 `.smt2` 探针中运行 `(set-logic ALL)` + `(declare-datatype Opt_i64 ((mk_none) (mk_some (val_i64 (_ BitVec 64)))))` + 嵌套 `(declare-datatype Pair_bv ...)` + `((_ is mk_some) (f_b p))` + `(push 1)`/`(check-sat)`/`(pop 1)`，实测立即返回 `unsat`，确认 Z3 5.4.1 原生支持 `declare-datatype`、`(_ is ctor)` 判别子与 `BitVec` 字段组合。
+- **既有 `fv` 双层套件实测**：`cd compiler && node tests/fv/run_tests.ts` 退出码 `0`：
+  - 纯 Node 单元套件：**8 / 8 通过**；
+  - 真实 Z3 健全性套件：**31 / 31 通过**（非线性乘除 5 目标：证毕 4、证伪 1、unknown 0，耗时 988ms；总耗时 27s）。
+- **基线关键守卫实测**：`cd compiler && node tools/regress.ts --only E19,E37,E43` 退出码 `0`（总耗时 23.5s）：
+  - `E19`：`tsc` **0 错误**（14.2s）；
+  - `E37`：`src` 扫描 9 项 / 登记 9 项（复位 6、豁免 3），`runtime` 0/0，一致（8.0s）；
+  - `E43`：扫描 **147 个文件**，**0 处违规**（白名单 2 项命中 2 处），规则自检 **47/47**（1.2s）。
+
+### 1.2 全仓触点检索清单（逐文件结论，可供验收线同口径复核）
+
+检索目录与命令：
+1. `rg -n "src/fv|\./fv" compiler/src/ compiler/tools/ compiler/tests/`
+2. `ls -la compiler/src/fv/ compiler/tests/fv/ && wc -l compiler/src/fv/*.ts`
+3. 核查 `compiler/tests/parser/run_tests.ts:546-564`（`E8` 对 `jenny verify` 的 CLI 断言）与 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json`。
+
+| 命中文件 / 目录 | 现状规模 / 行号 | 处置 | 理由 |
+| :--- | :--- | :---: | :--- |
+| `compiler/src/fv/types.ts` | 157 行 | **改** | 保留全部 `FVM-2` 字段 100% 向后兼容；补全 `TcbEntry.calleeFnKey?`、`InlineRecord`、`TcbSummary` 与 `VerificationReport.tcb` |
+| `compiler/src/fv/vir.ts` | 223 行 | **改** | 扩展 `VirExpr`（`char_lit`/`adt_ctor`/`adt_field`/`adt_is`）、`VirStmt`（`inline_scope`）、`VirFn`（`adtDefs`/`inlineRecords`） |
+| `compiler/src/fv/adt.ts` | 新增 | **增** | 拆出纯值 ADT 降级（`struct`/`enum`/`T?`/元组/泛型实例化/别名展开/环检测）、`char` 字面量解码与 Unicode 标量值域约束、`.jni`/`.jn` 结构体合并与 `x16` 全私有字段守卫、递归类型范围与 `struct invariant` 谓词合成 |
+| `compiler/src/fv/call_graph.ts` | 新增 | **增** | 拆出模块函数与固有/具体 `impl` 方法单源索引（按 `DeclKey` + `FnDecl` 引用配对 `.jni`/`.jn` 可见性/属性/契约/`Self` 类型）、调用图抽取、Tarjan SCC 互递归检测、被调优先拓扑序、私有助手有界内联资格判定 |
+| `compiler/src/fv/tcb.ts` | 新增 | **增** | 拆出三档跨档组合 TCB 记账辅助（`trusted_fn`/`trusted_stmt`/`unverified_ensures`/`assumes_termination`）、`TcbSummary` 聚合与 `--tcb-report` 审计表文本渲染 |
+| `compiler/src/fv/vir_ctx.ts` | 新增 | **增** | 轻量上下文与无环回调接口 `LowerOps`（类比 `backend/c99/context.ts` `C99EmitOps`），彻底消除 `vir_pat`/`vir_call` 与 `vir_lower` 间的值/类型循环依赖 |
+| `compiler/src/fv/vir_pat.ts` | 新增 | **增** | 拆出 8 类 `Pattern` 匹配条件与解构绑定、`IsTestExpr` 与 `&&` 链式绑定传播、`GuardStmt`（含 `is`）、`MatchExpr`（含守卫与穷尽分支）、`ValStmt` 解构、`??` 空合并（`DivergeExpr` 失败关闭） |
+| `compiler/src/fv/vir_call.ts` | 新增 | **增** | 拆出模块化函数/方法调用摘要（含具名/默认实参、`mut`/`mut self`/嵌套字段写回、`old(...)` 快照、跨档 AST 契约重译、同模块 `pub` 调用点 `struct_invariant` 检验、TCB 记账）、自递归 `decreases`、私有助手有界内联（`MAX_INLINE_DEPTH = 4`）、封闭 `char` 标量内建建模 |
+| `compiler/src/fv/vir_lower.ts` | 2,106 行（77 KB） | **改（大幅瘦身重构）** | 仅保留表达式/语句主分派、聚合体构造与嵌套字段纯函数式写回、`struct invariant` 入口假设/构造点/全出口校验、语句级 `@trusted` 写集（含字段根与调用失败关闭）及多函数降级编排；**完整保留 `D474` 返回点形参遮蔽失败关闭防线** |
+| `compiler/src/fv/loop_cut.ts` | 747 行 | **改** | 适配 `inline_scope` 返回路由栈与 `Modifies(body)` 递归（`mut` 实参调用已降为 `havoc`/根变量 `assign`，自动纳入 `Modifies` 彻底闭环 `S3`） |
+| `compiler/src/fv/vcgen.ts` | 384 行 | **改** | `substExpr` 覆盖新增 `VirExpr` 变体（`char_lit`/`adt_ctor`/`adt_field`/`adt_is`），保留 `enforceRange` 标志透传给 `smt_emit` |
+| `compiler/src/fv/smt_emit.ts` | 352 行 | **改** | `Int`/`BitVec` 双档拓扑有序发射 `declare-datatype`、构造器/选择子/判别子 `(_ is ...)`、`char` Unicode 标量值域及嵌套 ADT 字段递归范围断言（`S6`）、`char` 比较与转型 |
+| `compiler/src/fv/solver_proc.ts` | 423 行 | **不改** | Z3 探测、增量 `push`/`pop`、`rlimit`、看门狗重发前导已完备，本单无需改动 |
+| `compiler/src/fv/counterexample.ts` | 247 行 | **改** | S-expr 解码器扩展支持 `char`（`'A'` / `U+XXXX`）、`T?`（`null`/`some(...)`）、元组、结构体与枚举变体可读渲染 |
+| `compiler/src/fv/index.ts` | 683 行 | **改** | 改按调用图被调优先拓扑序逐函数降级与 Z3 求解，实时维护 `calleeOutcomes` 供调用方精确记 TCB；接入 `tcb.ts` 输出 `--tcb-report` 与 `VerificationReport.tcb` |
+| `compiler/tests/fv/unit_tests.ts` | 442 行 | **改** | 更新 `FVM-2` 失败关闭列表中现已支持的项（`char`/`struct`/`enum`/`T?`/元组/跨调用/`match`/`@verify struct`），新增 `FVM-3a` ADT 双档 SMT 快照、`char` 公式、SCC 互递归、内联超深、`--tcb-report` 单测 |
+| `compiler/tests/fv/z3_soundness_tests.ts` | 1,200 行 | **改** | 保留全部 `FVM-2` 31 项正反例与锁，新增 `FVM-3a` 正例与 `S3`/`S6`/`S8`(`x13`/`x16`)/跨档 TCB/互递归/内联深度全套 Z3 健全性锁 |
+| `compiler/src/jenny_cli.ts` | `:109, :1474` | **不改** | 已按 `E43` 规则 9c 懒加载 `./fv/index.ts` 并透传全部 `verify` 参数（含 `--tcb-report`），交接单严禁触碰 |
+| `compiler/tools/lower_import_guard.ts` | `:24-30, :288-326` | **不改** | 规则 9a/9b/9c 已完整覆盖 `src/fv/**` 任意新增文件，交接单严禁触碰 |
+| `compiler/tests/parser/run_tests.ts` | `:546-564` | **不改** | 仅断言缺失目标返回退出码 `1`、`schemaVersion: 1`、`FV_TARGET_NOT_FOUND`，与 `FVM-3a` 100% 兼容 |
+| `compiler/src/{syntax,verify,sema,backend}/**`、`compiler/tools/regress.ts`、`docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**` | — | **不改** | 严格遵守交接单 §1 文件边界红线（与 `B-20261214-p23b-p39-2` 物理 0 重叠） |
+
+### 1.3 `CoreModuleFile` 聚合体与 `invariant` AST 形态实测核查（回答交接单 §3 #2）
+
+在临时目录构造 5 组实测探针（配对 `.jni`/`.jn` 含 `@verify pub struct` + `InvariantClause`/`InvariantBlock` + 固有 `impl`；聚合体/枚举/泛型结构体/元组/`T?`/`match`/`is`/`??`/`char`/嵌套字段写；关联函数/具体 Trait `impl`/自定义 `impl Eq`/类型别名），调用 `compiler/src/check_file.ts#prepareCheckedCoreProgram`（`targetPtrBytes = 8`）实测结果如下：
+
+1. **配对 `.jni`/`.jn` 中 `StructDecl` 与 `ImplDecl` 并不原地合并，必须由 `fv/` 按 `DeclKey` 合并**：
+   - `coreFiles` 同时包含 `paired.jn`（`coreFiles[0]`）与 `paired.jni`（`coreFiles[1]`，`entryBlueprintFiles[0]`）；
+   - **`StructDecl`**：`.jni` 侧 `StructDecl` 持有 `@verify` 属性、权威字段 `vis`、字段 `default` 与全部 `InvariantClause`/`InvariantBlock`（实测 `paired.jn` 侧重述的 `StructDecl` `attrs: []` 且不含 `InvariantClause`/`InvariantBlock`！）；
+   - **`struct invariant` 表达式形态**：实测字段必须通过 `self.lo`（`FieldExpr(SelfExpr, "lo")`）访问（裸写 `lo` 前端报 `E0347`）；`InvariantClause` 含单个 `expr: Expr`，`InvariantBlock` 含 `exprs: readonly Expr[]`（每个表达式已带 `ty = TypeName("bool")`）；
+   - **`ImplDecl` 与可见性继承**：实测 `.jn` 省略 `pub` 时，`jnImpl` 方法与 `jnHelper` 的 `FnDecl.vis === null`，而 `.jni` 侧对应项为 `vis: "pub"`、带 `@verify` 与 `contracts`；**因此判定函数/方法是否为 `pub`、私有或取契约时，必须合并为 `effectiveVis = bpFn?.vis ?? implFn.vis`**，绝不能只看 `.jn` 侧 `implFn.vis`！
+   - **`CallExpr.inst.callee.fn` 指向**：实测同模块配对调用中 `inst.callee.fn` 指向 `.jn` 侧 `FnDecl`（`body !== null`），无实现体的外部声明指向 `.jni` 侧 `FnDecl`；因此函数索引表必须同时将 `implFn` 与 `bpFn` 对象引用映射到同一份规范 `ModuleFnEntry`。
+   - **`impl` 块中的 `Self` 类型**：实测 `fn new_c(m: i64) -> Self` 的 `ret.type` 为 `TypeName { path: ["Self"], declKey: undefined }`（未预先替换为 `Counter`），因此类型降级必须携带 `currentSelfTy` 展开 `Self`。
+2. **枚举 / 构造 / 可空 / 元组 / `char` 精确 Core AST 形态**：
+   - 结构体记录构造 `Outer { inn: ... }`：`ConstructExpr`，`head = RecordHead(TypeName(declKey="<main>:Outer", declSegs=1))`，省略的带默认值字段不在 `init.items` 中，须从合并后的 `FieldDecl.default` 补全；
+   - 枚举单元变体 `Shape.Unit`：`FieldExpr(target = IdentExpr("Shape", declKey="<main>:Shape"), name = "Unit", ty = Shape)`；
+   - 枚举元组变体 `Shape.Pair(1, 2)`：`CallExpr(callee = FieldExpr(IdentExpr("Shape"), "Pair"), inst.callee = { kind: "ctor" }, ty = Shape)`；
+   - 枚举记录变体 `Shape.Rect { w: 3, h: 4 }`：`ConstructExpr`，`head = RecordHead(TypeName(path=["Shape","Rect"], declKey="<main>:Shape", declSegs=1))`；
+   - 可空字面量与提升：`val o1: i64? = null` 为 `NullExpr(ty = TypeName("null"), coerce = [{ kind: "NullLift", to: TypeNullable(i64) }])`；`val o2: i64? = 42` 为 `LiteralExpr(ty = i64, coerce = [{ kind: "NullLift", to: TypeNullable(i64) }])`；
+   - 空合并 `o ?? 0`：`BinaryExpr(op: "??")`；`o ?? return 0` 右侧为 `DivergeExpr(form: "return")`；
+   - 模式匹配：`MatchExpr` 含 `arms`（`PatternVariant` / `PatternSome` / `PatternLiteral(null | int | bool | char)` / `PatternTuple` / `PatternBinding` / `PatternWildcard`，`guard: Expr | null`）；`IsTestExpr` 可独立出现或作为 `&&` 左侧（`if o is some(n) && n > 0`）或 `GuardStmt.cond`；
+   - 嵌套字段写 `out.inn.a = 10` / `out.inn.b += 2` / `self.lo += d`：`AssignStmt`，`target = LValue { base: "out" | "self", path: [field("inn"), field("a")] }`；
+   - 关联函数 vs 方法调用：`P.mk(5)` 的 `inst.call = { recvTy: null, implId: "|P" }`；`p.get()` 的 `inst.call = { recvTy: TypeName(P), implId: "|P" }`；具体 `impl Metric for P` 的 `p2.score()` 的 `inst.callee = { kind: "fn", fn: score }`、`inst.call = { recvTy: TypeName(P), implId: "Metric|P" }`；
+   - **高危 Soundness 实测发现——自定义 `impl Eq`**：
+     - 编译器自动派生结构相等（`Inner == Inner`、`Shape == Shape`、`t == (1, true)`、`o == null`、`c == c2`）：`BinaryExpr("==")` 上 `inst.opCall === undefined` 且 `inst.callee` 为 `undefined` 或 `{ kind: "builtin", label: "==" }`；
+     - **用户自定义 `impl Eq for CustomEq`**：实测 `a == b` 的 `BinaryExpr("==")` 上 **`inst.opCall` 为 `undefined`，而 `inst.callee` 为 `{ kind: "fn", fn: FnDecl("eq") }`**！因此判别“内置结构相等 vs 用户算符重载”**必须同时拦截 `inst.opCall !== undefined` 与 `inst.callee !== undefined && inst.callee.kind !== "builtin"`**，绝不可只看 `inst.opCall` 导致把自定义 `Eq` 误编码为结构相等！
+   - **类型别名未预展开**：实测 `type AliasEq = CustomEq` 的参数节点 `Param.type` 仍为 `TypeName("AliasEq", declKey: "<main>:AliasEq")`，必须复用中立层 `sema/type_subst.ts#expandAliasWithMap` 展开后再降级。
+   - **`char` 常量/内建/转型/转义**：`char.MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS` 为 `FieldExpr(IdentExpr("char"), name)`；`char.from_u32`/`len_utf8`/`is_ascii*` 为 `CallExpr` + `inst.callee = { kind: "builtin", label: "char.*" }`；`c.as<u32>()` 与 `c.as<i64>()` 均为 `CastExpr(checked=false)`；词法转义（`compiler/src/frontend/lexer.ts:321-339`）支持 `\\` `\"` `\'` `\n` `\t` `\r` `\0` `\u{1..6 hex}`。
+
+---
+
+## 2. 模块 DAG 拆分方案与无平行状态表核查（回答交接单 §3 #1）
+
+严格遵守 `E43` 第 9 条（`src/fv/**` 仅允许导入 `node:*`、`src/fv/**`、`src/core/**`、`src/sema/**`、`src/check_file.ts`、`src/frontend/span.ts`）与 `E37`（**0 个模块级可变变量**），将原 77 KB 的 `vir_lower.ts` 按职责拆解为 14 个严格无环 DAG（0 值循环、0 类型循环）模块：
+
+| 层 | 模块 | 核心职责 | 精确出向导入（均在 E43 9a 白名单内） | 模块级可变状态 |
+| :-: | :--- | :--- | :--- | :-: |
+| L0 | `fv/types.ts` | 公共选项、`GoalKind`、`TcbEntry`（增可选 `calleeFnKey?`）、`InlineRecord`、`TcbSummary`、`VerificationReport`（保留全部 FVM-2 字段并增 `tcb`） | `../frontend/span.ts` | **0** |
+| L1 | `fv/vir.ts` | `VirType`、`VirAdtDef`、`VirExpr`（增 `char_lit`/`adt_ctor`/`adt_field`/`adt_is`）、`VirStmt`（增 `inline_scope`）、`VirFn`（增 `adtDefs`/`inlineRecords`）、`VirCfg` | `../frontend/span.ts`、`./types.ts` | **0** |
+| L2 | `fv/adt.ts` | 纯值 ADT 类型降级与别名/泛型展开（复用 `sema/type_subst.ts`）、递归/含禁止字段类型环与边界拦截、`char` 字面量解码与 Unicode 标量值域约束、`.jni`/`.jn` 结构体合并与 `x16` 全字段私有守卫、结构体字段更新/构造器命名与递归 `struct invariant` 收集器 | `../core/ast.ts`、`../frontend/span.ts`、`../sema/type_names.ts`、`../sema/type_subst.ts`、`./types.ts`、`./vir.ts` | **0** |
+| L3 | `fv/call_graph.ts` | 模块函数/固有 `impl`/具体 Trait `impl` 索引（`.jni`/`.jn` 配对与可见性/契约合并）、静态调用图抽取、Tarjan SCC 互递归检测（`\|SCC\| >= 2` 失败关闭）、被调优先拓扑序排序、私有助手有界内联资格判定（`MAX_INLINE_DEPTH = 4`） | `../core/ast.ts`、`../frontend/span.ts`、`../sema/type_names.ts`、`./types.ts`、`./adt.ts` | **0** |
+| L4 | `fv/tcb.ts` | 三档跨档组合 TCB 记账（`trusted_fn`/`trusted_stmt`/`unverified_ensures`/`assumes_termination`）、`TcbSummary` 聚合、`--tcb-report` 审计表与有界内联展开清单格式化 | `./types.ts` | **0** |
+| L5 | `fv/vir_ctx.ts` | `FvLowerError`、`FnLowerCtx`、`LowerOps` 回调接口、作用域/临时量/目标构建、`D474` 遮蔽形参快照与签名形参代入辅助 | `../core/ast.ts`、`../frontend/span.ts`、`../sema/const_eval.ts`、`./types.ts`、`./vir.ts`、`./adt.ts`、`./call_graph.ts` | **0** |
+| L6 | `fv/vir_pat.ts` | 8 类 `Pattern` 条件与绑定、`ValStmt` 解构、`IsTestExpr` + `&&` 左到右绑定传播、`GuardStmt`（含 `is`）、`MatchExpr`（含守卫与穷尽分支）、`??` 空合并（`DivergeExpr` 失败关闭） | `../core/ast.ts`、`../frontend/span.ts`、`../sema/type_names.ts`、`./vir.ts`、`./adt.ts`、`./vir_ctx.ts` | **0** |
+| L6 | `fv/vir_call.ts` | 枚举元组构造器、封闭 `char` 标量内建、模块化调用摘要（`requires`/同模块 `pub` 调用点 `struct_invariant`/`mut`+`mut self`+嵌套字段 `havoc` 与写回/`old(...)` 快照/跨档 AST 契约重译/TCB 记账）、自递归 `decreases`、私有助手有界内联（深度上限 4，`inline_scope`） | `../core/ast.ts`、`../frontend/span.ts`、`../sema/type_names.ts`、`./types.ts`、`./vir.ts`、`./adt.ts`、`./call_graph.ts`、`./tcb.ts`、`./vir_ctx.ts` | **0** |
+| L7 | `fv/vir_lower.ts` | 表达式/语句主分派、`ConstructExpr`（含默认值与构造点 `struct_invariant`）、嵌套字段纯函数式写回、`pub fn` 入口假设与全 `S` 型出口 `struct_invariant`（私有函数绝不自动假设）、语句级 `@trusted` 写集、单函数与全程序降级入口（向后兼容 `lowerProgramToVir` 并提供 `analyzeProgramForVerify` + `lowerPlannedTarget`） | `../core/ast.ts`、`../frontend/span.ts`、`../sema/const_eval.ts`、`../sema/const_eval_builtins.ts`、`../sema/type_names.ts`、`./types.ts`、`./vir.ts`、`./adt.ts`、`./call_graph.ts`、`./vir_ctx.ts`、`./vir_pat.ts`、`./vir_call.ts` | **0** |
+| L8 | `fv/loop_cut.ts` | 四步循环剪切、`for` 去糖、`Modifies(body)`（含 `inline_scope` 与调用 `havoc`/字段根 `assign` 自动闭环 `S3`）、`inlineRetStack` 路由内联助手内 `return` | `../frontend/span.ts`、`./types.ts`、`./vir.ts` | **0** |
+| L9 | `fv/vcgen.ts` | 线性被动化 SSA（`substExpr` 覆盖新增 `VirExpr` 节点），维护 `enforceRange` 与 `visibleVars` | `../frontend/span.ts`、`./types.ts`、`./vir.ts` | **0** |
+| L10 | `fv/smt_emit.ts` | `Int`/`BitVec` 双档拓扑有序 `declare-datatype`、`char` Unicode 标量值域与嵌套 ADT 递归值域断言（`S6`）、`adt_ctor`/`adt_field`/`adt_is`/`char_lit` 发射 | `./types.ts`、`./vir.ts`、`./vcgen.ts` | **0** |
+| L11 | `fv/solver_proc.ts` | 保持不变 | 原有导入 | **0** |
+| L12 | `fv/counterexample.ts` | S-expr 解码器扩展支持 `char`、`T?`、元组、结构体、枚举变体友好渲染 | `./types.ts`、`./vir.ts`、`./vcgen.ts` | **0** |
+| L13 | `fv/index.ts` | 按调用图被调优先拓扑序逐函数降级+Z3 求解、实时沉淀 `calleeOutcomes`、组装 `tcb` 汇总与 `--tcb-report` 文本/`--json` 输出 | `node:fs`、`node:path`、`../check_file.ts`、`./types.ts`、`./tcb.ts`、`./vir_lower.ts`、`./loop_cut.ts`、`./vcgen.ts`、`./smt_emit.ts`、`./solver_proc.ts`、`./counterexample.ts` | **0** |
+
+**平行状态表核查结论**：全程无平行类型推导表、无按裸名建键的第二张符号表（全部索引键为 `DeclKey` / `FnDecl` 引用，元组下标复用 `core/ast.ts#parseTupleFieldIndex`，类型别名与泛型代换复用 `sema/type_subst.ts#expandAliasWithMap`/`substTypeParamsStatic`，常量求值复用 `sema/const_eval.ts`），且 **0 个模块级可变变量**。
+
+---
+
+## 3. 核心机制详细设计（回答交接单 §3 #3 & #4）
+
+### 3.1 聚合体 ADT 与 `char` 标量域（`Int` / `BitVec` 双档一致）
+
+1. **ADT 确定性规范键与拓扑 `declare-datatype`**：
+   - 每个具体聚合体类型按其规范标识建唯一 `VirAdtDef`：
+     - `struct`：`S$<sanitizedDeclKey>[__<arg0>_...]`，单一构造器 `mk_<id>` 与字段选择子 `fld_<id>_<fieldName>`（空结构体 0 字段为 nullary 构造器）；
+     - `enum`：`E$<sanitizedDeclKey>[__<arg0>_...]`，每变体构造器 `ctor_<id>_<variant>`，元组载荷选择子 `sel_<id>_<variant>_<idx>`，记录载荷选择子 `sel_<id>_<variant>_<fieldName>`；
+     - `T?`：`Opt$<sanitizedInner>`，两构造器 `none_<id>` 与 `some_<id>`（选择子 `val_<id>`）；
+     - 元组 `(T0, ...)`：`Tup$<sanitizedT0>_...`，单一构造器 `tup_<id>` 与选择子 `p0_<id>`, `p1_<id>`, ...。
+   - `smt_emit.ts` 对 `vc.fn.adtDefs` 按依赖拓扑序（字段依赖在前、宿主在后）发射 `(declare-datatype <id> (...))`，其中每个整型字段在 `int` 档取 `Int`、在 `bitvec` 档取 `(_ BitVec W)`，每个 `char` 字段在 `int` 档取 `Int`、在 `bitvec` 档取 `(_ BitVec 32)`，**绝不混用 `Int` 与 `BitVec`**。
+2. **`char` Unicode 标量值域与递归 Havoc 重注入（闭环 `S6`）**：
+   - 统一递归函数 `emitTypeRangeConstraint(smtExpr, virType, mode)`：
+     - `int`（仅 `int` 档）：`(and (<= MIN e) (<= e MAX))`；
+     - `char`（**`int` 与 `bitvec` 双档均注入**）：
+       - `int` 档：`(or (and (<= 0 e) (<= e 55295)) (and (<= 57344 e) (<= e 1114111)))`；
+       - `bitvec` 档：`(or (bvule e (_ bv55295 32)) (and (bvule (_ bv57344 32) e) (bvule e (_ bv1114111 32))))`；
+     - `struct` / `tuple`：对全部有范围约束的字段选择子做合取；
+     - `option`：`(=> ((_ is some_<id>) e) <innerConstraint>)`；
+     - `enum`：对全部含载荷变体做 `(=> ((_ is ctor_v) e) (and <payloadConstraints...>))` 合取。
+   - 对所有 `enforceRange === true` 的 SSA 变量（函数入参、循环 `havoc`、调用返回值与 `mut` 实参 `havoc`、语句级 `@trusted` `havoc`）自动发射 `(assert <constraint>)`，从而任何从 `struct`/`enum`/`T?`/元组解构读出的 `char` 与嵌套整数字段均天然携带精确范围与合法 Unicode 标量域（代理项 `0xD800..0xDFFF` 不可达，且不漏边界溢出）。
+   - `char` 标量操作支持：字面量、`char.MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`、比较（`==`/`!=`/`<`/`<=`/`>`/`>=`）、`.as<IntType>()` 转型，以及封闭纯标量内建方法 `char.from_u32`、`len_utf8`、`is_ascii`、`is_ascii_digit`、`is_ascii_alphabetic`、`is_ascii_whitespace`（严格按 `R02 §1.3` #9，空白集 `{0x09,0x0A,0x0C,0x0D,0x20}` 不含 `0x0B`）。
+3. **嵌套字段写回与纯函数式重建**：
+   - `s.a.b = v` 或 `s.a.b += v`（含 `self.lo += d`）按字段路径自底向上通过 `adt_ctor` 保留兄弟字段选择子、仅替换目标字段，最终落成对根局部变量的 `assign s := newS`；
+   - 写后立即可见、不误改其他字段，且 `loop_cut.ts#collectModifies` 自动收集根变量 `s` 入写入集。
+
+### 3.2 `struct invariant` 精确假设与检验边界（闭环 `MB2` / `S8` / `x13` / `x16`）
+
+1. **`x16` 全字段私有硬检查**：
+   - 对任何标注 `@verify` 的 `StructDecl`，以及任何带 `invariant` 且在验证中被构造/引用/传递/返回的 `StructDecl`，核查合并后（`.jni` 优先）的全部 `FieldDecl`：只要存在任意 `vis !== null`（即 `pub` 或 `pkg`）字段，立即失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`（退出码 `1`）。
+2. **统一递归不变式展开 `collectStructInvariants(valExpr, virType)`**：
+   - `struct`：展开 `S` 自身全部 `invariant` 子句（绑定 `self -> valExpr`，泛型结构体同步代换类型实参）+ 递归展开各字段上的不变式；
+   - `tuple`：递归展开各分量；
+   - `option`：`some` 分支蕴含内层不变式（`adt_is(some, v) ==> inv(val(v))`）；
+   - `enum`：各载荷变体分支蕴含载荷不变式。
+3. **四类精确边界站点**：
+   - **入口假设（封堵 `x13`）**：仅当函数/方法有效可见性 `effectiveVis === "pub"`（且当前验证档位为 `"contracts"` 或 `"full"`）时，对其全部输入参数（`self`/`mut self`/`own self` 与普通参数，含嵌套含 `S` 的值类型）自动注入 `assume(inv)`；**私有函数与私有方法（`effectiveVis !== "pub"`）绝不自动注入 `assume(S.invariant)`**！
+   - **构造位点**：任意验证函数内每处 `S { ... }` 构造，在 `"contracts"`/`"full"` 档发射 `Goal(kind: "struct_invariant", assumeAfter: true)`；
+   - **`pub fn` 全出口**：在每个 `return` 与 `void` 自然落尾处，对全部 `S` 型（含嵌套 `S` 的元组/`T?`/枚举/外层结构体）输出——包含 `mut self`、非接收者 `mut s: S`、返回值 `-> S`、`own self -> S`——发射 `Goal(kind: "struct_invariant", assumeAfter: false)`；
+   - **模块内 `pub` 调用点**：任意验证函数在同模块内调用 `effectiveVis === "pub"` 的函数/方法时，调用前对传入的全部含 `S` 实参（含 `self`）发射 `Goal(kind: "struct_invariant", assumeAfter: true)`，彻底封堵“中途写坏不变式再调同模块 `pub fn` 蹭其入口假设”的漏洞。
+
+### 3.3 多函数调用顺序、`old(...)` 快照、`BitVec` 契约重译、有界内联与 TCB（回答交接单 §3 #3）
+
+1. **调用图 SCC 检测与被调优先拓扑序**：
+   - `call_graph.ts` 对入口模块全部函数/固有 `impl` 方法/具体 Trait `impl` 方法构建有向调用图（节点按规范 `fnKey` 建键，覆盖 `CallExpr.inst.callee.kind === "fn"`），运行 **Tarjan SCC**：
+     - 任意 `|SCC| >= 2`（互递归）：该 SCC 内全部目标函数在验证计划阶段即标记为 `unsupported`（`FV_UNSUPPORTED_CONSTRUCT`：“Phase 1 暂不支持互递归调用环 ...”）；
+     - `|SCC| == 1` 且含自环：标记 `isSelfRecursive = true`，走自递归 `requires` +（`full` 档）`decreases` 路径；
+     - 对缩点后的无环 DAG 做**被调优先拓扑排序**（callees 在 callers 之前）。
+   - `index.ts` 按此拓扑序逐函数执行 `lower → loop_cut → vcgen → smt_emit → Z3 solve`，并实时将每个函数的真实求解结果 `{ status, level }` 写入 `calleeOutcomes: Map<string, CalleeOutcome>`，确保验证调用方 `f` 时，同模块非自递归被调方 `g` 的真实证毕状态已 100% 确定！
+2. **私有助手有界内联（`MVP-Q8` / `MM10`）**：
+   - 触发条件（全部满足）：① 同模块；② 私有（`effectiveVis === null`）；③ 非递归（非自递归、非互递归 SCC 且不在当前 `inlineStack` 中）；④ 有函数体且未标 `@trusted`；⑤ 未声明 `requires` 与 `ensures`（`contracts.length === 0`）。
+   - 最大内联深度 `MAX_INLINE_DEPTH = 4`（`depth = inlineStack.length + 1`；第 1～4 层允许展开，第 5 层 `depth > 4` 或命中递归环立即失败关闭报 `FV_UNSUPPORTED_CONSTRUCT` 并提示“请补写 requires/ensures 契约或标 `@verify`”）。
+   - 内联执行机制：在 `vir_call.ts` 中绑定实参（`mut` 实参用新鲜临时变量承载），将被调方体包入 `VirStmt { kind: "inline_scope", retVar, body }`（内联体内的 `return` 经 `loop_cut.ts` 的 `inlineRetStack` 精准赋值 `retVar` 并跳转至 `inline_exit`，绝不误触发调用方出口 `ensures`！），随后将 `mut` 形参终值写回调用方实参位置（根变量或嵌套字段功能更新）；同步写入 `InlineRecord { callerFnKey, calleeFnKey, callSite, depth, chain }`。
+3. **模块化调用摘要、`old(...)` 快照与 `BitVec` 跨档契约重译（`MVP-Q2`）**：
+   - 适用于所有非内联、非自递归的静态解析函数/方法调用（`pub`/`pkg` 函数或方法、带契约私有函数、`@trusted` 函数、已装载外部模块函数）：
+     1. 按源码从左到右求值全部实参（支持具名实参重排与缺省默认实参补齐），记录每个 `mut` 实参（含 `mut self` 及嵌套字段路径如 `out.inn`）的根变量与字段路径，并在调用前固化快照 `$pre_p`；
+     2. 若为同模块 `pub` 被调方，先发射实参 `struct_invariant` 目标；
+     3. **跨档契约重译机制**：`ModuleFnEntry` 始终以**原始 Core AST** 保留被调方的 `rawRequires` / `rawEnsures` 及其所属模块常量/类型上下文（含 `calleeSelfTy`）。在调用方 `FnLowerCtx` 中按调用方当前上下文实时降级 `rawRequires`（发射 `callee_requires`）与 `rawEnsures`（发射 `assume`）：
+        - 因为 `VirExpr` 本身与编码档位解耦，`smt_emit.ts` 按调用方最终的 `vir.usesBitwise` 统一发射 `Int` 或 `BitVec`；
+        - 若调用方已为 `BitVec` 档，被调方 `Int` 档契约 AST 自动在调用方以 `BitVec` 发射；若被调方契约自身含位运算，降级过程自动将调用方 `ctx.usesBitwise` 置 `true`，整函数升入 `BitVec` 档，**彻底杜绝 `Int`/`BitVec` 混编**！
+     4. **`old(expr)` 快照规则**：降级 `callee.ensures` 时，`postSubst` 将 `mut` 形参绑定到 `havoc` 后的新符号变量、只读/`own` 形参绑定到调用前实参值，`oldSubst` 将全部形参绑定到调用前快照 `$pre_p`；`OldExpr` 切换至 `oldSubst` 降级内部表达式，天然支持 `old(x)`、`old(self)`、`old(self.lo)` 与任意多层 `old(s.a.b)`！
+     5. **`havoc` 与 `S3` 写入集闭环**：对返回值与全部 `mut` 实参（含 `mut self`）执行 `havoc`（`enforceRange = true`，重注入嵌套整型与 `char` 标量域）；对于裸变量直接发射 `havoc x`，对于嵌套字段路径如 `out.inn.inc(1)` 发射 `havoc $post; assign out := updateField(out, ["inn"], $post)`——两者均被 `loop_cut.ts#collectModifies` 100% 捕获入外层循环 `Modifies(body)`，彻底闭环 `S3` `mut` 辅助函数变体！
+     6. **跨档组合 TCB 记账（`MM4` / `P41-Q10`）**：
+        - 查询 `outcome = calleeOutcomes.get(callee.fnKey)`；
+        - `ensuresVerified = outcome?.status === "verified" && (outcome.level === "contracts" || outcome.level === "full")`；
+        - `termVerified = outcome?.status === "verified" && outcome.level === "full"`；
+        - 当注入 `assume(callee.ensures)`（或对 `pub` 被调方含不变式的输出注入 `assume(S.invariant)`）且 `!ensuresVerified` 时，强制记录 `TcbEntry { kind: "unverified_ensures", fnKey: ctx.fnKey, calleeFnKey: callee.fnKey, span: e.span, reason }`；
+        - 当调用方处于 `"full"` 档且 `!termVerified` 时，强制记录 `TcbEntry { kind: "assumes_termination", fnKey: ctx.fnKey, calleeFnKey: callee.fnKey, span: e.span, reason }`。
+
+### 3.4 `--tcb-report` 与 `--json` Schema 兼容性（回答交接单 §3 #4）
+
+- **100% 向后兼容 `FVM-2`**：保留 `VerificationReport` 全部既有顶层字段（`schemaVersion: 1`, `target`, `targetBits`, `z3Version`, `z3Path`, `status`, `exitCode`, `verifiedCount`, `falsifiedCount`, `unknownCount`, `unsupportedCount`, `trustedCount`, `elapsedMs`, `functions`, `tcb_assumptions`, `errors`）与既有 `TcbEntry` 字段（`kind`, `fnKey`, `span`, `reason`，仅新增可选 `calleeFnKey?: string`）。
+- **新增结构化字段**：
+  - `VerificationReport.tcb: TcbSummary`：含 `total`、`trustedFnCount`、`trustedStmtCount`、`unverifiedEnsuresCount`、`assumesTerminationCount`、`entries: readonly TcbEntry[]`（与 `tcb_assumptions` 同源）、`inlinedHelpers: readonly InlineRecord[]`；
+  - `FunctionVerifyReport.inlinedHelpers?: readonly InlineRecord[]`（可选，向后兼容）。
+- **`--tcb-report` 文本审计表**：启用 `--tcb-report` 时，始终渲染完整审计节（含 0 项时的显式零信任声明），分列四类 TCB 计数与明细（调用方、被调方、源码位置、理由）以及有界内联展开清单（调用方、被调方、深度、调用链、调用点）。
+
+---
+
+## 4. 改什么 / 不改什么
+
+### 4.1 改什么
+
+1. 按 §2 的 14 模块无环 DAG 演进 `compiler/src/fv/**`，完整交付交接单 §2.1～§2.3 全部能力（聚合体 ADT、`char` 标量域与递归 Havoc 重注入、`struct invariant` 精确边界与 `x13`/`x16` 守卫、模块化调用摘要、`S3` `mut` 调用入 `Modifies`、私有助手有界内联 `MAX_INLINE_DEPTH = 4`、Tarjan SCC 互递归检测、三档跨档组合 TCB 与 `--tcb-report`）。
+2. 保留 `FVM-2` 全部既有防线（含 `D474` 返回点遮蔽形参失败关闭防线、语句级 `@trusted` 副作用拦截、`jn_tdiv`/`jn_trem`、`for` `continue` 先步进、`BitVec` 整函数切档）。
+3. 扩充 `compiler/tests/fv/unit_tests.ts` 与 `compiler/tests/fv/z3_soundness_tests.ts` 覆盖交接单 §4 #2 全部正反例与变异锁。
+
+### 4.2 不改什么
+
+- ❌ 严禁修改 `compiler/src/syntax/**`、`compiler/src/verify/**`、`compiler/src/sema/**`、`compiler/src/backend/**`、`compiler/src/jenny_cli.ts`、`compiler/src/check_file.ts`、`compiler/src/state_reset.ts`、`compiler/tools/regress.ts`、`docs/design/specs/**`、`library/**`、`runtime/**`、`formal/**`。
+- ❌ 不提前放宽 `D474` 返回点形参遮蔽失败关闭防线（等 `jrt`/C99 同步落地后再放宽）。
+- ❌ 不实现 `[]T` / `mut []T` / `[N]T` / 视图别名描述符 / `Elem_T` 透明泛型 / 封闭 `R17` 切片与 `P-42` 内建表（留待 `FVM-3b`）。
+- ❌ 不接入 `regress.ts` `E51`/`E52`（留待 `FVM-4`）。
+
+---
+
+## 5. 必做失败关闭（FC）防线清单（按 AST 消费点系统全覆盖）
+
+任何未纳入 `FVM-3a` 子集的节点或边界条件一律报 `FV_UNSUPPORTED_CONSTRUCT`（退出码 `1`；求解器/环境类报退出码 `2`），严禁静默跳过或 `assume(true)`：
+
+| 编号 | AST 消费点 / 边界类别 | `FVM-3a` 精确处置与失败关闭防线 |
+| :-: | :--- | :--- |
+| **`FC-1`** | **`TypeExpr` 全量 10 种** | 展开 `TypeAliasDecl` 与 `Self` 后：① `TypeName` 仅放行定宽/平台整数、`bool`、`char`、`void` 与可实例化的纯值 `StructDecl`/`EnumDecl`（无递归环、无未绑定泛型形参、所有字段/载荷递归合规）；内建非纯值类型（`f32`/`f64`/`i128`/`u128`/`str`/`String`/`literal`/`Vec`/`SlotBuf`/`InlineBuf`/`BumpArena`/`Phantom`/`never` 等）一律 `FV_UNSUPPORTED_CONSTRUCT`；② `TypeNullable`（`T?`）与 `TypeTuple`（`(T0, ...)`）递归检查内层/元素；③ `TypeRef`/`TypeConstArg`/`TypeArray`/`TypeSlice`/`TypeDyn`/`TypeFn`/`TypeResult` 一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| **`FC-2`** | **`StructDecl` 与 `x16` 字段可见性防线** | 合并 `.jni`/`.jn` 字段可见性与 `invariant`：① 任何 `@verify struct` 或带 `invariant` 且参与验证的 `struct`，只要存在任意 `vis !== null`（`pub` 或 `pkg`）字段一律 `FV_UNSUPPORTED_CONSTRUCT`；② 含 `DelegateClause` 的 `struct` 一律 `FV_UNSUPPORTED_CONSTRUCT`；③ 递归/互递归 ADT 环一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| **`FC-3`** | **`Expr` 标量/字面量/标识符（`LiteralExpr`/`IdentExpr`/`SelfExpr`/`NullExpr`/`ResultExpr`/`OldExpr`）** | `LiteralExpr` 仅放行 `int`/`bool`/`char`（非法/代理项 `char` 失败关闭），`float`/`string` 报 `FV_UNSUPPORTED_CONSTRUCT`；`IdentExpr` 拒 `static`、未知外部项及签名契约中非形参/被 `D474` 遮蔽形参；`SelfExpr` 仅在 `impl` 方法及 `struct invariant` 内合法；`NullExpr` 仅在可空上下文合法；`ResultExpr`/`OldExpr` 仅在 `ensures` 内合法 |
+| **`FC-4`** | **`Expr` 算符与转型（`UnaryExpr`/`BinaryExpr`/`CastExpr`/`OwnExpr`）** | `UnaryExpr` 拒 `*`；`BinaryExpr` 须**同时拦截 `inst.opCall !== undefined` 与 `inst.callee !== undefined && inst.callee.kind !== "builtin"`**（封堵自定义 `impl Eq`/`Ord`/算符重载误当结构相等！），放行标量算术/位/移位/比较/短路 `&&`/`\|\|`、`char` 比较、自动派生聚合体 `==`/`!=`、`??`（右侧含 `DivergeExpr` 必报 `FV_UNSUPPORTED_CONSTRUCT`，`MVP-Q7`），拒孤立 `..`/`..=`；`CastExpr` 拒 `checked === true`（`try_as`），`.as<U>()` 仅放行整数↔整数与 `char`→整数；`OwnExpr` 仅对纯值支持类型透传数学值（其余失败关闭） |
+| **`FC-5`** | **`Expr` 聚合体构造/访问/模式（`ConstructExpr`/`FieldExpr`/`TupleExpr`/`MatchExpr`/`IsTestExpr`/`IfExpr`）** | `ConstructExpr` 仅放行 `RecordHead`（纯值 `struct` 含默认值补齐、纯值 `enum` 记录变体），拒 `ScalarHead`/`ArrayHead` 及缺失无默认字段；`FieldExpr` 仅放行整型/`char` 内建常量、纯值 `struct` 字段、元组 `.pN`（复用 `parseTupleFieldIndex`）、`enum` 单元变体，其余失败关闭；`TupleExpr` 递归降级各元素；`MatchExpr` 逐臂降级含守卫与穷尽分支，不注入盲目 `assume(false)`；`IsTestExpr` 支持独立布尔测试与 `if`/`guard`/`&&` 链式绑定传播 |
+| **`FC-6`** | **`Expr` 其余 12 种未支持表达式** | `DivergeExpr`、`IndexExpr`、`OptChainExpr`（`?.` 留待后续或 `FVM-3b`）、`PropagateExpr`、`AwaitExpr`、`TypeQueryExpr`、`CatchExpr`、`ClosureExpr`、`NewExpr`、`ArrayLitExpr`、`SpinExpr`、`ConstBlockExpr`、`ErrorExpr` 一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| **`FC-7`** | **`CallExpr` 全分派与 SCC / 内联 / TCB 防线** | `inst.callee` 穷尽分派：① `ctor` 仅放行纯值枚举元组变体；② `builtin` 仅放行封闭 6 项 `char` 标量方法（其余内建一律 `FV_UNSUPPORTED_CONSTRUCT`）；③ `trait_method`/`fns`/`indirect`/缺失 `callee` 一律 `FV_UNSUPPORTED_CONSTRUCT`；④ `fn`：互递归 SCC（`\|SCC\| >= 2`）一律 `FV_UNSUPPORTED_CONSTRUCT`；带 `typeArgs` 或泛型/变参/`async`/`iter`/`T ! E` 被调方一律 `FV_UNSUPPORTED_CONSTRUCT`；私有助手内联深度 `> 4` 或命中递归环一律 `FV_UNSUPPORTED_CONSTRUCT`；规约表达式 `inSpecExpr` 中除封闭 `char` 标量内建外禁止函数调用；所有未以 `>= contracts` 证毕的被调 `ensures`/`pub` 输出不变式必记 `unverified_ensures`，`full` 档未以 `full` 证毕的被调方必记 `assumes_termination` |
+| **`FC-8`** | **`Pattern` 全量 8 种** | 放行 `PatternWildcard`、`PatternBinding`、`PatternLiteral`（`int`/`bool`/`char`/`null`，拒 `float`/`string`）、`PatternSome`、`PatternTuple`、`PatternVariant`（纯值 `struct` 记录与 `enum` 单元/元组/记录变体）；`PatternOk`/`PatternErr` 一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| **`FC-9`** | **`LValueSeg` 全量 4 种与 `AssignStmt`** | 仅放行纯 `field` 链（含 `self.f` 与多层 `s.a.b`）及无路径局部标量/聚合体赋值；`index`/`PlaceCall`/`deref` 一律 `FV_UNSUPPORTED_CONSTRUCT`；存在 `inst.opCall` 一律 `FV_UNSUPPORTED_CONSTRUCT`；复合赋值仅放行标量整型字段/变量 |
+| **`FC-10`** | **`Stmt` 全量 17 种与 `@trusted` 写集** | 保留 `FVM-2` 对 `BreakStmt`/`ContinueStmt` 带标签失败关闭、`ForStmt` 仅放行单绑定整型区间、`RaiseStmt`/`YieldStmt`/`MaskStmt`/`UncheckStmt`/`RcheckStmt`/`DropStmt` 一律 `FV_UNSUPPORTED_CONSTRUCT`；语句级 `@trusted` `collectTrustedWrites` 扩展支持纯 `field` 左值（收集其根变量入 `havoc` 写集），仍对任意 `CallExpr`/重载/未支持表达式严格失败关闭（保留缺陷 B 全部防线） |
+| **`FC-11`** | **`Coercion` 全量 8 种** | 放行 `NumWiden`、`LitWiden`、`NullLift`（`null -> T?` 与 `T -> T?`）；`ResultLift`/`ToDyn`/`ToHeapDyn`/`HeapUnbox`/`RcheckGuard` 一律 `FV_UNSUPPORTED_CONSTRUCT` |
+| **`FC-12`** | **`struct invariant` 健全性边界（`x13` & `x16`）** | 私有函数/私有方法入口**绝不**自动 `assume(S.invariant)`；`pub fn` 入口仅在 `contracts`/`full` 档假设；构造点、`pub fn` 全部含 `S` 输出（`mut self`、非接收者 `mut s: S`、`-> S`、`own self -> S`、含 `S` 元组/`T?`/枚举/外层结构体）与模块内 `pub` 调用点必发 `struct_invariant` |
+| **`FC-13`** | **`D474` 遮蔽防线 & `S6` 递归范围 & 求解器边界** | 完整保留 `emitReturnEnsures` 中被内层遮蔽形参的 `FV_UNSUPPORTED_CONSTRUCT` 防线；`smt_emit` 对所有 `enforceRange` SSA 变量递归发射整型与 `char` 标量域约束（`Int`/`BitVec` 双档一致）；前置静检错返回退出码 `1`，Z3 缺失/版本 `< 4.12.0`/超时/`unknown` 返回退出码 `2` |
+
+---
+
+## 6. 探针维度与双层测试矩阵设计（`compiler/tests/fv/`）
+
+### 6.1 层 1：纯 Node 单元与 SMT-LIB2 快照（`unit_tests.ts`，无 Z3 恒跑）
+
+1. **ADT `declare-datatype` 黄金快照（`Int` 与 `BitVec` 双档）**：验证嵌套 `struct`/`enum`/`T?`/元组拓扑排序声明、BitVec 档下字段全部为 `(_ BitVec W)` 且 `char` 为 `(_ BitVec 32)`（零 `Int` 混用）；
+2. **`char` Unicode 标量值域公式快照**：验证 `Int` 档与 `BitVec` 档代理项排除公式及结构体嵌套 `char` 字段范围递归生成；
+3. **Tarjan SCC 互递归与有界内联深度超限单测**：2 节点与 3 节点互递归 SCC 必报 `FV_UNSUPPORTED_CONSTRUCT`；深度 4 放行并产出 4 条 `InlineRecord`，深度 5 必报 `FV_UNSUPPORTED_CONSTRUCT`；
+4. **`FVM-3a` 失败关闭矩阵**：`pub`/`pkg` 字段 `@verify struct`（含 `.jni` 声明 `pub`、`.jn` 省略场景）、含 `Vec`/`String`/`heap`/`[]T` 字段的 `struct`、自定义 `impl Eq`、`??` 右侧含 `return`/`break`、`trait_method`、闭包、浮点、数组、切片、`T ! E` 等均报 `FV_UNSUPPORTED_CONSTRUCT`；
+5. **`--tcb-report` 文本与 `--json` `VerificationReport.tcb` 断言**：覆盖零 TCB、4 类 TCB 与有界内联记录的文本格式与向后兼容 JSON Schema；
+6. **`counterexample.ts` ADT / `char` 反例还原单测**：解析并格式化 `char`、`some`/`none`、元组、`struct`、`enum` 的 Z3 S-expr 模型。
+
+### 6.2 层 2：真实 Z3 健全性套件（`z3_soundness_tests.ts`）
+
+1. **正例证毕**：
+   - 配对 `.jni`/`.jn` 带 `invariant` 的纯值全私有 `struct`（`BoundedCounter` / `SpanRange`：构造、`pub fn` 读改、`mut self`、`own self -> Self`、非接收者 `mut s: S`、返回值与含 `S` 的元组/`T?` 维护不变式）；
+   - 泛型实例化纯值 `struct`（如 `Box<i64>`）与 `type` 别名展开；
+   - `enum`（无载荷/元组/记录变体）+ `match` 穷尽分支与守卫；
+   - `T?` + `if x is some(v) && v > 0` + `guard x is some(v) else { return ... }` + `??` 短路保护除零；
+   - 元组构造/解构 `val (a, b) = p`/`.p0`/`.p1`、结构体解构 `val S { x, y } = s`、嵌套字段写 `s.a.b = v`、结构相等 `==`/`!=`；
+   - `char` 标量边界操作（`char.from_u32`、`len_utf8`、`is_ascii*`、`c.as<u32>()`、`char` 比较与 `BitVec` 档混合）；
+   - 同模块 `pub` 函数/方法模块化调用摘要（含 `old(self.lo)` 与调用方 `BitVec` 档重译被调方 `Int` 档契约）；
+   - 私有非递归无契约助手有界内联（深度 1、深度 4、含早退 `return` 与 `mut` 形参写回）；
+   - 三档 `panic_free` / `contracts` / `full` 组合调用与 `--tcb-report` 输出。
+2. **强制变异负例 `sat` / 拒绝锁**：
+   - **`S3` `mut` 辅助函数变体**：循环体内调用 `mut` 辅助函数（及 `mut self` 方法与嵌套字段 `mut s.inn`）修改变量，外层 `invariant` 假定其不变 → 必出 `sat` 反例；
+   - **`S8` `struct invariant` 守卫（`x13` & `x16`）**：
+     - ① `x13`：`pub fn` 临时写坏不变式后调用私有方法，私有方法不得凭自动假设证成 `result >= 0`（必证伪）；
+     - ② `x16`：含 `pub` 字段（及 `.jni` 含 `pub` 字段）的 `@verify struct` 与带 `invariant` 参与验证的 `struct` 必报 `FV_UNSUPPORTED_CONSTRUCT`（退出码 `1`）；
+     - ③ 模块内 `pub fn` 临时打破不变式时调另一同模块 `pub fn` 必在调用点证伪 `struct_invariant`；
+     - ④ 构造位点与 `pub fn` 出口（`mut self`、非接收者 `mut s: S`、返回值 `-> S`、含 `S` 元组/`T?`）破坏不变式必出 `sat` 反例；
+   - **`S6` `char` 标量域**：代理项区间 `0xD800..0xDFFF` 不可达（断言 `!(0xD800 <= c.as<u32>() && c.as<u32>() <= 0xDFFF)` 证毕），循环 Havoc 后与结构体字段读出后 `char` 仍保合法标量域；错误断言 `c.as<u32>() <= 0xFFFF` 必出 `sat` 反例（如 `c > 0xFFFF`）；
+   - **跨档 TCB 与互递归与超深内联**：`full` 调 `contracts`/`panic_free`/`@trusted`/未验函数精确产出 `unverified_ensures` 与 `assumes_termination`；互递归 SCC 必报 `FV_UNSUPPORTED_CONSTRUCT`；深度 5 私有助手内联必报 `FV_UNSUPPORTED_CONSTRUCT`；自定义 `impl Eq` 必报 `FV_UNSUPPORTED_CONSTRUCT`；
+   - **保留全部 `FVM-2` 既有锁**（含 `D474` 遮蔽失败关闭、`@trusted` 副作用拦截、`S1`–`S8`/`S10`）。
+3. **G4 导出副本撤回变异自证清单**（至少 5 刀，须 5/5 立即击杀）：
+   - 变异 M1：撤回 `x13`（让私有方法入口自动 `assume(S.invariant)`）→ `x13` 负例锁必红；
+   - 变异 M2：撤回 `x16`（跳过 `pub` 字段检查）→ `x16` 负例锁必红；
+   - 变异 M3：撤回 `S3`（调用 `mut` 实参不发射 `havoc`/根赋值进 `Modifies`）→ `S3` `mut` 助手锁必红；
+   - 变异 M4：撤回 Tarjan SCC 互递归拦截 → 互递归负例锁必红；
+   - 变异 M5：撤回模块内 `pub` 调用点 `struct_invariant` 发射 → 模块内 `pub` 调 `pub` 负例锁必红。
+
+---
+
+## 7. 影响面预测（`impact-predict`）
+
+本单严格限定仅修改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`，不触碰现行前端/语义/所有权/后端检查通道，预期全仓 `.jn`/`.jni` 在 `jenny check` 下诊断零变化：
+
+```json impact-predict
+{
+  "expected_new_reject": [],
+  "expected_new_accept": [],
+  "expected_other_change": []
+}
+```
+
+---
+
+## 8. 待用户裁定项
+
+无。
+
+---
+
+## 9. 请验收线确认项
+
+以下 4 项在现行规范与已拍板设计文档中均有明确依据，呈请验收线核对工程口径：
+
+1. **`x16` 全字段私有检查同时拒绝 `pub` 与 `pkg` 字段**：依据 [`formal_verifier_mvp_design.md v2.1`](../../design/tools/formal_verifier_mvp_design.md) §3.5 #3 item 4（“Phase 1 `@verify struct` 要求全部字段私有”）与 [`R05 §1.1`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md#11-结构体字段可见性fv-1fv-6)（`pkg` 字段允许同包其他模块直接写入字段而绕过本模块 `pub fn`），任何 `vis !== null`（`pub` 或 `pkg`）字段在 `@verify struct` 或携带 `invariant` 且参与验证的 `struct` 上均失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`（含 `.jni` 声明 `pub`/`pkg` 而 `.jn` 省略修饰符的配对情形）。
+2. **`@verify struct S` 的自动目标收集范围**：依据 [`P-41 v2.1`](../../design/specs/proposal/user_formal_verification_proposal.md) §3.1（“`StructDecl` 标注时要求对其构造点、全部 `pub` 方法出口与模块内 `pub` 调用点静态证毕 `invariant`”），当目标模块含 `@verify(L) struct S` 时，先执行 `x16` 全字段私有检查（不合规直接报顶层 `FV_UNSUPPORTED_CONSTRUCT`），随后自动纳入本模块内所有针对 `S` 的固有 `impl S` 下的 `pub` 方法与 `pub` 关联函数（按 `L` 验证，除非方法自身另标 `@verify` 或由 `--level` 覆盖）；私有方法与顶层自由函数仍按各自 `@verify` / `--all` / 有界内联规则处理。
+3. **`"panic_free"` 档下不自动注入 `assume(S.invariant)`**：依据 [`P-41 v2.1`](../../design/specs/proposal/user_formal_verification_proposal.md) §3.1.1 与 [`formal_verifier_mvp_design.md v2.1`](../../design/tools/formal_verifier_mvp_design.md) §3.5 #1（`"panic_free"` 档不验证 `struct_invariant`），为严守跨档组合健全性（绝不无 TCB 地假设未证不变式），仅在 `"contracts"` / `"full"` 档对 `pub fn` 入口注入 `assume(S.invariant)` 并在构造点/出口/模块内 `pub` 调用点发射 `struct_invariant` 目标；`"panic_free"` 档既不发 `struct_invariant` 目标也不自动假设 `S.invariant`。
+4. **`FVM-3a` 对泛型 Trait 方法、`dyn Trait` 与自定义 `impl Eq` 的边界处置**：依据 [`formal_verifier_mvp_design.md v2.1`](../../design/tools/formal_verifier_mvp_design.md) §1.2 & §6.3（`Elem_T` 透明泛型留待 `FVM-3b`，`dyn Trait` 留待 Phase 2）及 §1.3 实测（自定义 `impl Eq` 在 `BinaryExpr` 上写入 `inst.callee = { kind: "fn" }` 而非 `inst.opCall`），`FVM-3a` 对 `trait_method`、`fns`、间接调用及自定义二元算符重载（`inst.opCall !== undefined` 或 `BinaryExpr` 上 `inst.callee.kind !== "builtin"`）一律失败关闭报 `FV_UNSUPPORTED_CONSTRUCT`；对具体 `impl Trait for ConcreteStruct` 上静态解析为 `{ kind: "fn" }` 的显式方法调用按普通模块化摘要正常处理。
+
+---
+
+## 10. 需留意事项（告知）
+
+- **`D474` 失败关闭防线继续保留**：虽然 `D474` 已于 2026-12-14 拍板按签名层形参解析契约，但 `jrt`/C99 尚未同步修改；按交接单 §1 要求，本单完整保留返回点遮蔽形参时的 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭防线，不提前放宽。
+- **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；设计卡 `FC-4` 已明确同时检查两者，防止将自定义 `Eq` 误降级为 SMT 结构相等。
+- **`fuzz` 种子号段核对**：本单严格只改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`（不碰检查器或 `jrt`）；已核对本批次 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json` 号段为 `[382505000, 382506000]`（当前已用为空，与全局 `docs/tests/fuzz_seeds.json` 零重叠），如后续阶段需自跑 fuzz 将从 `382505000` 起顺序领用并仅写入本批次表。
+
+---
+
+## 11. 流程摩擦
+
+- 无。
