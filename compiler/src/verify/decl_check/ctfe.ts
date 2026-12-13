@@ -182,6 +182,10 @@ const emitConstEvalErr = (
     }
     return null;
   }
+  if (err.errKind === "unresolved_query" && !err.isInsideConstFnOrBlock && !forceE0355) {
+    // 非 const fn / const {} 直接常量里的 TypeQueryExpr 合法性交由 checkRulesAt 统一报 E0340（不抢报 E0344 遮盖 E0340）
+    return null;
+  }
   const useE0355 =
     forceE0355 ||
     err.isInsideConstFnOrBlock ||

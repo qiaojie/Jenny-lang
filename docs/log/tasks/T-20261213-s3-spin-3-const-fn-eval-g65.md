@@ -397,7 +397,8 @@
     "compiler/tests/spec_corpus/E0105/E0105-N46.jn",
     "docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/f07_decreases_const_fn_trait.jn",
     "docs/tests/2026-12-12_s3_spin_1_acc_probes/a07_live_const_fn_e0109_neg.jn",
-    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jn"
+    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jn",
+    "docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/cases/h40_d264_jn_restates_with_different_type/case.jni"
   ]
 }
 ```
@@ -405,7 +406,7 @@
 逐条说明：
 - `p08b_const_fn_and_const_block_pos.jn`：基线因 `const fn` / `const {}` 门禁报 4 错（`E0109`×2 + `E0344` + `E0345`），本单落地后零诊断通过（新增接受）；
 - `E0105-N46.jn`、`f07_decreases_const_fn_trait.jn`、`a07_live_const_fn_e0109_neg.jn`：基线除原有 `E0105`/`E0501` 外还叠报了 `const fn` 的 `E0109`，解禁后 `E0109` 消失但保留原有 `E0105`/`E0501`（其他诊断变化）；
-- `h40_d264_jn_restates_with_different_type/case.jn`：文件含 `const K: str = "x"`（基线已报 `E0317`），本单将顶层 `const` 可回填类型严格收口至 `(TrivialCopy ∧ ¬IsView) ∨ literal`（移除 `str` 视图）后叠加报 `E0344`（其他诊断变化）。
+- `h40_d264_jn_restates_with_different_type/{case.jn,case.jni}`：配对文件 `case.jn` 含 `const K: str = "x"`（基线已报 `E0317`），本单将顶层 `const` 可回填类型严格收口至 `(TrivialCopy ∧ ¬IsView) ∨ literal`（移除 `str` 视图）后叠加报 `E0344`（以 `case.jn` 或配对入口 `case.jni` 检查均产生同一 `E0344`，属同源其他诊断变化）。
 
 ---
 
