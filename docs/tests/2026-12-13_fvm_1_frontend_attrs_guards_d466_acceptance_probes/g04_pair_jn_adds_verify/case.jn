@@ -1,0 +1,6 @@
+// 期望 E0114×2：.jni 未写，.jn 同键 pub fn / pub struct 单方面加 @verify
+module case
+@verify
+pub fn f(n: i64) -> i64 { return n }
+@verify("full")
+pub struct S { pub x: i64 }

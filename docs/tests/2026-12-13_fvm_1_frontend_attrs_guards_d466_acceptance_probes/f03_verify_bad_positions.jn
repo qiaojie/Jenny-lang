@@ -1,0 +1,11 @@
+// 期望 E0112×4：@verify 挂 trait / enum / error / 语句
+@verify
+trait T { fn m(self) -> i64 }
+@verify
+enum E { A }
+@verify
+error Er { X }
+fn f() -> i64 {
+    @verify val x: i64 = 1
+    return x
+}

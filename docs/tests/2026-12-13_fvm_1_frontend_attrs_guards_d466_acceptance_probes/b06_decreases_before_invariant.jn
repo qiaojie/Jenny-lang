@@ -1,0 +1,6 @@
+// 期望 E0105（文法 WhileStmt = while Expr {InvariantClause} [DecreasesClause] Block）：decreases 在 invariant 之前；实测零诊断（返工项 R2）
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n decreases n - i invariant i >= 0 { i = i + 1 }
+    return i
+}

@@ -1,0 +1,10 @@
+// 观察：@verify 挂 impl 方法与 trait 方法声明（Phase 1 仅 FnDecl/StructDecl；P-41 Phase 2 才允许 TraitDecl）
+struct S { x: i64 }
+trait T {
+    @verify
+    fn m(self) -> i64
+}
+impl S {
+    @verify("full")
+    fn get(self) -> i64 { return self.x }
+}

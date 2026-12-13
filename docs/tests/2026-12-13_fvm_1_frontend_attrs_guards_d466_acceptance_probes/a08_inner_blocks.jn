@@ -1,0 +1,8 @@
+// 期望 E0105（3 处）：闭包体、match 分支块、if 分支块内的同行无分号
+fn apply(x: i64, f: fn(i64) -> i64) -> i64 { return f(x) }
+fn f(c: bool) -> i64 {
+    val r: i64 = apply(1, fn(v: i64) -> i64 { val t: i64 = v return t })
+    if c { val a: i64 = 1 val b: i64 = 2 }
+    match r { 1 -> { val q: i64 = 1 val w: i64 = 2 } _ -> {} }
+    return r
+}

@@ -1,0 +1,9 @@
+// 期望 E0801：invariant 调用纯签名但间接做 IO 的函数（传递效果）
+import std.io
+fn log(x: i64) -> bool { io.println("x"); return x >= 0 }
+fn wrap(x: i64) -> bool { return log(x) }
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant wrap(i) { i = i + 1 }
+    return i
+}

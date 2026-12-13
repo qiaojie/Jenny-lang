@@ -1,0 +1,7 @@
+// 期望 E0801：泛型约束 T: Tick 的 mut self trait 方法；实测零诊断漏报（返工项 R1）
+trait Tick { fn tick(mut self) -> bool }
+fn f<T: Tick>(mut t: T, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant t.tick() { i = i + 1 }
+    return i
+}

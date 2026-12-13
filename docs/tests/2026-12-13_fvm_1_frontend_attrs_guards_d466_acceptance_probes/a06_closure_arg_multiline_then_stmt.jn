@@ -1,0 +1,8 @@
+// 期望 E0105：括号内多行闭包结束 `)` 后同行接下一语句
+fn apply(x: i64, f: fn(i64) -> i64) -> i64 { return f(x) }
+fn f() -> i64 {
+    val r: i64 = apply(1, fn(v: i64) -> i64 {
+        return v + 1
+    }) val z: i64 = 0
+    return r + z
+}

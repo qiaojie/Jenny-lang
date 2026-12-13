@@ -1,0 +1,6 @@
+// 期望 E0345：invariant 非 bool
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant i { i = i + 1 }
+    return i
+}

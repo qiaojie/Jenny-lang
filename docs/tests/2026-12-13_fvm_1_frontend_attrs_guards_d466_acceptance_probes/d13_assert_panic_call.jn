@@ -1,0 +1,7 @@
+// 观察：invariant 调用内含 assert / panic 的函数（发散副作用）
+fn chk(i: i64) -> bool { assert(i >= 0); return true }
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant chk(i) { i = i + 1 }
+    return i
+}

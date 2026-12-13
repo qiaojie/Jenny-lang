@@ -1,0 +1,25 @@
+// 擦除等价：带 invariant / decreases / @verify / @trusted 的程序在 jrt 与 C99 下输出与去掉规约的版本一致
+@verify("full")
+fn sum_to(n: i64) -> i64
+    requires n >= 0
+    decreases n
+{
+    var i: i64 = 0
+    var s: i64 = 0
+    while i < n
+        invariant i <= n
+        invariant s >= 0
+        decreases n - i
+    {
+        i = i + 1
+        s = s + i
+    }
+    for k in 0..3 invariant k >= 0 decreases 3 - k { s = s + k } s = s + 1
+    @trusted("审计") s = s + 0
+    return s
+}
+pub fn check_all() -> i64 {
+    assert(sum_to(10) == 59)
+    assert(sum_to(0) == 4)
+    return sum_to(10)
+}

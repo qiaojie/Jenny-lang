@@ -1,0 +1,12 @@
+// 期望零诊断：u8 / usize / i32 / 类型别名 / 泛型 Int 约束作 decreases
+type Count = u32
+fn g<T: Int>(t: T) -> T
+    decreases t
+{
+    return t
+}
+fn f(a: u8, b: usize, c: i32, d: Count) -> i64 {
+    var i: i64 = 0
+    while i < 3 decreases a, b, c, d { i = i + 1 }
+    return i
+}

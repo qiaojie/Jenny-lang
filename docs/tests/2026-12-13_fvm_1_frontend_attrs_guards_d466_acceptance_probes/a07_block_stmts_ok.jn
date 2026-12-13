@@ -1,0 +1,10 @@
+// 期望零诊断：块结尾语句同行接下一语句（Q1=B）
+fn f(c: bool, o: i64?) -> i64 {
+    var s: i64 = 0
+    if c { s = 1 } else { s = 2 } s = s + 1
+    match s { 1 -> { s = 5 } _ -> { s = 6 } } s = s + 1
+    :outer while s < 100 { s = s + 10 } s = s + 1
+    for i in 0..3 { s = s + i } s = s + 1
+    guard o is some(v) else { return s } s = s + v
+    return s
+}

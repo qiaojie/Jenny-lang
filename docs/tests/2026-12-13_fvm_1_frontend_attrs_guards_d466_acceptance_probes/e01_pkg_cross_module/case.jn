@@ -1,0 +1,16 @@
+// 期望 E0801×5（模块限定 noisy、成员导入 noisy、a.mutp(mut i) 的实参与被调各 1、跨模块类型 C 的 mut self 方法 c.tick()）；实测 4，c.tick() 漏报（返工项 R1）
+module case
+import lib.a
+import lib.a.{noisy, pure_ok, C}
+pub fn entry(n: i64) -> i64 {
+    var i: i64 = 0
+    var c: C = C { n: 0 }
+    while i < n invariant a.noisy(i) { i = i + 1 }
+    while i < n invariant noisy(i) { i = i + 1 }
+    while i < n invariant a.mutp(mut i) { i = i + 1 }
+    while i < n invariant c.tick() { i = i + 1 }
+    while i < n invariant a.pure_ok(i) { i = i + 1 }
+    while i < n invariant pure_ok(i) { i = i + 1 }
+    while i < n invariant c.peek() { i = i + 1 }
+    return i
+}

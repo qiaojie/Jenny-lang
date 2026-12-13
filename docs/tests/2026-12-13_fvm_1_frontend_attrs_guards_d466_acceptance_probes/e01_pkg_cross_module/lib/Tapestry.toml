@@ -1,0 +1,6 @@
+[package]
+name = "lib"
+allow_effects = ["IO"]
+
+[modules]
+a = { path = "a.jn", vis = "pub" }

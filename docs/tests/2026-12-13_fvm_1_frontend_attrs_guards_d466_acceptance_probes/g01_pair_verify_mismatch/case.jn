@@ -1,0 +1,6 @@
+// 期望 E0114×2：两侧档位不一致（fn full vs 缺省；struct 缺省 vs panic_free）
+module case
+@verify
+pub fn f(n: i64) -> i64 { return n }
+@verify("panic_free")
+pub struct S { pub x: i64 }

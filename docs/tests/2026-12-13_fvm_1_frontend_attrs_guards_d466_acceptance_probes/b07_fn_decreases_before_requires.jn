@@ -1,0 +1,8 @@
+// 期望 E0105（文法 FnHeader … { ContractClause } , [ DecreasesClause ]）：decreases 在 requires 之前；实测零诊断（返工项 R2）
+fn f(n: i64) -> i64
+    decreases n
+    requires n >= 0
+{
+    if n == 0 { return 0 }
+    return f(n - 1)
+}

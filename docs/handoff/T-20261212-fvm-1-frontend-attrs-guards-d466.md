@@ -155,3 +155,17 @@
   - `fuzz.ts --n 3000 --seed 741214000`：**健全性缺陷 0（内存 0 / 类型 0）**、不可达变多 0、审计缺陷 0；
   - `lower_import_guard.ts` 137 文件 0 违规 + 47/47 自测通过；`state_guard.ts` `src 9/9`、`runtime 0/0`；`docs_audit.ts` 0 失效链接、`spec_audit.ts` `D1=0`/`D2=0`；4 刀撤回变异 4/4 变红捕获；5 篇正例 `jrt ↔ C99` 双端运行等价；
   - 并发隔离红线文件全部零修改。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方 / 时间**：`claude-acceptance`，2026-12-13（首轮，验收对象 `187630ae`，基线 merge-base `54cb428a`）
+- **报告**：[`docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md`](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)；留出探针 [`docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/`](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/README.md)
+- **已核对通过**：`D466`（Q1=B）、循环与函数规约子句解析、`E0345` 定型、`@verify`/`@trusted` 校验与 `E0114` 配对、擦除等价（`jrt` / C99）、`E43` 第 9 条与 `src/fv/` 懒加载；6 刀撤回变异 + 4 刀导入守卫变异全部被拦下；主控事实块 `regress` 50/50、`impact_scan` 预测外 0、fuzz 0 缺陷与实施方自报一致。
+- **返工项**：
+  1. **R1（`E0801` 漏报，计 1 项本单健全性缺陷）**：`verify/spec_purity.ts` 方法调用解析落空时静默放行。跨模块用户类型的 `mut self` 方法（探针 `e01`/`e02` 的 `c.tick()`）、带 trait 约束的类型形参方法（`d14`）、`dyn` trait 方法（`d18`）都零诊断。改为使用检查器已解析的被调信息，或对查不到声明的方法一律失败关闭；补三类 `E0801-N` 与只读同形 `E0801-P` 语料，并做撤回变异。
+  2. **R2（解析器比 EBNF 宽）**：循环 `decreases` 写在 `invariant` 前（`b06`）、函数 `decreases` 写在 `requires`/`ensures` 前（`b07`）都被接受；按附录 A 收紧为报 `E0105`，补 2 条 `E0105-N`。
+  3. **R3（文档）**：`R01 §2.3` 条件位构造抑制列表补 `decreases`，与 `R14 §1.4.1` 第 2 条一致。
+- **新登记台账**：`D471`（基线既有、范围外：条件位加圆括号的构造表达式仍报 `E0105`），不阻塞本单。

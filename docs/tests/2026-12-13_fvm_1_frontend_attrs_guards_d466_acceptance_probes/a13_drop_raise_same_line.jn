@@ -1,0 +1,8 @@
+// 期望 E0105：drop 后同行接语句
+struct S { a: i64 }
+fn f() -> i64 {
+    val s: S = S { a: 1 }
+    val t: S = S { a: 2 }
+    drop s drop t
+    return 0
+}

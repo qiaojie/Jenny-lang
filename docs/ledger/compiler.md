@@ -131,6 +131,7 @@
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（已裁定选 A） | 2026-12-12 用户拍板选 **A**：Trait 契约仅在经该 Trait 视角调用（泛型/`dyn`/限定路径）时经转发检查，不污染直接固有调用；同步修 C99 `recordVTable` 回查固有方法 |
 | [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 已修（待独立验收） | `T-20261212-fvm-1-frontend-attrs-guards-d466`（2026-12-13 依 Q1=B 落地：块结尾 `}` 自终结免 `;`，非块语句同行无 `;` 报 `E0105`） |
 | [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
+| [**D471**](#d471) | 条件位内的**圆括号不复位构造表达式抑制**：`R14 §1.4.1` 第 2 条与 `R01 §2.3` 规定“确需在条件位书写构造表达式时须外加圆括号”，但 `while (B { v: n }).v > 0 { … }`、`if (B { v: 1 }).v > 0 { … }`（本单起含 `invariant (B { v: i }).v >= 0`）仍报 `E0105`（“期望 `)`，得到 `{`”） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 独立验收留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)，`i01_d471_paren_construct_in_cond.jn`），merge-base `54cb428a` 基线 1:1 复现 | compiler/src/frontend/rd_parser.ts（`parseCondExpr` 置 `suppressStructInit = true`，括号 / 实参列表等嵌套分组未复位） | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与本单 `D466` / 循环子句根因独立） |
 
 ## 条目详情
 
@@ -1749,6 +1750,19 @@
 - **修法 / 关闭条件**：`memCallKind` 与所有权层同口径：带 `declKey` 的被调只认 `std.mem` 的三个声明键；无 `declKey` 时先查局部绑定，命中即非原语；补“局部闭包同名 / 改名”成对同构语料
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-12 `claude-acceptance` 登记；基线既有，与 `D453` 所有权层根因独立，不阻塞本单）
+
+### D471
+
+> **条件位内圆括号不复位构造表达式抑制：加括号的构造表达式仍报 `E0105`**
+
+- **来源**：`T-20261212-fvm-1-frontend-attrs-guards-d466` 独立验收（`claude-acceptance`，2026-12-13，[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)，探针 [`i01_d471_paren_construct_in_cond.jn`](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/i01_d471_paren_construct_in_cond.jn)）
+- **归属**：`compiler/src/frontend/rd_parser.ts`（`parseCondExpr` 置 `suppressStructInit = true` 后，括号分组 `( … )` 内未复位，`syntax/expr_core/index.ts` 的构造表达式入口因此一律让位给块起始）
+- **运行违例**：否（保守误拒）
+- **现象**：`while (B { v: n - i }).v > 0 { i = i + 1 }` 与 `if (B { v: 1 }).v > 0 { … }` 报 `E0105`“期望 `)`，得到 `{`”并级联；`R14 §1.4.1` 第 2 条、`R01 §2.3` 明文“确需在条件位书写构造表达式时须外加圆括号”，按规范应零诊断。本单新增的 `invariant` / `decreases` 规约位沿用同一 `parseCondExpr`，同样受影响。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/i01_d471_paren_construct_in_cond.jn`；merge-base `54cb428a` 基线前两处同样报错。
+- **修法 / 关闭条件**：进入圆括号分组（及实参列表、索引等显式定界的子表达式）时保存并复位 `suppressStructInit = false`，出组恢复；补条件位 / 规约位加括号构造表达式的正例语料与“未加括号仍按块起始”的反例。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单 `D466` / 循环子句根因独立，不阻塞本单）
 
 ## 临时措施
 

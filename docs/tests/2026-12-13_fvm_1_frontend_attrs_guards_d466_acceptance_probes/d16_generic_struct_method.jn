@@ -1,0 +1,11 @@
+// 期望 E0801：泛型结构体实例方法 mut self
+struct W<T> { v: T }
+impl<T> W<T> {
+    fn tick(mut self) -> bool { return true }
+}
+fn f(n: i64) -> i64 {
+    var w: W<i64> = W<i64> { v: 1 }
+    var i: i64 = 0
+    while i < n invariant w.tick() { i = i + 1 }
+    return i
+}

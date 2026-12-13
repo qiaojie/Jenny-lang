@@ -1,0 +1,9 @@
+// 期望 E0801：类型关联函数含 mut 形参
+struct C { n: i64 }
+impl C { fn inc(mut c: C) -> bool { c.n = c.n + 1; return true } }
+fn f(n: i64) -> i64 {
+    var c: C = C { n: 0 }
+    var i: i64 = 0
+    while i < n invariant C.inc(mut c) { i = i + 1 }
+    return i
+}

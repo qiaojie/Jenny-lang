@@ -1,0 +1,11 @@
+// D471（基线既有，本单范围外）：R14 §1.4.1 第 2 条 / R01 §2.3“确需在条件位书写构造表达式时须外加圆括号”，
+// 但条件位内圆括号不复位 suppressStructInit，下列三处加括号的构造表达式仍报 E0105（merge-base 基线同样复现）。
+// 期望（按规范）：零诊断
+struct B { v: i64 }
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while (B { v: n - i }).v > 0 { i = i + 1 }
+    if (B { v: 1 }).v > 0 { i = 2 }
+    while i < n invariant (B { v: i }).v >= 0 { i = i + 1 }
+    return i
+}

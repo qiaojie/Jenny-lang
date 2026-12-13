@@ -1,0 +1,12 @@
+// 期望零诊断：decreases 作普通标识符（变量、行首赋值、条件内比较、函数名、字段名）
+struct M { decreases: i64 }
+fn decreases_of(m: M) -> i64 { return m.decreases }
+fn f(n: i64) -> i64 {
+    var decreases: i64 = 0
+    while decreases < n {
+        decreases = decreases + 1
+    }
+    decreases = decreases + 1
+    val m: M = M { decreases: decreases }
+    return decreases_of(m)
+}

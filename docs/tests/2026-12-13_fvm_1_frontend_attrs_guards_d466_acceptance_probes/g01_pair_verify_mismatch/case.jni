@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+@verify("full")
+pub fn f(n: i64) -> i64
+@verify
+pub struct S { pub x: i64 }
+```

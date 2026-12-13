@@ -1,0 +1,5 @@
+// 期望 E0105：赋值后同行接 return
+fn f() -> i64 {
+    var x: i64 = 1
+    x = 2 return x
+}

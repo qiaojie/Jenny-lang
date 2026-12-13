@@ -1,0 +1,11 @@
+```jenny_decl
+module lib.a
+pub struct C { pub n: i64 }
+impl C {
+    pub fn tick(mut self) -> bool
+    pub fn peek(self) -> bool
+}
+pub fn noisy(x: i64) -> bool
+pub fn pure_ok(x: i64) -> bool
+pub fn mutp(mut x: i64) -> bool
+```

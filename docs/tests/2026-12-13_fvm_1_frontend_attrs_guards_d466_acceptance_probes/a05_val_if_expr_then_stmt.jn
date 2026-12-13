@@ -1,0 +1,5 @@
+// 期望 E0105：val 右侧 if 表达式以 } 结尾但属非块语句
+fn f(c: bool) -> i64 {
+    val x: i64 = if c { 1 } else { 2 } val y: i64 = 3
+    return x + y
+}
