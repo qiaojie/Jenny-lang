@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：6db3d846
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 17m27s（Agent 17m27s + 测试 0s）；消耗：agy 896.9k · claude 5.11M ($2.88)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：9e892c11
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h10m（Agent 1h50m + 测试 19m33s）；消耗：agy 2.84M · claude 5.11M ($2.88)
 
 ## 状态迁移
 
@@ -16,10 +16,20 @@
 | 2026-12-14 02:46:24 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate 与独立 worktree，先做第 0 步 |
 | 2026-12-14 02:58:01 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 b078e773 并推送 |
 | 2026-12-14 03:03:59 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-14 04:56:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 080ff218 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 2m6s · regress 5m42s · regress --catalog 0s；合计 7m48s
+- verify：通过 @9c25a797（第 3 次，468.4s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 新登记并根治基线 C99 for own 提前返回/可恢复故障时未析构剩余元素的缺陷台账 D476（统一纳入 __fr 游标感知清理槽，ASan/LSan 与 E46 零泄漏）。
+- 顺手同源根治 consumeValOwnership 在消费源局部时漏解绑临时复合根导致的 GC_AUDIT_DANGLING_ROOT 缺陷（已由 T20_5 --gc-audit=stress 锁定）。
+- Linux arm64 宿主缺少 32 位 C 工具链，32 位目标仅覆盖 targetPtrBytes=4 的代码生成与物理布局单测，64 位覆盖原生运行、ASan/UBSan/LSan 与 E46 故障注入。
+- P39-1 旧反例探针 n10_into_iterate.jn 因本单开放 InlineBuf.into_iterate(own self) 从 E0339 合理转为 E0211，已纳入 impact-predict 并通过 impact_scan 核验。
+- 同步校订了 P-39 提案第 269 行（交接单笔误记为 267 行）消费二元 yield 示例，去除多余外层 own 以对齐 W0203。
 
 ## 流程摩擦
 
