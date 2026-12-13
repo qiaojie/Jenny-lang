@@ -1,0 +1,15 @@
+// 期望 E0801：包允许 IO，具体类型 V 的 Ord.cmp 实现做 IO，invariant 中 a < b
+module case
+import std.io
+struct V { x: i64 }
+impl Eq for V { fn eq(self, o: V) -> bool { return self.x == o.x } }
+impl Ord for V {
+    fn cmp(self, o: V) -> Ordering { io.println("cmp"); return self.x.cmp(o.x) }
+}
+fn f(n: i64) -> i64 {
+    val a: V = V { x: 1 }
+    val b: V = V { x: 2 }
+    var i: i64 = 0
+    while i < n invariant a < b { i = i + 1 }
+    return i
+}

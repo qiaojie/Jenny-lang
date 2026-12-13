@@ -129,13 +129,14 @@
 | [**D463**](#d463) | `jrt`：本地顶层函数**作为函数值**传递时，若与已加载 `std` 模块树中任一函数同名（含 `sort.jn` 私有助手 `heapsort_range`、`sort.jni` 测试块助手 `cmp_desc` / `abs_i64`），报 `unrunnable`“未定义的名字”；直接调用不受影响，`check` 零诊断，C99 结果正确 | `T-20261211-s0-slice-mod` 独立验收留出探针（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d463_jrt_fn_value_name_collision`），merge-base `4ef7d073` 基线 1:1 复现 | backend/js（`jrt` 函数值名字解析；疑把被导入模块同名函数计入遮蔽 / 外部集合） | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D464**](#d464) | Trait 方法声明上的 `requires` / `ensures` 不作用于实现方法：`R03 §1.4` 规定实现方法默认继承 Trait 的 `requires`、Trait 的 `ensures` 织入实现返回路径，实测 `jrt` 与 C99 对直接点调用和泛型约束调用都不检查（违例实参、违例返回值均 pass） | `T-20261211-s0-slice-mod` 独立验收（[报告](../tests/2026-12-11_s0_slice_mod_acceptance.md)，探针 `x_d464_trait_contract_not_woven`），merge-base `4ef7d073` 基线 1:1 复现 | 前端契约收集（impl 方法未并入 Trait 契约）+ backend/js、backend/c99 契约织入 | 🟡 Minor | 已验收 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig`（`f957055c`） |
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（已裁定选 A） | 2026-12-12 用户拍板选 **A**：Trait 契约仅在经该 Trait 视角调用（泛型/`dyn`/限定路径）时经转发检查，不污染直接固有调用；同步修 C99 `recordVTable` 回查固有方法 |
-| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 已修（待独立验收） | `T-20261212-fvm-1-frontend-attrs-guards-d466`（2026-12-13 依 Q1=B 落地：块结尾 `}` 自终结免 `;`，非块语句同行无 `;` 报 `E0105`） |
+| [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 已验收 | `T-20261212-fvm-1-frontend-attrs-guards-d466`（2026-12-13 依 Q1=B 落地：块结尾 `}` 自终结免 `;`，非块语句同行无 `;` 报 `E0105`） |
 | [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
 | [**D468**](#d468) | 普通泛型 `@spin if T is ArenaStorable` / `Send` / `Sync` 分支内，`decl_check` 尚未将谓词约束精化下推至 `bounds.ts`（分支内调用 `<U: ArenaStorable>` / `<U: Send>` / `<U: Sync>` 泛型或使用 `arena T` 仍保守报 `E0515`）；所有权层 `TrivialCopy` / `SharedValue`（及 `NonView`）精化已由 `S3-Spin-2` 落地 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #4） | `verify/decl_check/bounds.ts` + `check.ts` | ⚪ 能力缺口 | 开放 | 待排期（需在类型约束层接入分支临时 `typeParamBounds` 精化） |
 | [**D469**](#d469) | `core/safe_scope.ts` `isForbiddenExprStmt` 仅排除 `IfExpr` / `MatchExpr` 未含 `SpinExpr`，导致语句级 `@safe("...") @spin if T is <Pred> { ... }` 会为整个 `@spin if` 语句建立语句级 `@safe` 作用域，与 `@safe("...") if ...` 语义口径不一致 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #8） | `compiler/src/core/safe_scope.ts`（`isForbiddenExprStmt`） | 🟡 Minor | 开放 | 待排期（是否将 `SpinExpr` 并入 `isForbiddenExprStmt` 待独立排期统一对齐 `IfExpr`） |
 | [**D470**](#d470) | `compiler/runtime/jrt.ts` `nameStorage` 未覆盖 `handle(own)<...>` / `borrow<...>` / `borrow(mut)<...>`，按名构造字典时其 `trivialCopy` / `needsDrop` 字段回落为 `"trivial"`（`pred_mask` 走 `typeQuery.predMask` 唯一真值不受影响） | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #11） | `compiler/runtime/jrt.ts`（`nameStorage`） | 🟡 Minor | 开放 | 待排期（与 `S3-Spin-2` 谓词位图根因独立，可并入 Minor 清债池） |
 | [**D471**](#d471) | 条件位内的**圆括号不复位构造表达式抑制**：`R14 §1.4.1` 第 2 条与 `R01 §2.3` 规定“确需在条件位书写构造表达式时须外加圆括号”，但 `while (B { v: n }).v > 0 { … }`、`if (B { v: 1 }).v > 0 { … }`（本单起含 `invariant (B { v: i }).v >= 0`）仍报 `E0105`（“期望 `)`，得到 `{`”） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 独立验收留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)，`i01_d471_paren_construct_in_cond.jn`），merge-base `54cb428a` 基线 1:1 复现 | compiler/src/frontend/rd_parser.ts（`parseCondExpr` 置 `suppressStructInit = true`，括号 / 实参列表等嵌套分组未复位） | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与本单 `D466` / 循环子句根因独立） |
 | [**D472**](#d472) | C99 后端 `Vec<T>` 辅助函数族按元素 C 类型名起前缀（`__jn_vec_<cTypeName>`），而缓存键按布局键区分：同一程序里同时出现 `Vec<gc Node>` 与 `Vec<heap i64>`（两者 `cTypeName` 都是 `void*`）时生成两份同名 `__jn_vec_void__*` 定义，C 编译报 `redefinition`，整程序无法构建（失败关闭，不产生运行期违例） | `T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)，`r6` / `r7`），merge-base `54cb428a` 基线 1:1 复现 | `compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`：前缀取 `sanitizeCIdent(elemDesc.cTypeName)`，缓存键取 `elemDesc.key`） | 🟡 Minor | 开放 | 待排期（基线既有，与 `S3-Spin-2` 根因独立） |
+| [**D473**](#d473) | `E0506` 未覆盖**内建 trait** 的实现：包 `allow_effects = ["IO"]` 时 `impl Eq for V { fn eq(…) { io.println(…) … } }` 零诊断。`R03 §1.4` 推导集子集律要求实现方法效果集 ⊆ trait 定义包的 `allow_effects`，内建 trait 定义包允许集为空，应报 `E0506`；连带泛型 `T: Eq` 的 `a == b` 写进 `invariant` 时 `E0801` 漏报（`spec_purity` 把内建 trait 上界视为空，本身合规） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)，`s05_builtin_trait_eq_impl_io_pkg/`），merge-base `feb56355` 基线复现（去掉循环子句的对照版） | `compiler/src/verify/decl_check`（实现方法效果集子集律检查未取内建 trait 的定义包允许集） | 🟡 Minor | 开放 | 待排期（基线既有，与本单 `D466` / `E0801` 被调单源化根因独立） |
 
 ## 条目详情
 
@@ -905,6 +906,7 @@
 - **修法 / 关闭条件**：参照 `D253` / `D270`，让 fuzz 对含 `import std.*` 的种子保留包上下文（或在 `corpus.ts` 装载 `library/std` 蓝图），否则把这类种子移出种子池；补一条 fuzz 自检锁住“真实 `check` 拒绝的变异体不得记为缺陷”
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 验收 `T-20261202-builtin-prep-1` 登记；基线既有，测试工具假阳性，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+  - 仍开放，新增同根实例（2026-12-13 `claude-acceptance`，`T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2，[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md)）：批次种子 `741214003` 把 `E0106-P32` 变异「增加实参」为 `util.take(mut x, mut x)`，fuzz 包装后检查器看不到包内兄弟模块 `case.util` 而放行，记成类型缺陷；用真实 CLI 在带 `Tapestry.toml` 的临时包里，merge-base `feb56355` 基线与待验 `3438d478` 都报 `E0346_ARG_COUNT_MISMATCH`。说明同根问题不限于 `std.*` 导入，凡依赖包上下文的种子都会触发；关闭条件相应扩为“fuzz 保留种子所在包上下文”
 
 ### D365
 
@@ -1742,6 +1744,7 @@
   - 待裁定（🟡 Minor，2026-12-12 `claude-acceptance` 登记；`develop` @ `f1aef1080` 实测）
   - 开放（已裁定选 A，2026-12-12 用户拍板选 **A 严格报错 `E0105`**，待并入车道 B 语法切片同批修改 `R14` 附录 A EBNF、`rd_parser.ts` `parseBlock` 与语料）
   - 已修，待独立验收（2026-12-13 `agy-code`，`T-20261212-fvm-1-frontend-attrs-guards-d466`，依用户决策 Q1 选 **B**：块结尾 `}` 语句自终结免 `;`，非块语句同行无 `;` 严报 `E0105`；同步更新 `R14 §1.4` / 附录 A `Block`、`rd_parser.ts#parseBlock`，修复 17 个历史同行漏 `;` 的 `E0345` 语料并补正反例 `E0105-N40` / `E0105-P6`）
+  - → **已验收（根本，报告 2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md）**
 
 ### D467
 
@@ -1819,6 +1822,22 @@
 - **修法 / 关闭条件**：函数族前缀改由布局键（或类型指纹）派生、保证与缓存键一一对应；补 C99 回归（`Vec<gc T>` + `Vec<heap U>` + `Vec<String>` 同程序）。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与 `S3-Spin-2` 根因独立，不阻塞本单）
+
+### D473
+
+> **`E0506` 未覆盖内建 trait 的实现：允许 IO 的包里 `impl Eq` 做 IO 零诊断**
+
+- **来源**：`T-20261212-fvm-1-frontend-attrs-guards-d466` 复核 2 留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md) `s05_builtin_trait_eq_impl_io_pkg/`，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/verify/decl_check`（实现方法效果集对 trait 定义包 `allow_effects` 的子集律检查）
+- **运行违例**：否（效果纪律缺口；不产生内存不安全，但纯度相关推断会因此失真）
+- **现象**：
+  - `R03 §1.4`：实现方法的效果集必须是 trait 方法效果上界的子集，上界取 trait 定义包的 `allow_effects`，违例报 `E0506`。
+  - 内建 trait（`Eq`、`Ord` 等）的定义包允许集为空；用户包 `Tapestry.toml` 设 `allow_effects = ["IO"]` 后，`impl Eq for V { fn eq(a: V, b: V) -> bool { io.println("eq"); a.x == b.x } }` 零诊断；把 `allow_effects` 改为空时只报 `E0204`，同样没有 `E0506`。
+  - 连带影响：泛型 `fn f<T: Eq>(a: T, b: T)` 里 `invariant a == b` 不报 `E0801`。`spec_purity` 按规范把内建 trait 上界视为空集，这一判断本身合规，漏报的根因在 `E0506`。
+- **复现**：`cd docs/tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_probes/s05_builtin_trait_eq_impl_io_pkg && node <repo>/compiler/src/jenny.ts check case.jn`，零诊断。基线不认识循环子句，对照时去掉含 `invariant` 的 `g`、改为 `pub fn r() -> bool { return V { x: 1 } == V { x: 1 } }`：merge-base `feb56355` 基线与待验 `3438d478` 都零诊断。
+- **修法 / 关闭条件**：子集律检查对内建 trait 取空上界（与用户 trait 同一路径取定义包允许集），实现方法效果集非空即报 `E0506`；补 `E0506` 反例语料（内建 `Eq` / `Ord` / `Hash` 等各 1 条）与 `E0801` 泛型 `T: Eq` 的联动反例。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单根因独立，不阻塞本单，不计入 `soundness_defects`）
 
 ## 临时措施
 

@@ -102,3 +102,23 @@ r01_generic_readonly_impl_io_pkg/case.jn | new: ∅ | base: E0105×3
 r02_dyn_readonly_impl_io_pkg/case.jn | new: ∅ | base: E0105×3 
 r05_user_operator_io_pkg/case.jn | new: ∅ | base: E0105×3 
 ```
+
+## 复核轮 2 补充（验收对象 `3438d478` / 待验 `625e46fd`；基线 merge-base `feb56355`）
+
+前两轮全部探针重放：只有 `r05_user_operator_io.jn`（改报 `E0204+E0801`）和 `r01_*_pkg`、`r02_*_pkg`、`r05_*_pkg`（各改报 `E0801×1`）有变化，都符合 Q2 修复的预期；其余结果不变。新增 `s*` 探针（基线不认识循环子句，所以基线列都是 `E0105`）：
+
+```
+s01_pure_ops_sweep_ok.jn | new: ∅ | base: E0105×16 
+s02_user_ops_pure_ok.jn | new: ∅ | base: E0105×6 
+s03_user_index_io.jn | new: E0204×1 E0801×1  | base: E0105×3 
+s04_user_neg_io.jn | new: E0204×1 E0801×1  | base: E0105×3 
+s05_builtin_trait_eq_impl_io_pkg/case.jn | new: ∅ | base: E0105×3 
+s06_user_cmp_io_pkg/case.jn | new: E0801×1  | base: E0105×3 
+s07_generic_typeset_ops_ok.jn | new: ∅ | base: E0105×10 
+r01_generic_readonly_impl_io_pkg/case.jn | new: E0801×1  | base: E0105×3 
+r02_dyn_readonly_impl_io_pkg/case.jn | new: E0801×1  | base: E0105×3 
+r05_user_operator_io_pkg/case.jn | new: E0801×1  | base: E0105×3 
+r05_user_operator_io.jn | new: E0204×1 E0801×1  | base: E0105×3 
+```
+
+`s05` 零诊断属于基线既有缺陷 `D473`（`E0506` 没有覆盖内建 trait 的实现）。基线对照版去掉了循环子句，两侧都零诊断。详见[复核 2 报告](../2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance_rework2.md) §5。
