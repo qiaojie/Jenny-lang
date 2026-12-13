@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -120,6 +120,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐选 A：统一左值槽位写回根治任意深度 arr_fill（含 ensureBacking/slice_ref 同源排查），支持 OwnExpr，并补齐 const { f() } == f() 双后端系统性差分守卫。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261213-s3-spin-3/decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md](decisions/T-20261213-s3-spin-3-const-fn-eval-g65_Q1.md)
+
+#### 步骤 11：返工修改（第 2 轮）（2026-12-14 01:34:06 +09:00）
+
+- **做了什么**：按 Q1 选 A 完成了返工轮 2 的全部修复与验证：统一了 ConstEval 中任意深度嵌套 fill 数组的父槽位写回（同步覆盖结构体字段、元组分量、数组元素、可变切片与 mut self 方法），补齐了 const fn 中 own 表达式的按值求值支持，并建立了自动扫描正例语料与专项用例的编译期与运行期双后端（jrt 与 C99 64/32 位）等价差分守卫。四条返工缺陷探针与撤回变异全部验证达标，主控 verify 50/50 回归、impact_scan 与目录一致性全部通过，等待独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m10s · 测试耗时 22m34s · Token 340.0k（in 266.5k / out 73.5k / think 21.9k / cache 12.17M） · 4 轮
+- **相关产出**：提交 `75547618` · [docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [docs/handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,11 +133,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h53m（Agent 2h10m + 测试 1h42m）
-- **累计 Token 与费用**：agy 2.42M · claude 29.53M ($12.56)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 4h31m（Agent 2h26m + 测试 2h5m）
+- **累计 Token 与费用**：agy 2.76M · claude 29.53M ($12.56)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 按第 0 步核对补充将 SPIN_EVAL_ERROR 登记为 E0355_SPIN_EVAL_ERROR（不占用已拍板 P-23b 的 E0354）。
   - 同源根治 C99 32 位 -O0 下标准库 fmax(-0.0, +0.0) 返回 -0.0 导致与 64 位/jrt/ConstEval 不一致的问题，在 emit_decl.ts 与 emit_builtin.ts 改用严格遵守 IEEE 754 -0.0 < +0.0 的内联 __jn_fmin/__jn_fmax 辅助函数。
   - M1a 撤回变异暴露 checkConstPurity 伪造 CallExpr 误将 const fn 内 +=/-= 内建复合赋值拦报 E0355，已于 83cd4299a 根本修复并补单测锁定。
@@ -139,6 +145,8 @@
   - 单独传入 --target-arch=x86/arm 未配 --target-bits=32 时沿用现有指针宽默认口径；verify/decl_check/type_utils.ts 已含 ConstBlockExpr 无需修改；预解析 @spin if 仅放开本模块 const fn/const {}，跨模块仍报 E0109。
   - 经共用 evalNegIntLiteral 同根修复基线既有缺陷 D475（顶层 const 负号整数字面量最小值误报 E0344），已按只追加规则在 docs/ledger/compiler.md 推进 D475 为“已修，待独立验收”并纳入 E0355-P3 与 impact-predict。
   - 修复泛型 T: Eq 失败关闭时一并补齐了 neg/n08_composite_eq.jn 中此前漏拦的可空 V? == V? 分支，该探针现稳定对数组与可空两处均报 E0355；同时保留直接 == null 标签判空与内建 Ordering 比较不受影响。
+  - rework/defect/q12_literal_vs_fill.jn 原文件 L29 故意将 [4]u8 赋给 [fil()]u8 以复现缺陷 F，修复后 [fil()]u8 正确定型为 [9]u8 故原文件静态报 E0345_TYPE_MISMATCH（已入 impact-predict expected_new_reject），临时改写为 [9]u8 后在 jrt/C99-64/C99-32 三端 --fn t 全通且等价正例已固化进 E0355-P4.jn。
+  - 本次统一 evalLValueCell 与 ensureBacking 父槽位写回机制，连带修复嵌套 arr_fill 上的 as_mut_slice().swap、arr.swap 与 mut self 方法写回并一并纳入 E0355-P4.jn 与系统性双后端差分守卫。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2.1 #2 让实施方「核对 E0354 是否空闲」，但 R15 只登记现行码，已拍板未落地提案预定的码号（P-23b 的 E0120/E0229/E0354）不在任何统一登记处；实施方只查了 R15，误判 E0354 空闲。核对线靠全仓 grep 提案才发现，已在 step0_notes 中裁定改用 E0355。
   - 【流程摩擦·agy-code·编码与自检】node tools/orchestrator.ts verify 在 preflight 因 impact_scan 预测外变化返回退出码 2 时，终端仅截出尾部约 60 行被 patch_census 长表占满而截断了第 6 项预测外文件列表，实施方不得不另跑一次 preflight.ts --skip-census 读取缓存结果才定位到具体差异文件。
