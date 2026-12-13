@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -112,6 +112,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（50/50），已推送工作分支 orch/T-20261213-fvm-2-scalar-loop-smt-z3。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 12m37s
 - **相关产出**：提交 `ea635e29`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-13 20:45:47 +09:00）
+
+- **做了什么**：上一轮发现的两个问题都按根本方式修好了，我实测确认。一是 ensures 里的名字现在固定指向函数形参，形参被同名局部变量遮蔽时直接拒绝验证。二是 @trusted 语句里只要有函数调用一律拒绝，不会再漏算被修改的变量。这一轮没发现新的误判“证毕”；还有一处测试漏锁（if 表达式分支末尾的调用），代码本身没问题，已记为 FVM-4 的待办。jrt 运行期的 D474 仍开放，等你裁定契约里的名字指形参还是指返回点的变量。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m37s · 测试耗时 2m35s · Token 4.85M（in 38 / out 21.0k / think 5.0k / cache 4.77M） · $1.82 · 21 轮
+- **相关产出**：提交 `f2da56ed` · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md)（共 14 个探针文件） · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_rework.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-13 20:45:49 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（c936579e，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `c936579e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,11 +131,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h6m（Agent 1h12m + 测试 53m19s）
-- **累计 Token 与费用**：agy 1.41M · claude 10.87M ($5.28)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h24m（Agent 1h28m + 测试 55m54s）
+- **累计 Token 与费用**：agy 1.41M · claude 15.72M ($7.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。
   - 在 Z3 5.4.1 上实测两变量乘除非线性用例 5 个目标：证毕 4、证伪 1、unknown 0（unknown 率 0%），耗时 2,291ms；导出副本 M4 撤回变异暴露 S3 原用例漏测外层出口路径，已在 1a73bbea6 补齐 s3_nested_exit 负例锁并 100% 击杀。
   - 本单未触碰台账、规范卷与 E51/E52 门禁，无需更新台账；聚合体/调用摘要、视图别名描述符/内建表、E51/E52 常驻门禁接入分别按路线留待 FVM-3a、FVM-3b 与 FVM-4。
@@ -132,6 +144,10 @@
   - 本轮无需更新台账（D474 属基线 jrt 既有缺陷，由验收线登记待用户裁定）。
   - D474（jrt 返回点 ensures 名字劫持）属基线既有缺陷且待用户裁定，本单在裁定前对返回点遮蔽形参保持 FV_UNSUPPORTED_CONSTRUCT 失败关闭。
   - 可选完备性缺口 w02（语句级 @trusted val 声明后在后续语句读取）按返工清单第 4 条允许继续保持失败关闭，留待 FVM-3a 一并补齐。
+  - 测试锁缺口（不阻塞）：撤回变异 RB3（语句级 @trusted 里不检查 if 值表达式分支块尾的调用）在 compiler/tests/fv 中存活，实现正确，留出探针 rw08 可杀，已在 todo.md 新增待办，建议随 FVM-4 接入 E51/E52 时补锁。
+  - D474 仍开放：jrt 在返回点按当前作用域求值 ensures（基线既有），契约名字作用域口径待用户裁定；src/fv 侧目前对被遮蔽且被引用的形参失败关闭，裁定后需要同步放宽。
+  - 沿用上一轮的告知项：闭区间 for 的精确计数后置不可证（健全但不完备）；@trusted val y 之后读 y 会失败关闭，留给 FVM-3a；验证核要到 FVM-4 才接入 regress。
+  - P-41 提案状态行与提案总表已追加“本单部分已验收”（本单只落地 FVM-2 一步）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md §0/§2.2 严禁修改 compiler/src/fv/** 与 compiler/tests/fv/** 之外的文件，同时 §4 #1 要求 regress.ts --full 全绿，但 FVM-1 遗留在 compiler/tests/parser/run_tests.ts:546-564（E8）的占位断言在真实 runVerifyCli 上线后必红，导致两条要求无法同时满足；已按协作规范停单上报 NEED_HUMAN(SCOPE_CHANGE)。
 <!-- ORCH:END:human_summary -->
