@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md](decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md)
+
+#### 步骤 3：编码与自检（2026-12-13 19:12:03 +09:00）
+
+- **做了什么**：本次已经把 FVM-2 标量与控制流形式化验证引擎的 9 个核心模块和双层测试套件全部落地，涵盖 32/64 位双字长前置重检、四步循环剪切、线性被动化 SSA、Int/BitVec 双档 SMT-LIB2 编码、Z3 自动探测与超时重启看门狗以及可读反例还原。全部 34 组新建单元与真实 Z3 健全性用例一次全绿，4 刀撤回变异验证也 100% 精准击杀（期间还顺带发现并补强了嵌套循环出口写集的测试盲区），主控自检全量回归 50/50 与目录校验一致。目前已按要求补齐任务日志与交接汇总，工作区干净，等待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m15s · 测试耗时 20m35s · Token 786.1k（in 666.8k / out 119.3k / think 24.2k / cache 21.55M） · 2 轮
+- **相关产出**：提交 `1a633530` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,11 +82,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 8m33s（Agent 8m33s + 测试 0s）
-- **累计 Token 与费用**：agy 332.5k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 51m22s（Agent 30m48s + 测试 20m35s）
+- **累计 Token 与费用**：agy 1.12M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。
+  - 在 Z3 5.4.1 上实测两变量乘除非线性用例 5 个目标：证毕 4、证伪 1、unknown 0（unknown 率 0%），耗时 2,291ms；导出副本 M4 撤回变异暴露 S3 原用例漏测外层出口路径，已在 1a73bbea6 补齐 s3_nested_exit 负例锁并 100% 击杀。
+  - 本单未触碰台账、规范卷与 E51/E52 门禁，无需更新台账；聚合体/调用摘要、视图别名描述符/内建表、E51/E52 常驻门禁接入分别按路线留待 FVM-3a、FVM-3b 与 FVM-4。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md §0/§2.2 严禁修改 compiler/src/fv/** 与 compiler/tests/fv/** 之外的文件，同时 §4 #1 要求 regress.ts --full 全绿，但 FVM-1 遗留在 compiler/tests/parser/run_tests.ts:546-564（E8）的占位断言在真实 runVerifyCli 上线后必红，导致两条要求无法同时满足；已按协作规范停单上报 NEED_HUMAN(SCOPE_CHANGE)。
 <!-- ORCH:END:human_summary -->

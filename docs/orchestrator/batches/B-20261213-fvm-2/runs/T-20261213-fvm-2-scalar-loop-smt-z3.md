@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-fvm-2
-- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：7b9677ec
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 8m33s（Agent 8m33s + 测试 0s）；消耗：agy 332.5k
+- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：844c9eb8
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 51m22s（Agent 30m48s + 测试 20m35s）；消耗：agy 1.12M
 
 ## 状态迁移
 
@@ -16,10 +16,18 @@
 | 2026-12-13 18:19:47 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261213-fvm-2-scalar-loop-smt-z3 与独立 worktree，先做第 0 步 |
 | 2026-12-13 18:28:25 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261213-fvm-2/decisions/T-20261213-fvm-2-scalar-loop-smt-z3_Q1.md |
 | 2026-12-13 18:29:08 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-13 19:12:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 1a633530 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 7m41s · regress 12m53s · regress --catalog 0s；合计 20m35s
+- verify：通过 @1a73bbea（第 1 次，1234.9s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。
+- 在 Z3 5.4.1 上实测两变量乘除非线性用例 5 个目标：证毕 4、证伪 1、unknown 0（unknown 率 0%），耗时 2,291ms；导出副本 M4 撤回变异暴露 S3 原用例漏测外层出口路径，已在 1a73bbea6 补齐 s3_nested_exit 负例锁并 100% 击杀。
+- 本单未触碰台账、规范卷与 E51/E52 门禁，无需更新台账；聚合体/调用摘要、视图别名描述符/内建表、E51/E52 常驻门禁接入分别按路线留待 FVM-3a、FVM-3b 与 FVM-4。
 
 ## 流程摩擦
 
