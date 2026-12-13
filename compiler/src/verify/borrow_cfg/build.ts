@@ -492,6 +492,7 @@ function patternBinds(bctx: BorrowCfgBuildCtx, p: Pattern, base: readonly BindSe
 function bindStmt(bctx: BorrowCfgBuildCtx, b: ProducedBind, host: BcExpr, hostConsumed = false, itemTy?: TypeExpr | null): BcStmt {
   // 析构点的类型来源（D133）：向下转型取还原后的类型；`for` 元组模式取元素类型、去掉打头的 `elem`；其余由检查器按宿主类型加 sel 推
   const dropSrc = b.ty !== undefined ? { ty: b.ty, sel: [] } : itemTy !== undefined ? { ty: itemTy, sel: b.sel.slice(1) } : undefined;
+  const itemCore = itemTy !== undefined && itemTy !== null ? (coreType(bctx, itemTy) ?? toCoreType(itemTy, bctx)) : null;
   return {
     kind: "bind",
     name: b.name,
@@ -503,6 +504,7 @@ function bindStmt(bctx: BorrowCfgBuildCtx, b: ProducedBind, host: BcExpr, hostCo
     host,
     sel: b.sel,
     ty: b.ty !== undefined ? toCoreType(b.ty, bctx) : null,
+    ...(itemCore !== null ? { itemTy: itemCore } : {}),
     init: opaque(b.span),
     ...(dropSrc !== undefined ? { dropSrc } : {}),
     span: b.span,

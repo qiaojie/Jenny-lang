@@ -18,6 +18,10 @@ import { checkArg, checkReceiver } from "./call.ts";
 /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */
 function borrowTy(ctx: OwnershipCtx, st: Extract<BcStmt, { kind: "bind" }>): CoreType | null {
   if (st.ty !== null) return st.ty;
+  if (st.itemTy !== undefined && st.itemTy !== null && st.sel !== null && st.sel.length > 0 && st.sel[0]?.kind === "elem") {
+    const sub = selType(ctx.in.model, st.itemTy, st.sel.slice(1));
+    if (sub !== null) return sub;
+  }
   if (st.host === null || st.sel === null) return null;
   const hostTy = tyOf(ctx, st.host);
   if (hostTy === null) return null;

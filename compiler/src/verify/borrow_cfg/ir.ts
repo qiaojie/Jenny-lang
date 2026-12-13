@@ -173,6 +173,8 @@ export type BcStmt =
       /** 从宿主类型下钻到绑定类型的选择路径（普通绑定为 null） */
       readonly sel: readonly BindSel[] | null;
       readonly ty: CoreType | null;
+      /** P39-2 / P-23b：`for` 元组/解构模式的元素核心类型（由 `borrowTy` 按 `sel.slice(1)` 投影子分量类型） */
+      readonly itemTy?: CoreType | null;
       readonly init: BcExpr;
       /** S2.3-2 R3 方案 (a)：源 Core `ValStmt`/`VarStmt` 供 `ownership_checker` 经中立层 `classifyArenaGetRole` 统一判定 */
       readonly srcStmt?: CoreValStmt | CoreVarStmt;
