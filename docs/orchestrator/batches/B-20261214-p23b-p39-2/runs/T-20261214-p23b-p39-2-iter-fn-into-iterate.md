@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：8b1062a3
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h10m（Agent 1h50m + 测试 19m39s）；消耗：agy 2.84M · claude 5.11M ($2.88)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：5325d911
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h33m（Agent 2h12m + 测试 21m16s）；消耗：agy 2.84M · claude 20.26M ($9.04)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-14 03:03:59 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-14 04:56:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 080ff218 |
 | 2026-12-14 04:57:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261214-p23b-p39-2-iter-fn-into-iterate |
+| 2026-12-14 05:20:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -25,7 +26,13 @@
 - verify：通过 @9c25a797（第 3 次，468.4s；regress 50/50）
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 6s
 - preflight：退出码 0；regress 50/50（复用 9c25a797）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --fast） 55s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · fuzz 22s · fuzz --gc-fault 18s；合计 1m37s
+- regress --full --fast：50/50（全量复用 PREFLIGHT 在 9c25a797 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 108（+6） | 45（+2） | 7（+2） | 214 | 171（+5） | 37（+4） | 13 |
+- impact_scan：可比 9992 个，预测外 0 处
+- fuzz：种子 372486002，健全性缺陷 0/0
+- fuzz_gc_fault：种子 372486003，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -39,3 +46,4 @@
 
 - 【流程摩擦·agy-code·第 0 步：写设计卡】编排提示词 4b 与 store.ts 要求批次 fuzz 种子登记表使用 schema_version: 1 和 allocations 字段，但本批次预建的 fuzz_seeds.json 实际使用了 used 字段且缺 schema_version；第 0 步未改动该表，已规划在实施期按规范格式补齐并请验收线确认。
 - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 规定交接单不得把普通单的实施方门禁提升到 regress --full，但本单交接单 §4 #1 笼统写了 regress --full；经核实本单不触及敏感入口，已规划实施期按 SOP §5 走 orchestrator.ts verify 并将 --full 留归验收线。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance SOP requires the baseline copy to stay read-only, but c99_diff.ts writes its runtime cache into compiler/.jenny-cache/ under the tree being tested by default. Running it in the baseline copy wrote 362 cache files. I confirmed they all came from this run and deleted them to restore the copy. Future baseline comparisons should pass --cache-dir /tmp/..., or the SOP should say so.
