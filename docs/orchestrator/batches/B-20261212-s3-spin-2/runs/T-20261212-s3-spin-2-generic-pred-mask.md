@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-s3-spin-2
-- 工作分支：orch/T-20261212-s3-spin-2-generic-pred-mask；最新提交：bdbfe9cf
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 18m19s（Agent 18m19s + 测试 0s）；消耗：agy 539.6k · claude 5.37M ($3.44)
+- 工作分支：orch/T-20261212-s3-spin-2-generic-pred-mask；最新提交：dc4ee3e1
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h53m（Agent 1h2m + 测试 51m7s）；消耗：agy 1.84M · claude 5.37M ($3.44)
 
 ## 状态迁移
 
@@ -16,10 +16,20 @@
 | 2026-12-13 11:58:41 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261212-s3-spin-2-generic-pred-mask 与独立 worktree，先做第 0 步 |
 | 2026-12-13 12:09:03 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 46eec2d9 并推送 |
 | 2026-12-13 12:17:17 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-13 13:52:34 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 598ed818 |
 
 ## 主控实测
 
-（暂无）
+- 自检分步耗时：preflight 3m58s · regress 11m47s · regress --catalog 0s；合计 15m45s
+- verify：通过 @38278bfa（第 2 次，1810.3s；regress 50/50）
+
+## 任务告知与需留意事项
+
+- 新领号并登记 3 条后续台账到 docs/ledger/compiler.md：D468（decl_check 在 ArenaStorable/Send/Sync 分支内暂未下推约束精化）、D469（core/safe_scope.ts 对语句级 @safe @spin if 与普通 if 校验口径未对齐）、D470（jrt.ts nameStorage 暂缺 handle(own)/borrow 显式分支）。
+- 按第 0 步核对确认项 4 实施了 §4.3 同源连带修复：compiler/src/backend/js/gen.ts dictCode 补齐 raw 载体字典发射，runtime/jrt.ts nameStorage 显式处理 raw。
+- 因前端 rd_parser.ts 属车道 C 只读红线，Self is TrivialCopy 在解析期以 E0105 失败关闭，self is TrivialCopy 与具体结构体名 S is TrivialCopy 按预期报 E0344，已在 spin_if_tests.ts 中分别锁死。
+- 本执行宿主实测为 Linux x86_64 且具备完整 -m32 交叉工具链（bits32_native=NATIVE_OK），E48/E49/E50 的 64 位与 32 位原生双档均已实测通过（更正第 0 步沿用 MEMORY.md §5 对 aarch64 宿主的假设）。
+- 现行 C99 后端采用全单态化策略，不存在 jn_type_dict_t 静态初始化器发射点，槽 10（pred_mask，64 位偏移 76/总宽 80B、32 位偏移 52/总宽 56B）由 rt_core.h、test_rt_core.c 与 layout.ts 双档静态断言和单测锁死。
 
 ## 流程摩擦
 
