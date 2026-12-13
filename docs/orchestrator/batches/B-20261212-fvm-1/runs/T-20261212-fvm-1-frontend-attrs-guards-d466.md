@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261212-fvm-1
-- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：1dd7bc59
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h20m（Agent 1h35m + 测试 1h45m）；消耗：agy 1.78M · claude 22.11M ($8.81)
+- 工作分支：orch/T-20261212-fvm-1-frontend-attrs-guards-d466；最新提交：78a8c2ef
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h46m（Agent 1h43m + 测试 2h2m）；消耗：agy 1.98M · claude 22.11M ($8.81)
 
 ## 状态迁移
 
@@ -23,11 +23,12 @@
 | 2026-12-13 14:46:34 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261212-fvm-1-frontend-attrs-guards-d466 |
 | 2026-12-13 15:21:20 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md |
 | 2026-12-13 15:22:35 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；再修一轮 |
+| 2026-12-13 15:48:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6b3aa30d |
 
 ## 主控实测
 
-- 自检分步耗时：preflight 4m5s · regress 11m53s · regress --catalog 0s；合计 15m58s
-- verify：通过 @e65dd0c5（第 1 次，958.2s；regress 50/50）
+- 自检分步耗时：preflight 4m1s · regress 12m38s · regress --catalog 0s；合计 16m39s
+- verify：通过 @1d39e617（第 1 次，999.1s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 50/50（复用 e65dd0c5）；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
@@ -46,3 +47,5 @@
 - 纯度检查已彻底移除 verify/spec_purity.ts 平行方法查表（净减 84 行），改为在 core/ast.ts Inst（NON_CHILD_KEYS）写入 decl_check 解析的 callee 单源摘要并对未解析调用一律失败关闭，patch_census 全 7 列增量为 +0。
 - 本单语料撞号顺延：E0345-N456→N460、N457→N461、P129→P130（基准 S3-Spin-2 已占用原号）；任务日志 FC-9/FC-10/擦除对拍表和验收报告 M6 行里引用的地方已补注顺延。
 - 合并时 spin_prune.ts 里循环 invariants/decreases 改为透传基准新增的 allowGenericPred，函数 decreases 与函数契约一样取 true，以便和基准 S3-Spin-2 的泛型谓词剪枝口径一致。
+- 合并 develop（1d12944f）新带入的 2 处 S3-Spin-2 验收探针（own/p5_loop_then.jn、own/p6_join_after_trivial_moves.jn，同行多条 assert 缺分号）已补录进任务日志 impact-predict 的 expected_new_reject，与 D466 裁定 B 一致且 impact_scan 预测外变化归零。
+- 算符纯度与方法调用现已统一消费 e.inst.callee 单源字段（覆盖用户 @operator、显式 impl Eq/Ord、trait 约束与类型集算符及纯内建/负数字面量），verify/spec_purity.ts 已零平行查表，patch_census 相对合并基准增量为 +0。
