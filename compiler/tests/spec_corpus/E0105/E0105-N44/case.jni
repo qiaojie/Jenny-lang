@@ -1,0 +1,6 @@
+# E0105-N44：`.jni` 蓝图禁止编写 `decreases` 子句
+
+```jenny_decl
+pub fn fact(n: i64) -> i64
+    decreases n
+```

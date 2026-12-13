@@ -53,6 +53,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ErrorSpec", M(`fn a() -> i64 ! (LexError | IoError) {\n  return 1\n}\nfn b() -> i64! {\n  return 2\n}`)],
   ["MaskClause", M(`fn f() -> i64 mask [Sync, AllocNative] {\n  return 0\n}`)],
   ["ContractClause", M(`fn f(x: i64) -> i64 requires x > 0 else 0 ensures result >= x {\n  return x\n}`)],
+  ["DecreasesClause", M(`fn f(n: i64) -> i64 decreases n {\n  var i: i64 = 0\n  while i < n\n    invariant 0 <= i\n    decreases n - i\n  {\n    i = i + 1\n  }\n  return i\n}`)],
   // ---- A.4 类型表达式
   ["TypeParams", M(`fn f<T: Clone + Send, U>(x: T, y: U) -> T {\n  return x\n}`)],
   ["GenericParam", M(`struct Buf<T, const N: isize> {\n  data: [N]T\n}`)],

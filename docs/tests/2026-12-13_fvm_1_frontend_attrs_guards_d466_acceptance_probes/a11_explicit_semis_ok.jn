@@ -1,0 +1,5 @@
+// 期望零诊断：显式分号与换行
+fn f() -> i64 {
+    val x: i64 = 1; val y: i64 = 2;
+    var z: i64 = x + y; z = z + 1; return z
+}

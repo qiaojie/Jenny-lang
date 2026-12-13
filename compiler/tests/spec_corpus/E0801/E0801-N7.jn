@@ -1,0 +1,15 @@
+// case: E0801-N7
+// spec: R01 §3.1、R05 §2.2、R15 §2：decreases 内间接调用未知函数值（闭包）失败关闭报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+fn bad(n: i64, f: fn(i64) -> i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        decreases f(n - i)
+    {
+        i = i + 1
+    }
+    return i
+}

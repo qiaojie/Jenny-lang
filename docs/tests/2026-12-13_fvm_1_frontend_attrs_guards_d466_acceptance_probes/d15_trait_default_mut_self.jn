@@ -1,0 +1,12 @@
+// 期望 E0801：经 trait 默认方法（mut self）调用，结构体 impl 未覆写
+trait Tick {
+    fn bump(mut self) -> bool { return true }
+}
+struct C { n: i64 }
+impl Tick for C {}
+fn f(n: i64) -> i64 {
+    var c: C = C { n: 0 }
+    var i: i64 = 0
+    while i < n invariant c.bump() { i = i + 1 }
+    return i
+}

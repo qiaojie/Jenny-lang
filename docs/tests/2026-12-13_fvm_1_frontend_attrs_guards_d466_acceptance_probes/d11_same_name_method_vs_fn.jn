@@ -1,0 +1,11 @@
+// 同名异源：自由函数 tick 纯，方法 tick 为 mut self；invariant 调方法应报 E0801，调自由函数应放行（期望 E0801×1）
+struct C { n: i64 }
+impl C { fn tick(mut self) -> bool { self.n = self.n + 1; return true } }
+fn tick(c: C) -> bool { return c.n >= 0 }
+fn f(n: i64) -> i64 {
+    var c: C = C { n: 0 }
+    var i: i64 = 0
+    while i < n invariant tick(c) { i = i + 1 }
+    while i < n invariant c.tick() { i = i + 1 }
+    return i
+}

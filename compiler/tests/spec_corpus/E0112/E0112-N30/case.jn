@@ -1,0 +1,9 @@
+// case: E0112-N30
+// spec: R16 §2、R05 §2.2（@trusted）：@trusted 属实现属性，禁止写于 .jni 蓝图
+// expect: E0112
+// mode: run
+// milestone: M5
+
+pub fn f(x: i64) -> i64 {
+    return x
+}

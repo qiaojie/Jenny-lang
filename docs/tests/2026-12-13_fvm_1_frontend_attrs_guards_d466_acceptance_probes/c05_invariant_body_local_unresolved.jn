@@ -1,0 +1,9 @@
+// 期望 E0347：invariant 引用循环体内才声明的局部
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant j >= 0 {
+        val j: i64 = i
+        i = i + j + 1
+    }
+    return i
+}

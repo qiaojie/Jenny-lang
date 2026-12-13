@@ -537,10 +537,26 @@ export class Parser {
     const open = this.expect("{", "块起始 `{`");
     const stmts: Stmt[] = [];
     let tail: Expr | null = null;
+    let prevStmt: { endLine: number; blockEnded: boolean } | null = null;
     for (;;) {
-      this.skipSemis();
+      let hadSep = false;
+      while (this.peek().kind === "semi") {
+        hadSep = true;
+        this.next();
+      }
       if (this.atEof()) this.error("未闭合的块（缺少 `}`）", open.span);
       if (this.at("}")) break;
+      const startTok = this.peek();
+      // D466（用户决策 Q1=B，R14 §1.4）：同一行非块结尾语句后无 `;` 直接接下一条语句严报 E0105；
+      // 以 `}` 结尾的块语句（guard/for/while/mask/uncheck/rcheck 及顶层 if/match/@spin if）自终结可省 `;`；
+      // 词法器未注入 ASI 的合法跨行（括号内多行闭包、换行接 mask）由 newlineBefore / 行号差识别放行。
+      const missingSameLineSemi =
+        prevStmt !== null &&
+        !hadSep &&
+        !prevStmt.blockEnded &&
+        !startTok.newlineBefore &&
+        startTok.span.startLine <= prevStmt.endLine;
+      const diagBefore = this.diagnostics.length;
       let stmt: Stmt | null = null;
       try {
         stmt = this.parseStmt();
@@ -549,7 +565,30 @@ export class Parser {
         const before = this.pos;
         this.synchronize();
         if (this.pos === before && !this.atEof()) this.next(); // 无进展时强制前进，防死循环
+        prevStmt = null;
         continue;
+      }
+      if (missingSameLineSemi) {
+        // 仅当后续语句起始点本身未报解析错时补报缺 `;`（避免对 `{`/`)` 等非法残余记号在同一列级联重报两次 E0105）
+        let alreadyErrAtStart = false;
+        for (let di = diagBefore; di < this.diagnostics.length; di++) {
+          const d = this.diagnostics[di]!;
+          if (
+            (d.code === undefined || d.code === null || d.code.startsWith("E0105")) &&
+            d.span.startLine === startTok.span.startLine &&
+            d.span.startCol === startTok.span.startCol
+          ) {
+            alreadyErrAtStart = true;
+            break;
+          }
+        }
+        if (!alreadyErrAtStart) {
+          this.noteParseError(
+            "同一行多条语句之间必须用 `;` 分隔（R14 §1.4）",
+            "在两条语句之间插入 `;` 或换行分隔。",
+            startTok.span,
+          );
+        }
       }
       // 尾值判定：ExprStmt 之后至多跟 ASI 注入 semi 即 `}`（显式 `;` 则贬为语句）
       if (stmt.kind === "ExprStmt") {
@@ -583,6 +622,17 @@ export class Parser {
         this.pos = save;
       }
       stmts.push(stmt);
+      let hadStmtParseErr = false;
+      for (let di = diagBefore; di < this.diagnostics.length; di++) {
+        const c = this.diagnostics[di]!.code;
+        if (c === undefined || c === null || c.startsWith("E0105")) {
+          hadStmtParseErr = true;
+          break;
+        }
+      }
+      prevStmt = hadStmtParseErr || (stmt.kind === "ExprStmt" && stmt.expr.kind === "ErrorExpr")
+        ? null
+        : { endLine: stmt.span.endLine, blockEnded: isBlockEndedStmt(stmt) };
     }
     const close = this.expect("}");
     return { kind: "Block", stmts, tail, span: mergeSpans(open.span, close.span) };
@@ -702,6 +752,21 @@ export class Parser {
             else if (u.value === "}") bd--;
           }
           continue;
+        }
+        if (t.kind === "semi") {
+          if (t.asi) {
+            let k = 0;
+            while (this.peek(k).kind === "semi") k++;
+            const nextNonSemi = this.peek(k);
+            if (
+              nextNonSemi.value === "{" ||
+              nextNonSemi.value === "invariant" ||
+              (nextNonSemi.kind === "ident" && nextNonSemi.value === "decreases")
+            ) {
+              continue;
+            }
+          }
+          return false;
         }
         if (v === "}" || v === ";" || v === "else" || v === "->" || v === "=>") return false;
       }
@@ -1267,6 +1332,67 @@ export class Parser {
     return contracts;
   }
 
+  /** 解析单条 decreases 子句（R14 附录 A DecreasesClause）；供循环头与函数头共用 */
+  parseDecreasesClause(): Expr[] {
+    const kw = this.next(); // 消费上下文关键字 decreases
+    if (this.at("{") || this.at("}") || this.atEof() || this.peek().kind === "semi") {
+      this.noteParseError(
+        "`decreases` 子句至少须包含一个整型表达式（R14 DecreasesClause）",
+        "在 `decreases` 后补充递减测度表达式（多个分量以 `,` 分隔）。",
+        kw.span,
+      );
+      return [];
+    }
+    const exprs: Expr[] = [this.parseCondExpr()];
+    while (this.at(",")) {
+      this.next();
+      this.skipSemis();
+      exprs.push(this.parseCondExpr());
+    }
+    return exprs;
+  }
+
+  /** 解析 while / for 循环头尾随的 { InvariantClause } [ DecreasesClause ] 并吸收与 `{` 间的换行 */
+  parseLoopClauses(): { invariants?: Expr[]; decreases?: Expr[] } {
+    const invariants: Expr[] = [];
+    let decreases: Expr[] | undefined;
+    for (;;) {
+      this.skipSemis();
+      if (this.at("invariant")) {
+        const kw = this.next();
+        const expr = this.parseCondExpr();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "循环 `invariant` 子句必须写在 `decreases` 子句之前（R14 附录 A）",
+            "将所有 `invariant` 子句移到 `decreases` 子句之前。",
+            kw.span,
+          );
+        } else {
+          invariants.push(expr);
+        }
+      } else if (this.peek().kind === "ident" && this.peek().value === "decreases") {
+        const kw = this.peek();
+        const exprs = this.parseDecreasesClause();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "同一循环至多只能有一条 `decreases` 子句（R14 附录 A）",
+            "将多个停机测度合并为单条字典序列表，例如 `decreases a, b`。",
+            kw.span,
+          );
+        } else {
+          decreases = exprs;
+        }
+      } else {
+        break;
+      }
+    }
+    this.skipSemis();
+    return {
+      ...(invariants.length > 0 ? { invariants } : {}),
+      ...(decreases !== undefined && decreases.length > 0 ? { decreases } : {}),
+    };
+  }
+
   /**
    * FnHeader [Block]：fn 声明 / const fn / trait 方法 / impl 方法共用（isIter / isConst 由调用方
    * 按首关键字分发给出；契约行尾冗余 ASI semi 在此跳过）。
@@ -1299,9 +1425,11 @@ export class Parser {
     }
     let mask: string[] | null = null;
     const contracts: ContractClause[] = [];
+    let decreases: Expr[] | undefined;
+    let decreasesSpan: SourceSpan | null = null;
     for (;;) {
       this.skipSemis(); // C1.2 已固化：契约行尾注入的冗余 semi 在此吸收
-      if (this.at("mask")) {
+      if (this.at("mask") && mask === null && contracts.length === 0 && decreases === undefined) {
         const maskTok = this.next();
         this.expect("[");
         mask = [this.expectIdent("mask 能力名").value];
@@ -1314,8 +1442,30 @@ export class Parser {
           this.noteParseError("`const fn` 不允许带 `mask [...]` 子句（R14 ConstFnDecl）", "删除 `mask [...]` 子句。", mergeSpans(maskTok.span, closeMask.span));
         }
       } else if (this.at("requires") || this.at("ensures")) {
-        contracts.push(...this.parseContractClauses());
-        break;
+        const kw = this.peek();
+        const parsed = this.parseContractClauses();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "函数契约子句（`requires` / `ensures`）必须写在 `decreases` 子句之前（R14 附录 A）",
+            "将所有 `requires` / `ensures` 子句移到 `decreases` 子句之前。",
+            kw.span,
+          );
+        } else {
+          contracts.push(...parsed);
+        }
+      } else if (this.peek().kind === "ident" && this.peek().value === "decreases") {
+        const kw = this.peek();
+        const exprs = this.parseDecreasesClause();
+        if (decreases !== undefined) {
+          this.noteParseError(
+            "同一函数至多只能有一条 `decreases` 子句（R14 附录 A）",
+            "将多个停机测度合并为单条字典序列表，例如 `decreases a, b`。",
+            kw.span,
+          );
+        } else {
+          decreases = exprs;
+          decreasesSpan = exprs.length > 0 ? mergeSpans(kw.span, exprs[exprs.length - 1]!.span) : kw.span;
+        }
       } else {
         break;
       }
@@ -1325,8 +1475,31 @@ export class Parser {
     if (isConst && body === null) {
       this.noteParseError("`const fn` 必须有函数体块 `{ ... }`（R14 ConstFnDecl）", "为 `const fn` 补充函数体 `{ ... }`。", this.peek().span);
     }
+    if (decreases !== undefined) {
+      const dSpan = decreasesSpan ?? fnTok.span;
+      if (this.file.endsWith(".jni")) {
+        this.noteParseError(
+          "函数 `decreases` 子句属于停机证明实现细节，只能写在 `.jn` 实现侧，不能写在 `.jni` 蓝图声明中（R05 §2.2）",
+          "将 `decreases` 子句移至配对 `.jn` 文件的函数实现头。",
+          dSpan,
+        );
+      } else if (isConst) {
+        this.noteParseError(
+          "`const fn` 不允许带 `decreases` 子句（R14 附录 A）",
+          "删除 `const fn` 上的 `decreases` 子句。",
+          dSpan,
+        );
+      } else if (body === null) {
+        this.noteParseError(
+          "无函数体的抽象声明不允许带 `decreases` 子句（R14 附录 A）",
+          "将 `decreases` 子句写在带函数体的 `.jn` 实现方法上。",
+          dSpan,
+        );
+      }
+    }
+    const lastDec = decreases?.at(-1);
     const lastClause = contracts.at(-1);
-    const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
+    const end = body?.span ?? lastDec?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
     return {
       kind: "FnDecl",
       attrs,
@@ -1341,6 +1514,7 @@ export class Parser {
       ret,
       mask,
       contracts,
+      ...(decreases !== undefined && decreases.length > 0 ? { decreases } : {}),
       body,
       span: mergeSpans(fnTok.span, end),
     };
@@ -1421,6 +1595,7 @@ export class Parser {
     attrs: readonly Attribute[],
     position: "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl" | "Stmt" | null,
   ): void {
+    let seenVerify = false;
     for (const a of attrs) {
       const spec = ATTRIBUTES.find((x) => x.name === a.name);
       if (spec === undefined) {
@@ -1442,6 +1617,13 @@ export class Parser {
       if (spec.category === "实现" && this.file.endsWith(".jni")) {
         this.note(E0112, `实现属性 \`@${a.name}\` 只允许写在 .jn 实现文件上，不能写在 .jni 蓝图上（next/09 §3）。`, FIX_E0112, a.span);
       }
+      if (a.name === "verify") {
+        if (seenVerify) {
+          this.note(E0112, "同一声明不允许重复标注 `@verify`（R16）。", FIX_E0112, a.span);
+          continue;
+        }
+        seenVerify = true;
+      }
       const shapeOk =
         spec.arg === "none" ? (!a.hasParens || a.args.length === 0) && a.args.every((x) => x.key === undefined)
         : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string" && a.args[0].key === undefined
@@ -1454,9 +1636,16 @@ export class Parser {
         this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
         continue;
       }
-      // P-07 §3.4.2 / P-02 §5.1 / R16：@safe / @unsafe_api / @safe_send / @safe_sync / @extern / @export_c 字符串参数非空校验
+      if (a.name === "verify" && a.args.length === 1) {
+        const lv = this.decodeStringValue(a.args[0]!.text);
+        if (lv !== "panic_free" && lv !== "contracts" && lv !== "full") {
+          this.note(E0112, `属性 \`@verify\` 档位只允许 "panic_free"、"contracts" 或 "full"，收到 "${lv}"（R16）。`, FIX_E0112, a.span);
+          continue;
+        }
+      }
+      // P-07 §3.4.2 / P-02 §5.1 / R16：@safe / @trusted / @unsafe_api / @safe_send / @safe_sync / @extern / @export_c 字符串参数非空校验
       if (
-        (a.name === "safe" || a.name === "unsafe_api" || a.name === "safe_send" || a.name === "safe_sync" || a.name === "extern" || a.name === "export_c") &&
+        (a.name === "safe" || a.name === "trusted" || a.name === "unsafe_api" || a.name === "safe_send" || a.name === "safe_sync" || a.name === "extern" || a.name === "export_c") &&
         a.args.length === 1 &&
         this.decodeStringValue(a.args[0]!.text) === ""
       ) {
@@ -1575,12 +1764,17 @@ export class Parser {
           }
         }
         const close = this.expect("}");
-        const follow = this.peek().value;
+        const mFollow = this.mark();
+        this.skipSemis();
+        const followTok = this.peek();
+        const follow = followTok.value;
+        const isLoopClauseFollow = follow === "invariant" || (followTok.kind === "ident" && followTok.value === "decreases");
         const adopt = this.guardCond
           ? true
           : fields.length > 0 &&
             (follow === "{" ||
-              ((follow === "&&" || follow === "||" || follow === ")") && this.condEndsWithBlock()));
+              ((follow === "&&" || follow === "||" || follow === ")" || isLoopClauseFollow) && this.condEndsWithBlock()));
+        this.reset(mFollow);
         if (adopt) {
           return { kind: "PatternVariant", type, tuple: null, record: fields, span: mergeSpans(type.span, close.span) };
         }
@@ -1983,6 +2177,26 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
   }
 
   return `不支持在 ${position ?? "未知位置"} 上附着 @builtin`;
+}
+
+/**
+ * 判断语句是否以块 `}` 自然终结（D466 用户决策 Q1=B，R14 §1.4）：
+ * 块结尾语句在同一行后接下一条语句时允许省略 `;`；非块语句同一行相邻无 `;` 严报 E0105。
+ */
+function isBlockEndedStmt(stmt: Stmt): boolean {
+  switch (stmt.kind) {
+    case "GuardStmt":
+    case "ForStmt":
+    case "WhileStmt":
+    case "MaskStmt":
+    case "UncheckStmt":
+    case "RcheckStmt":
+      return true;
+    case "ExprStmt":
+      return stmt.expr.kind === "IfExpr" || stmt.expr.kind === "MatchExpr" || stmt.expr.kind === "SpinExpr";
+    default:
+      return false;
+  }
 }
 
 export function parseTokens(

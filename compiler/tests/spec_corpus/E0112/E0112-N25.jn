@@ -1,0 +1,10 @@
+// case: E0112-N25
+// spec: R16 §2（@verify）：Phase 1 仅允许 @verify 挂于 FnDecl/StructDecl，挂于 TraitDecl 报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@verify
+trait Foo {
+    fn f(self) -> i64
+}

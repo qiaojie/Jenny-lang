@@ -107,6 +107,7 @@ import {
   reportUndetInst,
   undetMaskOf,
   putCallParamModes,
+  putCallCallee,
   resolveTypeName,
   unknownTypeName,
   type DeclCheckCtx,
@@ -1135,6 +1136,7 @@ function checkBinaryExprRules(
   if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
     const arenaCmp = checkArenaComparison(dc, e.op, e.left, e.right, lt, rt, e.span, (w, a) => compat(dc, w, a));
     if (arenaCmp !== false) {
+      putCallCallee(e, { kind: "builtin", recvMode: null, label: e.op });
       const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
       const lw = isNullCmp ? (lt ?? rt) : arenaCmp === "ok" ? lt : null;
       const rw = isNullCmp ? (rt ?? lt) : arenaCmp === "ok" ? rt : null;
@@ -1148,6 +1150,7 @@ function checkBinaryExprRules(
       return;
     }
     if (checkGcComparison(dc, e.op, lt, rt, e.left, e.right, e.span)) {
+      putCallCallee(e, { kind: "builtin", recvMode: null, label: e.op });
       const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
       const lw = isNullCmp ? (lt ?? rt) : null;
       const rw = isNullCmp ? (rt ?? lt) : null;
@@ -1303,7 +1306,15 @@ function checkBinaryExprRules(
     const operand = operand0 ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
     // B-α：运算定型宽记入注解——`a(i8) + 200` 在 i16 位按 i16 运算，gen 不再按操作数值标签猜宽
     const opScalar = scalarOf(operand);
-    if (opScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: opScalar }; });
+    if (opScalar !== null) {
+      effect(() => {
+        (e as { inst?: Inst }).inst = {
+          ...e.inst,
+          binop: opScalar,
+          ...(e.inst?.callee === undefined ? { callee: { kind: "builtin", recvMode: null, label: e.op } } : {}),
+        };
+      });
+    }
     if (e.ty === undefined && opScalar !== null) commitTy(dc, e, operand); // S5b1-12：字面量算术按运算定型宽
     const badLitNoExp = binBad === "badLit" && (expected === null || expected === OPAQUE);
     const childWant = badLitNoExp ? OPAQUE : operand;
@@ -1337,7 +1348,15 @@ function checkBinaryExprRules(
     const rhsWant = rt ?? lhsWant;
     // B-α：移位结果宽随左操作数定型
     const lhsScalar = scalarOf(lhsWant);
-    if (lhsScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: lhsScalar }; });
+    if (lhsScalar !== null) {
+      effect(() => {
+        (e as { inst?: Inst }).inst = {
+          ...e.inst,
+          binop: lhsScalar,
+          ...(e.inst?.callee === undefined ? { callee: { kind: "builtin", recvMode: null, label: e.op } } : {}),
+        };
+      });
+    }
     if (e.ty === undefined && lhsScalar !== null) commitTy(dc, e, lhsWant); // S5b1-12：移位结果随左操作数
     const postShift = (): void => {
       const sn = lhsWant !== null ? scalarOf(lhsWant) : null;
@@ -1374,7 +1393,26 @@ function checkBinaryExprRules(
   const operand = lt ?? rt ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
   // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
   const defScalar = scalarOf(operand);
-  if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
+  if (defScalar !== null) {
+    effect(() => {
+      (e as { inst?: Inst }).inst = {
+        ...e.inst,
+        binop: defScalar,
+        ...(e.inst?.callee === undefined ? { callee: { kind: "builtin", recvMode: null, label: e.op } } : {}),
+      };
+    });
+  } else if (
+    e.inst?.callee === undefined &&
+    lt === null &&
+    (e.left.kind === "NullExpr" ||
+      e.right.kind === "NullExpr" ||
+      ((e.left.kind === "LiteralExpr" || scalarLiteralOnly(e.left, dc)) &&
+        (rt === null
+          ? e.right.kind === "LiteralExpr" || scalarLiteralOnly(e.right, dc)
+          : opCallOf(dc, rt, e.op, 2, e.span, { probe: true }).k === "builtin")))
+  ) {
+    putCallCallee(e, { kind: "builtin", recvMode: null, label: e.op });
+  }
   const lOperand = operand ?? (rightUndetCall ? OPAQUE : null);
   const leftWant = ltC === null && rtC !== null && scalarLiteralOnly(e.left, dc) ? rtC : (lt ?? lOperand);
   const runRight = (): void => {
@@ -1559,6 +1597,7 @@ export function checkRulesAt(
           const lt = literalTyOf(dc, e.operand, eff, e.span);
           commitTy(dc, e.operand, lt);
           commitTy(dc, e, lt);
+          putCallCallee(e, { kind: "builtin", recvMode: null, label: "-" });
         }
         if (expected !== null && !literalCompat(dc, expected, "int")) return;
         if (eff !== null) negLitRangeCheck(dc, e, e.operand.value, eff);
@@ -1619,12 +1658,22 @@ export function checkRulesAt(
         // S5e（覆盖不变式）：`-x`、`~x` 命中用户算符时取其返回类型，内建时与操作数同型（`-0.0` 等浮点字面量取反）；
         // 失败关闭（已报 E0339）时不回填（提交阶段，没写过才写）
         effect(() => {
-          if (e.ty !== undefined) return;
-          const t = ures === null ? e.operand.ty
-            : ures.res.k === "user" ? (ures.ty ?? undefined)
-            : ures.res.k === "missing" ? undefined
-            : e.operand.ty;
-          if (t !== undefined) (e as { ty?: TypeExpr }).ty = t;
+          if (e.ty === undefined) {
+            const t = ures === null ? e.operand.ty
+              : ures.res.k === "user" ? (ures.ty ?? undefined)
+              : ures.res.k === "missing" ? undefined
+              : e.operand.ty;
+            if (t !== undefined) (e as { ty?: TypeExpr }).ty = t;
+          }
+          if (
+            ures === null &&
+            (e.op === "-" || e.op === "~") &&
+            e.inst?.callee === undefined &&
+            e.operand.ty !== undefined &&
+            scalarOf(e.operand.ty) !== null
+          ) {
+            (e as { inst?: Inst }).inst = { ...e.inst, callee: { kind: "builtin", recvMode: null, label: e.op } };
+          }
         });
       };
       if (workStack !== undefined) {
@@ -1728,6 +1777,7 @@ export function checkRulesAt(
         const sig = preSig !== undefined ? preSig : sigOf(dc, e, env, instWant, true);
         if (sig?.overlappingProviders === true) return;
         if (sig?.paramModes !== undefined) putCallParamModes(e, sig.paramModes);
+        if (sig?.callee !== undefined) putCallCallee(e, sig.callee);
         if (sig !== null && sig.ret !== null && !tyHasOpaque(sig.ret) && sig.retHasUndet !== true && (e.ty === undefined || tyHasOpaque(e.ty))) {
           commitTy(dc, e, sig.ret);
         }
@@ -2091,6 +2141,7 @@ export function checkRulesAt(
       const bt0 = btSyn ?? resolveExprType(dc, e.target, env, { allowFallback: true });
       const postIndex = (): void => {
         if (isArenaRef(bt0)) {
+          putCallCallee(e, { kind: "builtin", recvMode: null, label: "[]" });
           const idxTy = synth(dc, e.index, env);
           const isRangeIdx =
             (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
@@ -2140,6 +2191,12 @@ export function checkRulesAt(
             scheduleRules(dc, workStack, e.index, OPAQUE, env);
             return;
           }
+        } else if (
+          bt?.kind === "TypeSlice" ||
+          bt?.kind === "TypeArray" ||
+          (bt?.kind === "TypeRef" && bt.ctor === "borrow")
+        ) {
+          putCallCallee(e, { kind: "builtin", recvMode: null, label: "[]" });
         }
         // 下标位置按 isize 域（P-22 §4 裁定 3——u8/u32 等要写 `.as<isize>()`）
         checkIndexExpr(dc, e.index, env);
@@ -3118,6 +3175,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           w.itemTy = elemTy !== null && !tyHasOpaque(elemTy) ? (normalizeTy(dc, elemTy) ?? elemTy) : undefined;
           w.secondTy = undefined;
         });
+        checkLoopSpecs(dc, s.invariants, s.decreases, inner);
         blockLits(dc, s.body, null, inner);
         return;
       }
@@ -3160,6 +3218,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         w.itemTy = s.item !== null ? tyOfBind(s.item) : undefined;
         w.secondTy = s.second !== null ? tyOfBind(s.second) : undefined;
       });
+      checkLoopSpecs(dc, s.invariants, s.decreases, inner);
       blockLits(dc, s.body, null, inner);
       return;
     }
@@ -3168,6 +3227,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       check(dc, s.cond, BOOL, env, "while 条件");
       const bodyEnv = new Map(env);
       bindCond(dc, s.cond, bodyEnv); // `while x is P` 绑定在循环体可见
+      checkLoopSpecs(dc, s.invariants, s.decreases, bodyEnv);
       blockLits(dc, s.body, null, bodyEnv);
       return;
     }
@@ -3189,6 +3249,44 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       return;
     default: return;
   }
+}
+
+/** 校验循环 / 函数 decreases 表达式列表：每项须定型为整型（R01 §3.1、R05 §2.2，违者报 E0345） */
+export function checkDecreasesExprs(
+  dc: DeclCheckCtx,
+  exprs: readonly Expr[] | undefined,
+  env: Map<string, TypeExpr>,
+  where: string,
+): void {
+  if (exprs === undefined || exprs.length === 0) return;
+  for (const e of exprs) {
+    check(dc, e, null, env, where);
+    const rawTy = e.ty ?? synth(dc, e, env);
+    if (rawTy === null) continue;
+    const ty = expandTypeAlias(dc, rawTy) ?? rawTy;
+    if (tyHasOpaque(ty)) continue;
+    if (!satisfiesCandidateSet(dc, ty, INT_SET, dc.state.ctx.typeParamSets)) {
+      diag(
+        dc,
+        E0345,
+        `${where} 表达式必须为整型（i8..i64 / u8..u64 / isize / usize），得到 \`${showType(dc, ty)}\``,
+        e.span,
+      );
+    }
+  }
+}
+
+/** 校验循环头 invariant（bool）与 decreases（整型） */
+function checkLoopSpecs(
+  dc: DeclCheckCtx,
+  invariants: readonly Expr[] | undefined,
+  decreases: readonly Expr[] | undefined,
+  env: Map<string, TypeExpr>,
+): void {
+  for (const inv of invariants ?? []) {
+    check(dc, inv, BOOL, env, "循环 invariant");
+  }
+  checkDecreasesExprs(dc, decreases, env, "循环 decreases");
 }
 
 /**

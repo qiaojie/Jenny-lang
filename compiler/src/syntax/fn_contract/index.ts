@@ -10,7 +10,7 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "FnDecl", "FnHeader", "ParamList", "Param", "ParamMode", "VariadicParam",
-    "ReturnSpec", "ErrorSpec", "MaskClause", "ContractClause",
+    "ReturnSpec", "ErrorSpec", "MaskClause", "ContractClause", "DecreasesClause",
   ],
   declParser: {
     fn: (p, vis) => p.parseFnDecl(vis, false),

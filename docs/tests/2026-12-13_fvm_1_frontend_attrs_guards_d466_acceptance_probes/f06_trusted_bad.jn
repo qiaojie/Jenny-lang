@@ -1,0 +1,15 @@
+// 期望 E0112×6：@trusted 缺参、空串、多参、挂 struct、挂 while 语句、挂 if 语句
+@trusted
+fn a() -> i64 { return 0 }
+@trusted("")
+fn b() -> i64 { return 0 }
+@trusted("x", "y")
+fn c() -> i64 { return 0 }
+@trusted("x")
+struct S { x: i64 }
+fn d(n: i64) -> i64 {
+    var i: i64 = 0
+    @trusted("w") while i < n { i = i + 1 }
+    @trusted("i") if i > 0 { i = 0 }
+    return i
+}

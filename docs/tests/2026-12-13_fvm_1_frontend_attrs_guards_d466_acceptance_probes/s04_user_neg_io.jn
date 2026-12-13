@@ -1,0 +1,13 @@
+// 期望 E0801：用户一元 - 算符实现做 IO（单文件，另报 E0204）
+import std.io
+struct V { x: i64 }
+impl V {
+    @operator("-")
+    fn neg(self) -> i64 { io.println("neg"); return 0 - self.x }
+}
+fn f(n: i64) -> i64 {
+    val a: V = V { x: 1 }
+    var i: i64 = 0
+    while i < n decreases -a + n - i { i = i + 1 }
+    return i
+}

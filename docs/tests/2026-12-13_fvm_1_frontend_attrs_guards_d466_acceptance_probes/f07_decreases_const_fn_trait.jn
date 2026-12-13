@@ -1,0 +1,10 @@
+// 期望 E0105×2：const fn 带 decreases；trait 无体方法带 decreases
+const fn k(n: i64) -> i64
+    decreases n
+{
+    return n
+}
+trait T {
+    fn m(self, n: i64) -> i64
+        decreases n
+}

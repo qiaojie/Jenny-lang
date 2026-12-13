@@ -1,0 +1,10 @@
+// case: E0105-N40
+// spec: R14 §1.4（D466，Q1=B）：非块语句同一行无分号分隔报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var x: i64 = 1 x = x + n
+    return x
+}

@@ -151,6 +151,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0711", fullName: "E0711_UNPROVEN_BOUNDS_CONTAINMENT", level: "E", status: "现行" },
   { code: "E0713", fullName: "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL", level: "E", status: "vnext" },
   { code: "E0714", fullName: "E0714_LOCAL_SLOT_SAME_KEY_REENTRY", level: "E", status: "vnext" },
+  { code: "E0801", fullName: "E0801_IMPURE_SPEC_EXPR", level: "E", status: "现行" },
   { code: "W0201", fullName: "W0201_GUARD_ESCAPE", level: "W", status: "现行" },
   { code: "W0202", fullName: "W0202_FLOW_IMPL_WIDENED", level: "W", status: "现行" },
   { code: "W0203", fullName: "W0203_REDUNDANT_OWN", level: "W", status: "现行" },

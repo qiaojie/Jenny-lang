@@ -1,0 +1,12 @@
+// 期望 E0112×5：未知档位、空串、非字符串、多参、重复
+@verify("bogus")
+fn a() -> i64 { return 0 }
+@verify("")
+fn b() -> i64 { return 0 }
+@verify(1)
+fn c() -> i64 { return 0 }
+@verify("full", "contracts")
+fn d() -> i64 { return 0 }
+@verify
+@verify("full")
+fn e() -> i64 { return 0 }

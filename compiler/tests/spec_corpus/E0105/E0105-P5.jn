@@ -1,0 +1,28 @@
+// case: E0105-P5
+// spec: R14 §1.2（x2）：decreases 为上下文关键字，作变量名、行首赋值、while 条件右操作数、for 迭代源与后接 decreases 子句均合法
+// expect: -
+// mode: run
+// milestone: M5
+
+fn iter_decreases() -> i64 {
+    val decreases: [3]i64 = [1, 2, 3]
+    var acc: i64 = 0
+    for x in decreases decreases 3 {
+        acc = acc + x
+    }
+    return acc
+}
+
+fn good() -> i64 {
+    var decreases: i64 = 3
+    decreases = decreases + 2
+    var i: i64 = 0
+    while i < decreases {
+        i = i + 1
+    }
+    val acc: i64 = iter_decreases()
+    assert(decreases == 5)
+    assert(i == 5)
+    assert(acc == 6)
+    return decreases + i + acc
+}

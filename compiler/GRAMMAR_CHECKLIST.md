@@ -1,10 +1,10 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
-> 真值源：`docs/design/specs/reference/14_grammar_reference.md`（sha256 前 12 位: 7ed1697ecb0f）。
+> 真值源：`docs/design/specs/reference/14_grammar_reference.md`（sha256 前 12 位: ce65b5634568）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
-- 产生式总数：**150**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
+- 产生式总数：**151**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
 - vnext（整个 deferred）产生式：`ConstFnDecl`、`DelegateClause`、`YieldStmt`、`NewHeadRecovery`、`ConstBlockExpr`
 - 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
   - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
@@ -70,6 +70,7 @@
 | `ErrorSpec` | mvp | — | ✅ | ✅ | ✅ | — |
 | `MaskClause` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `ContractClause` | mvp | — | ✅ | ✅ | ✅ | — |
+| `DecreasesClause` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.4 类型表达式
 
@@ -242,4 +243,4 @@
 
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 
-- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `new` `stack` `drop` `fill` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `await` `async` `static` `rcheck` `some` `ok` `err` `sizeof` `alignof` `typeid` `e` `E` `n` `t` `r`
+- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `new` `stack` `drop` `fill` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `await` `async` `static` `rcheck` `some` `ok` `err` `sizeof` `alignof` `typeid` `decreases` `e` `E` `n` `t` `r`

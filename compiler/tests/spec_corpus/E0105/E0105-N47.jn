@@ -1,0 +1,16 @@
+// case: E0105-N47
+// spec: R14 附录 A（WhileStmt := { InvariantClause } [ DecreasesClause ]）：循环 decreases 写在 invariant 之前报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        decreases n - i
+        invariant i >= 0
+    {
+        i = i + 1
+    }
+    return i
+}

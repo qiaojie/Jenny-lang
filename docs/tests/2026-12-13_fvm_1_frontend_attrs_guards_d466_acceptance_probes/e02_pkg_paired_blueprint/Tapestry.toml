@@ -1,0 +1,6 @@
+[package]
+name = "case"
+allow_effects = ["IO"]
+
+[dependencies]
+lib = { path = "lib" }

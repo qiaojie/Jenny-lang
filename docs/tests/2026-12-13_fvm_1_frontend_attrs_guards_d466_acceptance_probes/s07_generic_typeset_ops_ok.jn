@@ -1,0 +1,13 @@
+// 期望零诊断：泛型类型集 T: Int 的算术/比较、可空比较、as 转换、String 比较在规约中
+fn g<T: Int>(a: T, b: T) -> T
+    decreases a - b
+{
+    var i: T = a
+    while i > b invariant i >= b && i - b >= b - b decreases i - b { i = i - a + a }
+    return i
+}
+fn h(s: String, t: String, n: u8) -> i64 {
+    var i: i64 = 0
+    while i < n.as<i64>() invariant s == t || s != t || n.as<i64>() >= 0 decreases n.as<i64>() - i { i = i + 1 }
+    return i
+}

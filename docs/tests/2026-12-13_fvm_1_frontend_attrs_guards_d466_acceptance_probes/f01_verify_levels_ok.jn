@@ -1,0 +1,11 @@
+// 期望零诊断：@verify 三档 + 无参 + 空括号，挂 fn 与 struct
+@verify
+fn a() -> i64 { return 0 }
+@verify()
+fn b() -> i64 { return 0 }
+@verify("panic_free")
+fn c() -> i64 { return 0 }
+@verify("contracts")
+fn d() -> i64 { return 0 }
+@verify("full")
+struct S { x: i64 }

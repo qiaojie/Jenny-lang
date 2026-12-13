@@ -1,0 +1,6 @@
+// 期望 E0105：同一循环两条 decreases
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n decreases n - i decreases n { i = i + 1 }
+    return i
+}

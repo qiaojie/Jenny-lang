@@ -1,0 +1,8 @@
+// 期望 E0801×2：循环 invariant 用 old(...)，函数 decreases 用 result
+fn f(n: i64) -> i64
+    decreases result
+{
+    var i: i64 = 0
+    while i < n invariant old(i) <= i { i = i + 1 }
+    return i
+}

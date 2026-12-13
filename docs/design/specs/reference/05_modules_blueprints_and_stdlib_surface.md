@@ -18,7 +18,7 @@
 
 - **签名与声明一致（`E0114_BLUEPRINT_SIGNATURE_MISMATCH`）**：`.jn` 的实现与同键 `.jni` 声明必须逐成分一致，任一成分不同报 `E0114`：
   - **函数与方法签名**：函数名；类型形参与常量形参（个数、顺序、约束；泛型约束位中的约束别名按展开后的规范约束集合比较，忽略顺序并按内建超 trait 闭包，一侧写别名一侧写展开形算一致）；接收者模态（`self` / `mut self` / `own self`）；形参个数与顺序，以及每个形参的**名字**、模态（默认只读 / `mut` / `own`）、类型；返回类型；错误域 `! E`。形参名必须一致以便织入按名引用形参的 `requires` / `ensures` 契约。类型按**展开别名后解析到的声明身份**比较（同名别名一致，跨模块同名异源类型不一致）；模态必须完全相同；类型形参与 `impl` 形参按位置对应，改名不算不一致；`impl` 方法中的 `Self` 与 `Self.Name` 关联类型投影按本 `impl` 的目标类型与关联类型绑定展开后比较；trait `impl` 中省略 `pub` / `pkg` 的方法同样参与签名一致性比较；
-  - **属性**（类别以 [`R16 §2`](./16_attributes_registry.md) 为准）：**声明属性**（如 `@operator`、`@repr`、`@non_suspendable`、`@tls`）在 `.jn` 可省略以沿用 `.jni`，两侧都写须一致，`.jni` 未写而 `.jn` 新增报 `E0114`；**实现属性**（如 `@safe`）只写在 `.jn` 上、不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`；
+  - **属性**（类别以 [`R16 §2`](./16_attributes_registry.md) 为准）：**声明属性**（如 `@operator`、`@repr`、`@non_suspendable`、`@tls`、`@verify`）在 `.jn` 可省略以沿用 `.jni`，两侧都写须一致（`@verify` 与 `@verify()` 归一化为 `@verify("contracts")` 后比较档位），`.jni` 未写而 `.jn` 同键声明新增报 `E0114`（仅存于 `.jn` 的私有函数/结构体允许直接标 `@verify`）；**实现属性**（如 `@safe`、`@trusted`）只写在 `.jn` 上、不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`；函数实现侧的 `decreases` 停机测度子句只允许写在有函数体的 `.jn` 函数上（写于 `.jni`、无体 `trait` 方法或 `const fn` 报 `E0105`），不参与 `E0114` 配对比较；
   - **可见性**：`.jn` 可省略以沿用 `.jni`；两侧都写须一致，否则报 `E0114`；
   - **类型体与特征 / 别名**（`struct` 字段、`enum` 变体、`error` 变体、`trait` 成员与签名、`type` 别名）：`.jn` 可重述 `.jni` 已声明项，但必须与 `.jni` 完全一致（按声明身份口径，类型形参按位置归一，约束别名按展开规范集合比较），否则报 `E0114`；配对合并方向统一以 `.jni` 为准（函数与方法保留 `.jn` 上的实现属性）。对重述的 `struct` 特别规定：
     - **字段可见性**：`.jn` 可省略字段修饰符以沿用 `.jni`，两侧都写须一致，不可在 `.jni` 无修饰符（私有）字段上单方面加 `pub` / `pkg`（违者 `E0114`）；
@@ -80,6 +80,11 @@
 - **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）。`old(expr)` 的 `expr` 须为 `TrivialCopy` 或 `SharedValue`（快照即复制或 `retain`）；`UniqueMove` 表达式无法快照，需比较时取标量投影（如 `old(self.items.len())`）；
 - **`invariant <cond>` / `invariant { <cond1> <cond2> ... }`**：`struct` 内声明（块形式等于各表达式之合取），构造完成时与任何 `pub fn` 调用前后恒成立；
 - **出口契约纯只读逻辑观察豁免（`D394`）**：在返回点与 `raise` 出口校验 `ensures` 或 `invariant` 契约表达式时，契约表达式对宿主与形参执行的**纯只读观察**（如返回 `mut []T` 视图的方法在其 `ensures result.len() == self.len()` 中读取 `self.len()`，或局部存在尚存活的 `mut` 视图时于出口检查宿主 `invariant`）豁免活跃独占视图读冲突检查（不触发 `jrt` 参考执行预言机故障 `EXCLUSIVE_VIOLATION`）；该豁免严格限定于纯只读访问，对已失效标签（`!alive`）的观测以及契约体内的任何写入冲突仍按原规则严格拦截。
+- **`@verify` / `@trusted` 与函数 `decreases`（形式化验证规约面）**：
+  - `@verify`（`声明` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `FnDecl` 或 `StructDecl`，可选档位 `"panic_free"` / `"contracts"`（缺省）/ `"full"`；在配对 `.jni`/`.jn` 中按声明属性参与 `E0114` 比较，仅存于 `.jn` 的私有函数/结构体允许直接标注；
+  - `@trusted("非空理由")`（`实现` 属性，登记见 [`R16 §2`](./16_attributes_registry.md)）附着于 `.jn` 的 `FnDecl` 或 6 类简单语句，用于声明形式化验证 TCB 信任边界，禁写于 `.jni` 与控制流/块尾表达式（违者报 `E0112`），不触发 `W0307`；
+  - 函数头 `decreases <expr>, ...` 仅允许写于有函数体的 `.jn` 函数实现（至多一条，不参与 `E0114` 配对），列表每项须定型为整型（否则报 `E0345_TYPE_MISMATCH`）；
+  - 函数 `decreases` 与循环 `invariant` / `decreases` 须为纯表达式（禁止赋值、控制流跳转、`drop`、堆/域分配、`mut`/`own` 实参、调用含 `mut`/`own` 形参或非空 `EffectSummary` 的函数或用户重载算符、间接调用未知函数值，亦禁止使用仅限函数 `ensures` 的 `result` / `old(...)`；对经 Trait 约束泛型（`T: Tr`）或 `dyn Tr` 分派调用的只读方法，若 `Tr` 声明包的 `allow_effects` 允许效果集非空，静态无法保证实现无副作用，一律按非纯拒收，无清单单文件模式与内建 Trait 隐式为空集；违者均报 `E0801_IMPURE_SPEC_EXPR`）；在普通 `jenny check` / `run` / `build` 的 `jrt` 与 C99 后端中，`@verify`、`@trusted`、循环 `invariant` / `decreases` 与函数 `decreases` 均完全透明擦除、不改变运行期语义。
 - **两阶段验证与内建故障例外**：用户契约在 Debug 构建织入**运行期断言**（违例触发可恢复级故障 `CONTRACT_VIOLATION`，见 [`R04 §6.5`](./04_errors_and_effects.md)）；编译期仅做朴素区间静态求证，证不出不报错；Release 构建可关闭用户运行期断言（性能收益归**目标值（待实测）**）。**内建尺寸 / 下标前置条件例外**：语言内建 `.jni` 蓝图上的尺寸 / 下标 `requires` 保留作前置条件说明与静态证明依据，但其运行期违例按 [`R04 §6.5`](./04_errors_and_effects.md) 报专用故障（尺寸类报 `BAD_LENGTH`，下标类报 `INDEX_OUT_OF_BOUNDS`）且始终检查（Release 不关闭，静态可证时省去），**不报 `CONTRACT_VIOLATION`**。
 
 ---

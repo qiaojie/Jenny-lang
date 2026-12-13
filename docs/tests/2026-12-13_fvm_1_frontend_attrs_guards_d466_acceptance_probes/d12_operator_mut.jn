@@ -1,0 +1,13 @@
+// 期望零诊断或 E0801：用户 @operator 只读算符纯（放行）
+struct V { x: i64 }
+impl V {
+    @operator("==")
+    fn eq(self, o: V) -> bool { return self.x == o.x }
+}
+fn f(n: i64) -> i64 {
+    val a: V = V { x: 1 }
+    val b: V = V { x: 1 }
+    var i: i64 = 0
+    while i < n invariant a == b { i = i + 1 }
+    return i
+}

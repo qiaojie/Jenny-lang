@@ -1,0 +1,6 @@
+// 期望 E0801：间接调用未知函数值（失败关闭）
+fn f(n: i64, p: fn(i64) -> bool) -> i64 {
+    var i: i64 = 0
+    while i < n invariant p(i) { i = i + 1 }
+    return i
+}

@@ -1,0 +1,8 @@
+// 期望零诊断：for 迭代变量与 while-is 绑定在 invariant/decreases 中可见
+fn f(xs: []i64, o: i64?) -> i64 {
+    var s: i64 = 0
+    for x in xs invariant x == x decreases s { s = s + 1 }
+    var p: i64? = o
+    while p is some(v) invariant v == v decreases v { p = null }
+    return s
+}

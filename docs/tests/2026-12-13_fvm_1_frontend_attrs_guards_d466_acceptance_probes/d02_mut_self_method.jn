@@ -1,0 +1,11 @@
+// 期望 E0801：invariant 调用 mut self 方法；decreases 调用 Vec.push 类内建写方法
+struct C { n: i64 }
+impl C {
+    fn tick(mut self) -> i64 { self.n = self.n + 1; return self.n }
+}
+fn f(n: i64) -> i64 {
+    var c: C = C { n: 0 }
+    var i: i64 = 0
+    while i < n invariant c.tick() > 0 { i = i + 1 }
+    return i
+}

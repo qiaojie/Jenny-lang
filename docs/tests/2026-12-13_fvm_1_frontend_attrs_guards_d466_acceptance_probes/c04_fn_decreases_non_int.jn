@@ -1,0 +1,6 @@
+// 期望 E0345：函数 decreases 非整型
+fn f(x: f64) -> f64
+    decreases x
+{
+    return x
+}

@@ -1,0 +1,12 @@
+// 包模式（allow_effects = IO）复跑 r01_generic_readonly_impl_io.jn
+module case
+import std.io
+trait Peek { fn peek(self) -> bool }
+struct C { n: i64 }
+impl Peek for C { fn peek(self) -> bool { io.println("x"); return true } }
+fn g<T: Peek>(t: T, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant t.peek() { i = i + 1 }
+    return i
+}
+pub fn r() -> i64 { return g(C { n: 1 }, 3) }

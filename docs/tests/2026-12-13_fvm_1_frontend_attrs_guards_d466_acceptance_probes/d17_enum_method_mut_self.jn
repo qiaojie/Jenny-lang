@@ -1,0 +1,11 @@
+// 期望 E0801：枚举实例方法 mut self
+enum E { A, B }
+impl E {
+    fn flip(mut self) -> bool { return true }
+}
+fn f(n: i64) -> i64 {
+    var e: E = E.A
+    var i: i64 = 0
+    while i < n invariant e.flip() { i = i + 1 }
+    return i
+}

@@ -1,0 +1,10 @@
+// 对照：if 字段模式后换行再接 `{`（condEndsWithBlock 改动可能影响 if）
+struct P { x: i64 }
+fn f() -> i64 {
+    val p: P = P { x: 3 }
+    if p is P { x: v }
+    {
+        return v
+    }
+    return 0
+}

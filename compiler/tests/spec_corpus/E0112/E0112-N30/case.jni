@@ -1,0 +1,6 @@
+# E0112-N30：`.jni` 蓝图禁止编写实现属性 `@trusted`
+
+```jenny_decl
+@trusted("不应写在蓝图")
+pub fn f(x: i64) -> i64
+```

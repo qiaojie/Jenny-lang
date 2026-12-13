@@ -1,0 +1,8 @@
+// 期望：invariant 处 `{` 视为块起始（构造表达式被抑制），不得把循环体吞成构造
+struct P { x: i64 }
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    val p: P = P { x: 0 }
+    while i < n invariant p == P { x: 0 } { i = i + 1 }
+    return i
+}

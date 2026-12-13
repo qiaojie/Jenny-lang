@@ -1,0 +1,10 @@
+// 期望：普通 for 循环迭代源为区间且换行接 invariant
+fn f(n: i64) -> i64 {
+    var s: i64 = 0
+    for i in 0..=n
+        invariant s >= 0
+    {
+        s = s + i
+    }
+    return s
+}

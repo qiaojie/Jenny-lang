@@ -1,0 +1,10 @@
+// 期望零诊断：函数 decreases（字典序多分量）位于 requires/ensures 之后
+fn ack(m: u64, n: u64) -> u64
+    requires m < 4
+    ensures result >= 0
+    decreases m, n
+{
+    if m == 0 { return n + 1 }
+    if n == 0 { return ack(m - 1, 1) }
+    return ack(m - 1, ack(m, n - 1))
+}

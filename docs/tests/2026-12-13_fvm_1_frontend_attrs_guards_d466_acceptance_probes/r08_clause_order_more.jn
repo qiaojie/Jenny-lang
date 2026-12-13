@@ -1,0 +1,10 @@
+// 期望 E0105×2：for 循环 decreases 后接 invariant；函数 decreases 后接 ensures
+fn f(n: i64) -> i64
+    requires n >= 0
+    decreases n
+    ensures result >= 0
+{
+    var s: i64 = 0
+    for k in 0..n decreases n - k invariant k >= 0 { s = s + k }
+    return s
+}

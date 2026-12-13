@@ -12,7 +12,7 @@ struct H { d: dyn Tr }
 enum E { A(dyn Tr) }
 fn call(c: dyn Tr) -> i64 { return c.t() }
 fn fwd(c: dyn Tr) -> i64 { return call(c) + 1 }
-fn bind(c: dyn Tr) -> i64 { val d: dyn Tr = c  return d.t() + 2 }
+fn bind(c: dyn Tr) -> i64 { val d: dyn Tr = c; return d.t() + 2 }
 fn ro(c: dyn Tr) -> i64 { return c.t() + 3 }
 fn down(c: mut dyn Tr) -> i64 { return ro(c) }
 fn up(c: heap dyn Tr) -> i64 { return ro(c) + 4 }

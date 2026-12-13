@@ -1624,6 +1624,8 @@ export function rebindTraitContractExpr(
           itemType: s.itemType !== null && hasTypeSubst ? subTy(s.itemType) : s.itemType,
           secondType: s.secondType !== null && hasTypeSubst ? subTy(s.secondType) : s.secondType,
           iter: rwExpr(s.iter, active),
+          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive)) } : {}),
+          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive)) } : {}),
           body: rwBlock(s.body, bodyActive),
           ...(s.itemTy !== undefined && hasTypeSubst ? { itemTy: subTy(s.itemTy) } : {}),
           ...(s.secondTy !== undefined && hasTypeSubst ? { secondTy: subTy(s.secondTy) } : {}),
@@ -1633,7 +1635,14 @@ export function rebindTraitContractExpr(
         const cond = rwExpr(s.cond, active);
         const shadows = new Set<string>();
         collectCondIsBindNames(s.cond, shadows);
-        return { ...s, cond, body: rwBlock(s.body, subtractRename(active, shadows)) };
+        const bodyActive = subtractRename(active, shadows);
+        return {
+          ...s,
+          cond,
+          ...(s.invariants !== undefined ? { invariants: s.invariants.map((e) => rwExpr(e, bodyActive)) } : {}),
+          ...(s.decreases !== undefined ? { decreases: s.decreases.map((e) => rwExpr(e, bodyActive)) } : {}),
+          body: rwBlock(s.body, bodyActive),
+        };
       }
       case "ReturnStmt":
         return { ...s, value: s.value !== null ? rwExpr(s.value, active) : null };

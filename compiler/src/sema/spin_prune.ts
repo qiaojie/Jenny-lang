@@ -1238,17 +1238,55 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>, all
       if (stmt.item !== null) bodyLocals.add(stmt.item);
       if (stmt.second !== null) bodyLocals.add(stmt.second);
       if (stmt.itemPattern !== null) collectPatternBindings(stmt.itemPattern, bodyLocals);
+      let specChanged = false;
+      const invariants = stmt.invariants?.map((e) => {
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
+        if (next !== e) specChanged = true;
+        return next;
+      });
+      const decreases = stmt.decreases?.map((e) => {
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
+        if (next !== e) specChanged = true;
+        return next;
+      });
       const body = pruneBlock(ctx, stmt.body, bodyLocals, false, allowGenericPred);
-      return iter === stmt.iter && itemType === stmt.itemType && secondType === stmt.secondType && body === stmt.body
+      return iter === stmt.iter && itemType === stmt.itemType && secondType === stmt.secondType && body === stmt.body && !specChanged
         ? stmt
-        : { ...stmt, iter, itemType, secondType, body };
+        : {
+            ...stmt,
+            iter,
+            itemType,
+            secondType,
+            ...(invariants !== undefined ? { invariants } : {}),
+            ...(decreases !== undefined ? { decreases } : {}),
+            body,
+          };
     }
     case "WhileStmt": {
       const cond = pruneValueExpr(ctx, stmt.cond, locals, allowGenericPred);
       const bodyLocals = new Set(locals);
       collectCondIsBindings(stmt.cond, bodyLocals);
+      let specChanged = false;
+      const invariants = stmt.invariants?.map((e) => {
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
+        if (next !== e) specChanged = true;
+        return next;
+      });
+      const decreases = stmt.decreases?.map((e) => {
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
+        if (next !== e) specChanged = true;
+        return next;
+      });
       const body = pruneBlock(ctx, stmt.body, bodyLocals, false, allowGenericPred);
-      return cond === stmt.cond && body === stmt.body ? stmt : { ...stmt, cond, body };
+      return cond === stmt.cond && body === stmt.body && !specChanged
+        ? stmt
+        : {
+            ...stmt,
+            cond,
+            ...(invariants !== undefined ? { invariants } : {}),
+            ...(decreases !== undefined ? { decreases } : {}),
+            body,
+          };
     }
     case "ReturnStmt": {
       const value = stmt.value !== null ? pruneValueExpr(ctx, stmt.value, locals, allowGenericPred) : null;
@@ -1467,6 +1505,13 @@ function pruneFnLike(
     if (next !== c) changed = true;
     return next;
   });
+  const decreases = decl.kind === "FnDecl"
+    ? decl.decreases?.map((e) => {
+        const next = pruneValueExpr(ctx, e, fnLocals, true);
+        if (next !== e) changed = true;
+        return next;
+      })
+    : undefined;
   const bodyValPos = decl.ret !== null && !isVoidType(decl.ret.type);
   const body = decl.body !== null ? pruneBlock(ctx, decl.body, fnLocals, bodyValPos, true) : null;
   if (variadic !== decl.variadic || ret !== decl.ret || body !== decl.body) changed = true;
@@ -1475,7 +1520,7 @@ function pruneFnLike(
   if (decl.kind === "SpinFnDecl") {
     return { ...decl, typeParams, params, variadic, ret, contracts, body: body! };
   }
-  return { ...decl, typeParams, params, variadic, ret, contracts, body };
+  return { ...decl, typeParams, params, variadic, ret, contracts, ...(decreases !== undefined ? { decreases } : {}), body };
 }
 
 /** 判别某个普通节点是否为 Surface TypeExpr（类型位内部禁止泛型谓词） */

@@ -25,7 +25,8 @@ import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
-import { inferEffects, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
+import { inferEffects, inferSingle, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
+import { checkSpecPurity, hasSpecClauses } from "../verify/spec_purity.ts";
 import { resolve as resolvePath } from "node:path";
 import type { SourceSpan } from "../frontend/span.ts";
 import { applySafeSuppressions } from "../verify/safe_attr.ts";
@@ -422,6 +423,16 @@ export function checkModuleReport(
     checkSingleFileMaskGrant: pkg === null,
   });
 
+  // FVM-1（P-41 / R01 §3.1 / R05 §2.2）：循环 invariant / decreases 与函数 decreases 纯度检查（E0801）
+  const specPurityEffects = effects ?? (hasSpecClauses(core) ? inferSingle(core) : undefined);
+  const specPurityDiags = checkSpecPurity({
+    file: core,
+    idx: declRes.idx,
+    declRefs: resolved.declRefs,
+    effects: specPurityEffects,
+    pkg,
+  });
+
   const rawDiags: SemaDiagnostic[] = [
     ...spinDiags,
     ...depSpinDiags,
@@ -432,6 +443,7 @@ export function checkModuleReport(
     ...checkTypeWellformed(core, allowVnext),
     ...declDiags,
     ...ffiUnsafeDiags,
+    ...specPurityDiags,
     ...checkMissingEnsures(file, blueprints),
     ...checkBounds(core),
     ...pkgDiags,

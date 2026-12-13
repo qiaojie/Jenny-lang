@@ -1,0 +1,10 @@
+// 观察（单文件，IO 未授权另报 E0204/E0506）：dyn Trait 只读方法，其实现做 IO；包模式见 r02_*_pkg
+import std.io
+trait Peek { fn peek(self) -> bool }
+struct C { n: i64 }
+impl Peek for C { fn peek(self) -> bool { io.println("x"); return true } }
+fn g(d: dyn Peek, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant d.peek() { i = i + 1 }
+    return i
+}

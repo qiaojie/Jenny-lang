@@ -7,4 +7,4 @@
 trait Tr { fn t(self) -> i64 }
 struct S { v: i64 }
 impl Tr for S { fn t(self) -> i64 { return self.v } }
-fn f(c: mut dyn Tr) -> i64 { val a: S = c  return a.v }
+fn f(c: mut dyn Tr) -> i64 { val a: S = c; return a.v }

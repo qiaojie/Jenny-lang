@@ -1,0 +1,4 @@
+// 期望：.jni 写 decreases（E0105）与 @trusted（E0112）
+module case
+pub fn f(n: i64) -> i64 { return n }
+pub fn g(n: i64) -> i64 { return n }

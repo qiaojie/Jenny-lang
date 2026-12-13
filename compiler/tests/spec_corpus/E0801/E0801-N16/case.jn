@@ -1,0 +1,29 @@
+// case: E0801-N16
+// spec: R01 §3.1、R05 §2.2、R15 §2：包 allow_effects=IO 下，循环 invariant 中调用含 IO 副作用的用户下标算符 @operator("[]") 报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+module case
+import std.io
+
+struct Arr { base: i64 }
+
+impl Arr {
+    @operator("[]")
+    fn at(self, idx: i64) -> i64 {
+        io.println("idx")
+        return self.base + idx
+    }
+}
+
+pub fn bad(n: i64) -> i64 {
+    val a: Arr = Arr { base: 1 }
+    var i: i64 = 0
+    while i < n
+        invariant a[i] >= 0
+    {
+        i = i + 1
+    }
+    return i
+}

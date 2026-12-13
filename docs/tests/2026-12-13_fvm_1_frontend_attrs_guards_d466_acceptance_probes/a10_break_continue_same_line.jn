@@ -1,0 +1,7 @@
+// 期望 E0105（2 处）：break/continue 后同行接语句
+fn f() -> i64 {
+    var i: i64 = 0
+    while i < 10 { i = i + 1 break i = 3 }
+    while i < 20 { i = i + 1 continue i = 3 }
+    return i
+}

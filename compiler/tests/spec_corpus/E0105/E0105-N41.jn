@@ -1,0 +1,16 @@
+// case: E0105-N41
+// spec: R14 附录 A（WhileStmt）：同一 while 循环至多一条 decreases 子句
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        decreases n - i
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return i
+}

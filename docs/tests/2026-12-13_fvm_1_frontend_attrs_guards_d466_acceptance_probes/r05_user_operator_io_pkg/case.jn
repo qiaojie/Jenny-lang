@@ -1,0 +1,15 @@
+// 包模式（allow_effects = IO）复跑 r05_user_operator_io.jn
+module case
+import std.io
+struct V { x: i64 }
+impl V {
+    @operator("==")
+    fn eq(self, o: V) -> bool { io.println("cmp"); return self.x == o.x }
+}
+fn f(n: i64) -> i64 {
+    val a: V = V { x: 1 }
+    val b: V = V { x: 1 }
+    var i: i64 = 0
+    while i < n invariant a == b { i = i + 1 }
+    return i
+}

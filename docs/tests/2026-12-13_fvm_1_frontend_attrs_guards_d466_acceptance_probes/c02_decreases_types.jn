@@ -1,0 +1,9 @@
+// 期望 E0345×3：decreases 为 f64 / bool / 结构体
+struct S { a: i64 }
+fn f(n: i64, x: f64, b: bool, s: S) -> i64 {
+    var i: i64 = 0
+    while i < n decreases x { i = i + 1 }
+    while i < n decreases b { i = i + 1 }
+    for k in 0..n decreases s { i = i + k }
+    return i
+}

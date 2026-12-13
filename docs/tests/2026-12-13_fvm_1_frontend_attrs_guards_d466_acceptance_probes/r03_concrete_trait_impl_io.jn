@@ -1,0 +1,10 @@
+// 期望 E0801：具体类型上调用 trait 实现方法（只读 self），实现做 IO
+import std.io
+trait Peek { fn peek(self) -> bool }
+struct C { n: i64 }
+impl Peek for C { fn peek(self) -> bool { io.println("x"); return true } }
+fn g(c: C, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n invariant c.peek() { i = i + 1 }
+    return i
+}

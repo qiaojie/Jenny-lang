@@ -1,0 +1,65 @@
+// case: E0105-P4
+// spec: R14 §1.4、附录 A（B2 + x1）：while/for 多行 invariant/decreases（含多分量字典序）、循环头与 { 间换行、is 字段模式后接 invariant 与换行 {
+// expect: -
+// mode: run
+// milestone: M5
+
+enum OptBox { Some { a: i64 }, None }
+
+fn sum_to(n: i64) -> i64 {
+    var i: i64 = 0
+    var acc: i64 = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        invariant acc >= 0
+        decreases n - i
+    {
+        acc = acc + i
+        i = i + 1
+    }
+    return acc
+}
+
+fn sum_for(n: i64) -> i64 {
+    var acc: i64 = 0
+    for k in 0..n
+        invariant 0 <= k && k <= n
+        decreases n - k, acc + 1
+    {
+        acc = acc + k
+    }
+    return acc
+}
+
+fn brace_newline(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn while_is_pattern(b: OptBox) -> i64 {
+    var cur: OptBox = b
+    var out: i64 = 0
+    while cur is OptBox.Some { a }
+        invariant out >= 0
+    {
+        out = out + a
+        cur = OptBox.None
+    }
+    return out
+}
+
+fn good() -> i64 {
+    val a: i64 = sum_to(5)
+    val b: i64 = sum_for(5)
+    val c: i64 = brace_newline(4)
+    val d: i64 = while_is_pattern(OptBox.Some { a: 7 })
+    assert(a == 10)
+    assert(b == 10)
+    assert(c == 4)
+    assert(d == 7)
+    return a + b + c + d
+}

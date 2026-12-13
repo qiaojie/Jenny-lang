@@ -1,0 +1,15 @@
+// case: E0105-N48
+// spec: R14 附录 A（FnHeader := { ContractClause } [ DecreasesClause ]）：函数 decreases 写在 requires / ensures 之前报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64
+    decreases n
+    requires n >= 0
+{
+    if n <= 0 {
+        return 0
+    }
+    return bad(n - 1)
+}

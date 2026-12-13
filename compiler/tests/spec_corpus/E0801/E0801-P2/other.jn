@@ -1,0 +1,5 @@
+module other
+
+struct Counter {
+    x: i64
+}

@@ -57,7 +57,11 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   FieldDecl: nodes(["StructDecl", (n) => (n.members as N[]).some((m) => m.kind === "FieldDecl")]),
   VariantField: nodes(["VariantDecl", (n) => n.recordPayload !== null && nonEmpty(n.recordPayload)]),
   FieldList: nodes(["VariantDecl", (n) => n.recordPayload !== null]),
-  InvariantClause: nodes(["InvariantClause"]),
+  InvariantClause: nodes(
+    ["InvariantClause"],
+    ["WhileStmt", (n) => nonEmpty(n.invariants)],
+    ["ForStmt", (n) => nonEmpty(n.invariants)],
+  ),
   InvariantBlock: nodes(["InvariantBlock"]),
   DelegateClause: nodes(["DelegateClause"]),
   TraitDecl: nodes(["TraitDecl"]),
@@ -76,6 +80,11 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   ErrorSpec: nodes(["ReturnSpec", (n) => n.error !== null], ["TypeResult"]),
   MaskClause: nodes(["FnDecl", (n) => n.mask !== null]),
   ContractClause: nodes(["RequiresClause"], ["EnsuresClause"]),
+  DecreasesClause: nodes(
+    ["FnDecl", (n) => nonEmpty(n.decreases)],
+    ["WhileStmt", (n) => nonEmpty(n.decreases)],
+    ["ForStmt", (n) => nonEmpty(n.decreases)],
+  ),
   // ---- A.4 类型表达式
   TypeParams: nodes(["TypeParam"]),
   GenericParam: nodes(["TypeParam"]),

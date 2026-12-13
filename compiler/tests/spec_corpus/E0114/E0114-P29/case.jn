@@ -1,0 +1,30 @@
+// case: E0114-P29
+// spec: R05 §2.2（P41-Q11）：.jn 实现侧写 decreases、@trusted 与仅在 .jn 的私有 @verify 函数均不触发 E0114/E0115
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+@verify("full")
+fn helper(n: i64) -> i64
+    decreases n
+{
+    if n <= 0 {
+        return 0
+    }
+    return 1 + helper(n - 1)
+}
+
+@trusted("人工审计递归深度")
+pub fn countdown(n: i64) -> i64
+    decreases n
+{
+    return helper(n)
+}
+
+fn good() -> i64 {
+    val r: i64 = countdown(4)
+    assert(r == 4)
+    return r
+}

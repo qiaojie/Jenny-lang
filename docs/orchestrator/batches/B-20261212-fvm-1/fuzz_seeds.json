@@ -5,5 +5,30 @@
     741214000,
     741215000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 741214000,
+      "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-13T03:33:00Z"
+    },
+    {
+      "seed": 741214001,
+      "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T04:52:49.544Z"
+    },
+    {
+      "seed": 741214002,
+      "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T06:13:43.188Z"
+    },
+    {
+      "seed": 741214003,
+      "task_id": "T-20261212-fvm-1-frontend-attrs-guards-d466",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T06:52:37.000Z"
+    }
+  ]
 }

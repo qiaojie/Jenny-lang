@@ -1,0 +1,43 @@
+// case: E0801-P1
+// spec: R01 §3.1、R05 §2.2、R15 §2：纯循环 invariant（含纯辅助函数调用与只读方法）与纯 while/for/fn decreases 合法
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Bounds { lo: i64, hi: i64 }
+
+impl Bounds {
+    fn span(self) -> i64 {
+        return self.hi - self.lo
+    }
+}
+
+fn in_bounds(i: i64, n: i64) -> bool {
+    return 0 <= i && i <= n
+}
+
+fn count_down(n: i64) -> i64
+    decreases n
+{
+    if n <= 0 {
+        return 0
+    }
+    return 1 + count_down(n - 1)
+}
+
+fn good() -> i64 {
+    val rg: Bounds = Bounds { lo: 0, hi: 5 }
+    var i: i64 = 0
+    var acc: i64 = 0
+    while i < rg.span()
+        invariant in_bounds(i, rg.span())
+        decreases rg.span() - i
+    {
+        acc = acc + i
+        i = i + 1
+    }
+    val c: i64 = count_down(4)
+    assert(acc == 10)
+    assert(c == 4)
+    return acc + c
+}

@@ -1,0 +1,3 @@
+[package]
+name = "e0801_n5"
+allow_effects = ["IO"]

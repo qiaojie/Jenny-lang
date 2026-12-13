@@ -1,0 +1,5 @@
+// 期望 E0105：语句级属性语句同行接下一条
+fn f() -> i64 {
+    @trusted("理由") val x: i64 = 1 val y: i64 = 2
+    return x + y
+}

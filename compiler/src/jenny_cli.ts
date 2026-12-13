@@ -106,6 +106,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts type-terms <file...>
                                     规范化类型项导出（命名统一 N1）：按段列出存储/引用
                                     构造位点的拼写无关语义项；--json 输出机器可读 JSON
+  node src/jenny.ts verify <file>   独立形式化验证通道（按需懒加载 src/fv/index.ts；
+                                    当前 FVM-1 占位入口返回退出码 2，求解核排期 FVM-2）
   node src/jenny.ts help            打印本说明
 `;
 
@@ -1467,6 +1469,10 @@ export async function runJennyCli(argv: readonly string[]): Promise<number> {
     console.error(`grammar-check：发现 ${problems.length} 处问题：`);
     for (const p of problems) console.error(`\n✗ ${p}`);
     return 1;
+  }
+  if (cmd === "verify") {
+    const { runVerifyCli } = await import("./fv/index.ts");
+    return runVerifyCli(argv.slice(1));
   }
   return runJennySync(argv);
 }

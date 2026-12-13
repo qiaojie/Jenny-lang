@@ -1,0 +1,12 @@
+// case: E0105-N44
+// spec: R14 附录 A、R05 §2.2（P41-Q11）：decreases 只能写在 .jn 实现侧，写于 .jni 蓝图报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+pub fn fact(n: i64) -> i64 {
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
+}

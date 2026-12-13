@@ -1,0 +1,10 @@
+module lib.a
+import std.io
+pub struct C { pub n: i64 }
+impl C {
+    pub fn tick(mut self) -> bool { self.n = self.n + 1; return true }
+    pub fn peek(self) -> bool { return self.n >= 0 }
+}
+pub fn noisy(x: i64) -> bool { io.println("x"); return x >= 0 }
+pub fn pure_ok(x: i64) -> bool { return x >= 0 }
+pub fn mutp(mut x: i64) -> bool { x = x + 1; return true }

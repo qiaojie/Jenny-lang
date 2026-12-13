@@ -1,0 +1,31 @@
+// case: E0801-N18
+// spec: R05 §2.2、R15 §2（Q2 裁定）：trait 声明包 allow_effects 非空时，dyn Peek 分派只读方法 d.peek() 报 E0801
+// expect: E0801
+// mode: run
+// milestone: M5
+
+module case
+import std.io
+
+trait Peek {
+    fn peek(self) -> bool
+}
+
+struct C { n: i64 }
+
+impl Peek for C {
+    fn peek(self) -> bool {
+        io.println("x")
+        return self.n >= 0
+    }
+}
+
+pub fn bad(d: dyn Peek, n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        invariant d.peek()
+    {
+        i = i + 1
+    }
+    return i
+}

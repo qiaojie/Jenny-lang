@@ -1,0 +1,8 @@
+// 期望零诊断：循环头子句同一行、多条 invariant、for 迭代绑定可见
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    var s: i64 = 0
+    while i < n invariant i >= 0 invariant i <= n decreases n - i { i = i + 1 }
+    for k in 0..n invariant k >= 0 && k < n decreases n - k { s = s + k }
+    return i + s
+}

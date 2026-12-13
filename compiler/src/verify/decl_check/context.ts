@@ -12,6 +12,7 @@ import {
   type CallInst as CallInstNote,
   type ExtSource,
   type Inst,
+  type ResolvedCallee,
   moduleKeyOf,
   NON_CHILD_KEYS,
   typeChildren,
@@ -430,6 +431,10 @@ export const writeCtorInst = (e: Expr, args: readonly TypeExpr[]): void => effec
 
 export const putCallParamModes = (e: Expr, modes: readonly ("mut" | "own" | null)[]): void => effect(() => {
   (e as { inst?: Inst }).inst = { ...e.inst, callParamModes: modes };
+});
+
+export const putCallCallee = (e: Expr, callee: ResolvedCallee): void => effect(() => {
+  (e as { inst?: Inst }).inst = { ...e.inst, callee };
 });
 
 /** 单趟实例化未定形参失败关闭：存在未定槽时当场报 E0345（同起点去重，与原 D41 结算口径一致），不写入含占位的 e.inst */

@@ -392,6 +392,7 @@ function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo): string[
 }
 
 function attrText(a: Attribute): string {
+  if (a.name === "verify" && a.args.length === 0) return '@verify("contracts")';
   if (!a.hasParens && a.args.length === 0) return `@${a.name}`;
   const args = a.args.map((x) => (x.key !== undefined ? `${x.key}=${x.text}` : x.text)).join(", ");
   return `@${a.name}(${args})`;

@@ -1,0 +1,10 @@
+// case: E0112-N31
+// spec: R16 §2（@trusted）：@trusted 空串理由报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@trusted("")
+fn bad(x: i64) -> i64 {
+    return x
+}

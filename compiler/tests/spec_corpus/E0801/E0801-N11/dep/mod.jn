@@ -1,0 +1,12 @@
+module dep
+
+pub struct Counter {
+    pub n: i64
+}
+
+impl Counter {
+    pub fn tick(mut self) -> i64 {
+        self.n = self.n + 1
+        return self.n
+    }
+}

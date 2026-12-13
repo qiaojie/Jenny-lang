@@ -1,0 +1,13 @@
+// 期望零诊断：@trusted 挂 fn 与 6 类简单语句
+struct S { x: i64 }
+@trusted("审计：外部保证")
+fn f(n: i64) -> i64 {
+    @trusted("r1") val a: i64 = n
+    @trusted("r2") var b: i64 = a
+    @trusted("r3") b = b + 1
+    val s: heap S = new heap S { x: 1 }
+    @trusted("r4") drop s
+    @trusted("r5") g(b)
+    @trusted("r6") return b
+}
+fn g(x: i64) -> i64 { return x }

@@ -1,0 +1,50 @@
+// case: E0801-P3
+// spec: R01 §3.1、R05 §2.2、R15 §2（对照 E0801-N12/N13/N17/N18）：无清单单文件模式（trait 声明包隐式 allow_effects = []）下，带 trait 约束的类型形参与 dyn Trait 接收者调用只读 self 方法在循环 invariant / decreases 中合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver count_dyn 带 dyn 形参驱动合成不出实参（good 已真执行全部路径）
+
+trait Reader {
+    fn get(self) -> i64
+}
+
+struct BoxVal { n: i64 }
+
+impl Reader for BoxVal {
+    fn get(self) -> i64 {
+        return self.n
+    }
+}
+
+fn count_generic<T: Reader>(x: T) -> i64 {
+    var i: i64 = 0
+    while i < x.get()
+        invariant 0 <= i && i <= x.get()
+        decreases x.get() - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn count_dyn(d: dyn Reader) -> i64 {
+    var i: i64 = 0
+    while i < d.get()
+        invariant 0 <= i && i <= d.get()
+        decreases d.get() - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn good() -> i64 {
+    val b: BoxVal = BoxVal { n: 3 }
+    val r1: i64 = count_generic(b)
+    val h: heap dyn Reader = new heap BoxVal { n: 4 }
+    val r2: i64 = count_dyn(h)
+    assert(r1 == 3)
+    assert(r2 == 4)
+    return r1 + r2
+}

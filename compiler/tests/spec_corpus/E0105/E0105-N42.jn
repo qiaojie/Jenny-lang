@@ -1,0 +1,15 @@
+// case: E0105-N42
+// spec: R14 附录 A（DecreasesClause）：decreases 子句至少须带一个表达式
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(n: i64) -> i64 {
+    var i: i64 = 0
+    while i < n
+        decreases
+    {
+        i = i + 1
+    }
+    return i
+}

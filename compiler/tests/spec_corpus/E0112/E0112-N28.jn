@@ -1,0 +1,10 @@
+// case: E0112-N28
+// spec: R16 §2（@verify）：非字符串参数报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@verify(1)
+fn bad(x: i64) -> i64 {
+    return x
+}

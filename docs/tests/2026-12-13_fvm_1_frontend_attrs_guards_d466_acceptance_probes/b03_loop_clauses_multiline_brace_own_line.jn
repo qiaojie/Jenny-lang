@@ -1,0 +1,23 @@
+// 期望零诊断：多行子句 + `{` 另起一行 + 带标签 + while-is 绑定
+fn f(n: i64, o: i64?) -> i64 {
+    var i: i64 = 0
+    :outer while i < n
+        invariant i >= 0
+        invariant i <= n
+        decreases n - i
+    {
+        i = i + 1
+    }
+    var p: i64? = o
+    while p is some(v)
+        invariant v >= 0 || v < 0
+        decreases v
+    {
+        p = null
+    }
+    for k in 0..n
+    {
+        i = i + k
+    }
+    return i
+}

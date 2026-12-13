@@ -1,0 +1,8 @@
+// 期望 E0801：内建写方法（Vec.push 经 invariant 中块表达式不便书写，改用 pop 返回可空）
+fn f(n: i64) -> i64 {
+    var v: Vec<i64> = Vec.new()
+    v.push(1)
+    var i: i64 = 0
+    while i < n invariant v.pop() != null { i = i + 1 }
+    return i
+}

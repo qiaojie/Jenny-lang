@@ -1,0 +1,8 @@
+// 期望零诊断：while x is P { x: v } 字段模式后接 invariant
+struct P { x: i64 }
+fn f(n: i64) -> i64 {
+    var i: i64 = 0
+    val p: P = P { x: 3 }
+    while p is P { x: v } invariant v == 3 { i = i + 1; if i > n { break } }
+    return i
+}
