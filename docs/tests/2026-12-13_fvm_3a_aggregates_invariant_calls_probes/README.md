@@ -25,3 +25,13 @@ node src/jenny.ts run <探针> --fn <驱动函数> # jrt 参考执行对拍
 | H07 | `h07_match_patterns_diff.jn` | ① 本地 | 守卫穿透、记录变体、`char` 字面量模式、嵌套元组/可空模式、`is` + `&&` 绑定、`guard is`、`??` 右侧惰性求值，5 函数证毕，jrt 全 pass ✅ | 一致 |
 | H08 | `h08_bitvec_aggregate_fields.jn` | ① 本地 | BitVec 档结构体 `u64`/`i8`/`char` 字段、`T?`、元组：无符号比较正确证伪、`i8` 范围与 `char` 代理项排除证毕、`u64` 加法溢出证伪 ✅ | 一致 |
 | H09 | `h09_paired/rng.jn`（+`rng.jni`） | ⑤ `.jni`/`.jn` 配对 | 可见性只写在 `.jni`：`pub` 方法写坏不变式后调用带契约的私有方法 `peek`，`peek` 记 `unverified_ensures`；`--all` 下 `peek` 因不假设不变式而证伪 ✅ | x13 封堵 |
+
+## 复核轮新增（2026-12-14，验收对象 `cf49fefb`）
+
+报告：[`../2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md`](../2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)。复核时 H01 / H01b 已改为 `FV_UNSUPPORTED_CONSTRUCT`。
+
+| 编号 | 文件 | 构造 | `cf49fefb` 实测 | 期望 |
+| :-- | :-- | :-- | :-- | :-- |
+| R01 | `r01_user_eq_generic_alias_deep.jn` | 分量 `Inner` 有 `impl Eq`：泛型 `Box<Inner>`、`Deep?` 内嵌枚举记录载荷里的 `(i64, AI?)`（`AI` 为别名）、别名元组 `!=`、`ensures` 规约里 `!=`、`Box<Inner>? == Box<Inner>` 混写 | 5 处全部 `FV_UNSUPPORTED_CONSTRUCT` ✅；jrt `q1..q5` 全部 ensures 违例（证明这些都是会被误证的情形） | 失败关闭 |
+| R02 | `r02_operator_eq_variants.jn` | 固有 `@operator("==")`（`HA{a: A}`）、trait 默认体织入的 `@operator("==")`（`HB{b: B}`）、按实例 `impl Eq for W<i64>`（`HW{w: W<i64>}`、`(W<i64>, i64)`） | `o1`/`o3`/`o4` 失败关闭 ✅；**`o2` 证毕 ❌**，jrt `q2` ensures 违例 | 失败关闭 |
+| R03 | `r03_trait_default_woven_eq.jn` | `B` 经 `impl AlwaysEq for B {}` 从 trait 默认体获得 `@operator("==")`：顶层 `B == B`、`(B, i64)`、`B?` | 顶层失败关闭 ✅；**元组 `tup` 与可空 `opt` 证毕 ❌**；jrt `q0..q2` 全部 ensures 违例；基线 `8cf01e03` 三处全部失败关闭 | 失败关闭 |

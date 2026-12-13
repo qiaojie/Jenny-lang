@@ -169,3 +169,14 @@
   - `/tmp` 导出副本撤回变异自证：**2/2 击杀**（M6 撤回构造点 `struct_invariant` 发射条件 `exit=1, 42640ms` 仅由构造点专属负例锁击杀；M7 撤回递归自定义 `Eq` 检查 `exit=1, 45048ms` 由单元矩阵与 H01/H01b 锁双重击杀）；
   - 主控自检 `node tools/orchestrator.ts verify`（提交 `8d815df7`，耗时 689.4s，已入账）：`preflight` 通过、`impact_scan` 0 预期外、`patch_census` 合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`、`regress` **50/50**、`regress --catalog` **一致**。
 - **台账闭环**：无需更新台账（详见任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` §10 & §13）。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收线**：`claude-acceptance`（2026-12-14，返工复核轮）；验收对象 `cf49fefb`；报告 [`2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md`](../tests/2026-12-13_fvm_3a_aggregates_invariant_calls_acceptance_rework.md)；新增探针 R01～R03（见探针目录 README）。
+- **门禁**：主控事实块 `regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `382505001` 健全性缺陷 0；验收线复测 fv 双层套件单元 12/12、Z3 42/42。
+- **已完成**：首轮 H01 / H01b 及泛型、别名、深层嵌套、固有 `@operator("==")`、按实例 `impl Eq` 等变体均失败关闭；构造点专属锁补齐，首轮存活的 V4 撤回变异现被击杀；本轮新增拦截的撤回变异 V7 也被击杀。
+- **仍未解决（本单健全性缺陷 1 个，与首轮同根因）**：分量类型的 `==` 来自 trait 默认体织入的 `@operator("==")`（规范 `R03 §1.2` 第 2 条“相等比较桥接”明文等价于 `impl Eq`）时，把它包进元组、可空或结构体后 fv 仍按结构相等编码并证毕，jrt 实跑 ensures 违例（R02 `o2`、R03 `tup` / `opt`；基线 `8cf01e03` 全部失败关闭）。
+- **为什么交用户**：同一根因连续两轮复发（铁律 5）；彻底修法需要把“类型的 `==` 由谁提供”的判定从 `verify/decl_check` 下沉到中立层 `sema/**` 供 fv 复用，而交接单 §1 禁止本单触碰 `sema/**`。选项与利弊见报告 §7 与回执。
