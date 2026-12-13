@@ -119,3 +119,18 @@
    - `docs/ledger/spec_gap_ledger.md` 中 `G-65` 按只追加规则标“待验收（已回填落地）”；
    - 任务日志 `docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md` 逐项标明“根本解决 / 临时补丁”并只报实测；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-13）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【码号裁定】SPIN_EVAL_ERROR 不得使用 E0354：已拍板的 P-23b 附录 F Q2（2026-12-11）明确把 E0354 定为 E0354_ITER_FN_RECURSION_OR_DEPTH，拍板后登记，随 Wave 2B 落地。P-30 §3.3.1 #2 与附录 F.4 #2 规定合入时取下一空号、不预占，所以本单改登记 E0355_SPIN_EVAL_ERROR（R15 现行表和全部活跃提案中 E0355 都未占用；P-30 附录 B.3 #5 只是旧草案提到过这个号）。设计卡、spec_corpus 目录（改为 E0355/）、单测、R15/R19 正文中的 E0354 一律同步改为 E0355；R15 不得登记或预留 E0354；diagnostics/run_tests.ts 的计数断言照常 +1。
+- 【确认项 #1 答复：同意】直接标量常量表达式不经 const fn/const {} 时，出错继续报 E0344：顶层 const 依据 R01 §1 第 50 行；@spin if 条件里调用非 const 函数、溢出、除零依据 R19 §2 第 61 行。进入 const fn 调用或 const {} 求值之后，溢出、除零、MIN%-1、移位越界、下标越界一律报 SPIN_EVAL_ERROR（E0355），依据交接单 §2.1 #2。R19 正文要把这条分界写明，两侧各附一个示例。
+- 【确认项 #2 答复：同意，附限定】顶层或成员 `const X: T` 的声明类型不满足可回填值域时继续报 E0344（R01 §1 第 50 行同族）；const fn 的具体返回类型、const {} 的结果类型不可回填时报 E0355。去掉 str 有 P-30 §3.3.2 第 3 条和交接单 §2.3 #2 作依据，但要同批把可回填值域明文写进 R01 §1 的 const 条款（第 50 行一带）和 R19，并改掉 ctfe.ts verifyConstDecl 报错文案中“字节切片”的旧说法。限定：泛型 const fn 的返回类型或形参只要含未实例化类型形参 T，就不要因为“T 无约束、可能是 String 或视图”在定义处报错；可回填检查放到具体调用点代入之后，以及 const {} 和顶层 const 的回填出口处做（静态代入类型加动态 isLiftableConstVal 双检）。依据是 P-30 附录 F.4 和 G.3 #3：定义处按普通泛型检查，只在具体调用点求值。
+- 【确认项 #3 答复：同意，附三条约束】(a) 本单只改 library/builtin/scalars.jni，不开放 string.jni 中 literal 的 len/is_empty/byte_at（交接单 §2.2 范围之外）。(b) scalar 的 Eq/Ord/Hash/Default/Clone 都实现在 impl Trait 中，按 P-30 §3.3.2 第 3 条不能标 const；在 R19 或 R17 注明“const fn 里比较大小用运算符，不调用 .cmp()/.eq()/.clone()”。(c) 每个标 const 的 f32/f64 方法，ConstEval 结果都必须与 jrt 和 C99 运行期现有实现逐位一致，包括 min/max/clamp 遇 NaN 和 ±0.0 的取舍、round 与 round_ties_even 的舍入、sqrt、fract；mul_add 必须真正单次舍入的融合乘加，不能用 JS 双精度 a*b+c 代替。做不到逐位一致的方法就不标 const，按失败关闭处理，并写进任务日志“需留意事项（告知）”；E50 差分要对每个标 const 的浮点方法覆盖边界输入。不臆造 div_euclid/rem_euclid/midpoint 和整数 abs，同意。
+- 【确认项 #4 答复：同意】依据 P-30 §3.5 第 1 条第 2 款：.jni 中严禁写 const fn 函数体和 const {} 块。.jni 任意围栏中出现 ConstBlockExpr 或带体 const fn 一律报 E0105_JNI_PARSE_ERROR，与现行 spin_prune.ts checkSpinIfInBlueprint 对 @spin if 的报法一致。
+- 【补触点】(1) compiler/src/jenny_cli.ts：第 80–81 行帮助文字中的 --target-os 和 --target-arch 取值列表，以及第 290 行一带的非法取值报错文案，都要随 G-65 补上 x86、arm、freebsd；单独写 --target-arch=x86/arm 时与指针宽度的关系沿用现有语义，不新增报错，在日志里写明。(2) C99 浮点位模式辅助 jn_const_f32_bits/jn_const_f64_bits：如果落在 runtime/c99/rt_core.h，要列进触点矩阵；并逐一确认所有发射位置都能用函数调用，文件作用域静态初始化器里函数调用不是常量表达式。如需在 compiler/runtime/ 新增 jrt 辅助，同步登记 lower_import_guard.ts。(3) verify/decl_check/type_utils.ts:83 的 EXPR_KINDS 已含 ConstBlockExpr，补进矩阵并标“不改”。
+- 【浮点差分口径】规范只要求 ConstEval 结果规范化为正静默 NaN，运行期 C99 不做规范化（x86 默认 NaN 带符号位）。所以 E50 中“const { f(x) } == f(x) 比特级一致”只对非 NaN 结果逐位比较，-0.0、±Inf、次正规数也逐位比。会产生 NaN 的用例，两侧都断言 is_nan()，编译期一侧另断言 to_bits() 等于规范值 0x7ff8_0000_0000_0000 / 0x7fc0_0000；不要求运行期 NaN 位模式与编译期一致。
+- 【推导边界落文】const fn 内禁 try_as、?、raise、catch、mask 和 Unsafe，在 R19 正文里分别注明推导依据：R14 ConstFnDecl 已禁止 `! E` 返回和 mask 子句；try_as 是未标 const 的内建方法；能力标签禁令见 P-30 §3.3.2 第 2 条。闭包字面量（ClosureExpr）和 const {} 内的 return 没有直接条文，作为本版失败关闭边界实现，并在任务日志“需留意事项（告知）”中逐条列出，方便验收时让用户知情；不再增加设计卡 FC-5 以外的新禁令。
+- 【补探针】(1) 依赖模块 .jni 中写 `pub const X: T = f(...)`，f 是 pub const fn，配对 .jn 有函数体；在导入方用 jrt 和 C99（64 位与 32 位）各跑一次，确认值一致。(2) @spin if 条件中调用本模块 const fn 的正例，再配一个跨模块仍报 E0109 的反例。(3) 撤回变异再加两刀：撤回 blueprint_signature.ts 的 const 修饰符比对（E0114 语料必须变红）；撤回 .jni 中 ConstBlockExpr 的禁令（p13 等价语料必须变红）。
+- 【小修正】批次种子区间以 docs/orchestrator/batches/B-20261213-s3-spin-3/fuzz_seeds.json 的 seed_range [821093000, 821094000] 为准，设计卡 §8 写成半开区间的地方改成一致写法；领号时追加到该批次表的 allocations。
