@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
+| T-20261214-p23b-p39-2-iter-fn-into-iterate | Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-p23b-p39-2-iter-fn-into-iterate | [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -100,6 +100,12 @@
 
 - **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6s
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-14 05:42:22 +09:00）
+
+- **做了什么**：已修复导致主控预检失败的交接单小节顺序问题：上一轮将返工完成情况汇总插在了验收结论之前，现已移至文末验收结论之后。仅调整了交接单文档，代码与测试保持在已入账验证的提交上，预检全部 8 项检查已重新实测通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m · 测试耗时 0s · Token 25.8k（in 20.9k / out 5.0k / think 807 / cache 923.9k） · 4 轮
+- **相关产出**：提交 `306e4c7d` · [docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,9 +113,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-p23b-p39-2-iter-fn-into-iterate · Wave 2B 首拍：P-23b v1.2 用户 iter fn / yield 原位展开与 P39-2 into_iterate(own self) 消费迭代协议全栈落地
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h54m（Agent 2h25m + 测试 29m9s）
-- **累计 Token 与费用**：agy 3.04M · claude 20.26M ($9.04)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h55m（Agent 2h26m + 测试 29m9s）
+- **累计 Token 与费用**：agy 3.06M · claude 20.26M ($9.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [交接单](../../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md) · [详细流水](runs/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **需你留意的任务事项（共 7 项）**：
   - 新登记并根治基线 C99 for own 提前返回/可恢复故障时未析构剩余元素的缺陷台账 D476（统一纳入 __fr 游标感知清理槽，ASan/LSan 与 E46 零泄漏）。

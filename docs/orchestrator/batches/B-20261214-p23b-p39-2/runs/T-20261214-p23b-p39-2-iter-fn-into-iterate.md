@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261214-p23b-p39-2-iter-fn-into-iterate.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261214-p23b-p39-2
-- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：c4bfcd82
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
-- 耗时拆解：总 2h54m（Agent 2h25m + 测试 29m9s）；消耗：agy 3.04M · claude 20.26M ($9.04)
+- 工作分支：orch/T-20261214-p23b-p39-2-iter-fn-into-iterate；最新提交：ae964d6b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 1 次；第 0 步退回 0 次
+- 耗时拆解：总 2h55m（Agent 2h26m + 测试 29m9s）；消耗：agy 3.06M · claude 20.26M ($9.04)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-12-14 05:20:36 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-14 05:41:11 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a490dae3 |
 | 2026-12-14 05:41:19 +09:00 | PREFLIGHT | IMPLEMENTING | 预检失败，带日志回实施（重试 1/2） |
+| 2026-12-14 05:42:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 306e4c7d |
 
 ## 主控实测
 
