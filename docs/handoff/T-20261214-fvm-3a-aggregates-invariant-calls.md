@@ -151,3 +151,21 @@
   1. 聚合体 `==` / `!=` 按类型递归检查全部分量，任一分量有用户 `Eq`（`impl Eq` 或 `@operator("==")`）即 `FV_UNSUPPORTED_CONSTRUCT`，复用 sema 已有 trait 实现索引；补 H01 / H01b 四种外层形态的 Z3 失败关闭锁，并保留全自动合成 `Eq` 的正例；
   2. 补只能由构造点抓住的负例（私有 `@verify` 函数构造坏 `S` 后不经 `pub` 出口），并实测击杀 V4；
   3. 任务日志追加返工记录（逐项标根本 / 临时），本文末追加 `## 完成情况汇总（返工）`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工提交**：`8d815df71`（仅改动 `compiler/src/fv/{adt,vir_lower}.ts` 与 `compiler/tests/fv/{unit_tests,z3_soundness_tests}.ts`，严格零越界，零模块级可变状态）
+- **返工修复与定性**（全部 3 项为**根本解决**，0 项临时补丁）：
+  1. **聚合体 `==`/`!=` 递归分量用户 `Eq` 失败关闭**（`R03 §1.2` 第 2 条）：在 `adt.ts` 新增 `ProgramTypeIndex.eqImplDecls` 与递归 `typeExprContainsUserEq` / `virTypeContainsUserEq`，在 `vir_lower.ts` `BinaryExpr` `==`/`!=` 分支按操作数类型递归展开别名与泛型实例化，逐一检查结构体字段、枚举全部变体载荷、元组分量与 `T?` 内层；复用 `sema/type_subst.ts#pickMatchingImplDecl`、`sema/const_eval.ts#ConstIntIndex.explicitEqTypes` 与 `core/operator_attr.ts#operatorOf`（零按名查表），任一分量含显式 `impl Eq` 或 `@operator("==")` 即报 `FV_UNSUPPORTED_CONSTRUCT`；
+  2. **H01/H01b 健全性锁 + 自动合成 `Eq` 正例**：在 `unit_tests.ts` 与 `z3_soundness_tests.ts` 补齐结构体 `Outer{i: Inner}`、元组 `(Inner, i64)`、可空 `Inner?`、枚举载荷 `E.A(Inner)`（另覆盖泛型 `Box<Inner>` 与 `@operator("==")`）全部失败关闭锁，并保留 4 种外层全自动合成 `Eq` 的聚合体相等正例证毕；
+  3. **构造点专属负例锁（击杀 V4）**：在 `z3_soundness_tests.ts` 补齐 `@verify("contracts")` 私有函数 `priv_bad_ctor` 构造 `Pair { lo: 10, hi: 0 }` 后只读字段的负例，断言 `kind === "struct_invariant"` 证伪且精确落点于第 8 行构造表达式。
+- **返工提交态实测验证**（基于 `8d815df71`）：
+  - G2 红态确认：修改前 `z3_soundness_tests.ts` 实测 `41 通过 / 1 失败`（H01/H01b 精准报红）；
+  - `tsc -p .`：0 错误；`E43` `lower_import_guard`：153 文件 0 违规（47/47 自检）；`E37` `state_guard`：9/9 一致（27/27 自检）；
+  - `FVM-2/3a` 双层套件（`cd compiler && node tests/fv/run_tests.ts`）：纯 Node 单元 **12/12 通过**；真实 Z3（`Z3 version 5.4.1 - 64 bit`）健全性套件 **42/42 通过**（非线性乘除 5 目标：4 证毕、1 证伪、0 unknown，1036ms）；
+  - `/tmp` 导出副本撤回变异自证：**2/2 击杀**（M6 撤回构造点 `struct_invariant` 发射条件 `exit=1, 42640ms` 仅由构造点专属负例锁击杀；M7 撤回递归自定义 `Eq` 检查 `exit=1, 45048ms` 由单元矩阵与 H01/H01b 锁双重击杀）；
+  - 主控自检 `node tools/orchestrator.ts verify`（提交 `8d815df7`，耗时 689.4s，已入账）：`preflight` 通过、`impact_scan` 0 预期外、`patch_census` 合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`、`regress` **50/50**、`regress --catalog` **一致**。
+- **台账闭环**：无需更新台账（详见任务日志 `docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md` §10 & §13）。

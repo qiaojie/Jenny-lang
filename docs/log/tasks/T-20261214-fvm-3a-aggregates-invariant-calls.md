@@ -310,7 +310,7 @@
 
 - **规范灰区：trait 实现方法与 `pkg` 函数不算 `struct invariant` 边界（建议入台账）**：按第 0 步确认项 4 答复，本单对 `drop(own self)` 析构钩子（经中立层 `core/drop_hook.ts#isDropHook` 判定）及未显式标 `pub` 的 `impl Trait for S` 方法与 `pkg` 函数统一按私有不变式语义处理（入口不自动假设 `S.invariant`，出口/调用点不发 `struct_invariant`），与 `structInvariantWeavePolicy` 显式 `pub` 判据对齐；鉴于 `pkg` 函数与 `impl Trait for S` 是否应作为跨模块不变式边界在规范中存在灰区，建议由项目负责人/验收线评估是否入台账跟踪。
 - **`D474` 失败关闭防线继续保留**：虽然 `D474` 已于 2026-12-14 拍板按签名层形参解析契约，但 `jrt`/C99 尚未同步修改；按交接单 §1 要求，本单完整保留返回点遮蔽形参时的 `FV_UNSUPPORTED_CONSTRUCT` 失败关闭防线，不提前放宽。
-- **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；实现已在 `vir_lower.ts:730` 同时检查两者，防止将自定义 `Eq` 误降级为 SMT 结构相等。
+- **自定义 `impl Eq` 实测坑点**：实测确认用户手写 `impl Eq for S` 时，`BinaryExpr("==")` 的 `inst.opCall` 为 `undefined`、由 `inst.callee = { kind: "fn" }` 承载（自动派生结构相等则为 `undefined` 或 `builtin`）；返工轮已进一步在 `adt.ts#typeExprContainsUserEq` / `vir_lower.ts` 递归检查聚合体全部分量（结构体字段、枚举各变体载荷、元组分量、`T?` 内层及泛型实例化），复用 `sema/type_subst.ts#pickMatchingImplDecl`、`sema/const_eval.ts#ConstIntIndex.explicitEqTypes` 与 `core/operator_attr.ts#operatorOf`（零按名查表）；另排查到 `sema/const_eval.ts:758` 对 `@operator("==")` 误用带引号原串 `x.text === "=="` 比较，因本单严禁修改 `compiler/src/sema/**`，未越界修改 `const_eval.ts`，改为在 `adt.ts` 通过 `core/operator_attr.ts#operatorOf` 完整兜底并提醒后续排查。
 - **`fuzz` 种子号段核对**：本单严格只改 `compiler/src/fv/**` 与 `compiler/tests/fv/**`（不碰前端检查器、`jrt` 或既有后端），未触发需自跑 fuzz 的改动；本批次 `docs/orchestrator/batches/B-20261214-fvm-3a/fuzz_seeds.json` 号段 `[382505000, 382506000]` 与全局 `docs/tests/fuzz_seeds.json` 零重叠。
 - 台账闭环：无需更新台账：交接单仅要求保留 D474 失败关闭防线（不提前放宽，不关闭或改写 D474），未点名需更新的台账编号；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严禁修改规范目录。
 
@@ -405,3 +405,44 @@
 
 - 本单范围外能力按规划留待后续切片：`[]T` / `mut []T` / `[N]T`、视图别名描述符、`Elem_T` 透明泛型与 `R17`/`P-42` 内建表（留待 `FVM-3b`）；回归门禁接入 `E51`/`E52` 与示例工程（留待 `FVM-4`）；`D474` 遮蔽放宽（等 `jrt`/C99 同步更新后再处理）。
 - 当前状态：**🔎 自检通过，待独立验收**。
+
+---
+
+## 13. 返工记录（REWORK #1，2026-12-13）
+
+- **返工代码提交**：`8d815df71`（`[agy-code] feat(compiler): FVM-3a 返工——递归拦截聚合体分量自定义 Eq（impl Eq / @operator("==")）与补齐构造点专属负例锁；单元 12/12、Z3 42/42 全过`）
+- **改动文件**：`compiler/src/fv/adt.ts`、`compiler/src/fv/vir_lower.ts`、`compiler/tests/fv/unit_tests.ts`、`compiler/tests/fv/z3_soundness_tests.ts`（严格零越界，零新增模块级可变状态）。
+
+### 13.1 返工修复项与定性清单（全部根本解决，0 项临时补丁）
+
+| 编号 | 返工条目 | 定性 | 落实方式与落点 |
+| :-: | :--- | :-: | :--- |
+| 1 | 聚合体 `==`/`!=` 递归分量自定义 `Eq`（`impl Eq` / `@operator("==")`）失败关闭（规范 `R03 §1.2` 第 2 条） | **根本解决** | `adt.ts:207,366-390,1152-1290`（`ProgramTypeIndex.eqImplDecls` + `typeExprContainsUserEq` + `virTypeContainsUserEq`）与 `vir_lower.ts:806-826`：复用 `sema/type_subst.ts#pickMatchingImplDecl`、`sema/const_eval.ts#ConstIntIndex.explicitEqTypes` 与 `core/operator_attr.ts#operatorOf`/`traitMemberOf`（不另建按类型名查的表），递归展开类型别名与泛型实例化，逐一检查结构体字段、枚举全部变体载荷、元组分量与 `T?` 内层，任一分量含用户 `Eq` 即报 `FV_UNSUPPORTED_CONSTRUCT`（`opt == null` 纯判空标签仍保留独立通道）。 |
+| 2 | 验收探针 H01/H01b 四种外层形态健全性锁 + 自动合成 `Eq` 正例 | **根本解决** | `unit_tests.ts:112-117` 与 `z3_soundness_tests.ts:1861-2029`：覆写全部 4 种外层形态（结构体 `Outer{i: Inner}`、元组 `(Inner, i64)`、可空 `Inner?`、枚举载荷 `E.A(Inner)`，`Inner` 有 `impl Eq` 恒返回 `true`），额外覆盖泛型 `Box<Inner>` 与 `@operator("==")` 分量，均断言退出码 `1`、`status === "unsupported"`（非 `verified`）且含 `FV_UNSUPPORTED_CONSTRUCT`；同组保留 4 种外层均为自动合成 `Eq` 的聚合体相等正例证毕。 |
+| 3 | 构造点专属负例锁（私有函数构造非法 `S` 后仅读字段） | **根本解决** | `z3_soundness_tests.ts:2031-2051`：`@verify("contracts")` 私有函数 `priv_bad_ctor` 构造 `Pair { lo: 10, hi: 0 }` 后只读 `s.lo`（不经 `pub` 出口也不传 `pub fn`），断言退出码 `1`、`status === "falsified"`、存在 `kind === "struct_invariant"` 的证伪目标且位置精确落在第 8 行构造表达式。 |
+
+### 13.2 返工实测验证结果（提交态 `8d815df71`）
+
+1. **G2 先写用例跑红**：修改代码前运行 `cd compiler && node tests/fv/z3_soundness_tests.ts`，实测 `通过 41，失败 1`（`H01/H01b` 健全性锁精准报红：`Outer{i: Inner} ==` 误判 `verified` 退出码 `0`；构造点专属负例锁通过）。
+2. **静态守卫与类型检查**：
+   - `cd compiler && npm run typecheck`（`tsc -p .`）：**0 错误**；
+   - `node compiler/tools/lower_import_guard.ts`（`E43`）：扫描 **153 个文件，0 处导入方向违规**，规则自检 **47/47** 通过；
+   - `node compiler/tools/state_guard.ts`（`E37`）：`src` 扫描 **9 项**（与登记完全一致），规则自检 **27/27** 通过。
+3. **FVM-2/3a 双层测试套件（`cd compiler && node tests/fv/run_tests.ts`）**：
+   - **纯 Node 单元与 SMT-LIB2 快照套件**：**12/12 通过，0 失败**；
+   - **真实 Z3 健全性套件**（`Z3 version 5.4.1 - 64 bit`）：**42/42 通过，0 失败**（非线性乘除：目标 5，证毕 4、证伪 1、unknown 0，耗时 1036ms）。
+4. **`/tmp` 导出副本撤回变异自证（基于 `git archive HEAD`，2/2 立即击杀）**：
+
+| 变异编号 | 撤回目标 | 退出码 | 耗时 | 击杀用例 |
+| :-: | :--- | :-: | :-: | :--- |
+| **M6** | 撤回 `vir_lower.ts` 构造位点 `struct_invariant` 发射条件（`!ctx.inSpecExpr && ctx.level !== "panic_free" && ...` → `false`） | `1` | `42640ms` | `FVM-3a 构造点专属负例锁：私有函数构造非法 S 后仅读字段（不经 pub 出口也不传 pub fn）必在构造表达式证伪 struct_invariant`（专属击杀） |
+| **M7** | 撤回 `vir_lower.ts` 聚合体分量递归自定义 `Eq` 拦截（`if (leftHasUserEq \|\| rightHasUserEq)` → `if (false)`） | `1` | `45048ms` | 单元 `FC-1/FC-2/...` 失败关闭矩阵 + Z3 `FVM-3a 健全性锁 H01/H01b` 双重击杀 |
+
+5. **主控统一自检（`node tools/orchestrator.ts verify`，提交 `8d815df7`，耗时 689.4s，已由主控入账）**：
+   - `preflight`：通过（已跳过第 2 项三件套闭环，留待 PREFLIGHT 核对）；
+   - `[PASS] 6 impact_scan`：与 `impact-predict` 完全一致，0 预期外语料变化；
+   - `[PASS] 8 patch_census`：合计 `S=102 F=43 T=5 R=214 W=166 K=33 G=13`（与基准 `develop` 零增量）；
+   - `[SKIP] 9 形式化证明与向量同步门禁`：未触及 `formal/` 触发路径；
+   - `regress`：**50/50** 通过；
+   - `regress --catalog`：**一致**。
+6. **当前状态**：**🔎 自检通过，待独立验收**。
