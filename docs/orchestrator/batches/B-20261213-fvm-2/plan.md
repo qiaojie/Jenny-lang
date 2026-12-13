@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.m | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 | P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P03 | T-20261213-fvm-2-scalar-loop-smt-z3 | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A（vir_lower.ts emitReturnEnsures 与 IdentExpr 的 lookupL | 高 | 待处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -81,6 +82,12 @@
 - **做了什么**：主控预检通过；全量 regress 复用上一轮在 1a73bbea 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261213-fvm-2-scalar-loop-smt-z3。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 14s
 - **相关产出**：提交 `0ff9bc2e`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-13 19:38:31 +09:00）
+
+- **做了什么**：这一单写出了 jenny verify 的标量验证核。实施方报的测试结果我都复现了，87 条对抗探针也符合预期。但发现两种情况下验证器会把违反契约的函数判成“证毕”：一是函数体里用同名局部变量遮蔽了形参，ensures 会去读那个局部变量；二是 @trusted 语句里通过 mut 参数调用别的函数改了变量，这个修改没被计入。两处都是局部修复，所以退回返工；另外补 3 处测试锁。jrt 运行期也有第一种问题（基线就有），已登记 D474，等你裁定契约里的名字到底指形参还是返回点的变量。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 23m23s · 测试耗时 2m33s · Token 10.87M（in 142 / out 71.4k / think 28.3k / cache 10.58M） · $5.28 · 73 轮
+- **相关产出**：提交 `391614c8` · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance.md) · [docs/tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md](../../../tests/2026-12-13_fvm_2_scalar_loop_smt_z3_acceptance_probes/README.md)（共 93 个探针文件） · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -88,9 +95,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 51m37s（Agent 30m48s + 测试 20m49s）
-- **累计 Token 与费用**：agy 1.12M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h17m（Agent 54m10s + 测试 23m23s）
+- **累计 Token 与费用**：agy 1.12M · claude 10.87M ($5.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 - **需你留意的任务事项（共 3 项）**：
   - 依用户决策 Q1 选 A，本单同步更新了 compiler/tests/parser/run_tests.ts:546-564 的 FVM-1 占位测试为 FVM-2 真实 CLI 懒加载冒烟断言，其余改动严格限定在 compiler/src/fv/** 与 compiler/tests/fv/**。

@@ -12,3 +12,8 @@
 - 发现于：STEP0_IMPL，2026-12-13 18:28:25 +09:00
 - 现象：完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fvm-2-scalar-loop-smt-z3）第 0 步触点扫描发现，现行回归门禁 E8 运行的 compiler/tests/parser/run_tests.ts（第 546–564 行）仍硬编码断
 
+## P3：验收返工
+
+- 发现于：ACCEPTING，2026-12-13 19:38:31 +09:00
+- 现象：验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A（vir_lower.ts emitReturnEnsures 与 IdentExpr 的 lookupLocal 路径）：ensures 里除 result/old 外的名字必须解析到函数签名层的形参绑定，不能在返回点作用域按名字重查；在 D474 口径裁定前，最低要求是形参名在返回点被内层绑定遮蔽、且 ensures 引用了它时报 FV_UNSUPPORTED_CONSTRUCT；补 s03/s08/s10（含 .jni 配对）反例锁。；缺陷 B（vir_lower.ts collectTrustedWrites）：AssignStmt.value 与 ValStmt/VarStmt 初始值要和 ExprStmt 一样检查调用或未知副作用并失败关闭（或精确收集 mut 实参写入的局部变量并入写入集）；补 w04/w06 与复合赋值右侧调用 x += g(mut y) 的反例锁。；测试锁：在 z3_soundness_tests.ts 补齐能杀死 MB（BitVec 档无符号比较被改成有符号）、MF（删掉 void 落尾 ensures 检查）、MG（半开 for 隐含不变式 i <= hi 收紧为 i < hi）的反例，并在任务日志记录三刀复跑击杀结果。；（可选、不阻塞）@trusted val y = … 之后读 y 报“无法解析标识符”失败关闭（w02），属完备性缺口，可以顺手修，也可以在日志里注明留给 FVM-3a。
+

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261213-fvm-2
-- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：0ff9bc2e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 51m37s（Agent 30m48s + 测试 20m49s）；消耗：agy 1.12M
+- 工作分支：orch/T-20261213-fvm-2-scalar-loop-smt-z3；最新提交：391614c8
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h17m（Agent 54m10s + 测试 23m23s）；消耗：agy 1.12M · claude 10.87M ($5.28)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-13 18:29:08 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-13 19:12:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 1a633530 |
 | 2026-12-13 19:12:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（复用上一轮全量 regress 结果），已推送 orch/T-20261213-fvm-2-scalar-loop-smt-z3 |
+| 2026-12-13 19:38:31 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 2 个，自主返工） |
 
 ## 主控实测
 
@@ -25,7 +26,12 @@
 - verify：通过 @1a73bbea（第 1 次，1234.9s；regress 50/50）
 - 预检分步耗时：preflight 14s · regress --catalog 0s；合计 14s
 - preflight：退出码 0；regress 50/50（复用 1a73bbea）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --fast） 1m46s · regress --catalog 0s · 导出基准树 1s · patch_census 1s · fuzz 44s；合计 2m33s
+- regress --full --fast：50/50（全量复用 PREFLIGHT 在 1a73bbea 上的实测；E16x --full --fast 本次实跑通过）
+- patch_census：| 合计 | 101 | 42 | 5 | 214 | 165 | 33 | 13 |
+- impact_scan：可比 9763 个，预测外 0 处
+- fuzz：种子 412084000，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
