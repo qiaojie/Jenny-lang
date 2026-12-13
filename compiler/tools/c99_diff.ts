@@ -67,6 +67,7 @@ import {
 } from "../src/backend/js/run.ts";
 import { prepareCheckedCoreProgram } from "../src/check_file.ts";
 import { resolveTargetConfig, type TargetConfigOverrides } from "../src/sema/target_config.ts";
+import { collectSystematicConstParityPrograms } from "../tests/sema/const_fn_tests.ts";
 import { entryFilePathsOf } from "../src/resolve/stamp_package.ts";
 import {
   lastTypeArgs,
@@ -1855,7 +1856,8 @@ type DiffTask =
         | "generic_pred_matrix"
         | "generic_own_join_and_gc"
         | "const_fn_and_primitives"
-        | "const_fn_cross_module_pkg";
+        | "const_fn_cross_module_pkg"
+        | "const_fn_systematic_parity";
       readonly tmpRoot: string;
       readonly has32: boolean;
     };
@@ -3604,7 +3606,14 @@ function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: strin
 
 function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
   const specs: readonly (readonly [
-    "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes" | "generic_pred_matrix" | "generic_own_join_and_gc" | "const_fn_and_primitives" | "const_fn_cross_module_pkg",
+    | "top_stmt_expr"
+    | "ptr_width_64_vs_32"
+    | "gc_policy_modes"
+    | "generic_pred_matrix"
+    | "generic_own_join_and_gc"
+    | "const_fn_and_primitives"
+    | "const_fn_cross_module_pkg"
+    | "const_fn_systematic_parity",
     string,
   ])[] = [
     ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
@@ -3614,6 +3623,7 @@ function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boole
     ["generic_own_join_and_gc", "G8:spin_if:generic_own_join_and_gc"],
     ["const_fn_and_primitives", "G8:const_fn:const_fn_and_primitives"],
     ["const_fn_cross_module_pkg", "G8:const_fn:const_fn_cross_module_pkg"],
+    ["const_fn_systematic_parity", "G8:const_fn:const_fn_systematic_parity"],
   ];
   const tasks: DiffTask[] = [];
   for (const [subKind, id] of specs) {
@@ -4233,6 +4243,36 @@ pub fn run_const_eq_runtime() -> i64 {
     );
     const r = diffSingleFileAllFns("G8", task.id, mainPath, opts, {}, ["run_cross"], {}, task.has32);
     return { result: r };
+  }
+
+  if (task.subKind === "const_fn_systematic_parity") {
+    const progs = collectSystematicConstParityPrograms();
+    let totalChecks = 0;
+    for (const p of progs) {
+      const fPath = join(dir, `${p.id}.jn`);
+      writeFileSync(fPath, p.src, "utf8");
+      const r = diffSingleFileAllFns(
+        "G8",
+        `${task.id}:${p.id}`,
+        fPath,
+        opts,
+        {},
+        ["__const_parity_entry"],
+        {},
+        task.has32,
+      );
+      if (r.status !== "pass") return { result: { ...r, id: `${task.id}:${p.id}` } };
+      totalChecks += p.checkedCount;
+    }
+    return {
+      result: {
+        group: "G8",
+        id: task.id,
+        status: "pass",
+        detail: `${progs.length} 个程序 / ${totalChecks} 条 const { f(...) } == f(...) 在 jrt 与 C99 64/32 对拍通过`,
+        elapsedMs: Date.now() - t0,
+      },
+    };
   }
 
   // gc_policy_modes：同一源码分别以 forbid（裁剪 gc T 零 E0520）、rc_only、cyclic 跑双端对拍

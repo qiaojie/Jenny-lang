@@ -453,6 +453,8 @@ export function evalConstIntExpr(
       if (inner.kind === "err") return inner;
       return evalConstIntCast(inner.v, toSc, ptrBytes);
     }
+    case "OwnExpr":
+      return evalConstIntExpr(expr.inner, env, expTy, visiting);
     case "ConstructExpr": {
       if (
         expr.head.kind === "ScalarHead" &&
@@ -1089,16 +1091,39 @@ function cloneRtVal(v: RtVal): RtVal {
   }
 }
 
-function materializeArr(cell: Cell): RtArrVal | null {
-  if (cell.val.kind === "arr") return cell.val;
-  if (cell.val.kind === "arr_fill") {
+/**
+ * 将 `arr_fill` 物化为独立元素数组并立即写回 `cell.val`（`cell` 通过属性 getter/setter 锚定任意深度的父槽位：
+ * 局部变量、`struct` 字段、`tuple` `.pN`、外层数组元素或可变切片槽位），确保任意深度写入与切片修改永不丢失。
+ */
+function materializeArr(
+  sess: ConstEvalSession,
+  cell: Cell,
+  span: SourceSpan,
+  inside: boolean,
+): { readonly kind: "ok"; readonly arr: RtArrVal } | { readonly kind: "none" } | { readonly kind: "err"; readonly err: ConstEvalErr } {
+  const cur = cell.val;
+  if (cur.kind === "arr") return { kind: "ok", arr: cur };
+  if (cur.kind === "arr_fill") {
+    if (cur.len > MAX_CONST_STEPS || sess.steps + cur.len > MAX_CONST_STEPS) {
+      return {
+        kind: "err",
+        err: {
+          kind: "err",
+          errKind: "step_limit",
+          span,
+          message: `编译期数组物化长度 ${cur.len} 超过步数上限（${MAX_CONST_STEPS} 步）`,
+          isInsideConstFnOrBlock: inside,
+        },
+      };
+    }
+    sess.steps += cur.len;
     const items: RtVal[] = [];
-    for (let i = 0; i < cell.val.len; i++) items.push(cloneRtVal(cell.val.elem));
+    for (let i = 0; i < cur.len; i++) items.push(cloneRtVal(cur.elem));
     const arr: RtArrVal = { kind: "arr", items };
     cell.val = arr;
-    return arr;
+    return { kind: "ok", arr };
   }
-  return null;
+  return { kind: "none" };
 }
 
 function freezeToConstVal(v: RtVal, span: SourceSpan, inside: boolean): ConstEvalResult {
@@ -1620,21 +1645,35 @@ function evalSliceOrArrMethod(
     if (recvVal.kind === "arr_fill") return cloneRtVal(recvVal.elem);
     return { kind: "void" };
   };
-  const ensureBacking = (): { backing: RtArrVal; start: number; len: number; mutable: boolean } | null => {
+  const ensureBacking = (): { readonly kind: "ok"; readonly backing: RtArrVal; readonly start: number; readonly len: number; readonly mutable: boolean } | { readonly kind: "none" } | { readonly kind: "err"; readonly err: ConstEvalErr } => {
     if (recvVal.kind === "slice_ref") {
-      return { backing: recvVal.backing, start: recvVal.start, len: recvVal.len, mutable: recvVal.mutable };
+      return { kind: "ok", backing: recvVal.backing, start: recvVal.start, len: recvVal.len, mutable: recvVal.mutable };
     }
     if (recvCell !== null) {
-      const arr = materializeArr(recvCell);
-      if (arr !== null) return { backing: arr, start: 0, len: arr.items.length, mutable: true };
+      const m = materializeArr(sess, recvCell, span, frame.inConstFnOrBlock);
+      if (m.kind === "err") return m;
+      if (m.kind === "ok") return { kind: "ok", backing: m.arr, start: 0, len: m.arr.items.length, mutable: true };
     }
-    if (recvVal.kind === "arr") return { backing: recvVal, start: 0, len: recvVal.items.length, mutable: false };
+    if (recvVal.kind === "arr") return { kind: "ok", backing: recvVal, start: 0, len: recvVal.items.length, mutable: false };
     if (recvVal.kind === "arr_fill") {
+      if (recvVal.len > MAX_CONST_STEPS || sess.steps + recvVal.len > MAX_CONST_STEPS) {
+        return {
+          kind: "err",
+          err: {
+            kind: "err",
+            errKind: "step_limit",
+            span,
+            message: `编译期数组物化长度 ${recvVal.len} 超过步数上限（${MAX_CONST_STEPS} 步）`,
+            isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+          },
+        };
+      }
+      sess.steps += recvVal.len;
       const items: RtVal[] = [];
       for (let i = 0; i < recvVal.len; i++) items.push(cloneRtVal(recvVal.elem));
-      return { backing: { kind: "arr", items }, start: 0, len: items.length, mutable: false };
+      return { kind: "ok", backing: { kind: "arr", items }, start: 0, len: items.length, mutable: false };
     }
-    return null;
+    return { kind: "none" };
   };
 
   void recvExpr;
@@ -1654,12 +1693,14 @@ function evalSliceOrArrMethod(
     }
     case "as_slice": {
       const b = ensureBacking();
-      if (b === null) return sess.err("unsupported_expr", "无法创建切片视图", span, frame.inConstFnOrBlock);
+      if (b.kind === "err") return { kind: "err", err: b.err };
+      if (b.kind === "none") return sess.err("unsupported_expr", "无法创建切片视图", span, frame.inConstFnOrBlock);
       return { kind: "normal", val: { kind: "slice_ref", backing: b.backing, start: b.start, len: b.len, mutable: false } };
     }
     case "as_mut_slice": {
       const b = ensureBacking();
-      if (b === null || !b.mutable) return sess.err("unsupported_expr", "无法创建可变切片视图", span, frame.inConstFnOrBlock);
+      if (b.kind === "err") return { kind: "err", err: b.err };
+      if (b.kind === "none" || !b.mutable) return sess.err("unsupported_expr", "无法创建可变切片视图", span, frame.inConstFnOrBlock);
       return { kind: "normal", val: { kind: "slice_ref", backing: b.backing, start: b.start, len: b.len, mutable: true } };
     }
     case "slice":
@@ -1670,7 +1711,8 @@ function evalSliceOrArrMethod(
         return sess.err("type_mismatch", `\`${methodName}\` 需要整型起止下标`, span, frame.inConstFnOrBlock);
       }
       const b = ensureBacking();
-      if (b === null) return sess.err("unsupported_expr", "无法创建子切片视图", span, frame.inConstFnOrBlock);
+      if (b.kind === "err") return { kind: "err", err: b.err };
+      if (b.kind === "none") return sess.err("unsupported_expr", "无法创建子切片视图", span, frame.inConstFnOrBlock);
       const wantMut = methodName === "slice_mut";
       if (wantMut && !b.mutable) return sess.err("unsupported_expr", "只读切片不能调用 `slice_mut`", span, frame.inConstFnOrBlock);
       if (a0.v < 0n || a1.v < a0.v || a1.v > BigInt(b.len)) {
@@ -1686,7 +1728,8 @@ function evalSliceOrArrMethod(
         return sess.err("type_mismatch", "`split_at_mut` 需要整型切分下标", span, frame.inConstFnOrBlock);
       }
       const b = ensureBacking();
-      if (b === null || !b.mutable) return sess.err("unsupported_expr", "`split_at_mut` 需要可变切片", span, frame.inConstFnOrBlock);
+      if (b.kind === "err") return { kind: "err", err: b.err };
+      if (b.kind === "none" || !b.mutable) return sess.err("unsupported_expr", "`split_at_mut` 需要可变切片", span, frame.inConstFnOrBlock);
       if (a0.v < 0n || a0.v > BigInt(b.len)) {
         return sess.err("index_out_of_bounds", `编译期 \`split_at_mut\` 切分点 ${a0.v} 越界（长度 ${b.len}）`, span, frame.inConstFnOrBlock);
       }
@@ -1709,7 +1752,8 @@ function evalSliceOrArrMethod(
         return sess.err("type_mismatch", "`swap` 需要两个整型下标", span, frame.inConstFnOrBlock);
       }
       const b = ensureBacking();
-      if (b === null || !b.mutable) return sess.err("unsupported_expr", "`swap` 需要可变数组或可变切片", span, frame.inConstFnOrBlock);
+      if (b.kind === "err") return { kind: "err", err: b.err };
+      if (b.kind === "none" || !b.mutable) return sess.err("unsupported_expr", "`swap` 需要可变数组或可变切片", span, frame.inConstFnOrBlock);
       if (a0.v < 0n || a0.v >= BigInt(b.len) || a1.v < 0n || a1.v >= BigInt(b.len)) {
         return sess.err("index_out_of_bounds", `编译期 \`swap(${a0.v}, ${a1.v})\` 越界（长度 ${b.len}）`, span, frame.inConstFnOrBlock);
       }
@@ -2027,14 +2071,181 @@ function evalCompoundOp(
   return evalBinaryValues(sess, binOp, cur, rhs, null, span, frame);
 }
 
+type SlotLookup =
+  | { readonly kind: "ok"; readonly cell: Cell }
+  | { readonly kind: "none" }
+  | { readonly kind: "err"; readonly err: ConstEvalErr };
+
+/** 沿结构体字段或元组分量 `.pN` 步进到父对象直接支撑的可写槽位 `Cell` */
+function stepSlotField(
+  sess: ConstEvalSession,
+  parentCell: Cell,
+  fieldName: string,
+  span: SourceSpan,
+  inside: boolean,
+  strictErr: boolean,
+): SlotLookup {
+  const cur = parentCell.val;
+  if (cur.kind === "struct" && fieldName in cur.fields) {
+    return {
+      kind: "ok",
+      cell: {
+        get val(): RtVal { return cur.fields[fieldName]!; },
+        set val(nv: RtVal) { cur.fields[fieldName] = nv; },
+      },
+    };
+  }
+  if (cur.kind === "tuple") {
+    const tIdx = parseTupleFieldIndex(fieldName);
+    if (tIdx !== null && tIdx >= 0 && tIdx < cur.items.length) {
+      return {
+        kind: "ok",
+        cell: {
+          get val(): RtVal { return cur.items[tIdx]!; },
+          set val(nv: RtVal) { cur.items[tIdx] = nv; },
+        },
+      };
+    }
+  }
+  if (!strictErr) return { kind: "none" };
+  return {
+    kind: "err",
+    err: {
+      kind: "err",
+      errKind: "unresolved_field",
+      span,
+      message: `编译期无法沿字段 \`.${fieldName}\` 写入`,
+      isInsideConstFnOrBlock: inside,
+    },
+  };
+}
+
+/** 沿数组或可变切片下标步进到直接支撑的可写槽位 `Cell`；遇到 `arr_fill` 时立刻物化并写回 `parentCell.val` */
+function stepSlotIndex(
+  sess: ConstEvalSession,
+  parentCell: Cell,
+  idxExpr: Expr,
+  span: SourceSpan,
+  frame: EvalFrame,
+  requireMutable: boolean,
+): SlotLookup {
+  const idxSig = evalExprRt(sess, idxExpr, null, frame);
+  if (idxSig.kind === "err") return { kind: "err", err: idxSig.err };
+  if (idxSig.kind !== "normal") return { kind: "none" };
+  if (idxSig.val.kind !== "int") {
+    return {
+      kind: "err",
+      err: {
+        kind: "err",
+        errKind: "type_mismatch",
+        span,
+        message: "数组/切片下标必须为整型",
+        isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+      },
+    };
+  }
+  const idxBig = idxSig.val.v;
+  const idx = Number(idxBig);
+  const cur0 = parentCell.val;
+  if (cur0.kind === "arr_fill") {
+    const mat = materializeArr(sess, parentCell, span, frame.inConstFnOrBlock);
+    if (mat.kind === "err") return mat;
+  }
+  const cur = parentCell.val;
+  if (cur.kind === "arr") {
+    if (idxBig < 0n || idx >= cur.items.length) {
+      return {
+        kind: "err",
+        err: {
+          kind: "err",
+          errKind: "index_out_of_bounds",
+          span,
+          message: `编译期数组写入越界：下标 ${idxBig}，长度 ${cur.items.length}`,
+          isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+        },
+      };
+    }
+    return {
+      kind: "ok",
+      cell: {
+        get val(): RtVal { return cur.items[idx]!; },
+        set val(nv: RtVal) { cur.items[idx] = nv; },
+      },
+    };
+  }
+  if (cur.kind === "slice_ref") {
+    if (!cur.mutable) {
+      if (!requireMutable) return { kind: "none" };
+      return {
+        kind: "err",
+        err: {
+          kind: "err",
+          errKind: "unsupported_expr",
+          span,
+          message: "不可变切片禁止写入",
+          isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+        },
+      };
+    }
+    if (idxBig < 0n || idx >= cur.len) {
+      return {
+        kind: "err",
+        err: {
+          kind: "err",
+          errKind: "index_out_of_bounds",
+          span,
+          message: `编译期切片写入越界：下标 ${idxBig}，长度 ${cur.len}`,
+          isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+        },
+      };
+    }
+    const targetIdx = cur.start + idx;
+    return {
+      kind: "ok",
+      cell: {
+        get val(): RtVal { return cur.backing.items[targetIdx]!; },
+        set val(nv: RtVal) { cur.backing.items[targetIdx] = nv; },
+      },
+    };
+  }
+  if (!requireMutable) return { kind: "none" };
+  return {
+    kind: "err",
+    err: {
+      kind: "err",
+      errKind: "type_mismatch",
+      span,
+      message: "目标不支持下标写入",
+      isInsideConstFnOrBlock: frame.inConstFnOrBlock,
+    },
+  };
+}
+
 function evalLValueCell(
   sess: ConstEvalSession,
   expr: Expr,
   frame: EvalFrame,
-): Cell | null {
-  if (expr.kind === "IdentExpr") return lookupLocal(frame, expr.name);
-  if (expr.kind === "SelfExpr") return lookupLocal(frame, "self");
-  return null;
+  requireMutable = false,
+): SlotLookup {
+  if (expr.kind === "IdentExpr") {
+    const c = lookupLocal(frame, expr.name);
+    return c !== null ? { kind: "ok", cell: c } : { kind: "none" };
+  }
+  if (expr.kind === "SelfExpr") {
+    const c = lookupLocal(frame, "self");
+    return c !== null ? { kind: "ok", cell: c } : { kind: "none" };
+  }
+  if (expr.kind === "FieldExpr") {
+    const p = evalLValueCell(sess, expr.target, frame, requireMutable);
+    if (p.kind !== "ok") return p;
+    return stepSlotField(sess, p.cell, expr.name, expr.span, frame.inConstFnOrBlock, requireMutable);
+  }
+  if (expr.kind === "IndexExpr") {
+    const p = evalLValueCell(sess, expr.target, frame, requireMutable);
+    if (p.kind !== "ok") return p;
+    return stepSlotIndex(sess, p.cell, expr.index, expr.span, frame, requireMutable);
+  }
+  return { kind: "none" };
 }
 
 function evalStmtRt(sess: ConstEvalSession, stmt0: Stmt, frame: EvalFrame): FlowSignal {
@@ -2075,147 +2286,48 @@ function evalStmtRt(sess: ConstEvalSession, stmt0: Stmt, frame: EvalFrame): Flow
       if (rhsSig.kind !== "normal") return rhsSig;
       const rhsVal = rhsSig.val;
 
-      const path = stmt.target.path;
-      if (path.length === 0) {
-        if (stmt.op === "=") {
-          // 保留原整型/浮点目标类型（若 rhs 为无类型字面量）
-          const prev = baseCell.val;
-          if (prev.kind === "int" && prev.ty !== null && rhsVal.kind === "int" && rhsVal.ty === null) {
-            const fitted = fitConstIntVal(rhsVal.v, prev.ty, stmt.span, sess.env.targetPtrBytes);
-            if (fitted.kind === "err") {
-              return sess.err(fitted.errKind, formatIntErr(fitted), fitted.span, frame.inConstFnOrBlock, fitted.detail);
-            }
-            baseCell.val = fitted;
-          } else if (prev.kind === "float" && prev.ty !== null && (rhsVal.kind === "float" || rhsVal.kind === "int")) {
-            const n = rhsVal.kind === "float" ? rhsVal.v : Number(rhsVal.v);
-            baseCell.val = makeConstFloat(n, prev.ty);
-          } else {
-            baseCell.val = cloneRtVal(rhsVal);
-          }
-        } else {
-          const next = evalCompoundOp(sess, stmt.op, baseCell.val, rhsVal, stmt.span, frame);
-          if (next.kind !== "normal") return next;
-          baseCell.val = next.val;
-        }
-        return { kind: "normal", val: { kind: "void" } };
-      }
-
-      // 沿 LValue 路径定位容器与末段键/下标
-      let container: RtVal = baseCell.val;
-      for (let i = 0; i < path.length - 1; i++) {
-        const seg = path[i]!;
+      // 统一左值槽位导航：任意深度步进均返回直接锚定父槽位的 Cell，遇 arr_fill 自动物化并写回父槽位
+      let slot: Cell = baseCell;
+      for (const seg of stmt.target.path) {
         if (seg.kind === "field") {
-          if (container.kind === "struct" && seg.name in container.fields) {
-            container = container.fields[seg.name]!;
-          } else if (container.kind === "tuple") {
-            const tIdx = parseTupleFieldIndex(seg.name);
-            if (tIdx !== null && tIdx >= 0 && tIdx < container.items.length) {
-              container = container.items[tIdx]!;
-            } else {
-              return sess.err("unresolved_field", `编译期无法沿字段 \`.${seg.name}\` 写入`, seg.span, frame.inConstFnOrBlock);
-            }
-          } else {
-            return sess.err("unresolved_field", `编译期无法沿字段 \`.${seg.name}\` 写入`, seg.span, frame.inConstFnOrBlock);
+          const stepped = stepSlotField(sess, slot, seg.name, seg.span, frame.inConstFnOrBlock, true);
+          if (stepped.kind === "err") return { kind: "err", err: stepped.err };
+          if (stepped.kind !== "ok") {
+            return sess.err("unresolved_field", `编译期无法写入字段 \`.${seg.name}\``, seg.span, frame.inConstFnOrBlock);
           }
+          slot = stepped.cell;
         } else if (seg.kind === "index") {
-          const idxSig = evalExprRt(sess, seg.index, null, frame);
-          if (idxSig.kind !== "normal") return idxSig;
-          if (idxSig.val.kind !== "int") return sess.err("type_mismatch", "数组/切片下标必须为整型", seg.span, frame.inConstFnOrBlock);
-          const idx = Number(idxSig.val.v);
-          if (container.kind === "arr_fill") {
-            const items: RtVal[] = [];
-            for (let k = 0; k < container.len; k++) items.push(cloneRtVal(container.elem));
-            const materialized: RtArrVal = { kind: "arr", items };
-            if (i === 0) baseCell.val = materialized;
-            container = materialized;
+          const stepped = stepSlotIndex(sess, slot, seg.index, seg.span, frame, true);
+          if (stepped.kind === "err") return { kind: "err", err: stepped.err };
+          if (stepped.kind !== "ok") {
+            return sess.err("unsupported_expr", "编译期不支持该赋值目标", seg.span, frame.inConstFnOrBlock);
           }
-          if (container.kind === "arr") {
-            if (idxSig.val.v < 0n || idx >= container.items.length) {
-              return sess.err("index_out_of_bounds", `编译期数组写入越界：下标 ${idxSig.val.v}，长度 ${container.items.length}`, seg.span, frame.inConstFnOrBlock);
-            }
-            container = container.items[idx]!;
-          } else if (container.kind === "slice_ref") {
-            if (!container.mutable) return sess.err("unsupported_expr", "不可变切片禁止写入", seg.span, frame.inConstFnOrBlock);
-            if (idxSig.val.v < 0n || idx >= container.len) {
-              return sess.err("index_out_of_bounds", `编译期切片写入越界：下标 ${idxSig.val.v}，长度 ${container.len}`, seg.span, frame.inConstFnOrBlock);
-            }
-            container = container.backing.items[container.start + idx]!;
-          } else {
-            return sess.err("type_mismatch", "目标不支持下标写入", seg.span, frame.inConstFnOrBlock);
-          }
+          slot = stepped.cell;
         } else {
           return sess.err("unsupported_expr", "编译期不支持该左值段写入", seg.span, frame.inConstFnOrBlock);
         }
       }
 
-      const last = path[path.length - 1]!;
-      const applyWrite = (cur: RtVal): FlowSignal => {
-        if (stmt.op === "=") {
-          if (cur.kind === "int" && cur.ty !== null && rhsVal.kind === "int" && rhsVal.ty === null) {
-            const fitted = fitConstIntVal(rhsVal.v, cur.ty, stmt.span, sess.env.targetPtrBytes);
-            if (fitted.kind === "err") {
-              return sess.err(fitted.errKind, formatIntErr(fitted), fitted.span, frame.inConstFnOrBlock, fitted.detail);
-            }
-            return { kind: "normal", val: fitted };
+      const prev = slot.val;
+      if (stmt.op === "=") {
+        if (prev.kind === "int" && prev.ty !== null && rhsVal.kind === "int" && rhsVal.ty === null) {
+          const fitted = fitConstIntVal(rhsVal.v, prev.ty, stmt.span, sess.env.targetPtrBytes);
+          if (fitted.kind === "err") {
+            return sess.err(fitted.errKind, formatIntErr(fitted), fitted.span, frame.inConstFnOrBlock, fitted.detail);
           }
-          return { kind: "normal", val: cloneRtVal(rhsVal) };
+          slot.val = fitted;
+        } else if (prev.kind === "float" && prev.ty !== null && (rhsVal.kind === "float" || rhsVal.kind === "int")) {
+          const n = rhsVal.kind === "float" ? rhsVal.v : Number(rhsVal.v);
+          slot.val = makeConstFloat(n, prev.ty);
+        } else {
+          slot.val = cloneRtVal(rhsVal);
         }
-        return evalCompoundOp(sess, stmt.op, cur, rhsVal, stmt.span, frame);
-      };
-
-      if (last.kind === "field") {
-        if (container.kind === "struct" && last.name in container.fields) {
-          const next = applyWrite(container.fields[last.name]!);
-          if (next.kind !== "normal") return next;
-          container.fields[last.name] = next.val;
-          return { kind: "normal", val: { kind: "void" } };
-        }
-        if (container.kind === "tuple") {
-          const idx = parseTupleFieldIndex(last.name);
-          if (idx !== null && idx >= 0 && idx < container.items.length) {
-            const next = applyWrite(container.items[idx]!);
-            if (next.kind !== "normal") return next;
-            container.items[idx] = next.val;
-            return { kind: "normal", val: { kind: "void" } };
-          }
-        }
-        return sess.err("unresolved_field", `编译期无法写入字段 \`.${last.name}\``, last.span, frame.inConstFnOrBlock);
+      } else {
+        const next = evalCompoundOp(sess, stmt.op, prev, rhsVal, stmt.span, frame);
+        if (next.kind !== "normal") return next;
+        slot.val = next.val;
       }
-      if (last.kind === "index") {
-        const idxSig = evalExprRt(sess, last.index, null, frame);
-        if (idxSig.kind !== "normal") return idxSig;
-        if (idxSig.val.kind !== "int") return sess.err("type_mismatch", "数组/切片下标必须为整型", last.span, frame.inConstFnOrBlock);
-        const idx = Number(idxSig.val.v);
-        if (container.kind === "arr_fill") {
-          const mat = path.length === 1 ? materializeArr(baseCell) : null;
-          if (mat !== null) container = mat;
-          else {
-            const items: RtVal[] = [];
-            for (let k = 0; k < container.len; k++) items.push(cloneRtVal(container.elem));
-            container = { kind: "arr", items };
-          }
-        }
-        if (container.kind === "arr") {
-          if (idxSig.val.v < 0n || idx >= container.items.length) {
-            return sess.err("index_out_of_bounds", `编译期数组写入越界：下标 ${idxSig.val.v}，长度 ${container.items.length}`, last.span, frame.inConstFnOrBlock);
-          }
-          const next = applyWrite(container.items[idx]!);
-          if (next.kind !== "normal") return next;
-          container.items[idx] = next.val;
-          return { kind: "normal", val: { kind: "void" } };
-        }
-        if (container.kind === "slice_ref") {
-          if (!container.mutable) return sess.err("unsupported_expr", "不可变切片禁止写入", last.span, frame.inConstFnOrBlock);
-          if (idxSig.val.v < 0n || idx >= container.len) {
-            return sess.err("index_out_of_bounds", `编译期切片写入越界：下标 ${idxSig.val.v}，长度 ${container.len}`, last.span, frame.inConstFnOrBlock);
-          }
-          const next = applyWrite(container.backing.items[container.start + idx]!);
-          if (next.kind !== "normal") return next;
-          container.backing.items[container.start + idx] = next.val;
-          return { kind: "normal", val: { kind: "void" } };
-        }
-      }
-      return sess.err("unsupported_expr", "编译期不支持该赋值目标", stmt.span, frame.inConstFnOrBlock);
+      return { kind: "normal", val: { kind: "void" } };
     }
     case "ReturnStmt": {
       if (stmt.value === null) {
@@ -3086,6 +3198,11 @@ function evalExprRt(
       return { kind: "normal", val: unfreezeConstVal(frozen.val) };
     }
 
+    case "OwnExpr": {
+      // 可提升值在编译期按值语义直接求值内部表达式（R19 §3.2；含泛型 const fn 中的 `own x`）
+      return evalExprRt(sess, expr.inner, expResolved, frame);
+    }
+
     case "CallExpr": {
       return evalCallExprRt(sess, expr, expResolved, frame);
     }
@@ -3133,9 +3250,10 @@ function evalCallArgs(
   const out: ({ readonly cell: Cell } | { readonly val: RtVal })[] = [];
   for (const a of expr.args) {
     if (a.mode === "mut") {
-      const c = evalLValueCell(sess, a.value, frame);
-      if (c !== null) {
-        out.push({ cell: c });
+      const c = evalLValueCell(sess, a.value, frame, true);
+      if (c.kind === "err") return { kind: "err", err: c.err };
+      if (c.kind === "ok") {
+        out.push({ cell: c.cell });
         continue;
       }
     }
@@ -3286,7 +3404,9 @@ function evalCallExprRt(
     }
 
     // B4. 实例方法调用 `recv.method(args...)`
-    const recvCell = evalLValueCell(sess, targetExpr, frame);
+    const recvSlot = evalLValueCell(sess, targetExpr, frame, false);
+    if (recvSlot.kind === "err") return { kind: "err", err: recvSlot.err };
+    const recvCell: Cell | null = recvSlot.kind === "ok" ? recvSlot.cell : null;
     let recvVal: RtVal;
     if (recvCell !== null) {
       recvVal = recvCell.val;

@@ -390,14 +390,16 @@
 {
   "expected_new_reject": [
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d1_generic_eq_struct_fold.jn",
-    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d1b_generic_eq_enum_fold.jn"
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d1b_generic_eq_enum_fold.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/defect/q12_literal_vs_fill.jn"
   ],
   "expected_new_accept": [
     "docs/tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d2_tuple_field_proj.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d3_generic_impl_ret_T.jn",
     "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/d4_neg_literal_min_const_eval.jn",
-    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/l01_d475_neg_lit_direct_const.jn"
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/defect/l01_d475_neg_lit_direct_const.jn",
+    "docs/tests/2026-12-13_s3_spin_3_const_fn_eval_g65_acceptance_probes/rework/defect/q9b_own_in_const_fn.jn"
   ],
   "expected_other_change": [
     "compiler/tests/spec_corpus/E0105/E0105-N46.jn",
@@ -412,7 +414,10 @@
 逐条说明：
 - `p08b_const_fn_and_const_block_pos.jn`：基线因 `const fn` / `const {}` 门禁报 4 错（`E0109`×2 + `E0344` + `E0345`），本单落地后零诊断通过（新增接受）；
 - `E0105-N46.jn`、`f07_decreases_const_fn_trait.jn`、`a07_live_const_fn_e0109_neg.jn`：基线除原有 `E0105`/`E0501` 外还叠报了 `const fn` 的 `E0109`，解禁后 `E0109` 消失但保留原有 `E0105`/`E0501`（其他诊断变化）；
-- `h40_d264_jn_restates_with_different_type/{case.jn,case.jni}`：配对文件 `case.jn` 含 `const K: str = "x"`（基线已报 `E0317`），本单将顶层 `const` 可回填类型严格收口至 `(TrivialCopy ∧ ¬IsView) ∨ literal`（移除 `str` 视图）后叠加报 `E0344`（以 `case.jn` 或配对入口 `case.jni` 检查均产生同一 `E0344`，属同源其他诊断变化）。
+- `h40_d264_jn_restates_with_different_type/{case.jn,case.jni}`：配对文件 `case.jn` 含 `const K: str = "x"`（基线已报 `E0317`），本单将顶层 `const` 可回填类型严格收口至 `(TrivialCopy ∧ ¬IsView) ∨ literal`（移除 `str` 视图）后叠加报 `E0344`（以 `case.jn` 或配对入口 `case.jni` 检查均产生同一 `E0344`，属同源其他诊断变化）；
+- `rework/defect/q12_literal_vs_fill.jn`（返工轮 2）：原探针第 29 行写 `const BUF: [fil()]u8 = [4]u8 { fill: 1 }` 复现修复前 `[fil()]u8` 错算为 `[4]u8` 的健全性缺陷；修复 F 后 `[fil()]u8` 正确定型为 `[9]u8`，第 29 行由 0 诊断转为 `E0345_TYPE_MISMATCH`（`[4]u8` 不可赋给 `[9]u8`），临时将第 29 行改为 `[9]u8` 时 `--fn t` 在 jrt / C99-64 / C99-32 全部通过（并已等价固化进 `E0355-P4.jn`）；
+- `rework/defect/q9b_own_in_const_fn.jn`（返工轮 2）：修复 G 支持 `OwnExpr` 后，由 `E0355` 转为 0 诊断并在 jrt / C99-64 / C99-32 均返回 `40`；
+- `rework/defect/q10_tuple_edges.jn`、`q11_place_writes.jn`（返工轮 2，静态前后均 0 诊断不入静态变更集）：修复 F 后运行期 `--fn t` 在 jrt / C99-64 / C99-32 均由失败转为通过。
 
 ---
 

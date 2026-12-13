@@ -1,0 +1,119 @@
+// case: E0355-P4
+// spec: R19 §3.2 / §3.3（任意深度嵌套 fill 数组写入回写、复合赋值、元组 .pN 写入、嵌套切片 swap、mut self 写回、类型级 [fil()]u8 与 const fn 内 OwnExpr）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct In {
+    pub k: i64
+    pub arr: [2]i64
+}
+
+impl In {
+    const fn bump(mut self, delta: i64) -> void {
+        self.k += delta
+        self.arr[1] += delta
+    }
+}
+
+struct S {
+    pub arr: [3]i64
+    pub inner: In
+}
+
+struct Wr<T> {
+    pub v: T
+}
+
+impl<T> Wr<T> {
+    pub const fn make(own x: T) -> Wr<T> {
+        return Wr<T> { v: own x }
+    }
+}
+
+const fn tup_arr() -> i64 {
+    var tp: (i64, [3]i64) = (1, [3]i64 { fill: 4 })
+    tp.p1[2] = 9
+    return tp.p1[2]
+}
+
+const fn st_arr() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.arr[2] = 9
+    return s.arr[2]
+}
+
+const fn st_nested() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.inner.k = 7
+    s.inner.arr[1] = 11
+    return s.inner.k * 100 + s.inner.arr[1]
+}
+
+const fn arr_of_st() -> i64 {
+    var a: [2]In = [2]In { fill: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    a[1].k = 5
+    a[1].arr[0] = 3
+    return a[1].k * 10 + a[1].arr[0]
+}
+
+const fn arr_of_tup() -> i64 {
+    var a: [2](i64, i64) = [2](i64, i64) { fill: (0, 0) }
+    a[1].p1 = 6
+    return a[1].p1
+}
+
+const fn compound_nested() -> i64 {
+    var tp: (i64, [3]i64) = (1, [3]i64 { fill: 4 })
+    tp.p0 += 10
+    tp.p1[1] += 10
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 0 } } }
+    s.arr[0] *= 3
+    return tp.p0 * 10000 + tp.p1[1] * 100 + s.arr[0]
+}
+
+const fn fill_slice_swap() -> i64 {
+    var s: S = S { arr: [3]i64 { fill: 4 }, inner: In { k: 0, arr: [2]i64 { fill: 2 } } }
+    s.arr[2] = 9
+    s.arr.as_mut_slice().swap(0, 2)
+    s.arr.swap(1, 2)
+    s.inner.arr[0] = 7
+    s.inner.arr.swap(0, 1)
+    return s.arr[0] * 1000 + s.arr[1] * 100 + s.arr[2] * 10 + s.inner.arr[1]
+}
+
+const fn fill_mut_method() -> i64 {
+    var a: [2]In = [2]In { fill: In { k: 1, arr: [2]i64 { fill: 2 } } }
+    a[1].bump(5)
+    return a[0].k * 1000 + a[1].k * 100 + a[1].arr[0] * 10 + a[1].arr[1]
+}
+
+const fn nested_tup_edges() -> i64 {
+    var tp: ((i64, i64), [3]i64) = ((1, 2), [3]i64 { fill: 4 })
+    tp.p0.p1 = 20
+    tp.p1[2] = 9
+    val (q, w) = u64 { 5 }.widening_mul(7)
+    return tp.p0.p0 + tp.p0.p1 + tp.p1[2] + tp.p1[0] + q.as<i64>() + w.as<i64>()
+}
+
+const fn own_make_val() -> i64 {
+    val w: Wr<i64> = Wr.make(i64 { 40 })
+    return w.v + 2
+}
+
+const BUF_FILL: [st_arr()]u8 = [9]u8 { fill: 1 }
+
+pub fn r1() -> i64 {
+    assert(const { tup_arr() } == tup_arr())
+    assert(const { st_arr() } == st_arr())
+    assert(const { st_nested() } == st_nested())
+    assert(const { arr_of_st() } == arr_of_st())
+    assert(const { arr_of_tup() } == arr_of_tup())
+    assert(const { compound_nested() } == compound_nested())
+    assert(const { fill_slice_swap() } == fill_slice_swap())
+    assert(const { fill_mut_method() } == fill_mut_method())
+    assert(const { nested_tup_edges() } == nested_tup_edges())
+    assert(const { own_make_val() } == own_make_val())
+    assert(BUF_FILL.len() == 9)
+    return const { fill_slice_swap() } + const { fill_mut_method() } + const { own_make_val() }
+}

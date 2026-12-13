@@ -3,15 +3,18 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
+import { printExpr, printType } from "../../src/frontend/ast_printer.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
 import { checkFile } from "../../src/check_file.ts";
 import { collectDecls, driveRet, load, parseSource } from "../../src/backend/js/run.ts";
 import { parseTargetTriple, resolveTargetConfig } from "../../src/sema/target_config.ts";
+import type { Expr as SurfaceExpr, ModuleFile as SurfaceModuleFile } from "../../src/frontend/surface_ast.ts";
 
 function checkDiags(src: string, targetPtrBytes: 4 | 8 = 8, allowVnext = false): { code: string; message: string }[] {
   const { tokens, diagnostics: lexD } = lex(src, "const_fn_case.jn");
@@ -52,16 +55,7 @@ function withTempDir(fn: (dir: string) => void): void {
   }
 }
 
-export function runConstFnTests(): number {
-  let passed = 0;
-  const test = (name: string, fn: () => void): void => {
-    fn();
-    passed += 1;
-    console.log(`ok [const_fn] ${passed} - ${name}`);
-  };
-
-  test("1. const fn 递归、循环、局部可变切片、结构体 invariant、枚举与 [calc_len()]T 折叠", () => {
-    const src = `
+const CONST_FN_TEST1_SRC = `
 pub struct Duration {
     pub secs: i64
     pub nanos: u32
@@ -140,9 +134,168 @@ pub fn r1() -> i64 {
     return d.secs + sw + lg.as<i64>() + tg + buf.len().as<i64>() + TAG_LIT.len().as<i64>() + cs
 }
 `;
-    assert.deepEqual(checkCodes(src), []);
+
+const CONST_FN_FLOAT_SRC = `
+const fn f64_qnan_bits() -> u64 {
+    val n: f64 = f64.INFINITY - f64.INFINITY
+    return n.to_bits()
+}
+const fn f32_qnan_bits() -> u32 {
+    val n: f32 = f32.INFINITY - f32.INFINITY
+    return n.to_bits()
+}
+const fn neg_zero_sign() -> bool {
+    val z: f64 = -0.0
+    return z.is_sign_negative() && z.to_bits() == 0x8000_0000_0000_0000
+}
+const fn fma_exact() -> bool {
+    val a: f64 = f64.from_bits(0x3ff0_0000_0000_0001)
+    val r: f64 = a.mul_add(a, -1.0)
+    return r.to_bits() == 0x3cc0_0000_0000_0000
+}
+pub fn check_all() -> i64 {
+    val b64: u64 = const { f64_qnan_bits() }
+    val b32: u32 = const { f32_qnan_bits() }
+    val nz: bool = const { neg_zero_sign() }
+    val fm: bool = const { fma_exact() }
+    val fm_rt: bool = fma_exact()
+    if b64 == 0x7ff8_0000_0000_0000 && b32 == 0x7fc0_0000 && nz && fm && fm_rt {
+        return 1
+    }
+    return 0
+}
+`;
+
+export interface SystematicParityProgram {
+  readonly id: string;
+  readonly src: string;
+  readonly checkedCount: number;
+}
+
+const NAN_BIT_SKIP_FNS: ReadonlySet<string> = new Set(["f64_qnan_bits", "f32_qnan_bits"]);
+
+function buildSystematicParityProgram(id: string, rawSrc: string): SystematicParityProgram {
+  const { tokens, diagnostics: lexD } = lex(rawSrc, `${id}.jn`);
+  const { file, diagnostics: parseD } = parseTokens(tokens, `${id}.jn`);
+  assert.deepEqual([...lexD, ...parseD], [], `${id} 解析失败`);
+
+  const pairs: { readonly ty: string; readonly expr: string }[] = [];
+  const seenExprs = new Set<string>();
+  const addPair = (ty: string, expr: string): void => {
+    const key = `${ty}::${expr}`;
+    if (seenExprs.has(key)) return;
+    seenExprs.add(key);
+    pairs.push({ ty, expr });
+  };
+
+  // 1. 自动收集全部无参非泛型 top-level const fn（跳过专门测规范 NaN 位模式的用例）
+  for (const item of file.items) {
+    if (
+      item.kind === "FnDecl" &&
+      item.isConst === true &&
+      item.typeParams.length === 0 &&
+      item.params.length === 0 &&
+      item.ret !== null &&
+      item.ret.error === null &&
+      !NAN_BIT_SKIP_FNS.has(item.name)
+    ) {
+      const tyStr = printType(item.ret.type);
+      if (tyStr !== "void") {
+        addPair(tyStr, `${item.name}()`);
+      }
+    } else if (
+      item.kind === "ConstDecl" &&
+      item.type.kind !== "TypeArray" &&
+      item.value.kind !== "LiteralExpr"
+    ) {
+      const tyStr = printType(item.type);
+      const exprStr = printExpr(item.value);
+      if (tyStr !== "literal" && ![...NAN_BIT_SKIP_FNS].some((n) => exprStr.includes(n))) {
+        addPair(tyStr, exprStr);
+      }
+    }
+  }
+
+  // 2. 自动收集源码中全部带显式类型标注的 `val x: T = const { <单表达式> }`（覆盖带常量实参的 const fn 与泛型调用点）
+  const walkValConsts = (node: unknown): void => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const it of node) walkValConsts(it);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (rec.kind === "ValStmt") {
+      const ta = rec.typeAnn as Parameters<typeof printType>[0] | null;
+      const valExpr = rec.value as SurfaceExpr | undefined;
+      if (ta !== null && ta !== undefined && valExpr !== undefined && valExpr.kind === "ConstBlockExpr") {
+        if (valExpr.body.stmts.length === 0 && valExpr.body.tail !== null) {
+          const exprStr = printExpr(valExpr.body.tail);
+          if (![...NAN_BIT_SKIP_FNS].some((n) => exprStr.includes(n))) {
+            addPair(printType(ta), exprStr);
+          }
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (k === "span") continue;
+      walkValConsts(v);
+    }
+  };
+  walkValConsts(file);
+
+  assert.ok(pairs.length > 0, `${id} 未收集到任何 const fn / const {} 差分条目`);
+
+  const lines: string[] = [
+    "",
+    "pub fn __const_parity_entry() -> i64 {",
+  ];
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i]!;
+    lines.push(`    val __ct_${i}: ${p.ty} = const { ${p.expr} }`);
+    lines.push(`    val __rt_${i}: ${p.ty} = ${p.expr}`);
+    lines.push(`    assert(__ct_${i} == __rt_${i})`);
+  }
+  lines.push(`    return ${pairs.length}`);
+  lines.push("}");
+
+  return {
+    id,
+    src: `${rawSrc.trimEnd()}\n${lines.join("\n")}\n`,
+    checkedCount: pairs.length,
+  };
+}
+
+/**
+ * 系统性收集 `E0355-P*.jn` 全部单文件正例语料与 `const_fn_tests` 正例程序，
+ * 为每个无参或常量实参 `const fn` 自动生成 `const { f(...) } == f(...)` 等价性验证程序（供 E9 jrt 与 E50 C99 64/32 共用）。
+ */
+export function collectSystematicConstParityPrograms(): SystematicParityProgram[] {
+  const hereDir = dirname(fileURLToPath(import.meta.url));
+  const corpusDir = join(hereDir, "..", "spec_corpus", "E0355");
+  const out: SystematicParityProgram[] = [];
+
+  for (const name of readdirSync(corpusDir).sort()) {
+    if (!/^E0355-P\d+\.jn$/.test(name)) continue;
+    const raw = readFileSync(join(corpusDir, name), "utf8");
+    out.push(buildSystematicParityProgram(name.replace(/\.jn$/, ""), raw));
+  }
+  out.push(buildSystematicParityProgram("const_fn_tests_case1", CONST_FN_TEST1_SRC));
+  out.push(buildSystematicParityProgram("const_fn_tests_float", CONST_FN_FLOAT_SRC));
+  return out;
+}
+
+export function runConstFnTests(): number {
+  let passed = 0;
+  const test = (name: string, fn: () => void): void => {
+    fn();
+    passed += 1;
+    console.log(`ok [const_fn] ${passed} - ${name}`);
+  };
+
+  test("1. const fn 递归、循环、局部可变切片、结构体 invariant、枚举与 [calc_len()]T 折叠", () => {
+    assert.deepEqual(checkCodes(CONST_FN_TEST1_SRC), []);
     // d.secs=6, sw=3917, lg=5+8=13, tg=0+7+15=22, buf.len=5, TAG_LIT.len=2, cs=10+(0+1+2+3+4)-5=15 => 3980
-    assert.equal(runFnRet(src, "r1"), "3980");
+    assert.equal(runFnRet(CONST_FN_TEST1_SRC, "r1"), "3980");
   });
 
   test("2. E0355 纯粹性拦截：非 const 调用、new heap、mask、uncheck、try_as、单一成因 ClosureExpr / 间接调用、非 const 内建、static、泛型 T: Eq 自定义 impl", () => {
@@ -201,39 +354,8 @@ pub fn r1() -> i64 {
   });
 
   test("5. 浮点边界规范化（NaN 静默正 NaN、-0.0 符号保留、精确单次舍入 FMA）", () => {
-    const src = `
-const fn f64_qnan_bits() -> u64 {
-    val n: f64 = f64.INFINITY - f64.INFINITY
-    return n.to_bits()
-}
-const fn f32_qnan_bits() -> u32 {
-    val n: f32 = f32.INFINITY - f32.INFINITY
-    return n.to_bits()
-}
-const fn neg_zero_sign() -> bool {
-    val z: f64 = -0.0
-    return z.is_sign_negative() && z.to_bits() == 0x8000_0000_0000_0000
-}
-const fn fma_exact() -> bool {
-    val a: f64 = f64.from_bits(0x3ff0_0000_0000_0001)
-    val r: f64 = a.mul_add(a, -1.0)
-    // (1 + 2^-52)^2 - 1 = 2^-51 + 2^-104；双次舍入失掉 2^-104，单次 FMA 结果为 0x3cc0_0000_0000_0000 ? 校验与运行期位相等
-    return r.to_bits() == 0x3cc0_0000_0000_0000
-}
-pub fn check_all() -> i64 {
-    val b64: u64 = const { f64_qnan_bits() }
-    val b32: u32 = const { f32_qnan_bits() }
-    val nz: bool = const { neg_zero_sign() }
-    val fm: bool = const { fma_exact() }
-    val fm_rt: bool = fma_exact()
-    if b64 == 0x7ff8_0000_0000_0000 && b32 == 0x7fc0_0000 && nz && fm && fm_rt {
-        return 1
-    }
-    return 0
-}
-`;
-    assert.deepEqual(checkCodes(src), []);
-    assert.equal(runFnRet(src, "check_all"), "1");
+    assert.deepEqual(checkCodes(CONST_FN_FLOAT_SRC), []);
+    assert.equal(runFnRet(CONST_FN_FLOAT_SRC, "check_all"), "1");
   });
 
   test("6. 跨模块 .jni/.jn 配对：const 签名不匹配 E0114、.jni 禁体/禁 const {} 报 E0105、无体外部 const fn 报 E0355、跨模块 pub const = f(...) 正例", () => {
@@ -276,6 +398,20 @@ pub fn check_all() -> i64 {
     assert.equal(tMips.arch?.kind, "unsupported");
     const cfg = resolveTargetConfig(8, { targetTriple: "x86_64-unknown-solaris" });
     assert.equal(cfg.targetOs.kind, "unsupported");
+  });
+
+  test("8. 系统性 const { f(...) } == f(...) 等价差分守卫（自动扫描 E0355-P* 正例语料与 const_fn_tests，含嵌套 fill 数组/复合赋值/.pN/OwnExpr，64/32 位 jrt）", () => {
+    const progs = collectSystematicConstParityPrograms();
+    assert.ok(progs.length >= 5, `至少应覆盖 5 个系统性差分程序，实得 ${progs.length}`);
+    let totalChecks = 0;
+    for (const p of progs) {
+      assert.deepEqual(checkCodes(p.src, 8), [], `${p.id} (64-bit) 应零诊断`);
+      assert.deepEqual(checkCodes(p.src, 4), [], `${p.id} (32-bit) 应零诊断`);
+      assert.equal(runFnRet(p.src, "__const_parity_entry", 8), String(p.checkedCount), `${p.id} (64-bit) const==runtime 断言失败`);
+      assert.equal(runFnRet(p.src, "__const_parity_entry", 4), String(p.checkedCount), `${p.id} (32-bit) const==runtime 断言失败`);
+      totalChecks += p.checkedCount;
+    }
+    assert.ok(totalChecks >= 20, `系统性差分至少覆盖 20 条 const==runtime 对照，实得 ${totalChecks}`);
   });
 
   return passed;
