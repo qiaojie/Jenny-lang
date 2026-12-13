@@ -1,0 +1,23 @@
+module case
+import case.lib
+import case.lib.{g}
+
+type Alias = i64
+
+pub fn q1() -> i64 { return g<i64>(1) }
+pub fn q2() -> i64 { return lib.g<String>("s") }
+pub fn q3() -> i64 { val hh: heap i64 = new heap 1
+ return g<heap i64>(own hh) }
+pub fn q4() -> i64 { return g<Alias>(5) }
+pub fn q5() -> i64 { val s: String = lib.h<String>("abc")
+ return s.len().as<i64>() }
+pub fn q6() -> i64 { return lib.h<Alias>(9) }
+
+test "pair" {
+    assert(q1() == 1)
+    assert(q2() == 2)
+    assert(q3() == 3)
+    assert(q4() == 1)
+    assert(q5() == 3)
+    assert(q6() == 9)
+}

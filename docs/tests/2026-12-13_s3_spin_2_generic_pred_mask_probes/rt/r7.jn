@@ -1,0 +1,7 @@
+pub struct Node { pub v: i64 }
+pub fn s2() -> i64 { var out: Vec<gc Node> = Vec.new()
+ out.push(new gc Node { v: 1 })
+ return out.len().as<i64>() }
+pub fn s4() -> i64 { var out: Vec<heap i64> = Vec.new()
+ out.push(new heap 2)
+ return out.len().as<i64>() }

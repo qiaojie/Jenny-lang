@@ -1,0 +1,4 @@
+fn f<T>(x: T) -> i64 {
+    val T: i64 = 3
+    @spin if T is TrivialCopy { return 1 } else { return 0 }
+}

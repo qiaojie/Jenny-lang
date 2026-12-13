@@ -484,8 +484,8 @@
 | **FC-6** | `compiler/src/frontend/rd_parser.ts:1544-1595` | 根本解决 | `E0112-N25`～`N29`、`E0112-P4`、`b3` |
 | **FC-7** | `compiler/src/frontend/rd_parser.ts:624-640,1560-1603` | 根本解决 | `E0112-N30`～`N34`、`E0112-P4` |
 | **FC-8** | `compiler/src/frontend/blueprint_signature.ts:394-429` | 根本解决 | `E0114-N48`～`N50`、`E0114-P28`、`E0114-P29` |
-| **FC-9** | `compiler/src/verify/decl_check/check.ts:3146-3159` | 根本解决 | `E0345-N456`、`E0345-P129` |
-| **FC-10** | `compiler/src/verify/decl_check/check.ts:3124-3145`、`decl_rules.ts:444` | 根本解决 | `E0345-N457`～`N459`、`E0345-P129` |
+| **FC-9** | `compiler/src/verify/decl_check/check.ts:3146-3159` | 根本解决 | `E0345-N456`、`E0345-P129`（合并 develop `feb56355` 撞号后顺延为 `N460`、`P130`） |
+| **FC-10** | `compiler/src/verify/decl_check/check.ts:3124-3145`、`decl_rules.ts:444` | 根本解决 | `E0345-N457`～`N459`、`E0345-P129`（合并 develop `feb56355` 撞号后 `N457` 顺延为 `N461`、`P129` 顺延为 `P130`） |
 | **FC-11** | `compiler/src/verify/spec_purity.ts:190-764`、`sema/check.ts:427-433` | 根本解决 | `E0801-N1`～`N10`、`E0801-P1` |
 | **FC-12** | `compiler/src/verify/decl_check/check.ts:3124-3159`（`ty_coverage.ts` 自动覆检） | 根本解决 | `E36`（`regress` 50/50） |
 | **FC-13** | `compiler/tools/lower_import_guard.ts:242-343,890-980` | 根本解决 | `lower_import_guard.ts` 137 文件 0 违规 + 47/47 自测 |
@@ -505,7 +505,7 @@
 | **架构与状态守卫（`E43` / `E37`）** | `node tools/lower_import_guard.ts` & `node tools/state_guard.ts` | `lower_import_guard` 扫描 **137 文件、0 违规、47/47 自测通过**；`state_guard` `src 9/9`、`runtime 0/0`、27/27 自测通过 |
 | **文档与规范审计** | `node tools/docs_audit.ts` & `node tools/spec_audit.ts` | `docs_audit` 失效链接 **0**（290 文件）；`spec_audit` **`D1=0` / `D2=0`** |
 | **5 组基线评审探针复测** | `node compiler/src/jenny.ts check docs/tests/2026-12-11_p41_fv_mvp_review_probes/<p>` | `b2` 0 解析错（仅探针 `print(i)` 报 `E0347`）；`b3` 退出码 `0` 零诊断；`x1` 0 解析错（仅探针 `print(i)` 报 `E0347`）；`x2` 退出码 `0` 零诊断；`x17` 退出码 `1` 精确报 `E0105@5:20` |
-| **双后端透明擦除对拍（`jrt` ↔ `C99`）** | `jenny run --backend=js/c99 --fn good` × 5 篇正例 | `E0105-P4`（`31`）、`E0105-P5`（`16`）、`E0112-P4`（`21`）、`E0345-P129`（`13`）、`E0801-P1`（`14`）双端全部通过且返回值 100% 一致 |
+| **双后端透明擦除对拍（`jrt` ↔ `C99`）** | `jenny run --backend=js/c99 --fn good` × 5 篇正例 | `E0105-P4`（`31`）、`E0105-P5`（`16`）、`E0112-P4`（`21`）、`E0345-P129`（`13`；合并后顺延为 `P130`）、`E0801-P1`（`14`）双端全部通过且返回值 100% 一致 |
 | **本批次新种子 Fuzz** | `cd compiler && node tools/fuzz.ts --n 3000 --seed 741214000 --show 0` | 2035 变异体 / 469,481 步；**健全性缺陷 `0`（内存 `0` / 类型 `0`）**；不可达语句变多 `0`；审计缺陷 `0`；已登记至 `docs/orchestrator/batches/B-20261212-fvm-1/fuzz_seeds.json` |
 | **导出副本撤回变异（4 刀）** | 在 `git archive HEAD` 临时副本上逐刀撤回后清理 | M1 撤回 `D466` 检查 → `E0105-N40` 红（退出码 `1`）；M2 撤回 `@verify` 档位白名单 → `E0112-N26/N27` 红（`1`）；M3 撤回 `spec_purity.ts` 副作用拦截 → `E0801-N1..N10` 10/10 红（`1`）；M4 撤回 `E43` 第 9b 条 → `lower_import_guard --self-test` 2/47 红（`1`） |
 

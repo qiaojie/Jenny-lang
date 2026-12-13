@@ -33,6 +33,7 @@ import {
   type TargetConfig,
 } from "./target_config.ts";
 import { intLitValue } from "./type_subst.ts";
+import { isGenericSpinCond } from "./predicates.ts";
 
 const E0105_JNI = "E0105_JNI_PARSE_ERROR";
 const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
@@ -55,6 +56,7 @@ type EvalVal =
   | { readonly kind: "bool"; readonly value: boolean }
   | { readonly kind: "int"; readonly value: bigint; readonly ty: string | null }
   | { readonly kind: "str"; readonly value: string; readonly spinProp?: SpinStringProp }
+  | { readonly kind: "pred"; readonly expr: S.Expr }
   | { readonly kind: "error" };
 
 export interface SpinPruneResult {
@@ -122,15 +124,24 @@ export function checkSpinIfInBlueprint(file: S.ModuleFile): SemaDiagnostic[] {
 }
 
 /**
- * 零残留断言（设计卡 FC-1 / step0_notes #2）：
- * 在进入 `resolveModule` 前断言 AST 中不再残留任何未裁剪的 `SpinIfDecl` 或 `SpinExpr(form === "if")`。
+ * 零残留断言（设计卡 FC-1 / step0_notes #2；S3-Spin-2 放行合法保留的泛型 `@spin if`）：
+ * 在进入 `resolveModule` 前断言 AST 中不再残留任何未裁剪的 `SpinIfDecl`，
+ * 且所有残留的 `SpinExpr(form === "if")` 均为已部分求值化简的泛型谓词条件（含至少一个 `IsTestExpr`，
+ * 仅由 `IsTestExpr` / `!` / `&&` / `||` / `GroupExpr` / `LiteralExpr(bool)` 组成，零未折叠 `spin.*`/整型常量）。
  */
 export function assertNoUnprunedSpinIf(file: S.ModuleFile | CoreModuleFile): void {
   walkAst(file, (rec) => {
-    if (rec.kind === "SpinIfDecl" || (rec.kind === "SpinExpr" && rec.form === "if")) {
+    if (rec.kind === "SpinIfDecl") {
       const sp = rec.span as SourceSpan | undefined;
       const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
       throw new Error(`内部错误：未裁剪的 @spin if（${String(rec.kind)}）漏入语义分析阶段（${loc}）`);
+    }
+    if (rec.kind === "SpinExpr" && rec.form === "if") {
+      if (!isGenericSpinCond(rec.cond)) {
+        const sp = rec.span as SourceSpan | undefined;
+        const loc = sp ? `${sp.file}:${sp.startLine}:${sp.startCol}` : "<unknown>";
+        throw new Error(`内部错误：未裁剪的静态 @spin if（${String(rec.kind)}）漏入语义分析阶段（${loc}）`);
+      }
     }
   });
 }
@@ -450,10 +461,15 @@ function mapConstIntErr(ctx: PruneCtx, errKind: string, span: SourceSpan, detail
   );
 }
 
-function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>): EvalVal {
+function evalSpinValue(
+  ctx: PruneCtx,
+  expr: S.Expr,
+  locals: ReadonlySet<string>,
+  allowGenericPred = false,
+): EvalVal {
   switch (expr.kind) {
     case "GroupExpr":
-      return evalSpinValue(ctx, expr.inner, locals);
+      return evalSpinValue(ctx, expr.inner, locals, allowGenericPred);
 
     case "LiteralExpr": {
       if (expr.litKind === "bool") return { kind: "bool", value: expr.value === "true" };
@@ -592,11 +608,14 @@ function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>)
     }
 
     case "IsTestExpr":
+      if (allowGenericPred) {
+        return { kind: "pred", expr };
+      }
       return emitDiag(
         ctx,
-        E0109,
-        "第二类泛型类型谓词 `@spin if T is <Pred>` 暂未在当前版本开放（R19 §2.6，留待 S3-Spin-2）",
-        "当前版本仅支持第一类静态/平台 `@spin if` 条件。",
+        E0344,
+        "顶层声明位或编译期常量上下文的 `@spin if` 仅支持第一类静态/平台条件，不支持泛型类型谓词 `T is <Pred>`（R19 §2.1）",
+        "请改用 `spin.*` 目标属性或本模块 `const` 常量，或将 `T is <Pred>` 移入泛型函数体。",
         expr.span,
       );
 
@@ -703,9 +722,15 @@ function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>)
     }
 
     case "UnaryExpr": {
-      const opnd = evalSpinValue(ctx, expr.operand, locals);
+      const opnd = evalSpinValue(ctx, expr.operand, locals, allowGenericPred && expr.op === "!");
       if (opnd.kind === "error") return opnd;
       if (expr.op === "!") {
+        if (opnd.kind === "pred") {
+          return {
+            kind: "pred",
+            expr: opnd.expr === expr.operand ? expr : { kind: "UnaryExpr", op: "!", operand: opnd.expr, span: expr.span },
+          };
+        }
         if (opnd.kind !== "bool") {
           return emitDiag(ctx, E0345, "逻辑非 `!` 要求 `bool` 操作数", "将操作数改为布尔表达式。", expr.span);
         }
@@ -723,40 +748,106 @@ function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>)
     }
 
     case "BinaryExpr": {
-      // 严格逻辑短路（R19 §2.5）：左操作数已决时不求值右操作数（跳过 deferred / 未定义 / 除零）
+      // 严格逻辑短路（R19 §2.3、P-30 §3.2.2）：仅按左侧常量四条规则短路（false&&X=>false, true||X=>true, true&&X=>X, false||X=>X）；
+      // 右侧为 false/true 时（如 pred && false、pred || true）绝不吸收裁剪死分支，保留布尔字面量进双分支全检（核对补充 #5）
       if (expr.op === "&&") {
-        const lv = evalSpinValue(ctx, expr.left, locals);
+        const lv = evalSpinValue(ctx, expr.left, locals, allowGenericPred);
         if (lv.kind === "error") return lv;
-        if (lv.kind !== "bool") {
+        if (lv.kind !== "bool" && lv.kind !== "pred") {
           return emitDiag(ctx, E0345, "`&&` 左操作数必须为 `bool` 类型", "将左操作数改为布尔表达式。", expr.left.span);
         }
-        if (!lv.value) return { kind: "bool", value: false };
-        const rv = evalSpinValue(ctx, expr.right, locals);
+        if (lv.kind === "bool" && !lv.value) return { kind: "bool", value: false };
+        const rv = evalSpinValue(ctx, expr.right, locals, allowGenericPred);
         if (rv.kind === "error") return rv;
-        if (rv.kind !== "bool") {
+        if (rv.kind !== "bool" && rv.kind !== "pred") {
           return emitDiag(ctx, E0345, "`&&` 右操作数必须为 `bool` 类型", "将右操作数改为布尔表达式。", expr.right.span);
         }
-        return { kind: "bool", value: rv.value };
+        if (lv.kind === "bool") {
+          // lv.value === true：true && X => X
+          return rv;
+        }
+        // lv.kind === "pred"
+        if (rv.kind === "bool") {
+          // pred && true => pred（不改变保留分支集合）；pred && false 保留布尔字面量、不吸收裁剪
+          if (rv.value) return lv;
+          if (lv.expr === expr.left && expr.right.kind === "LiteralExpr" && expr.right.litKind === "bool" && expr.right.value === "false") {
+            return { kind: "pred", expr };
+          }
+          return {
+            kind: "pred",
+            expr: {
+              kind: "BinaryExpr",
+              op: "&&",
+              left: lv.expr,
+              right: { kind: "LiteralExpr", litKind: "bool", value: "false", span: expr.right.span },
+              span: expr.span,
+            },
+          };
+        }
+        return {
+          kind: "pred",
+          expr:
+            lv.expr === expr.left && rv.expr === expr.right
+              ? expr
+              : { kind: "BinaryExpr", op: "&&", left: lv.expr, right: rv.expr, span: expr.span },
+        };
       }
       if (expr.op === "||") {
-        const lv = evalSpinValue(ctx, expr.left, locals);
+        const lv = evalSpinValue(ctx, expr.left, locals, allowGenericPred);
         if (lv.kind === "error") return lv;
-        if (lv.kind !== "bool") {
+        if (lv.kind !== "bool" && lv.kind !== "pred") {
           return emitDiag(ctx, E0345, "`||` 左操作数必须为 `bool` 类型", "将左操作数改为布尔表达式。", expr.left.span);
         }
-        if (lv.value) return { kind: "bool", value: true };
-        const rv = evalSpinValue(ctx, expr.right, locals);
+        if (lv.kind === "bool" && lv.value) return { kind: "bool", value: true };
+        const rv = evalSpinValue(ctx, expr.right, locals, allowGenericPred);
         if (rv.kind === "error") return rv;
-        if (rv.kind !== "bool") {
+        if (rv.kind !== "bool" && rv.kind !== "pred") {
           return emitDiag(ctx, E0345, "`||` 右操作数必须为 `bool` 类型", "将右操作数改为布尔表达式。", expr.right.span);
         }
-        return { kind: "bool", value: rv.value };
+        if (lv.kind === "bool") {
+          // lv.value === false：false || X => X
+          return rv;
+        }
+        // lv.kind === "pred"
+        if (rv.kind === "bool") {
+          // pred || false => pred；pred || true 保留布尔字面量、不吸收裁剪
+          if (!rv.value) return lv;
+          if (lv.expr === expr.left && expr.right.kind === "LiteralExpr" && expr.right.litKind === "bool" && expr.right.value === "true") {
+            return { kind: "pred", expr };
+          }
+          return {
+            kind: "pred",
+            expr: {
+              kind: "BinaryExpr",
+              op: "||",
+              left: lv.expr,
+              right: { kind: "LiteralExpr", litKind: "bool", value: "true", span: expr.right.span },
+              span: expr.span,
+            },
+          };
+        }
+        return {
+          kind: "pred",
+          expr:
+            lv.expr === expr.left && rv.expr === expr.right
+              ? expr
+              : { kind: "BinaryExpr", op: "||", left: lv.expr, right: rv.expr, span: expr.span },
+        };
       }
 
-      const lv = evalSpinValue(ctx, expr.left, locals);
+      const lv = evalSpinValue(ctx, expr.left, locals, allowGenericPred);
       if (lv.kind === "error") return lv;
-      const rv = evalSpinValue(ctx, expr.right, locals);
+      const rv = evalSpinValue(ctx, expr.right, locals, allowGenericPred);
       if (rv.kind === "error") return rv;
+      if (lv.kind === "pred" || rv.kind === "pred") {
+        return emitDiag(
+          ctx,
+          E0344,
+          `泛型类型谓词 \`T is <Pred>\` 仅支持 \`!\`、\`&&\`、\`||\` 逻辑组合，不支持算符 \`${expr.op}\`（R19 §2.3）`,
+          "请改用 `!`、`&&`、`||` 组合类型谓词。",
+          expr.span,
+        );
+      }
 
       if (expr.op === "==" || expr.op === "!=") {
         if (lv.kind !== rv.kind) {
@@ -883,7 +974,7 @@ function evalSpinValue(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>)
 }
 
 function evalSpinCondition(ctx: PruneCtx, cond: S.Expr, locals: ReadonlySet<string>): boolean | "error" {
-  const val = evalSpinValue(ctx, cond, locals);
+  const val = evalSpinValue(ctx, cond, locals, false);
   if (val.kind === "error") return "error";
   if (val.kind !== "bool") {
     emitDiag(
@@ -896,6 +987,31 @@ function evalSpinCondition(ctx: PruneCtx, cond: S.Expr, locals: ReadonlySet<stri
     return "error";
   }
   return val.value;
+}
+
+type PartialCondResult =
+  | { readonly kind: "bool"; readonly value: boolean }
+  | { readonly kind: "pred"; readonly expr: S.Expr }
+  | { readonly kind: "error" };
+
+function evalSpinExprCondition(
+  ctx: PruneCtx,
+  cond: S.Expr,
+  locals: ReadonlySet<string>,
+  allowGenericPred: boolean,
+): PartialCondResult {
+  const val = evalSpinValue(ctx, cond, locals, allowGenericPred);
+  if (val.kind === "error") return { kind: "error" };
+  if (val.kind === "bool") return { kind: "bool", value: val.value };
+  if (val.kind === "pred") return { kind: "pred", expr: val.expr };
+  emitDiag(
+    ctx,
+    E0345,
+    `\`@spin if\` 条件表达式必须为 \`bool\` 类型，实得 \`${val.kind}\`（R19 §2.3）`,
+    "请提供返回 `bool` 的编译期条件表达式或泛型谓词表达式（如 `T is TrivialCopy`）。",
+    cond.span,
+  );
+  return { kind: "error" };
 }
 
 // ---------------------------------------------------------------------------
@@ -944,32 +1060,89 @@ function selectSpinExprBranch(ctx: PruneCtx, expr: S.SpinExpr, locals: ReadonlyS
   return selectSpinExprBranch(ctx, expr.elseBranch, locals);
 }
 
+type PrunedSpinBranch =
+  | { readonly kind: "block"; readonly block: S.Block }
+  | { readonly kind: "spin"; readonly expr: S.SpinExpr }
+  | { readonly kind: "empty" }
+  | { readonly kind: "error" };
+
+function partialEvalSpinIfChain(
+  ctx: PruneCtx,
+  expr: S.SpinExpr,
+  locals: ReadonlySet<string>,
+  inValuePos: boolean,
+  allowGenericPred: boolean,
+): PrunedSpinBranch {
+  const condRes = evalSpinExprCondition(ctx, expr.cond!, locals, allowGenericPred);
+  if (condRes.kind === "error") return { kind: "error" };
+  if (condRes.kind === "bool") {
+    if (condRes.value) {
+      return { kind: "block", block: pruneBlock(ctx, expr.then, locals, inValuePos, allowGenericPred) };
+    }
+    if (expr.elseBranch === null) return { kind: "empty" };
+    if (expr.elseBranch.kind === "Block") {
+      return { kind: "block", block: pruneBlock(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred) };
+    }
+    return partialEvalSpinIfChain(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
+  }
+  // condRes.kind === "pred"：保留该 SpinExpr，递归裁剪两分支内部第一类静态 @spin if 与嵌套 else @spin if 链
+  const prunedThen = pruneBlock(ctx, expr.then, locals, inValuePos, allowGenericPred);
+  let prunedElse: S.Block | S.SpinExpr | null = null;
+  if (expr.elseBranch !== null) {
+    if (expr.elseBranch.kind === "Block") {
+      prunedElse = pruneBlock(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
+    } else {
+      const sub = partialEvalSpinIfChain(ctx, expr.elseBranch, locals, inValuePos, allowGenericPred);
+      if (sub.kind === "error") return { kind: "error" };
+      if (sub.kind === "block") prunedElse = sub.block;
+      else if (sub.kind === "spin") prunedElse = sub.expr;
+      else prunedElse = null;
+    }
+  }
+  if (condRes.expr === expr.cond && prunedThen === expr.then && prunedElse === expr.elseBranch) {
+    return { kind: "spin", expr };
+  }
+  return {
+    kind: "spin",
+    expr: {
+      ...expr,
+      cond: condRes.expr,
+      then: prunedThen,
+      elseBranch: prunedElse,
+    },
+  };
+}
+
 function pruneSpinIfExpr(
   ctx: PruneCtx,
   expr: S.SpinExpr,
   locals: ReadonlySet<string>,
   inValuePos: boolean,
+  allowGenericPred: boolean,
 ): S.Expr | null {
   if (inValuePos && !hasFinalElseBlock(expr)) {
     emitDiag(
       ctx,
       E0345,
-      "值位置的 `@spin if` 必须包含最终 `else { ... }` 分支（R19 §2.4）",
+      "值位置的 `@spin if` 必须包含最终 `else { ... }` 分支（R19 §2.1）",
       "为值位置的 `@spin if` 补充 `else { ... }` 分支；若无需返回值请将其置于语句位置。",
       expr.span,
     );
     return { kind: "ErrorExpr", span: expr.span };
   }
 
-  const chosen = selectSpinExprBranch(ctx, expr, locals);
-  if (chosen === "error") {
+  const res = partialEvalSpinIfChain(ctx, expr, locals, inValuePos, allowGenericPred);
+  if (res.kind === "error") {
     return inValuePos ? { kind: "ErrorExpr", span: expr.span } : null;
   }
-  if (chosen === null) {
+  if (res.kind === "empty") {
     return null;
   }
+  if (res.kind === "spin") {
+    return res.expr;
+  }
 
-  const prunedBlock = pruneBlock(ctx, chosen, locals, inValuePos);
+  const prunedBlock = res.block;
   if (inValuePos) {
     // 单尾表达式直接解包，确保 const 初值 / [N]T 数组长度 / 常量泛型实参无需经过 MatchExpr
     if (prunedBlock.stmts.length === 0 && prunedBlock.tail !== null) {
@@ -997,6 +1170,7 @@ function pruneBlock(
   block: S.Block,
   outerLocals: ReadonlySet<string>,
   tailInValuePos: boolean,
+  allowGenericPred: boolean,
 ): S.Block {
   const curLocals = new Set(outerLocals);
   const newStmts: S.Stmt[] = [];
@@ -1005,14 +1179,18 @@ function pruneBlock(
   for (const stmt of block.stmts) {
     // 非尾语句永远处于语句位（step0_notes #1：即使外层块处于值位置，非尾 ExprStmt 也不是值位置）
     if (stmt.kind === "ExprStmt" && stmt.expr.kind === "SpinExpr" && stmt.expr.form === "if") {
-      changed = true;
-      const rep = pruneSpinIfExpr(ctx, stmt.expr, curLocals, false);
-      if (rep !== null) {
-        newStmts.push({ kind: "ExprStmt", expr: rep, span: stmt.span });
+      const rep = pruneSpinIfExpr(ctx, stmt.expr, curLocals, false, allowGenericPred);
+      if (rep === stmt.expr) {
+        newStmts.push(stmt);
+      } else {
+        changed = true;
+        if (rep !== null) {
+          newStmts.push({ kind: "ExprStmt", expr: rep, span: stmt.span });
+        }
       }
       continue;
     }
-    const nextStmt = pruneStmt(ctx, stmt, curLocals);
+    const nextStmt = pruneStmt(ctx, stmt, curLocals, allowGenericPred);
     if (nextStmt !== stmt) changed = true;
     if (nextStmt !== null) newStmts.push(nextStmt);
 
@@ -1022,7 +1200,7 @@ function pruneBlock(
 
   let newTail: S.Expr | null = block.tail;
   if (block.tail !== null) {
-    const prunedTail = pruneExpr(ctx, block.tail, curLocals, tailInValuePos);
+    const prunedTail = pruneExpr(ctx, block.tail, curLocals, tailInValuePos, allowGenericPred);
     if (prunedTail !== block.tail) changed = true;
     newTail = prunedTail;
   }
@@ -1030,48 +1208,48 @@ function pruneBlock(
   return changed ? { ...block, stmts: newStmts, tail: newTail } : block;
 }
 
-function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.Stmt | null {
+function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>, allowGenericPred: boolean): S.Stmt | null {
   switch (stmt.kind) {
     case "ValStmt": {
-      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals) as S.TypeExpr) : null;
-      const value = pruneValueExpr(ctx, stmt.value, locals);
+      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals, false) as S.TypeExpr) : null;
+      const value = pruneValueExpr(ctx, stmt.value, locals, allowGenericPred);
       return typeAnn === stmt.typeAnn && value === stmt.value ? stmt : { ...stmt, typeAnn, value };
     }
     case "VarStmt": {
-      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals) as S.TypeExpr) : null;
-      const value = pruneValueExpr(ctx, stmt.value, locals);
+      const typeAnn = stmt.typeAnn !== null ? (pruneGeneric(ctx, stmt.typeAnn, locals, false) as S.TypeExpr) : null;
+      const value = pruneValueExpr(ctx, stmt.value, locals, allowGenericPred);
       return typeAnn === stmt.typeAnn && value === stmt.value ? stmt : { ...stmt, typeAnn, value };
     }
     case "AssignStmt": {
-      const target = pruneGeneric(ctx, stmt.target, locals) as S.LValue;
-      const value = pruneValueExpr(ctx, stmt.value, locals);
+      const target = pruneGeneric(ctx, stmt.target, locals, allowGenericPred) as S.LValue;
+      const value = pruneValueExpr(ctx, stmt.value, locals, allowGenericPred);
       return target === stmt.target && value === stmt.value ? stmt : { ...stmt, target, value };
     }
     case "GuardStmt": {
-      const cond = pruneValueExpr(ctx, stmt.cond, locals);
-      const elseBlock = pruneBlock(ctx, stmt.elseBlock, locals, false);
+      const cond = pruneValueExpr(ctx, stmt.cond, locals, allowGenericPred);
+      const elseBlock = pruneBlock(ctx, stmt.elseBlock, locals, false, allowGenericPred);
       return cond === stmt.cond && elseBlock === stmt.elseBlock ? stmt : { ...stmt, cond, elseBlock };
     }
     case "ForStmt": {
-      const iter = pruneValueExpr(ctx, stmt.iter, locals);
-      const itemType = stmt.itemType !== null ? (pruneGeneric(ctx, stmt.itemType, locals) as S.TypeExpr) : null;
-      const secondType = stmt.secondType !== null ? (pruneGeneric(ctx, stmt.secondType, locals) as S.TypeExpr) : null;
+      const iter = pruneValueExpr(ctx, stmt.iter, locals, allowGenericPred);
+      const itemType = stmt.itemType !== null ? (pruneGeneric(ctx, stmt.itemType, locals, false) as S.TypeExpr) : null;
+      const secondType = stmt.secondType !== null ? (pruneGeneric(ctx, stmt.secondType, locals, false) as S.TypeExpr) : null;
       const bodyLocals = new Set(locals);
       if (stmt.item !== null) bodyLocals.add(stmt.item);
       if (stmt.second !== null) bodyLocals.add(stmt.second);
       if (stmt.itemPattern !== null) collectPatternBindings(stmt.itemPattern, bodyLocals);
       let specChanged = false;
       const invariants = stmt.invariants?.map((e) => {
-        const next = pruneValueExpr(ctx, e, bodyLocals);
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
         if (next !== e) specChanged = true;
         return next;
       });
       const decreases = stmt.decreases?.map((e) => {
-        const next = pruneValueExpr(ctx, e, bodyLocals);
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
         if (next !== e) specChanged = true;
         return next;
       });
-      const body = pruneBlock(ctx, stmt.body, bodyLocals, false);
+      const body = pruneBlock(ctx, stmt.body, bodyLocals, false, allowGenericPred);
       return iter === stmt.iter && itemType === stmt.itemType && secondType === stmt.secondType && body === stmt.body && !specChanged
         ? stmt
         : {
@@ -1085,21 +1263,21 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.
           };
     }
     case "WhileStmt": {
-      const cond = pruneValueExpr(ctx, stmt.cond, locals);
+      const cond = pruneValueExpr(ctx, stmt.cond, locals, allowGenericPred);
       const bodyLocals = new Set(locals);
       collectCondIsBindings(stmt.cond, bodyLocals);
       let specChanged = false;
       const invariants = stmt.invariants?.map((e) => {
-        const next = pruneValueExpr(ctx, e, bodyLocals);
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
         if (next !== e) specChanged = true;
         return next;
       });
       const decreases = stmt.decreases?.map((e) => {
-        const next = pruneValueExpr(ctx, e, bodyLocals);
+        const next = pruneValueExpr(ctx, e, bodyLocals, allowGenericPred);
         if (next !== e) specChanged = true;
         return next;
       });
-      const body = pruneBlock(ctx, stmt.body, bodyLocals, false);
+      const body = pruneBlock(ctx, stmt.body, bodyLocals, false, allowGenericPred);
       return cond === stmt.cond && body === stmt.body && !specChanged
         ? stmt
         : {
@@ -1111,15 +1289,15 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.
           };
     }
     case "ReturnStmt": {
-      const value = stmt.value !== null ? pruneValueExpr(ctx, stmt.value, locals) : null;
+      const value = stmt.value !== null ? pruneValueExpr(ctx, stmt.value, locals, allowGenericPred) : null;
       return value === stmt.value ? stmt : { ...stmt, value };
     }
     case "RaiseStmt": {
-      const value = pruneValueExpr(ctx, stmt.value, locals);
+      const value = stmt.value !== null ? pruneValueExpr(ctx, stmt.value, locals, allowGenericPred) : stmt.value;
       return value === stmt.value ? stmt : { ...stmt, value };
     }
     case "YieldStmt": {
-      const value = pruneValueExpr(ctx, stmt.value, locals);
+      const value = pruneValueExpr(ctx, stmt.value, locals, allowGenericPred);
       return value === stmt.value ? stmt : { ...stmt, value };
     }
     case "BreakStmt":
@@ -1128,73 +1306,79 @@ function pruneStmt(ctx: PruneCtx, stmt: S.Stmt, locals: ReadonlySet<string>): S.
     case "MaskStmt":
     case "UncheckStmt":
     case "RcheckStmt": {
-      const body = pruneBlock(ctx, stmt.body, locals, false);
+      const body = pruneBlock(ctx, stmt.body, locals, false, allowGenericPred);
       return body === stmt.body ? stmt : { ...stmt, body };
     }
     case "DropStmt": {
-      const target = pruneValueExpr(ctx, stmt.target, locals);
+      const target = pruneValueExpr(ctx, stmt.target, locals, allowGenericPred);
       return target === stmt.target ? stmt : { ...stmt, target };
     }
     case "AnnotatedStmt": {
-      const inner = pruneStmt(ctx, stmt.stmt, locals);
+      const inner = pruneStmt(ctx, stmt.stmt, locals, allowGenericPred);
       if (inner === null) return null;
       return inner === stmt.stmt ? stmt : { ...stmt, stmt: inner };
     }
     case "ExprStmt": {
-      const expr = pruneExpr(ctx, stmt.expr, locals, false);
+      const expr = pruneExpr(ctx, stmt.expr, locals, false, allowGenericPred);
       if (expr === null) return null;
       return expr === stmt.expr ? stmt : { ...stmt, expr };
     }
   }
 }
 
-function pruneValueExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>): S.Expr {
-  const res = pruneExpr(ctx, expr, locals, true);
+function pruneValueExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, allowGenericPred: boolean): S.Expr {
+  const res = pruneExpr(ctx, expr, locals, true, allowGenericPred);
   return res ?? { kind: "ErrorExpr", span: expr.span };
 }
 
-function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inValuePos: boolean): S.Expr | null {
+function pruneExpr(
+  ctx: PruneCtx,
+  expr: S.Expr,
+  locals: ReadonlySet<string>,
+  inValuePos: boolean,
+  allowGenericPred: boolean,
+): S.Expr | null {
   switch (expr.kind) {
     case "SpinExpr": {
       if (expr.form === "if") {
-        return pruneSpinIfExpr(ctx, expr, locals, inValuePos);
+        return pruneSpinIfExpr(ctx, expr, locals, inValuePos, allowGenericPred);
       }
       // `@spin for`：deferred 节点由 feature_gate 拦截，仍需裁剪其子表达式/体，确保零残留断言成立
-      const forIter = expr.forIter !== undefined ? pruneValueExpr(ctx, expr.forIter, locals) : undefined;
+      const forIter = expr.forIter !== undefined ? pruneValueExpr(ctx, expr.forIter, locals, allowGenericPred) : undefined;
       const bodyLocals = new Set(locals);
       if (expr.forVar !== undefined) bodyLocals.add(expr.forVar);
-      const then = pruneBlock(ctx, expr.then, bodyLocals, false);
+      const then = pruneBlock(ctx, expr.then, bodyLocals, false, allowGenericPred);
       return forIter === expr.forIter && then === expr.then ? expr : { ...expr, ...(forIter !== undefined ? { forIter } : {}), then };
     }
 
     case "GroupExpr": {
-      const inner = pruneExpr(ctx, expr.inner, locals, inValuePos);
+      const inner = pruneExpr(ctx, expr.inner, locals, inValuePos, allowGenericPred);
       if (inner === null) return null;
       return inner === expr.inner ? expr : { ...expr, inner };
     }
 
     case "BinaryExpr": {
       if (expr.op === "&&") {
-        const left = pruneValueExpr(ctx, expr.left, locals);
+        const left = pruneValueExpr(ctx, expr.left, locals, allowGenericPred);
         const rightLocals = new Set(locals);
         collectCondIsBindings(expr.left, rightLocals);
-        const right = pruneValueExpr(ctx, expr.right, rightLocals);
+        const right = pruneValueExpr(ctx, expr.right, rightLocals, allowGenericPred);
         return left === expr.left && right === expr.right ? expr : { ...expr, left, right };
       }
-      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals) as unknown as S.Expr;
+      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals, allowGenericPred) as unknown as S.Expr;
     }
 
     case "IfExpr": {
-      const cond = pruneValueExpr(ctx, expr.cond, locals);
+      const cond = pruneValueExpr(ctx, expr.cond, locals, allowGenericPred);
       const thenLocals = new Set(locals);
       collectCondIsBindings(expr.cond, thenLocals);
-      const then = pruneBlock(ctx, expr.then, thenLocals, inValuePos);
+      const then = pruneBlock(ctx, expr.then, thenLocals, inValuePos, allowGenericPred);
       let elseBranch = expr.elseBranch;
       if (elseBranch !== null) {
         if (elseBranch.kind === "Block") {
-          elseBranch = pruneBlock(ctx, elseBranch, locals, inValuePos);
+          elseBranch = pruneBlock(ctx, elseBranch, locals, inValuePos, allowGenericPred);
         } else {
-          const prunedElse = pruneExpr(ctx, elseBranch, locals, inValuePos);
+          const prunedElse = pruneExpr(ctx, elseBranch, locals, inValuePos, allowGenericPred);
           elseBranch = prunedElse !== null && prunedElse.kind === "IfExpr" ? prunedElse : { kind: "Block", stmts: prunedElse !== null ? [{ kind: "ExprStmt", expr: prunedElse, span: prunedElse.span }] : [], tail: null, span: elseBranch.span };
         }
       }
@@ -1204,19 +1388,19 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
     }
 
     case "MatchExpr": {
-      const scrutinee = pruneValueExpr(ctx, expr.scrutinee, locals);
+      const scrutinee = pruneValueExpr(ctx, expr.scrutinee, locals, allowGenericPred);
       let changed = scrutinee !== expr.scrutinee;
       const arms = expr.arms.map((arm): S.MatchArm => {
         const armLocals = new Set(locals);
         collectPatternBindings(arm.pattern, armLocals);
-        const guard = arm.guard !== null ? pruneValueExpr(ctx, arm.guard, armLocals) : null;
+        const guard = arm.guard !== null ? pruneValueExpr(ctx, arm.guard, armLocals, allowGenericPred) : null;
         const bodyLocals = arm.guard !== null ? new Set(armLocals) : armLocals;
         if (arm.guard !== null) collectCondIsBindings(arm.guard, bodyLocals);
         let body: S.Expr | S.Block;
         if (arm.body.kind === "Block") {
-          body = pruneBlock(ctx, arm.body, bodyLocals, inValuePos);
+          body = pruneBlock(ctx, arm.body, bodyLocals, inValuePos, allowGenericPred);
         } else {
-          const pruned = pruneExpr(ctx, arm.body, bodyLocals, inValuePos);
+          const pruned = pruneExpr(ctx, arm.body, bodyLocals, inValuePos, allowGenericPred);
           body = pruned ?? { kind: "Block", stmts: [], tail: null, span: arm.body.span };
         }
         if (guard !== arm.guard || body !== arm.body) {
@@ -1229,14 +1413,14 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
     }
 
     case "CatchExpr": {
-      const inner = pruneValueExpr(ctx, expr.inner, locals);
+      const inner = pruneValueExpr(ctx, expr.inner, locals, allowGenericPred);
       const bodyLocals = new Set(locals);
       if (expr.binder !== null) bodyLocals.add(expr.binder);
       let body: S.Expr | S.Block;
       if (expr.body.kind === "Block") {
-        body = pruneBlock(ctx, expr.body, bodyLocals, inValuePos);
+        body = pruneBlock(ctx, expr.body, bodyLocals, inValuePos, allowGenericPred);
       } else {
-        const pruned = pruneExpr(ctx, expr.body, bodyLocals, inValuePos);
+        const pruned = pruneExpr(ctx, expr.body, bodyLocals, inValuePos, allowGenericPred);
         body = pruned ?? { kind: "Block", stmts: [], tail: null, span: expr.body.span };
       }
       return inner === expr.inner && body === expr.body ? expr : { ...expr, inner, body };
@@ -1246,7 +1430,7 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
       let changed = false;
       const captures = expr.captures.map((cap) => {
         if (cap.init === null) return cap;
-        const init = pruneValueExpr(ctx, cap.init, locals);
+        const init = pruneValueExpr(ctx, cap.init, locals, allowGenericPred);
         if (init !== cap.init) {
           changed = true;
           return { ...cap, init };
@@ -1257,8 +1441,8 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
       for (const cap of expr.captures) bodyLocals.add(cap.name);
       const params = expr.params.map((pa) => {
         bodyLocals.add(pa.name);
-        const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, locals) as S.TypeExpr) : null;
-        const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, locals) : null;
+        const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, locals, false) as S.TypeExpr) : null;
+        const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, locals, allowGenericPred) : null;
         if (type !== pa.type || def !== pa.default) {
           changed = true;
           return { ...pa, type, default: def };
@@ -1266,14 +1450,14 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
         return pa;
       });
       if (expr.variadic !== null) bodyLocals.add(expr.variadic.name);
-      const variadic = expr.variadic !== null ? (pruneGeneric(ctx, expr.variadic, locals) as S.VariadicParam) : null;
-      const ret = expr.ret !== null ? (pruneGeneric(ctx, expr.ret, locals) as S.ReturnSpec) : null;
+      const variadic = expr.variadic !== null ? (pruneGeneric(ctx, expr.variadic, locals, false) as S.VariadicParam) : null;
+      const ret = expr.ret !== null ? (pruneGeneric(ctx, expr.ret, locals, false) as S.ReturnSpec) : null;
       const bodyValPos = expr.ret === null ? true : !isVoidType(expr.ret.type);
       let body: S.Expr | S.Block;
       if (expr.body.kind === "Block") {
-        body = pruneBlock(ctx, expr.body, bodyLocals, bodyValPos);
+        body = pruneBlock(ctx, expr.body, bodyLocals, bodyValPos, allowGenericPred);
       } else {
-        const pruned = pruneExpr(ctx, expr.body, bodyLocals, bodyValPos);
+        const pruned = pruneExpr(ctx, expr.body, bodyLocals, bodyValPos, allowGenericPred);
         body = pruned ?? { kind: "Block", stmts: [], tail: null, span: expr.body.span };
       }
       if (variadic !== expr.variadic || ret !== expr.ret || body !== expr.body) changed = true;
@@ -1281,12 +1465,12 @@ function pruneExpr(ctx: PruneCtx, expr: S.Expr, locals: ReadonlySet<string>, inV
     }
 
     case "ConstBlockExpr": {
-      const body = pruneBlock(ctx, expr.body, locals, true);
+      const body = pruneBlock(ctx, expr.body, locals, true, false);
       return body === expr.body ? expr : { ...expr, body };
     }
 
     default:
-      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals) as unknown as S.Expr;
+      return pruneChildren(ctx, expr as unknown as Record<string, unknown>, locals, allowGenericPred) as unknown as S.Expr;
   }
 }
 
@@ -1301,35 +1485,35 @@ function pruneFnLike(
 
   let changed = false;
   const typeParams = decl.typeParams.map((tp) => {
-    const next = pruneGeneric(ctx, tp, outerLocals) as S.TypeParam;
+    const next = pruneGeneric(ctx, tp, outerLocals, false) as S.TypeParam;
     if (next !== tp) changed = true;
     return next;
   });
   const params = decl.params.map((pa) => {
-    const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, outerLocals) as S.TypeExpr) : null;
-    const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, fnLocals) : null;
+    const type = pa.type !== null ? (pruneGeneric(ctx, pa.type, outerLocals, false) as S.TypeExpr) : null;
+    const def = pa.default !== null ? pruneValueExpr(ctx, pa.default, fnLocals, true) : null;
     if (type !== pa.type || def !== pa.default) {
       changed = true;
       return { ...pa, type, default: def };
     }
     return pa;
   });
-  const variadic = decl.variadic !== null ? (pruneGeneric(ctx, decl.variadic, outerLocals) as S.VariadicParam) : null;
-  const ret = decl.ret !== null ? (pruneGeneric(ctx, decl.ret, outerLocals) as S.ReturnSpec) : null;
+  const variadic = decl.variadic !== null ? (pruneGeneric(ctx, decl.variadic, outerLocals, false) as S.VariadicParam) : null;
+  const ret = decl.ret !== null ? (pruneGeneric(ctx, decl.ret, outerLocals, false) as S.ReturnSpec) : null;
   const contracts = decl.contracts.map((c) => {
-    const next = pruneGeneric(ctx, c, fnLocals) as S.ContractClause;
+    const next = pruneGeneric(ctx, c, fnLocals, true) as S.ContractClause;
     if (next !== c) changed = true;
     return next;
   });
   const decreases = decl.kind === "FnDecl"
     ? decl.decreases?.map((e) => {
-        const next = pruneValueExpr(ctx, e, fnLocals);
+        const next = pruneValueExpr(ctx, e, fnLocals, true);
         if (next !== e) changed = true;
         return next;
       })
     : undefined;
   const bodyValPos = decl.ret !== null && !isVoidType(decl.ret.type);
-  const body = decl.body !== null ? pruneBlock(ctx, decl.body, fnLocals, bodyValPos) : null;
+  const body = decl.body !== null ? pruneBlock(ctx, decl.body, fnLocals, bodyValPos, true) : null;
   if (variadic !== decl.variadic || ret !== decl.ret || body !== decl.body) changed = true;
 
   if (!changed) return decl;
@@ -1338,6 +1522,20 @@ function pruneFnLike(
   }
   return { ...decl, typeParams, params, variadic, ret, contracts, ...(decreases !== undefined ? { decreases } : {}), body };
 }
+
+/** 判别某个普通节点是否为 Surface TypeExpr（类型位内部禁止泛型谓词） */
+const TYPE_KINDS: ReadonlySet<string> = new Set([
+  "TypeName",
+  "TypeNullable",
+  "TypeRef",
+  "TypeArray",
+  "TypeSlice",
+  "TypeDyn",
+  "TypeTuple",
+  "TypeFn",
+  "TypeResult",
+  "TypeConstArg",
+]);
 
 /** 判别某个普通节点是否为 Surface Expr */
 const EXPR_KINDS: ReadonlySet<string> = new Set([
@@ -1376,7 +1574,12 @@ const EXPR_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** 仅遍历普通 AST 节点的非元数据子字段（避免与 pruneExpr 互相递归） */
-function pruneChildren(ctx: PruneCtx, rec: Record<string, unknown>, locals: ReadonlySet<string>): Record<string, unknown> {
+function pruneChildren(
+  ctx: PruneCtx,
+  rec: Record<string, unknown>,
+  locals: ReadonlySet<string>,
+  allowGenericPred: boolean,
+): Record<string, unknown> {
   let changed = false;
   const copy: Record<string, unknown> = {};
   for (const [k, val] of Object.entries(rec)) {
@@ -1384,7 +1587,7 @@ function pruneChildren(ctx: PruneCtx, rec: Record<string, unknown>, locals: Read
       copy[k] = val;
       continue;
     }
-    const next = pruneGeneric(ctx, val, locals);
+    const next = pruneGeneric(ctx, val, locals, allowGenericPred);
     if (next !== val) changed = true;
     copy[k] = next;
   }
@@ -1396,12 +1599,17 @@ function pruneChildren(ctx: PruneCtx, rec: Record<string, unknown>, locals: Read
  * 保证契约、结构体字段默认值、`const`/`static` 初值、`impl`/`trait` 默认方法、`[N]T` 数组长度表达式、
  * 常量泛型实参、`test` 块等全部 AST 携带表达式的位置一网打尽（设计卡 FC-1 / step0_notes #2）。
  */
-function pruneGeneric(ctx: PruneCtx, node: unknown, locals: ReadonlySet<string>): unknown {
+function pruneGeneric(
+  ctx: PruneCtx,
+  node: unknown,
+  locals: ReadonlySet<string>,
+  allowGenericPred = false,
+): unknown {
   if (node === null || node === undefined || typeof node !== "object") return node;
   if (Array.isArray(node)) {
     let changed = false;
     const out = node.map((item) => {
-      const next = pruneGeneric(ctx, item, locals);
+      const next = pruneGeneric(ctx, item, locals, allowGenericPred);
       if (next !== item) changed = true;
       return next;
     });
@@ -1415,14 +1623,17 @@ function pruneGeneric(ctx: PruneCtx, node: unknown, locals: ReadonlySet<string>)
     return pruneFnLike(ctx, node as S.FnDecl | S.SpinFnDecl, locals);
   }
   if (kind === "Block") {
-    return pruneBlock(ctx, node as S.Block, locals, false);
+    return pruneBlock(ctx, node as S.Block, locals, false, allowGenericPred);
+  }
+  if (TYPE_KINDS.has(kind)) {
+    return pruneChildren(ctx, rec, locals, false);
   }
   if (EXPR_KINDS.has(kind)) {
-    // 经通用入口到达的嵌套表达式（非控制流直接体）均处于值位置
-    return pruneValueExpr(ctx, node as S.Expr, locals);
+    // 经通用入口到达的嵌套表达式（非控制流直接体）均处于值位置；常量/类型位（如 const/static/[N]T）不放开泛型谓词
+    return pruneValueExpr(ctx, node as S.Expr, locals, allowGenericPred);
   }
 
-  return pruneChildren(ctx, rec, locals);
+  return pruneChildren(ctx, rec, locals, allowGenericPred);
 }
 
 // ---------------------------------------------------------------------------
@@ -1469,8 +1680,11 @@ export function pruneSpinModule(
   const emptyLocals: ReadonlySet<string> = new Set();
   const prunedItems = flattenedItems.map((item) => pruneGeneric(ctx, item, emptyLocals) as S.TopDecl);
 
+  const unchanged =
+    prunedItems.length === file.items.length &&
+    prunedItems.every((it, idx) => it === file.items[idx]);
   return {
-    file: { ...file, items: prunedItems },
+    file: unchanged ? file : { ...file, items: prunedItems },
     diagnostics: ctx.diags,
   };
 }

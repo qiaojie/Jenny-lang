@@ -10,7 +10,6 @@ import {
   type TypeParam,
   lastTypeArgs,
   armValue,
-  shellOf,
   parseTupleFieldIndex,
   stdMemIntrinsicOf,
 } from "../../core/ast.ts";
@@ -33,6 +32,7 @@ import {
   handleMethodSig,
   recvKeyOf,
   U64,
+  exprShellOf,
   candTypes,
   typeHeadName,
   substSelfOrName,
@@ -1336,7 +1336,7 @@ export const containsIterCall = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<str
         x.args.some((a) => containsIterCall(dc, a.value, env, d + 1));
     default: {
       // S5b2：分支值位经通用壳拆解（任一臂的值含 iter 调用）
-      const sh = shellOf(x);
+      const sh = exprShellOf(x);
       // 臂内的 `p.m()` 要按臂的作用域求值（`if p != null { p.iter() }` 里 p 已窄化）：同一节点只按一种环境求值，不先按外层可空类型写一遍（S2.1b-5 第 3 步，typeOf 写入冲突）
       return sh !== null && sh.arms.some((a) => { const v = armValue(a); return v !== null && containsIterCall(dc, v, shellArmEnv(dc, a, env, x.span), d + 1); });
     }

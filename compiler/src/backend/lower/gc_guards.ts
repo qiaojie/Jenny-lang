@@ -49,7 +49,7 @@ import { printExpr, printType } from "../../frontend/ast_printer.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import { expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
-import { uniqueMoveType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
+import { isRetainedGenericSpinIf, uniqueMoveType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
 import { identName, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import { expandAliasWithMap, resolveImplTargetType, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError, substSelfType } from "./gc_typeinfo.ts";
@@ -1743,7 +1743,7 @@ function walkExprGuards(b: GuardBodyCtx, e: Expr, inBoxedNewClosure = false): vo
       if (e.value !== null) walkExprGuards(b, e.value);
       break;
     case "SpinExpr":
-      if (e.cond !== null) walkExprGuards(b, e.cond);
+      if (!isRetainedGenericSpinIf(e) && e.cond !== null) walkExprGuards(b, e.cond);
       if (e.forIter !== undefined) walkExprGuards(b, e.forIter);
       b.scopes.push(new Map());
       walkBlockGuards(b, e.then);

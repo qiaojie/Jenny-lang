@@ -1,0 +1,9 @@
+fn sink<T>(own x: T) -> i64 { return 1 }
+fn f<T>(own x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        val k: i64 = 0
+    } else {
+        val k: i64 = sink<T>(own x)
+    }
+    return sink<T>(own x)
+}

@@ -274,6 +274,8 @@ export class Unrunnable extends Error {}
 export interface RtTypeQuery {
   layout(ty: unknown): { size: number; align: number } | null;
   typeId(ty: unknown): bigint;
+  /** S3-Spin-2（R03 §3.2 槽 10）：查询具体类型的 10 位内建谓词位图（推迟或无法判定返回 null） */
+  predMask?(ty: unknown): number | null;
 }
 
 /** 蓝图测试失败（assert 为假或 ? 传出错误），不是故障 */
@@ -607,6 +609,9 @@ export interface TypeDict {
   /** R9-B2：装载器注入查询器后，布局 / typeid 是否求得（false 时 size/align/id 无意义） */
   readonly layoutKnown?: boolean;
   readonly idKnown?: boolean;
+  /** S3-Spin-2（R03 §3.2 槽 10）：10 项闭合内建谓词位图（bit 0..9）与是否可求标志 */
+  readonly predMask?: number;
+  readonly predMaskKnown?: boolean;
   /** S2.6（设计卡 §3.2 B #1、FC-6）：泛型形参运行期 GC 描述符（typeIdx 或内联描述符；0 表示不含 gc） */
   readonly gcDesc?: number | RuntimeGcTypeDesc;
 }
@@ -1134,7 +1139,7 @@ export class Runtime {
   /** R9-B2：类型查询器（装载器注入）；未注入时（jrt 单测直接构造）沿用按名的旧口径 */
   private typeQuery: RtTypeQuery | null = null;
   private readonly tmplCache = new Map<string, unknown>();
-  private readonly tyMetaCache = new Map<string, { layout: { size: bigint; align: bigint } | null; id: bigint }>();
+  private readonly tyMetaCache = new Map<string, { layout: { size: bigint; align: bigint } | null; id: bigint; predMask: number | null }>();
 
   setTypeQuery(q: RtTypeQuery): void {
     this.typeQuery = q;
@@ -5767,10 +5772,12 @@ export class Runtime {
     return { ty: go(this.parseTmpl(tmpl)), key: `${tmpl}(${kt.map((x) => x!.key).join(",")})` };
   }
 
-  /** 挂上具体类型，并在查询器已注入时用它改写 size/align/id（唯一真值） */
+  /** 挂上具体类型，并在查询器已注入时用它改写 size/align/id/predMask（唯一真值） */
   private withTy(d: TypeDict, ty: unknown, key: string): TypeDict {
     if (this.typeQuery === null) return { ...d, ty, tkey: key };
-    if (ty === null || ty === undefined) return { ...d, ty: null, tkey: key, layoutKnown: false, idKnown: false };
+    if (ty === null || ty === undefined) {
+      return { ...d, ty: null, tkey: key, layoutKnown: false, idKnown: false, predMaskKnown: false };
+    }
     let m = this.tyMetaCache.get(key);
     if (m === undefined) {
       const l = this.typeQuery.layout(ty);
@@ -5780,7 +5787,8 @@ export class Runtime {
       } catch {
         id = -1n;
       }
-      m = { layout: l !== null ? { size: BigInt(l.size), align: BigInt(l.align) } : null, id };
+      const predMask = this.typeQuery.predMask !== undefined ? this.typeQuery.predMask(ty) : null;
+      m = { layout: l !== null ? { size: BigInt(l.size), align: BigInt(l.align) } : null, id, predMask };
       this.tyMetaCache.set(key, m);
     }
     return {
@@ -5792,7 +5800,17 @@ export class Runtime {
       id: m.id,
       layoutKnown: m.layout !== null,
       idKnown: m.id >= 0n,
+      ...(m.predMask !== null ? { predMask: m.predMask } : {}),
+      predMaskKnown: m.predMask !== null,
     };
+  }
+
+  /** S3-Spin-2（R03 §3.2 槽 10）：泛型体内 `@spin if T is <Pred>` 读取 `JnTypeDict.pred_mask`，不可求时失败关闭抛 Unrunnable */
+  tdPredMask(d: TypeDict, site: string): number {
+    if (d.predMaskKnown !== true || d.predMask === undefined) {
+      throw new Unrunnable(`jrt：类型字典 ${d.name ?? "?"} 求不出 pred_mask（无具体类型或谓词推迟） @${site}`);
+    }
+    return d.predMask;
   }
 
   /** R9-B2：泛型体内 `sizeof<T>()`/`alignof<T>()`/`typeid<T>()` 读字典——求不出即不可执行 */
@@ -5912,6 +5930,7 @@ export class Runtime {
     if (name === "String" || name.startsWith("gc ") || name.startsWith("gc<")) return "shared";
     if (name.startsWith("gc(weak)")) return "trivial";
     if (name.startsWith("arena<") || name.startsWith("arena(mut)<") || name.startsWith("arena ")) return "trivial";
+    if (name.startsWith("raw<") || name.startsWith("raw(mut)<") || name.startsWith("raw ") || name.startsWith("raw(mut) ")) return "trivial";
     if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("InlineBuf<") || name.startsWith("heap ") || name === "AnyError") {
       return "unique";
     }

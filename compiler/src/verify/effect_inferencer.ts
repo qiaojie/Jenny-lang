@@ -1119,6 +1119,17 @@ function scanExpr(
       if (x.head.ctor === "gc") site("AllocGC", x.span);
       else if (x.head.ctor === "handle") site("AllocHandle", x.span);
       break;
+    case "SpinExpr": {
+      // S3-Spin-2：泛型 `@spin if` 条件仅含类型形参谓词，跳过 cond 以免把类型形参名误配为同名函数；两臂均保守扫描
+      if (x.form !== "if" && x.cond !== null) scanExpr(node, ctx, all, pkg, x.cond, masked, env, typeParams);
+      if (x.forIter !== undefined) scanExpr(node, ctx, all, pkg, x.forIter, masked, env, typeParams);
+      scanBlock(node, ctx, all, pkg, x.then, masked, new Map(env), typeParams);
+      if (x.elseBranch !== null) {
+        if (x.elseBranch.kind === "Block") scanBlock(node, ctx, all, pkg, x.elseBranch, masked, new Map(env), typeParams);
+        else scanExpr(node, ctx, all, pkg, x.elseBranch, masked, env, typeParams);
+      }
+      return;
+    }
     case "ClosureExpr": {
       // 闭包构造点：体事实直接并入外函数（M-K5-06）
       const cEnv = new Map(env);

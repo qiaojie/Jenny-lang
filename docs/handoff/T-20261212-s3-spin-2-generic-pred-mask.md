@@ -122,3 +122,49 @@
 3. **文档闭环**：
    - 任务日志 `docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md` 逐项标明“根本解决 / 临时补丁”并只报实测；
    - 完成后在本文末追加“完成情况汇总”（实施方只写到“自检通过，待独立验收”）。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-13）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复，放行】p03/p04 是第一类 `@spin if true`。按 R19 §2.2（现行）和 P-30 拍板 3A，未选中分支在 resolveModule 之前就裁掉，基线零诊断是正确的，保持不变。交接单 §4.2 把它们写成“值位双分支 E0345 / 泛型正例”属于引用错误，按铁律 1 以 R19 为准裁断。泛型语义的对应反例（值位两分支不合一报 E0345、反分支含未声明名报 E0347、值位缺 else 报 E0345）在 spin_if_tests.ts 和 spec_corpus 里新增，并在日志中写明这一裁断。
+- 【确认项 2 答复，放行，附一条要求】同意改写 E0109-N23.jn 和 c99_abi_lower_tests.ts:1029。要求：替换后的 N23 仍须锁住 R19 §2.3 的“被求值侧命中门禁条件原子报 E0109”这条路径，即在未短路的被求值侧放 `sizeof<T>()` 或 `spin.feature(...)` 这类条件原子，不能只换成 `@spin for`。`@spin for` 走的是另一条门禁，可以另外加一份语料。同时 R19 §2.3 E0109 列表和 §4 第 1 条要删掉 `T is <Pred>`，并补上新开放的规则。
+- 【确认项 3 答复，放行，附一条要求】ty_coverage 的豁免必须按结构判定：只免“保留的 SpinExpr(form==='if').cond 经 !/&&/||/Group 链直达的 IsTestExpr.target”，不能用一个宽泛的 inSpinCond 标志把条件里其他值表达式也一并免掉。另加一条 G4 撤回变异：把豁免放宽到整个 cond，用 ty 覆盖反例验证它会转红。
+- 【确认项 4 答复，放行】① 已核实 gen.ts dictCode 漏了 raw，同意作为 §4.3 连带修复纳入；日志写明 jrt.ts nameStorage 对 raw 原本就回落到 trivial，这次只是显式化。② 本单精化范围按交接单 §2.2 限定为 TrivialCopy/SharedValue（含隐含 NonView），decl_check 不放宽。同步 R03 §4.1/§4.2 时只写“本切片已落地的所有权层精化”，不要写成“其他谓词分支禁止收窄”或改窄 R03 §4.1 第 3 条的措辞。`T is ArenaStorable`/`Send`/`Sync` 分支不精化造成的保守误拒，登记到 docs/ledger 台账，留给后续单。
+- 【对齐规范：短路化简范围】R19 §2.3 和 P-30 §3.2.2 只写了左侧常量的四条规则：`false && X => false`、`true || X => true`、`true && X => X`、`false || X => X`。设计卡 B.1 额外加了右侧常量吸收裁剪 `pred && false => false`、`pred || true => true`，规范没有写，不得据此裁掉分支。按规范，“化简后仍含 T is”时两分支都要进入检查，所以保留该 SpinExpr，条件里剩下的布尔字面量由 evalSpinGenericCond 和 jrt 的 spinIfExpr 求值；FC-1 的零残留断言相应放行 LiteralExpr(bool)。`pred && true => pred`、`pred || false => pred` 不改变哪些分支被检查，可以保留。如果确实要右侧吸收裁剪，先登记成待用户裁定项，不要自行实现。
+- 【computePredMask 失败关闭】predicates.ts 的各谓词是三值的（yes/no/deferred）。computePredMask 必须写明：在具体类型上下文里，任何谓词答 deferred，或 classifyStorage 返回 deferred/param_unknown，都要失败关闭（返回 null 或抛错，调用方映射为 LowerUnsupportedError、C99CodegenError 或 jrt 的 Unrunnable），绝不能静默落成 0 或 1。已核实擦除载体（dyn/fn/heap dyn 等）在现行 predicates.ts 里直接答 YES/NO，不需要另写一套保守映射。classifyStorage 答 view 时 b0/b1/b2 全为 0（与真值表里 []i64、dyn、fn 一致）。G4 加一刀变异：把 deferred 映射成 0，用递归类型或环类型探针验证它会转红。
+- 【降级遍历器不得把条件当值遍历】下面这些遍历器目前都会递归进 SpinExpr.cond，而 IsTestExpr.target 的 `T` 是类型名，没有 ty，也不是局部绑定：mono.ts:2131 scanExpr(e.cond)、gc_roots.ts:1155 walkExprRoots(e.cond)、gc_roots.ts:529 exprMayHitSafepoint 的 IsTestExpr 分支、gc_guards.ts:1746 walkExprGuards(e.cond)、cleanup.ts:238 exprMayFailOrCall 和 L1039 walkExpr。设计卡把 gc_guards 标为“不改”，把 gc_roots L1154 标为“已有”，这样不够。要求在 sema/predicates.ts 提供唯一的判定函数（如 isGenericSpinCond / isRetainedGenericSpinIf），这些遍历器统一据此跳过泛型谓词条件，只遍历两个分支（mono 和 C99 只遍历选中分支）。触点表补列这些行，并用一个含 gc 局部和 gc 类型实参的泛型 `@spin if` 探针，在 jrt 和 C99 两端各跑一次冒烟。
+- 【C99 选中分支发射与汇合析构】emitSpinIfExpr 复用 emitIfExpr 的分支骨架（结果槽或 alive 标志、coerceValToExpected、consumeValOwnership、emitScopeExitDrops），只去掉 C 的 if 和死分支。cleanup.ts 的计划按泛型声明生成、两臂都分析，所以必须保证选中臂上 cleanup 计划里的 phi_join_drop 和 drop flag 照常发射，不能漏也不能重复析构。E50 加两组探针：then 臂 `own x`、else 臂不消费，以及反过来。分别用选中 then 和选中 else 的具体 T 实例化（如 i64 对 String、heap i64），jrt 与 C99 比对 retain/release/drop 的次数和顺序，C99 再跑一次 ASan/LSan。
+- 【触点表补列与口径补记】① pruneSpinModule 除 sema/check.ts 外还有 check_file.ts:287、module/package.ts、backend/js/run.ts:228 三个入口，补列为“核对不改”，并确认保留的 SpinExpr 能经各入口流到 verify、gen 和 C99；② core/safe_scope.ts:110 禁止 `@safe` 修饰 IfExpr/MatchExpr 语句，保留的 `@spin if` 语句只记录实测行为，不改语义，和 IfExpr 不一致时登记台账；③ rt_core.h L280 注释“十元组（R03 §3.2：槽 0..9）”和 R03 IT-9（L282）“JnTypeDict 十元组不变”一并改为十一元组；④ 交接单 §2.3 第 3 条的“.pred_mask 静态初始化器”在日志里写明：现行 C99 全单态化，没有 jn_type_dict_t 实例发射点，不适用，只落 layout.ts 和 test_rt_core.c 的偏移断言；⑤ 值位缺 else 的 E0345 已由 spin_prune 的 hasFinalElseBlock 报出，exprShellOf 进入 synthShell 后不能对同一节点重复报 E0345，加一条单测锁定只报 1 次。
+- 【探针维度补充】除设计卡 §6 外再覆盖：泛型函数内闭包里的 `@spin if T is …`（jrt 继承外层 __td，C99 闭包的 typeEnv）；impl<T> 方法用 impl 层 T、trait 默认方法用方法层 T；`Self is TrivialCopy` 报 E0344；局部值绑定名为 `T` 时遮蔽类型形参的情形；嵌套 `else @spin if` 链上 else 精化的累积和弹出（`!(T is TrivialCopy)` 嵌在内层）；经 dyn 或函数值间接调用泛型函数时字典在匹配点绑定（IT-9）。另外 E50 矩阵里 `handle(own) i64` 这一格如果暴露出 jrt nameStorage 把 `handle(own)` 回落成 trivial 的既有偏差，属于不同根因，登记台账，不要顺手扩大范围。
+- 【32 位覆盖口径】本机没有 32 位工具链，日志、交接单汇总和回执都要把“E50 32 位原生差分”写成“未覆盖（环境限制，待 Windows 宿主补测或由用户豁免）”，不能计入已覆盖。32 位档目前实测到的只有 rt_core.h/test_rt_core.c 的 `offsetof(pred_mask)==52` 静态断言、layout.ts 32 位布局单测和 --target-bits=32 前端/jrt 路径，数字只报实测值。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施分支与主要提交**：`orch/T-20261212-s3-spin-2-generic-pred-mask`
+  - `46eec2d95` 第 0 步触点扫描、设计卡与 `impact-predict`
+  - `63bd7647a` `S3-Spin-2` 完整实现（`predicates`/`spin_prune`/`resolver`/`decl_check`/`ty_coverage`/`bounds_prover`/`effect_inferencer`/`unsafe_boundary`/`borrow_cfg`/`ownership`/`rt_core.h`/`lower/*`/`c99/*`/`js/gen`/`arena_elide`/`jrt`、规范 `R03`/`R19` 与 `P-30` 状态同步、台账 `D468`/`D469`/`D470`、17 条逐分支语料、6 组 `spin_if_tests`、`E50` 2 组 `G8:spin_if` 与批次 fuzz 种子 `418049000`）
+  - `38278bfaf` 为 3 条含泛型辅助函数的 `spec_corpus` 正例补标 `// exec: driver`
+- **提交态实测摘要**（详见任务日志 [`docs/log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md`](../log/tasks/T-20261212-s3-spin-2-generic-pred-mask.md)）：
+  - `node tools/orchestrator.ts verify`（commit `38278bfa`，已入账）：**`preflight` 通过**（`impact_scan` 0 预测外；`patch_census` `S=101(+1) F=42 T=5 R=214 W=165(+2) K=33 G=13`）、**`regress` `50/50`**（`E16` 3354/3354、`E48` 18/18、`E49` 19/19、`E50` Clang `82/4/0/0` + GCC 通过）、**`regress --catalog` 一致**；
+  - `spec_corpus --cross-check --fast`：3376 条 × 2 遍 + CLI 壳 16 条，**差异 0**（168.9s）；
+  - `E50` `G8:spin_if` 专项：Clang `--sanitize` **5/5 通过**、GCC **5/5 通过**（含 10 谓词 × 13 类型矩阵、C99 死分支零生成校验、双向非对称 `own` 汇合、GC 活根冒烟、闭包/`impl<T>`/trait 默认体/函数值；宿主实测为 Linux `x86_64` 含 `-m32`，`bits32_native=NATIVE_OK`，64/32 位原生双档均实测通过）；
+  - 新种子 fuzz（`seed=418049000`，`n=3000`）：变异体 2061，参考执行 103718 步，**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**；
+  - 导出副本 6 项撤回变异（`M1`–`M6`，含 `ty_coverage` 放宽与 `computePredMask` `deferred->0`）全部击杀；`docs_audit` 与 `spec_audit` 退出码均为 `0`（`D1=0`/`D2=0`）；
+  - 严格遵守车道 C 隔离红线（零触碰 `R14`/`R15`/`R16`、`*-sync` 生成物、`library/builtin/*.jni`、`frontend/{lexer,rd_parser,surface_ast,ast_printer}.ts`、`core/ast.ts`、`src/fv/`、`lower_import_guard.ts`、`library/std/`、`formal/`）。
+- **台账与后续交接**：新登记 `D468`（`decl_check` 分支约束精化下推）、`D469`（`core/safe_scope.ts` 语句级 `@safe @spin if` 对齐）、`D470`（`jrt.ts` `nameStorage` 补齐 `handle(own)`/`borrow`）；全部修法均为根本解决、零临时补丁。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期**：`claude-acceptance`，2026-12-13；验收对象 `3ab947d5`（merge-base `54cb428a`）
+- **报告**：[`docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md`](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)；留出探针 [`docs/tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/`](../tests/2026-12-13_s3_spin_2_generic_pred_mask_probes/)
+- **门禁（主控实测）**：`regress --full --fast` 50/50、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `418049001` / `418049002`（`--gc-fault`）健全性缺陷 0/0、GC 审计 0；`patch_census` S+1 / W+2 均为新语法节点的正当遍历或构造
+- **留出探针**：五维 + 运行期对拍共 50 余例全部符合期望；31 类型谓词分流与具体类型所有权判定逐类一致，jrt / C99（64 位与 32 位）完整掩码逐格相同；C99 ASan/UBSan/LSan 与 `live_allocs=0` 全过
+- **撤回变异**：4 刀（`!` 不翻转、假分支授予精化、C99 反转选中分支、去遮蔽判定）全部击杀
+- **修法性质**：全部根本解决，无临时措施
+- **台账**：本单不关闭既有条目；`D468`/`D469`/`D470` 维持开放；验收线新登基线既有 [`D472`](../ledger/compiler.md#d472)（C99 `Vec<gc T>` 与 `Vec<heap U>` 同程序时辅助函数重名，构建失败关闭，与本单无关）
+- **提案**：`P-30` 卷首切片 2 状态行与提案总表追加“本单部分已验收”

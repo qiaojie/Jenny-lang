@@ -55,7 +55,7 @@
 | M3 | `sema/check.ts` 不汇入 `specPurityDiags` | `E0801` 11 条中 10 条变红 ✅ |
 | M4 | 去掉 `@verify` 档位白名单 | `E0112-N26`、`N27` 变红 ✅ |
 | M5 | 去掉 `attrText` 的 `@verify` 归一化 | `E0114-P28` 变红 ✅ |
-| M6 | `while` 不调用 `checkLoopSpecs` | `E0345-N456`/`N457` 变红（`ty_coverage` 覆盖不变式同时报内部错误）✅ |
+| M6 | `while` 不调用 `checkLoopSpecs` | `E0345-N456`/`N457`（合并 develop 后顺延为 `N460`/`N461`）变红（`ty_coverage` 覆盖不变式同时报内部错误）✅ |
 | G1–G4 | `check_file.ts` 反向 `import type` `fv/`；`fv/` 导入 `verify/`；`jenny_cli.ts` 顶层静态导入 `fv/index.ts`；`jenny_cli.ts` 非字面量 `import()` | `lower_import_guard` 均报 1 处违规 ✅ |
 
 关键守卫均非空转。

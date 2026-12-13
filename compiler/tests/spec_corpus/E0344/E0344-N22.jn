@@ -1,0 +1,17 @@
+// case: E0344-N22
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub struct S {
+    pub v: i64,
+}
+
+pub fn bad_struct_target<T>(x: T) -> i64 {
+    @spin if S is TrivialCopy {
+        return 1
+    } else {
+        return 0
+    }
+}

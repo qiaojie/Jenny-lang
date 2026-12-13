@@ -1,0 +1,78 @@
+pub struct P { pub x: i64 }
+pub struct Q { pub s: String }
+pub struct D { pub tag: i64 }
+impl D { pub fn drop(own self) -> void { val k: i64 = self.tag } }
+pub enum E { A, B(i64) }
+pub enum ES { A, B(String) }
+pub struct Node { pub v: i64 }
+pub trait Tag { fn tag(self) -> i64 }
+impl Tag for P { pub fn tag(self) -> i64 { return self.x } }
+
+pub fn cls<T>() -> i64 {
+    @spin if T is TrivialCopy { return 1 } else @spin if T is SharedValue { return 2 } else @spin if T is UniqueMove { return 3 } else { return 0 }
+}
+pub fn k_i64() -> i64 { return cls<i64>() }
+pub fn k_bool() -> i64 { return cls<bool>() }
+pub fn k_f64() -> i64 { return cls<f64>() }
+pub fn k_String() -> i64 { return cls<String>() }
+pub fn k_tup_ii() -> i64 { return cls<(i64, i64)>() }
+pub fn k_tup_is() -> i64 { return cls<(i64, String)>() }
+pub fn k_arr_i() -> i64 { return cls<[3]i64>() }
+pub fn k_arr_s() -> i64 { return cls<[2]String>() }
+pub fn k_opt_i() -> i64 { return cls<i64?>() }
+pub fn k_opt_s() -> i64 { return cls<String?>() }
+pub fn k_P() -> i64 { return cls<P>() }
+pub fn k_Q() -> i64 { return cls<Q>() }
+pub fn k_D() -> i64 { return cls<D>() }
+pub fn k_E() -> i64 { return cls<E>() }
+pub fn k_ES() -> i64 { return cls<ES>() }
+pub fn k_heap() -> i64 { return cls<heap i64>() }
+pub fn k_gcN() -> i64 { return cls<gc Node>() }
+pub fn k_gcw() -> i64 { return cls<gc(weak) Node>() }
+pub fn k_handle() -> i64 { return cls<handle P>() }
+pub fn k_handle_own() -> i64 { return cls<handle(own) P>() }
+pub fn k_phantom() -> i64 { return cls<Phantom<i64>>() }
+pub fn k_raw() -> i64 { return cls<raw i64>() }
+pub fn k_ibuf() -> i64 { return cls<InlineBuf<i64, 4>>() }
+pub fn k_vec() -> i64 { return cls<Vec<i64>>() }
+pub fn k_fnv() -> i64 { return cls<fn(i64) -> i64>() }
+pub fn k_dyn() -> i64 { return cls<dyn Tag>() }
+pub fn k_slice() -> i64 { return cls<[]i64>() }
+pub fn k_str() -> i64 { return cls<str>() }
+pub fn k_errA() -> i64 { return cls<AnyError>() }
+pub fn k_dynh() -> i64 { return cls<heap dyn Tag>() }
+pub fn k_gcdyn() -> i64 { return cls<gc dyn Tag>() }
+
+test "x" {
+    assert(k_i64() == 1)
+    assert(k_bool() == 1)
+    assert(k_f64() == 1)
+    assert(k_String() == 2)
+    assert(k_tup_ii() == 1)
+    assert(k_tup_is() == 2)
+    assert(k_arr_i() == 1)
+    assert(k_arr_s() == 2)
+    assert(k_opt_i() == 1)
+    assert(k_opt_s() == 2)
+    assert(k_P() == 1)
+    assert(k_Q() == 2)
+    assert(k_D() == 3)
+    assert(k_E() == 1)
+    assert(k_ES() == 2)
+    assert(k_heap() == 3)
+    assert(k_gcN() == 2)
+    assert(k_gcw() == 1)
+    assert(k_handle() == 1)
+    assert(k_handle_own() == 3)
+    assert(k_phantom() == 1)
+    assert(k_raw() == 1)
+    assert(k_ibuf() == 3)
+    assert(k_vec() == 3)
+    assert(k_fnv() == 0)
+    assert(k_dyn() == 0)
+    assert(k_slice() == 0)
+    assert(k_str() == 0)
+    assert(k_errA() == 3)
+    assert(k_dynh() == 3)
+    assert(k_gcdyn() == 2)
+}

@@ -728,6 +728,55 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         }
         return;
       }
+      case "SpinExpr": {
+        if (e.form === "if") {
+          const walkSpinPredCond = (c: Expr | null): void => {
+            if (c === null) return;
+            if (c.kind === "UnaryExpr" && c.op === "!") {
+              walkSpinPredCond(c.operand);
+              return;
+            }
+            if (c.kind === "BinaryExpr" && (c.op === "&&" || c.op === "||")) {
+              walkSpinPredCond(c.left);
+              walkSpinPredCond(c.right);
+              return;
+            }
+            if (c.kind === "IsTestExpr") {
+              // 泛型类型谓词 `T is <Pred>`：左操作数若为已声明标识符（类型形参/类型/值）放行由 decl_check 精检 E0344，
+              // 消除 `E0347: T 是类型，不是值`；未声明名照常报 E0347；右操作数谓词名不绑定局部名、不误报 E0347（FC-5）。
+              // 注意：`rd_parser.ts` 在 `{` 之前将裸标识符解析为 `PatternVariant(type: TypeName)`，须标记其中的 TypeName 为已访问，
+              // 避免 `assertTypeKeys` 把谓词名当作未盖戳用户类型名。
+              if (c.target.kind === "IdentExpr") {
+                if (lookup(stack, c.target.name) === undefined) {
+                  undeclared(c.target.name, c.target.span);
+                }
+              } else {
+                walkExpr(stack, c.target);
+              }
+              const markPatternTypesVisited = (node: unknown): void => {
+                if (node === null || typeof node !== "object") return;
+                if (Array.isArray(node)) { for (const x of node) markPatternTypesVisited(x); return; }
+                const rec = node as Record<string, unknown>;
+                if (rec.kind === "TypeName") visitedTypes.add(rec);
+                for (const k of Object.keys(rec)) if (!NON_CHILD_KEYS.has(k)) markPatternTypesVisited(rec[k]);
+              };
+              markPatternTypesVisited(c.pattern);
+              return;
+            }
+            walkExpr(stack, c);
+          };
+          walkSpinPredCond(e.cond);
+          // 严禁对 SpinExpr.cond 调用 isPatterns：防止 `T is TrivialCopy` 将谓词名泄露为分支内局部绑定（FC-5）
+          walkBlock(stack, e.then);
+          if (e.elseBranch !== null) {
+            if (e.elseBranch.kind === "Block") walkBlock(stack, e.elseBranch);
+            else walkExpr(stack, e.elseBranch);
+          }
+          return;
+        }
+        walkChildren(stack, e);
+        return;
+      }
       case "CatchExpr": {
         walkExpr(stack, e.inner);
         const inner: Scope[] = [...stack, { names: new Map() }];

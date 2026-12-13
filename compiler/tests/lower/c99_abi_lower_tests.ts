@@ -1030,7 +1030,7 @@ fn main() -> i64 { return 0 }
       () => lowerModuleCleanup({
         files: [makeFakeFn({
           kind: "ExprStmt",
-          expr: { kind: "SpinExpr", form: "if", cond: { kind: "LiteralExpr", litKind: "bool", value: "true", span: SP }, then: { kind: "Block", stmts: [], tail: lit0, span: SP }, elseBranch: null, span: SP },
+          expr: { kind: "SpinExpr", form: "for", cond: null, forVar: "x", forIter: lit0, then: { kind: "Block", stmts: [], tail: lit0, span: SP }, elseBranch: null, span: SP },
           span: SP,
         })],
         structs: new Map(),
@@ -1039,6 +1039,30 @@ fn main() -> i64 { return 0 }
       }),
       (err: unknown) => err instanceof LowerUnsupportedError && err.code === "CLEANUP_UNSUPPORTED_EXPR",
     );
+    // S3-Spin-2：保留的普通泛型 `@spin if` 跳过 cond，按 IfExpr 同构生成两臂清理计划（不再抛 CLEANUP_UNSUPPORTED_EXPR）
+    const spinIfPlan = lowerModuleCleanup({
+      files: [makeFakeFn({
+        kind: "ExprStmt",
+        expr: {
+          kind: "SpinExpr",
+          form: "if",
+          cond: {
+            kind: "IsTestExpr",
+            target: { kind: "IdentExpr", name: "T", span: SP },
+            pattern: { kind: "PatternBinding", mode: null, name: "TrivialCopy", span: SP },
+            span: SP,
+          },
+          then: { kind: "Block", stmts: [], tail: lit0, span: SP },
+          elseBranch: { kind: "Block", stmts: [], tail: lit0, span: SP },
+          span: SP,
+        },
+        span: SP,
+      })],
+      structs: new Map(),
+      enums: new Map(),
+      hasUserDrop: () => false,
+    });
+    assert.equal(spinIfPlan.plans.size, 1);
 
     // 6. 超过 64 槽聚合构造事务的多字位掩码（maskWords === 2）
     const manyItems: Expr[] = [];

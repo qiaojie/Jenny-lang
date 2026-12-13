@@ -855,11 +855,366 @@ check_p() => ${expected}
     }
   });
 
+  // =========================================================================
+  // P-30 切片 2（S3-Spin-2）：普通泛型 10 项闭合内建谓词、分支所有权精化与 predMask
+  // =========================================================================
+
+  test("S3-Spin-2 #1：p05 语义——10 项闭合内建谓词正例与 jrt 字典 predMask 位掩码分流", () => {
+    const src = `pub struct Box { pub v: i64 }
+
+pub fn mask_of<T>(x: T) -> i64 {
+    var m: i64 = 0
+    @spin if T is TrivialCopy { m = m + 1 }
+    @spin if T is UniqueMove { m = m + 2 }
+    @spin if T is SharedValue { m = m + 4 }
+    @spin if T is NeedsDrop { m = m + 8 }
+    @spin if T is GcTrace { m = m + 16 }
+    @spin if T is Send { m = m + 32 }
+    @spin if T is Sync { m = m + 64 }
+    @spin if T is ArenaStorable { m = m + 128 }
+    @spin if T is TreeOnly { m = m + 256 }
+    @spin if T is DomainBound { m = m + 512 }
+    return m
+}
+
+pub fn run_i64() -> i64 {
+    return mask_of<i64>(42)
+}
+
+pub fn run_string() -> i64 {
+    val s: String = "hi"
+    return mask_of<String>(s)
+}
+
+pub fn run_heap() -> i64 {
+    val h: heap i64 = new heap 7
+    return mask_of<heap i64>(h)
+}
+
+pub fn run_slice() -> i64 {
+    val a: [2]i64 = [1, 2]
+    val sl: []i64 = a.as_slice()
+    return mask_of<[]i64>(sl)
+}`;
+    assert.deepEqual(checkCodes(src), []);
+    assert.equal(runFnRet(src, "run_i64"), "225"); // 0x0E1 = 1 + 32 + 64 + 128
+    assert.equal(runFnRet(src, "run_string"), "108"); // 0x06C = 4 + 8 + 32 + 64
+    assert.equal(runFnRet(src, "run_heap"), "106"); // 0x06A = 2 + 8 + 32 + 64
+    assert.equal(runFnRet(src, "run_slice"), "0"); // 0x000
+  });
+
+  test("S3-Spin-2 #2：混合条件左常量短路部分求值（false&&/true|| 裁剪，true&&/false|| 化简，右侧常量不裁剪死分支）", () => {
+    const src = `pub fn mixed<T>(x: T) -> i64 {
+    val a: i64 = @spin if spin.target_os == "windows" && T is TrivialCopy {
+        10
+    } else {
+        20
+    }
+    val b: i64 = @spin if spin.target_os == "linux" || T is NeedsDrop {
+        1
+    } else {
+        nonexistent_dead_branch_fn()
+    }
+    val c: i64 = @spin if T is TrivialCopy && false {
+        100
+    } else {
+        3
+    }
+    return a + b + c
+}
+
+pub fn r_linux() -> i64 { return mixed<i64>(1) }
+pub fn r_win_copy() -> i64 { return mixed<i64>(1) }
+pub fn r_win_str() -> i64 { val s: String = "a"; return mixed<String>(s) }`;
+    // Linux 目标下：a 被短路为 20，b 被短路为 1（死分支裁剪不报 E0347），c 保留双分支但求值为 false 得 3
+    assert.deepEqual(checkCodes(src, 8, { targetOs: "linux" }), []);
+    assert.equal(runFnRet(src, "r_linux", 8, { targetOs: "linux" }), "24");
+
+    // 右侧 false 绝不吸收裁剪死分支：死分支含未声明名必须报 E0347
+    const rhsNoPruneSrc = `pub fn bad_rhs<T>(x: T) -> i64 {
+    @spin if T is TrivialCopy && false {
+        return missing_on_rhs_false()
+    } else {
+        return 1
+    }
+}`;
+    assert.ok(checkCodes(rhsNoPruneSrc).includes("E0347_UNDECLARED_NAME"), "pred && false 不得吸收裁剪死分支");
+
+    // Windows 目标下：spin.target_os == "windows" && T is TrivialCopy 化简为 T is TrivialCopy
+    const winSrc = `pub fn pick<T>(x: T) -> i64 {
+    return @spin if spin.target_os == "windows" && T is TrivialCopy { 10 } else { 20 }
+}
+pub fn r_copy() -> i64 { return pick<i64>(1) }
+pub fn r_str() -> i64 { val s: String = "a"; return pick<String>(s) }`;
+    assert.deepEqual(checkCodes(winSrc, 8, { targetOs: "windows" }), []);
+    assert.equal(runFnRet(winSrc, "r_copy", 8, { targetOs: "windows" }), "10");
+    assert.equal(runFnRet(winSrc, "r_str", 8, { targetOs: "windows" }), "20");
+  });
+
+  test("S3-Spin-2 #3：非法谓词与非法左操作数拦截（E0344）及值位缺 else 仅报 1 次 E0345", () => {
+    // (a) 具体类型 T is i32 → E0344
+    const c1 = checkCodes(`pub fn f<T>(x: T) -> i64 { @spin if T is i32 { return 1 } else { return 0 } }`);
+    assert.ok(c1.includes("E0344_NON_CONST_EXPR"), `T is i32 应报 E0344，实得 ${c1}`);
+
+    // (b) 用户自定义 Trait T is MyTrait（p06 语义）→ E0344（且 x.tag() 报 E0339）
+    const c2 = checkCodes(`pub trait MyTrait { fn tag(self) -> i64 }
+pub fn bad<T>(x: T) -> i64 {
+    @spin if T is MyTrait { return x.tag() } else { return 0 }
+}`);
+    assert.ok(c2.includes("E0344_NON_CONST_EXPR"), `T is MyTrait 应报 E0344，实得 ${c2}`);
+    assert.ok(c2.includes("E0339_UNKNOWN_MEMBER_OR_METHOD"), `无约束 x.tag() 应报 E0339，实得 ${c2}`);
+
+    // (c) Self is TrivialCopy 在只读解析器层已作为关键字拒之门外；self 与具体类型名 S 作为目标均精确报 E0344
+    const selfRes = parseTokens(lex(`pub struct S { pub v: i64 }\nimpl S {\n    pub fn m(self) -> i64 { @spin if Self is TrivialCopy { return 1 } else { return 0 } }\n}`, "t.jn").tokens, "t.jn");
+    assert.ok(selfRes.diagnostics.length > 0, "Self is TrivialCopy 应在只读解析器层即被拒绝");
+    const c3a = checkCodes(`pub struct S { pub v: i64 }
+impl S {
+    pub fn m(self) -> i64 { @spin if self is TrivialCopy { return 1 } else { return 0 } }
+}`);
+    assert.ok(c3a.includes("E0344_NON_CONST_EXPR"), `self is TrivialCopy 应报 E0344，实得 ${c3a}`);
+    const c3b = checkCodes(`pub struct S { pub v: i64 }
+pub fn f<T>(x: T) -> i64 { @spin if S is TrivialCopy { return 1 } else { return 0 } }`);
+    assert.ok(c3b.includes("E0344_NON_CONST_EXPR"), `具体类型名 S is TrivialCopy 应报 E0344，实得 ${c3b}`);
+
+    // (d) 非类型形参普通值变量 x is TrivialCopy → E0344
+    const c4 = checkCodes(`pub fn f(x: i64) -> i64 { @spin if x is TrivialCopy { return 1 } else { return 0 } }`);
+    assert.ok(c4.includes("E0344_NON_CONST_EXPR"), `x is TrivialCopy 应报 E0344，实得 ${c4}`);
+
+    // (e) 常量泛型形参 N is TrivialCopy → E0344
+    const c5 = checkCodes(`pub fn f<T, const N: isize>(x: T) -> i64 { @spin if N is TrivialCopy { return 1 } else { return 0 } }`);
+    assert.ok(c5.includes("E0344_NON_CONST_EXPR"), `const N is TrivialCopy 应报 E0344，实得 ${c5}`);
+
+    // (f) 局部值绑定名为 T 遮蔽类型形参 T 时，在 T is TrivialCopy 应报 E0344（核对补充探针维度）
+    const c6 = checkCodes(`pub fn f<T>(x: T) -> i64 {
+    val T: i64 = 1
+    @spin if T is TrivialCopy { return T } else { return 0 }
+}`);
+    assert.ok(c6.includes("E0344_NON_CONST_EXPR"), `局部值遮蔽 T 时应报 E0344，实得 ${c6}`);
+
+    // (g) 顶层声明位写 T is TrivialCopy → E0344
+    const c7 = checkCodes(`@spin if T is TrivialCopy { pub fn f() -> i64 { return 1 } }`);
+    assert.ok(c7.includes("E0344_NON_CONST_EXPR"), `顶层 T is TrivialCopy 应报 E0344，实得 ${c7}`);
+
+    // (h) 值位缺 else 仅报 1 次 E0345（核对补充 #9 ⑤：spin_prune 与 synthShell 不叠报）
+    const c8 = checkCodes(`pub fn f<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy { 1 }
+    return v
+}`);
+    assert.equal(c8.filter((c) => c === "E0345_TYPE_MISMATCH").length, 1, `值位缺 else 应只报 1 次 E0345，实得 ${c8}`);
+  });
+
+  test("S3-Spin-2 #4：值位双分支定型、never 吸收与双分支全检反例（p03/p04 泛型语义）", () => {
+    // 双分支类型不匹配 → E0345
+    const badType = checkCodes(`pub fn f<T>(x: T) -> i64 {
+    val v = @spin if T is TrivialCopy { 42 } else { "hello" }
+    return 0
+}`);
+    assert.ok(badType.includes("E0345_TYPE_MISMATCH"), `泛型值位两分支不匹配应报 E0345，实得 ${badType}`);
+
+    // 反分支含未声明名 → E0347（双分支全检）
+    const badUndef = checkCodes(`pub fn f<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy { 42 } else { undeclared_ident }
+    return v
+}`);
+    assert.ok(badUndef.includes("E0347_UNDECLARED_NAME"), `泛型反分支未声明名应报 E0347，实得 ${badUndef}`);
+
+    // never 底类型吸收兼容
+    const neverOk = `pub fn f<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy {
+        42
+    } else {
+        return 99
+    }
+    return v
+}
+pub fn r_copy() -> i64 { return f<i64>(1) }
+pub fn r_str() -> i64 { val s: String = "x"; return f<String>(s) }`;
+    assert.deepEqual(checkCodes(neverOk), []);
+    assert.equal(runFnRet(neverOk, "r_copy"), "42");
+    assert.equal(runFnRet(neverOk, "r_str"), "99");
+  });
+
+  test("S3-Spin-2 #5：分支所有权精化正反例（TrivialCopy / SharedValue / 否定 / 合取 / 析取 / 汇合）", () => {
+    // 正例：TrivialCopy then 分支、!(TrivialCopy) else 分支、合取 && then 分支、SharedValue 共享拷贝
+    const okSrc = `pub fn dup_pair<T>(own x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return 1
+    } else @spin if T is SharedValue {
+        val a: T = x
+        val b: T = x
+        return 2
+    } else {
+        val a: T = own x
+        return 3
+    }
+}
+
+pub fn neg_copy<T>(own x: T) -> i64 {
+    @spin if !(T is TrivialCopy) {
+        val a: T = own x
+        return 10
+    } else {
+        val a: T = x
+        val b: T = x
+        return 20
+    }
+}
+
+pub fn conj_copy<T>(own x: T) -> i64 {
+    @spin if T is Send && T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return 30
+    } else {
+        val a: T = own x
+        return 40
+    }
+}
+
+pub fn borrow_ret_copy<T>(x: T) -> T {
+    @spin if T is TrivialCopy {
+        return x
+    } else {
+        val dummy: i64 = 0
+        return borrow_ret_copy<T>(x)
+    }
+}
+
+pub fn r_all() -> i64 {
+    val s: String = "ok"
+    val h: heap i64 = new heap 9
+    return dup_pair<i64>(5) + dup_pair<String>(own s) + dup_pair<heap i64>(own h) + neg_copy<i64>(7) + conj_copy<i64>(8) + borrow_ret_copy<i64>(11)
+}`;
+    assert.deepEqual(checkCodes(okSrc), []);
+    assert.equal(runFnRet(okSrc, "r_all"), "67"); // 1 + 2 + 3 + 20 + 30 + 11
+
+    // 反例 1：反分支绝不精化 → 二次 own 报 E0201，隐式复制报 E0211
+    const badElse = checkCodes(`pub fn f<T>(own x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        return 1
+    } else {
+        val a: T = own x
+        val b: T = own x
+        return 2
+    }
+}`);
+    assert.ok(badElse.includes("E0201_USE_AFTER_OWN"), `反分支二次移交应报 E0201，实得 ${badElse}`);
+
+    // 反例 2：析取 A || T is TrivialCopy 绝不精化 → 隐式复制报 E0211
+    const badDisj = checkCodes(`pub fn f<T>(own x: T) -> i64 {
+    @spin if T is Send || T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return 1
+    } else {
+        return 2
+    }
+}`);
+    assert.ok(badDisj.includes("E0211_IMPLICIT_MOVE_FORBIDDEN"), `析取不应精化，应报 E0211，实得 ${badDisj}`);
+
+    // 反例 3：单分支消费后汇合点外再访问 → E0201
+    const badJoin = checkCodes(`pub fn f<T>(own x: T) -> i64 {
+    @spin if T is TrivialCopy {
+        val a: T = x
+    } else {
+        val a: T = own x
+    }
+    val z: T = own x
+    return 0
+}`);
+    assert.ok(badJoin.includes("E0201_USE_AFTER_OWN"), `单分支消费汇合后使用应报 E0201，实得 ${badJoin}`);
+
+    // 反例 4：SharedValue 分支内 own x 仍消费 x，再用报 E0201
+    const badSharedOwn = checkCodes(`pub fn f<T>(own x: T) -> i64 {
+    @spin if T is SharedValue {
+        val a: T = own x
+        val b: T = x
+        return 1
+    } else {
+        return 2
+    }
+}`);
+    assert.ok(badSharedOwn.includes("E0201_USE_AFTER_OWN"), `SharedValue 分支内 own 后再用应报 E0201，实得 ${badSharedOwn}`);
+
+    // 反例 5：嵌套 else @spin if 链上 else 精化累积与弹出（!(T is TrivialCopy) 嵌在内层）
+    const nestedRefOk = `pub fn f<T>(own x: T) -> i64 {
+    @spin if T is GcTrace {
+        val a: T = own x
+        return 1
+    } else @spin if !(T is TrivialCopy) {
+        val a: T = own x
+        return 2
+    } else {
+        val a: T = x
+        val b: T = x
+        return 3
+    }
+}
+pub fn r() -> i64 { return f<i64>(5) }`;
+    assert.deepEqual(checkCodes(nestedRefOk), []);
+    assert.equal(runFnRet(nestedRefOk, "r"), "3");
+  });
+
+  test("S3-Spin-2 #6：泛型闭包、impl<T> 方法、trait 默认体与函数值间接调用（核对补充探针维度）", () => {
+    const src = `pub struct Wrap<T> { pub v: T }
+
+impl<T> Wrap<T> {
+    pub fn tag(self) -> i64 {
+        @spin if T is TrivialCopy {
+            return 10
+        } else {
+            return 20
+        }
+    }
+}
+
+pub trait Inspector {
+    fn inspect_with<U>(self, u: U) -> i64 {
+        @spin if U is TrivialCopy {
+            return 100
+        } else {
+            return 200
+        }
+    }
+}
+
+pub struct Checker { pub id: i64 }
+impl Inspector for Checker {}
+
+pub fn closure_pred<T>(x: T) -> i64 {
+    val f: fn() -> i64 = fn[]() -> i64 {
+        @spin if T is TrivialCopy {
+            return 7
+        } else {
+            return 9
+        }
+    }
+    return f()
+}
+
+pub fn indirect_fn<T>(x: T) -> i64 {
+    @spin if T is TrivialCopy { return 3 } else { return 4 }
+}
+
+pub fn r_all() -> i64 {
+    val w1: Wrap<i64> = Wrap { v: 1 }
+    val w2: Wrap<String> = Wrap { v: "a" }
+    val chk: Checker = Checker { id: 1 }
+    val fp: fn(i64) -> i64 = indirect_fn
+    val s: String = "b"
+    return w1.tag() + w2.tag() + chk.inspect_with<i64>(1) + chk.inspect_with<String>(s) + closure_pred<i64>(1) + closure_pred<String>(s) + fp(5)
+}`;
+    assert.deepEqual(checkCodes(src), []);
+    assert.equal(runFnRet(src, "r_all"), "349"); // 10 + 20 + 100 + 200 + 7 + 9 + 3
+  });
+
   return passed;
 }
 
 // 允许单独运行本测试文件
 if (import.meta.url === `file://${process.argv[1]}`) {
   const n = runSpinIfTests();
-  console.log(`\n${n} 个 S3-Spin-1 专项自检用例全部通过。`);
+  console.log(`\n${n} 个 S3-Spin-1 / S3-Spin-2 专项自检用例全部通过。`);
 }

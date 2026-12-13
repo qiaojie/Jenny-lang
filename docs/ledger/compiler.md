@@ -131,7 +131,11 @@
 | [**D465**](#d465) | 空块盖章 `impl Trait for Type {}` 的 Trait 契约织入口径待裁定（直接调用固有方法是否触发 Trait 契约），同时 C99 `backend/lower/mono.ts:1326` 虚表构建在空块 `impl` 下未回查固有方法导致槽位缺失 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 第 0 步核对补充（`claude-acceptance`，2026-12-11） | `backend/lower/mono.ts`（`recordVTable` 虚表方法槽查找）+ `sema/type_subst.ts` / `backend/{js,c99}` 空块盖章契约织入 | 🟡 Minor | 开放（已裁定选 A） | 2026-12-12 用户拍板选 **A**：Trait 契约仅在经该 Trait 视角调用（泛型/`dyn`/限定路径）时经转发检查，不污染直接固有调用；同步修 C99 `recordVTable` 回查固有方法 |
 | [**D466**](#d466) | 同一行两条语句之间不写 `;` 也被接受（`val x: i64 = 2 decreases = decreases + x` 零诊断）：`R14 §1.4` 正文要求“同一行书写多条语句时才使用 `;` 分隔”，但附录 A `Block = "{" , { Stmt } , [ Expr ] , "}"` 不含分隔记号，`rd_parser.ts` `parseBlock` 按 EBNF 宽松接受；规范正文与 EBNF 自相矛盾，编译器随 EBNF | `T-20261211-p41-and-fv-mvp-review` 联合评审探针 [`x17`](../tests/2026-12-11_p41_fv_mvp_review_probes/x17_same_line_two_stmts_no_semi.jn)（`f1aef1080` 实测） | 规范（`R14 §1.4` / 附录 A）+ frontend/rd_parser | 🟡 Minor | 已修（待独立验收） | `T-20261212-fvm-1-frontend-attrs-guards-d466`（2026-12-13 依 Q1=B 落地：块结尾 `}` 自终结免 `;`，非块语句同行无 `;` 报 `E0105`） |
 | [**D467**](#d467) | `decl_check` 按**裸名**把局部绑定（闭包值）`take` / `swap` / `replace` 认作 `std.mem` 原语：`val take = fn(d: i64) -> i64 { … }` 后 `take(2)` 报 `E0348`（`swap` / `replace` 报 `E0345` / `E0346`“签名要求 2 个”），改名 `tk` 即零诊断；与是否 `import std.mem` 无关 | `T-20261211-std-bugfix-2-vis-flow-jrt-trait-sig` 独立验收留出探针（[报告](../tests/2026-12-11_std_bugfix_2_vis_flow_jrt_trait_sig_acceptance.md)，`d453/d467_*`），merge-base `f2290d27` 基线 1:1 复现（基线另叠报所有权层 `E0106`，已由本单 `D453` 消除） | compiler/src/verify/decl_check/call_sig.ts（`memCallKind` 对 `IdentExpr` 仅查 `idx.fns`，局部绑定落空后按裸名返回原语） | 🟡 Minor | 开放 | 待排期（基线既有、检查器保守误拒；与 `D453` 所有权层根因独立） |
+| [**D468**](#d468) | 普通泛型 `@spin if T is ArenaStorable` / `Send` / `Sync` 分支内，`decl_check` 尚未将谓词约束精化下推至 `bounds.ts`（分支内调用 `<U: ArenaStorable>` / `<U: Send>` / `<U: Sync>` 泛型或使用 `arena T` 仍保守报 `E0515`）；所有权层 `TrivialCopy` / `SharedValue`（及 `NonView`）精化已由 `S3-Spin-2` 落地 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #4） | `verify/decl_check/bounds.ts` + `check.ts` | ⚪ 能力缺口 | 开放 | 待排期（需在类型约束层接入分支临时 `typeParamBounds` 精化） |
+| [**D469**](#d469) | `core/safe_scope.ts` `isForbiddenExprStmt` 仅排除 `IfExpr` / `MatchExpr` 未含 `SpinExpr`，导致语句级 `@safe("...") @spin if T is <Pred> { ... }` 会为整个 `@spin if` 语句建立语句级 `@safe` 作用域，与 `@safe("...") if ...` 语义口径不一致 | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #8） | `compiler/src/core/safe_scope.ts`（`isForbiddenExprStmt`） | 🟡 Minor | 开放 | 待排期（是否将 `SpinExpr` 并入 `isForbiddenExprStmt` 待独立排期统一对齐 `IfExpr`） |
+| [**D470**](#d470) | `compiler/runtime/jrt.ts` `nameStorage` 未覆盖 `handle(own)<...>` / `borrow<...>` / `borrow(mut)<...>`，按名构造字典时其 `trivialCopy` / `needsDrop` 字段回落为 `"trivial"`（`pred_mask` 走 `typeQuery.predMask` 唯一真值不受影响） | `T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #11） | `compiler/runtime/jrt.ts`（`nameStorage`） | 🟡 Minor | 开放 | 待排期（与 `S3-Spin-2` 谓词位图根因独立，可并入 Minor 清债池） |
 | [**D471**](#d471) | 条件位内的**圆括号不复位构造表达式抑制**：`R14 §1.4.1` 第 2 条与 `R01 §2.3` 规定“确需在条件位书写构造表达式时须外加圆括号”，但 `while (B { v: n }).v > 0 { … }`、`if (B { v: 1 }).v > 0 { … }`（本单起含 `invariant (B { v: i }).v >= 0`）仍报 `E0105`（“期望 `)`，得到 `{`”） | `T-20261212-fvm-1-frontend-attrs-guards-d466` 独立验收留出探针（[报告](../tests/2026-12-13_fvm_1_frontend_attrs_guards_d466_acceptance.md)，`i01_d471_paren_construct_in_cond.jn`），merge-base `54cb428a` 基线 1:1 复现 | compiler/src/frontend/rd_parser.ts（`parseCondExpr` 置 `suppressStructInit = true`，括号 / 实参列表等嵌套分组未复位） | 🟡 Minor | 开放 | 待排期（基线既有、保守误拒；与本单 `D466` / 循环子句根因独立） |
+| [**D472**](#d472) | C99 后端 `Vec<T>` 辅助函数族按元素 C 类型名起前缀（`__jn_vec_<cTypeName>`），而缓存键按布局键区分：同一程序里同时出现 `Vec<gc Node>` 与 `Vec<heap i64>`（两者 `cTypeName` 都是 `void*`）时生成两份同名 `__jn_vec_void__*` 定义，C 编译报 `redefinition`，整程序无法构建（失败关闭，不产生运行期违例） | `T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md)，`r6` / `r7`），merge-base `54cb428a` 基线 1:1 复现 | `compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`：前缀取 `sanitizeCIdent(elemDesc.cTypeName)`，缓存键取 `elemDesc.key`） | 🟡 Minor | 开放 | 待排期（基线既有，与 `S3-Spin-2` 根因独立） |
 
 ## 条目详情
 
@@ -1751,6 +1755,45 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-12 `claude-acceptance` 登记；基线既有，与 `D453` 所有权层根因独立，不阻塞本单）
 
+### D468
+
+> **普通泛型 `@spin if T is ArenaStorable` / `Send` / `Sync` 分支内 `decl_check` 尚未下推约束精化，调用受约束泛型仍保守报 `E0515`**
+
+- **来源**：`T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #4，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 3` 领号
+- **归属**：`compiler/src/verify/decl_check/bounds.ts`、`compiler/src/verify/decl_check/check.ts`
+- **运行违例**：否（保守误拒，不放过非法程序）
+- **现象**：`S3-Spin-2` 在所有权层（`verify/borrow_cfg/build.ts` + `verify/ownership/*`）落地了 `T is TrivialCopy` / `T is SharedValue`（含 `NonView`）的德摩根分支精化；但 `decl_check` 尚未为 `@spin if T is ArenaStorable` / `Send` / `Sync` 维护分支内临时 `typeParamBounds` 精化栈，因此在分支内直接调用 `<U: ArenaStorable>` / `<U: Send>` / `<U: Sync>` 或使用 `arena T` 仍按外层未约束 `T` 保守报 `E0515`。
+- **复现**：`fn need_send<U: Send>(x: U) -> i64 { return 1 }; fn f<T>(x: T) -> i64 { @spin if T is Send { return need_send(x) } else { return 0 } }` 报 `E0515_TRAIT_BOUND_UNSATISFIED`
+- **修法 / 关闭条件**：在 `decl_check` 中复用 `sema/predicates.ts#extractSpinPredRefinements` 扩展支持 `ArenaStorable` / `Send` / `Sync` / `NonView` 精化，进入 `SpinExpr(form === "if")` 两臂时压栈合并至 `dc.state.ctx.typeParamBounds` 并在离臂 `finally` 弹栈（含 `walkTypes` 对分支内 `arena T` 的检查同步感知），补齐正反例与析取不误精化用例
+- **状态轨迹**：
+  - 开放（⚪ 能力缺口，2026-12-13 `agy-code` 按 `S3-Spin-2` 第 0 步核对补充 #4 经发号器领号登记；不改变 `R03 §4.1` 规范承诺）
+
+### D469
+
+> **`core/safe_scope.ts` `isForbiddenExprStmt` 未包含 `SpinExpr`，语句级 `@safe("...") @spin if` 与 `@safe("...") if` 行为不对称**
+
+- **来源**：`T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #8，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 3` 领号
+- **归属**：`compiler/src/core/safe_scope.ts`（`walkAstForStmtSafe` L108–L111 `isForbiddenExprStmt`）
+- **运行违例**：否（语句级 `@safe` 覆盖面偏宽于 `IfExpr` / `MatchExpr`）
+- **现象**：`core/safe_scope.ts:108-111` 仅对 `IfExpr` 与 `MatchExpr` 禁止作为语句级 `@safe("...")` 目标（使其退回分支内逐句标注），未列出 `SpinExpr`。随着 `S3-Spin-2` 放开普通泛型 `@spin if` 保留至验证阶段，语句级 `@safe("...") @spin if T is <Pred> { ... }` 会为整条 `SpinExpr` 建立语句级 `@safe` 作用域，与 `@safe("...") if ...` 语义不对称。
+- **复现**：在泛型函数内写 `@safe("reason") @spin if T is TrivialCopy { ... } else { ... }`，对比同形 `@safe("reason") if cond { ... } else { ... }` 在 `collectSafeScopes` 中的作用域集合差异
+- **修法 / 关闭条件**：明确语句级 `@safe` 是否同样禁止直接附着于 `SpinExpr(form === "if")`（与 `IfExpr` / `MatchExpr` 对齐），并在 `core/safe_scope.ts` 与 `R16` / 单测中同步落地
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `agy-code` 按 `S3-Spin-2` 第 0 步核对补充 #8 经发号器领号登记；本单不改动 `core/safe_scope.ts` 原语义）
+
+### D470
+
+> **`jrt.ts` `nameStorage` 未覆盖 `handle(own)<...>` / `borrow<...>` / `borrow(mut)<...>`，按名构建字典时回落为 `"trivial"`**
+
+- **来源**：`T-20261212-s3-spin-2-generic-pred-mask`（`S3-Spin-2` 第 0 步核对补充 #11，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 3` 领号
+- **归属**：`compiler/runtime/jrt.ts`（`nameStorage` L5898）
+- **运行违例**：否（`pred_mask` 由 `typeQuery.predMask` 经 `sema/predicates.ts#computePredMask` 计算不受影响；仅 `TypeDict.trivialCopy` / `TypeDict.needsDrop` 字段在按名构造时偏松）
+- **现象**：`jrt.ts:5898` `nameStorage` 仅按前缀识别 `Vec<` / `SlotBuf<` / `InlineBuf<` / `heap ` / `AnyError` 为 `"unique"`，未覆盖 `handle(own)<` / `borrow<` / `borrow(mut)<` / `BumpArena`，导致这些类型的运行期 `TypeDict` 在初始构造时 `trivialCopy=true, needsDrop=false`（尽管 `pred_mask` 槽 10 经 `typeQuery.predMask` 准确给出 `UniqueMove | NeedsDrop`）。
+- **复现**：`rt.dictOfInst("handle(own)", [rt.dictOfType("i64", ...)], ...)` 生成的 `TypeDict` 中 `predMask` 含 `UniqueMove | NeedsDrop`，但 `trivialCopy === true`、`needsDrop === false`
+- **修法 / 关闭条件**：在 `jrt.ts#nameStorage` 显式将 `handle(own)<` / `borrow<` / `borrow(mut)<` / `BumpArena` 归为 `"unique"`，或直接从 `withTy` 算得的 `pred_mask` 同步回写 `trivialCopy` / `needsDrop`（单一真值源），并补 `jrt` 单测
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `agy-code` 按 `S3-Spin-2` 第 0 步核对补充 #11 经发号器领号登记；基线既有，与 `S3-Spin-2` `pred_mask` 根因独立）
+
 ### D471
 
 > **条件位内圆括号不复位构造表达式抑制：加括号的构造表达式仍报 `E0105`**
@@ -1763,6 +1806,19 @@
 - **修法 / 关闭条件**：进入圆括号分组（及实参列表、索引等显式定界的子表达式）时保存并复位 `suppressStructInit = false`，出组恢复；补条件位 / 规约位加括号构造表达式的正例语料与“未加括号仍按块起始”的反例。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与本单 `D466` / 循环子句根因独立，不阻塞本单）
+
+### D472
+
+> **C99 `Vec<T>` 辅助函数族前缀按 C 类型名生成，`Vec<gc Node>` 与 `Vec<heap i64>` 同存时 `__jn_vec_void__*` 重复定义**
+
+- **来源**：`T-20261212-s3-spin-2-generic-pred-mask` 独立验收留出探针（[报告](../tests/2026-12-13_s3_spin_2_generic_pred_mask_acceptance.md) H-RT 组 `r6` / `r7`，`claude-acceptance` 2026-12-13）；经 `node tools/ledger_seq.ts alloc D 1` 领号
+- **归属**：`compiler/src/backend/c99/emit_builtin.ts`（`ensureVecHelperPrefix`）
+- **运行违例**：否（C 编译期报 `redefinition of '__jn_vec_void__with_cap'` 等，整程序构建失败，失败关闭）
+- **现象**：`ensureVecHelperPrefix` 以 `elemDesc.key` 作缓存键、以 `__jn_vec_${sanitizeCIdent(elemDesc.cTypeName)}` 作函数族前缀；`gc Node` 与 `heap i64` 的布局键不同但 `cTypeName` 都是 `void*`，两次生成同一前缀 `__jn_vec_void`，`jn_common.c` 出现 9 组重复定义。
+- **复现**：同一文件内 `pub fn s2() -> i64 { var out: Vec<gc Node> = Vec.new() … }` 与 `pub fn s4() -> i64 { var out: Vec<heap i64> = Vec.new() … }`，`jenny run --backend=c99 --all` 报 `redefinition`；merge-base `54cb428a` 基线同样复现（与是否使用 `@spin if` 无关）。
+- **修法 / 关闭条件**：函数族前缀改由布局键（或类型指纹）派生、保证与缓存键一一对应；补 C99 回归（`Vec<gc T>` + `Vec<heap U>` + `Vec<String>` 同程序）。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-13 `claude-acceptance` 登记；基线既有，与 `S3-Spin-2` 根因独立，不阻塞本单）
 
 ## 临时措施
 

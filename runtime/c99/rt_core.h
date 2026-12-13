@@ -277,7 +277,7 @@ typedef struct jn_vtable_hdr {
     void             (*detach_fn)(void* self, jn_gc_detach_slot_fn detach); /* 头 5 */
 } jn_vtable_hdr_t;
 
-/* 2. Debug / @dynamic 字典传递模式十元组（R03 §3.2：槽 0..9） */
+/* 2. Debug / @dynamic 字典传递模式十一元组（R03 §3.2：槽 0..10） */
 typedef struct jn_type_dict {
     JN_ALIGN8 uint64_t type_id;                                      /* 槽 0 */
     JN_ALIGN8 uint64_t size;                                         /* 槽 1 */
@@ -289,7 +289,20 @@ typedef struct jn_type_dict {
     void             (*trace_fn)(void* self, jn_gc_visit_fn visit);  /* 槽 7 */
     void             (*detach_fn)(void* self, jn_gc_detach_slot_fn detach); /* 槽 8 */
     bool               is_direct_gc;                                 /* 槽 9 */
+    uint32_t           pred_mask;                                    /* 槽 10：10 项闭合内建谓词位掩码（bit 0..9） */
 } jn_type_dict_t;
+
+/* S3-Spin-2（R03 §3.2 / R19 §2.7）：JnTypeDict.pred_mask 10 项闭合内建谓词位号（bit 10..31 保留为 0） */
+#define JN_PRED_MASK_TRIVIAL_COPY   (1u << 0)
+#define JN_PRED_MASK_UNIQUE_MOVE    (1u << 1)
+#define JN_PRED_MASK_SHARED_VALUE   (1u << 2)
+#define JN_PRED_MASK_NEEDS_DROP     (1u << 3)
+#define JN_PRED_MASK_GC_TRACE       (1u << 4)
+#define JN_PRED_MASK_SEND           (1u << 5)
+#define JN_PRED_MASK_SYNC           (1u << 6)
+#define JN_PRED_MASK_ARENA_STORABLE (1u << 7)
+#define JN_PRED_MASK_TREE_ONLY      (1u << 8)
+#define JN_PRED_MASK_DOMAIN_BOUND   (1u << 9)
 
 typedef struct jn_dyn {
     void*                  data_ptr;
@@ -302,9 +315,11 @@ _Static_assert(sizeof(jn_dyn_t) == 2 * sizeof(void*), "jn_dyn_t must be 2P");
 #if JN_PTR_BITS == 64
 _Static_assert(sizeof(jn_vtable_hdr_t) == 48, "jn_vtable_hdr_t 64-bit size 48");
 _Static_assert(sizeof(jn_type_dict_t) == 80, "jn_type_dict_t 64-bit size 80");
+_Static_assert(offsetof(jn_type_dict_t, pred_mask) == 76, "jn_type_dict_t 64-bit pred_mask offset 76");
 #else
 _Static_assert(sizeof(jn_vtable_hdr_t) == 40, "jn_vtable_hdr_t 32-bit size 40");
 _Static_assert(sizeof(jn_type_dict_t) == 56, "jn_type_dict_t 32-bit size 56");
+_Static_assert(offsetof(jn_type_dict_t, pred_mask) == 52, "jn_type_dict_t 32-bit pred_mask offset 52");
 #endif
 
 /* ============================================================================

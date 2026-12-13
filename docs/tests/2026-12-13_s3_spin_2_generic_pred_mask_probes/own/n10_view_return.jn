@@ -1,0 +1,7 @@
+fn f<T>(x: T) -> T {
+    @spin if T is UniqueMove {
+        return x
+    } else {
+        return x
+    }
+}

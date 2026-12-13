@@ -9,7 +9,7 @@ import type { BcExpr, BcStmt } from "../borrow_cfg/ir.ts";
 import { exactGatedOwnerOfTypeExpr, skip } from "../skip_audit.ts";
 import { autoDeref, ARENA_MUT, HANDLE_OWN, HANDLE_WEAK, containsGuard, elemType, isExclusiveViewCore, peelNullable, selectOperator, selType } from "../borrow_cfg/types.ts";
 import { emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind, stampArenaGuardOrigin } from "../arena/index.ts";
-import { E0201, E0202, E0207, E0219, type DropStep, dedupGuardSrc, type EvalExpr, type OwnershipCtx, arenaEmit, expandAliasOf, resolveCoreExprTy, err, gcCrossesEdge, bindingLoanSelf, bindingMatchesLoan, isViewTy, isMutDynTy, classify, placeType, lookup, rootPath, peelOwn, markMoved, noteDrop, reachTy, tyOf, warnGuard } from "./context.ts";
+import { E0201, E0202, E0207, E0219, type DropStep, dedupGuardSrc, type EvalExpr, type OwnershipCtx, arenaEmit, bindingStorage, expandAliasOf, resolveCoreExprTy, err, gcCrossesEdge, bindingLoanSelf, bindingMatchesLoan, isViewTy, isMutDynTy, classify, placeType, lookup, rootPath, peelOwn, markMoved, noteDrop, reachTy, tyOf, warnGuard } from "./context.ts";
 import { arenaBorrowCall, r4LocalsOf, arenaDomainOfExpr, arenaDomainLocksOfExpr, isFromArenaTrivialObj, noteFenceStore, noteAssignGuard, absorbAssign, originSet, loanSet, exprHoldsExclusiveLoan, originOf, placeRootsOrTemp, hostLockTokens, guardSources, mayCarryGuard } from "./origin.ts";
 import { arenaDomainLockHit, frozenPlace, rejectSameRootValue, checkFrozen, reserveAdd, guardLockHit, withCallReserve } from "./freeze.ts";
 import { consumeInit, checkPlaceWritable } from "./move.ts";
@@ -394,7 +394,7 @@ export function checkAssign(ctx: OwnershipCtx, evalExpr: EvalExpr, st: Extract<B
     // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
     if (before === "moved" && b.state === "moved" && ctx.ledger.diagnostics.length > n0) return;
     // D133 计入点 3：旧值可能仍持有（含一边移走的 MaybeMoved、mut 形参里调用方的值）就在覆写处析构
-    if ((st.op === undefined || st.op === "=") && b.mayLive && (b.owned || b.mode === "mut") && b.storage !== "trivial") {
+    if ((st.op === undefined || st.op === "=") && b.mayLive && (b.owned || b.mode === "mut") && bindingStorage(ctx, b) !== "trivial") {
       noteDrop(ctx, 3, "overwrite", st.span, b.dropSrc.ty, b.dropSrc.path);
     }
     b.state = "alive";

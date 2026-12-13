@@ -1,0 +1,9 @@
+pub struct Node { pub v: i64 }
+pub fn put<T: NonView>(own x: T) -> i64 {
+    var out: Vec<T> = Vec.new()
+    out.push(own x)
+    return out.len().as<i64>()
+}
+pub fn s2() -> i64 { return put<gc Node>(new gc Node { v: 1 }) }
+pub fn s4() -> i64 { val h: heap i64 = new heap 2
+ return put<heap i64>(own h) }

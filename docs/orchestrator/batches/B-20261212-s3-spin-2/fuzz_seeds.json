@@ -5,5 +5,24 @@
     418049000,
     418050000
   ],
-  "allocations": []
+  "allocations": [
+    {
+      "seed": 418049000,
+      "task_id": "T-20261212-s3-spin-2-generic-pred-mask",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-13T03:49:00Z"
+    },
+    {
+      "seed": 418049001,
+      "task_id": "T-20261212-s3-spin-2-generic-pred-mask",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T04:55:47.274Z"
+    },
+    {
+      "seed": 418049002,
+      "task_id": "T-20261212-s3-spin-2-generic-pred-mask",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T04:56:49.196Z"
+    }
+  ]
 }

@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { resolve as resolvePath } from "node:path";
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey, stdMemIntrinsicOf, type Shell, type ShellArm } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
@@ -46,7 +46,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
-import { isViewType, needsDropType, sharedValueType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
+import { computePredMask, isViewType, needsDropType, sharedValueType, SPIN_GENERIC_PREDICATE_BIT, spinPredNameOfPattern, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
 import {
   canonImplBoundsSuffix,
   classifyTypeAliases,
@@ -178,6 +178,20 @@ export interface GenResult {
 export interface RtTypeQuery {
   layout(ty: unknown): { size: number; align: number } | null;
   typeId(ty: unknown): bigint;
+  predMask?(ty: unknown): number | null;
+}
+
+/** S3-Spin-2（设计卡 FC-7）：含普通泛型 `@spin if` 的 JS 发射期壳拆解（不修改只读边界 `core/ast.ts`） */
+function genShellOf(e: Expr): Shell | null {
+  if (e.kind === "SpinExpr" && e.form === "if") {
+    const el = e.elseBranch;
+    const out: ShellArm[] = [{ kind: "block", block: e.then, scope: { kind: "outer" } }];
+    if (el === null || el === undefined) out.push({ kind: "missing", span: e.span });
+    else if (el.kind === "Block") out.push({ kind: "block", block: el, scope: { kind: "outer" } });
+    else out.push({ kind: "expr", expr: el, scope: { kind: "outer" } });
+    return { form: "if", scrutinee: null, arms: out };
+  }
+  return shellOf(e);
 }
 
 /**
@@ -840,6 +854,7 @@ export class JsGen {
       };
       return go(ty) as TypeExpr;
     };
+    const predIx = this.gcState.lower?.predIndex ?? this.predIndex;
     const typeQuery: RtTypeQuery = {
       layout: (ty) => withNames(() => evalLayout(keyed(ty), qc)),
       typeId: (ty) => withNames(() => {
@@ -850,6 +865,7 @@ export class JsGen {
           throw err;
         }
       }),
+      predMask: (ty) => withNames(() => (predIx !== null ? computePredMask(predIx, keyed(ty)) : null)),
     };
     return {
       code: this.lines.join("\n"),
@@ -3273,6 +3289,7 @@ export class JsGen {
 
   private exprStmt(e: Expr): void {
     if (e.kind === "IfExpr") return this.ifExpr(e, null);
+    if (e.kind === "SpinExpr" && e.form === "if") return this.spinIfExpr(e, null);
     if (e.kind === "MatchExpr") return this.matchExpr(e, null);
     const r = this.gp(e);
     if (!r.isPlace) this.emit(`rt.discard(${r.code}, ${this.site(e.span)});`);
@@ -4547,7 +4564,7 @@ export class JsGen {
 
   /** `--unchecked` 未运行检查器且外层无 want 时，从已声明的容器臂（如 `if c { t } else { (300, 2) }` 的 `t: (u8, u8)`）读出容器期望类型 */
   private shellContainerWant(e: Expr): TypeExpr | null {
-    const sh = shellOf(e);
+    const sh = genShellOf(e);
     if (sh === null) return null;
     for (const a of sh.arms) {
       const v = armValue(a);
@@ -4567,6 +4584,57 @@ export class JsGen {
       () => this.block(e.then, out, null, armWant),
       els === null ? null : () => (els.kind === "IfExpr" ? this.ifExpr(els, out, armWant) : this.block(els, out, null, armWant)),
     );
+  }
+
+  /** S3-Spin-2（R03 §3.2 槽 10 / 设计卡 FC-7）：生成泛型 `@spin if` 谓词条件的 JS 布尔表达式（按位查 `__td<idx>.pred_mask`） */
+  private spinPredCondJs(cond: Expr, st: string): string | null {
+    switch (cond.kind) {
+      case "LiteralExpr":
+        return cond.litKind === "bool" ? (cond.value === "true" ? "true" : "false") : null;
+      case "UnaryExpr": {
+        if (cond.op !== "!") return null;
+        const inner = this.spinPredCondJs(cond.operand, st);
+        return inner === null ? null : `(!(${inner}))`;
+      }
+      case "BinaryExpr": {
+        if (cond.op !== "&&" && cond.op !== "||") return null;
+        const l = this.spinPredCondJs(cond.left, st);
+        const r = this.spinPredCondJs(cond.right, st);
+        return l === null || r === null ? null : `((${l}) ${cond.op} (${r}))`;
+      }
+      case "IsTestExpr": {
+        if (cond.target.kind !== "IdentExpr") return null;
+        const predName = spinPredNameOfPattern(cond.pattern);
+        if (predName === null) return null;
+        const bit = SPIN_GENERIC_PREDICATE_BIT.get(predName);
+        if (bit === undefined) return null;
+        const tpIdx = this.fn?.typeParams.indexOf(cond.target.name) ?? -1;
+        if (tpIdx < 0) return null;
+        return `((rt.tdPredMask(__td${tpIdx}, ${st}) & ${1 << bit}) !== 0)`;
+      }
+      default:
+        return null;
+    }
+  }
+
+  private spinIfExpr(e: Extract<Expr, { kind: "SpinExpr" }>, out: string | null, want: TypeExpr | null = null): void {
+    const st = this.site(e.span);
+    const condJs = e.cond !== null ? this.spinPredCondJs(e.cond, st) : null;
+    if (condJs === null) {
+      this.emit(`throw new J.Unrunnable(${JSON.stringify(`无法对 @spin if 泛型谓词求值（${st}）`)});`);
+      return;
+    }
+    const els = e.elseBranch;
+    const armWant = out === null ? null : (want ?? this.tyOf(e) ?? this.shellContainerWant(e));
+    this.open(`if (${condJs})`);
+    this.block(e.then, out, null, armWant);
+    this.close(els === null ? "" : " else {");
+    if (els !== null) {
+      this.indent++;
+      if (els.kind === "SpinExpr") this.spinIfExpr(els, out, armWant);
+      else this.block(els, out, null, armWant);
+      this.close();
+    }
   }
 
   private matchExpr(e: Extract<Expr, { kind: "MatchExpr" }>, out: string | null, want: TypeExpr | null = null): void {
@@ -4938,6 +5006,13 @@ export class JsGen {
         this.ifExpr(e, out, want);
         return { code: out, isPlace: false };
       }
+      case "SpinExpr": {
+        if (e.form !== "if") return { code: this.unr(`表达式 SpinExpr(${e.form})（${this.site(e.span)}）`), isPlace: false };
+        const out = `$r${this.tmpN++}`;
+        this.emit(`let ${out};`);
+        this.spinIfExpr(e, out, want);
+        return { code: out, isPlace: false };
+      }
       case "MatchExpr": {
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
@@ -5292,7 +5367,7 @@ export class JsGen {
   private dynEraseTy(e: Expr): TypeExpr | null {
     const c = this.leafDyn(e);
     if (c !== null) return c.eraseTy;
-    const sh = shellOf(e);
+    const sh = genShellOf(e);
     if (sh === null) return null;
     for (const a of sh.arms) {
       const v = armValue(a);
@@ -5304,7 +5379,7 @@ export class JsGen {
 
   /** S5c-1：壳的某个臂（递归）在叶子上带 ToDyn——壳的值要进栈 dyn 去向，外层按擦除位处理 */
   private shellHasDyn(e: Expr): boolean {
-    const sh = shellOf(e);
+    const sh = genShellOf(e);
     if (sh === null) return false;
     return sh.arms.some((a) => {
       const v = armValue(a);
@@ -5320,8 +5395,8 @@ export class JsGen {
    * - 嵌套的壳：它的臂按同一规则交出。
    */
   private armTail(e: Expr, want: TypeExpr | null = null): string {
-    if (shellOf(e) !== null && this.shellHasDyn(e)) return this.gp(e).code;
-    if (shellOf(e) === null && this.leafDyn(e) !== null) {
+    if (genShellOf(e) !== null && this.shellHasDyn(e)) return this.gp(e).code;
+    if (genShellOf(e) === null && this.leafDyn(e) !== null) {
       const r = this.gp(e);
       const st = this.site(e.span);
       const strLit = e.kind === "LiteralExpr" && e.litKind === "string";
@@ -5333,7 +5408,7 @@ export class JsGen {
       }
       return this.tmp(`rt.dynOf(${r.code}, ${st}${this.dynHintArg(e)})`);
     }
-    if (shellOf(e) === null && this.alreadyDyn(e)) return this.tmp(this.dynOfExpr(e, this.site(e.span)));
+    if (genShellOf(e) === null && this.alreadyDyn(e)) return this.tmp(this.dynOfExpr(e, this.site(e.span)));
     return this.retValue(e, want);
   }
 
@@ -5377,7 +5452,7 @@ export class JsGen {
       return r.isPlace ? `rt.dynOf(${r.code}, ${st}${isMut ? ", undefined, true" : ""})` : r.code;
     }
     // S5e（D36）：壳的各臂在 armTail 里已经交出擦除后的值，整个壳不再擦除一次；右值臂的语句临时槽在这里（壳外）预建
-    if (shellOf(e) !== null && this.shellHasDyn(e)) {
+    if (genShellOf(e) !== null && this.shellHasDyn(e)) {
       const saved = this.dynHoist;
       if (saved === null) {
         this.dynHoist = `$h${this.tmpN++}`;
@@ -5404,7 +5479,7 @@ export class JsGen {
 
   /** S5c-5：值进栈 dyn 去向（检查器的 coerce 与 ty 决定）：叶子带 ToDyn、壳的臂带 ToDyn，或值本身已是 dyn */
   private isDynValue(e: Expr): boolean {
-    if (shellOf(e) !== null) return this.shellHasDyn(e);
+    if (genShellOf(e) !== null) return this.shellHasDyn(e);
     return this.leafDyn(e) !== null || e.ty?.kind === "TypeDyn";
   }
 
@@ -6071,7 +6146,7 @@ export class JsGen {
         // `heap T` 之外：句柄、guard（S2.2-3）、托管堆引用（S2.4-3）与 Arena 胖指针（D322）。
         // 字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)` / `arena` / `arena(mut)`），
         // 类型指纹与布局由模板经 typeQuery 求（求不出时读取处报不可执行，不给兜底值）
-        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc" && r.ctor !== "arena") return null;
+        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc" && r.ctor !== "arena" && r.ctor !== "raw") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
         const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;

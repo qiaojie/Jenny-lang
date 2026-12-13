@@ -21,7 +21,6 @@ import {
   type TypeName,
   type TypeParam,
   lastTypeArgs,
-  shellOf,
   tyEquals,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -50,6 +49,7 @@ import {
   type CandSet,
   candTypes,
   exactInFloat,
+  exprShellOf,
   FLOATS,
   INT_BYTES,
   INT_RANGES,
@@ -2479,7 +2479,7 @@ type CollectFrame =
   | {
       readonly tag: "shell_arm";
       readonly e: Expr;
-      readonly sh: ReturnType<typeof shellOf> & object;
+      readonly sh: ReturnType<typeof exprShellOf> & object;
       readonly shellForm: "if" | "match";
       readonly env: ReadonlyMap<string, TypeExpr>;
       readonly hint: TypeExpr | null;
@@ -2614,7 +2614,7 @@ export function collectIter(
       const e = curExpr;
       const env = curEnv;
 
-      const sh = shellOf(e);
+      const sh = exprShellOf(e);
       if (sh !== null) {
         const NEVERTY: TypeExpr = nameTy("never", e.span);
         const VOIDTY: TypeExpr = nameTy("void", e.span);
@@ -2946,7 +2946,7 @@ export function collectIter(
       work.push({
         tag: "coalesce_right",
         e: frame.e,
-        leftExpr: (shellOf(frame.e)!.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr,
+        leftExpr: (exprShellOf(frame.e)!.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr,
         rightExpr: frame.rightExpr,
         lInf: retVal,
       });
@@ -3287,7 +3287,7 @@ export function solveInferExpr(
       e.kind !== "UnaryExpr" &&
       e.kind !== "CastExpr" &&
       e.kind !== "OwnExpr" &&
-      shellOf(e) === null
+      exprShellOf(e) === null
     ) {
       return hooks.synthLeaf(dc, e, env);
     }

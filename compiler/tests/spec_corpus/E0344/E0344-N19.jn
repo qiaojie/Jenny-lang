@@ -1,0 +1,13 @@
+// case: E0344-N19
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn bad_const_param<T, const N: isize>(x: T) -> i64 {
+    @spin if N is TrivialCopy {
+        return 1
+    } else {
+        return 0
+    }
+}

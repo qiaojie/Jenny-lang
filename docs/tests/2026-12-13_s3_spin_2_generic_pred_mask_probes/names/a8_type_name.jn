@@ -1,0 +1,4 @@
+pub struct P { pub v: i64 }
+fn f<T>(x: T) -> i64 {
+    @spin if P is TrivialCopy { return 1 } else { return 0 }
+}

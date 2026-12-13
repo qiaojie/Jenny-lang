@@ -1,0 +1,7 @@
+fn f<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+    }
+    val b: T = x
+    return x
+}

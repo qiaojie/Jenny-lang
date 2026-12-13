@@ -394,6 +394,8 @@ export interface OwnershipState {
   closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string>; entrySeq?: number; tmpBase?: number } | null;
   /** 正在检查的 rcheck 围栏（由外向内） */
   readonly fences: { readonly startSeq: number; readonly rootSeqs: ReadonlyMap<string, number> }[];
+  /** S3-Spin-2（设计卡 FC-4）：普通泛型 `@spin if` 分支临时精化界栈（进出臂成对 push/pop） */
+  readonly refinedBoundsStack: Readonly<Record<string, readonly string[]>>[];
   /** 调用实参求值期的预约栈（唯一读写入口：freeze.ts） */
   callReserve: CallReserve | null;
 }
@@ -445,6 +447,7 @@ export function createOwnershipCtx(model: BcModule, externalImpls?: ReadonlyMap<
     frameScopeSeqs: [],
     closureBoundary: null,
     fences: [],
+    refinedBoundsStack: [],
     callReserve: null,
   };
   const ctx: OwnershipFlowCtx = {
@@ -453,7 +456,19 @@ export function createOwnershipCtx(model: BcModule, externalImpls?: ReadonlyMap<
       dropEffEnv: buildCoreDropEffEnv(model),
       env: {
         bindingType: (n) => lookup(ctx, n)?.ty ?? null,
-        typeParamBounds: (tp) => ctx.fn.curFn?.typeParamBounds?.[tp],
+        typeParamBounds: (tp) => {
+          const base = ctx.fn.curFn?.typeParamBounds?.[tp];
+          if (ctx.state.refinedBoundsStack.length === 0) return base;
+          let merged: string[] | null = null;
+          for (const frame of ctx.state.refinedBoundsStack) {
+            const extra = frame[tp];
+            if (extra !== undefined && extra.length > 0) {
+              if (merged === null) merged = base !== undefined ? [...base, ...extra] : [...extra];
+              else merged.push(...extra);
+            }
+          }
+          return merged ?? base;
+        },
         exprType: (e) => tyOf(ctx, e),
       },
     },
@@ -554,8 +569,24 @@ export function isMutSliceExclusiveBuiltin(ctx: OwnershipCtx,
 
 
 function viewScope(ctx: OwnershipCtx): ViewScope {
+  if (ctx.state.refinedBoundsStack.length === 0) {
+    return {
+      viewParams: ctx.fn.viewParams,
+      allTypeParams: ctx.fn.curTypeParams,
+      typeParamBounds: ctx.in.env.typeParamBounds,
+    };
+  }
+  let viewParams: Set<string> | null = null;
+  for (const frame of ctx.state.refinedBoundsStack) {
+    for (const [tp, extra] of Object.entries(frame)) {
+      if (extra.includes("NonView") && ctx.fn.viewParams.has(tp)) {
+        viewParams ??= new Set(ctx.fn.viewParams);
+        viewParams.delete(tp);
+      }
+    }
+  }
   return {
-    viewParams: ctx.fn.viewParams,
+    viewParams: viewParams ?? ctx.fn.viewParams,
     allTypeParams: ctx.fn.curTypeParams,
     typeParamBounds: ctx.in.env.typeParamBounds,
   };
@@ -628,6 +659,15 @@ export function isPlaceExpr(ctx: OwnershipCtx, e: BcExpr): boolean {
 
 export function classify(ctx: OwnershipCtx, ty: CoreType | null): Storage {
   return storageClass(ctx.in.model, ty, viewScope(ctx));
+}
+
+/**
+ * S3-Spin-2（设计卡 FC-4）：读取绑定在当前精化作用域下的有效存储类。
+ * 在 `@spin if T is <Pred>` 精化分支内按 `viewScope` 重算 `b.ty`，分支外零开销直接读 `b.storage`。
+ */
+export function bindingStorage(ctx: OwnershipCtx, b: Binding): Storage {
+  if (ctx.state.refinedBoundsStack.length === 0 || b.ty === null) return b.storage;
+  return classify(ctx, b.ty);
 }
 
 
@@ -863,7 +903,7 @@ export function cloneOf(ctx: OwnershipCtx, stack: Binding[][]): Binding[][] {
 
 /** NeedsDrop 且仍由调用方拥有、尚未移交。平凡值和借用形参不析构。 */
 function needsDrop(ctx: OwnershipCtx, b: Binding): boolean {
-  return b.owned && b.storage !== "trivial" && b.state === "alive";
+  return b.owned && bindingStorage(ctx, b) !== "trivial" && b.state === "alive";
 }
 
 
@@ -905,7 +945,7 @@ export function markMoved(ctx: OwnershipCtx, b: Binding): void {
  * 析构钩子里的 `self` 不记（FC-9：第 2 阶段的成员析构已由 `DropEff(T)` 的成员分量计入）
  */
 function bindingMayDrop(ctx: OwnershipCtx, b: Binding): boolean {
-  return b.owned && b.storage !== "trivial" && b.mayLive && !(ctx.fn.inDrop && b.isParam && b.name === "self");
+  return b.owned && bindingStorage(ctx, b) !== "trivial" && b.mayLive && !(ctx.fn.inDrop && b.isParam && b.name === "self");
 }
 
 

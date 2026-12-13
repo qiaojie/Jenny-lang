@@ -1,0 +1,15 @@
+// case: E0201-N88
+// spec: R19 §2.4、R08 §3.1
+// expect: E0201
+// mode: run
+// milestone: M5
+
+pub fn double_move_in_spin_else<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+        return a
+    } else {
+        val b: T = own x
+        return own x
+    }
+}

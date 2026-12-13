@@ -41,6 +41,7 @@ import {
   type DropEffEnv,
 } from "../../sema/drop_eff.ts";
 import { nomName } from "../../sema/type_names.ts";
+import { isRetainedGenericSpinIf } from "../../sema/predicates.ts";
 import { expandAliasWithMap, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { LowerUnsupportedError, substSelfType } from "./gc_typeinfo.ts";
 
@@ -1036,9 +1037,41 @@ class CleanupBuilder {
         // FC-10（核对补充 (b)）：v0.4 延迟异步节点，显式失败关闭
         throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "v0.2 清理计划不支持延迟表达式 `.await`", e.span);
 
-      case "SpinExpr":
-        // FC-10（核对补充 (b)）：编译期 @spin 节点，显式失败关闭
-        throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `@spin` 表达式", e.span);
+      case "SpinExpr": {
+        if (!isRetainedGenericSpinIf(e)) {
+          // FC-10（核对补充 (b)）：编译期未求值 @spin for 等节点，显式失败关闭
+          throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", `清理计划不支持未求值 \`@spin ${e.form}\` 表达式`, e.span);
+        }
+        // S3-Spin-2（设计卡 FC-8 / step0_notes #6）：跳过泛型谓词条件 e.cond，按 IfExpr 同构记录两臂清理与 φ-Join
+        const before = new Set(this.alive);
+        const branches: { scopeId: number; alive: Set<string>; diverged: boolean; span: SourceSpan }[] = [];
+
+        this.alive = new Set(before);
+        const thenScope = this.pushScope("branch_arm", e.then.span);
+        const thenDiv = this.walkBlockBody(e.then);
+        this.popScope();
+        branches.push({ scopeId: thenScope.scopeId, alive: new Set(this.alive), diverged: thenDiv, span: e.then.span });
+
+        if (e.elseBranch !== null) {
+          this.alive = new Set(before);
+          if (e.elseBranch.kind === "Block") {
+            const elseScope = this.pushScope("branch_arm", e.elseBranch.span);
+            const elseDiv = this.walkBlockBody(e.elseBranch);
+            this.popScope();
+            branches.push({ scopeId: elseScope.scopeId, alive: new Set(this.alive), diverged: elseDiv, span: e.elseBranch.span });
+          } else {
+            const elseScope = this.pushScope("branch_arm", e.elseBranch.span);
+            this.walkExpr(e.elseBranch);
+            this.popScope();
+            branches.push({ scopeId: elseScope.scopeId, alive: new Set(this.alive), diverged: false, span: e.elseBranch.span });
+          }
+        } else {
+          branches.push({ scopeId: thenScope.parentScopeId ?? 0, alive: new Set(before), diverged: false, span: e.span });
+        }
+
+        this.reconcilePhiJoin(before, branches);
+        return;
+      }
 
       case "ConstBlockExpr":
         throw new LowerUnsupportedError("CLEANUP_UNSUPPORTED_EXPR", "清理计划不支持未求值 `const { ... }` 表达式", e.span);

@@ -1,0 +1,6 @@
+pub struct S<T> { pub v: T }
+impl<T> S<T> {
+    pub fn k(self) -> i64 {
+        @spin if Self is TrivialCopy { return 1 } else { return 0 }
+    }
+}

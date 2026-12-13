@@ -1280,9 +1280,9 @@ test("FC-10 所有权检查器可变成员字段都已归入“回滚点覆盖 /
   // loopRollbackPoint 记下并恢复的（含 dropLog / tmps；原 contractAccum 已消除为局部集）
   const covered = ["diagnostics", "unknownSites", "armOrg", "seqCounter", "stmtHooks", "stmtHookMarks", "frameScopeSeqs", "closureBoundary", "dropLog", "tmps"];
   // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段（ctx.fn）只在 checkFn / 闭包出入口成对设定；
-  // callReserve（withCallReserve）/ fences（围栏帧）进出成对保存恢复；impls 与 dropFacts 只在 checkFn 末尾写；gcViewReported 为跨度去重集（原 erasing 已消除为形参）
+  // callReserve（withCallReserve）/ fences（围栏帧）/ refinedBoundsStack（@spin if 精化分支帧）进出成对保存恢复；impls 与 dropFacts 只在 checkFn 末尾写；gcViewReported 为跨度去重集（原 erasing 已消除为形参）
   const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curFn", "movedOutLocalArenas", "curRet", "curTypeParams", "viewParams",
-    "legalRet", "callReserve", "fences", "impls", "dropFacts", "gcViewReported"];
+    "legalRet", "callReserve", "fences", "refinedBoundsStack", "impls", "dropFacts", "gcViewReported"];
   const unclassified = [...fields].filter((f) => !covered.includes(f) && !exempt.includes(f));
   const stale = [...covered, ...exempt].filter((f) => !fields.has(f));
   assert.deepEqual(unclassified, []);

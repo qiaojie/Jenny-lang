@@ -10,7 +10,6 @@ import {
   type TypeName,
   type TypeParam,
   NON_CHILD_KEYS,
-  shellOf,
   type Shell,
   type ShellArm,
   type ShellScope,
@@ -25,6 +24,7 @@ import {
   OPAQUE,
   EXPR_KINDS,
   nameTy,
+  exprShellOf,
   isNeverTy,
   U64,
   USIZE,
@@ -193,7 +193,7 @@ export function assertSettled(dc: DeclCheckCtx, o: Extract<Expr, { kind: "OptCha
 }
 
 /** 另起绑定域的表达式：子树的 `env` 与外层不同，不在这里改写（由壳的入口再进入时处理） */
-export const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || shellOf(x) !== null;
+export const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || exprShellOf(x) !== null;
 
 export function inSettleExtent<R>(dc: DeclCheckCtx, f: () => R): R {
   if (dc.state.settleCover !== null) return f();
@@ -257,7 +257,7 @@ function hasNarrowedPath(env: ReadonlyMap<string, TypeExpr>): boolean {
 
 /** 识别可形成左深链且 synthRaw 首个求值其直接左子的节点，用于显式栈自底向上预热（D139） */
 function synthSpineChild(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): Expr | null {
-  if (shellOf(e) !== null) return null;
+  if (exprShellOf(e) !== null) return null;
   if (e.kind === "BinaryExpr") return e.left;
   if (e.kind === "FieldExpr") {
     const mr = dc.in.declRefs.get(e);
@@ -307,10 +307,10 @@ function synthOneNode(
       (e as { ty?: TypeExpr }).ty = normalizeTy(dc, t) ?? t;
     }
   });
-  if (!isProbe && dc.state.synthMemo !== null && dc.ledger.out.length === diagBefore && SYNTH_MEMO_KINDS.has(e.kind) && shellOf(e) === null) {
+  if (!isProbe && dc.state.synthMemo !== null && dc.ledger.out.length === diagBefore && SYNTH_MEMO_KINDS.has(e.kind) && exprShellOf(e) === null) {
     dc.state.synthMemo.set(e, { env, envSize: env.size, ty: t });
   }
-  if (localSpineMemo !== null && shellOf(e) === null) {
+  if (localSpineMemo !== null && exprShellOf(e) === null) {
     localSpineMemo.set(e, { env, envSize: env.size, ty: t });
   }
   return t;
@@ -375,7 +375,7 @@ export const commitValueTy = (dc: DeclCheckCtx, e: Expr, expected: TypeExpr | nu
     return;
   }
   const t = probeType(dc, e, env);
-  commitTy(dc, e, t ?? (shellOf(e) !== null ? nameTy("void", e.span) : null));
+  commitTy(dc, e, t ?? (exprShellOf(e) !== null ? nameTy("void", e.span) : null));
 };
 
 /**
@@ -470,7 +470,7 @@ const isDeferrableLitExpr = (root: Expr): boolean => {
       for (let i = e.items.length - 1; i >= 0; i--) stack.push(e.items[i]!);
       continue;
     }
-    const sh = shellOf(e);
+    const sh = exprShellOf(e);
     if (sh !== null) {
       for (let i = sh.arms.length - 1; i >= 0; i--) {
         const a = sh.arms[i]!;
@@ -579,14 +579,14 @@ export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMa
     if (ty === null) { ty = t; continue; }
     if (compat(dc, ty, t)) continue;
     if (compat(dc, t, ty)) { ty = t; continue; }
-      if (sh.form === "if") diag(dc, E0345, `if 两臂类型 \`${showType(dc, ty)}\` 与 \`${showType(dc, t)}\` 不相同`, e.span);
+      if (sh.form === "if") diag(dc, E0345, `${e.kind === "SpinExpr" ? "@spin if" : "if"} 两臂类型 \`${showType(dc, ty)}\` 与 \`${showType(dc, t)}\` 不相同`, e.span);
     return null;
   }
   if (ty === null) return deferred.length > 0 ? null : NEVERTY;
   for (const d of deferred) {
     const fam = literalFamily(d);
     if (fam !== null && !literalCompat(dc, ty, fam)) {
-      if (sh.form === "if") diag(dc, E0345, `if 两臂类型 \`${showType(dc, ty)}\` 与 \`${fam === "null" ? "null" : `${fam} 字面量`}\` 不相同`, e.span);
+      if (sh.form === "if") diag(dc, E0345, `${e.kind === "SpinExpr" ? "@spin if" : "if"} 两臂类型 \`${showType(dc, ty)}\` 与 \`${fam === "null" ? "null" : `${fam} 字面量`}\` 不相同`, e.span);
       return null;
     }
   }
@@ -597,7 +597,7 @@ export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMa
 export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
   // S5b2-2：控制流壳经通用拆解合流定型（synthShell），本函数不再按壳的节点种类分派
   {
-    const sh = shellOf(e);
+    const sh = exprShellOf(e);
     if (sh !== null) return synthShell(dc, e, sh, env);
   }
   switch (e.kind) {
@@ -1097,7 +1097,7 @@ export const matchExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
 export const loopHasBreak = (b: Block, label: string | null, nested: boolean): boolean => {
   // S5b2：块尾 / 语句位的壳经通用拆解，扫各臂（成功侧与缺席的 else 没有语句）
   const scanExpr = (e: Expr): boolean =>
-    shellOf(e)?.arms.some((a) =>
+    exprShellOf(e)?.arms.some((a) =>
       a.kind === "block" ? loopHasBreak(a.block, label, nested) : a.kind === "expr" ? scanExpr(a.expr) : false) ?? false;
   return b.stmts.some((s) => {
     if (s.kind === "BreakStmt") return s.label === null ? !nested : s.label === label;
@@ -1114,7 +1114,7 @@ export const exprDiverges = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string,
   if (e.kind === "ErrorExpr") return true;
   // S5b2：壳经通用拆解——各臂都发散才发散。`??` 的成功侧总有值，不发散；非穷尽 match 的缺席分支是逃逸出口；
   // `catch` 只看处理臂（块尾隐式返回判定保留这一种，S5 设计 §4.1 附录 T S5-T4）；无 else 的 if 不发散
-  const sh = shellOf(e);
+  const sh = exprShellOf(e);
   if (sh !== null) {
       if (sh.form === "coalesce") return false;
       if (sh.form === "match" && (sh.arms.length === 0 || !matchExhaustive(dc, e as MatchExpr, env))) return false;

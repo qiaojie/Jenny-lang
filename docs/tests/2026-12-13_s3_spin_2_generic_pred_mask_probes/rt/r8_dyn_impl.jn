@@ -1,0 +1,39 @@
+pub trait Tag {
+    fn tag(self) -> i64
+}
+
+pub struct W<T> {
+    pub v: T,
+}
+
+impl<T> Tag for W<T> {
+    pub fn tag(self) -> i64 {
+        @spin if T is TrivialCopy { return 1 } else @spin if T is SharedValue { return 2 } else { return 3 }
+    }
+}
+
+pub fn via_dyn(t: dyn Tag) -> i64 {
+    return t.tag()
+}
+
+pub fn via_generic<X: Tag>(x: X) -> i64 {
+    return x.tag()
+}
+
+pub fn d1() -> i64 {
+    val a: W<i64> = W<i64> { v: 1 }
+    val b: W<String> = W<String> { v: "s" }
+    val c: W<heap i64> = W<heap i64> { v: new heap 2 }
+    return via_dyn(a) * 100 + via_dyn(b) * 10 + via_dyn(c)
+}
+
+pub fn d2() -> i64 {
+    val a: W<W<i64>> = W<W<i64>> { v: W<i64> { v: 1 } }
+    val b: W<W<String>> = W<W<String>> { v: W<String> { v: "s" } }
+    return via_generic<W<W<i64>>>(a) * 10 + via_generic<W<W<String>>>(b)
+}
+
+test "t" {
+    assert(d1() == 123)
+    assert(d2() == 12)
+}

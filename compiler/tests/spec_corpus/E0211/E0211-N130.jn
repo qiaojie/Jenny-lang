@@ -1,0 +1,13 @@
+// case: E0211-N130
+// spec: R19 §2.4、R03 §4.1
+// expect: E0211
+// mode: run
+// milestone: M5
+
+pub fn bad_post_join_refinement_popped<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+    }
+    val b: T = x
+    return b
+}
