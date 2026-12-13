@@ -11,6 +11,12 @@
       "task_id": "T-20261214-fvm-3a-aggregates-invariant-calls",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-13T18:51:16.596Z"
+    },
+    {
+      "seed": 382505001,
+      "task_id": "T-20261214-fvm-3a-aggregates-invariant-calls",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-13T19:30:44.885Z"
     }
   ]
 }
