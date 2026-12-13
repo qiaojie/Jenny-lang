@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 主控预检（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
+| T-20261213-fvm-2-scalar-loop-smt-z3 | FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32\|64 双字长验证 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/7） | orch/T-20261213-fvm-2-scalar-loop-smt-z3 | [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,8 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261213-fvm-2-scalar-loop-smt-z3 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.m | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 | P02 | T-20261213-fvm-2-scalar-loop-smt-z3 | 完成 FVM-2 第 0 步触点扫描、Z3 5.4.1 / for 区间 / prepareCheckedCorePro：FVM-2（T-20261213-fv | 低 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
-| P03 | T-20261213-fvm-2-scalar-loop-smt-z3 | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A（vir_lower.ts emitReturnEnsures 与 IdentExpr 的 lookupL | 高 | 待处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P03 | T-20261213-fvm-2-scalar-loop-smt-z3 | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A（vir_lower.ts emitReturnEnsures 与 IdentExpr 的 lookupL | 高 | 已处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
+| P04 | T-20261213-fvm-2-scalar-loop-smt-z3 |         \| `backend/js/gen.ts` \| 9 \| 5 \| 0 \| 47 \| 14 \| 14 \| 1 \| /        | 低 | 待处理 | [issues/T-20261213-fvm-2-scalar-loop-smt-z3.md](issues/T-20261213-fvm-2-scalar-loop-smt-z3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +95,11 @@
 - **做了什么**：本轮返工已经从根因修掉了验收查出的两处健全性漏洞：一是把函数后置条件里的形参查找锁定在函数签名层并在存在内层同名遮蔽时按失败关闭处理，彻底防止返回点局部变量劫持契约；二是把语句级受信任块的副作用扫描扩展到赋值、变量初始化和复合赋值等全部表达式位置，凡含未知调用一律失败关闭。同时补齐了无符号位向量比较、无返回值落尾后置和半开循环退出边界三组变异锁，在导出副本上三刀撤回变异 100% 击杀，全部 39 组单测与 92 条独立验收探针全绿，主控自检全量回归 50/50 与目录校验一致，已补齐日志和交接汇总待复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m26s · 测试耗时 17m2s · Token 170.5k（in 135.5k / out 35.0k / think 14.8k / cache 13.45M） · 3 轮
 - **相关产出**：提交 `6bb733bb` · [docs/log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [docs/handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md)
+
+#### 步骤 7：主控预检未通过（2026-12-13 20:11:27 +09:00）
+
+- **做了什么**：主控预检或回归未通过（退出码 1），退回实施线修正。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 16s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,8 +107,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-fvm-2-scalar-loop-smt-z3 · FVM-2：标量与控制流验证核（VIR/LoopCut/VCGen/SMT-LIB2/Z3/反例还原）与 --target-bits=32|64 双字长验证
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h50m（Agent 1h9m + 测试 40m25s）
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h50m（Agent 1h9m + 测试 40m41s）
 - **累计 Token 与费用**：agy 1.29M · claude 10.87M ($5.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [交接单](../../../handoff/T-20261213-fvm-2-scalar-loop-smt-z3.md) · [详细流水](runs/T-20261213-fvm-2-scalar-loop-smt-z3.md)
 - **需你留意的任务事项（共 6 项）**：
