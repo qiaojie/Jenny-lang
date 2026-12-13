@@ -184,3 +184,16 @@
 - **必改清单**（本单范围内、根因清晰的局部修复；完成后请在文末追加 `## 完成情况汇总（返工）`，标明是返工轮 2）：
   1. **F4**：C99 多 TU 下，跨模块三层委托会让外提循环体函数落进错误的 TU。复现形态：模块 `lib` 的 `pub iter fn twice_each` 用隐式协议 `for x in r` 调 `Ring.iterate`，`Ring.iterate` 里先内建 `for`、再委托私有单 yield 的 `iter fn base`，主模块调 `lib.twice_each`。结果 `C_COMPILE_FAILED`（`lib.c` 中 env 类型未知、`__jn_ybody_…` 未声明）；jrt 正确得 16；同样代码单模块时 C99 也正确。根因：`compiler/src/backend/c99/emit_stmt.ts` 约 2245 行按 `activeUnitKey` 写 env typedef 和前向声明，而外提函数定义按 `yBodyState.modKey = callerFn.modKey` 写（约 3031 行）。跨模块展开时 `callerFn.modKey` 被临时切到定义模块，两边就落进了不同的 TU。修法：外提的 typedef、前向声明、定义统一写进调用方所在 TU，名字解析用的 `modKey` 与输出 TU 分成两个字段；补 T20 双端用例和一刀撤回变异。修完后留出探针应 56/56（含 `m08_cross_module_delegate`），`c99_diff --full` 应 0 失败。
 - **台账 / 提案**：本轮不追加“已验收”。D476 留待复核通过时追加。
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 **自检通过，待独立验收**（实施线：`agy-code`，**返工轮 2**，2026-12-14）
+- **返工轮 2 代码提交**：`bbd232c49`（`F4` 根本解决，0 临时补丁）
+  - **F4**：在 `compiler/src/backend/c99/context.ts` 与 `compiler/src/backend/c99/emit_stmt.ts` 将 `ActiveFnState` 的名字解析模块键（`modKey`）与物理输出 TU 键（`readonly outputUnitKey`）分离，`emitUserIterForStmt` 的 env typedef / 前向声明与 `finalizeFunctionDef` 的清理帧 / 外提函数定义统一写入 `outputUnitKey`（调用方物理 TU）；在 `T20` 新增 `T20_11_cross_module_nested_delegate_hoist_tu`（双端 = 16，断言 `lib.h` 零泄漏私有符号、`lib.c` 不含 `__jn_ybody_`）并在导出副本完成 F4 撤回变异自证（`T20_11` 击杀，rc=1）。
+- **返工轮 2 提交态实测数字（`@ bbd232c49`）**：
+  - 56 条验收留出探针（`run_probes.ts`）：**56 / 56 通过（失败 0）**（含 `m08_cross_module_delegate 双端 = 30`，ASan/UBSan/LSan 零活块）；
+  - `c99_diff.ts --full`：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `120.03s`）；
+  - `node tools/orchestrator.ts verify`（`bbd232c4`，耗时 `469.8s`，已入账）：`preflight` 通过、`impact_scan` 0 预测外变化、`patch_census` `S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`、**`regress.ts` `50 / 50` 全绿**、**`regress.ts --catalog` 一致**；
+  - `p23b_p39_2_iter_fn_tests.ts`：**11 / 11 通过**；F4 撤回变异：**已击杀**。

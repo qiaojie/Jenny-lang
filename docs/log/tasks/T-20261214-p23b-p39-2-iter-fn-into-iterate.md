@@ -3,7 +3,7 @@
 - **任务 ID**：`T-20261214-p23b-p39-2-iter-fn-into-iterate`
 - **所属批次**：`B-20261214-p23b-p39-2`（Wave 2B 首拍，与 `B-20261214-fvm-3a` 零文件重叠并行）
 - **当前阶段**：实施完成（🔎 自检通过，待独立验收）
-- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，首轮代码提交 `9c25a7971`，返工轮验证提交 `5d66cdb5c`，对照基准 `develop`）
+- **基线分支与验证提交**：`orch/T-20261214-p23b-p39-2-iter-fn-into-iterate`（第 0 步基线 `f927c5866`，首轮 `9c25a7971`，返工轮 1 `5d66cdb5c`，返工轮 2 验证提交 `bbd232c49`，对照基准 `develop`）
 - **交接单**：[`docs/handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md`](../../handoff/T-20261214-p23b-p39-2-iter-fn-into-iterate.md)
 - **上位权威依据**：
   - [`P-23b v1.2`](../../design/specs/proposal/iter_fn_yield_inlining_and_opening_proposal.md)（`P23b-Q1`～`Q8` 全部整案拍板，附录 E.3 两处措辞带入第 0 步）
@@ -514,6 +514,23 @@
 - **`c99_diff.ts --full`**：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（`G5 spec_corpus runtimeDiffPassed=641, compileOnlyDriverLimitPassed=100, exempt=8, fail=0`，耗时 `120.82s`）；
 - **`spec_corpus.ts --cross-check`**（因返工 F2 触及 `jenny_cli.ts` 敏感入口补跑）：**`3505 条 × 5 遍 + CLI 壳抽检 16 条差异 0`**（耗时 `124.7s`）；
 - **主控自检 `node tools/orchestrator.ts verify`（提交 `5d66cdb5`，耗时 `468.0s`，已入账）**：
+  - `preflight`：通过；`impact_scan`（vs `develop`）：`[PASS]`（0 预测外变化）；
+  - `patch_census`：`[PASS]`（`S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`）；
+  - `regress.ts`：**`50 / 50` 全绿**；`regress.ts --catalog`：**一致**。
+
+### 8.6 返工轮 2 执行记录（`F4`，提交 `bbd232c49`）
+
+独立局部根因（与返工轮 1 `F1`/`F2`/`F3` 无同源重复，零架构变更、零临时补丁、未触发铁律 5 刹车）：
+
+| 返工项 | 性质 | 根因与修复落点 | 回归测试与撤回变异锁定 |
+| :--- | :--- | :--- | :--- |
+| **F4**（C99 跨模块嵌套委托外提 TU 归属） | **根本解决** | 原 `ActiveFnState.modKey` 兼任“词法名字解析模块”与“物理 C 输出 TU”两职：跨模块展开 `pub iter fn` 时 `callerFn.modKey` 临时切至定义模块，`emit_stmt.ts` 按 `activeUnitKey` 把 env typedef 与前向声明写入调用方 TU，但 `finalizeFunctionDef` 按 `yBodyState.modKey = callerModKey` 把 `__jn_ybody_` 定义写入定义模块 TU，导致多 TU `C_COMPILE_FAILED`。现拆分为 `modKey`（名字解析）与不可变 `outputUnitKey`（物理输出 TU，`context.ts` + `emit_stmt.ts` 全部 4 处 `ActiveFnState` 构造点与 `finalizeFunctionDef`），确保外提的 typedef、前向声明、清理帧与定义恒落入调用方物理 TU | `T20_11_cross_module_nested_delegate_hoist_tu`（双端 = 16，并断言 `lib.h` 零泄漏私有符号、`lib.c` 不含 `__jn_ybody_`）+ 留出探针 `m08_cross_module_delegate`；导出副本撤回变异（`finalizeFunctionDef` 回退 `fnState.modKey`）被 `T20_11` 立即击杀（`MUTATION_F4_RC=1`，10/11） |
+
+#### 返工轮 2 提交态实测数字（提交 `bbd232c49`）
+- **56 条验收留出探针**：`node docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes/run_probes.ts . docs/tests/2026-12-13_p23b_p39_2_iter_fn_into_iterate_acceptance_probes` → **合计 通过 56 失败 0**（含 `m08_cross_module_delegate 双端 = 30（ASan/UBSan/LSan，零活块）` 及 `h19`/`h20`/`h21` 全绿）；
+- **局部单测与撤回变异**：`p23b_p39_2_iter_fn_tests.ts` **11 / 11 通过**；`npx tsc --noEmit` 0 错；导出副本 `/tmp/jenny_mut_f4` F4 撤回变异被 `T20_11` 击杀（`rc=1`，已清理）；
+- **`c99_diff.ts --full`**：**`runtimeDiffPassed=705，compileOnlyDriverLimitPassed=101，exempt=8，failed=0`**（耗时 `120.03s`）；
+- **主控自检 `node tools/orchestrator.ts verify`（提交 `bbd232c4`，耗时 `469.8s`，已入账）**：
   - `preflight`：通过；`impact_scan`（vs `develop`）：`[PASS]`（0 预测外变化）；
   - `patch_census`：`[PASS]`（`S=108(+6) F=45(+2) T=7(+2) R=214 W=171(+5) K=37(+4) G=13`）；
   - `regress.ts`：**`50 / 50` 全绿**；`regress.ts --catalog`：**一致**。
