@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -67,6 +67,12 @@
 - **做了什么**：这一步只审实施方的设计方案，没有改代码。方案整体靠谱：拆模块的方式合规，结构体不变式“私有方法不假设、pub 出口和模块内 pub 调用点必检”的边界也和拍板设计一致，改动面只在验证器目录，不影响现有编译检查。我用导出副本实测发现一个漏洞：trait 的具体实现方法如果自己没写契约，会继承 trait 上写的 requires/ensures，但方案只看方法自身的契约，会把它当成“私有无契约助手”直接内联，从而漏检 trait 的前置条件。所以要求改用编译器里现成的统一契约合并函数，并把 trait 实现方法排除出内联范围；另外补了 5 条工程要求，之后直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m55s · 测试耗时 0s · Token 3.02M（in 60 / out 29.7k / think 22.0k / cache 2.86M） · $2.14 · 32 轮
 - **相关产出**：提交 `871a998b` · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 3：编码与自检（2026-12-14 03:39:41 +09:00）
+
+- **做了什么**：已经完成了形式化验证器的 FVM-3a 阶段功能，现在验证器能直接处理结构体、枚举、可空类型、元组和字符的精确值域，并严格把关结构体不变式边界、模块化函数调用摘要、私有助手有界内联、互递归拦截和可信基审计报告。第 0 步核对提出的有效契约复用、标 @verify 破除内联超深链、以及低档位调用同模块公开方法补记可信基等补充项已全部落实，所有修改都严守验证器独立目录边界、没有触碰编译器其他通道。实测下来纯节点单元测试 12 项和真实 Z3 健全性测试 40 项全部通过，5 组撤回变异测试全部被立刻拦截，主控统一自检回归 50 项也全部通过，可以交给验收线独立复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m41s · 测试耗时 10m46s · Token 591.0k（in 415.8k / out 175.2k / think 36.6k / cache 13.79M） · 2 轮
+- **相关产出**：提交 `c67a9f13` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +80,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 15m23s（Agent 15m23s + 测试 0s）
-- **累计 Token 与费用**：agy 461.3k · claude 3.02M ($2.14)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 51m51s（Agent 41m4s + 测试 10m46s）
+- **累计 Token 与费用**：agy 1.05M · claude 3.02M ($2.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 规范灰区（建议入台账）：未显式标 pub 的 impl Trait for S 方法与 pkg 函数当前按私有不变式语义处理（不作为 struct invariant 边界），与中立层显式 pub 判据对齐，建议由验收线/排期评估是否入台账跟踪。
+  - 按交接单要求继续保留 D474 返回点形参遮蔽失败关闭防线，不提前放宽。
+  - 无需更新台账（交接单未点名既有台账编号；P-41 提案覆盖 FVM-1..FVM-4 全线且本单严格不改规范目录）。
 <!-- ORCH:END:human_summary -->
