@@ -582,3 +582,16 @@
 - **规范与既有语料同步**：
   - 修订 [`R05 §2.2`](../../design/specs/reference/05_modules_blueprints_and_stdlib_surface.md) 第 87 行，明确写明“对经 Trait 约束泛型（`T: Tr`）或 `dyn Tr` 静态/动态分派调用的只读方法，若 `Tr` 声明包的 `allow_effects` 允许效果集非空，静态无法保证实现无副作用，一律报 `E0801_IMPURE_SPEC_EXPR`（无清单单文件模式与内建 Trait 隐式为空集）”；
   - `E0801-P3.jn` 为无清单单文件模式（隐式 `allow_effects = []`），继续保留为纯只读正例并补注明 `R05 §2.2` 口径；另增 `E0801-N17/`、`E0801-N18/`（包 `allow_effects = ["IO"]` 下泛型/dyn 分派报 `E0801`）与 `E0801-P4/`（调用方包 `allow_effects = ["IO"]` 但调用纯依赖包 `allow_effects = []` 声明的 trait + 纯用户算符 `==`/`-`/`[]` 合法）。
+
+### 14.3 返工轮 2 提交与提交态实测验证记录（对照提交 `1d39e6175`）
+
+- **代码与语料提交**：`1d39e6175`（`[agy-code] fix(spec+compiler): 返工轮 2 单源化算符纯度、trait 包效果上界与 2f 兜底语料`；全项为**根本解决**，零临时补丁、零平行查表、并发隔离红线文件零修改）。
+
+| 门禁 / 实验 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **G2 先红后绿（8 条新增 `E0801` 语料）** | `cd compiler && node tools/spec_corpus.ts --only=E0801,E0105-P4,E0105-P5,E0345-P130 --verbose` | 改前 `2/8`（6 条新 N1/N2 反例 `N14/N15/N16/N17/N18/N20` 全红缺 `E0801`）；改后含全部 `E0801` 共 27 条 **`27/27` 全部通过** |
+| **复核轮留出探针全量复测** | `jenny check` × `r01_pkg`/`r02_pkg`/`r03`/`r04`/`r05`/`r05_pkg`/`r06`/`r07`/`r08`/`r09` | `r01_*_pkg` `E0801×1`、`r02_*_pkg` `E0801×1`、`r05_*_pkg` `E0801×1`、`r05` `E0801+E0204`、`r03`/`r04`/`r06` 均精准命中 `E0801`、`r08` `E0105×2`、`r07`/`r09` 零诊断 |
+| **双后端对拍（`E0801-P4`）** | `jenny run --backend=js/c99 --fn good tests/spec_corpus/E0801/E0801-P4/case.jn` | `js=10`、`c99=10`，双端全部通过且返回值等价 |
+| **导出副本撤回变异（4 刀）** | 在 `git archive HEAD` 临时副本上逐刀撤回后清理 | **MR-N1a** 删 `opCallOf` 用户算符 `callee` 写入 → `E0801-P4` `0/1` 红（失败关闭多报 `E0801`，exit 1）；**MR-N1b** 禁用 `checkOpCallee` → `E0801-N14/N15/N16/N20` `0/4` 红（exit 1）；**MR-N2** 禁用 `tGrant.size > 0` 判定 → `E0801-N17/N18` `0/2` 红（exit 1）；**MR2** 删 `FieldExpr` 2f 失败关闭 → `E0801-N19` `0/1` 红（仅剩 `E0339` 缺 `E0801`，exit 1） |
+| **TypeScript / 守卫 / 审计** | `npm run typecheck`、`lower_import_guard.ts`、`state_guard.ts`、`spec_audit.ts`、`docs_audit.ts` | 全部 **通过（退出码 0）**：typecheck 0 错、`lower_import_guard` 137 文件 0 违规（47/47 自测）、`state_guard` 9/9（27/27 自测）、`spec_audit` `D1=0`/`D2=0`、`docs_audit` 失效链接 0 |
+| **主控统一自检（入账 `1d39e617`）** | `node tools/orchestrator.ts verify` | **✅ 通过（退出码 0，耗时 999.1s，已由主控入账）**：`preflight` 通过（第 6 项 `impact_scan` 预测外变化 **0**；第 8 项 `patch_census` 合计 `S=101 F=42 T=5 R=214 W=165 K=33 G=13`，较合并基准 `+0`；第 9 项 `formal/` 未触及跳过）；**`regress` 50/50 通过**；**`regress --catalog` 一致** |

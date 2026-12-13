@@ -208,3 +208,21 @@
 - **说明：** 再修一轮
 - **拍板人与时间：** human，2026-12-13 15:22:35 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261212-fvm-1/decisions/T-20261212-fvm-1-frontend-attrs-guards-d466_Q2.md`
+
+---
+
+## 完成情况汇总（返工轮 2）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **执行方与分支**：`agy-code`（实施线，返工轮 2）｜分支 `orch/T-20261212-fvm-1-frontend-attrs-guards-d466`（对照基准 `develop`）
+- **任务日志**：[`docs/log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md`](../log/tasks/T-20261212-fvm-1-frontend-attrs-guards-d466.md)（§14，含全部被调路径单源化结构真值表与实测）
+- **返工轮 2 代码提交**：`1d39e6175`（主控自检入账基线）
+- **本轮四项全部根本解决（零临时补丁、零平行查表）**：
+  1. **铁律 5 全路径单源化结构说明**：任务日志 §14.1 逐条列出 `CallExpr`（`IdentExpr`/`FieldExpr`/任意表达式）、`BinaryExpr`、`UnaryExpr`、`IndexExpr`、`AssignStmt`（含复合赋值与下标赋值）、`ForStmt` 迭代源与控制流/副作用表达式的 `decl_check` 写入点、`spec_purity` 消费规则与缺失失败关闭口径；
+  2. **N1（用户算符纯度单源化 + 失败关闭）**：`decl_check/operators.ts#opCallOf` 与 `decl_check/check.ts` 内建算符/标量/负数字面量/切片数组下标分支统一写入 `e.inst.callee`（覆盖 `@operator`、显式 `impl Eq`/`impl Ord`、trait 约束算符、类型集算符与纯内建）；`verify/spec_purity.ts` 彻底删除 `checkOpInst` 的 `idx.opCands` 平行遍历，改为 `checkOpCallee` 单源读取 `e.inst.callee` 并在缺失时失败关闭报 `E0801`；新增 `E0801-N14/`（包模式 IO `==`）、`E0801-N15/`（包模式 IO `-`）、`E0801-N16/`（包模式 IO `[]`）、`E0801-N20.jn`（`own self` `+`）及纯算符正例 `E0801-P4/`；
+  3. **N2（Q2=A：Trait 声明包 `allow_effects` 上界）**：`sema/check.ts` 向 `checkSpecPurity` 传入 `pkg`，`trait_method` 复用 `LoadedPackage.grants`（与 `E0506` 同源）：trait 声明包允许效果集非空即报 `E0801`（定位不到时失败关闭；无清单单文件与内建 trait 隐式为空集）；同步修订 `docs/design/specs/reference/05_modules_blueprints_and_stdlib_surface.md` §2.2 与 `E0801-P3.jn` 注释；新增 `E0801-N17/`（`T: Peek`）、`E0801-N18/`（`dyn Peek`）与跨包正例 `E0801-P4/`（调用方包允许 `IO`、纯依赖包声明 `Reader` 合法）；
+  4. **MR2 锁定语料**：新增 `E0801-N19.jn`（`expect: E0339, E0801`），专锁 `FieldExpr` 2f 失败关闭兜底；并向 `impact-predict` 补录合并 `develop` 带入的 2 处 `S3-Spin-2` 同行缺分号探针（`own/p5_loop_then.jn`、`own/p6_join_after_trivial_moves.jn`）。
+- **提交态实测汇总（验证基线 `1d39e6175`）**：
+  - `node tools/orchestrator.ts verify`：**✅ 通过（退出码 0，耗时 999.1s，已由主控入账）**——`preflight` 通过、`impact_scan` 预测外变化 **0**、`patch_census` 合计 `S=101 F=42 T=5 R=214 W=165 K=33 G=13`（增量 `+0`）、**`regress` 50/50 通过**、**`regress --catalog` 一致**；
+  - 新增 8 条语料先红后绿（改前 6 条新反例全红 `2/8` → 改后全 `E0801` 含正反例 27 条 `27/27` 通过）；复核留出探针 `r01_*_pkg`/`r02_*_pkg`/`r05_*_pkg` 均精确报 `E0801×1`、`r05` 报 `E0801+E0204`、`r07`/`r09` 零诊断；`E0801-P4` `jrt ↔ C99` 双端运行均返回 `10`；
+  - 导出副本 4 刀撤回变异（MR-N1a、MR-N1b、MR-N2、MR2）全部 4/4 变红捕获；并发隔离红线文件零修改。
