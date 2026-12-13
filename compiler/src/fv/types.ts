@@ -1,7 +1,9 @@
 // ============================================================================
-// fv/types —— 独立形式化验证通道公共类型定义（FVM-2；P-41 / MVP-Q5）
+// fv/types —— 独立形式化验证通道公共类型定义（FVM-2/3a；P-41 / MVP-Q5）
 //
 // 仅依赖 frontend/span.ts（纯类型导入），零模块级可变状态（E37 / E43 第 9 条）。
+// 100% 向后兼容 FVM-2 VerificationReport JSON Schema，补充 FVM-3a TCB 汇总、
+// 有界内联记录与 @verify struct 覆盖状态。
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
@@ -96,6 +98,41 @@ export interface TcbEntry {
   readonly fnKey: string;
   readonly span: SourceSpan;
   readonly reason: string;
+  /** 跨函数调用类 TCB（unverified_ensures / assumes_termination）记录被调函数键 */
+  readonly calleeFnKey?: string;
+}
+
+/** 私有非递归无契约助手有界内联展开记录（MM10 / MVP-Q8） */
+export interface InlineRecord {
+  readonly callerFnKey: string;
+  readonly calleeFnKey: string;
+  readonly callSite: SourceSpan;
+  readonly depth: number;
+  readonly chain: readonly string[];
+}
+
+/** 完整 TCB 汇总表（供 --tcb-report 与 --json 消费） */
+export interface TcbSummary {
+  readonly total: number;
+  readonly trustedFnCount: number;
+  readonly trustedStmtCount: number;
+  readonly unverifiedEnsuresCount: number;
+  readonly assumesTerminationCount: number;
+  readonly entries: readonly TcbEntry[];
+  readonly inlinedHelpers: readonly InlineRecord[];
+}
+
+/** `@verify struct` 整体覆盖与不变式验证状态（第 0 步确认项 2） */
+export type StructVerifyStatus = "verified" | "falsified" | "inconclusive" | "unsupported" | "partial";
+
+export interface StructVerifyReport {
+  readonly structKey: string;
+  readonly name: string;
+  readonly span: SourceSpan;
+  readonly level: VerifyLevel;
+  readonly status: StructVerifyStatus;
+  readonly checkedFunctions: readonly string[];
+  readonly omittedFunctions: readonly string[];
 }
 
 /** 验证器结构化诊断条目（不支持构造、静态错误、求解器故障等） */
@@ -125,6 +162,7 @@ export interface FunctionVerifyReport {
   readonly elapsedMs: number;
   readonly goals: readonly GoalReport[];
   readonly errors: readonly FvDiagnostic[];
+  readonly inlinedHelpers?: readonly InlineRecord[];
 }
 
 /** 顶层验证状态 */
@@ -136,7 +174,7 @@ export type VerificationStatus =
   | "static_error"
   | "solver_error";
 
-/** 机器可读 `VerificationReport` JSON Schema（对齐设计文档 §6.2 & 交接单 §2.1 #1） */
+/** 机器可读 `VerificationReport` JSON Schema（向后兼容 FVM-2，补全 FVM-3a `tcb` 与 `structs`） */
 export interface VerificationReport {
   readonly schemaVersion: 1;
   readonly target: string | null;
@@ -153,5 +191,7 @@ export interface VerificationReport {
   readonly elapsedMs: number;
   readonly functions: readonly FunctionVerifyReport[];
   readonly tcb_assumptions: readonly TcbEntry[];
+  readonly tcb: TcbSummary;
+  readonly structs?: readonly StructVerifyReport[];
   readonly errors: readonly FvDiagnostic[];
 }

@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepareCheckedCoreProgram } from "../../src/check_file.ts";
 import { decodeCounterexample, parseSExprs, parseZ3ModelMap } from "../../src/fv/counterexample.ts";
-import { parseVerifyArgs, verifyProgram } from "../../src/fv/index.ts";
+import { formatVerificationReportText, parseVerifyArgs, verifyProgram } from "../../src/fv/index.ts";
 import { cutLoopsToCfg } from "../../src/fv/loop_cut.ts";
 import { emitSmtScript, renderStandaloneGoalSmt } from "../../src/fv/smt_emit.ts";
 import { isZ3VersionSupported, parseZ3Version, probeZ3, solveEmittedScript } from "../../src/fv/solver_proc.ts";
@@ -96,23 +96,22 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
     assert.equal(parseJennyIntLiteral("0xff"), 255n);
   });
 
-  // 2. 设计卡 FC-1～FC-15 失败关闭全矩阵
-  await test("FC-1/FC-2/FC-15：浮点/char/struct/enum/T?/元组/切片/数组/跨调用/泛型/错误返回/@verify struct 一律 FV_UNSUPPORTED_CONSTRUCT", () => {
+  // 2. 设计卡 FC-1～FC-13 失败关闭全矩阵（FVM-3a 仍未支持构造）
+  await test("FC-1/FC-2/FC-4/FC-6/FC-7：浮点/切片/数组/泛型函数/错误返回/带标签跳转/try_as/pub或pkg字段@verify struct/含域字段struct/自定义Eq/?? diverge 一律 FV_UNSUPPORTED_CONSTRUCT", () => {
     const cases: readonly [string, string][] = [
       ["f64", `@verify fn f(x: f64) -> f64 { return x }`],
-      ["char", `@verify fn f(c: char) -> char { return c }`],
-      ["struct", `struct P { x: i64 }\n@verify fn f(p: P) -> i64 { return p.x }`],
-      ["enum", `enum E { A, B }\n@verify fn f(e: E) -> bool { return true }`],
-      ["option", `@verify fn f(x: i64?) -> bool { return true }`],
-      ["tuple", `@verify fn f(t: (i64, i64)) -> i64 { return t.p0 }`],
       ["slice", `@verify fn f(s: []i64) -> isize { return s.len() }`],
       ["array", `@verify fn f(a: [4]i64) -> i64 { return a[0] }`],
-      ["cross_call", `fn g(x: i64) -> i64 { return x }\n@verify fn f(x: i64) -> i64 { return g(x) }`],
       ["generic_fn", `@verify fn f<T>(x: T) -> T { return x }`],
       ["result_ret", `error MyErr { Bad }\n@verify fn f(x: i64) -> i64 ! MyErr { return x }`],
       ["labeled_break", `@verify fn f() -> i64 { :outer while true { break :outer }; return 0 }`],
-      ["match_expr", `@verify fn f(x: i64) -> i64 { return match x { 0 -> 1\n _ -> 2 } }`],
       ["try_as", `@verify fn f(x: i64) -> bool { val _: i8 = x.try_as<i8>() catch { 0 }; return true }`],
+      ["struct_with_heap", `struct H { p: heap i64 }\n@verify fn f(h: H) -> i64 { return 0 }`],
+      ["struct_with_vec", `struct V { xs: Vec<i64> }\n@verify fn f(v: V) -> i64 { return 0 }`],
+      ["custom_eq", `struct CE { x: i64 }\nimpl Eq for CE { fn eq(self, other: CE) -> bool { return self.x == other.x } }\n@verify fn f(a: CE, b: CE) -> bool { return a == b }`],
+      ["null_coalesce_return", `@verify fn f(o: i64?) -> i64 { val x: i64 = o ?? return 0; return x }`],
+      ["pub_field_inv_struct", `struct Bad { pub x: i64\n invariant self.x >= 0 }\n@verify fn f(b: Bad) -> i64 { return b.x }`],
+      ["pkg_field_inv_struct", `struct BadPkg { pkg x: i64\n invariant self.x >= 0 }\n@verify fn f(b: BadPkg) -> i64 { return b.x }`],
     ];
     for (const [label, src] of cases) {
       const lowered = lowerSingleSnippet(src);
@@ -122,10 +121,15 @@ export async function runUnitTests(): Promise<{ readonly passed: number; readonl
       assert.equal(out.diag.code, "FV_UNSUPPORTED_CONSTRUCT", `${label} 必须报 FV_UNSUPPORTED_CONSTRUCT`);
     }
 
-    const structVerify = lowerSingleSnippet(`@verify\nstruct S { x: i64 }`);
+    const pubStructVerify = lowerSingleSnippet(`@verify\nstruct S { pub x: i64 }`);
     assert.ok(
-      structVerify.topErrors.some((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT"),
-      "@verify struct 必须报 FV_UNSUPPORTED_CONSTRUCT",
+      pubStructVerify.topErrors.some((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT"),
+      "含 pub 字段的 @verify struct 必须报 FV_UNSUPPORTED_CONSTRUCT（x16）",
+    );
+    const pkgStructVerify = lowerSingleSnippet(`@verify\nstruct S2 { pkg x: i64 }`);
+    assert.ok(
+      pkgStructVerify.topErrors.some((e) => e.code === "FV_UNSUPPORTED_CONSTRUCT"),
+      "含 pkg 字段的 @verify struct 必须报 FV_UNSUPPORTED_CONSTRUCT（x16）",
     );
   });
 
@@ -432,7 +436,242 @@ fn ext_fn(x: i64) -> i64 {
     }
   });
 
-  console.log(`\n[FVM-2 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
+  // 9. FVM-3a：ADT declare-datatype 黄金快照（Int 与 BitVec 双档一致，绝不混用）
+  await test("FVM-3a smt_emit：struct/enum/T?/元组 declare-datatype 黄金快照（Int 与 BitVec 双档）", () => {
+    const srcInt = `
+struct Inner { a: i16\n c: char }
+enum Kind { Empty\n Val(i32)\n Boxed { inner: Inner } }
+@verify("contracts")
+fn inspect_int(k: Kind, opt: (i8, char)?) -> i64 {
+    val base: i64 = match k {
+        Kind.Empty -> 0
+        Kind.Val(v) -> v.as<i64>()
+        Kind.Boxed { inner } -> inner.a.as<i64>()
+    }
+    if opt is some((n, ch)) {
+        return base + n.as<i64>() + ch.as<u32>().as<i64>()
+    }
+    return base
+}
+`;
+    const loweredInt = lowerSingleSnippet(srcInt);
+    assert.equal(loweredInt.items.length, 1);
+    assert.equal(loweredInt.items[0]!.outcome.kind, "vir");
+    const vcInt = generatePassiveVc(cutLoopsToCfg(loweredInt.items[0]!.outcome.vir));
+    const smtInt = emitSmtScript(vcInt);
+    assert.equal(smtInt.encoding, "int");
+    const preInt = smtInt.preambleLines.join("\n");
+    assert.ok(preInt.includes("(declare-datatype "), "Int 档必须发射 declare-datatype");
+    assert.ok(preInt.includes("55295") && preInt.includes("57344") && preInt.includes("1114111"), "Int 档必须注入 char Unicode 标量值域约束");
+    assert.ok(preInt.includes("(- 128)") && preInt.includes("127"), "Int 档必须注入嵌套 i8 字段范围约束");
+
+    const srcBv = `
+struct PairBv { x: u8\n ch: char }
+@verify("contracts")
+fn inspect_bv(p: PairBv, m: u8) -> u8
+    ensures result <= 255
+{
+    return (p.x & m)
+}
+`;
+    const loweredBv = lowerSingleSnippet(srcBv);
+    assert.equal(loweredBv.items.length, 1);
+    assert.equal(loweredBv.items[0]!.outcome.kind, "vir");
+    const vcBv = generatePassiveVc(cutLoopsToCfg(loweredBv.items[0]!.outcome.vir));
+    const smtBv = emitSmtScript(vcBv);
+    assert.equal(smtBv.encoding, "bitvec");
+    const preBv = smtBv.preambleLines.join("\n");
+    assert.ok(preBv.includes("(declare-datatype "), "BitVec 档必须发射 declare-datatype");
+    assert.ok(preBv.includes("(_ BitVec 8)"), "BitVec 档 struct u8 字段必须用 (_ BitVec 8)");
+    assert.ok(preBv.includes("(_ BitVec 32)"), "BitVec 档 struct char 字段必须用 (_ BitVec 32)");
+    assert.ok(preBv.includes("(_ bv55295 32)") && preBv.includes("(_ bv57344 32)") && preBv.includes("(_ bv1114111 32)"), "BitVec 档必须注入 32 位 char Unicode 标量值域");
+    assert.ok(!preBv.includes(" Int)"), "BitVec 档 ADT 字段绝不得混用 Int");
+  });
+
+  // 10. FVM-3a：SCC 互递归检测与有界内联深度上限（深度 4 通过、深度 5 失败关闭、标 @verify 破链）
+  await test("FVM-3a call_graph：Tarjan SCC 拦截互递归、有界内联深度 4 通过 / 深度 5 失败关闭 / @verify 破链", () => {
+    const mutual = lowerSingleSnippet(`
+@verify("contracts")
+fn even(n: i64) -> bool
+    requires n >= 0
+{
+    if n == 0 { return true }
+    return odd(n - 1)
+}
+@verify("contracts")
+fn odd(n: i64) -> bool
+    requires n >= 0
+{
+    if n == 0 { return false }
+    return even(n - 1)
+}
+`);
+    assert.equal(mutual.items.length, 2);
+    for (const item of mutual.items) {
+      assert.equal(item.outcome.kind, "error", "互递归 SCC 函数必须失败关闭");
+      assert.equal(item.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+    }
+
+    const depth4 = lowerSingleSnippet(`
+fn h4(x: i64) -> i64 { return x + 1 }
+fn h3(x: i64) -> i64 { return h4(x) }
+fn h2(x: i64) -> i64 { return h3(x) }
+fn h1(x: i64) -> i64 { return h2(x) }
+@verify("contracts")
+fn top(x: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures result == x + 1
+{
+    return h1(x)
+}
+`);
+    assert.equal(depth4.items.length, 1);
+    assert.equal(depth4.items[0]!.outcome.kind, "vir", "深度 4 私有无契约助手必须允许有界内联");
+
+    const depth5 = lowerSingleSnippet(`
+fn h5(x: i64) -> i64 { return x + 1 }
+fn h4(x: i64) -> i64 { return h5(x) }
+fn h3(x: i64) -> i64 { return h4(x) }
+fn h2(x: i64) -> i64 { return h3(x) }
+fn h1(x: i64) -> i64 { return h2(x) }
+@verify("contracts")
+fn top(x: i64) -> i64
+    requires x >= 0 && x <= 100
+{
+    return h1(x)
+}
+`);
+    assert.equal(depth5.items.length, 1);
+    assert.equal(depth5.items[0]!.outcome.kind, "error", "深度 5 私有无契约助手必须超限失败关闭");
+    assert.equal(depth5.items[0]!.outcome.diag.code, "FV_UNSUPPORTED_CONSTRUCT");
+
+    const depth5BrokenByVerify = lowerSingleSnippet(`
+fn h5(x: i64) -> i64 { return x + 1 }
+fn h4(x: i64) -> i64 { return h5(x) }
+@verify("contracts")
+fn h3(x: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures result == x + 1
+{
+    return h4(x)
+}
+fn h2(x: i64) -> i64 { return h3(x) }
+fn h1(x: i64) -> i64 { return h2(x) }
+@verify("contracts")
+fn top(x: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures result == x + 1
+{
+    return h1(x)
+}
+`);
+    assert.equal(depth5BrokenByVerify.items.length, 2);
+    for (const it of depth5BrokenByVerify.items) {
+      assert.equal(it.outcome.kind, "vir", "中间助手标 @verify 后应排除内联走摘要，深度 5 链正常通过");
+    }
+  });
+
+  // 11. FVM-3a：--tcb-report 文本与 --json VerificationReport.tcb 兼容结构
+  await test("FVM-3a tcb：--tcb-report 审计表文本与 VerificationReport.tcb 向后兼容 Schema", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny_fvm3a_tcb_"));
+    try {
+      const f = join(dir, "tcb.jn");
+      writeFileSync(
+        f,
+        `
+@trusted("external C oracle")
+fn ext_fn(x: i64) -> i64
+    ensures result >= 0
+{
+    return x
+}
+fn priv_add(x: i64) -> i64 {
+    return x + 1
+}
+@verify("full")
+fn caller(x: i64) -> i64
+    requires x >= 0 && x <= 100
+    ensures result >= 1
+{
+    val a: i64 = ext_fn(x)
+    if a <= 100 {
+        return priv_add(a)
+    }
+    return 1
+}
+`,
+        "utf8",
+      );
+      const rep = await verifyProgram({ target: f, tcbReport: true });
+      assert.ok(rep.tcb !== undefined, "VerificationReport 必须包含 tcb 汇总字段");
+      assert.ok(rep.tcb.unverifiedEnsuresCount >= 1, "调用 @trusted 被调方必须记 unverified_ensures");
+      assert.ok(rep.tcb.assumesTerminationCount >= 1, "full 档调用 @trusted 被调方必须记 assumes_termination");
+      assert.ok(rep.tcb.inlinedHelpers.length >= 1, "私有助手内联必须写入 tcb.inlinedHelpers");
+      assert.equal(rep.tcb.entries.length, rep.tcb_assumptions.length, "tcb.entries 与 tcb_assumptions 同源");
+      const textShort = formatVerificationReportText(rep, false);
+      assert.ok(textShort.includes("TCB 假设"), "默认文本报告须包含 TCB 汇总提示行");
+      const textFull = formatVerificationReportText(rep, true);
+      assert.ok(textFull.includes("TCB 可信基审计表"), "--tcb-report 文本须输出审计表明细");
+      assert.ok(textFull.includes("unverified_ensures"), "--tcb-report 文本须列出 unverified_ensures 条目");
+      assert.ok(textFull.includes("assumes_termination"), "--tcb-report 文本须列出 assumes_termination 条目");
+      assert.ok(textFull.includes("有界内联展开记录"), "--tcb-report 文本须列出有界内联明细");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // 12. FVM-3a：counterexample 解码 char / T? / 元组 / struct / enum 聚合体反例
+  await test("FVM-3a counterexample：解码 char、T?、元组、struct 与 enum 反例模型", () => {
+    const lowered = lowerSingleSnippet(`
+struct Pt { x: i64\n y: i64 }
+enum Msg { Idle\n Go(i64) }
+@verify("contracts")
+fn probe(p: Pt, m: Msg, o: i64?, t: (i64, char), ch: char) -> i64 {
+    return p.x + t.p0
+}
+`);
+    assert.equal(lowered.items[0]!.outcome.kind, "vir");
+    const vc = generatePassiveVc(cutLoopsToCfg(lowered.items[0]!.outcome.vir));
+    const ptDef = vc.fn.adtDefs.find((d) => d.kind === "struct" && d.displayName === "Pt")!;
+    const msgDef = vc.fn.adtDefs.find((d) => d.kind === "enum" && d.displayName === "Msg")!;
+    const optDef = vc.fn.adtDefs.find((d) => d.kind === "option")!;
+    const tupDef = vc.fn.adtDefs.find((d) => d.kind === "tuple")!;
+    assert.ok(ptDef && msgDef && optDef && tupDef, "应生成全部 4 类 ADT 定义");
+    const ptCtor = ptDef.ctors[0]!.ctorName;
+    const msgGoCtor = msgDef.ctors.find((c) => c.variantName === "Go")!.ctorName;
+    const someCtor = optDef.ctors.find((c) => c.variantName === "some")!.ctorName;
+    const tupCtor = tupDef.ctors[0]!.ctorName;
+
+    const pSsa = vc.inputVars.get("p")!;
+    const mSsa = vc.inputVars.get("m")!;
+    const oSsa = vc.inputVars.get("o")!;
+    const tSsa = vc.inputVars.get("t")!;
+    const chSsa = vc.inputVars.get("ch")!;
+    const raw = `(
+      (define-fun ${pSsa} () ${ptDef.id} (${ptCtor} (- 5) 42))
+      (define-fun ${mSsa} () ${msgDef.id} (${msgGoCtor} 9))
+      (define-fun ${oSsa} () ${optDef.id} (${someCtor} 7))
+      (define-fun ${tSsa} () ${tupDef.id} (${tupCtor} 3 65))
+      (define-fun ${chSsa} () Int 128512)
+    )`;
+    const fakeGoal = {
+      id: "g0",
+      kind: "fn_ensures" as const,
+      span: vc.fn.span,
+      label: "test",
+      reachVar: "r",
+      expr: { kind: "bool_lit" as const, value: false },
+      visibleVars: new Map<string, string>([["p", pSsa], ["ch", chSsa]]),
+    };
+    const ce = decodeCounterexample(raw, vc, fakeGoal);
+    assert.equal(ce.inputs.p, "Pt { x: -5, y: 42 }");
+    assert.equal(ce.inputs.m, "Msg.Go(9)");
+    assert.equal(ce.inputs.o, "some(7)");
+    assert.equal(ce.inputs.t, "(3, 'A')");
+    assert.equal(ce.inputs.ch, "'\\u{1F600}'");
+  });
+
+  console.log(`\n[FVM-2/3a 纯 Node 单元套件] 通过 ${passed}，失败 ${failed}。`);
   return { passed, failed };
 }
 

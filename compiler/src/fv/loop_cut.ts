@@ -44,6 +44,12 @@ interface LoopTargets {
   readonly continueTarget: string;
 }
 
+interface InlineRetTarget {
+  readonly exitBlock: string;
+  readonly retVar: string | null;
+  readonly retTy: VirType | null;
+}
+
 interface CutCtx {
   readonly fn: VirFn;
   readonly blocks: MutableBlock[];
@@ -54,6 +60,7 @@ interface CutCtx {
   tmpSeq: number;
   curBlock: MutableBlock;
   readonly loopStack: LoopTargets[];
+  readonly inlineRetStack: InlineRetTarget[];
 }
 
 function newBlock(ctx: CutCtx, prefix: string): MutableBlock {
@@ -144,6 +151,10 @@ function collectModifies(
       }
       case "block": {
         collectModifies(st.stmts, outerVars, out, new Set(localShadow));
+        break;
+      }
+      case "inline_scope": {
+        collectModifies(st.body, outerVars, out, new Set(localShadow));
         break;
       }
       case "while": {
@@ -564,6 +575,17 @@ function cutStmts(stmts: readonly VirStmt[], ctx: CutCtx): void {
         cutStmts(st.stmts, ctx);
         break;
       }
+      case "inline_scope": {
+        const exitBlock = newBlock(ctx, "inline_exit");
+        ctx.inlineRetStack.push({ exitBlock: exitBlock.id, retVar: st.retVar, retTy: st.retTy });
+        cutStmts(st.body, ctx);
+        ctx.inlineRetStack.pop();
+        if (!isTerminated(ctx.curBlock)) {
+          terminate(ctx.curBlock, { kind: "goto", target: exitBlock.id });
+        }
+        ctx.curBlock = exitBlock;
+        break;
+      }
       case "if": {
         const thenBlock = newBlock(ctx, "if_then");
         const elseBlock = newBlock(ctx, "if_else");
@@ -631,7 +653,16 @@ function cutStmts(stmts: readonly VirStmt[], ctx: CutCtx): void {
         break;
       }
       case "return": {
-        terminate(ctx.curBlock, { kind: "halt" });
+        const topInline = ctx.inlineRetStack[ctx.inlineRetStack.length - 1];
+        if (topInline !== undefined) {
+          if (topInline.retVar !== null && st.value !== null) {
+            const ty = topInline.retTy ?? ctx.varTypes.get(topInline.retVar) ?? virExprTy(st.value);
+            emitOp(ctx, { kind: "assign", target: topInline.retVar, ty, value: st.value, span: st.span });
+          }
+          terminate(ctx.curBlock, { kind: "goto", target: topInline.exitBlock });
+        } else {
+          terminate(ctx.curBlock, { kind: "halt" });
+        }
         break;
       }
     }
@@ -731,6 +762,7 @@ export function cutLoopsToCfg(fn: VirFn): VirCfg {
     tmpSeq: 0,
     curBlock: entry,
     loopStack: [],
+    inlineRetStack: [],
   };
 
   cutStmts(fn.body, ctx);
