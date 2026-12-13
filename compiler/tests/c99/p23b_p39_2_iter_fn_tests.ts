@@ -266,16 +266,21 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
           "}",
           "fn run() -> i64 {",
           "  var acc: i64 = 0",
-          "  // 三层多 yield 嵌套：测试 break :grand (5->3->1)、continue :mid (4->0)、break :mid (3->1)",
-          "  :grand for a in triple(1, 2, 3) {",
-          "    :mid for b in triple(10, 20, 30) {",
-          "      for c in triple(100, 200, 300) {",
-          "        if c == 200 { continue :mid }",
-          "        acc = acc + a + b + c",
-          "        if a == 2 && b == 20 { break :grand }",
+          "  // 四层多 yield 嵌套：测试 continue :mid (4->0)、continue :grand (6->4->0)、break :grand (5->3->1) 与外层 :root 保持继续",
+          "  :root for r in triple(1, 2, 3) {",
+          "    :grand for a in triple(10, 20, 30) {",
+          "      :mid for b in triple(100, 200, 300) {",
+          "        for c in triple(1, 2, 3) {",
+          "          if c == 2 { continue :mid }",
+          "          if a == 20 && b == 200 { continue :grand }",
+          "          acc = acc + r + a + b + c",
+          "          if a == 30 && b == 100 { break :grand }",
+          "        }",
+          "        acc = acc + 9999",
           "      }",
-          "      acc = acc + 9999",
+          "      acc = acc + 8888",
           "    }",
+          "    acc = acc + 1",
           "  }",
           "  val r_err: i64 = test_propagate(20) catch _ { 7 }",
           "  val r_ok: i64 = test_propagate(99) catch _ { 0 }",
@@ -285,10 +290,14 @@ export function runP23bP392IterFnTests(quiet = false): P23bP392TestSummary {
         ].join("\n"),
         "utf8",
       );
-      // a=1: (1+10+100)+(1+20+100)+(1+30+100) = 111+121+131 = 363
-      // a=2: (2+10+100)+(2+20+100) then break :grand = 112+122 = 234
-      // acc = 597; r_err=7, r_ok=60, r_opt=5 => 59700 + 72 = 59772
-      runDualInt(dir, cacheDir, f, "run", 59772n);
+      // 每轮 r in {1, 2, 3}:
+      //   a=10: b=100(c=1: r+111, c=2 continue :mid), b=200(c=1: r+211), b=300(c=1: r+311) + 8888
+      //   a=20: b=100(c=1: r+121), b=200(c=1: continue :grand) -> 跳过 b=300 与 +8888
+      //   a=30: b=100(c=1: r+131, break :grand) -> 退出 :grand 但留在 :root，随后 +1
+      // 每轮 r 贡献: (5*r + 111+211+311+121+131) + 8888 + 1 = 5*r + 885 + 8889 = 5*r + 9774
+      // r=1..3 合计: 5*(1+2+3) + 3*9774 = 30 + 29322 = 29352
+      // acc*100 + 7 + 60 + 5 = 2935272
+      runDualInt(dir, cacheDir, f, "run", 2935272n);
     });
 
     // 3. P3 消费迭代（Vec / [N]T / InlineBuf / 用户 Bag.into_iterate 隐式+显式）与 D476 提前 return ASan/LSan 零泄漏
