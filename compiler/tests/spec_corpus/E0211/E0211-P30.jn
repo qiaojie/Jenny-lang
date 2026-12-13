@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 含泛型辅助函数，驱动不直接实例化；入口函数 run_refine_ok 与 test 块已由 jrt 真实执行
 
 fn copy_or_share_or_move<T>(own x: T) -> T {
     @spin if T is TrivialCopy {

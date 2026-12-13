@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 含泛型辅助函数 pred_mask_of，驱动不直接实例化；入口函数 run_masks 与 test 块已由 jrt 真实执行
 
 fn pred_mask_of<T>() -> i64 {
     var m: i64 = 0
