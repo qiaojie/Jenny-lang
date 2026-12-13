@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
+| T-20261214-fvm-3a-aggregates-invariant-calls | FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261214-fvm-3a-aggregates-invariant-calls | [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261214-fvm-3a-aggregates-invariant-calls |         \| `backend/lower/abi.ts` \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| /        | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 | P02 | T-20261214-fvm-3a-aggregates-invariant-calls | 【流程摩擦·agy-code·编码与自检】tools/preflight.ts 第 2 项三件套闭环核对 / 提示词仅要求在任务日志写“无需更新台账” / 交接 | 低 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
-| P03 | T-20261214-fvm-3a-aggregates-invariant-calls | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查 | 高 | 待处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
+| P03 | T-20261214-fvm-3a-aggregates-invariant-calls | 验收线退回（含健全性缺陷 1 个，自主返工）：【健全性，必改】vir_lower.ts 的 BinaryExpr 分支对聚合体 ==/!= 按操作数类型递归检查 | 高 | 已处理 | [issues/T-20261214-fvm-3a-aggregates-invariant-calls.md](issues/T-20261214-fvm-3a-aggregates-invariant-calls.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -104,6 +104,12 @@
 - **做了什么**：已彻底修复本轮返工指出的两项问题：一是对结构体、枚举、元组和可空类型的相等比较按类型递归检查所有分量（包括泛型实例化后的类型），只要任一分量带有用户自定义的相等实现就严格失败关闭，不再误用结构相等；二是补齐了四种外层形态和私有函数构造点专属负例锁，并在导出副本上撤回构造点检验与递归相等检查验证了两刀变异均被立刻击杀。全套纯节点单元测试 12 项、真实 Z3 健全性测试 42 项、主控统一回归 50 项和预检门禁已全部通过，可以交给验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m3s · 测试耗时 11m29s · Token 181.8k（in 148.7k / out 33.2k / think 17.8k / cache 12.06M） · 4 轮
 - **相关产出**：提交 `d27e928c` · [docs/log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [docs/handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md)
+
+#### 步骤 9：主控预检（复用上一轮回归结果）（2026-12-14 04:28:41 +09:00）
+
+- **做了什么**：主控预检通过；全量 regress 复用上一轮在 8d815df7 上的全绿结果（其后只改了回归不读的文档），已推送工作分支 orch/T-20261214-fvm-3a-aggregates-invariant-calls。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 51s
+- **相关产出**：提交 `ab2f674e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,8 +117,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261214-fvm-3a-aggregates-invariant-calls · FVM-3a：聚合体 ADT、char 标量域、struct invariant 精确边界、模块化调用摘要、私有助手有界内联与 --tcb-report
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h39m（Agent 1h6m + 测试 33m15s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h40m（Agent 1h6m + 测试 34m5s）
 - **累计 Token 与费用**：agy 1.26M · claude 12.80M ($6.78)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [交接单](../../../handoff/T-20261214-fvm-3a-aggregates-invariant-calls.md) · [详细流水](runs/T-20261214-fvm-3a-aggregates-invariant-calls.md)
 - **需你留意的任务事项（共 7 项）**：
