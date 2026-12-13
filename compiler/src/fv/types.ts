@@ -1,14 +1,32 @@
 // ============================================================================
-// fv/types —— 独立形式化验证通道公共类型定义（FVM-1 最小骨架；P-41 / MVP-Q5）
+// fv/types —— 独立形式化验证通道公共类型定义（FVM-2；P-41 / MVP-Q5）
 //
-// 本目录仅向 core/、sema/、check_file.ts、frontend/span.ts 与 node:* 单向依赖，
-// 严禁导入 verify/、backend/、runtime/ 与 jenny*（由 E43 第 9 条守卫强制）。
+// 仅依赖 frontend/span.ts（纯类型导入），零模块级可变状态（E37 / E43 第 9 条）。
 // ============================================================================
 
-/** `@verify` 支持的三档验证目标（R16 §2、P-41 §2.1） */
+import type { SourceSpan } from "../frontend/span.ts";
+
+/** `@verify` 支持的三档验证目标（属性规范参考卷 16 §2、P-41 §3.1.1） */
 export type VerifyLevel = "panic_free" | "contracts" | "full";
 
-/** `jenny verify` CLI 选项（骨架字段对齐 formal_verifier_mvp_design §6.3 FVM-1） */
+/** 整函数 SMT 编码策略（MVP-Q2 = A） */
+export type SmtEncodingMode = "int" | "bitvec";
+
+/** 验证器报告层与 CLI 错误码（不修改诊断规范参考卷 15 编译器诊断表） */
+export type FvErrorCode =
+  | "FV_UNSUPPORTED_CONSTRUCT"
+  | "FV_GOAL_FALSIFIED"
+  | "FV_MISSING_DECREASES"
+  | "FV_SOLVER_MISSING"
+  | "FV_SOLVER_VERSION_TOO_OLD"
+  | "FV_SOLVER_TIMEOUT"
+  | "FV_SOLVER_UNKNOWN"
+  | "FV_SOLVER_ERROR"
+  | "FV_STATIC_CHECK_FAILED"
+  | "FV_INVALID_ARGS"
+  | "FV_TARGET_NOT_FOUND";
+
+/** `jenny verify` CLI 选项（对齐 formal_verifier_mvp_design §6.2） */
 export interface VerifyOptions {
   readonly target: string | null;
   readonly level?: VerifyLevel;
@@ -20,13 +38,120 @@ export interface VerifyOptions {
   readonly z3Bin?: string;
   readonly tcbReport?: boolean;
   readonly json?: boolean;
+  readonly parseError?: string;
 }
 
-/** `FVM-1` 占位入口 `--json` 结构化输出 */
-export interface VerifyCliPlaceholderResult {
-  readonly status: "unimplemented";
-  readonly phase: "FVM-1";
-  readonly plannedPhase: "FVM-2";
-  readonly target: string | null;
+/** 验证目标分类（对齐设计文档 §3.2 + 附录 D MC1） */
+export type GoalKind =
+  | "arith_overflow"
+  | "div_by_zero"
+  | "shift_bounds"
+  | "index_bounds"
+  | "slice_index_bounds"
+  | "slice_bad_length"
+  | "uncheck_bounds"
+  | "builtin_precond"
+  | "callee_requires"
+  | "loop_inv_base"
+  | "loop_inv_inductive"
+  | "decreases_nonneg"
+  | "decreases_strict"
+  | "fn_ensures"
+  | "struct_invariant";
+
+/** 反例模型（经 SSA 反向映射表还原） */
+export interface CounterexampleModel {
+  /** 函数入参值（源码参数名 -> 格式化字面量） */
+  readonly inputs: Readonly<Record<string, string>>;
+  /** 目标失败点可见局部变量状态（源码变量名 -> 格式化字面量） */
+  readonly stateAtGoal: Readonly<Record<string, string>>;
+  /** 原始 SMT 绑定（供调试与高级审计） */
+  readonly rawBindings: Readonly<Record<string, string>>;
+}
+
+/** 单个验证目标的求解结果 */
+export type GoalStatus = "verified" | "falsified" | "unknown" | "timeout";
+
+export interface GoalReport {
+  readonly id: string;
+  readonly kind: GoalKind;
+  readonly span: SourceSpan;
+  readonly label: string;
+  readonly status: GoalStatus;
+  readonly rlimitUsed?: number;
+  readonly elapsedMs: number;
+  readonly reasonUnknown?: string;
+  readonly counterexample?: CounterexampleModel;
+}
+
+/** 可信计算基（TCB）假设记账条目 */
+export type TcbKind =
+  | "trusted_fn"
+  | "trusted_stmt"
+  | "unverified_ensures"
+  | "assumes_termination";
+
+export interface TcbEntry {
+  readonly kind: TcbKind;
+  readonly fnKey: string;
+  readonly span: SourceSpan;
+  readonly reason: string;
+}
+
+/** 验证器结构化诊断条目（不支持构造、静态错误、求解器故障等） */
+export interface FvDiagnostic {
+  readonly code: FvErrorCode;
   readonly message: string;
+  readonly span?: SourceSpan;
+  readonly fnKey?: string;
+}
+
+/** 单函数验证结果 */
+export type FunctionVerifyStatus =
+  | "verified"
+  | "falsified"
+  | "inconclusive"
+  | "unsupported"
+  | "trusted";
+
+export interface FunctionVerifyReport {
+  readonly fnKey: string;
+  readonly moduleKey: string;
+  readonly name: string;
+  readonly span: SourceSpan;
+  readonly level: VerifyLevel;
+  readonly encoding: SmtEncodingMode;
+  readonly status: FunctionVerifyStatus;
+  readonly elapsedMs: number;
+  readonly goals: readonly GoalReport[];
+  readonly errors: readonly FvDiagnostic[];
+}
+
+/** 顶层验证状态 */
+export type VerificationStatus =
+  | "verified"
+  | "falsified"
+  | "inconclusive"
+  | "unsupported"
+  | "static_error"
+  | "solver_error";
+
+/** 机器可读 `VerificationReport` JSON Schema（对齐设计文档 §6.2 & 交接单 §2.1 #1） */
+export interface VerificationReport {
+  readonly schemaVersion: 1;
+  readonly target: string | null;
+  readonly targetBits: 32 | 64;
+  readonly z3Version: string | null;
+  readonly z3Path: string | null;
+  readonly status: VerificationStatus;
+  readonly exitCode: 0 | 1 | 2;
+  readonly verifiedCount: number;
+  readonly falsifiedCount: number;
+  readonly unknownCount: number;
+  readonly unsupportedCount: number;
+  readonly trustedCount: number;
+  readonly elapsedMs: number;
+  readonly functions: readonly FunctionVerifyReport[];
+  readonly tcb_assumptions: readonly TcbEntry[];
+  readonly errors: readonly FvDiagnostic[];
 }
