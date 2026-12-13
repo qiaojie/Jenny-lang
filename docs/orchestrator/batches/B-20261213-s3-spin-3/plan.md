@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
+| T-20261213-s3-spin-3-const-fn-eval-g65 | P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261213-s3-spin-3-const-fn-eval-g65 | [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -57,7 +57,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-13 21:02:03 +09:00）
+
+- **做了什么**：这一步已完成全部触点排查和设计卡撰写，确认可以只升级一套统一的编译期求值引擎来同时覆盖常量声明、内联常量块、泛型纯标量计算和平台条件判断，不需要另起第二套求值逻辑。我们还逐条核对了内建标量原语清单和 32 位目标扩充方案，确认没有待用户拍板的规范分歧，只留了四条细节口径请核对线顺手确认，并且严格避开了形式化验证和标准库目录防止并行冲突。下一步待核对线确认设计卡后即可进入正式编码实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m34s · 测试耗时 0s · Token 541.6k（in 467.3k / out 74.3k / think 38.5k / cache 14.34M） · 1 轮
+- **相关产出**：提交 `99492c9e` · [docs/log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -65,9 +69,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261213-s3-spin-3-const-fn-eval-g65 · P-30 切片 3：const fn / const {} 统一 ConstEval 引擎、标量原语 const 资格与双后端差分 + 闭环 G-65
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 12m34s（Agent 12m34s + 测试 0s）
+- **累计 Token 与费用**：agy 541.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [交接单](../../../handoff/T-20261213-s3-spin-3-const-fn-eval-g65.md) · [详细流水](runs/T-20261213-s3-spin-3-const-fn-eval-g65.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
