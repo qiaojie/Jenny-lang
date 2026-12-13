@@ -1,0 +1,14 @@
+// case: E0344-N20
+// spec: R19 §2.4
+// expect: E0316, E0344
+// mode: run
+// milestone: M5
+
+pub fn bad_shadowed_tp<T>(x: T) -> i64 {
+    val T: i64 = 1
+    @spin if T is TrivialCopy {
+        return T
+    } else {
+        return 0
+    }
+}

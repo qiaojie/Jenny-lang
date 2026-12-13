@@ -1,0 +1,23 @@
+// case: E0345-P129
+// spec: R19 §2.4
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数 value_pos_never_absorb，驱动不直接实例化；入口函数 run_never_absorb 与 test 块已由 jrt 真实执行
+
+fn value_pos_never_absorb<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy {
+        42
+    } else {
+        return 99
+    }
+    return v + 1
+}
+
+pub fn run_never_absorb() -> i64 {
+    return value_pos_never_absorb<i64>(1) + value_pos_never_absorb<String>("hi")
+}
+
+test "generic spin if value-pos never absorption" {
+    assert(run_never_absorb() == 142)
+}

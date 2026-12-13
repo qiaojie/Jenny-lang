@@ -32,6 +32,7 @@ _Static_assert(offsetof(jn_type_dict_t, release_fn) == 48, "td64.release_fn");
 _Static_assert(offsetof(jn_type_dict_t, trace_fn) == 56, "td64.trace_fn");
 _Static_assert(offsetof(jn_type_dict_t, detach_fn) == 64, "td64.detach_fn");
 _Static_assert(offsetof(jn_type_dict_t, is_direct_gc) == 72, "td64.is_direct_gc");
+_Static_assert(offsetof(jn_type_dict_t, pred_mask) == 76, "td64.pred_mask");
 #else
 _Static_assert(sizeof(jn_vtable_hdr_t) == 40, "vtable32 size");
 _Static_assert(offsetof(jn_vtable_hdr_t, type_id) == 0, "vtable32.type_id");
@@ -52,6 +53,7 @@ _Static_assert(offsetof(jn_type_dict_t, release_fn) == 36, "td32.release_fn");
 _Static_assert(offsetof(jn_type_dict_t, trace_fn) == 40, "td32.trace_fn");
 _Static_assert(offsetof(jn_type_dict_t, detach_fn) == 44, "td32.detach_fn");
 _Static_assert(offsetof(jn_type_dict_t, is_direct_gc) == 48, "td32.is_direct_gc");
+_Static_assert(offsetof(jn_type_dict_t, pred_mask) == 52, "td32.pred_mask");
 #endif
 
 static void test_rt01_alloc_and_zero_size(void) {
@@ -504,11 +506,36 @@ static void test_rt_arith_p42(void) {
     JN_TEST_ASSERT(__jn_borrowing_sub_u32(0u, 0u, true, &u32r) && u32r == UINT32_MAX);
 }
 
+static void test_rt04_pred_mask_constants(void) {
+    JN_TEST_ASSERT(JN_PRED_MASK_TRIVIAL_COPY == (1u << 0));
+    JN_TEST_ASSERT(JN_PRED_MASK_UNIQUE_MOVE == (1u << 1));
+    JN_TEST_ASSERT(JN_PRED_MASK_SHARED_VALUE == (1u << 2));
+    JN_TEST_ASSERT(JN_PRED_MASK_NEEDS_DROP == (1u << 3));
+    JN_TEST_ASSERT(JN_PRED_MASK_GC_TRACE == (1u << 4));
+    JN_TEST_ASSERT(JN_PRED_MASK_SEND == (1u << 5));
+    JN_TEST_ASSERT(JN_PRED_MASK_SYNC == (1u << 6));
+    JN_TEST_ASSERT(JN_PRED_MASK_ARENA_STORABLE == (1u << 7));
+    JN_TEST_ASSERT(JN_PRED_MASK_TREE_ONLY == (1u << 8));
+    JN_TEST_ASSERT(JN_PRED_MASK_DOMAIN_BOUND == (1u << 9));
+    uint32_t all = JN_PRED_MASK_TRIVIAL_COPY | JN_PRED_MASK_UNIQUE_MOVE | JN_PRED_MASK_SHARED_VALUE
+                 | JN_PRED_MASK_NEEDS_DROP | JN_PRED_MASK_GC_TRACE | JN_PRED_MASK_SEND
+                 | JN_PRED_MASK_SYNC | JN_PRED_MASK_ARENA_STORABLE | JN_PRED_MASK_TREE_ONLY
+                 | JN_PRED_MASK_DOMAIN_BOUND;
+    JN_TEST_ASSERT(all == 0x3FFu);
+    jn_type_dict_t td;
+    memset(&td, 0, sizeof(td));
+    td.is_direct_gc = true;
+    td.pred_mask = JN_PRED_MASK_SHARED_VALUE | JN_PRED_MASK_NEEDS_DROP | JN_PRED_MASK_GC_TRACE;
+    JN_TEST_ASSERT(td.is_direct_gc == true);
+    JN_TEST_ASSERT(td.pred_mask == 0x1Cu);
+}
+
 int main(void) {
     JN_RUN_TEST(test_rt01_alloc_and_zero_size);
     JN_RUN_TEST(test_rt02_p40_hash_and_bare_fnv1a);
     JN_RUN_TEST(test_rt02_string_rc_utf8_and_litpool);
     JN_RUN_TEST(test_rt03_errors_faults_and_telemetry);
     JN_RUN_TEST(test_rt_arith_p42);
+    JN_RUN_TEST(test_rt04_pred_mask_constants);
     return jn_test_finish("test_rt_core");
 }

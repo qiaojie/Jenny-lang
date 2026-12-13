@@ -22,11 +22,39 @@ function hasOpaque(t: unknown): boolean {
 }
 
 /**
+ * S3-Spin-2（设计卡 FC-3 / step0_notes #3）：精确收集从 `SpinExpr(form === "if").cond` 仅沿 `!` / `&&` / `||` / `GroupExpr`
+ * 链直接到达的 `IsTestExpr.target` 节点。该目标为泛型类型形参占位（非值位置），仅它豁免 `ty`；
+ * 条件中的逻辑运算符、`IsTestExpr` 本身以及两分支均保持 100% `ty` 覆盖。
+ */
+function collectSpinPredTargets(node: unknown, out: Set<object>): void {
+  if (node === null || typeof node !== "object") return;
+  const o = node as Record<string, unknown>;
+  switch (o.kind) {
+    case "GroupExpr":
+      collectSpinPredTargets(o.inner, out);
+      return;
+    case "UnaryExpr":
+      if (o.op === "!") collectSpinPredTargets(o.operand, out);
+      return;
+    case "BinaryExpr":
+      if (o.op === "&&" || o.op === "||") {
+        collectSpinPredTargets(o.left, out);
+        collectSpinPredTargets(o.right, out);
+      }
+      return;
+    case "IsTestExpr":
+      if (o.target !== null && typeof o.target === "object") out.add(o.target as object);
+      return;
+  }
+}
+
+/**
  * 缺 `ty`（或含 OPAQUE）的值位置节点。`opaque` 是解析器判定为模块成员 / 变体 / 关联成员路径的 FieldExpr 集合；
  * `typeNames` 是可见的类型声明名（解析器的分类在蓝图测试块等处不全，作宿主时同样不是值）。
  */
 export function tyCoverageGaps(file: ModuleFile, opaque: ReadonlySet<object>, typeNames: ReadonlySet<string>): Expr[] {
   const iterCalls = new Set<object>();
+  const spinPredTargets = new Set<object>();
   const gaps: Expr[] = [];
   const seen = new Set<object>();
   const walk = (v: unknown, parentKind: string | null, key: string | null, parent: object | null): void => {
@@ -35,13 +63,14 @@ export function tyCoverageGaps(file: ModuleFile, opaque: ReadonlySet<object>, ty
     if (Array.isArray(v)) { for (const x of v) walk(x, parentKind, key, parent); return; }
     const o = v as Record<string, unknown>;
     if (o.kind === "ForStmt" && o.iterFn !== undefined) iterCalls.add(o.iter as object);
+    if (o.kind === "SpinExpr" && o.form === "if" && o.cond !== null) collectSpinPredTargets(o.cond, spinPredTargets);
     const k = o.kind;
     if (typeof k === "string" && k.endsWith("Expr") && o.span !== undefined) {
       const isCallee = parentKind === "CallExpr" && key === "callee" && (k === "IdentExpr" || k === "FieldExpr");
       // 宿主：类型 / 枚举 / 错误名，或模块路径的前缀段（`std.io.println` 里的 `std`、`std.io`，解析器判为 opaque）
       const isHost = parentKind === "FieldExpr" && key === "target" && parent !== null &&
         ((k === "IdentExpr" && (opaque.has(parent) || typeNames.has(o.name as string))) || (k === "FieldExpr" && opaque.has(parent)));
-      if (!isCallee && !isHost && k !== "ErrorExpr" && !iterCalls.has(o) && (o.ty === undefined || hasOpaque(o.ty))) gaps.push(o as unknown as Expr);
+      if (!isCallee && !isHost && k !== "ErrorExpr" && !iterCalls.has(o) && !spinPredTargets.has(o) && (o.ty === undefined || hasOpaque(o.ty))) gaps.push(o as unknown as Expr);
     }
     for (const kk of Object.keys(o)) {
       if (NON_CHILD_KEYS.has(kk)) continue;

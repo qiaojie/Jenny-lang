@@ -1,0 +1,14 @@
+// case: E0201-N87
+// spec: R19 §2.4、R08 §3.1
+// expect: E0201
+// mode: run
+// milestone: M5
+
+pub fn use_after_spin_join_move<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+    } else {
+        val b: T = own x
+    }
+    return own x
+}

@@ -1,0 +1,9 @@
+pub struct S<T> { pub v: T }
+impl<T> S<T> {
+    pub fn k<U>(self, u: U) -> i64 {
+        @spin if U is TrivialCopy { return 1 } else { return 0 }
+    }
+}
+pub fn r1() -> i64 { val s: S<String> = S<String> { v: "a" }
+ return s.k<i64>(1) * 10 + s.k<String>("b") }
+test "t" { assert(r1() == 10) }

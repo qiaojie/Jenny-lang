@@ -1,0 +1,12 @@
+// case: E0345-N457
+// spec: R19 §2.1、§2.4
+// expect: E0345
+// mode: run
+// milestone: M5
+
+pub fn bad_missing_else<T>(x: T) -> i64 {
+    val v: i64 = @spin if T is TrivialCopy {
+        42
+    }
+    return v
+}

@@ -13,7 +13,7 @@ import { BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.gen.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
 import { autoDeref, containsGuard, hasUnknown, isExclusiveViewCore, isView, peelNullable, placeCanEscape, selectOperator } from "../borrow_cfg/types.ts";
 import { collectMovedOutLocalArenas, emitArenaTrivialBorrowForbidden, emitLocalArenaEscapeIfUnmoved, parseArenaGuardBind } from "../arena/index.ts";
-import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, deferredIn, err, errGcView, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
+import { E0201, E0202, E0203, E0211, E0221, E0225, E0226, type FlowImpl, type FnDropFacts, type LoopExits, type BranchDest, type Binding, type GuardSrc, guardSrcKey, dedupGuardSrc, unionGuardSrc, type OwnershipFlowCtx, arenaEmit, bindingStorage, deferredIn, err, errGcView, gcInvolves, concreteViewScope, isViewTy, isDynTy, toDyn, classify, lookup, bindLabel, rootPath, paramBinding, cloneOf, dropFrame, dropAll, noteDrop, noteBindingDrop, noteExitTemps, noteForOwnExits, noteExitEdge, notePlaceFailEdges, noteErasure, noteTemp, claimTemp, settleTemps, bindingAt, tyOf, indexOpCall, isNeverCall, tokInfo, tokRootForm, warnGuard } from "./context.ts";
 import { calleeKey, r4LocalsOf, isFromArenaTrivialObj, originSet, loanSet, guardSources, mayCarryGuard, noteAwaitWithGuards, tailGuards, guardFlowOut } from "./origin.ts";
 import { noteStmtHook, checkFrozen, exclusivePlace, withCallReserve } from "./freeze.ts";
 import { consumeInit, evalProducedValue, checkReturnArmTail, checkReturn, noteMoved, copyPlace, ownPlace, alreadyMoved, checkPlaceWritable } from "./move.ts";
@@ -418,6 +418,7 @@ function checkFn(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn, writeImpl = tru
   ctx.state.armOrg.clear();
   ctx.state.stmtHooks.length = 0;
   ctx.state.fences.length = 0;
+  ctx.state.refinedBoundsStack.length = 0;
   ctx.state.closureBoundary = null;
   ctx.state.callReserve = null;
   ctx.fn.curFn = fn;
@@ -493,6 +494,7 @@ function checkFn(ctx: OwnershipFlowCtx, fs: FlowState, fn: BcFn, writeImpl = tru
   ctx.state.armOrg.clear();
   ctx.state.stmtHooks.length = 0;
   ctx.state.fences.length = 0;
+  ctx.state.refinedBoundsStack.length = 0;
   ctx.state.closureBoundary = null;
   ctx.state.callReserve = null;
   fs.flow = "fall";
@@ -638,19 +640,26 @@ function checkBranch(ctx: OwnershipFlowCtx, fs: FlowState, e: Extract<BcExpr, { 
   let returned = false;
   const discarded = effDest === "discard";
   const toRet = effDest === "ret" || effDest === "raise";
-  for (const arm of e.arms) {
+  for (let armIdx = 0; armIdx < e.arms.length; armIdx++) {
+    const arm = e.arms[armIdx]!;
+    const spinRef = e.spinRefinements?.[armIdx] ?? null;
     ctx.state.stack = cloneOf(ctx, parent);
     fs.flow = "fall";
     const tail = armTailExpr(arm);
     // 非丢弃去向统一沿块/臂下传至末条臂尾表达式，由单一入口按 value / ret / raise 消费（设计卡 FC-1 / FC-2）
     const armStart = ctx.state.seqCounter;
-    checkStmts(ctx, fs, arm, discarded ? undefined : effDest, discarded ? null : expectedTy);
-    // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
-    // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
-    if (tail !== null && !ctx.state.armOrg.has(tail)) {
-      ctx.state.armOrg.set(tail, { org: originSet(ctx, tail, true).org, loan: loanSet(ctx, tail), guards: tailGuards(ctx, tail) });
+    if (spinRef !== null) ctx.state.refinedBoundsStack.push(spinRef);
+    try {
+      checkStmts(ctx, fs, arm, discarded ? undefined : effDest, discarded ? null : expectedTy);
+      // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
+      // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
+      if (tail !== null && !ctx.state.armOrg.has(tail)) {
+        ctx.state.armOrg.set(tail, { org: originSet(ctx, tail, true).org, loan: loanSet(ctx, tail), guards: tailGuards(ctx, tail) });
+      }
+      if (tail !== null && !discarded && fs.flow === "fall") blockExit(ctx, tail, armStart, toRet);
+    } finally {
+      if (spinRef !== null) ctx.state.refinedBoundsStack.pop();
     }
-    if (tail !== null && !discarded && fs.flow === "fall") blockExit(ctx, tail, armStart, toRet);
     if (fs.flow === "fall") normal.push(ctx.state.stack);
     else if (fs.flow === "return") returned = true;
   }
@@ -843,7 +852,7 @@ function noteBackEdges(ctx: OwnershipFlowCtx,
         const now = edge[i]?.[j];
         if (was === undefined || now === undefined) continue;
         if (was.state !== "alive" || now.state !== "moved") continue;
-        if ((!was.owned || was.storage === "trivial") && !isExclusiveViewCore(was.ty)) continue;
+        if ((!was.owned || bindingStorage(ctx, was) === "trivial") && !isExclusiveViewCore(was.ty)) continue;
         if (!reported.has(was.name)) {
           reported.add(was.name);
           err(ctx, E0201, span, `循环回边上看见 ${was.name} 已移交。下一次迭代还会用到它`);

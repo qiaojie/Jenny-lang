@@ -1,0 +1,14 @@
+// case: E0211-N129
+// spec: R19 §2.4、R03 §4.1
+// expect: E0211
+// mode: run
+// milestone: M5
+
+pub fn bad_disjunction_no_refine<T, U>(own x: T, y: U) -> T {
+    @spin if T is TrivialCopy || U is TrivialCopy {
+        val a: T = x
+        return a
+    } else {
+        return own x
+    }
+}

@@ -1210,6 +1210,12 @@ export class C99CodegenCtx {
     }
   }
 
+  /** 读取当前最内层单态化类型环境（供 `@spin if T is <Pred>` 编译期谓词折叠消费） */
+  currentTypeEnv(): ReadonlyMap<string, TypeExpr> {
+    const top = this.substOverrideStack[this.substOverrideStack.length - 1];
+    return top !== undefined ? top.typeEnv : (this.activeFn?.typeEnv ?? new Map<string, TypeExpr>());
+  }
+
   /** 将当前单态化上下文的 Self 与泛型形参代换到 TypeExpr 并归约别名与多跳具体关联类型投影 */
   substType(
     raw: TypeExpr,

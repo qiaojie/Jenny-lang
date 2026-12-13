@@ -1,0 +1,10 @@
+fn sink<T>(own x: T) -> i64 { return 1 }
+fn f<T>(own x: T) -> i64 {
+    @spin if T is UniqueMove {
+        val g = fn[]() -> i64 { return 1 }
+        val a: T = x
+        return g()
+    } else {
+        return 0
+    }
+}

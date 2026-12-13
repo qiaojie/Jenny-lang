@@ -580,6 +580,28 @@ function scanExpr(ctx: Ctx, x: Expr | null, e: Env, listed: ReadonlySet<string>)
       scanExpr(ctx, x.index, e, listed);
       return;
     }
+    case "SpinExpr": {
+      if (x.form === "if") {
+        // S3-Spin-2：泛型谓词条件不含运行期值/界事实，跳过 cond；两臂与 IfExpr 同构并在合流处作废被赋值变量
+        const assigned = new Set<string>();
+        walkBlock(ctx, x.then, childEnv(e), listed);
+        collectAssigned(x.then, assigned);
+        if (x.elseBranch !== null) {
+          if (x.elseBranch.kind === "Block") {
+            walkBlock(ctx, x.elseBranch, childEnv(e), listed);
+            collectAssigned(x.elseBranch, assigned);
+          } else {
+            scanExpr(ctx, x.elseBranch, e, listed);
+            collectAssignedExpr(x.elseBranch, assigned);
+          }
+        }
+        for (const n of assigned) killVar(e, n);
+        return;
+      }
+      if (x.forIter !== undefined) scanExpr(ctx, x.forIter, e, listed);
+      walkBlock(ctx, x.then, childEnv(e), listed);
+      return;
+    }
     case "IfExpr": {
       scanExpr(ctx, x.cond, e, listed);
       const thenEnv = childEnv(e);

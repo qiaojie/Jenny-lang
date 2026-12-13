@@ -19,7 +19,7 @@ import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
 import type { ImplVisibilityFilter } from "../../module/package.ts";
-import { boundsExcludeView } from "../../sema/predicates.ts";
+import { boundsExcludeView, extractSpinPredRefinements } from "../../sema/predicates.ts";
 import { intLitValue, resolveImplTargetType } from "../../sema/type_subst.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
@@ -1014,6 +1014,24 @@ function buildBcExprNode(bctx: BorrowCfgBuildCtx, e: Expr): BcExpr {
       };
     }
     case "SpinExpr": {
+      if (e.form === "if" && e.cond !== null) {
+        const ref = extractSpinPredRefinements(e.cond);
+        const toRec = (m: Readonly<Record<string, readonly string[]>>): Readonly<Record<string, readonly string[]>> | null =>
+          Object.keys(m).length === 0 ? null : m;
+        const arms: BcStmt[][] = [armStmts(bctx, e.then)];
+        const spinRefinements: (Readonly<Record<string, readonly string[]>> | null)[] = [toRec(ref.whenTrue)];
+        if (e.elseBranch !== null) {
+          arms.push(
+            e.elseBranch.kind === "Block"
+              ? armStmts(bctx, e.elseBranch)
+              : [{ kind: "expr", expr: buildBcExpr(bctx, e.elseBranch), span: e.elseBranch.span }],
+          );
+          spinRefinements.push(toRec(ref.whenFalse));
+        }
+        // 泛型谓词条件不含运行期值读取或移交，用字面量占位避免把类型形参 T 当作局部绑定查找
+        const cond: BcExpr = { kind: "literal", lit: "other", span: e.cond.span };
+        return { kind: "branch", cond, arms, fallthrough: e.elseBranch === null, spinRefinements, span: e.span };
+      }
       const arms: BcStmt[][] = [armStmts(bctx, e.then)];
       if (e.elseBranch !== null) {
         arms.push(

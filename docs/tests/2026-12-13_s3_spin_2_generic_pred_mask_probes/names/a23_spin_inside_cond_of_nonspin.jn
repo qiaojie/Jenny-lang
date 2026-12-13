@@ -1,0 +1,4 @@
+fn f<T>(x: T) -> i64 {
+    if @spin if T is TrivialCopy { true } else { false } { return 1 }
+    return 0
+}

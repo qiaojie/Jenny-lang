@@ -1848,7 +1848,12 @@ type DiffTask =
   | {
       readonly kind: "g8_spin";
       readonly id: string;
-      readonly subKind: "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes";
+      readonly subKind:
+        | "top_stmt_expr"
+        | "ptr_width_64_vs_32"
+        | "gc_policy_modes"
+        | "generic_pred_matrix"
+        | "generic_own_join_and_gc";
       readonly tmpRoot: string;
       readonly has32: boolean;
     };
@@ -3596,10 +3601,15 @@ function executeDiffTask(task: DiffTask, opts: CliOptions, nmCache: { val: strin
 }
 
 function collectGroupG8SpinTasks(opts: CliOptions, tmpRoot: string, has32: boolean): DiffTask[] {
-  const specs: readonly (readonly ["top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes", string])[] = [
+  const specs: readonly (readonly [
+    "top_stmt_expr" | "ptr_width_64_vs_32" | "gc_policy_modes" | "generic_pred_matrix" | "generic_own_join_and_gc",
+    string,
+  ])[] = [
     ["top_stmt_expr", "G8:spin_if:top_stmt_expr"],
     ["ptr_width_64_vs_32", "G8:spin_if:ptr_width_64_vs_32"],
     ["gc_policy_modes", "G8:spin_if:gc_policy_modes"],
+    ["generic_pred_matrix", "G8:spin_if:generic_pred_matrix"],
+    ["generic_own_join_and_gc", "G8:spin_if:generic_own_join_and_gc"],
   ];
   const tasks: DiffTask[] = [];
   for (const [subKind, id] of specs) {
@@ -3703,6 +3713,250 @@ pub fn width_code() -> i64 {
       return { result: { group: "G8", id: task.id, status: "fail", detail: "32 位 C99 生成源码未命中 32-bit 常量分支 320", elapsedMs: Date.now() - t0 } };
     }
     return { result: { group: "G8", id: task.id, status: "pass", detail: `64-bit=656 & 32-bit=328 ok`, elapsedMs: Date.now() - t0 } };
+  }
+
+  if (task.subKind === "generic_pred_matrix") {
+    // S3-Spin-2（P-30 切片 2）：10 项闭合内建谓词 × 13 类具体类型双后端等价矩阵 + C99 死分支零生成校验
+    const fPath = join(dir, "generic_pred_matrix.jn");
+    writeFileSync(
+      fPath,
+      `pub trait Tag {
+    fn tag(self) -> i64
+}
+
+pub struct Boxed {
+    pub v: i64,
+}
+
+impl Tag for Boxed {
+    pub fn tag(self) -> i64 { return self.v }
+}
+
+pub fn pred_mask_of<T>() -> i64 {
+    var m: i64 = 0
+    @spin if T is TrivialCopy { m = m + 1 }
+    @spin if T is UniqueMove { m = m + 2 }
+    @spin if T is SharedValue { m = m + 4 }
+    @spin if T is NeedsDrop { m = m + 8 }
+    @spin if T is GcTrace { m = m + 16 }
+    @spin if T is Send { m = m + 32 }
+    @spin if T is Sync { m = m + 64 }
+    @spin if T is ArenaStorable { m = m + 128 }
+    @spin if T is TreeOnly { m = m + 256 }
+    @spin if T is DomainBound { m = m + 512 }
+    return m
+}
+
+pub fn only_live_branch<T>() -> i64 {
+    @spin if T is TrivialCopy {
+        return 777111
+    } else {
+        return 888222
+    }
+}
+
+pub fn m_i64() -> i64 { return pred_mask_of<i64>() }
+pub fn m_str_owned() -> i64 { return pred_mask_of<String>() }
+pub fn m_heap() -> i64 { return pred_mask_of<heap i64>() }
+pub fn m_gc() -> i64 { return pred_mask_of<gc Boxed>() }
+pub fn m_arena() -> i64 { return pred_mask_of<arena i64>() }
+pub fn m_handle_own() -> i64 { return pred_mask_of<handle(own) i64>() }
+pub fn m_vec() -> i64 { return pred_mask_of<Vec<i64>>() }
+pub fn m_inline_buf() -> i64 { return pred_mask_of<InlineBuf<i64, 4>>() }
+pub fn m_raw() -> i64 { return pred_mask_of<raw i64>() }
+pub fn m_phantom() -> i64 { return pred_mask_of<Phantom<i64>>() }
+pub fn m_slice() -> i64 { return pred_mask_of<[]i64>() }
+pub fn m_dyn() -> i64 { return pred_mask_of<dyn Tag>() }
+pub fn m_fn() -> i64 { return pred_mask_of<fn(i64) -> i64>() }
+pub fn m_dead_elim() -> i64 { return only_live_branch<i64>() }
+`,
+      "utf8",
+    );
+    const fns = [
+      "m_i64",
+      "m_str_owned",
+      "m_heap",
+      "m_gc",
+      "m_arena",
+      "m_handle_own",
+      "m_vec",
+      "m_inline_buf",
+      "m_raw",
+      "m_phantom",
+      "m_slice",
+      "m_dyn",
+      "m_fn",
+      "m_dead_elim",
+    ];
+    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, fns, {}, task.has32);
+    if (r.status !== "pass") return { result: r };
+    // 核验 C99 单态化确实消除了未命中死分支（777111 存在、888222 零生成）
+    const prep = prepareCheckedCoreProgram(fPath, { targetPtrBytes: 8 });
+    if (prep.totalErrors > 0) {
+      return { result: { group: "G8", id: task.id, status: "fail", detail: `check 失败（${prep.totalErrors} 错）`, elapsedMs: Date.now() - t0 } };
+    }
+    const cg = generateC99Program(
+      { files: prep.coreFiles, blueprintFiles: prep.blueprintFiles, entryBlueprintFiles: prep.entryBlueprintFiles, entryFile: fPath, targetPtrBytes: 8 },
+      { entryMode: { kind: "all_fns", structuredValues: true }, gcPolicy: "cyclic", auditAlloc: true },
+    );
+    if (!cg.cSource.includes("777111") || cg.cSource.includes("888222")) {
+      return {
+        result: {
+          group: "G8",
+          id: task.id,
+          status: "fail",
+          detail: "C99 单态化未消除 @spin if 死分支（期望含 777111 且不含 888222）",
+          elapsedMs: Date.now() - t0,
+        },
+      };
+    }
+    return { result: { group: "G8", id: task.id, status: "pass", detail: "10 predicates × 13 types diff + C99 dead-branch elim ok", elapsedMs: Date.now() - t0 } };
+  }
+
+  if (task.subKind === "generic_own_join_and_gc") {
+    // S3-Spin-2（step0_notes #6/#7/#11）：双向非对称 own 分支汇合（i64/String/heap/自定义 drop）+ GC 活根冒烟 + 闭包/impl/trait 默认体/函数值
+    const fPath = join(dir, "generic_own_join_and_gc.jn");
+    writeFileSync(
+      fPath,
+      `pub struct GcNode {
+    pub v: i64,
+}
+
+pub struct DropRec {
+    pub tag: i64,
+}
+
+impl DropRec {
+    pub fn drop(own self) -> void {
+        val k: i64 = self.tag
+    }
+}
+
+pub fn own_in_else<T>(own x: T) -> T {
+    @spin if T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        return a
+    } else @spin if T is SharedValue {
+        val a: T = x
+        val b: T = x
+        return a
+    } else {
+        return own x
+    }
+}
+
+pub fn own_in_then<T>(own x: T) -> T {
+    @spin if !(T is TrivialCopy) {
+        return own x
+    } else {
+        val a: T = x
+        val b: T = x
+        return a
+    }
+}
+
+pub fn asym_stmt_then_owns<T>(own x: T) -> i64 {
+    var r: i64 = 0
+    @spin if !(T is TrivialCopy) {
+        val moved: T = own x
+        r = 10
+    } else {
+        val a: T = x
+        val b: T = x
+        r = 20
+    }
+    return r
+}
+
+pub fn asym_stmt_else_owns<T>(own x: T) -> i64 {
+    var r: i64 = 0
+    @spin if T is TrivialCopy {
+        val a: T = x
+        val b: T = x
+        r = 30
+    } else {
+        val moved: T = own x
+        r = 40
+    }
+    return r
+}
+
+pub fn gc_spin_smoke<T>(x: T) -> i64 {
+    val g: gc GcNode = new gc GcNode { v: 10 }
+    @spin if T is GcTrace {
+        val h: gc GcNode = new gc GcNode { v: g.v + 5 }
+        return h.v
+    } else {
+        val h: gc GcNode = new gc GcNode { v: g.v + 1 }
+        return h.v
+    }
+}
+
+pub fn closure_and_fnval<T>(x: T) -> i64 {
+    val f = fn[]() -> i64 {
+        @spin if T is TrivialCopy { return 11 } else { return 22 }
+    }
+    return f()
+}
+
+pub struct Wrap<T> {
+    pub v: T,
+}
+
+impl<T> Wrap<T> {
+    pub fn kind_code(self) -> i64 {
+        @spin if T is TrivialCopy { return 100 } else @spin if T is SharedValue { return 200 } else { return 300 }
+    }
+}
+
+pub trait Measurable {
+    fn score<U>(self, u: U) -> i64 {
+        @spin if U is TrivialCopy { return 7 } else { return 8 }
+    }
+}
+
+pub struct Unit {
+    pub k: i64,
+}
+
+impl Measurable for Unit {}
+
+pub fn run_own_join() -> i64 {
+    val a: i64 = own_in_else<i64>(5) + own_in_then<i64>(6)
+    val s1: String = "ab"
+    val s2: String = own_in_else<String>(own s1)
+    val s3: String = own_in_then<String>(own s2)
+    val h1: heap i64 = new heap 9
+    val h2: heap i64 = own_in_else<heap i64>(own h1)
+    val h3: heap i64 = own_in_then<heap i64>(own h2)
+    val d1: DropRec = DropRec { tag: 3 }
+    val d2: DropRec = own_in_else<DropRec>(own d1)
+    val d3: DropRec = own_in_then<DropRec>(own d2)
+    val st1: i64 = asym_stmt_then_owns<i64>(1) + asym_stmt_then_owns<String>("x") + asym_stmt_then_owns<heap i64>(new heap 2)
+    val st2: i64 = asym_stmt_else_owns<i64>(1) + asym_stmt_else_owns<String>("y") + asym_stmt_else_owns<heap i64>(new heap 3)
+    return a + s3.len().as<i64>() + *h3 + d3.tag + st1 + st2
+}
+
+pub fn run_gc_and_hosts() -> i64 {
+    val n: gc GcNode = new gc GcNode { v: 1 }
+    val g1: i64 = gc_spin_smoke<gc GcNode>(n)
+    val g2: i64 = gc_spin_smoke<i64>(4)
+    val c1: i64 = closure_and_fnval<i64>(1)
+    val c2: i64 = closure_and_fnval<String>("z")
+    val fp: fn(i64) -> i64 = closure_and_fnval
+    val c3: i64 = fp(2)
+    val w1: Wrap<i64> = Wrap<i64> { v: 1 }
+    val w2: Wrap<String> = Wrap<String> { v: "s" }
+    val w3: Wrap<heap i64> = Wrap<heap i64> { v: new heap 1 }
+    val u: Unit = Unit { k: 0 }
+    return g1 + g2 + c1 + c2 + c3 + w1.kind_code() + w2.kind_code() + w3.kind_code() + u.score<i64>(1) + u.score<String>("s")
+}
+`,
+      "utf8",
+    );
+    const r = diffSingleFileAllFns("G8", task.id, fPath, opts, {}, ["run_own_join", "run_gc_and_hosts"], {}, task.has32);
+    return { result: r };
   }
 
   // gc_policy_modes：同一源码分别以 forbid（裁剪 gc T 零 E0520）、rc_only、cyclic 跑双端对拍

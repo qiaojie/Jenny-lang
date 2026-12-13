@@ -1,0 +1,11 @@
+// case: E0344-N21
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+@spin if T is TrivialCopy {
+    pub fn f() -> i64 {
+        return 1
+    }
+}

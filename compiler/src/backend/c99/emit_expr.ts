@@ -30,7 +30,7 @@ import type {
   UnaryExpr,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { sharedValueType } from "../../sema/predicates.ts";
+import { evalSpinGenericCond, isRetainedGenericSpinIf, sharedValueType } from "../../sema/predicates.ts";
 import { nomName, unameOfKey } from "../../sema/type_names.ts";
 import {
   C99CodegenCtx,
@@ -212,7 +212,7 @@ export function emitExpr(
   try {
     const rawVal = emitExprRaw(ctx, e, expectedTy, discardResult, arenaChainForceTemp);
     const skipCoerceOnDiscard =
-      discardResult && (e.kind === "IfExpr" || e.kind === "MatchExpr" || e.kind === "CatchExpr");
+      discardResult && (e.kind === "IfExpr" || e.kind === "MatchExpr" || e.kind === "CatchExpr" || (e.kind === "SpinExpr" && e.form === "if"));
     const effCoercions = suppressToDyn && e.coerce !== undefined
       ? e.coerce.filter((c) => c.kind !== "ToDyn")
       : e.coerce;
@@ -325,7 +325,7 @@ function emitExprRaw(
     case "AwaitExpr":
       throw new C99UnsupportedError("DOMAIN_DEFERRED_TO_V0_4", "await", "v0.4", "异步 await 留待 v0.4 实现", e.span);
     case "SpinExpr":
-      throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", "@spin", "v0.3", "编译期 @spin 表达式暂不支持 C99 生成", e.span);
+      return emitSpinIfExpr(ctx, e, expectedTy, discardResult);
     case "ConstBlockExpr":
       throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", "const {}", "v0.3", "编译期 const 块表达式暂不支持 C99 生成", e.span);
     case "ErrorExpr":
@@ -1222,6 +1222,69 @@ function emitCatchExpr(ctx: C99CodegenCtx, e: CatchExpr, discardResult = false, 
 
   if (skipResult) return makeVoidVal();
   return { expr: outExpr, ty: resTy, tempAliveFlag: outAlive, addrExpr: `&(${outExpr})`, sourceLocalAliveFlag: null };
+}
+
+/**
+ * S3-Spin-2（R19 §2.7 / 设计卡 FC-9 / step0_notes #7）：
+ * C99 单态化阶段在当前具体 `typeEnv` 下编译期折叠普通泛型 `@spin if T is <Pred>`：
+ * - 不生成任何 C `if` 分支语句，未命中死分支零生成（零临时变量、零符号引用、零 drop）；
+ * - 复用 `emitIfExpr` 同款结果槽 / `alive` 标记 / `coerceValToExpected` / `consumeValOwnership` / `emitBlock` 作用域清理协议，
+ *   确保值位 `own x`、临时值托管与作用域退出析构与 `IfExpr` 严格等价；
+ * - 若当前类型环境无法求值谓词条件（`evalSpinGenericCond === null`），抛 `C99CodegenError` 失败关闭。
+ */
+function emitSpinIfExpr(
+  ctx: C99CodegenCtx,
+  e: Extract<Expr, { kind: "SpinExpr" }>,
+  expectedTy?: TypeExpr,
+  discardResult = false,
+): EmittedVal {
+  if (!isRetainedGenericSpinIf(e)) {
+    throw new C99UnsupportedError("C99_UNSUPPORTED_EXPR", `@spin ${e.form}`, "v0.3", `编译期 @spin ${e.form} 表达式暂不支持 C99 生成`, e.span);
+  }
+  const branchVal = evalSpinGenericCond(e.cond!, ctx.currentTypeEnv(), ctx.predIndex);
+  if (branchVal === null) {
+    throw new C99CodegenError("SPIN_PRED_UNRESOLVED", `C99 单态化阶段无法求值 \`@spin if\` 泛型谓词条件`, e.span);
+  }
+  const resTy = resolveShellResultType(ctx, e, expectedTy);
+  const isVoid = discardResult || ctx.isVoidOrNever(resTy);
+  const dropAct = isVoid ? "none" : ctx.classifyDrop(resTy);
+
+  const emitChosenBlock = (blk: Extract<Expr, { kind: "SpinExpr" }>["then"]): EmittedVal => {
+    if (isVoid) {
+      ctx.emitOps.emitBlock(ctx, blk, undefined, discardResult);
+      return makeVoidVal();
+    }
+    let outExpr = "/*void*/0";
+    let outAlive: string | null = null;
+    if (dropAct !== "none") {
+      const slot = ctx.allocFrameSlot("spv", resTy, dropAct, true);
+      outExpr = slot.accessExpr;
+      outAlive = slot.aliveFlagExpr;
+    } else {
+      const rDesc = ctx.lowerLayout(resTy);
+      outExpr = ctx.nextTmp("__spv_");
+      ctx.emitLine(`${rDesc.cTypeName} ${outExpr}; memset(&${outExpr}, 0, sizeof(${outExpr}));`);
+    }
+    const bv = ctx.emitOps.emitBlock(ctx, blk, resTy, false);
+    if (!ctx.isVoidOrNever(bv.ty)) {
+      const coerced = coerceValToExpected(ctx, bv, resTy, blk.span);
+      const owned = consumeValOwnership(ctx, coerced);
+      ctx.emitLine(`${outExpr} = ${owned};`);
+      if (outAlive !== null) ctx.emitLine(`${outAlive} = true;`);
+    }
+    return { expr: outExpr, ty: resTy, tempAliveFlag: outAlive, addrExpr: `&(${outExpr})`, sourceLocalAliveFlag: null };
+  };
+
+  if (branchVal) {
+    return emitChosenBlock(e.then);
+  }
+  if (e.elseBranch === null) {
+    return makeVoidVal();
+  }
+  if (e.elseBranch.kind === "SpinExpr") {
+    return emitSpinIfExpr(ctx, e.elseBranch, expectedTy, discardResult);
+  }
+  return emitChosenBlock(e.elseBranch);
 }
 
 /** `if cond { ... } [else ...]`（含顶层 `if x is Pattern`、discardResult 递归透传与逃逸视图守卫提升，设计卡 FC-6/FC-12） */

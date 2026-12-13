@@ -83,6 +83,8 @@ type BcExprNode =
       readonly fallthrough: boolean;
       /** `catch` 降级的分支：成功路径的值就是 `cond` 的值（语句级临时值认领时连 `cond` 一并认领，D133 设计卡 §10.6） */
       readonly valueFromCond?: true;
+      /** S3-Spin-2（设计卡 FC-4）：普通泛型 `@spin if` 各臂的所有权层临时精化界表（`arms[i]` 对应 `spinRefinements[i]`） */
+      readonly spinRefinements?: readonly (Readonly<Record<string, readonly string[]>> | null)[];
       readonly span: SourceSpan;
     }
   | {

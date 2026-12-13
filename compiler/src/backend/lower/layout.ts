@@ -1312,7 +1312,7 @@ export function emitLayoutStaticAssertUnit(
     const vtableSz = P === 8 ? 48 : 40;
     const dictSz = P === 8 ? 80 : 56;
     const vtOff = P === 8 ? [0, 8, 16, 24, 32, 40] : [0, 8, 16, 24, 32, 36];
-    const tdOff = P === 8 ? [0, 8, 16, 24, 32, 40, 48, 56, 64, 72] : [0, 8, 16, 24, 28, 32, 36, 40, 44, 48];
+    const tdOff = P === 8 ? [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 76] : [0, 8, 16, 24, 28, 32, 36, 40, 44, 48, 52];
     lines.push(
       `/* ---- runtime/c99 headers 公共 ABI 结构体 32/64 位全量核验 ---- */`,
       `_Static_assert(sizeof(jn_vtable_hdr_t) == ${vtableSz}, "jn_vtable_hdr_t sizeof");`,
@@ -1336,6 +1336,7 @@ export function emitLayoutStaticAssertUnit(
       `_Static_assert(offsetof(jn_type_dict_t, trace_fn) == ${tdOff[7]}, "dict.trace_fn");`,
       `_Static_assert(offsetof(jn_type_dict_t, detach_fn) == ${tdOff[8]}, "dict.detach_fn");`,
       `_Static_assert(offsetof(jn_type_dict_t, is_direct_gc) == ${tdOff[9]}, "dict.is_direct_gc");`,
+      `_Static_assert(offsetof(jn_type_dict_t, pred_mask) == ${tdOff[10]}, "dict.pred_mask");`,
       ``,
       `_Static_assert(sizeof(jn_dyn_t) == ${2 * P}, "jn_dyn_t sizeof");`,
       `_Static_assert(_Alignof(jn_dyn_t) == ${P}, "jn_dyn_t alignof");`,

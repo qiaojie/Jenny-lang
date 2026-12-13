@@ -1,11 +1,11 @@
 // decl_check/unprovable.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type Expr, type FnDecl, type TypeExpr, NON_CHILD_KEYS, shellOf, lastTypeArgs } from "../../core/ast.ts";
+import { type Expr, type FnDecl, type TypeExpr, NON_CHILD_KEYS, lastTypeArgs } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing, skip } from "../skip_audit.ts";
 import { identName, nomName } from "../../sema/type_names.ts";
 import { DEFERRED_HOSTS } from "../../sema/predicates.ts";
 import { E0348, E0345 } from "./codes.ts";
-import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy } from "./type_utils.ts";
+import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy, exprShellOf } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import {
   onResolvedModule,
@@ -58,7 +58,7 @@ export const unresolvedHost = (dc: DeclCheckCtx, target: Expr, env: ReadonlyMap<
 
 export const probeRef = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<string, TypeExpr>): "external" | "reported" | "gated" | null => {
   const prMemo = dc.state.extentMemo?.probeRef ?? null;
-  if (prMemo !== null && root.kind === "BinaryExpr" && shellOf(root) === null) {
+  if (prMemo !== null && root.kind === "BinaryExpr" && exprShellOf(root) === null) {
     const hit = prMemo.get(root);
     if (hit !== undefined && hit.env === rootEnv && hit.envSize === rootEnv.size) {
       if (hit.verdict === "gated") dc.state.lastGatedOwner = hit.gatedOwner;
@@ -74,7 +74,7 @@ export const probeRef = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<stri
     while (bStack.length > 0) {
       const f = bStack.pop()!;
       if (f.tag === "visit") {
-        if (f.e.kind === "BinaryExpr" && shellOf(f.e) === null) {
+        if (f.e.kind === "BinaryExpr" && exprShellOf(f.e) === null) {
           const cached = prMemo.get(f.e);
           if (cached !== undefined && cached.env === rootEnv && cached.envSize === rootEnv.size) {
             if (cached.verdict === "gated") dc.state.lastGatedOwner = cached.gatedOwner;
@@ -114,10 +114,22 @@ const probeRefUncached = (dc: DeclCheckCtx, root: Expr, rootEnv: ReadonlyMap<str
   while (stack.length > 0 && verdict === null) {
     const { expr: x, env } = stack.pop()!;
     if (x.kind === "LiteralExpr") continue;
-    // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348
-    if (x.kind === "ConstBlockExpr" || x.kind === "SpinExpr" || x.kind === "AwaitExpr") {
+    // deferred 表达式节点已由 feature_gate 报 E0109，不级联 E0348；普通泛型 `@spin if` 已放开
+    if (x.kind === "ConstBlockExpr" || (x.kind === "SpinExpr" && x.form !== "if") || x.kind === "AwaitExpr") {
       verdict = gatedBy(dc, x.kind === "AwaitExpr" ? "S3.4" : "S3.5");
       break;
+    }
+    if (x.kind === "SpinExpr" && x.form === "if") {
+      // 跳过谓词条件中的类型形参目标，只检视两臂尾值
+      if (x.elseBranch !== null) {
+        if (x.elseBranch.kind === "Block") {
+          if (x.elseBranch.tail !== null) stack.push({ expr: x.elseBranch.tail, env });
+        } else {
+          stack.push({ expr: x.elseBranch, env });
+        }
+      }
+      if (x.then.tail !== null) stack.push({ expr: x.then.tail, env });
+      continue;
     }
     if (x.kind === "IdentExpr") {
       // 延迟域宿主（ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
@@ -325,7 +337,7 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
 /** 二次复验 R-B3/R-B4：非硬位置的操作数同样须可证——分支形逐臂判（无尾值臂 E0345、臂尾递归），其余推不出走归因/E0348 */
 export const assertProvableOperand = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
   // S5b2：分支形经通用壳拆解——逐臂判（无尾值臂 E0345、缺 else E0345、臂尾递归、成功侧须可证）
-  const sh = shellOf(x);
+  const sh = exprShellOf(x);
   if (sh !== null) {
     if (sh.scrutinee !== null && resolveExprType(dc, sh.scrutinee, env, { allowFallback: true }) === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, where);
     for (const a of sh.arms) {
@@ -372,7 +384,7 @@ export const fillExtOpaque = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string
  */
 export const commitDiscardedTy = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
   if (x.ty !== undefined) return;
-  if (shellOf(x) !== null) { commitTy(dc, x, nameTy("void", x.span)); return; }
+  if (exprShellOf(x) !== null) { commitTy(dc, x, nameTy("void", x.span)); return; }
   if (synth(dc, x, env) === null && x.kind === "CallExpr") {
     const sg = sigOf(dc, x, env);
     if (sg !== null && sg.ret === null) commitTy(dc, x, nameTy("void", x.span));

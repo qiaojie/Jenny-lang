@@ -1,11 +1,11 @@
 // case: E0109-N23
-// spec: R19 §4
+// spec: R19 §2.3
 // expect: E0109
 // mode: run
 // milestone: M5
 
 pub fn classify<T>(x: T) -> i64 {
-    @spin if T is TrivialCopy {
+    @spin if sizeof<T>() == 8 {
         return 1
     } else {
         return 2

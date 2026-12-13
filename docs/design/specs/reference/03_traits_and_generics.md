@@ -279,7 +279,7 @@ Jenny 严禁纯隐式结构化接口匹配（Structural Duck Typing），所有 
 #### IT-9 动态分派按实例
 
 - 虚表与见证表按实例生成（§2.2）：方法槽绑定匹配选中的方法，`impl` 形参的字典在匹配点确定；
-- `JnTypeDict` 十元组不变，`__td` 仍是 `impl` 层在前、方法层在后；
+- `JnTypeDict` 十一元组（槽 0..10，含槽 10 `pred_mask: u32`，64 位 80B / 32 位 56B 零膨胀）不变，`__td` 仍是 `impl` 层在前、方法层在后；
 - `fn g<T: Tr>` 以 `T := W<W<u8>>` 实例化时，`impl<U> Tr for W<W<U>>` 的 `U` 字典在匹配点绑定，结果必须与静态路径相同。
 
 ---
@@ -470,9 +470,9 @@ Jenny 严禁无约束鸭子类型模板，所有泛型类型参数 `T` 在函数
 3. **静态单态化（`--release` 生产态针对值类型与 `heap T` 自动开启）**：对未标记 `@dynamic` 的值类型与 `heap T` 泛型生成专用机器码并内联方法调用，以解锁自动向量化（**目标值（待实测）**）。静态单态化设最大泛型展开深度上限 **`64`**（`MONO_DEPTH_LIMIT = 64`）；若函数体以递增/嵌套构造的类型实参递归调用自身（无界多态递归，如 `f<T>` 递归实例化 `f<Wrap<T>>`），静态单态化阶段超限时失败关闭，无界多态递归留待 `v0.3` 经 §3.2 字典传递路径支持；
 4. **定义处 `NonView` / `Boxable` 约束与实例化期检查与三模式无关**：无论单态化、字典传递还是擦除，泛型定义处直接将形参放入引用构造器内层或内建容器元素位须在签名显式声明 `Boxable` / `NonView`（不满足报 `E0515`）；无约束泛型类型别名与泛型外层 `T?` 在实例化后触发构造器组合矩阵违例报 `E0305`（[`R02 §8.2`](./02_type_system.md)）。
 
-### 3.2 字典传递类型描述符 `JnTypeDict`（十元组）
+### 3.2 字典传递类型描述符 `JnTypeDict`（十一元组）
 
-规范布局固定为 **十元组**（槽位 `0`–`9`），与 `VTable` 头 0 槽对齐：
+规范布局固定为 **十一元组**（槽位 `0`–`10`），与 `VTable` 头 0 槽对齐；槽位 `10`（`pred_mask: u32`）紧接槽位 `9`（`is_direct_gc: bool`）并复用结构体尾部对齐填充位，**64 位总宽维持 80B（`pred_mask` 偏移 76）、32 位总宽维持 56B（`pred_mask` 偏移 52），对齐维持 8B，零结构体膨胀**：
 
 | 槽位 | 字段 | 类型 | 各特征下的织入义务 |
 | :---: | :--- | :--- | :--- |
@@ -486,6 +486,7 @@ Jenny 严禁无约束鸭子类型模板，所有泛型类型参数 `T` 在函数
 | 7 | `trace_fn` | 函数指针或 null | `MayContainStrongGc` 必载（供后备追踪标记元素内的 `gc U`）；其余为 null |
 | 8 | `detach_fn` | 函数指针或 null | `MayContainStrongGc` 必载（后备追踪清扫时可变地拆除元素内的强 `gc` 边，`R13 §4`、`§6`）；其余为 null |
 | 9 | `is_direct_gc: bool` | 标量 | 实参是直接强指针 `gc U` / `gc? U` 时为真（泛型 `struct` 按 [`R02 §4`](./02_type_system.md) 排序键计算字段偏移所需，`trace_fn` 非空不足以区分直接与间接持有） |
+| 10 | `pred_mask: u32` | 标量 | 10 项闭合内建谓词位掩码（bit `0`–`9` 依次为 `TrivialCopy`、`UniqueMove`、`SharedValue`、`NeedsDrop`、`GcTrace`、`Send`、`Sync`、`ArenaStorable`、`TreeOnly`、`DomainBound`；bit `10`–`31` 保留为 `0`），供普通泛型体内 `@spin if T is <Pred>` 字典传递模式按位分流（[`R19 §2.4`](./19_comptime_and_spin.md)） |
 
 **双模式逐指令等价不变式**：单态化（Release）与字典传递（Debug）两种编译模式，对同一程序点的 `retain` / `release` / `drop` 的**触发次数与先后顺序必须逐指令等价**（可观察析构时点不变式）；两模式允许的差异仅限于分派形式（静态直接调用 vs 描述符间接调用）与内联深度。
 
@@ -622,7 +623,7 @@ fn demo() -> usize {
 - **抽象形参判定层级**：
   1. **所有权操作**：泛型定义处，对无约束形参 `T` 按最保守假设判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经 `JnTypeDict.drop_fn`（显式 `drop x` 同样经 `drop_fn`，平凡实例为空操作，实例化处不报 `E0221`，见 [`R08 §3.4`](./08_ownership_and_borrowing.md)），`T` 不得进入要求 `Send` 的位置；
   2. **内建标记约束放行**：`<T: NonView>` 排除视图可作容器元素、`Phantom<T>` 与 `raw` 内层；`<T: Boxable>` 排除视图、引用构造器与 `T?` 可直接作非 `raw` 引用构造器内层；`<T: ArenaStorable>` 可存入 Arena 并蕴含 `TrivialCopy` 与 `NonView`；`<T: FfiSafe>` 满足全位模式合法的 C ABI 互操作约束并蕴含 `TrivialCopy` 与 `NonView`；`<T: TrivialCopy>` 可按位复制且无析构义务（蕴含 `NonView`）；`<T: SharedValue>` 复制即 `retain`（蕴含 `NonView`）；`<T: UniqueMove>` 满足唯一移动；`<T: Send>` / `<T: Sync>` 见 [`R06 §6.1`](./06_memory_model_and_axioms.md)（均蕴含 `NonView`）；
-  3. **`@spin if T is <特征>` 分支**：分支内按收窄后的特征判定（容器白盒特征分流依此工作，见 §4.3）；
+  3. **`@spin if T is <特征>` 分支**：分支内按收窄后的特征判定（容器白盒特征分流依此工作，见 §4.3 与 [`R19 §2.4`](./19_comptime_and_spin.md)；当前编译器已落地所有权层对 `TrivialCopy` / `SharedValue`〔均蕴含 `NonView`〕的德摩根分支精化与汇合还原，类型约束层对 `ArenaStorable` / `Send` / `Sync` 的分支精化下推见编译器台账 [`D468`](../../../ledger/compiler.md#d468)）；
   4. **约束不经自动脱壳满足**：接收者自动脱壳（[`R08 §2.5`](./08_ownership_and_borrowing.md)）只作用于方法调用的接收者；`gc U` / `heap U` 作类型实参时，不因 `U` 实现了某 trait 而满足 `T: Trait` 约束——该类型自身须实现该 trait；
   5. **经类型形参约束的调用用签名契约**：泛型体内经约束调用（`x.m()`，`x: T: Trait`）的视图流按 `FlowContract` 计算，`dyn` 方法与函数值同理（[`R09 §4.1`](./09_views_and_origin.md)）；
   6. **两类判定的时机区分**：

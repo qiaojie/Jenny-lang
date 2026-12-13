@@ -1,0 +1,13 @@
+// case: E0344-N18
+// spec: R19 §2.4
+// expect: E0344
+// mode: run
+// milestone: M5
+
+pub fn bad_value_target(x: i64) -> i64 {
+    @spin if x is TrivialCopy {
+        return 1
+    } else {
+        return 0
+    }
+}

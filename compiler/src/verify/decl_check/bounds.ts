@@ -1575,6 +1575,8 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     for (let idx = entries.length - 1; idx >= 0; idx--) {
       const [k, val] = entries[idx]!;
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
+      // S3-Spin-2：普通泛型 `@spin if` 条件含内建谓词名（`rd_parser.ts` 在 `{` 前按 PatternVariant.type 解析），由 checkSpinPredCond 专检 E0344，不走值位 TypeExpr 校验
+      if (rec.kind === "SpinExpr" && rec.form === "if" && k === "cond") continue;
       // 豁免（bound_entry_guard）：walkTypes 按 AST 键名区分约束位与值位，不求约束语义集合
       const childInBoundOrAlias =
         isTypeName && k === "segArgs"

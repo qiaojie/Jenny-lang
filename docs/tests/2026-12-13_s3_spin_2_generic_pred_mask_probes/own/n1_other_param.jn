@@ -1,0 +1,10 @@
+// T refined must not leak to U
+fn f<T, U>(own x: T, own y: U) -> i64 {
+    @spin if T is TrivialCopy {
+        val a: U = own y
+        val b: U = own y
+        return 1
+    } else {
+        return 0
+    }
+}
